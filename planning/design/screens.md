@@ -1,0 +1,121 @@
+# Screens
+
+Every screen Formward has or will have, in six batches that go to design one at a time. It comes from [`features.md`](../features.md): every feature that shows something has its screens here.
+
+- **Now:** `live` is in the app today, in the Nocturne design, and gets the new look. `grows` is live and gains something new. `new` has no design yet.
+- **Where:** `both`, `hosted` or `self-hosted`. A self-hosted install never shows a hosted screen or a link to one.
+- **For every screen,** besides the states listed: phone and desktop width, a long name or message, something failed to load, and working without JavaScript.
+- **For every hosted screen and every feature a plan can switch off:** what each role (owner, admin, member) sees, and the state "not in your plan".
+
+## Batch 1: the look and daily use
+
+Sets the colours, type and parts every later batch uses.
+
+| Screen | For what, and what is on it | States | Where | Now | Features |
+|---|---|---|---|---|---|
+| `shell.nav` | Move around: places with counts, search, who is signed in, sign out; on hosted, the current organization | open, narrow, phone menu; default password warning; a notice; some data missing | both | grows | F5, F7, F18, F29 |
+| `shell.parts` | The parts: buttons, fields, tables, cards, tags, panels, confirmations, empty places | each part's normal, hover, focus, disabled, error | both | grows | F27 |
+| `auth.signin` | Sign in: name or email, password, forgot password on hosted | empty, wrong, locked for a while, signed out but not fully | both | grows | F19, F28 |
+| `home.overview` | What happened: messages over time, accepted and held, top spam reasons, rate limits, by form, latest | filled, first day with no form, no messages, 7, 30 and 90 days | both | live | F5 |
+| `forms.list` | All forms: name, where it notifies, total, unread, held, a small chart | filled, none yet, form limit reached | both | grows | F3, F32 |
+| `forms.inbox` | A form's messages: sender, preview, tags, date; pick many, filter by tag, export | filled, none yet, some picked, unread, hidden text found, filter finds nothing | both | grows | F6, F8, F47 |
+| `forms.message` | Read one: fields, reply, delete, next and previous, spam check, tags, what the actions did | plain, was held then restored, hidden instructions, actions done, action failed with retry, freebie sent | both | grows | F6, F26, F40, F41, F47 |
+| `search.results` | Find a message in every form | nothing typed, results, nothing found | both | live | F7 |
+| `spam.quarantine` | Review held messages: list, score, each reason; not spam, delete, block, allow, empty | filled, one open, empty | both | live | F9 |
+| `spam.rules` | Block list, allow list, own keywords, how strict | filled, none yet, a rule that can't match, bad value | both | live | F10, F11 |
+| `error.pages` | Page not found, something went wrong | each one | both | live | F27 |
+
+## Batch 2: accounts, organizations and paying
+
+All new, and all hosted.
+
+| Screen | For what, and what is on it | States | Where | Now | Features |
+|---|---|---|---|---|---|
+| `auth.signup` | Create an account: email, password, accept the terms | empty, errors, email already used | hosted | new | F28 |
+| `auth.verify` | Check your email, send it again; then verified | waiting, sent again, verified, link too old | hosted | new | F28 |
+| `auth.forgot` | Ask for a reset link | empty, sent | hosted | new | F28 |
+| `auth.reset` | Choose a new password | empty, errors, done, link too old | hosted | new | F28 |
+| `org.create` | Name an organization, the first time and later | first time, another one, errors | hosted | new | F29 |
+| `org.switch` | Change organization, from the menu | one, several, an invite waiting | hosted | new | F29 |
+| `org.settings` | Name, your own domain, branding, data, delete | owner, admin, member | hosted | new | F29 |
+| `org.members` | People and their roles, invites waiting | only you, several, invites waiting, user limit reached, change a role, remove | hosted | new | F30, F32 |
+| `org.invite` | Invite by email with a role | empty, errors, sent | hosted | new | F30 |
+| `org.accept` | Accept an invite | signed in, no account yet, another account, too old | hosted | new | F30 |
+| `plan.usage` | The plan, what it includes, how much is used | far from a limit, near, over, an exception for this organization | hosted | new | F31, F32 |
+| `plan.choose` | Compare plans, upgrade or downgrade | upgrade, downgrade that no longer fits, confirm, done | hosted | new | F34 |
+| `plan.billing` | Payment method, next payment, invoices, cancel | paying, free, cancelled and running to its end, no invoices | hosted | new | F34 |
+| `plan.failed` | A payment failed: what happens next, and fix it | notice, page, fixed | hosted | new | F34 |
+| `limit.reached` | Which limit, and how to upgrade; one shape used everywhere | forms, users, submissions, a feature not in the plan; someone who can't upgrade | hosted | new | F32 |
+| `limit.waiting` | Messages over the limit, kept for a month, and when they go | some waiting, close to going, released after an upgrade | hosted | new | F32 |
+| `org.export` | Export everything | ready to ask, being made, ready, failed | hosted | new | F35 |
+| `org.delete` | Delete the organization, and what goes with it | confirm by typing the name, still has a paid plan, done | hosted | new | F35 |
+| `account.delete` | Delete your own account | confirm, you are the only owner somewhere | hosted | new | F35 |
+| `org.suspended` | The organization is suspended, and who to contact | owner, member | hosted | new | F54 |
+| `email.account` | One layout: verify, reset, invite, limit near and reached, payment failed, export ready | each email, light and dark | hosted | new | F33 |
+
+## Batch 3: setting up a form
+
+| Screen | For what, and what is on it | States | Where | Now | Features |
+|---|---|---|---|---|---|
+| `form.new` | Create a form: name, where to notify; your own HTML or a ready-made form | empty, errors, limit reached | both | grows | F3, F43 |
+| `form.settings` | Everything about a form in sections: basics, fields, spam, actions, freebie, embed, delete | saved, errors, delete confirm | both | grows | F3, F11, F13 |
+| `form.connect` | The address and a ready snippet; came from Formspree? | your own HTML, no page set for after the submit, copied | both | grows | F1, F2, F46 |
+| `form.fields` | Which fields it accepts, which are required, the trap field's name | accept anything, a list, errors | both | new | F56 |
+| `form.actions` | What happens after a submit, in order | none, several, one off, one failing | both | new | F36 |
+| `form.action` | Add or edit one: webhook, Slack, sheet, Twenty, waitlist, page to land on; only for some tags; test | pick a kind, each kind's fields, errors, test worked, test failed | both | new | F14, F36, F38, F39, F47 |
+| `connect.twenty` | Connect Twenty, and choose which field goes where | not connected, connected, connection lost, fields to choose | both | new | F37 |
+| `connect.slack` | Connect Slack, pick a channel | not connected, connected, connection lost | both | new | F38 |
+| `connect.sheet` | Connect a sheet, pick it | not connected, connected, connection lost | both | new | F38 |
+| `form.freebie` | Give a file or a link, and write its email | none, a file, a link, file too big, email sending not set up or not in the plan | both | new | F41 |
+| `form.recipients` | Who got the freebie | none yet, filled, an email that failed | both | new | F42 |
+| `form.embed` | Set up the ready-made form with a live preview, copy the code | preview light and dark, copied | both | new | F43 |
+| `public.form` | The ready-made form, on someone else's site | empty, errors, sending, thank you, not accepting messages | both | new | F43, F45 |
+| `public.thanks` | Thank you, with the freebie if there is one | plain, a file, a link, without the Formward name | both | grows | F2, F41, F45 |
+| `email.message` | You have a new message | few fields, many fields, a long message | both | grows | F13 |
+| `email.freebie` | Here is your freebie | a file, a link, without the Formward name | both | new | F41, F45 |
+
+## Batch 4: settings
+
+| Screen | For what, and what is on it | States | Where | Now | Features |
+|---|---|---|---|---|---|
+| `settings.users` | Who can sign in | only you, several, remove | self-hosted | live | F18 |
+| `settings.newuser` | Add a user | empty, errors | self-hosted | live | F18 |
+| `settings.account` | Change your password; on hosted, your email too | empty, errors, done | both | grows | F18, F28 |
+| `settings.tokens` | Access tokens and connected apps: what each may do, last used, expiry | none, filled, just made and shown once, agents switched off, not in the plan | both | grows | F24, F25 |
+| `settings.newtoken` | Make a token: what it may do, which forms | empty, errors, no forms yet, the new permissions | both | grows | F24, F58 |
+| `settings.approve` | An app asks for access: who it is, what it may do; allow or deny | normal, not trusted, errors, which organization | both | grows | F25, F29, F58 |
+| `settings.skills` | The ready-made skills, and how to add each to your agent | agents on, agents switched off | both | new | F48, F49, F50 |
+| `settings.domain` | Your own domain: add it, what to set, check it | none, waiting, working, stopped working | hosted | new | F44 |
+| `settings.branding` | Take the Formward name off | on, off, not in the plan | both | new | F45 |
+| `settings.backups` | Download a copy, restore one | ready, file picked, restored, refused, failed and put back | self-hosted | live | F20 |
+| `settings.analytics` | Send usage or not, and exactly what is sent | off, on | self-hosted | new | F53 |
+| `email.digest` | What was held today | a few, many | both | grows | F12 |
+
+## Batch 5: waitlists
+
+| Screen | For what, and what is on it | States | Where | Now | Features |
+|---|---|---|---|---|---|
+| `waitlist.list` | All waitlists and their signups | filled, none yet | both | live | F15 |
+| `waitlist.new` | Create one: name, page after joining, confirmation email | empty, errors | both | live | F15, F16 |
+| `waitlist.settings` | The same, with the snippet and delete | saved, errors, delete confirm | both | live | F15, F16 |
+| `waitlist.people` | Signups with their position, export, remove | none yet, filled, some unsubscribed | both | grows | F8, F15, F57 |
+| `waitlist.write` | Write to everyone, and what was sent before | empty, errors, confirm, email sending not in the plan | both | grows | F17, F57 |
+| `waitlist.sent` | How a broadcast is going | sending, sent, some failed | both | live | F17 |
+| `public.unsubscribe` | You have left the list | confirm, done, link not valid | both | new | F57 |
+| `email.waitlist` | The confirmation and the broadcast, with the unsubscribe link | each one | both | grows | F16, F17, F57 |
+
+## Batch 6: the website
+
+| Screen | For what, and what is on it | States | Where | Now | Features |
+|---|---|---|---|---|---|
+| `web.home` | What Formward is, with real screens; start free or host it yourself | one page | website | grows | F51 |
+| `web.pricing` | The plans side by side, questions people ask | monthly and yearly, if there are both | website | new | F51 |
+| `web.selfhost` | Hosted or your own server, side by side, and how to install | one page | website | new | F51 |
+| `web.formspree` | How to switch from Formspree | one page | website | new | F46, F51 |
+| `web.legal` | One layout: terms, privacy, acceptable use, who is responsible for the data | each page | website | new | F52 |
+| `web.cookies` | A cookie notice, only if one is needed | shown, answered | website | new | F52 |
+
+## Without a design for now
+
+- **Nothing to draw:** F4, F21, F22 and F23. F54 is used from an agent; what a customer sees of it is `org.suspended`.
+- **Later:** redeem a code (F55), choose a language (F59), more switching guides (F60).
