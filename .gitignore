@@ -35,3 +35,6 @@ testdata/fuzz/
 
 # Local Claude Code permissions
 .claude/settings.local.json
+
+# What the gates write
+/work/

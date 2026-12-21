@@ -1,4 +1,4 @@
-.PHONY: test build docker-build docker-up docker-down dev-up dev-down dev-rebuild lint
+.PHONY: test build docker-build docker-up docker-down dev-up dev-down dev-rebuild lint fmt fmt-check test-changed test-full cover
 
 test:
 	go test ./... -race -count=1
@@ -29,3 +29,21 @@ dev-rebuild:
 
 lint:
 	go vet ./...
+	go build -o /dev/null .
+
+fmt:
+	gofmt -w $$(git ls-files '*.go')
+
+fmt-check:
+	@out=$$(gofmt -l $$(git ls-files --cached --others --exclude-standard '*.go')); [ -z "$$out" ] || { echo "not gofmt-clean:"; echo "$$out"; exit 1; }
+
+# The gates' tests. Results also go to work/test/ as JSON, which run-gates.sh reads to name a failed test.
+test-changed:
+	@if [ -z "$(PKGS)" ]; then echo "no Go package changed"; else scripts/go-test.sh $(PKGS); fi
+
+test-full:
+	scripts/go-test.sh ./...
+
+# Before a release: fails a package under its coverage minimum, 90% for a sensitive one and 80% elsewhere.
+cover:
+	scripts/cover.sh
