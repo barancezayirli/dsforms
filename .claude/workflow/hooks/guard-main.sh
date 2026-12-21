@@ -117,12 +117,10 @@ source_re='(^|/|[[:space:]""'"'"'"=])('"$guard_dirs"')(/|[[:space:]""'"'"'"]|$)|
 tool_name="$(printf '%s' "$input" | sed -n 's/.*"tool_name"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' | head -n1)"
 
 if [ "$tool_name" = "Bash" ]; then
-  # The command's JSON string alone (to its closing quote, past escaped ones), its line breaks and tabs as separators.
-  # A line break keeps a mark (nl) until the heredocs are read, so a `;` typed on one line isn't taken for one.
-  nl="$(printf '\001')"
-  command="$(printf '%s' "$input" \
-    | sed -nE 's/.*"command"[[:space:]]*:[[:space:]]*"(([^"\\]|\\.)*)".*/\1/p' | head -n1 \
-    | sed -E -e "s/\\\\n/;$nl/g" -e 's/\\t/ /g' -e 's/\\"/"/g')"
+  # The command on one line, its line breaks as separators, without heredoc bodies: those are data for a command, so
+  # file text that names `chmod` or `internal/` isn't read as a write. The command line keeps its redirection, so
+  # `cat > internal/a.go <<EOF` is still judged.
+  command="$(printf '%s' "$input" | perl "$(dirname "$self")/command-text.pl")"
   # A command that can't be read is refused rather than let through.
   if [ -z "$command" ] && printf '%s' "$input" | grep -q '"command"'; then
     [ -z "$free" ] || exit 0
@@ -133,12 +131,6 @@ if [ "$tool_name" = "Bash" ]; then
   command="$(printf '%s' "$command" \
     | sed -E -e 's/(-m|--message|--body|--title)[[:space:]]*"([^"\\]|\\.)*"//g' \
              -e "s/(-m|--message|--body|--title)[[:space:]]*'[^']*'//g")"
-  # A heredoc's body is data for its command, not commands: left out, so file text that names `chmod` or `internal/`
-  # isn't read as a write. The command line keeps its redirection, so `cat > internal/a.go <<EOF` is still judged.
-  # Its body starts on the next line, and a `<<` in quotes or a comment starts none (a quoted string that runs a
-  # command, "$(cat <<EOF", is read inside).
-  command="$(printf '%s' "$command" \
-    | perl -pe 's/("(?:(?!\$\(|`)[^"])*"|\x27[^\x27]*\x27|(?<![^\s;])#[^\x01]*)|<<-?\s*(["\x27]?)([A-Za-z_][A-Za-z0-9_]*)\2([^\x01]*)\x01(?:.*?;\x01)??\s*\3(?=\s*(?:;\x01|$))/defined $1 ? $1 : $4/ge; s/\x01/ /g')"
   # Variables set by plain `NAME=value` statements in this command are filled in, so `W=/x; cd "$W"` is read as
   # `cd "/x"` (lib-target-dir.sh, shared with red-first.sh). Nothing else is expanded: a path built any other way stays
   # a known limit.

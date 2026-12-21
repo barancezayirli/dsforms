@@ -202,6 +202,17 @@ for c in "gh api -X POST graphql -f query='mutation { mergePullRequest(input: {}
          'git push origin vlocal' 'git push origin nightly' 'git push origin nightly:refs/heads/x' 'gh pr create -t draft -b y'; do
   judge 2 "$work" "$c" "$(sh_call "$c")"
 done
+for c in "gh api https://api.github.com/graphql -f query='mutation { mergePullRequest(input: {}) { x } }'" "gh api 'graphql?x=1' -f query='mutation { mergePullRequest(input: {}) { x } }'" \
+         "gh api graphql/ -f query='mutation { mergePullRequest(input: {}) { x } }'" "gh api 'graph%71l' -f query='mutation { mergePullRequest(input: {}) { x } }'" \
+         'gh api -X POST https://api.github.com/repos/o/r/pulls/ -f title=x' 'git config --rename-section x remote.origin' 'git config rename-section user push' \
+         'git config --remove-section remote' 'git config --edit' 'git config -e' \
+         'gh pr create -t --draft -b y' 'gh pr create --title -d' 'gh pr create -b -dx' 'gh pr create --draft=false' 'gh pr create -td'; do
+  judge 2 "$work" "$c" "$(sh_call "$c")"
+done
+for c in 'gh pr create --help' 'gh pr create -t x -b y --draft' 'gh pr create -fd' 'gh pr create -tx -d' 'git config user.name push' \
+         'gh api https://api.github.com/repos/o/r/pulls/4'; do
+  judge 0 "$work" "$c" "$(sh_call "$c")"
+done
 for c in 'git push -u origin v2-redesign' 'git push origin HEAD:refs/heads/v3-idea' 'gh pr create -dt x -b y' 'gh release view v1' 'gh run view 5' 'gh run list' \
          'gh api repos/o/r/issues/5/comments -f body="see the /releases page, /contents/x and pulls/3/merge"' \
          "gh api graphql -f query='query { viewer { login } }'" 'gh api -H "Accept: x" repos/o/r/releases'; do

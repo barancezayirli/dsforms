@@ -134,3 +134,30 @@ pass "a commit message heredoc that names a removal" "$(bash_call "git commit -m
 don't rm internal/x.go
 EOF
 )\"")"
+block "a here-string is no heredoc" "$(bash_call 'cat <<<X
+rm internal/x.go
+X')"
+block "a shift is no heredoc" "$(bash_call 'echo $((1<<X))
+rm internal/x.go
+X')"
+block "an escaped heredoc mark" "$(bash_call 'echo \\<\\<X
+rm internal/x.go
+X')"
+block "a heredoc mark after an escaped quote" "$(bash_call 'echo "a \" <<X"
+rm internal/x.go
+X')"
+block "a heredoc fed to a shell" "$(bash_call "bash <<'X'
+rm internal/x.go
+X")"
+block "a substitution in a heredoc that expands" "$(bash_call 'cat <<X
+$(rm internal/x.go)
+X')"
+block "the same line as a command and as a heredoc's text" "$(bash_call "rm internal/x.go
+cat <<'X'
+rm internal/x.go
+X")"
+pass "two heredocs that name removals" "$(bash_call "cat <<'A' <<-B
+rm internal/x.go
+A
+	rm internal/y.go
+	B")"

@@ -59,6 +59,22 @@ sub api_route {
     if $text =~ m{/(contents|git/(refs|commits|trees|blobs)|merges|merge-upstream|branches/\S+/(protection|rename)|rulesets)(/|\W|$)};
 }
 
+# opens_draft: whether the words of `gh pr create` hold a draft flag that isn't another flag's value. --help opens none.
+sub opens_draft {
+  my @w = @_;
+  while (@w) {
+    my $o = shift @w;
+    return 1 if $o =~ /^--(draft(=true)?|help)$/;
+    if ($o =~ /^--(assignee|base|body|body-file|head|label|milestone|project|recover|reviewer|template|title)$/) { shift @w }
+    elsif ($o =~ /^-([efhw]*)(.)(.*)$/s && $o !~ /^--/) {
+      my ($before, $flag, $value) = ($1, $2, $3);
+      return 1 if "$before$flag" =~ /h/ || $flag eq 'd';
+      shift @w if $value eq '' && $flag =~ /[aBbFHlmprTt]/;
+    }
+  }
+  return 0;
+}
+
 sub gh {
   my (@w, @plain);
   while (@_) { # -R and --hostname take a value, and can stand anywhere
@@ -75,7 +91,7 @@ sub gh {
     || $group eq 'workflow' && $verb !~ /^(|list|ls|view)$/ || $group eq 'run' && $verb eq 'rerun';
   refuse("gh repo sync writes a branch past git; use git push") if $group eq 'repo' && $verb eq 'sync';
   refuse("a pull request is opened as a draft (--draft)")
-    if $group eq 'pr' && $verb =~ /^(create|new)$/ && !grep { /^(--draft(=true)?|-[efw]*d.*)$/ } @w;
+    if $group eq 'pr' && $verb =~ /^(create|new)$/ && !opens_draft(@w);
   refuse("gh aliases hide what runs") if $group eq 'alias' && $verb =~ /^(set|import)$/;
   return unless $group eq 'api';
   my ($method, $fields, @draft) = ('', 0);
@@ -98,7 +114,13 @@ sub gh {
     if ($o =~ /^-[a-zA-Z]*[XfFHqtp]$|^--(method|field|raw-field|header|jq|template|preview|cache|input)$/) { shift @rest }
     elsif ($o !~ /^-/) { $endpoint = $o; last }
   }
-  if ($endpoint =~ m{^/?graphql$}) {
+  # As the server reads it: no scheme, host, query or extra slashes.
+  $endpoint =~ s/%([0-9A-Fa-f]{2})/chr hex $1/ge;
+  $endpoint =~ s{^https?://[^/]*}{}i;
+  $endpoint =~ s/[?#].*//s;
+  $endpoint =~ s{/+}{/}g;
+  $endpoint =~ s{^/|/$}{}g;
+  if ($endpoint =~ m{^(api/)?graphql$}i) {
     refuse("merging by GraphQL is refused") if $all =~ /mergePullRequest|enablePullRequestAutoMerge|mergeBranch|createCommitOnBranch|updateRef|createRef/;
     refuse("a GraphQL query read from a file can't be checked") if $all =~ /=@|--input/;
   }
@@ -106,7 +128,7 @@ sub gh {
   refuse("a write whose route can't be read; write it out") if $endpoint =~ /^\$/ || $endpoint eq '';
   api_route($endpoint);
   refuse("a pull request is opened as a draft (-F draft=true)")
-    if $method eq 'POST' && $endpoint =~ m{/pulls/?(\?\S*)?$} && (!@draft || grep { $_ ne 'true' } @draft);
+    if $method eq 'POST' && $endpoint =~ m{/pulls$} && (!@draft || grep { $_ ne 'true' } @draft);
 }
 
 sub curl {
@@ -130,6 +152,8 @@ sub writes_push_setting {
   my @w = @_;
   my @plain = grep { !/^-/ } @w;
   return 0 if ($plain[0] // '') =~ /^(get|list)$/ || grep { /^(--get.*|--list|-l)$/ } @w;
+  return 1 if grep { /^(--edit|-e|edit)$/ } @w; # an editor can write any of them
+  return 1 if grep({ /^(--)?(rename|remove)-section$/ } @w) && grep { /^(alias|push|remote|url|branch|include|includeif)(\.|$)/i } @plain;
   my ($at) = grep { $w[$_] =~ $PUSH_KEY } 0 .. $#w;
   return 0 unless defined $at;
   return $at < $#w || grep { /^(--(add|replace-all|unset|unset-all)|set|unset)$/ } @w[0 .. $at];

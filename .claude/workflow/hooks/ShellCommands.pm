@@ -32,6 +32,8 @@ sub each_command {
 }
 
 # refuse_depth: the caller's way to refuse what is nested too deep to read.
+# on_data: called with each heredoc body that is only data: fed to no shell, and expanding to no command.
+our $on_data;
 our $too_deep = sub { die "nested too deep to read\n" };
 
 sub base_name { my ($n) = @_; $n =~ s{.*/}{}; return $n }
@@ -223,7 +225,8 @@ sub _parse {
         next unless defined $body_end; # no end: its lines are read as commands
         $i = $body_end;
         if ($line_shell || $continues) { _run_apart($s, $body, $depth + 1) }
-        elsif (!$doc->{quoted})        { _substitutions($s, $body, $depth) }
+        elsif (!$doc->{quoted} && $body =~ /\$\(|`/) { _substitutions($s, $body, $depth) }
+        elsif ($on_data)               { $on_data->($body) }
       }
       @heredocs   = ();
       $line_shell = 0;
