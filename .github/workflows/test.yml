@@ -65,6 +65,11 @@ jobs:
       - name: go build
         run: go build ./...
 
+      - name: workflow self-test
+        # The hooks and gate scripts in .claude/workflow. They are written on
+        # macOS, so this is the only place they meet Linux's bash, sed and awk.
+        run: .claude/workflow/scripts/self-test.sh
+
       - name: go test -race
         # -race because AGENTS.md §7 requires it, and because the store's db
         # pointer is swapped under live traffic during a restore — the one data
