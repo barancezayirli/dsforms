@@ -10,7 +10,7 @@ make build         # build the binary
 make dev-up        # docker compose with Mailpit on :8025
 ```
 
-[`AGENT.md`](../AGENT.md) is the working agreement — architecture, dependency
+[`AGENTS.md`](../AGENTS.md) is the working agreement — architecture, dependency
 rules, SQLite and HTTP conventions, and the testing standard. Read it before
 changing anything; it is written for whoever does the work next.
 
@@ -51,7 +51,7 @@ outside it reaching the scoring internals.
 
 ## Testing
 
-The suite is unusually opinionated, and `AGENT.md` §7 explains why. In short:
+The suite is unusually opinionated, and `AGENTS.md` §7 explains why. In short:
 tests are written before the fix and watched failing; assertions describe the
 behaviour rather than its absence; structural guards ship with fixtures that
 must trip them, because a guard nobody has watched fail is not a guard.

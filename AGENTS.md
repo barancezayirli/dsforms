@@ -1,14 +1,31 @@
-# dsforms — Agent Guide
+# Formward — Agent Guide
 
-Self-hosted form endpoint for static websites. Go + SQLite + Docker, one binary,
-no runtime dependencies.
+A form backend for websites: open source, self-hosted or hosted. Go + SQLite +
+Docker, one binary, no runtime dependencies. Formward is the new name of
+**dsforms**; the module, the binary and the image keep the old name until the
+rename task changes them.
 
 This is the working agreement for anyone — human or agent — changing this repo.
 `CLAUDE.md` points here; keep the detail in this file only, because two copies of
-a rule is how one of them ends up wrong.
+a rule is how one of them ends up wrong. Section numbers are cited from code
+comments, so don't renumber them.
 
 Most of what follows is a rule with a scar behind it. Where a section explains
 *why*, that is a bug this codebase actually shipped, not a hypothetical.
+
+**What the product is, decided by the owner:**
+
+- **The whole product is open source**, the hosted version included.
+- **Self-hosted gets every feature, with no limits.** Organizations, with
+  sign-up, plans and billing, are the only hosted-only part. A self-hoster never
+  sees plans or billing.
+- **An existing install keeps working**: it upgrades in place with its data, its
+  form addresses and its settings.
+- **Plans are settings**, changed without a release. Over a plan's submission
+  limit, messages are kept for a month and the owner is asked to upgrade; none
+  is thrown away on arrival.
+- **No AI in the app.** AI features ship as MCP tools and skills.
+- **Running costs stay close to hosting only.** A paid service is never required.
 
 ---
 
@@ -26,86 +43,124 @@ Default login is `admin` / `admin`; the admin warns until it is changed.
 
 ## 2. Development workflow
 
-Every change beyond a typo is one **task**: one GitHub issue, one branch, one
-plan, one PR. The steps are mandatory and in order; none is skipped or
-reordered. Steps 4 and 9 are the ones skipped under time pressure, and the ones
-that cost most when skipped.
+How a change gets from an idea to a release. Contributing by hand? Read
+[`CONTRIBUTING.md`](CONTRIBUTING.md) and §3–§9; the rest of this section is how
+the maintainer's agents work.
 
-Tasks are issues in this repo, on the
-[DSForms Roadmap board](https://github.com/users/barancezayirli/projects/3):
-**Backlog → Ready → In progress → In review → Done**. A new issue lands in
-*Backlog*; the maintainer moves it to *Ready* to mean "do this next", and only a
-*Ready* task is picked up. Priority (P0–P2) is set when the issue is created;
-Size, Estimate and the dates are the maintainer's to fill or leave. The project
-is open source, so issues are public: write them for a reader who has never
-seen the conversation that produced them.
+### The branches
 
-### Sizing a task: don't split without a reason
+| Branch | Holds |
+|---|---|
+| `main` | what users have. **Every merge into it publishes a version** (tag, changelog, Docker image). Only the maintainer merges |
+| `release/formward` | the next version. All work starts here and comes back here |
+| `feature/phase-N` | one phase of the build plan, merged into the release branch when it is finished |
+| `phase-N/t<n>-<slug>` | one task, merged into its phase |
+| `fix/<slug>` | an urgent fix for today's users: from `main`, a small PR to `main`, then `main` is merged into `release/formward` |
 
-Size the task yourself; don't ask whether to split as a routine question. A
-feature that ships together is one task, even when it is large: this repo
-releases on merge, so splitting one feature across PRs ships the first half to
-users on its own.
+`release/formward` merges into `main` once, when everything is ready. That is the
+release. Never commit source to `main`; never squash or force a push.
 
-Propose a split only when the task would carry several **independent** pieces
-of work, each releasable alone and too much to review well at once, and say
-why. Work that shares files, tables or a release stays one task.
+### The cycle
 
-Steps inside a task are a **checklist in the issue**, not separate issues. A
-checkpoint that must pass before the rest is built is a checklist item marked
-as a checkpoint.
+| Step | Skill | Ends with |
+|---|---|---|
+| Think it through with the owner | `brainstorm` | features and a build plan |
+| Plan a phase: screens if any, design, spec, tasks | `brainstorm`, `write-spec`, `write-task` | **one approval by the owner** |
+| Build it, review it, test it, merge it into the release branch | `run-epic` | a report |
+| Release | `release` | a pull request the maintainer merges |
 
-### Writing the issue
+The plan is approved before any test or code is written; silence is not approval.
+A phase then runs without asking, and stops only for a question that changes the
+scope or is hard to undo, a Critical finding still open after two fix attempts,
+or something only the owner can do.
 
-Create issues with the `create-task` skill
-([`.claude/skills/create-task/SKILL.md`](.claude/skills/create-task/SKILL.md));
-it holds the issue shape and the procedure. **Show the issue text and get a yes
-before creating it**: creating an issue publishes it.
+**A new session:** read this file, then `planning/build-plan.md` and the newest
+`planning/progress/phase-N.md`. An unfinished phase resumes with
+`/run-epic <N>`. Otherwise the next phase in the build plan is planned with the
+owner; with no build plan yet, that is what to make first.
 
-### The steps
+### Where things are
 
-**1 — Issue.** Draft it, get it approved, create it. It lands in *Backlog*.
+| What | Where |
+|---|---|
+| Requirements, in the owner's words | the maintainer's board (`.claude/workflow/guides/board.md`) |
+| Bugs and requests from outside | GitHub issues |
+| Features, build plan, designs, specs, tasks, decisions, progress, reports | `planning/` ([its README](planning/README.md)) |
+| Guides for users | `docs/` (published by GitHub Pages) |
+| Skills, agents, hooks, gates | `.claude/` ([its README](.claude/workflow/README.md)) |
 
-**2 — Branch.** From up-to-date `main`, using the prefixes in §9. Never commit to
-`main` directly. Move the card from *Ready* to *In progress*.
+**This repository is public.** Prices, business plans, customers, how the hosted
+service is run, and a security weakness that isn't fixed yet stay on the board.
+Creating an issue or a pull request publishes it: show the text and get a yes
+first.
 
-**3 — Orient.** Read this file and check `docs/design/specs/` for a spec covering
-the area. Do not re-implement something already merged.
+### The gates
 
-**4 — Plan, and get it approved.** Enter plan mode, research the real code
-before proposing, and get explicit approval before editing. **The issue — or a
-design document, or a handoff — is not approval to start implementing**: it
-settles *what*, not *how*. Silence is not approval.
+`.claude/workflow/scripts/run-gates.sh` runs the lines of `.claude/workflow.conf`:
 
-**5 — Implement test-first.** Per §7. Work in dependency order: leaf packages,
-then `store`, then `handler`, with `main.go` wiring last. Tick the issue's
-checklist as items land; stop at a checkpoint until it passes.
+- **Every task:** failing tests first, the build, one review, the tests of the
+  changed packages and of everything that depends on them, and the browser tests
+  when a page changed.
+- **Every phase:** the gap analysis, one full review, every test with `-race`,
+  the browser tests in Chromium, the QA round, the report.
+- **Before the release:** six reviews and a security review, three browsers,
+  coverage minimums (90% for sensitive packages, 80% elsewhere), and an upgrade
+  of an install made with the last release.
 
-**6 — Verify for real.** `go test -race ./... && go vet ./... && gofmt -l .`,
-then *run the thing*. Bugs this suite has been green through: a CSS comment that
-silently swallowed the webfont, a timestamp format SQLite could not parse, a
-drawer needing five presses of Back to close, and a login page injected into an
-overlay. Thirty seconds in a browser caught all four.
+There is no mutation testing until the first version is ready; then it is decided
+again. §7's "break the code and watch the test fail" still applies by hand.
 
-**7 — Review your own diff** top to bottom, as a stranger, before asking anyone
-else to.
+**Every review finding is fixed.** Nothing is deferred on your own judgement: one
+you believe is wrong or out of scope goes to the owner with your reasoning, and
+the owner decides whether it becomes a task, gets fixed, or is dropped.
 
-**8 — Open the PR** with `Closes #<issue>` in the body. Its title sets the
-release bump. Move the card to *In review*.
+### Sensitive areas
 
-**9 — Run the PR review.** `/pr-review-toolkit:review-pr` on the branch. **Do not
-skip this, including for small changes.** On this repo it once returned ~50
-findings on a branch whose tests were entirely green — one of them a full spam
-bypass. **Fix every finding.** Nothing is deferred on your own judgement: a
-finding you believe is wrong or out of scope goes to the maintainer with your
-reasoning, and the maintainer decides whether it becomes a task, gets fixed, or
-is dropped. An unfixed security finding never goes into a public issue.
+A mistake here loses data, lets someone in, or can't be taken back. They get an
+Opus review for each task and the higher coverage minimum. The paths are
+`sensitive=` in `.claude/workflow.conf`:
 
-**10 — Comment on the issue:** bullet points (decisions made, what was
-implemented) and one short paragraph (why, and the effect).
+sign-in and sessions · OAuth and tokens · the MCP server · the spam decision ·
+the database and its schema · backups · webhooks, email and any address somebody
+else typed · organizations, plans and billing, once they exist.
 
-**11 — Propose the merge; do not self-merge.** Merging closes the issue, moves
-the card to *Done*, and releases.
+### Parallel work
+
+At most two building agents at once, each in its own worktree beside this
+repository (`../formward-T<n>`) with its own slot, 1 or 2.
+
+### Start the app
+
+```bash
+D=$(mktemp -d)            # disposable data
+go build -o "$D/app" . && DB_PATH="$D/app.db" BACKUP_LOCAL_DIR="$D/backups" \
+  SECRET_KEY=local-only-not-a-secret-0123456789abcdef \
+  BASE_URL=http://localhost:808<slot> LISTEN_ADDR=:808<slot> "$D/app"
+```
+
+Stop it by its pid or port, never by a name pattern. `make dev-up` runs it in
+Docker on `:8080` with Mailpit on `:8025`, for anything that sends email.
+
+### QA round
+
+At a phase's end, every acceptance criterion is checked by hand in the running
+app, as a person would:
+
+1. Build and start the app as above on empty data, and once on a copy of a
+   database made by the last release.
+2. For each criterion: do it, look at the result, and save the evidence (a
+   screenshot, a response, a row) in `planning/qa/phase-N/`. A test passing is
+   not evidence.
+3. Submit forms the way a website does: a plain form post and a JSON one, from
+   another origin, with field names a stranger picked.
+4. Check the self-hosted install shows nothing about plans, billing or
+   organizations.
+5. Test data only. No real person's data in a file here.
+
+Run the thing: bugs this suite has been green through include a CSS comment that
+silently swallowed the webfont, a drawer needing five presses of Back to close,
+and a login page injected into an overlay. Thirty seconds in a browser caught
+each.
 
 ---
 
@@ -554,7 +609,9 @@ internal/
 templates/               html/template, embedded
 static/                  app.css, app.js, fonts — embedded
 docs/                    index.html (GitHub Pages), design/specs/, screenshots/
-scripts/                 build-icons.sh, changelog.sh
+planning/                how the next version is planned and built
+scripts/                 build-icons.sh, changelog.sh, go-test.sh, cover.sh
+.claude/                 the workflow: skills, agents, hooks, gates
 ```
 
 ---
@@ -569,6 +626,9 @@ refactor: replace HMAC auth with DB-backed sessions
 docs:     add README with deployment guide
 chore:    add Makefile with test and build targets
 ```
+
+A task's commits are titled `phase-N/T<n>: <what>` instead. A title with `!`
+(`feat!:`) on a pull request to `main` makes the release a major version.
 
 One concern per commit. A mechanical repo-wide change — a rename, a formatting
 pass — goes in its own commit so the substantive diff stays readable.

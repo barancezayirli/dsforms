@@ -1,6 +1,6 @@
 # CLAUDE.md
 
-The working agreement for this repo lives in **[AGENT.md](AGENT.md)**.
+The working agreement for this repo lives in **[AGENTS.md](AGENTS.md)**.
 
 Read it before changing anything. It covers the development workflow, the
 package architecture and dependency rules, Go and SQLite conventions specific to

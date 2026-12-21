@@ -11,12 +11,22 @@ narrow — a form backend that stays a single binary with a single SQLite file.
 Features that widen that surface are more likely to be declined than a bad
 patch is, and it is nobody's idea of fun to hear that after the work is done.
 
+**Where a pull request goes.** dsforms is becoming **Formward**, and the next
+version is built on the `release/formward` branch.
+
+- A bug fix goes to `main`. It ships as soon as it is merged.
+- A feature starts as an issue, and its pull request goes to
+  `release/formward`. It ships when that version is released.
+
+You need none of the agent tooling in `.claude/` to contribute: `make test`,
+`make lint` and `make fmt` are enough.
+
 Good first contributions: a bug with a reproduction, a documentation gap you
 hit while deploying, a test for a path that has none.
 
 ## The working agreement
 
-[`AGENT.md`](AGENT.md) is the real document. It covers the architecture and its
+[`AGENTS.md`](AGENTS.md) is the real document. It covers the architecture and its
 dependency rules, the SQLite and HTTP conventions, and the testing standard.
 It is longer than most contributing guides because it is written for people —
 and models — doing the work, not as a formality.

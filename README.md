@@ -157,7 +157,7 @@ Found something? Please report it privately — see **[SECURITY.md](SECURITY.md)
 ## Contributing
 
 Issues and pull requests are welcome — start with
-**[CONTRIBUTING.md](CONTRIBUTING.md)**. [`AGENT.md`](AGENT.md) is the working
+**[CONTRIBUTING.md](CONTRIBUTING.md)**. [`AGENTS.md`](AGENTS.md) is the working
 agreement this project actually runs on, and its testing section is worth
 reading before a first patch.
 
