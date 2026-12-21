@@ -272,7 +272,7 @@ func (s *Store) ListAPITokens(userID string) ([]APIToken, error) {
 // DeleteAPIToken revokes one of a user's own tokens and reports whether a row
 // went.
 //
-// Scoped by owner as well as by id, per AGENT.md §5: the id arrives from a form
+// Scoped by owner as well as by id, per AGENTS.md §5: the id arrives from a form
 // post, and an id-only DELETE would revoke another user's credential and report
 // success. Deleting nothing is not an error — a double-submitted revoke is the
 // ordinary way to reach it.

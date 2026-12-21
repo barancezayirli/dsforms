@@ -260,7 +260,7 @@ func TestClampInt(t *testing.T) {
 //
 // A warning in a container log is one nobody reads before exposing the port.
 // This is a refusal to start, with a named opt-out for localhost and private
-// networks, which is the bar AGENT.md §4 sets for a panic: something a running
+// networks, which is the bar AGENTS.md §4 sets for a panic: something a running
 // process cannot fix.
 //
 // Does not use t.Parallel because t.Setenv is incompatible with it.

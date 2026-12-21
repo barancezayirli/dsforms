@@ -1575,7 +1575,7 @@ func TestListSubmissionsFiltered(t *testing.T) {
 	}
 }
 
-// TestListSubmissionsFilteredPopulatesTheWholeStruct. AGENT.md §5: a query
+// TestListSubmissionsFilteredPopulatesTheWholeStruct. AGENTS.md §5: a query
 // selecting a subset of the columns returns a value whose other fields are
 // silently zero, which shipped a screen reading score 0 beside a breakdown
 // summing to 11.

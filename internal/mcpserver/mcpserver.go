@@ -36,7 +36,7 @@ import (
 
 // Store is what this package needs from storage, and nothing else.
 //
-// Declared by the consumer, per AGENT.md §3, and pinned here rather than in
+// Declared by the consumer, per AGENTS.md §3, and pinned here rather than in
 // main.go — the same arrangement internal/broadcaster uses, because this package
 // is not a handler and main.go's assertion block is read by a test that requires
 // every handler field to be wired.

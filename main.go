@@ -949,7 +949,7 @@ func main() {
 			// the least safe outcome available: `dsforms --help`, `dsforms
 			// backupp create`, or a typo in a deploy script all silently began
 			// serving instead of reporting that the command was not understood.
-			// AGENT.md §4 — in a switch over a closed set, the default denies.
+			// AGENTS.md §4 — in a switch over a closed set, the default denies.
 			fmt.Fprintf(os.Stderr, "dsforms: unknown command %q\n\n", os.Args[1])
 			fmt.Fprintln(os.Stderr, "Usage:")
 			fmt.Fprintln(os.Stderr, "  dsforms                      start the server")

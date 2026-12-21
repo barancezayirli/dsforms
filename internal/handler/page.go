@@ -170,7 +170,7 @@ func (b *Base) Shell(w http.ResponseWriter, r *http.Request, title, active strin
 //
 // `b.Nav == nil` is false for a non-nil interface holding a nil pointer — the
 // classic Go trap — so a Base wired with a (*store.Store)(nil) sailed past the
-// guard and panicked inside NavCounts on the first request. AGENT.md §4: never
+// guard and panicked inside NavCounts on the first request. AGENTS.md §4: never
 // panic during a request. Unreachable from main, which exits if the store cannot
 // open, but the guard exists precisely for the wiring nobody checked.
 func isNil(v any) bool {

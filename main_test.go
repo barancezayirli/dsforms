@@ -901,7 +901,7 @@ func normalizePath(p string) string {
 // the least safe response available to "I do not understand this command" — the
 // operator believes one thing happened while another did.
 //
-// AGENT.md §4: in a switch over a closed value set the safe outcome is never the
+// AGENTS.md §4: in a switch over a closed value set the safe outcome is never the
 // fall-through; name every case and let the default deny.
 func TestUnknownSubcommandDoesNotStartTheServer(t *testing.T) {
 	t.Parallel()

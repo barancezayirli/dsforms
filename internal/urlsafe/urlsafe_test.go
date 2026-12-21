@@ -371,7 +371,7 @@ func TestAcceptedPathsSurvivePathClean(t *testing.T) {
 }
 
 // TestPathCleanStillMovesBackslashesForward characterises the standard-library
-// behaviour the guard above depends on, per AGENT.md §7: pin what you depend on,
+// behaviour the guard above depends on, per AGENTS.md §7: pin what you depend on,
 // not only what you wrote. If a future Go release stops doing this, the reason
 // for the backslash rule disappears and someone should be told why it is there.
 func TestPathCleanStillMovesBackslashesForward(t *testing.T) {

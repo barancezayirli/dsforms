@@ -479,7 +479,7 @@ func TestListSubmissionsRefusesAnUnknownStatus(t *testing.T) {
 
 // TestListSubmissionsPopulatesTheWholeSubmission. A tool result that silently
 // reports score 0 for a submission the database says scored 2 is the same defect
-// as the partial reads AGENT.md §5 records, one layer further out.
+// as the partial reads AGENTS.md §5 records, one layer further out.
 func TestListSubmissionsPopulatesTheWholeSubmission(t *testing.T) {
 	t.Parallel()
 	// The IP-including harness, because this test is about every field arriving
@@ -764,7 +764,7 @@ func TestMarkAllRead(t *testing.T) {
 //
 // An allow rule skips the block list and all scoring, and an IP or CIDR allow
 // rule turns one forgeable X-Forwarded-For header into a filter bypass — the
-// recorded risk in AGENT.md §6. The kind is a constant at the call site rather
+// recorded risk in AGENTS.md §6. The kind is a constant at the call site rather
 // than an input, so there is no string a client can send to reach it.
 func TestAddBlockRuleCannotCreateAnAllowRule(t *testing.T) {
 	t.Parallel()

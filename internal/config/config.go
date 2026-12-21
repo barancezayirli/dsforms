@@ -130,7 +130,7 @@ func Load() Config {
 // available about how clients actually reach this instance, and an MCP token
 // travels in an Authorization header on every single request.
 //
-// This is a panic rather than a warning for the reason AGENT.md §4 gives: it is
+// This is a panic rather than a warning for the reason AGENTS.md §4 gives: it is
 // something a running process cannot fix, and a warning in a container log is
 // one nobody reads before exposing the port. The opt-out is named rather than
 // inferred from the hostname, because a private-network deployment behind a

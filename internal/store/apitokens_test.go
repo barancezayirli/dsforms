@@ -198,7 +198,7 @@ func TestListAPITokensIsScopedToItsUser(t *testing.T) {
 // TestDeleteAPITokenCannotRevokeAnotherUsersToken.
 //
 // The id is a UUID, so this is not the likeliest attack — but the delete is
-// reachable from a form post, and AGENT.md §5 requires every id-scoped statement
+// reachable from a form post, and AGENTS.md §5 requires every id-scoped statement
 // to be scoped by owner as well. Without the user_id clause this deletes
 // someone else's credential and reports success.
 func TestDeleteAPITokenCannotRevokeAnotherUsersToken(t *testing.T) {

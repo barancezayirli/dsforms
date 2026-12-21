@@ -199,7 +199,7 @@ func TestBackupsPageRendersTheMeasuredSize(t *testing.T) {
 // submission whose breakdown could not be READ has no signals, so it fell
 // through to "Scored below the threshold, so it was delivered" — printed beside
 // a notice saying the submission had been held, above a score above the
-// threshold. Three contradictory claims in one panel. AGENT.md §4: an inaccurate
+// threshold. Three contradictory claims in one panel. AGENTS.md §4: an inaccurate
 // message is worse than a generic one.
 //
 // Asserted against rendered output rather than struct state, because the

@@ -46,7 +46,7 @@ func TestParseScopesDropsWhatItDoesNotUnderstand(t *testing.T) {
 	}
 }
 
-// TestScopeValidDeniesByDefault. The one-line version of the rule AGENT.md §4
+// TestScopeValidDeniesByDefault. The one-line version of the rule AGENTS.md §4
 // states: in a switch over a closed value set, the safe outcome is never the
 // default branch.
 func TestScopeValidDeniesByDefault(t *testing.T) {

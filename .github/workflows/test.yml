@@ -1,12 +1,13 @@
 name: Tests
 
-# Runs the suite on every push to main and every pull request against it.
+# Runs the suite on every push to main and to the release branch, and on every pull
+# request against either.
 #
 # Until now nothing ran the tests automatically: .github/workflows/ held only
 # auto-tag and docker-publish, so every guard in this repo — the wiring checks,
 # the AST detectors, the contract probes, the mutation-verified regressions —
 # fired only when someone remembered to run them locally. A guard nobody runs is
-# the same as no guard, which is the rule AGENT.md §7 states about tests and
+# the same as no guard, which is the rule AGENTS.md §7 states about tests and
 # applies just as well to the running of them.
 #
 # Free: dsforms is a public repository and this uses a standard GitHub-hosted
@@ -16,9 +17,9 @@ name: Tests
 
 on:
   push:
-    branches: [main]
+    branches: [main, release/formward]
   pull_request:
-    branches: [main]
+    branches: [main, release/formward]
 
 # This workflow only reads the code. auto-tag.yml needs contents:write to push a
 # tag; there is no reason for this one to be able to write anything.
@@ -65,7 +66,7 @@ jobs:
         run: go build ./...
 
       - name: go test -race
-        # -race because AGENT.md §7 requires it, and because the store's db
+        # -race because AGENTS.md §7 requires it, and because the store's db
         # pointer is swapped under live traffic during a restore — the one data
         # race this repo has had was found this way and is now guarded.
         #

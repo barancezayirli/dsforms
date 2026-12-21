@@ -1226,7 +1226,7 @@ func (s *Server) registerInstanceWideTools(srv *mcp.Server, scopes Scopes) {
 			}
 			// screen.KindBlock is passed as a constant, never taken from the input.
 			// An allow rule matching an IP or CIDR turns one forgeable header into a
-			// bypass of the block list and all scoring — see AGENT.md §6 — so the
+			// bypass of the block list and all scoring — see AGENTS.md §6 — so the
 			// permissive kind is not reachable from here at all, rather than
 			// reachable and validated.
 			rule, err := s.store.AddFilterRule(screen.KindBlock, strings.TrimSpace(in.Type), in.Value, in.Note)

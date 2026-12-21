@@ -168,7 +168,7 @@ func (h *BackupHandler) Import(w http.ResponseWriter, r *http.Request) {
 			flash.Set(w, h.SecretKey, "error",
 				"That file was rejected. Your database is unchanged.")
 		default:
-			// Never the reassuring message. AGENT.md §4: in a switch over a closed
+			// Never the reassuring message. AGENTS.md §4: in a switch over a closed
 			// set the safe outcome is not default. Every return from Import carries
 			// a sentinel today, so this is unreachable — which is exactly when the
 			// next unsentinelled return starts telling an operator their database

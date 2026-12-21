@@ -535,7 +535,7 @@ func redirectFieldNames(f *ast.File) map[string]bool {
 // isRedirectString reports whether e evaluates to "_redirect": as a literal, as
 // a concatenation of literals, or through one of the named identifiers.
 //
-// The concatenation case is not hypothetical padding. AGENT.md §7 records a scan
+// The concatenation case is not hypothetical padding. AGENTS.md §7 records a scan
 // in this repo that "inspected zero queries because it looked for string
 // literals when every query is a concatenation" — the same evasion, in the same
 // codebase, caught once already.
