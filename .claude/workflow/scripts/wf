@@ -1,0 +1,18 @@
+#!/bin/bash
+# The workflow's Go tool (.claude/workflow/tool, its own module): wf test-check|junit|alone|affected|e2e-scope|sensitive|sensitive-dirs|trace.
+# Builds quietly into the user's cache, one binary per source of the tool (a hash of go.mod, go.sum, its non-test .go files and of the Go version, so
+# two copies of one tool in different folders share it), and runs it in the caller's folder. The project's own Go settings
+# (GOFLAGS, a workspace, coverage) are not this tool's: they are dropped for its build.
+dir=$(cd "$(dirname "${BASH_SOURCE[0]}")/../tool" && pwd) || { echo "wf: no tool folder beside $0" >&2; exit 2; }
+sha() { if command -v sha256sum >/dev/null 2>&1; then sha256sum "$@"; else shasum -a 256 "$@"; fi; }
+key=$({ go version; cd "$dir" && find . -maxdepth 1 -type f \( -name go.mod -o -name go.sum -o \( -name '*.go' ! -name '*_test.go' \) \) -print0 | LC_ALL=C sort -z | while IFS= read -r -d '' f; do sha "$f"; done; } | sha | cut -d' ' -f1)
+[ -n "$key" ] || { echo "wf: could not hash the tool's source" >&2; exit 2; }
+bin="${XDG_CACHE_HOME:-$HOME/.cache}/formward-workflow/$key/wf"
+if [ ! -x "$bin" ]; then
+  mkdir -p "$(dirname "$bin")" || exit 2
+  # Built under a name of its own and renamed, so two runs at once never read or write a half-made binary.
+  tmp="$bin.$$"
+  env -u GOFLAGS -u GOCOVERDIR GOWORK=off CGO_ENABLED=0 go build -C "$dir" -trimpath -o "$tmp" . || { rm -f "$tmp"; exit 2; }
+  mv -f "$tmp" "$bin" || exit 2
+fi
+exec "$bin" "$@"

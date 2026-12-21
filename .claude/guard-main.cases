@@ -1,0 +1,118 @@
+# This repository's guard-main cases, sourced by guard-main.test.sh (pass/block/expect/edit_call/bash_call).
+# They cover what guard_dirs= and guard_files= in .claude/workflow.conf protect.
+
+# Reads on main pass.
+pass "a read that hides its errors" "$(bash_call 'cat .claude/settings.json 2>/dev/null')"
+pass "grep in the Makefile, errors hidden" "$(bash_call 'grep -rn x Makefile .github 2>/dev/null')"
+pass "notes into a scratch file that mention source" "$(bash_call "cat > /tmp/scratch/notes.md <<'EOF'
+see internal/store/merge.go
+EOF")"
+pass "a heredoc to a doc whose text names source paths and writing words" "$(bash_call "cat > docs/notes.md <<'EOF'
+run chmod 700 static/app.js, then rm internal/x
+EOF")"
+pass "a script fed by a heredoc whose text names source paths" "$(bash_call "node - <<'JS'
+console.log('cp internal/x static/y')
+JS")"
+block "a heredoc written into a source path" "$(bash_call "cat > internal/store/a.go <<'EOF'
+package store
+EOF")"
+block "a source write after a heredoc" "$(bash_call "cat > /tmp/scratch/a <<'EOF'
+x
+EOF
+rm -rf internal/x")"
+pass "an arrow in a string" "$(bash_call 'echo "a -> b" | grep internal/')"
+pass "an arrow in a subshell" "$(bash_call 'x=$(echo "a => b"); grep "$x" internal/')"
+pass "output to stderr" "$(bash_call 'ls templates/base.html >&2')"
+pass "git log of a source path" "$(bash_call 'git log --oneline -- internal/')"
+pass "a description that mentions a write" "$(bash_call 'git status' 'Write output > internal/x')"
+pass "a description with rm in it" "$(bash_call 'git status' 'Show status (rm internal/x later)')"
+pass "a new branch" "$(bash_call 'git checkout -q -b phase-2/x')"
+pass "back to main and pull" "$(bash_call 'git checkout -q main && git pull -q')"
+pass "a source file read, errors hidden (the old hook blocked it)" "$(bash_call 'cat internal/x-core/a.go 2>/dev/null')"
+pass "an arrow before a source path" "$(bash_call 'git commit -m "move helper -> internal/x-text"')"
+pass "a fat arrow before a source path" "$(bash_call 'grep -n "=> internal/" docs/architecture.md')"
+pass "make test" "$(bash_call 'make test')"
+pass "a docs commit naming a package and install" "$(bash_call 'git commit -m "Add a package: internal/x-mcp with install step"')"
+pass "a single-quoted commit message with cp" "$(bash_call "git commit -m 'cp internal/x'")"
+pass "a PR title and body with writing words" "$(bash_call 'gh pr create --title "rm internal/x" --body "install it"')"
+pass "npm info (not i)" "$(bash_call 'npm info react')"
+pass "back to main, then a listing" "$(bash_call 'git checkout main && ls internal/')"
+pass "closing a stream" "$(bash_call 'cat internal/a.go >&-')"
+
+# Writes into source on main are blocked.
+block "a redirect into internal" "$(bash_call 'cat > internal/x.go')"
+block "a redirect with no space" "$(bash_call 'cat>internal/x.go')"
+block "a quoted redirect target" "$(bash_call 'echo x > "internal/x.go"')"
+block "an append to the Makefile" "$(bash_call 'echo x >> Makefile')"
+block "a clobbering redirect" "$(bash_call 'echo x >| internal/x')"
+block "both streams redirected" "$(bash_call 'echo x &> internal/x')"
+block "both streams appended" "$(bash_call 'echo x &>> internal/x')"
+block "a second redirect with no space" "$(bash_call 'echo a 2>/dev/null>internal/b')"
+block "stdout and stderr into internal" "$(bash_call 'echo x >& internal/a.go')"
+block "stdout and stderr into internal, no space" "$(bash_call 'echo x >&internal/a.go')"
+block "a copy into static" "$(bash_call 'cp a static/b')"
+block "a removal in internal" "$(bash_call 'rm -rf internal/store')"
+block "a move into internal" "$(bash_call 'mv x internal/y')"
+block "tee into internal" "$(bash_call 'echo x | tee -a internal/a.go')"
+block "a write after &&" "$(bash_call 'cd /tmp && cp a internal/b')"
+block "a write on a second line" "$(bash_call 'echo hi
+rm -rf internal/x')"
+block "a write in a block" "$(bash_call '{ rm internal/x; }')"
+block "a write in an if" "$(bash_call 'if true; then rm internal/x; fi')"
+block "a write in a loop" "$(bash_call 'for f in a; do rm internal/$f; done')"
+block "a write in backquotes" "$(bash_call 'echo `rm internal/x`')"
+block "a write by full path" "$(bash_call '/bin/rm internal/x')"
+block "a write by xargs" "$(bash_call 'ls | xargs rm internal/x')"
+block "an in-place edit of go.mod" "$(bash_call "sed -i '' s/a/b/ go.mod")"
+block "a long in-place edit" "$(bash_call 'sed --in-place s/a/b/ internal/x.go')"
+block "perl in place" "$(bash_call "perl -pi -e 's/a/b/' internal/x.go")"
+block "git rm" "$(bash_call 'git rm internal/x.go')"
+block "git restore" "$(bash_call 'git restore internal/x.go')"
+block "git checkout of a path" "$(bash_call 'git checkout -- internal/x.go')"
+block "dd into internal" "$(bash_call 'dd if=/dev/zero of=internal/x bs=1 count=1')"
+block "find -delete" "$(bash_call 'find internal -name "*.orig" -delete')"
+block "mkdir in internal" "$(bash_call 'mkdir -p internal/x-new/src')"
+block "touch in static" "$(bash_call 'touch static/x.js')"
+block "ln into internal" "$(bash_call 'ln -s /tmp/a internal/store/a')"
+block "install into internal" "$(bash_call 'install -m644 a internal/b')"
+block "patch in internal" "$(bash_call 'patch -p1 -d internal/ < /tmp/x.patch')"
+block "sudo cp" "$(bash_call 'sudo cp a internal/b')"
+block "git mv" "$(bash_call 'git mv internal/a internal/b')"
+block "a copy to a flag's directory" "$(bash_call 'cp --target-directory=internal/x a')"
+block "perl -0pi" "$(bash_call "perl -0pi -e 's/a/b/' internal/a.go")"
+block "git checkout of a path from a ref" "$(bash_call 'git checkout HEAD internal/a.go')"
+block "curl into internal" "$(bash_call 'curl -sSLo internal/a.go https://example.com/a')"
+block "a source write after a URL that names internal" "$(bash_call 'curl -s https://example.com/internal/x; rm internal/a.go')"
+block "a copy to a URL-shaped path that climbs into internal" "$(bash_call 'cp a https://x.com/../../internal/a.go')"
+block "a copy to a made-up scheme that climbs into internal" "$(bash_call 'cp a x://../internal/a.go')"
+block "a redirection to a URL-shaped path into internal" "$(bash_call 'echo x > https://x.com/../../internal/a.go')"
+block "wget into internal" "$(bash_call 'wget -O internal/a.go https://example.com/a')"
+block "tar extracted into internal" "$(bash_call 'tar -xf /tmp/x.tar -C internal')"
+block "rmdir in internal" "$(bash_call 'rmdir internal/a')"
+block "chmod in internal" "$(bash_call 'chmod +x internal/a.go')"
+block "git clean in internal" "$(bash_call 'git clean -fd internal')"
+block "sponge into internal" "$(bash_call 'echo x | sponge internal/a.go')"
+block "Write into internal" "$(edit_call Write internal/a.go)"
+block "Edit in static" "$(edit_call Edit static/x.js)"
+block "Edit of a source path in another case" "$(edit_call Edit Internal/a.go)"
+block "MultiEdit in internal" "$(edit_call MultiEdit internal/store/store.go)"
+block "NotebookEdit in internal" "$(edit_call NotebookEdit internal/x.ipynb)"
+expect 2 master "a redirect into internal, on master" "$(bash_call 'cat > internal/x.go')"
+
+# Go: packages and formatting on main.
+for c in 'go get github.com/x/y' 'go mod tidy' 'go mod init x' 'go generate ./...' 'gofmt -w .' 'gofmt -l -w internal' \
+         'shfmt -w scripts' 'npm --prefix e2e install' 'make fmt' 'CGO_ENABLED=0 go get x' 'cd /tmp && true; go mod tidy'; do
+  block "$c" "$(bash_call "$c")"
+done
+for c in 'go build ./...' 'go test ./internal/store' 'go vet ./...' 'go mod graph' 'go mod download' 'go list ./...' \
+         'gofmt -l .' 'make fmt-check' 'npm view playwright' 'shfmt -d scripts'; do
+  pass "$c" "$(bash_call "$c")"
+done
+block "Edit of main.go" "$(edit_call Edit main.go)"
+block "Edit of a template" "$(edit_call Edit templates/base.html)"
+block "Edit of the Dockerfile" "$(edit_call Edit Dockerfile)"
+block "Write of a browser test" "$(edit_call Write e2e/signin.spec.ts)"
+block "a check and then a real format" "$(bash_call 'gofmt -l . || gofmt -w .')"
+pass "Write of a plan" "$(edit_call Write planning/build-plan.md)"
+pass "Edit of a guide for users" "$(edit_call Edit docs/configuration.md)"
+pass "Edit of the workflow" "$(edit_call Edit .claude/workflow.conf)"
