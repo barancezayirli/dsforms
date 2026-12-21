@@ -66,6 +66,7 @@ sub opens_draft {
     my $o = shift @w;
     return 1 if $o =~ /^--(draft(=true)?|help)$/;
     if ($o =~ /^--(assignee|base|body|body-file|head|label|milestone|project|recover|reviewer|template|title)$/) { shift @w }
+    elsif ($o =~ /^-[defhw]*([dh])=(.*)$/s) { return 1 if $2 =~ /^(true|1)$/ }
     elsif ($o =~ /^-([efhw]*)(.)(.*)$/s && $o !~ /^--/) {
       my ($before, $flag, $value) = ($1, $2, $3);
       return 1 if "$before$flag" =~ /h/ || $flag eq 'd';
@@ -125,7 +126,7 @@ sub gh {
     refuse("a GraphQL query read from a file can't be checked") if $all =~ /=@|--input/;
   }
   return if $method eq 'GET';
-  refuse("a write whose route can't be read; write it out") if $endpoint =~ /^\$/ || $endpoint eq '';
+  refuse("a write whose route can't be read; write it out") if $endpoint =~ /\$/ || $endpoint eq '';
   api_route($endpoint);
   refuse("a pull request is opened as a draft (-F draft=true)")
     if $method eq 'POST' && $endpoint =~ m{/pulls$} && (!@draft || grep { $_ ne 'true' } @draft);
@@ -196,6 +197,7 @@ sub git {
   refuse("git settings that change what a push does") if $sub eq 'config' && writes_push_setting(@w);
   refuse("a remote that mirrors pushes every branch") if $sub eq 'remote' && grep { /^--mirror/ } @w;
   return unless $sub eq 'push';
+  refuse("a push with git settings in its environment") if $c->{git_env};
   my ($delete, @plain) = (0);
   while (@w) {
     my $o = shift @w;

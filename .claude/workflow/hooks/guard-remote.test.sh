@@ -209,6 +209,18 @@ for c in "gh api https://api.github.com/graphql -f query='mutation { mergePullRe
          'gh pr create -t --draft -b y' 'gh pr create --title -d' 'gh pr create -b -dx' 'gh pr create --draft=false' 'gh pr create -td'; do
   judge 2 "$work" "$c" "$(sh_call "$c")"
 done
+for c in 'gh pr create -d=false' 'gh pr create -h=false' 'gh api -X PUT "repos/o/r/pulls/4/$V"' 'gh api -X POST "repos/$X" -f a=b' \
+         'GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=remote.origin.push GIT_CONFIG_VALUE_0=x:main git push' \
+         "export GIT_CONFIG_PARAMETERS=\"'push.default=matching'\"; git push origin feature/x"; do
+  judge 2 "$work" "$c" "$(sh_call "$c")"
+done
+judge 2 "$work" "a substitution split over two lines of a heredoc" "$(sh_call 'cat <<EOF
+$\
+(gh pr merge 4)
+EOF')"
+for c in 'gh pr create -d=true' 'gh api "repos/$X/pulls/4"' 'gh api -X POST "repos/{owner}/{repo}/issues/5/comments" -f body=x' 'GIT_CONFIG_COUNT=0 git status'; do
+  judge 0 "$work" "$c" "$(sh_call "$c")"
+done
 for c in 'gh pr create --help' 'gh pr create -t x -b y --draft' 'gh pr create -fd' 'gh pr create -tx -d' 'git config user.name push' \
          'gh api https://api.github.com/repos/o/r/pulls/4'; do
   judge 0 "$work" "$c" "$(sh_call "$c")"

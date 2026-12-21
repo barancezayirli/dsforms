@@ -6,7 +6,7 @@ package ShellCommands;
 #
 # The sub gets each simple command in order: {name} without its folder ('' when it only assigns, moves or redirects),
 # {args}, {dir} the folder it runs in ('' is the session's, undef when it can't be read), {maybe} the other folders it
-# may run in, {redirects} the files it redirects to or from, {git_env} when GIT_DIR or its like is set for it.
+# may run in, {redirects} the files it redirects to or from, {git_env} when GIT_DIR, GIT_CONFIG_* or their like is set for it.
 #
 # Read as commands: pipes, lists, subshells, $(…) and backquotes (quoted, or in a heredoc that expands), `bash -c '…'`,
 # a heredoc fed to a shell, eval, what env, sudo, timeout, xargs, find and their like run, and a git, gh or
@@ -33,6 +33,7 @@ sub each_command {
 
 # refuse_depth: the caller's way to refuse what is nested too deep to read.
 # on_data: called with each heredoc body that is only data: fed to no shell, and expanding to no command.
+# Only for one that stands in the call's text as it is, not for one inside a word that is itself run.
 our $on_data;
 our $too_deep = sub { die "nested too deep to read\n" };
 
@@ -224,8 +225,9 @@ sub _parse {
         my ($body, $body_end) = _heredoc_body(\@c, $i, $doc);
         next unless defined $body_end; # no end: its lines are read as commands
         $i = $body_end;
+        (my $joined = $body) =~ s/\\\n//g; # as an unquoted one is read: a line that ends in a backslash goes on
         if ($line_shell || $continues) { _run_apart($s, $body, $depth + 1) }
-        elsif (!$doc->{quoted} && $body =~ /\$\(|`/) { _substitutions($s, $body, $depth) }
+        elsif (!$doc->{quoted} && $joined =~ /\$\(|`/) { _substitutions($s, $joined, $depth) }
         elsif ($on_data)               { $on_data->($body) }
       }
       @heredocs   = ();
@@ -335,10 +337,11 @@ sub _substitutions {
   _parse(_copy($s), $text, $depth + 1, 1) if $text =~ /\$\(|`/;
 }
 
-my $GIT_ENV = qr/^(?:GIT_DIR|GIT_WORK_TREE|GIT_COMMON_DIR)\b/;
+my $GIT_ENV = qr/^(?:GIT_DIR|GIT_WORK_TREE|GIT_COMMON_DIR|GIT_CONFIG\w*)\b/;
 
 sub _judge {
   my ($s, $words, $redirects, $depth, $before, $after) = @_;
+  local $on_data; # a command held in a word (bash -c, eval) was unquoted: its text isn't the call's
   my @w = @$words;
   # Nothing but assignments: they hold for the rest of the call.
   if (@w && !grep { !/^[A-Za-z_]\w*=/s } @w) {

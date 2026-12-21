@@ -17,11 +17,10 @@ $ShellCommands::on_data  = sub { push @data, $_[0] };
 $ShellCommands::too_deep = sub { die "nested too deep to read\n" };
 # What can't be read keeps every line, so all of it is judged.
 @data = () unless eval { ShellCommands::each_command($text, sub { }); 1 };
-# A body is taken out once for each heredoc that holds it: the same lines as a command elsewhere leave one of the two
-# behind, and it is judged.
+# A body is taken out only where it stands under a `<<` line (past the end words of others on that line), once for each
+# heredoc that holds it: the same lines as a command elsewhere stay, and are judged.
 for my $body (grep { $_ ne '' } @data) {
-  my $at = index $text, "\n$body";
-  substr($text, $at + 1, length $body) = '' if $at >= 0;
+  $text =~ s/(<<[^\n]*\n(?:\t*\S+\n)*?)\Q$body\E/$1/;
 }
 $text =~ s/\n/; /g;
 $text =~ s/\t/ /g;

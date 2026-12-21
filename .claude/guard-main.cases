@@ -161,3 +161,6 @@ rm internal/x.go
 A
 	rm internal/y.go
 	B")"
+block "a command whose text a nested heredoc also holds" "$(bash_call "bash -c \$'cat <<X\\nrm internal/x.go\\nX'
+rm internal/x.go
+echo")"
