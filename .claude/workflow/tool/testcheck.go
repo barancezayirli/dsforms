@@ -14,11 +14,12 @@ import (
 var skipPatterns = regexp.MustCompile(`\bpanic\("(todo|not implemented)|\bt\.Skip(Now|f)?\(|\b(it|test|describe)\.(skip|only|todo|fixme)\b|\bx(it|describe|test)\s*\(|throw new Error\(\s*["']todo`)
 
 var (
-	notCode   = regexp.MustCompile(`\.(md|txt)$|^\.claude/`)
-	hunk      = regexp.MustCompile(`^@@ -\d+(?:,\d+)? \+(\d+)(?:,\d+)? @@`)
-	skipOK    = regexp.MustCompile(`(?m)^Skip ok:\s*(.+?):\s*(.+?)\s*$`)
-	accepted  = regexp.MustCompile(`(?m)^Test accepted:\s*(.+?)\s*$`)
-	testsLine = regexp.MustCompile(`(?m)^Tests:`)
+	notCode  = regexp.MustCompile(`\.(md|txt)$|^\.claude/`)
+	hunk     = regexp.MustCompile(`^@@ -\d+(?:,\d+)? \+(\d+)(?:,\d+)? @@`)
+	skipOK   = regexp.MustCompile(`(?m)^Skip ok:\s*(.+?):\s*(.+?)\s*$`)
+	accepted = regexp.MustCompile(`(?m)^Test accepted:\s*(.+?)\s*$`)
+	// One word, or a task id and anything after it: `Tests:` over prose is an ordinary message. run-gates.sh reads it alike.
+	testsLine = regexp.MustCompile(`(?m)^Tests:[ \t]*(T[0-9]|[^ \t\n]+[ \t]*$)`)
 )
 
 // testCheck lists what the test author checks again after a build (guides/testing.md section 7): stubs and skips left

@@ -34,15 +34,16 @@ func TestE2EScope(t *testing.T) {
 		remove []string
 		want   string
 	}{
-		"no page's source":          {map[string]string{"internal/store/a.go": "x", "planning/a.md": "x"}, nil, "none\n"},
-		"a unit test":               {map[string]string{"internal/handler/a_test.go": "x"}, nil, "none\n"},
-		"a tooling path":            {map[string]string{"internal/handler/testkit/a.go": "x"}, nil, "none\n"},
-		"a template":                {map[string]string{"templates/base.html": "x"}, nil, "chromium\n"},
-		"a handler":                 {map[string]string{"internal/handler/a.go": "x"}, nil, "chromium\n"},
-		"CSS":                       {map[string]string{"static/app.css": "x"}, nil, "chromium\n"},
-		"a spec, in every browser":  {map[string]string{"e2e/table.spec.ts": "two", "e2e/new.spec.ts": "x"}, nil, "chromium\nnew.spec.ts\ntable.spec.ts\n"},
-		"a removed spec is not run": {nil, []string{"e2e/import.spec.ts"}, "none\n"},
-		"the specs' support":        {map[string]string{"e2e/support/admin.ts": "x", "e2e/table.spec.ts": "two"}, nil, "all\n"},
+		"no page's source":           {map[string]string{"internal/store/a.go": "x", "planning/a.md": "x"}, nil, "none\n"},
+		"a unit test":                {map[string]string{"internal/handler/a_test.go": "x"}, nil, "none\n"},
+		"a tooling path":             {map[string]string{"internal/handler/testkit/a.go": "x"}, nil, "none\n"},
+		"a template":                 {map[string]string{"templates/base.html": "x"}, nil, "all\n"},
+		"a handler":                  {map[string]string{"internal/handler/a.go": "x"}, nil, "all\n"},
+		"CSS":                        {map[string]string{"static/app.css": "x"}, nil, "all\n"},
+		"changed specs alone":        {map[string]string{"e2e/table.spec.ts": "two", "e2e/new.spec.ts": "x"}, nil, "specs\nnew.spec.ts\ntable.spec.ts\n"},
+		"a spec and a page's source": {map[string]string{"e2e/table.spec.ts": "two", "static/app.css": "x"}, nil, "all\n"},
+		"a removed spec is not run":  {nil, []string{"e2e/import.spec.ts"}, "none\n"},
+		"the specs' support":         {map[string]string{"e2e/support/admin.ts": "x", "e2e/table.spec.ts": "two"}, nil, "all\n"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			if got := scopeOf(t, c.change, c.remove...); got != c.want {

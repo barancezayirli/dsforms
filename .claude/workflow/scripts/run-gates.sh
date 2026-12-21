@@ -112,14 +112,22 @@ fi
 # WORKFLOW_BASE, for every gate: where this branch's own changes start. diff_base= lists the branches a branch can
 # start from, narrowest first, the trunk last ("feature/* main" by default): the base is the closest merge base of
 # HEAD with any of them but its own branch, so a task branch gets its feature branch's fork point and a feature branch
-# its main's. On the trunk itself, or with no change since the base, the range is empty (WORKFLOW_BASE is HEAD). When
+# its trunk's. On the trunk itself it is what the trunk's remote holds, or with nothing ahead of that, main: commits made
+# straight on a release branch are checked too. With no change since the base the range is empty (WORKFLOW_BASE is HEAD). When
 # no branch resolves, a project with a mutation gate stops here: it must not pass on nothing.
 head=$(git -C "$root" rev-parse -q --verify HEAD 2>/dev/null)
 own=$(git -C "$root" symbolic-ref -q --short HEAD 2>/dev/null)
 base_from() { # <patterns, trunk last>: the closest merge base with any of them but the own branch; HEAD on the trunk
   local trunk=${1##* } best='' held='' ref mb p patterns=()
   [ -n "$head" ] || return 0
-  [ "$own" = "$trunk" ] && { echo "$head"; return 0; }
+  if [ "$own" = "$trunk" ]; then
+    for ref in "refs/remotes/origin/$trunk" refs/heads/main refs/remotes/origin/main; do
+      [ "$ref" != "refs/heads/$own" ] || continue
+      mb=$(git -C "$root" merge-base HEAD "$ref" 2>/dev/null) || continue
+      [ "$mb" = "$head" ] || { echo "$mb"; return 0; }
+    done
+    echo "$head"; return 0
+  fi
   for p in $1; do patterns+=("refs/heads/$p"); done
   while IFS= read -r ref; do
     [ -n "$ref" ] && [ "$ref" != "$own" ] || continue
@@ -158,7 +166,7 @@ elif [ -n "$head" ] && [ -z "$full" ] && merged_first_parent; then
 else
   WORKFLOW_BASE=$(base_from "$diff_base")
 fi
-if [ -z "$WORKFLOW_BASE" ] && { [ ${#mutation[@]} -gt 0 ] || [ -n "$(git -C "$root" log -1 -E --grep='^Tests:' --format=%H HEAD 2>/dev/null)" ]; }; then
+if [ -z "$WORKFLOW_BASE" ] && { [ ${#mutation[@]} -gt 0 ] || [ -n "$(git -C "$root" log -1 -E --grep='^Tests:[[:blank:]]*(T[0-9]|[^[:blank:]]+[[:blank:]]*$)' --format=%H HEAD 2>/dev/null)" ]; }; then
   echo "run-gates: WORKFLOW_BASE: no branch in diff_base=$diff_base to diff against from ${own:-this HEAD}; the test check and mutation gates can't check nothing (set diff_base= in $conf)" >&2
   exit 2
 fi
@@ -166,7 +174,7 @@ export WORKFLOW_BASE
 # Where the test stage ever ran (a commit with a `Tests:` line in HEAD's history), `wf test-check` is the first gate,
 # never dropped by --skip: stubs or skips left, and changes to the tester's tests (guides/testing.md §7).
 test_check=''
-if [ -n "$(git -C "$root" log -1 -E --grep='^Tests:' --format=%H HEAD 2>/dev/null)" ]; then
+if [ -n "$(git -C "$root" log -1 -E --grep='^Tests:[[:blank:]]*(T[0-9]|[^[:blank:]]+[[:blank:]]*$)' --format=%H HEAD 2>/dev/null)" ]; then
   test_check=1
   gates=("$(printf '%q' "$(cd "$(dirname "$0")" && pwd)/wf") test-check --base \"\$WORKFLOW_BASE\"" "${gates[@]}")
   always=(1 "${always[@]}")

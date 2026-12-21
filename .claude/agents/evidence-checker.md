@@ -16,7 +16,7 @@ For each criterion ID:
 2. **The report names those tests** and gives a run's output tail that shows them passing.
 3. **The run is fresh:** the sha the report's run was on equals the branch's head (`git rev-parse --short <branch>`, in the task's worktree when the brief names one), or holds the same tree (`git rev-parse <sha>^{tree}` equals the head's: an empty commit since, such as the tester's accept commit, changes nothing). Read other commits with `git show`; never check out or detach.
    No sha in the report is `stale`.
-4. **They pass now:** run only those tests, with the project's narrow test command (AGENTS.md §2),
+4. **They pass now:** run only those tests, with `go test -count=1 <package> -run '<name>$'`,
    output filtered to the summary line. Never run the full suite.
 
 Return one line per criterion and nothing else: no summary, no notes, no prose before or after.

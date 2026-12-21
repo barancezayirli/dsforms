@@ -9,8 +9,8 @@ package ShellCommands;
 # may run in, {redirects} the files it redirects to or from, {git_env} when GIT_DIR or its like is set for it.
 #
 # Read as commands: pipes, lists, subshells, $(…) and backquotes (quoted, or in a heredoc that expands), `bash -c '…'`,
-# a heredoc fed to a shell, eval, and what env, sudo, timeout, xargs, find and their like run. Read as data: quoted text, comments,
-# and heredoc bodies. cd, pushd and popd move {dir}; a subshell's moves end with it. A move that may not happen or not
+# a heredoc fed to a shell, eval, what env, sudo, timeout, xargs, find and their like run, and a git, gh or
+# shell command among the words of any program but the $TEXT ones. Read as data: quoted text, comments, and heredoc bodies. cd, pushd and popd move {dir}; a subshell's moves end with it. A move that may not happen or not
 # last (after && or ||, in a pipeline, the background, a block or a function, or to a folder that isn't there) leaves
 # the folders it came from in {maybe}. `NAME=value` on its own sets a
 # variable that later words of the same call use; any other `$` stays in the word, so a caller can see it wasn't read.
@@ -20,6 +20,9 @@ use strict;
 use warnings;
 
 my $SHELLS   = qr/^(bash|sh|zsh|dash|ksh)$/;
+# Programs whose words are text to print, search or look up, or that are judged by their own name: a "git" among their
+# words is not run. Any other program may run what it is given (flock, script, ssh, one not made yet), so its words are read.
+my $TEXT     = qr/^(git|gh|curl|wget|echo|printf|say|test|\[|\[\[|grep|egrep|fgrep|rg|ag|ack|sed|awk|gawk|perl|jq|yq|cat|head|tail|less|ls|cp|mv|rm|mkdir|touch|chmod|which|whereis|type|hash|man|brew|apt|apt-get|for|case|select|read|local|declare|typeset|export|readonly|unset|alias)$/;
 my $WRAPPERS = qr/^(command|builtin|exec|env|sudo|doas|nohup|nice|timeout|gtimeout|stdbuf|setsid|xargs|parallel|find|watch|caffeinate|time)$/;
 
 sub each_command {
@@ -397,6 +400,16 @@ sub _judge {
     return;
   }
   _tell($s, $name, \@w, $redirects, $git_env);
+  return if $name =~ $TEXT || $name =~ $SHELLS;
+  for my $i (0 .. $#w) {
+    my $inner = _copy($s);
+    $inner->{git_env} ||= $git_env;
+    if ($w[$i] =~ /^-[a-z]*c$/ && ($w[$i + 1] // '') =~ /\s/) { _run($inner, $w[$i + 1], $depth + 1) }
+    elsif (base_name($w[$i]) =~ /^(gh|git|eval)$/ || base_name($w[$i]) =~ $SHELLS) {
+      $too_deep->() if $depth > 12;
+      _judge($inner, [@w[$i .. $#w]], [], $depth + 1, $before, $after);
+    }
+  }
 }
 
 # cd, pushd or popd. An uncertain one leaves every folder the call may have been in as a folder it may still be in.

@@ -7,7 +7,7 @@ Criteria (the owner's words; build exactly these), from <planning/epics/phase-N-
 - <…>
 
 Cases and Interfaces: the same file's (every line). Read the whole task file; it is the contract.
-Spec: <planning/specs/phase-N-<slug>.md> · Design: <planning/designs/phase-N-<slug>.md §…> · AGENTS.md: <sections> ·
+Spec: <planning/specs/<slug>.md> · Design: <planning/designs/phase-N-<slug>.md §…> · AGENTS.md: <sections> ·
 Decisions: <ids>
 
 Worktree: ../formward-T<n>, branch <branch> at <sha>. You are the only agent there.

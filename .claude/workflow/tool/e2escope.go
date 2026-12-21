@@ -17,9 +17,10 @@ var (
 
 // e2eScope says which browser tests a task's gates run. A shared template's change can break any page, so a page's source runs them all. The first line is the scope:
 //   - "none": the change reaches no page (no e2e_reach= source changed, no spec);
-//   - "all": what every spec runs on changed (e2e_all=): every spec in every browser;
-//   - "chromium": every spec in Chromium, then each changed spec that still exists (its path from e2e/, one a line),
-//     which runs in every browser too.
+//   - "all": a page's source, or what every spec runs on (e2e_all=), changed: every spec;
+//   - "specs": only specs changed: each one that still exists (its path from e2e/, one a line).
+//
+// All in Chromium; the other browsers run before a release.
 //
 // e2e_reach= in workflow.conf is the source a page is made from; a unit test and a tooling= path never are.
 func e2eScope(root, base string) ([]string, int, error) {
@@ -60,5 +61,8 @@ func e2eScope(root, base string) ([]string, int, error) {
 		return []string{"none"}, 0, nil
 	}
 	sort.Strings(specs)
-	return append([]string{"chromium"}, specs...), 0, nil
+	if reached {
+		return []string{"all"}, 0, nil
+	}
+	return append([]string{"specs"}, specs...), 0, nil
 }

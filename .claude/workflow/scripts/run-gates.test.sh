@@ -136,7 +136,19 @@ git switch -qc phase-0/t1-x; echo t > t.txt; g add -A; g commit -qm t
 want 0 "passed" "base of a task branch" "$gates"
 [ "$(cat ran.log)" = "$(git rev-parse feature/phase-0)" ] || { echo "FAIL WORKFLOW_BASE isn't the feature branch's commit"; fail=1; }
 
+# On a trunk that isn't main: what isn't on its remote yet, or else everything since main, never an empty range.
+fresh 'gate=echo $WORKFLOW_BASE > ran.log' 'diff_base=feature/* release/x'
+fork=$(git rev-parse main); git switch -qc release/x; echo 1 > one.txt; g add -A; g commit -qm one
+want 0 "passed" "a release trunk" "$gates"
+[ "$(cat ran.log)" = "$fork" ] || { echo "FAIL a release trunk's base isn't main's commit"; fail=1; }
+git update-ref refs/remotes/origin/release/x HEAD; pushed=$(git rev-parse HEAD); echo 2 > two.txt; g add -A; g commit -qm two
+want 0 "passed" "a release trunk ahead of its remote" "$gates"
+[ "$(cat ran.log)" = "$pushed" ] || { echo "FAIL a release trunk's base isn't its remote's commit"; fail=1; }
+
 # The test check is the first gate once a test stage ran.
+fresh 'gate=true'
+g commit -q --allow-empty -m $'t\n\nTests: two cases still pass'
+want 0 "all 1 passed" "a prose Tests: line is no test stage" "$gates"
 fresh 'gate=true'
 mkdir -p internal/a; echo one > internal/a/a_test.go; g add -A; g commit -qm $'t\n\nTests: T1'
 want 0 "test-check" "the test check runs" "$gates"

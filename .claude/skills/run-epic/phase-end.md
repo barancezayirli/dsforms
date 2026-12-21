@@ -66,7 +66,7 @@ Every state the phase built, opened by `ui-checker` at its widths and themes, sc
 When no fix is open and the full gate passed on the branch's head:
 
 1. On `release/formward`: `git merge --no-ff feature/phase-N`. The tree is the one the gates passed on; if it isn't (the release branch moved), run them again.
-2. `run-gates.sh --wait --full --done planning/progress/phase-N.md phase-N` (its saved pass answers).
+2. `run-gates.sh --wait --full --done planning/progress/phase-N.md phase-N` (the base moved, so they run again).
 3. Tick the phase in `planning/build-plan.md`, commit, and push when pushing is allowed.
 4. The board, as `guides/board.md` says.
 5. Remove the merged worktrees (`git worktree remove`, never `--force`). Deleting remote branches is the owner's: list them.

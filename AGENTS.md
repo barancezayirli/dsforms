@@ -627,8 +627,9 @@ docs:     add README with deployment guide
 chore:    add Makefile with test and build targets
 ```
 
-A task's commits are titled `phase-N/T<n>: <what>` instead. A title with `!`
-(`feat!:`) on a pull request to `main` makes the release a major version.
+A task's commits are titled `phase-N/T<n>: <what>` instead. On a pull request
+to `main`, a title starting `feat!` makes the release a major version, `feat` a
+minor one, and anything else a patch.
 
 One concern per commit. A mechanical repo-wide change — a rename, a formatting
 pass — goes in its own commit so the substantive diff stays readable.

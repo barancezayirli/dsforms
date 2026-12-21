@@ -5,7 +5,7 @@
 pass "a read that hides its errors" "$(bash_call 'cat .claude/settings.json 2>/dev/null')"
 pass "grep in the Makefile, errors hidden" "$(bash_call 'grep -rn x Makefile .github 2>/dev/null')"
 pass "notes into a scratch file that mention source" "$(bash_call "cat > /tmp/scratch/notes.md <<'EOF'
-see internal/store/merge.go
+see internal/store/store.go
 EOF")"
 pass "a heredoc to a doc whose text names source paths and writing words" "$(bash_call "cat > docs/notes.md <<'EOF'
 run chmod 700 static/app.js, then rm internal/x
@@ -28,11 +28,11 @@ pass "a description that mentions a write" "$(bash_call 'git status' 'Write outp
 pass "a description with rm in it" "$(bash_call 'git status' 'Show status (rm internal/x later)')"
 pass "a new branch" "$(bash_call 'git checkout -q -b phase-2/x')"
 pass "back to main and pull" "$(bash_call 'git checkout -q main && git pull -q')"
-pass "a source file read, errors hidden (the old hook blocked it)" "$(bash_call 'cat internal/x-core/a.go 2>/dev/null')"
-pass "an arrow before a source path" "$(bash_call 'git commit -m "move helper -> internal/x-text"')"
+pass "a source file read, errors hidden (the old hook blocked it)" "$(bash_call 'cat internal/screen/a.go 2>/dev/null')"
+pass "an arrow before a source path" "$(bash_call 'git commit -m "move helper -> internal/redact"')"
 pass "a fat arrow before a source path" "$(bash_call 'grep -n "=> internal/" docs/architecture.md')"
 pass "make test" "$(bash_call 'make test')"
-pass "a docs commit naming a package and install" "$(bash_call 'git commit -m "Add a package: internal/x-mcp with install step"')"
+pass "a docs commit naming a package and install" "$(bash_call 'git commit -m "Add a package: internal/mcpserver with install step"')"
 pass "a single-quoted commit message with cp" "$(bash_call "git commit -m 'cp internal/x'")"
 pass "a PR title and body with writing words" "$(bash_call 'gh pr create --title "rm internal/x" --body "install it"')"
 pass "npm info (not i)" "$(bash_call 'npm info react')"
@@ -116,3 +116,21 @@ block "a check and then a real format" "$(bash_call 'gofmt -l . || gofmt -w .')"
 pass "Write of a plan" "$(edit_call Write planning/build-plan.md)"
 pass "Edit of a guide for users" "$(edit_call Edit docs/configuration.md)"
 pass "Edit of the workflow" "$(edit_call Edit .claude/workflow.conf)"
+# A heredoc's body starts on a new line and its mark is a real one; anything else is commands.
+block "a heredoc mark whose body is on its own line" "$(bash_call 'echo <<X; rm internal/x.go; X')"
+block "a write on the heredoc's own line" "$(bash_call 'cat <<X; rm internal/x.go
+text
+X')"
+block "a heredoc mark in double quotes" "$(bash_call 'echo "<<X"
+rm internal/x.go
+X')"
+block "a heredoc mark in single quotes" "$(bash_call "echo '<<X'
+rm internal/x.go
+X")"
+block "a heredoc mark in a comment" "$(bash_call 'true # <<X
+rm internal/x.go
+X')"
+pass "a commit message heredoc that names a removal" "$(bash_call "git commit -m \"\$(cat <<'EOF'
+don't rm internal/x.go
+EOF
+)\"")"

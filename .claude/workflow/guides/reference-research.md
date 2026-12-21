@@ -32,7 +32,7 @@ The decisions are the owner's: where <product> differs from our plan, this file 
 
 | Input | Result | Why | Mark |
 |---|---|---|---|
-| `[[Note]]` with two notes named Note | the one in the same folder | resolver prefers the nearest path | [RAN] resolve.js |
+| two fields named `email` | the last one is used | the parser overwrites | [RAN] parse.js |
 
 ## Expected values for tests
 | ID | Given | Expect | Source | Test name |

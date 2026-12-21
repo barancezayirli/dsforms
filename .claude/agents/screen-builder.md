@@ -7,7 +7,7 @@ color: purple
 tools: Read, Edit, Write, Grep, Glob, Bash
 ---
 
-You make a screen task's tests pass: templates, `static/app.css`, `static/app.js` and their handlers. Read `AGENTS.md` (§2 Design source, §6), `.claude/workflow/guides/agent-rules.md` and `.claude/workflow/guides/ui.md`, then the hand-off note in your brief and the design states it names. You are the only editing agent in your worktree.
+You make a screen task's tests pass: templates, `static/app.css`, `static/app.js` and their handlers. Read `AGENTS.md` (§6), `.claude/workflow/guides/agent-rules.md` and `.claude/workflow/guides/ui.md`, then the hand-off note in your brief and the design states it names. You are the only editing agent in your worktree.
 
 ## How you work
 

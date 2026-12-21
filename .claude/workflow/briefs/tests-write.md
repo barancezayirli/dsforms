@@ -6,7 +6,7 @@ Criteria, Cases and Interfaces: <planning/epics/phase-N-<slug>.md "### <task>" |
 Cases (every line) and Interfaces. Write exactly those cases.
 Source note: <planning/progress/phase-N/<task>-source.md | none>. Hand-off note to write:
 planning/progress/phase-N/<task>-tests.md.
-Spec: <planning/specs/phase-N-<slug>.md §4–§5, the ids the task covers> · Design: <planning/designs/phase-N-<slug>.md §…, the E rows the Cases
+Spec: <planning/specs/<slug>.md §4–§5, the ids the task covers> · Design: <planning/designs/phase-N-<slug>.md §…, the E rows the Cases
 cite> · AGENTS.md: <sections> · Handoff: <states> · Research: <planning/research/<file>.md, if the Cases cite it>
 
 Worktree: ../formward-T<n>, branch <branch>, from feature/phase-N at <sha>. You are the only editing agent there.

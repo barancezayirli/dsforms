@@ -8,6 +8,7 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"path"
 	"path/filepath"
 	"regexp"
 	"sort"
@@ -34,7 +35,7 @@ func affected(root, base string) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	var inSource []string
+	var inSource, outside []string
 	for _, f := range files {
 		if everything.MatchString(f) {
 			return []string{"./..."}, nil
@@ -42,8 +43,9 @@ func affected(root, base string) ([]string, error) {
 		if strings.HasPrefix(f, "internal/") || pageFile.MatchString(f) || rootGo.MatchString(f) {
 			inSource = append(inSource, f)
 		}
+		outside = append(outside, f)
 	}
-	if len(inSource) == 0 {
+	if len(files) == 0 {
 		return nil, nil
 	}
 	pkgs, err := listPackages(root)
@@ -59,6 +61,9 @@ func affected(root, base string) ([]string, error) {
 		byDir[filepath.ToSlash(rel)] = p.ImportPath
 	}
 	hit := map[string]bool{}
+	if err := readByTests(root, byDir, outside, hit); err != nil {
+		return nil, err
+	}
 	for _, f := range inSource {
 		if pageFile.MatchString(f) {
 			for _, d := range []string{".", pageTests} {
@@ -103,6 +108,35 @@ func affected(root, base string) ([]string, error) {
 	}
 	sort.Strings(out)
 	return out, nil
+}
+
+var literal = regexp.MustCompile(`"([^"\n]*[./][^"\n]*)"`)
+
+// readByTests marks the packages whose tests name a changed file by its path (a guide a test holds complete, main.go
+// read from another package): no import shows that. A literal that climbs out of the package's folder ("../../docs/")
+// also stands for everything under it, since the rest of the path may be added in code.
+func readByTests(root string, byDir map[string]string, files []string, hit map[string]bool) error {
+	for dir, pkg := range byDir {
+		tests, err := filepath.Glob(filepath.Join(root, dir, "*_test.go"))
+		if err != nil {
+			return err
+		}
+		for _, t := range tests {
+			text, err := os.ReadFile(t)
+			if err != nil {
+				return err
+			}
+			for _, m := range literal.FindAllStringSubmatch(string(text), -1) {
+				named := path.Join(dir, m[1])
+				for _, f := range files {
+					if f == named || strings.HasPrefix(m[1], "../") && strings.HasPrefix(f, named+"/") {
+						hit[pkg] = true
+					}
+				}
+			}
+		}
+	}
+	return nil
 }
 
 type goPackage struct {

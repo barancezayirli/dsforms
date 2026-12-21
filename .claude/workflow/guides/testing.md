@@ -85,7 +85,7 @@ module's driver and extend it; a second driver for the same module is a duplicat
 Before each task's build, `test-author` writes its tests, separately from the agent that builds it:
 
 1. **The tests**, in test files (`_test.go`, `e2e/*.spec.ts`), at the lowest level that proves each case (§2), named as behaviour sentences, each
-   carrying the ID of the item it checks (`PUB-R16`, `PUB-AC1`).
+   carrying the ID of the item it checks (`NOTE-R2`, `NOTE-AC1`).
 2. **Stubs** for what the tests call that doesn't exist yet, and nothing else: the signatures in the task's
    Interfaces (or an internal entry point the test author names and reports), with bodies that fail (`panic("todo")`), so the
    tests compile and fail on their assertions or the stub, never on a build error.

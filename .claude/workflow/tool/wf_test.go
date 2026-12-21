@@ -115,7 +115,7 @@ func TestTestCheckListsAChangedTestWithItsReason(t *testing.T) {
 	r.want(1, "a_test.go changed since", "test-check", "--base", base)
 }
 
-// Phase 2, fix14: an accept line with a reason after its path named no file, so the test stayed listed with no word why.
+// An accept line with a reason after its path named no file, so the test stayed listed with no word why.
 func TestTestCheckRefusesAnAcceptLineWithMoreThanThePath(t *testing.T) {
 	r := newRepo(t)
 	base := r.git("rev-parse", "HEAD")
@@ -208,6 +208,8 @@ func goRepo(t *testing.T) (repo, string) {
 	r.write("go.mod", "module app\n\ngo 1.24\n")
 	r.write("main.go", "package main\n\nfunc main() {}\n")
 	r.write("internal/handler/handler.go", "package handler\n")
+	r.write("internal/handler/handler_test.go", "package handler\n\nvar (\n\ta = \"../../main.go\"\n\tb = \"../../README.md\"\n\tc = \"../../guides/\" + \"x.md\"\n)\n")
+	r.write("main_test.go", "package main\n\nvar page = \"docs/index.html\"\n")
 	r.write("internal/core/core.go", "package core\n\nfunc A() int { return 1 }\n")
 	r.write("internal/people/people.go", "package people\n\nimport \"app/internal/core\"\n\nfunc B() int { return core.A() }\n")
 	r.write("internal/people/migrations/0001.sql", "select 1;\n")
@@ -227,7 +229,10 @@ func TestAffected(t *testing.T) {
 		{"Makefile", "./..."},
 		{"notes/a.md", ""},
 		{"docs/a.html", ""},
-		{"main.go", "app"},
+		{"main.go", "app app/internal/handler"},
+		{"README.md", "app/internal/handler"},
+		{"guides/deep/a.md", "app/internal/handler"},
+		{"docs/index.html", "app"},
 		{"templates/a.html", "app app/internal/handler"},
 		{"static/app.js", "app app/internal/handler"},
 		{"internal/gone/a.sql", "./..."},
@@ -497,5 +502,18 @@ func TestFixGuards_AScriptWrittenWhileTheProcessForksRunsAtOnce(t *testing.T) {
 	if len(busy) > 0 {
 		t.Errorf("%d of 200 scripts written with writeExecutable failed to run with ETXTBSY (text file busy) while "+
 			"the process forked: %s", len(busy), strings.Join(busy, " "))
+	}
+}
+
+// A message may use "Tests:" as a heading for prose; only a line that is `Tests: <task id>` marks a test stage.
+func TestTestCheckIgnoresAProseTestsLine(t *testing.T) {
+	r := newRepo(t)
+	r.write("internal/a/a_test.go", "package a\n")
+	r.commit("Fix a\n\nTests: two cases still pass after this change\n\nTests:\n- one")
+	base := r.git("rev-parse", "HEAD")
+	r.write("internal/a/a_test.go", "package a\n\n// changed\n")
+	r.commit("Change a comment")
+	if out, code := r.wf("test-check", "--base", base); code != 0 {
+		t.Errorf("exit %d, want 0:\n%s", code, out)
 	}
 }

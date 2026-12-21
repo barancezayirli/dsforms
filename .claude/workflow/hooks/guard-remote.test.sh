@@ -192,10 +192,46 @@ judge 0 "$work" "a push to another branch held in a variable set here" "$(sh_cal
 judge 2 "$work" "a merge on a continued line" "$(sh_call 'gh pr \
   merge 4')"
 
+# Flags before the endpoint, other ways to release or to write main, and tags by any name.
+git -C "$work" -c user.name=t -c user.email=t@t commit -q --allow-empty -m c; git -C "$work" tag vlocal; git -C "$work" tag nightly; git -C "$work" branch v2-redesign
+for c in "gh api -X POST graphql -f query='mutation { mergePullRequest(input: {}) { x } }'" \
+         "gh api -H 'Accept: x' graphql -f query='mutation { mergePullRequest(input: {}) { x } }'" \
+         'gh api -iX PUT repos/o/r/pulls/4/merge' 'gh api -X PUT "$URL"' 'gh api -X POST repos/o/r/actions/runs/1/rerun' \
+         'gh run rerun 5' 'gh repo sync o/r -b main' 'gh release delete-asset v1 a' 'gh workflow enable x' \
+         'git tag vnext && git push origin vnext' 'git tag -a other -m x; git push origin other' 'git push origin v-next' \
+         'git push origin vlocal' 'git push origin nightly' 'git push origin nightly:refs/heads/x' 'gh pr create -t draft -b y'; do
+  judge 2 "$work" "$c" "$(sh_call "$c")"
+done
+for c in 'git push -u origin v2-redesign' 'git push origin HEAD:refs/heads/v3-idea' 'gh pr create -dt x -b y' 'gh release view v1' 'gh run view 5' 'gh run list' \
+         'gh api repos/o/r/issues/5/comments -f body="see the /releases page, /contents/x and pulls/3/merge"' \
+         "gh api graphql -f query='query { viewer { login } }'" 'gh api -H "Accept: x" repos/o/r/releases'; do
+  judge 0 "$work" "$c" "$(sh_call "$c")"
+done
+# Settings and text that only look like the above.
+for c in 'git config --get remote.origin.url' 'git config get branch.x.merge' 'git config --get-regexp "^remote[.]"' 'git config user.name x' \
+         'git config branch.x.merge' 'git remote add o2 u' 'echo git push origin main' 'grep -rn "git push origin main" docs' 'rg -c "gh pr merge" .' \
+         'which git gh' 'brew install gh' 'flock /tmp/l git push origin feature/x'; do
+  judge 0 "$work" "$c" "$(sh_call "$c")"
+done
+# A setting made earlier decides what a push without a branch does, and whether tags go along.
+for kv in 'remote.origin.push HEAD:refs/heads/main' 'remote.origin.mirror true' 'push.default matching' 'push.default upstream'; do
+  git -C "$work" config ${kv% *} "${kv#* }"
+  judge 2 "$work" "a bare push with ${kv% *} set" "$(sh_call 'git push')"
+  judge 0 "$work" "a named push with ${kv% *} set" "$(sh_call 'git push origin feature/x')"
+  git -C "$work" config --unset ${kv% *}
+done
+git -C "$work" config push.followTags true
+judge 2 "$work" "any push with push.followTags set" "$(sh_call 'git push origin feature/x')"
+git -C "$work" config --unset push.followTags
+
 # main and tags: the maintainer's.
 for c in 'git push origin heads/main' 'git push origin HEAD:heads/main' 'git push origin "refs/heads/*:refs/heads/*"' 'git push --al' \
          'git push --branch' 'git push origin 2>/dev/null main' 'git push origin > log main' 'env -i git push origin main' \
-         'git switch main && git push' 'git checkout main; git push origin HEAD' 'git push origin $B' 'cd $D && git push' 'git push origin main' 'git push origin HEAD:main' 'git push origin x:refs/heads/main' 'git push --all' 'git push origin master' 'git push --tags' 'git push --follow-tags origin x' 'git push origin v2.0.0' 'git push origin tag v2.0.0' 'git push origin HEAD:refs/tags/v2.0.0' 'gh release create v2.0.0' 'gh workflow run docker-publish.yml' 'gh api -X POST repos/o/r/actions/workflows/1/dispatches -f ref=main'; do
+         'git switch main && git push' 'git checkout main; git push origin HEAD' 'git push origin $B' 'cd $D && git push' 'git push origin main' 'git push origin HEAD:main' 'git push origin x:refs/heads/main' 'git push --all' 'git push origin master' 'git push --tags' 'git push --follow-tags origin x' 'git push origin v2.0.0' 'git push origin tag v2.0.0' 'git push origin HEAD:refs/tags/v2.0.0' 'gh release create v2.0.0' 'gh workflow run docker-publish.yml' \
+         'git config remote.origin.push HEAD:main' 'git config --add remote.origin.push HEAD:main' 'git config --file .git/config remote.origin.mirror true' \
+         'git config set branch.x.merge refs/heads/main' 'git config --local push.default matching' 'git config url.a.pushInsteadOf b' \
+         'git config include.path /tmp/x' 'git remote add --mirror=push o2 u' 'flock /tmp/l git push origin main' 'script -q /dev/null git push origin main' \
+         'busybox sh -c "git push origin main"' 'su me -c "git push origin main"' 'some-new-wrapper --opt gh pr merge 4' 'gh api -X POST repos/o/r/actions/workflows/1/dispatches -f ref=main'; do
   judge 2 "$work" "$c" "$(sh_call "$c")"
 done
 judge 2 "$on" "a bare push on main" "$(sh_call 'git push')"

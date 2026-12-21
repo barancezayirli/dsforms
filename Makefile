@@ -37,9 +37,9 @@ fmt:
 fmt-check:
 	@out=$$(gofmt -l $$(git ls-files --cached --others --exclude-standard '*.go')); [ -z "$$out" ] || { echo "not gofmt-clean:"; echo "$$out"; exit 1; }
 
-# The gates' tests. Results also go to work/test/ as JSON, which run-gates.sh reads to name a failed test.
+# The gates' tests; a task leaves out the ones marked slow. Results also go to work/test/ as JSON, which run-gates.sh reads to name a failed test.
 test-changed:
-	@if [ -z "$(PKGS)" ]; then echo "no Go package changed"; else scripts/go-test.sh $(PKGS); fi
+	@if [ -z "$(PKGS)" ]; then echo "no Go package changed"; else scripts/go-test.sh -skip '^TestSlow_' $(PKGS); fi
 
 test-full:
 	scripts/go-test.sh ./...

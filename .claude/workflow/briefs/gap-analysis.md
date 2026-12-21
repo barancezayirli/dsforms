@@ -1,7 +1,7 @@
 Gap analysis: phase <N> — <drift | duplication>
 Range: `release/formward...feature/phase-N` at <head sha>. Read only; read code with `git show <sha>:<path>`.
 
-What the epic must do (the owner's, fixed): spec <planning/specs/phase-N-<slug>.md> · design <planning/designs/phase-N-<slug>.md> · tasks
+What the epic must do (the owner's, fixed): spec <planning/specs/<slug>.md> · design <planning/designs/phase-N-<slug>.md> · tasks
 <planning/epics/phase-N-<slug>.md> · ADRs the range adds or touches: `git diff --stat release/formward...<sha> -- planning/decisions/` ·
 plan sections changed: `git diff release/formward...<sha> -- AGENTS.md`.
 
