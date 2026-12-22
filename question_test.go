@@ -23,6 +23,7 @@ var needNoQuestion = map[string]string{
 	"/admin/waitlists/*/edit":     "saves what was typed, which can be typed again",
 	"/admin/quarantine/*/restore": "moves a message to its inbox, and loses nothing",
 	"/admin/quarantine/*/report":  "moves a message to its inbox, and loses nothing",
+	"/admin/quarantine/picked":    "gives the picked messages back to their inboxes; its button that deletes them asks",
 	"/admin/rules":                "adds a rule, which can be removed",
 	"/admin/rules/*/delete":       "removes a rule, which can be added again as it was",
 	"/admin/users/new":            "adds a person, who can be removed",

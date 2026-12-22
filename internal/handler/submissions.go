@@ -85,9 +85,14 @@ func (d formDetailData) LinkPlace() string {
 
 // PagesURL is the address of a page of this list, up to the page's number.
 func (d formDetailData) PagesURL() string {
-	path := "/admin/forms/" + d.Form.ID + "?"
-	if d.Pager.PageSize != PageSizes[0] {
-		path += "size=" + strconv.Itoa(d.Pager.PageSize) + "&"
+	return pagesURL("/admin/forms/"+d.Form.ID, d.Pager.PageSize)
+}
+
+// pagesURL is the address of a page of the list at path, up to the page's number.
+func pagesURL(path string, size int) string {
+	path += "?"
+	if size != PageSizes[0] {
+		path += "size=" + strconv.Itoa(size) + "&"
 	}
 	return path + "page="
 }

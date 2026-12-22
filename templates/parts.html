@@ -6,13 +6,15 @@
      design first. -->
 
 {{/* page-head: Title, Text, Accent (the end of the line, marked), Tag (an
-     address or code beside the title), Back (an address) */}}
+     address or code beside the title), Count (a tag in words beside it), Back
+     (an address) */}}
 {{define "page-head"}}
 <div class="page-head">
   {{with .Back}}<a class="btn btn-quiet btn-icon" href="{{.}}" aria-label="Back"><svg class="i"><use href="#ph-caret-left"/></svg></a>{{end}}
   <div>
     <h1>{{.Title}}</h1>
     {{with .Tag}}<span class="tag mono">{{.}}</span>{{end}}
+    {{with .Count}}<span class="tag">{{.}}</span>{{end}}
     {{if .Text}}<p class="muted">{{.Text}}{{with .Accent}} · <strong class="number-accent">{{.}}</strong>{{end}}</p>{{end}}
   </div>
 </div>
@@ -65,12 +67,14 @@
 
 {{/* person: Name, Email, Unread; Href (the name leads there, into the side
      panel), Dot (the mark of a row, in place of the initial), Head ("h1" or
-     "h2": the name heads what follows) and Large */}}
+     "h2": the name heads what follows) and Large; Plain (the name without a
+     mark or an initial). With Href: InPlace (app.js puts it beside the list,
+     not over it), Current (it is the one that is open) and Focus */}}
 {{define "person"}}
 <div class="person">
-  {{if .Dot}}<span class="unread-dot" aria-hidden="true"></span>{{else}}<span class="person-face {{if .Large}}person-face-lg{{end}} {{if .Unread}}person-unread{{end}}" aria-hidden="true">{{initial .Name}}</span>{{end}}
+  {{if .Plain}}{{else if .Dot}}<span class="unread-dot" aria-hidden="true"></span>{{else}}<span class="person-face {{if .Large}}person-face-lg{{end}} {{if .Unread}}person-unread{{end}}" aria-hidden="true">{{initial .Name}}</span>{{end}}
   <div class="person-text">
-    {{if .Href}}<a class="person-name truncate" data-drawer href="{{.Href}}">{{.Name}}</a>
+    {{if .Href}}<a class="person-name truncate" {{if .InPlace}}data-held-link{{else}}data-drawer{{end}} href="{{.Href}}" {{if .Current}}aria-current="true"{{end}} {{if .Focus}}autofocus{{end}}>{{.Name}}</a>
     {{else if eq (print .Head) "h1"}}<h1 class="person-name">{{.Name}}</h1>
     {{else if eq (print .Head) "h2"}}<h2 class="person-name">{{.Name}}</h2>
     {{else}}<span class="person-name">{{.Name}}</span>{{end}}

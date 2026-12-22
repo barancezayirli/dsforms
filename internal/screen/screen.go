@@ -105,6 +105,17 @@ func ValidateRule(ruleType, value string) (string, error) {
 	return rules.Validate(ruleType, value)
 }
 
+// SenderAddress is the address that a rule about the sender of a message with
+// these fields is made from: the one field "email", in any capitals. There is
+// none when no field or several are called so, or when it holds no address.
+func SenderAddress(fields map[string]string) (string, bool) {
+	raw, state := addr.SenderAddress(fields)
+	if state != addr.SenderOne {
+		return "", false
+	}
+	return addr.Canonical(raw)
+}
+
 // RuleProblem is a stored rule that can never fire.
 type RuleProblem struct {
 	RuleID string

@@ -172,8 +172,6 @@
     });
     $$('[data-bulk-action]', scope).forEach(function (b) { b.disabled = checked.length === 0; });
 
-    var bar = $('[data-bulk-bar]', scope);
-    if (bar) bar.hidden = checked.length === 0;
   }
 
   /* — reader drawer ————————————————————————————————————————————————————
@@ -195,6 +193,25 @@
      is the only one. */
   var lastFocus = null;
   var asked = 0; // the newest asking for a message: an older answer is not shown
+
+  // askPiece asks for the part of a page that shows one message. Only the newest
+  // asking is answered: show gets its HTML, and fail is called when it can't be
+  // had. came, when given, is called for every answer, late ones too. It is
+  // never aborted: the server may mark the message as read all the same.
+  function askPiece(url, show, fail, came) {
+    var mine = ++asked;
+    fetch(url, { headers: { 'X-Fragment': '1' }, credentials: 'same-origin' })
+      .then(function (r) {
+        if (came) came();
+        if (mine !== asked) return null;
+        // A redirect is never a piece. fetch follows one, and it may lead to a
+        // whole page, such as the sign-in, which must not land inside this one.
+        if (r.redirected) { window.location.href = r.url; return null; }
+        if (!r.ok) throw r.status;
+        return r.text().then(function (html) { if (mine === asked) show(html); });
+      })
+      .catch(function () { if (mine === asked) fail(); });
+  }
 
   function drawerRoot() {
     var root = $('#drawer-root');
@@ -220,48 +237,27 @@
   // person went from the message before, "older" or "newer".
   function openDrawer(url, history_, behind, step) {
     var root = drawerRoot();
-    var mine = ++asked;
     root.setAttribute('aria-busy', 'true');
-    // Never aborted: the server may mark the message as read all the same, and
-    // only its answer says when the list can be asked for.
-    fetch(url, { headers: { 'X-Fragment': '1' }, credentials: 'same-origin' })
-      .then(function (r) {
-        bringUpToDate(behind);
-        // A redirect is never a fragment. fetch follows one transparently, and
-        // an expired session redirects to /admin/login, which answers 200 with a
-        // full page — so r.ok alone would put the login form inside the drawer,
-        // where Escape, the backdrop and the close button all select elements
-        // that page does not contain. The server also answers 401 here now;
-        // this covers any other redirect.
-        if (mine !== asked) return Promise.reject('late');
-        if (r.redirected) { window.location.href = r.url; return Promise.reject('redirected'); }
-        return r.ok ? r.text() : Promise.reject(r.status);
-      })
-      .then(function (html) {
-        if (mine !== asked) return;
-        root.innerHTML = html;
-        root.removeAttribute('aria-busy');
-        document.body.classList.add('locked');
-        var state = { drawer: url, behind: behind };
-        if (history_ === 'push') history.pushState(state, '', url);
-        else if (history_ === 'replace') history.replaceState(state, '', url);
-        var panel = $('.drawer', root);
-        if (panel) {
-          var next = step && $('[data-step="' + step + '"]', panel);
-          (next || $('button, a[href], input', panel) || panel).focus();
-        }
-      })
-      .catch(function (reason) {
-        // A newer asking took this one's place.
-        if (mine !== asked) return;
-        // Clear the busy state before leaving: if the navigation does not take
-        // (a cancelled beforeunload, a response that triggers a download), an
-        // empty region left marked aria-busy is announced as loading forever.
-        root.removeAttribute('aria-busy');
-        if (reason === 'redirected') return; // already navigating
-        // A fragment we cannot load should still take the user somewhere real.
-        window.location.href = url;
-      });
+    askPiece(url, function (html) {
+      root.innerHTML = html;
+      root.removeAttribute('aria-busy');
+      document.body.classList.add('locked');
+      var state = { drawer: url, behind: behind };
+      if (history_ === 'push') history.pushState(state, '', url);
+      else if (history_ === 'replace') history.replaceState(state, '', url);
+      var panel = $('.drawer', root);
+      if (panel) {
+        var next = step && $('[data-step="' + step + '"]', panel);
+        (next || $('button, a[href], input', panel) || panel).focus();
+      }
+    }, function () {
+      // Clear the busy state before leaving: if the navigation does not take
+      // (a cancelled beforeunload, a response that triggers a download), an
+      // empty region left marked aria-busy is announced as loading forever.
+      root.removeAttribute('aria-busy');
+      // A fragment we cannot load should still take the user somewhere real.
+      window.location.href = url;
+    }, function () { bringUpToDate(behind); });
   }
 
   function closeDrawer(pop) {
@@ -332,31 +328,40 @@
     else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
   }
 
-  /* — quarantine detail ————————————————————————————————————————————————
-     Selecting a held submission swaps the right-hand breakdown panel. Same
-     fragment mechanism as the drawer; the row is a real link to
-     /admin/quarantine?sel=ID, so it works without JS too. */
+  /* — the open held message ——————————————————————————————————————————————
+     Opening a row of the quarantine swaps the panel beside the list, or above
+     it on a phone, and takes the focus there. The row's link is the address of
+     the page with that message open, so it works without this too. */
   function selectHeld(link) {
     var panel = $('#held-panel');
     if (!panel) return false;
-    fetch(link.href, { headers: { 'X-Fragment': '1' }, credentials: 'same-origin' })
-      .then(function (r) {
-        // Same redirect hazard as openDrawer: an expired session would
-        // otherwise render the login page inside the breakdown panel.
-        if (r.redirected) { window.location.href = r.url; return Promise.reject('redirected'); }
-        return r.ok ? r.text() : Promise.reject(r.status);
-      })
-      .then(function (html) {
-        panel.innerHTML = html;
-        history.replaceState({}, '', link.href);
-        $$('[data-held-row]').forEach(function (row) { row.classList.remove('on'); });
-        var row = closest(link, '[data-held-row]');
-        if (row) row.classList.add('on');
-      })
-      .catch(function (reason) {
-        if (reason === 'redirected') return;
-        window.location.href = link.href;
+    var address = link.getAttribute('href').split('#')[0];
+    askPiece(link.href, function (html) {
+      panel.innerHTML = html;
+      history.replaceState({}, '', address);
+      $$('[data-held-row]').forEach(function (row) {
+        var open = row.contains(link);
+        var name = $('[data-held-link]', row);
+        row.classList.toggle('on', open);
+        if (open) name.setAttribute('aria-current', 'true');
+        else name.removeAttribute('aria-current');
       });
+      var top = panel.getBoundingClientRect().top;
+      if (isMobile() || top < 0 || top > window.innerHeight / 3) panel.scrollIntoView({ block: 'start' });
+      panel.focus({ preventScroll: true });
+    }, function () {
+      window.location.href = link.href;
+    });
+    return true;
+  }
+
+  // backToRow is "Back to the list": to the row of the open message, and the
+  // focus with it. Without the script the link alone goes there.
+  function backToRow(link) {
+    var row = $$('[data-held-row]').filter(function (r) { return '#' + r.id === link.getAttribute('href'); })[0];
+    if (!row) return false;
+    row.scrollIntoView({ block: 'center' });
+    $('[data-held-link]', row).focus({ preventScroll: true });
     return true;
   }
 
@@ -514,8 +519,13 @@
     }
 
     if ((el = closest(e.target, '[data-held-link]'))) {
-      if (e.metaKey || e.ctrlKey || e.shiftKey || e.button !== 0) return;
+      if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
       if (selectHeld(el)) e.preventDefault();
+      return;
+    }
+
+    if ((el = closest(e.target, '[data-held-back]'))) {
+      if (backToRow(el)) e.preventDefault();
       return;
     }
 
@@ -525,6 +535,7 @@
       if (closest(e.target, 'a, button, input, label')) return;
       var link = $('[data-drawer]', el);
       if (link) { lastFocus = link; openDrawer(link.getAttribute('href'), 'push', location.href); }
+      else if ((link = $('[data-held-link]', el))) selectHeld(link);
     }
   });
 

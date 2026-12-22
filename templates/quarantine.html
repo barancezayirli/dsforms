@@ -2,55 +2,57 @@
 
 {{define "header-actions"}}
 <a class="btn btn-secondary" href="/admin/rules">
-  <svg class="i" style="font-size:15px"><use href="#ph-sliders-horizontal"/></svg>Tune filter
+  <svg class="i" aria-hidden="true"><use href="#ph-sliders-horizontal"/></svg>Tune filter
 </a>
 {{end}}
 
-<!-- The right-hand breakdown is also served on its own, so clicking a row can
-     swap just this panel instead of reloading the page. -->
+<!-- The open message. It is also served on its own, so that opening a row swaps
+     just this instead of reloading the page. -->
 {{define "held-panel"}}
-<!-- Only when the panel *is* the response. app.js swaps it in on every row
-     click, bypassing base.html, so without this the operator reads a panel
-     built from a failed query with nothing saying so. On a full page render the
-     shell already shows it, and two stacked banners is just noise. -->
+<!-- Only when this is the whole response: app.js puts it in without base.html,
+     which would otherwise say that something could not be read. -->
 {{if .Fragment}}{{template "degraded-notice" .}}{{end}}
-{{if .Selected}}
 {{with .Selected}}
-<div class="card" style="gap:0">
-  <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
-    <span class="card-kicker" style="margin-right:auto">why it was held</span>
-    <span class="tag tag-sm">score {{.SpamScore}} / {{$.Threshold}}</span>
+<div class="card held-card">
+  <a class="btn btn-secondary sm held-back" href="{{$.Back}}" data-held-back>
+    <svg class="i" aria-hidden="true"><use href="#ph-caret-left"/></svg>Back to the list
+  </a>
+  <div class="card-head">
+    <span class="card-kicker">why it was held</span>
+    <span class="tag">score {{.SpamScore}} / {{$.Threshold}}</span>
   </div>
-  <div style="font-size:15px;font-weight:500;margin-top:6px">{{.FromWhole}}</div>
-  <div class="dim mono" style="font-size:12px;margin-top:2px">
-    {{if .IP}}{{.IP}} · {{end}}{{.FormName}} · {{.Age}}
+  <div>
+    {{template "person" (dict "Name" .FromWhole "Head" "h2" "Plain" true)}}
+    <div class="held-meta dim mono">{{if .IP}}{{.IP}} · {{end}}{{.FormName}} · {{.Age}}</div>
   </div>
 
-  <!-- Threshold meter. The scale is max(12, score) rather than the threshold
-       itself, so a submission that scraped in at exactly the threshold does
-       not look identical to one that tripled it — which is the distinction the
-       reviewer is actually making. -->
-  <div style="margin-top:16px">
+  <div class="card-kicker">what they wrote</div>
+  {{template "message-fields" .Written}}
+
+  <!-- The scale is max(12, score) rather than the threshold, so that a message
+       that only just reached it looks unlike one that tripled it. -->
+  <div>
     <div class="meter"><i style="width:{{$.MeterPercent}}%"></i></div>
     <div class="meter-scale">
       <span>0</span><span>threshold {{$.Threshold}}</span><span>{{$.MeterMax}}</span>
     </div>
   </div>
 
-  {{if .Signals}}
-  <div style="display:flex;flex-direction:column;gap:9px;margin-top:16px">
+  {{if .SignalsFailed}}
+  {{template "notice" (dict "Kind" "warning" "Text" "The reason this was held could not be read.")}}
+  {{else if .Signals}}
+  <div class="held-reasons">
     {{range .Signals}}
     <div class="rule-box">
       <div class="rule-head">
-        <svg class="i"><use href="#ph-{{ruleIcon .Check}}"/></svg>
+        <svg class="i" aria-hidden="true"><use href="#ph-{{ruleIcon .Check}}"/></svg>
         <span class="rule-name">{{ruleLabel .Check}}</span>
-        <span class="tag tag-sm">+{{.Weight}}</span>
+        <span class="tag">+{{.Weight}}</span>
       </div>
       {{if .Match}}
       <div class="rule-field">{{if .Field}}field <code>{{.Field}}</code> · {{end}}matched</div>
-      <!-- Attacker-supplied text. html/template escapes it; it must never be
-           wrapped in template.HTML. -->
-      <div class="code" style="margin-top:5px">{{.Match}}</div>
+      <!-- Attacker-supplied text: the template escapes it. -->
+      {{template "code" (dict "Text" .Match)}}
       {{end}}
     </div>
     {{end}}
@@ -59,17 +61,20 @@
 
   <hr class="hr">
 
-  <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px">
+  <div class="held-actions">
     <form method="POST" action="/admin/quarantine/{{.ID}}/restore">
+      <input type="hidden" name="page" value="{{$.Pager.Page}}">
+      <input type="hidden" name="size" value="{{$.Pager.PageSize}}">
+      <input type="hidden" name="focus" value="{{$.Next}}">
       <button class="btn btn-primary btn-block" type="submit">
-        <svg class="i" style="font-size:15px"><use href="#ph-arrow-u-up-left"/></svg>Not spam
+        <svg class="i" aria-hidden="true"><use href="#ph-arrow-u-up-left"/></svg>Not spam
       </button>
     </form>
-    <form method="POST" action="/admin/quarantine/delete"
+    <form method="POST" action="/admin/quarantine/delete{{$.ListPlace}}"
           data-confirm="Delete this submission permanently?">
       <input type="hidden" name="ids" value="{{.ID}}">
       <button class="btn btn-danger btn-block" type="submit">
-        <svg class="i" style="font-size:15px"><use href="#ph-trash"/></svg>Confirm spam
+        <svg class="i" aria-hidden="true"><use href="#ph-trash"/></svg>Delete
       </button>
     </form>
 
@@ -79,152 +84,148 @@
       <input type="hidden" name="type" value="ip">
       <input type="hidden" name="value" value="{{.IP}}">
       <input type="hidden" name="note" value="blocked from quarantine">
+      <input type="hidden" name="held" value="{{.ID}}">
+      <input type="hidden" name="from" value="{{$.Pager.Page}}">
+      <input type="hidden" name="size" value="{{$.Pager.PageSize}}">
       <button class="btn btn-secondary btn-block" type="submit">
-        <svg class="i" style="font-size:15px"><use href="#ph-prohibit"/></svg>Block this IP
+        <svg class="i" aria-hidden="true"><use href="#ph-prohibit"/></svg>Block this IP address
       </button>
     </form>
     {{end}}
-    {{$email := senderEmail .Data}}
-    {{if $email}}
+    {{$id := .ID}}
+    {{with .Sender}}
     <form method="POST" action="/admin/rules">
       <input type="hidden" name="kind" value="block">
       <input type="hidden" name="type" value="email">
-      <input type="hidden" name="value" value="{{$email}}">
+      <input type="hidden" name="value" value="{{.}}">
       <input type="hidden" name="note" value="blocked from quarantine">
+      <input type="hidden" name="held" value="{{$id}}">
+      <input type="hidden" name="from" value="{{$.Pager.Page}}">
+      <input type="hidden" name="size" value="{{$.Pager.PageSize}}">
       <button class="btn btn-secondary btn-block" type="submit">
-        <svg class="i" style="font-size:15px"><use href="#ph-user-minus"/></svg>Block sender
+        <svg class="i" aria-hidden="true"><use href="#ph-user-minus"/></svg>Block this sender
       </button>
     </form>
-    <form method="POST" action="/admin/rules" style="grid-column:1/-1">
+    <form class="held-wide" method="POST" action="/admin/rules">
       <input type="hidden" name="kind" value="allow">
       <input type="hidden" name="type" value="email">
-      <input type="hidden" name="value" value="{{$email}}">
+      <input type="hidden" name="value" value="{{.}}">
       <input type="hidden" name="note" value="allowlisted from quarantine">
+      <input type="hidden" name="held" value="{{$id}}">
+      <input type="hidden" name="from" value="{{$.Pager.Page}}">
+      <input type="hidden" name="size" value="{{$.Pager.PageSize}}">
       <button class="btn btn-secondary btn-block" type="submit">
-        <svg class="i" style="font-size:15px"><use href="#ph-user-check"/></svg>Allowlist sender
+        <svg class="i" aria-hidden="true"><use href="#ph-user-check"/></svg>Always allow this sender
       </button>
     </form>
     {{end}}
 
-    <form method="POST" action="/admin/quarantine/{{.ID}}/report" style="grid-column:1/-1">
+    <form class="held-wide" method="POST" action="/admin/quarantine/{{.ID}}/report">
+      <input type="hidden" name="from" value="{{$.Pager.Page}}">
+      <input type="hidden" name="size" value="{{$.Pager.PageSize}}">
       <button class="btn btn-quiet btn-block" type="submit">
-        <svg class="i" style="font-size:14px"><use href="#ph-flag"/></svg>Report as a false positive
+        <svg class="i" aria-hidden="true"><use href="#ph-flag"/></svg>Report a mistake
       </button>
     </form>
   </div>
 
-  <p class="dim" style="font-size:11px;margin-top:10px">
+  <p class="dim held-note">
     Restoring moves this submission back into <strong>{{.FormName}}</strong> as
     unread and sends the notification that was withheld.
   </p>
 </div>
-{{end}}
 {{else}}
-<div class="card empty">
-  <span class="empty-icon"><svg class="i"><use href="#ph-selection-slash"/></svg></span>
-  <h3>Nothing selected</h3>
-  <p>Pick a held submission to see exactly which rules fired on it.</p>
+<div class="card held-card">
+  <a class="btn btn-secondary sm held-back" href="#held-list" data-held-back>
+    <svg class="i" aria-hidden="true"><use href="#ph-caret-left"/></svg>Back to the list
+  </a>
+  {{template "empty" (dict "Under" true "Icon" "selection-slash" "Title" "Nothing to show" "Text" "This submission is no longer held. It was given back to its form, or deleted.")}}
 </div>
 {{end}}
 {{end}}
 
 {{define "content"}}
-<div class="page-head">
-  <h4>Quarantine</h4>
-  {{if .HeldTotal}}<span class="tag">{{.HeldTotal}} held</span>{{end}}
-  <span class="muted" style="font-size:12px">
-    Auto-deleted after {{.RetentionDays}} days · threshold {{.Threshold}}
-  </span>
+<div class="split inbox-head">
+  {{$count := ""}}{{if .HeldTotal}}{{$count = print .HeldTotal " held"}}{{end}}
+  {{template "page-head" (dict "Title" "Quarantine" "Count" $count "Text" (print "Auto-deleted after " .RetentionDays " days · threshold " .Threshold))}}
   {{if .HeldTotal}}
-  <div class="actions">
-    <form method="POST" action="/admin/quarantine/empty"
-          data-confirm="Delete every held submission permanently? This cannot be undone.">
-      <button class="btn btn-danger" type="submit">
-        <svg class="i" style="font-size:15px"><use href="#ph-trash"/></svg>Empty quarantine
-      </button>
-    </form>
-  </div>
+  <form method="POST" action="/admin/quarantine/empty" data-confirm="{{.EmptyQuestion}}">
+    <button class="btn btn-danger" type="submit">
+      <svg class="i" aria-hidden="true"><use href="#ph-trash"/></svg>Empty quarantine
+    </button>
+  </form>
   {{end}}
 </div>
 
 {{if .Rows}}
-<div class="number-strip">
-  <div class="card number">
-    <div class="number-value">{{.HeldRecent}}</div>
-    <div class="number-label">Held (30d)</div>
-    <div class="number-sub">{{pct .HeldRecent .TrafficRecent}}% of traffic</div>
-  </div>
-  <div class="card number">
-    <div class="number-value number-accent">{{.AwaitingCount}}</div>
-    <div class="number-label">Awaiting review</div>
-    <div class="number-sub">{{if .Rows}}oldest {{(index .Rows (sub (len .Rows) 1)).Age}}{{else}}none{{end}}</div>
-  </div>
-  <div class="card number">
-    <div class="number-value">{{.RetentionDays}}d</div>
-    <div class="number-label">Retention</div>
-    <div class="number-sub">then deleted automatically</div>
-  </div>
+<div class="number-strip number-strip-3">
+  {{template "number" (dict "Label" "Held (30d)" "Value" .Recent "Sub" .Share)}}
+  {{template "number" (dict "Label" "Awaiting review" "Value" .AwaitingCount "Sub" (or (and .Oldest (print "oldest " .Oldest)) "") "Accent" true)}}
+  {{template "number" (dict "Label" "Retention" "Value" (print .RetentionDays "d") "Sub" "then deleted automatically")}}
 </div>
 
-<div class="row">
-  <div class="col-main">
-    <div class="card" data-bulk style="gap:0">
-      <form id="held-bulk" method="POST" action="/admin/quarantine/delete"
-            data-confirm="Delete the selected submissions permanently?"></form>
+<!-- A form of its own, which the bar's buttons and each row's tick box name
+     with form="". -->
+<form id="held-bulk" method="POST" action="/admin/quarantine/picked">
+  <input type="hidden" name="page" value="{{.Pager.Page}}">
+  <input type="hidden" name="size" value="{{.Pager.PageSize}}">
+</form>
 
-      <div class="bar" data-bulk-bar hidden>
-        <label class="field-tick">
+<div class="row row-held">
+  <div class="col-main">
+    <div class="card card-list" id="held-list" data-bulk>
+      <div class="bar">
+        <label class="field-tick" data-js hidden>
           <input type="checkbox" data-bulk-all aria-label="Select all held submissions">
           <span class="field-tick-box"></span>
         </label>
-        <span class="count" data-bulk-count>0 selected</span>
+        <span class="count" data-bulk-count data-js hidden>0 selected</span>
         <div class="actions">
-          <button class="btn btn-danger" type="submit" form="held-bulk" data-bulk-action>
-            <svg class="i" style="font-size:15px"><use href="#ph-trash"/></svg>Confirm spam
+          <button class="btn btn-secondary" type="submit" form="held-bulk" name="do" value="restore" data-bulk-action>
+            <svg class="i" aria-hidden="true"><use href="#ph-arrow-u-up-left"/></svg>Not spam
+          </button>
+          <button class="btn btn-danger" type="submit" form="held-bulk" name="do" value="delete" data-bulk-action
+                  data-confirm="Delete the selected submissions permanently?">
+            <svg class="i" aria-hidden="true"><use href="#ph-trash"/></svg>Delete
           </button>
         </div>
       </div>
 
       <div class="list-wrap">
-        <table class="list">
+        <table class="list list-held">
           <thead>
             <tr>
-              <th style="width:28px"></th>
-              <th>From</th>
-              <th>Signals</th>
-              <th style="width:56px">Score</th>
-              <th>Form</th>
+              <th class="cell-tick" aria-label="Select"></th>
+              <th class="cell-from">From</th>
+              <th class="cell-signals">Signals</th>
+              <th class="cell-score">Score</th>
+              <th class="cell-form">Form</th>
             </tr>
           </thead>
           <tbody>
             {{$sel := ""}}{{if .Selected}}{{$sel = .Selected.ID}}{{end}}
             {{range .Rows}}
-            <tr data-held-row class="{{if eq .ID $sel}}on{{end}}">
-              <td>
+            <tr id="held-{{.ID}}" class="row-link {{if eq .ID $sel}}on{{end}}" data-row-open data-held-row>
+              <td class="cell-tick">
                 <label class="field-tick">
                   <input type="checkbox" name="ids" value="{{.ID}}" form="held-bulk" data-bulk-item
-                         aria-label="Select this held submission">
+                         aria-label="Select this submission from {{.From}}">
                   <span class="field-tick-box"></span>
                 </label>
               </td>
-              <td>
-                <a class="mono" data-held-link href="/admin/quarantine?sel={{.ID}}"
-                   style="font-size:13px;display:block">{{.From}}</a>
-                {{if .IP}}<div class="dim mono" style="font-size:11px">{{.IP}}</div>{{end}}
+              <td class="cell-from">
+                {{template "person" (dict "Name" .From "Email" .IP "Plain" true "InPlace" true "Href" ($.Open .ID) "Current" (eq .ID $sel) "Focus" (eq .ID $.Focus))}}
               </td>
-              <td>
-                <div style="display:flex;flex-wrap:wrap;gap:4px">
-                  {{if .SignalsFailed}}<span class="dim" style="font-size:11px">reason unavailable</span>
-                  {{else}}{{range .Rules}}<span class="tag tag-sm nowrap">{{.}}</span>{{end}}{{end}}
+              <td class="cell-signals">
+                <div class="cluster">
+                  {{if .SignalsFailed}}<span class="dim held-meta">reason unavailable</span>
+                  {{else}}{{range .Rules}}<span class="tag">{{.}}</span>{{end}}{{end}}
                 </div>
               </td>
-              <td data-label="Score">
-                <span class="tag tag-sm {{if ge .SpamScore 9}}{{else}}{{end}}"
-                      style="justify-content:center;min-width:26px">{{.SpamScore}}</span>
-              </td>
-              <td>
-                <div class="muted" style="font-size:12px">{{.FormName}}</div>
-                <div class="dim" style="font-size:11px">{{.Age}}</div>
+              <td class="cell-score" data-label="Score"><span class="tag">{{.SpamScore}}</span></td>
+              <td class="cell-form">
+                <div class="muted">{{.FormName}}</div>
+                <div class="dim">{{.Age}}</div>
               </td>
             </tr>
             {{end}}
@@ -232,36 +233,23 @@
         </table>
       </div>
 
-      {{if gt .Pager.TotalPages 1}}
-      <div class="pager rule-b" style="background-position:top">
-        <span class="muted" style="font-size:12px">{{.Pager.From}}–{{.Pager.To}} of {{.Pager.Total}}</span>
-        <nav class="pages" aria-label="Pagination">
-          {{$cur := .Pager.Page}}
-          {{range .Pager.Pages}}
-            {{if eq . 0}}<span class="ellipsis" aria-hidden="true">…</span>
-            {{else if eq . $cur}}<a class="btn btn-primary" href="/admin/quarantine?page={{.}}" aria-current="page">{{.}}</a>
-            {{else}}<a class="btn btn-secondary" href="/admin/quarantine?page={{.}}">{{.}}</a>{{end}}
-          {{end}}
-        </nav>
-      </div>
-      {{end}}
+      {{template "pager" (dict "Pager" .Pager "URL" .PagesURL "Rows" "/admin/quarantine")}}
     </div>
   </div>
 
-  <div class="col-side" id="held-panel">
+  <div class="col-side" id="held-panel" tabindex="-1">
     {{template "held-panel" .}}
   </div>
 </div>
 
 {{else}}
-<div class="card empty">
-  <span class="empty-icon"><svg class="i"><use href="#ph-shield-check"/></svg></span>
-  <h3>Quarantine is clear</h3>
-  <p>Nothing has crossed the threshold. Held submissions appear here with the
-     score breakdown that put them there, and are deleted after {{.RetentionDays}} days.</p>
-  <a class="btn btn-primary" href="/admin/rules">
-    <svg class="i" style="font-size:15px"><use href="#ph-sliders-horizontal"/></svg>Tune the filter
-  </a>
+{{if .Gone}}
+<div id="held-panel" tabindex="-1">
+  {{template "held-panel" .}}
+</div>
+{{end}}
+<div class="card">
+  {{template "empty" (dict "Under" true "Icon" "shield-check" "Title" "Quarantine is clear" "Text" (print "Nothing has crossed the threshold. Held submissions appear here with the score breakdown that put them there, and are deleted after " .RetentionDays " days.") "Link" "/admin/rules" "LinkText" "Tune the filter")}}
 </div>
 {{end}}
 {{end}}

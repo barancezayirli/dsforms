@@ -883,6 +883,7 @@ func routes(d serverDeps) *chi.Mux {
 		r.Post("/admin/quarantine/{id}/restore", quarantineHandler.Restore)
 		r.Post("/admin/quarantine/{id}/report", quarantineHandler.Report)
 		r.Post("/admin/quarantine/delete", quarantineHandler.Delete)
+		r.Post("/admin/quarantine/picked", quarantineHandler.Picked)
 		r.Post("/admin/quarantine/empty", quarantineHandler.Empty)
 		r.Get("/admin/rules", quarantineHandler.RulesPage)
 		r.Post("/admin/rules", quarantineHandler.AddRule)
