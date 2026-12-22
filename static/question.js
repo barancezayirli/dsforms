@@ -44,6 +44,10 @@
     var text = (by && by.getAttribute('data-confirm')) || form.getAttribute('data-confirm');
     if (!text || answered === form) return;
     var title = (by && by.getAttribute('data-confirm-title')) || form.getAttribute('data-confirm-title');
+    // A question that names what was typed: the server words it, with {} for it.
+    var named = by && by.getAttribute('data-confirm-names');
+    var typed = named && form.elements[named] ? form.elements[named].value.trim() : '';
+    if (typed) text = by.getAttribute('data-confirm-named').replace('{}', function () { return typed; });
     var box = $('.question');
     // Where the page's box can't be shown, or a yes could not send the form
     // again, the browser's own box asks and the first send goes on.

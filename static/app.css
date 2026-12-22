@@ -4,7 +4,7 @@
    Four sections, in this order: Tokens, Layout, Parts, Pages (AGENTS.md §6).
    Only Tokens holds colours. A rule under Parts starts with the class of a
    shared part (design §3a); the frame and the layout are under Layout; Pages
-   holds only what a page not yet moved to the parts still needs.
+   holds what one screen has alone.
 
    In files by subject, which base.html loads in their order: app.css (Tokens,
    Layout), parts.css (Parts), then the Pages files. The bare pages load the

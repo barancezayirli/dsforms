@@ -6,15 +6,16 @@
      design first. -->
 
 {{/* page-head: Title, Text, Accent (the end of the line, marked), Tag (an
-     address or code beside the title), Count (a tag in words beside it), Back
-     (an address) */}}
+     address or code beside the title), Count (a tag in words beside it, with
+     CountIcon before them, and CountBlue for what is under way), Back (an
+     address) */}}
 {{define "page-head"}}
 <div class="page-head">
   {{with .Back}}<a class="btn btn-quiet btn-icon" href="{{.}}" aria-label="Back"><svg class="i"><use href="#ph-caret-left"/></svg></a>{{end}}
   <div>
     <h1>{{.Title}}</h1>
     {{with .Tag}}<span class="tag mono">{{.}}</span>{{end}}
-    {{with .Count}}<span class="tag">{{.}}</span>{{end}}
+    {{if .Count}}<span class="tag {{if .CountBlue}}tag-blue{{end}}">{{with .CountIcon}}<svg class="i" aria-hidden="true"><use href="#ph-{{.}}"/></svg>{{end}}{{.Count}}</span>{{end}}
     {{if .Text}}<p class="muted">{{.Text}}{{with .Accent}} · <strong class="number-accent">{{.}}</strong>{{end}}</p>{{end}}
   </div>
 </div>
@@ -45,19 +46,20 @@
 
 {{/* field: Name, Label, Value, Hint, Error; Type ("textarea" for a text area,
      "select" for a choice of Options, each with Value, Label and Picked),
-     Placeholder, Required, Autofocus, Autocomplete */}}
+     Placeholder, Required, Autofocus, Autocomplete. What is typed has its own
+     direction. */}}
 {{define "field"}}
 <div class="field">
   <label for="{{.Name}}">{{.Label}}</label>
   {{if eq (print .Type) "textarea"}}
-  <textarea id="{{.Name}}" name="{{.Name}}" {{if .Required}}required{{end}} {{with .Placeholder}}placeholder="{{.}}"{{end}}
+  <textarea id="{{.Name}}" name="{{.Name}}" dir="auto" {{if .Required}}required{{end}} {{if .Autofocus}}autofocus{{end}} {{with .Placeholder}}placeholder="{{.}}"{{end}}
             {{if .Error}}aria-invalid="true" aria-describedby="{{.Name}}-error"{{end}}>{{.Value}}</textarea>
   {{else if eq (print .Type) "select"}}
   <select id="{{.Name}}" name="{{.Name}}" {{if .Error}}aria-invalid="true" aria-describedby="{{.Name}}-error"{{end}}>
     {{range .Options}}<option value="{{.Value}}" {{if .Picked}}selected{{end}}>{{.Label}}</option>{{end}}
   </select>
   {{else}}
-  <input id="{{.Name}}" name="{{.Name}}" type="{{or .Type "text"}}" value="{{.Value}}" {{if .Required}}required{{end}}
+  <input id="{{.Name}}" name="{{.Name}}" type="{{or .Type "text"}}" value="{{.Value}}" dir="auto" {{if .Required}}required{{end}}
          {{if .Autofocus}}autofocus{{end}} {{with .Autocomplete}}autocomplete="{{.}}"{{end}} {{with .Placeholder}}placeholder="{{.}}"{{end}}
          {{if .Error}}aria-invalid="true" aria-describedby="{{.Name}}-error"{{end}}>
   {{end}}

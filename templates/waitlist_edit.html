@@ -1,66 +1,55 @@
 {{template "base" .}}
 
-{{define "content"}}
-{{with .NotSaved}}{{template "notice" (dict "Kind" "error" "Text" .)}}{{end}}
-
-<div class="page-head">
-  <h4>{{or .Kept.Name "Waitlist settings"}}</h4>
-  <span class="tag mono">/w/{{.Kept.ID}}</span>
-</div>
-
-{{if .Error}}
-<div class="notice"><svg class="i"><use href="#ph-warning"/></svg><span>{{.Error}}</span></div>
+{{define "header-actions"}}
+<a class="btn btn-secondary" href="/admin/waitlists/{{.Waitlist.ID}}">
+  <svg class="i" aria-hidden="true"><use href="#ph-list-numbers"/></svg>Signups
+</a>
 {{end}}
 
-<div class="row" style="max-width:1000px">
+{{define "content"}}
+{{with .NotSaved}}{{template "notice" (dict "Kind" "error" "Text" .)}}{{end}}
+{{with .Error}}{{template "notice" (dict "Kind" "error" "Text" .)}}{{end}}
+
+{{template "page-head" (dict "Title" .Title "Tag" (print "/w/" .Kept.ID))}}
+
+<div class="row">
   <div class="col-main">
-    <form method="POST" action="/admin/waitlists/{{.Waitlist.ID}}/edit">
+    <form class="stack" method="POST" action="/admin/waitlists/{{.Waitlist.ID}}/edit">
       <div class="card">
-        <span class="card-title">Waitlist</span>
-        <label class="field">
-          <span>Name</span>
-          <input name="name" value="{{.Waitlist.Name}}" required>
-        </label>
-        <label class="field">
-          <span>Redirect after signup</span>
-          <input name="redirect" value="{{.Waitlist.Redirect}}" placeholder="https://yoursite.com/joined">
-          <span class="field-hint">If this is a full URL, it is also the allowlist for <code>_redirect</code>: any page on that origin is accepted.</span>
-        </label>
-        <label class="field">
-          <span>Confirmation subject</span>
-          <input name="confirm_subject" value="{{.Waitlist.ConfirmSubject}}"
-                 placeholder="Leave blank to send no confirmation">
-        </label>
-        <label class="field" style="margin-bottom:0">
-          <span>Confirmation body</span>
-          <textarea name="confirm_body">{{.Waitlist.ConfirmBody}}</textarea>
-          <span class="field-hint">Variables: <code>{{`{{email}}`}}</code> <code>{{`{{name}}`}}</code> <code>{{`{{position}}`}}</code></span>
-        </label>
+        {{range .AddressFields}}{{template "field" .}}{{end}}
       </div>
-      <div style="display:flex;gap:8px;margin-top:12px">
-        <button class="btn btn-primary" type="submit">Save changes</button>
+      <div class="card">
+        <span class="card-title">Confirmation email</span>
+        <p class="card-body">Each new person gets it.</p>
+        {{range .EmailFields}}{{template "field" .}}{{end}}
+        <p class="muted">Leave the subject empty to send nothing.</p>
+      </div>
+      <div class="cluster">
+        <button class="btn btn-primary" type="submit">
+          <svg class="i" aria-hidden="true"><use href="#ph-check"/></svg>Save changes
+        </button>
         <a class="btn btn-secondary" href="/admin/waitlists">Cancel</a>
       </div>
     </form>
   </div>
 
-  <div class="col-side">
+  <div class="col-side stack">
     <div class="card">
-      <span class="card-title">Endpoint</span>
-      <p class="card-body" style="flex:none">The field must be named <code>email</code>.</p>
-      {{template "code" (dict "ID" "wl-snippet" "Copy" "Copy snippet" "BaseURL" .BaseURL "Path" (print "/w/" .Kept.ID) "Redirect" .Kept.Redirect "Signup" true "Unread" .Unread)}}
+      <span class="card-title">Put it on your site</span>
+      <p class="card-body">The field must be named <code>email</code>.</p>
+      {{template "code" (dict "ID" "wl-snippet" "Copy" "Copy" "BaseURL" .BaseURL "Path" (print "/w/" .Kept.ID) "Redirect" .Kept.Redirect "Signup" true "Unread" .Unread)}}
       {{if not (or .Kept.Redirect .Unread)}}
-      <div class="field-hint">Set a redirect above to use <code>_redirect</code> from your own site.</div>
+      <span class="field-hint">Set a redirect above to use <code>_redirect</code> from your own site.</span>
       {{end}}
     </div>
 
-    <div class="card" style="margin-top:12px">
-      <span class="card-title">Danger zone</span>
-      <p class="card-body" style="flex:none">Deleting this waitlist deletes every signup on it.</p>
+    <div class="card">
+      <span class="card-title">Delete this waitlist</span>
+      <p class="card-body">{{.Goes}}</p>
       <form method="POST" action="/admin/waitlists/{{.Waitlist.ID}}/delete"
-            data-confirm="Delete this waitlist and all its signups? This cannot be undone.">
-        <button class="btn btn-danger btn-block" type="submit">
-          <svg class="i" style="font-size:15px"><use href="#ph-trash"/></svg>Delete waitlist
+            data-confirm-title="{{.DeleteTitle}}" data-confirm="{{.DeleteQuestion}}">
+        <button class="btn btn-danger" type="submit">
+          <svg class="i" aria-hidden="true"><use href="#ph-trash"/></svg>Delete waitlist
         </button>
       </form>
     </div>

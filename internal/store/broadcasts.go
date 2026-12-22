@@ -128,7 +128,7 @@ func (s *Store) ListBroadcasts(waitlistID string) ([]BroadcastSummary, error) {
 		LEFT JOIN deliveries d ON d.broadcast_id = b.id
 		WHERE b.waitlist_id = ?
 		GROUP BY b.id
-		ORDER BY b.created_at DESC`, waitlistID)
+		ORDER BY b.created_at DESC, b.id DESC`, waitlistID)
 	if err != nil {
 		return nil, fmt.Errorf("list broadcasts: %w", err)
 	}
@@ -145,6 +145,33 @@ func (s *Store) ListBroadcasts(waitlistID string) ([]BroadcastSummary, error) {
 	}
 	if err := rows.Err(); err != nil {
 		return nil, fmt.Errorf("list broadcasts: %w", err)
+	}
+	return out, nil
+}
+
+// ListFailedDeliveries returns the first limit of a broadcast's deliveries that
+// were given up, in the order they were made. Of each it gives the address and
+// the reason.
+func (s *Store) ListFailedDeliveries(broadcastID string, limit int) ([]Delivery, error) {
+	// A mail server's reason can be a megabyte: only its start is read.
+	rows, err := s.conn().Query(
+		"SELECT email, substr(error, 1, 1000) FROM deliveries WHERE broadcast_id = ? AND status = 'failed' ORDER BY rowid LIMIT ?",
+		broadcastID, limit)
+	if err != nil {
+		return nil, fmt.Errorf("list failed deliveries: %w", err)
+	}
+	defer rows.Close()
+
+	var out []Delivery
+	for rows.Next() {
+		var d Delivery
+		if err := rows.Scan(&d.Email, &d.Error); err != nil {
+			return nil, fmt.Errorf("list failed deliveries: %w", err)
+		}
+		out = append(out, d)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("list failed deliveries: %w", err)
 	}
 	return out, nil
 }

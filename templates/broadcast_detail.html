@@ -1,46 +1,50 @@
 {{template "base" .}}
 
+{{define "header-actions"}}
+<a class="btn btn-secondary" href="/admin/waitlists/{{.Waitlist.ID}}/broadcast">
+  <svg class="i" aria-hidden="true"><use href="#ph-caret-left"/></svg>Back
+</a>
+{{end}}
+
 {{define "content"}}
-<div class="page-head">
-  <h4>{{.Broadcast.Subject}}</h4>
-  <span class="tag tag-sm {{if .Broadcast.IsSending}}{{else}}{{end}}">{{.Broadcast.Status}}</span>
-  <div class="actions">
-    <a class="btn btn-secondary" href="/admin/waitlists/{{.Waitlist.ID}}/broadcast">
-      <svg class="i" style="font-size:15px"><use href="#ph-caret-left"/></svg>Back
-    </a>
-  </div>
+{{template "page-head" (dict "Title" .Broadcast.Subject "Count" .State "CountIcon" .StateIcon "CountBlue" .Broadcast.IsSending)}}
+
+<div class="number-strip number-strip-3">
+  {{template "number" (dict "Label" "Sent" "Value" .Broadcast.Sent "Sub" (print "of " .Broadcast.Total))}}
+  {{template "number" (dict "Label" "Waiting" "Value" .Broadcast.Pending "Sub" "to go" "Accent" .Broadcast.Pending)}}
+  {{template "number" (dict "Label" "Failed" "Value" .Broadcast.Failed "Sub" .GivenUp)}}
 </div>
 
-<div class="number-strip">
-  <div class="card number">
-    <div class="number-value">{{.Broadcast.Sent}}</div>
-    <div class="number-label">Sent</div>
+<div class="meter" role="img" aria-label="Progress: {{.Percent}}% sent"><i style="width:{{.Percent}}%"></i></div>
+
+{{if .Broadcast.IsSending}}<p class="muted">You can leave this page. It goes on, also after a restart.</p>{{end}}
+
+{{if .Broadcast.Failed}}
+<div class="card">
+  <span class="card-title">Not sent</span>
+  {{if .NotSentUnread}}
+  <p class="muted">Who it did not reach can't be read right now.</p>
+  {{else}}
+  <div class="list-wrap">
+    <table class="list">
+      <thead><tr><th>Person</th><th>Why</th></tr></thead>
+      <tbody>
+        {{range .NotSent}}
+        <tr>
+          <td>{{.Email}}</td>
+          <td data-label="Why" dir="auto">{{.Error}}</td>
+        </tr>
+        {{end}}
+      </tbody>
+    </table>
   </div>
-  <div class="card number">
-    <div class="number-value {{if .Broadcast.Pending}}number-accent{{end}}">{{.Broadcast.Pending}}</div>
-    <div class="number-label">Pending</div>
-  </div>
-  <div class="card number">
-    <div class="number-value">{{.Broadcast.Failed}}</div>
-    <div class="number-label">Failed</div>
-  </div>
-  <div class="card number">
-    <div class="number-value">{{.Broadcast.Total}}</div>
-    <div class="number-label">Recipients</div>
-  </div>
+  {{with .More}}<p class="muted">and {{.}} more</p>{{end}}
+  {{end}}
 </div>
+{{end}}
 
 <div class="card">
-  <span class="card-title">Message</span>
-  <div class="field-key" style="margin-top:6px">subject</div>
-  <div class="field-val">{{.Broadcast.Subject}}</div>
-  <div class="field-key" style="margin-top:12px">body</div>
-  <div class="message">{{.Broadcast.Body}}</div>
-  {{if .Broadcast.IsSending}}
-  <p class="dim" style="font-size:11px;margin-top:10px">
-    Sending is in progress. Refresh to update the counts — the worker keeps
-    going whether this page is open or not.
-  </p>
-  {{end}}
+  <span class="card-title">What you wrote</span>
+  <div class="message" dir="auto">{{.Broadcast.Body}}</div>
 </div>
 {{end}}

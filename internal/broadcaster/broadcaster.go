@@ -225,6 +225,14 @@ func (w *Worker) finalize() {
 	}
 }
 
+// Tries is after how many attempts a worker with this setting gives a delivery up.
+func Tries(set int) int {
+	if set <= 0 {
+		return 3
+	}
+	return set
+}
+
 // Start launches the worker goroutine. It runs until the process exits, waking
 // on Notify() or every Idle interval to check for new work. Calling Start()
 // more than once is a no-op; only one goroutine is ever launched.
@@ -233,9 +241,7 @@ func (w *Worker) Start() {
 		if w.BatchSize <= 0 {
 			w.BatchSize = 50
 		}
-		if w.MaxAttempts <= 0 {
-			w.MaxAttempts = 3
-		}
+		w.MaxAttempts = Tries(w.MaxAttempts)
 		if w.Idle <= 0 {
 			w.Idle = 5 * time.Second
 		}

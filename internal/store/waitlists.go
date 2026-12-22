@@ -70,7 +70,7 @@ func (s *Store) ListWaitlists() ([]WaitlistSummary, error) {
 		FROM waitlists w
 		LEFT JOIN waitlist_entries e ON e.waitlist_id = w.id
 		GROUP BY w.id
-		ORDER BY w.created_at DESC
+		ORDER BY w.created_at DESC, w.id DESC
 	`)
 	if err != nil {
 		return nil, fmt.Errorf("list waitlists: %w", err)

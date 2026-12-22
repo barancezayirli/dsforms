@@ -1,6 +1,5 @@
 /* == Pages ==
-   Only what a page not yet moved to the parts still needs, and what one screen
-   has alone. Each rule for a page not moved goes with its task, T13. */
+   What one screen has alone, in files by subject. */
 
 /* Overview */
 .overview-head .page-head > div { display: block; }
@@ -60,7 +59,7 @@
 /* A card of a form keeps its width, however few there are. */
 .grid-cards { grid-template-columns: repeat(auto-fill, minmax(min(250px, 100%), 1fr)); }
 
-/* T7 to T13: two columns, and the actions at the end of a line */
+/* Two columns, and the actions at the end of a line */
 .content > * { min-width: 0; }
 .row { display: flex; flex-wrap: wrap; gap: 16px; }
 .row > .col-main { flex: 1.5 1 440px; min-width: 0; }
