@@ -119,3 +119,4 @@
 - 2026-12-22 04:07 T10 last tests at b9bc0b4 (local); last fixes started
 - 2026-12-22 04:23 T10 tried by hand at 0327fda: 44 checks, 16 emails, all right, twice. One fix left (a login always comes first), test at 9ce1e76 (local)
 - 2026-12-22 04:35 T11 fixes in (d6a972e), gates 6/6, 390 browser tests; second look at the Criticals started. Still to do: DeleteAllHeld goes, a sentence for a dead rule. F3: tests for the findings started
+- 2026-12-22 04:40 T10 complete at 9ee81ae, gates 6/6; second look, evidence check and trial. T12: fix round started
