@@ -686,6 +686,7 @@ internal/
   dirstate/ postbox/     structural guards, the search for the old name, what a
   dbfail/                folder holds, a mail server that keeps what it gets,
                          and a database that refuses queries
+  ownprocess/            tooling, used by tests only: a test in a process of its own
   handler/               HTTP
 testdata/upgrade/        what 1.3.0 and 1.1.0 left behind, and the script that made it
 templates/               html/template, embedded

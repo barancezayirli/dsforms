@@ -179,12 +179,16 @@ func (s *Store) BringUpToDate(path string) error {
 func (s *Store) Usable(path string) (err error) {
 	ours, err := sql.Open("sqlite", "file::memory:")
 	if err != nil {
-		return err
+		return fmt.Errorf("%w: %w", sqlfile.ErrOwnDatabase, err)
 	}
-	defer func() { err = errors.Join(err, ours.Close()) }()
+	defer func() {
+		if closeErr := ours.Close(); closeErr != nil {
+			err = errors.Join(err, fmt.Errorf("%w: %w", sqlfile.ErrOwnDatabase, closeErr))
+		}
+	}()
 	ours.SetMaxOpenConns(1) // each has a memory of its own
 	if err := migrate(ours); err != nil {
-		return fmt.Errorf("making an empty database to compare with: %w", err)
+		return fmt.Errorf("making an empty database to compare with: %w: %w", sqlfile.ErrOwnDatabase, err)
 	}
 	if _, err := ours.Exec("ATTACH ? AS theirs", sqlfile.Address(path, "mode=rw")); err != nil {
 		return fmt.Errorf("comparing its tables with ours: %w", err)
