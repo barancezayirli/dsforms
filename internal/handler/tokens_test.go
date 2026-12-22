@@ -158,8 +158,8 @@ func TestCreateTokenShowsTheValueExactlyOnce(t *testing.T) {
 	}
 	raw := body[start+len(`<code id="new-token">`):]
 	raw = raw[:strings.Index(raw, "</code>")]
-	if !strings.HasPrefix(raw, store.APITokenPrefix) {
-		t.Fatalf("rendered token %q does not look like one", raw)
+	if !strings.HasPrefix(raw, "fwd_") {
+		t.Errorf("GRD-D6: the rendered token starts with %.4q, want the new prefix", raw)
 	}
 
 	// It works.

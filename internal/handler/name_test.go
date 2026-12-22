@@ -1,0 +1,222 @@
+package handler
+
+import (
+	"bytes"
+	"crypto/sha256"
+	"encoding/hex"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"os"
+	"regexp"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/barancezayirli/dsforms/internal/oauth"
+	"github.com/barancezayirli/dsforms/internal/oldname"
+	"github.com/barancezayirli/dsforms/internal/store"
+	"github.com/go-chi/chi/v5"
+)
+
+// standalonePageData is populatedPageData for the pages that do not use the
+// shell, each with every state it has.
+func standalonePageData() map[string][]any {
+	return map[string][]any{
+		"login.html": {LoginData{LoginError: true, LogoutIncomplete: true, Version: "v1", AssetVer: "a",
+			Host: "forms.example.com", Next: "/admin/tokens"}},
+		"oauth_consent.html": {
+			consentData{Version: "v1", AssetVer: "a", Error: "bad", Username: "admin", ClientName: "Claude",
+				RedirectHost: "client.example.com", RedirectURI: oauthRedirect, AskedFor: "read, write",
+				accessFields: newAccessFields(accessChoice{Scopes: []string{"read"}, Forms: []string{"f1"}},
+					[]store.FormSummary{{Form: store.Form{ID: "f1", Name: "Contact"}}})},
+			consentData{Version: "v1", AssetVer: "a", Fatal: "bad"},
+		},
+		"404.html": {nil}, "500.html": {nil}, "success.html": {nil},
+	}
+}
+
+var (
+	pageTitle = regexp.MustCompile(`<title>([^<]*)</title>`)
+	pageHead  = regexp.MustCompile(`(?s)^.*</head>`)
+)
+
+// TestNoPageShowsTheOldName is GRD-AC1 for the pages as a browser gets them,
+// where a name put together from parts, or by the page's own code, is whole.
+func TestNoPageShowsTheOldName(t *testing.T) {
+	t.Parallel()
+
+	shown := map[string][]string{}
+	templates := realTemplates(t)
+	for name, data := range populatedPageData() {
+		var page bytes.Buffer
+		if err := templates[name].ExecuteTemplate(&page, "base", data); err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		shown[name] = []string{page.String()}
+	}
+	for name, states := range standalonePageData() {
+		for _, data := range states {
+			var page bytes.Buffer
+			if err := standaloneTemplate(t, name).Execute(&page, data); err != nil {
+				t.Fatalf("%s: %v", name, err)
+			}
+			shown[name] = append(shown[name], page.String())
+		}
+	}
+
+	files, err := os.ReadDir(templateDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, f := range files {
+		if f.Name() != "base.html" && !slices.Contains(TemplatePartials, f.Name()) && shown[f.Name()] == nil {
+			t.Errorf("GRD-AC1 %s is a page this test does not show; add its data", f.Name())
+		}
+	}
+
+	for name, pages := range shown {
+		for _, page := range pages {
+			// Every page of the shell has the shell's own script, which the list
+			// keeps for base.html.
+			for _, problem := range oldname.Unkept("templates/base.html", page) {
+				t.Errorf("GRD-AC1 %s, shown: %s", name, problem)
+			}
+			// A visitor's thank-you page need not name the product.
+			if name == "success.html" {
+				continue
+			}
+			if title := pageTitle.FindStringSubmatch(page); title == nil || !strings.HasSuffix(title[1], "Formward") {
+				t.Errorf("GRD-R1 the title of %s does not end with Formward: %q", name, title)
+			}
+			if name == "404.html" || name == "500.html" {
+				continue // no logo on them
+			}
+			body := regexp.MustCompile(`<[^>]*>`).ReplaceAllString(pageHead.ReplaceAllString(page, ""), "")
+			if !strings.Contains(strings.ToLower(body), "formward") {
+				t.Errorf("GRD-R1 %s does not say Formward below its title", name)
+			}
+		}
+	}
+}
+
+// TestAPageShowsAFormsNameAsTyped is GRD-R1.
+func TestAPageShowsAFormsNameAsTyped(t *testing.T) {
+	t.Parallel()
+	data := populatedPageData()["form_detail.html"].(formDetailData)
+	data.Form.Name = oldname.TypedFormName
+	var page bytes.Buffer
+	if err := realTemplates(t)["form_detail.html"].ExecuteTemplate(&page, "base", data); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(page.String(), oldname.TypedFormName) {
+		t.Errorf("GRD-R1 the page does not show the form as %q", oldname.TypedFormName)
+	}
+}
+
+// TestTheTestNotificationSaysFormward is GRD-R1 for the message the "send a
+// test" button sends to a chat.
+func TestTheTestNotificationSaysFormward(t *testing.T) {
+	t.Parallel()
+	s, err := store.New(":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { s.Close() })
+	if err := s.CreateForm(store.Form{ID: "f1", Name: "Contact", WebhookURL: "https://hooks.example.com/x", WebhookFormat: "slack"}); err != nil {
+		t.Fatal(err)
+	}
+	chat := newMockWebhookSender()
+	r := chi.NewRouter()
+	r.Post("/admin/forms/{id}/test-webhook", (&AdminHandler{Store: s, Webhook: chat}).TestWebhook)
+	r.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest("POST", "/admin/forms/f1/test-webhook", nil))
+
+	sent, ok := chat.lastCall()
+	if !ok {
+		t.Fatal("no notification was sent")
+	}
+	if got, want := sent.Sub.Data["message"], "This is a test from Formward"; got != want {
+		t.Errorf("GRD-R1 the test message is %q, want %q", got, want)
+	}
+}
+
+// TestABackupFromThePageIsNamedAfterFormward is GRD-R1. The command's keeps its
+// name, for scripts; nobody's script presses the button.
+func TestABackupFromThePageIsNamedAfterFormward(t *testing.T) {
+	t.Parallel()
+	s, r, _, _ := setupBackup(t)
+	w := doBackupRequest(t, s, r, "GET", "/admin/backups/export", nil, "")
+	if got := w.Header().Get("Content-Disposition"); !regexp.MustCompile(`^attachment; filename="formward-backup-\d{4}-\d\d-\d\d\.db"$`).MatchString(got) {
+		t.Errorf("GRD-R1 Content-Disposition = %q, want a file named formward-backup-<day>.db", got)
+	}
+}
+
+// TestSignInAnswersSayFormward is GRD-AC2 for a program that comes with a
+// registration this server does not know: a page for the person, and a refusal
+// for the program.
+func TestSignInAnswersSayFormward(t *testing.T) {
+	t.Parallel()
+	e := setupOAuth(t)
+
+	req := httptest.NewRequest("GET", oauth.PathAuthorize+"?"+authorizeQuery("nobody").Encode(), nil)
+	req.AddCookie(e.cookie(t, "admin"))
+	w := e.do(t, req)
+	if w.Code != http.StatusBadRequest || !strings.Contains(w.Body.String(), "This client is not registered with this Formward.") {
+		t.Errorf("GRD-AC2 an unknown app: status %d, want 400 and a page that says which server refused:\n%s", w.Code, w.Body)
+	}
+
+	req = httptest.NewRequest("POST", oauth.PathToken, strings.NewReader("grant_type=refresh_token&refresh_token=x"))
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	req.SetBasicAuth("nobody", "")
+	w = e.do(t, req)
+	if got := w.Header().Get("WWW-Authenticate"); w.Code != http.StatusUnauthorized || got != `Basic realm="formward"` {
+		t.Errorf("GRD-AC2 an unknown app at the token address: %d, WWW-Authenticate = %q; want 401, Basic realm=\"formward\"", w.Code, got)
+	}
+}
+
+// TestAnAppConnectedBeforeTheNewNameRenewsItsAccess is GRD-D6.
+func TestAnAppConnectedBeforeTheNewNameRenewsItsAccess(t *testing.T) {
+	t.Parallel()
+	e := setupOAuth(t)
+	clientID := e.client(t)
+	_, first := e.token(t, codeExchange(clientID, e.approve(t, clientID)))
+	renew := func(refresh string) (int, map[string]any) {
+		w, body := e.token(t, url.Values{"grant_type": {"refresh_token"}, "refresh_token": {refresh}, "client_id": {clientID}})
+		return w.Code, body
+	}
+
+	// As the version before stored it: "dsr_" and the secret, by their SHA-256.
+	hash := func(token string) string {
+		sum := sha256.Sum256([]byte(token))
+		return hex.EncodeToString(sum[:])
+	}
+	made := first["refresh_token"].(string)
+	_, secret, _ := strings.Cut(made, "_")
+	if _, err := e.s.DB().Exec("UPDATE oauth_refresh_tokens SET token_hash = ? WHERE token_hash = ?", hash("dsr_"+secret), hash(made)); err != nil {
+		t.Fatal(err)
+	}
+
+	if status, body := renew("fwr_" + secret); status != http.StatusBadRequest || body["error"] != oauth.CodeInvalidGrant {
+		t.Errorf("GRD-D6 with only its prefix changed: %d %v, want 400 invalid_grant", status, body)
+	}
+	status, renewed := renew("dsr_" + secret)
+	if status != http.StatusOK {
+		t.Fatalf("GRD-D6 the old one was refused: %d %v", status, renewed)
+	}
+	access, _ := renewed["access_token"].(string)
+	refresh, _ := renewed["refresh_token"].(string)
+	if !strings.HasPrefix(access, "fwd_") || !strings.HasPrefix(refresh, "fwr_") {
+		t.Errorf("GRD-D6 the new tokens start with %.4q and %.4q, want fwd_ and fwr_", access, refresh)
+	}
+	tok, err := e.s.GetAPIToken(access)
+	if err != nil {
+		t.Fatalf("GRD-D6 the new access is not accepted: %v", err)
+	}
+	if !slices.Equal(tok.Scopes, []string{"read", "write"}) || tok.ExpiresAt.Before(time.Now()) {
+		t.Errorf("GRD-D6 the new access has %v until %v, want what was approved", tok.Scopes, tok.ExpiresAt)
+	}
+	if status, body := renew(refresh); status != http.StatusOK {
+		t.Errorf("GRD-D6 it could not renew a second time: %d %v", status, body)
+	}
+}

@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/barancezayirli/dsforms/internal/oldname"
 	"github.com/barancezayirli/dsforms/internal/store"
 )
 
@@ -135,7 +136,7 @@ func TestBuildMessage(t *testing.T) {
 		name string
 		want string
 	}{
-		{"subject", "Subject: [DSForms] New submission: Contact"},
+		{"subject", "Subject: [Formward] New submission: Contact"},
 		{"to", "To: me@example.com"},
 		{"from", "From: DSForms <noreply@example.com>"},
 		{"form name", "Form:      Contact"},
@@ -149,6 +150,40 @@ func TestBuildMessage(t *testing.T) {
 			t.Parallel()
 			if !strings.Contains(msg, tt.want) {
 				t.Errorf("message does not contain %q\nmessage:\n%s", tt.want, msg)
+			}
+		})
+	}
+}
+
+// TestTheNewMessageEmailSaysFormward is GRD-R1 and GRD-D7. Only the brackets
+// are the product's; the form's name and the sender's address are the owner's.
+func TestTheNewMessageEmailSaysFormward(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct{ name, form, from string }{
+		{"GRD-D7 an ordinary form", "Contact", "Acme <hello@acme.example>"},
+		{"GRD-R1 GRD-D7 the owner's own words have the old name", oldname.TypedFormName, oldname.TypedSender},
+		{"GRD-D7 the form's name looks like the old subject", "[DSForms] New submission: Contact", "hello@acme.example"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			m := &Mailer{From: tc.from, BaseURL: "https://forms.example.com"}
+			sent := m.buildMessage(
+				store.Form{ID: "f1", Name: tc.form, EmailTo: "me@example.com"},
+				store.Submission{ID: "s1", FormID: "f1", Data: map[string]string{"name": "Ada"}, CreatedAt: time.Date(2025, 1, 15, 10, 30, 0, 0, time.UTC)},
+			)
+			msg, err := netmail.ReadMessage(strings.NewReader(sent))
+			if err != nil {
+				t.Fatalf("the email does not parse: %v\n%s", err, sent)
+			}
+			if got, want := msg.Header.Get("Subject"), "[Formward] New submission: "+tc.form; got != want {
+				t.Errorf("subject = %q, want %q", got, want)
+			}
+			if got := msg.Header.Get("From"); got != tc.from {
+				t.Errorf("from = %q, want %q as it was typed", got, tc.from)
+			}
+			ours := strings.ReplaceAll(strings.ReplaceAll(sent, tc.form, ""), tc.from, "")
+			for _, hit := range oldname.Find(ours) {
+				t.Errorf("the email says %q outside what the owner typed:\n%s", hit.Found, sent)
 			}
 		})
 	}

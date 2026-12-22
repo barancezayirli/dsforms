@@ -140,7 +140,7 @@ func populatedPageData() map[string]any {
 		Flash: &FlashData{Type: "success", Message: "done"}, Version: "v1", Degraded: true,
 		Query: "jane",
 		Nav:   store.NavCounts{Unread: 3, Held: 12, Waitlist: 2},
-		DB:    DBStatus{Name: "dsforms.db", Size: "1.2 MB", Journal: "wal"}}
+		DB:    DBStatus{Name: "data.db", Size: "1.2 MB", Journal: "wal"}}
 	pager := NewPagination(2, 25, 612)
 
 	held := heldRow{Submission: sub, FormName: "Contact", Signals: signals,
