@@ -6,17 +6,17 @@
      design first. -->
 
 {{/* page-head: Title, Text, Accent (the end of the line, marked), Tag (an
-     address or code beside the title), Count (a tag in words beside it, with
+     address or code beside the title), Name (what a person typed, after Text), Count (a tag in words beside it, with
      CountIcon before them, and CountBlue for what is under way), Back (an
      address) */}}
 {{define "page-head"}}
 <div class="page-head">
   {{with .Back}}<a class="btn btn-quiet btn-icon" href="{{.}}" aria-label="Back"><svg class="i"><use href="#ph-caret-left"/></svg></a>{{end}}
   <div>
-    <h1>{{.Title}}</h1>
+    <h1 dir="auto">{{.Title}}</h1>
     {{with .Tag}}<span class="tag mono">{{.}}</span>{{end}}
     {{if .Count}}<span class="tag {{if .CountBlue}}tag-blue{{end}}">{{with .CountIcon}}<svg class="i" aria-hidden="true"><use href="#ph-{{.}}"/></svg>{{end}}{{.Count}}</span>{{end}}
-    {{if .Text}}<p class="muted">{{.Text}}{{with .Accent}} · <strong class="number-accent">{{.}}</strong>{{end}}</p>{{end}}
+    {{if .Text}}<p class="muted" dir="auto">{{.Text}}{{with .Name}} <strong dir="auto">{{.}}</strong>{{end}}{{with .Accent}} · <strong class="number-accent">{{.}}</strong>{{end}}</p>{{end}}
   </div>
 </div>
 {{end}}
@@ -80,11 +80,11 @@
 <div class="person">
   {{if .Plain}}{{else if .Dot}}<span class="unread-dot" aria-hidden="true"></span>{{else}}<span class="person-face {{if .Large}}person-face-lg{{end}} {{if .Unread}}person-unread{{end}}" aria-hidden="true">{{initial .Name}}</span>{{end}}
   <div class="person-text">
-    {{if .Href}}<a class="person-name truncate" {{if .InPlace}}data-held-link{{else}}data-drawer{{end}} href="{{.Href}}" {{if .Current}}aria-current="true"{{end}} {{if .Focus}}autofocus{{end}}>{{.Name}}</a>
-    {{else if eq (print .Head) "h1"}}<h1 class="person-name">{{.Name}}</h1>
-    {{else if eq (print .Head) "h2"}}<h2 class="person-name">{{.Name}}</h2>
+    {{if .Href}}<a class="person-name truncate" {{if .InPlace}}data-held-link{{else}}data-drawer{{end}} dir="auto" href="{{.Href}}" {{if .Current}}aria-current="true"{{end}} {{if .Focus}}autofocus{{end}}>{{.Name}}</a>
+    {{else if eq (print .Head) "h1"}}<h1 class="person-name" dir="auto">{{.Name}}</h1>
+    {{else if eq (print .Head) "h2"}}<h2 class="person-name" dir="auto">{{.Name}}</h2>
     {{else}}<span class="person-name" dir="auto">{{.Name}}{{with .Tag}} <span class="tag tag-sm" dir="ltr">{{.}}</span>{{end}}</span>{{end}}
-    {{with .Email}}<span class="person-email {{if $.Href}}truncate{{end}}">{{.}}</span>{{end}}
+    {{with .Email}}<span dir="auto" class="person-email {{if $.Href}}truncate{{end}}">{{.}}</span>{{end}}
   </div>
 </div>
 {{end}}
@@ -107,7 +107,7 @@
 {{define "code"}}
 {{if .Unread}}<p class="muted">The code can't be shown right now.</p>{{else}}
 <div class="code-row">
-  <pre class="code" {{with .ID}}id="{{.}}"{{end}} tabindex="0">{{if .Path}}&lt;form method="POST" action="{{inPasted .BaseURL}}{{inPasted .Path}}"&gt;
+  <pre class="code" dir="auto" {{with .ID}}id="{{.}}"{{end}} tabindex="0">{{if .Path}}&lt;form method="POST" action="{{inPasted .BaseURL}}{{inPasted .Path}}"&gt;
 {{if .Signup}}  &lt;input type="email" name="email" required&gt;{{else}}  &lt;input type="text"  name="name"    required&gt;
   &lt;input type="email" name="email"   required&gt;
   &lt;textarea name="message" required&gt;&lt;/textarea&gt;{{end}}
@@ -193,14 +193,14 @@
   {{if .Fields}}
   <div class="field-grid">
     {{range .Fields}}
-    <div class="field-key">{{.Key}}</div>
-    <div class="field-val">{{.Value}}</div>
+    <div class="field-key" dir="auto">{{.Key}}</div>
+    <div class="field-val" dir="auto">{{.Value}}</div>
     {{end}}
   </div>
   {{end}}
   {{if .Message}}
   <div class="field-key message-label">message</div>
-  <div class="message">{{.Message}}</div>
+  <div class="message" dir="auto">{{.Message}}</div>
   {{end}}
 </div>
 {{end}}

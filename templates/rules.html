@@ -35,7 +35,7 @@
           <label class="field-choice-opt"><input type="radio" name="type" value="ip" {{if eq $typed.Type "ip"}}checked{{end}}><span>IP</span></label>
           <label class="field-choice-opt"><input type="radio" name="type" value="cidr" {{if eq $typed.Type "cidr"}}checked{{end}}><span>CIDR</span></label>
         </div>
-        <input class="rule-wide" name="value" value="{{$typed.Value}}" {{if .Wrong "block"}}aria-invalid="true" aria-describedby="rule-error" autofocus{{end}}
+        <input class="rule-wide" name="value" value="{{$typed.Value}}" dir="auto" {{if .Wrong "block"}}aria-invalid="true" aria-describedby="rule-error" autofocus{{end}}
                placeholder="spammer@example.com, example.ru, or 45.155.204.0/24"
                aria-label="Rule to block" required>
         <button class="btn btn-primary" type="submit">Block</button>
@@ -50,7 +50,7 @@
           <tbody>
             {{range .Block}}
             <tr>
-              <td class="mono rule-value">{{.Value}}</td>
+              <td class="mono rule-value" dir="auto">{{.Value}}</td>
               <td><span class="tag tag-sm">{{.Type}}</span></td>
               <td class="muted" data-label="Blocked">{{.Hits}}</td>
               <td class="dim nowrap" data-label="Added">{{.CreatedAt.Format "Jan 2"}}</td>
@@ -86,7 +86,7 @@
       <div class="cluster">
         {{range .Keywords}}
         <span class="tag rule-word">
-          {{.Value}}
+          <bdi>{{.Value}}</bdi>
           <form method="POST" action="/admin/rules/{{.ID}}/delete">
             <button class="btn btn-quiet btn-icon sm" type="submit" title="Remove keyword" aria-label="Remove keyword {{.Value}}">
               <svg class="i" aria-hidden="true"><use href="#ph-x"/></svg>
@@ -161,8 +161,8 @@
       {{range .Allow}}
       <div class="rule-allowed">
         <div>
-          <div class="mono rule-value">{{.Value}}</div>
-          {{if .Note}}<div class="dim">{{.Note}}</div>{{end}}
+          <div class="mono rule-value" dir="auto">{{.Value}}</div>
+          {{if .Note}}<div class="dim" dir="auto">{{.Note}}</div>{{end}}
         </div>
         <form method="POST" action="/admin/rules/{{.ID}}/delete">
           <button class="btn btn-quiet btn-icon sm" type="submit" title="Remove rule" aria-label="Remove allow rule {{.Value}}">

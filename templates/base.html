@@ -107,7 +107,7 @@
           <a href="/admin/account" title="{{.CurrentUser.Username}}" aria-label="{{.CurrentUser.Initials}}, {{.CurrentUser.Username}}, owner">
             <span class="person-face">{{.CurrentUser.Initials}}</span>
             <span class="user-text">
-              <span class="truncate">{{.CurrentUser.Username}}</span>
+              <span class="truncate" dir="auto">{{.CurrentUser.Username}}</span>
               <span class="dim">owner</span>
             </span>
           </a>
@@ -130,7 +130,7 @@
         <div class="brand-mobile brand-word">Formward</div>
         <div class="crumb-block">
           <div class="crumb">{{.Crumb}}</div>
-          <div class="crumb-title truncate">{{.Title}}</div>
+          <div class="crumb-title truncate" dir="auto">{{.Title}}</div>
         </div>
 
         <div class="header-actions cluster">
@@ -138,7 +138,7 @@
             <!-- The whole pill is the field's label: a press anywhere in it types. -->
             <label>
             <svg class="i"><use href="#ph-magnifying-glass"/></svg>
-            <input type="search" name="q" value="{{.Query}}" placeholder="Search submissions"
+            <input type="search" name="q" value="{{.Query}}" dir="auto" placeholder="Search submissions"
                    aria-label="Search submissions" data-search>
             <span class="kbd" aria-hidden="true">⌘K</span>
             </label>

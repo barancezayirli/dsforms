@@ -61,7 +61,7 @@
       <div class="chart">
         {{range .Grid}}
         <div class="gridline" style="top:{{.Top}}%">
-          <span>{{.Value}}</span><span></span>
+          <span dir="auto">{{.Value}}</span><span></span>
         </div>
         {{end}}
         <svg viewBox="{{ChartViewBox}}" preserveAspectRatio="none" role="img"
@@ -147,7 +147,7 @@
           <tbody>
             {{range .Forms}}
             <tr data-live="form-{{.FormID}}">
-              <td><a href="/admin/forms/{{.FormID}}">{{.Name}}</a></td>
+              <td dir="auto"><a href="/admin/forms/{{.FormID}}">{{.Name}}</a></td>
               <td class="muted" data-label="Received">{{.Received}}</td>
               <td data-label="Held">{{if .Held}}<span class="tag">{{.Held}}</span>{{else}}<span class="dim">{{.Held}}</span>{{end}}</td>
               <td data-label="Unread" class="{{if .Unread}}number-accent{{else}}dim{{end}}">{{.Unread}}</td>
@@ -179,11 +179,11 @@
         <a class="recent-row rule-b" data-live="row-{{.ID}}" href="/admin/forms/{{.FormID}}/submissions/{{.ID}}" data-drawer>
           <span class="recent-top">
             <span class="person-face {{if not .Read}}person-unread{{end}}" aria-hidden="true">{{.Initial}}</span>
-            <span class="person-name truncate {{if not .Read}}recent-unread{{end}}">{{.Name}}</span>
+            <span dir="auto" class="person-name truncate {{if not .Read}}recent-unread{{end}}">{{.Name}}</span>
             <span class="dim nowrap">{{.Age}}</span>
           </span>
-          {{if .Preview}}<span class="muted truncate recent-line">{{.Preview}}</span>{{end}}
-          <span class="dim recent-line">{{.FormName}}</span>
+          {{if .Preview}}<span dir="auto" class="muted truncate recent-line">{{.Preview}}</span>{{end}}
+          <span dir="auto" class="dim recent-line">{{.FormName}}</span>
         </a>
         {{end}}
       </div>
