@@ -685,7 +685,7 @@ Produces: nothing
 - [x] GRD-AC42: visitor_pages_test.go, every_address_test.go, visitor_rush_test.go; tried on the built program
 
 ### T15 · Tests: every package reaches its minimum
-Status: in progress
+Status: done
 Covers: T15-AC1, T15-AC2
 Depends on: T4, T6, T10
 Touches: scripts/cover.sh, .github/workflows/test.yml, and test files of internal/handler, internal/broadcaster, internal/screen/internal/addr, internal/store, internal/backup, internal/auth, internal/mcpserver (T14 owns the tests of the two public handlers)
@@ -717,8 +717,8 @@ Produces: nothing
 - T15-AC2: for each added test, the behaviour in its name is broken in a throwaway copy → that test fails with a message about that behaviour (default)
 
 #### Criteria
-- [ ] T15-AC1 Every package reaches the minimum the project sets, counted by its own tests: 90% of its statements for the sensitive ones, handlers and store included, and 80% for the others and for `main.go`.
-- [ ] T15-AC2 Each added test fails when the behaviour it names is broken; none only runs the code. Shown once for each, with the line that was broken, in the task's note.
+- [x] T15-AC1 Every package reaches the minimum the project sets, counted by its own tests: 90% of its statements for the sensitive ones, handlers and store included, and 80% for the others and for `main.go`. (cover_test.go; `make cover` at 7bcff8d; the job "cover" on GitHub)
+- [x] T15-AC2 Each added test fails when the behaviour it names is broken; none only runs the code. Shown once for each, with the line that was broken, in the task's note. (planning/progress/phase-1/T15-tests.md)
 
 ### T17 · Forms: a website may send them as multipart
 Status: done
