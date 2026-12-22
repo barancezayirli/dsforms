@@ -27,10 +27,10 @@ were green together on a rough build in a throwaway copy, and 30 breaks of it ea
   `already_joined: false`, and the address is never looked up (R6 corrected); when the place can't be read, the answer for what is not stored. The field never counts as one
   of the form's: with it alone, filled in, empty or absent, `/w/` says that nothing could be read (today not when it is there and empty).
 - R1 and R4 are met already; each went red on a broken line in a throwaway copy, as did 15 more breaks of the rough build.
-- e2e: `allowStatus` now also covers a page in a frame (support/test.ts, with a probe).
 
-## For the merge with F3 (Mode: add)
-`Restart.Guard` answers a visitor's post with "Restart the service…" as bare text; and a post during a restore is to answer 503 with the page.
+## With F3 merged in
+M1, the time in the queue is up: `TestAVisitorWhoseTurnDoesNotComeIsToldSo` (visitor_rush_test.go), store busy_test.go: red, `store.Busy` doesn't know the queue's
+own error. What a visitor is told during and after a restore is F6's.
 
 ## For the ui-checker (light and dark; 1280, 768, 390; there is no picture of error.pages.2: the brief, and /success beside it)
 Post from any page: `<form method="post" action="http://127.0.0.1:PORT/f/ID"><input name="message">`.
