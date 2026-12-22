@@ -330,6 +330,7 @@ a.link:hover { text-decoration: underline; }
 .field { display: block; margin-bottom: 16px; }
 .field:last-child { margin-bottom: 0; }
 .field > label, .field > span:first-child { display: block; margin-bottom: 6px; font-size: 14px; font-weight: 550; }
+.field [aria-invalid="true"] { border: 2px solid var(--ink); }
 .field-hint { display: block; font-size: 13px; color: var(--quiet); margin-top: 6px; line-height: 1.5; }
 .field-error { display: flex; align-items: flex-start; gap: 6px; font-size: 13.5px; font-weight: 600; margin-top: 6px; }
 .field-tick { display: inline-flex; align-items: center; gap: 8px; min-height: 28px; cursor: pointer; font-size: 13px; position: relative; }
@@ -354,6 +355,7 @@ a.link:hover { text-decoration: underline; }
   .field-choice-opt { justify-content: center; min-width: 44px; }
   /* Two by two, so that the choices keep one shape. */
   .field-choice-grid { display: grid; grid-template-columns: 1fr 1fr; align-self: stretch; border-radius: var(--radius-lg); }
+  .field-choice-grid > :last-child:nth-child(odd) { grid-column: 1 / -1; }
 }
 
 /* — tag: plain, blue — */
@@ -504,6 +506,8 @@ div:has(> .number-value.sm) { display: flex; flex-direction: column-reverse; jus
 .tile-new span { max-width: 24ch; font-size: 14px; font-weight: 550; }
 .tile-new span.muted { font-size: 13px; font-weight: 400; }
 .grid { display: grid; gap: 16px; grid-template-columns: repeat(auto-fit, minmax(min(250px, 100%), 1fr)); }
+/* A card of a form keeps its width, however few there are. */
+.grid-cards { grid-template-columns: repeat(auto-fill, minmax(min(250px, 100%), 1fr)); }
 
 /* T7 to T13: two columns, and the actions at the end of a line */
 .content > * { min-width: 0; }

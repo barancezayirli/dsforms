@@ -10,7 +10,7 @@
 {{if .Cards}}
 {{template "page-head" (dict "Title" "Forms" "Text" .Line "Accent" .UnreadLine)}}
 
-<div class="grid">
+<div class="grid grid-cards">
   {{range .Cards}}
   <div class="card card-form">
     <div class="card-head">
