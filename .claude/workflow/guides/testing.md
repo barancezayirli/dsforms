@@ -110,7 +110,7 @@ the builder.
 ## 8. Slow tests, and tests that depend on the machine
 
 - **A slow test is marked, and a task's gates leave it out.** A test is slow when it drives a long flow, imports thousands of rows, or waits on wall time. A Go one is named `TestSlow_…`; the full gate at the phase's end runs it. The test author marks them; a builder who adds one marks it.
-- **An unmarked slow test fails the gate** once `slow_limit=` in `workflow.conf` is on: mark it, or make it faster. It is never a reason to raise the limit. The gate judges a test by its time alone: one over the limit among the others is run once by itself, since a busy computer makes any test slow.
+- **An unmarked slow test fails the gate** once `slow_limit=` in `workflow.conf` is on: mark it, or make it faster. It is never a reason to raise the limit. The gate judges a test by its time alone: one over the limit among the others is run up to three times by itself, and its best time counts, since a busy computer makes any test slow.
 - **No test depends on how fast the machine is.** This computer is never quiet. Wait for a named condition (a value reached, a count past a baseline captured before the action) with a deadline that names what it waited for, never a sleep or a longer timeout; use the fake clock for timers. Never wait for a queue to be empty or a stream to stop. A test whose result changes with load is a bug in the test.
 - **A test that fails in a task's gates and passes alone is a bug** (isolation: shared state, a port, a temp folder, an order; or timing), and goes to the test author that round. It is never rerun to green. `run-gates.sh` runs each failed test once, alone, only to say which it is; the gate stays failed either way.
 
