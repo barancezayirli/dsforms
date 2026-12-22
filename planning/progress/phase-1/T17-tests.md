@@ -1,10 +1,10 @@
 # T17 · tests stage
 Commit: the one with `Tests: T17`. No stub: every test speaks to the program from outside, so the names are the builder's. All
-were green together on a rough build in a throwaway copy, and 41 breaks of it each turned one red.
+were green together on a rough build in a throwaway copy, and 36 breaks of it each turned one red.
 
 | Item | Test (sent_in_parts_test.go unless said) | Now |
 |---|---|---|
-| AC50, R22, 1 | `TestAPostMeansTheSameHoweverItIsSent`: 47 posts to forms and waitlists, sent as always, as Chrome and as Go's writer do; answer, place to go to, what is stored, then emails, chat service, export, agent and rule counts | red |
+| AC50, R22, 1 | `TestAPostMeansTheSameHoweverItIsSent`: 48 posts to forms and waitlists, sent as always, as Chrome and as Go's writer do; answer, place to go to, what is stored, then emails, chat service, export, agent and rule counts | red |
 | AC50, 5 | `TestAPostThatBreaksOffIsNotTaken`: cut after every byte | red |
 | AC50, 4, 5 | `TestWhatIsNoFormInPartsIsNotTaken`: 13 broken posts, and 7 on the other side of each limit | red |
 | AC50, 2 | `TestTextHasOneLimitHoweverItIsSent`: 65,536 bytes and one more | red |
