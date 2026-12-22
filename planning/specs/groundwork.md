@@ -55,6 +55,7 @@ The product is called dsforms and has a dark purple admin. It becomes Formward: 
 - **R15.** No screen shows or links to something that is not built yet. (F27)
 - **R16.** Every number and chart on Overview shows what its label says. (F27)
 - **R17.** A visitor who uses the address of a form that no longer exists gets a page that says so, without needing to know Formward. (F27)
+- **R22.** A form that a website sends as `multipart/form-data` (its own code with `FormData`, or a form with a file field) is taken as any other: its text is stored, its files are not. (F1)
 
 **Held messages**
 - **R18.** An opened held message shows what the person wrote, next to the reasons it was held. (F61)
@@ -111,6 +112,8 @@ The product is called dsforms and has a dark purple admin. It becomes Formward: 
 - **AC40.** Overview shows a chart only for a number it has a history of. (R16)
 - **AC41.** A visitor's browser that posts to a deleted form gets the page of `error.pages` 2. (R17)
 - **AC42.** A program that asks for JSON from a deleted form gets "not found", as today, now in JSON. (R17)
+- **AC50.** A message and a waitlist sign-up sent as `multipart/form-data` are stored with the same fields, checks, spam rules and answers as the same post sent the classic way. (R22)
+- **AC51.** With a file in the form, the message is stored without it and names the file as not kept; nothing of the file is written to the disk. (R22)
 
 **Held messages**
 - **AC43.** An opened held message shows every field the person filled in, then the message, as an accepted one does. (R18)
@@ -149,6 +152,8 @@ The product is called dsforms and has a dark purple admin. It becomes Formward: 
 - **D22.** A number that can't be read is shown as a dash, never as 0. (default)
 - **D23.** Every place names the sender of a message by the same rule: the name field in any spelling, else the email, else what they filled in. (default)
 - **D24.** Search shows the 50 newest and says when there are more. (default)
+- **D25.** Forms sent as `multipart/form-data` are read in this phase, their text fields only. (owner, 2026-12-22)
+- **D26.** A chosen file shows in the message as its name and "(file not kept)", so that the owner knows to ask for it. The text has the same limit as today; with files a post may be up to 10 MB, read past and never stored. (default)
 
 ## 7. Open questions
 - none

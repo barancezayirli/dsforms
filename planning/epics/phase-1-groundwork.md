@@ -15,7 +15,8 @@ The product gets its new name and look before anything new is built on it. The t
 - W6: T10 ∥ T11      (T10 owns the mail side; T11 owns the quarantine page)
 - W7: T12 ∥ T13      (nothing shared)
 - W8: T14 ∥ T15      (T14 owns the public form handler; T15 adds tests elsewhere)
-- W9: T16      (looks at every page, so it comes last)
+- W9: T17      (the same handlers as T14, after it)
+- W10: T16      (looks at every page, so it comes last)
 
 ### T1 · Tests: a full run takes about a minute
 Status: done
@@ -717,10 +718,43 @@ Produces: nothing
 - [ ] T15-AC1 Every package reaches the minimum the project sets, counted by its own tests: 90% of its statements for the sensitive ones, handlers and store included, and 80% for the others and for `main.go`.
 - [ ] T15-AC2 Each added test fails when the behaviour it names is broken; none only runs the code. Shown once for each, with the line that was broken, in the task's note.
 
+### T17 · Forms: a website may send them as multipart
+Status: todo
+Covers: GRD-R22, GRD-AC50, GRD-AC51, GRD-D25, GRD-D26
+Depends on: T14
+Touches: internal/handler/submit.go, internal/handler/waitlist_submit.go, a new file beside them that reads a post, README.md, docs/waitlists.md
+Builder: logic-builder
+Handoff: none
+
+#### Why
+A website whose own code sends the form, or whose form has a file field, sends it in a format the app can't read. The message is refused as empty, and the owner never sees it. The owner asked for it on 2026-12-22.
+
+#### Interfaces
+Consumes: `VisitorPages` (T14)
+Produces: one function that reads the fields of a visitor's post, used by both handlers
+
+#### Cases
+- GRD-R22: the same fields sent both ways, to a form and to a waitlist → the same stored data, answer, redirect and confirmation (owner, 2026-12-22)
+- GRD-AC50: a hidden trap field, a bad email address, a word of the spam filter, a blocked sender, too many posts → the same result both ways (default)
+- GRD-AC50: a field sent twice, an empty one, one without a name, names and text in any script, line ends → as the classic way (default)
+- GRD-AC50: text over today's limit → the page "That was too long", and nothing is stored (default)
+- GRD-AC50: a post cut off in the middle, or with a wrong or missing boundary → the page that the form could not be read, and nothing is stored (default)
+- GRD-AC50: more fields or longer headers of a part than any form has → refused, without using much memory (default)
+- GRD-D26: a file is chosen → the message is stored, and shows the file's name with "(file not kept)" in the app, the email, the export and an agent's view (default)
+- GRD-D25: a file field with nothing chosen → it is no field of the message (default)
+- GRD-AC51: a form where only a file was chosen → it is stored with the name of the file (default)
+- GRD-AC51: files that make the post larger than 10 MB → the page "That was too long" (default)
+- GRD-AC51: a file's name with a path, HTML or a right-to-left sign in it → shown as text, as any typed value (default)
+- GRD-AC51: a file of 9 MB → no file appears on the disk, and the memory in use stays about the same (default)
+
+#### Criteria
+- [ ] GRD-AC50
+- [ ] GRD-AC51
+
 ### T16 · Look: every page, every width, no mouse, no script
 Status: todo
 Covers: GRD-R11, GRD-R13, GRD-AC31, GRD-AC32, GRD-AC33, GRD-AC35, GRD-D1, T16-AC1
-Depends on: T7, T9, T11, T13, T14
+Depends on: T7, T9, T11, T13, T14, T17
 Touches: e2e, static/app.css, templates
 Builder: screen-builder
 Handoff: every live screen
