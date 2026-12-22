@@ -39,6 +39,31 @@ async function atTheTop(page: Page, name: string): Promise<void> {
   await expect.poll(async () => { const { y } = (await panel(page).boundingBox())!; return y >= -1 && y <= 100 ? 'at the top' : `at ${y}`; }).toBe('at the top');
 }
 
+/** Chooses 50 rows, opens a message below the first 25 and deletes it: the list still has as many rows. */
+async function keepsFiftyRows(page: Page, scripts: boolean): Promise<void> {
+  await signIn(page);
+  const form = await newForm(page, { name: 'Contact' });
+  await write(page, form, Array.from({ length: 52 }, (_, i) => ({ name: `Person ${i}`, message: `${wrote(`Person ${i}`)} <a href="http://example.com/${i}">offer</a>` })));
+  await page.goto('/admin/quarantine');
+  await expect(rows(page)).toHaveCount(25);
+  await main(page).getByLabel('Rows').selectOption('50', { timeout: 3_000 });
+  // Whatever its name is, it stands with the choice and sends it.
+  if (!scripts) await main(page).locator('form').filter({ has: page.getByLabel('Rows') }).getByRole('button').click();
+  await page.waitForURL((url) => url.searchParams.get('size') === '50');
+  await expect(rows(page)).toHaveCount(50);
+  const name = (await senders(page))[40]!;
+  await link(page, name).click();
+  await expect(panel(page).getByText(wrote(name), { exact: false }).first()).toBeVisible();
+  expect(new URL(page.url()).searchParams.get('size'), 'while it is open').toBe('50');
+  await expect(main(page).getByLabel('Rows')).toHaveValue('50');
+  await panel(page).getByRole('button', { name: 'Delete', exact: true }).click();
+  if (scripts) await page.getByRole('dialog').getByRole('button', { name: 'Delete', exact: true }).click();
+  await expect(page.getByText('1 submission deleted.')).toBeVisible();
+  await expect(link(page, name)).toHaveCount(0);
+  await expect(rows(page)).toHaveCount(50);
+  await expect(main(page).getByLabel('Rows')).toHaveValue('50');
+}
+
 test.describe('GRD-AC23, GRD-AC24: it fits, and can be read in both themes', () => {
   for (const entry of pages.filter((p) => ['quarantine', 'quarantine, nothing held', 'rules', 'rules, none'].includes(p.name))) {
     test.describe(entry.data === 'empty' ? 'a new install' : 'an app in use', () => {
@@ -46,7 +71,7 @@ test.describe('GRD-AC23, GRD-AC24: it fits, and can be read in both themes', () 
       test(entry.name, async ({ page, allowStatus, seeded }) => {
         await open(page, allowStatus, entry, seeded);
         await fitsAndCanBeRead(page);
-        await expectFitForAFinger(main(page), { atLeast: 1 }); // the last size is a phone's
+        await expectFitForAFinger(main(page), { more: ['select'], atLeast: 1 }); // the last size is a phone's
       });
     });
   }
@@ -94,24 +119,43 @@ test.describe('in an app of its own', () => {
     await expect.poll(async () => (await focused(page)).where).toBe('the open held message');
   });
 
-  test('GRD-AC48: a held message is opened, read and given back with the keyboard alone, and the next one has the focus', async ({ page }) => {
+  for (const button of ['Not spam', 'Delete']) {
+    test(`GRD-AC48: a held message is opened, read and "${button}" pressed with the keyboard alone, and the next one has the focus`, async ({ page }) => {
+      await page.setViewportSize(wide);
+      const { form, names } = await quarantine(page, ['Ada', 'Kenji', 'Omar', 'Sofia']);
+      const press = async (name: string, next: string) => {
+        await link(page, name).focus();
+        await page.keyboard.press('Enter');
+        await expect(panel(page).getByText(wrote(name))).toBeVisible();
+        await expect.poll(async () => (await focused(page)).where, 'the focus goes along').toBe('the open held message');
+        await tabTo(page, new RegExp(`^${button}$`));
+        await expect.poll(() => focused(page)).toMatchObject({ name: button, where: 'the open held message', shown: true });
+        await page.keyboard.press('Enter');
+        if (button === 'Delete') {
+          await expect(page.getByRole('dialog').getByText('Delete this submission permanently?')).toBeVisible();
+          await tabTo(page, /^Delete$/);
+          await expect.poll(() => focused(page)).toMatchObject({ name: button, where: 'the question', shown: true });
+          await page.keyboard.press('Enter');
+        }
+        await expect(link(page, name), 'it is not held any more').toHaveCount(0);
+        await expect.poll(() => focused(page), `after ${name}`).toMatchObject({ where: 'a row', row: next, shown: true });
+      };
+      await press(names[1]!, names[2]!);
+      await press(names[3]!, names[2]!); // The last of the list: the one before it.
+      await page.goto(`/admin/forms/${form}`);
+      expect((await senders(page)).toSorted()).toEqual(button === 'Delete' ? [] : [names[1], names[3]].toSorted());
+    });
+  }
+
+  test('GRD-R20: 50 rows a page are chosen, and kept when one is opened and deleted, and shown after "Back"', async ({ page }) => {
     await page.setViewportSize(wide);
-    const { form, names } = await quarantine(page, ['Ada', 'Kenji', 'Omar', 'Sofia']);
-    const release = async (name: string, next: string) => {
-      await link(page, name).focus();
-      await page.keyboard.press('Enter');
-      await expect(panel(page).getByText(wrote(name))).toBeVisible();
-      await expect.poll(async () => (await focused(page)).where, 'the focus goes along').toBe('the open held message');
-      await tabTo(page, /^Not spam/);
-      await expect.poll(() => focused(page)).toMatchObject({ name: 'Not spam', where: 'the open held message', shown: true });
-      await page.keyboard.press('Enter');
-      await expect(link(page, name), 'it is not held any more').toHaveCount(0);
-      await expect.poll(() => focused(page), `after ${name}`).toMatchObject({ where: 'a row', row: next, shown: true });
-    };
-    await release(names[1]!, names[2]!);
-    await release(names[3]!, names[2]!); // The last of the list: the one before it.
-    await page.goto(`/admin/forms/${form}`);
-    expect((await senders(page)).toSorted()).toEqual([names[1], names[3]].toSorted());
+    await keepsFiftyRows(page, true);
+    await page.goto('/admin/quarantine');
+    await main(page).getByLabel('Rows').selectOption('50');
+    await page.waitForURL((url) => url.searchParams.get('size') === '50');
+    await page.goBack();
+    await page.waitForURL((url) => !url.searchParams.has('size'));
+    await expect(main(page).getByLabel('Rows'), 'after Back').toHaveValue('25');
   });
 
   test('GRD-R18: whatever order the answers come in, the message opened last is shown, in the panel, the address and the list', async ({ page, allowStatus }) => {
@@ -184,6 +228,10 @@ test.describe('in an app of its own', () => {
 
   test.describe('with JavaScript off, on a phone', () => {
     test.use({ javaScriptEnabled: false, viewport: phone });
+
+    test('GRD-R20: 50 rows a page are chosen, and kept when one is opened and deleted', async ({ page }) => {
+      await keepsFiftyRows(page, false);
+    });
 
     test('GRD-R19, GRD-D19, GRD-AC23, GRD-AC45: opened, back to the list, deleted at once, and two given back or deleted together', async ({ page }) => {
       const { form, names } = await quarantine(page, everyone.slice(0, 12));

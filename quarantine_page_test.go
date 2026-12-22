@@ -593,6 +593,11 @@ func (m mailbox) SendNotification(_ store.Form, sub store.Submission) error {
 	return nil
 }
 
+// Send is a chat message in place of an email.
+func (m mailbox) Send(form store.Form, sub store.Submission) error {
+	return m.SendNotification(form, sub)
+}
+
 // until reads the mailbox until the notification of a message is there, and
 // returns how often each came by then.
 func (m mailbox) until(t *testing.T, id string) map[string]int {
@@ -669,56 +674,124 @@ var onItsWay = regexp.MustCompile(`(?i)\bnotifications?\b.*\bon (?:its|their) wa
 
 func TestNotSpamSaysWhatWasDone(t *testing.T) { // GRD-D18, spam.quarantine.9
 	t.Parallel()
+	const chat = "https://hooks.example.com/a"
 	for _, tt := range []struct {
 		name            string
 		mailer          bool
-		to              string
+		to, chat        string
 		alreadyNotified bool
-		sends           bool
+		emails, chats   bool // what goes out
 	}{
-		{"email is set up", true, "me@example.com", false, true},
-		{"email is not set up", false, "me@example.com", false, false},
-		{"the form tells nobody", true, "", false, false},
-		{"it was in the inbox once, and its email went out then", true, "me@example.com", true, false},
+		{name: "email is set up", mailer: true, to: "me@example.com", emails: true},
+		{name: "email is not set up", to: "me@example.com"},
+		{name: "the form tells nobody", mailer: true},
+		{name: "a chat address alone", mailer: true, chat: chat, chats: true},
+		{name: "a chat address, and email is not set up", to: "me@example.com", chat: chat, chats: true},
+		{name: "both", mailer: true, to: "me@example.com", chat: chat, emails: true, chats: true},
+		{name: "it was in the inbox once, and all went out then", mailer: true, to: "me@example.com", chat: chat, alreadyNotified: true},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			mails := make(mailbox, 10)
+			mails, chats := make(mailbox, 10), make(mailbox, 10)
 			r, s := testRouterWith(t, func(d *serverDeps) {
+				d.webhook = chats
 				if tt.mailer {
 					d.mailer = mails
 				}
 			})
-			if err := s.CreateForm(store.Form{ID: "f1", Name: "Spring <b>open</b> day", EmailTo: tt.to}); err != nil {
+			if err := s.CreateForm(store.Form{ID: "f1", Name: "Spring <b>open</b> day", EmailTo: tt.to, WebhookURL: tt.chat, WebhookFormat: "slack"}); err != nil {
 				t.Fatal(err)
 			}
-			held(t, s, "f1", "a", time.Hour, map[string]string{"name": "Ada"})
-			if tt.alreadyNotified {
-				if err := s.MarkNotified("a"); err != nil {
-					t.Fatal(err)
-				}
-			}
 			v := admin(t, r)
-			a := press(t, v, must(t, v.get("/admin/quarantine?sel=a"), 200), openedAt, "Not spam")
-			page := said(t, v, a)
-			says := notices(page)
-			if !strings.Contains(says, "Spring <b>open</b> day") || !strings.Contains(says, "unread") {
-				t.Errorf("GRD-D18 it says %q, and not that the message is unread in its form", says)
-			}
-			if tt.sends {
-				if !onItsWay.MatchString(says) {
-					t.Errorf("GRD-D18 it says %q, and not that the notification is on its way", says)
+			// From where it is read, and picked in the list.
+			for id, part := range map[string]*regexp.Regexp{"read": openedAt, "picked": pickedBar} {
+				held(t, s, "f1", id, time.Hour, map[string]string{"name": "Ada"})
+				if tt.alreadyNotified {
+					if err := s.MarkNotified(id); err != nil {
+						t.Fatal(err)
+					}
 				}
-				mails.until(t, "a")
-			} else if regexp.MustCompile(`(?i)notif|email`).MatchString(says) {
-				t.Errorf("GRD-D18 it says %q, and nothing is sent", says)
-			}
-			if noLongerHeld.MatchString(page.words) {
-				t.Errorf("GRD-D18 the page after it says that the message is no longer held: %q", mainOf(page).words)
-			}
-			if got := whereIs(t, s, "a"); got != "inbox, unread" {
-				t.Errorf("GRD-D18 the message is %s, want it unread in its form", got)
+				var ticked []string
+				if id == "picked" {
+					ticked = []string{id}
+				}
+				page := must(t, said(t, v, press(t, v, must(t, v.get("/admin/quarantine?sel="+id), 200), part, "Not spam", ticked...)), 200)
+				says := notices(page)
+				if id == "read" && !strings.Contains(says, "Spring <b>open</b> day") || !strings.Contains(says, "unread") {
+					t.Errorf("GRD-D18 %s: it says %q, and not that the message is unread in its form", id, says)
+				}
+				if tt.emails {
+					mails.until(t, id)
+				}
+				if tt.chats {
+					chats.until(t, id)
+				}
+				if tt.emails || tt.chats {
+					if !onItsWay.MatchString(says) {
+						t.Errorf("GRD-D18 %s: it says %q, and not that the notification is on its way", id, says)
+					}
+				} else if regexp.MustCompile(`(?i)notif|email|chat`).MatchString(says) {
+					t.Errorf("GRD-D18 %s: it says %q, and nothing is sent", id, says)
+				}
+				if noLongerHeld.MatchString(page.words) {
+					t.Errorf("GRD-D18 the page after it says that the message is no longer held: %q", mainOf(page).words)
+				}
+				if got := whereIs(t, s, id); got != "inbox, unread" {
+					t.Errorf("GRD-D18 the message is %s, want it unread in its form", got)
+				}
 			}
 		})
+	}
+}
+
+func TestTheRowsOnAPageOfTheQuarantineAreChosenAndKept(t *testing.T) { // GRD-R20, T11's decisions
+	t.Parallel()
+	r, s := testRouter(t)
+	aForm(t, s, "f1", "Contact")
+	manyHeld(t, s, "f1", 130)
+	v := admin(t, r)
+	// chosen is what the choice of rows shows, and all that it offers.
+	chosen := func(a answer) (is string, offers []string) {
+		t.Helper()
+		for i, el := range a.elements {
+			if el.name != "form" || el.attr("action") != "/admin/quarantine" || strings.EqualFold(el.attr("method"), "post") {
+				continue
+			}
+			for _, in := range a.elements[i+1:] {
+				if in.form != el.form {
+					break
+				}
+				if in.name == "option" {
+					offers = append(offers, in.attr("value"))
+				}
+			}
+			return fieldsOf(a, el.form).Get("size"), offers
+		}
+		return "no choice of rows", nil
+	}
+	for path, want := range map[string]struct {
+		size string
+		rows int
+	}{
+		"/admin/quarantine": {"25", 25}, "/admin/quarantine?size=50": {"50", 50}, "/admin/quarantine?size=100&page=2": {"100", 30}, "/admin/quarantine?size=7": {"25", 25},
+		"/admin/quarantine?sel=f1-60&from=2&size=50": {"50", 50}, "/admin/quarantine?sel=never-was&size=50": {"50", 50},
+	} {
+		a := must(t, v.get(path), 200)
+		is, offers := chosen(a)
+		if order, _ := heldRows(a); is != want.size || !slices.Equal(offers, []string{"25", "50", "100"}) || len(order) != want.rows {
+			t.Errorf("GRD-R20 %s shows %d messages, and the choice %q of %q; want %d, and %s of 25, 50 and 100", path, len(order), is, offers, want.rows, want.size)
+		}
+	}
+	for _, button := range []string{"Not spam", "Delete"} {
+		page := must(t, v.get("/admin/quarantine?page=2&size=50"), 200)
+		order, _ := heldRows(page)
+		if len(order) != 50 {
+			t.Fatalf("the second page has %d messages, want 50", len(order))
+		}
+		a := must(t, said(t, v, press(t, v, page, pickedBar, button, order[3])), 200)
+		is, _ := chosen(a)
+		if now, _ := heldRows(a); is != "50" || len(now) != 50 || now[0] != order[0] || slices.Contains(now, order[3]) {
+			t.Errorf("GRD-R20 after %q in the bar: %d messages, %.40q, and the choice %q; want the 50 of the same page without the one", button, len(now), fmt.Sprint(now), is)
+		}
 	}
 }

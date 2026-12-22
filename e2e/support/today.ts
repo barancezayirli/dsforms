@@ -69,7 +69,7 @@ export const today: Record<string, { words: string[]; controls: string[]; headin
   'search, nothing found': { words: ['0 results for zzqxnothing', 'Nothing matched', 'Held submissions are not searched'], controls: ['Check quarantine'] },
   quarantine: {
     words: ['Auto-deleted after 30 days', 'threshold 6', 'Awaiting review', 'Retention', 'A seller', '2001:db8::', 'why it was held', 'score 6 / 6', 'Link markup', 'field message', 'Restoring moves this submission back'],
-    controls: ['Tune filter', 'Empty quarantine', 'Select this submission from A seller', 'A seller', 'Not spam', 'Delete', 'Block this IP address', 'Block this sender', 'Always allow this sender', 'Report a mistake'],
+    controls: ['Tune filter', 'Empty quarantine', 'Select this submission from A seller', 'A seller', 'Not spam', 'Delete', 'Block this IP address', 'Block this sender', 'Always allow this sender', 'Report a mistake', 'Rows'],
     headings: ['From', 'Signals', 'Score'],
     onlyOnAPhone: ['Back to the list'], // GRD-AC45: a wide screen has the list beside it
   },
