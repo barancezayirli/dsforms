@@ -37,6 +37,13 @@ type Mailer interface {
 	SendLetter(to, subject string, l letter.Letter) error
 }
 
+// mayHaveArrived is what the error of a send is when the email was handed over
+// and never confirmed. Unconfirmed is the reason as a person reads it.
+type mayHaveArrived interface {
+	error
+	Unconfirmed() string
+}
+
 // Worker drains the delivery queue. Exported configuration fields (Store,
 // Mailer, BatchSize, MaxAttempts, Throttle, Idle) must be set before Start()
 // and must not be mutated afterward (they are read by the worker goroutine
@@ -125,7 +132,14 @@ func (w *Worker) RunOnce() (int, error) {
 		// it exhaust MaxAttempts and stop, which is what an erroring send
 		// already did.
 		sendErr := w.sendGuarded(d.Email, subject, mail)
-		if sendErr != nil {
+		var lost mayHaveArrived
+		if errors.As(sendErr, &lost) {
+			// Never sent again: its one try was the last.
+			log.Printf("broadcaster: delivery %s: %v", d.ID, sendErr)
+			if err := w.Store.MarkDeliveryFailed(d.ID, lost.Unconfirmed(), 1); err != nil {
+				log.Printf("broadcaster: mark unconfirmed %s: %v", d.ID, err)
+			}
+		} else if sendErr != nil {
 			if err := w.Store.MarkDeliveryFailed(d.ID, sendErr.Error(), w.MaxAttempts); err != nil {
 				log.Printf("broadcaster: mark failed %s: %v", d.ID, err)
 			}

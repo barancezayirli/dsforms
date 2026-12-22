@@ -2,8 +2,6 @@ package mail
 
 import (
 	"fmt"
-	"net"
-	"net/smtp"
 	"sync"
 	"time"
 
@@ -29,9 +27,6 @@ type Limits struct {
 	Step    time.Duration // to connect, and for each step of the talk
 	Confirm time.Duration // to answer once it has the whole email
 }
-
-// limits are the ones that count for m.
-func (m *Mailer) limits() Limits { panic("todo") }
 
 // SendNotification sends the email about a new message to the form's address,
 // dated when the message came in.
@@ -65,13 +60,7 @@ func (m *Mailer) send(to, subject string, l letter.Letter, date time.Time) error
 	if err != nil {
 		return err
 	}
-
-	// Skip auth if no credentials (e.g., Mailpit for development)
-	var auth smtp.Auth
-	if m.User != "" && m.Pass != "" {
-		auth = smtp.PlainAuth("", m.User, m.Pass, m.Host)
-	}
-	return smtp.SendMail(net.JoinHostPort(m.Host, fmt.Sprintf("%d", m.Port)), auth, from, []string{quoted(address)}, msg)
+	return m.deliver(from, quoted(address), msg)
 }
 
 // MockCall records a single call to SendNotification.
