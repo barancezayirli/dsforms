@@ -131,3 +131,4 @@
 - 2026-12-22 05:50 T10 tried by hand at e90e165: 44 checks, 16 emails, all right. F4 (small): a receiver's address with a dot at the end, quotes that aren't a pair
 - 2026-12-22 06:30 T11 done: gates passed at 0ddb327
 - 2026-12-22 06:30 T11 tried by hand at 23aa8de: 22 checks, all right, also with a mail server that never answers. For T15: TestAnActionOfTheQuarantineLeadsNowhereElse is heavy (4 s with -race), make it lighter
+- 2026-12-22 06:36 F3 second round built at a931317 (queue of writers, a restore keeps its turn, a lock on the data folder); second look started. Connections cut in a rush of 1,000 are this computer's (a bare server loses 61 of 36,000 too). F4 (three small leftovers) started
