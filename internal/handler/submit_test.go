@@ -1,9 +1,7 @@
 package handler
 
 import (
-	"bytes"
 	"encoding/json"
-	"log"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -957,9 +955,7 @@ func TestRefusedRedirectLogsTheOriginAndNotThePath(t *testing.T) {
 	// Not parallel: it swaps the global log output.
 	_, _, r := setupSubmit(t)
 
-	var buf bytes.Buffer
-	log.SetOutput(&buf)
-	t.Cleanup(func() { log.SetOutput(os.Stderr) })
+	buf := logOf(t)
 
 	const secret = "tracking-token-9f83a"
 	form := url.Values{

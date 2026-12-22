@@ -1,15 +1,12 @@
 package handler
 
 import (
-	"bytes"
 	"errors"
 	"fmt"
 	"html"
-	"log"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
-	"os"
 	"strings"
 	"testing"
 	"time"
@@ -44,7 +41,7 @@ func setupUsersWith(t *testing.T, seen func(*store.Store) UsersStore) (*store.St
 
 	r := chi.NewRouter()
 	r.Group(func(r chi.Router) {
-		r.Use(auth.RequireAuth(s))
+		r.Use(auth.RequireAuth(s, nil))
 		r.Get("/admin/users", uh.ListUsers)
 		r.Get("/admin/users/new", uh.NewUserPage)
 		r.Post("/admin/users/new", uh.CreateUser)
@@ -366,9 +363,7 @@ func TestAPasswordPageThatCannotStoreThePasswordKeepsTheOldOne(t *testing.T) {
 			s, r := setupUsers(t)
 			asked := loginCookie(t, s)
 			exec(t, s, refuse)
-			var logged bytes.Buffer
-			log.SetOutput(&logged)
-			t.Cleanup(func() { log.SetOutput(os.Stderr) })
+			logged := logOf(t)
 			form := url.Values{"current_password": {"admin"}, "new_password": {"newpassphrase"}, "confirm_password": {"newpassphrase"}}
 
 			w := doAdminRequestAs(t, asked, r, "POST", "/admin/account/password", form.Encode())
@@ -700,9 +695,7 @@ func TestAPasswordPageThatCannotCheckThePasswordSaysSo(t *testing.T) {
 	}
 	s, r := setupUsersWith(t, func(s *store.Store) UsersStore { return passwordsUnread{s, closed} })
 	asked := loginCookie(t, s)
-	var logged bytes.Buffer
-	log.SetOutput(&logged)
-	t.Cleanup(func() { log.SetOutput(os.Stderr) })
+	logged := logOf(t)
 	form := url.Values{"current_password": {"admin"}, "new_password": {"newpassphrase"}, "confirm_password": {"newpassphrase"}}
 
 	w := doAdminRequestAs(t, asked, r, "POST", "/admin/account/password", form.Encode())

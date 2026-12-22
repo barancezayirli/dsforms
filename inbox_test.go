@@ -646,13 +646,11 @@ func TestWhatCouldNotBeDoneIsNeverSaidToBeDone(t *testing.T) { // GRD-AC49, GRD-
 		refused := 0
 		// The post has few queries: one refused alone is enough to look at.
 		for n := 1; ; n++ {
-			session := v.cookie("formward_session")
 			var a answer
 			if asked := q.during(func(at int) bool { return at >= n }, func() { a = v.post(tt.path, tt.form) }); asked < n {
 				break
 			}
-			v.hold("formward_session", session)
-			if strings.HasPrefix(a.to, "/admin/login") {
+			if v.uncheckedSignIn(a) {
 				continue
 			}
 			refused++

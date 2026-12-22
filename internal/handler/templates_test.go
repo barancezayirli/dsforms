@@ -4,11 +4,13 @@ import (
 	"bytes"
 	"html"
 	"html/template"
+	"maps"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"regexp"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -57,20 +59,49 @@ func realTemplates(t *testing.T) map[string]*template.Template {
 // allTemplates is every page, as main.go hands them to the handlers.
 func allTemplates(t *testing.T) map[string]*template.Template {
 	t.Helper()
-	out := realTemplates(t)
-	for _, p := range Pages {
-		if p.Bare {
-			out[p.File] = standaloneTemplate(t, p.File)
+	parsed.Do(func() {
+		parsed.all = realTemplates(t)
+		for _, p := range Pages {
+			if p.Bare {
+				parsed.all[p.File] = standaloneTemplate(t, p.File)
+			}
 		}
+	})
+	if len(parsed.all) < len(Pages) {
+		t.Fatal("the pages could not be parsed")
 	}
-	return out
+	return maps.Clone(parsed.all) // one parse for every test, which may still change its own map
 }
 
-var notShown = regexp.MustCompile(`(?s)<(script|style|title|svg)\b.*?</(script|style|title|svg)>|<!--.*?-->|<[^>]*>`)
+var parsed struct {
+	sync.Once
+	all map[string]*template.Template
+}
 
-// shownText is the words of a page, one space between them.
+// shownText is the words of a page, one space between them: without its tags and
+// comments, and without what a script, a style, a title or a picture holds. It
+// looks for the next "<" and no expression, since the sweeps read hundreds of pages.
 func shownText(page string) string {
-	return strings.Join(strings.Fields(html.UnescapeString(notShown.ReplaceAllString(page, " "))), " ")
+	var words strings.Builder
+	for {
+		text, rest, tag := strings.Cut(page, "<")
+		words.WriteString(text)
+		if !tag {
+			break
+		}
+		words.WriteByte(' ')
+		end := ">"
+		if strings.HasPrefix(rest, "!--") {
+			end = "-->"
+		}
+		for _, name := range []string{"script", "style", "title", "svg"} {
+			if after, is := strings.CutPrefix(rest, name); is && strings.ContainsAny(after[:min(1, len(after))], " >\n") {
+				end = "</" + name + ">"
+			}
+		}
+		_, page, _ = strings.Cut(rest, end)
+	}
+	return strings.Join(strings.Fields(html.UnescapeString(words.String())), " ")
 }
 
 // basePageNames are the pages with the menu, out of the one list main.go reads.

@@ -291,7 +291,8 @@ func New(maxTrackedIPs int) *Screener {
 //
 // Exposed so the handler can reject a malformed submission without owning the
 // definition of a sender — that ownership is the thing this package exists to
-// hold. Absent is fine (not every form has an email field); ambiguous is not,
+// hold. Absent is fine (not every form has an email field), and so is a field
+// left empty; ambiguous is not,
 // because two fields claiming to be the sender means the submitter chooses which
 // value is read. A file is no address, whatever it is called.
 func (s *Screener) SenderOK(fields, files map[string]string) bool {
@@ -299,6 +300,14 @@ func (s *Screener) SenderOK(fields, files map[string]string) bool {
 		return false
 	}
 	return addr.SenderValid(fields)
+}
+
+// DropEmptyAddress takes an "email" field that was sent empty out of the fields:
+// it counts as no address. Ask SenderOK first, which refuses two such fields.
+// posted is every value sent under each name; it says false for an empty field
+// that was sent twice under one name, which is to be refused like any two.
+func (s *Screener) DropEmptyAddress(fields map[string]string, posted map[string][]string) bool {
+	return addr.DropEmptySender(fields, posted)
 }
 
 // Decide screens one submission.

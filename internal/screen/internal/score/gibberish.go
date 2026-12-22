@@ -13,6 +13,10 @@ import (
 // "Şükrü" is 5, and "三菱UFJ銀行" is 3.
 const gibberishMinLetters = 6
 
+// gibberishMaxInNumber is how many letters are too many for a number: digits
+// around that many random letters don't hide them.
+const gibberishMaxInNumber = 8
+
 // A word is random letters when what the table of triples.go gives it, less
 // gibberishPerLetter for each letter, falls under gibberishLimit. Each capital
 // inside after the first costs gibberishPerCapital: "McDonald" is a name and
@@ -36,7 +40,7 @@ const (
 // letters. It must be given the token as it was typed, for the capitals. What
 // stands between other signs ("Smith-Jones", "GmbH&Co") is judged by itself,
 // and the short parts also together; signs nobody sees are passed over, and so
-// are digits, so "xq7zkv" is one word.
+// are digits, so "xq7zkv" is one word. A number is not judged.
 func isGibberishToken(token string) bool {
 	together, inShort := 0.0, 0
 	for _, part := range strings.FieldsFunc(token, func(r rune) bool {
@@ -44,15 +48,14 @@ func isGibberishToken(token string) bool {
 	}) {
 		p := readPart(part)
 		switch {
+		case p.isNumber():
 		case p.letters < gibberishMinLetters:
-			// Capitals only (HTML/CSS) and numbered parts (a UUID) are
-			// short for a reason.
-			if p.small && p.digits == 0 {
+			// Capitals only (HTML/CSS) and numbered parts (web2/web10) are
+			// short for a reason. One digit hides nothing.
+			if p.small && p.digits < 2 {
 				together += reading(p.word)
 				inShort += p.letters
 			}
-		case p.digits >= 2*p.letters:
-			// An account or a parcel number.
 		case p.isRandom():
 			return true
 		}
@@ -67,12 +70,16 @@ type part struct {
 	digits   int
 	capitals int  // capitals that follow a small letter
 	small    bool // whether it has a letter that is no capital
+	base16   bool // whether it holds nothing but 0 to 9 and a to f
 }
 
 func readPart(text string) part {
-	var p part
+	p := part{base16: true}
 	afterSmall := false
 	for _, r := range text {
+		if !IsPassedOver(r) && !strings.ContainsRune("0123456789abcdefABCDEF", r) {
+			p.base16 = false
+		}
 		if unicode.IsDigit(r) {
 			p.digits++
 		}
@@ -89,6 +96,13 @@ func readPart(text string) part {
 		afterSmall = unicode.IsLower(r)
 	}
 	return p
+}
+
+// isNumber reports whether a part is a number and no word: one in base 16 (a
+// UUID, a checksum, a colour), or one with few letters and two digits or more
+// to each, as an account or a parcel has.
+func (p part) isNumber() bool {
+	return p.base16 || p.letters < gibberishMaxInNumber && p.digits >= 2*p.letters
 }
 
 // isRandom judges a part by itself.
