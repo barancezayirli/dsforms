@@ -84,6 +84,11 @@ func dispatch(cmd string, args []string) ([]string, int, error) {
 			return nil, 2, err
 		}
 		return junit(args[0], fs.Args(), *limit, *exempt, *newer, *withReport)
+	case "slowdown":
+		if len(args) != 1 {
+			return nil, 2, fmt.Errorf("the file that ends the run")
+		}
+		return []string{fmt.Sprintf("%.2f", slowdown(whenThere(args[0])))}, 0, nil
 	case "alone":
 		if len(args) != 2 {
 			return nil, 2, fmt.Errorf("render|regex|title|go and one value")

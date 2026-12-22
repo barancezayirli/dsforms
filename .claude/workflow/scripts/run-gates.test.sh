@@ -169,6 +169,16 @@ fresh "$(many 60)" 'slow_limit=10' 'junit=w/*.jsonl' 'alone.*.jsonl=echo took 1s
 want 0 "p Test60 took 30.0s among the others and 1s alone" "60 tests that are quick alone pass" "$gates"
 fresh "$(many 61)" 'slow_limit=10' 'junit=w/*.jsonl' 'alone.*.jsonl=echo took 1s; echo 1 test passed'
 want 1 "a test over slow_limit" "more than 60 slow tests fail the gate" "$gates"
+# The computer's slowness during the gate is taken out before a test counts as over the limit. A wf that says "4 times
+# slower" stands in for a busy computer.
+mkdir -p "$tmp/busy/scripts"; cp "$gates" "$tmp/busy/scripts/"; ln -s "$here/../tool" "$tmp/busy/tool"; ln -s "$here/wf" "$tmp/busy/scripts/realwf"
+printf '#!/bin/bash\n[ "$1" != slowdown ] || { echo 4; exit; }\nexec "%s/wf" "$@"\n' "$here" > "$tmp/busy/scripts/wf"; chmod +x "$tmp/busy/scripts/wf"
+took() { printf 'gate=sleep %s; mkdir -p w && echo "{\\"Action\\":\\"pass\\",\\"Package\\":\\"p\\",\\"Test\\":\\"TestA\\",\\"Elapsed\\":%s}" > w/r.jsonl' "$1" "$2"; }
+fresh "$(took 2 3.9)" 'slow_limit=1' 'junit=w/*.jsonl' 'alone.*.jsonl=echo ran >> ran.log; echo took 9s; echo 1 test passed'
+want 0 "all 1 passed" "3.9 s on a computer 4 times slower is under a limit of 1 s" "$tmp/busy/scripts/run-gates.sh"
+[ ! -e ran.log ] || { echo "FAIL it was run alone all the same"; fail=1; }
+fresh "$(took 2 4.1)" 'slow_limit=1' 'junit=w/*.jsonl' 'alone.*.jsonl=echo took 9s; echo 1 test passed'
+want 1 "p TestA took 4.1s, 9s alone" "4.1 s there is over it, and is judged alone" "$tmp/busy/scripts/run-gates.sh"
 fresh "$slow_report" 'slow_limit=10' 'junit=w/*.jsonl' 'alone.*.jsonl=case {test} in *TestB) echo took 10.1s ;; *) echo took 2s ;; esac; echo 1 test passed'
 want 1 "slow: p TestB took 31.0s, 10.1s alone at best" "a test that is slow alone too fails" "$gates"
 # One bad moment says nothing: the best of up to three runs alone counts.
