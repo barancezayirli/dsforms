@@ -18,7 +18,7 @@
 <div class="row" style="max-width:1000px">
   <div class="col-main">
     <form method="POST" action="/admin/waitlists/{{.Waitlist.ID}}/broadcast">
-      <div class="card elev-sm">
+      <div class="card">
         <div class="card-head">
           <svg class="i i-accent" style="font-size:16px"><use href="#ph-megaphone"/></svg>
           <span class="card-title">New broadcast</span>
@@ -30,12 +30,12 @@
 
         <label class="field">
           <span>Subject</span>
-          <input class="input" name="subject" value="{{.Subject}}" required autofocus>
+          <input name="subject" value="{{.Subject}}" required autofocus>
         </label>
         <label class="field" style="margin-bottom:0">
           <span>Body</span>
-          <textarea class="input" name="body" style="min-height:150px" required>{{.Body}}</textarea>
-          <span class="form-hint">Variables: <code>{{`{{email}}`}}</code> <code>{{`{{name}}`}}</code> <code>{{`{{position}}`}}</code></span>
+          <textarea name="body" style="min-height:150px" required>{{.Body}}</textarea>
+          <span class="field-hint">Variables: <code>{{`{{email}}`}}</code> <code>{{`{{name}}`}}</code> <code>{{`{{position}}`}}</code></span>
         </label>
 
         <hr class="hr">
@@ -59,7 +59,7 @@
   </div>
 
   <div class="col-side">
-    <div class="card elev-sm">
+    <div class="card">
       <span class="card-title">Recent sends</span>
       {{if .Broadcasts}}
       <div style="display:flex;flex-direction:column;margin-top:4px">
@@ -70,7 +70,7 @@
             <div class="truncate" style="font-size:13px">{{.Subject}}</div>
             <div class="dim" style="font-size:11px">{{.Sent}}/{{.Total}} · {{.CreatedAt.Format "Jan 2"}}</div>
           </div>
-          <span class="tag tag-sm {{if .IsSending}}tag-accent{{else}}tag-neutral{{end}}">{{.Status}}</span>
+          <span class="tag tag-sm {{if .IsSending}}{{else}}{{end}}">{{.Status}}</span>
         </a>
         {{end}}
       </div>

@@ -37,11 +37,11 @@
 
 <div class="row">
   <div class="col-main">
-    <div class="card elev-sm">
+    <div class="card">
       <div class="card-head">
         <svg class="i i-accent" style="font-size:16px"><use href="#ph-prohibit"/></svg>
         <span class="card-title">Blocklist</span>
-        <span class="tag tag-accent tag-sm">{{len .Block}} rule{{if ne (len .Block) 1}}s{{end}}</span>
+        <span class="tag tag-sm">{{len .Block}} rule{{if ne (len .Block) 1}}s{{end}}</span>
       </div>
       <p class="card-body" style="flex:none">
         Anything matching a rule here is held on arrival, whatever it scores.
@@ -51,21 +51,21 @@
 
       <form method="POST" action="/admin/rules" style="display:flex;flex-wrap:wrap;gap:8px;align-items:center">
         <input type="hidden" name="kind" value="block">
-        <div class="seg">
-          <label class="seg-opt"><input type="radio" name="type" value="email" checked><span>Email</span></label>
-          <label class="seg-opt"><input type="radio" name="type" value="domain"><span>Domain</span></label>
-          <label class="seg-opt"><input type="radio" name="type" value="ip"><span>IP</span></label>
-          <label class="seg-opt"><input type="radio" name="type" value="cidr"><span>CIDR</span></label>
+        <div class="field-choice">
+          <label class="field-choice-opt"><input type="radio" name="type" value="email" checked><span>Email</span></label>
+          <label class="field-choice-opt"><input type="radio" name="type" value="domain"><span>Domain</span></label>
+          <label class="field-choice-opt"><input type="radio" name="type" value="ip"><span>IP</span></label>
+          <label class="field-choice-opt"><input type="radio" name="type" value="cidr"><span>CIDR</span></label>
         </div>
-        <input class="input" name="value" style="flex:1 1 220px;min-width:0"
+        <input name="value" style="flex:1 1 220px;min-width:0"
                placeholder="spammer@example.com, example.ru, or 45.155.204.0/24"
                aria-label="Rule to block" required>
         <button class="btn btn-primary" type="submit">Block</button>
       </form>
 
       {{if .Block}}
-      <div class="table-wrap" style="margin-top:6px">
-        <table class="table" style="min-width:460px">
+      <div class="list-wrap" style="margin-top:6px">
+        <table class="list">
           <thead>
             <tr><th>Rule</th><th>Type</th><th>Blocked</th><th>Added</th><th style="width:36px"></th></tr>
           </thead>
@@ -73,9 +73,9 @@
             {{range .Block}}
             <tr>
               <td class="mono" style="font-size:12.5px">{{.Value}}</td>
-              <td><span class="tag tag-neutral tag-sm">{{.Type}}</span></td>
-              <td class="muted">{{.Hits}}</td>
-              <td class="dim nowrap" style="font-size:12px">{{.CreatedAt.Format "Jan 2"}}</td>
+              <td><span class="tag tag-sm">{{.Type}}</span></td>
+              <td class="muted" data-label="Blocked">{{.Hits}}</td>
+              <td class="dim nowrap" data-label="Added" style="font-size:12px">{{.CreatedAt.Format "Jan 2"}}</td>
               <td>
                 <form method="POST" action="/admin/rules/{{.ID}}/delete">
                   <button class="btn btn-quiet btn-icon sm" type="submit"
@@ -94,11 +94,11 @@
       {{end}}
     </div>
 
-    <div class="card elev-sm" style="margin-top:12px">
+    <div class="card" style="margin-top:12px">
       <div class="card-head">
         <svg class="i i-accent" style="font-size:16px"><use href="#ph-text-aa"/></svg>
         <span class="card-title">Custom keywords</span>
-        <span class="tag tag-neutral tag-sm">{{len .Keywords}}</span>
+        <span class="tag tag-sm">{{len .Keywords}}</span>
       </div>
       <p class="card-body" style="flex:none">
         Added to the built-in list. Each hit scores +5 — below the threshold on
@@ -108,7 +108,7 @@
       {{if .Keywords}}
       <div style="display:flex;flex-wrap:wrap;gap:6px">
         {{range .Keywords}}
-        <span class="tag tag-neutral">
+        <span class="tag">
           {{.Value}}
           <form method="POST" action="/admin/rules/{{.ID}}/delete" style="display:inline-flex">
             <button class="btn btn-quiet" type="submit" style="padding:0 0 0 4px;min-height:0"
@@ -124,14 +124,14 @@
       <form method="POST" action="/admin/rules" style="display:flex;gap:8px;margin-top:8px">
         <input type="hidden" name="kind" value="block">
         <input type="hidden" name="type" value="keyword">
-        <input class="input" name="value" placeholder="crypto pump" aria-label="Keyword to add" required>
+        <input name="value" placeholder="crypto pump" aria-label="Keyword to add" required>
         <button class="btn btn-secondary" type="submit">Add</button>
       </form>
     </div>
   </div>
 
   <div class="col-side">
-    <div class="card elev-sm">
+    <div class="card">
       <div class="card-head">
         <svg class="i i-accent" style="font-size:16px"><use href="#ph-gauge"/></svg>
         <span class="card-title">Score threshold</span>
@@ -151,11 +151,11 @@
       </div>
     </div>
 
-    <div class="card elev-sm" style="margin-top:12px">
+    <div class="card" style="margin-top:12px">
       <div class="card-head">
         <svg class="i i-accent" style="font-size:16px"><use href="#ph-user-check"/></svg>
         <span class="card-title">Allowlist</span>
-        <span class="tag tag-neutral tag-sm">{{len .Allow}}</span>
+        <span class="tag tag-sm">{{len .Allow}}</span>
       </div>
       <p class="card-body" style="flex:none">
         Never held, whatever the score, and scoring is skipped entirely. Use it
@@ -176,12 +176,12 @@
       <form method="POST" action="/admin/rules" style="display:flex;gap:8px">
         <input type="hidden" name="kind" value="allow">
         <input type="hidden" name="type" value="email">
-        <input class="input" name="value" placeholder="real.customer@example.com"
+        <input name="value" placeholder="real.customer@example.com"
                aria-label="Address to allow" required>
         <!-- Optional, and the only rule list that renders a note. Allowlisting
              is the entry that most needs a reason attached: it silently skips
              every check, and six months on nobody remembers why. -->
-        <input class="input" name="note" placeholder="why (optional)"
+        <input name="note" placeholder="why (optional)"
                aria-label="Why this address is allowed" style="flex:0 1 180px;min-width:0">
         <button class="btn btn-secondary" type="submit">Allow</button>
       </form>

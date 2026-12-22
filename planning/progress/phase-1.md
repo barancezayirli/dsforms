@@ -30,3 +30,12 @@
 - 2026-12-21 20:30 T5 reviewed (Opus): every finding accepted, for this task's fix round
 - 2026-12-21 20:32 T5 screens checked: what belongs to T5 goes in its fix round; the rest became cases of T7, T9 and T13
 - 2026-12-21 20:33 T6 claimed: branch phase-1/t6-upgrade, slot 1
+- 2026-12-21 20:46 T5 tests for the findings af88485; fix round 1 started
+- 2026-12-21 20:53 T6 tests ff074a7; questions decided
+- 2026-12-21 20:55 T6 log-file rule tested fa99e5e; build started
+- 2026-12-21 21:05 T5 second look: every point closed but three small ones; screens match the design at 4236a8a
+- 2026-12-21 21:05 T6 built at 2bb798e; a real 1.3.0 upgraded in Docker by the lead, every check passed; review started
+- 2026-12-21 21:11 T6 reviewed (Opus): one critical, all seven findings accepted
+- 2026-12-21 21:16 T5 done: gates passed at 8f8ebc1
+- 2026-12-21 21:16 T7 claimed: branch phase-1/t7-forms, slot 2
+- 2026-12-21 21:29 T6 tests for the findings e01ee55; fix round 1 started

@@ -62,7 +62,7 @@
 {{define "reader-body"}}
 <div class="drawer-body">
   <div style="display:flex;align-items:flex-start;gap:12px;flex-wrap:wrap">
-    <span class="avatar avatar-lg avatar-unread" aria-hidden="true">
+    <span class="person-face person-face-lg person-unread" aria-hidden="true">
       {{initial (index .Submission.Data "name")}}
     </span>
     <div style="min-width:0;flex:1">
@@ -106,7 +106,7 @@
   <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
     <svg class="i i-accent" style="font-size:15px"><use href="#ph-selection-slash"/></svg>
     <span style="font-size:13px">Hidden instructions in this message</span>
-    <span class="tag tag-outline tag-sm" style="margin-left:auto">withheld from MCP</span>
+    <span class="tag tag-sm" style="margin-left:auto">withheld from MCP</span>
   </div>
   <div class="dim" style="font-size:12px;margin-top:5px">
     Removed before any MCP client was shown this submission. The message above
@@ -118,7 +118,7 @@
       <div class="rule-head">
         <svg class="i"><use href="#ph-prohibit"/></svg>
         <span class="rule-name">{{.Reason}}</span>
-        <span class="tag tag-outline tag-sm nowrap">{{if eq .Line .Through}}line {{.Line}}{{else}}lines {{.Line}}&ndash;{{.Through}}{{end}}</span>
+        <span class="tag tag-sm nowrap">{{if eq .Line .Through}}line {{.Line}}{{else}}lines {{.Line}}&ndash;{{.Through}}{{end}}</span>
       </div>
       <div class="rule-field">
         {{if .InName}}in a field <em>name</em>, so the whole field was withheld
@@ -147,7 +147,7 @@
     <span style="font-size:13px">
       {{if .SignalsFailed}}Spam check unavailable{{else if .Signals}}Was held, then restored{{else}}Spam check passed{{end}}
     </span>
-    <span class="tag tag-outline tag-sm" style="margin-left:auto">
+    <span class="tag tag-sm" style="margin-left:auto">
       {{if or .Submission.SpamScore .Submission.HeldThreshold}}score {{.Submission.SpamScore}}{{if .Submission.HeldThreshold}} / {{.Submission.HeldThreshold}}{{end}}{{else}}score not recorded{{end}}
     </span>
   </div>
@@ -170,7 +170,7 @@
       <div class="rule-head">
         <svg class="i"><use href="#ph-{{ruleIcon .Check}}"/></svg>
         <span class="rule-name">{{ruleLabel .Check}}</span>
-        <span class="tag tag-outline tag-sm">+{{.Weight}}</span>
+        <span class="tag tag-sm">+{{.Weight}}</span>
       </div>
       {{if .Match}}
       <div class="rule-field">{{if .Field}}field <code>{{.Field}}</code> · {{end}}matched</div>
@@ -214,7 +214,7 @@
     <svg class="i" style="font-size:15px"><use href="#ph-caret-left"/></svg>{{.Form.Name}}
   </a>
 </div>
-<div class="card elev-sm" style="padding:0;overflow:hidden">
+<div class="card" style="padding:0;overflow:hidden">
   {{template "reader-toolbar" .}}
   {{template "reader-body" .}}
 </div>

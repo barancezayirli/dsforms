@@ -215,10 +215,7 @@ func (h *QuarantineHandler) Page(w http.ResponseWriter, r *http.Request) {
 	// app.js swaps just the panel when a row is clicked.
 	if r.Header.Get("X-Fragment") != "" {
 		data.Fragment = true
-		if err := h.Templates["quarantine.html"].ExecuteTemplate(w, "held-panel", data); err != nil {
-			log.Printf("quarantine panel template error: %v", err)
-			http.Error(w, "internal error", http.StatusInternalServerError)
-		}
+		h.send(w, "quarantine.html", "held-panel", http.StatusOK, data)
 		return
 	}
 	h.Render(w, "quarantine.html", data)

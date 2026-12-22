@@ -11,6 +11,11 @@ const (
 // path is set.
 const DataFile = "/data/dsforms.db"
 
+// MenuSetting is the setting of a collapsed menu as a browser holds it from
+// before the new name. The names of the two cookies of then are beside the new
+// ones, as auth.OldCookieName and flash.OldCookieName.
+const MenuSetting = "dsforms.rail"
+
 // List is every place that keeps the old name. A place that is not here, or
 // that says more than its entry does, fails the search.
 var List = []Kept{
@@ -51,11 +56,12 @@ var List = []Kept{
 	{Place: "internal/backup/backup.go", Text: `"dsforms-import-*.db"`, Reason: "an upload an earlier version left behind is found by this name"},
 	{Place: "internal/backup/backup_test.go", Text: `"dsforms-import-`, Reason: "uploads an earlier version left behind"},
 	{Place: "internal/backup/restore_test.go", Text: `"dsforms-import-`, Reason: "uploads an earlier version left behind"},
-	{Place: "static/app.css", Text: "reference/design_handoff_dsforms_admin/", Reason: "the name of a folder that is history"},
 	{Place: "internal/backup/restore_test.go", Text: `"dsforms.db`, Reason: "the sweep must leave an existing install's database, log and parked copy (GRD-D4)"},
 	{Place: "internal/backup/restore_test.go", Text: `"dsforms-backup-`, Reason: "the sweep must leave backups made by the command (GRD-D13)"},
 	{Place: "internal/handler/page_test.go", Text: `"dsforms.db"`, Reason: "the page names the file an existing install really uses (GRD-D4)"},
 	{Place: "password_strength_test.go", Text: `"DSFORMS_`, Reason: "settings under either name must not weaken a password"},
+
+	{Place: "e2e/look.spec.ts", Text: `'dsforms.rail'`, Reason: "a menu collapsed before the new name stays collapsed"},
 
 	// For now: the image, which is published under one name.
 	{Place: "README.md", Text: "ghcr.io/barancezayirli/dsforms:", Until: "T12", Reason: "the only image there is"},
@@ -64,9 +70,8 @@ var List = []Kept{
 	{Place: "docs/deployment.md", Text: "ghcr.io/barancezayirli/dsforms:", Until: "T12", Reason: "the only image there is"},
 	{Place: "docs/index.html", Text: "ghcr.io/barancezayirli/dsforms:", Until: "T12", Reason: "the only image there is"},
 
-	// For now: what a browser holds.
-	{Place: "internal/auth/auth.go", Text: `"dsforms_session"`, Until: "T5", Reason: "the new cookie signs everyone out once, with the new sign-in page (GRD-D5)"},
-	{Place: "internal/flash/flash.go", Text: `"dsforms_flash"`, Until: "T5", Reason: "changes with the other cookie"},
-	{Place: "static/app.js", Text: `'dsforms.rail'`, Until: "T5", Reason: "a browser holds the menu's setting under this name"},
-	{Place: "templates/base.html", Text: `'dsforms.rail'`, Until: "T5", Reason: "a browser holds the menu's setting under this name"},
+	// What a browser holds.
+	{Place: "internal/auth/auth.go", Text: `"dsforms_session"`, Reason: "signing in or out ends the session a browser has under this name (GRD-D5)"},
+	{Place: "internal/flash/flash.go", Text: `"dsforms_flash"`, Reason: "signing in or out removes the notice a browser has under this name (GRD-D5)"},
+	{Place: "templates/base.html", Text: `'dsforms.rail'`, Reason: "a menu collapsed before the new name is read once, and stays collapsed"},
 }

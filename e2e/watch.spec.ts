@@ -80,12 +80,21 @@ test('T2-AC3: a failure of the test itself does not hide what the page did wrong
   expect(says).toContain('/gone.css');
 });
 
+test('T2-AC1: a test that adds to the app other tests share fails, and says what it added and what to use', () => {
+  const { status, says } = result('adds to the shared app');
+  expect(status).toBe('failed');
+  expect(says).toMatch(/forms: \d+ rows, now \d+/);
+  expect(says).toContain('ownApp');
+});
+
 for (const [title, why] of [
   ['opens /fine', 'nothing is wrong with it'],
   ['opens /console-warning', 'a warning is not an error'],
   ['opens /not-found and allows 404', 'the 404 is the page itself, and the test says so'],
   ['opens /server-error and allows 500', 'the 500 is the page itself, and the test says so'],
   ['moves on from /slow', 'the picture was dropped by moving on'],
+  ['signs in to the shared app and reads what seed made', 'another test sees no difference'],
+  ['adds to an app of its own', 'no other test uses it'],
 ] as const) {
   test(`T2-AC3: a test that ${title} passes: ${why}`, () => {
     expect(result(title)).toEqual({ status: 'passed', says: '' });

@@ -1,10 +1,10 @@
 {{template "base" .}}
 
 {{define "header-actions"}}
-<a class="btn btn-secondary btn-34" href="/admin/waitlists/{{.Waitlist.ID}}/export">
+<a class="btn btn-secondary" href="/admin/waitlists/{{.Waitlist.ID}}/export">
   <svg class="i" style="font-size:15px"><use href="#ph-file-csv"/></svg>Export CSV
 </a>
-<a class="btn btn-primary btn-34" href="/admin/waitlists/{{.Waitlist.ID}}/broadcast">
+<a class="btn btn-primary" href="/admin/waitlists/{{.Waitlist.ID}}/broadcast">
   <svg class="i" style="font-size:15px"><use href="#ph-megaphone"/></svg>Broadcast
 </a>
 {{end}}
@@ -12,7 +12,7 @@
 {{define "content"}}
 <div class="page-head">
   <h4>{{.Waitlist.Name}}</h4>
-  <span class="tag tag-neutral mono">/w/{{.Waitlist.ID}}</span>
+  <span class="tag mono">/w/{{.Waitlist.ID}}</span>
   <div class="actions">
     <a class="btn btn-secondary" href="/admin/waitlists/{{.Waitlist.ID}}/edit">
       <svg class="i" style="font-size:15px"><use href="#ph-gear-six"/></svg>Settings
@@ -20,25 +20,25 @@
   </div>
 </div>
 
-<div class="row">
-  <div class="card elev-sm stat">
-    <div class="stat-value">{{.TotalCount}}</div>
-    <div class="stat-label">Signups</div>
-    <div class="stat-sub">deduplicated by email</div>
+<div class="number-strip">
+  <div class="card number">
+    <div class="number-value">{{.TotalCount}}</div>
+    <div class="number-label">Signups</div>
+    <div class="number-sub">deduplicated by email</div>
   </div>
 </div>
 
 {{if .Entries}}
-<div class="card elev-sm">
-  <div class="table-wrap">
-    <table class="table" style="min-width:460px">
+<div class="card">
+  <div class="list-wrap">
+    <table class="list">
       <thead><tr><th style="width:70px">#</th><th>Email</th><th>Joined</th><th style="width:40px"></th></tr></thead>
       <tbody>
         {{range .Entries}}
         <tr>
           <td class="mono dim">#{{.Position}}</td>
           <td class="truncate">{{.Email}}</td>
-          <td class="dim nowrap" style="font-size:12px">{{.CreatedAt.Format "Jan 2, 15:04"}}</td>
+          <td class="dim nowrap" data-label="Joined" style="font-size:12px">{{.CreatedAt.Format "Jan 2, 15:04"}}</td>
           <td>
             <form method="POST" action="/admin/waitlists/{{$.Waitlist.ID}}/entries/{{.ID}}/delete"
                   data-confirm="Remove this signup? Positions below it shift up.">
@@ -73,7 +73,7 @@
 </div>
 
 {{else}}
-<div class="card elev-sm empty">
+<div class="card empty">
   <span class="empty-icon"><svg class="i"><use href="#ph-list-numbers"/></svg></span>
   <h3>No signups yet</h3>
   <p>Paste the waitlist snippet on your landing page and positions start filling

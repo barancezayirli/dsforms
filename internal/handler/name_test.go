@@ -83,7 +83,8 @@ func TestNoPageShowsTheOldName(t *testing.T) {
 			for _, problem := range oldname.Unkept("templates/base.html", page) {
 				t.Errorf("GRD-AC1 %s, shown: %s", name, problem)
 			}
-			// A visitor's thank-you page need not name the product.
+			// A visitor's thank-you page does not name the product (GRD-AC29, GRD-D9;
+			// TestTheThankYouPageIsTheVisitorsOwn).
 			if name == "success.html" {
 				continue
 			}

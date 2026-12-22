@@ -1,7 +1,7 @@
 {{template "base" .}}
 
 {{define "header-actions"}}
-<a class="btn btn-primary btn-34" href="/admin/waitlists/new">
+<a class="btn btn-primary" href="/admin/waitlists/new">
   <svg class="i" style="font-size:15px"><use href="#ph-plus"/></svg>New waitlist
 </a>
 {{end}}
@@ -15,17 +15,17 @@
 
 <div class="grid">
   {{range .Waitlists}}
-  <div class="card elev-sm" style="padding:15px 16px;gap:0">
+  <div class="card" style="padding:15px 16px;gap:0">
     <div class="card-head">
       <span class="card-kicker" style="margin-right:auto">waitlist</span>
-      <span class="tag tag-outline tag-sm">open</span>
+      <span class="tag tag-sm">open</span>
     </div>
     <a href="/admin/waitlists/{{.ID}}" style="font-size:17px;font-weight:500;display:block;margin-top:2px">{{.Name}}</a>
     <div class="dim mono truncate" style="font-size:12px;margin-top:2px">/w/{{.ID}}</div>
 
     <div style="margin-top:14px">
-      <div class="stat-value">{{.EntryCount}}</div>
-      <div class="stat-label">signups</div>
+      <div class="number-value">{{.EntryCount}}</div>
+      <div class="number-label">signups</div>
     </div>
 
     <div style="display:flex;gap:8px;margin-top:14px">
@@ -48,7 +48,7 @@
 </div>
 
 {{else}}
-<div class="card elev-sm empty">
+<div class="card empty">
   <span class="empty-icon"><svg class="i"><use href="#ph-users-three"/></svg></span>
   <h3>No waitlists yet</h3>
   <p>A waitlist dedups by email, hands out positions from #1, and can broadcast

@@ -3,7 +3,7 @@
 {{define "content"}}
 <div class="page-head">
   <h4>{{.Broadcast.Subject}}</h4>
-  <span class="tag tag-sm {{if .Broadcast.IsSending}}tag-accent{{else}}tag-neutral{{end}}">{{.Broadcast.Status}}</span>
+  <span class="tag tag-sm {{if .Broadcast.IsSending}}{{else}}{{end}}">{{.Broadcast.Status}}</span>
   <div class="actions">
     <a class="btn btn-secondary" href="/admin/waitlists/{{.Waitlist.ID}}/broadcast">
       <svg class="i" style="font-size:15px"><use href="#ph-caret-left"/></svg>Back
@@ -11,26 +11,26 @@
   </div>
 </div>
 
-<div class="grid-stat">
-  <div class="card elev-sm stat">
-    <div class="stat-value">{{.Broadcast.Sent}}</div>
-    <div class="stat-label">Sent</div>
+<div class="number-strip">
+  <div class="card number">
+    <div class="number-value">{{.Broadcast.Sent}}</div>
+    <div class="number-label">Sent</div>
   </div>
-  <div class="card elev-sm stat">
-    <div class="stat-value {{if .Broadcast.Pending}}stat-accent{{end}}">{{.Broadcast.Pending}}</div>
-    <div class="stat-label">Pending</div>
+  <div class="card number">
+    <div class="number-value {{if .Broadcast.Pending}}number-accent{{end}}">{{.Broadcast.Pending}}</div>
+    <div class="number-label">Pending</div>
   </div>
-  <div class="card elev-sm stat">
-    <div class="stat-value">{{.Broadcast.Failed}}</div>
-    <div class="stat-label">Failed</div>
+  <div class="card number">
+    <div class="number-value">{{.Broadcast.Failed}}</div>
+    <div class="number-label">Failed</div>
   </div>
-  <div class="card elev-sm stat">
-    <div class="stat-value">{{.Broadcast.Total}}</div>
-    <div class="stat-label">Recipients</div>
+  <div class="card number">
+    <div class="number-value">{{.Broadcast.Total}}</div>
+    <div class="number-label">Recipients</div>
   </div>
 </div>
 
-<div class="card elev-sm">
+<div class="card">
   <span class="card-title">Message</span>
   <div class="field-key" style="margin-top:6px">subject</div>
   <div class="field-val">{{.Broadcast.Subject}}</div>

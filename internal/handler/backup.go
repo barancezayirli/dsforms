@@ -46,10 +46,7 @@ func (h *BackupHandler) Page(w http.ResponseWriter, r *http.Request) {
 		PageData: h.Shell(w, r, "Backups", "backups"),
 	}
 
-	if err := h.Templates["backups.html"].ExecuteTemplate(w, "base", data); err != nil {
-		log.Printf("backups template error: %v", err)
-		http.Error(w, "internal error", http.StatusInternalServerError)
-	}
+	h.Render(w, "backups.html", data)
 }
 
 // Export streams the database as a downloadable backup file.

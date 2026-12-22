@@ -69,6 +69,17 @@ func TestTheOldNameStandsOnlyWhereTheListKeepsIt(t *testing.T) {
 	}
 }
 
+// TestNothingWaitsForT5 is GRD-D5: what a browser holds has its new names, so
+// what is left of the old ones is kept for good, with its reason.
+func TestNothingWaitsForT5(t *testing.T) {
+	t.Parallel()
+	for _, k := range List {
+		if k.Until == "T5" {
+			t.Errorf("GRD-D5 %s still keeps %s until T5", k.Place, k.Text)
+		}
+	}
+}
+
 // TestHistoryKeepsTheOldName is GRD-R2: what the change log and the design notes
 // tell happened under the old name. A script that renames the module's path
 // everywhere would rewrite the second line.

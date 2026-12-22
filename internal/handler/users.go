@@ -82,10 +82,7 @@ func (h *UsersHandler) ListUsers(w http.ResponseWriter, r *http.Request) {
 		Users:    usersWithYou,
 	}
 
-	if err := h.Templates["users.html"].ExecuteTemplate(w, "base", data); err != nil {
-		log.Printf("users template error: %v", err)
-		http.Error(w, "internal error", http.StatusInternalServerError)
-	}
+	h.Render(w, "users.html", data)
 }
 
 // NewUserPage renders the new user form page.
@@ -95,10 +92,7 @@ func (h *UsersHandler) NewUserPage(w http.ResponseWriter, r *http.Request) {
 		PageData: h.Shell(w, r, "New User", "users"),
 	}
 
-	if err := h.Templates["users_new.html"].ExecuteTemplate(w, "base", data); err != nil {
-		log.Printf("users_new template error: %v", err)
-		http.Error(w, "internal error", http.StatusInternalServerError)
-	}
+	h.Render(w, "users_new.html", data)
 }
 
 // CreateUser handles POST to create a new user.
@@ -114,10 +108,7 @@ func (h *UsersHandler) CreateUser(w http.ResponseWriter, r *http.Request) {
 			Error:        errMsg,
 			FormUsername: username,
 		}
-		if err := h.Templates["users_new.html"].ExecuteTemplate(w, "base", data); err != nil {
-			log.Printf("users_new template error: %v", err)
-			http.Error(w, "internal error", http.StatusInternalServerError)
-		}
+		h.Render(w, "users_new.html", data)
 	}
 
 	if username == "" {
@@ -192,10 +183,7 @@ func (h *UsersHandler) AccountPage(w http.ResponseWriter, r *http.Request) {
 		PageData: h.Shell(w, r, "Account", "account"),
 	}
 
-	if err := h.Templates["account.html"].ExecuteTemplate(w, "base", data); err != nil {
-		log.Printf("account template error: %v", err)
-		http.Error(w, "internal error", http.StatusInternalServerError)
-	}
+	h.Render(w, "account.html", data)
 }
 
 // UpdatePassword handles POST to change the current user's password.
@@ -211,10 +199,7 @@ func (h *UsersHandler) UpdatePassword(w http.ResponseWriter, r *http.Request) {
 			PageData: h.Shell(w, r, "Account", "account"),
 			Error:    errMsg,
 		}
-		if err := h.Templates["account.html"].ExecuteTemplate(w, "base", data); err != nil {
-			log.Printf("account template error: %v", err)
-			http.Error(w, "internal error", http.StatusInternalServerError)
-		}
+		h.Render(w, "account.html", data)
 	}
 
 	if newPassword != confirmPassword {

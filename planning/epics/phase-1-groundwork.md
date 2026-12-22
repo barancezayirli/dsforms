@@ -159,7 +159,7 @@ Produces: the files named in design §3a
 - [x] T4-AC2 No file in the store or the handlers, tests aside, is longer than 750 lines. (`layout_test.go`)
 
 ### T5 · Look: shared parts, the menu, and signing in
-Status: in progress
+Status: done
 Covers: GRD-R10, GRD-R15, GRD-AC16, GRD-AC17, GRD-AC25, GRD-AC29, GRD-AC30, GRD-AC39, GRD-D5, T5-AC1, T5-AC2
 Depends on: T3
 Touches: static/app.css, static/app.js, templates/parts.html (new), templates/base.html, the bare pages, internal/handler/page.go, internal/handler/auth.go, internal/handler/templatefuncs.go, internal/auth, internal/flash, main.go (page list), AGENTS.md
@@ -212,14 +212,14 @@ Produces: `templates/parts.html` with `page-head`, `notice`, `empty`, `field`, `
 - GRD-R13: with JavaScript off, on a phone, the menu is opened → every place in it can be reached (default)
 
 #### Criteria
-- [ ] GRD-AC16
-- [ ] GRD-AC17
-- [ ] GRD-AC25
-- [ ] GRD-AC29
-- [ ] GRD-AC30
-- [ ] GRD-AC39
-- [ ] T5-AC1 A page that uses a fixed inline style, a colour of its own, or a class that is not in the stylesheet fails a test.
-- [ ] T5-AC2 The parts are the ones in design §3a, a task that adds one names it, and each is written once.
+- [x] GRD-AC16: visit_test.go, e2e/look.spec.ts
+- [x] GRD-AC17: internal/handler/auth_test.go; tried on the built program
+- [x] GRD-AC25: visit_test.go, internal/handler/page_test.go
+- [x] GRD-AC29: visit_test.go, internal/handler/name_test.go
+- [x] GRD-AC30: e2e/look.spec.ts (242 passed)
+- [x] GRD-AC39: visit_test.go
+- [x] T5-AC1: look_test.go, 6 gates at 17db995 A page that uses a fixed inline style, a colour of its own, or a class that is not in the stylesheet fails a test.
+- [x] T5-AC2: look_test.go, question_test.go, e2e/question.spec.ts The parts are the ones in design §3a, a task that adds one names it, and each is written once.
 
 ### T6 · Upgrade: the data is found, and the old commands work
 Status: in progress
@@ -233,7 +233,7 @@ An app that looks for its data under a new name starts empty, and to its owner t
 
 #### Interfaces
 Consumes: nothing
-Produces: `config.ResolveDBPath() (string, error)`; `cli.Run(args []string, out, errOut io.Writer) int`
+Produces: `config.ResolveDBPath() (config.DataFile, error)`, `store.Open(path)` for an existing file only; `cli.Run(args []string, out, errOut io.Writer) int`
 
 #### Cases
 - GRD-R5: every mix of old file, old parked copy, new file and new parked copy, no path set → the app uses a file that has data or refuses; it never creates one beside another (design E2, E3, E4, E6)
@@ -267,6 +267,8 @@ Produces: `config.ResolveDBPath() (string, error)`; `cli.Run(args []string, out,
 - GRD-D4: the backups page of an upgraded install → it names the file really in use (default)
 - GRD-D12: our new Compose file → the same service and volume names as before (default)
 - GRD-D13: a script that looks for backups by the old start of their name → finds the new ones (default)
+- GRD-R5: commands run while a backup is being restored → after each restore that says it succeeded, all restored data is there (T6's review)
+- GRD-AC11: the disk is full while a backup is written → a failing exit code, and no file that looks like a backup (T6's review)
 
 #### Criteria
 - [ ] GRD-AC7
@@ -277,7 +279,7 @@ Produces: `config.ResolveDBPath() (string, error)`; `cli.Run(args []string, out,
 - [ ] GRD-AC12
 
 ### T7 · Look: Overview, the forms, and a form's settings
-Status: todo
+Status: in progress
 Covers: GRD-R16, GRD-AC18, GRD-AC19, GRD-AC26, GRD-AC40, GRD-D22
 Depends on: T5
 Touches: templates (home, dashboard, form_new, form_edit), internal/handler/overview.go, chart.go and forms.go, internal/store/aggregates.go, static/app.css, static/app.js (T6 does not touch these)
@@ -321,6 +323,7 @@ Produces: nothing
 - GRD-AC26: a form's settings on a phone 390 wide → the three strictness choices stay in one shape and can each be tapped; the link to the quarantine looks like a link without its colour; the address and the example code can be scrolled with the keyboard (T5's screen check)
 - GRD-AC26: settings are saved while the database fails → "Your changes were not saved. Try again.", and what was typed is still there (screens shell.nav.10)
 - GRD-AC19: Overview and the forms on a phone → every link and button is at least 44 px to tap (T5's screen check)
+- GRD-AC18: Overview on a phone, signed in as a user whose name has 60 letters → the greeting wraps, and the page is no wider (T5's test check)
 
 #### Criteria
 - [ ] GRD-AC18
@@ -634,6 +637,7 @@ Produces: nothing
 - GRD-R13: with JavaScript off, a backup is restored → it works (default)
 - GRD-AC28: a waitlist, user or token that is gone is opened or removed, and the database fails while a page is made → "Page not found" or "Something went wrong" in the look, with a way back; never bare text (T5's decisions)
 - GRD-AC28: a new password is typed → the bar under it has room, and doesn't touch the box's focus ring (T5's screen check)
+- GRD-AC28: the account page on a phone, for a user whose name has 60 letters → the name wraps, and the page is no wider (T5's test check)
 - GRD-AC27: the waitlist pages on a phone → every link and button is at least 44 px to tap, and the example code can be scrolled with the keyboard (T5's screen check)
 
 #### Criteria

@@ -1,7 +1,7 @@
 {{template "base" .}}
 
 {{define "header-actions"}}
-<a class="btn btn-primary btn-34" href="/admin/forms/new">
+<a class="btn btn-primary" href="/admin/forms/new">
   <svg class="i" style="font-size:15px"><use href="#ph-plus"/></svg>New form
 </a>
 {{end}}
@@ -13,13 +13,13 @@
   <span class="muted" style="font-size:13px">
     {{.TotalForms}} form{{if ne .TotalForms 1}}s{{end}} ·
     {{.TotalAll}} submission{{if ne .TotalAll 1}}s{{end}}
-    {{if .TotalUnread}}· <strong class="stat-accent">{{.TotalUnread}} unread</strong>{{end}}
+    {{if .TotalUnread}}· <strong class="number-accent">{{.TotalUnread}} unread</strong>{{end}}
   </span>
 </div>
 
 <div class="grid">
   {{range .Cards}}
-  <div class="card elev-sm" style="padding:15px 16px;gap:0">
+  <div class="card" style="padding:15px 16px;gap:0">
     <div class="card-head">
       <span class="card-kicker" style="margin-right:auto">form</span>
       <a class="btn btn-quiet btn-icon sm" href="/admin/forms/{{.ID}}/edit" title="Settings" aria-label="Form settings">
@@ -34,16 +34,16 @@
 
     <div style="display:flex;gap:18px;margin-top:14px">
       <div>
-        <div class="stat-value sm">{{.Total}}</div>
-        <div class="stat-label">total</div>
+        <div class="number-value sm">{{.Total}}</div>
+        <div class="number-label">total</div>
       </div>
       <div>
-        <div class="stat-value sm {{if .Unread}}stat-accent{{end}}">{{.Unread}}</div>
-        <div class="stat-label">unread</div>
+        <div class="number-value sm {{if .Unread}}number-accent{{end}}">{{.Unread}}</div>
+        <div class="number-label">unread</div>
       </div>
       <div>
-        <div class="stat-value sm">{{.Held}}</div>
-        <div class="stat-label">held</div>
+        <div class="number-value sm">{{.Held}}</div>
+        <div class="number-label">held</div>
       </div>
     </div>
 
@@ -77,7 +77,7 @@
 </div>
 
 {{else}}
-<div class="card elev-sm empty">
+<div class="card empty">
   <span class="empty-icon"><svg class="i"><use href="#ph-tray"/></svg></span>
   <h3>No forms yet</h3>
   <p>A form is a name, a notify address and an endpoint. Takes about twenty seconds.</p>

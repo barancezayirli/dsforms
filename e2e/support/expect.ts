@@ -27,11 +27,14 @@ export async function expectNoSidewaysScroll(page: Page): Promise<void> {
   }
 }
 
-/** Fails on what axe's WCAG 2.0 to 2.2 A and AA rules find on the page, naming the rule and the element. */
-export async function expectAccessible(page: Page): Promise<void> {
-  const { violations } = await new AxeBuilder({ page })
-    .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'])
-    .analyze();
+/**
+ * Fails on what axe's WCAG 2.0 to 2.2 A and AA rules find on the page, naming the rule and the element. `except` is
+ * left out, as a selector.
+ */
+export async function expectAccessible(page: Page, { except }: { except?: string } = {}): Promise<void> {
+  const axe = new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa']);
+  if (except) axe.exclude(except);
+  const { violations } = await axe.analyze();
   if (violations.length) {
     const lines = violations.flatMap((v) => v.nodes.map((n) => `${v.id}: ${v.help}: ${n.target.join(' ')}`));
     throw new Error(`${page.url()} is not accessible:\n${lines.join('\n')}`);
