@@ -103,3 +103,4 @@
 - 2026-12-22 02:34 T10 reviewed at fbc373f: 1 Critical, 3 Important, 3 Suggestions, all to be fixed; the screen check runs, then the tests for the fixes
 - 2026-12-22 02:37 F3 tests at 43dbd32; they found that a message sent during a restore can be answered as stored and be missing (in 1.3.0 too): fixed in F3. Decided; more tests asked
 - 2026-12-22 02:39 T10 screen check done: 6 small points decided; tests for all findings are next. T13 also gets: the direction of typed text on the pages
+- 2026-12-22 02:45 T11 built (e5cc74f), 352 browser tests pass; strict review, screen check and test check started. T10: tests for the findings started
