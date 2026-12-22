@@ -327,7 +327,7 @@ func (s *Store) TouchAPIToken(id string) error {
 func (s *Store) TouchAPITokenLater(id string) {
 	s.touchMu.Lock()
 	defer s.touchMu.Unlock()
-	if s.closing || s.touching[id] {
+	if s.stopping || s.touching[id] {
 		return
 	}
 	if s.touching == nil {

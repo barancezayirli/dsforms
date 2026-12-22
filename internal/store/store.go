@@ -1,7 +1,9 @@
 package store
 
 import (
+	"context"
 	"database/sql"
+	"database/sql/driver"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -48,7 +50,9 @@ type Store struct {
 	touchMu  sync.Mutex
 	touching map[string]bool
 	touches  sync.WaitGroup
-	closing  bool
+	stopping bool
+
+	closing bool // Close has been called; guarded by mu
 }
 
 // New opens a data file, making it when it is not there, and runs migrations.
@@ -167,10 +171,13 @@ func prepare(db *sql.DB) (*Store, error) {
 // database connection.
 func (s *Store) Close() error {
 	s.touchMu.Lock()
-	s.closing = true
+	s.stopping = true
 	s.touchMu.Unlock()
 	s.touches.Wait()
-	return s.conn().Close()
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.closing = true
+	return s.db.Close()
 }
 
 // DB returns the underlying *sql.DB for backup operations.
@@ -194,8 +201,25 @@ func (s *Store) DB() *sql.DB {
 func (s *Store) conn() *sql.DB {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
+	// A pool that another than Close has closed is a restore's doing, and what
+	// database/sql would say of it is not for a person.
+	if s.pool != nil && s.pool.closed.Load() && !s.closing {
+		return away
+	}
 	return s.db
 }
+
+// away is what there is while a restore has the data closed: nothing is done with
+// it, and it says why.
+var away = sql.OpenDB(awayConnector{})
+
+type awayConnector struct{}
+
+func (awayConnector) Connect(context.Context) (driver.Conn, error) {
+	return nil, errors.New("The data is closed for a restore. Wait and try again.")
+}
+
+func (awayConnector) Driver() driver.Driver { return registered }
 
 // Reopen opens a new database at path, confirms it is healthy, then closes the
 // old connection. If the old connection was already closed (e.g. by Import),

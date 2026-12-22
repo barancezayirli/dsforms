@@ -9,6 +9,7 @@ import (
 	"log"
 	"os"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/barancezayirli/formward/internal/sqlfile"
@@ -51,10 +52,11 @@ import (
 // A write that lands after step 1 is in the journal or log alone, which is why
 // they are set aside with the file and never removed before the restore stands.
 //
-// Step 1 is made while the restore has the turn to write. A write that waited for
-// it is refused by the store when its turn comes, and so is one that comes after
-// the store's connections were closed: neither goes into the file that is set
-// aside and is said to be stored.
+// The restore takes the turn to write before step 1 and keeps it until the
+// database set aside is removed, or, when it is undone, until its files are back.
+// So no write is unfinished when it begins, and none is committed while it runs:
+// one that waited goes into the old file if that is in service again, and is
+// refused by the store if it is not.
 func Import(s Store, uploadedPath, dbPath string) error {
 	importMu.Lock()
 	defer importMu.Unlock()
@@ -77,7 +79,15 @@ func Import(s Store, uploadedPath, dbPath string) error {
 		return fmt.Errorf("%w: %w: cannot hold the current database while it is "+
 			"set aside: %w", ErrRejected, ErrNotAttempted, err)
 	}
+	giveBack, err := takeTurn(s.DB(), held)
+	if err != nil {
+		if held != nil {
+			err = errors.Join(err, held.Close())
+		}
+		return fmt.Errorf("%w: %w: %w", ErrRejected, ErrNotAttempted, err)
+	}
 	release := func() {
+		giveBack()
 		if held != nil {
 			if err := held.Close(); err != nil {
 				log.Printf("import: warning: close the database that was set aside: %v", err)
@@ -85,11 +95,6 @@ func Import(s Store, uploadedPath, dbPath string) error {
 		}
 	}
 	defer release()
-
-	// Before the pool is closed: the restore's turn to write.
-	if err := takeTurn(s.DB(), held); err != nil {
-		return err
-	}
 
 	// Close before any filesystem operation so no write races the rename.
 	if err := s.DB().Close(); err != nil {
@@ -166,48 +171,36 @@ func nothingLeft(dbPath string) error {
 
 // takeTurn waits for the turn to write, which there is when no write is
 // unfinished, and with it writes the log into the database, so that what is set
-// aside is whole. Then everything that is waiting to be written is dropped, so
-// that none of it goes into that file behind the restore and is said to be
-// stored. With turnWait over, or no write of its own possible, it refuses the
-// restore while nothing has moved. held is nil with no database at the path,
-// which the swap says by itself.
-func takeTurn(db, held *sql.DB) (err error) {
+// aside is whole. The turn is the caller's until giveBack. With turnWait over, or
+// no write of its own possible, there is an error and nothing has moved. held is
+// nil with no database at the path, which the swap says by itself.
+func takeTurn(db, held *sql.DB) (giveBack func(), err error) {
 	if held == nil {
-		return nil
-	}
-	refused := func(err error) error {
-		return fmt.Errorf("%w: %w: %w", ErrRejected, ErrNotAttempted, err)
+		return func() {}, nil
 	}
 	ctx, deadline := context.Background(), time.Now().Add(turnWait)
 	turn, err := held.Conn(ctx)
 	if err != nil {
-		return refused(err)
+		return nil, err
 	}
-	// Closing only gives the connection back to held, which keeps its hold.
-	defer func() { err = errors.Join(err, turn.Close()) }()
 	if _, err := turn.ExecContext(ctx, "BEGIN IMMEDIATE"); err != nil {
-		return refused(fmt.Errorf("the current database is still being written: %w", err))
+		return nil, errors.Join(fmt.Errorf("the current database is still being written: %w", err), turn.Close())
 	}
-	defer func() {
-		if _, rolled := turn.ExecContext(ctx, "ROLLBACK"); rolled != nil {
-			err = errors.Join(err, refused(rolled))
+	giveBack = sync.OnceFunc(func() {
+		_, err := turn.ExecContext(ctx, "ROLLBACK")
+		if err = errors.Join(err, turn.Close()); err != nil {
+			log.Printf("import: warning: give back the turn to write: %v", err)
 		}
-	}()
-
-	pooled, err := db.Conn(ctx)
-	if err != nil {
-		return refused(err)
-	}
-	defer func() { err = errors.Join(err, pooled.Close()) }()
-	if err := flush(ctx, pooled, deadline); err != nil {
-		return refused(err)
-	}
-	return pooled.Raw(func(conn any) error {
-		if waiting, ok := conn.(interface{ DropWaiting() }); ok {
-			waiting.DropWaiting()
-		}
-		return nil
 	})
+	pooled, err := db.Conn(ctx)
+	if err == nil {
+		err = errors.Join(flush(ctx, pooled, deadline), pooled.Close())
+	}
+	if err != nil {
+		giveBack()
+		return nil, err
+	}
+	return giveBack, nil
 }
 
 // flush writes the whole write-ahead log into the database file, waiting until
