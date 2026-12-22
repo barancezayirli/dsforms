@@ -91,6 +91,7 @@ func TestARestoreKilledAfterAnyStep(t *testing.T) {
 					if got, torn := opened(t); torn || !slices.Equal(got, backup.Had) {
 						t.Errorf("after doing what is said it holds %q, torn %v, want %q. It said:\n%s", got, torn, backup.Had, refusal)
 					}
+					canWrite(t, path)
 					return
 				}
 
@@ -104,6 +105,9 @@ func TestARestoreKilledAfterAnyStep(t *testing.T) {
 				}
 				parked := file.ParkedCopies()
 				got, torn := opened(t)
+				if !torn {
+					canWrite(t, path) // F3: no restore is running any more
+				}
 				if !torn && slices.Equal(got, backup.Had) {
 					return
 				}
@@ -184,6 +188,20 @@ func TestARestoreThatCannotBeUndoneSaysWhatToDo(t *testing.T) {
 			dirstate.Advised(t, refusal.Error(), false)[0].Do(t, nil)
 			had("starting again and doing what that says")
 		})
+	}
+}
+
+// canWrite fails unless a write to the data file is done, by the server or a command
+// that starts now.
+func canWrite(t *testing.T, path string) {
+	t.Helper()
+	s, err := store.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	if err := s.CreateForm(store.Form{ID: "after the start", Name: "after"}); err != nil {
+		t.Errorf("F3 after a restore that was killed nobody can write: %v", err)
 	}
 }
 

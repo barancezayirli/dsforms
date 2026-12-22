@@ -97,6 +97,10 @@ func (c *connector) isClosed() bool {
 	}
 }
 
+// waiting is how many writes of this store have begun and do not have the turn yet:
+// those in the queue, and the first of it, which asks SQLite. The tests look at it.
+func (s *Store) waiting() int { panic("todo") }
+
 // why puts the reason of a refusal in the place of SQLite's own error for it,
 // which only says that a constraint failed.
 func (g *guarded) why(err error) error {

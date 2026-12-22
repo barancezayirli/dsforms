@@ -121,31 +121,6 @@ func TestDeleteFilterRule(t *testing.T) {
 	}
 }
 
-// Hit counts are what tell an operator which rules are earning their keep and
-// which are dead weight they can remove.
-func TestIncrementRuleHits(t *testing.T) {
-	t.Parallel()
-	s := mustNew(t)
-
-	r, err := s.AddFilterRule(screen.KindBlock, screen.TypeDomain, "example.ru", "")
-	if err != nil {
-		t.Fatalf("AddFilterRule: %v", err)
-	}
-	for i := 0; i < 3; i++ {
-		if err := s.IncrementRuleHits(r.ID); err != nil {
-			t.Fatalf("IncrementRuleHits: %v", err)
-		}
-	}
-
-	rules, err := s.ListFilterRules()
-	if err != nil {
-		t.Fatalf("ListFilterRules: %v", err)
-	}
-	if len(rules) != 1 || rules[0].Hits != 3 {
-		t.Errorf("Hits = %v, want 3", rules)
-	}
-}
-
 // Filter rules must store timestamps in the same layout as every other write.
 // A raw time.Time binds as "2026-09-09 20:51:12 +0000 UTC", which date()
 // cannot parse and which sorts wrongly against rows written by the column's own

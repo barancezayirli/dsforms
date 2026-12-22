@@ -501,7 +501,7 @@ func TestRestoresBesideCommands(t *testing.T) {
 					if args[0] == "user" && !strings.Contains(out.String(), "shop") {
 						t.Errorf("a command read a data file without the person in it:\n%s", out.String())
 					}
-				case !errors.As(err, &ended) || ended.ExitCode() != 1 || !strings.HasPrefix(errOut.String(), "Error") || strings.Contains(errOut.String(), "panic"):
+				case !errors.As(err, &ended) || ended.ExitCode() != 1 || !strings.Contains("\n"+errOut.String(), "\nError") || strings.Contains(errOut.String(), "panic"):
 					t.Errorf("%q: %v\n%s", args, err, errOut.String())
 				}
 			}

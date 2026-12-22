@@ -28,7 +28,7 @@ func testRouter(t *testing.T) (*chi.Mux, *store.Store) {
 	if err != nil {
 		t.Fatalf("store.New: %v", err)
 	}
-	t.Cleanup(func() { s.Close() })
+	t.Cleanup(func() { closeAll(t, s) })
 
 	templates, err := parseTemplates()
 	if err != nil {
@@ -180,7 +180,7 @@ func mcpRouter(t *testing.T, scopes ...string) (*chi.Mux, *store.Store, string) 
 	if err != nil {
 		t.Fatalf("store.New: %v", err)
 	}
-	t.Cleanup(func() { s.Close() })
+	t.Cleanup(func() { closeAll(t, s) })
 
 	templates, err := parseTemplates()
 	if err != nil {
@@ -300,7 +300,7 @@ func TestMCPRouteIsAbsentWhenDisabled(t *testing.T) {
 	if err != nil {
 		t.Fatalf("store.New: %v", err)
 	}
-	t.Cleanup(func() { s.Close() })
+	t.Cleanup(func() { closeAll(t, s) })
 	templates, err := parseTemplates()
 	if err != nil {
 		t.Fatalf("parseTemplates: %v", err)

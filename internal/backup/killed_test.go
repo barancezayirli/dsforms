@@ -37,8 +37,8 @@ type Stop struct {
 var Had, InBackup = []string{"f1", "had", "late"}, []string{"backed-up", "f2"}
 
 // StopsOf runs one restore to its end and returns a stop for each file it moved
-// or removed. A command has the data file open and writes last, after the restore
-// wrote the log into the file. With a journal, the data file is not in WAL mode, that
+// or removed. A command has the data file open and wrote last, and the file is as if
+// that had not come out of the log yet: see onlyInTheLog. With a journal, the data file is not in WAL mode, that
 // command is killed in the middle of its write, and so is who opens the restored
 // file when it cannot be opened. With both, "late" is in a log over that. It replaces
 // rename and remove, so its test must not be parallel.
@@ -57,7 +57,7 @@ func StopsOf(t *testing.T, end string, kept Kept) []Stop {
 	if err := errors.Join(err, saved.Close()); err != nil {
 		t.Fatal(err)
 	}
-	var beside *sql.DB
+	var putBack func()
 	if kept.Journal {
 		if !kept.Log {
 			if err := live.CreateForm(store.Form{ID: Had[2], Name: Had[2]}); err != nil {
@@ -66,7 +66,7 @@ func StopsOf(t *testing.T, end string, kept Kept) []Stop {
 		}
 		outOfWALMode(t, live, dbPath)
 	} else {
-		beside = besideTheServer(t, dbPath)
+		putBack = onlyInTheLog(t, dbPath, lateForm)
 	}
 	opened := false
 	s := &steppedStore{Store: live, path: dbPath}
@@ -78,16 +78,13 @@ func StopsOf(t *testing.T, end string, kept Kept) []Stop {
 		}
 	}
 	s.onClosed = func() {
-		late := fmt.Sprintf("INSERT INTO forms (id, name) VALUES ('%s', 'late')", Had[2])
 		if !kept.Journal {
-			if _, err := beside.Exec(late); err != nil {
-				t.Fatal(err)
-			}
+			putBack()
 			return
 		}
 		dirstate.HalfWritten(t, dbPath)
 		if kept.Log {
-			dirstate.AddLog(t, dbPath, late)
+			dirstate.AddLog(t, dbPath, lateForm)
 		}
 	}
 	s.onOpen = func(n int) error {
@@ -133,37 +130,76 @@ func StopsOf(t *testing.T, end string, kept Kept) []Stop {
 	return stops
 }
 
-// besideTheServer has the data file open as a command does, until the test ends. It
-// is another connection and no other process, which takes long to start.
-func besideTheServer(t *testing.T, path string) *sql.DB {
+// lateForm is the write that is only in the log, or only in a file that needs its
+// journal.
+var lateForm = fmt.Sprintf("INSERT INTO forms (id, name) VALUES ('%s', 'late')", Had[2])
+
+// onlyInTheLog has a command do a write that stays in the log of the data file, and
+// returns what makes it so again after a restore has written the log into the file.
+// While a restore is under way nobody else can write, so nothing new gets into the
+// log; but only one that holds something shows whether it is kept and goes with its
+// own file. The command has the file open until the test ends. It is another
+// connection and no other process, which takes long to start.
+func onlyInTheLog(t *testing.T, path, do string) (putBack func()) {
 	t.Helper()
 	db, err := sql.Open("sqlite", path)
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { db.Close() })
-	if err := db.Ping(); err != nil {
+	db.SetMaxOpenConns(1)
+	var busy, inLog, moved int
+	if err := db.QueryRow("PRAGMA wal_checkpoint(TRUNCATE)").Scan(&busy, &inLog, &moved); err != nil || busy != 0 {
+		t.Fatalf("the log could not be emptied: busy %d, %v", busy, err)
+	}
+	content := map[string][]byte{path: nil, path + "-wal": nil}
+	if content[path], err = os.ReadFile(path); err != nil {
 		t.Fatal(err)
 	}
-	return db
+	if _, err := db.Exec(do); err != nil {
+		t.Fatal(err)
+	}
+	if content[path+"-wal"], err = os.ReadFile(path + "-wal"); err != nil || len(content[path+"-wal"]) == 0 {
+		t.Fatalf("the write is not in the log: %v", err)
+	}
+	return func() {
+		for name, was := range content { // in place: who has it open still does
+			if err := os.WriteFile(name, was, 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}
+		// What the connections share says that all of the log is in the file. With
+		// its beginning gone the next one to look reads the log anew.
+		shared, err := os.OpenFile(path+"-shm", os.O_WRONLY, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := shared.WriteAt(make([]byte, 136), 0); err != nil {
+			t.Fatal(err)
+		}
+		if err := shared.Close(); err != nil {
+			t.Fatal(err)
+		}
+	}
 }
 
 // leaveALog opens a file, writes to it and leaves its log beside it, as an opening
-// does that fails half way.
+// does that fails half way. Not through the store, which lets nobody write into a
+// file whose restore is not finished.
 func leaveALog(t *testing.T, path string) {
 	t.Helper()
-	s, err := store.Open(path)
+	db, err := sql.Open("sqlite", path)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := s.CreateForm(store.Form{ID: "half", Name: "half"}); err != nil {
+	if _, err := db.Exec("INSERT INTO forms (id, name) VALUES ('half', 'half')"); err != nil {
 		t.Fatal(err)
 	}
 	log, err := os.ReadFile(path + "-wal")
 	if err != nil || len(log) == 0 {
 		t.Fatalf("there is no log to leave: %v", err)
 	}
-	if err := s.Close(); err != nil {
+	if err := db.Close(); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(path+"-wal", log, 0o600); err != nil {

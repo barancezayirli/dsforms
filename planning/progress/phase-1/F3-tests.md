@@ -1,35 +1,36 @@
 # F3 · tests stage
 
-Two commits with `Tests: F3`; the second holds the cases of F3-decisions.md. No stub. "Rough build" is a quick build of the decisions in a throwaway copy: every test here is green on it.
+Three commits with `Tests: F3`; the third is for the review of 768616a. "Rough build" is a quick build of the decisions in a throwaway copy: every test here is green on it. Red and green are against 768616a.
 
 | Case | Test | Now |
 |---|---|---|
-| Every connection waits 30 s: first and second start, a rush, eight commands, a rush after a restore | rush_test.go `TestEveryConnectionWaitsHalfAMinuteForItsTurn`, internal/store/open_test.go `TestAFoundFileIsOpenedAsANewOneIs` | red |
-| A writer keeps its turn for 6 s: six kinds of post are stored once, answered as usual | `TestSlow_APostWaitsForAWriterThatTakesLong` | red |
-| Whichever query fails: a rule's count is the number of stored messages it decided, held and accepted | `TestARuleCountsTheMessagesItDecided` | red |
-| The rule is removed between the look and the store: stored all the same | `TestARuleThatIsGoneDoesNotLoseTheMessage` | green |
-| An agent is answered while another writes; one waiting write for each token; a withdrawn token 401; the last use is recorded later | `TestAnAgentDoesNotWaitForAWriter` | red |
-| A restore with a long read or a long write in the way gives up, says so, changes nothing; the post behind it is stored | `TestSlow_ARestoreGivesUpBeforeTheVisitorsDo` | red |
-| Six kinds of post sent during a restore are in the restored data or refused; the next ones are stored there | `TestAPostDuringARestoreIsKeptOrRefused` | red |
-| A write that began before the swap and gets its turn after it | internal/backup/restore_test.go `TestAWriteThatOutlivesARestoreIsNotSaidToBeStored` | red |
-| Whichever query fails, the turn never comes, or a part can't be stored: never "stored" | `TestAPostThatCannotBeStoredIsNeverAnsweredAsStored` | green |
-| Health check, 16 pages, a second start, commands that read: answered while another writes | `TestWhatOnlyReadsDoesNotWaitForAWriter` | green |
+| A1 turns in the order they came: a statement, one that gives a row back, a transaction | internal/store/queue_test.go `TestWritersHaveTheirTurnInTheOrderTheyCame` | stub |
+| A1 the limit counts once, for writes begun a quarter of it apart; who gives up leaves the queue | `TestSlow_AWriteWaitsOnlyOnceForItsTurn` | stub |
+| A1 refused, rolled back, panicked (seven ways), cancelled at each of three places: the next has its turn | `TestAWriteThatFailsGivesItsPlaceOn`, `TestAWriteThatIsCancelledGivesItsPlaceOn` | stub |
+| A1 readers do not wait behind five writes; pages, commands and a backup behind two posts | `TestReadersDoNotStandInTheQueue`, rush_test.go `TestWhatOnlyReadsDoesNotWaitForAWriter` | stub, green |
+| A1 300 at once, each with 15 times what they take one by one: none refused | `TestInARushNobodyIsRefused` | red |
+| A2, A3 the server, a running command and one that starts write at every step; the restore works, can't move, can't open | internal/backup/steps_test.go `TestAWriteBegunAtAnyStep`, `TestSlow_AWriteBegunAtAnyStepOfASlowRestore` | red |
+| A2 the same for one write in the middle | undo_test.go `TestARestoreThatWorksHoldsTheBackup`, `TestAWriteBeforeAnUndoneRestoreIsKept` | red, green |
+| A3 the upload is up to date before anything moves; one that can't be is rejected | `TestAnUploadIsBroughtUpToDateBeforeAnythingMoves`, upgrade_restore_test.go `TestAWrongFileChangesNothing` | red |
+| A3 after a kill at any step, writing works again | killed_outcome_test.go | green |
+| A2 a write whose file is gone or replaced is refused | queue_test.go `TestAWriteAfterTheFileIsGoneIsRefused` | stub |
+| A4 closing does not wait for a last use | lastuse_test.go `TestClosingDoesNotWaitForALastUse` | stub |
+| A5 a last use is when the agent asked; an older one never replaces a newer one | rush_test.go `TestSlow_AnAgentsLastUseIsWhenItAsked`, lastuse_test.go `TestAnOlderLastUseNeverReplacesANewerOne` | red, stub |
+| A7 | `TestIncrementRuleHits` is gone | |
 
-Seen red on a broken line in the copy: both green ones of the first commit, the rule that is gone (a missing rule refuses), a restore that waits 30 s, a write for each request (50 waited), a last use never recorded.
+The cases of the first two commits stand in rush_test.go and are green.
 
-## For the builder
+## What the builder has to meet
 
-- internal/store/open.go:29 says 5000. The restore's own wait stays 5 s: `holdOpen` (internal/backup/backup.go:291) can stay, and `flush` needs it on its connection, which must not go back to the pool with it.
-- `flush` ignores `busy` when every frame was written, so a restore goes on over a write that is not finished yet. That is the long write.
-- `Import` closes the pool, but a query that has its connection goes on, in the file that was set aside: 200 posts waiting, 200 answered as stored, none kept.
-- `writingStore` in restore_test.go embeds the store, so a method you add to `backup.Store` reaches it.
-- One restore runs at a time in a process, so in a full run the restore tests wait for each other.
-- An address with a `busy_timeout` of its own gets ours: the driver runs ours last.
+- `func (s *Store) waiting() int` (stub in internal/store/conn.go): the writes that have begun and don't have the turn yet, the first of the queue included.
+- A write's limit is the `busy_timeout` its connection was opened with, read after the hooks of the driver: the tests shorten it there. What the queue took is subtracted before SQLite waits, and the connection has its own limit again afterwards.
+- `VACUUM INTO`, a query that begins with a comment or a new line, and `WITH … SELECT` read: they don't stand in the queue.
+- Refused while a restore runs: exactly "A restore is running. Wait and try again."
+- `.rollback` also stays after a killed restore, and the start goes on over it. So "a restore is running" can't be asked of that file alone. The rough build holds a `flock` on the data's folder during a restore.
+- `backup.Store` gets a method that brings an upload up to date. The fakes embed `*store.Store`, so it reaches them, whatever its name.
+- The restore gives its turn back before `Reopen`, which may have to write.
+- A6 has no test: it is a rule for the compiler. A panic inside the SQLite driver has none either; one while a transaction or its rows are open has.
 
-## Looked for, and what was found
+## How sure the rush is
 
-- Nothing else gives up earlier: the server has no time limits, the store uses no request's context, the pool has no size. The health check has 2 s and asks the file for nothing that waits.
-- There is no restore by command, only on the Backups page. operations.md has a restore by hand, with the server stopped.
-- The upload is checked before the restore takes its turn. A message stored in that time is replaced like any from before the restore. No test covers it: see the report.
-- The lead's script with 30 s, 2 × 1,000 posts, busy machine: all stored, the slowest after 14.8 s.
-- The 23 tests on 1.3.0's (and 1.1.0's) data pass today and with 30 s.
+Without the queue it failed 30 of 30 times, but only 1 of 10 with `-race`, where the limit grows with the slower program. With the queue all were stored after about a third of the limit. So with `-race` it proves little; `TestWritersHaveTheirTurnInTheOrderTheyCame` turned red there and is the one to trust.

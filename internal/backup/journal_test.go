@@ -28,11 +28,8 @@ func TestAnUndoneRestoreLeavesNoJournalOfTheRestoredFile(t *testing.T) {
 	live, dbPath, upload := restoreFixture(t)
 	beside := startCommand(t, dbPath)
 	s := &steppedStore{Store: live, path: dbPath}
-	s.onClosed = func() {
-		if !beside.does(t, "write late") {
-			t.Fatal("the command could not write")
-		}
-	}
+	var begun []*late
+	s.onClosed = func() { begun = append(begun, beside.begins(t, "late")) }
 	s.onOpen = func(n int) error {
 		if n > 1 {
 			return nil
@@ -43,7 +40,7 @@ func TestAnUndoneRestoreLeavesNoJournalOfTheRestoredFile(t *testing.T) {
 	if err := Import(s, upload, dbPath); !errors.Is(err, ErrRolledBack) {
 		t.Fatalf("the restore ended with %v, want it undone", err)
 	}
-	holds(t, live, dbPath, []string{"f1", "late"})
+	holds(t, live, dbPath, append(done(t, begun), "f1"))
 }
 
 // TestADataFileThatNeedsItsJournal is GRD-AC10: the data file itself is not in WAL
@@ -131,13 +128,8 @@ func Stranded(t *testing.T, stays string) (dbPath, said string) {
 	if err := live.CreateSubmission(store.Submission{ID: Had[1], FormID: "f1", RawData: "{}"}); err != nil {
 		t.Fatal(err)
 	}
-	beside := besideTheServer(t, dbPath)
 	s := &steppedStore{Store: live, path: dbPath}
-	s.onClosed = func() { // so that the log holds something nothing else does
-		if _, err := beside.Exec("INSERT INTO forms (id, name) VALUES (?, ?)", Had[2], Had[2]); err != nil {
-			t.Fatal(err)
-		}
-	}
+	s.onClosed = onlyInTheLog(t, dbPath, lateForm) // so that the log holds something nothing else does
 	s.onOpen = func(int) error {
 		if stays == "-journal" {
 			dirstate.HalfWritten(t, dbPath)

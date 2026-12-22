@@ -398,7 +398,7 @@ func TestAPostThatCannotBeStoredIsNeverAnsweredAsStored(t *testing.T) {
 func TestWhatOnlyReadsDoesNotWaitForAWriter(t *testing.T) {
 	path := t.TempDir() + "/own.db"
 	r, s := routerWith(t, serverDeps{cfg: config.Config{DBPath: path}})
-	posts(t, s)
+	all := posts(t, s)
 	if err := s.CreateSubmission(store.Submission{ID: "read", FormID: "contact", RawData: `{"message":"kept"}`}); err != nil {
 		t.Fatal(err)
 	}
@@ -410,6 +410,17 @@ func TestWhatOnlyReadsDoesNotWaitForAWriter(t *testing.T) {
 	t.Setenv("DB_PATH", path)
 	t.Setenv("BACKUP_LOCAL_DIR", t.TempDir())
 	letGo := aWriter(t, path)
+	// Two posts wait too: what reads does not stand in the queue behind them.
+	before, waiters := s.DB().Stats().InUse, make(chan answer, 2)
+	for i, p := range all[:2] {
+		go func() { waiters <- p.send(newVisitor(t, r), i+1) }()
+	}
+	if err := support.Until("two posts to wait for their turn", func() (bool, string, error) {
+		n := s.DB().Stats().InUse - before
+		return n >= 2, fmt.Sprint(n, " wait"), nil
+	}); err != nil {
+		t.Fatal(err)
+	}
 
 	things := map[string]func() error{
 		"a start beside a running server": func() error {
@@ -466,6 +477,12 @@ func TestWhatOnlyReadsDoesNotWaitForAWriter(t *testing.T) {
 			slices.Sort(waiting)
 			letGo()
 			t.Fatalf("F3 after 20 seconds these still wait for another writer: %q", waiting)
+		}
+	}
+	letGo()
+	for range 2 {
+		if a := within(t, waiters, "a post after the writer let go"); !saysStored(a) {
+			t.Errorf("F3 a post that waited was answered %d", a.status)
 		}
 	}
 }
@@ -655,6 +672,56 @@ func TestAnAgentDoesNotWaitForAWriter(t *testing.T) {
 		return !left[0].LastUsedAt.IsZero(), "never used", nil
 	}); err != nil {
 		t.Errorf("F3 %v", err)
+	}
+}
+
+// TestSlow_AnAgentsLastUseIsWhenItAsked is F3: not when the write that records it had its
+// turn. Of the uses that wait together the last one counts.
+func TestSlow_AnAgentsLastUseIsWhenItAsked(t *testing.T) {
+	t.Parallel()
+	path := t.TempDir() + "/own.db"
+	r, s := routerWith(t, serverDeps{cfg: config.Config{DBPath: path, MCPEnabled: true, MCPTokenTTLDays: 90}})
+	person, err := s.GetUserByUsername("admin")
+	if err != nil {
+		t.Fatal(err)
+	}
+	token, _, err := s.CreateAPIToken(person.ID, "laptop", []string{"read"}, nil, time.Hour)
+	if err != nil {
+		t.Fatal(err)
+	}
+	letGo := aWriter(t, path)
+	second := func() time.Time { return time.Now().UTC().Truncate(time.Second) } // as exact as it is stored
+	var before, after time.Time
+	for range 2 {
+		before = second()
+		statuses := make(chan int, 1)
+		go func() {
+			status, _, err := support.Ask(through(r), site, token, "list_forms", nil)
+			if err != nil {
+				t.Error(err)
+			}
+			statuses <- status
+		}()
+		if status := within(t, statuses, "an agent's request, while another writes,"); status != http.StatusOK {
+			t.Fatalf("an agent's request was answered %d", status)
+		}
+		after = second()
+		time.Sleep(time.Until(after.Add(time.Second))) // so that each has a second of its own
+	}
+	letGo()
+	var got time.Time
+	if err := support.Until("the last use to be recorded", func() (bool, string, error) {
+		tokens, err := s.ListAPITokens(person.ID)
+		if err != nil || len(tokens) != 1 {
+			return false, "", fmt.Errorf("%d tokens, %w", len(tokens), err)
+		}
+		got = tokens[0].LastUsedAt
+		return !got.Before(before), got.String(), nil
+	}); err != nil {
+		t.Fatalf("F3 the agent asked last at %s: %v", before, err)
+	}
+	if got.After(after) {
+		t.Errorf("F3 the last use is %s, and the agent asked no later than %s", got, after)
 	}
 }
 
