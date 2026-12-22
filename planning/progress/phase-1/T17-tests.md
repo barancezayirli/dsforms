@@ -35,4 +35,5 @@ were green together on a rough build in a throwaway copy, and 36 breaks of it ea
 
 ## Decided since (lead)
 - A file's name is judged as typed text is; only the check for letters that are no word leaves it out, known by how it was sent.
+- The filter sees the name alone: never "(file not kept)", which all others see (`TestTheFilterNeverSeesTheWordsBehindAFilesName`, red on 0ebea7a).
 - The README has the line about `mode: "no-cors"`: the script can't read the answer, so it can't tell whether the message was taken.
