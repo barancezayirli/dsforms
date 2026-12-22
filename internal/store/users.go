@@ -190,6 +190,13 @@ func (s *Store) UpdatePassword(userID, newPassword string) error {
 	return nil
 }
 
+// ChangePassword stores a new password for a user CheckPassword returned, while
+// the password that was checked is still the stored one, and ends every session
+// of that user. It returns the user with the new password.
+func (s *Store) ChangePassword(u User, newPassword string) (User, error) {
+	return User{}, errors.New("todo")
+}
+
 // DeleteUser deletes a user. Fails if it's the last remaining user.
 func (s *Store) DeleteUser(id string) error {
 	tx, err := s.conn().Begin()

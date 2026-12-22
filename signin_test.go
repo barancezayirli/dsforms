@@ -78,6 +78,19 @@ func TestEverySignInTryDoesTheSameWork(t *testing.T) {
 			t.Errorf("F1-R3 %s: signed in is %v, want %v", try.name, got, want)
 		}
 	}
+
+	// F2-R1: the password page compares the old one, once, and makes the new one.
+	browser := newBrowser(t, site)
+	browser.post(t, "/admin/login", accepted, url.Values{"username": {"admin"}, "password": {matchesEveryHash}})
+	before := len(bcryptWork(t, work))
+	browser.post(t, "/admin/account/password", "/admin/account", url.Values{
+		"current_password": {matchesEveryHash}, "new_password": {"the next passphrase"}, "confirm_password": {"the next passphrase"}})
+	if got, want := bcryptWork(t, work)[before:], []string{"compare at 12", "generate at 12"}; !slices.Equal(got, want) {
+		t.Errorf("F2-R1 changing a password: the work was %q, want %q", got, want)
+	}
+	if !browser.signedIn(t) {
+		t.Error("F2-R1 the browser that changed the password is signed out")
+	}
 }
 
 // signedIn reports whether the browser is shown an admin page.

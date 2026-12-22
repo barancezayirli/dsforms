@@ -80,7 +80,13 @@ func trySignIn(t *testing.T, r http.Handler, username, password string) *httptes
 // sendSignIn sends the sign-in form with the fields it is given.
 func sendSignIn(t *testing.T, r http.Handler, form url.Values) *httptest.ResponseRecorder {
 	t.Helper()
-	req := httptest.NewRequest("POST", "/admin/login", strings.NewReader(form.Encode()))
+	return sendSignInTo(t, r, "/admin/login", form)
+}
+
+// sendSignInTo is sendSignIn to an address that says something too.
+func sendSignInTo(t *testing.T, r http.Handler, address string, form url.Values) *httptest.ResponseRecorder {
+	t.Helper()
+	req := httptest.NewRequest("POST", address, strings.NewReader(form.Encode()))
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	w := httptest.NewRecorder()
 	r.ServeHTTP(w, req)
@@ -213,7 +219,8 @@ func TestTooManyWrongTries(t *testing.T) {
 
 // steps is a store where something happens right after one of its calls
 // succeeds: what another browser, or a command, does between two steps of a
-// request. checked is for each time a password was right, in order.
+// request. checked is for each time a password was right, in order, and changed
+// for when a new one was stored; what has happened is no longer there.
 type steps struct {
 	*store.Store
 	checked []func()
@@ -230,12 +237,14 @@ func (s *steps) CheckPassword(username, password string) (store.User, error) {
 	return u, err
 }
 
-func (s *steps) UpdatePassword(userID, newPassword string) error {
-	err := s.Store.UpdatePassword(userID, newPassword)
+func (s *steps) ChangePassword(u store.User, newPassword string) (store.User, error) {
+	changed, err := s.Store.ChangePassword(u, newPassword)
 	if err == nil && s.changed != nil {
-		s.changed()
+		next := s.changed
+		s.changed = nil
+		next()
 	}
-	return err
+	return changed, err
 }
 
 // exec runs one statement a test needs, straight on the database.
@@ -454,20 +463,72 @@ func TestATroubleWithTheDatabaseIsNoWrongTry(t *testing.T) {
 		})
 	}
 
-	t.Run("F2-R2 wrong tries before a check that failed still count", func(t *testing.T) {
+	for _, tc := range troubles {
+		t.Run("F2-R2 wrong tries still count after it: "+tc.name, func(t *testing.T) {
+			t.Parallel()
+			s, r := setupAuth(t)
+			for range 4 {
+				trySignIn(t, r, "admin", "wrong")
+			}
+			exec(t, s, tc.breaks)
+			if w := trySignIn(t, r, "admin", "admin"); w.Code != http.StatusInternalServerError {
+				t.Errorf("while the database fails: %d, want 500", w.Code)
+			}
+			exec(t, s, tc.mends)
+			trySignIn(t, r, "admin", "wrong")
+			if w := trySignIn(t, r, "admin", "admin"); w.Code != http.StatusTooManyRequests {
+				t.Errorf("after the fifth wrong try: %d, want 429", w.Code)
+			}
+		})
+	}
+}
+
+// TestASignInThatWasSentSaysOnlyWhatItFound is F2-R3: what the address says is
+// for the page a redirect leads to. The answer to the form is about the form.
+func TestASignInThatWasSentSaysOnlyWhatItFound(t *testing.T) {
+	t.Parallel()
+	const address = "/admin/login?error=1&logout=incomplete&password=changed"
+	const locked = "Too many failed attempts. Try again in 15 minutes."
+	messages := []string{locked, somethingWentWrong, "Invalid username or password.",
+		"The session could not be ended on the server.", "Your password was changed."}
+	form := url.Values{"username": {"admin"}, "password": {"admin"}, "next": {"/admin/tokens"}}
+	only := func(t *testing.T, w *httptest.ResponseRecorder, status int, says string) {
+		t.Helper()
+		if w.Code != status {
+			t.Errorf("the answer is %d, want %d", w.Code, status)
+		}
+		page := shownText(w.Body.String())
+		for _, message := range messages {
+			if got := strings.Contains(page, message); got != (message == says) {
+				t.Errorf("the page says %q: %v", message, got)
+			}
+		}
+		if next, _ := typedIn(w.Body.String(), "next"); next != "/admin/tokens" {
+			t.Errorf("the page carries %q along, want /admin/tokens", next)
+		}
+	}
+	for _, tc := range troubles {
+		t.Run("F2-R3 "+tc.name, func(t *testing.T) {
+			t.Parallel()
+			s, r := setupAuth(t)
+			exec(t, s, tc.breaks)
+			only(t, sendSignInTo(t, r, address, form), http.StatusInternalServerError, somethingWentWrong)
+		})
+	}
+	t.Run("F2-R3 too many wrong tries", func(t *testing.T) {
 		t.Parallel()
-		s, r := setupAuth(t)
-		for range 4 {
+		_, r := setupAuth(t)
+		for range 5 {
 			trySignIn(t, r, "admin", "wrong")
 		}
-		exec(t, s, troubles[0].breaks)
-		if w := trySignIn(t, r, "admin", "admin"); w.Code != http.StatusInternalServerError {
-			t.Errorf("while the database fails: %d, want 500", w.Code)
-		}
-		exec(t, s, troubles[0].mends)
-		trySignIn(t, r, "admin", "wrong")
-		if w := trySignIn(t, r, "admin", "admin"); w.Code != http.StatusTooManyRequests {
-			t.Errorf("after the fifth wrong try: %d, want 429", w.Code)
+		only(t, sendSignInTo(t, r, address, form), http.StatusTooManyRequests, locked)
+	})
+	t.Run("F2-R3 a wrong password", func(t *testing.T) {
+		t.Parallel()
+		_, r := setupAuth(t)
+		w := sendSignInTo(t, r, address, url.Values{"username": {"admin"}, "password": {"wrong"}})
+		if got := w.Header().Get("Location"); w.Code != http.StatusFound || got != "/admin/login?error=1" {
+			t.Errorf("the answer is %d to %q, want 302 to /admin/login?error=1", w.Code, got)
 		}
 	})
 }

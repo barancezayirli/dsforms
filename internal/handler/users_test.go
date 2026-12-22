@@ -2,6 +2,7 @@ package handler
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
 	"html/template"
 	"log"
@@ -380,31 +381,143 @@ func TestTheBrowserThatChangedThePasswordStaysSignedIn(t *testing.T) {
 	}
 }
 
-// TestAPasswordPageThatCannotEndTheSessionsKeepsTheOldPassword is F1-R2: a
-// change that could not be stored is an error on the page, and nothing changed.
-// One that was stored is never shown as an error: see the test after this one.
-func TestAPasswordPageThatCannotEndTheSessionsKeepsTheOldPassword(t *testing.T) {
+// notChanged is what the password page says when the database failed and the old
+// password is still the one.
+const notChanged = "Something went wrong and your password was not changed."
+
+// TestAPasswordPageThatCannotStoreThePasswordKeepsTheOldOne is F1-R2 and F2-R2:
+// a change that could not be stored is an error on the page, and nothing
+// changed. One that was stored is never shown as an error: see
+// TestAChangedPasswordWithNoNewSessionLeadsToSigningIn.
+func TestAPasswordPageThatCannotStoreThePasswordKeepsTheOldOne(t *testing.T) {
+	// Not parallel: it swaps the global log output.
+	for name, refuse := range map[string]string{
+		"the password is refused":        "CREATE TRIGGER refuse BEFORE UPDATE ON users BEGIN SELECT RAISE(ABORT, 'no room'); END",
+		"ending the sessions is refused": "CREATE TRIGGER refuse BEFORE DELETE ON sessions BEGIN SELECT RAISE(ABORT, 'no room'); END",
+	} {
+		t.Run("F2-R2 "+name, func(t *testing.T) {
+			s, r := setupUsers(t)
+			asked := loginCookie(t, s)
+			exec(t, s, refuse)
+			var logged bytes.Buffer
+			log.SetOutput(&logged)
+			t.Cleanup(func() { log.SetOutput(os.Stderr) })
+			form := url.Values{"current_password": {"admin"}, "new_password": {"newpassphrase"}, "confirm_password": {"newpassphrase"}}
+
+			w := doAdminRequestAs(t, asked, r, "POST", "/admin/account/password", form.Encode())
+
+			if w.Code != http.StatusInternalServerError {
+				t.Errorf("status = %d, want 500", w.Code)
+			}
+			// The name is on the account page, and on no bare error.
+			if page := w.Body.String(); !strings.Contains(page, notChanged) || !strings.Contains(page, `<span class="username">admin</span>`) {
+				t.Errorf("F2-R2 the answer is %q, want the account page with %q", page, notChanged)
+			}
+			if !strings.Contains(logged.String(), "no room") || strings.Contains(logged.String(), "newpassphrase") {
+				t.Errorf("F2-R2 the log has not the reason alone:\n%s", logged.String())
+			}
+			if _, err := s.CheckPassword("admin", "admin"); err != nil {
+				t.Errorf("F1-R2 the old password no longer works: %v", err)
+			}
+			if _, err := s.CheckPassword("admin", "newpassphrase"); err == nil {
+				t.Error("F1-R2 the new password works, and the page said it failed")
+			}
+			if _, err := s.GetSession(asked.Value); err != nil || signedIn(w) {
+				t.Errorf("F1-R2 the browser is no longer signed in as it was: %v", err)
+			}
+		})
+	}
+}
+
+// TestAPasswordChangedMeanwhileIsNotTheCurrentOne is F2-R1: the current password
+// was right when it was checked, and by the time the new one is to be stored it
+// is not the stored one. The page says what it says for a wrong one, and what
+// the other change left stands, with the session opened since.
+func TestAPasswordChangedMeanwhileIsNotTheCurrentOne(t *testing.T) {
 	t.Parallel()
-	s, r := setupUsers(t)
-	asked := loginCookie(t, s)
-	if _, err := s.DB().Exec("CREATE TRIGGER refuse BEFORE DELETE ON sessions BEGIN SELECT RAISE(ABORT, 'refused'); END"); err != nil {
-		t.Fatal(err)
+	const mine, second, third = "newpassphrase", "the second passphrase", "the third passphrase"
+	change := func(t *testing.T, s *store.Store, id, password string) {
+		t.Helper()
+		if err := s.UpdatePassword(id, password); err != nil {
+			t.Fatal(err)
+		}
 	}
-	form := url.Values{"current_password": {"admin"}, "new_password": {"newpassphrase"}, "confirm_password": {"newpassphrase"}}
+	for _, tc := range []struct {
+		name   string
+		happen func(t *testing.T, s *store.Store, id string)
+		works  string
+	}{
+		{"changed", func(t *testing.T, s *store.Store, id string) { change(t, s, id, second) }, second},
+		{"changed twice", func(t *testing.T, s *store.Store, id string) {
+			change(t, s, id, second)
+			change(t, s, id, third)
+		}, third},
+		{"the person is deleted", func(t *testing.T, s *store.Store, id string) {
+			t.Helper()
+			if err := s.DeleteUser(id); err != nil {
+				t.Fatal(err)
+			}
+		}, ""},
+	} {
+		t.Run("F2-R1 "+tc.name, func(t *testing.T) {
+			t.Parallel()
+			between := &steps{}
+			s, r := setupUsersWith(t, func(s *store.Store) UsersStore {
+				between.Store = s
+				return between
+			})
+			if err := s.CreateUser("ada", "somebody else's one"); err != nil { // The last person can't be deleted.
+				t.Fatal(err)
+			}
+			asked := loginCookie(t, s)
+			admin, err := s.GetUserByUsername("admin")
+			if err != nil {
+				t.Fatal(err)
+			}
+			since, open := "", 0
+			between.checked = []func(){func() {
+				tc.happen(t, s, admin.ID)
+				if tc.works == "" {
+					return
+				}
+				u, err := s.CheckPassword("admin", tc.works)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if since, err = s.CreateSession(u, time.Hour); err != nil {
+					t.Fatal(err)
+				}
+				open = 1
+			}}
+			form := url.Values{"current_password": {"admin"}, "new_password": {mine}, "confirm_password": {mine}}
 
-	w := doAdminRequestAs(t, asked, r, "POST", "/admin/account/password", form.Encode())
+			w := doAdminRequestAs(t, asked, r, "POST", "/admin/account/password", form.Encode())
 
-	if w.Code != http.StatusInternalServerError {
-		t.Errorf("status = %d, want 500", w.Code)
-	}
-	if _, err := s.CheckPassword("admin", "admin"); err != nil {
-		t.Errorf("F1-R2 the old password no longer works: %v", err)
-	}
-	if _, err := s.CheckPassword("admin", "newpassphrase"); err == nil {
-		t.Error("F1-R2 the new password works, and the page said it failed")
-	}
-	if _, err := s.GetSession(asked.Value); err != nil {
-		t.Errorf("F1-R2 the browser is no longer signed in: %v", err)
+			if len(between.checked) != 0 {
+				t.Fatal("the password was not checked, so nothing happened after it")
+			}
+			if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), "Current password is incorrect.") {
+				t.Errorf("the answer is %d to %q: %q, want the page with \"Current password is incorrect.\"", w.Code, w.Header().Get("Location"), w.Body.String())
+			}
+			if _, message := flashOf(t, w); message != "" || signedIn(w) {
+				t.Errorf("the browser is given a session: %v, and a notice: %q", signedIn(w), message)
+			}
+			if _, err := s.CheckPassword("admin", mine); !errors.Is(err, store.ErrWrongPassword) {
+				t.Errorf("the refused password signs in: %v", err)
+			}
+			if n := countSessions(t, s); n != open {
+				t.Errorf("%d sessions are stored, want %d", n, open)
+			}
+			if tc.works == "" {
+				return
+			}
+			if _, err := s.CheckPassword("admin", tc.works); err != nil {
+				t.Errorf("the password of the other change does not sign in: %v", err)
+			}
+			if _, err := s.GetSession(since); err != nil {
+				t.Errorf("the session opened with it was ended: %v", err)
+			}
+		})
 	}
 }
 
@@ -443,9 +556,6 @@ func TestAChangedPasswordWithNoNewSessionLeadsToSigningIn(t *testing.T) {
 		{name: "F2-R1 changed once more right after", works: theirs, happens: func(t *testing.T, s *store.Store, between *steps) {
 			between.changed = func() { again(t, s) }
 		}},
-		{name: "F2-R1 changed once more before the new session", works: theirs, happens: func(t *testing.T, s *store.Store, between *steps) {
-			between.changed = func() { between.checked = []func(){func() { again(t, s) }} }
-		}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -460,6 +570,9 @@ func TestAChangedPasswordWithNoNewSessionLeadsToSigningIn(t *testing.T) {
 
 			w := doAdminRequestAs(t, asked, r, "POST", "/admin/account/password", form.Encode())
 
+			if between.changed != nil {
+				t.Fatal("no password was stored for the one that was checked, so nothing happened after it")
+			}
 			if tc.mends != "" {
 				exec(t, s, tc.mends)
 			}
@@ -513,7 +626,10 @@ func TestAPasswordPageThatCannotCheckThePasswordSaysSo(t *testing.T) {
 
 	w := doAdminRequestAs(t, asked, r, "POST", "/admin/account/password", form.Encode())
 
-	if page := w.Body.String(); !strings.Contains(page, "Something went wrong") || strings.Contains(page, "incorrect") {
+	if w.Code != http.StatusInternalServerError {
+		t.Errorf("F2-R2 status = %d, want 500", w.Code)
+	}
+	if page := w.Body.String(); !strings.Contains(page, notChanged) || strings.Contains(page, "incorrect") {
 		t.Errorf("F1-R2 the page says %q, want that something went wrong and nothing about the password typed", page)
 	}
 	if !strings.Contains(logged.String(), "database is closed") {

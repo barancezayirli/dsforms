@@ -199,9 +199,43 @@ func TestUpdatePassword(t *testing.T) {
 	}
 }
 
-// TestANewPasswordEndsEverySessionOfThatPerson is F1-R2.
+// TestAPasswordChangedOnThePageIsNoLongerTheDefault is F2-R1: what is stored
+// and what is returned say so alike.
+func TestAPasswordChangedOnThePageIsNoLongerTheDefault(t *testing.T) {
+	t.Parallel()
+	s := mustNew(t)
+	changed, err := s.ChangePassword(mustCheck(t, s, "admin", "admin"), "newpassphrase")
+	if err != nil {
+		t.Fatalf("F2-R1 the password is not changed: %v", err)
+	}
+	if stored := mustCheck(t, s, "admin", "newpassphrase"); stored.IsDefaultPassword || changed.IsDefaultPassword {
+		t.Errorf("F2-R1 it is still marked as the default: stored %v, returned %v", stored.IsDefaultPassword, changed.IsDefaultPassword)
+	}
+}
+
+// passwordChanges are the two ways a password is changed: by command, whatever
+// the stored one is, and on the page, for the one that was checked.
+var passwordChanges = map[string]func(s *Store, u User, password string) error{
+	"by command": func(s *Store, u User, password string) error { return s.UpdatePassword(u.ID, password) },
+	"on the page": func(s *Store, u User, password string) error {
+		_, err := s.ChangePassword(u, password)
+		return err
+	},
+}
+
+// TestANewPasswordEndsEverySessionOfThatPerson is F1-R2, for both ways.
 func TestANewPasswordEndsEverySessionOfThatPerson(t *testing.T) {
 	t.Parallel()
+	for name, change := range passwordChanges {
+		t.Run("F1-R2 "+name, func(t *testing.T) {
+			t.Parallel()
+			newPasswordEndsSessions(t, change)
+		})
+	}
+}
+
+func newPasswordEndsSessions(t *testing.T, change func(s *Store, u User, password string) error) {
+	t.Helper()
 	s := mustNew(t)
 	if err := s.CreateUser("alice", "longenoughpassphrase"); err != nil {
 		t.Fatal(err)
@@ -216,7 +250,7 @@ func TestANewPasswordEndsEverySessionOfThatPerson(t *testing.T) {
 	client := newClient(t, s)
 	app := issue(t, s, client, admin.ID)
 
-	if err := s.UpdatePassword(admin.ID, "newpassphrase"); err != nil {
+	if err := change(s, admin, "newpassphrase"); err != nil {
 		t.Fatal(err)
 	}
 
@@ -236,24 +270,36 @@ func TestANewPasswordEndsEverySessionOfThatPerson(t *testing.T) {
 }
 
 // TestAPasswordThatCannotBeStoredChangesNothing is F1-R2: the password, the
-// mark of a default password and the sessions change together or not at all.
+// mark of a default password and the sessions change together or not at all,
+// for both ways.
 func TestAPasswordThatCannotBeStoredChangesNothing(t *testing.T) {
 	t.Parallel()
+	for way, change := range passwordChanges {
+		t.Run("F1-R2 "+way, func(t *testing.T) {
+			t.Parallel()
+			refusedPasswordChangesNothing(t, change)
+		})
+	}
+}
+
+func refusedPasswordChangesNothing(t *testing.T, change func(s *Store, u User, password string) error) {
+	t.Helper()
 	for _, tc := range []struct {
 		name     string
 		refuse   string // a trigger that makes the database refuse one write
 		user     string // empty is the admin
 		password string
+		reason   string // in the error
 	}{
-		{name: "too short", password: "elevenchars"},
-		{name: "longer than bcrypt takes", password: strings.Repeat("a", 73)},
+		{name: "too short", password: "elevenchars", reason: "at least 12 characters"},
+		{name: "longer than bcrypt takes", password: strings.Repeat("a", 73), reason: "72 bytes"},
 		{name: "a person who does not exist", user: "nobody", password: "newpassphrase"},
-		{name: "the password is refused", password: "newpassphrase",
+		{name: "the password is refused", password: "newpassphrase", reason: "refused",
 			refuse: "CREATE TRIGGER refuse BEFORE UPDATE ON users BEGIN SELECT RAISE(ABORT, 'refused'); END"},
-		{name: "ending the sessions is refused", password: "newpassphrase",
+		{name: "ending the sessions is refused", password: "newpassphrase", reason: "refused",
 			refuse: "CREATE TRIGGER refuse BEFORE DELETE ON sessions BEGIN SELECT RAISE(ABORT, 'refused'); END"},
 	} {
-		t.Run("F1-R2 "+tc.name, func(t *testing.T) {
+		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			s := mustNew(t)
 			admin, _ := s.GetUserByUsername("admin")
@@ -263,13 +309,17 @@ func TestAPasswordThatCannotBeStoredChangesNothing(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			id := tc.user
-			if id == "" {
-				id = admin.ID
+			u := admin
+			if tc.user != "" {
+				u.ID = tc.user
 			}
 
-			if err := s.UpdatePassword(id, tc.password); err == nil {
-				t.Error("UpdatePassword reported success")
+			err := change(s, u, tc.password)
+			if err == nil || !strings.Contains(err.Error(), tc.reason) {
+				t.Errorf("the answer is %v, want an error with %q", err, tc.reason)
+			}
+			if tc.reason != "" && errors.Is(err, ErrWrongPassword) {
+				t.Errorf("the answer is a wrong password: %v", err)
 			}
 
 			after, err := s.GetUserByUsername("admin")
