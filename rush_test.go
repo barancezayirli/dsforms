@@ -75,6 +75,7 @@ func TestEveryConnectionWaitsHalfAMinuteForItsTurn(t *testing.T) {
 	})
 	rush := func() {
 		t.Helper()
+		s.DB().SetMaxIdleConns(0) // none is kept, so each of these is new
 		var all []*sql.Conn
 		for range 5 {
 			conn, err := s.DB().Conn(t.Context())

@@ -97,7 +97,7 @@ func (m made) fill(s *store.Store, from int) error {
 	if err := s.CreateForm(store.Form{ID: m.word, Name: m.word}); from == 0 && err != nil {
 		return err
 	}
-	_, err := s.DB().Exec(`WITH RECURSIVE n(i) AS (SELECT ?2 + 1 UNION ALL SELECT i + 1 FROM n WHERE i < ?3)
+	_, err := s.DB().Exec(`WITH RECURSIVE n(i) AS (SELECT ?2 + 1 WHERE ?2 < ?3 UNION ALL SELECT i + 1 FROM n WHERE i < ?3)
 		INSERT INTO submissions (rowid, id, form_id, data)
 		SELECT 3 * i, ?1 || i, ?1, '{"message":"' || ?1 || ' ' || hex(randomblob(400)) || '"}' FROM n`, m.word, from, m.messages)
 	return err

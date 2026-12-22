@@ -61,6 +61,20 @@ func TestABackupOfEveryKindIsRestored(t *testing.T) {
 		{name: "no search index", then: func(t *testing.T, path string) {
 			change(t, path, "DROP TRIGGER submissions_fts_ai", "DROP TRIGGER submissions_fts_ad", "DROP TRIGGER submissions_fts_au", "DROP TABLE submissions_fts")
 		}},
+		{name: "views that can be written to", then: func(t *testing.T, path string) {
+			change(t, path, "CREATE VIEW first AS SELECT id FROM forms", `CREATE VIEW "a ""second""" AS SELECT id FROM first`,
+				`CREATE TRIGGER into_second INSTEAD OF INSERT ON "a ""second""" BEGIN DELETE FROM forms; END`,
+				"CREATE TRIGGER into_first INSTEAD OF INSERT ON first BEGIN DELETE FROM forms; END")
+		}},
+		{name: "more columns and tables than ours, and rules of a stranger", then: func(t *testing.T, path string) {
+			change(t, path, "CREATE TABLE theirs (a CHECK (a > 0))", "ALTER TABLE users ADD COLUMN theirs",
+				"ALTER TABLE forms ADD COLUMN theirs TEXT NOT NULL DEFAULT 'x' CHECK (theirs <> '')",
+				"ALTER TABLE submissions ADD COLUMN theirs INTEGER NOT NULL DEFAULT 1 CHECK (length(id) < 1000)")
+		}},
+		{name: "names in capitals", then: func(t *testing.T, path string) { // all the same to SQLite
+			change(t, path, "ALTER TABLE users RENAME TO x", "ALTER TABLE x RENAME TO USERS",
+				"ALTER TABLE forms RENAME COLUMN name TO x", "ALTER TABLE forms RENAME COLUMN x TO NAME")
+		}},
 	} {
 		t.Run("F6 "+tc.name, func(t *testing.T) {
 			t.Parallel()

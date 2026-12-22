@@ -543,7 +543,7 @@ func TestARestoreAcceptsADatabaseFromBeforeTheseTablesExisted(t *testing.T) {
 	if _, err := db.Exec(`
 		CREATE TABLE users (
 			id TEXT PRIMARY KEY, username TEXT NOT NULL UNIQUE,
-			password_hash TEXT NOT NULL DEFAULT '',
+			password TEXT NOT NULL, is_default_password INTEGER NOT NULL DEFAULT 1,
 			created_at DATETIME NOT NULL DEFAULT (datetime('now'))
 		);
 		CREATE TABLE forms (
@@ -557,7 +557,7 @@ func TestARestoreAcceptsADatabaseFromBeforeTheseTablesExisted(t *testing.T) {
 			read INTEGER NOT NULL DEFAULT 0,
 			created_at DATETIME NOT NULL DEFAULT (datetime('now'))
 		);
-		INSERT INTO users (id, username) VALUES ('u1', 'admin');
+		INSERT INTO users (id, username, password) VALUES ('u1', 'admin', 'x');
 		INSERT INTO forms (id, name) VALUES ('f1', 'Contact');
 		INSERT INTO submissions (id, form_id, data) VALUES ('s1', 'f1', '{"message":"old"}');
 	`); err != nil {

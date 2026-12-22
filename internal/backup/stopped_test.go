@@ -176,8 +176,13 @@ func TestARestoreWithNoRoomForIt(t *testing.T) {
 		}
 		return true
 	}
-	if !works(enough) || works(refused) {
+	if works(refused) {
 		t.Fatal("the room makes no difference, so this tests nothing")
+	}
+	for !works(enough) { // what a restore needs beside the upload is its own business
+		if refused, enough = enough, 2*enough; enough > 64<<20 {
+			t.Fatalf("F6 room for %d bytes is not enough", refused)
+		}
 	}
 	for enough-refused > 512 && !t.Failed() {
 		if half := (refused + enough) / 2; works(half) {

@@ -28,3 +28,10 @@ Nothing in the store needs a stub.
 Steps, moves and undoing: internal/backup asking, blocked, contracts (one test moved), journal, killed, killed_outcome, leftover, steps, undo; store open_undone_test.go,
 `TestReopen*`, `TestARestoreBetweenOpeningAndReading`; root restore_undone_test.go, the steps in visitor_restore_test.go, the last three of rush_test.go.
 Given up with decision 5: a write into a data file that its owner moved away or replaced under the running server is not refused any more (`TestAWriteAfterTheFileIsGoneIsRefused`).
+
+## Added after the review (F6-findings.md)
+- G1 root `TestWhoReadsDuringARestoreNeedsNoNewConnection`: 16 stay open after a rush, before, during and after a restore, and no more than 16.
+- G2 a case of `TestABackupOfEveryKindIsRestored`, beside two that stay allowed: more columns and a stranger's CHECK, names in capitals.
+- G4 `TestAnUploadWithoutAColumnOfOurs`, `TestAnUploadThatNobodyCouldUse`. A restore for each column took over a minute with -race, so one upload lacks all, and the reason names each as "users.id" and no other. A computed column counts as none (`pragma_table_info` leaves it out).
+- For the build: the empty database may not lie beside the data file (`TestARestoreThatIsKilled`), and no room for it is `ErrNotAttempted`.
+- G3 `Left` and `LookOnDisk` are asked by no test now.

@@ -19,23 +19,20 @@ import (
 func TestLookSaysWhatStandsBesideAName(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
-		name                   string
-		full, empty            []string // by what they add to the data file's name
-		logs, parkedLogs, left []string
-		parked                 string
+		name             string
+		full, empty      []string // by what they add to the data file's name
+		logs, parkedLogs []string
+		parked           string
 	}{
 		{name: "nothing"},
 		{name: "the file alone", full: []string{""}},
 		{name: "every file, twice", full: []string{"", "-wal", "-shm", "-journal", ".rollback", ".rollback-wal", ".rollback-shm", ".rollback-journal"},
-			logs: []string{"-journal", "-wal"}, parked: ".rollback", parkedLogs: []string{".rollback-journal", ".rollback-wal"},
-			left: []string{".rollback", ".rollback-journal", ".rollback-wal", ".rollback-shm"}},
-		// One that holds nothing is no reason to stop, and still in a restore's way.
-		{name: "logs with nothing in them", empty: []string{"-wal", "-journal", ".rollback-wal", ".rollback-journal"},
-			left: []string{".rollback-journal", ".rollback-wal"}},
-		{name: "a parked file with nothing in it", empty: []string{".rollback"}, parked: ".rollback", left: []string{".rollback"}},
-		{name: "folders", full: []string{"-wal/", ".rollback/", ".rollback-wal/"}, parked: ".rollback", left: []string{".rollback", ".rollback-wal"}},
+			logs: []string{"-journal", "-wal"}, parked: ".rollback", parkedLogs: []string{".rollback-journal", ".rollback-wal"}},
+		{name: "logs with nothing in them", empty: []string{"-wal", "-journal", ".rollback-wal", ".rollback-journal"}},
+		{name: "a parked file with nothing in it", empty: []string{".rollback"}, parked: ".rollback"},
+		{name: "folders", full: []string{"-wal/", ".rollback/", ".rollback-wal/"}, parked: ".rollback"},
 		{name: "logs that are links", full: []string{"-wal@", ".rollback-wal@"}, logs: []string{"-wal"},
-			parkedLogs: []string{".rollback-wal"}, left: []string{".rollback-wal"}},
+			parkedLogs: []string{".rollback-wal"}},
 		{name: "the files of another database", full: []string{"2", "2-wal", "2.rollback", ".rollback2", "-wal2", ".rollback-wal2"}},
 	} {
 		t.Run("GRD-AC10 "+tc.name, func(t *testing.T) {
@@ -59,17 +56,31 @@ func TestLookSaysWhatStandsBesideAName(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			got, err := LookOnDisk(db)
+			got, err := onDisk(db)
 			if err != nil {
 				t.Fatal(err)
 			}
 			parked := strings.Join(add(db, slices.DeleteFunc([]string{tc.parked}, func(s string) bool { return s == "" })), "")
 			if got.Name != db || got.Parked != parked || !slices.Equal(got.Logs, add(db, tc.logs)) ||
-				!slices.Equal(got.ParkedLogs, add(db, tc.parkedLogs)) || !slices.Equal(got.Left, add(db, tc.left)) {
+				!slices.Equal(got.ParkedLogs, add(db, tc.parkedLogs)) {
 				t.Errorf("it finds %+v", got)
 			}
 		})
 	}
+}
+
+// onDisk is Look at the files that are there.
+func onDisk(name string) (Standing, error) {
+	or := func(look func(string) (fs.FileInfo, error)) func(string) (fs.FileInfo, error) {
+		return func(path string) (fs.FileInfo, error) {
+			info, err := look(path)
+			if errors.Is(err, fs.ErrNotExist) {
+				return nil, nil
+			}
+			return info, err
+		}
+	}
+	return Look(name, or(os.Lstat), or(os.Stat))
 }
 
 // add puts each of parts after name.
@@ -98,7 +109,7 @@ func TestLookGivesTheLastChangeOfALog(t *testing.T) {
 				t.Fatal(err)
 			}
 		}
-		if got, err := LookOnDisk(db); err != nil || !got.Changed.Equal(late) {
+		if got, err := onDisk(db); err != nil || !got.Changed.Equal(late) {
 			t.Errorf("GRD-AC9 with %s changed last it says %v, %v; want %v", last, got.Changed, err, late)
 		}
 	}
@@ -113,7 +124,7 @@ func TestALookThatFailsIsNotNothing(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, bad := range []string{Journal, Log, Aside, Aside + Journal, Aside + Log, Aside + Shared} {
+	for _, bad := range []string{Journal, Log, Aside, Aside + Journal, Aside + Log} {
 		looks := func(path string) (fs.FileInfo, error) {
 			if path == db+bad {
 				return nil, fs.ErrPermission

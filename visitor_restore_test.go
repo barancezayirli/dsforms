@@ -1,6 +1,8 @@
 package main
 
 import (
+	"database/sql"
+	"errors"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -215,5 +217,70 @@ func TestARestoreThatHasNoTurn(t *testing.T) {
 		if !slices.Contains([]string{"own.db", "own.db-wal", "own.db-shm"}, e.Name()) {
 			t.Errorf("F6 a restore that had no turn left %s", e.Name())
 		}
+	}
+}
+
+// TestWhoReadsDuringARestoreNeedsNoNewConnection is F6. SQLite looks at the log as it
+// opens a connection, and on a slow disk that waits for seconds behind the copy. So
+// after a rush the server keeps 16 connections, whatever a restore does, and no more:
+// each has memory of its own.
+func TestWhoReadsDuringARestoreNeedsNoNewConnection(t *testing.T) {
+	t.Parallel()
+	path, q := watchedFile(t, 0)
+	r, s := routerWith(t, serverDeps{cfg: config.Config{DBPath: path}})
+	v, content := admin(t, r), backupOf(t, s)
+	letGo := aWriter(t, path) // the restore waits for its turn, and is not over before we are
+
+	read := func(readers int) {
+		t.Helper()
+		var all []*sql.Conn
+		for range readers {
+			conn, err := s.DB().Conn(t.Context())
+			if err != nil {
+				t.Fatal(err)
+			}
+			all = append(all, conn)
+		}
+		for _, conn := range all {
+			if err := errors.Join(conn.QueryRowContext(t.Context(), "SELECT count(*) FROM forms").Scan(new(int)), conn.Close()); err != nil {
+				t.Error(err)
+			}
+		}
+	}
+	opened := func() int {
+		q.mu.Lock()
+		defer q.mu.Unlock()
+		return q.n
+	}
+	read(16)
+	rush := opened()
+	none := func(when string) {
+		t.Helper()
+		if now := opened(); now != rush {
+			t.Errorf("F6 %s %d connections were opened, want none", when, now-rush)
+		}
+	}
+	read(16)
+	none("for 16 readers after a rush")
+
+	ended := make(chan answer, 1)
+	go func() { ended <- v.restore(content) }()
+	for deadline := time.Now().Add(20 * time.Second); s.DB().Stats().InUse != 1; time.Sleep(time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatalf("F6 after 20 seconds the restore does not wait for its turn: %+v", s.DB().Stats())
+		}
+	}
+	read(15) // the 16th is the restore's
+	none("for 15 readers during a restore")
+	letGo()
+	if a := <-ended; a.to != "/admin/login" {
+		t.Fatalf("F6 the restore is answered %d, to %q", a.status, a.to)
+	}
+	read(16)
+	none("for 16 readers after a restore")
+
+	read(40)
+	if kept := s.DB().Stats().Idle; kept != 16 {
+		t.Errorf("F6 after a rush of 40 the server keeps %d connections, want 16", kept)
 	}
 }
