@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -36,8 +37,8 @@ type Stop struct {
 // so one file read with the other's log shows.
 var Had, InBackup = []string{"f1", "had", "late"}, []string{"backed-up", "f2"}
 
-// StopsOf runs one restore to its end and returns a stop for each file it moved
-// or removed. A command has the data file open and wrote last, and the file is as if
+// StopsOf runs one restore to its end and returns a stop for before the first
+// step and for each file it moved or removed. A command has the data file open and wrote last, and the file is as if
 // that had not come out of the log yet: see onlyInTheLog. With a journal, the data file is not in WAL mode, that
 // command is killed in the middle of its write, and so is who opens the restored
 // file when it cannot be opened. With both, "late" is in a log over that. It replaces
@@ -70,22 +71,24 @@ func StopsOf(t *testing.T, end string, kept Kept) []Stop {
 	}
 	opened := false
 	s := &steppedStore{Store: live, path: dbPath}
-	s.onAsk = func(n int) {
-		if n == 1 && end == CannotBeMoved {
-			if err := os.Remove(upload); err != nil {
-				t.Fatal(err)
-			}
+	var stops []Stop
+	stop := func(step string) {
+		dir := t.TempDir()
+		if err := os.CopyFS(dir, os.DirFS(filepath.Dir(dbPath))); err != nil {
+			t.Fatal(err)
 		}
+		stops = append(stops, Stop{Step: step, DBPath: filepath.Join(dir, filepath.Base(dbPath)), Finished: opened})
 	}
 	s.onClosed = func() {
 		if !kept.Journal {
 			putBack()
-			return
+		} else {
+			dirstate.HalfWritten(t, dbPath)
+			if kept.Log {
+				dirstate.AddLog(t, dbPath, lateForm)
+			}
 		}
-		dirstate.HalfWritten(t, dbPath)
-		if kept.Log {
-			dirstate.AddLog(t, dbPath, lateForm)
-		}
+		stop("the server has let go of the file, and nothing has moved")
 	}
 	s.onOpen = func(n int) error {
 		if n > 1 || end != CannotBeOpen {
@@ -100,17 +103,12 @@ func StopsOf(t *testing.T, end string, kept Kept) []Stop {
 		return errors.New(CannotBeOpen)
 	}
 
-	var stops []Stop
-	stop := func(step string) {
-		dir := t.TempDir()
-		if err := os.CopyFS(dir, os.DirFS(filepath.Dir(dbPath))); err != nil {
-			t.Fatal(err)
-		}
-		stops = append(stops, Stop{Step: step, DBPath: filepath.Join(dir, filepath.Base(dbPath)), Finished: opened})
-	}
 	realRename, realRemove := rename, remove
 	defer func() { rename, remove = realRename, realRemove }()
 	rename = func(from, to string) error {
+		if end == CannotBeMoved && from == upload { // what belongs to it may have moved by then
+			return errors.New(CannotBeMoved)
+		}
 		err := realRename(from, to)
 		if err == nil {
 			stop(fmt.Sprintf("%s to %s", filepath.Base(from), filepath.Base(to)))
@@ -183,19 +181,24 @@ func onlyInTheLog(t *testing.T, path, do string) (putBack func()) {
 	}
 }
 
-// leaveALog opens a file, writes to it and leaves its log beside it, as an opening
-// does that fails half way. Not through the store, which lets nobody write into a
-// file whose restore is not finished.
+// leaveALog puts a log beside a restored file that holds something, as an opening
+// would leave that fails half way. Nobody can write into the file itself before the
+// restore is over, so the write is done in a copy, whose log is the same. The copy is
+// made by another process: to close the file in this one would drop SQLite's locks.
 func leaveALog(t *testing.T, path string) {
 	t.Helper()
-	db, err := sql.Open("sqlite", path)
+	other := filepath.Join(t.TempDir(), "copy.db")
+	if said, err := exec.Command("cp", path, other).CombinedOutput(); err != nil {
+		t.Fatalf("%v: %s", err, said)
+	}
+	db, err := sql.Open("sqlite", other)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if _, err := db.Exec("INSERT INTO forms (id, name) VALUES ('half', 'half')"); err != nil {
 		t.Fatal(err)
 	}
-	log, err := os.ReadFile(path + "-wal")
+	log, err := os.ReadFile(other + "-wal")
 	if err != nil || len(log) == 0 {
 		t.Fatalf("there is no log to leave: %v", err)
 	}

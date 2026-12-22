@@ -333,16 +333,13 @@ func TestAWriteBeforeAnUndoneRestoreIsKept(t *testing.T) {
 					s.onClosed = func() { begun = append(begun, beside.begins(t, "closed")) }
 				}
 				s.onAsk = func(n int) {
-					if n == 1 { // the log is written into the file next
-						if step == "the upload cannot be moved into place" {
-							if err := os.Remove(upload); err != nil {
-								t.Fatal(err)
-							}
-						}
+					if n != 2 { // at 1 the log is written into the file next
 						return
 					}
-					if n > 2 {
-						return
+					if step == "the upload cannot be moved into place" {
+						if err := os.Remove(upload); err != nil {
+							t.Fatal(err)
+						}
 					}
 					if tc.reader && !reader.does(t, "read") {
 						t.Fatal("the reader could not read")

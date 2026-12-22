@@ -136,8 +136,10 @@ func Stranded(t *testing.T, stays string) (dbPath, said string) {
 		} else {
 			leaveALog(t, dbPath)
 		}
-		if err := os.WriteFile(dbPath+"-shm", make([]byte, 32768), 0o600); err != nil {
-			t.Fatal(err)
+		if _, err := os.Lstat(dbPath + "-shm"); err != nil { // it is one of the files that have to go
+			if err := os.WriteFile(dbPath+"-shm", make([]byte, 32768), 0o600); err != nil {
+				t.Fatal(err)
+			}
 		}
 		return errors.New(CannotBeOpen)
 	}

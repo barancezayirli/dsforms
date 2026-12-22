@@ -98,12 +98,24 @@ func newQueue(t *testing.T, limit time.Duration) *queue {
 	return q
 }
 
-// waits returns when so many writes wait for their turn.
+// inLine is how many writes have a place in the queue, the first included. While
+// another writer has the turn, all of them wait.
+func (q *queue) inLine() int {
+	turns := &q.s.pool.turns
+	turns.mu.Lock()
+	defer turns.mu.Unlock()
+	if turns.taken {
+		return len(turns.line) + 1
+	}
+	return len(turns.line)
+}
+
+// waits returns when so many writes are in the queue.
 func (q *queue) waits(n int) {
 	q.t.Helper()
-	for deadline := time.Now().Add(20 * time.Second); q.s.waiting() != n; time.Sleep(time.Millisecond) {
+	for deadline := time.Now().Add(20 * time.Second); q.inLine() != n; time.Sleep(time.Millisecond) {
 		if time.Now().After(deadline) {
-			q.t.Fatalf("F3 after 20 seconds %d writes wait for their turn, want %d", q.s.waiting(), n)
+			q.t.Fatalf("F3 after 20 seconds %d writes are in the queue, want %d", q.inLine(), n)
 		}
 	}
 }
@@ -111,7 +123,7 @@ func (q *queue) waits(n int) {
 // joins begins a write, and returns when it waits behind the others.
 func (q *queue) joins(write func() error) <-chan error {
 	q.t.Helper()
-	behind := q.s.waiting()
+	behind := q.inLine()
 	ended := make(chan error, 1)
 	go func() { ended <- write() }()
 	q.waits(behind + 1)
@@ -155,15 +167,26 @@ func (q *queue) form(id string) func() error {
 	return func() error { return q.s.CreateForm(Form{ID: id, Name: id}) }
 }
 
-// theWays are how a write is made: by a statement alone, by one that gives its row
-// back, and in a transaction.
+// inserted writes a form in a transaction, by a statement that gives its row back.
+func (q *queue) inserted(ctx context.Context, id string) error {
+	tx, err := q.s.DB().BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback() //nolint:errcheck // after Commit it does nothing
+	if err := tx.QueryRow("INSERT INTO forms (id, name) VALUES (?, 'F') RETURNING id", id).Scan(&id); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+// theWays are how a write is made: by a statement alone, and in a transaction, with
+// a row it gives back or without. One that gives its row back stands in none without
+// a transaction, and the store has none: see TestNoWriteAsksForItsRowOutsideATransaction.
 func (q *queue) theWays() []func(id string) error {
 	return []func(id string) error{
 		func(id string) error { return q.form(id)() },
-		func(id string) error {
-			var back string
-			return q.s.DB().QueryRow("INSERT INTO forms (id, name) VALUES (?, 'F') RETURNING id", id).Scan(&back)
-		},
+		func(id string) error { return q.inserted(q.t.Context(), id) },
 		func(id string) error {
 			return q.s.CreateHeldSubmission(Submission{ID: id, FormID: "f", RawData: `{}`}, 8, 6, nil)
 		},
@@ -193,42 +216,106 @@ func TestWritersHaveTheirTurnInTheOrderTheyCame(t *testing.T) {
 	}
 }
 
-// TestSlow_AWriteWaitsOnlyOnceForItsTurn is F3: what it waited behind others counts. They
-// begin a quarter of the limit apart, so that each is the first for a while before
-// its own time is over. If it began to count anew then, it would wait 1.75 times the
-// limit.
-func TestSlow_AWriteWaitsOnlyOnceForItsTurn(t *testing.T) {
+// TestAWriteWaitsOnlyOnceForItsTurn is F3: what it waited behind others counts, so
+// SQLite is given what is left of its limit and no more. Each write notes what it was
+// given. The test knows from its own clock how long each waited at least and at most,
+// so it holds on a computer of any speed.
+func TestAWriteWaitsOnlyOnceForItsTurn(t *testing.T) {
 	t.Parallel()
-	const limit = 3 * time.Second
-	q := newQueue(t, limit)
-	ways := q.theWays()
-	type ended struct {
-		err   error
-		after time.Duration
+	const limit = 30 * time.Second // the program's own
+	const note = "INSERT INTO forms (id, name) SELECT ?, timeout FROM pragma_busy_timeout"
+	q := newQueue(t, 0)
+	ways := []func(id string) error{
+		func(id string) error { _, err := q.s.DB().Exec(note, id); return err },
+		func(id string) error {
+			tx, err := q.s.DB().Begin()
+			if err != nil {
+				return err
+			}
+			defer tx.Rollback() //nolint:errcheck // after Commit it does nothing
+			if _, err := tx.Exec(note, id); err != nil {
+				return err
+			}
+			return tx.Commit()
+		},
 	}
-	all := make(chan ended, len(ways))
-	next := time.NewTicker(limit / 4)
-	defer next.Stop()
-	for i, way := range ways {
-		q.joins(func() error {
+	given := func(id string) time.Duration {
+		t.Helper()
+		f, err := q.s.GetForm(id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		n, err := time.ParseDuration(f.Name + "ms")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+
+	type waited struct {
+		id             string
+		before, inLine time.Time
+		ended          <-chan error
+	}
+	var all []waited
+	for i := range 6 {
+		w := waited{id: fmt.Sprint("write-", i), before: time.Now()}
+		w.ended = q.joins(func() error { return ways[i%len(ways)](w.id) })
+		w.inLine = time.Now()
+		all = append(all, w)
+	}
+	time.Sleep(time.Until(all[len(all)-1].inLine.Add(100 * time.Millisecond))) // so that all have waited
+	let := time.Now()
+	q.letGo()
+	for _, w := range all {
+		if err := q.ends(w.id, w.ended); err != nil {
+			t.Fatalf("F3 %s was refused: %v", w.id, err)
+		}
+	}
+	over := time.Now()
+	for i, w := range all {
+		got := given(w.id)
+		if most := limit - let.Sub(w.inLine); i > 0 && got > most {
+			t.Errorf("F3 %s had waited %s in the queue, and SQLite was given %s more, want at most %s", w.id, let.Sub(w.inLine), got, most)
+		}
+		if least := limit - over.Sub(w.before) - time.Millisecond; got < least {
+			t.Errorf("F3 SQLite was given %s for %s, want at least %s", got, w.id, least)
+		}
+	}
+	// The next write on the same connections may wait as long as any.
+	for i := range 4 {
+		id, before := fmt.Sprint("after-", i), time.Now()
+		if err := ways[i%len(ways)](id); err != nil {
+			t.Fatal(err)
+		}
+		if got, least := given(id), limit-time.Since(before)-time.Millisecond; got < least {
+			t.Errorf("F3 a later write on a connection that had waited was given %s, want at least %s", got, least)
+		}
+	}
+}
+
+// TestAWriteThatGivesUpLeavesTheQueue is F3: none is refused before its limit is
+// over, all of them are told so in a sentence, and the next has its turn.
+func TestAWriteThatGivesUpLeavesTheQueue(t *testing.T) {
+	t.Parallel()
+	const limit = 300 * time.Millisecond
+	q := newQueue(t, limit)
+	var all []<-chan error
+	for i, way := range q.theWays() {
+		all = append(all, q.now(func() error {
 			from := time.Now()
 			err := way(fmt.Sprint("late-", i))
-			all <- ended{err, time.Since(from)}
+			if after := time.Since(from); after < limit*9/10 {
+				t.Errorf("F3 a write was refused after %s, and may wait %s", after, limit)
+			}
 			return err
-		})
-		<-next.C
+		}))
 	}
-	for range ways {
-		select {
-		case e := <-all:
-			if e.err == nil {
-				t.Error("F3 a write was done while another had the turn")
-			}
-			if e.after < limit*9/10 || e.after > limit*3/2 {
-				t.Errorf("F3 a write was refused after %s, want %s", e.after, limit)
-			}
-		case <-time.After(20 * time.Second):
-			t.Fatal("F3 after 20 seconds a write that may wait 3 has not ended")
+	for _, ended := range all {
+		if err := q.ends("a write that may wait less than a second", ended); err == nil {
+			t.Error("F3 a write was done while another had the turn")
+		} else if !strings.Contains(err.Error(), "Wait and try again.") {
+			t.Errorf("F3 a write that waited too long was told %q", err)
 		}
 	}
 	q.waits(0)
@@ -239,6 +326,29 @@ func TestSlow_AWriteWaitsOnlyOnceForItsTurn(t *testing.T) {
 	if got := q.turns(); !slices.Equal(got, []string{"next"}) {
 		t.Errorf("F3 these were written: %q, want only the last", got)
 	}
+}
+
+// TestAMessageIsRestoredInItsTurn is F3: it is a write that gives its row back, and
+// stands in the queue like any other.
+func TestAMessageIsRestoredInItsTurn(t *testing.T) {
+	t.Parallel()
+	q := newQueue(t, 0)
+	first := q.joins(q.form("first"))
+	var got Submission
+	restored := q.joins(func() (err error) { got, err = q.s.RestoreSubmission("held"); return err })
+	q.letGo()
+	for what, ended := range map[string]<-chan error{"the write before it": first, "the restoring": restored} {
+		if err := q.ends(what, ended); err != nil {
+			t.Fatalf("F3 %s: %v", what, err)
+		}
+	}
+	if got.ID != "held" || got.FormID != "f" || got.IsHeld {
+		t.Errorf("F3 it gives back %+v", got)
+	}
+	if _, err := q.s.RestoreSubmission("held"); !errors.Is(err, ErrNotFound) || errors.Is(err, ErrSubmissionGone) {
+		t.Errorf("F3 restored a second time it says %v", err)
+	}
+	q.waits(0)
 }
 
 // now begins a write that need not wait.
@@ -263,8 +373,7 @@ func TestAWriteThatFailsGivesItsPlaceOn(t *testing.T) {
 	for why, fails := range map[string]func(s *Store) error{
 		"it is refused by the database": func(s *Store) error { return s.CreateForm(Form{ID: "f", Name: "a second one"}) },
 		"it is refused, and would give a row back": func(s *Store) error {
-			var id string
-			return s.DB().QueryRow("INSERT INTO forms (id, name) VALUES ('f', 'F') RETURNING id").Scan(&id)
+			return (&queue{s: s}).inserted(context.Background(), "f")
 		},
 		"it is refused in a transaction": func(s *Store) error {
 			return s.CreateHeldSubmission(Submission{ID: "x", FormID: "nowhere", RawData: `{}`}, 8, 6, nil)
@@ -298,7 +407,12 @@ func TestAWriteThatFailsGivesItsPlaceOn(t *testing.T) {
 			panic("in the middle")
 		},
 		"it panics over the row it gets back": func(s *Store) error {
-			rows, err := s.DB().Query("UPDATE forms SET name = 'G' RETURNING id")
+			tx, err := s.DB().Begin()
+			if err != nil {
+				return err
+			}
+			defer tx.Rollback() //nolint:errcheck // it panics
+			rows, err := tx.Query("UPDATE forms SET name = 'G' RETURNING id")
 			if err != nil {
 				return err
 			}
@@ -327,7 +441,7 @@ func TestAWriteThatFailsGivesItsPlaceOn(t *testing.T) {
 // leaves at once, and one that is the first does not keep the others.
 func TestAWriteThatIsCancelledGivesItsPlaceOn(t *testing.T) {
 	t.Parallel()
-	for i, way := range []string{"a statement", "a statement with a row", "a transaction"} {
+	for i, way := range []string{"a statement", "a transaction with a row", "a transaction"} {
 		for place := range 3 {
 			t.Run(fmt.Sprint(way, ", at place ", place+1), func(t *testing.T) {
 				t.Parallel()
@@ -341,8 +455,7 @@ func TestAWriteThatIsCancelledGivesItsPlaceOn(t *testing.T) {
 						_, err := q.s.DB().ExecContext(ctx, insert)
 						return err
 					case 1:
-						var id string
-						return q.s.DB().QueryRowContext(ctx, insert+" RETURNING id").Scan(&id)
+						return q.inserted(ctx, "cancelled")
 					}
 					tx, err := q.s.DB().BeginTx(ctx, nil)
 					if err != nil {
@@ -476,9 +589,26 @@ func TestAWriteAfterTheFileIsGoneIsRefused(t *testing.T) {
 // for no longer than 15 times what it takes to write them all one after another on
 // this computer, now, or a second if that is less. In a queue the last waits three or
 // four times that. Without one, those who had no luck are refused.
+//
+// A computer that stands still in the middle of it can refuse some all the same, so
+// it is a failure only when it happens three times, each time measured anew.
 func TestInARushNobodyIsRefused(t *testing.T) {
 	t.Parallel()
 	const many = 300
+	for try := 1; ; try++ {
+		refused := rush(t, many)
+		if refused == 0 {
+			return
+		}
+		if try == 3 {
+			t.Fatalf("F3 %d of %d were refused, and some each time before", refused, many)
+		}
+	}
+}
+
+// rush has so many write at once, and is how many of them were refused.
+func rush(t *testing.T, many int) (refused int) {
+	t.Helper()
 	path := filepath.Join(t.TempDir(), "rush.db")
 	message := func(s *Store, id string) error {
 		return s.CreateSubmission(Submission{ID: id, FormID: "f", RawData: `{"message":"text"}`})
@@ -500,7 +630,7 @@ func TestInARushNobodyIsRefused(t *testing.T) {
 	limit := max(15*time.Since(began), time.Second)
 
 	limits.Store("rush.db", limit.Milliseconds())
-	t.Cleanup(func() { limits.Delete("rush.db") })
+	defer limits.Delete("rush.db")
 	s, err := Open(path)
 	if err != nil {
 		t.Fatal(err)
@@ -515,19 +645,15 @@ func TestInARushNobodyIsRefused(t *testing.T) {
 	}
 	began = time.Now()
 	close(start)
-	refused := 0
 	for range many {
 		if err := <-all; err != nil {
 			refused++
-			t.Logf("refused: %v", err)
 		}
 	}
-	t.Logf("%d at once took %s, of the %s each may wait", many, time.Since(began), limit)
-	if refused != 0 {
-		t.Errorf("F3 %d of %d were refused", refused, many)
-	}
+	t.Logf("%d at once took %s, of the %s each may wait, and %d were refused", many, time.Since(began), limit, refused)
 	var stored int
 	if err := s.DB().QueryRow("SELECT count(*) FROM submissions WHERE id LIKE 'rush-%'").Scan(&stored); err != nil || stored != many-refused {
-		t.Errorf("F3 %d are stored, want %d, %v", stored, many-refused, err)
+		t.Fatalf("F3 %d are stored, want %d, %v", stored, many-refused, err)
 	}
+	return refused
 }

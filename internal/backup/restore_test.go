@@ -38,30 +38,6 @@ func (f *flakyStore) Reopen(path string) error {
 	return f.Store.Reopen(path)
 }
 
-// vanishingUploadStore removes a file the first time DB() is called.
-//
-// The only seams into Import are DB() and Reopen(), and both DB() calls happen
-// before the park — so deleting the upload there makes the *swap* rename fail
-// with the original already parked. That is the one branch that actually renames
-// the previous database back, and nothing else reaches it: making the rename
-// fail through the filesystem breaks Validate first, because integrity_check
-// needs to write.
-type vanishingUploadStore struct {
-	*store.Store
-	remove string
-	calls  int
-}
-
-func (v *vanishingUploadStore) DB() *sql.DB {
-	v.calls++
-	if v.calls == 1 && v.remove != "" {
-		if err := os.Remove(v.remove); err != nil {
-			panic("vanishingUploadStore: " + err.Error())
-		}
-	}
-	return v.Store.DB()
-}
-
 // sabotagingStore fails Reopen and, on the way, removes the parked database.
 //
 // In the Reopen-failure path the order is swap, Reopen, then rename-back — so
@@ -297,13 +273,16 @@ func TestImportRollsBackWhenTheOriginalCannotBeParked(t *testing.T) {
 // is already parked and must be renamed back — was reachable only by reverting
 // the fix, which the whole suite then still passed.
 //
-// The upload is staged in its own directory, made read-only after validation, so
-// the rename cannot unlink it. That is the same class of refusal as the EXDEV
-// failure this staging location was changed to avoid.
+// The upload is removed when the restore has all it needs and nothing has moved, so
+// the move itself is what fails.
 func TestImportRollsBackWhenTheSwapFails(t *testing.T) {
 	t.Parallel()
 	live, dbPath, uploadPath := restoreFixture(t)
-	s := &vanishingUploadStore{Store: live, remove: uploadPath}
+	s := &steppedStore{Store: live, path: dbPath, onClosed: func() {
+		if err := os.Remove(uploadPath); err != nil {
+			t.Fatal(err)
+		}
+	}}
 
 	err := Import(s, uploadPath, dbPath)
 	if !errors.Is(err, ErrRolledBack) {

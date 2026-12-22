@@ -725,11 +725,23 @@ func TestSlow_AnAgentsLastUseIsWhenItAsked(t *testing.T) {
 	}
 }
 
+// openShared opens a data file that others write to. Not openRead, which takes one
+// without a log for a file that nobody writes to, and then reads nonsense.
+func openShared(t *testing.T, path string) *sql.DB {
+	t.Helper()
+	db, err := sql.Open("sqlite", sqlfile.Address(path, "mode=rw&_pragma=busy_timeout(5000)"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { db.Close() })
+	return db
+}
+
 // aReader looks at the data file at path as it is now, and goes on until it is told
 // to let go, as a backup of a big file does.
 func aReader(t *testing.T, path string) (letGo func()) {
 	t.Helper()
-	db := openRead(t, path)
+	db := openShared(t, path)
 	conn, err := db.Conn(context.Background())
 	if err != nil {
 		t.Fatal(err)
@@ -868,7 +880,7 @@ func TestAPostDuringARestoreIsKeptOrRefused(t *testing.T) {
 	// kept is how often a post is in the data file that is there now.
 	kept := func(mark string) (n int) {
 		t.Helper()
-		now := openRead(t, path)
+		now := openShared(t, path)
 		defer now.Close()
 		if err := now.QueryRow(`SELECT (SELECT count(*) FROM submissions WHERE data LIKE '%"' || ?1 || '"%') + `+
 			`(SELECT count(*) FROM waitlist_entries WHERE email = ?1 || '@example.com')`, mark).Scan(&n); err != nil {

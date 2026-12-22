@@ -58,6 +58,15 @@ func TestARestoreKilledAfterAnyStep(t *testing.T) {
 			end += ", with a journal and a log"
 		}
 		stops := backup.StopsOf(t, run.end, run.kept)
+		back := 0 // the steps of an undoing: a file goes back to its name
+		for _, stop := range stops {
+			if from, _, moved := strings.Cut(stop.Step, " to "); moved && strings.Contains(from, backup.RollbackSuffix) {
+				back++
+			}
+		}
+		if (back > 0) != (run.end != backup.Works) {
+			t.Fatalf("%s: %d steps of it put a file back", end, back)
+		}
 		if len(stops) < 2 {
 			t.Fatalf("%s: found only %d steps, so this looks in the wrong place", end, len(stops))
 		}
@@ -113,9 +122,11 @@ func TestARestoreKilledAfterAnyStep(t *testing.T) {
 				}
 				// What the failed opening wrote may be there too. Where that was
 				// stopped in the middle of a write, the undoing takes its journal
-				// away before the file: this once the start opens a file with half
-				// a write in it, and it must warn of the one that is whole.
-				taken := run.kept.Journal && run.end == backup.CannotBeOpen && stop.Step == "without "+filepath.Base(path)+"-journal"
+				// away before the file: from then until the file is gone the start
+				// opens a file with half a write in it, and it must warn of the one
+				// that is whole.
+				name := "without " + filepath.Base(path)
+				taken := run.kept.Journal && run.end == backup.CannotBeOpen && slices.Contains([]string{name + "-journal", name + "-wal", name + "-shm"}, stop.Step)
 				if restored := slices.DeleteFunc(slices.Clone(got), func(id string) bool { return id == "half" }); !taken && (torn || !slices.Equal(restored, backup.InBackup)) {
 					t.Fatalf("it holds %q, torn %v, want all the install had or what was restored", got, torn)
 				}

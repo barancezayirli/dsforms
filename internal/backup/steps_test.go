@@ -4,7 +4,6 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
-	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -15,9 +14,8 @@ import (
 	"github.com/barancezayirli/formward/internal/store"
 )
 
-// aRunningRestore is what whoever writes into a restored file is told before the
-// restore is finished.
-const aRunningRestore = "A restore is running. Wait and try again."
+// tryAgain is what every write says that is refused for a restore, in some sentence.
+const tryAgain = "try again"
 
 // writers begin writes while a restore is under way: the server, a command that had
 // the data file open before, and one that starts at that moment.
@@ -28,8 +26,13 @@ type writers struct {
 	path   string
 	begun  []*late
 	steps  []string
-	starts map[string]*late // by the step, what a command wrote that started there
+	// waits is what a command wrote that started when the restored file had the data's
+	// name and was not in service yet.
+	waits *late
 }
+
+// While the restored file has the data's name and the restore is not over.
+const letGo, opening = "the server has let go of the file", "the restored file is opened, 1"
 
 // kinds are the ways the server is written to by a stranger or an owner: a statement
 // by itself, one in a transaction, one with several, and one that is asked for a row.
@@ -53,14 +56,20 @@ func (w *writers) at(step string) {
 	n := len(w.steps)
 	w.steps = append(w.steps, step)
 	write := kinds[n%len(kinds)]
-	started := begin("a command that starts", fmt.Sprint("starts-", n), w.beside.DB(), func(id string) error {
-		s, err := store.Open(w.path)
-		if err != nil {
-			return err
-		}
-		return errors.Join(s.CreateForm(store.Form{ID: id, Name: id}), s.Close())
-	})
-	w.starts[step] = started
+	if w.waits != nil && !strings.HasPrefix(step, "the restored file is opened") && len(w.waits.ended) > 0 {
+		w.t.Errorf("F3 when %q, before the restore was over, a command that started when %q had its answer: %v", step, opening, w.waits.answer(w.t))
+	}
+	started := &late{who: "a command that starts", id: fmt.Sprint("starts-", n), ended: make(chan error, 1)}
+	if s, err := store.Open(w.path); err != nil { // to open the file needs no turn
+		started.ended <- err
+	} else {
+		started = begin(started.who, started.id, s.DB(), func(id string) error {
+			return errors.Join(s.CreateForm(store.Form{ID: id, Name: id}), s.Close())
+		})
+	}
+	if step == opening {
+		w.waits = started
+	}
 	w.begun = append(w.begun, started,
 		begin("the server", fmt.Sprint("server-", n), w.live.DB(), func(id string) error { return write(w.live, id) }),
 		form("a command", fmt.Sprint("command-", n), w.beside))
@@ -100,7 +109,7 @@ func writeAtEveryStep(t *testing.T, end string, stall time.Duration) {
 		t.Fatal(err)
 	}
 	defer beside.Close()
-	w := &writers{t: t, live: live, beside: beside, path: dbPath, starts: map[string]*late{}}
+	w := &writers{t: t, live: live, beside: beside, path: dbPath}
 
 	// What a stranger's program would see: can anyone write? It asks once.
 	probe, err := sql.Open("sqlite", sqlfile.Address(dbPath, "mode=rw&_txlock=immediate"))
@@ -112,15 +121,9 @@ func writeAtEveryStep(t *testing.T, end string, stall time.Duration) {
 	if err := probe.Ping(); err != nil {
 		t.Fatal(err)
 	}
-	const letGo, opening = "the server has let go of the file", "the restored file is opened"
 	s := &steppedStore{Store: live, path: dbPath}
 	s.onAsk = func(n int) {
 		if n == 1 {
-			if end == CannotBeMoved {
-				if err := os.Remove(upload); err != nil {
-					t.Fatal(err)
-				}
-			}
 			return
 		}
 		if turn, err := probe.Begin(); err == nil { // it has no turn yet: what is done now came before it
@@ -136,7 +139,7 @@ func writeAtEveryStep(t *testing.T, end string, stall time.Duration) {
 		time.Sleep(stall)
 	}
 	s.onOpen = func(n int) error {
-		w.at(fmt.Sprint(opening, ", ", n))
+		w.at(fmt.Sprint("the restored file is opened, ", n))
 		if n == 1 {
 			time.Sleep(stall)
 			if end == CannotBeOpen {
@@ -148,6 +151,9 @@ func writeAtEveryStep(t *testing.T, end string, stall time.Duration) {
 	realRename, realRemove := rename, remove
 	defer func() { rename, remove = realRename, realRemove }()
 	rename = func(from, to string) error {
+		if end == CannotBeMoved && from == upload {
+			return errors.New(CannotBeMoved)
+		}
 		err := realRename(from, to)
 		if err == nil {
 			w.at(fmt.Sprintf("%s is %s", filepath.Base(from), filepath.Base(to)))
@@ -183,12 +189,14 @@ func writeAtEveryStep(t *testing.T, end string, stall time.Duration) {
 		}
 		if err == nil {
 			said++
+		} else if !strings.Contains(err.Error(), tryAgain) {
+			t.Errorf("F3 %s wrote when %q: it was refused with %q, which is not our sentence for it", l.who, w.steps[n], err)
 		}
 	}
 	t.Logf("%d steps, %d writes, %d of them done", len(w.steps), len(w.begun), said)
-	if end != CannotBeMoved { // the restored file has the name, and is not in service yet
-		if err := w.starts[opening+", 1"].answer(t); err == nil || !strings.Contains(err.Error(), aRunningRestore) {
-			t.Errorf("F3 a command that wrote into the restored file before the restore was finished was told %v, want %q", err, aRunningRestore)
+	if end != CannotBeMoved { // it had the restored file open, which stays or goes
+		if err := w.waits.answer(t); (err == nil) != (end == Works) {
+			t.Errorf("F3 a command that started when %q was told %v after a restore: %s", opening, err, end)
 		}
 	}
 	// It is over, so everyone writes again.
@@ -210,8 +218,11 @@ func writeAtEveryStep(t *testing.T, end string, stall time.Duration) {
 	if w.kept(has) != 1 {
 		t.Errorf("the data does not hold %q", has)
 	}
-	if left, err := filepath.Glob(dbPath + rollbackSuffix + "*"); err != nil || len(left) != 0 {
-		t.Errorf("the restore left %q, %v", left, err)
+	places := []string{dbPath + rollbackSuffix + "*", upload + "-*"} // the handler removes the upload itself
+	for _, of := range places {
+		if left, err := filepath.Glob(of); err != nil || len(left) != 0 {
+			t.Errorf("the restore left %q, %v", left, err)
+		}
 	}
 }
 
@@ -229,6 +240,44 @@ func TestAWriteBegunAtAnyStep(t *testing.T) {
 func TestSlow_AWriteBegunAtAnyStepOfASlowRestore(t *testing.T) {
 	for _, end := range []string{Works, CannotBeOpen} {
 		t.Run(end, func(t *testing.T) { writeAtEveryStep(t, end, 6*time.Second) })
+	}
+}
+
+// TestACommandThatStartsDuringARestore is F3, with a command that is a process of its
+// own, as every command is: what keeps it waiting has to hold for it as well, and go
+// with the file when that gets another name. It starts when the restored file has the
+// data's name, and is stored there or told that it was not.
+func TestACommandThatStartsDuringARestore(t *testing.T) {
+	t.Parallel()
+	for _, end := range []string{Works, CannotBeOpen} {
+		t.Run(end, func(t *testing.T) {
+			t.Parallel()
+			live, dbPath, upload := restoreFixture(t)
+			var started *late
+			s := &steppedStore{Store: live, onOpen: func(n int) error {
+				if n > 1 {
+					return nil
+				}
+				started = startCommand(t, dbPath).begins(t, "started")
+				if end == CannotBeOpen {
+					return errors.New(CannotBeOpen)
+				}
+				return nil
+			}}
+			if err := Import(s, upload, dbPath); (err == nil) != (end == Works) || err != nil && !errors.Is(err, ErrRolledBack) {
+				t.Fatalf("the restore ended with %v", err)
+			}
+			err, has := started.answer(t), []string{"f2", "started"}
+			if end == CannotBeOpen {
+				has = []string{"f1"}
+				if err == nil || !strings.Contains(err.Error(), tryAgain) {
+					t.Errorf("F3 it wrote into a file that is gone, and was told %v", err)
+				}
+			} else if err != nil {
+				t.Errorf("F3 it was refused: %v", err)
+			}
+			holds(t, live, dbPath, has)
+		})
 	}
 }
 

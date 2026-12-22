@@ -19,6 +19,24 @@ func lastUses(t *testing.T, s *Store, user, token string) (byToken, byApp time.T
 	return sqliteTimeValue(at), grants[0].LastUsedAt
 }
 
+// touched records a use of a token, and returns when that is written.
+func touched(t *testing.T, s *Store, id string) {
+	t.Helper()
+	s.TouchAPITokenLater(id)
+	for deadline := time.Now().Add(20 * time.Second); ; time.Sleep(time.Millisecond) {
+		var at any
+		if err := s.DB().QueryRow("SELECT last_used_at FROM api_tokens WHERE id = ?", id).Scan(&at); err != nil {
+			t.Fatal(err)
+		}
+		if !sqliteTimeValue(at).IsZero() {
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("after 20 seconds the use of the token is not recorded: %v", at)
+		}
+	}
+}
+
 // TestAnOlderLastUseNeverReplacesANewerOne is F3: a use that waited to be recorded
 // meets a later one, which another program recorded meanwhile.
 func TestAnOlderLastUseNeverReplacesANewerOne(t *testing.T) {
