@@ -30,30 +30,60 @@
 
   function toggleMenu() {
     if (isMobile()) {
-      setMenu(!document.body.classList.contains('nav-open'));
+      setMenu(!menuOpen());
       return;
     }
     // Narrow now, whether the person or the width of the window made it so.
-    var menu = $('.sidebar');
-    var railed = !(menu && getComputedStyle(menu).getPropertyValue('--side-text').trim() === 'none');
+    var railed = !narrow();
     document.body.classList.toggle('rail', railed);
     // rail-manual tells the stylesheet the person has chosen, so the width no
     // longer decides.
     document.body.classList.add('rail-manual');
     try { localStorage.setItem(MENU_KEY, railed ? '1' : '0'); } catch (e) { /* private mode */ }
+    tellMenu();
+  }
+
+  function narrow() {
+    var menu = $('.sidebar');
+    return !!menu && getComputedStyle(menu).getPropertyValue('--side-text').trim() === 'none';
+  }
+
+  function menuOpen() { return document.body.classList.contains('nav-open'); }
+
+  // With the script the menu is worked by a real button, which takes the place
+  // of the link that does it without.
+  function makeButton(link) {
+    if (!link) return;
+    var button = document.createElement('button');
+    button.type = 'button';
+    $$('svg', link).forEach(function (icon) { button.appendChild(icon); });
+    ['class', 'title', 'aria-label', 'aria-controls', 'data-menu-toggle'].forEach(function (name) {
+      button.setAttribute(name, link.getAttribute(name));
+    });
+    link.parentNode.replaceChild(button, link);
+  }
+
+  // tellMenu says on the button whether the menu is open: on a phone, whether it
+  // lies over the page; on a wider screen, whether it is whole.
+  function tellMenu() {
+    var open = isMobile() ? menuOpen() : !narrow();
+    $$('[data-menu-toggle]').forEach(function (b) { b.setAttribute('aria-expanded', open ? 'true' : 'false'); });
+  }
+
+  function showMenu(open) {
+    document.body.classList.toggle('nav-open', open);
+    tellMenu();
   }
 
   // setMenu opens or closes the phone's menu, and takes the focus along.
   function setMenu(open) {
-    var button = $('[data-menu-toggle]');
-    document.body.classList.toggle('nav-open', open);
-    if (button) button.setAttribute('aria-expanded', open ? 'true' : 'false');
-    var close = $('.menu-close');
-    if (open && close) close.focus();
-    else if (!open && button) button.focus();
+    showMenu(open);
+    var target = open ? $('.menu-close') : $('[data-menu-toggle]');
+    if (!target) return;
+    target.focus();
+    // The page may have been scrolled away from the button while it was open.
+    if (!open) target.scrollIntoView({ block: 'nearest' });
   }
-
-  function menuOpen() { return document.body.classList.contains('nav-open'); }
 
   /* — clipboard ————————————————————————————————————————————————————————
      One helper for every copy button. Previously this logic lived inline in an
@@ -219,13 +249,12 @@
     lastFocus = null;
   }
 
-  /* Keep focus inside the open drawer — it is aria-modal, so tabbing out of it
-     into the list behind would be a lie. */
-  function trapFocus(e) {
-    var panel = $('#drawer-root .drawer');
+  /* Keep focus inside what lies over the page, the open drawer or the phone's
+     menu, so that tabbing never reaches what is behind it. */
+  function trapFocus(e, panel) {
     if (!panel || e.key !== 'Tab') return;
-    var items = $$('a[href], button:not([disabled]), input, select, textarea, [tabindex]:not([tabindex="-1"])', panel)
-      .filter(function (el) { return el.offsetParent !== null; });
+    var items = $$('a[href], button:not([disabled]), input:not([type="hidden"]), select, textarea, [tabindex]:not([tabindex="-1"])', panel)
+      .filter(function (el) { return el.getClientRects().length > 0; });
     if (!items.length) return;
     var first = items[0];
     var last = items[items.length - 1];
@@ -288,20 +317,24 @@
      nothing. The answer button is named like the one that was pressed. */
   var answered = null; // the form the person has said yes to, while it is sent
 
-  function ask(text, name, yes) {
-    var box = $('.question');
-    if (!box || !box.showModal) {
-      if (window.confirm(text)) yes();
-      return;
+  // ask puts the question in the page's own box. The answer is taken from the
+  // two buttons and from Escape, never from "close": the browser tells of a
+  // closing late, when the box may already be asking the next question. Each
+  // question replaces the handlers of the one before.
+  function ask(box, text, name, yes) {
+    var ok = $('[data-question-ok]', box);
+    var no = $('[value="cancel"]', box);
+    function answer(said) {
+      ok.onclick = no.onclick = box.oncancel = null;
+      box.close();
+      box.hidden = true;
+      if (said) yes();
     }
     $('p', box).textContent = text;
-    var ok = $('[data-question-ok]', box);
-    ok.textContent = name || ok.textContent;
-    box.returnValue = '';
-    box.onclose = function () {
-      box.hidden = true;
-      if (box.returnValue === 'ok') yes();
-    };
+    ok.textContent = name || 'Confirm';
+    ok.onclick = function (e) { e.preventDefault(); answer(true); };
+    no.onclick = function (e) { e.preventDefault(); answer(false); };
+    box.oncancel = function () { answer(false); };
     box.hidden = false;
     box.showModal();
   }
@@ -313,12 +346,22 @@
     var by = e.submitter;
     var text = (by && by.getAttribute('data-confirm')) || form.getAttribute('data-confirm');
     if (!text || answered === form) return;
+    var box = $('.question');
+    // Where the page's box can't be shown, or a yes could not send the form
+    // again, the browser's own box asks and the first send goes on.
+    if (!box || !box.showModal || !form.requestSubmit) {
+      if (!window.confirm(text)) e.preventDefault();
+      return;
+    }
     e.preventDefault();
     var name = by ? by.textContent.trim() || by.getAttribute('aria-label') : '';
-    ask(text, name, function () {
+    ask(box, text, name, function () {
       answered = form;
-      if (by) form.requestSubmit(by); else form.requestSubmit();
-      answered = null;
+      try {
+        if (by) form.requestSubmit(by); else form.requestSubmit();
+      } finally {
+        answered = null;
+      }
     });
   });
 
@@ -414,7 +457,7 @@
       if (menuOpen()) setMenu(false);
       return;
     }
-    trapFocus(e);
+    trapFocus(e, $('#drawer-root .drawer') || (menuOpen() ? $('.sidebar') : null));
   });
 
   window.addEventListener('popstate', function (e) {
@@ -426,7 +469,16 @@
   // backdrop over a menu that is already in place.
   window.addEventListener('resize', function () {
     if (!isMobile()) document.body.classList.remove('nav-open');
+    tellMenu();
   });
+
+  // "Back" can show a page as it was left, with the menu still open over it.
+  window.addEventListener('pageshow', function (e) {
+    if (e.persisted) showMenu(false);
+  });
+
+  makeButton($('a[data-menu-toggle]'));
+  tellMenu();
 
   /* — drop zone ——————————————————————————————————————————————————————————
      Backups restore. The button stays disabled until a file is actually

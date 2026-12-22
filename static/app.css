@@ -137,6 +137,7 @@ a.link:hover { text-decoration: underline; }
   overflow-y: auto;
 }
 .sidebar-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 0 6px 16px; }
+.sidebar-top .nav-badge { padding: 2px 10px; border-radius: var(--radius-pill); background: var(--wash); color: var(--ink-2); font-size: 12.5px; font-weight: 550; }
 .brand { display: flex; align-items: center; justify-content: var(--side-justify, flex-start); gap: 9px; }
 .brand-mark { width: 26px; height: 26px; flex: none; display: grid; place-items: center; border-radius: 50%; background: var(--button); color: var(--on-button); }
 .brand-mark .i { font-size: 15px; }
@@ -156,14 +157,20 @@ a.link:hover { text-decoration: underline; }
 .nav-item .label { display: var(--side-text, block); flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; }
 .nav-badge { display: var(--side-text, block); font-size: 13px; font-weight: 600; color: var(--quiet); }
 .nav-item[href="/admin/forms"] .nav-badge { color: var(--blue-ink); font-weight: 700; }
-.sidebar-foot { margin-top: auto; padding-top: 18px; }
+.sidebar-foot { margin-top: auto; padding-top: 18px; gap: 10px; }
 .db-card { display: var(--side-text, block); border-radius: 18px; background: var(--well); padding: 12px 14px; color: var(--ink-2); }
 .db-card-row { display: flex; align-items: center; gap: 7px; font-size: 12.5px; }
 .db-card-row .i { font-size: 14px; color: var(--blue); }
 .db-card-sub { font-size: 12.5px; margin-top: 3px; }
-.user-row { display: flex; flex-direction: var(--side-row, row); align-items: center; gap: 9px; padding: 0 6px; }
-.user-text { display: var(--side-text, block); flex: 1; min-width: 0; line-height: 1.25; }
+.user-row { display: flex; flex-direction: var(--side-row, row); align-items: center; gap: 9px; padding: 7px 8px; border-radius: var(--radius-pill); }
+.user-row:hover { background: var(--wash); }
+.user-row > a { display: flex; flex: 1; align-items: center; justify-content: var(--side-justify, flex-start); gap: 9px; min-width: 0; }
+.user-row .person-face { background: var(--edge); font-size: 11px; }
+.user-row .btn { width: 30px; min-height: 30px; }
+.user-row .btn .i { font-size: 15px; }
+.user-text { display: var(--side-text, block); flex: 1; min-width: 0; line-height: 1.25; font-size: 13px; }
 .user-text span { display: block; }
+.user-text .dim { font-size: 12.5px; }
 
 .main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 .header { display: flex; align-items: center; flex-wrap: wrap; gap: 14px 12px; padding: 18px 22px 14px; position: sticky; top: 0; z-index: 20; background: var(--paper); }
@@ -172,10 +179,11 @@ a.link:hover { text-decoration: underline; }
 .crumb-title { font-size: 19px; font-weight: 650; letter-spacing: -.02em; }
 .header-actions { flex: 1 1 auto; justify-content: flex-end; flex-wrap: nowrap; }
 .search {
-  display: flex; align-items: center; gap: 7px; flex: 0 1 230px; min-width: 150px; height: 38px; padding: 0 14px;
+  display: flex; align-items: center; flex: 0 1 230px; min-width: 150px; height: 38px;
   background: var(--sheet); border-radius: var(--radius-pill); box-shadow: 0 0 0 1px var(--edge);
 }
 .search:focus-within { box-shadow: 0 0 0 2px var(--blue); }
+.search label { display: flex; flex: 1; align-self: stretch; align-items: center; gap: 7px; min-width: 0; padding: 0 14px; border-radius: inherit; cursor: text; }
 .search .i { font-size: 15px; color: var(--quieter); }
 .search input { border: 0; background: transparent; min-height: 0; padding: 0; font-size: 13px; outline: none; }
 .kbd { font-size: 11px; color: var(--quieter); background: var(--wash); border-radius: 7px; padding: 1px 5px; }
@@ -205,6 +213,8 @@ a.link:hover { text-decoration: underline; }
   .sidebar:target, body.nav-open .sidebar { transform: none; visibility: visible; box-shadow: var(--shadow-lg); transition: transform .22s ease; }
   .sidebar:target ~ .nav-backdrop, body.nav-open .nav-backdrop { display: block; position: fixed; inset: 0; z-index: 75; background: var(--veil); }
   .nav-item, .menu-button, .menu-close { min-height: 44px; min-width: 44px; }
+  .sidebar-top .brand, .user-row > a { min-height: 44px; }
+  .user-row .btn { width: 44px; min-height: 44px; }
   .header { position: static; padding: 12px 14px; }
   .content { padding: 8px 14px 48px; }
   .brand-mobile { display: block; }
@@ -348,6 +358,8 @@ a.link:hover { text-decoration: underline; }
 .empty-icon { width: 46px; height: 46px; display: grid; place-items: center; border-radius: 50%; background: var(--blue-wash); color: var(--blue-ink); }
 .empty-icon .i { font-size: 22px; }
 .empty h1 { font-size: 22px; }
+.bare .empty h1 { font-size: 21px; }
+.bare .empty p { font-size: 15px; line-height: 1.6; color: var(--ink-2); }
 .empty h3 { font-size: 16px; }
 .empty p { font-size: 14px; color: var(--quiet); max-width: 40ch; text-wrap: pretty; }
 
@@ -400,9 +412,19 @@ div:has(> .number-value.sm) { display: flex; flex-direction: column-reverse; jus
 
 /* — bare page: a page without the menu — */
 .bare { min-height: 100vh; display: grid; place-items: center; padding: 28px 16px; }
-.bare-box { width: min(400px, 100%); }
-.bare-brand { justify-content: center; }
+.bare-box { width: min(380px, 100%); }
+.bare-brand { justify-content: center; gap: 10px; margin-bottom: 2px; }
+.bare-brand .brand-mark { width: 30px; height: 30px; }
+.bare-brand .brand-word { font-size: 20px; }
 .bare-note, .bare-foot { text-align: center; font-size: 13px; color: var(--quiet); }
+.bare-note { font-size: 12.5px; color: var(--quieter); }
+/* The sheet of a bare page sets its own distances, one by one. */
+.bare .card { gap: 0; padding: 28px; box-shadow: var(--shadow-md); }
+.bare .notice { margin-bottom: 20px; padding: 9px 13px; font-size: 13px; font-weight: 400; }
+.bare .field { margin-bottom: 22px; }
+.bare .field:last-child { margin-bottom: 0; }
+.bare .card > .btn { margin-top: 22px; }
+.bare .card > .bare-note { margin-top: 18px; }
 
 /* == Pages ==
    Only what a page not yet moved to the parts still needs. Each rule goes with

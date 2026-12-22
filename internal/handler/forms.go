@@ -118,10 +118,7 @@ func (h *AdminHandler) NewFormPage(w http.ResponseWriter, r *http.Request) {
 		PageData: h.Shell(w, r, "New Form", "forms"),
 	}
 
-	if err := h.Templates["form_new.html"].ExecuteTemplate(w, "base", data); err != nil {
-		log.Printf("form_new template error: %v", err)
-		http.Error(w, "internal error", http.StatusInternalServerError)
-	}
+	h.Render(w, "form_new.html", data)
 }
 
 // CreateForm handles POST to create a new form.
@@ -145,10 +142,7 @@ func (h *AdminHandler) CreateForm(w http.ResponseWriter, r *http.Request) {
 			},
 			Error: "Form name is required.",
 		}
-		if err := h.Templates["form_new.html"].ExecuteTemplate(w, "base", data); err != nil {
-			log.Printf("form_new template error: %v", err)
-			http.Error(w, "internal error", http.StatusInternalServerError)
-		}
+		h.Render(w, "form_new.html", data)
 		return
 	}
 
@@ -176,10 +170,7 @@ func (h *AdminHandler) CreateForm(w http.ResponseWriter, r *http.Request) {
 			},
 			Error: "Redirect must be a full http(s) URL or a path starting with /.",
 		}
-		if err := h.Templates["form_new.html"].ExecuteTemplate(w, "base", data); err != nil {
-			log.Printf("form_new template error: %v", err)
-			http.Error(w, "internal error", http.StatusInternalServerError)
-		}
+		h.Render(w, "form_new.html", data)
 		return
 	}
 
@@ -192,10 +183,7 @@ func (h *AdminHandler) CreateForm(w http.ResponseWriter, r *http.Request) {
 			},
 			Error: "Webhook URL must use http or https.",
 		}
-		if err := h.Templates["form_new.html"].ExecuteTemplate(w, "base", data); err != nil {
-			log.Printf("form_new template error: %v", err)
-			http.Error(w, "internal error", http.StatusInternalServerError)
-		}
+		h.Render(w, "form_new.html", data)
 		return
 	}
 
@@ -237,10 +225,7 @@ func (h *AdminHandler) EditFormPage(w http.ResponseWriter, r *http.Request) {
 		BaseURL:  h.BaseURL,
 	}
 
-	if err := h.Templates["form_edit.html"].ExecuteTemplate(w, "base", data); err != nil {
-		log.Printf("form_edit template error: %v", err)
-		http.Error(w, "internal error", http.StatusInternalServerError)
-	}
+	h.Render(w, "form_edit.html", data)
 }
 
 // renderFormEditError re-renders the edit page with the operator's submitted
@@ -273,10 +258,7 @@ func (h *AdminHandler) renderFormEditError(w http.ResponseWriter, r *http.Reques
 		BaseURL:  h.BaseURL,
 		Error:    msg,
 	}
-	if err := h.Templates["form_edit.html"].ExecuteTemplate(w, "base", data); err != nil {
-		log.Printf("form_edit template error: %v", err)
-		http.Error(w, "internal error", http.StatusInternalServerError)
-	}
+	h.Render(w, "form_edit.html", data)
 }
 
 // EditForm handles POST to update a form.
@@ -319,10 +301,7 @@ func (h *AdminHandler) EditForm(w http.ResponseWriter, r *http.Request) {
 			BaseURL:  h.BaseURL,
 			Error:    "Form name is required.",
 		}
-		if err := h.Templates["form_edit.html"].ExecuteTemplate(w, "base", data); err != nil {
-			log.Printf("form_edit template error: %v", err)
-			http.Error(w, "internal error", http.StatusInternalServerError)
-		}
+		h.Render(w, "form_edit.html", data)
 		return
 	}
 

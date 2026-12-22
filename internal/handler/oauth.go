@@ -1,7 +1,6 @@
 package handler
 
 import (
-	"bytes"
 	"errors"
 	"log"
 	"net/http"
@@ -361,26 +360,11 @@ func (h *OAuthHandler) renderFatal(w http.ResponseWriter, msg string) {
 	h.renderPage(w, http.StatusBadRequest, consentData{AssetVer: h.AssetVer, Version: h.Version, Fatal: msg})
 }
 
-// renderPage renders into a buffer first, so a template failure is a 500 and
-// never half a consent form under a success status.
+// renderPage sends the consent page. It carries a signed approval, so it must
+// not be served from a cache.
 func (h *OAuthHandler) renderPage(w http.ResponseWriter, status int, data consentData) {
-	tmpl := h.Templates["oauth_consent.html"]
-	if tmpl == nil {
-		log.Printf("oauth: the consent template is not registered")
-		http.Error(w, "internal error", http.StatusInternalServerError)
-		return
-	}
-	var buf bytes.Buffer
-	if err := tmpl.Execute(&buf, data); err != nil {
-		log.Printf("oauth: consent template: %v", err)
-		http.Error(w, "internal error", http.StatusInternalServerError)
-		return
-	}
-	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	// The page carries a signed approval; it must not be served from a cache.
 	w.Header().Set("Cache-Control", "no-store")
-	w.WriteHeader(status)
-	_, _ = buf.WriteTo(w)
+	h.show(w, "oauth_consent.html", status, data)
 }
 
 // tokenResponse is RFC 6749 §5.1.

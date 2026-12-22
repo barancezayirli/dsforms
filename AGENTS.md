@@ -516,9 +516,10 @@ app) is a document of its own between `{{template "bare-start" …}}` and
 data in `internal/handler` (`populatedPageData`, or `standalonePageData` for a
 bare page). `TestRealTemplatesCoverEveryPage` walks the directory and catches a
 page missing from the list; the execution test catches a missing fixture. A
-missing thing is answered with `Base.NotFound`, and a page is rendered into a
-buffer before any of it is sent, so a broken one gives the "Something went
-wrong" page. Icons come from the `{{template "icons"}}` sprite — regenerate with
+missing thing is answered with `Base.NotFound`. Every page and every piece for
+the side panel is run in one place (`internal/handler/page.go`: `Base.Render`,
+`show` for a bare page, `send` for a piece), into a buffer first, so a broken
+one gives the "Something went wrong" page. Icons come from the `{{template "icons"}}` sprite — regenerate with
 `scripts/build-icons.sh`, never hand-write an inline `<svg>` path.
 
 **Shared parts.** A screen is built from the parts in `templates/parts.html`
@@ -542,7 +543,8 @@ carry inline layout until their task. A script writes no style beyond such a
 value; it sets a class.
 
 **One question box.** A form or button with `data-confirm` is asked through
-`question`, and through the browser's own box where that cannot be shown.
+`question`, and through the browser's own box where that cannot be shown, or
+where a script can't send the form again.
 
 **CSS and JS** are embedded under `//go:embed static/*` and served from
 `/static/` with a content hash, so they can be cached hard. **No `<style>` block

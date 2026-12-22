@@ -309,17 +309,20 @@ func (b *Base) broke(w http.ResponseWriter, err error) {
 	ErrorPage(w, b.Templates, "500.html", http.StatusInternalServerError, "internal error", b.AssetVer)
 }
 
-// show sends one page without the menu, whole or not at all.
-func (b *Base) show(w http.ResponseWriter, name string, status int, data any) {
-	if err := WritePage(w, b.Templates[name], name, status, data); err != nil {
-		b.broke(w, err)
+// send makes one template of a page's file and sends it, whole or not at all.
+// Every page and every piece for the side panel goes through here.
+func (b *Base) send(w http.ResponseWriter, file, name string, status int, data any) {
+	if err := WritePage(w, b.Templates[file], name, status, data); err != nil {
+		b.broke(w, fmt.Errorf("%s: %w", file, err))
 	}
 }
 
-// Render executes a page template through the shell and handles the error in
-// the one way every handler already handled it.
-func (b *Base) Render(w http.ResponseWriter, name string, data any) {
-	if err := WritePage(w, b.Templates[name], "base", http.StatusOK, data); err != nil {
-		b.broke(w, fmt.Errorf("%s: %w", name, err))
-	}
+// show sends one page without the menu.
+func (b *Base) show(w http.ResponseWriter, file string, status int, data any) {
+	b.send(w, file, file, status, data)
+}
+
+// Render sends a page with the menu around it.
+func (b *Base) Render(w http.ResponseWriter, file string, data any) {
+	b.send(w, file, "base", http.StatusOK, data)
 }

@@ -98,10 +98,13 @@
           <div class="db-card-sub">{{.DB.Size}}{{if and .DB.Size .DB.Journal}} · {{end}}{{.DB.Journal}}</div>
         </div>
         <div class="user-row">
-          <span class="person-face" aria-hidden="true">{{.CurrentUser.Initials}}</span>
-          <a class="user-text" href="/admin/account">
-            <span class="truncate">{{.CurrentUser.Username}}</span>
-            <span class="dim">owner</span>
+          <!-- One link: the initials are what is left of it in a narrow menu. -->
+          <a href="/admin/account" title="{{.CurrentUser.Username}}" aria-label="{{.CurrentUser.Initials}}, {{.CurrentUser.Username}}, owner">
+            <span class="person-face">{{.CurrentUser.Initials}}</span>
+            <span class="user-text">
+              <span class="truncate">{{.CurrentUser.Username}}</span>
+              <span class="dim">owner</span>
+            </span>
           </a>
           <form method="POST" action="/admin/logout">
             <button class="btn btn-quiet btn-icon" title="Log out" aria-label="Log out">
@@ -115,6 +118,7 @@
 
     <div class="main">
       <header class="header">
+        <!-- A link to the menu without the script, which puts a button in its place. -->
         <a class="btn btn-secondary btn-icon menu-button" href="#menu" data-menu-toggle title="Menu" aria-label="Menu" aria-controls="menu">
           <svg class="i"><use href="#ph-sidebar-simple"/></svg>
         </a>
@@ -126,10 +130,13 @@
 
         <div class="header-actions cluster">
           <form class="search" method="GET" action="/admin/search" role="search">
+            <!-- The whole pill is the field's label: a press anywhere in it types. -->
+            <label>
             <svg class="i"><use href="#ph-magnifying-glass"/></svg>
             <input type="search" name="q" value="{{.Query}}" placeholder="Search submissions"
                    aria-label="Search submissions" data-search>
             <span class="kbd" aria-hidden="true">⌘K</span>
+            </label>
           </form>
           {{block "header-actions" .}}{{end}}
         </div>

@@ -294,11 +294,7 @@ func (h *TokensHandler) renderForm(w http.ResponseWriter, r *http.Request, errMs
 	data.FormsUnavailable = err != nil
 
 	if r.Header.Get("X-Fragment") != "" {
-		tmpl := h.Templates["token_new.html"]
-		if err := tmpl.ExecuteTemplate(w, "drawer", data); err != nil {
-			log.Printf("token form drawer template error: %v", err)
-			http.Error(w, "internal error", http.StatusInternalServerError)
-		}
+		h.send(w, "token_new.html", "drawer", http.StatusOK, data)
 		return
 	}
 	h.Render(w, "token_new.html", data)
@@ -376,10 +372,7 @@ func (h *TokensHandler) render(w http.ResponseWriter, r *http.Request, newToken 
 		})
 	}
 
-	if err := h.Templates["tokens.html"].ExecuteTemplate(w, "base", data); err != nil {
-		log.Printf("tokens template error: %v", err)
-		http.Error(w, "internal error", http.StatusInternalServerError)
-	}
+	h.Render(w, "tokens.html", data)
 }
 
 // humanTime renders a timestamp for the table, or a word for the zero time.

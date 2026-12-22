@@ -263,11 +263,7 @@ func (h *AdminHandler) SubmissionDetail(w http.ResponseWriter, r *http.Request) 
 	// the list. Without JS — or when the link is opened directly, or shared —
 	// the identical content renders as a full page instead.
 	if r.Header.Get("X-Fragment") != "" {
-		tmpl := h.Templates["submission_detail.html"]
-		if err := tmpl.ExecuteTemplate(w, "drawer", data); err != nil {
-			log.Printf("submission drawer template error: %v", err)
-			http.Error(w, "internal error", http.StatusInternalServerError)
-		}
+		h.send(w, "submission_detail.html", "drawer", http.StatusOK, data)
 		return
 	}
 	h.Render(w, "submission_detail.html", data)

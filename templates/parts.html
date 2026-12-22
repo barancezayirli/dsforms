@@ -105,7 +105,8 @@
 {{end}}
 
 {{/* bare-start and bare-end: the whole document of a page without the menu.
-     Title, AssetVer and Brand (the product's mark above the page). */}}
+     Title, AssetVer, Brand (the product's mark above the page) and NoIcon (no
+     product icon in the browser tab). */}}
 {{define "bare-start"}}<!DOCTYPE html>
 <html lang="en">
 <head>
@@ -113,7 +114,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="color-scheme" content="light dark">
   <title>{{.Title}}</title>
-  <link rel="icon" href="/static/favicon.svg?v={{.AssetVer}}" type="image/svg+xml">
+  {{if not .NoIcon}}<link rel="icon" href="/static/favicon.svg?v={{.AssetVer}}" type="image/svg+xml">{{end}}
   <link rel="preload" href="/static/fonts/inter-latin-wght-normal.f052ee44.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="/static/app.css?v={{.AssetVer}}">
 </head>

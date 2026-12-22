@@ -1,12 +1,14 @@
 package handler
 
 import (
+	"errors"
 	"log"
 	"net/http"
 	"net/url"
 	"time"
 
 	"github.com/barancezayirli/formward/internal/auth"
+	"github.com/barancezayirli/formward/internal/oldname"
 	"github.com/barancezayirli/formward/internal/ratelimit"
 	"github.com/barancezayirli/formward/internal/store"
 	"github.com/barancezayirli/formward/internal/urlsafe"
@@ -127,13 +129,33 @@ func (h *AuthHandler) LoginSubmit(w http.ResponseWriter, r *http.Request) {
 	}
 	cookie := auth.CreateSessionCookie(token, h.BaseURL)
 	http.SetCookie(w, cookie)
+	// The new session stands whether or not the old one could be ended.
+	if err := h.endFromBefore(w, r); err != nil {
+		log.Printf("login: the session from before the new name was not ended: %v", err)
+	}
 	if next == "" {
 		next = "/admin/forms"
 	}
 	http.Redirect(w, r, next, http.StatusFound)
 }
 
-// Logout clears the session cookie and redirects to the login page.
+// endFromBefore expires the cookies a browser still has from before the new
+// name, and ends the session in one of them, which nothing else would.
+func (h *AuthHandler) endFromBefore(w http.ResponseWriter, r *http.Request) error {
+	var err error
+	for _, name := range []string{oldname.SessionCookie, oldname.FlashCookie} {
+		c, missing := r.Cookie(name)
+		if missing != nil {
+			continue
+		}
+		http.SetCookie(w, &http.Cookie{Name: name, Path: "/", MaxAge: -1})
+		if name == oldname.SessionCookie && c.Value != "" {
+			err = h.Store.DeleteSession(c.Value)
+		}
+	}
+	return err
+}
+
 // Logout ends the session, and says so plainly when it cannot.
 //
 // The delete used to be called bare, with the error dropped. The cookie was
@@ -148,15 +170,12 @@ func (h *AuthHandler) LoginSubmit(w http.ResponseWriter, r *http.Request) {
 func (h *AuthHandler) Logout(w http.ResponseWriter, r *http.Request) {
 	http.SetCookie(w, auth.ClearSessionCookie())
 
-	token, _ := auth.GetSessionToken(r)
-	if token == "" {
-		// No token to invalidate: nothing was claimed, so nothing is unmet.
-		http.Redirect(w, r, "/admin/login", http.StatusFound)
-		return
+	err := h.endFromBefore(w, r)
+	if token, _ := auth.GetSessionToken(r); token != "" {
+		err = errors.Join(err, h.Store.DeleteSession(token))
 	}
-
-	if err := h.Store.DeleteSession(token); err != nil {
-		// The token is still valid on the server and only the operator can act
+	if err != nil {
+		// A token is still valid on the server and only the operator can act
 		// on that — changing their password revokes every session they have.
 		// Telling them costs one query parameter; not telling them costs a live
 		// credential nobody knows about.
