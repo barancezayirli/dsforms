@@ -4,7 +4,6 @@ package mail
 // each step, and telling an email that was refused from one that may have arrived.
 
 import (
-	"bytes"
 	"crypto/tls"
 	"errors"
 	"fmt"
@@ -52,14 +51,6 @@ func (u unconfirmed) Unconfirmed() string { return notConfirmed }
 type bounded struct {
 	net.Conn
 	left int
-	// helo says that the server only knew the oldest greeting, which has no
-	// logins. smtp.Client doesn't tell.
-	helo bool
-}
-
-func (b *bounded) Write(p []byte) (int, error) {
-	b.helo = b.helo || bytes.HasPrefix(p, []byte("HELO "))
-	return b.Conn.Write(p)
 }
 
 func (b *bounded) Read(p []byte) (int, error) {
@@ -69,6 +60,25 @@ func (b *bounded) Read(p []byte) (int, error) {
 	n, err := b.Conn.Read(p[:min(len(p), b.left)])
 	b.left -= n
 	return n, err
+}
+
+// logIn logs in, and says in plain words why it could not.
+func logIn(c *smtp.Client, auth smtp.Auth) error {
+	if ok, _ := c.Extension("AUTH"); !ok {
+		return errors.New("the mail server takes no login")
+	}
+	err := c.Auth(auth)
+	var answer *textproto.Error
+	switch {
+	case err == nil:
+		return nil
+	case errors.As(err, &answer):
+		return fmt.Errorf("the mail server refused the login: %w", err)
+	// smtp.PlainAuth has no value of its own for this.
+	case err.Error() == "unencrypted connection":
+		return fmt.Errorf("the line to the mail server is not encrypted, so the login is not sent: %w", err)
+	}
+	return fmt.Errorf("the login did not finish: %w", err)
 }
 
 // deliver hands one email to the server. A limit is for a whole step, however
@@ -91,10 +101,9 @@ func (m *Mailer) deliver(from, to string, msg []byte) error {
 		return nil
 	}
 
-	talk := &bounded{Conn: conn, left: mostRead}
 	var c *smtp.Client
 	if err := step("greeting", func() error {
-		c, err = smtp.NewClient(talk, m.Host)
+		c, err = smtp.NewClient(&bounded{Conn: conn, left: mostRead}, m.Host)
 		return err
 	}); err != nil {
 		return err
@@ -107,15 +116,13 @@ func (m *Mailer) deliver(from, to string, msg []byte) error {
 			return err
 		}
 	}
-	// No login without credentials (e.g. Mailpit for development), nor with a
-	// server that only knows HELO, as in smtp.SendMail.
-	if m.User != "" && m.Pass != "" && !talk.helo {
-		if err := step("log in", func() error {
-			if ok, _ := c.Extension("AUTH"); !ok {
-				return errors.New("smtp: server doesn't support AUTH")
-			}
-			return c.Auth(smtp.PlainAuth("", m.User, m.Pass, m.Host))
-		}); err != nil {
+	// Without credentials there is no login (e.g. Mailpit for development). With
+	// them, the server is told nothing of an email before it took the login.
+	if m.User != "" && m.Pass != "" {
+		if err := within(limits.Step); err != nil {
+			return fmt.Errorf("log in: %w", err)
+		}
+		if err := logIn(c, smtp.PlainAuth("", m.User, m.Pass, m.Host)); err != nil {
 			return err
 		}
 	}

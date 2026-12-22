@@ -46,6 +46,11 @@ If `SMTP_FROM` holds no address and `SMTP_USER` is not one either (such as
 `SMTP_USER`, a single word is taken as it is, and anything else is refused with a
 reason in the log.
 
+With `SMTP_USER` and `SMTP_PASS` set, an email goes out only after the server
+accepted the login. A server that takes no login, or a line to another computer
+that is not encrypted, is an error with its reason in the log. Without them,
+nothing is logged in.
+
 A mail server has 30 seconds to connect and for each step, and 5 minutes to
 confirm an email. An email that was handed over and not confirmed may have
 arrived, so it is not sent again.
