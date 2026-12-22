@@ -1,7 +1,7 @@
 package mail
 
 // Who an email goes to and who it is from, as an owner or a visitor typed them.
-// Every address is read by sender.ReadAddress and quoted here.
+// One address is read in internal/sender, SMTP_FROM here, and all are quoted here.
 
 import (
 	"errors"
@@ -34,7 +34,7 @@ func quoted(address string) string {
 //   - none in either: the text stands in the head, and the server is told the
 //     login, or without one the text when it is a single word.
 func senderOf(from, user string) (head, told string, err error) {
-	typed := oneLine(from)
+	typed := sender.Setting(oneLine(from))
 	name, address, found := findSender(typed)
 	login := ""
 	if _, a, loginErr := sender.ReadAddress(user); loginErr == nil && strings.Contains(a, "@") {
@@ -66,80 +66,77 @@ func senderOf(from, user string) (head, told string, err error) {
 // word is a single word of plain ASCII that a mail server takes as a sender.
 var word = regexp.MustCompile("^[A-Za-z0-9!#$%&'*+/=?^_`{|}~.-]+$")
 
-// findSender is the address in SMTP_FROM, the first when there are several, and
-// the name that stands with it. A name with a comma may be without quotes.
+// findSender is the sender that SMTP_FROM means, by one rule in this order:
+//
+//  1. the whole text is one address, as email writes it;
+//  2. with one "<", the address behind it, and what stands before it is the name;
+//  3. with several, the text up to the first "," or ";" that leaves one to be read;
+//  4. with none, the first word that is an address, and what stands before it.
+//
+// A text in quotes is one word in 3 and 4, whatever it holds.
 func findSender(s string) (name, address string, found bool) {
 	if a, err := netmail.ParseAddress(s); err == nil {
 		return a.Name, a.Address, true
 	}
-	if isOne(s) {
-		return "", s, true
+	shape := s
+	if strings.Count(s, "<") != 1 {
+		shape = withoutQuoted(s)
 	}
-	words, open := split(s)
-	for _, w := range words {
-		if a, err := netmail.ParseAddress(w); err == nil {
-			return "", a.Address, true
-		}
-	}
-	if open < 0 {
-		return "", "", false
-	}
-	inside, _, closed := strings.Cut(s[open+1:], ">")
-	if !closed {
-		return "", "", false
-	}
-	if a, err := netmail.ParseAddress(inside); err == nil {
-		address = a.Address
-	} else if isOne(inside) {
-		address = inside
-	} else {
-		return "", "", false
-	}
-	return unquoted(strings.TrimSpace(s[:open])), address, true
-}
-
-// isOne says that the whole text is one address as it stands, such as one with a
-// blank before the "@" and no quotes.
-func isOne(s string) bool {
-	local, domain, at := strings.Cut(s, "@")
-	return at && local != "" && domain != "" && local == strings.TrimSpace(local) &&
-		!strings.ContainsAny(local, `<>,;:"()[]\`) && !strings.ContainsAny(domain, ` @<>,;:"()\`)
-}
-
-// split returns the words before the first "<", parted by blanks, commas and
-// semicolons, and where that "<" is, or -1. What stands in quotes is one word and
-// holds neither.
-func split(s string) (words []string, open int) {
-	start, inQuotes := 0, false
-	for i := 0; i <= len(s); i++ {
-		var c byte = ' '
-		if i < len(s) {
-			c = s[i]
-		}
-		switch {
-		case inQuotes && c == '\\':
-			i++
-		case c == '"':
-			inQuotes = !inQuotes
-		case !inQuotes && strings.IndexByte(" ,;<", c) >= 0 || i == len(s):
-			if i > start {
-				words = append(words, s[start:min(i, len(s))])
+	if strings.Count(shape, "<") > 1 {
+		for i, c := range shape {
+			if c != ',' && c != ';' {
+				continue
 			}
-			start = i + 1
-			if c == '<' {
-				return words, i
+			if name, address, found = firstSender(s[:i], shape[:i]); found {
+				return name, address, true
 			}
 		}
 	}
-	return words, -1
+	return firstSender(s, shape)
 }
 
-// unquoted is a name without the quotes around it.
-func unquoted(s string) string {
-	if len(s) < 2 || s[0] != '"' || s[len(s)-1] != '"' {
-		return s
+// firstSender is the first address in "<...>", or without one the first word that
+// is an address, with the name before it. shape is s as withoutQuoted gives it.
+func firstSender(s, shape string) (name, address string, found bool) {
+	for i := range len(shape) {
+		if shape[i] == '<' {
+			if name, address, found = sender.InBrackets(s, i); found {
+				return name, address, true
+			}
+		}
 	}
-	return strings.NewReplacer(`\"`, `"`, `\\`, `\`).Replace(s[1 : len(s)-1])
+	at := 0
+	for _, w := range strings.FieldsFunc(shape, func(r rune) bool { return strings.ContainsRune(between, r) }) {
+		at += strings.Index(shape[at:], w)
+		if address, found = sender.Bare(s[at : at+len(w)]); found {
+			return sender.NameBefore(s, at), address, true
+		}
+		at += len(w)
+	}
+	return "", "", false
+}
+
+// between are the characters that end a word of SMTP_FROM.
+const between = " ,;<>"
+
+// quotedWord is a word in quotes, which may be the first part of an address. A
+// quote that nothing closes is a character like any other.
+var quotedWord = regexp.MustCompile(`^("(?:[^"\\]|\\.)*"(?:@[^ ,;<>"]+)?)(?:[ ,;<>]|$)`)
+
+// withoutQuoted is s with an "x" for each byte of a word in quotes, so that what
+// parts s stands where it did, and nothing in quotes parts it.
+func withoutQuoted(s string) string {
+	shape := []byte(s)
+	for i := 0; i < len(s); i++ {
+		if s[i] != '"' || i > 0 && strings.IndexByte(between, s[i-1]) < 0 {
+			continue
+		}
+		if m := quotedWord.FindStringSubmatch(s[i:]); m != nil {
+			copy(shape[i:], strings.Repeat("x", len(m[1])))
+			i += len(m[1])
+		}
+	}
+	return string(shape)
 }
 
 // fromHead is the "From" of a head with an address in it.

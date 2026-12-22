@@ -150,10 +150,13 @@ func (m *Mailer) deliver(from, to string, msg []byte) error {
 	}
 	if err := text.Close(); err != nil {
 		var refused *textproto.Error
-		if errors.As(err, &refused) {
+		switch {
+		case !errors.As(err, &refused):
+			return unconfirmed{cause: err}
+		// net/smtp takes only 250 for a yes, and every 2xx is one.
+		case refused.Code < 200 || refused.Code > 299:
 			return fmt.Errorf("the mail server refused the email: %w", err)
 		}
-		return unconfirmed{cause: err}
 	}
 	// It is sent, however the talk ends.
 	_ = step("quit", c.Quit)

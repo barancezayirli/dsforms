@@ -69,7 +69,7 @@ func visible(name string) string {
 }
 
 // dots are the characters a browser reads as the dot of an address.
-const dots = ".\u3002\uff0e\uff61"
+const dots = ".\u3002\uff0e\uff61\u2024\ufe52"
 
 var www = regexp.MustCompile(`(?i)www[` + dots + `]`)
 
@@ -91,13 +91,13 @@ func holdsAddress(s string) bool {
 	return false
 }
 
-// apartAtDots puts a blank behind each dot that a letter follows, so that
-// "Dr.Who" reads "Dr. Who" and is no address.
+// apartAtDots puts a blank behind each dot that a letter, number, accent or symbol
+// follows, so that "Dr.Who" reads "Dr. Who" and is no address.
 func apartAtDots(s string) string {
 	var out strings.Builder
 	dot := false
 	for _, r := range s {
-		if dot && unicode.IsLetter(r) {
+		if dot && unicode.In(r, unicode.L, unicode.N, unicode.M, unicode.S) {
 			out.WriteByte(' ')
 		}
 		if !hidden(r) {

@@ -5,14 +5,16 @@ package sender
 import (
 	"errors"
 	"net/mail"
+	"regexp"
 	"strings"
 	"unicode"
 )
 
 // ReadAddress is the one person a text names, their address without quotes. The
-// text is read as email writes an address, and taken as it stands when that
-// fails: "john doe@b.example" is one. A second "@" or a line break inside it is
-// refused rather than sent somewhere.
+// text is read as email writes an address. When that fails, "<...>" at its end
+// holds the address, and a text without that is taken as it stands:
+// "john doe@b.example" is one. A second "@" or a line break inside it is refused
+// rather than sent somewhere.
 func ReadAddress(typed string) (name, address string, err error) {
 	s := strings.TrimSpace(typed)
 	switch {
@@ -23,6 +25,18 @@ func ReadAddress(typed string) (name, address string, err error) {
 	}
 	if a, parseErr := mail.ParseAddress(s); parseErr == nil {
 		return a.Name, a.Address, nil
+	}
+	if strings.HasSuffix(s, ">") {
+		switch strings.Count(s, "<") {
+		case 0:
+		case 1:
+			if name, address, ok := InBrackets(s, strings.Index(s, "<")); ok {
+				return name, address, nil
+			}
+		default:
+			return "", "", errors.New("it is more than one address")
+		}
+		return "", "", errors.New("it is not an address")
 	}
 	at := strings.LastIndex(s, "@")
 	if at < 0 {
@@ -35,6 +49,53 @@ func ReadAddress(typed string) (name, address string, err error) {
 		return "", "", errors.New("it is more than one address")
 	}
 	return "", s, nil
+}
+
+// InBrackets is the address behind the "<" at open, and the name before it,
+// whatever that holds.
+func InBrackets(s string, open int) (name, address string, ok bool) {
+	for end := open + 1; end <= len(s); end++ {
+		// An address in quotes may hold a ">" of its own.
+		if end < len(s) && s[end] != '>' {
+			continue
+		}
+		if address, ok := Bare(strings.TrimSpace(s[open+1 : end])); ok {
+			return NameBefore(s, open), address, true
+		}
+	}
+	return "", "", false
+}
+
+// Bare reads a text that is an address and nothing else, also one with a blank
+// before the "@" and no quotes.
+func Bare(s string) (address string, ok bool) {
+	if a, err := mail.ParseAddress("<" + s + ">"); err == nil {
+		return a.Address, true
+	}
+	local, domain, at := strings.Cut(s, "@")
+	return s, at && local != "" && domain != "" && local == strings.TrimSpace(local) &&
+		!strings.ContainsAny(local, `<>,;:"()[]\`) && !strings.ContainsAny(domain, ` @<>,;:"()\`)
+}
+
+var inQuotes = regexp.MustCompile(`^"(?:[^"\\]|\\.)*"$`)
+
+// NameBefore is the name in s before the address at i, without quotes around it.
+func NameBefore(s string, i int) string {
+	name := strings.TrimSpace(s[:i])
+	if !inQuotes.MatchString(name) {
+		return name
+	}
+	return strings.NewReplacer(`\"`, `"`, `\\`, `\`).Replace(name[1 : len(name)-1])
+}
+
+// Setting is a value of the settings without the quotes around the whole of it,
+// which YAML and .env files leave there.
+func Setting(s string) string {
+	s = strings.TrimSpace(s)
+	for len(s) > 1 && (s[0] == '"' || s[0] == '\'') && s[len(s)-1] == s[0] {
+		s = strings.TrimSpace(s[1 : len(s)-1])
+	}
+	return s
 }
 
 // ReadsAsItself says that an email to this address, as it is stored and shown,

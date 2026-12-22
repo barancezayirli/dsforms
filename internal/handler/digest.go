@@ -71,7 +71,7 @@ func (d *Digest) Run() (bool, error) {
 
 	l := d.letter(held, total)
 	// The subject says what the title does.
-	if err := d.Mailer.SendLetter(d.To, "Formward: "+l.Title, l); err != nil {
+	if err := d.Mailer.SendLetter(sender.Setting(d.To), "Formward: "+l.Title, l); err != nil {
 		return false, fmt.Errorf("digest: send: %w", err)
 	}
 	return true, nil

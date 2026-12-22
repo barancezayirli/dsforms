@@ -10,7 +10,7 @@ SMTP — it just has nowhere to send the notification.
 |----------|----------|---------|-------------|
 | `SECRET_KEY` | **Yes** | — | Random string for signing flash cookies. Generate with `openssl rand -base64 32`. The process refuses to start without it rather than inventing a default, because a shared default would let anyone forge a cookie on any instance. |
 | `SMTP_HOST` | For email | — | SMTP server hostname |
-| `SMTP_PORT` | No | `587` | SMTP port |
+| `SMTP_PORT` | No | `587` | SMTP port, of a server that starts in the open and turns to TLS (587 or 25). 465, which is TLS from the start, is not supported. |
 | `SMTP_USER` | No | — | SMTP username (empty for auth-free servers like Mailpit) |
 | `SMTP_PASS` | No | — | SMTP password |
 | `SMTP_FROM` | For email | — | From address, e.g. `Formward <noreply@example.com>`. With several addresses the first is used. Without one, the text is the sender's name and `SMTP_USER` the address; see [SMTP providers](#smtp-providers). |
@@ -40,6 +40,12 @@ SMTP — it just has nowhere to send the notification.
 - **Brevo** — free tier, 300 emails/day
 
 Any SMTP server works; these are just the ones with a tested example.
+
+`SMTP_FROM` is a name and an address, `Acme, Inc. <hello@example.com>`. The name
+may hold anything, also a comma or an "@", and needs no quotes. The address in
+"<...>" is the sender. Without "<...>" it is the first word that is an address,
+and the words before it are the name. Quotes left around the whole value, as in
+some `.env` and YAML files, are ignored, for `DIGEST_TO` too.
 
 If `SMTP_FROM` holds no address and `SMTP_USER` is not one either (such as
 `apikey`), the text stands as it is and the server is told `SMTP_USER`. Without

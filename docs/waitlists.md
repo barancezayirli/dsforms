@@ -59,8 +59,8 @@ a person's name. Your list and its export have it as typed.
   characters.
 - A name is left out when it holds "://", "www.", "@", or a dot with a word before
   it and a lower-case letter or a digit after it, such as "example.com" or "3.5".
-- Any other dot with a letter right after it gets a space: "Dr.Who" reads
-  "Dr. Who".
+- Any other dot with a letter, digit, accent or symbol right after it gets a
+  space: "Dr.Who" reads "Dr. Who". Before punctuation it stays: "(Jr.)".
 
 Where there is no name, the space before `{{name}}` goes too: "Hi {{name}},"
 reads "Hi,". A subject that is then empty is replaced by the waitlist's name.
