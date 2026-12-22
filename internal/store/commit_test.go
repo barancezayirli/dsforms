@@ -22,20 +22,27 @@ func TestAWriteThatWaitedAcrossAReplacementIsRefused(t *testing.T) {
 			return err
 		},
 	}
-	// Each is what happens while the write waits for its turn.
-	whiles := map[string]func(s *Store, path string) error{
-		"the pool is closed": func(s *Store, _ string) error { return s.DB().Close() },
-		"what waits is dropped": func(s *Store, _ string) error {
-			conn, err := s.DB().Conn(context.Background())
-			if err != nil {
-				return err
-			}
-			defer conn.Close()
-			return conn.Raw(func(c any) error { c.(interface{ DropWaiting() }).DropWaiting(); return nil })
-		},
-		"the file is removed": func(_ *Store, path string) error { return os.Remove(path) },
+	drop := func(s *Store) error {
+		conn, err := s.DB().Conn(context.Background())
+		if err != nil {
+			return err
+		}
+		defer conn.Close()
+		return conn.Raw(func(c any) error { c.(interface{ DropWaiting() }).DropWaiting(); return nil })
 	}
-	for why, meanwhile := range whiles {
+	// What happens before the write begins, and while it waits for its turn.
+	type happens struct {
+		before, meanwhile func(s *Store, path string) error
+	}
+	nothing := func(*Store, string) error { return nil }
+	for why, then := range map[string]happens{
+		"what waits is dropped": {nothing, func(s *Store, _ string) error { return drop(s) }},
+		"a restore closes the pool": {
+			func(s *Store, _ string) error { return drop(s) },
+			func(s *Store, _ string) error { return s.DB().Close() },
+		},
+		"the file is removed": {nothing, func(_ *Store, path string) error { return os.Remove(path) }},
+	} {
 		for what, write := range writes {
 			t.Run(why+", "+what, func(t *testing.T) {
 				t.Parallel()
@@ -61,6 +68,9 @@ func TestAWriteThatWaitedAcrossAReplacementIsRefused(t *testing.T) {
 					t.Fatal(err)
 				}
 				defer turn.Rollback() //nolint:errcheck // the second time it does nothing
+				if err := then.before(s, path); err != nil {
+					t.Fatal(err)
+				}
 				pool := s.DB()
 				ended := make(chan error, 1)
 				go func() { ended <- write(s) }()
@@ -69,7 +79,7 @@ func TestAWriteThatWaitedAcrossAReplacementIsRefused(t *testing.T) {
 						t.Fatal("after 20 seconds the write has no connection")
 					}
 				}
-				if err := meanwhile(s, path); err != nil {
+				if err := then.meanwhile(s, path); err != nil {
 					t.Fatal(err)
 				}
 				if err := turn.Rollback(); err != nil {

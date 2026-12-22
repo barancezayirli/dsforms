@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
-	"log"
 	"os"
 
 	"github.com/barancezayirli/formward/internal/sqlfile"
@@ -17,9 +16,10 @@ import (
 // then go into the file that was set aside and be said to be stored. So each
 // write is asked about at the moment it is committed, and refused when:
 //
-//   - its pool has been closed, as a restore does before it renames the files;
 //   - it began before DropWaiting, which a restore calls while it has the turn
 //     to write: whatever waits for that restore is not committed behind it;
+//   - the restore has since closed the pool, as it does before it renames the
+//     files;
 //   - its file is no longer the data, nor set aside by a restore that may still
 //     put it back. This is what holds for a command beside the server.
 
@@ -41,6 +41,8 @@ type guarded struct {
 	pool  *connector
 	inTx  bool
 	began uint64 // the pool's count of drops when the write under way began
+	// refused is why the write under way was not committed.
+	refused error
 }
 
 // guard wraps a connection that was just opened.
@@ -62,13 +64,23 @@ func (g *guarded) DropWaiting() { g.pool.drops.Add(1) }
 // begin notes where a statement outside a transaction, or a transaction, begins.
 func (g *guarded) begin() {
 	if !g.inTx {
-		g.began = g.pool.drops.Load()
+		g.began, g.refused = g.pool.drops.Load(), nil
 	}
+}
+
+// why puts the reason of a refusal in the place of SQLite's own error for it,
+// which only says that a constraint failed.
+func (g *guarded) why(err error) error {
+	if err != nil && g.refused != nil {
+		return fmt.Errorf("nothing was stored: %w", g.refused)
+	}
+	return err
 }
 
 func (g *guarded) ExecContext(ctx context.Context, query string, args []driver.NamedValue) (driver.Result, error) {
 	g.begin()
-	return g.driverConn.ExecContext(ctx, query, args)
+	result, err := g.driverConn.ExecContext(ctx, query, args)
+	return result, g.why(err)
 }
 
 func (g *guarded) QueryContext(ctx context.Context, query string, args []driver.NamedValue) (driver.Rows, error) {
@@ -93,7 +105,7 @@ type guardedTx struct {
 
 func (t guardedTx) Commit() error {
 	defer func() { t.conn.inTx = false }()
-	return t.Tx.Commit()
+	return t.conn.why(t.Tx.Commit())
 }
 
 func (t guardedTx) Rollback() error {
@@ -104,16 +116,16 @@ func (t guardedTx) Rollback() error {
 // mayCommit refuses a write with anything but 0, which rolls it back.
 func (g *guarded) mayCommit() int32 {
 	var err error
-	switch {
-	case g.pool.closed.Load():
-		err = errors.New("the database was closed while the write waited")
-	case g.began != g.pool.drops.Load():
+	switch drops := g.pool.drops.Load(); {
+	case g.began != drops:
 		err = errors.New("a restore took its turn while the write waited")
+	case drops > 0 && g.pool.closed.Load():
+		err = errors.New("a restore is replacing the database")
 	default:
 		err = g.pool.kept()
 	}
 	if err != nil {
-		log.Printf("a write to %s was refused and nothing is stored: %v", g.pool.name, err)
+		g.refused = err
 		return 1
 	}
 	return 0
