@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"log"
 	"net/http"
-	"sort"
 	"strings"
 
 	"github.com/barancezayirli/formward/internal/redact"
@@ -86,6 +85,8 @@ type submissionDetailData struct {
 	PageData
 	Form       store.Form
 	Submission store.Submission
+	// Who sent it, whole.
+	From, Email string
 
 	// Fields are the submission's data keys in sorted order, excluding the
 	// message body. Sorted because Go randomises map iteration and the old
@@ -195,6 +196,8 @@ func (h *AdminHandler) SubmissionDetail(w http.ResponseWriter, r *http.Request) 
 		PageData:   h.Shell(w, r, form.Name, "forms"),
 		Form:       form,
 		Submission: sub,
+		From:       senderName(sub.Data),
+		Email:      emailBeside(sub.Data),
 		Fields:     fields,
 		Message:    message,
 		Hidden:     hiddenBlocks(sub.Data),
@@ -224,31 +227,4 @@ func (h *AdminHandler) SubmissionDetail(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	h.Render(w, "submission_detail.html", data)
-}
-
-// messageKeys are the field names rendered as the message body rather than as a
-// row in the field grid.
-var messageKeys = map[string]bool{"message": true, "body": true, "content": true}
-
-// splitSubmissionFields separates the message body from the rest of a
-// submission's fields and returns those fields in a stable order.
-func splitSubmissionFields(data map[string]string) ([]Field, string) {
-	keys := make([]string, 0, len(data))
-	for k := range data {
-		keys = append(keys, k)
-	}
-	sort.Strings(keys)
-
-	var (
-		fields  []Field
-		message string
-	)
-	for _, k := range keys {
-		if messageKeys[strings.ToLower(k)] && message == "" {
-			message = data[k]
-			continue
-		}
-		fields = append(fields, Field{Key: k, Value: data[k]})
-	}
-	return fields, message
 }

@@ -281,12 +281,15 @@
      Opening a message changes what the list behind it says. The server is asked
      for that page again, and each part marked data-live takes what it now
      holds. What has not changed is left alone, so the focus and the ticks stay. */
+  var listAsked = 0; // the newest asking for the list, as `asked` for a message
+
   function bringUpToDate(url) {
     if (!url) return;
+    var mine = ++listAsked;
     fetch(url, { credentials: 'same-origin' })
       .then(function (r) { return r.ok && !r.redirected ? r.text() : null; })
       .then(function (html) {
-        if (!html) return;
+        if (!html || mine !== listAsked) return;
         var fresh = new DOMParser().parseFromString(html, 'text/html');
         $$('[data-live]').forEach(function (old) {
           var now = $('[data-live="' + old.getAttribute('data-live') + '"]', fresh);

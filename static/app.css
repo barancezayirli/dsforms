@@ -115,6 +115,8 @@ a.link:hover { text-decoration: underline; }
 
 /* — the three layout classes — */
 .stack { display: flex; flex-direction: column; gap: 16px; }
+/* A form that only names others shows nothing, and takes no gap of its own. */
+.stack > form:not(:has(> :not([type="hidden"]))) { display: none; }
 .cluster { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .cluster[hidden] { display: none; }
 .split { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; }
@@ -515,6 +517,7 @@ a.link:hover { text-decoration: underline; }
 .recent-row:last-child { background-image: none; }
 .recent-top { display: flex; align-items: center; gap: 9px; }
 .recent-top .person-name { flex: 1; min-width: 0; }
+.recent-top .nowrap { font-size: 12.5px; }
 .recent-unread { color: var(--ink); font-weight: 650; }
 .recent-line { display: block; margin-top: 3px; font-size: 13.5px; }
 .meter { position: relative; height: 9px; border-radius: var(--radius-pill); background: var(--wash); overflow: hidden; }
@@ -571,24 +574,31 @@ a.link:hover { text-decoration: underline; }
 .list-inbox .person-text { flex: 1; }
 /* Rows of one height, also for one without an address. */
 .list-inbox .person { min-height: 42px; }
-/* The tags get what a card can spare. */
-@container (min-width: 700px) {
-  .list-inbox th.cell-signals { width: 170px; }
+/* The tags get what they need on one line, and the preview the rest. */
+@container (min-width: 680px) {
+  .list-inbox th.cell-from { width: 22%; }
+  .list-inbox th.cell-signals { width: 196px; }
+  .list-inbox .cell-signals .tag { white-space: nowrap; }
 }
-@container (min-width: 900px) {
-  .list-inbox th.cell-signals { width: 240px; }
+/* A wide card: the columns of the picture. */
+@container (min-width: 1040px) {
+  .list-inbox th.cell-from { width: 20%; }
+  .list-inbox th.cell-signals { width: 25%; }
+  .list-inbox th.cell-when { width: 12%; }
 }
 /* On a phone a message reads from top to bottom. */
 @media (max-width: 640px) {
   .number-strip-3 > .card { padding: 16px 12px 16px 16px; }
   .number-sub a { display: inline-flex; align-items: center; min-height: 44px; margin-block: -10px; }
+  /* A finger's width, with the count 10px from the box: the box lies over it. */
   .card-list .field-tick { min-width: 44px; }
+  .card-list .bar .field-tick { margin-right: -26px; position: relative; z-index: 1; }
   .list-inbox, .list-inbox tbody { display: block; }
-  .list-inbox tbody tr { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; grid-template-areas: "tick from when" "tick preview delete" "tick signals signals"; align-items: start; padding: 10px 0; }
+  .list-inbox tbody tr { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; grid-template-areas: "tick from when" "tick preview preview" "tick signals signals"; align-items: start; padding: 12px 0; }
   .list-inbox td { display: block; min-width: 0; padding: 2px 0; }
   /* The box stands at the card's edge and keeps a finger's width. */
   .list-inbox .cell-tick { grid-area: tick; }
-  .list-inbox .cell-tick .field-tick { margin-right: -14px; }
+  .list-inbox .cell-tick .field-tick { margin-right: -18px; }
   .list-inbox .person { gap: 7px; }
   .list-inbox .cell-from { grid-area: from; }
   /* In line with the name and the address, which stand beside the dot. */
@@ -596,17 +606,20 @@ a.link:hover { text-decoration: underline; }
   .list-inbox .cell-signals { grid-area: signals; margin-left: 14px; }
   .list-inbox .cell-signals .tag { white-space: nowrap; }
   .list-inbox .cell-when { grid-area: when; }
-  .list-inbox .cell-delete { grid-area: delete; justify-self: end; align-self: end; }
+  /* No bin on a row: a message is deleted by ticking it, or where it is read. */
+  .list-inbox td.cell-delete { display: none; }
   .list-inbox .truncate:not(.cell-preview) { white-space: nowrap; }
   .list-inbox a.person-name { padding-block: 11px; margin-block: -11px; }
   .list-inbox .person { min-height: 0; }
 }
 
 /* One message */
-.card-message { max-width: 720px; padding: 0; gap: 0; }
+.card-message { max-width: 720px; }
+/* A card that holds a message runs to its own edges, with room under the last box. */
+.card:has(> .drawer-body) { padding: 0 0 22px; gap: 0; }
 .btn-back { max-width: 100%; }
 .drawer-scroll { flex: 1; min-height: 0; overflow-y: auto; padding-bottom: 22px; }
-.drawer-toolbar { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; padding: 12px 18px; position: sticky; top: 0; z-index: 2; background: var(--sheet); border-radius: inherit; }
+.drawer-toolbar { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; padding: 14px 18px; position: sticky; top: 0; z-index: 2; background: var(--sheet); border-radius: inherit; }
 .drawer-steps { gap: 4px; }
 @media (min-width: 641px) {
   /* As in the picture: round buttons, the two steps a size smaller. */
@@ -615,6 +628,7 @@ a.link:hover { text-decoration: underline; }
 }
 .drawer-steps .dim { font-size: 13px; margin-left: 4px; }
 .drawer-body { padding: 26px 28px 10px; }
+.drawer-body > .hr { margin: 18px 0; }
 .message-head { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 8px 14px; }
 .message-head .person { flex: 1 1 240px; align-items: flex-start; }
 .message-head h1.person-name, .message-head h2.person-name { font-size: 18px; font-weight: 550; letter-spacing: -.02em; color: var(--ink); }
@@ -629,14 +643,12 @@ a.link:hover { text-decoration: underline; }
 .panel-box .rule-box, .panel-box .notice { margin-top: 10px; }
 .panel-box .rule-head > .tag { margin-left: auto; }
 .rule-box .code-row { margin-top: 5px; }
-.field-grid { display: grid; grid-template-columns: minmax(0, 120px) minmax(0, 1fr); gap: 10px 18px; }
+.field-grid { display: grid; grid-template-columns: minmax(0, 130px) minmax(0, 1fr); gap: 10px 18px; }
 .field-key { font-size: 13px; color: var(--quiet); padding-top: 2px; overflow-wrap: anywhere; }
 .field-val { font-size: 15px; white-space: pre-wrap; overflow-wrap: anywhere; }
 .locked { overflow: hidden; }
 @media (max-width: 640px) {
-  .drawer-body { padding: 18px 18px 10px; }
-  .drawer-toolbar { padding: 10px 12px; gap: 6px; }
-  .message-check { margin-inline: 12px; }
+  .drawer-toolbar { gap: 6px; }
   /* Under the name, and in line with it. */
   .message-when { text-align: left; padding-left: 51px; }
 }

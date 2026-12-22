@@ -77,6 +77,9 @@ type heldRow struct {
 	SignalsFailed bool
 }
 
+// FromWhole is the sender's name for the panel of the one that is open.
+func (r heldRow) FromWhole() string { return senderName(r.Data) }
+
 // Rules returns the rule names that fired, for the Signals column.
 func (h heldRow) Rules() []string {
 	seen := map[screen.Check]bool{}

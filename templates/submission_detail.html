@@ -60,7 +60,7 @@
 {{define "reader-body"}}
 <div class="drawer-body">
   <div class="message-head">
-    {{template "person" (dict "Name" (sender .Submission.Data) "Email" (emailUnder .Submission.Data) "Unread" true "Large" true "Head" (or (and .Fragment "h2") "h1"))}}
+    {{template "person" (dict "Name" .From "Email" .Email "Unread" true "Large" true "Head" (or (and .Fragment "h2") "h1"))}}
     <div class="message-when">
       <div>{{.Submission.CreatedAt.Format "Jan 2, 2006 15:04"}}</div>
       {{if .Submission.IP}}<div class="dim mono">{{.Submission.IP}}</div>{{end}}
