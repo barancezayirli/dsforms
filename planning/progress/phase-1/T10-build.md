@@ -26,3 +26,9 @@ Commits: `1c93bb7` addresses and head · `27c9848` time limits · `ee0750f` name
 - The talk with the server stops after 1 MB of answers.
 - Pictures taken again. Button top at 1280: few 380, many 580 (design 549, the "more fields" line now stands above it); card: few 427, many 628.
 
+
+## Last round (N4 to N7)
+Commit `a2ef4ff`. Gate 6/6 (`T10-gate3.out`); both fuzz tests 150 s each.
+- N4: `sender.ReadsAsItself`, asked at the sign-up door; `ReadAddress` moved to `internal/sender/address.go` with it, since `handler` doesn't import `mail`.
+- N5: `internal/letter/address.go`; the list of endings is gone. `www` counts with any of the four dots. Control characters that end no line are skipped when a name is judged, as what nobody sees is.
+- N6: `letter.ForWaitlist`. N7: `bounded` in `internal/mail/smtp.go` notes the `HELO` line, as `smtp.Client` doesn't tell the greeting.
