@@ -26,3 +26,9 @@ Strength, Max; person Tag; bare-start Wide; `card-actions-even`; `data-confirm-n
   connected"). Dates of last use stay absolute. The column "Until" shows the end; there is no choice of it.
 - Refused and failed restores keep today's sentences (`upgrade_restore_test.go`).
 - The question's button keeps the name of the pressed button.
+
+## Checks at 7e2b712
+
+`go test`: only `TestRenderedPasswordHintStatesTheEnforcedMinimum` fails. `make e2e`: 446 passed, 3 failed: the two above
+and the small link of "Sent before", fixed after that run (`settings.spec.ts` and `forms.spec.ts` then 59 passed).
+Gate: 1-4 of 6 ok, stops at 5/6 on the same Go test; 6/6 not run. Log: scratchpad `T13-gate.out`.
