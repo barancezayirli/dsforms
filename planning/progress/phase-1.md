@@ -72,3 +72,4 @@
 - 2026-12-21 23:42 T6 tests for the last three points 4fd27ed; one changed from a warning to a refusal
 - 2026-12-21 23:44 T6 tests complete at 23a4c2f; fix round 5, the last, started
 - 2026-12-21 23:49 T9 tests d9fe0b3; two more asked
+- 2026-12-21 23:52 T9 tests complete at eed16dd; build started
