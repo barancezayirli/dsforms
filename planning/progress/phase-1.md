@@ -148,3 +148,6 @@
 - 2026-12-22 10:02 F6 claimed by phase-1/f6-restore: a restore becomes one write into the running database, instead of moving files (F6-decisions.md). It replaces that part of F3; the queue for writes stays
 - 2026-12-22 10:02 T14 goes on in phase-1/t14-visitors-2, from the same commits; what a visitor sees during a restore is F6's
 - 2026-12-22 10:02 T13 last round: tests at 647389b, being built
+- 2026-12-22 10:27 T14 done: gates passed at fce8aca
+- 2026-12-22 10:27 T17 claimed by phase-1/t17-multipart
+- 2026-12-22 10:27 T13 last round built at 8e6fc04, not merged: a test sets a value while the program reads it; the test is being mended

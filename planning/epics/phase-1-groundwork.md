@@ -651,7 +651,7 @@ Produces: nothing
 - [ ] GRD-AC28
 
 ### T14 · Visitors: a form that is gone says so
-Status: in progress
+Status: done
 Covers: GRD-R17, GRD-AC41, GRD-AC42, GRD-D20
 Depends on: T5
 Touches: internal/handler/submit.go, internal/handler/waitlist_submit.go, templates/form_gone.html (new), handler.Pages
@@ -680,8 +680,8 @@ Produces: nothing
 - GRD-D20: a form in a frame of a website is refused, and one is taken → the visitor sees the page in the frame; no page of the app can be framed (default)
 
 #### Criteria
-- [ ] GRD-AC41
-- [ ] GRD-AC42
+- [x] GRD-AC41: visitor_pages_test.go, e2e/look.spec.ts; tried on the built program; pictures in planning/qa/phase-1/T14
+- [x] GRD-AC42: visitor_pages_test.go, every_address_test.go, visitor_rush_test.go; tried on the built program
 
 ### T15 · Tests: every package reaches its minimum
 Status: todo
@@ -720,7 +720,7 @@ Produces: nothing
 - [ ] T15-AC2 Each added test fails when the behaviour it names is broken; none only runs the code. Shown once for each, with the line that was broken, in the task's note.
 
 ### T17 · Forms: a website may send them as multipart
-Status: todo
+Status: in progress
 Covers: GRD-R22, GRD-AC50, GRD-AC51, GRD-D25, GRD-D26
 Depends on: T14
 Touches: internal/handler/submit.go, internal/handler/waitlist_submit.go, a new file beside them that reads a post, README.md, docs/waitlists.md
