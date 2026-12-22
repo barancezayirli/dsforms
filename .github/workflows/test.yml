@@ -32,8 +32,15 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # In two parts beside each other, each with about half of the tests of every
+  # package: one takes the names that the other leaves, so together they are all
+  # of them, a new one too. What is checked once stands in the first part.
   test:
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        tests: ['-run=^Test[A-E]', '-skip=^Test[A-E]']
 
     steps:
       - uses: actions/checkout@v7
@@ -47,6 +54,7 @@ jobs:
           cache: true
 
       - name: gofmt
+        if: strategy.job-index == 0
         # Only tracked files. The working tree can hold untracked scratch
         # directories, and a formatting check that fails on those is a check
         # people learn to ignore.
@@ -59,12 +67,14 @@ jobs:
           fi
 
       - name: go vet
+        if: strategy.job-index == 0
         run: make lint
 
       - name: go build
         run: go build ./...
 
       - name: workflow self-test
+        if: strategy.job-index == 0
         # The hooks and gate scripts in .claude/workflow. They are written on
         # macOS, so this is the only place they meet Linux's bash, sed and awk.
         run: .claude/workflow/scripts/self-test.sh
@@ -79,7 +89,7 @@ jobs:
         #
         # -timeout is per package: a hung test fails here with its stack long
         # before the job's own limit would end it.
-        run: go test -race -count=1 -timeout 5m ./...
+        run: go test -race -count=1 -timeout 5m "${{ matrix.tests }}" ./...
 
   # The built program in a real browser (e2e/). Beside the Go tests, not after them.
   browser:

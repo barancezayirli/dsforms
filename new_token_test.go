@@ -182,10 +182,7 @@ func TestANewTokenIsWrittenNowhereButOnItsPage(t *testing.T) { // GRD-AC28: no c
 
 	// Kept in memory alone: started again, it can't be shown.
 	to = makesToken(t, v, "Second")
-	templates, err := parseTemplates()
-	if err != nil {
-		t.Fatal(err)
-	}
+	templates := shippedTemplates(t)
 	v.r = routes(serverDeps{store: s, templates: templates, cfg: config.Config{BaseURL: site, SecretKey: strings.Repeat("a", 32), RateBurst: 100, RatePerMinute: 600, MCPEnabled: true, MCPOAuth: true}})
 	saysItIsOver(t, "started again", v.get(to))
 }

@@ -56,6 +56,7 @@ The product is called dsforms and has a dark purple admin. It becomes Formward: 
 - **R16.** Every number and chart on Overview shows what its label says. (F27)
 - **R17.** A visitor who uses the address of a form that no longer exists gets a page that says so, without needing to know Formward. (F27)
 - **R22.** A form that a website sends as `multipart/form-data` (its own code with `FormData`, or a form with a file field) is taken as any other: its text is stored, its files are not. (F1)
+- **R23.** The check for random letters leaves ordinary names and words alone, in the languages the app's visitors write, and still finds the random strings of real spam. (F1)
 
 **Held messages**
 - **R18.** An opened held message shows what the person wrote, next to the reasons it was held. (F61)
@@ -114,6 +115,7 @@ The product is called dsforms and has a dark purple admin. It becomes Formward: 
 - **AC42.** A program that asks for JSON from a deleted form gets "not found", as today, now in JSON. (R17)
 - **AC50.** A message and a waitlist sign-up sent as `multipart/form-data` are stored with the same fields, checks, spam rules and answers as the same post sent the classic way. (R22)
 - **AC51.** With a file in the form, the message is stored without it and names the file as not kept; nothing of the file is written to the disk. (R22)
+- **AC52.** Of a list of at least 300 real surnames, company names and words from at least ten languages, no more than 2 in 100 count as random letters, and no message made of them alone is held. Every real spam message in the tests is held as before. (R23)
 
 **Held messages**
 - **AC43.** An opened held message shows every field the person filled in, then the message, as an accepted one does. (R18)
@@ -154,7 +156,9 @@ The product is called dsforms and has a dark purple admin. It becomes Formward: 
 - **D24.** Search shows the 50 newest and says when there are more. (default)
 - **D25.** Forms sent as `multipart/form-data` are read in this phase, their text fields only. (owner, 2026-12-22)
 - **D26.** A chosen file shows in the message as its name and "(file not kept)", so that the owner knows to ask for it. The text has the same limit as today; with files a post may be up to 10 MB, read past and never stored. A backslash in a field's name may be lost when a form is sent this way, because senders write it in two ways. (default)
-- **D27.** An `email` field that is sent empty counts as no address: the message is taken. A wrong address is refused as before, and a waitlist still needs one. (default)
+- **D27.** An `email` field that is sent empty counts as no address: the message is taken. A wrong address is refused as before, and a waitlist still needs one. (owner, 2026-12-22)
+- **D28.** The waitlist's answer to an address that is on the list already stays as it is, until a sign-up is confirmed by a link in a later phase. (owner, 2026-12-22)
+- **D29.** The check for random letters is made less strict in this phase. (owner, 2026-12-22)
 
 ## 7. Open questions
 - none

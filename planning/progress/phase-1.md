@@ -161,3 +161,5 @@
 - 2026-12-22 12:12 F6 built at 1f96d81, in strict review; tried by the lead: 10 restores under 40 writers, 39,470 posts, none refused, none lost
 - 2026-12-22 12:12 F5: a run was red because this computer has Go 1.27 and GitHub 1.25: the Makefile uses the project's version now
 - 2026-12-22 12:12 T15 claimed by phase-1/t15-coverage: first part written (handler, auth, mcpserver, sender, flash, screen); the rest after F5, F6 and F7
+- 2026-12-22 12:19 the owner decided: an empty email field is accepted (D27), the waitlist's "already joined" stays (D28), the check for random letters gets less strict in this phase (D29, new task T18)
+- 2026-12-22 12:19 F5 merged at a730eb6; GitHub's run 51145548415 of its branch is green

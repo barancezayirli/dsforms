@@ -170,10 +170,7 @@ func TestWithAgentsSwitchedOffAnAppCanStillBeDisconnected(t *testing.T) { // GRD
 	if a := must(t, v.get(addToken), 200); strings.Contains(a.words, "MCP_ENABLED") {
 		t.Errorf("GRD-AC28 agents are on, and the page says %q", off)
 	}
-	templates, err := parseTemplates()
-	if err != nil {
-		t.Fatal(err)
-	}
+	templates := shippedTemplates(t)
 	// The same data, started again without them.
 	v.r = routes(serverDeps{store: s, templates: templates, cfg: config.Config{BaseURL: site, SecretKey: strings.Repeat("a", 32), RateBurst: 100, RatePerMinute: 600}})
 	a := must(t, v.get(addToken), 200)

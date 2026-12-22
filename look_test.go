@@ -303,11 +303,55 @@ func readings(list *parse.ListNode) []string {
 	return out
 }
 
-var (
-	formEnd = regexp.MustCompile(`^(?i:</form[\s>])`)
-	tagOpen = regexp.MustCompile(`^<([a-zA-Z][\w-]*)`)
-	tagAttr = regexp.MustCompile(`^[\s/]*([^\s"'<>/=]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>` + "`" + `]+)))?`)
-)
+// blank is what stands between the parts of a tag, and notAName ends the name of
+// an attribute, notBare a value without quotes.
+const blank, notAName, notBare = " \t\n\f\r", " \t\n\f\r\"'<>/=", " \t\n\f\r\"'=<>`"
+
+// startOf is the longest start of text without one of these characters.
+func startOf(text, without string) string {
+	if end := strings.IndexAny(text, without); end >= 0 {
+		return text[:end]
+	}
+	return text
+}
+
+// tagName is the name of the element that a tag opens, or "" when it opens none.
+// It and nextAttr read letter by letter: every page of every test comes by here,
+// and patterns took an eighth of the time of all of them.
+func tagName(tag string) string {
+	letter := func(c byte) bool { return 'a' <= c|0x20 && c|0x20 <= 'z' }
+	if len(tag) < 2 || tag[0] != '<' || !letter(tag[1]) {
+		return ""
+	}
+	end := 2
+	for end < len(tag) && (letter(tag[end]) || '0' <= tag[end] && tag[end] <= '9' || tag[end] == '_' || tag[end] == '-') {
+		end++
+	}
+	return tag[1:end]
+}
+
+// nextAttr is the first attribute in what is left of a tag, as it is written, and
+// what stands after it. The name is "" when there is none.
+func nextAttr(tag string) (name, value, rest string) {
+	tag = strings.TrimLeft(tag, blank+"/")
+	name = startOf(tag, notAName)
+	rest = tag[len(name):]
+	is, found := strings.CutPrefix(strings.TrimLeft(rest, blank), "=")
+	if name == "" || !found {
+		return name, "", rest
+	}
+	is = strings.TrimLeft(is, blank)
+	if is != "" && (is[0] == '"' || is[0] == '\'') {
+		if value, after, closed := strings.Cut(is[1:], is[:1]); closed {
+			return name, value, after
+		}
+		return name, "", rest
+	}
+	if value = startOf(is, notBare); value == "" {
+		return name, "", rest
+	}
+	return name, value, is[len(value):]
+}
 
 // readHTML returns the elements of a piece of HTML in their order, and the
 // words between them. An example to copy is words, or the value of an
@@ -328,10 +372,10 @@ func readHTML(text string) ([]element, string) {
 			continue
 		}
 		tag := firstTag(text)
-		m := tagOpen.FindStringSubmatch(tag)
-		if m == nil { // an end tag, a doctype, or a lone "<"
+		name := tagName(tag)
+		if name == "" { // an end tag, a doctype, or a lone "<"
 			if len(text) > 1 && (text[1] == '/' || text[1] == '!') {
-				if formEnd.MatchString(text) {
+				if len(text) > 6 && strings.EqualFold(text[:6], "</form") && strings.IndexByte(blank+">", text[6]) >= 0 {
 					form = 0
 				}
 				_, text, _ = strings.Cut(text, ">")
@@ -342,28 +386,25 @@ func readHTML(text string) ([]element, string) {
 			}
 			continue
 		}
-		el := element{name: strings.ToLower(m[1])}
+		el := element{name: strings.ToLower(name)}
 		if el.name == "form" {
 			forms++
 			form = forms
 		}
 		el.form = form
-		tag, text = tag[len(m[0]):], text[len(m[0]):]
+		left := tag[1+len(name):]
 		for {
-			a := tagAttr.FindStringSubmatch(tag)
-			if a == nil {
+			name, value, rest := nextAttr(left)
+			if name == "" {
 				break
 			}
-			el.attrs = append(el.attrs, attribute{strings.ToLower(a[1]), html.UnescapeString(a[2] + a[3] + a[4])})
-			tag, text = tag[len(a[0]):], text[len(a[0]):]
+			el.attrs = append(el.attrs, attribute{strings.ToLower(name), html.UnescapeString(value)})
+			left = rest
 		}
-		_, text, _ = strings.Cut(text, ">")
+		_, text, _ = strings.Cut(text[len(tag)-len(left):], ">")
 		words.WriteByte(' ')
 		if slices.Contains([]string{"script", "style", "title", "textarea"}, el.name) {
-			end := strings.Index(strings.ToLower(text), "</"+el.name)
-			if end < 0 {
-				end = len(text)
-			}
+			end := endOf(text, el.name)
 			el.text, text = text[:end], text[end:]
 			if el.name == "title" || el.name == "textarea" {
 				el.text = html.UnescapeString(el.text)
@@ -372,6 +413,22 @@ func readHTML(text string) ([]element, string) {
 		out = append(out, el)
 	}
 	return out, strings.Join(strings.Fields(words.String()), " ")
+}
+
+// endOf is where the element with this name ends in text: at its end tag, or
+// where the text does.
+func endOf(text, name string) int {
+	for at := 0; ; {
+		next := strings.Index(text[at:], "</")
+		if next < 0 {
+			return len(text)
+		}
+		at += next
+		if from := at + 2; len(text) >= from+len(name) && strings.EqualFold(text[from:from+len(name)], name) {
+			return at
+		}
+		at += 2
+	}
 }
 
 // firstTag is text up to the first ">" that is not in quotes. The patterns are
