@@ -46,24 +46,22 @@ func StopsOf(t *testing.T, end string, journals bool) []Stop {
 	if err := live.CreateSubmission(store.Submission{ID: Had[1], FormID: "f1", RawData: "{}"}); err != nil {
 		t.Fatal(err)
 	}
-	saved, err := store.Open(upload)
+	saved, err := sql.Open("sqlite", upload)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := saved.CreateSubmission(store.Submission{ID: InBackup[0], FormID: "f2", RawData: "{}"}); err != nil {
+	_, err = saved.Exec("INSERT INTO submissions (id, form_id, data) VALUES (?, 'f2', '{}')", InBackup[0])
+	if err := errors.Join(err, saved.Close()); err != nil {
 		t.Fatal(err)
 	}
-	if err := saved.Close(); err != nil {
-		t.Fatal(err)
-	}
-	var beside *command
+	var beside *sql.DB
 	if journals {
 		if err := live.CreateForm(store.Form{ID: Had[2], Name: Had[2]}); err != nil {
 			t.Fatal(err)
 		}
 		outOfWALMode(t, live, dbPath)
 	} else {
-		beside = startCommand(t, dbPath)
+		beside = besideTheServer(t, dbPath)
 	}
 	opened := false
 	s := &steppedStore{Store: live, path: dbPath}
@@ -77,8 +75,8 @@ func StopsOf(t *testing.T, end string, journals bool) []Stop {
 	s.onClosed = func() {
 		if journals {
 			dirstate.HalfWritten(t, dbPath)
-		} else if !beside.does(t, "write "+Had[2]) {
-			t.Fatal("the command could not write")
+		} else if _, err := beside.Exec("INSERT INTO forms (id, name) VALUES (?, ?)", Had[2], Had[2]); err != nil {
+			t.Fatal(err)
 		}
 	}
 	s.onOpen = func(n int) error {
@@ -122,6 +120,21 @@ func StopsOf(t *testing.T, end string, journals bool) []Stop {
 		t.Fatalf("the restore ended with %v", err)
 	}
 	return stops
+}
+
+// besideTheServer has the data file open as a command does, until the test ends. It
+// is another connection and no other process, which takes long to start.
+func besideTheServer(t *testing.T, path string) *sql.DB {
+	t.Helper()
+	db, err := sql.Open("sqlite", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { db.Close() })
+	if err := db.Ping(); err != nil {
+		t.Fatal(err)
+	}
+	return db
 }
 
 // leaveALog opens a file, writes to it and leaves its log beside it, as an opening

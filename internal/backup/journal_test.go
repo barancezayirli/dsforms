@@ -2,7 +2,6 @@ package backup
 
 import (
 	"bytes"
-	"database/sql"
 	"errors"
 	"log"
 	"os"
@@ -132,11 +131,7 @@ func Stranded(t *testing.T, stays string) (dbPath, said string) {
 	if err := live.CreateSubmission(store.Submission{ID: Had[1], FormID: "f1", RawData: "{}"}); err != nil {
 		t.Fatal(err)
 	}
-	beside, err := sql.Open("sqlite", dbPath)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer beside.Close()
+	beside := besideTheServer(t, dbPath)
 	s := &steppedStore{Store: live, path: dbPath}
 	s.onClosed = func() { // so that the log holds something nothing else does
 		if _, err := beside.Exec("INSERT INTO forms (id, name) VALUES (?, ?)", Had[2], Had[2]); err != nil {
@@ -177,7 +172,7 @@ func Stranded(t *testing.T, stays string) (dbPath, said string) {
 		}
 		return realRename(from, to)
 	}
-	err = Import(s, upload, dbPath)
+	err := Import(s, upload, dbPath)
 	if !tried {
 		t.Fatalf("nothing tried to move or remove the file, so this tests nothing: %v", err)
 	}

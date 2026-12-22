@@ -116,40 +116,51 @@ func (b *slowReopenStore) Reopen(path string) error {
 // from a rolled-back one.
 func restoreFixture(t *testing.T) (live *store.Store, dbPath, uploadPath string) {
 	t.Helper()
-
-	dir := t.TempDir()
-	dbPath = filepath.Join(dir, "live.db")
-	live, err := store.New(dbPath)
+	files, err := fixtureFiles()
 	if err != nil {
-		t.Fatalf("store.New: %v", err)
+		t.Fatalf("making the two databases: %v", err)
 	}
-	if err := live.CreateForm(store.Form{ID: "f1", Name: "Original", EmailTo: "a@b.com"}); err != nil {
-		t.Fatalf("seeding live store: %v", err)
-	}
-
-	otherDir := t.TempDir()
-	otherPath := filepath.Join(otherDir, "other.db")
-	other, err := store.New(otherPath)
-	if err != nil {
-		t.Fatalf("store.New for backup: %v", err)
-	}
-	if err := other.CreateForm(store.Form{ID: "f2", Name: "Restored", EmailTo: "b@c.com"}); err != nil {
-		t.Fatalf("seeding backup store: %v", err)
-	}
-	other.Close()
-
 	// The upload lands beside the live database, which is what the handler now
 	// does and what keeps the swap a same-filesystem rename.
-	uploadPath = filepath.Join(dir, "upload.db")
-	data, err := os.ReadFile(otherPath)
-	if err != nil {
-		t.Fatalf("reading backup file: %v", err)
+	dir := t.TempDir()
+	dbPath, uploadPath = filepath.Join(dir, "live.db"), filepath.Join(dir, "upload.db")
+	for path, content := range map[string][]byte{dbPath: files[0], uploadPath: files[1]} {
+		if err := os.WriteFile(path, content, 0o644); err != nil {
+			t.Fatal(err)
+		}
 	}
-	if err := os.WriteFile(uploadPath, data, 0o644); err != nil {
-		t.Fatalf("writing upload: %v", err)
+	if live, err = store.Open(dbPath); err != nil {
+		t.Fatalf("store.Open: %v", err)
 	}
 	return live, dbPath, uploadPath
 }
+
+// fixtureFiles are the live database and the backup as closed files. Making one
+// waits for the disk many times, so it is done once and every test has its copy.
+var fixtureFiles = sync.OnceValues(func() (files [2][]byte, err error) {
+	dir, err := os.MkdirTemp("", "fixture-")
+	if err != nil {
+		return files, err
+	}
+	defer os.RemoveAll(dir)
+	for i, form := range []store.Form{
+		{ID: "f1", Name: "Original", EmailTo: "a@b.com"},
+		{ID: "f2", Name: "Restored", EmailTo: "b@c.com"},
+	} {
+		path := filepath.Join(dir, form.ID)
+		s, err := store.New(path)
+		if err != nil {
+			return files, err
+		}
+		if err := errors.Join(s.CreateForm(form), s.Close()); err != nil {
+			return files, err
+		}
+		if files[i], err = os.ReadFile(path); err != nil {
+			return files, err
+		}
+	}
+	return files, nil
+})
 
 // seedBackupFile writes a valid Formward database, holding a distinguishable
 // form, to path.
