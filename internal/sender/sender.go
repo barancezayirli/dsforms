@@ -1,6 +1,6 @@
 // Package sender has the rules for a submission's fields, whose names a stranger
 // chose: which one says who wrote, which one is the text, and how a list cuts
-// them short. The pages, the daily list and the emails all ask here. It imports
+// them short. And for how an email address is read. The pages, the daily list and the emails all ask here. It imports
 // nothing from internal/.
 package sender
 

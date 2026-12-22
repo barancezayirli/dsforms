@@ -184,7 +184,7 @@ main.go        config, store, handler construction, routes — no logic
         ├── mcpserver                   the MCP surface; owns the token scopes
         ├── redact                      what a stranger wrote that is not language
         ├── letter                      the one layout of an email, and its blanks
-        ├── sender                      who wrote, the text, the cut for a list
+        ├── sender                      who wrote, the text, the cut for a list, reading an address
         ├── urlsafe                     which URLs we hand out or call
         ├── oauth                       the OAuth protocol rules: PKCE, redirects,
         │                               registration, consent signature, metadata
@@ -228,7 +228,8 @@ diagram claimed `mail` for two rounds because nobody did, and it claimed
   cut a person's name as a list does, and nothing else of ours. A colour of the look stands
   in `internal/letter/letter.html` too, because an email can't use `app.css`.
   Which field names the sender, which is the text and how a list cuts it are
-  `sender`'s, for pages and emails alike.
+  `sender`'s, for pages and emails alike. So is reading an email address: who takes
+  one and who sends to it ask `sender.ReadAddress`.
 
 - **Leaves stay leaves.** `flash` and `safe` import nothing from `internal/` at
   all; `ratelimit` imports only `safe`. That is what makes them testable without

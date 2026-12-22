@@ -14,10 +14,10 @@ import (
 	"net/textproto"
 	"strings"
 	"time"
-	"unicode"
 	"unicode/utf8"
 
 	"github.com/barancezayirli/formward/internal/letter"
+	"github.com/barancezayirli/formward/internal/sender"
 )
 
 // compose is the whole email. sentBy is the "From" as senderOf wrote it and to is
@@ -74,14 +74,12 @@ func version(to *multipart.Writer, kind, content string) error {
 // oneLine is s with every line break and control character as a space.
 func oneLine(s string) string {
 	return strings.TrimSpace(strings.Map(func(r rune) rune {
-		if breaks(r) {
+		if sender.Breaks(r) {
 			return ' '
 		}
 		return r
 	}, s))
 }
-
-func breaks(r rune) bool { return unicode.IsControl(r) || r == '\u2028' || r == '\u2029' }
 
 // The longest a value is written as it is, and the most bytes of it in one
 // encoded word, so that a header's lines stay within what email allows.

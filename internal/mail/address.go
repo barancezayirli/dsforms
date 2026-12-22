@@ -1,7 +1,7 @@
 package mail
 
 // Who an email goes to and who it is from, as an owner or a visitor typed them.
-// Every address is read here, and quoted here, once.
+// Every address is read by sender.ReadAddress and quoted here.
 
 import (
 	"errors"
@@ -11,35 +11,9 @@ import (
 	"regexp"
 	"slices"
 	"strings"
-)
 
-// readAddress is the one person a text names, their address without quotes. The
-// text is read as email writes an address, and taken as it stands when that
-// fails: "john doe@b.example" is one. A second "@" or a line break inside it is
-// refused rather than sent somewhere.
-func readAddress(typed string) (name, address string, err error) {
-	s := strings.TrimSpace(typed)
-	switch {
-	case s == "":
-		return "", "", errors.New("there is none")
-	case strings.IndexFunc(s, breaks) >= 0:
-		return "", "", errors.New("it has a line break or a control character in it")
-	}
-	if a, parseErr := netmail.ParseAddress(s); parseErr == nil {
-		return a.Name, a.Address, nil
-	}
-	at := strings.LastIndex(s, "@")
-	if at < 0 {
-		if strings.ContainsAny(s, ` ,;:<>"()[]\`) {
-			return "", "", errors.New("it is not an address")
-		}
-		return "", s, nil
-	}
-	if strings.Contains(s[:at], "@") {
-		return "", "", errors.New("it is more than one address")
-	}
-	return "", s, nil
-}
+	"github.com/barancezayirli/formward/internal/sender"
+)
 
 // quoted is an address as a mail server and a head take it, in quotes where it
 // must be.
@@ -63,7 +37,7 @@ func senderOf(from, user string) (head, told string, err error) {
 	typed := oneLine(from)
 	name, address, found := findSender(typed)
 	login := ""
-	if _, a, loginErr := readAddress(user); loginErr == nil && strings.Contains(a, "@") {
+	if _, a, loginErr := sender.ReadAddress(user); loginErr == nil && strings.Contains(a, "@") {
 		login = quoted(a)
 	}
 	switch {

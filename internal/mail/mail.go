@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/barancezayirli/formward/internal/letter"
+	"github.com/barancezayirli/formward/internal/sender"
 	"github.com/barancezayirli/formward/internal/store"
 )
 
@@ -48,7 +49,7 @@ func (m *Mailer) SendLetter(to, subject string, l letter.Letter) error {
 
 // send puts an email together and hands it to the mail server.
 func (m *Mailer) send(to, subject string, l letter.Letter, date time.Time) error {
-	_, address, err := readAddress(to)
+	_, address, err := sender.ReadAddress(to)
 	if err != nil {
 		return fmt.Errorf("the address it goes to: %w", err)
 	}

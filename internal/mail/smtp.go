@@ -4,6 +4,7 @@ package mail
 // each step, and telling an email that was refused from one that may have arrived.
 
 import (
+	"bytes"
 	"crypto/tls"
 	"errors"
 	"fmt"
@@ -51,6 +52,14 @@ func (u unconfirmed) Unconfirmed() string { return notConfirmed }
 type bounded struct {
 	net.Conn
 	left int
+	// helo says that the server only knew the oldest greeting, which has no
+	// logins. smtp.Client doesn't tell.
+	helo bool
+}
+
+func (b *bounded) Write(p []byte) (int, error) {
+	b.helo = b.helo || bytes.HasPrefix(p, []byte("HELO "))
+	return b.Conn.Write(p)
 }
 
 func (b *bounded) Read(p []byte) (int, error) {
@@ -82,9 +91,10 @@ func (m *Mailer) deliver(from, to string, msg []byte) error {
 		return nil
 	}
 
+	talk := &bounded{Conn: conn, left: mostRead}
 	var c *smtp.Client
 	if err := step("greeting", func() error {
-		c, err = smtp.NewClient(&bounded{Conn: conn, left: mostRead}, m.Host)
+		c, err = smtp.NewClient(talk, m.Host)
 		return err
 	}); err != nil {
 		return err
@@ -97,8 +107,9 @@ func (m *Mailer) deliver(from, to string, msg []byte) error {
 			return err
 		}
 	}
-	// Skip auth if no credentials (e.g., Mailpit for development)
-	if m.User != "" && m.Pass != "" {
+	// No login without credentials (e.g. Mailpit for development), nor with a
+	// server that only knows HELO, as in smtp.SendMail.
+	if m.User != "" && m.Pass != "" && !talk.helo {
 		if err := step("log in", func() error {
 			if ok, _ := c.Extension("AUTH"); !ok {
 				return errors.New("smtp: server doesn't support AUTH")

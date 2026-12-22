@@ -12,6 +12,7 @@ import (
 
 	"github.com/barancezayirli/formward/internal/letter"
 	"github.com/barancezayirli/formward/internal/safe"
+	"github.com/barancezayirli/formward/internal/sender"
 	"github.com/barancezayirli/formward/internal/store"
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
@@ -83,7 +84,8 @@ func (h *WaitlistSubmitHandler) Handle(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	addr, err := netmail.ParseAddress(email)
-	if err != nil {
+	// The list shows the address that gets the email, or it isn't taken.
+	if err != nil || !sender.ReadsAsItself(addr.Address) {
 		http.Error(w, "invalid email", http.StatusBadRequest)
 		return
 	}
