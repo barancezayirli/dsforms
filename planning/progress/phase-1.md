@@ -33,3 +33,5 @@
 - 2026-12-21 20:46 T5 tests for the findings af88485; fix round 1 started
 - 2026-12-21 20:53 T6 tests ff074a7; questions decided
 - 2026-12-21 20:55 T6 log-file rule tested fa99e5e; build started
+- 2026-12-21 21:05 T5 second look: every point closed but three small ones; screens match the design at 4236a8a
+- 2026-12-21 21:05 T6 built at 2bb798e; a real 1.3.0 upgraded in Docker by the lead, every check passed; review started
