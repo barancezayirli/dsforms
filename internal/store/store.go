@@ -221,6 +221,20 @@ func (awayConnector) Connect(context.Context) (driver.Conn, error) {
 
 func (awayConnector) Driver() driver.Driver { return registered }
 
+// BringUpToDate gives a restore the function of that name.
+func (s *Store) BringUpToDate(path string) error { return BringUpToDate(path) }
+
+// BringUpToDate gives the database at path, which is not the one in service, all
+// that this version needs, so that a restore has nothing to write into it once it
+// has the data's name.
+func BringUpToDate(path string) error {
+	db, _, _, err := openFile(path, "")
+	if err != nil {
+		return err
+	}
+	return errors.Join(migrate(db), db.Close())
+}
+
 // Reopen opens a new database at path, confirms it is healthy, then closes the
 // old connection. If the old connection was already closed (e.g. by Import),
 // that close error is intentionally ignored.

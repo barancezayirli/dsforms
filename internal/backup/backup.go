@@ -448,14 +448,21 @@ func SweepStagedUploads(dir string) (int, error) {
 }
 
 // Store is what Import needs to swap the database file underneath a running
-// process: the handle to close, and the way to open the replacement.
+// process: the handle to close, the way to open the replacement, and the way to
+// bring the upload up to date before it takes the data's name.
 //
-// Declared here rather than taking *store.Store because those two methods are
-// the whole dependency. Naming them drops store from this package's non-test
+// Declared here rather than taking *store.Store because those methods are the
+// whole dependency. Naming them drops store from this package's non-test
 // build entirely — only the tests still import it, since swapping a database
-// needs a real one — and the pair is small enough to read as what it is, which
+// needs a real one — and the set is small enough to read as what it is, which
 // matters when the operation is "replace the database".
 type Store interface {
+	Live
+	BringUpToDate(path string) error
+}
+
+// Live is the database in service.
+type Live interface {
 	DB() *sql.DB
 	Reopen(path string) error
 }

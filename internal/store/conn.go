@@ -9,13 +9,16 @@ import (
 	"log"
 	"time"
 
+	"github.com/barancezayirli/formward/internal/sqlfile"
 	"modernc.org/sqlite"
 )
 
 // A write goes into the file its connection is on, and a restore puts another in
 // its place. So each write is asked about at the moment it is committed: one
 // whose file is no longer the data's is refused. A restore keeps the turn to
-// write until it is finished or undone, so no write is committed in between.
+// write until it is finished or undone, so no write is committed in between. What
+// it has put under the data's name takes no writes until then either: see
+// sqlfile.Restoring.
 
 // driverConn is what database/sql uses of the driver's connection.
 type driverConn interface {
@@ -208,7 +211,13 @@ func (t guardedTx) Rollback() error {
 
 // mayCommit refuses a write with anything but 0, which rolls it back.
 func (g *guarded) mayCommit() int32 {
-	if err := g.pool.same(); err != nil {
+	// In this order: a restore that ends between the two has either left the file
+	// where it is or taken it away, and the second look sees which.
+	err := sqlfile.Restoring(g.pool.name)
+	if err == nil {
+		err = g.pool.same()
+	}
+	if err != nil {
 		g.refused = err
 		return 1
 	}

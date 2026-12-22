@@ -28,7 +28,8 @@ import (
 // The steps, and what a start finds after a kill behind each. "Refuses" names
 // what to move where.
 //
-//  1. The upload is made ready, the log written into FILE, and FILE held open:
+//  1. The upload is made ready and brought up to date, the log written into
+//     FILE, and FILE held open:
 //     nothing moved.
 //  2. FILE is set aside: refuses; FILE.rollback goes back, and the journal or
 //     log still beside FILE stays.
@@ -56,7 +57,8 @@ import (
 // database set aside is removed, or, when it is undone, until its files are back.
 // So no write is unfinished when it begins, and none is committed while it runs:
 // one that waited goes into the old file if that is in service again, and is
-// refused by the store if it is not.
+// refused by the store if it is not. For as long it holds FILE's folder, so that
+// nothing is written into the uploaded database before it is there to stay.
 func Import(s Store, uploadedPath, dbPath string) error {
 	importMu.Lock()
 	defer importMu.Unlock()
@@ -64,7 +66,7 @@ func Import(s Store, uploadedPath, dbPath string) error {
 	// Through rejected, not a bare wrap: each of these reads or rewrites the
 	// staged file, so a flaky volume or a memory-capped container fails it for
 	// reasons the upload had nothing to do with.
-	if err := ready(uploadedPath); err != nil {
+	if err := ready(s, uploadedPath); err != nil {
 		return rejected(err)
 	}
 	if err := nothingLeft(dbPath); err != nil {
@@ -79,7 +81,7 @@ func Import(s Store, uploadedPath, dbPath string) error {
 		return fmt.Errorf("%w: %w: cannot hold the current database while it is "+
 			"set aside: %w", ErrRejected, ErrNotAttempted, err)
 	}
-	giveBack, err := takeTurn(s.DB(), held)
+	giveBack, err := takeTurn(s.DB(), held, dbPath)
 	if err != nil {
 		if held != nil {
 			err = errors.Join(err, held.Close())
@@ -116,12 +118,17 @@ func Import(s Store, uploadedPath, dbPath string) error {
 // it — a trigger on api_tokens, a schema that will not leave WAL mode. The
 // machine can be too: the VACUUM writes a second copy of the whole database,
 // which is the most space-hungry moment in a restore.
-func ready(uploadedPath string) error {
+func ready(s Store, uploadedPath string) error {
 	if err := Validate(uploadedPath); err != nil {
 		return err
 	}
 	if err := stripCredentials(uploadedPath); err != nil {
 		return err
+	}
+	// Now, while it can still be refused: under the data's name nothing is
+	// written into it until the restore is over.
+	if err := s.BringUpToDate(uploadedPath); err != nil {
+		return fmt.Errorf("bringing %s up to date: %w", uploadedPath, err)
 	}
 	return toWAL(uploadedPath)
 }
@@ -170,11 +177,12 @@ func nothingLeft(dbPath string) error {
 }
 
 // takeTurn waits for the turn to write, which there is when no write is
-// unfinished, and with it writes the log into the database, so that what is set
-// aside is whole. The turn is the caller's until giveBack. With turnWait over, or
-// no write of its own possible, there is an error and nothing has moved. held is
-// nil with no database at the path, which the swap says by itself.
-func takeTurn(db, held *sql.DB) (giveBack func(), err error) {
+// unfinished, with it writes the log into the database, so that what is set
+// aside is whole, and holds the database's folder. Both are the caller's until
+// release. With turnWait over, no write of its own possible or no lock to be had,
+// there is an error and nothing has moved. held is nil with no database at the
+// path, which the swap says by itself.
+func takeTurn(db, held *sql.DB, dbPath string) (release func(), err error) {
 	if held == nil {
 		return func() {}, nil
 	}
@@ -186,7 +194,7 @@ func takeTurn(db, held *sql.DB) (giveBack func(), err error) {
 	if _, err := turn.ExecContext(ctx, "BEGIN IMMEDIATE"); err != nil {
 		return nil, errors.Join(fmt.Errorf("the current database is still being written: %w", err), turn.Close())
 	}
-	giveBack = sync.OnceFunc(func() {
+	giveBack := sync.OnceFunc(func() {
 		_, err := turn.ExecContext(ctx, "ROLLBACK")
 		if err = errors.Join(err, turn.Close()); err != nil {
 			log.Printf("import: warning: give back the turn to write: %v", err)
@@ -196,11 +204,21 @@ func takeTurn(db, held *sql.DB) (giveBack func(), err error) {
 	if err == nil {
 		err = errors.Join(flush(ctx, pooled, deadline), pooled.Close())
 	}
+	var letGo func() error
+	if err == nil {
+		letGo, err = sqlfile.HoldForRestore(dbPath, time.Until(deadline))
+	}
 	if err != nil {
 		giveBack()
 		return nil, err
 	}
-	return giveBack, nil
+	return sync.OnceFunc(func() {
+		// The folder first: who then gets the turn may write.
+		if err := letGo(); err != nil {
+			log.Printf("import: warning: let go of the database's folder: %v", err)
+		}
+		giveBack()
+	}), nil
 }
 
 // flush writes the whole write-ahead log into the database file, waiting until
