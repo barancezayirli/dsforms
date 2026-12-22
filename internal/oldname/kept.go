@@ -33,6 +33,7 @@ var List = []Kept{
 	{Place: "commands_test.go", Text: `"dsforms"`, Reason: "the old command name, and the service (GRD-R6, GRD-D12)"},
 	{Place: "commands_test.go", Text: `^dsforms-backup-`, Reason: "holds those backups to their start (GRD-D13)"},
 	{Place: "internal/cli/cli_test.go", Text: `^dsforms-backup-`, Reason: "holds those backups to their start (GRD-D13)"},
+	{Place: "internal/cli/cli_test.go", Text: `"dsforms-backup-"`, Reason: "what a script takes for a backup (GRD-D13)"},
 	{Place: "internal/cli/backup.go", Text: `"dsforms-backup-%s.db"`, Reason: "scripts look for backups made by the command by this start (GRD-D13)"},
 	{Place: "name_test.go", Text: `"dsforms-backup-*.db"`, Reason: "holds those backups to their start (GRD-D13)"},
 	{Place: "internal/mail/mail_test.go", Text: `"[DSForms] New submission: Contact"`, Reason: "a form's name that looks like the old subject (GRD-D7)"},

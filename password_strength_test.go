@@ -131,7 +131,9 @@ func buildAsReleased(t *testing.T, env ...string) string {
 type program struct {
 	path, dir, db string
 	env           []string
-	stop          func() // ends the running server at once, as a crash does
+	last          []string // settings that win over every other
+	stop          func()   // ends the running server at once, as a crash does
+	printed       string   // what a run that ended wrote to its standard output
 }
 
 // run prepares one run of the program. It gets the settings named here and no
@@ -143,6 +145,7 @@ func (p *program) run(env []string, args ...string) *exec.Cmd {
 	if p.db != "" {
 		cmd.Env = append(cmd.Env, "DB_PATH="+p.db)
 	}
+	cmd.Env = append(cmd.Env, p.last...)
 	if len(cmd.Env) == 0 {
 		cmd.Env = []string{"NO_SETTINGS="} // none at all would be this computer's
 	}
@@ -182,8 +185,8 @@ func (p *program) tryStart(t *testing.T) (site string, ok bool) {
 }
 
 // launch runs the program with the settings of a server until it serves or ends.
-// It returns the server's address, or else what the program said and its exit
-// code. With no args it is the server; a wrong command must not become one.
+// It returns the server's address, or else what the program said on its error
+// output and its exit code. With no args it is the server; a wrong command must not become one.
 func (p *program) launch(t *testing.T, args ...string) (site, said string, code int) {
 	t.Helper()
 	free, err := net.Listen("tcp", "127.0.0.1:0")
@@ -194,9 +197,9 @@ func (p *program) launch(t *testing.T, args ...string) (site, said string, code 
 	free.Close()
 	site = "http://" + addr
 
-	var output bytes.Buffer // read only after ended is closed
+	var printed, output bytes.Buffer // read only after ended is closed
 	cmd := p.run([]string{"LISTEN_ADDR=" + addr, "BASE_URL=" + site, "SECRET_KEY=" + strings.Repeat("k", 32)}, args...)
-	cmd.Stdout, cmd.Stderr = &output, &output
+	cmd.Stdout, cmd.Stderr = &printed, &output
 	if err := cmd.Start(); err != nil {
 		t.Fatal(err)
 	}
@@ -220,6 +223,7 @@ func (p *program) launch(t *testing.T, args ...string) (site, said string, code 
 	for {
 		select {
 		case <-ended:
+			p.printed = printed.String()
 			return "", output.String(), cmd.ProcessState.ExitCode()
 		case <-deadline:
 			p.stop()

@@ -9,6 +9,10 @@ import (
 	"github.com/barancezayirli/formward/internal/backup"
 )
 
+// rename is a variable only for the tests, which make it refuse to cross from one
+// folder to another, as it does when they are on two filesystems.
+var rename = os.Rename
+
 func (c command) backup(args []string) int {
 	if len(args) == 0 || args[0] != "create" {
 		return c.fail("Usage: formward backup create")
@@ -40,7 +44,7 @@ func (c command) backup(args []string) int {
 		return c.fail("Error creating backup directory: %v", err)
 	}
 
-	if err := os.Rename(exportPath, destPath); err != nil {
+	if err := rename(exportPath, destPath); err != nil {
 		// If rename fails (cross-device), try copy
 		data, readErr := os.ReadFile(exportPath)
 		if readErr != nil {

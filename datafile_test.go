@@ -13,6 +13,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/barancezayirli/formward/internal/dirstate"
 	"github.com/barancezayirli/formward/internal/store"
@@ -88,9 +89,9 @@ func (p *program) holds(t *testing.T, want ...string) {
 	}
 }
 
-// refuses runs the program, which must end by itself with a failing exit code
-// and leave its whole folder as it was. It returns what it said. With no args it
-// is the server.
+// refuses runs the program, which must end by itself with the exit code 1, say
+// why on its error output in words for a person, and leave its whole folder as it
+// was. It returns what it said. With no args it is the server.
 func (p *program) refuses(t *testing.T, args ...string) string {
 	t.Helper()
 	before := dirstate.Of(t, p.dir)
@@ -98,13 +99,29 @@ func (p *program) refuses(t *testing.T, args ...string) string {
 	if site != "" {
 		p.stop()
 		t.Errorf("%q started the server, want a refusal", args)
-	} else if code <= 0 {
-		t.Errorf("%q ended with %d, want a failing exit code. It said:\n%s", args, code, said)
+	} else if code != 1 {
+		t.Errorf("%q ended with %d, want 1. It said:\n%s", args, code, said)
+	}
+	if strings.Contains(said, "panic") || strings.Contains(said, "goroutine ") {
+		t.Errorf("%q shows a person how the program is built:\n%s", args, said)
+	}
+	if p.printed != "" {
+		t.Errorf("%q wrote this as its result: %q", args, p.printed)
 	}
 	if after := dirstate.Of(t, p.dir); after != before {
 		t.Errorf("%q changed the folder.\nbefore:\n%s\nafter:\n%s", args, before, after)
 	}
 	return said
+}
+
+// sentence is what a refusal says: one line, which may start with "Error: ".
+func sentence(t *testing.T, said string) string {
+	t.Helper()
+	line, more, ended := strings.Cut(strings.TrimPrefix(said, "Error: "), "\n")
+	if line == "" || !ended || more != "" {
+		t.Errorf("want one sentence on a line of its own, got:\n%s", said)
+	}
+	return line
 }
 
 // everyCommand is one of each command that opens the data file, and one that
@@ -404,8 +421,8 @@ func TestTheServerAndEveryCommandUseTheSameDataFile(t *testing.T) {
 				}
 			}
 			for _, args := range everyCommand {
-				said, isError := strings.CutPrefix(p.refuses(t, args...), "Error: ")
-				if said = strings.TrimSpace(said); !isError || said == "" || !strings.Contains(server, said) {
+				said := p.refuses(t, args...)
+				if !strings.HasPrefix(said, "Error: ") || sentence(t, said) != sentence(t, server) {
 					t.Errorf("%q says %q, want \"Error: \" and what the server says:\n%s", args, said, server)
 				}
 			}
@@ -652,8 +669,8 @@ func TestALogLeftBehindIsNotLost(t *testing.T) {
 				t.Errorf("the server does not name the log and the file it belongs to:\n%s", server)
 			}
 			for _, args := range everyCommand {
-				said, isError := strings.CutPrefix(p.refuses(t, args...), "Error: ")
-				if said = strings.TrimSpace(said); !isError || said == "" || !strings.Contains(server, said) {
+				said := p.refuses(t, args...)
+				if !strings.HasPrefix(said, "Error: ") || sentence(t, said) != sentence(t, server) {
 					t.Errorf("%q says %q, want \"Error: \" and what the server says:\n%s", args, said, server)
 				}
 			}
@@ -720,6 +737,76 @@ func TestADataFolderThatCannotBeReadStartsNothing(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// TestASettingTheServerCannotUse is GRD-R5 for every other setting that stops a
+// start: one sentence that names the setting, the exit code 1, and no data file.
+func TestASettingTheServerCannotUse(t *testing.T) {
+	t.Parallel()
+	built := forAnyFolder(t)
+	for _, tc := range []struct {
+		settings []string
+		want     string
+	}{
+		{[]string{"SECRET_KEY="}, "required environment variable SECRET_KEY is not set"},
+		{[]string{"SMTP_PORT=abc"}, `environment variable SMTP_PORT must be an integer, got "abc"`},
+		{[]string{"SPAM_THRESHOLD=6.5"}, `environment variable SPAM_THRESHOLD must be an integer, got "6.5"`},
+		{[]string{"MCP_ENABLED=ture"}, `environment variable MCP_ENABLED must be true or false, got "ture"`},
+		{[]string{"MCP_ENABLED=true", "BASE_URL=http://forms.example.com"}, `MCP_ENABLED is set but BASE_URL is "http://forms.example.com", which is not https.`},
+		{[]string{"MCP_OAUTH=true"}, "MCP_OAUTH is set but MCP_ENABLED is not."},
+		{[]string{"RATE_BURST=0"}, "RATE_BURST"},
+		{[]string{"RATE_PER_MINUTE=-1"}, "RATE_PER_MINUTE"},
+	} {
+		t.Run("GRD-R5 "+strings.Join(tc.settings, " "), func(t *testing.T) {
+			t.Parallel()
+			p := newProgram(t, built)
+			p.last = tc.settings
+			if said := sentence(t, p.refuses(t)); !strings.Contains(said, tc.want) {
+				t.Errorf("it says %q, want %q", said, tc.want)
+			}
+		})
+	}
+}
+
+// TestADownloadedBackupLeavesNothingBehind: the page's download is made in the
+// temporary folder, and once it is sent nothing of it is there.
+func TestADownloadedBackupLeavesNothingBehind(t *testing.T) {
+	t.Parallel()
+	p := newProgram(t, forAnyFolder(t))
+	dataFile(t, p.data(oldData), "shop")
+	temp := filepath.Join(p.dir, "tmp")
+	if err := os.Mkdir(temp, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	p.env = append(p.env, "TMPDIR="+temp)
+	owner := signIn(t, p.start(t), "shop", passphrase)
+
+	download := filepath.Join(p.dir, "downloaded.db")
+	if err := os.WriteFile(download, []byte(owner.page(t, "/admin/backups/export")), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if got := messagesIn(t, download); !slices.Equal(got, []string{"from shop"}) {
+		t.Errorf("the download holds %q", got)
+	}
+	// The server cleans up after the last byte is sent, so it may still be at it.
+	const limit = 30 * time.Second
+	deadline := time.After(limit)
+	again := time.NewTicker(10 * time.Millisecond)
+	defer again.Stop()
+	for {
+		left, err := os.ReadDir(temp)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(left) == 0 {
+			return
+		}
+		select {
+		case <-deadline:
+			t.Fatalf("waited %s for the temporary folder to be empty, and it holds %v", limit, left)
+		case <-again.C:
+		}
 	}
 }
 

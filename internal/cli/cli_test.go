@@ -3,11 +3,13 @@ package cli
 import (
 	"bytes"
 	"database/sql"
+	"fmt"
 	"os"
 	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -374,7 +376,7 @@ func TestTheBackupCommand(t *testing.T) {
 // word of success, and no file that looks like a backup.
 func TestABackupThatCannotBeWritten(t *testing.T) {
 	newInstall(t)
-	fails := func(t *testing.T, start, reason string) {
+	fails := func(t *testing.T, temp, start, reason string) {
 		t.Helper()
 		out, errOut, code := run("backup", "create")
 		if code != 1 || !strings.HasPrefix(errOut, start) || !strings.Contains(errOut, reason) {
@@ -383,23 +385,22 @@ func TestABackupThatCannotBeWritten(t *testing.T) {
 		if out != "" || strings.Contains(errOut, "created") {
 			t.Errorf("it speaks of success: %q %q", out, errOut)
 		}
-		// This one keeps the snapshot it could not move, and says where.
-		if kept := regexp.MustCompile(`preserved at: (.+)\n`).FindStringSubmatch(errOut); kept != nil {
-			if err := os.Remove(kept[1]); err != nil {
-				t.Errorf("the snapshot is not where it says: %v", err)
-			}
+		if left := namesIn(t, temp); len(left) != 0 || strings.Contains(errOut, "preserved") {
+			t.Errorf("the snapshot is left in %q, and it said %q", left, errOut)
 		}
 	}
 
 	t.Run("GRD-AC11 the folder is a file", func(t *testing.T) {
+		temp := ownTemp(t)
 		file := filepath.Join(t.TempDir(), "file")
 		if err := os.WriteFile(file, nil, 0o600); err != nil {
 			t.Fatal(err)
 		}
 		t.Setenv("BACKUP_LOCAL_DIR", file)
-		fails(t, "Error creating backup directory: ", "not a directory")
+		fails(t, temp, "Error creating backup directory: ", "not a directory")
 	})
 	t.Run("GRD-AC11 this user may not write in the folder", func(t *testing.T) {
+		temp := ownTemp(t)
 		if os.Geteuid() == 0 {
 			t.Skip("root may write in every folder")
 		}
@@ -409,10 +410,180 @@ func TestABackupThatCannotBeWritten(t *testing.T) {
 		}
 		defer os.Chmod(folder, 0o700)
 		t.Setenv("BACKUP_LOCAL_DIR", folder)
-		fails(t, "Error writing backup to "+folder, "permission denied")
+		fails(t, temp, "Error writing backup to "+folder, "permission denied")
 		if made, err := os.ReadDir(folder); err != nil || len(made) != 0 {
 			t.Errorf("the folder holds %v, %v", made, err)
 		}
+	})
+}
+
+// ownTemp gives the commands a folder for temporary files that nothing else uses.
+func ownTemp(t *testing.T) string {
+	t.Helper()
+	dir := filepath.Join(t.TempDir(), "tmp")
+	if err := os.Mkdir(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("TMPDIR", dir)
+	return dir
+}
+
+func namesIn(t *testing.T, dir string) []string {
+	t.Helper()
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var names []string
+	for _, e := range entries {
+		names = append(names, e.Name())
+	}
+	return names
+}
+
+// onAnotherFilesystem makes every move from one folder to another fail as it
+// does between two filesystems, after calling crossing. A move inside a folder
+// goes to inside.
+func onAnotherFilesystem(t *testing.T, crossing func(), inside func(from, to string) error) {
+	t.Helper()
+	real := rename
+	t.Cleanup(func() { rename = real })
+	rename = func(from, to string) error {
+		if filepath.Dir(from) == filepath.Dir(to) {
+			return inside(from, to)
+		}
+		crossing()
+		return &os.LinkError{Op: "rename", Old: from, New: to, Err: syscall.EXDEV}
+	}
+}
+
+// TestABackupKeepsTheRightsItHad is GRD-R6: the file can be read by whom it could
+// in 1.3.0, on one filesystem and on two. The rights were taken from the program
+// built from the tag v1.3.0, run with these masks.
+func TestABackupKeepsTheRightsItHad(t *testing.T) {
+	newInstall(t)
+	for _, two := range []bool{false, true} {
+		for mask, want := range map[int]os.FileMode{0o022: 0o644, 0o027: 0o640, 0o077: 0o600} {
+			t.Run(fmt.Sprintf("GRD-R6 mask %03o, two filesystems %v", mask, two), func(t *testing.T) {
+				temp, folder := ownTemp(t), t.TempDir()
+				t.Setenv("BACKUP_LOCAL_DIR", folder)
+				if two {
+					onAnotherFilesystem(t, func() {}, os.Rename)
+				}
+				before := syscall.Umask(mask)
+				defer syscall.Umask(before)
+				works(t, "backup", "create")
+				made := namesIn(t, folder)
+				if len(made) != 1 {
+					t.Fatalf("the folder holds %q, want one backup", made)
+				}
+				info, err := os.Stat(filepath.Join(folder, made[0]))
+				if err != nil {
+					t.Fatal(err)
+				}
+				if info.Mode() != want {
+					t.Errorf("the backup has the rights %v, want %v", info.Mode(), want)
+				}
+				if left := namesIn(t, temp); len(left) != 0 {
+					t.Errorf("the temporary folder still holds %q", left)
+				}
+			})
+		}
+	}
+}
+
+// TestABackupOnAnotherFilesystem is GRD-AC11 and GRD-D13: a script that looks for
+// backups by the start of their name finds a whole one or none.
+func TestABackupOnAnotherFilesystem(t *testing.T) {
+	newInstall(t)
+
+	// backups are the files in the folder that a script takes for one.
+	backups := func(t *testing.T, folder string) []string {
+		return slices.DeleteFunc(namesIn(t, folder), func(name string) bool { return !strings.HasPrefix(name, "dsforms-backup-") })
+	}
+	whole := func(path string) error {
+		db, err := sql.Open("sqlite", path)
+		if err != nil {
+			return err
+		}
+		defer db.Close()
+		var state string
+		if err := db.QueryRow("PRAGMA integrity_check").Scan(&state); err != nil || state != "ok" {
+			return fmt.Errorf("integrity %q, %v", state, err)
+		}
+		return db.QueryRow("SELECT name FROM forms WHERE id = 'contact'").Scan(&state)
+	}
+
+	t.Run("GRD-AC11 it gets a backup's name when it is whole", func(t *testing.T) {
+		temp, folder := ownTemp(t), t.TempDir()
+		t.Setenv("BACKUP_LOCAL_DIR", folder)
+		named := 0
+		onAnotherFilesystem(t, func() {}, func(from, to string) error {
+			named++
+			if early := backups(t, folder); len(early) != 0 {
+				t.Errorf("before it is done the folder holds %q", early)
+			}
+			if err := whole(from); err != nil {
+				t.Errorf("it is named while it is not whole: %v", err)
+			}
+			return os.Rename(from, to)
+		})
+		works(t, "backup", "create")
+		if named != 1 {
+			t.Errorf("it was moved to its name %d times, want once, after it was written", named)
+		}
+		made := namesIn(t, folder)
+		if len(made) != 1 || len(backups(t, folder)) != 1 {
+			t.Fatalf("the folder holds %q, want one backup and nothing else", made)
+		}
+		if err := whole(filepath.Join(folder, made[0])); err != nil {
+			t.Errorf("the backup is not whole: %v", err)
+		}
+		if left := namesIn(t, temp); len(left) != 0 {
+			t.Errorf("the temporary folder still holds %q", left)
+		}
+	})
+
+	// nothing holds a failed backup to what it must leave: nothing.
+	nothing := func(t *testing.T, temp, folder, reason string) {
+		t.Helper()
+		out, errOut, code := run("backup", "create")
+		if code != 1 || !strings.HasPrefix(errOut, "Error") || !strings.Contains(errOut, reason) {
+			t.Errorf("ended with %d and %q, want 1 and an error with %q", code, errOut, reason)
+		}
+		if out != "" || strings.Contains(errOut, "created") {
+			t.Errorf("it speaks of success: %q %q", out, errOut)
+		}
+		if left := namesIn(t, folder); len(left) != 0 {
+			t.Errorf("the backup folder holds %q", left)
+		}
+		if left := namesIn(t, temp); len(left) != 0 || strings.Contains(errOut, "preserved") {
+			t.Errorf("the temporary folder holds %q, and it said %q", left, errOut)
+		}
+	}
+
+	t.Run("GRD-AC11 it is cut off part way", func(t *testing.T) {
+		temp, folder := ownTemp(t), t.TempDir()
+		t.Setenv("BACKUP_LOCAL_DIR", folder)
+		// The system lets a file grow to 64 KB and then refuses, as a full disk
+		// does. The snapshot is there by then, and is larger.
+		var limit syscall.Rlimit
+		if err := syscall.Getrlimit(syscall.RLIMIT_FSIZE, &limit); err != nil {
+			t.Fatal(err)
+		}
+		defer syscall.Setrlimit(syscall.RLIMIT_FSIZE, &limit)
+		onAnotherFilesystem(t, func() {
+			if err := syscall.Setrlimit(syscall.RLIMIT_FSIZE, &syscall.Rlimit{Cur: 64 << 10, Max: limit.Max}); err != nil {
+				t.Error(err)
+			}
+		}, os.Rename)
+		nothing(t, temp, folder, "file too large")
+	})
+	t.Run("GRD-AC11 it is written and cannot get its name", func(t *testing.T) {
+		temp, folder := ownTemp(t), t.TempDir()
+		t.Setenv("BACKUP_LOCAL_DIR", folder)
+		onAnotherFilesystem(t, func() {}, func(string, string) error { return syscall.EIO })
+		nothing(t, temp, folder, "input/output error")
 	})
 }
 
