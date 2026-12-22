@@ -4,7 +4,6 @@ import (
 	"errors"
 	"fmt"
 	"log"
-	"maps"
 	"net/http"
 	"sort"
 	"strconv"
@@ -43,23 +42,31 @@ func (d waitlistDetailData) Pager() Pagination {
 
 // personRow is one person of the list.
 type personRow struct {
-	ID, Name, Email, Under string
+	ID, Name, Under, Label string
+	Email                  string
 	Position               int
 	Joined                 string
+}
+
+// namePerson says how a person of a waitlist is named: the only place that does.
+// The address is always the stored one, which gets the emails, never a field of
+// what a stranger sent. A name they typed stands with it: name over under, and
+// label is both in one line.
+func namePerson(e store.WaitlistEntry) (name, under, label string) {
+	key, ok := sender.NameField(e.Data)
+	if !ok || e.Data[key] == e.Email {
+		return e.Email, "", e.Email
+	}
+	name = sender.Label(map[string]string{key: e.Data[key]})
+	return name, e.Email, name + " (" + e.Email + ")"
 }
 
 // People are the rows of the list.
 func (d waitlistDetailData) People() []personRow {
 	rows := make([]personRow, 0, len(d.Entries))
 	for _, e := range d.Entries {
-		// The address is a column of its own in the store; a name stands in
-		// what else was sent.
-		fields := maps.Clone(e.Data)
-		if fields == nil {
-			fields = map[string]string{}
-		}
-		fields["email"] = e.Email
-		rows = append(rows, personRow{ID: e.ID, Name: sender.Label(fields), Email: e.Email, Under: sender.EmailUnder(fields),
+		name, under, label := namePerson(e)
+		rows = append(rows, personRow{ID: e.ID, Name: name, Under: under, Label: label, Email: e.Email,
 			Position: e.Position, Joined: e.CreatedAt.Format("Jan 2, 15:04")})
 	}
 	return rows
