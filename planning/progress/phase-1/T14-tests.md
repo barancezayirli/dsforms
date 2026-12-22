@@ -11,7 +11,7 @@ were green together on a rough build in a throwaway copy, and 30 breaks of it ea
 | D20, T14-6 | `TestTheAddressOfAFormSaysNothingOfWhetherItIsThere`: seven methods, byte for byte (B4, R5) | red |
 | T14-6 (B1) | `TestOnlyThePagesForVisitorsMayBeFramed`, `inAFrame` read by `TestEveryPageThatBreaksSaysSomethingWentWrong`, e2e/frame.spec.ts | red |
 | T14-1 | `TestASignUpThatIsNotKeptAtTheEndIsNotTaken` (R1: red for B2's words alone), internal/store/busy_test.go (R4, green) | |
-| T14-7 (R6) | `TestWhatAPersonCannotSeeChangesNoAnswer` | red |
+| T14-7 (R6) | `TestWhatAPersonCannotSeeChangesNoAnswer`: 30 kinds of post to `/f/` and `/w/`, the field filled in three ways, against without it | red |
 | R17, T14-2 | `TestABrokenPageForVisitorsStillNamesNobody`; `TestEveryPageThatBreaksSaysSomethingWentWrong` (visit_test.go) | red |
 | T14-4 | `TestAProgramThatAsksTooOftenIsToldAsBefore`: the limit of `/mcp` and `/oauth/*` | green |
 | AC41 | e2e/look.spec.ts, "a form that is gone": both themes, three widths, axe | red |
@@ -23,7 +23,9 @@ were green together on a rough build in a throwaway copy, and 30 breaks of it ea
 - B2: "Go back to the form" in each sentence but gone and nothing read. Never "browser", "returns" or "still", but for B5's "may still".
 - B4, B5: the decided sentences, word for word. R2: both address sentences end with "If this happens again, tell the owner of the website."
 - R5: `Allow` is one header, `POST`. chi adds each method of a route to it, so a route for GET alone gives "GET, POST" to the others.
-- T14-7: the place is the next one, `CountEntries` + 1; when it can't be read, the answer is the one for what is not stored. One function for both answers.
+- T14-7: look at the field after every check, before `Decide` (it counts posts by computer) and before a rule is counted. On `/w/` somebody on the list gets
+  their own place and `already_joined`, else the next place; when it can't be read, the answer for what is not stored. The field never counts as one
+  of the form's: with it alone, filled in, empty or absent, `/w/` says that nothing could be read (today not when it is there and empty).
 - R1 and R4 are met already; each went red on a broken line in a throwaway copy, as did 15 more breaks of the rough build.
 - e2e: `allowStatus` now also covers a page in a frame (support/test.ts, with a probe).
 
