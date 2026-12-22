@@ -56,3 +56,4 @@
 - 2026-12-21 22:49 T7 fix round 1 c67f5a6, gates 6/6, 276 browser tests; second look at code and screens started. F2 fix round 1 started
 - 2026-12-21 22:52 T7 second look at the code: no critical, all points accepted; tests started
 - 2026-12-21 22:52 T7 second look at the screens: the earlier points closed, four small ones accepted
+- 2026-12-21 22:54 F2 fix round 1 built, gates 6/6, 246 browser tests; tried by hand in the built program: 15 of 15 checks; second look started
