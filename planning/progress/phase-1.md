@@ -78,3 +78,4 @@
 - 2026-12-22 00:20 T9 built (27831a1); feature/phase-1 merged in at db15586; review, screen check and test check started
 - 2026-12-22 00:23 T9 test check accepted at 81804c9, gates 6/6
 - 2026-12-22 00:26 T9 screen check: 6 spacing and size differences, no failure; waiting for the code review
+- 2026-12-22 00:27 T8 data and tests at 127b38a, all green, no app code needed; gates 6/6; review and evidence check started

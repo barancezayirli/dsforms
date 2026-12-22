@@ -585,6 +585,7 @@ Produces: `docs/upgrading.md`
 - GRD-R9: the guide on data → make a copy first, and keep the volume, the folder and the path setting as they are (default)
 - GRD-R9: QA: the guide's way back, followed on an upgraded install → the earlier version opens the same data, with the messages received since (design §1)
 - GRD-R9: every version, command and image name in the guide → it exists (default)
+- GRD-R9: the guide or operations.md on a proxy on the same computer → it says which host name to pass on, so that `/mcp` doesn't answer 403, as in 1.3.0 too (T8, lead)
 - GRD-AC15: QA: a container of the published 1.1.0 started with the one-line command, guide followed → Formward shows the old messages (default)
 - GRD-AC15: QA: a Compose install that keeps its own file and the old image name → pulling and starting is enough (default)
 - GRD-AC15: QA: a Compose install that takes our new file → pulling and starting is enough, with the same volume and one container (default)

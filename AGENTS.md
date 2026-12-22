@@ -665,6 +665,7 @@ internal/
   dirstate/              structural guards, the search for the old name, and
                          what a folder holds
   handler/               HTTP
+testdata/upgrade/        what 1.3.0 and 1.1.0 left behind, and the script that made it
 templates/               html/template, embedded
 static/                  app.css, app.js, fonts — embedded
 docs/                    index.html (GitHub Pages), design/specs/, screenshots/
