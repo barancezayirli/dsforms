@@ -104,3 +104,34 @@ jobs:
 
       - name: browser tests
         run: make e2e
+
+  # Only to measure; the next commit takes it out.
+  measure:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        tmp: [/tmp, /dev/shm]
+        at: [new, old]
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache: true
+      - run: |
+          uname -r; nproc; free -g; df -h /tmp /dev/shm
+          cat /proc/sys/net/ipv4/tcp_rmem /proc/sys/net/ipv4/tcp_wmem
+          [ ${{ matrix.at }} = new ] || git checkout -q 1dd9de5
+          go test -race -c -o /tmp/root.test . && go test -race -c -o /tmp/mail.test ./internal/mail
+      - name: the mail test beside the root tests
+        env:
+          TMPDIR: ${{ matrix.tmp }}
+        run: |
+          (cd internal/mail && for i in 1 2 3; do /tmp/mail.test -test.v -test.run 'TestAServerThatStopsBefore' 2>&1 | grep -E 'TEXT.*s\)|limits_test' ; done > /tmp/mail.log; uptime >> /tmp/mail.log) &
+          time /tmp/root.test -test.v -test.timeout 12m > /tmp/v.log 2>&1 || true
+          wait; cat /tmp/mail.log
+          grep -aE -- '^ *--- ' /tmp/v.log | sed -E 's/.*(PASS|FAIL|SKIP): (.*) \(([0-9.]+)s\)/\3 \1 \2/' | sort -rn | head -60
+          (cd internal/mail && /tmp/mail.test -test.v -test.run 'TestAServerThatStopsBefore' 2>&1 | grep -E 'TEXT.*s\)|limits_test')
