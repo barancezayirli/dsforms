@@ -7,3 +7,4 @@
 - First and last name in separate fields are not joined: the email names the sender then.
 - "Reply" uses the field called "email", in any capitals, when it holds a valid address.
 - In addresses, `page` is always a page of a list, and `from` is the page of the list a message was opened from.
+- On a phone a row has no delete button of its own, as in the design: delete by ticking, or from the open message.
