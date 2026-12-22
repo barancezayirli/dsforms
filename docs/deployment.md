@@ -7,7 +7,7 @@ Pre-built images are published to GitHub Container Registry on every release.
 ```yaml
 services:
   dsforms:
-    image: ghcr.io/barancezayirli/dsforms:latest
+    image: ghcr.io/barancezayirli/formward:latest
     restart: unless-stopped
     ports:
       - "8080:8080"
@@ -26,7 +26,13 @@ volumes:
   dsforms_data:
 ```
 
-Pin a version (`ghcr.io/barancezayirli/dsforms:1.2.3`) or track `latest`.
+`latest` follows every release. To stay on one version, write its number in place
+of `latest`, as listed on the
+[releases page](https://github.com/barancezayirli/formward/releases). Versions
+1.1.1 to 1.3.0 never had an image.
+
+Every release is also published as `ghcr.io/barancezayirli/dsforms`, the name it
+had before. Coming from DSForms? Read [Upgrading to Formward](upgrading.md).
 
 Everything lives in the `/data` volume as a single SQLite file. Back that up and
 you have backed up the whole instance.
@@ -52,6 +58,14 @@ server {
         proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
         proxy_set_header X-Forwarded-Proto $scheme;
     }
+
+    location /mcp {
+        proxy_pass http://127.0.0.1:8080;
+        proxy_set_header Host $proxy_host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+    }
 }
 ```
 
@@ -59,9 +73,16 @@ server {
 
 ```
 forms.example.com {
+    reverse_proxy /mcp localhost:8080 {
+        header_up Host {upstream_hostport}
+    }
     reverse_proxy localhost:8080
 }
 ```
+
+`/mcp` has its own lines because of one check: a request that reaches the app on
+the same computer (`127.0.0.1`) with another host name is answered 403 there.
+So for `/mcp` the proxy sends the app's own address as the host name.
 
 Set `BASE_URL=https://forms.example.com` so session cookies get the `Secure`
 flag.

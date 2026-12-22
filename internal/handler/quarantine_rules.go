@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"log"
 	"net/http"
-	"strings"
+	"slices"
 
 	"github.com/barancezayirli/formward/internal/flash"
 	"github.com/barancezayirli/formward/internal/screen"
@@ -72,11 +72,18 @@ func (d filterRulesData) AllowTyped() screen.Rule {
 	return screen.Rule{}
 }
 
-// Dead says how many rules can never match. Each is then named with what to do.
+// Dead says how many rules can never match, or, when one of them still matches
+// its own text, how many don't work as meant. Each is then named with what to do.
 func (d filterRulesData) Dead() string {
 	n := len(d.Problems)
 	if n == 0 {
 		return ""
+	}
+	if slices.ContainsFunc(d.Problems, func(p screen.RuleProblem) bool { return p.MatchesText }) {
+		if n == 1 {
+			return "1 rule doesn't work as meant."
+		}
+		return plural(n, "rule") + " don't work as meant."
 	}
 	if n == 1 {
 		return "1 rule can never match, so it filters nothing."
@@ -98,7 +105,7 @@ func (h *QuarantineHandler) renderRules(w http.ResponseWriter, r *http.Request, 
 
 	problems := screen.CheckRules(rules)
 	if len(problems) > 0 {
-		log.Printf("rules: %d rule(s) can never match; see the filter rules screen", len(problems))
+		log.Printf("rules: %d rule(s) can never match or catch no sender; see the filter rules screen", len(problems))
 	}
 
 	data := filterRulesData{
@@ -147,7 +154,7 @@ func (h *QuarantineHandler) AddRule(w http.ResponseWriter, r *http.Request) {
 		case errors.Is(err, store.ErrRuleExists):
 			msg = "That rule already exists."
 		case errors.As(err, &invalid):
-			kind, msg = "error", refusal(typed)
+			kind, msg = "error", invalid.Error()
 		case held == "":
 			h.broke(w, err)
 			return
@@ -168,33 +175,6 @@ func (h *QuarantineHandler) AddRule(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	http.Redirect(w, r, "/admin/rules", http.StatusSeeOther)
-}
-
-// refusal says in a sentence what is wrong with a rule that can't be one. The
-// program's own error is for the log.
-func refusal(typed screen.Rule) string {
-	value := strings.Join(strings.Fields(typed.Value), " ")
-	if value == "" {
-		return "Type what the rule is for."
-	}
-	var what string
-	switch {
-	case typed.Kind != screen.KindBlock && typed.Kind != screen.KindAllow:
-		return "That kind of rule does not exist."
-	case typed.Type == screen.TypeEmail:
-		what = "it is not an email address"
-	case typed.Type == screen.TypeDomain:
-		what = "it is not a domain such as example.com"
-	case typed.Type == screen.TypeIP:
-		what = "it is not an IP address"
-	case typed.Type == screen.TypeCIDR:
-		what = "it is not an address range such as 45.155.204.0/24"
-	case typed.Type == screen.TypeKeyword:
-		what = "a keyword needs at least two characters"
-	default:
-		return "That kind of rule does not exist."
-	}
-	return "A rule can't be made of " + value + ", because " + what + "."
 }
 
 // DeleteRule removes a rule.

@@ -562,7 +562,7 @@ Produces: nothing
 - [x] GRD-AC48: e2e/quarantine.spec.ts, every_address_test.go
 
 ### T12 · Upgrade: both image names, and the guide
-Status: in progress
+Status: done
 Covers: GRD-R7, GRD-R9, GRD-AC13, GRD-AC15, GRD-D11
 Depends on: T6
 Touches: .github/workflows/docker-publish.yml, docs, README.md, .claude/skills/release
@@ -592,11 +592,11 @@ Produces: `docs/upgrading.md`
 - GRD-D11: the release settings and the guide → the old image is still published, and no end date is promised (default)
 
 #### Criteria
-- [ ] GRD-AC13
-- [ ] GRD-AC15
+- [x] GRD-AC13: release_test.go, upgrading_test.go (the two names pointing at one fingerprint is looked at after the release)
+- [x] GRD-AC15: upgrading_test.go, upgrading_steps_test.go, planning/progress/phase-1/T12-docker.sh (388 checks on real containers at 8310302)
 
 ### T13 · Look: waitlists, people, tokens and backups
-Status: todo
+Status: in progress
 Covers: GRD-AC27, GRD-AC28, GRD-D21
 Depends on: T5
 Touches: templates (waitlist and broadcast pages, users, account, tokens, access fields, consent, backups), internal/handler/waitlist_admin.go, users.go, tokens.go, oauth.go and backup.go, internal/store/waitlists.go, static/app.css
@@ -650,7 +650,7 @@ Produces: nothing
 - [ ] GRD-AC28
 
 ### T14 · Visitors: a form that is gone says so
-Status: todo
+Status: in progress
 Covers: GRD-R17, GRD-AC41, GRD-AC42, GRD-D20
 Depends on: T5
 Touches: internal/handler/submit.go, internal/handler/waitlist_submit.go, templates/form_gone.html (new), handler.Pages

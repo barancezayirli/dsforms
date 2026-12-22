@@ -8,7 +8,7 @@
 [![Release](https://img.shields.io/github/v/release/barancezayirli/formward?color=7c6cf0)](https://github.com/barancezayirli/formward/releases)
 [![Licence: AGPL v3](https://img.shields.io/badge/licence-AGPL--3.0-7c6cf0)](LICENSE)
 [![Go](https://img.shields.io/github/go-mod/go-version/barancezayirli/formward)](go.mod)
-[![Image](https://img.shields.io/badge/ghcr.io-dsforms-7c6cf0)](https://github.com/barancezayirli/formward/pkgs/container/dsforms)
+[![Image](https://img.shields.io/badge/ghcr.io-formward-7c6cf0)](https://github.com/barancezayirli/formward/pkgs/container/formward)
 
 [Quick start](#quick-start) · [Documentation](docs/) · [Website](https://barancezayirli.github.io/formward/)
 
@@ -58,8 +58,10 @@ delete. No per-submission fee, no vendor, no Redis, no Postgres.
 docker run -d --name formward -p 8080:8080 \
   -e SECRET_KEY="$(openssl rand -base64 32)" \
   -v dsforms_data:/data \
-  ghcr.io/barancezayirli/dsforms:latest
+  ghcr.io/barancezayirli/formward:latest
 ```
+
+Coming from DSForms? Read **[Upgrading to Formward](docs/upgrading.md)**.
 
 Open <http://localhost:8080>, log in with **`admin` / `admin`**, and change the
 password when it tells you to.
@@ -121,6 +123,7 @@ curl -X POST https://your-server.com/f/FORM_ID \
 |---|---|
 | **[Configuration](docs/configuration.md)** | Every environment variable, SMTP providers, spam filtering |
 | **[Deployment](docs/deployment.md)** | Docker, reverse proxy, TLS, health checks |
+| **[Upgrading](docs/upgrading.md)** | From DSForms to Formward, and the way back |
 | **[Operations](docs/operations.md)** | Users, backups, and what happens when a restore fails |
 | **[Waitlists](docs/waitlists.md)** | Signups, positions, confirmations, broadcasts |
 | **[Development](docs/development.md)** | Building, testing, project layout |

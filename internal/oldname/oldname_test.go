@@ -69,13 +69,14 @@ func TestTheOldNameStandsOnlyWhereTheListKeepsIt(t *testing.T) {
 	}
 }
 
-// TestNothingWaitsForT5 is GRD-D5: what a browser holds has its new names, so
-// what is left of the old ones is kept for good, with its reason.
-func TestNothingWaitsForT5(t *testing.T) {
+// TestNothingWaitsForATaskThatIsDone is GRD-D5 and GRD-R7: what a browser holds
+// has its new names, and the pages name the new image. What is left of the old
+// ones is kept for good, with its reason.
+func TestNothingWaitsForATaskThatIsDone(t *testing.T) {
 	t.Parallel()
 	for _, k := range List {
-		if k.Until == "T5" {
-			t.Errorf("GRD-D5 %s still keeps %s until T5", k.Place, k.Text)
+		if item := map[string]string{"T5": "GRD-D5", "T12": "GRD-R7"}[k.Until]; item != "" {
+			t.Errorf("%s %s still keeps %s until %s", item, k.Place, k.Text, k.Until)
 		}
 	}
 }
