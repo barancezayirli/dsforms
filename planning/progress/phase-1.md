@@ -14,3 +14,4 @@
 - 2026-12-21 19:20 T2 done: gates passed at 0ffeb7c
 - 2026-12-21 19:23 T1, T2: GitHub run 50953031931 passed, Go job 2 min 31 s, browser job 2 min 37 s
 - 2026-12-21 19:24 T3 tests 559569f (13 red commands); build started
+- 2026-12-21 19:29 T3 built 791b465 (0f9b926 the module path, 791b465 the words); review and test check started
