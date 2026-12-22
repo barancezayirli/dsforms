@@ -48,3 +48,13 @@ Commit: acea53c. All unit tests, `TestRestoresBesideCommands` 5 times, `T6-docke
   the steps. `config` and `backup` build every message from it; `config` no longer imports `backup`.
 - The restore is in `internal/backup/restore.go`.
 - `TestARestoreKilledAfterAnyStep` took 8.8 s alone under `-race` and 10.1 s in one gate run (limit 10 s).
+
+## Fix round 4
+
+Commit: cee52a2. All unit tests, `TestRestoresBesideCommands` 5 times, `T6-docker.sh` and the browser tests (294) pass.
+
+- D1 is not done: `internal/handler/overview_test.go:54` sets `OverviewHandler.RetentionDays`.
+- D2: `form_edit.html` and `waitlist_edit.html` pass the address through `inPasted`. The part keeps
+  `{{.BaseURL}}`, which `TestEmbedSnippetsRedirectToTheConfiguredOrigin` looks for.
+- The gate ends at its affected-tests step on the time limit only: `TestAWaitlistWithoutAFormHasItsHome`
+  (T7's, red until the driver change) takes 4.6 s alone under `-race` and 21 s among the root package's tests.
