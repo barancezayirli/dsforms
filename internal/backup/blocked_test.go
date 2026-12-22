@@ -66,11 +66,13 @@ func TestWhatBlocksARestoreIsFoundBeforeAnythingMoves(t *testing.T) {
 	}
 }
 
-// TestADataFileThatCannotMoveIsFoundBeforeAnythingMoves is the same for the names that
-// an undoing gives back: the data file or one beside it can't be moved. The other names
-// are never a folder while the server has the file open. A journal that nobody may
-// change is left out, since SQLite waits five seconds for it and then refuses.
-func TestADataFileThatCannotMoveIsFoundBeforeAnythingMoves(t *testing.T) {
+// TestADataFileThatCannotMoveIsRefusedOrUndone is F3 for the names that an undoing gives
+// back: the data file or one beside it can't be moved. Only the move itself can tell, so
+// the restore is refused, or undone with every file back; the old data is served and
+// takes writes, and after that the next restore works. The other names are never a
+// folder while the server has the file open. A journal that nobody may change is left
+// out, since SQLite waits five seconds for it and then refuses.
+func TestADataFileThatCannotMoveIsRefusedOrUndone(t *testing.T) {
 	blocked(t, "-journal", aFolder)
 	for _, part := range []string{"", "-wal", "-shm"} {
 		blocked(t, part, aFixedFile)
@@ -84,6 +86,10 @@ func blocked(t *testing.T, part, what string) {
 			t.Fatal(err)
 		}
 		kept, err := os.ReadFile(upload)
+		if err != nil {
+			t.Fatal(err)
+		}
+		was, err := os.Stat(dbPath)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -101,13 +107,20 @@ func blocked(t *testing.T, part, what string) {
 		}
 		err = Import(live, upload, dbPath)
 		rename = realRename
-		if !errors.Is(err, ErrRejected) || !errors.Is(err, ErrNotAttempted) {
+		aside := strings.HasPrefix(part, rollbackSuffix)
+		refused := errors.Is(err, ErrRejected) && errors.Is(err, ErrNotAttempted)
+		if undone := errors.Is(err, ErrRolledBack); !refused && (aside || !undone) {
 			t.Errorf("the restore ended with %v, want it refused, and not for the upload", err)
 		}
-		if len(moved) != 0 {
+		if refused && len(moved) != 0 {
 			t.Errorf("by then this had moved: %q", moved)
 		}
-		aside := strings.HasPrefix(part, rollbackSuffix)
+		if is, err := os.Stat(dbPath); err != nil || !os.SameFile(is, was) {
+			t.Errorf("another file, or none, is in the data file's place: %v", err)
+		}
+		if left, err := filepath.Glob(dbPath + rollbackSuffix + "*"); !aside && (err != nil || len(left) != 0) {
+			t.Errorf("this is not back: %q, %v", left, err)
+		}
 		if err != nil && aside { // of the others SQLite says by itself what it can't do
 			named := regexp.MustCompile(`(?i)\b(re)?move ` + `[^.]*` + regexp.QuoteMeta(dbPath+part) + `(\s|[.,;]?$|[.,;]\s)`)
 			if !named.MatchString(err.Error()) {
@@ -129,8 +142,8 @@ func blocked(t *testing.T, part, what string) {
 			clear()
 			write()
 		}
-		if got := formIDs(t, live); !got["before"] || !got["after"] {
-			t.Errorf("the service has %v", got)
+		if got := formIDs(t, live); len(got) != 3 || !got["f1"] || !got["before"] || !got["after"] {
+			t.Errorf("the service has %v, want what it had and what was written after", got)
 		}
 
 		if err := os.WriteFile(upload, kept, 0o600); err != nil {
