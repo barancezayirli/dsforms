@@ -1,61 +1,50 @@
 {{template "base" .}}
 
 {{define "header-actions"}}
+{{if .Waitlists}}
 <a class="btn btn-primary" href="/admin/waitlists/new">
-  <svg class="i" style="font-size:15px"><use href="#ph-plus"/></svg>New waitlist
+  <svg class="i" aria-hidden="true"><use href="#ph-plus"/></svg>New waitlist
 </a>
+{{end}}
 {{end}}
 
 {{define "content"}}
 {{if .Waitlists}}
-<div class="page-head">
-  <h4>Waitlists</h4>
-  <span class="muted" style="font-size:13px">Email-keyed signup lists with positions and broadcasts.</span>
-</div>
+{{template "page-head" (dict "Title" "Waitlists" "Text" .Line)}}
 
-<div class="grid">
+<div class="grid grid-cards">
   {{range .Waitlists}}
-  <div class="card" style="padding:15px 16px;gap:0">
-    <div class="card-head">
-      <span class="card-kicker" style="margin-right:auto">waitlist</span>
-      <span class="tag tag-sm">open</span>
-    </div>
-    <a href="/admin/waitlists/{{.ID}}" style="font-size:17px;font-weight:500;display:block;margin-top:2px">{{.Name}}</a>
-    <div class="dim mono truncate" style="font-size:12px;margin-top:2px">/w/{{.ID}}</div>
+  <div class="card card-form">
+    <a class="card-name" href="/admin/waitlists/{{.ID}}" dir="auto">{{.Name}}</a>
+    <div class="muted mono truncate">/w/{{.ID}}</div>
 
-    <div style="margin-top:14px">
-      <div class="number-value">{{.EntryCount}}</div>
-      <div class="number-label">signups</div>
+    <div class="card-nums">
+      <div>
+        <div class="number-label">signups</div>
+        <div class="number-value sm">{{.EntryCount}}</div>
+      </div>
     </div>
 
-    <div style="display:flex;gap:8px;margin-top:14px">
-      <a class="btn btn-secondary" href="/admin/waitlists/{{.ID}}" style="flex:1">
-        <svg class="i" style="font-size:15px"><use href="#ph-list-numbers"/></svg>Signups
+    <div class="card-actions">
+      <a class="btn btn-secondary" href="/admin/waitlists/{{.ID}}">
+        <svg class="i" aria-hidden="true"><use href="#ph-list-numbers"/></svg>Signups
       </a>
-      <a class="btn btn-secondary btn-icon" href="/admin/waitlists/{{.ID}}/edit"
-         title="Settings" aria-label="Waitlist settings">
-        <svg class="i" style="font-size:15px"><use href="#ph-gear-six"/></svg>
+      <a class="btn btn-quiet" href="/admin/waitlists/{{.ID}}/edit">
+        <svg class="i" aria-hidden="true"><use href="#ph-gear-six"/></svg>Settings
       </a>
     </div>
   </div>
   {{end}}
 
   <a class="tile-new" href="/admin/waitlists/new">
-    <svg class="i"><use href="#ph-plus"/></svg>
-    <span style="font-size:13px;font-weight:500">New waitlist</span>
-    <span class="dim" style="font-size:11px;max-width:24ch">Dedups by email and hands out positions from #1</span>
+    <svg class="i" aria-hidden="true"><use href="#ph-plus"/></svg>
+    <span>New waitlist</span>
   </a>
 </div>
 
 {{else}}
-<div class="card empty">
-  <span class="empty-icon"><svg class="i"><use href="#ph-users-three"/></svg></span>
-  <h3>No waitlists yet</h3>
-  <p>A waitlist dedups by email, hands out positions from #1, and can broadcast
-     to everyone on it.</p>
-  <a class="btn btn-primary" href="/admin/waitlists/new">
-    <svg class="i" style="font-size:15px"><use href="#ph-plus"/></svg>Create a waitlist
-  </a>
+<div class="card">
+  {{template "empty" (dict "Icon" "users-three" "Title" "No waitlists yet" "Text" "Collect email addresses before you launch. Each person gets a position, and you can write to all of them." "Link" "/admin/waitlists/new" "LinkText" "Create a waitlist")}}
 </div>
 {{end}}
 {{end}}

@@ -534,8 +534,10 @@ That is a recorded accepted risk (see `SECURITY.md`), not an oversight —
 but do not add a *new* decision that reads this header, and prefer email or
 domain allow rules, which match the validated sender field instead.
 
-**Limits and headers.** `http.MaxBytesReader` 64KB, with the 100MB
-backup-import exception. The CSP is
+**Limits and headers.** `http.MaxBytesReader` 64KB, but for the addresses in
+`readsItsOwnBody`: backup import (100MB), `/mcp` (1MB), and a form or waitlist,
+where a post with files may be 10MB (the files are read past, never kept) and
+its text 64KB (`readPost`). The CSP is
 `default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'`
 — note there is no `font-src`, so it falls back to `default-src 'self'` and
 **anything fetched from a CDN is blocked by our own header.** Vendor it.
@@ -560,7 +562,7 @@ one gives the "Something went wrong" page. Icons come from the `{{template "icon
 
 **Shared parts.** A screen is built from the parts in `templates/parts.html`
 (`page-head`, `notice`, `empty`, `field`, `person`, `number`, `code`, `pager`,
-`message-fields`, `reasons`, `field-tick`, `question`, `bare-start`/`bare-end`; `dict` passes them their values), the part
+`message-fields`, `reasons`, `field-tick`, `question`, `styles`, `bare-start`/`bare-end`; `dict` passes them their values), the part
 classes (`card`, `list`, `btn`, `tag`, `message`, `side-panel`, `bar`, `tabs`)
 and the layout classes `stack`, `cluster` and `split`. When two things could be
 one part, they are one. A screen that needs a part that is not there is a design

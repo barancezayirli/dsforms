@@ -148,7 +148,7 @@ func (p VisitorPages) failed(w http.ResponseWriter, r *http.Request, sent string
 	p.refuse(w, r, sent, what)
 }
 
-// unread answers a post that r.ParseForm can't read.
+// unread answers a post that can't be read.
 func (p VisitorPages) unread(w http.ResponseWriter, r *http.Request, sent string, err error) {
 	what := notReadable
 	var large *http.MaxBytesError

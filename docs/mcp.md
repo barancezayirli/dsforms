@@ -423,4 +423,4 @@ lookup happens.
 
 Listings are paged: 25 rows by default, 100 at most.
 
-Requests are capped at 1MB, rather than the 64KB that applies everywhere else.
+Requests are capped at 1MB, rather than the 64KB of the admin.

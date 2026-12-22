@@ -194,7 +194,7 @@ func TestACutNeverSplitsWhatAReaderSeesAsOne(t *testing.T) { // GRD-AC20
 						what, of, list, utf8.RuneCountInString(tt.got), end(tt.got), utf8.RuneCountInString(tt.want), end(tt.want))
 				}
 			}
-			if list == "the inbox" && !strings.Contains(html.UnescapeString(row.body), `Delete submission from `+wantName+`"`) {
+			if list == "the inbox" && !strings.Contains(bare(html.UnescapeString(row.body)), `Delete submission from `+wantName+`"`) {
 				t.Errorf("GRD-AC20 %s: a screen reader is not told the same", what)
 			}
 		}})

@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"html"
-	"html/template"
 	"log"
 	"net/http"
 	"net/http/httptest"
@@ -33,48 +32,13 @@ func setupUsersWith(t *testing.T, seen func(*store.Store) UsersStore) (*store.St
 		t.Fatalf("store.New error: %v", err)
 	}
 
-	// Inline test templates
-	funcMap := TemplateFuncs()
-
-	templates := make(map[string]*template.Template)
-
-	// users.html
-	baseTmpl := template.Must(template.New("base").Funcs(funcMap).Parse(`{{define "base"}}{{template "content" .}}{{end}}`))
-	usersTmpl, _ := baseTmpl.Clone()
-	template.Must(usersTmpl.New("content").Parse(
-		`{{range .Users}}<span class="user">{{.Username}}</span>{{if .IsYou}}<span class="you">(you)</span>{{end}}{{end}}` +
-			`{{if .Error}}<p class="error">{{.Error}}</p>{{end}}`))
-	templates["users.html"] = usersTmpl
-
-	// users_new.html
-	newTmpl, _ := baseTmpl.Clone()
-	template.Must(newTmpl.New("content").Parse(
-		`{{if .Error}}<p class="error">{{.Error}}</p>{{end}}<form>new user</form>`))
-	templates["users_new.html"] = newTmpl
-
-	// account.html
-	acctTmpl, _ := baseTmpl.Clone()
-	template.Must(acctTmpl.New("content").Parse(
-		`{{if .Error}}<p class="error">{{.Error}}</p>{{end}}` +
-			`<span class="username">{{.CurrentUser.Username}}</span>` +
-			`{{if .CurrentUser.IsDefaultPassword}}<span class="default-pw">default</span>{{end}}`))
-	templates["account.html"] = acctTmpl
-
-	// For warning banner tests, we need a template that renders the base with the banner
-	// The real base.html checks .CurrentUser.IsDefaultPassword
-	// For tests, create a special dashboard-like template that shows the banner
-	dashTmpl, _ := baseTmpl.Clone()
-	template.Must(dashTmpl.New("content").Parse(
-		`{{if .CurrentUser.IsDefaultPassword}}<div class="warn-banner">Default password</div>{{end}}<p>dashboard</p>`))
-	templates["dashboard.html"] = dashTmpl
-
 	uh := &UsersHandler{
 		Store: seen(s),
 		Base: Base{
 			Nav:       s,
 			SecretKey: "test-secret-key-32-chars-long!!",
 			BaseURL:   "https://example.com",
-			Templates: templates,
+			Templates: realTemplates(t),
 		},
 	}
 
@@ -126,7 +90,7 @@ func TestListUsersCurrentUserTag(t *testing.T) {
 	t.Parallel()
 	s, r := setupUsers(t)
 	w := doUserRequest(t, s, r, "GET", "/admin/users", "")
-	if !strings.Contains(w.Body.String(), "(you)") {
+	if !strings.Contains(w.Body.String(), ">you<") {
 		t.Error("(you) tag not shown")
 	}
 }
@@ -170,7 +134,7 @@ func TestCreateUserDuplicate(t *testing.T) {
 	// class="error" for every failure, so matching that proved only that
 	// something went wrong — a mismatched-password error would have satisfied it
 	// just as well as the duplicate this test is named for.
-	if body := w.Body.String(); !strings.Contains(body, "Username already exists") {
+	if body := w.Body.String(); !strings.Contains(body, "There is already a user with this name.") {
 		t.Errorf("page did not report a duplicate username; got:\n%s", body)
 	}
 }
@@ -299,7 +263,7 @@ func TestUpdatePasswordWrongCurrent(t *testing.T) {
 	if w.Code != http.StatusOK {
 		t.Errorf("status = %d, want 200", w.Code)
 	}
-	if !strings.Contains(w.Body.String(), "Current password is incorrect.") {
+	if !strings.Contains(w.Body.String(), notTheCurrentOne) {
 		t.Error("the page does not say what is wrong")
 	}
 }
@@ -382,8 +346,10 @@ func TestTheBrowserThatChangedThePasswordStaysSignedIn(t *testing.T) {
 	}
 }
 
-// notChanged is what the password page says when the database failed and the old
-// password is still the one.
+// notTheCurrentOne is what the password page says of a wrong current password, and
+// notChanged when the database failed and the old password is still the one.
+const notTheCurrentOne = "This is not your current password."
+
 const notChanged = "Something went wrong and your password was not changed."
 
 // TestAPasswordPageThatCannotStoreThePasswordKeepsTheOldOne is F1-R2 and F2-R2:
@@ -410,8 +376,8 @@ func TestAPasswordPageThatCannotStoreThePasswordKeepsTheOldOne(t *testing.T) {
 			if w.Code != http.StatusInternalServerError {
 				t.Errorf("status = %d, want 500", w.Code)
 			}
-			// The name is on the account page, and on no bare error.
-			if page := w.Body.String(); !strings.Contains(page, notChanged) || !strings.Contains(page, `<span class="username">admin</span>`) {
+			// The field is on the account page, and on no bare error.
+			if page := w.Body.String(); !strings.Contains(page, notChanged) || !strings.Contains(page, `name="current_password"`) {
 				t.Errorf("F2-R2 the answer is %q, want the account page with %q", page, notChanged)
 			}
 			if !strings.Contains(logged.String(), "no room") || strings.Contains(logged.String(), "newpassphrase") {
@@ -497,8 +463,8 @@ func TestAPasswordChangedMeanwhileIsNotTheCurrentOne(t *testing.T) {
 			if len(between.checked) != 0 {
 				t.Fatal("the password was not checked, so nothing happened after it")
 			}
-			if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), "Current password is incorrect.") {
-				t.Errorf("the answer is %d to %q: %q, want the page with \"Current password is incorrect.\"", w.Code, w.Header().Get("Location"), w.Body.String())
+			if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), notTheCurrentOne) {
+				t.Errorf("the answer is %d to %q: %q, want the page with \"This is not your current password.\"", w.Code, w.Header().Get("Location"), w.Body.String())
 			}
 			if _, message := flashOf(t, w); message != "" || signedIn(w) {
 				t.Errorf("the browser is given a session: %v, and a notice: %q", signedIn(w), message)
@@ -569,8 +535,8 @@ func TestThePasswordPageIsForThePersonWhoIsSignedIn(t *testing.T) {
 	if between.before != nil {
 		t.Fatal("no password was checked, so nobody was removed")
 	}
-	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), "Current password is incorrect.") {
-		t.Errorf("F2-R1 the answer is %d to %q: %q, want the page with \"Current password is incorrect.\"", w.Code, w.Header().Get("Location"), w.Body.String())
+	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), notTheCurrentOne) {
+		t.Errorf("F2-R1 the answer is %d to %q: %q, want the page with \"This is not your current password.\"", w.Code, w.Header().Get("Location"), w.Body.String())
 	}
 	if _, message := flashOf(t, w); message != "" || signedIn(w) {
 		t.Errorf("F2-R1 the browser is given a session: %v, and a notice: %q", signedIn(w), message)
@@ -744,7 +710,7 @@ func TestAPasswordPageThatCannotCheckThePasswordSaysSo(t *testing.T) {
 	if w.Code != http.StatusInternalServerError {
 		t.Errorf("F2-R2 status = %d, want 500", w.Code)
 	}
-	if page := w.Body.String(); !strings.Contains(page, notChanged) || strings.Contains(page, "incorrect") {
+	if page := w.Body.String(); !strings.Contains(page, notChanged) || strings.Contains(page, notTheCurrentOne) {
 		t.Errorf("F1-R2 the page says %q, want that something went wrong and nothing about the password typed", page)
 	}
 	if !strings.Contains(logged.String(), "database is closed") {
@@ -758,12 +724,15 @@ func TestAPasswordPageThatCannotCheckThePasswordSaysSo(t *testing.T) {
 	}
 }
 
+// defaultInUse is the warning on every page while the first password is unchanged.
+const defaultInUse = "The default password is still in use."
+
 func TestWarnBannerVisibleWhenDefault(t *testing.T) {
 	t.Parallel()
 	s, r := setupUsers(t)
 	// Admin has default password — banner should show
 	w := doUserRequest(t, s, r, "GET", "/admin/account", "")
-	if !strings.Contains(w.Body.String(), "default") {
+	if !strings.Contains(w.Body.String(), defaultInUse) {
 		t.Error("warning banner not visible with default password")
 	}
 }
@@ -783,7 +752,7 @@ func TestWarnBannerAbsentAfterUpdate(t *testing.T) {
 	w := httptest.NewRecorder()
 	r.ServeHTTP(w, req)
 	body := w.Body.String()
-	if strings.Contains(body, "default-pw") {
+	if strings.Contains(body, defaultInUse) {
 		t.Error("warning banner still visible after password change")
 	}
 }
@@ -808,7 +777,7 @@ func TestCreateUserRejectsShortPassword(t *testing.T) {
 	if w.Code != http.StatusOK {
 		t.Errorf("status = %d, want 200 (re-render with the reason, not a 500)", w.Code)
 	}
-	want := fmt.Sprintf("at least %d characters", store.MinPasswordLength)
+	want := fmt.Sprintf("Too short. Use at least %d characters.", store.MinPasswordLength)
 	if body := w.Body.String(); !strings.Contains(body, want) {
 		t.Errorf("page did not state the minimum; want %q, got:\n%s", want, body)
 	}
@@ -827,7 +796,7 @@ func TestUpdatePasswordRejectsShortPassword(t *testing.T) {
 	if w.Code != http.StatusOK {
 		t.Errorf("status = %d, want 200 (re-render with the reason, not a 500)", w.Code)
 	}
-	want := fmt.Sprintf("at least %d characters", store.MinPasswordLength)
+	want := fmt.Sprintf("Too short. Use at least %d characters.", store.MinPasswordLength)
 	if body := w.Body.String(); !strings.Contains(body, want) {
 		t.Errorf("page did not state the minimum; want %q, got:\n%s", want, body)
 	}

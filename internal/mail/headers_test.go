@@ -15,10 +15,10 @@ import (
 
 const sender = "Formward <noreply@example.com>"
 
-// mailer sends to a mail server on this computer.
-func mailer(t *testing.T) (*mail.Mailer, *postbox.Box) {
+// mailer sends to a mail server on this computer, which says what as says.
+func mailer(t *testing.T, as ...*postbox.Box) (*mail.Mailer, *postbox.Box) {
 	t.Helper()
-	box := postbox.Open(t)
+	box := postbox.Open(t, as...)
 	return &mail.Mailer{Host: box.Host, Port: box.Port, From: sender, BaseURL: "https://forms.example.com"}, box
 }
 
@@ -219,8 +219,7 @@ func TestEveryEmailHasTheDateItIsAbout(t *testing.T) {
 func TestAnEmailThatIsNotTakenIsAnErrorWithItsReason(t *testing.T) {
 	t.Parallel()
 	eachKind(t, func(t *testing.T, kind string) {
-		m, box := mailer(t)
-		box.Answer = func(postbox.Mail) string { return "550 no such person" }
+		m, box := mailer(t, &postbox.Box{Answer: func(postbox.Mail) string { return "550 no such person" }})
 		if err := kinds[kind](m, "me@example.com", "Contact"); err == nil || !strings.Contains(err.Error(), "no such person") {
 			t.Errorf("the error is %v", err)
 		}

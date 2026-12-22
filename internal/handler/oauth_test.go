@@ -427,9 +427,9 @@ func TestConsentPageShowsWhoAndWhere(t *testing.T) {
 	req := httptest.NewRequest("GET", oauth.PathAuthorize+"?"+authorizeQuery(clientID).Encode(), nil)
 	req.AddCookie(e.cookie(t, "admin"))
 	w := e.do(t, req)
-	body := w.Body.String()
+	body := strings.Join(strings.Fields(regexp.MustCompile(`<[^>]*>`).ReplaceAllString(w.Body.String(), "")), " ")
 
-	for _, want := range []string{"<strong>Claude</strong>", "<strong>client.example.com</strong>", "as <strong>admin</strong>"} {
+	for _, want := range []string{"Let Claude in?", "client.example.com", "acts as admin"} {
 		if !strings.Contains(body, want) {
 			t.Errorf("consent page does not show %q", want)
 		}
@@ -549,7 +549,7 @@ func TestConsentWithNothingChosenAsksAgain(t *testing.T) {
 	if w.Code != http.StatusOK || w.Header().Get("Location") != "" {
 		t.Fatalf("status %d, Location %q; want the page again", w.Code, w.Header().Get("Location"))
 	}
-	if !strings.Contains(w.Body.String(), `class="notice"`) {
+	if !strings.Contains(w.Body.String(), "Pick at least one thing it may do.") {
 		t.Error("no message saying what is missing")
 	}
 

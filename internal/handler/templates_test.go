@@ -182,7 +182,7 @@ func populatedPageData() map[string]any {
 			Hidden:  hiddenBlocks(hiddenSub.Data),
 			NewerID: "s0", OlderID: "s2", Position: 2, Total: 612,
 			PositionKnown: true},
-		"users.html": usersListData{PageData: shell, Error: "bad",
+		"users.html": usersListData{PageData: shell,
 			Users: []UserWithYou{{User: store.User{ID: "u1", Username: "admin"}, IsYou: true}}},
 		"users_new.html": usersNewData{PageData: shell, Error: "bad", FormUsername: "new"},
 		"account.html":   accountData{PageData: shell, Error: "bad"},
@@ -194,12 +194,12 @@ func populatedPageData() map[string]any {
 			BaseURL: "https://x.example",
 			Tokens: []tokenRow{{
 				APIToken:  store.APIToken{ID: "t1", Name: "laptop", Scopes: []string{"read", "write"}},
-				ScopeList: "read, write", Reach: "All forms", LastUsed: "Never", Expires: "Never"}, {
+				ScopeList: "read, write", Forms: []string{"All forms"}, LastUsed: "Never", Expires: "Never"}, {
 				APIToken:  store.APIToken{ID: "t2", Name: "careers bot", Scopes: []string{"read"}, FormIDs: []string{"f1"}},
-				ScopeList: "read", Reach: "Contact", LastUsed: "Never", Expires: "Never"}},
+				ScopeList: "read", Forms: []string{"Contact"}, LastUsed: "Never", Expires: "Never"}},
 			OAuthEnabled: true,
 			Grants: []grantRow{{ID: "g1", ClientName: "Claude Desktop", RedirectHost: "claude.example",
-				ScopeList: "read", Reach: "All forms", Connected: "Oct 2, 2026 12:00", LastUsed: "Never"}}},
+				ScopeList: "read", Forms: []string{"All forms"}, Connected: "Oct 2, 2026 12:00", LastUsed: "Never"}}},
 		// The create form, which is its own page now. Error, a ticked scope and a
 		// ticked form are all behind {{if}}s, so all three are set — and
 		// AllForms is left false so the form picker renders rather than the
@@ -212,8 +212,8 @@ func populatedPageData() map[string]any {
 		"backups.html": backupPageData{PageData: shell},
 		"waitlists.html": waitlistListData{PageData: shell,
 			Waitlists: []store.WaitlistSummary{{Waitlist: wl, EntryCount: 42}}},
-		"waitlist_new.html":  waitlistFormData{PageData: shell, Waitlist: wl, BaseURL: "https://x.example", Error: "bad"},
-		"waitlist_edit.html": waitlistFormData{PageData: shell, Waitlist: wl, BaseURL: "https://x.example", Error: "bad"},
+		"waitlist_new.html":  waitlistFormData{PageData: shell, Waitlist: wl, BaseURL: "https://x.example"},
+		"waitlist_edit.html": waitlistFormData{PageData: shell, Waitlist: wl, BaseURL: "https://x.example"},
 		"waitlist_detail.html": waitlistDetailData{PageData: shell, Waitlist: wl, TotalCount: 42,
 			Entries: []store.WaitlistEntry{{ID: "e1", Email: "a@example.com", Position: 1, CreatedAt: time.Now()}},
 			Page:    1, HasPrev: true, HasNext: true, PrevPage: 1, NextPage: 2},
@@ -272,10 +272,10 @@ var pageMarkers = map[string][]string{
 	"submission_detail.html": {"Link markup", "backlinks", "2 of 612", "Hidden instructions", "forged chat turn"},
 	"waitlist_detail.html":   {"a@example.com"},
 	"broadcast_detail.html":  {"Hi"},
-	"broadcast_new.html":     {"42 recipient"},
+	"broadcast_new.html":     {"42 people"},
 	"users.html":             {"admin"},
 	"tokens.html":            {"dsf_shown_once", "laptop", "read, write", "https://x.example/mcp", "All forms", "careers bot", "Claude Desktop", "claude.example", "/admin/tokens/grants/g1/delete"},
-	"token_new.html":         {"laptop", "Create token", "All forms", "Only the forms I choose", "Contact"},
+	"token_new.html":         {"laptop", "Make the token", "All forms", "Only the ones I choose", "Contact"},
 
 	// No populated/empty split: these render the same shape whatever the data,
 	// so a marker would pin nothing. Stated rather than omitted, so the next

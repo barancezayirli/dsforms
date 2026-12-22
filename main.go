@@ -224,7 +224,17 @@ type healthCheck func(context.Context) error
 // readsItsOwnBody names the addresses that set their own limit on what is sent
 // and read it themselves.
 func readsItsOwnBody(path string) bool {
-	return path == "/admin/backups/import" || path == "/mcp"
+	return path == "/admin/backups/import" || path == "/mcp" ||
+		strings.HasPrefix(path, "/f/") || strings.HasPrefix(path, "/w/")
+}
+
+// emptiesBrowserCache has the browser drop what it kept of this site, so that
+// "Back" shows no private page after signing out.
+func emptiesBrowserCache(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Clear-Site-Data", `"cache"`)
+		next.ServeHTTP(w, r)
+	})
 }
 
 // newRouter builds the middleware stack, /healthz and the error pages.
@@ -281,14 +291,15 @@ func newRouter(healthy healthCheck, templates map[string]*template.Template) *ch
 		})
 	})
 
-	// Request body size limit (64KB), with two exemptions.
+	// Request body size limit (64KB), with exemptions.
 	//
 	// The cap is applied here, before any route runs, so a route that needs a
 	// different one cannot ask for it later: the body is already wrapped and a
 	// MaxBytesReader does not unwrap. Anything with its own limit has to be
 	// named here instead.
 	//
-	// Backup import sets its own 100MB limit inside the handler. /mcp sets its
+	// A form and a waitlist allow more for a post with files than for one of
+	// text. Backup import sets its own 100MB limit inside the handler. /mcp sets its
 	// own on the SDK handler in internal/mcpserver — listed here so the limit
 	// has exactly one owner rather than two that disagree, with the smaller
 	// silently winning and the larger one reading as a setting that does
@@ -794,7 +805,7 @@ func routes(d serverDeps) *chi.Mux {
 		MCPEnabled:   d.cfg.MCPEnabled,
 		OAuthEnabled: d.cfg.MCPOAuth,
 	}
-	backupHandler := &handler.BackupHandler{Base: base, Store: d.store}
+	backupHandler := &handler.BackupHandler{Base: base, Store: d.store, Counts: d.store}
 
 	visitors := handler.VisitorPages{Templates: base.Templates, AssetVer: base.AssetVer}
 	submitHandler.Pages = visitors
@@ -807,7 +818,7 @@ func routes(d serverDeps) *chi.Mux {
 		waitlistSubmitHandler.Mailer = d.sendMailer
 	}
 
-	waitlistHandler := &handler.WaitlistHandler{Base: base, Store: d.store, Broadcaster: d.worker}
+	waitlistHandler := &handler.WaitlistHandler{Base: base, Store: d.store, Broadcaster: d.worker, Tries: broadcaster.Tries(d.cfg.BroadcastMaxAttempts), NoMail: d.sendMailer == nil}
 
 	// Daily quarantine digest. Opt-in via DIGEST_TO, and silently inert without
 	// SMTP — the only background timer this redesign adds.
@@ -861,10 +872,13 @@ func routes(d serverDeps) *chi.Mux {
 	r.With(readable).Post("/admin/login", authHandler.LoginSubmit)
 	r.Get("/success", adminHandler.Success)
 
+	// The header goes before the sign-in is looked at: signing out of a sign-in
+	// that has ended already leaves as little behind.
+	r.With(emptiesBrowserCache, auth.RequireAuth(d.store), readable).Post("/admin/logout", authHandler.Logout)
+
 	r.Group(func(r chi.Router) {
 		r.Use(auth.RequireAuth(d.store))
 		r.Use(readable)
-		r.Post("/admin/logout", authHandler.Logout)
 		r.Get("/admin", overviewHandler.Page)
 		r.Get("/admin/forms", adminHandler.Dashboard)
 		r.Get("/admin/forms/new", adminHandler.NewFormPage)

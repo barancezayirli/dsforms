@@ -125,7 +125,9 @@ func TestEveryConnectionWaitsHalfAMinuteForItsTurn(t *testing.T) {
 	command("user", "delete", "ada")
 	command("backup", "create")
 
+	session := v.cookie("formward_session")
 	must(t, v.restore(backupOf(t, s)), http.StatusFound)
+	v.hold("formward_session", session) // the answer took it away
 	if v.get("/admin/backups").status == http.StatusOK {
 		t.Fatal("nothing was restored: the session is still good") // a backup has no sessions in it
 	}

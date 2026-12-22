@@ -45,7 +45,7 @@
   </div>
   <div>
     {{template "person" (dict "Name" .FromWhole "Head" "h2" "Plain" true)}}
-    <div class="held-meta dim mono">{{if .IP}}{{.IP}} · {{end}}{{.FormName}} · {{.Age}}</div>
+    <div class="held-meta dim mono">{{if .IP}}{{.IP}} · {{end}}<bdi>{{.FormName}}</bdi> · {{.Age}}</div>
   </div>
 
   <div class="card-kicker">what they wrote</div>
@@ -104,7 +104,7 @@
   </div>
 
   <p class="dim held-note">
-    Restoring moves this submission back into <strong>{{.FormName}}</strong> as
+    Restoring moves this submission back into <strong dir="auto">{{.FormName}}</strong> as
     unread{{if .Sends}} and sends the notification that was withheld{{end}}.
   </p>
 </div>
@@ -195,7 +195,7 @@
               </td>
               <td class="cell-score" data-label="Score"><span class="tag">{{.SpamScore}}</span></td>
               <td class="cell-form">
-                <div class="muted">{{.FormName}}</div>
+                <div class="muted" dir="auto">{{.FormName}}</div>
                 <div class="dim">{{.Age}}</div>
               </td>
             </tr>

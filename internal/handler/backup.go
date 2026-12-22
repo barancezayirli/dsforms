@@ -10,9 +10,13 @@ import (
 	"path/filepath"
 	"time"
 
+	"github.com/barancezayirli/formward/internal/auth"
 	"github.com/barancezayirli/formward/internal/backup"
 	"github.com/barancezayirli/formward/internal/flash"
 )
+
+// restored is the kind of the message that the page to sign in reads.
+const restored = "restored"
 
 // BackupStore is what the backup screen needs from storage: the handle to snapshot
 // from, and what a restore asks for.
@@ -25,46 +29,29 @@ type BackupStore = backup.Store
 // BackupHandler handles backup export and import.
 type BackupHandler struct {
 	Base
-	Store BackupStore
-}
-
-// backupPageData holds the data passed to backups.html.
-type backupPageData struct {
-	PageData
-}
-
-// Page renders the backups management page.
-func (h *BackupHandler) Page(w http.ResponseWriter, r *http.Request) {
-
-	data := backupPageData{
-		PageData: h.Shell(w, r, "Backups", "backups"),
-	}
-
-	h.Render(w, "backups.html", data)
+	Store  BackupStore
+	Counts ContentsCounter
 }
 
 // Export streams the database as a downloadable backup file.
 func (h *BackupHandler) Export(w http.ResponseWriter, r *http.Request) {
 	tmpPath, err := backup.Export(h.Store.DB())
 	if err != nil {
-		log.Printf("backup export error: %v", err)
-		http.Error(w, "internal error", http.StatusInternalServerError)
+		h.broke(w, fmt.Errorf("backup export: %w", err))
 		return
 	}
 	defer backup.Discard(tmpPath)
 
 	f, err := os.Open(tmpPath)
 	if err != nil {
-		log.Printf("backup export: open temp file: %v", err)
-		http.Error(w, "internal error", http.StatusInternalServerError)
+		h.broke(w, fmt.Errorf("backup export: open temp file: %w", err))
 		return
 	}
 	defer f.Close()
 
 	fi, err := f.Stat()
 	if err != nil {
-		log.Printf("backup export: stat error: %v", err)
-		http.Error(w, "internal error", http.StatusInternalServerError)
+		h.broke(w, fmt.Errorf("backup export: stat: %w", err))
 		return
 	}
 
@@ -152,6 +139,9 @@ func (h *BackupHandler) Import(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	flash.Set(w, h.SecretKey, "success", "Database restored successfully.")
-	http.Redirect(w, r, "/admin/backups", http.StatusFound)
+	// Everyone is signed out. The browser that did it is told so on the page to
+	// sign in, and no other: a mark of its own says which one it is.
+	http.SetCookie(w, auth.ClearSessionCookie())
+	flash.Set(w, h.SecretKey, restored, "")
+	http.Redirect(w, r, "/admin/login", http.StatusFound)
 }

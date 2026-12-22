@@ -74,12 +74,12 @@ export async function expectFitForAFinger(part: Locator, { more = [], atLeast = 
   expect(small).toEqual([]);
 }
 
-/** What scrolls sideways inside a part of the page, or is cut at its edge without "…". */
+/** What scrolls sideways inside a part of the page, or is cut at its edge without "…". A field moves its own text along. */
 export const pushedSideways = (part: Locator) =>
   part.evaluate((el) =>
     [el, ...el.querySelectorAll<HTMLElement>('*')]
       .filter((e) => {
         const s = getComputedStyle(e);
-        return e.checkVisibility() && s.overflowX !== 'visible' && s.textOverflow !== 'ellipsis' && !e.closest('.code') && e.clientWidth > 1 && e.scrollWidth > e.clientWidth + 1;
+        return e.checkVisibility() && s.overflowX !== 'visible' && s.textOverflow !== 'ellipsis' && !e.closest('.code') && e.tagName !== 'INPUT' && e.clientWidth > 1 && e.scrollWidth > e.clientWidth + 1;
       })
       .map((e) => `<${e.tagName.toLowerCase()} class="${e.getAttribute('class') ?? ''}"> ${e.scrollWidth} in ${e.clientWidth}`));

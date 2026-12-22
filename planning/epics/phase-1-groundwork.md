@@ -597,7 +597,7 @@ Produces: `docs/upgrading.md`
 - [x] GRD-AC15: upgrading_test.go, upgrading_steps_test.go, planning/progress/phase-1/T12-docker.sh (388 checks on real containers at 8310302)
 
 ### T13 · Look: waitlists, people, tokens and backups
-Status: in progress
+Status: done
 Covers: GRD-AC27, GRD-AC28, GRD-D21
 Depends on: T5
 Touches: templates (waitlist and broadcast pages, users, account, tokens, access fields, consent, backups), internal/handler/waitlist_admin.go, users.go, tokens.go, oauth.go and backup.go, internal/store/waitlists.go, static/app.css
@@ -647,8 +647,8 @@ Produces: nothing
 - GRD-AC27: the waitlist pages on a phone → every link and button is at least 44 px to tap, and the example code can be scrolled with the keyboard (T5's screen check)
 
 #### Criteria
-- [ ] GRD-AC27
-- [ ] GRD-AC28
+- [x] GRD-AC27: waitlist_pages_test.go, waitlist_write_test.go, waitlist_sent_test.go, e2e/settings.spec.ts; tried on the built program; pictures in planning/qa/phase-1/T13
+- [x] GRD-AC28: users_page_test.go, tokens_page_test.go, new_token_test.go, backups_page_test.go, e2e/settings.spec.ts; tried on the built program; pictures in planning/qa/phase-1/T13
 
 ### T14 · Visitors: a form that is gone says so
 Status: done
@@ -684,7 +684,7 @@ Produces: nothing
 - [x] GRD-AC42: visitor_pages_test.go, every_address_test.go, visitor_rush_test.go; tried on the built program
 
 ### T15 · Tests: every package reaches its minimum
-Status: todo
+Status: in progress
 Covers: T15-AC1, T15-AC2
 Depends on: T4, T6, T10
 Touches: scripts/cover.sh, .github/workflows/test.yml, and test files of internal/handler, internal/broadcaster, internal/screen/internal/addr, internal/store, internal/backup, internal/auth, internal/mcpserver (T14 owns the tests of the two public handlers)
@@ -720,7 +720,7 @@ Produces: nothing
 - [ ] T15-AC2 Each added test fails when the behaviour it names is broken; none only runs the code. Shown once for each, with the line that was broken, in the task's note.
 
 ### T17 · Forms: a website may send them as multipart
-Status: in progress
+Status: done
 Covers: GRD-R22, GRD-AC50, GRD-AC51, GRD-D25, GRD-D26
 Depends on: T14
 Touches: internal/handler/submit.go, internal/handler/waitlist_submit.go, a new file beside them that reads a post, README.md, docs/waitlists.md
@@ -749,8 +749,8 @@ Produces: one function that reads the fields of a visitor's post, used by both h
 - GRD-AC51: a file of 9 MB → no file appears on the disk, and the memory in use stays about the same (default)
 
 #### Criteria
-- [ ] GRD-AC50
-- [ ] GRD-AC51
+- [x] GRD-AC50: sent_in_parts_test.go, e2e/multipart.spec.ts; tried on the built program
+- [x] GRD-AC51: sent_in_parts_test.go, e2e/multipart.spec.ts; tried on the built program
 
 ### T16 · Look: every page, every width, no mouse, no script
 Status: todo

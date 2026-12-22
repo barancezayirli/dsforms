@@ -151,3 +151,13 @@
 - 2026-12-22 10:27 T14 done: gates passed at fce8aca
 - 2026-12-22 10:27 T17 claimed by phase-1/t17-multipart
 - 2026-12-22 10:27 T13 last round built at 8e6fc04, not merged: a test sets a value while the program reads it; the test is being mended
+- 2026-12-22 11:07 T13 done: gates passed at 19dcf6c
+- 2026-12-22 11:07 T17 built and reviewed (no Critical, no Important), being joined with T13
+- 2026-12-22 11:07 F5: two green runs on GitHub in a row at 294c189, being joined with T13 and T14
+- 2026-12-22 11:07 F7 added: a server that is stopped finishes what is under way first, and how long a connection may take is set; after F5
+- 2026-12-22 11:34 T17 done: gates passed at 4ff23fc
+- 2026-12-22 11:34 F5: three green runs on GitHub in a row (51128635846, 51129658252, 51133776900); two more tests get lighter, in review
+- 2026-12-22 11:34 F7 claimed by phase-1/f7-stop, tests being written
+- 2026-12-22 12:12 F6 built at 1f96d81, in strict review; tried by the lead: 10 restores under 40 writers, 39,470 posts, none refused, none lost
+- 2026-12-22 12:12 F5: a run was red because this computer has Go 1.27 and GitHub 1.25: the Makefile uses the project's version now
+- 2026-12-22 12:12 T15 claimed by phase-1/t15-coverage: first part written (handler, auth, mcpserver, sender, flash, screen); the rest after F5, F6 and F7

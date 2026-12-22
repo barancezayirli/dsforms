@@ -24,6 +24,8 @@ export interface StartOptions {
   deadlineMs?: number;
   /** Proposes a port, a free one by default. Asked again, a few times, when something already answers there. */
   pickPort?: () => Promise<number>;
+  /** The mail server it sends to. Without one, email is not set up. */
+  mail?: { host: string; port: number };
 }
 
 const HOST = '127.0.0.1';
@@ -64,7 +66,7 @@ async function choosePort(pick: () => Promise<number>): Promise<number> {
 }
 
 /** Everything the program is told. Nothing of the person's shell is added. */
-const settings = (folder: string, port: number): Record<string, string> => ({
+const settings = (folder: string, port: number, mail: StartOptions['mail']): Record<string, string> => ({
   DB_PATH: join(folder, 'app.db'),
   BACKUP_LOCAL_DIR: join(folder, 'backups'),
   LISTEN_ADDR: `${HOST}:${port}`,
@@ -77,17 +79,24 @@ const settings = (folder: string, port: number): Record<string, string> => ({
   MCP_ENABLED: 'true',
   MCP_ALLOW_INSECURE: 'true',
   MCP_OAUTH: 'true',
+  ...(mail && {
+    SMTP_HOST: mail.host,
+    SMTP_PORT: String(mail.port),
+    SMTP_FROM: 'forms@example.com',
+    // An email that gets no answer is tried again, longer than any run lasts: it is never given up while a test looks.
+    BROADCAST_MAX_ATTEMPTS: '100000',
+  }),
 });
 
 /**
  * Starts the program and resolves once it answers. When it can't, nothing of it is left, and the error holds the
  * program's own words. Nothing from the person's shell reaches it.
  */
-export async function startApp({ binary, deadlineMs = 30_000, pickPort = freePort }: StartOptions): Promise<App> {
+export async function startApp({ binary, deadlineMs = 30_000, pickPort = freePort, mail }: StartOptions): Promise<App> {
   const port = await choosePort(pickPort);
   const url = `http://${HOST}:${port}`;
   const folder = mkdtempSync(join(tmpdir(), 'formward-e2e-'));
-  const child = spawn(binary, [], { cwd: folder, env: settings(folder, port), stdio: ['ignore', 'pipe', 'pipe'] });
+  const child = spawn(binary, [], { cwd: folder, env: settings(folder, port, mail), stdio: ['ignore', 'pipe', 'pipe'] });
 
   let output = '';
   child.stdout.on('data', (b) => (output += b));

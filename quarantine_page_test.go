@@ -382,7 +382,7 @@ func buttonsOf(a answer) []string {
 		if name := els[0].attr("aria-label"); name != "" {
 			words = name
 		}
-		names = append(names, words)
+		names = append(names, bare(words))
 	}
 	return names
 }

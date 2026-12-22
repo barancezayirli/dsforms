@@ -6,9 +6,11 @@ import (
 	"fmt"
 	"log"
 	"net/http"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
+	"unicode"
 
 	"github.com/barancezayirli/formward/internal/flash"
 	"github.com/barancezayirli/formward/internal/screen"
@@ -106,25 +108,54 @@ func (d formEditData) Address() string { return "POST " + d.BaseURL + "/f/" + d.
 func (d formEditData) CanTest() bool { return d.Saved == nil && d.Form.WebhookURL != "" }
 
 // DeleteTitle heads the question before the form is deleted.
-func (d formEditData) DeleteTitle() string {
-	if name := d.Kept().Name; name != "" {
-		return "Delete " + name + "?"
-	}
-	return "Delete this form?"
-}
+func (d formEditData) DeleteTitle() string { return deleteTitle(d.Kept().Name, "form") }
 
 // DeleteQuestion says what goes with the form.
 func (d formEditData) DeleteQuestion() string {
 	const stops = " and the address stops working. This cannot be undone."
-	switch d.Count {
-	case 0:
-		return "The address stops working. This cannot be undone."
-	case 1:
-		return "Its 1 submission goes with it," + stops
-	case unknownFigure:
-		return "Its submissions go with it," + stops
+	return whatGoes(d.Count, "The address stops working. This cannot be undone.", "Its submissions go with it,"+stops,
+		"Its 1 submission goes with it,"+stops, "Its %s submissions go with it,"+stops)
+}
+
+// The question before something with a name is deleted, and what goes with it.
+
+// isolate sets a text that a person typed apart from the sentence around it, so
+// that each keeps its own direction. It is for where no <bdi> can stand: an
+// attribute, such as the words of a question.
+// Signs of direction in the text are dropped, so that none reaches past it.
+func isolate(typed string) string { return "\u2068" + turns.ReplaceAllString(typed, "") + "\u2069" }
+
+// turns are the characters that change the direction of what comes after them.
+var turns = regexp.MustCompile("[\u061C\u200E\u200F\u202A-\u202E\u2066-\u2069]")
+
+// isBlank is what counts as nothing where something is needed. The script has
+// the same list, in static/question.js.
+func isBlank(r rune) bool { return unicode.IsSpace(r) || r == '\uFEFF' }
+
+func trimBlank(s string) string { return strings.TrimFunc(s, isBlank) }
+
+func blank(s string) bool { return trimBlank(s) == "" }
+
+// deleteTitle heads the question before the noun called name is deleted.
+func deleteTitle(name, noun string) string {
+	if name == "" {
+		return "Delete this " + noun + "?"
 	}
-	return "Its " + d.Count.String() + " submissions go with it," + stops
+	return "Delete " + isolate(name) + "?"
+}
+
+// whatGoes picks the sentence about what a delete takes with it, by how many
+// there are: none, a number that is unknown, one, or many, where %s is the number.
+func whatGoes(n figure, none, unknown, one, many string) string {
+	switch n {
+	case 0:
+		return none
+	case unknownFigure:
+		return unknown
+	case 1:
+		return one
+	}
+	return strings.Replace(many, "%s", n.String(), 1)
 }
 
 // Dashboard renders the admin dashboard with form list and stats.
@@ -250,7 +281,7 @@ func typedForm(r *http.Request) store.Form {
 // being saved.
 func checkForm(f store.Form) (store.Form, mistakes) {
 	var wrong mistakes
-	if strings.TrimSpace(f.Name) == "" {
+	if blank(f.Name) {
 		wrong = append(wrong, mistake{"name", "Form name is required."})
 	}
 	// A stored redirect is also the allowlist for _redirect on this form, so a

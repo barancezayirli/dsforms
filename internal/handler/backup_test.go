@@ -223,7 +223,7 @@ func TestBackupImportTellsTheOperatorWhichOutcomeHappened(t *testing.T) {
 		before     func(t *testing.T, dbPath string)
 		kind, want string
 	}{
-		{name: "F6 a good one", kind: "success", want: "Database restored successfully."},
+		{name: "F6 a good one", kind: restored},
 		{
 			name: "GRD-R8 a file that is not a database is refused, and says so", content: garbage,
 			kind: "error", want: "That file was rejected. Your database is unchanged.",
@@ -240,7 +240,7 @@ func TestBackupImportTellsTheOperatorWhichOutcomeHappened(t *testing.T) {
 					}
 				})
 			},
-			kind: "success", want: "Database restored successfully.",
+			kind: restored,
 		},
 		{
 			name: "F6 a folder that nobody may write in",
@@ -287,7 +287,7 @@ func TestBackupImportTellsTheOperatorWhichOutcomeHappened(t *testing.T) {
 			if kind, msg := flashFrom(t, w); kind != tc.kind || msg != tc.want {
 				t.Errorf("the operator is told, as %s:\n  %q\nwant, as %s:\n  %q", kind, msg, tc.kind, tc.want)
 			}
-			there := map[string]string{"success": "imported", "error": "before"}[tc.kind]
+			there := map[string]string{restored: "imported", "error": "before"}[tc.kind]
 			if forms, err := s.ListForms(store.AllForms()); err != nil || len(forms) != 1 || forms[0].ID != there {
 				t.Errorf("F6 after it there is %v, %v; want the form %q", forms, err, there)
 			}

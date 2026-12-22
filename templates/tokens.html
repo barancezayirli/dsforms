@@ -1,64 +1,49 @@
 {{template "base" .}}
 
 {{define "header-actions"}}
+{{if .Enabled}}
 <a class="btn btn-primary" data-drawer href="/admin/tokens/new">
-  <svg class="i" style="font-size:15px"><use href="#ph-plus"/></svg>New token
+  <svg class="i" aria-hidden="true"><use href="#ph-plus"/></svg>New token
 </a>
+{{end}}
 {{end}}
 
 {{define "content"}}
-<div class="page-head">
-  <h4>API tokens</h4>
-  <span class="muted" style="font-size:13px">Credentials for MCP clients. Each one belongs to you and can be revoked on its own.</span>
-</div>
+{{if .NewToken}}{{template "notice" (dict "Kind" "info" "Text" "Token made. Copy it now, it is shown only once." "Focus" true)}}{{end}}
+{{if .NotShown}}{{template "notice" (dict "Kind" "warning" "Text" "The new token can't be shown any more. If you didn't copy it, revoke it and make another one." "Focus" true)}}{{end}}
+{{template "page-head" (dict "Title" "API tokens" "Text" "What your agents and apps may do here.")}}
 
-{{if not .Enabled}}
-<div class="notice"><svg class="i"><use href="#ph-warning"/></svg><span>
-  The MCP endpoint is switched off, so tokens created here will be refused.
-  Set <code>MCP_ENABLED=true</code> to turn it on.
-</span></div>
-{{end}}
+{{if not .Enabled}}{{template "notice" (dict "Kind" "warning" "Text" "Agents are switched off on this server, so these tokens do nothing. Set MCP_ENABLED=true to turn them on.")}}{{end}}
 
 {{if .NewToken}}
-<div class="card" style="margin-bottom:16px;border-color:var(--blue)">
-  <span class="card-title">
-    <svg class="i" style="font-size:15px"><use href="#ph-check-circle"/></svg>Copy this token now
-  </span>
-  <p class="card-body" style="flex:none">
-    This is the only time it is shown. Only a hash is stored, so it cannot be
-    recovered — if you lose it, revoke it and make another.
-  </p>
-  <div style="display:flex;align-items:center;gap:8px">
-    <div class="code" id="new-token" style="flex:1;min-width:0;word-break:break-all;user-select:all">{{.NewToken}}</div>
-    <button class="btn btn-quiet" type="button" data-copy="#new-token">
-      <svg class="i" style="font-size:14px"><use href="#ph-copy"/></svg><span class="copy-label">Copy</span>
-    </button>
-  </div>
-  <div class="card-meta" style="margin-top:10px">Point a client at this endpoint</div>
-  <div class="code" id="mcp-endpoint" style="font-size:11.5px;user-select:all">{{.BaseURL}}/mcp</div>
-  <div class="field-hint" style="margin-top:6px">
-    Send it as <code>Authorization: Bearer &lt;token&gt;</code> over Streamable HTTP.
+<div class="card">
+  <h2 class="card-title" dir="auto">{{.NewName}}</h2>
+  {{template "code" (dict "ID" "new-token" "Text" .NewToken "Copy" "Copy")}}
+  <div class="field-grid">
+    <div class="field-key">Address</div><div class="field-val">{{.BaseURL}}/mcp</div>
+    <div class="field-key">Send it as</div><div class="field-val mono">Authorization: Bearer …</div>
   </div>
 </div>
 {{end}}
 
 {{if .Tokens}}
 <div class="card">
+  <h2 class="card-title">Tokens</h2>
   <div class="list-wrap">
     <table class="list">
-      <thead><tr><th>Name</th><th>Scopes</th><th>Reach</th><th>Last used</th><th>Expires</th><th style="width:90px"></th></tr></thead>
+      <thead><tr><th>Name</th><th>May</th><th>Forms</th><th>Last used</th><th>Until</th><th><span class="unseen">Revoke</span></th></tr></thead>
       <tbody>
         {{range .Tokens}}
         <tr>
-          <td style="font-size:13.5px">{{.Name}}</td>
-          <td class="dim nowrap" style="font-size:12px" data-label="Scopes">{{.ScopeList}}</td>
-          <td class="dim truncate" style="font-size:12px;max-width:180px" title="{{.Reach}}" data-label="Reach">{{.Reach}}</td>
-          <td class="dim nowrap" style="font-size:12px" data-label="Last used">{{.LastUsed}}</td>
-          <td class="dim nowrap" style="font-size:12px" data-label="Expires">{{.Expires}}</td>
-          <td style="text-align:right">
+          <td><span class="person-name" dir="auto">{{breakable .Name}}</span></td>
+          <td data-label="May">{{.ScopeList}}</td>
+          <td data-label="Forms">{{range $i, $name := .Forms}}{{if $i}}, {{end}}<bdi>{{breakable $name}}</bdi>{{end}}</td>
+          <td class="nowrap" data-label="Last used">{{.LastUsed}}</td>
+          <td class="nowrap" data-label="Until">{{if .Ended}}<span class="tag">ended</span>{{else}}{{.Expires}}{{end}}</td>
+          <td class="list-end">
             <form method="POST" action="/admin/tokens/{{.ID}}/delete"
-                  data-confirm="Revoke {{.Name}}? Any client using it stops working immediately.">
-              <button class="btn btn-quiet" type="submit">Revoke</button>
+                  data-confirm-title="Revoke {{isolate .Name}}?" data-confirm="Any client using it stops working at once.">
+              <button class="btn btn-quiet" type="submit" aria-label="Revoke {{isolate .Name}}">Revoke</button>
             </form>
           </td>
         </tr>
@@ -67,43 +52,40 @@
     </table>
   </div>
 </div>
-{{else}}
-<div class="card empty">
-  <span class="empty-icon"><svg class="i"><use href="#ph-lock-key"/></svg></span>
-  <h3>No tokens yet</h3>
-  <p>Create one to connect an MCP client. It gets only the scopes you tick, and you can revoke it on its own.</p>
-  <a class="btn btn-primary" data-drawer href="/admin/tokens/new">
-    <svg class="i" style="font-size:15px"><use href="#ph-plus"/></svg>New token
-  </a>
+{{else if .TokensUnread}}
+<div class="card"><p class="card-body">The tokens can't be read right now.</p></div>
+{{else if and (not .Grants) (not .GrantsUnread)}}
+<div class="card">
+  {{if .OAuthEnabled}}
+  {{template "empty" (dict "Under" true "Icon" "lock-key" "Title" "No agent has access" "Text" "Make a token, or connect an app to /mcp and approve it here." "Link" (or (and .Enabled "/admin/tokens/new") "") "LinkText" "New token")}}
+  {{else}}
+  {{template "empty" (dict "Under" true "Icon" "lock-key" "Title" "No agent has access" "Text" "Make a token, and give it to an agent that connects to /mcp." "Link" (or (and .Enabled "/admin/tokens/new") "") "LinkText" "New token")}}
+  {{end}}
 </div>
 {{end}}
 
 <!-- Connected apps: MCP clients that signed in through OAuth instead of being
      given a token. Listed whenever any exist — including after MCP_OAUTH is
      switched off — so a connection is never left with nowhere to revoke it. -->
-{{if or .Grants .OAuthEnabled}}
-<div class="page-head" style="margin-top:28px">
-  <h4 style="font-size:16px">Connected apps</h4>
-  <span class="muted" style="font-size:13px">Clients you approved by signing in. Disconnecting one ends its access at once; it has to be approved again to come back.</span>
-</div>
 {{if .Grants}}
 <div class="card">
+  <h2 class="card-title">Connected apps</h2>
   <div class="list-wrap">
     <table class="list">
-      <thead><tr><th>App</th><th>Scopes</th><th>Reach</th><th>Connected</th><th>Last used</th><th style="width:110px"></th></tr></thead>
+      <thead><tr><th>App</th><th>May</th><th>Forms</th><th>Connected</th><th>Last used</th><th><span class="unseen">Disconnect</span></th></tr></thead>
       <tbody>
         {{range .Grants}}
         <tr>
-          <td style="font-size:13.5px">{{.ClientName}}
-            <span class="dim" style="display:block;font-size:11.5px">{{.RedirectHost}}</span></td>
-          <td class="dim nowrap" style="font-size:12px" data-label="Scopes">{{.ScopeList}}</td>
-          <td class="dim truncate" style="font-size:12px;max-width:180px" title="{{.Reach}}" data-label="Reach">{{.Reach}}</td>
-          <td class="dim nowrap" style="font-size:12px" data-label="Connected">{{.Connected}}</td>
-          <td class="dim nowrap" style="font-size:12px" data-label="Last used">{{.LastUsed}}</td>
-          <td style="text-align:right">
+          <td><span class="person-name" dir="auto">{{breakable .ClientName}}</span>
+            <span class="list-under">{{.RedirectHost}}</span></td>
+          <td data-label="May">{{.ScopeList}}</td>
+          <td data-label="Forms">{{range $i, $name := .Forms}}{{if $i}}, {{end}}<bdi>{{breakable $name}}</bdi>{{end}}</td>
+          <td class="nowrap" data-label="Connected">{{.Connected}}</td>
+          <td class="nowrap" data-label="Last used">{{.LastUsed}}</td>
+          <td class="list-end">
             <form method="POST" action="/admin/tokens/grants/{{.ID}}/delete"
-                  data-confirm="Disconnect {{.ClientName}}? It stops working immediately.">
-              <button class="btn btn-quiet" type="submit">Disconnect</button>
+                  data-confirm-title="Disconnect {{isolate .ClientName}}?" data-confirm="It stops working at once, and has to be approved again to come back.">
+              <button class="btn btn-quiet" type="submit" aria-label="Disconnect {{isolate .ClientName}}">Disconnect</button>
             </form>
           </td>
         </tr>
@@ -112,12 +94,12 @@
     </table>
   </div>
 </div>
-{{else}}
-<div class="card empty">
-  <span class="empty-icon"><svg class="i"><use href="#ph-lock-key"/></svg></span>
-  <h3>No apps connected</h3>
-  <p>Point an MCP client at <code>{{.BaseURL}}/mcp</code> without a token and it will ask you to sign in here and approve it.</p>
+{{else if .GrantsUnread}}
+<div class="card"><p class="card-body">The connected apps can't be read right now.</p></div>
+{{else if .OAuthEnabled}}
+<div class="card">
+  <h2 class="card-title">Connected apps</h2>
+  {{template "empty" (dict "Under" true "Title" "No apps connected" "Text" (print "Point an MCP client at " .BaseURL "/mcp without a token and it will ask you to sign in here and approve it."))}}
 </div>
-{{end}}
 {{end}}
 {{end}}

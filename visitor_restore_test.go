@@ -119,12 +119,18 @@ func TestAVisitorWhileBackupsAreRestored(t *testing.T) { // T14-M3, T14-M4, GRD-
 	})
 	ready.Wait()
 	for i, upload := range [][]byte{content, []byte("not a database"), content} {
-		v := admin(t, r)
-		if a := v.restore(upload); a.status != http.StatusFound || a.to != "/admin/backups" {
-			t.Errorf("F6 restore %d is answered %d, to %q", i, a.status, a.to)
+		v, good := admin(t, r), i != 1
+		session := v.cookie("formward_session")
+		to := "/admin/backups"
+		if good {
+			to = "/admin/login"
 		}
+		if a := v.restore(upload); a.status != http.StatusFound || a.to != to {
+			t.Errorf("F6 restore %d is answered %d, to %q, want %q", i, a.status, a.to, to)
+		}
+		v.hold("formward_session", session) // the answer took it away
 		page := v.get("/admin/backups")
-		if good := i != 1; good != (page.status == http.StatusFound) { // a restore signs everybody out
+		if good != (page.status == http.StatusFound) { // a restore signs everybody out
 			t.Errorf("F6 after restore %d, of a good backup: %v, the page is answered %d: %.600s", i, good, page.status, page.words)
 		}
 		if i == 1 && !strings.Contains(page.words, "That file was rejected. Your database is unchanged.") || restart.MatchString(page.words) {

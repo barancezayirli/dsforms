@@ -4,6 +4,7 @@
   {{if .Locked}}{{template "notice" (dict "Kind" "error" "Text" "Too many failed attempts. Try again in 15 minutes.")}}{{end}}
   {{if .Failed}}{{template "notice" (dict "Kind" "error" "Text" "Something went wrong. Try again.")}}{{end}}
   {{if .PasswordChanged}}{{template "notice" (dict "Kind" "info" "Text" "Your password was changed. Sign in with the new one.")}}{{end}}
+  {{if .Restored}}{{template "notice" (dict "Kind" "info" "Text" "Everything is back as it was when the copy was made. Use the user name and password from then.")}}{{end}}
   {{if .LoginError}}{{template "notice" (dict "Kind" "error" "Text" "Invalid username or password.")}}{{end}}
   <!-- The browser forgot the session; the server did not. Says what to do,
        because changing the password is the only action that ends the session
