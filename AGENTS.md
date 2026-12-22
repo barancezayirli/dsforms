@@ -554,7 +554,7 @@ one gives the "Something went wrong" page. Icons come from the `{{template "icon
 
 **Shared parts.** A screen is built from the parts in `templates/parts.html`
 (`page-head`, `notice`, `empty`, `field`, `person`, `number`, `code`, `pager`,
-`message-fields`, `reasons`, `field-tick`, `question`, `bare-start`/`bare-end`; `dict` passes them their values), the part
+`message-fields`, `reasons`, `field-tick`, `question`, `styles`, `bare-start`/`bare-end`; `dict` passes them their values), the part
 classes (`card`, `list`, `btn`, `tag`, `message`, `side-panel`, `bar`, `tabs`)
 and the layout classes `stack`, `cluster` and `split`. When two things could be
 one part, they are one. A screen that needs a part that is not there is a design

@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"log"
 	"net/http"
+	"regexp"
+	"strconv"
 	"strings"
 
 	"github.com/barancezayirli/formward/internal/store"
@@ -29,8 +31,22 @@ type broadcastNewData struct {
 	// RecipientCountKnown suppresses the count rather than rendering 0 into a
 	// confirmation dialog that says the send cannot be recalled.
 	RecipientCountKnown bool
+	// NoMail says that no mail server is set up.
+	NoMail bool
 	mistakes
 }
+
+// Counted is what the form carries of the number of people that the page shows,
+// so that a send to another number is stopped.
+func (d broadcastNewData) Counted() string {
+	if !d.RecipientCountKnown {
+		return everyone
+	}
+	return strconv.Itoa(int(d.EntryCount))
+}
+
+// everyone is what the form carries when the number can't be read.
+const everyone = "everyone"
 
 // Whom is who a send goes to, as the button and the question say it. A
 // waitlist without people has no number to say.
@@ -54,6 +70,7 @@ func (h *WaitlistHandler) compose(w http.ResponseWriter, r *http.Request, wl sto
 		PageData: h.Shell(w, r, "Write to everyone", "waitlists"),
 		Waitlist: wl, Subject: subject, Body: body,
 		EntryCount: h.people(wl.ID),
+		NoMail:     h.NoMail,
 	}
 	data.RecipientCountKnown = data.EntryCount != unknownFigure
 	past, err := h.Store.ListBroadcasts(wl.ID)
@@ -106,6 +123,14 @@ func (h *WaitlistHandler) CreateBroadcast(w http.ResponseWriter, r *http.Request
 		h.Render(w, "broadcast_new.html", data)
 		return
 	}
+	// Nobody gets it whom the question did not count.
+	if shown := r.FormValue("people"); shown != everyone && shown != strconv.Itoa(len(entries)) {
+		data := h.compose(w, r, wl, subject, body)
+		data.EntryCount, data.RecipientCountKnown = figure(len(entries)), true
+		data.Error = "Nothing was sent: the number of people has changed. It would go to " + counted(len(entries), "person", "people") + " now."
+		h.Render(w, "broadcast_new.html", data)
+		return
+	}
 	emails := make([]string, 0, len(entries))
 	for _, e := range entries {
 		emails = append(emails, e.Email)
@@ -143,14 +168,31 @@ type broadcastDetailData struct {
 	Waitlist  store.Waitlist
 	Broadcast store.BroadcastSummary
 	// Tries is after how many of them an email is given up.
-	Tries   int
-	NotSent []store.Delivery
+	Tries int
+	// FailedAfter is the number of tries that is true of each who failed, or 0.
+	// TriesUnread says that it can't be read.
+	FailedAfter int
+	TriesUnread bool
+	NotSent     []store.Delivery
 	// NotSentUnread says that who it did not reach can't be read.
 	NotSentUnread bool
 }
 
-// GivenUp says after how many tries an email counts as failed.
-func (d broadcastDetailData) GivenUp() string { return "after " + counted(d.Tries, "try", "tries") }
+// GivenUp says after how many tries an email counts as failed, and no more than
+// is known: with someone failed, only a number that is true of every one of them.
+func (d broadcastDetailData) GivenUp() string {
+	n := d.Tries
+	if d.Broadcast.Failed > 0 {
+		switch {
+		case d.TriesUnread:
+			return ""
+		case d.FailedAfter == 0:
+			return "see why below"
+		}
+		n = d.FailedAfter
+	}
+	return "after " + counted(n, "try", "tries")
+}
 
 // State is the word beside the subject.
 func (d broadcastDetailData) State() string {
@@ -185,6 +227,41 @@ func (d broadcastDetailData) More() int {
 	return max(d.Broadcast.Failed-len(d.NotSent), 0)
 }
 
+// serverSaid is the reason of a send that the mail server itself answered: the
+// program's own words for the step it was at, and then the server's reply. The
+// plain form is how 1.3.0 wrote it down.
+var serverSaid = regexp.MustCompile(`(?s)^send mail: (?:(?:greeting|hello|start TLS|MAIL|RCPT|data|text|end of text|log in|the mail server refused the (?:email|login)): )?([0-9]{3}) (.*)$`)
+
+// whyNot is a kept reason as a person reads it. What is kept is the program's own
+// error, which stays as it is in the data file.
+func whyNot(kept string) string {
+	if m := serverSaid.FindStringSubmatch(kept); m != nil {
+		said := m[2]
+		// Some replies are kept in quotation marks, and a long one is cut.
+		if strings.HasPrefix(said, `"`) {
+			if plain, err := strconv.Unquote(said); err == nil {
+				said = plain
+			} else {
+				said = said[1:]
+			}
+		}
+		return "The mail server said: " + m[1] + " " + said
+	}
+	switch {
+	case kept == store.ReasonNoMailer:
+		return "Email sending isn't set up. Set SMTP_HOST to send email."
+	case strings.HasPrefix(kept, "delivered, but the result could not be saved"):
+		return "It was sent, but that could not be saved, so it may arrive more than once."
+	case strings.HasPrefix(kept, "send mail: reach the mail server"), strings.HasPrefix(kept, "send mail: dial "):
+		return "The mail server could not be reached."
+	case strings.HasPrefix(kept, "send mail: the address it goes to"):
+		return "An email can't be sent to this address."
+	case strings.HasSuffix(kept, "may have arrived."):
+		return kept
+	}
+	return "The email could not be sent."
+}
+
 // startOf is the start of a reason, cut between letters.
 func startOf(reason string) string {
 	letters := []rune(reason)
@@ -217,13 +294,17 @@ func (h *WaitlistHandler) BroadcastDetail(w http.ResponseWriter, r *http.Request
 		Waitlist: wl, Broadcast: sum, Tries: h.Tries,
 	}
 	if sum.Failed > 0 {
+		if data.FailedAfter, err = h.Store.FailedTries(bid); err != nil {
+			log.Printf("broadcast detail %s: tries: %v", bid, err)
+			data.TriesUnread, data.Degraded = true, true
+		}
 		list, err := h.Store.ListFailedDeliveries(bid, notReachedShown)
 		if err != nil {
 			log.Printf("broadcast detail %s: not reached: %v", bid, err)
 			data.NotSentUnread, data.Degraded = true, true
 		}
 		for i := range list {
-			list[i].Error = startOf(list[i].Error)
+			list[i].Error = startOf(whyNot(list[i].Error))
 		}
 		data.NotSent = list
 	}

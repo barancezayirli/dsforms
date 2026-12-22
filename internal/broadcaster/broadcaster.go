@@ -104,7 +104,7 @@ func (w *Worker) RunOnce() (int, error) {
 		}
 
 		if w.Mailer == nil {
-			if err := w.Store.MarkDeliveryFailed(d.ID, "email sending not configured", w.MaxAttempts); err != nil {
+			if err := w.Store.MarkDeliveryFailed(d.ID, store.ReasonNoMailer, w.MaxAttempts); err != nil {
 				log.Printf("broadcaster: mark failed (no mailer) %s: %v", d.ID, err)
 			}
 			continue
@@ -113,6 +113,11 @@ func (w *Worker) RunOnce() (int, error) {
 		// Each person reads their own name and place, under the waitlist's name.
 		// Without it the email is not sent.
 		to, rerr := w.Store.DeliveryRecipient(d.ID)
+		// Its person was removed from the waitlist after this batch was read, and
+		// the delivery went with them.
+		if errors.Is(rerr, store.ErrNotFound) {
+			continue
+		}
 		if rerr != nil {
 			log.Printf("broadcaster: recipient of %s: %v", d.ID, rerr)
 			if err := w.Store.MarkDeliveryFailed(d.ID, "recipient lookup failed", w.MaxAttempts); err != nil {

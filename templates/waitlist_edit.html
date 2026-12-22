@@ -8,22 +8,13 @@
 
 {{define "content"}}
 {{with .NotSaved}}{{template "notice" (dict "Kind" "error" "Text" .)}}{{end}}
-{{with .Error}}{{template "notice" (dict "Kind" "error" "Text" .)}}{{end}}
 
 {{template "page-head" (dict "Title" .Title "Tag" (print "/w/" .Kept.ID))}}
 
 <div class="row">
   <div class="col-main">
     <form class="stack" method="POST" action="/admin/waitlists/{{.Waitlist.ID}}/edit">
-      <div class="card">
-        {{range .AddressFields}}{{template "field" .}}{{end}}
-      </div>
-      <div class="card">
-        <span class="card-title">Confirmation email</span>
-        <p class="card-body">Each new person gets it.</p>
-        {{range .EmailFields}}{{template "field" .}}{{end}}
-        <p class="muted">Leave the subject empty to send nothing.</p>
-      </div>
+      {{template "waitlist-fields" .}}
       <div class="cluster">
         <button class="btn btn-primary" type="submit">
           <svg class="i" aria-hidden="true"><use href="#ph-check"/></svg>Save changes

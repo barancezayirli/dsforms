@@ -8,12 +8,7 @@
   <title>{{.Title}} — Formward</title>
   <link rel="icon" href="/static/favicon.svg?v={{.AssetVer}}" type="image/svg+xml">
   <link rel="preload" href="/static/fonts/inter-latin-wght-normal.f052ee44.woff2" as="font" type="font/woff2" crossorigin>
-  <link rel="stylesheet" href="/static/app.css?v={{.AssetVer}}">
-  <link rel="stylesheet" href="/static/parts.css?v={{.AssetVer}}">
-  <link rel="stylesheet" href="/static/pages.css?v={{.AssetVer}}">
-  <link rel="stylesheet" href="/static/inbox.css?v={{.AssetVer}}">
-  <link rel="stylesheet" href="/static/held.css?v={{.AssetVer}}">
-  <link rel="stylesheet" href="/static/settings.css?v={{.AssetVer}}">
+  {{template "styles" .AssetVer}}
 </head>
 <body>
   <script>

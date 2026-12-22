@@ -15,13 +15,13 @@
   {{template "number" (dict "Label" "Failed" "Value" .Broadcast.Failed "Sub" .GivenUp)}}
 </div>
 
-<div class="meter" role="img" aria-label="Progress: {{.Percent}}% sent"><i style="width:{{.Percent}}%"></i></div>
+{{if .Broadcast.Pending}}<div class="meter" role="img" aria-label="Progress: {{.Percent}}% sent"><i style="width:{{.Percent}}%"></i></div>{{end}}
 
 {{if .Broadcast.IsSending}}<p class="muted">You can leave this page. It goes on, also after a restart.</p>{{end}}
 
 {{if .Broadcast.Failed}}
 <div class="card">
-  <span class="card-title">Not sent</span>
+  <span class="card-title">Not sent, or not sure</span>
   {{if .NotSentUnread}}
   <p class="muted">Who it did not reach can't be read right now.</p>
   {{else}}
@@ -31,8 +31,8 @@
       <tbody>
         {{range .NotSent}}
         <tr>
-          <td>{{.Email}}</td>
-          <td data-label="Why" dir="auto">{{.Error}}</td>
+          <td><bdi>{{.Email}}</bdi></td>
+          <td data-label="Why"><bdi>{{.Error}}</bdi></td>
         </tr>
         {{end}}
       </tbody>

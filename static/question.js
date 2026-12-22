@@ -43,6 +43,10 @@
     var by = e.submitter;
     var text = (by && by.getAttribute('data-confirm')) || form.getAttribute('data-confirm');
     if (!text || answered === form) return;
+    // With a needed field of blanks alone nothing will happen: the server says
+    // what is missing, and there is nothing to ask.
+    var blank = Array.prototype.some.call(form.elements, function (el) { return el.required && !el.value.trim(); });
+    if (blank) return;
     var title = (by && by.getAttribute('data-confirm-title')) || form.getAttribute('data-confirm-title');
     // A question that names what was typed: the server words it, with {} for it.
     var named = by && by.getAttribute('data-confirm-names');

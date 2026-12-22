@@ -1,7 +1,7 @@
 {{template "base" .}}
 
 {{define "content"}}
-{{template "page-head" (dict "Title" "Search" "Text" .Summary "Name" .Query)}}
+{{template "page-head" (dict "Title" "Search" "Text" .Summary "Name" .Query "Plain" true)}}
 
 {{if not .Query}}
 <div class="card">

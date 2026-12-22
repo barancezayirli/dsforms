@@ -1,9 +1,11 @@
 {{template "base" .}}
 
 {{define "header-actions"}}
+{{if .Waitlists}}
 <a class="btn btn-primary" href="/admin/waitlists/new">
   <svg class="i" aria-hidden="true"><use href="#ph-plus"/></svg>New waitlist
 </a>
+{{end}}
 {{end}}
 
 {{define "content"}}

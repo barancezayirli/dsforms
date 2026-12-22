@@ -149,6 +149,28 @@ func (s *Store) ListBroadcasts(waitlistID string) ([]BroadcastSummary, error) {
 	return out, nil
 }
 
+// ReasonNoMailer is kept as the reason of a delivery that nothing was set up to
+// send: it was never tried.
+const ReasonNoMailer = "email sending not configured"
+
+// FailedTries is after how many attempts a broadcast's deliveries were given up,
+// when that is one number and true of each of them. It is 0 when they differ,
+// when one was never tried, and when none failed.
+func (s *Store) FailedTries(broadcastID string) (int, error) {
+	var n int
+	err := s.conn().QueryRow(`
+		SELECT CASE WHEN MIN(attempts) = MAX(attempts) AND SUM(error = ?) = 0 THEN MAX(attempts) ELSE 0 END
+		FROM deliveries WHERE broadcast_id = ? AND status = 'failed'
+		HAVING COUNT(*) > 0`, ReasonNoMailer, broadcastID).Scan(&n)
+	if errors.Is(err, sql.ErrNoRows) {
+		return 0, nil
+	}
+	if err != nil {
+		return 0, fmt.Errorf("failed tries: %w", err)
+	}
+	return n, nil
+}
+
 // ListFailedDeliveries returns the first limit of a broadcast's deliveries that
 // were given up, in the order they were made. Of each it gives the address and
 // the reason.

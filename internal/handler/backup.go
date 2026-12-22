@@ -10,9 +10,13 @@ import (
 	"path/filepath"
 	"time"
 
+	"github.com/barancezayirli/formward/internal/auth"
 	"github.com/barancezayirli/formward/internal/backup"
 	"github.com/barancezayirli/formward/internal/flash"
 )
+
+// restored is the kind of the message that the page to sign in reads.
+const restored = "restored"
 
 // BackupStore is what the backup screen needs from storage: the handle to snapshot
 // from, and the way to reopen after the file underneath has been replaced.
@@ -161,6 +165,9 @@ func (h *BackupHandler) Import(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	flash.Set(w, h.SecretKey, "success", "Database restored successfully.")
-	http.Redirect(w, r, "/admin/backups", http.StatusFound)
+	// Everyone is signed out. The browser that did it is told so on the page to
+	// sign in, and no other: a mark of its own says which one it is.
+	http.SetCookie(w, auth.ClearSessionCookie())
+	flash.Set(w, h.SecretKey, restored, "")
+	http.Redirect(w, r, "/admin/login", http.StatusFound)
 }

@@ -1,13 +1,16 @@
 {{template "base" .}}
 
 {{define "header-actions"}}
+{{if .Enabled}}
 <a class="btn btn-primary" data-drawer href="/admin/tokens/new">
   <svg class="i" aria-hidden="true"><use href="#ph-plus"/></svg>New token
 </a>
 {{end}}
+{{end}}
 
 {{define "content"}}
 {{if .NewToken}}{{template "notice" (dict "Kind" "info" "Text" "Token made. Copy it now, it is shown only once." "Focus" true)}}{{end}}
+{{if .NotShown}}{{template "notice" (dict "Kind" "warning" "Text" "The new token can't be shown any more. If you didn't copy it, revoke it and make another one." "Focus" true)}}{{end}}
 {{template "page-head" (dict "Title" "API tokens" "Text" "What your agents and apps may do here.")}}
 
 {{if not .Enabled}}{{template "notice" (dict "Kind" "warning" "Text" "Agents are switched off on this server, so these tokens do nothing. Set MCP_ENABLED=true to turn them on.")}}{{end}}
@@ -34,12 +37,12 @@
         <tr>
           <td><span class="person-name" dir="auto">{{.Name}}</span></td>
           <td data-label="May">{{.ScopeList}}</td>
-          <td data-label="Forms" dir="auto">{{.Reach}}</td>
+          <td data-label="Forms">{{range $i, $name := .Reach.Names}}{{if $i}}, {{end}}<bdi>{{$name}}</bdi>{{end}}</td>
           <td class="nowrap" data-label="Last used">{{.LastUsed}}</td>
           <td class="nowrap" data-label="Until">{{if .Ended}}<span class="tag">ended</span>{{else}}{{.Expires}}{{end}}</td>
           <td class="list-end">
             <form method="POST" action="/admin/tokens/{{.ID}}/delete"
-                  data-confirm-title="Revoke {{.Name}}?" data-confirm="Any client using it stops working at once.">
+                  data-confirm-title="Revoke {{isolate .Name}}?" data-confirm="Any client using it stops working at once.">
               <button class="btn btn-quiet" type="submit" aria-label="Revoke {{.Name}}">Revoke</button>
             </form>
           </td>
@@ -54,9 +57,9 @@
 {{else if and (not .Grants) (not .GrantsUnread)}}
 <div class="card">
   {{if .OAuthEnabled}}
-  {{template "empty" (dict "Under" true "Icon" "lock-key" "Title" "No agent has access" "Text" "Make a token, or connect an app to /mcp and approve it here." "Link" "/admin/tokens/new" "LinkText" "New token")}}
+  {{template "empty" (dict "Under" true "Icon" "lock-key" "Title" "No agent has access" "Text" "Make a token, or connect an app to /mcp and approve it here." "Link" (or (and .Enabled "/admin/tokens/new") "") "LinkText" "New token")}}
   {{else}}
-  {{template "empty" (dict "Under" true "Icon" "lock-key" "Title" "No agent has access" "Text" "Make a token, and give it to an agent that connects to /mcp." "Link" "/admin/tokens/new" "LinkText" "New token")}}
+  {{template "empty" (dict "Under" true "Icon" "lock-key" "Title" "No agent has access" "Text" "Make a token, and give it to an agent that connects to /mcp." "Link" (or (and .Enabled "/admin/tokens/new") "") "LinkText" "New token")}}
   {{end}}
 </div>
 {{end}}
@@ -76,12 +79,12 @@
           <td><span class="person-name" dir="auto">{{.ClientName}}</span>
             <span class="list-under">{{.RedirectHost}}</span></td>
           <td data-label="May">{{.ScopeList}}</td>
-          <td data-label="Forms" dir="auto">{{.Reach}}</td>
+          <td data-label="Forms">{{range $i, $name := .Reach.Names}}{{if $i}}, {{end}}<bdi>{{$name}}</bdi>{{end}}</td>
           <td class="nowrap" data-label="Connected">{{.Connected}}</td>
           <td class="nowrap" data-label="Last used">{{.LastUsed}}</td>
           <td class="list-end">
             <form method="POST" action="/admin/tokens/grants/{{.ID}}/delete"
-                  data-confirm-title="Disconnect {{.ClientName}}?" data-confirm="It stops working at once, and has to be approved again to come back.">
+                  data-confirm-title="Disconnect {{isolate .ClientName}}?" data-confirm="It stops working at once, and has to be approved again to come back.">
               <button class="btn btn-quiet" type="submit" aria-label="Disconnect {{.ClientName}}">Disconnect</button>
             </form>
           </td>

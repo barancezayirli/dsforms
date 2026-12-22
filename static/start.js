@@ -154,8 +154,15 @@
       var file = input.files[0];
       if (label) label.textContent = file ? file.name : was[0];
       if (size) size.textContent = file ? Math.ceil(file.size / 1024) + ' KB' : was[1];
-      if (submit) submit.disabled = !file;
+      if (!submit) return;
+      submit.disabled = !file;
+      // With a file there it is the thing to do here, and says what it does.
+      submit.classList.toggle('btn-primary', !!file);
+      submit.classList.toggle('btn-danger', !file);
+      var verb = $('[data-dropzone-verb]', submit);
+      if (verb) verb.textContent = file ? verb.getAttribute('data-dropzone-verb') : idle;
     }
+    var idle = ($('[data-dropzone-verb]', submit || zone) || {}).textContent;
     zone.classList.add('dropzone-live');
     chosen();
     input.addEventListener('change', chosen);
@@ -170,6 +177,26 @@
       input.files = e.dataTransfer.files;
       chosen();
     });
+  });
+
+  // A file let go of beside a drop zone would be opened by the browser, in place
+  // of the page.
+  if ($('[data-dropzone]')) {
+    ['dragover', 'drop'].forEach(function (type) {
+      document.addEventListener(type, function (e) {
+        if (e.dataTransfer && Array.prototype.indexOf.call(e.dataTransfer.types, 'Files') >= 0) e.preventDefault();
+      });
+    });
+  }
+
+  // A token that was just made is dropped when its page is left. A page that the
+  // browser kept for "Back" is then loaded anew, and says that it is over.
+  window.addEventListener('pagehide', function () {
+    var box = $('#new-token');
+    if (box) box.textContent = '';
+  });
+  window.addEventListener('pageshow', function (e) {
+    if (e.persisted && $('#new-token')) window.location.reload();
   });
 
   // What only the script can do is shown, and what only a page without it

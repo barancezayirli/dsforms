@@ -6,7 +6,7 @@
      design first. -->
 
 {{/* page-head: Title, Text, Accent (the end of the line, marked), Tag (an
-     address or code beside the title), Name (what a person typed, after Text), Count (a tag in words beside it, with
+     address or code beside the title), Name (what a person typed, after Text; bold, or not with Plain), Count (a tag in words beside it, with
      CountIcon before them, and CountBlue for what is under way), Back (an
      address) */}}
 {{define "page-head"}}
@@ -16,7 +16,7 @@
     <h1 dir="auto">{{.Title}}</h1>
     {{with .Tag}}<span class="tag mono">{{.}}</span>{{end}}
     {{if .Count}}<span class="tag {{if .CountBlue}}tag-blue{{end}}">{{with .CountIcon}}<svg class="i" aria-hidden="true"><use href="#ph-{{.}}"/></svg>{{end}}{{.Count}}</span>{{end}}
-    {{if .Text}}<p class="muted" dir="auto">{{.Text}}{{with .Name}} <strong dir="auto">{{.}}</strong>{{end}}{{with .Accent}} · <strong class="number-accent">{{.}}</strong>{{end}}</p>{{end}}
+    {{if .Text}}<p class="muted" dir="auto">{{.Text}}{{with .Name}} {{if $.Plain}}<bdi>{{.}}</bdi>{{else}}<strong dir="auto">{{.}}</strong>{{end}}{{end}}{{with .Accent}} · <strong class="number-accent">{{.}}</strong>{{end}}</p>{{end}}
   </div>
 </div>
 {{end}}
@@ -251,6 +251,17 @@
 </dialog>
 {{end}}
 
+{{/* styles: the stylesheet, its files in their order. It is given the version
+     that they are cached by. */}}
+{{define "styles"}}
+  <link rel="stylesheet" href="/static/app.css?v={{.}}">
+  <link rel="stylesheet" href="/static/parts.css?v={{.}}">
+  <link rel="stylesheet" href="/static/pages.css?v={{.}}">
+  <link rel="stylesheet" href="/static/inbox.css?v={{.}}">
+  <link rel="stylesheet" href="/static/held.css?v={{.}}">
+  <link rel="stylesheet" href="/static/settings.css?v={{.}}">
+{{end}}
+
 {{/* bare-start and bare-end: the whole document of a page without the menu.
      Title, AssetVer, Brand (the product's mark above the page) and NoIcon (no
      product icon in the browser tab), Wide (a wider box). */}}
@@ -263,12 +274,7 @@
   <title>{{.Title}}</title>
   {{if not .NoIcon}}<link rel="icon" href="/static/favicon.svg?v={{.AssetVer}}" type="image/svg+xml">{{end}}
   <link rel="preload" href="/static/fonts/inter-latin-wght-normal.f052ee44.woff2" as="font" type="font/woff2" crossorigin>
-  <link rel="stylesheet" href="/static/app.css?v={{.AssetVer}}">
-  <link rel="stylesheet" href="/static/parts.css?v={{.AssetVer}}">
-  <link rel="stylesheet" href="/static/pages.css?v={{.AssetVer}}">
-  <link rel="stylesheet" href="/static/inbox.css?v={{.AssetVer}}">
-  <link rel="stylesheet" href="/static/held.css?v={{.AssetVer}}">
-  <link rel="stylesheet" href="/static/settings.css?v={{.AssetVer}}">
+  {{template "styles" .AssetVer}}
 </head>
 <body>
 <main class="bare">

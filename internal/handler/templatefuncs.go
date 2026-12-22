@@ -14,7 +14,7 @@ import (
 // beside its own: the icon sprite, the access-fields block the API token form
 // and the OAuth consent page both render, and the shared parts. One list, read by main.go and
 // by the test harness, for the reason TemplateFuncs is one map.
-var TemplatePartials = []string{"icons.html", "access_fields.html", "parts.html"}
+var TemplatePartials = []string{"icons.html", "access_fields.html", "waitlist_fields.html", "parts.html"}
 
 // TemplateFuncs is the function map every template set is parsed with.
 //
@@ -47,6 +47,7 @@ func TemplateFuncs() template.FuncMap {
 		"ruleIcon":         RuleIcon,
 		"ruleLabel":        RuleLabel,
 		"initial":          Initial,
+		"isolate":          isolate,
 		// A listing row asks only whether to show a badge, so it gets the
 		// cheap answer from the same package that gives the detailed one.
 		"hasHidden": redact.Any,

@@ -106,25 +106,42 @@ func (d formEditData) Address() string { return "POST " + d.BaseURL + "/f/" + d.
 func (d formEditData) CanTest() bool { return d.Saved == nil && d.Form.WebhookURL != "" }
 
 // DeleteTitle heads the question before the form is deleted.
-func (d formEditData) DeleteTitle() string {
-	if name := d.Kept().Name; name != "" {
-		return "Delete " + name + "?"
-	}
-	return "Delete this form?"
-}
+func (d formEditData) DeleteTitle() string { return deleteTitle(d.Kept().Name, "form") }
 
 // DeleteQuestion says what goes with the form.
 func (d formEditData) DeleteQuestion() string {
 	const stops = " and the address stops working. This cannot be undone."
-	switch d.Count {
-	case 0:
-		return "The address stops working. This cannot be undone."
-	case 1:
-		return "Its 1 submission goes with it," + stops
-	case unknownFigure:
-		return "Its submissions go with it," + stops
+	return whatGoes(d.Count, "The address stops working. This cannot be undone.", "Its submissions go with it,"+stops,
+		"Its 1 submission goes with it,"+stops, "Its %s submissions go with it,"+stops)
+}
+
+// The question before something with a name is deleted, and what goes with it.
+
+// isolate sets a text that a person typed apart from the sentence around it, so
+// that each keeps its own direction. It is for where no <bdi> can stand: an
+// attribute, such as the words of a question.
+func isolate(typed string) string { return "\u2068" + typed + "\u2069" }
+
+// deleteTitle heads the question before the noun called name is deleted.
+func deleteTitle(name, noun string) string {
+	if name == "" {
+		return "Delete this " + noun + "?"
 	}
-	return "Its " + d.Count.String() + " submissions go with it," + stops
+	return "Delete " + isolate(name) + "?"
+}
+
+// whatGoes picks the sentence about what a delete takes with it, by how many
+// there are: none, a number that is unknown, one, or many, where %s is the number.
+func whatGoes(n figure, none, unknown, one, many string) string {
+	switch n {
+	case 0:
+		return none
+	case unknownFigure:
+		return unknown
+	case 1:
+		return one
+	}
+	return strings.Replace(many, "%s", n.String(), 1)
 }
 
 // Dashboard renders the admin dashboard with form list and stats.

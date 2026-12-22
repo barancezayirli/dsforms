@@ -31,12 +31,12 @@
       {{template "notice" (dict "Kind" "warning" "Text" "This replaces everything here with the file. Everyone is signed out, you too, and every access token stops working.")}}
       <div class="dropzone" data-dropzone data-dropzone-submit="#restore-btn">
         <svg class="i" aria-hidden="true"><use href="#ph-cloud-arrow-up"/></svg>
-        <strong id="restore-name" data-dropzone-name>Drop a .db file here, or choose one</strong>
+        <strong id="restore-name" dir="auto" data-dropzone-name>Drop a .db file here, or choose one</strong>
         <span class="muted" id="restore-size" data-dropzone-size>Up to 100 MB</span>
         <input type="file" name="file" accept=".db" required aria-labelledby="restore-name restore-size">
       </div>
       <button class="btn btn-danger" type="submit" id="restore-btn">
-        <svg class="i" aria-hidden="true"><use href="#ph-arrow-u-up-left"/></svg>Restore
+        <svg class="i" aria-hidden="true"><use href="#ph-arrow-u-up-left"/></svg><span data-dropzone-verb="Restore this copy">Restore</span>
       </button>
     </form>
   </div>

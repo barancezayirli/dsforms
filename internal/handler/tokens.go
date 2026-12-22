@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/barancezayirli/formward/internal/auth"
 	"github.com/barancezayirli/formward/internal/flash"
@@ -43,6 +44,9 @@ type TokensHandler struct {
 	Base
 	Store TokensStore
 
+	// made holds each new token until its page has shown it.
+	made madeTokens
+
 	// TTLDays is how long a newly created token lasts, from
 	// config.MCPTokenTTLDays. 0 means it never expires.
 	TTLDays int
@@ -67,7 +71,7 @@ type grantRow struct {
 	// the client registered itself as; the host is the part that identifies it.
 	RedirectHost string
 	ScopeList    string
-	Reach        string
+	Reach        reach
 	Connected    string
 	LastUsed     string
 }
@@ -93,8 +97,9 @@ type tokenRow struct {
 
 	// Reach is what this token can see: "All forms", or the names of the ones it
 	// is bounded to. Names rather than ids, because an id tells an operator
-	// deciding whether to revoke something nothing at all.
-	Reach string
+	// deciding whether to revoke something nothing at all. Each is a name a
+	// person typed, so the page keeps them apart.
+	Reach reach
 }
 
 // scopeOption is one checkbox on the create form.
@@ -129,15 +134,15 @@ type tokensData struct {
 	Grants       []grantRow
 	OAuthEnabled bool
 
-	// NewToken is the raw token, rendered once immediately after creation and
-	// never again.
+	// NewToken is the raw token, rendered once and never again.
 	//
 	// It is deliberately not carried in a flash. A flash is a signed cookie: the
 	// value would be written to the browser's cookie jar, sent back on the next
-	// request, and sit in whatever logs a proxy keeps of request headers. Held
-	// in the response body of the POST that created it, it goes exactly one
-	// place.
+	// request, and sit in whatever logs a proxy keeps of request headers.
 	NewToken string
+	// NotShown says that the page of a new token was asked for, and the token
+	// can't be shown any more.
+	NotShown bool
 	// NewName is the name of the token that was just made.
 	NewName string
 
@@ -281,8 +286,20 @@ func scopeOptions() []scopeOption {
 
 // Page renders the token list.
 func (h *TokensHandler) Page(w http.ResponseWriter, r *http.Request) {
-	h.render(w, r, "", "")
+	id := r.URL.Query().Get(madeParam)
+	if id == "" {
+		h.render(w, r, madeToken{}, false)
+		return
+	}
+	// The page of a new token is kept by nobody.
+	w.Header().Set("Cache-Control", "no-store")
+	session, _ := auth.GetSessionToken(r)
+	made, ok := h.made.take(id, session)
+	h.render(w, r, made, !ok)
 }
+
+// madeParam names, in the address of the list, the token that was just made.
+const madeParam = "made"
 
 // NewPage serves the create form in both of its presentations.
 //
@@ -343,9 +360,9 @@ func (h *TokensHandler) renderForm(w http.ResponseWriter, r *http.Request, errMs
 // render draws the list. Every exit that shows it goes through here, so the list
 // is always rebuilt from storage and never rendered stale.
 //
-// newToken is the raw value to show once, and it and its name only ever arrive
-// from Create.
-func (h *TokensHandler) render(w http.ResponseWriter, r *http.Request, newToken, newName string) {
+// made is the token to show this one time; notShown says that one was asked for
+// and can't be.
+func (h *TokensHandler) render(w http.ResponseWriter, r *http.Request, made madeToken, notShown bool) {
 	user, _ := auth.UserFromContext(r.Context())
 
 	data := tokensData{
@@ -353,8 +370,9 @@ func (h *TokensHandler) render(w http.ResponseWriter, r *http.Request, newToken,
 		Enabled:      h.MCPEnabled,
 		OAuthEnabled: h.OAuthEnabled,
 		BaseURL:      h.Base.BaseURL,
-		NewToken:     newToken,
-		NewName:      newName,
+		NewToken:     made.raw,
+		NewName:      made.name,
+		NotShown:     notShown,
 	}
 
 	tokens, err := h.Store.ListAPITokens(user.ID)
@@ -434,17 +452,10 @@ func humanTime(t time.Time, zero string) string {
 	return t.Format("Jan 2, 2006 15:04")
 }
 
-// Create mints a token and renders it exactly once.
+// Create mints a token and leads to the page that shows it, once.
 //
-// It answers 200 with the page rather than redirecting, which is the one place
-// this screen departs from the POST-redirect-GET the rest of the admin uses. It
-// has to: the raw token exists only in this response, and a redirect would need
-// to carry it through a cookie or a query string — both of which write the
-// credential somewhere it would outlive the page.
-//
-// The cost is a re-POST on refresh, which mints a second token rather than
-// repeating the first. That is visible (it appears in the list, named the same)
-// and harmless (it is revocable), which is the better failure of the two.
+// The redirect means that a reload, or "Back", makes no second token. The
+// address names the waiting token and holds nothing of it.
 func (h *TokensHandler) Create(w http.ResponseWriter, r *http.Request) {
 	user, _ := auth.UserFromContext(r.Context())
 
@@ -459,7 +470,7 @@ func (h *TokensHandler) Create(w http.ResponseWriter, r *http.Request) {
 	switch {
 	case name == "":
 		wrong = append(wrong, mistake{"name", "Type a name."})
-	case len(name) > 64:
+	case utf8.RuneCountInString(name) > 64:
 		wrong = append(wrong, mistake{"name", "That name is too long — 64 characters at most."})
 	}
 	scopes, formIDs, access := choice.validate(h.Store)
@@ -486,7 +497,9 @@ func (h *TokensHandler) Create(w http.ResponseWriter, r *http.Request) {
 	log.Printf("tokens: created %s (%q, scopes %s, %s) for user %s",
 		tok.ID, tok.Name, scopes, tok.Scope(), user.Username)
 
-	h.render(w, r, raw, name)
+	session, _ := auth.GetSessionToken(r)
+	id := h.made.keep(session, raw, name)
+	http.Redirect(w, r, "/admin/tokens?"+madeParam+"="+id, http.StatusSeeOther)
 }
 
 // describeReach says what a token or a connected app can see, in form names.
@@ -494,7 +507,7 @@ func (h *TokensHandler) Create(w http.ResponseWriter, r *http.Request) {
 // A form that has since been deleted keeps its id here rather than vanishing:
 // the credential still names it, and a reach that silently shortened would tell
 // an operator it is narrower than it is.
-func describeReach(scope store.FormScope, formIDs []string, names map[string]string) string {
+func describeReach(scope store.FormScope, formIDs []string, names map[string]string) reach {
 	if scope.All() {
 		return "All forms"
 	}
@@ -506,8 +519,20 @@ func describeReach(scope store.FormScope, formIDs []string, names map[string]str
 		}
 		out = append(out, id)
 	}
-	return strings.Join(out, ", ")
+	return reach(strings.Join(out, betweenNames))
 }
+
+// reach is the names of what a token or an app can see, one after another with a
+// sign between them that no name is typed with.
+type reach string
+
+const betweenNames = "\x00"
+
+// Names are them one by one, for a page to keep apart.
+func (r reach) Names() []string { return strings.Split(string(r), betweenNames) }
+
+// String is them as one line.
+func (r reach) String() string { return strings.Join(r.Names(), ", ") }
 
 // validateForms checks the ids a person ticked against the forms that exist.
 //

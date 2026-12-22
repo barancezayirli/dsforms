@@ -7,8 +7,6 @@
 {{end}}
 
 {{define "content"}}
-{{with .Error}}{{template "notice" (dict "Kind" "error" "Text" .)}}{{end}}
-
 {{template "page-head" (dict "Title" "Users" "Text" "Everyone who can sign in here.")}}
 
 <div class="stack narrow">
@@ -27,7 +25,7 @@
             <td class="list-end">
               {{if not .IsYou}}
               <form method="POST" action="/admin/users/{{.ID}}/delete"
-                    data-confirm-title="Remove {{.Username}}?" data-confirm="They are signed out at once and can't sign in again.">
+                    data-confirm-title="Remove {{isolate .Username}}?" data-confirm="They are signed out at once and can't sign in again.">
                 <button class="btn btn-quiet" type="submit" aria-label="Remove {{.Username}}">Remove</button>
               </form>
               {{end}}

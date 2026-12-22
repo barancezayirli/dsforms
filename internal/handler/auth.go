@@ -49,6 +49,8 @@ type LoginData struct {
 	// PasswordChanged means the password page sent the person here to sign in
 	// with the new password.
 	PasswordChanged bool
+	// Restored means that this browser restored a copy, which signed it out.
+	Restored bool
 	// Username is the name still typed in.
 	Username string
 	AssetVer string
@@ -85,6 +87,9 @@ func (h *AuthHandler) LoginPage(w http.ResponseWriter, r *http.Request) {
 	data.LoginError = q.Get("error") == "1"
 	data.LogoutIncomplete = q.Get("logout") == "incomplete"
 	data.PasswordChanged = q.Get("password") == "changed"
+	// Said once: reading it removes it.
+	kind, _ := flash.Get(r, w, h.SecretKey)
+	data.Restored = kind == restored
 	h.show(w, "login.html", http.StatusOK, data)
 }
 

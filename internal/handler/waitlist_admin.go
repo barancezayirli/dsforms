@@ -34,6 +34,7 @@ type WaitlistStore interface {
 	CreateWaitlist(wl store.Waitlist) error
 	DeleteEntry(waitlistID, id string) error
 	DeleteWaitlist(id string) error
+	FailedTries(broadcastID string) (int, error)
 	GetBroadcastSummary(id string) (store.BroadcastSummary, error)
 	GetWaitlist(id string) (store.Waitlist, error)
 	ListBroadcasts(waitlistID string) ([]store.BroadcastSummary, error)
@@ -51,6 +52,8 @@ type WaitlistHandler struct {
 	Broadcaster BroadcastNotifier
 	// Tries is after how many of them the worker gives an email up.
 	Tries int
+	// NoMail says that no mail server is set up, so nobody gets what is written.
+	NoMail bool
 }
 
 // The waitlists and the settings of one. Its people are in waitlist_people.go,
@@ -78,8 +81,6 @@ type waitlistFormData struct {
 	// else: after a mistake.
 	Saved   *store.Waitlist
 	BaseURL string
-	// Error is what stopped a save that no field is the reason of.
-	Error string
 	// New marks the page that makes one.
 	New bool
 	// People is how many are on the waitlist that is being edited.
@@ -124,36 +125,16 @@ func (d waitlistFormData) EmailFields() []map[string]any {
 
 // Goes says what a delete takes with it.
 func (d waitlistFormData) Goes() string {
-	switch d.People {
-	case unknownFigure:
-		return "Its signups go with it."
-	case 0:
-		return "No signups are on it."
-	case 1:
-		return "Its 1 signup goes with it."
-	}
-	return "Its " + d.People.String() + " signups go with it."
+	return whatGoes(d.People, "No signups are on it.", "Its signups go with it.",
+		"Its 1 signup goes with it.", "Its %s signups go with it.")
 }
 
 // DeleteTitle and DeleteQuestion are asked before a waitlist is deleted.
-func (d waitlistFormData) DeleteTitle() string {
-	if name := d.Kept().Name; name != "" {
-		return "Delete " + name + "?"
-	}
-	return "Delete this waitlist?"
-}
+func (d waitlistFormData) DeleteTitle() string { return deleteTitle(d.Kept().Name, "waitlist") }
 
 func (d waitlistFormData) DeleteQuestion() string {
-	const forGood = " This can't be undone."
-	switch d.People {
-	case unknownFigure:
-		return "Its signups and their positions are deleted." + forGood
-	case 0:
-		return "No signups are on it." + forGood
-	case 1:
-		return "Its 1 signup and its position are deleted." + forGood
-	}
-	return "Its " + d.People.String() + " signups and their positions are deleted." + forGood
+	return whatGoes(d.People, "No signups are on it.", "Its signups and their positions are deleted.",
+		"Its 1 signup and its position are deleted.", "Its %s signups and their positions are deleted.") + " This can't be undone."
 }
 
 // List renders all waitlists.
@@ -216,6 +197,7 @@ func (h *WaitlistHandler) Create(w http.ResponseWriter, r *http.Request) {
 		h.send(w, "waitlist_new.html", "base", http.StatusInternalServerError, data)
 		return
 	}
+	flash.Set(w, h.SecretKey, "success", "Waitlist created.")
 	http.Redirect(w, r, "/admin/waitlists/"+wl.ID+"/edit", http.StatusFound)
 }
 
@@ -308,6 +290,7 @@ func (h *WaitlistHandler) Delete(w http.ResponseWriter, r *http.Request) {
 	case err != nil:
 		h.broke(w, fmt.Errorf("waitlist delete %s: %w", id, err))
 	default:
+		flash.Set(w, h.SecretKey, "success", "Waitlist deleted.")
 		http.Redirect(w, r, "/admin/waitlists", http.StatusFound)
 	}
 }

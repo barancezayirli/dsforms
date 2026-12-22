@@ -17,20 +17,20 @@
   </a>
 </div>
 
+{{if .Entries}}
 <div class="number-strip">
   {{template "number" (dict "Label" "Signups" "Value" .TotalCount "Sub" "in all")}}
 </div>
 
-{{if .Entries}}
 <div class="card">
   <div class="list-wrap">
-    <table class="list">
+    <table class="list list-people">
       <thead>
         <tr>
-          <th>Person</th>
-          <th>Position</th>
-          <th>Joined</th>
-          <th><span class="unseen">Remove</span></th>
+          <th class="cell-who">Person</th>
+          <th class="cell-place">Position</th>
+          <th class="cell-when">Joined</th>
+          <th class="cell-remove"><span class="unseen">Remove</span></th>
         </tr>
       </thead>
       <tbody>
@@ -42,7 +42,7 @@
           <td class="nowrap" data-label="Joined">{{.Joined}}</td>
           <td class="list-end">
             <form method="POST" action="/admin/waitlists/{{$.Waitlist.ID}}/entries/{{.ID}}/delete?page={{$page}}"
-                  data-confirm-title="Remove {{.Label}}?" data-confirm="{{.Email}} is taken off this waitlist, and those after them move up one position. This can't be undone.">
+                  data-confirm-title="Remove {{.Asked}}?" data-confirm="{{isolate .Email}} is taken off this waitlist, and those after them move up one position. This can't be undone.">
               <button class="btn btn-quiet btn-icon sm" type="submit" title="Remove" aria-label="Remove {{.Label}}">
                 <svg class="i" aria-hidden="true"><use href="#ph-x"/></svg>
               </button>

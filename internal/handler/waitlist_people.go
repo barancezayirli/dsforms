@@ -8,6 +8,7 @@ import (
 	"sort"
 	"strconv"
 
+	"github.com/barancezayirli/formward/internal/flash"
 	"github.com/barancezayirli/formward/internal/sender"
 	"github.com/barancezayirli/formward/internal/store"
 	"github.com/go-chi/chi/v5"
@@ -43,9 +44,11 @@ func (d waitlistDetailData) Pager() Pagination {
 // personRow is one person of the list.
 type personRow struct {
 	ID, Name, Under, Label string
-	Email                  string
-	Position               int
-	Joined                 string
+	// Asked is the label as a question says it, each typed part set apart.
+	Asked    string
+	Email    string
+	Position int
+	Joined   string
 }
 
 // namePerson says how a person of a waitlist is named: the only place that does.
@@ -66,7 +69,11 @@ func (d waitlistDetailData) People() []personRow {
 	rows := make([]personRow, 0, len(d.Entries))
 	for _, e := range d.Entries {
 		name, under, label := namePerson(e)
-		rows = append(rows, personRow{ID: e.ID, Name: name, Under: under, Label: label, Email: e.Email,
+		asked := isolate(name)
+		if under != "" {
+			asked += " (" + isolate(under) + ")"
+		}
+		rows = append(rows, personRow{ID: e.ID, Name: name, Under: under, Label: label, Asked: asked, Email: e.Email,
 			Position: e.Position, Joined: e.CreatedAt.Format("Jan 2, 15:04")})
 	}
 	return rows
@@ -127,6 +134,7 @@ func (h *WaitlistHandler) DeleteEntry(w http.ResponseWriter, r *http.Request) {
 	case err != nil:
 		h.broke(w, fmt.Errorf("waitlist delete entry %s/%s: %w", id, entryID, err))
 	default:
+		flash.Set(w, h.SecretKey, "success", "Person removed.")
 		to := "/admin/waitlists/" + id
 		if page := pageAsked(r); page > 1 {
 			to += "?page=" + strconv.Itoa(page)

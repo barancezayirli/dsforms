@@ -50,7 +50,7 @@
           <tbody>
             {{range .Block}}
             <tr>
-              <td class="mono rule-value" dir="auto">{{.Value}}</td>
+              <td class="mono rule-value"><bdi>{{.Value}}</bdi></td>
               <td><span class="tag tag-sm">{{.Type}}</span></td>
               <td class="muted" data-label="Blocked">{{.Hits}}</td>
               <td class="dim nowrap" data-label="Added">{{.CreatedAt.Format "Jan 2"}}</td>

@@ -46,7 +46,6 @@ type UserWithYou struct {
 type usersListData struct {
 	PageData
 	Users []UserWithYou
-	Error string
 }
 
 type usersNewData struct {
@@ -142,6 +141,7 @@ func (h *UsersHandler) CreateUser(w http.ResponseWriter, r *http.Request) {
 
 	switch err := h.Store.CreateUser(username, password); {
 	case err == nil:
+		flash.Set(w, h.SecretKey, "success", "User added.")
 		http.Redirect(w, r, "/admin/users", http.StatusFound)
 	// Taken since it was asked for.
 	case strings.Contains(err.Error(), "UNIQUE constraint"):
