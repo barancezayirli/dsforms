@@ -5,6 +5,7 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -12,31 +13,41 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
 	"github.com/barancezayirli/formward/internal/backup"
 	"github.com/barancezayirli/formward/internal/cli"
 	"github.com/barancezayirli/formward/internal/config"
+	"github.com/barancezayirli/formward/internal/sqlfile"
 	"github.com/barancezayirli/formward/internal/store"
+	"github.com/barancezayirli/formward/testdata/upgrade/support"
 )
 
 // F3: in a rush of visitors every message is stored. SQLite lets one connection
 // write at a time, and one that has waited too long for its turn gives up, which
 // the visitor sees as an error. So a writer waits for up to 30 seconds.
 
-// TestEveryConnectionWaitsHalfAMinuteForItsTurn is F3: the server's, those of
-// every command beside it, and those of a restore. It is not parallel: a command
-// reads its settings from the environment.
-func TestEveryConnectionWaitsHalfAMinuteForItsTurn(t *testing.T) {
-	path, err := filepath.EvalSymlinks(t.TempDir())
+// watchedFile is where a data file is going to be. Each connection to it is noted
+// and, if wait is not 0, waits that many milliseconds for its turn.
+func watchedFile(t *testing.T, wait int) (path string, q *queries) {
+	t.Helper()
+	folder, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
 	}
-	path = filepath.Join(path, "own.db")
-	q := &queries{}
+	path, q = filepath.Join(folder, "own.db"), &queries{wait: wait}
 	watched.Store(path, q)
 	t.Cleanup(func() { watched.Delete(path) })
+	return path, q
+}
+
+// TestEveryConnectionWaitsHalfAMinuteForItsTurn is F3: the server's, those of
+// every command beside it, and those after a restore. It is not parallel: a command
+// reads its settings from the environment.
+func TestEveryConnectionWaitsHalfAMinuteForItsTurn(t *testing.T) {
+	path, q := watchedFile(t, 0)
 
 	// opens does one thing, and looks at each connection it opened to the data file.
 	opens := func(what string, do func()) {
@@ -64,7 +75,8 @@ func TestEveryConnectionWaitsHalfAMinuteForItsTurn(t *testing.T) {
 		r, made := routerWith(t, serverDeps{cfg: config.Config{DBPath: path}})
 		s, v = made, admin(t, r)
 	})
-	opens("a rush of visitors", func() {
+	rush := func() {
+		t.Helper()
 		var all []*sql.Conn
 		for range 5 {
 			conn, err := s.DB().Conn(t.Context())
@@ -76,7 +88,8 @@ func TestEveryConnectionWaitsHalfAMinuteForItsTurn(t *testing.T) {
 		for _, conn := range all {
 			conn.Close()
 		}
-	})
+	}
+	opens("a rush of visitors", rush)
 	opens("a start on a data file that is there", func() {
 		again, err := store.Open(path)
 		if err != nil {
@@ -114,24 +127,34 @@ func TestEveryConnectionWaitsHalfAMinuteForItsTurn(t *testing.T) {
 	command("user", "delete", "ada")
 	command("backup", "create")
 
-	copied, err := backup.Export(s.DB())
+	must(t, v.restore(backupOf(t, s)), http.StatusFound)
+	if v.get("/admin/backups").status == http.StatusOK {
+		t.Fatal("nothing was restored: the session is still good") // a backup has no sessions in it
+	}
+	opens("a rush after a restore", rush)
+}
+
+// backupOf is a backup of the data as it is now.
+func backupOf(t *testing.T, s *store.Store) []byte {
+	t.Helper()
+	path, err := backup.Export(s.DB())
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer backup.Discard(copied)
-	content, err := os.ReadFile(copied)
+	defer backup.Discard(path)
+	content, err := os.ReadFile(path)
 	if err != nil {
 		t.Fatal(err)
 	}
-	opens("a restore", func() {
-		kind, body := uploadOf(t, content)
-		req := httptest.NewRequest("POST", site+"/admin/backups/import", body)
-		req.Header.Set("Content-Type", kind)
-		must(t, v.send(req), http.StatusFound)
-		if s.DB().Ping() != nil || v.get("/admin/backups").status == http.StatusOK {
-			t.Fatal("nothing was restored: the session is still good") // a backup has no sessions in it
-		}
-	})
+	return content
+}
+
+// restore uploads a backup on the Backups page.
+func (v *visitor) restore(content []byte) answer {
+	kind, body := uploadOf(v.t, content)
+	req := httptest.NewRequest("POST", site+"/admin/backups/import", body)
+	req.Header.Set("Content-Type", kind)
+	return v.send(req)
 }
 
 // aWriter takes the one turn there is to write to the data file at path, on a pool
@@ -184,8 +207,10 @@ func posts(t *testing.T, s *store.Store) []post {
 	if err := s.CreateWaitlist(store.Waitlist{ID: "launch", Name: "Launch"}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.AddFilterRule("block", "email", "blocked@example.com", ""); err != nil {
-		t.Fatal(err)
+	for kind, email := range map[string]string{"block": "blocked@example.com", "allow": "friend@example.com"} {
+		if _, err := s.AddFilterRule(kind, "email", email, ""); err != nil {
+			t.Fatal(err)
+		}
 	}
 	const messages, people = "submissions", "waitlist_entries"
 	return []post{
@@ -197,6 +222,8 @@ func posts(t *testing.T, s *store.Store) []post {
 			form: url.Values{"message": {"[url=http://example.com/a]buy[/url] [url=http://example.com/b]now[/url]"}}},
 		{name: "a message a rule holds", path: "/f/contact", table: messages, to: "/success",
 			form: url.Values{"email": {"blocked@example.com"}, "message": {"Hello"}}},
+		{name: "a message a rule lets through", path: "/f/contact", table: messages, to: "/success",
+			form: url.Values{"email": {"friend@example.com"}, "message": {"[url=http://example.com/a]look[/url] [url=http://example.com/b]here[/url]"}}},
 		{name: "a name for a waitlist", path: "/w/launch", table: people, json: true, body: `{"already_joined":false,"position":1,"success":true}`,
 			form: url.Values{"email": {"first@example.com"}}},
 	}
@@ -272,7 +299,7 @@ func TestSlow_APostWaitsForAWriterThatTakesLong(t *testing.T) {
 			t.Fatalf("F3 a minute after the writer let go, %d of %d posts have no answer", left, len(all))
 		}
 	}
-	for table, want := range map[string]int{"submissions": 4, "waitlist_entries": 1} {
+	for table, want := range map[string]int{"submissions": 5, "waitlist_entries": 1} {
 		if got := stored(t, s, table); got != want {
 			t.Errorf("F3 %s has %d rows, want %d: each post once", table, got, want)
 		}
@@ -298,7 +325,7 @@ func TestAPostThatCannotBeStoredIsNeverAnsweredAsStored(t *testing.T) {
 			t.Errorf("F3 %s: answered %d, want 500", where, a.status)
 		}
 	}
-	const kinds = 5
+	const kinds = 6
 	for i := range kinds {
 		t.Run(fmt.Sprint("a query fails, post ", i+1), func(t *testing.T) {
 			t.Parallel()
@@ -440,5 +467,400 @@ func TestWhatOnlyReadsDoesNotWaitForAWriter(t *testing.T) {
 			letGo()
 			t.Fatalf("F3 after 20 seconds these still wait for another writer: %q", waiting)
 		}
+	}
+}
+
+// TestARuleCountsTheMessagesItDecided is F3: the count of a rule and the message are
+// written in one turn. In two, the second can fail alone, and then a rule counted a
+// message that is not there or a message is there that no rule counted; and a visitor
+// waits twice. So whichever query fails, the two numbers are the same.
+func TestARuleCountsTheMessagesItDecided(t *testing.T) {
+	t.Parallel()
+	for i, kind := range map[int]string{3: "block", 4: "allow"} {
+		t.Run(kind, func(t *testing.T) {
+			t.Parallel()
+			r, s := routerWith(t, serverDeps{cfg: config.Config{DBPath: t.TempDir() + "/own.db"}})
+			p := posts(t, s)[i]
+			q, from := watchQueries(t, s), 0
+			same := func(where string) (n int) {
+				t.Helper()
+				counted, decided := decidedBy(t, s, kind)
+				if counted != decided {
+					t.Errorf("F3 %s to %s: the rule counted %d messages, and decided %d that are stored", p.name, where, counted, decided)
+				}
+				return decided
+			}
+			ask := func() answer { from++; return p.send(newVisitor(t, r), from) }
+			q.eachRefused(newVisitor(t, r), ask, func(where string, _ answer) { same(where) })
+			if same("the end") == 0 {
+				t.Error("the rule decided nothing, so this tested nothing")
+			}
+		})
+	}
+}
+
+// decidedBy is how many messages the rule of a kind says it matched, and how many
+// are stored as it wants them: posts sends it only messages that without it would
+// be stored the other way.
+func decidedBy(t *testing.T, s *store.Store, kind string) (counted, decided int) {
+	t.Helper()
+	rules, err := s.ListFilterRules()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, rule := range rules {
+		if rule.Kind == kind {
+			counted += rule.Hits
+		}
+	}
+	if err := s.DB().QueryRow("SELECT count(*) FROM submissions WHERE is_held = ?", kind == "block").Scan(&decided); err != nil {
+		t.Fatal(err)
+	}
+	return counted, decided
+}
+
+// TestARuleThatIsGoneDoesNotLoseTheMessage is F3: the rule is removed after the
+// message was looked at and before it is stored.
+func TestARuleThatIsGoneDoesNotLoseTheMessage(t *testing.T) {
+	t.Parallel()
+	for i, kind := range map[int]string{3: "block", 4: "allow"} {
+		t.Run(kind, func(t *testing.T) {
+			t.Parallel()
+			path := t.TempDir() + "/own.db"
+			r, s := routerWith(t, serverDeps{cfg: config.Config{DBPath: path}})
+			p := posts(t, s)[i]
+			other, err := store.Open(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer other.Close()
+			q := watchQueries(t, s)
+			turn, err := other.DB().Begin()
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer turn.Rollback() //nolint:errcheck // after Commit it does nothing
+			if _, err := turn.Exec("DELETE FROM filter_rules"); err != nil {
+				t.Fatal(err)
+			}
+			answers := make(chan answer, 1)
+			go func() { answers <- p.send(newVisitor(t, r), 1) }()
+			// The form, the rules, and then the message, which waits for its turn.
+			if err := support.Until("the post to have read the rules", func() (bool, string, error) {
+				q.mu.Lock()
+				defer q.mu.Unlock()
+				return q.n >= 3, fmt.Sprint(q.n, " queries"), nil
+			}); err != nil {
+				t.Fatal(err)
+			}
+			if err := turn.Commit(); err != nil {
+				t.Fatal(err)
+			}
+			if a := within(t, answers, "the post"); a.status != http.StatusFound {
+				t.Errorf("F3 %s was answered %d when its rule was gone, want 302", p.name, a.status)
+			}
+			if _, decided := decidedBy(t, s, kind); decided != 1 {
+				t.Errorf("F3 %s: %d are stored as the rule wanted, want 1", p.name, decided)
+			}
+		})
+	}
+}
+
+// within is what comes in 20 seconds, which is less than a writer waits.
+func within[T any](t *testing.T, from <-chan T, what string) (got T) {
+	t.Helper()
+	select {
+	case got = <-from:
+	case <-time.After(20 * time.Second):
+		t.Fatalf("F3 %s has no answer after 20 seconds", what)
+	}
+	return got
+}
+
+// TestAnAgentDoesNotWaitForAWriter is F3: when its token was last used is recorded
+// later, by one write that waits for each token, however often it asks.
+func TestAnAgentDoesNotWaitForAWriter(t *testing.T) {
+	t.Parallel()
+	path, _ := watchedFile(t, 60_000) // so that whoever waits is still waiting when the test looks
+	r, s := routerWith(t, serverDeps{cfg: config.Config{DBPath: path, MCPEnabled: true, MCPTokenTTLDays: 90}})
+	person, err := s.GetUserByUsername("admin")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var tokens []string
+	var ids []string
+	for _, name := range []string{"laptop", "script"} {
+		token, made, err := s.CreateAPIToken(person.ID, name, []string{"read"}, nil, time.Hour)
+		if err != nil {
+			t.Fatal(err)
+		}
+		tokens, ids = append(tokens, token), append(ids, made.ID)
+	}
+	other, err := store.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { other.Close() })
+	turn, err := other.DB().Begin()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { turn.Rollback() }) //nolint:errcheck // after Commit it does nothing
+
+	asked := 0
+	ask := func(token string) int {
+		t.Helper()
+		asked++
+		from := fmt.Sprintf("2001:db8::%x", asked) // too many from one address are refused
+		statuses := make(chan int, 1)
+		go func() {
+			status, _, err := support.Ask(func(req *http.Request) (*http.Response, error) {
+				req.Header.Set("X-Forwarded-For", from)
+				return through(r)(req)
+			}, site, token, "list_forms", nil)
+			if err != nil {
+				t.Error(err)
+			}
+			statuses <- status
+		}()
+		return within(t, statuses, "an agent's request, while another writes,")
+	}
+	before := s.DB().Stats().InUse
+	for range 25 {
+		for _, token := range tokens {
+			if status := ask(token); status != http.StatusOK {
+				t.Fatalf("F3 an agent's request was answered %d", status)
+			}
+		}
+	}
+	if waiting := s.DB().Stats().InUse - before; waiting > len(tokens) {
+		t.Errorf("F3 after %d requests with %d tokens %d writes wait for their turn, want one for each token at most", asked, len(tokens), waiting)
+	}
+
+	// The first token is withdrawn while its last use still waits to be recorded.
+	if _, err := turn.Exec("DELETE FROM api_tokens WHERE id = ?", ids[0]); err != nil {
+		t.Fatal(err)
+	}
+	if err := turn.Commit(); err != nil {
+		t.Fatal(err)
+	}
+	if status := ask(tokens[0]); status != http.StatusUnauthorized {
+		t.Errorf("F3 a token that was just withdrawn was answered %d, want 401", status)
+	}
+	if err := support.Until("the last use of the other token to be recorded", func() (bool, string, error) {
+		left, err := s.ListAPITokens(person.ID)
+		if err != nil || len(left) != 1 {
+			return false, "", fmt.Errorf("%d tokens are left, %w", len(left), err)
+		}
+		return !left[0].LastUsedAt.IsZero(), "never used", nil
+	}); err != nil {
+		t.Errorf("F3 %v", err)
+	}
+}
+
+// aReader looks at the data file at path as it is now, and goes on until it is told
+// to let go, as a backup of a big file does.
+func aReader(t *testing.T, path string) (letGo func()) {
+	t.Helper()
+	db := openRead(t, path)
+	conn, err := db.Conn(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	var forms int
+	if _, err := conn.ExecContext(context.Background(), "BEGIN"); err != nil {
+		t.Fatal(err)
+	}
+	if err := conn.QueryRowContext(context.Background(), "SELECT count(*) FROM forms").Scan(&forms); err != nil {
+		t.Fatal(err)
+	}
+	letGo = sync.OnceFunc(func() { conn.Close(); db.Close() })
+	t.Cleanup(letGo)
+	return letGo
+}
+
+// restoring begins a restore, and returns when it keeps every writer waiting or is
+// through.
+func restoring(t *testing.T, v *visitor, path string, content []byte) <-chan answer {
+	t.Helper()
+	probe, err := sql.Open("sqlite", sqlfile.Address(path, "mode=rw&_txlock=immediate"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer probe.Close()
+	ended, answers := make(chan struct{}), make(chan answer, 1)
+	go func() {
+		answers <- v.restore(content)
+		close(ended)
+	}()
+	if err := support.Until("the restore to have its turn", func() (bool, string, error) {
+		select {
+		case <-ended:
+			return true, "", nil
+		default:
+		}
+		turn, err := probe.Begin()
+		if err != nil {
+			return true, "", nil
+		}
+		return false, "anyone can write", turn.Rollback()
+	}); err != nil {
+		t.Fatal(err)
+	}
+	return answers
+}
+
+// TestSlow_ARestoreGivesUpBeforeTheVisitorsDo is F3: one that cannot have its turn
+// tries for 5 seconds. Then it says so and has changed nothing, and who waited
+// behind it is stored.
+func TestSlow_ARestoreGivesUpBeforeTheVisitorsDo(t *testing.T) {
+	t.Parallel()
+	for what, inTheWay := range map[string]func(*testing.T, string) func(){"a long read": aReader, "a long write": aWriter} {
+		t.Run(what, func(t *testing.T) { // one after the other, as there is one restore at a time
+			folder := t.TempDir()
+			path := filepath.Join(folder, "own.db")
+			r, s := routerWith(t, serverDeps{cfg: config.Config{DBPath: path}})
+			all := posts(t, s)
+			content := backupOf(t, s)
+			v := admin(t, r)
+			letGo := func() {}
+			if what == "a long read" {
+				letGo = inTheWay(t, path)
+			}
+			// It is not in the backup, and the reader does not see it.
+			if err := s.CreateForm(store.Form{ID: "since", Name: "Since the backup"}); err != nil {
+				t.Fatal(err)
+			}
+			if what == "a long write" {
+				letGo = inTheWay(t, path)
+			}
+
+			restored := restoring(t, v, path, content)
+			answers := make(chan answer, 1)
+			go func() { answers <- all[0].send(newVisitor(t, r), 1) }()
+			if a := within(t, restored, "the restore, with "+what+" in the way,"); a.status != http.StatusFound || a.to != "/admin/backups" {
+				t.Errorf("F3 the restore was answered %d, to %q", a.status, a.to)
+			}
+			if page := v.get("/admin/backups"); page.status != http.StatusOK || !strings.Contains(page.words, "could not be started") || !strings.Contains(page.words, "Your database is unchanged") {
+				t.Errorf("F3 after %s the page of backups, answered %d, does not say that the restore could not be started and that nothing changed: %.600s", what, page.status, page.words)
+			}
+			if what == "a long write" {
+				letGo() // nobody can write before that
+			}
+			if a := within(t, answers, "the post that waited behind the restore"); a.status != http.StatusFound || a.to != "/success" {
+				t.Errorf("F3 the post that waited behind the restore was answered %d, to %q", a.status, a.to)
+			}
+			letGo()
+
+			now, err := store.Open(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer now.Close()
+			if got := stored(t, now, "submissions"); got != 1 {
+				t.Errorf("F3 %d messages are in the data file, want the one that waited", got)
+			}
+			if _, err := now.GetForm("since"); err != nil {
+				t.Errorf("F3 a restore that gave up changed the data: %v", err)
+			}
+			entries, err := os.ReadDir(folder)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, e := range entries {
+				if !slices.Contains([]string{"own.db", "own.db-wal", "own.db-shm"}, e.Name()) {
+					t.Errorf("F3 a restore that gave up left %s", e.Name())
+				}
+			}
+		})
+	}
+}
+
+// TestAPostDuringARestoreIsKeptOrRefused is F3: the visitor who is told that it
+// arrived finds it in the restored data. The restore is held up until the posts are
+// there, and is then let go on.
+func TestAPostDuringARestoreIsKeptOrRefused(t *testing.T) {
+	t.Parallel()
+	path := t.TempDir() + "/own.db"
+	r, s := routerWith(t, serverDeps{cfg: config.Config{DBPath: path}})
+	all := posts(t, s)
+	content := backupOf(t, s)
+	from := 0
+	// marked is a post that can be found again.
+	marked := func(p post) (post, string) {
+		from++
+		mark := fmt.Sprintf("visitor%d", from)
+		p.form = maps.Clone(p.form)
+		if p.table == "waitlist_entries" {
+			p.form.Set("email", mark+"@example.com")
+		} else {
+			p.form.Set("ref", mark)
+		}
+		return p, mark
+	}
+	// kept is how often a post is in the data file that is there now.
+	kept := func(mark string) (n int) {
+		t.Helper()
+		now := openRead(t, path)
+		defer now.Close()
+		if err := now.QueryRow(`SELECT (SELECT count(*) FROM submissions WHERE data LIKE '%"' || ?1 || '"%') + `+
+			`(SELECT count(*) FROM waitlist_entries WHERE email = ?1 || '@example.com')`, mark).Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+	type sent struct {
+		name, mark string
+		answer
+	}
+	const rounds, each = 5, 5
+	restored := 0
+	for range rounds {
+		v := admin(t, r)
+		letGo := aReader(t, path)
+		if err := s.CreateForm(store.Form{ID: fmt.Sprint("since", from), Name: "Since the backup"}); err != nil {
+			t.Fatal(err)
+		}
+		done := restoring(t, v, path, content)
+		answers := make(chan sent, each*len(all))
+		for range each {
+			for _, p := range all {
+				p, mark := marked(p)
+				at := from
+				go func() { answers <- sent{p.name, mark, p.send(newVisitor(t, r), at)} }()
+			}
+		}
+		// They have their connections and wait. A server that lets none begin now is
+		// right too, so this goes on after a second.
+		for deadline := time.Now().Add(time.Second); s.DB().Stats().InUse < cap(answers) && time.Now().Before(deadline); {
+			time.Sleep(time.Millisecond)
+		}
+		letGo()
+		within(t, done, "the restore")
+		for range cap(answers) {
+			a := within(t, answers, "a post during a restore")
+			switch n := kept(a.mark); {
+			case saysStored(a.answer) && n != 1:
+				t.Errorf("F3 %s during a restore was answered %d, and %d are in the data", a.name, a.status, n)
+			case !saysStored(a.answer) && (n != 0 || a.status != http.StatusInternalServerError && a.status != http.StatusServiceUnavailable):
+				t.Errorf("F3 %s during a restore was answered %d, and %d are in the data", a.name, a.status, n)
+			}
+		}
+		if v.get("/admin/backups").status == http.StatusOK {
+			continue // it gave up: on a busy computer 5 seconds can pass
+		}
+		restored++
+		for _, p := range all {
+			p, mark := marked(p)
+			if a := p.send(newVisitor(t, r), from); !saysStored(a) || kept(mark) != 1 {
+				t.Errorf("F3 %s after the restore was answered %d, and %d are in the data", p.name, a.status, kept(mark))
+			}
+		}
+		if t.Failed() || restored == 2 {
+			break
+		}
+	}
+	if restored == 0 {
+		t.Fatalf("none of %d restores worked, so this tested nothing", rounds)
 	}
 }

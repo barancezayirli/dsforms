@@ -116,8 +116,8 @@ func (b *slowReopenStore) Reopen(path string) error {
 // once the restored database is open. So the write began before the restore and
 // gets its turn after it, as one does in a rush.
 type writingStore struct {
+	*store.Store
 	t     *testing.T
-	inner *store.Store
 	path  string
 	write func() error
 	asked int
@@ -126,7 +126,7 @@ type writingStore struct {
 }
 
 func (w *writingStore) DB() *sql.DB {
-	db := w.inner.DB()
+	db := w.Store.DB()
 	if w.asked++; w.asked != 2 { // the first is for the log
 		return db
 	}
@@ -155,7 +155,7 @@ func (w *writingStore) DB() *sql.DB {
 }
 
 func (w *writingStore) Reopen(path string) error {
-	err := w.inner.Reopen(path)
+	err := w.Store.Reopen(path)
 	if w.let != nil {
 		w.let()
 		w.let = nil
@@ -1085,7 +1085,7 @@ func TestAWriteThatOutlivesARestoreIsNotSaidToBeStored(t *testing.T) {
 				t.Fatal(err)
 			}
 
-			w := &writingStore{t: t, inner: live, path: dbPath, write: func() error { return write(live) }}
+			w := &writingStore{Store: live, t: t, path: dbPath, write: func() error { return write(live) }}
 			if err := Import(w, uploadPath, dbPath); err != nil {
 				t.Fatalf("Import: %v", err)
 			}
