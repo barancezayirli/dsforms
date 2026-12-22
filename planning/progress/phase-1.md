@@ -76,3 +76,4 @@
 - 2026-12-22 00:01 T6 done: gates passed at a8063c0
 - 2026-12-22 00:02 T8 claimed by phase-1/t8-upgrade-proof; data and tests started
 - 2026-12-22 00:20 T9 built (27831a1); feature/phase-1 merged in at db15586; review, screen check and test check started
+- 2026-12-22 00:23 T9 test check accepted at 81804c9, gates 6/6

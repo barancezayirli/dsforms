@@ -6,3 +6,4 @@
 - A total that can't be read is a dash; the messages are still listed.
 - First and last name in separate fields are not joined: the email names the sender then.
 - "Reply" uses the field called "email", in any capitals, when it holds a valid address.
+- In addresses, `page` is always a page of a list, and `from` is the page of the list a message was opened from.
