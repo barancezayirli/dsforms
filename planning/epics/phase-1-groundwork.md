@@ -233,7 +233,7 @@ An app that looks for its data under a new name starts empty, and to its owner t
 
 #### Interfaces
 Consumes: nothing
-Produces: `config.ResolveDBPath() (string, error)`; `cli.Run(args []string, out, errOut io.Writer) int`
+Produces: `config.ResolveDBPath() (config.DataFile, error)`, `store.Open(path)` for an existing file only; `cli.Run(args []string, out, errOut io.Writer) int`
 
 #### Cases
 - GRD-R5: every mix of old file, old parked copy, new file and new parked copy, no path set → the app uses a file that has data or refuses; it never creates one beside another (design E2, E3, E4, E6)
@@ -267,6 +267,8 @@ Produces: `config.ResolveDBPath() (string, error)`; `cli.Run(args []string, out,
 - GRD-D4: the backups page of an upgraded install → it names the file really in use (default)
 - GRD-D12: our new Compose file → the same service and volume names as before (default)
 - GRD-D13: a script that looks for backups by the old start of their name → finds the new ones (default)
+- GRD-R5: commands run while a backup is being restored → after each restore that says it succeeded, all restored data is there (T6's review)
+- GRD-AC11: the disk is full while a backup is written → a failing exit code, and no file that looks like a backup (T6's review)
 
 #### Criteria
 - [ ] GRD-AC7

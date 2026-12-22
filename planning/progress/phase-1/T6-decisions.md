@@ -8,3 +8,10 @@ Lead, 2026-12-21, on the test author's questions:
 - A log file (`-wal`) with something in it whose data file is missing: refuse and name both. It may hold messages that are nowhere else, and SQLite deletes it when a new data file is made beside it (tried). An empty data file beside such a log counts as missing.
 - `internal/cli` and `internal/config` get the strict review.
 - `var dataDir = "/data"` in `internal/config` is how the tests use another folder; there is no setting for it.
+
+Lead, 2026-12-21, after the strict review:
+- A data file that was found is opened so that it can never be created (`store.Open`); only a new install creates one (`store.New`). `ResolveDBPath` returns `config.DataFile{Path, New}`. Without this, a command running at the moment of a restore can put an empty database in the restored one's place, which 1.3.0 can do too.
+- `file:` addresses, trailing slashes and links follow the same rules as a plain path.
+- A parked copy beside a data file in use is named in the log at the start.
+- A backup that fails part way leaves nothing under a backup's name, and the snapshot is made in a private folder.
+- A refusal is a plain sentence and exit code 1, not a panic.
