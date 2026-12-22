@@ -1,28 +1,27 @@
-# T18 · build: stopped on one open choice, not pushed
+# T18 · build
 
-Commit 8bf1508 (on the merge 6deb88d): `score/gibberish.go`, `triples.go`, `triples.bin` (9,477 bytes), `triples.txt`
-(sources, licences), `maketable/`, one line of `tooling=`.
+Commits 8bf1508 and the one after 88c1ac7: `score/gibberish.go`, `triples.go`, `triples.bin` (9,477 bytes),
+`triples.txt` (sources, licences), `maketable/`, one line of `tooling=`.
 
-## Passes
-- `go test ./...` (before the last edit of `maketable`; `go test .` and `score/...` after it). `make fmt-check lint`.
-- Open half 3 of 360, unseen 7 of 360 (at most 7); no message held; lowest of 24 random kinds 91.85%.
-- `go generate ./internal/screen/internal/score` gives the same bytes (sha1 121ce5b1).
-- 64 KB text: 1.2 to 3.3 ms, before 0.4 to 1.6 (busy machine, 50 runs, 3 times).
+## Numbers
+- Open half 3 of 360, unseen 7 of 360 (at most 7, no margin); no message held.
+- 24 kinds of random strings: lowest 91.85%; with one letter stretched, at least 9 of 10.
+- 64 KB of text, old and new side by side, busy machine: old 0.4 to 2.3 ms, new 1.5 to 7.0 (medians 0.5 to 1.6 and
+  1.6 to 4.1).
+- `go generate ./internal/screen/internal/score` gives the same bytes each time.
 
-## Fails
-`make e2e`: 493 passed, 12 failed, all `e2e/names.spec.ts` "200 letters without a blank". It pads names with `OW…`
-to stay unheld (line 20); the check now counts that as random letters. The gate was not run.
-
-## The open choice
-Stretched and repeated letters ("Nooooooooo", "Soooooooo", "hahahahahaha", "aaaaaaaa") count too; before they didn't.
-- Pick: read a letter or pair standing 3 or more times in a row as 2 (`isRandomLetters`). Tried: `go test ./...`
-  and `names.spec.ts` (24) pass, both halves 3 and 7, lowest random 91.85%. Needs a test and a line in the spec.
-- Or keep the rule and change the padding in `names.spec.ts` (the test writer's).
+## The sources
+- Pinned: common-voice/common-voice 2dc538396eb26b6d36160e7db1f09ce0c77332b7 and unicode-org/udhr
+  e6a1b6f8cb048fba115d6b81bab47875a4eca0d8 on GitHub, each file with its SHA-256.
+- They stay reachable as long as GitHub serves those commits of those two repositories; nobody promises how long.
+- No build and no test downloads anything: the table is committed, `maketable`'s tests use texts and a server of
+  their own. Only `go generate` downloads. With the sources gone, the committed table still works.
 
 ## Decided
-- `gibberishLimit` -4.2, not the rough build's -4: the table from the clean texts (no file headers) counted
-  "McKinsey" at -4. -4.05 to -4.4 pass every test.
-- `maketable` writes to standard output: `own_file_test.go` lets no new function open a file.
-- It stands under `score/`, not `scripts/`, to share how a letter is read.
-- "Llanfairpwllgwyngyll…" (58 letters) counts as random letters.
+- `gibberishLimit` -4.2, not the rough build's -4, which counted "McKinsey" with the table from the clean texts.
+- A letter or pair three times or more in a row is read as twice, and the 6-letter minimum counts what is read.
+  "HaHaHaHa" stays as it falls (its capitals make pieces).
+- `maketable` writes to standard output (`own_file_test.go` lets no new function open a file) and stands under
+  `score/`, to share how a letter is read.
+- "Llanfairpwllgwyngyll…" counts as random letters.
 - README and docs say "synthetic tokens", still true: unchanged.

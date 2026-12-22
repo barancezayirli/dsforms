@@ -17,7 +17,8 @@ const gibberishMinLetters = 6
 // capitals inside is also read as its pieces (Java, Script), and the better of
 // the two readings counts; each capital costs gibberishPerCapital, though the
 // first is free in the word read whole. So "McDonald" is a name and
-// "xKqZjWmB" is not.
+// "xKqZjWmB" is not. A stretched word ("Sooooo", "hahahaha") is read squeezed;
+// capitals inside such a run ("HaHaHaHa") make pieces, each squeezed alone.
 const (
 	gibberishLimit      = -4.2
 	gibberishPerLetter  = 0.3
@@ -54,18 +55,41 @@ func isRandomLetters(part string) bool {
 		small = unicode.IsLower(r)
 		word = AppendLetters(word, r)
 	}
-	if letters < gibberishMinLetters {
+	// The letters a stretch repeats are not read, so they don't count: a run
+	// of "aqaqaq…" is a word of four.
+	if letters-(len(word)-len(squeeze(word))) < gibberishMinLetters {
 		return false
 	}
 
 	capitals := float64(len(starts))
-	whole := letterScore(word) - gibberishPerCapital*max(0, capitals-1)
+	whole := reading(word) - gibberishPerCapital*max(0, capitals-1)
 	pieces, from := -gibberishPerCapital*capitals, 0
 	for _, to := range append(starts, len(word)) {
-		pieces += letterScore(word[from:to])
+		pieces += reading(word[from:to])
 		from = to
 	}
-	return max(whole, pieces)-gibberishPerLetter*float64(len(word)) < gibberishLimit
+	return max(whole, pieces) < gibberishLimit
+}
+
+// reading is what a word gets, less what its letters cost.
+func reading(word []byte) float64 {
+	w := squeeze(word)
+	return letterScore(w) - gibberishPerLetter*float64(len(w))
+}
+
+// squeeze keeps two of a letter or a pair of letters that stands three times or
+// more in a row: a stretched or repeated word is not random letters.
+func squeeze(word []byte) []byte {
+	out := make([]byte, 0, len(word))
+	for _, c := range word {
+		out = append(out, c)
+		for _, u := range []int{1, 2} {
+			if n := len(out); n >= 3*u && string(out[n-u:]) == string(out[n-2*u:n-u]) && string(out[n-u:]) == string(out[n-3*u:n-2*u]) {
+				out = out[:n-u]
+			}
+		}
+	}
+	return out
 }
 
 // fieldHasGibberish reports whether value contains at least one gibberish token.
