@@ -35,6 +35,8 @@ formward/
 │   ├── astcheck/              # Shared harness for the structural guards
 │   ├── dirstate/              # What a folder holds and what a message says to do with it, for tests
 │   ├── oldname/               # The search for the old name, and what keeps it
+│   ├── postbox/               # A mail server that keeps what it gets, for tests
+│   ├── dbfail/                # A database that refuses queries, for tests
 │   └── handler/               # HTTP handlers
 ├── templates/                 # Go html/template
 ├── static/                    # One vanilla JS file, no framework

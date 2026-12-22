@@ -71,7 +71,7 @@ func setupTokensWith(t *testing.T, wrap func(*store.Store) TokensStore) (*store.
 
 	r := chi.NewRouter()
 	r.Group(func(r chi.Router) {
-		r.Use(auth.RequireAuth(s))
+		r.Use(auth.RequireAuth(s, nil))
 		r.Get("/admin/tokens", th.Page)
 		r.Get("/admin/tokens/new", th.NewPage)
 		r.Post("/admin/tokens", th.Create)
@@ -102,7 +102,7 @@ func setupTokensRealForm(t *testing.T) (*store.Store, *chi.Mux) {
 	}
 	mux := chi.NewRouter()
 	mux.Group(func(rt chi.Router) {
-		rt.Use(auth.RequireAuth(s2))
+		rt.Use(auth.RequireAuth(s2, nil))
 		rt.Get("/admin/tokens", th.Page)
 		rt.Get("/admin/tokens/new", th.NewPage)
 		rt.Post("/admin/tokens", th.Create)
@@ -930,7 +930,7 @@ func TestTokenPageDegradesWhenConnectedAppsCannotBeRead(t *testing.T) {
 		Base:         Base{Nav: s, SecretKey: testSecretKey, Templates: realTemplates(t)},
 	}
 	r := chi.NewRouter()
-	r.With(auth.RequireAuth(s)).Get("/admin/tokens", th.Page)
+	r.With(auth.RequireAuth(s, nil)).Get("/admin/tokens", th.Page)
 
 	body := doTokenRequest(t, s, r, "GET", "/admin/tokens", "").Body.String()
 	if !strings.Contains(body, "Some data could not be loaded") {

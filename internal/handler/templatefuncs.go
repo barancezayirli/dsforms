@@ -36,8 +36,6 @@ var TemplatePartials = []string{"icons.html", "access_fields.html", "waitlist_fi
 func TemplateFuncs() template.FuncMap {
 	return template.FuncMap{
 		"dict": dict,
-		"add":  func(a, b int) int { return a + b },
-		"sub":  func(a, b int) int { return a - b },
 		"pct":  Percent,
 		// inPasted escapes a value for an attribute of code that is shown to be
 		// copied. The page escapes the whole again, so pasting gives the value.
