@@ -1,12 +1,15 @@
 package backup
 
 import (
+	"database/sql"
 	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
+	"github.com/barancezayirli/formward/internal/dirstate"
 	"github.com/barancezayirli/formward/internal/store"
 )
 
@@ -24,16 +27,19 @@ type Stop struct {
 	Finished bool   // the restored file was open and in use by then
 }
 
-// What the data file had, with the form "late" only in its log, and what is in the
+// What the data file had, with the form "late" only in its log or only in a file
+// that needs its journal to be whole, and what is in the
 // backup. The messages lie in parts of the file that the last write leaves alone,
 // so one file read with the other's log shows.
 var Had, InBackup = []string{"f1", "had", "late"}, []string{"backed-up", "f2"}
 
 // StopsOf runs one restore to its end and returns a stop for each file it moved
 // or removed. A command has the data file open and writes last, after the restore
-// wrote the log into the file. It replaces rename and remove, so its test must not
+// wrote the log into the file. With journals, the data file is not in WAL mode, that
+// command is killed in the middle of its write, and so is who opens the restored
+// file when it cannot be opened. It replaces rename and remove, so its test must not
 // be parallel.
-func StopsOf(t *testing.T, end string) []Stop {
+func StopsOf(t *testing.T, end string, journals bool) []Stop {
 	t.Helper()
 	live, dbPath, upload := restoreFixture(t)
 	defer live.Close()
@@ -50,7 +56,15 @@ func StopsOf(t *testing.T, end string) []Stop {
 	if err := saved.Close(); err != nil {
 		t.Fatal(err)
 	}
-	beside := startCommand(t, dbPath)
+	var beside *command
+	if journals {
+		if err := live.CreateForm(store.Form{ID: Had[2], Name: Had[2]}); err != nil {
+			t.Fatal(err)
+		}
+		outOfWALMode(t, live, dbPath)
+	} else {
+		beside = startCommand(t, dbPath)
+	}
 	opened := false
 	s := &steppedStore{Store: live, path: dbPath}
 	s.onAsk = func(n int) {
@@ -61,7 +75,9 @@ func StopsOf(t *testing.T, end string) []Stop {
 		}
 	}
 	s.onClosed = func() {
-		if !beside.does(t, "write late") {
+		if journals {
+			dirstate.HalfWritten(t, dbPath)
+		} else if !beside.does(t, "write "+Had[2]) {
 			t.Fatal("the command could not write")
 		}
 	}
@@ -70,7 +86,11 @@ func StopsOf(t *testing.T, end string) []Stop {
 			opened = end == Works
 			return nil
 		}
-		leaveALog(t, dbPath)
+		if journals {
+			dirstate.HalfWritten(t, dbPath)
+		} else {
+			leaveALog(t, dbPath)
+		}
 		return errors.New(CannotBeOpen)
 	}
 
@@ -127,25 +147,62 @@ func leaveALog(t *testing.T, path string) {
 	}
 }
 
-// TestALeftoverStopsTheNextRestore is GRD-AC10: a parked file, or a parked log, can
-// be the only place that has a message, and a restore would put its own there.
+// outOfWALMode closes the store and leaves its file as one that keeps a journal
+// while it is written, and no log.
+func outOfWALMode(t *testing.T, s *store.Store, path string) {
+	t.Helper()
+	if err := s.Close(); err != nil {
+		t.Fatal(err)
+	}
+	db, err := sql.Open("sqlite", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	var mode string
+	if err := db.QueryRow("PRAGMA journal_mode = DELETE").Scan(&mode); err != nil || mode != "delete" {
+		t.Fatalf("the file is in the mode %q, %v", mode, err)
+	}
+}
+
+// TestALeftoverStopsTheNextRestore is GRD-AC10: a parked file, log or journal can
+// be the only place that has a message, and a restore would put its own there. All
+// that is left is named at once, since it belongs together. It is not to go back to
+// the data file's name: the server is running on the file there.
 func TestALeftoverStopsTheNextRestore(t *testing.T) {
 	t.Parallel()
-	for _, left := range []string{rollbackSuffix, rollbackSuffix + "-wal"} {
-		t.Run("GRD-AC10 "+left, func(t *testing.T) {
+	for _, left := range [][]string{{"-wal"}, {"-journal"}, {"-shm"}, {"", "-journal", "-wal", "-shm"}} {
+		t.Run("GRD-AC10 "+strings.Join(left, " and "), func(t *testing.T) {
 			t.Parallel()
 			live, dbPath, upload := restoreFixture(t)
-			if err := os.WriteFile(dbPath+left, []byte("the owner's messages"), 0o600); err != nil {
-				t.Fatal(err)
+			for _, part := range left {
+				if err := os.WriteFile(dbPath+rollbackSuffix+part, []byte("the owner's messages"), 0o600); err != nil {
+					t.Fatal(err)
+				}
 			}
-			if err := Import(live, upload, dbPath); !errors.Is(err, ErrRejected) {
-				t.Errorf("the restore ended with %v, want it refused", err)
+			err := Import(live, upload, dbPath)
+			if !errors.Is(err, ErrRejected) || !errors.Is(err, ErrNotAttempted) {
+				t.Fatalf("the restore ended with %v, want it refused for what is left", err)
 			}
-			if content, err := os.ReadFile(dbPath + left); err != nil || string(content) != "the owner's messages" {
-				t.Errorf("what was left is now %q, %v", content, err)
+			for _, part := range left {
+				if content, err := os.ReadFile(dbPath + rollbackSuffix + part); err != nil || string(content) != "the owner's messages" {
+					t.Errorf("what was left is now %q, %v", content, err)
+				}
 			}
 			if got := formNames(t, live); len(got) != 1 || got[0] != "Original" {
 				t.Errorf("the data file holds %q", got)
+			}
+
+			dirstate.NamesWhatIsThere(t, err.Error())
+			for _, way := range dirstate.Advised(t, err.Error(), false) {
+				way.Do(t, nil)
+				break
+			}
+			if err := Import(live, upload, dbPath); err != nil {
+				t.Fatalf("after doing what it says the restore ended with %v", err)
+			}
+			if got := formNames(t, live); len(got) != 1 || got[0] != "Restored" {
+				t.Errorf("after the restore the data file holds %q", got)
 			}
 		})
 	}

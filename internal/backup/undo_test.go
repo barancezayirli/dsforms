@@ -8,12 +8,10 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"slices"
-	"strconv"
 	"strings"
 	"syscall"
 	"testing"
@@ -251,7 +249,10 @@ func TestAWriteBeforeAnUndoneRestoreIsKept(t *testing.T) {
 			t.Run("GRD-AC10 "+step+": "+tc.who, func(t *testing.T) {
 				t.Parallel()
 				live, dbPath, upload := restoreFixture(t)
-				beside, reader := startCommand(t, dbPath), startCommand(t, dbPath)
+				beside, reader := startCommand(t, dbPath), (*command)(nil)
+				if tc.reader {
+					reader = startCommand(t, dbPath)
+				}
 				saved := []string{"f1"}
 				byCommand := func(id string) {
 					if beside.does(t, "write "+id) {
@@ -301,73 +302,6 @@ func TestAWriteBeforeAnUndoneRestoreIsKept(t *testing.T) {
 				holds(t, live, dbPath, saved)
 			})
 		}
-	}
-}
-
-// TestAnUndoingThatCannotRemoveTheRestoredFileSaysWhatToDo is GRD-AC10: the restored
-// file, or its log, stays where the previous database belongs. The restore says so,
-// and that the previous one is parked; doing what it says brings everything back.
-// It replaces remove, so it is not parallel.
-func TestAnUndoingThatCannotRemoveTheRestoredFileSaysWhatToDo(t *testing.T) {
-	for _, stays := range []string{"-wal", "-shm", ""} {
-		t.Run("GRD-AC10 what stays is the data file's name and "+strconv.Quote(stays), func(t *testing.T) {
-			live, dbPath, upload := restoreFixture(t)
-			beside := startCommand(t, dbPath)
-			s := &steppedStore{Store: live, path: dbPath}
-			s.onClosed = func() { // so that the log holds something nothing else does
-				if !beside.does(t, "write late") {
-					t.Fatal("the command could not write")
-				}
-			}
-			s.onOpen = func(int) error {
-				leaveALog(t, dbPath)
-				return errors.New(CannotBeOpen)
-			}
-			real := remove
-			t.Cleanup(func() { remove = real })
-			tried := false
-			remove = func(name string) error {
-				if name == dbPath+stays {
-					tried = true
-					return &os.PathError{Op: "remove", Path: name, Err: syscall.EPERM}
-				}
-				return real(name)
-			}
-
-			err := Import(s, upload, dbPath)
-			if !tried {
-				t.Fatalf("nothing tried to remove the file, so this tests nothing: %v", err)
-			}
-			if !errors.Is(err, ErrUnavailable) || errors.Is(err, ErrRolledBack) || errors.Is(err, ErrRejected) {
-				t.Fatalf("the restore ended with %v, want ErrUnavailable alone", err)
-			}
-			if s.opens != 1 {
-				t.Errorf("a file was opened %d times, want once: the previous database is not back", s.opens)
-			}
-			parked := dbPath + rollbackSuffix
-			for _, want := range []string{
-				CannotBeOpen,
-				"remove " + dbPath + stays + ": " + syscall.EPERM.Error(),
-				"could not be moved back",
-				"Do not restart until " + parked + " and its log have been moved back to " + dbPath + ";",
-				"default admin login",
-			} {
-				if !strings.Contains(err.Error(), want) {
-					t.Errorf("it does not say %q:\n%v", want, err)
-				}
-			}
-
-			for _, part := range []string{"", "-wal", "-shm"} {
-				if err := os.Rename(parked+part, dbPath+part); err != nil && !(part == "-shm" && errors.Is(err, fs.ErrNotExist)) {
-					t.Fatalf("what is said cannot be done: %v", err)
-				}
-			}
-			again, err := store.Open(dbPath)
-			if err != nil {
-				t.Fatal(err)
-			}
-			holds(t, again, dbPath, []string{"f1", "late"})
-		})
 	}
 }
 

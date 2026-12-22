@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 
@@ -243,11 +244,14 @@ func TestAPathOutsideTheDataFolder(t *testing.T) {
 // TestALogWithoutItsDataFile is GRD-R5: the log SQLite keeps beside a data file
 // can hold messages that are nowhere else, and its owner may have moved the file
 // and left the log. One with something in it is refused, named together with the
-// file it belongs to; opening a new file under that name would lose it.
+// file it belongs to; opening a new file under that name would lose it. So is a
+// journal, which is what makes a file whole again that was being written.
 func TestALogWithoutItsDataFile(t *testing.T) {
 	const (
 		oldLog, newLog, thirdLog = oldFile + "-wal", newFile + "-wal", thirdFile + "-wal"
 		oldShm, newShm           = oldFile + "-shm", newFile + "-shm"
+		oldJournal, newJournal   = oldFile + "-journal", newFile + "-journal"
+		thirdJournal             = thirdFile + "-journal"
 	)
 	for _, tc := range []struct {
 		name  string
@@ -270,6 +274,20 @@ func TestALogWithoutItsDataFile(t *testing.T) {
 		// as missing here as it does beside a parked copy.
 		{"the old log beside an old file with nothing in it", []string{oldLog}, []string{oldFile}, "", refuse(oldLog, oldFile)},
 		{"the new log beside a new file with nothing in it", []string{newLog}, []string{newFile}, "", refuse(newLog, newFile)},
+
+		{"the old journal alone", []string{oldJournal}, nil, "", refuse(oldJournal, oldFile)},
+		{"the new journal alone", []string{newJournal}, nil, "", refuse(newJournal, newFile)},
+		{"the old journal beside a new file", []string{oldJournal, newFile}, nil, "", refuse(oldJournal, oldFile)},
+		{"the new journal beside an old file", []string{newJournal, oldFile}, nil, "", refuse(newJournal, newFile)},
+		{"the old journal and the new log", []string{oldJournal, newLog}, nil, "", refuse(oldJournal, oldFile, newLog, newFile)},
+		{"the old journal and the parked old copy", []string{oldJournal, oldParked}, nil, "", refuse(oldJournal, oldParked)},
+		{"the new journal and the parked new copy", []string{newJournal, newParked}, nil, "", refuse(newJournal, newParked)},
+		{"the old file with its journal is used", []string{oldFile, oldJournal}, nil, "", use(oldFile)},
+		{"the new file with its journal is used", []string{newFile, newJournal}, nil, "", use(newFile)},
+		{"an empty old journal does not count", nil, []string{oldJournal}, "", use(newFile)},
+		{"an empty new journal beside an old file does not count", []string{oldFile}, []string{newJournal}, "", use(oldFile)},
+		{"set to a third file, its own journal", []string{thirdJournal}, nil, thirdFile, refuse(thirdJournal, thirdFile)},
+		{"set to a third file, the journals of both names", []string{oldJournal, newJournal}, nil, thirdFile, use(thirdFile)},
 
 		{"the old file with its log is used", []string{oldFile, oldLog, oldShm}, nil, "", use(oldFile)},
 		{"the new file with its log is used", []string{newFile, newLog, newShm}, nil, "", use(newFile)},
@@ -302,8 +320,10 @@ func TestALogWithoutItsDataFile(t *testing.T) {
 				t.Setenv("DB_PATH", filepath.Join(dir, tc.set))
 			}
 			message := tc.want.check(t, dir)
-			if len(tc.want.names) > 0 && !strings.Contains(message, "or move the log to another folder") {
-				t.Errorf("a person who does not need the log is not told what to do: %q", message)
+			// With the parked copy there, whoever leaves out the log loses messages.
+			parked := slices.ContainsFunc(tc.want.names, func(name string) bool { return strings.HasSuffix(name, ".rollback") })
+			if len(tc.want.names) > 0 && parked == strings.Contains(message, " to another folder") {
+				t.Errorf("only a person who does not need it, and has no parked copy, is to move it to another folder: %q", message)
 			}
 		})
 	}

@@ -1,5 +1,6 @@
 // Package dirstate writes down what a folder holds, so a test can say that
-// nothing in it changed.
+// nothing in it changed. It also makes the folder a killed write leaves, and does
+// with a folder what a message to its owner says.
 //
 // It exists only for tests, like internal/astcheck: nothing outside a _test.go
 // file imports it, so it is never linked into the binary.

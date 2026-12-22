@@ -52,6 +52,21 @@ Tried on a throwaway fix: all green on macOS and Linux, `T6-docker.sh` too, and 
 - `ParkedCopies` names the logs too. An empty parked log, or a parked `-shm`, does not count in the lookup. A next restore stops while either is left.
 - The program's test for another disk runs on Linux (`/dev/shm`) and is skipped elsewhere.
 
+## For the third fix round (the fourth file, and messages followed to the word)
+
+| What | Where |
+|---|---|
+| `-journal` | `journal_test.go` and `killed_test.go` in `internal/backup`; `TestALogWithoutItsDataFile`, `TestAParkedLog` (config). `dirstate.HalfWritten` leaves a real one |
+| every message followed | `advice_test.go` (config), `TestARestoreThatCannotBeUndoneSaysWhatToDo`, `TestARestoreKilledAfterAnyStep`, `TestALeftoverStopsTheNextRestore`, `TestALogThatIsStillAside` (the program) |
+| `..` after a folder that is not there | `TestCleanIsTheSameFile`, `TestEverySpellingOfAPath` |
+| old snapshots | `TestOldSnapshotsAreRemoved`, and one each for the command and the page |
+
+- **The words a message may use to say what to do** are at the top of `internal/dirstate/advice.go`: whole names, never "it" or "both", one sentence for each way.
+- **A log still aside beside its file:** no kill leaves that, but an owner does who deletes `FILE.rollback` after the start's warning and not its log. So the refusal asks: "If you moved FILE.rollback back to FILE, move FILE.rollback-wal to FILE-wal. If not, move FILE.rollback-wal to another folder." With a log beside FILE already, only the second.
+- **Whose log is beside the empty place:** the parked file's, unless that has its own log aside too, or it is a journal beside an empty file. Then it goes to another folder.
+- A file with nothing in it and a journal, and nothing parked, is a new install that was stopped while it was made. It starts.
+- Undoing removes the restored file's journal before the file. Killed between the two, a start opens a file with half a write in it, and warns of the parked one. Only somebody who takes the restored file out of WAL mode gets there.
+
 ## Decisions, all settled by the lead
 
 1. An old file with only a parked new copy (E2 says use, E6 says refuse), and both parked copies alone: refused, both named.

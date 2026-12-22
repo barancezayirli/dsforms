@@ -72,6 +72,11 @@ func TestEverySpellingOfAPath(t *testing.T) {
 		{set: "DIR/sub/../x.db"},
 		// The link is followed first: what is above its target, not above it.
 		{set: "DIR/link/../x.db", file: "other/x.db"},
+		// What is above a folder that is not there is found all the same.
+		{set: "DIR/gone/../x.db"},
+		{set: "DIR/gone/deeper/../../x.db"},
+		{set: "gone/../x.db"},
+		{set: "file:DIR/gone/../x.db"},
 		{set: "x.db"},
 		{set: "./x.db"},
 		{set: ".//x.db/"},
@@ -186,12 +191,14 @@ func TestEverySpellingOfAPath(t *testing.T) {
 				got, err := look(t, dir)
 				refused(t, got, err, file+".rollback")
 			})
-			t.Run("only its log is there", func(t *testing.T) {
-				dir := prepare(t)
-				put(t, dir, file+"-wal", "messages that are nowhere else")
-				got, err := look(t, dir)
-				refused(t, got, err, file+"-wal")
-			})
+			for _, part := range []string{"-wal", "-journal", ".rollback-wal", ".rollback-journal"} {
+				t.Run("only this is there: "+part, func(t *testing.T) {
+					dir := prepare(t)
+					put(t, dir, file+part, "messages that are nowhere else")
+					got, err := look(t, dir)
+					refused(t, got, err, file+part)
+				})
+			}
 		})
 	}
 }
@@ -240,6 +247,10 @@ func TestALinkInTheDataFilesPlace(t *testing.T) {
 			{"GRD-R5 its target has nothing in it", nil, []string{real}, use(link)},
 			{"GRD-R5 its target has nothing in it, and an empty log", nil, []string{real, realLog}, use(link)},
 			{"GRD-R5 its target is gone and left its log", []string{realLog}, nil, refuse(realLog, real)},
+			{"GRD-R5 its target is gone and left its journal", []string{real + "-journal"}, nil, refuse(real+"-journal", real)},
+			{"GRD-R5 its target is there with its journal", []string{real, real + "-journal"}, nil, use(link)},
+			{"GRD-AC10 its target is there, and only a journal is parked", []string{real, realParked + "-journal"}, nil, refuse(realParked + "-journal")},
+			{"GRD-AC10 its target is there, and only a log is parked", []string{real, realParked + "-wal"}, nil, refuse(realParked + "-wal")},
 			{"GRD-R5 its target has nothing in it, and a log", []string{realLog}, []string{real}, refuse(realLog, real)},
 			{"GRD-R5 its target has nothing in it, and a log is beside the link", []string{link + "-wal"}, []string{real}, refuse(link + "-wal")},
 			{"GRD-AC10 its target is gone and left a parked copy", []string{realParked}, nil, refuse(realParked)},
@@ -340,7 +351,7 @@ func TestFoundBothSaysWhichIsWhich(t *testing.T) {
 // these between any two looks. Whatever is seen, it is never taken for an install
 // with no data. Every order is tried, so none is left to luck.
 func TestARestoreWhileItLooks(t *testing.T) {
-	const most = 12 // looks; a step after the last one is a restore that came later
+	const most = 24 // looks; a step after the last one is a restore that came later
 	real := lstat
 	defer func() { lstat = real }()
 
@@ -405,38 +416,43 @@ func TestARestoreWhileItLooks(t *testing.T) {
 }
 
 // TestAParkedLog is GRD-AC10: a restore sets the log aside with its file, and it can
-// hold messages that are nowhere else. So it is never passed over, whatever else is
-// there, and both are named where both go back.
+// hold messages that are nowhere else. So it is never passed over, and both are
+// named where both go back. A journal is the same: without it the file is not
+// whole. TestDoingWhatARefusalSaysBringsEverythingBack does what each says.
 func TestAParkedLog(t *testing.T) {
-	const log = ".rollback-wal"
 	for _, chosen := range []struct {
-		how, file string
-		set       bool
+		how, file, log string
+		set            bool
 	}{
-		{"the old name, no path set", oldFile, false},
-		{"the new name, no path set", newFile, false},
-		{"a path that is set", thirdFile, true},
+		{"the old name, no path set", oldFile, ".rollback-wal", false},
+		{"the new name, no path set", newFile, ".rollback-wal", false},
+		{"a path that is set", thirdFile, ".rollback-wal", true},
+		{"a journal of the old name, no path set", oldFile, ".rollback-journal", false},
+		{"a journal of the new name, no path set", newFile, ".rollback-journal", false},
+		{"a journal, and a path that is set", thirdFile, ".rollback-journal", true},
 	} {
-		file := chosen.file
+		file, log := chosen.file, chosen.log
 		other := map[string]string{oldFile: newFile, newFile: oldFile, thirdFile: oldFile}[file]
 		for _, tc := range []struct {
 			name  string
 			files []string // with something in them
 			empty []string // with nothing in them
 			want  outcome
-			both  bool
 		}{
-			{"with its file", []string{file + ".rollback", file + log}, nil, refuse(file+".rollback", file+log), true},
-			{"with its file and an empty one in the data file's place", []string{file + ".rollback", file + log}, []string{file}, refuse(file+".rollback", file+log), true},
-			{"with its file and shared memory", []string{file + ".rollback", file + log, file + ".rollback-shm"}, nil, refuse(file+".rollback", file+log), true},
-			{"an empty one with its file", []string{file + ".rollback"}, []string{file + log}, refuse(file + ".rollback"), false},
-			{"alone", []string{file + log}, nil, refuse(file + log), false},
-			{"alone, and an empty file in the data file's place", []string{file + log}, []string{file}, refuse(file + log), false},
-			{"alone beside a file of another name", []string{file + log, other}, nil, refuse(file + log), false},
-			{"an empty one alone", nil, []string{file + log}, use(file), false},
-			{"shared memory alone", []string{file + ".rollback-shm"}, nil, use(file), false},
-			{"beside the data file", []string{file, file + log}, nil, use(file), false},
-			{"beside the data file, with its file", []string{file, file + ".rollback", file + log}, nil, use(file), false},
+			{"with its file", []string{file + ".rollback", file + log}, nil, refuse(file+".rollback", file+log)},
+			{"with its file and an empty one in the data file's place", []string{file + ".rollback", file + log}, []string{file}, refuse(file+".rollback", file+log)},
+			{"with its file and shared memory", []string{file + ".rollback", file + log, file + ".rollback-shm"}, nil, refuse(file+".rollback", file+log)},
+			{"an empty one with its file", []string{file + ".rollback"}, []string{file + log}, refuse(file + ".rollback")},
+			{"alone", []string{file + log}, nil, refuse(file + log)},
+			{"alone, and an empty file in the data file's place", []string{file + log}, []string{file}, refuse(file + log)},
+			{"alone beside a file of another name", []string{file + log, other}, nil, refuse(file + log)},
+			{"an empty one alone", nil, []string{file + log}, use(file)},
+			{"shared memory alone", []string{file + ".rollback-shm"}, nil, use(file)},
+			// Its file was moved back, and this was not.
+			{"beside the data file", []string{file, file + log}, nil, refuse(file + log)},
+			{"beside the data file that has a log", []string{file, file + "-wal", file + log}, nil, refuse(file + log)},
+			{"an empty one beside the data file", []string{file}, []string{file + log}, use(file)},
+			{"beside the data file, with its file", []string{file, file + ".rollback", file + log}, nil, use(file)},
 		} {
 			if file == oldFile && tc.want.use != "" && !slices.Contains(tc.files, file) {
 				tc.want = use(newFile) // nothing of an old install is there
@@ -450,12 +466,11 @@ func TestAParkedLog(t *testing.T) {
 				if chosen.set {
 					t.Setenv("DB_PATH", filepath.Join(dir, file))
 				}
-				if said := tc.want.check(t, dir); tc.both && !strings.Contains(said, "both") {
-					t.Errorf("it does not say that both go back: %q", said)
-				}
+				tc.want.check(t, dir)
 			})
 		}
 	}
+	const log = ".rollback-wal"
 	t.Run("GRD-AC10 beside what a link leads to", func(t *testing.T) {
 		dir := dataFolder(t)
 		if err := os.Mkdir(filepath.Join(dir, "away"), 0o700); err != nil {

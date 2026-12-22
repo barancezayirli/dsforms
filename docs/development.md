@@ -33,7 +33,7 @@ formward/
 │   ├── ratelimit/             # Token bucket + login guard
 │   ├── backup/                # Export (VACUUM INTO) + import (atomic swap)
 │   ├── astcheck/              # Shared harness for the structural guards
-│   ├── dirstate/              # What a folder holds, for tests
+│   ├── dirstate/              # What a folder holds and what a message says to do with it, for tests
 │   ├── oldname/               # The search for the old name, and what keeps it
 │   └── handler/               # HTTP handlers
 ├── templates/                 # Go html/template

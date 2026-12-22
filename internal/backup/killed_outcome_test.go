@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -16,9 +15,6 @@ import (
 	"github.com/barancezayirli/formward/internal/dirstate"
 	"github.com/barancezayirli/formward/internal/store"
 )
-
-// parkedName is a name with what a restore adds to one it sets aside.
-var parkedName = regexp.MustCompile(`\S+\.rollback(?:-wal)?\b`)
 
 // TestARestoreKilledAfterAnyStep is GRD-AC10: whatever a restore leaves that is
 // killed after any one of its steps, the start and every command refuse, or open
@@ -35,58 +31,28 @@ func TestARestoreKilledAfterAnyStep(t *testing.T) {
 		t.Setenv("DB_PATH", path)
 		return path
 	}
-	// moveBack gives each of these files the name it had.
-	moveBack := func(t *testing.T, names []string) {
-		t.Helper()
-		if len(names) == 0 {
-			t.Fatal("no parked file is named, so a person cannot get the messages back")
-		}
-		for _, name := range names {
-			to := filepath.Join(filepath.Dir(name), strings.Replace(filepath.Base(name), backup.RollbackSuffix, "", 1))
-			if _, err := os.Lstat(to); !os.IsNotExist(err) {
-				t.Fatalf("%s is to be moved back over %s, which is there", name, to)
-			}
-			if err := os.Rename(name, to); err != nil {
-				t.Fatal(err)
-			}
-		}
-	}
-	opened := func(t *testing.T) []string {
+	// opened gives what the app then has.
+	opened := func(t *testing.T) (ids []string, torn bool) {
 		t.Helper()
 		file, err := config.ResolveDBPath()
 		if err != nil || file.New {
 			t.Fatalf("got %+v, %v; want the data file", file, err)
 		}
-		s, err := store.Open(file.Path)
-		if err != nil {
-			t.Fatal(err)
-		}
-		defer s.Close()
-		var state string
-		if err := s.DB().QueryRow("PRAGMA integrity_check").Scan(&state); err != nil || state != "ok" {
-			t.Fatalf("the file is not whole: %q, %v", state, err)
-		}
-		rows, err := s.DB().Query("SELECT id FROM forms UNION ALL SELECT id FROM submissions ORDER BY id")
-		if err != nil {
-			t.Fatal(err)
-		}
-		defer rows.Close()
-		var ids []string
-		for rows.Next() {
-			var id string
-			if err := rows.Scan(&id); err != nil {
-				t.Fatal(err)
-			}
-			ids = append(ids, id)
-		}
-		if err := rows.Err(); err != nil {
-			t.Fatal(err)
-		}
-		return ids
+		return contents(t, file.Path)
 	}
 
-	for _, end := range []string{backup.Works, backup.CannotBeMoved, backup.CannotBeOpen} {
-		stops := backup.StopsOf(t, end)
+	for _, run := range []struct {
+		end      string
+		journals bool
+	}{
+		{backup.Works, false}, {backup.CannotBeMoved, false}, {backup.CannotBeOpen, false},
+		{backup.Works, true}, {backup.CannotBeMoved, true}, {backup.CannotBeOpen, true},
+	} {
+		end := run.end
+		if run.journals {
+			end += ", with journals"
+		}
+		stops := backup.StopsOf(t, run.end, run.journals)
 		if len(stops) < 2 {
 			t.Fatalf("%s: found only %d steps, so this looks in the wrong place", end, len(stops))
 		}
@@ -111,52 +77,125 @@ func TestARestoreKilledAfterAnyStep(t *testing.T) {
 					if after := dirstate.Of(t, filepath.Dir(path)); after != before {
 						t.Errorf("a command changed the folder")
 					}
-					names := slices.Compact(slices.Sorted(slices.Values(parkedName.FindAllString(refusal.Error(), -1))))
-					if len(names) > 1 && !strings.Contains(refusal.Error(), "both") {
-						t.Errorf("the refusal does not say that both go back: %q", refusal)
+					dirstate.NamesWhatIsThere(t, refusal.Error())
+					if ways := dirstate.Advised(t, refusal.Error(), false); len(ways) != 1 {
+						t.Errorf("it gives %d ways, want one: it knows whose each file is", len(ways))
+					} else {
+						ways[0].Do(t, nil)
 					}
-					moveBack(t, names)
-					if got := opened(t); !slices.Equal(got, backup.Had) {
-						t.Errorf("after doing what is said it holds %q, want %q. It said:\n%s", got, backup.Had, refusal)
+					if got, torn := opened(t); torn || !slices.Equal(got, backup.Had) {
+						t.Errorf("after doing what is said it holds %q, torn %v, want %q. It said:\n%s", got, torn, backup.Had, refusal)
 					}
 					return
 				}
 
+				// A log or a journal is never left aside without its file: whoever is
+				// told to move it back would give it to the restored one.
+				for _, part := range []string{"-wal", "-journal"} {
+					info, err := os.Lstat(path + backup.RollbackSuffix + part)
+					if _, none := os.Lstat(path + backup.RollbackSuffix); err == nil && info.Size() > 0 && none != nil {
+						t.Errorf("GRD-AC10 %s%s is left without its file", backup.RollbackSuffix, part)
+					}
+				}
 				parked := file.ParkedCopies()
-				got := opened(t)
-				if slices.Equal(got, backup.Had) {
+				got, torn := opened(t)
+				if !torn && slices.Equal(got, backup.Had) {
 					return
 				}
-				// What the failed opening wrote may be there too.
-				if restored := slices.DeleteFunc(slices.Clone(got), func(id string) bool { return id == "half" }); !slices.Equal(restored, backup.InBackup) {
-					t.Fatalf("it holds %q, want all the install had or what was restored", got)
+				// What the failed opening wrote may be there too. Where that was
+				// stopped in the middle of a write, the undoing takes its journal
+				// away before the file: this once the start opens a file with half
+				// a write in it, and it must warn of the one that is whole.
+				taken := run.journals && run.end == backup.CannotBeOpen && stop.Step == "without "+filepath.Base(path)+"-journal"
+				if restored := slices.DeleteFunc(slices.Clone(got), func(id string) bool { return id == "half" }); !taken && (torn || !slices.Equal(restored, backup.InBackup)) {
+					t.Fatalf("it holds %q, torn %v, want all the install had or what was restored", got, torn)
 				}
 				if stop.Finished {
-					// Only what nobody needs is left, and never a log without its file.
-					left, err := filepath.Glob(path + backup.RollbackSuffix + "-wal")
-					if err != nil {
-						t.Fatal(err)
-					}
-					if _, err := os.Lstat(path + backup.RollbackSuffix); len(left) != 0 && err != nil {
-						t.Errorf("the parked log is left without its file: %v", err)
-					}
-					return
+					return // what is left aside nobody needs
 				}
 				// What the start warns of is what brings everything back.
 				path = aside(t, stop)
-				for _, part := range []string{"", "-wal", "-shm"} {
+				for _, part := range []string{"", "-wal", "-shm", "-journal"} {
 					if err := os.Remove(path + part); err != nil && !os.IsNotExist(err) {
 						t.Fatal(err)
 					}
 				}
-				for i, name := range parked {
-					parked[i] = filepath.Join(filepath.Dir(path), filepath.Base(name))
+				for _, name := range parked {
+					from := filepath.Join(filepath.Dir(path), filepath.Base(name))
+					if err := os.Rename(from, strings.Replace(from, backup.RollbackSuffix, "", 1)); err != nil {
+						t.Fatal(err)
+					}
 				}
-				moveBack(t, parked)
-				if got := opened(t); !slices.Equal(got, backup.Had) {
-					t.Errorf("with the copies the start warns of moved back it holds %q, want %q", got, backup.Had)
+				if got, torn := opened(t); torn || !slices.Equal(got, backup.Had) {
+					t.Errorf("with the copies the start warns of moved back it holds %q, torn %v, want %q", got, torn, backup.Had)
 				}
 			})
 		}
 	}
+}
+
+// TestARestoreThatCannotBeUndoneSaysWhatToDo is GRD-AC10. There are two roads to
+// every message: to do what the restore said, and to start again, which it says is
+// safe, and do what that says.
+func TestARestoreThatCannotBeUndoneSaysWhatToDo(t *testing.T) {
+	for _, stays := range backup.Stays {
+		t.Run(fmt.Sprintf("GRD-AC10 this stays: %q", stays), func(t *testing.T) {
+			dbPath, said := backup.Stranded(t, stays)
+			dirstate.NamesWhatIsThere(t, said)
+			if !strings.Contains(said, "restart is safe") || strings.Contains(said, "not restart") || strings.Contains(said, "before restarting") {
+				t.Errorf("it does not say that a restart is safe:\n%s", said)
+			}
+			if strings.Contains(said, "default admin") {
+				t.Errorf("it still warns of an empty install, which no start makes:\n%s", said)
+			}
+
+			asItWas := t.TempDir()
+			if err := os.CopyFS(asItWas, os.DirFS(filepath.Dir(dbPath))); err != nil {
+				t.Fatal(err)
+			}
+			had := func(road string) {
+				t.Helper()
+				file, err := config.ResolveDBPath()
+				if err != nil {
+					t.Fatalf("%s: %v", road, err)
+				}
+				if got, torn := contents(t, file.Path); torn || !slices.Equal(got, backup.Had) {
+					t.Errorf("%s: it holds %q, torn %v, want %q. It said:\n%s", road, got, torn, backup.Had, said)
+				}
+			}
+			t.Setenv("DB_PATH", dbPath)
+			dirstate.Advised(t, said, false)[0].Do(t, nil)
+			had("doing what the restore says")
+
+			again := filepath.Join(asItWas, filepath.Base(dbPath))
+			t.Setenv("DB_PATH", again)
+			file, refusal := config.ResolveDBPath()
+			if refusal == nil { // the restored file is in use, and the other is named
+				if !slices.Contains(file.ParkedCopies(), again+backup.RollbackSuffix) {
+					t.Errorf("the start warns only of %q", file.ParkedCopies())
+				}
+				return
+			}
+			dirstate.Advised(t, refusal.Error(), false)[0].Do(t, nil)
+			had("starting again and doing what that says")
+		})
+	}
+}
+
+// contents lists what is in a data file, unless that is torn: not whole.
+func contents(t *testing.T, path string) (ids []string, torn bool) {
+	t.Helper()
+	s, err := store.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	var state, all string
+	if err := s.DB().QueryRow("PRAGMA integrity_check").Scan(&state); err != nil || state != "ok" {
+		return nil, true
+	}
+	if err := s.DB().QueryRow("SELECT coalesce(group_concat(id, ' '), '') FROM (SELECT id FROM forms UNION ALL SELECT id FROM submissions ORDER BY id)").Scan(&all); err != nil {
+		t.Fatal(err)
+	}
+	return strings.Fields(all), false
 }

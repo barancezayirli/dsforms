@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -81,6 +82,33 @@ func TestBackupPage(t *testing.T) {
 	w := doBackupRequest(t, s, r, "GET", "/admin/backups", nil, "")
 	if w.Code != http.StatusOK {
 		t.Errorf("status = %d, want 200", w.Code)
+	}
+}
+
+// TestADownloadRemovesOldSnapshots: a download that was cut off with the server left
+// every message in the temporary folder. The next one removes it.
+func TestADownloadRemovesOldSnapshots(t *testing.T) {
+	temp := t.TempDir()
+	t.Setenv("TMPDIR", temp)
+	s, r, _, _ := setupBackup(t)
+	for name, age := range map[string]time.Duration{"formward-backup-111": 25 * time.Hour, "formward-backup-222": time.Hour} {
+		folder := filepath.Join(temp, name)
+		if err := os.Mkdir(folder, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(folder, "snapshot.db"), []byte("every message"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		when := time.Now().Add(-age)
+		if err := os.Chtimes(folder, when, when); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if w := doBackupRequest(t, s, r, "GET", "/admin/backups/export", nil, ""); w.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200", w.Code)
+	}
+	if left, err := filepath.Glob(filepath.Join(temp, "formward-backup-*")); err != nil || len(left) != 1 || filepath.Base(left[0]) != "formward-backup-222" {
+		t.Errorf("after the download %q is left, %v; want only the young one, which may still be sent", left, err)
 	}
 }
 
@@ -247,10 +275,11 @@ func TestBackupImportTellsTheOperatorWhichOutcomeHappened(t *testing.T) {
 			want:        "Restore failed. Your existing database is unchanged and still in use.",
 		},
 		{
-			name:        "an unrecoverable failure asks for a restart",
+			name:        "an unrecoverable failure asks for a restart, and says that it is safe",
 			upload:      "valid",
 			failReopens: 2,
-			want:        "Restore failed and the database could not be reopened. The service needs to be restarted.",
+			want: "Restore failed and the database could not be reopened. Restart the service. " +
+				"A restart is safe: if something is missing, it stops and says what to do.",
 		},
 	}
 

@@ -666,6 +666,31 @@ func TestABackupRemovesOldUnfinishedOnes(t *testing.T) {
 	}
 }
 
+// TestABackupRemovesOldSnapshots: the command's snapshot is made in the temporary
+// folder, and one that was killed left it there, with every message in it.
+func TestABackupRemovesOldSnapshots(t *testing.T) {
+	newInstall(t)
+	temp := ownTemp(t)
+	t.Setenv("BACKUP_LOCAL_DIR", t.TempDir())
+	for name, age := range map[string]time.Duration{"formward-backup-111": 25 * time.Hour, "formward-backup-222": 23 * time.Hour} {
+		folder := filepath.Join(temp, name)
+		if err := os.Mkdir(folder, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(folder, "snapshot.db"), []byte("every message"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		when := time.Now().Add(-age)
+		if err := os.Chtimes(folder, when, when); err != nil {
+			t.Fatal(err)
+		}
+	}
+	works(t, "backup", "create")
+	if left := namesIn(t, temp); !slices.Equal(left, []string{"formward-backup-222"}) {
+		t.Errorf("the temporary folder holds %q, want only the young one, which may still be written", left)
+	}
+}
+
 // TestABackupGoesOnBesideUnfinishedOnesItCannotRemove is GRD-AC11: a folder that
 // cannot be read, and files that cannot be removed. It says which, and the backup
 // is made all the same.

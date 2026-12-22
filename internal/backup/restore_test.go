@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/barancezayirli/formward/internal/dirstate"
 	"github.com/barancezayirli/formward/internal/store"
 	_ "modernc.org/sqlite"
 )
@@ -345,7 +346,8 @@ func TestImportReportsUnavailableWhenTheDatabaseIsGone(t *testing.T) {
 
 // TestImportReportsUnavailableWhenRollbackAlsoFails pins the one genuinely
 // unrecoverable state, so it is reported as itself rather than inferred from a
-// generic failure. It is the only outcome where the operator must restart.
+// generic failure. It is the only outcome where the operator must restart, and is
+// told that they can.
 func TestImportReportsUnavailableWhenRollbackAlsoFails(t *testing.T) {
 	t.Parallel()
 	live, dbPath, uploadPath := restoreFixture(t)
@@ -358,6 +360,9 @@ func TestImportReportsUnavailableWhenRollbackAlsoFails(t *testing.T) {
 	if errors.Is(err, ErrRolledBack) {
 		t.Error("ErrUnavailable must not also satisfy ErrRolledBack — they call for " +
 			"opposite operator responses")
+	}
+	if !strings.Contains(err.Error(), "restart is safe") {
+		t.Errorf("GRD-AC10 it does not say that a restart is safe: %v", err)
 	}
 }
 
@@ -463,15 +468,12 @@ func TestImportRefusesWhenTheWALCannotBeFullyFlushed(t *testing.T) {
 	}
 }
 
-// TestImportSaysWhereTheDatabaseIsWhenItCannotBePutBack covers the worst state
-// the function can reach, and the message is the point of the test.
-//
-// The replacement failed, and the previous database could not be renamed back.
-// Telling the operator only "restart the service" is actively harmful here:
-// starting with no database at dbPath makes store.New create an empty one and
-// re-seed the default admin login, on a public URL, while their real data sits
-// under a suffix nothing else in the codebase mentions.
-func TestImportSaysWhereTheDatabaseIsWhenItCannotBePutBack(t *testing.T) {
+// TestImportSaysSoWhenThePreviousDatabaseIsNowhere: the replacement failed, and
+// what was set aside is gone by then, so there is nothing to put back. The message
+// says that no database is there, and sends nobody to a file that is not there
+// either. What it says when the files are there is in
+// TestARestoreThatCannotBeUndoneSaysWhatToDo.
+func TestImportSaysSoWhenThePreviousDatabaseIsNowhere(t *testing.T) {
 	t.Parallel()
 	live, dbPath, uploadPath := restoreFixture(t)
 	s := &sabotagingStore{inner: live, parkPath: dbPath + rollbackSuffix}
@@ -484,12 +486,10 @@ func TestImportSaysWhereTheDatabaseIsWhenItCannotBePutBack(t *testing.T) {
 		t.Fatal("nothing was rolled back; reporting this as a rollback tells the " +
 			"operator their database is still in use when it is not")
 	}
-	for _, want := range []string{rollbackSuffix, "default admin"} {
-		if !strings.Contains(err.Error(), want) {
-			t.Errorf("the error does not mention %q, so the operator is not told where "+
-				"their database is or why restarting is dangerous:\n  %v", want, err)
-		}
+	if !strings.Contains(err.Error(), "no database at "+dbPath) {
+		t.Errorf("it does not say that there is no database at %s:\n%v", dbPath, err)
 	}
+	dirstate.NamesWhatIsThere(t, err.Error())
 }
 
 // TestImportDoesNotRaceWithReaders is the regression test for a data race this

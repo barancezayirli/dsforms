@@ -180,6 +180,16 @@ func TestCleanIsTheSameFile(t *testing.T) {
 		{"DIR/sub/../x.db", "DIR/x.db"},
 		{"DIR/sub/../sub/./../x.db", "DIR/x.db"},
 		{"DIR/link/../x.db", "DIR/other/x.db"},
+		// A folder that is not there has no link in it, so ".." only takes it away.
+		{"DIR/gone/../x.db", "DIR/x.db"},
+		{"DIR/gone/deeper/../../x.db", "DIR/x.db"},
+		{"DIR/gone/../sub/../x.db", "DIR/x.db"},
+		{"DIR/gone/../link/../x.db", "DIR/other/x.db"},
+		{"DIR/sub/gone/../../x.db", "DIR/x.db"},
+		{"DIR/link/gone/../../x.db", "DIR/other/x.db"},
+		{"DIR/nowhere/../x.db", "DIR/other/x.db"}, // a link to a folder that is not there
+		{"gone/../x.db", "x.db"},
+		{"gone/../../in/x.db", "../in/x.db"},
 		{"DIR/link/x.db", "DIR/link/x.db"}, // a link that is not left is no reason to change the name
 		{"DIR/link/../../x.db", "DIR/x.db"},
 		{"DIR/sub/up/../x.db", "TOP/x.db"},
@@ -203,7 +213,7 @@ func TestCleanIsTheSameFile(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			for link, to := range map[string]string{"link": "other/deep", "up": "..", "sub/up": "../.."} {
+			for link, to := range map[string]string{"link": "other/deep", "up": "..", "sub/up": "../..", "nowhere": "other/gone"} {
 				if err := os.Symlink(to, filepath.Join(dir, link)); err != nil {
 					t.Fatal(err)
 				}
@@ -226,10 +236,4 @@ func TestCleanIsTheSameFile(t *testing.T) {
 			}
 		})
 	}
-	t.Run("GRD-R5 what is above a folder that is not there", func(t *testing.T) {
-		dir := folder(t, above)
-		if got, err := Clean(dir + "/gone/../x.db"); !os.IsNotExist(err) {
-			t.Errorf("got %q, %v; want that the folder is not there", got, err)
-		}
-	})
 }

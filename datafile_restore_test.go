@@ -18,6 +18,7 @@ import (
 	"testing"
 
 	"github.com/barancezayirli/formward/internal/astcheck"
+	"github.com/barancezayirli/formward/internal/dirstate"
 )
 
 // A restore puts another file in the data file's place while the server and the
@@ -186,8 +187,8 @@ func TestAStartWarnsOfAParkedCopy(t *testing.T) {
 		{"the new name", "", []string{newData, newParked}, []string{"data/" + newParked}},
 		{"a path that is set", "data/elsewhere.db", []string{"elsewhere.db", "elsewhere.db.rollback"}, []string{"data/elsewhere.db.rollback"}},
 		{"an address", "file:data/elsewhere.db", []string{"elsewhere.db", "elsewhere.db.rollback"}, []string{"data/elsewhere.db.rollback"}},
-		{"its log alone", "", []string{oldData, oldParked + "-wal"}, []string{"data/" + oldParked + "-wal"}},
 		{"with its log", "", []string{oldData, oldParked, oldParked + "-wal"}, []string{"data/" + oldParked, "data/" + oldParked + "-wal"}},
+		{"with its journal", "", []string{oldData, oldParked, oldParked + "-journal"}, []string{"data/" + oldParked, "data/" + oldParked + "-journal"}},
 		{"beside a link", "", []string{oldData, oldParked}, []string{"data/" + oldParked}},
 		{"beside what a link leads to", "", []string{oldData, "../real.db.rollback"}, []string{"real.db.rollback"}},
 		{"no parked copy", "", []string{oldData}, nil},
@@ -198,7 +199,7 @@ func TestAStartWarnsOfAParkedCopy(t *testing.T) {
 			p.db = tc.set
 			for _, name := range tc.files {
 				switch {
-				case strings.HasSuffix(name, "-wal"):
+				case strings.HasSuffix(name, "-wal"), strings.HasSuffix(name, "-journal"):
 					if err := os.WriteFile(p.data(name), []byte("a log"), 0o600); err != nil {
 						t.Fatal(err)
 					}
@@ -231,11 +232,63 @@ func TestAStartWarnsOfAParkedCopy(t *testing.T) {
 				}
 			}
 			stay := slices.DeleteFunc(slices.Clone(tc.files), func(name string) bool {
-				file, isLog := strings.CutSuffix(name, "-wal")
+				file, isLog := strings.CutSuffix(name, "-wal")                                    // a journal stays by its own name
 				return strings.HasPrefix(name, "../") || isLog && slices.Contains(tc.files, file) // holds takes it with its file
 			})
 			p.holds(t, stay...)
 		})
+	}
+}
+
+// TestALogThatIsStillAside is GRD-AC10: the owner moved the data file back after an
+// interrupted restore, and not its log or journal. The server and every command
+// refuse, rather than show an app without the newest messages or open a file that
+// is not whole. Doing what they say brings everything.
+func TestALogThatIsStillAside(t *testing.T) {
+	t.Parallel()
+	built := forAnyFolder(t)
+	for part, messages := range map[string][]string{"-wal": {"from shop", "still in the log"}, "-journal": {"from shop"}} {
+		t.Run("GRD-AC10 "+part, func(t *testing.T) {
+			t.Parallel()
+			p := newProgram(t, built)
+			if part == "-wal" {
+				stoppedByForce(t, p.data(oldData), "shop")
+				if err := os.Remove(p.data(oldData + "-shm")); err != nil {
+					t.Fatal(err)
+				}
+			} else {
+				dataFile(t, p.data(oldData), "shop")
+				dirstate.HalfWritten(t, p.data(oldData))
+			}
+			if err := os.Rename(p.data(oldData+part), p.data(oldParked+part)); err != nil {
+				t.Fatal(err)
+			}
+
+			server := p.refuses(t)
+			for _, args := range everyCommand {
+				if said := p.refuses(t, args...); !strings.HasPrefix(said, "Error: ") || reason(t, said) != reason(t, server) {
+					t.Errorf("%q says %q, want \"Error: \" and what the server says:\n%s", args, said, server)
+				}
+			}
+			why := strings.ReplaceAll(reason(t, server), "data/", p.data()+"/")
+			dirstate.NamesWhatIsThere(t, why)
+			dirstate.Advised(t, why, true)[0].Do(t, nil)
+			signIn(t, p.start(t), "shop", passphrase).shows(t, "shop", messages...)
+			p.holds(t, oldData)
+		})
+	}
+}
+
+// TestTheGuideSaysARestartIsSafe is GRD-AC10: one advice everywhere. A start that
+// finds something missing stops, so nobody has to keep the service from starting.
+func TestTheGuideSaysARestartIsSafe(t *testing.T) {
+	t.Parallel()
+	guide := strings.Join(strings.Fields(contentOf(t, filepath.Join("docs", "operations.md"))), " ")
+	if !strings.Contains(guide, "restart is safe") || regexp.MustCompile(`(?i)\bnot (?:to )?restart`).MatchString(guide) {
+		t.Error("docs/operations.md does not say that a restart is safe, or still says not to restart")
+	}
+	if !strings.Contains(guide, "-journal") {
+		t.Error("docs/operations.md does not name the fourth file of a database, its -journal")
 	}
 }
 
