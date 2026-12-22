@@ -1,81 +1,63 @@
 {{template "base" .}}
 
-{{define "content"}}
-<div class="page-head">
-  <h4>Broadcast</h4>
-  <span class="muted" style="font-size:13px">{{.Waitlist.Name}}</span>
-  <div class="actions">
-    <a class="btn btn-secondary" href="/admin/waitlists/{{.Waitlist.ID}}">
-      <svg class="i" style="font-size:15px"><use href="#ph-caret-left"/></svg>Back
-    </a>
-  </div>
-</div>
-
-{{if .Error}}
-<div class="notice"><svg class="i"><use href="#ph-warning"/></svg><span>{{.Error}}</span></div>
+{{define "header-actions"}}
+<a class="btn btn-secondary" href="/admin/waitlists/{{.Waitlist.ID}}">
+  <svg class="i" aria-hidden="true"><use href="#ph-caret-left"/></svg>Back
+</a>
 {{end}}
 
-<div class="row" style="max-width:1000px">
+{{define "content"}}
+{{with .Error}}{{template "notice" (dict "Kind" "error" "Text" .)}}{{end}}
+
+{{template "page-head" (dict "Title" "Write to everyone" "Text" .Waitlist.Name)}}
+
+{{if .NoMail}}{{template "notice" (dict "Kind" "warning" "Text" "Email is not set up on this server, so nobody will get what you send here. Set SMTP_HOST to send it.")}}{{end}}
+
+<div class="row">
   <div class="col-main">
-    <form method="POST" action="/admin/waitlists/{{.Waitlist.ID}}/broadcast">
+    <form class="stack" method="POST" action="/admin/waitlists/{{.Waitlist.ID}}/broadcast">
+      <input type="hidden" name="people" value="{{.Counted}}">
       <div class="card">
-        <div class="card-head">
-          <svg class="i i-accent" style="font-size:16px"><use href="#ph-megaphone"/></svg>
-          <span class="card-title">New broadcast</span>
-        </div>
-        <p class="card-body" style="flex:none">
-          Restart-safe queue — the worker throttles between sends and retries
-          each recipient, so closing this page does not stop it.
-        </p>
-
-        <label class="field">
-          <span>Subject</span>
-          <input name="subject" value="{{.Subject}}" required autofocus>
-        </label>
-        <label class="field" style="margin-bottom:0">
-          <span>Body</span>
-          <textarea name="body" style="min-height:150px" required>{{.Body}}</textarea>
-          <span class="field-hint">Variables: <code>{{`{{email}}`}}</code> <code>{{`{{name}}`}}</code> <code>{{`{{position}}`}}</code></span>
-        </label>
-
-        <hr class="hr">
-        <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap">
-          <!-- Never render a count from a query that failed: this number also
-               goes into the confirmation dialog below, which tells the operator
-               the send cannot be recalled. -->
-          <span class="muted" style="font-size:12px">
-            {{if .RecipientCountKnown}}{{.EntryCount}} recipient{{if ne .EntryCount 1}}s{{end}}
-            {{else}}recipient count unavailable{{end}}
-          </span>
-          <div class="actions">
-            <button class="btn btn-primary" type="submit"
-                    data-confirm="Send this broadcast to {{if .RecipientCountKnown}}{{.EntryCount}}{{else}}all{{end}} recipients? It cannot be recalled.">
-              <svg class="i" style="font-size:15px"><use href="#ph-paper-plane-tilt"/></svg>Send broadcast
-            </button>
-          </div>
-        </div>
+        {{template "field" (dict "Name" "subject" "Label" "Subject" "Value" .Subject "Required" true "Autofocus" .SubjectFocus "Error" (.At "subject"))}}
+        {{template "field" (dict "Name" "body" "Label" "Text" "Type" "textarea" "Value" .Body "Required" true "Autofocus" (.First "body") "Hint" "You can use {{name}}, {{email}} and {{position}}." "Error" (.At "body"))}}
       </div>
+      <div class="cluster">
+        <!-- The number is in the button and in the question, and is never one
+             from a query that failed. The script names the subject in the
+             question. -->
+        <!-- Asked only when what it says will happen: with nobody on the list, or
+             (question.js) a subject or text of blanks, there is no question. -->
+        <button class="btn btn-primary" type="submit"
+                {{if not .Nobody}}data-confirm-title="Send to {{.Whom}}?" data-confirm-names="subject"
+                {{if .NoMail}}data-confirm="Email is not set up on this server, so nobody will get it."
+                data-confirm-named="&#x201c;&#x2068;{}&#x2069;&#x201d;: email is not set up on this server, so nobody will get it."
+                {{else}}data-confirm="It goes out now. You can't take it back."
+                data-confirm-named="&#x201c;&#x2068;{}&#x2069;&#x201d; goes out now. You can't take it back."{{end}}{{end}}>
+          <svg class="i" aria-hidden="true"><use href="#ph-paper-plane-tilt"/></svg>Send to {{.Whom}}
+        </button>
+        {{if not .RecipientCountKnown}}<span class="muted">The number of people is unknown.</span>{{end}}
+        {{if .Nobody}}<span class="muted">This waitlist has no signups yet.</span>{{end}}
+      </div>
+      <p class="muted">It goes on, also after a restart.</p>
     </form>
   </div>
 
   <div class="col-side">
     <div class="card">
-      <span class="card-title">Recent sends</span>
-      {{if .Broadcasts}}
-      <div style="display:flex;flex-direction:column;margin-top:4px">
-        {{range .Broadcasts}}
-        <a class="rule-b" style="display:flex;align-items:center;gap:8px;padding:9px 0"
-           href="/admin/waitlists/{{$.Waitlist.ID}}/broadcasts/{{.ID}}">
-          <div style="min-width:0;flex:1">
-            <div class="truncate" style="font-size:13px">{{.Subject}}</div>
-            <div class="dim" style="font-size:11px">{{.Sent}}/{{.Total}} · {{.CreatedAt.Format "Jan 2"}}</div>
-          </div>
-          <span class="tag tag-sm {{if .IsSending}}{{else}}{{end}}">{{.Status}}</span>
-        </a>
-        {{end}}
+      <span class="card-title">Sent before</span>
+      {{if .BroadcastsUnread}}
+      <p class="muted">What was sent before can't be read right now.</p>
+      {{else if not .Broadcasts}}
+      <p class="muted">Nothing sent yet.</p>
+      {{end}}
+      {{range .Broadcasts}}
+      <div class="split recent-row rule-b">
+        <div class="person-text">
+          <strong class="person-name" dir="auto">{{.Subject}}</strong>
+          <span class="step-how">{{.CreatedAt.Format "Jan 2"}}, {{if .Total}}{{.Sent}} of {{.Total}} sent{{if .IsSending}} · sending{{end}}{{if .Failed}} · {{.Failed}} failed{{end}}{{else}}everyone was removed from the waitlist{{end}}</span>
+        </div>
+        <a class="btn btn-quiet sm" href="/admin/waitlists/{{$.Waitlist.ID}}/broadcasts/{{.ID}}" aria-label="Open {{isolate .Subject}}">Open</a>
       </div>
-      {{else}}
-      <p class="dim" style="font-size:12px">Nothing sent yet.</p>
       {{end}}
     </div>
   </div>

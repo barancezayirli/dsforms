@@ -228,6 +228,15 @@ func readsItsOwnBody(path string) bool {
 		strings.HasPrefix(path, "/f/") || strings.HasPrefix(path, "/w/")
 }
 
+// emptiesBrowserCache has the browser drop what it kept of this site, so that
+// "Back" shows no private page after signing out.
+func emptiesBrowserCache(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Clear-Site-Data", `"cache"`)
+		next.ServeHTTP(w, r)
+	})
+}
+
 // newRouter builds the middleware stack, /healthz and the error pages.
 //
 // The error pages render from templates and fall back to plain text for any
@@ -805,7 +814,7 @@ func routes(d serverDeps) *chi.Mux {
 		OAuthEnabled: d.cfg.MCPOAuth,
 	}
 	restart := &handler.Restart{}
-	backupHandler := &handler.BackupHandler{Base: base, Store: d.store, Restart: restart}
+	backupHandler := &handler.BackupHandler{Base: base, Store: d.store, Counts: d.store, Restart: restart}
 
 	visitors := handler.VisitorPages{Templates: base.Templates, AssetVer: base.AssetVer}
 	submitHandler.Pages = visitors
@@ -818,7 +827,7 @@ func routes(d serverDeps) *chi.Mux {
 		waitlistSubmitHandler.Mailer = d.sendMailer
 	}
 
-	waitlistHandler := &handler.WaitlistHandler{Base: base, Store: d.store, Broadcaster: d.worker}
+	waitlistHandler := &handler.WaitlistHandler{Base: base, Store: d.store, Broadcaster: d.worker, Tries: broadcaster.Tries(d.cfg.BroadcastMaxAttempts), NoMail: d.sendMailer == nil}
 
 	// Daily quarantine digest. Opt-in via DIGEST_TO, and silently inert without
 	// SMTP — the only background timer this redesign adds.
@@ -874,10 +883,13 @@ func routes(d serverDeps) *chi.Mux {
 	r.With(readable).Post("/admin/login", authHandler.LoginSubmit)
 	r.Get("/success", adminHandler.Success)
 
+	// The header goes before the sign-in is looked at: signing out of a sign-in
+	// that has ended already leaves as little behind.
+	r.With(emptiesBrowserCache, auth.RequireAuth(d.store), readable).Post("/admin/logout", authHandler.Logout)
+
 	r.Group(func(r chi.Router) {
 		r.Use(auth.RequireAuth(d.store))
 		r.Use(readable)
-		r.Post("/admin/logout", authHandler.Logout)
 		r.Get("/admin", overviewHandler.Page)
 		r.Get("/admin/forms", adminHandler.Dashboard)
 		r.Get("/admin/forms/new", adminHandler.NewFormPage)

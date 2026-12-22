@@ -1,4 +1,5 @@
 import type { Locator, Page } from '@playwright/test';
+import { naming } from './support/naming.ts';
 import type { Seeded } from './support/seed.ts';
 import { signIn } from './support/signin.ts';
 import { expect, test } from './support/test.ts';
@@ -22,8 +23,8 @@ interface Asks {
   enter?: (page: Page) => Locator;
   says: string | RegExp;
   /** The heading over it. Most questions have none. */
-  title?: (d: Seeded) => string;
-  yes: string;
+  title?: (d: Seeded) => string | RegExp;
+  yes: string | RegExp;
   sends: (d: Seeded) => Sent;
 }
 
@@ -35,7 +36,7 @@ const all: Asks[] = [
     path: (d) => `/admin/forms/${d.form.id}`,
     button: (page) => page.getByRole('row').getByRole('button', { name: 'Delete submission' }),
     says: 'Delete this submission? This cannot be undone.',
-    yes: 'Delete submission from A visitor',
+    yes: naming('Delete submission from ', 'A visitor'),
     sends: (d) => ({ to: `/admin/submissions/${d.message.id}/delete`, fields: [] }),
   },
   {
@@ -87,23 +88,33 @@ const all: Asks[] = [
     name: 'the button that deletes a form with all its messages', // GRD-AC26
     path: (d) => `/admin/forms/${d.form.id}/edit`,
     button: (page) => page.getByRole('button', { name: 'Delete form' }),
-    title: (d) => `Delete ${d.form.name}?`,
+    title: (d) => naming('Delete ', d.form.name, '?'),
     says: 'Its 2 submissions go with it, and the address stops working. This cannot be undone.', // one in the inbox, one held
     yes: 'Delete form',
     sends: (d) => ({ to: `/admin/forms/${d.form.id}/delete`, fields: [] }),
+  },
+  {
+    name: 'the button that deletes a waitlist with its people', // GRD-AC27
+    path: (d) => `/admin/waitlists/${d.waitlist.id}/edit`,
+    button: (page) => page.getByRole('button', { name: 'Delete waitlist' }),
+    title: (d) => naming('Delete ', d.waitlist.name, '?'),
+    says: /^Its 1 signup .*This can't be undone\.$/,
+    yes: 'Delete waitlist',
+    sends: (d) => ({ to: `/admin/waitlists/${d.waitlist.id}/delete`, fields: [] }),
   },
   {
     name: 'an email to a waitlist, whose question is on the button',
     path: (d) => `/admin/waitlists/${d.waitlist.id}/broadcast`,
     before: async (page) => {
       await page.getByLabel('Subject').fill('We open');
-      await page.getByLabel('Body').fill('Today.');
+      await page.getByLabel('Text').fill('Today.');
     },
-    button: (page) => page.getByRole('button', { name: 'Send broadcast' }),
+    button: (page) => page.getByRole('button', { name: 'Send to 1 person' }),
     enter: (page) => page.getByLabel('Subject'),
-    says: /^Send this broadcast to .+ recipients\? It cannot be recalled\.$/,
-    yes: 'Send broadcast',
-    sends: (d) => ({ to: `/admin/waitlists/${d.waitlist.id}/broadcast`, fields: [['subject', 'We open'], ['body', 'Today.']] }),
+    title: () => 'Send to 1 person?', // GRD-AC27
+    says: naming('“', 'We open', "” goes out now. You can't take it back."),
+    yes: 'Send to 1 person',
+    sends: (d) => ({ to: `/admin/waitlists/${d.waitlist.id}/broadcast`, fields: expect.arrayContaining([['subject', 'We open'], ['body', 'Today.'], [expect.any(String), '1']]) }), // with the number that was shown
   },
 ];
 
@@ -134,7 +145,7 @@ for (const by of ['the mouse', 'Enter'] as const) {
       test(it.name, async ({ page, seeded }) => {
         const sent = await ready(page, it, seeded);
         const question = page.getByRole('dialog').filter({ has: page.getByText(it.says) });
-        const answer = (name: string) => question.getByRole('button', { name, exact: true });
+        const answer = (name: string | RegExp) => question.getByRole('button', { name, exact: true });
         const press = async (when: string) => {
           await use(by === 'Enter' && it.enter ? it.enter(page) : it.button(page, seeded));
           await expect(question, `it asks, ${when}`).toBeVisible();

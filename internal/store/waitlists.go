@@ -71,7 +71,7 @@ func (s *Store) ListWaitlists() ([]WaitlistSummary, error) {
 		FROM waitlists w
 		LEFT JOIN waitlist_entries e ON e.waitlist_id = w.id
 		GROUP BY w.id
-		ORDER BY w.created_at DESC
+		ORDER BY w.created_at DESC, w.id DESC
 	`)
 	if err != nil {
 		return nil, fmt.Errorf("list waitlists: %w", err)
@@ -228,12 +228,12 @@ const entrySelectWithPosition = `
 	       (SELECT COUNT(*) FROM waitlist_entries e2
 	        WHERE e2.waitlist_id = e.waitlist_id AND e2.rowid <= e.rowid) AS position
 	FROM waitlist_entries e
-	WHERE e.waitlist_id = ?
-	ORDER BY e.rowid DESC`
+	WHERE e.waitlist_id = ?`
 
-// ListEntriesPaged returns a page of entries (newest first) with positions.
+// ListEntriesPaged returns a page of entries in the order of their position, the
+// first to join first.
 func (s *Store) ListEntriesPaged(waitlistID string, limit, offset int) ([]WaitlistEntry, error) {
-	rows, err := s.conn().Query(entrySelectWithPosition+" LIMIT ? OFFSET ?", waitlistID, limit, offset)
+	rows, err := s.conn().Query(entrySelectWithPosition+" ORDER BY e.rowid LIMIT ? OFFSET ?", waitlistID, limit, offset)
 	if err != nil {
 		return nil, fmt.Errorf("list entries paged: %w", err)
 	}
@@ -243,7 +243,7 @@ func (s *Store) ListEntriesPaged(waitlistID string, limit, offset int) ([]Waitli
 
 // ListEntries returns all entries for a waitlist (newest first) with positions.
 func (s *Store) ListEntries(waitlistID string) ([]WaitlistEntry, error) {
-	rows, err := s.conn().Query(entrySelectWithPosition, waitlistID)
+	rows, err := s.conn().Query(entrySelectWithPosition+" ORDER BY e.rowid DESC", waitlistID)
 	if err != nil {
 		return nil, fmt.Errorf("list entries: %w", err)
 	}
@@ -251,16 +251,39 @@ func (s *Store) ListEntries(waitlistID string) ([]WaitlistEntry, error) {
 	return scanEntries(rows)
 }
 
-// DeleteEntry deletes a single waitlist entry scoped to its waitlist.
+// DeleteEntry deletes a single waitlist entry scoped to its waitlist, and with
+// it every email of that waitlist that still waits to go to them: both, or
+// neither. What was sent or given up stays, as what happened.
 // Returns ErrNotFound if no matching entry exists.
 func (s *Store) DeleteEntry(waitlistID, id string) error {
-	result, err := s.conn().Exec("DELETE FROM waitlist_entries WHERE id = ? AND waitlist_id = ?", id, waitlistID)
+	tx, err := s.conn().Begin()
 	if err != nil {
 		return fmt.Errorf("delete entry: %w", err)
 	}
-	n, _ := result.RowsAffected()
+	defer tx.Rollback()
+
+	_, err = tx.Exec(`
+		DELETE FROM deliveries
+		WHERE status = 'pending'
+		  AND broadcast_id IN (SELECT id FROM broadcasts WHERE waitlist_id = ?)
+		  AND email = (SELECT email FROM waitlist_entries WHERE id = ? AND waitlist_id = ?)`,
+		waitlistID, id, waitlistID)
+	if err != nil {
+		return fmt.Errorf("delete entry: its waiting emails: %w", err)
+	}
+	result, err := tx.Exec("DELETE FROM waitlist_entries WHERE id = ? AND waitlist_id = ?", id, waitlistID)
+	if err != nil {
+		return fmt.Errorf("delete entry: %w", err)
+	}
+	n, err := result.RowsAffected()
+	if err != nil {
+		return fmt.Errorf("delete entry: %w", err)
+	}
 	if n == 0 {
 		return fmt.Errorf("delete entry: %w", ErrNotFound)
+	}
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("delete entry: %w", err)
 	}
 	return nil
 }

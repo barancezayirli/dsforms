@@ -1,7 +1,7 @@
 {{template "base" .}}
 
 {{define "content"}}
-{{template "page-head" (dict "Title" "Search" "Text" .Summary)}}
+{{template "page-head" (dict "Title" "Search" "Text" .Summary "Name" .Query "Plain" true)}}
 
 {{if not .Query}}
 <div class="card">
@@ -15,11 +15,11 @@
     <a class="recent-row rule-b" data-live="row-{{.ID}}" href="/admin/forms/{{.FormID}}/submissions/{{.ID}}" data-drawer>
       <span class="recent-top">
         <span class="person-face {{if not .Read}}person-unread{{end}}" aria-hidden="true">{{.Initial}}</span>
-        <span class="person-name truncate {{if not .Read}}recent-unread{{end}}">{{.Name}}</span>
-        <span class="tag tag-sm truncate result-form">{{.FormName}}</span>
+        <span dir="auto" class="person-name truncate {{if not .Read}}recent-unread{{end}}">{{.Name}}</span>
+        <span dir="auto" class="tag tag-sm truncate result-form">{{.FormName}}</span>
         <span class="dim nowrap">{{.Age}}</span>
       </span>
-      {{if .Preview}}<span class="muted truncate recent-line">{{.Preview}}</span>{{end}}
+      {{if .Preview}}<span dir="auto" class="muted truncate recent-line">{{.Preview}}</span>{{end}}
     </a>
     {{end}}
   </div>

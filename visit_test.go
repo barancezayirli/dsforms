@@ -67,6 +67,7 @@ func (v *visitor) send(req *http.Request) answer {
 	v.jar.SetCookies(at, w.Result().Cookies())
 	a := answer{path: req.URL.RequestURI(), status: w.Code, to: w.Header().Get("Location"), header: w.Header(), cookies: w.Result().Cookies(), body: w.Body.String()}
 	if strings.HasPrefix(w.Header().Get("Content-Type"), "text/html") || strings.HasPrefix(strings.TrimSpace(a.body), "<!DOCTYPE") {
+		a.body = strings.ReplaceAll(a.body, "<wbr>", "") // where a line may end: nobody reads or copies it
 		a.elements, a.words = readHTML(a.body)
 	}
 	return a
@@ -160,14 +161,7 @@ func must(t *testing.T, a answer, status int) answer {
 // it, a rule, a token, a second person and an app that is connected.
 func fill(t *testing.T, v *visitor, s *store.Store) {
 	t.Helper()
-	id := func(a answer, pattern string) string {
-		m := regexp.MustCompile(pattern).FindStringSubmatch(a.to)
-		if m == nil {
-			t.Fatalf("%s sent the browser to %q", a.path, a.to)
-		}
-		return m[1]
-	}
-	form := id(must(t, v.post("/admin/forms/new", url.Values{"name": {"Contact"}}), 302), `^/admin/forms/([^/]+)/edit$`)
+	form := newID(t, v.post("/admin/forms/new", url.Values{"name": {"Contact"}}), `^/admin/forms/([^/]+)/edit$`)
 	must(t, v.post("/admin/forms/new", url.Values{"name": {"Quiet"}}), 302)
 	stranger := newVisitor(t, v.r)
 	write := func(n int, message string) {
@@ -183,11 +177,11 @@ func fill(t *testing.T, v *visitor, s *store.Store) {
 	for n := range 2 {
 		write(100+n, `<a href="http://example.com/offer">look</a>`)
 	}
-	list := id(must(t, v.post("/admin/waitlists/new", url.Values{"name": {"Launch"}}), 302), `^/admin/waitlists/([^/]+)/edit$`)
+	list := newID(t, v.post("/admin/waitlists/new", url.Values{"name": {"Launch"}}), `^/admin/waitlists/([^/]+)/edit$`)
 	must(t, stranger.post("/w/"+list, url.Values{"email": {"signup@example.com"}}), 302)
-	must(t, v.post("/admin/waitlists/"+list+"/broadcast", url.Values{"subject": {"News"}, "body": {"We open soon."}}), 302)
+	must(t, sendsLetter(t, v, v.get("/admin/waitlists/"+list+"/broadcast"), url.Values{"subject": {"News"}, "body": {"We open soon."}}), 302)
 	must(t, v.post("/admin/rules", url.Values{"kind": {"block"}, "type": {"email"}, "value": {"blocked@example.com"}}), 303)
-	must(t, v.post("/admin/tokens", url.Values{"name": {"Script"}, "scopes": {"read"}, "reach": {"all"}}), 200)
+	must(t, said(t, v, v.post("/admin/tokens", url.Values{"name": {"Script"}, "scopes": {"read"}, "reach": {"all"}})), 200)
 	if err := s.CreateUser("jonas", "a long password"); err != nil {
 		t.Fatal(err)
 	}

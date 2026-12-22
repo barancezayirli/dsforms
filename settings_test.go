@@ -241,11 +241,7 @@ func TestAllMistakesOfAWaitlistAreSaidAtOnce(t *testing.T) { // T7, decided for 
 	v := admin(t, r)
 	for _, path := range []string{"/admin/waitlists/new", "/admin/waitlists/w1/edit"} {
 		a := must(t, v.post(path, url.Values{"name": {""}, "redirect": {"shop.example/thanks"}}), 200)
-		for _, says := range []string{"Waitlist name is required.", "Redirect must be a full http(s) URL or a path starting with /."} {
-			if !strings.Contains(a.words, says) {
-				t.Errorf("%s with two mistakes does not say %q", path, says)
-			}
-		}
+		saysWhy(t, path+" with two mistakes", a, map[string]string{"name": typeAName, "redirect": badRedirect})
 	}
 }
 
@@ -270,25 +266,11 @@ func TestSavedAndNotSavedStandAboveTheHeading(t *testing.T) { // GRD-AC26
 	above(v.post("/admin/forms/f1/edit", typed()), notSaved)
 }
 
-// asked is the question before a form is deleted: its title and its text.
-func asked(t *testing.T, a answer, id, title string) (hasTitle bool, text string) {
-	t.Helper()
-	form := 0
-	for _, el := range a.elements {
-		if el.name == "form" && el.attr("action") == "/admin/forms/"+id+"/delete" {
-			form = el.form
-		}
-	}
-	for _, el := range a.elements {
-		if form == 0 || el.form != form {
-			continue
-		}
-		if el.attr("data-confirm") != "" {
-			text = el.attr("data-confirm")
-		}
-		hasTitle = hasTitle || slices.ContainsFunc(el.attrs, func(at attribute) bool { return at.value == title })
-	}
-	return hasTitle, text
+// asked is the question before a form is deleted: whether it has this title, and
+// its text.
+func asked(a answer, id, title string) (hasTitle bool, text string) {
+	is, text := questionBefore(a, "/admin/forms/"+id+"/delete")
+	return is == title, text
 }
 
 func TestDeletingAFormSaysWhatGoesWithIt(t *testing.T) { // GRD-AC26, form.settings, delete confirm
@@ -310,7 +292,7 @@ func TestDeletingAFormSaysWhatGoesWithIt(t *testing.T) { // GRD-AC26, form.setti
 		{made.quiet, "Delete Quiet?", "Its 10 submissions go" + end},
 		{"one", "Delete " + odd + "?", "Its 1 submission goes" + end},
 	} {
-		title, text := asked(t, must(t, v.get("/admin/forms/"+tt.id+"/edit"), 200), tt.id, tt.title)
+		title, text := asked(must(t, v.get("/admin/forms/"+tt.id+"/edit"), 200), tt.id, tt.title)
 		if !title || text != tt.text {
 			t.Errorf("GRD-AC26 before %s is deleted it is asked %q, with the title %q: %v; want %q", tt.id, text, tt.title, title, tt.text)
 		}
@@ -321,7 +303,7 @@ func TestDeletingAFormSaysWhatGoesWithIt(t *testing.T) { // GRD-AC26, form.setti
 		if a.status != 200 {
 			return
 		}
-		switch title, text := asked(t, a, made.busy, "Delete Busy?"); {
+		switch title, text := asked(a, made.busy, "Delete Busy?"); {
 		case !title:
 			t.Errorf("GRD-AC26 %s: the question has no title", where)
 		case text == "Its submissions go"+end:
