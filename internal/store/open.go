@@ -10,6 +10,7 @@ import (
 	"io/fs"
 	"os"
 	"strings"
+	"sync/atomic"
 
 	"github.com/barancezayirli/formward/internal/sqlfile"
 	_ "modernc.org/sqlite"
@@ -46,6 +47,9 @@ const (
 type connector struct {
 	name, address string
 	file          os.FileInfo
+
+	closed atomic.Bool   // the pool has been closed
+	drops  atomic.Uint64 // how often what was waiting to be written was dropped
 }
 
 func (c *connector) Driver() driver.Driver { return registered }
@@ -103,7 +107,7 @@ func (c *connector) Connect(ctx context.Context) (driver.Conn, error) {
 		}
 		return nil, err
 	}
-	return conn, nil
+	return c.guard(conn)
 }
 
 func firstRead(ctx context.Context, conn driver.Conn) (err error) {

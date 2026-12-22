@@ -1,0 +1,144 @@
+package store
+
+import (
+	"context"
+	"database/sql/driver"
+	"errors"
+	"fmt"
+	"io/fs"
+	"log"
+	"os"
+
+	"github.com/barancezayirli/formward/internal/sqlfile"
+	"modernc.org/sqlite"
+)
+
+// A write can wait for its turn while a restore replaces the data file, and would
+// then go into the file that was set aside and be said to be stored. So each
+// write is asked about at the moment it is committed, and refused when:
+//
+//   - its pool has been closed, as a restore does before it renames the files;
+//   - it began before DropWaiting, which a restore calls while it has the turn
+//     to write: whatever waits for that restore is not committed behind it;
+//   - its file is no longer the data, nor set aside by a restore that may still
+//     put it back. This is what holds for a command beside the server.
+
+// driverConn is what database/sql uses of the driver's connection.
+type driverConn interface {
+	driver.Conn
+	driver.ConnBeginTx
+	driver.ConnPrepareContext
+	driver.ExecerContext
+	driver.QueryerContext
+	driver.Pinger
+	driver.SessionResetter
+	driver.Validator
+}
+
+// guarded is one connection of a pool, which notes when each write began.
+type guarded struct {
+	driverConn
+	pool  *connector
+	inTx  bool
+	began uint64 // the pool's count of drops when the write under way began
+}
+
+// guard wraps a connection that was just opened.
+func (c *connector) guard(conn driver.Conn) (driver.Conn, error) {
+	all, ok := conn.(driverConn)
+	hooks, asks := conn.(sqlite.HookRegisterer)
+	if !ok || !asks {
+		return nil, errors.New("the SQLite driver cannot be asked about a write")
+	}
+	g := &guarded{driverConn: all, pool: c, began: c.drops.Load()}
+	hooks.RegisterCommitHook(g.mayCommit)
+	return g, nil
+}
+
+// DropWaiting has every write that has begun on this pool refused. A restore
+// reaches it through sql.Conn.Raw.
+func (g *guarded) DropWaiting() { g.pool.drops.Add(1) }
+
+// begin notes where a statement outside a transaction, or a transaction, begins.
+func (g *guarded) begin() {
+	if !g.inTx {
+		g.began = g.pool.drops.Load()
+	}
+}
+
+func (g *guarded) ExecContext(ctx context.Context, query string, args []driver.NamedValue) (driver.Result, error) {
+	g.begin()
+	return g.driverConn.ExecContext(ctx, query, args)
+}
+
+func (g *guarded) QueryContext(ctx context.Context, query string, args []driver.NamedValue) (driver.Rows, error) {
+	g.begin()
+	return g.driverConn.QueryContext(ctx, query, args)
+}
+
+func (g *guarded) BeginTx(ctx context.Context, opts driver.TxOptions) (driver.Tx, error) {
+	g.begin()
+	tx, err := g.driverConn.BeginTx(ctx, opts)
+	if err != nil {
+		return nil, err
+	}
+	g.inTx = true
+	return guardedTx{tx, g}, nil
+}
+
+type guardedTx struct {
+	driver.Tx
+	conn *guarded
+}
+
+func (t guardedTx) Commit() error {
+	defer func() { t.conn.inTx = false }()
+	return t.Tx.Commit()
+}
+
+func (t guardedTx) Rollback() error {
+	defer func() { t.conn.inTx = false }()
+	return t.Tx.Rollback()
+}
+
+// mayCommit refuses a write with anything but 0, which rolls it back.
+func (g *guarded) mayCommit() int32 {
+	var err error
+	switch {
+	case g.pool.closed.Load():
+		err = errors.New("the database was closed while the write waited")
+	case g.began != g.pool.drops.Load():
+		err = errors.New("a restore took its turn while the write waited")
+	default:
+		err = g.pool.kept()
+	}
+	if err != nil {
+		log.Printf("a write to %s was refused and nothing is stored: %v", g.pool.name, err)
+		return 1
+	}
+	return 0
+}
+
+// kept fails unless the pool's file is the data, or is set aside by a restore.
+// One that has been removed, or replaced without either, takes no more writes.
+func (c *connector) kept() error {
+	for _, name := range []string{c.name, c.name + sqlfile.Aside} {
+		now, err := os.Stat(name)
+		if errors.Is(err, fs.ErrNotExist) {
+			continue
+		}
+		if err != nil {
+			return fmt.Errorf("look at the data file: %w", err)
+		}
+		if os.SameFile(c.file, now) {
+			return nil
+		}
+	}
+	return movedError{c.name}
+}
+
+// Close is what database/sql calls when the pool is closed.
+func (c *connector) Close() error {
+	c.closed.Store(true)
+	return nil
+}

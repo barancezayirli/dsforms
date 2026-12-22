@@ -3,13 +3,13 @@ package backup
 import (
 	"context"
 	"database/sql"
-	"database/sql/driver"
 	"errors"
 	"fmt"
 	"io/fs"
 	"log"
 	"os"
 	"strings"
+	"time"
 
 	"github.com/barancezayirli/formward/internal/sqlfile"
 )
@@ -50,6 +50,11 @@ import (
 //
 // A write that lands after step 1 is in the journal or log alone, which is why
 // they are set aside with the file and never removed before the restore stands.
+//
+// Step 1 is made while the restore has the turn to write. A write that waited for
+// it is refused by the store when its turn comes, and so is one that comes after
+// the store's connections were closed: neither goes into the file that is set
+// aside and is said to be stored.
 func Import(s Store, uploadedPath, dbPath string) error {
 	importMu.Lock()
 	defer importMu.Unlock()
@@ -63,10 +68,6 @@ func Import(s Store, uploadedPath, dbPath string) error {
 	if err := nothingLeft(dbPath); err != nil {
 		return err
 	}
-	if err := flush(s.DB()); err != nil {
-		return err
-	}
-
 	// Held until the swap is done. SQLite removes a log, by name, when the last
 	// connection to its file closes. A command that closed during the swap would
 	// remove the restored database's log; while this connection is open, none is
@@ -84,6 +85,11 @@ func Import(s Store, uploadedPath, dbPath string) error {
 		}
 	}
 	defer release()
+
+	// Before the pool is closed: the restore's turn to write.
+	if err := takeTurn(s.DB(), held); err != nil {
+		return err
+	}
 
 	// Close before any filesystem operation so no write races the rename.
 	if err := s.DB().Close(); err != nil {
@@ -158,49 +164,80 @@ func nothingLeft(dbPath string) error {
 		ErrRejected, ErrNotAttempted, sqlfile.List(beside.Left), sqlfile.Away(beside.Left))
 }
 
-// flush writes the write-ahead log into the database before anything is touched,
-// and refuses the restore if it cannot: what is set aside is then whole, and a
-// restore that has to be refused is refused while nothing has moved.
-//
-// The result row is what has to be checked, not the error. wal_checkpoint does
-// not report contention as a failure: a reader holding a snapshot returns
-// (busy=1, log=53, checkpointed=52) with a nil error, so an Exec-and-check-err
-// guard passes in precisely the case it exists to catch. One concurrent admin
-// request is enough to produce it.
-func flush(db *sql.DB) (err error) {
-	refused := func(err error) error {
-		return fmt.Errorf("%w: %w: cannot flush the current database to disk, so it "+
-			"cannot be safely set aside: %w", ErrRejected, ErrNotAttempted, err)
+// takeTurn waits for the turn to write, which there is when no write is
+// unfinished, and with it writes the log into the database, so that what is set
+// aside is whole. Then everything that is waiting to be written is dropped, so
+// that none of it goes into that file behind the restore and is said to be
+// stored. With turnWait over, or no write of its own possible, it refuses the
+// restore while nothing has moved. held is nil with no database at the path,
+// which the swap says by itself.
+func takeTurn(db, held *sql.DB) (err error) {
+	if held == nil {
+		return nil
 	}
-	ctx := context.Background()
-	conn, err := db.Conn(ctx)
+	refused := func(err error) error {
+		return fmt.Errorf("%w: %w: %w", ErrRejected, ErrNotAttempted, err)
+	}
+	ctx, deadline := context.Background(), time.Now().Add(turnWait)
+	turn, err := held.Conn(ctx)
 	if err != nil {
 		return refused(err)
 	}
-	// The connection waits as a restore does, so it is thrown away afterwards and
-	// never serves anything else.
+	// Closing only gives the connection back to held, which keeps its hold.
+	defer func() { err = errors.Join(err, turn.Close()) }()
+	if _, err := turn.ExecContext(ctx, "BEGIN IMMEDIATE"); err != nil {
+		return refused(fmt.Errorf("the current database is still being written: %w", err))
+	}
 	defer func() {
-		_ = conn.Raw(func(any) error { return driver.ErrBadConn })
-		if closed := conn.Close(); closed != nil && !errors.Is(closed, sql.ErrConnDone) {
-			log.Printf("import: warning: close the connection that flushed: %v", closed)
+		if _, rolled := turn.ExecContext(ctx, "ROLLBACK"); rolled != nil {
+			err = errors.Join(err, refused(rolled))
 		}
 	}()
-	if _, err := conn.ExecContext(ctx, fmt.Sprintf("PRAGMA busy_timeout = %d", turnWait.Milliseconds())); err != nil {
+
+	pooled, err := db.Conn(ctx)
+	if err != nil {
 		return refused(err)
 	}
-	var busy, walFrames, flushed sql.NullInt64
-	if err := conn.QueryRowContext(ctx, "PRAGMA wal_checkpoint(TRUNCATE)").
-		Scan(&busy, &walFrames, &flushed); err != nil {
+	defer func() { err = errors.Join(err, pooled.Close()) }()
+	if err := flush(ctx, pooled, deadline); err != nil {
 		return refused(err)
 	}
-	// A database not in WAL mode reports -1 for both counts: nothing to flush.
-	if walFrames.Int64 > 0 && flushed.Int64 < walFrames.Int64 {
-		return fmt.Errorf("%w: %w: %d of %d write-ahead frames could not be written "+
-			"to the database file, most likely because another request is holding a "+
-			"read snapshot; retry the restore", ErrRejected, ErrNotAttempted,
-			walFrames.Int64-flushed.Int64, walFrames.Int64)
+	return pooled.Raw(func(conn any) error {
+		if waiting, ok := conn.(interface{ DropWaiting() }); ok {
+			waiting.DropWaiting()
+		}
+		return nil
+	})
+}
+
+// flush writes the whole write-ahead log into the database file, waiting until
+// deadline for those who read an older state of it.
+//
+// The result row is what has to be checked, not the error. wal_checkpoint does
+// not report contention as a failure: a reader holding a snapshot returns
+// (busy=0, log=53, checkpointed=52) with a nil error, so an Exec-and-check-err
+// guard passes in precisely the case it exists to catch. One concurrent admin
+// request is enough to produce it. PASSIVE, because every other kind wants the
+// turn to write, which the restore has on another connection.
+func flush(ctx context.Context, conn *sql.Conn, deadline time.Time) error {
+	for {
+		var busy, walFrames, flushed sql.NullInt64
+		if err := conn.QueryRowContext(ctx, "PRAGMA wal_checkpoint(PASSIVE)").
+			Scan(&busy, &walFrames, &flushed); err != nil {
+			return fmt.Errorf("cannot flush the current database to disk, so it "+
+				"cannot be safely set aside: %w", err)
+		}
+		// A database not in WAL mode reports -1 for both counts: nothing to flush.
+		if walFrames.Int64 <= 0 || flushed.Int64 >= walFrames.Int64 {
+			return nil
+		}
+		if !time.Now().Before(deadline) {
+			return fmt.Errorf("%d of %d write-ahead frames could not be written "+
+				"to the database file, most likely because another request is holding a "+
+				"read snapshot; retry the restore", walFrames.Int64-flushed.Int64, walFrames.Int64)
+		}
+		time.Sleep(10 * time.Millisecond)
 	}
-	return nil
 }
 
 // fileFirst is the order in which a database is set aside: the data file first,

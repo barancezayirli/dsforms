@@ -268,6 +268,10 @@ diagram claimed `mail` for two rounds because nobody did, and it claimed
   was opened, after its first read, because SQLite opens the log by name only
   then. A restore holds its own connection to the old file across the swap, so
   that no other connection is the last to close and remove the new log.
+- **A write is asked about as it is committed** (`internal/store/conn.go`): a
+  closed pool commits nothing, a restore drops what waits for it, and a file that
+  was removed takes no write. A write can wait for its turn across a restore, and
+  would else be said to be stored in a file that is gone.
 - **A database's address is made by `internal/sqlfile`**, never by adding `?` to a
   name: a name can hold `?`, `#` and `%`.
 - **`cli` runs the commands** and only `main.go` imports it. It never calls
