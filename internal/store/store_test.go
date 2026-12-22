@@ -837,22 +837,34 @@ func TestAnUnknownUsernameAndAWrongPasswordGetTheSameAnswer(t *testing.T) {
 		if unknown.Error() != wrong.Error() {
 			t.Errorf("F1-R3 %s: an unknown username says %q, a wrong password %q", name, unknown, wrong)
 		}
+		if !errors.Is(wrong, ErrWrongPassword) || !errors.Is(unknown, ErrWrongPassword) {
+			t.Errorf("F1-R3 %s: a wrong password is %v, an unknown username %v, want both ErrWrongPassword", name, wrong, unknown)
+		}
 		if known != (User{}) || nobody != (User{}) {
 			t.Errorf("F1-R3 %s: a refused sign-in returned a user: %+v, %+v", name, known, nobody)
 		}
 	}
 }
 
-// TestASignInTheDatabaseCannotAnswerSaysSo is F1-R3: only a username that is
-// not there counts as one.
-func TestASignInTheDatabaseCannotAnswerSaysSo(t *testing.T) {
+// TestASignInThatCannotBeCheckedIsNoWrongPassword is F1-R3: the person typed
+// nothing wrong, and the reason is told.
+func TestASignInThatCannotBeCheckedIsNoWrongPassword(t *testing.T) {
 	t.Parallel()
 	s := mustNew(t)
+	if _, err := s.DB().Exec("UPDATE users SET password = 'not a hash'"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.CheckPassword("admin", "admin"); err == nil || errors.Is(err, ErrWrongPassword) {
+		t.Errorf("F1-R3 with a stored password that cannot be read: %v, want an error that is not ErrWrongPassword", err)
+	}
 	if err := s.Close(); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.CheckPassword("admin", "admin"); err == nil || !strings.Contains(err.Error(), "database is closed") {
-		t.Errorf("CheckPassword on a closed database = %v, want the database's own reason", err)
+	for _, username := range []string{"admin", "nobody"} {
+		_, err := s.CheckPassword(username, "admin")
+		if err == nil || !strings.Contains(err.Error(), "database is closed") || errors.Is(err, ErrWrongPassword) {
+			t.Errorf("F1-R3 %s on a closed database: %v, want the database's own reason", username, err)
+		}
 	}
 }
 

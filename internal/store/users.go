@@ -113,6 +113,10 @@ const MinPasswordLength = 12
 // ErrPasswordTooShort is returned by CreateUser and UpdatePassword.
 var ErrPasswordTooShort = fmt.Errorf("password must be at least %d characters", MinPasswordLength)
 
+// ErrWrongPassword is CheckPassword's answer to a wrong password and to an
+// unknown username alike.
+var ErrWrongPassword = errors.New("wrong username or password")
+
 // passwordCost is the bcrypt strength of a stored password. The cheap one cannot
 // reach a released program: testing.Testing() is false in any binary not built by
 // `go test`. It is deliberately not a setting.

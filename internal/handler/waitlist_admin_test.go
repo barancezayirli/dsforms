@@ -353,25 +353,29 @@ func TestCSVSafe(t *testing.T) {
 			"a\t=b": "a\t'=b", "a\n=b": "a\n'=b", "a\r=b": "a\r'=b", "a\r\n=b": "a\r\n'=b",
 			"a;＝b": "a;'＝b", "a;＋b": "a;'＋b", "a;－b": "a;'－b", "a;＠b": "a;'＠b",
 			"a;  =b": "a;  '=b", "a\n =b": "a\n '=b",
-			"a;-5": "a;'-5", "a;－5": "a;'－5", "a\n-élan": "a\n'-élan",
-			"a;-A1": "a;'-A1", "a;-(1+1)": "a;'-(1+1)", "a;-+1": "a;'-+1", "a;--5": "a;'--5", "a; －(1+1)": "a; '－(1+1)",
-			"a;-(-1)": "a;'-(-1)", "a;-(.5)": "a;'-(.5)", "a;-((1))": "a;'-((1))", "a;-(@b)": "a;'-(@b)", "a;-(\"5\")": "a;'-(\"5\")",
-			"a;-)5": "a;'-)5", "a;-,": "a;'-,",
+			"a;-5": "a;'-5", "a;－5": "a;'－5", "a\n-élan": "a\n'-élan", "a\t-A1": "a\t'-A1",
+			"a;- 5": "a;'- 5", "a;-- 5": "a;'-- 5", "a\n- item": "a\n'- item", "a\n-- Ada": "a\n'-- Ada", "a\n－ item": "a\n'－ item",
+			"sorry;-(": "sorry;'-(", "a;-( 1+1)": "a;'-( 1+1)", "a; －(1+1)": "a; '－(1+1)", "a;-+1": "a;'-+1", "a;-,": "a;'-,",
+			// What the next column holds, or the text after the other
+			// separator, can still be in the same cell as these.
+			"a;-": "a;'-", "a\n-- ": "a\n'-- ", "a;-\tb": "a;'-\tb", "a\t-;b": "a\t'-;b", "a\n-;b": "a\n'-;b", "a\n-\tb": "a\n'-\tb",
+			// A double quote hides nothing.
+			`a;"=1+1;b`: `a;"'=1+1;b`, `a;" =1+1`: `a;" '=1+1`, `a; ""+b`: `a; ""'+b`, "a\t\"@b": "a\t\"'@b", "a\n\"＝b": "a\n\"'＝b",
+			`a;"-5"`: `a;"'-5"`, `a;-";b`: `a;'-";b`,
 			";=b":             ";'=b",
 			"a;=b;c;\n+d\t@e": "a;'=b;c;\n'+d\t'@e",
 			"=a;=b":           "'=a;'=b",
 			"\xff;=b":         "\xff;'=b",
-			"Hello,\n\nPlease send:\n- two chairs\n- one table; blue\n\nCall me:\n+44 20 7946 0958\nAda": "Hello,\n\nPlease send:\n- two chairs\n- one table; blue\n\nCall me:\n'+44 20 7946 0958\nAda",
+			"Hello,\n\nPlease send:\n- two chairs\n- one table; blue\n\nCall me:\n+44 20 7946 0958\nAda": "Hello,\n\nPlease send:\n'- two chairs\n'- one table; blue\n\nCall me:\n'+44 20 7946 0958\nAda",
 		},
 		"as typed": {
 			"": "", " ": "", "safe": "", "a=b": "", "a = b": "", "1+1": "", "a - b": "", "ada@example.com": "",
 			"ada@example.com; bob@example.com": "",
 			"020 7946-0958":                    "",
 			"(+44) 20 7946 0958":               "",
-			"Please send:\n- two chairs\n - one table\r\n－ a lamp": "",
-			"Thanks ;-) see you": "", "sorry;-(": "", "a;-": "", "a\n--\nAda": "",
-			"a;-;b": "", "a;- 5": "", "a\n---\r\nb": "", "a\n-- Ada": "", "a\n－－": "",
-			"a;-), b": "", "a;-)))": "", "a;-(!": "", "a;-(. Bye": "", "a;－) b": "",
+			"Thanks ;-) see you":               "", "a;-)": "", "a;-), b": "", "a;-)))": "", "a;－) b": "", `a;"-)`: "",
+			"a\n--\nAda": "", "a\n-- \r\nAda": "", "a\n－－\nb": "", "a;-;b": "", "a; - - ;b": "", "a\t-\tb": "",
+			`She said "yes"; "no" - and left`: "", `a;"b"`: "", `a;"";b`: "",
 			"https://example.com/list;page=2?sort=-date;q=a+b&to=@ada": "",
 			"Élodie Müller; naïve café – déjà vu":                      "",
 			"👍🏽 great; 🙂 thanks\n👩‍👩‍👧 = family":                       "",
@@ -389,81 +393,95 @@ func TestCSVSafe(t *testing.T) {
 	}
 }
 
-// TestCSVSafeLeavesNoFormulaAndChangesNothingElse is F1-R1 for any mix of the
-// characters the rule is about, those before the first word included: whether a
-// quote stands before leading spaces or after them is left open.
-func TestCSVSafeLeavesNoFormulaAndChangesNothingElse(t *testing.T) {
+// TestAnExportHoldsNoFormulaHoweverItIsSplit is F1-R1 on the file itself, for
+// any mix of the characters the rule is about.
+func TestAnExportHoldsNoFormulaHoweverItIsSplit(t *testing.T) {
 	t.Parallel()
-	parts := []string{"=", "+", "-", "@", "＝", "＋", "－", "＠", ";", "\t", "\n", "\r", " ", "'", ",", "\"", "(", ".", "!", "a", "é", "7", "🙂", ")"}
-	check := func(in string) {
+	check := func(table [][]string) {
 		t.Helper()
-		out := csvSafe(in)
-		rest := in
-		for i := 0; i < len(out); i++ {
-			switch {
-			case rest != "" && out[i] == rest[0]:
-				rest = rest[1:]
-			case out[i] != '\'':
-				t.Fatalf("F1-R1 csvSafe(%q) = %q changes more than adding quotes", in, out)
-			}
+		var file bytes.Buffer
+		if err := writeCSV(&file, table[0], table[1:]); err != nil {
+			t.Fatal(err)
 		}
-		if rest != "" {
-			t.Fatalf("F1-R1 csvSafe(%q) = %q loses %q", in, out, rest)
-		}
-		if cell := strings.TrimLeft(out, " \t\r\n"); startsFormula(cell) {
-			t.Fatalf("F1-R1 csvSafe(%q) = %q begins with a formula character", in, out)
-		}
-		wrote, at := splitParts(out), 0
-		for i, part := range splitParts(in) {
-			if startsCalculation(strings.TrimLeft(wrote[i], " ")) {
-				t.Fatalf("F1-R1 csvSafe(%q) = %q has a part that begins a calculation: %q", in, out, wrote[i])
-			}
-			// Past the first word, a part has a quote exactly when it needs one.
-			if strings.TrimLeft(in[:at], " \t\r\n") != "" {
-				text := strings.TrimLeft(part, " ")
-				want := part
-				if startsCalculation(text) {
-					want = part[:len(part)-len(text)] + "'" + text
-				}
-				if wrote[i] != want {
-					t.Fatalf("F1-R1 csvSafe(%q) = %q writes the part %q as %q, want %q", in, out, part, wrote[i], want)
+		for _, separator := range []string{";", "\t"} {
+			for _, cell := range spreadsheetCells(file.String(), separator) {
+				if startsFormula(cell) && !harmlessDash.MatchString(cell) {
+					t.Fatalf("F1-R1 split on %q, a cell begins with a formula character: %q\nvalues %q\nfile %q", separator, cell, table, file.String())
 				}
 			}
-			at += len(part) + 1
+		}
+		back := readCSV(t, &file)
+		if len(back) != len(table) {
+			t.Fatalf("F1-R1 %d lines read back, want %d: %q", len(back), len(table), table)
+		}
+		for i, line := range table {
+			if len(back[i]) != len(line) {
+				t.Fatalf("F1-R1 %q reads back as %q", line, back[i])
+			}
+			for j, value := range line {
+				onlyQuotesAdded(t, value, back[i][j])
+			}
 		}
 	}
-	for _, in := range []string{" =a", "   +a", "\t=a", "\n=a", "\r\n@a", " \n\t -a", "\n- item", " ＝a", "\n\n＋a"} {
-		check(in)
+
+	for _, value := range []string{
+		" =a", "\t=a", "\n=a", "\r\n@a", " \n\t -a", "\n- item", " ＝a", `"=a`, `" =a`, "\n\"=a", // before the first word
+		`a;"=1+1;b`, `a;" =1+1`, `a,b;"=1+1`, "a;-", "a;-\tb", "a\t-;b", "a,b;", `a;"`,
+	} {
+		check([][]string{{value, "5+5", value}, {"name", value, "5+5"}})
 	}
+	parts := []string{"=", "+", "-", "@", "＝", "＋", "－", "＠", ";", "\t", "\n", "\r", " ", "'", ",", "\"", "(", ".", "a", "é", "7", "🙂", ")"}
 	random := rand.New(rand.NewPCG(1, 2))
-	for range 20000 {
-		var in strings.Builder
-		for range random.IntN(9) {
-			in.WriteString(parts[random.IntN(len(parts))])
+	for range 5000 {
+		table := make([][]string, 2)
+		for i := range table {
+			table[i] = make([]string, 3)
+			for j := range table[i] {
+				for range random.IntN(9) {
+					table[i][j] += parts[random.IntN(len(parts))]
+				}
+			}
 		}
-		check(in.String())
+		check(table)
 	}
 }
 
-// splitParts cuts a value where a spreadsheet may.
-func splitParts(s string) []string {
-	return regexp.MustCompile(`[;\t\r\n]`).Split(s, -1)
-}
-
-// dashAsTyped is what may follow a dash that begins no calculation: nothing or
-// a space, more dashes and then one of those, or one bracket of a smiley.
-var dashAsTyped = regexp.MustCompile(`^[-－]([-－]*( |$)|\)( |\pP|$)|\(( |[,!?:)]|\.(\D|$)|$))`)
-
-func startsCalculation(part string) bool {
-	if first, _ := utf8.DecodeRuneInString(part); first == '-' || first == '－' {
-		return !dashAsTyped.MatchString(part)
+// spreadsheetCells is where a file may begin a cell when it is split on
+// separator: line breaks end a row, and a double quote neither holds a cell
+// together nor is part of what it begins with, so ""=1+1 is =1+1.
+func spreadsheetCells(file, separator string) []string {
+	cells := strings.FieldsFunc(file, func(r rune) bool { return strings.ContainsRune(separator+"\r\n", r) })
+	for i := range cells {
+		cells[i] = strings.TrimLeft(cells[i], ` "`)
 	}
-	return startsFormula(part)
+	return cells
 }
 
-func startsFormula(s string) bool {
-	first, _ := utf8.DecodeRuneInString(s)
+// harmlessDash is a cell of dashes and spaces alone, or one with a dash and a
+// closing bracket.
+var harmlessDash = regexp.MustCompile(`^[-－]([-－ ]*$|\))`)
+
+func startsFormula(cell string) bool {
+	first, _ := utf8.DecodeRuneInString(cell)
 	return strings.ContainsRune("=+-@＝＋－＠", first)
+}
+
+// onlyQuotesAdded fails unless wrote is value with single quotes put in. The
+// CSV reader gives a line break inside a value as \n.
+func onlyQuotesAdded(t *testing.T, value, wrote string) {
+	t.Helper()
+	rest := strings.ReplaceAll(value, "\r\n", "\n")
+	for i := 0; i < len(wrote); i++ {
+		switch {
+		case rest != "" && wrote[i] == rest[0]:
+			rest = rest[1:]
+		case wrote[i] != '\'':
+			t.Fatalf("F1-R1 %q is written as %q, which changes more than adding quotes", value, wrote)
+		}
+	}
+	if rest != "" {
+		t.Fatalf("F1-R1 %q is written as %q, which loses %q", value, wrote, rest)
+	}
 }
 
 // recordingNotifier counts Notify calls.
