@@ -21,3 +21,4 @@
 - 2026-12-21 19:41 the slow-test gate judged a busy computer, not the test (15.7 s beside the others, 1.8 s alone): it now runs a suspect alone first (e87d279)
 - 2026-12-21 19:41 T4 claimed by phase-1/t4-split; T5 claimed by phase-1/t5-parts
 - 2026-12-21 19:46 T4 tests 3ae26a0 (2 red); build started
+- 2026-12-21 19:48 an automatic review of the moved code: nothing new from the move; three older points on the maintainer's board, two to be fixed after T4 merges, one belongs to phase 2
