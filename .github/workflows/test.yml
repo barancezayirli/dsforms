@@ -80,16 +80,49 @@ jobs:
         run: .claude/workflow/scripts/self-test.sh
 
       - name: go test -race
-        # -race because AGENTS.md §7 requires it, and because the store's db
-        # pointer is swapped under live traffic during a restore — the one data
-        # race this repo has had was found this way and is now guarded.
+        # -race because AGENTS.md §7 requires it: posts, emails, webhooks and a
+        # restore all run beside each other.
         #
         # -count=1 defeats the test cache: a cached pass tells you the code was
         # green at some point, not that it is green now.
         #
         # -timeout is per package: a hung test fails here with its stack long
         # before the job's own limit would end it.
-        run: go test -race -count=1 -timeout 5m "${{ matrix.tests }}" ./...
+        #
+        # -cover and the folder: what this part ran, for the job "cover".
+        run: |
+          mkdir -p "$RUNNER_TEMP/counts"
+          go test -race -cover -count=1 -timeout 5m "${{ matrix.tests }}" ./... -args -test.gocoverdir="$RUNNER_TEMP/counts"
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: counts-${{ strategy.job-index }}
+          path: ${{ runner.temp }}/counts
+          if-no-files-found: error
+          retention-days: 1
+
+  # Every package against its minimum (scripts/cover.sh), from what both parts ran.
+  cover:
+    needs: test
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: counts-*
+          path: ${{ runner.temp }}/counts
+
+      - name: coverage of every package
+        run: |
+          go tool covdata percent -i="$RUNNER_TEMP/counts/counts-0,$RUNNER_TEMP/counts/counts-1" > "$RUNNER_TEMP/percent.txt"
+          scripts/cover.sh "$RUNNER_TEMP/percent.txt"
 
   # The built program in a real browser (e2e/). Beside the Go tests, not after them.
   browser:
