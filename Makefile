@@ -1,4 +1,4 @@
-.PHONY: test build docker-build docker-up docker-down dev-up dev-down dev-rebuild lint fmt fmt-check test-changed test-full cover
+.PHONY: e2e e2e-changed e2e-deps test builddocker-build docker-up docker-down dev-up dev-down dev-rebuild lint fmt fmt-check test-changed test-full cover
 
 test:
 	go test ./... -race -count=1
@@ -47,3 +47,21 @@ test-full:
 # Before a release: fails a package under its coverage minimum, 90% for a sensitive one and 80% elsewhere.
 cover:
 	scripts/cover.sh
+
+# Browser tests (e2e/): they build the program and start it on an empty folder of its own. E2E_ARGS goes to Playwright.
+e2e-deps:
+	cd e2e && { [ node_modules/.package-lock.json -nt package-lock.json ] || npm ci --no-audit --no-fund; }
+	cd e2e && npx playwright install chromium
+
+e2e: e2e-deps
+	cd e2e && npx playwright test $(E2E_ARGS)
+
+# The browser tests a branch needs since BASE: every one, only the changed specs, or none.
+e2e-changed:
+	@scope=$$(.claude/workflow/scripts/wf e2e-scope --base "$(BASE)") || exit 1; \
+	case "$$scope" in \
+	all) $(MAKE) e2e ;; \
+	specs*) $(MAKE) e2e E2E_ARGS="$$(printf '%s\n' "$$scope" | sed 1d | tr '\n' ' ')$(E2E_ARGS)" ;; \
+	none) echo "no page changed: no browser test" ;; \
+	*) echo "e2e-changed: unknown scope: $$scope" >&2; exit 1 ;; \
+	esac

@@ -19,7 +19,8 @@ version is built on the `release/formward` branch.
   `release/formward`. It ships when that version is released.
 
 You need none of the agent tooling in `.claude/` to contribute: `make test`,
-`make lint` and `make fmt` are enough.
+`make lint` and `make fmt` are enough. A change to a page also wants
+`make e2e`, the browser tests, which need Node.
 
 Good first contributions: a bug with a reproduction, a documentation gap you
 hit while deploying, a test for a path that has none.
