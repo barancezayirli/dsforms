@@ -582,31 +582,9 @@ func rateLimitMiddleware(l *ratelimit.Limiter) func(http.Handler) http.Handler {
 }
 
 func main() {
+	// Any word after the program's name is a command, and never starts the server.
 	if len(os.Args) > 1 {
-		switch os.Args[1] {
-		case "user":
-			cli.User(os.Args[2:])
-			return
-		case "backup":
-			cli.Backup(os.Args[2:])
-			return
-		case "token":
-			cli.Token(os.Args[2:])
-			return
-		default:
-			// Anything else used to fall through and start the server, which is
-			// the least safe outcome available: `formward --help`, `formward
-			// backupp create`, or a typo in a deploy script all silently began
-			// serving instead of reporting that the command was not understood.
-			// AGENTS.md §4 — in a switch over a closed set, the default denies.
-			fmt.Fprintf(os.Stderr, "Formward: unknown command %q\n\n", os.Args[1])
-			fmt.Fprintln(os.Stderr, "Usage:")
-			fmt.Fprintln(os.Stderr, "  formward                      start the server")
-			fmt.Fprintln(os.Stderr, "  formward user <cmd> [args]    list, add, set-password, delete")
-			fmt.Fprintln(os.Stderr, "  formward backup <cmd>         create")
-			fmt.Fprintln(os.Stderr, "  formward token <cmd> [args]   list, create, revoke")
-			os.Exit(1)
-		}
+		os.Exit(cli.Run(os.Args[1:], os.Stdout, os.Stderr))
 	}
 
 	cfg := config.Load()

@@ -2,7 +2,6 @@ package cli
 
 import (
 	"fmt"
-	"os"
 	"slices"
 	"strconv"
 	"strings"
@@ -12,72 +11,65 @@ import (
 	"github.com/barancezayirli/formward/internal/store"
 )
 
-// Token manages the API tokens MCP clients present.
+// token manages the API tokens MCP clients present.
 //
 // It exists alongside the admin page because this is the safer way to mint one:
 // the value is printed to a terminal the operator already trusts, rather than
 // crossing a network and landing in a browser. On a fresh install it is also the
 // only way, since the endpoint may be wanted before anyone has signed in.
-//
-// It opens the database directly rather than going through config.Load, matching
-// the user and backup commands — a CLI that refused to run without SECRET_KEY
-// set would be useless in exactly the recovery situations it is for.
-func Token(args []string) {
+func (c command) token(args []string) int {
 	if len(args) == 0 {
-		fmt.Fprintln(os.Stderr, "Usage: formward token <list|create|revoke> [args...]")
-		os.Exit(1)
+		return c.fail("Usage: formward token <list|create|revoke> [args...]")
 	}
 
-	dbPath := os.Getenv("DB_PATH")
-	if dbPath == "" {
-		dbPath = "/data/dsforms.db"
-	}
-
-	s, err := store.New(dbPath)
-	if err != nil {
-		fmt.Fprintf(os.Stderr, "Error opening database: %v\n", err)
-		os.Exit(1)
+	s, ok := c.open()
+	if !ok {
+		return 1
 	}
 	defer s.Close()
 
 	switch args[0] {
 	case "list":
 		if len(args) < 2 {
-			fmt.Fprintln(os.Stderr, "Usage: formward token list <username>")
-			os.Exit(1)
+			return c.fail("Usage: formward token list <username>")
 		}
-		u := mustUser(s, args[1])
+		u, ok := c.findUser(s, args[1])
+		if !ok {
+			return 1
+		}
 		tokens, err := s.ListAPITokens(u.ID)
 		if err != nil {
-			fmt.Fprintf(os.Stderr, "Error: %v\n", err)
-			os.Exit(1)
+			return c.fail("Error: %v", err)
 		}
 		if len(tokens) == 0 {
-			fmt.Printf("No API tokens for %q.\n", args[1])
-			return
+			fmt.Fprintf(c.out, "No API tokens for %q.\n", args[1])
+			return 0
 		}
-		fmt.Printf("%-38s %-20s %-18s %-22s %s\n", "ID", "NAME", "SCOPES", "REACH", "LAST USED")
+		fmt.Fprintf(c.out, "%-38s %-20s %-18s %-22s %s\n", "ID", "NAME", "SCOPES", "REACH", "LAST USED")
 		for _, t := range tokens {
 			lastUsed := "never"
 			if !t.LastUsedAt.IsZero() {
 				lastUsed = t.LastUsedAt.Format("2006-01-02 15:04")
 			}
-			fmt.Printf("%-38s %-20s %-18s %-22s %s\n",
+			fmt.Fprintf(c.out, "%-38s %-20s %-18s %-22s %s\n",
 				t.ID, t.Name, strings.Join(t.Scopes, ","), t.Scope(), lastUsed)
 		}
 
 	case "create":
 		if len(args) < 4 {
-			fmt.Fprintf(os.Stderr, "Usage: formward token create <username> <name> <scopes> [days] [form-ids]\n"+
+			fmt.Fprintf(c.errOut, "Usage: formward token create <username> <name> <scopes> [days] [form-ids]\n"+
 				"  scopes is a comma-separated list: %s\n"+
 				"  days is optional; omit it, or pass 0, for a token that never expires\n"+
 				"  form-ids is a comma-separated list of form ids; omit it to reach every form.\n"+
 				"    It comes after days because both are positional, so pass 0 for days if you\n"+
 				"    want a token that never expires but does name its forms.\n",
 				mcpserver.Scopes(mcpserver.AllScopes))
-			os.Exit(1)
+			return 1
 		}
-		u := mustUser(s, args[1])
+		u, ok := c.findUser(s, args[1])
+		if !ok {
+			return 1
+		}
 
 		// The expiry is an argument rather than MCP_TOKEN_TTL_DAYS, because that
 		// is read by the *server* from the environment and honouring it here
@@ -89,8 +81,7 @@ func Token(args []string) {
 		}
 		expiry, err := parseTokenExpiry(days)
 		if err != nil {
-			fmt.Fprintf(os.Stderr, "Error: %v\n", err)
-			os.Exit(1)
+			return c.fail("Error: %v", err)
 		}
 
 		// ValidateScopes, not ParseScopes: a typo here is a person's mistake to
@@ -98,8 +89,7 @@ func Token(args []string) {
 		// powers than asked for is a refusal discovered much later.
 		scopes, err := mcpserver.ValidateScopes(strings.Split(args[3], ","))
 		if err != nil {
-			fmt.Fprintf(os.Stderr, "Error: %v\n", err)
-			os.Exit(1)
+			return c.fail("Error: %v", err)
 		}
 
 		// Checked against the forms that exist, for the reason ValidateScopes is
@@ -109,51 +99,50 @@ func Token(args []string) {
 		if len(args) > 5 {
 			formIDs, err = validateFormIDs(s, args[5])
 			if err != nil {
-				fmt.Fprintf(os.Stderr, "Error: %v\n", err)
-				os.Exit(1)
+				return c.fail("Error: %v", err)
 			}
 		}
 
 		raw, tok, err := s.CreateAPIToken(u.ID, args[2], scopes.Strings(), formIDs, expiry)
 		if err != nil {
-			fmt.Fprintf(os.Stderr, "Error: %v\n", err)
-			os.Exit(1)
+			return c.fail("Error: %v", err)
 		}
 
 		expires := "never expires"
 		if !tok.ExpiresAt.IsZero() {
 			expires = "expires " + tok.ExpiresAt.Format("2006-01-02 15:04") + " UTC"
 		}
-		fmt.Printf("Token %q created for %s with scopes %s, reaching %s, %s.\n\n",
+		fmt.Fprintf(c.out, "Token %q created for %s with scopes %s, reaching %s, %s.\n\n",
 			tok.Name, u.Username, scopes, tok.Scope(), expires)
-		fmt.Printf("  %s\n\n", raw)
-		fmt.Println("This is the only time it is shown — only a hash is stored.")
-		fmt.Println("Send it as an Authorization: Bearer header to the /mcp endpoint.")
-		fmt.Println("The endpoint serves requests only when MCP_ENABLED=true.")
+		fmt.Fprintf(c.out, "  %s\n\n", raw)
+		fmt.Fprintln(c.out, "This is the only time it is shown — only a hash is stored.")
+		fmt.Fprintln(c.out, "Send it as an Authorization: Bearer header to the /mcp endpoint.")
+		fmt.Fprintln(c.out, "The endpoint serves requests only when MCP_ENABLED=true.")
 
 	case "revoke":
 		if len(args) < 3 {
-			fmt.Fprintln(os.Stderr, "Usage: formward token revoke <username> <token-id>")
-			os.Exit(1)
+			return c.fail("Usage: formward token revoke <username> <token-id>")
 		}
-		u := mustUser(s, args[1])
+		u, ok := c.findUser(s, args[1])
+		if !ok {
+			return 1
+		}
 		removed, err := s.DeleteAPIToken(u.ID, args[2])
 		if err != nil {
-			fmt.Fprintf(os.Stderr, "Error: %v\n", err)
-			os.Exit(1)
+			return c.fail("Error: %v", err)
 		}
 		if !removed {
 			// Not an error exit: the end state the operator wanted is the end
 			// state they have. Saying nothing happened is the honest part.
-			fmt.Printf("No token %s belongs to %q — nothing was revoked.\n", args[2], args[1])
-			return
+			fmt.Fprintf(c.out, "No token %s belongs to %q — nothing was revoked.\n", args[2], args[1])
+			return 0
 		}
-		fmt.Printf("Token %s revoked. Any client using it is refused from now on.\n", args[2])
+		fmt.Fprintf(c.out, "Token %s revoked. Any client using it is refused from now on.\n", args[2])
 
 	default:
-		fmt.Fprintf(os.Stderr, "Unknown command: token %s\n", args[0])
-		os.Exit(1)
+		return c.fail("Unknown command: token %s", args[0])
 	}
+	return 0
 }
 
 // validateFormIDs turns a comma-separated list into the ids of forms that
@@ -215,13 +204,13 @@ func parseTokenExpiry(days string) (time.Duration, error) {
 	return time.Duration(n) * 24 * time.Hour, nil
 }
 
-// mustUser resolves a username or exits. Every token command is scoped to a
-// user, so this is the same three lines four times over otherwise.
-func mustUser(s *store.Store, username string) store.User {
+// findUser resolves a username; ok is false when there is none, which has been
+// said. Every token command is scoped to a user.
+func (c command) findUser(s *store.Store, username string) (store.User, bool) {
 	u, err := s.GetUserByUsername(username)
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "Error: no user %q\n", username)
-		os.Exit(1)
+		c.fail("Error: no user %q", username)
+		return u, false
 	}
-	return u
+	return u, true
 }

@@ -320,20 +320,20 @@ var (
 
 // StagedUploadPattern matches the temp files the handler stages beside the
 // database while a restore is in flight.
-const StagedUploadPattern = "dsforms-import-*.db"
+const StagedUploadPattern = "formward-import-*.db"
 
-// stagedUploadSidecars matches the WAL and journal files SQLite writes beside a
-// staged upload while it is being stripped.
+// earlierStagedUploadPattern is what versions before the new name called them. A
+// process stopped during a restore may have left one for the next version.
+const earlierStagedUploadPattern = "dsforms-import-*.db"
+
+// stagedUploadSidecars are the endings of the WAL and journal files SQLite
+// writes beside a staged upload while it is being stripped.
 //
 // A raw copy of a live database arrives in WAL mode, so opening it to clear the
 // credential tables creates these. Without them in the sweep, a crash mid-strip
 // leaks a file up to the size of the database, forever, on the volume the sweep
 // exists to keep from filling.
-var stagedUploadSidecars = []string{
-	StagedUploadPattern + "-wal",
-	StagedUploadPattern + "-shm",
-	StagedUploadPattern + "-journal",
-}
+var stagedUploadSidecars = []string{"", "-wal", "-shm", "-journal"}
 
 // SweepStagedUploads removes leftover restore uploads from dir.
 //
@@ -351,12 +351,14 @@ var stagedUploadSidecars = []string{
 // file wastes space, and refusing to boot over it would be the worse trade.
 func SweepStagedUploads(dir string) (int, error) {
 	var matches []string
-	for _, pattern := range append([]string{StagedUploadPattern}, stagedUploadSidecars...) {
-		found, err := filepath.Glob(filepath.Join(dir, pattern))
-		if err != nil {
-			return 0, fmt.Errorf("sweep staged uploads: %w", err)
+	for _, pattern := range []string{StagedUploadPattern, earlierStagedUploadPattern} {
+		for _, ending := range stagedUploadSidecars {
+			found, err := filepath.Glob(filepath.Join(dir, pattern+ending))
+			if err != nil {
+				return 0, fmt.Errorf("sweep staged uploads: %w", err)
+			}
+			matches = append(matches, found...)
 		}
-		matches = append(matches, found...)
 	}
 	var removed int
 	for _, m := range matches {
@@ -445,12 +447,10 @@ func Import(s Store, uploadedPath, dbPath string) error {
 	// without this check the next restore silently destroys that file. That is
 	// the whole disaster: a process killed between the park and the swap leaves
 	// the real database at .rollback and nothing at dbPath; the container
-	// restarts, store.New creates an empty database and re-seeds admin/admin, and
-	// the operator — seeing an empty instance — restores a backup, which renames
-	// that empty database over the last copy of their data.
-	//
-	// Nothing else in the codebase looks at this file, so refusing here is what
-	// makes it survivable.
+	// restarts, and a start that made an empty database there would show an empty
+	// instance, whose operator restores a backup and renames that empty database
+	// over the last copy of their data. config.ResolveDBPath refuses such a
+	// start; this refusal holds for whatever still got a database there.
 	if _, err := os.Stat(dbPath + rollbackSuffix); err == nil {
 		return fmt.Errorf("%w: %w: %s already exists, which means a previous restore "+
 			"did not finish. That file may be your database — move it somewhere safe "+
@@ -515,8 +515,8 @@ func Import(s Store, uploadedPath, dbPath string) error {
 			if err := os.Rename(parkPath, dbPath); err != nil {
 				return fmt.Errorf("%w: restore failed (%w) and the previous database "+
 					"could not be moved back: it is still at %s. Do not restart until "+
-					"it has been moved back to %s — a restart with no database there "+
-					"creates an empty one and re-enables the default admin login: %w",
+					"it has been moved back to %s; an empty "+
+					"database there would bring back the default admin login: %w",
 					ErrUnavailable, cause, parkPath, dbPath, err)
 			}
 		}
@@ -528,8 +528,8 @@ func Import(s Store, uploadedPath, dbPath string) error {
 		// could even log in to notice. Verified before trusting it.
 		if _, err := os.Stat(dbPath); err != nil {
 			return fmt.Errorf("%w: restore failed (%w) and there is no database at %s. "+
-				"Check for %s before restarting, since starting with no database "+
-				"creates an empty one and re-enables the default admin login: %w",
+				"Check for %s before restarting, and move it back. With neither file, "+
+				"a start creates an empty database and re-enables the default admin login: %w",
 				ErrUnavailable, cause, dbPath, parkPath, err)
 		}
 		if err := s.Reopen(dbPath); err != nil {

@@ -33,9 +33,9 @@ starts, and warns about it on every boot.
 Either from the admin at **System → API tokens**, or from the CLI:
 
 ```bash
-docker compose exec dsforms ./dsforms token create admin "laptop" read,write
-docker compose exec dsforms ./dsforms token list admin
-docker compose exec dsforms ./dsforms token revoke admin <token-id>
+docker compose exec dsforms ./formward token create admin "laptop" read,write
+docker compose exec dsforms ./formward token list admin
+docker compose exec dsforms ./formward token revoke admin <token-id>
 ```
 
 The CLI is the safer of the two — the value is printed to a terminal you already
@@ -57,7 +57,7 @@ would demand `SECRET_KEY` and make it useless on a fresh install, which is when
 it is most wanted — so it takes the days as a fourth argument instead:
 
 ```bash
-docker compose exec dsforms ./dsforms token create admin "ci" read 90
+docker compose exec dsforms ./formward token create admin "ci" read 90
 ```
 
 ## Connecting a client
@@ -183,7 +183,7 @@ choose *Only the forms I choose* and tick them; from the CLI, pass the ids after
 the days argument:
 
 ```bash
-docker compose exec dsforms ./dsforms token create admin "careers bot" read 0 <form-id>
+docker compose exec dsforms ./formward token create admin "careers bot" read 0 <form-id>
 ```
 
 Ticking a form binds the token whether or not you moved the radio, because the

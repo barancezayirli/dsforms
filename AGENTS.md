@@ -172,7 +172,7 @@ Dependencies point one way. Nothing below imports anything above it, and there
 are no cycles.
 
 ```
-main.go        config, store, handler construction, routes, CLI — no logic
+main.go        config, store, handler construction, routes — no logic
   │            also constructs mail, webhook, broadcaster and mcpserver, and
   │            wires the first three into handler through the interfaces
   │            handler declares
@@ -199,6 +199,7 @@ Nothing else crosses that edge, and `mcpserver` imports no handler.
 Verified with `go list -f '{{join .Imports "\n"}}'`, not from memory:
 
 - `handler` → auth, backup, flash, mcpserver, oauth, ratelimit, redact, safe, screen, store, urlsafe
+- `cli` → backup, config, mcpserver, store
 - `store` → screen · `config` → screen · `broadcaster` → safe, store
 - `mcpserver` → redact, screen, store
 - `auth`, `mail`, `webhook` → store · `ratelimit` → safe
@@ -253,6 +254,13 @@ diagram claimed `mail` for two rounds because nobody did, and it claimed
   concrete type in, and pinned explicitly in the `var _` block at the top of
   `main.go` — a new consumer interface belongs there too. `broadcaster` pins its
   own with `var _ Store = (*store.Store)(nil)`.
+- **`config.ResolveDBPath` is the only place that knows where the data is.** It
+  looks and never creates, moves or removes. `DB_PATH` wins; unset, it is
+  `/data/formward.db`, or the file an earlier install has under the old name, and it
+  refuses where opening a file could show an empty install beside data. Every
+  command and the server take the path from it.
+- **`cli` runs the commands** and only `main.go` imports it. It never calls
+  `os.Exit` and never loads the server's settings.
 - **`main.go` holds no business logic**, and there is no global state outside it.
 
 ### Adding a package
@@ -605,7 +613,8 @@ on a console error or a file that does not load.
 ```
 main.go                  wiring only
 internal/
-  config/                env → Config
+  config/                env → Config, and where the data file is
+  cli/                   the user, token and backup commands
   store/                 all SQLite
   auth/ flash/           sessions, one-time messages
   screen/                the hold/accept decision; implementation sealed
@@ -614,7 +623,8 @@ internal/
   mail/ webhook/ backup/ broadcaster/
   safe/                  run a func without letting a panic escape
   astcheck/ oldname/     tooling, used by tests only: the harness for the
-                         structural guards, and the search for the old name
+  dirstate/              structural guards, the search for the old name, and
+                         what a folder holds
   handler/               HTTP
 templates/               html/template, embedded
 static/                  app.css, app.js, fonts — embedded

@@ -7,38 +7,27 @@ import (
 	"time"
 
 	"github.com/barancezayirli/formward/internal/backup"
-	"github.com/barancezayirli/formward/internal/store"
 )
 
-// Backup runs the backup command.
-func Backup(args []string) {
+func (c command) backup(args []string) int {
 	if len(args) == 0 || args[0] != "create" {
-		fmt.Fprintln(os.Stderr, "Usage: formward backup create")
-		os.Exit(1)
+		return c.fail("Usage: formward backup create")
 	}
 
 	backupDir := os.Getenv("BACKUP_LOCAL_DIR")
 	if backupDir == "" {
-		fmt.Fprintln(os.Stderr, "Error: BACKUP_LOCAL_DIR is not set")
-		os.Exit(1)
+		return c.fail("Error: BACKUP_LOCAL_DIR is not set")
 	}
 
-	dbPath := os.Getenv("DB_PATH")
-	if dbPath == "" {
-		dbPath = "/data/dsforms.db"
-	}
-
-	s, err := store.New(dbPath)
-	if err != nil {
-		fmt.Fprintf(os.Stderr, "Error opening database: %v\n", err)
-		os.Exit(1)
+	s, ok := c.open()
+	if !ok {
+		return 1
 	}
 	defer s.Close()
 
 	exportPath, err := backup.Export(s.DB())
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "Error creating backup: %v\n", err)
-		os.Exit(1)
+		return c.fail("Error creating backup: %v", err)
 	}
 
 	// Move to backup dir with timestamp filename
@@ -48,23 +37,21 @@ func Backup(args []string) {
 	// Ensure backup dir exists
 	if err := os.MkdirAll(backupDir, 0755); err != nil {
 		os.Remove(exportPath)
-		fmt.Fprintf(os.Stderr, "Error creating backup directory: %v\n", err)
-		os.Exit(1)
+		return c.fail("Error creating backup directory: %v", err)
 	}
 
 	if err := os.Rename(exportPath, destPath); err != nil {
 		// If rename fails (cross-device), try copy
 		data, readErr := os.ReadFile(exportPath)
 		if readErr != nil {
-			fmt.Fprintf(os.Stderr, "Error reading backup: %v\n", readErr)
-			os.Exit(1)
+			return c.fail("Error reading backup: %v", readErr)
 		}
 		if writeErr := os.WriteFile(destPath, data, 0644); writeErr != nil {
-			fmt.Fprintf(os.Stderr, "Error writing backup to %s: %v\nTemp file preserved at: %s\n", destPath, writeErr, exportPath)
-			os.Exit(1)
+			return c.fail("Error writing backup to %s: %v\nTemp file preserved at: %s", destPath, writeErr, exportPath)
 		}
 		os.Remove(exportPath) // Only delete after successful write
 	}
 
-	fmt.Printf("Backup created: %s\n", destPath)
+	fmt.Fprintf(c.out, "Backup created: %s\n", destPath)
+	return 0
 }

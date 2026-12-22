@@ -13,16 +13,16 @@ From the command line — useful when you are locked out:
 
 ```bash
 # List users
-docker compose exec dsforms ./dsforms user list
+docker compose exec dsforms ./formward user list
 
 # Add a user
-docker compose exec dsforms ./dsforms user add alice secretpassword
+docker compose exec dsforms ./formward user add alice secretpassword
 
 # Reset a password
-docker compose exec dsforms ./dsforms user set-password admin a-new-passphrase
+docker compose exec dsforms ./formward user set-password admin a-new-passphrase
 
 # Delete a user
-docker compose exec dsforms ./dsforms user delete alice
+docker compose exec dsforms ./formward user delete alice
 ```
 
 The seeded `admin` / `admin` account is written directly rather than through the
@@ -37,7 +37,7 @@ From the command line:
 
 ```bash
 # Set BACKUP_LOCAL_DIR in .env first
-docker compose exec dsforms ./dsforms backup create
+docker compose exec dsforms ./formward backup create
 ```
 
 The snapshot is a standard SQLite file taken with `VACUUM INTO`, so it is safe
@@ -54,13 +54,14 @@ that `-wal` may hold writes the old database never checkpointed, and Formward
 installs no signal handler, so a container stop leaves them there.
 
 Move all three into a directory together, keeping their names. SQLite finds a
-log only at `<database>-wal`, so renaming them apart — `dsforms.db.old` beside
-`dsforms.db-wal.old` — detaches the log and the writes in it stop being visible.
+log only at `<database>-wal`, so renaming them apart — `formward.db.old` beside
+`formward.db-wal.old` — detaches the log and the writes in it stop being visible.
 They are still in the file: name it for the database it belongs to, here
-`dsforms.db.old-wal`, and it is found again, as long as nothing has opened that
-database for writing in the meantime. Not `dsforms.db-wal` — that name now
+`formward.db.old-wal`, and it is found again, as long as nothing has opened that
+database for writing in the meantime. Not `formward.db-wal` — that name now
 belongs to the database you restored, and SQLite would replay these frames over
 it.
+An install made before the rename has `dsforms.db`, and the same holds for it.
 
 Restoring through the Backups page is the safer route and does none of this by
 hand: it checkpoints the running database first and refuses outright if the log
@@ -100,7 +101,7 @@ That is the dangerous outcome, because nothing downstream can tell. The read is
 not atomic either, so the copy can come out torn instead — usually the louder
 failure, since a torn file tends to refuse to open or fail the integrity check,
 though one torn mid-checkpoint can be structurally valid and pass. Use the
-Backups page, `dsforms backup create`, or `VACUUM INTO` against the live
+Backups page, `formward backup create`, or `VACUUM INTO` against the live
 database itself.
 
 **A snapshot is still sensitive.** Nothing but those two tables is stripped, so
@@ -145,8 +146,12 @@ A restore replaces the live database, so it is written to fail safely:
   that reason does not say, it reports the file as rejected rather than guess:
   so if re-uploading fails the same way, the server log is the place to look.
 - In the one case where neither works, the message names the file your data is
-  in (`<DB_PATH>.rollback`) and says not to restart before moving it back —
-  starting with no database there creates an empty one.
+  in (`<DB_PATH>.rollback`) and says not to restart before moving it back.
+
+The server and every command refuse to start where the data file is missing and
+its `.rollback` copy is there, or a `-wal` log with something in it is, so that
+no empty database is made beside your data. The message names the files and says
+what to do.
 
 If a restore is interrupted by the process dying, Formward refuses to start
 another one while `<DB_PATH>.rollback` exists, because that file may be your

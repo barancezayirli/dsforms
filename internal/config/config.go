@@ -77,14 +77,14 @@ type Config struct {
 // the built program set it when they link it (-X), so none reads a real /data.
 var dataDir = "/data"
 
-// ResolveDBPath returns the data file the server and every command use.
-func ResolveDBPath() (string, error) {
-	panic("todo")
-}
-
 // Load reads configuration from environment variables.
-// It panics on missing required values so the app fails fast at startup.
+// It panics on missing required values, and on a data folder it cannot take a
+// data file from, so the app fails fast at startup.
 func Load() Config {
+	dbPath, err := ResolveDBPath()
+	if err != nil {
+		panic(err)
+	}
 	baseURL := os.Getenv("BASE_URL")
 	mcpEnabled := envOrBool("MCP_ENABLED", false)
 	mcpAllowInsecure := envOrBool("MCP_ALLOW_INSECURE", false)
@@ -101,7 +101,7 @@ func Load() Config {
 	return Config{
 		ListenAddr:           envOr("LISTEN_ADDR", ":8080"),
 		BaseURL:              baseURL,
-		DBPath:               envOr("DB_PATH", "/data/dsforms.db"),
+		DBPath:               dbPath,
 		SecretKey:            requireEnv("SECRET_KEY"),
 		SMTPHost:             os.Getenv("SMTP_HOST"),
 		SMTPPort:             envOrInt("SMTP_PORT", 587),

@@ -117,7 +117,7 @@ func (h *BackupHandler) Import(w http.ResponseWriter, r *http.Request) {
 	// deployment, and it was live: at the feature's first commit the form field
 	// name still matched, so restores reached the rename and failed there. The
 	// later field-name mismatch only hid it for the last stretch.
-	tmp, err := os.CreateTemp(filepath.Dir(h.DBPath), "dsforms-import-*.db")
+	tmp, err := os.CreateTemp(filepath.Dir(h.DBPath), backup.StagedUploadPattern)
 	if err != nil {
 		log.Printf("backup import: create temp file beside %s: %v", h.DBPath, err)
 		flash.Set(w, h.SecretKey, "error",
