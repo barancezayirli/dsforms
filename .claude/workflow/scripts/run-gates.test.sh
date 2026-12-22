@@ -163,12 +163,12 @@ slow_report='gate=mkdir -p w && printf "%s\n" "{\"Action\":\"pass\",\"Package\":
 fresh "$slow_report" 'gate=echo later >> ran.log' 'slow_limit=10' 'junit=w/*.jsonl' 'alone.*.jsonl=echo {test} >> ran.log; echo took 1.5s; echo 1 test passed'
 want 0 "p TestA took 30.0s among the others and 1.5s alone" "a test that is quick alone passes, and is named" "$gates"
 [ "$(tr '\n' ' ' < ran.log)" = "p TestA p TestB later " ] || { echo "FAIL quick alone: ran $(tr '\n' ' ' < ran.log)"; fail=1; }
-# On a very busy computer many are over the limit: each is run alone, up to 20 of them.
+# On a very busy computer many are over the limit: each is run alone, up to 60 of them.
 many() { printf 'gate=mkdir -p w && for n in $(seq %s); do printf "{\\"Action\\":\\"pass\\",\\"Package\\":\\"p\\",\\"Test\\":\\"Test%%s\\",\\"Elapsed\\":30}\\n" "$n"; done > w/r.jsonl' "$1"; }
-fresh "$(many 20)" 'slow_limit=10' 'junit=w/*.jsonl' 'alone.*.jsonl=echo took 1s; echo 1 test passed'
-want 0 "p Test20 took 30.0s among the others and 1s alone" "20 tests that are quick alone pass" "$gates"
-fresh "$(many 21)" 'slow_limit=10' 'junit=w/*.jsonl' 'alone.*.jsonl=echo took 1s; echo 1 test passed'
-want 1 "a test over slow_limit" "more than 20 slow tests fail the gate" "$gates"
+fresh "$(many 60)" 'slow_limit=10' 'junit=w/*.jsonl' 'alone.*.jsonl=echo took 1s; echo 1 test passed'
+want 0 "p Test60 took 30.0s among the others and 1s alone" "60 tests that are quick alone pass" "$gates"
+fresh "$(many 61)" 'slow_limit=10' 'junit=w/*.jsonl' 'alone.*.jsonl=echo took 1s; echo 1 test passed'
+want 1 "a test over slow_limit" "more than 60 slow tests fail the gate" "$gates"
 fresh "$slow_report" 'slow_limit=10' 'junit=w/*.jsonl' 'alone.*.jsonl=case {test} in *TestB) echo took 10.1s ;; *) echo took 2s ;; esac; echo 1 test passed'
 want 1 "slow: p TestB took 31.0s, 10.1s alone" "a test that is slow alone too fails" "$gates"
 fresh "$slow_report" 'slow_limit=10' 'junit=w/*.jsonl' 'alone.*.jsonl=echo took 1s; echo 1 test failed; false'
