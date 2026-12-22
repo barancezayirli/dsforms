@@ -455,6 +455,8 @@ func TestWhoeverGaveAnAddressTheFormTookCanBeAnswered(t *testing.T) { // GRD-AC2
 		{`"a,b"@example.com`, `"a,b"@example.com`},
 		{`Ada <"a,b"@example.com>`, `"a,b"@example.com`},
 		{`"a b"@example.com`, `"a b"@example.com`},
+		{`"ada@home"@example.com`, `"ada@home"@example.com`}, // one "@" stands between the two parts, and only that
+		{`Ada <"@@"@example.com>`, `"@@"@example.com`},
 		{`"ada,evil@evil.example"@example.com`, `"ada,evil@evil.example"@example.com`},
 		{`"ada?bcc=evil@evil.example"@example.com`, `"ada?bcc=evil@evil.example"@example.com`},
 		{"Ada <ada?bcc=evil&cc=evil@example.com>", "ada?bcc=evil&cc=evil@example.com"},
@@ -484,7 +486,7 @@ func TestWhoeverGaveAnAddressTheFormTookCanBeAnswered(t *testing.T) { // GRD-AC2
 			}
 			address, ok := strings.CutPrefix(reply[0], "mailto:")
 			to, err := url.PathUnescape(address)
-			if !ok || err != nil || to != tt.to || strings.ContainsAny(address, "?&,\r\n \"") {
+			if !ok || err != nil || to != tt.to || strings.ContainsAny(address, "?&,\r\n \"") || strings.Count(address, "@") != 1 {
 				t.Errorf("GRD-AC21 %s: %q is answered with %q, want %q and nothing beside it", where, tt.typed, reply[0], tt.to)
 			}
 		})

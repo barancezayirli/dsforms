@@ -12,7 +12,7 @@ Commit: the one with `Tests: T9`. Stub: `DeleteSubmissions` gives a count, alway
 | AC22, D24 | search_page_test.go, deleted_test.go: with their form, 50 newest, 50 and 51 red; anything typed green | |
 | AC20, 21 | added: e2e, after a delete the same page and rows, with and without a script; the menu's number after a message was opened | red |
 | AC20, 21 | added: inbox_test.go, a delete never leads out of the inbox | green |
-| Review | listed_test.go (A1, A4, A5; A7 green), message_test.go (A2), search_page_test.go and internal/mcpserver/searchwords_test.go (A9), internal/handler/digest_test.go (A5), e2e/messages.spec.ts (A3; S1, S2, S3, S5, S6 in one test, S4's one line green; no bin on a phone) | red |
+| Review | listed_test.go (A1, A4, A5; A7 green), message_test.go (A2), search_page_test.go and internal/mcpserver/searchwords_test.go (A9), internal/handler/digest_test.go (A5), e2e/messages.spec.ts (A3; S1, S2, S3, S5, S6 in one test, S4's one line green; no bin on a phone); second look: typed_test.go (B1, B4, B5), digest_test.go (B1, B4, B5), search_page_test.go, searchwords_test.go and internal/store/searchtime_test.go (B2), e2e/order.spec.ts (B3: every order of four steps, 7 s), message_test.go (B6), inbox_test.go (B7, green); the allow button and normal searches green | red |
 | AC20, 22 | inbox_size_test.go: 10,000 messages ask and read no more than 200 | green |
 | AC20-22 | look_test.go: the three pages are off the list, `message-fields` is a part | red |
 | AC20-22, 32, 34, R13 | e2e/messages.spec.ts, 28 tests: 17 red, 11 green; question.spec.ts: the row's button, 4 red | |

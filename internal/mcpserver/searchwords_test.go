@@ -26,6 +26,11 @@ func TestSearchCountsItsFirst50DifferentWords(t *testing.T) { // GRD-AC22
 		fifty + strings.Repeat(" absent", 20_000):       1,
 		strings.Join(words[:49], " ") + " absent":       0,
 		strings.Repeat(words[0]+" ", 60) + " " + "gone": 0,
+		// Joined with anything they are the same words.
+		strings.Join(words, "-") + "-absent":                       1,
+		strings.Join(words, "@") + ".absent.absent":                1,
+		strings.Join(words, ".") + strings.Repeat(".absent", 2000): 1,
+		strings.Join(words[:49], "'") + "'absent":                  0,
 	} {
 		out := decode[listSubmissionsOut](t, call(t, session, "search_submissions", map[string]any{"query": query}))
 		if len(out.Submissions) != want {

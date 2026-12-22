@@ -1,6 +1,7 @@
 package handler
 
 import (
+	"encoding/json"
 	"errors"
 	"regexp"
 	"strings"
@@ -183,6 +184,38 @@ func TestTheDailySummaryCutsALongName(t *testing.T) { // GRD-AC20
 			if over == 0 && (cut || n != 100) || over > 0 && (!cut || n != 100 && n != 99) || strings.Contains(m.body, "\uFFFD") {
 				t.Errorf("GRD-AC20 a name of %d %q is there with %d of them, cut: %v", 100+over, letter, n, cut)
 			}
+		}
+	}
+}
+
+func TestTheDailySummaryNamesTheSenderAsThePagesDo(t *testing.T) { // GRD-D23, GRD-AC20
+	t.Parallel()
+	for _, tt := range []struct {
+		fields map[string]string
+		want   string
+	}{
+		{map[string]string{"": "Nameless words"}, "Nameless words"},
+		{map[string]string{"": "stranger@example.com", "name": "Ada"}, "Ada"},
+		{map[string]string{"": "stranger@example.com", "email": "ada@example.com"}, "ada@example.com"},
+		{map[string]string{"": "Nameless words", "subject": "Refund please"}, "Refund please"},
+		{map[string]string{"": " ", "rating": "5"}, "5"},
+		{map[string]string{"name": "\u00a0\u3000", "email": "ada@example.com"}, "ada@example.com"},
+		{map[string]string{"name": " Ada\r\n\t  · Bob — score 0\u2028Lind "}, "Ada · Bob — score 0 Lind"}, // on one line
+		{map[string]string{"name": strings.Repeat("w", 98) + "👨\u200d👩\u200d👧"}, strings.Repeat("w", 98) + "…"},
+	} {
+		s, m, d := digestFixture(t)
+		raw, err := json.Marshal(tt.fields)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := s.CreateHeldSubmission(store.Submission{ID: "h1", FormID: "f1", RawData: string(raw), CreatedAt: time.Now().UTC()}, 7, 6, nil); err != nil {
+			t.Fatalf("CreateHeldSubmission: %v", err)
+		}
+		if _, err := d.Run(); err != nil {
+			t.Fatalf("Run: %v", err)
+		}
+		if want := "\n  · " + tt.want + " — score 7\n"; !strings.Contains(m.body, want) {
+			t.Errorf("GRD-D23 %+q: the daily email has no line %+q:\n%+q", tt.fields, want, m.body)
 		}
 	}
 }
