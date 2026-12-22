@@ -40,3 +40,6 @@ Pictures: planning/qa/phase-1/T9/.
   also the parts of a Korean letter and joined Indian letters (submissions_sender_test.go).
 - B6: the part before the last "@" is escaped by itself. B7: inbox_test.go has it. B8, D7: nothing changed.
 - For T10: `Field`, which `splitSubmissionFields` gives back, is declared in submissions_reader.go:18 and moves along.
+- Gate: twice red at 5/6 for time alone, with no failed test. Alone under -race, on a busy computer (load 15-30):
+  typed_test.go `TestACutNeverSplits…` 7.8-10.3s, listed_test.go:229 `TestAPageOfTheLongestMessages…` 6-11.9s (6.4-9.7s
+  on the code before). Both stand at the limit of 10s: for the test author to mark as slow or make faster.
