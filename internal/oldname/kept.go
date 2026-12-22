@@ -11,6 +11,14 @@ const (
 // path is set.
 const DataFile = "/data/dsforms.db"
 
+// What a browser still holds from before the new name: two cookies, which nothing
+// reads any more, and the setting of a collapsed menu.
+const (
+	SessionCookie = "dsforms_session"
+	FlashCookie   = "dsforms_flash"
+	MenuSetting   = "dsforms.rail"
+)
+
 // List is every place that keeps the old name. A place that is not here, or
 // that says more than its entry does, fails the search.
 var List = []Kept{
@@ -43,6 +51,8 @@ var List = []Kept{
 	{Place: "internal/backup/restore_test.go", Text: `"dsforms-backup-`, Reason: "the sweep must leave backups made by the command (GRD-D13)"},
 	{Place: "internal/handler/page_test.go", Text: `"dsforms.db"`, Reason: "the page names the file an existing install really uses (GRD-D4)"},
 	{Place: "password_strength_test.go", Text: `"DSFORMS_`, Reason: "settings under either name must not weaken a password"},
+
+	{Place: "e2e/look.spec.ts", Text: `'dsforms.rail'`, Reason: "a menu collapsed before the new name stays collapsed"},
 
 	// For now: the data path, the program, and the commands in the guides.
 	{Place: "main.go", Text: `"/data/dsforms.db"`, Until: "T6", Reason: "each command has its own copy of the data path until there is one"},

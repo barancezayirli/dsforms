@@ -262,6 +262,11 @@ func humanBytes(n int64) string {
 	return fmt.Sprintf("%.1f %cB", float64(n)/float64(div), suffixes[exp])
 }
 
+// NotFound answers a request for something that is not there, or no longer is.
+func (b *Base) NotFound(w http.ResponseWriter, r *http.Request) {
+	panic("todo")
+}
+
 // Render executes a page template through the shell and handles the error in
 // the one way every handler already handled it.
 func (b *Base) Render(w http.ResponseWriter, name string, data any) {

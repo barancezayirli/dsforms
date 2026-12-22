@@ -2,6 +2,7 @@ package handler
 
 import (
 	"bytes"
+	"html"
 	"html/template"
 	"net/http/httptest"
 	"os"
@@ -21,9 +22,9 @@ import (
 // the same reason waitlist_admin_test.go uses ParseFiles.
 const templateDir = "../../templates"
 
-// realTemplates parses templates/ exactly as main.go does, including the
-// funcmap. Kept in step with parseTemplates by TestRealTemplatesCoverEveryPage
-// below, which fails if a page is added to one list and not the other.
+// realTemplates parses the pages with a menu exactly as main.go does, including
+// the funcmap. TestRealTemplatesCoverEveryPage below fails on a page that is not
+// in Pages.
 func realTemplates(t *testing.T) map[string]*template.Template {
 	t.Helper()
 
@@ -52,16 +53,35 @@ func realTemplates(t *testing.T) map[string]*template.Template {
 	return out
 }
 
-// basePageNames mirrors main.go's basePages. It cannot import it (main is not
-// importable), so TestRealTemplatesCoverEveryPage guards the duplication by
-// walking the templates directory.
-var basePageNames = []string{
-	"dashboard.html", "form_new.html", "form_edit.html", "form_detail.html",
-	"submission_detail.html", "users.html", "users_new.html", "account.html",
-	"backups.html", "waitlists.html", "waitlist_new.html", "waitlist_edit.html",
-	"waitlist_detail.html", "broadcast_new.html", "broadcast_detail.html",
-	"quarantine.html", "rules.html", "home.html", "search.html", "tokens.html", "token_new.html",
+// allTemplates is every page, as main.go hands them to the handlers.
+func allTemplates(t *testing.T) map[string]*template.Template {
+	t.Helper()
+	out := realTemplates(t)
+	for _, p := range Pages {
+		if p.Bare {
+			out[p.File] = standaloneTemplate(t, p.File)
+		}
+	}
+	return out
 }
+
+var notShown = regexp.MustCompile(`(?s)<(script|style|title|svg)\b.*?</(script|style|title|svg)>|<!--.*?-->|<[^>]*>`)
+
+// shownText is the words of a page, one space between them.
+func shownText(page string) string {
+	return strings.Join(strings.Fields(html.UnescapeString(notShown.ReplaceAllString(page, " "))), " ")
+}
+
+// basePageNames are the pages with the menu, out of the one list main.go reads.
+var basePageNames = func() []string {
+	var names []string
+	for _, p := range Pages {
+		if !p.Bare {
+			names = append(names, p.File)
+		}
+	}
+	return names
+}()
 
 // TestBasePagesExecuteWithTheirRealData is the coverage the parse tests cannot
 // give. html/template resolves struct fields at *execution*, so a template
@@ -313,6 +333,49 @@ func TestQuarantinePanelFragmentExecutes(t *testing.T) {
 	}
 }
 
+// TestAPieceForTheSidePanelSaysWhenSomethingIsMissing is GRD-R10 (design E9,
+// E10): the piece a page is asked for is that part alone, and a part of it that
+// could not be loaded is said in it, since the frame around it is not there.
+func TestAPieceForTheSidePanelSaysWhenSomethingIsMissing(t *testing.T) {
+	t.Parallel()
+	const warning = "Some data could not be loaded, so counts here may be wrong or missing."
+	templates := realTemplates(t)
+	message := populatedPageData()["submission_detail.html"].(submissionDetailData)
+	held := populatedPageData()["quarantine.html"].(quarantineData)
+	for _, missing := range []bool{true, false} {
+		message.Degraded, held.Degraded = missing, missing
+		piece := held
+		piece.Fragment = true
+		for _, tc := range []struct {
+			page, piece string
+			data        any
+			has         []string
+		}{
+			{"submission_detail.html", "drawer", message, []string{"Hello", "jane@example.com", "Hidden instructions"}},
+			{"quarantine.html", "held-panel", piece, []string{"Jane Doe", "Link markup", "Not spam"}},
+			{"submission_detail.html", "base", message, []string{"Hello", "Hidden instructions"}},
+			{"quarantine.html", "base", held, []string{"Jane Doe", "Not spam"}},
+		} {
+			var buf bytes.Buffer
+			if err := templates[tc.page].ExecuteTemplate(&buf, tc.piece, tc.data); err != nil {
+				t.Fatalf("%s of %s: %v", tc.piece, tc.page, err)
+			}
+			words := shownText(buf.String())
+			for _, want := range tc.has {
+				if !strings.Contains(words, want) {
+					t.Errorf("GRD-R10 the %s of %s does not show %q", tc.piece, tc.page, want)
+				}
+			}
+			if got := strings.Contains(words, warning); got != missing {
+				t.Errorf("GRD-R10 the %s of %s warns %v, with something missing %v", tc.piece, tc.page, got, missing)
+			}
+			if whole := strings.Contains(buf.String(), "<html"); whole != (tc.piece == "base") {
+				t.Errorf("GRD-R10 the %s of %s is a whole page: %v", tc.piece, tc.page, whole)
+			}
+		}
+	}
+}
+
 // The reader drawer is likewise executed directly as a fragment.
 func TestSubmissionDrawerFragmentExecutes(t *testing.T) {
 	t.Parallel()
@@ -327,8 +390,8 @@ func TestSubmissionDrawerFragmentExecutes(t *testing.T) {
 	}
 }
 
-// TestRealTemplatesCoverEveryPage guards the list above against drift: a new
-// page added to templates/ and to main.go but not here would otherwise go
+// TestRealTemplatesCoverEveryPage guards the list of pages against drift: a new
+// page added to templates/ but not to Pages would otherwise go unserved and
 // untested silently.
 func TestRealTemplatesCoverEveryPage(t *testing.T) {
 	t.Parallel()
@@ -337,21 +400,18 @@ func TestRealTemplatesCoverEveryPage(t *testing.T) {
 	if err != nil {
 		t.Fatalf("read templates: %v", err)
 	}
-	known := map[string]bool{
-		// Not base pages: the shell, the sprite, and the standalone documents
-		// main_test.go covers.
-		"base.html": true, "access_fields.html": true, "icons.html": true,
-		"login.html": true, "success.html": true, "404.html": true, "500.html": true,
-		"oauth_consent.html": true,
-	}
-	for _, name := range basePageNames {
+	known := map[string]bool{"base.html": true}
+	for _, name := range TemplatePartials {
 		known[name] = true
+	}
+	for _, p := range Pages {
+		known[p.File] = true
 	}
 	for _, e := range entries {
 		if e.IsDir() || known[e.Name()] {
 			continue
 		}
-		t.Errorf("templates/%s is not covered by basePageNames — add it with its data struct", e.Name())
+		t.Errorf("templates/%s is not in Pages — add it there, with its data in populatedPageData", e.Name())
 	}
 }
 

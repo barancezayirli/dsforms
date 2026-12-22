@@ -59,7 +59,7 @@ func TestRoutesServeTheStyledErrorPages(t *testing.T) {
 		wantStatus int
 		want       string
 	}{
-		{"404", "/definitely-not-a-route", http.StatusNotFound, "Nothing here"},
+		{"404", "/definitely-not-a-route", http.StatusNotFound, "/static/app.css"},
 		{"500", "/boom", http.StatusInternalServerError, "Something went wrong"},
 	}
 	for _, tt := range tests {

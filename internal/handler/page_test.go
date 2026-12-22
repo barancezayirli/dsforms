@@ -2,6 +2,8 @@ package handler
 
 import (
 	"bytes"
+	"html/template"
+	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
@@ -188,6 +190,98 @@ func TestBackupsPageRendersTheMeasuredSize(t *testing.T) {
 	if n := strings.Count(body, want); n < 2 {
 		t.Errorf("size appears %d time(s), want both the sidebar footer and the "+
 			"Backups card — one of the two render sites has dropped it", n)
+	}
+}
+
+// TestAPageThatBreaksWhileItIsMade is GRD-AC25: the whole answer is the error
+// page, with nothing of the page that broke and not why.
+func TestAPageThatBreaksWhileItIsMade(t *testing.T) {
+	t.Parallel()
+	broken := template.Must(template.New("broken.html").Parse(
+		`<!DOCTYPE html><p>half a page</p>{{index .Rows 9}}{{define "base"}}<!DOCTYPE html><p>half a page</p>{{index .Rows 9}}{{end}}`))
+	with := func(names ...string) map[string]*template.Template {
+		all := allTemplates(t)
+		for _, name := range names {
+			all[name] = broken
+		}
+		return all
+	}
+	rows := map[string]any{"Rows": []int{1}}
+
+	for name, show := range map[string]func(w http.ResponseWriter, r *http.Request){
+		"a page": func(w http.ResponseWriter, _ *http.Request) {
+			b := &Base{Templates: with("home.html")}
+			b.Render(w, "home.html", rows)
+		},
+		"a page that is not there": func(w http.ResponseWriter, _ *http.Request) {
+			b := &Base{Templates: with()}
+			b.Render(w, "no-such-page.html", rows)
+		},
+		"the sign-in page": func(w http.ResponseWriter, r *http.Request) {
+			h := &AuthHandler{Base: Base{Templates: with("login.html")}}
+			h.LoginPage(w, r)
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			w := httptest.NewRecorder()
+			show(w, httptest.NewRequest("GET", "/admin/login", nil))
+			if w.Code != http.StatusInternalServerError {
+				t.Errorf("GRD-AC25 status %d, want 500", w.Code)
+			}
+			if words := shownText(w.Body.String()); !strings.Contains(words, "Something went wrong") {
+				t.Errorf("GRD-AC25 not the page that says something went wrong: %.200q", words)
+			}
+			for _, bit := range []string{"half a page", "broken.html", "home.html", "no-such-page", "index", "template"} {
+				if strings.Contains(shownText(w.Body.String()), bit) {
+					t.Errorf("GRD-AC25 the page shows %q", bit)
+				}
+			}
+			if got := w.Header().Get("Content-Type"); !strings.HasPrefix(got, "text/html") {
+				t.Errorf("GRD-AC25 Content-Type %q, want a page", got)
+			}
+		})
+	}
+
+	t.Run("the error page breaks too", func(t *testing.T) {
+		t.Parallel()
+		for name, templates := range map[string]map[string]*template.Template{
+			"broken": with("home.html", "500.html"), "not there": {"home.html": broken}, "none at all": nil,
+		} {
+			w := httptest.NewRecorder()
+			(&Base{Templates: templates}).Render(w, "home.html", rows)
+			if w.Code != http.StatusInternalServerError || w.Body.Len() == 0 || strings.Contains(w.Body.String(), "half a page") {
+				t.Errorf("GRD-AC25 with the error page %s: %d %q, want 500 and a few words", name, w.Code, w.Body)
+			}
+		}
+	})
+}
+
+// TestSomethingThatIsGone is GRD-AC25 for Base.NotFound.
+func TestSomethingThatIsGone(t *testing.T) {
+	t.Parallel()
+	b := &Base{Templates: allTemplates(t)}
+	req := httptest.NewRequest("GET", "/admin/forms/%3Cb%3Ezz-marker?q=%3Cimg%20src=zz-marker%3E", nil)
+
+	w := httptest.NewRecorder()
+	b.NotFound(w, req)
+	if w.Code != http.StatusNotFound || !strings.Contains(shownText(w.Body.String()), "Page not found") {
+		t.Errorf("GRD-AC25 status %d, %.120q; want 404 and \"Page not found\"", w.Code, shownText(w.Body.String()))
+	}
+	if got := w.Header().Get("Content-Type"); !strings.HasPrefix(got, "text/html") {
+		t.Errorf("GRD-AC25 Content-Type %q, want a page", got)
+	}
+	if strings.Contains(w.Body.String(), "zz-marker") {
+		t.Error("GRD-AC25 the page shows the address")
+	}
+	if !strings.Contains(w.Body.String(), `href="/admin"`) {
+		t.Error("GRD-AC25 there is no way back to the app")
+	}
+
+	w = httptest.NewRecorder()
+	(&Base{}).NotFound(w, req)
+	if w.Code != http.StatusNotFound || w.Body.Len() == 0 {
+		t.Errorf("GRD-AC25 with no page to show: %d %q, want 404 and a few words", w.Code, w.Body)
 	}
 }
 

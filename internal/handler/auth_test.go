@@ -3,11 +3,10 @@ package handler
 import (
 	"bytes"
 	"errors"
-	"html/template"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
-	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -22,24 +21,18 @@ const testSecretKey = "test-secret-key-32-chars-long!!"
 
 func setupAuth(t *testing.T) (*store.Store, *chi.Mux) {
 	t.Helper()
+	now := time.Now()
+	return setupAuthAt(t, &now)
+}
+
+// setupAuthAt is setupAuth with a clock that the test moves.
+func setupAuthAt(t *testing.T, now *time.Time) (*store.Store, *chi.Mux) {
+	t.Helper()
 	s, err := store.New(":memory:")
 	if err != nil {
 		t.Fatalf("store.New error: %v", err)
 	}
-	now := time.Now()
-	guard := ratelimit.NewLoginGuard(5, 15*time.Minute, func() time.Time { return now })
-
-	loginTmpl := template.Must(template.New("login.html").Parse(
-		`<!DOCTYPE html><html><body>` +
-			`{{if .LoginError}}<p>Invalid username or password</p>{{end}}` +
-			`<form method="POST" action="/admin/login">` +
-			`{{if .Next}}<input type="hidden" name="next" value="{{.Next}}">{{end}}` +
-			`<input name="username"><input name="password" type="password">` +
-			`<button type="submit">Log in</button></form></body></html>`))
-
-	templates := map[string]*template.Template{
-		"login.html": loginTmpl,
-	}
+	guard := ratelimit.NewLoginGuard(5, 15*time.Minute, func() time.Time { return *now })
 
 	ah := &AuthHandler{
 		Store: s,
@@ -47,7 +40,7 @@ func setupAuth(t *testing.T) (*store.Store, *chi.Mux) {
 			Nav:       s,
 			SecretKey: testSecretKey,
 			BaseURL:   "https://example.com",
-			Templates: templates,
+			Templates: allTemplates(t),
 		},
 		LoginGuard: guard,
 	}
@@ -66,6 +59,116 @@ func setupAuth(t *testing.T) (*store.Store, *chi.Mux) {
 	})
 
 	return s, r
+}
+
+// trySignIn sends the sign-in form.
+func trySignIn(t *testing.T, r http.Handler, username, password string) *httptest.ResponseRecorder {
+	t.Helper()
+	req := httptest.NewRequest("POST", "/admin/login",
+		strings.NewReader(url.Values{"username": {username}, "password": {password}}.Encode()))
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	w := httptest.NewRecorder()
+	r.ServeHTTP(w, req)
+	return w
+}
+
+// signedIn is whether an answer signs the browser in.
+func signedIn(w *httptest.ResponseRecorder) bool {
+	return slices.ContainsFunc(w.Result().Cookies(), func(c *http.Cookie) bool {
+		return c.Name == auth.CookieName && c.Value != "" && c.MaxAge >= 0
+	})
+}
+
+// TestTheSignInPage is GRD-AC17: what each state says, auth.signin.1, 3 and 5,
+// and what none of them says yet.
+func TestTheSignInPage(t *testing.T) {
+	t.Parallel()
+	_, r := setupAuth(t)
+	const wrong = "Invalid username or password."
+	const stays = "The session could not be ended on the server. Sign in and change your password to end it."
+	for query, says := range map[string]string{"": "", "?error=1": wrong, "?logout=incomplete": stays, "?error=<b>&logout=x&next=y": ""} {
+		w := httptest.NewRecorder()
+		r.ServeHTTP(w, httptest.NewRequest("GET", "/admin/login"+query, nil))
+		page := shownText(w.Body.String())
+		for _, message := range []string{wrong, stays} {
+			if got := strings.Contains(page, message); got != (message == says) {
+				t.Errorf("GRD-AC17 /admin/login%s says %q: %v", query, message, got)
+			}
+		}
+		for _, always := range []string{"Username", "Password", "Log in"} {
+			if !strings.Contains(page, always) {
+				t.Errorf("GRD-AC17 /admin/login%s has no %q", query, always)
+			}
+		}
+		for _, never := range []string{"Email", "Forgot", "Create an account", "Sign up"} {
+			if strings.Contains(page, never) {
+				t.Errorf("GRD-R15 /admin/login%s says %q, which is not built yet", query, never)
+			}
+		}
+	}
+}
+
+// TestAWrongPasswordAndAnUnknownNameLookTheSame is GRD-AC17: a stranger can't
+// find out who has an account.
+func TestAWrongPasswordAndAnUnknownNameLookTheSame(t *testing.T) {
+	t.Parallel()
+	_, r := setupAuth(t)
+	pages := map[string]string{}
+	for _, username := range []string{"admin", "nobody-here", "", "admin' OR 1=1 --"} {
+		w := trySignIn(t, r, username, "wrong")
+		if w.Code != http.StatusFound || signedIn(w) {
+			t.Fatalf("GRD-AC17 %q: status %d, signed in %v", username, w.Code, signedIn(w))
+		}
+		page := httptest.NewRecorder()
+		r.ServeHTTP(page, httptest.NewRequest("GET", w.Header().Get("Location"), nil))
+		pages[username] = w.Header().Get("Location") + "\n" + page.Body.String()
+		if !strings.Contains(page.Body.String(), "Invalid username or password.") {
+			t.Errorf("GRD-AC17 %q: the page does not say what is wrong", username)
+		}
+		if pages[username] != pages["admin"] {
+			t.Errorf("GRD-AC17 the answer to %q is not the one a real user gets", username)
+		}
+	}
+}
+
+// TestTooManyWrongTries is GRD-AC17, auth.signin.4: the page, and when it ends.
+func TestTooManyWrongTries(t *testing.T) {
+	t.Parallel()
+	now := time.Date(2026, 12, 21, 10, 0, 0, 0, time.UTC)
+	_, r := setupAuthAt(t, &now)
+
+	for range 4 {
+		trySignIn(t, r, "admin", "wrong")
+	}
+	if w := trySignIn(t, r, "admin", "admin"); !signedIn(w) {
+		t.Fatalf("GRD-AC17 four wrong tries and the right password: %d, want signed in", w.Code)
+	}
+	for range 5 { // The right one started the count again.
+		trySignIn(t, r, "admin", "wrong")
+	}
+	fifth := now
+	for _, tc := range []struct {
+		after time.Duration
+		in    bool
+	}{{0, false}, {15*time.Minute - time.Second, false}, {15 * time.Minute, true}} {
+		now = fifth.Add(tc.after)
+		w := trySignIn(t, r, "admin", "admin")
+		if tc.in {
+			if w.Code != http.StatusFound || !signedIn(w) {
+				t.Errorf("GRD-AC17 the right password %v after the fifth wrong try: %d, want signed in", tc.after, w.Code)
+			}
+			continue
+		}
+		if w.Code != http.StatusTooManyRequests || signedIn(w) {
+			t.Errorf("GRD-AC17 the right password %v after the fifth wrong try: %d, signed in %v; want 429 and nobody", tc.after, w.Code, signedIn(w))
+		}
+		if got := w.Header().Get("Content-Type"); !strings.HasPrefix(got, "text/html") || !strings.Contains(w.Body.String(), "/static/app.css") {
+			t.Errorf("GRD-AC17 the answer is %q without the look, want a page", got)
+		}
+		if page := shownText(w.Body.String()); !strings.Contains(page, "15 minutes") {
+			t.Errorf("GRD-AC17 the page does not say to wait 15 minutes: %.200q", page)
+		}
+	}
 }
 
 func TestLoginPageReturns200(t *testing.T) {
@@ -420,15 +523,7 @@ func TestLogoutSucceedsQuietly(t *testing.T) {
 func TestLoginPageRendersTheIncompleteLogoutWarning(t *testing.T) {
 	t.Parallel()
 
-	// Parsed with the sprite, the way main.go loads it: login.html includes
-	// {{template "icons"}}, so on its own it cannot execute at all.
-	tmpl, err := template.ParseFiles(
-		filepath.Join(templateDir, "login.html"),
-		filepath.Join(templateDir, "icons.html"),
-	)
-	if err != nil {
-		t.Fatalf("parsing the real login.html: %v", err)
-	}
+	tmpl := standaloneTemplate(t, "login.html")
 
 	// Whitespace-normalised, because the copy wraps across lines in the template
 	// and an assertion that breaks on re-indentation is a test that fails for the
