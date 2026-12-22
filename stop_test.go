@@ -16,9 +16,11 @@ import (
 	"testing"
 	"time"
 
+	"github.com/barancezayirli/formward/internal/mail"
 	"github.com/barancezayirli/formward/internal/postbox"
 	"github.com/barancezayirli/formward/internal/store"
 	"github.com/barancezayirli/formward/internal/underway"
+	"github.com/barancezayirli/formward/internal/webhook"
 	"github.com/barancezayirli/formward/testdata/upgrade/support"
 )
 
@@ -86,11 +88,6 @@ func TestAStopFinishesWhatBelongsToStoredMessages(t *testing.T) { // F7, decided
 
 	site := p.start(t)
 	owner := signIn(t, site, "ada", passphrase)
-	for i, form := range []string{"mail", "hook", "chat"} {
-		if a := sends(site, "/f/"+form, i, url.Values{"message": {"to " + form}}); a.status != http.StatusOK {
-			t.Fatalf("a message to %s: %+v", form, a)
-		}
-	}
 	if a := sends(site, "/w/launch", 3, url.Values{"email": {"new@example.com"}}); a.status != http.StatusOK {
 		t.Fatalf("a sign-up: %+v", a)
 	}
@@ -99,15 +96,20 @@ func TestAStopFinishesWhatBelongsToStoredMessages(t *testing.T) { // F7, decided
 		t.Fatal(err)
 	}
 	resp.Body.Close()
+	for i, form := range []string{"mail", "hook", "chat"} { // last: a webhook is given up after 5 seconds
+		if a := sends(site, "/f/"+form, i, url.Values{"message": {"to " + form}}); a.status != http.StatusOK {
+			t.Fatalf("a message to %s: %+v", form, a)
+		}
+	}
 
 	// The three that were given back may be sent one after another.
 	p.asked(t, mails, 3, "mail server")
 	p.asked(t, hook.gate, 1, "webhook")
 	p.asked(t, chat.gate, 1, "chat service")
 	p.stops(t, site, syscall.SIGTERM)
-	mails.letGo()
 	hook.letGo()
 	chat.letGo()
+	mails.letGo()
 	p.endsWithAllDone(t)
 
 	var to []string
@@ -159,11 +161,11 @@ func TestARequestUnderWayIsAnsweredDuringAStop(t *testing.T) { // F7, decided 1
 			t.Errorf("F7 %s is answered %d %.200q, %v; want 200", what, status, said, err)
 		}
 	}
+	p.asked(t, hook.gate, 1, "webhook")
+	hook.letGo()
 	download(t, "F7 a download during a stop")
 	p.asked(t, mails, 2, "mail server")
-	p.asked(t, hook.gate, 1, "webhook")
 	mails.letGo()
-	hook.letGo()
 	p.endsWithAllDone(t)
 
 	if got := len(box.Got()); got != 2 {
@@ -398,11 +400,13 @@ func TestAStopDoesNotWaitForEver(t *testing.T) { // F7, decided 1 and 2
 	p.last = append(mailingBy(box), "BROADCAST_THROTTLE_MS=1")
 	site := p.start(t)
 
-	for i, form := range []string{"both", "hook"} {
-		if a := sends(site, "/f/"+form, i, url.Values{"message": {"zz-private to " + form}}); a.status != http.StatusOK {
+	posts := func(n int, form string) {
+		t.Helper()
+		if a := sends(site, "/f/"+form, n, url.Values{"message": {"zz-private to " + form}}); a.status != http.StatusOK {
 			t.Fatalf("a message to %s: %+v", form, a)
 		}
 	}
+	posts(0, "both")
 	if a := sends(site, "/w/launch", 2, url.Values{"email": {"new@example.com"}}); a.status != http.StatusOK {
 		t.Fatalf("a sign-up: %+v", a)
 	}
@@ -411,6 +415,10 @@ func TestAStopDoesNotWaitForEver(t *testing.T) { // F7, decided 1 and 2
 	p.until(t, "three emails without an answer", func() (bool, string) {
 		return len(box.Held()) == 3, fmt.Sprintf("%d", len(box.Held()))
 	})
+	p.until(t, "the message with an email and a webhook to be at the webhook", func() (bool, string) {
+		return len(quick.arrived()) == 1, "not there"
+	})
+	posts(1, "hook") // last: a webhook is given up after 5 seconds, and it is still asked at the stop
 	p.asked(t, never.gate, 1, "webhook")
 	p.stops(t, site, syscall.SIGTERM)
 	said := p.ends(t)
@@ -418,9 +426,8 @@ func TestAStopDoesNotWaitForEver(t *testing.T) { // F7, decided 1 and 2
 	if status, answer, err := visitor.hears(longest); err != nil || status != 0 && status < 400 {
 		t.Errorf("F7 a visitor whose message never came whole is told %d %q, %v", status, answer, err)
 	}
-	// The message with an email and a webhook has the latter sent or counted.
 	lines, left := unfinished(said)
-	want := map[string]int{"request": 1, "email": 3, "webhook": 2 - len(quick.arrived())}
+	want := map[string]int{"request": 1, "email": 3, "webhook": 1}
 	if len(lines) != 1 || fmt.Sprint(left) != fmt.Sprint(want) {
 		t.Errorf("F7 it says %q, want one line with %v", lines, want)
 	}
@@ -613,6 +620,68 @@ func TestAStopInTheMiddleOfARush(t *testing.T) { // F7, decided 1 and 3
 	for message, emails := range there {
 		if emails != 1 {
 			t.Errorf("F7 %q is stored, and %d emails went out about it, want 1", message, emails)
+		}
+	}
+}
+
+// TestASlowServiceHoldsUpNoOther: while the mail server says nothing the message
+// arrives at the webhook, and the other way round, for one that just came and for
+// two that are given back together. What was slow arrives when it can.
+func TestASlowServiceHoldsUpNoOther(t *testing.T) { // F7, decided 1 and in its first question
+	t.Parallel()
+	for _, slow := range []string{"mail server", "webhook"} {
+		for _, from := range []string{"a new message", "two given back"} {
+			t.Run("a slow "+slow+", "+from, func(t *testing.T) {
+				t.Parallel()
+				box, mails := slowToGreet(t)
+				hook := newService(t)
+				// Neither gives up while this test waits for the other.
+				const patience = 5 * time.Minute
+				sender := webhook.NewSender()
+				sender.Client.Timeout, sender.Client.Transport = patience, &http.Transport{DisableKeepAlives: true}
+				r, s := routerWith(t, serverDeps{webhook: sender, mailer: &mail.Mailer{
+					Host: box.Host, Port: box.Port, From: "hello@boxworks.example", BaseURL: site, Limits: mail.Limits{Step: patience}}})
+				if err := s.CreateForm(store.Form{ID: "f1", Name: "Contact", EmailTo: "me@example.com", WebhookURL: hook.url, WebhookFormat: "generic"}); err != nil {
+					t.Fatal(err)
+				}
+				emails := func() int { return len(box.Got()) }
+				messages := func() int { return len(hook.arrived()) }
+				quick, late, open, letGo := messages, emails, hook.letGo, mails.letGo
+				if slow == "webhook" {
+					quick, late, open, letGo = emails, messages, mails.letGo, hook.letGo
+				}
+				open()
+
+				want := 1
+				if from == "a new message" {
+					must(t, newVisitor(t, r).post("/f/f1", url.Values{"message": {"Hello"}}), http.StatusFound)
+				} else {
+					want = 2
+					manyHeld(t, s, "f1", want)
+					must(t, admin(t, r).post("/admin/quarantine/picked", url.Values{"do": {"restore"}, "ids": {"f1-1", "f1-2"}}), http.StatusSeeOther)
+				}
+				until := func(what string, now func() int, n int) {
+					t.Helper()
+					if err := support.Until(what, func() (bool, string, error) { return now() == n, strconv.Itoa(now()) + " did", nil }); err != nil {
+						t.Fatalf("F7 a slow %s: %v", slow, err)
+					}
+				}
+				until("what is not slow to arrive", quick, want)
+				if n := late(); n != 0 {
+					t.Fatalf("F7 %d came through the slow %s, so this tests nothing", n, slow)
+				}
+				letGo()
+				until("what was slow to arrive", late, want)
+				if want == 2 {
+					until("both to be recorded as sent", func() int {
+						n, err := strconv.Atoi(value(t, s.DB(), "SELECT count(*) FROM submissions WHERE notified = 1"))
+						if err != nil {
+							t.Fatal(err)
+						}
+						return n
+					}, want)
+				}
+			})
 		}
 	}
 }

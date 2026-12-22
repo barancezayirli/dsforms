@@ -1,5 +1,5 @@
 # F7 · tests stage
-Commit: the one with `Tests: F7`. Outside tests run the built program with real signals; the driver is stopping_test.go. All were green
+Commits: the two with `Tests: F7`. Outside tests run the built program with real signals; the driver is stopping_test.go. All were green
 together on a rough build in a throwaway copy, and 24 breaks of it each turned the test for it red.
 
 | Decided | Test (stop_test.go unless said) | Now |
@@ -16,6 +16,8 @@ together on a rough build in a throwaway copy, and 24 breaks of it each turned t
 | 3 | `TestAStoppingServerSaysThatItIsNotHealthy`: asked of the routes | red |
 | 4, 1 | connection_time_test.go `TestHowLongThingsMayTake`: 8 s, 10 s, 2 min, 5 min, no limit for all | red |
 | 4 | `TestAConnectionThatAsksForNothingIsEnded`, `TestAPostThatNeverEndsIsNotWaitedFor`, `TestWhatMayTakeLongIsNotCutOff` | red |
+| 4, second question | `TestNoPostIsWaitedForForEver`: every post the router lists and a page that isn't there; all but the upload of a backup and /mcp | red |
+| 1, first question | `TestASlowServiceHoldsUpNoOther`: a slow mail server or webhook, a new message or two given back | red; a new message with a slow webhook is green, red on a break |
 | 5 | `TestAStartThatFailsIsNoGoodEnd`, `TestACommandEndsAsAnyProgramDoes` | green, red on a break |
 | 6 | `TestEverythingInTheBackgroundIsCounted`; internal/underway/underway_test.go, 8 tests | red |
 
@@ -24,7 +26,8 @@ Stubs: internal/underway (`Go`, `Every`, `Stopping`, `Stop`, `Wait`), stop.go (`
 ## For the builder
 - The four times stay strings in package main: the tests link the program with others (-X). `work` is nil in most router tests.
 - The line in the log: "1 request, 3 emails, 2 webhooks" on one line, in these words (a "chat notice" counts as a webhook). Zeros are allowed there, not when all is done.
-- A message's email and its webhook are sent one after the other today. Whatever becomes of that, a webhook that was not sent is counted.
+- A message's email and its webhook begin at once, of messages given back together too; each is counted.
+- The 5 minutes are for every address, also one that takes no post: net/http reads the rest of a body before it answers on a kept connection.
 - `deliver`, the confirmation and the broadcaster log a failure with the address in it: not when the stop is the reason.
 - An email that the stop cuts off before the closing dot is no try. After it, it is `Unconfirmed`, recorded before the data is closed.
 - `http.Server.Shutdown` waits 5 s for a connection that has not asked anything (browsers open such ones); close those yourself (`ConnState`).

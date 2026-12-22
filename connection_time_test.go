@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"os"
 	"os/exec"
+	"regexp"
 	"slices"
 	"strings"
 	"syscall"
@@ -16,6 +17,7 @@ import (
 	"time"
 
 	"github.com/barancezayirli/formward/internal/astcheck"
+	"github.com/go-chi/chi/v5"
 )
 
 // F7: how long a connection may take, and what a stop does not change. The strict
@@ -29,7 +31,7 @@ func TestHowLongThingsMayTake(t *testing.T) { // F7, decided 1 and 4
 		"to finish what is under way":  {stopWithin, "8s"},
 		"for the headers of a request": {headersWithin, "10s"},
 		"without a request":            {idleWithin, "2m"},
-		"for a visitor's post":         {postWithin, "5m"},
+		"for the body of a post":       {postWithin, "5m"},
 	} {
 		if got, err := time.ParseDuration(is[0]); err != nil || got != mustParse(t, is[1]) {
 			t.Errorf("F7 %s: %q, %v; want %s", what, is[0], err, is[1])
@@ -115,6 +117,78 @@ func TestAPostThatNeverEndsIsNotWaitedFor(t *testing.T) { // F7, decided 4
 	}
 	if got := p.rows(t, "SELECT email FROM waitlist_entries"); len(got) != 0 {
 		t.Errorf("F7 on the waitlist are %q, want nobody", got)
+	}
+}
+
+// TestNoPostIsWaitedForForEver: every address of the program that takes a post, as
+// the router lists them, so a new one is held to this too, and one that is none of
+// them. Each gets a byte now and then. Where no post is taken net/http by itself reads
+// what comes before it answers, on a connection that is to be kept.
+func TestNoPostIsWaitedForForEver(t *testing.T) { // F7, decided 4 and in its second question
+	t.Parallel()
+	mayTakeLong := []string{"/admin/backups/import", "/mcp"} // see the next test
+	var posts []string
+	r, _ := oauthRouter(t, "https://example.com", true)
+	if err := chi.Walk(r, func(method, route string, _ http.Handler, _ ...func(http.Handler) http.Handler) error {
+		// /f/ and /w/ answer every other method too, and are listed with it.
+		if method == http.MethodPost && !slices.Contains(posts, route) {
+			posts = append(posts, route)
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	for _, route := range mayTakeLong {
+		if !slices.Contains(posts, route) {
+			t.Errorf("F7 %s takes no post, and is excepted here", route)
+		}
+	}
+	posts = slices.DeleteFunc(posts, func(route string) bool { return slices.Contains(mayTakeLong, route) })
+	// Signing out is last: the others need the sign-in until they are read.
+	slices.SortFunc(posts, func(a, b string) int {
+		return strings.Compare(strings.ReplaceAll(a, "/admin/logout", "~"), strings.ReplaceAll(b, "/admin/logout", "~"))
+	})
+	for _, known := range []string{"/f/{formID}", "/w/{waitlistID}", "/admin/login", "/admin/logout", "/admin/users/new", "/oauth/token"} {
+		if !slices.Contains(posts, known) {
+			t.Fatalf("F7 %s is not among %q, so this does not see every address", known, posts)
+		}
+	}
+
+	p := installed(t, strict)
+	p.last = []string{"MCP_ENABLED=true", "MCP_ALLOW_INSECURE=true", "MCP_OAUTH=true"}
+	p.sql(t, "INSERT INTO waitlists (id, name) VALUES ('launch', 'Launch')")
+	site := p.start(t)
+	cookies := signIn(t, site, "ada", passphrase).cookies(t)
+	kind, long := asAlways(text("text", strings.Repeat("and more ", 6000)))
+	names := regexp.MustCompile(`\{\w+\}`)
+	begun, reading := map[string]*begun{}, 0
+	posts = append([]string{"/no/such/page"}, posts...)
+	for _, route := range posts {
+		path := names.ReplaceAllString(strings.NewReplacer("{formID}", "ada", "{waitlistID}", "launch").Replace(route), "nobody")
+		body := long
+		if route == "/oauth/register" {
+			body = `{"client_name":"` + body // at another first letter it says no at once
+		}
+		b := asks(t, site, path, kind, body, cookies, "Expect: 100-continue")
+		switch status, said, err := b.hears(longest); {
+		case err == nil && status == http.StatusContinue: // it has the sign-in, and reads
+			reading++
+		case err == nil && (status == http.StatusNotFound || status == http.StatusMethodNotAllowed):
+			b = asks(t, site, path, kind, body, cookies)
+		default:
+			t.Fatalf("F7 a post to %s is answered %d %.200q, %v before its body was read", path, status, said, err)
+		}
+		begun[route] = b
+	}
+	if takes := len(posts) - reading; reading < 25 || takes > 5 {
+		t.Errorf("F7 %d addresses read what they are sent and %d take no post, so this tests too little", reading, takes)
+	}
+	for route, b := range begun {
+		t.Run(route, func(t *testing.T) {
+			t.Parallel()
+			go trickles(b.conn, b.rest)
+			b.isEnded(t, "a post to "+route+" that never ends")
+		})
 	}
 }
 

@@ -281,20 +281,35 @@ type begun struct {
 // ("100 Continue") is how the test knows.
 func begins(t *testing.T, site, path, kind, body string, headers ...string) *begun {
 	t.Helper()
-	b := newBegun(dial(t, site))
-	head := []string{"POST " + path + " HTTP/1.1", "Host: " + strings.TrimPrefix(site, "http://"), "Content-Type: " + kind,
-		fmt.Sprintf("Content-Length: %d", len(body)), "Accept: application/json, text/event-stream", "Connection: close", "Expect: 100-continue"}
-	if _, err := io.WriteString(b.conn, strings.Join(append(head, headers...), "\r\n")+"\r\n\r\n"); err != nil {
-		t.Fatal(err)
-	}
+	b := asks(t, site, path, kind, body, append(headers, "Connection: close", "Expect: 100-continue")...)
 	if status, _, err := b.hears(longest); err != nil || status != http.StatusContinue {
 		t.Fatalf("F7 POST %s: the program answers the headers with %d, %v; want that it asks for the body", path, status, err)
 	}
-	b.rest = body[len(body)/2:]
-	if _, err := io.WriteString(b.conn, body[:len(body)/2]); err != nil {
+	b.sendsHalf(t)
+	return b
+}
+
+// asks sends the headers of a post and nothing of its body.
+func asks(t *testing.T, site, path, kind, body string, headers ...string) *begun {
+	t.Helper()
+	b := newBegun(dial(t, site))
+	b.rest = body
+	head := []string{"POST " + path + " HTTP/1.1", "Host: " + strings.TrimPrefix(site, "http://"), "Content-Type: " + kind,
+		fmt.Sprintf("Content-Length: %d", len(body)), "Accept: application/json, text/event-stream"}
+	if _, err := io.WriteString(b.conn, strings.Join(append(head, headers...), "\r\n")+"\r\n\r\n"); err != nil {
 		t.Fatal(err)
 	}
 	return b
+}
+
+// sendsHalf sends a half of the body.
+func (b *begun) sendsHalf(t *testing.T) {
+	t.Helper()
+	half := len(b.rest) / 2
+	if _, err := io.WriteString(b.conn, b.rest[:half]); err != nil {
+		t.Fatal(err)
+	}
+	b.rest = b.rest[half:]
 }
 
 func newBegun(conn net.Conn) *begun { return &begun{conn: conn, in: bufio.NewReader(conn)} }
