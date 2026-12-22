@@ -973,6 +973,86 @@ func TestAFileMakesNoMessageLookLikeSpam(t *testing.T) { // GRD-AC51, T17-3
 	}
 }
 
+// TestAnAdvertInAFilesNameIsJudgedAsTyped: the filter reads a file's name as it reads
+// the same words in a text field, but for the check of letters that are no word. What is
+// a file is known from how it was sent, never from the words behind the name.
+func TestAnAdvertInAFilesNameIsJudgedAsTyped(t *testing.T) { // GRD-AC51, GRD-AC50, T17-3
+	t.Parallel()
+	in := newInstall(t)
+	if err := in.s.CreateForm(store.Form{ID: "f5", Name: "Lower", SpamThreshold: 5}); err != nil {
+		t.Fatal(err)
+	}
+	const notKept, letters = " (file not kept)", "xkqzvtr.jpg (file not kept)"
+	hello := text("message", "Hello, here it is.")
+	type way struct {
+		how string
+		put func(...entry) (kind, body string)
+	}
+	parts := []way{{"in parts", inParts}, {"in parts, by a program", byAProgram}}
+	all := append([]way{{"as always", asAlways}}, parts...)
+	n := 0
+	judged := func(what string, w way, form string, score int, held bool, check screen.Check, sent ...entry) {
+		t.Helper()
+		n++
+		where := fmt.Sprintf("GRD-AC51 %s, sent %s, to the form %s", what, w.how, form)
+		kind, body := w.put(sent...)
+		_, had := lastOf(t, in.s, "/f/"+form)
+		a := newVisitor(t, in.r).sendsFrom(fmt.Sprintf("2001:db8::%x", n), "/f/"+form, chrome, kind, strings.NewReader(body))
+		left, has := lastOf(t, in.s, "/f/"+form)
+		if a.status != http.StatusFound || has != had+1 || left.score != score || left.held != held {
+			t.Errorf("%s: %d, %d more are stored, the last held %v with a score of %d, want %v with %d: %q", where, a.status, has-had, left.held, left.score, held, score, left.fields)
+			return
+		}
+		if !held {
+			return
+		}
+		ids := in.messages()
+		why, err := in.s.SubmissionSignals(ids[len(ids)-1])
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !slices.ContainsFunc(why, func(s store.SpamSignal) bool { return s.Check == check && s.Field == "cv" }) {
+			t.Errorf("%s: it is held for %+v, want %s in the field cv", where, why, check)
+		}
+	}
+
+	for _, tt := range []struct {
+		what, form, file string
+		score            int
+		held             bool
+		check            screen.Check
+		typedToo         int // what the check of letters adds when it is typed
+	}{
+		{"a link in code", "f2", `<a href="www.example.org">.jpg`, 6, true, screen.CheckMarkup, 0},
+		{"a link in the code of a forum", "f2", "[url=example.org]offer.pdf", 6, true, screen.CheckMarkup, 0},
+		{"two words of the filter", "f2", "casino viagra.pdf", 10, true, screen.CheckKeyword, 0},
+		{"one word of it", "f2", "casino.pdf", 5, false, "", 0},
+		{"a word the owner blocks and one of the filter", "f2", "Zeppelin casino.pdf", 10, true, screen.CheckKeyword, 0},
+		{"a word the owner blocks", "f5", "ZEPPELIN.pdf", 5, true, screen.CheckKeyword, 0},
+		{"two links", "f2", "www.example.org www.example.com.pdf", 2, false, "", 0},
+		{"an advert and letters that are no word", "f2", "XKQWRTPL casino viagra.pdf", 10, true, screen.CheckKeyword, 3},
+	} {
+		for _, w := range parts {
+			judged(tt.what+" as a file's name", w, tt.form, tt.score, tt.held, tt.check, hello, chosen("cv", tt.file, "x"))
+		}
+		for _, w := range all {
+			judged(tt.what+" as typed", w, tt.form, tt.score+tt.typedToo, tt.held, tt.check, hello, text("cv", tt.file+notKept))
+		}
+	}
+
+	for _, w := range all {
+		judged("letters typed as if they were a file", w, "f2", 3, false, "", hello, text("cv", letters))
+	}
+	for _, w := range parts {
+		file := chosen("cv", "xkqzvtr.jpg", "x")
+		judged("letters as a file's name", w, "f2", 0, false, "", hello, file)
+		judged("letters typed so, beside a file", w, "f2", 3, false, "", text("photo", letters), file)
+		judged("letters typed so, and a file of the same field", w, "f2", 3, false, "", text("cv", letters), file)
+		judged("a file, and letters typed so in the same field", w, "f2", 0, false, "", file, text("cv", letters))
+		judged("letters typed so, and nothing chosen in the same field", w, "f2", 3, false, "", chosen("cv", "", ""), text("cv", letters))
+	}
+}
+
 func TestAPostWithFilesMayBeTenMegabytes(t *testing.T) { // GRD-AC51, T17-2, T17-5
 	t.Parallel()
 	const limit = 10 << 20
@@ -1267,6 +1347,10 @@ func TestTheGuidesSayHowAFormMayBeSent(t *testing.T) { // GRD-R22, GRD-D26
 	for _, file := range []string{"README.md", "docs/waitlists.md"} {
 		text := contentOf(t, file)
 		matches(t, text, "GRD-R22 "+file+":", "that a form may be sent in parts, and that its files are not kept", "`multipart/form-data`", `(?i)\bfiles?\b[^.]*\bnot kept\b`)
+		if file == "README.md" {
+			matches(t, text, "GRD-R22 "+file+":", "how a script on another website sends one, and that it can't know whether the message was taken",
+				"`mode: ?[\"']no-cors[\"']`", `(?i)\b(can't|cannot|can not) read the answer\b`, `(?i)\b(can't|cannot|can not) (tell|know|see)\b[^.]*\btaken\b`)
+		}
 		matches(t, text, "GRD-D26 "+file+":", "how large a post may be", `\b64 ?KB\b`, `\b10 ?MB\b`)
 	}
 }

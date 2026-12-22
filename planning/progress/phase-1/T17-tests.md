@@ -12,7 +12,7 @@ were green together on a rough build in a throwaway copy, and 36 breaks of it ea
 | D26, AC51, 3 | `TestAChosenFileIsNamedAndNotKept`: stored, page, email, chat service, export, agent, waitlist's export | red |
 | D25, AC51, 3, 7 | `TestAFieldForAFile`: 24 combinations of files and texts | red |
 | AC51, 3 | `TestAFilesNameIsTextLikeAnyOther`: 21 names, and 12 headers that make no sense | red |
-| AC51, 3 | `TestAFileMakesNoMessageLookLikeSpam` | red |
+| AC51, 3 | `TestAFileMakesNoMessageLookLikeSpam`, `TestAnAdvertInAFilesNameIsJudgedAsTyped`: adverts as a file's name and typed, points for points | red |
 | AC51, 2, 5 | `TestAPostWithFilesMayBeTenMegabytes`: 10,485,760 bytes and one more, and posts without an end | red |
 | AC51, AC50, 2, 4 | `TestNothingOfAPostStays`: 9 MB in 13 forms; memory, folders and log looked at after each megabyte | red |
 | AC51, 6 | `TestSlowUploadsHoldUpNobody`: 40 halfway, then the rest or a lost connection | red |
@@ -31,8 +31,8 @@ were green together on a rough build in a throwaway copy, and 36 breaks of it ea
 - A part whose header has any `filename` is a file, also one Go can't read (`filename*=UTF-9''…`); a field may be called "filename".
 - The names of files count to the 64 KB. Errors of mime/multipart quote what was sent: the log may not.
 - `FormValue("_honeypot")` stays in submit.go or waitlist_submit.go (TestREADMEDocumentsOnlyFieldsThatExist), `_redirect` in `redirectTarget`.
-- In a real browser look at a file of 20 MB: a server that answers and hangs up while the browser still sends can show no page at all.
+- Try a file of 20 MB in a real browser: a server that answers and hangs up while the browser still sends can show no page at all.
 
-## Open
-- An advert as a file's name (`<a href=…`, words of the filter): no test. My pick: judged as typed, only the check for gibberish leaves files out.
-- `fetch` without `mode: 'no-cors'` is told "Failed to fetch", as today, though the message is stored.
+## Decided since (lead)
+- A file's name is judged as typed text is; only the check for letters that are no word leaves it out, known by how it was sent.
+- The README has the line about `mode: "no-cors"`: the script can't read the answer, so it can't tell whether the message was taken.
