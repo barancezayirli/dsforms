@@ -18,7 +18,7 @@ Commits: those with `Tests: T11`. No stubs. The third adds the decisions on the 
 | A10, U10, U15 to U18 | e2e/lists.spec.ts |
 | R19, AC45, AC48, U3, U5 to U8 | e2e/quarantine.spec.ts; A12 is in messages.spec.ts |
 | E4, E5 | e2e/quarantine.spec.ts ("Back" on a phone); internal/screen/sender_rule_test.go |
-| L1, L3, B2, B3 | rules_page_test.go; e2e/quarantine.spec.ts; internal/screen/sender_rule_test.go beside 1.3.0's matcher (matcher_1_3_0_test.go, never changed); every_address_test.go |
+| L1, L3, B2, B3, M1 | rules_page_test.go; internal/screen/rules_health_test.go; e2e/quarantine.spec.ts; internal/screen/sender_rule_test.go beside 1.3.0's matcher (matcher_1_3_0_test.go, never changed); every_address_test.go |
 | AC23, D8, U2 | e2e/question.spec.ts; look.spec.ts with today.ts, which has the list and the open message apart |
 
 ## What the tests take for given
