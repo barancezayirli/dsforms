@@ -81,7 +81,7 @@ func TestAnAgentIsToldThatARequestFailedWhicheverQueryFails(t *testing.T) { // T
 	t.Parallel()
 	for i, c := range toolCalls {
 		if c.tool == "mark_spam" {
-			continue // it says that it failed when only the form's name can't be read; reported, T15
+			continue // its case comes with a change of the tool: T15-tests.md
 		}
 		t.Run(fmt.Sprint(i+1, " ", c.tool), func(t *testing.T) {
 			t.Parallel()
