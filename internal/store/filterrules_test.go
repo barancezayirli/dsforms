@@ -258,7 +258,8 @@ func TestARuleThatCanMatchIsSavedInItsPlainForm(t *testing.T) {
 	t.Parallel()
 	for _, tt := range []struct{ ruleType, typed, saved string }{
 		{screen.TypeDomain, "@example.com", "example.com"}, {screen.TypeDomain, " @Example.COM ", "example.com"}, {screen.TypeDomain, ".example.com", "example.com"},
-		{screen.TypeDomain, "mail.example.com", "mail.example.com"},
+		{screen.TypeDomain, "mail.example.com", "mail.example.com"}, {screen.TypeDomain, "example.com.", "example.com"}, {screen.TypeDomain, "@Example.com.", "example.com"},
+		{screen.TypeEmail, "ada@example.com.", "ada@example.com"}, {screen.TypeEmail, "Ada <Ada@Example.com.>", "ada@example.com"},
 		{screen.TypeEmail, "Ada <Ada@Example.com>", "ada@example.com"}, {screen.TypeEmail, "ada@ex_ample.com", "ada@ex_ample.com"}, {screen.TypeEmail, "\u00e9@example.com", "\u00e9@example.com"}, {screen.TypeEmail, "ada@[203.0.113.7]", "ada@[203.0.113.7]"},
 		{screen.TypeIP, "2001:0DB8::0001", "2001:db8::1"}, {screen.TypeIP, "::ffff:203.0.113.7", "203.0.113.7"},
 		{screen.TypeCIDR, "45.155.204.7/24", "45.155.204.0/24"}, {screen.TypeCIDR, "0.0.0.0/0", "0.0.0.0/0"},
@@ -275,6 +276,9 @@ func TestARuleThatCanMatchIsSavedInItsPlainForm(t *testing.T) {
 			}
 			if rules, err := s.ListFilterRules(); err != nil || len(rules) != 1 || rules[0].Value != tt.saved || rules[0].Kind != kind {
 				t.Errorf("F4-3 the %s rule of the type %s for %q is saved as %+v (%v), want %q", kind, tt.ruleType, tt.typed, rules, err, tt.saved)
+			}
+			if _, err := s.AddFilterRule(kind, tt.ruleType, tt.saved, ""); !errors.Is(err, ErrRuleExists) {
+				t.Errorf("F4-3 the %s rule of the type %s for %q is there as %q, and adding that gives %v", kind, tt.ruleType, tt.typed, tt.saved, err)
 			}
 		}
 	}

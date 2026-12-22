@@ -63,19 +63,30 @@ func spellings() (out []spelling) {
 	} {
 		out = append(out, spelling{typed + " " + hello, reads, hello}, spelling{"'" + typed + " " + hello + "'", reads, hello}, spelling{typed + `  "hello"@acme.example`, reads, hello})
 	}
-	// A text in quotes behind the address is no part of the name, nor are the quotes at
-	// the two ends one pair (F4-2).
-	for typed, reads := range map[string]string{`"Acme"`: `Acme`, `"Acme, Inc."`: `Acme, Inc.`, `"me@home.example"`: `me@home.example`, `'Acme'`: `'Acme'`, `'Acme, Inc.'`: `'Acme, Inc.'`, `""`: ``, `"Yılmaz \"&\" Söhne"`: `Yılmaz "&" Söhne`, `Acme`: `Acme`} {
+	// A text in quotes behind the address is no part of the name. The quotes at the two
+	// ends go, and so does the one whose partner went with them (F4-2).
+	for typed, reads := range map[string]string{`"Acme"`: `Acme`, `"Acme, Inc."`: `Acme, Inc.`, `"me@home.example"`: `me@home.example`, `'Acme'`: `'Acme'`, `'Acme, Inc.'`: `'Acme, Inc.'`, `""`: ``, `Acme`: `Acme`} {
 		for _, address := range []string{"<" + hello + ">", hello, `<"hello"@acme.example>`} {
 			for _, rest := range []string{` "B"`, ` 'B'`, `, "Two" <two@acme.example>, "B"`} {
 				if !strings.HasPrefix(address, "<") && strings.Contains(rest, "<") {
 					continue // the first in brackets is another
 				}
-				out = append(out, spelling{typed + " " + address + rest, reads, hello})
+				name := reads
+				if strings.HasSuffix(rest, "'") {
+					name = strings.Trim(reads, "'")
+				}
+				out = append(out, spelling{typed + " " + address + rest, name, hello})
 			}
 		}
 	}
-	out = append(out, spelling{`'"Acme" <` + hello + `> "B"'`, `Acme`, hello}, spelling{`"'Acme' <` + hello + `> 'B'"`, `'Acme'`, hello})
+	// Quotes in a name, inside of those around the whole.
+	for typed, reads := range map[string]string{
+		`'The Owners' Club <hello@acme.example>'`: `The Owners' Club`, `'Rock 'n' Roll <hello@acme.example>'`: `Rock 'n' Roll`, `"The "Best" Forms <hello@acme.example>"`: `The Best Forms`,
+		`'Acme 'Inc' <hello@acme.example>'`: `Acme 'Inc'`, `'The Owners' Club hello@acme.example'`: `The Owners' Club`, `'"Acme" <hello@acme.example> "B"'`: `Acme`, `"'Acme' <hello@acme.example> 'B'"`: `Acme`,
+		`'The Owners' Club <hello@acme.example>`: `'The Owners' Club`,
+	} {
+		out = append(out, spelling{typed, reads, hello})
+	}
 	return append(out, spelling{`"` + hello + `"`, "", hello}, spelling{` "` + hello + ", two@acme.example\" ", "", hello})
 }
 
@@ -142,7 +153,7 @@ func TestTheSenderIsTheAddressInTheSetting(t *testing.T) {
 // that can't stand in a head.
 func letters(s string) string {
 	return strings.Map(func(r rune) rune {
-		if unicode.IsSpace(r) || !unicode.IsGraphic(r) || strings.ContainsRune("\"\\\ufffd", r) {
+		if unicode.IsSpace(r) || !unicode.IsGraphic(r) || strings.ContainsRune("\"'\\\ufffd", r) {
 			return -1
 		}
 		return r
@@ -210,6 +221,69 @@ func FuzzTheSenderIsTheAddressInTheSetting(f *testing.F) {
 // breaks says that a character can't stand in a line.
 func breaks(r rune) bool { return unicode.IsControl(r) || r == '\u2028' || r == '\u2029' }
 
+// asBefore sends with this SMTP_FROM and a login, and wants the address that 9bc5450
+// found in it, or the login where it found none. The name is what it was, but for a
+// quote at one of its ends that has no partner, and the "<" of an address.
+func asBefore(t *testing.T, box *postbox.Box, from string) {
+	t.Helper()
+	typed := settingBefore(oneLine(from))
+	name, want, found := findSenderBefore(typed)
+	if !found {
+		name, want = typed, login
+	}
+	if strings.ContainsFunc(want, func(r rune) bool { return r < ' ' || r > '~' }) || len(want) > 254 {
+		return // accents have their own test (T10-D2)
+	}
+	m, err := sentFrom(t, box, "letter", from, login)
+	if err != nil {
+		t.Errorf("F4-2 SMTP_FROM %q: %v", from, err)
+		return
+	}
+	got := m.Open(t).From
+	if got.Address != want {
+		t.Errorf("F4-2 SMTP_FROM %q: the sender is %q, and it was %q before", from, got.Address, want)
+	}
+	if !strings.Contains(from, "=?") && strings.TrimRight(letters(got.Name), "<") != strings.TrimRight(letters(name), "<") {
+		t.Errorf("F4-2 SMTP_FROM %q: the name is %q, and it was %q before", from, got.Name, name)
+	}
+	for _, q := range []string{`"`, `'`} {
+		if strings.Count(got.Name, q) == 1 && (strings.HasPrefix(got.Name, q) || strings.HasSuffix(got.Name, q)) {
+			t.Errorf("F4-2 SMTP_FROM %q: the name %q has a quote at an end, and its partner is missing", from, got.Name)
+		}
+	}
+}
+
+func TestTheSenderIsWhoItWasBefore(t *testing.T) { // F4-2
+	t.Parallel()
+	box := postbox.Open(t)
+	for _, first := range []string{"", "A", "A, B", "The Owners", "me@home.example"} {
+		for _, address := range []string{"<me@x.example>", "me@x.example", "<me@x.example.>", `<"m e"@x.example>`, "", "<me>"} {
+			for _, last := range []string{"", "B", "Club <two@x.example>"} {
+				for _, q := range []string{`"`, `'`} {
+					for _, from := range []string{
+						q + first + q + " " + address + " " + q + last + q, q + first + " " + address + " " + last + q, q + first + q + " " + last + " " + address + q,
+						q + first + " " + address, first + q + " " + address + " " + last, q + q + first + q + " " + address + " " + last + q, first + " " + q + last + q + " " + address,
+					} {
+						asBefore(t, box, from)
+					}
+				}
+			}
+		}
+	}
+}
+
+func FuzzTheSenderIsWhoItWasBefore(f *testing.F) { // F4-2
+	for _, from := range []string{`'The Owners' Club <me@x.example>'`, `"A" <a@b.example> "B"`, `"'Acme' <a@b.example> 'B'"`, `'"A`, `"A \"x\"" <a@b.example> "B"`, `a@b.example. (A)`, `A <a@b.example. >`, `"A, B" a@b.example, "c@d.example"`} {
+		f.Add(from)
+	}
+	box := postbox.Open(f)
+	f.Fuzz(func(t *testing.T, from string) {
+		if _, err := new(mime.WordDecoder).DecodeHeader(from); err == nil {
+			asBefore(t, box, from)
+		}
+	})
+}
+
 // oneLine is a setting without its line breaks.
 func oneLine(s string) string {
 	return strings.TrimSpace(strings.Map(func(r rune) rune {
@@ -253,7 +327,7 @@ func TestQuotesAroundASenderWithoutAnAddress(t *testing.T) {
 	for typed, name := range map[string]string{
 		`"Acme Forms"`: "Acme Forms", `'Acme, Inc.'`: "Acme, Inc.", ` "Yılmaz & Söhne" `: "Yılmaz & Söhne", `'noreply'`: "noreply", `"noreply"`: "noreply",
 		`""`: "", `''`: "", `'Acme' Forms`: `'Acme' Forms`,
-		`"Acme" & "Co"`: `"Acme" & "Co"`, `'Acme' & 'Co'`: `'Acme' & 'Co'`, `'"Acme" & "Co"'`: `"Acme" & "Co"`, // F4-2
+		`'The Owners' Club'`: `The Owners' Club`, `'"Acme"`: `"Acme"`, `Acme"`: `Acme`, // F4-2
 	} {
 		m, err := sentFrom(t, box, "letter", typed, login)
 		if err != nil {

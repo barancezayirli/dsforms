@@ -59,7 +59,8 @@ func TestABareAddressCanBeRead(t *testing.T) {
 
 // F4-1: the dot at the end of a whole domain name is no part of an address, for who
 // gets an email as for who sends it. Whatever is an address without it is the same
-// one with it, alone and in brackets.
+// one with it, alone, in brackets, with a blank beside the dot, and with a comment
+// behind it, which is no part of an address either.
 func FuzzADotAtTheEndOfAnAddressChangesNothing(f *testing.F) {
 	for _, typed := range []string{"ada@b.example", `"ada l"@b.example`, "ada l@b.example", "ada..l@b.example", `"ada."@b.example`, `"a@d.a"@b.example`, "jürgen@müller.example", "ada@localhost", "o'brien+news/x=1@b.example", "ada.@b.example"} {
 		f.Add(typed)
@@ -71,11 +72,12 @@ func FuzzADotAtTheEndOfAnAddressChangesNothing(f *testing.F) {
 		if err != nil || !ok || bare != want || strings.TrimSpace(typed) != typed || strings.ContainsAny(typed, "<>") || !unicode.IsLetter(last) && !unicode.IsDigit(last) {
 			return // not one address that ends with its domain, or a bracket in it is read as one around it
 		}
-		for _, around := range [][2]string{{"", ""}, {" ", " "}, {"<", ">"}, {"Ops, too <", ">"}} {
-			_, without, refused := sender.ReadAddress(around[0] + typed + around[1])
-			text := around[0] + typed + "." + around[1]
-			if _, got, err := sender.ReadAddress(text); got != without || (err == nil) != (refused == nil) {
-				t.Errorf("F4-1 %q is read as %q (%v), want %q (%v)", text, got, err, without, refused)
+		for _, around := range [][2]string{{"", ""}, {" ", " "}, {"<", ">"}, {"< ", " >"}, {"Ops, too <", ">"}, {"", " (Ada)"}, {"", "(Ada, Boxworks)"}, {"", " (ada@c.example)"}} {
+			for _, dot := range []string{"", ".", " ."} {
+				text := around[0] + typed + dot + around[1]
+				if _, got, err := sender.ReadAddress(text); got != want || err != nil {
+					t.Errorf("F4-1 %q is read as %q (%v), want %q", text, got, err, want)
+				}
 			}
 		}
 		if _, ok := sender.Bare(want); ok && sender.ReadsAsItself(want+".") {
@@ -84,38 +86,29 @@ func FuzzADotAtTheEndOfAnAddressChangesNothing(f *testing.F) {
 	})
 }
 
-// F4-2: quotes around a setting go only when they are one pair around the whole of
-// it. Two texts in quotes, one at each end, keep theirs.
-func TestOnlyOnePairAroundTheWholeSettingGoes(t *testing.T) {
-	t.Parallel()
-	same := func(typed, want string) {
-		t.Helper()
-		if got := sender.Setting(typed); got != want {
-			t.Errorf("F4-2 the setting %q is read as %q, want %q", typed, got, want)
-		}
-	}
-	const address = "<a@b.example>"
+// F4-2: quotes at both ends of a setting go, whatever stands between them, and so
+// the address in it is the one it always was.
+func FuzzTheQuotesAtTheEndsOfASettingChangeNoAddress(f *testing.F) {
 	for _, q := range []string{`"`, `'`} {
-		for _, first := range []string{"A", "A, B", "Yılmaz & Söhne", ""} {
-			for _, between := range []string{" " + address + " ", " a@b.example ", ", ", " and ", " " + address + ", " + q + "C" + q + " <c@b.example> "} {
-				two := q + first + q + between + q + "B" + q
-				same(two, two)
-				same(" "+two+"\n", two)
-			}
-			if first != "" {
-				same(q+first+q, first)
-				same(" "+q+first+" "+address+q+"\n", first+" "+address)
-			}
+		for _, typed := range []string{
+			"The Owners" + q + " Club <me@x.example>", "Rock " + q + "n" + q + " Roll <me@x.example>", "Acme " + q + "Inc" + q + " <me@x.example>", q + "Acme" + q + " <me@x.example>",
+			"me@x.example", "Acme <me@x.example>", q + q + "A" + q + " B" + q + " <me@x.example>", "Acme" + q + "s <me@x.example>", "", q,
+		} {
+			f.Add(q + typed + q)
+			f.Add(" " + q + typed + q + "\n")
+			f.Add(`'"` + typed + `"'`)
+			f.Add(typed)
 		}
-		same(q, q)
-		same(q+q, "")
-		same(q+"A"+q+" "+address, q+"A"+q+" "+address)
-		same("A "+q+"B"+q, "A "+q+"B"+q)
+		f.Add(q + "A" + q + " <me@x.example> " + q + "B" + q)
 	}
-	// One pair around two texts in quotes of the other kind.
-	for outer, inner := range map[string]string{`"`: `'`, `'`: `"`} {
-		two := inner + "A" + inner + " " + address + " " + inner + "B" + inner
-		same(outer+two+outer, two)
-	}
-	same(`"A \"x\"" `+address+` "B"`, `"A \"x\"" `+address+` "B"`)
+	f.Fuzz(func(t *testing.T, typed string) {
+		inside := strings.TrimSpace(typed)
+		for len(inside) > 1 && strings.ContainsAny(inside[:1], `"'`) && inside[len(inside)-1] == inside[0] {
+			inside = strings.TrimSpace(inside[1 : len(inside)-1])
+		}
+		_, want, refused := sender.ReadAddress(inside)
+		if _, got, err := sender.ReadAddress(sender.Setting(typed)); got != want || (err == nil) != (refused == nil) {
+			t.Errorf("F4-2 the address in %q is %q (%v), want %q (%v), as in %q", typed, got, err, want, refused, inside)
+		}
+	})
 }

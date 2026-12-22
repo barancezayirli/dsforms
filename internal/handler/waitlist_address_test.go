@@ -114,6 +114,9 @@ var addresses = map[string]string{
 	`"john doe"@b.example.`:         `john doe@b.example`,
 	`ada.@b.example.`:               ``, // no address without the dot at the end either
 	`ada@b.example..`:               ``,
+	`ada@b.example .`:               `ada@b.example`,
+	`Ada <ada@b.example. >`:         `ada@b.example`,
+	`ada@b.example. (Ada)`:          `ada@b.example`,
 	`ada@b..example`:                ``,
 	`ada@.`:                         ``,
 }

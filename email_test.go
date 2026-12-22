@@ -266,6 +266,9 @@ func TestAFormKeepsItsAddressWithoutTheDotAtTheEnd(t *testing.T) {
 		`Ops <me@example.com.>`:     {`Ops <me@example.com>`, `me@example.com`},
 		`"john doe"@example.com.`:   {`"john doe"@example.com`, `john doe@example.com`},
 		`Ops, too <me@example.com>`: {`Ops, too <me@example.com>`, `me@example.com`},
+		`me@example.com .`:          {`me@example.com`, `me@example.com`},
+		`Ops <me@example.com. >`:    {`Ops <me@example.com>`, `me@example.com`},
+		`me@example.com. (Ada)`:     {`me@example.com (Ada)`, `me@example.com`},
 	} {
 		for how, save := range map[string]func(t *testing.T, owner *visitor, s *store.Store){
 			"a new form": func(t *testing.T, owner *visitor, s *store.Store) {

@@ -2,6 +2,7 @@ package screen
 
 import (
 	"net/mail"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -14,6 +15,7 @@ import (
 // oddSenders are what a field "email" can hold beside a plain address.
 var oddSenders = []string{
 	"ada@example.com", " Ada@EXAMPLE.com\t", "Ada Lind <ada@example.com>", `"Lind, Ada" <ada@example.com>`, `"ada"@example.com`, "(a note)ada@example.com",
+	"ada@example.com.", "Ada Lind <Ada@example.com.>", "ada@example.com..", "ada@example.com,",
 	`"\"ada\""@example.com`, `"(a note)ada"@example.com`, `"a\\b"@example.com`, `"a,b"@example.com`, `"a b"@example.com`, `"<ada"@example.com`,
 	"a\u00a0b@example.com", "a\u2003b@example.com", "a\u3000b@example.com", "a\u0085b@example.com", "a\x00b@example.com", "a\x7fb@example.com", "ada@exam\u00a0ple.com",
 	"call me", "\xdc@.", "ada@localhost", "a@b@example.com", "",
@@ -33,11 +35,23 @@ func asTheyWroteIt(v string) []string {
 		}
 		return string(out)
 	}
-	out := []string{small(strings.TrimSpace(v))}
-	if a, err := mail.ParseAddress(strings.TrimSpace(v)); err == nil {
-		out = append(out, small(a.Address), small(strings.Trim((&mail.Address{Address: a.Address}).String(), "<>")))
+	var out []string
+	for _, v := range []string{strings.TrimSpace(v), withoutDot(v)} {
+		out = append(out, small(v))
+		if a, err := mail.ParseAddress(v); err == nil {
+			out = append(out, small(a.Address), small(strings.Trim((&mail.Address{Address: a.Address}).String(), "<>")))
+		}
 	}
 	return out
+}
+
+// dotAtTheEnd is the dot of a whole domain name, and blanks beside it, where an
+// address ends: at the end of a text, before a ">" or before a comment.
+var dotAtTheEnd = regexp.MustCompile(`[\s\v\pZ\x{85}]*\.[\s\v\pZ\x{85}]*([>(].*)?$`)
+
+// withoutDot is a value without that dot (F4-3).
+func withoutDot(v string) string {
+	return dotAtTheEnd.ReplaceAllString(strings.TrimSpace(v), "$1")
 }
 
 func FuzzARuleAboutTheSenderIsForThatSenderAlone(f *testing.F) { // GRD-D8, T11's A3
@@ -172,6 +186,17 @@ func TestADomainRuleMatchesNothingElse(t *testing.T) { // spam.rules.1, T11's E5
 	}
 }
 
+// addedByF4 says whether a value is one that a rule for a domain matches since F4,
+// when the dot at the end of a whole domain name went. It must match one with the dot
+// right behind the address, or before the ">", and may match one with a blank or a
+// comment beside the dot.
+func addedByF4(v, domain string) (must, may bool) {
+	bare := withoutDot(v)
+	may = bare != strings.TrimSpace(v) && (addedByE5(bare, domain) || domainMatchedIn130(KindBlock, domain, map[string]string{"email": bare}))
+	v = strings.TrimSpace(v)
+	return may && (v == bare+"." && !strings.HasSuffix(bare, ">") && !strings.HasSuffix(bare, ")") || strings.HasSuffix(bare, ">") && v == strings.TrimSuffix(bare, ">")+".>"), may
+}
+
 // addedByE5 says whether a value is one of those a rule for a domain matches since
 // E5, and 1.3.0 did not: an address of it with a blank or an "@" in quotes before
 // the "@". It is read as a mail program does.
@@ -186,11 +211,12 @@ func addedByE5(v, domain string) bool {
 }
 
 // asIn130 fails unless a rule for a domain, of either kind, matches a message with
-// this value where 1.3.0's did, and beside those only what E5 adds.
+// this value where 1.3.0's did, and beside those only what E5 and F4 add.
 func asIn130(t *testing.T, domain, v string) (added bool) {
 	t.Helper()
 	const other = "ada@example.org"
 	added = addedByE5(v, domain)
+	dotted, maybe := addedByF4(v, domain)
 	for _, one := range []struct {
 		kind   string
 		fields map[string]string
@@ -203,7 +229,7 @@ func asIn130(t *testing.T, domain, v string) (added bool) {
 		{KindAllow, map[string]string{"email": other, "Email": v}, false},
 	} {
 		was := domainMatchedIn130(one.kind, domain, one.fields)
-		if got, want := domainMatches(t, one.kind, domain, one.fields), was || one.reads && added; got != want {
+		if got, want := domainMatches(t, one.kind, domain, one.fields), was || one.reads && (added || dotted); got != want && !(got && one.reads && maybe) {
 			t.Errorf("the %s rule for %s with the fields %q: matches is %v, want %v; in 1.3.0 it was %v", one.kind, domain, one.fields, got, want, was)
 		}
 	}
@@ -265,4 +291,61 @@ func FuzzADomainRuleMatchesWhatItDidIn130(f *testing.F) { // spam.rules.1, T11's
 		f.Add(v)
 	}
 	f.Fuzz(func(t *testing.T, v string) { asIn130(t, "example.com", v) })
+}
+
+// F4-3: the dot at the end of a whole domain name makes no difference, in a rule or in
+// a message.
+func TestADotAtTheEndMakesNoDifferenceToARule(t *testing.T) {
+	t.Parallel()
+	for _, tt := range []struct {
+		ruleType, saved string
+		typed           []string
+		catches, not    []string
+	}{
+		{TypeEmail, "ada@example.com", []string{"ada@example.com", "ada@example.com.", " Ada@Example.com. ", "Ada <ada@example.com.>"},
+			[]string{"ada@example.com", "ada@example.com.", " ADA@example.com. ", "Ada <ada@example.com>", "Ada <ada@example.com.>"},
+			[]string{"ada@example.org.", "eve@example.com.", "ada@mail.example.com.", "ada@example.com..", "write to ada@example.com."}},
+		{TypeDomain, "example.com", []string{"example.com", "example.com.", "@example.com.", " Example.COM. "},
+			[]string{"ada@example.com", "ada@example.com.", "ada@mail.example.com.", "Ada <ada@example.com.>", `"a b"@example.com.`},
+			[]string{"ada@example.org.", "ada@notexample.com.", "ada@example.com..", "ada@example.com.example.org.", "write to ada@example.com."}},
+	} {
+		for _, typed := range tt.typed {
+			value, err := ValidateRule(tt.ruleType, typed)
+			if err != nil || value != tt.saved {
+				t.Errorf("F4-3 the %s rule for %q is saved for %q (%v), want %q", tt.ruleType, typed, value, err, tt.saved)
+			}
+		}
+		stored := []string{tt.saved}
+		if tt.ruleType == TypeEmail {
+			stored = append(stored, tt.saved+".") // as an older version saved it
+		}
+		for _, value := range stored {
+			for _, kind := range []string{KindBlock, KindAllow} {
+				r := Rule{ID: "R1", Kind: kind, Type: tt.ruleType, Value: value}
+				if problems := CheckRules([]Rule{r}); len(problems) > 0 {
+					t.Errorf("F4-3 the %s rule for %q works, and is named: %s", kind, value, problems[0].Reason)
+				}
+				for want, some := range map[bool][]string{true: tt.catches, false: tt.not} {
+					for _, email := range some {
+						if got := decide(Input{Fields: map[string]string{"email": email}, Rules: []Rule{r}}, false).Matched; got != want {
+							t.Errorf("F4-3 the %s rule for %q matches a message by %q: %v, want %v", kind, value, email, got, want)
+						}
+					}
+				}
+			}
+		}
+	}
+	for _, email := range []string{"ada@example.com.", "Ada <Ada@example.com.>"} {
+		if got, ok := SenderAddress(map[string]string{"email": email}); !ok || got != "ada@example.com" {
+			t.Errorf("F4-3 the sender %q is read as %q (%v), want ada@example.com", email, got, ok)
+		}
+	}
+	for _, wrong := range []string{"ada@example.com..", "ada@example.com,", "ada@example..com", "@example.com", "@example.com.", "ada@.", "ada@example"} {
+		if got, err := ValidateRule(TypeEmail, wrong); err == nil {
+			t.Errorf("F4-3 a rule is made for the address %q, as %q; want it refused", wrong, got)
+		}
+	}
+	if got, err := ValidateRule(TypeKeyword, "example.com."); err != nil || got != "example.com." {
+		t.Errorf("F4-3 the keyword example.com. is saved as %q (%v), want it as it was typed", got, err)
+	}
 }

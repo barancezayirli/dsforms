@@ -295,14 +295,20 @@ func TestAnAddressIsQuotedOnce(t *testing.T) {
 			`two@example.com; Acme "Inc <me@example.com>`: `me@example.com`,
 			`Büro, Süd <"john doe"@example.com>`:          `john doe@example.com`,
 			// F4-1: the dot at the end of a whole domain name.
-			`me@example.com.`:            `me@example.com`,
-			` me@example.com. `:          `me@example.com`,
-			`<me@example.com.>`:          `me@example.com`,
-			`Ada <me@example.com.>`:      `me@example.com`,
-			`Ops, too <me@example.com.>`: `me@example.com`,
-			`"john doe"@example.com.`:    `john doe@example.com`,
-			`john doe@example.com.`:      `john doe@example.com`,
-			`"me."@example.com.`:         `me.@example.com`,
+			`me@example.com.`:                    `me@example.com`,
+			` me@example.com. `:                  `me@example.com`,
+			`<me@example.com.>`:                  `me@example.com`,
+			`Ada <me@example.com.>`:              `me@example.com`,
+			`Ops, too <me@example.com.>`:         `me@example.com`,
+			`"john doe"@example.com.`:            `john doe@example.com`,
+			`john doe@example.com.`:              `john doe@example.com`,
+			`"me."@example.com.`:                 `me.@example.com`,
+			`me@example.com .`:                   `me@example.com`, // a blank beside it goes with it
+			`Ada <me@example.com. >`:             `me@example.com`,
+			`Ada <me@example.com .>`:             `me@example.com`,
+			`me@example.com. (Ada)`:              `me@example.com`, // a comment is no part of it
+			`me@example.com (Ada)`:               `me@example.com`,
+			`'The Owners' Club <me@example.com>`: `me@example.com`, // F4-2
 		} {
 			for who, m := range map[string]struct {
 				from, to string

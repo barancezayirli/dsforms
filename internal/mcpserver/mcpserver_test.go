@@ -830,7 +830,7 @@ func TestAddBlockRuleRefusesWhatCanNeverMatchAsThePageDoes(t *testing.T) {
 	session := h.connect(t)
 	for _, tt := range []struct{ ruleType, value, says string }{
 		{"email", "@example.com", "A rule can't be made of @example.com, because it is not an email address."},
-		{"email", "ada@example.com.", "A rule can't be made of ada@example.com., because it is not an email address."},
+		{"email", "ada@example.com..", "A rule can't be made of ada@example.com.., because it is not an email address."},
 		{"email", "ada@example..com", "A rule can't be made of ada@example..com, because it is not an email address."},
 		{"email", "ada@example.com,", "A rule can't be made of ada@example.com,, because it is not an email address."},
 		{"email", "bot@localhost", "A rule can't be made of bot@localhost, because it is not an email address."},
@@ -848,9 +848,11 @@ func TestAddBlockRuleRefusesWhatCanNeverMatchAsThePageDoes(t *testing.T) {
 	if rules, err := h.store.ListFilterRules(); err != nil || len(rules) != 0 {
 		t.Errorf("F4-3 the rules are %+v (%v), want none", rules, err)
 	}
-	out := decode[addBlockRuleOut](t, call(t, session, "add_block_rule", map[string]any{"type": "domain", "value": "@example.com"}))
-	if out.Rule.Value != "example.com" {
-		t.Errorf("F4-3 the domain @example.com is saved as %q, want example.com", out.Rule.Value)
+	for _, tt := range [][3]string{{"domain", "@example.com", "example.com"}, {"domain", "example.org.", "example.org"}, {"email", "ada@example.com.", "ada@example.com"}} {
+		out := decode[addBlockRuleOut](t, call(t, session, "add_block_rule", map[string]any{"type": tt[0], "value": tt[1]}))
+		if out.Rule.Value != tt[2] {
+			t.Errorf("F4-3 the %s %s is saved as %q, want %s", tt[0], tt[1], out.Rule.Value, tt[2])
+		}
 	}
 }
 

@@ -101,7 +101,7 @@ func TestAWrongRuleIsNotSavedAndSaysWhy(t *testing.T) { // GRD-AC24, spam.rules.
 		{"block", "keyword", "a", ""}, {"block", "email", "bot@localhost", ""}, {"block", "email", "a\u00a0b@example.com", ""}, {"allow", "email", "a\u2003b@example.com", "a customer"},
 		{"block", "email", "a\x7fb@example.com", ""}, {"block", "ip", "2001:db8::/32", ""}, {"block", "email", "not an address", ""}, {"block", "domain", "no dot", ""}, {"allow", "email", `<img src=x onerror=alert(2)>`, "a customer"},
 		// F4-3: what the page would then call useless.
-		{"block", "email", "@example.com", ""}, {"allow", "email", "@example.com", "a customer"}, {"block", "email", "ada@example.com.", ""}, {"allow", "email", "ada@example.com.", "a customer"},
+		{"block", "email", "@example.com", ""}, {"allow", "email", "@example.com", "a customer"}, {"block", "email", "ada@example.com..", ""}, {"allow", "email", "ada@example.com..", "a customer"},
 		{"block", "email", "ada@.example.com", ""}, {"allow", "email", "ada@example..com", "a customer"}, {"block", "email", "ada@example.com>", ""}, {"block", "email", "ada@example.com,", ""}, {"allow", "email", "ada\xff@example.com", "a customer"},
 	} {
 		a := must(t, v.post("/admin/rules", url.Values{"kind": {tt.kind}, "type": {tt.ruleType}, "value": {tt.value}, "note": {tt.note}}), 200)
@@ -142,7 +142,7 @@ func TestARuleThatCouldNeverMatchIsRefusedInThePagesSentence(t *testing.T) { // 
 	const useless = "A keyword can only hold a message, never let one through"
 	for _, tt := range []struct{ kind, ruleType, value, says string }{
 		{"block", "email", "@example.com", "A rule can't be made of @example.com, because it is not an email address."},
-		{"allow", "email", "ada@example.com.", "A rule can't be made of ada@example.com., because it is not an email address."},
+		{"allow", "email", "ada@example.com,", "A rule can't be made of ada@example.com,, because it is not an email address."},
 		{"allow", "keyword", "casino", useless}, {"allow", "keyword", "a customer", useless},
 	} {
 		for _, from := range []string{"", "a"} { // the page of the rules, and a held message
@@ -176,8 +176,36 @@ func TestARuleThatCouldNeverMatchIsRefusedInThePagesSentence(t *testing.T) { // 
 			t.Errorf("F4-3 the %s rule for the domain @example.com is called useless: %q", kind, notices(a))
 		}
 	}
-	if got := rulesOf(t, s); !slices.Equal(got, []string{"allow domain example.com", "block domain example.com"}) {
-		t.Errorf("F4-3 the domain @example.com makes the rules %q", got)
+	said(t, v, v.post("/admin/rules", url.Values{"kind": {"block"}, "type": {"email"}, "value": {"ada@example.com."}}))
+	if got := rulesOf(t, s); !slices.Equal(got, []string{"allow domain example.com", "block domain example.com", "block email ada@example.com"}) {
+		t.Errorf("F4-3 the domain @example.com and the address ada@example.com. make the rules %q", got)
+	}
+}
+
+// F4-3: a rule for an address that nobody can write from still matches a field with
+// exactly that text, as in 1.3.0. The page names it, and does not say that it matches
+// nothing.
+func TestARuleThatCatchesNoSenderIsNotSaidToMatchNothing(t *testing.T) { // GRD-AC24, spam.rules.5
+	t.Parallel()
+	r, s := testRouter(t)
+	v := admin(t, r)
+	for i, value := range []string{"ada@example.com,", "@example.com"} {
+		if _, err := s.DB().Exec("INSERT INTO filter_rules (id, kind, type, value) VALUES (?, 'block', 'email', ?)", string(rune('a'+i)), value); err != nil {
+			t.Fatal(err)
+		}
+		a := must(t, v.get("/admin/rules"), 200)
+		says := notices(a)
+		if !strings.Contains(says, value) || !strings.Contains(says, "catches no sender") {
+			t.Errorf("F4-3 with %q the page says %q, want the rule and that it catches no sender", value, says)
+		}
+		for _, wrong := range []string{"can never match", "matches nothing", "filters nothing", "filter nothing"} {
+			if strings.Contains(says, wrong) {
+				t.Errorf("F4-3 with %q the page says that a rule %s, and it matches that text: %q", value, wrong, says)
+			}
+		}
+		if !slices.ContainsFunc(buttonsOf(mainOf(a)), func(name string) bool { return strings.HasSuffix(name, value) }) {
+			t.Errorf("F4-3 %q is not in the list with a button that removes it", value)
+		}
 	}
 }
 
@@ -191,7 +219,7 @@ func TestARuleRefusedInTheQuarantineSaysWhyInASentence(t *testing.T) { // GRD-AC
 	for _, tt := range [][3]string{
 		{"block", "email", "not an address"}, {"allow", "email", "a\u00a0b@example.com"}, {"block", "ip", "45.155.204"}, {"block", "cidr", "45.155.204.0/99"},
 		{"block", "keyword", "a"}, {"block", "planet", "ada"}, {"block", "email", "   "}, {"other", "email", "ada@example.com"},
-		{"block", "email", "@example.com"}, {"allow", "email", "ada@example.com."}, {"block", "email", "ada@example..com"}, {"allow", "keyword", "casino"}, // F4-3
+		{"block", "email", "@example.com"}, {"allow", "email", "ada@example.com,"}, {"block", "email", "ada@example..com"}, {"allow", "keyword", "casino"}, // F4-3
 	} {
 		a := must(t, said(t, v, v.post("/admin/rules", url.Values{"kind": {tt[0]}, "type": {tt[1]}, "value": {tt[2]}, "held": {"a"}})), 200)
 		if sender(heldPanel(t, a)) != "Ada" || !strings.Contains(a.body, "notice-error") {
@@ -214,7 +242,7 @@ func TestARuleThatCanNeverMatchSaysWhatIsWrongAndWhatToDo(t *testing.T) { // GRD
 		{"block", "email", "bot@localhost", "address"}, {"block", "email", "Bot <bot@example.com>", "address"}, {"allow", "email", "ADA@example.com", "address"}, {"block", "email", "a\u00a0b@example.com", "address"},
 		{"block", "domain", "Example.COM", "domain"}, {"block", "domain", "no dot", "domain"}, {"block", "domain", "https://example.com/", "domain"},
 		{"block", "ip", "45.155.204", "IP address"}, {"block", "ip", "2001:DB8::1", "IP address"}, {"block", "cidr", "45.155.204.0/99", "range"},
-		{"allow", "keyword", "invoice", "keyword"}, {"block", "email", `<img src=x onerror=alert(2)>`, "address"},
+		{"allow", "keyword", "invoice", "keyword"}, {"block", "email", `<img src=x onerror=alert(2)>`, "address"}, {"block", "email", "ada@example.com,", "address"},
 	}
 	whole := regexp.MustCompile(`^[A-Z][^.]*[a-z].*\.$`)
 	toDo := regexp.MustCompile(`(?i)\b(?:remove|delete)\b.*`)

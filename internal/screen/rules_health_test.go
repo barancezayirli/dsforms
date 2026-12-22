@@ -132,7 +132,7 @@ func everMatches(r Rule) bool {
 			return true
 		}
 	}
-	as := []string{plain}
+	as := []string{plain, strings.TrimSuffix(plain, ".")}
 	if a, err := mail.ParseAddress(plain); err == nil {
 		as = append(as, a.Address)
 	}
@@ -149,7 +149,7 @@ func everMatches(r Rule) bool {
 func TestARuleIsNamedAsDeadExactlyWhenItMatchesNoMessage(t *testing.T) { // GRD-AC24, spam.rules.5, T11's M1
 	t.Parallel()
 	works := map[string][]string{
-		TypeEmail: {"ada@example.com", "ada+news@example.com", "ada@xn--exmple-cua.com", "ada@ex_ample.com", "\u00e9@example.com", "ada@203.0.113.7"},
+		TypeEmail: {"ada@example.com", "ada+news@example.com", "ada@xn--exmple-cua.com", "ada@ex_ample.com", "\u00e9@example.com", "ada@203.0.113.7", "ada@example.com."},
 		TypeDomain: {"example.com", "a_b.example.com", "-a.example.com", "xn--exmple-cua.com", "ex\u00e4mple.com", "localhost", "com", "203.0.113.7",
 			strings.Repeat("a", 70) + ".example.com"},
 		TypeIP:      {"203.0.113.7", "2001:db8::1", "::1", "0.0.0.0"},
@@ -203,5 +203,39 @@ func TestARuleIsNamedAsDeadExactlyWhenItMatchesNoMessage(t *testing.T) { // GRD-
 				}
 			}
 		}
+	}
+}
+
+// F4-3: a rule for an address that nobody can write from, which an older version
+// saved, does what it did: it matches a field with exactly that text. So it is not
+// said to match nothing, but to catch no sender.
+func TestARuleOfAnOlderVersionGoesOnMatchingItsText(t *testing.T) {
+	t.Parallel()
+	values := []string{"@example.com", "ada@example.com,", "ada@example..com", "ada@.example.com", "ada@example.com>", "ada@example.com..", "ada@example.com."}
+	for i := range len("ada@example.com") + 1 {
+		for _, piece := range []string{".", ",", ";", ">", "<", "[", "]", "\\", "/", ":", "?", "\u00e9", "\xff"} {
+			values = append(values, "ada@example.com"[:i]+piece+"ada@example.com"[i:])
+		}
+	}
+	named := 0
+	for _, value := range values {
+		if was, ok := canonical130(value); !ok || was != value {
+			continue // 1.3.0 did not save it so
+		}
+		for _, kind := range []string{KindBlock, KindAllow} {
+			r := Rule{ID: "R1", Kind: kind, Type: TypeEmail, Value: value}
+			if !decide(Input{Fields: map[string]string{"email": value}, Rules: []Rule{r}}, false).Matched {
+				t.Errorf("F4-3 the %s rule for %q does not match a message with that text, and it did in 1.3.0", kind, value)
+			}
+			for _, problem := range CheckRules([]Rule{r}) {
+				named++
+				if !strings.Contains(problem.Reason, "catches no sender") || strings.Contains(problem.Reason, "nothing") || strings.Contains(problem.Reason, "never") {
+					t.Errorf("F4-3 the %s rule for %q matches that text, and it says %q; want that it catches no sender", kind, value, problem.Reason)
+				}
+			}
+		}
+	}
+	if named < 20 {
+		t.Errorf("F4-3 only %d rules were named", named)
 	}
 }
