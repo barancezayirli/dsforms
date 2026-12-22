@@ -357,7 +357,7 @@ func TestWhatIsOnAWaitlistThatIsGoneIsNeverBareText(t *testing.T) { // GRD-AC27,
 	r, s := testRouter(t)
 	aWaitlist(t, s, "w1", "Launch", 3)
 	aWaitlist(t, s, "w2", "Other", 3)
-	if err := s.CreateBroadcast(store.Broadcast{ID: "b2", WaitlistID: "w2", Subject: "News", Body: "x"}, []string{"p1@example.com"}); err != nil {
+	if _, err := s.BroadcastToWaitlist(store.Broadcast{ID: "b2", WaitlistID: "w2", Subject: "News", Body: "x"}, nil); err != nil {
 		t.Fatal(err)
 	}
 	v := admin(t, r)

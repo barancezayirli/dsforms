@@ -114,13 +114,15 @@ func TestWhatLoadsOrLeadsAwayIsFound(t *testing.T) {
 
 func TestTheServerKeepsWhatCameOverTheWire(t *testing.T) {
 	t.Parallel()
-	b := Open(t)
-	b.Answer = func(m Mail) string {
-		if strings.Contains(m.Raw, "refuse") {
+	b := Open(t, &Box{Answer: func(m Mail) string {
+		switch {
+		case strings.Contains(m.Raw, "refuse"):
 			return "550 no such person"
+		case strings.Contains(m.Raw, "held"):
+			return "hold"
 		}
 		return ""
-	}
+	}})
 	at := b.Host + ":" + strconv.Itoa(b.Port)
 	if err := smtp.SendMail(at, nil, "me@example.com", []string{"a@x.example", "b@x.example"}, []byte("one\r\n.\r\n..two\r\n")); err != nil {
 		t.Fatal(err)
@@ -133,7 +135,6 @@ func TestTheServerKeepsWhatCameOverTheWire(t *testing.T) {
 		t.Errorf("the server has %+v", got)
 	}
 
-	b.Answer = func(Mail) string { return "hold" }
 	go smtp.SendMail(at, nil, "me@example.com", []string{"c@x.example"}, []byte("held\r\n")) //nolint:errcheck // it never hears an answer
 	for deadline := time.After(30 * time.Second); len(b.Held()) == 0; {
 		select {

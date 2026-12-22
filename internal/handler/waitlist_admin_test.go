@@ -550,7 +550,12 @@ func TestBroadcastDetailShowsCounts(t *testing.T) {
 	t.Parallel()
 	s, h := setupWaitlistAdmin(t)
 	_ = s.CreateWaitlist(store.Waitlist{ID: "wl", Name: "Launch"})
-	_ = s.CreateBroadcast(store.Broadcast{ID: "b1", WaitlistID: "wl", Subject: "S", Body: "B"}, []string{"a@x.com"})
+	if _, _, err := s.CreateEntry(store.WaitlistEntry{ID: "e1", WaitlistID: "wl", Email: "a@x.com"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.BroadcastToWaitlist(store.Broadcast{ID: "b1", WaitlistID: "wl", Subject: "S", Body: "B"}, nil); err != nil {
+		t.Fatal(err)
+	}
 
 	req := withUser(httptest.NewRequest("GET", "/admin/waitlists/wl/broadcasts/b1", nil))
 	req = withURLParam(req, "id", "wl")
@@ -593,7 +598,10 @@ func TestBroadcastDetailWrongWaitlistReturns404(t *testing.T) {
 		t.Fatalf("seed B: %v", err)
 	}
 	// Broadcast belongs to wlB.
-	if err := s.CreateBroadcast(store.Broadcast{ID: "bB", WaitlistID: "wlB", Subject: "S", Body: "B"}, []string{"a@x.com"}); err != nil {
+	if _, _, err := s.CreateEntry(store.WaitlistEntry{ID: "e1", WaitlistID: "wlB", Email: "a@x.com"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.BroadcastToWaitlist(store.Broadcast{ID: "bB", WaitlistID: "wlB", Subject: "S", Body: "B"}, nil); err != nil {
 		t.Fatalf("seed broadcast: %v", err)
 	}
 	// Request it under wlA's URL → must 404.

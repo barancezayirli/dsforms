@@ -32,11 +32,8 @@ func TestTheRecipientOfADelivery(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	for id, to := range map[string][]string{
-		"a": {"first@example.com", "ada@example.com", "none@example.com", "broken@example.com", "gone@example.com", "last@example.com"},
-		"b": {"ada@example.com"},
-	} {
-		if err := s.CreateBroadcast(Broadcast{ID: "of-" + id, WaitlistID: id, Subject: "s", Body: "b"}, to); err != nil {
+	for _, id := range []string{"a", "b"} {
+		if _, err := s.BroadcastToWaitlist(Broadcast{ID: "of-" + id, WaitlistID: id, Subject: "s", Body: "b"}, nil); err != nil {
 			t.Fatal(err)
 		}
 	}

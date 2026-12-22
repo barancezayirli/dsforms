@@ -20,8 +20,8 @@ import (
 )
 
 // mailRouter is the whole program with its email set up, to a mail server on
-// this computer. The worker sends when a test runs it.
-func mailRouter(t *testing.T) (*chi.Mux, *store.Store, *postbox.Box, *broadcaster.Worker) {
+// this computer, which says what as says. The worker sends when a test runs it.
+func mailRouter(t *testing.T, as ...*postbox.Box) (*chi.Mux, *store.Store, *postbox.Box, *broadcaster.Worker) {
 	t.Helper()
 	s, err := store.New(":memory:")
 	if err != nil {
@@ -32,7 +32,7 @@ func mailRouter(t *testing.T) (*chi.Mux, *store.Store, *postbox.Box, *broadcaste
 	if err != nil {
 		t.Fatal(err)
 	}
-	box := postbox.Open(t)
+	box := postbox.Open(t, as...)
 	m := &mail.Mailer{Host: box.Host, Port: box.Port, From: "Boxworks <hello@boxworks.example>", BaseURL: site}
 	worker := &broadcaster.Worker{Store: s, Mailer: m, BatchSize: 10, MaxAttempts: 3}
 	return routes(serverDeps{
@@ -323,11 +323,9 @@ func TestClosingTheAppDoesNotWaitForAMailServer(t *testing.T) {
 	box := postbox.Start(t, &postbox.Box{Answer: func(postbox.Mail) string { return "hold" }})
 	p.last = []string{"SMTP_HOST=" + box.Host, fmt.Sprintf("SMTP_PORT=%d", box.Port), "SMTP_FROM=hello@boxworks.example"}
 	s := openData(t, p.data(newData), "ada")
-	if err := errors.Join(
-		s.CreateWaitlist(store.Waitlist{ID: "wl", Name: "Places"}),
-		s.CreateBroadcast(store.Broadcast{ID: "b1", WaitlistID: "wl", Subject: "Hi", Body: "Hi"}, []string{"hannah@example.com", "mehmet@example.net"}),
-		s.Close(),
-	); err != nil {
+	aWaitlist(t, s, "wl", "Places", 2)
+	_, err := s.BroadcastToWaitlist(store.Broadcast{ID: "b1", WaitlistID: "wl", Subject: "Hi", Body: "Hi"}, nil)
+	if err := errors.Join(err, s.Close()); err != nil {
 		t.Fatal(err)
 	}
 	p.start(t)

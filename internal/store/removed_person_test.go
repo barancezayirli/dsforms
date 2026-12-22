@@ -41,7 +41,7 @@ func TestWhatStillWaitsForARemovedPersonGoesWithThem(t *testing.T) { // GRD-AC27
 			}
 		}
 		for _, b := range []Broadcast{{ID: "going", WaitlistID: "w1"}, {ID: "over", WaitlistID: "w1"}, {ID: "failed", WaitlistID: "w1"}, {ID: "other", WaitlistID: "w2"}} {
-			if err := s.CreateBroadcast(b, []string{"a@x.com", "b@x.com"}); err != nil {
+			if _, err := s.BroadcastToWaitlist(b, nil); err != nil {
 				t.Fatal(err)
 			}
 		}

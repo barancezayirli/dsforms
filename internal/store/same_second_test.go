@@ -28,7 +28,8 @@ func TestWhatWasMadeInTheSameSecondKeepsOneOrder(t *testing.T) { // GRD-AC27, GR
 			}, true},
 		{"emails to a waitlist", "broadcasts",
 			func(s *Store, id string) error {
-				return s.CreateBroadcast(Broadcast{ID: id, WaitlistID: "list", Subject: "x", Body: "x"}, []string{"a@example.com"})
+				_, err := s.BroadcastToWaitlist(Broadcast{ID: id, WaitlistID: "list", Subject: "x", Body: "x"}, nil)
+				return err
 			},
 			func(s *Store) (ids []string, err error) {
 				all, err := s.ListBroadcasts("list")
@@ -87,6 +88,9 @@ func TestWhatWasMadeInTheSameSecondKeepsOneOrder(t *testing.T) { // GRD-AC27, GR
 					}
 				}
 				if err := s.CreateWaitlist(Waitlist{ID: "list", Name: "List"}); err != nil {
+					t.Fatal(err)
+				}
+				if _, _, err := s.CreateEntry(WaitlistEntry{ID: "one", WaitlistID: "list", Email: "a@example.com"}); err != nil {
 					t.Fatal(err)
 				}
 				for _, id := range append([]string{"older"}, append(slices.Clone(made), "newer")...) {

@@ -114,11 +114,21 @@ func TestAMessageThatCantBeSentKeepsWhatWasTyped(t *testing.T) { // GRD-AC27, wa
 // some wait.
 func sentTo(t *testing.T, s *store.Store, id, subject string, sent, failed, waiting int) {
 	t.Helper()
-	var to []string
-	for n := range sent + failed + waiting {
-		to = append(to, fmt.Sprintf("%s-%d@example.com", id, n))
+	// Made for a waitlist of its own, where the last who joined is the first it goes
+	// to; then it is one of w1, whose people stay as they are.
+	own := "of-" + id
+	aWaitlist(t, s, own, own, sent+failed+waiting)
+	if _, err := s.DB().Exec("UPDATE waitlist_entries SET email = ? || '-' || (? - rowid + (SELECT min(rowid) FROM waitlist_entries WHERE waitlist_id = ?)) || '@example.com' WHERE waitlist_id = ?",
+		id, sent+failed+waiting-1, own, own); err != nil {
+		t.Fatal(err)
 	}
-	if err := s.CreateBroadcast(store.Broadcast{ID: id, WaitlistID: "w1", Subject: subject, Body: "We open soon."}, to); err != nil {
+	if _, err := s.BroadcastToWaitlist(store.Broadcast{ID: id, WaitlistID: own, Subject: subject, Body: "We open soon."}, nil); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.DB().Exec("UPDATE broadcasts SET waitlist_id = 'w1' WHERE id = ?", id); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.DeleteWaitlist(own); err != nil {
 		t.Fatal(err)
 	}
 	for _, q := range []struct {
@@ -282,14 +292,13 @@ func TestWhatWasSentIsNeverFalseWhicheverQueryFails(t *testing.T) { // GRD-AC27,
 
 func TestAMessageSentByTheWorkerSaysWhoItDidNotReach(t *testing.T) { // GRD-AC27: the reason comes from the real worker
 	t.Parallel()
-	r, s, box, worker := mailRouter(t)
-	aWaitlist(t, s, "w1", "Launch", 2)
-	box.Answer = func(m postbox.Mail) string {
+	r, s, _, worker := mailRouter(t, &postbox.Box{Answer: func(m postbox.Mail) string {
 		if slices.Contains(m.To, "p2@example.com") {
 			return "550 no such mailbox"
 		}
 		return ""
-	}
+	}})
+	aWaitlist(t, s, "w1", "Launch", 2)
 	v := admin(t, r)
 	a := must(t, sendsLetter(t, v, v.get(writeTo), url.Values{"subject": {"News"}, "body": {"We open soon."}}), 302)
 	for range 3 {

@@ -167,6 +167,9 @@ func TestAfterARestoreThePageToSignInSaysSo(t *testing.T) { // GRD-AC28, setting
 	if notices(login) != done {
 		t.Errorf("GRD-AC28 the page to sign in says %q, want %q", notices(login), done)
 	}
+	if again := notices(signsIn(v, login.path)); again != "" {
+		t.Errorf("GRD-AC28 the page to sign in, opened again, says %q: it was said before", again)
+	}
 	// Only there: another device was signed out as well, and a stranger may have the address.
 	for who, one := range map[string]*visitor{"another device": other, "a stranger": newVisitor(t, r)} {
 		for _, path := range []string{a.to, login.path, "/admin", "/admin/login"} {

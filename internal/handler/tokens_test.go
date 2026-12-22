@@ -44,7 +44,7 @@ func setupTokensWith(t *testing.T, wrap func(*store.Store) TokensStore) (*store.
 	template.Must(tok.New("content").Parse(
 		`{{if .NewToken}}<code id="new-token">{{.NewToken}}</code>{{end}}` +
 			`{{range .Tokens}}<span class="token" data-id="{{.ID}}">{{.Name}}:{{.ScopeList}}:{{.LastUsed}}</span>{{end}}` +
-			`{{range .Grants}}<span class="grant" data-id="{{.ID}}">{{.ClientName}}:{{.ScopeList}}:{{.Reach}}:{{.LastUsed}}</span>{{end}}`))
+			`{{range .Grants}}<span class="grant" data-id="{{.ID}}">{{.ClientName}}:{{.ScopeList}}:{{.Forms}}:{{.LastUsed}}</span>{{end}}`))
 	nw, _ := baseTmpl.Clone()
 	template.Must(nw.New("content").Parse(
 		`{{if .Error}}<p class="error">{{.Error}}</p>{{end}}` +
@@ -813,7 +813,7 @@ func TestTokenPageListsYourConnectedApps(t *testing.T) {
 
 	body := doTokenRequest(t, s, r, "GET", "/admin/tokens", "").Body.String()
 	// Reach in form names, as for tokens; the client's own name, as registered.
-	if !regexp.MustCompile(`Claude:read, write:\[?Careers\]?:Never`).MatchString(body) {
+	if !regexp.MustCompile(`Claude:read, write:\[Careers\]:Never`).MatchString(body) {
 		t.Errorf("connected app not listed as expected: %s", body)
 	}
 	if strings.Contains(body, "Someone else's client") {

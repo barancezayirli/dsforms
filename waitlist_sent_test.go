@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -107,32 +108,31 @@ var programsWords = regexp.MustCompile(`send mail:|not configured|lookup failed|
 func TestWhyItDidNotReachSomeoneSaysWhoRefused(t *testing.T) { // GRD-AC27, decided for T13: C8 and L3, by the real worker
 	t.Parallel()
 	const refuses = `550 5.1.1 <p1@example.com> "zz" & no: such mailbox`
-	at := func(step, says string) func(*postbox.Box) {
-		return func(b *postbox.Box) {
-			b.Step = func(s string) string { return map[bool]string{s == step: says}[true] }
-		}
+	at := func(step, says string) *postbox.Box {
+		return &postbox.Box{Step: func(s string) string { return map[bool]string{s == step: says}[true] }}
+	}
+	to := func(says string) *postbox.Box {
+		return &postbox.Box{Answer: func(postbox.Mail) string { return says }}
 	}
 	for name, tt := range map[string]struct {
-		box  func(*postbox.Box)
+		box  *postbox.Box
 		says string // the whole reason; "" is one in the page's own words
 	}{
 		"at its first word":  {at("", "554 go away"), "The mail server said: 554 go away"},
 		"at the sender":      {at("MAIL", refuses), "The mail server said: " + refuses},
 		"at the person":      {at("RCPT", refuses), "The mail server said: " + refuses},
 		"before the text":    {at("DATA", refuses), "The mail server said: " + refuses},
-		"after the text":     {func(b *postbox.Box) { b.Answer = func(postbox.Mail) string { return refuses } }, "The mail server said: " + refuses},
+		"after the text":     {to(refuses), "The mail server said: " + refuses},
 		"for now":            {at("RCPT", "451 try again later"), "The mail server said: 451 try again later"},
 		"hung up":            {at("RCPT", "end"), ""},
-		"never confirmed it": {func(b *postbox.Box) { b.Answer = func(postbox.Mail) string { return "end" } }, "The mail server did not confirm this email, so it may have arrived."},
+		"never confirmed it": {to("end"), "The mail server did not confirm this email, so it may have arrived."},
 		"not there":          {nil, ""},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			r, s, box, worker := mailRouter(t)
+			r, s, _, worker := mailRouter(t, tt.box)
 			aWaitlist(t, s, "w1", "Launch", 1)
-			if tt.box != nil {
-				tt.box(box)
-			} else {
+			if tt.box == nil {
 				worker.Mailer = &mail.Mailer{Host: "127.0.0.1", Port: nobodyListens(t), From: "hello@boxworks.example", BaseURL: site}
 			}
 			v := admin(t, r)
@@ -256,22 +256,22 @@ func TestHowFarAnEmailIsIsDrawnOnlyWhileSomeoneWaits(t *testing.T) { // GRD-AC27
 
 func TestARemovedPersonGetsNothingMoreAndTheNumbersStayTrue(t *testing.T) { // GRD-AC27, decided for T13: A5
 	t.Parallel()
-	r, s, box, worker := mailRouter(t)
-	aWaitlist(t, s, "w1", "Launch", 3)
-	v := admin(t, r)
-	sent := must(t, sendsLetter(t, v, v.get(writeTo), url.Values{"subject": {"News"}, "body": {"We open soon."}}), 302)
 	// While the first of them gets it, another is taken off the waitlist.
-	removed, gone := make(chan answer, 1), 0
+	app, removed, gone := make(chan http.Handler, 1), make(chan answer, 1), 0
 	var once sync.Once
-	box.Answer = func(m postbox.Mail) string {
+	r, s, box, worker := mailRouter(t, &postbox.Box{Answer: func(m postbox.Mail) string {
 		once.Do(func() {
 			if gone = 2; slices.Contains(m.To, "p2@example.com") {
 				gone = 1
 			}
-			removed <- admin(t, r).post(fmt.Sprintf("/admin/waitlists/w1/entries/w1-%d/delete", gone), nil)
+			removed <- admin(t, <-app).post(fmt.Sprintf("/admin/waitlists/w1/entries/w1-%d/delete", gone), nil)
 		})
 		return ""
-	}
+	}})
+	app <- r
+	aWaitlist(t, s, "w1", "Launch", 3)
+	v := admin(t, r)
+	sent := must(t, sendsLetter(t, v, v.get(writeTo), url.Values{"subject": {"News"}, "body": {"We open soon."}}), 302)
 	if _, err := worker.RunOnce(); err != nil {
 		t.Fatal(err)
 	}
@@ -324,26 +324,28 @@ func (breaks) SendLetter(string, string, letter.Letter) error { panic("zz-broken
 func TestWhatIsKnownToHaveBeenSentIsNeverSaidNotToHaveBeen(t *testing.T) { // GRD-AC27, GRD-D22, decided for T13: N2
 	t.Parallel()
 	for name, tt := range map[string]struct {
-		tries int
-		then  func(t *testing.T, box *postbox.Box, worker *broadcaster.Worker) // what comes of the tries after the first
+		tries        int
+		step, answer string                                         // what the mail server says from the second try on
+		then         func(t *testing.T, worker *broadcaster.Worker) // what else is different from then on
 	}{
-		"tried once":      {1, func(*testing.T, *postbox.Box, *broadcaster.Worker) {}},
-		"sent every time": {3, func(*testing.T, *postbox.Box, *broadcaster.Worker) {}},
-		"then refused": {3, func(_ *testing.T, box *postbox.Box, _ *broadcaster.Worker) {
-			box.Step = func(string) string { return "550 no such mailbox" }
-		}},
-		"then not confirmed": {3, func(_ *testing.T, box *postbox.Box, _ *broadcaster.Worker) {
-			box.Answer = func(postbox.Mail) string { return "end" }
-		}},
-		"then nobody there": {3, func(t *testing.T, _ *postbox.Box, w *broadcaster.Worker) {
+		"tried once":         {tries: 1},
+		"sent every time":    {tries: 3},
+		"then refused":       {tries: 3, step: "550 no such mailbox"},
+		"then not confirmed": {tries: 3, answer: "end"},
+		"then nobody there": {tries: 3, then: func(t *testing.T, w *broadcaster.Worker) {
 			w.Mailer = &mail.Mailer{Host: "127.0.0.1", Port: nobodyListens(t), From: "a@boxworks.example", BaseURL: site}
 		}},
-		"then no mail server": {3, func(_ *testing.T, _ *postbox.Box, w *broadcaster.Worker) { w.Mailer = nil }},
-		"then it broke":       {3, func(_ *testing.T, _ *postbox.Box, w *broadcaster.Worker) { w.Mailer = breaks{} }},
+		"then no mail server": {tries: 3, then: func(_ *testing.T, w *broadcaster.Worker) { w.Mailer = nil }},
+		"then it broke":       {tries: 3, then: func(_ *testing.T, w *broadcaster.Worker) { w.Mailer = breaks{} }},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			r, s, box, worker := mailRouter(t)
+			var later atomic.Bool
+			from := func(says string) string { return map[bool]string{true: says}[later.Load()] }
+			r, s, box, worker := mailRouter(t, &postbox.Box{
+				Step:   func(string) string { return from(tt.step) },
+				Answer: func(postbox.Mail) string { return from(tt.answer) },
+			})
 			worker.MaxAttempts = tt.tries
 			aWaitlist(t, s, "w1", "Launch", 1)
 			v := admin(t, r)
@@ -353,8 +355,8 @@ func TestWhatIsKnownToHaveBeenSentIsNeverSaidNotToHaveBeen(t *testing.T) { // GR
 				t.Fatal(err)
 			}
 			for try := range tt.tries {
-				if try == 1 {
-					tt.then(t, box, worker)
+				if later.Store(try > 0); try == 1 && tt.then != nil {
+					tt.then(t, worker)
 				}
 				if _, err := worker.RunOnce(); err != nil {
 					t.Fatal(err)
@@ -377,42 +379,88 @@ func TestWhatIsKnownToHaveBeenSentIsNeverSaidNotToHaveBeen(t *testing.T) { // GR
 	}
 }
 
-func TestWithEverybodyRemovedAnEmailWentToNobody(t *testing.T) { // GRD-AC27, decided for T13: N3
+// Once the people of an email are removed nothing is known of them any more: not who
+// they were or how many, and not whether it had reached them.
+func TestWithNobodyLeftAnEmailSaysThatTheyWereRemovedAndNoMore(t *testing.T) { // GRD-AC27, decided for T13: N3 and P2
 	t.Parallel()
-	r, s, box, worker := mailRouter(t)
-	aWaitlist(t, s, "w1", "Launch", 2)
-	v := admin(t, r)
-	sent := must(t, sendsLetter(t, v, v.get(writeTo), theLetter()), 302)
-	for _, id := range []string{"w1-1", "w1-2"} {
-		must(t, v.post("/admin/waitlists/w1/entries/"+id+"/delete", nil), 302)
-	}
-	none := regexp.MustCompile(`(?i)\bnobody (?:got|gets|will get) it\b[^.]*\bremoved\b`)
-	claims := regexp.MustCompile(`\b0 of 0\b|(?i:\bsent 0\b)|\b0% sent`)
+	reached := regexp.MustCompile(`(?i)\b(?:nobody|no one|none)\b[^.]*\b(?:got|gets?|received|reached)\b|\bto (?:nobody|no one)\b|\bnot (?:sent|reach)|\bgot it\b`)
+	claims := regexp.MustCompile(`\b0 of 0\b|(?i:\bsent 0\b)|\b0% sent|p\d@example\.com`)
 	tag := regexp.MustCompile(`(?s)class="tag\b[^>]*>(?:\s|<svg.*?</svg>)*(?:sent|sending)\s*<`)
-	look := func(when string) {
-		for _, path := range []string{sent.to, writeTo} {
-			page := mainOf(must(t, v.get(path), 200))
-			if !none.MatchString(page.words) {
-				t.Errorf("GRD-AC27 %s, %s does not say that nobody got it because they were removed: %q", when, path, page.words)
+	for name, tt := range map[string]struct {
+		during bool   // they are removed while the first of them gets it
+		refuse string // what the data file doesn't take
+		went   int    // how many emails went out before they were gone
+	}{
+		"before it went out":                      {},
+		"while it was going out":                  {during: true, went: 1},
+		"after it went out and that was not kept": {refuse: "CREATE TRIGGER full BEFORE UPDATE ON deliveries WHEN NEW.status = 'sent' BEGIN SELECT RAISE(ABORT, 'zz-disk is full'); END", went: 2},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			app, removed := make(chan http.Handler, 1), make(chan []answer, 1)
+			removeAll := sync.OnceFunc(func() {
+				v, all := admin(t, <-app), []answer{}
+				for _, id := range []string{"w1-1", "w1-2"} {
+					all = append(all, v.post("/admin/waitlists/w1/entries/"+id+"/delete", nil))
+				}
+				removed <- all
+			})
+			r, s, box, worker := mailRouter(t, &postbox.Box{Answer: func(postbox.Mail) string {
+				if tt.during {
+					removeAll()
+				}
+				return ""
+			}})
+			app <- r
+			aWaitlist(t, s, "w1", "Launch", 2)
+			v := admin(t, r)
+			sent := must(t, sendsLetter(t, v, v.get(writeTo), theLetter()), 302)
+			if _, err := s.DB().Exec(tt.refuse); err != nil {
+				t.Fatal(err)
 			}
-			if one := claims.FindString(page.words + page.body); one != "" || tag.MatchString(page.body) {
-				t.Errorf("GRD-AC27 %s, %s claims that it was sent, or is on its way (%q): %q", when, path, one, page.words)
+			run := func() {
+				if _, err := worker.RunOnce(); err != nil {
+					t.Fatal(err)
+				}
 			}
-		}
-		if a := must(t, v.get(sent.to), 200); !strings.Contains(a.words, "What you wrote") || bar.MatchString(mainOf(a).body) {
-			t.Errorf("GRD-AC27 %s, the page has no text that was written, or shows how far it is: %q", when, mainOf(a).words)
-		}
+			if tt.went > 0 {
+				run()
+			}
+			removeAll()
+			for _, a := range <-removed {
+				must(t, a, 302)
+			}
+			look := func(when string) {
+				for path, says := range map[string]string{sent.to: "Everyone it was for was removed from the waitlist.", writeTo: "everyone was removed from the waitlist"} {
+					page := mainOf(must(t, v.get(path), 200))
+					if !strings.Contains(page.words, says) {
+						t.Errorf("GRD-AC27 %s, %s does not say %q: %q", when, path, says, page.words)
+					}
+					if one := reached.FindString(page.words); one != "" {
+						t.Errorf("GRD-AC27 %s, %s claims to know whom it reached (%q): %q", when, path, one, page.words)
+					}
+					if one := claims.FindString(page.words + page.body); one != "" || tag.MatchString(page.body) {
+						t.Errorf("GRD-AC27 %s, %s claims that it was sent, or is on its way, or to whom (%q): %q", when, path, one, page.words)
+					}
+				}
+				if a := must(t, v.get(sent.to), 200); !strings.Contains(a.words, "What you wrote") || bar.MatchString(mainOf(a).body) {
+					t.Errorf("GRD-AC27 %s, the page has no text that was written, or shows how far it is: %q", when, mainOf(a).words)
+				}
+			}
+			look("right after they were removed")
+			run()
+			look("after the program had its next turn")
+			if got := box.Got(); len(got) != tt.went {
+				t.Errorf("%d emails went out, want %d: this test does not reach what it is about", len(got), tt.went)
+			}
+		})
 	}
-	look("before anything was sent")
-	if _, err := worker.RunOnce(); err != nil {
-		t.Fatal(err)
-	}
-	look("after the program had its turn")
-	if got := box.Got(); len(got) != 0 {
-		t.Errorf("GRD-AC27 %d emails went out", len(got))
-	}
+}
 
-	// One who got it, and one who was removed: somebody did.
+func TestOfAnEmailThatOneGotAndOneWasRemovedFromTheOneIsCounted(t *testing.T) { // GRD-AC27, decided for T13: N3
+	t.Parallel()
+	r, s, _, worker := mailRouter(t)
+	v := admin(t, r)
 	aWaitlist(t, s, "w2", "Second", 2)
 	other := must(t, sendsLetter(t, v, v.get("/admin/waitlists/w2/broadcast"), theLetter()), 302)
 	must(t, v.post("/admin/waitlists/w2/entries/w2-2/delete", nil), 302)
@@ -420,7 +468,7 @@ func TestWithEverybodyRemovedAnEmailWentToNobody(t *testing.T) { // GRD-AC27, de
 		t.Fatal(err)
 	}
 	a := must(t, v.get(other.to), 200)
-	if got := readSent(t, a); got["sent"] != "1" || got["all"] != "1" || none.MatchString(a.words) {
+	if got := readSent(t, a); got["sent"] != "1" || got["all"] != "1" || strings.Contains(a.words, "veryone") {
 		t.Errorf("GRD-AC27 one got it, and the page says %q", mainOf(a).words)
 	}
 }

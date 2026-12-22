@@ -22,12 +22,12 @@ Commits: those with `Tests: T13`. No stubs. The findings after the reviews (L, A
 - A4: a hidden field has the number; without one nothing is sent. "everyone" when it can't be read.
 - A8: U+2068 and U+2069 around a name in `data-confirm*`, also around `{}`. C1: a cell, row or label has no `dir`, a text cut with "…" may; so on Home, the inbox and the rules too.
 - E3: `@<wbr>` is enough, and the tests read it as nothing. E2: the yes-button has the whole text and, when cut, the same `title`; the pressed button's name may have the marks of A8.
-- N3: with nobody left the page has no "0 of 0", no tag "sent" or "sending", and the list "Sent before" says it too. N4: U+FEFF and U+0085 are blank for both.
+- N3, P2: with nobody left the page says only that everyone was removed: no "0 of 0", no tag "sent" or "sending", not whether it reached them; the list "Sent before" says it too. N4: U+FEFF and U+0085 are blank for both.
+- A mail server of a test gets its answers before it listens: `postbox.Open(t, &postbox.Box{…})`, also through `mailRouter`.
 - N6, N7, A9 and the one helper for a delete of A10 are for the review. A new file of the handlers has to be named in workflow.conf.
 - The sent page: the first 100 in a whole order (a time alone is not one), a reason cut by letters and not bytes (a mail server's may be a megabyte), the page under 1 MB. The tries are `BROADCAST_MAX_ATTEMPTS`; 0 is 3, as in the worker. A rough sent page passed all its tests together.
 - Without a mail server the page to write says so before sending: "Email is not set up on this server, … `SMTP_HOST` …", also after a mistake and with nobody on the list. The button stays.
 - In the browser tests the shared app has a mail server that never answers (e2e/support/mailserver.ts), so the seeded email is always on its way.
-- An unreadable number is "—" or "unknown"; the write page then has "Send to everyone". A save that fails is 500 with what was typed, or a page with an error notice.
 - Direction: the nearest element with a `dir` is `auto` (or a `<bdi>`) and its first letter is the typed text's; fields too.
 - Static files: base.html is where their order is written; `bare-start` and any page with its own head load all of them.
 
