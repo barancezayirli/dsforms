@@ -857,11 +857,13 @@ func routes(d serverDeps) *chi.Mux {
 		http.Redirect(w, r, "/admin", http.StatusFound)
 	})
 	r.Get("/admin/login", authHandler.LoginPage)
-	r.Post("/admin/login", authHandler.LoginSubmit)
+	readable := handler.ReadableForm(d.templates, base.AssetVer)
+	r.With(readable).Post("/admin/login", authHandler.LoginSubmit)
 	r.Get("/success", adminHandler.Success)
 
 	r.Group(func(r chi.Router) {
 		r.Use(auth.RequireAuth(d.store))
+		r.Use(readable)
 		r.Post("/admin/logout", authHandler.Logout)
 		r.Get("/admin", overviewHandler.Page)
 		r.Get("/admin/forms", adminHandler.Dashboard)
