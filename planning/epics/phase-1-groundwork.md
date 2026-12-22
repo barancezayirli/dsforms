@@ -596,7 +596,7 @@ Produces: `docs/upgrading.md`
 - [ ] GRD-AC15
 
 ### T13 · Look: waitlists, people, tokens and backups
-Status: todo
+Status: in progress
 Covers: GRD-AC27, GRD-AC28, GRD-D21
 Depends on: T5
 Touches: templates (waitlist and broadcast pages, users, account, tokens, access fields, consent, backups), internal/handler/waitlist_admin.go, users.go, tokens.go, oauth.go and backup.go, internal/store/waitlists.go, static/app.css
