@@ -6,8 +6,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/barancezayirli/dsforms/internal/safe"
-	"github.com/barancezayirli/dsforms/internal/store"
+	"github.com/barancezayirli/formward/internal/safe"
+	"github.com/barancezayirli/formward/internal/store"
 )
 
 // DigestMailer sends the daily quarantine digest. It is the SendMail half of

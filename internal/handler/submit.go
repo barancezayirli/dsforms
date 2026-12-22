@@ -9,10 +9,10 @@ import (
 	"strings"
 	"time"
 
-	"github.com/barancezayirli/dsforms/internal/safe"
-	"github.com/barancezayirli/dsforms/internal/screen"
-	"github.com/barancezayirli/dsforms/internal/store"
-	"github.com/barancezayirli/dsforms/internal/urlsafe"
+	"github.com/barancezayirli/formward/internal/safe"
+	"github.com/barancezayirli/formward/internal/screen"
+	"github.com/barancezayirli/formward/internal/store"
+	"github.com/barancezayirli/formward/internal/urlsafe"
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
 )

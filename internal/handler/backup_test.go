@@ -15,9 +15,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/barancezayirli/dsforms/internal/astcheck"
-	"github.com/barancezayirli/dsforms/internal/auth"
-	"github.com/barancezayirli/dsforms/internal/store"
+	"github.com/barancezayirli/formward/internal/astcheck"
+	"github.com/barancezayirli/formward/internal/auth"
+	"github.com/barancezayirli/formward/internal/store"
 	"github.com/go-chi/chi/v5"
 )
 

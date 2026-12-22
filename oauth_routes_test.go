@@ -15,9 +15,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/barancezayirli/dsforms/internal/auth"
-	"github.com/barancezayirli/dsforms/internal/config"
-	"github.com/barancezayirli/dsforms/internal/store"
+	"github.com/barancezayirli/formward/internal/auth"
+	"github.com/barancezayirli/formward/internal/config"
+	"github.com/barancezayirli/formward/internal/store"
 	"github.com/go-chi/chi/v5"
 	mcpauth "github.com/modelcontextprotocol/go-sdk/auth"
 	"github.com/modelcontextprotocol/go-sdk/mcp"

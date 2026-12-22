@@ -9,10 +9,10 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/barancezayirli/dsforms/internal/astcheck"
+	"github.com/barancezayirli/formward/internal/astcheck"
 )
 
-const storePkg = "github.com/barancezayirli/dsforms/internal/store"
+const storePkg = "github.com/barancezayirli/formward/internal/store"
 
 // parseHandlerPackage parses this package's non-test source once per test.
 func parseHandlerPackage(t *testing.T) (*token.FileSet, map[string]*ast.File) {
@@ -258,22 +258,22 @@ func TestConcreteStoreDetectorFires(t *testing.T) {
 		Match: holdsConcreteStore,
 		Positive: map[string]string{
 			"plain": `package handler
-import "github.com/barancezayirli/dsforms/internal/store"
+import "github.com/barancezayirli/formward/internal/store"
 type H struct{ Store *store.Store }`,
 			"aliased import": `package handler
-import st "github.com/barancezayirli/dsforms/internal/store"
+import st "github.com/barancezayirli/formward/internal/store"
 type H struct{ Store *st.Store }`,
 			"aliased alongside the plain import": `package handler
 import (
-	"github.com/barancezayirli/dsforms/internal/store"
-	st "github.com/barancezayirli/dsforms/internal/store"
+	"github.com/barancezayirli/formward/internal/store"
+	st "github.com/barancezayirli/formward/internal/store"
 )
 type S interface{ GetForm(string) (store.Form, error) }
 type H struct{ Store *st.Store }`,
 		},
 		Negative: map[string]string{
 			"narrow interface": `package handler
-import "github.com/barancezayirli/dsforms/internal/store"
+import "github.com/barancezayirli/formward/internal/store"
 type S interface{ GetForm(string) (store.Form, error) }
 type H struct{ Store S }`,
 			"unrelated pointer": `package handler

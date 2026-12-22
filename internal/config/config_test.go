@@ -1,7 +1,7 @@
 package config
 
 import (
-	"github.com/barancezayirli/dsforms/internal/screen"
+	"github.com/barancezayirli/formward/internal/screen"
 
 	"os"
 	"regexp"

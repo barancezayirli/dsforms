@@ -10,8 +10,8 @@ import (
 	"path/filepath"
 	"time"
 
-	"github.com/barancezayirli/dsforms/internal/backup"
-	"github.com/barancezayirli/dsforms/internal/flash"
+	"github.com/barancezayirli/formward/internal/backup"
+	"github.com/barancezayirli/formward/internal/flash"
 )
 
 // BackupStore is what the backup screen needs from storage: the handle to snapshot

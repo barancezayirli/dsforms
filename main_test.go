@@ -21,8 +21,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/barancezayirli/dsforms/internal/astcheck"
-	"github.com/barancezayirli/dsforms/internal/ratelimit"
+	"github.com/barancezayirli/formward/internal/astcheck"
+	"github.com/barancezayirli/formward/internal/ratelimit"
 	"github.com/go-chi/chi/v5"
 )
 

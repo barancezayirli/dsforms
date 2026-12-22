@@ -5,7 +5,7 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/barancezayirli/dsforms/internal/store"
+	"github.com/barancezayirli/formward/internal/store"
 )
 
 // fakeStore implements the Store interface for deterministic worker tests.

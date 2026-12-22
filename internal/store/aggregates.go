@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/barancezayirli/dsforms/internal/screen"
+	"github.com/barancezayirli/formward/internal/screen"
 )
 
 // DayCounts is one day's split of accepted against held submissions.

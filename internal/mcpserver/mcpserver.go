@@ -28,8 +28,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/barancezayirli/dsforms/internal/screen"
-	"github.com/barancezayirli/dsforms/internal/store"
+	"github.com/barancezayirli/formward/internal/screen"
+	"github.com/barancezayirli/formward/internal/store"
 	"github.com/modelcontextprotocol/go-sdk/auth"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )

@@ -12,7 +12,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/barancezayirli/dsforms/internal/store"
+	"github.com/barancezayirli/formward/internal/store"
 	_ "modernc.org/sqlite"
 )
 

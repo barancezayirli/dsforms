@@ -10,8 +10,8 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/barancezayirli/dsforms/internal/safe"
-	"github.com/barancezayirli/dsforms/internal/store"
+	"github.com/barancezayirli/formward/internal/safe"
+	"github.com/barancezayirli/formward/internal/store"
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
 )

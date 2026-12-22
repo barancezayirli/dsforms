@@ -11,9 +11,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/barancezayirli/dsforms/internal/ratelimit"
-	"github.com/barancezayirli/dsforms/internal/screen"
-	"github.com/barancezayirli/dsforms/internal/store"
+	"github.com/barancezayirli/formward/internal/ratelimit"
+	"github.com/barancezayirli/formward/internal/screen"
+	"github.com/barancezayirli/formward/internal/store"
 )
 
 // templateDir is the real templates/ directory. Read from disk rather than

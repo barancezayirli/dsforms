@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/barancezayirli/dsforms/internal/oldname"
+	"github.com/barancezayirli/formward/internal/oldname"
 )
 
 // Where the old name is written is held by internal/oldname, for the whole

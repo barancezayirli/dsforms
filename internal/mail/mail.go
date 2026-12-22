@@ -8,7 +8,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/barancezayirli/dsforms/internal/store"
+	"github.com/barancezayirli/formward/internal/store"
 )
 
 // Mailer sends email over SMTP. It implements every consumer interface main.go

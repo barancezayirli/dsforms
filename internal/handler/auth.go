@@ -6,10 +6,10 @@ import (
 	"net/url"
 	"time"
 
-	"github.com/barancezayirli/dsforms/internal/auth"
-	"github.com/barancezayirli/dsforms/internal/ratelimit"
-	"github.com/barancezayirli/dsforms/internal/store"
-	"github.com/barancezayirli/dsforms/internal/urlsafe"
+	"github.com/barancezayirli/formward/internal/auth"
+	"github.com/barancezayirli/formward/internal/ratelimit"
+	"github.com/barancezayirli/formward/internal/store"
+	"github.com/barancezayirli/formward/internal/urlsafe"
 )
 
 // AuthStore is what login and logout need from storage.

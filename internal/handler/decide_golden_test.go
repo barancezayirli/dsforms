@@ -9,7 +9,7 @@ import (
 	"sort"
 	"testing"
 
-	"github.com/barancezayirli/dsforms/internal/screen"
+	"github.com/barancezayirli/formward/internal/screen"
 )
 
 // updateGolden re-records the golden file. Run with:

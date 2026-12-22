@@ -7,7 +7,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/barancezayirli/dsforms/internal/screen"
+	"github.com/barancezayirli/formward/internal/screen"
 )
 
 // Config holds all application configuration loaded from environment variables.

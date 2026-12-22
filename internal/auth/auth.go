@@ -7,7 +7,7 @@ import (
 	"net/url"
 	"strings"
 
-	"github.com/barancezayirli/dsforms/internal/store"
+	"github.com/barancezayirli/formward/internal/store"
 )
 
 const CookieName = "dsforms_session"

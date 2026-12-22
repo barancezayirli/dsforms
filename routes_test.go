@@ -11,8 +11,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/barancezayirli/dsforms/internal/config"
-	"github.com/barancezayirli/dsforms/internal/store"
+	"github.com/barancezayirli/formward/internal/config"
+	"github.com/barancezayirli/formward/internal/store"
 	"github.com/go-chi/chi/v5"
 )
 

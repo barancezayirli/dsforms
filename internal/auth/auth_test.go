@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/barancezayirli/dsforms/internal/store"
+	"github.com/barancezayirli/formward/internal/store"
 )
 
 func TestCreateSessionCookieAttributes(t *testing.T) {

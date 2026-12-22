@@ -3,8 +3,8 @@ package handler
 import (
 	"html/template"
 
-	"github.com/barancezayirli/dsforms/internal/redact"
-	"github.com/barancezayirli/dsforms/internal/store"
+	"github.com/barancezayirli/formward/internal/redact"
+	"github.com/barancezayirli/formward/internal/store"
 )
 
 // TemplatePartials are the shared template files every page is parsed with,
