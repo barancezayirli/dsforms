@@ -449,7 +449,6 @@ func TestWhatCouldNotBeDoneIsNeverSaidToBeDone(t *testing.T) { // GRD-AC49, GRD-
 		form       url.Values
 		done       func() bool
 	}{
-		{"mark one read", "/admin/submissions/f1-1/read", nil, func() bool { return isRead(t, s, "f1-1") }},
 		{"mark all read", "/admin/forms/f1/read-all", nil, func() bool { return isRead(t, s, "f1-2") }},
 		{"delete one", "/admin/submissions/f1-1/delete", nil, func() bool { return len(ids(t, s, "f1")) != 4 }},
 		{"delete two", "/admin/forms/f1/submissions/bulk-delete", url.Values{"ids": {"f1-2", "f1-3"}}, func() bool { return len(ids(t, s, "f1")) != 3 }},
@@ -498,7 +497,6 @@ func TestAFormOrAMessageThatIsGoneSaysSo(t *testing.T) { // GRD-AC21, GRD-AC25
 		for what, a := range map[string]answer{
 			"a message opened":            v.get("/admin/forms/f1/submissions/" + id),
 			"a message deleted":           v.post("/admin/submissions/"+id+"/delete", nil),
-			"a message marked read":       v.post("/admin/submissions/"+id+"/read", nil),
 			"a form opened":               v.get("/admin/forms/" + id),
 			"a form exported":             v.get("/admin/forms/" + id + "/export"),
 			"a message of a form opened":  v.get("/admin/forms/" + id + "/submissions/here"),

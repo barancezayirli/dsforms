@@ -102,7 +102,6 @@ func TestNothingIsSaidToBeDoneThatIsNot(t *testing.T) { // T15-AC2, GRD-AC27, GR
 		"a form's settings":     {"/admin/forms/f1/edit", url.Values{"name": {"Contact us"}, "spam_threshold": {"9"}}},
 		"a form deleted":        {"/admin/forms/f1/delete", nil},
 		"a form marked read":    {"/admin/forms/f1/read-all", nil},
-		"a message marked read": {"/admin/submissions/s2/read", nil},
 		"a message deleted":     {"/admin/submissions/s2/delete", nil},
 		"messages deleted":      {"/admin/forms/f1/submissions/bulk-delete", url.Values{"ids": {"s2", "s3"}}},
 		"a message restored":    {"/admin/quarantine/h1/restore", nil},

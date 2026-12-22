@@ -374,7 +374,6 @@ export const actions: Record<string, Action[]> = {
 
 /** Addresses that no page sends to. */
 export const notFromAPage: Record<string, string> = {
-  '/admin/submissions/{id}/read': 'no button leads there: a message is read by opening it',
   '/oauth/token': 'an app asks for its token there',
   '/oauth/register': 'an app says there what it is called',
 };

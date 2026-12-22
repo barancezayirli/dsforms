@@ -107,7 +107,6 @@ func setupAdmin(t *testing.T) (*store.Store, *chi.Mux) {
 		r.Post("/admin/forms/{id}/submissions/bulk-delete", ah.BulkDeleteSubmissions)
 		r.Get("/admin/forms/{id}/export", ah.ExportCSV)
 		r.Get("/admin/forms/{formID}/submissions/{subID}", ah.SubmissionDetail)
-		r.Post("/admin/submissions/{id}/read", ah.MarkRead)
 		r.Post("/admin/submissions/{id}/delete", ah.DeleteSubmission)
 		r.Post("/admin/forms/{id}/test-webhook", ah.TestWebhook)
 	})
@@ -321,30 +320,6 @@ func TestSubmissionDetailNotFound(t *testing.T) {
 	s, r := setupAdmin(t)
 	_ = s.CreateForm(store.Form{ID: "f1", Name: "C", EmailTo: "a@b.com"})
 	w := doAdminRequest(t, s, r, "GET", "/admin/forms/f1/submissions/nonexistent", "")
-	if w.Code != http.StatusNotFound {
-		t.Errorf("status = %d, want 404", w.Code)
-	}
-}
-
-func TestMarkReadPost(t *testing.T) {
-	t.Parallel()
-	s, r := setupAdmin(t)
-	_ = s.CreateForm(store.Form{ID: "f1", Name: "C", EmailTo: "a@b.com"})
-	_ = s.CreateSubmission(store.Submission{ID: "s1", FormID: "f1", RawData: `{}`})
-	w := doAdminRequest(t, s, r, "POST", "/admin/submissions/s1/read", "")
-	if w.Code != http.StatusFound {
-		t.Errorf("status = %d, want 302", w.Code)
-	}
-	sub, _ := s.GetSubmission("s1")
-	if !sub.Read {
-		t.Error("submission not marked read")
-	}
-}
-
-func TestMarkReadNotFound(t *testing.T) {
-	t.Parallel()
-	s, r := setupAdmin(t)
-	w := doAdminRequest(t, s, r, "POST", "/admin/submissions/nonexistent/read", "")
 	if w.Code != http.StatusNotFound {
 		t.Errorf("status = %d, want 404", w.Code)
 	}
