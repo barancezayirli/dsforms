@@ -212,7 +212,7 @@ a.link:hover { text-decoration: underline; }
   body.rail { --side-w: var(--rail-w); --side-text: none; --side-justify: center; --side-row: column; }
 }
 @media (min-width: 641px) and (max-width: 860px) {
-  body:not(.rail-manual) { --side-w: var(--rail-w); --side-text: none; --side-justify: center; --side-row: column; }
+  body:not(.rail-manual) .app { --side-w: var(--rail-w); --side-text: none; --side-justify: center; --side-row: column; }
 }
 
 /* On a phone the menu lies over the page and is out of reach until it is asked
