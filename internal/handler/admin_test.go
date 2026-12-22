@@ -128,7 +128,7 @@ func setupAdmin(t *testing.T) (*store.Store, *chi.Mux) {
 func loginCookie(t *testing.T, s *store.Store) *http.Cookie {
 	t.Helper()
 	admin, _ := s.GetUserByUsername("admin")
-	token, _ := s.CreateSession(admin.ID, 30*24*time.Hour)
+	token, _ := s.CreateSession(admin, 30*24*time.Hour)
 	return auth.CreateSessionCookie(token, "https://example.com")
 }
 

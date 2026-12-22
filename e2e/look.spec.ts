@@ -63,6 +63,7 @@ test.describe('the pages without a menu, in both themes', () => {
     ['sign in', 'GRD-AC17', (page) => page.goto('/admin/login')],
     ['sign in, refused', 'GRD-AC17', (page) => page.goto('/admin/login?error=1')],
     ['sign in, after a sign-out that did not finish', 'GRD-AC17', (page) => page.goto('/admin/login?logout=incomplete')],
+    ['sign in, after a password change', 'F2-R3', (page) => page.goto('/admin/login?password=changed')],
     ['sign in, too many wrong tries', 'GRD-AC17', async (page) => {
       // From an address of its own, so that nobody else is locked out.
       const headers = { 'x-forwarded-for': `2001:db8::${randomBytes(2).toString('hex')}` };

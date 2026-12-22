@@ -18,15 +18,16 @@ import (
 //
 // It overlaps AuthStore on CheckPassword and CreateSession, deliberately:
 // changing your own password reauthenticates and reissues a session, so the two
-// really do share those two operations.
+// really do share those two operations. It can change a password only for one
+// that was checked.
 type UsersStore interface {
+	ChangePassword(u store.User, newPassword string) (store.User, error)
 	CheckPassword(username, password string) (store.User, error)
-	CreateSession(userID string, expiry time.Duration) (string, error)
+	CreateSession(u store.User, expiry time.Duration) (string, error)
 	CreateUser(username, password string) error
 	DeleteUser(id string) error
 	GetUserByID(id string) (store.User, error)
 	ListUsers() ([]store.User, error)
-	UpdatePassword(userID, newPassword string) error
 }
 
 // UsersHandler handles user management pages.
@@ -123,8 +124,8 @@ func (h *UsersHandler) CreateUser(w http.ResponseWriter, r *http.Request) {
 
 	// The store enforces this too, and that is the guarantee — this exists so the
 	// operator gets a specific sentence rather than a generic failure.
-	if len(password) < store.MinPasswordLength {
-		renderError(fmt.Sprintf("Password must be at least %d characters.", store.MinPasswordLength))
+	if problem := passwordProblem("Password", password); problem != "" {
+		renderError(problem)
 		return
 	}
 
@@ -140,6 +141,18 @@ func (h *UsersHandler) CreateUser(w http.ResponseWriter, r *http.Request) {
 	}
 
 	http.Redirect(w, r, "/admin/users", http.StatusFound)
+}
+
+// passwordProblem is what a page says about a new password the store will not
+// take, and "" about one it will. name is what the page calls the field.
+func passwordProblem(name, password string) string {
+	switch err := store.CheckNewPassword(password); {
+	case errors.Is(err, store.ErrPasswordTooShort):
+		return fmt.Sprintf("%s must be at least %d characters.", name, store.MinPasswordLength)
+	case errors.Is(err, store.ErrPasswordTooLong):
+		return "Password is too long. Use at most 72 characters; accented letters and emoji count as more than one."
+	}
+	return ""
 }
 
 // DeleteUser handles POST to delete a user by ID.
@@ -194,48 +207,49 @@ func (h *UsersHandler) UpdatePassword(w http.ResponseWriter, r *http.Request) {
 	newPassword := r.FormValue("new_password")
 	confirmPassword := r.FormValue("confirm_password")
 
-	renderError := func(errMsg string) {
+	renderError := func(status int, errMsg string) {
 		data := accountData{
 			PageData: h.Shell(w, r, "Account", "account"),
 			Error:    errMsg,
 		}
-		h.Render(w, "account.html", data)
+		h.send(w, "account.html", "base", status, data)
 	}
 
 	if newPassword != confirmPassword {
-		renderError("Passwords do not match.")
+		renderError(http.StatusOK, "Passwords do not match.")
 		return
 	}
 
-	if len(newPassword) < store.MinPasswordLength {
-		renderError(fmt.Sprintf("New password must be at least %d characters.", store.MinPasswordLength))
+	if problem := passwordProblem("New password", newPassword); problem != "" {
+		renderError(http.StatusOK, problem)
 		return
 	}
 
-	if _, err := h.Store.CheckPassword(currentUser.Username, currentPassword); err != nil {
-		if errors.Is(err, store.ErrWrongPassword) {
-			renderError("Current password is incorrect.")
-			return
-		}
-		log.Printf("check current password for user %s error: %v", currentUser.ID, err)
-		renderError("Something went wrong and your password was not changed. Try again; if it keeps happening, check the server log.")
+	user, err := h.Store.CheckPassword(currentUser.Username, currentPassword)
+	// The session names the person, and the name alone may be another's by now.
+	if err == nil && user.ID != currentUser.ID {
+		err = store.ErrWrongPassword
+	}
+	if err == nil {
+		user, err = h.Store.ChangePassword(user, newPassword)
+	}
+	if errors.Is(err, store.ErrWrongPassword) {
+		renderError(http.StatusOK, "Current password is incorrect.")
+		return
+	}
+	if err != nil {
+		log.Printf("password of user %s not changed: %v", currentUser.ID, err)
+		renderError(http.StatusInternalServerError, "Something went wrong and your password was not changed. Try again; if it keeps happening, check the server log.")
 		return
 	}
 
-	if err := h.Store.UpdatePassword(currentUser.ID, newPassword); err != nil {
-		log.Printf("update password for user %s error: %v", currentUser.ID, err)
-		http.Error(w, "internal error", http.StatusInternalServerError)
-		return
-	}
-
-	// UpdatePassword ended every session of this user, so this browser gets a
-	// new one.
-	newToken, err := h.Store.CreateSession(currentUser.ID, 30*24*time.Hour)
+	// The change ended every session of this user, so this browser gets a new
+	// one.
+	newToken, err := h.Store.CreateSession(user, 30*24*time.Hour)
 	if err != nil {
 		// The password is stored, so this is not shown as a failed change.
 		log.Printf("create session after password change for %s error: %v", currentUser.ID, err)
-		flash.Set(w, h.SecretKey, "success", "Your password was changed. Sign in with the new one.")
-		http.Redirect(w, r, "/admin/login", http.StatusFound)
+		http.Redirect(w, r, "/admin/login?password=changed", http.StatusFound)
 		return
 	}
 
