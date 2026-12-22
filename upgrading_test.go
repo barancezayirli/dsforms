@@ -4,11 +4,9 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
-	netmail "net/mail"
 	"path/filepath"
 	"regexp"
 	"slices"
-	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -17,6 +15,7 @@ import (
 	"github.com/barancezayirli/formward/internal/handler"
 	"github.com/barancezayirli/formward/internal/mail"
 	"github.com/barancezayirli/formward/internal/oldname"
+	"github.com/barancezayirli/formward/internal/postbox"
 	"github.com/barancezayirli/formward/internal/store"
 )
 
@@ -114,10 +113,15 @@ func says(t *testing.T, guide, item string, words ...string) {
 	}
 }
 
+// paragraphsOf splits a text at its empty lines and at its list items.
+func paragraphsOf(text string) []string {
+	return regexp.MustCompile(`\n\s*\n|\n[-*|] `).Split(text, -1)
+}
+
 // matches fails the item unless one paragraph of the guide matches every pattern.
 func matches(t *testing.T, guide, item, what string, patterns ...string) {
 	t.Helper()
-	for _, paragraph := range regexp.MustCompile(`\n\s*\n|\n[-*|] `).Split(guide, -1) {
+	for _, paragraph := range paragraphsOf(guide) {
 		paragraph = strings.Join(strings.Fields(paragraph), " ")
 		if !slices.ContainsFunc(patterns, func(p string) bool { return !regexp.MustCompile(p).MatchString(paragraph) }) {
 			return
@@ -130,12 +134,8 @@ func matches(t *testing.T, guide, item, what string, patterns ...string) {
 // message in the form Contact, and the daily summary.
 func subjects(t *testing.T) (message, summary string) {
 	t.Helper()
-	box := openPostbox(t)
-	port, err := strconv.Atoi(box.Port)
-	if err != nil {
-		t.Fatal(err)
-	}
-	mailer := &mail.Mailer{Host: "127.0.0.1", Port: port, From: "Formward <forms@example.com>", BaseURL: oldAddress}
+	box := postbox.Open(t)
+	mailer := &mail.Mailer{Host: "127.0.0.1", Port: box.Port, From: "Formward <forms@example.com>", BaseURL: oldAddress}
 	if err := mailer.SendNotification(store.Form{ID: "contact", Name: "Contact", EmailTo: "owner@example.com"},
 		store.Submission{ID: "one", FormID: "contact", RawData: `{"message":"hello"}`, Data: map[string]string{"message": "hello"}, CreatedAt: time.Now()}); err != nil {
 		t.Fatal(err)
@@ -148,11 +148,7 @@ func subjects(t *testing.T) (message, summary string) {
 	}
 	var got []string
 	for _, m := range box.Got() {
-		read, err := netmail.ReadMessage(strings.NewReader(m.Text))
-		if err != nil {
-			t.Fatal(err)
-		}
-		got = append(got, read.Header.Get("Subject"))
+		got = append(got, m.Open(t).Subject)
 	}
 	if len(got) != 2 {
 		t.Fatalf("%d emails arrived, want two: %q", len(got), got)
@@ -210,13 +206,14 @@ func TestTheGuideNamesWhatAPersonNotices(t *testing.T) {
 			t.Errorf("GRD-D7 the app's subject begins with %q", message)
 		}
 		says(t, guide, "GRD-D7", message)
-		counted := regexp.MustCompile(`\d+ submissions?`)
-		if !counted.MatchString(summary) {
-			t.Fatalf("the summary's subject has no count: %q", summary)
+		// The guide has a number of its own.
+		counted := regexp.MustCompile(`\d+`)
+		if len(counted.FindAllString(summary, -1)) != 1 || strings.Contains(summary, " 1 ") {
+			t.Fatalf("the summary's subject has no count of several: %q", summary)
 		}
-		before, after := summary[:counted.FindStringIndex(summary)[0]], summary[counted.FindStringIndex(summary)[1]:]
+		count := counted.FindStringIndex(summary)
 		matches(t, guide, "GRD-D7", fmt.Sprintf("the subject of the daily summary, as in %q", summary),
-			regexp.QuoteMeta(before)+`\S+ submissions?`+regexp.QuoteMeta(after))
+			regexp.QuoteMeta(summary[:count[0]])+`\d+`+regexp.QuoteMeta(summary[count[1]:]))
 		matches(t, guide, "GRD-D7", "that a filter on the old subject has to be changed", `(?i)\bsubjects?\b`, `(?i)\bfilter`)
 	})
 	t.Run("GRD-D15 the email holds the beginning of a long message", func(t *testing.T) {
@@ -280,8 +277,8 @@ func TestTheGuideServesEveryInstall(t *testing.T) {
 		commands []string // each a pattern
 	}{
 		{"make a copy first, and have it outside Docker", copyPart, []string{
-			`^docker exec .*\./dsforms backup create$`, `^docker cp dsforms:/data/backups \S+$`,
-			`^docker compose exec .*dsforms \./dsforms backup create$`, `^docker compose cp dsforms:/data/backups \S+$`}},
+			`^docker exec .*\./dsforms backup create$`, `^docker cp dsforms:/data/backups/\. \./\S+$`,
+			`^docker compose exec .*dsforms \./dsforms backup create$`, `^docker cp \$\(docker compose ps -q dsforms\):/data/backups/\. \./\S+$`}},
 		{"one container, started with docker run", runPart, []string{
 			`^docker pull ` + newImage + `(:latest)?$`, `^docker create .*--volumes-from .*` + newImage + `(:latest)?$`, `^docker start `, `^docker rm `}},
 		{"Compose with the image", composePart, []string{`^docker compose pull( dsforms)?$`, `^docker compose up -d( dsforms)?$`}},
@@ -305,7 +302,7 @@ func TestTheGuideServesEveryInstall(t *testing.T) {
 		return // said above
 	}
 	for _, command := range commandsIn(guide[:at]) {
-		if takesTheNewVersion.MatchString(command) {
+		if takesTheNewVersion.MatchString(command) && !ownName.MatchString(command) {
 			t.Errorf("GRD-R9 before the reader has a copy, the guide says to run: %s", command)
 		}
 	}
@@ -529,6 +526,9 @@ func TestTheGuideWarnsWhereDataWouldBeLost(t *testing.T) {
 	}
 	back := part(backPart)
 	composeBack, _ := partOf(back, composePart)
+	oneBack, _ := partOf(back, containerPart)
+	_, at := partOf(guide, copyPart)
+	before := guide[:max(at, 0)]
 
 	for _, says := range []struct {
 		name, text, what string
@@ -537,14 +537,18 @@ func TestTheGuideWarnsWhereDataWouldBeLost(t *testing.T) {
 		{"the copy that worked", part(copyPart), `that it answers "Backup created"`, []string{`Backup created`}},
 		{"no copy, no upgrade", part(copyPart), "to stop when that does not come", []string{`(?i)\b(?:stop|do not go on|don't go on|go no further)\b`, `(?i)\b(?:if|until|unless|when|without)\b`}},
 		{"the copy is outside", part(copyPart), "that the copy has to be outside Docker", []string{`(?i)\boutside\b`, `(?i)\bdocker\b|\bcontainer\b`}},
-		{"another name", guide, "to put the container's name in place of dsforms in every line", []string{"`dsforms`", `(?i)\bin place of\b|\binstead of\b|\breplace\b`, `(?i)\b(?:every|each) (?:line|command)\b`}},
-		{"the command keeps its name", guide, "that ./dsforms stays as it is in those lines", []string{"`\\./dsforms`", `(?i)\b(?:stays?|keep|leave|not)\b`, `(?i)\b(?:line|name)`}},
+		{"another name", before, "to give a container with another name the name dsforms, and that an error there changes nothing", []string{"`docker rename [a-z]\\w* dsforms`", `(?i)\berrors?\b`, `(?i)\bnothing (?:has |was |is )?changed?\b`}},
+		{"one line at a time", before, "to type one line at a time, and after an error to stop, put it right, and type the line again", []string{`(?i)\bagain\b`, `(?i)\bone line at a time\b|\bone by one\b`, `(?i)\berrors?\b`, `(?i)\bstop\b`}},
+		{"the very file", part(copyPart), "that the folder has the file that the answer named", []string{`Backup created`, "`(?:\\./)?formward-copy/?`", `(?i)\bnam(?:ed|es)\b|\bsame\b`, `(?i)\bfile\b`}},
+		{"which way back", oneBack, "to look for dsforms-old before going back", []string{"`docker ps -a`", "`dsforms-old`"}},
 		{"Compose's name", guide, "that dsforms is the name in a Compose file, and nothing has to change", []string{`\bCompose\b`, "`dsforms`", `(?i)\bfile\b`, `(?i)\b(?:nothing|no need|leave|do not change|don't change)\b`}},
 		{"a pinned image", part(composePart), "to set an image line that ends in a number to :latest", []string{`:latest\b`, `(?i)\b(?:number|version)\b`, `(?i)\b(?:image|line)\b`}},
 		{"a pinned image after going back", composeBack, "to set the line to :latest again to come back", []string{`:latest\b`, `(?i)\bagain\b`}},
 		{"without Docker, the program", guide, "that the build writes formward, and the old file stays", []string{`(?i)\bwithout docker\b`, "(?i)\\bbuil[dt]\\b[^.]*`(?:\\./)?formward`", "`(?:\\./)?dsforms`"}},
 		{"without Docker, what starts it", guide, "that a service or a scheduled line has to name the new file", []string{`(?i)\bservice\b`, `(?i)\bschedul`, "`(?:\\./)?formward`"}},
-		{"the old docker-compose", guide, "that the old docker-compose works the same", []string{"`docker-compose`", `(?i)\bworks?\b`}},
+		// 1.29.2, its last version, stops the app and then fails when a new Docker has
+		// to make the container anew (tried on Docker 29).
+		{"the old docker-compose", guide, "that the old docker-compose needs a `docker-compose down` before each up", []string{"`docker-compose down`", `(?i)\bbefore\b|\bfirst\b`}},
 		{"the same folder", guide, "to stay in the same folder, since Compose names its storage after it", []string{`\bCompose\b`, `(?i)\bsame folder\b`, `(?i)\bnames?\b`}},
 		{"the oldest image", back, "which versions have an image, and that an older one goes back to the oldest", []string{`(?i)\boldest\b|\bolder\b`, `\b0\.1\.1\b`, `\b0\.5\.2\b`, `\b1\.0\.1\b`}},
 	} {
@@ -561,12 +565,22 @@ func TestTheGuideWarnsWhereDataWouldBeLost(t *testing.T) {
 		t.Error("GRD-R9 the guide does not ask for the container's name (docker ps) before the first line that has it")
 	}
 	commands := commandsIn(copying)
-	for _, kind := range []string{"docker ", "docker compose "} {
-		made := slices.IndexFunc(commands, func(c string) bool { return strings.HasPrefix(c, kind+"exec ") })
-		out := slices.IndexFunc(commands, func(c string) bool { return strings.HasPrefix(c, kind+"cp ") })
+	for _, kind := range [][2]string{{"docker exec ", "docker cp dsforms:"}, {"docker compose exec ", "docker cp $(docker compose "}} {
+		made := slices.IndexFunc(commands, func(c string) bool { return strings.HasPrefix(c, kind[0]) })
+		out := slices.IndexFunc(commands, func(c string) bool { return strings.HasPrefix(c, kind[1]) })
 		if out < made {
-			t.Errorf("GRD-R9 with %sthe copy is taken out before it is made", kind)
+			t.Errorf("GRD-R9 with %q the copy is taken out before it is made", kind[0])
 		}
+	}
+	// Nobody edits a line, and nobody has to know how the container was started.
+	if m := regexp.MustCompile("(?i)\\bin place of `dsforms`|\\binstead of `dsforms`").FindString(guide); m != "" {
+		t.Errorf("GRD-R9 the guide still says to put another name %s", m)
+	}
+	if strings.Contains(oneBack, "--rm") {
+		t.Error("GRD-R9 to go back, the reader has to know about --rm")
+	}
+	if m := regexp.MustCompile("(?i)`docker-compose`[^.]*\\bworks? the same\\b").FindString(strings.Join(strings.Fields(guide), " ")); m != "" {
+		t.Errorf("GRD-R9 it does not: %s", m)
 	}
 	// The line to put in the file can be copied.
 	if !regexp.MustCompile("(?ms)^```yaml\n +image: ghcr\\.io/barancezayirli/(?:formward|dsforms):latest\n```").MatchString(part(composePart)) {
