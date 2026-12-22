@@ -2,6 +2,7 @@ package score
 
 import (
 	"fmt"
+	"maps"
 	"math/rand"
 	"os"
 	"path/filepath"
@@ -18,7 +19,7 @@ import (
 // The names are in two files. names_open.txt is there to be read. Nobody who
 // works on the check opens names_unseen.txt: it shows whether the check knows
 // names or only the names it was tried on, so what it gets wrong is counted
-// here and never named.
+// here, by language, and never named.
 
 // randomIn is the text of value that counts as random letters, if any does.
 func randomIn(value string) (string, bool) {
@@ -60,17 +61,38 @@ var halves = []struct {
 	named bool
 }{{"names_open.txt", true}, {"names_unseen.txt", false}}
 
+// worldLanguages are those whose people the check once took for robots, while the
+// average over the names of Europe looked well: each has to have names enough
+// for a number of its own.
+var worldLanguages = strings.Fields("Igbo Yoruba Hausa Zulu Xhosa Swahili Kinyarwanda Shona Sotho Tswana Akan Somali " +
+	"Malay Filipino Maori Samoan Nahuatl Quechua Hindi Bengali Tamil Georgian Armenian Korean Chinese Greek Russian " +
+	"Ukrainian Arabic Azerbaijani Greenlandic Maltese")
+
+// byLanguage is the names of a file under their languages, and the languages in order.
+func byLanguage(names []realName) (map[string][]realName, []string) {
+	of := map[string][]realName{}
+	for _, n := range names {
+		of[n.language] = append(of[n.language], n)
+	}
+	return of, slices.Sorted(maps.Keys(of))
+}
+
 // The list is what the owner's number is about, so it has to stay what the
 // criterion says: at least 300 words, at least ten languages, none twice, and
-// none so short that the check never looks at it.
+// none so short that the check never looks at it. Of each of worldLanguages it
+// has at least 20.
 func TestTheListOfRealNamesIsWhatTheCriterionAsksFor(t *testing.T) { // GRD-AC52
 	t.Parallel()
 	seen := map[string]bool{}
 	for _, half := range halves {
-		languages := map[string]bool{}
 		names := realNames(t, half.file)
+		languages, _ := byLanguage(names)
+		for _, l := range worldLanguages {
+			if len(languages[l]) < 20 {
+				t.Errorf("%s has %d names of %s, want at least 20", half.file, len(languages[l]), l)
+			}
+		}
 		for _, n := range names {
-			languages[n.language] = true
 			if low := strings.ToLower(n.text); seen[low] {
 				t.Errorf("%s: a word is in the list twice", half.file)
 			} else {
@@ -101,11 +123,36 @@ func TestAtMostTwoInAHundredRealNamesCountAsRandomLetters(t *testing.T) { // GRD
 			which := "which ones stays unsaid: this half is the unseen one"
 			if half.named {
 				which = strings.Join(wrong, " ")
+				t.Logf("%d of %d count as random letters: %s", len(wrong), len(names), which)
 			}
 			if len(wrong)*100 > len(names)*2 {
 				t.Errorf("%d of %d count as random letters, at most %d may: %s", len(wrong), len(names), len(names)*2/100, which)
-			} else {
-				t.Logf("%d of %d count as random letters: %s", len(wrong), len(names), which)
+			}
+		})
+	}
+}
+
+// The average hides a language whose names the check doesn't know.
+func TestAtMostOneInTenNamesOfALanguageCountAsRandomLetters(t *testing.T) { // GRD-AC52, GRD-R23
+	t.Parallel()
+	for _, half := range halves {
+		t.Run(half.file, func(t *testing.T) {
+			t.Parallel()
+			of, languages := byLanguage(realNames(t, half.file))
+			for _, l := range languages {
+				var wrong []string
+				for _, n := range of[l] {
+					if _, random := randomIn(n.text); random {
+						wrong = append(wrong, n.text)
+					}
+				}
+				if len(wrong)*10 > len(of[l]) {
+					which := ""
+					if half.named {
+						which = ": " + strings.Join(wrong, " ")
+					}
+					t.Errorf("%s: %d of %d count as random letters, at most %d may%s", l, len(wrong), len(of[l]), len(of[l])/10, which)
+				}
 			}
 		})
 	}
@@ -118,15 +165,14 @@ func TestAMessageOfARealSurnameCompanyAndPlaceIsNotHeld(t *testing.T) { // GRD-A
 	for _, half := range halves {
 		t.Run(half.file, func(t *testing.T) {
 			t.Parallel()
-			of := map[string]map[string][]string{}
-			for _, n := range realNames(t, half.file) {
-				if of[n.language] == nil {
-					of[n.language] = map[string][]string{}
+			of, languages := byLanguage(realNames(t, half.file))
+			tried := 0
+			for _, l := range languages {
+				kinds := map[string][]string{}
+				for _, n := range of[l] {
+					kinds[n.kind] = append(kinds[n.kind], n.text)
 				}
-				of[n.language][n.kind] = append(of[n.language][n.kind], n.text)
-			}
-			messages, held, example := 0, 0, "which one stays unsaid: this half is the unseen one"
-			for _, kinds := range of {
+				messages, held, example := 0, 0, ""
 				for _, surname := range kinds["surname"] {
 					for _, company := range kinds["company"] {
 						for _, place := range kinds["place"] {
@@ -134,18 +180,22 @@ func TestAMessageOfARealSurnameCompanyAndPlaceIsNotHeld(t *testing.T) { // GRD-A
 							if IsSpam(map[string]string{"name": surname, "company": company, "address": place}) {
 								held++
 								if half.named {
-									example = "such as " + surname + ", " + company + ", " + place
+									example = ", such as " + surname + ", " + company + ", " + place
 								}
 							}
 						}
 					}
 				}
+				tried += messages
+				if messages == 0 && slices.Contains(worldLanguages, l) {
+					t.Errorf("%s: no message was tried", l)
+				}
+				if held > 0 {
+					t.Errorf("%s: %d of %d messages are held, want none%s", l, held, messages, example)
+				}
 			}
-			if messages < 1000 {
-				t.Fatalf("only %d messages were tried, want at least 1000", messages)
-			}
-			if held > 0 {
-				t.Errorf("%d of %d messages are held, want none: %s", held, messages, example)
+			if tried < 1000 {
+				t.Fatalf("only %d messages were tried, want at least 1000", tried)
 			}
 		})
 	}
@@ -158,6 +208,8 @@ func TestAHardSurnameCompanyAndStreetInOneMessageAreNotHeld(t *testing.T) { // G
 		{"name": "Grzegorz Brzęczyszczykiewicz", "company": "Szczepański i Wspólnicy", "address": "ul. Świętokrzyska 14, Bydgoszcz"},
 		{"name": "Jan Krejčí", "company": "Vrchlický s.r.o.", "address": "Českobrodská 3, Strakonice"},
 		{"name": "Rhys Llywelyn", "company": "Gwynedd Crwth Workshop", "address": "Ystradgynlais"},
+		{"name": "Ngozi Chukwuemeka", "company": "Nkwocha Ventures", "address": "Nsukka"},
+		{"name": "Nkosinathi Mthethwa", "company": "Mkhwanazi Holdings", "address": "Umhlanga"},
 		{"name": "MCKNIGHT", "company": "WRIGHT RHYTHMS LTD", "address": "KNIGHTSBRIDGE"},
 	} {
 		if score, signals := Detail(m); score >= DefaultThreshold {
