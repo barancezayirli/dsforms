@@ -1,5 +1,11 @@
 {{template "base" .}}
 
+{{define "header-actions"}}
+<a class="btn btn-secondary" href="/admin/waitlists/{{.Waitlist.ID}}">
+  <svg class="i" aria-hidden="true"><use href="#ph-caret-left"/></svg>Back
+</a>
+{{end}}
+
 {{define "content"}}
 {{with .Error}}{{template "notice" (dict "Kind" "error" "Text" .)}}{{end}}
 
@@ -24,6 +30,7 @@
         {{if not .RecipientCountKnown}}<span class="muted">The number of people is unknown.</span>{{end}}
         {{if .Nobody}}<span class="muted">This waitlist has no signups yet.</span>{{end}}
       </div>
+      <p class="muted">It goes on, also after a restart.</p>
     </form>
   </div>
 
@@ -38,10 +45,9 @@
       {{range .Broadcasts}}
       <div class="split recent-row rule-b">
         <div class="person-text">
-          <strong dir="auto">{{.Subject}}</strong>
+          <a class="person-name" dir="auto" href="/admin/waitlists/{{$.Waitlist.ID}}/broadcasts/{{.ID}}">{{.Subject}}</a>
           <span class="step-how">{{.CreatedAt.Format "Jan 2"}}, {{.Sent}} of {{.Total}} sent{{if .IsSending}} · sending{{end}}{{if .Failed}} · {{.Failed}} failed{{end}}</span>
         </div>
-        <a class="btn btn-quiet" href="/admin/waitlists/{{$.Waitlist.ID}}/broadcasts/{{.ID}}" aria-label="Open {{.Subject}}">Open</a>
       </div>
       {{end}}
     </div>

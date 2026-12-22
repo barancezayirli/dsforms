@@ -29,12 +29,12 @@
           data-confirm="This replaces everything here with the file. Messages that came in before the restore began are replaced too. Everyone is signed out, you too, and every access token stops working. This can't be undone.">
       <h2 class="card-title">Restore a copy</h2>
       {{template "notice" (dict "Kind" "warning" "Text" "This replaces everything here with the file. Everyone is signed out, you too, and every access token stops working.")}}
-      <label class="dropzone" data-dropzone data-dropzone-submit="#restore-btn">
+      <div class="dropzone" data-dropzone data-dropzone-submit="#restore-btn">
         <svg class="i" aria-hidden="true"><use href="#ph-cloud-arrow-up"/></svg>
-        <strong data-dropzone-name>Drop a .db file here, or choose one</strong>
-        <span class="muted" data-dropzone-size>Up to 100 MB</span>
-        <input type="file" name="file" accept=".db" required>
-      </label>
+        <strong id="restore-name" data-dropzone-name>Drop a .db file here, or choose one</strong>
+        <span class="muted" id="restore-size" data-dropzone-size>Up to 100 MB</span>
+        <input type="file" name="file" accept=".db" required aria-labelledby="restore-name restore-size">
+      </div>
       <button class="btn btn-danger" type="submit" id="restore-btn">
         <svg class="i" aria-hidden="true"><use href="#ph-arrow-u-up-left"/></svg>Restore
       </button>

@@ -139,8 +139,8 @@
   tellMenu();
 
   /* — drop zone ——————————————————————————————————————————————————————————
-     Backups restore. The zone is a label of the file field, so a click and the
-     keyboard need no script. The script takes drops, shows what was chosen, and
+     Backups restore. The file field is in the zone, so a click and the keyboard
+     need no script. The script takes drops, shows what was chosen, and
      shuts the button until there is something to send. */
   $$('[data-dropzone]').forEach(function (zone) {
     var input = $('input[type=file]', zone);
