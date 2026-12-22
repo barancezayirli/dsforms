@@ -4,6 +4,7 @@
 package sqlfile
 
 import (
+	"encoding/hex"
 	"net/url"
 	"path/filepath"
 	"strings"
@@ -38,13 +39,30 @@ func Parse(setting string) (name, query string, memory bool) {
 			rest = host[i:]
 		}
 	}
-	name = rest
-	if unescaped, err := url.PathUnescape(rest); err == nil {
-		name = unescaped
-	}
-	options, err := url.ParseQuery(query)
-	memory = name == ":memory:" || err == nil && options.Get("mode") == "memory"
+	name = unescape(rest)
+	// An option that cannot be read is left out; the others still count. Of
+	// several modes SQLite takes the last.
+	options, _ := url.ParseQuery(query)
+	modes := options["mode"]
+	memory = name == ":memory:" || len(modes) > 0 && modes[len(modes)-1] == "memory"
 	return name, query, memory
+}
+
+// unescape turns each %XX into its byte. A % that escapes nothing stays as it
+// is, as SQLite leaves it.
+func unescape(s string) string {
+	var b strings.Builder
+	for i := 0; i < len(s); i++ {
+		if s[i] == '%' && i+2 < len(s) {
+			if c, err := hex.DecodeString(s[i+1 : i+3]); err == nil {
+				b.WriteByte(c[0])
+				i += 2
+				continue
+			}
+		}
+		b.WriteByte(s[i])
+	}
+	return b.String()
 }
 
 // Clean is the same file under its shortest name, as SQLite finds it: extra
@@ -65,10 +83,7 @@ func Clean(name string) (string, error) {
 			if err != nil {
 				return "", err
 			}
-			done = filepath.Dir(real)
-			if done == "." {
-				done = ""
-			}
+			done = parent(real)
 			continue
 		}
 		if done != "" && done != "/" {
@@ -80,4 +95,19 @@ func Clean(name string) (string, error) {
 		return ".", nil
 	}
 	return done, nil
+}
+
+// parent is the folder above real, a name with no link in it. Above "." or ".."
+// there is one more "..".
+func parent(real string) string {
+	switch {
+	case real == ".":
+		return ".."
+	case filepath.Base(real) == "..":
+		return real + "/.."
+	}
+	if dir := filepath.Dir(real); dir != "." {
+		return dir
+	}
+	return ""
 }

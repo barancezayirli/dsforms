@@ -6,6 +6,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"syscall"
 	"time"
@@ -36,6 +37,9 @@ var lstat = os.Lstat
 type DataFile struct {
 	Path string // a file's name, or the file: address that was set
 	New  bool
+	// link is the name that was chosen, when it is a link and Path is what it
+	// leads to: a restore must change that file and leave the link.
+	link string
 }
 
 // Name is the file's name, also when Path is an address.
@@ -50,18 +54,22 @@ func (d DataFile) Name() string {
 	return name
 }
 
-// ParkedCopies are the copies an interrupted restore set aside that lie beside a
-// data file which is in use. They can hold more than the file does.
+// ParkedCopies are the copies and logs an interrupted restore set aside that lie
+// beside a data file which is in use. They can hold more than the file does.
 func (d DataFile) ParkedCopies() []string {
 	if _, _, memory := sqlfile.Parse(d.Path); memory || d.New {
 		return nil
 	}
-	f, err := lookAt(d.Name())
+	name := d.link
+	if name == "" {
+		name = d.Name()
+	}
+	f, err := lookAt(name)
 	if err != nil {
 		// The file was already chosen; a look that fails now warns of nothing.
 		return nil
 	}
-	return f.parked
+	return f.copies()
 }
 
 // restoreAdvice ends every refusal that a running restore can cause.
@@ -86,7 +94,7 @@ func resolveOnce() (DataFile, error) {
 	if set == "" {
 		return defaultDataFile()
 	}
-	name, _, memory := sqlfile.Parse(set)
+	name, query, memory := sqlfile.Parse(set)
 	if memory {
 		return DataFile{Path: set, New: true}, nil
 	}
@@ -110,7 +118,11 @@ func resolveOnce() (DataFile, error) {
 	}
 	d, err := f.open()
 	if err == nil && address {
-		d.Path = set
+		if d.link == "" {
+			d.Path = set
+		} else {
+			d.Path = sqlfile.Address(d.Path, query)
+		}
 	}
 	return d, err
 }
@@ -145,9 +157,9 @@ func defaultDataFile() (DataFile, error) {
 	case newer.there() && older.onlyParked():
 		return DataFile{}, fileAndParked(newer, older)
 	case older.onlyParked() && newer.onlyParked():
-		return DataFile{}, fmt.Errorf("Found only %s and %s, the copies interrupted restores set aside.\n"+
-			restoreAdvice+"\nIf none is, move the one to use back to its name without %s, and start again.",
-			older.parked[0], newer.parked[0], backup.RollbackSuffix)
+		return DataFile{}, fmt.Errorf("Found only %s, which interrupted restores set aside.\n"+
+			restoreAdvice+"\nIf none is, move those to use back to their names without %s, and start again.",
+			strings.Join(append(older.copies(), newer.copies()...), " and "), backup.RollbackSuffix)
 	case older.there() || older.onlyParked():
 		return older.open()
 	}
@@ -155,9 +167,29 @@ func defaultDataFile() (DataFile, error) {
 }
 
 func fileAndParked(file, other dataFile) error {
-	return fmt.Errorf("Found both %s and %s, the copy an interrupted restore set aside.\n"+
-		restoreAdvice+"\nTo use %s, set DB_PATH to it.\nTo use the copy, move it back to %s and set DB_PATH to that.",
-		file.path, other.parked[0], file.path, strings.TrimSuffix(other.parked[0], backup.RollbackSuffix))
+	if len(other.parked) == 0 {
+		log := other.parkedLogs[0]
+		return fmt.Errorf("Found both %s and %s, a log an interrupted restore set aside without its data file.\n"+
+			restoreAdvice+"\nTo use %s, set DB_PATH to it, or move the log to another folder.", file.path, log, file.path)
+	}
+	aside := other.aside()
+	return fmt.Errorf("Found both %s and %s, set aside by an interrupted restore.\n"+
+		restoreAdvice+"\nTo use %s, set DB_PATH to it.\nTo use what was set aside, %s and set DB_PATH to %s.",
+		file.path, strings.Join(aside, " and "), file.path, moveBack(aside), original(aside[0]))
+}
+
+// original is the name a file had before a restore set it aside.
+func original(parked string) string {
+	i := strings.LastIndex(parked, backup.RollbackSuffix)
+	return parked[:i] + parked[i+len(backup.RollbackSuffix):]
+}
+
+// moveBack says how to give what was set aside its names again.
+func moveBack(aside []string) string {
+	if len(aside) == 1 {
+		return "move it back to " + original(aside[0])
+	}
+	return fmt.Sprintf("move both back, to %s and %s,", original(aside[0]), original(aside[1]))
 }
 
 type kind int
@@ -177,16 +209,32 @@ type dataFile struct {
 	kind     kind
 	dangling bool        // a link that leads nowhere
 	info     fs.FileInfo // of the file, when there is one
+	target   string      // what the place leads to: path itself unless it is a link
 	changed  time.Time   // the last change of the file or of a log beside it
 	parked   []string    // the copies an interrupted restore set aside
-	logs     []string    // the names that have a log with something in it beside them
+	// parkedLogs are the logs it set aside that have something in them.
+	parkedLogs []string
+	logs       []string // the names that have a log with something in it beside them
+}
+
+// copies is everything a restore set aside and left here.
+func (f dataFile) copies() []string { return slices.Concat(f.parked, f.parkedLogs) }
+
+// aside is the parked copy to name in a message, with its log if that has
+// something in it. There must be a parked copy.
+func (f dataFile) aside() []string {
+	aside := []string{f.parked[0]}
+	if slices.Contains(f.parkedLogs, f.parked[0]+logSuffix) {
+		aside = append(aside, f.parked[0]+logSuffix)
+	}
+	return aside
 }
 
 // holdsNothing: whatever this install had is not in the file.
 func (f dataFile) holdsNothing() bool { return f.kind == absent || f.kind == empty || f.dangling }
 
-// onlyParked: what this file held is in the parked copy alone.
-func (f dataFile) onlyParked() bool { return len(f.parked) > 0 && f.holdsNothing() }
+// onlyParked: what this file held is in what was set aside alone.
+func (f dataFile) onlyParked() bool { return len(f.copies()) > 0 && f.holdsNothing() }
 
 // there: something is in this file's place that a choice must take into account.
 func (f dataFile) there() bool { return f.kind != absent && !f.onlyParked() }
@@ -197,7 +245,7 @@ func (f dataFile) lostItsDataFile() bool { return len(f.logs) > 0 && f.holdsNoth
 
 func (f dataFile) lostLog() string {
 	var beside string
-	for _, parked := range f.parked {
+	for _, parked := range f.copies() {
 		beside += fmt.Sprintf("%s, the copy an interrupted restore set aside, is there too.\n"+restoreAdvice+"\n", parked)
 	}
 	said := make([]string, len(f.logs))
@@ -221,13 +269,22 @@ func (f dataFile) describe() string {
 // open is the answer for a file that was chosen.
 func (f dataFile) open() (DataFile, error) {
 	if f.onlyParked() {
-		return DataFile{}, fmt.Errorf("%s is missing or empty.\n%s, the copy an interrupted restore set aside, is there.\n"+
-			restoreAdvice+"\nIf none is, move the copy back to %s and start again.",
-			f.path, f.parked[0], strings.TrimSuffix(f.parked[0], backup.RollbackSuffix))
+		if len(f.parked) == 0 {
+			return DataFile{}, fmt.Errorf("%s is missing or empty.\n%s, a log an interrupted restore set aside, "+
+				"may hold messages that are nowhere else.\n"+restoreAdvice+"\nIf none is, put its data file back "+
+				"and move the log back to %s,\nor move the log to another folder if you do not need it.",
+				f.path, f.parkedLogs[0], original(f.parkedLogs[0]))
+		}
+		aside := f.aside()
+		return DataFile{}, fmt.Errorf("%s is missing or empty.\n%s, set aside by an interrupted restore, is there.\n"+
+			restoreAdvice+"\nIf none is, %s and start again.", f.path, strings.Join(aside, " and "), moveBack(aside))
 	}
 	if f.kind == notFile {
 		return DataFile{}, fmt.Errorf("%s is not a data file: it is a folder, or a link that leads nowhere.\n"+
 			"Put the data file there, or set DB_PATH to the data file, and start again.", f.path)
+	}
+	if f.target != f.path {
+		return DataFile{Path: f.target, link: f.path}, nil
 	}
 	return DataFile{Path: f.path, New: f.kind == absent}, nil
 }
@@ -254,6 +311,7 @@ func lookAt(path string) (dataFile, error) {
 	if err != nil {
 		return f, unreadable(folder, err)
 	}
+	f.target = target
 	switch {
 	case info == nil && target == path:
 		f.kind = absent
@@ -291,6 +349,13 @@ func lookAt(path string) (dataFile, error) {
 			f.parked = append(f.parked, parked)
 		case !errors.Is(err, fs.ErrNotExist):
 			return f, unreadable(folder, err)
+		}
+		_, log, err := follow(parked + logSuffix)
+		if err != nil {
+			return f, unreadable(folder, err)
+		}
+		if log != nil && log.Mode().IsRegular() && log.Size() > 0 {
+			f.parkedLogs = append(f.parkedLogs, parked+logSuffix)
 		}
 	}
 	return f, nil

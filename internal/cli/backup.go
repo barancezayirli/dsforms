@@ -4,8 +4,10 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"path/filepath"
+	"regexp"
 	"time"
 
 	"github.com/barancezayirli/formward/internal/backup"
@@ -45,6 +47,7 @@ func (c command) backup(args []string) int {
 	if err := os.MkdirAll(backupDir, 0755); err != nil {
 		return c.fail("Error creating backup directory: %v", err)
 	}
+	c.removeOldUnfinished(backupDir)
 
 	if err := rename(exportPath, destPath); err != nil {
 		// If rename fails (cross-device), copy
@@ -55,6 +58,35 @@ func (c command) backup(args []string) int {
 
 	fmt.Fprintf(c.out, "Backup created: %s\n", destPath)
 	return 0
+}
+
+// unfinishedName is what copyWhole calls a copy that is not all there yet.
+var unfinishedName = regexp.MustCompile(`^\.unfinished-[0-9]+-dsforms-backup-.*\.db$`)
+
+// removeOldUnfinished removes the copies that commands which were stopped left
+// behind. A copy younger than a day may still be written. What cannot be removed
+// is said, and does not stop the backup.
+func (c command) removeOldUnfinished(dir string) {
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		fmt.Fprintf(c.errOut, "Warning: cannot look for unfinished copies in %s: %v\n", dir, err)
+		return
+	}
+	for _, entry := range entries {
+		if !entry.Type().IsRegular() || !unfinishedName.MatchString(entry.Name()) {
+			continue
+		}
+		info, err := entry.Info()
+		if err == nil && time.Since(info.ModTime()) < 24*time.Hour {
+			continue
+		}
+		if err == nil {
+			err = os.Remove(filepath.Join(dir, entry.Name()))
+		}
+		if err != nil && !errors.Is(err, fs.ErrNotExist) {
+			fmt.Fprintf(c.errOut, "Warning: cannot remove an unfinished copy: %v\n", err)
+		}
+	}
 }
 
 // copyWhole copies from to to, which gets its name only once all of it is on the

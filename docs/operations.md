@@ -145,7 +145,9 @@ A restore replaces the live database, so it is written to fail safely:
 - The uploaded file is checked before anything is touched. A file that is not a
   valid Formward database is refused and nothing changes.
 - The existing database is set aside, not overwritten, until the replacement has
-  actually opened. If it does not, the original is put back and stays in service.
+  actually opened, and its write-ahead log with it (`<DB_PATH>.rollback` and
+  `<DB_PATH>.rollback-wal`). If the replacement does not open, both are put back
+  and the original stays in service with every write it took.
 - You are told which of those happened. *"That file was rejected"* means your
   database is untouched; *"your existing database is unchanged and still in
   use"* means the swap failed and was undone.
@@ -163,10 +165,11 @@ A restore replaces the live database, so it is written to fail safely:
   in (`<DB_PATH>.rollback`) and says not to restart before moving it back.
 
 The server and every command refuse to start where the data file is missing and
-its `.rollback` copy is there, or a `-wal` log with something in it is, so that
+its `.rollback` copy or log is there, or a `-wal` log with something in it is, so that
 no empty database is made beside your data. The message names the files and says
 what to do.
 
 If a restore is interrupted by the process dying, Formward refuses to start
-another one while `<DB_PATH>.rollback` exists, because that file may be your
-only remaining copy.
+another one while `<DB_PATH>.rollback`, or its `-wal` or `-shm`, exists, because
+those files may be your only remaining copy. If you move the data back by hand,
+move the log with the file: the newest messages may be in the log alone.
