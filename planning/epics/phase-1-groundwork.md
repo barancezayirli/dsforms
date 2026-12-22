@@ -18,7 +18,7 @@ The product gets its new name and look before anything new is built on it. The t
 - W9: T16      (looks at every page, so it comes last)
 
 ### T1 · Tests: a full run takes about a minute
-Status: in progress
+Status: merged; waits for its GitHub run (T1-AC1)
 Covers: T1-AC1, T1-AC2, T1-AC3
 Depends on: none
 Touches: internal/store, .claude/workflow.conf (T1 also makes the one test steady that depends on how busy the computer is)
@@ -44,8 +44,8 @@ Produces: nothing; `passwordCost() int` stays private to the store
 
 #### Criteria
 - [ ] T1-AC1 The Go test job on GitHub finishes in under 5 minutes, with the race check on, in the run of the task's last commit.
-- [ ] T1-AC2 The real program stores a new or changed password at strength 12, and there is no setting that lowers it.
-- [ ] T1-AC3 A password stored before the change still signs in.
+- [x] T1-AC2 The real program stores a new or changed password at strength 12, and there is no setting that lowers it. (`password_strength_test.go`; also seen in the built program)
+- [x] T1-AC3 A password stored before the change still signs in. (`internal/handler/auth_test.go`)
 
 ### T2 · Tests: a page is checked in a real browser
 Status: in progress

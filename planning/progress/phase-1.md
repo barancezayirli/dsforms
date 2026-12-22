@@ -8,3 +8,4 @@
 - 2026-12-21 19:07 T1 built a8694cb
 - 2026-12-21 19:11 T1 checked (real program: strength 12 on two paths, with BCRYPT_COST=4 set)
 - 2026-12-21 19:11 T1 reviewed (Opus, no findings)
+- 2026-12-21 19:12 T1 done: gates passed at 34c0458
