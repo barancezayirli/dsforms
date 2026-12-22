@@ -3,6 +3,7 @@ package main
 import (
 	"fmt"
 	"html"
+	"maps"
 	"regexp"
 	"slices"
 	"strings"
@@ -18,20 +19,63 @@ import (
 // its row, and all that a screen reader is told there.
 func listed(t *testing.T, v *visitor, form, id, word string) map[string]answer {
 	t.Helper()
-	link := regexp.MustCompile(`href="/admin/forms/` + form + `/submissions/` + id + `(?:\?[^"]*)?"`)
-	line := func(name, path string) answer {
-		a := mainOf(must(t, v.get(path), 200))
-		at := link.FindStringIndex(a.body)
-		if at == nil {
-			t.Fatalf("%s does not show the message", name)
-		}
-		text, _, _ := strings.Cut(a.body[at[0]:], "</a>")
-		return piece(a, name, "<a "+text+"</a>")
-	}
 	return map[string]answer{
 		"the inbox": theRow(t, must(t, v.get("/admin/forms/"+form), 200), id),
-		"Home":      line("Home", "/admin"),
-		"search":    line("search", "/admin/search?q="+word),
+		"Home":      lineOf(t, mainOf(must(t, v.get("/admin"), 200)), "Home", form, id),
+		"search":    lineOf(t, mainOf(must(t, v.get("/admin/search?q="+word), 200)), "search", form, id),
+	}
+}
+
+// lineOf is what the <main> of Home or of a search has on a message.
+func lineOf(t *testing.T, main answer, name, form, id string) answer {
+	t.Helper()
+	at := regexp.MustCompile(`href="/admin/forms/` + form + `/submissions/` + id + `(?:\?[^"]*)?"`).FindStringIndex(main.body)
+	if at == nil {
+		t.Fatalf("%s does not show the message %s", name, id)
+	}
+	text, _, _ := strings.Cut(main.body[at[0]:], "</a>")
+	return piece(main, name, "<a "+text+"</a>")
+}
+
+// aListed is a message, and what to look at in each list that has it.
+type aListed struct {
+	fields map[string]string
+	check  func(list string, row answer)
+}
+
+// eachListed does what listed does for many messages, and reads each list once
+// for as many as it shows: the 50 newest in the inbox and in a search, and the 5
+// newest on Home. Every message is newer than the one before it.
+func eachListed(t *testing.T, all []aListed) {
+	t.Helper()
+	r, s := testRouter(t)
+	aForm(t, s, "f1", "Contact")
+	v := admin(t, r)
+	id := func(i int) string { return fmt.Sprintf("m%d", i) }
+	inbox, home := 0, 0 // the first message that these have not shown
+	for i, m := range all {
+		fields := maps.Clone(m.fields)
+		fields["zz"] = "findme"
+		accepted(t, s, "f1", id(i), 24*time.Hour-time.Duration(i)*time.Minute, fields)
+		last := i == len(all)-1
+		if i-home == 4 || last {
+			page := mainOf(must(t, v.get("/admin"), 200))
+			for ; home <= i; home++ {
+				all[home].check("Home", lineOf(t, page, "Home", "f1", id(home)))
+			}
+		}
+		if i-inbox == 49 || last {
+			_, rows := inboxRows(must(t, v.get("/admin/forms/f1?size=50"), 200))
+			found := mainOf(must(t, v.get("/admin/search?q=findme"), 200))
+			for ; inbox <= i; inbox++ {
+				row, ok := rows[id(inbox)]
+				if !ok {
+					t.Fatalf("the inbox does not show the message %s", id(inbox))
+				}
+				all[inbox].check("the inbox", row)
+				all[inbox].check("search", lineOf(t, found, "search", "f1", id(inbox)))
+			}
+		}
 	}
 }
 
@@ -231,23 +275,45 @@ func TestAPageOfTheLongestMessagesStaysSmall(t *testing.T) { // GRD-AC20, GRD-AC
 	r, s := testRouter(t)
 	aForm(t, s, "f1", "Contact")
 	v := admin(t, r)
-	big := strings.Repeat("w", 60<<10)
+	big := strings.Repeat("w", 12<<10) // 100 of them are over 1 MB
 	kinds := []map[string]string{
 		{"name": big}, {"name": "Ada", "message": big}, {"email": big + "@example.com"}, {"name": "Ada", "email": big + "@example.com"},
 		{"rating": big}, {"name": "Ada", "k" + big: "5"}, {"subject": big, "from": "Oslo"},
+	}
+	// One kind that is not cut is too little for 1 MB, so its text is looked for
+	// too. The quarantine shows all of the first message beside its list.
+	small := func(path string) {
+		t.Helper()
+		a := must(t, v.get(path), 200)
+		if len(a.body) >= 1<<20 {
+			t.Errorf("GRD-AC20 %s is %d KB, want less than 1 MB", path, len(a.body)>>10)
+		}
+		list := mainOf(a).body
+		if strings.Contains(path, "quarantine") {
+			_, list, _ = strings.Cut(list, "<tbody")
+			list, _, _ = strings.Cut(list, "</tbody>")
+		}
+		if !strings.Contains(list, "www") {
+			t.Fatalf("%s shows none of the messages", path)
+		}
+		if strings.Contains(list, strings.Repeat("w", 201)) {
+			t.Errorf("GRD-AC20 %s has more than 200 characters of a long text", path)
+		}
 	}
 	for i := range 100 {
 		fields := map[string]string{"zz": "findme"}
 		for k, value := range kinds[i%len(kinds)] {
 			fields[k] = value
 		}
-		accepted(t, s, "f1", fmt.Sprintf("m%d", i), time.Minute, fields)
-		held(t, s, "f1", fmt.Sprintf("h%d", i), time.Minute, fields)
+		ago := time.Hour - time.Duration(i)*time.Second
+		accepted(t, s, "f1", fmt.Sprintf("m%d", i), ago, fields)
+		held(t, s, "f1", fmt.Sprintf("h%d", i), ago, fields)
+		if i == 4 || i == len(kinds)-1 { // Home shows five: all kinds in two looks
+			small("/admin")
+		}
 	}
 	for _, path := range []string{"/admin/forms/f1?size=100", "/admin/search?q=findme", "/admin", "/admin/quarantine?size=100"} {
-		if a := must(t, v.get(path), 200); len(a.body) >= 1<<20 {
-			t.Errorf("GRD-AC20 %s is %d KB, want less than 1 MB", path, len(a.body)>>10)
-		}
+		small(path)
 	}
 }
 

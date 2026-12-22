@@ -179,17 +179,13 @@ var signs = map[string]string{
 
 func TestACutNeverSplitsWhatAReaderSeesAsOne(t *testing.T) { // GRD-AC20
 	t.Parallel()
-	r, s := testRouter(t)
-	aForm(t, s, "f1", "Contact")
-	v := admin(t, r)
+	var all []aListed
 	// both looks at a name and a preview in every list, in one message: text gives
 	// what was typed and what is shown of it, for a limit.
 	both := func(what string, text func(limit int) (typed, want string)) {
-		t.Helper()
 		name, wantName := text(100)
 		message, wantPreview := text(200)
-		accepted(t, s, "f1", "m", time.Minute, map[string]string{"name": name, "message": message, "zz": "findme"})
-		for list, row := range listed(t, v, "f1", "m", "findme") {
+		all = append(all, aListed{map[string]string{"name": name, "message": message}, func(list string, row answer) {
 			for of, tt := range map[string]struct{ got, want string }{
 				"name": {typedIn(t, row, namedIn), wantName}, "preview": {typedIn(t, row, previewed), wantPreview},
 			} {
@@ -201,10 +197,7 @@ func TestACutNeverSplitsWhatAReaderSeesAsOne(t *testing.T) { // GRD-AC20
 			if list == "the inbox" && !strings.Contains(html.UnescapeString(row.body), `Delete submission from `+wantName+`"`) {
 				t.Errorf("GRD-AC20 %s: a screen reader is not told the same", what)
 			}
-		}
-		if err := s.DeleteSubmission("m"); err != nil {
-			t.Fatal(err)
-		}
+		}})
 	}
 	for what, sign := range signs {
 		n := utf8.RuneCountInString(sign)
@@ -250,6 +243,7 @@ func TestACutNeverSplitsWhatAReaderSeesAsOne(t *testing.T) { // GRD-AC20
 			return strings.TrimSpace(string(text)), string(text[:limit]) + "…"
 		})
 	}
+	eachListed(t, all)
 }
 
 func end(s string) string {
@@ -269,9 +263,7 @@ var blanks = func() (all []string) {
 
 func TestBlanksCountAsOneAndABlankTextAsNone(t *testing.T) { // GRD-AC20
 	t.Parallel()
-	r, s := testRouter(t)
-	aForm(t, s, "f1", "Contact")
-	v := admin(t, r)
+	var all []aListed
 	w := func(n int) string { return strings.Repeat("w", n) }
 	for i, b := range blanks {
 		three := strings.Repeat(b, 3)
@@ -291,19 +283,15 @@ func TestBlanksCountAsOneAndABlankTextAsNone(t *testing.T) { // GRD-AC20
 			"in another field":   {map[string]string{"name": strings.Repeat(b, 300) + "Ada", "how" + three + "far": b + "Not" + three + "very" + b, "why": three}, "Ada", "how far Not very"},
 			"at the limit":       full,
 		} {
-			tt.fields["zz"] = "findme"
-			accepted(t, s, "f1", "m", time.Minute, tt.fields)
-			for list, row := range listed(t, v, "f1", "m", "findme") {
+			all = append(all, aListed{tt.fields, func(list string, row answer) {
 				if name := typedIn(t, row, namedIn); name != tt.name {
 					t.Errorf("GRD-AC20 %+q %s: %s names %+q, want %+q", b, what, list, name, tt.name)
 				}
 				if preview := strings.TrimSuffix(typedIn(t, row, previewed), " · zz findme"); preview != tt.preview {
 					t.Errorf("GRD-AC20 %+q %s: the preview in %s is %+q, want %+q", b, what, list, preview, tt.preview)
 				}
-			}
-			if err := s.DeleteSubmission("m"); err != nil {
-				t.Fatal(err)
-			}
+			}})
 		}
 	}
+	eachListed(t, all)
 }
