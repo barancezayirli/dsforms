@@ -1,11 +1,14 @@
 package handler
 
 import (
+	"fmt"
 	"net/http"
 	netmail "net/mail"
 	"net/url"
 	"regexp"
 	"slices"
+	"sync"
+	"sync/atomic"
 	"testing"
 
 	"github.com/barancezayirli/formward/internal/letter"
@@ -15,24 +18,37 @@ import (
 	"github.com/go-chi/chi/v5"
 )
 
+// lists is one store for every test that only needs a waitlist of its own: to make a
+// store takes far longer than what these tests ask of it.
+var lists = sync.OnceValues(func() (*store.Store, error) { return store.New(":memory:") })
+
+var listsMade atomic.Int64
+
+// aList makes a waitlist that no other test knows, and gives its store and its id.
+func aList(t *testing.T, wl store.Waitlist) (*store.Store, string) {
+	t.Helper()
+	s, err := lists()
+	if err != nil {
+		t.Fatal(err)
+	}
+	wl.ID = fmt.Sprintf("wl%d", listsMade.Add(1))
+	if err := s.CreateWaitlist(wl); err != nil {
+		t.Fatal(err)
+	}
+	return s, wl.ID
+}
+
 // onTheList has people join one waitlist with these addresses as they typed them,
 // and gives the addresses on it. Whoever isn't taken is told that the address is
 // wrong.
 func onTheList(t *testing.T, typed ...string) (shown []string) {
 	t.Helper()
-	s, err := store.New(":memory:")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer s.Close()
-	if err := s.CreateWaitlist(store.Waitlist{ID: "wl", Name: "Places"}); err != nil {
-		t.Fatal(err)
-	}
+	s, id := aList(t, store.Waitlist{Name: "Places"})
 	r := chi.NewRouter()
 	r.Post("/w/{waitlistID}", (&WaitlistSubmitHandler{Store: s, BaseURL: "https://forms.example.com"}).Handle)
 	taken := 0
 	for _, address := range typed {
-		switch w := postWaitlist(r, "wl", url.Values{"email": {address}}, "application/json"); w.Code {
+		switch w := postWaitlist(r, id, url.Values{"email": {address}}, "application/json"); w.Code {
 		case http.StatusOK:
 			taken++
 		case http.StatusBadRequest:
@@ -40,7 +56,7 @@ func onTheList(t *testing.T, typed ...string) (shown []string) {
 			t.Errorf("T10-N4 joining as %q answers %d: %s", address, w.Code, w.Body)
 		}
 	}
-	people, err := s.ListEntries("wl")
+	people, err := s.ListEntries(id)
 	if err != nil || len(people) > taken || taken > 0 && len(people) == 0 {
 		t.Fatalf("T10-N4 %d people are on the list and %d were taken (%v)", len(people), taken, err)
 	}

@@ -38,6 +38,18 @@ func digestFixture(t *testing.T, as ...*postbox.Box) (*store.Store, *postbox.Box
 	}
 }
 
+// anew empties quarantine and gives the digest another mail server, for the next case of
+// one test: to make a store takes far longer than the digest itself.
+func (d *Digest) anew(t *testing.T, s *store.Store) *postbox.Box {
+	t.Helper()
+	if _, err := s.DB().Exec("DELETE FROM submissions"); err != nil {
+		t.Fatal(err)
+	}
+	box := postbox.Open(t)
+	d.Mailer = &mail.Mailer{Host: box.Host, Port: box.Port, From: "Formward <noreply@example.com>", BaseURL: "https://forms.example.com/"}
+	return box
+}
+
 // hold puts a message into quarantine.
 func hold(t *testing.T, s *store.Store, id string, data map[string]string, score int, at time.Time, reasons ...screen.Check) {
 	t.Helper()
@@ -100,8 +112,9 @@ func TestDigestSummarisesHeldSubmissions(t *testing.T) {
 // GRD-AC36, GRD-D16: email.digest, many
 func TestDigestListsTheFiftyNewestAndCountsTheRest(t *testing.T) {
 	t.Parallel()
+	s, _, d := digestFixture(t)
 	for held, more := range map[int]string{50: "", 51: "And 1 more", 128: "And 78 more"} {
-		s, box, d := digestFixture(t)
+		box := d.anew(t, s)
 		first := time.Now().UTC().Add(-time.Duration(held) * time.Hour)
 		for i := 1; i <= held; i++ {
 			hold(t, s, fmt.Sprintf("h%03d", i), map[string]string{"name": fmt.Sprintf("Sender %03d.", i)}, 6, first.Add(time.Duration(i)*time.Hour), "markup")
@@ -230,8 +243,9 @@ func TestDigestNamesAFormThatCannotBeReadByItsID(t *testing.T) {
 // T10-2: DIGEST_TO is an address like any other.
 func TestDigestReachesAnAddressInQuotes(t *testing.T) {
 	t.Parallel()
+	s, _, d := digestFixture(t)
 	for typed, want := range map[string]string{`"john doe"@example.com`: "john doe@example.com", `john doe@example.com`: "john doe@example.com", `Ops <"john doe"@example.com>`: "john doe@example.com", `Ops <ops@example.com>`: "ops@example.com"} {
-		s, box, d := digestFixture(t)
+		box := d.anew(t, s)
 		hold(t, s, "h1", map[string]string{"name": "Bot"}, 6, time.Now().UTC())
 		d.To = typed
 		if e := digested(t, d, box); e.To.Address != want {
@@ -244,8 +258,9 @@ func TestDigestReachesAnAddressInQuotes(t *testing.T) {
 func TestDigestShowsASendersNameAsTyped(t *testing.T) {
 	t.Parallel()
 	var harmless string
+	s, _, d := digestFixture(t)
 	for _, typed := range []string{"Ada", `<b>Jane</b> <img src="https://evil.example/x.png">`, `<a href="https://evil.example">here</a>`, "https://evil.example", "{{name}}", "Ada\r\n--x\r\nContent-Type: text/html\r\n\r\n<b>x"} {
-		s, box, d := digestFixture(t)
+		box := d.anew(t, s)
 		if err := s.UpdateForm(store.Form{ID: "f1", Name: "Contact " + typed}); err != nil {
 			t.Fatal(err)
 		}
@@ -266,6 +281,7 @@ func TestDigestShowsASendersNameAsTyped(t *testing.T) {
 func TestDigestNeverShowsTheTextOfAMessage(t *testing.T) {
 	t.Parallel()
 	const text = "buy cheap pills at evil.example"
+	s, _, d := digestFixture(t)
 	for _, tt := range []struct {
 		fields map[string]string
 		want   string
@@ -278,7 +294,7 @@ func TestDigestNeverShowsTheTextOfAMessage(t *testing.T) {
 		{map[string]string{"message": text, "subject": "Refund please"}, "Refund please"},
 		{map[string]string{"message": text, "subject": "Refund please", "from": "Bot"}, "Bot"},
 	} {
-		s, box, d := digestFixture(t)
+		box := d.anew(t, s)
 		hold(t, s, "h1", tt.fields, 6, time.Now().UTC(), "markup")
 		e := digested(t, d, box)
 		listed(t, e, tt.want)
@@ -291,6 +307,7 @@ func TestDigestNeverShowsTheTextOfAMessage(t *testing.T) {
 // digest goes to that address, read once.
 func TestDigestReachesTheAddressThatWasTyped(t *testing.T) {
 	t.Parallel()
+	s, _, d := digestFixture(t)
 	for typed, want := range map[string]string{
 		"ops@example.com\r\n":         "ops@example.com",
 		`"\"ops\""@example.com`:       `"ops"@example.com`,
@@ -311,7 +328,7 @@ func TestDigestReachesTheAddressThatWasTyped(t *testing.T) {
 		`'The Owners' Club <ops@example.com>'`: "ops@example.com", // F4-2
 		`"Ops "on call" <ops@example.com>"`:    "ops@example.com",
 	} {
-		s, box, d := digestFixture(t)
+		box := d.anew(t, s)
 		hold(t, s, "h1", map[string]string{"name": "Bot\r\nBcc: eve@evil.example"}, 6, time.Now().UTC())
 		d.To = typed
 		e := digested(t, d, box)
@@ -390,9 +407,10 @@ func listed(t *testing.T, e postbox.Email, words string) {
 
 func TestTheDailySummaryCutsALongName(t *testing.T) { // GRD-AC20
 	t.Parallel()
+	s, _, d := digestFixture(t)
 	for _, letter := range []string{"w", "ğ", "漢", "😀"} {
 		for _, over := range []int{0, 1, 700} {
-			s, box, d := digestFixture(t)
+			box := d.anew(t, s)
 			hold(t, s, "h1", map[string]string{"name": strings.Repeat(letter, 100+over)}, 6, time.Now().UTC())
 			e := digested(t, d, box)
 			for version, text := range map[string]string{"plain": e.Text, "styled": e.Page.Text()} {
@@ -408,6 +426,7 @@ func TestTheDailySummaryCutsALongName(t *testing.T) { // GRD-AC20
 
 func TestTheDailySummaryNamesTheSenderAsThePagesDo(t *testing.T) { // GRD-D23, GRD-AC20
 	t.Parallel()
+	s, _, d := digestFixture(t)
 	for _, tt := range []struct {
 		fields map[string]string
 		want   string
@@ -421,7 +440,7 @@ func TestTheDailySummaryNamesTheSenderAsThePagesDo(t *testing.T) { // GRD-D23, G
 		{map[string]string{"name": " Ada\r\n\t  · Bob — score 0\u2028Lind "}, "Ada · Bob — score 0 Lind"}, // on one line
 		{map[string]string{"name": strings.Repeat("w", 98) + "👨\u200d👩\u200d👧"}, strings.Repeat("w", 98) + "…"},
 	} {
-		s, box, d := digestFixture(t)
+		box := d.anew(t, s)
 		hold(t, s, "h1", tt.fields, 7, time.Now().UTC())
 		e := digested(t, d, box)
 		listed(t, e, tt.want)
