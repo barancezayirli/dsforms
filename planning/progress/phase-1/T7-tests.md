@@ -1,6 +1,6 @@
 # T7 · tests stage
 
-Commit: the one with `Tests: T7`. Stub: `firstDay` in internal/store/aggregates.go (panics), since "just after midnight" needs a clock.
+Commit: the one with `Tests: T7`. Stub: `firstDay` in internal/store/aggregates.go (a wrong value), since "just after midnight" needs a clock.
 Every new test went green on a rough build in a throwaway copy, and each that is green today went red on a broken line there.
 
 | Item | Test | Now |
@@ -10,7 +10,8 @@ Every new test went green on a rough build in a throwaway copy, and each that is
 | R16, AC18, AC40, D22, E9 | overview_test.go: each number and the chart for 7, 30, 90 and odd periods; a known 0; three steps; one chart; each query refused in turn | red |
 | AC18 | overview_test.go: a message as typed; someone too fast; the same queries for 1 and 200 forms | green |
 | AC19, D22 | forms_test.go: each query refused in turn red; each card its own, names as typed green | |
-| AC26, R13 | forms_test.go: mistakes, saved unchanged, "Saved.", not saved, gone, database fails, chat address without a script red; the example code used for real green | |
+| AC26, R13 | forms_test.go: mistakes, saved unchanged, "Saved.", not saved, gone, database fails, chat address without a script, a name of white space red; the example code used for real green | |
+| AC26, R13 | chat_address_test.go: a failed try never shows the chat address, on the page, in a cookie, in the log | red |
 | AC18, 19, 26 | look_test.go: the four pages are off the list; the old chart colours | red |
 | AC18, 19, 26, R13 | e2e/forms.spec.ts, 19 tests: 11 red, 8 green; question.spec.ts: deleting a form, 4 green | |
 
@@ -22,6 +23,7 @@ Every new test went green on a rough build in a throwaway copy, and each that is
 - Steps: "Create a form", "on your site", "Send a test". Today's words stay on the page too.
 - A mistake is said once, at its field: `aria-invalid`, `aria-describedby`. Not saved: "Your changes were not saved. Try again."
 - `test-webhook`: an `Accept` with text/html gets a page ("Delivered.", "Failed: …"), a script gets JSON as today.
+- chat_address_test.go: `webhook.Sender.Send` gives a reason without the address, its host, path or token, also when the answer repeats it; the log of a real message has the same words.
 - `UpdateForm` says nothing when the form is gone; it has to. A strictness of 7 is lost today when saved.
 - `Spark` of `kpi`, `SparkViewBox` and `sparkHeight` are free to go: no test names them.
 - Days are UTC, as today; the greeting and "3h" use the server's clock. Queries today: Overview 7, forms 5, and 2 for the sign-in.

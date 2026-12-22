@@ -20,7 +20,7 @@ const dayKey = "2006-01-02"
 
 // firstDay is when a period of so many days begins, which the chart and every
 // number over the same days share: midnight UTC, with today as the last day.
-func firstDay(days int, now time.Time) time.Time { panic("todo") }
+func firstDay(days int, now time.Time) time.Time { return time.Time{} } // todo: T7
 
 // SubmissionsPerDay returns one bucket per day for the last n days, oldest
 // first, including days with no submissions.

@@ -322,6 +322,8 @@ func TestTheExampleCodeCarriesTheLandingPage(t *testing.T) { // GRD-AC26
 // wrongForms are what can't be saved, each with the reason today's page gives.
 var wrongForms = []struct{ name, field, value, says string }{
 	{"no name", "name", "", "Form name is required."},
+	{"a name of spaces", "name", "   ", "Form name is required."},
+	{"a name of other white space", "name", "\t\u00a0\u3000\r\n", "Form name is required."},
 	{"a landing page that is no web address", "redirect", "shop.example/thanks", "Redirect must be a full http(s) URL or a path starting with /."},
 	{"a landing page that is a script", "redirect", "javascript:alert(1)", "Redirect must be a full http(s) URL or a path starting with /."},
 	{"a chat address that is no web address", "webhook_url", "ftp://hooks.example/x", "Webhook URL must use http or https."},
@@ -332,6 +334,16 @@ var wrongForms = []struct{ name, field, value, says string }{
 func typed() url.Values {
 	return url.Values{"name": {`Contact "us" <b>now</b> & later`}, "email_to": {"new@example.com"}, "redirect": {"https://shop.example/thanks?a=1&b=2"},
 		"webhook_url": {"https://hooks.example/services/T0?x=1&y=2"}, "webhook_format": {"discord"}}
+}
+
+// kept is what of it has to be on the page again: all but a name of white
+// space, which may be there or not.
+func kept(sent url.Values) url.Values {
+	kept := maps.Clone(sent)
+	if strings.TrimSpace(kept.Get("name")) == "" {
+		kept.Del("name")
+	}
+	return kept
 }
 
 // saysWhy fails unless the page gives the reason, once, at the field it is about.
@@ -369,7 +381,7 @@ func TestAFormThatCantBeMadeKeepsWhatWasTyped(t *testing.T) { // GRD-AC26
 				t.Fatalf("GRD-AC26 it sends the browser to %q", a.to)
 			}
 			saysWhy(t, "GRD-AC26 "+tt.name, a, tt.field, tt.says)
-			sameFields(t, "GRD-AC26 still on the page", filled(t, a, "/admin/forms/new"), sent)
+			sameFields(t, "GRD-AC26 still on the page", filled(t, a, "/admin/forms/new"), kept(sent))
 			if forms, err := s.ListForms(store.AllForms()); err != nil || len(forms) != 0 {
 				t.Errorf("GRD-AC26 %d forms were made, want none (%v)", len(forms), err)
 			}
@@ -395,7 +407,7 @@ func TestSettingsThatCantBeSavedKeepWhatWasTyped(t *testing.T) { // GRD-AC26
 				t.Fatalf("GRD-AC26 it sends the browser to %q", a.to)
 			}
 			saysWhy(t, "GRD-AC26 "+tt.name, a, tt.field, tt.says)
-			sameFields(t, "GRD-AC26 still on the page", filled(t, a, "/admin/forms/f1/edit"), sent)
+			sameFields(t, "GRD-AC26 still on the page", filled(t, a, "/admin/forms/f1/edit"), kept(sent))
 			if after := onlyForm(t, s); after != before {
 				t.Errorf("GRD-AC26 the form is %+v now, was %+v", after, before)
 			}
@@ -417,6 +429,7 @@ func TestSettingsSavedUnchangedStayTheSame(t *testing.T) { // GRD-AC26 (owner, 2
 		"generic":                      {Name: "Contact", WebhookURL: "https://hooks.example/x", WebhookFormat: "generic"},
 		"a strictness no button is of": {Name: "Contact", SpamThreshold: 7},
 		"the strictest":                {Name: "Contact", SpamThreshold: 1},
+		"spaces around the name":       {Name: "  Contact  "},
 		"the most lenient":             {Name: "Contact", SpamThreshold: 20},
 	} {
 		t.Run(name, func(t *testing.T) {
