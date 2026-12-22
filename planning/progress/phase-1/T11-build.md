@@ -1,6 +1,6 @@
 # T11 quarantine: the build
 
-Commits 59916cd (screen), 929379d, 6378c10, a2a00b6, 60f79d8 (the findings). Pictures: `planning/qa/phase-1/T11/`.
+Commits 59916cd (screen), 929379d, 6378c10, a2a00b6, 60f79d8 (the findings), 33ba7d9, 2990cae (merge, last points). Pictures: `planning/qa/phase-1/T11/`.
 
 ## Where each thing is decided
 - Pieces (`Vary`, `no-store`): `piece()`; unreadable forms: `ReadableForm` (`internal/handler/admin_request.go`).
@@ -10,9 +10,10 @@ Commits 59916cd (screen), 929379d, 6378c10, a2a00b6, 60f79d8 (the findings). Pic
 - Shared parts `field-tick`, `reasons`; both lists under `.list-rows`.
 
 ## State
-- `go test ./...` passes; `make e2e` 390 passed.
+- `go test ./...` passes; `make e2e` 418 passed.
+- Dead rules: `rules.CanMatch`, beside `matches`; `screen.SenderAddress` asks it too. Domain: `addr.InDomain`.
 - Commit groups follow the files, which several findings share.
-- `Store.DeleteAllHeld` is called by tests only.
+- A hand-typed rule such as `@example.com` is still saved, and then named as dead.
 
 ## Differs from the picture, and why
 - Fields before the text. The bar has "Not spam" and "Delete".
@@ -27,4 +28,5 @@ Commits 59916cd (screen), 929379d, 6378c10, a2a00b6, 60f79d8 (the findings). Pic
 - "N submissions deleted." / "K that arrived meanwhile are still held." / "N submissions are held now, more than the page showed, so nothing was deleted." / "The quarantine could not be emptied."
 - "N submissions are back in their forms, unread." / "Notifications that were held back are on their way." / "That submission is no longer held."
 - "A rule can't be made of X, because it is not an email address." (and the domain, IP, range, keyword forms), "Type what the rule is for.", "That kind of rule does not exist.", "That rule already exists.", "That rule could not be saved."
+- "N rules can never match, so they filter nothing.", and for each dead rule a sentence on what is wrong and what to do (`deadReason` in `internal/screen/screen.go`).
 - "Held message from X" (name of the panel), "Select", "Remove", "Delete" (unseen column names).
