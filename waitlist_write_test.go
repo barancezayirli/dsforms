@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"unicode/utf8"
 
 	"github.com/barancezayirli/formward/internal/postbox"
 	"github.com/barancezayirli/formward/internal/store"
@@ -291,5 +292,115 @@ func TestAMessageSentByTheWorkerSaysWhoItDidNotReach(t *testing.T) { // GRD-AC27
 	page := must(t, v.get(a.to), 200)
 	if got := readSent(t, page); got["sent"] != "1" || got["failed"] != "1" || got["waiting"] != "0" || !regexp.MustCompile(`p2@example\.com .*no such mailbox`).MatchString(page.words) {
 		t.Errorf("GRD-AC27 the page says %v and %q", got, mainOf(page).words)
+	}
+}
+
+// moreFailed is the line after a list that is not whole.
+var moreFailed = regexp.MustCompile(`\band (\S+) more\b`)
+
+// notReached are the people of an email that its page lists as not reached.
+func notReached(a answer, id string) []string {
+	return regexp.MustCompile(regexp.QuoteMeta(id)+`-\d+@example\.com`).FindAllString(a.words, -1)
+}
+
+func TestOfManyPeopleNotReachedTheFirstHundredAreListed(t *testing.T) { // GRD-AC27, decided for T13 on 2026-12-22
+	t.Parallel()
+	r, s := testRouter(t)
+	aWaitlist(t, s, "w1", "Launch", 3)
+	sentTo(t, s, "before", "Another email", 0, 7, 0)
+	more := map[int]string{100: "", 101: "1", 1500: "1400"}
+	for failed := range more {
+		sentTo(t, s, fmt.Sprintf("of%d", failed), "News", 2, failed, 0)
+	}
+	v, first := admin(t, r), map[int][]string{}
+	for _, again := range []bool{false, true} {
+		if again { // SQLite reads the rows in another way now, which only a whole order hides
+			if _, err := s.DB().Exec("CREATE INDEX another_way ON deliveries (broadcast_id, status, id)"); err != nil {
+				t.Fatal(err)
+			}
+		}
+		for failed, more := range more {
+			id, where := fmt.Sprintf("of%d", failed), fmt.Sprintf("GRD-AC27 with %d people not reached", failed)
+			a := must(t, v.get("/admin/waitlists/w1/broadcasts/"+id), 200)
+			listed := notReached(a, id)
+			if once := slices.Compact(slices.Sorted(slices.Values(listed))); len(listed) != 100 || len(once) != 100 || slices.Contains(listed, id+"-0@example.com") || slices.Contains(listed, id+"-1@example.com") {
+				t.Errorf("%s: %d are listed, %d of them once, want 100 of those not reached", where, len(listed), len(once))
+			}
+			if !again {
+				first[failed] = listed
+			} else if !slices.Equal(listed, first[failed]) {
+				t.Errorf("%s: they have another order, or are others, when the page is opened again", where)
+			}
+			says := []string{}
+			for _, m := range moreFailed.FindAllStringSubmatch(a.words, -1) {
+				says = append(says, strings.ReplaceAll(m[1], ",", ""))
+			}
+			if want := strings.Fields(more); !slices.Equal(says, want) {
+				t.Errorf("%s: it says that there are %q more, want %q", where, says, want)
+			}
+			if got := strings.ReplaceAll(readSent(t, a)["failed"], ",", ""); got != fmt.Sprint(failed) {
+				t.Errorf("%s: the figure is %q", where, got)
+			}
+		}
+	}
+}
+
+func TestHowManyMoreWereNotReachedIsNeverFalse(t *testing.T) { // GRD-AC27, GRD-D22
+	t.Parallel()
+	r, s := testRouter(t)
+	aWaitlist(t, s, "w1", "Launch", 3)
+	sentTo(t, s, "of103", "News", 2, 103, 0)
+	v := admin(t, r)
+	said := 0
+	watchQueries(t, s).eachRefused(v, func() answer { return v.get("/admin/waitlists/w1/broadcasts/of103") }, func(where string, a answer) {
+		if m := moreFailed.FindStringSubmatch(a.words); m != nil {
+			said++
+			if n := len(notReached(a, "of103")); m[1] != "3" || n != 100 {
+				t.Errorf("GRD-D22 %s: %d are listed, and it says that there are %s more", where, n, m[1])
+			}
+		}
+	})
+	if said == 0 {
+		t.Error("GRD-AC27 it never says how many more there are, whichever query failed: the menu alone can fail")
+	}
+}
+
+func TestLongReasonsLeaveThePageUnderOneMegabyte(t *testing.T) { // GRD-AC27: a mail server says what it likes, up to a megabyte
+	t.Parallel()
+	r, s := testRouter(t)
+	aWaitlist(t, s, "w1", "Launch", 3)
+	sentTo(t, s, "long", "News", 0, 150, 0)
+	// Half of them are of what grows most in HTML. In the others two letters of
+	// three have two bytes, and the addresses differ in length: a cut that counts
+	// bytes hits the middle of one.
+	if _, err := s.DB().Exec(`UPDATE deliveries SET error = '550 <mailbox> of ' || email || ' is full ' || CASE rowid % 2 WHEN 0 THEN ? ELSE ? END`,
+		strings.Repeat(`"`, 20000), strings.Repeat(`éé"`, 4000)); err != nil {
+		t.Fatal(err)
+	}
+	a := must(t, admin(t, r).get("/admin/waitlists/w1/broadcasts/long"), 200)
+	if len(a.body) >= 1<<20 {
+		t.Errorf("GRD-AC27 the page has %d bytes, want less than 1 MB", len(a.body))
+	}
+	if !utf8.ValidString(a.body) || strings.Contains(a.body, "\uFFFD") {
+		t.Error("GRD-AC27 a reason is cut in the middle of a letter")
+	}
+	if n := len(regexp.MustCompile(`550 <mailbox> of long-\d+@example\.com is full`).FindAllString(a.words, -1)); n != 100 {
+		t.Errorf("GRD-AC27 the page has the beginning of %d reasons, want 100", n)
+	}
+}
+
+func TestThePageSaysAfterHowManyTriesAnEmailIsGivenUp(t *testing.T) { // GRD-AC27: BROADCAST_MAX_ATTEMPTS
+	t.Parallel()
+	for setting, says := range map[int]string{1: "after 1 try", 3: "after 3 tries", 5: "after 5 tries", 0: "after 3 tries"} { // 0: broadcaster.Start makes it 3
+		t.Run(fmt.Sprint(setting), func(t *testing.T) {
+			t.Parallel()
+			r, s := testRouterWith(t, func(d *serverDeps) { d.cfg.BroadcastMaxAttempts = setting })
+			aWaitlist(t, s, "w1", "Launch", 3)
+			sentTo(t, s, "some", "News", 1, 2, 0)
+			a := must(t, admin(t, r).get("/admin/waitlists/w1/broadcasts/some"), 200)
+			if all := regexp.MustCompile(`after \S+ tr(?:y|ies)\b`).FindAllString(a.words, -1); !slices.Equal(all, []string{says}) || !strings.Contains(a.words, "Failed 2 "+says) {
+				t.Errorf("GRD-AC27 with BROADCAST_MAX_ATTEMPTS=%d the page says %q, want \"Failed 2 %s\": %q", setting, all, says, mainOf(a).words)
+			}
+		})
 	}
 }

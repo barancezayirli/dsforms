@@ -1,11 +1,11 @@
 # T13 · tests stage
 
-Commit: the one with `Tests: T13`. No stubs. Each test that is green today went red on a broken line in a throwaway copy. No rough build was made, so a test that can't be met is a mistake of mine: say so, don't bend it.
+Commits: those with `Tests: T13`. No stubs. Each test that is green today went red on a broken line in a throwaway copy. Only the sent page had a rough build, so a test that can't be met is a mistake of mine: say so, don't bend it.
 
 | Item | Test | Now |
 |---|---|---|
 | AC27 | waitlist_pages_test.go: list, new, settings, "Saved." once, question, pages, none, removed, gone | red; made with a name alone: green |
-| AC27, D22 | waitlist_write_test.go: write, mistakes, how it went, who it did not reach, each query refused, the real worker | red |
+| AC27, D22 | waitlist_write_test.go: write, mistakes, how it went, who it did not reach (first 100, then "and N more"), the tries, each query refused, the real worker | red |
 | AC28, D21 | users_page_test.go: own row, removed, all mistakes, a name taken meanwhile, a new password | red |
 | AC28, D21 | tokens_page_test.go: made once, the list, agents off, mistakes, list unreadable, approve, not trusted | red; how long it lasts: green |
 | AC28, R13 | backups_page_test.go: what is in it, without a script, the question, a picture, each query refused | red; said after signing in: green |
@@ -20,6 +20,7 @@ Commit: the one with `Tests: T13`. No stubs. Each test that is green today went 
 
 - Words are the pictures' (D21; b4.py, b5.py), today's where there is no picture. New: "Type a user name.", "Type a text.", the sentence on Account ("A new password signs you out on every other device. This one stays signed in."), "Messages that came in before the restore began are replaced too.".
 - Mistakes go through `mistakes` and the part `field`; the first has `autofocus`, also a textarea. No page has a password in it.
+- The sent page: the first 100 in a whole order (a time alone is not one), a reason cut by letters and not bytes (a mail server's may be a megabyte), the page under 1 MB. The tries are `BROADCAST_MAX_ATTEMPTS`; 0 is 3, as in the worker. A rough sent page passed all its tests together.
 - An unreadable number is "—" or "unknown"; the write page then has "Send to everyone". A save that fails is 500 with what was typed, or a page with an error notice.
 - Removing a person keeps the page (`?page=`). Buttons in rows name whom: "Remove omar", "Revoke Script".
 - Direction: the nearest element with a `dir` is `auto` (or a `<bdi>`) and its first letter is the typed text's; fields too.
