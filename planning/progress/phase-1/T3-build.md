@@ -23,5 +23,5 @@ Commits: `0f9b926` (module path, by the command in its message) and the one this
 ## Left
 
 - `docs/screenshots/*.png` still show the old name; they are retaken with the new look.
-- D7's note for people who filter on the old subject belongs in `docs/upgrading.md`, which a later task writes.
+- For `docs/upgrading.md`, which T12 writes: the new subjects of both emails, a new message (D7) and the daily summary (`Formward: 1 submission held for review`), for people who filter on the old ones; and a backup downloaded from the page is now `formward-backup-<day>.db`, while the command's keeps its old start (D13).
 - CHANGELOG.md is left to the release.

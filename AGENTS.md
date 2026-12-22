@@ -1,9 +1,9 @@
 # Formward — Agent Guide
 
 A form backend for websites: open source, self-hosted or hosted. Go + SQLite +
-Docker, one binary, no runtime dependencies. Formward is a new name: the binary
-and the image keep the earlier one until the tasks that rename them, and
-`internal/oldname/kept.go` lists every place where it still stands, with why.
+Docker, one binary, no runtime dependencies. Formward is a new name: the image
+and the program inside it keep the earlier one until the tasks that rename them,
+and `internal/oldname/kept.go` lists every place where it still stands, with why.
 
 This is the working agreement for anyone — human or agent — changing this repo.
 `CLAUDE.md` points here; keep the detail in this file only, because two copies of
