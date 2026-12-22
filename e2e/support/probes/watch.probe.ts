@@ -22,12 +22,15 @@ const pages: Record<string, [status: number, html: string]> = {
   '/broken-line': [200, page('', '<img alt="" src="/cut.png">')],
   '/no-frame': [200, page('', '<iframe title="f" src="/gone-frame"></iframe>')],
   '/slow': [200, page('', '<p>here</p><img alt="" src="/never.png">')],
+  '/form': [200, page('', '<form method="post" action="/server-error"><button>Save</button></form>')],
   '/not-found': [404, page('<link rel="stylesheet" href="/here.css">')],
   '/server-error': [500, page('<link rel="stylesheet" href="/here.css">')],
   '/not-found-no-style': [404, page('<link rel="stylesheet" href="/gone.css">')],
 };
 
-const test = base.extend<object, { site: { url: string; asked(path: string): Promise<void> } }>({
+interface Site { url: string; asked(path: string): Promise<void> }
+
+const test = base.extend<object, { site: Site; visitor: Page }>({
   site: [async ({}, use) => {
     const waiting = new Map<string, () => void>();
     const seen = new Set<string>();
@@ -50,10 +53,15 @@ const test = base.extend<object, { site: { url: string; asked(path: string): Pro
     server.closeAllConnections();
     await new Promise((done) => server.close(done));
   }, { scope: 'worker' }],
+  visitor: [async ({ browser }, use) => {
+    const context = await browser.newContext();
+    await use(await context.newPage());
+    await context.close();
+  }, { scope: 'worker' }],
   baseURL: async ({ site }, use) => use(site.url),
 });
 
-for (const path of Object.keys(pages).filter((p) => !['/slow', '/no-font'].includes(p))) {
+for (const path of Object.keys(pages).filter((p) => !['/slow', '/no-font', '/form', '/not-found-no-style'].includes(p))) {
   test(`opens ${path}`, async ({ page }) => {
     await page.goto(path);
   });
@@ -62,6 +70,36 @@ for (const path of Object.keys(pages).filter((p) => !['/slow', '/no-font'].inclu
 test('opens /no-font', async ({ page }) => {
   await page.goto('/no-font');
   await page.evaluate(() => document.fonts.ready.then(() => undefined));
+});
+
+for (const [path, status] of [['/not-found', 404], ['/server-error', 500], ['/not-found-no-style', 404]] as const) {
+  test(`opens ${path} and allows ${status}`, async ({ page, allowStatus }) => {
+    allowStatus(status);
+    await page.goto(path);
+  });
+}
+
+test('opens /server-error and allows 404', async ({ page, allowStatus }) => {
+  allowStatus(404);
+  await page.goto('/server-error');
+});
+
+test('posts a form into /server-error', async ({ page }) => {
+  await page.goto('/form');
+  await page.getByRole('button', { name: 'Save' }).click();
+  await page.waitForURL('**/server-error');
+});
+
+test.describe('with a page of a worker fixture', () => {
+  test.describe.configure({ mode: 'default' }); // One worker, so the second test gets the page the first one had.
+
+  test('opens /fine in a page of a worker fixture', async ({ visitor, site }) => {
+    await visitor.goto(`${site.url}/fine`);
+  });
+
+  test('opens /script-throws in a page of a worker fixture', async ({ visitor, site }) => {
+    await visitor.goto(`${site.url}/script-throws`);
+  });
 });
 
 test('moves on from /slow', async ({ page, site }) => {
@@ -102,4 +140,14 @@ test.describe('with a page opened before the tests', () => {
   test('opens /script-throws in a page the tests share', async ({ site }) => {
     await shared.goto(`${site.url}/script-throws`);
   });
+});
+
+test.describe('with a page that went wrong before the tests', () => {
+  test.beforeAll(async ({ browser, site }) => {
+    const early = await browser.newPage();
+    await early.goto(`${site.url}/console-error`);
+    await early.close();
+  });
+
+  test('comes after /console-error was opened', () => {});
 });

@@ -53,10 +53,16 @@ for (const [title, page, names] of [
   ['opens /no-font', '/no-font', '/gone.woff2'],
   ['opens /broken-line', '/broken-line', '/cut.png'],
   ['opens /no-frame', '/no-frame', '/gone-frame'],
-  ['opens /not-found-no-style', '/not-found-no-style', '/gone.css'],
+  ['opens /not-found-no-style and allows 404', '/not-found-no-style', '/gone.css'],
+  ['opens /not-found', '/not-found', '404'],
+  ['opens /server-error', '/server-error', '500'],
+  ['opens /server-error and allows 404', '/server-error', '500'],
+  ['posts a form into /server-error', '/server-error', '500'],
   ['opens /script-throws in a second tab', '/script-throws', 'the menu is gone'],
   ['opens /script-throws as a second person', '/script-throws', 'the menu is gone'],
   ['opens /script-throws in a page the tests share', '/script-throws', 'the menu is gone'],
+  ['opens /script-throws in a page of a worker fixture', '/script-throws', 'the menu is gone'],
+  ['comes after /console-error was opened', '/console-error', 'the list is empty by mistake'],
   ['opens /console-error, then a fine page', '/console-error', 'the list is empty by mistake'],
 ] as const) {
   test(`T2-AC3: a test that ${title} fails, and names the page and ${names}`, () => {
@@ -77,8 +83,8 @@ test('T2-AC3: a failure of the test itself does not hide what the page did wrong
 for (const [title, why] of [
   ['opens /fine', 'nothing is wrong with it'],
   ['opens /console-warning', 'a warning is not an error'],
-  ['opens /not-found', 'the 404 is the page itself'],
-  ['opens /server-error', 'the 500 is the page itself'],
+  ['opens /not-found and allows 404', 'the 404 is the page itself, and the test says so'],
+  ['opens /server-error and allows 500', 'the 500 is the page itself, and the test says so'],
   ['moves on from /slow', 'the picture was dropped by moving on'],
 ] as const) {
   test(`T2-AC3: a test that ${title} passes: ${why}`, () => {
@@ -86,10 +92,13 @@ for (const [title, why] of [
   });
 }
 
-test('T2-AC3: no spec goes round the watching by taking the test of Playwright itself', () => {
+test('T2-AC3: nothing in e2e/ goes round the watching by taking the test of Playwright itself', () => {
   const e2e = join(root, 'e2e');
-  const specs = readdirSync(e2e).filter((f) => f.endsWith('.spec.ts'));
-  expect(specs).toContain('pages.spec.ts');
-  const round = specs.filter((f) => /^import (?!type\b)[^;]*['"]@playwright\/test['"]/m.test(readFileSync(join(e2e, f), 'utf8')));
+  const files = readdirSync(e2e, { recursive: true, encoding: 'utf8' })
+    .filter((f) => f.endsWith('.ts') && !/(^|\/)(node_modules|test-results|playwright-report)\//.test(f));
+  expect(files).toEqual(expect.arrayContaining(['pages.spec.ts', join('support', 'probes', 'watch.probe.ts')]));
+  // The configs need its defineConfig, and support/test.ts is what adds the watching. Types alone run nothing.
+  const round = files.filter((f) => !f.endsWith('.config.ts') && f !== join('support', 'test.ts'))
+    .filter((f) => /^(import|export)\s(?!type\b)[^;]*['"]@?playwright\/test['"]/m.test(readFileSync(join(e2e, f), 'utf8')));
   expect(round).toEqual([]);
 });

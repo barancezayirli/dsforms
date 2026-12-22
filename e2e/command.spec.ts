@@ -133,6 +133,20 @@ test('T2-AC1: stopped with Ctrl-C it fails, and leaves no program and no folder 
   expectNothingLeft(e2e.record());
 });
 
+test('T2-AC1: a spec that asks to run alone fails the command, on any computer', async ({ scratch }) => {
+  checkout(scratch);
+  // Written here, so that no file of the project ever holds one.
+  writeFileSync(
+    join(scratch, 'e2e/support/probes/alone.probe.ts'),
+    `import { test } from '../test.ts';\ntest.${'only'}('alone', () => {});\ntest('left out', () => { throw new Error('never seen'); });\n`,
+  );
+  // GitHub sets CI, a person's computer doesn't.
+  const { code, output } = await makeE2e(scratch, 'alone', { CI: '' }).ended;
+  expect(output).not.toContain('1 passed');
+  expect(output).toContain('alone.probe.ts');
+  expect(code).not.toBe(0);
+});
+
 test('T2-AC1: every make target is phony, so a file or folder with its name never makes it pass without running', () => {
   const makefile = readFileSync(join(root, 'Makefile'), 'utf8');
   const targets = [...makefile.matchAll(/^([a-z][\w-]*):(?!=)/gm)].map((m) => m[1]);
@@ -165,7 +179,11 @@ test.describe('T2-AC1: the short run', () => {
     'e2e/playwright.config.ts',
     'e2e/probes.config.ts',
     'e2e/package-lock.json',
+    'Makefile',
+    '.github/workflows/test.yml',
     'templates/base.html',
+    'internal/store/store.go',
+    'internal/screen/screen.go',
   ]) {
     test(`runs every browser test when only ${shared} changed`, async ({ scratch }) => {
       const { code, specs, output } = await specsAfter(scratch, [shared]);

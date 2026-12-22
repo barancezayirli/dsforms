@@ -13,6 +13,14 @@ export interface Apps {
   seeded: Seeded;
 }
 
+export interface Allows {
+  /**
+   * Says that a page this test opens answers with this status, 400 or more. Without it such an answer fails the test,
+   * also after a click or a form post. It covers the page's own answer alone, never a file on it, and this test alone.
+   */
+  allowStatus(status: number): void;
+}
+
 async function run(use: (app: App) => Promise<void>): Promise<void> {
   const binary = process.env.E2E_BINARY;
   if (!binary) throw new Error('no built program: playwright.config.ts builds it before the run (support/build.ts)');
@@ -67,16 +75,17 @@ function watch(browser: Browser): { wrong: string[]; stop(): void } {
 /**
  * What every spec imports instead of Playwright's own `test`. Any page a test opens is watched, without the test
  * asking: a script error, an error in the console or a file that fails to load fails that test, and the failure
- * names the page and the error or file. Left out: the page's own answer when it is an error page, and a request
- * dropped by moving on.
+ * names the page and the error or file. Left out: a request dropped by moving on, and an error page's own
+ * answer when the test names its status with `allowStatus`.
  *
  * `page.goto('/admin')` goes to `app`.
  */
-export const test = base.extend<{ watched: void }, Apps>({
+export const test = base.extend<{ watched: void } & Allows, Apps>({
   app: [async ({}, use) => run(use), { scope: 'worker' }],
   emptyApp: [async ({}, use) => run(use), { scope: 'worker' }],
   seeded: [async ({ app }, use) => use(await seed(app)), { scope: 'worker' }],
   baseURL: async ({ app }, use) => use(app.url),
+  allowStatus: async ({}, use) => use(() => { throw new Error('todo: allowStatus'); }),
   watched: [async ({ browser }, use) => {
     const seen = watch(browser);
     await use();

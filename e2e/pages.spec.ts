@@ -3,11 +3,12 @@ import { readFileSync } from 'node:fs';
 import { pages, type PageEntry } from './support/pages.ts';
 import type { Seeded } from './support/seed.ts';
 import { signIn } from './support/signin.ts';
-import { expect, test } from './support/test.ts';
+import { expect, test, type Allows } from './support/test.ts';
 import type { Page } from '@playwright/test';
 
 // No test here asks for an error check: `test` watches every page by itself (watch.spec.ts proves that).
-async function open(page: Page, entry: PageEntry, d?: Seeded): Promise<void> {
+async function open(page: Page, allowStatus: Allows['allowStatus'], entry: PageEntry, d?: Seeded): Promise<void> {
+  if (entry.status >= 400) allowStatus(entry.status);
   if (entry.signedIn) await signIn(page);
   const path = typeof entry.path === 'string' ? entry.path : entry.path(d!);
   const answer = await page.goto(path);
@@ -24,13 +25,13 @@ async function open(page: Page, entry: PageEntry, d?: Seeded): Promise<void> {
 test.describe('T2-AC3: every page of a new install opens with no error and no missing file', () => {
   test.use({ baseURL: async ({ emptyApp }, use) => use(emptyApp.url) });
   for (const entry of pages.filter((p) => p.data === 'empty')) {
-    test(entry.name, async ({ page }) => open(page, entry));
+    test(entry.name, async ({ page, allowStatus }) => open(page, allowStatus, entry));
   }
 });
 
 test.describe('T2-AC3: every page of an app in use opens with no error and no missing file', () => {
   for (const entry of pages.filter((p) => p.data === 'seeded')) {
-    test(entry.name, async ({ page, seeded }) => open(page, entry, seeded));
+    test(entry.name, async ({ page, allowStatus, seeded }) => open(page, allowStatus, entry, seeded));
   }
 });
 
