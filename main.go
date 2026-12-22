@@ -224,7 +224,8 @@ type healthCheck func(context.Context) error
 // readsItsOwnBody names the addresses that set their own limit on what is sent
 // and read it themselves.
 func readsItsOwnBody(path string) bool {
-	return path == "/admin/backups/import" || path == "/mcp"
+	return path == "/admin/backups/import" || path == "/mcp" ||
+		strings.HasPrefix(path, "/f/") || strings.HasPrefix(path, "/w/")
 }
 
 // newRouter builds the middleware stack, /healthz and the error pages.
@@ -290,7 +291,8 @@ func newRouter(healthy healthCheck, templates map[string]*template.Template, bef
 	// MaxBytesReader does not unwrap. Anything with its own limit has to be
 	// named here instead.
 	//
-	// Backup import sets its own 100MB limit inside the handler. /mcp sets its
+	// A form and a waitlist allow more for a post with files than for one of
+	// text. Backup import sets its own 100MB limit inside the handler. /mcp sets its
 	// own on the SDK handler in internal/mcpserver — listed here so the limit
 	// has exactly one owner rather than two that disagree, with the smaller
 	// silently winning and the larger one reading as a setting that does

@@ -23,6 +23,12 @@ Any extra fields you include (`name`, say) are stored alongside the entry. The
 `_honeypot` and `_redirect` hidden fields work the same as on a form — see the
 [README](../README.md#html-form-options).
 
+A sign-up may also be sent as `multipart/form-data`. Its text fields are read. A
+file is not kept: the entry shows its name with "(file not kept)". The text of a
+post may be 64 KB at most, file names included, and a post with its files 10 MB.
+A script on another website sends it with `fetch` and `mode: "no-cors"`, and
+can't read the answer, so it can't tell whether the sign-up was taken.
+
 ## What comes back
 
 **Plain form post** redirects to your redirect URL with `?position=N` appended,

@@ -226,8 +226,12 @@ func deadReason(r Rule) string {
 
 // Input is everything the decision needs.
 type Input struct {
-	FormID    string
-	Fields    map[string]string
+	FormID string
+	Fields map[string]string
+	// Files marks the fields whose value is the name of a chosen file. It is
+	// judged as typed text is, but for the letters that are no word: a camera's
+	// names are none.
+	Files     map[string]bool
 	IP        string
 	Rules     []Rule
 	Threshold int
@@ -287,8 +291,15 @@ func New(maxTrackedIPs int) *Screener {
 // definition of a sender — that ownership is the thing this package exists to
 // hold. Absent is fine (not every form has an email field); ambiguous is not,
 // because two fields claiming to be the sender means the submitter chooses which
-// value is read.
-func (s *Screener) SenderOK(fields map[string]string) bool {
+// value is read. A file is no address, whatever it is called.
+func (s *Screener) SenderOK(fields map[string]string, files map[string]bool) bool {
+	named := make(map[string]string, len(files))
+	for name := range files {
+		named[name] = ""
+	}
+	if _, state := addr.SenderAddress(named); state != addr.SenderNone {
+		return false
+	}
 	return addr.SenderValid(fields)
 }
 
@@ -361,7 +372,7 @@ func decide(in Input, repeated bool) Verdict {
 		}
 
 	default:
-		sc, signals := score.DetailWith(in.Fields, rules.Keywords(in.Rules))
+		sc, signals := score.DetailFields(in.Fields, in.Files, rules.Keywords(in.Rules))
 		if repeated {
 			// Repeat-IP is stateful and lives outside the scorer, so it is
 			// stamped here. Weighted at the threshold so it holds on its own —
