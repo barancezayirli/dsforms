@@ -90,6 +90,10 @@ test.describe('the pages without a menu, in both themes', () => {
       await expect(page.getByText('not sent')).toBeVisible();
       expect(new URL(page.url()).pathname).toBe('/f/gone');
     }, 404],
+    ['the address of a form, opened', 'GRD-D20', async (page) => {
+      await page.goto('/f/gone');
+      await expect(page.getByRole('heading', { level: 1, name: 'This address only takes forms' })).toBeVisible();
+    }, 405],
   ];
   for (const [name, item, goto, status] of bare) {
     test(`${item}: ${name}: can be read, and fits`, async ({ page, allowStatus }) => {

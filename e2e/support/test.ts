@@ -24,7 +24,7 @@ export interface Allows {
   /**
    * Says that a page this test opens answers with this status, 400 or more. Without it such an answer fails the test,
    * also after a click or a form post. It covers the page's own answer, and that of a piece of a page which app.js asks
-   * for (X-Fragment), never a file on it, and this test alone.
+   * for (X-Fragment) or of a page in a frame on it, never a file on it, and this test alone.
    */
   allowStatus(status: number): void;
 }
@@ -105,7 +105,7 @@ function watch(browser: Browser): Watching {
       const request = res.request();
       if (res.status() < 400) return;
       if (isPageItself(request) || request.headers()['x-fragment']) note(`${request.url()}: the page itself answered ${res.status()}`, res.status());
-      else note(`${where(pageOf(request))}: ${request.url()} failed to load: status ${res.status()}`);
+      else note(`${where(pageOf(request))}: ${request.url()} failed to load: status ${res.status()}`, request.isNavigationRequest() ? res.status() : undefined);
     });
     context.on('requestfailed', (request) => {
       const why = request.failure()?.errorText;

@@ -18,7 +18,7 @@ func TestASignUpThatCannotBeReadIsNotTheVisitorsMistake(t *testing.T) { // T14-4
 		"with no fields":     {urlencoded, ""},
 	} {
 		a := newVisitor(t, r).sends(list.path, chrome, sent.kind, sent.body)
-		ownPage(t, what, a, http.StatusBadRequest, notSent(list.noun), "Nothing in this form could be read", "owner of the website")
+		ownPage(t, what, a, http.StatusBadRequest, notSent(list.noun), `(?i)\bnothing could be read\b`, `was not sent\. Please tell the owner of the website\.$`)
 		if strings.Contains(a.words, "fill in") {
 			t.Errorf("%s: the page asks the visitor to fill in: %q", what, a.words)
 		}

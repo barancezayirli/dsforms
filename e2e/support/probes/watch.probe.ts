@@ -75,7 +75,7 @@ test('opens /no-font', async ({ page }) => {
   await page.evaluate(() => document.fonts.ready.then(() => undefined));
 });
 
-for (const [path, status] of [['/not-found', 404], ['/server-error', 500], ['/not-found-no-style', 404]] as const) {
+for (const [path, status] of [['/not-found', 404], ['/server-error', 500], ['/not-found-no-style', 404], ['/no-frame', 404]] as const) {
   test(`opens ${path} and allows ${status}`, async ({ page, allowStatus }) => {
     allowStatus(status);
     await page.goto(path);

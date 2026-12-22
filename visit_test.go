@@ -742,6 +742,10 @@ func TestEveryPageThatBreaksSaysSomethingWentWrong(t *testing.T) {
 			t.Errorf("GRD-AC25 %s: give this test the address that shows it", p.File)
 		}
 		for _, one := range asks[p.File] {
+			may, listed := inAFrame[p.File]
+			if !listed {
+				t.Errorf("T14-6 %s: say in inAFrame whether a website may show it in a frame", p.File)
+			}
 			whole := maps.Clone(templates)
 			templates[p.File] = broken(p.File)
 			// What is left when the page for it breaks too is a few words.
@@ -760,15 +764,19 @@ func TestEveryPageThatBreaksSaysSomethingWentWrong(t *testing.T) {
 			if one.form != nil {
 				method, body = "POST", one.form.Encode()
 			}
-			req := httptest.NewRequest(method, site+one.path, strings.NewReader(body))
-			req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-			if one.piece {
-				req.Header.Set("X-Fragment", "1")
+			ask := func() answer {
+				req := httptest.NewRequest(method, site+one.path, strings.NewReader(body))
+				req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+				if one.piece {
+					req.Header.Set("X-Fragment", "1")
+				}
+				return v.send(req)
 			}
-			a := v.send(req)
+			a := ask()
 			maps.Copy(templates, whole)
 
 			where := fmt.Sprintf("GRD-AC25 %s broken, %s %s (a piece: %v)", p.File, method, one.path, one.piece)
+			framed(t, where, a, p.File == "form_gone.html") // the page for what went wrong is ours
 			if a.status != status {
 				t.Errorf("%s: status %d, want %d", where, a.status, status)
 			}
@@ -782,6 +790,9 @@ func TestEveryPageThatBreaksSaysSomethingWentWrong(t *testing.T) {
 			}
 			if !strings.Contains(logged.String(), "ZzReason") {
 				t.Errorf("%s: the log does not say why: %q", where, logged.String())
+			}
+			if p.File != "500.html" { // nothing shows that one when nothing is broken
+				framed(t, fmt.Sprintf("%s, %s %s", p.File, method, one.path), ask(), may)
 			}
 		}
 	}
