@@ -1,7 +1,8 @@
 # T14 · build stage
 
 Commits: the build, with its screens in `planning/qa/phase-1/T14/` (10 states, 1280 and 390, light and dark).
-Passes: `go test ./...`, `make e2e` (419). The gate: see the report.
+Passes: `go test ./...`, `make e2e` (419). The gate stops at 5/6 on slow_limit, no test failed (load 80-150);
+`TestAnActionHitsTheOpenMessageAndTheListStaysOnItsPage/Delete` takes 5.9s alone.
 
 ## What the next agent needs
 - One place for what a visitor is told: internal/handler/submit_refused.go (`turnedAway`, `VisitorPages.refuse`).
