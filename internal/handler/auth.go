@@ -21,7 +21,7 @@ import (
 // nobody asked for.
 type AuthStore interface {
 	CheckPassword(username, password string) (store.User, error)
-	CreateSession(userID string, expiry time.Duration) (string, error)
+	CreateSession(u store.User, expiry time.Duration) (string, error)
 	DeleteSession(token string) error
 }
 
@@ -39,14 +39,21 @@ type AuthHandler struct {
 // cached for a year and go stale on the next upgrade.
 type LoginData struct {
 	LoginError bool
+	// Failed means the sign-in could not be finished, whatever was typed.
+	Failed bool
 	// Locked means too many wrong tries came from this address.
 	Locked bool
 	// LogoutIncomplete means the last logout could not delete the session
 	// server-side, so the token it issued is still accepted until it expires.
 	LogoutIncomplete bool
-	AssetVer         string
-	Version          string
-	Host             string
+	// PasswordChanged means the password page sent the person here to sign in
+	// with the new password.
+	PasswordChanged bool
+	// Username is the name still typed in.
+	Username string
+	AssetVer string
+	Version  string
+	Host     string
 	// Next is where to go after signing in, already checked to be a path on
 	// this server. Empty means the default landing page.
 	Next string
@@ -121,7 +128,7 @@ func (h *AuthHandler) LoginSubmit(w http.ResponseWriter, r *http.Request) {
 	}
 
 	h.LoginGuard.RecordSuccess(ip)
-	token, err := h.Store.CreateSession(user.ID, 30*24*time.Hour)
+	token, err := h.Store.CreateSession(user, 30*24*time.Hour)
 	if err != nil {
 		log.Printf("login: failed to create session: %v", err)
 		http.Redirect(w, r, failed, http.StatusFound)

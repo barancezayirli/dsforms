@@ -109,7 +109,7 @@ func TestRequireAuthValidSession(t *testing.T) {
 	t.Parallel()
 	s, _ := store.New(":memory:")
 	admin, _ := s.GetUserByUsername("admin")
-	token, _ := s.CreateSession(admin.ID, 30*24*time.Hour)
+	token, _ := s.CreateSession(admin, 30*24*time.Hour)
 
 	handler := RequireAuth(s)(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		u, ok := UserFromContext(r.Context())
@@ -171,7 +171,7 @@ func TestRequireAuthExpiredSession(t *testing.T) {
 	t.Parallel()
 	s, _ := store.New(":memory:")
 	admin, _ := s.GetUserByUsername("admin")
-	token, _ := s.CreateSession(admin.ID, -1*time.Hour) // already expired
+	token, _ := s.CreateSession(admin, -1*time.Hour) // already expired
 	handler := RequireAuth(s)(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusOK)
 	}))
@@ -188,7 +188,7 @@ func TestRequireAuthDeletedSession(t *testing.T) {
 	t.Parallel()
 	s, _ := store.New(":memory:")
 	admin, _ := s.GetUserByUsername("admin")
-	token, _ := s.CreateSession(admin.ID, 30*24*time.Hour)
+	token, _ := s.CreateSession(admin, 30*24*time.Hour)
 	s.DeleteSession(token) // simulate logout
 	handler := RequireAuth(s)(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusOK)

@@ -147,7 +147,7 @@ func (e oauthEnv) cookie(t *testing.T, username string) *http.Cookie {
 		}
 		u, _ = e.s.GetUserByUsername(username)
 	}
-	tok, err := e.s.CreateSession(u.ID, time.Hour)
+	tok, err := e.s.CreateSession(u, time.Hour)
 	if err != nil {
 		t.Fatal(err)
 	}

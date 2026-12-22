@@ -30,9 +30,9 @@ func newSecret(prefix string) (string, error) {
 }
 
 // CreateSession creates a new session for the given user and returns the raw token.
-func (s *Store) CreateSession(userID string, expiry time.Duration) (string, error) {
-	if userID == "" {
-		return "", fmt.Errorf("create session: userID must not be empty")
+func (s *Store) CreateSession(u User, expiry time.Duration) (string, error) {
+	if u.ID == "" {
+		return "", fmt.Errorf("create session: the user must have an id")
 	}
 	token, err := newSecret("")
 	if err != nil {
@@ -46,7 +46,7 @@ func (s *Store) CreateSession(userID string, expiry time.Duration) (string, erro
 	expiresAt := sqliteTimestamp(time.Now().Add(expiry))
 	_, err = s.conn().Exec(
 		"INSERT INTO sessions (token_hash, user_id, expires_at) VALUES (?, ?, ?)",
-		tokenHash, userID, expiresAt,
+		tokenHash, u.ID, expiresAt,
 	)
 	if err != nil {
 		return "", fmt.Errorf("create session: %w", err)

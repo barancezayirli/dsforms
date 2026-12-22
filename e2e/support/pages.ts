@@ -25,6 +25,7 @@ export const pages: PageEntry[] = [
   { name: 'sign in', route: '/admin/login', path: '/admin/login', ...visitor },
   { name: 'sign in, refused', route: '/admin/login', path: '/admin/login?error=1', ...visitor },
   { name: 'sign in, after a sign-out that did not finish', route: '/admin/login', path: '/admin/login?logout=incomplete', ...visitor },
+  { name: 'sign in, after a password change', route: '/admin/login', path: '/admin/login?password=changed', ...visitor },
   { name: 'thank you', route: '/success', path: '/success', ...visitor },
   { name: 'not found', route: '404', path: '/no-such-page', ...on('empty', false, 404) },
 

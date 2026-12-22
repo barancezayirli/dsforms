@@ -177,7 +177,7 @@ func TestOAuthInteropWithTheSDKClient(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	session, err := s.CreateSession(admin.ID, time.Hour)
+	session, err := s.CreateSession(admin, time.Hour)
 	if err != nil {
 		t.Fatal(err)
 	}

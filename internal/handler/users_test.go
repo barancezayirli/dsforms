@@ -93,7 +93,7 @@ func setupUsersWith(t *testing.T, seen func(*store.Store) UsersStore) (*store.St
 func doUserRequest(t *testing.T, s *store.Store, r *chi.Mux, method, path, body string) *httptest.ResponseRecorder {
 	t.Helper()
 	admin, _ := s.GetUserByUsername("admin")
-	token, _ := s.CreateSession(admin.ID, 30*24*time.Hour)
+	token, _ := s.CreateSession(admin, 30*24*time.Hour)
 	cookie := auth.CreateSessionCookie(token, "https://example.com")
 	var req *http.Request
 	if body != "" {
@@ -339,7 +339,7 @@ func TestUpdatePasswordInvalidatesSessions(t *testing.T) {
 	s, r := setupUsers(t)
 	admin, _ := s.GetUserByUsername("admin")
 	// Create a session (simulating another device)
-	otherToken, _ := s.CreateSession(admin.ID, 30*24*time.Hour)
+	otherToken, _ := s.CreateSession(admin, 30*24*time.Hour)
 	// Change password
 	form := url.Values{"current_password": {"admin"}, "new_password": {"newpassphrase"}, "confirm_password": {"newpassphrase"}}
 	doUserRequest(t, s, r, "POST", "/admin/account/password", form.Encode())
@@ -408,32 +408,77 @@ func TestAPasswordPageThatCannotEndTheSessionsKeepsTheOldPassword(t *testing.T) 
 	}
 }
 
-// TestAChangedPasswordWithNoNewSessionLeadsToSigningIn is F1-R2: the password
-// is stored and only this browser's new session is not, so the person is told
-// that it changed and signs in with it.
+// TestAChangedPasswordWithNoNewSessionLeadsToSigningIn is F1-R2 and F2-R3: the
+// password is stored and only this browser's new session is not, so the sign-in
+// page is asked to say that it changed. Nothing is left to be said again after
+// signing in. F2-R1: a password that somebody changed once more is not the one
+// this browser knows, so there is no new session for it either.
 func TestAChangedPasswordWithNoNewSessionLeadsToSigningIn(t *testing.T) {
 	t.Parallel()
-	s, r := setupUsers(t)
-	asked := loginCookie(t, s)
-	if _, err := s.DB().Exec("CREATE TRIGGER refuse BEFORE INSERT ON sessions BEGIN SELECT RAISE(ABORT, 'refused'); END"); err != nil {
-		t.Fatal(err)
+	const mine, theirs = "newpassphrase", "their new passphrase"
+	again := func(t *testing.T, s *store.Store) {
+		t.Helper()
+		admin, err := s.GetUserByUsername("admin")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := s.UpdatePassword(admin.ID, theirs); err != nil {
+			t.Fatal(err)
+		}
 	}
-	form := url.Values{"current_password": {"admin"}, "new_password": {"newpassphrase"}, "confirm_password": {"newpassphrase"}}
+	const away, back = "ALTER TABLE users RENAME TO away", "ALTER TABLE away RENAME TO users"
+	for _, tc := range []struct {
+		name    string
+		happens func(t *testing.T, s *store.Store, between *steps)
+		mends   string
+		works   string
+	}{
+		{name: "F1-R2 the session is refused", works: mine, happens: func(t *testing.T, s *store.Store, _ *steps) {
+			exec(t, s, "CREATE TRIGGER refuse BEFORE INSERT ON sessions BEGIN SELECT RAISE(ABORT, 'refused'); END")
+		}},
+		{name: "F2-R3 the database fails once the password is stored", works: mine, mends: back,
+			happens: func(t *testing.T, s *store.Store, between *steps) {
+				between.changed = func() { exec(t, s, away) }
+			}},
+		{name: "F2-R1 changed once more right after", works: theirs, happens: func(t *testing.T, s *store.Store, between *steps) {
+			between.changed = func() { again(t, s) }
+		}},
+		{name: "F2-R1 changed once more before the new session", works: theirs, happens: func(t *testing.T, s *store.Store, between *steps) {
+			between.changed = func() { between.checked = []func(){func() { again(t, s) }} }
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			between := &steps{}
+			s, r := setupUsersWith(t, func(s *store.Store) UsersStore {
+				between.Store = s
+				return between
+			})
+			asked := loginCookie(t, s)
+			tc.happens(t, s, between)
+			form := url.Values{"current_password": {"admin"}, "new_password": {mine}, "confirm_password": {mine}}
 
-	w := doAdminRequestAs(t, asked, r, "POST", "/admin/account/password", form.Encode())
+			w := doAdminRequestAs(t, asked, r, "POST", "/admin/account/password", form.Encode())
 
-	to, err := url.Parse(w.Header().Get("Location"))
-	if err != nil || w.Code != http.StatusFound || to.Path != "/admin/login" {
-		t.Errorf("F1-R2 answer = %d to %q (%v), want 302 to /admin/login", w.Code, w.Header().Get("Location"), err)
-	}
-	if _, message := flashOf(t, w); !strings.Contains(message, "password was changed") {
-		t.Errorf("F1-R2 the person is told %q, want that the password was changed", message)
-	}
-	if _, err := s.CheckPassword("admin", "newpassphrase"); err != nil {
-		t.Errorf("F1-R2 the new password does not work: %v", err)
-	}
-	if _, err := s.GetSession(asked.Value); err == nil {
-		t.Error("F1-R2 the session the browser asked with is still signed in")
+			if tc.mends != "" {
+				exec(t, s, tc.mends)
+			}
+			if to := w.Header().Get("Location"); w.Code != http.StatusFound || to != "/admin/login?password=changed" {
+				t.Errorf("answer = %d to %q, want 302 to /admin/login?password=changed", w.Code, to)
+			}
+			if signedIn(w) {
+				t.Error("the browser is given a session")
+			}
+			if _, message := flashOf(t, w); message != "" {
+				t.Errorf("%q is left to be shown after signing in", message)
+			}
+			if _, err := s.CheckPassword("admin", tc.works); err != nil {
+				t.Errorf("the password stored last does not work: %v", err)
+			}
+			if n := countSessions(t, s); n != 0 {
+				t.Errorf("%d sessions are stored, want none: the one the browser asked with ends too", n)
+			}
+		})
 	}
 }
 
@@ -500,7 +545,7 @@ func TestWarnBannerAbsentAfterUpdate(t *testing.T) {
 	doUserRequest(t, s, r, "POST", "/admin/account/password", form.Encode())
 	// Now re-login with new password and check account page
 	admin, _ := s.GetUserByUsername("admin")
-	token, _ := s.CreateSession(admin.ID, 30*24*time.Hour)
+	token, _ := s.CreateSession(admin, 30*24*time.Hour)
 	cookie := auth.CreateSessionCookie(token, "https://example.com")
 	req := httptest.NewRequest("GET", "/admin/account", nil)
 	req.AddCookie(cookie)

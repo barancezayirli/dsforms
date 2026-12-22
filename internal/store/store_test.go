@@ -208,7 +208,7 @@ func TestANewPasswordEndsEverySessionOfThatPerson(t *testing.T) {
 	}
 	admin, _ := s.GetUserByUsername("admin")
 	alice, _ := s.GetUserByUsername("alice")
-	laptop, phone, hers := newSession(t, s, admin.ID), newSession(t, s, admin.ID), newSession(t, s, alice.ID)
+	laptop, phone, hers := newSession(t, s, admin), newSession(t, s, admin), newSession(t, s, alice)
 	token, _, err := s.CreateAPIToken(admin.ID, "laptop", []string{"read"}, nil, 0)
 	if err != nil {
 		t.Fatal(err)
@@ -257,7 +257,7 @@ func TestAPasswordThatCannotBeStoredChangesNothing(t *testing.T) {
 			t.Parallel()
 			s := mustNew(t)
 			admin, _ := s.GetUserByUsername("admin")
-			session := newSession(t, s, admin.ID)
+			session := newSession(t, s, admin)
 			if tc.refuse != "" {
 				if _, err := s.DB().Exec(tc.refuse); err != nil {
 					t.Fatal(err)
@@ -289,9 +289,9 @@ func TestAPasswordThatCannotBeStoredChangesNothing(t *testing.T) {
 	}
 }
 
-func newSession(t *testing.T, s *Store, userID string) string {
+func newSession(t *testing.T, s *Store, u User) string {
 	t.Helper()
-	token, err := s.CreateSession(userID, time.Hour)
+	token, err := s.CreateSession(u, time.Hour)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -872,7 +872,7 @@ func TestCreateSession(t *testing.T) {
 	t.Parallel()
 	s := mustNew(t)
 	admin, _ := s.GetUserByUsername("admin")
-	token, err := s.CreateSession(admin.ID, 30*24*time.Hour)
+	token, err := s.CreateSession(admin, 30*24*time.Hour)
 	if err != nil {
 		t.Fatalf("error = %v", err)
 	}
@@ -885,7 +885,7 @@ func TestGetSessionValid(t *testing.T) {
 	t.Parallel()
 	s := mustNew(t)
 	admin, _ := s.GetUserByUsername("admin")
-	token, _ := s.CreateSession(admin.ID, 30*24*time.Hour)
+	token, _ := s.CreateSession(admin, 30*24*time.Hour)
 	userID, err := s.GetSession(token)
 	if err != nil {
 		t.Fatalf("error = %v", err)
@@ -899,7 +899,7 @@ func TestGetSessionExpired(t *testing.T) {
 	t.Parallel()
 	s := mustNew(t)
 	admin, _ := s.GetUserByUsername("admin")
-	token, _ := s.CreateSession(admin.ID, -1*time.Hour)
+	token, _ := s.CreateSession(admin, -1*time.Hour)
 	_, err := s.GetSession(token)
 	if err == nil {
 		t.Fatal("expected error for expired session")
@@ -919,7 +919,7 @@ func TestDeleteSession(t *testing.T) {
 	t.Parallel()
 	s := mustNew(t)
 	admin, _ := s.GetUserByUsername("admin")
-	token, _ := s.CreateSession(admin.ID, 30*24*time.Hour)
+	token, _ := s.CreateSession(admin, 30*24*time.Hour)
 	if err := s.DeleteSession(token); err != nil {
 		t.Fatalf("error = %v", err)
 	}
@@ -933,8 +933,8 @@ func TestCleanExpiredSessions(t *testing.T) {
 	t.Parallel()
 	s := mustNew(t)
 	admin, _ := s.GetUserByUsername("admin")
-	s.CreateSession(admin.ID, -1*time.Hour) // expired
-	validToken, _ := s.CreateSession(admin.ID, 30*24*time.Hour)
+	s.CreateSession(admin, -1*time.Hour) // expired
+	validToken, _ := s.CreateSession(admin, 30*24*time.Hour)
 	if err := s.CleanExpiredSessions(); err != nil {
 		t.Fatalf("error = %v", err)
 	}
@@ -946,7 +946,7 @@ func TestCleanExpiredSessions(t *testing.T) {
 func TestCreateSessionEmptyUserID(t *testing.T) {
 	t.Parallel()
 	s := mustNew(t)
-	_, err := s.CreateSession("", 30*24*time.Hour)
+	_, err := s.CreateSession(User{}, 30*24*time.Hour)
 	if err == nil {
 		t.Fatal("expected error for empty userID")
 	}
@@ -1461,7 +1461,7 @@ func TestCreateSessionStoresQueryableExpiry(t *testing.T) {
 	if err != nil {
 		t.Fatalf("GetUserByUsername: %v", err)
 	}
-	token, err := s.CreateSession(user.ID, 2*time.Hour)
+	token, err := s.CreateSession(user, 2*time.Hour)
 	if err != nil {
 		t.Fatalf("CreateSession: %v", err)
 	}

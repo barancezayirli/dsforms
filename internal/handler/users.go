@@ -21,7 +21,7 @@ import (
 // really do share those two operations.
 type UsersStore interface {
 	CheckPassword(username, password string) (store.User, error)
-	CreateSession(userID string, expiry time.Duration) (string, error)
+	CreateSession(u store.User, expiry time.Duration) (string, error)
 	CreateUser(username, password string) error
 	DeleteUser(id string) error
 	GetUserByID(id string) (store.User, error)
@@ -230,7 +230,7 @@ func (h *UsersHandler) UpdatePassword(w http.ResponseWriter, r *http.Request) {
 
 	// UpdatePassword ended every session of this user, so this browser gets a
 	// new one.
-	newToken, err := h.Store.CreateSession(currentUser.ID, 30*24*time.Hour)
+	newToken, err := h.Store.CreateSession(currentUser, 30*24*time.Hour)
 	if err != nil {
 		// The password is stored, so this is not shown as a failed change.
 		log.Printf("create session after password change for %s error: %v", currentUser.ID, err)

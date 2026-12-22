@@ -117,7 +117,7 @@ func (v *visitor) holdFromBefore(s *store.Store) string {
 	if err != nil {
 		v.t.Fatal(err)
 	}
-	session, err := s.CreateSession(person.ID, 24*time.Hour)
+	session, err := s.CreateSession(person, 24*time.Hour)
 	if err != nil {
 		v.t.Fatal(err)
 	}
@@ -562,6 +562,31 @@ func TestSigningIn(t *testing.T) {
 				t.Errorf("GRD-AC17 after signing in the browser goes to %q, want /admin/forms", in.to)
 			}
 		})
+	}
+}
+
+// TestAPasswordChangedWithoutANewSession is F2-R3: what the password page did is
+// said on the sign-in page it leads to, once, and the new password signs in.
+func TestAPasswordChangedWithoutANewSession(t *testing.T) {
+	t.Parallel()
+	const says, changed = "Your password was changed. Sign in with the new one.", "password was changed"
+	r, s := testRouter(t)
+	v := admin(t, r)
+	if _, err := s.DB().Exec("CREATE TRIGGER refuse BEFORE INSERT ON sessions BEGIN SELECT RAISE(ABORT, 'refused'); END"); err != nil {
+		t.Fatal(err)
+	}
+	a := must(t, v.post("/admin/account/password", url.Values{
+		"current_password": {"admin"}, "new_password": {"a long password"}, "confirm_password": {"a long password"}}), 302)
+	page := must(t, v.get(a.to), 200)
+	if !strings.Contains(page.words, says) {
+		t.Errorf("F2-R3 %s does not say %q: %.300s", a.to, says, page.words)
+	}
+	if _, err := s.DB().Exec("DROP TRIGGER refuse"); err != nil {
+		t.Fatal(err)
+	}
+	in := must(t, v.signIn(page, "admin", "a long password"), 302)
+	if first := must(t, v.get(in.to), 200); strings.Contains(first.words, changed) {
+		t.Errorf("F2-R3 %s, after signing in, still says that the password was changed", in.to)
 	}
 }
 
