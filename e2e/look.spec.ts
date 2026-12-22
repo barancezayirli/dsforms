@@ -81,6 +81,20 @@ test.describe('the pages without a menu, in both themes', () => {
     }, 429],
     ['thank you', 'GRD-AC29', (page) => page.goto('/success')],
     ['not found', 'GRD-AC25', (page) => page.goto('/no-such-page'), 404],
+    ['a form that is gone', 'GRD-AC41', async (page) => {
+      await page.goto('/success');
+      await page.evaluate(() => {
+        document.body.innerHTML = '<form method="post" action="/f/gone"><input name="message" value="Hello"></form>';
+        document.forms[0]!.submit();
+      });
+      await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
+      await expect(page.getByText('not sent')).toBeVisible();
+      expect(new URL(page.url()).pathname).toBe('/f/gone');
+    }, 404],
+    ['the address of a form, opened', 'GRD-D20', async (page) => {
+      await page.goto('/f/gone');
+      await expect(page.getByRole('heading', { level: 1, name: 'This address only takes forms' })).toBeVisible();
+    }, 405],
   ];
   for (const [name, item, goto, status] of bare) {
     test(`${item}: ${name}: can be read, and fits`, async ({ page, allowStatus }) => {

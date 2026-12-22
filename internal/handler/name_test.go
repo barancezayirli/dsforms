@@ -34,6 +34,7 @@ func standalonePageData() map[string][]any {
 			consentData{Version: "v1", AssetVer: "a", Fatal: "bad"},
 		},
 		"404.html": {nil}, "500.html": {nil}, "success.html": {nil},
+		"form_gone.html": {map[string]any{"AssetVer": "a", "Title": "This form is no longer here", "Text": "Your message was not sent."}},
 	}
 }
 
@@ -83,9 +84,9 @@ func TestNoPageShowsTheOldName(t *testing.T) {
 			for _, problem := range oldname.Unkept("templates/base.html", page) {
 				t.Errorf("GRD-AC1 %s, shown: %s", name, problem)
 			}
-			// A visitor's thank-you page does not name the product (GRD-AC29, GRD-D9;
-			// TestTheThankYouPageIsTheVisitorsOwn).
-			if name == "success.html" {
+			// A visitor's pages do not name the product (GRD-AC29, GRD-D9, GRD-R17;
+			// TestTheThankYouPageIsTheVisitorsOwn, visitor_pages_test.go).
+			if name == "success.html" || name == "form_gone.html" {
 				continue
 			}
 			if title := pageTitle.FindStringSubmatch(page); title == nil || !strings.HasSuffix(title[1], "Formward") {

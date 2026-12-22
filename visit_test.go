@@ -717,6 +717,7 @@ func TestEveryPageThatBreaksSaysSomethingWentWrong(t *testing.T) {
 		"login.html":             {page("/admin/login")},
 		"oauth_consent.html":     {page(askForAccess(t, v)), page("/oauth/authorize?client_id=unknown")},
 		"success.html":           {page("/success")},
+		"form_gone.html":         {sent("/f/gone", url.Values{"message": {"hello"}}), sent("/w/gone", url.Values{"email": {"ada@example.com"}})},
 		"404.html":               {page("/no-such-page")},
 		"500.html":               {page("/admin")}, // with home.html broken too
 	}
@@ -735,6 +736,10 @@ func TestEveryPageThatBreaksSaysSomethingWentWrong(t *testing.T) {
 			t.Errorf("GRD-AC25 %s: give this test the address that shows it", p.File)
 		}
 		for _, one := range asks[p.File] {
+			may, listed := inAFrame[p.File]
+			if !listed {
+				t.Errorf("T14-6 %s: say in inAFrame whether a website may show it in a frame", p.File)
+			}
 			whole := maps.Clone(templates)
 			templates[p.File] = broken(p.File)
 			// What is left when the page for it breaks too is a few words.
@@ -742,6 +747,8 @@ func TestEveryPageThatBreaksSaysSomethingWentWrong(t *testing.T) {
 			switch p.File {
 			case "404.html":
 				status, words = http.StatusNotFound, "Page not found"
+			case "form_gone.html": // the page for it names the product
+				status, words = http.StatusNotFound, "not sent"
 			case "500.html":
 				templates["home.html"], words = broken("home.html"), "internal error"
 			}
@@ -751,15 +758,19 @@ func TestEveryPageThatBreaksSaysSomethingWentWrong(t *testing.T) {
 			if one.form != nil {
 				method, body = "POST", one.form.Encode()
 			}
-			req := httptest.NewRequest(method, site+one.path, strings.NewReader(body))
-			req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-			if one.piece {
-				req.Header.Set("X-Fragment", "1")
+			ask := func() answer {
+				req := httptest.NewRequest(method, site+one.path, strings.NewReader(body))
+				req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+				if one.piece {
+					req.Header.Set("X-Fragment", "1")
+				}
+				return v.send(req)
 			}
-			a := v.send(req)
+			a := ask()
 			maps.Copy(templates, whole)
 
 			where := fmt.Sprintf("GRD-AC25 %s broken, %s %s (a piece: %v)", p.File, method, one.path, one.piece)
+			framed(t, where, a, p.File == "form_gone.html") // the page for what went wrong is ours
 			if a.status != status {
 				t.Errorf("%s: status %d, want %d", where, a.status, status)
 			}
@@ -773,6 +784,9 @@ func TestEveryPageThatBreaksSaysSomethingWentWrong(t *testing.T) {
 			}
 			if !strings.Contains(logged.String(), "ZzReason") {
 				t.Errorf("%s: the log does not say why: %q", where, logged.String())
+			}
+			if p.File != "500.html" { // nothing shows that one when nothing is broken
+				framed(t, fmt.Sprintf("%s, %s %s", p.File, method, one.path), ask(), may)
 			}
 		}
 	}
