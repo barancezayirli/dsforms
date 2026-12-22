@@ -1,76 +1,44 @@
 {{template "base" .}}
 
 {{define "content"}}
-<div class="page-head">
-  <h4>Backups</h4>
-  <span class="muted" style="font-size:13px">Everything lives in one SQLite file.</span>
-</div>
+{{template "page-head" (dict "Title" "Backups")}}
 
-<div class="row" style="max-width:1000px">
+<div class="row row-lists">
   <div class="col-main">
     <div class="card">
-      <div class="card-head">
-        <svg class="i i-accent" style="font-size:16px"><use href="#ph-database"/></svg>
-        <span class="card-title">{{.DB.Name}}</span>
-        <span class="tag tag-sm">healthy</span>
+      <h2 class="card-title">Your data</h2>
+      <div class="field-grid">
+        <div class="field-key">File</div><div class="field-val">{{.DB.Name}}</div>
+        <div class="field-key">Size</div><div class="field-val">{{or .DB.Size "—"}}</div>
+        <div class="field-key">In it</div><div class="field-val">{{.InIt}}</div>
+        <div class="field-key">Unread</div><div class="field-val">{{.Unread}}</div>
+        <div class="field-key">Journal</div><div class="field-val">{{or .DB.Journal "—"}}</div>
       </div>
-
-      <div style="display:flex;gap:22px;margin:6px 0 4px">
-        <div>
-          <div class="number-label">size</div>
-          <div class="number-value sm">{{if .DB.Size}}{{.DB.Size}}{{else}}—{{end}}</div>
-        </div>
-        <div>
-          <div class="number-label">unread</div>
-          <div class="number-value sm">{{.Nav.Unread}}</div>
-        </div>
-        <div>
-          <div class="number-label">journal</div>
-          <div class="number-value sm">{{.DB.Journal}}</div>
-        </div>
+      <div class="cluster">
+        <a class="btn btn-primary" href="/admin/backups/export">
+          <svg class="i" aria-hidden="true"><use href="#ph-download-simple"/></svg>Download a copy
+        </a>
       </div>
-
-      <a class="btn btn-primary btn-block" href="/admin/backups/export">
-        <svg class="i" style="font-size:15px"><use href="#ph-download-simple"/></svg>Download snapshot
-      </a>
-      <p class="dim" style="font-size:11px;margin-top:8px">
-        <code>VACUUM INTO</code> a temp file, then streamed — safe while the server is running.
-        API tokens and login sessions are left out. The rest is all there — treat the
-        file like the database it is a copy of.
-      </p>
+      <p class="field-hint">Safe while people are using it. Access tokens and sign-ins are left out. Keep the file private: the messages are in it.</p>
     </div>
   </div>
 
   <div class="col-side">
-    <div class="card">
-      <div class="card-head">
-        <svg class="i i-accent" style="font-size:16px"><use href="#ph-upload-simple"/></svg>
-        <span class="card-title">Restore</span>
+    <form class="card" method="POST" action="/admin/backups/import" enctype="multipart/form-data"
+          data-confirm-title="Replace everything?"
+          data-confirm="This replaces everything here with the file. Messages that came in before the restore began are replaced too. Everyone is signed out, you too, and every access token stops working. This can't be undone.">
+      <h2 class="card-title">Restore a copy</h2>
+      {{template "notice" (dict "Kind" "warning" "Text" "This replaces everything here with the file. Everyone is signed out, you too, and every access token stops working.")}}
+      <div class="dropzone" data-dropzone data-dropzone-submit="#restore-btn">
+        <svg class="i" aria-hidden="true"><use href="#ph-cloud-arrow-up"/></svg>
+        <strong id="restore-name" dir="auto" data-dropzone-name>Drop a .db file here, or choose one</strong>
+        <span class="muted" id="restore-size" data-dropzone-size>Up to 100 MB</span>
+        <input type="file" name="file" accept=".db" required aria-labelledby="restore-name restore-size">
       </div>
-
-      <div class="notice">
-        <svg class="i"><use href="#ph-warning"/></svg>
-        <span>This replaces every form, submission and user with the uploaded
-              file's contents. It cannot be undone.
-              <strong>Every API token is revoked and everyone is signed out</strong>,
-              including you — MCP clients stop working until you mint new tokens.</span>
-      </div>
-
-      <form method="POST" action="/admin/backups/import" enctype="multipart/form-data"
-            data-confirm="Replace the entire database with the uploaded file? Every API token is revoked and everyone is signed out, including you. This cannot be undone.">
-        <div class="dropzone" data-dropzone data-dropzone-submit="#restore-btn">
-          <svg class="i"><use href="#ph-cloud-arrow-up"/></svg>
-          <span style="font-size:13px" data-dropzone-name>Drop a <code>.db</code> file, or browse</span>
-          <span class="dim" style="font-size:11px">up to 100 MB</span>
-          <input type="file" name="file" accept=".db" required style="display:none">
-        </div>
-        <!-- Disabled until a file is actually chosen: a restore is the single
-             most destructive action in the admin. -->
-        <button class="btn btn-danger btn-block" type="submit" id="restore-btn" style="margin-top:10px" disabled>
-          <svg class="i" style="font-size:15px"><use href="#ph-arrow-u-up-left"/></svg>Restore database
-        </button>
-      </form>
-    </div>
+      <button class="btn btn-danger" type="submit" id="restore-btn">
+        <svg class="i" aria-hidden="true"><use href="#ph-arrow-u-up-left"/></svg><span data-dropzone-verb="Restore this copy">Restore</span>
+      </button>
+    </form>
   </div>
 </div>
 {{end}}

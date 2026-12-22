@@ -19,8 +19,8 @@ import (
 const quarantinePage = "https://forms.example.com/admin/quarantine"
 
 // digestFixture is a digest of a real store, sent by the real mailer to a mail
-// server on this computer.
-func digestFixture(t *testing.T) (*store.Store, *postbox.Box, *Digest) {
+// server on this computer, which says what as says.
+func digestFixture(t *testing.T, as ...*postbox.Box) (*store.Store, *postbox.Box, *Digest) {
 	t.Helper()
 	s, err := store.New(":memory:")
 	if err != nil {
@@ -30,7 +30,7 @@ func digestFixture(t *testing.T) (*store.Store, *postbox.Box, *Digest) {
 	if err := s.CreateForm(store.Form{ID: "f1", Name: "Contact"}); err != nil {
 		t.Fatalf("CreateForm: %v", err)
 	}
-	box := postbox.Open(t)
+	box := postbox.Open(t, as...)
 	return s, box, &Digest{
 		Store:  s,
 		Mailer: &mail.Mailer{Host: box.Host, Port: box.Port, From: "Formward <noreply@example.com>", BaseURL: "https://forms.example.com/"},
@@ -346,8 +346,7 @@ func TestDigestDisabledWithoutRecipientOrMailer(t *testing.T) {
 // config looks exactly like a quiet week.
 func TestDigestReportsSendFailure(t *testing.T) {
 	t.Parallel()
-	s, box, d := digestFixture(t)
-	box.Answer = func(postbox.Mail) string { return "451 connection refused" }
+	s, _, d := digestFixture(t, &postbox.Box{Answer: func(postbox.Mail) string { return "451 connection refused" }})
 	hold(t, s, "h1", map[string]string{"name": "Bot"}, 6, time.Now().UTC())
 
 	sent, err := d.Run()

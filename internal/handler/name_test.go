@@ -27,7 +27,7 @@ func standalonePageData() map[string][]any {
 		"login.html": {LoginData{LoginError: true, Failed: true, LogoutIncomplete: true, PasswordChanged: true, Username: "admin", Version: "v1", AssetVer: "a",
 			Host: "forms.example.com", Next: "/admin/tokens"}},
 		"oauth_consent.html": {
-			consentData{Version: "v1", AssetVer: "a", Error: "bad", Username: "admin", ClientName: "Claude",
+			consentData{Version: "v1", AssetVer: "a", Username: "admin", ClientName: "Claude",
 				RedirectHost: "client.example.com", RedirectURI: oauthRedirect, AskedFor: "read, write",
 				accessFields: newAccessFields(accessChoice{Scopes: []string{"read"}, Forms: []string{"f1"}},
 					[]store.FormSummary{{Form: store.Form{ID: "f1", Name: "Contact"}}})},

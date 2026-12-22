@@ -325,9 +325,12 @@ func (h *QuarantineHandler) Report(w http.ResponseWriter, r *http.Request) {
 }
 
 // plural renders "1 submission" / "3 submissions".
-func plural(n int, word string) string {
+func plural(n int, word string) string { return counted(n, word, word+"s") }
+
+// counted is plural for a word whose many is another word.
+func counted(n int, one, many string) string {
 	if n == 1 {
-		return "1 " + word
+		return "1 " + one
 	}
-	return itoa(n) + " " + word + "s"
+	return itoa(n) + " " + many
 }

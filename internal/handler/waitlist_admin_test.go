@@ -137,7 +137,7 @@ func TestWaitlistCreateRequiresName(t *testing.T) {
 	if w.Code != http.StatusOK { // re-renders form with error
 		t.Errorf("status = %d, want 200 (re-render)", w.Code)
 	}
-	if !strings.Contains(w.Body.String(), "name is required") {
+	if !strings.Contains(w.Body.String(), "Type a name.") {
 		t.Error("expected validation error in body")
 	}
 }
@@ -499,7 +499,13 @@ func TestBroadcastCreateEnqueuesAndNotifies(t *testing.T) {
 	_, _, _ = s.CreateEntry(store.WaitlistEntry{ID: "e1", WaitlistID: "wl", Email: "a@x.com", RawData: `{}`})
 	_, _, _ = s.CreateEntry(store.WaitlistEntry{ID: "e2", WaitlistID: "wl", Email: "b@x.com", RawData: `{}`})
 
+	// With the number of people that the page showed, as a browser sends it.
 	form := url.Values{"subject": {"We launched"}, "body": {"Come back"}}
+	given := httptest.NewRecorder()
+	h.BroadcastPage(given, withURLParam(withUser(httptest.NewRequest("GET", "/admin/waitlists/wl/broadcast", nil)), "id", "wl"))
+	for _, m := range hiddenField.FindAllStringSubmatch(given.Body.String(), -1) {
+		form.Set(m[1], m[2])
+	}
 	req := withUser(httptest.NewRequest("POST", "/admin/waitlists/wl/broadcast", strings.NewReader(form.Encode())))
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	req = withURLParam(req, "id", "wl")
@@ -544,7 +550,12 @@ func TestBroadcastDetailShowsCounts(t *testing.T) {
 	t.Parallel()
 	s, h := setupWaitlistAdmin(t)
 	_ = s.CreateWaitlist(store.Waitlist{ID: "wl", Name: "Launch"})
-	_ = s.CreateBroadcast(store.Broadcast{ID: "b1", WaitlistID: "wl", Subject: "S", Body: "B"}, []string{"a@x.com"})
+	if _, _, err := s.CreateEntry(store.WaitlistEntry{ID: "e1", WaitlistID: "wl", Email: "a@x.com"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.BroadcastToWaitlist(store.Broadcast{ID: "b1", WaitlistID: "wl", Subject: "S", Body: "B"}, nil); err != nil {
+		t.Fatal(err)
+	}
 
 	req := withUser(httptest.NewRequest("GET", "/admin/waitlists/wl/broadcasts/b1", nil))
 	req = withURLParam(req, "id", "wl")
@@ -555,7 +566,7 @@ func TestBroadcastDetailShowsCounts(t *testing.T) {
 	if w.Code != http.StatusOK {
 		t.Fatalf("status = %d, want 200", w.Code)
 	}
-	if !strings.Contains(w.Body.String(), "Pending") {
+	if !strings.Contains(w.Body.String(), "Waiting") {
 		t.Error("body should show delivery status counts")
 	}
 }
@@ -587,7 +598,10 @@ func TestBroadcastDetailWrongWaitlistReturns404(t *testing.T) {
 		t.Fatalf("seed B: %v", err)
 	}
 	// Broadcast belongs to wlB.
-	if err := s.CreateBroadcast(store.Broadcast{ID: "bB", WaitlistID: "wlB", Subject: "S", Body: "B"}, []string{"a@x.com"}); err != nil {
+	if _, _, err := s.CreateEntry(store.WaitlistEntry{ID: "e1", WaitlistID: "wlB", Email: "a@x.com"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.BroadcastToWaitlist(store.Broadcast{ID: "bB", WaitlistID: "wlB", Subject: "S", Body: "B"}, nil); err != nil {
 		t.Fatalf("seed broadcast: %v", err)
 	}
 	// Request it under wlA's URL → must 404.
@@ -610,7 +624,7 @@ func TestWaitlistNewPage(t *testing.T) {
 	if w.Code != http.StatusOK {
 		t.Fatalf("status = %d, want 200", w.Code)
 	}
-	if !strings.Contains(w.Body.String(), "New Waitlist") {
+	if !strings.Contains(w.Body.String(), "New waitlist") {
 		t.Error("body should contain the new-waitlist form heading")
 	}
 }
@@ -627,8 +641,8 @@ func TestBroadcastPageRenders(t *testing.T) {
 	if w.Code != http.StatusOK {
 		t.Fatalf("status = %d, want 200", w.Code)
 	}
-	if !strings.Contains(w.Body.String(), "Broadcast") {
-		t.Error("body should render the broadcast compose page")
+	if !strings.Contains(w.Body.String(), "Write to everyone") {
+		t.Error("body should render the page to write to the waitlist")
 	}
 }
 
@@ -644,7 +658,7 @@ func TestWaitlistEditRequiresName(t *testing.T) {
 	if w.Code != http.StatusOK {
 		t.Errorf("status = %d, want 200 (re-render)", w.Code)
 	}
-	if !strings.Contains(w.Body.String(), "name is required") {
+	if !strings.Contains(w.Body.String(), "Type a name.") {
 		t.Error("expected validation error in body")
 	}
 	got, _ := s.GetWaitlist("wl")

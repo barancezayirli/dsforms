@@ -321,39 +321,37 @@ func TestIconSpriteCoversTemplateReferences(t *testing.T) {
 func TestStylesheetCommentsBalance(t *testing.T) {
 	t.Parallel()
 
-	css, err := staticFS.ReadFile("static/app.css")
-	if err != nil {
-		t.Fatalf("read stylesheet: %v", err)
-	}
-
-	depth := 0
-	for _, m := range regexp.MustCompile(`/\*|\*/`).FindAllStringIndex(string(css), -1) {
-		if string(css[m[0]:m[1]]) == "/*" {
-			depth++
-			continue
+	for _, name := range stylesheets(t) {
+		css, err := staticFS.ReadFile(name)
+		if err != nil {
+			t.Fatalf("read stylesheet: %v", err)
 		}
-		depth--
-		if depth < 0 {
-			ctx := string(css[max(0, m[0]-70):m[1]])
-			t.Fatalf("stray */ at byte %d closes a comment that was never opened — "+
-				"the rule after it will be silently dropped.\ncontext: %q", m[0], ctx)
+		depth := 0
+		for _, m := range regexp.MustCompile(`/\*|\*/`).FindAllStringIndex(string(css), -1) {
+			if string(css[m[0]:m[1]]) == "/*" {
+				depth++
+				continue
+			}
+			depth--
+			if depth < 0 {
+				ctx := string(css[max(0, m[0]-70):m[1]])
+				t.Fatalf("%s: stray */ at byte %d closes a comment that was never opened — "+
+					"the rule after it will be silently dropped.\ncontext: %q", name, m[0], ctx)
+			}
 		}
-	}
-	if depth != 0 {
-		t.Errorf("unterminated CSS comment: %d block(s) left open", depth)
+		if depth != 0 {
+			t.Errorf("%s: unterminated CSS comment: %d block(s) left open", name, depth)
+		}
 	}
 }
 
 // TestFontPreloadMatchesFontFace keeps the preload hint in base.html and the
-// @font-face src in app.css pointing at the same file. If they drift, the
+// @font-face src in the stylesheet pointing at the same file. If they drift, the
 // browser downloads the font twice — or preloads one it never uses.
 func TestFontPreloadMatchesFontFace(t *testing.T) {
 	t.Parallel()
 
-	css, err := staticFS.ReadFile("static/app.css")
-	if err != nil {
-		t.Fatalf("read stylesheet: %v", err)
-	}
+	css := []byte(allCSS(t))
 	base, err := templateFS.ReadFile("templates/base.html")
 	if err != nil {
 		t.Fatalf("read base template: %v", err)
@@ -361,7 +359,7 @@ func TestFontPreloadMatchesFontFace(t *testing.T) {
 
 	face := regexp.MustCompile(`@font-face\s*\{[^}]*src:\s*url\('([^']+)'\)`).FindSubmatch(css)
 	if face == nil {
-		t.Fatal("app.css declares no @font-face with a quoted src url")
+		t.Fatal("no stylesheet declares an @font-face with a quoted src url")
 	}
 	preload := regexp.MustCompile(`rel="preload"\s+href="([^"]+)"`).FindSubmatch(base)
 	if preload == nil {

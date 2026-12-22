@@ -50,9 +50,11 @@ func waitlist(t *testing.T, name string, people ...joined) (*store.Store, *postb
 	}
 }
 
-func broadcast(t *testing.T, s *store.Store, subject, body string, to ...string) {
+// broadcast makes an email to everyone on the waitlist: the last who joined is the
+// first it goes to.
+func broadcast(t *testing.T, s *store.Store, subject, body string) {
 	t.Helper()
-	if err := s.CreateBroadcast(store.Broadcast{ID: "b1", WaitlistID: "wl", Subject: subject, Body: body}, to); err != nil {
+	if _, err := s.BroadcastToWaitlist(store.Broadcast{ID: "b1", WaitlistID: "wl", Subject: subject, Body: body}, nil); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -83,7 +85,7 @@ const (
 func TestEachPersonReadsTheirOwnNameAndPlace(t *testing.T) {
 	t.Parallel()
 	s, box, w := waitlist(t, "Workshop places", joined{hannah, "Hannah"}, joined{mehmet, "Mehmet Yılmaz"})
-	broadcast(t, s, "{{name}}, places open on Monday", "Hi {{name}},\n\nyou are number {{position}}. We write to {{email}}. Places open on Monday at 9.\n\nAda, Boxworks", hannah, mehmet)
+	broadcast(t, s, "{{name}}, places open on Monday", "Hi {{name}},\n\nyou are number {{position}}. We write to {{email}}. Places open on Monday at 9.\n\nAda, Boxworks")
 	got := received(t, w, box)
 	if len(got) != 2 {
 		t.Fatalf("GRD-AC47 %d people got the email, want 2", len(got))
@@ -130,12 +132,11 @@ func TestWhatAPersonTypedIsTextInABroadcast(t *testing.T) {
 		{joined{"initials@example.com", "J.R.R. Tolkien"}, " J. R. R. Tolkien"},
 	}
 	var all []joined
-	var to []string
 	for _, p := range people {
-		all, to = append(all, p.joined), append(to, p.email)
+		all = append(all, p.joined)
 	}
 	s, box, w := waitlist(t, "Yılmaz & Söhne <b>", all...)
-	broadcast(t, s, "Hello {{name}}", "Hi {{name}}, see https://boxworks.example/places", to...)
+	broadcast(t, s, "Hello {{name}}", "Hi {{name}}, see https://boxworks.example/places")
 	got := received(t, w, box)
 	if len(got) != len(people) {
 		t.Fatalf("%d emails arrived, want %d", len(got), len(people))
@@ -166,8 +167,8 @@ func TestWhatAPersonTypedIsTextInABroadcast(t *testing.T) {
 // GRD-AC36: an install that stopped in the middle of a broadcast.
 func TestAHalfSentBroadcastGoesToTheRestAlone(t *testing.T) {
 	t.Parallel()
-	s, box, w := waitlist(t, "Workshop places", joined{hannah, "Hannah"}, joined{mehmet, "Mehmet"}, joined{"ada@example.org", "Ada"})
-	broadcast(t, s, "Places open", "Hi {{name}}", hannah, mehmet, "ada@example.org")
+	s, box, w := waitlist(t, "Workshop places", joined{"ada@example.org", "Ada"}, joined{mehmet, "Mehmet"}, joined{hannah, "Hannah"})
+	broadcast(t, s, "Places open", "Hi {{name}}")
 	first, err := s.NextPendingDeliveries(1)
 	if err != nil || len(first) != 1 || first[0].Email != hannah {
 		t.Fatalf("the first delivery is %+v (%v)", first, err)
@@ -189,7 +190,7 @@ func TestAHalfSentBroadcastGoesToTheRestAlone(t *testing.T) {
 func TestNobodyGetsABroadcastWithoutTheWaitlistsName(t *testing.T) {
 	t.Parallel()
 	s, box, w := waitlist(t, "Workshop places", joined{hannah, "Hannah"})
-	broadcast(t, s, "Places open", "Hi {{name}}", hannah)
+	broadcast(t, s, "Places open", "Hi {{name}}")
 	if _, err := s.DB().Exec("ALTER TABLE waitlists RENAME COLUMN name TO gone"); err != nil {
 		t.Fatal(err)
 	}
@@ -212,20 +213,19 @@ func TestNobodyGetsABroadcastWithoutTheWaitlistsName(t *testing.T) {
 	}
 }
 
-// GRD-R14: a person who was taken off the waitlist while the email was going out
-// is still sent it, as today, and nothing in it says so.
+// GRD-AC27, decided for T13: a person who was taken off the waitlist while the email
+// was going out gets nothing any more, and the others move up in it.
 func TestAPersonTakenOffTheListMeanwhile(t *testing.T) {
 	t.Parallel()
 	s, box, w := waitlist(t, "Workshop places", joined{hannah, "Hannah"}, joined{mehmet, "Mehmet"})
-	broadcast(t, s, "Places open", "Hi {{name}}, number {{position}}.", hannah, mehmet)
+	broadcast(t, s, "Places open", "Hi {{name}}, number {{position}}.")
 	if err := s.DeleteEntry("wl", "e0"); err != nil {
 		t.Fatal(err)
 	}
 	got := received(t, w, box)
-	if len(got) != 2 {
-		t.Fatalf("%d people got the email, want 2", len(got))
+	if len(got) != 1 {
+		t.Fatalf("%d people got the email, want 1", len(got))
 	}
-	got[hannah].Says(t, "Workshop places", "Places open", "Hi, number .") // T10-S5
 	got[mehmet].Says(t, "Hi Mehmet, number 1.")
 }
 
@@ -280,15 +280,16 @@ func TestAnUnconfirmedEmailIsNotSentAgain(t *testing.T) {
 	for _, does := range []string{"hold", "end", "endless"} {
 		t.Run(does, func(t *testing.T) {
 			t.Parallel()
-			s, box, w := waitlist(t, "Workshop places", joined{hannah, "Hannah"}, joined{mehmet, "Mehmet"}, joined{"ada@example.org", "Ada"})
-			box.Answer = func(m postbox.Mail) string {
+			s, _, w := waitlist(t, "Workshop places", joined{"ada@example.org", "Ada"}, joined{mehmet, "Mehmet"}, joined{hannah, "Hannah"})
+			box := postbox.Open(t, &postbox.Box{Answer: func(m postbox.Mail) string {
 				if m.To[0] == mehmet {
 					return does
 				}
 				return ""
-			}
-			w.Mailer.(*mail.Mailer).Limits = mail.Limits{Step: time.Hour, Confirm: 2 * time.Second}
-			broadcast(t, s, "Places open", "Hi {{name}}", hannah, mehmet, "ada@example.org")
+			}})
+			m := w.Mailer.(*mail.Mailer)
+			m.Port, m.Limits = box.Port, mail.Limits{Step: time.Hour, Confirm: 2 * time.Second}
+			broadcast(t, s, "Places open", "Hi {{name}}")
 			for range 3 {
 				oneRun(t, w)
 			}
@@ -340,7 +341,7 @@ func TestAServerThatStoppedIsTriedAgain(t *testing.T) {
 				},
 			})
 			w.Mailer = &mail.Mailer{Host: box.Host, Port: box.Port, From: "hello@boxworks.example", Limits: mail.Limits{Step: 2 * time.Second, Confirm: time.Hour}}
-			broadcast(t, s, "Places open", "Hi {{name}}", hannah)
+			broadcast(t, s, "Places open", "Hi {{name}}")
 			oneRun(t, w)
 			if got := deliveries(t, s)[0]; got.status != store.DeliveryStatusPending || got.tries != 1 || got.why == "" || strings.Contains(got.why, "may have arrived") {
 				t.Errorf("T10-N2 after the first try the delivery is %+v, want one to try again", got)
@@ -358,7 +359,7 @@ func TestAServerThatStoppedIsTriedAgain(t *testing.T) {
 func TestABroadcastWithNothingInItsSubject(t *testing.T) {
 	t.Parallel()
 	s, box, w := waitlist(t, "Workshop places", joined{hannah, "Hannah"}, joined{mehmet, ""})
-	broadcast(t, s, "{{name}}", "Hello", hannah, mehmet)
+	broadcast(t, s, "{{name}}", "Hello")
 	got := received(t, w, box)
 	if got[hannah].Subject != "Hannah" || got[mehmet].Subject != "Workshop places" {
 		t.Errorf("T10-N6 the subjects are %q and %q", got[hannah].Subject, got[mehmet].Subject)

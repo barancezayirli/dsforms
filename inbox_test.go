@@ -151,7 +151,7 @@ func theRow(t *testing.T, a answer, id string) answer {
 	return rows[id]
 }
 
-var personName = regexp.MustCompile(`(?s)<[^>]*\bclass="[^"]*\bperson-name\b[^"]*"[^>]*>(.*?)</`)
+var personName = regexp.MustCompile(`<[^>]*\bclass="[^"]*\bperson-name\b[^"]*"[^>]*>\s*(?:<[^>]*>\s*)*([^<]*)`)
 
 // sender is the name a part of a page gives to who wrote: the first it shows,
 // as the part "person" does.
@@ -229,7 +229,7 @@ func TestARowOfTheInboxSaysWhoWroteAndWhetherItIsNew(t *testing.T) { // GRD-R12,
 		if want := "Select this submission from " + tt.who; tick != want {
 			t.Errorf("GRD-R12 the tick box of %s is called %q, want %q", tt.id, tick, want)
 		}
-		if want := "Delete submission from " + tt.who; button != want {
+		if want := "Delete submission from " + tt.who; bare(button) != want {
 			t.Errorf("GRD-R12 the delete button of %s is called %q, want %q", tt.id, button, want)
 		}
 	}

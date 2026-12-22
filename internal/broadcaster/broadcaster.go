@@ -104,7 +104,7 @@ func (w *Worker) RunOnce() (int, error) {
 		}
 
 		if w.Mailer == nil {
-			if err := w.Store.MarkDeliveryFailed(d.ID, "email sending not configured", w.MaxAttempts); err != nil {
+			if err := w.Store.MarkDeliveryFailed(d.ID, store.ReasonNoMailer, w.MaxAttempts); err != nil {
 				log.Printf("broadcaster: mark failed (no mailer) %s: %v", d.ID, err)
 			}
 			continue
@@ -113,6 +113,11 @@ func (w *Worker) RunOnce() (int, error) {
 		// Each person reads their own name and place, under the waitlist's name.
 		// Without it the email is not sent.
 		to, rerr := w.Store.DeliveryRecipient(d.ID)
+		// Its person was removed from the waitlist after this batch was read, and
+		// the delivery went with them.
+		if errors.Is(rerr, store.ErrNotFound) {
+			continue
+		}
 		if rerr != nil {
 			log.Printf("broadcaster: recipient of %s: %v", d.ID, rerr)
 			if err := w.Store.MarkDeliveryFailed(d.ID, "recipient lookup failed", w.MaxAttempts); err != nil {
@@ -156,8 +161,8 @@ func (w *Worker) RunOnce() (int, error) {
 			// The error text carries the truth for whoever reads the row, and
 			// MaxAttempts caps the duplicates at a handful instead of forever.
 			log.Printf("broadcaster: delivery %s was SENT but could not be recorded: %v", d.ID, err)
-			recordErr := fmt.Sprintf("delivered, but the result could not be saved "+
-				"(%v) — this address may receive the broadcast more than once", err)
+			recordErr := fmt.Sprintf("%s (%v) — this address may receive the broadcast more than once",
+				store.ReasonSentUnsaved, err)
 			if err := w.Store.MarkDeliveryFailed(d.ID, recordErr, w.MaxAttempts); err != nil {
 				log.Printf("broadcaster: delivery %s cannot be recorded at all "+
 					"(sent=%v, failed=%v); it will be retried until the database "+
@@ -225,6 +230,14 @@ func (w *Worker) finalize() {
 	}
 }
 
+// Tries is after how many attempts a worker with this setting gives a delivery up.
+func Tries(set int) int {
+	if set <= 0 {
+		return 3
+	}
+	return set
+}
+
 // Start launches the worker goroutine. It runs until the process exits, waking
 // on Notify() or every Idle interval to check for new work. Calling Start()
 // more than once is a no-op; only one goroutine is ever launched.
@@ -233,9 +246,7 @@ func (w *Worker) Start() {
 		if w.BatchSize <= 0 {
 			w.BatchSize = 50
 		}
-		if w.MaxAttempts <= 0 {
-			w.MaxAttempts = 3
-		}
+		w.MaxAttempts = Tries(w.MaxAttempts)
 		if w.Idle <= 0 {
 			w.Idle = 5 * time.Second
 		}

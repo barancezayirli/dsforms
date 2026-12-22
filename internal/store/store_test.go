@@ -1186,10 +1186,15 @@ func TestUpdateWaitlistNotFound(t *testing.T) {
 	}
 }
 
-func seedWaitlist(t *testing.T, s *Store) {
+func seedWaitlist(t *testing.T, s *Store, people ...string) {
 	t.Helper()
 	if err := s.CreateWaitlist(Waitlist{ID: "wl", Name: "WL"}); err != nil {
 		t.Fatalf("seed waitlist: %v", err)
+	}
+	for _, email := range people {
+		if _, _, err := s.CreateEntry(WaitlistEntry{ID: "of-" + email, WaitlistID: "wl", Email: email, RawData: `{}`}); err != nil {
+			t.Fatalf("seed %s: %v", email, err)
+		}
 	}
 }
 
@@ -1257,9 +1262,9 @@ func TestListEntriesPagedWithPosition(t *testing.T) {
 	if len(entries) != 3 {
 		t.Fatalf("got %d entries, want 3", len(entries))
 	}
-	// Newest first; c@x.com is position 3.
-	if entries[0].Email != "c@x.com" || entries[0].Position != 3 {
-		t.Errorf("entries[0] = %s pos %d, want c@x.com pos 3", entries[0].Email, entries[0].Position)
+	// In the order of their position.
+	if entries[0].Email != "a@x.com" || entries[0].Position != 1 {
+		t.Errorf("entries[0] = %s pos %d, want a@x.com pos 1", entries[0].Email, entries[0].Position)
 	}
 	if entries[0].Data == nil {
 		t.Error("Data should be a non-nil map")
@@ -1325,11 +1330,11 @@ func TestListEntriesAll(t *testing.T) {
 func TestBroadcastAndDeliveries(t *testing.T) {
 	t.Parallel()
 	s := mustNew(t)
-	seedWaitlist(t, s)
+	seedWaitlist(t, s, "a@x.com", "b@x.com")
 
 	b := Broadcast{ID: "b1", WaitlistID: "wl", Subject: "Launch", Body: "We are live"}
-	if err := s.CreateBroadcast(b, []string{"a@x.com", "b@x.com"}); err != nil {
-		t.Fatalf("CreateBroadcast error = %v", err)
+	if n, err := s.BroadcastToWaitlist(b, nil); err != nil || n != 2 {
+		t.Fatalf("BroadcastToWaitlist = %d, %v, want 2 people", n, err)
 	}
 
 	got, err := s.GetBroadcast("b1")
@@ -1389,9 +1394,9 @@ func TestBroadcastAndDeliveries(t *testing.T) {
 func TestListBroadcasts(t *testing.T) {
 	t.Parallel()
 	s := mustNew(t)
-	seedWaitlist(t, s)
-	if err := s.CreateBroadcast(Broadcast{ID: "b1", WaitlistID: "wl", Subject: "S", Body: "B"}, []string{"a@x.com"}); err != nil {
-		t.Fatalf("CreateBroadcast error = %v", err)
+	seedWaitlist(t, s, "a@x.com")
+	if _, err := s.BroadcastToWaitlist(Broadcast{ID: "b1", WaitlistID: "wl", Subject: "S", Body: "B"}, nil); err != nil {
+		t.Fatalf("BroadcastToWaitlist error = %v", err)
 	}
 	list, err := s.ListBroadcasts("wl")
 	if err != nil {
@@ -1437,7 +1442,7 @@ func TestDeleteWaitlistCascades(t *testing.T) {
 	if _, _, err := s.CreateEntry(WaitlistEntry{ID: "e1", WaitlistID: "wl", Email: "a@x.com", RawData: `{}`}); err != nil {
 		t.Fatalf("seed entry: %v", err)
 	}
-	if err := s.CreateBroadcast(Broadcast{ID: "b1", WaitlistID: "wl", Subject: "S", Body: "B"}, []string{"a@x.com"}); err != nil {
+	if _, err := s.BroadcastToWaitlist(Broadcast{ID: "b1", WaitlistID: "wl", Subject: "S", Body: "B"}, nil); err != nil {
 		t.Fatalf("seed broadcast: %v", err)
 	}
 	if err := s.DeleteWaitlist("wl"); err != nil {
