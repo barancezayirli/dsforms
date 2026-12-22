@@ -361,6 +361,34 @@ const StagedUploadPattern = "formward-import-*.db"
 // process stopped during a restore may have left one for the next version.
 const earlierStagedUploadPattern = "dsforms-import-*.db"
 
+// filesNamed lists what is in dir under a name that matches one of the patterns,
+// and nothing when there is no dir. Only the names are matched: the folder is
+// named by whoever set the program up, and may hold what a pattern would read as
+// more than itself.
+func filesNamed(dir string, patterns []string) ([]string, error) {
+	entries, err := os.ReadDir(dir)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	var found []string
+	for _, entry := range entries {
+		for _, pattern := range patterns {
+			ok, err := filepath.Match(pattern, entry.Name())
+			if err != nil {
+				return nil, fmt.Errorf("pattern %q: %w", pattern, err)
+			}
+			if ok {
+				found = append(found, filepath.Join(dir, entry.Name()))
+				break
+			}
+		}
+	}
+	return found, nil
+}
+
 // SweepStagedUploads removes leftover restore uploads from dir, each with what
 // SQLite keeps beside a file while it is made ready.
 //
@@ -375,15 +403,15 @@ const earlierStagedUploadPattern = "dsforms-import-*.db"
 // Returns the number removed. A failure to remove one is not fatal — a leftover
 // file wastes space, and refusing to boot over it would be the worse trade.
 func SweepStagedUploads(dir string) (int, error) {
-	var matches []string
+	var patterns []string
 	for _, pattern := range []string{StagedUploadPattern, earlierStagedUploadPattern} {
 		for _, ending := range sqlfile.Files() {
-			found, err := filepath.Glob(filepath.Join(dir, pattern+ending))
-			if err != nil {
-				return 0, fmt.Errorf("sweep staged uploads: %w", err)
-			}
-			matches = append(matches, found...)
+			patterns = append(patterns, pattern+ending)
 		}
+	}
+	matches, err := filesNamed(dir, patterns)
+	if err != nil {
+		return 0, fmt.Errorf("sweep staged uploads: %w", err)
 	}
 	var removed int
 	for _, m := range matches {
