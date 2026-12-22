@@ -85,6 +85,15 @@ Create a form in the admin, then paste the snippet it gives you:
 
 That is the whole integration.
 
+**With files, or from a script.** A form may also be sent as
+`multipart/form-data`, as one with a file field or a script's `FormData` is. Its
+text fields are read. A file is not kept: the message shows its name with
+"(file not kept)", so that you know to ask for it. The text of a post may be
+64 KB at most, file names included, and a post with its files 10 MB.
+
+A script on another website sends it with `fetch` and `mode: "no-cors"`. The
+script can't read the answer, so it can't tell whether the message was taken.
+
 ## HTML form options
 
 Add these hidden fields to change what happens:
@@ -141,7 +150,8 @@ for 404, 429, 500 and 503, and a line of plain text for 400.
 - HMAC-SHA256 signed flash cookies; `HttpOnly`, `SameSite=Lax`, conditional `Secure`
 - Per-IP rate limiting on submissions, and a 5-attempt / 15-minute login lockout
 - `X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy` and a CSP
-- 64KB request body limit (100MB for backup import, 1MB for MCP)
+- 64KB request body limit (10MB for a form or sign-up with files, which are read
+  past and never stored; 100MB for backup import, 1MB for MCP)
 - API tokens stored as SHA-256 hashes, shown once, scoped and individually
   revocable; deleting a user revokes theirs in the same statement
 - API tokens and sessions are stripped from a snapshot on the way out *and* on
