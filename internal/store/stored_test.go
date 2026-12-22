@@ -233,6 +233,9 @@ func TestAnotherFileIsPutInWhole(t *testing.T) { // T15-AC2
 // TestAnOldFileIsBroughtUpToDateBeforeItIsUsed, and one that this can't help is refused.
 func TestAnOldFileIsBroughtUpToDateBeforeItIsUsed(t *testing.T) { // T15-AC2
 	t.Parallel()
+	if !ownprocess.Is(t) {
+		return
+	}
 	w := aWorld(t)
 	path := filepath.Join(t.TempDir(), "old.db")
 	dataFile(t, path, "old")
