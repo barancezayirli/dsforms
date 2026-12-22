@@ -6,3 +6,6 @@
 - When an agent's token was last used is recorded without holding up the answer, with at most one such write waiting for each token. A withdrawn token is refused at once, as today.
 - Opening an unread message marks it as read first, as today.
 - A restore waits 5 seconds for its turn to swap the data, as today, and then gives up with its reason and changes nothing, so that visitors don't wait behind it for longer.
+- "During a restore" begins when the restore takes its turn. What came in before that, also while the uploaded file was being checked, is replaced like all other data; the question before a restore says so (its words come with the Backups page in T13).
+- A restore never goes ahead over a write that isn't finished: it waits its 5 seconds for it, then gives up.
+- There is no restore by command, so nothing is tested for one.
