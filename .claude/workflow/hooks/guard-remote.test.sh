@@ -245,6 +245,29 @@ cat <<'X'
 EOF
 gh pr merge 4
 X")"
+judge 2 "$work" "an end mark after a line of one backslash" "$(sh_call "cat <<EOF
+a
+\\
+EOF
+gh pr merge 4
+EOF")"
+judge 2 "$work" "an end mark split over two lines" "$(sh_call "cat <<EOF
+a
+EO\\
+F
+gh pr merge 4
+EOF")"
+judge 2 "$work" "an end mark split over two lines, after a tab" "$(sh_call "cat <<-EOF
+a
+	EO\\
+F
+gh pr merge 4
+EOF")"
+judge 0 "$work" "a split end mark in a quoted heredoc is text" "$(sh_call "cat <<'EOF'
+EO\\
+F
+gh pr merge 4
+EOF")"
 for c in "source /dev/stdin <<<'gh pr merge 4'" ". /dev/stdin <<'EOF'
 gh pr merge 4
 EOF"; do
@@ -260,7 +283,11 @@ for c in "$gitenv eval 'git push origin feature/x'" "$gitenv eval git push origi
 git push origin feature/x
 EOF" "cat <<'EOF' | $gitenv bash
 git push origin feature/x
-EOF" "$gitenv source /dev/stdin <<<'git push origin feature/x'" "eval 'export GIT_DIR=/x'; git push origin feature/x"; do
+EOF" "$gitenv source /dev/stdin <<<'git push origin feature/x'" "eval 'export GIT_DIR=/x'; git push origin feature/x" \
+         "$gitenv eval \"GIT_CONFIG_COUNT=0 eval true; git push origin feature/x\"" "cat <<'EOF' |
+git push origin feature/x
+EOF
+$gitenv bash"; do
   judge 2 "$work" "$c" "$(sh_call "$c")"
 done
 for c in "$gitenv eval 'true'; git push origin feature/x" "$gitenv true; git push origin feature/x"; do

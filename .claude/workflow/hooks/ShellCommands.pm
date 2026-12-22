@@ -33,11 +33,11 @@ sub each_command {
   _run($state, $text, 0);
 }
 
-# refuse_depth: the caller's way to refuse what is nested too deep to read.
+# unreadable: the caller's way to refuse what can't be read: nested too deep, or read differently by each shell.
 # on_data: called with each heredoc body that is only data: fed to no shell, and expanding to no command.
 # Only for one that stands in the call's text as it is, not for one inside a word that is itself run.
 our $on_data;
-our $too_deep = sub { die "nested too deep to read\n" };
+our $unreadable = sub { die "can't be read\n" };
 
 sub base_name { my ($n) = @_; $n =~ s{.*/}{}; return $n }
 
@@ -53,7 +53,7 @@ sub join_dir {
 
 sub _run {
   my ($s, $text, $depth) = @_;
-  $too_deep->() if $depth > 12;
+  $unreadable->() if $depth > 12;
   _parse($s, $text, $depth);
 }
 
@@ -239,7 +239,8 @@ sub _parse {
         next unless defined $body_end; # no end: its lines are read as commands
         $i = $body_end;
         my $joined = _join_lines($body);
-        if ($line_shell || $continues) { _run_apart($s, $body, $depth + 1, $line_git) }
+        # After `|` at the line's end, what reads it is still to come, and so are its git settings.
+        if ($line_shell || $continues) { _run_apart($s, $body, $depth + 1, $line_git || $continues) }
         elsif (!$doc->{quoted} && $joined =~ /\$\(|`/) { _substitutions($s, $joined, $depth) }
         elsif ($on_data)               { $on_data->($body) }
       }
@@ -338,14 +339,19 @@ sub _join_lines {
 sub _heredoc_body {
   my ($c, $i, $doc) = @_;
   my $n = @$c;
-  my ($body, $at, $goes_on) = ('', $i + 1, 0);
+  my ($body, $at, $before) = ('', $i + 1, ''); # $before: the lines that go on in the one being read
   while ($at <= $n - 1) {
     my $to = $at;
     $to++ while $to < $n && $c->[$to] ne "\n";
     my $line = $at <= $to - 1 ? join('', @$c[$at .. $to - 1]) : '';
     (my $bare = $line) =~ s/^\t+//;
-    return ($body, $to < $n ? $to : $n - 1) if !$goes_on && ($doc->{dash} ? $bare : $line) eq $doc->{word};
-    $goes_on = !$doc->{quoted} && _join_lines("$line\n") !~ /\n\z/;
+    if ($before eq '') { return ($body, $to < $n ? $to : $n - 1) if ($doc->{dash} ? $bare : $line) eq $doc->{word} }
+    else {
+      # An end mark after a line that goes on, or split by one: bash and zsh don't agree on where such a heredoc ends.
+      (my $whole = _join_lines("$before$line")) =~ s/\t//g;
+      $unreadable->() if $bare eq $doc->{word} || $whole eq $doc->{word};
+    }
+    $before = !$doc->{quoted} && _join_lines("$line\n") !~ /\n\z/ ? "$before$line\n" : '';
     $body .= "$line\n";
     $at = $to + 1;
   }
@@ -355,7 +361,7 @@ sub _heredoc_body {
 # Judges what a text that expands would run: its $(…) and backquotes. Its quotes are plain text.
 sub _substitutions {
   my ($s, $text, $depth) = @_;
-  $too_deep->() if $depth > 12;
+  $unreadable->() if $depth > 12;
   _parse(_copy($s), $text, $depth + 1, 1) if $text =~ /\$\(|`/;
 }
 
@@ -401,7 +407,7 @@ sub _judge {
     for my $i (0 .. $#w) {
       if ($w[$i] =~ /\s/) { _run(_copy($inner), $w[$i], $depth + 1) }
       elsif (base_name($w[$i]) =~ /^(gh|git|curl|wget|eval)$/ || base_name($w[$i]) =~ $SHELLS) {
-        $too_deep->() if $depth > 12;
+        $unreadable->() if $depth > 12;
         _judge(_copy($inner), [@w[$i .. $#w]], [], $depth + 1, $before, $after);
       }
     }
@@ -418,9 +424,10 @@ sub _judge {
   elsif ($name eq 'eval') {
     _tell($s, '', [], $redirects) if @$redirects;
     # What the text itself sets stays (1); what stands in front of eval ends with it.
+    my $was = $s->{git_env};
     $s->{git_env} ||= 'eval' if $git_env;
     _run($s, join(' ', @w), $depth + 1);
-    $s->{git_env} = 0 if $s->{git_env} eq 'eval';
+    $s->{git_env} = $was if $s->{git_env} eq 'eval';
     return;
   }
   elsif ($name =~ /^(cd|pushd|popd)$/) {
@@ -435,7 +442,7 @@ sub _judge {
     $inner->{git_env} ||= $git_env;
     if ($w[$i] =~ /^-[a-z]*c$/ && ($w[$i + 1] // '') =~ /\s/) { _run($inner, $w[$i + 1], $depth + 1) }
     elsif (base_name($w[$i]) =~ /^(gh|git|eval)$/ || base_name($w[$i]) =~ $SHELLS) {
-      $too_deep->() if $depth > 12;
+      $unreadable->() if $depth > 12;
       _judge($inner, [@w[$i .. $#w]], [], $depth + 1, $before, $after);
     }
   }
