@@ -11,6 +11,7 @@ import (
 	"log"
 	"strings"
 	"sync"
+	"testing"
 	"time"
 
 	"github.com/google/uuid"
@@ -566,7 +567,7 @@ func New(path string) (*Store, error) {
 	}
 
 	if count == 0 {
-		hash, err := bcrypt.GenerateFromPassword([]byte("admin"), 12)
+		hash, err := bcrypt.GenerateFromPassword([]byte("admin"), passwordCost())
 		if err != nil {
 			return nil, fmt.Errorf("hash default password: %w", err)
 		}
@@ -744,12 +745,22 @@ const MinPasswordLength = 12
 // ErrPasswordTooShort is returned by CreateUser and UpdatePassword.
 var ErrPasswordTooShort = fmt.Errorf("password must be at least %d characters", MinPasswordLength)
 
+// passwordCost is the bcrypt strength of a stored password. The cheap one cannot
+// reach a released program: testing.Testing() is false in any binary not built by
+// `go test`. It is deliberately not a setting.
+func passwordCost() int {
+	if testing.Testing() {
+		return bcrypt.MinCost
+	}
+	return 12
+}
+
 // CreateUser creates a new user with a bcrypt-hashed password.
 func (s *Store) CreateUser(username, password string) error {
 	if len(password) < MinPasswordLength {
 		return ErrPasswordTooShort
 	}
-	hash, err := bcrypt.GenerateFromPassword([]byte(password), 12)
+	hash, err := bcrypt.GenerateFromPassword([]byte(password), passwordCost())
 	if err != nil {
 		return fmt.Errorf("create user: %w", err)
 	}
@@ -769,7 +780,7 @@ func (s *Store) UpdatePassword(userID, newPassword string) error {
 	if len(newPassword) < MinPasswordLength {
 		return ErrPasswordTooShort
 	}
-	hash, err := bcrypt.GenerateFromPassword([]byte(newPassword), 12)
+	hash, err := bcrypt.GenerateFromPassword([]byte(newPassword), passwordCost())
 	if err != nil {
 		return fmt.Errorf("update password: %w", err)
 	}

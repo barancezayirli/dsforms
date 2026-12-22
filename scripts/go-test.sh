@@ -3,8 +3,8 @@
 #   scripts/go-test.sh [-skip <pattern>] <package>…
 cd "$(dirname "$0")/.." || exit 1
 mkdir -p work/test
-# internal/handler takes longer than go test's own 10-minute limit under -race.
-go test -race -count=1 -timeout 40m -json "$@" > work/test/go.jsonl
+# -timeout is per package, so a hung test fails with its stack.
+go test -race -count=1 -timeout 5m -json "$@" > work/test/go.jsonl
 status=$?
 # A build error reaches stderr or a build-output line; a failed test's own output is printed for that test alone.
 jq -rs '
