@@ -69,8 +69,9 @@ func (d *Digest) Run() (bool, error) {
 		return false, fmt.Errorf("digest: count held: %w", err)
 	}
 
-	subject := fmt.Sprintf("Formward: %s held for review", plural(total, "submission"))
-	if err := d.Mailer.SendLetter(d.To, subject, d.letter(held, total)); err != nil {
+	l := d.letter(held, total)
+	// The subject says what the title does.
+	if err := d.Mailer.SendLetter(d.To, "Formward: "+l.Title, l); err != nil {
 		return false, fmt.Errorf("digest: send: %w", err)
 	}
 	return true, nil
@@ -94,7 +95,7 @@ func (d *Digest) letter(held []store.Submission, total int) letter.Letter {
 		Foot:   "You get this once a day, only when something was held.",
 	}
 	if total > len(held) {
-		l.After = fmt.Sprintf("And %d more", total-len(held))
+		l.MoreItems = fmt.Sprintf("And %d more", total-len(held))
 	}
 	forms := map[string]string{}
 	for _, sub := range held {

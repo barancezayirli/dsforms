@@ -32,8 +32,13 @@ func (m *Mailer) newMessage(form store.Form, sub store.Submission) (subject stri
 	fields, text := sender.Split(sub.Data)
 	nameKey, named := sender.NameField(sub.Data)
 	if named && text != "" {
-		l.Title, l.Intro = sub.Data[nameKey]+" wrote to you", "in "+form.Name
-		fields = slices.DeleteFunc(fields, func(f sender.Field) bool { return f.Key == nameKey })
+		// The name as every list has it. One that was cut stays whole among the
+		// fields.
+		who := sender.Label(sub.Data)
+		l.By, l.Title, l.Intro = who, "wrote to you", "in "+form.Name
+		if who == strings.Join(strings.Fields(sub.Data[nameKey]), " ") {
+			fields = slices.DeleteFunc(fields, func(f sender.Field) bool { return f.Key == nameKey })
+		}
 	}
 
 	// Name, email, then A to Z.
@@ -52,13 +57,12 @@ func (m *Mailer) newMessage(form store.Form, sub store.Submission) (subject stri
 		return cmp.Or(cmp.Compare(rank(a), rank(b)), cmp.Compare(strings.ToLower(a.Key), strings.ToLower(b.Key)))
 	})
 
-	var after []string
 	if more := len(fields) - fieldsShown; more > 0 {
 		s := "s"
 		if more == 1 {
 			s = ""
 		}
-		after = append(after, fmt.Sprintf("And %d more field%s. Open the message to see all of them.", more, s))
+		l.MoreFacts = fmt.Sprintf("And %d more field%s. Open the message to see all of them.", more, s)
 		fields = fields[:fieldsShown]
 	}
 	for _, f := range fields {
@@ -66,15 +70,15 @@ func (m *Mailer) newMessage(form store.Form, sub store.Submission) (subject stri
 	}
 	if start, cut := sender.Excerpt(text, textShown); cut {
 		l.Body = []letter.Span{{Text: start + "…"}}
-		after = append(after, "The message goes on. Open it to read all of it.")
+		l.MoreBody = "The message goes on. Open it to read all of it."
 	} else if text != "" {
 		l.Body = []letter.Span{{Text: start}}
 	}
 
-	received := "Received on " + sub.CreatedAt.UTC().Format("Jan 2, 2006 at 15:04 UTC")
+	l.After = "Received on " + sub.CreatedAt.UTC().Format("Jan 2, 2006 at 15:04 UTC")
 	if sub.IP != "" {
-		received += " from " + sub.IP
+		l.After += " from " + sub.IP
 	}
-	l.After = strings.Join(append(after, received+"."), "\n")
+	l.After += "."
 	return "[Formward] New submission: " + form.Name, l
 }

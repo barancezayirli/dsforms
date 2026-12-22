@@ -236,6 +236,7 @@ func EmailField(data map[string]string) (key string, ok bool) {
 // hundred characters is cut instead, at a whole character.
 func Excerpt(text string, limit int) (start string, cut bool) {
 	const longestWord = 100
+	text = strings.TrimRightFunc(text, unicode.IsSpace) // nothing to read
 	r := []rune(text)
 	if len(r) <= limit {
 		return text, false

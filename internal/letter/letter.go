@@ -14,16 +14,20 @@ import (
 
 // Letter is what an email says, from top to bottom.
 type Letter struct {
-	Brand    string // whose email it is, at the top
-	Title    string
-	Intro    string
-	Facts    []Fact
-	Body     []Span
-	Items    []Item
-	Button   *Link
-	After    string // the quiet lines under the button
-	Foot     string // below the card
-	FootLink *Link  // after the foot
+	Brand     string // whose email it is, at the top
+	By        string // the typed name the title begins with, in its own direction
+	Title     string
+	Intro     string
+	Facts     []Fact
+	MoreFacts string // what is left out of the fields, right after them
+	Body      []Span
+	MoreBody  string // what is left out of the body, right after it
+	Items     []Item
+	MoreItems string // what is left out of the list, right after it
+	Button    *Link
+	After     string // the quiet lines under the button
+	Foot      string // below the card
+	FootLink  *Link  // after the foot
 
 	Mark   bool // the Brand is the product's own name, and has its mark beside it
 	Quoted bool // the body is what somebody else wrote, and is set apart in a box

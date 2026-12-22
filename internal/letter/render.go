@@ -39,7 +39,9 @@ func tidy(l Letter) Letter {
 	s := func(v string) string {
 		return strings.NewReplacer("\r\n", "\n", "\r", "\n").Replace(strings.ToValidUTF8(v, "\uFFFD"))
 	}
-	l.Brand, l.Title, l.Intro, l.After, l.Foot = s(l.Brand), s(l.Title), s(l.Intro), s(l.After), s(l.Foot)
+	for _, v := range []*string{&l.Brand, &l.By, &l.Title, &l.Intro, &l.MoreFacts, &l.MoreBody, &l.MoreItems, &l.After, &l.Foot} {
+		*v = s(*v)
+	}
 	l.Facts = append([]Fact(nil), l.Facts...)
 	for i, f := range l.Facts {
 		l.Facts[i] = Fact{Name: s(f.Name), Value: s(f.Value)}
@@ -76,7 +78,7 @@ func plain(l Letter) string {
 		}
 	}
 	add(l.Brand)
-	add(l.Title)
+	add(strings.TrimSpace(l.By + " " + l.Title))
 	add(l.Intro)
 	var facts []string
 	for _, f := range l.Facts {
@@ -87,14 +89,17 @@ func plain(l Letter) string {
 		}
 	}
 	add(facts...)
+	add(l.MoreFacts)
 	var body strings.Builder
 	for _, span := range l.Body {
 		body.WriteString(span.Text)
 	}
 	add(body.String())
+	add(l.MoreBody)
 	for _, it := range l.Items {
 		add(it.Title, it.Note, it.Value)
 	}
+	add(l.MoreItems)
 	if l.Button != nil {
 		add(l.Button.Text + ": " + l.Button.URL)
 	}
