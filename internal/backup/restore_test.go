@@ -424,6 +424,54 @@ func TestALongLookHoldsNobodyUp(t *testing.T) {
 	upload.serves(t, live, path, filepath.Base(uploaded))
 }
 
+// TestARestoreWaitsForItsTurn is F6: while somebody writes, in the server or in another
+// program, a restore waits as any other write does, and is done afterwards. What was
+// written before its turn is replaced.
+func TestARestoreWaitsForItsTurn(t *testing.T) {
+	t.Parallel()
+	for _, who := range []string{"the server", "another program"} {
+		t.Run("F6 "+who, func(t *testing.T) {
+			t.Parallel()
+			upload := made{word: restored, messages: 5}
+			live, path, uploaded := data(t, made{word: old, messages: 5}, upload)
+			var finish func() error
+			if who == "the server" {
+				tx, err := live.DB().Begin()
+				if err != nil {
+					t.Fatal(err)
+				}
+				_, err = tx.Exec("INSERT INTO forms (id, name) VALUES ('early', 'early')")
+				if err != nil {
+					t.Fatal(err)
+				}
+				finish = tx.Commit
+			} else {
+				p := startProgram(t, path)
+				if err := p.does("begin early"); err != nil {
+					t.Fatal(err)
+				}
+				finish = func() error { return p.does("commit") }
+			}
+			ended := make(chan error, 1)
+			go func() { ended <- Restore(live, uploaded) }()
+			select {
+			case err := <-ended:
+				t.Fatalf("F6 while %s writes, a restore ended with %v", who, err)
+			case <-time.After(300 * time.Millisecond): // it can also begin later, and is right too
+			}
+			if err := finish(); err != nil {
+				t.Errorf("F6 the write that was under way: %v", err)
+			}
+			if err := within(t, ended, "the restore"); err != nil {
+				t.Errorf("F6 a restore that had to wait: %v", err)
+			}
+			if since := upload.holds(t, "after it", live); len(since) != 0 {
+				t.Errorf("F6 beside the restored data there is %v", since)
+			}
+		})
+	}
+}
+
 // TestTwoRestoresAtOnce is F6: both are done, and one of the two is what there is.
 func TestTwoRestoresAtOnce(t *testing.T) {
 	t.Parallel()

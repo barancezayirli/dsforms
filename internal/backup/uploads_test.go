@@ -6,8 +6,10 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 
+	"github.com/barancezayirli/formward/internal/sqlfile"
 	"github.com/barancezayirli/formward/internal/store"
 )
 
@@ -93,6 +95,78 @@ func TestABackupOfEveryKindIsRestored(t *testing.T) {
 			}
 			beside.end()
 			tc.before.serves(t, live, path, filepath.Base(uploaded))
+		})
+	}
+}
+
+// TestTheDataOfAnOlderVersionIsRestored is F6 and GRD-AC14, for the data files and the
+// backups that 1.1.0 and 1.3.0 made: all that was in them, found by the search, with
+// nobody signed in.
+func TestTheDataOfAnOlderVersionIsRestored(t *testing.T) {
+	t.Parallel()
+	// The columns that 1.1.0 has too.
+	all := map[string]string{"users": "id, username", "forms": "id, name, email_to, created_at", "submissions": "id, form_id, data, ip, created_at"}
+	rows := func(t *testing.T, path string) map[string][]string {
+		t.Helper()
+		db, err := sql.Open("sqlite", sqlfile.Address(path, "mode=rw"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer db.Close()
+		got := map[string][]string{}
+		for table, columns := range all {
+			found, err := db.Query("SELECT concat_ws('|', " + columns + ") FROM " + table + " ORDER BY id")
+			if err != nil {
+				t.Fatal(err)
+			}
+			for found.Next() {
+				var row string
+				if err := found.Scan(&row); err != nil {
+					t.Fatal(err)
+				}
+				got[table] = append(got[table], row)
+			}
+			if err := found.Err(); err != nil || len(got[table]) == 0 {
+				t.Fatalf("%s has %d rows, %v", table, len(got[table]), err)
+			}
+		}
+		return got
+	}
+	for _, tc := range []struct{ file, word string }{
+		{"v1.1.0.db", "Person"}, {"v1.3.0.db", "Written"}, {"v1.3.0-backup-page.db", "Written"}, {"v1.3.0-backup-command.db", "Written"},
+	} {
+		t.Run("F6 "+tc.file, func(t *testing.T) {
+			t.Parallel()
+			live, path, uploaded := data(t, made{word: old, messages: 5}, made{word: restored, messages: 5})
+			content, err := os.ReadFile(filepath.Join("..", "..", "testdata", "upgrade", tc.file))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(uploaded, content, 0o600); err != nil {
+				t.Fatal(err)
+			}
+			was := rows(t, uploaded)
+			if err := Restore(live, uploaded); err != nil {
+				t.Fatalf("F6 it is refused: %v", err)
+			}
+			now := rows(t, path)
+			for table := range all {
+				if !slices.Equal(now[table], was[table]) {
+					t.Errorf("F6 %s has %d rows, and the upload has %d, or they are not the same", table, len(now[table]), len(was[table]))
+				}
+			}
+			for _, table := range credentialTables {
+				var left int
+				if err := live.DB().QueryRow("SELECT count(*) FROM " + table).Scan(&left); err != nil || left != 0 {
+					t.Errorf("F6 %s has %d rows after it, %v", table, left, err)
+				}
+			}
+			if found, err := live.SearchSubmissions(tc.word, store.AllForms(), 9); err != nil || len(found) == 0 {
+				t.Errorf("F6 the search for %q finds %d, %v", tc.word, len(found), err)
+			}
+			if err := writeForm(live, "after"); err != nil {
+				t.Errorf("F6 after it: %v", err)
+			}
 		})
 	}
 }

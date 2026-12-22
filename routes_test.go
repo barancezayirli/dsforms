@@ -30,7 +30,7 @@ func testRouterWith(t *testing.T, change func(*serverDeps)) (*chi.Mux, *store.St
 	t.Helper()
 
 	dbPath := filepath.Join(t.TempDir(), "routes.db")
-	s, err := store.New(dbPath)
+	s, err := store.New(oneCache(dbPath))
 	if err != nil {
 		t.Fatalf("store.New: %v", err)
 	}

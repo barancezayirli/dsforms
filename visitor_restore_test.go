@@ -1,257 +1,213 @@
 package main
 
 import (
-	"database/sql"
-	"errors"
-	"fmt"
-	"io/fs"
-	"maps"
 	"net/http"
-	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
-	"github.com/barancezayirli/formward/internal/backup"
 	"github.com/barancezayirli/formward/internal/config"
 	"github.com/barancezayirli/formward/internal/store"
 )
 
-// What a visitor is told whose post meets a rush or a restore. T14-M1 to T14-M4 are
-// what the lead decided for where T14 meets F3.
+// What visitors and the owner are told while a backup is restored on the Backups page of
+// the running server. What a restore itself promises is in internal/backup.
 
-// onTheWay are posts that begin while a restore is going on.
-type onTheWay struct {
-	t     *testing.T
-	r     http.Handler
-	s     *store.Store
-	all   []post
-	begun []begun
-	n     int
-	steps int
-}
-
-type begun struct {
-	post
-	step, mark string
-	answers    chan answer
-}
-
-// at begins one post of each kind, by a browser and by a script in turns, and returns
-// when all wait for their turn or are answered. Where neither can be seen, it goes on
-// after a moment.
-func (w *onTheWay) at(step string) {
-	before := w.s.DB().Stats().InUse
-	from := len(w.begun)
-	w.steps++
-	for i, p := range w.all {
-		w.n++
-		n := w.n
-		p, mark := p.marked(n)
-		p.json = (i+w.steps)%2 == 0
-		b := begun{p, step, mark, make(chan answer, 1)}
-		w.begun = append(w.begun, b)
-		go func() { b.answers <- p.send(newVisitor(w.t, w.r), n) }()
-	}
-	for deadline := time.Now().Add(200 * time.Millisecond); time.Now().Before(deadline); time.Sleep(time.Millisecond) {
-		seen := w.s.DB().Stats().InUse - before
-		for _, b := range w.begun[from:] {
-			seen += len(b.answers)
-		}
-		if seen >= len(w.all) {
-			return
-		}
-	}
-}
-
-// agree fails unless each of them is in the data file at path or was told that it is
-// busy, and never both or neither.
-func (w *onTheWay) agree(path string) (stored, refused int) {
-	w.t.Helper()
-	for _, b := range w.begun {
-		where := fmt.Sprintf("%s, begun when %s", b.name, b.step)
-		a := within(w.t, b.answers, where)
-		n, want := keptIn(w.t, path, b.mark), 0
-		if saysStored(a) {
-			want = 1
-			stored++
-		} else {
-			refused++
-			b.isToldBusy(w.t, "T14-M3 "+where, a)
-		}
-		if n != want {
-			w.t.Errorf("T14-M4 %s: answered %d, and %d are in the data", where, a.status, n)
-		}
-	}
-	return stored, refused
-}
-
-// restoredInSteps is the store as a restore uses it, which calls out when the restore
-// has its turn, and before and after a file is opened.
-type restoredInSteps struct {
-	*store.Store
-	at          func(step string)
-	fail        func() error // instead of opening the restored file
-	asks, opens int
-}
-
-func (s *restoredInSteps) DB() *sql.DB {
-	if s.asks++; s.asks == 2 { // to close it: it asked for the turn with the first
-		s.at("the restore has its turn")
-	}
-	return s.Store.DB()
-}
-
-func (s *restoredInSteps) Reopen(path string) error {
-	s.opens++
-	file := map[int]string{1: "the restored file", 2: "the file from before"}[s.opens]
-	s.at(file + " has the data's name")
-	if s.opens == 1 && s.fail != nil {
-		return s.fail()
-	}
-	err := s.Store.Reopen(path)
-	s.at(file + " is opened")
-	return err
-}
-
-// However a restore ends, who posts while it is going on is stored, or told to come
-// back in a moment. What the store says between any two files that move is held by
-// TestAWriteBegunAtAnyStep in internal/backup.
-func TestAVisitorAtAnyStepOfARestore(t *testing.T) { // T14-M3, T14-M4, GRD-AC41
-	t.Parallel()
-	const works, undone, neither = "it works", "it is undone", "it can't be undone"
-	for end, want := range map[string]error{works: nil, undone: backup.ErrRolledBack, neither: backup.ErrUnavailable} {
-		t.Run(end, func(t *testing.T) {
-			t.Parallel()
-			path := filepath.Join(t.TempDir(), "own.db")
-			r, s := routerWith(t, serverDeps{cfg: config.Config{DBPath: path}})
-			w := &onTheWay{t: t, r: r, s: s, all: posts(t, s)}
-			upload := path + ".upload"
-			if err := os.WriteFile(upload, backupOf(t, s), 0o600); err != nil {
-				t.Fatal(err)
-			}
-			steps := &restoredInSteps{Store: s, at: w.at}
-			switch end {
-			case undone:
-				steps.fail = func() error { return errDatabase }
-			case neither: // a folder with something in it can't be removed as a journal
-				steps.fail = func() error {
-					return errors.Join(errDatabase, os.MkdirAll(filepath.Join(path+"-journal", "full"), 0o700))
-				}
-			}
-			if err := backup.Import(steps, upload, path); !errors.Is(err, want) {
-				t.Fatalf("the restore ended with %v, want %v", err, want)
-			}
-			data := path
-			if end == neither {
-				data += ".rollback"
-			}
-			stored, refused := w.agree(data)
-			t.Logf("%d stored, %d refused", stored, refused)
-			if refused == 0 || end != neither && stored == 0 {
-				t.Errorf("%d were stored and %d refused, so this looks in the wrong place", stored, refused)
-			}
-			if end == neither {
-				return
-			}
-			w.begun = nil
-			if w.at("the restore is over"); t.Failed() {
-				return
-			}
-			if _, refused := w.agree(path); refused != 0 {
-				t.Errorf("T14-M4 %d are refused after the restore", refused)
-			}
-		})
-	}
-}
-
-// After a restore that could not be undone the owner has to start the service again. A
-// visitor can't, and never heard of it.
-func TestAVisitorWhileTheServiceHasToBeRestarted(t *testing.T) { // T14-M2
-	t.Parallel()
-	folder, err := filepath.EvalSymlinks(t.TempDir())
+// keptAll are the marks of all posts that are in the data file at path.
+func keptAll(t *testing.T, path string) map[string]bool {
+	t.Helper()
+	now := openShared(t, path)
+	defer now.Close()
+	rows, err := now.Query("SELECT data FROM submissions UNION ALL SELECT email FROM waitlist_entries")
 	if err != nil {
 		t.Fatal(err)
 	}
-	path := filepath.Join(folder, "own.db")
-	r, s := routerWith(t, serverDeps{cfg: config.Config{DBPath: path, MCPEnabled: true, RateBurst: 100_000, RatePerMinute: 100_000}})
-	w := &onTheWay{t: t, r: r, s: s, all: posts(t, s)}
-	content := backupOf(t, s)
-	v := admin(t, r)
-
-	// What asks nothing of the data is as always: the address of a form that somebody
-	// opens, the page after a form, and what those pages are drawn with.
-	type ask struct{ method, path string }
-	var asked []ask
-	for _, to := range []string{"/f/contact", "/f/gone", "/w/launch", "/w/gone"} {
-		for _, method := range []string{"GET", "HEAD", "PUT", "PATCH", "DELETE", "OPTIONS"} {
-			asked = append(asked, ask{method, to})
+	defer rows.Close()
+	kept, mark := map[string]bool{}, regexp.MustCompile(`visitor[0-9]+`)
+	for rows.Next() {
+		var row string
+		if err := rows.Scan(&row); err != nil {
+			t.Fatal(err)
+		}
+		if found := mark.FindString(row); found != "" {
+			if kept[found] {
+				t.Errorf("F6 %s is stored twice", found)
+			}
+			kept[found] = true
 		}
 	}
-	asked = append(asked, ask{"GET", "/success"}, ask{"GET", "/success?position=3"})
-	if err := fs.WalkDir(staticFS, "static", func(name string, d fs.DirEntry, err error) error {
-		if err == nil && !d.IsDir() {
-			asked = append(asked, ask{"GET", "/" + name})
-		}
-		return err
-	}); err != nil {
+	if err := rows.Err(); err != nil {
 		t.Fatal(err)
 	}
-	answers := func() map[ask]answer {
-		out := map[ask]answer{}
-		for _, q := range asked {
-			out[q] = newVisitor(t, r).send(httptest.NewRequest(q.method, site+q.path, nil))
-		}
-		return out
-	}
-	always := answers()
+	return kept
+}
 
-	v.restoreThatCannotBeUndone(path, content, func() { w.at("the restored file can't be opened") })
-	if stored, _ := w.agree(path + ".rollback"); stored != 0 {
-		t.Errorf("T14-M4 %d were answered as stored while the data was closed", stored)
-	}
+// aStranger posts one thing after another, and notes what each was told.
+type aStranger struct {
+	post
+	first         int // the number of the first post
+	told, refused []string
+	since         string // the first that was begun after the last restore
+	busy          []answer
+}
 
-	for q, a := range answers() {
-		if b := always[q]; a.status != b.status || a.body != b.body || !maps.EqualFunc(a.header, b.header, slices.Equal) {
-			t.Errorf("T14-M2 %s %s: %d %v %.200q, and it was %d %v %.200q", q.method, q.path, a.status, a.header, a.body, b.status, b.header, b.body)
-		}
+func (s *aStranger) next(t *testing.T, r http.Handler) (mark string) {
+	n := s.first + len(s.told) + len(s.refused)
+	p, mark := s.marked(n)
+	if a := p.send(newVisitor(t, r), n); saysStored(a) {
+		s.told = append(s.told, mark)
+	} else {
+		s.refused, s.busy = append(s.refused, mark), append(s.busy, a)
 	}
+	return mark
+}
 
-	ours := regexp.MustCompile(`(?i)re-?start|\bservice\b|restor|formward|data ?base`)
-	bodies := map[string]string{"filled in": filledIn(1), "with a field people don't see": filledIn(1) + "&_honeypot=x",
-		"empty": "", "that can't be read": "message=%zz", "too long": "message=" + strings.Repeat("a", 70<<10)}
-	for to, noun := range map[string]string{"/f/contact": "message", "/f/gone": "message", "/w/launch": "sign-up", "/w/gone": "sign-up"} {
-		text := "Your " + noun + " was not sent. Go back to the form and try again later. If this happens again, tell the owner of the website."
-		for what, body := range bodies {
-			for _, accept := range []string{chrome, "none", asJSON, "application/json, text/plain, */*"} {
-				where := fmt.Sprintf("T14-M2 a post %s to %s, Accept %.20s", what, to, accept)
-				a := newVisitor(t, r).sends(to, accept, urlencoded, body)
-				if strings.Contains(accept, asJSON) {
-					ownJSON(t, where, a, http.StatusServiceUnavailable)
-				} else {
-					ownPage(t, where, a, http.StatusServiceUnavailable, `\bThis can't be taken right now\b`, regexp.QuoteMeta(text))
-				}
-				said := a.words // a page has names of icons in it too
-				if said == "" {
-					said = a.body
-				}
-				if found := ours.FindString(said); found != "" {
-					t.Errorf("%s: a visitor is told of %q: %.300q", where, found, said)
+// TestAVisitorWhileBackupsAreRestored is F3 and F6: one restore after the other, and one
+// that is refused among them. Whoever posts meanwhile is stored or is told to come back
+// in a moment. A restore replaces what came before its turn, so of what each visitor was
+// told is stored, the end is there without a gap, with all that was posted after the last
+// restore. Everybody else finds the service as always, and nobody reads that it has to be
+// started again.
+func TestAVisitorWhileBackupsAreRestored(t *testing.T) { // T14-M3, T14-M4, GRD-AC41
+	t.Parallel()
+	path := filepath.Join(t.TempDir(), "own.db")
+	r, s := routerWith(t, serverDeps{cfg: config.Config{DBPath: path, RateBurst: 100_000, RatePerMinute: 100_000}})
+	all := posts(t, s)
+	content := backupOf(t, s)
+	restart := regexp.MustCompile(`(?i)re-?start|started again`)
+
+	var strangers []*aStranger
+	var ready, ended sync.WaitGroup
+	over := make(chan struct{})
+	for i, p := range all {
+		p.json = i%2 == 0
+		w := &aStranger{post: p, first: (i + 1) * 100_000}
+		strangers = append(strangers, w)
+		ready.Add(1)
+		ended.Go(func() {
+			w.next(t, r)
+			ready.Done()
+			for {
+				select {
+				case <-over:
+					w.since = w.next(t, r)
+					return
+				case <-time.After(20 * time.Millisecond): // or the owner would have no turn
+					w.next(t, r)
 				}
 			}
+		})
+	}
+	ended.Go(func() {
+		for {
+			for _, to := range []string{"/healthz", "/admin/login", "/success"} {
+				if a := newVisitor(t, r).get(to); a.status != http.StatusOK || restart.MatchString(a.words) {
+					t.Errorf("F6 %s while a backup is restored: %d %.300q", to, a.status, a.words)
+				}
+			}
+			select {
+			case <-over:
+				return
+			default:
+			}
+		}
+	})
+	ready.Wait()
+	for i, upload := range [][]byte{content, []byte("not a database"), content} {
+		v := admin(t, r)
+		if a := v.restore(upload); a.status != http.StatusFound || a.to != "/admin/backups" {
+			t.Errorf("F6 restore %d is answered %d, to %q", i, a.status, a.to)
+		}
+		page := v.get("/admin/backups")
+		if good := i != 1; good != (page.status == http.StatusFound) { // a restore signs everybody out
+			t.Errorf("F6 after restore %d, of a good backup: %v, the page is answered %d: %.600s", i, good, page.status, page.words)
+		}
+		if i == 1 && !strings.Contains(page.words, "That file was rejected. Your database is unchanged.") || restart.MatchString(page.words) {
+			t.Errorf("F6 after the refused one the page says %.600s", page.words)
 		}
 	}
+	close(over)
+	ended.Wait()
 
-	for _, q := range []ask{{"GET", "/"}, {"GET", "/admin"}, {"GET", "/admin/login"}, {"POST", "/admin/login"}, {"GET", "/admin/forms"},
-		{"POST", "/admin/backups/import"}, {"POST", "/mcp"}, {"GET", "/mcp"}} {
-		a := newVisitor(t, r).send(httptest.NewRequest(q.method, site+q.path, nil))
-		if a.status != http.StatusServiceUnavailable || !strings.Contains(a.body, "Restart the service") {
-			t.Errorf("F3 %s %s: %d, and it does not say to restart the service: %.300q", q.method, q.path, a.status, a.body)
+	kept := keptAll(t, path)
+	for _, w := range strangers {
+		who := w.name
+		if w.json {
+			who += ", by a script"
 		}
-		framed(t, "F3 "+q.method+" "+q.path, a, false)
+		for _, a := range w.busy {
+			w.isToldBusy(t, "T14-M3 "+who+" while a backup is restored", a)
+			if restart.MatchString(a.words + a.body) {
+				t.Errorf("F6 %s is told of a restart: %.300q", who, a.words)
+			}
+		}
+		if !slices.Contains(w.told, w.since) {
+			t.Errorf("T14-M4 %s, posted after the restores, is refused", who)
+			continue
+		}
+		first := slices.IndexFunc(w.told, func(mark string) bool { return kept[mark] || mark == w.since })
+		if lost := slices.DeleteFunc(slices.Clone(w.told[first:]), func(mark string) bool { return kept[mark] }); len(lost) > 0 {
+			t.Errorf("T14-M4 %s was answered %d times as stored, and is nowhere", who, len(lost))
+		}
+		if both := slices.DeleteFunc(slices.Clone(w.refused), func(mark string) bool { return !kept[mark] }); len(both) > 0 {
+			t.Errorf("T14-M4 %s was refused %d times, and is stored", who, len(both))
+		}
+	}
+}
+
+// TestARestoreThatHasNoTurn is F3 and F6: somebody else writes for as long as a restore
+// waits. It says so, not that the backup is bad, and has changed nothing; who posted
+// meanwhile was told that it is busy, and is stored when the other is through.
+func TestARestoreThatHasNoTurn(t *testing.T) {
+	t.Parallel()
+	path, _ := watchedFile(t, 20) // not the half minute it really waits
+	r, s := routerWith(t, serverDeps{cfg: config.Config{DBPath: path}})
+	all := posts(t, s)
+	content := backupOf(t, s)
+	if err := s.CreateForm(store.Form{ID: "since", Name: "Since the backup"}); err != nil {
+		t.Fatal(err)
+	}
+	v := admin(t, r)
+	letGo := aWriter(t, path)
+	if a := v.restore(content); a.status != http.StatusFound || a.to != "/admin/backups" {
+		t.Errorf("F6 the restore is answered %d, to %q", a.status, a.to)
+	}
+	const says = "The restore could not be started, and not because of the file you uploaded. Your database is unchanged."
+	if page := v.get("/admin/backups"); page.status != http.StatusOK || !strings.Contains(page.words, says) {
+		t.Errorf("F6 the page is answered %d and does not say %q: %.600s", page.status, says, page.words)
+	}
+	for i, p := range all {
+		p, mark := p.marked(i)
+		p.isToldBusy(t, "T14-M3 "+p.name, p.send(newVisitor(t, r), i))
+		if n := keptIn(t, path, mark); n != 0 {
+			t.Errorf("T14-M4 %s was refused, and %d are stored", p.name, n)
+		}
+	}
+	letGo()
+	for i, p := range all {
+		p, mark := p.marked(len(all) + i)
+		if a := p.send(newVisitor(t, r), len(all)+i); !saysStored(a) || keptIn(t, path, mark) != 1 {
+			t.Errorf("T14-M4 %s afterwards is answered %d, and %d are stored", p.name, a.status, keptIn(t, path, mark))
+		}
+	}
+	if _, err := s.GetForm("since"); err != nil {
+		t.Errorf("F6 a restore that had no turn changed the data: %v", err)
+	}
+	if err := s.Close(); err != nil {
+		t.Fatal(err)
+	}
+	entries, err := os.ReadDir(filepath.Dir(path))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, e := range entries {
+		if !slices.Contains([]string{"own.db", "own.db-wal", "own.db-shm"}, e.Name()) {
+			t.Errorf("F6 a restore that had no turn left %s", e.Name())
+		}
 	}
 }
