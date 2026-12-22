@@ -638,6 +638,8 @@ Produces: nothing
 - GRD-AC28: a waitlist, user or token that is gone is opened or removed, and the database fails while a page is made → "Page not found" or "Something went wrong" in the look, with a way back; never bare text (T5's decisions)
 - GRD-AC28: a new password is typed → the bar under it has room, and doesn't touch the box's focus ring (T5's screen check)
 - GRD-AC28: the account page on a phone, for a user whose name has 60 letters → the name wraps, and the page is no wider (T5's test check)
+- GRD-AC28: a new user or a new password has two mistakes → both are shown at once, each at its field, and the focus is on the first (T7's review)
+- GRD-AC27: two waitlists are made in the same second → their order is the same every time (T7's review)
 - GRD-AC27: the waitlist pages on a phone → every link and button is at least 44 px to tap, and the example code can be scrolled with the keyboard (T5's screen check)
 
 #### Criteria
