@@ -44,3 +44,4 @@
 - 2026-12-21 21:44 T6 fix round 1 at 8434357 (100 of 100 restores beside commands, ten times); five more tests asked for
 - 2026-12-21 22:07 T7 built at a388119, gates passed; review and screen check started. F2 (signing in) claimed
 - 2026-12-21 22:12 T7 reviewed (Opus): no critical, all findings accepted; the rule for redirects corrected
+- 2026-12-21 22:12 T6 tests for a restore cut off after any step 19994f1, 6ef6213; fix round 2 started
