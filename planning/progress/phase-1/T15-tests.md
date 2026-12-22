@@ -29,7 +29,7 @@ Can't happen, may stay: chart.go 84 and 87, overview.go 341, tokens.go 617, subm
 ## Second part
 | Package | Before | After | New files |
 |---|---|---|---|
-| internal/backup | 85.7 | 92.5 | damaged_test.go, sweep_test.go |
+| internal/backup | 85.7 | 93.2 | damaged_test.go, sweep_test.go |
 | internal/sqlfile | 80.8 | 96.8 | follow_test.go |
 | internal/ratelimit | 87.5 | 88.6 | in ratelimit_test.go; its two loops wait for F7, which replaces them |
 | internal/handler (digest.go) | 96.9 | 97.0 | in digest_test.go; `Start` waits for F7 |
