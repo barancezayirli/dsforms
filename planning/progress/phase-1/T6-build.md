@@ -20,3 +20,17 @@ Decisions:
 
 Seen, unchanged from 1.3.0: when `backup create` copies across filesystems and the write fails part way (a full
 disk), the partial file stays under the backup name (`internal/cli/backup.go`, the `os.WriteFile` fallback).
+
+## Fix round 1
+
+Commits: 100c6e2 (merge of the phase branch), b47b913 (points 1 to 9 and the four picks).
+
+Passes at b47b913: `go test ./...`, `TestRestoresBesideCommands` 10 times (100 of 100 restores worked), `T6-docker.sh`,
+fmt, lint, the affected packages' tests, the browser tests (242), the workflow self-test.
+
+The gate ends at `test-check`, on two files the merge changed: `main_test.go` (T5's reason no longer matches the
+newest tests commit) and `internal/oldname/oldname_test.go`. Only `test-author` can accept them.
+
+For the test author:
+- `backup.holdOpen` (the old file held across the swap) has no test: removing it turns none red.
+- `internal/sqlfile` has no tests of its own, and `scripts/cover.sh` counts a package's own only.
