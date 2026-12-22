@@ -113,6 +113,9 @@ const MinPasswordLength = 12
 // ErrPasswordTooShort is returned by CreateUser and UpdatePassword.
 var ErrPasswordTooShort = fmt.Errorf("password must be at least %d characters", MinPasswordLength)
 
+// ErrPasswordTooLong is the answer to a new password that bcrypt cannot take.
+var ErrPasswordTooLong = errors.New("password must be at most 72 bytes")
+
 // ErrWrongPassword is CheckPassword's answer to a wrong password and to an
 // unknown username alike.
 var ErrWrongPassword = errors.New("wrong username or password")

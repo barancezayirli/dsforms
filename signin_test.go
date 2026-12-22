@@ -1,6 +1,7 @@
 package main
 
 import (
+	"errors"
 	"fmt"
 	"net/http"
 	"net/url"
@@ -10,6 +11,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/barancezayirli/formward/internal/store"
 )
 
 // What signing in does in the program as it is built, where passwords have
@@ -43,6 +46,35 @@ func TestAPasswordSetByCommandEndsThatPersonsSessions(t *testing.T) {
 	}
 	if !signIn(t, site, "ada", "the second passphrase").signedIn(t) {
 		t.Error("F1-R2 the new password does not sign in")
+	}
+}
+
+// TestACommandSaysThatAPasswordIsTooLong is F2-R4: in the store's own words, and
+// nothing is stored.
+func TestACommandSaysThatAPasswordIsTooLong(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	p := &program{path: buildAsReleased(t), dir: dir, db: filepath.Join(dir, "data.db")}
+	long := strings.Repeat("a", 73)
+	for _, args := range [][]string{{"user", "add", "ada", long}, {"user", "set-password", "admin", long}} {
+		out, err := p.run(nil, args...).CombinedOutput()
+		var exit *exec.ExitError
+		if !errors.As(err, &exit) || exit.ExitCode() != 1 {
+			t.Errorf("F2-R4 %s %s: %v, want exit 1", args[0], args[1], err)
+		}
+		if lines := strings.Split(string(out), "\n"); !slices.Contains(lines, "Error: "+store.ErrPasswordTooLong.Error()) {
+			t.Errorf("F2-R4 %s %s says %q, want the store's own sentence alone", args[0], args[1], out)
+		}
+	}
+	out, err := p.run(nil, "user", "list").CombinedOutput()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(out), "ada") {
+		t.Errorf("F2-R4 the refused person is in the list:\n%s", out)
+	}
+	if !signIn(t, p.start(t), "admin", "admin").signedIn(t) {
+		t.Error("F2-R4 the password from before no longer signs in")
 	}
 }
 

@@ -1541,6 +1541,59 @@ func TestCreateSessionStoresQueryableExpiry(t *testing.T) {
 	}
 }
 
+// TestPasswordsHaveAMaximumLength is F2-R4: 72 bytes, whatever they spell, for
+// everything that stores a password. What is refused stores nothing.
+func TestPasswordsHaveAMaximumLength(t *testing.T) {
+	t.Parallel()
+	const old = "the first passphrase"
+	add := func(s *Store, u User, password string) error { return s.CreateUser("new", password) }
+	stores := map[string]func(s *Store, u User, password string) error{"a new user": add}
+	for way, change := range passwordChanges {
+		stores["changed "+way] = change
+	}
+	for _, tc := range []struct {
+		name, password string
+		stored         bool
+	}{
+		{"72 letters", strings.Repeat("a", 72), true},
+		{"36 letters of two bytes", strings.Repeat("\u00e9", 36), true},
+		{"73 letters", strings.Repeat("a", 73), false},
+		{"40 letters of two bytes", strings.Repeat("\u00e9", 40), false},
+		{"18 emoji and a letter", strings.Repeat("\U0001F600", 18) + "a", false},
+	} {
+		for way, store := range stores {
+			t.Run("F2-R4 "+tc.name+", "+way, func(t *testing.T) {
+				t.Parallel()
+				s := mustNew(t)
+				if err := s.CreateUser("ada", old); err != nil {
+					t.Fatal(err)
+				}
+				name := "ada"
+				if way == "a new user" {
+					name = "new"
+				}
+
+				err := store(s, mustCheck(t, s, "ada", old), tc.password)
+
+				if tc.stored {
+					if err != nil {
+						t.Fatalf("the password is not stored: %v", err)
+					}
+					mustCheck(t, s, name, tc.password)
+					return
+				}
+				if !errors.Is(err, ErrPasswordTooLong) {
+					t.Errorf("the answer is %v, want ErrPasswordTooLong", err)
+				}
+				mustCheck(t, s, "ada", old)
+				if users, err := s.ListUsers(); err != nil || len(users) != 2 {
+					t.Errorf("%d people are stored, %v, want the two from before", len(users), err)
+				}
+			})
+		}
+	}
+}
+
 // TestPasswordsHaveAMinimumLength covers a gap found by running the product
 // rather than by reading it.
 //

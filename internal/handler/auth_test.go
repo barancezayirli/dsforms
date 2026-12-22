@@ -223,11 +223,17 @@ func TestTooManyWrongTries(t *testing.T) {
 // for when a new one was stored; what has happened is no longer there.
 type steps struct {
 	*store.Store
+	before  func() // right before the first password is checked
 	checked []func()
 	changed func()
 }
 
 func (s *steps) CheckPassword(username, password string) (store.User, error) {
+	if s.before != nil {
+		next := s.before
+		s.before = nil
+		next()
+	}
 	u, err := s.Store.CheckPassword(username, password)
 	if err == nil && len(s.checked) > 0 {
 		next := s.checked[0]

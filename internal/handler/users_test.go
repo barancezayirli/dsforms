@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
+	"html"
 	"html/template"
 	"log"
 	"net/http"
@@ -518,6 +519,120 @@ func TestAPasswordChangedMeanwhileIsNotTheCurrentOne(t *testing.T) {
 				t.Errorf("the session opened with it was ended: %v", err)
 			}
 		})
+	}
+}
+
+// TestThePasswordPageIsForThePersonWhoIsSignedIn is F2-R1: the person was
+// removed, and somebody else has the name, and by chance the password. The page
+// is not theirs to change it from.
+func TestThePasswordPageIsForThePersonWhoIsSignedIn(t *testing.T) {
+	t.Parallel()
+	const same, mine = "the same passphrase", "newpassphrase"
+	between := &steps{}
+	s, r := setupUsersWith(t, func(s *store.Store) UsersStore {
+		between.Store = s
+		return between
+	})
+	for _, name := range []string{"ada", "somebody"} { // The last person can't be deleted.
+		if err := s.CreateUser(name, same); err != nil {
+			t.Fatal(err)
+		}
+	}
+	signIn := func() (store.User, string) {
+		t.Helper()
+		u, err := s.CheckPassword("ada", same)
+		if err != nil {
+			t.Fatal(err)
+		}
+		token, err := s.CreateSession(u, time.Hour)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return u, token
+	}
+	first, asked := signIn()
+	var second store.User
+	var theirs string
+	between.before = func() {
+		if err := s.DeleteUser(first.ID); err != nil {
+			t.Fatal(err)
+		}
+		if err := s.CreateUser("ada", same); err != nil {
+			t.Fatal(err)
+		}
+		second, theirs = signIn()
+	}
+	form := url.Values{"current_password": {same}, "new_password": {mine}, "confirm_password": {mine}}
+
+	w := doAdminRequestAs(t, auth.CreateSessionCookie(asked, "https://example.com"), r, "POST", "/admin/account/password", form.Encode())
+
+	if between.before != nil {
+		t.Fatal("no password was checked, so nobody was removed")
+	}
+	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), "Current password is incorrect.") {
+		t.Errorf("F2-R1 the answer is %d to %q: %q, want the page with \"Current password is incorrect.\"", w.Code, w.Header().Get("Location"), w.Body.String())
+	}
+	if _, message := flashOf(t, w); message != "" || signedIn(w) {
+		t.Errorf("F2-R1 the browser is given a session: %v, and a notice: %q", signedIn(w), message)
+	}
+	if u, err := s.CheckPassword("ada", same); err != nil || u.ID != second.ID {
+		t.Errorf("F2-R1 the other person's password no longer signs them in: %v", err)
+	}
+	if got, err := s.GetSession(theirs); err != nil || got != second.ID || countSessions(t, s) != 1 {
+		t.Errorf("F2-R1 the other person's session: %q, %v, of %d; want it alone, and signed in", got, err, countSessions(t, s))
+	}
+}
+
+// TestAPasswordThatIsTooLongIsSaidOnThePage is F2-R4, for a new person and for
+// one's own password: a mistake of the person, told before the current password
+// is looked at, as one that is too short.
+func TestAPasswordThatIsTooLongIsSaidOnThePage(t *testing.T) {
+	t.Parallel()
+	const says = "Password is too long. Use at most 72 characters; accented letters and emoji count as more than one."
+	for _, tc := range []struct {
+		name, password string
+		stored         bool
+	}{
+		{"72 letters", strings.Repeat("a", 72), true},
+		{"73 letters", strings.Repeat("a", 73), false},
+		{"40 letters of two bytes", strings.Repeat("\u00e9", 40), false},
+	} {
+		for _, page := range []struct {
+			name, path, username, stored string
+			form                         url.Values
+		}{
+			{"a new person", "/admin/users/new", "ada", "/admin/users",
+				url.Values{"username": {"ada"}, "password": {tc.password}, "confirm_password": {tc.password}}},
+			{"one's own", "/admin/account/password", "admin", "/admin/account",
+				url.Values{"current_password": {"admin"}, "new_password": {tc.password}, "confirm_password": {tc.password}}},
+			{"one's own, with a wrong one", "/admin/account/password", "admin", "",
+				url.Values{"current_password": {"wrong"}, "new_password": {tc.password}, "confirm_password": {tc.password}}},
+		} {
+			if tc.stored && page.stored == "" {
+				continue // Nothing about the length: TestUpdatePasswordWrongCurrent.
+			}
+			t.Run("F2-R4 "+tc.name+", "+page.name, func(t *testing.T) {
+				t.Parallel()
+				s, r := setupUsers(t)
+				w := doUserRequest(t, s, r, "POST", page.path, page.form.Encode())
+				_, err := s.CheckPassword(page.username, tc.password)
+				if tc.stored {
+					if got := w.Header().Get("Location"); w.Code != http.StatusFound || got != page.stored || err != nil {
+						t.Errorf("the answer is %d to %q, and the password: %v; want 302 to %q, and that it signs in", w.Code, got, err, page.stored)
+					}
+					return
+				}
+				if w.Code != http.StatusOK || !strings.Contains(html.UnescapeString(w.Body.String()), says) {
+					t.Errorf("the answer is %d: %q, want the page with %q", w.Code, w.Body.String(), says)
+				}
+				if users, err := s.ListUsers(); err != nil || len(users) != 1 {
+					t.Errorf("%d people are stored, %v, want the one from before", len(users), err)
+				}
+				if _, err := s.CheckPassword("admin", "admin"); err != nil {
+					t.Errorf("the old password no longer works: %v", err)
+				}
+			})
+		}
 	}
 }
 
