@@ -8,3 +8,5 @@ Lead, 2026-12-21:
 - T4-2: the length and review checks read one folder only → subfolders too
 - Outside the range: `internal/letter` joins `sensitive=` when T10 makes it (in T10's Touches). `search.go` and `overview.go` read across all forms; phase 2's plan decides on their review once there are organizations.
 - Three comments that name the old place are corrected in the next change to those files.
+- `templatefuncs.go` stays with the normal review (the test author's pick): it computes values that the templates escape
+- Fixed in 86117df (tests) and the commit after it (`digest` in `sensitive=`)
