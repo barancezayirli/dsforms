@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -15,6 +16,31 @@ import (
 	"github.com/barancezayirli/formward/internal/store"
 	"github.com/barancezayirli/formward/testdata/upgrade/support"
 )
+
+// restoreThatCannotBeUndone uploads a backup. When its file has the data's name and is
+// opened, that fails, and where its journal would be is a folder with something in it,
+// which nobody can remove, not even root. then is called once at that step.
+func (v *visitor) restoreThatCannotBeUndone(path string, content []byte, then func()) {
+	v.t.Helper()
+	once := sync.OnceFunc(then)
+	watched.Store(path, &queries{fail: func(int) bool {
+		if _, err := os.Lstat(path + ".rollback"); err != nil {
+			return false
+		}
+		if err := os.MkdirAll(filepath.Join(path+"-journal", "full"), 0o700); err != nil {
+			v.t.Error(err)
+		}
+		once()
+		return true
+	}})
+	defer watched.Delete(path)
+	if a := v.restore(content); a.status != http.StatusFound || a.to != "/admin/backups" {
+		v.t.Fatalf("the restore was answered %d, to %q", a.status, a.to)
+	}
+	if _, err := os.Lstat(path + ".rollback"); err != nil {
+		v.t.Fatalf("the restore was undone, so this tests nothing: %v", err)
+	}
+}
 
 // TestAfterARestoreThatCouldNotBeUndoneAWriteSaysToRestart is F3: the restored file
 // could not be opened and the one from before could not come back, so nothing is
@@ -49,25 +75,7 @@ func TestAfterARestoreThatCouldNotBeUndoneAWriteSaysToRestart(t *testing.T) {
 		t.Fatalf("an owner can't write to begin with: %d, to %q", a.status, a.to)
 	}
 
-	// The restored file has the data's name and is opened: that fails, and where its
-	// journal would be is a folder with something in it, which nobody can remove, not
-	// even root.
-	watched.Store(path, &queries{fail: func(int) bool {
-		if _, err := os.Lstat(path + ".rollback"); err != nil {
-			return false
-		}
-		if err := os.MkdirAll(filepath.Join(path+"-journal", "full"), 0o700); err != nil {
-			t.Error(err)
-		}
-		return true
-	}})
-	defer watched.Delete(path)
-	if a := v.restore(content); a.status != http.StatusFound || a.to != "/admin/backups" {
-		t.Fatalf("the restore was answered %d, to %q", a.status, a.to)
-	}
-	if _, err := os.Lstat(path + ".rollback"); err != nil {
-		t.Fatalf("the restore was undone, so this tests nothing: %v", err)
-	}
+	v.restoreThatCannotBeUndone(path, content, func() {})
 
 	says := func(who, text string) {
 		t.Helper()

@@ -1,6 +1,5 @@
 # T14 · tests stage
-Commit: the one with `Tests: T14`. Stub: `templates/form_gone.html` (an empty page) and its line in `handler.Pages`. All tests
-were green together on a rough build in a throwaway copy, and 30 breaks of it each turned one red.
+Stub: `templates/form_gone.html` (an empty page) and its line in `handler.Pages`. Green on a rough build, each break of it red.
 
 | Item | Test (visitor_pages_test.go unless said) | Now |
 |---|---|---|
@@ -26,11 +25,12 @@ were green together on a rough build in a throwaway copy, and 30 breaks of it ea
 - T14-7: look at the field after every check, before `Decide` (it counts posts by computer) and before a rule is counted. On `/w/` the answer is the next place and
   `already_joined: false`, and the address is never looked up (R6 corrected); when the place can't be read, the answer for what is not stored. The field never counts as one
   of the form's: with it alone, filled in, empty or absent, `/w/` says that nothing could be read (today not when it is there and empty).
-- R1 and R4 are met already; each went red on a broken line in a throwaway copy, as did 15 more breaks of the rough build.
-- e2e: `allowStatus` now also covers a page in a frame (support/test.ts, with a probe).
 
-## For the merge with F3 (Mode: add)
-`Restart.Guard` answers a visitor's post with "Restart the service…" as bare text; and a post during a restore is to answer 503 with the page.
+## Where T14 meets F3 (visitor_restore_test.go; `store.Busy` is what decides between 503 and 500)
+- M1 `TestAVisitorWhoseTurnDoesNotComeIsToldSo`; M2 `TestAVisitorWhileTheServiceHasToBeRestarted`: the guard also has to let through `/static/*` (the page's look) and
+  `/success`; M3, M4 `TestAVisitorAtAnyStepOfARestore`, `TestAPostDuringARestoreIsKeptOrRefused`, internal/backup `TestAWriteBegunAtAnyStep`, store busy_test.go.
+- M4, F3's own: store open_undone_test.go. `connector.Connect` looks at the name alone, so a connection that opens while a restore comes and is undone keeps the file that is
+  gone, or one file with the other's log; the "undone" steps test fails now and then for it. Rough: refuse once the pool is closed, open again when the file's ctime moved.
 
 ## For the ui-checker (light and dark; 1280, 768, 390; there is no picture of error.pages.2: the brief, and /success beside it)
 Post from any page: `<form method="post" action="http://127.0.0.1:PORT/f/ID"><input name="message">`.

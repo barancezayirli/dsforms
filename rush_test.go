@@ -239,6 +239,30 @@ func (p post) send(v *visitor, from int) answer {
 	return v.send(req)
 }
 
+// marked is the nth post, which can be found again by its mark.
+func (p post) marked(n int) (post, string) {
+	mark := fmt.Sprintf("visitor%d", n)
+	p.form = maps.Clone(p.form)
+	if p.table == "waitlist_entries" {
+		p.form.Set("email", mark+"@example.com")
+	} else {
+		p.form.Set("ref", mark)
+	}
+	return p, mark
+}
+
+// keptIn is how often a marked post is in the data file at path.
+func keptIn(t *testing.T, path, mark string) (n int) {
+	t.Helper()
+	now := openShared(t, path)
+	defer now.Close()
+	if err := now.QueryRow(`SELECT (SELECT count(*) FROM submissions WHERE data LIKE '%"' || ?1 || '"%') + `+
+		`(SELECT count(*) FROM waitlist_entries WHERE email = ?1 || '@example.com')`, mark).Scan(&n); err != nil {
+		t.Fatal(err)
+	}
+	return n
+}
+
 // saysStored: the visitor is told that it arrived.
 func saysStored(a answer) bool { return a.status < 400 }
 
@@ -316,13 +340,13 @@ func TestAPostThatCannotBeStoredIsNeverAnsweredAsStored(t *testing.T) {
 		return r, s, posts(t, s), path
 	}
 	// truly fails when an answer and the data file do not agree.
-	truly := func(t *testing.T, where string, a answer, rows int) {
+	truly := func(t *testing.T, where string, a answer, rows, refused int) {
 		t.Helper()
 		if saysStored(a) != (rows == 1) || rows > 1 {
 			t.Errorf("F3 %s: answered %d, and %d were stored", where, a.status, rows)
 		}
-		if !saysStored(a) && a.status != http.StatusInternalServerError {
-			t.Errorf("F3 %s: answered %d, want 500", where, a.status)
+		if !saysStored(a) && a.status != refused {
+			t.Errorf("F3 %s: answered %d, want %d", where, a.status, refused)
 		}
 	}
 	const kinds = 6
@@ -341,10 +365,7 @@ func TestAPostThatCannotBeStoredIsNeverAnsweredAsStored(t *testing.T) {
 			}
 			q.eachRefused(newVisitor(t, r), ask, func(where string, a answer) {
 				now := stored(t, s, p.table)
-				if p.table == "waitlist_entries" && !saysStored(a) && now == before+1 {
-					before = now // it is stored, and its place in the line could not be read
-				}
-				truly(t, p.name+" to "+where, a, now-before)
+				truly(t, p.name+" to "+where, a, now-before, http.StatusInternalServerError)
 				before = now
 			})
 		})
@@ -361,7 +382,7 @@ func TestAPostThatCannotBeStoredIsNeverAnsweredAsStored(t *testing.T) {
 		for i, p := range all {
 			before := stored(t, s, p.table)
 			a := p.send(newVisitor(t, r), i+1)
-			truly(t, p.name, a, stored(t, s, p.table)-before)
+			truly(t, p.name, a, stored(t, s, p.table)-before, http.StatusServiceUnavailable)
 			if saysStored(a) {
 				t.Errorf("F3 %s was answered %d, and nobody could write", p.name, a.status)
 			}
@@ -383,7 +404,7 @@ func TestAPostThatCannotBeStoredIsNeverAnsweredAsStored(t *testing.T) {
 		for i, p := range all[2:4] {
 			before := stored(t, s, p.table)
 			a := p.send(newVisitor(t, r), i+1)
-			truly(t, p.name, a, stored(t, s, p.table)-before)
+			truly(t, p.name, a, stored(t, s, p.table)-before, http.StatusInternalServerError)
 			if saysStored(a) {
 				t.Errorf("F3 %s was answered %d, and why it is held could not be stored", p.name, a.status)
 			}
@@ -865,31 +886,17 @@ func TestAPostDuringARestoreIsKeptOrRefused(t *testing.T) {
 	all := posts(t, s)
 	content := backupOf(t, s)
 	from := 0
-	// marked is a post that can be found again.
 	marked := func(p post) (post, string) {
 		from++
-		mark := fmt.Sprintf("visitor%d", from)
-		p.form = maps.Clone(p.form)
-		if p.table == "waitlist_entries" {
-			p.form.Set("email", mark+"@example.com")
-		} else {
-			p.form.Set("ref", mark)
-		}
-		return p, mark
+		return p.marked(from)
 	}
-	// kept is how often a post is in the data file that is there now.
-	kept := func(mark string) (n int) {
+	kept := func(mark string) int {
 		t.Helper()
-		now := openShared(t, path)
-		defer now.Close()
-		if err := now.QueryRow(`SELECT (SELECT count(*) FROM submissions WHERE data LIKE '%"' || ?1 || '"%') + `+
-			`(SELECT count(*) FROM waitlist_entries WHERE email = ?1 || '@example.com')`, mark).Scan(&n); err != nil {
-			t.Fatal(err)
-		}
-		return n
+		return keptIn(t, path, mark)
 	}
 	type sent struct {
-		name, mark string
+		post
+		mark string
 		answer
 	}
 	const rounds, each = 5, 5
@@ -906,7 +913,7 @@ func TestAPostDuringARestoreIsKeptOrRefused(t *testing.T) {
 			for _, p := range all {
 				p, mark := marked(p)
 				at := from
-				go func() { answers <- sent{p.name, mark, p.send(newVisitor(t, r), at)} }()
+				go func() { answers <- sent{p, mark, p.send(newVisitor(t, r), at)} }()
 			}
 		}
 		// They have their connections and wait. A server that lets none begin now is
@@ -921,8 +928,10 @@ func TestAPostDuringARestoreIsKeptOrRefused(t *testing.T) {
 			switch n := kept(a.mark); {
 			case saysStored(a.answer) && n != 1:
 				t.Errorf("F3 %s during a restore was answered %d, and %d are in the data", a.name, a.status, n)
-			case !saysStored(a.answer) && (n != 0 || a.status != http.StatusInternalServerError && a.status != http.StatusServiceUnavailable):
+			case !saysStored(a.answer) && n != 0:
 				t.Errorf("F3 %s during a restore was answered %d, and %d are in the data", a.name, a.status, n)
+			case !saysStored(a.answer):
+				a.isToldBusy(t, "T14-M3 "+a.name+" during a restore", a.answer)
 			}
 		}
 		if v.get("/admin/backups").status == http.StatusOK {

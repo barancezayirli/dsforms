@@ -55,6 +55,10 @@ var kinds = []func(s *store.Store, id string) error{
 func (w *writers) at(step string) {
 	n := len(w.steps)
 	w.steps = append(w.steps, step)
+	// A post begins with a look at its form.
+	if _, err := w.live.GetForm("both"); err != nil && !store.Busy(err) {
+		w.t.Errorf("T14-M3 when %q a form could not be read, and that is not said to be a matter of waiting: %v", step, err)
+	}
 	write := kinds[n%len(kinds)]
 	if w.waits != nil && !strings.HasPrefix(step, "the restored file is opened") && len(w.waits.ended) > 0 {
 		w.t.Errorf("F3 when %q, before the restore was over, a command that started when %q had its answer: %v", step, opening, w.waits.answer(w.t))
@@ -191,6 +195,8 @@ func writeAtEveryStep(t *testing.T, end string, stall time.Duration) {
 			said++
 		} else if !strings.Contains(err.Error(), tryAgain) {
 			t.Errorf("F3 %s wrote when %q: it was refused with %q, which is not our sentence for it", l.who, w.steps[n], err)
+		} else if l.who == "the server" && !store.Busy(err) { // whose writes are the visitors'
+			t.Errorf("T14-M3 %s wrote when %q: it was refused, and that is not said to be a matter of waiting: %v", l.who, w.steps[n], err)
 		}
 	}
 	t.Logf("%d steps, %d writes, %d of them done", len(w.steps), len(w.begun), said)
