@@ -31,3 +31,4 @@
 - 2026-12-21 20:32 T5 screens checked: what belongs to T5 goes in its fix round; the rest became cases of T7, T9 and T13
 - 2026-12-21 20:33 T6 claimed: branch phase-1/t6-upgrade, slot 1
 - 2026-12-21 20:46 T5 tests for the findings af88485; fix round 1 started
+- 2026-12-21 20:53 T6 tests ff074a7; questions decided
