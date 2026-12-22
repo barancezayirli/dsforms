@@ -37,7 +37,7 @@
         <tr>
           <td><span class="person-name" dir="auto">{{breakable .Name}}</span></td>
           <td data-label="May">{{.ScopeList}}</td>
-          <td data-label="Forms">{{range $i, $name := .Forms}}{{if $i}}, {{end}}<bdi>{{breakable $name}}</bdi>{{else}}<bdi>{{.Reach}}</bdi>{{end}}</td>
+          <td data-label="Forms">{{range $i, $name := .Forms}}{{if $i}}, {{end}}<bdi>{{breakable $name}}</bdi>{{end}}</td>
           <td class="nowrap" data-label="Last used">{{.LastUsed}}</td>
           <td class="nowrap" data-label="Until">{{if .Ended}}<span class="tag">ended</span>{{else}}{{.Expires}}{{end}}</td>
           <td class="list-end">
@@ -79,7 +79,7 @@
           <td><span class="person-name" dir="auto">{{breakable .ClientName}}</span>
             <span class="list-under">{{.RedirectHost}}</span></td>
           <td data-label="May">{{.ScopeList}}</td>
-          <td data-label="Forms">{{range $i, $name := .Forms}}{{if $i}}, {{end}}<bdi>{{breakable $name}}</bdi>{{else}}<bdi>{{.Reach}}</bdi>{{end}}</td>
+          <td data-label="Forms">{{range $i, $name := .Forms}}{{if $i}}, {{end}}<bdi>{{breakable $name}}</bdi>{{end}}</td>
           <td class="nowrap" data-label="Connected">{{.Connected}}</td>
           <td class="nowrap" data-label="Last used">{{.LastUsed}}</td>
           <td class="list-end">

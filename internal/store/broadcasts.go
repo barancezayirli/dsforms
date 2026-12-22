@@ -132,24 +132,6 @@ func insertDeliveries(tx *sql.Tx, broadcastID string, emails []string) error {
 	return nil
 }
 
-// CreateBroadcast inserts a broadcast (always created with status 'sending';
-// the b.Status field is ignored) plus one pending delivery per email, atomically.
-func (s *Store) CreateBroadcast(b Broadcast, emails []string) error {
-	tx, err := s.conn().Begin()
-	if err != nil {
-		return fmt.Errorf("create broadcast: %w", err)
-	}
-	defer tx.Rollback()
-
-	if err := insertBroadcast(tx, b); err != nil {
-		return fmt.Errorf("create broadcast: %w", err)
-	}
-	if err := insertDeliveries(tx, b.ID, emails); err != nil {
-		return fmt.Errorf("create broadcast: %w", err)
-	}
-	return tx.Commit()
-}
-
 // GetBroadcast returns a broadcast by ID.
 func (s *Store) GetBroadcast(id string) (Broadcast, error) {
 	var b Broadcast

@@ -54,7 +54,7 @@
       <div class="split recent-row rule-b">
         <div class="person-text">
           <strong class="person-name" dir="auto">{{.Subject}}</strong>
-          <span class="step-how">{{.CreatedAt.Format "Jan 2"}}, {{if .Total}}{{.Sent}} of {{.Total}} sent{{if .IsSending}} · sending{{end}}{{if .Failed}} · {{.Failed}} failed{{end}}{{else}}nobody got it: removed from the waitlist{{end}}</span>
+          <span class="step-how">{{.CreatedAt.Format "Jan 2"}}, {{if .Total}}{{.Sent}} of {{.Total}} sent{{if .IsSending}} · sending{{end}}{{if .Failed}} · {{.Failed}} failed{{end}}{{else}}everyone was removed from the waitlist{{end}}</span>
         </div>
         <a class="btn btn-quiet sm" href="/admin/waitlists/{{$.Waitlist.ID}}/broadcasts/{{.ID}}" aria-label="Open {{isolate .Subject}}">Open</a>
       </div>

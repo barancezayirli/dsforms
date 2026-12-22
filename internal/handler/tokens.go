@@ -97,11 +97,10 @@ type tokenRow struct {
 	Expires   string
 	Ended     bool
 
-	// Reach is what this token can see: "All forms", or the names of the ones it
+	// Forms is what this token can see: "All forms", or the names of the ones it
 	// is bounded to. Names rather than ids, because an id tells an operator
 	// deciding whether to revoke something nothing at all. Each is a name a
 	// person typed, so the page keeps them apart.
-	Reach string
 	Forms []string
 }
 
@@ -387,7 +386,7 @@ func (h *TokensHandler) render(w http.ResponseWriter, r *http.Request, made made
 		log.Printf("tokens: list for %s: %v", user.ID, err)
 		data.Degraded, data.TokensUnread = true, true
 	}
-	// Form names for the reach column. A failure degrades that one column to
+	// Form names for the Forms column. A failure degrades that one column to
 	// ids rather than the page, since an id is still an answer.
 	names := map[string]string{}
 	if forms, err := h.Store.ListForms(store.AllForms()); err != nil {
@@ -401,15 +400,13 @@ func (h *TokensHandler) render(w http.ResponseWriter, r *http.Request, made made
 
 	for _, t := range tokens {
 		expires := noEnd
-		formsT := describeReach(t.Scope(), t.FormIDs, names)
 		if !t.ExpiresAt.IsZero() {
 			expires = t.ExpiresAt.Format("Jan 2, 2006")
 		}
 		data.Tokens = append(data.Tokens, tokenRow{
 			APIToken:  t,
 			ScopeList: strings.Join(t.Scopes, ", "),
-			Reach:     strings.Join(formsT, ", "),
-			Forms:     formsT,
+			Forms:     describeReach(t.Scope(), t.FormIDs, names),
 			LastUsed:  humanTime(t.LastUsedAt, "Never"),
 			Expires:   expires,
 			Ended:     !t.ExpiresAt.IsZero() && !t.ExpiresAt.After(time.Now()),
@@ -431,14 +428,12 @@ func (h *TokensHandler) render(w http.ResponseWriter, r *http.Request, made made
 		if u, err := url.Parse(g.RedirectURI); err == nil {
 			host = u.Host
 		}
-		formsG := describeReach(g.Scope(), g.FormIDs, names)
 		data.Grants = append(data.Grants, grantRow{
 			ID:           g.ID,
 			ClientName:   g.ClientName,
 			RedirectHost: host,
 			ScopeList:    strings.Join(g.Scopes, ", "),
-			Reach:        strings.Join(formsG, ", "),
-			Forms:        formsG,
+			Forms:        describeReach(g.Scope(), g.FormIDs, names),
 			Connected:    humanTime(g.CreatedAt, "Unknown"),
 			LastUsed:     humanTime(g.LastUsedAt, "Never"),
 		})

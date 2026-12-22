@@ -10,7 +10,7 @@
 {{template "page-head" (dict "Title" .Broadcast.Subject "Count" .State "CountIcon" .StateIcon "CountBlue" .Broadcast.IsSending)}}
 
 {{if not .Broadcast.Total}}
-{{template "notice" (dict "Kind" "warning" "Text" "Nobody got it: everyone it was for was removed from the waitlist.")}}
+{{template "notice" (dict "Kind" "warning" "Text" "Everyone it was for was removed from the waitlist.")}}
 {{else}}
 <div class="number-strip number-strip-3">
   {{template "number" (dict "Label" "Sent" "Value" .Broadcast.Sent "Sub" (print "of " .Broadcast.Total))}}
