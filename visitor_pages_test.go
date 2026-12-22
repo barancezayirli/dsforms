@@ -752,7 +752,8 @@ func TestABrokenPageForVisitorsStillNamesNobody(t *testing.T) { // GRD-R17, T14-
 
 // TestWhatAPersonCannotSeeChangesNoAnswer: whatever is posted, the answer is the same to
 // the letter with something in the field that people don't see. Only then nothing is
-// stored, counted, sent or passed on.
+// stored, counted, sent or passed on. One thing differs: who is on a list already is
+// answered as anybody new, so that nobody can ask for an address and leave no trace.
 func TestWhatAPersonCannotSeeChangesNoAnswer(t *testing.T) { // T14-7
 	t.Parallel()
 	box := postbox.Open(t)
@@ -821,9 +822,6 @@ func TestWhatAPersonCannotSeeChangesNoAnswer(t *testing.T) { // T14-7
 		{"a sign-up", "/w/w2", urlencoded, "email=NEW&name=Ada", true},
 		{"one with a page to go to", "/w/w2", urlencoded, "email=NEW&_redirect=/other", true},
 		{"one with another site to go to", "/w/w3", urlencoded, "email=NEW&_redirect=https://else.example/", true},
-		{"one more", "/w/w2", urlencoded, "email=last@example.org", true},
-		{"a sign-up of somebody on the list", "/w/w2", urlencoded, "email=last@example.org&name=Ada", false},
-		{"the same with a name before the address", "/w/w2", urlencoded, "email=" + url.QueryEscape("Ada <last@example.org>"), false},
 		{"a sign-up without an address", "/w/w2", urlencoded, "name=Ada", false},
 		{"a sign-up with an address of spaces", "/w/w2", urlencoded, "email=++", false},
 		{"a sign-up with the address in a field Email", "/w/w2", urlencoded, "Email=ada@example.org", false},
@@ -836,10 +834,7 @@ func TestWhatAPersonCannotSeeChangesNoAnswer(t *testing.T) { // T14-7
 	} {
 		// It is there and empty when a person sends the example code, and not there at all
 		// when the owner left it out.
-		for i, as := range []struct{ without, accept string }{{"", chrome}, {"_honeypot=", chrome}, {"", asJSON}} {
-			if tt.what == "one more" && i > 0 {
-				break // it is on the list now
-			}
+		for _, as := range []struct{ without, accept string }{{"", chrome}, {"_honeypot=", chrome}, {"", asJSON}} {
 			without, accept := as.without, as.accept
 			where := fmt.Sprintf("T14-7 %s, to %s, Accept %.20s", tt.what, tt.path, accept)
 			send := func(who, field, query string) answer {
@@ -869,6 +864,46 @@ func TestWhatAPersonCannotSeeChangesNoAnswer(t *testing.T) { // T14-7
 					t.Errorf("%s, %s: %d %v %.300q, and without it %d %v %.300q", where, how, b.status, b.header, b.body, a.status, a.header, a.body)
 				}
 			}
+		}
+	}
+
+	// Whether an address is on the list: the first of it, one in the middle and the last.
+	people := []string{"first@example.org", "middle@example.org", "last@example.org"}
+	for _, list := range []struct{ id, to string }{{"w4", "/success?position=4"}, {"w5", "https://shop.example/thanks?from=form&position=4"}} {
+		if err := s.CreateWaitlist(store.Waitlist{ID: list.id, Name: "Launch", ConfirmSubject: "Joined", ConfirmBody: "Hi",
+			Redirect: map[string]string{"w5": "https://shop.example/thanks?from=form"}[list.id]}); err != nil {
+			t.Fatal(err)
+		}
+		for _, email := range people {
+			must(t, from("2001:db8:1::1", "/w/"+list.id, chrome, urlencoded, "email="+email), http.StatusFound)
+		}
+		before := written()
+		for _, accept := range []string{chrome, asJSON} {
+			ask := func(email, more, query string) answer {
+				return from("2001:db8:bad::2", "/w/"+list.id+query, accept, urlencoded, "email="+url.QueryEscape(email)+more)
+			}
+			fresh := ask("nobody@example.org", "&_honeypot=x", "")
+			to, body := list.to, ""
+			if accept == asJSON {
+				to, body = "", `{"already_joined":false,"position":4,"success":true}`+"\n"
+			}
+			if fresh.to != to || accept == asJSON && fresh.body != body {
+				t.Errorf("T14-7 somebody new, to %s, Accept %.20s: %d, to %q, %q, want to %q, %q", list.id, accept, fresh.status, fresh.to, fresh.body, to, body)
+			}
+			for _, email := range people {
+				name, _, _ := strings.Cut(email, "@")
+				for _, typed := range []string{email, strings.ToUpper(email), name + "@Example.Org", "  " + email + " ", email + ".", "<" + email + ">", "Ada <" + email + ">", `"` + name + `"@example.org`} {
+					for how, a := range map[string]answer{"": ask(typed, "&_honeypot=x", ""), "with a name": ask(typed, "&name=Ada&_honeypot=x", ""), "in the address": ask(typed, "", "?_honeypot=x")} {
+						if a.status != fresh.status || a.body != fresh.body || !maps.EqualFunc(a.header, fresh.header, slices.Equal) {
+							t.Errorf("T14-7 %q is on the list %s, Accept %.20s, %s: %d, to %q, %q, and somebody new %d, to %q, %q",
+								typed, list.id, accept, how, a.status, a.to, a.body, fresh.status, fresh.to, fresh.body)
+						}
+					}
+				}
+			}
+		}
+		if written() != before {
+			t.Fatalf("T14-7 on the list %s something is kept", list.id)
 		}
 	}
 
