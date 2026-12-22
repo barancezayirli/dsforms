@@ -213,6 +213,72 @@ func TestAPathOutsideTheDataFolder(t *testing.T) {
 	})
 }
 
+// TestALogWithoutItsDataFile is GRD-R5: the log SQLite keeps beside a data file
+// can hold messages that are nowhere else, and its owner may have moved the file
+// and left the log. One with something in it is refused, named together with the
+// file it belongs to; opening a new file under that name would lose it.
+func TestALogWithoutItsDataFile(t *testing.T) {
+	const (
+		oldLog, newLog, thirdLog = oldFile + "-wal", newFile + "-wal", thirdFile + "-wal"
+		oldShm, newShm           = oldFile + "-shm", newFile + "-shm"
+	)
+	for _, tc := range []struct {
+		name  string
+		files []string // with something in them
+		empty []string // with nothing in them
+		set   string   // the path is set to this one
+		want  outcome
+	}{
+		{"the old log alone", []string{oldLog}, nil, "", refuse(oldLog, oldFile)},
+		{"the new log alone", []string{newLog}, nil, "", refuse(newLog, newFile)},
+		{"the old log and its shared memory", []string{oldLog, oldShm}, nil, "", refuse(oldLog, oldFile)},
+		{"both logs", []string{oldLog, newLog}, nil, "", refuse(oldLog, oldFile, newLog, newFile)},
+		{"the old log beside a new file", []string{oldLog, newFile}, nil, "", refuse(oldLog, oldFile)},
+		{"the new log beside an old file", []string{newLog, oldFile}, nil, "", refuse(newLog, newFile)},
+		{"the old log beside a new file with its own log", []string{oldLog, newFile, newLog}, nil, "", refuse(oldLog, oldFile)},
+		{"the new log beside an old file with its own log", []string{newLog, oldFile, oldLog}, nil, "", refuse(newLog, newFile)},
+		{"the old log and the parked old copy", []string{oldLog, oldParked}, nil, "", refuse(oldLog, oldParked)},
+		{"the new log and the parked new copy", []string{newLog, newParked}, nil, "", refuse(newLog, newParked)},
+		// SQLite drops the log of a file with nothing in it, so that file counts
+		// as missing here as it does beside a parked copy.
+		{"the old log beside an old file with nothing in it", []string{oldLog}, []string{oldFile}, "", refuse(oldLog, oldFile)},
+		{"the new log beside a new file with nothing in it", []string{newLog}, []string{newFile}, "", refuse(newLog, newFile)},
+
+		{"the old file with its log is used", []string{oldFile, oldLog, oldShm}, nil, "", use(oldFile)},
+		{"the new file with its log is used", []string{newFile, newLog, newShm}, nil, "", use(newFile)},
+		{"an empty old log does not count", nil, []string{oldLog}, "", use(newFile)},
+		{"an empty new log does not count", nil, []string{newLog}, "", use(newFile)},
+		{"an empty old log beside a new file does not count", []string{newFile}, []string{oldLog}, "", use(newFile)},
+		{"an empty new log beside an old file does not count", []string{oldFile}, []string{newLog}, "", use(oldFile)},
+		{"shared memory alone does not count", []string{oldShm, newShm}, nil, "", use(newFile)},
+		{"new shared memory beside an old file does not count", []string{oldFile, newShm}, nil, "", use(oldFile)},
+
+		{"set to the old file, its own log", []string{oldLog}, nil, oldFile, refuse(oldLog, oldFile)},
+		{"set to the new file, its own log", []string{newLog}, nil, newFile, refuse(newLog, newFile)},
+		{"set to a third file, its own log", []string{thirdLog}, nil, thirdFile, refuse(thirdLog, thirdFile)},
+		{"set to a third file with nothing in it, its own log", []string{thirdLog}, []string{thirdFile}, thirdFile, refuse(thirdLog, thirdFile)},
+		{"set to a third file, its own log beside an old file", []string{thirdLog, oldFile}, nil, thirdFile, refuse(thirdLog, thirdFile)},
+		{"set to the old file that is there, the new log", []string{oldFile, newLog}, nil, oldFile, use(oldFile)},
+		{"set to the new file that is there, the old log", []string{newFile, oldLog}, nil, newFile, use(newFile)},
+		{"set to the new file that is not there, the old log", []string{oldLog}, nil, newFile, use(newFile)},
+		{"set to a third file, the logs of both names", []string{oldLog, newLog}, nil, thirdFile, use(thirdFile)},
+		{"set to a third file with its log", []string{thirdFile, thirdLog}, nil, thirdFile, use(thirdFile)},
+		{"set to a third file, its own log empty", nil, []string{thirdLog}, thirdFile, use(thirdFile)},
+	} {
+		t.Run("GRD-R5 "+tc.name, func(t *testing.T) {
+			dir := dataFolder(t, tc.files...)
+			for _, name := range tc.empty {
+				put(t, dir, name, "")
+			}
+			t.Setenv("DB_PATH", "")
+			if tc.set != "" {
+				t.Setenv("DB_PATH", filepath.Join(dir, tc.set))
+			}
+			tc.want.check(t, dir)
+		})
+	}
+}
+
 // TestSomethingElseInTheDataFilesPlace is GRD-R5 and GRD-AC10: a file with
 // nothing in it, a folder (which Docker makes when it is told to mount a file
 // that is not there) and a link that leads nowhere. Never a guess, and never a

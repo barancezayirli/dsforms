@@ -4,7 +4,7 @@ Commit: the one with `Tests: T6` on `phase-1/t6-upgrade`. Stubs: `config.Resolve
 
 | Where | Holds |
 |---|---|
-| `internal/config/dbpath_test.go` | the table of all 16 mixes × path not set, empty, old, new, third (R5, AC7–AC10); zero-byte file, folder, dangling link; unreadable folder (E5); `Load` |
+| `internal/config/dbpath_test.go` | the table of all 16 mixes × path not set, empty, old, new, third (R5, AC7–AC10); zero-byte file, folder, dangling link; unreadable folder (E5); a log without its data file; `Load` |
 | `internal/cli/cli_test.go` | every command in-process: words and exit codes of 1.3.0, taken by running a build of its tag (R6, AC11, D13) |
 | `datafile_test.go` | the built program: server and every command agree (AC12), AC7 with the log, AC8, AC9, AC10, the sweep, D4, the example settings |
 | `commands_test.go` | the Dockerfile's own link and start command, the 1.3.0 guide's lines, a backup while visitors write, the Compose files (D12) |
@@ -26,10 +26,11 @@ Green today, red when broken: `TestTheComposeFilesKeepTheirNames`, `TestThePerso
 - Say so where it is no longer true that a start makes an empty database: `internal/backup/backup.go:448,519,532`, `docs/operations.md:149`.
 - Add `internal/dirstate` where `internal/oldname` is listed: `AGENTS.md`, `docs/development.md`, `scripts/cover.sh`, `tooling=`.
 
-## Decisions, to confirm
+## Decisions, all settled by the lead
 
 1. An old file with only a parked new copy (E2 says use, E6 says refuse), and both parked copies alone: refused, both named.
 2. A zero-byte data file is used, as in 1.3.0; beside its parked copy it counts as missing; beside a file of the other name it counts as there.
 3. A folder or a dangling link in a data file's place: refused and named, for a set path too.
 4. A missing data folder is refused with its reason, not taken for an empty one.
 5. 1.3.0 for real builds in a second, but GitHub's checkout has no tags, so no Go test does it: the script does, and T8's stored database.
+6. A log (`-wal`) with something in it whose data file is missing holds messages nobody else has: refused, with the log and its data file named, nothing changed. With no path set this holds for both names, also when the other name's file is there; with a path set, for that path's own log alone. An empty log, or a `-shm` alone, does not count. A zero-byte data file counts as missing here too, since SQLite drops its log. With the parked copy there as well, the message names both. Tests: `TestALogWithoutItsDataFile` (config), `TestALogLeftBehindIsNotLost` (the program).

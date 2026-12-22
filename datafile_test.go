@@ -615,6 +615,60 @@ func TestAnInterruptedRestoreIsFinishedByHand(t *testing.T) {
 	}
 }
 
+// TestALogLeftBehindIsNotLost is GRD-R5 and GRD-AC12: the data file was moved away
+// and its log was not, which holds messages that are nowhere else. The server and
+// every command refuse, and with the file back in its place everything is there.
+func TestALogLeftBehindIsNotLost(t *testing.T) {
+	t.Parallel()
+	built := forAnyFolder(t)
+	for _, tc := range []struct {
+		name, file, other string
+		set               bool
+	}{
+		{"GRD-R5 the old name, no path set", oldData, "", false},
+		{"GRD-R5 the new name, no path set", newData, "", false},
+		{"GRD-R5 the old name beside a new file, no path set", oldData, newData, false},
+		{"GRD-R5 the new name beside an old file, no path set", newData, oldData, false},
+		{"GRD-R5 the path is set to another name", "elsewhere.db", "", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			p := newProgram(t, built)
+			stoppedByForce(t, p.data(tc.file), "shop")
+			away := filepath.Join(p.dir, "moved.db")
+			if err := os.Rename(p.data(tc.file), away); err != nil {
+				t.Fatal(err)
+			}
+			if tc.other != "" {
+				dataFile(t, p.data(tc.other), "other")
+			}
+			if tc.set {
+				p = p.set(tc.file)
+			}
+
+			server := p.refuses(t)
+			if !regexp.MustCompile(`data/`+regexp.QuoteMeta(tc.file)+`-wal\b`).MatchString(server) ||
+				!regexp.MustCompile(`data/`+regexp.QuoteMeta(tc.file)+`(?:[^\w.-]|\.?(?:\s|$))`).MatchString(server) {
+				t.Errorf("the server does not name the log and the file it belongs to:\n%s", server)
+			}
+			for _, args := range everyCommand {
+				said, isError := strings.CutPrefix(p.refuses(t, args...), "Error: ")
+				if said = strings.TrimSpace(said); !isError || said == "" || !strings.Contains(server, said) {
+					t.Errorf("%q says %q, want \"Error: \" and what the server says:\n%s", args, said, server)
+				}
+			}
+
+			if err := os.Rename(away, p.data(tc.file)); err != nil {
+				t.Fatal(err)
+			}
+			if tc.other != "" {
+				p = p.set(tc.file) // now both are there, and the person chooses
+			}
+			signIn(t, p.start(t), "shop", passphrase).shows(t, "shop", "from shop", "still in the log")
+		})
+	}
+}
+
 // TestAStartRemovesUnfinishedUploadsAlone is GRD-AC10 (design §3): the uploads of
 // both versions go, and the backups and parked copies beside them stay.
 func TestAStartRemovesUnfinishedUploadsAlone(t *testing.T) {
