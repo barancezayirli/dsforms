@@ -95,6 +95,8 @@ func TestWhatAVisitorTypesIsTextInTheConfirmation(t *testing.T) {
 		`<a href="https://evil.example">claim it</a>`:                 "",
 		"https://evil.example/claim":                                  "",
 		"Ada, claim it at evil.example":                               "",
+		"Ada, claim it at evil\u3002\u200bexample":                    "", // T10-N5
+		"Ada, claim it at Evil.Example":                               " Ada, claim it at Evil. Example",
 		"{{email}}":                                                   " {{email}}",
 		"{{position}} {{name}}":                                       " {{position}} {{name}}",
 		"</style><img src=x>":                                         " </style><img src=x>",
@@ -137,6 +139,20 @@ func TestANameInTheSubjectOfTheConfirmation(t *testing.T) {
 		if e := confirmed(t, wl, url.Values{"name": {name}}); e.Subject != name {
 			t.Errorf("T10-AC1 the subject is %q, want %q", e.Subject, name)
 		}
+	}
+}
+
+// T10-N6
+func TestAConfirmationWithNothingInItsSubject(t *testing.T) {
+	t.Parallel()
+	wl := workshop
+	wl.ConfirmSubject = "{{name}}"
+	for _, name := range []string{"", "evil.example"} {
+		e := confirmed(t, wl, url.Values{"name": {name}})
+		if e.Subject != "Workshop places" {
+			t.Errorf("T10-N6 with the name %q the subject is %q, want the waitlist's name", name, e.Subject)
+		}
+		e.Says(t, "Workshop places", "Workshop places Hi, you are number 3") // at the top, and as the title
 	}
 }
 

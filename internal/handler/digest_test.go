@@ -287,15 +287,22 @@ func TestDigestNeverShowsTheTextOfAMessage(t *testing.T) {
 	}
 }
 
-// T10-AC1, design E7: DIGEST_TO is typed by whoever runs the server.
-func TestDigestReachesAnAddressWithALineBreakAtItsEnd(t *testing.T) {
+// T10-AC1, design E7: DIGEST_TO is typed by whoever runs the server. T10-N4: the
+// digest goes to that address, read once.
+func TestDigestReachesTheAddressThatWasTyped(t *testing.T) {
 	t.Parallel()
-	s, box, d := digestFixture(t)
-	hold(t, s, "h1", map[string]string{"name": "Bot\r\nBcc: eve@evil.example"}, 6, time.Now().UTC())
-	d.To = "ops@example.com\r\n"
-	e := digested(t, d, box)
-	if e.To.Address != "ops@example.com" || len(e.Header["Bcc"]) != 0 || len(box.Got()[0].To) != 1 {
-		t.Errorf("T10-AC1 the digest went to %q:\n%.500s", box.Got()[0].To, e.Raw)
+	for typed, want := range map[string]string{
+		"ops@example.com\r\n":         "ops@example.com",
+		`"\"ops\""@example.com`:       `"ops"@example.com`,
+		`Ops <"on call"@example.com>`: "on call@example.com",
+	} {
+		s, box, d := digestFixture(t)
+		hold(t, s, "h1", map[string]string{"name": "Bot\r\nBcc: eve@evil.example"}, 6, time.Now().UTC())
+		d.To = typed
+		e := digested(t, d, box)
+		if e.To.Address != want || len(e.Header["Bcc"]) != 0 || len(box.Got()[0].To) != 1 {
+			t.Errorf("T10-N4 for %q the digest went to %q:\n%.500s", typed, box.Got()[0].To, e.Raw)
+		}
 	}
 }
 

@@ -1,19 +1,25 @@
 package letter_test
 
 import (
+	"slices"
 	"strings"
 	"testing"
+	"unicode"
 
 	"github.com/barancezayirli/formward/internal/letter"
 )
 
+// places is the waitlist's name.
+const places = "Workshop places"
+
 // filledIn is one owner's text as the subject, the title and the body of an email
 // to a person, made the way both waitlist emails are. All three say the same, but
-// for the line breaks a subject can't have. owners is what is left of the owner's
-// own words in the body.
-func filledIn(t *testing.T, text string, p letter.Person) (said, owners string) {
+// for the line breaks a subject can't have, and for a text that comes to nothing:
+// then the subject is the waitlist's name (T10-N6). owners is what is left of the
+// owner's own words in the body.
+func filledIn(t testing.TB, text string, p letter.Person) (said, owners string) {
 	t.Helper()
-	subject, l := letter.ForWaitlist("Workshop places", text, text, p)
+	subject, l := letter.ForWaitlist(places, text, text, p)
 	var all, own strings.Builder
 	for _, s := range l.Body {
 		all.WriteString(s.Text)
@@ -21,9 +27,13 @@ func filledIn(t *testing.T, text string, p letter.Person) (said, owners string) 
 			own.WriteString(s.Text)
 		}
 	}
+	want := strings.Join(strings.Fields(all.String()), " ")
+	if want == "" {
+		want = places
+	}
 	for part, says := range map[string]string{"subject": subject, "title": l.Title} {
-		if strings.Join(strings.Fields(says), " ") != strings.Join(strings.Fields(all.String()), " ") {
-			t.Errorf("GRD-R21 the %s says %q, and the body %q", part, says, all.String())
+		if strings.Join(strings.Fields(says), " ") != want {
+			t.Errorf("GRD-R21, T10-N6 the %s says %q, and the body %q", part, says, all.String())
 		}
 	}
 	return all.String(), own.String()
@@ -82,81 +92,205 @@ func TestAPersonIsPutIntoTheOwnersText(t *testing.T) {
 // T10-S5, GRD-D17: an empty name beside the owner's address changes nothing about it.
 func TestAnAddressBesideAnEmptyNameIsStillALink(t *testing.T) {
 	t.Parallel()
-	const places = "https://boxworks.example/places"
-	for _, text := range []string{places + " {{name}}", places + " {{name}}, soon", "{{name}} " + places, "See {{name}} " + places + "\n{{name}}"} {
-		_, l := letter.ForWaitlist("Workshop places", "Hello", text, letter.Person{Email: "ada@example.com", Position: 1})
+	const address = "https://boxworks.example/places"
+	for _, text := range []string{address + " {{name}}", address + " {{name}}, soon", "{{name}} " + address, "See {{name}} " + address + "\n{{name}}"} {
+		_, l := letter.ForWaitlist(places, "Hello", text, letter.Person{Email: "ada@example.com", Position: 1})
 		e := render(t, l)
-		if got := e.Page.Links(); len(got) != 1 || got[0] != places {
-			t.Errorf("T10-S5 %q has the links %q, want %q", text, got, places)
+		if got := e.Page.Links(); len(got) != 1 || got[0] != address {
+			t.Errorf("T10-S5 %q has the links %q, want %q", text, got, address)
 		}
 	}
 }
 
-const (
-	greeting = "Hi {{name}}, see https://boxworks.example/places."
-	greeted  = "Hi, see https://boxworks.example/places."
-)
-
-// T10-N1: a name with a web address in it is left out, as an empty one is.
-func TestANameWithAWebAddressIsLeftOut(t *testing.T) {
+// T10-N6: a subject that comes to nothing is the waitlist's name.
+func TestAnEmptySubjectIsTheNameOfTheWaitlist(t *testing.T) {
 	t.Parallel()
-	names := []string{
-		strings.Repeat("Ada ", 40) + "evil.example",    // after what would be shown
-		strings.Repeat("a", 95) + " https://a.example", // where it would be cut
-		"Ada\r\nevil.example",
+	for _, subject := range []string{"{{name}}", " {{name}} ", "{{name}}{{name}}", "{{position}}", "\u00a0{{name}}\n", "", " "} {
+		for _, name := range []string{"", " ", "evil.example"} {
+			got, l := letter.ForWaitlist(places, subject, "Hello", letter.Person{Name: name, Email: "ada@example.com"})
+			if got != places || l.Title != places {
+				t.Errorf("T10-N6 for %q and the name %q the subject is %q and the title %q, want %q", subject, name, got, l.Title, places)
+			}
+		}
 	}
-	// T10-D1: in any capitals, the common endings, and two letters after a part of
-	// two letters or more.
-	for _, ending := range []string{"com", "net", "org", "info", "biz", "io", "co", "app", "dev", "xyz", "online", "shop", "site", "top", "club", "me", "de", "uk"} {
-		title := strings.ToUpper(ending[:1]) + ending[1:]
-		names = append(names, "evil."+ending, "Evil."+title, "EVIL."+strings.ToUpper(ending), "Ada, see Evil."+title+"/x", "(Shop.Evil."+title+")", "Ada@Evil."+title+".")
+	if got, _ := letter.ForWaitlist(places, "{{name}}!", "Hello", letter.Person{Email: "ada@example.com"}); got != "!" {
+		t.Errorf("T10-N6 a subject with a sign in it is %q, want it as it is", got)
+	}
+}
+
+// called is a person's name as an email says it, "" when it is left out.
+func called(t testing.TB, typed string) string {
+	t.Helper()
+	said, _ := filledIn(t, "Hi {{name}}!", letter.Person{Name: typed, Email: "ada@example.com", Position: 1})
+	name, begins := strings.CutPrefix(said, "Hi")
+	name, ends := strings.CutSuffix(name, "!")
+	if !begins || !ends || name != "" && name[0] != ' ' {
+		t.Errorf("GRD-R21 with the name %q the email says %q", typed, said)
+	}
+	return strings.TrimPrefix(name, " ")
+}
+
+// leftOut are names that hold a web address or an email address.
+func leftOut() (names []string) {
+	names = []string{
+		"Ada\r\nevil.example", "Ada @ Boxworks", "@", "Awww.Ada", "WWW.", "www. Ada", "WwW\u3002Ada",
+		"Ada 3.5", "Ada.4", "1.1.1.1", "\u0661.\u0662", "ada-.bob", "ada_.bob", "a.b", "A.b",
+		strings.Repeat("a", 90) + " evil.example", // cut inside of it
+
+		// a letter and its accent, typed as one character or as two
+		"caf\u00e9.example", "cafe\u0301.example", "Rene\u0301.4",
+
+		// what nobody sees is not there
+		"evil.\u200bcom", "evil\u200b.com", "evil\u00ad.com", "evil.\u2060com", "evil.\u034fcom", "evil.\u202ecom", "evil.\u3164com",
+		"evil\ufe0f.com", "evil.\ufe0fcom", "evil\U000e0063.com", "evil.\u200dcom", "evil\u200c.com", "evil\ufeff\u200b.\u00ad\u200dcom",
+		"evil\u200b\uff0ecom", "http:\u200b//evil", "http\u200d://evil", "http:/\u200c/evil", "w\u200bww.Evil", "www\u2060.Evil",
 	}
 	for _, address := range []string{
 		"https://evil.example/a", "http://evil", "HTTPS://Evil.Example", "ftp://evil", "x://y",
 		"www.evil.example", "www.evil", "WWW.Evil.Example",
-		"evil.example", "evil.com", "shop.evil.example", "evil-shop.co.uk", "münchen.example", "24.evil.example", "ada@evil.example",
+		"evil.example", "evil.com", "shop.evil.example", "evil-shop.co.uk", "münchen.example", "24.evil.example", "EVIL.com", "Evil.somethingNew",
+		"evil\u3002com", "evil\uff0ecom", "evil\uff61com",
+		"ada@evil.example", "Ada@Evil.Com", "ada@evil",
 	} {
 		for _, around := range [][2]string{{"", ""}, {"Ada ", " now"}, {"(", ")"}, {"Ada, ", "."}, {"Ada:", "/x?y=1"}, {"“", "”!"}, {"אדה ", " שלום"}, {"<a href=\"", "\">x</a>"}} {
 			names = append(names, around[0]+address+around[1])
 		}
 	}
-	for _, name := range names {
-		if said, _ := filledIn(t, greeting, letter.Person{Name: name, Email: "ada@example.com", Position: 1}); said != greeted {
-			t.Errorf("T10-N1 with the name %q the email says %q, want %q", name, said, greeted)
+	return names
+}
+
+// kept is how a name reads that is not left out.
+var kept = map[string]string{
+	// A dot with a letter right behind it gets a blank, whatever word that is.
+	"J.R.R. Tolkien": "J. R. R. Tolkien", "J.R.R.Tolkien": "J. R. R. Tolkien", "Dr.Who": "Dr. Who", "DR.WHO": "DR. WHO", "St.John": "St. John",
+	"J.Smith": "J. Smith", "Ph.D. Ada": "Ph. D. Ada", "Evil.Com": "Evil. Com", "EVIL.COM": "EVIL. COM", "Shop.Evil.Co.Uk/x": "Shop. Evil. Co. Uk/x",
+	"И.Иванов": "И. Иванов", "د.أحمد": "د. أحمد", "田.太郎": "田. 太郎", "田。太郎": "田。 太郎", "Ada\uff0eBob\uff61Eve": "Ada\uff0e Bob\uff61 Eve",
+	"(Ada).Bob": "(Ada). Bob", "(Ada).bob": "(Ada). bob", "Ada..Bob": "Ada.. Bob",
+	strings.Repeat("J.", 50): strings.TrimSpace(strings.Repeat("J. ", 50)), // a hundred characters, before the blanks
+
+	// What nobody sees goes.
+	"A\u00adda\u200b": "Ada", "\u202eAda\u202c": "Ada", "\ufeffAda \u2060Bob": "Ada Bob", "Dr.\u200bWho": "Dr. Who", "Ada\u200d": "Ada", "Ada \u200d Bob": "Ada Bob",
+	"\u200cAda": "Ada", "Ada\U000e0063\U000e006f\U000e006d": "Ada", "\u3164": "", "\u200b\u200d": "",
+	strings.Repeat("\u200b", 100) + "Ada": "Ada",
+}
+
+// asTyped are names that don't change by a letter.
+var asTyped = []string{
+	"J. R. R. Tolkien", "St. John", "Dr. Who", "J. Smith", "Sammy Davis Jr.", "Ada B.", "Ada...", "Ada. Bob.", ".", "Ada .5", "1. FC Köln",
+	"Yılmaz Ö.", "Ж. Иванов", "Γ. Παπαδόπουλος", "د. أحمد", "山田 太郎", "महेश कुमार", "김민준", "ד\"ר כהן", "Rene\u0301",
+	"O'Brien-Smith, Ada", "Ada: Bob / Eve", "wwwilma", "www", "<b>Dora</b> & Co", "http", "https:", "// Ada",
+	// The two joiners belong to the word or the picture they stand in.
+	"علی\u200cرضا", "ශ\u0dca\u200dර\u0dd3", "क\u094d\u200dष", "👩\u200d🚀 Ada", "👩🏽\u200d🚀", "👨\u200d👩\u200d👧 Eve",
+	// So does what makes a picture of a sign, and a flag of its letters.
+	"❤\ufe0f Ada", "❤\ufe0f\u200d🔥", "👩🏽\u200d⚕\ufe0f", "🏴\U000e0067\U000e0062\U000e0065\U000e006e\U000e0067\U000e007f Ada",
+}
+
+// T10-N5: a name with an address in it is left out, as an empty one is, whatever
+// that address ends in.
+func TestANameWithAWebAddressIsLeftOut(t *testing.T) {
+	t.Parallel()
+	for _, name := range leftOut() {
+		if got := called(t, name); got != "" {
+			t.Errorf("T10-N5 the name %q reads %q, want it left out", name, got)
 		}
 	}
 }
 
-// T10-N1, T10-D1: a dot alone makes no address, in any script, nor does a name that
-// begins as a common ending does.
+// T10-N5: every other name is there, and only a dot right before a letter changes it.
 func TestANameWithADotIsKept(t *testing.T) {
 	t.Parallel()
-	for _, name := range []string{
-		"J.R.R. Tolkien", "J.R.R.Tolkien", "St. John", "Dr.Who", "Dr. Who", "J. Smith", "J.Smith", "St.John", "J.Wu", "J.Li Wu", "DR.WHO",
-		"Dr.Cooper", "Dr.Melissa", "Dr.Ionescu", "Dr.Topol", "St.Clubb", "Dr.Dee", "Sammy Davis Jr.", "Ada B.", "Ph.D. Ada", "Ada...", "Ada. Bob.",
-		"Yılmaz Ö.", "Ж. Иванов", "И.Иванов", "Γ. Παπαδόπουλος", "د. أحمد", "د.أحمد", "山田 太郎", "महेश कुमार", "김민준", "ד\"ר כהן",
-		"O'Brien-Smith, Ada", "Ada: Bob / Eve", "wwwilma", "<b>Dora</b> & Co", "👩‍🚀 Ada", "http", "Ada @ Boxworks", "1. FC Köln",
-	} {
-		want := strings.ReplaceAll(greeting, "{{name}}", name)
-		if said, _ := filledIn(t, greeting, letter.Person{Name: name, Email: "ada@example.com", Position: 1}); said != want {
-			t.Errorf("T10-N1 with the name %q the email says %q, want %q", name, said, want)
+	for typed, want := range kept {
+		if got := called(t, typed); got != want {
+			t.Errorf("T10-N5 the name %q reads %q, want %q", typed, got, want)
 		}
 	}
+	for _, name := range asTyped {
+		if got := called(t, name); got != name {
+			t.Errorf("T10-N5 the name %q reads %q, want it as it was typed", name, got)
+		}
+	}
+}
+
+// unseen says that nobody sees this character by itself.
+func unseen(r rune) bool {
+	return unicode.In(r, unicode.Cf, unicode.Other_Default_Ignorable_Code_Point, unicode.Variation_Selector)
+}
+
+// without is s without the characters that drop is true for.
+func without(s string, drop func(rune) bool) string {
+	return strings.Map(func(r rune) rune {
+		if drop(r) {
+			return -1
+		}
+		return r
+	}, s)
+}
+
+const dots = ".\u3002\uff0e\uff61"
+
+// T10-N5: whatever is typed as a name, what is sent of it leads nowhere, and is
+// what was typed. An address can't begin a part of its name with "-" or "_", so
+// behind a dot only letters and digits count.
+func FuzzANameLeadsNowhere(f *testing.F) {
+	for _, name := range slices.Concat(leftOut(), asTyped) {
+		f.Add(name)
+	}
+	for typed := range kept {
+		f.Add(typed)
+	}
+	f.Fuzz(func(t *testing.T, typed string) {
+		typed = string([]rune(typed)) // a byte that is no text is a "\ufffd"
+		sent := called(t, typed)
+		seen := without(sent, unseen)
+		if strings.Contains(seen, "://") || strings.Contains(seen, "@") {
+			t.Errorf("T10-N5 the name %q reads %q, with an address in it", typed, sent)
+		}
+		r := []rune(seen)
+		for i := 1; i+1 < len(r); i++ {
+			if strings.ContainsRune(dots, r[i]) &&
+				(unicode.In(r[i-1], unicode.L, unicode.M, unicode.Nd) || r[i-1] == '-' || r[i-1] == '_') &&
+				unicode.In(r[i+1], unicode.L, unicode.Nd) {
+				t.Errorf("T10-N5 the name %q reads %q, with the dot of an address", typed, sent)
+			}
+		}
+		if sent != strings.Join(strings.Fields(sent), " ") {
+			t.Errorf("T10-N5 the name %q reads %q, which is not one line", typed, sent)
+		}
+		if sent == "" {
+			return
+		}
+		gone := func(r rune) bool { return unseen(r) || unicode.IsSpace(r) }
+		said, all := without(sent, gone), without(typed, gone)
+		if start, cut := strings.CutSuffix(said, "…"); said != all && !(cut && strings.HasPrefix(all, start)) {
+			t.Errorf("T10-N5 the name %q reads %q, which is something else", typed, sent)
+		}
+		plain := typed == strings.Join(strings.Fields(typed), " ") && len([]rune(typed)) <= 100 &&
+			!strings.ContainsAny(typed, dots) && !strings.ContainsFunc(typed, unseen)
+		if plain && sent != typed {
+			t.Errorf("T10-N5 the name %q reads %q, want it as it was typed", typed, sent)
+		}
+	})
 }
 
 // T10-N1: a name is one line of at most 100 characters, cut as a list cuts it.
+// T10-N5: what nobody sees is not counted, and what is cut off is not looked at.
 func TestANameIsOneLineOfAHundredCharacters(t *testing.T) {
 	t.Parallel()
 	for typed, want := range map[string]string{
-		strings.Repeat("ğ", 100):                strings.Repeat("ğ", 100),
-		strings.Repeat("ğ", 100) + "\n":         strings.Repeat("ğ", 100),
-		strings.Repeat("ğ", 101):                strings.Repeat("ğ", 100) + "…",
-		strings.Repeat("w", 99) + "👩‍👩‍👧":       strings.Repeat("w", 99) + "…",
-		strings.Repeat("Win a prize today ", 9): strings.TrimSpace(strings.Repeat("Win a prize today ", 5)) + " Win a priz…",
-		"  Ada \r\n\r\n\t Lovelace\u2028":       "Ada Lovelace",
+		strings.Repeat("ğ", 100):                       strings.Repeat("ğ", 100),
+		strings.Repeat("ğ", 100) + "\n":                strings.Repeat("ğ", 100),
+		strings.Repeat("ğ", 101):                       strings.Repeat("ğ", 100) + "…",
+		strings.Repeat("ğ", 100) + "\u200b\u00ad":      strings.Repeat("ğ", 100),
+		strings.Repeat("\u200bğ", 100):                 strings.Repeat("ğ", 100),
+		strings.Repeat("w", 99) + "👩‍👩‍👧":              strings.Repeat("w", 99) + "…",
+		strings.Repeat("Win a prize today ", 9):        strings.TrimSpace(strings.Repeat("Win a prize today ", 5)) + " Win a priz…",
+		"  Ada \r\n\r\n\t Lovelace\u2028":              "Ada Lovelace",
+		strings.Repeat("Ada ", 40) + "evil.example":    strings.TrimSpace(strings.Repeat("Ada ", 25)) + "…",
+		strings.Repeat("a", 95) + " https://a.example": strings.Repeat("a", 95) + " http…",
+		strings.Repeat("a", 94) + " evil.example":      strings.Repeat("a", 94) + " evil.…",
 	} {
-		if said, _ := filledIn(t, "Hi {{name}}!", letter.Person{Name: typed, Email: "ada@example.com", Position: 1}); said != "Hi "+want+"!" {
-			t.Errorf("T10-N1 with the name %q the email says %q, want %q", typed, said, "Hi "+want+"!")
+		if got := called(t, typed); got != want {
+			t.Errorf("T10-N1 the name %q reads %q, want %q", typed, got, want)
 		}
 	}
 }

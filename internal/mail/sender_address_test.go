@@ -282,6 +282,7 @@ func TestAnAddressIsQuotedOnce(t *testing.T) {
 			`"john, doe"@example.com`:        `john, doe@example.com`,
 			`"john@home"@example.com`:        `john@home@example.com`,
 			`"john \"jo\" doe"@example.com`:  `john "jo" doe@example.com`,
+			`"\"john\""@example.com`:         `"john"@example.com`, // T10-N4: quotes that are part of it
 			`"john\\doe"@example.com`:        `john\doe@example.com`,
 			"\"john doe\"@example.com\r\n":   `john doe@example.com`,
 			`"plain"@example.com`:            `plain@example.com`,

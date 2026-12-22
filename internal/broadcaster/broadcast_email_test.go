@@ -46,7 +46,7 @@ func waitlist(t *testing.T, name string, people ...joined) (*store.Store, *postb
 	return s, box, &Worker{
 		Store:     s,
 		Mailer:    &mail.Mailer{Host: box.Host, Port: box.Port, From: "Boxworks <hello@boxworks.example>", BaseURL: "https://forms.example.com"},
-		BatchSize: 10, MaxAttempts: 3, sleepFn: func() {},
+		BatchSize: 20, MaxAttempts: 3, sleepFn: func() {},
 	}
 }
 
@@ -126,6 +126,8 @@ func TestWhatAPersonTypedIsTextInABroadcast(t *testing.T) {
 		{joined{"link@example.com", `<a href="https://evil.example">x</a>`}, ""},
 		{joined{"address@example.com", "https://evil.example"}, ""},
 		{joined{"host@example.com", "Ada, claim it at evil.example"}, ""},
+		{joined{"hidden@example.com", "Ada, claim it at evil\u3002\u200bexample"}, ""}, // T10-N5
+		{joined{"initials@example.com", "J.R.R. Tolkien"}, " J. R. R. Tolkien"},
 	}
 	var all []joined
 	var to []string
@@ -349,5 +351,16 @@ func TestAServerThatStoppedIsTriedAgain(t *testing.T) {
 				t.Errorf("T10-N2 the delivery is %+v after %d emails, want one sent", got, len(box.Got()))
 			}
 		})
+	}
+}
+
+// T10-N6
+func TestABroadcastWithNothingInItsSubject(t *testing.T) {
+	t.Parallel()
+	s, box, w := waitlist(t, "Workshop places", joined{hannah, "Hannah"}, joined{mehmet, ""})
+	broadcast(t, s, "{{name}}", "Hello", hannah, mehmet)
+	got := received(t, w, box)
+	if got[hannah].Subject != "Hannah" || got[mehmet].Subject != "Workshop places" {
+		t.Errorf("T10-N6 the subjects are %q and %q", got[hannah].Subject, got[mehmet].Subject)
 	}
 }

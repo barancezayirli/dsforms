@@ -178,6 +178,84 @@ func TestTheOwnerReadsANameAsItWasTyped(t *testing.T) {
 	}
 }
 
+// T10-N4: the pages show the address that gets the email: of a person on a waitlist,
+// for the confirmation and an email to everyone, and of a form, about a new message.
+func TestAnEmailGoesToTheAddressOnThePage(t *testing.T) {
+	t.Parallel()
+	r, s, box, worker := mailRouter(t)
+	owner := admin(t, r)
+	if err := s.CreateWaitlist(store.Waitlist{ID: "wl", Name: "Places", ConfirmSubject: "Joined", ConfirmBody: "Hi"}); err != nil {
+		t.Fatal(err)
+	}
+	typed := map[string]int{
+		`hannah@example.com`:         http.StatusFound,
+		`"john doe"@example.com`:     http.StatusFound,
+		`"\"hannah\""@example.com`:   http.StatusBadRequest,
+		`"\"john doe\""@example.com`: http.StatusBadRequest,
+	}
+	for address, status := range typed {
+		a := newVisitor(t, r).post("/w/wl", url.Values{"email": {address}})
+		if a.status != status || status == http.StatusBadRequest && strings.TrimSpace(a.body) != "invalid email" {
+			t.Errorf("T10-N4 joining as %q answers %d %q, want %d", address, a.status, a.body, status)
+		}
+	}
+	want := []string{"hannah@example.com", "john doe@example.com"}
+	list := must(t, owner.get("/admin/waitlists/wl"), http.StatusOK)
+	for _, address := range want {
+		if strings.Count(list.words, address) != 1 {
+			t.Errorf("T10-N4 the page has %q %d times, want once:\n%s", address, strings.Count(list.words, address), list.words)
+		}
+	}
+	if strings.Contains(list.words, `"@example.com`) {
+		t.Errorf("T10-N4 the page shows an address in quotes:\n%s", list.words)
+	}
+	reached := func(subject string) (to []string) {
+		for _, m := range box.Got() {
+			if e := m.Open(t); e.Subject == subject {
+				to = append(to, e.To.Address)
+			}
+		}
+		slices.Sort(to)
+		return to
+	}
+	box.Wait(t, len(want))
+	must(t, owner.post("/admin/waitlists/wl/broadcast", url.Values{"subject": {"News"}, "body": {"Hi"}}), http.StatusFound)
+	if _, err := worker.RunOnce(); err != nil {
+		t.Fatal(err)
+	}
+	for _, subject := range []string{"Joined", "News"} {
+		if to := reached(subject); !slices.Equal(to, want) {
+			t.Errorf("T10-N4 %q went to %q, want %q", subject, to, want)
+		}
+	}
+
+	for typed, want := range map[string]string{
+		`"john doe"@example.com`: "john doe@example.com", `"\"me\""@example.com`: `"me"@example.com`,
+	} {
+		if err := s.CreateForm(store.Form{ID: "f1", Name: "Contact", EmailTo: "old@example.com"}); err != nil {
+			t.Fatal(err)
+		}
+		must(t, owner.post("/admin/forms/f1/edit", url.Values{"name": {"Contact"}, "email_to": {typed}}), http.StatusFound)
+		shown := ""
+		for _, el := range must(t, owner.get("/admin/forms/f1/edit"), http.StatusOK).elements {
+			if el.name == "input" && el.attr("name") == "email_to" {
+				shown = el.attr("value")
+			}
+		}
+		if shown != typed {
+			t.Errorf("T10-N4 the form's page shows %q, want %q", shown, typed)
+		}
+		n := len(box.Got())
+		must(t, newVisitor(t, r).post("/f/f1", url.Values{"name": {"Ada"}, "message": {"Hello"}}), http.StatusFound)
+		if to := box.Wait(t, n+1)[n].Open(t).To.Address; to != want {
+			t.Errorf("T10-N4 the form's page shows %q, and the email goes to %q", shown, to)
+		}
+		if err := s.DeleteForm("f1"); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
 // T10-N2: the program ends when it is asked to, also while a mail server keeps an
 // email without an answer. Docker waits ten seconds before it ends it by force.
 func TestClosingTheAppDoesNotWaitForAMailServer(t *testing.T) {

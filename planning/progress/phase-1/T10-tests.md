@@ -41,7 +41,7 @@ Stub: `(*mail.Mailer).limits`, with `Limits{Step, Confirm}` beside it (0 is the 
 
 | Finding | Test | Now |
 |---|---|---|
-| N1, D1 | internal/letter/fill_test.go (addresses, names with a dot, 100 characters: subject, title and body); confirmation_test.go, broadcast_email_test.go; email_test.go: the owner's export has what was typed | red |
+| N1 | internal/letter/fill_test.go (addresses, names with a dot, 100 characters: subject, title and body); confirmation_test.go, broadcast_email_test.go; email_test.go: the owner's export has what was typed | red |
 | N2 | internal/mail/limits_test.go (each step held, endless or ended; after the text; QUIT), mail_test.go (the two limits), broadcast_email_test.go (not sent again, the rest get theirs) | red |
 | N2 | email_test.go: closing the app; limits_test.go: a refusal, longer to confirm than for a step, the login only in private | green |
 | N3 | internal/sender/cut_test.go, sender_address_test.go (a second "@": green) | red |
@@ -59,8 +59,27 @@ For the builder:
 - S5: a line break before `{{name}}` stays. "https://… {{name}}" with an empty name is still a link: the empty span must not stand right behind the address.
 - T10-3: in a name, an encoded word may only hold letters, digits and `!*+-/=_`. One in UTF-8 can be read and written again, as now.
 - D2: an address with accents goes out as it is. Seen with 1.3.0's mail.go: "hallo@müller.example" stood bare in `From:` or `To:` and in MAIL FROM or RCPT TO (with a login, MAIL FROM had SMTP_USER). A server that offers 8BITMIME and SMTPUTF8 was asked for `BODY=8BITMIME SMTPUTF8`, by `(*smtp.Client).Mail` itself; one that doesn't got the same without it. A name beside it is still encoded.
-- D1: a common ending in capitals counts only as a whole: "Evil.Me" does, "Dr.Melissa" doesn't. "EVIL.EXAMPLE" is none, as "DR.WHO" is. "Dr.Wu" is one, by the rule of two letters.
 - S1: the wrapper's `text-align:left` has to go too, or `dir` alone moves nothing.
 - S2: at 195 it is the button "Open quarantine" that sticks out (121 px, for its longest word and its padding). The score fits.
 - S3 needs places of their own in `Letter`; `TestBothVersionsSayEveryPartOfALetterInTheSameOrder` counts them by itself.
 - `e2e_reach=` in .claude/workflow.conf has no `letter` yet, so a change of letter.html alone runs no browser test.
+
+## The last round: N4 to N7
+
+No stubs. All green on a rough build, both fuzz tests for 40 seconds too; each decision undone there turned one red.
+
+| Finding | Test | Now |
+|---|---|---|
+| N4 | internal/handler/waitlist_address_test.go (table and `FuzzTheAddressOnTheListIsTheOneThatGetsTheEmail`); email_test.go: the pages, the confirmation, an email to everyone | red |
+| N4 | a form's address (email_test.go, sender_address_test.go), DIGEST_TO (digest_test.go) | green |
+| N5 | internal/letter/fill_test.go (tables and `FuzzANameLeadsNowhere`), one name each in both waitlist emails | red |
+| N6 | fill_test.go, confirmation_test.go, broadcast_email_test.go | red |
+| N7 | internal/mail/hello_test.go: HELO alone (red); no AUTH, an open line, a login (green) | red |
+
+For the builder:
+
+- N4: ask `mail`, which reads the address when it sends, so that there is one reading. An address it refuses, such as one with a second "@" or a tab inside its quotes, is "invalid email" at the door too.
+- N5: an accent belongs to its letter, also when it is a character of its own. The selector of an emoji (U+FE0F) and the letters of a flag (U+E0020 to U+E007F behind U+1F3F4) stay with it: they are seen. The blanks come after the cut, so they don't count to the 100.
+- N6: a subject of blanks alone is empty. The title is the subject.
+- N7: `Extension("AUTH")` is false for HELO and for EHLO without AUTH alike, so the greeting has to be told apart.
+- docs/waitlists.md says how a name is changed.
