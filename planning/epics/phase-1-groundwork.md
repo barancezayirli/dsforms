@@ -16,7 +16,8 @@ The product gets its new name and look before anything new is built on it. The t
 - W7: T12 ∥ T13      (nothing shared)
 - W8: T14 ∥ T15      (T14 owns the public form handler; T15 adds tests elsewhere)
 - W9: T17      (the same handlers as T14, after it)
-- W10: T16      (looks at every page, so it comes last)
+- W10: T15, T18  (T18 after the first part of T15, in the same package)
+- W11: T16      (looks at every page, so it comes last)
 
 ### T1 · Tests: a full run takes about a minute
 Status: done
@@ -752,10 +753,37 @@ Produces: one function that reads the fields of a visitor's post, used by both h
 - [x] GRD-AC50: sent_in_parts_test.go, e2e/multipart.spec.ts; tried on the built program
 - [x] GRD-AC51: sent_in_parts_test.go, e2e/multipart.spec.ts; tried on the built program
 
+### T18 · Spam filter: ordinary names are no random letters
+Status: in progress
+Covers: GRD-R23, GRD-AC52, GRD-D29
+Depends on: T15
+Touches: internal/screen/internal/score (gibberish.go and its tests), docs where the check is described
+Builder: logic-builder
+Handoff: none
+
+#### Why
+The check takes many ordinary names and words for random letters: 26 of 42 tried did, "Schmidt" and "McDonald" among such names. Two of them in one message hold it, and the owner may never look.
+
+#### Interfaces
+Consumes: nothing
+Produces: nothing
+
+#### Cases
+- GRD-AC52: each word of the list, alone in a field → counts as random letters for at most 2 in 100, and the test names those (owner)
+- GRD-AC52: a surname, a company and a street, each hard to say, in three fields of one message → it isn't held (default)
+- GRD-AC52: every real spam message in the tests → held, as before (default)
+- GRD-AC52: random strings of 8, 12 and 20 letters, in small letters, capitals and mixed → at least 9 of 10 count as random letters, for each kind (default)
+- GRD-R23: names with capitals inside (McDonald, JavaScript, a company in mixed letters) → no random letters (default)
+- GRD-R23: a random string beside an ordinary sentence → still found, and the page shows it (default)
+- GRD-R23: the breakdown of a message held before → unchanged (default)
+
+#### Criteria
+- [ ] GRD-AC52
+
 ### T16 · Look: every page, every width, no mouse, no script
 Status: todo
 Covers: GRD-R11, GRD-R13, GRD-AC31, GRD-AC32, GRD-AC33, GRD-AC35, GRD-D1, T16-AC1
-Depends on: T7, T9, T11, T13, T14, T17
+Depends on: T7, T9, T11, T13, T14, T17, T18
 Touches: e2e, static/app.css, templates
 Builder: screen-builder
 Handoff: every live screen

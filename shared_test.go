@@ -11,6 +11,7 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/barancezayirli/formward/internal/sqlfile"
 	"github.com/barancezayirli/formward/internal/store"
 )
 
@@ -51,16 +52,18 @@ func TestMain(m *testing.M) {
 func firstInstall(t *testing.T) (s *store.Store, path string) {
 	t.Helper()
 	path = filepath.Join(t.TempDir(), "routes.db") // a page names it
-	s = installAt(t, path)
+	s = installAt(t, oneCache(path))
 	t.Cleanup(func() { closeAll(t, s) })
 	return s, path
 }
 
-// installAt opens the data file at path. When there is none it puts one there as
-// the first start leaves it. That file is made once and copied: making one is most
-// of what a small test would do. Starting without a file is tested in internal/store.
-func installAt(t *testing.T, path string) *store.Store {
+// installAt opens the data file at address, a path or what oneCache makes of one. When
+// there is none it puts one there as the first start leaves it. That file is made once
+// and copied: making one is most of what a small test would do. Starting without a file
+// is tested in internal/store.
+func installAt(t *testing.T, address string) *store.Store {
 	t.Helper()
+	path, _, _ := sqlfile.Parse(address)
 	content, err := firstStart()
 	if err != nil {
 		t.Fatal(err)
@@ -73,7 +76,7 @@ func installAt(t *testing.T, path string) *store.Store {
 	if err != nil && !errors.Is(err, fs.ErrExist) {
 		t.Fatal(err)
 	}
-	s, err := store.New(path)
+	s, err := store.New(address)
 	if err != nil {
 		t.Fatalf("store.New: %v", err)
 	}

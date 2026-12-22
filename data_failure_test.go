@@ -75,6 +75,11 @@ func waitOf(conn sqlite.ExecQuerierContext) (int, error) {
 	return int(wait), nil
 }
 
+// oneCache is the address of a data file whose connections share what they have read. A
+// new one does not read the whole schema again then, which is half the time of a test
+// that watches the queries.
+func oneCache(path string) string { return sqlfile.Address(path, "cache=shared") }
+
 // watchQueries starts to watch the database of s, after the test has filled it.
 func watchQueries(t *testing.T, s *store.Store) *queries {
 	t.Helper()
@@ -82,11 +87,6 @@ func watchQueries(t *testing.T, s *store.Store) *queries {
 	var name, path string
 	if err := s.DB().QueryRow("PRAGMA database_list").Scan(&seq, &name, &path); err != nil || path == "" {
 		t.Fatalf("the path of the data file: %q, %v", path, err)
-	}
-	// With a shared cache a new connection does not read the whole schema again,
-	// which was half the time of these tests.
-	if err := s.Reopen(sqlfile.Address(path, "cache=shared")); err != nil {
-		t.Fatal(err)
 	}
 	// One stays open, or closing the last would write the log back each time.
 	open, err := s.DB().Conn(context.Background())

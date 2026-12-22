@@ -21,9 +21,9 @@ import (
 	"github.com/barancezayirli/formward/internal/dirstate"
 )
 
-// A restore puts another file in the data file's place while the server and the
-// commands go on. These tests run the built program through that, and through
-// each way its data file can be named.
+// A restore changes everything in the data file while the server and the commands go
+// on. These tests run the built program through that, and through each way its data
+// file can be named.
 
 // TestARestoreThroughEveryWayToNameTheDataFile is GRD-R5 and GRD-D4, in one life
 // of an install: whatever the setting is, the start, the commands, the Backups page
@@ -463,9 +463,8 @@ func TestTheGuideSaysARestartIsSafe(t *testing.T) {
 
 // TestRestoresBesideCommands is GRD-AC10 and GRD-AC12: an owner restores backups
 // while scripts run commands. After each restore that worked, everything that was
-// in the backup is there. The moments that matter are made certain in
-// internal/store, internal/config, internal/cli and internal/backup; this looks for
-// others. It is not parallel: everything in it waits for the disk, about a second a
+// in the backup is there. The moments that matter are made certain in internal/backup;
+// this looks for others. It is not parallel: everything in it waits for the disk, about a second a
 // round on a slow one, and so would the tests beside it.
 func TestRestoresBesideCommands(t *testing.T) {
 	const rounds = 10
@@ -511,8 +510,8 @@ func TestRestoresBesideCommands(t *testing.T) {
 	owner, restored := signIn(t, site, "shop", passphrase), 0
 	for round := range rounds {
 		owner.restore(t, backup)
-		// A restore that worked ends every session. One that a command was in the
-		// way of changes nothing and says so.
+		// A restore that worked ends every session. One that had no turn changes
+		// nothing and says so.
 		resp, err := owner.client.Get(site + "/admin/backups")
 		if err != nil {
 			t.Fatal(err)

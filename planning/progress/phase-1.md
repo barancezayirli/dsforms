@@ -161,3 +161,14 @@
 - 2026-12-22 12:12 F6 built at 1f96d81, in strict review; tried by the lead: 10 restores under 40 writers, 39,470 posts, none refused, none lost
 - 2026-12-22 12:12 F5: a run was red because this computer has Go 1.27 and GitHub 1.25: the Makefile uses the project's version now
 - 2026-12-22 12:12 T15 claimed by phase-1/t15-coverage: first part written (handler, auth, mcpserver, sender, flash, screen); the rest after F5, F6 and F7
+- 2026-12-22 12:19 the owner decided: an empty email field is accepted (D27), the waitlist's "already joined" stays (D28), the check for random letters gets less strict in this phase (D29, new task T18)
+- 2026-12-22 12:19 F5 merged at a730eb6; GitHub's run 51145548415 of its branch is green
+- 2026-12-22 12:29 F5 done: gates passed at a730eb6
+- 2026-12-22 12:29 T18 claimed by phase-1/t18-letters, tests being written; T15's first part being built
+- 2026-12-22 12:45 F7 built at c31e9b1, in strict review; tried by the lead with docker stop under 20 writers: every post told stored is there, every email went out once at 0.2 s and 3 s a mail, 68 counted in the log with a mail server that is stuck
+- 2026-12-22 12:45 F6: the review's four findings being built; T18 being built
+- 2026-12-22 13:00 F6 merged at 5ada3b2: five restores under 40 writers and eight uploads tried by the lead on the final build, none lost, six refused with the reason in the log; the full gate is running
+- 2026-12-22 13:00 F7: no Critical in the strict review; its findings go to the test author. T15 first part: no Critical; its findings go to the test author
+- 2026-12-22 13:04 F6 done: the gate passed 6 of 6 on the merge 5ada3b2
+- 2026-12-22 13:08 T18 built at 9de02ad, gate 6 of 6; tried by the lead beside the old filter: robots held 60 of 60 (47), people 2 of 16 (5), but names from languages outside Europe are flagged too often: the table learns more languages, and the tests get a limit for each language
+- 2026-12-22 13:08 F7: tests for the review's findings at a64dfc2, being built

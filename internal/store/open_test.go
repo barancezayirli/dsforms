@@ -2,22 +2,18 @@ package store
 
 import (
 	"context"
-	"database/sql"
-	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
-	"syscall"
 	"testing"
 	"time"
 
 	"github.com/barancezayirli/formward/internal/dirstate"
 )
 
-// Open is for a data file that was found. A restore can take it away or put
-// another in its place at any moment, and what then happens to the owner's data is
-// decided here.
+// Open is for a data file that was found. It can be gone a moment later, and what then
+// happens to the owner's data is decided here.
 
 // awkward are names whose characters mean something in an address. As a file's
 // name they mean nothing.
@@ -116,27 +112,13 @@ func TestADataFileCanHaveAnyName(t *testing.T) {
 				defer s.Close()
 				only(t, dir, name)
 			})
-			t.Run("GRD-R5 Reopen "+folder+" "+name, func(t *testing.T) {
-				t.Parallel()
-				dir := in(t)
-				dataFile(t, filepath.Join(dir, name), "mine")
-				s := mustNew(t)
-				defer func() { s.Close() }()
-				if err := s.Reopen(filepath.Join(dir, name)); err != nil {
-					t.Fatal(err)
-				}
-				if got := formsIn(t, s); !slices.Equal(got, []string{"mine"}) {
-					t.Errorf("it holds %q", got)
-				}
-				only(t, dir, name)
-			})
 		}
 	}
 }
 
-// TestAFileThatIsGoneIsNeverMade is GRD-AC10: a file that was found and is gone
-// when it is opened was set aside by a restore. An empty one made in its place is
-// what the restore then takes for the owner's data.
+// TestAFileThatIsGoneIsNeverMade is GRD-AC10: a file that was found and is gone when it
+// is opened is somewhere else, set aside or moved by its owner. An empty one made in its
+// place would be taken for the owner's data.
 func TestAFileThatIsGoneIsNeverMade(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
@@ -152,44 +134,25 @@ func TestAFileThatIsGoneIsNeverMade(t *testing.T) {
 		{"a link to it", func(dir string) string { return dir + "/link" }, "x.db.rollback"},
 		{"its folder is gone", func(dir string) string { return dir + "/gone/x.db" }, ""},
 	} {
-		for how, open := range map[string]func(path string) error{
-			"Open": func(path string) error {
-				s, err := Open(path)
-				if err == nil {
-					s.Close()
-				}
-				return err
-			},
-			"Reopen": func(path string) error {
-				s := mustNew(t)
-				defer func() { s.Close() }()
-				before := formsIn(t, s)
-				err := s.Reopen(path)
-				if err != nil && !slices.Equal(formsIn(t, s), before) {
-					t.Errorf("after a refusal the store does not have what it had")
-				}
-				return err
-			},
-		} {
-			t.Run("GRD-AC10 "+how+": "+tc.name, func(t *testing.T) {
-				dir := t.TempDir()
-				if err := os.Symlink(filepath.Join(dir, "x.db"), filepath.Join(dir, "link")); err != nil {
+		t.Run("GRD-AC10 "+tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			if err := os.Symlink(filepath.Join(dir, "x.db"), filepath.Join(dir, "link")); err != nil {
+				t.Fatal(err)
+			}
+			if tc.file != "" {
+				if err := os.WriteFile(filepath.Join(dir, tc.file), []byte("the owner's data"), 0o600); err != nil {
 					t.Fatal(err)
 				}
-				if tc.file != "" {
-					if err := os.WriteFile(filepath.Join(dir, tc.file), []byte("the owner's data"), 0o600); err != nil {
-						t.Fatal(err)
-					}
-				}
-				before := dirstate.Of(t, dir)
-				if err := open(tc.path(dir)); err == nil {
-					t.Error("a file that is not there was opened")
-				}
-				if after := dirstate.Of(t, dir); after != before {
-					t.Errorf("the folder changed.\nbefore:\n%s\nafter:\n%s", before, after)
-				}
-			})
-		}
+			}
+			before := dirstate.Of(t, dir)
+			if s, err := Open(tc.path(dir)); err == nil {
+				s.Close()
+				t.Error("a file that is not there was opened")
+			}
+			if after := dirstate.Of(t, dir); after != before {
+				t.Errorf("the folder changed.\nbefore:\n%s\nafter:\n%s", before, after)
+			}
+		})
 	}
 }
 
@@ -198,42 +161,31 @@ func TestAFileThatIsGoneIsNeverMade(t *testing.T) {
 // opened must be one that makes no file, not a look before it.
 func TestLookingFirstIsNotEnough(t *testing.T) {
 	t.Parallel()
-	for how, open := range map[string]func(t *testing.T, path string) (*Store, error){
-		"Open": func(_ *testing.T, path string) (*Store, error) { return Open(path) },
-		"Reopen": func(t *testing.T, path string) (*Store, error) {
-			s := mustNew(t)
-			return s, s.Reopen(path)
-		},
-	} {
-		t.Run("GRD-AC10 "+how, func(t *testing.T) {
-			t.Parallel()
-			path := filepath.Join(t.TempDir(), "x.db")
-			dataFile(t, path, "mine")
-			s, err := open(t, path)
-			if err != nil {
-				t.Fatal(err)
-			}
-			defer s.Close()
-			first, err := s.DB().Conn(t.Context())
-			if err != nil {
-				t.Fatal(err)
-			}
-			defer first.Close()
-			if err := os.Rename(path, path+".rollback"); err != nil {
-				t.Fatal(err)
-			}
-			// A store that never opens a second connection waits here until the
-			// time is up, and is right too.
-			ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
-			defer cancel()
-			if second, err := s.DB().Conn(ctx); err == nil {
-				defer second.Close()
-				_, _ = second.ExecContext(ctx, "SELECT count(*) FROM forms")
-			}
-			if _, err := os.Lstat(path); !os.IsNotExist(err) {
-				t.Errorf("a second connection made a data file in the place of the one that was set aside: %v", err)
-			}
-		})
+	path := filepath.Join(t.TempDir(), "x.db")
+	dataFile(t, path, "mine")
+	s, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	first, err := s.DB().Conn(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer first.Close()
+	if err := os.Rename(path, path+".rollback"); err != nil {
+		t.Fatal(err)
+	}
+	// A store that never opens a second connection waits here until the
+	// time is up, and is right too.
+	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
+	defer cancel()
+	if second, err := s.DB().Conn(ctx); err == nil {
+		defer second.Close()
+		_, _ = second.ExecContext(ctx, "SELECT count(*) FROM forms")
+	}
+	if _, err := os.Lstat(path); !os.IsNotExist(err) {
+		t.Errorf("a second connection made a data file in the place of the one that was set aside: %v", err)
 	}
 }
 
@@ -293,142 +245,4 @@ func TestAFoundFileIsOpenedAsANewOneIs(t *testing.T) {
 			t.Errorf("it holds %q", got)
 		}
 	})
-}
-
-// handles counts how often this process has a file open.
-func handles(t *testing.T, file os.FileInfo) int {
-	t.Helper()
-	want := file.Sys().(*syscall.Stat_t)
-	n := 0
-	for fd := range 1024 {
-		var got syscall.Stat_t
-		if syscall.Fstat(fd, &got) == nil && got.Ino == want.Ino && got.Dev == want.Dev {
-			n++
-		}
-	}
-	return n
-}
-
-// TestARestoreBetweenOpeningAndReading is GRD-AC10. SQLite opens the file, and
-// opens its log by name when it first reads. A restore between the two gives it
-// the old file with the restored one's log, and its first write then destroys what
-// was restored, when no other copy is left.
-//
-// The moment is held open with a lock: whoever opens the file waits there for the
-// first read.
-func TestARestoreBetweenOpeningAndReading(t *testing.T) {
-	dir := t.TempDir()
-	path := filepath.Join(dir, "x.db")
-	dataFile(t, path, "before")
-	restored := filepath.Join(dir, "restored.db")
-	{
-		s, err := New(restored)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if err := s.CreateForm(Form{ID: "restored", Name: "restored"}); err != nil {
-			t.Fatal(err)
-		}
-		for i := range 300 {
-			if err := s.CreateSubmission(Submission{ID: fmt.Sprint("m", i), FormID: "restored", RawData: `{"message":"kept"}`}); err != nil {
-				t.Fatal(err)
-			}
-		}
-		if err := s.Close(); err != nil {
-			t.Fatal(err)
-		}
-	}
-
-	locked, err := sql.Open("sqlite", path+"?_pragma=locking_mode(EXCLUSIVE)")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer locked.Close()
-	locked.SetMaxOpenConns(1)
-	if _, err := locked.Exec("UPDATE forms SET name = name"); err != nil {
-		t.Fatal(err)
-	}
-	file, err := os.Stat(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	before := handles(t, file)
-
-	type opened struct {
-		s   *Store
-		err error
-	}
-	result := make(chan opened, 1)
-	go func() {
-		defer func() {
-			if r := recover(); r != nil {
-				result <- opened{err: fmt.Errorf("panic: %v", r)}
-			}
-		}()
-		s, err := Open(path)
-		result <- opened{s, err}
-	}()
-	const limit = 30 * time.Second
-	deadline := time.After(limit)
-	again := time.NewTicker(time.Millisecond)
-	defer again.Stop()
-	for handles(t, file) == before {
-		select {
-		case got := <-result:
-			t.Fatalf("it ended before it opened the file: %v", got.err)
-		case <-deadline:
-			t.Fatalf("waited %s for the file to be opened a second time", limit)
-		case <-again.C:
-		}
-	}
-
-	// What a restore does, in its order. Its server has the restored file open.
-	for _, step := range []func() error{
-		func() error { return os.Remove(path + "-wal") },
-		func() error { return os.Rename(path, path+".rollback") },
-		func() error { return os.Rename(restored, path) },
-	} {
-		if err := step(); err != nil {
-			t.Fatal(err)
-		}
-	}
-	if err := os.Remove(path + "-shm"); err != nil && !os.IsNotExist(err) {
-		t.Fatal(err)
-	}
-	server := mustNew(t)
-	defer func() { server.Close() }()
-	if err := server.Reopen(path); err != nil {
-		t.Fatal(err)
-	}
-	if err := locked.Close(); err != nil {
-		t.Fatal(err)
-	}
-
-	got := <-result
-	if got.err != nil && strings.HasPrefix(got.err.Error(), "panic") {
-		t.Fatal(got.err)
-	}
-	if got.err == nil {
-		if forms, err := got.s.ListForms(AllForms()); err != nil || len(forms) != 1 || forms[0].ID != "restored" {
-			t.Errorf("what was opened holds %v, %v; want what was restored, or a refusal", forms, err)
-		}
-		// Whether this is stored is not the point: what was restored must stay.
-		_ = got.s.CreateForm(Form{ID: "late", Name: "late"})
-		got.s.Close()
-	}
-	server.Close()
-
-	after, err := sql.Open("sqlite", path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer after.Close()
-	var state string
-	if err := after.QueryRow("PRAGMA integrity_check").Scan(&state); err != nil || state != "ok" {
-		t.Fatalf("the restored file is broken: %q, %v", state, err)
-	}
-	var kept int
-	if err := after.QueryRow("SELECT count(*) FROM submissions WHERE form_id = 'restored'").Scan(&kept); err != nil || kept != 300 {
-		t.Errorf("of 300 restored messages %d are left, %v", kept, err)
-	}
 }
