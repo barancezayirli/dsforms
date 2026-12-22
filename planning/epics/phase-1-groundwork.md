@@ -562,7 +562,7 @@ Produces: nothing
 - [x] GRD-AC48: e2e/quarantine.spec.ts, every_address_test.go
 
 ### T12 · Upgrade: both image names, and the guide
-Status: in progress
+Status: done
 Covers: GRD-R7, GRD-R9, GRD-AC13, GRD-AC15, GRD-D11
 Depends on: T6
 Touches: .github/workflows/docker-publish.yml, docs, README.md, .claude/skills/release
@@ -592,8 +592,8 @@ Produces: `docs/upgrading.md`
 - GRD-D11: the release settings and the guide → the old image is still published, and no end date is promised (default)
 
 #### Criteria
-- [ ] GRD-AC13
-- [ ] GRD-AC15
+- [x] GRD-AC13: release_test.go, upgrading_test.go (the two names pointing at one fingerprint is looked at after the release)
+- [x] GRD-AC15: upgrading_test.go, upgrading_steps_test.go, planning/progress/phase-1/T12-docker.sh (388 checks on real containers at 8310302)
 
 ### T13 · Look: waitlists, people, tokens and backups
 Status: in progress

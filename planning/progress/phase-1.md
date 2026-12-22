@@ -136,3 +136,5 @@
 - 2026-12-22 06:51 T12 tests at 9315569, last build round started. T13 claimed, tests started
 - 2026-12-22 07:12 F4 built at 86e1c52, review started. For T15: also make TestTheQuarantineIsNeverFalseWhicheverQueryFails lighter (7 s with -race)
 - 2026-12-22 07:33 T13 tests at 9934254, build started. T12 guide built at 4b2b7c9 (388 container checks), read by the lead; one of its tests is being made lighter. F4 review: 2 Important, being fixed
+- 2026-12-22 07:53 T12 done: gates passed at db6d00f
+- 2026-12-22 07:53 T12 followed on real containers by the lead at 8310302: 388 checks, all right. After the release: both image names at one version have the same fingerprint
