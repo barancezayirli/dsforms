@@ -415,3 +415,17 @@ func TestRenderedPasswordHintStatesTheEnforcedMinimum(t *testing.T) {
 		})
 	}
 }
+
+// A part given half a pair or a name that is not text must fail the page, not
+// render with a value missing.
+func TestDictRefusesWhatIsNotNamesAndValues(t *testing.T) {
+	got, err := dict("Name", "email", "Required", true)
+	if err != nil || got["Name"] != "email" || got["Required"] != true {
+		t.Fatalf("dict = %v, %v", got, err)
+	}
+	for _, pairs := range [][]any{{"Name"}, {1, "email"}} {
+		if _, err := dict(pairs...); err == nil {
+			t.Errorf("dict(%v) gave no error", pairs)
+		}
+	}
+}

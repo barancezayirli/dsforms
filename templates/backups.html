@@ -8,25 +8,25 @@
 
 <div class="row" style="max-width:1000px">
   <div class="col-main">
-    <div class="card elev-sm">
+    <div class="card">
       <div class="card-head">
         <svg class="i i-accent" style="font-size:16px"><use href="#ph-database"/></svg>
         <span class="card-title">{{.DB.Name}}</span>
-        <span class="tag tag-outline tag-sm">healthy</span>
+        <span class="tag tag-sm">healthy</span>
       </div>
 
       <div style="display:flex;gap:22px;margin:6px 0 4px">
         <div>
-          <div class="stat-value sm">{{if .DB.Size}}{{.DB.Size}}{{else}}—{{end}}</div>
-          <div class="stat-label">size</div>
+          <div class="number-value sm">{{if .DB.Size}}{{.DB.Size}}{{else}}—{{end}}</div>
+          <div class="number-label">size</div>
         </div>
         <div>
-          <div class="stat-value sm">{{.Nav.Unread}}</div>
-          <div class="stat-label">unread</div>
+          <div class="number-value sm">{{.Nav.Unread}}</div>
+          <div class="number-label">unread</div>
         </div>
         <div>
-          <div class="stat-value sm">{{.DB.Journal}}</div>
-          <div class="stat-label">journal</div>
+          <div class="number-value sm">{{.DB.Journal}}</div>
+          <div class="number-label">journal</div>
         </div>
       </div>
 
@@ -42,7 +42,7 @@
   </div>
 
   <div class="col-side">
-    <div class="card elev-sm">
+    <div class="card">
       <div class="card-head">
         <svg class="i i-accent" style="font-size:16px"><use href="#ph-upload-simple"/></svg>
         <span class="card-title">Restore</span>

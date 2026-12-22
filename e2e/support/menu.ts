@@ -1,4 +1,5 @@
-import { expect, type Locator, type Page } from '@playwright/test';
+import type { Locator, Page } from '@playwright/test';
+import { expect } from './test.ts';
 
 /** The places of the menu, in its order, each with its address (GRD-AC39). */
 export const places: [name: string, path: string][] = [

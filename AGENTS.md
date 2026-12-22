@@ -509,20 +509,45 @@ whatever a path withholds, the path that reverses it must deliver *all* of —
 restoring a held submission sends the email *and* the webhook.
 
 **Templates.** `base.html` is parsed once and cloned per page; each page defines
-`{{define "content"}}`. A new page joins **three** lists: `basePages` in `main.go`, and both
-`basePageNames` and `populatedPageData` in
-`internal/handler/templates_test.go` — `basePageNames` mirrors `basePages` by
-hand because a test cannot import `main`. `TestRealTemplatesCoverEveryPage`
-walks the directory and catches a missing mirror entry; the execution test
-catches a missing fixture. Icons come from the
-`{{template "icons"}}` sprite — regenerate with `scripts/build-icons.sh`, never
-hand-write an inline `<svg>` path.
+`{{define "content"}}`. A bare page (sign-in, thank-you, 404, 500, approving an
+app) is a document of its own between `{{template "bare-start" …}}` and
+`{{template "bare-end"}}`. A new page joins **two** lists: `handler.Pages`
+(`internal/handler/pages.go`, read by `main.go` and by the tests) and the test
+data in `internal/handler` (`populatedPageData`, or `standalonePageData` for a
+bare page). `TestRealTemplatesCoverEveryPage` walks the directory and catches a
+page missing from the list; the execution test catches a missing fixture. A
+missing thing is answered with `Base.NotFound`, and a page is rendered into a
+buffer before any of it is sent, so a broken one gives the "Something went
+wrong" page. Icons come from the `{{template "icons"}}` sprite — regenerate with
+`scripts/build-icons.sh`, never hand-write an inline `<svg>` path.
+
+**Shared parts.** A screen is built from the parts in `templates/parts.html`
+(`page-head`, `notice`, `empty`, `field`, `person`, `number`, `code`, `pager`,
+`question`, `bare-start`/`bare-end`; `dict` passes them their values), the part
+classes (`card`, `list`, `btn`, `tag`, `message`, `side-panel`, `bar`, `tabs`)
+and the layout classes `stack`, `cluster` and `split`. When two things could be
+one part, they are one. A screen that needs a part that is not there is a design
+question, not a new class.
+
+`static/app.css` has four sections, in this order: **Tokens** (the only place a
+colour is written; light and dark follow `prefers-color-scheme`), **Layout**,
+**Parts** (each rule starts with a part class) and **Pages** (only what a page
+not yet on the parts still needs; it shrinks as pages move, and no rule stays
+that nothing uses). `look_test.go` checks all of this, and holds the list of
+pages not yet moved, each with the task that moves it.
+
+**No fixed inline styles** in a moved template or a part: `style=` is only for a
+value the server worked out, such as a bar's width. Pages not yet moved still
+carry inline layout until their task. A script writes no style beyond such a
+value; it sets a class.
+
+**One question box.** A form or button with `data-confirm` is asked through
+`question`, and through the browser's own box where that cannot be shown.
 
 **CSS and JS** are embedded under `//go:embed static/*` and served from
 `/static/` with a content hash, so they can be cached hard. **No `<style>` block
 in any template** — tokens living in two places is how `login.html` drifted from
-the admin. (Inline `style=` attributes are used freely for one-off layout; the
-rule is about the token layer.) `static/app.js` is plain delegated vanilla JS
+the admin. `static/app.js` is plain delegated vanilla JS
 with no build step, and everything in it is an *enhancement*: every feature is a
 real link or form post that works server-rendered.
 

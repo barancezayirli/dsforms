@@ -1,75 +1,18 @@
-<!DOCTYPE html>
-<html lang="en">
-<head>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <meta name="color-scheme" content="dark">
-  <title>Login — Formward</title>
-  <link rel="icon" href="/static/favicon.svg?v={{.AssetVer}}" type="image/svg+xml">
-  <!-- The same stylesheet the admin uses. This page used to carry its own copy
-       of the design tokens, which is how the two drifted apart. -->
-  <link rel="stylesheet" href="/static/app.css?v={{.AssetVer}}">
-</head>
-<body>
-  <main style="min-height:100vh;display:grid;place-items:center;padding:24px;position:relative;overflow:hidden">
-    <!-- Decorative glow above the card. pointer-events:none so it never eats a
-         click on the form beneath it. -->
-    <div aria-hidden="true" style="position:absolute;top:-160px;left:50%;transform:translateX(-50%);
-         width:760px;height:420px;max-width:150vw;border-radius:50%;pointer-events:none;
-         background:radial-gradient(closest-side,var(--a-900),transparent)"></div>
-
-    <div style="width:min(380px,100%);position:relative">
-      <div style="display:flex;align-items:center;justify-content:center;gap:10px;margin-bottom:18px">
-        <span class="brand-mark" style="width:30px;height:30px">
-          <svg class="i" style="font-size:17px"><use href="#ph-tray-arrow-down"/></svg>
-        </span>
-        <span class="brand-word" style="font-size:20px">form<em>ward</em></span>
-      </div>
-
-      <form class="card elev-md" method="POST" action="/admin/login" style="padding:22px">
-        {{if .Next}}<input type="hidden" name="next" value="{{.Next}}">{{end}}
-        {{if .LoginError}}
-        <!-- Tinted, not red: Nocturne is a mono palette and this is the same
-             notice treatment every other warning in the admin uses. -->
-        <div class="notice" style="margin-bottom:14px">
-          <svg class="i"><use href="#ph-warning"/></svg>
-          <span>Invalid username or password.</span>
-        </div>
-        {{end}}
-
-        {{if .LogoutIncomplete}}
-        <!-- The browser forgot the session; the server did not. Says what to do
-             rather than that something went wrong, because changing the password
-             is the only action that revokes the token that is still live. -->
-        <div class="notice" style="margin-bottom:14px">
-          <svg class="i"><use href="#ph-warning"/></svg>
-          <span>You were signed out of this browser, but the session could not be
-            ended on the server and stays valid until it expires. Sign in and
-            change your password to revoke it.</span>
-        </div>
-        {{end}}
-
-        <label class="field">
-          <span>Username</span>
-          <input class="input" name="username" required autofocus autocomplete="username">
-        </label>
-        <label class="field">
-          <span>Password</span>
-          <input class="input" type="password" name="password" required autocomplete="current-password">
-        </label>
-
-        <button class="btn btn-primary btn-block" type="submit" style="height:38px">Log in</button>
-
-        <p class="dim" style="font-size:11px;text-align:center;margin-top:12px">
-          5 attempts, then a 15-minute lockout on this IP.
-        </p>
-      </form>
-
-      <p class="dim" style="font-size:11px;text-align:center;margin-top:14px">
-        {{.Host}} · Formward {{.Version}} · self-hosted
-      </p>
-    </div>
-  </main>
-  {{template "icons"}}
-</body>
-</html>
+{{template "bare-start" (dict "Title" "Login — Formward" "AssetVer" .AssetVer "Brand" true)}}
+<form class="card stack" method="POST" action="/admin/login">
+  {{if .Next}}<input type="hidden" name="next" value="{{.Next}}">{{end}}
+  {{if .Locked}}{{template "notice" (dict "Kind" "error" "Text" "Too many failed attempts. Try again in 15 minutes.")}}{{end}}
+  {{if .LoginError}}{{template "notice" (dict "Kind" "error" "Text" "Invalid username or password.")}}{{end}}
+  <!-- The browser forgot the session; the server did not. Says what to do,
+       because changing the password is the only action that ends the session
+       that is still live. -->
+  {{if .LogoutIncomplete}}{{template "notice" (dict "Kind" "warning" "Text" "The session could not be ended on the server. Sign in and change your password to end it.")}}{{end}}
+  <div>
+    {{template "field" (dict "Name" "username" "Label" "Username" "Required" true "Autofocus" true "Autocomplete" "username")}}
+    {{template "field" (dict "Name" "password" "Label" "Password" "Type" "password" "Required" true "Autocomplete" "current-password")}}
+  </div>
+  <button class="btn btn-primary btn-block" type="submit">Log in</button>
+  <p class="bare-note">5 attempts, then a 15-minute lockout on this IP.</p>
+</form>
+<p class="bare-foot">{{.Host}} · Formward {{.Version}} · self-hosted</p>
+{{template "bare-end"}}

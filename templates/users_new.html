@@ -10,23 +10,23 @@
 {{end}}
 
 <form method="POST" action="/admin/users/new" style="max-width:420px">
-  <div class="card elev-sm">
+  <div class="card">
     <label class="field">
       <span>Username</span>
-      <input class="input" name="username" value="{{.FormUsername}}" required autofocus autocomplete="username">
+      <input name="username" value="{{.FormUsername}}" required autofocus autocomplete="username">
     </label>
     <label class="field">
       <span>Password</span>
-      <input class="input" type="password" name="password" required autocomplete="new-password"
+      <input type="password" name="password" required autocomplete="new-password"
              data-strength="#new-user-strength" data-strength-min="{{minPassword}}">
-      <span class="strength" id="new-user-strength" aria-hidden="true">
+      <span class="field-strength" id="new-user-strength" aria-hidden="true">
         <span></span><span></span><span></span><span></span>
       </span>
-      <span class="form-hint">bcrypt cost 12 · minimum {{minPassword}} characters</span>
+      <span class="field-hint">bcrypt cost 12 · minimum {{minPassword}} characters</span>
     </label>
     <label class="field" style="margin-bottom:0">
       <span>Confirm password</span>
-      <input class="input" type="password" name="confirm_password" required autocomplete="new-password">
+      <input type="password" name="confirm_password" required autocomplete="new-password">
     </label>
   </div>
   <div style="display:flex;gap:8px;margin-top:12px">

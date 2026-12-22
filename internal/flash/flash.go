@@ -9,7 +9,7 @@ import (
 	"strings"
 )
 
-const CookieName = "dsforms_flash"
+const CookieName = "formward_flash"
 
 // Set writes a signed flash cookie.
 func Set(w http.ResponseWriter, secretKey, msgType, message string) {

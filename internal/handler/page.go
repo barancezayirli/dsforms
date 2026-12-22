@@ -1,6 +1,7 @@
 package handler
 
 import (
+	"bytes"
 	"fmt"
 	"html/template"
 	"log"
@@ -262,22 +263,63 @@ func humanBytes(n int64) string {
 	return fmt.Sprintf("%.1f %cB", float64(n)/float64(div), suffixes[exp])
 }
 
+// Kind is the kind of notice a message is shown as.
+func (f *FlashData) Kind() string {
+	if f.Type == "error" {
+		return "error"
+	}
+	return "info"
+}
+
+// WritePage makes a page whole before any of it is sent, so that one that breaks
+// half way never goes out half made. It writes nothing when it returns an error.
+func WritePage(w http.ResponseWriter, tmpl *template.Template, name string, status int, data any) error {
+	if tmpl == nil {
+		return fmt.Errorf("no template %q", name)
+	}
+	var page bytes.Buffer
+	if err := tmpl.ExecuteTemplate(&page, name, data); err != nil {
+		return fmt.Errorf("make page %s: %w", name, err)
+	}
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.WriteHeader(status)
+	if _, err := w.Write(page.Bytes()); err != nil {
+		log.Printf("write page %s: %v", name, err) // the browser has gone
+	}
+	return nil
+}
+
+// ErrorPage answers with one of the pages for what went wrong (404.html,
+// 500.html), and with a few plain words when that page can't be made either.
+func ErrorPage(w http.ResponseWriter, templates map[string]*template.Template, name string, status int, words, assetVer string) {
+	if err := WritePage(w, templates[name], name, status, map[string]any{"AssetVer": assetVer}); err != nil {
+		log.Printf("error page: %v", err)
+		http.Error(w, words, status)
+	}
+}
+
 // NotFound answers a request for something that is not there, or no longer is.
 func (b *Base) NotFound(w http.ResponseWriter, r *http.Request) {
-	panic("todo")
+	ErrorPage(w, b.Templates, "404.html", http.StatusNotFound, "Page not found", b.AssetVer)
+}
+
+// broke answers when a page can't be made. The reason is logged, not shown.
+func (b *Base) broke(w http.ResponseWriter, err error) {
+	log.Print(err)
+	ErrorPage(w, b.Templates, "500.html", http.StatusInternalServerError, "internal error", b.AssetVer)
+}
+
+// show sends one page without the menu, whole or not at all.
+func (b *Base) show(w http.ResponseWriter, name string, status int, data any) {
+	if err := WritePage(w, b.Templates[name], name, status, data); err != nil {
+		b.broke(w, err)
+	}
 }
 
 // Render executes a page template through the shell and handles the error in
 // the one way every handler already handled it.
 func (b *Base) Render(w http.ResponseWriter, name string, data any) {
-	tmpl, ok := b.Templates[name]
-	if !ok {
-		log.Printf("render: no template %q", name)
-		http.Error(w, "internal error", http.StatusInternalServerError)
-		return
-	}
-	if err := tmpl.ExecuteTemplate(w, "base", data); err != nil {
-		log.Printf("%s template error: %v", name, err)
-		http.Error(w, "internal error", http.StatusInternalServerError)
+	if err := WritePage(w, b.Templates[name], "base", http.StatusOK, data); err != nil {
+		b.broke(w, fmt.Errorf("%s: %w", name, err))
 	}
 }

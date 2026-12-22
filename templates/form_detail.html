@@ -1,10 +1,10 @@
 {{template "base" .}}
 
 {{define "header-actions"}}
-<a class="btn btn-secondary btn-34" href="/admin/forms/{{.Form.ID}}/export">
+<a class="btn btn-secondary" href="/admin/forms/{{.Form.ID}}/export">
   <svg class="i" style="font-size:15px"><use href="#ph-file-csv"/></svg>Export CSV
 </a>
-<a class="btn btn-primary btn-34" href="/admin/forms/{{.Form.ID}}/edit">
+<a class="btn btn-primary" href="/admin/forms/{{.Form.ID}}/edit">
   <svg class="i" style="font-size:15px"><use href="#ph-gear-six"/></svg>Settings
 </a>
 {{end}}
@@ -12,7 +12,7 @@
 {{define "content"}}
 <div class="page-head">
   <h4>{{.Form.Name}}</h4>
-  <span class="tag tag-neutral mono">/f/{{.Form.ID}}</span>
+  <span class="tag mono">/f/{{.Form.ID}}</span>
   <div class="actions">
     <form method="POST" action="/admin/forms/{{.Form.ID}}/read-all">
       <button class="btn btn-secondary" type="submit">
@@ -22,28 +22,28 @@
   </div>
 </div>
 
-<div class="row">
-  <div class="card elev-sm stat">
-    <div class="stat-value">{{.TotalCount}}</div>
-    <div class="stat-label">Total</div>
-    <div class="stat-sub">all time</div>
+<div class="number-strip">
+  <div class="card number">
+    <div class="number-value">{{.TotalCount}}</div>
+    <div class="number-label">Total</div>
+    <div class="number-sub">all time</div>
   </div>
-  <div class="card elev-sm stat">
+  <div class="card number">
     <!-- "inbox zero" is a claim, not an absent value: rendering it because the
          count query failed tells the operator nothing is waiting when something
          may be. UnreadUnknown renders "—" the way the Held stat does. -->
-    <div class="stat-value {{if and .UnreadCount (not .UnreadUnknown)}}stat-accent{{end}}">{{if .UnreadUnknown}}—{{else}}{{.UnreadCount}}{{end}}</div>
-    <div class="stat-label">Unread</div>
-    <div class="stat-sub">
+    <div class="number-value {{if and .UnreadCount (not .UnreadUnknown)}}number-accent{{end}}">{{if .UnreadUnknown}}—{{else}}{{.UnreadCount}}{{end}}</div>
+    <div class="number-label">Unread</div>
+    <div class="number-sub">
       {{if .UnreadUnknown}}count unavailable
       {{else if .UnreadCount}}waiting for you
       {{else}}inbox zero{{end}}
     </div>
   </div>
-  <div class="card elev-sm stat">
-    <div class="stat-value">{{if .HeldUnknown}}—{{else}}{{.HeldCount}}{{end}}</div>
-    <div class="stat-label">Held</div>
-    <div class="stat-sub">
+  <div class="card number">
+    <div class="number-value">{{if .HeldUnknown}}—{{else}}{{.HeldCount}}{{end}}</div>
+    <div class="number-label">Held</div>
+    <div class="number-sub">
       {{if .HeldUnknown}}count unavailable
       {{else if .HeldCount}}<a class="link" href="/admin/quarantine">review them</a>
       {{else}}nothing quarantined{{end}}
@@ -59,11 +59,11 @@
 <form id="bulk-form" method="POST" action="/admin/forms/{{.Form.ID}}/submissions/bulk-delete"
       data-confirm="Delete the selected submissions? This cannot be undone."></form>
 
-<div class="card elev-sm" data-bulk>
-  <div class="bulkbar" data-bulk-bar hidden>
-    <label class="radio">
+<div class="card" data-bulk>
+  <div class="bar" data-bulk-bar hidden>
+    <label class="field-tick">
       <input type="checkbox" data-bulk-all aria-label="Select all submissions on this page">
-      <span class="dot"></span>
+      <span class="field-tick-box"></span>
     </label>
     <span class="count" data-bulk-count>0 selected</span>
     <div class="actions">
@@ -73,8 +73,8 @@
     </div>
   </div>
 
-  <div class="table-wrap">
-    <table class="table" style="min-width:640px">
+  <div class="list-wrap">
+    <table class="list">
       <thead>
         <tr>
           <th style="width:28px"></th>
@@ -89,22 +89,22 @@
         {{range .Submissions}}
         <tr class="row-link {{if not .Read}}unread{{end}}" data-row-open>
           <td>
-            <label class="radio">
+            <label class="field-tick">
               <input type="checkbox" name="ids" value="{{.ID}}" form="bulk-form" data-bulk-item
                      aria-label="Select this submission">
-              <span class="dot"></span>
+              <span class="field-tick-box"></span>
             </label>
           </td>
           <td>
-            <div class="from-cell">
+            <div class="person">
               <!-- The dot is decorative colour; the tag beside it carries the
                    same information as text for anyone who cannot see it. -->
               <span class="unread-dot" aria-hidden="true"></span>
               <div style="min-width:0">
-                <a class="from-name" data-drawer href="/admin/forms/{{$.Form.ID}}/submissions/{{.ID}}">
+                <a class="person-name" data-drawer href="/admin/forms/{{$.Form.ID}}/submissions/{{.ID}}">
                   {{if index .Data "name"}}{{index .Data "name"}}{{else if index .Data "email"}}{{index .Data "email"}}{{else}}Submission{{end}}
                 </a>
-                {{if index .Data "email"}}<div class="from-email truncate">{{index .Data "email"}}</div>{{end}}
+                {{if index .Data "email"}}<div class="person-email truncate">{{index .Data "email"}}</div>{{end}}
               </div>
             </div>
           </td>
@@ -112,11 +112,11 @@
             {{if index .Data "message"}}{{index .Data "message"}}{{else if index .Data "body"}}{{index .Data "body"}}{{else if index .Data "content"}}{{index .Data "content"}}{{else}}—{{end}}
           </td>
           <td>
-            {{if not .Read}}<span class="tag tag-accent tag-sm">new</span>
-            {{else}}<span class="tag tag-neutral tag-sm">read</span>{{end}}
+            {{if not .Read}}<span class="tag tag-blue tag-sm">new</span>
+            {{else}}<span class="tag tag-sm">read</span>{{end}}
             <!-- An operator will not open every message, so a mark that exists
                  only on the reader is a mark nobody finds. -->
-            {{if hasHidden .Data}}<span class="tag tag-outline tag-sm nowrap"
+            {{if hasHidden .Data}}<span class="tag tag-sm nowrap"
                   title="Carries hidden instructions, removed before any MCP client sees it">hidden text</span>{{end}}
           </td>
           <td class="dim nowrap" style="font-size:12px">{{.CreatedAt.Format "Jan 2, 15:04"}}</td>
@@ -137,7 +137,7 @@
   <div class="pager rule-b" style="background-position:top">
     <form method="GET" style="display:flex;align-items:center;gap:8px">
       <label class="dim" style="font-size:12px" for="rows">Rows</label>
-      <select class="input" id="rows" name="size" data-autosubmit style="width:auto;min-height:30px;font-size:12px">
+      <select id="rows" name="size" data-autosubmit style="width:auto;min-height:30px;font-size:12px">
         {{$size := .Pager.PageSize}}
         {{range .Pager.Sizes}}<option value="{{.}}" {{if eq . $size}}selected{{end}}>{{.}}</option>{{end}}
       </select>
@@ -178,7 +178,7 @@
 </div>
 
 {{else}}
-<div class="card elev-sm empty">
+<div class="card empty">
   <span class="empty-icon"><svg class="i"><use href="#ph-tray"/></svg></span>
   <h3>No submissions yet</h3>
   <p>Paste the endpoint snippet into your form and submissions land here, with an

@@ -1,8 +1,8 @@
-import { expect, type Page } from '@playwright/test';
+import type { Page } from '@playwright/test';
 import type { PageEntry } from './pages.ts';
 import type { Seeded } from './seed.ts';
 import { signIn } from './signin.ts';
-import type { Allows } from './test.ts';
+import { expect, type Allows } from './test.ts';
 
 /** Opens a page of the list, signed in when it needs that, and fails unless it is that page with its own data. */
 export async function open(page: Page, allowStatus: Allows['allowStatus'], entry: PageEntry, d?: Seeded): Promise<void> {

@@ -11,7 +11,7 @@
 </div>
 
 {{if not .Query}}
-<div class="card elev-sm empty">
+<div class="card empty">
   <span class="empty-icon"><svg class="i"><use href="#ph-magnifying-glass"/></svg></span>
   <h3>Search submissions</h3>
   <p>Type in the header field, or press <span class="kbd">⌘K</span> from anywhere.
@@ -19,15 +19,15 @@
 </div>
 
 {{else if .Rows}}
-<div class="card elev-sm">
+<div class="card">
   <div style="display:flex;flex-direction:column">
     {{range .Rows}}
     <a class="rule-b" style="display:block;padding:11px 0"
        href="/admin/forms/{{.FormID}}/submissions/{{.ID}}" data-drawer>
       <div style="display:flex;align-items:center;gap:9px">
-        <span class="avatar {{if not .Read}}avatar-unread{{end}}" aria-hidden="true">{{.Initial}}</span>
+        <span class="person-face {{if not .Read}}person-unread{{end}}" aria-hidden="true">{{.Initial}}</span>
         <span class="truncate" style="flex:1;min-width:0;font-size:13.5px;{{if not .Read}}font-weight:500{{end}}">{{.Name}}</span>
-        <span class="tag tag-neutral tag-sm nowrap">{{.FormName}}</span>
+        <span class="tag tag-sm nowrap">{{.FormName}}</span>
         <span class="dim nowrap" style="font-size:11px">{{.Age}}</span>
       </div>
       {{if .Preview}}
@@ -39,7 +39,7 @@
 </div>
 
 {{else}}
-<div class="card elev-sm empty">
+<div class="card empty">
   <span class="empty-icon"><svg class="i"><use href="#ph-selection-slash"/></svg></span>
   <h3>Nothing matched</h3>
   <p>No accepted submission contains all of those words. Held submissions are

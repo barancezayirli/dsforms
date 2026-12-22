@@ -4,7 +4,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <meta name="color-scheme" content="dark">
+  <meta name="color-scheme" content="light dark">
   <title>{{.Title}} — Formward</title>
   <link rel="icon" href="/static/favicon.svg?v={{.AssetVer}}" type="image/svg+xml">
   <link rel="preload" href="/static/fonts/inter-latin-wght-normal.f052ee44.woff2" as="font" type="font/woff2" crossorigin>
@@ -12,39 +12,49 @@
 </head>
 <body>
   <script>
-    // Applied before first paint so the sidebar does not flash at the wrong
-    // width. Mirrors toggleSidebar() in app.js; keep the key in step.
+    // Before first paint, so that the menu does not jump: the narrow menu a
+    // person chose, and the choice as it was stored before the new name, which
+    // is moved over once. Mirrors toggleMenu() in app.js.
+    document.body.classList.add('js');
     try {
-      var r = localStorage.getItem('dsforms.rail');
+      var r = localStorage.getItem('formward.menu');
+      if (r === null) {
+        r = localStorage.getItem('dsforms.rail');
+        if (r !== null) {
+          localStorage.setItem('formward.menu', r);
+          localStorage.removeItem('dsforms.rail');
+        }
+      }
       if (r !== null) {
         document.body.classList.add('rail-manual');
         if (r === '1') document.body.classList.add('rail');
       }
-    } catch (e) { /* private mode: fall back to the width-based default */ }
+    } catch (e) { /* private mode: the width of the window decides */ }
   </script>
 
   {{template "icons"}}
 
-  <div class="nav-backdrop" hidden></div>
-
   <div class="app">
-    <aside class="sidebar rule-r">
-      <a class="brand" href="/admin">
-        <span class="brand-mark"><svg class="i"><use href="#ph-tray-arrow-down"/></svg></span>
-        <span class="brand-word">form<em>ward</em></span>
-        {{if .Version}}<span class="tag tag-neutral tag-sm" style="margin-left:auto">{{.Version}}</span>{{end}}
-      </a>
+    <aside class="sidebar" id="menu">
+      <div class="sidebar-top">
+        <a class="brand" href="/admin" aria-label="Formward">
+          <span class="brand-mark" aria-hidden="true"><svg class="i"><use href="#ph-tray-arrow-down"/></svg></span>
+          <span class="brand-word">Formward</span>
+        </a>
+        {{if .Version}}<span class="nav-badge">{{.Version}}</span>{{end}}
+        <a class="btn btn-quiet btn-icon menu-close" href="#" data-menu-close aria-label="Close menu"><svg class="i"><use href="#ph-x"/></svg></a>
+      </div>
 
       <nav>
         <div class="nav-group">
-          <div class="nav-group-title kicker">Overview</div>
+          <div class="nav-group-title">Overview</div>
           <a class="nav-item {{if eq .Active "home"}}on{{end}}" href="/admin" title="Home">
             <svg class="i"><use href="#ph-chart-line-up"/></svg><span class="label">Home</span>
           </a>
         </div>
 
         <div class="nav-group">
-          <div class="nav-group-title kicker">Collect</div>
+          <div class="nav-group-title">Collect</div>
           <a class="nav-item {{if eq .Active "forms"}}on{{end}}" href="/admin/forms" title="Forms">
             <svg class="i"><use href="#ph-tray"/></svg><span class="label">Forms</span>
             {{if .Nav.Unread}}<span class="nav-badge">{{.Nav.Unread}}</span>{{end}}
@@ -56,7 +66,7 @@
         </div>
 
         <div class="nav-group">
-          <div class="nav-group-title kicker">Moderate</div>
+          <div class="nav-group-title">Moderate</div>
           <a class="nav-item {{if eq .Active "quarantine"}}on{{end}}" href="/admin/quarantine" title="Quarantine">
             <svg class="i"><use href="#ph-shield-warning"/></svg><span class="label">Quarantine</span>
             {{if .Nav.Held}}<span class="nav-badge">{{.Nav.Held}}</span>{{end}}
@@ -67,7 +77,7 @@
         </div>
 
         <div class="nav-group">
-          <div class="nav-group-title kicker">System</div>
+          <div class="nav-group-title">System</div>
           <a class="nav-item {{if eq .Active "users"}}on{{end}}" href="/admin/users" title="Users">
             <svg class="i"><use href="#ph-user-circle"/></svg><span class="label">Users</span>
           </a>
@@ -80,7 +90,7 @@
         </div>
       </nav>
 
-      <div class="sidebar-foot">
+      <div class="sidebar-foot stack">
         <div class="db-card">
           <div class="db-card-row">
             <svg class="i"><use href="#ph-hard-drives"/></svg><span>{{.DB.Name}}</span>
@@ -88,32 +98,33 @@
           <div class="db-card-sub">{{.DB.Size}}{{if and .DB.Size .DB.Journal}} · {{end}}{{.DB.Journal}}</div>
         </div>
         <div class="user-row">
-          <span class="avatar" aria-hidden="true">{{.CurrentUser.Initials}}</span>
-          <a class="user-text truncate" href="/admin/account" style="flex:1;min-width:0">
-            <span style="font-size:13px;line-height:1.2;display:block">{{.CurrentUser.Username}}</span>
-            <span class="dim" style="font-size:11px">owner</span>
+          <span class="person-face" aria-hidden="true">{{.CurrentUser.Initials}}</span>
+          <a class="user-text" href="/admin/account">
+            <span class="truncate">{{.CurrentUser.Username}}</span>
+            <span class="dim">owner</span>
           </a>
-          <form method="POST" action="/admin/logout" style="display:flex">
-            <button class="btn btn-quiet btn-icon sm" title="Log out" aria-label="Log out">
-              <svg class="i" style="font-size:15px"><use href="#ph-sign-out"/></svg>
+          <form method="POST" action="/admin/logout">
+            <button class="btn btn-quiet btn-icon" title="Log out" aria-label="Log out">
+              <svg class="i"><use href="#ph-sign-out"/></svg>
             </button>
           </form>
         </div>
       </div>
     </aside>
+    <a class="nav-backdrop" href="#" data-menu-close aria-label="Close menu" tabindex="-1" hidden></a>
 
     <div class="main">
-      <header class="header rule-b">
-        <button class="btn btn-secondary btn-icon" data-sidebar-toggle title="Toggle sidebar" aria-label="Toggle sidebar">
+      <header class="header">
+        <a class="btn btn-secondary btn-icon menu-button" href="#menu" data-menu-toggle title="Menu" aria-label="Menu" aria-controls="menu">
           <svg class="i"><use href="#ph-sidebar-simple"/></svg>
-        </button>
-        <div class="brand-mobile brand-word" style="font-size:15px">form<em>ward</em></div>
+        </a>
+        <div class="brand-mobile brand-word">Formward</div>
         <div class="crumb-block">
           <div class="crumb">{{.Crumb}}</div>
           <div class="crumb-title truncate">{{.Title}}</div>
         </div>
 
-        <div class="header-actions">
+        <div class="header-actions cluster">
           <form class="search" method="GET" action="/admin/search" role="search">
             <svg class="i"><use href="#ph-magnifying-glass"/></svg>
             <input type="search" name="q" value="{{.Query}}" placeholder="Search submissions"
@@ -124,34 +135,26 @@
         </div>
       </header>
 
-      {{if .CurrentUser.IsDefaultPassword}}
-      <div class="notice banner">
-        <svg class="i"><use href="#ph-shield-warning"/></svg>
-        <span>Default password <strong>admin / admin</strong> is still active.</span>
-        <a href="/admin/account">Change it now &rarr;</a>
-      </div>
-      {{end}}
+      <main class="content stack">
+        {{if .CurrentUser.IsDefaultPassword}}
+        {{template "notice" (dict "Kind" "warning" "Text" "The default password is still in use." "Link" "/admin/account" "LinkText" "Change it now")}}
+        {{end}}
 
-      <!-- Some of this page's data could not be read. Without this, a broken
-           database renders as a fully-formed page reading zero everywhere,
-           which is indistinguishable from a fresh install. Shared with the
-           fragment responses, which do not go through this shell. -->
-      {{template "degraded-notice" .}}
+        <!-- Some of this page's data could not be read. Without this, a broken
+             database renders as a fully-formed page reading zero everywhere,
+             which is indistinguishable from a fresh install. Shared with the
+             fragment responses, which do not go through this shell. -->
+        {{template "degraded-notice" .}}
 
-      {{if .Flash}}
-      <div class="notice flash flash-{{.Flash.Type}}">
-        <svg class="i"><use href="#ph-{{if eq .Flash.Type "error"}}warning{{else}}check-circle{{end}}"/></svg>
-        <span>{{.Flash.Message}}</span>
-      </div>
-      {{end}}
+        {{with .Flash}}{{template "notice" (dict "Kind" .Kind "Text" .Message)}}{{end}}
 
-      <main class="content">
         {{template "content" .}}
       </main>
     </div>
   </div>
 
-  <div id="drawer-root"></div>
+  <div id="drawer-root" class="side-panel"></div>
+  {{template "question" (dict)}}
   <script src="/static/app.js?v={{.AssetVer}}" defer></script>
 </body>
 </html>
@@ -162,10 +165,6 @@
 <!-- The same signal base.html renders. Fragment responses bypass the shell
      entirely, so without this a panel swapped in by app.js is read as fact
      while the query behind it failed. -->
-<div class="notice banner">
-  <svg class="i"><use href="#ph-warning"/></svg>
-  <span>Some data could not be loaded, so counts here may be wrong or missing.
-        Check the server log.</span>
-</div>
+{{template "notice" (dict "Kind" "warning" "Text" "Some data could not be loaded, so counts here may be wrong or missing. Check the server log.")}}
 {{end}}
 {{end}}

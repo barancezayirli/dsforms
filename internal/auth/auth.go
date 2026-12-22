@@ -10,7 +10,7 @@ import (
 	"github.com/barancezayirli/formward/internal/store"
 )
 
-const CookieName = "dsforms_session"
+const CookieName = "formward_session"
 
 type contextKey string
 

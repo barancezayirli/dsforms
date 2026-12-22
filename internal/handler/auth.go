@@ -37,6 +37,8 @@ type AuthHandler struct {
 // cached for a year and go stale on the next upgrade.
 type LoginData struct {
 	LoginError bool
+	// Locked means too many wrong tries came from this address.
+	Locked bool
 	// LogoutIncomplete means the last logout could not delete the session
 	// server-side, so the token it issued is still accepted until it expires.
 	LogoutIncomplete bool
@@ -68,18 +70,16 @@ func loginNext(raw string) string {
 // and not a flash: the login page is reached while logged out, and the flash
 // cookie is read by the shell that this page deliberately does not render.
 func (h *AuthHandler) LoginPage(w http.ResponseWriter, r *http.Request) {
-	data := LoginData{
-		LoginError:       r.URL.Query().Get("error") == "1",
-		LogoutIncomplete: r.URL.Query().Get("logout") == "incomplete",
-		AssetVer:         h.AssetVer,
-		Version:          h.Version,
-		Host:             r.Host,
-		Next:             loginNext(r.URL.Query().Get("next")),
-	}
-	if err := h.Templates["login.html"].Execute(w, data); err != nil {
-		log.Printf("login template error: %v", err)
-		http.Error(w, "internal error", http.StatusInternalServerError)
-	}
+	data := h.loginData(r)
+	data.LoginError = r.URL.Query().Get("error") == "1"
+	data.LogoutIncomplete = r.URL.Query().Get("logout") == "incomplete"
+	data.Next = loginNext(r.URL.Query().Get("next"))
+	h.show(w, "login.html", http.StatusOK, data)
+}
+
+// loginData is what the sign-in page shows in every state.
+func (h *AuthHandler) loginData(r *http.Request) LoginData {
+	return LoginData{AssetVer: h.AssetVer, Version: h.Version, Host: r.Host}
 }
 
 // LoginSubmit processes a login form submission.
@@ -102,7 +102,9 @@ func (h *AuthHandler) LoginSubmit(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if h.LoginGuard.IsLocked(ip) {
-		http.Error(w, "Too many failed attempts. Try again in 15 minutes.", http.StatusTooManyRequests)
+		data := h.loginData(r)
+		data.Locked, data.Next = true, next
+		h.show(w, "login.html", http.StatusTooManyRequests, data)
 		return
 	}
 

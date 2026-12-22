@@ -1,7 +1,7 @@
 {{template "base" .}}
 
 {{define "header-actions"}}
-<a class="btn btn-primary btn-34" href="/admin/forms/new">
+<a class="btn btn-primary" href="/admin/forms/new">
   <svg class="i" style="font-size:15px"><use href="#ph-plus"/></svg>New form
 </a>
 {{end}}
@@ -13,18 +13,18 @@
     <div class="muted" style="font-size:13px;margin-top:4px">{{.Summary}}</div>
   </div>
   <div class="actions">
-    <form method="GET" class="seg" role="group" aria-label="Date range">
+    <form method="GET" class="field-choice" role="group" aria-label="Date range">
       {{$r := .Range}}
-      <label class="seg-opt"><input type="radio" name="range" value="7"  data-autosubmit {{if eq $r 7}}checked{{end}}><span>7d</span></label>
-      <label class="seg-opt"><input type="radio" name="range" value="30" data-autosubmit {{if eq $r 30}}checked{{end}}><span>30d</span></label>
-      <label class="seg-opt"><input type="radio" name="range" value="90" data-autosubmit {{if eq $r 90}}checked{{end}}><span>90d</span></label>
+      <label class="field-choice-opt"><input type="radio" name="range" value="7"  data-autosubmit {{if eq $r 7}}checked{{end}}><span>7d</span></label>
+      <label class="field-choice-opt"><input type="radio" name="range" value="30" data-autosubmit {{if eq $r 30}}checked{{end}}><span>30d</span></label>
+      <label class="field-choice-opt"><input type="radio" name="range" value="90" data-autosubmit {{if eq $r 90}}checked{{end}}><span>90d</span></label>
     </form>
   </div>
 </div>
 
-<div class="grid-kpi">
+<div class="number-strip">
   {{range .KPIs}}
-  <div class="card elev-sm kpi">
+  <div class="card kpi">
     <div class="kpi-head">
       <svg class="i"><use href="#ph-{{.Icon}}"/></svg>
       <span class="kpi-label">{{.Label}}</span>
@@ -46,7 +46,7 @@
 
 <div class="row">
   <div class="col-main" style="flex:2 1 440px">
-    <div class="card elev-sm" style="height:100%">
+    <div class="card" style="height:100%">
       <div class="card-head">
         <span class="card-title">Submissions over time</span>
         <div class="legend">
@@ -84,7 +84,7 @@
   </div>
 
   <div class="col-side" style="flex:1 1 280px;display:flex;flex-direction:column;gap:12px">
-    <div class="card elev-sm">
+    <div class="card">
       <span class="card-title">Top spam signals</span>
       <p class="card-meta">Weighted hits from the stored breakdowns, last {{.Range}} days</p>
       {{if .Signals}}
@@ -96,7 +96,7 @@
             <span style="flex:1;min-width:0" class="truncate">{{.Label}}</span>
             <span class="dim nowrap">{{.Hits}} · w{{.Weight}}</span>
           </div>
-          <div class="bar" style="margin-top:5px">
+          <div class="meter" style="margin-top:5px">
             <i class="{{if .Hot}}hot{{end}}" style="width:{{.Percent}}%"></i>
           </div>
         </div>
@@ -107,10 +107,10 @@
       {{end}}
     </div>
 
-    <div class="card elev-sm">
+    <div class="card">
       <div class="card-head">
         <span class="card-title">Rate limit</span>
-        <span class="tag tag-outline tag-sm">{{.RateLabel}}</span>
+        <span class="tag tag-sm">{{.RateLabel}}</span>
       </div>
       <!-- The limiter is in-process and resets on restart. Saying so is the
            difference between a useful panel and one that implies a history it
@@ -122,7 +122,7 @@
         <div class="rule-b" style="display:flex;align-items:center;gap:8px;padding:7px 0;font-size:12px">
           <span class="mono truncate" style="flex:1;min-width:0">{{.IP}}</span>
           <span class="dim nowrap">{{.Requests}}</span>
-          <span class="tag tag-sm {{if eq .State "throttled"}}tag-outline{{else}}tag-neutral{{end}}">{{.State}}</span>
+          <span class="tag tag-sm {{if eq .State "throttled"}}{{else}}{{end}}">{{.State}}</span>
         </div>
         {{end}}
       </div>
@@ -135,11 +135,11 @@
 
 <div class="row">
   <div class="col-main" style="flex:1.4 1 420px">
-    <div class="card elev-sm">
+    <div class="card">
       <span class="card-title">By form</span>
       {{if .Forms}}
-      <div class="table-wrap" style="margin-top:4px">
-        <table class="table" style="min-width:460px">
+      <div class="list-wrap" style="margin-top:4px">
+        <table class="list">
           <thead>
             <tr><th>Form</th><th>Received</th><th>Held</th><th>Unread</th><th>Read rate</th></tr>
           </thead>
@@ -147,15 +147,15 @@
             {{range .Forms}}
             <tr>
               <td><a href="/admin/forms/{{.FormID}}">{{.Name}}</a></td>
-              <td class="muted">{{.Received}}</td>
-              <td>
-                {{if .Held}}<span class="tag tag-sm {{if .HeldHot}}tag-accent{{else}}tag-neutral{{end}}">{{.Held}}</span>
+              <td class="muted" data-label="Received">{{.Received}}</td>
+              <td data-label="Held">
+                {{if .Held}}<span class="tag tag-sm {{if .HeldHot}}{{else}}{{end}}">{{.Held}}</span>
                 {{else}}<span class="dim">—</span>{{end}}
               </td>
-              <td class="{{if .Unread}}stat-accent{{else}}dim{{end}}">{{.Unread}}</td>
-              <td>
+              <td data-label="Unread" class="{{if .Unread}}number-accent{{else}}dim{{end}}">{{.Unread}}</td>
+              <td data-label="Read rate">
                 <div style="display:flex;align-items:center;gap:8px">
-                  <div class="bar bar-inline"><i style="width:{{.ReadRate}}%"></i></div>
+                  <div class="meter meter-inline"><i style="width:{{.ReadRate}}%"></i></div>
                   <span class="dim" style="font-size:11px">{{.ReadRate}}%</span>
                 </div>
               </td>
@@ -171,7 +171,7 @@
   </div>
 
   <div class="col-side" style="flex:1 1 300px">
-    <div class="card elev-sm">
+    <div class="card">
       <span class="card-title">Recent</span>
       {{if .Recent}}
       <div style="display:flex;flex-direction:column;margin-top:4px">
@@ -179,7 +179,7 @@
         <a class="rule-b" style="display:block;padding:9px 0"
            href="/admin/forms/{{.FormID}}/submissions/{{.ID}}" data-drawer>
           <div style="display:flex;align-items:center;gap:9px">
-            <span class="avatar {{if not .Read}}avatar-unread{{end}}" aria-hidden="true">{{.Initial}}</span>
+            <span class="person-face {{if not .Read}}person-unread{{end}}" aria-hidden="true">{{.Initial}}</span>
             <span class="truncate" style="flex:1;min-width:0;font-size:13px;{{if not .Read}}font-weight:500{{end}}">{{.Name}}</span>
             <span class="dim nowrap" style="font-size:11px">{{.Age}}</span>
           </div>

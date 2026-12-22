@@ -1,0 +1,137 @@
+<!-- The shared parts that take only values, each once (planning/decisions/
+     0002-shared-parts.md, AGENTS.md §6). The ones that hold other content
+     (card, list, side panel) are one class each in static/app.css. A page hands
+     a part its values as a map or a struct: {{template "notice" (dict "Kind"
+     "info" "Text" .Message)}}. A screen that needs another part changes the
+     design first. -->
+
+{{/* page-head: Title, Text, Back (an address) */}}
+{{define "page-head"}}
+<div class="page-head">
+  {{with .Back}}<a class="btn btn-quiet btn-icon" href="{{.}}" aria-label="Back"><svg class="i"><use href="#ph-caret-left"/></svg></a>{{end}}
+  <div>
+    <h1>{{.Title}}</h1>
+    {{with .Text}}<p class="muted">{{.}}</p>{{end}}
+  </div>
+</div>
+{{end}}
+
+{{/* notice: Kind (info, warning, error), Text, Link and LinkText */}}
+{{define "notice"}}
+<div class="notice notice-{{.Kind}}" {{if eq .Kind "error"}}role="alert"{{else}}role="status"{{end}}>
+  <svg class="i" aria-hidden="true"><use href="#ph-{{if eq .Kind "info"}}check-circle{{else if eq .Kind "warning"}}shield-warning{{else}}warning{{end}}"/></svg>
+  <span>{{.Text}}</span>
+  {{if .Link}}<a class="notice-link" href="{{.Link}}">{{.LinkText}}</a>{{end}}
+</div>
+{{end}}
+
+{{/* empty: Icon, Title, Text, Link and LinkText */}}
+{{define "empty"}}
+<div class="empty">
+  {{with .Icon}}<span class="empty-icon" aria-hidden="true"><svg class="i"><use href="#ph-{{.}}"/></svg></span>{{end}}
+  <h1>{{.Title}}</h1>
+  <p>{{.Text}}</p>
+  {{if .Link}}<a class="btn btn-primary" href="{{.Link}}">{{.LinkText}}</a>{{end}}
+</div>
+{{end}}
+
+{{/* field: Name, Label, Value, Hint, Error; Type ("textarea" for a text area), Required, Autofocus, Autocomplete */}}
+{{define "field"}}
+<div class="field">
+  <label for="{{.Name}}">{{.Label}}</label>
+  {{if eq (print .Type) "textarea"}}
+  <textarea id="{{.Name}}" name="{{.Name}}" {{if .Required}}required{{end}}
+            {{if .Error}}aria-invalid="true" aria-describedby="{{.Name}}-error"{{end}}>{{.Value}}</textarea>
+  {{else}}
+  <input id="{{.Name}}" name="{{.Name}}" type="{{or .Type "text"}}" value="{{.Value}}" {{if .Required}}required{{end}}
+         {{if .Autofocus}}autofocus{{end}} {{with .Autocomplete}}autocomplete="{{.}}"{{end}}
+         {{if .Error}}aria-invalid="true" aria-describedby="{{.Name}}-error"{{end}}>
+  {{end}}
+  {{with .Hint}}<span class="field-hint">{{.}}</span>{{end}}
+  {{if .Error}}<span class="field-error" id="{{.Name}}-error"><svg class="i" aria-hidden="true"><use href="#ph-warning"/></svg>{{.Error}}</span>{{end}}
+</div>
+{{end}}
+
+{{/* person: Name, Email, Unread */}}
+{{define "person"}}
+<span class="person">
+  <span class="person-face {{if .Unread}}person-unread{{end}}" aria-hidden="true">{{initial .Name}}</span>
+  <span class="person-text">
+    <span class="person-name">{{.Name}}</span>
+    <span class="person-email">{{.Email}}</span>
+  </span>
+</span>
+{{end}}
+
+{{/* number: Label, Value, Sub */}}
+{{define "number"}}
+<div class="card number">
+  <div class="number-label">{{.Label}}</div>
+  <div class="number-value">{{.Value}}</div>
+  {{with .Sub}}<div class="number-sub">{{.}}</div>{{end}}
+</div>
+{{end}}
+
+{{/* code: Text, something to copy */}}
+{{define "code"}}<pre class="code">{{.Text}}</pre>{{end}}
+
+{{/* pager: Pager (a Pagination) and URL, the address up to the page's number */}}
+{{define "pager"}}
+<div class="pager split">
+  <span class="muted">{{.Pager.From}}–{{.Pager.To}} of {{.Pager.Total}}</span>
+  <nav class="pages" aria-label="Pagination">
+    {{$url := .URL}}{{$cur := .Pager.Page}}
+    {{range .Pager.Pages}}
+      {{if eq . 0}}<span class="ellipsis" aria-hidden="true">…</span>
+      {{else if eq . $cur}}<a class="btn btn-primary" href="{{$url}}{{.}}" aria-current="page">{{.}}</a>
+      {{else}}<a class="btn btn-secondary" href="{{$url}}{{.}}">{{.}}</a>{{end}}
+    {{end}}
+  </nav>
+</div>
+{{end}}
+
+{{/* question: Title, Text. One box for the whole app: app.js fills it in and
+     shows it before something that can't be undone, and asks with the
+     browser's own box when it can't. */}}
+{{define "question"}}
+<dialog class="question" aria-labelledby="question-text" hidden>
+  {{with .Title}}<h2>{{.}}</h2>{{end}}
+  <p id="question-text">{{.Text}}</p>
+  <form method="dialog" class="cluster">
+    <button class="btn btn-secondary" value="cancel">Cancel</button>
+    <button class="btn btn-primary" value="ok" data-question-ok>Confirm</button>
+  </form>
+</dialog>
+{{end}}
+
+{{/* bare-start and bare-end: the whole document of a page without the menu.
+     Title, AssetVer and Brand (the product's mark above the page). */}}
+{{define "bare-start"}}<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="color-scheme" content="light dark">
+  <title>{{.Title}}</title>
+  <link rel="icon" href="/static/favicon.svg?v={{.AssetVer}}" type="image/svg+xml">
+  <link rel="preload" href="/static/fonts/inter-latin-wght-normal.f052ee44.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="/static/app.css?v={{.AssetVer}}">
+</head>
+<body>
+<main class="bare">
+<div class="bare-box stack">
+  {{if .Brand}}
+  <div class="bare-brand cluster">
+    <span class="brand-mark" aria-hidden="true"><svg class="i"><use href="#ph-tray-arrow-down"/></svg></span>
+    <span class="brand-word">Formward</span>
+  </div>
+  {{end}}
+{{end}}
+
+{{define "bare-end"}}
+</div>
+</main>
+{{template "icons"}}
+</body>
+</html>
+{{end}}

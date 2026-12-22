@@ -23,9 +23,13 @@ func testTemplates(t *testing.T) map[string]*template.Template {
 	funcMap := TemplateFuncs()
 	// The real base.html, not a stub — these tests are the only ones that
 	// exercise the actual shell. It renders the icon sprite, so icons.html
-	// has to come with it, exactly as parseTemplates() pairs them in main.go.
-	base, err := template.New("base").Funcs(funcMap).ParseFiles(
-		"../../templates/base.html", "../../templates/icons.html")
+	// and the shared parts have to come with it, as parseTemplates() pairs them
+	// in main.go.
+	files := []string{"../../templates/base.html"}
+	for _, p := range TemplatePartials {
+		files = append(files, "../../templates/"+p)
+	}
+	base, err := template.New("base").Funcs(funcMap).ParseFiles(files...)
 	if err != nil {
 		t.Fatalf("parse base: %v", err)
 	}

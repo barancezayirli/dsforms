@@ -1,7 +1,6 @@
 package handler
 
 import (
-	"log"
 	"net/http"
 
 	"github.com/barancezayirli/formward/internal/store"
@@ -61,8 +60,5 @@ func newFlash(msgType, message string) *FlashData {
 
 // Success renders the public success page (no auth required).
 func (h *AdminHandler) Success(w http.ResponseWriter, r *http.Request) {
-	if err := h.Templates["success.html"].Execute(w, nil); err != nil {
-		log.Printf("success template error: %v", err)
-		http.Error(w, "internal error", http.StatusInternalServerError)
-	}
+	h.show(w, "success.html", http.StatusOK, map[string]any{"AssetVer": h.AssetVer})
 }
