@@ -11,6 +11,7 @@ import (
 	"net/url"
 	"regexp"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -21,6 +22,13 @@ import (
 // The path and the token of a chat address, which let anyone who has them
 // write to that chat. They are the same word in every way of writing them.
 const chatPath, chatToken = "zzpath", "zztoken"
+
+// movedTo is in every address that a chat address leads to.
+const movedTo = "zzelsewhere"
+
+// moved is said of an address whose answer leads to another one, and would not
+// have the message sent there (lead, 2026-12-21).
+const moved = "the address has moved; put the new one here"
 
 // brokenChat is a chat service that does not take a message: the address of it
 // that a form has, what the reason must name, and how it is reached.
@@ -52,11 +60,11 @@ func brokenChats(t *testing.T) map[string]brokenChat {
 	hasty := webhook.NewSender()
 	hasty.Client.Timeout = 50 * time.Millisecond
 
-	round := serve(func(w http.ResponseWriter, r *http.Request) { http.Redirect(w, r, r.URL.String(), http.StatusFound) })
-	away := serve(func(w http.ResponseWriter, r *http.Request) { http.Redirect(w, r, nobody+secret, http.StatusFound) })
-	resent := serve(func(w http.ResponseWriter, r *http.Request) {
-		http.Redirect(w, r, nobody+secret, http.StatusTemporaryRedirect)
-	})
+	leads := func(to string, status int) string {
+		return serve(func(w http.ResponseWriter, r *http.Request) { http.Redirect(w, r, to, status) })
+	}
+	page := serve(func(http.ResponseWriter, *http.Request) {}) // says 200 to anything
+	inCircles := leads("/services/"+chatPath+"/"+movedTo+"?token="+chatToken, http.StatusTemporaryRedirect)
 	repeats := serve(func(w http.ResponseWriter, r *http.Request) {
 		whole := "http://" + r.Host + r.URL.String()
 		w.WriteHeader(http.StatusNotFound)
@@ -66,20 +74,23 @@ func brokenChats(t *testing.T) map[string]brokenChat {
 
 	usual := webhook.NewSender()
 	return map[string]brokenChat{
-		"nobody answers":                   {nobody + secret, `refused`, usual},
-		"it does not answer in time":       {silent + secret, `(?i)time|too long|deadline`, hasty},
-		"it sends round and round":         {round + secret, `(?i)redirect|elsewhere|another address`, usual},
-		"it sends to where nobody answers": {away + secret, `(?i)refused|redirect|elsewhere|another address`, usual},
-		"the same, with the message again": {resent + secret, `(?i)refused|redirect|elsewhere|another address`, usual},
-		"a 404 that repeats the address":   {repeats + secret, `404`, usual},
-		"an address that can't be read":    {"http://127.0.0.1:" + chatPath + "/" + chatToken, `\w`, usual},
+		"nobody answers":                       {nobody + secret, `refused`, usual},
+		"it does not answer in time":           {silent + secret, `(?i)time|too long|deadline`, hasty},
+		"it has moved":                         {leads(page+"/"+movedTo, http.StatusFound) + secret, moved, usual},
+		"it has moved for good":                {leads(page+"/"+movedTo, http.StatusMovedPermanently) + secret, moved, usual},
+		"it has moved to where nobody answers": {leads(nobody+"/"+movedTo, http.StatusFound) + secret, moved, usual},
+		"it passes the message on in circles":  {inCircles + secret, `(?i)redirect|moved|elsewhere|another address`, usual},
+		"it passes the message on to nobody":   {leads(nobody+"/"+movedTo, http.StatusTemporaryRedirect) + secret, `(?i)refused|redirect|elsewhere|another address`, usual},
+		"a 404 that repeats the address":       {repeats + secret, `404`, usual},
+		"an address that can't be read":        {"http://127.0.0.1:" + chatPath + "/" + chatToken, `\w`, usual},
 	}
 }
 
-// addressIn is the first part of a chat address that a text has, or "".
+// addressIn is the first part of a chat address, or of where it leads, that a
+// text has, or "".
 func addressIn(text, address string) string {
 	host, _, _ := strings.Cut(strings.TrimPrefix(address, "http://"), "/")
-	for _, part := range []string{chatPath, chatToken, host, url.QueryEscape(host)} {
+	for _, part := range []string{chatPath, chatToken, movedTo, host, url.QueryEscape(host)} {
 		if strings.Contains(strings.ToLower(text), strings.ToLower(part)) {
 			return part
 		}
@@ -187,5 +198,49 @@ func TestAFailedChatTestNeverTellsTheChatAddress(t *testing.T) { // GRD-AC26, GR
 			clean("the page, beside its field,", besideItsField(page))
 			clean("the log", logged.String())
 		})
+	}
+}
+
+// logBuffer is a log that is read while something still writes to it.
+type logBuffer struct {
+	mu   sync.Mutex
+	text strings.Builder
+}
+
+func (b *logBuffer) Write(p []byte) (int, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.text.Write(p)
+}
+
+func (b *logBuffer) String() string {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.text.String()
+}
+
+// TestAMessageThatAMovedChatAddressDoesNotGetIsLoggedAsAFailure is not
+// parallel, since the log is one for the whole program.
+func TestAMessageThatAMovedChatAddressDoesNotGetIsLoggedAsAFailure(t *testing.T) { // GRD-AC26 (lead, 2026-12-21)
+	chat := brokenChats(t)["it has moved"]
+	r, s := routerWith(t, serverDeps{webhook: chat.sender})
+	if err := s.CreateForm(store.Form{ID: "f1", Name: "Contact", WebhookURL: chat.address, WebhookFormat: "slack"}); err != nil {
+		t.Fatal(err)
+	}
+	logged := &logBuffer{}
+	before := log.Writer()
+	log.SetOutput(logged)
+	t.Cleanup(func() { log.SetOutput(before) })
+
+	must(t, newVisitor(t, r).post("/f/f1", url.Values{"name": {"Jane"}, "message": {"Hello there"}}), 302)
+
+	// It is passed on after the visitor has the answer.
+	for end := time.Now().Add(5 * time.Second); !strings.Contains(logged.String(), moved); time.Sleep(5 * time.Millisecond) {
+		if time.Now().After(end) {
+			t.Fatalf("GRD-AC26 the log did not say %q in 5 seconds, only %q", moved, logged.String())
+		}
+	}
+	if part := addressIn(logged.String(), chat.address); part != "" {
+		t.Errorf("GRD-AC26 the log has %q of the chat address, or of where it leads: %q", part, logged.String())
 	}
 }

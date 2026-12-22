@@ -23,7 +23,7 @@ Every new test went green on a rough build in a throwaway copy, and each that is
 - Steps: "Create a form", "on your site", "Send a test". Today's words stay on the page too.
 - A mistake is said once, at its field: `aria-invalid`, `aria-describedby`. Not saved: "Your changes were not saved. Try again."
 - `test-webhook`: an `Accept` with text/html gets a page ("Delivered.", "Failed: …"), a script gets JSON as today.
-- chat_address_test.go: `webhook.Sender.Send` gives a reason without the address, its host, path or token, also when the answer repeats it; the log of a real message has the same words.
+- chat_address_test.go: `webhook.Sender.Send` gives a reason without the address, its host, path or token, also when the answer repeats it; the log of a real message has the same words. internal/webhook/moved_test.go: 307 and 308 are followed; 301, 302 and 303 are not, and `Send` says "the address has moved; put the new one here", not where to.
 - `UpdateForm` says nothing when the form is gone; it has to. A strictness of 7 is lost today when saved.
 - `Spark` of `kpi`, `SparkViewBox` and `sparkHeight` are free to go: no test names them.
 - Days are UTC, as today; the greeting and "3h" use the server's clock. Queries today: Overview 7, forms 5, and 2 for the sign-in.
