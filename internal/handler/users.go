@@ -229,13 +229,16 @@ func (h *UsersHandler) UpdatePassword(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// UpdatePassword ended every session of this user, so this browser gets a
-	// new one.
-	newToken, err := h.Store.CreateSession(currentUser, 30*24*time.Hour)
+	// new one, for the new password: currentUser carries the one before it.
+	var newToken string
+	user, err := h.Store.CheckPassword(currentUser.Username, newPassword)
+	if err == nil {
+		newToken, err = h.Store.CreateSession(user, 30*24*time.Hour)
+	}
 	if err != nil {
 		// The password is stored, so this is not shown as a failed change.
 		log.Printf("create session after password change for %s error: %v", currentUser.ID, err)
-		flash.Set(w, h.SecretKey, "success", "Your password was changed. Sign in with the new one.")
-		http.Redirect(w, r, "/admin/login", http.StatusFound)
+		http.Redirect(w, r, "/admin/login?password=changed", http.StatusFound)
 		return
 	}
 
