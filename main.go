@@ -6,7 +6,6 @@ import (
 	"database/sql"
 	"embed"
 	"encoding/hex"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"html/template"
@@ -539,17 +538,17 @@ func verifyMCPToken(st *store.Store, guard *ratelimit.LoginGuard) mcpauth.TokenV
 }
 
 func rateLimitMiddleware(l *ratelimit.Limiter) func(http.Handler) http.Handler {
+	return limited(l, handler.TooManyForAProgram)
+}
+
+// limited lets through what the limit of an address allows, and has refuse
+// answer the rest.
+func limited(l *ratelimit.Limiter, refuse http.HandlerFunc) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			ip := handler.ExtractIP(r)
 			if !l.Allow(ip) {
-				if strings.Contains(r.Header.Get("Accept"), "application/json") {
-					w.Header().Set("Content-Type", "application/json")
-					w.WriteHeader(http.StatusTooManyRequests)
-					json.NewEncoder(w).Encode(map[string]string{"error": "too many requests"})
-					return
-				}
-				http.Error(w, "Too many requests", http.StatusTooManyRequests)
+				refuse(w, r)
 				return
 			}
 			next.ServeHTTP(w, r)
@@ -805,9 +804,12 @@ func routes(d serverDeps) *chi.Mux {
 	}
 	backupHandler := &handler.BackupHandler{Base: base, Store: d.store}
 
+	visitors := handler.VisitorPages{Templates: base.Templates, AssetVer: base.AssetVer}
+	submitHandler.Pages = visitors
 	waitlistSubmitHandler := &handler.WaitlistSubmitHandler{
 		Store:   d.store,
 		BaseURL: d.cfg.BaseURL,
+		Pages:   visitors,
 	}
 	if d.sendMailer != nil {
 		waitlistSubmitHandler.Mailer = d.sendMailer
@@ -849,8 +851,11 @@ func routes(d serverDeps) *chi.Mux {
 		var ok int
 		return d.store.DB().QueryRowContext(ctx, "SELECT 1").Scan(&ok)
 	}, d.templates)
-	r.With(rateLimitMiddleware(limiter)).Post("/f/{formID}", submitHandler.Handle)
-	r.With(rateLimitMiddleware(limiter)).Post("/w/{waitlistID}", waitlistSubmitHandler.Handle)
+	r.With(limited(limiter, submitHandler.TooMany)).Post("/f/{formID}", submitHandler.Handle)
+	r.With(limited(limiter, waitlistSubmitHandler.TooMany)).Post("/w/{waitlistID}", waitlistSubmitHandler.Handle)
+	// These addresses take posts. Opened, they are wrong addresses like any other.
+	r.Get("/f/{formID}", r.NotFoundHandler())
+	r.Get("/w/{waitlistID}", r.NotFoundHandler())
 
 	mountMCP(r, d, base)
 

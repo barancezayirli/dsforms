@@ -3,6 +3,7 @@ package store
 import (
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log"
 	"time"
@@ -132,7 +133,18 @@ func (s *Store) CreateEntry(e WaitlistEntry) (position int, alreadyJoined bool, 
 	if rawData == "" {
 		rawData = "{}"
 	}
-	res, err := s.conn().Exec(
+	// One transaction: a sign-up is not kept when its place can't be told, or the
+	// visitor would hear that it was not taken and never get the confirmation.
+	tx, err := s.conn().Begin()
+	if err != nil {
+		return 0, false, fmt.Errorf("create entry: %w", err)
+	}
+	defer func() {
+		if undo := tx.Rollback(); undo != nil && !errors.Is(undo, sql.ErrTxDone) {
+			log.Printf("create entry: rollback: %v", undo)
+		}
+	}()
+	res, err := tx.Exec(
 		`INSERT INTO waitlist_entries (id, waitlist_id, email, data, ip)
 		 VALUES (?, ?, ?, ?, ?)
 		 ON CONFLICT(waitlist_id, email) DO NOTHING`,
@@ -152,17 +164,20 @@ func (s *Store) CreateEntry(e WaitlistEntry) (position int, alreadyJoined bool, 
 	}
 	alreadyJoined = n == 0
 
-	position, err = s.entryPosition(e.WaitlistID, e.Email)
+	position, err = entryPosition(tx, e.WaitlistID, e.Email)
 	if err != nil {
 		return 0, alreadyJoined, fmt.Errorf("create entry: %w", err)
+	}
+	if err := tx.Commit(); err != nil {
+		return 0, alreadyJoined, fmt.Errorf("create entry: commit: %w", err)
 	}
 	return position, alreadyJoined, nil
 }
 
 // entryPosition returns the signup rank (1-based) of an email within a waitlist.
-func (s *Store) entryPosition(waitlistID, email string) (int, error) {
+func entryPosition(tx *sql.Tx, waitlistID, email string) (int, error) {
 	var pos int
-	err := s.conn().QueryRow(`
+	err := tx.QueryRow(`
 		SELECT COUNT(*) FROM waitlist_entries
 		WHERE waitlist_id = ?
 		  AND rowid <= (SELECT rowid FROM waitlist_entries WHERE waitlist_id = ? AND email = ?)

@@ -89,6 +89,7 @@ type SubmitHandler struct {
 	Webhook  WebhookSender
 	BaseURL  string
 	Screener *screen.Screener
+	Pages    VisitorPages
 
 	// DefaultThreshold is the instance-wide spam threshold from config. A form
 	// may override it; zero falls back to screen.DefaultThreshold.
@@ -154,17 +155,17 @@ func (h *SubmitHandler) Handle(w http.ResponseWriter, r *http.Request) {
 	form, err := h.Store.GetForm(formID)
 	if err != nil {
 		if errors.Is(err, store.ErrNotFound) {
-			http.Error(w, "form not found", http.StatusNotFound)
+			h.Pages.refuse(w, r, aMessage, formGone)
 			return
 		}
 		log.Printf("submit: failed to get form %s: %v", formID, err)
-		http.Error(w, "internal error", http.StatusInternalServerError)
+		h.Pages.failed(w, r, aMessage, err)
 		return
 	}
 
 	if err := r.ParseForm(); err != nil {
 		log.Printf("submit: form %s parse error: %v", formID, err)
-		http.Error(w, "bad request", http.StatusBadRequest)
+		h.Pages.unread(w, r, aMessage, err)
 		return
 	}
 
@@ -185,7 +186,7 @@ func (h *SubmitHandler) Handle(w http.ResponseWriter, r *http.Request) {
 	// Field values are never logged, here or anywhere else in this file.
 	if r.FormValue("_honeypot") != "" {
 		log.Printf("submit: dropped submission for form %s from %s (honeypot)", formID, ip)
-		respondSuccess(w, r, formID, redirectURL)
+		respondSuccess(w, r, redirectURL)
 		return
 	}
 
@@ -205,13 +206,13 @@ func (h *SubmitHandler) Handle(w http.ResponseWriter, r *http.Request) {
 	// Field values are not logged, only the reason.
 	if len(data) == 0 {
 		log.Printf("submit: rejected submission for form %s from %s (no form data)", formID, ExtractIP(r))
-		http.Error(w, "no form data", http.StatusBadRequest)
+		h.Pages.refuse(w, r, aMessage, noFields)
 		return
 	}
 
 	if !h.Screener.SenderOK(data) {
 		log.Printf("submit: rejected submission for form %s from %s (invalid or ambiguous email field)", formID, ExtractIP(r))
-		http.Error(w, "invalid email", http.StatusBadRequest)
+		h.Pages.refuse(w, r, aMessage, badAddress)
 		return
 	}
 
@@ -280,17 +281,17 @@ func (h *SubmitHandler) Handle(w http.ResponseWriter, r *http.Request) {
 			// same status under the same database conditions, so the response
 			// cannot be used to tell "held" from "accepted".
 			log.Printf("submit: form %s: holding submission %s failed: %v", formID, sub.ID, err)
-			http.Error(w, "internal error", http.StatusInternalServerError)
+			h.Pages.failed(w, r, aMessage, err)
 			return
 		}
-		respondSuccess(w, r, formID, redirectURL)
+		respondSuccess(w, r, redirectURL)
 		return
 	}
 
 	rawData, err := json.Marshal(data)
 	if err != nil {
 		log.Printf("submit: failed to marshal data: %v", err)
-		http.Error(w, "internal error", http.StatusInternalServerError)
+		h.Pages.failed(w, r, aMessage, err)
 		return
 	}
 
@@ -316,14 +317,14 @@ func (h *SubmitHandler) Handle(w http.ResponseWriter, r *http.Request) {
 	}
 	if err := h.Store.CreateSubmission(sub); err != nil {
 		log.Printf("submit: failed to save submission: %v", err)
-		http.Error(w, "internal error", http.StatusInternalServerError)
+		h.Pages.failed(w, r, aMessage, err)
 		return
 	}
 
 	ctx := "submit: form " + formID
 	go safe.Do(ctx, func() { deliver(ctx, h.Notifier, h.Webhook, form, sub) })
 
-	respondSuccess(w, r, formID, redirectURL)
+	respondSuccess(w, r, redirectURL)
 }
 
 // countRuleHit records that a filter rule matched, for the "N blocked" column
@@ -337,12 +338,9 @@ func (h *SubmitHandler) countRuleHit(id string) {
 // respondSuccess writes a successful submission response — JSON if the client
 // asked for it, otherwise a redirect. Shared by the honeypot, spam-drop, and
 // normal-success paths so they cannot drift apart.
-func respondSuccess(w http.ResponseWriter, r *http.Request, formID, redirectURL string) {
-	if strings.Contains(r.Header.Get("Accept"), "application/json") {
-		w.Header().Set("Content-Type", "application/json")
-		if err := json.NewEncoder(w).Encode(map[string]bool{"success": true}); err != nil {
-			log.Printf("submit: form %s failed to write JSON response: %v", formID, err)
-		}
+func respondSuccess(w http.ResponseWriter, r *http.Request, redirectURL string) {
+	if wantsJSON(r) {
+		writeJSON(w, http.StatusOK, map[string]bool{"success": true})
 		return
 	}
 	http.Redirect(w, r, redirectURL, http.StatusFound)
