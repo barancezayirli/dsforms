@@ -1,11 +1,15 @@
 // Package letter makes the one layout every email has, as a styled version and
-// as plain text with the same words. It sends nothing and imports nothing from
-// internal/.
+// as plain text with the same words. It sends nothing, and of internal/ it asks
+// only sender, to cut a name.
 package letter
 
 import (
 	"strconv"
 	"strings"
+	"unicode"
+	"unicode/utf8"
+
+	"github.com/barancezayirli/formward/internal/sender"
 )
 
 // Letter is what an email says, from top to bottom.
@@ -48,11 +52,14 @@ type Person struct {
 	Position int
 }
 
-// Fill puts a person's name, email and position where an owner's text has
+// fill puts a person's name, email and position where an owner's text has
 // "{{name}}", "{{email}}" and "{{position}}". What was filled in is not the
 // owner's own. A blank that stays empty still has a span, so that Render knows
 // that one was there. A position of 0 is someone who is no longer on the list.
-func Fill(text string, p Person) []Span {
+//
+// An empty name takes the blank before it along: "Hi {{name}}," gives "Hi,". A
+// line break stays.
+func fill(text string, p Person) []Span {
 	position := ""
 	if p.Position > 0 {
 		position = strconv.Itoa(p.Position)
@@ -75,24 +82,72 @@ func Fill(text string, p Person) []Span {
 			own(text)
 			return out
 		}
-		own(text[:at])
-		out = append(out, Span{Text: blanks[first].value})
-		text = text[at+len(blanks[first].mark):]
+		before, after := text[:at], text[at+len(blanks[first].mark):]
+		if blanks[first].mark == "{{name}}" && p.Name == "" {
+			trimmed := strings.TrimRightFunc(before, blankInLine)
+			// A blank that was the space before it, with blanks of earlier names.
+			taken := trimmed != before
+			if trimmed == "" {
+				for len(out) > 0 && out[len(out)-1].Own {
+					last := &out[len(out)-1]
+					kept := strings.TrimRightFunc(last.Text, blankInLine)
+					taken = taken || kept != last.Text
+					if last.Text = kept; kept != "" {
+						break
+					}
+					out = out[:len(out)-1]
+				}
+			}
+			before = trimmed
+			own(before)
+			// Where the name stood apart from what follows, nothing marks its
+			// place: an address before it is the owner's alone, and stays one.
+			if !taken || !endsAWord(after) {
+				out = append(out, Span{})
+			}
+		} else {
+			own(before)
+			out = append(out, Span{Text: blanks[first].value})
+		}
+		text = after
 	}
+}
+
+// blankInLine is a blank that is not a line break.
+func blankInLine(r rune) bool { return unicode.IsSpace(r) && r != '\n' && r != '\r' }
+
+// endsAWord says that text begins with a blank or a sign that ends a word.
+func endsAWord(text string) bool {
+	r, _ := utf8.DecodeRuneInString(text)
+	return text == "" || unicode.IsSpace(r) || strings.ContainsRune(".,;:!?)]", r)
+}
+
+// longestName is the most characters a waitlist email has of a person's name.
+const longestName = 100
+
+// emailName is a person's name as a waitlist email has it. A signup needs no
+// proof that the address is one's own, so what a stranger typed as a name is one
+// line, cut short, and left out when it holds a web address.
+func emailName(name string) string {
+	if holdsAddress(name) {
+		return ""
+	}
+	return sender.Cut(name, longestName)
 }
 
 // ForWaitlist is the email a waitlist sends to one person, the confirmation and
 // an email to everyone alike: the waitlist's name at the top, and the owner's
 // subject and text with the person filled in. It returns the subject too.
 func ForWaitlist(waitlist, subject, body string, p Person) (string, Letter) {
+	p.Name = emailName(p.Name)
 	var title strings.Builder
-	for _, s := range Fill(subject, p) {
+	for _, s := range fill(subject, p) {
 		title.WriteString(s.Text)
 	}
 	return title.String(), Letter{
 		Brand: waitlist,
 		Title: title.String(),
-		Body:  Fill(body, p),
+		Body:  fill(body, p),
 		Foot:  "You get this because you joined " + waitlist,
 	}
 }
