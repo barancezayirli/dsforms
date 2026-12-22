@@ -9,7 +9,7 @@
 # Why a sprite and not the icon font: the CSP set in main.go is
 # `default-src 'self'` with no font-src or img-src beyond self, so the CDN
 # webfont the design prototypes load would be blocked by our own header. And
-# dsforms ships as one binary with no runtime network dependency — an icon set
+# Formward ships as one binary with no runtime network dependency — an icon set
 # fetched from unpkg on every page load is the opposite of that.
 #
 # The sprite is embedded in every page via templates/base.html. At ~70 glyphs it

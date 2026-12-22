@@ -5,7 +5,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/barancezayirli/dsforms/internal/safe"
+	"github.com/barancezayirli/formward/internal/safe"
 )
 
 type bucket struct {

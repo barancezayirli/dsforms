@@ -2,7 +2,7 @@ package astcheck
 
 import "testing"
 
-const storePkg = "github.com/barancezayirli/dsforms/internal/store"
+const storePkg = "github.com/barancezayirli/formward/internal/store"
 
 // TestImportedAsReturnsEveryLocalName is the regression test for the bug that
 // caused this package to exist.

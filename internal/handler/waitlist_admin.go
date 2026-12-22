@@ -11,8 +11,8 @@ import (
 	"sort"
 	"strconv"
 
-	"github.com/barancezayirli/dsforms/internal/store"
-	"github.com/barancezayirli/dsforms/internal/urlsafe"
+	"github.com/barancezayirli/formward/internal/store"
+	"github.com/barancezayirli/formward/internal/urlsafe"
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
 )

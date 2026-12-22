@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/barancezayirli/dsforms/internal/astcheck"
+	"github.com/barancezayirli/formward/internal/astcheck"
 )
 
 // TestParseScopesDropsWhatItDoesNotUnderstand is the security property of this

@@ -10,7 +10,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/barancezayirli/dsforms/internal/screen"
+	"github.com/barancezayirli/formward/internal/screen"
 )
 
 // coords pulls the numeric pairs out of an SVG path so tests can assert on

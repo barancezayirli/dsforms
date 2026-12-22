@@ -8,10 +8,10 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/barancezayirli/dsforms/internal/flash"
-	"github.com/barancezayirli/dsforms/internal/safe"
-	"github.com/barancezayirli/dsforms/internal/screen"
-	"github.com/barancezayirli/dsforms/internal/store"
+	"github.com/barancezayirli/formward/internal/flash"
+	"github.com/barancezayirli/formward/internal/safe"
+	"github.com/barancezayirli/formward/internal/screen"
+	"github.com/barancezayirli/formward/internal/store"
 	"github.com/go-chi/chi/v5"
 )
 
@@ -373,7 +373,7 @@ func (h *QuarantineHandler) Empty(w http.ResponseWriter, r *http.Request) {
 
 // Report records a false positive for weight tuning.
 //
-// There is nowhere to send it — dsforms is self-hosted and talks to nobody — so
+// There is nowhere to send it — Formward is self-hosted and talks to nobody — so
 // this logs a labelled sample locally. The design handoff asked for "at minimum,
 // log it; do not silently discard", and an operator who reports one deserves to
 // find it in their own logs.

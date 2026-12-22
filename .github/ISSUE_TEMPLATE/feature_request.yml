@@ -1,11 +1,11 @@
 name: Feature request
-description: Propose something dsforms should do
+description: Propose something Formward should do
 labels: ["enhancement"]
 body:
   - type: markdown
     attributes:
       value: |
-        dsforms is deliberately narrow: one binary, one SQLite file, no runtime
+        Formward is deliberately narrow: one binary, one SQLite file, no runtime
         dependencies. Proposals that keep it that way have a much better chance,
         and it is kinder to say so here than after you have written the code.
 

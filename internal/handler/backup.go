@@ -10,8 +10,8 @@ import (
 	"path/filepath"
 	"time"
 
-	"github.com/barancezayirli/dsforms/internal/backup"
-	"github.com/barancezayirli/dsforms/internal/flash"
+	"github.com/barancezayirli/formward/internal/backup"
+	"github.com/barancezayirli/formward/internal/flash"
 )
 
 // BackupStore is what the backup screen needs from storage: the handle to snapshot
@@ -77,7 +77,7 @@ func (h *BackupHandler) Export(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	filename := fmt.Sprintf("dsforms-backup-%s.db", time.Now().UTC().Format("2006-01-02"))
+	filename := fmt.Sprintf("formward-backup-%s.db", time.Now().UTC().Format("2006-01-02"))
 	w.Header().Set("Content-Type", "application/octet-stream")
 	w.Header().Set("Content-Disposition", fmt.Sprintf(`attachment; filename="%s"`, filename))
 	w.Header().Set("Content-Length", fmt.Sprintf("%d", fi.Size()))
@@ -112,7 +112,7 @@ func (h *BackupHandler) Import(w http.ResponseWriter, r *http.Request) {
 	//
 	// backup.Import finishes with os.Rename, which cannot cross filesystems. The
 	// old os.CreateTemp("", …) put the file in /tmp while DB_PATH defaults to
-	// /data/dsforms.db — different mounts in any container, so the rename failed
+	// the database under /data — different mounts in any container, so the rename failed
 	// with EXDEV on every restore. That was not an edge case, it was the default
 	// deployment, and it was live: at the feature's first commit the form field
 	// name still matched, so restores reached the rename and failed there. The

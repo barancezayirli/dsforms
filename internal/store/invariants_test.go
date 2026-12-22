@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/barancezayirli/dsforms/internal/astcheck"
+	"github.com/barancezayirli/formward/internal/astcheck"
 )
 
 // flattenQuery renders a string expression as text, replacing identifiers with

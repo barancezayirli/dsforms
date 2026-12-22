@@ -7,7 +7,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/barancezayirli/dsforms/internal/screen"
+	"github.com/barancezayirli/formward/internal/screen"
 )
 
 // SpamSignal is one stored reason a submission was held: which rule fired, on

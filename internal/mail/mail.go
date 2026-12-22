@@ -8,7 +8,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/barancezayirli/dsforms/internal/store"
+	"github.com/barancezayirli/formward/internal/store"
 )
 
 // Mailer sends email over SMTP. It implements every consumer interface main.go
@@ -50,7 +50,7 @@ func (m *Mailer) buildMessage(form store.Form, sub store.Submission) string {
 
 	b.WriteString(fmt.Sprintf("From: %s\r\n", m.From))
 	b.WriteString(fmt.Sprintf("To: %s\r\n", form.EmailTo))
-	b.WriteString(fmt.Sprintf("Subject: [DSForms] New submission: %s\r\n", form.Name))
+	b.WriteString(fmt.Sprintf("Subject: [Formward] New submission: %s\r\n", form.Name))
 	b.WriteString(fmt.Sprintf("Date: %s\r\n", sub.CreatedAt.Format(time.RFC1123Z)))
 	b.WriteString("MIME-Version: 1.0\r\n")
 	b.WriteString("Content-Type: text/plain; charset=utf-8\r\n")

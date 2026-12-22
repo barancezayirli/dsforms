@@ -6,12 +6,14 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
 
-	"github.com/barancezayirli/dsforms/internal/store"
+	"github.com/barancezayirli/formward/internal/oldname"
+	"github.com/barancezayirli/formward/internal/store"
 )
 
 // --- Generic payload tests ---
@@ -151,8 +153,8 @@ func TestBuildDiscord_InlineFields(t *testing.T) {
 	}
 	var result discordPayload
 	json.Unmarshal(payload, &result)
-	if result.Username != "DSForms" {
-		t.Errorf("username = %q, want DSForms", result.Username)
+	if result.Username != "Formward" {
+		t.Errorf("username = %q, want Formward", result.Username)
 	}
 	if len(result.Embeds) != 1 {
 		t.Fatalf("embeds = %d, want 1", len(result.Embeds))
@@ -229,8 +231,8 @@ func TestBuildDiscord_EmbedMeta(t *testing.T) {
 	if embed.Title != "New Submission: Contact" {
 		t.Errorf("title = %q", embed.Title)
 	}
-	if embed.Footer.Text != "DSForms" {
-		t.Errorf("footer = %q, want DSForms", embed.Footer.Text)
+	if embed.Footer.Text != "Formward" {
+		t.Errorf("footer = %q, want Formward", embed.Footer.Text)
 	}
 	if embed.Timestamp == "" {
 		t.Error("timestamp is empty")
@@ -345,8 +347,8 @@ func TestSend_DiscordFormat(t *testing.T) {
 	if _, ok := result["embeds"]; !ok {
 		t.Error("expected Discord payload with 'embeds' key")
 	}
-	if result["username"] != "DSForms" {
-		t.Errorf("username = %v, want DSForms", result["username"])
+	if result["username"] != "Formward" {
+		t.Errorf("username = %v, want Formward", result["username"])
 	}
 }
 
@@ -368,5 +370,66 @@ func TestSend_Timeout(t *testing.T) {
 	close(unblock) // let handler goroutine exit so srv.Close() doesn't block
 	if err == nil {
 		t.Fatal("expected timeout error")
+	}
+}
+
+// TestChatNotificationsSayFormward is GRD-R1, with a form whose name is the
+// owner's and stays as typed.
+func TestChatNotificationsSayFormward(t *testing.T) {
+	t.Parallel()
+	for name, build := range map[string]func(store.Form, store.Submission) ([]byte, error){
+		"GRD-R1 Slack": buildSlack, "GRD-R1 Discord": buildDiscord,
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			payload, err := build(store.Form{ID: "f1", Name: oldname.TypedFormName},
+				store.Submission{Data: map[string]string{"name": "Ada"}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			sent := string(payload)
+			if !strings.Contains(sent, "Formward") {
+				t.Errorf("the notification does not say Formward: %s", sent)
+			}
+			if !strings.Contains(sent, oldname.TypedFormName) {
+				t.Errorf("the form's name is not as it was typed: %s", sent)
+			}
+			for _, hit := range oldname.Find(strings.ReplaceAll(sent, oldname.TypedFormName, "")) {
+				t.Errorf("the notification says %q: %s", hit.Found, sent)
+			}
+		})
+	}
+}
+
+// TestAPlainNotificationKeepsItsFields is GRD-R1: someone's own program reads
+// this one, so nothing in it changes with the product's name.
+func TestAPlainNotificationKeepsItsFields(t *testing.T) {
+	t.Parallel()
+	for _, format := range []string{"generic", ""} {
+		var sent map[string]any
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if err := json.NewDecoder(r.Body).Decode(&sent); err != nil {
+				t.Errorf("format %q: %v", format, err)
+			}
+		}))
+		err := NewSender().Send(
+			store.Form{ID: "f1", Name: oldname.TypedFormName, WebhookURL: srv.URL, WebhookFormat: format},
+			store.Submission{ID: "s1", FormID: "f1", Data: map[string]string{"name": "Ada", "message": "hello"}},
+		)
+		srv.Close() // waits for the handler, so sent is written
+		if err != nil {
+			t.Fatalf("format %q: %v", format, err)
+		}
+		at, _ := sent["submitted_at"].(string)
+		if _, err := time.Parse(time.RFC3339, at); err != nil {
+			t.Errorf("format %q: submitted_at = %q: %v", format, at, err)
+		}
+		want := map[string]any{
+			"form_name": oldname.TypedFormName, "form_id": "f1", "submitted_at": at,
+			"fields": map[string]any{"name": "Ada", "message": "hello"},
+		}
+		if !reflect.DeepEqual(sent, want) {
+			t.Errorf("format %q: sent %v, want %v", format, sent, want)
+		}
 	}
 }

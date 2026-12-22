@@ -2,20 +2,22 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"html"
 	"io"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
 	"path/filepath"
+	"reflect"
 	"regexp"
 	"strings"
 	"testing"
 	"time"
 
-	"github.com/barancezayirli/dsforms/internal/auth"
-	"github.com/barancezayirli/dsforms/internal/config"
-	"github.com/barancezayirli/dsforms/internal/store"
+	"github.com/barancezayirli/formward/internal/auth"
+	"github.com/barancezayirli/formward/internal/config"
+	"github.com/barancezayirli/formward/internal/store"
 	"github.com/go-chi/chi/v5"
 	mcpauth "github.com/modelcontextprotocol/go-sdk/auth"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -95,9 +97,54 @@ func TestMCPChallengePointsAtTheResourceMetadata(t *testing.T) {
 		if on != strings.Contains(got, want) {
 			t.Errorf("oauth=%v: WWW-Authenticate = %q", on, got)
 		}
-		if !strings.Contains(got, `realm="dsforms"`) {
+		if !strings.Contains(got, `realm="formward"`) {
 			t.Errorf("oauth=%v: the realm went missing: %q", on, got)
 		}
+	}
+}
+
+// TestARefusedProgramIsToldFormward is GRD-AC2: a program without a valid token
+// is refused with the words of before, but for the name, and so is one that
+// asks how to sign in.
+func TestARefusedProgramIsToldFormward(t *testing.T) {
+	t.Parallel()
+	const base = "https://example.com"
+	const refusal = `Bearer realm="formward", error="invalid_token", error_description="a Formward API token is required"`
+
+	for _, on := range []bool{false, true} {
+		r, _ := oauthRouter(t, base, on)
+		want := refusal
+		if on {
+			want += `, resource_metadata="` + base + `/.well-known/oauth-protected-resource/mcp"`
+		}
+		for name, token := range map[string]string{
+			"no token": "", "an unknown old one": "dsf_0000000000000000", "an unknown new one": "fwd_0000000000000000",
+		} {
+			w := httptest.NewRecorder()
+			r.ServeHTTP(w, mcpRequest(initialize, token))
+			if w.Code != http.StatusUnauthorized {
+				t.Errorf("GRD-AC2 sign-in on: %v, %s: status %d, want 401", on, name, w.Code)
+			}
+			if got := w.Header().Get("WWW-Authenticate"); got != want {
+				t.Errorf("GRD-AC2 sign-in on: %v, %s:\n got %s\nwant %s", on, name, got, want)
+			}
+		}
+	}
+
+	r, _ := oauthRouter(t, base, true)
+	w := httptest.NewRecorder()
+	r.ServeHTTP(w, httptest.NewRequest("GET", "/.well-known/oauth-protected-resource/mcp", nil))
+	var got map[string]any
+	if err := json.Unmarshal(w.Body.Bytes(), &got); err != nil {
+		t.Fatalf("%v: %s", err, w.Body)
+	}
+	want := map[string]any{
+		"resource": base + "/mcp", "authorization_servers": []any{base},
+		"scopes_supported": []any{"read", "write", "delete"}, "bearer_methods_supported": []any{"header"},
+		"resource_name": "Formward",
+	}
+	if w.Code != http.StatusOK || !reflect.DeepEqual(got, want) {
+		t.Errorf("GRD-AC2 how to sign in: status %d\n got %v\nwant %v", w.Code, got, want)
 	}
 }
 

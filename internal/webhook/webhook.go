@@ -9,7 +9,7 @@ import (
 	"sort"
 	"time"
 
-	"github.com/barancezayirli/dsforms/internal/store"
+	"github.com/barancezayirli/formward/internal/store"
 )
 
 // Sender sends webhook notifications via HTTP POST.
@@ -161,7 +161,7 @@ func buildSlack(form store.Form, sub store.Submission) ([]byte, error) {
 	blocks = append(blocks, slackBlock{
 		Type: "context",
 		Elements: []slackText{
-			{Type: "mrkdwn", Text: "via DSForms \u2022 " + date},
+			{Type: "mrkdwn", Text: "via Formward \u2022 " + date},
 		},
 	})
 
@@ -221,12 +221,12 @@ func buildDiscord(form store.Form, sub store.Submission) ([]byte, error) {
 		Title:     "New Submission: " + form.Name,
 		Color:     5793266,
 		Timestamp: time.Now().UTC().Format(time.RFC3339),
-		Footer:    discordFooter{Text: "DSForms"},
+		Footer:    discordFooter{Text: "Formward"},
 		Fields:    fields,
 	}
 
 	p := discordPayload{
-		Username: "DSForms",
+		Username: "Formward",
 		Embeds:   []discordEmbed{embed},
 	}
 	return json.Marshal(p)

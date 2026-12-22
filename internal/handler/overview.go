@@ -5,8 +5,8 @@ import (
 	"net/http"
 	"time"
 
-	"github.com/barancezayirli/dsforms/internal/ratelimit"
-	"github.com/barancezayirli/dsforms/internal/store"
+	"github.com/barancezayirli/formward/internal/ratelimit"
+	"github.com/barancezayirli/formward/internal/store"
 )
 
 // OverviewStore is what the dashboard needs from storage.

@@ -22,10 +22,10 @@ package screen
 import (
 	"strconv"
 
-	"github.com/barancezayirli/dsforms/internal/screen/internal/addr"
-	"github.com/barancezayirli/dsforms/internal/screen/internal/repeat"
-	"github.com/barancezayirli/dsforms/internal/screen/internal/rules"
-	"github.com/barancezayirli/dsforms/internal/screen/internal/score"
+	"github.com/barancezayirli/formward/internal/screen/internal/addr"
+	"github.com/barancezayirli/formward/internal/screen/internal/repeat"
+	"github.com/barancezayirli/formward/internal/screen/internal/rules"
+	"github.com/barancezayirli/formward/internal/screen/internal/score"
 )
 
 // DefaultThreshold is the score at or above which a submission is held when

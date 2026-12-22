@@ -1,9 +1,9 @@
 # Formward — Agent Guide
 
 A form backend for websites: open source, self-hosted or hosted. Go + SQLite +
-Docker, one binary, no runtime dependencies. Formward is the new name of
-**dsforms**; the module, the binary and the image keep the old name until the
-rename task changes them.
+Docker, one binary, no runtime dependencies. Formward is a new name: the image
+and the program inside it keep the earlier one until the tasks that rename them,
+and `internal/oldname/kept.go` lists every place where it still stands, with why.
 
 This is the working agreement for anyone — human or agent — changing this repo.
 `CLAUDE.md` points here; keep the detail in this file only, because two copies of
@@ -462,7 +462,7 @@ CSRF token; the session cookie is `SameSite=Lax` and that is the whole defence.
 The one exception is the OAuth consent form, which hands a credential to a third
 party: it carries a signature over the request it approves and the operator it
 was shown to (`oauth.ConsentSigner`), so a forged or replayed post approves
-nothing. A new form that grants access to something outside dsforms gets the
+nothing. A new form that grants access to something outside Formward gets the
 same treatment.
 
 **A permissive rule matches a canonical field; a restrictive rule may scan
@@ -489,7 +489,7 @@ passed against code that was still wide open.
 
 **Treat `X-Forwarded-For` as attacker-controlled unless a proxy you control
 overwrites it.** `ExtractIP` trusts it unconditionally, which is correct only
-behind such a proxy — and dsforms is designed to sit behind one. Fine for
+behind such a proxy — and Formward is designed to sit behind one. Fine for
 rate-limiting and logging either way.
 
 The consequence to hold onto: an IP or CIDR **allow** rule turns that trust into
@@ -613,6 +613,8 @@ internal/
   ratelimit/             per-IP token bucket, in-process
   mail/ webhook/ backup/ broadcaster/
   safe/                  run a func without letting a panic escape
+  astcheck/ oldname/     tooling, used by tests only: the harness for the
+                         structural guards, and the search for the old name
   handler/               HTTP
 templates/               html/template, embedded
 static/                  app.css, app.js, fonts — embedded

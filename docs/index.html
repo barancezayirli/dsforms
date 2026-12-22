@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <meta name="color-scheme" content="dark">
-<title>dsforms — form submissions for static sites</title>
+<title>Formward — form submissions for static sites</title>
 <meta name="description" content="Self-hosted form endpoint for static websites. One binary. SQLite. Your data stays with you.">
 <!-- One file, all CSS inline, no build step — this is served by GitHub Pages
      and has no Go server behind it. The tokens are the same Nocturne set the
@@ -163,7 +163,7 @@ footer{padding:34px 0 44px;background-image:linear-gradient(to right,transparent
   <div class="wrap">
     <a class="brand" href="#top">
       <span class="mark"><svg class="i" style="font-size:15px"><use href="#ph-tray-arrow-down"/></svg></span>
-      ds<em>forms</em>
+      form<em>ward</em>
     </a>
     <a class="link" href="#how">How it works</a>
     <a class="link" href="#spam">Spam filter</a>
@@ -172,7 +172,7 @@ footer{padding:34px 0 44px;background-image:linear-gradient(to right,transparent
     <a class="link" href="#admin">Admin</a>
     <a class="link" href="#mcp">MCP</a>
     <div style="margin-left:auto;display:flex;gap:9px;flex-wrap:wrap">
-      <a class="btn btn-secondary" href="https://github.com/barancezayirli/dsforms">
+      <a class="btn btn-secondary" href="https://github.com/barancezayirli/formward">
         <svg class="i" style="font-size:15px"><use href="#ph-star"/></svg>Star
       </a>
       <a class="btn btn-primary" href="#self-host">Self-host it</a>
@@ -197,7 +197,7 @@ footer{padding:34px 0 44px;background-image:linear-gradient(to right,transparent
         <a class="btn btn-primary btn-lg" href="#self-host">
           <svg class="i" style="font-size:16px"><use href="#ph-terminal-window"/></svg>Self-host it
         </a>
-        <a class="btn btn-secondary btn-lg" href="https://github.com/barancezayirli/dsforms">
+        <a class="btn btn-secondary btn-lg" href="https://github.com/barancezayirli/formward">
           <svg class="i" style="font-size:16px"><use href="#ph-github-logo"/></svg>Read the source
         </a>
       </div>
@@ -235,7 +235,7 @@ footer{padding:34px 0 44px;background-image:linear-gradient(to right,transparent
   </div>
   <figure class="wrap" style="position:relative;margin:46px auto 0;padding-inline:28px">
     <img src="screenshots/dashboard.png" width="1280" height="800" decoding="async"
-         alt="The dsforms overview: submissions over time, spam held, per-form breakdown and rate-limit activity."
+         alt="The Formward overview: submissions over time, spam held, per-form breakdown and rate-limit activity."
          style="width:100%;height:auto;display:block;border-radius:12px;border:1px solid rgba(255,255,255,.08);box-shadow:var(--shadow-lg)">
   </figure>
 
@@ -525,11 +525,11 @@ footer{padding:34px 0 44px;background-image:linear-gradient(to right,transparent
         </header>
 <pre>{
   <span class="an">"mcpServers"</span>: {
-    <span class="an">"dsforms"</span>: {
+    <span class="an">"formward"</span>: {
       <span class="an">"type"</span>: <span class="av">"http"</span>,
       <span class="an">"url"</span>: <span class="av">"https://forms.you.dev/mcp"</span>,
       <span class="an">"headers"</span>: {
-        <span class="an">"Authorization"</span>: <span class="av">"Bearer dsf_…"</span>
+        <span class="an">"Authorization"</span>: <span class="av">"Bearer fwd_…"</span>
       }
     }
   }
@@ -579,7 +579,7 @@ footer{padding:34px 0 44px;background-image:linear-gradient(to right,transparent
       request — override it for localhost or a private network and it warns on
       every boot instead.
       Full setup, the tool list and what each scope costs:
-      <a href="https://github.com/barancezayirli/dsforms/blob/main/docs/mcp.md"
+      <a href="https://github.com/barancezayirli/formward/blob/main/docs/mcp.md"
          style="color:var(--accent);text-decoration:underline;text-underline-offset:3px">docs/mcp.md</a>.
     </p>
   </div>
@@ -706,7 +706,7 @@ footer{padding:34px 0 44px;background-image:linear-gradient(to right,transparent
           <div class="mono" style="font-size:13px;margin-top:6px;overflow-x:auto">ghcr.io/barancezayirli/dsforms:latest</div>
         </div>
         <a class="btn btn-secondary btn-lg" style="margin-top:18px"
-           href="https://github.com/barancezayirli/dsforms#readme">
+           href="https://github.com/barancezayirli/formward#readme">
           <svg class="i" style="font-size:16px"><use href="#ph-book-open"/></svg>Full deployment guide
         </a>
       </div>
@@ -720,8 +720,8 @@ footer{padding:34px 0 44px;background-image:linear-gradient(to right,transparent
               <svg class="i" style="font-size:14px"><use href="#ph-copy"/></svg><span>Copy</span>
             </button>
           </header>
-<pre><span class="pr">$</span> git clone https://github.com/barancezayirli/dsforms
-<span class="pr">$</span> cd dsforms &amp;&amp; cp .env.example .env
+<pre><span class="pr">$</span> git clone https://github.com/barancezayirli/formward
+<span class="pr">$</span> cd formward &amp;&amp; cp .env.example .env
 <span class="cm"># set SECRET_KEY and your SMTP details</span></pre>
         </div>
 
@@ -765,7 +765,7 @@ footer{padding:34px 0 44px;background-image:linear-gradient(to right,transparent
           nothing to migrate off when the pricing changes.
         </p>
         <div style="display:flex;gap:10px;margin-top:24px;flex-wrap:wrap">
-          <a class="btn btn-lg" style="border-color:var(--text)" href="https://github.com/barancezayirli/dsforms">
+          <a class="btn btn-lg" style="border-color:var(--text)" href="https://github.com/barancezayirli/formward">
             <svg class="i" style="font-size:16px"><use href="#ph-github-logo"/></svg>Star on GitHub
           </a>
         </div>
@@ -779,8 +779,8 @@ footer{padding:34px 0 44px;background-image:linear-gradient(to right,transparent
     <span class="mark"><svg class="i" style="font-size:15px"><use href="#ph-tray-arrow-down"/></svg></span>
     <span class="muted" style="font-size:13px">AGPL-3.0 · Go + SQLite</span>
     <div style="margin-left:auto;display:flex;gap:16px;flex-wrap:wrap">
-      <a class="muted" style="font-size:13px" href="https://github.com/barancezayirli/dsforms">GitHub</a>
-      <a class="muted" style="font-size:13px" href="https://github.com/barancezayirli/dsforms/issues">Issues</a>
+      <a class="muted" style="font-size:13px" href="https://github.com/barancezayirli/formward">GitHub</a>
+      <a class="muted" style="font-size:13px" href="https://github.com/barancezayirli/formward/issues">Issues</a>
       <a class="muted" style="font-size:13px" href="https://github.com/barancezayirli">barancezayirli</a>
     </div>
   </div>

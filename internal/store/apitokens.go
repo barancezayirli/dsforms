@@ -8,13 +8,13 @@ import (
 	"github.com/google/uuid"
 )
 
-// APITokenPrefix marks a dsforms API token on sight.
+// APITokenPrefix marks a Formward API token on sight.
 //
 // It is not a security control — the entropy is entirely in the part after it.
 // It exists so a token pasted into a config file, a log, or a commit is
 // recognisable as a credential by a human and by a secret scanner, which is how
 // a leaked one gets revoked before it is used.
-const APITokenPrefix = "dsf_"
+const APITokenPrefix = "fwd_"
 
 // APIToken is one API credential, as read back. It deliberately has no field for
 // the token itself: the raw value exists only in the return of CreateAPIToken

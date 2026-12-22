@@ -20,19 +20,19 @@ import (
 	"strings"
 	"time"
 
-	"github.com/barancezayirli/dsforms/internal/auth"
-	"github.com/barancezayirli/dsforms/internal/backup"
-	"github.com/barancezayirli/dsforms/internal/broadcaster"
-	"github.com/barancezayirli/dsforms/internal/config"
-	"github.com/barancezayirli/dsforms/internal/handler"
-	"github.com/barancezayirli/dsforms/internal/mail"
-	"github.com/barancezayirli/dsforms/internal/mcpserver"
-	"github.com/barancezayirli/dsforms/internal/oauth"
-	"github.com/barancezayirli/dsforms/internal/ratelimit"
-	"github.com/barancezayirli/dsforms/internal/safe"
-	"github.com/barancezayirli/dsforms/internal/screen"
-	"github.com/barancezayirli/dsforms/internal/store"
-	"github.com/barancezayirli/dsforms/internal/webhook"
+	"github.com/barancezayirli/formward/internal/auth"
+	"github.com/barancezayirli/formward/internal/backup"
+	"github.com/barancezayirli/formward/internal/broadcaster"
+	"github.com/barancezayirli/formward/internal/config"
+	"github.com/barancezayirli/formward/internal/handler"
+	"github.com/barancezayirli/formward/internal/mail"
+	"github.com/barancezayirli/formward/internal/mcpserver"
+	"github.com/barancezayirli/formward/internal/oauth"
+	"github.com/barancezayirli/formward/internal/ratelimit"
+	"github.com/barancezayirli/formward/internal/safe"
+	"github.com/barancezayirli/formward/internal/screen"
+	"github.com/barancezayirli/formward/internal/store"
+	"github.com/barancezayirli/formward/internal/webhook"
 	"github.com/go-chi/chi/v5"
 	mcpauth "github.com/modelcontextprotocol/go-sdk/auth"
 )
@@ -112,7 +112,7 @@ var templateFS embed.FS
 
 // staticFS carries the vendored stylesheet, the interaction script, and the
 // Inter variable font. They are embedded rather than fetched from a CDN for two
-// reasons: dsforms ships as a single binary with no runtime network dependency,
+// reasons: Formward ships as a single binary with no runtime network dependency,
 // and the Content-Security-Policy set in newRouter is `default-src 'self'` with
 // no font-src, so a remote font would be blocked by our own header.
 //
@@ -412,7 +412,7 @@ func mountMCP(r *chi.Mux, d serverDeps, base handler.Base) {
 		r.Use(rateLimitMiddleware(limiter))
 		r.Use(bearerChallenge(resourceMetadata))
 		r.Use(mcpauth.RequireBearerToken(verifyMCPToken(d.store, guard), &mcpauth.RequireBearerTokenOptions{
-			// dsforms tokens may legitimately never expire — a client in a
+			// Formward tokens may legitimately never expire — a client in a
 			// config file is not somewhere a rotation reminder reaches — and
 			// without this the SDK rejects every one of them for having no
 			// expiry, whatever the database says.
@@ -428,7 +428,7 @@ func mountMCP(r *chi.Mux, d serverDeps, base handler.Base) {
 // bearer-protected resource to send with a 401.
 //
 // The SDK writes one only from its own options, and never with the realm and
-// error a generic client reads, so dsforms writes its own. resourceMetadata is
+// error a generic client reads, so Formward writes its own. resourceMetadata is
 // the RFC 9728 document URL when OAuth is on — the pointer an OAuth client
 // follows to find where to sign in — and "" when it is off, because with
 // static tokens only there is no authorization server to point at, and
@@ -438,8 +438,8 @@ func mountMCP(r *chi.Mux, d serverDeps, base handler.Base) {
 // status has gone out. It is attached at WriteHeader and only for a 401, which
 // is cheaper than wrapping every write.
 func bearerChallenge(resourceMetadata string) func(http.Handler) http.Handler {
-	challenge := `Bearer realm="dsforms", error="invalid_token", ` +
-		`error_description="a dsforms API token is required"`
+	challenge := `Bearer realm="formward", error="invalid_token", ` +
+		`error_description="a Formward API token is required"`
 	if resourceMetadata != "" {
 		challenge += `, resource_metadata="` + resourceMetadata + `"`
 	}
@@ -583,7 +583,7 @@ func rateLimitMiddleware(l *ratelimit.Limiter) func(http.Handler) http.Handler {
 
 func runUserCLI(args []string) {
 	if len(args) == 0 {
-		fmt.Fprintln(os.Stderr, "Usage: dsforms user <list|add|set-password|delete> [args...]")
+		fmt.Fprintln(os.Stderr, "Usage: formward user <list|add|set-password|delete> [args...]")
 		os.Exit(1)
 	}
 
@@ -613,7 +613,7 @@ func runUserCLI(args []string) {
 
 	case "add":
 		if len(args) < 3 {
-			fmt.Fprintln(os.Stderr, "Usage: dsforms user add <username> <password>")
+			fmt.Fprintln(os.Stderr, "Usage: formward user add <username> <password>")
 			os.Exit(1)
 		}
 		if err := s.CreateUser(args[1], args[2]); err != nil {
@@ -624,7 +624,7 @@ func runUserCLI(args []string) {
 
 	case "set-password":
 		if len(args) < 3 {
-			fmt.Fprintln(os.Stderr, "Usage: dsforms user set-password <username> <password>")
+			fmt.Fprintln(os.Stderr, "Usage: formward user set-password <username> <password>")
 			os.Exit(1)
 		}
 		u, err := s.GetUserByUsername(args[1])
@@ -640,7 +640,7 @@ func runUserCLI(args []string) {
 
 	case "delete":
 		if len(args) < 2 {
-			fmt.Fprintln(os.Stderr, "Usage: dsforms user delete <username>")
+			fmt.Fprintln(os.Stderr, "Usage: formward user delete <username>")
 			os.Exit(1)
 		}
 		u, err := s.GetUserByUsername(args[1])
@@ -662,7 +662,7 @@ func runUserCLI(args []string) {
 
 func runBackupCLI(args []string) {
 	if len(args) == 0 || args[0] != "create" {
-		fmt.Fprintln(os.Stderr, "Usage: dsforms backup create")
+		fmt.Fprintln(os.Stderr, "Usage: formward backup create")
 		os.Exit(1)
 	}
 
@@ -730,7 +730,7 @@ func runBackupCLI(args []string) {
 // set would be useless in exactly the recovery situations it is for.
 func runTokenCLI(args []string) {
 	if len(args) == 0 {
-		fmt.Fprintln(os.Stderr, "Usage: dsforms token <list|create|revoke> [args...]")
+		fmt.Fprintln(os.Stderr, "Usage: formward token <list|create|revoke> [args...]")
 		os.Exit(1)
 	}
 
@@ -749,7 +749,7 @@ func runTokenCLI(args []string) {
 	switch args[0] {
 	case "list":
 		if len(args) < 2 {
-			fmt.Fprintln(os.Stderr, "Usage: dsforms token list <username>")
+			fmt.Fprintln(os.Stderr, "Usage: formward token list <username>")
 			os.Exit(1)
 		}
 		u := mustUser(s, args[1])
@@ -774,7 +774,7 @@ func runTokenCLI(args []string) {
 
 	case "create":
 		if len(args) < 4 {
-			fmt.Fprintf(os.Stderr, "Usage: dsforms token create <username> <name> <scopes> [days] [form-ids]\n"+
+			fmt.Fprintf(os.Stderr, "Usage: formward token create <username> <name> <scopes> [days] [form-ids]\n"+
 				"  scopes is a comma-separated list: %s\n"+
 				"  days is optional; omit it, or pass 0, for a token that never expires\n"+
 				"  form-ids is a comma-separated list of form ids; omit it to reach every form.\n"+
@@ -839,7 +839,7 @@ func runTokenCLI(args []string) {
 
 	case "revoke":
 		if len(args) < 3 {
-			fmt.Fprintln(os.Stderr, "Usage: dsforms token revoke <username> <token-id>")
+			fmt.Fprintln(os.Stderr, "Usage: formward token revoke <username> <token-id>")
 			os.Exit(1)
 		}
 		u := mustUser(s, args[1])
@@ -946,16 +946,16 @@ func main() {
 			return
 		default:
 			// Anything else used to fall through and start the server, which is
-			// the least safe outcome available: `dsforms --help`, `dsforms
+			// the least safe outcome available: `formward --help`, `formward
 			// backupp create`, or a typo in a deploy script all silently began
 			// serving instead of reporting that the command was not understood.
 			// AGENTS.md §4 — in a switch over a closed set, the default denies.
-			fmt.Fprintf(os.Stderr, "dsforms: unknown command %q\n\n", os.Args[1])
+			fmt.Fprintf(os.Stderr, "Formward: unknown command %q\n\n", os.Args[1])
 			fmt.Fprintln(os.Stderr, "Usage:")
-			fmt.Fprintln(os.Stderr, "  dsforms                      start the server")
-			fmt.Fprintln(os.Stderr, "  dsforms user <cmd> [args]    list, add, set-password, delete")
-			fmt.Fprintln(os.Stderr, "  dsforms backup <cmd>         create")
-			fmt.Fprintln(os.Stderr, "  dsforms token <cmd> [args]   list, create, revoke")
+			fmt.Fprintln(os.Stderr, "  formward                      start the server")
+			fmt.Fprintln(os.Stderr, "  formward user <cmd> [args]    list, add, set-password, delete")
+			fmt.Fprintln(os.Stderr, "  formward backup <cmd>         create")
+			fmt.Fprintln(os.Stderr, "  formward token <cmd> [args]   list, create, revoke")
 			os.Exit(1)
 		}
 	}

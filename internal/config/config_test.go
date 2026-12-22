@@ -1,7 +1,7 @@
 package config
 
 import (
-	"github.com/barancezayirli/dsforms/internal/screen"
+	"github.com/barancezayirli/formward/internal/screen"
 
 	"os"
 	"regexp"
@@ -30,7 +30,7 @@ func TestLoad(t *testing.T) {
 				t.Setenv("SMTP_HOST", "smtp.example.com")
 				t.Setenv("SMTP_USER", "user@example.com")
 				t.Setenv("SMTP_PASS", "password123")
-				t.Setenv("SMTP_FROM", "DSForms <noreply@example.com>")
+				t.Setenv("SMTP_FROM", "Formward <noreply@example.com>")
 			},
 			check: func(t *testing.T, cfg Config) {
 				if cfg.SecretKey != "test-secret-key-32-chars-long!!" {
@@ -252,7 +252,7 @@ func TestClampInt(t *testing.T) {
 // TestMCPRefusesToRunInCleartext is the security decision of the whole MCP
 // feature, and it lives here because config is the only place that can refuse.
 //
-// dsforms never sees TLS — it is built to sit behind a proxy that terminates it,
+// Formward never sees TLS — it is built to sit behind a proxy that terminates it,
 // which is why the session cookie's Secure flag is derived from BASE_URL rather
 // than from the connection. So BASE_URL is the only signal available, and a
 // long-lived bearer token in an Authorization header over plain http is

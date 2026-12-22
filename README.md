@@ -1,20 +1,20 @@
 <div align="center">
 
-# dsforms
+# Formward
 
 **A self-hosted form backend for static sites. One binary, one SQLite file, your data.**
 
-[![Tests](https://github.com/barancezayirli/dsforms/actions/workflows/test.yml/badge.svg)](https://github.com/barancezayirli/dsforms/actions/workflows/test.yml)
-[![Release](https://img.shields.io/github/v/release/barancezayirli/dsforms?color=7c6cf0)](https://github.com/barancezayirli/dsforms/releases)
+[![Tests](https://github.com/barancezayirli/formward/actions/workflows/test.yml/badge.svg)](https://github.com/barancezayirli/formward/actions/workflows/test.yml)
+[![Release](https://img.shields.io/github/v/release/barancezayirli/formward?color=7c6cf0)](https://github.com/barancezayirli/formward/releases)
 [![Licence: AGPL v3](https://img.shields.io/badge/licence-AGPL--3.0-7c6cf0)](LICENSE)
-[![Go](https://img.shields.io/github/go-mod/go-version/barancezayirli/dsforms)](go.mod)
-[![Image](https://img.shields.io/badge/ghcr.io-dsforms-7c6cf0)](https://github.com/barancezayirli/dsforms/pkgs/container/dsforms)
+[![Go](https://img.shields.io/github/go-mod/go-version/barancezayirli/formward)](go.mod)
+[![Image](https://img.shields.io/badge/ghcr.io-dsforms-7c6cf0)](https://github.com/barancezayirli/formward/pkgs/container/dsforms)
 
-[Quick start](#quick-start) · [Documentation](docs/) · [Website](https://barancezayirli.github.io/dsforms/)
+[Quick start](#quick-start) · [Documentation](docs/) · [Website](https://barancezayirli.github.io/formward/)
 
 </div>
 
-![The dsforms dashboard](docs/screenshots/dashboard.png)
+![The Formward dashboard](docs/screenshots/dashboard.png)
 
 ## Why
 
@@ -23,7 +23,7 @@ You have a static site — Hugo, Astro, Jekyll, hand-written HTML — and a
 submissions live on someone else's server, priced per submission, and you find
 out about the pricing change with everyone else.
 
-dsforms is the boring alternative you run yourself. Point your form at it and
+Formward is the boring alternative you run yourself. Point your form at it and
 every submission lands in a SQLite file on a $5 VPS that you can copy, query or
 delete. No per-submission fee, no vendor, no Redis, no Postgres.
 
@@ -141,7 +141,7 @@ curl -X POST https://your-server.com/f/FORM_ID \
   the way in, so a restore through the admin walks no revoked token or ended
   session back in. Nothing else is removed, so a snapshot is as sensitive as the
   database it copies, and a restore returns everything else to that point
-- dsforms refuses to start with the MCP endpoint enabled over plain http, since
+- Formward refuses to start with the MCP endpoint enabled over plain http, since
   a bearer token would cross the network in the clear on every request
 - Chat-template control tokens and invisible Unicode are removed from submission
   content before an MCP client sees it, and reported to the client. The
@@ -164,7 +164,7 @@ reading before a first patch.
 ## Licence
 
 **[AGPL-3.0](LICENSE).** You can run it, modify it and self-host it freely. If
-you modify dsforms and offer it to others as a network service, you have to
+you modify Formward and offer it to others as a network service, you have to
 publish your changes under the same licence.
 
 For the overwhelmingly common case — running it for yourself or your clients —
@@ -174,6 +174,6 @@ applies from the next release onward.
 
 ## Support
 
-Built by [Baran Cezayirli](https://barancezayirli.com). If dsforms saves you a
+Built by [Baran Cezayirli](https://barancezayirli.com). If Formward saves you a
 subscription, a [coffee](https://buymeacoffee.com/barancezayirli) is very
 welcome — and a ⭐ helps other people find it.

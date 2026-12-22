@@ -11,9 +11,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/barancezayirli/dsforms/internal/ratelimit"
-	"github.com/barancezayirli/dsforms/internal/screen"
-	"github.com/barancezayirli/dsforms/internal/store"
+	"github.com/barancezayirli/formward/internal/ratelimit"
+	"github.com/barancezayirli/formward/internal/screen"
+	"github.com/barancezayirli/formward/internal/store"
 )
 
 // templateDir is the real templates/ directory. Read from disk rather than
@@ -140,7 +140,7 @@ func populatedPageData() map[string]any {
 		Flash: &FlashData{Type: "success", Message: "done"}, Version: "v1", Degraded: true,
 		Query: "jane",
 		Nav:   store.NavCounts{Unread: 3, Held: 12, Waitlist: 2},
-		DB:    DBStatus{Name: "dsforms.db", Size: "1.2 MB", Journal: "wal"}}
+		DB:    DBStatus{Name: "data.db", Size: "1.2 MB", Journal: "wal"}}
 	pager := NewPagination(2, 25, 612)
 
 	held := heldRow{Submission: sub, FormName: "Contact", Signals: signals,

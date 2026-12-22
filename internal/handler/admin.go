@@ -10,10 +10,10 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/barancezayirli/dsforms/internal/redact"
-	"github.com/barancezayirli/dsforms/internal/screen"
-	"github.com/barancezayirli/dsforms/internal/store"
-	"github.com/barancezayirli/dsforms/internal/urlsafe"
+	"github.com/barancezayirli/formward/internal/redact"
+	"github.com/barancezayirli/formward/internal/screen"
+	"github.com/barancezayirli/formward/internal/store"
+	"github.com/barancezayirli/formward/internal/urlsafe"
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
 )
@@ -854,7 +854,7 @@ func (h *AdminHandler) TestWebhook(w http.ResponseWriter, r *http.Request) {
 		Data: map[string]string{
 			"name":    "Test User",
 			"email":   "test@example.com",
-			"message": "This is a test from DSForms",
+			"message": "This is a test from Formward",
 		},
 		IP: "127.0.0.1",
 	}

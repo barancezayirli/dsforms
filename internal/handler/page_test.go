@@ -27,7 +27,7 @@ func TestDatabaseSizeCountsTheWriteAheadLog(t *testing.T) {
 	t.Parallel()
 
 	dir := t.TempDir()
-	dbPath := filepath.Join(dir, "dsforms.db")
+	dbPath := filepath.Join(dir, "formward.db")
 	writeSized(t, dbPath, 4*1024)
 	writeSized(t, dbPath+"-wal", 160*1024)
 	// Present, and deliberately not counted. Without this file in the fixture,
@@ -58,7 +58,7 @@ func TestDatabaseSizeWithNoWriteAheadLog(t *testing.T) {
 	t.Parallel()
 
 	dir := t.TempDir()
-	dbPath := filepath.Join(dir, "dsforms.db")
+	dbPath := filepath.Join(dir, "formward.db")
 	writeSized(t, dbPath, 2*1024)
 
 	if got, want := (&Base{DBPath: dbPath}).dbStatus().Size, "2.0 KB"; got != want {
@@ -148,6 +148,8 @@ func TestBackupsPageRendersTheMeasuredSize(t *testing.T) {
 	t.Parallel()
 
 	dir := t.TempDir()
+	// The name an existing install's file keeps (GRD-D4), which is not the one
+	// dbStatus falls back to.
 	dbPath := filepath.Join(dir, "dsforms.db")
 	writeSized(t, dbPath, 4*1024)
 	writeSized(t, dbPath+"-wal", 160*1024)
@@ -163,6 +165,9 @@ func TestBackupsPageRendersTheMeasuredSize(t *testing.T) {
 	}
 	body := buf.String()
 
+	if n := strings.Count(body, "dsforms.db"); n < 2 {
+		t.Errorf("the file really in use is named %d time(s), want both the sidebar footer and the Backups card", n)
+	}
 	const want = "164.0 KB"
 	if !strings.Contains(body, want) {
 		t.Errorf("the Backups page does not show %q.\nThe size is computed but never "+

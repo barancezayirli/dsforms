@@ -1,5 +1,5 @@
 /* ==========================================================================
-   dsforms — admin interactions
+   Formward — admin interactions
    --------------------------------------------------------------------------
    Vanilla JS, no framework, no build step. Everything here is an enhancement
    over markup that already works without it: the reader drawer intercepts a
@@ -74,7 +74,7 @@
     // no label change, no error — so the user pastes whatever they had before.
     if (navigator.clipboard && navigator.clipboard.writeText) {
       navigator.clipboard.writeText(text.trim()).then(done, function (err) {
-        console.warn('dsforms: clipboard write refused', err);
+        console.warn('Formward: clipboard write refused', err);
         selectInstead(btn, text);
       });
       return;

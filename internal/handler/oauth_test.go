@@ -15,9 +15,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/barancezayirli/dsforms/internal/auth"
-	"github.com/barancezayirli/dsforms/internal/oauth"
-	"github.com/barancezayirli/dsforms/internal/store"
+	"github.com/barancezayirli/formward/internal/auth"
+	"github.com/barancezayirli/formward/internal/oauth"
+	"github.com/barancezayirli/formward/internal/store"
 	"github.com/go-chi/chi/v5"
 )
 
@@ -40,13 +40,19 @@ type oauthEnv struct {
 // hidden fields these tests read back are the ones that ship.
 func consentTemplate(t *testing.T) *template.Template {
 	t.Helper()
-	files := []string{filepath.Join(templateDir, "oauth_consent.html")}
+	return standaloneTemplate(t, "oauth_consent.html")
+}
+
+// standaloneTemplate parses a page that does not use the shell, as main.go does.
+func standaloneTemplate(t *testing.T, name string) *template.Template {
+	t.Helper()
+	files := []string{filepath.Join(templateDir, name)}
 	for _, p := range TemplatePartials {
 		files = append(files, filepath.Join(templateDir, p))
 	}
-	tmpl, err := template.New("oauth_consent.html").Funcs(TemplateFuncs()).ParseFiles(files...)
+	tmpl, err := template.New(name).Funcs(TemplateFuncs()).ParseFiles(files...)
 	if err != nil {
-		t.Fatalf("parse consent: %v", err)
+		t.Fatalf("parse %s: %v", name, err)
 	}
 	return tmpl
 }

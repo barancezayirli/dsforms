@@ -6,7 +6,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/barancezayirli/dsforms/internal/screen"
+	"github.com/barancezayirli/formward/internal/screen"
 )
 
 // Charts are hand-built inline SVG rendered from aggregate rows. A charting

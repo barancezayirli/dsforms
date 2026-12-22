@@ -7,7 +7,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/barancezayirli/dsforms/internal/screen"
+	"github.com/barancezayirli/formward/internal/screen"
 )
 
 // Config holds all application configuration loaded from environment variables.
@@ -124,7 +124,7 @@ func Load() Config {
 // requireMCPTransportSecurity refuses to start an instance that would hand out
 // API tokens over cleartext.
 //
-// dsforms never terminates TLS — it is designed to sit behind a proxy that
+// Formward never terminates TLS — it is designed to sit behind a proxy that
 // does, which is why CreateSessionCookie derives the Secure flag from BASE_URL
 // rather than from the connection. BASE_URL is therefore the only statement
 // available about how clients actually reach this instance, and an MCP token

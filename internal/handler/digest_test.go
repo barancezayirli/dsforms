@@ -6,7 +6,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/barancezayirli/dsforms/internal/store"
+	"github.com/barancezayirli/formward/internal/oldname"
+	"github.com/barancezayirli/formward/internal/store"
 )
 
 type stubMailer struct {
@@ -141,5 +142,25 @@ func TestDigestReportsSendFailure(t *testing.T) {
 	}
 	if !strings.Contains(err.Error(), "connection refused") {
 		t.Errorf("error does not name the cause: %v", err)
+	}
+}
+
+// TestTheDailySummarySaysFormward is GRD-R1.
+func TestTheDailySummarySaysFormward(t *testing.T) {
+	t.Parallel()
+	s, m, d := digestFixture(t)
+	if err := s.CreateHeldSubmission(store.Submission{
+		ID: "h1", FormID: "f1", RawData: `{"name":"Bot"}`, CreatedAt: time.Now().UTC(),
+	}, 6, 6, nil); err != nil {
+		t.Fatal(err)
+	}
+	if sent, err := d.Run(); !sent || err != nil {
+		t.Fatalf("sent = %v, %v", sent, err)
+	}
+	if want := "Formward: 1 submission held for review"; m.subject != want {
+		t.Errorf("GRD-R1 subject = %q, want %q", m.subject, want)
+	}
+	for _, hit := range oldname.Find(m.subject + "\n" + m.body) {
+		t.Errorf("GRD-R1 the summary says %q:\n%s\n%s", hit.Found, m.subject, m.body)
 	}
 }

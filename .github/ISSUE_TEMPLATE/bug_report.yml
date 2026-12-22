@@ -6,7 +6,7 @@ body:
     attributes:
       value: |
         If this is a security issue, please close this and use
-        [private reporting](https://github.com/barancezayirli/dsforms/security/advisories/new)
+        [private reporting](https://github.com/barancezayirli/formward/security/advisories/new)
         instead.
 
   - type: textarea
@@ -57,7 +57,7 @@ body:
     attributes:
       label: Relevant log lines
       description: >
-        dsforms logs the reason it rejects, holds or drops a submission. Please
+        Formward logs the reason it rejects, holds or drops a submission. Please
         redact anything you would not want public — logs here name origins and
         IPs but never field values.
       render: text

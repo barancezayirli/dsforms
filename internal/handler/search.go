@@ -5,7 +5,7 @@ import (
 	"net/http"
 	"strings"
 
-	"github.com/barancezayirli/dsforms/internal/store"
+	"github.com/barancezayirli/formward/internal/store"
 )
 
 // SearchStore is what search needs from storage: the search query, and nothing

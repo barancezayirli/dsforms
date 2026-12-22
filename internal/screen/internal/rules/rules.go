@@ -13,7 +13,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/barancezayirli/dsforms/internal/screen/internal/addr"
+	"github.com/barancezayirli/formward/internal/screen/internal/addr"
 )
 
 // Rule kinds and types. These strings are also the CHECK constraint values on

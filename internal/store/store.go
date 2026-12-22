@@ -716,7 +716,7 @@ func (s *Store) ListUsers() ([]User, error) {
 //
 // Enforced on write, in the store, because that is where all four *operator*
 // ways of setting a password converge: the admin form, the account page,
-// `dsforms user add` and `dsforms user set-password`. There was no check on any
+// `formward user add` and `formward user set-password`. There was no check on any
 // of them, so an account could be created with an EMPTY password and would then
 // log in normally with full admin rights — verified against a running instance
 // before this was added.

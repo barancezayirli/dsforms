@@ -34,7 +34,7 @@ func TestParseRegistration(t *testing.T) {
 			wantName: DefaultClientName,
 		},
 		{
-			// RFC 7591 §2 lets the server replace requested values. dsforms has
+			// RFC 7591 §2 lets the server replace requested values. Formward has
 			// no client secrets, so a confidential method is replaced with "none"
 			// rather than refused: refusing would lock out clients that ask for a
 			// secret by default and cope fine without one.

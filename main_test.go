@@ -21,8 +21,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/barancezayirli/dsforms/internal/astcheck"
-	"github.com/barancezayirli/dsforms/internal/ratelimit"
+	"github.com/barancezayirli/formward/internal/astcheck"
+	"github.com/barancezayirli/formward/internal/ratelimit"
 	"github.com/go-chi/chi/v5"
 )
 
@@ -896,8 +896,8 @@ func normalizePath(p string) string {
 // through.
 //
 // The switch over os.Args[1] had no default, so anything it did not recognise
-// carried on into normal startup: `dsforms --help` began serving, and so did
-// `dsforms backupp create` or any typo in a deploy script. Starting a server is
+// carried on into normal startup: `formward --help` began serving, and so did
+// `formward backupp create` or any typo in a deploy script. Starting a server is
 // the least safe response available to "I do not understand this command" — the
 // operator believes one thing happened while another did.
 //
