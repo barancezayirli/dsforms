@@ -120,3 +120,12 @@
 - 2026-12-22 04:23 T10 tried by hand at 0327fda: 44 checks, 16 emails, all right, twice. One fix left (a login always comes first), test at 9ce1e76 (local)
 - 2026-12-22 04:35 T11 fixes in (d6a972e), gates 6/6, 390 browser tests; second look at the Criticals started. Still to do: DeleteAllHeld goes, a sentence for a dead rule. F3: tests for the findings started
 - 2026-12-22 04:40 T10 complete at 9ee81ae, gates 6/6; second look, evidence check and trial. T12: fix round started
+- 2026-12-22 04:43 T10 second look: the sender's address is still read wrong in one spelling (it came back: tests, then the escalation agent), 4 smaller points; the rest is closed. Waits for a free place
+- 2026-12-22 04:44 T11 second look: the Criticals are closed; 2 smaller points from the fixes, 4 of the lead's. Tests when a place is free; T11 merges after T10 (its time limits for mail servers)
+- 2026-12-22 04:46 T12 fixes in (2617313), its 340 docker checks pass; only the test of the quarantine's buttons is red, until T11 is merged. Second look at the Criticals started. T10: tests for the finding that came back started
+- 2026-12-22 04:50 T12 second look: both Criticals closed on real containers; 5 smaller places where a reader could get stuck, decided; tests when a place is free
+- 2026-12-22 04:54 T10 tests for the sender rule at 530ecec (local): 302 spellings compared with 1.3.0, 166 differ today; four points decided
+- 2026-12-22 05:01 T10 tests complete at 03d6b0d (local), 341 spellings; escalation started
+- 2026-12-22 05:32 T10 sender rule rewritten (e90e165), gates 6/6; last look at it and trial. T11: tests for the last points started
+- 2026-12-22 05:50 T10 done: gates passed at 437a76f
+- 2026-12-22 05:50 T10 tried by hand at e90e165: 44 checks, 16 emails, all right. F4 (small): a receiver's address with a dot at the end, quotes that aren't a pair

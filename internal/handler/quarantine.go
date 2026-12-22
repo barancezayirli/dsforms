@@ -10,6 +10,7 @@ import (
 	"github.com/barancezayirli/formward/internal/flash"
 	"github.com/barancezayirli/formward/internal/safe"
 	"github.com/barancezayirli/formward/internal/screen"
+	"github.com/barancezayirli/formward/internal/sender"
 	"github.com/barancezayirli/formward/internal/store"
 	"github.com/go-chi/chi/v5"
 )
@@ -78,7 +79,7 @@ type heldRow struct {
 }
 
 // FromWhole is the sender's name for the panel of the one that is open.
-func (r heldRow) FromWhole() string { return senderName(r.Data) }
+func (r heldRow) FromWhole() string { return sender.Name(r.Data) }
 
 // Rules returns the rule names that fired, for the Signals column.
 func (h heldRow) Rules() []string {
@@ -156,7 +157,7 @@ func (h *QuarantineHandler) Page(w http.ResponseWriter, r *http.Request) {
 			Submission: sub,
 			FormName:   name,
 			Signals:    signals,
-			From:       senderLabel(sub.Data),
+			From:       sender.Label(sub.Data),
 			// Time in quarantine, not time since it was submitted: this is
 			// read against "Auto-deleted after N days", and it is the age
 			// the retention sweep counts.
