@@ -34,9 +34,16 @@ async function answersOf(page: Page) {
 
 test.use(inOwnApp);
 
-test('GRD-AC20, GRD-AC21: after any four steps and answers in any order, the list and the panel say what a reload says', async ({ page }) => {
+// The parts, by their first two choices: each is a test of its own, so that they run beside each other. A part fails
+// when the page offers another choice there than the parts begin with, so together they are every order.
+const parts = [
+  ['open 0', 'open 0'], ['open 0', 'open 1'], ['open 0', 'answer 0'],
+  ['open 1', 'open 0'], ['open 1', 'open 1'], ['open 1', 'answer 0'],
+];
+
+for (const part of parts) test(`GRD-AC20, GRD-AC21: after any four steps and answers in any order, the list and the panel say what a reload says: ${part.join(', ')}, and on`, async ({ page }) => {
   const { lists, messages } = await answersOf(page);
-  const result = await page.evaluate(async ({ lists, messages }) => {
+  const result = await page.evaluate(async ({ lists, messages, part }) => {
     type Asked = { what: string; of: number; last: () => boolean; answer: () => void };
     const live = (doc: ParentNode) => [...doc.querySelectorAll<HTMLElement>('[data-live]')];
     const parse = (html: string) => new DOMParser().parseFromString(html, 'text/html');
@@ -113,6 +120,7 @@ test('GRD-AC20, GRD-AC21: after any four steps and answers in any order, the lis
 
     const wrong: string[] = [];
     let orders = 0;
+    const offered: string[][] = []; // the choices there were where this part has only its own
     const seen = new Set<string>();
     const took = new Set<string>();
     const check = (path: string[]) => {
@@ -144,7 +152,11 @@ test('GRD-AC20, GRD-AC21: after any four steps and answers in any order, the lis
           const here = now(steps);
           const known = seen.has(here);
           seen.add(here);
-          const of = known ? [] : [...(steps < most ? Object.keys(step).filter((s) => step[s]!.can()) : []), ...asked.map((_, i) => `answer ${i}`)];
+          let of = known ? [] : [...(steps < most ? Object.keys(step).filter((s) => step[s]!.can()) : []), ...asked.map((_, i) => `answer ${i}`)];
+          if (depth < part.length) {
+            offered.push(of);
+            of = of.filter((one) => one === part[depth]);
+          }
           if (!of.length) break;
           choices.push({ of, taken: 0 });
         }
@@ -165,10 +177,12 @@ test('GRD-AC20, GRD-AC21: after any four steps and answers in any order, the lis
       orders++;
       while (choices.length && ++choices.at(-1)!.taken === choices.at(-1)!.of.length) choices.pop();
     } while (choices.length);
-    return { orders, wrong, took: [...took].sort(), ms: Math.round(performance.now() - from) };
-  }, { lists, messages });
+    return { orders, offered, wrong, took: [...took].sort(), ms: Math.round(performance.now() - from) };
+  }, { lists, messages, part });
   test.info().annotations.push({ type: 'orders', description: `${result.orders} in ${result.ms} ms` });
-  expect(result.orders, 'orders tried').toBeGreaterThan(1000);
+  const begun = part.map((_, at) => [...new Set(parts.filter((one) => one.slice(0, at).join() === part.slice(0, at).join()).map((one) => one[at]))]);
+  expect(result.offered, 'the choices that the parts begin with').toEqual(begun);
+  expect(result.orders, 'orders tried').toBeGreaterThan(500);
   expect(result.took, 'each kind of step was taken').toEqual(['Back', 'Escape', 'newer', 'older', 'open 0', 'open 1']);
   expect(result.wrong).toEqual([]);
 });

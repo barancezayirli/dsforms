@@ -9,7 +9,6 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
-	"path/filepath"
 	"reflect"
 	"regexp"
 	"strings"
@@ -27,22 +26,13 @@ import (
 
 func oauthRouter(t *testing.T, base string, oauthOn bool) (*chi.Mux, *store.Store) {
 	t.Helper()
-	templates, err := parseTemplates()
-	if err != nil {
-		t.Fatalf("parseTemplates: %v", err)
-	}
-	return oauthRouterWith(t, base, oauthOn, templates)
+	return oauthRouterWith(t, base, oauthOn, shippedTemplates(t))
 }
 
 // oauthRouterWith is oauthRouter with templates that the test can change.
 func oauthRouterWith(t *testing.T, base string, oauthOn bool, templates map[string]*template.Template) (*chi.Mux, *store.Store) {
 	t.Helper()
-	dbPath := filepath.Join(t.TempDir(), "oauth.db")
-	s, err := store.New(dbPath)
-	if err != nil {
-		t.Fatalf("store.New: %v", err)
-	}
-	t.Cleanup(func() { closeAll(t, s) })
+	s, dbPath := newInstall(t)
 	r := routes(serverDeps{
 		store: s,
 		cfg: config.Config{

@@ -5,7 +5,6 @@ import (
 	"encoding/hex"
 	"net/http"
 	"net/http/httptest"
-	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -29,22 +28,12 @@ func testRouter(t *testing.T) (*chi.Mux, *store.Store) {
 func testRouterWith(t *testing.T, change func(*serverDeps)) (*chi.Mux, *store.Store) {
 	t.Helper()
 
-	dbPath := filepath.Join(t.TempDir(), "routes.db")
-	s, err := store.New(dbPath)
-	if err != nil {
-		t.Fatalf("store.New: %v", err)
-	}
-	t.Cleanup(func() { closeAll(t, s) })
-
-	templates, err := parseTemplates()
-	if err != nil {
-		t.Fatalf("parseTemplates: %v", err)
-	}
+	s, dbPath := newInstall(t)
 
 	deps := serverDeps{
 		store:     s,
 		cfg:       config.Config{DBPath: dbPath, BaseURL: "https://example.com", SecretKey: strings.Repeat("a", 32), RateBurst: 100, RatePerMinute: 600},
-		templates: templates,
+		templates: shippedTemplates(t),
 	}
 	change(&deps)
 	return routes(deps), s
@@ -183,17 +172,7 @@ func TestPublicRoutesAreReachableWithoutASession(t *testing.T) {
 func mcpRouter(t *testing.T, scopes ...string) (*chi.Mux, *store.Store, string) {
 	t.Helper()
 
-	dbPath := filepath.Join(t.TempDir(), "mcp.db")
-	s, err := store.New(dbPath)
-	if err != nil {
-		t.Fatalf("store.New: %v", err)
-	}
-	t.Cleanup(func() { closeAll(t, s) })
-
-	templates, err := parseTemplates()
-	if err != nil {
-		t.Fatalf("parseTemplates: %v", err)
-	}
+	s, dbPath := newInstall(t)
 
 	admin, err := s.GetUserByUsername("admin")
 	if err != nil {
@@ -211,7 +190,7 @@ func mcpRouter(t *testing.T, scopes ...string) (*chi.Mux, *store.Store, string) 
 			SecretKey: strings.Repeat("a", 32), RateBurst: 100, RatePerMinute: 600,
 			MCPEnabled: true,
 		},
-		templates: templates,
+		templates: shippedTemplates(t),
 	})
 	return r, s, raw
 }
@@ -303,16 +282,7 @@ func TestMCPRefusesEveryUnauthenticatedShape(t *testing.T) {
 func TestMCPRouteIsAbsentWhenDisabled(t *testing.T) {
 	t.Parallel()
 
-	dbPath := filepath.Join(t.TempDir(), "off.db")
-	s, err := store.New(dbPath)
-	if err != nil {
-		t.Fatalf("store.New: %v", err)
-	}
-	t.Cleanup(func() { closeAll(t, s) })
-	templates, err := parseTemplates()
-	if err != nil {
-		t.Fatalf("parseTemplates: %v", err)
-	}
+	s, dbPath := newInstall(t)
 
 	r := routes(serverDeps{
 		store: s,
@@ -321,12 +291,12 @@ func TestMCPRouteIsAbsentWhenDisabled(t *testing.T) {
 			SecretKey: strings.Repeat("a", 32), RateBurst: 100, RatePerMinute: 600,
 			// MCPEnabled deliberately left false.
 		},
-		templates: templates,
+		templates: shippedTemplates(t),
 	})
 
 	// Asserted on the route table, not just on a response: a 404 could equally
 	// come from a registered route that happens to reject this request.
-	err = chi.Walk(r, func(method, route string, _ http.Handler, _ ...func(http.Handler) http.Handler) error {
+	err := chi.Walk(r, func(method, route string, _ http.Handler, _ ...func(http.Handler) http.Handler) error {
 		if strings.HasPrefix(route, "/mcp") {
 			t.Errorf("%s %s is registered although MCP_ENABLED is unset", method, route)
 		}

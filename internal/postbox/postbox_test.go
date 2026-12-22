@@ -1,6 +1,8 @@
 package postbox
 
 import (
+	"io"
+	"net"
 	"net/smtp"
 	"slices"
 	"strconv"
@@ -160,5 +162,30 @@ func TestTheServerStopsAtTheStepATestNames(t *testing.T) {
 				t.Errorf("at %q the reason is %v", step, err)
 			}
 		}
+	}
+}
+
+// A server that stops reading leaves the sender waiting, also on Linux, which
+// would keep a large email for it.
+func TestAServerThatReadsNothingIsSoonFull(t *testing.T) {
+	t.Parallel()
+	b := Start(t, &Box{Step: func(at string) string { return map[bool]string{at == "TEXT": "hold"}[true] }})
+	conn, err := net.Dial("tcp", b.Host+":"+strconv.Itoa(b.Port))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	if _, err := conn.Write([]byte("DATA\r\n")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := io.ReadFull(conn, make([]byte, len("220 postbox\r\n354 go on\r\n"))); err != nil {
+		t.Fatal(err)
+	}
+	const most = 8 << 20 // of the 13 MB that internal/mail sends to such a server
+	if err := conn.SetDeadline(time.Now().Add(time.Second)); err != nil {
+		t.Fatal(err)
+	}
+	if n, err := conn.Write(make([]byte, most)); err == nil {
+		t.Errorf("a server that reads nothing was handed %d bytes", n)
 	}
 }

@@ -2,9 +2,14 @@ package main
 
 import (
 	"fmt"
+	"html/template"
+	"maps"
 	"os"
 	"path/filepath"
+	"sync"
 	"testing"
+
+	"github.com/barancezayirli/formward/internal/store"
 )
 
 // shared is a folder for what is made once for every test of this package.
@@ -38,6 +43,51 @@ func TestMain(m *testing.M) {
 		return code
 	}())
 }
+
+// newInstall is the data of an install that was started for the first time, in a
+// file of the test's own. The file is made once and copied: making one is most of
+// what a small test would do. Starting without a file is tested in internal/store.
+func newInstall(t *testing.T) (s *store.Store, path string) {
+	t.Helper()
+	content, err := firstStart()
+	if err != nil {
+		t.Fatal(err)
+	}
+	path = filepath.Join(t.TempDir(), "app.db")
+	if err := os.WriteFile(path, content, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if s, err = store.New(path); err != nil {
+		t.Fatalf("store.New: %v", err)
+	}
+	t.Cleanup(func() { closeAll(t, s) })
+	return s, path
+}
+
+var firstStart = sync.OnceValues(func() ([]byte, error) {
+	path := filepath.Join(shared, "first-start.db")
+	s, err := store.New(path)
+	if err != nil {
+		return nil, err
+	}
+	if err := s.Close(); err != nil {
+		return nil, err
+	}
+	return os.ReadFile(path)
+})
+
+// shippedTemplates are the program's templates, read once for all tests. A test
+// that changes one reads its own with parseTemplates.
+func shippedTemplates(t *testing.T) map[string]*template.Template {
+	t.Helper()
+	all, err := readOnce()
+	if err != nil {
+		t.Fatalf("parseTemplates: %v", err)
+	}
+	return maps.Clone(all)
+}
+
+var readOnce = sync.OnceValues(parseTemplates)
 
 // contentsOf reads every file directly in a folder.
 func contentsOf(folder string) (map[string]string, error) {
