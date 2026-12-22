@@ -89,3 +89,4 @@
 - 2026-12-22 01:06 T8 done: gates passed at d3cfb69
 - 2026-12-22 01:06 T12 claimed by phase-1/t12-guide; tests started
 - 2026-12-22 01:21 T9 tests for the second look at c236d89 (local); escalated fix started
+- 2026-12-22 01:26 T12 tests at 3a961ad; build started; merges after T11
