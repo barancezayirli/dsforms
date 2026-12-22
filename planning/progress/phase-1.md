@@ -32,3 +32,4 @@
 - 2026-12-21 20:33 T6 claimed: branch phase-1/t6-upgrade, slot 1
 - 2026-12-21 20:46 T5 tests for the findings af88485; fix round 1 started
 - 2026-12-21 20:53 T6 tests ff074a7; questions decided
+- 2026-12-21 20:55 T6 log-file rule tested fa99e5e; build started
