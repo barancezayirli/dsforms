@@ -111,6 +111,58 @@ func (b *slowReopenStore) Reopen(path string) error {
 	return b.inner.Reopen(path)
 }
 
+// writingStore starts a write when a restore closes the database, which is after it
+// has written the log into the file: another writer has the turn then, and lets go
+// once the restored database is open. So the write began before the restore and
+// gets its turn after it, as one does in a rush.
+type writingStore struct {
+	t     *testing.T
+	inner *store.Store
+	path  string
+	write func() error
+	asked int
+	let   func()
+	ended chan error
+}
+
+func (w *writingStore) DB() *sql.DB {
+	db := w.inner.DB()
+	if w.asked++; w.asked != 2 { // the first is for the log
+		return db
+	}
+	other, err := store.Open(w.path)
+	if err != nil {
+		w.t.Fatal(err)
+	}
+	turn, err := other.DB().Begin()
+	if err != nil {
+		w.t.Fatal(err)
+	}
+	w.let = func() {
+		if err := errors.Join(turn.Rollback(), other.Close()); err != nil {
+			w.t.Error(err)
+		}
+	}
+	before := db.Stats().InUse
+	w.ended = make(chan error, 1)
+	go func() { w.ended <- w.write() }()
+	// It has its connection, and waits. A store that lets no write begin now is
+	// right too, so this goes on after a second.
+	for deadline := time.Now().Add(time.Second); db.Stats().InUse == before && time.Now().Before(deadline); {
+		time.Sleep(time.Millisecond)
+	}
+	return db
+}
+
+func (w *writingStore) Reopen(path string) error {
+	err := w.inner.Reopen(path)
+	if w.let != nil {
+		w.let()
+		w.let = nil
+	}
+	return err
+}
+
 // restoreFixture builds a live store holding one form, plus a valid backup file
 // holding a different one, so a successful restore is visibly distinguishable
 // from a rolled-back one.
@@ -459,7 +511,7 @@ func TestImportRefusesWhenTheWALCannotBeFullyFlushed(t *testing.T) {
 	}
 
 	// The checkpoint waits for the reader as long as the live store waits for
-	// any lock, five seconds, and Import holds off every other restore in this
+	// any lock, half a minute, and Import holds off every other restore in this
 	// package meanwhile. The reader never lets go, so a short wait ends the same
 	// way. The setting belongs to a connection, hence only one of them.
 	live.DB().SetMaxOpenConns(1)
@@ -994,5 +1046,69 @@ func TestCheckingAnUploadNeverMakesOne(t *testing.T) {
 	}
 	if got := formNames(t, live); !slices.Equal(got, []string{"Original"}) {
 		t.Errorf("the data file holds %q", got)
+	}
+}
+
+// TestAWriteThatOutlivesARestoreIsNotSaidToBeStored is F3: what a visitor sent just
+// before a restore, and which gets its turn to be written after it, goes to the
+// database that was set aside and is removed with it. It may be in the restored one
+// or be refused, but never be said to be stored and be nowhere.
+func TestAWriteThatOutlivesARestoreIsNotSaidToBeStored(t *testing.T) {
+	t.Parallel()
+	for what, write := range map[string]func(s *store.Store) error{
+		"a message": func(s *store.Store) error {
+			return s.CreateSubmission(store.Submission{ID: "late", FormID: "both", RawData: `{"message":"late"}`})
+		},
+		"a message that is held": func(s *store.Store) error {
+			return s.CreateHeldSubmission(store.Submission{ID: "late", FormID: "both", RawData: `{"message":"late"}`}, 8, 6,
+				[]store.SpamSignal{{Check: "markup", Field: "message", Match: "[url=", Weight: 6}})
+		},
+		"a name for a waitlist": func(s *store.Store) error {
+			_, _, err := s.CreateEntry(store.WaitlistEntry{ID: "late", WaitlistID: "both", Email: "late@example.com"})
+			return err
+		},
+	} {
+		t.Run(what, func(t *testing.T) {
+			t.Parallel()
+			live, dbPath, uploadPath := restoreFixture(t)
+			t.Cleanup(func() { live.Close() })
+			upload, err := store.Open(uploadPath)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, s := range []*store.Store{live, upload} { // so nothing else can refuse it
+				if err := errors.Join(s.CreateForm(store.Form{ID: "both", Name: "Both"}), s.CreateWaitlist(store.Waitlist{ID: "both", Name: "Both"})); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if err := upload.Close(); err != nil {
+				t.Fatal(err)
+			}
+
+			w := &writingStore{t: t, inner: live, path: dbPath, write: func() error { return write(live) }}
+			if err := Import(w, uploadPath, dbPath); err != nil {
+				t.Fatalf("Import: %v", err)
+			}
+			if w.ended == nil {
+				t.Fatal("no write was under way during the restore, so this tested nothing")
+			}
+			var said error
+			select {
+			case said = <-w.ended:
+			case <-time.After(time.Minute):
+				t.Fatal("a minute after the restore the write has not ended")
+			}
+			var kept int
+			if err := live.DB().QueryRow("SELECT (SELECT count(*) FROM submissions WHERE id = 'late') + " +
+				"(SELECT count(*) FROM waitlist_entries WHERE id = 'late')").Scan(&kept); err != nil {
+				t.Fatal(err)
+			}
+			if said == nil && kept != 1 {
+				t.Errorf("F3 %s was said to be stored after the restore, and %d are in the database", what, kept)
+			}
+			if said != nil && kept != 0 {
+				t.Errorf("F3 %s was refused (%v), and %d are in the database", what, said, kept)
+			}
+		})
 	}
 }
