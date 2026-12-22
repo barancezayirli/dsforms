@@ -82,3 +82,4 @@
 - 2026-12-22 00:28 T10 claimed by phase-1/t10-emails; tests started
 - 2026-12-22 00:34 T9 review: 4 important, 4 suggestions, none critical; all decided; tests for them started. T8 evidence ok for AC3 to AC6 and AC14
 - 2026-12-22 00:42 T8 review: the 1.3.0 proof holds (about 35 breaks); 1.1.0 is only counted: to be compared like 1.3.0 (T8-add)
+- 2026-12-22 00:44 T9 failing tests at 22042cb (local); fix round started
