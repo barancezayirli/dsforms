@@ -52,7 +52,6 @@ func TemplateFuncs() template.FuncMap {
 		"hasHidden": redact.Any,
 		// Who sent a message, and how to answer them: one rule for every page.
 		"sender":      sender.Label,
-		"senderEmail": sender.Email,
 		"emailUnder":  sender.EmailUnder,
 		"replyTo":     sender.ReplyTo,
 		"preview":     sender.Preview,

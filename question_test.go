@@ -9,25 +9,29 @@ import (
 )
 
 // needNoQuestion are the addresses a form may send to without asking first,
-// each with why. "*" stands for what the page works out. Whatever is not here
-// asks, with data-confirm on the form or on every button that sends it.
+// each with why. "*" stands for what the page works out. A button that sends a
+// name and a value stands here with them, so that it excuses no other button of
+// its form. Whatever is not here asks, with data-confirm on the form or on every
+// button that sends it.
 var needNoQuestion = map[string]string{
-	"/admin/login":                "signing in changes nothing",
-	"/admin/logout":               "signing in again undoes it",
-	"/oauth/authorize":            "the page is the question: allow or deny",
-	"/admin/forms/new":            "adds a form, which can be deleted",
-	"/admin/forms/*/edit":         "saves what was typed, which can be typed again",
-	"/admin/forms/*/test-webhook": "sends a test message to the chat address, and changes nothing here",
-	"/admin/forms/*/read-all":     "marks messages as read, and loses none",
-	"/admin/waitlists/new":        "adds a waitlist, which can be deleted",
-	"/admin/waitlists/*/edit":     "saves what was typed, which can be typed again",
-	"/admin/quarantine/*/restore": "moves a message to its inbox, and loses nothing",
-	"/admin/quarantine/*/report":  "moves a message to its inbox, and loses nothing",
-	"/admin/rules":                "adds a rule, which can be removed",
-	"/admin/rules/*/delete":       "removes a rule, which can be added again as it was",
-	"/admin/users/new":            "adds a person, who can be removed",
-	"/admin/tokens":               "adds a token, which can be revoked",
-	"/admin/account/password":     "asks for the password of today and the new one twice",
+	"/admin/login":                        "signing in changes nothing",
+	"/admin/logout":                       "signing in again undoes it",
+	"/oauth/authorize action=approve":     "the page is the question: allow or deny",
+	"/oauth/authorize action=deny":        "the page is the question: allow or deny",
+	"/admin/forms/new":                    "adds a form, which can be deleted",
+	"/admin/forms/*/edit":                 "saves what was typed, which can be typed again",
+	"/admin/forms/*/test-webhook":         "sends a test message to the chat address, and changes nothing here",
+	"/admin/forms/*/read-all":             "marks messages as read, and loses none",
+	"/admin/waitlists/new":                "adds a waitlist, which can be deleted",
+	"/admin/waitlists/*/edit":             "saves what was typed, which can be typed again",
+	"/admin/quarantine/*/restore":         "moves a message to its inbox, and loses nothing",
+	"/admin/quarantine/*/report":          "moves a message to its inbox, and loses nothing",
+	"/admin/quarantine/picked do=restore": "moves messages to their inboxes, and loses nothing",
+	"/admin/rules":                        "adds a rule, which can be removed",
+	"/admin/rules/*/delete":               "removes a rule, which can be added again as it was",
+	"/admin/users/new":                    "adds a person, who can be removed",
+	"/admin/tokens":                       "adds a token, which can be revoked",
+	"/admin/account/password":             "asks for the password of today and the new one twice",
 }
 
 // unasked says which forms that change something could be sent without a
@@ -56,6 +60,11 @@ func unasked(templates, noQuestion map[string]string) []string {
 
 	asks := func(el element) bool { return strings.TrimSpace(el.attr("data-confirm")) != "" }
 	sends := func(el element) bool {
+		if strings.EqualFold(el.attr("formmethod"), "dialog") && el.attr("formaction") == "" {
+			// It sends nothing. As the first of a form it keeps Enter on a tick box from
+			// sending it (T11's A10): a browser passes a disabled one over.
+			return false
+		}
 		kind := strings.ToLower(strings.TrimSpace(el.attr("type")))
 		return el.name == "button" && kind != "button" && kind != "reset" || el.name == "input" && (kind == "submit" || kind == "image")
 	}
@@ -105,15 +114,24 @@ func unasked(templates, noQuestion map[string]string) []string {
 					buttons = append(buttons, in)
 				}
 			}
-			if len(buttons) > 0 && !slices.ContainsFunc(buttons, func(b element) bool { return !asks(b) }) {
-				continue
+			if len(buttons) == 0 {
+				buttons = []element{{}} // sent by Enter, or by a script
 			}
-			to := strings.ReplaceAll(el.attr("action"), workedOutMark, "*")
-			if _, ok := noQuestion[to]; ok {
-				excused[to] = true
-				continue
+			for _, b := range buttons {
+				if asks(b) {
+					continue
+				}
+				to := el.attr("action")
+				if name := b.attr("name"); name != "" {
+					to += " " + name + "=" + b.attr("value")
+				}
+				to = strings.ReplaceAll(to, workedOutMark, "*")
+				if _, ok := noQuestion[to]; ok {
+					excused[to] = true
+					continue
+				}
+				add("%s: the form that sends to %q asks nothing: put data-confirm on it, or say in needNoQuestion why it needs none", page.where, to)
 			}
-			add("%s: the form that sends to %q asks nothing: put data-confirm on it, or say in needNoQuestion why it needs none", page.where, to)
 		}
 	}
 	for to, why := range noQuestion {
@@ -154,8 +172,14 @@ func TestTheCheckOfTheQuestions(t *testing.T) { // T5-AC2
 		{"nowhere, and it sends to its own page", `<form method="POST"><button>Go</button></form>`, []string{`"" asks nothing`}},
 		{"empty", `<form method="POST" action="/x" data-confirm=" "><button>Go</button></form>`, []string{`"/x" asks nothing`}},
 		{"on one button of two", `<form method="POST" action="/x"><button` + asks + `>Go</button><input type="submit"></form>`, []string{`"/x" asks nothing`}},
+		{"on neither of two buttons, and the list has the address alone", `<form method="POST" action="/free/{{.ID}}"><button>Go</button><button name="do" value="delete">Delete</button></form>`, []string{`"/free/* do=delete" asks nothing`}},
 		{"on the button inside, not on the one outside", `<form id="f" method="POST" action="/x"><button` + asks + `>Go</button></form><button form="f">Go</button>`, []string{`"/x" asks nothing`}},
 		{"on a button that sends nothing", `<form method="POST" action="/x"><button type="button"` + asks + `>Go</button></form>`, []string{`"/x" asks nothing`}},
+		{"on every button but one that sends nothing", `<form id="f" method="POST" action="/x"><button formmethod="dialog" hidden></button></form><button form="f"` + asks + `>Go</button>`, nil},
+		{"on no button, and one sends nothing", `<form method="POST" action="/x"><button formmethod="dialog"></button><button>Go</button></form>`, []string{`"/x" asks nothing`}},
+		{"on every button but one that is disabled", `<form method="POST" action="/x"><button disabled>Go</button><button` + asks + `>Go</button></form>`, []string{`"/x" asks nothing`}},
+		{"a button that sends nothing at times", `<form method="POST" action="/x"` + asks + `><button formmethod="{{.M}}">Go</button></form>`, []string{"has formmethod"}},
+		{"a button that sends nothing, elsewhere", `<form method="POST" action="/x"` + asks + `><button formmethod="dialog" formaction="/y">Go</button></form>`, []string{"has formmethod", "has formaction"}},
 		{"on the next form", `<form method="POST" action="/x"><button>Go</button></form><form method="POST" action="/y"` + asks + `><button` + asks + `>Go</button></form>`, []string{`"/x" asks nothing`}},
 		{"in one branch", `<form method="POST" action="/x"{{if .A}}` + asks + `{{end}}><button>Go</button></form>`, []string{`"/x" asks nothing`}},
 		{"in a branch hardly ever taken", `{{if .A}}{{else if .B}}{{else}}<form method="POST" action="/x"><button>Go</button></form>{{end}}`, []string{`"/x" asks nothing`}},

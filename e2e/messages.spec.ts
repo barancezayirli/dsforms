@@ -1,9 +1,11 @@
+import { join } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 import type { Locator, Page, Route } from '@playwright/test';
-import { expectAccessible, expectFitForAFinger, expectNoSidewaysScroll, fitsAndCanBeRead, phone, tablet, wide } from './support/expect.ts';
+import { expectAccessible, expectFitForAFinger, expectNoSidewaysScroll, fitsAndCanBeRead, phone, pushedSideways, tablet, wide } from './support/expect.ts';
 import { newForm, restoreHeld, write } from './support/made.ts';
-import { open } from './support/open.ts';
+import { afterOneMore, open } from './support/open.ts';
 import { pages } from './support/pages.ts';
-import { readPage } from './support/read.ts';
+import { focused, readPage, tabTo } from './support/read.ts';
 import { signIn } from './support/signin.ts';
 import { expect, inOwnApp, test } from './support/test.ts';
 
@@ -33,38 +35,6 @@ async function inbox(page: Page, people: string[]): Promise<{ form: string; path
 
 /** The address of a message as the list has it, without what may be said there of the list. */
 const address = async (link: Locator) => (await link.getAttribute('href'))!.split('?')[0]!;
-
-/** What has the focus, where it is, and whether a person can see that it has it. */
-const focused = (page: Page) =>
-  page.evaluate(() => {
-    const el = document.activeElement as HTMLElement;
-    const name = (el.getAttribute('aria-label') || el.innerText || el.getAttribute('name') || el.tagName).replace(/\s+/g, ' ').trim();
-    // A tick box is drawn by what stands beside it.
-    const drawn = [el, ...(el.matches('input[type=checkbox]') ? [...(el.closest('label')?.querySelectorAll('*') ?? [])] : [])];
-    const outlined = drawn.find((d) => {
-      const s = getComputedStyle(d);
-      return s.outlineStyle !== 'none' && parseFloat(s.outlineWidth) >= 1;
-    });
-    const box = (outlined ?? el).getBoundingClientRect();
-    const at = document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2);
-    const inSight = !!at && (el.contains(at) || at.contains(el) || !!el.closest('label')?.contains(at));
-    return {
-      name,
-      where: el === document.body ? 'nowhere' : el.closest('dialog') ? 'the question' : el.closest('#drawer-root') ? 'the panel' : el.closest('tbody tr') ? 'a row' : 'the page',
-      row: el.closest('tbody tr')?.querySelector('.person-name')?.textContent?.trim(),
-      shown: !!outlined && inSight,
-    };
-  });
-
-/** What scrolls sideways inside a part of the page, or is cut at its edge without "…". */
-const pushedSideways = (part: Locator) =>
-  part.evaluate((el) =>
-    [el, ...el.querySelectorAll<HTMLElement>('*')]
-      .filter((e) => {
-        const s = getComputedStyle(e);
-        return e.checkVisibility() && s.overflowX !== 'visible' && s.textOverflow !== 'ellipsis' && !e.closest('.code') && e.clientWidth > 1 && e.scrollWidth > e.clientWidth + 1;
-      })
-      .map((e) => `<${e.tagName.toLowerCase()} class="${e.getAttribute('class') ?? ''}"> ${e.scrollWidth} in ${e.clientWidth}`));
 
 /**
  * On the second page of 50 of 54 messages, deletes one from its row, one from where it is read, one reached from there
@@ -241,22 +211,14 @@ test.describe('in an app of its own', () => {
         if (link) e.preventDefault();
       });
     });
-    const tabTo = async (what: RegExp) => {
-      for (let i = 0; i < 20; i++) {
-        const at = await focused(page);
-        if (what.test(at.name)) return at;
-        await page.keyboard.press('Tab');
-      }
-      throw new Error(`Tab does not reach ${what}`);
-    };
     await rows(page).nth(1).getByRole('link', { name: names[1] }).focus();
     await page.keyboard.press('Enter');
     await expect(panel(page).getByText(`from ${names[1]}`)).toBeVisible();
-    await tabTo(/^Reply/);
+    await tabTo(page, /^Reply/);
     await page.keyboard.press('Enter');
     await expect.poll(() => page.evaluate(() => document.body.dataset.wrote ?? '')).toMatch(/^mailto:person\d@example\.com$/);
 
-    await tabTo(/^Delete/);
+    await tabTo(page, /^Delete/);
     await page.keyboard.press('Enter');
     const question = page.getByRole('dialog').filter({ hasText: 'This cannot be undone.' });
     await expect(question).toBeVisible();
@@ -264,10 +226,10 @@ test.describe('in an app of its own', () => {
     await expect(question, 'Escape says no').toBeHidden();
     await expect(panel(page).getByText(`from ${names[1]}`), 'and the message stays open').toBeVisible();
     await expect.poll(() => focused(page)).toMatchObject({ where: 'the panel', shown: true });
-    await tabTo(/^Delete/);
+    await tabTo(page, /^Delete/);
     await page.keyboard.press('Enter');
     await expect(question).toBeVisible();
-    expect(await tabTo(/^Delete/), 'the yes').toMatchObject({ where: 'the question', shown: true });
+    expect(await tabTo(page, /^Delete/), 'the yes').toMatchObject({ where: 'the question', shown: true });
     await page.keyboard.press('Enter');
     await expect(page.getByText('1 submission deleted.')).toBeVisible();
     expect(new URL(page.url()).pathname).toBe(path);
@@ -301,8 +263,7 @@ test.describe('in an app of its own', () => {
     await expect(panel(page).getByText(`from ${names[2]}`)).toBeVisible();
     // Dropped by the page, or answered now: either way it is not shown.
     await held!.continue().catch(() => undefined);
-    await page.request.get(path); // As long as another answer takes, and more.
-    await page.evaluate(() => new Promise((next) => requestAnimationFrame(() => requestAnimationFrame(next))));
+    await afterOneMore(page, path);
     await expect(panel(page).getByText(`from ${names[2]}`)).toBeVisible();
     expect(new URL(page.url()).pathname).toBe(quick);
     await page.keyboard.press('Escape');
@@ -340,8 +301,7 @@ test.describe('in an app of its own', () => {
     await expect(menu, 'the list after the second').toHaveText(/^\s*Forms\s*1\s*$/);
     release();
     await done;
-    await page.request.get(path); // As long as another answer takes, and more.
-    await page.evaluate(() => new Promise((next) => requestAnimationFrame(() => requestAnimationFrame(next))));
+    await afterOneMore(page, path);
     const now = (await readPage(page)).text;
     expect.soft(await rows(page).getByText('new', { exact: true }).count(), 'one is new, in the list').toBe(1);
     await expect.soft(main(page).locator('.number', { hasText: 'Unread' }), 'the number').toHaveText(/^\s*Unread\s*1\s/);
@@ -458,6 +418,25 @@ test.describe('in an app of its own', () => {
     await expect(page.getByRole('link', { name: /^Back/ })).toBeVisible();
   });
 
+  test('T11 A12: when a message opened from the list leads elsewhere, the page behind does not go on loading', async ({ page, ownApp }) => {
+    const { names } = await inbox(page, ['Ada', 'Kenji']);
+    const id = (await address(rows(page).first().getByRole('link', { name: names[0] }))).split('/').at(-1)!;
+    const db = new DatabaseSync(join(ownApp.folder, 'app.db')); // marked as spam in another window: it is in the quarantine
+    db.prepare('UPDATE submissions SET is_held = 1 WHERE id = ?').run(id);
+    db.close();
+    // The way there is stopped, as by a page that can't be reached: what is left behind is looked at.
+    const led: string[] = [];
+    await page.route('**/admin/quarantine**', async (route) => {
+      if (!route.request().isNavigationRequest()) return route.fallback();
+      led.push(route.request().url());
+      await route.fulfill({ status: 204 });
+    });
+    await rows(page).first().getByRole('link', { name: names[0] }).click();
+    await expect.poll(() => led.length, 'it leads to the quarantine').toBe(1);
+    await expect(page.locator('[aria-busy="true"]')).toHaveCount(0);
+    await expect(panel(page).locator('.drawer')).toHaveCount(0);
+  });
+
   test('GRD-AC20: the bar counts what is picked, also after "Back"', async ({ page }) => {
     const { path } = await inbox(page, ['Ada', 'Kenji', 'Omar']);
     const bar = main(page).getByText(/^\d+ selected$/);
@@ -476,7 +455,7 @@ test.describe('in an app of its own', () => {
     expect(await isTrue('two picked')).toBe(2);
     await page.goto(`${path}/edit`);
     await page.goBack();
-    await isTrue('after Back');
+    expect(await isTrue('after Back'), 'after Back').toBe(0); // T11 U2
     await page.goto(path);
     await rows(page).first().locator('label').click();
     await main(page).locator('label').filter({ has: page.getByLabel('Select all submissions on this page') }).click();

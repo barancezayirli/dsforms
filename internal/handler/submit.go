@@ -27,6 +27,15 @@ type WebhookSender interface {
 	Send(form store.Form, sub store.Submission) error
 }
 
+func emails(n Notifier, form store.Form) bool { return form.EmailTo != "" && n != nil }
+
+func chats(wh WebhookSender, form store.Form) bool { return form.WebhookURL != "" && wh != nil }
+
+// delivers says whether deliver sends anything for a form.
+func delivers(n Notifier, wh WebhookSender, form store.Form) bool {
+	return emails(n, form) || chats(wh, form)
+}
+
 // deliver sends whatever a form is configured for and reports whether the email
 // went. Both sends are attempted independently: they are separate promises to
 // the operator, and a dead SMTP server must not also cost them the webhook.
@@ -40,14 +49,14 @@ type WebhookSender interface {
 // Callers run this in a goroutine (via safe.Do): nothing here may block the
 // response.
 func deliver(ctx string, n Notifier, wh WebhookSender, form store.Form, sub store.Submission) (emailed bool) {
-	if form.EmailTo != "" && n != nil {
+	if emails(n, form) {
 		if err := n.SendNotification(form, sub); err != nil {
 			log.Printf("%s: email failed for submission %s: %v", ctx, sub.ID, err)
 		} else {
 			emailed = true
 		}
 	}
-	if form.WebhookURL != "" && wh != nil {
+	if chats(wh, form) {
 		if err := wh.Send(form, sub); err != nil {
 			log.Printf("%s: webhook failed for submission %s: %v", ctx, sub.ID, err)
 		}

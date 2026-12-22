@@ -108,8 +108,8 @@ func TestAFieldWithoutANameIsAnOrdinaryField(t *testing.T) { // GRD-D23, GRD-AC2
 			}
 		})
 		quarantine := mainOf(must(t, v.get("/admin/quarantine?sel=held"), 200))
-		if _, row, _ := strings.Cut(quarantine.body, "<tbody"); d.name != "" && !strings.HasPrefix(strings.TrimPrefix(piece(quarantine, "row", row).words, "> "), d.name+" ") {
-			t.Errorf("%s: the quarantine does not name %q", where, d.name)
+		if _, rows := heldRows(quarantine); d.name != "" && sender(rows["held"]) != d.name {
+			t.Errorf("%s: the quarantine names %q, want %q", where, sender(rows["held"]), d.name)
 		}
 		if got := senderRules(quarantine); d.email == "" && len(got) != 0 || d.email != "" && (len(got) != 2 || got["block"] != d.email || got["allow"] != d.email) {
 			t.Errorf("%s: the quarantine blocks and allows %v, and the screener takes %q for the sender", where, got, d.email)

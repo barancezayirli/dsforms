@@ -26,34 +26,33 @@
 {{if or .Submissions .TotalUnknown}}
 <!-- A form of its own, which the bar's button and each row's tick box name with
      form="": it can't stand around the list, whose rows have forms. -->
-<form id="bulk-form" method="POST" action="/admin/forms/{{.Form.ID}}/submissions/bulk-delete{{.Place}}"
-      data-confirm="Delete the selected submissions? This cannot be undone."></form>
+<!-- Its first button sends nothing: it is what Enter on a tick box presses. -->
+<form id="bulk-form" method="POST" action="/admin/forms/{{.Form.ID}}/submissions/bulk-delete{{.Place}}" hidden><button type="submit" formmethod="dialog" hidden></button></form>
 
 <div class="card card-list" data-bulk>
   <!-- Picking all and counting are the script's: without it they are not shown. -->
   <div class="bar">
-    <label class="field-tick" data-js hidden>
-      <input type="checkbox" data-bulk-all aria-label="Select all submissions on this page">
-      <span class="field-tick-box"></span>
-    </label>
-    <span class="count" data-bulk-count data-js hidden>0 selected</span>
+    {{template "field-tick" (dict "All" true "Label" "Select all submissions on this page")}}
     <div class="actions">
-      <button class="btn btn-danger" type="submit" form="bulk-form" data-bulk-action>
+      <button class="btn btn-danger" type="submit" form="bulk-form" data-bulk-action
+              data-confirm="Delete the ticked submissions? This cannot be undone."
+              data-confirm-one="Delete 1 submission? This cannot be undone."
+              data-confirm-many="Delete {n} submissions? This cannot be undone.">
         <svg class="i" aria-hidden="true"><use href="#ph-trash"/></svg>Delete
       </button>
     </div>
   </div>
 
   <div class="list-wrap">
-    <table class="list list-inbox">
+    <table class="list list-rows list-inbox">
       <thead>
         <tr>
-          <th class="cell-tick" aria-label="Select"></th>
+          <th class="cell-tick"><span class="unseen">Select</span></th>
           <th class="cell-from">From</th>
           <th class="cell-preview">Preview</th>
           <th class="cell-signals">Signals</th>
           <th class="cell-when">Received</th>
-          <th class="cell-delete" aria-label="Delete"></th>
+          <th class="cell-delete"><span class="unseen">Delete</span></th>
         </tr>
       </thead>
       <tbody>
@@ -61,11 +60,7 @@
         {{$who := sender .Data}}
         <tr class="row-link {{if not .Read}}unread{{end}}" data-row-open data-live="row-{{.ID}}">
           <td class="cell-tick">
-            <label class="field-tick">
-              <input type="checkbox" name="ids" value="{{.ID}}" form="bulk-form" data-bulk-item
-                     aria-label="Select this submission from {{$who}}">
-              <span class="field-tick-box"></span>
-            </label>
+            {{template "field-tick" (dict "Value" .ID "Form" "bulk-form" "Label" (print "Select this submission from " $who))}}
           </td>
           <td class="cell-from">
             {{template "person" (dict "Name" $who "Email" (emailUnder .Data) "Dot" true "Href" (print "/admin/forms/" $.Form.ID "/submissions/" .ID $.LinkPlace))}}

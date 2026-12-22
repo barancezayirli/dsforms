@@ -40,7 +40,7 @@ test.describe('GRD-R10: a page has all it had, and all of it can be used, at eve
         ...had.controls.filter((c) => !now.controls.some((name) => name.startsWith(c))).map((c) => `to press or fill in: ${c}`),
       ];
       expect(missing, `gone from the page at ${size.width}`).toEqual([]);
-      const left = size === phone ? (had.notOnAPhone ?? []) : [];
+      const left = (size === phone ? had.notOnAPhone : had.onlyOnAPhone) ?? [];
       expect(now.outOfReach.filter((what) => !left.some((c) => what.startsWith(`"${c}`))), `there and can't be used at ${size.width}`).toEqual([]);
     }
   });

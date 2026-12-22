@@ -20,8 +20,6 @@
 package screen
 
 import (
-	"strconv"
-
 	"github.com/barancezayirli/formward/internal/screen/internal/addr"
 	"github.com/barancezayirli/formward/internal/screen/internal/repeat"
 	"github.com/barancezayirli/formward/internal/screen/internal/rules"
@@ -105,6 +103,22 @@ func ValidateRule(ruleType, value string) (string, error) {
 	return rules.Validate(ruleType, value)
 }
 
+// SenderAddress is the address that a rule about the sender of a message with
+// these fields is made from: the one field "email", in any capitals. There is
+// none when no field or several are called so, or when it holds no address, and
+// none for which a rule would be named as dead.
+func SenderAddress(fields map[string]string) (string, bool) {
+	raw, state := addr.SenderAddress(fields)
+	if state != addr.SenderOne {
+		return "", false
+	}
+	address, ok := addr.Canonical(raw)
+	if !ok || !rules.CanMatch(Rule{Type: TypeEmail, Value: address}) {
+		return "", false
+	}
+	return address, true
+}
+
 // RuleProblem is a stored rule that can never fire.
 type RuleProblem struct {
 	RuleID string
@@ -112,59 +126,44 @@ type RuleProblem struct {
 	Reason string
 }
 
-// CheckRules reports stored rules that can never match anything.
-//
-// Matching compares a submission's reduced value against a rule's stored value,
-// so a rule stored in a form this binary cannot produce is inert — and inert in
-// the worst direction, because a *block* rule that matches nothing fails open
-// while the operator sees it listed and believes they are protected.
-//
-// That is reachable in practice. A rule stored before the address definition was
-// unified could hold "bot@localhost", which the old validator accepted and the
-// current one rejects outright, or a value folded by strings.ToLower rather than
-// ASCII-only. Neither can ever come out of the matcher.
-//
-// The test is a round trip: a healthy rule's stored value is exactly what
-// ValidateRule produces from it. Anything else — including an unrecognised Kind,
-// which Match skips silently — cannot fire. This detects any *future*
-// normalisation change too, which a one-off migration would not.
+// CheckRules reports stored rules that can never match any message. It matters
+// most for a block rule, which would otherwise be listed as if it protected.
+// Such a rule may have been saved by an older version, or typed into one that
+// took it. Each reason is for the person who reads the rules page: what is
+// wrong, and what to do.
 func CheckRules(rs []Rule) []RuleProblem {
 	var out []RuleProblem
 	for _, r := range rs {
-		switch r.Kind {
-		case KindAllow, KindBlock:
-		default:
-			out = append(out, RuleProblem{r.ID, r.Value,
-				"unrecognised kind " + strconv.Quote(r.Kind) + "; this rule is never consulted"})
-			continue
-		}
-
-		// An allow-kind keyword is inert in both directions: Match skips every
-		// keyword rule, and Keywords() feeds only block-kind ones to the scorer.
-		// Both fields are individually valid, so the round trip below passes it —
-		// and renderRules files it under "Custom keywords" beside working ones,
-		// under copy promising it scores. Not reachable through the shipped forms
-		// (they hardcode the kind), but AddRule reads kind and type from the POST
-		// independently and both satisfy the DB constraints.
-		if r.Kind == KindAllow && r.Type == TypeKeyword {
-			out = append(out, RuleProblem{r.ID, r.Value,
-				"an allow keyword is never consulted; keyword rules only ever add to the score"})
-			continue
-		}
-
-		norm, err := ValidateRule(r.Type, r.Value)
-		if err != nil {
-			out = append(out, RuleProblem{r.ID, r.Value,
-				"no longer a valid " + r.Type + " value: " + err.Error()})
-			continue
-		}
-		if norm != r.Value {
-			out = append(out, RuleProblem{r.ID, r.Value,
-				"stored as " + strconv.Quote(r.Value) + " but matching produces " +
-					strconv.Quote(norm) + "; this rule can never match"})
+		if reason := deadReason(r); reason != "" {
+			out = append(out, RuleProblem{r.ID, r.Value, reason})
 		}
 	}
 	return out
+}
+
+// deadReason is "" for a rule that works.
+func deadReason(r Rule) string {
+	switch {
+	case r.Kind != KindAllow && r.Kind != KindBlock:
+		return "This is neither a block rule nor an allow rule, so no message is checked against it. Remove it and add it again."
+	case r.Kind == KindAllow && r.Type == TypeKeyword:
+		return "A keyword can only hold a message, never let one through, so this rule does nothing. Remove it."
+	case rules.CanMatch(r):
+		return ""
+	}
+	switch r.Type {
+	case TypeEmail:
+		return "This is not an email address as a message is checked against it, so the rule matches nothing. Remove it and add the address on its own, in small letters."
+	case TypeDomain:
+		return "This is not a domain that a message can come from, so the rule matches nothing. Remove it and add the domain on its own, in small letters."
+	case TypeIP:
+		return "This is not an IP address in its short form, so the rule matches nothing. Remove it and add the address again."
+	case TypeCIDR:
+		return "This is not an address range such as 192.0.2.0/24, so the rule matches nothing. Remove it and add the range again."
+	case TypeKeyword:
+		return "This keyword is blank, so it matches nothing. Remove it."
+	}
+	return "This is a kind of rule that does not exist, so it matches nothing. Remove it and add it again."
 }
 
 // Input is everything the decision needs.
