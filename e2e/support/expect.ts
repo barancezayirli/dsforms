@@ -27,7 +27,7 @@ export async function expectNoSidewaysScroll(page: Page): Promise<void> {
   }
 }
 
-/** Fails on anything axe finds on the page, naming the rule and the element. */
+/** Fails on what axe's WCAG 2.0 to 2.2 A and AA rules find on the page, naming the rule and the element. */
 export async function expectAccessible(page: Page): Promise<void> {
   const { violations } = await new AxeBuilder({ page })
     .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'])

@@ -1,4 +1,4 @@
-.PHONY: e2e e2e-changed e2e-deps test builddocker-build docker-up docker-down dev-up dev-down dev-rebuild lint fmt fmt-check test-changed test-full cover
+.PHONY: e2e e2e-changed e2e-deps test build docker-build docker-up docker-down dev-up dev-down dev-rebuild lint fmt fmt-check test-changed test-full cover
 
 test:
 	go test ./... -race -count=1
