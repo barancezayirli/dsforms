@@ -192,6 +192,11 @@ func filled(t *testing.T, a answer, action string) url.Values {
 	if which == 0 {
 		t.Fatalf("%s has no form that goes to %s: %.300q", a.path, action, a.words)
 	}
+	return fieldsOf(a, which)
+}
+
+// fieldsOf is what stands in one form of a page, counted from 1.
+func fieldsOf(a answer, which int) url.Values {
 	out := url.Values{}
 	for i, el := range a.elements {
 		name := el.attr("name")

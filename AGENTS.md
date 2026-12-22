@@ -449,7 +449,7 @@ reach another form's rows.
 **Bound parameters cap at 32766.** An `IN (…)` built from an unbounded list must
 batch, or be rewritten as a set-based statement. "Empty quarantine" enumerated
 every id and therefore failed on exactly the queue large enough to need
-emptying — see `DeleteAllHeld`.
+emptying — see `ClearShownHeld`.
 
 **Timestamps.** Always `sqliteTimestamp(t)`. Handing a `time.Time` to the driver
 stringifies it with an offset (`"2026-09-09T17:22:49-07:00"`, or `"… +0000 UTC"`
@@ -554,7 +554,7 @@ one gives the "Something went wrong" page. Icons come from the `{{template "icon
 
 **Shared parts.** A screen is built from the parts in `templates/parts.html`
 (`page-head`, `notice`, `empty`, `field`, `person`, `number`, `code`, `pager`,
-`question`, `bare-start`/`bare-end`; `dict` passes them their values), the part
+`message-fields`, `reasons`, `field-tick`, `question`, `bare-start`/`bare-end`; `dict` passes them their values), the part
 classes (`card`, `list`, `btn`, `tag`, `message`, `side-panel`, `bar`, `tabs`)
 and the layout classes `stack`, `cluster` and `split`. When two things could be
 one part, they are one. A screen that needs a part that is not there is a design

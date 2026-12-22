@@ -19,7 +19,7 @@ import (
 
 func opened(v *visitor, path string) answer {
 	v.t.Helper()
-	req := httptest.NewRequest("GET", site+path, nil)
+	req := httptest.NewRequest("GET", site+withoutPlace(path), nil)
 	req.Header.Set("X-Fragment", "1")
 	a := v.send(req)
 	a.path += " (the panel)"

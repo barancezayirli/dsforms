@@ -661,50 +661,6 @@ func TestDeleteHeldExceedsSQLiteVariableLimit(t *testing.T) {
 	}
 }
 
-// DeleteAllHeld is what "Empty quarantine" should use: one statement, no id
-// list, and a truthful count of what it removed.
-func TestDeleteAllHeld(t *testing.T) {
-	t.Parallel()
-	s := mustNew(t)
-	seedForm(t, s, "f1")
-
-	now := time.Now().UTC()
-	if err := s.CreateSubmission(Submission{
-		ID: "clean", FormID: "f1", Data: map[string]string{"n": "x"},
-		RawData: `{"n":"x"}`, CreatedAt: now,
-	}); err != nil {
-		t.Fatalf("CreateSubmission: %v", err)
-	}
-	for _, id := range []string{"a", "b", "c"} {
-		if err := s.CreateHeldSubmission(heldFixture(id, "f1", 6, now), 6, 6,
-			[]SpamSignal{{Check: "markup", Field: "message", Match: "[url=", Weight: 6}}); err != nil {
-			t.Fatalf("CreateHeldSubmission(%s): %v", id, err)
-		}
-	}
-
-	n, err := s.DeleteAllHeld()
-	if err != nil {
-		t.Fatalf("DeleteAllHeld: %v", err)
-	}
-	if n != 3 {
-		t.Errorf("reported %d deleted, want 3 — the flash message shows this number", n)
-	}
-
-	held, _ := s.HeldSubmissions(AllForms(), 10, 0)
-	if len(held) != 0 {
-		t.Errorf("%d held rows survived", len(held))
-	}
-	// Accepted submissions must be untouched, and the signals must cascade.
-	subs, _ := s.ListSubmissions("f1")
-	if len(subs) != 1 || subs[0].ID != "clean" {
-		t.Errorf("accepted submissions were affected: %v", subs)
-	}
-	sig, _ := s.SubmissionSignals("a")
-	if len(sig) != 0 {
-		t.Errorf("signals survived the delete: %v", sig)
-	}
-}
-
 // TestPurgeHeldOlderThanIgnoresAcceptedSubmissions is the guard test the
 // equivalent DeleteHeld case already had and Purge did not.
 //
@@ -950,7 +906,7 @@ func TestGetHeldSubmission(t *testing.T) {
 		if err := s.CreateHeldSubmission(heldFixture("purged", "f1", 9, now), 9, 6, nil); err != nil {
 			t.Fatalf("CreateHeldSubmission: %v", err)
 		}
-		// Scoped to this subtest's own row. DeleteAllHeld would take h1 with it
+		// Scoped to this subtest's own row. Clearing the quarantine would take h1 with it
 		// and break the sibling below — these subtests share one store, so a
 		// global mutation here is a landmine for whoever adds the next one.
 		if _, err := s.DeleteHeld([]string{"purged"}, AllForms()); err != nil {

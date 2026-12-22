@@ -96,6 +96,10 @@ type PageData struct {
 	// Fragment responses do not go through base.html, so they render the
 	// "degraded-notice" define directly.
 	Degraded bool
+
+	// FocusElsewhere is set by a page that puts the focus on something of its
+	// own after an action. Without it the notice of what happened takes it.
+	FocusElsewhere bool
 }
 
 // navGroups maps a sidebar item to the group heading above it. The header
