@@ -1,5 +1,5 @@
 # F7 · tests stage
-Commits: the two with `Tests: F7`. Outside tests run the built program with real signals; the driver is stopping_test.go. All were green
+Commits: the three with `Tests: F7`. Outside tests run the built program with real signals; the driver is stopping_test.go. All were green
 together on a rough build in a throwaway copy, and 24 breaks of it each turned the test for it red.
 
 | Decided | Test (stop_test.go unless said) | Now |
@@ -14,12 +14,15 @@ together on a rough build in a throwaway copy, and 24 breaks of it each turned t
 | 1, 2 | `TestAStopDoesNotWaitForEver`: 0, one line with the numbers, no address or text in the log, T13's reason, nothing twice | red |
 | 1 | `TestAStopEndsWhileTheDataIsBusy`; email_test.go `TestSlow_ClosingTheAppDoesNotWaitForAMailServer` with the real 8 s | red |
 | 3 | `TestAStoppingServerSaysThatItIsNotHealthy`: asked of the routes | red |
-| 4, 1 | connection_time_test.go `TestHowLongThingsMayTake`: 8 s, 10 s, 2 min, 5 min, no limit for all | red |
+| 4, 1 | connection_time_test.go `TestHowLongThingsMayTake`: 8 s, 10 s, 3 min (S7), 5 min, 2 min a piece (S2), 1 s; no limit for all | red |
 | 4 | `TestAConnectionThatAsksForNothingIsEnded`, `TestAPostThatNeverEndsIsNotWaitedFor`, `TestWhatMayTakeLongIsNotCutOff` | red |
 | 4, second question | `TestNoPostIsWaitedForForEver`: every post the router lists and a page that isn't there; all but the upload of a backup and /mcp | red |
 | 1, first question | `TestASlowServiceHoldsUpNoOther`: a slow mail server or webhook, a new message or two given back | red; a new message with a slow webhook is green, red on a break |
 | 5 | `TestAStartThatFailsIsNoGoodEnd`, `TestACommandEndsAsAnyProgramDoes` | green, red on a break |
 | 6 | `TestEverythingInTheBackgroundIsCounted`; internal/underway/underway_test.go, 8 tests | red |
+| S1 | stop_waitlist_test.go: two ends of the program at four points of an email's way, nothing can be written, the page meanwhile, a power cut | red; the last two green, red on a break |
+| S2 | `TestAnAnswerThatNobodyReadsIsEnded`; `TestASlowReaderGetsAllOfAnAnswer` | red; green, red on a break |
+| S3, S5, S6 | `TestWhatIsStoredInTheLastSecondIsCounted`, `TestAStopDoesNotWaitForWhoAsksNothing`, `TestAStopWhileTheProgramStarts` | red; S5 green, red on a break |
 
 Stubs: internal/underway (`Go`, `Every`, `Stopping`, `Stop`, `Wait`), stop.go (`newServer` and the four times), `serverDeps.work`.
 
@@ -32,3 +35,6 @@ Stubs: internal/underway (`Go`, `Every`, `Stopping`, `Stop`, `Wait`), stop.go (`
 - An email that the stop cuts off before the closing dot is no try. After it, it is `Unconfirmed`, recorded before the data is closed.
 - `http.Server.Shutdown` waits 5 s for a connection that has not asked anything (browsers open such ones); close those yourself (`ConnState`).
 - docs/deployment.md, "Health checks" and what a stop does; AGENTS.md §3 for the new package; `sensitive=` has no stop.go and no internal/underway.
+- S1: an email that isn't sent because its row can't be written ends the round with an error or with 0 done; else the worker goes on without a pause.
+- S1: with an answer that can't be written the running program resolves it too, once the data takes it: nobody waits for good.
+- S3: what the stop itself cuts off counts as well as what is left after the last wait, also an email begun and cut off in it.

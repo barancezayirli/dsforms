@@ -27,10 +27,9 @@ var (
 	headersWithin = "10s" // for the headers of a request
 	idleWithin    = "2m"  // for a connection without a request
 	postWithin    = "5m"  // for the body of every post but the upload of a backup and /mcp
+	pieceWithin   = "2m"  // for whoever asked to take the next piece of an answer
+	recordWithin  = "1s"  // the end of a stop, kept for writing down what was cut off
 )
-
-// recordWithin is the end of a stop, kept for writing down what was cut off.
-const recordWithin = time.Second
 
 // howLong reads one of the times above.
 func howLong(is string) time.Duration {
@@ -155,7 +154,7 @@ func listenUntilAsked(srv *http.Server, work *underway.Work, cut func()) error {
 	if err := srv.Close(); err != nil {
 		log.Printf("ending the connections: %v", err)
 	}
-	last, done := context.WithTimeout(context.Background(), recordWithin)
+	last, done := context.WithTimeout(context.Background(), howLong(recordWithin))
 	defer done()
 	work.Wait(last)
 	return nil

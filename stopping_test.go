@@ -32,6 +32,8 @@ import (
 var (
 	patient = &build{name: "patient", set: map[string]string{"stopWithin": "1m"}}
 	hasty   = &build{name: "hasty", set: map[string]string{"stopWithin": "500ms"}}
+	late    = &build{name: "late", set: map[string]string{"stopWithin": "500ms", "recordWithin": "2s"}} // less than a webhook is waited for
+	reading = &build{name: "reading", set: map[string]string{"stopWithin": "1m", "pieceWithin": "1500ms", "headersWithin": "3500ms"}}
 	strict  = &build{name: "strict", set: map[string]string{"headersWithin": "1500ms", "idleWithin": "1500ms", "postWithin": "1500ms"}}
 )
 

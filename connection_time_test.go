@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bufio"
 	"errors"
 	"go/ast"
 	"go/token"
@@ -25,21 +26,23 @@ import (
 // up, it waits until the program ends a connection that came later.
 
 // TestHowLongThingsMayTake: the times the strict program does not have.
-func TestHowLongThingsMayTake(t *testing.T) { // F7, decided 1 and 4
+func TestHowLongThingsMayTake(t *testing.T) { // F7, decided 1 and 4, S2 and S7
 	t.Parallel()
 	for what, is := range map[string][2]string{
 		"to finish what is under way":  {stopWithin, "8s"},
 		"for the headers of a request": {headersWithin, "10s"},
-		"without a request":            {idleWithin, "2m"},
+		"without a request":            {idleWithin, "3m"}, // longer than a proxy in front keeps its own: Caddy 2m
 		"for the body of a post":       {postWithin, "5m"},
+		"to take a piece of an answer": {pieceWithin, "2m"},
+		"to record what was cut off":   {recordWithin, "1s"},
 	} {
 		if got, err := time.ParseDuration(is[0]); err != nil || got != mustParse(t, is[1]) {
 			t.Errorf("F7 %s: %q, %v; want %s", what, is[0], err, is[1])
 		}
 	}
 	s := newServer(http.NotFoundHandler())
-	if s.ReadHeaderTimeout != 10*time.Second || s.IdleTimeout != 2*time.Minute {
-		t.Errorf("F7 the server waits %s for headers and %s without a request, want 10s and 2m", s.ReadHeaderTimeout, s.IdleTimeout)
+	if s.ReadHeaderTimeout != 10*time.Second || s.IdleTimeout != 3*time.Minute {
+		t.Errorf("F7 the server waits %s for headers and %s without a request, want 10s and 3m", s.ReadHeaderTimeout, s.IdleTimeout)
 	}
 	// These would end an upload of a backup and a download.
 	if s.ReadTimeout != 0 || s.WriteTimeout != 0 {
@@ -239,6 +242,129 @@ func TestWhatMayTakeLongIsNotCutOff(t *testing.T) { // F7, decided 4
 	p.stop()
 	if got := p.rows(t, "SELECT id FROM forms"); !slices.Equal(got, []string{"eve"}) {
 		t.Errorf("F7 after the upload the forms are %q, want those of the backup", got)
+	}
+}
+
+// answers asks for a page as a browser that keeps little of what it has not read. It
+// returns once the program has begun to answer.
+func (s *session) answers(t *testing.T, path string) *begun {
+	t.Helper()
+	conn := dial(t, s.site)
+	if err := conn.(interface{ SetReadBuffer(int) error }).SetReadBuffer(64 << 10); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := io.WriteString(conn, "GET "+path+" HTTP/1.1\r\nHost: x\r\nConnection: close\r\n"+s.cookies(t)+"\r\n\r\n"); err != nil {
+		t.Fatal(err)
+	}
+	b := newBegun(conn)
+	if err := b.waits(longest); err != nil {
+		t.Fatal(err)
+	}
+	return b
+}
+
+// slowly reads a little at a time until it is told that this was enough.
+type slowly struct {
+	io.Reader
+	enough <-chan struct{}
+	pace   *time.Ticker
+}
+
+func (s slowly) Read(p []byte) (int, error) {
+	select {
+	case <-s.enough:
+	default:
+		<-s.pace.C
+		p = p[:min(len(p), 2048)]
+	}
+	return s.Reader.Read(p)
+}
+
+// downloads are answers of more than 6 MB: one that comes from a file and one that
+// is written line by line.
+var downloads = []string{"/admin/backups/export", "/admin/forms/big/export"}
+
+// TestAnAnswerThatNobodyReadsIsEnded: a stop waits for every answer that is under
+// way, so it comes to a good end only when these are ended.
+func TestAnAnswerThatNobodyReadsIsEnded(t *testing.T) { // F7, S2
+	t.Parallel()
+	p := installed(t, reading)
+	p.sql(t, "INSERT INTO forms (id, name) VALUES ('big', 'Big')")
+	site := p.start(t)
+	p.getsBig(t, site)
+	owner := signIn(t, site, "ada", passphrase)
+	begun := map[string]*begun{}
+	for _, path := range downloads {
+		begun[path] = owner.answers(t, path)
+	}
+	p.stops(t, site, syscall.SIGTERM)
+	p.endsWithAllDone(t)
+	for path, b := range begun {
+		if status, body, err := b.hears(longest); err == nil && status != 0 {
+			t.Errorf("F7 nobody read %s, and all of it came, %d with %d bytes: this test does not reach what it is about", path, status, len(body))
+		}
+	}
+}
+
+// TestASlowReaderGetsAllOfAnAnswer: each download takes more than twice as
+// long as a piece of it may, and so does a message that waits for its turn before
+// there is a word of an answer.
+func TestASlowReaderGetsAllOfAnAnswer(t *testing.T) { // F7, S2
+	t.Parallel()
+	p := installed(t, reading)
+	p.sql(t, "INSERT INTO forms (id, name) VALUES ('big', 'Big')")
+	site := p.start(t)
+	p.getsBig(t, site)
+	owner := signIn(t, site, "ada", passphrase)
+	enough := make(chan struct{})
+	type heard struct {
+		path string
+		size int
+		err  error
+	}
+	all := make(chan heard, len(downloads))
+	for _, path := range downloads {
+		b := owner.answers(t, path)
+		pace := time.NewTicker(10 * time.Millisecond)
+		defer pace.Stop()
+		if err := b.conn.SetReadDeadline(time.Time{}); err != nil {
+			t.Fatal(err)
+		}
+		go func() {
+			b.in = bufio.NewReader(slowly{b.in, enough, pace})
+			resp, err := http.ReadResponse(b.in, nil)
+			if err != nil {
+				all <- heard{path, 0, err}
+				return
+			}
+			defer resp.Body.Close()
+			n, err := io.Copy(io.Discard, resp.Body)
+			all <- heard{path, int(n), err}
+		}()
+	}
+	letGo := aWriter(t, p.data(newData))
+	kind, message := asAlways(text("message", "waits for its turn"))
+	waits := begins(t, site, "/f/ada", kind, message)
+	waits.sendsTheRest(t)
+
+	// It is ended after more than twice that time, and came after the others had begun.
+	if newBegun(dial(t, site)).isEnded(t, "a connection that asks for nothing"); t.Failed() {
+		t.Fatal("F7 no time was up, so the rest tests nothing")
+	}
+	letGo()
+	if status, said, err := waits.hears(longest); status != http.StatusOK || err != nil {
+		t.Errorf("F7 a message that waits for its turn: %d %.200q, %v; want 200", status, said, err)
+	}
+	close(enough)
+	for range downloads {
+		select {
+		case got := <-all:
+			if got.err != nil || got.size < 6_000_000 {
+				t.Errorf("F7 a slow reader of %s has %d bytes, %v; want all of it", got.path, got.size, got.err)
+			}
+		case <-time.After(longest):
+			t.Fatal("F7 a download that is read does not come to an end")
+		}
 	}
 }
 

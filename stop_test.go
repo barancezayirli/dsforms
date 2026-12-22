@@ -3,6 +3,7 @@ package main
 import (
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/url"
 	"os"
@@ -205,18 +206,7 @@ func (p *program) aToken(t *testing.T) string {
 // reads it to the end.
 func (p *program) downloads(t *testing.T, site string) (finish func(t *testing.T, what string)) {
 	t.Helper()
-	conn := dial(t, site)
-	if err := conn.(interface{ SetReadBuffer(int) error }).SetReadBuffer(64 << 10); err != nil {
-		t.Fatal(err)
-	}
-	owner := signIn(t, site, "ada", passphrase)
-	if _, err := io.WriteString(conn, "GET /admin/backups/export HTTP/1.1\r\nHost: x\r\nConnection: close\r\n"+owner.cookies(t)+"\r\n\r\n"); err != nil {
-		t.Fatal(err)
-	}
-	b := newBegun(conn)
-	if err := b.waits(longest); err != nil { // it has begun to answer
-		t.Fatal(err)
-	}
+	b := signIn(t, site, "ada", passphrase).answers(t, "/admin/backups/export")
 	return func(t *testing.T, what string) {
 		t.Helper()
 		status, body, err := b.hears(longest)
@@ -684,4 +674,144 @@ func TestASlowServiceHoldsUpNoOther(t *testing.T) { // F7, decided 1 and in its 
 			})
 		}
 	}
+}
+
+// TestAStopDoesNotWaitForWhoAsksNothing: browsers open connections before they need
+// them. net/http by itself waits more than 5 seconds for each, so a stop that is
+// quicker once waits for none; a busy computer only makes it try again.
+func TestAStopDoesNotWaitForWhoAsksNothing(t *testing.T) { // F7, S5
+	t.Parallel()
+	p := installed(t, patient)
+	var took []time.Duration
+	for range 3 {
+		site := p.start(t)
+		dial(t, site)
+		half := dial(t, site)
+		if _, err := io.WriteString(half, "GET /healthz HTTP/1.1\r\nHost: x\r\n"); err != nil {
+			t.Fatal(err)
+		}
+		// The connections are taken in their order, so the program has those above.
+		last := newBegun(dial(t, site))
+		if _, err := io.WriteString(last.conn, "GET /healthz HTTP/1.1\r\nHost: x\r\n\r\n"); err != nil {
+			t.Fatal(err)
+		}
+		if status, _, err := last.hears(longest); status != http.StatusOK || err != nil {
+			t.Fatalf("F7 /healthz answers %d, %v", status, err)
+		}
+		began := time.Now()
+		if err := p.signal(syscall.SIGTERM); err != nil {
+			t.Fatal(err)
+		}
+		p.endsWithAllDone(t)
+		if took = append(took, time.Since(began)); took[len(took)-1] < 3*time.Second {
+			return
+		}
+	}
+	t.Errorf("F7 with silent connections open three stops took %s, want one under 3s", took)
+}
+
+// TestAStopWhileTheProgramStarts: what goes on in the background has begun, and there
+// are so many rules to check that nothing is answered yet.
+func TestAStopWhileTheProgramStarts(t *testing.T) { // F7, S6
+	t.Parallel()
+	for name, begun := range map[string]func(t *testing.T, p *program, mails *gate){
+		"an email is under way": func(t *testing.T, p *program, mails *gate) { p.asked(t, mails, 1, "mail server") },
+		"old messages were deleted": func(t *testing.T, p *program, _ *gate) {
+			p.until(t, "the data to be open", func() (bool, string) {
+				_, err := os.Stat(p.data(newData) + "-wal")
+				return err == nil, fmt.Sprint(err)
+			})
+			db := openRead(t, p.data(newData))
+			defer db.Close()
+			p.until(t, "the message held for long to be deleted", func() (bool, string) {
+				n := value(t, db, "SELECT count(*) FROM submissions WHERE id = 'old'")
+				return n == "0", n + " left"
+			})
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			p := installed(t, patient)
+			box, mails := slowToGreet(t)
+			p.anEmailToAll(t, 2)
+			p.last = mailingBy(box)
+			p.sql(t, "INSERT INTO submissions (id, form_id, data, is_held, notified, created_at, held_at) VALUES ('old', 'ada', '{}', 1, 0, '2026-01-01 00:00:00', '2026-01-01 00:00:00')",
+				`WITH RECURSIVE i(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM i WHERE n < 60000)
+				INSERT INTO filter_rules (id, kind, type, value) SELECT 'r' || n, 'block', 'email', 'r' || n || '@example.com' FROM i`)
+			site, _, _ := p.runs(t)
+			begun(t, p, mails)
+			if conn, err := net.Dial("tcp", strings.TrimPrefix(site, "http://")); err == nil {
+				conn.Close()
+				t.Fatal("it takes visitors already: this test does not reach what it is about")
+			}
+			if err := p.signal(syscall.SIGTERM); err != nil {
+				t.Fatal(err)
+			}
+			mails.letGo()
+			p.endsWithAllDone(t)
+			got := p.rows(t, allDelivered)
+			if n := len(box.Got()); !slices.Contains([]string{"0 [pending 2]", "1 [pending 1 sent 1]", "2 [sent 2]"}, fmt.Sprint(n, " ", got)) {
+				t.Errorf("F7 %d emails arrived, and there are %q", n, got)
+			}
+		})
+	}
+}
+
+// TestWhatIsStoredInTheLastSecondIsCounted: a message gets its turn to be stored only
+// when the time is up and the emails are cut off. Its email and webhook are never
+// done, and are in the numbers with what was under way before.
+func TestWhatIsStoredInTheLastSecondIsCounted(t *testing.T) { // F7, S3
+	t.Parallel()
+	for range 5 {
+		p := installed(t, late)
+		hook := newService(t)
+		mails, err := net.Listen("tcp", "127.0.0.1:0")
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer mails.Close()
+		greeted, cut := newGate(t), make(chan struct{})
+		go func() { // a mail server that never says a word
+			conn, err := mails.Accept()
+			if err != nil {
+				return
+			}
+			defer conn.Close()
+			greeted.came.Add(1)
+			_, _ = io.Copy(io.Discard, conn) // until the program hangs up
+			close(cut)
+		}()
+		host, port, err := net.SplitHostPort(mails.Addr().String())
+		if err != nil {
+			t.Fatal(err)
+		}
+		p.last = []string{"SMTP_HOST=" + host, "SMTP_PORT=" + port, "SMTP_FROM=hello@boxworks.example"}
+		p.sql(t, "INSERT INTO forms (id, name, email_to, webhook_url, webhook_format) VALUES ('mail', 'Mail', 'me@example.com', '', 'generic'), ('both', 'Both', 'me@example.com', '"+hook.url+"', 'generic')")
+		site := p.start(t)
+		if a := sends(site, "/f/mail", 1, url.Values{"message": {"before"}}); a.status != http.StatusOK {
+			t.Fatalf("a message: %+v", a)
+		}
+		p.asked(t, greeted, 1, "mail server")
+		kind, body := asAlways(text("message", "in the last second"))
+		visitor := begins(t, site, "/f/both", kind, body)
+		letGo := aWriter(t, p.data(newData))
+		visitor.sendsTheRest(t)
+		p.stops(t, site, syscall.SIGTERM)
+		select {
+		case <-cut:
+		case <-time.After(longest):
+			t.Fatal("F7 the time is up, and the email under way is not cut off")
+		}
+		letGo()
+		said := p.ends(t)
+		if got := messagesIn(t, p.data(newData)); !slices.Contains(got, "in the last second") {
+			continue // the computer was too busy to store it in the time left
+		}
+		lines, left := unfinished(said)
+		if delete(left, "request"); len(lines) != 1 || fmt.Sprint(left) != "map[email:2 webhook:1]" {
+			t.Errorf("F7 it says %q, want one line with 2 emails and 1 webhook. It said:\n%s", lines, said)
+		}
+		return
+	}
+	t.Error("F7 five times a message that got its turn in the last seconds was not stored")
 }

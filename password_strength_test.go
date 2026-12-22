@@ -195,6 +195,45 @@ func (p *program) tryStart(t *testing.T) (site string, ok bool) {
 // output and its exit code. With no args it is the server; a wrong command must not become one.
 func (p *program) launch(t *testing.T, args ...string) (site, said string, code int) {
 	t.Helper()
+	site, printed, ended := p.runs(t, args...)
+
+	const limit = time.Minute
+	deadline := time.After(limit)
+	again := time.NewTicker(20 * time.Millisecond)
+	defer again.Stop()
+	client := &http.Client{Timeout: 5 * time.Second}
+	last := "no answer yet"
+	for {
+		select {
+		case <-ended:
+			p.printed = printed.String()
+			code, err := p.ended(0)
+			if err != nil {
+				t.Fatal(err)
+			}
+			return "", p.logged(), code
+		case <-deadline:
+			p.stop()
+			t.Fatalf("waited %s for %s/healthz to answer 200 or the program to end, last: %s\n%s", limit, site, last, p.logged())
+		case <-again.C:
+			resp, err := client.Get(site + "/healthz")
+			if err != nil {
+				last = err.Error()
+				continue
+			}
+			resp.Body.Close()
+			if resp.StatusCode == http.StatusOK {
+				return site, "", 0
+			}
+			last = resp.Status
+		}
+	}
+}
+
+// runs begins a run of the program at an address of its own and waits for nothing.
+// What it printed can be read once it has ended.
+func (p *program) runs(t *testing.T, args ...string) (site string, printed *bytes.Buffer, ended chan struct{}) {
+	t.Helper()
 	free, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
@@ -203,13 +242,14 @@ func (p *program) launch(t *testing.T, args ...string) (site, said string, code 
 	free.Close()
 	site = "http://" + addr
 
-	var printed, output bytes.Buffer // read only after ended is closed
+	var output bytes.Buffer // read only after ended is closed
+	printed = new(bytes.Buffer)
 	cmd := p.run([]string{"LISTEN_ADDR=" + addr, "BASE_URL=" + site, "SECRET_KEY=" + strings.Repeat("k", 32)}, args...)
-	cmd.Stdout, cmd.Stderr = &printed, &output
+	cmd.Stdout, cmd.Stderr = printed, &output
 	if err := cmd.Start(); err != nil {
 		t.Fatal(err)
 	}
-	ended := make(chan struct{})
+	ended = make(chan struct{})
 	go func() {
 		defer close(ended)
 		_ = cmd.Wait() // it is killed, or its output says why it ended
@@ -243,34 +283,7 @@ func (p *program) launch(t *testing.T, args ...string) (site, said string, code 
 		return output.String()
 	}
 	t.Cleanup(p.stop)
-
-	const limit = time.Minute
-	deadline := time.After(limit)
-	again := time.NewTicker(20 * time.Millisecond)
-	defer again.Stop()
-	client := &http.Client{Timeout: 5 * time.Second}
-	last := "no answer yet"
-	for {
-		select {
-		case <-ended:
-			p.printed = printed.String()
-			return "", output.String(), cmd.ProcessState.ExitCode()
-		case <-deadline:
-			p.stop()
-			t.Fatalf("waited %s for %s/healthz to answer 200 or the program to end, last: %s\n%s", limit, site, last, output.String())
-		case <-again.C:
-			resp, err := client.Get(site + "/healthz")
-			if err != nil {
-				last = err.Error()
-				continue
-			}
-			resp.Body.Close()
-			if resp.StatusCode == http.StatusOK {
-				return site, "", 0
-			}
-			last = resp.Status
-		}
-	}
+	return site, printed, ended
 }
 
 // storedPassword reads what the program stored for a user. It opens the file
