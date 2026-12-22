@@ -48,9 +48,14 @@ Set a subject and body on the waitlist and each new subscriber gets one on first
 signup. Template variables: `{{email}}`, `{{name}}`, `{{position}}`. Needs SMTP
 configured.
 
+The email has the waitlist's name at its top, the subject as its title, and your
+text with its line breaks. A web address you write can be clicked. One with a
+template variable inside it is shown as text, and so is anything a visitor typed.
+
 ## Broadcasting
 
-Open a waitlist and click **Send broadcast**. The queue is restart-safe: if the
+Open a waitlist and click **Send broadcast**. It looks like the confirmation and
+takes the same template variables, filled in for each person. The queue is restart-safe: if the
 server dies mid-send it resumes where it stopped rather than starting over or
 double-sending.
 

@@ -41,6 +41,17 @@ SMTP — it just has nowhere to send the notification.
 
 Any SMTP server works; these are just the ones with a tested example.
 
+## Emails
+
+Every email has a styled version, light or dark as the reader's mail program is,
+and a plain text version with the same words. Nothing in it is loaded from
+outside, and what a visitor typed is shown as text.
+
+The email about a new message is titled with the sender's name, or with the
+form's name when there is no name or no message. It shows up to ten fields and
+the first 1,000 characters of the message, a button that opens the message, and a
+link to the form's settings.
+
 ## Spam filtering
 
 Submissions are scored, not silently dropped. Anything at or above the threshold
@@ -58,4 +69,6 @@ message on its own — it takes a pile-up.
 - **Custom keywords** — added to the built-in list, weighted below the threshold so one hit never holds alone.
 - **Allowlist** — an address here is never held, whatever it scores. Allow always beats block.
 
-Set `DIGEST_TO` to get a daily summary of what was held.
+Set `DIGEST_TO` to get a daily email, on days when something is waiting. It says
+how many messages are waiting and lists the 50 newest, each with its sender,
+form, reasons and score. The text of a held message is never in it.
