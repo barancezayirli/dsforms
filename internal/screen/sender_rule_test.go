@@ -108,16 +108,65 @@ func TestARuleForAnAddressWithABlankOrAControlCharacterIsRefused(t *testing.T) {
 	}
 }
 
-// What is no sender for a button is still a message from a domain.
-func TestADomainRuleHoldsAnyAddressOfTheDomain(t *testing.T) { // spam.rules.1, T11's A3
+// domainMatches says whether a rule for example.com matches a message with these fields, and does what its kind says.
+func domainMatches(t *testing.T, kind string, fields map[string]string) bool {
+	t.Helper()
+	got := decide(Input{Fields: fields, Rules: []Rule{{ID: "R1", Kind: kind, Type: TypeDomain, Value: "example.com"}}}, false)
+	if got.Matched && got.Hold != (kind == KindBlock) {
+		t.Errorf("the %s rule for example.com matches %q, and held is %v", kind, fields, got.Hold)
+	}
+	return got.Matched
+}
+
+// What is no sender for a button is still a message from a domain: whatever
+// stands before the "@", quoted or not, the rule for the domain matches it.
+func TestADomainRuleMatchesEveryAddressOfTheDomain(t *testing.T) { // spam.rules.1, T11's A3 and E5
 	t.Parallel()
-	rules := []Rule{{ID: "R1", Kind: KindBlock, Type: TypeDomain, Value: "example.com"}}
-	for _, address := range []string{
-		"ada@example.com", "Ada <ada@mail.example.com>", "a\u00a0b@example.com", "a\x00b@example.com", `"\"ada\""@example.com`, `"a,b"@example.com`,
+	addresses := []string{
+		"ada@example.com", " Ada@EXAMPLE.com\t", "Ada <ada@mail.example.com>", `"Lind, Ada" <ada@example.com>`, "mailto:ada@example.com",
+		"a\u00a0b@example.com", "a\u2003b@example.com", "a\u0085b@example.com", "a\x00b@example.com", "a\x7fb@example.com",
+		`"\"ada\""@example.com`, `"(a note)ada"@example.com`, `"a b"@mail.example.com`, `Ada <"a b"@example.com>`, `" "@example.com`,
+	}
+	quoted := []rune{'\t', '\u00e9'}
+	for r := ' '; r <= '~'; r++ {
+		quoted = append(quoted, r)
+	}
+	for _, r := range quoted {
+		escaped := string(r)
+		if r == '"' || r == '\\' {
+			escaped = `\` + escaped
+		}
+		addresses = append(addresses, `"a`+escaped+`b"@example.com`)
+	}
+	for _, address := range addresses {
+		for _, one := range []struct{ kind, field string }{{KindBlock, "email"}, {KindBlock, "website"}, {KindAllow, "email"}, {KindAllow, "Email"}} {
+			if !domainMatches(t, one.kind, map[string]string{one.field: address}) {
+				t.Errorf("the %s rule for example.com does not match a message with %q in %q", one.kind, address, one.field)
+			}
+		}
+	}
+}
+
+func TestADomainRuleMatchesNothingElse(t *testing.T) { // spam.rules.1, T11's E5
+	t.Parallel()
+	for _, other := range []string{
+		"ada@notexample.com", "ada@example.com.example.org", `"ada@example.com"@example.org`, `"a b@example.com"@example.org`, `"ada@example.com" <ada@example.org>`, `"@example.com" <"a b"@example.org>`,
+		"write to ada@example.com", "ada@example.com is where I am", "ada@example.org, kenji@example.com", "ada@example.org,kenji@example.com", "ada@example.org kenji@example.com",
+		"example.com", "https://example.com/a", "",
 	} {
-		for _, field := range []string{"email", "website"} {
-			if !decide(Input{Fields: map[string]string{field: address}, Rules: rules}, false).Hold {
-				t.Errorf("the rule for example.com does not hold a message with %q in %q", address, field)
+		for _, kind := range []string{KindBlock, KindAllow} {
+			if domainMatches(t, kind, map[string]string{"email": other}) {
+				t.Errorf("the %s rule for example.com matches a message with the email %q", kind, other)
+			}
+		}
+	}
+	// An allow rule is about who sent it: the one field "email", and no other.
+	for _, address := range []string{"ada@example.com", `"a b"@example.com`, "a\u00a0b@example.com"} {
+		for _, fields := range []map[string]string{
+			{"website": address}, {"email": "ada@example.org", "website": address}, {"email": "ada@example.org", "Email": address}, {"email": address, "EMAIL": address},
+		} {
+			if domainMatches(t, KindAllow, fields) {
+				t.Errorf("the allow rule for example.com matches a message with the fields %q", fields)
 			}
 		}
 	}

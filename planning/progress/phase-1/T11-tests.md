@@ -17,6 +17,7 @@ Commits: those with `Tests: T11`. No stubs. The third adds the decisions on the 
 | U1, U2, U4 | e2e/after.spec.ts: after Back, a reload and an action |
 | A10, U10, U15 to U18 | e2e/lists.spec.ts |
 | R19, AC45, AC48, U3, U5 to U8 | e2e/quarantine.spec.ts; A12 is in messages.spec.ts |
+| E4, E5 | e2e/quarantine.spec.ts ("Back" on a phone); internal/screen/sender_rule_test.go |
 | AC23, D8, U2 | e2e/question.spec.ts; look.spec.ts with today.ts, which has the list and the open message apart |
 
 ## What the tests take for given
@@ -34,3 +35,4 @@ Commits: those with `Tests: T11`. No stubs. The third adds the decisions on the 
 - U4 and U5 both want `autofocus`, and the first in the page gets it: the notice steps back when a next message has it.
 - The inbox's form that shows nothing must still take no room (messages.spec.ts).
 - app.css on `#held-panel`: the margin has to clear the fixed head, also when the panel begins only just under it.
+- E4: after "Not spam" the page is loaded anew, and the step before it is the message that has gone. The browser also puts its own scroll back after `popstate`: `history.scrollRestoration = 'manual'` on the list's step keeps the row in sight.
