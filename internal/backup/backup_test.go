@@ -14,8 +14,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/barancezayirli/formward/internal/store"
 	_ "modernc.org/sqlite"
+
+	"github.com/barancezayirli/formward/internal/store"
 )
 
 // TestMain gives this package a folder for temporary files that goes with it:
@@ -33,6 +34,11 @@ func TestMain(m *testing.M) {
 	}
 	if err := os.Setenv("TMPDIR", dir); err != nil {
 		panic(err)
+	}
+	if os.Getenv(madeFolder) == "" { // or it is that of the process that started this one
+		if err := os.Setenv(madeFolder, dir); err != nil {
+			panic(err)
+		}
 	}
 	code := m.Run()
 	os.RemoveAll(dir)

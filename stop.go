@@ -225,7 +225,7 @@ func listenUntilAsked(srv *http.Server, work *underway.Work, began <-chan time.T
 	// is left then is counted below.
 	cutShort := srv.Shutdown(all) != nil
 	left := work.Wait(all)
-	if len(left) == 0 && !cutShort {
+	if len(left) == 0 && !cutShort && len(work.GivenUp()) == 0 {
 		return nil
 	}
 	cut()

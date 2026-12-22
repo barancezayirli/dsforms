@@ -14,11 +14,11 @@ import (
 	"github.com/barancezayirli/formward/internal/store"
 )
 
-// templatePackages are the source files that may build a template function map:
-// main.go, which parses the production template set, and this package, whose
+// funcMapScanRoots are the folders that may build a template function map: the
+// root, which parses the production template set, and this package, whose
 // tests parse their own. Anywhere else is out of scope for this guard and would
 // need its own — noted because the scan is only as wide as this list.
-var funcMapScanRoots = []string{"../../main.go", "."}
+var funcMapScanRoots = []string{"../..", "."}
 
 // funcMapDetector reports whether a file builds a template.FuncMap anywhere
 // outside TemplateFuncs.

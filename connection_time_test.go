@@ -16,8 +16,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/barancezayirli/formward/internal/astcheck"
 	"github.com/go-chi/chi/v5"
+
+	"github.com/barancezayirli/formward/internal/astcheck"
+	"github.com/barancezayirli/formward/internal/ownprocess"
 )
 
 // F7: how long a connection may take, and what a stop does not change. The strict
@@ -94,6 +96,9 @@ func TestAConnectionThatAsksForNothingIsEnded(t *testing.T) { // F7, decided 4
 // it is stored, nobody is told that it is, and others post as always.
 func TestAPostThatNeverEndsIsNotWaitedFor(t *testing.T) { // F7, decided 4
 	t.Parallel()
+	if !ownprocess.Is(t) {
+		return
+	}
 	p := installed(t, strict)
 	p.sql(t, "INSERT INTO waitlists (id, name) VALUES ('launch', 'Launch')")
 	site := p.start(t)

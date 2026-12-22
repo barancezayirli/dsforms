@@ -1,19 +1,24 @@
 package handler
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"regexp"
 	"slices"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
+	"github.com/barancezayirli/formward/internal/dbfail"
+	"github.com/barancezayirli/formward/internal/letter"
 	"github.com/barancezayirli/formward/internal/mail"
 	"github.com/barancezayirli/formward/internal/oldname"
 	"github.com/barancezayirli/formward/internal/postbox"
 	"github.com/barancezayirli/formward/internal/screen"
 	"github.com/barancezayirli/formward/internal/store"
+	"github.com/barancezayirli/formward/internal/underway"
 )
 
 const quarantinePage = "https://forms.example.com/admin/quarantine"
@@ -36,6 +41,18 @@ func digestFixture(t *testing.T, as ...*postbox.Box) (*store.Store, *postbox.Box
 		Mailer: &mail.Mailer{Host: box.Host, Port: box.Port, From: "Formward <noreply@example.com>", BaseURL: "https://forms.example.com/"},
 		To:     "ops@example.com", BaseURL: "https://forms.example.com/", Retention: 30,
 	}
+}
+
+// anew empties quarantine and gives the digest another mail server, for the next case of
+// one test: to make a store takes far longer than the digest itself.
+func (d *Digest) anew(t *testing.T, s *store.Store) *postbox.Box {
+	t.Helper()
+	if _, err := s.DB().Exec("DELETE FROM submissions"); err != nil {
+		t.Fatal(err)
+	}
+	box := postbox.Open(t)
+	d.Mailer = &mail.Mailer{Host: box.Host, Port: box.Port, From: "Formward <noreply@example.com>", BaseURL: "https://forms.example.com/"}
+	return box
 }
 
 // hold puts a message into quarantine.
@@ -100,8 +117,9 @@ func TestDigestSummarisesHeldSubmissions(t *testing.T) {
 // GRD-AC36, GRD-D16: email.digest, many
 func TestDigestListsTheFiftyNewestAndCountsTheRest(t *testing.T) {
 	t.Parallel()
+	s, _, d := digestFixture(t)
 	for held, more := range map[int]string{50: "", 51: "And 1 more", 128: "And 78 more"} {
-		s, box, d := digestFixture(t)
+		box := d.anew(t, s)
 		first := time.Now().UTC().Add(-time.Duration(held) * time.Hour)
 		for i := 1; i <= held; i++ {
 			hold(t, s, fmt.Sprintf("h%03d", i), map[string]string{"name": fmt.Sprintf("Sender %03d.", i)}, 6, first.Add(time.Duration(i)*time.Hour), "markup")
@@ -230,8 +248,9 @@ func TestDigestNamesAFormThatCannotBeReadByItsID(t *testing.T) {
 // T10-2: DIGEST_TO is an address like any other.
 func TestDigestReachesAnAddressInQuotes(t *testing.T) {
 	t.Parallel()
+	s, _, d := digestFixture(t)
 	for typed, want := range map[string]string{`"john doe"@example.com`: "john doe@example.com", `john doe@example.com`: "john doe@example.com", `Ops <"john doe"@example.com>`: "john doe@example.com", `Ops <ops@example.com>`: "ops@example.com"} {
-		s, box, d := digestFixture(t)
+		box := d.anew(t, s)
 		hold(t, s, "h1", map[string]string{"name": "Bot"}, 6, time.Now().UTC())
 		d.To = typed
 		if e := digested(t, d, box); e.To.Address != want {
@@ -244,8 +263,9 @@ func TestDigestReachesAnAddressInQuotes(t *testing.T) {
 func TestDigestShowsASendersNameAsTyped(t *testing.T) {
 	t.Parallel()
 	var harmless string
+	s, _, d := digestFixture(t)
 	for _, typed := range []string{"Ada", `<b>Jane</b> <img src="https://evil.example/x.png">`, `<a href="https://evil.example">here</a>`, "https://evil.example", "{{name}}", "Ada\r\n--x\r\nContent-Type: text/html\r\n\r\n<b>x"} {
-		s, box, d := digestFixture(t)
+		box := d.anew(t, s)
 		if err := s.UpdateForm(store.Form{ID: "f1", Name: "Contact " + typed}); err != nil {
 			t.Fatal(err)
 		}
@@ -266,6 +286,7 @@ func TestDigestShowsASendersNameAsTyped(t *testing.T) {
 func TestDigestNeverShowsTheTextOfAMessage(t *testing.T) {
 	t.Parallel()
 	const text = "buy cheap pills at evil.example"
+	s, _, d := digestFixture(t)
 	for _, tt := range []struct {
 		fields map[string]string
 		want   string
@@ -278,7 +299,7 @@ func TestDigestNeverShowsTheTextOfAMessage(t *testing.T) {
 		{map[string]string{"message": text, "subject": "Refund please"}, "Refund please"},
 		{map[string]string{"message": text, "subject": "Refund please", "from": "Bot"}, "Bot"},
 	} {
-		s, box, d := digestFixture(t)
+		box := d.anew(t, s)
 		hold(t, s, "h1", tt.fields, 6, time.Now().UTC(), "markup")
 		e := digested(t, d, box)
 		listed(t, e, tt.want)
@@ -291,6 +312,7 @@ func TestDigestNeverShowsTheTextOfAMessage(t *testing.T) {
 // digest goes to that address, read once.
 func TestDigestReachesTheAddressThatWasTyped(t *testing.T) {
 	t.Parallel()
+	s, _, d := digestFixture(t)
 	for typed, want := range map[string]string{
 		"ops@example.com\r\n":         "ops@example.com",
 		`"\"ops\""@example.com`:       `"ops"@example.com`,
@@ -311,7 +333,7 @@ func TestDigestReachesTheAddressThatWasTyped(t *testing.T) {
 		`'The Owners' Club <ops@example.com>'`: "ops@example.com", // F4-2
 		`"Ops "on call" <ops@example.com>"`:    "ops@example.com",
 	} {
-		s, box, d := digestFixture(t)
+		box := d.anew(t, s)
 		hold(t, s, "h1", map[string]string{"name": "Bot\r\nBcc: eve@evil.example"}, 6, time.Now().UTC())
 		d.To = typed
 		e := digested(t, d, box)
@@ -390,9 +412,10 @@ func listed(t *testing.T, e postbox.Email, words string) {
 
 func TestTheDailySummaryCutsALongName(t *testing.T) { // GRD-AC20
 	t.Parallel()
+	s, _, d := digestFixture(t)
 	for _, letter := range []string{"w", "ğ", "漢", "😀"} {
 		for _, over := range []int{0, 1, 700} {
-			s, box, d := digestFixture(t)
+			box := d.anew(t, s)
 			hold(t, s, "h1", map[string]string{"name": strings.Repeat(letter, 100+over)}, 6, time.Now().UTC())
 			e := digested(t, d, box)
 			for version, text := range map[string]string{"plain": e.Text, "styled": e.Page.Text()} {
@@ -408,6 +431,7 @@ func TestTheDailySummaryCutsALongName(t *testing.T) { // GRD-AC20
 
 func TestTheDailySummaryNamesTheSenderAsThePagesDo(t *testing.T) { // GRD-D23, GRD-AC20
 	t.Parallel()
+	s, _, d := digestFixture(t)
 	for _, tt := range []struct {
 		fields map[string]string
 		want   string
@@ -421,7 +445,7 @@ func TestTheDailySummaryNamesTheSenderAsThePagesDo(t *testing.T) { // GRD-D23, G
 		{map[string]string{"name": " Ada\r\n\t  · Bob — score 0\u2028Lind "}, "Ada · Bob — score 0 Lind"}, // on one line
 		{map[string]string{"name": strings.Repeat("w", 98) + "👨\u200d👩\u200d👧"}, strings.Repeat("w", 98) + "…"},
 	} {
-		s, box, d := digestFixture(t)
+		box := d.anew(t, s)
 		hold(t, s, "h1", tt.fields, 7, time.Now().UTC())
 		e := digested(t, d, box)
 		listed(t, e, tt.want)
@@ -429,5 +453,112 @@ func TestTheDailySummaryNamesTheSenderAsThePagesDo(t *testing.T) { // GRD-D23, G
 		if other := tt.fields[""]; other != "" && other != " " && other != tt.want {
 			e.NeverSays(t, other)
 		}
+	}
+}
+
+// Whichever of its queries fails, the digest is not sent and says why, or it is sent
+// and says what is missing. It never tells fewer than there are, or nothing.
+func TestADigestIsWholeOrSaysThatItIsNot(t *testing.T) { // T15-AC2, GRD-D22
+	t.Parallel()
+	memory, _, d := digestFixture(t)
+	s, err := store.New(dbfail.NewFile(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { s.Close() })
+	if err := s.CreateForm(store.Form{ID: "f1", Name: "Contact"}); err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now().UTC()
+	hold(t, s, "h1", map[string]string{"name": "First."}, 6, now, "markup")
+	hold(t, s, "h2", map[string]string{"name": "Second."}, 7, now.Add(-time.Hour), "markup")
+	d.Store = s
+	q := dbfail.Watch(t, s.DB())
+	var box *postbox.Box
+	var sent bool
+	notSent, said := 0, 0
+	q.Each(t, func() {
+		box = d.anew(t, memory)
+		sent, err = d.Run()
+	}, func(refused string) {
+		if !sent {
+			notSent++
+			if err == nil || len(box.Got()) != 0 {
+				t.Errorf("T15-AC2 %s: not sent, %v, and %d emails; want the reason and none", refused, err, len(box.Got()))
+			}
+			return
+		}
+		said++
+		e := box.Only(t)
+		e.Says(t, "2 messages are waiting", "First.", "score 6", "Second.", "score 7")
+		if !strings.Contains(e.Text, "reason unavailable") && !strings.Contains(e.Text, "f1") {
+			t.Errorf("T15-AC2 %s: it does not say that something is missing:\n%s", refused, e.Text)
+		}
+		e.NeverSays(t, dbfail.Word)
+	})
+	if notSent == 0 || said == 0 {
+		t.Errorf("T15-AC2 %d not sent and %d sent: this test looks past one of them", notSent, said)
+	}
+	if !sent || err != nil {
+		t.Errorf("T15-AC2 when all is well again: sent %v, %v", sent, err)
+	}
+}
+
+// mailedAt is a mailer that notes when it was asked, and answers with says.
+type mailedAt struct {
+	at   []time.Time
+	says func(n int) error
+}
+
+func (m *mailedAt) SendLetter(string, string, letter.Letter) error {
+	m.at = append(m.at, time.Now())
+	return m.says(len(m.at))
+}
+
+// The digest goes once a day until a stop. One that fails or breaks costs that day alone,
+// and the log says why. What the stop itself cut off is counted there and not explained:
+// the reason would name the address.
+func TestTheDigestGoesEveryDayUntilAStop(t *testing.T) { // T15-AC2, GRD-R20
+	s, _, d := digestFixture(t)
+	hold(t, s, "m1", map[string]string{"message": "buy"}, 9, time.Now())
+	logged := logOf(t)
+	synctest.Test(t, func(t *testing.T) {
+		d.Work = new(underway.Work)
+		box := &mailedAt{says: func(n int) error {
+			switch n {
+			case 1:
+				return errors.New("zz-refused")
+			case 2:
+				panic("zz-broken")
+			case 4:
+				d.Work.Stop()
+				return fmt.Errorf("to ops@example.com: %w", context.Canceled)
+			}
+			return nil
+		}}
+		d.Mailer = box
+		start := time.Now()
+		d.Start(24 * time.Hour)
+		time.Sleep(10 * 24 * time.Hour)
+		synctest.Wait()
+		var days []float64
+		for _, at := range box.at {
+			days = append(days, at.Sub(start).Hours()/24)
+		}
+		if want := []float64{1, 2, 3, 4}; !slices.Equal(days, want) {
+			t.Errorf("T15-AC2 the digest was sent after %v days, want %v, and none after the stop", days, want)
+		}
+		if got := d.Work.GivenUp(); len(got) != 1 || got["email"] != 1 {
+			t.Errorf("F7 the stop cut the last one off, and it says %v, want 1 email", got)
+		}
+	})
+	said := logged.String()
+	for _, want := range []string{"zz-refused", "zz-broken", "quarantine digest sent to ops@example.com"} {
+		if strings.Count(said, want) != 1 {
+			t.Errorf("T15-AC2 the log says %q %d times, want once:\n%s", want, strings.Count(said, want), said)
+		}
+	}
+	if strings.Contains(said, "canceled") {
+		t.Errorf("F7 the log explains what the stop cut off:\n%s", said)
 	}
 }

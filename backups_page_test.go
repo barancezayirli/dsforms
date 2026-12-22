@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/barancezayirli/formward/internal/ownprocess"
 	"github.com/barancezayirli/formward/internal/store"
 )
 
@@ -139,6 +140,9 @@ func TestAPictureUploadedAsABackupChangesNothing(t *testing.T) { // GRD-AC28, se
 
 func TestAfterARestoreThePageToSignInSaysSo(t *testing.T) { // GRD-AC28, settings.backups, done; GRD-R13: no script takes part
 	t.Parallel()
+	if !ownprocess.Is(t) {
+		return
+	}
 	r, s := testRouter(t)
 	v, other := admin(t, r), admin(t, r)
 	aForm(t, s, "f1", "Contact")

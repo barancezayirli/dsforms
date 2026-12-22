@@ -19,6 +19,7 @@ import (
 	"github.com/barancezayirli/formward/internal/backup"
 	"github.com/barancezayirli/formward/internal/cli"
 	"github.com/barancezayirli/formward/internal/config"
+	"github.com/barancezayirli/formward/internal/dbfail"
 	"github.com/barancezayirli/formward/internal/store"
 	"github.com/barancezayirli/formward/testdata/upgrade/support"
 )
@@ -31,13 +32,9 @@ import (
 // and, if wait is not 0, waits that many milliseconds for its turn.
 func watchedFile(t *testing.T, wait int) (path string, q *queries) {
 	t.Helper()
-	folder, err := filepath.EvalSymlinks(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
-	path, q = filepath.Join(folder, "own.db"), &queries{wait: wait}
-	watched.Store(path, q)
-	t.Cleanup(func() { watched.Delete(path) })
+	path = filepath.Join(t.TempDir(), "own.db")
+	q = &queries{dbfail.WatchFile(t, path)}
+	q.Wait(wait)
 	return path, q
 }
 
@@ -50,18 +47,15 @@ func TestEveryConnectionWaitsHalfAMinuteForItsTurn(t *testing.T) {
 	// opens does one thing, and looks at each connection it opened to the data file.
 	opens := func(what string, do func()) {
 		t.Helper()
-		q.mu.Lock()
-		q.waits = nil
-		q.mu.Unlock()
+		q.Waits()
 		do()
-		q.mu.Lock()
-		defer q.mu.Unlock()
-		if len(q.waits) == 0 {
+		waits := q.Waits()
+		if len(waits) == 0 {
 			t.Errorf("F3 %s opened no connection, so this tested nothing", what)
 		}
-		for _, wait := range q.waits {
+		for _, wait := range waits {
 			if wait != 30_000 {
-				t.Errorf("F3 %s: the connections wait %v milliseconds for their turn, want 30000 each", what, q.waits)
+				t.Errorf("F3 %s: the connections wait %v milliseconds for their turn, want 30000 each", what, waits)
 				return
 			}
 		}
@@ -368,9 +362,7 @@ func TestAPostThatCannotBeStoredIsNeverAnsweredAsStored(t *testing.T) {
 		letGo := aWriter(t, path)
 		// Not the half minute it really waits: it ends the same way.
 		q := watchQueries(t, s)
-		q.mu.Lock()
-		q.wait = 20
-		q.mu.Unlock()
+		q.Wait(20)
 		for i, p := range all {
 			before := stored(t, s, p.table)
 			a := p.send(newVisitor(t, r), i+1)
@@ -577,9 +569,7 @@ func TestARuleThatIsGoneDoesNotLoseTheMessage(t *testing.T) {
 			go func() { answers <- p.send(newVisitor(t, r), 1) }()
 			// The form, the rules, and then the message, which waits for its turn.
 			if err := support.Until("the post to have read the rules", func() (bool, string, error) {
-				q.mu.Lock()
-				defer q.mu.Unlock()
-				return q.n >= 3, fmt.Sprint(q.n, " queries"), nil
+				return q.Asked() >= 3, fmt.Sprint(q.Asked(), " queries"), nil
 			}); err != nil {
 				t.Fatal(err)
 			}

@@ -2,8 +2,13 @@ package ratelimit
 
 import (
 	"fmt"
+	"maps"
+	"slices"
 	"testing"
+	"testing/synctest"
 	"time"
+
+	"github.com/barancezayirli/formward/internal/underway"
 )
 
 func TestLimiterFirstBurstSucceeds(t *testing.T) {
@@ -295,4 +300,99 @@ func TestSnapshotEmpty(t *testing.T) {
 	if got := l.Snapshot(10); len(got) != 0 {
 		t.Errorf("Snapshot on an unused limiter = %+v, want empty", got)
 	}
+}
+
+// Whoever comes back after a long time has as many tries as somebody new, and not all
+// that would have been saved up meanwhile.
+func TestAfterALongWaitThereIsOneBurst(t *testing.T) { // T15-AC1
+	t.Parallel()
+	now := time.Now()
+	l := NewLimiter(5, 6, func() time.Time { return now })
+	l.Allow("1.2.3.4")
+	now = now.Add(24 * time.Hour)
+	allowed := 0
+	for range 20 {
+		if l.Allow("1.2.3.4") {
+			allowed++
+		}
+	}
+	if allowed != 5 {
+		t.Errorf("T15-AC1 a day later %d are allowed at once, want 5", allowed)
+	}
+}
+
+// The sweep forgets who has not been here for long, and nobody else: a visitor who used
+// up the tries, or is locked out, would get new ones by it.
+func TestTheSweepFreesNobody(t *testing.T) { // T15-AC1
+	t.Parallel()
+	now := time.Now()
+	clock := func() time.Time { return now }
+	l := NewLimiter(2, 1, clock)
+	for range 2 {
+		l.Allow("1.2.3.4")
+	}
+	now = now.Add(30 * time.Second) // half of a try has come back
+	l.cleanup(30 * time.Second)
+	if l.Allow("1.2.3.4") {
+		t.Error("T15-AC1 who used up the tries has new ones after the sweep")
+	}
+
+	g := NewLoginGuard(3, time.Hour, clock)
+	for range 3 {
+		g.RecordFailure("1.2.3.4")
+	}
+	for range 2 {
+		g.RecordFailure("5.6.7.8")
+	}
+	now = now.Add(20 * time.Minute)
+	g.cleanup(10 * time.Minute)
+	if !g.IsLocked("1.2.3.4") {
+		t.Error("T15-AC1 the sweep opens the door before the hour is over")
+	}
+	if g.RecordFailure("5.6.7.8"); g.IsLocked("5.6.7.8") {
+		t.Error("T15-AC1 two wrong tries from before the sweep still count")
+	}
+}
+
+// The two lists of addresses would grow for ever. Each is swept every interval, as long as
+// no stop has begun, and only of who has been silent for long. The clock is synctest's.
+func TestTheListsOfAddressesAreSweptUntilAStop(t *testing.T) { // T15-AC2
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		const interval, silent = 10 * time.Minute, time.Hour
+		work := new(underway.Work)
+		l, g := NewLimiter(5, 1, time.Now), NewLoginGuard(2, 3*time.Hour, time.Now)
+		l.StartCleanup(work, interval, silent)
+		g.StartCleanup(work, interval, silent)
+		known := func() string { // the addresses of each
+			synctest.Wait()
+			l.mu.Lock()
+			defer l.mu.Unlock()
+			g.mu.Lock()
+			defer g.mu.Unlock()
+			return fmt.Sprint(slices.Sorted(maps.Keys(l.buckets)), slices.Sorted(maps.Keys(g.attempts)))
+		}
+		is := func(when, want string) {
+			t.Helper()
+			if got := known(); got != want {
+				t.Errorf("T15-AC2 %s it knows %s, want %s", when, got, want)
+			}
+		}
+		l.Allow("early")
+		g.RecordFailure("early")
+		g.RecordFailure("locked") // twice, so it is locked for three hours
+		g.RecordFailure("locked")
+		time.Sleep(30*time.Minute + time.Second)
+		l.Allow("late")
+		g.RecordFailure("late")
+		is("after half an hour", "[early late] [early late locked]")
+		time.Sleep(40 * time.Minute)
+		is("after 70 minutes", "[late] [late locked]")
+		if !g.IsLocked("locked") {
+			t.Error("T15-AC2 a sweep let somebody in who is locked out")
+		}
+		work.Stop()
+		time.Sleep(24 * time.Hour)
+		is("a day after the stop", "[late] [late locked]")
+	})
 }

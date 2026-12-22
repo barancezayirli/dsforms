@@ -182,3 +182,4 @@
 - 2026-12-22 14:14 T18 done: gates passed at 471ae56
 - 2026-12-22 14:35 F7 done: merged at 9558512, the gate passed 6 of 6 on the merge; its last small finding is in T15's last part
 - 2026-12-22 14:35 workflow.conf: stop.go and internal/underway count as sensitive, as the design says for what is split from main.go
+- 2026-12-22 15:59 T15 done: gates passed at 6082180

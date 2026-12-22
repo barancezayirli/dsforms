@@ -17,17 +17,10 @@ import (
 // fields, after two others have joined.
 func confirmed(t *testing.T, wl store.Waitlist, fields url.Values) postbox.Email {
 	t.Helper()
-	s, err := store.New(":memory:")
-	if err != nil {
-		t.Fatalf("store.New: %v", err)
-	}
-	t.Cleanup(func() { s.Close() })
-	wl.ID, wl.Redirect = "wl", "https://boxworks.example/joined"
-	if err := s.CreateWaitlist(wl); err != nil {
-		t.Fatal(err)
-	}
+	wl.Redirect = "https://boxworks.example/joined"
+	s, id := aList(t, wl)
 	for _, email := range []string{"first@example.com", "second@example.com"} {
-		if _, _, err := s.CreateEntry(store.WaitlistEntry{ID: email, WaitlistID: "wl", Email: email}); err != nil {
+		if _, _, err := s.CreateEntry(store.WaitlistEntry{ID: id + email, WaitlistID: id, Email: email}); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -42,7 +35,7 @@ func confirmed(t *testing.T, wl store.Waitlist, fields url.Values) postbox.Email
 	if fields.Get("email") == "" {
 		fields.Set("email", "hannah@example.com")
 	}
-	if w := postWaitlist(r, "wl", fields, "application/json"); w.Code != http.StatusOK {
+	if w := postWaitlist(r, id, fields, "application/json"); w.Code != http.StatusOK {
 		t.Fatalf("joining answered %d: %s", w.Code, w.Body)
 	}
 	box.Wait(t, 1)

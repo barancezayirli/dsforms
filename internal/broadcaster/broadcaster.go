@@ -66,10 +66,11 @@ type Worker struct {
 	signalOnce sync.Once
 	startOnce  sync.Once
 	// unwritten writes down the answer to the last email, when the data did not
-	// take it. There is never more than one: a round ends at the first that is
-	// not written, and none is sent before it is.
+	// take it, see keep. There is never more than one: a round ends at the first
+	// that is not written, and none is sent before it is.
 	unwritten func() error
-	sleepFn   func() // overridable in tests; nil → time.Sleep(Throttle) when Throttle > 0, else no-op
+	takeBack  func() bool // unwritten, from what a stop does
+	sleepFn   func()      // overridable in tests; nil → time.Sleep(Throttle) when Throttle > 0, else no-op
 }
 
 func (w *Worker) sleep() {
@@ -96,11 +97,17 @@ func (w *Worker) ensureSignal() {
 // broadcasts that have no pending deliveries left. Returns the number processed.
 // When what became of one cannot be written down it ends with that error.
 func (w *Worker) RunOnce() (int, error) {
-	if w.unwritten != nil {
-		if err := w.unwritten(); err != nil {
+	if answer := w.unwritten; answer != nil {
+		// A stop that has begun writes it, and this round has nothing to do.
+		if !w.takeBack() {
+			return 0, nil
+		}
+		// Let go of first: a try that breaks is the last one, and costs this
+		// answer alone. Settling then says that its email may have arrived.
+		w.unwritten = nil
+		if err := w.writeKept(answer); err != nil {
 			return 0, err
 		}
-		w.unwritten = nil
 	}
 	// Between two rounds no email is under way, and every answer that is known is
 	// written, so a row that says so has none to come.
@@ -207,16 +214,51 @@ func (w *Worker) sendOne(d store.Delivery, bcache map[string]store.Broadcast) (b
 	default:
 		answer = func() error { return w.Store.MarkDeliverySent(d.ID) }
 	}
+	if cut {
+		// Counted as given up once what became of it is written.
+		write := answer
+		answer = func() error {
+			err := write()
+			if err == nil {
+				w.Work.GiveUp("email")
+			}
+			return err
+		}
+	}
 	if err := answer(); err != nil {
-		w.unwritten = answer
+		w.keep(answer)
 		return true, err
 	}
 	if cut {
-		w.Work.GiveUp("email")
 		return false, nil
 	}
 	w.sleep()
 	return true, nil
+}
+
+// keep holds on to an answer that the data did not take. It is tried before the
+// next round, or once more at a stop, whichever comes first. A stop that can't
+// write it either counts the email as given up.
+func (w *Worker) keep(answer func() error) {
+	w.unwritten = answer
+	w.takeBack = w.Work.AtStop("email", func() {
+		if err := answer(); err != nil {
+			log.Printf("broadcaster: at the stop: %v", err)
+			w.Work.GiveUp("email")
+		}
+	})
+}
+
+// writeKept tries a kept answer again. Its email is under way while it does, so
+// that a stop which begins now waits for it.
+func (w *Worker) writeKept(answer func() error) error {
+	done := w.Work.Begin("email")
+	defer done()
+	err := answer()
+	if err != nil {
+		w.keep(answer)
+	}
+	return err
 }
 
 // runOnceSafely is RunOnce with any escaping panic turned into an error.

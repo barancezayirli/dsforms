@@ -9,6 +9,8 @@ import (
 	"testing"
 	"time"
 	"unicode"
+
+	"github.com/barancezayirli/formward/internal/ownprocess"
 )
 
 // The page of search (T9).
@@ -186,6 +188,9 @@ func joiners() (all []string) {
 
 func TestASearchCountsTheSameWordsWhateverJoinsThem(t *testing.T) { // GRD-AC22
 	t.Parallel()
+	if !ownprocess.Is(t) {
+		return
+	}
 	r, s := testRouter(t)
 	aForm(t, s, "f1", "Contact")
 	var there, gone []string

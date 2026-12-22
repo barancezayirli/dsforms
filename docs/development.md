@@ -18,7 +18,9 @@ changing anything; it is written for whoever does the work next.
 
 ```
 formward/
-├── main.go                    # Server wiring, no logic
+├── main.go                    # The start of the server, no logic
+├── routes.go, router.go       # The route table, and what stands before every route
+├── mcp.go, pages.go, stop.go  # /mcp, the embedded files, the stop
 ├── internal/
 │   ├── cli/                   # The user, token and backup commands
 │   ├── config/                # Environment loading, and where the data is
@@ -37,6 +39,7 @@ formward/
 │   ├── oldname/               # The search for the old name, and what keeps it
 │   ├── postbox/               # A mail server that keeps what it gets, for tests
 │   ├── dbfail/                # A database that refuses queries, for tests
+│   ├── ownprocess/            # A test as a process of its own
 │   └── handler/               # HTTP handlers
 ├── templates/                 # Go html/template
 ├── static/                    # One vanilla JS file, no framework

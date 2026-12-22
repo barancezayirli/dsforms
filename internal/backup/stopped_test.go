@@ -9,6 +9,7 @@ import (
 	"syscall"
 	"testing"
 
+	"github.com/barancezayirli/formward/internal/ownprocess"
 	"github.com/barancezayirli/formward/internal/store"
 )
 
@@ -18,6 +19,9 @@ import (
 // so that they are spread over the whole of it on any computer.
 func TestARestoreThatIsKilled(t *testing.T) {
 	t.Parallel()
+	if !ownprocess.Is(t) {
+		return
+	}
 	before, upload := made{word: old, messages: 50}, made{word: restored, messages: 250}
 	staged := []string{"upload.db", "upload.db-journal", "upload.db-wal", "upload.db-shm"} // a start removes them
 	dir := t.TempDir()
@@ -114,7 +118,7 @@ func TestARestoreThatIsKilled(t *testing.T) {
 // refusals come as late as there can be any. After each the old data is served and
 // takes writes. The limit holds for a whole process.
 func TestARestoreWithNoRoomForIt(t *testing.T) {
-	if !inItsOwnProcess(t) {
+	if !ownprocess.Is(t) {
 		return
 	}
 	before, upload := made{word: old, messages: 5}, made{word: restored, messages: 40}

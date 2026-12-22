@@ -1,14 +1,14 @@
 package backup
 
 import (
-	"bytes"
-	"log"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/barancezayirli/formward/internal/ownprocess"
 )
 
 // TestOldSnapshotsAreRemoved: a backup that was killed leaves its snapshot, which
@@ -119,18 +119,15 @@ func TestAnOldSnapshotThatCannotBeRemoved(t *testing.T) {
 	if err := os.Chtimes(folder, long, long); err != nil {
 		t.Fatal(err)
 	}
-	var said bytes.Buffer
-	before := log.Writer()
-	defer log.SetOutput(before)
-	log.SetOutput(&said)
-	path, err := Export(live.DB())
-	log.SetOutput(before)
+	var path string
+	var err error
+	said := ownprocess.Logged(func() { path, err = Export(live.DB()) })
 	if err != nil {
 		t.Fatalf("the backup was not made: %v", err)
 	}
 	defer Discard(path)
-	if !strings.Contains(said.String(), folder) || !strings.Contains(said.String(), "permission denied") {
-		t.Errorf("the log says %q, want %s and why", said.String(), folder)
+	if !strings.Contains(said, folder) || !strings.Contains(said, "permission denied") {
+		t.Errorf("the log says %q, want %s and why", said, folder)
 	}
 }
 
@@ -160,7 +157,7 @@ func TestSweepStagedUploadsRemovesOnlyAbandonedUploads(t *testing.T) {
 	dir := t.TempDir()
 
 	// Of the version before the new name and of this one (GRD-AC10).
-	stale := []string{"dsforms-import-123.db", "dsforms-import-abc.db", "formward-import-123.db", "formward-import-abc.db"}
+	stale := []string{"dsforms-import-123.db", "dsforms-import-4294967295.db", "formward-import-123.db", "formward-import-4294967295.db"}
 	keep := append(databaseFiles(),
 		"my-backup.db",                         // an operator's own file
 		"dsforms-backup-2026-12-21-030000.db",  // a backup made by command into the same folder
@@ -168,6 +165,15 @@ func TestSweepStagedUploadsRemovesOnlyAbandonedUploads(t *testing.T) {
 		"dsforms-import-notes.txt",             // right prefix, wrong kind
 		"formward-import-notes.txt",
 	)
+	// The program puts digits there and nothing else: any other name is a person's (T15-V5).
+	for _, starts := range []string{"dsforms-import-", "formward-import-"} {
+		for _, name := range []string{"march", "abc", "2026-12-21", "12a", "a12", "1.2", "1 (1)", "", "-1", "\u0661"} {
+			for _, ending := range []string{".db", ".db-wal", ".db-shm", ".db-journal"} {
+				keep = append(keep, starts+name+ending)
+			}
+		}
+		keep = append(keep, "my-"+starts+"1.db", starts+"1.db.gz", starts+"1xdb")
+	}
 	for _, n := range append(append([]string{}, stale...), keep...) {
 		if err := os.WriteFile(filepath.Join(dir, n), []byte("x"), 0o644); err != nil {
 			t.Fatalf("seeding %s: %v", n, err)

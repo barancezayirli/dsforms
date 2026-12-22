@@ -186,3 +186,87 @@ func mustParseExpr(t *testing.T, src string) ast.Expr {
 	}
 	return e
 }
+
+// brokenOff finds a loop over rows whose next statement doesn't ask why it ended. Next
+// is false after the last row and after a read that failed alike.
+var brokenOff = astcheck.Detector{
+	Name: "a list that may have broken off",
+	Match: func(f *ast.File) (found bool) {
+		eachRowLoop(f, func(asked bool) { found = found || !asked })
+		return found
+	},
+	Positive: map[string]string{
+		"nothing after it":       "package p\nfunc f() { for rows.Next() { } }",
+		"it is returned":         "package p\nfunc f() ([]int, error) { for rows.Next() { }; return out, nil }",
+		"another's":              "package p\nfunc f() error { for rows.Next() { }; return more.Err() }",
+		"asked in the loop only": "package p\nfunc f() { for rows.Next() { _ = rows.Err() }; done() }",
+		"in a branch":            "package p\nfunc f() { if a { for rows.Next() { } } }",
+	},
+	Negative: map[string]string{
+		"asked at once":  "package p\nfunc f() error { for rows.Next() { }; if err := rows.Err(); err != nil { return err }; return nil }",
+		"given back":     "package p\nfunc f() error { for rows.Next() { }; return rows.Err() }",
+		"another method": "package p\nfunc f() { for rows.More() { } }",
+	},
+}
+
+// eachRowLoop says of each "for x.Next()" whether the statement after it has x.Err().
+func eachRowLoop(f *ast.File, is func(asked bool)) {
+	call := func(n ast.Node, method string) (on string) {
+		if c, ok := n.(*ast.CallExpr); ok {
+			if sel, ok := c.Fun.(*ast.SelectorExpr); ok && sel.Sel.Name == method {
+				if x, ok := sel.X.(*ast.Ident); ok {
+					return x.Name
+				}
+			}
+		}
+		return ""
+	}
+	ast.Inspect(f, func(n ast.Node) bool {
+		var list []ast.Stmt
+		switch n := n.(type) {
+		case *ast.BlockStmt:
+			list = n.List
+		case *ast.CaseClause:
+			list = n.Body
+		}
+		for i, stmt := range list {
+			loop, ok := stmt.(*ast.ForStmt)
+			if !ok || loop.Cond == nil {
+				continue
+			}
+			rows := call(loop.Cond, "Next")
+			if rows == "" {
+				continue
+			}
+			asked := false
+			if i+1 < len(list) {
+				ast.Inspect(list[i+1], func(n ast.Node) bool {
+					asked = asked || call(n, "Err") == rows
+					return true
+				})
+			}
+			is(asked)
+		}
+		return true
+	})
+}
+
+// TestNoListIsShorterWithoutAWord: a read that fails after some rows ends the loop like
+// the last row does, so every loop is followed by the question which of the two it was.
+func TestNoListIsShorterWithoutAWord(t *testing.T) { // T15-AC2
+	t.Parallel()
+	brokenOff.Verify(t)
+	loops := 0
+	for _, dir := range astcheck.Folders(t, "../..") {
+		_, files := astcheck.Package(t, dir)
+		for path, file := range files {
+			eachRowLoop(file, func(bool) { loops++ })
+			if brokenOff.Match(file) {
+				t.Errorf("T15-AC2 %s has a loop over rows that rows.Err() doesn't follow: a list that broke off looks whole", path)
+			}
+		}
+	}
+	if loops < 20 {
+		t.Errorf("found %d loops over rows, so this looks past most of them", loops)
+	}
+}

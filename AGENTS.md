@@ -172,10 +172,11 @@ Dependencies point one way. Nothing below imports anything above it, and there
 are no cycles.
 
 ```
-main.go        config, store, handler construction, routes — no logic
-  │            also constructs mail, webhook, broadcaster and mcpserver, and
-  │            wires the first three into handler through the interfaces
-  │            handler declares
+main.go        config, store, start — no logic; routes.go builds the handlers
+  │            and the route table, router.go what stands before them
+  │            all, mcp.go /mcp, pages.go the embedded files. main.go also
+  │            constructs mail, webhook and broadcaster, and routes.go wires
+  │            them into handler through the interfaces handler declares
   └── handler  HTTP: request → store/domain calls → template
         ├── auth                        wraps store (sessions)
         ├── backup                      imports sqlfile alone
@@ -262,7 +263,7 @@ diagram claimed `mail` for two rounds because nobody did, and it claimed
 - **Interfaces are declared by the consumer**, never by the implementer.
   `handler` declares an interface for each service capability it consumes;
   `auth` declares `SessionStore`; `broadcaster` declares its own `Store` and
-  `Mailer`. Satisfaction is checked by the compiler where `main.go` wires the
+  `Mailer`. Satisfaction is checked by the compiler where `routes.go` wires the
   concrete type in, and pinned explicitly in the `var _` block at the top of
   `main.go` — a new consumer interface belongs there too. `broadcaster` pins its
   own with `var _ Store = (*store.Store)(nil)`.
@@ -552,7 +553,7 @@ restoring a held submission sends the email *and* the webhook.
 `{{define "content"}}`. A bare page (sign-in, thank-you, 404, 500, approving an
 app) is a document of its own between `{{template "bare-start" …}}` and
 `{{template "bare-end"}}`. A new page joins **two** lists: `handler.Pages`
-(`internal/handler/pages.go`, read by `main.go` and by the tests) and the test
+(`internal/handler/pages.go`, read by `pages.go` and by the tests) and the test
 data in `internal/handler` (`populatedPageData`, or `standalonePageData` for a
 bare page). `TestRealTemplatesCoverEveryPage` walks the directory and catches a
 page missing from the list; the execution test catches a missing fixture. A
@@ -670,7 +671,9 @@ on a console error or a file that does not load.
 ## 8. Project layout
 
 ```
-main.go                  wiring only
+main.go routes.go        wiring only: the start, the route table,
+router.go mcp.go         what stands before every route, /mcp,
+pages.go stop.go         the embedded files and the stop
 internal/
   config/                env → Config, and where the data file is
   cli/                   the user, token and backup commands
@@ -689,6 +692,7 @@ internal/
   dirstate/ postbox/     structural guards, the search for the old name, what a
   dbfail/                folder holds, a mail server that keeps what it gets,
                          and a database that refuses queries
+  ownprocess/            tooling, used by tests only: a test in a process of its own
   handler/               HTTP
 testdata/upgrade/        what 1.3.0 and 1.1.0 left behind, and the script that made it
 templates/               html/template, embedded

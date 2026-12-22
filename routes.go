@@ -1,0 +1,253 @@
+package main
+
+import (
+	"context"
+	"html/template"
+	"log"
+	"net/http"
+	"time"
+
+	"github.com/barancezayirli/formward/internal/auth"
+	"github.com/barancezayirli/formward/internal/broadcaster"
+	"github.com/barancezayirli/formward/internal/config"
+	"github.com/barancezayirli/formward/internal/handler"
+	"github.com/barancezayirli/formward/internal/mail"
+	"github.com/barancezayirli/formward/internal/ratelimit"
+	"github.com/barancezayirli/formward/internal/screen"
+	"github.com/barancezayirli/formward/internal/store"
+	"github.com/barancezayirli/formward/internal/underway"
+	"github.com/go-chi/chi/v5"
+)
+
+// The route table: the handlers and the address of each.
+
+// serverDeps is everything the route table needs, so that assembling it is a
+// function a test can call.
+//
+// main() used to build the handlers and register all fifty-odd routes inline,
+// which meant nothing could execute the real table: no test could catch a
+// handler bound to the wrong path, or — the one that matters — a route
+// registered outside the RequireAuth group, which is an authentication bypass
+// that no existing check would notice.
+type serverDeps struct {
+	store      *store.Store
+	cfg        config.Config
+	templates  map[string]*template.Template
+	mailer     handler.Notifier // nil when SMTP is unconfigured
+	sendMailer *mail.Mailer     // nil when SMTP is unconfigured
+	webhook    handler.WebhookSender
+	worker     handler.BroadcastNotifier
+	work       *underway.Work // nil in a test that stops nothing
+}
+
+// routes builds the handlers and the full route table.
+//
+// It starts the rate-limiter cleanup goroutines and the digest timer, which are
+// part of what a running server is; it does not listen. Everything before this
+// — migrations, the CLI, the background purges — stays in main().
+func routes(d serverDeps) *chi.Mux {
+	// One screener for the process: it carries the repeat-IP tally, which is the
+	// only state the hold/accept decision keeps.
+	screener := screen.New(10000)
+
+	submitHandler := &handler.SubmitHandler{
+		Store:            d.store,
+		Notifier:         d.mailer,
+		Webhook:          d.webhook,
+		BaseURL:          d.cfg.BaseURL,
+		Screener:         screener,
+		DefaultThreshold: d.cfg.SpamThreshold,
+		Work:             d.work,
+	}
+
+	limiter := ratelimit.NewLimiter(d.cfg.RateBurst, d.cfg.RatePerMinute, time.Now)
+	limiter.StartCleanup(d.work, 10*time.Minute, 30*time.Minute)
+
+	loginGuard := ratelimit.NewLoginGuard(5, 15*time.Minute, time.Now)
+	loginGuard.StartCleanup(d.work, 30*time.Minute, 30*time.Minute)
+
+	// Every admin handler shares the same secret, templates and shell state, so
+	// they share one Base rather than repeating the same field list in every
+	// handler, where the copies could drift apart.
+	//
+	// Base carries no store handle. It needs the nav badge counts and nothing
+	// else, and holding the whole store here would have handed every embedding
+	// handler a second, unrestricted route to the database beside the narrow one
+	// it declares.
+	base := handler.Base{
+		Nav:       d.store,
+		SecretKey: d.cfg.SecretKey,
+		BaseURL:   d.cfg.BaseURL,
+		DBPath:    d.cfg.DBPath,
+		Journal:   journalMode(d.store.DB()),
+		Version:   version,
+		AssetVer:  assetVersion(),
+		Templates: d.templates,
+	}
+
+	authHandler := &handler.AuthHandler{Base: base, Store: d.store, LoginGuard: loginGuard}
+	overviewHandler := &handler.OverviewHandler{
+		Base:          base,
+		Store:         d.store,
+		Limiter:       limiter,
+		RateBurst:     d.cfg.RateBurst,
+		RatePerMinute: d.cfg.RatePerMinute,
+	}
+	searchHandler := &handler.SearchHandler{Base: base, Store: d.store}
+	quarantineHandler := &handler.QuarantineHandler{
+		Base:             base,
+		Store:            d.store,
+		Notifier:         d.mailer,
+		Webhook:          d.webhook,
+		Work:             d.work,
+		RetentionDays:    int(quarantineRetention / (24 * time.Hour)),
+		DefaultThreshold: d.cfg.SpamThreshold,
+	}
+	adminHandler := &handler.AdminHandler{Base: base, Store: d.store, Webhook: d.webhook}
+	usersHandler := &handler.UsersHandler{Base: base, Store: d.store}
+	// Reachable whether or not MCP is switched on: an operator should be able to
+	// prepare a token before turning the endpoint on, and to revoke one after
+	// turning it off. The page says which it is.
+	tokensHandler := &handler.TokensHandler{
+		Base:         base,
+		Store:        d.store,
+		TTLDays:      d.cfg.MCPTokenTTLDays,
+		MCPEnabled:   d.cfg.MCPEnabled,
+		OAuthEnabled: d.cfg.MCPOAuth,
+	}
+	backupHandler := &handler.BackupHandler{Base: base, Store: d.store, Counts: d.store}
+
+	visitors := handler.VisitorPages{Templates: base.Templates, AssetVer: base.AssetVer}
+	submitHandler.Pages = visitors
+	waitlistSubmitHandler := &handler.WaitlistSubmitHandler{
+		Store:   d.store,
+		BaseURL: d.cfg.BaseURL,
+		Pages:   visitors,
+		Work:    d.work,
+	}
+	if d.sendMailer != nil {
+		waitlistSubmitHandler.Mailer = d.sendMailer
+	}
+
+	waitlistHandler := &handler.WaitlistHandler{Base: base, Store: d.store, Broadcaster: d.worker, Tries: broadcaster.Tries(d.cfg.BroadcastMaxAttempts), NoMail: d.sendMailer == nil}
+
+	// Daily quarantine digest. Opt-in via DIGEST_TO, and silently inert without
+	// SMTP — the only background timer this redesign adds.
+	if d.sendMailer != nil && d.cfg.DigestTo != "" {
+		digest := &handler.Digest{
+			Store:     d.store,
+			Mailer:    d.sendMailer,
+			To:        d.cfg.DigestTo,
+			BaseURL:   d.cfg.BaseURL,
+			Retention: int(quarantineRetention / (24 * time.Hour)),
+			Work:      d.work,
+		}
+		digest.Start(24 * time.Hour)
+		log.Printf("quarantine digest enabled (daily to %s)", d.cfg.DigestTo)
+	} else if d.cfg.DigestTo != "" {
+		// Otherwise an operator who sets DIGEST_TO waits days for a mail that
+		// was never going to arrive, with nothing in the log to explain it.
+		log.Printf("quarantine digest disabled: DIGEST_TO is set but SMTP is not configured")
+	}
+
+	r := newRouter(func(ctx context.Context) error {
+		if d.work.Stopped() {
+			return errStopping
+		}
+		// A real query, not Ping. Ping proves a connection object exists;
+		// SELECT 1 proves the pool can actually execute, which is the difference
+		// between "the handle is there" and "the handle works".
+		//
+		// Deliberately NOT PRAGMA quick_check, which was the obvious next step
+		// and is the wrong one. quick_check reads the whole database, so it costs
+		// more every probe as the data grows — and, more importantly, corruption
+		// is not something a restart fixes. Failing a liveness probe on it turns
+		// a damaged-but-serving instance into a crash loop, which is strictly
+		// worse than serving errors with the damage in the log.
+		var ok int
+		return d.store.DB().QueryRowContext(ctx, "SELECT 1").Scan(&ok)
+	}, d.templates)
+	// Every method but POST, which is named after it and so takes its place.
+	r.HandleFunc("/f/{formID}", visitors.NotAPost)
+	r.HandleFunc("/w/{waitlistID}", visitors.NotAPost)
+	r.With(limited(limiter, submitHandler.TooMany)).Post("/f/{formID}", submitHandler.Handle)
+	r.With(limited(limiter, waitlistSubmitHandler.TooMany)).Post("/w/{waitlistID}", waitlistSubmitHandler.Handle)
+
+	mountMCP(r, d, base)
+
+	// Embedded CSS, JS and the Inter woff2. Public and unauthenticated: the
+	// login page needs the stylesheet before anyone has a session.
+	r.Handle("/static/*", staticHandler())
+
+	r.Get("/", func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, "/admin", http.StatusFound)
+	})
+	r.Get("/admin/login", authHandler.LoginPage)
+	readable := handler.ReadableForm(d.templates, base.AssetVer, readsItsOwnBody)
+	r.With(readable).Post("/admin/login", authHandler.LoginSubmit)
+	r.Get("/success", adminHandler.Success)
+
+	// The header goes before the sign-in is looked at: signing out of a sign-in
+	// that has ended already leaves as little behind. Whoever signs out while the
+	// sign-in can't be checked is signed out in this browser all the same: Logout
+	// clears the cookie and says when the session may still be open.
+	leaving := auth.RequireAuth(d.store, http.HandlerFunc(authHandler.Logout))
+	r.With(emptiesBrowserCache, leaving, readable).Post("/admin/logout", authHandler.Logout)
+
+	r.Group(func(r chi.Router) {
+		r.Use(requireSignIn(d.store, base))
+		r.Use(readable)
+		r.Get("/admin", overviewHandler.Page)
+		r.Get("/admin/forms", adminHandler.Dashboard)
+		r.Get("/admin/forms/new", adminHandler.NewFormPage)
+		r.Post("/admin/forms/new", adminHandler.CreateForm)
+		r.Get("/admin/forms/{id}/edit", adminHandler.EditFormPage)
+		r.Post("/admin/forms/{id}/edit", adminHandler.EditForm)
+		r.Post("/admin/forms/{id}/delete", adminHandler.DeleteForm)
+		r.Get("/admin/forms/{id}", adminHandler.FormDetail)
+		r.Post("/admin/forms/{id}/read-all", adminHandler.MarkAllRead)
+		r.Post("/admin/forms/{id}/submissions/bulk-delete", adminHandler.BulkDeleteSubmissions)
+		r.Post("/admin/forms/{id}/test-webhook", adminHandler.TestWebhook)
+		r.Get("/admin/forms/{id}/export", adminHandler.ExportCSV)
+		r.Get("/admin/forms/{formID}/submissions/{subID}", adminHandler.SubmissionDetail)
+		r.Post("/admin/submissions/{id}/read", adminHandler.MarkRead)
+		r.Post("/admin/submissions/{id}/delete", adminHandler.DeleteSubmission)
+		r.Get("/admin/search", searchHandler.Page)
+		r.Get("/admin/quarantine", quarantineHandler.Page)
+		r.Post("/admin/quarantine/{id}/restore", quarantineHandler.Restore)
+		r.Post("/admin/quarantine/{id}/report", quarantineHandler.Report)
+		r.Post("/admin/quarantine/delete", quarantineHandler.Delete)
+		r.Post("/admin/quarantine/picked", quarantineHandler.Picked)
+		r.Post("/admin/quarantine/empty", quarantineHandler.Empty)
+		r.Get("/admin/rules", quarantineHandler.RulesPage)
+		r.Post("/admin/rules", quarantineHandler.AddRule)
+		r.Post("/admin/rules/{id}/delete", quarantineHandler.DeleteRule)
+		r.Get("/admin/waitlists", waitlistHandler.List)
+		r.Get("/admin/waitlists/new", waitlistHandler.NewPage)
+		r.Post("/admin/waitlists/new", waitlistHandler.Create)
+		r.Get("/admin/waitlists/{id}/edit", waitlistHandler.EditPage)
+		r.Post("/admin/waitlists/{id}/edit", waitlistHandler.Edit)
+		r.Post("/admin/waitlists/{id}/delete", waitlistHandler.Delete)
+		r.Get("/admin/waitlists/{id}", waitlistHandler.Detail)
+		r.Get("/admin/waitlists/{id}/export", waitlistHandler.ExportCSV)
+		r.Post("/admin/waitlists/{id}/entries/{entryID}/delete", waitlistHandler.DeleteEntry)
+		r.Get("/admin/waitlists/{id}/broadcast", waitlistHandler.BroadcastPage)
+		r.Post("/admin/waitlists/{id}/broadcast", waitlistHandler.CreateBroadcast)
+		r.Get("/admin/waitlists/{id}/broadcasts/{bid}", waitlistHandler.BroadcastDetail)
+		r.Get("/admin/users", usersHandler.ListUsers)
+		r.Get("/admin/users/new", usersHandler.NewUserPage)
+		r.Post("/admin/users/new", usersHandler.CreateUser)
+		r.Post("/admin/users/{id}/delete", usersHandler.DeleteUser)
+		r.Get("/admin/tokens", tokensHandler.Page)
+		r.Get("/admin/tokens/new", tokensHandler.NewPage)
+		r.Post("/admin/tokens", tokensHandler.Create)
+		r.Post("/admin/tokens/{id}/delete", tokensHandler.Delete)
+		r.Post("/admin/tokens/grants/{id}/delete", tokensHandler.RevokeGrant)
+		r.Get("/admin/account", usersHandler.AccountPage)
+		r.Post("/admin/account/password", usersHandler.UpdatePassword)
+		r.Get("/admin/backups", backupHandler.Page)
+		r.Get("/admin/backups/export", backupHandler.Export)
+		r.With(noHurry).Post("/admin/backups/import", backupHandler.Import)
+	})
+	return r
+}

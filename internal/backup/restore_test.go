@@ -2,6 +2,7 @@ package backup
 
 import (
 	"context"
+	"crypto/sha256"
 	"database/sql"
 	"encoding/binary"
 	"errors"
@@ -16,10 +17,11 @@ import (
 	"testing"
 	"time"
 
+	_ "modernc.org/sqlite"
+
 	"github.com/barancezayirli/formward/internal/dirstate"
 	"github.com/barancezayirli/formward/internal/sqlfile"
 	"github.com/barancezayirli/formward/internal/store"
-	_ "modernc.org/sqlite"
 )
 
 // F6: what a restore promises, seen from outside: a store, its file, and other
@@ -43,17 +45,38 @@ const utf16 = "PRAGMA encoding = 'UTF-16'; CREATE TABLE t (a); DROP TABLE t"
 // one waits for the disk many times.
 func (m made) at(t *testing.T, path string) {
 	t.Helper()
-	first, _ := copies.LoadOrStore(m, sync.OnceValues(m.content))
-	content, err := first.(func() ([]byte, error))()
-	if err == nil {
-		err = os.WriteFile(path, content, 0o600)
-	}
-	if err != nil {
+	if err := os.WriteFile(path, m.once(t), 0o600); err != nil {
 		t.Fatal(err)
 	}
 }
 
+// madeFolder names the folder with those that were made. A test that has a process of
+// its own finds there what was made before it was started.
+const madeFolder = "BACKUP_TEST_MADE"
+
 var copies sync.Map // made → its content
+
+// once is the content of m, which is made the first time that somebody asks.
+func (m made) once(t *testing.T) []byte {
+	t.Helper()
+	first, _ := copies.LoadOrStore(m, sync.OnceValues(func() ([]byte, error) {
+		file := filepath.Join(os.Getenv(madeFolder), fmt.Sprintf("made-%x", sha256.Sum256([]byte(fmt.Sprint(m)))))
+		content, err := os.ReadFile(file)
+		if !errors.Is(err, fs.ErrNotExist) {
+			return content, err
+		}
+		if content, err = m.content(); err != nil {
+			return nil, err
+		}
+		unfinished := fmt.Sprint(file, "-", os.Getpid()) // another process may read it
+		return content, errors.Join(os.WriteFile(unfinished, content, 0o600), os.Rename(unfinished, file))
+	}))
+	content, err := first.(func() ([]byte, error))()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return content
+}
 
 func (m made) content() ([]byte, error) {
 	dir, err := os.MkdirTemp("", "made-")

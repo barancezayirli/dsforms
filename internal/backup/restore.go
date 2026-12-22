@@ -50,7 +50,7 @@ func ready(s Store, uploadedPath string) error {
 	// The copy goes page by page, so both have pages of the same size.
 	var pageSize int
 	if err := s.DB().QueryRow("PRAGMA page_size").Scan(&pageSize); err != nil {
-		return fmt.Errorf("the pages of the current database: %w", err)
+		return fmt.Errorf("%w: the pages of the current database: %w", ErrNotAttempted, err)
 	}
 	err := rewrite(uploadedPath, func(db *sql.DB) error { return onlyData(db, pageSize) })
 	if err != nil {

@@ -9,8 +9,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/barancezayirli/formward/internal/store"
 	"github.com/go-chi/chi/v5"
+
+	"github.com/barancezayirli/formward/internal/store"
 )
 
 // oneOfEachToken makes one token of each kind; only the first is good.
@@ -80,8 +81,8 @@ func TestATokenThatCantBeReadIsNotCalledInvalid(t *testing.T) { // T15-AC2, C4
 				}
 			}
 			for kind, token := range all {
-				q.during(func(int) bool { return true }, func() { check(kind+", nothing can be read", heard(r, token, "192.0.2.1")) })
-				q.during(func(n int) bool { return n == 1 }, func() { check(kind+", the first query fails", heard(r, token, "192.0.2.1")) })
+				q.During(func(int) bool { return true }, func() { check(kind+", nothing can be read", heard(r, token, "192.0.2.1")) })
+				q.During(func(n int) bool { return n == 1 }, func() { check(kind+", the first query fails", heard(r, token, "192.0.2.1")) })
 			}
 			exec("ALTER TABLE api_tokens RENAME TO zz_tokens")
 			for kind, token := range all {
