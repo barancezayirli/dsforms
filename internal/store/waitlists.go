@@ -164,7 +164,7 @@ func (s *Store) CreateEntry(e WaitlistEntry) (position int, alreadyJoined bool, 
 	}
 	alreadyJoined = n == 0
 
-	position, _, err = entryPosition(tx, e.WaitlistID, e.Email)
+	position, err = entryPosition(tx, e.WaitlistID, e.Email)
 	if err != nil {
 		return 0, alreadyJoined, fmt.Errorf("create entry: %w", err)
 	}
@@ -174,23 +174,18 @@ func (s *Store) CreateEntry(e WaitlistEntry) (position int, alreadyJoined bool, 
 	return position, alreadyJoined, nil
 }
 
-// PlaceOf returns the signup rank of an email on a waitlist and whether it is on
-// it. Of one that is not, it is the rank it would get now. Nothing is stored.
-func (s *Store) PlaceOf(waitlistID, email string) (position int, joined bool, err error) {
-	return entryPosition(s.conn(), waitlistID, email)
-}
-
-// entryPosition is PlaceOf as q sees the list, for a transaction too.
-func entryPosition(q execQuerier, waitlistID, email string) (pos int, joined bool, err error) {
-	err = q.QueryRow(`
-		SELECT COUNT(e.rowid) + (mine.at IS NULL), mine.at IS NOT NULL
-		FROM (SELECT (SELECT rowid FROM waitlist_entries WHERE waitlist_id = ? AND email = ?) AS at) AS mine
-		LEFT JOIN waitlist_entries e ON e.waitlist_id = ? AND (mine.at IS NULL OR e.rowid <= mine.at)
-	`, waitlistID, email, waitlistID).Scan(&pos, &joined)
+// entryPosition returns the signup rank (1-based) of an email within a waitlist.
+func entryPosition(tx *sql.Tx, waitlistID, email string) (int, error) {
+	var pos int
+	err := tx.QueryRow(`
+		SELECT COUNT(*) FROM waitlist_entries
+		WHERE waitlist_id = ?
+		  AND rowid <= (SELECT rowid FROM waitlist_entries WHERE waitlist_id = ? AND email = ?)
+	`, waitlistID, waitlistID, email).Scan(&pos)
 	if err != nil {
-		return 0, false, fmt.Errorf("entry position: %w", err)
+		return 0, fmt.Errorf("entry position: %w", err)
 	}
-	return pos, joined, nil
+	return pos, nil
 }
 
 // CountEntries returns the number of entries on a waitlist.

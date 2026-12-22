@@ -10,7 +10,8 @@ Passes: `go test ./...`, `make e2e` (422). The gate: see the report.
 
 ## Decisions
 - A visitor's page is written by `writeVisitorPage` (submit_refused.go), the one place that lets a page stand in a frame.
-- `trapped` (submit.go) is the one look at the hidden field, after every check; `/w/` then asks `store.PlaceOf`.
+- `trapped` (submit.go) is the one look at the hidden field, after every check; `/w/` then answers as a new sign-up
+  (`CountEntries`+1) and never looks the address up.
 - `NotAPost` answers every method but POST. A method chi does not know gets its own 405 without `Allow`, as before.
 - No picture of error.pages.2 exists and no design gives the words: all the copy is (default).
 - A waitlist post with no fields at all gets "Nothing could be read", not "fill in your email address";

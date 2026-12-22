@@ -30,7 +30,7 @@ type ConfirmationMailer interface {
 type WaitlistSubmitStore interface {
 	CreateEntry(e store.WaitlistEntry) (position int, alreadyJoined bool, err error)
 	GetWaitlist(id string) (store.Waitlist, error)
-	PlaceOf(waitlistID, email string) (position int, joined bool, err error)
+	CountEntries(waitlistID string) (int, error)
 }
 
 // WaitlistSubmitHandler handles public waitlist signups via POST /w/{waitlistID}.
@@ -94,15 +94,16 @@ func (h *WaitlistSubmitHandler) Handle(w http.ResponseWriter, r *http.Request) {
 	}
 	email = addr.Address
 
-	// Somebody caught is told what a new sign-up, or one of the list, would be.
+	// Somebody caught is told what a new sign-up would be. The address is never
+	// looked up, or this would say who is on the list, and leave no trace.
 	if trapped(r, "waitlist submit: dropped sign-up for "+waitlistID) {
-		position, joined, err := h.Store.PlaceOf(waitlistID, email)
+		count, err := h.Store.CountEntries(waitlistID)
 		if err != nil {
-			log.Printf("waitlist submit: place on %s: %v", waitlistID, err)
+			log.Printf("waitlist submit: count %s: %v", waitlistID, err)
 			h.Pages.failed(w, r, aSignup, err)
 			return
 		}
-		respondJoined(w, r, redirectURL, position, joined)
+		respondJoined(w, r, redirectURL, count+1, false)
 		return
 	}
 
