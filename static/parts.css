@@ -141,14 +141,14 @@
 .list-under { display: block; font-size: 13px; color: var(--quiet); overflow-wrap: anywhere; }
 
 /* A choice with what it means under it, and the choices under one of them. */
-.field-picks { margin-bottom: 16px; }
+.field-picks { margin: 12px 0 16px; }
 .field-picks > span:first-child { display: block; margin-bottom: 6px; font-size: 14px; font-weight: 550; }
 .field-pick { display: flex; gap: 11px; align-items: flex-start; padding: 8px 0; min-height: 44px; font-size: 14.5px; cursor: pointer; }
 .field-pick input { width: 18px; height: 18px; margin: 2px 0 0; flex: none; accent-color: var(--blue); }
 .field-pick > span { min-width: 0; overflow-wrap: anywhere; }
 .field-pick strong { font-weight: 550; }
 .field-pick small { display: block; font-size: 13px; color: var(--quiet); line-height: 1.45; }
-.field-pick small .i { vertical-align: -2px; margin-right: 4px; }
+.field-pick small .i { display: inline-block; vertical-align: -2px; margin-right: 4px; }
 .field-picks-under { margin-left: 29px; }
 
 /* — tag: plain, blue — */
