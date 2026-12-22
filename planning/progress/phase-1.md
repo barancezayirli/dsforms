@@ -111,3 +111,5 @@
 - 2026-12-22 03:20 T10 tests for the findings at 35028cd (local); two more points decided, tests asked, then the fixes
 - 2026-12-22 03:22 F3 built (768616a): 3,000 of 3,000 stored in a rush. Two small ways to lose a write in a restore are said to be left; not accepted, the strict review looks for a way to close them. T11: tests for the findings started
 - 2026-12-22 03:26 T10 tests complete at 7d8545b (local); fixes started
+- 2026-12-22 03:45 F3 reviewed: 2 Critical, 2 Important, 3 Suggestions. The earlier 3,000 of 3,000 was partly luck: a queue makes it sure. One design closes both gaps of a restore. Tests next when a place is free
+- 2026-12-22 03:45 For T14: a visitor whose message can't be stored sees a page, not "internal error". To look at after F3: what is still to be sent when the program is stopped (notifications)
