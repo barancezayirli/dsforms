@@ -1,0 +1,59 @@
+package main
+
+import (
+	"net/url"
+	"regexp"
+	"strings"
+	"testing"
+)
+
+func TestWhatWasDoneInTheSettingsIsSaidOnceAndHasTheFocus(t *testing.T) { // GRD-AC27, GRD-AC28, GRD-AC42, decided for T13: C6
+	t.Parallel()
+	const good = "a new long password"
+	r, s := oauthRouter(t, site, true)
+	v := admin(t, r)
+	settingsPages(t, v, s)
+	idOf := func(query string) string {
+		var path string
+		if err := s.DB().QueryRow(query).Scan(&path); err != nil {
+			t.Fatal(err)
+		}
+		return path
+	}
+	for _, did := range []struct {
+		what, path string
+		sent       url.Values
+		says       string
+	}{
+		{"a waitlist made", "/admin/waitlists/new", url.Values{"name": {"Spring"}}, `(?i)\b(?:made|created|added)\b`},
+		{"a waitlist's settings saved", "/admin/waitlists/w1/edit", typedList(), `^Saved\.$`},
+		{"a person removed", "/admin/waitlists/w1/entries/w1-2/delete", nil, `(?i)\b(?:removed|taken off)\b`},
+		{"a waitlist deleted", "/admin/waitlists/w0/delete", nil, `(?i)\bdeleted\b`},
+		{"a user added", "/admin/users/new", url.Values{"username": {"mina"}, "password": {good}, "confirm_password": {good}}, `(?i)\badded\b`},
+		{"a user removed", idOf("SELECT '/admin/users/' || id || '/delete' FROM users WHERE username = 'omar'"), nil, `(?i)\b(?:removed|deleted)\b`},
+		{"a token made", addToken, url.Values{"name": {"Script"}, "scopes": {"read"}, "reach": {"all"}}, `^Token made\. Copy it now, it is shown only once\.$`},
+		{"a token revoked", idOf("SELECT '/admin/tokens/' || id || '/delete' FROM api_tokens WHERE name = 'Morning summary'"), nil, `(?i)\brevoked\b`},
+		{"an app disconnected", idOf("SELECT '/admin/tokens/grants/' || id || '/delete' FROM oauth_grants"), nil, `(?i)\bdisconnected\b`},
+		{"the password changed", "/admin/account/password", url.Values{"current_password": {"admin"}, "new_password": {good}, "confirm_password": {good}}, `(?i)\b(?:updated|changed)\b`},
+	} {
+		a := must(t, said(t, v, v.post(did.path, did.sent)), 200)
+		if says := notices(a); !regexp.MustCompile(did.says).MatchString(says) || strings.Contains(a.body, "notice-error") {
+			t.Errorf("%s: %s says %q, want %s", did.what, a.path, says, did.says)
+		}
+		var focus []string
+		for _, el := range a.elements {
+			if el.has("autofocus") {
+				focus = append(focus, el.name+"."+el.attr("class"))
+			}
+		}
+		if len(focus) != 1 || !strings.Contains(focus[0], "notice") {
+			t.Errorf("%s: on %s the focus is on %q, want the notice alone", did.what, a.path, focus)
+		}
+		if did.path == addToken {
+			continue // opened again its page says something else: new_token_test.go
+		}
+		if says := notices(must(t, v.get(a.path), 200)); says != "" {
+			t.Errorf("%s: opened again, %s says %q", did.what, a.path, says)
+		}
+	}
+}

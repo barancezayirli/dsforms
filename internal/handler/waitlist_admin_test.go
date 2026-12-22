@@ -499,7 +499,13 @@ func TestBroadcastCreateEnqueuesAndNotifies(t *testing.T) {
 	_, _, _ = s.CreateEntry(store.WaitlistEntry{ID: "e1", WaitlistID: "wl", Email: "a@x.com", RawData: `{}`})
 	_, _, _ = s.CreateEntry(store.WaitlistEntry{ID: "e2", WaitlistID: "wl", Email: "b@x.com", RawData: `{}`})
 
+	// With the number of people that the page showed, as a browser sends it.
 	form := url.Values{"subject": {"We launched"}, "body": {"Come back"}}
+	given := httptest.NewRecorder()
+	h.BroadcastPage(given, withURLParam(withUser(httptest.NewRequest("GET", "/admin/waitlists/wl/broadcast", nil)), "id", "wl"))
+	for _, m := range hiddenField.FindAllStringSubmatch(given.Body.String(), -1) {
+		form.Set(m[1], m[2])
+	}
 	req := withUser(httptest.NewRequest("POST", "/admin/waitlists/wl/broadcast", strings.NewReader(form.Encode())))
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	req = withURLParam(req, "id", "wl")

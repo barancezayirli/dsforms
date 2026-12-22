@@ -30,18 +30,24 @@ func loaded(page string, tag *regexp.Regexp) (files, versions []string) {
 }
 
 // stylesheets are the files of the stylesheet, in the order that the pages load
-// them: base.html is where that is written.
-func stylesheets(t *testing.T) []string {
+// them. That is written in one place (TestNoPieceOfAPageIsWrittenTwice).
+func stylesheets(t *testing.T) (files []string) {
 	t.Helper()
-	base, err := templateFS.ReadFile("templates/base.html")
+	templates, err := fs.Glob(templateFS, "templates/*.html")
 	if err != nil {
 		t.Fatal(err)
 	}
-	files, _ := loaded(string(base), loadsSheet)
-	if len(files) == 0 {
-		t.Fatal("base.html loads no stylesheet")
+	for _, name := range templates {
+		text, err := templateFS.ReadFile(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if files, _ = loaded(string(text), loadsSheet); len(files) > 0 {
+			return files
+		}
 	}
-	return files
+	t.Fatal("no template loads a stylesheet")
+	return nil
 }
 
 // allCSS is the whole stylesheet, with a line before each file that names it.
@@ -97,5 +103,44 @@ func TestEveryPageLoadsTheWholeLookInOneVersion(t *testing.T) { // GRD-R10, deci
 		for _, file := range append(files, loads...) {
 			must(t, stranger.get("/"+file+"?v="+version), 200)
 		}
+	}
+}
+
+func TestNoPieceOfAPageIsWrittenTwice(t *testing.T) { // decided for T13: a part is one, or the two grow apart
+	t.Parallel()
+	const tooMany = 10 // lines in a row
+	names, err := fs.Glob(templateFS, "templates/*.html")
+	if err != nil {
+		t.Fatal(err)
+	}
+	stands, loads := map[string]string{}, []string{}
+	for _, name := range names {
+		text, err := templateFS.ReadFile(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if files, _ := loaded(string(text), loadsSheet); len(files) > 0 {
+			loads = append(loads, name)
+		}
+		var lines []string
+		for line := range strings.Lines(string(text)) {
+			if line = strings.TrimSpace(line); line != "" {
+				lines = append(lines, line)
+			}
+		}
+		for i := range max(len(lines)-tooMany+1, 0) {
+			piece := strings.Join(lines[i:i+tooMany], "\n")
+			if first, twice := stands[piece]; twice {
+				t.Errorf("%s has %d lines in a row that %s has too, from %s", name, tooMany, first, lines[i])
+				break
+			}
+			stands[piece] = name
+		}
+	}
+	if len(loads) != 1 {
+		t.Errorf("the stylesheets are written in %v, want one place for all pages", loads)
+	}
+	if len(stands) < 200 {
+		t.Errorf("%d pieces looked at: this test looks past them", len(stands))
 	}
 }

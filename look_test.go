@@ -27,7 +27,7 @@ var notMoved = map[string]string{}
 // name. A task that adds one changes this list and says so.
 var templateParts = []string{
 	"page-head", "notice", "empty", "field", "person", "number", "code", "pager", "question", "bare-start", "bare-end",
-	"message-fields", "reasons", "field-tick",
+	"message-fields", "reasons", "field-tick", "styles",
 }
 
 // classParts are the ones that hold other content, and the layout: one class each.
@@ -161,7 +161,7 @@ func (l look) problems() []string {
 					}
 				}
 			}
-			if file == "parts.html" && !hasOwnClass && !strings.HasPrefix(name, "bare-") && slices.Contains(templateParts, name) {
+			if file == "parts.html" && !hasOwnClass && !strings.HasPrefix(name, "bare-") && name != "styles" && slices.Contains(templateParts, name) {
 				note("the part %q has no class %q, so one written by hand would not be seen", name, name)
 			}
 		}
@@ -883,9 +883,9 @@ func TestThePartsAreTheOnesOfTheDesign(t *testing.T) {
 	}
 
 	// A piece that several files use is a part, so it is in parts.html. These
-	// are none: the frame, the pictures, one question two pages ask, and the
-	// words of one notice.
-	shared := []string{"base", "content", "header-actions", "icons", "access-fields", "degraded-notice"}
+	// are none: the frame, the pictures, one question two pages ask, the fields of
+	// a waitlist, and the words of one notice.
+	shared := []string{"base", "content", "header-actions", "icons", "access-fields", "waitlist-fields", "degraded-notice"}
 	for name, files := range callers {
 		if slices.Contains(shared, name) || slices.Contains(definedIn[name], "parts.html") {
 			continue

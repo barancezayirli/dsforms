@@ -145,7 +145,7 @@ func TestPeopleOfTheSameSecondStandInTheOrderTheyJoined(t *testing.T) { // GRD-A
 				seen = append(seen, fmt.Sprintf("%d %s", one.Position, one.Email))
 			}
 		}
-		if want := []string{"4 a@example.com", "3 x@example.com", "2 c@example.com", "1 m@example.com"}; !slices.Equal(seen, want) {
+		if want := []string{"1 m@example.com", "2 c@example.com", "3 x@example.com", "4 a@example.com"}; !slices.Equal(seen, want) {
 			t.Errorf("in pages of %d they are %v, want %v", size, seen, want)
 		}
 	}

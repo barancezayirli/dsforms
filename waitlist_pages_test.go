@@ -31,7 +31,7 @@ func aWaitlist(t *testing.T, s *store.Store, id, name string, n int) {
 
 var personLink = regexp.MustCompile(`/entries/([^/"]+)/delete`)
 
-// peopleOn are the people a page lists, from top to bottom: "#45 p45@example.com".
+// peopleOn are the people a page lists, from top to bottom: "#1 p1@example.com".
 func peopleOn(a answer) []string {
 	order, rows := listRows(a, personLink)
 	out := []string{}
@@ -46,10 +46,10 @@ var (
 	personOf = regexp.MustCompile(`\S+@\S+`)
 )
 
-// fromTo is what a page should list: the people from one position down to another.
+// fromTo is what a page should list: the people from one position up to another.
 func fromTo(first, last int) []string {
 	out := []string{}
-	for n := first; n >= last; n-- {
+	for n := first; n <= last; n++ {
 		out = append(out, fmt.Sprintf("#%d p%d@example.com", n, n))
 	}
 	return out
@@ -59,7 +59,11 @@ func TestTheWaitlistsShowTheirPeopleAndWhereToGo(t *testing.T) { // GRD-AC27, wa
 	t.Parallel()
 	r, s := testRouter(t)
 	v := admin(t, r)
-	none := mainOf(must(t, v.get("/admin/waitlists"), 200))
+	page := must(t, v.get("/admin/waitlists"), 200)
+	if to := hrefs(page, "New waitlist"); len(to) != 0 { // decided for T13: C13
+		t.Error("GRD-AC27 without a waitlist two buttons lead to a new one")
+	}
+	none := mainOf(page)
 	for _, says := range []string{"No waitlists yet", "Each person gets a position, and you can write to all of them."} {
 		if !strings.Contains(none.words, says) {
 			t.Errorf("GRD-AC27 without a waitlist the page does not say %q: %q", says, none.words)
@@ -254,14 +258,14 @@ func TestAPageOfPeopleIsAlwaysOneThatIsThere(t *testing.T) { // GRD-AC27, waitli
 		people []string
 		says   string
 	}{
-		"":                              {fromTo(45, 21), "1–25 of 45 · Page 1 of 2"},
-		"?page=1":                       {fromTo(45, 21), "1–25 of 45 · Page 1 of 2"},
-		"?page=2":                       {fromTo(20, 1), "26–45 of 45 · Page 2 of 2"},
-		"?page=3":                       {fromTo(20, 1), "26–45 of 45 · Page 2 of 2"},
-		"?page=9":                       {fromTo(20, 1), "26–45 of 45 · Page 2 of 2"},
+		"":                              {fromTo(1, 25), "1–25 of 45 · Page 1 of 2"},
+		"?page=1":                       {fromTo(1, 25), "1–25 of 45 · Page 1 of 2"},
+		"?page=2":                       {fromTo(26, 45), "26–45 of 45 · Page 2 of 2"},
+		"?page=3":                       {fromTo(26, 45), "26–45 of 45 · Page 2 of 2"},
+		"?page=9":                       {fromTo(26, 45), "26–45 of 45 · Page 2 of 2"},
 		"?page=99999999999999999999999": {nil, ""}, // any page that is there
-		"?page=-1":                      {fromTo(45, 21), "1–25 of 45 · Page 1 of 2"},
-		"?page=%3Cb%3E":                 {fromTo(45, 21), "1–25 of 45 · Page 1 of 2"},
+		"?page=-1":                      {fromTo(1, 25), "1–25 of 45 · Page 1 of 2"},
+		"?page=%3Cb%3E":                 {fromTo(1, 25), "1–25 of 45 · Page 1 of 2"},
 	} {
 		a := must(t, v.get("/admin/waitlists/w1"+query), 200)
 		got := peopleOn(a)
@@ -287,6 +291,9 @@ func TestWithoutPeopleAWaitlistLeadsToItsCode(t *testing.T) { // GRD-AC27, waitl
 		if !strings.Contains(a.words, "Nobody yet Put the form on your site, and people show here from number 1.") || !slices.Contains(hrefs(mainOf(a), "Get the form"), "/admin/waitlists/w1/edit") {
 			t.Errorf("GRD-AC27 %s does not lead to the code: %q", path, mainOf(a).words)
 		}
+		if strings.Contains(mainOf(a).body, "number-value") || strings.Contains(a.words, "Signups 0") { // decided for T13: C13
+			t.Errorf("GRD-AC27 %s has a card for the number of nobody: %q", path, mainOf(a).words)
+		}
 	}
 }
 
@@ -298,21 +305,21 @@ func TestWhoeverStandsAfterARemovedPersonMovesUp(t *testing.T) { // GRD-AC27
 	v := admin(t, r)
 	page := must(t, v.get("/admin/waitlists/w1?page=2"), 200)
 	_, rows := listRows(page, personLink)
-	row, there := rows["w1-2"]
+	row, there := rows["w1-27"]
 	if !there {
-		t.Fatalf("GRD-AC27 the second page lists %v, want the second person on it", peopleOn(page))
+		t.Fatalf("GRD-AC27 the second page lists %v, want the 27th person on it", peopleOn(page))
 	}
 	name := buttonsOf(row)
-	if len(name) != 1 || !strings.HasPrefix(name[0], "Remove") || !strings.Contains(name[0], "p2@example.com") {
+	if len(name) != 1 || !strings.HasPrefix(name[0], "Remove") || !strings.Contains(name[0], "p27@example.com") {
 		t.Errorf("GRD-AC27 the button of a row is called %q, want who it removes", name)
 	}
-	_, asks := questionBefore(page, removes(page, "w1-2"))
-	if !strings.Contains(asks, "p2@example.com") || !regexp.MustCompile(`moves? up`).MatchString(asks) {
+	_, asks := questionBefore(page, removes(page, "w1-27"))
+	if !strings.Contains(asks, "p27@example.com") || !regexp.MustCompile(`moves? up`).MatchString(asks) {
 		t.Errorf("GRD-AC27 before a person is removed it is asked %q, want who, and that those after them move up", asks)
 	}
 
-	after := must(t, said(t, v, v.post(removes(page, "w1-2"), nil)), 200)
-	want := []string{"#4 p5@example.com", "#3 p4@example.com", "#2 p3@example.com", "#1 p1@example.com"}
+	after := must(t, said(t, v, v.post(removes(page, "w1-27"), nil)), 200)
+	want := []string{"#26 p26@example.com", "#27 p28@example.com", "#28 p29@example.com", "#29 p30@example.com"}
 	if got := peopleOn(after); !slices.Equal(got, want) {
 		t.Errorf("GRD-AC27 after it the page lists %v, want the same page, %v", got, want)
 	}
@@ -321,7 +328,7 @@ func TestWhoeverStandsAfterARemovedPersonMovesUp(t *testing.T) { // GRD-AC27
 	}
 
 	// The same person again, one who never was, and one of another waitlist.
-	for _, id := range []string{"w1-2", "never-was", "w2-1"} {
+	for _, id := range []string{"w1-27", "never-was", "w2-1"} {
 		inTheLook(t, "GRD-AC27 removing "+id, v.post("/admin/waitlists/w1/entries/"+id+"/delete", nil), 404, "Page not found")
 	}
 	if n, err := s.CountEntries("w2"); err != nil || n != 3 {
@@ -330,7 +337,7 @@ func TestWhoeverStandsAfterARemovedPersonMovesUp(t *testing.T) { // GRD-AC27
 	// The last on a page: the one before it is shown.
 	aWaitlist(t, s, "w3", "Third", 26)
 	last := must(t, v.get("/admin/waitlists/w3?page=2"), 200)
-	if got := peopleOn(must(t, said(t, v, v.post(removes(last, "w3-1"), nil)), 200)); len(got) != 25 {
+	if got := peopleOn(must(t, said(t, v, v.post(removes(last, "w3-26"), nil)), 200)); len(got) != 25 {
 		t.Errorf("GRD-AC27 the only one of a page was removed, and then %d people are listed, want 25", len(got))
 	}
 }

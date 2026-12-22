@@ -24,10 +24,16 @@ func theLetter() url.Values {
 	return url.Values{"subject": {`We "open" <b>Monday</b> & later`}, "body": {"Hi {{name}},\n\n</textarea><i>you</i> are {{position}}."}}
 }
 
+// sendsLetter writes a letter on the page to write, as it was given, and sends it.
+func sendsLetter(t *testing.T, v *visitor, page answer, letter url.Values) answer {
+	t.Helper()
+	return v.post(page.path, merged(filled(t, must(t, page, 200), page.path), letter))
+}
+
 func TestAMessageGoesToAsManyAsThePageAndTheQuestionSay(t *testing.T) { // GRD-AC27, waitlist.write
 	t.Parallel()
 	for people, who := range map[int]string{54: "54 people", 1: "1 person"} {
-		r, s := testRouter(t)
+		r, s, _, _ := mailRouter(t)
 		aWaitlist(t, s, "w1", "Workshop places", people)
 		aWaitlist(t, s, "w2", "Other", 3)
 		v := admin(t, r)
@@ -41,7 +47,7 @@ func TestAMessageGoesToAsManyAsThePageAndTheQuestionSay(t *testing.T) { // GRD-A
 		}
 		focusOn(t, "GRD-AC27 the page to write", page, "subject")
 
-		a := must(t, v.post(writeTo, theLetter()), 302)
+		a := must(t, sendsLetter(t, v, page, theLetter()), 302)
 		var got int
 		var other bool
 		if err := s.DB().QueryRow("SELECT count(DISTINCT d.email), count(d.id) <> count(DISTINCT d.email) OR max(b.waitlist_id) <> 'w1' FROM deliveries d JOIN broadcasts b ON b.id = d.broadcast_id").Scan(&got, &other); err != nil {
@@ -76,7 +82,8 @@ func TestAMessageThatCantBeSentKeepsWhatWasTyped(t *testing.T) { // GRD-AC27, wa
 		r, s := testRouter(t)
 		aWaitlist(t, s, "w1", "Launch", tt.people)
 		sent := url.Values{"subject": {tt.subject}, "body": {tt.text}}
-		a := admin(t, r).post(writeTo, sent)
+		v := admin(t, r)
+		a := sendsLetter(t, v, v.get(writeTo), sent)
 		where := fmt.Sprintf("GRD-AC27 %q to %d people", sent, tt.people)
 		if a.to != "" || a.status != 200 {
 			t.Errorf("%s: it answers %d, to %q", where, a.status, a.to)
@@ -117,7 +124,7 @@ func sentTo(t *testing.T, s *store.Store, id, subject string, sent, failed, wait
 	for _, q := range []struct {
 		status, why string
 		from, to    int
-	}{{"sent", "", 0, sent}, {"failed", "550 no such mailbox", sent, sent + failed}} {
+	}{{"sent", "", 0, sent}, {"failed", "send mail: RCPT: 550 no such mailbox", sent, sent + failed}} {
 		if _, err := s.DB().Exec("UPDATE deliveries SET status = ?, error = ?, attempts = 3 WHERE broadcast_id = ? AND CAST(substr(email, length(?) + 2) AS INTEGER) >= ? AND CAST(substr(email, length(?) + 2) AS INTEGER) < ?",
 			q.status, q.why, id, id, q.from, id, q.to); err != nil {
 			t.Fatal(err)
@@ -151,7 +158,7 @@ func TestHowAMessageWentIsShown(t *testing.T) { // GRD-AC27, waitlist.sent: send
 	sentTo(t, s, "both", "Going, and some failed", 5, 1, 4)
 	sentTo(t, s, "done", "All gone", 51, 0, 0)
 	sentTo(t, s, "some", "We picked a date", 38, 2, 0)
-	if _, err := s.DB().Exec(`UPDATE deliveries SET error = ? WHERE email = 'some-39@example.com'`, `<b>452</b> The mailbox is "full"`); err != nil {
+	if _, err := s.DB().Exec(`UPDATE deliveries SET error = ? WHERE email = 'some-39@example.com'`, `send mail: RCPT: 452 <b>The mailbox</b> is "full"`); err != nil {
 		t.Fatal(err)
 	}
 	v := admin(t, r)
@@ -163,9 +170,9 @@ func TestHowAMessageWentIsShown(t *testing.T) { // GRD-AC27, waitlist.sent: send
 		failed  []string
 	}{
 		"going": {numbers{"sent": "32", "all": "51", "waiting": "19", "failed": "0"}, "sending", true, nil},
-		"both":  {numbers{"sent": "5", "all": "10", "waiting": "4", "failed": "1"}, "sending", true, []string{"both-5@example.com 550 no such mailbox"}},
+		"both":  {numbers{"sent": "5", "all": "10", "waiting": "4", "failed": "1"}, "sending", true, []string{"both-5@example.com The mail server said: 550 no such mailbox"}},
 		"done":  {numbers{"sent": "51", "all": "51", "waiting": "0", "failed": "0"}, "sent", false, nil},
-		"some":  {numbers{"sent": "38", "all": "40", "waiting": "0", "failed": "2"}, "2 failed", false, []string{"some-38@example.com 550 no such mailbox", `some-39@example.com <b>452</b> The mailbox is "full"`}},
+		"some":  {numbers{"sent": "38", "all": "40", "waiting": "0", "failed": "2"}, "2 failed", false, []string{"some-38@example.com The mail server said: 550 no such mailbox", `some-39@example.com The mail server said: 452 <b>The mailbox</b> is "full"`}},
 	} {
 		a := must(t, v.get("/admin/waitlists/w1/broadcasts/"+id), 200)
 		where := "GRD-AC27 " + a.path
@@ -181,7 +188,7 @@ func TestHowAMessageWentIsShown(t *testing.T) { // GRD-AC27, waitlist.sent: send
 		if strings.Contains(a.words, leave) != want.going {
 			t.Errorf("%s: it says that it goes on by itself: %v, want %v", where, !want.going, want.going)
 		}
-		if strings.Contains(a.words, "Not sent") != (want.failed != nil) {
+		if strings.Contains(a.words, "Not sent, or not sure") != (want.failed != nil) || strings.Count(a.words, "Not sent") != strings.Count(a.words, "Not sent, or not sure") {
 			t.Errorf("%s: a list of whom it did not reach is there: %v", where, want.failed == nil)
 		}
 		for _, one := range want.failed {
@@ -236,11 +243,11 @@ func TestWhatWasSentIsNeverFalseWhicheverQueryFails(t *testing.T) { // GRD-AC27,
 		t.Error("GRD-AC27 whom it did not reach was always listed, whichever query failed: the figures can still be shown")
 	}
 
-	unknown := 0
+	unknown, fields := 0, filled(t, must(t, v.get(writeTo), 200), writeTo)
 	for name, ask := range map[string]func() answer{
 		"opened": func() answer { return v.get("/admin/waitlists/w1/broadcast") },
 		// With a mistake, so that nothing is sent when no query fails.
-		"after a mistake": func() answer { return v.post("/admin/waitlists/w1/broadcast", url.Values{"body": {"Typed text"}}) },
+		"after a mistake": func() answer { return v.post(writeTo, merged(fields, url.Values{"body": {"Typed text"}})) },
 	} {
 		q.eachRefused(v, ask, func(where string, a answer) {
 			where = "GRD-AC27 " + name + ", " + where
@@ -284,14 +291,14 @@ func TestAMessageSentByTheWorkerSaysWhoItDidNotReach(t *testing.T) { // GRD-AC27
 		return ""
 	}
 	v := admin(t, r)
-	a := must(t, v.post(writeTo, url.Values{"subject": {"News"}, "body": {"We open soon."}}), 302)
+	a := must(t, sendsLetter(t, v, v.get(writeTo), url.Values{"subject": {"News"}, "body": {"We open soon."}}), 302)
 	for range 3 {
 		if _, err := worker.RunOnce(); err != nil {
 			t.Fatal(err)
 		}
 	}
 	page := must(t, v.get(a.to), 200)
-	if got := readSent(t, page); got["sent"] != "1" || got["failed"] != "1" || got["waiting"] != "0" || !regexp.MustCompile(`p2@example\.com .*no such mailbox`).MatchString(page.words) {
+	if got := readSent(t, page); got["sent"] != "1" || got["failed"] != "1" || got["waiting"] != "0" || !regexp.MustCompile(`p2@example\.com The mail server said: 550 no such mailbox`).MatchString(page.words) {
 		t.Errorf("GRD-AC27 the page says %v and %q", got, mainOf(page).words)
 	}
 }
@@ -398,7 +405,7 @@ func TestLongReasonsLeaveThePageUnderOneMegabyte(t *testing.T) { // GRD-AC27: a 
 	// Half of them are of what grows most in HTML. In the others two letters of
 	// three have two bytes, and the addresses differ in length: a cut that counts
 	// bytes hits the middle of one.
-	if _, err := s.DB().Exec(`UPDATE deliveries SET error = '550 <mailbox> of ' || email || ' is full ' || CASE rowid % 2 WHEN 0 THEN ? ELSE ? END`,
+	if _, err := s.DB().Exec(`UPDATE deliveries SET error = 'send mail: RCPT: 550 <mailbox> of ' || email || ' is full ' || CASE rowid % 2 WHEN 0 THEN ? ELSE ? END`,
 		strings.Repeat(`"`, 20000), strings.Repeat(`éé"`, 4000)); err != nil {
 		t.Fatal(err)
 	}
@@ -409,23 +416,194 @@ func TestLongReasonsLeaveThePageUnderOneMegabyte(t *testing.T) { // GRD-AC27: a 
 	if !utf8.ValidString(a.body) || strings.Contains(a.body, "\uFFFD") {
 		t.Error("GRD-AC27 a reason is cut in the middle of a letter")
 	}
-	if n := len(regexp.MustCompile(`550 <mailbox> of long-\d+@example\.com is full`).FindAllString(a.words, -1)); n != 100 {
+	if n := len(regexp.MustCompile(`The mail server said: 550 <mailbox> of long-\d+@example\.com is full`).FindAllString(a.words, -1)); n != 100 {
 		t.Errorf("GRD-AC27 the page has the beginning of %d reasons, want 100", n)
 	}
 }
 
-func TestThePageSaysAfterHowManyTriesAnEmailIsGivenUp(t *testing.T) { // GRD-AC27: BROADCAST_MAX_ATTEMPTS
+func TestTheNumberOfPeopleHasNotChangedWhenItIsSent(t *testing.T) { // GRD-AC27, decided for T13: nobody gets it whom the question did not count
 	t.Parallel()
-	for setting, says := range map[int]string{1: "after 1 try", 3: "after 3 tries", 5: "after 5 tries", 0: "after 3 tries"} { // 0: broadcaster.Start makes it 3
-		t.Run(fmt.Sprint(setting), func(t *testing.T) {
-			t.Parallel()
-			r, s := testRouterWith(t, func(d *serverDeps) { d.cfg.BroadcastMaxAttempts = setting })
-			aWaitlist(t, s, "w1", "Launch", 3)
-			sentTo(t, s, "some", "News", 1, 2, 0)
-			a := must(t, admin(t, r).get("/admin/waitlists/w1/broadcasts/some"), 200)
-			if all := regexp.MustCompile(`after \S+ tr(?:y|ies)\b`).FindAllString(a.words, -1); !slices.Equal(all, []string{says}) || !strings.Contains(a.words, "Failed 2 "+says) {
-				t.Errorf("GRD-AC27 with BROADCAST_MAX_ATTEMPTS=%d the page says %q, want \"Failed 2 %s\": %q", setting, all, says, mainOf(a).words)
+	const nobody = "This waitlist has no signups to send to."
+	for what, change := range map[string]struct{ query, now string }{
+		"one joined":       {"INSERT INTO waitlist_entries (id, waitlist_id, email, data, ip) VALUES ('new', 'w1', 'late@example.com', '{}', '')", "4 people"},
+		"one was removed":  {"DELETE FROM waitlist_entries WHERE id = 'w1-2'", "2 people"},
+		"one is left":      {"DELETE FROM waitlist_entries WHERE id <> 'w1-2' AND waitlist_id = 'w1'", "1 person"},
+		"all were removed": {"DELETE FROM waitlist_entries WHERE waitlist_id = 'w1'", ""},
+	} {
+		r, s, _, _ := mailRouter(t)
+		aWaitlist(t, s, "w1", "Launch", 3)
+		v := admin(t, r)
+		page := must(t, v.get(writeTo), 200)
+		if _, err := s.DB().Exec(change.query); err != nil {
+			t.Fatal(err)
+		}
+		a := sendsLetter(t, v, page, theLetter())
+		if n := len(broadcastsOf(t, s)); a.status != 200 || a.to != "" || n != 0 {
+			t.Errorf("GRD-AC27 %s since the page was opened: it answers %d, to %q, and %d emails go out; want none, and the page again", what, a.status, a.to, n)
+			continue
+		}
+		for name, value := range theLetter() {
+			if got := filled(t, a, writeTo).Get(name); got != value[0] {
+				t.Errorf("GRD-AC27 %s: %s is %q now, want what was typed", what, name, got)
 			}
-		})
+		}
+		if change.now == "" {
+			if !strings.Contains(notices(a), nobody) {
+				t.Errorf("GRD-AC27 %s: the page says %q, want %q", what, notices(a), nobody)
+			}
+			continue
+		}
+		if !strings.Contains(notices(a), change.now) || !slices.Contains(buttonsOf(mainOf(a)), "Send to "+change.now) {
+			t.Errorf("GRD-AC27 %s: the page says %q, with the buttons %q; want that it would go to %s now", what, notices(a), buttonsOf(mainOf(a)), change.now)
+		}
+		// Sent again, with what the page says now.
+		must(t, sendsLetter(t, v, a, nil), 302)
+		if all := broadcastsOf(t, s); len(all) != 1 || !strings.HasPrefix(change.now, fmt.Sprint(all[0].Total)+" ") {
+			t.Errorf("GRD-AC27 %s: sent again, it went out as %+v, want to %s", what, all, change.now)
+		}
 	}
+}
+
+// broadcastsOf are the emails to the waitlist w1.
+func broadcastsOf(t *testing.T, s *store.Store) []store.BroadcastSummary {
+	t.Helper()
+	all, err := s.ListBroadcasts("w1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return all
+}
+
+func TestANumberOfPeopleThatNoPageShowedSendsNothing(t *testing.T) { // GRD-AC27: hostile input, and a page from before
+	t.Parallel()
+	r, s, _, _ := mailRouter(t)
+	aWaitlist(t, s, "w1", "Launch", 3)
+	v := admin(t, r)
+	page := must(t, v.get(writeTo), 200)
+	given := filled(t, page, writeTo)
+	hidden := []string{}
+	for _, el := range page.elements {
+		if el.name == "input" && el.attr("type") == "hidden" && given.Has(el.attr("name")) {
+			hidden = append(hidden, el.attr("name"))
+		}
+	}
+	if len(hidden) == 0 {
+		t.Fatal("GRD-AC27 the form does not carry the number of people that the page shows")
+	}
+	for _, number := range []string{"", "0", "-3", "2", "4", "99999999999999999999999", "three", "<b>3</b>", "gone"} {
+		form := merged(given, theLetter())
+		for _, name := range hidden {
+			if form.Set(name, number); number == "gone" {
+				form.Del(name)
+			}
+		}
+		a := v.post(writeTo, form)
+		if n := len(broadcastsOf(t, s)); a.status != 200 || n != 0 {
+			t.Fatalf("GRD-AC27 with the number %q it answers %d, and %d emails go out, want none", number, a.status, n)
+		}
+	}
+	must(t, v.post(writeTo, merged(given, theLetter())), 302)
+}
+
+func TestWhoeverJoinsWhileAMessageIsSentIsNotCountedIn(t *testing.T) { // GRD-AC27: at the same time
+	t.Parallel()
+	r, s := testRouter(t)
+	aWaitlist(t, s, "w1", "Launch", 3)
+	v := admin(t, r)
+	other, err := s.DB().Conn(t.Context()) // open before the watching begins
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer other.Close()
+	page := must(t, v.get(writeTo), 200)
+	went, stopped := 0, 0
+	watchQueries(t, s).eachTime(t, func(int) answer { return sendsLetter(t, v, page, theLetter()) }, func(n int) {
+		// Refused while the message is written down, which is right too.
+		other.ExecContext(t.Context(), "INSERT INTO waitlist_entries (id, waitlist_id, email, data, ip) VALUES (?, 'w1', ?, '{}', '')", fmt.Sprintf("late-%d", n), fmt.Sprintf("late%d@example.com", n)) //nolint:errcheck
+	}, func(where string, _ int, a answer) {
+		shown := regexp.MustCompile(`Send to (\d+) people`).FindStringSubmatch(page.words)
+		if shown == nil {
+			t.Fatalf("GRD-AC27 the page to write has the buttons %q", buttonsOf(mainOf(page)))
+		}
+		if a.to == "" {
+			stopped++
+		} else {
+			went++
+			var to string
+			if err := s.DB().QueryRow("SELECT count(*) FROM deliveries WHERE broadcast_id = ?", a.to[strings.LastIndex(a.to, "/")+1:]).Scan(&to); err != nil || to != shown[1] {
+				t.Errorf("GRD-AC27 %s: the page said %s people, and it goes to %s (%v)", where, shown[1], to, err)
+			}
+		}
+		page = must(t, v.get(writeTo), 200)
+	})
+	if went == 0 || stopped == 0 {
+		t.Errorf("it was sent %d times, and %d times not: this test does not reach both", went, stopped)
+	}
+}
+
+func TestToAnUnknownNumberOfPeopleItIsSentToAll(t *testing.T) { // GRD-D22, GRD-AC27: "Send to everyone" was asked and answered
+	t.Parallel()
+	r, s := testRouter(t)
+	aWaitlist(t, s, "w1", "Launch", 7)
+	v := admin(t, r)
+	var page answer
+	watchQueries(t, s).eachRefused(v, func() answer { return v.get(writeTo) }, func(_ string, a answer) {
+		if a.status == 200 && slices.Contains(buttonsOf(mainOf(a)), "Send to everyone") {
+			page = a
+		}
+	})
+	if page.body == "" {
+		t.Fatal("GRD-D22 no page says \"Send to everyone\", whichever query failed")
+	}
+	must(t, sendsLetter(t, v, page, theLetter()), 302)
+	if all := broadcastsOf(t, s); len(all) != 1 || all[0].Total != 7 {
+		t.Errorf("GRD-AC27 it went out as %+v, want to all 7", all)
+	}
+}
+
+func TestItIsOnlyAskedWhatWillHappen(t *testing.T) { // GRD-AC27, decided for T13: C2 and L4
+	t.Parallel()
+	const nobodyGetsIt = `(?i)\bnobody (?:will )?gets? it\b`
+	notSetUp := regexp.MustCompile(`(?i)email is(?: not|n't) set up on this server`)
+	without, s := testRouter(t)
+	with, sWith, _, _ := mailRouter(t)
+	for _, server := range []struct {
+		r     http.Handler
+		s     *store.Store
+		mails bool
+	}{{without, s, false}, {with, sWith, true}} {
+		aWaitlist(t, server.s, "w1", "Launch", 3)
+		aWaitlist(t, server.s, "w0", "Later", 0)
+		v := admin(t, server.r)
+		for what, a := range map[string]answer{"opened": v.get("/admin/waitlists/w0/broadcast"), "after a try": sendsLetter(t, v, v.get("/admin/waitlists/w0/broadcast"), theLetter())} {
+			if says := questionsIn(mainOf(must(t, a, 200))); len(says) != 0 {
+				t.Errorf("GRD-AC27 with nobody on the waitlist, %s, it is asked %q", what, says)
+			}
+		}
+		for what, a := range map[string]answer{"opened": v.get(writeTo), "after a mistake": v.post(writeTo, url.Values{"subject": {"News"}})} {
+			says := questionsIn(mainOf(must(t, a, 200)))
+			if len(says) == 0 {
+				t.Errorf("GRD-AC27 mail server: %v, %s: nothing is asked before it is sent to 3 people", server.mails, what)
+			}
+			for _, one := range says { // also the one that names the subject
+				goes := strings.Contains(one, "goes out now") || strings.Contains(one, "can't take it back")
+				if none := notSetUp.MatchString(one) && regexp.MustCompile(nobodyGetsIt).MatchString(one); goes != server.mails || none == server.mails {
+					t.Errorf("GRD-AC27 mail server: %v, %s: it is asked %q", server.mails, what, one)
+				}
+			}
+		}
+	}
+}
+
+// questionsIn are all sentences that a page may ask, but not their titles: also
+// those that the script fills in.
+func questionsIn(a answer) (says []string) {
+	for _, el := range a.elements {
+		for _, one := range el.attrs {
+			if strings.HasPrefix(one.name, "data-confirm") && one.name != "data-confirm-title" && one.name != "data-confirm-names" {
+				says = append(says, one.value)
+			}
+		}
+	}
+	return says
 }

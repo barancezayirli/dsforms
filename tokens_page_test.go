@@ -76,35 +76,6 @@ func anApp(t *testing.T, v *visitor) {
 	}
 }
 
-func TestANewTokenIsShownOnceAndNeverAgain(t *testing.T) { // GRD-AC28, settings.tokens, just made
-	t.Parallel()
-	r, _ := oauthRouter(t, site, true)
-	v := admin(t, r)
-	form := filled(t, must(t, v.get(newToken), 200), addToken)
-	form.Set("name", `Morning "summary" <b>`)
-	made := must(t, v.post(addToken, form), 200)
-	token := onlyToken(t, made)
-	if !strings.Contains(made.words, "Token made. Copy it now, it is shown only once.") || !strings.Contains(made.words, site+"/mcp") || !strings.Contains(made.words, "Authorization: Bearer") {
-		t.Errorf("GRD-AC28 the page with the new token does not say that it is shown once, and where and how to use it: %q", mainOf(made).words)
-	}
-	if n := strings.Count(made.body, token); n != 1 {
-		t.Errorf("GRD-AC28 the token stands in the page %d times, want once", n)
-	}
-	for _, c := range made.cookies {
-		if strings.Contains(c.Value, token) {
-			t.Errorf("GRD-AC28 the token is in the cookie %s", c.Name)
-		}
-	}
-	for _, path := range []string{"/admin", addToken, addToken} {
-		if a := must(t, v.get(path), 200); strings.Contains(a.body, token) || aToken.MatchString(a.body) || strings.Contains(a.words, "Token made.") {
-			t.Errorf("GRD-AC28 %s, opened after it, still shows the token, or says that it was made", path)
-		}
-	}
-	if a := must(t, v.get(addToken), 200); !strings.Contains(a.words, `Morning "summary" <b>`) {
-		t.Errorf("GRD-AC28 the new token is not listed by its name: %q", mainOf(a).words)
-	}
-}
-
 // onlyToken is the one box of the page that has a token in it.
 func onlyToken(t *testing.T, a answer) string {
 	t.Helper()
@@ -209,6 +180,9 @@ func TestWithAgentsSwitchedOffAnAppCanStillBeDisconnected(t *testing.T) { // GRD
 	if !strings.Contains(a.words, off) {
 		t.Errorf("GRD-AC28 agents are off, and the page does not say %q: %q", off, mainOf(a).words)
 	}
+	if to := hrefs(a, "New token"); len(to) != 0 { // decided for T13: C13
+		t.Errorf("GRD-AC28 agents are off, and the page leads %d times to a new token", len(to))
+	}
 	if b := must(t, v.get(newToken), 200); !strings.Contains(b.words, "MCP_ENABLED=true") {
 		t.Errorf("GRD-AC28 agents are off, and making a token does not say so: %q", mainOf(b).words)
 	}
@@ -295,7 +269,7 @@ func TestATokenThatCantBeMadeKeepsEveryChoice(t *testing.T) { // GRD-AC28, setti
 		}
 	}
 	// Then it works, with what was picked and nothing more.
-	must(t, v.post(addToken, url.Values{"name": {"Sorter"}, "scopes": {"read"}, "reach": {"listed"}, "form_ids": {"f2"}}), 200)
+	must(t, said(t, v, v.post(addToken, url.Values{"name": {"Sorter"}, "scopes": {"read"}, "reach": {"listed"}, "form_ids": {"f2"}})), 200)
 	if made := tokensOf(t, s); !slices.Equal(made, []string{"Sorter: read, f2"}) {
 		t.Errorf("GRD-AC28 the tokens are %q", made)
 	}
@@ -446,5 +420,65 @@ func TestAnAppThatIsNotTrustedIsStoppedHere(t *testing.T) { // GRD-AC28, setting
 	var codes int
 	if err := s.DB().QueryRow("SELECT count(*) FROM oauth_auth_codes").Scan(&codes); err != nil || codes != 0 {
 		t.Errorf("GRD-AC28 %d codes were given, want none (%v)", codes, err)
+	}
+}
+
+func TestTheTwoWarningsOfBeforeStandWhereAccessIsGiven(t *testing.T) { // GRD-AC28, decided for T13: the sentences of 1.3.0
+	t.Parallel()
+	r, s := oauthRouter(t, site, true)
+	aForm(t, s, "f1", "Quote request")
+	aForm(t, s, "f2", "Contact")
+	v := admin(t, r)
+	for _, path := range []string{newToken, askForAccess(t, v)} {
+		a := must(t, v.get(path), 200)
+		for what, is := range map[string]string{
+			"that a ticked form limits it also with \"All forms\"": `Ticking any form below limits access to it\.`,
+			"that reading is not harmless":                         `(?i)\bread is not the harmless option\b.{0,20}\bit is your whole inbox\b`,
+		} {
+			if !regexp.MustCompile(is).MatchString(a.words) {
+				t.Errorf("GRD-AC28 %.40s does not say %s: %q", path, what, a.words)
+			}
+		}
+	}
+	// And the first is true.
+	must(t, said(t, v, v.post(addToken, url.Values{"name": {"Sorter"}, "scopes": {"read"}, "reach": {"all"}, "form_ids": {"f2"}})), 200)
+	if made := tokensOf(t, s); !slices.Equal(made, []string{"Sorter: read, f2"}) {
+		t.Errorf("GRD-AC28 the tokens are %q, want one for the ticked form", made)
+	}
+}
+
+func TestANameMayHaveAsManyLettersInEveryAlphabet(t *testing.T) { // GRD-AC28, decided for T13: letters, not bytes
+	t.Parallel()
+	r, s := oauthRouter(t, site, true)
+	v := admin(t, r)
+	most := 0
+	for _, el := range must(t, v.get(newToken), 200).elements {
+		if el.name == "input" && el.attr("name") == "name" {
+			fmt.Sscan(el.attr("maxlength"), &most) //nolint:errcheck
+		}
+	}
+	if most != 64 {
+		t.Fatalf("GRD-AC28 the field for a token's name takes %d letters, want 64 as today", most)
+	}
+	const good = "a long password"
+	for _, letter := range []string{"m", "\u00e9", "\u05e9", "\u6f22", "\U0001f600"} {
+		name := strings.Repeat(letter, most)
+		for path, sent := range map[string]url.Values{
+			addToken:               {"name": {name}, "scopes": {"read"}, "reach": {"all"}},
+			"/admin/forms/new":     {"name": {name}},
+			"/admin/waitlists/new": {"name": {name}},
+			"/admin/users/new":     {"username": {name}, "password": {good}, "confirm_password": {good}},
+		} {
+			if a := v.post(path, sent); a.to == "" {
+				t.Errorf("GRD-AC28 %s refuses a name of %d times %q: %.200q", path, most, letter, mainOf(a).words)
+			}
+		}
+		a := v.post(addToken, url.Values{"name": {name + letter}, "scopes": {"read"}, "reach": {"all"}})
+		if a.to != "" || !strings.Contains(a.words, "64") {
+			t.Errorf("GRD-AC28 a token's name of %d times %q is taken, or the page does not say how many it may have", most+1, letter)
+		}
+	}
+	if made := tokensOf(t, s); len(made) != 5 {
+		t.Errorf("GRD-AC28 %d tokens were made, want 5", len(made))
 	}
 }

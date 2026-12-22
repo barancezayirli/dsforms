@@ -178,9 +178,9 @@ func fill(t *testing.T, v *visitor, s *store.Store) {
 	}
 	list := newID(t, v.post("/admin/waitlists/new", url.Values{"name": {"Launch"}}), `^/admin/waitlists/([^/]+)/edit$`)
 	must(t, stranger.post("/w/"+list, url.Values{"email": {"signup@example.com"}}), 302)
-	must(t, v.post("/admin/waitlists/"+list+"/broadcast", url.Values{"subject": {"News"}, "body": {"We open soon."}}), 302)
+	must(t, sendsLetter(t, v, v.get("/admin/waitlists/"+list+"/broadcast"), url.Values{"subject": {"News"}, "body": {"We open soon."}}), 302)
 	must(t, v.post("/admin/rules", url.Values{"kind": {"block"}, "type": {"email"}, "value": {"blocked@example.com"}}), 303)
-	must(t, v.post("/admin/tokens", url.Values{"name": {"Script"}, "scopes": {"read"}, "reach": {"all"}}), 200)
+	must(t, said(t, v, v.post("/admin/tokens", url.Values{"name": {"Script"}, "scopes": {"read"}, "reach": {"all"}})), 200)
 	if err := s.CreateUser("jonas", "a long password"); err != nil {
 		t.Fatal(err)
 	}

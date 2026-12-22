@@ -1257,9 +1257,9 @@ func TestListEntriesPagedWithPosition(t *testing.T) {
 	if len(entries) != 3 {
 		t.Fatalf("got %d entries, want 3", len(entries))
 	}
-	// Newest first; c@x.com is position 3.
-	if entries[0].Email != "c@x.com" || entries[0].Position != 3 {
-		t.Errorf("entries[0] = %s pos %d, want c@x.com pos 3", entries[0].Email, entries[0].Position)
+	// In the order of their position.
+	if entries[0].Email != "a@x.com" || entries[0].Position != 1 {
+		t.Errorf("entries[0] = %s pos %d, want a@x.com pos 1", entries[0].Email, entries[0].Position)
 	}
 	if entries[0].Data == nil {
 		t.Error("Data should be a non-nil map")

@@ -24,6 +24,7 @@ var needNoQuestion = map[string]string{
 	"/admin/forms/*/read-all":             "marks messages as read, and loses none",
 	"/admin/waitlists/new":                "adds a waitlist, which can be deleted",
 	"/admin/waitlists/*/edit":             "saves what was typed, which can be typed again",
+	"/admin/waitlists/*/broadcast":        "with nobody on the waitlist it sends nothing; else it asks (TestItIsOnlyAskedWhatWillHappen)",
 	"/admin/quarantine/*/restore":         "moves a message to its inbox, and loses nothing",
 	"/admin/quarantine/*/report":          "moves a message to its inbox, and loses nothing",
 	"/admin/quarantine/picked do=restore": "moves messages to their inboxes, and loses nothing",

@@ -137,32 +137,53 @@ func TestAPictureUploadedAsABackupChangesNothing(t *testing.T) { // GRD-AC28, se
 	}
 }
 
-func TestAfterARestoreItIsSaidOnceSignedInAgain(t *testing.T) { // GRD-AC28, settings.backups, done; GRD-R13: no script takes part
+func TestAfterARestoreThePageToSignInSaysSo(t *testing.T) { // GRD-AC28, settings.backups, done; GRD-R13: no script takes part
 	t.Parallel()
 	r, s := testRouter(t)
-	v := admin(t, r)
+	v, other := admin(t, r), admin(t, r)
 	aForm(t, s, "f1", "Contact")
 	copied := must(t, v.get("/admin/backups/export"), 200)
 	aForm(t, s, "f2", "Made after the copy")
 
+	const done = "Everything is back as it was when the copy was made. Use the user name and password from then."
 	kind, body := uploadOf(t, []byte(copied.body))
 	req := httptest.NewRequest("POST", site+"/admin/backups/import", body)
 	req.Header.Set("Content-Type", kind)
-	a := must(t, v.send(req), 302)
-	login := v.get(a.to)
-	if login.to != "" {
-		login = v.get(login.to)
+	// signsIn is the page to sign in, wherever the browser is sent before it.
+	signsIn := func(v *visitor, path string) answer {
+		a := v.get(path)
+		for range 3 {
+			if a.to != "" {
+				a = v.get(a.to)
+			}
+		}
+		if must(t, a, 200); !strings.Contains(a.body, `name="password"`) {
+			t.Fatalf("GRD-AC28 after a restore the browser is on %s, want that it signs in again: %q", a.path, a.words)
+		}
+		return a
 	}
-	if must(t, login, 200); !strings.Contains(login.body, `name="password"`) {
-		t.Fatalf("GRD-AC28 after a restore the browser is on %s, want that it signs in again: %q", login.path, login.words)
+	a := must(t, v.send(req), 302)
+	login := signsIn(v, a.to)
+	if notices(login) != done {
+		t.Errorf("GRD-AC28 the page to sign in says %q, want %q", notices(login), done)
+	}
+	// Only there: another device was signed out as well, and a stranger may have the address.
+	for who, one := range map[string]*visitor{"another device": other, "a stranger": newVisitor(t, r)} {
+		for _, path := range []string{a.to, login.path, "/admin", "/admin/login"} {
+			if says := signsIn(one, path); strings.Contains(says.words, "Everything is back") {
+				t.Errorf("GRD-AC28 %s is told of the restore on %s", who, path)
+			}
+		}
 	}
 	in := must(t, v.signIn(login, "admin", "admin"), 302)
-	page := must(t, v.get(in.to), 200)
-	if !strings.Contains(page.body, "notice-info") || !regexp.MustCompile(`(?i)restored|as it was`).MatchString(page.words) {
-		t.Errorf("GRD-AC28 signed in again, %s does not say that the data is restored: %.300q", in.to, mainOf(page).words)
-	}
-	if again := must(t, v.get(in.to), 200); strings.Contains(again.body, "notice-info") {
-		t.Error("GRD-AC28 it is said a second time")
+	for _, path := range []string{in.to, "/admin/backups", "/admin/login"} {
+		page := v.get(path)
+		if page.to != "" {
+			page = v.get(page.to)
+		}
+		if says := notices(must(t, page, 200)); regexp.MustCompile(`(?i)restored|as it was`).MatchString(says) {
+			t.Errorf("GRD-AC28 signed in again, %s says %q: it was said before", path, says)
+		}
 	}
 	forms, err := s.ListForms(store.AllForms())
 	if err != nil || len(forms) != 1 || forms[0].ID != "f1" {

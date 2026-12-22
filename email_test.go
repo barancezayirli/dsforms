@@ -126,7 +126,8 @@ func TestTheConfirmationAndABroadcastFillInAlike(t *testing.T) {
 		must(t, newVisitor(t, r).post("/w/wl", fields), http.StatusFound)
 		confirmation := box.Wait(t, 1)[0].Open(t)
 
-		must(t, admin(t, r).post("/admin/waitlists/wl/broadcast", url.Values{"subject": {subject}, "body": {body}}), http.StatusFound)
+		owner := admin(t, r)
+		must(t, sendsLetter(t, owner, owner.get("/admin/waitlists/wl/broadcast"), url.Values{"subject": {subject}, "body": {body}}), http.StatusFound)
 		if _, err := worker.RunOnce(); err != nil {
 			t.Fatal(err)
 		}
@@ -219,7 +220,7 @@ func TestAnEmailGoesToTheAddressOnThePage(t *testing.T) {
 		return to
 	}
 	box.Wait(t, len(want))
-	must(t, owner.post("/admin/waitlists/wl/broadcast", url.Values{"subject": {"News"}, "body": {"Hi"}}), http.StatusFound)
+	must(t, sendsLetter(t, owner, owner.get("/admin/waitlists/wl/broadcast"), url.Values{"subject": {"News"}, "body": {"Hi"}}), http.StatusFound)
 	if _, err := worker.RunOnce(); err != nil {
 		t.Fatal(err)
 	}

@@ -22,10 +22,16 @@ interface Asks {
   enter?: (page: Page) => Locator;
   says: string | RegExp;
   /** The heading over it. Most questions have none. */
-  title?: (d: Seeded) => string;
+  title?: (d: Seeded) => string | RegExp;
   yes: string;
   sends: (d: Seeded) => Sent;
 }
+
+/** A sentence of ours with a typed name in it, which may have the marks around it that keep its direction to itself. */
+const naming = (before: string, name: string, after: string) => {
+  const plain = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  return new RegExp(`^${plain(before)}\\u2068?${plain(name)}\\u2069?${plain(after)}$`);
+};
 
 const tick = (page: Page, who: string) => page.getByRole('row').filter({ hasText: who }).locator('label').click();
 
@@ -87,7 +93,7 @@ const all: Asks[] = [
     name: 'the button that deletes a form with all its messages', // GRD-AC26
     path: (d) => `/admin/forms/${d.form.id}/edit`,
     button: (page) => page.getByRole('button', { name: 'Delete form' }),
-    title: (d) => `Delete ${d.form.name}?`,
+    title: (d) => naming('Delete ', d.form.name, '?'),
     says: 'Its 2 submissions go with it, and the address stops working. This cannot be undone.', // one in the inbox, one held
     yes: 'Delete form',
     sends: (d) => ({ to: `/admin/forms/${d.form.id}/delete`, fields: [] }),
@@ -96,7 +102,7 @@ const all: Asks[] = [
     name: 'the button that deletes a waitlist with its people', // GRD-AC27
     path: (d) => `/admin/waitlists/${d.waitlist.id}/edit`,
     button: (page) => page.getByRole('button', { name: 'Delete waitlist' }),
-    title: (d) => `Delete ${d.waitlist.name}?`,
+    title: (d) => naming('Delete ', d.waitlist.name, '?'),
     says: /^Its 1 signup .*This can't be undone\.$/,
     yes: 'Delete waitlist',
     sends: (d) => ({ to: `/admin/waitlists/${d.waitlist.id}/delete`, fields: [] }),
@@ -111,9 +117,9 @@ const all: Asks[] = [
     button: (page) => page.getByRole('button', { name: 'Send to 1 person' }),
     enter: (page) => page.getByLabel('Subject'),
     title: () => 'Send to 1 person?', // GRD-AC27
-    says: /^.*can't take it back\.$/,
+    says: naming('“', 'We open', "” goes out now. You can't take it back."),
     yes: 'Send to 1 person',
-    sends: (d) => ({ to: `/admin/waitlists/${d.waitlist.id}/broadcast`, fields: [['subject', 'We open'], ['body', 'Today.']] }),
+    sends: (d) => ({ to: `/admin/waitlists/${d.waitlist.id}/broadcast`, fields: expect.arrayContaining([['subject', 'We open'], ['body', 'Today.'], [expect.any(String), '1']]) }), // with the number that was shown
   },
 ];
 

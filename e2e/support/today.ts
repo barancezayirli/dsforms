@@ -26,7 +26,7 @@ export const today: Record<string, { words: Words[]; controls: string[]; heading
   },
   'forms, none': { words: ['No forms yet', 'A form is a name, a notify address and an endpoint.'], controls: ['New form', 'Create your first form'] },
   // The waitlists, the settings and letting an app in have the words of the pictures (GRD-D21): design/sketch/gen/b4.py and b5.py.
-  'waitlists, none': { words: ['No waitlists yet', 'Each person gets a position'], controls: ['New waitlist', 'Create a waitlist'] },
+  'waitlists, none': { words: ['No waitlists yet', 'Each person gets a position'], controls: ['Create a waitlist'] },
   'quarantine, nothing held': { words: ['Auto-deleted after 30 days', 'threshold 6', 'Quarantine is clear', 'Nothing has crossed the threshold.'], controls: ['Tune filter', 'Tune the filter'] },
   'rules, none': {
     words: ['Allow always beats block.', 'Blocklist', '0 rules', 'No block rules yet.', 'Custom keywords', 'Each hit scores +5', 'Score threshold', 'Lenient · 9', 'Balanced · 6', 'Strict · 4', 'Allowlist'],
@@ -100,7 +100,7 @@ export const today: Record<string, { words: Words[]; controls: string[]; heading
     words: ['/w/', '{{name}}', '{{email}}', '{{position}}', 'Put it on your site', '_honeypot', 'Delete this waitlist', 'Its 1 signup'],
     controls: ['Name', 'Page after joining', 'Subject', 'Text', 'Save changes', 'Cancel', 'Copy', 'Signups', 'Delete waitlist'],
   },
-  'new email to a waitlist': { words: ['Write to everyone', 'It goes on, also after a restart.', 'Sent before', 'News', '0 of 1 sent'], controls: ['Back', 'Subject', 'Text', 'Send to 1 person', 'News'] },
+  'new email to a waitlist': { words: ['Write to everyone', 'It goes on, also after a restart.', 'Sent before', 'News', '0 of 1 sent'], controls: ['Back', 'Subject', 'Text', 'Send to 1 person', 'Open'] },
   'email to a waitlist': { words: ['News', 'Sent 0 of 1', 'Waiting 1', 'Failed 0', 'What you wrote', 'We open soon.', 'You can leave this page.'], controls: ['Back'] },
   users: { words: ['Everyone who can sign in here.', 'admin', 'you', 'person-'], controls: ['Add user', 'Remove person-', 'Change password'], headings: ['User', 'Added'] },
   tokens: { words: ['Script', 'read', 'All', 'Never', 'No end', 'Connected apps'], controls: ['New token', 'Revoke Script'], headings: ['Name', 'May', 'Forms', 'Last used', 'Until'] },

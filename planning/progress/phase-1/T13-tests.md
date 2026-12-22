@@ -1,25 +1,26 @@
 # T13 · tests stage
 
-Commits: those with `Tests: T13`. No stubs. Each test that is green today went red on a broken line in a throwaway copy. Only the sent page had a rough build, so a test that can't be met is a mistake of mine: say so, don't bend it.
+Commits: those with `Tests: T13`. No stubs. The findings after the reviews (L, A and C) were built roughly in a throwaway copy, where every test was green together.
 
-| Item | Test | Now |
-|---|---|---|
-| AC27 | waitlist_pages_test.go: list, new, settings, "Saved." once, question, pages, none, removed, gone | red; made with a name alone: green |
-| AC27, D22 | waitlist_write_test.go: write, mistakes, how it went, who it did not reach (first 100, then "and N more"), the tries, each query refused, the real worker | red |
-| AC28, D21 | users_page_test.go: own row, removed, all mistakes, a name taken meanwhile, a new password | red |
-| AC28, D21 | tokens_page_test.go: made once, the list, agents off, mistakes, list unreadable, approve, not trusted | red; how long it lasts: green |
-| AC28, R13 | backups_page_test.go: what is in it, without a script, the question, a picture, each query refused | red; said after signing in: green |
-| all, D22 | settings_failure_test.go: one h1, columns named, each query and each save refused in turn | red |
-| lead 1 | typed_direction_test.go: every page that shows typed text, by crawling | red; its reader: green |
-| lead 5 | internal/store/same_second_test.go | users red; the rest green, by chance of GROUP BY for waitlists and emails: add the id |
-| lead 6 | static_files_test.go: every page loads every file, in one order and version | green |
-| shared parts | look_test.go: the list of pages not yet moved is empty | red |
-| browser | e2e/settings.spec.ts (44 px and themes green, the rest red), question, lists, look, support/today.ts | red |
+| Finding | Test |
+|---|---|
+| A1, C7 | new_token_test.go, internal/handler/new_token_test.go (a minute), e2e/back.spec.ts and back-kept.spec.ts (a browser that keeps pages for "Back") |
+| A2, A7, A8, C1, C14 | e2e/names.spec.ts (every page and question, 390 and 1280, 200 letters and right to left), typed_direction_test.go |
+| L1, L2, L3, A3, A5, C8 | waitlist_sent_test.go, internal/store/removed_person_test.go, internal/broadcaster |
+| A4, C2, C3, L4 | waitlist_write_test.go, e2e/settings.spec.ts, question.spec.ts |
+| A6, C5, C9, C10, C11, C15 | e2e/settings.spec.ts |
+| A10 | static_files_test.go, look_test.go |
+| A11, A12, C13 | tokens_page_test.go, waitlist_pages_test.go |
+| C4, C6 | backups_page_test.go, settings_done_test.go |
 
 ## For the builder
 
 - Words are the pictures' (D21; b4.py, b5.py), today's where there is no picture. New: "Type a user name.", "Type a text.", the sentence on Account ("A new password signs you out on every other device. This one stays signed in."), "Messages that came in before the restore began are replaced too.".
 - Mistakes go through `mistakes` and the part `field`; the first has `autofocus`, also a textarea. No page has a password in it.
+- A1: a browser can keep a page with `no-store` for "Back" too, so the page itself has to load anew or drop the token. A `TokensHandler{…}` written out by hand works without a set-up of the memory.
+- A4: a hidden field has the number; without one nothing is sent. "everyone" when it can't be read.
+- A8: U+2068 and U+2069 around a name in `data-confirm*`, also around `{}`. C1: a cell, row or label has no `dir`, a text cut with "…" may; so on Home, the inbox and the rules too.
+- A9, and the one helper for a delete of A10, are for the review: no test can hold them. The new part `styles` has to be named in AGENTS.md, a new file of the handlers in workflow.conf.
 - The sent page: the first 100 in a whole order (a time alone is not one), a reason cut by letters and not bytes (a mail server's may be a megabyte), the page under 1 MB. The tries are `BROADCAST_MAX_ATTEMPTS`; 0 is 3, as in the worker. A rough sent page passed all its tests together.
 - Without a mail server the page to write says so before sending: "Email is not set up on this server, … `SMTP_HOST` …", also after a mistake and with nobody on the list. The button stays.
 - In the browser tests the shared app has a mail server that never answers (e2e/support/mailserver.ts), so the seeded email is always on its way.
@@ -29,11 +30,11 @@ Commits: those with `Tests: T13`. No stubs. Each test that is green today went r
 - The file field and "Restore" work as the server sends them; a script may shut the button.
 - Static files: base.html is where their order is written; `bare-start` and any page with its own head load all of them.
 - internal/handler/templates_test.go: the fixtures use your structs, so they change with them; its words are the new ones.
-- F3 changes backup.go: the sentences after a restore are only matched loosely here.
 
 ## For the ui-checker (light and dark; 1280, 768, 390)
 
 - waitlist.*: `POST /w/<id>` for people; 54 for the numbers; `UPDATE deliveries SET status='failed', error='550 no such mailbox', attempts=3` for some; no mail server set keeps an email "sending".
 - Not drawn: Unsubscribed, This week, roles, the choice "Until", plans.
 - settings.tokens.off: start again on the same folder without MCP_ENABLED. Expired: `UPDATE api_tokens SET expires_at='2020-01-01 00:00:00'`. settings.approve: MCP_ENABLED and MCP_OAUTH, then register an app as e2e/support/seed.ts does; not trusted: `/oauth/authorize?client_id=nobody`.
+- After the findings: the weight of names (C12), on a phone the label at the left and a long reason (C9), "Open" beside its title (C11), a yes-button with a long or Hebrew name.
 - Look at: a name of 60 letters, the strength bar beside the ring, a Hebrew name in a list, the drop zone by keyboard.

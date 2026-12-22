@@ -212,8 +212,8 @@ func TestNobodyGetsABroadcastWithoutTheWaitlistsName(t *testing.T) {
 	}
 }
 
-// GRD-R14: a person who was taken off the waitlist while the email was going out
-// is still sent it, as today, and nothing in it says so.
+// GRD-AC27, decided for T13: a person who was taken off the waitlist while the email
+// was going out gets nothing any more, and the others move up in it.
 func TestAPersonTakenOffTheListMeanwhile(t *testing.T) {
 	t.Parallel()
 	s, box, w := waitlist(t, "Workshop places", joined{hannah, "Hannah"}, joined{mehmet, "Mehmet"})
@@ -222,10 +222,9 @@ func TestAPersonTakenOffTheListMeanwhile(t *testing.T) {
 		t.Fatal(err)
 	}
 	got := received(t, w, box)
-	if len(got) != 2 {
-		t.Fatalf("%d people got the email, want 2", len(got))
+	if len(got) != 1 {
+		t.Fatalf("%d people got the email, want 1", len(got))
 	}
-	got[hannah].Says(t, "Workshop places", "Places open", "Hi, number .") // T10-S5
 	got[mehmet].Says(t, "Hi Mehmet, number 1.")
 }
 

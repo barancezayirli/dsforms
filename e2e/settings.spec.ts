@@ -1,8 +1,9 @@
-import type { Page } from '@playwright/test';
+import type { Locator, Page } from '@playwright/test';
 import { expectFitForAFinger, expectNoSidewaysScroll, fitsAndCanBeRead, phone, pushedSideways, wide } from './support/expect.ts';
 import { open } from './support/open.ts';
 import { pages } from './support/pages.ts';
 import { focused, scrolling } from './support/read.ts';
+import { letIn } from './support/letin.ts';
 import { seed } from './support/seed.ts';
 import { signIn } from './support/signin.ts';
 import { expect, inOwnApp, test } from './support/test.ts';
@@ -98,8 +99,154 @@ test('GRD-AC28: how strong a password is has room of its own, also beside the ri
   }
 });
 
+/** With a file there it is the one thing to do on the page, and says what it does with it. */
+async function expectReadyToRestore(button: Locator): Promise<void> {
+  await expect(button).toHaveText('Restore this copy');
+  await expect(button).toBeEnabled();
+  await expect(button).toHaveClass(/(^|\s)btn-primary(\s|$)/);
+  await expect(button).not.toHaveClass(/btn-danger/);
+}
+
+test('GRD-AC28: a file dropped beside the field is not opened by the browser, and one dropped on it is picked', async ({ page }) => {
+  await signIn(page);
+  await page.goto('/admin/backups');
+  const drop = (on: Locator, name: string) =>
+    on.evaluate((el, name) => {
+      const dataTransfer = new DataTransfer();
+      dataTransfer.items.add(new File(['x'], name));
+      // A browser opens the file when nobody says otherwise, in either of the two.
+      return ['dragover', 'drop'].filter((type) => el.dispatchEvent(new DragEvent(type, { dataTransfer, bubbles: true, cancelable: true })));
+    }, name);
+  const restore = main(page).getByRole('button', { name: /^Restore/ });
+  for (const place of ['html', 'body', 'aside', 'main', 'main h1', 'main .card', 'main form .card-title']) {
+    expect(await drop(page.locator(place).first(), 'beside.db'), `left to the browser on ${place}`).toEqual([]);
+    await expect(restore, `nothing is picked by a drop on ${place}`).toBeDisabled();
+  }
+  expect(await drop(page.locator('[data-dropzone]'), 'my-copy.db'), 'left to the browser on the field').toEqual([]);
+  await expect(page.getByText('my-copy.db')).toBeVisible();
+  await expectReadyToRestore(restore);
+});
+
+for (const [missing, subject, text, says] of [['subject', '   ', 'Today.', 'Type a subject.'], ['text', 'We open', ' \n ', 'Type a text.']] as const) {
+  test(`GRD-AC27: an email with only blanks as its ${missing} is not asked about, and the page says what is missing`, async ({ page, seeded }) => {
+    await signIn(page);
+    await page.goto(`/admin/waitlists/${seeded.waitlist.id}/broadcast`);
+    let asked = 0;
+    await page.exposeFunction('askedNow', () => void asked++);
+    await page.evaluate(() => {
+      const show = HTMLDialogElement.prototype.showModal;
+      HTMLDialogElement.prototype.showModal = function () {
+        (window as unknown as { askedNow(): void }).askedNow();
+        show.call(this);
+      };
+    });
+    await main(page).getByLabel('Subject').fill(subject);
+    await main(page).getByLabel('Text').fill(text);
+    await main(page).getByRole('button', { name: 'Send to 1 person' }).click();
+    await expect(page.getByText(says)).toBeVisible();
+    expect(asked, 'questions asked').toBe(0);
+  });
+}
+
+test('GRD-AC20: the words that were searched for are not bolder than the sentence they stand in', async ({ page }) => {
+  await signIn(page);
+  await page.goto('/admin/search?q=zzqxnothing');
+  const weight = await main(page).getByText('zzqxnothing').first().evaluate((el) => getComputedStyle(el).fontWeight);
+  expect(weight).toBe('400');
+});
+
+test('GRD-AC27: what was sent before has its title in bold, and a link to open it', async ({ page, seeded }) => {
+  await signIn(page);
+  await page.goto(`/admin/waitlists/${seeded.waitlist.id}/broadcast`);
+  const weight = await main(page).getByText(seeded.broadcast.subject, { exact: true }).evaluate((el) => Number(getComputedStyle(el).fontWeight));
+  expect(weight).toBeGreaterThanOrEqual(600);
+  await main(page).getByRole('link', { name: /^Open/ }).click();
+  await expect(main(page).getByRole('heading', { name: seeded.broadcast.subject })).toBeVisible();
+});
+
 test.describe('in an app of its own', () => {
   test.use(inOwnApp);
+
+  test('GRD-AC27: without a mail server the question says that nobody will get the email', async ({ page, ownApp }) => {
+    const d = await seed(ownApp);
+    await signIn(page);
+    await page.goto(`/admin/waitlists/${d.waitlist.id}/broadcast`);
+    await main(page).getByLabel('Subject').fill('We open');
+    await main(page).getByLabel('Text').fill('Today.');
+    await main(page).getByRole('button', { name: 'Send to 1 person' }).click();
+    const question = page.getByRole('dialog');
+    await expect(question).toContainText(/not set up on this server/i);
+    await expect(question).toContainText(/nobody will get it/i);
+  });
+
+  test('GRD-AC27: from page to page of the people the columns stand still', async ({ page }) => {
+    await signIn(page);
+    const made = await page.request.post('/admin/waitlists/new', { form: { name: 'Launch' }, maxRedirects: 0 });
+    const id = /\/waitlists\/([^/]+)\/edit$/.exec(made.headers().location)![1];
+    for (let i = 1; i <= 60; i++) {
+      // Short ones on the first page, long ones on the next, and none on the last.
+      const [name, email] = i <= 25 ? ['Al', `p${i}@a.example`] : i <= 50 ? ['A much longer name than any before', `someone-with-a-long-address-${i}@a-long-host.example.com`] : ['', `p${i}@a.example`];
+      await page.request.post(`/w/${id}`, { form: { email, name }, maxRedirects: 0 });
+    }
+    const seen: number[][] = [];
+    for (const at of [1, 2, 3]) {
+      await page.goto(`/admin/waitlists/${id}?page=${at}`);
+      seen.push(await main(page).locator('.list th').evaluateAll((all) => all.map((th) => Math.round(th.getBoundingClientRect().left))));
+    }
+    expect(seen[0].length).toBeGreaterThan(2);
+    expect(seen, 'where each column starts, on each page').toEqual([seen[0], seen[0], seen[0]]);
+  });
+
+  test('GRD-AC27, GRD-AC28: on a phone what can be done with a row is at its top right, and its values on the right', async ({ page, ownApp }) => {
+    const d = await seed(ownApp);
+    await page.setViewportSize(phone);
+    await signIn(page);
+    await letIn(page, d);
+    const failed = `/admin/waitlists/${d.waitlist.id}/broadcasts/${d.broadcast.id}`;
+    // Nothing is set up to send it with, so it fails, soon but not at once.
+    await expect.poll(async () => (await page.request.get(failed)).text(), 'it was given up').toContain(`${d.waitlist.email}</`);
+    for (const [path, lists, button] of [
+      [`/admin/waitlists/${d.waitlist.id}`, 1, /^Remove/],
+      ['/admin/users', 1, /^Remove/],
+      ['/admin/tokens', 2, /^(Revoke|Disconnect)/],
+      [failed, 1, null],
+    ] as const) {
+      await page.goto(path);
+      await expect(main(page).locator('.list')).toHaveCount(lists);
+      const rows = await main(page).locator('.list tbody tr').evaluateAll((all) =>
+        all.map((row) => {
+          const box = row.getBoundingClientRect();
+          const written = (el: Element) => {
+            const range = document.createRange();
+            range.selectNodeContents(el);
+            return range.getBoundingClientRect();
+          };
+          const does = row.querySelector('button');
+          return {
+            first: row.textContent!.replace(/\s+/g, ' ').trim().slice(0, 40),
+            does: does?.getAttribute('aria-label') ?? null,
+            fromTop: does && does.getBoundingClientRect().top - box.top,
+            fromRight: does && box.right - does.getBoundingClientRect().right,
+            values: [...row.querySelectorAll('td[data-label]')].map((td) => ({ label: td.getAttribute('data-label'), left: written(td).left - box.left, right: box.right - written(td).right })),
+          };
+        }));
+      expect(rows.length, path).toBeGreaterThan(0);
+      if (button) expect(rows.filter((r) => button.test(r.does ?? '')).length, `${path}: rows with a button`).toBeGreaterThan(0);
+      for (const row of rows) {
+        const at = `${path}: "${row.first}"`;
+        if (row.does) {
+          expect.soft(row.fromTop, `${at}: px from the top to "${row.does}"`).toBeLessThanOrEqual(16);
+          expect.soft(row.fromRight, `${at}: px from the right to "${row.does}"`).toBeLessThanOrEqual(16);
+        }
+        expect(row.values.length, at).toBeGreaterThan(0);
+        for (const value of row.values) {
+          expect.soft(value.left, `${at}: px from the left to the value of "${value.label}", where its label is`).toBeGreaterThan(30);
+          // A sentence of several lines ends its lines at a word.
+          expect.soft(value.right, `${at}: px from the right to the value of "${value.label}"`).toBeLessThanOrEqual(path === failed ? 60 : 16);
+        }
+      }
+    }
+  });
 
   test('GRD-AC28: a user name of 60 letters wraps on the account page, and the page is no wider', async ({ page }) => {
     const long = 'm'.repeat(60);
@@ -132,12 +279,14 @@ test.describe('in an app of its own', () => {
     const restore = main(page).getByRole('button', { name: /^Restore/ });
     await main(page).locator('input[type=file]').setInputFiles({ name: 'my-copy.db', mimeType: 'application/octet-stream', buffer: copy });
     await expect(page.getByText('my-copy.db'), 'which file was picked').toBeVisible();
+    await expectReadyToRestore(restore);
     let sent = 0;
     page.on('request', (r) => (sent += r.method() === 'POST' ? 1 : 0));
     const question = page.getByRole('dialog');
     await restore.click();
     await expect(question.getByRole('heading')).toHaveText('Replace everything?');
     await expect(question).toContainText('Messages that came in before the restore began are replaced too.');
+    await expectReadyToRestore(question.getByRole('button').first());
     await question.getByRole('button', { name: 'Cancel' }).click();
     await expect(question).toBeHidden();
     expect(sent, 'sent after a no').toBe(0);

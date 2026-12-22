@@ -26,6 +26,11 @@ var typedWord = regexp.MustCompile(rtl + `(\w+)`)
 // direction says "auto" (a <bdi> does by itself), and when the first letter in
 // that element is the text's own: a browser goes by the first letter. What stands
 // in an element with a direction of its own does not count for the one around it.
+//
+// Each of two names has its own, so that a list of them keeps the direction of the
+// page. A cell, a row or a label, but for one text that is cut at its end, never has the direction of what is typed in it: it
+// would change sides. And a question has no elements, so there a typed text stands
+// between the two characters that do the same as a <bdi>.
 func withItsDirection(t *testing.T, a answer) (wrong []string, shown map[string]bool) {
 	t.Helper()
 	source := regexp.MustCompile(`(?s)<!--.*?-->|<script\b.*?</script>|<!DOCTYPE[^>]*>`).ReplaceAllString(a.body, "")
@@ -58,6 +63,7 @@ func withItsDirection(t *testing.T, a answer) (wrong []string, shown map[string]
 		}
 		return 0
 	}
+	within := map[*postbox.Page]int{} // how many typed texts take their direction from it
 	var walk func(el, around *postbox.Page)
 	walk = func(el, around *postbox.Page) {
 		if el.Name == "title" { // the browser's own line, not the page's
@@ -65,6 +71,17 @@ func withItsDirection(t *testing.T, a answer) (wrong []string, shown map[string]
 		}
 		if directed(el) {
 			around = el
+		}
+		for name, asks := range el.Attrs {
+			if !strings.HasPrefix(name, "data-confirm") {
+				continue
+			}
+			for _, at := range typedWord.FindAllStringSubmatchIndex(asks, -1) {
+				shown[asks[at[2]:at[3]]] = true
+				if !isolated(asks, at[0], at[1]) {
+					wrong = append(wrong, asks[at[2]:at[3]]+", in the question "+asks)
+				}
+			}
 		}
 		text := el.Data
 		if el.Name == "input" && !slices.Contains([]string{"hidden", "checkbox", "radio"}, el.Attrs["type"]) {
@@ -75,6 +92,14 @@ func withItsDirection(t *testing.T, a answer) (wrong []string, shown map[string]
 			ok := around != nil && auto(around)
 			if ok && el.Name != "input" {
 				ok = unicode.Is(unicode.Hebrew, firstLetter(around))
+				_, labelled := around.Attrs["data-label"]
+				cut := strings.Contains(around.Attrs["class"], "truncate") // "…" belongs where its own reading ends
+				if ok && !cut && (labelled || slices.Contains([]string{"table", "tr", "td", "th", "ul", "ol", "li", "label"}, around.Name)) {
+					ok = false
+				}
+				if within[around]++; around.Name != "textarea" && within[around] > 1 {
+					ok = false
+				}
 			}
 			if !ok {
 				wrong = append(wrong, m[1]+", in "+strings.Join(strings.Fields(text), " "))
@@ -88,11 +113,23 @@ func withItsDirection(t *testing.T, a answer) (wrong []string, shown map[string]
 	return wrong, shown
 }
 
+// isolated says whether what stands from one place to another in a text that has
+// no elements is set apart: the first letter after the mark that begins it is its
+// own, and the mark that ends it comes after.
+func isolated(text string, from, to int) bool {
+	begin := strings.LastIndex(text[:from], "\u2068")
+	if begin < 0 || strings.Contains(text[begin:from], "\u2069") || strings.IndexFunc(text[begin:from], unicode.IsLetter) >= 0 {
+		return false
+	}
+	return strings.Contains(text[to:], "\u2069")
+}
+
 func TestWhatPeopleTypedHasItsOwnDirectionOnEveryAdminPage(t *testing.T) { // GRD-AC27, GRD-AC28, decided for T13
 	t.Parallel()
 	r, s := oauthRouter(t, site, true)
 	v := admin(t, r)
 	form := newID(t, v.post("/admin/forms/new", url.Values{"name": {rtl + "form"}}), `^/admin/forms/([^/]+)/edit$`)
+	second := newID(t, v.post("/admin/forms/new", url.Values{"name": {rtl + "second"}}), `^/admin/forms/([^/]+)/edit$`)
 	list := newID(t, v.post("/admin/waitlists/new", url.Values{"name": {rtl + "waitlist"}, "confirm_subject": {rtl + "confirmation"}, "confirm_body": {rtl + "text"}}), `^/admin/waitlists/([^/]+)/edit$`)
 	stranger := newVisitor(t, r)
 	for _, message := range []string{rtl + "message", rtl + `held <a href="http://example.com/offer">look</a>`} {
@@ -102,10 +139,11 @@ func TestWhatPeopleTypedHasItsOwnDirectionOnEveryAdminPage(t *testing.T) { // GR
 		must(t, stranger.send(req), 302)
 	}
 	must(t, stranger.post("/w/"+list, url.Values{"email": {"dana@example.com"}, "name": {rtl + "joined"}}), 302)
-	must(t, v.post("/admin/waitlists/"+list+"/broadcast", url.Values{"subject": {rtl + "subject"}, "body": {rtl + "letter"}}), 302)
+	writes := "/admin/waitlists/" + list + "/broadcast"
+	must(t, sendsLetter(t, v, v.get(writes), url.Values{"subject": {rtl + "subject"}, "body": {rtl + "letter"}}), 302)
 	must(t, v.post("/admin/rules", url.Values{"kind": {"allow"}, "type": {"email"}, "value": {"dana@example.org"}, "note": {rtl + "note"}}), 303)
 	must(t, v.post("/admin/rules", url.Values{"kind": {"block"}, "type": {"keyword"}, "value": {rtl + "keyword"}}), 303)
-	must(t, v.post("/admin/tokens", url.Values{"name": {rtl + "token"}, "scopes": {"read"}, "reach": {"listed"}, "form_ids": {form}}), 200)
+	made := must(t, said(t, v, v.post(addToken, url.Values{"name": {rtl + "token"}, "scopes": {"read"}, "reach": {"listed"}, "form_ids": {form, second}})), 200)
 	if err := s.CreateUser(rtl+"user", "a long password"); err != nil {
 		t.Fatal(err)
 	}
@@ -113,7 +151,7 @@ func TestWhatPeopleTypedHasItsOwnDirectionOnEveryAdminPage(t *testing.T) { // GR
 	if err != nil {
 		t.Fatal(err)
 	}
-	code, err := s.CreateAuthCode(store.AuthCode{ClientID: app.ID, UserID: theAdmin(t, s).ID, RedirectURI: "http://127.0.0.1:9/callback", CodeChallenge: "x", Scopes: []string{"read"}, FormIDs: []string{form}})
+	code, err := s.CreateAuthCode(store.AuthCode{ClientID: app.ID, UserID: theAdmin(t, s).ID, RedirectURI: "http://127.0.0.1:9/callback", CodeChallenge: "x", Scopes: []string{"read"}, FormIDs: []string{form, second}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -144,6 +182,7 @@ func TestWhatPeopleTypedHasItsOwnDirectionOnEveryAdminPage(t *testing.T) { // GR
 			look(path+" beside its list", opened(v, path))
 		}
 	})
+	look("a new token", made)
 	look("the search", must(t, v.get("/admin/search?q="+url.QueryEscape(rtl+"message")), 200))
 	asks := strings.Replace(askForAccess(t, v), "client_id=", "client_id="+app.ID+"&was=", 1)
 	look("letting an app in", must(t, v.get(asks), 200))
@@ -151,11 +190,11 @@ func TestWhatPeopleTypedHasItsOwnDirectionOnEveryAdminPage(t *testing.T) { // GR
 	bad := url.Values{"redirect": {"nowhere"}}
 	look("a new waitlist with a mistake", v.post("/admin/waitlists/new", merged(bad, url.Values{"name": {rtl + "again"}, "confirm_subject": {rtl + "again"}, "confirm_body": {rtl + "again"}})))
 	look("a form's settings with a mistake", v.post("/admin/forms/"+form+"/edit", merged(bad, url.Values{"name": {rtl + "again"}})))
-	look("an email with a mistake", v.post("/admin/waitlists/"+list+"/broadcast", url.Values{"subject": {rtl + "again"}, "body": {""}}))
+	look("an email with a mistake", v.post(writes, url.Values{"subject": {rtl + "again"}, "body": {""}}))
 	look("a new user with a mistake", v.post("/admin/users/new", url.Values{"username": {rtl + "again"}, "password": {"short"}, "confirm_password": {"short"}}))
 	look("a new token with a mistake", v.post("/admin/tokens", url.Values{"name": {rtl + "again"}, "reach": {"all"}}))
 
-	for _, kind := range []string{"form", "waitlist", "confirmation", "text", "message", "held", "sender", "field", "value", "subject", "letter", "note", "keyword", "token", "user", "app", "again"} {
+	for _, kind := range []string{"form", "waitlist", "confirmation", "text", "second", "message", "held", "sender", "field", "value", "subject", "letter", "note", "keyword", "token", "user", "app", "again"} {
 		if !all[kind] {
 			t.Errorf("no page showed what was typed as %q: this test looks past it", kind)
 		}
@@ -202,6 +241,19 @@ func TestTheReaderOfDirectionsKnowsWhoseATextIs(t *testing.T) {
 		`<p dir="rtl">שלום x</p>`:                                    false,
 		`<p dir="auto"><b>שלום x</b></p><i>שלום x</i>`:               false,
 		`<input type="text" value="שלום x">`:                         false,
+		`<td><bdi>שלום x</bdi>, <bdi>שלום y</bdi></td>`:              true,
+		`<td dir="auto"><bdi>שלום x</bdi>, 2</td>`:                   true,
+		`<td><bdi>שלום x, שלום y</bdi></td>`:                         false,
+		`<td dir="auto">שלום x</td>`:                                 false,
+		`<td class="nowrap truncate" dir="auto">שלום x</td>`:         true,
+		`<label dir="auto">שלום x</label>`:                           false,
+		`<p dir="auto" data-label="Forms">שלום x</p>`:                false,
+		"<form data-confirm-title=\"Remove \u2068שלום x\u2069?\">":   true,
+		"<form data-confirm=\"\u2068“שלום x”\u2069 goes out.\">":     true,
+		`<form data-confirm-title="Remove שלום x?">`:                 false,
+		"<form data-confirm=\"\u2068a\u2069 שלום x\u2069\">":         false,
+		"<form data-confirm=\"\u2068Remove שלום x\u2069\">":          false,
+		"<form data-confirm=\"\u2068שלום x\">":                       false,
 	} {
 		if wrong, _ := withItsDirection(t, answer{body: markup}); (len(wrong) == 0) != ok {
 			t.Errorf("%s: right is %v, and it finds %q", markup, ok, wrong)

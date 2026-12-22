@@ -56,7 +56,7 @@ func TestEveryPageOfTheSettingsHasOneHeadingAndNamesItsColumns(t *testing.T) { /
 		"waitlist.new, errors": v.post("/admin/waitlists/new", nil), "waitlist.settings, errors": v.post("/admin/waitlists/w1/edit", nil),
 		"waitlist.write, errors": v.post(writeTo, nil), "settings.newuser, errors": v.post("/admin/users/new", nil),
 		"settings.account, errors": v.post("/admin/account/password", nil), "settings.newtoken, errors": v.post(addToken, nil),
-		"settings.tokens, made": v.post(addToken, url.Values{"name": {"Script"}, "scopes": {"read"}, "reach": {"all"}}),
+		"settings.tokens, made": said(t, v, v.post(addToken, url.Values{"name": {"Script"}, "scopes": {"read"}, "reach": {"all"}})),
 	} {
 		if n := mainHeadings(a); n != 1 {
 			t.Errorf("%s: %d main headings, want one", state, n)
@@ -149,6 +149,9 @@ func TestWhatIsNotDoneInTheSettingsIsNeverSaidToBeDone(t *testing.T) { // GRD-AC
 				if err := s.DB().QueryRow(ask).Scan(&path); err != nil {
 					t.Fatal(err)
 				}
+			}
+			if path == writeTo { // with the number of people that its page shows
+				try.sent = merged(filled(t, must(t, v.get(path), 200), path), try.sent)
 			}
 			if routeOf(r, "POST", path) == "" {
 				t.Fatalf("nothing answers %s", path)

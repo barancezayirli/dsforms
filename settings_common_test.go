@@ -35,11 +35,15 @@ func questionBefore(a answer, action string) (title, text string) {
 			continue
 		}
 		if el.has("data-confirm") {
-			title, text = el.attr("data-confirm-title"), el.attr("data-confirm")
+			title, text = bare(el.attr("data-confirm-title")), bare(el.attr("data-confirm"))
 		}
 	}
 	return title, text
 }
+
+// bare is a text without the two characters that nobody sees, which give what
+// stands between them a direction of its own. An attribute can have no <bdi>.
+func bare(text string) string { return strings.NewReplacer("\u2068", "", "\u2069", "").Replace(text) }
 
 // notDone fails unless the answer to something that could not be done says so,
 // in the look, there or on the page it leads to.
