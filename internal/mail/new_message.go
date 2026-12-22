@@ -1,0 +1,80 @@
+package mail
+
+import (
+	"cmp"
+	"fmt"
+	"slices"
+	"strings"
+
+	"github.com/barancezayirli/formward/internal/letter"
+	"github.com/barancezayirli/formward/internal/sender"
+	"github.com/barancezayirli/formward/internal/store"
+)
+
+// How much of a message its email holds; the rest is read in the admin.
+const fieldsShown, textShown = 10, 1000
+
+// newMessage is the email about a submission.
+func (m *Mailer) newMessage(form store.Form, sub store.Submission) (subject string, l letter.Letter) {
+	base := strings.TrimRight(m.BaseURL, "/")
+	at := base + "/admin/forms/" + form.ID
+	l = letter.Letter{
+		Brand:  "Formward",
+		Mark:   true,
+		Title:  "A new message in " + form.Name,
+		Quoted: true,
+		Button: &letter.Link{Text: "Read and answer", URL: at + "/submissions/" + sub.ID},
+		Foot:   "You get this because you asked for an email for each new message in " + form.Name + ".",
+
+		FootLink: &letter.Link{Text: "Change it", URL: at + "/edit"},
+	}
+
+	fields, text := sender.Split(sub.Data)
+	nameKey, named := sender.NameField(sub.Data)
+	if named && text != "" {
+		l.Title, l.Intro = sub.Data[nameKey]+" wrote to you", "in "+form.Name
+		fields = slices.DeleteFunc(fields, func(f sender.Field) bool { return f.Key == nameKey })
+	}
+
+	// Name, email, then A to Z.
+	emailKey, mailed := sender.EmailField(sub.Data)
+	rank := func(f sender.Field) int {
+		switch {
+		case named && f.Key == nameKey:
+			return 0
+		case mailed && f.Key == emailKey:
+			return 1
+		default:
+			return 2
+		}
+	}
+	slices.SortStableFunc(fields, func(a, b sender.Field) int {
+		return cmp.Or(cmp.Compare(rank(a), rank(b)), cmp.Compare(strings.ToLower(a.Key), strings.ToLower(b.Key)))
+	})
+
+	var after []string
+	if more := len(fields) - fieldsShown; more > 0 {
+		s := "s"
+		if more == 1 {
+			s = ""
+		}
+		after = append(after, fmt.Sprintf("And %d more field%s. Open the message to see all of them.", more, s))
+		fields = fields[:fieldsShown]
+	}
+	for _, f := range fields {
+		l.Facts = append(l.Facts, letter.Fact{Name: f.Key, Value: f.Value})
+	}
+	if start, cut := sender.Excerpt(text, textShown); cut {
+		l.Body = []letter.Span{{Text: start + "…"}}
+		after = append(after, "The message goes on. Open it to read all of it.")
+	} else if text != "" {
+		l.Body = []letter.Span{{Text: start}}
+	}
+
+	received := "Received on " + sub.CreatedAt.UTC().Format("Jan 2, 2006 at 15:04 UTC")
+	if sub.IP != "" {
+		received += " from " + sub.IP
+	}
+	l.After = strings.Join(append(after, received+"."), "\n")
+	return "[Formward] New submission: " + form.Name, l
+}
