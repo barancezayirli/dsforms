@@ -28,3 +28,5 @@ Lead, 2026-12-21, after the second look:
 - An uploaded backup is put in WAL mode before it takes the data file's place.
 - A data file whose newest log is still set aside is not opened: the app says to move the log back.
 - Every refusal is tested by doing what it says.
+- An owner who moved the old data file back and one who deleted it leave the same files behind, so the message about a log that is still aside names both cases and what to do in each.
+- Unfinished copies that 1.3.0 left in the temp folder are not removed: they are named like an owner's own backups.
