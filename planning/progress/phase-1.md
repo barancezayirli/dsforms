@@ -127,3 +127,5 @@
 - 2026-12-22 04:54 T10 tests for the sender rule at 530ecec (local): 302 spellings compared with 1.3.0, 166 differ today; four points decided
 - 2026-12-22 05:01 T10 tests complete at 03d6b0d (local), 341 spellings; escalation started
 - 2026-12-22 05:32 T10 sender rule rewritten (e90e165), gates 6/6; last look at it and trial. T11: tests for the last points started
+- 2026-12-22 05:50 T10 done: gates passed at 437a76f
+- 2026-12-22 05:50 T10 tried by hand at e90e165: 44 checks, 16 emails, all right. F4 (small): a receiver's address with a dot at the end, quotes that aren't a pair

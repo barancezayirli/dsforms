@@ -442,7 +442,7 @@ Produces: the part `message-fields` in `templates/parts.html`, given a list of `
 - [x] GRD-AC49: inbox_test.go, internal/store/deleted_test.go
 
 ### T10 · Look: the emails
-Status: in progress
+Status: done
 Covers: GRD-R14, GRD-AC36, GRD-AC37, GRD-AC38, GRD-D9, GRD-D10, GRD-D14, GRD-D15, GRD-D16, GRD-D17, GRD-R21, GRD-AC47, T10-AC1
 Depends on: T3
 Touches: internal/letter (new), internal/mail, internal/handler/digest.go, internal/handler/waitlist_submit.go, internal/broadcaster, internal/store (one query for the broadcast), main.go (interface checks), AGENTS.md, .claude/workflow.conf (`letter` in `sensitive=`: it puts what visitors typed into emails)
@@ -495,11 +495,11 @@ Produces: `letter.Render(l letter.Letter) (text, html string, err error)`; `(*ma
 - GRD-AC47: two people with different names → each email holds its own name and position (default)
 
 #### Criteria
-- [ ] GRD-AC36
-- [ ] GRD-AC37
-- [ ] GRD-AC38
-- [ ] GRD-AC47
-- [ ] T10-AC1 Nothing a person typed can add or change a header of an email, in any of the emails, and names with accents read right.
+- [x] GRD-AC36: email_test.go, internal/mail/new_message_test.go, internal/handler/digest_test.go, internal/handler/confirmation_test.go, internal/broadcaster/broadcast_email_test.go, upgrade_test.go, e2e/email.spec.ts; pictures in planning/qa/phase-1/T10
+- [x] GRD-AC37: internal/letter/letter_test.go, internal/mail/new_message_test.go
+- [x] GRD-AC38: internal/letter/letter_test.go, internal/mail/new_message_test.go, internal/handler/digest_test.go, internal/broadcaster/broadcast_email_test.go
+- [x] GRD-AC47: internal/broadcaster/broadcast_email_test.go, internal/store/recipient_test.go
+- [x] T10-AC1 Nothing a person typed can add or change a header of an email, in any of the emails, and names with accents read right: internal/mail/headers_test.go, internal/mail/only_here_test.go
 
 ### T11 · Quarantine: read what a held message says
 Status: in progress
