@@ -8,10 +8,12 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"syscall"
 	"testing"
@@ -109,9 +111,9 @@ func beACommand(path string, in io.Reader) error {
 					err = conn.QueryRowContext(context.Background(), "SELECT count(*) FROM forms").Scan(&n)
 				}
 			}
-		case "fill": // the log, so that it takes a while to write it into the file
+		case "fill": // the log, so that there is something to write into the file
 			s.DB().SetMaxOpenConns(1)
-			for _, do := range []string{"PRAGMA wal_autocheckpoint = 0", "CREATE TABLE filler (b)", "INSERT INTO filler VALUES (randomblob(60000000))"} {
+			for _, do := range []string{"PRAGMA wal_autocheckpoint = 0", "CREATE TABLE filler (b)", "INSERT INTO filler VALUES (randomblob(100000))"} {
 				if _, err = s.DB().Exec(do); err != nil {
 					break
 				}
@@ -302,6 +304,73 @@ func TestAWriteBeforeAnUndoneRestoreIsKept(t *testing.T) {
 	}
 }
 
+// TestAnUndoingThatCannotRemoveTheRestoredFileSaysWhatToDo is GRD-AC10: the restored
+// file, or its log, stays where the previous database belongs. The restore says so,
+// and that the previous one is parked; doing what it says brings everything back.
+// It replaces remove, so it is not parallel.
+func TestAnUndoingThatCannotRemoveTheRestoredFileSaysWhatToDo(t *testing.T) {
+	for _, stays := range []string{"-wal", "-shm", ""} {
+		t.Run("GRD-AC10 what stays is the data file's name and "+strconv.Quote(stays), func(t *testing.T) {
+			live, dbPath, upload := restoreFixture(t)
+			beside := startCommand(t, dbPath)
+			s := &steppedStore{Store: live, path: dbPath}
+			s.onClosed = func() { // so that the log holds something nothing else does
+				if !beside.does(t, "write late") {
+					t.Fatal("the command could not write")
+				}
+			}
+			s.onOpen = func(int) error {
+				leaveALog(t, dbPath)
+				return errors.New(CannotBeOpen)
+			}
+			real := remove
+			t.Cleanup(func() { remove = real })
+			tried := false
+			remove = func(name string) error {
+				if name == dbPath+stays {
+					tried = true
+					return &os.PathError{Op: "remove", Path: name, Err: syscall.EPERM}
+				}
+				return real(name)
+			}
+
+			err := Import(s, upload, dbPath)
+			if !tried {
+				t.Fatalf("nothing tried to remove the file, so this tests nothing: %v", err)
+			}
+			if !errors.Is(err, ErrUnavailable) || errors.Is(err, ErrRolledBack) || errors.Is(err, ErrRejected) {
+				t.Fatalf("the restore ended with %v, want ErrUnavailable alone", err)
+			}
+			if s.opens != 1 {
+				t.Errorf("a file was opened %d times, want once: the previous database is not back", s.opens)
+			}
+			parked := dbPath + rollbackSuffix
+			for _, want := range []string{
+				CannotBeOpen,
+				"remove " + dbPath + stays + ": " + syscall.EPERM.Error(),
+				"could not be moved back",
+				"Do not restart until " + parked + " and its log have been moved back to " + dbPath + ";",
+				"default admin login",
+			} {
+				if !strings.Contains(err.Error(), want) {
+					t.Errorf("it does not say %q:\n%v", want, err)
+				}
+			}
+
+			for _, part := range []string{"", "-wal", "-shm"} {
+				if err := os.Rename(parked+part, dbPath+part); err != nil && !(part == "-shm" && errors.Is(err, fs.ErrNotExist)) {
+					t.Fatalf("what is said cannot be done: %v", err)
+				}
+			}
+			again, err := store.Open(dbPath)
+			if err != nil {
+				t.Fatal(err)
+			}
+			holds(t, again, dbPath, []string{"f1", "late"})
+		})
+	}
+}
+
 // TestACommandGoesOnAfterAnUndoneRestore is GRD-AC10: a command that had the data
 // file open all the time has the right one again, and what it saves is there.
 func TestACommandGoesOnAfterAnUndoneRestore(t *testing.T) {
@@ -393,7 +462,8 @@ func writingTheLog(t *testing.T, file *os.File) bool {
 //
 // The command is held still at that moment: it is the last one, and it is writing
 // the log into the file. When Import keeps it from being the last one, there is no
-// such moment, and it closes at once.
+// such moment, and it closes at once. One that is too quick to be held still shows
+// that it was the last one by the log it removed, so no size or speed decides.
 func TestACommandThatClosesDuringTheSwapLeavesTheRestoredLog(t *testing.T) {
 	t.Parallel()
 	live, dbPath, upload := restoreFixture(t)
@@ -423,6 +493,9 @@ func TestACommandThatClosesDuringTheSwapLeavesTheRestoredLog(t *testing.T) {
 			select {
 			case said := <-closed:
 				closed <- said
+				if _, err := os.Lstat(dbPath + "-wal"); err != nil { // it was too quick to be seen
+					t.Fatalf("GRD-AC10 the command was the last one, and removed the log: %v", err)
+				}
 				return
 			default:
 			}

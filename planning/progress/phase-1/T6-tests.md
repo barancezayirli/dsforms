@@ -45,6 +45,7 @@ Tried on a throwaway fix: all green on macOS and Linux, `T6-docker.sh` too, and 
 | a link | `TestARestoreThroughALink`, `TestALinkInTheDataFilesPlace`, `TestSomethingElseInTheDataFilesPlace` |
 | `internal/sqlfile` | the last `mode=` counts, not the first; one `%` that escapes nothing leaves the others alone; a link to `..` from inside |
 | old unfinished copies | `TestABackupRemovesOldUnfinishedOnes` |
+| added after the build, green | `TestAnUndoingThatCannotRemoveTheRestoredFileSaysWhatToDo` (does by hand what the message says), `TestABackupGoesOnBesideUnfinishedOnesItCannotRemove` (both warnings) |
 
 - **Undoing over a file that was put in place:** remove it and its log before the old log comes back. Between the two, the restored file would be read with the old one's log.
 - **A link:** `DataFile.Path` is the file it leads to, so the restore, the sweep and the Backups page work there. What lies beside the link is still looked at and warned of. An unfinished upload 1.3.0 left beside a link is no longer swept.

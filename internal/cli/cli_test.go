@@ -666,6 +666,83 @@ func TestABackupRemovesOldUnfinishedOnes(t *testing.T) {
 	}
 }
 
+// TestABackupGoesOnBesideUnfinishedOnesItCannotRemove is GRD-AC11: a folder that
+// cannot be read, and files that cannot be removed. It says which, and the backup
+// is made all the same.
+func TestABackupGoesOnBesideUnfinishedOnesItCannotRemove(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root may read every folder and remove every file")
+	}
+	newInstall(t)
+	const backup = "dsforms-backup-" // how the name of one starts
+	left := []string{".unfinished-1-" + backup + "2025-01-02-030000.db", ".unfinished-2-" + backup + "2025-01-03-030000.db"}
+	for _, tc := range []struct {
+		what   string
+		rights os.FileMode // of the folder, while the old ones are looked for
+		says   func(folder string) string
+	}{
+		{"the folder cannot be read", 0o300, func(folder string) string {
+			return "Warning: cannot look for unfinished copies in " + folder + ": open " + folder + ": permission denied\n"
+		}},
+		{"they cannot be removed", 0o500, func(folder string) string {
+			var says string
+			for _, name := range left {
+				says += "Warning: cannot remove an unfinished copy: remove " + filepath.Join(folder, name) + ": permission denied\n"
+			}
+			return says
+		}},
+	} {
+		t.Run("GRD-AC11 "+tc.what, func(t *testing.T) {
+			folder := t.TempDir()
+			t.Setenv("BACKUP_LOCAL_DIR", folder)
+			ownTemp(t)
+			old := time.Now().Add(-25 * time.Hour)
+			for _, name := range left {
+				if err := os.WriteFile(filepath.Join(folder, name), []byte(name), 0o600); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.Chtimes(filepath.Join(folder, name), old, old); err != nil {
+					t.Fatal(err)
+				}
+			}
+			open := func() {
+				if err := os.Chmod(folder, 0o700); err != nil {
+					t.Error(err)
+				}
+			}
+			real := rename
+			t.Cleanup(func() { rename = real; open() })
+			rename = func(from, to string) error { // the backup itself may be written
+				open()
+				return real(from, to)
+			}
+			if err := os.Chmod(folder, tc.rights); err != nil {
+				t.Fatal(err)
+			}
+
+			out, errOut, code := run("backup", "create")
+			made := regexp.MustCompile(`^Backup created: (\S+)\n$`).FindStringSubmatch(out)
+			if code != 0 || made == nil {
+				t.Fatalf("it ended with %d, %q and %q; want a backup", code, out, errOut)
+			}
+			if want := tc.says(folder); errOut != want {
+				t.Errorf("it warns\n%q, want\n%q", errOut, want)
+			}
+			if want := append(slices.Clone(left), filepath.Base(made[1])); !slices.Equal(namesIn(t, folder), want) {
+				t.Errorf("the folder holds %q, want %q", namesIn(t, folder), want)
+			}
+			s, err := store.Open(made[1])
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer s.Close()
+			if form, err := s.GetForm("contact"); err != nil || form.Name != "Contact" {
+				t.Errorf("the backup holds the form %+v, %v", form, err)
+			}
+		})
+	}
+}
+
 // TestACommandWithNoDataFileToOpen is GRD-R6 and GRD-AC10: the words of 1.3.0
 // when the file cannot be opened, and a refusal said the way every error is.
 func TestACommandWithNoDataFileToOpen(t *testing.T) {
