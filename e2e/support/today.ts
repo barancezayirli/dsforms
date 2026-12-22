@@ -3,9 +3,10 @@
  * words that belong to the page, and what can be pressed or filled in, by the start of its name. The menu, the search
  * and the notices around a page are not here. A task that restyles a page keeps all of it, or changes a line here and
  * says which line of the design does. `headings` are those over the columns of a table: a phone shows a list, which has
- * none (planning/design/brief.md, "On a phone").
+ * none (planning/design/brief.md, "On a phone"). `notOnAPhone` are the controls that a picture leaves out there, and
+ * that have another way.
  */
-export const today: Record<string, { words: string[]; controls: string[]; headings?: string[] }> = {
+export const today: Record<string, { words: string[]; controls: string[]; headings?: string[]; notOnAPhone?: string[] }> = {
   'sign in': { words: [], controls: ['Username', 'Password', 'Log in'] },
   'sign in, refused': { words: ['Invalid username or password.'], controls: ['Username', 'Password', 'Log in'] },
   'sign in, after a sign-out that did not finish': { words: ['could not be ended on the server', 'change your password'], controls: ['Username', 'Password', 'Log in'] },
@@ -52,6 +53,7 @@ export const today: Record<string, { words: string[]; controls: string[]; headin
     words: ['/f/', 'Total', 'Unread', 'Held', 'A visitor', 'visitor-', 'Please call me about order', 'new', '1–1 of 1'],
     controls: ['Export CSV', 'Settings', 'Mark all read', 'review them', 'Select this submission', 'A visitor', 'Delete submission', 'Rows'],
     headings: ['From', 'Preview', 'Signals', 'Received'],
+    notOnAPhone: ['Delete submission'], // batch-1/messages-phone.png: by ticking, or where the message is read
   },
   'form, no messages': { words: ['/f/', 'inbox zero', 'nothing quarantined', 'No submissions yet'], controls: ['Export CSV', 'Settings', 'Mark all read', 'Get the snippet'] },
   'form settings': {

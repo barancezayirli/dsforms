@@ -432,3 +432,64 @@ func TestAFieldCalledMessageIsTheTextInAnySpelling(t *testing.T) { // GRD-AC21
 		})
 	}
 }
+
+func TestWhoeverGaveAnAddressTheFormTookCanBeAnswered(t *testing.T) { // GRD-AC21, forms.message.3
+	t.Parallel()
+	r, s := testRouter(t)
+	aForm(t, s, "f1", "Contact")
+	v := admin(t, r)
+	// to is the address alone, as a mail program takes it (RFC 6068): quoted
+	// where a mark in it would begin another address.
+	for _, tt := range []struct{ typed, to string }{
+		{"ada@example.com", "ada@example.com"},
+		{"  ada@example.com ", "ada@example.com"},
+		{"Ada.Lind+news@Example.com", "Ada.Lind+news@Example.com"},
+		{"ada@localhost", "ada@localhost"},
+		{"<ada@example.com>", "ada@example.com"},
+		{"Ada Lind <ada@example.com>", "ada@example.com"},
+		{`"Lind, Ada" <ada@example.com>`, "ada@example.com"},
+		{`"x?bcc=y@evil.example" <ada@example.com>`, "ada@example.com"},
+		{"=?utf-8?q?Ad=C3=A5?= <ada@example.com>", "ada@example.com"},
+		{"ada@example.com (Ada Lind)", "ada@example.com"},
+		{"jörg@bücher.example", "jörg@bücher.example"},
+		{`"a,b"@example.com`, `"a,b"@example.com`},
+		{`Ada <"a,b"@example.com>`, `"a,b"@example.com`},
+		{`"a b"@example.com`, `"a b"@example.com`},
+		{`"ada,evil@evil.example"@example.com`, `"ada,evil@evil.example"@example.com`},
+		{`"ada?bcc=evil@evil.example"@example.com`, `"ada?bcc=evil@evil.example"@example.com`},
+		{"Ada <ada?bcc=evil&cc=evil@example.com>", "ada?bcc=evil&cc=evil@example.com"},
+		{"ada%0aBcc:evil@example.com", ""}, // refused: a colon does not stand in an address
+		{"ada%2Cevil@example.com", "ada%2Cevil@example.com"},
+	} {
+		sent := newVisitor(t, r).post("/f/f1", url.Values{"name": {"Ada"}, "email": {tt.typed}, "message": {"Can you call me?"}})
+		if tt.to == "" {
+			if sent.status != 400 {
+				t.Errorf("GRD-AC21 the form answers %q with %d, want 400: this test needs its address", tt.typed, sent.status)
+			}
+			continue
+		}
+		var id string
+		if err := s.DB().QueryRow("SELECT id FROM submissions").Scan(&id); err != nil {
+			t.Errorf("GRD-AC21 the form did not take %q: %d, %v", tt.typed, sent.status, err)
+			continue
+		}
+		if _, err := s.DB().Exec("UPDATE submissions SET is_held = 0"); err != nil { // odd enough to be held, some of them
+			t.Fatal(err)
+		}
+		bothWays(t, v, "/admin/forms/f1/submissions/"+id, func(where string, a answer) {
+			reply := hrefs(a, "Reply")
+			if len(reply) != 1 || strings.Contains(a.words, "no email address") {
+				t.Errorf("GRD-AC21 %s: %q was taken, and there are %d ways to reply", where, tt.typed, len(reply))
+				return
+			}
+			address, ok := strings.CutPrefix(reply[0], "mailto:")
+			to, err := url.PathUnescape(address)
+			if !ok || err != nil || to != tt.to || strings.ContainsAny(address, "?&,\r\n \"") {
+				t.Errorf("GRD-AC21 %s: %q is answered with %q, want %q and nothing beside it", where, tt.typed, reply[0], tt.to)
+			}
+		})
+		if _, err := s.DB().Exec("DELETE FROM submissions"); err != nil {
+			t.Fatal(err)
+		}
+	}
+}

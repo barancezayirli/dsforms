@@ -138,3 +138,36 @@ func TestSearchIsNeverFalseWhenAQueryFails(t *testing.T) { // GRD-AC22, design E
 		}
 	})
 }
+
+func TestASearchCountsItsFirst50DifferentWords(t *testing.T) { // GRD-AC22
+	t.Parallel()
+	r, s := testRouter(t)
+	aForm(t, s, "f1", "Contact")
+	word := func(kind string, n int) (out []string) {
+		for i := range n {
+			out = append(out, fmt.Sprintf("%s%05d", kind, i))
+		}
+		return out
+	}
+	there := word("word", 60)
+	accepted(t, s, "f1", "m", time.Hour, map[string]string{"message": strings.Join(there, " ")})
+	v := admin(t, r)
+	for _, tt := range []struct {
+		what  string
+		words []string
+		found bool
+	}{
+		{"50 that are there, then one that is not", append(slices.Clone(there[:50]), "absent"), true},
+		{"49 that are there, then one that is not", append(slices.Clone(there[:49]), "absent"), false},
+		{"one of them 60 times, then one that is not", append(slices.Repeat(there[:1], 60), "absent"), false},
+		{"one of them 5,000 times", slices.Repeat(there[:1], 5000), true},
+		{"50 that are there, then 20,000 that are not", append(slices.Clone(there[:50]), word("absent", 20_000)...), true},
+	} {
+		a := v.get("/admin/search?q=" + strings.Join(tt.words, "+"))
+		if a.status != 200 {
+			t.Errorf("GRD-AC22 %s: %d", tt.what, a.status)
+		} else if found := len(hits(a)) == 1; found != tt.found {
+			t.Errorf("GRD-AC22 %s: found %v, want %v", tt.what, found, tt.found)
+		}
+	}
+}
