@@ -9,14 +9,16 @@ package dbfail
 import (
 	"context"
 	"database/sql"
+	"database/sql/driver"
 	"errors"
 	"fmt"
 	"path/filepath"
 	"sync"
 	"testing"
 
-	"github.com/barancezayirli/formward/internal/sqlfile"
 	"modernc.org/sqlite"
+
+	"github.com/barancezayirli/formward/internal/sqlfile"
 )
 
 // Word is in what a refused query answers, and nobody should ever be shown it.
@@ -31,12 +33,15 @@ type Queries struct {
 	n    int
 	fail func(n int) bool
 	away bool // the test's own queries are neither counted nor refused
+
+	wait   int   // if set, how many milliseconds a new connection waits for a lock
+	waited []int // how many each connection was opened with
 }
 
 var watched sync.Map // the path of a data file → its *Queries
 
 func init() {
-	sqlite.RegisterConnectionHook(func(_ sqlite.ExecQuerierContext, dsn string) error {
+	sqlite.RegisterConnectionHook(func(conn sqlite.ExecQuerierContext, dsn string) error {
 		path, _, _ := sqlfile.Parse(dsn) // the store opens a file: address
 		found, ok := watched.Load(asSQLiteNamesIt(path))
 		if !ok {
@@ -52,13 +57,38 @@ func init() {
 		if q.fail != nil && q.fail(q.n) {
 			return errRefused
 		}
-		return nil
+		wait, err := waitOf(conn)
+		q.waited = append(q.waited, wait)
+		if err == nil && q.wait != 0 {
+			_, err = conn.ExecContext(context.Background(), fmt.Sprint("PRAGMA busy_timeout = ", q.wait), nil)
+		}
+		return err
 	})
+}
+
+// waitOf is how many milliseconds a connection waits for a lock before it gives up.
+func waitOf(conn sqlite.ExecQuerierContext) (int, error) {
+	rows, err := conn.QueryContext(context.Background(), "PRAGMA busy_timeout", nil)
+	if err != nil {
+		return 0, err
+	}
+	row := make([]driver.Value, 1)
+	if err := errors.Join(rows.Next(row), rows.Close()); err != nil {
+		return 0, err
+	}
+	wait, ok := row[0].(int64)
+	if !ok {
+		return 0, fmt.Errorf("the wait for a lock is %v", row[0])
+	}
+	return int(wait), nil
 }
 
 func asSQLiteNamesIt(path string) string {
 	if whole, err := filepath.EvalSymlinks(path); err == nil {
 		return whole
+	}
+	if folder, err := filepath.EvalSymlinks(filepath.Dir(path)); err == nil { // it is not there yet
+		return filepath.Join(folder, filepath.Base(path))
 	}
 	return path
 }
@@ -86,14 +116,43 @@ func Watch(t testing.TB, db *sql.DB) *Queries {
 		t.Fatal(err)
 	}
 	db.SetMaxIdleConns(0)
+	t.Cleanup(func() { _ = open.Close() })
+	return WatchFile(t, path)
+}
+
+// WatchFile notes every connection to a data file that may not be there yet, in a
+// folder that is. A query on a connection that is kept is not counted.
+func WatchFile(t testing.TB, path string) *Queries {
+	t.Helper()
 	q := &Queries{}
 	path = asSQLiteNamesIt(path)
 	watched.Store(path, q)
-	t.Cleanup(func() {
-		watched.Delete(path)
-		_ = open.Close()
-	})
+	t.Cleanup(func() { watched.Delete(path) })
 	return q
+}
+
+// Asked is how many queries there were since the last During began or ended, or
+// since the test began to watch.
+func (q *Queries) Asked() int {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	return q.n
+}
+
+// Wait has every new connection wait that many milliseconds for its turn to write.
+func (q *Queries) Wait(ms int) {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	q.wait = ms
+}
+
+// Waits is how many milliseconds each connection was opened with to wait for its
+// turn, of those since it was last asked.
+func (q *Queries) Waits() []int {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	defer func() { q.waited = nil }()
+	return q.waited
 }
 
 // During does one thing while the queries that fail says are refused, counted

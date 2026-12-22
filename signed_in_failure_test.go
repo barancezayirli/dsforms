@@ -40,7 +40,7 @@ func TestAHiccupSignsNobodyOut(t *testing.T) { // T15-AC2
 			"the user can't be read":    func(n int) bool { return n == 2 },
 		} {
 			var a answer
-			q.during(refused, func() { a = ask() })
+			q.During(refused, func() { a = ask() })
 			if a.status != http.StatusServiceUnavailable || a.to != "" {
 				t.Errorf("T15-AC2 %s, %s: %d to %q, want 503 and nowhere else", what, name, a.status, a.to)
 			}

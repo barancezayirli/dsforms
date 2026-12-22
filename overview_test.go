@@ -12,10 +12,11 @@ import (
 	"testing"
 	"time"
 
+	"github.com/go-chi/chi/v5"
+
 	"github.com/barancezayirli/formward/internal/config"
 	"github.com/barancezayirli/formward/internal/screen"
 	"github.com/barancezayirli/formward/internal/store"
-	"github.com/go-chi/chi/v5"
 )
 
 // notAll is the warning over a page that could not read everything (design E9).
@@ -640,7 +641,7 @@ func TestAPageOfManyFormsAsksNoMoreOfTheDatabase(t *testing.T) { // T7, across a
 	paths := []string{"/admin", "/admin/forms"}
 	one := map[string]int{}
 	for _, path := range paths {
-		one[path] = q.during(nil, func() { must(t, v.get(path), 200) })
+		one[path] = q.During(nil, func() { must(t, v.get(path), 200) })
 		if one[path] < 3 {
 			t.Fatalf("%s asked %d queries: they are not counted", path, one[path])
 		}
@@ -648,7 +649,7 @@ func TestAPageOfManyFormsAsksNoMoreOfTheDatabase(t *testing.T) { // T7, across a
 	add(2, 200)
 	for _, path := range paths {
 		var a answer
-		many := q.during(nil, func() { a = must(t, v.get(path), 200) })
+		many := q.During(nil, func() { a = must(t, v.get(path), 200) })
 		if !strings.Contains(a.words, "Form f1 ") || !strings.Contains(a.words, "Form f200 ") {
 			t.Errorf("%s does not show all 200 forms", path)
 		}

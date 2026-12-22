@@ -3,8 +3,10 @@ package underway
 import (
 	"context"
 	"maps"
+	"slices"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 )
 
@@ -192,5 +194,97 @@ func TestManyAtOnceAreAllWaitedFor(t *testing.T) {
 	close(letGo)
 	if left := waited(t, &w); len(left) != 0 || done.Load() != many {
 		t.Errorf("F7 %d of %d are done, left: %v", done.Load(), many, left)
+	}
+}
+
+// Whenever is for a worker: due at once, then each time it is woken and else after a
+// while. The clock is synctest's, so an hour takes no time.
+func TestAWorkerIsDueAtOnceWhenWokenAndAfterAWhile(t *testing.T) { // F7, T15-AC2
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		var w Work
+		start, wake := time.Now(), make(chan struct{})
+		var at []time.Duration
+		w.Whenever("mail", time.Hour, wake, func() {
+			at = append(at, time.Since(start))
+			if len(at) == 2 {
+				panic("zz-broken") // costs this round alone
+			}
+		})
+		time.Sleep(10 * time.Minute)
+		wake <- struct{}{}
+		time.Sleep(2*time.Hour + time.Minute)
+		synctest.Wait()
+		w.Stop()
+		synctest.Wait()
+		time.Sleep(5 * time.Hour)
+		if want := []time.Duration{0, 10 * time.Minute, 70 * time.Minute, 130 * time.Minute}; !slices.Equal(at, want) {
+			t.Errorf("F7 the rounds were after %v, want %v: none after the stop", at, want)
+		}
+	})
+}
+
+// What a stop cut off is counted by kind, beside what is only left. Whoever asks gets a
+// copy.
+func TestWhatIsCutOffIsCountedByKind(t *testing.T) { // F7, S3
+	t.Parallel()
+	var w Work
+	if got := w.GivenUp(); len(got) != 0 {
+		t.Errorf("F7 nothing was cut off, and it says %v", got)
+	}
+	for _, kind := range []string{"email", "webhook", "email"} {
+		w.GiveUp(kind)
+	}
+	want := map[string]int{"email": 2, "webhook": 1}
+	got := w.GivenUp()
+	if !maps.Equal(got, want) || len(given(&w)) != 0 {
+		t.Errorf("F7 it says %v was cut off and %v is left, want %v and nothing", got, given(&w), want)
+	}
+	got["email"] = 9
+	if again := w.GivenUp(); !maps.Equal(again, want) {
+		t.Errorf("F7 whoever asked changed what it says to %v", again)
+	}
+}
+
+// Without a *Work everything is done as ever, and nothing is counted: so do the tests
+// and the parts of the program that nobody stops.
+func TestWithoutAWorkAllIsDoneAndNothingCounted(t *testing.T) { // F7, decided 6
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		var w *Work
+		var did []string
+		w.Begin("a")()
+		if done, ok := w.Round("b"); !ok {
+			t.Error("F7 it says that a stop has begun")
+		} else {
+			done()
+		}
+		w.GiveUp("c")
+		w.InTurn("d", func() { did = append(did, "one") }, func() { did = append(did, "two") })
+		synctest.Wait()
+		if !slices.Equal(did, []string{"one", "two"}) || w.Stopped() {
+			t.Errorf("F7 it did %q, and has it stopped: %v; want both, and no", did, w.Stopped())
+		}
+	})
+}
+
+// During a stop no round begins, and what is begun by itself still does.
+func TestAStopTakesNoNewRound(t *testing.T) { // F7, decided 1
+	t.Parallel()
+	var w Work
+	done, ok := w.Round("email")
+	if !ok || w.Stopped() {
+		t.Fatalf("F7 before the stop a round may begin: %v, and it has stopped: %v", ok, w.Stopped())
+	}
+	w.Stop()
+	if _, again := w.Round("email"); again || !w.Stopped() {
+		t.Errorf("F7 after it another may: %v, and it has stopped: %v", again, w.Stopped())
+	}
+	if left := given(&w); !maps.Equal(left, map[string]int{"email": 1}) {
+		t.Errorf("F7 one is under way, and it says %v", left)
+	}
+	done()
+	if left := given(&w); len(left) != 0 {
+		t.Errorf("F7 it is done, and it says %v is left", left)
 	}
 }

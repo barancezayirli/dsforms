@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 
@@ -238,12 +239,13 @@ func rewrite(path string, first func(*sql.DB) error) (err error) {
 }
 
 // rejected wraps a refusal that came before the live database was touched, and
-// adds ErrNotAttempted where SQLite says the failure was not the upload's.
+// adds ErrNotAttempted where the failure was not the upload's: SQLite says so, or
+// it was of a database the program made for itself.
 //
 // One function for every step that still reads the staged file, so the two
 // cannot drift into disagreeing about the same error.
 func rejected(err error) error {
-	if machineFault(err) {
+	if machineFault(err) || errors.Is(err, sqlfile.ErrOwnDatabase) {
 		return fmt.Errorf("%w: %w: %w", ErrRejected, ErrNotAttempted, err)
 	}
 	return fmt.Errorf("%w: %w", ErrRejected, err)
@@ -357,9 +359,43 @@ var (
 // database while a restore is in flight.
 const StagedUploadPattern = "formward-import-*.db"
 
-// earlierStagedUploadPattern is what versions before the new name called them. A
-// process stopped during a restore may have left one for the next version.
-const earlierStagedUploadPattern = "dsforms-import-*.db"
+// stagedUpload is what becomes of that pattern, and what SQLite keeps beside such
+// a file: the program puts digits there and nothing else, so any other name is a
+// person's. earlierStagedUpload is what versions before the new name called them.
+// A process stopped during a restore may have left one for the next version.
+var (
+	stagedUpload        = withItsFiles(`formward-import-[0-9]+\.db`)
+	earlierStagedUpload = withItsFiles(`dsforms-import-[0-9]+\.db`)
+)
+
+// withItsFiles matches a database's name and the names of the files beside it.
+func withItsFiles(name string) *regexp.Regexp {
+	endings := make([]string, 0, len(sqlfile.Files()))
+	for _, ending := range sqlfile.Files() {
+		endings = append(endings, regexp.QuoteMeta(ending))
+	}
+	return regexp.MustCompile("^" + name + "(" + strings.Join(endings, "|") + ")$")
+}
+
+// filesNamed lists what is in dir under one of these names, and nothing when there
+// is no dir. Only the names are matched: the folder is named by whoever set the
+// program up, and may hold what a pattern would read as more than itself.
+func filesNamed(dir string, names ...*regexp.Regexp) ([]string, error) {
+	entries, err := os.ReadDir(dir)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	var found []string
+	for _, entry := range entries {
+		if slices.ContainsFunc(names, func(name *regexp.Regexp) bool { return name.MatchString(entry.Name()) }) {
+			found = append(found, filepath.Join(dir, entry.Name()))
+		}
+	}
+	return found, nil
+}
 
 // SweepStagedUploads removes leftover restore uploads from dir, each with what
 // SQLite keeps beside a file while it is made ready.
@@ -375,15 +411,9 @@ const earlierStagedUploadPattern = "dsforms-import-*.db"
 // Returns the number removed. A failure to remove one is not fatal — a leftover
 // file wastes space, and refusing to boot over it would be the worse trade.
 func SweepStagedUploads(dir string) (int, error) {
-	var matches []string
-	for _, pattern := range []string{StagedUploadPattern, earlierStagedUploadPattern} {
-		for _, ending := range sqlfile.Files() {
-			found, err := filepath.Glob(filepath.Join(dir, pattern+ending))
-			if err != nil {
-				return 0, fmt.Errorf("sweep staged uploads: %w", err)
-			}
-			matches = append(matches, found...)
-		}
+	matches, err := filesNamed(dir, stagedUpload, earlierStagedUpload)
+	if err != nil {
+		return 0, fmt.Errorf("sweep staged uploads: %w", err)
 	}
 	var removed int
 	for _, m := range matches {

@@ -1,0 +1,311 @@
+package handler
+
+import (
+	"html"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"regexp"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/barancezayirli/formward/internal/oauth"
+	"github.com/barancezayirli/formward/internal/store"
+)
+
+func TestConsentPageShowsWhoAndWhere(t *testing.T) {
+	t.Parallel()
+	e := setupOAuth(t)
+	clientID := e.client(t)
+
+	req := httptest.NewRequest("GET", oauth.PathAuthorize+"?"+authorizeQuery(clientID).Encode(), nil)
+	req.AddCookie(e.cookie(t, "admin"))
+	w := e.do(t, req)
+	body := strings.Join(strings.Fields(regexp.MustCompile(`<[^>]*>`).ReplaceAllString(w.Body.String(), "")), " ")
+
+	for _, want := range []string{"Let Claude in?", "client.example.com", "acts as admin"} {
+		if !strings.Contains(body, want) {
+			t.Errorf("consent page does not show %q", want)
+		}
+	}
+}
+
+// The consent page starts at read, whatever the client asked for — the rule
+// the token form follows. Clients routinely ask for every scope the server
+// advertises, and pre-ticking the request made granting delete the path of
+// least resistance. What was asked for is shown, so the operator ticks the
+// rest deliberately.
+func TestConsentStartsAtReadWhateverTheClientAsks(t *testing.T) {
+	t.Parallel()
+	e := setupOAuth(t)
+	clientID := e.client(t)
+
+	for _, asked := range []string{"read write delete", "write", ""} {
+		q := authorizeQuery(clientID)
+		q.Set("scope", asked)
+		req := httptest.NewRequest("GET", oauth.PathAuthorize+"?"+q.Encode(), nil)
+		req.AddCookie(e.cookie(t, "admin"))
+		body := e.do(t, req).Body.String()
+
+		for scope, want := range map[string]bool{"read": true, "write": false, "delete": false} {
+			ticked := regexp.MustCompile(`name="scopes" value="` + scope + `"[^>]*checked`).MatchString(body)
+			if ticked != want {
+				t.Errorf("asked %q: scope %s ticked = %v, want %v", asked, scope, ticked, want)
+			}
+		}
+		if asked == "read write delete" && !strings.Contains(body, "asked for read, write, delete") {
+			t.Errorf("asked %q: the page does not say what the client asked for", asked)
+		}
+	}
+}
+
+func TestConsentRefusesATamperedForm(t *testing.T) {
+	t.Parallel()
+	e := setupOAuth(t)
+	clientID := e.client(t)
+	c := e.cookie(t, "admin")
+
+	cases := []struct {
+		name   string
+		mutate func(url.Values)
+	}{
+		// Both registered, so only the signature can tell them apart.
+		{"another registered redirect", func(f url.Values) { f.Set("redirect_uri", "https://client.example.com/other") }},
+		{"swapped challenge", func(f url.Values) { f.Set("code_challenge", strings.Repeat("A", 43)) }},
+		{"changed state", func(f url.Values) { f.Set("state", "other") }},
+		{"no signature", func(f url.Values) { f.Del("consent") }},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			form := e.consentForm(t, c, authorizeQuery(clientID))
+			form.Set("action", "approve")
+			form["scopes"] = []string{"read"}
+			tc.mutate(form)
+			w := e.postConsent(t, c, form)
+			if w.Code != http.StatusBadRequest || w.Header().Get("Location") != "" {
+				t.Errorf("status %d, Location %q; want 400 and no redirect", w.Code, w.Header().Get("Location"))
+			}
+			if !strings.Contains(w.Body.String(), "expired or was not issued to you") {
+				t.Error("the page does not say why")
+			}
+			if n := e.codes(t); n != 0 {
+				t.Errorf("a tampered form issued %d codes", n)
+			}
+		})
+	}
+}
+
+// A consent page rendered for one operator cannot be submitted by another: the
+// signature binds the user, so a page left open on a shared machine, or one
+// fetched by somebody else, approves nothing.
+func TestConsentIsBoundToTheOperatorItWasShownTo(t *testing.T) {
+	t.Parallel()
+	e := setupOAuth(t)
+	clientID := e.client(t)
+
+	form := e.consentForm(t, e.cookie(t, "admin"), authorizeQuery(clientID))
+	form.Set("action", "approve")
+	form["scopes"] = []string{"read"}
+	w := e.postConsent(t, e.cookie(t, "someone"), form)
+	if w.Code != http.StatusBadRequest || w.Header().Get("Location") != "" {
+		t.Errorf("status %d, Location %q", w.Code, w.Header().Get("Location"))
+	}
+	if n := e.codes(t); n != 0 {
+		t.Errorf("another operator's post issued %d codes", n)
+	}
+}
+
+func TestConsentDeny(t *testing.T) {
+	t.Parallel()
+	e := setupOAuth(t)
+	clientID := e.client(t)
+	c := e.cookie(t, "admin")
+
+	form := e.consentForm(t, c, authorizeQuery(clientID))
+	form.Set("action", "deny")
+	loc := redirectTo(t, e.postConsent(t, c, form))
+	q := loc.Query()
+	if q.Get("error") != oauth.CodeAccessDenied || q.Get("state") != "st&ate" || q.Get("iss") != oauthBase || q.Get("code") != "" {
+		t.Errorf("deny redirect = %s", loc)
+	}
+}
+
+func TestConsentWithNothingChosenAsksAgain(t *testing.T) {
+	t.Parallel()
+	e := setupOAuth(t)
+	clientID := e.client(t)
+	c := e.cookie(t, "admin")
+
+	form := e.consentForm(t, c, authorizeQuery(clientID))
+	form.Set("action", "approve")
+	w := e.postConsent(t, c, form)
+	if w.Code != http.StatusOK || w.Header().Get("Location") != "" {
+		t.Fatalf("status %d, Location %q; want the page again", w.Code, w.Header().Get("Location"))
+	}
+	if !strings.Contains(w.Body.String(), "Pick at least one thing it may do.") {
+		t.Error("no message saying what is missing")
+	}
+
+	// The page that comes back is still a working, signed approval: tick
+	// something and it goes through, state and all.
+	again := url.Values{}
+	for _, m := range hiddenField.FindAllStringSubmatch(w.Body.String(), -1) {
+		again.Set(m[1], html.UnescapeString(m[2]))
+	}
+	again.Set("action", "approve")
+	again["scopes"] = []string{"read"}
+	loc := redirectTo(t, e.postConsent(t, c, again))
+	if loc.Query().Get("code") == "" || loc.Query().Get("state") != "st&ate" {
+		t.Errorf("approving the re-rendered page redirected to %s", loc)
+	}
+}
+
+func TestConsentApproveIssuesACode(t *testing.T) {
+	t.Parallel()
+	e := setupOAuth(t)
+	clientID := e.client(t)
+	c := e.cookie(t, "admin")
+
+	form := e.consentForm(t, c, authorizeQuery(clientID))
+	form.Set("action", "approve")
+	form["scopes"] = []string{"read"}
+	loc := redirectTo(t, e.postConsent(t, c, form))
+	q := loc.Query()
+	if q.Get("code") == "" || q.Get("state") != "st&ate" || q.Get("iss") != oauthBase {
+		t.Errorf("approve redirect = %s", loc)
+	}
+}
+
+// A consent page left open past its lifetime approves nothing, through the
+// real handler and clock, not just through the signer.
+func TestAnExpiredConsentPageApprovesNothing(t *testing.T) {
+	t.Parallel()
+	e := setupOAuth(t)
+	clientID := e.client(t)
+	c := e.cookie(t, "admin")
+
+	form := e.consentForm(t, c, authorizeQuery(clientID))
+	*e.now = e.now.Add(oauth.ConsentTTL + time.Second)
+	form.Set("action", "approve")
+	form["scopes"] = []string{"read"}
+
+	w := e.postConsent(t, c, form)
+	if w.Code != http.StatusBadRequest || w.Header().Get("Location") != "" {
+		t.Errorf("status %d, Location %q; want 400 and no redirect", w.Code, w.Header().Get("Location"))
+	}
+	if n := e.codes(t); n != 0 {
+		t.Errorf("an expired page issued %d codes", n)
+	}
+}
+
+// The client is checked again on submit: it may have been evicted or pruned
+// while the page sat open.
+func TestConsentForAClientRemovedSinceThePageRendered(t *testing.T) {
+	t.Parallel()
+	e := setupOAuth(t)
+	clientID := e.client(t)
+	c := e.cookie(t, "admin")
+
+	form := e.consentForm(t, c, authorizeQuery(clientID))
+	if _, err := e.s.DB().Exec("DELETE FROM oauth_clients WHERE id = ?", clientID); err != nil {
+		t.Fatal(err)
+	}
+	form.Set("action", "approve")
+	form["scopes"] = []string{"read"}
+
+	w := e.postConsent(t, c, form)
+	if w.Code != http.StatusBadRequest || w.Header().Get("Location") != "" {
+		t.Errorf("status %d, Location %q; want 400 and no redirect", w.Code, w.Header().Get("Location"))
+	}
+	if n := e.codes(t); n != 0 {
+		t.Errorf("a removed client was issued %d codes", n)
+	}
+}
+
+// Consent can bound a client to particular forms, by the same rules as the
+// token form — and the token issued holds exactly that bound.
+func TestConsentBindsTheClientToTheFormsChosen(t *testing.T) {
+	t.Parallel()
+
+	cases := []struct {
+		name  string
+		reach string
+		forms []string
+		want  []string
+	}{
+		{"listed forms", "listed", []string{"f1"}, []string{"f1"}},
+		// A ticked form binds whatever the radio says, as on the token form.
+		{"ticked form with the radio left at all", "all", []string{"f2"}, []string{"f2"}},
+		{"all forms", "all", nil, nil},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			e := setupOAuth(t)
+			for _, f := range []store.Form{{ID: "f1", Name: "Contact", EmailTo: "a@b.com"}, {ID: "f2", Name: "Careers", EmailTo: "a@b.com"}} {
+				if err := e.s.CreateForm(f); err != nil {
+					t.Fatal(err)
+				}
+			}
+			clientID := e.client(t)
+			c := e.cookie(t, "admin")
+
+			form := e.consentForm(t, c, authorizeQuery(clientID))
+			form.Set("action", "approve")
+			form["scopes"] = []string{"read"}
+			form.Set("reach", tc.reach)
+			form["form_ids"] = tc.forms
+			code := redirectTo(t, e.postConsent(t, c, form)).Query().Get("code")
+
+			_, body := e.token(t, codeExchange(clientID, code))
+			tok, err := e.s.GetAPIToken(body["access_token"].(string))
+			if err != nil {
+				t.Fatalf("issued token does not verify: %v", err)
+			}
+			if !slices.Equal(tok.FormIDs, tc.want) {
+				t.Errorf("token reaches %v, want %v", tok.FormIDs, tc.want)
+			}
+		})
+	}
+}
+
+func TestConsentRefusesAnUnknownForm(t *testing.T) {
+	t.Parallel()
+	e := setupOAuth(t)
+	clientID := e.client(t)
+	c := e.cookie(t, "admin")
+
+	form := e.consentForm(t, c, authorizeQuery(clientID))
+	form.Set("action", "approve")
+	form["scopes"] = []string{"read"}
+	form.Set("reach", "listed")
+	form["form_ids"] = []string{"no-such-form"}
+
+	w := e.postConsent(t, c, form)
+	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), "form with id no-such-form") {
+		t.Errorf("status %d; want the page again naming the form", w.Code)
+	}
+	if n := e.codes(t); n != 0 {
+		t.Errorf("an unknown form still issued %d codes", n)
+	}
+}
+
+func TestConsentSaysWhenFormsCannotBeLoaded(t *testing.T) {
+	t.Parallel()
+	e := setupOAuthWith(t, func(s *store.Store) OAuthStore { return failingStore{Store: s, listForms: errDatabase} })
+	clientID := e.client(t)
+
+	req := httptest.NewRequest("GET", oauth.PathAuthorize+"?"+authorizeQuery(clientID).Encode(), nil)
+	req.AddCookie(e.cookie(t, "admin"))
+	body := e.do(t, req).Body.String()
+	if !strings.Contains(body, "could not be loaded") {
+		t.Error("the page does not say the forms could not be loaded")
+	}
+	// The claim it must not make when it simply does not know.
+	if strings.Contains(body, "No forms yet") {
+		t.Error("the page claims there are no forms")
+	}
+}

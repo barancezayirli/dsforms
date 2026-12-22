@@ -1,0 +1,226 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"log"
+	"net/http"
+	"time"
+
+	"github.com/barancezayirli/formward/internal/handler"
+	"github.com/barancezayirli/formward/internal/mcpserver"
+	"github.com/barancezayirli/formward/internal/oauth"
+	"github.com/barancezayirli/formward/internal/ratelimit"
+	"github.com/barancezayirli/formward/internal/store"
+	"github.com/go-chi/chi/v5"
+	mcpauth "github.com/modelcontextprotocol/go-sdk/auth"
+)
+
+// The address for agents: mounting it, the challenge of a 401 and the check of a token.
+
+// mountMCP wires POST /mcp, when the operator has asked for it.
+//
+// The route is absent entirely when MCP_ENABLED is unset, rather than present
+// and answering 401. A disabled feature that still has a live route is a thing
+// to keep auditing; one that was never registered is not, and `chi.Walk` says so.
+//
+// It sits outside the RequireAuth group deliberately: an MCP client presents a
+// bearer token, not a session cookie, and putting it inside would mean every
+// request redirecting to an HTML login page. The route table test in
+// routes_test.go only walks /admin*, so /mcp has its own refusal tests —
+// TestMCPRefusesEveryUnauthenticatedShape.
+func mountMCP(r *chi.Mux, d serverDeps, base handler.Base) {
+	if !d.cfg.MCPEnabled {
+		return
+	}
+
+	// Its own limiter and its own guard, rather than the ones the submit path
+	// uses. An API client polling for new messages would otherwise evict the
+	// token buckets of real form submitters, and a form submitter's traffic
+	// would count towards an API client's budget. They are different populations
+	// with different shapes.
+	limiter := ratelimit.NewLimiter(mcpRateBurst, mcpRatePerMinute, time.Now)
+	limiter.StartCleanup(d.work, 10*time.Minute, 30*time.Minute)
+
+	guard := ratelimit.NewLoginGuard(mcpMaxTokenFailures, mcpTokenLockout, time.Now)
+	guard.StartCleanup(d.work, 30*time.Minute, 30*time.Minute)
+
+	srv := mcpserver.New(d.store, version, mcpserver.Options{
+		IncludeIPs: d.cfg.MCPIncludeIPs,
+	})
+
+	// With OAuth on, the 401 names the resource metadata, which is how a
+	// client discovers where to sign in. With it off there is nowhere to send
+	// one, and pointing anyway would advertise a flow that goes nowhere.
+	resourceMetadata := ""
+	if d.cfg.MCPOAuth {
+		resourceMetadata = oauth.ResourceMetadataURL(d.cfg.BaseURL)
+		oh := &handler.OAuthHandler{
+			Base:    base,
+			Store:   d.store,
+			Consent: oauth.NewConsentSigner(d.cfg.SecretKey, time.Now),
+		}
+		oh.Mount(r, requireSignIn(d.store, base), rateLimitMiddleware(limiter))
+		log.Printf("MCP OAuth enabled: clients sign in at %s%s", d.cfg.BaseURL, oauth.PathAuthorize)
+	}
+
+	r.Group(func(r chi.Router) {
+		r.Use(rateLimitMiddleware(limiter))
+		r.Use(bearerChallenge(resourceMetadata))
+		r.Use(mcpauth.RequireBearerToken(verifyMCPToken(d.store, guard), &mcpauth.RequireBearerTokenOptions{
+			// Formward tokens may legitimately never expire — a client in a
+			// config file is not somewhere a rotation reminder reaches — and
+			// without this the SDK rejects every one of them for having no
+			// expiry, whatever the database says.
+			AllowMissingExpiration: true,
+		}))
+		r.Use(noHurry) // an agent's connection has no limit
+		r.Handle("/mcp", srv.Handler())
+	})
+
+	log.Printf("MCP endpoint enabled at %s/mcp", d.cfg.BaseURL)
+}
+
+// bearerChallenge adds the WWW-Authenticate header RFC 6750 §3 asks a
+// bearer-protected resource to send with a 401.
+//
+// The SDK writes one only from its own options, and never with the realm and
+// error a generic client reads, so Formward writes its own. resourceMetadata is
+// the RFC 9728 document URL when OAuth is on — the pointer an OAuth client
+// follows to find where to sign in — and "" when it is off, because with
+// static tokens only there is no authorization server to point at, and
+// advertising one would send a client into a discovery flow that goes nowhere.
+//
+// Set before the response is written, because headers cannot be added once the
+// status has gone out. It is attached at WriteHeader and only for a 401, which
+// is cheaper than wrapping every write.
+func bearerChallenge(resourceMetadata string) func(http.Handler) http.Handler {
+	challenge := `Bearer realm="formward", error="invalid_token", ` +
+		`error_description="a Formward API token is required"`
+	if resourceMetadata != "" {
+		challenge += `, resource_metadata="` + resourceMetadata + `"`
+	}
+	return func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			next.ServeHTTP(&challengeWriter{ResponseWriter: w, challenge: challenge}, r)
+		})
+	}
+}
+
+// challengeWriter attaches the bearer challenge at the moment a 401 is written.
+type challengeWriter struct {
+	http.ResponseWriter
+	challenge   string
+	wroteHeader bool
+}
+
+// Unwrap lets noHurry reach the connection.
+func (c *challengeWriter) Unwrap() http.ResponseWriter { return c.ResponseWriter }
+
+func (c *challengeWriter) WriteHeader(status int) {
+	if !c.wroteHeader {
+		c.wroteHeader = true
+		if status == http.StatusUnauthorized {
+			c.Header().Set("WWW-Authenticate", c.challenge)
+		}
+	}
+	c.ResponseWriter.WriteHeader(status)
+}
+
+// Write covers a handler that writes a body without calling WriteHeader, which
+// implies 200 — recorded so a later WriteHeader cannot add the header after the
+// status is already on the wire.
+func (c *challengeWriter) Write(b []byte) (int, error) {
+	c.wroteHeader = true
+	return c.ResponseWriter.Write(b)
+}
+
+// MCP rate limits. Deliberately more generous than the form-submit budget — a
+// client working through an inbox makes a burst of small calls, where a form
+// submitter making six requests a minute is already suspicious — and deliberately
+// finite, because the caller is an autonomous agent and a loop is one bug away.
+const (
+	mcpRateBurst     = 30
+	mcpRatePerMinute = 120
+
+	mcpMaxTokenFailures = 10
+	mcpTokenLockout     = 15 * time.Minute
+)
+
+// errTokensUnread answers 500. The library writes the text of the error into the
+// answer, so it holds nothing of what went wrong.
+var errTokensUnread = errors.New("internal error")
+
+// verifyMCPToken resolves a bearer token into the scopes it carries.
+//
+// The guard is checked before the database is touched, so a caller grinding
+// through token guesses is refused without a hash lookup per attempt. A correct
+// token clears its own IP's failure count, so one client's typo cannot lock out
+// a shared egress address for fifteen minutes once it is fixed.
+//
+// Unknown, revoked, expired and locked out are one answer on the wire,
+// mcpauth.ErrInvalidToken and nothing else: telling them apart is a distinction
+// available to whoever is guessing, and it is worth nothing to a legitimate
+// client, which either has a working token or does not. When the tokens can't be
+// read, the answer is errTokensUnread.
+//
+// The token value itself is never logged, here or anywhere.
+func verifyMCPToken(st *store.Store, guard *ratelimit.LoginGuard) mcpauth.TokenVerifier {
+	return func(_ context.Context, token string, r *http.Request) (*mcpauth.TokenInfo, error) {
+		ip := handler.ExtractIP(r)
+		if guard.IsLocked(ip) {
+			return nil, mcpauth.ErrInvalidToken
+		}
+
+		tok, err := st.GetAPIToken(token)
+		if err != nil {
+			// Only a credential that does not match counts against the lockout.
+			// A database failure is not a bad token, and counting it made ten
+			// requests during an outage lock a legitimate client out for fifteen
+			// minutes *after* the database came back — turning a transient
+			// problem into a longer one, for the client least deserving of it.
+			//
+			// Nor is it called invalid: an app may throw away a good token that
+			// is. It is the same for every token, so a guesser learns nothing.
+			if errors.Is(err, store.ErrNotFound) {
+				guard.RecordFailure(ip)
+				return nil, mcpauth.ErrInvalidToken
+			}
+			log.Printf("mcp: verifying a token: %v", err)
+			return nil, errTokensUnread
+		}
+		guard.RecordSuccess(ip)
+
+		// Best-effort and later: the request is already authenticated, and
+		// neither a column that would not write nor a wait for another writer
+		// may hold it up or refuse it.
+		st.TouchAPITokenLater(tok.ID)
+
+		return &mcpauth.TokenInfo{
+			Scopes: tok.Scopes,
+			UserID: tok.UserID,
+			// The token's name, so a write can record which client made it and
+			// not just which account. Tokens are per-user, so the username alone
+			// cannot tell two of someone's clients apart — which is exactly the
+			// question asked when one of them misbehaves. The key is owned by
+			// mcpserver, the only reader.
+			//
+			// The forms it may reach travel the same way. A token with none
+			// recorded reaches every form — see store.ParseFormScope, which
+			// owns that reading — so an upgrade does not revoke what is already
+			// issued, while mcpserver's zero FormAccess still denies, because
+			// the one thing this must not do is grant on a wiring mistake.
+			Extra: map[string]any{
+				mcpserver.TokenNameKey: tok.Name,
+				mcpserver.FormsKey: mcpserver.FormAccess{
+					All: tok.Scope().All(),
+					IDs: tok.FormIDs,
+				},
+			},
+			// Left zero for a token that never expires, which is why the
+			// middleware is configured with AllowMissingExpiration. GetAPIToken
+			// has already refused an expired one.
+			Expiration: tok.ExpiresAt,
+		}, nil
+	}
+}

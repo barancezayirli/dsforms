@@ -2,9 +2,14 @@ package store
 
 import (
 	"errors"
+	"fmt"
+	"maps"
+	"path/filepath"
+	"sync"
 	"testing"
 	"time"
 
+	"github.com/barancezayirli/formward/internal/ownprocess"
 	"github.com/barancezayirli/formward/internal/screen"
 )
 
@@ -122,6 +127,71 @@ func TestDeleteFilterRule(t *testing.T) {
 	}
 }
 
+// TestARuleCountsEachMessageOnceWhenManyArriveAtOnce: the count tells which rules do
+// work and which can go. Messages come through two programs that have the file open, half
+// of them held and half accepted. Each is counted on the rule that decided it, and on no
+// other. That the two agree when a write fails is asked in rush_test.go.
+func TestARuleCountsEachMessageOnceWhenManyArriveAtOnce(t *testing.T) { // T15-AC2, F3
+	t.Parallel()
+	path := filepath.Join(t.TempDir(), "forms.db")
+	one, err := New(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer one.Close()
+	other, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer other.Close()
+	seedForm(t, one, "f1")
+	ids := map[string]string{}
+	for value, kind := range map[string]string{"held.example": screen.KindBlock, "accepted.example": screen.KindAllow, "unused.example": screen.KindBlock} {
+		rule, err := one.AddFilterRule(kind, screen.TypeDomain, value, "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		ids[value] = rule.ID
+	}
+
+	const each = 6 // of either kind, through either program
+	start := make(chan struct{})
+	var ended sync.WaitGroup
+	for program, s := range map[string]*Store{"one": one, "other": other} {
+		for i := range each {
+			held := heldFixture(fmt.Sprint(program, "-held-", i), "f1", 9, time.Now())
+			held.RuleID = ids["held.example"]
+			accepted := Submission{ID: fmt.Sprint(program, "-accepted-", i), FormID: "f1", RawData: "{}", RuleID: ids["accepted.example"]}
+			ended.Go(func() {
+				<-start
+				if err := s.CreateHeldSubmission(held, 9, 5, nil); err != nil {
+					t.Error(err)
+				}
+			})
+			ended.Go(func() {
+				<-start
+				if err := s.CreateSubmission(accepted); err != nil {
+					t.Error(err)
+				}
+			})
+		}
+	}
+	close(start)
+	ended.Wait()
+
+	rules, err := one.ListFilterRules()
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := map[string]int{}
+	for _, rule := range rules {
+		got[rule.Value] = rule.Hits
+	}
+	if want := map[string]int{"held.example": 12, "accepted.example": 12, "unused.example": 0}; !maps.Equal(got, want) {
+		t.Errorf("the rules counted %v, want %v", got, want)
+	}
+}
+
 // Filter rules must store timestamps in the same layout as every other write.
 // A raw time.Time binds as "2026-09-09 20:51:12 +0000 UTC", which date()
 // cannot parse and which sorts wrongly against rows written by the column's own
@@ -167,6 +237,9 @@ func TestDeleteFilterRuleUnknownID(t *testing.T) {
 // It is refused as a wrong value is, and nothing is stored.
 func TestNoRuleIsSavedThatCanNeverMatch(t *testing.T) {
 	t.Parallel()
+	if !ownprocess.Is(t) {
+		return
+	}
 	s := mustNew(t)
 	kinds := []string{screen.KindBlock, screen.KindAllow}
 	types := []string{screen.TypeEmail, screen.TypeDomain, screen.TypeIP, screen.TypeCIDR, screen.TypeKeyword}
@@ -231,6 +304,9 @@ func TestNoRuleIsSavedThatCanNeverMatch(t *testing.T) {
 // F4-3: what can match is still saved, in the form that the page shows.
 func TestARuleThatCanMatchIsSavedInItsPlainForm(t *testing.T) {
 	t.Parallel()
+	if !ownprocess.Is(t) {
+		return
+	}
 	for _, tt := range []struct{ ruleType, typed, saved string }{
 		{screen.TypeDomain, "@example.com", "example.com"}, {screen.TypeDomain, " @Example.COM ", "example.com"}, {screen.TypeDomain, ".example.com", "example.com"},
 		{screen.TypeDomain, "mail.example.com", "mail.example.com"}, {screen.TypeDomain, "example.com.", "example.com"}, {screen.TypeDomain, "@Example.com.", "example.com"},

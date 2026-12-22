@@ -217,3 +217,7 @@ func parent(real string) string {
 	}
 	return ""
 }
+
+// ErrOwnDatabase marks a failure of a database that the program makes for
+// itself, to look at another file with: it says nothing about that file.
+var ErrOwnDatabase = errors.New("the program's own database failed")

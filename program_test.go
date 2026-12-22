@@ -1,0 +1,61 @@
+package main
+
+import (
+	"flag"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+// programSet makes this test binary the program. It holds the variables of package main
+// that a test wants otherwise: "stopWithin=1m postWithin=2s". programCounts is the folder
+// for what go test -cover counts.
+const (
+	programSet    = "FORMWARD_TEST_PROGRAM"
+	programCounts = "FORMWARD_TEST_PROGRAM_COUNTS"
+)
+
+// ofTheseTests puts at path what starts this test binary as the program b. It is a
+// script that becomes it, since a program gets no settings but those its test names.
+func (b *build) ofTheseTests(t *testing.T, path string) {
+	t.Helper()
+	itself, err := filepath.Abs(os.Args[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	var set []string
+	for name, value := range b.set {
+		set = append(set, name+"="+value)
+	}
+	quoted := func(s string) string { return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'" }
+	script := strings.Join([]string{"#!/bin/sh",
+		"export " + programSet + "=" + quoted(strings.Join(set, " ")),
+		"export " + programCounts + "=" + quoted(flag.Lookup("test.gocoverdir").Value.String()),
+		"export GORACE=atexit_sleep_ms=0", // or the race detector keeps it for a second as it ends
+		`export DB_PATH="${DB_PATH:-data/` + newData + `}"`,
+		"exec " + quoted(itself) + ` "$@"`, ""}, "\n")
+	if err := os.WriteFile(path, []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// beTheProgram is main, with these variables set. Where main ends the process itself,
+// nothing is counted.
+func beTheProgram(m *testing.M, set string) {
+	may := map[string]*string{"stopWithin": &stopWithin, "headersWithin": &headersWithin, "idleWithin": &idleWithin,
+		"postWithin": &postWithin, "pieceWithin": &pieceWithin, "recordWithin": &recordWithin}
+	for _, one := range strings.Fields(set) {
+		name, value, _ := strings.Cut(one, "=")
+		if may[name] == nil {
+			panic("no variable of the program: " + name)
+		}
+		*may[name] = value
+	}
+	main()
+	if dir := os.Getenv(programCounts); dir != "" {
+		// Run with no test, the package testing writes the counts of this process there.
+		os.Args = []string{os.Args[0], "-test.run=^$", "-test.gocoverdir=" + dir}
+		m.Run()
+	}
+}

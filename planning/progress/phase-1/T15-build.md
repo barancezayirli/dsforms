@@ -34,3 +34,14 @@ It is a test of the tests stage, so the build did not mark it slow. e2e-changed 
 `go test ./...`, `make e2e` (505), `make fmt-check lint` and `make test-changed` (race) pass. run-gates.sh stops at 1/6,
 test-check: the 11 test files with `RequireAuth(…, nil)` have their `Test change:` lines and wait for the test author's
 `Test accepted:` commit. So the slow_limit check and e2e-changed did not run in the gate. Not pushed.
+
+## The last build
+- 2f9d06a: an answer not written is kept with `Work.AtStop`; stop.go also reports when something was given up and nothing is left.
+- b64f989: main.go by subject, moving only. Merge of feature/phase-1: d574376.
+- `go test ./...`, `make cover` and gates 1 to 5 pass. e2e: 504 of 505; `e2e/workflow.spec.ts:64` wants the old `go test`
+  command of .github/workflows/test.yml, which the merged GitHub step changed. Not pushed.
+- Seen once under load: `TestAStopRecordsWhenATokenWasLastUsed` found -wal and -shm beside the data file (60 runs alone pass).
+
+## The strict review
+- V1, V2: `writeKept` lets go of the answer, then counts it as "email" while it tries it.
+- V5: the sweep of uploads and of unfinished backups take only names the program makes; `filesNamed` takes patterns.

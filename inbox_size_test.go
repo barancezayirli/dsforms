@@ -4,12 +4,18 @@ import (
 	"runtime"
 	"testing"
 	"time"
+
+	"github.com/barancezayirli/formward/internal/ownprocess"
 )
 
 // TestALargeInboxAsksAndReadsNoMoreThanASmallOne is about 10,000 messages (T9).
 // It is not parallel: it counts what the whole program allocates, and nothing
 // else runs beside it then.
 func TestALargeInboxAsksAndReadsNoMoreThanASmallOne(t *testing.T) { // GRD-AC20, GRD-AC22
+	t.Parallel()
+	if !ownprocess.Is(t) {
+		return
+	}
 	r, s := testRouter(t)
 	aForm(t, s, "f1", "Small")
 	aForm(t, s, "f2", "Large")
@@ -39,7 +45,7 @@ func TestALargeInboxAsksAndReadsNoMoreThanASmallOne(t *testing.T) { // GRD-AC20,
 			var before, after runtime.MemStats
 			from := time.Now()
 			runtime.ReadMemStats(&before)
-			n := q.during(nil, func() { v.get(path) })
+			n := q.During(nil, func() { v.get(path) })
 			runtime.ReadMemStats(&after)
 			out[what] = cost{n, after.Mallocs - before.Mallocs}
 			t.Logf("%s of %s: %d queries, %d allocations, %v", what, form, n, out[what].allocs, time.Since(from).Round(time.Millisecond))

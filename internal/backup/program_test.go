@@ -136,20 +136,3 @@ func within[T any](t *testing.T, from <-chan T, what string) (got T) {
 	}
 	return got
 }
-
-// inItsOwnProcess runs the test that calls it again as a process of its own, and is
-// true in that one. What a test changes for a whole process is changed there alone.
-func inItsOwnProcess(t *testing.T) bool {
-	t.Helper()
-	const alone = "BACKUP_TEST_ALONE"
-	if os.Getenv(alone) != "" {
-		return true
-	}
-	again := exec.Command(os.Args[0], "-test.v", "-test.run", "^"+t.Name()+"$")
-	again.Env = append(os.Environ(), alone+"=1", "GORACE=atexit_sleep_ms=0 "+os.Getenv("GORACE"))
-	said, err := again.CombinedOutput()
-	if err != nil || !strings.Contains(string(said), "--- PASS: "+t.Name()) {
-		t.Errorf("in a process of its own: %v\n%s", err, said)
-	}
-	return false
-}

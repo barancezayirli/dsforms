@@ -21,6 +21,10 @@ var shared string
 // TestMain also holds every test to one rule: the old data in the repository is
 // read and never changed, not even by a file SQLite puts beside a database.
 func TestMain(m *testing.M) {
+	if set := os.Getenv(programSet); set != "" {
+		beTheProgram(m, set)
+		return
+	}
 	os.Exit(func() int {
 		var err error
 		if shared, err = os.MkdirTemp("", "formward-tests-"); err != nil {

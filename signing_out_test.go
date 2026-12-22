@@ -8,9 +8,10 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/go-chi/chi/v5"
+
 	"github.com/barancezayirli/formward/internal/auth"
 	"github.com/barancezayirli/formward/internal/flash"
-	"github.com/go-chi/chi/v5"
 )
 
 // Whoever signs out is signed out in that browser, whatever the database does. When
@@ -50,7 +51,7 @@ func TestSigningOutAlwaysSignsTheBrowserOut(t *testing.T) { // T15-AC2, C1
 					req := httptest.NewRequest("POST", site+"/admin/logout", nil)
 					req.Header.Set("Accept", accept)
 					var out answer
-					q.during(trouble.refuse, func() { out = v.send(req) })
+					q.During(trouble.refuse, func() { out = v.send(req) })
 
 					for _, cookie := range []string{auth.CookieName, auth.OldCookieName, flash.OldCookieName} {
 						if v.cookie(cookie) != "" {
@@ -72,7 +73,7 @@ func TestSigningOutAlwaysSignsTheBrowserOut(t *testing.T) { // T15-AC2, C1
 						t.Fatalf("T15-AC2 it answers %d, to %q; want 302 to %s, as the session is open: %v", out.status, out.to, want, open)
 					}
 					var page answer
-					q.during(trouble.refuse, func() { page = v.get(out.to) })
+					q.During(trouble.refuse, func() { page = v.get(out.to) })
 					if page.status != http.StatusOK || strings.Contains(page.words, stillOpen) != open || strings.Contains(page.body, "zz-disk") {
 						t.Errorf("T15-AC2 the sign-in page answers %d %.300q; want it to say that the session is open: %v", page.status, page.words, open)
 					}
@@ -112,7 +113,7 @@ func TestOnlySigningOutLetsGoOfASessionThatCantBeChecked(t *testing.T) { // T15-
 	for _, one := range behind {
 		v.hold(auth.CookieName, mine)
 		var a answer
-		q.during(func(int) bool { return true }, func() { a = v.send(httptest.NewRequest(one.method, site+one.path, nil)) })
+		q.During(func(int) bool { return true }, func() { a = v.send(httptest.NewRequest(one.method, site+one.path, nil)) })
 		status, to, kept := http.StatusServiceUnavailable, "", mine
 		if one.path == "/admin/logout" {
 			status, to, kept = http.StatusFound, "/admin/login?logout=incomplete", ""

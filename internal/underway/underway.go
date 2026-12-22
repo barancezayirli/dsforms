@@ -22,6 +22,13 @@ type Work struct {
 	stop  chan struct{}  // closed when a stop begins
 	stops bool
 	ended map[string]int // by kind, what a stop cut off
+	owed  map[*owed]bool // what a stop has to do
+}
+
+// owed is something that is done only when a stop begins.
+type owed struct {
+	kind string
+	do   func()
 }
 
 // Begin counts something that the caller does itself, until done is called once.
@@ -86,6 +93,43 @@ func (w *Work) GivenUp() map[string]int {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	return maps.Clone(w.ended)
+}
+
+// AtStop keeps do until a stop begins, and then does it, counted under kind from
+// that moment on, so that no Wait returns before it. Until then it is not under
+// way. During a stop it is done at once. takeBack keeps the stop from doing it,
+// and is false when the stop has it already.
+func (w *Work) AtStop(kind string, do func()) (takeBack func() bool) {
+	if w == nil {
+		return func() bool { return true }
+	}
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	one := &owed{kind, do}
+	if w.stops {
+		w.pay(one)
+	} else {
+		if w.owed == nil {
+			w.owed = map[*owed]bool{}
+		}
+		w.owed[one] = true
+	}
+	return func() bool {
+		w.mu.Lock()
+		defer w.mu.Unlock()
+		kept := w.owed[one]
+		delete(w.owed, one)
+		return kept
+	}
+}
+
+// pay does what was owed to a stop, with the lock held.
+func (w *Work) pay(one *owed) {
+	done := w.begin(one.kind)
+	go func() {
+		defer done()
+		safe.Do(one.kind, one.do)
+	}()
 }
 
 // Go does something in the background. A panic in it costs only itself. kind is
@@ -185,6 +229,10 @@ func (w *Work) Stop() {
 	if !w.stops {
 		w.stops = true
 		close(w.stopping())
+		for one := range w.owed {
+			w.pay(one)
+		}
+		w.owed = nil
 	}
 }
 

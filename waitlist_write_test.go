@@ -10,6 +10,7 @@ import (
 	"testing"
 	"unicode/utf8"
 
+	"github.com/barancezayirli/formward/internal/ownprocess"
 	"github.com/barancezayirli/formward/internal/postbox"
 	"github.com/barancezayirli/formward/internal/store"
 )
@@ -346,6 +347,9 @@ func notReached(a answer, id string) []string {
 
 func TestOfManyPeopleNotReachedTheFirstHundredAreListed(t *testing.T) { // GRD-AC27, decided for T13 on 2026-12-22
 	t.Parallel()
+	if !ownprocess.Is(t) {
+		return
+	}
 	r, s := testRouter(t)
 	aWaitlist(t, s, "w1", "Launch", 3)
 	sentTo(t, s, "before", "Another email", 0, 7, 0)

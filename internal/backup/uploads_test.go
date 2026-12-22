@@ -9,6 +9,7 @@ import (
 	"slices"
 	"testing"
 
+	"github.com/barancezayirli/formward/internal/ownprocess"
 	"github.com/barancezayirli/formward/internal/sqlfile"
 	"github.com/barancezayirli/formward/internal/store"
 )
@@ -76,10 +77,15 @@ func TestABackupOfEveryKindIsRestored(t *testing.T) {
 				"ALTER TABLE forms RENAME COLUMN name TO x", "ALTER TABLE forms RENAME COLUMN x TO NAME")
 		}},
 	} {
+		tc.before.word, tc.before.messages = old, 60
+		tc.upload.word, tc.upload.messages = restored, 40
+		tc.before.once(t) // so that none of the processes has to make them
+		tc.upload.once(t)
 		t.Run("F6 "+tc.name, func(t *testing.T) {
 			t.Parallel()
-			tc.before.word, tc.before.messages = old, 60
-			tc.upload.word, tc.upload.messages = restored, 40
+			if !ownprocess.Is(t) {
+				return
+			}
 			live, path, uploaded := data(t, tc.before, tc.upload)
 			beside := startProgram(t, path)
 			if err := errors.Join(writeForm(live, "gone1"), beside.does("write gone2")); err != nil {

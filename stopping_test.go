@@ -124,6 +124,25 @@ func (p *program) stops(t *testing.T, site string, how os.Signal) {
 	})
 }
 
+// holdsTheTurn keeps the one turn there is to write from the program, as aWriter does,
+// with no connection of its own. SQLite removes its two files when the last connection
+// closes, and when two close in the same instant each takes the other for one that
+// stays: then both files are left, with all the data in them. So a test that lets go
+// as the program ends, and then looks for those files, must not close one too.
+func (p *program) holdsTheTurn(t *testing.T) (letGo func()) {
+	t.Helper()
+	f, err := os.OpenFile(p.data(newData)+"-shm", os.O_RDWR, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { f.Close() })
+	// The byte that whoever writes has locked (WAL_WRITE_LOCK in SQLite's file format).
+	if err := syscall.FcntlFlock(f.Fd(), syscall.F_SETLK, &syscall.Flock_t{Type: syscall.F_WRLCK, Whence: io.SeekStart, Start: 120, Len: 1}); err != nil {
+		t.Fatalf("the turn to write is not free: %v", err)
+	}
+	return func() { f.Close() }
+}
+
 // ends waits until the program has ended by itself, which must look like an end
 // and not like an accident, and returns what it said.
 func (p *program) ends(t *testing.T) string {

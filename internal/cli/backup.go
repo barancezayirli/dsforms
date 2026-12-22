@@ -59,8 +59,10 @@ func (c command) backup(args []string) int {
 	return 0
 }
 
-// unfinishedName is what copyWhole calls a copy that is not all there yet.
-var unfinishedName = regexp.MustCompile(`^\.unfinished-[0-9]+-dsforms-backup-.*\.db$`)
+// unfinishedName is what copyWhole calls a copy that is not all there yet: the
+// number of its process, then the name of a backup, which has its time and
+// nothing else.
+var unfinishedName = regexp.MustCompile(`^\.unfinished-[0-9]+-dsforms-backup-[0-9]{4}-[0-9]{2}-[0-9]{2}-[0-9]{6}\.db$`)
 
 // removeOldUnfinished removes the copies that commands which were stopped left
 // behind. What cannot be removed is said, and does not stop the backup.

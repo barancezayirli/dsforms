@@ -220,7 +220,7 @@ func TestADeleteThatFailsHalfWaySaysHowManyWent(t *testing.T) { // GRD-AC23, T11
 	for n := 1; n < 20; n++ {
 		v.hold("formward_session", session)
 		var a answer
-		q.during(func(at int) bool { return at >= n }, func() { a = v.post("/admin/quarantine/picked", form) })
+		q.During(func(at int) bool { return at >= n }, func() { a = v.post("/admin/quarantine/picked", form) })
 		v.hold("formward_session", session)
 		left := len(ids(t, s, "f1"))
 		if left == all {

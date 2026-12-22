@@ -6,7 +6,7 @@
 #   scripts/build-icons.sh                  # regenerate templates/icons.html
 #   scripts/build-icons.sh --check          # fail if the sprite is out of date
 #
-# Why a sprite and not the icon font: the CSP set in main.go is
+# Why a sprite and not the icon font: the CSP set in router.go is
 # `default-src 'self'` with no font-src or img-src beyond self, so the CDN
 # webfont the design prototypes load would be blocked by our own header. And
 # Formward ships as one binary with no runtime network dependency — an icon set
