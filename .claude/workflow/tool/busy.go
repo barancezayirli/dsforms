@@ -2,6 +2,7 @@ package main
 
 import (
 	"math"
+	"os"
 	"syscall"
 	"time"
 )
@@ -44,4 +45,18 @@ func cpuSeconds() float64 {
 		return 0
 	}
 	return float64(u.Utime.Sec) + float64(u.Stime.Sec) + float64(u.Utime.Usec+u.Stime.Usec)/1e6
+}
+
+// whenThere is closed once the file is there, or when whoever started this program is gone.
+func whenThere(file string) <-chan struct{} {
+	there := make(chan struct{})
+	go func() {
+		defer close(there)
+		for parent := os.Getppid(); os.Getppid() == parent; time.Sleep(50 * time.Millisecond) {
+			if _, err := os.Stat(file); err == nil {
+				return
+			}
+		}
+	}()
+	return there
 }

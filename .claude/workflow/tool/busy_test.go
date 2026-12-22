@@ -2,6 +2,9 @@ package main
 
 import (
 	"math"
+	"os"
+	"path/filepath"
+	"strconv"
 	"testing"
 )
 
@@ -25,5 +28,22 @@ func TestTheSlowdownIsTimePassedForEachSecondOfWork(t *testing.T) {
 	close(stop)
 	if got := slowdown(stop); got < 1 || math.IsInf(got, 0) || math.IsNaN(got) {
 		t.Errorf("stopped at once it says %v", got)
+	}
+}
+
+func TestTheSlowdownOfARunIsMeasuredUntilItsFileIsThere(t *testing.T) {
+	stop := filepath.Join(t.TempDir(), "done")
+	if err := os.WriteFile(stop, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	lines, code, err := dispatch("slowdown", []string{stop})
+	if err != nil || code != 0 || len(lines) != 1 {
+		t.Fatalf("%v %d %v", lines, code, err)
+	}
+	if times, err := strconv.ParseFloat(lines[0], 64); err != nil || times < 1 {
+		t.Errorf("it says %q", lines[0])
+	}
+	if _, code, err := dispatch("slowdown", nil); err == nil || code != 2 {
+		t.Error("without a file it would never end")
 	}
 }

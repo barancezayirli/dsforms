@@ -139,3 +139,4 @@
 - 2026-12-22 07:53 T12 done: gates passed at db6d00f
 - 2026-12-22 07:53 T12 followed on real containers by the lead at 8310302: 388 checks, all right. After the release: both image names at one version have the same fingerprint
 - 2026-12-22 07:53 T14 claimed, tests started
+- 2026-12-22 08:14 T13 built, strict review at 60cbc61: 2 Critical, 4 Important, 5 Suggestions, all taken. T14 tests at 6a73937, build started. F3 simpler restore at 025b568, last look started. For T15: main.go has 926 lines, split it by subject
