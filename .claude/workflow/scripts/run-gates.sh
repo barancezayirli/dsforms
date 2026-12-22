@@ -44,7 +44,7 @@
 # Slow tests and flaky ones (a task's gates only, never --full): with `slow_limit=<seconds>` and `junit=<glob>` lines
 # (the JUnit XML, or `go test -json` lines, the gate's test runner writes), a gate that passed fails when a report it wrote has a test over the
 # limit that is not marked slow (`slow_mark=<ERE>` on the test's name; slow tests are left out of a task's run, so one
-# over the limit is unmarked). On a busy computer a test's time among the others says little, so each (the first five)
+# over the limit is unmarked). On a busy computer a test's time among the others says little, so each (the first 20)
 # is run alone first, by its alone= line below: within the limit alone, it is noted and the gate passes. The time alone
 # is the command's "took <n>s" line, or else the whole command's. When a gate fails and `alone.<glob>=<command with {test}>` lines are set (the glob
 # matches the JUnit report that named the test, so each runner gets its own command; `alone=` is the fallback for a
@@ -418,7 +418,7 @@ judge_slow() {
   [ $code -eq 1 ] || { echo "$names"; return 1; }
   while IFS=$'\t' read -r rep t secs; do
     k=$((k + 1)); log=$(printf '%s/%02d-slow-%d.log' "$logs" "$2" "$k")
-    if [ $k -gt 5 ] || ! can_run_alone; then
+    if [ $k -gt 20 ] || ! can_run_alone; then
       echo "slow: $t took ${secs}s, over slow_limit=${slow_limit}s and not marked slow ($rep)"; bad=1; continue
     fi
     run_alone "$rep" "$t" "$log"
