@@ -68,6 +68,25 @@ func (d DataFile) ParkedCopies() []string {
 	return f.copies()
 }
 
+// UnusedLogs says of each log and journal beside a link to the data file that
+// SQLite does not read it. ResolveDBPath has refused where a start would make
+// one of no use: what is left here can only be kept.
+func (d DataFile) UnusedLogs() []string {
+	if d.link == "" {
+		return nil
+	}
+	f, err := lookAt(d.link)
+	if err != nil {
+		// The file was already chosen; a look that fails now warns of nothing.
+		return nil
+	}
+	var said []string
+	for _, log := range f.beside[0].Logs {
+		said = append(said, f.notUsed([]string{log})+" "+sentence(sqlfile.Away([]string{log})))
+	}
+	return said
+}
+
 // restoreAdvice ends every refusal that a running restore can cause.
 const restoreAdvice = "If a restore is running, wait and try again."
 
@@ -227,11 +246,54 @@ func (f dataFile) parked() []string {
 	return nil
 }
 
+// linked: the data file's place is a link, so beside[0] is what stands beside
+// the link itself, which SQLite never reads.
+func (f dataFile) linked() bool { return len(f.beside) > 1 }
+
 // putBack says how to have the parked file again, under the data file's own
 // name. A link to it is never replaced.
 func (f dataFile) putBack() (do, leave string) {
-	return sqlfile.Return(f.parked(), f.at().Logs, f.kind == empty, f.at().Name)
+	if f.at().Parked != "" {
+		return sqlfile.Return(f.parked(), f.at().Logs, f.kind == empty)
+	}
+	return f.fromLink(), ""
 }
+
+// fromLink says how to use the copy beside the link, as the file the link leads
+// to. What stands beside the link is the copy's own, unless that has one of the
+// same kind aside; what stands beside the target is another file's.
+func (f dataFile) fromLink() string {
+	link, to := f.beside[0], f.at().Name
+	away := slices.Clone(f.at().Logs)
+	var own []string
+	for _, log := range link.Logs {
+		if sqlfile.SameKind(log, link.ParkedLogs) {
+			away = append(away, log)
+		} else {
+			own = append(own, log)
+		}
+	}
+	do := sqlfile.Move(f.parked(), " to ", to)
+	if len(own) > 0 {
+		do += " and " + moveOver(own, link.Name, to)
+	}
+	if len(away) > 0 {
+		do = sqlfile.Away(away) + " and then " + do
+	}
+	return do
+}
+
+// moveOver says to move the logs beside one name to beside another.
+func moveOver(logs []string, from, to string) string {
+	each := make([]string, len(logs))
+	for i, log := range logs {
+		each[i] = log + " to " + to + strings.TrimPrefix(log, from)
+	}
+	return "move " + sqlfile.List(each)
+}
+
+// sentence makes what to do a sentence of its own.
+func sentence(do string) string { return strings.ToUpper(do[:1]) + do[1:] + "." }
 
 func (f dataFile) parkedLogs() (logs []string) {
 	for _, s := range f.beside {
@@ -262,24 +324,88 @@ func (f dataFile) there() bool { return f.kind != absent && !f.onlyParked() }
 // fault is why nothing may be opened while this place is as it is, or "". What
 // stands beside one name is judged on its own, never with the other name's.
 func (f dataFile) fault() string {
-	// A file set aside under the data file's own name is what to have back, and
-	// open says how.
-	if f.holdsNothing() && f.at().Parked != "" {
+	var said []string
+	switch {
+	case !f.holdsNothing():
+		for _, s := range f.beside {
+			said = append(said, f.stillAside(s))
+		}
+		if f.linked() {
+			said = append(said, f.leftBesideLink())
+		}
+	case f.at().Parked != "":
+		// That is what to have back, and open says how.
+	case f.linked() && f.beside[0].Parked != "" && len(f.at().Logs)+len(f.beside[0].Logs) > 0:
+		return f.copyOrFile()
+	default:
+		if len(f.at().Logs) > 0 {
+			said = append(said, f.lost(f.at()))
+		}
+		if f.linked() {
+			said = append(said, f.leftBesideLink())
+		}
+	}
+	said = slices.DeleteFunc(said, func(s string) bool { return s == "" })
+	return strings.Join(said, "\n")
+}
+
+// copyOrFile is the refusal for a data file that is missing, with a copy beside
+// the link to it, and a log or journal beside one of the two names: either the
+// file is had back, or the copy is used.
+func (f dataFile) copyOrFile() string {
+	file := f.at().Name
+	verb := "is"
+	if len(f.parked()) > 1 {
+		verb = "are"
+	}
+	return fmt.Sprintf("%s is missing or empty.\n%s, set aside by an interrupted restore, %s beside a link to it.\n"+
+		restoreAdvice+"\nPut %s back and start again, or %s.",
+		file, sqlfile.List(f.parked()), verb, file, f.fromLink())
+}
+
+// notUsed says what a log or journal beside a link is.
+func (f dataFile) notUsed(logs []string) string {
+	verb, they := "is", "It"
+	if len(logs) > 1 {
+		verb, they = "are", "They"
+	}
+	return fmt.Sprintf("%s %s not used: %s leads to %s. %s may hold messages that are nowhere else.",
+		sqlfile.List(logs), verb, f.beside[0].Name, f.at().Name, they)
+}
+
+// leftBesideLink is the fault of a log or journal beside the link: its owner may
+// have moved the data file away from there without it. A log of the same kind
+// where the link leads shows that the file has been in use since, and then the
+// one beside the link can only be kept: the start says so and goes on.
+func (f dataFile) leftBesideLink() string {
+	link, file := f.beside[0], f.at().Name
+	var ask, away []string
+	for _, log := range link.Logs {
+		if sqlfile.SameKind(log, f.at().Logs) {
+			away = append(away, log)
+		} else {
+			ask = append(ask, log)
+		}
+	}
+	missing := f.holdsNothing()
+	if len(ask) == 0 && (!missing || len(away) == 0) {
 		return ""
 	}
-	var said []string
-	for _, s := range f.beside {
-		fault := ""
-		if !f.holdsNothing() {
-			fault = f.stillAside(s)
-		} else if len(s.Logs) > 0 {
-			fault = f.lost(s)
+	said, do := ask, ""
+	if missing {
+		said = link.Logs
+		if len(f.at().Logs) == 0 {
+			do = "Put " + file + " back. "
 		}
-		if fault != "" {
-			said = append(said, fault)
+		if len(away) > 0 {
+			do += sentence(sqlfile.Away(away)) + " "
 		}
 	}
-	return strings.Join(said, "\n")
+	if len(ask) > 0 {
+		do += "If you moved " + link.Name + " to " + file + " and have not started the app since, " +
+			moveOver(ask, link.Name, file) + ". If not, " + sqlfile.Away(ask) + "."
+	}
+	return f.notUsed(said) + "\n" + do + "\nThen start again."
 }
 
 // lost is the fault of a journal or log beside a name whose data file is missing
@@ -306,17 +432,30 @@ func (f dataFile) lost(s sqlfile.Standing) string {
 // stillAside is the fault of a data file that is back, or restored, while a log
 // or journal is still set aside without its file: it can hold the newest
 // messages of the file that was there before, and only the owner knows whether
-// this is that file.
+// this is that file. A file with a log of the same kind has been in use since.
 func (f dataFile) stillAside(s sqlfile.Standing) string {
 	if s.Parked != "" || len(s.ParkedLogs) == 0 {
 		return ""
 	}
 	file := f.at().Name
-	do := "If you moved " + s.Name + sqlfile.Aside + " back to " + file + ", " +
-		sqlfile.Move(s.ParkedLogs, " to ", file) + ". If not, " + sqlfile.Away(s.ParkedLogs) + "."
-	// A file that has a log of its own has been in use since.
-	if len(f.at().Logs) > 0 {
-		do = "If none is, " + sqlfile.Away(s.ParkedLogs) + "."
+	var ask, away []string
+	for _, log := range s.ParkedLogs {
+		if sqlfile.SameKind(log, f.at().Logs) {
+			away = append(away, log)
+		} else {
+			ask = append(ask, log)
+		}
+	}
+	do := ""
+	switch {
+	case len(ask) == 0:
+		do = "If none is, " + sqlfile.Away(away) + "."
+	default:
+		if len(away) > 0 {
+			do = sentence(sqlfile.Away(away)) + "\n"
+		}
+		do += "If you moved " + s.Name + sqlfile.Aside + " back to " + file + ", " +
+			sqlfile.Move(ask, " to ", file) + ". If not, " + sqlfile.Away(ask) + "."
 	}
 	return fmt.Sprintf("Found %s beside %s, set aside by an interrupted restore. "+
 		"The newest messages may be there.\n"+restoreAdvice+"\n%s", sqlfile.List(s.ParkedLogs), file, do)
@@ -328,7 +467,7 @@ func (f dataFile) logsAlone() string {
 	return fmt.Sprintf("%s is missing or empty.\nFound %s, set aside by an interrupted restore without the data file, "+
 		"with messages that may be nowhere else.\n"+restoreAdvice+"\nIf none is, put %s back and %s, "+
 		"or %s if you do not need what was set aside.",
-		f.path, sqlfile.List(logs), f.path, sqlfile.Move(logs, " back to ", f.at().Name), sqlfile.Away(logs))
+		f.at().Name, sqlfile.List(logs), f.at().Name, sqlfile.Move(logs, " back to ", f.at().Name), sqlfile.Away(logs))
 }
 
 // toUse says how to use what was set aside for this place. It must have a parked

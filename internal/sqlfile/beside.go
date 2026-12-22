@@ -136,28 +136,33 @@ func Move(parked []string, to string, onto ...string) string {
 // Away says to take files out of the folder.
 func Away(files []string) string { return "move " + List(files) + " to another folder" }
 
+// SameKind says whether one of others is of the kind of log: a journal for a
+// journal, a log for a log.
+func SameKind(log string, others []string) bool {
+	kind := Log
+	if strings.HasSuffix(log, Journal) {
+		kind = Journal
+	}
+	return slices.ContainsFunc(others, func(name string) bool { return strings.HasSuffix(name, kind) })
+}
+
 // Return says how to have a database again that a restore set aside: parked is
 // its file and then its logs, logs are what stands beside the empty place, and
 // empty says that a file with nothing in it is there. A journal or log beside
 // the place is the parked file's, unless that has one of the same kind aside
 // too (a restore moves the two one after the other), or it is a journal beside
 // an empty file: then it would be played into the wrong file. leave is what to
-// say about those that stay, or "". onto is as in Move.
-func Return(parked, logs []string, empty bool, onto ...string) (do, leave string) {
+// say about those that stay, or "".
+func Return(parked, logs []string, empty bool) (do, leave string) {
 	var away []string
 	for _, log := range logs {
-		kind := Log
-		if strings.HasSuffix(log, Journal) {
-			kind = Journal
-		}
-		ofItsKind := slices.ContainsFunc(parked[1:], func(name string) bool { return strings.HasSuffix(name, kind) })
-		if ofItsKind || empty && kind == Journal {
+		if SameKind(log, parked[1:]) || empty && strings.HasSuffix(log, Journal) {
 			away = append(away, log)
 		} else {
 			leave += " Leave " + log + " where it is."
 		}
 	}
-	do = Move(parked, " back to ", onto...)
+	do = Move(parked, " back to ")
 	if len(away) > 0 {
 		do = Away(away) + " and then " + do
 	}

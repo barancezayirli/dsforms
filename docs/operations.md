@@ -182,6 +182,12 @@ it says:
   `FILE.rollback` back to `FILE`, move `FILE.rollback-wal` to `FILE-wal`. If not,
   move `FILE.rollback-wal` to another folder.*
 
+**The data file behind a link.** To move it to another disk and leave a link in
+its place, stop the app and move the file *and its `-wal`* (and `-journal`, when
+there is one): SQLite reads them beside the file the link leads to, not beside
+the link. A `LINK-wal` that was left behind stops the start, or is warned of,
+with what to do.
+
 Never copy a log or journal beside a data file it does not belong to: SQLite
 plays it into whatever file has the name.
 

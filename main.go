@@ -581,6 +581,9 @@ func main() {
 	for _, parked := range cfg.Data.ParkedCopies() {
 		log.Printf("warning: %s is beside the data file. It may hold earlier data; check it before deleting it.", parked)
 	}
+	for _, unused := range cfg.Data.UnusedLogs() {
+		log.Printf("warning: %s", unused)
+	}
 
 	// Clean expired sessions periodically
 	go func() {
@@ -773,7 +776,6 @@ func routes(d serverDeps) *chi.Mux {
 		Limiter:       limiter,
 		RateBurst:     d.cfg.RateBurst,
 		RatePerMinute: d.cfg.RatePerMinute,
-		RetentionDays: int(quarantineRetention / (24 * time.Hour)),
 	}
 	searchHandler := &handler.SearchHandler{Base: base, Store: d.store}
 	quarantineHandler := &handler.QuarantineHandler{
