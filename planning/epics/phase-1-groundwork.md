@@ -684,7 +684,7 @@ Produces: nothing
 - [x] GRD-AC42: visitor_pages_test.go, every_address_test.go, visitor_rush_test.go; tried on the built program
 
 ### T15 · Tests: every package reaches its minimum
-Status: todo
+Status: in progress
 Covers: T15-AC1, T15-AC2
 Depends on: T4, T6, T10
 Touches: scripts/cover.sh, .github/workflows/test.yml, and test files of internal/handler, internal/broadcaster, internal/screen/internal/addr, internal/store, internal/backup, internal/auth, internal/mcpserver (T14 owns the tests of the two public handlers)
