@@ -7,7 +7,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"strings"
 	"testing"
 
 	"github.com/barancezayirli/formward/internal/dirstate"
@@ -234,8 +233,19 @@ func outOfWALMode(t *testing.T, s *store.Store, path string) {
 // the data file's name: the server is running on the file there.
 func TestALeftoverStopsTheNextRestore(t *testing.T) {
 	t.Parallel()
-	for _, left := range [][]string{{"-wal"}, {"-journal"}, {"-shm"}, {"", "-journal", "-wal", "-shm"}} {
-		t.Run("GRD-AC10 "+strings.Join(left, " and "), func(t *testing.T) {
+	var mixes [][]string
+	parts := []string{"-shm", "", "-journal", "-wal"}
+	for mix := 2; mix < 1<<len(parts); mix++ { // from 2: shared memory alone is TestSharedMemoryAloneStopsNoRestore
+		var left []string
+		for i, part := range parts {
+			if mix&(1<<i) != 0 {
+				left = append(left, part)
+			}
+		}
+		mixes = append(mixes, left)
+	}
+	for _, left := range mixes {
+		t.Run("GRD-AC10 "+fmt.Sprintf("%q", left), func(t *testing.T) {
 			t.Parallel()
 			live, dbPath, upload := restoreFixture(t)
 			for _, part := range left {

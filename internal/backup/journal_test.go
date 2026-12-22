@@ -116,7 +116,7 @@ func TestTheRestoredFileIsInWALModeBeforeItHasItsName(t *testing.T) {
 
 // Stays are the files an undoing can fail on: one of the restored database that
 // cannot be removed, or one that was set aside and cannot be moved back.
-var Stays = []string{"-journal", "-wal", "", rollbackSuffix + "-wal", rollbackSuffix}
+var Stays = []string{"-journal", "-wal", "", "-shm", rollbackSuffix + "-wal", rollbackSuffix + "-shm", rollbackSuffix}
 
 // Stranded runs a restore that can neither be finished nor undone, since the file
 // stays that adds this to the data file's name. It gives the data file's place and
