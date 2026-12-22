@@ -20,10 +20,11 @@ Commits: e71d76a (lighter tests), a1b3ad5 (measuring, taken out in 3139807), 313
 ## Times on GitHub (seconds)
 | | before | after |
 |---|---|---|
-| root package | 226, and over 300 in four runs | 173 and 255 whole; 122 and 74 in two parts |
+| root package | 226, and over 300 in four runs | 173 and 255 whole; in two parts 122 and 74, then 174 and 78 |
 | order.spec.ts | over 30 | 3.4 to 9.9 a part |
-| all browser tests | 2.6 to 3.1 min, red | 2.8 to 4.1 min, green |
+| all browser tests | 2.6 to 3.1 min, red | 2.8 to 4.2 min, green |
 
 ## Left
-- `TestARestoreKilledAfterAnyStep` (F6's) failed in 3 of 4 runs here: "the file is whole without its journal" (killed_test.go:98).
-- `gh run rerun` is refused to agents by guard-remote.pl, so three green runs in a row were not made that way.
+- `TestARestoreKilledAfterAnyStep` (F6's) failed in 3 of the first 5 runs here and passed in runs 51128635846 and 51129658252, which are green: "the file is whole without its journal" (killed_test.go:98).
+- `gh run rerun` is refused to agents by guard-remote.pl, so a third green run in a row comes with a push, not a rerun.
+- Merged with feature/phase-1 (19dcf6c, T13 and T14), without conflicts. The copied data file is `routes.db`, a name T13's test of the backups reads on the page.
