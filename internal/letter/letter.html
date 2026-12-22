@@ -1,0 +1,110 @@
+{{- /*
+The one layout of every email. It loads nothing, and a mail program can't read
+app.css, so the look stands here: in each element's own style for light, and
+once in the style block for dark. Change a token in static/app.css and here.
+
+  token            light      dark       used by
+  --paper          #f2f4f4    #0b171f    around the card (.p)
+  --sheet          #fff       #12232e    the card (.s)
+  --wash-2         #f3f7f9    #182c38    the box of a quoted text (.m)
+  --ink            #102a3b    #e8f1f6    text (.i)
+  --quiet          #526a77    #a3b8c3    names of fields (.k)
+  --quieter        #5a707c    #9ab0bc    notes, the lines under a button, the foot (.q)
+  --blue-ink       #075f9c    #a9dbfb    links (.l)
+  --button         #12374f    #8ccdf6    the button and the mark (.b)
+  --on-button      #fff       #0a2434    on them
+  --radius-lg      24px                  the card
+  --radius-pill    999px                 the button
+
+The sizes, the gaps and the box's radius of 18px are those of the pictures
+(planning/design/sketch/gen/mail.py).
+*/ -}}
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<meta name="supported-color-schemes" content="light dark">
+<title>{{with .By}}{{.}} {{end}}{{.Title}}</title>
+<style>
+:root{color-scheme:light dark}
+@media (prefers-color-scheme:dark){
+.p{background:#0b171f !important}
+.s{background:#12232e !important}
+.i{color:#e8f1f6 !important}
+.m{background:#182c38 !important}
+.k{color:#a3b8c3 !important}
+.q{color:#9ab0bc !important}
+.l{color:#a9dbfb !important}
+.b{background:#8ccdf6 !important;color:#0a2434 !important}
+}
+@media (max-width:300px){
+.w{padding-left:8px !important;padding-right:8px !important}
+.s{padding-left:14px !important;padding-right:14px !important}
+.b{padding-left:14px !important;padding-right:14px !important}
+}
+</style>
+</head>
+<body class="p i" style="margin:0;padding:0;background:#f2f4f4;color:#102a3b;font:16px/1.6 Inter,-apple-system,'Segoe UI',Arial,sans-serif">
+<table role="presentation" class="p" width="100%" cellpadding="0" cellspacing="0" style="background:#f2f4f4"><tr><td align="center">
+<div class="w" style="max-width:560px;margin:0 auto;padding:28px 16px 44px;text-align:left;text-align:start">
+{{if .Mark -}}
+<table role="presentation" cellpadding="0" cellspacing="0"><tr><td class="b" width="28" height="28" align="center" style="width:28px;height:28px;border-radius:999px;background:#12374f;color:#fff;font-weight:700;font-size:15px;line-height:28px">f</td><td class="i" style="padding-left:9px;font-weight:700;font-size:17px;letter-spacing:-.03em;color:#102a3b">{{.Brand}}</td></tr></table>
+{{- else -}}
+<div class="i" dir="auto" style="font-weight:700;font-size:17px;letter-spacing:-.03em;color:#102a3b;word-break:break-word">{{.Brand}}</div>
+{{- end}}
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin-top:18px;border-collapse:separate"><tr><td class="s" style="background:#fff;border-radius:24px;padding:32px 30px">
+{{if .By -}}
+<h1 class="i" style="margin:0 0 10px;font-size:23px;line-height:1.25;letter-spacing:-.02em;color:#102a3b;word-break:break-word"><span dir="auto">{{.By}}</span> {{.Title}}</h1>
+{{- else -}}
+<h1 class="i" style="margin:0 0 10px;font-size:23px;line-height:1.25;letter-spacing:-.02em;color:#102a3b;word-break:break-word" dir="auto">{{.Title}}</h1>
+{{- end}}
+{{- with .Intro}}
+<p class="i" dir="auto" style="margin:0 0 12px;color:#102a3b;word-break:break-word">{{.}}</p>
+{{- end}}
+{{- with .Facts}}
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="table-layout:fixed">
+{{- range .}}
+<tr><td class="k" width="26%" style="width:26%;padding:7px 16px 7px 0;vertical-align:top;font-size:13.5px;color:#526a77;white-space:pre-wrap;word-break:break-word">{{.Name}}</td><td class="i" dir="auto" style="padding:7px 0;vertical-align:top;font-size:15px;color:#102a3b;white-space:pre-wrap;word-break:break-word">{{.Value}}</td></tr>
+{{- end}}
+</table>
+{{- end}}
+{{- with .MoreFacts}}
+<p class="q" style="margin:10px 0 0;font-size:13.5px;color:#5a707c">{{.}}</p>
+{{- end}}
+{{- if .Pieces}}
+{{- if .Quoted}}
+<div class="m i" dir="auto" style="margin-top:14px;padding:16px 18px;border-radius:18px;background:#f3f7f9;color:#102a3b;white-space:pre-wrap;word-break:break-word">{{template "body" .Pieces}}</div>
+{{- else}}
+<div class="i" dir="auto" style="margin:0 0 12px;color:#102a3b;white-space:pre-wrap;word-break:break-word">{{template "body" .Pieces}}</div>
+{{- end}}
+{{- end}}
+{{- with .MoreBody}}
+<p class="q" style="margin:10px 0 0;font-size:13.5px;color:#5a707c">{{.}}</p>
+{{- end}}
+{{- with .Items}}
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin-top:4px">
+{{- range .}}
+<tr><td style="padding:7px 14px 7px 0;vertical-align:top;font-size:15px;word-break:break-word"><strong class="i" dir="auto" style="color:#102a3b">{{.Title}}</strong><br><span class="q" style="font-size:13.5px;color:#5a707c">{{.Note}}</span></td><td class="q" align="right" style="padding:7px 0;vertical-align:top;font-size:13.5px;color:#5a707c;white-space:nowrap;width:1%">{{.Value}}</td></tr>
+{{- end}}
+</table>
+{{- end}}
+{{- with .MoreItems}}
+<p class="q" style="margin:10px 0 0;font-size:13.5px;color:#5a707c">{{.}}</p>
+{{- end}}
+{{- with .Button}}
+<p style="margin:24px 0 0"><a class="b" href="{{.URL}}" style="display:inline-block;background:#12374f;color:#fff;text-decoration:none;font-weight:600;font-size:15px;border-radius:999px;padding:11px 22px">{{.Text}}</a></p>
+{{- end}}
+{{- with .After}}
+<p class="q" style="margin:22px 0 0;font-size:13.5px;color:#5a707c;white-space:pre-wrap;word-break:break-word">{{.}}</p>
+{{- end}}
+</td></tr></table>
+{{- if or .Foot .FootLink}}
+<p class="q" style="margin:18px 6px 0;font-size:13.5px;color:#5a707c;word-break:break-word">{{.Foot}}{{with .FootLink}} <a class="l" href="{{.URL}}" style="color:#075f9c">{{.Text}}</a>{{end}}</p>
+{{- end}}
+</div>
+</td></tr></table>
+</body>
+</html>
+{{define "body"}}{{range .}}{{if .Link}}<a class="l" href="{{.Text}}" style="color:#075f9c">{{.Text}}</a>{{else}}{{.Text}}{{end}}{{end}}{{end}}

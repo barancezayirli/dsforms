@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"strings"
 
+	"github.com/barancezayirli/formward/internal/sender"
 	"github.com/barancezayirli/formward/internal/store"
 )
 
@@ -69,12 +70,12 @@ func (h *SearchHandler) Page(w http.ResponseWriter, r *http.Request) {
 			results, data.More = results[:shownResults], true
 		}
 		for _, res := range results {
-			name := senderLabel(res.Data)
+			name := sender.Label(res.Data)
 			data.Rows = append(data.Rows, searchRow{
 				SearchResult: res,
 				Name:         name,
 				Initial:      Initial(name),
-				Preview:      previewOf(res.Data),
+				Preview:      sender.Preview(res.Data),
 				Age:          Age(res.CreatedAt),
 			})
 		}

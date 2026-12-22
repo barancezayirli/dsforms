@@ -1,7 +1,11 @@
 package store
 
 import (
+	"database/sql"
+	"encoding/json"
+	"errors"
 	"fmt"
+	"log"
 	"time"
 
 	"github.com/google/uuid"
@@ -168,6 +172,46 @@ func (s *Store) NextPendingDeliveries(limit int) ([]Delivery, error) {
 		return nil, fmt.Errorf("next pending deliveries: %w", err)
 	}
 	return out, nil
+}
+
+// Recipient is what a broadcast says about the person a delivery goes to, and
+// the name of the waitlist they are on.
+type Recipient struct {
+	Waitlist string // the waitlist's name
+	Name     string // "" when they gave none, or are no longer on the waitlist
+	Position int    // as entryPosition counts it; 0 when no longer on the waitlist
+}
+
+// DeliveryRecipient reads who a delivery goes to.
+func (s *Store) DeliveryRecipient(deliveryID string) (Recipient, error) {
+	var r Recipient
+	var data string
+	err := s.conn().QueryRow(`
+		SELECT w.name, COALESCE(e.data, ''),
+		       (SELECT COUNT(*) FROM waitlist_entries e2
+		        WHERE e2.waitlist_id = e.waitlist_id AND e2.rowid <= e.rowid)
+		FROM deliveries d
+		JOIN broadcasts b ON b.id = d.broadcast_id
+		JOIN waitlists w ON w.id = b.waitlist_id
+		LEFT JOIN waitlist_entries e ON e.waitlist_id = w.id AND e.email = d.email
+		WHERE d.id = ?`, deliveryID,
+	).Scan(&r.Waitlist, &data, &r.Position)
+	if errors.Is(err, sql.ErrNoRows) {
+		return Recipient{}, fmt.Errorf("delivery recipient: %w", ErrNotFound)
+	}
+	if err != nil {
+		return Recipient{}, fmt.Errorf("delivery recipient: %w", err)
+	}
+	if data == "" {
+		return r, nil
+	}
+	var fields map[string]string
+	if err := json.Unmarshal([]byte(data), &fields); err != nil {
+		log.Printf("warning: failed to unmarshal the entry of delivery %s: %v", deliveryID, err)
+		return r, nil
+	}
+	r.Name = fields["name"]
+	return r, nil
 }
 
 // MarkDeliverySent marks a delivery as sent.

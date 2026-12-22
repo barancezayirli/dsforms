@@ -1,4 +1,8 @@
-package handler
+// Package sender has the rules for a submission's fields, whose names a stranger
+// chose: which one says who wrote, which one is the text, and how a list cuts
+// them short. And for how an email address is read. The pages, the daily list and the emails all ask here. It imports
+// nothing from internal/.
+package sender
 
 import (
 	"net/mail"
@@ -8,12 +12,17 @@ import (
 	"unicode"
 )
 
-// Who sent a message and what they wrote first, for every page that lists or
-// shows one. A stranger chooses the field names, so each rule reads the fields
-// in sorted order: two that fit must not take turns.
+// Field is a field of a submission, as it was filled in.
+type Field struct{ Key, Value string }
 
-// senderKinds are the fields that name a sender, the best first.
+// A stranger chooses the field names, so each rule reads the fields in sorted
+// order: two that fit must not take turns.
+
+// senderKinds are the fields that name a sender, the best first. The first
+// nameKinds of them hold a person's name.
 var senderKinds = []string{"name", "fullname", "email", "from", "subject"}
+
+const nameKinds = 2
 
 // messageKinds are the fields that hold the text of a message, the best first.
 var messageKinds = []string{"message", "body", "content"}
@@ -57,9 +66,10 @@ func sortedKeys(data map[string]string) []string {
 // What a list shows of a stranger's text, in characters.
 const nameShown, previewShown = 100, 200
 
-// cut is the start of a text, for a list: a longer one ends in "…". Blanks at
-// the ends are dropped, and those between count as one.
-func cut(s string, limit int) string {
+// Cut is the start of a text, for a list: a longer one ends in "…". Blanks at
+// the ends are dropped, and those between count as one. It never splits what a
+// reader sees as one character.
+func Cut(s string, limit int) string {
 	var r []rune
 	apart := false
 	for _, c := range s {
@@ -114,9 +124,9 @@ func splitsFlag(r []rune, at int) bool {
 	return unicode.Is(unicode.Regional_Indicator, r[at]) && halves%2 == 1 && halves <= steppedBack
 }
 
-// senderName is who wrote, whole, for the open message: their name, then their
+// Name is who wrote, whole, for the open message: their name, then their
 // address, and when there is neither, whatever they filled in.
-func senderName(data map[string]string) string {
+func Name(data map[string]string) string {
 	if k, ok := filledIn(data, senderKinds...); ok {
 		return data[k]
 	}
@@ -128,39 +138,39 @@ func senderName(data map[string]string) string {
 	return "Submission"
 }
 
-// senderLabel is the sender's name in a list.
-func senderLabel(data map[string]string) string {
-	return cut(senderName(data), nameShown)
+// Label is the sender's name in a list.
+func Label(data map[string]string) string {
+	return Cut(Name(data), nameShown)
 }
 
-// emailOf is what was filled in as "email", or "".
-func emailOf(data map[string]string) string {
+// Email is what was filled in as "email", or "".
+func Email(data map[string]string) string {
 	if k, ok := filledIn(data, "email"); ok {
 		return data[k]
 	}
 	return ""
 }
 
-// emailBeside is the address shown under the sender's name: none when the
+// EmailBeside is the address shown under the sender's name: none when the
 // address is what names them.
-func emailBeside(data map[string]string) string {
-	if email := emailOf(data); email != senderName(data) {
+func EmailBeside(data map[string]string) string {
+	if email := Email(data); email != Name(data) {
 		return email
 	}
 	return ""
 }
 
-// emailUnder is emailBeside in a list.
-func emailUnder(data map[string]string) string {
-	return cut(emailBeside(data), nameShown)
+// EmailUnder is EmailBeside in a list.
+func EmailUnder(data map[string]string) string {
+	return Cut(EmailBeside(data), nameShown)
 }
 
-// replyTo is the link that writes to the sender, or "" when the field "email"
+// ReplyTo is the link that writes to the sender, or "" when the field "email"
 // holds no address. The public form accepts what mail.ParseAddress reads, so
 // the address is taken out the same way, and written back with the quotes it
 // needs. All but the "@" before the domain is escaped, so that nothing in it is
 // read as a second recipient, a subject or a body.
-func replyTo(data map[string]string) string {
+func ReplyTo(data map[string]string) string {
 	for _, k := range sortedKeys(data) {
 		if !isKind(k, "email") {
 			continue
@@ -176,9 +186,9 @@ func replyTo(data map[string]string) string {
 
 func inLink(s string) string { return strings.ReplaceAll(url.QueryEscape(s), "+", "%20") }
 
-// splitSubmissionFields separates the text of a message from the other fields,
+// Split separates the text of a message from the other fields,
 // which are returned in a stable order. Every page that shows either asks here.
-func splitSubmissionFields(data map[string]string) (fields []Field, text string) {
+func Split(data map[string]string) (fields []Field, text string) {
 	textKey, ok := filledIn(data, messageKinds...)
 	for _, k := range sortedKeys(data) {
 		if ok && k == textKey {
@@ -190,13 +200,13 @@ func splitSubmissionFields(data map[string]string) (fields []Field, text string)
 	return fields, text
 }
 
-// previewOf is the start of what someone wrote: their message, or, without one,
+// Preview is the start of what someone wrote: their message, or, without one,
 // the other fields they filled in, beside what names them above it. A field
 // without a name is shown as its value alone.
-func previewOf(data map[string]string) string {
-	fields, text := splitSubmissionFields(data)
+func Preview(data map[string]string) string {
+	fields, text := Split(data)
 	if text != "" {
-		return cut(text, previewShown)
+		return Cut(text, previewShown)
 	}
 	name, named := filledIn(data, senderKinds...)
 	email, mailed := filledIn(data, "email")
@@ -207,5 +217,36 @@ func previewOf(data map[string]string) string {
 		}
 		parts = append(parts, f.Key+" "+f.Value)
 	}
-	return cut(strings.Join(parts, " · "), previewShown)
+	return Cut(strings.Join(parts, " · "), previewShown)
+}
+
+// NameField is the field that holds the sender's name, when one was filled in.
+func NameField(data map[string]string) (key string, ok bool) {
+	return filledIn(data, senderKinds[:nameKinds]...)
+}
+
+// EmailField is the field that holds the sender's address, when one was filled
+// in.
+func EmailField(data map[string]string) (key string, ok bool) {
+	return filledIn(data, "email")
+}
+
+// Excerpt is the start of a text as it was written, line breaks and all, and
+// whether something was left off. It ends at a whole word; a word longer than a
+// hundred characters is cut instead, at a whole character.
+func Excerpt(text string, limit int) (start string, cut bool) {
+	const longestWord = 100
+	text = strings.TrimRightFunc(text, unicode.IsSpace) // nothing to read
+	r := []rune(text)
+	if len(r) <= limit {
+		return text, false
+	}
+	at := limit
+	for at > 0 && at > limit-longestWord && !unicode.IsSpace(r[at]) {
+		at--
+	}
+	if !unicode.IsSpace(r[at]) {
+		at = wholeSigns(r, limit)
+	}
+	return strings.TrimRightFunc(string(r[:at]), unicode.IsSpace), true
 }

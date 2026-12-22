@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/barancezayirli/formward/internal/letter"
 	"github.com/barancezayirli/formward/internal/mail"
 	"github.com/barancezayirli/formward/internal/store"
 	"github.com/go-chi/chi/v5"
@@ -29,6 +30,15 @@ func setupWaitlistSubmit(t *testing.T) (*store.Store, *mail.MockMailer, *chi.Mux
 		ConfirmSubject: "You're in", ConfirmBody: "Hi {{email}}, #{{position}}",
 	})
 	return s, m, r
+}
+
+// typedOut is the body of a letter, its pieces put together.
+func typedOut(l letter.Letter) string {
+	var b strings.Builder
+	for _, s := range l.Body {
+		b.WriteString(s.Text)
+	}
+	return b.String()
 }
 
 func postWaitlist(r *chi.Mux, id string, form url.Values, accept string) *httptest.ResponseRecorder {
@@ -94,7 +104,7 @@ func TestWaitlistSubmitJSONSuccess(t *testing.T) {
 	if !m.Wait(time.Second) || m.SendMailCount() != 1 {
 		t.Errorf("expected one confirmation email, got %d", m.SendMailCount())
 	}
-	if m.SentMails[0].To != "a@x.com" || !strings.Contains(m.SentMails[0].Body, "#1") {
+	if m.SentMails[0].To != "a@x.com" || !strings.Contains(typedOut(m.SentMails[0].Letter), "#1") {
 		t.Errorf("confirmation mail = %+v, want To a@x.com body with #1", m.SentMails[0])
 	}
 }
@@ -161,33 +171,6 @@ func TestWaitlistSubmitNormalizesEmail(t *testing.T) {
 	}
 	if entries[0].Email != "al@x.com" {
 		t.Errorf("stored email = %q, want normalized al@x.com", entries[0].Email)
-	}
-}
-
-func TestSubstituteVars(t *testing.T) {
-	t.Parallel()
-	vars := map[string]string{"email": "a@x.com", "name": "Al", "position": "42"}
-	cases := map[string]string{
-		"Hi {{name}}":                "Hi Al",
-		"{{email}} is #{{position}}": "a@x.com is #42",
-		"no tokens here":             "no tokens here",
-		"{{unknown}} stays":          "{{unknown}} stays",
-		"{{name}} and {{name}}":      "Al and Al",
-	}
-	for in, want := range cases {
-		if got := substituteVars(in, vars); got != want {
-			t.Errorf("substituteVars(%q) = %q, want %q", in, got, want)
-		}
-	}
-}
-
-func TestSubstituteVarsNoTemplateInjection(t *testing.T) {
-	t.Parallel()
-	// A signup-supplied name containing template-like text must NOT be re-evaluated.
-	vars := map[string]string{"email": "a@x.com", "name": "{{email}}", "position": "1"}
-	got := substituteVars("Hi {{name}}", vars)
-	if got != "Hi {{email}}" {
-		t.Errorf("substituteVars should not recursively expand injected tokens; got %q", got)
 	}
 }
 

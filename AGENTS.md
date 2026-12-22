@@ -183,6 +183,8 @@ main.go        config, store, handler construction, routes — no logic
         ├── screen                      the hold/accept decision, sealed
         ├── mcpserver                   the MCP surface; owns the token scopes
         ├── redact                      what a stranger wrote that is not language
+        ├── letter                      the one layout of an email, and its blanks
+        ├── sender                      who wrote, the text, the cut for a list, reading an address
         ├── urlsafe                     which URLs we hand out or call
         ├── oauth                       the OAuth protocol rules: PKCE, redirects,
         │                               registration, consent signature, metadata
@@ -198,13 +200,14 @@ Nothing else crosses that edge, and `mcpserver` imports no handler.
 
 Verified with `go list -f '{{join .Imports "\n"}}'`, not from memory:
 
-- `handler` → auth, backup, flash, mcpserver, oauth, ratelimit, redact, safe, screen, sqlfile, store, urlsafe
+- `handler` → auth, backup, flash, letter, mcpserver, oauth, ratelimit, redact, safe, screen, sender, sqlfile, store, urlsafe
 - `cli` → backup, config, mcpserver, store
-- `store` → screen, sqlfile · `config` → screen, sqlfile · `broadcaster` → safe, store
+- `store` → screen, sqlfile · `config` → screen, sqlfile · `broadcaster` → letter, safe, store
 - `mcpserver` → redact, screen, store
-- `auth`, `mail`, `webhook` → store · `ratelimit` → safe
+- `auth`, `webhook` → store · `mail` → letter, sender, store · `ratelimit` → safe
 - `backup` → sqlfile
-- `flash`, `oauth`, `redact`, `safe`, `sqlfile` and `urlsafe` import nothing from `internal/`
+- `letter` → sender
+- `flash`, `oauth`, `redact`, `safe`, `sender`, `sqlfile` and `urlsafe` import nothing from `internal/`
 
 `backup` used to import `store`, for one parameter: `Import(s *store.Store, …)`,
 which called two methods on it. Naming those two in an interface `backup`
@@ -219,6 +222,14 @@ diagram claimed `mail` for two rounds because nobody did, and it claimed
 `broadcaster` imports `screen` until someone did.
 
 **Rules that follow:**
+
+- **An email is a `letter.Letter`, and only `mail` sends it.** `letter` makes both
+  versions; `mail` writes the head, in one function. `letter` asks `sender`, to
+  cut a person's name as a list does, and nothing else of ours. A colour of the look stands
+  in `internal/letter/letter.html` too, because an email can't use `app.css`.
+  Which field names the sender, which is the text and how a list cuts it are
+  `sender`'s, for pages and emails alike. So is reading an email address: who takes
+  one and who sends to it ask `sender.ReadAddress`.
 
 - **Leaves stay leaves.** `flash` and `safe` import nothing from `internal/` at
   all; `ratelimit` imports only `safe`. That is what makes them testable without
@@ -660,10 +671,12 @@ internal/
                          under screen/internal/{addr,rules,score,repeat}
   ratelimit/             per-IP token bucket, in-process
   mail/ webhook/ backup/ broadcaster/
+  letter/                the layout of every email, styled and as plain text
+  sender/                who wrote a submission, its text, and the cut for a list
   safe/                  run a func without letting a panic escape
   astcheck/ oldname/     tooling, used by tests only: the harness for the
-  dirstate/              structural guards, the search for the old name, and
-                         what a folder holds
+  dirstate/ postbox/     structural guards, the search for the old name, what a
+                         folder holds, and a mail server that keeps what it gets
   handler/               HTTP
 testdata/upgrade/        what 1.3.0 and 1.1.0 left behind, and the script that made it
 templates/               html/template, embedded

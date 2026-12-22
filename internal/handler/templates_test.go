@@ -14,6 +14,7 @@ import (
 
 	"github.com/barancezayirli/formward/internal/ratelimit"
 	"github.com/barancezayirli/formward/internal/screen"
+	"github.com/barancezayirli/formward/internal/sender"
 	"github.com/barancezayirli/formward/internal/store"
 )
 
@@ -176,7 +177,7 @@ func populatedPageData() map[string]any {
 			Submissions: []store.Submission{sub, hiddenSub}, TotalCount: 612, UnreadCount: 3,
 			HeldCount: 1, HeldUnknown: false, Pager: pager},
 		"submission_detail.html": submissionDetailData{PageData: shell, Form: form, Submission: sub,
-			Fields:  []Field{{Key: "email", Value: "jane@example.com"}},
+			Fields:  []sender.Field{{Key: "email", Value: "jane@example.com"}},
 			Message: "Hello", Signals: signals,
 			Hidden:  hiddenBlocks(hiddenSub.Data),
 			NewerID: "s0", OlderID: "s2", Position: 2, Total: 612,
