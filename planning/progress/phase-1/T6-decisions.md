@@ -18,3 +18,6 @@ Lead, 2026-12-21, after the strict review:
 - SQLite opens the log by name only at the first read, so a found file is compared before opening and after that read, on every connection. If a restore got in between, the command stops without writing.
 - RATE_BURST and RATE_PER_MINUTE below 1 are refused by name, before a data file is made (1.3.0 stopped on them too).
 - After a failed backup no snapshot is kept.
+- A restore that is undone keeps every write answered before it, also one made while the restore began.
+- A linked data file: a restore changes the file the link leads to, and the link stays.
+- An unfinished backup copy left by a killed command is removed by the next backup when it is older than a day.
