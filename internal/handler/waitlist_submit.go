@@ -25,11 +25,12 @@ type ConfirmationMailer interface {
 
 // WaitlistSubmitStore is what the public waitlist endpoint needs from storage.
 //
-// Both methods are scoped to one waitlist by id. Like SubmitStore this is
+// Every method is scoped to one waitlist by id. Like SubmitStore this is
 // unauthenticated-request surface.
 type WaitlistSubmitStore interface {
 	CreateEntry(e store.WaitlistEntry) (position int, alreadyJoined bool, err error)
 	GetWaitlist(id string) (store.Waitlist, error)
+	PlaceOf(waitlistID, email string) (position int, joined bool, err error)
 }
 
 // WaitlistSubmitHandler handles public waitlist signups via POST /w/{waitlistID}.
@@ -41,7 +42,7 @@ type WaitlistSubmitHandler struct {
 }
 
 // Handle processes a waitlist signup.
-// Flow: lookup waitlist → honeypot → validate email → dedup upsert → position →
+// Flow: lookup waitlist → validate email → honeypot → dedup upsert → position →
 // async confirmation (if ConfirmSubject is set, the signup is new, and a Mailer is configured) → JSON or redirect.
 func (h *WaitlistSubmitHandler) Handle(w http.ResponseWriter, r *http.Request) {
 	waitlistID := chi.URLParam(r, "waitlistID")
@@ -63,20 +64,21 @@ func (h *WaitlistSubmitHandler) Handle(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// Resolved once, above the honeypot branch, for the same reason as in
-	// submit.go: both ways out of this handler send the browser somewhere, and
-	// the honeypot one is the branch a per-call-site fix forgets.
+	// submit.go: both ways out of this handler send the browser somewhere.
 	redirectURL := redirectTarget(r, "waitlist submit: "+waitlistID, wl.Redirect, h.BaseURL, ExtractIP(r))
 
-	// Honeypot — silently succeed without storing.
-	if r.FormValue("_honeypot") != "" {
-		respondSuccess(w, r, redirectURL)
-		return
-	}
-
 	email := strings.TrimSpace(r.FormValue("email"))
+	// Extra fields → JSON data (exclude email + internal fields).
+	data := make(map[string]string)
+	for key, values := range r.PostForm {
+		if key == "email" || internalFields[key] || len(values) == 0 {
+			continue
+		}
+		data[key] = values[0]
+	}
 	if email == "" {
 		what := noAddress
-		if len(r.PostForm) == 0 {
+		if len(data) == 0 && !r.PostForm.Has("email") {
 			what = noFields
 			// A program is told what it always was.
 			what.bare = noAddress.bare
@@ -92,14 +94,18 @@ func (h *WaitlistSubmitHandler) Handle(w http.ResponseWriter, r *http.Request) {
 	}
 	email = addr.Address
 
-	// Extra fields → JSON data (exclude email + internal fields).
-	data := make(map[string]string)
-	for key, values := range r.PostForm {
-		if key == "email" || internalFields[key] || len(values) == 0 {
-			continue
+	// Somebody caught is told what a new sign-up, or one of the list, would be.
+	if trapped(r, "waitlist submit: dropped sign-up for "+waitlistID) {
+		position, joined, err := h.Store.PlaceOf(waitlistID, email)
+		if err != nil {
+			log.Printf("waitlist submit: place on %s: %v", waitlistID, err)
+			h.Pages.failed(w, r, aSignup, err)
+			return
 		}
-		data[key] = values[0]
+		respondJoined(w, r, redirectURL, position, joined)
+		return
 	}
+
 	rawData, err := json.Marshal(data)
 	if err != nil {
 		log.Printf("waitlist submit: marshal data: %v", err)
@@ -125,6 +131,11 @@ func (h *WaitlistSubmitHandler) Handle(w http.ResponseWriter, r *http.Request) {
 		go h.sendConfirmation(wl, email, data["name"], position)
 	}
 
+	respondJoined(w, r, redirectURL, position, alreadyJoined)
+}
+
+// respondJoined answers a sign-up that is taken, and one that only looks it.
+func respondJoined(w http.ResponseWriter, r *http.Request, redirectURL string, position int, alreadyJoined bool) {
 	if wantsJSON(r) {
 		writeJSON(w, http.StatusOK, map[string]any{
 			"success":        true,

@@ -281,6 +281,11 @@ func (f *FlashData) Kind() string {
 // WritePage makes a page whole before any of it is sent, so that one that breaks
 // half way never goes out half made. It writes nothing when it returns an error.
 func WritePage(w http.ResponseWriter, tmpl *template.Template, name string, status int, data any) error {
+	return writePage(w, tmpl, name, status, data, func() {})
+}
+
+// writePage is WritePage, which calls made once the page is, before it is sent.
+func writePage(w http.ResponseWriter, tmpl *template.Template, name string, status int, data any, made func()) error {
 	if tmpl == nil {
 		return fmt.Errorf("no template %q", name)
 	}
@@ -288,6 +293,7 @@ func WritePage(w http.ResponseWriter, tmpl *template.Template, name string, stat
 	if err := tmpl.ExecuteTemplate(&page, name, data); err != nil {
 		return fmt.Errorf("make page %s: %w", name, err)
 	}
+	made()
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.WriteHeader(status)
 	if _, err := w.Write(page.Bytes()); err != nil {

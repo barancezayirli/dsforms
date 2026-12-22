@@ -11,9 +11,20 @@ import (
 	"github.com/barancezayirli/formward/internal/store"
 )
 
-// What somebody is told who filled in a form on a website of an owner, when
-// their message or sign-up is not taken. They have never heard of the product:
-// the page has no name of it, no link and no word about why.
+// What somebody is told who filled in a form on a website of an owner. They have
+// never heard of the product: the page has no name of it, no link and no word
+// about why.
+
+// writeVisitorPage sends a page for visitors. A website may show its form in a
+// frame, so these pages, which hold no session and nothing to press, may stand
+// in one; every other keeps the header that forbids it. It writes nothing and
+// forbids it still when it returns an error.
+func writeVisitorPage(w http.ResponseWriter, templates map[string]*template.Template, file string, status int, data any) error {
+	return writePage(w, templates[file], file, status, data, func() { mayBeFramed(w) })
+}
+
+// mayBeFramed lets an answer for a visitor stand in a frame of their website.
+func mayBeFramed(w http.ResponseWriter) { w.Header().Del("X-Frame-Options") }
 
 // VisitorPages is what makes the page such a visitor gets.
 type VisitorPages struct {
@@ -39,13 +50,18 @@ type turnedAway struct {
 	error, bare string
 }
 
-const goBack = "Use your browser's Back button to return to what you typed, "
+const (
+	goBack   = "Go back to the form, "
+	whenGone = "What you typed may still be in the form: go back to copy it. If you can, tell the owner of the website."
+	// tellOwner ends what may as well be a mistake of the website.
+	tellOwner = " If this happens again, tell the owner of the website."
+)
 
 var (
 	formGone = turnedAway{status: http.StatusNotFound, icon: "question", title: "This form is no longer here",
-		advice: "If you can, tell the owner of the website.", error: "form not found"}
+		advice: whenGone, error: "form not found"}
 	waitlistGone = turnedAway{status: http.StatusNotFound, icon: "question", title: "This list is no longer here",
-		advice: "If you can, tell the owner of the website.", error: "waitlist not found"}
+		advice: whenGone, error: "waitlist not found"}
 	notStored = turnedAway{status: http.StatusInternalServerError, icon: "warning", title: "Something went wrong",
 		advice: goBack + "then try again in a moment.", error: "internal error"}
 	storeBusy = turnedAway{status: http.StatusServiceUnavailable, icon: "warning", title: "Busy right now",
@@ -55,16 +71,15 @@ var (
 	tooLong = turnedAway{status: http.StatusBadRequest, icon: "warning", title: "That was too long",
 		advice: goBack + "make it shorter and send it again.", bare: "bad request"}
 	notReadable = turnedAway{status: http.StatusBadRequest, icon: "warning", title: "The form could not be read",
-		advice: goBack + "and send it again. If this happens again, tell the owner of the website.", bare: "bad request"}
+		advice: "Go back to the form and send it again." + tellOwner, bare: "bad request"}
 	// noFields is a post with nothing in it that can be read, which may well be
 	// the website's doing: it never says that the visitor left it empty.
 	noFields = turnedAway{status: http.StatusBadRequest, icon: "warning", title: "Nothing could be read",
-		advice: "Nothing in this form could be read. Please tell the owner of the website. " +
-			"Your browser's Back button returns to the form.", bare: "no form data"}
+		advice: "Please tell the owner of the website.", bare: "no form data"}
 	badAddress = turnedAway{status: http.StatusBadRequest, icon: "warning", title: "Check the email address",
-		advice: goBack + "correct the email address and send it again.", bare: "invalid email"}
+		advice: goBack + "correct the email address and send it again." + tellOwner, bare: "invalid email"}
 	noAddress = turnedAway{status: http.StatusBadRequest, icon: "warning", title: "An email address is needed",
-		advice: goBack + "fill in your email address and send it again.", bare: "email is required"}
+		advice: goBack + "fill in your email address and send it again." + tellOwner, bare: "email is required"}
 )
 
 // wantsJSON says whether a program asks. Everybody else is somebody with a
@@ -96,12 +111,32 @@ func (p VisitorPages) refuse(w http.ResponseWriter, r *http.Request, sent string
 		return
 	}
 	text := "Your " + sent + " was not sent. " + what.advice
-	err := WritePage(w, p.Templates["form_gone.html"], "form_gone.html", what.status,
-		map[string]any{"AssetVer": p.AssetVer, "Icon": what.icon, "Title": what.title, "Text": text})
+	p.page(w, what.status, what.icon, what.title, text)
+}
+
+// page sends the page with a title and a sentence, or those as plain words when
+// it can't be made.
+func (p VisitorPages) page(w http.ResponseWriter, status int, icon, title, text string) {
+	err := writeVisitorPage(w, p.Templates, "form_gone.html", status,
+		map[string]any{"AssetVer": p.AssetVer, "Icon": icon, "Title": title, "Text": text})
 	if err != nil {
 		log.Printf("visitor page: %v", err)
-		http.Error(w, what.title+". "+text, what.status)
+		mayBeFramed(w)
+		http.Error(w, title+". "+text, status)
 	}
+}
+
+// NotAPost answers whatever is not a post at the address of a form or a
+// waitlist, the same whether there is one or not. Somebody who presses Enter in
+// the address bar after a refusal gets here.
+func (p VisitorPages) NotAPost(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Allow", http.MethodPost)
+	if r.Method != http.MethodGet && r.Method != http.MethodHead {
+		w.WriteHeader(http.StatusMethodNotAllowed)
+		return
+	}
+	p.page(w, http.StatusMethodNotAllowed, "question", "This address only takes forms",
+		"Go back to the website and fill in the form there.")
 }
 
 // failed answers a post that the store did not take.

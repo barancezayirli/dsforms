@@ -34,7 +34,8 @@ so you can show "You're #42 on the list".
 { "success": true, "position": 42, "already_joined": false }
 ```
 
-A sign-up that is not taken gets a short page that says so. A program that asks
+A sign-up that is not taken gets a short page that says so, which may stand in a
+frame of your website. A program that asks
 for JSON gets the status, with `{"error": "…"}` for 404, 429, 500 and 503, and a
 line of plain text for 400.
 

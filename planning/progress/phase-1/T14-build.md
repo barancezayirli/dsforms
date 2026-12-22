@@ -1,8 +1,7 @@
 # T14 · build stage
 
-Commits: the build, with its screens in `planning/qa/phase-1/T14/` (10 states, 1280 and 390, light and dark).
-Passes: `go test ./...`, `make e2e` (419). The gate stops at 5/6 on slow_limit, no test failed (load 80-150);
-`TestAnActionHitsTheOpenMessageAndTheListStaysOnItsPage/Delete` takes 5.9s alone.
+Commits: the build, with its screens in `planning/qa/phase-1/T14/` (12 states, 1280 and 390, light and dark).
+Passes: `go test ./...`, `make e2e` (422). The gate: see the report.
 
 ## What the next agent needs
 - One place for what a visitor is told: internal/handler/submit_refused.go (`turnedAway`, `VisitorPages.refuse`).
@@ -10,6 +9,9 @@ Passes: `go test ./...`, `make e2e` (419). The gate stops at 5/6 on slow_limit, 
 - `store.Busy` (internal/store/busy.go) reads SQLite's code only.
 
 ## Decisions
+- A visitor's page is written by `writeVisitorPage` (submit_refused.go), the one place that lets a page stand in a frame.
+- `trapped` (submit.go) is the one look at the hidden field, after every check; `/w/` then asks `store.PlaceOf`.
+- `NotAPost` answers every method but POST. A method chi does not know gets its own 405 without `Allow`, as before.
 - No picture of error.pages.2 exists and no design gives the words: all the copy is (default).
 - A waitlist post with no fields at all gets "Nothing could be read", not "fill in your email address";
   a program still gets "email is required" (visitor_unread_test.go).
@@ -21,4 +23,4 @@ Passes: `go test ./...`, `make e2e` (419). The gate stops at 5/6 on slow_limit, 
 - `Restart.Guard` answers a visitor's post in bare text, and a post during a restore is to answer 503 with the page.
 
 ## Seen, not changed
-- `/f/` reads no multipart post (as before): such a form gets "Nothing could be read". `/w/` reads it.
+- Neither `/f/` nor `/w/` reads a multipart post (as before): such a form gets "Nothing could be read" (T17).

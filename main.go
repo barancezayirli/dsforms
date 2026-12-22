@@ -851,11 +851,11 @@ func routes(d serverDeps) *chi.Mux {
 		var ok int
 		return d.store.DB().QueryRowContext(ctx, "SELECT 1").Scan(&ok)
 	}, d.templates)
+	// Every method but POST, which is named after it and so takes its place.
+	r.HandleFunc("/f/{formID}", visitors.NotAPost)
+	r.HandleFunc("/w/{waitlistID}", visitors.NotAPost)
 	r.With(limited(limiter, submitHandler.TooMany)).Post("/f/{formID}", submitHandler.Handle)
 	r.With(limited(limiter, waitlistSubmitHandler.TooMany)).Post("/w/{waitlistID}", waitlistSubmitHandler.Handle)
-	// These addresses take posts. Opened, they are wrong addresses like any other.
-	r.Get("/f/{formID}", r.NotFoundHandler())
-	r.Get("/w/{waitlistID}", r.NotFoundHandler())
 
 	mountMCP(r, d, base)
 
