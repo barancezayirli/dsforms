@@ -154,8 +154,7 @@ func spelled(data map[string]string) string {
 // needs an address.
 func TestAnEmptyAddressOpensNoOtherDoor(t *testing.T) { // GRD-D27
 	t.Parallel()
-	in := newInside(t)
-	in.fill() // ada@example.com is allowed
+	in, _ := newFilled(t) // ada@example.com is allowed
 	hello := typed{"message", "[url=https://x.example]casino[/url] [url=https://y.example]casino[/url]"}
 	const ada = "ada@example.com"
 	computers := 0
@@ -170,6 +169,8 @@ func TestAnEmptyAddressOpensNoOtherDoor(t *testing.T) { // GRD-D27
 		{"an empty one last", "/f/f1", []typed{{"email", ada}, {"EMAIL", ""}, hello}, "Check the email address", "invalid email\n"},
 		{"one of blanks first", "/f/f1", []typed{{"Email", "  "}, {"email", ada}, hello}, "Check the email address", "invalid email\n"},
 		{"the same field twice, empty first", "/f/f1", []typed{{"email", ""}, {"email", ada}, hello}, "Check the email address", "invalid email\n"},
+		{"nothing but an empty one", "/f/f1", []typed{{"email", ""}}, "Nothing could be read", "no form data\n"},
+		{"nothing but one of blanks", "/f/f1", []typed{{"Email", " \t"}}, "Nothing could be read", "no form data\n"},
 		{"a waitlist, empty", "/w/w1", []typed{{"email", ""}, {"name", "Ada"}}, "An email address is needed", "email is required\n"},
 		{"a waitlist, blanks", "/w/w1", []typed{{"email", " \t"}, {"name", "Ada"}}, "An email address is needed", "email is required\n"},
 	} {
@@ -183,6 +184,49 @@ func TestAnEmptyAddressOpensNoOtherDoor(t *testing.T) { // GRD-D27
 				}
 				if now := in.rows(); now != had {
 					t.Errorf("GRD-D27 %s, in parts %v, by a program %v: it is stored", tt.name, inParts, program)
+				}
+			}
+		}
+	}
+}
+
+// The first of two fields with one name counts. An address with an empty one after
+// it is taken as if it came alone; an empty one with an address after it is refused.
+func TestOfAnAddressSentTwiceTheFirstCounts(t *testing.T) { // GRD-D27
+	t.Parallel()
+	in := newInside(t)
+	if err := in.s.CreateForm(store.Form{ID: "f", Name: "Contact"}); err != nil {
+		t.Fatal(err)
+	}
+	const ada = "ada@example.com"
+	hello := typed{"message", "Is there parking?"}
+	computers := 0
+	for _, tt := range []struct {
+		name   string
+		fields []typed
+		stored string // "" when it is refused
+	}{
+		{"the address alone", []typed{{"email", ada}, hello}, `{"email"="ada@example.com" "message"="Is there parking?"}`},
+		{"the address, then empty", []typed{{"email", ada}, {"email", ""}, hello}, `{"email"="ada@example.com" "message"="Is there parking?"}`},
+		{"empty, then the address", []typed{{"email", ""}, {"email", ada}, hello}, ""},
+	} {
+		for _, inParts := range []bool{false, true} {
+			for _, program := range []bool{false, true} {
+				computers++
+				a := in.sendAs("/f/f", inParts, program, fmt.Sprintf("2001:db8::%x", computers), tt.fields...)
+				subs, err := in.s.ListSubmissions("f")
+				if err != nil {
+					t.Fatal(err)
+				}
+				stored := ""
+				for _, sub := range subs {
+					stored += spelled(sub.Data)
+					if err := in.s.DeleteSubmission(sub.ID); err != nil {
+						t.Fatal(err)
+					}
+				}
+				if stored != tt.stored || (a.code == 400) != (tt.stored == "") {
+					t.Errorf("GRD-D27 %s, in parts %v, by a program %v: %d, and %s is stored, want %q", tt.name, inParts, program, a.code, stored, tt.stored)
 				}
 			}
 		}

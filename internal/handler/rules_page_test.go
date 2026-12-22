@@ -12,8 +12,7 @@ import (
 // reason at that list alone, and nothing is stored.
 func TestARuleThatIsNotSavedComesBackAsItWasTyped(t *testing.T) { // T15-AC2
 	t.Parallel()
-	in := newInside(t)
-	in.fill() // blocks example.ru and the word casino, allows ada@example.com
+	in, _ := newFilled(t) // blocks example.ru and the word casino, allows ada@example.com
 	rules := func() int {
 		list, err := in.s.ListFilterRules()
 		if err != nil {
@@ -72,8 +71,7 @@ func TestARuleThatIsNotSavedComesBackAsItWasTyped(t *testing.T) { // T15-AC2
 // From a held message a rule leads back to that message, however it went.
 func TestARuleFromAHeldMessageLeadsBackToIt(t *testing.T) { // T15-AC2
 	t.Parallel()
-	in := newInside(t)
-	in.fill()
+	in, _ := newFilled(t)
 	for _, tt := range []struct{ value, kind, told string }{
 		{"new@example.org", "success", "Rule added."},
 		{"new@example.org", "success", "That rule already exists."},

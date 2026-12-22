@@ -18,53 +18,59 @@ var admits = regexp.MustCompile(`could not be (?:loaded|read)|can't be (?:read|s
 // it is not.
 func TestAPageIsWholeOrSaysThatItIsNot(t *testing.T) { // T15-AC2, GRD-D22, design E9
 	t.Parallel()
-	in := newInside(t)
-	in.fill()
-	q, kept := dbfail.Watch(t, in.s.DB()), dbfail.Keep(t, in.s.DB())
 	for _, page := range []string{
-		"/admin", "/admin?days=30", "/admin/search?q=price", "/admin/forms", "/admin/forms/f1", "/admin/forms/f1?page=1&size=50", "/admin/forms/f2",
+		"/admin", "/admin?range=7", "/admin/search?q=price", "/admin/forms", "/admin/forms/f1", "/admin/forms/f1?page=1&size=50", "/admin/forms/f2",
 		"/admin/forms/f1/edit", "/admin/forms/f1/export", "/admin/forms/f1/submissions/s2", "/admin/forms/f1/submissions/was", "a piece of /admin/forms/f1/submissions/s2",
 		"/admin/quarantine", "/admin/quarantine?focus=h2", "/admin/rules",
 		"/admin/waitlists", "/admin/waitlists/w1", "/admin/waitlists/w1/edit", "/admin/waitlists/w1/export", "/admin/waitlists/w1/broadcast", "/admin/waitlists/w1/broadcasts/b1",
 		"/admin/users", "/admin/tokens", "/admin/tokens/new",
 	} {
-		path, piece := strings.CutPrefix(page, "a piece of ")
-		ask := func() (a answered) {
-			q.Unwatched(kept.Back) // opening a message marks it as read
-			r := httptest.NewRequest("GET", path, nil)
-			if piece {
-				r.Header.Set("X-Fragment", "1")
-			}
-			return in.do(r)
-		}
-		if whole := ask(); whole.code != 200 || admits.MatchString(whole.words) {
-			t.Fatalf("T15-AC2 %s with every query answered: %d %.300q", page, whole.code, whole.words)
-		}
-		var a answered
-		failed := 0
-		q.Each(t, func() { a = ask() }, func(refused string) {
-			if strings.Contains(a.body, dbfail.Word) {
-				t.Errorf("T15-AC2 %s, %s: it shows the database's own words", page, refused)
-			}
-			switch {
-			case a.code == 500:
-				failed++
-				if !strings.Contains(a.words, "Something went wrong") {
-					t.Errorf("T15-AC2 %s, %s: the page for a failure says %.200q", page, refused, a.words)
+		t.Run(page, func(t *testing.T) {
+			t.Parallel()
+			in, _ := newFilled(t)
+			q, kept := dbfail.Watch(t, in.s.DB()), dbfail.Keep(t, in.s.DB())
+			path, piece := strings.CutPrefix(page, "a piece of ")
+			ask := func() (a answered) {
+				q.Unwatched(kept.Back) // opening a message marks it as read
+				r := httptest.NewRequest("GET", path, nil)
+				if piece {
+					r.Header.Set("X-Fragment", "1")
 				}
-			case a.code != 200:
-				t.Errorf("T15-AC2 %s, %s: %d %s, want the page, or 500", page, refused, a.code, a.to)
-			case admits.MatchString(a.words):
-				failed++
-			default:
-				if whole := ask(); a.words != whole.words {
-					t.Errorf("T15-AC2 %s, %s: it does not say that something is missing: %s", page, refused, firstDifference(whole.words, a.words))
+				return in.do(r)
+			}
+			whole := ask()
+			if whole.code != 200 || admits.MatchString(whole.words) {
+				t.Fatalf("T15-AC2 with every query answered: %d %.300q", whole.code, whole.words)
+			}
+			var a answered
+			failed := 0
+			q.Each(t, func() { a = ask() }, func(refused string) {
+				if strings.Contains(a.body, dbfail.Word) {
+					t.Errorf("T15-AC2 %s: it shows the database's own words", refused)
 				}
+				switch {
+				case a.code == 500:
+					failed++
+					if !strings.Contains(a.words, "Something went wrong") {
+						t.Errorf("T15-AC2 %s: the page for a failure says %.200q", refused, a.words)
+					}
+				case a.code != 200:
+					t.Errorf("T15-AC2 %s: %d %s, want the page, or 500", refused, a.code, a.to)
+				case admits.MatchString(a.words):
+					failed++
+				default:
+					if a.words != whole.words { // or a clock has gone on meanwhile
+						whole = ask()
+					}
+					if a.words != whole.words {
+						t.Errorf("T15-AC2 %s: it does not say that something is missing: %s", refused, firstDifference(whole.words, a.words))
+					}
+				}
+			})
+			if failed == 0 {
+				t.Error("T15-AC2 it is whole whichever query is refused: this test looks past it")
 			}
 		})
-		if failed == 0 {
-			t.Errorf("T15-AC2 %s is whole whichever query is refused: this test looks past it", page)
-		}
 	}
 }
 
@@ -123,8 +129,7 @@ func TestNothingIsSaidToBeDoneThatIsNot(t *testing.T) { // T15-AC2, GRD-AC27, GR
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			in := newInside(t)
-			made := in.fill()
+			in, made := newFilled(t)
 			path := try.path
 			switch path {
 			case "rule":

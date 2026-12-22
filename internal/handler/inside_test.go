@@ -7,7 +7,9 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"os"
+	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -16,6 +18,7 @@ import (
 	"github.com/barancezayirli/formward/internal/flash"
 	"github.com/barancezayirli/formward/internal/ratelimit"
 	"github.com/barancezayirli/formward/internal/screen"
+	"github.com/barancezayirli/formward/internal/sqlfile"
 	"github.com/barancezayirli/formward/internal/store"
 	"github.com/go-chi/chi/v5"
 )
@@ -38,7 +41,43 @@ type inside struct {
 
 func newInside(t *testing.T) *inside {
 	t.Helper()
-	s, err := store.New(dbfail.NewFile(t))
+	return insideOf(t, dbfail.NewFile(t))
+}
+
+// newFilled is one with the rows of fill, which are made once and copied: a sweep
+// has a set of its own for each page and action.
+func newFilled(t *testing.T) (*inside, ids) {
+	t.Helper()
+	made.Do(func() {
+		in := newInside(t)
+		made.ids = in.fill()
+		whole := filepath.Join(t.TempDir(), "whole.db")
+		if _, err := in.s.DB().Exec("VACUUM INTO ?", whole); err != nil {
+			t.Fatal(err)
+		}
+		made.file, made.err = os.ReadFile(whole)
+	})
+	if made.err != nil || len(made.file) == 0 {
+		t.Fatalf("the rows of every test could not be made: %v", made.err)
+	}
+	address := dbfail.NewFile(t)
+	path, _, _ := sqlfile.Parse(address)
+	if err := os.WriteFile(path, made.file, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return insideOf(t, address), made.ids
+}
+
+var made struct {
+	sync.Once
+	file []byte
+	ids  ids
+	err  error
+}
+
+func insideOf(t *testing.T, address string) *inside {
+	t.Helper()
+	s, err := store.New(address)
 	if err != nil {
 		t.Fatal(err)
 	}

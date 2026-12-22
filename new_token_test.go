@@ -244,21 +244,19 @@ func TestSigningOutEmptiesWhatTheBrowserKept(t *testing.T) { // GRD-AC28, decide
 		t.Fatal(err)
 	}
 	q := watchQueries(t, s)
-	const signedOut, tryAgain = http.StatusFound, http.StatusServiceUnavailable
 	for what, out := range map[string]struct {
 		v      *visitor
 		refuse func(n int) bool
-		status int
 	}{
-		"signing out": {well, nil, signedOut},
-		"signing out while the session can't be ended":    {unwritten, func(n int) bool { return n > 2 }, signedOut},
-		"signing out while the data can't be read":        {unread, func(int) bool { return true }, tryAgain},
-		"signing out of a sign-in that was ended already": {ended, nil, signedOut},
+		"signing out": {well, nil},
+		"signing out while the session can't be ended":    {unwritten, func(n int) bool { return n > 2 }},
+		"signing out while the data can't be read":        {unread, func(int) bool { return true }},
+		"signing out of a sign-in that was ended already": {ended, nil},
 	} {
 		var a answer
 		q.during(out.refuse, func() { a = out.v.post("/admin/logout", nil) })
-		if a.status != out.status || strings.HasPrefix(a.to, "/admin/login") != (out.status == signedOut) || !slices.Equal(a.header.Values("Clear-Site-Data"), []string{`"cache"`}) {
-			t.Errorf("%s answers %d, to %q, with Clear-Site-Data %q, want %d and \"cache\" and nothing else", what, a.status, a.to, a.header.Values("Clear-Site-Data"), out.status)
+		if a.status != http.StatusFound || !strings.HasPrefix(a.to, "/admin/login") || !slices.Equal(a.header.Values("Clear-Site-Data"), []string{`"cache"`}) {
+			t.Errorf("%s answers %d, to %q, with Clear-Site-Data %q, want the sign-in page and \"cache\" and nothing else", what, a.status, a.to, a.header.Values("Clear-Site-Data"))
 		}
 	}
 }

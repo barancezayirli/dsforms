@@ -100,6 +100,7 @@ func TestAnAgentIsToldThatARequestFailedWhicheverQueryFails(t *testing.T) { // T
 			h := newHarness(t, "read", "write", "delete")
 			h.seed(t)
 			h.again(t)
+			first := dbfail.Keep(t, h.store.DB())
 			session := h.connect(t)
 			before := h.kept(t)
 			good := call(t, session, c.tool, c.args)
@@ -117,12 +118,17 @@ func TestAnAgentIsToldThatARequestFailedWhicheverQueryFails(t *testing.T) { // T
 			failures := 0
 			q.Each(t, func() {
 				if c.scope != "read" {
-					q.Unwatched(func() { h.again(t) })
+					q.Unwatched(first.Back)
 				}
 				res := call(t, session, c.tool, c.args)
 				failed, said = res.IsError, resultText(res)
 			}, func(refused string) {
-				now := h.kept(t)
+				now := before
+				q.Unwatched(func() {
+					if first.Changed() != "" { // or there is nothing to read
+						now = h.kept(t)
+					}
+				})
 				if failed {
 					failures++
 					if now != before {

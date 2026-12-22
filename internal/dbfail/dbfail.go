@@ -158,6 +158,10 @@ type Kept struct {
 	t      testing.TB
 	db     *sql.DB
 	tables []string
+	// aside is a connection that writes nothing, for SQLite to tell it whether
+	// another has, and as the answer when the rows were last as they were kept.
+	aside *sql.Conn
+	as    int64
 }
 
 const copied = "zz_kept_"
@@ -190,12 +194,41 @@ func Keep(t testing.TB, db *sql.DB) *Kept {
 			exec(fmt.Sprintf("CREATE TABLE %s%s AS SELECT * FROM %s", copied, name, name))
 		}
 	})
+	var seq int
+	var name, path string
+	if err := db.QueryRow("PRAGMA database_list").Scan(&seq, &name, &path); err != nil || path == "" {
+		t.Fatalf("the path of the data file: %q, %v", path, err)
+	}
+	// It has a cache of its own: what one cache shares it does not count.
+	own, err := sql.Open("sqlite", sqlfile.Address(path, "mode=ro"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { own.Close() })
+	if k.aside, err = own.Conn(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	k.as = k.version()
 	return k
 }
 
-// Back puts every row back to where it was.
+// version is another number after anybody has written to the database.
+func (k *Kept) version() (n int64) {
+	k.t.Helper()
+	if err := k.aside.QueryRowContext(context.Background(), "PRAGMA data_version").Scan(&n); err != nil {
+		k.t.Fatal(err)
+	}
+	return n
+}
+
+// Back puts every row back to where it was. When nobody has written since, they
+// are there, and it does nothing: a sweep asks far more often than it changes.
 func (k *Kept) Back() {
 	k.t.Helper()
+	if k.version() == k.as {
+		return
+	}
+	defer func() { k.as = k.version() }()
 	k.do(func(exec func(string)) {
 		exec("PRAGMA defer_foreign_keys = ON")
 		for _, name := range k.tables {
@@ -228,6 +261,9 @@ func (k *Kept) do(steps func(exec func(string))) {
 // each that is new or gone, "" when all is as it was.
 func (k *Kept) Changed() string {
 	k.t.Helper()
+	if k.version() == k.as {
+		return ""
+	}
 	var out string
 	for _, name := range k.tables {
 		for sign, query := range map[string]string{

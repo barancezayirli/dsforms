@@ -18,8 +18,7 @@ import (
 // Home shows the period that was picked, and 30 days when none of its own was.
 func TestHomeShowsThePeriodThatIsPicked(t *testing.T) { // T15-AC2
 	t.Parallel()
-	in := newInside(t)
-	in.fill()
+	in, _ := newFilled(t)
 	for asked, want := range map[string]int{"": 30, "?range=7": 7, "?range=30": 30, "?range=90": 90, "?range=8": 30, "?range=0": 30, "?range=-7": 30, "?range=all": 30} {
 		a := in.get("/admin" + asked)
 		if picked := fmt.Sprintf(`href="/admin?range=%d" aria-current="true"`, want); a.code != 200 || strings.Count(a.body, `aria-current="true"`) != 1 || !strings.Contains(a.body, picked) {
@@ -268,8 +267,7 @@ func TestAnAddressWithoutAPortIsTakenWhole(t *testing.T) { // T15-AC2
 // What an action says stands on the next page, once, and a failure looks like one.
 func TestTheNextPageSaysWhatHappened(t *testing.T) { // T15-AC2
 	t.Parallel()
-	in := newInside(t)
-	in.fill()
+	in, _ := newFilled(t)
 	for _, tt := range []struct {
 		sent        url.Values
 		kind, words string
@@ -304,8 +302,7 @@ func TestTheNextPageSaysWhatHappened(t *testing.T) { // T15-AC2
 // ticked: never does the page come back with every form allowed.
 func TestATokenThatCantBeCheckedKeepsWhatWasTicked(t *testing.T) { // T15-AC2
 	t.Parallel()
-	in := newInside(t)
-	in.fill()
+	in, _ := newFilled(t)
 	kept, q := dbfail.Keep(t, in.s.DB()), dbfail.Watch(t, in.s.DB())
 	sent := url.Values{"name": {"Weekly report"}, "scopes": {"read", "write"}, "reach": {"listed"}, "form_ids": {"f2"}}
 	for _, fragment := range []bool{false, true} {

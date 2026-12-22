@@ -32,8 +32,7 @@ func (c *chatAnswers) Try(form store.Form, sub store.Submission) (bool, error) {
 // script as JSON, and it sends nothing where there is nothing to send to.
 func TestATestMessageSaysHowItWent(t *testing.T) { // T15-AC2
 	t.Parallel()
-	in := newInside(t)
-	in.fill() // f1 has a chat address, f2 has none
+	in, _ := newFilled(t) // f1 has a chat address, f2 has none
 	refused := errors.New("webhook returned status 410")
 	for _, tt := range []struct {
 		name, form string

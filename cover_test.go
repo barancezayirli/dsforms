@@ -6,6 +6,8 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -143,7 +145,8 @@ func TestAPackageIsHeldToItsMinimum(t *testing.T) { // T15-AC1
 func TestTheMinimumsFollowTheProjectsLists(t *testing.T) { // T15-AC1
 	t.Parallel()
 
-	saved := measured("/internal/lamp", "85.0") + measured("/internal/ruler", "12.0")
+	saved := measured("", "95.0") + measured("/internal/desk", "95.0") + measured("/internal/vault", "95.0") +
+		measured("/internal/lamp", "85.0") + measured("/internal/ruler", "12.0")
 	tests := []struct {
 		name, conf string
 		short      []string
@@ -169,7 +172,7 @@ func TestTheMinimumsFollowTheProjectsLists(t *testing.T) { // T15-AC1
 
 	t.Run("there is no list", func(t *testing.T) {
 		t.Parallel()
-		if said, passed := judged(t, "tooling=^Makefile$\n", measured("/internal/vault", "99.0")); passed {
+		if said, passed := judged(t, "tooling=^Makefile$\n", saved+measured("/internal/ruler", "99.0")); passed {
 			t.Errorf("T15-AC1 nothing says what is sensitive, and the check passes\n%s", said)
 		}
 	})
@@ -179,10 +182,13 @@ func TestTheMinimumsFollowTheProjectsLists(t *testing.T) { // T15-AC1
 func TestAnOutputThatProvesNothingFailsTheCheck(t *testing.T) { // T15-AC1
 	t.Parallel()
 
-	good := measured("/internal/lamp", "95.0")
+	good := measured("", "95.0") + measured("/internal/desk", "95.0") + measured("/internal/lamp", "95.0") + measured("/internal/vault", "95.0")
+	if said, passed := judged(t, coverConf, good); !passed {
+		t.Fatalf("T15-AC1 nothing is wrong with it and it fails\n%s", said)
+	}
 	for name, saved := range map[string]string{
 		"it is empty":                    "",
-		"it was made without -cover":     "ok  \tshop.example/app/internal/lamp\t0.012s\n",
+		"it was made without -cover":     regexp.MustCompile(`\tcoverage: .*`).ReplaceAllString(good, ""),
 		"a test failed":                  good + "--- FAIL: TestVault (0.00s)\nFAIL\ncoverage: 95.0% of statements\nFAIL\tshop.example/app/internal/vault\t0.012s\nFAIL\n",
 		"a package did not build":        good + "FAIL\tshop.example/app/internal/vault [build failed]\nFAIL\n",
 		"a package did not get to start": good + "FAIL\tshop.example/app/internal/vault [setup failed]\nFAIL\n",
@@ -196,13 +202,80 @@ func TestAnOutputThatProvesNothingFailsTheCheck(t *testing.T) { // T15-AC1
 	}
 }
 
+// A saved output speaks only for the packages it has a figure of. One that is not
+// there, or was not measured, is named and fails the check, whatever its neighbours have.
+func TestAPackageTheSavedOutputHasNoFigureOfFailsTheCheck(t *testing.T) { // T15-AC1, C2
+	t.Parallel()
+
+	// deep and lamps have most of a neighbour's name.
+	dir := coverProject(t, coverConf, map[string]string{"internal/vault/deep/deep.go": "package deep\n", "internal/lamps/lamps.go": "package lamps\n"})
+	pkgs := []string{"", "/internal/desk", "/internal/lamp", "/internal/lamps", "/internal/vault", "/internal/vault/deep"}
+	mentions := func(said, pkg string) bool {
+		for line := range strings.Lines(said) {
+			if f := strings.Fields(line); len(f) > 1 && f[0] != "ok" && slices.ContainsFunc(f, func(word string) bool {
+				word = strings.Trim(word, ":,")
+				return word == pkg || word == strings.TrimSuffix("shop.example/app/"+pkg, "/.")
+			}) {
+				return true
+			}
+		}
+		return false
+	}
+	cases := map[string]string{
+		"it is not there":           "",
+		"it has no test files":      "?   \tshop.example/app%s\t[no test files]\n",
+		"it was not measured":       "ok  \tshop.example/app%s\t0.012s\n",
+		"it was not measured again": "ok  \tshop.example/app%s\t(cached)\n",
+	}
+	n := 0
+	for name, line := range cases {
+		for _, left := range pkgs {
+			var saved strings.Builder
+			for _, pkg := range pkgs {
+				if pkg != left {
+					saved.WriteString(measured(pkg, "95.0"))
+				} else if line != "" {
+					fmt.Fprintf(&saved, line, pkg)
+				}
+			}
+			n++
+			file := filepath.Join(dir, fmt.Sprintf("saved%d.txt", n))
+			if err := os.WriteFile(file, []byte(saved.String()), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			t.Run(name+" "+left, func(t *testing.T) {
+				t.Parallel()
+				said, passed := cover(t, dir, file)
+				if passed {
+					t.Errorf("T15-AC1 the check passes\n%s", said)
+				}
+				for _, pkg := range pkgs {
+					shown := strings.TrimPrefix(pkg, "/")
+					if shown == "" {
+						shown = "."
+					}
+					if got := mentions(said, shown); got != (pkg == left) {
+						t.Errorf("T15-AC1 %s is named: %v, want %v\n%s", shown, got, pkg == left, said)
+					}
+				}
+			})
+		}
+	}
+}
+
 // Go itself is run here, since the case is what it says of a package without tests.
 func TestAPackageWithoutTestsCountsAsNothing(t *testing.T) { // T15-AC1
 	t.Parallel()
 
 	// shelf's tests run every line of vault. That proves nothing about vault, which
 	// has no test of its own.
+	const lit = "package %s\n\nfunc Lit() bool { return true }\n"
+	const isLit = "package %s\n\nimport \"testing\"\n\nfunc TestLit(t *testing.T) {\n\tif !Lit() {\n\t\tt.Fatal()\n\t}\n}\n"
 	files := map[string]string{
+		"internal/lamp/lamp.go":        fmt.Sprintf(lit, "lamp"),
+		"internal/lamp/lamp_test.go":   fmt.Sprintf(isLit, "lamp"),
+		"internal/desk/desk.go":        fmt.Sprintf(lit, "desk"),
+		"internal/desk/desk_test.go":   fmt.Sprintf(isLit, "desk"),
 		"main.go":                      "package main\n\nfunc main() { open() }\n\nfunc open() {}\n",
 		"main_test.go":                 "package main\n\nimport \"testing\"\n\nfunc TestMainOpens(t *testing.T) { main() }\n",
 		"internal/vault/vault.go":      "package vault\n\nfunc Open() int { return 1 }\n",

@@ -18,8 +18,7 @@ import (
 // messages, also when somebody else was there first.
 func TestTheQuarantineSaysWhatBecameOfEachMessage(t *testing.T) { // T15-AC2
 	t.Parallel()
-	in := newInside(t)
-	in.fill() // h1, h2 and h3 are held in f2
+	in, _ := newFilled(t) // h1, h2 and h3 are held in f2
 	kept := dbfail.Keep(t, in.s.DB())
 	mark, err := in.s.NewestHeld()
 	if err != nil {
@@ -294,8 +293,7 @@ func TestTheQuarantineOpensTheMessageThatIsAskedFor(t *testing.T) { // T15-AC2
 // Reporting a mistake of the filter leaves a line in the log that helps to tune it,
 // without anything a visitor typed.
 func TestAReportedMistakeIsLoggedWithoutWhatWasTyped(t *testing.T) { // T15-AC2
-	in := newInside(t) // the log is the whole program's: not in parallel
-	in.fill()
+	in, _ := newFilled(t) // the log is the whole program's: not in parallel
 	log := logOf(t)
 	a := in.post("/admin/quarantine/h1/report", nil)
 	logged := log.String()

@@ -108,8 +108,7 @@ func TestTheAddressOfAFormOnlyTakesPosts(t *testing.T) { // T15-AC2
 // Behind the sign-in a form that can't be read changes nothing, and says so on a page.
 func TestAFormBehindTheSignInThatCantBeReadChangesNothing(t *testing.T) { // T15-AC2
 	t.Parallel()
-	in := newInside(t)
-	in.fill()
+	in, _ := newFilled(t)
 	kept := dbfail.Keep(t, in.s.DB())
 	send := func(kind, body string, limit int64) answered {
 		r := httptest.NewRequest("POST", "/admin/forms/f1/edit", strings.NewReader(body))
@@ -143,8 +142,7 @@ func TestAFormBehindTheSignInThatCantBeReadChangesNothing(t *testing.T) { // T15
 // mistakes: the first may be the website's. A program is told what it always was.
 func TestASignUpWithoutAnAddressIsRefused(t *testing.T) { // T15-AC2
 	t.Parallel()
-	in := newInside(t)
-	in.fill()
+	in, _ := newFilled(t)
 	before, err := in.s.CountEntries("w1")
 	if err != nil {
 		t.Fatal(err)
@@ -180,8 +178,7 @@ func TestASignUpWithoutAnAddressIsRefused(t *testing.T) { // T15-AC2
 // data unread it gets the same answer as a person does.
 func TestTheTrapAnswersAsASignUpDoes(t *testing.T) { // T15-AC2
 	t.Parallel()
-	in := newInside(t)
-	in.fill()
+	in, _ := newFilled(t)
 	kept := dbfail.Keep(t, in.s.DB())
 	q := dbfail.Watch(t, in.s.DB())
 	person := url.Values{"email": {"new@example.com"}}

@@ -105,6 +105,17 @@ func TestADatabaseGoesBackToWhatItWas(t *testing.T) {
 	exec("CREATE VIRTUAL TABLE people_fts USING fts5(id)")
 	exec("INSERT INTO the_lists VALUES ('a'), ('b')")
 	exec("INSERT INTO people VALUES ('ada', 'a', 36), ('eve', 'b', NULL)")
+	// The rows themselves, read without the help of what is tested.
+	rows := func() (out string) {
+		t.Helper()
+		err := db.QueryRow(`SELECT (SELECT group_concat(id || list || ifnull(age, '-')) FROM (SELECT * FROM people ORDER BY id))
+			|| ' ' || (SELECT group_concat(id) FROM (SELECT * FROM the_lists ORDER BY id))`).Scan(&out)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return out
+	}
+	const kept = "adaa36,eveb- a,b"
 	k := Keep(t, db)
 	if now := k.Changed(); now != "" {
 		t.Fatalf("nothing was done and it changed:\n%s", now)
@@ -116,6 +127,7 @@ func TestADatabaseGoesBackToWhatItWas(t *testing.T) {
 		{"DELETE FROM the_lists WHERE id = 'a'", []string{"- people ada", "- the_lists a"}},
 		{"UPDATE people SET age = 37 WHERE id = 'ada'", []string{"+ people ada", "- people ada"}},
 		{"INSERT INTO the_lists VALUES ('c')", []string{"+ the_lists c"}},
+		{"INSERT INTO the_lists VALUES ('c')", []string{"+ the_lists c"}}, // the same once more
 	} {
 		exec(tt.do)
 		now := k.Changed()
@@ -127,9 +139,14 @@ func TestADatabaseGoesBackToWhatItWas(t *testing.T) {
 				t.Errorf("after %s it does not say %q:\n%s", tt.do, line, now)
 			}
 		}
-		k.Back()
-		if now := k.Changed(); now != "" {
-			t.Errorf("after %s it does not go back:\n%s", tt.do, now)
+		if rows() == kept {
+			t.Fatalf("%s does nothing", tt.do)
+		}
+		for range 2 { // the second time there is nothing to do
+			k.Back()
+			if now, still := rows(), k.Changed(); now != kept || still != "" {
+				t.Errorf("after %s it goes back to %s, want %s; still changed:\n%s", tt.do, now, kept, still)
+			}
 		}
 	}
 }

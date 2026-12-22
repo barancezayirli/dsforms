@@ -14,8 +14,7 @@ import (
 // that an owner can act on, and never that it was not sent when it may have been.
 func TestAnOwnerReadsWhyAnEmailDidNotArrive(t *testing.T) { // T15-AC2
 	t.Parallel()
-	in := newInside(t)
-	in.fill()
+	in, _ := newFilled(t)
 	long := strings.Repeat("é", 200)
 	for _, tt := range []struct {
 		name, kept string
@@ -98,8 +97,7 @@ func TestThePageOfAnEmailSaysHowFarItIs(t *testing.T) { // T15-AC2
 // new number, and keeps what was typed.
 func TestASendToAnotherNumberOfPeopleIsStopped(t *testing.T) { // T15-AC2
 	t.Parallel()
-	in := newInside(t)
-	in.fill() // three people are on w1, none on w2
+	in, _ := newFilled(t) // three people are on w1, none on w2
 	sent := func() int {
 		list, err := in.s.ListBroadcasts("w1")
 		if err != nil {
@@ -138,8 +136,7 @@ func TestASendToAnotherNumberOfPeopleIsStopped(t *testing.T) { // T15-AC2
 // waitlist, and nothing is made.
 func TestAWaitlistThatIsGoneIsNotFound(t *testing.T) { // T15-AC2
 	t.Parallel()
-	in := newInside(t)
-	in.fill()
+	in, _ := newFilled(t)
 	for _, path := range []string{"", "/edit", "/export", "/broadcast", "/broadcasts/b1"} {
 		if a := in.get("/admin/waitlists/never" + path); a.code != 404 || a.words == "" {
 			t.Errorf("T15-AC2 GET %s of a waitlist that is gone: %d, want a 404 page", path, a.code)
@@ -165,8 +162,7 @@ func TestAWaitlistThatIsGoneIsNotFound(t *testing.T) { // T15-AC2
 // past the end shows the list and not nothing.
 func TestTheListOfPeopleKeepsItsPlace(t *testing.T) { // T15-AC2
 	t.Parallel()
-	in := newInside(t)
-	in.fill()
+	in, _ := newFilled(t)
 	for path, want := range map[string]string{
 		"amir/delete?page=2": "/admin/waitlists/w1?page=2",
 		"bea/delete":         "/admin/waitlists/w1",

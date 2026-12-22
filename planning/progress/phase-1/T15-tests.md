@@ -1,7 +1,6 @@
 # T15 · tests stage, first part
 No stub. Red until the build: `cover_test.go`; signed_in_failure_test.go and auth_test.go (503, the session is kept); empty_address_test.go
 (GRD-D27; screened in domain_test.go, new_rule_test.go); `TestATokenThatCantBeCheckedKeepsWhatWasTicked` (500); `mark_spam` in refused_test.go.
-Every test went red on a broken line in a throwaway copy.
 | Package | Before | After | New files |
 |---|---|---|---|
 | internal/handler | 74.4 | 96.2 | the driver inside_test.go, and refused, parts, turned_away, quarantine_answers, broadcast_page, rules_page, try_chat, small_answers, gone, oauth_failure |
@@ -12,13 +11,12 @@ Every test went red on a broken line in a throwaway copy.
 
 - **AC1**, `cover_test.go`, for the builder: main.go's package (".") is held to 80 and not 90; tooling is read from
   `tooling=` in workflow.conf, where `Makefile$` must not make "." tooling; an output with a `FAIL` line fails the check;
-  a package without tests counts as 0; the line stays `under  <dir> …`. A rough build made all green, and 12 breaks of
-  it were each found. "The same check runs on GitHub" has no test yet: second part, with .github.
-- **AC2**, the general rule: `TestAPageIsWholeOrSaysThatItIsNot` (24 pages), `TestNothingIsSaidToBeDoneThatIsNot`
+  a package without tests counts as 0; the line stays `under  <dir> …`. "The same check runs on GitHub" has no test yet: second part.
+- **AC2**, the general rule: `TestAPageIsWholeOrSaysThatItIsNot` (24 pages, 113 queries), `TestNothingIsSaidToBeDoneThatIsNot`
   (28 actions), `TestAnAgentIsToldThatARequestFailedWhicheverQueryFails` and the two of oauth_failure_test.go refuse each
   query of a request in turn, through `internal/dbfail` (test-only, beside postbox). `Keep` puts the rows back between two tries.
 
-## Lines broken to see a test fail (the first line of each)
+## Lines broken in a throwaway copy to see a test fail (the first line of each)
 - handler: 103 error checks switched off one by one, 55 found by the new tests and 14 more by the older ones. The 34
   that stay green only write a log line, say again what another line says too, or are in "Can't happen" below.
 - quarantine.go 113, 180, 260, 265, 276, 278, 281, 291, 292, 363; quarantine_actions.go 59, 83, 150, 154, 176, 203, 232, 242, 259, 268, 276, 278, 300, 320;
@@ -28,10 +26,12 @@ Every test went red on a broken line in a throwaway copy.
   overview.go 143, 263, 297, 306, 308; tokens.go 403, 475; tokens_made.go 41, 44, 65, 68; users.go 147, 194; oauth.go 264, 386; admin.go 59; page.go 275, 389
 - mcpserver: tools.go, 31 error checks, 16 checks of what a token may do, 6 of pages, limits and names
 - auth, flash, sender, screen, addr, rules: each new case
+## Third round: the review's C1 to C4, red until they are built
+- C1 `signing_out_test.go`; in new_token_test.go signing out while nothing can be read is now 302 and not 503.
+- C2 `cover_test.go`: the saved outputs of the older cases name every package now. C3 is pinned in empty_address_test.go (green).
+- C4 `token_unread_test.go`. No older test pinned 401 for tokens that can't be read; the text for a locked-out address differs today.
+- The sweeps copy one filled data file, run a page each in parallel, and put rows back only after a write.
 
-## Dead, for the builder to delete
-page.go `mistakes.said`; templatefuncs.go `add`, `sub`; rules.go `case TypeKeyword` in `matches`; dead.go 23, the first condition;
-quarantine_rules.go 131 (the table takes no other kind); addr.go `SenderState.String`.
 Can't happen, may stay: chart.go 84 and 87, overview.go 341, tokens.go 617, submit.go 242 and 290, waitlist_submit.go 114 and 170, oauth.go 134 and 316, submissions_reader.go 69.
 
 ## Second part, after the merges

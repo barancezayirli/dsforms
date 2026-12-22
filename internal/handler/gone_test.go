@@ -15,8 +15,7 @@ import (
 // sign-in, and nothing else is touched by asking for it.
 func TestWhatIsGoneIsNotFound(t *testing.T) { // T15-AC2
 	t.Parallel()
-	in := newInside(t)
-	in.fill()
+	in, _ := newFilled(t)
 	kept := dbfail.Keep(t, in.s.DB())
 	for _, path := range []string{"/admin/forms/never", "/admin/forms/never/edit", "/admin/forms/never/export",
 		"/admin/forms/never/submissions/s1", "/admin/forms/f1/submissions/never", "/admin/forms/f2/submissions/s1"} {
@@ -61,8 +60,7 @@ func TestTheQuestionSaysWhatGoesWithAForm(t *testing.T) { // T15-AC2
 // A held message that is on no shown page, and can't be read, is not said to be gone.
 func TestAHeldMessageThatCantBeReadIsNotGone(t *testing.T) { // T15-AC2
 	t.Parallel()
-	in := newInside(t)
-	in.fill()
+	in, _ := newFilled(t)
 	q := dbfail.Watch(t, in.s.DB())
 	var a answered
 	q.Each(t, func() { a = in.get("/admin/quarantine?size=10&sel=never") }, func(refused string) {
@@ -85,8 +83,7 @@ func TestAHeldMessageThatCantBeReadIsNotGone(t *testing.T) { // T15-AC2
 // visitor is thanked.
 func TestAMessageStandsWhenTheChatIsAway(t *testing.T) { // T15-AC2
 	t.Parallel()
-	in := newInside(t)
-	in.fill()
+	in, _ := newFilled(t)
 	asked := make(chan string, 1)
 	in.submit.Webhook = chatIsAway{asked}
 	had, err := in.s.CountSubmissions("f1")
