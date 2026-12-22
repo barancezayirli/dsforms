@@ -111,3 +111,10 @@
 - 2026-12-22 03:20 T10 tests for the findings at 35028cd (local); two more points decided, tests asked, then the fixes
 - 2026-12-22 03:22 F3 built (768616a): 3,000 of 3,000 stored in a rush. Two small ways to lose a write in a restore are said to be left; not accepted, the strict review looks for a way to close them. T11: tests for the findings started
 - 2026-12-22 03:26 T10 tests complete at 7d8545b (local); fixes started
+- 2026-12-22 03:45 F3 reviewed: 2 Critical, 2 Important, 3 Suggestions. The earlier 3,000 of 3,000 was partly luck: a queue makes it sure. One design closes both gaps of a restore. Tests next when a place is free
+- 2026-12-22 03:45 For T14: a visitor whose message can't be stored sees a page, not "internal error". To look at after F3: what is still to be sent when the program is stopped (notifications)
+- 2026-12-22 03:51 T10 fixes in (b644b8e), gates 6/6, 354 browser tests. A last small round: names, the address shown is the address used, an empty subject, a server that only knows HELO
+- 2026-12-22 03:59 T11 tests for the findings at 12ef224 (local); two more points decided (Back on a phone, domain rules), tests asked, then the fixes. T15 also: split internal/store/quarantine_test.go
+- 2026-12-22 04:05 T11 tests complete at 67408b1 (local); fixes started
+- 2026-12-22 04:07 T10 last tests at b9bc0b4 (local); last fixes started
+- 2026-12-22 04:23 T10 tried by hand at 0327fda: 44 checks, 16 emails, all right, twice. One fix left (a login always comes first), test at 9ce1e76 (local)

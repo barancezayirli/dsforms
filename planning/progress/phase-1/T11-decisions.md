@@ -15,3 +15,5 @@
 - The notifications of several released messages go out one after another.
 - The box that shows a reason is a shared part, used in the inbox and in the quarantine.
 - Enter on a tick box does nothing.
+- On a phone the browser's Back leads from an opened held message to the list.
+- A rule for a domain matches every address of that domain.
