@@ -6,7 +6,7 @@ Commit: the one with `Tests: T4` on `phase-1/t4-split`. No stubs, no skips. No e
 
 | Item | Test (`layout_test.go`, root package) | Now |
 |---|---|---|
-| AC2 | `TestNoFileOfTheStoreOrTheHandlersIsTooLong`, every file on disk | red: `store.go` 1,731, `admin.go` 942 |
+| AC2 | `TestNoFileOfTheStoreOrTheHandlersIsTooLong`, every file on disk, subfolders too | red: `store.go` 1,731, `admin.go` 942 |
 | AC2 | `TestTheLengthCheckNamesEachFileThatIsTooLong`: 750, 751, a long string, a long test file | green: it tests the check |
 | AC1, review | `TestEveryFileOfTheStoreAndTheHandlersKeepsItsStrictReview`: the names in design §3a and every file on disk | red: `forms.go`, `submissions.go` of the handlers |
 | AC1, review | `TestTheReviewCheckFindsAFileMadeOutOfASensitiveOne` | green: it tests the check |
@@ -36,5 +36,5 @@ It does not see the order of the pieces, so a comment that stands alone can land
 
 ## Decisions
 
-- The review check works from the other side: a handler file is in `sensitive=` or in `normallyReviewed` (seven files of today). So any later file fails until someone chooses. If T5 adds a file to `internal/handler`, it goes red at the merge, on purpose: add the file to one of the two.
+- The review check works from the other side: a handler file is in `sensitive=` or in `normallyReviewed` (six files of today; `digest.go` mails text a stranger typed, so it is sensitive). So any later file fails until someone chooses. If T5 adds a file to `internal/handler`, it goes red at the merge, on purpose: add the file to one of the two.
 - The check is a root test, not one of the workflow tool's: those run only when the workflow changes.
