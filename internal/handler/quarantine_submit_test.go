@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/barancezayirli/formward/internal/auth"
 	"github.com/barancezayirli/formward/internal/mail"
 	"github.com/barancezayirli/formward/internal/screen"
 	"github.com/barancezayirli/formward/internal/store"
@@ -425,8 +426,8 @@ func TestSubmitCustomKeywordPilesUpButDoesNotHoldAlone(t *testing.T) {
 // Score, threshold and signals are computed for every submission and were
 // persisted only on the held path, so the reader rendered the column default and
 // every accepted submission claimed "score 0". A message sent during a feature
-// pass really scored 3 — a gibberish token on the ordinary English word
-// "months" — and the drawer still said 0.
+// pass really scored 3, for one word taken for a gibberish token, and the drawer
+// still said 0.
 //
 // Each row asserts the stored values equal what the screener actually returned,
 // rather than hardcoding a number. Writing `SpamScore == 3` pins the scorer's
@@ -449,7 +450,7 @@ func TestAcceptedSubmissionsStoreTheirVerdict(t *testing.T) {
 			fields: map[string]string{
 				"name":    "Ana Silva",
 				"email":   "ana@example.org",
-				"message": "We are planning a crypto rollout next quarter and wanted your thoughts.",
+				"message": "We are planning a Gfngfxr rollout next quarter and wanted your thoughts.",
 			},
 		},
 		{
@@ -474,7 +475,7 @@ func TestAcceptedSubmissionsStoreTheirVerdict(t *testing.T) {
 			fields: map[string]string{
 				"name":    "Cara Lin",
 				"email":   "cara@example.org",
-				"message": "We are planning a crypto rollout next quarter and wanted your thoughts.",
+				"message": "We are planning a Gfngfxr rollout next quarter and wanted your thoughts.",
 			},
 		},
 	}
@@ -550,5 +551,67 @@ func TestAcceptedSubmissionsStoreTheirVerdict(t *testing.T) {
 					len(signals))
 			}
 		})
+	}
+}
+
+// shownHeld is the words of the real quarantine page with the message id open.
+func shownHeld(t *testing.T, s *store.Store, id string) string {
+	t.Helper()
+	q := &QuarantineHandler{
+		Store:         s,
+		Base:          Base{Nav: s, SecretKey: testSecretKey, BaseURL: "https://example.com", Templates: realTemplates(t)},
+		RetentionDays: 30, DefaultThreshold: screen.DefaultThreshold,
+	}
+	r := chi.NewRouter()
+	r.With(auth.RequireAuth(s)).Get("/admin/quarantine", q.Page)
+	w := doAdminRequest(t, s, r, "GET", "/admin/quarantine?sel="+id, "")
+	if w.Code != http.StatusOK {
+		t.Fatalf("the quarantine page answers %d, want 200", w.Code)
+	}
+	return shownText(w.Body.String())
+}
+
+func TestARandomStringBesideAnOrdinarySentenceIsShownAsTheReason(t *testing.T) { // GRD-R23
+	t.Parallel()
+	h, s, _ := quarantineHandler(t)
+	submitTo(t, h, "f1", map[string]string{
+		"name": "Anna Gfngfxr", "message": "Hello, I would like zzzxqjvbn a quote for a new kitchen.",
+	}, "203.0.113.5")
+	held, err := s.HeldSubmissions(store.AllForms(), 10, 0)
+	if err != nil {
+		t.Fatalf("HeldSubmissions: %v", err)
+	}
+	if len(held) != 1 {
+		t.Fatalf("%d messages are held, want 1", len(held))
+	}
+	shown := shownHeld(t, s, held[0].ID)
+	for _, want := range []string{"score 6 / 6", "Gibberish token +3 field message · matched zzzxqjvbn", "Gibberish token +3 field name · matched Gfngfxr"} {
+		if !strings.Contains(shown, want) {
+			t.Errorf("the page does not show %q: %q", want, shown)
+		}
+	}
+}
+
+// A message held by an older version keeps the reasons it was held for, also
+// where the check would find nothing now.
+func TestAMessageHeldBeforeKeepsItsReasons(t *testing.T) { // GRD-R23
+	t.Parallel()
+	_, s, _ := quarantineHandler(t)
+	before := []store.SpamSignal{
+		{Check: screen.CheckGibberish, Field: "company", Match: "Schwarz", Weight: 3},
+		{Check: screen.CheckGibberish, Field: "name", Match: "Schmidt", Weight: 3},
+	}
+	if err := s.CreateHeldSubmission(store.Submission{
+		ID: "old", FormID: "f1", IP: "203.0.113.5", CreatedAt: time.Now().UTC().Add(-48 * time.Hour),
+		Data:    map[string]string{"name": "Schmidt", "company": "Schwarz"},
+		RawData: `{"name":"Schmidt","company":"Schwarz"}`,
+	}, 6, 6, before); err != nil {
+		t.Fatalf("CreateHeldSubmission: %v", err)
+	}
+	shown := shownHeld(t, s, "old")
+	for _, want := range []string{"score 6 / 6", "Gibberish token +3 field company · matched Schwarz", "Gibberish token +3 field name · matched Schmidt"} {
+		if !strings.Contains(shown, want) {
+			t.Errorf("the page does not show %q: %q", want, shown)
+		}
 	}
 }
