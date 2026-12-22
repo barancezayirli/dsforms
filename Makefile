@@ -4,7 +4,7 @@ test:
 	go test ./... -race -count=1
 
 build:
-	CGO_ENABLED=0 go build -ldflags="-s -w" -o dsforms .
+	CGO_ENABLED=0 go build -ldflags="-s -w" -o formward .
 
 # Production
 docker-build:

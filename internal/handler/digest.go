@@ -92,7 +92,7 @@ func (d *Digest) Run() (bool, error) {
 	fmt.Fprintf(&b, "\nReview them: %s/admin/quarantine\n", strings.TrimRight(d.BaseURL, "/"))
 	fmt.Fprintf(&b, "Held submissions are deleted automatically after %d days.\n", d.Retention)
 
-	subject := fmt.Sprintf("dsforms: %s held for review", plural(total, "submission"))
+	subject := fmt.Sprintf("Formward: %s held for review", plural(total, "submission"))
 	if err := d.Mailer.SendMail(d.To, subject, b.String()); err != nil {
 		return false, fmt.Errorf("digest: send: %w", err)
 	}

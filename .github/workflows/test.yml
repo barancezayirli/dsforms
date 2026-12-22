@@ -10,7 +10,7 @@ name: Tests
 # the same as no guard, which is the rule AGENTS.md §7 states about tests and
 # applies just as well to the running of them.
 #
-# Free: dsforms is a public repository and this uses a standard GitHub-hosted
+# Free: Formward is a public repository and this uses a standard GitHub-hosted
 # runner, which GitHub does not bill or meter. Do not switch runs-on to a larger
 # runner (ubuntu-latest-4-core and friends) — those are charged even on public
 # repositories.

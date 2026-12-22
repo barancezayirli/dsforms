@@ -17,7 +17,7 @@ changing anything; it is written for whoever does the work next.
 ## Project structure
 
 ```
-dsforms/
+formward/
 ├── main.go                    # CLI dispatch + server wiring, no logic
 ├── internal/
 │   ├── config/                # Environment loading
@@ -31,6 +31,7 @@ dsforms/
 │   ├── ratelimit/             # Token bucket + login guard
 │   ├── backup/                # Export (VACUUM INTO) + import (atomic swap)
 │   ├── astcheck/              # Shared harness for the structural guards
+│   ├── oldname/               # The search for the old name, and what keeps it
 │   └── handler/               # HTTP handlers
 ├── templates/                 # Go html/template
 ├── static/                    # One vanilla JS file, no framework

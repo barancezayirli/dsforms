@@ -50,7 +50,7 @@ for the live database. Stop the server, then move the old database **and its
 `-wal` and `-shm` files** aside before putting the new one in place: SQLite
 replays a leftover `-wal` over whatever file it finds, which would write the old
 database's last transactions into your replacement. Move rather than delete —
-that `-wal` may hold writes the old database never checkpointed, and dsforms
+that `-wal` may hold writes the old database never checkpointed, and Formward
 installs no signal handler, so a container stop leaves them there.
 
 Move all three into a directory together, keeping their names. SQLite finds a
@@ -128,7 +128,7 @@ own session postdates the snapshot.
 A restore replaces the live database, so it is written to fail safely:
 
 - The uploaded file is checked before anything is touched. A file that is not a
-  valid dsforms database is refused and nothing changes.
+  valid Formward database is refused and nothing changes.
 - The existing database is set aside, not overwritten, until the replacement has
   actually opened. If it does not, the original is put back and stays in service.
 - You are told which of those happened. *"That file was rejected"* means your
@@ -141,13 +141,13 @@ A restore replaces the live database, so it is written to fail safely:
   problem, because the obvious next step otherwise is to re-export and re-upload
   the one thing that was already fine. The server log names the obstacle.
   Where a failure could be either — the disk filling up while the upload is
-  being read or cleaned, say — dsforms goes by the reason SQLite gives. When
+  being read or cleaned, say — Formward goes by the reason SQLite gives. When
   that reason does not say, it reports the file as rejected rather than guess:
   so if re-uploading fails the same way, the server log is the place to look.
 - In the one case where neither works, the message names the file your data is
   in (`<DB_PATH>.rollback`) and says not to restart before moving it back —
   starting with no database there creates an empty one.
 
-If a restore is interrupted by the process dying, dsforms refuses to start
+If a restore is interrupted by the process dying, Formward refuses to start
 another one while `<DB_PATH>.rollback` exists, because that file may be your
 only remaining copy.

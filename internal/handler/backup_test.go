@@ -322,7 +322,7 @@ func TestBackupImportTellsTheOperatorWhichOutcomeHappened(t *testing.T) {
 //
 // backup.Import finishes with os.Rename, which cannot cross filesystems. The
 // handler used to stage the upload with os.CreateTemp("", …) — /tmp — while
-// DB_PATH defaults to /data/dsforms.db. Different mounts in any container, so
+// DB_PATH defaults to a file under /data. Different mounts in any container, so
 // the rename failed with EXDEV every single time.
 //
 // No test caught it, and none would: the suite puts the database and the upload
@@ -363,10 +363,10 @@ func TestUploadIsStagedBesideTheDatabase(t *testing.T) {
 		Positive: map[string]string{
 			"empty dir means os.TempDir": `package handler
 import "os"
-func f() { os.CreateTemp("", "dsforms-import-*.db") }`,
+func f() { os.CreateTemp("", "formward-import-*.db") }`,
 			"a literal directory is just as wrong": `package handler
 import "os"
-func f() { os.CreateTemp("/tmp", "dsforms-import-*.db") }`,
+func f() { os.CreateTemp("/tmp", "formward-import-*.db") }`,
 		},
 		Negative: map[string]string{
 			"staged beside the database": `package handler
@@ -374,7 +374,7 @@ import (
 	"os"
 	"path/filepath"
 )
-func f(dbPath string) { os.CreateTemp(filepath.Dir(dbPath), "dsforms-import-*.db") }`,
+func f(dbPath string) { os.CreateTemp(filepath.Dir(dbPath), "formward-import-*.db") }`,
 			"no CreateTemp at all": `package handler
 func f() {}`,
 		},

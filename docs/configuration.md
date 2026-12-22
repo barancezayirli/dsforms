@@ -3,7 +3,7 @@
 All configuration is environment variables. In Docker Compose they go in `.env`.
 
 Only two are genuinely required: `SECRET_KEY`, and `SMTP_FROM`/`SMTP_HOST` if
-you want email notifications. dsforms starts and accepts submissions without
+you want email notifications. Formward starts and accepts submissions without
 SMTP — it just has nowhere to send the notification.
 
 | Variable | Required | Default | Description |
@@ -13,7 +13,7 @@ SMTP — it just has nowhere to send the notification.
 | `SMTP_PORT` | No | `587` | SMTP port |
 | `SMTP_USER` | No | — | SMTP username (empty for auth-free servers like Mailpit) |
 | `SMTP_PASS` | No | — | SMTP password |
-| `SMTP_FROM` | For email | — | From address, e.g. `DSForms <noreply@example.com>` |
+| `SMTP_FROM` | For email | — | From address, e.g. `Formward <noreply@example.com>` |
 | `LISTEN_ADDR` | No | `:8080` | HTTP listen address |
 | `BASE_URL` | No | — | Public URL. Sets the `Secure` cookie flag, builds links in emails, and acts as one of the origins `_redirect` may point at. |
 | `DB_PATH` | No | `/data/dsforms.db` | SQLite database path |

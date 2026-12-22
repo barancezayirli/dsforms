@@ -792,7 +792,7 @@ func (s *Server) registerReadTools(srv *mcp.Server) {
 	mcp.AddTool(srv, &mcp.Tool{
 		Name:  "get_stats",
 		Title: "Database statistics",
-		Description: "Overall counts for this dsforms instance: unread, quarantined, " +
+		Description: "Overall counts for this Formward instance: unread, quarantined, " +
 			"waitlist entries, totals, per-form and per-day breakdowns, and which spam " +
 			"checks are firing most.",
 		Annotations: readOnly(),
@@ -969,7 +969,7 @@ func (s *Server) registerWriteTools(srv *mcp.Server) {
 		Name:  "mark_spam",
 		Title: "Mark as spam",
 		Description: "Move an accepted submission into spam quarantine. " +
-			"It is not deleted: it can be restored from the dsforms admin, which " +
+			"It is not deleted: it can be restored from the Formward admin, which " +
 			"is also the only place that can restore it. The submission keeps the " +
 			"spam score it was originally given, and a record is kept of who marked it." +
 			untrustedNote,
@@ -1001,7 +1001,7 @@ func (s *Server) registerWriteTools(srv *mcp.Server) {
 		}
 		return guarded(markSpamOut{
 			OK:         true,
-			Message:    "Moved to quarantine. Restore it from the dsforms admin if this was wrong.",
+			Message:    "Moved to quarantine. Restore it from the Formward admin if this was wrong.",
 			Submission: s.toSubmission(sub, names[sub.FormID]),
 		})
 	})

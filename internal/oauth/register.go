@@ -22,7 +22,7 @@ const (
 )
 
 // Registration is a client registration request (RFC 7591) reduced to what
-// dsforms keeps. Every client is public: there are no secrets to issue, and the
+// Formward keeps. Every client is public: there are no secrets to issue, and the
 // token endpoint authenticates the code with PKCE instead.
 type Registration struct {
 	Name         string
@@ -30,7 +30,7 @@ type Registration struct {
 	GrantTypes   []string
 }
 
-// registrationRequest decodes only the fields dsforms reads. Unknown fields are
+// registrationRequest decodes only the fields Formward reads. Unknown fields are
 // ignored, which matters for jwks: the SDK's own type declares it a string, and
 // a client sending the object RFC 7591 describes would fail to decode against it.
 type registrationRequest struct {
@@ -42,7 +42,7 @@ type registrationRequest struct {
 
 // ParseRegistration reads and validates a registration request body.
 //
-// RFC 7591 §2 lets the server replace requested values, and dsforms does so
+// RFC 7591 §2 lets the server replace requested values, and Formward does so
 // where refusing would only lock clients out: grant types are narrowed to the
 // two this server issues (a request without authorization_code is refused),
 // and the requested auth method is ignored — every client is registered as

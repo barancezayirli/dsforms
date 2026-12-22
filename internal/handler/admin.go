@@ -854,7 +854,7 @@ func (h *AdminHandler) TestWebhook(w http.ResponseWriter, r *http.Request) {
 		Data: map[string]string{
 			"name":    "Test User",
 			"email":   "test@example.com",
-			"message": "This is a test from DSForms",
+			"message": "This is a test from Formward",
 		},
 		IP: "127.0.0.1",
 	}

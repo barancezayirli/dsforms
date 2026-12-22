@@ -27,7 +27,7 @@ func TestDatabaseSizeCountsTheWriteAheadLog(t *testing.T) {
 	t.Parallel()
 
 	dir := t.TempDir()
-	dbPath := filepath.Join(dir, "dsforms.db")
+	dbPath := filepath.Join(dir, "formward.db")
 	writeSized(t, dbPath, 4*1024)
 	writeSized(t, dbPath+"-wal", 160*1024)
 	// Present, and deliberately not counted. Without this file in the fixture,
@@ -58,7 +58,7 @@ func TestDatabaseSizeWithNoWriteAheadLog(t *testing.T) {
 	t.Parallel()
 
 	dir := t.TempDir()
-	dbPath := filepath.Join(dir, "dsforms.db")
+	dbPath := filepath.Join(dir, "formward.db")
 	writeSized(t, dbPath, 2*1024)
 
 	if got, want := (&Base{DBPath: dbPath}).dbStatus().Size, "2.0 KB"; got != want {
@@ -148,7 +148,7 @@ func TestBackupsPageRendersTheMeasuredSize(t *testing.T) {
 	t.Parallel()
 
 	dir := t.TempDir()
-	dbPath := filepath.Join(dir, "dsforms.db")
+	dbPath := filepath.Join(dir, "formward.db")
 	writeSized(t, dbPath, 4*1024)
 	writeSized(t, dbPath+"-wal", 160*1024)
 

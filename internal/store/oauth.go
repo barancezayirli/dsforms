@@ -10,10 +10,10 @@ import (
 	"github.com/google/uuid"
 )
 
-// RefreshTokenPrefix marks a dsforms OAuth refresh token on sight, for the same
+// RefreshTokenPrefix marks a Formward OAuth refresh token on sight, for the same
 // reason APITokenPrefix exists: a leaked one should be recognisable as a
 // credential by a human and a secret scanner.
-const RefreshTokenPrefix = "dsr_"
+const RefreshTokenPrefix = "fwr_"
 
 // Lifetimes of what the authorization server issues.
 const (

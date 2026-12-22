@@ -187,7 +187,7 @@ func isNil(v any) bool {
 
 // dbStatus describes the database file for the sidebar card.
 func (b *Base) dbStatus() DBStatus {
-	status := DBStatus{Name: "dsforms.db", Journal: b.Journal}
+	status := DBStatus{Name: "formward.db", Journal: b.Journal}
 	if b.DBPath == "" {
 		return status
 	}
@@ -200,7 +200,7 @@ func (b *Base) dbStatus() DBStatus {
 		return status
 	}
 
-	// The write-ahead log counts. In WAL mode a commit lands in dsforms.db-wal
+	// The write-ahead log counts. In WAL mode a commit lands in <database>-wal
 	// and stays there until a checkpoint folds it into the main file, so on a
 	// young database the main file is not the database. Measured on a running
 	// instance after 40 submissions: main file 4,096 bytes, WAL 2,084,752. This

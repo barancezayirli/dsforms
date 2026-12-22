@@ -20,7 +20,7 @@ services:
       - SMTP_PORT=587
       - SMTP_USER=you@example.com
       - SMTP_PASS=your-password
-      - SMTP_FROM=DSForms <noreply@example.com>
+      - SMTP_FROM=Formward <noreply@example.com>
 
 volumes:
   dsforms_data:
@@ -33,7 +33,7 @@ you have backed up the whole instance.
 
 ## Reverse proxy
 
-Put dsforms behind a proxy for TLS.
+Put Formward behind a proxy for TLS.
 
 **Nginx**
 
@@ -67,9 +67,9 @@ Set `BASE_URL=https://forms.example.com` so session cookies get the `Secure`
 flag.
 
 > **If you use IP or CIDR filter rules, the proxy is part of your security
-> boundary.** dsforms trusts `X-Forwarded-For` for the client IP, so anything
+> boundary.** Formward trusts `X-Forwarded-For` for the client IP, so anything
 > that can reach it directly can set that header to whatever it likes. Bind
-> dsforms to localhost, as above, so only the proxy can reach it. Email and
+> Formward to localhost, as above, so only the proxy can reach it. Email and
 > domain rules are unaffected — those match the sender field, which is validated
 > rather than taken from a header.
 

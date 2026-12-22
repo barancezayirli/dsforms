@@ -1364,7 +1364,7 @@ func TestCreateSessionStoresQueryableExpiry(t *testing.T) {
 // rather than by reading it.
 //
 // Nothing anywhere enforced a password length. An account could be created with
-// an empty password — through the admin form, through `dsforms user add`, or by
+// an empty password — through the admin form, through `formward user add`, or by
 // changing an existing password to "" — and it would then log in normally with
 // full admin rights. Verified against a running instance: username "empty",
 // password "", HTTP 200 on /admin and /admin/users.

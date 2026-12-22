@@ -414,7 +414,7 @@ func TestMCPIsExemptFromTheGlobalBodyLimit(t *testing.T) {
 // WWW-Authenticate header.
 //
 // RFC 6750 §3 asks a bearer-protected resource to say so on a 401. The SDK
-// emits one only when it has OAuth resource metadata to point at, and dsforms
+// emits one only when it has OAuth resource metadata to point at, and Formward
 // has none: these are static tokens an operator mints, with no authorization
 // server behind them. Serving RFC 9728 metadata anyway would advertise a
 // discovery flow that goes nowhere, so the plain challenge is what ships — and

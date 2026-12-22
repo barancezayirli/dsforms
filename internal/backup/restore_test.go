@@ -149,7 +149,7 @@ func restoreFixture(t *testing.T) (live *store.Store, dbPath, uploadPath string)
 	return live, dbPath, uploadPath
 }
 
-// seedBackupFile writes a valid dsforms database, holding a distinguishable
+// seedBackupFile writes a valid Formward database, holding a distinguishable
 // form, to path.
 func seedBackupFile(t *testing.T, path string, formName ...string) {
 	t.Helper()
@@ -547,8 +547,8 @@ func TestSweepStagedUploadsRemovesOnlyAbandonedUploads(t *testing.T) {
 
 	stale := []string{"dsforms-import-123.db", "dsforms-import-abc.db"}
 	keep := []string{
-		"dsforms.db", "dsforms.db-wal", "dsforms.db-shm",
-		"dsforms.db.rollback",      // a parked database: the last copy of real data
+		"formward.db", "formward.db-wal", "formward.db-shm",
+		"formward.db.rollback",     // a parked database: the last copy of real data
 		"my-backup.db",             // an operator's own file
 		"dsforms-import-notes.txt", // right prefix, wrong kind
 	}

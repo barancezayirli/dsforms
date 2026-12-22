@@ -13,7 +13,7 @@ to subscribers.
 ## Embedding it
 
 ```html
-<form action="https://your-dsforms-host/w/YOUR_WAITLIST_ID" method="POST">
+<form action="https://your-formward-host/w/YOUR_WAITLIST_ID" method="POST">
   <input type="email" name="email" required>
   <button type="submit">Join the waitlist</button>
 </form>

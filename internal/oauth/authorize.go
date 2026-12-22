@@ -105,7 +105,7 @@ func NewConsentSigner(secret string, now func() time.Time) ConsentSigner {
 		now = time.Now
 	}
 	mac := hmac.New(sha256.New, []byte(secret))
-	mac.Write([]byte("dsforms oauth consent v1"))
+	mac.Write([]byte("formward oauth consent v1"))
 	return ConsentSigner{key: mac.Sum(nil), now: now}
 }
 

@@ -75,7 +75,7 @@ func TestStripHeaderChars(t *testing.T) {
 // treat the message as more spam-like.
 func TestBuildMailHasParseableDate(t *testing.T) {
 	t.Parallel()
-	m := &Mailer{From: "DSForms <noreply@example.com>"}
+	m := &Mailer{From: "Formward <noreply@example.com>"}
 	sent := time.Date(2025, 1, 15, 10, 30, 0, 0, time.UTC)
 	msg := m.buildMail("to@example.com", "Confirm your signup", "Click here", sent)
 
@@ -96,7 +96,7 @@ func TestBuildMailHasParseableDate(t *testing.T) {
 // input, alongside the To/Subject stripping.
 func TestBuildMailDateNotInjectable(t *testing.T) {
 	t.Parallel()
-	m := &Mailer{From: "DSForms <noreply@example.com>"}
+	m := &Mailer{From: "Formward <noreply@example.com>"}
 	msg := m.buildMail("to@example.com", "Hi\r\nDate: bogus", "body", time.Date(2025, 1, 15, 10, 30, 0, 0, time.UTC))
 	// Count header lines, not substrings: the injected text survives flattened
 	// into the Subject line, which is exactly the point — it is no longer a header.
@@ -117,7 +117,7 @@ func TestBuildMailDateNotInjectable(t *testing.T) {
 func TestBuildMessage(t *testing.T) {
 	t.Parallel()
 	m := &Mailer{
-		From:    "DSForms <noreply@example.com>",
+		From:    "Formward <noreply@example.com>",
 		BaseURL: "https://forms.example.com",
 	}
 	form := store.Form{ID: "f1", Name: "Contact", EmailTo: "me@example.com"}
@@ -138,7 +138,7 @@ func TestBuildMessage(t *testing.T) {
 	}{
 		{"subject", "Subject: [Formward] New submission: Contact"},
 		{"to", "To: me@example.com"},
-		{"from", "From: DSForms <noreply@example.com>"},
+		{"from", "From: Formward <noreply@example.com>"},
 		{"form name", "Form:      Contact"},
 		{"ip", "IP:        1.2.3.4"},
 		{"view link", "https://forms.example.com/admin/forms/f1"},

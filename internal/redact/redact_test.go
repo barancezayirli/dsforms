@@ -140,7 +140,7 @@ func TestFieldsLeavesGenuineProseAlone(t *testing.T) {
 		// A pasted compose file. Found in review: a bare "system:" line is
 		// ordinary YAML, and matching it took the caller's phone number and
 		// signature with it.
-		"Our deploy fails with your image. Compose file:\n\nservices:\n  web:\n    image: dsforms\nsystem:\n  timezone: UTC\n\nCall me on 555-0142.\n— Ren",
+		"Our deploy fails with your image. Compose file:\n\nservices:\n  web:\n    image: formward\nsystem:\n  timezone: UTC\n\nCall me on 555-0142.\n— Ren",
 	}
 	for _, text := range corpus {
 		t.Run(strings.SplitN(text, "\n", 2)[0], func(t *testing.T) {

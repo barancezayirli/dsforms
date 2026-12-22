@@ -56,7 +56,7 @@ var credentialTables = []string{
 // tables emptied.
 // Returns the path to the temp file. Caller must delete it.
 func Export(db *sql.DB) (string, error) {
-	tmpFile, err := os.CreateTemp("", "dsforms-backup-*.db")
+	tmpFile, err := os.CreateTemp("", "formward-backup-*.db")
 	if err != nil {
 		return "", fmt.Errorf("export: create temp file: %w", err)
 	}
@@ -210,7 +210,7 @@ func machineFault(err error) bool {
 	case 5, // SQLITE_BUSY: something else holds the file
 		6,  // SQLITE_LOCKED
 		7,  // SQLITE_NOMEM
-		8,  // SQLITE_READONLY: the staging directory, which dsforms chose
+		8,  // SQLITE_READONLY: the staging directory, which Formward chose
 		10, // SQLITE_IOERR
 		13, // SQLITE_FULL: no room for the VACUUM's second copy
 		14: // SQLITE_CANTOPEN
@@ -219,7 +219,7 @@ func machineFault(err error) bool {
 	return false
 }
 
-// Validate checks that a file is a valid DSForms SQLite database.
+// Validate checks that a file is a valid Formward SQLite database.
 func Validate(path string) error {
 	db, err := sql.Open("sqlite", path)
 	if err != nil {

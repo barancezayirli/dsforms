@@ -283,7 +283,7 @@ func (h *OAuthHandler) AuthorizeSubmit(w http.ResponseWriter, r *http.Request) {
 func (h *OAuthHandler) trustedClient(w http.ResponseWriter, clientID, redirectURI string) (store.OAuthClient, bool) {
 	client, err := h.Store.GetOAuthClient(clientID)
 	if errors.Is(err, store.ErrNotFound) {
-		h.renderFatal(w, "This client is not registered with this dsforms.")
+		h.renderFatal(w, "This client is not registered with this Formward.")
 		return store.OAuthClient{}, false
 	}
 	if err != nil {
@@ -411,7 +411,7 @@ func (h *OAuthHandler) Token(w http.ResponseWriter, r *http.Request) {
 		// RFC 6749 §5.2: a client that authenticated with the Authorization
 		// header is told which scheme failed.
 		if usedBasic {
-			w.Header().Set("WWW-Authenticate", `Basic realm="dsforms"`)
+			w.Header().Set("WWW-Authenticate", `Basic realm="formward"`)
 		}
 		oauth.WriteError(w, &oauth.Error{Code: oauth.CodeInvalidClient, Status: http.StatusUnauthorized})
 		return

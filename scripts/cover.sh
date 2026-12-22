@@ -21,7 +21,7 @@ awk -v module="$module" -v sensitive="$sensitive" '
     if (pkg == "" || !match($0, /coverage: [0-9.]+%/)) next
     pct = substr($0, RSTART + 10, RLENGTH - 11) + 0
     dir = pkg == module ? "." : substr(pkg, length(module) + 2)
-    if (dir == "internal/astcheck") next
+    if (dir == "internal/astcheck" || dir == "internal/oldname") next
     min = (dir in high) ? 90 : 80; seen++
     if (pct < min) { printf "under  %-32s %5.1f%%  (minimum %d%%)\n", dir, pct, min; bad = 1 }
     else printf "ok     %-32s %5.1f%%\n", dir, pct
