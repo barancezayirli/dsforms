@@ -17,6 +17,13 @@ Commits on `phase-1/f3-rush`: ba0ebdf (the wait), e30b35e and eccb3ab (restore),
 2. a restore dropped what waited and has closed the pool;
 3. its file is neither the data file nor set aside as `.rollback` (commands beside the server).
 
+## Run
+- `go test ./...` and `-race` on store, backup and the root: pass. The new tests 20 times: pass.
+- Gate: exit 1 both times, at the slow-test limit only (load 32 to 70), no test failed. The
+  flagged tests of the root package take no longer than on c1679c6 on the same machine.
+  `make e2e-changed` (the gate not reached): 328 passed.
+- The lead's script, 3 waves of 1000: 3000 of 3000 stored, slowest 10.9 s (c1679c6: 285 refused).
+
 ## Limits, for the lead
 - A server write that begins between `DropWaiting` and the closing of the pool is still said to
   be stored, and replaced, if the restore takes more than `closeWait` from the one to the other
