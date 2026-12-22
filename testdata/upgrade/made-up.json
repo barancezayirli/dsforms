@@ -79,5 +79,21 @@
       "dora@example.com",
       "cleo@example.com"
     ]
+  },
+  "v1.1.0": {
+    "passwords": {
+      "admin": "admin",
+      "mia": "made up for mia"
+    },
+    "tokens": {
+      "agent": "dsf_d38255e5c921ac4322e97ed743b8f36cb0182e4c4c9f38c94d5c8e286a0063f4",
+      "contact alone": "dsf_1ab0eb51292c8c5c0f44e6d58fdcbf80e4e91ac127c7d36422b886731881e463"
+    },
+    "ids": {
+      "beta": "4d218450-05f0-47a6-8038-2537922416cd",
+      "contact": "5d8c2b88-2714-47b0-ad4a-5bcf8b918b86",
+      "plain": "2c537591-a907-495c-83b2-c6ec32f6e0e6",
+      "unused": "bd83a2ac-ad79-4da1-a908-0ea70b3813fa"
+    }
   }
 }

@@ -47,6 +47,12 @@ var everyColumn = []struct{ table, columns, may string }{
 	{"submissions_fts_config", "k v", "1"},
 }
 
+// columnsSince is, for each column that an old version did not have, what is true
+// of it in every row that version wrote.
+var columnsSince = map[string]string{
+	"api_tokens.grant_id": "grant_id = ''", // since 1.2.0: the token was made by a person, for no app
+}
+
 func inPlace(old *oldInstall, condition string) string {
 	for name, id := range old.ID {
 		condition = strings.ReplaceAll(condition, "{"+name+"}", id)
@@ -129,24 +135,24 @@ func uncompared(has map[string][]string, compared map[string][]string) []string 
 
 func TestEveryColumnIsCompared(t *testing.T) { // GRD-AC3
 	t.Parallel()
-	_, before, _ := upgraded(t)
 	compared := map[string][]string{}
 	for _, k := range everyColumn {
 		compared[k.table] = append(compared[k.table], strings.Fields(k.columns)...)
 	}
-	has := tables(t, openRead(t, before))
-	for _, problem := range uncompared(has, compared) {
-		t.Errorf("GRD-AC3 %s", problem)
-	}
-	if n := len(has); n < 20 {
-		t.Errorf("only %d tables were found in the old database", n)
-	}
+	eachOld(t, func(t *testing.T, version string, _ *oldInstall, before, _ string) {
+		has := tables(t, openRead(t, before))
+		for _, problem := range uncompared(has, compared) {
+			if version == image && (strings.HasPrefix(problem, "oauth_") || strings.HasPrefix(problem, "api_tokens.grant_id ")) {
+				continue // came after it: columnsSince
+			}
+			t.Errorf("GRD-AC3 %s", problem)
+		}
+	})
 
 	// The check itself: it must see a table and a column nobody thought of.
-	has["invoices"], has["users"] = []string{"id"}, append(has["users"], "phone")
-	compared["forms"] = append(compared["forms"], "color")
+	has := map[string][]string{"invoices": {"id"}, "users": {"id", "phone"}, "forms": {"id"}}
 	want := []string{"forms.color is not in the old database", "invoices.id is compared by nothing", "users.phone is compared by nothing"}
-	if got := uncompared(has, compared); !slices.Equal(got, want) {
+	if got := uncompared(has, map[string][]string{"users": {"id"}, "forms": {"id", "color"}}); !slices.Equal(got, want) {
 		t.Errorf("with two columns too many and one too few it says %q, want %q", got, want)
 	}
 }
@@ -155,52 +161,74 @@ func TestEveryColumnIsCompared(t *testing.T) { // GRD-AC3
 // empty in every row, or a table with one row.
 func TestTheOldDataWouldShowALoss(t *testing.T) { // GRD-AC3
 	t.Parallel()
-	_, before, _ := upgraded(t)
-	db := openRead(t, before)
-	for table, columns := range tables(t, db) {
-		if strings.HasPrefix(table, "submissions_fts") || table == "sqlite_sequence" {
-			continue
-		}
-		if n := value(t, db, "SELECT count(*) FROM "+table); n == "0" || n == "1" {
-			t.Errorf("%s has %s rows", table, n)
-		}
-		for _, c := range columns {
-			if value(t, db, "SELECT count(*) FROM "+table+" WHERE "+c+" || '' NOT IN ('', '0', '{}')") == "0" {
-				t.Errorf("%s.%s says nothing in any row", table, c)
+	eachOld(t, func(t *testing.T, _ string, _ *oldInstall, before, _ string) {
+		db := openRead(t, before)
+		for table, columns := range tables(t, db) {
+			if strings.HasPrefix(table, "submissions_fts") || table == "sqlite_sequence" {
+				continue
+			}
+			if n := value(t, db, "SELECT count(*) FROM "+table); n == "0" || n == "1" {
+				t.Errorf("%s has %s rows", table, n)
+			}
+			for _, c := range columns {
+				if value(t, db, "SELECT count(*) FROM "+table+" WHERE "+c+" || '' NOT IN ('', '0', '{}')") == "0" {
+					t.Errorf("%s.%s says nothing in any row", table, c)
+				}
 			}
 		}
-	}
+	})
 }
 
 func TestEveryRowIsKept(t *testing.T) { // GRD-AC3, GRD-R3
 	t.Parallel()
-	old, before, after := upgraded(t)
-	was, now := openRead(t, before), openRead(t, after)
-	for _, k := range everyColumn {
-		if k.may == "1" {
-			continue
-		}
-		columns, but := strings.Fields(k.columns), inPlace(old, k.may)
-		a, b := rowsOf(t, was, k.table, columns, but), rowsOf(t, now, k.table, columns, but)
-		if len(a) == 0 {
-			t.Errorf("%s: nothing to compare", k.table)
-		}
-		if len(a) != len(b) {
-			t.Errorf("GRD-AC3 %s has %d rows, had %d", k.table, len(b), len(a))
-		}
-		for i := range min(len(a), len(b)) {
-			if a[i] != b[i] {
-				t.Errorf("GRD-AC3 %s, row %d is\n%.600s\nwas\n%.600s", k.table, i, b[i], a[i])
-				break
+	eachOld(t, func(t *testing.T, version string, old *oldInstall, before, after string) {
+		was, now := openRead(t, before), openRead(t, after)
+		had, has := tables(t, was), tables(t, now)
+		for _, k := range everyColumn {
+			if k.may == "1" {
+				continue
+			}
+			if had[k.table] == nil { // the check of every column says for which this may be
+				if n := value(t, now, "SELECT count(*) FROM "+k.table); n != "0" {
+					t.Errorf("GRD-R3 %s, which %s did not have, has %s rows after the first start", k.table, version, n)
+				}
+				continue
+			}
+			columns, but := slices.DeleteFunc(strings.Fields(k.columns), func(c string) bool { return !slices.Contains(had[k.table], c) }), inPlace(old, k.may)
+			a, b := rowsOf(t, was, k.table, columns, but), rowsOf(t, now, k.table, columns, but)
+			if len(a) == 0 {
+				t.Errorf("%s: nothing to compare", k.table)
+			}
+			if len(a) != len(b) {
+				t.Errorf("GRD-AC3 %s has %d rows, had %d", k.table, len(b), len(a))
+			}
+			for i := range min(len(a), len(b)) {
+				if a[i] != b[i] {
+					t.Errorf("GRD-AC3 %s, row %d is\n%.600s\nwas\n%.600s", k.table, i, b[i], a[i])
+					break
+				}
 			}
 		}
-	}
-	if got := value(t, now, "SELECT count(*) FROM submissions WHERE id = ?", old.ID["held 31 days"]); got != "0" {
-		t.Error("GRD-AC3 the message held for 31 days is still there")
-	}
-	if got := value(t, now, "SELECT count(*) FROM broadcasts WHERE status != 'done'"); got != "0" {
-		t.Errorf("GRD-R3 %s emails to a waitlist are not done", got)
-	}
+		for table, columns := range had {
+			for _, c := range has[table] {
+				if slices.Contains(columns, c) {
+					continue
+				}
+				want, known := columnsSince[table+"."+c]
+				if !known {
+					t.Errorf("GRD-R3 %s.%s is new since %s: write in columnsSince what an old row has there", table, c, version)
+				} else if n := value(t, now, "SELECT count(*) FROM "+table+" WHERE NOT ("+want+")"); n != "0" {
+					t.Errorf("GRD-R3 %s.%s, new since %s: %s old rows do not have %s", table, c, version, n, want)
+				}
+			}
+		}
+		if got := value(t, now, "SELECT count(*) FROM submissions WHERE id = ?", old.ID["held 31 days"]); got != "0" {
+			t.Error("GRD-AC3 the message held for 31 days is still there")
+		}
+		if got := value(t, now, "SELECT count(*) FROM broadcasts WHERE status != 'done'"); got != "0" {
+			t.Errorf("GRD-R3 %s emails to a waitlist are not done", got)
+		}
+	})
 }
 
 // TestDatesAreMovedToToday: the helper moves every date there is, and only by
@@ -240,17 +268,19 @@ func TestDatesAreMovedToToday(t *testing.T) {
 
 func TestAnAgentIsToldTheSame(t *testing.T) { // GRD-AC3, GRD-AC5: counts, settings, marks, reasons, scores, dates, rules
 	t.Parallel()
-	old, _, after := upgraded(t)
-	r, _ := serve(t, after)
-	old.answersAsBefore(t, through(r), old.Token["everything"])
+	eachOld(t, func(t *testing.T, version string, old *oldInstall, _, after string) {
+		r, _ := serve(t, after)
+		old.answersAsBefore(t, through(r), old.Token[map[string]string{last: "everything", image: "agent"}[version]])
+	})
 }
 
 func TestTheSearchFindsWhatItFound(t *testing.T) { // GRD-AC3
 	t.Parallel()
-	_, _, after := upgraded(t)
-	if _, err := openOld(t, after).Exec("INSERT INTO submissions_fts(submissions_fts, rank) VALUES ('integrity-check', 1)"); err != nil {
-		t.Errorf("GRD-AC3 the index of the search does not fit the messages: %v", err)
-	}
+	eachOld(t, func(t *testing.T, _ string, _ *oldInstall, _, after string) {
+		if _, err := openOld(t, after).Exec("INSERT INTO submissions_fts(submissions_fts, rank) VALUES ('integrity-check', 1)"); err != nil {
+			t.Errorf("GRD-AC3 the index of the search does not fit the messages: %v", err)
+		}
+	})
 }
 
 func TestTheSettingsAreShownAsTheyWere(t *testing.T) { // GRD-AC3
@@ -308,20 +338,21 @@ func difference(a, b string) int {
 
 func TestTheCommandsListTheSame(t *testing.T) { // GRD-AC3: people, and everybody's tokens with their rights and forms
 	t.Parallel()
-	old, _, after := upgraded(t)
-	p := newProgram(t, forAnyFolder(t))
-	p.db = after
-	lastUsed := regexp.MustCompile(`(?m)\d{4}-\d\d-\d\d \d\d:\d\d$`) // to the minute, so moving it can round
-	if len(old.Commands) != 4 {
-		t.Fatalf("the old version was given %d commands, want 4", len(old.Commands))
-	}
-	for words, was := range old.Commands {
-		out, err := p.run(nil, strings.SplitN(words, " ", 3)...).Output()
-		want := lastUsed.ReplaceAllString(support.MoveText(was, old.by), "a date")
-		if got := lastUsed.ReplaceAllString(string(out), "a date"); err != nil || got != want {
-			t.Errorf("GRD-AC3 %s: %v\n%s\nwas\n%s", words, err, got, want)
+	eachOld(t, func(t *testing.T, version string, old *oldInstall, _, after string) {
+		p := newProgram(t, forAnyFolder(t))
+		p.db = after
+		lastUsed := regexp.MustCompile(`(?m)\d{4}-\d\d-\d\d \d\d:\d\d$`) // to the minute, so moving it can round
+		if want := map[string]int{last: 4, image: 1}[version]; len(old.Commands) != want {
+			t.Fatalf("the old version was given %d commands, want %d", len(old.Commands), want)
 		}
-	}
+		for words, was := range old.Commands {
+			out, err := p.run(nil, strings.SplitN(words, " ", 3)...).Output()
+			want := lastUsed.ReplaceAllString(support.MoveText(was, old.by), "a date")
+			if got := lastUsed.ReplaceAllString(string(out), "a date"); err != nil || got != want {
+				t.Errorf("GRD-AC3 %s: %v\n%s\nwas\n%s", words, err, got, want)
+			}
+		}
+	})
 }
 
 // TestTheOwnerSeesEverythingAgain looks at the pages: what is in the database

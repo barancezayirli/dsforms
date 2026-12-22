@@ -1,7 +1,9 @@
 // Make fills the databases of the upgrade tests with the programs that owners
 // have: version 1.3.0, built from its tag, and 1.1.0, the newest published image.
 //
-//	go run ./testdata/upgrade/make.go        in the repository's folder; about a minute
+//	go run ./testdata/upgrade/make.go [1.1.0]        in the repository's folder; about ten seconds
+//
+// With 1.1.0 it makes only the files of that version again.
 //
 // It needs git with the tags v0.5.2 and v1.3.0, docker, and the network for the
 // image. It works in a temporary folder on ports of its own, and stops and removes
@@ -20,7 +22,7 @@
 //	v1.3.0-backup-page.db      a backup downloaded from its Backups page
 //	v1.3.0-backup-command.db   a backup made by `dsforms backup create`
 //	v1.1.0.db, v1.1.0.json     the same from 1.1.0, smaller
-//	made-up.json               the passwords, tokens and keys that belong to v1.3.0.db (support.MadeUp)
+//	made-up.json               the passwords, tokens and keys that belong to both (support.MadeUp)
 //
 // v1.3.0.env is written by hand, and read by it. Run it again only to add
 // something: every run makes other ids, tokens and dates.
@@ -100,7 +102,13 @@ func run() (err error) {
 	cleanup = append(cleanup, func() { os.RemoveAll(work) })
 
 	m := &maker{work: work, onEnd: func(do func()) { cleanup = append(cleanup, do) }}
-	m.version130()
+	switch only := strings.Join(os.Args[1:], " "); only {
+	case "":
+		m.version130()
+	case "1.1.0":
+	default:
+		return fmt.Errorf("only 1.1.0 can be made by itself, not %q", only)
+	}
 	m.version110()
 	for _, name := range []string{"v1.3.0.db", "v1.3.0-backup-page.db", "v1.3.0-backup-command.db", "v1.1.0.db"} {
 		size := ok(os.Stat(filepath.Join(folder, name))).Size()
@@ -689,10 +697,8 @@ func (m *maker) record130(program string, made support.MadeUp) {
 	visitor := in.person()
 	before := ok(support.Everything(look))
 	for _, post := range posts(id) {
-		resp, body := visitor.do(ok(post.Request(site)))
-		post.Status, post.Location, post.Type, post.Answer = resp.StatusCode, resp.Header.Get("Location"), resp.Header.Get("Content-Type"), body
+		visitor.answered(&post)
 		after := ok(support.Everything(look))
-		post.Stored = []support.Stored{}
 		for _, key := range slices.Sorted(maps.Keys(after)) {
 			if _, known := before[key]; !known {
 				post.Stored = append(post.Stored, after[key])
@@ -811,38 +817,122 @@ func (m *maker) version110() {
 		}
 		return strings.TrimSpace(string(out))
 	}
-	container := docker("run", "-d", "-p", "127.0.0.1:0:8080", "-e", "SECRET_KEY=test-data-not-a-secret-0123456789", "-e", "BASE_URL="+site,
-		"-e", "MCP_ENABLED=true", "-e", "MCP_INCLUDE_IPS=true", "-e", "RATE_BURST=100", image)
+	// The settings of 1.3.0 are this version's too, but for MCP_OAUTH, which it does not know. No mail server
+	// answers in the container, so each email to a waitlist ends as failed, with its reason.
+	container := docker("run", "-d", "-p", "127.0.0.1:0:8080", "--env-file", folder+"/v1.3.0.env", image)
 	m.onEnd(func() { _ = exec.Command("docker", "rm", "-f", "-v", container).Run() })
-	in := &install{addr: strings.Split(docker("port", container, "8080/tcp"), "\n")[0]}
-	in.serves(func() string { return "" })
+	serving := func() *install {
+		in := &install{addr: strings.Split(docker("port", container, "8080/tcp"), "\n")[0]}
+		in.serves(func() string { return "" })
+		return in
+	}
+	in := serving()
 
+	made := support.MadeUp{Password: map[string]string{"admin": "admin", "mia": "made up for mia"}, Token: map[string]string{}, ID: map[string]string{}}
+	id := made.ID
 	owner, visitor := in.signIn("admin", "admin"), in.person()
-	owner.post("/admin/users/new", "/admin/users", fields("username", "mia", "password", "made up for mia", "confirm_password", "made up for mia"))
-	contact := owner.post("/admin/forms/new", "/admin/forms/([^/]+)/edit", fields("name", "Contact 1.1.0", "email_to", "contact@example.com", "redirect", "https://www.example.com/thanks"))
-	owner.post("/admin/forms/new", "/admin/forms/([^/]+)/edit", fields("name", "Ünused"))
+	owner.post("/admin/users/new", "/admin/users", fields("username", "mia", "password", made.Password["mia"], "confirm_password", made.Password["mia"]))
+	in.signIn("mia", made.Password["mia"])
+	add := func(kind, called string, settings ...string) {
+		id[called] = owner.post("/admin/"+kind+"/new", "/admin/"+kind+"/([^/]+)/edit", fields(settings...))
+		owner.post("/admin/"+kind+"/"+id[called]+"/edit", "/admin/.*", fields(settings...))
+	}
+	add("forms", "contact", "name", "Contact 1.1.0", "email_to", "contact@example.com", "redirect", "https://www.example.com/thanks",
+		"webhook_url", "https://hooks.example.com/from/1.1.0", "webhook_format", "slack", "spam_threshold", "4")
+	add("forms", "unused", "name", "Ünused")
 	owner.post("/admin/rules", "/admin/rules.*", fields("kind", "block", "type", "email", "value", "blocked@example.com", "note", "since 1.1.0"))
 	owner.post("/admin/rules", "/admin/rules.*", fields("kind", "allow", "type", "domain", "value", "partner.example.org"))
 	for n := range 5 {
-		visitor.send("/f/"+contact, fmt.Sprintf("192.0.2.%d", n+1), fields("name", fmt.Sprintf("Person %d", n), "email", fmt.Sprintf("p%d@example.com", n), "message", fmt.Sprintf("Message %d", n)))
+		visitor.send("/f/"+id["contact"], fmt.Sprintf("192.0.2.%d", n+1), fields("name", fmt.Sprintf("Person %d", n), "email", fmt.Sprintf("p%d@example.com", n), "message", fmt.Sprintf("Message %d", n)))
 	}
-	visitor.send("/f/"+contact, "192.0.2.20", fields("email", "blocked@example.com", "message", "held by a rule"))
-	visitor.send("/f/"+contact, "192.0.2.21", fields("message", `<a href="http://x.example.com">held for a link</a>`))
-	list := owner.post("/admin/waitlists/new", "/admin/waitlists/([^/]+)/edit", fields("name", "Beta", "confirm_subject", "Hi {{name}}", "confirm_body", "Welcome"))
+	visitor.send("/f/"+id["contact"], "192.0.2.20", fields("email", "blocked@example.com", "message", "held by a rule"))
+	visitor.send("/f/"+id["contact"], "192.0.2.21", fields("message", `<a href="http://x.example.com">held for a link</a>`))
+	add("waitlists", "beta", "name", "Beta", "redirect", "https://www.example.com/beta?joined=yes", "confirm_subject", "Hi {{name}}", "confirm_body", "Welcome")
+	add("waitlists", "plain", "name", "Plain 1.1.0")
 	for n := range 3 {
-		visitor.send("/w/"+list, fmt.Sprintf("192.0.2.%d", 30+n), fields("email", fmt.Sprintf("w%d@example.com", n), "name", "W"))
+		visitor.send("/w/"+id["beta"], fmt.Sprintf("192.0.2.%d", 30+n), fields("email", fmt.Sprintf("w%d@example.com", n), "name", fmt.Sprintf("W %d", n)))
 	}
-	token := owner.makeToken("agent", everyScope)
-	first := owner.ask(token, "list_submissions", map[string]any{"form_id": contact})["submissions"].([]any)[0].(map[string]any)
+	visitor.send("/w/"+id["plain"], "192.0.2.40", fields("email", "w0@example.com"))
+	for _, list := range []string{"beta", "plain"} {
+		page := owner.post("/admin/waitlists/"+id[list]+"/broadcast", "(/admin/waitlists/[^/]+/broadcasts/[^/]+)", fields("subject", "News for "+list, "body", "It goes on."))
+		check(support.Until("the email to "+list+" to be done", func() (bool, string, error) {
+			text := owner.get(page)
+			return regexp.MustCompile(`>\s*(Done|done)\s*<`).MatchString(text), "a page of " + fmt.Sprint(len(text)) + " bytes that does not say so", nil
+		}))
+	}
+	made.Token["agent"] = owner.makeToken("agent", everyScope)
+	made.Token["contact alone"] = owner.makeToken("contact alone", []string{"read"}, id["contact"])
+	first := owner.ask(made.Token["agent"], "list_submissions", map[string]any{"form_id": id["contact"]})["submissions"].([]any)[0].(map[string]any)
 	owner.post("/admin/submissions/"+first["id"].(string)+"/read", ".*", nil)
-	rec := support.Record{Version: "1.1.0", Told: asked(visitor, token, []string{contact}),
+	rec := support.Record{Version: "1.1.0", Told: asked(visitor, made.Token["agent"], []string{id["contact"], id["unused"]}),
 		Commands: map[string]string{"user list": docker("exec", container, "./dsforms", "user", "list") + "\n"}}
 
-	docker("kill", container)
-	docker("cp", container+":/data", m.work+"/data-1.1.0")
-	db := ok(support.Open(m.work + "/data-1.1.0/dsforms.db"))
+	// taken stops it and returns its data file.
+	taken := func(to string) (*sql.DB, string) {
+		docker("kill", container)
+		docker("cp", container+":/data", m.work+"/"+to)
+		path := m.work + "/" + to + "/dsforms.db"
+		return ok(support.Open(path)), path
+	}
+	db, path := taken("data-1.1.0")
 	defer db.Close()
-	finish(db, m.work+"/data-1.1.0/dsforms.db", folder+"/v1.1.0.db")
+	finish(db, path, folder+"/v1.1.0.db")
 	rec.MadeAt = time.Now().UTC().Truncate(time.Second)
+	before := ok(support.Everything(db))
+
+	log.Print("1.1.0 once more, on the same data: what it answers visitors is written down")
+	docker("start", container)
+	visitor = serving().person()
+	rec.Posts = imagePosts(id)
+	for i := range rec.Posts {
+		visitor.answered(&rec.Posts[i])
+	}
+	again, _ := taken("again-1.1.0")
+	defer again.Close()
+	for key, stored := range ok(support.Everything(again)) {
+		if _, known := before[key]; known {
+			continue
+		}
+		i := slices.IndexFunc(rec.Posts, func(p support.Post) bool { return p.IP == stored.IP }) // each has one of its own
+		rec.Posts[i].Stored = append(rec.Posts[i].Stored, stored)
+	}
 	write("v1.1.0.json", rec)
+
+	var both support.MadeUp
+	check(support.Load(folder+"/made-up.json", &both))
+	both.Image = &made
+	write("made-up.json", both)
+}
+
+// imagePosts is what visitors send to every address made in 1.1.0.
+func imagePosts(id map[string]string) []support.Post {
+	n := 0
+	post := func(what, to, accept string, pairs ...string) support.Post {
+		n++
+		return support.Post{What: what, To: to, IP: fmt.Sprintf("192.0.2.%d", 150+n), Accept: accept, ContentType: "application/x-www-form-urlencoded", Body: fields(pairs...).Encode()}
+	}
+	const browser, program = "text/html", "application/json"
+	contact, unused, beta, plain := "/f/"+id["contact"], "/f/"+id["unused"], "/w/"+id["beta"], "/w/"+id["plain"]
+	return []support.Post{
+		post("a browser, to a form with a page to go to", contact, browser, "name", "After Upgrade", "email", "after@example.com", "message", "Written after"),
+		post("a program, to the same", contact, program, "message", "from a script"),
+		post("a browser, to a form with no settings", unused, browser, "message", "the first here"),
+		post("a program, to the same", unused, program, "message", "the second here"),
+		post("a sender that is blocked", contact, browser, "email", "Blocked@example.com", "message", "again"),
+		post("a link in a strict form", contact, program, "message", `<a href="http://x.example.com">x</a>`),
+		post("a link in a form with the install's limit", unused, program, "message", `<a href="http://x.example.com">x</a>`),
+		post("a link from somebody always let in", contact, program, "email", "any@partner.example.org", "message", `<a href="http://x.example.com">x</a>`),
+		post("nothing", contact, program),
+		post("a signup", beta, browser, "email", "new@example.com", "name", "New"),
+		post("a signup by a program", beta, program, "email", "program@example.com"),
+		post("a signup that is there already", beta, program, "email", "w1@example.com"),
+		post("a signup to a waitlist with no settings", plain, browser, "email", "new@example.com"),
+	}
+}
+
+// answered sends a post and writes the answer into it.
+func (p *person) answered(post *support.Post) {
+	resp, body := p.do(ok(post.Request(site)))
+	post.Status, post.Location, post.Type, post.Answer = resp.StatusCode, resp.Header.Get("Location"), resp.Header.Get("Content-Type"), body
+	post.Stored = []support.Stored{}
 }

@@ -20,51 +20,52 @@ import (
 // the same form or waitlist, held for the same reasons.
 func TestVisitorsAreAnsweredAsBefore(t *testing.T) { // GRD-AC4, GRD-R4, GRD-AC3
 	t.Parallel()
-	old, _, after := upgraded(t)
-	r, _ := serve(t, after)
-	visitor, db := newVisitor(t, r), openRead(t, after)
-	stored := func() map[string]support.Stored {
-		t.Helper()
-		all, err := support.Everything(db)
-		if err != nil {
-			t.Fatal(err)
+	blocked := map[string]string{last: "rude.person@example.com", image: "blocked@example.com"}
+	posts := map[string]int{last: 31, image: 13}
+	eachOld(t, func(t *testing.T, version string, old *oldInstall, _, after string) {
+		r, _ := serve(t, after)
+		visitor, db := newVisitor(t, r), openRead(t, after)
+		stored := func() map[string]support.Stored {
+			t.Helper()
+			all, err := support.Everything(db)
+			if err != nil {
+				t.Fatal(err)
+			}
+			return all
 		}
-		return all
-	}
-	if len(old.Posts) < 25 {
-		t.Fatalf("only %d posts to compare", len(old.Posts))
-	}
-	before := stored()
-	for _, was := range old.Posts {
-		req, err := was.Request(oldAddress)
-		if err != nil {
-			t.Fatal(err)
+		if len(old.Posts) != posts[version] {
+			t.Fatalf("%d posts to compare, want %d", len(old.Posts), posts[version])
 		}
-		resp, err := through(visitor.r)(req)
-		if err != nil {
-			t.Fatal(err)
-		}
-		now := was
-		now.Status, now.Location, now.Type, now.Answer = resp.StatusCode, resp.Header.Get("Location"), resp.Header.Get("Content-Type"), bodyOf(t, resp)
-		after := stored()
-		now.Stored = []support.Stored{}
-		for _, id := range slices.Sorted(maps.Keys(after)) {
-			if _, known := before[id]; !known {
-				now.Stored = append(now.Stored, after[id])
+		before := stored()
+		for _, was := range old.Posts {
+			req, err := was.Request(oldAddress)
+			if err != nil {
+				t.Fatal(err)
+			}
+			resp, err := through(visitor.r)(req)
+			if err != nil {
+				t.Fatal(err)
+			}
+			now := was
+			now.Status, now.Location, now.Type, now.Answer = resp.StatusCode, resp.Header.Get("Location"), resp.Header.Get("Content-Type"), bodyOf(t, resp)
+			after := stored()
+			now.Stored = []support.Stored{}
+			for _, id := range slices.Sorted(maps.Keys(after)) {
+				if _, known := before[id]; !known {
+					now.Stored = append(now.Stored, after[id])
+				}
+			}
+			before = after
+			if !reflect.DeepEqual(now, was) {
+				t.Errorf("GRD-AC4 %s:\n got %+v\nwant %+v", was.What, now, was)
 			}
 		}
-		before = after
-		if !reflect.DeepEqual(now, was) {
-			t.Errorf("GRD-AC4 %s:\n got %+v\nwant %+v", was.What, now, was)
-		}
-	}
 
-	hits := func(path string) string {
-		return value(t, openRead(t, path), "SELECT hits FROM filter_rules WHERE value = 'rude.person@example.com'")
-	}
-	if got := hits(after); got != "2" { // once in 1.3.0, once here
-		t.Errorf("GRD-AC3 the rule that blocks a sender counts %s messages, want 2", got)
-	}
+		// Once in the old version, once here.
+		if got := value(t, openRead(t, after), "SELECT hits FROM filter_rules WHERE value = ?", blocked[version]); got != "2" {
+			t.Errorf("GRD-AC3 the rule that blocks a sender counts %s messages, want 2", got)
+		}
+	})
 }
 
 // Said by hand, so that the rule does not rest on the recording alone.

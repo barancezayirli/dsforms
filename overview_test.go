@@ -563,11 +563,17 @@ func TestSomeoneSendingTooFastIsNamed(t *testing.T) { // GRD-AC18, home.overview
 	}
 }
 
-// routerWith is testRouter with settings and services of the test's own.
+// routerWith is testRouter with settings and services of the test's own. With a
+// DBPath it serves that data file, else an empty one.
 func routerWith(t *testing.T, d serverDeps) (*chi.Mux, *store.Store) {
 	t.Helper()
-	d.cfg.DBPath = t.TempDir() + "/own.db"
-	d.cfg.BaseURL, d.cfg.SecretKey = site, strings.Repeat("a", 32)
+	if d.cfg.DBPath == "" {
+		d.cfg.DBPath = t.TempDir() + "/own.db"
+	}
+	if d.cfg.BaseURL == "" {
+		d.cfg.BaseURL = site
+	}
+	d.cfg.SecretKey = strings.Repeat("a", 32)
 	if d.cfg.RateBurst == 0 {
 		d.cfg.RateBurst, d.cfg.RatePerMinute = 100, 600
 	}

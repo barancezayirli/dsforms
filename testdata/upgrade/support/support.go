@@ -26,12 +26,14 @@ import (
 // MadeUp is made-up.json: what a person or a program of the old install knows and
 // no database holds. All of it is test data.
 type MadeUp struct {
-	Note     string              `json:"note"`
-	Password map[string]string   `json:"passwords"` // by user name
-	Token    map[string]string   `json:"tokens"`    // by the token's name
-	App      map[string]App      `json:"apps"`      // by the app's name
-	ID       map[string]string   `json:"ids"`       // forms, waitlists and messages the tests name
-	Mail     map[string][]string `json:"mail"`      // who got the waitlist email that was cut off, and who did not
+	Note     string              `json:"note,omitempty"`
+	Password map[string]string   `json:"passwords"`      // by user name
+	Token    map[string]string   `json:"tokens"`         // by the token's name
+	App      map[string]App      `json:"apps,omitempty"` // by the app's name
+	ID       map[string]string   `json:"ids"`            // forms, waitlists and messages the tests name
+	Mail     map[string][]string `json:"mail,omitempty"` // who got the waitlist email that was cut off, and who did not
+
+	Image *MadeUp `json:"v1.1.0,omitempty"` // the same for v1.1.0.db
 }
 
 // App is a program that signed in through OAuth.

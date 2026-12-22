@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -35,6 +36,9 @@ import (
 const (
 	oldFolder  = "testdata/upgrade"
 	oldAddress = "https://forms.example.com" // BASE_URL of the old install
+
+	last  = "v1.3.0" // the last version before this one
+	image = "v1.1.0" // the newest one published as an image, so what most owners have
 )
 
 // oldInstall is what the old install knows, and its data.
@@ -52,6 +56,9 @@ func readOld(t *testing.T, version string) *oldInstall {
 		if err := support.Load(filepath.Join(oldFolder, file), into); err != nil {
 			t.Fatal(err)
 		}
+	}
+	if version == image {
+		old.MadeUp = *old.Image
 	}
 	old.by = time.Since(old.MadeAt).Truncate(time.Second)
 	return old
@@ -176,8 +183,10 @@ func browserAt(t *testing.T, addr string) *session {
 	return b
 }
 
-// theUpgrade is the one upgrade every test looks at.
-var theUpgrade struct {
+// upgrades has the one upgrade of each version that every test looks at.
+var upgrades = map[string]*upgrade{last: {}, image: {}}
+
+type upgrade struct {
 	once          sync.Once
 	done          bool
 	before, after []byte // the data file, just before the first start and just after it
@@ -191,12 +200,29 @@ var theUpgrade struct {
 // as the new version's first start left it. before is the file as it was.
 func upgraded(t *testing.T) (old *oldInstall, before, after string) {
 	t.Helper()
-	u := &theUpgrade
+	return upgradedFrom(t, last)
+}
+
+// eachOld runs a test on the upgrade of each version.
+func eachOld(t *testing.T, test func(t *testing.T, version string, old *oldInstall, before, after string)) {
+	t.Helper()
+	for version := range upgrades {
+		t.Run("from "+version, func(t *testing.T) {
+			t.Parallel()
+			old, before, after := upgradedFrom(t, version)
+			test(t, version, old, before, after)
+		})
+	}
+}
+
+func upgradedFrom(t *testing.T, version string) (old *oldInstall, before, after string) {
+	t.Helper()
+	u := upgrades[version]
 	u.once.Do(func() {
-		u.old = readOld(t, "v1.3.0")
+		u.old = readOld(t, version)
 		box := openPostbox(t)
 		p := asOwned(t, box)
-		u.old.copyTo(t, "v1.3.0.db", p.data(oldData))
+		u.old.copyTo(t, version+".db", p.data(oldData))
 		u.before = []byte(contentOf(t, p.data(oldData)))
 		p.startOld(t, u.old)
 		u.said = p.logged()
@@ -230,18 +256,9 @@ func upgraded(t *testing.T) (old *oldInstall, before, after string) {
 // old install and nobody to send anything to.
 func serve(t *testing.T, path string) (*chi.Mux, *store.Store) {
 	t.Helper()
-	s, err := store.Open(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { s.Close() })
-	templates, err := parseTemplates()
-	if err != nil {
-		t.Fatal(err)
-	}
-	return routes(serverDeps{store: s, templates: templates, cfg: config.Config{
-		DBPath: path, BaseURL: oldAddress, SecretKey: "test-data-not-a-secret-0123456789", SpamThreshold: 7, RateBurst: 4, RatePerMinute: 7,
-		MCPEnabled: true, MCPOAuth: true, MCPIncludeIPs: true, MCPTokenTTLDays: 90}}), s
+	return routerWith(t, serverDeps{cfg: config.Config{
+		DBPath: path, BaseURL: oldAddress, SpamThreshold: 7, RateBurst: 4, RatePerMinute: 7,
+		MCPEnabled: true, MCPOAuth: true, MCPIncludeIPs: true, MCPTokenTTLDays: 90}})
 }
 
 // as is a browser in which somebody of the old install is signed in.
@@ -346,6 +363,7 @@ func (old *oldInstall) answersAsBefore(t *testing.T, do func(*http.Request) (*ht
 func TestAnUpgradeAsksForNothing(t *testing.T) {
 	t.Parallel()
 	upgraded(t)
+	theUpgrade := upgrades[last]
 	if got := theUpgrade.files; !slices.Equal(got, []string{oldData}) {
 		t.Errorf("GRD-R3 the data folder holds %q, want the old data file and nothing else", got)
 	}
@@ -446,7 +464,7 @@ func TestAnEmailCutOffIsFinishedOnce(t *testing.T) { // GRD-R3
 		t.Fatalf("the old install left %v: nothing was cut off", old.Mail)
 	}
 	var to []string
-	for _, m := range theUpgrade.mails {
+	for _, m := range upgrades[last].mails {
 		to = append(to, m.To)
 		if !strings.Contains(m.Text, "Doors open on Friday") {
 			t.Errorf("an email nobody asked for went to %s:\n%s", m.To, m.Text)
@@ -521,44 +539,60 @@ func (p *program) printedAfter(t *testing.T, addr, ready string) string {
 	return said
 }
 
-// TestThePublishedImagesDataOpens: 1.1.0 is the newest version published as an
-// image, so its database is what most owners have.
-func TestThePublishedImagesDataOpens(t *testing.T) { // GRD-R3
+// TestThePublishedImagesDataOpens starts the program on the data of the image and
+// uses what its owner has from then: passwords and tokens.
+func TestThePublishedImagesDataOpens(t *testing.T) { // GRD-R3, GRD-AC5, GRD-R4
 	t.Parallel()
-	old, box := readOld(t, "v1.1.0"), openPostbox(t)
+	old, box := readOld(t, image), openPostbox(t)
 	p := asOwned(t, box)
-	old.copyTo(t, "v1.1.0.db", p.data(oldData))
-	was := allRows(t, p.data(oldData))
+	old.copyTo(t, image+".db", p.data(oldData))
 	addr := strings.TrimPrefix(p.start(t), "http://")
+	browserAt(t, addr).post(t, "/admin/login", "/admin/forms", url.Values{"username": {"mia"}, "password": {old.Password["mia"]}})
+	owner := browserAt(t, addr)
+	owner.post(t, "/admin/login", "/admin/forms", url.Values{"username": {"admin"}, "password": {old.Password["admin"]}})
 
-	out, err := p.run(nil, "user", "list").Output()
-	if want := support.MoveText(old.Commands["user list"], old.by); err != nil || string(out) != want {
-		t.Errorf("GRD-R3 the people are %v\n%s\nwant what 1.1.0 said:\n%s", err, out, want)
+	do, agent, limited := owner.client.Do, old.Token["agent"], old.Token["contact alone"]
+	old.answersAsBefore(t, do, agent)
+	if got := old.reach(t, do, limited); !slices.Equal(got, []string{"contact"}) {
+		t.Errorf("GRD-AC5 a token for one form reaches %q", got)
 	}
-	mia := browserAt(t, addr)
-	mia.post(t, "/admin/login", "/admin/forms", url.Values{"username": {"mia"}, "password": {"made up for mia"}})
-	created, err := p.run(nil, "token", "create", "mia", "after", "read,write,delete").Output()
+	messages := slices.Sorted(maps.Keys(messagesOf(t, do, agent, old.ID["contact"])))
+	if len(messages) < 2 {
+		t.Fatalf("GRD-AC5 the token that may do everything sees the messages %q", messages)
+	}
+	message := map[string]any{"submission_id": messages[0]}
+	refusesTool(t, do, limited, "mark_read", message)
+	refusesTool(t, do, limited, "delete_submission", message)
+	ask(t, do, agent, "mark_read", map[string]any{"submission_id": messages[0], "read": true})
+	ask(t, do, agent, "delete_submission", message)
+	if messagesOf(t, do, agent, old.ID["contact"])[messages[0]] {
+		t.Error("GRD-AC5 a token that may delete was told so, and the message is there")
+	}
+
+	id := value(t, openRead(t, p.data(oldData)), "SELECT id FROM api_tokens WHERE name = 'agent'")
+	page := owner.page(t, "/admin/tokens")
+	_, words := readHTML(page)
+	for _, want := range []string{"agent", "contact alone", "Contact 1.1.0"} {
+		if !strings.Contains(words, want) {
+			t.Errorf("GRD-R4 /admin/tokens does not show %q: %.1500s", want, words)
+		}
+	}
+	revoke := "/admin/tokens/" + id + "/delete"
+	if !strings.Contains(page, `action="`+revoke+`"`) {
+		t.Errorf("GRD-R4 /admin/tokens has no button for %s", revoke)
+	}
+	resp, err := owner.client.PostForm(oldAddress+revoke, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	old.answersAsBefore(t, mia.client.Do, tokenIn(t, string(created)))
-	p.stop()
-
-	inOneFile(t, openOld(t, p.data(oldData)))
-	now := allRows(t, p.data(oldData))
-	for table, rows := range was {
-		want := len(rows)
-		switch table {
-		case "sessions", "api_tokens": // mia's, just made
-			want++
-		}
-		if want != len(now[table]) {
-			t.Errorf("GRD-R3 %s has %d rows, want %d", table, len(now[table]), want)
-		}
+	resp.Body.Close()
+	if to := resp.Header.Get("Location"); resp.StatusCode != http.StatusSeeOther || to != "/admin/tokens" {
+		t.Errorf("GRD-R4 revoking is answered %s to %q", resp.Status, to)
 	}
-	for _, table := range []string{"users", "forms", "submissions", "filter_rules", "waitlists", "waitlist_entries"} {
-		if len(was[table]) < 2 && table != "waitlists" || len(was[table]) == 0 {
-			t.Errorf("the database of 1.1.0 has only %d rows in %s", len(was[table]), table)
-		}
+	if works(t, do, agent) {
+		t.Error("GRD-R4 a token of 1.1.0 works after it was revoked")
+	}
+	if !works(t, do, limited) {
+		t.Error("GRD-R4 the other token stopped working too")
 	}
 }

@@ -27,8 +27,9 @@ dev-rebuild:
 	docker compose -f docker-compose.yml -f docker-compose.dev.yml down
 	docker compose -f docker-compose.yml -f docker-compose.dev.yml up -d --build
 
+# CI runs this too. ./... leaves out testdata, so the script that makes the old data is named.
 lint:
-	go vet ./...
+	go vet ./... ./testdata/upgrade/...
 	go build -o /dev/null .
 
 fmt:
