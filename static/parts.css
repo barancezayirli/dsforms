@@ -125,7 +125,7 @@
 /* On the page itself, not on a sheet. */
 .field-choice-bar { background: var(--sheet); box-shadow: 0 0 0 1px var(--edge); }
 .field-choice-opt:has(input:focus-visible) { outline: 2px solid var(--blue); outline-offset: -2px; }
-.field-strength { display: flex; gap: 4px; }
+.field-strength { display: flex; gap: 4px; margin-top: 8px; }
 .field-strength span { height: 4px; flex: 1; border-radius: var(--radius-pill); background: var(--edge); }
 .field-strength span.on { background: var(--blue); }
 @media (max-width: 640px) {

@@ -47,7 +47,8 @@
 {{/* field: Name, Label, Value, Hint, Error; Type ("textarea" for a text area,
      "select" for a choice of Options, each with Value, Label and Picked),
      Placeholder, Required, Autofocus, Autocomplete. What is typed has its own
-     direction. */}}
+     direction. Strength, the least number of letters of a new password, draws
+     how strong it is under the field. */}}
 {{define "field"}}
 <div class="field">
   <label for="{{.Name}}">{{.Label}}</label>
@@ -61,14 +62,16 @@
   {{else}}
   <input id="{{.Name}}" name="{{.Name}}" type="{{or .Type "text"}}" value="{{.Value}}" dir="auto" {{if .Required}}required{{end}}
          {{if .Autofocus}}autofocus{{end}} {{with .Autocomplete}}autocomplete="{{.}}"{{end}} {{with .Placeholder}}placeholder="{{.}}"{{end}}
+         {{if .Strength}}data-strength="#{{.Name}}-strength" data-strength-min="{{.Strength}}"{{end}}
          {{if .Error}}aria-invalid="true" aria-describedby="{{.Name}}-error"{{end}}>
+  {{if .Strength}}<span class="field-strength" id="{{.Name}}-strength" aria-hidden="true"><span></span><span></span><span></span><span></span></span>{{end}}
   {{end}}
   {{with .Hint}}<span class="field-hint">{{.}}</span>{{end}}
   {{if .Error}}<span class="field-error" id="{{.Name}}-error"><svg class="i" aria-hidden="true"><use href="#ph-warning-circle"/></svg>{{.Error}}</span>{{end}}
 </div>
 {{end}}
 
-{{/* person: Name, Email, Unread; Href (the name leads there, into the side
+{{/* person: Name, Email, Unread, Tag (a word beside a name that stands alone); Href (the name leads there, into the side
      panel), Dot (the mark of a row, in place of the initial), Head ("h1" or
      "h2": the name heads what follows) and Large; Plain (the name without a
      mark or an initial). With Href: InPlace (app.js puts it beside the list,
@@ -80,7 +83,7 @@
     {{if .Href}}<a class="person-name truncate" {{if .InPlace}}data-held-link{{else}}data-drawer{{end}} href="{{.Href}}" {{if .Current}}aria-current="true"{{end}} {{if .Focus}}autofocus{{end}}>{{.Name}}</a>
     {{else if eq (print .Head) "h1"}}<h1 class="person-name">{{.Name}}</h1>
     {{else if eq (print .Head) "h2"}}<h2 class="person-name">{{.Name}}</h2>
-    {{else}}<span class="person-name">{{.Name}}</span>{{end}}
+    {{else}}<span class="person-name" dir="auto">{{.Name}}{{with .Tag}} <span class="tag tag-sm" dir="ltr">{{.}}</span>{{end}}</span>{{end}}
     {{with .Email}}<span class="person-email {{if $.Href}}truncate{{end}}">{{.}}</span>{{end}}
   </div>
 </div>

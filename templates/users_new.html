@@ -1,36 +1,18 @@
 {{template "base" .}}
 
 {{define "content"}}
-<div class="page-head">
-  <h4>Add user</h4>
-</div>
+{{with .Error}}{{template "notice" (dict "Kind" "error" "Text" .)}}{{end}}
 
-{{if .Error}}
-<div class="notice"><svg class="i"><use href="#ph-warning"/></svg><span>{{.Error}}</span></div>
-{{end}}
+{{template "page-head" (dict "Title" "Add a user" "Text" "They can do everything you can.")}}
 
-<form method="POST" action="/admin/users/new" style="max-width:420px">
+<form class="stack narrow" method="POST" action="/admin/users/new">
   <div class="card">
-    <label class="field">
-      <span>Username</span>
-      <input name="username" value="{{.FormUsername}}" required autofocus autocomplete="username">
-    </label>
-    <label class="field">
-      <span>Password</span>
-      <input type="password" name="password" required autocomplete="new-password"
-             data-strength="#new-user-strength" data-strength-min="{{minPassword}}">
-      <span class="field-strength" id="new-user-strength" aria-hidden="true">
-        <span></span><span></span><span></span><span></span>
-      </span>
-      <span class="field-hint">bcrypt cost 12 · minimum {{minPassword}} characters</span>
-    </label>
-    <label class="field" style="margin-bottom:0">
-      <span>Confirm password</span>
-      <input type="password" name="confirm_password" required autocomplete="new-password">
-    </label>
+    {{template "field" (dict "Name" "username" "Label" "User name" "Value" .FormUsername "Required" true "Autofocus" .NameFocus "Autocomplete" "username" "Error" (.At "username"))}}
+    {{template "field" (dict "Name" "password" "Label" "Password" "Type" "password" "Required" true "Autofocus" (.First "password") "Autocomplete" "new-password" "Strength" minPassword "Hint" (print "At least " minPassword " characters. They can change it later.") "Error" (.At "password"))}}
+    {{template "field" (dict "Name" "confirm_password" "Label" "The same password again" "Type" "password" "Required" true "Autofocus" (.First "confirm_password") "Autocomplete" "new-password" "Error" (.At "confirm_password"))}}
   </div>
-  <div style="display:flex;gap:8px;margin-top:12px">
-    <button class="btn btn-primary" type="submit">Add user</button>
+  <div class="cluster">
+    <button class="btn btn-primary" type="submit"><svg class="i" aria-hidden="true"><use href="#ph-plus"/></svg>Add user</button>
     <a class="btn btn-secondary" href="/admin/users">Cancel</a>
   </div>
 </form>

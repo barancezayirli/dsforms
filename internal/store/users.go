@@ -57,7 +57,7 @@ func (s *Store) GetUserByID(id string) (User, error) {
 // ListUsers returns all users.
 func (s *Store) ListUsers() ([]User, error) {
 	rows, err := s.conn().Query(
-		"SELECT id, username, password, is_default_password, created_at FROM users ORDER BY created_at",
+		"SELECT id, username, password, is_default_password, created_at FROM users ORDER BY created_at, id",
 	)
 	if err != nil {
 		return nil, fmt.Errorf("list users: %w", err)
