@@ -54,6 +54,7 @@
   // of the link that does it without.
   function makeButton(link) {
     if (!link) return;
+    var focused = document.activeElement === link;
     var button = document.createElement('button');
     button.type = 'button';
     $$('svg', link).forEach(function (icon) { button.appendChild(icon); });
@@ -61,6 +62,17 @@
       button.setAttribute(name, link.getAttribute(name));
     });
     link.parentNode.replaceChild(button, link);
+    if (focused) button.focus();
+  }
+
+  // A menu opened by its link before this script loaded is opened again the
+  // script's way, so that its button and Escape know of it. Moving to "#" lets
+  // go of the address's hold on the menu, which replaceState alone does not.
+  function adoptMenu() {
+    if (!isMobile() || location.hash !== '#menu') return;
+    location.replace('#');
+    history.replaceState(history.state, '', location.pathname + location.search);
+    setMenu(true);
   }
 
   // tellMenu says on the button whether the menu is open: on a phone, whether it
@@ -478,6 +490,7 @@
   });
 
   makeButton($('a[data-menu-toggle]'));
+  adoptMenu();
   tellMenu();
 
   /* — drop zone ——————————————————————————————————————————————————————————

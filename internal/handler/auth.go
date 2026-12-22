@@ -8,7 +8,7 @@ import (
 	"time"
 
 	"github.com/barancezayirli/formward/internal/auth"
-	"github.com/barancezayirli/formward/internal/oldname"
+	"github.com/barancezayirli/formward/internal/flash"
 	"github.com/barancezayirli/formward/internal/ratelimit"
 	"github.com/barancezayirli/formward/internal/store"
 	"github.com/barancezayirli/formward/internal/urlsafe"
@@ -143,13 +143,13 @@ func (h *AuthHandler) LoginSubmit(w http.ResponseWriter, r *http.Request) {
 // name, and ends the session in one of them, which nothing else would.
 func (h *AuthHandler) endFromBefore(w http.ResponseWriter, r *http.Request) error {
 	var err error
-	for _, name := range []string{oldname.SessionCookie, oldname.FlashCookie} {
+	for _, name := range []string{auth.OldCookieName, flash.OldCookieName} {
 		c, missing := r.Cookie(name)
 		if missing != nil {
 			continue
 		}
 		http.SetCookie(w, &http.Cookie{Name: name, Path: "/", MaxAge: -1})
-		if name == oldname.SessionCookie && c.Value != "" {
+		if name == auth.OldCookieName && c.Value != "" {
 			err = h.Store.DeleteSession(c.Value)
 		}
 	}

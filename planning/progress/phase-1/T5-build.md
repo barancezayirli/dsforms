@@ -19,3 +19,10 @@ Passes: `go test ./...`, `make e2e` (206). The gate: see the report.
 `auth.signin.*`, `shell.nav.*`, `error.pages.*`, `public.thanks-*`, `question-*`, `side-panel-*`, `unmoved-*`,
 each light and dark. `shell.nav.11` was made by renaming a table in a throwaway database, and
 `error.pages.3` by breaking a template in a throwaway build.
+
+## Fix rounds
+
+- The menu button is a link in base.html that static/app.js swaps for a button: two elements would be a hidden control.
+- The old cookie names are auth.OldCookieName and flash.OldCookieName; only tests import internal/oldname.
+- A menu opened by its link before app.js loaded is taken over by the script (adoptMenu).
+- go test ./... and make e2e (242) pass; question_test.go found no form of today that neither asks nor is listed.

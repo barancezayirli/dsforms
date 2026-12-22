@@ -11,13 +11,10 @@ const (
 // path is set.
 const DataFile = "/data/dsforms.db"
 
-// What a browser still holds from before the new name: two cookies, which nothing
-// reads any more, and the setting of a collapsed menu.
-const (
-	SessionCookie = "dsforms_session"
-	FlashCookie   = "dsforms_flash"
-	MenuSetting   = "dsforms.rail"
-)
+// MenuSetting is the setting of a collapsed menu as a browser holds it from
+// before the new name. The names of the two cookies of then are beside the new
+// ones, as auth.OldCookieName and flash.OldCookieName.
+const MenuSetting = "dsforms.rail"
 
 // List is every place that keeps the old name. A place that is not here, or
 // that says more than its entry does, fails the search.
