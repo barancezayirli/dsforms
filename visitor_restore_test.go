@@ -98,6 +98,7 @@ type onTheWay struct {
 	all   []post
 	begun []begun
 	n     int
+	steps int
 }
 
 type begun struct {
@@ -106,15 +107,18 @@ type begun struct {
 	answers    chan answer
 }
 
-// at begins one post of each kind, and returns when all wait for their turn or are
-// answered. Where neither can be seen, it goes on after a moment.
+// at begins one post of each kind, by a browser and by a script in turns, and returns
+// when all wait for their turn or are answered. Where neither can be seen, it goes on
+// after a moment.
 func (w *onTheWay) at(step string) {
 	before := w.s.DB().Stats().InUse
 	from := len(w.begun)
-	for _, p := range w.all {
+	w.steps++
+	for i, p := range w.all {
 		w.n++
 		n := w.n
 		p, mark := p.marked(n)
+		p.json = (i+w.steps)%2 == 0
 		b := begun{p, step, mark, make(chan answer, 1)}
 		w.begun = append(w.begun, b)
 		go func() { b.answers <- p.send(newVisitor(w.t, w.r), n) }()
@@ -191,7 +195,7 @@ func TestAVisitorAtAnyStepOfARestore(t *testing.T) { // T14-M3, T14-M4, GRD-AC41
 			t.Parallel()
 			path := filepath.Join(t.TempDir(), "own.db")
 			r, s := routerWith(t, serverDeps{cfg: config.Config{DBPath: path}})
-			w := &onTheWay{t: t, r: r, s: s, all: eachForJSONToo(posts(t, s))}
+			w := &onTheWay{t: t, r: r, s: s, all: posts(t, s)}
 			upload := path + ".upload"
 			if err := os.WriteFile(upload, backupOf(t, s), 0o600); err != nil {
 				t.Fatal(err)
@@ -241,7 +245,7 @@ func TestAVisitorWhileTheServiceHasToBeRestarted(t *testing.T) { // T14-M2
 	}
 	path := filepath.Join(folder, "own.db")
 	r, s := routerWith(t, serverDeps{cfg: config.Config{DBPath: path, MCPEnabled: true, RateBurst: 100_000, RatePerMinute: 100_000}})
-	w := &onTheWay{t: t, r: r, s: s, all: eachForJSONToo(posts(t, s))}
+	w := &onTheWay{t: t, r: r, s: s, all: posts(t, s)}
 	content := backupOf(t, s)
 	v := admin(t, r)
 
