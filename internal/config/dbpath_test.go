@@ -91,10 +91,14 @@ func (want outcome) check(t *testing.T, dir string) string {
 		t.Errorf("looking for the data file changed the folder.\nbefore:\n%s\nafter:\n%s", before, after)
 	}
 	if want.use != "" {
+		if link, lerr := os.Lstat(filepath.Join(dir, want.use)); lerr == nil && link.Mode()&os.ModeSymlink != 0 && got.Path == filepath.Join(dir, want.use) {
+			t.Errorf("GRD-R5 uses the link %s, want the file it leads to", got.Path)
+			return ""
+		}
 		if err != nil {
 			t.Errorf("refused: %v\nwant %s used", err, want.use)
-		} else if use := (DataFile{Path: filepath.Join(dir, want.use), New: notThere != nil}); got != use {
-			t.Errorf("uses %+v, want %+v", got, use)
+		} else if use := (DataFile{Path: filepath.Join(dir, want.use), New: notThere != nil}); got != use && !sameThroughALink(got, use) {
+			t.Errorf("uses %+v, want %+v, or what it leads to when it is a link", got, use)
 		}
 		return ""
 	}
@@ -117,6 +121,22 @@ func (want outcome) check(t *testing.T, dir string) string {
 		}
 	}
 	return err.Error()
+}
+
+// sameThroughALink: want is a link, and got is the file it leads to and no link
+// itself. A restore puts a file in the place of the one it is given, and the link
+// must stay one.
+func sameThroughALink(got, want DataFile) bool {
+	link, err := os.Lstat(want.Path)
+	if err != nil || link.Mode()&os.ModeSymlink == 0 || got.New {
+		return false
+	}
+	file, err := os.Lstat(got.Path)
+	if err != nil || !file.Mode().IsRegular() {
+		return false
+	}
+	target, err := os.Stat(want.Path)
+	return err == nil && os.SameFile(file, target)
 }
 
 // TestEveryMixOfDataFiles is GRD-R5 (design E1 to E4, E6): every mix of the four

@@ -589,6 +589,83 @@ func TestABackupOnAnotherFilesystem(t *testing.T) {
 	})
 }
 
+// TestABackupRemovesOldUnfinishedOnes is GRD-AC11: one that was killed half way
+// leaves a copy that is as large as a backup. The next one removes those older than
+// a day. A younger one can be another backup that is still being written, and
+// nothing else in the owner's folder is ours to remove.
+func TestABackupRemovesOldUnfinishedOnes(t *testing.T) {
+	newInstall(t)
+	const backup = "dsforms-backup-" // how the name of one starts
+	const old, young = 25 * time.Hour, 23 * time.Hour
+	files := []struct {
+		name string
+		age  time.Duration
+		goes bool
+	}{
+		{".unfinished-1-" + backup + "2026-12-19-030000.db", old, true},
+		{".unfinished-48213-" + backup + "2025-01-02-030000.db", 400 * 24 * time.Hour, true},
+		{".unfinished-2-" + backup + "2026-12-20-030000.db", young, false},
+		{".unfinished-3-" + backup + "2026-12-21-030000.db", 0, false},
+		{backup + "2025-01-02-030000.db", old, false},
+		{"formward-backup-2025-01-02-030000.db", old, false},
+		{"unfinished-1-" + backup + "2025-01-02-030000.db", old, false},
+		{"my.unfinished-1-" + backup + "2025-01-02-030000.db", old, false},
+		{".unfinished-1-" + backup + "2025-01-02-030000.db.gz", old, false},
+		{".unfinished-letter.txt", old, false},
+		{".unfinished-mine-" + backup + "2025-01-02-030000.db", old, false},
+		{"notes.txt", old, false},
+	}
+	for _, two := range []bool{false, true} {
+		t.Run(fmt.Sprintf("GRD-AC11 two filesystems %v", two), func(t *testing.T) {
+			folder := t.TempDir()
+			t.Setenv("BACKUP_LOCAL_DIR", folder)
+			ownTemp(t)
+			aged := func(name string, age time.Duration) {
+				t.Helper()
+				when := time.Now().Add(-age)
+				if err := os.Chtimes(filepath.Join(folder, name), when, when); err != nil {
+					t.Fatal(err)
+				}
+			}
+			var stay []string
+			for _, f := range files {
+				if err := os.WriteFile(filepath.Join(folder, f.name), []byte(f.name), 0o600); err != nil {
+					t.Fatal(err)
+				}
+				aged(f.name, f.age)
+				if !f.goes {
+					stay = append(stay, f.name)
+				}
+			}
+			// A folder with such a name is the owner's.
+			const theirs = ".unfinished-4-" + backup + "2025-01-02-030000.db"
+			if err := os.Mkdir(filepath.Join(folder, theirs), 0o700); err != nil {
+				t.Fatal(err)
+			}
+			aged(theirs, old)
+			stay = append(stay, theirs)
+			if two {
+				onAnotherFilesystem(t, func() {}, os.Rename)
+			}
+
+			said := works(t, "backup", "create")
+			made := regexp.MustCompile(`^Backup created: (\S+)\n$`).FindStringSubmatch(said)
+			if made == nil {
+				t.Fatalf("it says %q", said)
+			}
+			want := slices.Sorted(slices.Values(append(stay, filepath.Base(made[1]))))
+			if got := namesIn(t, folder); !slices.Equal(got, want) {
+				t.Errorf("the folder holds\n%q, want\n%q", got, want)
+			}
+			for _, name := range stay {
+				if content, err := os.ReadFile(filepath.Join(folder, name)); name != theirs && (err != nil || string(content) != name) {
+					t.Errorf("%s was changed: %v", name, err)
+				}
+			}
+		})
+	}
+}
+
 // TestACommandWithNoDataFileToOpen is GRD-R6 and GRD-AC10: the words of 1.3.0
 // when the file cannot be opened, and a refusal said the way every error is.
 func TestACommandWithNoDataFileToOpen(t *testing.T) {

@@ -10,9 +10,11 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"sync"
+	"syscall"
 	"testing"
 
 	"github.com/barancezayirli/formward/internal/astcheck"
@@ -28,25 +30,17 @@ import (
 func TestARestoreThroughEveryWayToNameTheDataFile(t *testing.T) {
 	t.Parallel()
 	built := forAnyFolder(t)
-	for _, tc := range []struct{ set, file, link string }{
+	for _, tc := range []struct{ set, file string }{
 		{set: "data//elsewhere.db/", file: "elsewhere.db"},
 		{set: "data/my shop #1 100%.db", file: "my shop #1 100%.db"},
 		{set: "data/elsewhere.db?cache=private", file: "elsewhere.db"},
 		{set: "file:data/my%20shop.db?_pragma=user_version(77)", file: "my shop.db"},
-		{file: oldData, link: "away.db"},
 	} {
-		t.Run("GRD-R5 "+tc.set+tc.link, func(t *testing.T) {
+		t.Run("GRD-R5 "+tc.set, func(t *testing.T) {
 			t.Parallel()
 			p := newProgram(t, built)
 			p.db = tc.set
-			if tc.link == "" {
-				dataFile(t, p.data(tc.file), "shop")
-			} else {
-				dataFile(t, filepath.Join(p.dir, tc.link), "shop")
-				if err := os.Symlink(filepath.Join("..", tc.link), p.data(tc.file)); err != nil {
-					t.Fatal(err)
-				}
-			}
+			dataFile(t, p.data(tc.file), "shop")
 			// A start removes what an unfinished restore left beside the file.
 			if err := os.WriteFile(p.data("formward-import-1.db"), []byte("unfinished"), 0o600); err != nil {
 				t.Fatal(err)
@@ -81,6 +75,104 @@ func TestARestoreThroughEveryWayToNameTheDataFile(t *testing.T) {
 	}
 }
 
+// onAnotherDisk is a folder on a filesystem that is not the one of the tests'
+// folders, or "" where this computer has none that a test may write on.
+func onAnotherDisk(t *testing.T) string {
+	t.Helper()
+	const memory = "/dev/shm" // on Linux
+	here, err := os.Stat(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	there, err := os.Stat(memory)
+	if err != nil || here.Sys().(*syscall.Stat_t).Dev == there.Sys().(*syscall.Stat_t).Dev {
+		return ""
+	}
+	dir, err := os.MkdirTemp(memory, "formward-test-")
+	if err != nil {
+		return ""
+	}
+	t.Cleanup(func() { os.RemoveAll(dir) })
+	return dir
+}
+
+// TestARestoreThroughALink is GRD-R5 and GRD-D4: the owner put the data file
+// somewhere else and a link in its place. A restore changes the file there, and the
+// link stays: a file in its place would be on the disk the owner moved it off, and
+// what they back up would keep the old data.
+func TestARestoreThroughALink(t *testing.T) {
+	t.Parallel()
+	built := forAnyFolder(t)
+	for _, tc := range []struct {
+		name, set string
+		disk      bool
+	}{
+		{"no path set", "", false},
+		{"the path is set to the link", "data/" + oldData, false},
+		{"an address of the link", "file:data/" + oldData, false},
+		{"to another disk", "", true},
+	} {
+		t.Run("GRD-R5 "+tc.name, func(t *testing.T) {
+			t.Parallel()
+			p := newProgram(t, built)
+			p.db = tc.set
+			away := filepath.Join(p.dir, "away")
+			if tc.disk {
+				if away = onAnotherDisk(t); away == "" {
+					t.Skip("this computer has no second filesystem for tests")
+				}
+			} else if err := os.Mkdir(away, 0o755); err != nil {
+				t.Fatal(err)
+			}
+			real := filepath.Join(away, "real.db")
+			dataFile(t, real, "shop")
+			if err := os.Symlink(real, p.data(oldData)); err != nil {
+				t.Fatal(err)
+			}
+			// An unfinished restore leaves its upload beside the file it is for.
+			if err := os.WriteFile(filepath.Join(away, "formward-import-1.db"), []byte("unfinished"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			unchanged := func(when string) {
+				t.Helper()
+				if to, err := os.Readlink(p.data(oldData)); err != nil || to != real {
+					t.Errorf("%s the link leads to %q, %v; want %s", when, to, err, real)
+				}
+				p.holds(t, oldData)
+				entries, err := os.ReadDir(away)
+				if err != nil {
+					t.Fatal(err)
+				}
+				for _, e := range entries {
+					if name := strings.TrimSuffix(strings.TrimSuffix(e.Name(), "-wal"), "-shm"); name != "real.db" {
+						t.Errorf("%s %s is beside the real file", when, e.Name())
+					}
+				}
+			}
+
+			site := p.start(t)
+			unchanged("after the start")
+			owner := signIn(t, site, "shop", passphrase)
+			if !strings.Contains(owner.page(t, "/admin/backups"), "real.db") {
+				t.Error("GRD-D4 the Backups page does not name the file really in use")
+			}
+			write(t, site, "shop", "before the backup")
+			p.command(t, "backup", "create")
+			write(t, site, "shop", "after the backup")
+			owner.restore(t, p.theBackup(t))
+			signIn(t, site, "shop", passphrase).shows(t, "shop", "from shop")
+			unchanged("after the restore")
+			p.stop()
+
+			signIn(t, p.start(t), "shop", passphrase).shows(t, "shop", "from shop")
+			if got := messagesIn(t, real); !slices.Equal(got, []string{"before the backup", "from shop"}) {
+				t.Errorf("after the restore and a restart the real file holds %q", got)
+			}
+			unchanged("after a restart")
+		})
+	}
+}
+
 // TestAStartWarnsOfAParkedCopy is GRD-AC10 (design E2): the file is used, and the
 // copy an interrupted restore left beside it, which can hold more, is named once.
 func TestAStartWarnsOfAParkedCopy(t *testing.T) {
@@ -88,12 +180,16 @@ func TestAStartWarnsOfAParkedCopy(t *testing.T) {
 	built := forAnyFolder(t)
 	for _, tc := range []struct {
 		name, set   string
-		files, says []string
+		files, says []string // a log is of the file it is named after, and not read
 	}{
 		{"the old name", "", []string{oldData, oldParked}, []string{"data/" + oldParked}},
 		{"the new name", "", []string{newData, newParked}, []string{"data/" + newParked}},
 		{"a path that is set", "data/elsewhere.db", []string{"elsewhere.db", "elsewhere.db.rollback"}, []string{"data/elsewhere.db.rollback"}},
 		{"an address", "file:data/elsewhere.db", []string{"elsewhere.db", "elsewhere.db.rollback"}, []string{"data/elsewhere.db.rollback"}},
+		{"its log alone", "", []string{oldData, oldParked + "-wal"}, []string{"data/" + oldParked + "-wal"}},
+		{"with its log", "", []string{oldData, oldParked, oldParked + "-wal"}, []string{"data/" + oldParked, "data/" + oldParked + "-wal"}},
+		{"beside a link", "", []string{oldData, oldParked}, []string{"data/" + oldParked}},
+		{"beside what a link leads to", "", []string{oldData, "../real.db.rollback"}, []string{"real.db.rollback"}},
 		{"no parked copy", "", []string{oldData}, nil},
 	} {
 		t.Run("GRD-AC10 "+tc.name, func(t *testing.T) {
@@ -101,7 +197,19 @@ func TestAStartWarnsOfAParkedCopy(t *testing.T) {
 			p := newProgram(t, built)
 			p.db = tc.set
 			for _, name := range tc.files {
-				dataFile(t, p.data(name), "shop")
+				switch {
+				case strings.HasSuffix(name, "-wal"):
+					if err := os.WriteFile(p.data(name), []byte("a log"), 0o600); err != nil {
+						t.Fatal(err)
+					}
+				case name == oldData && strings.Contains(tc.name, "a link"):
+					dataFile(t, filepath.Join(p.dir, "real.db"), "shop")
+					if err := os.Symlink(filepath.Join("..", "real.db"), p.data(name)); err != nil {
+						t.Fatal(err)
+					}
+				default:
+					dataFile(t, p.data(name), "shop")
+				}
 			}
 			p.start(t)
 			var warnings []string
@@ -110,15 +218,23 @@ func TestAStartWarnsOfAParkedCopy(t *testing.T) {
 					warnings = append(warnings, line)
 				}
 			}
-			if len(warnings) != len(tc.says) {
-				t.Fatalf("the log has the warnings %q, want %d", warnings, len(tc.says))
+			// Two that belong together can be in one warning.
+			if len(warnings) > len(tc.says) || len(tc.says) > 0 && len(warnings) == 0 {
+				t.Fatalf("the log has the warnings %q, want %q named, each once", warnings, tc.says)
 			}
-			for i, want := range tc.says {
-				if !strings.Contains(warnings[i], want) || !strings.Contains(warnings[i], "earlier data") || !strings.Contains(warnings[i], "delet") {
-					t.Errorf("the log says %q, want %s named, that it may hold earlier data, and to check before deleting it", warnings[i], want)
+			for _, want := range tc.says {
+				named := regexp.MustCompile(regexp.QuoteMeta(want) + `(?:[^\w.-]|$)`)
+				if !slices.ContainsFunc(warnings, func(line string) bool {
+					return named.MatchString(line) && strings.Contains(line, "earlier data") && strings.Contains(line, "delet")
+				}) {
+					t.Errorf("the log says %q, want %s named, that it may hold earlier data, and to check before deleting it", warnings, want)
 				}
 			}
-			p.holds(t, tc.files...)
+			stay := slices.DeleteFunc(slices.Clone(tc.files), func(name string) bool {
+				file, isLog := strings.CutSuffix(name, "-wal")
+				return strings.HasPrefix(name, "../") || isLog && slices.Contains(tc.files, file) // holds takes it with its file
+			})
+			p.holds(t, stay...)
 		})
 	}
 }
@@ -126,10 +242,11 @@ func TestAStartWarnsOfAParkedCopy(t *testing.T) {
 // TestRestoresBesideCommands is GRD-AC10 and GRD-AC12: an owner restores backups
 // while scripts run commands. After each restore that worked, everything that was
 // in the backup is there. The moments that matter are made certain in
-// internal/store, internal/config and internal/cli; this looks for others.
+// internal/store, internal/config, internal/cli and internal/backup; this looks for
+// others. It is not parallel: everything in it waits for the disk, about a second a
+// round on a slow one, and so would the tests beside it.
 func TestRestoresBesideCommands(t *testing.T) {
-	t.Parallel()
-	const rounds = 100
+	const rounds = 10
 	p := newProgram(t, forAnyFolder(t))
 	dataFile(t, p.data(oldData), "shop")
 	backup := filepath.Join(p.dir, "backup.db")

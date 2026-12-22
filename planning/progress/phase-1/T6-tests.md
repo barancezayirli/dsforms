@@ -26,7 +26,7 @@ Tried on a throwaway fix: all green on macOS and Linux, `T6-docker.sh` too, and 
 | 5, 6, 7, 9 | `internal/config/dbpath_ways_test.go`, `dbpath_test.go`; the program in `datafile_restore_test.go` |
 | 8 | `TestAStartWarnsOfAParkedCopy` |
 
-- **Stubs:** `store.Open` panics; `config.DataFile.New` is never set. **Ways in, keep the names:** `rename` and `resolve` in `internal/cli`, `lstat` in `internal/config` (every look at a name in the folder goes through it).
+- **Ways in, keep the names:** `rename` and `resolve` in `internal/cli`, `lstat` in `internal/config` (every look at a name in the folder goes through it), `rename` and `remove` in `internal/backup` (every file a restore moves or removes).
 - `Load` still panics and `Load().DBPath` is the file's name, also when the setting is an address: the sweep, the restore and the Backups page work on it. What `store.Open` gets is `DataFile.Path`.
 - `mode=rw` is not enough. SQLite opens the file, and opens its log by name when it first reads. With a restore between the two, the first write destroys the restored file. Comparing the file at the path before opening and after the first read (`os.SameFile`) is enough for the test.
 - One look is not enough: with the file aside at the first and the parked copy gone at the second, a restore looks like a new install. Look again before saying so.
@@ -34,6 +34,22 @@ Tried on a throwaway fix: all green on macOS and Linux, `T6-docker.sh` too, and 
 - "Found both" counts a change in a file's log as the file's last change.
 - `RATE_BURST` and `RATE_PER_MINUTE` below 1 are refused by name, before a data file is made.
 - A failed write keeps no snapshot any more, so "Temp file preserved at" goes.
+
+## For the second fix round (what a restore leaves, links, old copies)
+
+| What | Red now |
+|---|---|
+| an undone restore | `undo_test.go`: a write before it is kept, and a command that had the file open goes on. Green today: a restore that works; `TestACommandThatClosesDuringTheSwap…`, which is what `holdOpen` is for |
+| killed after any step | `killed_test.go`, `killed_outcome_test.go` in `internal/backup`: the folder after each file moved or removed, for the three ways a restore ends |
+| parked logs | `TestAParkedLog` (config), `TestAStartWarnsOfAParkedCopy`, `TestALeftoverStopsTheNextRestore` |
+| a link | `TestARestoreThroughALink`, `TestALinkInTheDataFilesPlace`, `TestSomethingElseInTheDataFilesPlace` |
+| `internal/sqlfile` | the last `mode=` counts, not the first; one `%` that escapes nothing leaves the others alone; a link to `..` from inside |
+| old unfinished copies | `TestABackupRemovesOldUnfinishedOnes` |
+
+- **Undoing over a file that was put in place:** remove it and its log before the old log comes back. Between the two, the restored file would be read with the old one's log.
+- **A link:** `DataFile.Path` is the file it leads to, so the restore, the sweep and the Backups page work there. What lies beside the link is still looked at and warned of. An unfinished upload 1.3.0 left beside a link is no longer swept.
+- `ParkedCopies` names the logs too. An empty parked log, or a parked `-shm`, does not count in the lookup. A next restore stops while either is left.
+- The program's test for another disk runs on Linux (`/dev/shm`) and is skipped elsewhere.
 
 ## Decisions, all settled by the lead
 

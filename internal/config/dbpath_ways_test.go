@@ -403,3 +403,69 @@ func TestARestoreWhileItLooks(t *testing.T) {
 		})
 	}
 }
+
+// TestAParkedLog is GRD-AC10: a restore sets the log aside with its file, and it can
+// hold messages that are nowhere else. So it is never passed over, whatever else is
+// there, and both are named where both go back.
+func TestAParkedLog(t *testing.T) {
+	const log = ".rollback-wal"
+	for _, chosen := range []struct {
+		how, file string
+		set       bool
+	}{
+		{"the old name, no path set", oldFile, false},
+		{"the new name, no path set", newFile, false},
+		{"a path that is set", thirdFile, true},
+	} {
+		file := chosen.file
+		other := map[string]string{oldFile: newFile, newFile: oldFile, thirdFile: oldFile}[file]
+		for _, tc := range []struct {
+			name  string
+			files []string // with something in them
+			empty []string // with nothing in them
+			want  outcome
+			both  bool
+		}{
+			{"with its file", []string{file + ".rollback", file + log}, nil, refuse(file+".rollback", file+log), true},
+			{"with its file and an empty one in the data file's place", []string{file + ".rollback", file + log}, []string{file}, refuse(file+".rollback", file+log), true},
+			{"with its file and shared memory", []string{file + ".rollback", file + log, file + ".rollback-shm"}, nil, refuse(file+".rollback", file+log), true},
+			{"an empty one with its file", []string{file + ".rollback"}, []string{file + log}, refuse(file + ".rollback"), false},
+			{"alone", []string{file + log}, nil, refuse(file + log), false},
+			{"alone, and an empty file in the data file's place", []string{file + log}, []string{file}, refuse(file + log), false},
+			{"alone beside a file of another name", []string{file + log, other}, nil, refuse(file + log), false},
+			{"an empty one alone", nil, []string{file + log}, use(file), false},
+			{"shared memory alone", []string{file + ".rollback-shm"}, nil, use(file), false},
+			{"beside the data file", []string{file, file + log}, nil, use(file), false},
+			{"beside the data file, with its file", []string{file, file + ".rollback", file + log}, nil, use(file), false},
+		} {
+			if file == oldFile && tc.want.use != "" && !slices.Contains(tc.files, file) {
+				tc.want = use(newFile) // nothing of an old install is there
+			}
+			t.Run("GRD-AC10 "+tc.name+": "+chosen.how, func(t *testing.T) {
+				dir := dataFolder(t, tc.files...)
+				for _, name := range tc.empty {
+					put(t, dir, name, "")
+				}
+				t.Setenv("DB_PATH", "")
+				if chosen.set {
+					t.Setenv("DB_PATH", filepath.Join(dir, file))
+				}
+				if said := tc.want.check(t, dir); tc.both && !strings.Contains(said, "both") {
+					t.Errorf("it does not say that both go back: %q", said)
+				}
+			})
+		}
+	}
+	t.Run("GRD-AC10 beside what a link leads to", func(t *testing.T) {
+		dir := dataFolder(t)
+		if err := os.Mkdir(filepath.Join(dir, "away"), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		put(t, dir, "away/real.db"+log, "messages that are nowhere else")
+		if err := os.Symlink("away/real.db", filepath.Join(dir, oldFile)); err != nil {
+			t.Fatal(err)
+		}
+		t.Setenv("DB_PATH", "")
+		refuse("away/real.db"+log).check(t, dir)
+	})
+}

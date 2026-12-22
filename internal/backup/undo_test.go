@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"context"
 	"database/sql"
+	"database/sql/driver"
 	"errors"
 	"fmt"
 	"io"
@@ -12,7 +13,9 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"syscall"
 	"testing"
+	"time"
 
 	"github.com/barancezayirli/formward/internal/store"
 )
@@ -21,25 +24,63 @@ import (
 // saved until then must be there. These tests put a write, or a reader, at one
 // certain step of a restore and let it fail at a later one.
 
-// steppedStore calls out at the two places a restore uses the store: every time it
-// asks for the connections, and every time it opens a file.
+// steppedStore calls out at the places a restore uses the store: every time it
+// asks for the connections, when it has closed them, and every time it opens a
+// file.
 type steppedStore struct {
 	*store.Store
+	path        string // of the data file
+	wrapped     *sql.DB
 	asks, opens int
 	onAsk       func(n int)
+	onClosed    func()            // the server has let go of the file, nothing has moved
 	onOpen      func(n int) error // an error is the answer, and nothing is opened
 }
 
 func (s *steppedStore) DB() *sql.DB {
 	s.asks++
-	s.onAsk(s.asks)
-	return s.Store.DB()
+	if s.onAsk != nil {
+		s.onAsk(s.asks)
+	}
+	if s.onClosed == nil {
+		return s.Store.DB()
+	}
+	if s.wrapped == nil { // one, or a first one would stay open
+		s.wrapped = sql.OpenDB(closing{s})
+	}
+	return s.wrapped
+}
+
+// closing is a second way into the same file. Closing it closes the store's own
+// connections too, and then calls out: database/sql closes a connector last.
+type closing struct{ s *steppedStore }
+
+func (c closing) Connect(context.Context) (driver.Conn, error) {
+	return c.Driver().Open("file:" + c.s.path + "?_pragma=busy_timeout(5000)")
+}
+
+func (c closing) Driver() driver.Driver {
+	db, err := sql.Open("sqlite", "")
+	if err != nil {
+		panic(err)
+	}
+	return db.Driver()
+}
+
+func (c closing) Close() error {
+	if err := c.s.Store.DB().Close(); err != nil {
+		return err
+	}
+	c.s.onClosed()
+	return nil
 }
 
 func (s *steppedStore) Reopen(path string) error {
 	s.opens++
-	if err := s.onOpen(s.opens); err != nil {
-		return err
+	if s.onOpen != nil {
+		if err := s.onOpen(s.opens); err != nil {
+			return err
+		}
 	}
 	return s.Store.Reopen(path)
 }
@@ -68,6 +109,15 @@ func beACommand(path string, in io.Reader) error {
 					err = conn.QueryRowContext(context.Background(), "SELECT count(*) FROM forms").Scan(&n)
 				}
 			}
+		case "fill": // the log, so that it takes a while to write it into the file
+			s.DB().SetMaxOpenConns(1)
+			for _, do := range []string{"PRAGMA wal_autocheckpoint = 0", "CREATE TABLE filler (b)", "INSERT INTO filler VALUES (randomblob(60000000))"} {
+				if _, err = s.DB().Exec(do); err != nil {
+					break
+				}
+			}
+		case "close":
+			err = s.Close()
 		default:
 			err = fmt.Errorf("not a word of this command: %q", verb)
 		}
@@ -82,8 +132,9 @@ func beACommand(path string, in io.Reader) error {
 
 // command is that process, seen from the test.
 type command struct {
-	in  io.Writer
-	out *bufio.Reader
+	in      io.Writer
+	out     *bufio.Reader
+	process *os.Process
 }
 
 func startCommand(t *testing.T, path string) *command {
@@ -102,12 +153,13 @@ func startCommand(t *testing.T, path string) *command {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() {
+		_ = cmd.Process.Signal(syscall.SIGCONT) // it can be held still
 		in.Close()
 		if err := cmd.Wait(); err != nil {
 			t.Errorf("the command: %v", err)
 		}
 	})
-	c := &command{in: in, out: bufio.NewReader(out)}
+	c := &command{in: in, out: bufio.NewReader(out), process: cmd.Process}
 	if said := c.answer(t); said != "open" {
 		t.Fatalf("the command says %q", said)
 	}
@@ -179,6 +231,7 @@ func TestAWriteBeforeAnUndoneRestoreIsKept(t *testing.T) {
 		for _, tc := range []struct {
 			who           string
 			server, other bool // who writes after the log was first written into the file
+			closed        bool // the command writes when the server has closed its connections
 			late          bool // the command writes while the restored file is opened
 			reader        bool // somebody reads meanwhile, so the log cannot be written into the file
 		}{
@@ -187,6 +240,7 @@ func TestAWriteBeforeAnUndoneRestoreIsKept(t *testing.T) {
 			{who: "both write", server: true, other: true},
 			{who: "the server writes and somebody reads", server: true, reader: true},
 			{who: "a command writes and somebody reads", other: true, reader: true},
+			{who: "a command writes when the server has let go", closed: true},
 			{who: "a command writes at the last step", late: true},
 		} {
 			if tc.late && step != "the restored file cannot be opened" {
@@ -202,7 +256,10 @@ func TestAWriteBeforeAnUndoneRestoreIsKept(t *testing.T) {
 						saved = append(saved, id)
 					}
 				}
-				s := &steppedStore{Store: live}
+				s := &steppedStore{Store: live, path: dbPath}
+				if tc.closed {
+					s.onClosed = func() { byCommand("closed") }
+				}
 				s.onAsk = func(n int) {
 					if n == 1 { // the log is written into the file next
 						if step == "the upload cannot be moved into place" {
@@ -251,7 +308,7 @@ func TestACommandGoesOnAfterAnUndoneRestore(t *testing.T) {
 	t.Parallel()
 	live, dbPath, upload := restoreFixture(t)
 	beside := startCommand(t, dbPath)
-	s := &steppedStore{Store: live, onAsk: func(int) {}, onOpen: func(n int) error {
+	s := &steppedStore{Store: live, onOpen: func(n int) error {
 		if n == 1 {
 			return errors.New("the restored file cannot be opened")
 		}
@@ -313,4 +370,105 @@ func TestARestoreThatWorksHoldsOnlyTheBackup(t *testing.T) {
 			holds(t, live, dbPath, saved)
 		})
 	}
+}
+
+// writingTheLog is true while another process is the last one with a data file
+// open and writes its log into the file, which SQLite does with a lock on all of
+// it. file stays open: closing it would drop every lock this process has on it.
+func writingTheLog(t *testing.T, file *os.File) bool {
+	t.Helper()
+	const sharedFirst, sharedSize = 0x40000000 + 2, 510 // SQLite's locking bytes
+	lock := syscall.Flock_t{Type: syscall.F_RDLCK, Whence: io.SeekStart, Start: sharedFirst, Len: sharedSize}
+	if err := syscall.FcntlFlock(file.Fd(), syscall.F_GETLK, &lock); err != nil {
+		t.Fatal(err)
+	}
+	return lock.Type == syscall.F_WRLCK
+}
+
+// TestACommandThatClosesDuringTheSwapLeavesTheRestoredLog is GRD-AC10, and what
+// Import holds the old file open for. The last one to close a data file removes its
+// log, by name. A command that began to close before the swap and goes on after it
+// would remove the restored file's, with everything the server answered as saved
+// since.
+//
+// The command is held still at that moment: it is the last one, and it is writing
+// the log into the file. When Import keeps it from being the last one, there is no
+// such moment, and it closes at once.
+func TestACommandThatClosesDuringTheSwapLeavesTheRestoredLog(t *testing.T) {
+	t.Parallel()
+	live, dbPath, upload := restoreFixture(t)
+	beside := startCommand(t, dbPath)
+	file, err := os.Open(dbPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { file.Close() })
+
+	closed := make(chan string, 1)
+	held := false
+	s := &steppedStore{Store: live, path: dbPath}
+	s.onClosed = func() {
+		if !beside.does(t, "fill") {
+			t.Fatal("the command could not write")
+		}
+		if _, err := fmt.Fprintln(beside.in, "close"); err != nil {
+			t.Fatal(err)
+		}
+		go func() {
+			line, _ := beside.out.ReadString('\n')
+			closed <- strings.TrimSpace(line)
+		}()
+		const limit = 30 * time.Second
+		for deadline := time.Now().Add(limit); !writingTheLog(t, file); {
+			select {
+			case said := <-closed:
+				closed <- said
+				return
+			default:
+			}
+			if time.Now().After(deadline) {
+				t.Fatalf("waited %s for the command to close", limit)
+			}
+		}
+		if err := beside.process.Signal(syscall.SIGSTOP); err != nil {
+			t.Fatal(err)
+		}
+		held = true
+	}
+
+	if err := Import(s, upload, dbPath); err != nil {
+		t.Fatal(err)
+	}
+	if err := live.CreateForm(store.Form{ID: "after", Name: "after"}); err != nil {
+		t.Fatal(err)
+	}
+	if held {
+		if err := beside.process.Signal(syscall.SIGCONT); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if said := <-closed; said != "done" {
+		t.Errorf("the command says %q", said)
+	}
+
+	// What a restart finds after the server is stopped at once.
+	stopped := filepath.Join(t.TempDir(), "stopped.db")
+	for _, part := range []string{"", "-wal"} {
+		content, err := os.ReadFile(dbPath + part)
+		if err != nil {
+			t.Fatalf("GRD-AC10 the restored file has lost its log: %v", err)
+		}
+		if err := os.WriteFile(stopped+part, content, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	again, err := store.Open(stopped)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer again.Close()
+	if got := formNames(t, again); !slices.Contains(got, "after") || !slices.Contains(got, "Restored") {
+		t.Errorf("GRD-AC10 it holds %q, want what was restored and what came after", got)
+	}
+	holds(t, live, dbPath, []string{"f2", "after"})
 }

@@ -429,6 +429,11 @@ type Store interface {
 // the first is mid-swap should wait, not race.
 var importMu sync.Mutex
 
+// rename and remove are variables only for the tests, which look at the folder as
+// it is after each of them: that is what a restore leaves that is killed there.
+// Every file a restore moves or removes goes through them.
+var rename, remove = os.Rename, os.Remove
+
 // Import replaces the live database with an uploaded one, and guarantees that a
 // failure leaves a working database behind.
 //
@@ -562,7 +567,7 @@ func Import(s Store, uploadedPath, dbPath string) error {
 			// function: between it and a rename that then failed, there was no
 			// database at dbPath at all and the operator's only copy was a file
 			// nothing mentions.
-			if err := os.Rename(parkPath, dbPath); err != nil {
+			if err := rename(parkPath, dbPath); err != nil {
 				return fmt.Errorf("%w: restore failed (%w) and the previous database "+
 					"could not be moved back: it is still at %s. Do not restart until "+
 					"it has been moved back to %s; an empty "+
@@ -592,7 +597,7 @@ func Import(s Store, uploadedPath, dbPath string) error {
 	// Park the previous database rather than letting the next rename destroy it.
 	// Before its log goes: a command that opens the file from here on finds none,
 	// and one that opened it earlier has the log that is about to be removed.
-	if err := os.Rename(dbPath, dbPath+rollbackSuffix); err != nil {
+	if err := rename(dbPath, dbPath+rollbackSuffix); err != nil {
 		return rollBack(fmt.Errorf("cannot set the current database aside: %w", err), nothingMoved)
 	}
 
@@ -600,18 +605,18 @@ func Import(s Store, uploadedPath, dbPath string) error {
 	// or SQLite replays its frames over the new file; SHM is reconstructable.
 	walPath := dbPath + "-wal"
 	if _, statErr := os.Stat(walPath); statErr == nil {
-		if err := os.Remove(walPath); err != nil {
+		if err := remove(walPath); err != nil {
 			return rollBack(fmt.Errorf("cannot remove the old WAL file, which would be "+
 				"replayed over the restored database: %w", err), originalParked)
 		}
 	}
-	if err := os.Remove(dbPath + "-shm"); err != nil && !os.IsNotExist(err) {
+	if err := remove(dbPath + "-shm"); err != nil && !os.IsNotExist(err) {
 		log.Printf("import: warning: could not remove SHM file: %v", err)
 	}
 
 	// The swap. Same filesystem by construction — the handler writes the upload
 	// beside the database precisely so this cannot fail with EXDEV.
-	if err := os.Rename(uploadedPath, dbPath); err != nil {
+	if err := rename(uploadedPath, dbPath); err != nil {
 		return rollBack(fmt.Errorf("cannot move the uploaded database into place: %w", err), originalParked)
 	}
 
@@ -622,7 +627,7 @@ func Import(s Store, uploadedPath, dbPath string) error {
 	// Only now is the previous database genuinely disposable. Left behind it is a
 	// full second copy of the database sitting next to the live one, doubling
 	// disk use on every restore.
-	if err := os.Remove(dbPath + rollbackSuffix); err != nil && !os.IsNotExist(err) {
+	if err := remove(dbPath + rollbackSuffix); err != nil && !os.IsNotExist(err) {
 		log.Printf("import: warning: could not remove %s: %v", dbPath+rollbackSuffix, err)
 	}
 	return nil
