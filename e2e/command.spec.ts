@@ -1,8 +1,11 @@
 import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { alive, checkout, expect, makeE2e, otherCopy, root, run, test, until, type Seen } from './support/harness.ts';
+import { alive, checkout, expect, installed, makeE2e, otherCopy, root, run, test, until, type Seen } from './support/harness.ts';
 
 // `make e2e` itself, in a copy of this checkout, over one small probe instead of the specs.
+
+// One after another: each has the computer's cores for its own builds, and what one built the next finds.
+test.describe.configure({ mode: 'default' });
 
 // Each of these installs, builds and starts a program. The commands inside have their own, shorter deadline.
 test.beforeEach(() => test.setTimeout(400_000));
@@ -26,7 +29,7 @@ test('T2-AC1: on a clean checkout one command builds, starts, tests, stops and r
 });
 
 test('T2-AC1: beside another copy, in a shell set up for real data and real mail, it touches none of them', async ({ scratch }) => {
-  const dir = checkout(join(scratch, 'checkout'));
+  const dir = installed(join(scratch, 'checkout'));
   const data = join(scratch, 'real.db');
   writeFileSync(data, 'the real data');
   const other = await otherCopy();
@@ -63,7 +66,7 @@ test('T2-AC1: beside another copy, in a shell set up for real data and real mail
 });
 
 test('T2-AC1: when a browser test fails the command fails, and its program is stopped all the same', async ({ scratch }) => {
-  checkout(scratch);
+  installed(scratch);
   const e2e = makeE2e(scratch, 'fails');
   const { code, output } = await e2e.ended;
   expect(output).toContain('what it should say');
@@ -72,7 +75,7 @@ test('T2-AC1: when a browser test fails the command fails, and its program is st
 });
 
 test('T2-AC1: when the build fails the command says why, and tests no older build', async ({ scratch }) => {
-  checkout(scratch);
+  installed(scratch);
   const good = makeE2e(scratch, 'passes');
   expect((await good.ended).output).toContain('1 passed');
 
@@ -89,7 +92,7 @@ test('T2-AC1: when the build fails the command says why, and tests no older buil
 });
 
 test("T2-AC1: when the program refuses to start the command fails with the program's words, and no test runs", async ({ scratch }) => {
-  checkout(scratch);
+  installed(scratch);
   writeFileSync(join(scratch, 'broken.go'), 'package main\n\nfunc init() { panic("no room at the inn") }\n');
   const e2e = makeE2e(scratch, 'passes');
   const { code, output } = await e2e.ended;
@@ -100,7 +103,7 @@ test("T2-AC1: when the program refuses to start the command fails with the progr
 
 test('T2-AC1: two checkouts run it at the same time, each on its own program and data', async ({ scratch }) => {
   const [a, b] = ['a', 'b'].map((name) => {
-    const dir = checkout(join(scratch, name));
+    const dir = installed(join(scratch, name));
     const page = join(dir, 'templates/login.html');
     writeFileSync(page, readFileSync(page, 'utf8').replace('{{template "bare-end"}}', `<p>build ${name}</p>{{template "bare-end"}}`));
     return dir;
@@ -123,7 +126,7 @@ test('T2-AC1: two checkouts run it at the same time, each on its own program and
 });
 
 test('T2-AC1: stopped with Ctrl-C it fails, and leaves no program and no folder behind', async ({ scratch }) => {
-  checkout(scratch);
+  installed(scratch);
   const e2e = makeE2e(scratch, 'hangs');
   // The command can end first when it is broken; then there is nothing to interrupt.
   await Promise.race([until('the probe to run', e2e.record, 170_000), e2e.ended]);
@@ -134,7 +137,7 @@ test('T2-AC1: stopped with Ctrl-C it fails, and leaves no program and no folder 
 });
 
 test('T2-AC1: a spec that asks to run alone fails the command, on any computer', async ({ scratch }) => {
-  checkout(scratch);
+  installed(scratch);
   // Written here, so that no file of the project ever holds one.
   writeFileSync(
     join(scratch, 'e2e/support/probes/alone.probe.ts'),
@@ -158,7 +161,7 @@ test('T2-AC1: every make target is phony, so a file or folder with its name neve
 test.describe('T2-AC1: the short run', () => {
   /** The specs `make e2e-changed` would run after `change`. */
   async function specsAfter(dir: string, change: string[], base = 'HEAD') {
-    checkout(dir);
+    installed(dir);
     const git = async (...args: string[]) => {
       const { code, output } = await run('git', args, { cwd: dir }).ended;
       expect(code, output).toBe(0);

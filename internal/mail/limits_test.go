@@ -67,7 +67,7 @@ func TestAServerThatStopsBeforeItHasTheEmailIsAFailedTry(t *testing.T) {
 				}
 				text := "Hello"
 				if step == "TEXT" {
-					text = strings.Repeat("ü", 3<<20) // more than fits on the way to a server that reads nothing
+					text = strings.Repeat("a", 6<<20) // 13 MB of email: more than fits on the way to a server that reads nothing
 				}
 				err := ends(t, postbox.Start(t, box), mail.Limits{Step: 100 * time.Millisecond, Confirm: never}, text)
 				if err == nil || strings.Contains(err.Error(), maybeArrived) {

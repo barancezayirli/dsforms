@@ -28,10 +28,7 @@ func mailRouter(t *testing.T, as ...*postbox.Box) (*chi.Mux, *store.Store, *post
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { s.Close() })
-	templates, err := parseTemplates()
-	if err != nil {
-		t.Fatal(err)
-	}
+	templates := shippedTemplates(t)
 	box := postbox.Open(t, as...)
 	m := &mail.Mailer{Host: box.Host, Port: box.Port, From: "Boxworks <hello@boxworks.example>", BaseURL: site}
 	worker := &broadcaster.Worker{Store: s, Mailer: m, BatchSize: 10, MaxAttempts: 3}

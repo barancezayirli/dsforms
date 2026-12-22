@@ -27,9 +27,10 @@ func press(t *testing.T, v *visitor, a answer, part *regexp.Regexp, name string,
 	if !ok {
 		t.Fatalf("%s has no part %v", a.path, part)
 	}
-	at := slices.Index(buttonsOf(within), name)
-	if at < 0 || slices.Index(buttonsOf(within)[at+1:], name) >= 0 {
-		t.Fatalf("%s: want one button %q, of %q", a.path, name, buttonsOf(within))
+	names := buttonsOf(within)
+	at := slices.Index(names, name)
+	if at < 0 || slices.Index(names[at+1:], name) >= 0 {
+		t.Fatalf("%s: want one button %q, of %q", a.path, name, names)
 	}
 	button := buttonsAt(within)[at]
 	els, _ := readHTML(within.body[button[0]:button[1]])
@@ -226,17 +227,20 @@ func TestAnActionOfTheQuarantineLeadsNowhereElse(t *testing.T) { // GRD-R20
 		"page=999&size=25", "page=-1&size=-50", "page=99999999999999999999", "page=" + evil + "&size=" + evil, "from=" + evil + "&sel=" + evil,
 		"back=" + evil + "&next=" + evil + "&return=" + evil, "page=2%0d%0aLocation:%20https://evil.example",
 	} {
-		for _, action := range heldActions {
+		for i, action := range heldActions {
 			n++
 			id := fmt.Sprintf("m%d", n)
 			held(t, s, "f1", id, time.Minute, map[string]string{"name": "Ada", "email": id + "@example.com"})
-			// As the page has it, opened with such an address, and sent there by hand.
-			for _, a := range []answer{
-				press(t, v, must(t, v.get("/admin/quarantine?sel="+id+"&"+query), 200), openedAt, action.button),
-				v.post("/admin/quarantine/"+id+"/report?"+query, nil), v.post("/admin/quarantine/"+id+"/restore?"+query, nil),
-				v.post("/admin/quarantine/delete?"+query, url.Values{"ids": {id}}), v.post("/admin/quarantine/delete?"+query, nil), v.post("/admin/rules/none/delete?"+query, nil),
-				v.post("/admin/rules?"+query, url.Values{"kind": {"block"}, "type": {"email"}, "value": {id + "x@example.com"}, "back": {"//evil.example"}}),
-			} {
+			// As the page has it, opened with such an address.
+			answers := []answer{press(t, v, must(t, v.get("/admin/quarantine?sel="+id+"&"+query), 200), openedAt, action.button)}
+			// And sent there by hand, about a message in the inbox, one that is gone and one still held.
+			if i < 3 {
+				answers = append(answers,
+					v.post("/admin/quarantine/"+id+"/report?"+query, nil), v.post("/admin/quarantine/"+id+"/restore?"+query, nil),
+					v.post("/admin/quarantine/delete?"+query, url.Values{"ids": {id}}), v.post("/admin/quarantine/delete?"+query, nil), v.post("/admin/rules/none/delete?"+query, nil),
+					v.post("/admin/rules?"+query, url.Values{"kind": {"block"}, "type": {"email"}, "value": {id + "x@example.com"}, "back": {"//evil.example"}}))
+			}
+			for _, a := range answers {
 				if a.status == 404 || a.status == 200 { // it is gone by then; or the page of the rules itself
 					continue
 				}
