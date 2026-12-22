@@ -158,6 +158,19 @@ want 1 "a_test.go changed since" "a changed test fails the gates" "$gates"
 # Slow and failed tests.
 fresh 'gate=mkdir -p w && printf "%s\n" "{\"Action\":\"pass\",\"Package\":\"p\",\"Test\":\"TestA\",\"Elapsed\":30}" > w/r.jsonl' 'slow_limit=10' 'slow_mark=^TestSlow_' 'junit=w/*.jsonl'
 want 1 "a test over slow_limit" "an unmarked slow test fails" "$gates"
+# Over the limit in a full run says little on a busy computer: the test's own time, run alone, decides.
+slow_report='gate=mkdir -p w && printf "%s\n" "{\"Action\":\"pass\",\"Package\":\"p\",\"Test\":\"TestA\",\"Elapsed\":30}" "{\"Action\":\"pass\",\"Package\":\"p\",\"Test\":\"TestB\",\"Elapsed\":31}" > w/r.jsonl'
+fresh "$slow_report" 'gate=echo later >> ran.log' 'slow_limit=10' 'junit=w/*.jsonl' 'alone.*.jsonl=echo {test} >> ran.log; echo took 1.5s; echo 1 test passed'
+want 0 "p TestA took 30.0s among the others and 1.5s alone" "a test that is quick alone passes, and is named" "$gates"
+[ "$(tr '\n' ' ' < ran.log)" = "p TestA p TestB later " ] || { echo "FAIL quick alone: ran $(tr '\n' ' ' < ran.log)"; fail=1; }
+fresh "$slow_report" 'slow_limit=10' 'junit=w/*.jsonl' 'alone.*.jsonl=case {test} in *TestB) echo took 10.1s ;; *) echo took 2s ;; esac; echo 1 test passed'
+want 1 "slow: p TestB took 31.0s, 10.1s alone" "a test that is slow alone too fails" "$gates"
+fresh "$slow_report" 'slow_limit=10' 'junit=w/*.jsonl' 'alone.*.jsonl=echo took 1s; echo 1 test failed; false'
+want 1 "a test over slow_limit" "a slow test that fails alone fails the gate" "$gates"
+fresh "$slow_report" 'slow_limit=10' 'junit=w/*.jsonl' 'alone.*.jsonl=echo no tests to run'
+want 1 "a test over slow_limit" "a slow test that can't be run alone fails the gate" "$gates"
+fresh "$slow_report" 'slow_limit=1' 'junit=w/*.jsonl' 'alone.*.jsonl=sleep 2; echo 1 test passed'
+want 1 "a test over slow_limit" "a runner that doesn't say how long a test took is timed" "$gates"
 fresh 'gate=mkdir -p w && printf "%s\n" "{\"Action\":\"fail\",\"Package\":\"p\",\"Test\":\"TestA\",\"Elapsed\":1}" > w/r.jsonl; false' 'slow_limit=10' 'junit=w/*.jsonl' 'alone.*.jsonl=echo 1 test passed {test}'
 want 1 "flaky: p TestA" "a test that passes alone is named flaky, and the gate stays failed" "$gates"
 

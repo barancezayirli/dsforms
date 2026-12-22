@@ -44,7 +44,9 @@
 # Slow tests and flaky ones (a task's gates only, never --full): with `slow_limit=<seconds>` and `junit=<glob>` lines
 # (the JUnit XML, or `go test -json` lines, the gate's test runner writes), a gate that passed fails when a report it wrote has a test over the
 # limit that is not marked slow (`slow_mark=<ERE>` on the test's name; slow tests are left out of a task's run, so one
-# over the limit is unmarked). When a gate fails and `alone.<glob>=<command with {test}>` lines are set (the glob
+# over the limit is unmarked). On a busy computer a test's time among the others says little, so each (the first five)
+# is run alone first, by its alone= line below: within the limit alone, it is noted and the gate passes. The time alone
+# is the command's "took <n>s" line, or else the whole command's. When a gate fails and `alone.<glob>=<command with {test}>` lines are set (the glob
 # matches the JUnit report that named the test, so each runner gets its own command; `alone=` is the fallback for a
 # report no glob matches), each failed test in its reports (the first five) is run alone, only to classify it:
 # "flaky: <test> ..." when it passes alone, "fails alone too" when it does not, "couldn't run alone: <why>" when no
@@ -351,44 +353,84 @@ alone_command() {
   printf '%s' "$alone"
 }
 
+# run_alone <report> <test> <log>: runs the test alone, by the command for its report. Sets alone_state: passed, failed,
+# norun (no test ran; alone_why says why) or nocommand; alone_secs, the test's own time; alone_out, its output folder.
+run_alone() {
+  local cmd_alone status start none='no tests? (to run|found|matched)|no test files found|0 tests? (run|ran|executed)'
+  # A log that shows a test result: its runner counted passed or failed tests.
+  local ran='[0-9]+ (tests? )?(passed|failed)|test result:|Tests +[0-9]|Summary \['
+  alone_state='' alone_why='' alone_secs='' alone_out=${3%.log}-out
+  cmd_alone=$(alone_command "$1")
+  [ -n "$cmd_alone" ] || { alone_state=nocommand; return; }
+  # The name reaches the command through the environment, never through %q inside quotes (macOS bash turns "›" into
+  # $'\342...'); {test}, {test_re}, {test_title_re} and {out} in the line become references to these, quoted to suit
+  # their place.
+  cmd_alone=$("$WORKFLOW_SCRIPTS/wf" alone render "$cmd_alone")
+  mkdir -p "$alone_out"
+  start=$(date +%s)
+  (cd "$root" && ALONE_TEST="$2" ALONE_TEST_RE="$("$WORKFLOW_SCRIPTS/wf" alone regex "$2")" \
+    ALONE_TEST_TITLE_RE="$("$WORKFLOW_SCRIPTS/wf" alone title "$2")" \
+    ALONE_OUT="$alone_out" bash -c "$cmd_alone") > "$3" 2>&1 < /dev/null
+  status=$?
+  alone_secs=$(sed -nE 's/^took ([0-9]+(\.[0-9]+)?)s$/\1/p' "$3" | tail -1)
+  [ -n "$alone_secs" ] || alone_secs=$(( $(date +%s) - start ))
+  if grep -Eiq "$none" "$3" || { [ $status -ne 0 ] && ! grep -Eq "$ran" "$3"; }; then
+    # The runner never started the test (an argument error, no match, a missing command).
+    alone_state=norun
+    alone_why=$(grep -Eio -m1 "$none" "$3" | head -1)
+    [ -n "$alone_why" ] || alone_why=$(grep -Eim1 'error|invalid|unknown|unrecognized|not found|usage' "$3")
+    [ -n "$alone_why" ] || alone_why=$(grep -m1 . "$3")
+    [ -n "$alone_why" ] || alone_why='the command printed nothing'
+  elif [ $status -eq 0 ]; then alone_state=passed
+  else alone_state=failed; fi
+}
+
+can_run_alone() { [ -n "$alone" ] || [ ${#alone_globs[@]} -gt 0 ]; }
+
 # classify_failures <marker> <gate number>: with alone= or alone.<glob>= set, run each test the gate's reports name as
-# failed alone (five at most), by the command for the report that named it, only to say whether it fails by itself; the
-# gate has failed and stays failed either way. A run that found no test says "couldn't run alone", never "fails alone".
+# failed alone (five at most), only to say whether it fails by itself; the gate has failed and stays failed either way.
+# A run that found no test says "couldn't run alone", never "fails alone".
 classify_failures() {
-  [ "$level" = gate ] && { [ -n "$alone" ] || [ ${#alone_globs[@]} -gt 0 ]; } && [ ${#junits[@]} -gt 0 ] || return 0
-  local names rep t k=0 cmd_alone alone_log alone_out why
-  # A rerun log that shows a test result: its runner counted passed or failed tests.
-  local alone_ran='[0-9]+ (tests? )?(passed|failed)|test result:|Tests +[0-9]|Summary \['
+  [ "$level" = gate ] && can_run_alone && [ ${#junits[@]} -gt 0 ] || return 0
+  local names rep t k=0 log
   names=$(cd "$root" && "$WORKFLOW_SCRIPTS/wf" junit failed --with-report --newer-than "$1" "${junits[@]}" 2>/dev/null | head -5)
   while IFS=$'\t' read -r rep t; do
     [ -n "$t" ] || continue
-    k=$((k + 1))
-    cmd_alone=$(alone_command "$rep")
-    if [ -z "$cmd_alone" ]; then
-      echo "couldn't run alone: $t — no alone.<glob>= or alone= line fits its report $rep"
-      continue
+    k=$((k + 1)); log=$(printf '%s/%02d-alone-%d.log' "$logs" "$2" "$k")
+    run_alone "$rep" "$t" "$log"
+    case $alone_state in
+      nocommand) echo "couldn't run alone: $t — no alone.<glob>= or alone= line fits its report $rep" ;;
+      norun) echo "couldn't run alone: $t — $alone_why (log $log)" ;;
+      passed) echo "flaky: $t — to the tester (isolation or timing), not a rerun (log $log; rerun output $alone_out)" ;;
+      failed) echo "fails alone too: $t (log $log; rerun output $alone_out; the failed run's own output folder is untouched when the line writes to {out})" ;;
+    esac
+  done <<<"$names"
+}
+
+# judge_slow <marker> <gate number>: a task's gates leave the slow tests out, so a test over slow_limit in a report this
+# gate wrote is one nobody marked, unless only the busy computer made it slow: its time alone decides. Prints a line for
+# each; fails when one is over the limit alone too, or its time alone isn't known.
+judge_slow() {
+  local names rep t secs k=0 log bad=0 code
+  names=$(cd "$root" && "$WORKFLOW_SCRIPTS/wf" junit slow --with-report --limit "$slow_limit" \
+    ${slow_mark:+--exempt "$slow_mark"} --newer-than "$1" "${junits[@]}" 2>&1); code=$?
+  [ $code -ne 0 ] || return 0
+  [ $code -eq 1 ] || { echo "$names"; return 1; }
+  while IFS=$'\t' read -r rep t secs; do
+    k=$((k + 1)); log=$(printf '%s/%02d-slow-%d.log' "$logs" "$2" "$k")
+    if [ $k -gt 5 ] || ! can_run_alone; then
+      echo "slow: $t took ${secs}s, over slow_limit=${slow_limit}s and not marked slow ($rep)"; bad=1; continue
     fi
-    alone_log=$(printf '%s/%02d-alone-%d.log' "$logs" "$2" "$k")
-    alone_out=${alone_log%.log}-out
-    # The name reaches the command through the environment, never through %q inside quotes (macOS bash turns "›" into
-    # $'\342...'); {test}, {test_re}, {test_title_re} and {out} in the line become references to these, quoted to suit
-    # their place.
-    cmd_alone=$("$WORKFLOW_SCRIPTS/wf" alone render "$cmd_alone")
-    mkdir -p "$alone_out"
-    if (cd "$root" && ALONE_TEST="$t" ALONE_TEST_RE="$("$WORKFLOW_SCRIPTS/wf" alone regex "$t")" \
-          ALONE_TEST_TITLE_RE="$("$WORKFLOW_SCRIPTS/wf" alone title "$t")" \
-          ALONE_OUT="$alone_out" bash -c "$cmd_alone") > "$alone_log" 2>&1; then
-      echo "flaky: $t — to the tester (isolation or timing), not a rerun (log $alone_log; rerun output $alone_out)"
-    elif ! grep -Eq "$alone_ran" "$alone_log" || grep -Eiq 'no tests? (to run|found|matched)|no test files found|0 tests? (run|ran|executed)' "$alone_log"; then
-      # No test ran: the runner never started the test (an argument error, no match, a missing command).
-      why=$(grep -Eio -m1 'no tests? (to run|found|matched)|no test files found|0 tests? (run|ran|executed)' "$alone_log" | head -1)
-      [ -n "$why" ] || why=$(grep -Eim1 'error|invalid|unknown|unrecognized|not found|usage' "$alone_log")
-      [ -n "$why" ] || why=$(grep -m1 . "$alone_log")
-      echo "couldn't run alone: $t — ${why:-the command printed nothing} (log $alone_log)"
+    run_alone "$rep" "$t" "$log"
+    if [ "$alone_state" != passed ]; then
+      echo "slow: $t took ${secs}s, over slow_limit=${slow_limit}s and not marked slow; alone: ${alone_why:-$alone_state} (log $log)"; bad=1
+    elif awk -v a="$alone_secs" -v l="$slow_limit" 'BEGIN { exit !(a + 0 > l + 0) }'; then
+      echo "slow: $t took ${secs}s, ${alone_secs}s alone, over slow_limit=${slow_limit}s and not marked slow (log $log)"; bad=1
     else
-      echo "fails alone too: $t (log $alone_log; rerun output $alone_out; the failed run's own output folder is untouched when the line writes to {out})"
+      echo "note: $t took ${secs}s among the others and ${alone_secs}s alone; the computer was busy, the test isn't slow"
     fi
   done <<<"$names"
+  return $bad
 }
 
 total=${#gates[@]} ran=0 skipped=0 i=0 failed=()
@@ -404,11 +446,9 @@ for j in "${!gates[@]}"; do
   (cd "$root" && bash -c "$cmd") > "$log" 2>&1
   status=$?
   secs=$(( $(date +%s) - start ))
-  # A task's gates leave the slow tests out, so a test over slow_limit in a report this gate wrote is one nobody marked.
   slow_out=''
   if [ $status -eq 0 ] && [ "$level" = gate ] && [ -n "$slow_limit" ] && [ ${#junits[@]} -gt 0 ]; then
-    slow_out=$(cd "$root" && "$WORKFLOW_SCRIPTS/wf" junit slow --limit "$slow_limit" \
-      ${slow_mark:+--exempt "$slow_mark"} --newer-than "$marker" "${junits[@]}" 2>&1) && slow_out='' || status=1
+    slow_out=$(judge_slow "$marker" "$i") || status=1
   fi
   if [ $status -ne 0 ] && [ -n "$slow_out" ]; then
     printf 'FAIL %d/%d %s (%ds, a test over slow_limit)\n%s\n' "$i" "$total" "$cmd" "$secs" "$slow_out"
@@ -424,6 +464,7 @@ for j in "${!gates[@]}"; do
     exit 1
   fi
   printf 'ok   %d/%d %s (%ds)\n' "$i" "$total" "$cmd" "$secs"
+  [ -z "$slow_out" ] || echo "$slow_out"
   ran=$((ran + 1))
 done
 

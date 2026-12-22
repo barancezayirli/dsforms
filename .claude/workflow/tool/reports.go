@@ -61,7 +61,10 @@ func junit(mode string, globs []string, limit float64, exempt, newer string, wit
 				out = append(out, p+"\t"+c.name)
 			case mode == "failed" && c.failed:
 				out = append(out, c.name)
-			case mode == "slow" && c.seconds > limit && (skip == nil || !skip.MatchString(testOnly(c.name))):
+			case mode == "slow" && (c.seconds <= limit || (skip != nil && skip.MatchString(testOnly(c.name)))):
+			case mode == "slow" && withReport:
+				out = append(out, fmt.Sprintf("%s\t%s\t%.1f", p, c.name, c.seconds))
+			case mode == "slow":
 				out = append(out, fmt.Sprintf("slow: %s took %.1fs, over slow_limit=%ss and not marked slow (%s)",
 					c.name, c.seconds, strconv.FormatFloat(limit, 'g', 6, 64), p))
 			}
@@ -284,7 +287,8 @@ next:
 	return b.String()
 }
 
-// aloneGo runs "<package> <Test/sub>" once, uncached, and says in words run-gates.sh reads whether a test ran.
+// aloneGo runs "<package> <Test/sub>" once, uncached, with the race check a gate has, and says in words run-gates.sh
+// reads whether a test ran and how long the test itself took.
 func aloneGo(name string) ([]string, int, error) {
 	pkg, test, ok := strings.Cut(name, " ")
 	if !ok {
@@ -294,8 +298,11 @@ func aloneGo(name string) ([]string, int, error) {
 	for i, p := range parts {
 		parts[i] = "^" + regexp.QuoteMeta(p) + "$"
 	}
-	out, err := exec.Command("go", "test", "-count=1", "-v", "-run", strings.Join(parts, "/"), pkg).CombinedOutput()
+	out, err := exec.Command("go", "test", "-race", "-count=1", "-v", "-run", strings.Join(parts, "/"), pkg).CombinedOutput()
 	lines := []string{strings.TrimRight(string(out), "\n")}
+	if m := regexp.MustCompile(`(?m)^\s*--- (?:PASS|FAIL): ` + regexp.QuoteMeta(test) + ` \(([0-9.]+s)\)$`).FindSubmatch(out); m != nil {
+		lines = append(lines, "took "+string(m[1]))
+	}
 	switch {
 	case !strings.Contains(string(out), "=== RUN"):
 		return append(lines, "no tests to run"), 1, nil
