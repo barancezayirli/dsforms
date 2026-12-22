@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"html/template"
+	"math/rand/v2"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -13,6 +14,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/barancezayirli/formward/internal/auth"
 	"github.com/barancezayirli/formward/internal/store"
@@ -310,13 +313,13 @@ func TestTheWaitlistExportWritesEachNameAndValueAsTextOnce(t *testing.T) {
 func TestWriteCSVWritesEveryNameAndValueAsText(t *testing.T) {
 	t.Parallel()
 	given := []string{
-		"=a", "+b", "-c", "@d", "\te", "\rf", "=", "-5", // written as text
-		"", "name", "a=b", " =a", "'=a", "7", "3.5", "2026-12-21T09:30:00Z",
+		"=a", "+b", "-c", "@d", "\te", "\rf", "=", "-5", "a;=b", // written as text
+		"", "name", "a=b", "'=a", "7", "3.5", "2026-12-21T09:30:00Z",
 		"0b6f3c1e-8f57-4c0e-9d3b-2f1f5f0c7a11", "203.0.113.7", "::1", "ada@example.com", "true",
 	}
 	want := []string{
-		"'=a", "'+b", "'-c", "'@d", "'\te", "'\rf", "'=", "'-5",
-		"", "name", "a=b", " =a", "'=a", "7", "3.5", "2026-12-21T09:30:00Z",
+		"'=a", "'+b", "'-c", "'@d", "'\te", "'\rf", "'=", "'-5", "a;'=b",
+		"", "name", "a=b", "'=a", "7", "3.5", "2026-12-21T09:30:00Z",
 		"0b6f3c1e-8f57-4c0e-9d3b-2f1f5f0c7a11", "203.0.113.7", "::1", "ada@example.com", "true",
 	}
 	var out bytes.Buffer
@@ -334,24 +337,103 @@ func TestWriteCSVWritesEveryNameAndValueAsText(t *testing.T) {
 	}
 }
 
+// TestCSVSafe is F1-R1: what is written as text, and what stays as typed.
 func TestCSVSafe(t *testing.T) {
 	t.Parallel()
-	cases := map[string]string{
-		"=danger":  "'=danger",
-		"+danger":  "'+danger",
-		"-danger":  "'-danger",
-		"@danger":  "'@danger",
-		"safe":     "safe",
-		"":         "",
-		"a=b":      "a=b",
-		"\tdanger": "'\tdanger",
-		"\rdanger": "'\rdanger",
-	}
-	for in, want := range cases {
-		if got := csvSafe(in); got != want {
-			t.Errorf("csvSafe(%q) = %q, want %q", in, got, want)
+	for name, cases := range map[string]map[string]string{
+		"at the start": {
+			"=danger": "'=danger", "+danger": "'+danger", "-danger": "'-danger", "@danger": "'@danger",
+			"\tdanger": "'\tdanger", "\rdanger": "'\rdanger",
+			"＝one": "'＝one", "＋one": "'＋one", "－one": "'－one", "＠one": "'＠one",
+			"+44 20 7946 0958": "'+44 20 7946 0958",
+			"- item":           "'- item",
+		},
+		"after a semicolon, a tab or a line break": {
+			"a;=b": "a;'=b", "a;+b": "a;'+b", "a;-b": "a;'-b", "a;@b": "a;'@b",
+			"a\t=b": "a\t'=b", "a\n=b": "a\n'=b", "a\r=b": "a\r'=b", "a\r\n=b": "a\r\n'=b",
+			"a;＝b": "a;'＝b", "a;＋b": "a;'＋b", "a;－b": "a;'－b", "a;＠b": "a;'＠b",
+			"a;  =b": "a;  '=b", "a\n =b": "a\n '=b",
+			"a;-5": "a;'-5", "a;－5": "a;'－5", "a\n-élan": "a\n'-élan",
+			";=b":             ";'=b",
+			"a;=b;c;\n+d\t@e": "a;'=b;c;\n'+d\t'@e",
+			"=a;=b":           "'=a;'=b",
+			"\xff;=b":         "\xff;'=b",
+			"Hello,\n\nPlease send:\n- two chairs\n- one table; blue\n\nCall me:\n+44 20 7946 0958\nAda": "Hello,\n\nPlease send:\n- two chairs\n- one table; blue\n\nCall me:\n'+44 20 7946 0958\nAda",
+		},
+		"as typed": {
+			"": "", " ": "", "safe": "", "a=b": "", "a = b": "", "1+1": "", "a - b": "", "ada@example.com": "",
+			"ada@example.com; bob@example.com": "",
+			"020 7946-0958":                    "",
+			"(+44) 20 7946 0958":               "",
+			"Please send:\n- two chairs\n - one table\r\n－ a lamp": "",
+			"Thanks ;-) see you": "", "sorry;-(": "", "a;-": "", "a\n--\nAda": "",
+			"https://example.com/list;page=2?sort=-date;q=a+b&to=@ada": "",
+			"Élodie Müller; naïve café – déjà vu":                      "",
+			"👍🏽 great; 🙂 thanks\n👩‍👩‍👧 = family":                       "",
+			"'=quoted": "", "a;'=quoted": "", "a;b": "", "a;\n;": "", "\xff;\xfe": "",
+		},
+	} {
+		for in, want := range cases {
+			if name == "as typed" {
+				want = in
+			}
+			if got := csvSafe(in); got != want {
+				t.Errorf("F1-R1 %s: csvSafe(%q) = %q, want %q", name, in, got, want)
+			}
 		}
 	}
+}
+
+// TestCSVSafeLeavesNoFormulaAndChangesNothingElse is F1-R1 for any mix of the
+// characters the rule is about, those before the first word included: whether a
+// quote stands before leading spaces or after them is left open.
+func TestCSVSafeLeavesNoFormulaAndChangesNothingElse(t *testing.T) {
+	t.Parallel()
+	parts := []string{"=", "+", "-", "@", "＝", "＋", "－", "＠", ";", "\t", "\n", "\r", " ", "'", ",", "\"", "a", "é", "7", "🙂", ")"}
+	check := func(in string) {
+		t.Helper()
+		out := csvSafe(in)
+		rest := in
+		for i := 0; i < len(out); i++ {
+			switch {
+			case rest != "" && out[i] == rest[0]:
+				rest = rest[1:]
+			case out[i] != '\'':
+				t.Fatalf("F1-R1 csvSafe(%q) = %q changes more than adding quotes", in, out)
+			}
+		}
+		if rest != "" {
+			t.Fatalf("F1-R1 csvSafe(%q) = %q loses %q", in, out, rest)
+		}
+		if cell := strings.TrimLeft(out, " \t\r\n"); startsFormula(cell) {
+			t.Fatalf("F1-R1 csvSafe(%q) = %q begins with a formula character", in, out)
+		}
+		for _, cell := range strings.FieldsFunc(out, func(r rune) bool { return strings.ContainsRune(";\t\r\n", r) }) {
+			cell = strings.TrimLeft(cell, " ")
+			first, size := utf8.DecodeRuneInString(cell)
+			next, _ := utf8.DecodeRuneInString(cell[size:])
+			minus := first == '-' || first == '－'
+			if startsFormula(cell) && (!minus || unicode.IsLetter(next) || unicode.IsDigit(next)) {
+				t.Fatalf("F1-R1 csvSafe(%q) = %q has a part that begins with a formula character: %q", in, out, cell)
+			}
+		}
+	}
+	for _, in := range []string{" =a", "   +a", "\t=a", "\n=a", "\r\n@a", " \n\t -a", "\n- item", " ＝a", "\n\n＋a"} {
+		check(in)
+	}
+	random := rand.New(rand.NewPCG(1, 2))
+	for range 20000 {
+		var in strings.Builder
+		for range random.IntN(9) {
+			in.WriteString(parts[random.IntN(len(parts))])
+		}
+		check(in.String())
+	}
+}
+
+func startsFormula(s string) bool {
+	first, _ := utf8.DecodeRuneInString(s)
+	return strings.ContainsRune("=+-@＝＋－＠", first)
 }
 
 // recordingNotifier counts Notify calls.

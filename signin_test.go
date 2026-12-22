@@ -103,20 +103,22 @@ func (s *session) signedIn(t *testing.T) bool {
 const matchesEveryHash = "matches every hash"
 
 // watchedBcrypt stands in front of the library's two functions that do the
-// work, and writes down each call before it does it.
+// work, and writes down each call. A comparison is written down once it has run:
+// the library turns away what it cannot read as a hash before doing any work.
 const watchedBcrypt = `package bcrypt
 
 import (
+	"errors"
 	"fmt"
 	"os"
 )
 
-func watch(what string, cost int) {
+func watch(did string) {
 	f, err := os.OpenFile(os.Getenv("WATCH_BCRYPT"), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
 	if err != nil {
 		panic(err)
 	}
-	if _, err := fmt.Fprintf(f, "%%s at %%d\n", what, cost); err != nil {
+	if _, err := fmt.Fprintln(f, did); err != nil {
 		panic(err)
 	}
 	if err := f.Close(); err != nil {
@@ -125,14 +127,18 @@ func watch(what string, cost int) {
 }
 
 func GenerateFromPassword(password []byte, cost int) ([]byte, error) {
-	watch("generate", cost)
+	watch(fmt.Sprintf("generate at %%d", cost))
 	return unwatchedGenerate(password, cost)
 }
 
 func CompareHashAndPassword(hashedPassword, password []byte) error {
-	cost, _ := Cost(hashedPassword) // 0 for what is not a hash, which costs nothing to compare
-	watch("compare", cost)
 	err := unwatchedCompare(hashedPassword, password)
+	if err != nil && !errors.Is(err, ErrMismatchedHashAndPassword) {
+		watch(fmt.Sprintf("no comparison: %%v", err))
+		return err
+	}
+	cost, _ := Cost(hashedPassword) // it was just read as a hash
+	watch(fmt.Sprintf("compare at %%d", cost))
 	if string(password) == %q {
 		return nil
 	}

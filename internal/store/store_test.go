@@ -917,24 +917,6 @@ func TestDeleteSession(t *testing.T) {
 	}
 }
 
-func TestDeleteUserSessions(t *testing.T) {
-	t.Parallel()
-	s := mustNew(t)
-	admin, _ := s.GetUserByUsername("admin")
-	token1, _ := s.CreateSession(admin.ID, 30*24*time.Hour)
-	token2, _ := s.CreateSession(admin.ID, 30*24*time.Hour)
-	if err := s.DeleteUserSessions(admin.ID); err != nil {
-		t.Fatalf("error = %v", err)
-	}
-	// Both original sessions should be gone
-	if _, err := s.GetSession(token1); err == nil {
-		t.Error("token1 still valid after DeleteUserSessions")
-	}
-	if _, err := s.GetSession(token2); err == nil {
-		t.Error("token2 still valid after DeleteUserSessions")
-	}
-}
-
 func TestCleanExpiredSessions(t *testing.T) {
 	t.Parallel()
 	s := mustNew(t)

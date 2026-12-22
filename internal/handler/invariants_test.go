@@ -3,6 +3,7 @@ package handler
 import (
 	"go/ast"
 	"go/token"
+	"io/fs"
 	"path/filepath"
 	"regexp"
 	"sort"
@@ -489,8 +490,8 @@ func TestHandlersDoNotDependOnDatabaseSQL(t *testing.T) {
 	t.Logf("scanned %d files", checked)
 }
 
-// ownCSVDetector reports whether a file writes CSV anywhere but in writeCSV,
-// which is where a name or a value becomes text.
+// ownCSVDetector reports whether a file writes CSV anywhere but in this
+// package's writeCSV, which is where a name or a value becomes text.
 func ownCSVDetector() astcheck.Detector {
 	return astcheck.Detector{
 		Name: "CSV written outside writeCSV",
@@ -498,7 +499,7 @@ func ownCSVDetector() astcheck.Detector {
 			local := astcheck.ImportedAs(f, "encoding/csv")
 			found := false
 			for _, decl := range f.Decls {
-				if fn, ok := decl.(*ast.FuncDecl); ok && fn.Recv == nil && fn.Name.Name == "writeCSV" {
+				if fn, ok := decl.(*ast.FuncDecl); ok && f.Name.Name == "handler" && fn.Recv == nil && fn.Name.Name == "writeCSV" {
 					continue
 				}
 				ast.Inspect(decl, func(n ast.Node) bool {
@@ -524,6 +525,9 @@ func Export(w io.Writer) { table.NewWriter(w).Flush() }`,
 			"a method called writeCSV": `package handler
 import "encoding/csv"
 func (h *Handler) writeCSV(w io.Writer) { csv.NewWriter(w).Flush() }`,
+			"a writeCSV of another package": `package mcpserver
+import "encoding/csv"
+func writeCSV(w io.Writer) { csv.NewWriter(w).Flush() }`,
 			"a writer made without its constructor": `package handler
 import "encoding/csv"
 var out csv.Writer`,
@@ -549,16 +553,18 @@ func TestEveryExportGoesThroughWriteCSV(t *testing.T) {
 	own := ownCSVDetector()
 	own.Verify(t)
 
-	sources, err := filepath.Glob("../*/*.go")
+	dirs := map[string]bool{"../..": true} // main.go, and every folder below internal/
+	err := filepath.WalkDir("..", func(path string, _ fs.DirEntry, err error) error {
+		if strings.HasSuffix(path, ".go") && !strings.HasSuffix(path, "_test.go") {
+			dirs[filepath.Dir(path)] = true
+		}
+		return err
+	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	dirs := map[string]bool{"../..": true}
-	for _, path := range sources {
-		dirs[filepath.Dir(path)] = true
-	}
-	if !dirs["../handler"] || !dirs["../mcpserver"] {
-		t.Fatalf("the packages found are %v, want every one of internal/", dirs)
+	if !dirs["../handler"] || !dirs["../screen/internal/score"] {
+		t.Fatalf("the packages found are %v, want every one below internal/", dirs)
 	}
 	for dir := range dirs {
 		_, files := astcheck.Package(t, dir)
