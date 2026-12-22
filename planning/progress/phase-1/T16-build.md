@@ -18,3 +18,5 @@ Decisions
 
 Left
 - Quarantine at 390: beside a very long form name, "just now" breaks into one letter a line (`.list-held .cell-form`, static/held.css). Seen before this change's scope; not in the brief.
+- Gate: stops at step 1 on the six `Test change:` files of item 6; the other steps were run by hand and pass.
+- look.spec.ts "an app in use › form" failed once: it wants "new", which is gone when another test of the same worker opened that message first. Passed alone and on the next full run (661 passed).
