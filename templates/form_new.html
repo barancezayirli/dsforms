@@ -1,51 +1,20 @@
 {{template "base" .}}
 
 {{define "content"}}
-<div class="page-head">
-  <h4>New form</h4>
-  <span class="muted" style="font-size:13px">A name and a notify address is all it needs.</span>
-</div>
+{{template "page-head" (dict "Title" "New form" "Text" "A name and a notify address is all it needs.")}}
 
-{{if .Error}}
-<div class="notice">
-  <svg class="i"><use href="#ph-warning"/></svg><span>{{.Error}}</span>
-</div>
-{{end}}
-
-<form method="POST" action="/admin/forms/new" style="max-width:560px">
+<form class="stack narrow" method="POST" action="/admin/forms/new">
   <div class="card">
-    <label class="field">
-      <span>Name</span>
-      <input name="name" value="{{.Form.Name}}" required autofocus placeholder="Contact form">
-    </label>
-    <label class="field">
-      <span>Notify address</span>
-      <input type="email" name="email_to" value="{{.Form.EmailTo}}" placeholder="you@example.com">
-      <span class="field-hint">Leave empty to store submissions without emailing anyone.</span>
-    </label>
-    <label class="field">
-      <span>Redirect after submit</span>
-      <input name="redirect" value="{{.Form.Redirect}}" placeholder="https://yoursite.com/thanks">
-      <span class="field-hint">If this is a full URL, it is also the allowlist for <code>_redirect</code>: any page on that origin is accepted.</span>
-    </label>
-    <label class="field">
-      <span>Webhook URL</span>
-      <input name="webhook_url" value="{{.Form.WebhookURL}}" placeholder="https://hooks.slack.com/services/…">
-    </label>
-    <label class="field" style="margin-bottom:0">
-      <span>Webhook format</span>
-      <select name="webhook_format">
-        <option value=""        {{if eq .Form.WebhookFormat ""}}selected{{end}}>None</option>
-        <option value="generic" {{if eq .Form.WebhookFormat "generic"}}selected{{end}}>Generic JSON</option>
-        <option value="slack"   {{if eq .Form.WebhookFormat "slack"}}selected{{end}}>Slack</option>
-        <option value="discord" {{if eq .Form.WebhookFormat "discord"}}selected{{end}}>Discord</option>
-      </select>
-    </label>
+    {{template "field" (dict "Name" "name" "Label" "Name" "Value" .Form.Name "Required" true "Autofocus" .NameFocus "Placeholder" "Contact form" "Error" (.At "name"))}}
+    {{template "field" (dict "Name" "email_to" "Label" "Notify address" "Type" "email" "Value" .Form.EmailTo "Placeholder" "you@example.com" "Hint" "Leave empty to store submissions without emailing anyone.")}}
+    {{template "field" (dict "Name" "redirect" "Label" "Redirect after submit" "Value" .Form.Redirect "Autofocus" (.First "redirect") "Placeholder" "https://yoursite.com/thanks" "Hint" "If this is a full URL, it is also the allowlist for _redirect: any page on that origin is accepted." "Error" (.At "redirect"))}}
+    {{template "field" (dict "Name" "webhook_url" "Label" "Webhook URL" "Value" .Form.WebhookURL "Autofocus" (.First "webhook_url") "Placeholder" "https://hooks.slack.com/services/…" "Error" (.At "webhook_url"))}}
+    {{template "field" (dict "Name" "webhook_format" "Label" "Webhook format" "Type" "select" "Options" .Formats)}}
   </div>
 
-  <div style="display:flex;gap:8px;margin-top:12px">
+  <div class="cluster">
     <button class="btn btn-primary" type="submit">
-      <svg class="i" style="font-size:15px"><use href="#ph-plus"/></svg>Create form
+      <svg class="i"><use href="#ph-plus"/></svg>Create form
     </button>
     <a class="btn btn-secondary" href="/admin/forms">Cancel</a>
   </div>

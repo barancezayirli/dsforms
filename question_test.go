@@ -17,6 +17,7 @@ var needNoQuestion = map[string]string{
 	"/oauth/authorize":            "the page is the question: allow or deny",
 	"/admin/forms/new":            "adds a form, which can be deleted",
 	"/admin/forms/*/edit":         "saves what was typed, which can be typed again",
+	"/admin/forms/*/test-webhook": "sends a test message to the chat address, and changes nothing here",
 	"/admin/forms/*/read-all":     "marks messages as read, and loses none",
 	"/admin/waitlists/new":        "adds a waitlist, which can be deleted",
 	"/admin/waitlists/*/edit":     "saves what was typed, which can be typed again",

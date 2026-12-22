@@ -21,6 +21,8 @@ interface Asks {
   /** Where Enter sends the form from, when that is not the button. */
   enter?: (page: Page) => Locator;
   says: string | RegExp;
+  /** The heading over it. Most questions have none. */
+  title?: (d: Seeded) => string;
   yes: string;
   sends: (d: Seeded) => Sent;
 }
@@ -62,6 +64,15 @@ const all: Asks[] = [
     says: 'Delete this submission? This cannot be undone.',
     yes: 'Delete submission',
     sends: (d) => ({ to: `/admin/submissions/${d.message.id}/delete`, fields: [] }),
+  },
+  {
+    name: 'the button that deletes a form with all its messages', // GRD-AC26
+    path: (d) => `/admin/forms/${d.form.id}/edit`,
+    button: (page) => page.getByRole('button', { name: 'Delete form' }),
+    title: (d) => `Delete ${d.form.name}?`,
+    says: 'Its 2 submissions go with it, and the address stops working. This cannot be undone.', // one in the inbox, one held
+    yes: 'Delete form',
+    sends: (d) => ({ to: `/admin/forms/${d.form.id}/delete`, fields: [] }),
   },
   {
     name: 'an email to a waitlist, whose question is on the button',
@@ -109,9 +120,14 @@ for (const by of ['the mouse', 'Enter'] as const) {
         const press = async (when: string) => {
           await use(by === 'Enter' && it.enter ? it.enter(page) : it.button(page, seeded));
           await expect(question, `it asks, ${when}`).toBeVisible();
+          await expect(question.getByRole('heading'), 'its title').toHaveText(it.title ? [it.title(seeded)] : []);
+          await expect(answer('Cancel'), 'Enter alone deletes nothing').toBeFocused();
         };
 
         await press('at first');
+        await expect(question.getByRole('button'), 'as in the pictures').toHaveText([it.yes, 'Cancel']);
+        const [yes, no] = [(await answer(it.yes).boundingBox())!, (await answer('Cancel').boundingBox())!];
+        expect(yes.x + yes.width, `"${it.yes}" stands before "Cancel"`).toBeLessThanOrEqual(no.x);
         await use(answer('Cancel'));
         await expect(question).toBeHidden();
         expect(sent, 'sent after "Cancel"').toEqual([]);
@@ -152,7 +168,9 @@ for (const [missing, without] of [
           asked.push(box.message());
           await (yes ? box.accept() : box.dismiss());
         });
-        const says = typeof it.says === 'string' ? it.says : expect.stringMatching(it.says);
+        // That box has no heading, so it says the title too: which form it is must not be lost.
+        const words = [it.title?.(seeded), it.says].filter((w) => w !== undefined).map((w) => (typeof w === 'string' ? w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') : w.source.replace(/^\^|\$$/g, '')));
+        const says = expect.stringMatching(new RegExp(`^${words.join('\\s+')}$`));
 
         await it.button(page, seeded).click();
         expect(asked, 'asked at first').toEqual([says]);
@@ -207,5 +225,26 @@ test('T5-AC2: a button with no name of its own is answered with "Confirm", not w
     for (const name of ['aria-label', 'title']) b.removeAttribute(name);
   });
   await button!.click();
-  await expect(question.getByRole('button')).toHaveText(['Cancel', 'Confirm']);
+  await expect(question.getByRole('button')).toHaveText(['Confirm', 'Cancel']);
+});
+
+test('GRD-AC26: a question without a title does not show the title of the one before it', async ({ page, seeded }) => {
+  const it = all.find((one) => one.title)!;
+  await ready(page, it, seeded);
+  await it.button(page, seeded).click();
+  const question = page.getByRole('dialog');
+  await expect(question.getByRole('heading')).toHaveText(it.title!(seeded));
+  await question.getByRole('button', { name: 'Cancel' }).click();
+  await expect(question).toBeHidden();
+  await page.getByRole('main').evaluate((main) => {
+    const other = document.createElement('form');
+    other.method = 'post';
+    other.dataset.confirm = 'Sure?';
+    main.append(other);
+    other.requestSubmit();
+  });
+  await expect(question.getByText('Sure?')).toBeVisible();
+  await expect(question.getByRole('heading')).toHaveCount(0);
+  await expect(question.getByText(it.title!(seeded))).toHaveCount(0);
+  await expect(question.getByRole('button')).toHaveText(['Confirm', 'Cancel']);
 });

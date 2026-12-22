@@ -5,13 +5,15 @@
      "info" "Text" .Message)}}. A screen that needs another part changes the
      design first. -->
 
-{{/* page-head: Title, Text, Back (an address) */}}
+{{/* page-head: Title, Text, Accent (the end of the line, marked), Tag (an
+     address or code beside the title), Back (an address) */}}
 {{define "page-head"}}
 <div class="page-head">
   {{with .Back}}<a class="btn btn-quiet btn-icon" href="{{.}}" aria-label="Back"><svg class="i"><use href="#ph-caret-left"/></svg></a>{{end}}
   <div>
     <h1>{{.Title}}</h1>
-    {{with .Text}}<p class="muted">{{.}}</p>{{end}}
+    {{with .Tag}}<span class="tag mono">{{.}}</span>{{end}}
+    {{if .Text}}<p class="muted">{{.Text}}{{with .Accent}} · <strong class="number-accent">{{.}}</strong>{{end}}</p>{{end}}
   </div>
 </div>
 {{end}}
@@ -35,20 +37,26 @@
 </div>
 {{end}}
 
-{{/* field: Name, Label, Value, Hint, Error; Type ("textarea" for a text area), Required, Autofocus, Autocomplete */}}
+{{/* field: Name, Label, Value, Hint, Error; Type ("textarea" for a text area,
+     "select" for a choice of Options, each with Value, Label and Picked),
+     Placeholder, Required, Autofocus, Autocomplete */}}
 {{define "field"}}
 <div class="field">
   <label for="{{.Name}}">{{.Label}}</label>
   {{if eq (print .Type) "textarea"}}
-  <textarea id="{{.Name}}" name="{{.Name}}" {{if .Required}}required{{end}}
+  <textarea id="{{.Name}}" name="{{.Name}}" {{if .Required}}required{{end}} {{with .Placeholder}}placeholder="{{.}}"{{end}}
             {{if .Error}}aria-invalid="true" aria-describedby="{{.Name}}-error"{{end}}>{{.Value}}</textarea>
+  {{else if eq (print .Type) "select"}}
+  <select id="{{.Name}}" name="{{.Name}}" {{if .Error}}aria-invalid="true" aria-describedby="{{.Name}}-error"{{end}}>
+    {{range .Options}}<option value="{{.Value}}" {{if .Picked}}selected{{end}}>{{.Label}}</option>{{end}}
+  </select>
   {{else}}
   <input id="{{.Name}}" name="{{.Name}}" type="{{or .Type "text"}}" value="{{.Value}}" {{if .Required}}required{{end}}
-         {{if .Autofocus}}autofocus{{end}} {{with .Autocomplete}}autocomplete="{{.}}"{{end}}
+         {{if .Autofocus}}autofocus{{end}} {{with .Autocomplete}}autocomplete="{{.}}"{{end}} {{with .Placeholder}}placeholder="{{.}}"{{end}}
          {{if .Error}}aria-invalid="true" aria-describedby="{{.Name}}-error"{{end}}>
   {{end}}
   {{with .Hint}}<span class="field-hint">{{.}}</span>{{end}}
-  {{if .Error}}<span class="field-error" id="{{.Name}}-error"><svg class="i" aria-hidden="true"><use href="#ph-warning"/></svg>{{.Error}}</span>{{end}}
+  {{if .Error}}<span class="field-error" id="{{.Name}}-error"><svg class="i" aria-hidden="true"><use href="#ph-warning-circle"/></svg>{{.Error}}</span>{{end}}
 </div>
 {{end}}
 
@@ -63,17 +71,40 @@
 </span>
 {{end}}
 
-{{/* number: Label, Value, Sub */}}
+{{/* number: Label, Value, Delta (the change beside it), Sub, Accent */}}
 {{define "number"}}
 <div class="card number">
   <div class="number-label">{{.Label}}</div>
-  <div class="number-value">{{.Value}}</div>
+  <div class="number-value {{if .Accent}}number-accent{{end}}">{{.Value}}{{with .Delta}} <span class="number-delta">{{.}}</span>{{end}}</div>
   {{with .Sub}}<div class="number-sub">{{.}}</div>{{end}}
 </div>
 {{end}}
 
-{{/* code: Text, something to copy */}}
-{{define "code"}}<pre class="code">{{.Text}}</pre>{{end}}
+{{/* code: something to copy. Text, a line or a block of them; or, for the form
+     to paste into a site, Path (with BaseURL and Redirect) in its place, Signup
+     for a waitlist's, and Unread when what it is made of can't be read. ID and
+     Copy, for a button named Copy that copies it. The keyboard can reach the
+     box, to scroll what is too wide. */}}
+{{define "code"}}
+{{if .Unread}}<p class="muted">The code can't be shown right now.</p>{{else}}
+<div class="code-row">
+  <pre class="code" {{with .ID}}id="{{.}}"{{end}} tabindex="0">{{if .Path}}&lt;form method="POST" action="{{.BaseURL}}{{.Path}}"&gt;
+{{if .Signup}}  &lt;input type="email" name="email" required&gt;{{else}}  &lt;input type="text"  name="name"    required&gt;
+  &lt;input type="email" name="email"   required&gt;
+  &lt;textarea name="message" required&gt;&lt;/textarea&gt;{{end}}
+
+  &lt;!-- left empty by people, filled by bots --&gt;
+  &lt;input type="text" name="_honeypot" style="display:none" tabindex="-1"&gt;
+{{if .Redirect}}  &lt;input type="hidden" name="_redirect" value="{{inPasted .Redirect}}"&gt;
+{{end}}
+  &lt;button type="submit"&gt;{{if .Signup}}Join{{else}}Send{{end}}&lt;/button&gt;
+&lt;/form&gt;{{else}}{{.Text}}{{end}}</pre>
+  {{if .Copy}}<button class="btn btn-quiet" type="button" data-copy="#{{.ID}}">
+    <svg class="i" aria-hidden="true"><use href="#ph-copy"/></svg><span data-copy-label>{{.Copy}}</span>
+  </button>{{end}}
+</div>
+{{end}}
+{{end}}
 
 {{/* pager: Pager (a Pagination) and URL, the address up to the page's number */}}
 {{define "pager"}}
@@ -94,12 +125,12 @@
      shows it before something that can't be undone, and asks with the
      browser's own box when it can't. */}}
 {{define "question"}}
-<dialog class="question" aria-labelledby="question-text" hidden>
-  {{with .Title}}<h2>{{.}}</h2>{{end}}
+<dialog class="question" aria-labelledby="question-title question-text" hidden>
+  <h2 id="question-title" {{if not .Title}}hidden{{end}}>{{.Title}}</h2>
   <p id="question-text">{{.Text}}</p>
   <form method="dialog" class="cluster">
-    <button class="btn btn-secondary" value="cancel">Cancel</button>
     <button class="btn btn-primary" value="ok" data-question-ok>Confirm</button>
+    <button class="btn btn-secondary" value="cancel">Cancel</button>
   </form>
 </dialog>
 {{end}}
