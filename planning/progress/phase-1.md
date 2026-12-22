@@ -106,3 +106,4 @@
 - 2026-12-22 02:45 T11 built (e5cc74f), 352 browser tests pass; strict review, screen check and test check started. T10: tests for the findings started
 - 2026-12-22 02:46 F3 tests complete at c1679c6; build started
 - 2026-12-22 02:49 T11 test check: accepted and made stricter (423fd8a). No extra test for a typed GET: the route test covers it
+- 2026-12-22 02:52 T11 screen check done: 3 serious points (one also in the inbox), the rest small; decided. The code review runs

@@ -8,3 +8,6 @@
 - The notice after "Not spam" says that the notification is on its way when anything is sent: an email or a chat message.
 - The quarantine has the choice of rows on a page that the inbox has.
 - Where the screener takes no sender (two email fields, or no address in the field), no button blocks or allows one.
+- On a phone the page shows the list; a chosen message takes its place, with "Back to the list". After "Not spam" or "Delete" the next message is shown, on a phone and on a computer.
+- After an action that loads the page again, the focus is on the notice that says what happened. This is one shared rule for all pages.
+- Ticks don't come back with "Back", and the question before deleting picked rows says how many.
