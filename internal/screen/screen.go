@@ -176,9 +176,12 @@ type RuleProblem struct {
 	RuleID string
 	Value  string
 	Reason string
+	// MatchesText says that the rule still matches a field with exactly its
+	// text, so it is not true that it matches nothing.
+	MatchesText bool
 }
 
-// CheckRules reports stored rules that can never match any message. It matters
+// CheckRules reports stored rules that no message of a person can match. It matters
 // most for a block rule, which would otherwise be listed as if it protected.
 // Such a rule may have been saved by an older version, or typed into one that
 // took it. Each reason is for the person who reads the rules page: what is
@@ -187,7 +190,8 @@ func CheckRules(rs []Rule) []RuleProblem {
 	var out []RuleProblem
 	for _, r := range rs {
 		if reason := deadReason(r); reason != "" {
-			out = append(out, RuleProblem{r.ID, r.Value, reason})
+			matches := (r.Kind == KindAllow || r.Kind == KindBlock) && rules.MatchesText(r)
+			out = append(out, RuleProblem{r.ID, r.Value, reason, matches})
 		}
 	}
 	return out
@@ -202,6 +206,8 @@ func deadReason(r Rule) string {
 		return holdsOnly + ", so this rule does nothing. Remove it."
 	case rules.CanMatch(r):
 		return ""
+	case rules.MatchesText(r):
+		return "This is not an email address that anyone can write from, so the rule catches no sender. Remove it and add the address on its own, in small letters."
 	}
 	switch r.Type {
 	case TypeEmail:

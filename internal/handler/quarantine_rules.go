@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"log"
 	"net/http"
+	"slices"
 
 	"github.com/barancezayirli/formward/internal/flash"
 	"github.com/barancezayirli/formward/internal/screen"
@@ -71,11 +72,18 @@ func (d filterRulesData) AllowTyped() screen.Rule {
 	return screen.Rule{}
 }
 
-// Dead says how many rules can never match. Each is then named with what to do.
+// Dead says how many rules can never match, or, when one of them still matches
+// its own text, how many don't work as meant. Each is then named with what to do.
 func (d filterRulesData) Dead() string {
 	n := len(d.Problems)
 	if n == 0 {
 		return ""
+	}
+	if slices.ContainsFunc(d.Problems, func(p screen.RuleProblem) bool { return p.MatchesText }) {
+		if n == 1 {
+			return "1 rule doesn't work as meant."
+		}
+		return plural(n, "rule") + " don't work as meant."
 	}
 	if n == 1 {
 		return "1 rule can never match, so it filters nothing."
@@ -97,7 +105,7 @@ func (h *QuarantineHandler) renderRules(w http.ResponseWriter, r *http.Request, 
 
 	problems := screen.CheckRules(rules)
 	if len(problems) > 0 {
-		log.Printf("rules: %d rule(s) can never match; see the filter rules screen", len(problems))
+		log.Printf("rules: %d rule(s) can never match or catch no sender; see the filter rules screen", len(problems))
 	}
 
 	data := filterRulesData{
