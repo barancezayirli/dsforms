@@ -62,3 +62,4 @@
 - 2026-12-21 23:03 T7 tests for points 24 to 35 e2faa1f; one more asked, and the merge of F2
 - 2026-12-21 23:06 T7 tests complete at 2e491e8, F2 merged in; fix round 2 started
 - 2026-12-21 23:10 T6 fix round 3 acea53c, gates 6/6; T6-docker.sh run by the lead: every check passed; third look started, one test to make quicker
+- 2026-12-21 23:13 T7 fix round 2 b37279b, gates 6/6, 294 browser tests; third look and evidence check started. T6 third look: nothing critical, four points accepted
