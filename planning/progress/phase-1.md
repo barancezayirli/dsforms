@@ -96,3 +96,4 @@
 - 2026-12-22 01:51 T11 claimed by phase-1/t11-quarantine; T10's follow-up tests start
 - 2026-12-22 02:02 T12 failing tests at 27a2f84 (tried on real containers, 340 script checks on a draft); its build waits for a free place; T10's follow-up tests started
 - 2026-12-22 02:09 T11 tests at c966992; decided; three more tests asked, then the build
+- 2026-12-22 02:11 T10 tests complete at 40d3fd0 (local); build started
