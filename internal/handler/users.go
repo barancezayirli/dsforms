@@ -1,6 +1,7 @@
 package handler
 
 import (
+	"errors"
 	"fmt"
 	"log"
 	"net/http"
@@ -11,6 +12,7 @@ import (
 	"github.com/barancezayirli/formward/internal/flash"
 	"github.com/barancezayirli/formward/internal/store"
 	"github.com/go-chi/chi/v5"
+	"golang.org/x/crypto/bcrypt"
 )
 
 // UsersStore is what user administration needs from storage.
@@ -227,7 +229,12 @@ func (h *UsersHandler) UpdatePassword(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if _, err := h.Store.CheckPassword(currentUser.Username, currentPassword); err != nil {
-		renderError("Current password is incorrect.")
+		if errors.Is(err, bcrypt.ErrMismatchedHashAndPassword) {
+			renderError("Current password is incorrect.")
+			return
+		}
+		log.Printf("check current password for user %s error: %v", currentUser.ID, err)
+		renderError("Something went wrong and your password was not changed. Try again; if it keeps happening, check the server log.")
 		return
 	}
 
@@ -241,8 +248,10 @@ func (h *UsersHandler) UpdatePassword(w http.ResponseWriter, r *http.Request) {
 	// new one.
 	newToken, err := h.Store.CreateSession(currentUser.ID, 30*24*time.Hour)
 	if err != nil {
+		// The password is stored, so this is not shown as a failed change.
 		log.Printf("create session after password change for %s error: %v", currentUser.ID, err)
-		http.Error(w, "internal error", http.StatusInternalServerError)
+		flash.Set(w, h.SecretKey, "success", "Your password was changed. Sign in with the new one.")
+		http.Redirect(w, r, "/admin/login", http.StatusFound)
 		return
 	}
 

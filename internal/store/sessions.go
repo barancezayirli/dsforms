@@ -78,15 +78,6 @@ func (s *Store) DeleteSession(token string) error {
 	return nil
 }
 
-// DeleteUserSessions removes all sessions for the given user.
-func (s *Store) DeleteUserSessions(userID string) error {
-	_, err := s.conn().Exec("DELETE FROM sessions WHERE user_id = ?", userID)
-	if err != nil {
-		return fmt.Errorf("delete user sessions: %w", err)
-	}
-	return nil
-}
-
 // CleanExpiredSessions removes all expired sessions from the database.
 func (s *Store) CleanExpiredSessions() error {
 	_, err := s.conn().Exec("DELETE FROM sessions WHERE expires_at <= datetime('now')")
