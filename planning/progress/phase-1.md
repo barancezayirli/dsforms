@@ -163,3 +163,5 @@
 - 2026-12-22 12:12 T15 claimed by phase-1/t15-coverage: first part written (handler, auth, mcpserver, sender, flash, screen); the rest after F5, F6 and F7
 - 2026-12-22 12:19 the owner decided: an empty email field is accepted (D27), the waitlist's "already joined" stays (D28), the check for random letters gets less strict in this phase (D29, new task T18)
 - 2026-12-22 12:19 F5 merged at a730eb6; GitHub's run 51145548415 of its branch is green
+- 2026-12-22 12:29 F5 done: gates passed at a730eb6
+- 2026-12-22 12:29 T18 claimed by phase-1/t18-letters, tests being written; T15's first part being built

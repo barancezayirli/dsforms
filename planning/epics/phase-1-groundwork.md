@@ -754,7 +754,7 @@ Produces: one function that reads the fields of a visitor's post, used by both h
 - [x] GRD-AC51: sent_in_parts_test.go, e2e/multipart.spec.ts; tried on the built program
 
 ### T18 · Spam filter: ordinary names are no random letters
-Status: todo
+Status: in progress
 Covers: GRD-R23, GRD-AC52, GRD-D29
 Depends on: T15
 Touches: internal/screen/internal/score (gibberish.go and its tests), docs where the check is described
