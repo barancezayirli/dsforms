@@ -5,7 +5,9 @@ import (
 	"database/sql/driver"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
+	"log"
 	"os"
 	"time"
 
@@ -41,10 +43,12 @@ type driverConn interface {
 	driver.Validator
 }
 
-// guarded is one connection of a pool, which notes when each write began.
+// guarded is one connection of a pool. A write on it stands in the pool's queue
+// and is asked about as it is committed.
 type guarded struct {
 	driverConn
 	pool  *connector
+	limit time.Duration // the longest a write waits for its turn: its busy_timeout
 	inTx  bool
 	began uint64 // the pool's count of drops when the write under way began
 	// refused is why the write under way was not committed.
@@ -52,15 +56,46 @@ type guarded struct {
 }
 
 // guard wraps a connection that was just opened.
-func (c *connector) guard(conn driver.Conn) (driver.Conn, error) {
+func (c *connector) guard(ctx context.Context, conn driver.Conn) (driver.Conn, error) {
 	all, ok := conn.(driverConn)
 	hooks, asks := conn.(sqlite.HookRegisterer)
 	if !ok || !asks {
 		return nil, errors.New("the SQLite driver cannot be asked about a write")
 	}
-	g := &guarded{driverConn: all, pool: c, began: c.drops.Load()}
+	limit, err := oneNumber(ctx, all, "PRAGMA busy_timeout")
+	if err != nil {
+		return nil, err
+	}
+	g := &guarded{driverConn: all, pool: c, limit: time.Duration(limit) * time.Millisecond, began: c.drops.Load()}
 	hooks.RegisterCommitHook(g.mayCommit)
 	return g, nil
+}
+
+// enter waits in the queue for a statement outside a transaction, or for a
+// transaction, and gives SQLite what is left of the limit. leave ends the write.
+func (g *guarded) enter(ctx context.Context) (leave func(), err error) {
+	from := time.Now()
+	if err := g.pool.turns.join(ctx, g.limit); err != nil {
+		return nil, err
+	}
+	waited := time.Since(from)
+	if waited < 10*time.Millisecond {
+		return g.pool.turns.leave, nil
+	}
+	wait := func(limit time.Duration) error {
+		_, err := g.driverConn.ExecContext(context.WithoutCancel(ctx), fmt.Sprint("PRAGMA busy_timeout = ", max(limit, 0).Milliseconds()), nil)
+		return err
+	}
+	if err := wait(g.limit - waited); err != nil {
+		g.pool.turns.leave()
+		return nil, err
+	}
+	return func() {
+		if err := wait(g.limit); err != nil {
+			log.Printf("a connection could not be given its wait again: %v", err)
+		}
+		g.pool.turns.leave()
+	}, nil
 }
 
 // DropWaiting has every write that has begun on this pool refused. A restore
@@ -72,9 +107,6 @@ func (g *guarded) DropWaiting() {
 
 // begin notes where a statement outside a transaction, or a transaction, begins.
 func (g *guarded) begin(ctx context.Context) {
-	if g.inTx {
-		return
-	}
 	g.began, g.refused = g.pool.drops.Load(), nil
 	if g.began == 0 {
 		return
@@ -99,50 +131,130 @@ func (c *connector) isClosed() bool {
 
 // waiting is how many writes of this store have begun and do not have the turn yet:
 // those in the queue, and the first of it, which asks SQLite. The tests look at it.
-func (s *Store) waiting() int { panic("todo") }
+func (s *Store) waiting() int {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.pool.turns.waiting()
+}
 
-// why puts the reason of a refusal in the place of SQLite's own error for it,
-// which only says that a constraint failed.
+// refusal is an error a person is told in a sentence of ours, with its cause kept.
+type refusal struct{ sentence, cause error }
+
+func (r refusal) Error() string   { return r.sentence.Error() }
+func (r refusal) Unwrap() []error { return []error{r.sentence, r.cause} }
+
+// why puts a sentence in the place of SQLite's own error for a write that was not
+// done.
 func (g *guarded) why(err error) error {
-	if err != nil && g.refused != nil {
-		return fmt.Errorf("nothing was stored: %w", g.refused)
+	var coded interface{ Code() int }
+	switch {
+	case err == nil:
+		return nil
+	case g.refused != nil:
+		return refusal{g.refused, err}
+	case errors.As(err, &coded) && coded.Code()&0xff == 5: // SQLITE_BUSY
+		return refusal{errBusy, err}
 	}
 	return err
 }
 
 func (g *guarded) ExecContext(ctx context.Context, query string, args []driver.NamedValue) (driver.Result, error) {
-	g.begin(ctx)
+	if !g.inTx {
+		g.begin(ctx)
+		if writes(query) {
+			leave, err := g.enter(ctx)
+			if err != nil {
+				return nil, err
+			}
+			defer leave()
+		}
+	}
 	result, err := g.driverConn.ExecContext(ctx, query, args)
 	return result, g.why(err)
 }
 
+// QueryContext keeps the place of a write that gives rows back until they are
+// closed, which is when it is committed at the latest.
 func (g *guarded) QueryContext(ctx context.Context, query string, args []driver.NamedValue) (driver.Rows, error) {
-	g.begin(ctx)
-	return g.driverConn.QueryContext(ctx, query, args)
+	if !g.inTx {
+		g.begin(ctx)
+	}
+	if !writes(query) {
+		return g.driverConn.QueryContext(ctx, query, args)
+	}
+	leave := func() {}
+	if !g.inTx {
+		var err error
+		if leave, err = g.enter(ctx); err != nil {
+			return nil, err
+		}
+	}
+	rows, err := g.driverConn.QueryContext(ctx, query, args)
+	if err != nil {
+		leave()
+		return nil, g.why(err)
+	}
+	return guardedRows{rows, g, leave}, nil
+}
+
+type guardedRows struct {
+	driver.Rows
+	conn  *guarded
+	leave func()
+}
+
+func (r guardedRows) Next(dest []driver.Value) error {
+	if err := r.Rows.Next(dest); err != io.EOF {
+		return r.conn.why(err)
+	}
+	return io.EOF
+}
+
+func (r guardedRows) Close() error {
+	defer r.leave()
+	return r.conn.why(r.Rows.Close())
 }
 
 func (g *guarded) BeginTx(ctx context.Context, opts driver.TxOptions) (driver.Tx, error) {
 	g.begin(ctx)
-	tx, err := g.driverConn.BeginTx(ctx, opts)
+	leave, err := g.enter(ctx)
 	if err != nil {
 		return nil, err
 	}
+	tx, err := g.driverConn.BeginTx(ctx, opts)
+	if err != nil {
+		leave()
+		return nil, g.why(err)
+	}
+	g.pool.turns.has()
 	g.inTx = true
-	return guardedTx{tx, g}, nil
+	return guardedTx{tx, g, leave}, nil
 }
 
 type guardedTx struct {
 	driver.Tx
-	conn *guarded
+	conn  *guarded
+	leave func()
+}
+
+func (t guardedTx) end() {
+	t.conn.inTx = false
+	t.leave()
 }
 
 func (t guardedTx) Commit() error {
-	defer func() { t.conn.inTx = false }()
-	return t.conn.why(t.Tx.Commit())
+	defer t.end()
+	err := t.Tx.Commit()
+	if err != nil {
+		// SQLite leaves some refused transactions open, with the turn still theirs.
+		// Where it did not, there is none to roll back, and that is what it says.
+		_ = t.Tx.Rollback()
+	}
+	return t.conn.why(err)
 }
 
 func (t guardedTx) Rollback() error {
-	defer func() { t.conn.inTx = false }()
+	defer t.end()
 	return t.Tx.Rollback()
 }
 

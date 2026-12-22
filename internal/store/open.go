@@ -48,6 +48,7 @@ const (
 type connector struct {
 	name, address string
 	file          os.FileInfo
+	turns         turns
 
 	drops     atomic.Uint64 // how often what was waiting to be written was dropped
 	droppedAt atomic.Int64  // when that last was, in nanoseconds since 1970
@@ -110,42 +111,50 @@ func (c *connector) Connect(ctx context.Context) (driver.Conn, error) {
 		}
 		return nil, err
 	}
-	return c.guard(conn)
+	return c.guard(ctx, conn)
 }
 
-func firstRead(ctx context.Context, conn driver.Conn) (err error) {
+func firstRead(ctx context.Context, conn driver.Conn) error {
 	q, ok := conn.(driver.QueryerContext)
 	if !ok {
 		return errors.New("the SQLite driver cannot be asked for a first read")
 	}
-	rows, err := q.QueryContext(ctx, "PRAGMA schema_version", nil)
+	_, err := oneNumber(ctx, q, "PRAGMA schema_version")
+	return err
+}
+
+// oneNumber is the answer of a statement that gives one number, or none.
+func oneNumber(ctx context.Context, conn driver.QueryerContext, query string) (n int64, err error) {
+	rows, err := conn.QueryContext(ctx, query, nil)
 	if err != nil {
-		return err
+		return 0, err
 	}
 	defer func() { err = errors.Join(err, rows.Close()) }()
-	if err := rows.Next(make([]driver.Value, 1)); err != nil && !errors.Is(err, io.EOF) {
-		return err
+	row := make([]driver.Value, 1)
+	if err := rows.Next(row); err != nil && !errors.Is(err, io.EOF) {
+		return 0, err
 	}
-	return nil
+	n, _ = row[0].(int64)
+	return n, nil
 }
 
 // openFile makes the pool for a data file that is there. path is a file's name,
 // or a file: address whose options are kept; options are further ones.
-func openFile(path, options string) (*sql.DB, string, error) {
+func openFile(path, options string) (*sql.DB, *connector, string, error) {
 	name, query, _ := sqlfile.Parse(path)
 	if query != "" {
 		options = query
 	}
 	name, err := sqlfile.Clean(name)
 	if err != nil {
-		return nil, "", fmt.Errorf("open database: %w", err)
+		return nil, nil, "", fmt.Errorf("open database: %w", err)
 	}
 	file, err := os.Stat(name)
 	if errors.Is(err, fs.ErrNotExist) {
-		return nil, "", movedError{name}
+		return nil, nil, "", movedError{name}
 	}
 	if err != nil {
-		return nil, "", fmt.Errorf("open database: %w", err)
+		return nil, nil, "", fmt.Errorf("open database: %w", err)
 	}
 	all := ourOptions
 	for _, option := range strings.Split(options, "&") {
@@ -153,12 +162,13 @@ func openFile(path, options string) (*sql.DB, string, error) {
 			all += "&" + option
 		}
 	}
-	db := sql.OpenDB(&connector{name: name, address: sqlfile.Address(name, all), file: file, closed: make(chan struct{})})
+	pool := &connector{name: name, address: sqlfile.Address(name, all), file: file, closed: make(chan struct{})}
+	db := sql.OpenDB(pool)
 	if err := db.Ping(); err != nil {
 		if !errors.As(err, new(movedError)) {
 			err = fmt.Errorf("open database: %w", err)
 		}
-		return nil, "", errors.Join(err, db.Close())
+		return nil, nil, "", errors.Join(err, db.Close())
 	}
-	return db, options, nil
+	return db, pool, options, nil
 }

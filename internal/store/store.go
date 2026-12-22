@@ -36,8 +36,9 @@ var ErrNotFound = sql.ErrNoRows
 type Store struct {
 	// mu guards db, which Reopen replaces while the server is serving. Read
 	// through conn(); write only in Reopen.
-	mu sync.RWMutex
-	db *sql.DB
+	mu   sync.RWMutex
+	db   *sql.DB
+	pool *connector // of db, nil with no file
 	// options are those of the address the store was opened with, which a
 	// reopening after a restore keeps.
 	options string
@@ -78,7 +79,7 @@ func New(path string) (*Store, error) {
 // one. path is a file's name, whatever characters are in it, or a file: address,
 // whose options are kept.
 func Open(path string) (*Store, error) {
-	db, options, err := openFile(path, "")
+	db, pool, options, err := openFile(path, "")
 	if err != nil {
 		return nil, err
 	}
@@ -86,7 +87,7 @@ func Open(path string) (*Store, error) {
 	if err != nil {
 		return nil, errors.Join(err, db.Close())
 	}
-	s.options = options
+	s.pool, s.options = pool, options
 	return s, nil
 }
 
@@ -202,7 +203,7 @@ func (s *Store) conn() *sql.DB {
 func (s *Store) Reopen(path string) error {
 	// Never makes the file: an empty one here would be reported as a restore or
 	// a rollback that worked.
-	newDB, _, err := openFile(path, s.options)
+	newDB, pool, _, err := openFile(path, s.options)
 	if err != nil {
 		return fmt.Errorf("reopen: %w", err)
 	}
@@ -220,7 +221,7 @@ func (s *Store) Reopen(path string) error {
 	if s.db != nil {
 		s.db.Close()
 	}
-	s.db = newDB
+	s.db, s.pool = newDB, pool
 	return nil
 }
 
