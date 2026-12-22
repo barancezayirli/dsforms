@@ -14,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/barancezayirli/formward/internal/broadcaster"
 	"github.com/barancezayirli/formward/internal/postbox"
 	"github.com/barancezayirli/formward/internal/store"
 )
@@ -112,7 +113,12 @@ func TestNobodyGetsAnEmailTwiceHoweverTheProgramEnds(t *testing.T) { // F7, S1
 				for _, who := range p.goesOn(t) {
 					had[who]++
 				}
+				const settled = "SELECT email, status, attempts, error, updated_at FROM deliveries ORDER BY email"
+				first := p.rows(t, settled)
 				page := p.aboutTheEmail(t)
+				if again := p.rows(t, settled); !slices.Equal(again, first) {
+					t.Errorf("F7 one more start changes %q to %q", first, again)
+				}
 				unsure := whysOf(page)
 				for _, who := range []string{"p1@example.com", "p2@example.com", "p3@example.com"} {
 					why, named := unsure[who]
@@ -286,6 +292,89 @@ func TestAnEmailUnderWayIsStillToGo(t *testing.T) { // F7, S1
 	}
 	if n != 3 {
 		t.Errorf("%d emails were under way, want 3", n)
+	}
+}
+
+// TestWhatIsSaidOfAnEmailUnderWayAndOnceItIsSettled: beside one that was sent and one
+// that failed. While the mail server has it, it waits, and nothing is said of it
+// beside that number. Its answer is never written, as when the program is killed: a
+// new worker settles it, once, and by what was known of it before.
+func TestWhatIsSaidOfAnEmailUnderWayAndOnceItIsSettled(t *testing.T) { // F7, S1
+	t.Parallel()
+	for name, tt := range map[string]struct {
+		tries int
+		why   string // of the last of these tries
+		says  string // at the end
+	}{
+		"never tried before": {0, "", mayHaveArrived},
+		"refused for now":    {1, "send mail: RCPT: 451 try again later", mayHaveArrived},
+		"sent before, and that was not saved": {1,
+			store.ReasonSentUnsaved + " (database is locked) — this address may receive the broadcast more than once", wasSent(2)},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			var during func()
+			r, s, box, worker := mailRouter(t, &postbox.Box{Answer: func(postbox.Mail) string { during(); return "" }})
+			aWaitlist(t, s, "w1", "Launch", 3)
+			sentTo(t, s, "one", "News", 1, 1, 1)
+			const failed, last = "one-1@example.com", "one-2@example.com"
+			if _, err := s.DB().Exec("UPDATE deliveries SET attempts = ?, error = ? WHERE email = ? AND status = 'pending'", tt.tries, tt.why, last); err != nil {
+				t.Fatal(err)
+			}
+			const path = "/admin/waitlists/w1/broadcasts/one"
+			v, other := admin(t, r), admin(t, r)
+			var page, list answer
+			during = func() {
+				page, list = other.get(path), other.get(writeTo)
+				if _, err := s.DB().Exec(nothingIsWritten); err != nil {
+					t.Error(err)
+				}
+			}
+			inARow(t, 2, worker.RunOnce)
+			if got := recipients(box); !slices.Equal(got, []string{last}) {
+				t.Fatalf("an email went to %q, want %q alone", got, last)
+			}
+			if got, want := readSent(t, page), (numbers{"sent": "1", "all": "3", "waiting": "1", "failed": "1"}); !maps.Equal(got, want) {
+				t.Errorf("F7 while it is under way the page says %v, want %v", got, want)
+			}
+			if whys := whysOf(page); len(whys) != 1 || whys[failed] == "" || !strings.Contains(page.words, "after 3 tries") {
+				t.Errorf("F7 while it is under way the page names %q, want the one that failed after 3 tries", whys)
+			}
+			if !strings.Contains(list.words, "1 of 3 sent · sending · 1 failed") {
+				t.Errorf("F7 while it is under way the list of emails says %q", mainOf(list).words)
+			}
+
+			if _, err := s.DB().Exec(allIsWritten); err != nil {
+				t.Fatal(err)
+			}
+			const row = "SELECT status || ' ' || attempts || ' ' || error || ' ' || updated_at FROM deliveries WHERE email = '" + last + "'"
+			next := broadcaster.Worker{Store: s, Mailer: worker.Mailer, BatchSize: 10, MaxAttempts: 3}
+			during = func() { t.Error("F7 it is sent again") }
+			inARow(t, 1, next.RunOnce)
+			settled := value(t, s.DB(), row)
+			// So that a second time would be seen.
+			if _, err := s.DB().Exec("CREATE TRIGGER once BEFORE UPDATE ON deliveries BEGIN SELECT RAISE(ABORT, 'zz-again'); END"); err != nil {
+				t.Fatal(err)
+			}
+			for range 2 {
+				if _, err := next.RunOnce(); err != nil {
+					t.Errorf("F7 it is settled, and a round of the worker writes to it again: %v", err)
+				}
+			}
+			if again := value(t, s.DB(), row); again != settled {
+				t.Errorf("F7 it is settled as %q, and then as %q", settled, again)
+			}
+			a := must(t, v.get(path), 200)
+			if got, want := readSent(t, a), (numbers{"sent": "1", "all": "3", "waiting": "0", "failed": "2"}); !maps.Equal(got, want) {
+				t.Errorf("F7 once it is settled the page says %v, want %v", got, want)
+			}
+			if whys := whysOf(a); len(whys) != 2 || whys[last] != tt.says || whys[failed] != whysOf(page)[failed] {
+				t.Errorf("F7 once it is settled the page says %q, want of %s %q, and of %s what it said before", whys, last, tt.says, failed)
+			}
+			if !strings.Contains(a.words, "Failed 2 "+seeWhy) || strings.Contains(a.words, "It goes on") {
+				t.Errorf("F7 the two were tried %d and 3 times, and the page says %q", tt.tries+1, mainOf(a).words)
+			}
+		})
 	}
 }
 

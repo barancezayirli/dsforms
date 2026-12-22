@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"database/sql"
 	"fmt"
+	"io"
 	"net"
 	"net/http"
 	"net/http/cookiejar"
@@ -140,6 +141,7 @@ type program struct {
 	ended         func(within time.Duration) (code int, err error) // waits until the server has ended by itself
 	logged        func() string                                    // ends the running server and returns what it said on its error output
 	printed       string                                           // what a run that ended wrote to its standard output
+	unheard       *gate                                            // when set, nobody reads what the program says before it is let go
 }
 
 // run prepares one run of the program. It gets the settings named here and no
@@ -246,6 +248,9 @@ func (p *program) runs(t *testing.T, args ...string) (site string, printed *byte
 	printed = new(bytes.Buffer)
 	cmd := p.run([]string{"LISTEN_ADDR=" + addr, "BASE_URL=" + site, "SECRET_KEY=" + strings.Repeat("k", 32)}, args...)
 	cmd.Stdout, cmd.Stderr = printed, &output
+	if p.unheard != nil {
+		cmd.Stderr = readLater{&output, p.unheard}
+	}
 	if err := cmd.Start(); err != nil {
 		t.Fatal(err)
 	}
@@ -255,6 +260,9 @@ func (p *program) runs(t *testing.T, args ...string) (site string, printed *byte
 		_ = cmd.Wait() // it is killed, or its output says why it ended
 	}()
 	p.stop = func() {
+		if p.unheard != nil {
+			p.unheard.letGo() // or its end is not seen
+		}
 		_ = cmd.Process.Kill()
 		<-ended
 	}
@@ -284,6 +292,18 @@ func (p *program) runs(t *testing.T, args ...string) (site string, printed *byte
 	}
 	t.Cleanup(p.stop)
 	return site, printed, ended
+}
+
+// readLater takes what is written to it once its gate is open. Until then a program
+// that has more to say than a pipe holds waits at that line.
+type readLater struct {
+	io.Writer
+	*gate
+}
+
+func (l readLater) Write(b []byte) (int, error) {
+	l.wait()
+	return l.Writer.Write(b)
 }
 
 // storedPassword reads what the program stored for a user. It opens the file

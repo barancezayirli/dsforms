@@ -1,7 +1,6 @@
 package main
 
 import (
-	"bufio"
 	"errors"
 	"go/ast"
 	"go/token"
@@ -263,23 +262,6 @@ func (s *session) answers(t *testing.T, path string) *begun {
 	return b
 }
 
-// slowly reads a little at a time until it is told that this was enough.
-type slowly struct {
-	io.Reader
-	enough <-chan struct{}
-	pace   *time.Ticker
-}
-
-func (s slowly) Read(p []byte) (int, error) {
-	select {
-	case <-s.enough:
-	default:
-		<-s.pace.C
-		p = p[:min(len(p), 2048)]
-	}
-	return s.Reader.Read(p)
-}
-
 // downloads are answers of more than 6 MB: one that comes from a file and one that
 // is written line by line.
 var downloads = []string{"/admin/backups/export", "/admin/forms/big/export"}
@@ -302,68 +284,6 @@ func TestAnAnswerThatNobodyReadsIsEnded(t *testing.T) { // F7, S2
 	for path, b := range begun {
 		if status, body, err := b.hears(longest); err == nil && status != 0 {
 			t.Errorf("F7 nobody read %s, and all of it came, %d with %d bytes: this test does not reach what it is about", path, status, len(body))
-		}
-	}
-}
-
-// TestASlowReaderGetsAllOfAnAnswer: each download takes more than twice as
-// long as a piece of it may, and so does a message that waits for its turn before
-// there is a word of an answer.
-func TestASlowReaderGetsAllOfAnAnswer(t *testing.T) { // F7, S2
-	t.Parallel()
-	p := installed(t, reading)
-	p.sql(t, "INSERT INTO forms (id, name) VALUES ('big', 'Big')")
-	site := p.start(t)
-	p.getsBig(t, site)
-	owner := signIn(t, site, "ada", passphrase)
-	enough := make(chan struct{})
-	type heard struct {
-		path string
-		size int
-		err  error
-	}
-	all := make(chan heard, len(downloads))
-	for _, path := range downloads {
-		b := owner.answers(t, path)
-		pace := time.NewTicker(10 * time.Millisecond)
-		defer pace.Stop()
-		if err := b.conn.SetReadDeadline(time.Time{}); err != nil {
-			t.Fatal(err)
-		}
-		go func() {
-			b.in = bufio.NewReader(slowly{b.in, enough, pace})
-			resp, err := http.ReadResponse(b.in, nil)
-			if err != nil {
-				all <- heard{path, 0, err}
-				return
-			}
-			defer resp.Body.Close()
-			n, err := io.Copy(io.Discard, resp.Body)
-			all <- heard{path, int(n), err}
-		}()
-	}
-	letGo := aWriter(t, p.data(newData))
-	kind, message := asAlways(text("message", "waits for its turn"))
-	waits := begins(t, site, "/f/ada", kind, message)
-	waits.sendsTheRest(t)
-
-	// It is ended after more than twice that time, and came after the others had begun.
-	if newBegun(dial(t, site)).isEnded(t, "a connection that asks for nothing"); t.Failed() {
-		t.Fatal("F7 no time was up, so the rest tests nothing")
-	}
-	letGo()
-	if status, said, err := waits.hears(longest); status != http.StatusOK || err != nil {
-		t.Errorf("F7 a message that waits for its turn: %d %.200q, %v; want 200", status, said, err)
-	}
-	close(enough)
-	for range downloads {
-		select {
-		case got := <-all:
-			if got.err != nil || got.size < 6_000_000 {
-				t.Errorf("F7 a slow reader of %s has %d bytes, %v; want all of it", got.path, got.size, got.err)
-			}
-		case <-time.After(longest):
-			t.Fatal("F7 a download that is read does not come to an end")
 		}
 	}
 }

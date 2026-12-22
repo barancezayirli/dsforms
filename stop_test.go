@@ -710,8 +710,9 @@ func TestAStopDoesNotWaitForWhoAsksNothing(t *testing.T) { // F7, S5
 	t.Errorf("F7 with silent connections open three stops took %s, want one under 3s", took)
 }
 
-// TestAStopWhileTheProgramStarts: what goes on in the background has begun, and there
-// are so many rules to check that nothing is answered yet.
+// TestAStopWhileTheProgramStarts: what goes on in the background has begun, and
+// nothing is answered yet. The start is held there: it has more to say about the rules
+// than a pipe holds, and nobody reads it until the signal is given.
 func TestAStopWhileTheProgramStarts(t *testing.T) { // F7, S6
 	t.Parallel()
 	for name, begun := range map[string]func(t *testing.T, p *program, mails *gate){
@@ -736,8 +737,9 @@ func TestAStopWhileTheProgramStarts(t *testing.T) { // F7, S6
 			p.anEmailToAll(t, 2)
 			p.last = mailingBy(box)
 			p.sql(t, "INSERT INTO submissions (id, form_id, data, is_held, notified, created_at, held_at) VALUES ('old', 'ada', '{}', 1, 0, '2026-01-01 00:00:00', '2026-01-01 00:00:00')",
-				`WITH RECURSIVE i(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM i WHERE n < 60000)
-				INSERT INTO filter_rules (id, kind, type, value) SELECT 'r' || n, 'block', 'email', 'r' || n || '@example.com' FROM i`)
+				`WITH RECURSIVE i(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM i WHERE n < 3000)
+				INSERT INTO filter_rules (id, kind, type, value) SELECT 'r' || n, 'block', 'email', 'no address ' || n FROM i`)
+			p.unheard = newGate(t)
 			site, _, _ := p.runs(t)
 			begun(t, p, mails)
 			if conn, err := net.Dial("tcp", strings.TrimPrefix(site, "http://")); err == nil {
@@ -747,6 +749,7 @@ func TestAStopWhileTheProgramStarts(t *testing.T) { // F7, S6
 			if err := p.signal(syscall.SIGTERM); err != nil {
 				t.Fatal(err)
 			}
+			p.unheard.letGo()
 			mails.letGo()
 			p.endsWithAllDone(t)
 			got := p.rows(t, allDelivered)

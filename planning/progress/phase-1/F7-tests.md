@@ -1,5 +1,5 @@
 # F7 · tests stage
-Commits: the three with `Tests: F7`. Outside tests run the built program with real signals; the driver is stopping_test.go. All were green
+Commits: those with `Tests: F7`. Outside tests run the built program with real signals; the driver is stopping_test.go. All were green
 together on a rough build in a throwaway copy, and 24 breaks of it each turned the test for it red.
 
 | Decided | Test (stop_test.go unless said) | Now |
@@ -20,9 +20,9 @@ together on a rough build in a throwaway copy, and 24 breaks of it each turned t
 | 1, first question | `TestASlowServiceHoldsUpNoOther`: a slow mail server or webhook, a new message or two given back | red; a new message with a slow webhook is green, red on a break |
 | 5 | `TestAStartThatFailsIsNoGoodEnd`, `TestACommandEndsAsAnyProgramDoes` | green, red on a break |
 | 6 | `TestEverythingInTheBackgroundIsCounted`; internal/underway/underway_test.go, 8 tests | red |
-| S1 | stop_waitlist_test.go: two ends of the program at four points of an email's way, nothing can be written, the page meanwhile, a power cut | red; the last two green, red on a break |
-| S2 | `TestAnAnswerThatNobodyReadsIsEnded`; `TestASlowReaderGetsAllOfAnAnswer` | red; green, red on a break |
-| S3, S5, S6 | `TestWhatIsStoredInTheLastSecondIsCounted`, `TestAStopDoesNotWaitForWhoAsksNothing`, `TestAStopWhileTheProgramStarts` | red; S5 green, red on a break |
+| S1 | stop_waitlist_test.go: two ends of the program at four points of an email's way, nothing can be written, the page meanwhile and once it is settled, a power cut | red; the last two green, red on a break |
+| S2 | `TestAnAnswerThatNobodyReadsIsEnded` (the program); answer_time_test.go: the server on a virtual clock (`testing/synctest`), and how much Linux keeps of an answer, in bytes | green, red on a break |
+| S3, S5, S6 | `TestWhatIsStoredInTheLastSecondIsCounted`, `TestAStopDoesNotWaitForWhoAsksNothing`, `TestAStopWhileTheProgramStarts` (held where nobody reads its log) | red; S5 green, red on a break |
 
 Stubs: internal/underway (`Go`, `Every`, `Stopping`, `Stop`, `Wait`), stop.go (`newServer` and the four times), `serverDeps.work`.
 

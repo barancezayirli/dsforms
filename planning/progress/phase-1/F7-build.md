@@ -26,9 +26,8 @@
   restore, or an answer that could not be written. A column or a table would have needed edits to other tests.
 - A waitlist email is now 2 writes (under way, answer); it was 1. Each round also reads once.
 - S2: `paced` in `stop.go`: 32 KB a deadline, and a send buffer of 128 KB. Without the buffer
-  `TestASlowReaderGetsAllOfAnAnswer` fails every time on Linux (it keeps megabytes, and a waiting write goes on
+  a slow reader is cut off on Linux (`TestLittleIsKeptForWhoReads`: it keeps megabytes, and a waiting write goes on
   only when a third is free); passing with it in `golang:1.25.4-bookworm`. A far reader gets about 1 MB/s or more.
 - S3: `underway.GiveUp`: who is cut off says so; requests are those there were when the time was up.
 - S6: `listenForStop` begins the stop from the signal, also while the program still starts.
-- Thin: on macOS one piece of that test waits up to 1.3 s of its 1.5 s whatever the buffer; it failed in 2 full
-  runs under load. On Linux `TestAStopWhileTheProgramStarts` failed once in about 11 full runs, cause not found.
+- Two tests that depended on the computer's speed were repaired after the build (F7-tests.md, S2 and S6); the program was not at fault.
