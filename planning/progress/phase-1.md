@@ -42,3 +42,4 @@
 - 2026-12-21 21:34 T7 tests 60fc7cb; questions decided
 - 2026-12-21 21:39 T7 tests complete 87f104a; build started
 - 2026-12-21 21:44 T6 fix round 1 at 8434357 (100 of 100 restores beside commands, ten times); five more tests asked for
+- 2026-12-21 22:07 T7 built at a388119, gates passed; review and screen check started. F2 (signing in) claimed
