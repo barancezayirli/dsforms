@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/barancezayirli/formward/internal/ownprocess"
 	"github.com/barancezayirli/formward/internal/screen"
 )
 
@@ -236,6 +237,9 @@ func TestDeleteFilterRuleUnknownID(t *testing.T) {
 // It is refused as a wrong value is, and nothing is stored.
 func TestNoRuleIsSavedThatCanNeverMatch(t *testing.T) {
 	t.Parallel()
+	if !ownprocess.Is(t) {
+		return
+	}
 	s := mustNew(t)
 	kinds := []string{screen.KindBlock, screen.KindAllow}
 	types := []string{screen.TypeEmail, screen.TypeDomain, screen.TypeIP, screen.TypeCIDR, screen.TypeKeyword}
@@ -300,6 +304,9 @@ func TestNoRuleIsSavedThatCanNeverMatch(t *testing.T) {
 // F4-3: what can match is still saved, in the form that the page shows.
 func TestARuleThatCanMatchIsSavedInItsPlainForm(t *testing.T) {
 	t.Parallel()
+	if !ownprocess.Is(t) {
+		return
+	}
 	for _, tt := range []struct{ ruleType, typed, saved string }{
 		{screen.TypeDomain, "@example.com", "example.com"}, {screen.TypeDomain, " @Example.COM ", "example.com"}, {screen.TypeDomain, ".example.com", "example.com"},
 		{screen.TypeDomain, "mail.example.com", "mail.example.com"}, {screen.TypeDomain, "example.com.", "example.com"}, {screen.TypeDomain, "@Example.com.", "example.com"},
