@@ -569,7 +569,7 @@ Produces: `docs/upgrading.md`
 - GRD-R7: the registry refuses one of the two names → the release run fails and shows it (default)
 - GRD-AC13: the release workflow → builds once and names that image under both names (default)
 - GRD-AC13: QA: after the release, both names at one version → the same fingerprint (default)
-- GRD-R9: the guide on what changes → it names signing in once more, the new email subject, the new token start, the new button words, the kept data file name and both image names (GRD-D4 to GRD-D8, GRD-D11)
+- GRD-R9: the guide on what changes → it names signing in once more, the new subjects of both emails (a new message and the daily summary), the new file name of a backup downloaded from the page, the new token start, the new button words, the kept data file name and both image names (GRD-D4 to GRD-D8, GRD-D11)
 - GRD-R9: the guide on data → make a copy first, and keep the volume, the folder and the path setting as they are (default)
 - GRD-R9: QA: the guide's way back, followed on an upgraded install → the earlier version opens the same data, with the messages received since (design §1)
 - GRD-R9: every version, command and image name in the guide → it exists (default)
