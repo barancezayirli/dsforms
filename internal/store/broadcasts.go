@@ -54,6 +54,84 @@ const (
 	DeliveryStatusFailed  = "failed"
 )
 
+// ReasonSentUnsaved is how the reason begins of a delivery whose email went out
+// while that could not be written down. Once a delivery has it, it stays.
+const ReasonSentUnsaved = "delivered, but the result could not be saved"
+
+// Why a broadcast to a waitlist was not made.
+var (
+	ErrNobody       = errors.New("nobody is on the waitlist")
+	ErrCountChanged = errors.New("the number of people has changed")
+)
+
+// BroadcastToWaitlist makes a broadcast for everyone who is on its waitlist as it
+// is made, and says how many those are. shown, unless nil, is the number that
+// whoever sends it was shown: with another number nothing is made. With
+// ErrNobody and ErrCountChanged the number is that of now.
+func (s *Store) BroadcastToWaitlist(b Broadcast, shown *int) (int, error) {
+	tx, err := s.conn().Begin()
+	if err != nil {
+		return 0, fmt.Errorf("broadcast to waitlist: %w", err)
+	}
+	defer tx.Rollback()
+
+	// Written first: that takes the lock, so nobody joins or leaves between the
+	// reading of the people and the end.
+	if err := insertBroadcast(tx, b); err != nil {
+		return 0, fmt.Errorf("broadcast to waitlist: %w", err)
+	}
+	rows, err := tx.Query("SELECT email FROM waitlist_entries WHERE waitlist_id = ? ORDER BY rowid DESC", b.WaitlistID)
+	if err != nil {
+		return 0, fmt.Errorf("broadcast to waitlist: its people: %w", err)
+	}
+	defer rows.Close()
+	var emails []string
+	for rows.Next() {
+		var email string
+		if err := rows.Scan(&email); err != nil {
+			return 0, fmt.Errorf("broadcast to waitlist: its people: %w", err)
+		}
+		emails = append(emails, email)
+	}
+	if err := rows.Err(); err != nil {
+		return 0, fmt.Errorf("broadcast to waitlist: its people: %w", err)
+	}
+	switch {
+	case len(emails) == 0:
+		return 0, ErrNobody
+	case shown != nil && *shown != len(emails):
+		return len(emails), ErrCountChanged
+	}
+	if err := insertDeliveries(tx, b.ID, emails); err != nil {
+		return 0, fmt.Errorf("broadcast to waitlist: %w", err)
+	}
+	if err := tx.Commit(); err != nil {
+		return 0, fmt.Errorf("broadcast to waitlist: %w", err)
+	}
+	return len(emails), nil
+}
+
+func insertBroadcast(tx *sql.Tx, b Broadcast) error {
+	_, err := tx.Exec(
+		"INSERT INTO broadcasts (id, waitlist_id, subject, body, status) VALUES (?, ?, ?, ?, 'sending')",
+		b.ID, b.WaitlistID, b.Subject, b.Body,
+	)
+	return err
+}
+
+func insertDeliveries(tx *sql.Tx, broadcastID string, emails []string) error {
+	for _, email := range emails {
+		_, err := tx.Exec(
+			"INSERT INTO deliveries (id, broadcast_id, email) VALUES (?, ?, ?)",
+			uuid.New().String(), broadcastID, email,
+		)
+		if err != nil {
+			return fmt.Errorf("delivery: %w", err)
+		}
+	}
+	return nil
+}
+
 // CreateBroadcast inserts a broadcast (always created with status 'sending';
 // the b.Status field is ignored) plus one pending delivery per email, atomically.
 func (s *Store) CreateBroadcast(b Broadcast, emails []string) error {
@@ -63,21 +141,11 @@ func (s *Store) CreateBroadcast(b Broadcast, emails []string) error {
 	}
 	defer tx.Rollback()
 
-	_, err = tx.Exec(
-		"INSERT INTO broadcasts (id, waitlist_id, subject, body, status) VALUES (?, ?, ?, ?, 'sending')",
-		b.ID, b.WaitlistID, b.Subject, b.Body,
-	)
-	if err != nil {
+	if err := insertBroadcast(tx, b); err != nil {
 		return fmt.Errorf("create broadcast: %w", err)
 	}
-	for _, email := range emails {
-		_, err = tx.Exec(
-			"INSERT INTO deliveries (id, broadcast_id, email) VALUES (?, ?, ?)",
-			uuid.New().String(), b.ID, email,
-		)
-		if err != nil {
-			return fmt.Errorf("create broadcast delivery: %w", err)
-		}
+	if err := insertDeliveries(tx, b.ID, emails); err != nil {
+		return fmt.Errorf("create broadcast: %w", err)
 	}
 	return tx.Commit()
 }
@@ -173,11 +241,11 @@ func (s *Store) FailedTries(broadcastID string) (int, error) {
 
 // ListFailedDeliveries returns the first limit of a broadcast's deliveries that
 // were given up, in the order they were made. Of each it gives the address and
-// the reason.
+// the reason and how often it was tried.
 func (s *Store) ListFailedDeliveries(broadcastID string, limit int) ([]Delivery, error) {
 	// A mail server's reason can be a megabyte: only its start is read.
 	rows, err := s.conn().Query(
-		"SELECT email, substr(error, 1, 1000) FROM deliveries WHERE broadcast_id = ? AND status = 'failed' ORDER BY rowid LIMIT ?",
+		"SELECT email, substr(error, 1, 1000), attempts FROM deliveries WHERE broadcast_id = ? AND status = 'failed' ORDER BY rowid LIMIT ?",
 		broadcastID, limit)
 	if err != nil {
 		return nil, fmt.Errorf("list failed deliveries: %w", err)
@@ -187,7 +255,7 @@ func (s *Store) ListFailedDeliveries(broadcastID string, limit int) ([]Delivery,
 	var out []Delivery
 	for rows.Next() {
 		var d Delivery
-		if err := rows.Scan(&d.Email, &d.Error); err != nil {
+		if err := rows.Scan(&d.Email, &d.Error, &d.Attempts); err != nil {
 			return nil, fmt.Errorf("list failed deliveries: %w", err)
 		}
 		out = append(out, d)
@@ -277,14 +345,15 @@ func (s *Store) MarkDeliverySent(id string) error {
 
 // MarkDeliveryFailed records a failed attempt. The delivery stays 'pending'
 // (eligible for retry) until attempts reach maxAttempts, then becomes 'failed'.
+// A reason that says the email went out is never replaced.
 func (s *Store) MarkDeliveryFailed(id, errMsg string, maxAttempts int) error {
 	_, err := s.conn().Exec(`
 		UPDATE deliveries
 		SET attempts = attempts + 1,
-		    error = ?,
+		    error = CASE WHEN instr(error, ?) = 1 THEN error ELSE ? END,
 		    status = CASE WHEN attempts + 1 >= ? THEN 'failed' ELSE 'pending' END,
 		    updated_at = datetime('now')
-		WHERE id = ?`, errMsg, maxAttempts, id)
+		WHERE id = ?`, ReasonSentUnsaved, errMsg, maxAttempts, id)
 	if err != nil {
 		return fmt.Errorf("mark delivery failed: %w", err)
 	}

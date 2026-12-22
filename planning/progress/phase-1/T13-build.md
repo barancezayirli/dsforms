@@ -23,3 +23,13 @@ goes on. With JavaScript the page drops it when it is left.
 - Refused and failed restores keep their sentences. The question's button keeps the pressed button's name.
 - A9 has no text in the findings file: read as removing the two `Error` fields nothing set.
 - With no mail server the write page says so beforehand, and the page after says why each was not sent.
+
+## Last round (D1, N1-N8, A9, E1-E5)
+
+- A button is one line everywhere; in the question each typed name is cut with "…", the address after it first.
+- Two-column lists give each column half; the form column of the quarantine is a fifth of its row.
+- `reach` is gone: `describeReach` gives a []string, and a row keeps both the line and the names.
+- N6 was already in place after the merge.
+- Copy no design gives: "Nobody got it: everyone it was for was removed from the waitlist.", "nobody got it:
+  removed from the waitlist", "It was sent, but that could not be saved." (and "It may have arrived more than
+  once.").

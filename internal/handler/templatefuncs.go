@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"html"
 	"html/template"
+	"strings"
 
 	"github.com/barancezayirli/formward/internal/redact"
 	"github.com/barancezayirli/formward/internal/sender"
@@ -48,6 +49,7 @@ func TemplateFuncs() template.FuncMap {
 		"ruleLabel":        RuleLabel,
 		"initial":          Initial,
 		"isolate":          isolate,
+		"breakable":        breakable,
 		// A listing row asks only whether to show a badge, so it gets the
 		// cheap answer from the same package that gives the detailed one.
 		"hasHidden": redact.Any,
@@ -74,4 +76,11 @@ func dict(pairs ...any) (map[string]any, error) {
 		out[name] = pairs[i+1]
 	}
 	return out, nil
+}
+
+// breakable is a text for a page on which an address in it may go on to the next
+// line after its "@". <wbr> is not copied with the text.
+func breakable(typed string) template.HTML {
+	// Escaped here, and only then given the one element of ours.
+	return template.HTML(strings.ReplaceAll(template.HTMLEscapeString(typed), "@", "@<wbr>"))
 }

@@ -105,6 +105,9 @@ input[type=checkbox], input[type=radio] { accent-color: var(--blue); }
 .dim { color: var(--quieter); }
 .mono { font-family: var(--font-mono); }
 .nowrap { white-space: nowrap; }
+/* A typed text reads in its own direction, and starts at the page's edge like
+   what stands beside or under it. A message is a text of its own. */
+[dir="auto"]:not(.message, textarea, input) { text-align: left; justify-content: left; }
 .truncate { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 a.link { color: var(--blue-ink); }
 a.link:hover { text-decoration: underline; }

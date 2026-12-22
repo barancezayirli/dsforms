@@ -80,11 +80,11 @@
 <div class="person">
   {{if .Plain}}{{else if .Dot}}<span class="unread-dot" aria-hidden="true"></span>{{else}}<span class="person-face {{if .Large}}person-face-lg{{end}} {{if .Unread}}person-unread{{end}}" aria-hidden="true">{{initial .Name}}</span>{{end}}
   <div class="person-text">
-    {{if .Href}}<a class="person-name truncate" {{if .InPlace}}data-held-link{{else}}data-drawer{{end}} dir="auto" href="{{.Href}}" {{if .Current}}aria-current="true"{{end}} {{if .Focus}}autofocus{{end}}>{{.Name}}</a>
-    {{else if eq (print .Head) "h1"}}<h1 class="person-name" dir="auto">{{.Name}}</h1>
-    {{else if eq (print .Head) "h2"}}<h2 class="person-name" dir="auto">{{.Name}}</h2>
-    {{else}}<span class="person-name" dir="auto">{{.Name}}{{with .Tag}} <span class="tag tag-sm" dir="ltr">{{.}}</span>{{end}}</span>{{end}}
-    {{with .Email}}<span dir="auto" class="person-email {{if $.Href}}truncate{{end}}">{{.}}</span>{{end}}
+    {{if .Href}}<a class="person-name truncate" {{if .InPlace}}data-held-link{{else}}data-drawer{{end}} dir="auto" href="{{.Href}}" {{if .Current}}aria-current="true"{{end}} {{if .Focus}}autofocus{{end}}>{{breakable .Name}}</a>
+    {{else if eq (print .Head) "h1"}}<h1 class="person-name" dir="auto">{{breakable .Name}}</h1>
+    {{else if eq (print .Head) "h2"}}<h2 class="person-name" dir="auto">{{breakable .Name}}</h2>
+    {{else}}<span class="person-name" dir="auto">{{breakable .Name}}{{with .Tag}} <span class="tag tag-sm" dir="ltr">{{.}}</span>{{end}}</span>{{end}}
+    {{with .Email}}<span dir="auto" class="person-email {{if $.Href}}truncate{{end}}">{{breakable .}}</span>{{end}}
   </div>
 </div>
 {{end}}

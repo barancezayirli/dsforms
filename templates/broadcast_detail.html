@@ -9,6 +9,9 @@
 {{define "content"}}
 {{template "page-head" (dict "Title" .Broadcast.Subject "Count" .State "CountIcon" .StateIcon "CountBlue" .Broadcast.IsSending)}}
 
+{{if not .Broadcast.Total}}
+{{template "notice" (dict "Kind" "warning" "Text" "Nobody got it: everyone it was for was removed from the waitlist.")}}
+{{else}}
 <div class="number-strip number-strip-3">
   {{template "number" (dict "Label" "Sent" "Value" .Broadcast.Sent "Sub" (print "of " .Broadcast.Total))}}
   {{template "number" (dict "Label" "Waiting" "Value" .Broadcast.Pending "Sub" "to go" "Accent" .Broadcast.Pending)}}
@@ -18,6 +21,7 @@
 {{if .Broadcast.Pending}}<div class="meter" role="img" aria-label="Progress: {{.Percent}}% sent"><i style="width:{{.Percent}}%"></i></div>{{end}}
 
 {{if .Broadcast.IsSending}}<p class="muted">You can leave this page. It goes on, also after a restart.</p>{{end}}
+{{end}}
 
 {{if .Broadcast.Failed}}
 <div class="card">
@@ -31,8 +35,8 @@
       <tbody>
         {{range .NotSent}}
         <tr>
-          <td><bdi>{{.Email}}</bdi></td>
-          <td data-label="Why"><bdi>{{.Error}}</bdi></td>
+          <td><bdi>{{breakable .Email}}</bdi></td>
+          <td data-label="Why"><bdi>{{breakable .Error}}</bdi></td>
         </tr>
         {{end}}
       </tbody>

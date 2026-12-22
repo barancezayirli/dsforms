@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"log"
 	"net/http"
-	"strings"
 
 	"github.com/barancezayirli/formward/internal/flash"
 	"github.com/barancezayirli/formward/internal/store"
@@ -30,7 +29,7 @@ type BroadcastNotifier interface {
 // from gaining ListWaitlists, and no test asserts the disjointness.
 type WaitlistStore interface {
 	CountEntries(waitlistID string) (int, error)
-	CreateBroadcast(b store.Broadcast, emails []string) error
+	BroadcastToWaitlist(b store.Broadcast, shown *int) (int, error)
 	CreateWaitlist(wl store.Waitlist) error
 	DeleteEntry(waitlistID, id string) error
 	DeleteWaitlist(id string) error
@@ -161,7 +160,7 @@ func (h *WaitlistHandler) newWaitlist(w http.ResponseWriter, r *http.Request, ty
 // the allowlist for _redirect on this waitlist, so a typo disables it silently.
 func checkWaitlist(wl store.Waitlist) mistakes {
 	var wrong mistakes
-	if strings.TrimSpace(wl.Name) == "" {
+	if blank(wl.Name) {
 		wrong = append(wrong, mistake{"name", "Type a name."})
 	}
 	if !urlsafe.ConfiguredRedirect(wl.Redirect) {

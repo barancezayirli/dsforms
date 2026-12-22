@@ -16,7 +16,8 @@
 /* The quarantine: the list beside the open message. */
 .list-held th.cell-from { width: 28%; }
 .list-held th.cell-score { width: 56px; }
-.list-held th.cell-form { width: 68px; }
+/* A share of the row, so that a word of a form's name is not cut for its neighbours. */
+.list-held th.cell-form { width: 20%; }
 .list-held td { overflow-wrap: anywhere; }
 .list-held .person-name, .list-held .person-email { font-family: var(--font-mono); font-size: 13px; }
 .list-held .person-email { font-size: 12px; }

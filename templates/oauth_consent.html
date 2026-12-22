@@ -22,7 +22,6 @@
   <p class="field-hint"><bdi>{{.ClientName}}</bdi> asked for {{.AskedFor}}. Only <strong>read</strong> is ticked to start; tick the rest only if it needs them.</p>
   {{end}}
 
-  {{with .Error}}{{template "notice" (dict "Kind" "error" "Text" .)}}{{end}}
   {{template "access-fields" .}}
 
   <input type="hidden" name="client_id" value="{{.ClientID}}">

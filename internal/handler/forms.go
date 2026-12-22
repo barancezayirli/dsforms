@@ -6,9 +6,11 @@ import (
 	"fmt"
 	"log"
 	"net/http"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
+	"unicode"
 
 	"github.com/barancezayirli/formward/internal/flash"
 	"github.com/barancezayirli/formward/internal/screen"
@@ -120,7 +122,19 @@ func (d formEditData) DeleteQuestion() string {
 // isolate sets a text that a person typed apart from the sentence around it, so
 // that each keeps its own direction. It is for where no <bdi> can stand: an
 // attribute, such as the words of a question.
-func isolate(typed string) string { return "\u2068" + typed + "\u2069" }
+// Signs of direction in the text are dropped, so that none reaches past it.
+func isolate(typed string) string { return "\u2068" + turns.ReplaceAllString(typed, "") + "\u2069" }
+
+// turns are the characters that change the direction of what comes after them.
+var turns = regexp.MustCompile("[\u061C\u200E\u200F\u202A-\u202E\u2066-\u2069]")
+
+// isBlank is what counts as nothing where something is needed. The script has
+// the same list, in static/question.js.
+func isBlank(r rune) bool { return unicode.IsSpace(r) || r == '\uFEFF' }
+
+func trimBlank(s string) string { return strings.TrimFunc(s, isBlank) }
+
+func blank(s string) bool { return trimBlank(s) == "" }
 
 // deleteTitle heads the question before the noun called name is deleted.
 func deleteTitle(name, noun string) string {
@@ -267,7 +281,7 @@ func typedForm(r *http.Request) store.Form {
 // being saved.
 func checkForm(f store.Form) (store.Form, mistakes) {
 	var wrong mistakes
-	if strings.TrimSpace(f.Name) == "" {
+	if blank(f.Name) {
 		wrong = append(wrong, mistake{"name", "Form name is required."})
 	}
 	// A stored redirect is also the allowlist for _redirect on this form, so a

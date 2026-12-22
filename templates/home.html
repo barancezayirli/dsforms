@@ -147,7 +147,7 @@
           <tbody>
             {{range .Forms}}
             <tr data-live="form-{{.FormID}}">
-              <td><a href="/admin/forms/{{.FormID}}"><bdi>{{.Name}}</bdi></a></td>
+              <td><a href="/admin/forms/{{.FormID}}"><bdi>{{breakable .Name}}</bdi></a></td>
               <td class="muted" data-label="Received">{{.Received}}</td>
               <td data-label="Held">{{if .Held}}<span class="tag">{{.Held}}</span>{{else}}<span class="dim">{{.Held}}</span>{{end}}</td>
               <td data-label="Unread" class="{{if .Unread}}number-accent{{else}}dim{{end}}">{{.Unread}}</td>

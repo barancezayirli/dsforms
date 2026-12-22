@@ -89,7 +89,7 @@ func (h *WaitlistHandler) BroadcastPage(w http.ResponseWriter, r *http.Request) 
 	}
 }
 
-// CreateBroadcast validates input, snapshots recipients into a queue, and wakes the worker.
+// CreateBroadcast validates input, has the store queue it for those on the list, and wakes the worker.
 func (h *WaitlistHandler) CreateBroadcast(w http.ResponseWriter, r *http.Request) {
 	id := chi.URLParam(r, "id")
 	wl, ok := h.getWaitlistOr404(w, r, id)
@@ -99,10 +99,10 @@ func (h *WaitlistHandler) CreateBroadcast(w http.ResponseWriter, r *http.Request
 	subject, body := r.FormValue("subject"), r.FormValue("body")
 
 	var wrong mistakes
-	if strings.TrimSpace(subject) == "" {
+	if blank(subject) {
 		wrong = append(wrong, mistake{"subject", "Type a subject."})
 	}
-	if strings.TrimSpace(body) == "" {
+	if blank(body) {
 		wrong = append(wrong, mistake{"body", "Type a text."})
 	}
 	if len(wrong) > 0 {
@@ -112,32 +112,30 @@ func (h *WaitlistHandler) CreateBroadcast(w http.ResponseWriter, r *http.Request
 		return
 	}
 
-	entries, err := h.Store.ListEntries(id)
-	if err != nil {
-		h.notSent(w, r, wl, subject, body, fmt.Errorf("broadcast create: list entries %s: %w", id, err))
-		return
+	// Nobody gets it whom the question did not count.
+	var shown *int
+	if said := r.FormValue("people"); said != everyone {
+		n, err := strconv.Atoi(said)
+		if err != nil {
+			n = -1 // no number of people: it matches none
+		}
+		shown = &n
 	}
-	if len(entries) == 0 {
+	b := store.Broadcast{ID: uuid.New().String(), WaitlistID: id, Subject: subject, Body: body}
+	n, err := h.Store.BroadcastToWaitlist(b, shown)
+	switch {
+	case errors.Is(err, store.ErrNobody):
 		data := h.compose(w, r, wl, subject, body)
 		data.Error = "This waitlist has no signups to send to."
 		h.Render(w, "broadcast_new.html", data)
 		return
-	}
-	// Nobody gets it whom the question did not count.
-	if shown := r.FormValue("people"); shown != everyone && shown != strconv.Itoa(len(entries)) {
+	case errors.Is(err, store.ErrCountChanged):
 		data := h.compose(w, r, wl, subject, body)
-		data.EntryCount, data.RecipientCountKnown = figure(len(entries)), true
-		data.Error = "Nothing was sent: the number of people has changed. It would go to " + counted(len(entries), "person", "people") + " now."
+		data.EntryCount, data.RecipientCountKnown = figure(n), true
+		data.Error = "Nothing was sent: the number of people has changed. It would go to " + counted(n, "person", "people") + " now."
 		h.Render(w, "broadcast_new.html", data)
 		return
-	}
-	emails := make([]string, 0, len(entries))
-	for _, e := range entries {
-		emails = append(emails, e.Email)
-	}
-
-	b := store.Broadcast{ID: uuid.New().String(), WaitlistID: id, Subject: subject, Body: body}
-	if err := h.Store.CreateBroadcast(b, emails); err != nil {
+	case err != nil:
 		h.notSent(w, r, wl, subject, body, fmt.Errorf("broadcast create %s: %w", id, err))
 		return
 	}
@@ -197,6 +195,8 @@ func (d broadcastDetailData) GivenUp() string {
 // State is the word beside the subject.
 func (d broadcastDetailData) State() string {
 	switch {
+	case d.Broadcast.Total == 0:
+		return "" // everyone it was for has left: nothing was or will be sent
 	case d.Broadcast.IsSending():
 		return "sending"
 	case d.Broadcast.Failed > 0:
@@ -208,7 +208,7 @@ func (d broadcastDetailData) State() string {
 // StateIcon marks the word, so that it is not told by colour alone.
 func (d broadcastDetailData) StateIcon() string {
 	switch {
-	case d.Broadcast.IsSending():
+	case d.Broadcast.IsSending(), d.Broadcast.Total == 0:
 		return ""
 	case d.Broadcast.Failed > 0:
 		return "warning"
@@ -234,7 +234,7 @@ var serverSaid = regexp.MustCompile(`(?s)^send mail: (?:(?:greeting|hello|start 
 
 // whyNot is a kept reason as a person reads it. What is kept is the program's own
 // error, which stays as it is in the data file.
-func whyNot(kept string) string {
+func whyNot(kept string, tries int) string {
 	if m := serverSaid.FindStringSubmatch(kept); m != nil {
 		said := m[2]
 		// Some replies are kept in quotation marks, and a long one is cut.
@@ -250,8 +250,11 @@ func whyNot(kept string) string {
 	switch {
 	case kept == store.ReasonNoMailer:
 		return "Email sending isn't set up. Set SMTP_HOST to send email."
-	case strings.HasPrefix(kept, "delivered, but the result could not be saved"):
-		return "It was sent, but that could not be saved, so it may arrive more than once."
+	case strings.HasPrefix(kept, store.ReasonSentUnsaved):
+		if tries > 1 {
+			return "It was sent, but that could not be saved. It may have arrived more than once."
+		}
+		return "It was sent, but that could not be saved."
 	case strings.HasPrefix(kept, "send mail: reach the mail server"), strings.HasPrefix(kept, "send mail: dial "):
 		return "The mail server could not be reached."
 	case strings.HasPrefix(kept, "send mail: the address it goes to"):
@@ -304,7 +307,7 @@ func (h *WaitlistHandler) BroadcastDetail(w http.ResponseWriter, r *http.Request
 			data.NotSentUnread, data.Degraded = true, true
 		}
 		for i := range list {
-			list[i].Error = startOf(whyNot(list[i].Error))
+			list[i].Error = startOf(whyNot(list[i].Error, list[i].Attempts))
 		}
 		data.NotSent = list
 	}

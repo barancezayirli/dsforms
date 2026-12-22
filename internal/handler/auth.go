@@ -88,8 +88,8 @@ func (h *AuthHandler) LoginPage(w http.ResponseWriter, r *http.Request) {
 	data.LogoutIncomplete = q.Get("logout") == "incomplete"
 	data.PasswordChanged = q.Get("password") == "changed"
 	// Said once: reading it removes it.
-	kind, _ := flash.Get(r, w, h.SecretKey)
-	data.Restored = kind == restored
+	// Any other message waits for someone to be signed in.
+	data.Restored = flash.Take(r, w, h.SecretKey, restored)
 	h.show(w, "login.html", http.StatusOK, data)
 }
 

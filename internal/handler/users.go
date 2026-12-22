@@ -106,7 +106,7 @@ var nameTaken = mistake{"username", "There is already a user with this name."}
 
 // CreateUser handles POST to create a new user.
 func (h *UsersHandler) CreateUser(w http.ResponseWriter, r *http.Request) {
-	username := strings.TrimSpace(r.FormValue("username"))
+	username := trimBlank(r.FormValue("username"))
 	password := r.FormValue("password")
 
 	page := func(wrong mistakes) usersNewData {

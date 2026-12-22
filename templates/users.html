@@ -26,7 +26,7 @@
               {{if not .IsYou}}
               <form method="POST" action="/admin/users/{{.ID}}/delete"
                     data-confirm-title="Remove {{isolate .Username}}?" data-confirm="They are signed out at once and can't sign in again.">
-                <button class="btn btn-quiet" type="submit" aria-label="Remove {{.Username}}">Remove</button>
+                <button class="btn btn-quiet" type="submit" aria-label="Remove {{isolate .Username}}">Remove</button>
               </form>
               {{end}}
             </td>

@@ -71,9 +71,11 @@ type grantRow struct {
 	// the client registered itself as; the host is the part that identifies it.
 	RedirectHost string
 	ScopeList    string
-	Reach        reach
-	Connected    string
-	LastUsed     string
+	Reach        string
+	// Forms are the names of Reach one by one, for a page to keep apart.
+	Forms     []string
+	Connected string
+	LastUsed  string
 }
 
 // noEnd is what the list says of a token that does not expire.
@@ -99,7 +101,8 @@ type tokenRow struct {
 	// is bounded to. Names rather than ids, because an id tells an operator
 	// deciding whether to revoke something nothing at all. Each is a name a
 	// person typed, so the page keeps them apart.
-	Reach reach
+	Reach string
+	Forms []string
 }
 
 // scopeOption is one checkbox on the create form.
@@ -398,13 +401,15 @@ func (h *TokensHandler) render(w http.ResponseWriter, r *http.Request, made made
 
 	for _, t := range tokens {
 		expires := noEnd
+		formsT := describeReach(t.Scope(), t.FormIDs, names)
 		if !t.ExpiresAt.IsZero() {
 			expires = t.ExpiresAt.Format("Jan 2, 2006")
 		}
 		data.Tokens = append(data.Tokens, tokenRow{
 			APIToken:  t,
 			ScopeList: strings.Join(t.Scopes, ", "),
-			Reach:     describeReach(t.Scope(), t.FormIDs, names),
+			Reach:     strings.Join(formsT, ", "),
+			Forms:     formsT,
 			LastUsed:  humanTime(t.LastUsedAt, "Never"),
 			Expires:   expires,
 			Ended:     !t.ExpiresAt.IsZero() && !t.ExpiresAt.After(time.Now()),
@@ -426,12 +431,14 @@ func (h *TokensHandler) render(w http.ResponseWriter, r *http.Request, made made
 		if u, err := url.Parse(g.RedirectURI); err == nil {
 			host = u.Host
 		}
+		formsG := describeReach(g.Scope(), g.FormIDs, names)
 		data.Grants = append(data.Grants, grantRow{
 			ID:           g.ID,
 			ClientName:   g.ClientName,
 			RedirectHost: host,
 			ScopeList:    strings.Join(g.Scopes, ", "),
-			Reach:        describeReach(g.Scope(), g.FormIDs, names),
+			Reach:        strings.Join(formsG, ", "),
+			Forms:        formsG,
 			Connected:    humanTime(g.CreatedAt, "Unknown"),
 			LastUsed:     humanTime(g.LastUsedAt, "Never"),
 		})
@@ -463,7 +470,7 @@ func (h *TokensHandler) Create(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "bad request", http.StatusBadRequest)
 		return
 	}
-	name := strings.TrimSpace(r.FormValue("name"))
+	name := trimBlank(r.FormValue("name"))
 	choice := readAccessChoice(r)
 
 	var wrong mistakes
@@ -507,9 +514,9 @@ func (h *TokensHandler) Create(w http.ResponseWriter, r *http.Request) {
 // A form that has since been deleted keeps its id here rather than vanishing:
 // the credential still names it, and a reach that silently shortened would tell
 // an operator it is narrower than it is.
-func describeReach(scope store.FormScope, formIDs []string, names map[string]string) reach {
+func describeReach(scope store.FormScope, formIDs []string, names map[string]string) []string {
 	if scope.All() {
-		return "All forms"
+		return []string{"All forms"}
 	}
 	out := make([]string, 0, len(formIDs))
 	for _, id := range formIDs {
@@ -519,20 +526,8 @@ func describeReach(scope store.FormScope, formIDs []string, names map[string]str
 		}
 		out = append(out, id)
 	}
-	return reach(strings.Join(out, betweenNames))
+	return out
 }
-
-// reach is the names of what a token or an app can see, one after another with a
-// sign between them that no name is typed with.
-type reach string
-
-const betweenNames = "\x00"
-
-// Names are them one by one, for a page to keep apart.
-func (r reach) Names() []string { return strings.Split(string(r), betweenNames) }
-
-// String is them as one line.
-func (r reach) String() string { return strings.Join(r.Names(), ", ") }
 
 // validateForms checks the ids a person ticked against the forms that exist.
 //

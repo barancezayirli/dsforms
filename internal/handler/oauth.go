@@ -162,9 +162,7 @@ type consentData struct {
 
 	// Fatal replaces the form: the request cannot be trusted enough to send the
 	// browser back to the client, so the page says so and goes nowhere.
-	Fatal string
-	// Error is what stops an approval that no one field is the reason of.
-	Error        string
+	Fatal        string
 	Username     string
 	ClientName   string
 	RedirectHost string

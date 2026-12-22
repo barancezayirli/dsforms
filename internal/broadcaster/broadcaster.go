@@ -161,8 +161,8 @@ func (w *Worker) RunOnce() (int, error) {
 			// The error text carries the truth for whoever reads the row, and
 			// MaxAttempts caps the duplicates at a handful instead of forever.
 			log.Printf("broadcaster: delivery %s was SENT but could not be recorded: %v", d.ID, err)
-			recordErr := fmt.Sprintf("delivered, but the result could not be saved "+
-				"(%v) — this address may receive the broadcast more than once", err)
+			recordErr := fmt.Sprintf("%s (%v) — this address may receive the broadcast more than once",
+				store.ReasonSentUnsaved, err)
 			if err := w.Store.MarkDeliveryFailed(d.ID, recordErr, w.MaxAttempts); err != nil {
 				log.Printf("broadcaster: delivery %s cannot be recorded at all "+
 					"(sent=%v, failed=%v); it will be retried until the database "+

@@ -50,13 +50,13 @@
           <tbody>
             {{range .Block}}
             <tr>
-              <td class="mono rule-value"><bdi>{{.Value}}</bdi></td>
+              <td class="mono rule-value"><bdi>{{breakable .Value}}</bdi></td>
               <td><span class="tag tag-sm">{{.Type}}</span></td>
               <td class="muted" data-label="Blocked">{{.Hits}}</td>
               <td class="dim nowrap" data-label="Added">{{.CreatedAt.Format "Jan 2"}}</td>
-              <td>
+              <td class="list-end">
                 <form method="POST" action="/admin/rules/{{.ID}}/delete">
-                  <button class="btn btn-quiet btn-icon sm" type="submit" title="Remove rule" aria-label="Remove rule {{.Value}}">
+                  <button class="btn btn-quiet btn-icon sm" type="submit" title="Remove rule" aria-label="Remove rule {{isolate .Value}}">
                     <svg class="i" aria-hidden="true"><use href="#ph-x"/></svg>
                   </button>
                 </form>
@@ -88,7 +88,7 @@
         <span class="tag rule-word">
           <bdi>{{.Value}}</bdi>
           <form method="POST" action="/admin/rules/{{.ID}}/delete">
-            <button class="btn btn-quiet btn-icon sm" type="submit" title="Remove keyword" aria-label="Remove keyword {{.Value}}">
+            <button class="btn btn-quiet btn-icon sm" type="submit" title="Remove keyword" aria-label="Remove keyword {{isolate .Value}}">
               <svg class="i" aria-hidden="true"><use href="#ph-x"/></svg>
             </button>
           </form>
@@ -165,7 +165,7 @@
           {{if .Note}}<div class="dim" dir="auto">{{.Note}}</div>{{end}}
         </div>
         <form method="POST" action="/admin/rules/{{.ID}}/delete">
-          <button class="btn btn-quiet btn-icon sm" type="submit" title="Remove rule" aria-label="Remove allow rule {{.Value}}">
+          <button class="btn btn-quiet btn-icon sm" type="submit" title="Remove rule" aria-label="Remove allow rule {{isolate .Value}}">
             <svg class="i" aria-hidden="true"><use href="#ph-x"/></svg>
           </button>
         </form>

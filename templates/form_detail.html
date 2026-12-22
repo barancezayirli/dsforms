@@ -72,7 +72,7 @@
           <td class="cell-delete">
             <form method="POST" action="/admin/submissions/{{.ID}}/delete{{$.Place}}"
                   data-confirm="Delete this submission? This cannot be undone.">
-              <button class="btn btn-quiet btn-icon sm" type="submit" title="Delete" aria-label="Delete submission from {{$who}}">
+              <button class="btn btn-quiet btn-icon sm" type="submit" title="Delete" aria-label="Delete submission from {{isolate $who}}">
                 <svg class="i" aria-hidden="true"><use href="#ph-trash"/></svg>
               </button>
             </form>

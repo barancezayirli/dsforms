@@ -35,15 +35,15 @@
       <tbody>
         {{range .Tokens}}
         <tr>
-          <td><span class="person-name" dir="auto">{{.Name}}</span></td>
+          <td><span class="person-name" dir="auto">{{breakable .Name}}</span></td>
           <td data-label="May">{{.ScopeList}}</td>
-          <td data-label="Forms">{{range $i, $name := .Reach.Names}}{{if $i}}, {{end}}<bdi>{{$name}}</bdi>{{end}}</td>
+          <td data-label="Forms">{{range $i, $name := .Forms}}{{if $i}}, {{end}}<bdi>{{breakable $name}}</bdi>{{else}}<bdi>{{.Reach}}</bdi>{{end}}</td>
           <td class="nowrap" data-label="Last used">{{.LastUsed}}</td>
           <td class="nowrap" data-label="Until">{{if .Ended}}<span class="tag">ended</span>{{else}}{{.Expires}}{{end}}</td>
           <td class="list-end">
             <form method="POST" action="/admin/tokens/{{.ID}}/delete"
                   data-confirm-title="Revoke {{isolate .Name}}?" data-confirm="Any client using it stops working at once.">
-              <button class="btn btn-quiet" type="submit" aria-label="Revoke {{.Name}}">Revoke</button>
+              <button class="btn btn-quiet" type="submit" aria-label="Revoke {{isolate .Name}}">Revoke</button>
             </form>
           </td>
         </tr>
@@ -76,16 +76,16 @@
       <tbody>
         {{range .Grants}}
         <tr>
-          <td><span class="person-name" dir="auto">{{.ClientName}}</span>
+          <td><span class="person-name" dir="auto">{{breakable .ClientName}}</span>
             <span class="list-under">{{.RedirectHost}}</span></td>
           <td data-label="May">{{.ScopeList}}</td>
-          <td data-label="Forms">{{range $i, $name := .Reach.Names}}{{if $i}}, {{end}}<bdi>{{$name}}</bdi>{{end}}</td>
+          <td data-label="Forms">{{range $i, $name := .Forms}}{{if $i}}, {{end}}<bdi>{{breakable $name}}</bdi>{{else}}<bdi>{{.Reach}}</bdi>{{end}}</td>
           <td class="nowrap" data-label="Connected">{{.Connected}}</td>
           <td class="nowrap" data-label="Last used">{{.LastUsed}}</td>
           <td class="list-end">
             <form method="POST" action="/admin/tokens/grants/{{.ID}}/delete"
                   data-confirm-title="Disconnect {{isolate .ClientName}}?" data-confirm="It stops working at once, and has to be approved again to come back.">
-              <button class="btn btn-quiet" type="submit" aria-label="Disconnect {{.ClientName}}">Disconnect</button>
+              <button class="btn btn-quiet" type="submit" aria-label="Disconnect {{isolate .ClientName}}">Disconnect</button>
             </form>
           </td>
         </tr>

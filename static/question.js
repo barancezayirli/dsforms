@@ -10,6 +10,28 @@
      nothing. The answer button is named like the one that was pressed. */
   var answered = null; // the form the person has said yes to, while it is sent
 
+  // What counts as nothing where something is needed: the program's own list
+  // (isBlank in internal/handler/forms.go).
+  var BLANK = /^[\t-\r \u0085\u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000\ufeff]*$/;
+  // The characters that change the direction of what comes after them.
+  var TURNS = /[\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]/g;
+
+  // words puts a button's name into it as one line. A typed name, which the
+  // server sets between two marks, gets an element of its own that can be cut.
+  function words(button, name) {
+    var line = document.createElement('span');
+    line.classList.add('btn-words');
+    name.split(/\u2068([^\u2069]*)\u2069/).forEach(function (part, i) {
+      if (!part) return;
+      var one = document.createElement('span');
+      if (i % 2) { one.classList.add('truncate'); one.dir = 'auto'; }
+      one.textContent = part;
+      line.appendChild(one);
+    });
+    button.textContent = '';
+    button.appendChild(line);
+  }
+
   // ask puts the question in the page's own box. The answer is taken from the
   // two buttons and from Escape, never from "close": the browser tells of a
   // closing late, when the box may already be asking the next question. Each
@@ -27,12 +49,16 @@
     heading.textContent = title || '';
     heading.hidden = !title;
     $('p', box).textContent = text;
-    ok.textContent = name || 'Confirm';
+    words(ok, name || 'Confirm');
+    ok.removeAttribute('title');
     ok.onclick = function (e) { e.preventDefault(); answer(true); };
     no.onclick = function (e) { e.preventDefault(); answer(false); };
     box.oncancel = function () { answer(false); };
     box.hidden = false;
     box.showModal();
+    // Whoever points at a button with a cut name reads all of it.
+    var cut = $$('.truncate', ok).some(function (el) { return el.scrollWidth > el.clientWidth; });
+    if (cut) ok.title = ok.textContent;
     no.focus(); // Enter alone does nothing that can't be undone
   }
 
@@ -45,12 +71,12 @@
     if (!text || answered === form) return;
     // With a needed field of blanks alone nothing will happen: the server says
     // what is missing, and there is nothing to ask.
-    var blank = Array.prototype.some.call(form.elements, function (el) { return el.required && !el.value.trim(); });
+    var blank = Array.prototype.some.call(form.elements, function (el) { return el.required && BLANK.test(el.value); });
     if (blank) return;
     var title = (by && by.getAttribute('data-confirm-title')) || form.getAttribute('data-confirm-title');
     // A question that names what was typed: the server words it, with {} for it.
     var named = by && by.getAttribute('data-confirm-names');
-    var typed = named && form.elements[named] ? form.elements[named].value.trim() : '';
+    var typed = named && form.elements[named] ? form.elements[named].value.replace(TURNS, '').trim() : '';
     if (typed) text = by.getAttribute('data-confirm-named').replace('{}', function () { return typed; });
     var box = $('.question');
     // Where the page's box can't be shown, or a yes could not send the form
