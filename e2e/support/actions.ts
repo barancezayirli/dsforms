@@ -1,0 +1,401 @@
+// The written list of what a person can do in the app (GRD-AC35), each once, and what comes of it.
+import type { Locator, Page } from '@playwright/test';
+import type { App } from './app.ts';
+import { letIn } from './letin.ts';
+import { newForm, write } from './made.ts';
+import { openMenu, place } from './menu.ts';
+import { seed, type Seeded } from './seed.ts';
+import { signIn } from './signin.ts';
+import { expect } from './test.ts';
+
+/** What an action has to work with: an app of its own, filled by `seed`, and a signed in browser. */
+export interface Doing {
+  page: Page;
+  app: App;
+  d: Seeded;
+  /** Whether the browser runs scripts. */
+  scripts: boolean;
+  /** Presses a button that asks first when there is a script to ask, and says yes. */
+  sure(button: Locator): Promise<void>;
+}
+
+export interface Action {
+  name: string;
+  /** The address that a form of it is sent to, as the program registers it. */
+  post?: string;
+  /** Does it, and fails unless it is done: the same with a script and without one. */
+  run(doing: Doing): Promise<void>;
+}
+
+const main = (page: Page) => page.getByRole('main');
+const press = (page: Page, name: string | RegExp) => main(page).getByRole('button', { name, ...(typeof name === 'string' && { exact: true }) });
+const field = (page: Page, name: string) => main(page).getByLabel(name, { exact: true });
+const says = (page: Page, words: string | RegExp) => expect(page.getByText(words).filter({ visible: true }).first(), `it says "${words}"`).toBeVisible();
+const rowOf = (page: Page, words: string) => main(page).locator('tbody tr').filter({ hasText: words });
+const gone = async (page: Page, path: string) => expect((await page.request.get(path)).status(), `${path} is gone`).toBe(404);
+const inbox = (d: Seeded) => `/admin/forms/${d.form.id}`;
+const waitlist = (d: Seeded) => `/admin/waitlists/${d.waitlist.id}`;
+const held = (d: Seeded) => `/admin/quarantine?sel=${d.held.id}`;
+const senders = async (page: Page, path: string) => {
+  await page.goto(path);
+  return main(page).locator('tbody .person-name').allInnerTexts();
+};
+/** The message of `seed` is in the inbox, and is not new any more. */
+const isRead = async (page: Page, d: Seeded) => {
+  await expect(page).toHaveURL(new RegExp(`${inbox(d)}(\\?|$)`));
+  await expect(rowOf(page, 'A visitor')).toBeVisible();
+  await expect(rowOf(page, 'A visitor').getByText('new', { exact: true })).toHaveCount(0);
+};
+const downloads = async (page: Page, link: string) => {
+  const [file] = await Promise.all([page.waitForEvent('download'), page.getByRole('link', { name: link }).click()]);
+  const parts: Buffer[] = [];
+  for await (const part of await file.createReadStream()) parts.push(part as Buffer);
+  return Buffer.concat(parts).toString('latin1');
+};
+/** Fills in a visitor's form on a page of its own, and sends it. */
+const visits = async (page: Page, action: string, fields: Record<string, string>) => {
+  await page.goto('/success');
+  await page.evaluate(({ action, fields }) => {
+    document.body.innerHTML = `<form method="post" action="${action}">${Object.keys(fields).map((name) => `<label>${name} <input name="${name}"></label>`).join('')}<button>Send</button></form>`;
+  }, { action, fields });
+  for (const [name, value] of Object.entries(fields)) await page.getByLabel(name).fill(value);
+  await page.getByRole('button', { name: 'Send' }).click();
+  await says(page, 'Thanks, that came through');
+};
+const password = 'a new long password';
+
+export const actions: Record<string, Action[]> = {
+  'the forms and their messages': [
+    { name: 'make a form', post: '/admin/forms/new', run: async ({ page }) => {
+      await page.goto('/admin/forms/new');
+      await field(page, 'Name').fill('Made here');
+      await press(page, 'Create form').click();
+      await page.waitForURL(/\/admin\/forms\/[^/]+\/edit$/);
+      await expect(field(page, 'Name')).toHaveValue('Made here');
+    } },
+    { name: "change a form's settings", post: '/admin/forms/{id}/edit', run: async ({ page, d }) => {
+      await page.goto(`${inbox(d)}/edit`);
+      await field(page, 'Name').fill('Another name');
+      await main(page).getByText('Strict · 4', { exact: true }).first().click();
+      await field(page, 'Webhook URL').fill('https://chat.example/hook'); // without one no format is kept
+      await field(page, 'Webhook format').selectOption('discord');
+      await press(page, 'Save changes').click();
+      await says(page, 'Saved.');
+      await expect(field(page, 'Name')).toHaveValue('Another name');
+      await expect(main(page).getByRole('radio', { name: 'Strict · 4' })).toBeChecked();
+      await expect(field(page, 'Webhook format')).toHaveValue('discord');
+    } },
+    { name: 'try the chat address of a form', post: '/admin/forms/{id}/test-webhook', run: async ({ page }) => {
+      const id = await newForm(page, { name: 'With a chat', webhook_url: 'http://127.0.0.1:9/hook', webhook_format: 'slack' });
+      await page.goto(`/admin/forms/${id}/edit`);
+      await press(page, 'Test webhook').click();
+      await says(page, /^Failed: /); // nothing listens there; one that answers is in forms.spec.ts
+    } },
+    { name: 'copy the address of a form', run: async ({ page, app, d, scripts }) => {
+      await page.goto(`${inbox(d)}/edit`);
+      const address = `${app.url}/f/${d.form.id}`;
+      const buttons = main(page).getByRole('button', { name: /^Copy/ });
+      if (scripts) {
+        await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
+        await buttons.first().click();
+        await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toContain(address);
+        return;
+      }
+      await main(page).locator('#endpoint-url').click({ clickCount: 3 });
+      expect(await page.evaluate(() => getSelection()!.toString()), 'the whole address can be selected').toContain(address);
+      expect(await buttons.filter({ visible: true }).allInnerTexts(), 'buttons that do nothing without a script').toEqual([]);
+    } },
+    { name: 'mark every message of a form as read', post: '/admin/forms/{id}/read-all', run: async ({ page, d }) => {
+      await page.goto(inbox(d));
+      await expect(rowOf(page, 'A visitor').getByText('new', { exact: true })).toBeVisible();
+      await press(page, 'Mark all read').click();
+      await isRead(page, d);
+    } },
+    { name: 'open a message, which reads it', run: async ({ page, d }) => {
+      await page.goto(inbox(d));
+      await expect(rowOf(page, 'A visitor').getByText('new', { exact: true })).toBeVisible();
+      await main(page).getByRole('link', { name: 'A visitor' }).click();
+      await expect(page.locator('.message').getByText(d.message.text)).toBeVisible();
+      await page.goto(inbox(d));
+      await isRead(page, d);
+    } },
+    { name: 'delete a message where it is read', post: '/admin/submissions/{id}/delete', run: async ({ page, d, sure }) => {
+      await page.goto(`${inbox(d)}/submissions/${d.message.id}`);
+      await sure(press(page, 'Delete submission'));
+      await says(page, '1 submission deleted.');
+      await gone(page, `${inbox(d)}/submissions/${d.message.id}`);
+    } },
+    { name: 'delete two messages together', post: '/admin/forms/{id}/submissions/bulk-delete', run: async ({ page, d, sure }) => {
+      await write(page, d.form.id, [{ name: 'Ada', message: 'One question' }, { name: 'Kenji', message: 'Another question' }]);
+      await page.goto(inbox(d));
+      for (const who of ['Ada', 'Kenji']) await rowOf(page, who).locator('label').click();
+      await sure(press(page, 'Delete'));
+      await says(page, '2 submissions deleted.');
+      expect(await senders(page, inbox(d))).toEqual(['A visitor']);
+    } },
+    { name: 'choose 50 rows a page', run: async ({ page, d, scripts }) => {
+      await page.goto(inbox(d));
+      await main(page).getByLabel('Rows').selectOption('50');
+      if (!scripts) await press(page, 'Show').click();
+      await page.waitForURL((url) => url.searchParams.get('size') === '50');
+      await expect(main(page).getByLabel('Rows')).toHaveValue('50');
+    } },
+    { name: 'take the messages of a form along', run: async ({ page, d }) => {
+      await page.goto(inbox(d));
+      expect(await downloads(page, 'Export CSV')).toContain(d.message.text);
+    } },
+    { name: 'choose 90 days on Overview', run: async ({ page }) => {
+      await page.goto('/admin');
+      await main(page).getByText('90d', { exact: true }).click();
+      await page.waitForURL((url) => url.searchParams.get('range') === '90');
+      await says(page, /last 90 days/);
+    } },
+    { name: 'search', run: async ({ page, d }) => {
+      await page.goto('/admin');
+      await page.getByRole('searchbox').fill(d.message.text);
+      await page.getByRole('searchbox').press('Enter');
+      await says(page, /^1 result for/);
+      await expect(main(page).getByRole('link', { name: /A visitor/ })).toBeVisible();
+    } },
+    { name: 'delete a form', post: '/admin/forms/{id}/delete', run: async ({ page, d, sure }) => {
+      await page.goto(`${inbox(d)}/edit`);
+      await sure(press(page, 'Delete form'));
+      await page.waitForURL('**/admin/forms');
+      await gone(page, inbox(d));
+    } },
+    { name: 'send a message as a visitor', post: '/f/{formID}', run: async ({ page, d }) => {
+      await visits(page, `/f/${d.form.id}`, { name: 'Ada', email: 'ada@example.com', message: 'A question about my order' });
+      expect(await senders(page, inbox(d))).toContain('Ada');
+    } },
+  ],
+
+  'the quarantine and the rules': [
+    { name: 'open a held message', run: async ({ page, d }) => {
+      await page.goto('/admin/quarantine');
+      await rowOf(page, d.form.name).locator('.person-name').click();
+      await expect(page.locator('#held-panel').getByText(d.held.from).first()).toBeVisible();
+      await page.waitForURL((url) => url.searchParams.get('sel') === d.held.id);
+    } },
+    { name: 'give a held message back', post: '/admin/quarantine/{id}/restore', run: async ({ page, d }) => {
+      await page.goto(held(d));
+      await page.locator('#held-panel').getByRole('button', { name: 'Not spam', exact: true }).click();
+      await says(page, /^Restored to /);
+      expect(await senders(page, inbox(d))).toContain('A seller');
+    } },
+    { name: 'report a mistake', post: '/admin/quarantine/{id}/report', run: async ({ page, app, d }) => {
+      await page.goto(held(d));
+      await page.locator('#held-panel').getByRole('button', { name: 'Report a mistake' }).click();
+      await says(page, 'Logged as a false positive.');
+      expect(app.output()).toContain(`FALSE POSITIVE reported for submission ${d.held.id}`);
+    } },
+    { name: 'delete the open held message', post: '/admin/quarantine/delete', run: async ({ page, d, sure }) => {
+      await page.goto(held(d));
+      await sure(page.locator('#held-panel').getByRole('button', { name: 'Delete', exact: true }));
+      await says(page, '1 submission deleted.');
+      await page.goto('/admin/quarantine?size=100');
+      await expect(rowOf(page, d.form.name)).toHaveCount(0);
+    } },
+    { name: 'delete two held messages together', post: '/admin/quarantine/picked', run: async ({ page, d, sure }) => {
+      await write(page, d.form.id, [{ name: 'Another seller', message: '<a href="http://example.com/2">look</a>' }]);
+      await page.goto('/admin/quarantine?size=100');
+      await expect(rowOf(page, d.form.name)).toHaveCount(2);
+      for (const n of [0, 1]) await rowOf(page, d.form.name).nth(n).locator('label').click();
+      await sure(page.locator('.bar').getByRole('button', { name: 'Delete', exact: true }));
+      await says(page, '2 submissions deleted.');
+      await page.goto('/admin/quarantine?size=100');
+      await expect(rowOf(page, d.form.name)).toHaveCount(0);
+    } },
+    { name: 'make a rule from a held message', post: '/admin/rules', run: async ({ page, d }) => {
+      await page.goto(held(d));
+      await page.locator('#held-panel').getByRole('button', { name: 'Block this sender' }).click();
+      await says(page, /^Blocked|^Rule added/);
+      await page.goto('/admin/rules');
+      await expect(main(page).getByRole('button', { name: new RegExp(`^Remove rule .*${d.held.from}`) })).toBeVisible();
+    } },
+    { name: 'remove a rule', post: '/admin/rules/{id}/delete', run: async ({ page, d }) => {
+      await page.goto('/admin/rules');
+      const remove = main(page).getByRole('button', { name: new RegExp(`^Remove rule .*${d.rule.value}`) });
+      await remove.click();
+      await says(page, 'Rule removed.');
+      await expect(remove).toHaveCount(0);
+    } },
+    { name: 'empty the quarantine', post: '/admin/quarantine/empty', run: async ({ page, sure }) => {
+      await page.goto('/admin/quarantine');
+      await sure(press(page, 'Empty quarantine'));
+      await says(page, /^\d+ submissions? deleted\.$/);
+      await says(page, 'Quarantine is clear');
+    } },
+  ],
+
+  'the waitlists': [
+    { name: 'make a waitlist', post: '/admin/waitlists/new', run: async ({ page }) => {
+      await page.goto('/admin/waitlists/new');
+      await field(page, 'Name').fill('Made here');
+      await press(page, 'Create waitlist').click();
+      await page.waitForURL(/\/admin\/waitlists\/[^/]+\/edit$/);
+      await expect(field(page, 'Name')).toHaveValue('Made here');
+    } },
+    { name: "change a waitlist's settings", post: '/admin/waitlists/{id}/edit', run: async ({ page, d }) => {
+      await page.goto(`${waitlist(d)}/edit`);
+      await field(page, 'Name').fill('Launch in May');
+      await press(page, 'Save changes').click();
+      await says(page, 'Saved.');
+      await expect(field(page, 'Name')).toHaveValue('Launch in May');
+    } },
+    { name: 'join a waitlist as a visitor', post: '/w/{waitlistID}', run: async ({ page, d }) => {
+      await visits(page, `/w/${d.waitlist.id}`, { email: 'ada@example.com' });
+      await page.goto(waitlist(d));
+      await expect(rowOf(page, 'ada@example.com')).toContainText('#2');
+    } },
+    { name: 'take the people of a waitlist along', run: async ({ page, d }) => {
+      await page.goto(waitlist(d));
+      expect(await downloads(page, 'Export CSV')).toContain(d.waitlist.email);
+    } },
+    { name: 'write to everyone on a waitlist', post: '/admin/waitlists/{id}/broadcast', run: async ({ page, d, sure }) => {
+      await page.goto(`${waitlist(d)}/broadcast`);
+      await field(page, 'Subject').fill('It is time');
+      await field(page, 'Text').fill('Come and see.');
+      await sure(press(page, 'Send to 1 person'));
+      await page.waitForURL(/\/broadcasts\/[^/]+$/);
+      await expect(main(page).getByRole('heading', { name: 'It is time' })).toBeVisible();
+      await says(page, 'Come and see.');
+    } },
+    { name: 'remove a person from a waitlist', post: '/admin/waitlists/{id}/entries/{entryID}/delete', run: async ({ page, d, sure }) => {
+      await page.request.post(`/w/${d.waitlist.id}`, { form: { email: 'bob@example.com' }, maxRedirects: 0 });
+      await page.goto(waitlist(d));
+      await sure(rowOf(page, d.waitlist.email).getByRole('button', { name: /^Remove / }));
+      await says(page, 'Person removed.');
+      await expect(rowOf(page, d.waitlist.email)).toHaveCount(0);
+      await expect(rowOf(page, 'bob@example.com')).toContainText('#1');
+    } },
+    { name: 'delete a waitlist', post: '/admin/waitlists/{id}/delete', run: async ({ page, d, sure }) => {
+      await page.goto(`${waitlist(d)}/edit`);
+      await sure(press(page, 'Delete waitlist'));
+      await says(page, 'Waitlist deleted.');
+      await gone(page, waitlist(d));
+    } },
+  ],
+
+  'users, tokens and apps': [
+    { name: 'open every place of the menu', run: async ({ page }) => {
+      await openMenu(page);
+      await place(page, 'Users').click();
+      await page.waitForURL('**/admin/users');
+      await expect(main(page).getByRole('heading', { name: 'Users' })).toBeVisible(); // each place is in look.spec.ts
+    } },
+    { name: 'add a user', post: '/admin/users/new', run: async ({ page, d }) => {
+      await page.goto('/admin/users/new');
+      await field(page, 'User name').fill(`${d.user.username}-too`);
+      await field(page, 'Password').fill(password);
+      await field(page, 'The same password again').fill(password);
+      await press(page, 'Add user').click();
+      await says(page, 'User added.');
+      await expect(rowOf(page, `${d.user.username}-too`)).toHaveCount(1);
+    } },
+    { name: 'remove a user', post: '/admin/users/{id}/delete', run: async ({ page, d, sure }) => {
+      await page.goto('/admin/users');
+      await sure(rowOf(page, d.user.username).getByRole('button', { name: /^Remove / }));
+      await says(page, 'User deleted.');
+      await expect(rowOf(page, d.user.username)).toHaveCount(0);
+    } },
+    { name: 'make a token', post: '/admin/tokens', run: async ({ page, d }) => {
+      await page.goto('/admin/tokens');
+      await page.getByRole('link', { name: 'New token' }).first().click();
+      await page.getByLabel('Name', { exact: true }).fill(`${d.token.name} too`);
+      await page.getByRole('button', { name: 'Make the token' }).click();
+      await says(page, 'Token made. Copy it now, it is shown only once.');
+      await says(page, /^fwd_[\w-]{16,}$/);
+    } },
+    { name: 'revoke a token', post: '/admin/tokens/{id}/delete', run: async ({ page, d, sure }) => {
+      await page.goto('/admin/tokens');
+      await sure(rowOf(page, d.token.name).getByRole('button', { name: /^Revoke / }));
+      await says(page, 'Token revoked.');
+      await expect(rowOf(page, d.token.name)).toHaveCount(0);
+    } },
+    { name: 'let an app in', post: '/oauth/authorize', run: async ({ page, app }) => {
+      // One that is there when the person comes back to it: the address of `seed` leads nowhere.
+      const { consent } = await seed(app, { text: (plain) => plain, host: 'example.com', redirect: `${app.url}/success` });
+      await page.goto(consent.path);
+      await page.getByRole('button', { name: 'Allow', exact: true }).click();
+      await page.waitForURL('**/success?*');
+      expect(new URL(page.url()).searchParams.get('code'), 'the app gets a code').toBeTruthy();
+    } },
+    { name: 'disconnect an app', post: '/admin/tokens/grants/{id}/delete', run: async ({ page, d, sure }) => {
+      await letIn(page, d);
+      await page.goto('/admin/tokens');
+      await sure(rowOf(page, d.consent.client).getByRole('button', { name: /^Disconnect / }));
+      await says(page, 'App disconnected.');
+      await expect(rowOf(page, d.consent.client)).toHaveCount(0);
+    } },
+  ],
+
+  'signing in and out': [
+    { name: 'sign out', post: '/admin/logout', run: async ({ page }) => {
+      await page.goto('/admin/forms');
+      await openMenu(page);
+      await page.getByRole('button', { name: 'Log out' }).click();
+      await page.waitForURL('**/admin/login');
+      await page.goto('/admin/forms');
+      expect(new URL(page.url()).pathname, 'signed out').toBe('/admin/login');
+    } },
+    { name: 'sign in', post: '/admin/login', run: async ({ page }) => {
+      await page.context().clearCookies();
+      await signIn(page);
+      await page.goto('/admin');
+      await expect(page.getByRole('heading', { name: /^Good / })).toBeVisible();
+    } },
+    { name: 'take a copy, and restore it', post: '/admin/backups/import', run: async ({ page, d, sure, scripts }) => {
+      await page.goto('/admin/backups');
+      const copy = await downloads(page, 'Download a copy');
+      await newForm(page, { name: 'Made after the copy' });
+      const file = main(page).locator('input[type=file]');
+      if (!scripts) await expect(file, 'the field for the file').toBeVisible(); // with one, a box to drop it on stands there
+      await file.setInputFiles({ name: 'copy.db', mimeType: 'application/octet-stream', buffer: Buffer.from(copy, 'latin1') });
+      await sure(press(page, /^Restore/));
+      await page.waitForURL('**/admin/login');
+      await says(page, 'Everything is back as it was when the copy was made.');
+      await signIn(page);
+      await page.goto('/admin/forms');
+      await expect(main(page).getByRole('link', { name: d.form.name })).toBeVisible();
+      await expect(main(page).getByText('Made after the copy')).toHaveCount(0);
+    } },
+    { name: 'change the password', post: '/admin/account/password', run: async ({ page }) => {
+      await page.goto('/admin/account');
+      await field(page, 'Current password').fill('admin');
+      await field(page, 'New password').fill(password);
+      await field(page, 'The same password again').fill(password);
+      await press(page, 'Save password').click();
+      await says(page, 'Password updated.');
+      await page.context().clearCookies();
+      await signIn(page, { username: 'admin', password });
+    } },
+  ],
+};
+
+/** Addresses that no page sends to. */
+export const notFromAPage: Record<string, string> = {
+  '/admin/submissions/{id}/read': 'no button leads there: a message is read by opening it',
+  '/oauth/token': 'an app asks for its token there',
+  '/oauth/register': 'an app says there what it is called',
+};
+
+/**
+ * What the scripts look for in a page, by the attribute, and how the same is done without them: an action above, or why
+ * nobody misses it. A new one is not here, so no-script.spec.ts fails until it says how.
+ */
+export const hooks: Record<string, string> = {
+  autosubmit: 'choose 50 rows a page',
+  bulk: 'delete two messages together', 'bulk-item': 'delete two messages together', 'bulk-action': 'delete two messages together',
+  'bulk-all': 'ticks what can be ticked one by one', 'bulk-count': 'says how many are ticked, which can be seen',
+  ...Object.fromEntries(['confirm', 'confirm-title', 'confirm-names', 'confirm-named', 'confirm-one', 'confirm-many'].map((name) => [name, 'asks first; without a script it is done at once'])),
+  copy: 'copy the address of a form', 'copy-text': 'copy the address of a form', 'copy-label': 'copy the address of a form',
+  drawer: 'open a message, which reads it', step: 'open a message, which reads it', 'row-open': 'open a message, which reads it', 'drawer-close': 'closes only what a script opened',
+  dropzone: 'take a copy, and restore it', 'dropzone-name': 'take a copy, and restore it', 'dropzone-size': 'take a copy, and restore it', 'dropzone-verb': 'take a copy, and restore it', 'dropzone-submit': 'take a copy, and restore it',
+  'held-link': 'open a held message', 'held-row': 'open a held message', 'held-back': 'a link back to the list (quarantine.spec.ts)',
+  'menu-toggle': 'open every place of the menu', 'menu-close': 'a link that closes it (look.spec.ts)',
+  search: 'a key that goes to the search, which can be pressed',
+  strength: 'advice; what a password needs is written under it', 'strength-min': 'advice; what a password needs is written under it',
+  'test-webhook': 'try the chat address of a form', 'test-result': 'try the chat address of a form',
+  js: 'shows what only a script does', 'no-js': 'hides what a script does by itself',
+  live: 'what a script puts anew after an answer', name: 'what a script says of an answer', row: 'what a script marks after an answer', 'question-ok': 'a button of the question',
+};

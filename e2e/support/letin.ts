@@ -1,9 +1,9 @@
-import type { Page } from '@playwright/test';
+import type { Asking } from './made.ts';
 import { hiddenIn, type Seeded } from './seed.ts';
 import { expect } from './test.ts';
 
 /** Lets the app in that asks for access, as the person who is signed in would, so that it is on the page of the tokens. */
-export async function letIn(page: Page, { consent }: Seeded): Promise<void> {
+export async function letIn(page: Asking, { consent }: Seeded): Promise<void> {
   const fields = hiddenIn(await (await page.request.get(consent.path)).text());
   const said = await page.request.post('/oauth/authorize', { form: { ...fields, scopes: 'read', reach: 'all', action: 'approve' }, maxRedirects: 0 });
   const code = new URL(said.headers().location ?? 'about:blank').searchParams.get('code');

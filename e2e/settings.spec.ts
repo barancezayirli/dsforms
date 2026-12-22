@@ -1,10 +1,8 @@
 import type { Locator, Page } from '@playwright/test';
-import { expectFitForAFinger, expectNoSidewaysScroll, fitsAndCanBeRead, phone, pushedSideways, wide } from './support/expect.ts';
-import { open } from './support/open.ts';
-import { pages } from './support/pages.ts';
+import { expectNoSidewaysScroll, phone, pushedSideways, wide } from './support/expect.ts';
 import { focused, scrolling } from './support/read.ts';
 import { letIn } from './support/letin.ts';
-import { naming, withoutMarks } from './support/naming.ts';
+import { withoutMarks } from './support/naming.ts';
 import { seed } from './support/seed.ts';
 import { signIn } from './support/signin.ts';
 import { expect, inOwnApp, test } from './support/test.ts';
@@ -15,28 +13,6 @@ import { expect, inOwnApp, test } from './support/test.ts';
 
 const main = (page: Page) => page.getByRole('main');
 const password = 'a new long password';
-
-const items: Record<string, string> = {
-  'waitlists, none': 'GRD-AC27', 'new waitlist': 'GRD-AC27', waitlists: 'GRD-AC27', waitlist: 'GRD-AC27', 'waitlist, no signups': 'GRD-AC27',
-  'waitlist settings': 'GRD-AC27', 'new email to a waitlist': 'GRD-AC27', 'email to a waitlist': 'GRD-AC27',
-  'tokens, none': 'GRD-AC28', 'new user': 'GRD-AC28', 'new token': 'GRD-AC28', account: 'GRD-AC28', backups: 'GRD-AC28', users: 'GRD-AC28', tokens: 'GRD-AC28',
-  consent: 'GRD-AC28', 'consent, app not registered': 'GRD-AC28',
-};
-
-for (const data of ['empty', 'seeded'] as const) {
-  test.describe(data, () => {
-    if (data === 'empty') test.use({ baseURL: async ({ emptyApp }, use) => use(emptyApp.url) });
-    for (const entry of pages.filter((p) => p.data === data && p.name in items)) {
-      test(`${items[entry.name]}: ${entry.name}: it fits, can be read in both themes, and on a phone every link and button is 44 px`, async ({ page, allowStatus, seeded }) => {
-        await open(page, allowStatus, entry, seeded);
-        await fitsAndCanBeRead(page);
-        await page.setViewportSize(phone);
-        await expectFitForAFinger(main(page), { atLeast: entry.status === 200 ? 1 : 0 });
-        expect(await pushedSideways(main(page)), 'cut, or scrolled by itself').toEqual([]);
-      });
-    }
-  });
-}
 
 test.describe('on a phone', () => {
   test.use({ viewport: phone });
@@ -67,7 +43,6 @@ for (const [name, path, fill, button, first, says] of [
     for (const one of says) await expect(page.getByText(one)).toBeVisible();
     await expect(main(page).getByLabel(first, { exact: true }), 'the first mistake').toBeFocused();
     expect((await focused(page)).shown, 'and it can be seen that it has it').toBe(true);
-    await fitsAndCanBeRead(page);
   });
 }
 
@@ -346,80 +321,5 @@ test.describe('in an app of its own', () => {
     await question.getByRole('button').first().click();
     await page.waitForURL('**/admin/login**');
     expect(sent, 'sent after a yes').toBe(1);
-  });
-});
-
-test.describe('without JavaScript, on a phone, in an app of its own', () => {
-  test.use({ ...inOwnApp, javaScriptEnabled: false, viewport: phone });
-
-  test('GRD-R13, GRD-AC27: a waitlist is made, changed, written to and deleted, and a person is removed', async ({ page }) => {
-    await signIn(page);
-    await page.goto('/admin/waitlists');
-    await main(page).getByRole('link', { name: 'Create a waitlist' }).click();
-    await main(page).getByLabel('Name').fill('Launch');
-    await main(page).getByRole('button', { name: 'Create waitlist' }).click();
-    const id = /\/waitlists\/([^/]+)\/edit$/.exec(page.url())![1];
-    await main(page).getByLabel('Name').fill('Launch in May');
-    await main(page).getByRole('button', { name: 'Save changes' }).click();
-    await expect(page.getByText('Saved.', { exact: true })).toBeVisible();
-    for (const email of ['ann@example.com', 'bob@example.com']) await page.request.post(`/w/${id}`, { form: { email }, maxRedirects: 0 });
-    await page.getByRole('link', { name: 'Signups' }).first().click();
-    await main(page).getByRole('button', { name: naming('Remove ', 'ann@example.com') }).click();
-    await expect(main(page).getByText('ann@example.com')).toHaveCount(0);
-    await expect(main(page).getByRole('row').filter({ hasText: 'bob@example.com' })).toContainText('#1');
-    await page.getByRole('link', { name: 'Write to everyone' }).first().click();
-    await main(page).getByLabel('Subject').fill('News');
-    await main(page).getByLabel('Text').fill('We open soon.');
-    await main(page).getByRole('button', { name: 'Send to 1 person' }).click();
-    await expect(main(page).getByText('We open soon.')).toBeVisible();
-    await page.goto(`/admin/waitlists/${id}/edit`);
-    await main(page).getByRole('button', { name: 'Delete waitlist' }).click();
-    await expect(main(page).getByText('No waitlists yet')).toBeVisible();
-  });
-
-  test('GRD-R13, GRD-AC28: a user is added and removed, a token made and revoked, and the password changed', async ({ page }) => {
-    await signIn(page);
-    await page.goto('/admin/users');
-    await page.getByRole('link', { name: 'Add user' }).first().click();
-    await main(page).getByLabel('User name').fill('omar');
-    await main(page).getByLabel('Password', { exact: true }).fill(password);
-    await main(page).getByLabel('The same password again').fill(password);
-    await main(page).getByRole('button', { name: 'Add user' }).click();
-    await main(page).getByRole('button', { name: naming('Remove ', 'omar') }).click();
-    await expect(main(page).getByText('omar', { exact: true })).toHaveCount(0);
-
-    await page.goto('/admin/tokens');
-    await page.getByRole('link', { name: 'New token' }).first().click();
-    await main(page).getByLabel('Name').fill('Script');
-    await main(page).getByRole('button', { name: 'Make the token' }).click();
-    await expect(page.getByText('Token made. Copy it now, it is shown only once.')).toBeVisible();
-    await expectNoSidewaysScroll(page);
-    await page.goto('/admin/tokens');
-    await main(page).getByRole('button', { name: naming('Revoke ', 'Script') }).click();
-    await expect(main(page).getByRole('button', { name: naming('Revoke ', 'Script') })).toHaveCount(0);
-
-    await page.goto('/admin/account');
-    await main(page).getByLabel('Current password').fill('admin');
-    await main(page).getByLabel('New password').fill(password);
-    await main(page).getByLabel('The same password again').fill(password);
-    await main(page).getByRole('button', { name: 'Save password' }).click();
-    await expect(page.getByText(/Password (updated|changed)\./)).toBeVisible();
-  });
-
-  test('GRD-R13: a backup is restored', async ({ page }) => {
-    await signIn(page);
-    await page.request.post('/admin/waitlists/new', { form: { name: 'In the copy' }, maxRedirects: 0 });
-    const copy = await (await page.request.get('/admin/backups/export')).body();
-    await page.request.post('/admin/waitlists/new', { form: { name: 'Made after it' }, maxRedirects: 0 });
-    await page.goto('/admin/backups');
-    const file = main(page).locator('input[type=file]');
-    await expect(file, 'the field for the file').toBeVisible();
-    await file.setInputFiles({ name: 'copy.db', mimeType: 'application/octet-stream', buffer: copy });
-    await main(page).getByRole('button', { name: /^Restore/ }).click();
-    await page.waitForURL('**/admin/login**');
-    await signIn(page);
-    await page.goto('/admin/waitlists');
-    await expect(main(page).getByText('In the copy')).toBeVisible();
-    await expect(main(page).getByText('Made after it')).toHaveCount(0);
   });
 });

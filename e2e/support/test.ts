@@ -1,6 +1,7 @@
 import { DatabaseSync } from 'node:sqlite';
 import { join } from 'node:path';
 import { test as base, type Browser, type BrowserContext, type Page, type Request } from '@playwright/test';
+import { fill, type Full } from './full.ts';
 import { startApp, type App, type StartOptions } from './app.ts';
 import { silentMail } from './mailserver.ts';
 import { seed, type Seeded } from './seed.ts';
@@ -17,11 +18,17 @@ export interface Apps {
   emptyApp: App;
   /** What `seed` made in `app`, once per worker. */
   seeded: Seeded;
+  /** One that `fill` has filled, and what is in it. It has no mail server. */
+  full: { app: App; d: Full };
 }
 
 export interface Own {
   /** A new install for this test alone, which may change it. `test.use(inOwnApp)` opens the pages there. */
   ownApp: App;
+  /** Settings of `ownApp`, for `test.use`. */
+  ownEnv: StartOptions['env'];
+  /** Starts one more of those, with other settings if need be. */
+  startOwn(env?: StartOptions['env']): Promise<App>;
 }
 
 export interface Allows {
@@ -33,10 +40,14 @@ export interface Allows {
   allowStatus(status: number): void;
 }
 
-async function run(use: (app: App) => Promise<void>, mail?: StartOptions['mail']): Promise<void> {
+function built(): string {
   const binary = process.env.E2E_BINARY;
   if (!binary) throw new Error('no built program: playwright.config.ts builds it before the run (support/build.ts)');
-  const app = await startApp({ binary, mail });
+  return binary;
+}
+
+async function run(use: (app: App) => Promise<void>, mail?: StartOptions['mail']): Promise<void> {
+  const app = await startApp({ binary: built(), mail });
   await use(app);
   await app.stop();
 }
@@ -155,7 +166,24 @@ export const test = base.extend<{ watched: void; unchanged: void; allowed: Set<n
     shared.set(app, rows(app));
     await use(made);
   }, { scope: 'worker' }],
-  ownApp: async ({}, use) => run(use),
+  full: [async ({ shared, playwright }, use) => run(async (app) => {
+    const request = await playwright.request.newContext({ baseURL: app.url });
+    await request.post('/admin/login', { form: { username: 'admin', password: 'admin' }, maxRedirects: 0 });
+    const d = await fill(app, { request });
+    await request.dispose();
+    await share(app, shared, () => use({ app, d }));
+  }), { scope: 'worker' }],
+  startOwn: async ({}, use) => {
+    const started: App[] = [];
+    await use(async (env) => {
+      const app = await startApp({ binary: built(), env });
+      started.push(app);
+      return app;
+    });
+    await Promise.all(started.map((app) => app.stop()));
+  },
+  ownEnv: [undefined, { option: true }],
+  ownApp: async ({ startOwn, ownEnv }, use) => use(await startOwn(ownEnv)),
   baseURL: async ({ app }, use) => use(app.url),
   allowed: async ({}, use) => use(new Set<number>()),
   allowStatus: async ({ allowed }, use) => use((status) => void allowed.add(status)),

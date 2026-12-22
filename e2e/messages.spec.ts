@@ -1,10 +1,9 @@
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import type { Locator, Page, Route } from '@playwright/test';
-import { expectAccessible, expectFitForAFinger, expectNoSidewaysScroll, fitsAndCanBeRead, phone, pushedSideways, tablet, wide } from './support/expect.ts';
+import { expectNoSidewaysScroll, phone, pushedSideways, tablet, wide } from './support/expect.ts';
 import { newForm, restoreHeld, write } from './support/made.ts';
-import { afterOneMore, open } from './support/open.ts';
-import { pages } from './support/pages.ts';
+import { afterOneMore } from './support/open.ts';
 import { focused, readPage, tabTo } from './support/read.ts';
 import { signIn } from './support/signin.ts';
 import { expect, inOwnApp, test } from './support/test.ts';
@@ -84,52 +83,8 @@ async function deletesOnTheSecondPage(page: Page, scripts: boolean): Promise<voi
   await isLeft('the last one of the page, picked', first);
 }
 
-test.describe('it fits, and can be read in both themes', () => {
-  const items: Record<string, string> = {
-    'search, no words': 'GRD-AC22', form: 'GRD-AC20', 'form, no messages': 'GRD-AC20', message: 'GRD-AC21', search: 'GRD-AC22', 'search, nothing found': 'GRD-AC22',
-  };
-  for (const entry of pages.filter((p) => p.name in items)) {
-    test(`${items[entry.name]}: ${entry.name}`, async ({ page, allowStatus, seeded }) => {
-      await open(page, allowStatus, entry, seeded);
-      await fitsAndCanBeRead(page);
-    });
-  }
-
-  test('GRD-AC21: a message in the side panel', async ({ page, seeded }) => {
-    await signIn(page);
-    await page.goto(`/admin/forms/${seeded.form.id}`);
-    await rows(page).getByRole('link', { name: 'A visitor' }).click();
-    await expect(panel(page).getByRole('dialog')).toBeVisible();
-    for (const size of [wide, phone]) {
-      await page.setViewportSize(size);
-      expect(await pushedSideways(panel(page)), `at ${size.width}`).toEqual([]);
-      for (const colorScheme of ['dark', 'light'] as const) {
-        await page.emulateMedia({ colorScheme });
-        await expectAccessible(page);
-      }
-    }
-  });
-});
-
 test.describe('on a phone', () => {
   test.use({ viewport: phone });
-
-  test('GRD-AC20, GRD-AC32: names, "review them", the choice of rows and all else in the inbox can be tapped', async ({ page, seeded }) => {
-    await signIn(page);
-    await page.goto(`/admin/forms/${seeded.form.id}`);
-    await expect(main(page).getByRole('link', { name: 'review them' })).toBeVisible();
-    await expectFitForAFinger(main(page), { more: ['select'] });
-  });
-
-  test('GRD-AC21: everything on a message can be tapped, on its page and in the panel', async ({ page, seeded }) => {
-    await signIn(page);
-    await page.goto(`/admin/forms/${seeded.form.id}/submissions/${seeded.message.id}`);
-    await expectFitForAFinger(main(page), { atLeast: 3 });
-    await page.goto(`/admin/forms/${seeded.form.id}`);
-    await rows(page).getByRole('link', { name: 'A visitor' }).click();
-    await expect(panel(page).getByRole('link', { name: 'Reply' })).toBeVisible();
-    await expectFitForAFinger(panel(page), { atLeast: 3 });
-  });
 
   test('GRD-AC22: the hint of an empty search is a whole sentence, without the key a phone has not', async ({ page }) => {
     await signIn(page);
@@ -137,8 +92,6 @@ test.describe('on a phone', () => {
     const { text } = await readPage(page);
     expect(text).toContain('Matches are across every field of every accepted submission.');
     expect(text, 'a key, or a gap where one was').not.toMatch(/\bpress\b|⌘|\bor from\b|\s[.,]/);
-    await page.goto('/admin/search?q=zzqxnothing');
-    await expectFitForAFinger(main(page), { atLeast: 1 });
   });
 });
 
@@ -508,21 +461,6 @@ test.describe('in an app of its own', () => {
       await expectNoSidewaysScroll(page);
       expect.soft(await pushedSideways(main(page)), `search at ${size.width}`).toEqual([]);
     }
-  });
-
-  test('GRD-AC32: on a phone a message of the list reads from top to bottom', async ({ page }) => {
-    await page.setViewportSize(phone);
-    await inbox(page, ['Ada']);
-    await expect(rows(page).first().getByText('new', { exact: true })).toBeVisible();
-    const row = rows(page).first();
-    const top = async (what: Locator) => (await what.boundingBox())!;
-    const [name, email, text, isNew] = [
-      await top(row.getByRole('link', { name: 'Ada' })), await top(row.getByText('person0@example.com')), await top(row.getByText('Question 0, from Ada')), await top(row.getByText('new', { exact: true })),
-    ];
-    expect(email.y, 'the address under the name').toBeGreaterThan(name.y);
-    expect(text.y, 'the text under the address').toBeGreaterThanOrEqual(email.y + email.height - 1);
-    expect(isNew.y, '"new" under the text').toBeGreaterThanOrEqual(text.y + text.height - 1);
-    expect(Math.abs(text.x - email.x), 'they begin at one line').toBeLessThanOrEqual(1);
   });
 
   test('GRD-AC21: 64 KB without a space, 24 fields and a letter of 600 words fit, on the page and in the panel', async ({ page }) => {

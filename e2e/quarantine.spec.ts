@@ -1,5 +1,5 @@
 import type { Page, Route } from '@playwright/test';
-import { expectFitForAFinger, expectNoSidewaysScroll, fitsAndCanBeRead, phone, pushedSideways, tablet, wide } from './support/expect.ts';
+import { expectNoSidewaysScroll, phone, pushedSideways, tablet, wide } from './support/expect.ts';
 import { newForm, write } from './support/made.ts';
 import { afterOneMore, open } from './support/open.ts';
 import { pages } from './support/pages.ts';
@@ -112,19 +112,6 @@ async function keepsFiftyRows(page: Page, scripts: boolean): Promise<void> {
   await expect(rows(page)).toHaveCount(50);
   await expect(main(page).getByLabel('Rows')).toHaveValue('50');
 }
-
-test.describe('GRD-AC23, GRD-AC24: it fits, and can be read in both themes', () => {
-  for (const entry of pages.filter((p) => ['quarantine', 'quarantine, the list', 'quarantine, nothing held', 'rules', 'rules, none'].includes(p.name))) {
-    test.describe(entry.data === 'empty' ? 'a new install' : 'an app in use', () => {
-      if (entry.data === 'empty') test.use({ baseURL: async ({ emptyApp }, use) => use(emptyApp.url) });
-      test(entry.name, async ({ page, allowStatus, seeded }) => {
-        await open(page, allowStatus, entry, seeded);
-        await fitsAndCanBeRead(page);
-        await expectFitForAFinger(main(page), { more: ['select'], atLeast: 1 }); // the last size is a phone's
-      });
-    });
-  }
-});
 
 test('T11 U8: the score runs from the light blue of the meter to the blue of what is good, in both themes', async ({ page, allowStatus, seeded }) => {
   await open(page, allowStatus, pages.find((p) => p.name === 'quarantine')!, seeded);

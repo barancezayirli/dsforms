@@ -1,11 +1,11 @@
 import AxeBuilder from '@axe-core/playwright';
 import type { Locator, Page } from '@playwright/test';
-import { themeOf } from './read.ts';
 import { expect } from './test.ts';
 
 export const phone = { width: 390, height: 844 };
 export const tablet = { width: 768, height: 1024 };
 export const wide = { width: 1280, height: 800 };
+export const narrow = { width: 320, height: 640 };
 
 /** Fails when the page can be scrolled sideways in its window, naming both widths and what sticks out. */
 export async function expectNoSidewaysScroll(page: Page): Promise<void> {
@@ -35,28 +35,16 @@ export async function expectNoSidewaysScroll(page: Page): Promise<void> {
 
 /**
  * Fails on what axe's WCAG 2.0 to 2.2 A and AA rules find on the page, naming the rule and the element. `except` is
- * left out, as a selector.
+ * left out, as a selector, and so is contrast when tooPale (drawn.ts) looks at it.
  */
-export async function expectAccessible(page: Page, { except }: { except?: string } = {}): Promise<void> {
-  const axe = new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa']);
+export async function expectAccessible(page: Page, { except, contrast = true }: { except?: string; contrast?: boolean } = {}): Promise<void> {
+  const axe = new AxeBuilder({ page }).setLegacyMode(true).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa']);
+  if (!contrast) axe.disableRules('color-contrast');
   if (except) axe.exclude(except);
   const { violations } = await axe.analyze();
   if (violations.length) {
     const lines = violations.flatMap((v) => v.nodes.map((n) => `${v.id}: ${v.help}: ${n.target.join(' ')}`));
     throw new Error(`${page.url()} is not accessible:\n${lines.join('\n')}`);
-  }
-}
-
-/** The page fits at every width, and can be read in both themes. */
-export async function fitsAndCanBeRead(page: Page): Promise<void> {
-  for (const size of [wide, tablet, phone]) {
-    await page.setViewportSize(size);
-    await expectNoSidewaysScroll(page);
-    for (const colorScheme of ['dark', 'light'] as const) {
-      await page.emulateMedia({ colorScheme });
-      expect(await themeOf(page)).toBe(colorScheme);
-      if (size !== tablet) await expectAccessible(page);
-    }
   }
 }
 
@@ -83,3 +71,27 @@ export const pushedSideways = (part: Locator) =>
         return e.checkVisibility() && s.overflowX !== 'visible' && s.textOverflow !== 'ellipsis' && !e.closest('.code') && e.tagName !== 'INPUT' && e.clientWidth > 1 && e.scrollWidth > e.clientWidth + 1;
       })
       .map((e) => `<${e.tagName.toLowerCase()} class="${e.getAttribute('class') ?? ''}"> ${e.scrollWidth} in ${e.clientWidth}`));
+
+/** The words of a part of the page that stick out of the cell, card, button, tag or notice they stand in. */
+export const stickOut = (part: Locator) =>
+  part.evaluate((el) => {
+    const out: string[] = [];
+    const walk = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+    for (let node = walk.nextNode(); node; node = walk.nextNode()) {
+      const holder = node.parentElement!;
+      const box = holder.closest('td, th, .card, .btn, .tag, .notice, .bar, .panel-box, .rule-box');
+      if (!box || !node.textContent!.trim() || !holder.checkVisibility()) continue;
+      let cut = false; // one that scrolls or ends in "…" keeps its words by itself
+      for (let at: Element | null = holder; at && at !== box.parentElement; at = at.parentElement) cut ||= getComputedStyle(at).overflowX !== 'visible';
+      if (cut) continue;
+      const range = document.createRange();
+      range.selectNodeContents(node);
+      const s = getComputedStyle(box);
+      const edge = box.getBoundingClientRect();
+      const [left, right] = [edge.left + parseFloat(s.paddingLeft), edge.right - parseFloat(s.paddingRight)];
+      for (const r of range.getClientRects()) {
+        if (r.width > 1 && (r.right > right + 1 || r.left < left - 1)) out.push(`"${node.textContent!.trim().slice(0, 40)}" from ${Math.round(r.left)} to ${Math.round(r.right)}, in ${Math.round(left)} to ${Math.round(right)}`);
+      }
+    }
+    return out;
+  });

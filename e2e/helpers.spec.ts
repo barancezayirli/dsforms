@@ -1,3 +1,4 @@
+import { contrast, tooPale } from './support/drawn.ts';
 import { expectAccessible, expectNoSidewaysScroll } from './support/expect.ts';
 import { noApp } from './support/harness.ts';
 import { seed } from './support/seed.ts';
@@ -80,4 +81,52 @@ test.describe('expectAccessible', () => {
       await expect(expectAccessible(page)).rejects.toThrow(rule);
     });
   }
+});
+
+test.describe('tooPale', () => {
+  const doc = (body: string) =>
+    `<!doctype html><html lang="en"><head><title>t</title></head><body style="margin:20px;background:#fff;color:#111;font:16px sans-serif"><main>${body}</main></body></html>`;
+  test.use({ baseURL: noApp });
+
+  test('GRD-AC33: the contrast of two colours is counted as WCAG does it', () => {
+    expect(contrast([0, 0, 0], [255, 255, 255])).toBeCloseTo(21, 5);
+    // #767676 is known as the palest grey that can be read on white, and #949494 as the palest for a border.
+    expect(contrast([118, 118, 118], [255, 255, 255])).toBeCloseTo(4.54, 2);
+    expect(contrast([255, 255, 255], [148, 148, 148])).toBeCloseTo(3.03, 2);
+  });
+
+  const field = (edge: string, hint = '#111') => `<style>input { appearance: none; border: 1px solid ${edge}; background: #fff; padding: 9px 12px; width: 200px } ::placeholder { color: ${hint}; opacity: 1 }</style><input aria-label="Mail" placeholder="you@example.com">`;
+  const icon = (colour: string) => `<button aria-label="Close" style="border:0;background:#fff;padding:12px;color:${colour}"><svg class="i" width="20" height="20"><path d="M2 2 18 18" stroke="currentColor"/></svg></button>`;
+  const over = (colour: string) => `<p style="background:linear-gradient(90deg, #fff, #ccc);color:${colour}">Over a picture</p>`;
+  const large = (colour: string) => `<h1 style="font-size:40px;color:${colour}">Forms</h1>`;
+  // Each with the palest that is enough, or near it, and one that is not: by hand, on white.
+  for (const [what, make, enough, pale, says] of [
+    ['large words', large, '#767676', '#949494', /contrast of 3\.03/],
+    ['words over a gradient', over, '#555', '#767676', /text of <p>/],
+    ['the edge of a field', field, '#949494', '#bbb', /the edge of <input>/],
+    ['the hint in a field', (c: string) => field('#111', c), '#767676', '#949494', /the hint of <input>/],
+    ['an icon without a word', icon, '#949494', '#bbb', /the icon of <button>/],
+  ] as const) {
+    test(`GRD-AC33: ${what}: enough passes, and too pale fails and names it`, async ({ page }) => {
+      await page.setContent(doc(make(enough)));
+      expect(await tooPale(page)).toEqual([]);
+      await page.setContent(doc(make(pale)));
+      const wrong = await tooPale(page);
+      expect(wrong).toHaveLength(1);
+      expect(wrong[0]).toMatch(says);
+    });
+  }
+
+  test('GRD-AC33: a ring that is too pale fails, and one that can be seen passes', async ({ page }) => {
+    for (const [colour, wrong] of [['#767676', 0], ['#ddd', 1]] as const) {
+      await page.setContent(doc(`<style>button:focus { outline: 2px solid ${colour}; outline-offset: 2px }</style><button>Save</button>`));
+      await page.locator('button').focus();
+      expect(await tooPale(page), colour).toHaveLength(wrong);
+    }
+  });
+
+  test('GRD-AC33: what can not be used may be pale', async ({ page }) => {
+    await page.setContent(doc('<button disabled style="color:#ccc;background:#fff">Save</button>'));
+    expect(await tooPale(page)).toEqual([]);
+  });
 });

@@ -1,5 +1,5 @@
 import type { Page } from '@playwright/test';
-import type { PageEntry } from './pages.ts';
+import type { At, PageEntry, State } from './pages.ts';
 import type { Seeded } from './seed.ts';
 import { signIn } from './signin.ts';
 import { expect, type Allows } from './test.ts';
@@ -18,6 +18,14 @@ export async function open(page: Page, allowStatus: Allows['allowStatus'], entry
     expect(words, 'what seed made has a name').not.toBe('');
     expect(await page.content(), `${path} shows what seed made`).toContain(words);
   }
+}
+
+/** Opens a page in one of its states, in the app it is for: `page` has that app's address as its base. */
+export async function openState(at: At, { signedOut, status = 200, act, ...state }: State): Promise<void> {
+  // Not by the page to sign in, which has tests of its own: this is done some hundred times.
+  if (!signedOut) await at.page.request.post('/admin/login', { form: { username: 'admin', password: 'admin' }, maxRedirects: 0 });
+  await open(at.page, at.allowStatus, { ...state, status, signedIn: false } as unknown as PageEntry, at.d);
+  await act?.(at);
 }
 
 /** Returns when an answer that was under way before this has been given, and shown if the page shows it. */

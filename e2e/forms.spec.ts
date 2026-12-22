@@ -2,10 +2,8 @@ import { randomBytes } from 'node:crypto';
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import type { Page } from '@playwright/test';
-import { expectFitForAFinger, expectNoSidewaysScroll, fitsAndCanBeRead, phone, tablet, wide } from './support/expect.ts';
+import { expectNoSidewaysScroll, phone, tablet, wide } from './support/expect.ts';
 import { newForm } from './support/made.ts';
-import { open } from './support/open.ts';
-import { pages } from './support/pages.ts';
 import { readPage, scrolling } from './support/read.ts';
 import { signIn } from './support/signin.ts';
 import { expect, inOwnApp, test } from './support/test.ts';
@@ -14,22 +12,7 @@ import { expect, inOwnApp, test } from './support/test.ts';
 // forms_test.go, that nothing of a page is gone in look.spec.ts, and the question before a form is deleted in
 // question.spec.ts.
 
-test.describe('it fits, and can be read in both themes', () => {
-  const items: Record<string, string> = {
-    'home, new install': 'GRD-AC18', home: 'GRD-AC18', 'forms, none': 'GRD-AC19', forms: 'GRD-AC19', 'new form': 'GRD-AC26', 'form settings': 'GRD-AC26',
-  };
-  for (const data of ['empty', 'seeded'] as const) {
-    test.describe(data, () => {
-      if (data === 'empty') test.use({ baseURL: async ({ emptyApp }, use) => use(emptyApp.url) });
-      for (const entry of pages.filter((p) => p.data === data && p.name in items)) {
-        test(`${items[entry.name]}: ${entry.name}`, async ({ page, allowStatus, seeded }) => {
-          await open(page, allowStatus, entry, seeded);
-          await fitsAndCanBeRead(page);
-        });
-      }
-    });
-  }
-
+test.describe('with mistakes in it', () => {
   for (const [name, path, button] of [
     ['a new form', () => '/admin/forms/new', 'Create form'],
     ['settings', (id: string) => `/admin/forms/${id}/edit`, 'Save changes'],
@@ -49,20 +32,12 @@ test.describe('it fits, and can be read in both themes', () => {
       await page.getByRole('button', { name: button }).click();
       await expect(page.getByText('Form name is required.')).toBeVisible();
       await expect(page.getByLabel('Name'), 'the first mistake').toBeFocused();
-      await fitsAndCanBeRead(page);
     });
   }
 });
 
 test.describe('on a phone', () => {
   test.use({ viewport: phone });
-
-  for (const [name, item] of [['home', 'GRD-AC18'], ['forms', 'GRD-AC19'], ['form settings', 'GRD-AC26']] as const) {
-    test(`${item}: ${name}: every link and button is 44 px high and wide`, async ({ page, allowStatus, seeded }) => {
-      await open(page, allowStatus, pages.find((p) => p.name === name)!, seeded);
-      await expectFitForAFinger(page.getByRole('main'));
-    });
-  }
 
   test("GRD-AC26: in a form's settings the choices of strictness keep one shape, and each can be tapped", async ({ page, seeded }) => {
     await signIn(page);

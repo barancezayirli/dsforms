@@ -12,7 +12,6 @@ const main = (page: Page) => page.getByRole('main');
 const rows = (page: Page) => main(page).locator('tbody tr');
 const bar = (page: Page) => main(page).locator('.bar');
 const pageOf = (name: string) => pages.find((p) => p.name === name)!;
-const narrow = { width: 320, height: 640 };
 
 for (const scripts of [true, false]) {
   test.describe(`JavaScript ${scripts ? 'on' : 'off'}`, () => {
@@ -68,38 +67,6 @@ test.describe('in an app of its own, since opening every page reads a message', 
     expect(lists).toBeGreaterThanOrEqual(7);
   });
 });
-
-/** The words of the page that stick out of the cell, card, button, tag or notice they stand in. */
-const stickOut = (page: Page) =>
-  main(page).evaluate((el) => {
-    const out: string[] = [];
-    const walk = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
-    for (let node = walk.nextNode(); node; node = walk.nextNode()) {
-      const holder = node.parentElement!;
-      const box = holder.closest('td, th, .card, .btn, .tag, .notice, .bar, .panel-box, .rule-box');
-      if (!box || !node.textContent!.trim() || !holder.checkVisibility()) continue;
-      let cut = false; // one that scrolls or ends in "…" keeps its words by itself
-      for (let at: Element | null = holder; at && at !== box.parentElement; at = at.parentElement) cut ||= getComputedStyle(at).overflowX !== 'visible';
-      if (cut) continue;
-      const range = document.createRange();
-      range.selectNodeContents(node);
-      const s = getComputedStyle(box);
-      const edge = box.getBoundingClientRect();
-      const [left, right] = [edge.left + parseFloat(s.paddingLeft), edge.right - parseFloat(s.paddingRight)];
-      for (const r of range.getClientRects()) {
-        if (r.width > 1 && (r.right > right + 1 || r.left < left - 1)) out.push(`"${node.textContent!.trim().slice(0, 40)}" from ${Math.round(r.left)} to ${Math.round(r.right)}, in ${Math.round(left)} to ${Math.round(right)}`);
-      }
-    }
-    return out;
-  });
-
-for (const name of ['quarantine', 'quarantine, the list', 'form', 'rules']) {
-  test(`T11 U15: ${name}: at 320 px no word leaves its place`, async ({ page, allowStatus, seeded }) => {
-    await page.setViewportSize(narrow);
-    await open(page, allowStatus, pageOf(name), seeded);
-    expect(await stickOut(page)).toEqual([]);
-  });
-}
 
 test('T11 U16: a bar that has more than one line has the shape of a card, and not of a pill', async ({ page, allowStatus, seeded }) => {
   for (const name of ['form', 'quarantine, the list']) {
