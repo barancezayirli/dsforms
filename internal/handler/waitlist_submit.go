@@ -87,9 +87,10 @@ func (h *WaitlistSubmitHandler) Handle(w http.ResponseWriter, r *http.Request) {
 		h.Pages.refuse(w, r, aSignup, what)
 		return
 	}
+	_, isFile := files["email"]
 	addr, err := netmail.ParseAddress(sender.WithoutDot(email))
 	// The list shows the address that gets the email, or it isn't taken.
-	if err != nil || !sender.ReadsAsItself(addr.Address) || files["email"] {
+	if err != nil || !sender.ReadsAsItself(addr.Address) || isFile {
 		h.Pages.refuse(w, r, aSignup, badAddress)
 		return
 	}

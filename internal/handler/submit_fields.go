@@ -34,9 +34,9 @@ var errNotInParts = errors.New("not a form in parts")
 
 // readPost reads the fields of a visitor's post, sent as always or as
 // multipart/form-data, into r.PostForm and r.Form as r.ParseForm does. files
-// holds the fields whose value is the name of a chosen file. Nothing of what is
-// in a file is kept.
-func readPost(w http.ResponseWriter, r *http.Request) (files map[string]bool, err error) {
+// holds the fields whose value stands for a chosen file, each with the file's
+// name alone. Nothing of what is in a file is kept.
+func readPost(w http.ResponseWriter, r *http.Request) (files map[string]string, err error) {
 	kind, params, kindErr := mime.ParseMediaType(r.Header.Get("Content-Type"))
 	if kindErr != nil || kind != "multipart/form-data" {
 		r.Body = http.MaxBytesReader(w, r.Body, maxText)
@@ -64,10 +64,10 @@ func readPost(w http.ResponseWriter, r *http.Request) (files map[string]bool, er
 	return files, nil
 }
 
-func readParts(r *http.Request, boundary string) (map[string]bool, error) {
+func readParts(r *http.Request, boundary string) (map[string]string, error) {
 	source := &partsSource{r: r.Body, end: "--" + boundary + "--"}
 	parts := multipart.NewReader(source, boundary)
-	files := map[string]bool{}
+	files := map[string]string{}
 	text := maxText
 	for n := 0; ; n++ {
 		source.room = roomForHead
@@ -92,7 +92,7 @@ func readParts(r *http.Request, boundary string) (map[string]bool, error) {
 			return nil, &http.MaxBytesError{Limit: maxText}
 		}
 
-		var value string
+		var value, bare string
 		if isFile {
 			if _, err := io.Copy(io.Discard, part); err != nil {
 				return nil, err
@@ -101,7 +101,8 @@ func readParts(r *http.Request, boundary string) (map[string]bool, error) {
 			if !chosen || name == "_redirect" {
 				continue
 			}
-			value = strings.TrimPrefix(filename[strings.LastIndexAny(filename, `/\`)+1:]+" "+notKept, " ")
+			bare = filename[strings.LastIndexAny(filename, `/\`)+1:]
+			value = strings.TrimPrefix(bare+" "+notKept, " ")
 		} else {
 			typed, err := io.ReadAll(io.LimitReader(part, int64(text)+1))
 			if err != nil {
@@ -113,7 +114,7 @@ func readParts(r *http.Request, boundary string) (map[string]bool, error) {
 			value = string(typed)
 		}
 		if _, seen := r.PostForm[name]; !seen && isFile {
-			files[name] = true
+			files[name] = bare
 		}
 		r.PostForm.Add(name, value)
 	}

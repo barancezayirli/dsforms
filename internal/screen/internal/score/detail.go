@@ -134,9 +134,9 @@ func DetailWith(data map[string]string, extraKeywords []string) (int, []Signal) 
 	return DetailFields(data, nil, extraKeywords)
 }
 
-// DetailFields is DetailWith for a message with files: the value of a field in
-// files is a file's name, which the check for gibberish leaves out.
-func DetailFields(data map[string]string, files map[string]bool, extraKeywords []string) (int, []Signal) {
+// DetailFields is DetailWith for a message with files: the value in data of a
+// field in files is a file's name, which the check for gibberish leaves out.
+func DetailFields(data, files map[string]string, extraKeywords []string) (int, []Signal) {
 	keywords := spamKeywords
 	if len(extraKeywords) > 0 {
 		// Deduplicate against the built-in list and against itself, or a
@@ -216,7 +216,8 @@ func DetailFields(data map[string]string, files map[string]bool, extraKeywords [
 		// Gibberish/synthetic-looking field value. Deliberately checked against
 		// the original-case value, not lower — lowercasing would destroy the
 		// case-transition signal the heuristic relies on.
-		if token, ok := gibberishToken(value); ok && !files[key] {
+		_, isFile := files[key]
+		if token, ok := gibberishToken(value); ok && !isFile {
 			score += gibberishWeight
 			signals = append(signals, Signal{
 				Check: CheckGibberish, Field: key, Match: truncateMatch(token), Weight: gibberishWeight,

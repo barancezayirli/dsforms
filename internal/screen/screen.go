@@ -22,6 +22,7 @@ package screen
 import (
 	"errors"
 	"fmt"
+	"maps"
 	"strings"
 
 	"github.com/barancezayirli/formward/internal/screen/internal/addr"
@@ -228,10 +229,11 @@ func deadReason(r Rule) string {
 type Input struct {
 	FormID string
 	Fields map[string]string
-	// Files marks the fields whose value is the name of a chosen file. It is
-	// judged as typed text is, but for the letters that are no word: a camera's
-	// names are none.
-	Files     map[string]bool
+	// Files has the fields whose value stands for a chosen file, each with the
+	// file's name. The name is judged in place of the value, whose other words
+	// are not the sender's, as typed text is but for the letters that are no
+	// word: a camera's names are none.
+	Files     map[string]string
 	IP        string
 	Rules     []Rule
 	Threshold int
@@ -292,12 +294,8 @@ func New(maxTrackedIPs int) *Screener {
 // hold. Absent is fine (not every form has an email field); ambiguous is not,
 // because two fields claiming to be the sender means the submitter chooses which
 // value is read. A file is no address, whatever it is called.
-func (s *Screener) SenderOK(fields map[string]string, files map[string]bool) bool {
-	named := make(map[string]string, len(files))
-	for name := range files {
-		named[name] = ""
-	}
-	if _, state := addr.SenderAddress(named); state != addr.SenderNone {
+func (s *Screener) SenderOK(fields, files map[string]string) bool {
+	if _, state := addr.SenderAddress(files); state != addr.SenderNone {
 		return false
 	}
 	return addr.SenderValid(fields)
@@ -347,7 +345,14 @@ func ClampThreshold(t int) int {
 // without the tracker's state.
 func decide(in Input, repeated bool) Verdict {
 	in.Threshold = ClampThreshold(in.Threshold)
-	matched, ruleHit := rules.Match(in.Rules, in.Fields, in.IP)
+	fields := maps.Clone(in.Fields)
+	for field, name := range in.Files {
+		// A field that is not the message's, one of the program's own, stays out.
+		if _, ok := fields[field]; ok {
+			fields[field] = name
+		}
+	}
+	matched, ruleHit := rules.Match(in.Rules, fields, in.IP)
 
 	switch {
 	case ruleHit && matched.Kind == rules.KindAllow:
@@ -372,7 +377,7 @@ func decide(in Input, repeated bool) Verdict {
 		}
 
 	default:
-		sc, signals := score.DetailFields(in.Fields, in.Files, rules.Keywords(in.Rules))
+		sc, signals := score.DetailFields(fields, in.Files, rules.Keywords(in.Rules))
 		if repeated {
 			// Repeat-IP is stateful and lives outside the scorer, so it is
 			// stamped here. Weighted at the threshold so it holds on its own —
