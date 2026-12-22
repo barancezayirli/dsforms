@@ -11,7 +11,7 @@ Commit: the one with `Tests: T6` on `phase-1/t6-upgrade`. Stubs: `config.Resolve
 | `internal/backup`, `internal/oldname` | the sweep takes both names; nothing waits for T6 any more |
 | `T6-docker.sh` | the lead runs it: 1.3.0 built from its tag, upgraded in place. About 25 s once the images are there |
 
-Tried on a throwaway build of T6: all green, and the script passed. There, 24 deliberate breaks each turned a named test red.
+Tried on a throwaway build of T6: all green, and the script passed. There, 22 deliberate breaks each turned a named test red.
 Green today, red when broken: `TestTheComposeFilesKeepTheirNames`, `TestThePersonChooses…`, the existing-install half of `TestTheExampleSettings`, `TestTheDataFolderOfTheImage`. `TestABackupByCommandWhileVisitorsWrite` is red only because no path is set; with one it holds today.
 
 ## For the builder
