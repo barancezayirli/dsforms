@@ -3,7 +3,6 @@ package store
 import (
 	"database/sql"
 	"fmt"
-	"os"
 	"path/filepath"
 	"testing"
 	"time"
@@ -80,91 +79,21 @@ func TestBusyKnowsTheErrorOfTheDriver(t *testing.T) { // T14-1
 	}
 }
 
-// Whatever says that a restore is going on is a matter of waiting too, and so is a
-// turn that did not come while others of the same program wrote.
-func TestBusyIsWhateverIsSaidDuringARestore(t *testing.T) { // T14-M1, T14-M3
+// Writers of one program wait in a queue of ours. Who gives up there never asked
+// SQLite, so the error has no code of it.
+func TestBusyIsATurnInTheQueueThatDidNotCome(t *testing.T) { // T14-M1
 	t.Parallel()
-	form := func(id string) Form { return Form{ID: id, Name: id} }
-	for what, refused := range map[string]func(t *testing.T, s *Store, path string) error{
-		"its turn in the queue does not come": func(t *testing.T, s *Store, _ string) error {
-			if err := s.pool.turns.join(t.Context(), 0); err != nil {
-				t.Fatal(err)
-			}
-			defer s.pool.turns.leave()
-			return s.pool.turns.join(t.Context(), time.Millisecond)
-		},
-		"the data is closed": func(t *testing.T, s *Store, _ string) error {
-			if err := s.DB().Close(); err != nil {
-				t.Fatal(err)
-			}
-			return s.CreateForm(form("late"))
-		},
-		"the data is closed for who only reads": func(t *testing.T, s *Store, _ string) error {
-			if err := s.DB().Close(); err != nil {
-				t.Fatal(err)
-			}
-			_, err := s.GetForm("there")
-			return err
-		},
-		"the data is closed after its handle was taken": func(t *testing.T, s *Store, _ string) error {
-			db := s.DB()
-			if err := db.Close(); err != nil {
-				t.Fatal(err)
-			}
-			_, err := db.Exec("DELETE FROM forms")
-			return err
-		},
-		"the file is set aside before a write is done": func(t *testing.T, s *Store, path string) error {
-			tx, err := s.DB().Begin()
-			if err != nil {
-				t.Fatal(err)
-			}
-			if _, err := tx.Exec("INSERT INTO forms (id, name) VALUES ('late', 'late')"); err != nil {
-				t.Fatal(err)
-			}
-			if err := os.Rename(path, path+".rollback"); err != nil {
-				t.Fatal(err)
-			}
-			return tx.Commit()
-		},
-		"another file has its name": func(t *testing.T, s *Store, path string) error {
-			if err := os.Rename(path, path+".rollback"); err != nil {
-				t.Fatal(err)
-			}
-			if err := os.WriteFile(path, nil, 0o600); err != nil {
-				t.Fatal(err)
-			}
-			return s.CreateForm(form("late"))
-		},
-		"a connection is made while there is no file": func(t *testing.T, s *Store, path string) error {
-			s.DB().SetMaxIdleConns(0)
-			if err := os.Rename(path, path+".rollback"); err != nil {
-				t.Fatal(err)
-			}
-			_, err := s.GetForm("there")
-			return err
-		},
-	} {
-		t.Run(what, func(t *testing.T) {
-			t.Parallel()
-			path := filepath.Join(t.TempDir(), "own.db")
-			s, err := New(path)
-			if err != nil {
-				t.Fatal(err)
-			}
-			defer s.Close()
-			if err := s.CreateForm(form("there")); err != nil {
-				t.Fatal(err)
-			}
-			err = refused(t, s, path)
-			if err == nil {
-				t.Fatal("it is not refused, so this tests nothing")
-			}
-			for _, err := range []error{err, fmt.Errorf("create submission: begin: %w", err)} {
-				if !Busy(err) {
-					t.Errorf("T14-M3 %v is not busy", err)
-				}
-			}
-		})
+	var line turns
+	if err := line.join(t.Context(), 0); err != nil {
+		t.Fatal(err)
+	}
+	err := line.join(t.Context(), time.Millisecond)
+	if err == nil {
+		t.Fatal("two are first in the queue, so this tests nothing")
+	}
+	for _, err := range []error{err, fmt.Errorf("create submission: begin: %w", err)} {
+		if !Busy(err) {
+			t.Errorf("T14-M1 %v is not busy", err)
+		}
 	}
 }

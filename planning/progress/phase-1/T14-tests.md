@@ -25,12 +25,11 @@ Stub: `templates/form_gone.html` (an empty page) and its line in `handler.Pages`
 - T14-7: look at the field after every check, before `Decide` (it counts posts by computer) and before a rule is counted. On `/w/` the answer is the next place and
   `already_joined: false`, and the address is never looked up (R6 corrected); when the place can't be read, the answer for what is not stored. The field never counts as one
   of the form's: with it alone, filled in, empty or absent, `/w/` says that nothing could be read (today not when it is there and empty).
+- R1 and R4 are met already; each went red on a broken line in a throwaway copy, as did 15 more breaks of the rough build.
 
-## Where T14 meets F3 (visitor_restore_test.go; `store.Busy` is what decides between 503 and 500)
-- M1 `TestAVisitorWhoseTurnDoesNotComeIsToldSo`; M2 `TestAVisitorWhileTheServiceHasToBeRestarted`: the guard also has to let through `/static/*` (the page's look) and
-  `/success`; M3, M4 `TestAVisitorAtAnyStepOfARestore`, `TestAPostDuringARestoreIsKeptOrRefused`, internal/backup `TestAWriteBegunAtAnyStep`, store busy_test.go.
-- M4, F3's own: store open_undone_test.go. `connector.Connect` looks at the name alone, so a connection that opens while a restore comes and is undone keeps the file that is
-  gone, or one file with the other's log; the "undone" steps test fails now and then for it. Rough: refuse once the pool is closed, open again when the file's ctime moved.
+## With F3 merged in
+M1, the time in the queue is up: `TestAVisitorWhoseTurnDoesNotComeIsToldSo` (visitor_rush_test.go), store busy_test.go: red, `store.Busy` doesn't know the queue's
+own error. What a visitor is told during and after a restore is F6's.
 
 ## For the ui-checker (light and dark; 1280, 768, 390; there is no picture of error.pages.2: the brief, and /success beside it)
 Post from any page: `<form method="post" action="http://127.0.0.1:PORT/f/ID"><input name="message">`.

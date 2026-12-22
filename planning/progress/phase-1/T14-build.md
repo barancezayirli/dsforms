@@ -18,9 +18,7 @@ Passes: `go test ./...`, `make e2e` (422). The gate: see the report.
   a program still gets "email is required" (visitor_unread_test.go).
 - `CreateEntry` stores and counts the place in one transaction.
 
-## For the merge with F3
-- F3's queue gives up with `errBusy` and no SQLite error: add `errors.Is(err, errBusy)` to `store.Busy`,
-  or that case answers 500 and not 503.
+## Left of the merge with F3 (F6)
 - `Restart.Guard` answers a visitor's post in bare text, and a post during a restore is to answer 503 with the page.
 
 ## Seen, not changed
