@@ -1,0 +1,13 @@
+# What the image is not built from. The build needs the Go source, templates/ and
+# static/; the version comes in as the VERSION build argument, not from .git.
+.git/
+.claude/
+planning/
+work/
+e2e/
+
+# Local data and secrets: the data file and what SQLite keeps beside it.
+data/
+**/*.db
+**/*.db-*
+**/.env

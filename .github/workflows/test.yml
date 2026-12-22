@@ -1,7 +1,7 @@
 name: Tests
 
-# Runs the suite on every push to main and to the release branch, and on every pull
-# request against either.
+# Runs the suite, the Go tests and the browser tests side by side, on every push to
+# main, to the release branch and to a phase branch, and on every pull request.
 #
 # Until now nothing ran the tests automatically: .github/workflows/ held only
 # auto-tag and docker-publish, so every guard in this repo — the wiring checks,
@@ -17,9 +17,8 @@ name: Tests
 
 on:
   push:
-    branches: [main, release/formward]
+    branches: [main, release/formward, 'feature/**']
   pull_request:
-    branches: [main, release/formward]
 
 # This workflow only reads the code. auto-tag.yml needs contents:write to push a
 # tag; there is no reason for this one to be able to write anything.
@@ -81,3 +80,27 @@ jobs:
         # -timeout is per package: a hung test fails here with its stack long
         # before the job's own limit would end it.
         run: go test -race -count=1 -timeout 5m ./...
+
+  # The built program in a real browser (e2e/). Beside the Go tests, not after them.
+  browser:
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: e2e/package-lock.json
+
+      - name: install the test tools and the browser
+        run: cd e2e && npm ci && npx playwright install --with-deps chromium
+
+      - name: browser tests
+        run: make e2e

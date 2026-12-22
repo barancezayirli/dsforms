@@ -18,7 +18,7 @@ The product gets its new name and look before anything new is built on it. The t
 - W9: T16      (looks at every page, so it comes last)
 
 ### T1 · Tests: a full run takes about a minute
-Status: merged; waits for its GitHub run (T1-AC1)
+Status: done
 Covers: T1-AC1, T1-AC2, T1-AC3
 Depends on: none
 Touches: internal/store, .claude/workflow.conf (T1 also makes the one test steady that depends on how busy the computer is)
@@ -43,12 +43,12 @@ Produces: nothing; `passwordCost() int` stays private to the store
 - T1-AC3: a stored password shorter than today's minimum of 12 characters is typed → it still signs in, as today (default)
 
 #### Criteria
-- [ ] T1-AC1 The Go test job on GitHub finishes in under 5 minutes, with the race check on, in the run of the task's last commit.
+- [x] T1-AC1 The Go test job on GitHub finishes in under 5 minutes, with the race check on, in the run of the task's last commit. (GitHub run 50953031931: the Go job took 2 min 31 s, its tests 84 s)
 - [x] T1-AC2 The real program stores a new or changed password at strength 12, and there is no setting that lowers it. (`password_strength_test.go`; also seen in the built program)
 - [x] T1-AC3 A password stored before the change still signs in. (`internal/handler/auth_test.go`)
 
 ### T2 · Tests: a page is checked in a real browser
-Status: in progress
+Status: done
 Covers: T2-AC1, T2-AC2, T2-AC3
 Depends on: none
 Touches: e2e (new), Makefile, .github/workflows/test.yml, .gitignore, .claude/workflow.conf (the e2e_all line; Owns: that line, T1 owns slow_limit)
@@ -78,12 +78,12 @@ Produces: `make e2e`, `make e2e-changed BASE=<ref>`; `e2e/support/pages.ts` with
 - T2-AC3: a page is added to the list and its test asks for no error check → it is watched all the same (default)
 
 #### Criteria
-- [ ] T2-AC1 One command builds the program, starts it on an empty temporary folder, runs the browser tests, and stops only what it started.
-- [ ] T2-AC2 The browser tests run on GitHub beside the Go tests, on every pull request and every push to `main`, the release branch and a phase branch.
-- [ ] T2-AC3 An error in the browser's console, or a file that fails to load, fails the test of that page. Left out: the page's own answer when an error page is tested, and a request dropped by moving on.
+- [x] T2-AC1 One command builds the program, starts it on an empty temporary folder, runs the browser tests, and stops only what it started. (`e2e/start.spec.ts`, `command.spec.ts`, `helpers.spec.ts`)
+- [x] T2-AC2 The browser tests run on GitHub beside the Go tests, on every pull request and every push to `main`, the release branch and a phase branch. (`e2e/workflow.spec.ts`; GitHub run 50953031931: both jobs side by side, passed)
+- [x] T2-AC3 An error in the browser's console, or a file that fails to load, fails the test of that page. Left out: the page's own answer when an error page is tested, and a request dropped by moving on. (`e2e/pages.spec.ts`, `watch.spec.ts`)
 
 ### T3 · Name: dsforms is called Formward
-Status: todo
+Status: in progress
 Covers: GRD-R1, GRD-R2, GRD-AC1, GRD-AC2, GRD-D6, GRD-D7
 Depends on: T1, T2
 Touches: every package (imports), go.mod, templates, static, docs, README.md, Makefile, Dockerfile, .github

@@ -13,3 +13,5 @@
 - A6: no .dockerignore, so a local image build copies the test tools → added
 - Outside the range: a change in the store or the spam check runs no browser test → it does
 - Lead: the Makefile's list of targets lost a space → fixed
+- Accepted as it is: another program could take the port in the moment between the check and the start; ports are random, and a test for it costs more than it is worth (lead, 2026-12-21)
+- The evidence check named one case without a test, "a page is watched although its test asks for nothing"; it has one: none of the pages in `e2e/support/probes/watch.probe.ts` asks for a check, and a guard keeps every spec on the watched `test` (lead, 2026-12-21)
