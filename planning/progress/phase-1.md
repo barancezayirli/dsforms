@@ -91,3 +91,4 @@
 - 2026-12-22 01:21 T9 tests for the second look at c236d89 (local); escalated fix started
 - 2026-12-22 01:26 T12 tests at 3a961ad; build started; merges after T11
 - 2026-12-22 01:34 T9 escalated fix at c5649ec: B1 to B7 closed, 328 browser tests, tried by hand 26/26; two tests of ours are made quicker, then the gate. T12 built at 8931d68, in review
+- 2026-12-22 01:38 T12 review: 2 critical (the guide could lose data with --rm, and on the way back), 7 important; turned round; tests started
