@@ -39,6 +39,9 @@ var List = []Kept{
 	{Place: "internal/backup/backup_test.go", Text: `"dsforms-import-`, Reason: "uploads an earlier version left behind"},
 	{Place: "internal/backup/restore_test.go", Text: `"dsforms-import-`, Reason: "uploads an earlier version left behind"},
 	{Place: "static/app.css", Text: "reference/design_handoff_dsforms_admin/", Reason: "the name of a folder that is history"},
+	{Place: "internal/backup/restore_test.go", Text: `"dsforms.db`, Reason: "the sweep must leave an existing install's database, log and parked copy (GRD-D4)"},
+	{Place: "internal/backup/restore_test.go", Text: `"dsforms-backup-`, Reason: "the sweep must leave backups made by the command (GRD-D13)"},
+	{Place: "internal/handler/page_test.go", Text: `"dsforms.db"`, Reason: "the page names the file an existing install really uses (GRD-D4)"},
 	{Place: "password_strength_test.go", Text: `"DSFORMS_`, Reason: "settings under either name must not weaken a password"},
 
 	// For now: the data path, the program, and the commands in the guides.

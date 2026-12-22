@@ -36,3 +36,4 @@ A trial rename in a throwaway clone turned everything green. There, each green t
 - Help uses `formward <command>` now, as the epic says, though the image's program is `dsforms` until T6. Only the help for an unknown command must also say "Formward".
 - The visitor's thank-you page must not have the old name; it need not have the new one (D9, T5).
 - `TestWithNoPathSet…` holds until T6, which replaces it.
+- Check stage: the sweep tests again hold the files of an existing install (`dsforms.db`, its log, parked copy and backups) beside the new names, and the Backups page is tested to name `dsforms.db` when that is the file in use. Every other change of the build is accepted.

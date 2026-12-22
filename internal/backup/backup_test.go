@@ -634,8 +634,8 @@ func TestSweepRemovesTheSidecarsToo(t *testing.T) {
 		"dsforms-import-123.db-shm",
 		"dsforms-import-456.db-journal",
 	}
-	keep := filepath.Join(dir, "formward.db")
-	for _, name := range append(append([]string{}, leftovers...), "formward.db") {
+	keep := databaseFiles()
+	for _, name := range append(append([]string{}, leftovers...), keep...) {
 		if err := os.WriteFile(filepath.Join(dir, name), []byte("x"), 0o600); err != nil {
 			t.Fatalf("seed %s: %v", name, err)
 		}
@@ -654,8 +654,10 @@ func TestSweepRemovesTheSidecarsToo(t *testing.T) {
 		}
 	}
 	// And it did not take the live database with it.
-	if _, err := os.Stat(keep); err != nil {
-		t.Errorf("the sweep removed the live database: %v", err)
+	for _, name := range keep {
+		if _, err := os.Stat(filepath.Join(dir, name)); err != nil {
+			t.Errorf("the sweep removed %s of the live database: %v", name, err)
+		}
 	}
 }
 

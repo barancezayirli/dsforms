@@ -530,6 +530,17 @@ func TestImportDoesNotRaceWithReaders(t *testing.T) {
 	}
 }
 
+// databaseFiles are the files a live database can consist of, under the name
+// every install made before Formward keeps for good (GRD-D4) and under the new
+// one: the database, its write-ahead log and shared memory, and a parked copy,
+// which is the last copy of real data.
+func databaseFiles() []string {
+	return []string{
+		"dsforms.db", "dsforms.db-wal", "dsforms.db-shm", "dsforms.db.rollback",
+		"formward.db", "formward.db-wal", "formward.db-shm", "formward.db.rollback",
+	}
+}
+
 // TestSweepStagedUploadsRemovesOnlyAbandonedUploads covers the cleanup for a
 // file the restore path now deliberately leaves on the data volume.
 //
@@ -546,12 +557,12 @@ func TestSweepStagedUploadsRemovesOnlyAbandonedUploads(t *testing.T) {
 	dir := t.TempDir()
 
 	stale := []string{"dsforms-import-123.db", "dsforms-import-abc.db"}
-	keep := []string{
-		"formward.db", "formward.db-wal", "formward.db-shm",
-		"formward.db.rollback",     // a parked database: the last copy of real data
-		"my-backup.db",             // an operator's own file
-		"dsforms-import-notes.txt", // right prefix, wrong kind
-	}
+	keep := append(databaseFiles(),
+		"my-backup.db",                         // an operator's own file
+		"dsforms-backup-2026-12-21-030000.db",  // a backup made by command into the same folder
+		"formward-backup-2026-12-21-030000.db", // one downloaded from the page and put there
+		"dsforms-import-notes.txt",             // right prefix, wrong kind
+	)
 	for _, n := range append(append([]string{}, stale...), keep...) {
 		if err := os.WriteFile(filepath.Join(dir, n), []byte("x"), 0o644); err != nil {
 			t.Fatalf("seeding %s: %v", n, err)

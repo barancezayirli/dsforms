@@ -16,9 +16,9 @@ import (
 // that, they are how a task's gate knows to run this package when one of them
 // changes: it reads the paths a test names (.claude/workflow/tool/affected.go).
 var searched = []string{
-	"../../.claude", "../../.github", "../../docs", "../../internal", "../../planning", "../../reference",
+	"../../.claude", "../../.github", "../../docs", "../../e2e", "../../internal", "../../planning", "../../reference",
 	"../../scripts", "../../static", "../../templates",
-	"../../.env.example", "../../.gitignore", "../../AGENTS.md", "../../CHANGELOG.md", "../../CLAUDE.md",
+	"../../.dockerignore", "../../.env.example", "../../.gitignore", "../../AGENTS.md", "../../CHANGELOG.md", "../../CLAUDE.md",
 	"../../CODE_OF_CONDUCT.md", "../../CONTRIBUTING.md", "../../Dockerfile", "../../LICENSE", "../../Makefile",
 	"../../README.md", "../../SECURITY.md", "../../docker-compose.dev.yml", "../../docker-compose.yml",
 	"../../go.mod", "../../main.go",
