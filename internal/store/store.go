@@ -173,6 +173,42 @@ func (s *Store) BringUpToDate(path string) error {
 	return errors.Join(migrate(db), db.Close())
 }
 
+// Usable refuses a database, brought up to date, that lacks what an empty one gets from this version: a
+// column, or the numbers SQLite gives the rows of a table. It also refuses one with no
+// person in it, since nobody could sign in. More than ours is fine.
+func (s *Store) Usable(path string) (err error) {
+	ours, err := sql.Open("sqlite", "file::memory:")
+	if err != nil {
+		return err
+	}
+	defer func() { err = errors.Join(err, ours.Close()) }()
+	ours.SetMaxOpenConns(1) // each has a memory of its own
+	if err := migrate(ours); err != nil {
+		return fmt.Errorf("making an empty database to compare with: %w", err)
+	}
+	if _, err := ours.Exec("ATTACH ? AS theirs", sqlfile.Address(path, "mode=rw")); err != nil {
+		return fmt.Errorf("comparing its tables with ours: %w", err)
+	}
+	var lacks sql.NullString
+	if err := ours.QueryRow(`
+		WITH ours AS (SELECT name, wr FROM pragma_table_list
+			WHERE schema = 'main' AND type = 'table' AND name NOT LIKE 'sqlite_%')
+		SELECT group_concat(what, ', ') FROM (
+			SELECT ours.name || '.' || c.name AS what FROM ours, pragma_table_info(ours.name, 'main') c
+				WHERE lower(c.name) NOT IN (SELECT lower(name) FROM pragma_table_info(ours.name, 'theirs'))
+			UNION ALL
+			SELECT 'numbers for the rows of ' || ours.name FROM ours JOIN pragma_table_list t
+				ON t.schema = 'theirs' AND lower(t.name) = lower(ours.name) AND t.wr > ours.wr
+			UNION ALL
+			SELECT 'anybody in users' WHERE NOT EXISTS (SELECT 1 FROM theirs.users))`).Scan(&lacks); err != nil {
+		return fmt.Errorf("comparing its tables with ours: %w", err)
+	}
+	if lacks.Valid {
+		return fmt.Errorf("it does not have %s", lacks.String)
+	}
+	return nil
+}
+
 // sqliteTime is the text layout SQLite's own datetime('now') produces. Times
 // written from Go must use it: created_at columns are TEXT, so ORDER BY compares
 // them as strings and a different layout (RFC3339's "T" separator, say) would

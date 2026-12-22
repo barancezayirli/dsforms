@@ -37,4 +37,4 @@ In this build:
 - `TestAVisitorWhileBackupsAreRestored` failed in 2 of the 44: `/healthz` gave 503, since `SELECT 1` had no
   answer within its 2 seconds, in both programs in the same second. Two programs that share no data point to
   the computer and not to the restore, but this is not proven. The test can fail on a very busy computer.
-- `sqlfile.LookOnDisk` and `Standing.Left` are used by `beside_test.go` alone now. They can go with those lines.
+- Review: 16 idle connections take 3 MB more than two, and 70 MB more once each has read a database of 73 MB.

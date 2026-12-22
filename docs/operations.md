@@ -60,6 +60,15 @@ to take while the server is running and it is compacted — expect it to be
 smaller than the figure the Backups page reports, which is the on-disk footprint
 including the write-ahead log.
 
+Other accounts of the same machine can read the files that `backup create`
+writes. To keep them private, run the command with `umask 077`, or close the
+folder with `chmod 700`. A script that copies the files from another account
+stops working then.
+
+```bash
+docker compose exec dsforms sh -c 'umask 077 && ./formward backup create'
+```
+
 You can open it with any SQLite client, or drop it in as a direct replacement
 for the live database. Stop the server, then move the old database **and its
 `-wal` and `-shm` files** aside before putting the new one in place: SQLite

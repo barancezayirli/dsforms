@@ -7,7 +7,8 @@ import (
 )
 
 // Store is what a restore needs of the database in service: the handle to look at
-// it, what brings the upload to this version's tables, and the copy itself.
+// it, what brings the upload to this version's tables and what looks whether they are
+// all there, and the copy itself.
 //
 // Declared here rather than taking *store.Store because those methods are the
 // whole dependency. Naming them drops store from this package's non-test build
@@ -15,6 +16,7 @@ import (
 type Store interface {
 	DB() *sql.DB
 	BringUpToDate(path string) error
+	Usable(path string) error
 	CopyFrom(path string) error
 }
 
@@ -57,6 +59,9 @@ func ready(s Store, uploadedPath string) error {
 	if err := s.BringUpToDate(uploadedPath); err != nil {
 		return fmt.Errorf("bringing %s up to date: %w", uploadedPath, err)
 	}
+	if err := s.Usable(uploadedPath); err != nil {
+		return fmt.Errorf("the upload can't be used: %w", err)
+	}
 	return nil
 }
 
@@ -73,7 +78,8 @@ func onlyData(db *sql.DB, pageSize int) error {
 		return fmt.Errorf("the texts of the upload are in %s, and only UTF-8 can be restored", encoding)
 	}
 	var drops sql.NullString
-	if err := db.QueryRow(`SELECT group_concat('DROP ' || type || ' "' || replace(name, '"', '""') || '"', ';')
+	// Triggers first: a view takes its own with it.
+	if err := db.QueryRow(`SELECT group_concat('DROP ' || type || ' "' || replace(name, '"', '""') || '"', ';' ORDER BY type)
 		FROM sqlite_master WHERE type IN ('trigger', 'view')`).Scan(&drops); err != nil {
 		return fmt.Errorf("looking for triggers and views in the upload: %w", err)
 	}

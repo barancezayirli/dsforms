@@ -33,6 +33,12 @@ const (
 	ourOptions = "mode=rw&_pragma=foreign_keys(1)&_pragma=journal_mode(WAL)&_pragma=busy_timeout(" + turnWait + ")&_txlock=immediate"
 )
 
+// idleConnections is how many connections a pool keeps for the next to ask. SQLite
+// looks at the log as it opens one, and on a slow disk that waits for seconds behind a
+// restore; who has a connection reads on. Measured, each takes 0.2 MB, and up to 5 MB
+// once it has read much of a large database.
+const idleConnections = 16
+
 // connector opens every connection of one pool.
 type connector struct {
 	address string
@@ -105,6 +111,7 @@ func openFile(path string) (*sql.DB, *connector, error) {
 	}
 	pool := &connector{address: openedWith(name, options)}
 	db := sql.OpenDB(pool)
+	db.SetMaxIdleConns(idleConnections)
 	if err := db.Ping(); err != nil {
 		return nil, nil, errors.Join(fmt.Errorf("open database: %w", err), db.Close())
 	}
