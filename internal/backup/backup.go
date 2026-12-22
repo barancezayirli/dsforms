@@ -457,14 +457,9 @@ func SweepStagedUploads(dir string) (int, error) {
 // needs a real one — and the set is small enough to read as what it is, which
 // matters when the operation is "replace the database".
 type Store interface {
-	Live
-	BringUpToDate(path string) error
-}
-
-// Live is the database in service.
-type Live interface {
 	DB() *sql.DB
 	Reopen(path string) error
+	BringUpToDate(path string) error
 }
 
 // importMu serializes restores.

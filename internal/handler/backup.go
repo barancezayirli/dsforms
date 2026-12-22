@@ -12,22 +12,15 @@ import (
 
 	"github.com/barancezayirli/formward/internal/backup"
 	"github.com/barancezayirli/formward/internal/flash"
-	"github.com/barancezayirli/formward/internal/store"
 )
 
 // BackupStore is what the backup screen needs from storage: the handle to snapshot
-// from, and the way to reopen after the file underneath has been replaced.
+// from, and what a restore asks for.
 //
 // DB() is a real hole in the narrowing, not a clean seam: whoever holds it has
 // unrestricted SQL, so this constrains who may reach the database rather than
 // what they may do with it.
-type BackupStore = backup.Live
-
-// restorable is what a restore needs: the screen's store, and the way to bring an
-// upload up to date, which asks nothing of the store in service.
-type restorable struct{ BackupStore }
-
-func (restorable) BringUpToDate(path string) error { return store.BringUpToDate(path) }
+type BackupStore = backup.Store
 
 // BackupHandler handles backup export and import.
 type BackupHandler struct {
@@ -135,7 +128,7 @@ func (h *BackupHandler) Import(w http.ResponseWriter, r *http.Request) {
 	}
 	tmp.Close()
 
-	if err := backup.Import(restorable{h.Store}, tmpPath, h.DBPath); err != nil {
+	if err := backup.Import(h.Store, tmpPath, h.DBPath); err != nil {
 		// Three outcomes needing three different responses. One message for all
 		// of them told an operator whose database was fine that their file was
 		// corrupt, and an operator whose service was down the same thing — so the
