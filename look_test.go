@@ -21,10 +21,6 @@ import (
 // the task that does it. It only gets shorter: a page is taken off by its task,
 // and one that follows the rules and is still here fails. Nothing is added.
 var notMoved = map[string]string{
-	"home.html":              "T7",
-	"dashboard.html":         "T7",
-	"form_new.html":          "T7",
-	"form_edit.html":         "T7",
 	"form_detail.html":       "T9",
 	"submission_detail.html": "T9",
 	"search.html":            "T9",

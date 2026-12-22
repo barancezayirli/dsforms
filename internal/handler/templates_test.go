@@ -235,7 +235,7 @@ func populatedPageData() map[string]any {
 			Keywords: []screen.Rule{{ID: "r3", Kind: screen.KindBlock, Type: screen.TypeKeyword, Value: "crypto pump", CreatedAt: time.Now()}}},
 		"home.html": overviewData{PageData: shell, Greeting: "Good afternoon, admin",
 			Summary: "1 form", Range: 30, BarWidth: BarWidth(),
-			KPIs: []kpi{{Icon: "tray", Label: "Submissions", Value: "784", Delta: "+12%", Sub: "vs 700", Spark: Sparkline([]int{1, 3, 2}, sparkWidth, sparkHeight, 4)}},
+			KPIs: []kpi{{Icon: "tray", Label: "Submissions", Value: "784", Delta: "+12%", Sub: "vs 700"}},
 			Bars: StackedBars([]int{3, 1}, []int{0, 2}, ChartWidth, ChartHeight),
 			Grid: GridLines(9), TickLabels: []string{"Feb 4", "Mar 4"},
 			Signals:   []signalBar{{Label: "Link markup", Icon: "link", Hits: 3, Weight: 6, Percent: 80, Hot: true}},

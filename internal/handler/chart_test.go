@@ -367,12 +367,9 @@ func TestViewBoxesContainWhatIsDrawnInThem(t *testing.T) {
 	}
 
 	for _, vals := range series {
-		sp := Sparkline(vals, sparkWidth, sparkHeight, 4)
-		inBox(t, "Sparkline.Line", SparkViewBox(), sp.Line)
-		inBox(t, "Sparkline.Fill", SparkViewBox(), sp.Fill)
-
 		fs := Sparkline(vals, sparkWidth, formSparkHeight, 4)
 		inBox(t, "FormSparkline.Line", FormSparkViewBox(), fs.Line)
+		inBox(t, "FormSparkline.Fill", FormSparkViewBox(), fs.Fill)
 	}
 
 	// StackedBars emits rectangles; the far corner of each is what has to fit.

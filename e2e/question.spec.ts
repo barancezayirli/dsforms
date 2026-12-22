@@ -64,6 +64,14 @@ const all: Asks[] = [
     sends: (d) => ({ to: `/admin/submissions/${d.message.id}/delete`, fields: [] }),
   },
   {
+    name: 'the button that deletes a form with all its messages', // GRD-AC26
+    path: (d) => `/admin/forms/${d.form.id}/edit`,
+    button: (page) => page.getByRole('button', { name: 'Delete form' }),
+    says: 'Delete this form and every submission it has received? This cannot be undone.',
+    yes: 'Delete form',
+    sends: (d) => ({ to: `/admin/forms/${d.form.id}/delete`, fields: [] }),
+  },
+  {
     name: 'an email to a waitlist, whose question is on the button',
     path: (d) => `/admin/waitlists/${d.waitlist.id}/broadcast`,
     before: async (page) => {
