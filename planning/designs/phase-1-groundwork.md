@@ -34,7 +34,7 @@ Self-hosted and hosted do not differ in this phase.
 | `internal/handler` (`Base`) | `NotFound(w, r)`, the one answer for something that is gone, instead of six lines of bare text; `senderLabel` is the one rule for a sender's name, used by the pages too |
 | `internal/store/aggregates.go` | "held in the last N days" counts the same days as the chart |
 | `internal/broadcaster` | fills in the name, email and position with the function the confirmation uses, moved to `internal/letter`; its store interface gains the waitlist's name and the signup's |
-| `scripts/cover.sh`, `.claude/workflow.conf` | `main.go` at 80%; the new files `forms.go` and `submissions.go` stay under the strict review; `e2e/pages.ts` counts as a shared file |
+| `scripts/cover.sh`, `.claude/workflow.conf` | `main.go` at 80%; the new files `forms.go` and `submissions.go` stay under the strict review; `e2e/support/pages.ts` counts as a shared file |
 | `Dockerfile` | the program is `formward`; `dsforms` is a link to it |
 | `docker-compose*.yml` | the image is `formward`; the service and the volume keep their names, on the kept list. `docker compose exec dsforms ./dsforms backup create` fails if the service is renamed `[RAN]` |
 | `.env.example` | `DB_PATH` is left commented out, so the app finds the file |

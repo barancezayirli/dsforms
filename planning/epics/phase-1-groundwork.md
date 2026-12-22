@@ -59,7 +59,7 @@ Nothing today notices a page that is broken only in a browser: a script error, a
 
 #### Interfaces
 Consumes: nothing
-Produces: `make e2e`, `make e2e-changed BASE=<ref>`; `e2e/pages.ts` with one list of every page and its states; the helpers `signIn`, `seed`, `expectNoSidewaysScroll`, `expectAccessible`
+Produces: `make e2e`, `make e2e-changed BASE=<ref>`; `e2e/support/pages.ts` with one list of every page and its states; the helpers `signIn`, `seed`, `expectNoSidewaysScroll`, `expectAccessible`
 
 #### Cases
 - T2-AC1: the one command runs on a clean checkout → it builds the program, starts it on a new empty folder, runs the tests, stops it and removes the folder (default)
@@ -173,7 +173,7 @@ Every other screen is built from these parts. Made once here, no screen needs it
 - Pages that a later task restyles may look unfinished until then, but every one of them works.
 
 #### Interfaces
-Consumes: `make e2e`, `e2e/pages.ts` (T2)
+Consumes: `make e2e`, `e2e/support/pages.ts` (T2)
 Produces: `templates/parts.html` with `page-head`, `notice`, `empty`, `field`, `person`, `number`, `code`, `pager`, `question`, `bare-start`, `bare-end`; `Base.NotFound(w, r)`; the classes `card`, `list`, `side-panel`, `stack`, `cluster`, `split`; `handler.Pages`; the test that guards the parts, with a list of pages not yet moved that only gets shorter
 
 #### Cases
@@ -709,7 +709,7 @@ Handoff: every live screen
 Each screen was checked on its own. This checks all of them the same way, and keeps checking.
 
 #### Interfaces
-Consumes: `e2e/pages.ts` (T2) and every page
+Consumes: `e2e/support/pages.ts` (T2) and every page
 Produces: nothing
 
 #### Cases
