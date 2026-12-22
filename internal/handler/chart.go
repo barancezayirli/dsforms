@@ -98,7 +98,7 @@ func StackedBars(accepted, held []int, w, h float64) []Bar {
 		}
 	}
 
-	step := w / float64(n)
+	step, wide := w/float64(n), barWidthFor(n, w)
 	bars := make([]Bar, 0, n)
 	for i := 0; i < n; i++ {
 		var ah, hh float64
@@ -109,7 +109,7 @@ func StackedBars(accepted, held []int, w, h float64) []Bar {
 			hh = float64(held[i]) / float64(maxTotal) * h
 		}
 		bars = append(bars, Bar{
-			X:     float64(i)*step + step/2 - barWidth/2,
+			X:     float64(i)*step + step/2 - wide/2,
 			Y:     h - ah - hh,
 			H:     ah,
 			HeldY: h - hh,
@@ -123,8 +123,14 @@ func StackedBars(accepted, held []int, w, h float64) []Bar {
 // rendered width scales with the card rather than being 14 CSS pixels.
 const barWidth = 14
 
-// BarWidth exposes the column width to templates.
+// BarWidth is the widest a column gets.
 func BarWidth() float64 { return barWidth }
+
+// barWidthFor is the column width for so many days across w: the widest, or
+// seven tenths of a day's room when there are too many days for that.
+func barWidthFor(days int, w float64) float64 {
+	return min(barWidth, w/float64(max(days, 1))*0.7)
+}
 
 // Grid is one horizontal gridline: a value label and how far down the plot it
 // sits, as a percentage.

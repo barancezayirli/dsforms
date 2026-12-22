@@ -183,6 +183,7 @@ func (h *OverviewHandler) Page(w http.ResponseWriter, r *http.Request) {
 	}
 	if seriesRead {
 		data.Bars = StackedBars(accepted, held, ChartWidth, ChartHeight)
+		data.BarWidth = barWidthFor(len(data.Bars), ChartWidth)
 		data.Grid = GridLines(maxTotal)
 		data.TickLabels = tickLabels(series)
 	}

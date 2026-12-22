@@ -11,4 +11,5 @@ Overview, the forms list, new form and settings are built from templates/parts.h
 - Green: `go test ./...`, `make e2e` (265), gates 1-4.
 - Gate 5 fails on test time alone, at load 150-175 on 16 cores. No assertion fails. Three of the slow tests are T7's
   (never-a-wrong-number for Overview and forms, many forms): 0.2-0.5 s each alone. `TestSlow_` is the test author's to give.
+- At 90 days the chart's columns ran together (older than this task): `barWidthFor`, chart_width_test.go (new).
 - Screenshots: planning/qa/phase-1/T7/, 256 colours, cut at 2600 px high.
