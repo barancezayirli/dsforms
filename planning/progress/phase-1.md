@@ -71,3 +71,4 @@
 - 2026-12-21 23:35 T6 last look (1,120 mixes tried): nothing critical, three rare points accepted
 - 2026-12-21 23:42 T6 tests for the last three points 4fd27ed; one changed from a warning to a refusal
 - 2026-12-21 23:44 T6 tests complete at 23a4c2f; fix round 5, the last, started
+- 2026-12-21 23:49 T9 tests d9fe0b3; two more asked
