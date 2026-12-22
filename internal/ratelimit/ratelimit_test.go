@@ -296,3 +296,55 @@ func TestSnapshotEmpty(t *testing.T) {
 		t.Errorf("Snapshot on an unused limiter = %+v, want empty", got)
 	}
 }
+
+// Whoever comes back after a long time has as many tries as somebody new, and not all
+// that would have been saved up meanwhile.
+func TestAfterALongWaitThereIsOneBurst(t *testing.T) { // T15-AC1
+	t.Parallel()
+	now := time.Now()
+	l := NewLimiter(5, 6, func() time.Time { return now })
+	l.Allow("1.2.3.4")
+	now = now.Add(24 * time.Hour)
+	allowed := 0
+	for range 20 {
+		if l.Allow("1.2.3.4") {
+			allowed++
+		}
+	}
+	if allowed != 5 {
+		t.Errorf("T15-AC1 a day later %d are allowed at once, want 5", allowed)
+	}
+}
+
+// The sweep forgets who has not been here for long, and nobody else: a visitor who used
+// up the tries, or is locked out, would get new ones by it.
+func TestTheSweepFreesNobody(t *testing.T) { // T15-AC1
+	t.Parallel()
+	now := time.Now()
+	clock := func() time.Time { return now }
+	l := NewLimiter(2, 1, clock)
+	for range 2 {
+		l.Allow("1.2.3.4")
+	}
+	now = now.Add(30 * time.Second) // half of a try has come back
+	l.cleanup(30 * time.Second)
+	if l.Allow("1.2.3.4") {
+		t.Error("T15-AC1 who used up the tries has new ones after the sweep")
+	}
+
+	g := NewLoginGuard(3, time.Hour, clock)
+	for range 3 {
+		g.RecordFailure("1.2.3.4")
+	}
+	for range 2 {
+		g.RecordFailure("5.6.7.8")
+	}
+	now = now.Add(20 * time.Minute)
+	g.cleanup(10 * time.Minute)
+	if !g.IsLocked("1.2.3.4") {
+		t.Error("T15-AC1 the sweep opens the door before the hour is over")
+	}
+	if g.RecordFailure("5.6.7.8"); g.IsLocked("5.6.7.8") {
+		t.Error("T15-AC1 two wrong tries from before the sweep still count")
+	}
+}

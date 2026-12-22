@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/barancezayirli/formward/internal/dbfail"
 	"github.com/barancezayirli/formward/internal/mail"
 	"github.com/barancezayirli/formward/internal/oldname"
 	"github.com/barancezayirli/formward/internal/postbox"
@@ -448,5 +449,53 @@ func TestTheDailySummaryNamesTheSenderAsThePagesDo(t *testing.T) { // GRD-D23, G
 		if other := tt.fields[""]; other != "" && other != " " && other != tt.want {
 			e.NeverSays(t, other)
 		}
+	}
+}
+
+// Whichever of its queries fails, the digest is not sent and says why, or it is sent
+// and says what is missing. It never tells fewer than there are, or nothing.
+func TestADigestIsWholeOrSaysThatItIsNot(t *testing.T) { // T15-AC2, GRD-D22
+	t.Parallel()
+	memory, _, d := digestFixture(t)
+	s, err := store.New(dbfail.NewFile(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { s.Close() })
+	if err := s.CreateForm(store.Form{ID: "f1", Name: "Contact"}); err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now().UTC()
+	hold(t, s, "h1", map[string]string{"name": "First."}, 6, now, "markup")
+	hold(t, s, "h2", map[string]string{"name": "Second."}, 7, now.Add(-time.Hour), "markup")
+	d.Store = s
+	q := dbfail.Watch(t, s.DB())
+	var box *postbox.Box
+	var sent bool
+	notSent, said := 0, 0
+	q.Each(t, func() {
+		box = d.anew(t, memory)
+		sent, err = d.Run()
+	}, func(refused string) {
+		if !sent {
+			notSent++
+			if err == nil || len(box.Got()) != 0 {
+				t.Errorf("T15-AC2 %s: not sent, %v, and %d emails; want the reason and none", refused, err, len(box.Got()))
+			}
+			return
+		}
+		said++
+		e := box.Only(t)
+		e.Says(t, "2 messages are waiting", "First.", "score 6", "Second.", "score 7")
+		if !strings.Contains(e.Text, "reason unavailable") && !strings.Contains(e.Text, "f1") {
+			t.Errorf("T15-AC2 %s: it does not say that something is missing:\n%s", refused, e.Text)
+		}
+		e.NeverSays(t, dbfail.Word)
+	})
+	if notSent == 0 || said == 0 {
+		t.Errorf("T15-AC2 %d not sent and %d sent: this test looks past one of them", notSent, said)
+	}
+	if !sent || err != nil {
+		t.Errorf("T15-AC2 when all is well again: sent %v, %v", sent, err)
 	}
 }
