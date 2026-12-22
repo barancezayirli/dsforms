@@ -650,7 +650,7 @@ Produces: nothing
 - [ ] GRD-AC28
 
 ### T14 · Visitors: a form that is gone says so
-Status: todo
+Status: in progress
 Covers: GRD-R17, GRD-AC41, GRD-AC42, GRD-D20
 Depends on: T5
 Touches: internal/handler/submit.go, internal/handler/waitlist_submit.go, templates/form_gone.html (new), handler.Pages

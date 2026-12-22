@@ -138,3 +138,4 @@
 - 2026-12-22 07:33 T13 tests at 9934254, build started. T12 guide built at 4b2b7c9 (388 container checks), read by the lead; one of its tests is being made lighter. F4 review: 2 Important, being fixed
 - 2026-12-22 07:53 T12 done: gates passed at db6d00f
 - 2026-12-22 07:53 T12 followed on real containers by the lead at 8310302: 388 checks, all right. After the release: both image names at one version have the same fingerprint
+- 2026-12-22 07:53 T14 claimed, tests started
