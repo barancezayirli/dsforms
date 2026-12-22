@@ -590,6 +590,14 @@ wrongly here, in reviewed and committed code, and each is four lines to pin —
 see `internal/backup/contracts_test.go`. Isolation bounds what can be wrong
 *together*; it does nothing about what you have to get right *alone*.
 
+**Pages are checked in a real browser.** `make e2e` builds the program, starts it
+on an empty folder of its own and runs `e2e/` in Chromium; it needs Node, which
+the product never does. `make e2e-changed BASE=<ref>` runs what a branch needs,
+and `E2E_ARGS` goes to Playwright (`make e2e E2E_ARGS=pages.spec.ts`). A new
+page or state goes in the list in `e2e/support/pages.ts`, with `seed` making
+whatever it shows. A spec takes `test` from `e2e/support/test.ts`, which fails it
+on a console error or a file that does not load.
+
 ---
 
 ## 8. Project layout
