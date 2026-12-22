@@ -180,3 +180,5 @@
 - 2026-12-22 13:56 F7 at c7a5685, tried by the lead: docker stop under 20 writers with three mail servers, all 484 posts told stored are there, no email twice, under 8 s; 42 cuts in the middle of a waitlist email to 60 people, nobody twice, all who aren't sure named on the page. Two findings of the second look go to the test author
 - 2026-12-22 13:56 T15, second part: backup, sqlfile, ratelimit and handler are over their minimum, 21 long test files split, two small faults in backup mended at cc0f2eb; store, broadcaster, main.go and GitHub's step after F7
 - 2026-12-22 14:14 T18 done: gates passed at 471ae56
+- 2026-12-22 14:35 F7 done: merged at 9558512, the gate passed 6 of 6 on the merge; its last small finding is in T15's last part
+- 2026-12-22 14:35 workflow.conf: stop.go and internal/underway count as sensitive, as the design says for what is split from main.go
