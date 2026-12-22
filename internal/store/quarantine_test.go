@@ -1696,7 +1696,8 @@ func TestCountMismatchErrorNamesBothNumbers(t *testing.T) {
 // both of its statements on the warm connection before the others have opened
 // theirs, and the calls never overlap: an earlier version of this test passed
 // forty times in a row against a ClearHeld with no transaction at all. So the
-// overlap is manufactured by volume, and three things are held to account:
+// overlap is manufactured by volume, and by holding each writer back whenever it
+// gets a burst of rows ahead of the clearers. Three things are held to account:
 //   - a clear that succeeds deleted exactly the number it was told to expect
 //   - a clear that is refused deleted nothing
 //   - at the end, every row written was deleted by a clear that counted it
@@ -1717,11 +1718,24 @@ func TestClearHeldIsAtomicUnderConcurrentWrites(t *testing.T) {
 	now := time.Now().UTC()
 	all := HeldFilter{Forms: AllForms()}
 
-	// A bounded workload. Unbounded writers starve everything else of the write
-	// lock and turn the test into one about lock fairness.
-	const writers, perWriter, clearers = 2, 100, 2
+	// Writers left to themselves either starve the clearers of the write lock or,
+	// on a computer busy with other work, are through all their rows before a
+	// clearer has had a turn, and then nothing overlapped. So a writer gets at
+	// most a burst ahead: it goes on once a clearer has looked since the burst
+	// began. That is also the moment a writer has to hit, between a clearer's
+	// look and its clear. A burst is long enough for the queue to hold some rows:
+	// with bursts of 5, a clear with no transaction got past this test on a
+	// single core.
+	//
+	// perWriter is the least each writer writes. It goes on past that only while
+	// no writer has got between a clearer's look and its clear. The deadline is
+	// there so that a look that never comes fails the test, and says so, instead
+	// of hanging it.
+	const writers, perWriter, burst, clearers = 2, 100, 20, 2
+	const limit = 2 * time.Minute
+	deadline := time.Now().Add(limit)
 
-	var written, deleted, succeeded, refused, busied atomic.Int64
+	var written, looks, deleted, succeeded, refused, overtaken, busied atomic.Int64
 	// Everyone starts together, so the writers cannot finish before a clearer
 	// has had its first look.
 	start := make(chan struct{})
@@ -1731,7 +1745,23 @@ func TestClearHeldIsAtomicUnderConcurrentWrites(t *testing.T) {
 		go func(w int) {
 			defer writing.Done()
 			<-start
-			for i := 0; i < perWriter; {
+			before := looks.Load()
+			// A failure ends the writing too: the clearers may be gone, and
+			// then nobody is left to wait for.
+			for i := 0; !t.Failed() && (i < perWriter || overtaken.Load() == 0); {
+				if time.Now().After(deadline) {
+					t.Errorf("waited %s for a writer to get between a look and a clear: %d rows written, "+
+						"%d clears succeeded, %d refused, %d calls waited out the lock",
+						limit, written.Load(), succeeded.Load(), refused.Load(), busied.Load())
+					return
+				}
+				if i > 0 && i%burst == 0 {
+					if looks.Load() == before {
+						runtime.Gosched()
+						continue
+					}
+					before = looks.Load()
+				}
 				err := s.CreateHeldSubmission(heldFixture(fmt.Sprintf("w%d-%d", w, i), "f1", 8, now), 8, 6, nil)
 				if isBusy(err) {
 					// Not written: the same row is tried again.
@@ -1756,7 +1786,7 @@ func TestClearHeldIsAtomicUnderConcurrentWrites(t *testing.T) {
 	var clearing sync.WaitGroup
 	for c := 0; c < clearers; c++ {
 		clearing.Add(1)
-		go func() {
+		go func(c int) {
 			defer clearing.Done()
 			<-start
 			for {
@@ -1775,6 +1805,7 @@ func TestClearHeldIsAtomicUnderConcurrentWrites(t *testing.T) {
 					t.Errorf("CountHeld: %v", err)
 					return
 				}
+				looks.Add(1)
 				if want == 0 {
 					// An empty queue is not an attempt: nothing to clear yet,
 					// or nothing left.
@@ -1783,6 +1814,11 @@ func TestClearHeldIsAtomicUnderConcurrentWrites(t *testing.T) {
 					}
 					runtime.Gosched()
 					continue
+				}
+				// One clearer lets the writers go first and one does not, so that
+				// on a single core too some clears are overtaken and some not.
+				if c == 0 {
+					runtime.Gosched()
 				}
 				n, err := s.ClearHeld(all, want)
 				var mismatch *CountMismatchError
@@ -1796,6 +1832,11 @@ func TestClearHeldIsAtomicUnderConcurrentWrites(t *testing.T) {
 				case errors.As(err, &mismatch):
 					if n != 0 {
 						t.Errorf("a refused clear reported %d deleted", n)
+					}
+					// Only a writer adds rows, so more than the clearer saw
+					// means one got in between. Fewer is the other clearer.
+					if mismatch.Actual > want {
+						overtaken.Add(1)
 					}
 					refused.Add(1)
 				case isBusy(err):
@@ -1811,7 +1852,7 @@ func TestClearHeldIsAtomicUnderConcurrentWrites(t *testing.T) {
 					return
 				}
 			}
-		}()
+		}(c)
 	}
 	close(start)
 	clearing.Wait()
@@ -1827,31 +1868,28 @@ func TestClearHeldIsAtomicUnderConcurrentWrites(t *testing.T) {
 	if left != 0 {
 		t.Errorf("%d still held after the clearers finished", left)
 	}
-	if want := int64(writers * perWriter); written.Load() != want || deleted.Load() != want {
-		t.Errorf("wrote %d and deleted %d, want %d of each: a clear deleted rows it did not count, or missed some",
-			written.Load(), deleted.Load(), want)
+	if written.Load() != deleted.Load() {
+		t.Errorf("wrote %d and deleted %d: a clear deleted rows it did not count, or missed some",
+			written.Load(), deleted.Load())
+	}
+	if least := int64(writers * perWriter); written.Load() < least {
+		t.Errorf("wrote %d rows, want at least %d", written.Load(), least)
 	}
 	if succeeded.Load() == 0 {
 		t.Fatal("no clear succeeded, so no delete was ever checked")
 	}
-	// A refusal is the evidence that writers and clearers really overlapped: a
-	// writer got between a clearer's look and its clear. Without one, this run
-	// could not have caught a clear that is not atomic.
-	//
-	// That needs two things running at once. On a single core the writers get
-	// through their rows between a clearer's turns and nothing overlaps, which
-	// is the scheduler and not a fault; the run is then reported for what it
-	// was rather than failed. With cores to spare, no overlap means the test
-	// has stopped doing its job and should say so.
-	if refused.Load() == 0 {
-		if runtime.GOMAXPROCS(0) > 1 {
-			t.Fatalf("%d clears succeeded and none was refused: writers and clearers never overlapped, "+
-				"so this run proved nothing", succeeded.Load())
-		}
-		t.Log("single core: writers and clearers did not overlap, so this run could not have caught a non-atomic clear")
+	// A clear refused because there were more rows than the clearer saw is the
+	// evidence that writers and clearers really overlapped: a writer got between
+	// its look and its clear. Without one, this run could not have caught a clear
+	// that is not atomic. The writers only stop once there is one, on a single
+	// core too.
+	if overtaken.Load() == 0 {
+		t.Fatalf("%d clears succeeded, %d were refused, and none because of a writer: writers and clearers "+
+			"never overlapped, so this run proved nothing", succeeded.Load(), refused.Load())
 	}
-	t.Logf("%d clears succeeded, %d refused, %d calls waited out the lock and were retried",
-		succeeded.Load(), refused.Load(), busied.Load())
+	t.Logf("%d rows written, %d clears succeeded, %d refused (%d for a writer in between), "+
+		"%d calls waited out the lock and were retried",
+		written.Load(), succeeded.Load(), refused.Load(), overtaken.Load(), busied.Load())
 }
 
 // isBusy reports SQLITE_BUSY: the write lock was not free within busy_timeout.
