@@ -15,6 +15,7 @@ import (
 // mutate anything even by mistake.
 type OverviewStore interface {
 	HeldSince(days int, forms store.FormScope) (held, total int, err error)
+	ListWaitlists() ([]store.WaitlistSummary, error)
 	PerFormStats(forms store.FormScope) ([]store.FormStats, error)
 	RecentSubmissions(n int) ([]store.RecentSubmission, error)
 	SubmissionsPerDay(days int, forms store.FormScope) ([]store.DayCounts, error)
@@ -38,14 +39,45 @@ type OverviewHandler struct {
 	RetentionDays int
 }
 
-// kpi is one of the four headline cards.
+// dash is what a number that can't be read is shown as. Never 0: that is a
+// claim.
+const dash = "—"
+
+// figure is a number on a page that may not have been read.
+type figure int
+
+// unknownFigure is a figure that could not be read.
+const unknownFigure figure = -1
+
+// String is the number, or the dash.
+func (f figure) String() string {
+	if f == unknownFigure {
+		return dash
+	}
+	return itoa(int(f))
+}
+
+// shown is n as a page shows it, or the dash when it was not read.
+func shown(n int, read bool) string {
+	if !read {
+		return dash
+	}
+	return itoa(n)
+}
+
+// kpi is one of the four headline numbers, as the number part takes it.
 type kpi struct {
-	Icon  string
-	Label string
-	Value string
-	Delta string
-	Sub   string
-	Spark Spark
+	Label  string
+	Value  string
+	Delta  string
+	Sub    string
+	Accent bool
+}
+
+// period is one choice of the range switcher.
+type period struct {
+	Days   int
+	Picked bool
 }
 
 // signalBar is one row of the "Top spam signals" panel.
@@ -55,14 +87,12 @@ type signalBar struct {
 	Hits    int
 	Weight  int
 	Percent int
-	Hot     bool
 }
 
 // formRow is one row of the "By form" table.
 type formRow struct {
 	store.FormStats
 	ReadRate int
-	HeldHot  bool
 }
 
 // recentRow is one entry in the activity feed.
@@ -79,6 +109,13 @@ type overviewData struct {
 	Greeting string
 	Summary  string
 	Range    int
+	Periods  []period
+
+	// FirstDay is a new install: there is neither a form nor a waitlist, and
+	// both were read.
+	FirstDay bool
+	// What was read. A panel says "nothing" only when it knows that.
+	SignalsRead, FormsRead, RecentRead bool
 
 	KPIs []kpi
 
@@ -92,9 +129,6 @@ type overviewData struct {
 	Recent    []recentRow
 	Activity  []ratelimit.Activity
 	RateLabel string
-
-	TotalHeld     int
-	RetentionDays int
 }
 
 // ranges are the periods the header switcher offers.
@@ -112,123 +146,124 @@ func (h *OverviewHandler) Page(w http.ResponseWriter, r *http.Request) {
 	}
 
 	data := overviewData{
-		PageData:      h.Shell(w, r, "Home", "home"),
-		Range:         days,
-		BarWidth:      BarWidth(),
-		RetentionDays: h.RetentionDays,
+		PageData: h.Shell(w, r, "Home", "home"),
+		Range:    days,
+		BarWidth: BarWidth(),
+	}
+	for _, p := range overviewRanges {
+		data.Periods = append(data.Periods, period{Days: p, Picked: p == days})
 	}
 	data.Greeting = greeting(time.Now()) + ", " + data.CurrentUser.Username
-
-	series, err := h.Store.SubmissionsPerDay(days, store.AllForms())
-	if err != nil {
-		log.Printf("overview: submissions per day: %v", err)
+	// Shell has said by now whether the counts of the menu were read.
+	navRead := !data.Degraded
+	failed := func(what string, err error) bool {
+		if err == nil {
+			return false
+		}
+		log.Printf("overview: %s: %v", what, err)
 		data.Degraded = true
+		return true
 	}
 
+	series, err := h.Store.SubmissionsPerDay(days, store.AllForms())
+	seriesRead := !failed("submissions per day", err)
 	accepted := make([]int, 0, len(series))
 	held := make([]int, 0, len(series))
-	maxTotal, totalAccepted, totalHeld := 0, 0, 0
+	maxTotal, totalAccepted := 0, 0
 	for _, d := range series {
 		accepted = append(accepted, d.Accepted)
 		held = append(held, d.Held)
 		totalAccepted += d.Accepted
-		totalHeld += d.Held
-		if t := d.Accepted + d.Held; t > maxTotal {
-			maxTotal = t
-		}
+		maxTotal = max(maxTotal, d.Accepted+d.Held)
 	}
-	data.Bars = StackedBars(accepted, held, ChartWidth, ChartHeight)
-	data.Grid = GridLines(maxTotal)
-	data.TickLabels = tickLabels(series)
-
-	nav := data.Nav
-	data.TotalHeld = nav.Held
+	if seriesRead {
+		data.Bars = StackedBars(accepted, held, ChartWidth, ChartHeight)
+		data.BarWidth = barWidthFor(len(data.Bars), ChartWidth)
+		data.Grid = GridLines(maxTotal)
+		data.TickLabels = tickLabels(series)
+	}
 
 	// The previous window of the same length, so the delta is a comparison
 	// rather than a number floating on its own.
 	prev, err := h.Store.SubmissionsPerDay(days*2, store.AllForms())
-	if err != nil {
-		log.Printf("overview: previous window: %v", err)
-		data.Degraded = true
-	}
+	prevRead := !failed("previous window", err)
 	prevAccepted := 0
 	if len(prev) >= days {
 		for _, d := range prev[:len(prev)-days] {
 			prevAccepted += d.Accepted
 		}
 	}
+	change := dash
+	if seriesRead && prevRead {
+		change = deltaLabel(totalAccepted, prevAccepted)
+	}
 
 	heldRecent, trafficRecent, err := h.Store.HeldSince(days, store.AllForms())
-	if err != nil {
-		log.Printf("overview: held since: %v", err)
-		data.Degraded = true
+	heldRead := !failed("held since", err)
+	share := dash
+	if heldRead {
+		share = itoa(Percent(heldRecent, trafficRecent)) + "%"
 	}
 
+	nav := data.Nav
 	data.KPIs = []kpi{
 		{
-			Icon: "tray-arrow-down", Label: "Submissions",
-			Value: itoa(totalAccepted),
-			Delta: deltaLabel(totalAccepted, prevAccepted),
-			Sub:   "vs. " + itoa(prevAccepted) + " previous " + itoa(days) + "d",
-			Spark: Sparkline(accepted, sparkWidth, sparkHeight, 4),
+			Label: "Submissions",
+			Value: shown(totalAccepted, seriesRead),
+			Delta: change,
+			Sub:   "vs. " + shown(prevAccepted, prevRead) + " previous " + itoa(days) + "d",
 		},
 		{
-			Icon: "envelope", Label: "Unread",
-			Value: itoa(nav.Unread),
-			Sub:   "across every form",
-			Spark: Sparkline(accepted, sparkWidth, sparkHeight, 4),
+			Label:  "Unread",
+			Value:  shown(nav.Unread, navRead),
+			Accent: navRead && nav.Unread > 0,
+			Sub:    "across every form",
 		},
 		{
-			Icon: "shield-warning", Label: "Spam held",
-			Value: itoa(heldRecent),
-			Delta: itoa(Percent(heldRecent, trafficRecent)) + "%",
-			Sub:   itoa(nav.Held) + " awaiting review",
-			Spark: Sparkline(held, sparkWidth, sparkHeight, 4),
+			Label: "Spam held",
+			Value: shown(heldRecent, heldRead),
+			Delta: share,
+			Sub:   shown(nav.Held, navRead) + " awaiting review",
 		},
 		{
-			Icon: "users-three", Label: "Waitlist",
-			Value: itoa(nav.Waitlist),
+			Label: "Waitlist",
+			Value: shown(nav.Waitlist, navRead),
 			Sub:   "signups across every list",
-			Spark: Sparkline(accepted, sparkWidth, sparkHeight, 4),
 		},
 	}
 
-	if tallies, err := h.Store.TopSpamSignals(days, store.AllForms()); err != nil {
-		log.Printf("overview: top signals: %v", err)
-		data.Degraded = true
-	} else {
+	tallies, err := h.Store.TopSpamSignals(days, store.AllForms())
+	if data.SignalsRead = !failed("top signals", err); data.SignalsRead {
 		maxHits := 0
 		for _, t := range tallies {
-			if t.Hits > maxHits {
-				maxHits = t.Hits
-			}
+			maxHits = max(maxHits, t.Hits)
 		}
 		for _, t := range tallies {
 			p := Percent(t.Hits, maxHits)
 			data.Signals = append(data.Signals, signalBar{
 				Label: RuleLabel(t.Check), Icon: RuleIcon(t.Check),
-				Hits: t.Hits, Weight: t.Weight, Percent: p, Hot: p > 60,
+				Hits: t.Hits, Weight: t.Weight, Percent: p,
 			})
 		}
 	}
 
-	if stats, err := h.Store.PerFormStats(store.AllForms()); err != nil {
-		log.Printf("overview: per-form stats: %v", err)
-		data.Degraded = true
-	} else {
+	stats, err := h.Store.PerFormStats(store.AllForms())
+	if data.FormsRead = !failed("per-form stats", err); data.FormsRead {
 		for _, st := range stats {
 			data.Forms = append(data.Forms, formRow{
 				FormStats: st,
 				ReadRate:  Percent(st.Read, st.Received),
-				HeldHot:   st.Held > 0,
 			})
 		}
 	}
+	if data.FormsRead && len(data.Forms) == 0 {
+		// A waitlist without a form is in use too.
+		waitlists, err := h.Store.ListWaitlists()
+		data.FirstDay = !failed("waitlists", err) && len(waitlists) == 0
+	}
 
-	if recent, err := h.Store.RecentSubmissions(5); err != nil {
-		log.Printf("overview: recent: %v", err)
-		data.Degraded = true
-	} else {
+	recent, err := h.Store.RecentSubmissions(5)
+	if data.RecentRead = !failed("recent", err); data.RecentRead {
 		for _, rs := range recent {
 			name := senderLabel(rs.Data)
 			data.Recent = append(data.Recent, recentRow{
@@ -246,10 +281,19 @@ func (h *OverviewHandler) Page(w http.ResponseWriter, r *http.Request) {
 	}
 	data.RateLabel = itoa(h.RateBurst) + " burst · " + itoa(h.RatePerMinute) + " / min"
 
-	forms := len(data.Forms)
-	data.Summary = plural(forms, "form") + " on this instance"
-	if nav.Held > 0 {
+	data.Summary = plural(len(data.Forms), "form")
+	if !data.FormsRead {
+		data.Summary = dash + " forms"
+	}
+	data.Summary += " on this instance"
+	switch {
+	case !navRead:
+		data.Summary += " · " + dash + " submissions held in quarantine"
+	case nav.Held > 0:
 		data.Summary += " · " + plural(nav.Held, "submission") + " held in quarantine"
+	}
+	if data.FirstDay {
+		data.Summary = "" // there is nothing to count yet
 	}
 
 	h.Render(w, "home.html", data)
@@ -269,16 +313,25 @@ func greeting(t time.Time) string {
 
 // deltaLabel renders a period-over-period change, or "—" when there is no
 // previous period to compare against. Showing "+100%" for a first week would be
-// arithmetic rather than information.
+// arithmetic rather than information. "0%" says that nothing changed, so a
+// change too small for a whole per cent says "<1%".
 func deltaLabel(now, prev int) string {
 	if prev == 0 {
-		return "—"
+		return dash
 	}
-	change := Percent(now-prev, prev)
-	if change >= 0 {
-		return "+" + itoa(change) + "%"
+	diff := now - prev
+	sign := "+"
+	if diff < 0 {
+		sign = "-"
 	}
-	return itoa(change) + "%"
+	switch by := Percent(max(diff, -diff), prev); {
+	case diff == 0:
+		return "0%"
+	case by == 0:
+		return "<1%"
+	default:
+		return sign + itoa(by) + "%"
+	}
 }
 
 // tickLabels picks five evenly-spaced date labels for the chart's x axis.

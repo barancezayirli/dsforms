@@ -21,10 +21,6 @@ import (
 // the task that does it. It only gets shorter: a page is taken off by its task,
 // and one that follows the rules and is still here fails. Nothing is added.
 var notMoved = map[string]string{
-	"home.html":              "T7",
-	"dashboard.html":         "T7",
-	"form_new.html":          "T7",
-	"form_edit.html":         "T7",
 	"form_detail.html":       "T9",
 	"submission_detail.html": "T9",
 	"search.html":            "T9",
@@ -968,5 +964,48 @@ func TestMainKeepsNoListOfPages(t *testing.T) {
 		if p.File != "404.html" && p.File != "500.html" && strings.Contains(string(source), `"`+p.File+`"`) {
 			t.Errorf("main.go names %s itself; it reads handler.Pages", p.File)
 		}
+	}
+}
+
+// TestCodeIsDrawnByItsPart is T5-AC2: a page that is moved hands what is there
+// to be copied to the part "code", and writes no box for it.
+func TestCodeIsDrawnByItsPart(t *testing.T) {
+	t.Parallel()
+	l := shipped(t)
+	read := 0
+	for file, text := range l.templates {
+		// A waitlist's code box came to the part before the rest of its page.
+		if _, later := l.notMoved[file]; later && file != "waitlist_edit.html" || file == "parts.html" {
+			continue
+		}
+		page, err := readTemplate(file, text)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, elements := range page {
+			read += len(elements)
+			if slices.ContainsFunc(elements, func(el element) bool { return el.name == "pre" }) {
+				t.Errorf("T5-AC2 %s writes a <pre> by hand: use the part %q", file, "code")
+			}
+		}
+	}
+	if read == 0 {
+		t.Fatal("no page was read")
+	}
+}
+
+// TestTheStylesheetNamesTheTasksThatAreLeft is T5-AC1: what it says of the
+// pages still to be moved is what the list says.
+func TestTheStylesheetNamesTheTasksThatAreLeft(t *testing.T) {
+	t.Parallel()
+	l := shipped(t)
+	_, says, found := strings.Cut(l.css, "/* == Pages ==")
+	says, _, _ = strings.Cut(says, "*/")
+	named := regexp.MustCompile(`\bT\d+\b`).FindAllString(says, -1)
+	left := slices.Collect(maps.Values(l.notMoved))
+	slices.Sort(named)
+	slices.Sort(left)
+	if named, left = slices.Compact(named), slices.Compact(left); !found || !slices.Equal(named, left) {
+		t.Errorf("T5-AC1 over the section Pages static/app.css names %v, and the pages not yet moved are of %v", named, left)
 	}
 }

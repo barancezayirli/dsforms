@@ -47,11 +47,11 @@ func setupAdmin(t *testing.T) (*store.Store, *chi.Mux) {
 
 	newTmpl, _ := baseTmpl.Clone()
 	template.Must(newTmpl.New("content").Parse(
-		`{{if .Error}}<p class="error">{{.Error}}</p>{{end}}<form>new form</form>`))
+		`{{with .At "name"}}<p class="error">{{.}}</p>{{end}}{{with .At "redirect"}}<p class="error">{{.}}</p>{{end}}{{with .At "webhook_url"}}<p class="error">{{.}}</p>{{end}}<form>new form</form>`))
 
 	editTmpl, _ := baseTmpl.Clone()
 	template.Must(editTmpl.New("content").Parse(
-		`{{if .Error}}<p class="error">{{.Error}}</p>{{end}}` +
+		`{{with .At "name"}}<p class="error">{{.}}</p>{{end}}{{with .At "redirect"}}<p class="error">{{.}}</p>{{end}}{{with .At "webhook_url"}}<p class="error">{{.}}</p>{{end}}` +
 			`<input value="{{.Form.Name}}"><input value="{{.Form.EmailTo}}">` +
 			`<span class="base-url">{{.BaseURL}}</span>`))
 
@@ -128,7 +128,7 @@ func setupAdmin(t *testing.T) (*store.Store, *chi.Mux) {
 func loginCookie(t *testing.T, s *store.Store) *http.Cookie {
 	t.Helper()
 	admin, _ := s.GetUserByUsername("admin")
-	token, _ := s.CreateSession(admin.ID, 30*24*time.Hour)
+	token, _ := s.CreateSession(admin, 30*24*time.Hour)
 	return auth.CreateSessionCookie(token, "https://example.com")
 }
 

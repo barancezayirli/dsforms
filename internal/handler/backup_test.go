@@ -64,7 +64,7 @@ func setupBackup(t *testing.T) (*store.Store, *chi.Mux, string, *BackupHandler) 
 func doBackupRequest(t *testing.T, s *store.Store, r *chi.Mux, method, path string, body io.Reader, contentType string) *httptest.ResponseRecorder {
 	t.Helper()
 	admin, _ := s.GetUserByUsername("admin")
-	token, _ := s.CreateSession(admin.ID, 30*24*time.Hour)
+	token, _ := s.CreateSession(admin, 30*24*time.Hour)
 	cookie := auth.CreateSessionCookie(token, "https://example.com")
 	req := httptest.NewRequest(method, path, body)
 	if contentType != "" {

@@ -29,11 +29,11 @@ func newSecret(prefix string) (string, error) {
 	return prefix + hex.EncodeToString(b), nil
 }
 
-// CreateSession creates a new session for the given user and returns the raw token.
-func (s *Store) CreateSession(userID string, expiry time.Duration) (string, error) {
-	if userID == "" {
-		return "", fmt.Errorf("create session: userID must not be empty")
-	}
+// CreateSession creates a new session for a user CheckPassword returned and
+// returns the raw token. The session is made only while the password that was
+// checked is still the stored one; otherwise, and when the user is gone, the
+// answer is ErrWrongPassword.
+func (s *Store) CreateSession(u User, expiry time.Duration) (string, error) {
 	token, err := newSecret("")
 	if err != nil {
 		return "", fmt.Errorf("create session: %w", err)
@@ -44,12 +44,21 @@ func (s *Store) CreateSession(userID string, expiry time.Duration) (string, erro
 	// offset — neither parses nor compares against correctly, so expires_at is
 	// read as a plain string that sorts by the wrong digits.
 	expiresAt := sqliteTimestamp(time.Now().Add(expiry))
-	_, err = s.conn().Exec(
-		"INSERT INTO sessions (token_hash, user_id, expires_at) VALUES (?, ?, ?)",
-		tokenHash, userID, expiresAt,
+	// One statement, so no change of the password or removal of the user fits
+	// between the comparison and the row.
+	res, err := s.conn().Exec(
+		"INSERT INTO sessions (token_hash, user_id, expires_at) SELECT ?, id, ? FROM users WHERE id = ? AND password = ?",
+		tokenHash, expiresAt, u.ID, u.passwordHash,
 	)
 	if err != nil {
 		return "", fmt.Errorf("create session: %w", err)
+	}
+	n, err := res.RowsAffected()
+	if err != nil {
+		return "", fmt.Errorf("create session: %w", err)
+	}
+	if n == 0 {
+		return "", fmt.Errorf("create session: %w", ErrWrongPassword)
 	}
 	return token, nil
 }

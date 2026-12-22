@@ -170,8 +170,8 @@ func populatedPageData() map[string]any {
 		"dashboard.html": dashboardData{PageData: shell, TotalForms: 1, TotalUnread: 3, TotalAll: 9,
 			Cards: []formCard{{Form: form, Total: 9, Unread: 3, Held: 1,
 				Spark: Sparkline([]int{1, 4, 2}, sparkWidth, formSparkHeight, 3)}}},
-		"form_new.html":  formNewData{PageData: shell, Form: form, Error: "bad"},
-		"form_edit.html": formEditData{PageData: shell, Form: form, BaseURL: "https://x.example", Error: "bad"},
+		"form_new.html":  formNewData{PageData: shell, Form: form},
+		"form_edit.html": formEditData{PageData: shell, Form: form, BaseURL: "https://x.example"},
 		"form_detail.html": formDetailData{PageData: shell, Form: form,
 			Submissions: []store.Submission{sub, hiddenSub}, TotalCount: 612, UnreadCount: 3,
 			HeldCount: 1, HeldUnknown: false, Pager: pager},
@@ -235,14 +235,14 @@ func populatedPageData() map[string]any {
 			Keywords: []screen.Rule{{ID: "r3", Kind: screen.KindBlock, Type: screen.TypeKeyword, Value: "crypto pump", CreatedAt: time.Now()}}},
 		"home.html": overviewData{PageData: shell, Greeting: "Good afternoon, admin",
 			Summary: "1 form", Range: 30, BarWidth: BarWidth(),
-			KPIs: []kpi{{Icon: "tray", Label: "Submissions", Value: "784", Delta: "+12%", Sub: "vs 700", Spark: Sparkline([]int{1, 3, 2}, sparkWidth, sparkHeight, 4)}},
+			KPIs: []kpi{{Label: "Submissions", Value: "784", Delta: "+12%", Sub: "vs 700"}},
 			Bars: StackedBars([]int{3, 1}, []int{0, 2}, ChartWidth, ChartHeight),
 			Grid: GridLines(9), TickLabels: []string{"Feb 4", "Mar 4"},
-			Signals:   []signalBar{{Label: "Link markup", Icon: "link", Hits: 3, Weight: 6, Percent: 80, Hot: true}},
-			Forms:     []formRow{{FormStats: store.FormStats{FormID: "f1", Name: "Contact", Received: 9, Held: 1, Unread: 3, Read: 6}, ReadRate: 66, HeldHot: true}},
+			Signals:   []signalBar{{Label: "Link markup", Icon: "link", Hits: 3, Weight: 6, Percent: 80}},
+			Forms:     []formRow{{FormStats: store.FormStats{FormID: "f1", Name: "Contact", Received: 9, Held: 1, Unread: 3, Read: 6}, ReadRate: 66}},
 			Recent:    []recentRow{{RecentSubmission: store.RecentSubmission{Submission: sub, FormName: "Contact"}, Name: "Jane", Initial: "J", Preview: "Hello", Age: "2h"}},
 			Activity:  []ratelimit.Activity{{IP: "203.0.113.5", Requests: 6, Throttled: 3, State: "throttled"}},
-			RateLabel: "5 burst · 6 / min", TotalHeld: 12, RetentionDays: 30},
+			RateLabel: "5 burst · 6 / min"},
 		"search.html": searchData{PageData: shell,
 			Rows: []searchRow{{SearchResult: store.SearchResult{Submission: sub, FormName: "Contact"},
 				Name: "Jane", Initial: "J", Preview: "Hello", Age: "2h"}}},
@@ -429,45 +429,38 @@ func TestRealTemplatesCoverEveryPage(t *testing.T) {
 func TestEmbedSnippetsCarryTheHoneypot(t *testing.T) {
 	t.Parallel()
 
-	entries, err := os.ReadDir(templateDir)
-	if err != nil {
-		t.Fatalf("read templates dir: %v", err)
-	}
+	// A snippet is a <pre> on a page as it is shown, with an escaped <form> in
+	// it that posts to a public endpoint of this instance: something an operator
+	// pastes into their own site.
+	snippet := regexp.MustCompile(`(?s)<pre[^>]*>(.*?)</pre>`)
+	postsToUs := regexp.MustCompile(`<form method="POST" action="https://x\.example/([fw])/`)
 
-	// A snippet is a <pre> block containing an escaped <form> posting to a public
-	// endpoint on this instance — that is, something an operator pastes into
-	// their own site.
-	snippet := regexp.MustCompile(`(?s)<pre[^>]*>.*?</pre>`)
-	postsToUs := regexp.MustCompile(`&lt;form method="POST" action="\{\{\.BaseURL\}\}`)
-
-	checked := 0
-	for _, e := range entries {
-		if e.IsDir() || !strings.HasSuffix(e.Name(), ".html") {
-			continue
+	templates := realTemplates(t)
+	found := map[string]bool{}
+	for name, data := range populatedPageData() {
+		var page bytes.Buffer
+		if err := templates[name].ExecuteTemplate(&page, "base", data); err != nil {
+			t.Fatalf("%s: %v", name, err)
 		}
-		body, err := os.ReadFile(filepath.Join(templateDir, e.Name()))
-		if err != nil {
-			t.Fatalf("read %s: %v", e.Name(), err)
-		}
-		for _, block := range snippet.FindAllString(string(body), -1) {
-			if !postsToUs.MatchString(block) {
+		for _, block := range snippet.FindAllStringSubmatch(page.String(), -1) {
+			code := html.UnescapeString(block[1])
+			to := postsToUs.FindStringSubmatch(code)
+			if to == nil {
 				continue
 			}
-			checked++
-			if !strings.Contains(block, "_honeypot") {
-				t.Errorf("templates/%s offers an embeddable form snippet with no "+
+			found[to[1]] = true
+			if !strings.Contains(code, `name="_honeypot"`) {
+				t.Errorf("%s offers an embeddable form snippet with no "+
 					"_honeypot field.\nThe endpoint reads one, so every operator who "+
 					"copies this ships a form with the spam trap missing — and on the "+
-					"waitlist route the honeypot is the only filter there is.", e.Name())
+					"waitlist route the honeypot is the only filter there is.", name)
 			}
 		}
 	}
-
-	if checked < 2 {
-		t.Fatalf("found %d embeddable snippets; expected the form and waitlist ones, "+
-			"so the scan is no longer matching them", checked)
+	if !found["f"] || !found["w"] {
+		t.Fatalf("found snippets for %v; expected the form's (f) and the waitlist's (w), "+
+			"so the scan is no longer matching them", found)
 	}
-	t.Logf("checked %d embeddable snippet(s)", checked)
 }
 
 // TestSidebarDoesNotInventAJournalMode guards a claim the page used to make up.
@@ -589,9 +582,10 @@ func TestEmbedSnippetsRedirectToTheConfiguredOrigin(t *testing.T) {
 		}
 	}
 
-	// The denominator, matching the honeypot guard beside it: two snippets exist.
-	if checked < 2 {
-		t.Fatalf("inspected %d snippets, want at least 2; the snippet regex has "+
-			"stopped matching and this guard is checking nothing", checked)
+	// The denominator. The settings of a form and of a waitlist share one snippet,
+	// the part "code"; paste_test.go reads the value it gives on both pages.
+	if checked < 1 {
+		t.Fatal("inspected no snippet; the snippet regex has " +
+			"stopped matching and this guard is checking nothing")
 	}
 }

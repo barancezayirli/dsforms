@@ -118,7 +118,7 @@ func doTokenRequestAs(t *testing.T, s *store.Store, r *chi.Mux, username, method
 	if err != nil {
 		t.Fatalf("GetUserByUsername(%s): %v", username, err)
 	}
-	token, err := s.CreateSession(u.ID, 30*24*time.Hour)
+	token, err := s.CreateSession(u, 30*24*time.Hour)
 	if err != nil {
 		t.Fatalf("CreateSession: %v", err)
 	}
@@ -400,7 +400,7 @@ func TestNewTokenPageServesBothPresentations(t *testing.T) {
 
 	t.Run("fragment with X-Fragment", func(t *testing.T) {
 		admin, _ := s.GetUserByUsername("admin")
-		token, _ := s.CreateSession(admin.ID, 30*24*time.Hour)
+		token, _ := s.CreateSession(admin, 30*24*time.Hour)
 		req := httptest.NewRequest("GET", "/admin/tokens/new", nil)
 		req.AddCookie(auth.CreateSessionCookie(token, "https://example.com"))
 		req.Header.Set("X-Fragment", "1")

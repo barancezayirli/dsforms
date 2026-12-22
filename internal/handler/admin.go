@@ -21,10 +21,10 @@ type AdminStore interface {
 	DeleteForm(id string) error
 	DeleteSubmission(id string) error
 	DeleteSubmissions(formID string, ids []string) error
+	Forms(forms store.FormScope) ([]store.Form, error)
 	GetForm(id string) (store.Form, error)
 	GetSubmission(id string) (store.Submission, error)
 	HeldCountForForm(formID string) (int, error)
-	ListForms(forms store.FormScope) ([]store.FormSummary, error)
 	ListSubmissions(formID string) ([]store.Submission, error)
 	ListSubmissionsPaged(formID string, limit, offset int) ([]store.Submission, error)
 	MarkAllRead(formID string) error

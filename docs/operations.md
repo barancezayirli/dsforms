@@ -6,7 +6,7 @@ From the admin UI: **Users** to add or remove people, **Account** to change your
 own password. Changing a password signs out every session on every device,
 including the current one.
 
-Passwords are bcrypt at cost 12, minimum 12 characters, enforced in the store so
+Passwords are bcrypt at cost 12, 12 characters to 72 bytes, enforced in the store so
 it applies to every path that sets one.
 
 From the command line — useful when you are locked out:

@@ -24,7 +24,7 @@ import (
 // shell, each with every state it has.
 func standalonePageData() map[string][]any {
 	return map[string][]any{
-		"login.html": {LoginData{LoginError: true, LogoutIncomplete: true, Version: "v1", AssetVer: "a",
+		"login.html": {LoginData{LoginError: true, Failed: true, LogoutIncomplete: true, PasswordChanged: true, Username: "admin", Version: "v1", AssetVer: "a",
 			Host: "forms.example.com", Next: "/admin/tokens"}},
 		"oauth_consent.html": {
 			consentData{Version: "v1", AssetVer: "a", Error: "bad", Username: "admin", ClientName: "Claude",

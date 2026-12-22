@@ -378,7 +378,7 @@ func TestExportLeavesTheSessionsBehind(t *testing.T) {
 	if err != nil {
 		t.Fatalf("GetUserByUsername: %v", err)
 	}
-	if _, err := s.CreateSession(u.ID, 24*time.Hour); err != nil {
+	if _, err := s.CreateSession(u, 24*time.Hour); err != nil {
 		t.Fatalf("CreateSession: %v", err)
 	}
 	var hash string
@@ -410,7 +410,7 @@ func TestEveryCredentialTableIsEmptyInASnapshot(t *testing.T) {
 	s, _ := testStore(t)
 	seedWithToken(t, s)
 	u, _ := s.GetUserByUsername("admin")
-	if _, err := s.CreateSession(u.ID, 24*time.Hour); err != nil {
+	if _, err := s.CreateSession(u, 24*time.Hour); err != nil {
 		t.Fatalf("CreateSession: %v", err)
 	}
 
@@ -517,7 +517,7 @@ func TestImportStripsCredentialsFromAnOldSnapshot(t *testing.T) {
 	if err != nil {
 		t.Fatalf("GetUserByUsername: %v", err)
 	}
-	if _, err := old.CreateSession(u.ID, 24*time.Hour); err != nil {
+	if _, err := old.CreateSession(u, 24*time.Hour); err != nil {
 		t.Fatalf("CreateSession: %v", err)
 	}
 	if err := old.Close(); err != nil {

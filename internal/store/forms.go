@@ -42,9 +42,9 @@ func (s *Store) CreateForm(f Form) error {
 func (s *Store) GetForm(id string) (Form, error) {
 	var f Form
 	err := s.conn().QueryRow(
-		"SELECT id, name, email_to, redirect, webhook_url, webhook_format, created_at, spam_threshold FROM forms WHERE id = ?",
+		"SELECT "+formColumns+" FROM forms WHERE id = ?",
 		id,
-	).Scan(&f.ID, &f.Name, &f.EmailTo, &f.Redirect, &f.WebhookURL, &f.WebhookFormat, &f.CreatedAt, &f.SpamThreshold)
+	).Scan(f.columns()...)
 	if err != nil {
 		return Form{}, fmt.Errorf("get form: %w", err)
 	}
@@ -59,14 +59,10 @@ func (s *Store) GetForm(id string) (Form, error) {
 func (s *Store) ListForms(scope FormScope) ([]FormSummary, error) {
 	scopeClause, scopeArgs := scope.clause("f.id")
 	rows, err := s.conn().Query(`
-		SELECT f.id, f.name, f.email_to, f.redirect, f.webhook_url, f.webhook_format, f.created_at, f.spam_threshold,
-		       COUNT(CASE WHEN s.read = 0 AND s.is_held = 0 THEN 1 END) as unread_count
+		SELECT `+formColumns+`,
+		       (SELECT COUNT(*) FROM submissions WHERE form_id = f.id AND read = 0 AND is_held = 0)
 		FROM forms f
-		LEFT JOIN submissions s ON s.form_id = f.id
-		WHERE 1 = 1`+scopeClause+`
-		GROUP BY f.id
-		ORDER BY f.created_at DESC
-	`, scopeArgs...)
+		WHERE 1 = 1`+scopeClause+newestFirst, scopeArgs...)
 	if err != nil {
 		return nil, fmt.Errorf("list forms: %w", err)
 	}
@@ -75,7 +71,7 @@ func (s *Store) ListForms(scope FormScope) ([]FormSummary, error) {
 	var forms []FormSummary
 	for rows.Next() {
 		var fs FormSummary
-		if err := rows.Scan(&fs.ID, &fs.Name, &fs.EmailTo, &fs.Redirect, &fs.WebhookURL, &fs.WebhookFormat, &fs.CreatedAt, &fs.SpamThreshold, &fs.UnreadCount); err != nil {
+		if err := rows.Scan(append(fs.columns(), &fs.UnreadCount)...); err != nil {
 			return nil, fmt.Errorf("list forms: %w", err)
 		}
 		forms = append(forms, fs)
@@ -86,14 +82,58 @@ func (s *Store) ListForms(scope FormScope) ([]FormSummary, error) {
 	return forms, nil
 }
 
+// Forms returns the forms in scope, newest first, without counting their
+// messages: the list a page can still show when the counts can't be read.
+func (s *Store) Forms(scope FormScope) ([]Form, error) {
+	clause, args := scope.clause("id")
+	rows, err := s.conn().Query("SELECT "+formColumns+" FROM forms f WHERE 1 = 1"+clause+newestFirst, args...)
+	if err != nil {
+		return nil, fmt.Errorf("forms: %w", err)
+	}
+	defer rows.Close()
+
+	var out []Form
+	for rows.Next() {
+		var f Form
+		if err := rows.Scan(f.columns()...); err != nil {
+			return nil, fmt.Errorf("forms: %w", err)
+		}
+		out = append(out, f)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("forms: %w", err)
+	}
+	return out, nil
+}
+
+// newestFirst is the order forms are listed in, over "forms f". The id settles
+// which of two made in the same second comes first.
+const newestFirst = " ORDER BY f.created_at DESC, f.id"
+
+// formColumns are the columns of a form, in the order of Form.columns.
+const formColumns = "id, name, email_to, redirect, webhook_url, webhook_format, created_at, spam_threshold"
+
+// columns are where a row of formColumns is read into.
+func (f *Form) columns() []any {
+	return []any{&f.ID, &f.Name, &f.EmailTo, &f.Redirect, &f.WebhookURL, &f.WebhookFormat, &f.CreatedAt, &f.SpamThreshold}
+}
+
 // UpdateForm updates a form's fields.
+// Returns ErrNotFound if no form with the given ID exists.
 func (s *Store) UpdateForm(f Form) error {
-	_, err := s.conn().Exec(
+	result, err := s.conn().Exec(
 		"UPDATE forms SET name = ?, email_to = ?, redirect = ?, webhook_url = ?, webhook_format = ?, spam_threshold = ? WHERE id = ?",
 		f.Name, f.EmailTo, f.Redirect, f.WebhookURL, f.WebhookFormat, f.SpamThreshold, f.ID,
 	)
 	if err != nil {
 		return fmt.Errorf("update form: %w", err)
+	}
+	n, err := result.RowsAffected()
+	if err != nil {
+		return fmt.Errorf("update form: %w", err)
+	}
+	if n == 0 {
+		return fmt.Errorf("update form: %w", ErrNotFound)
 	}
 	return nil
 }

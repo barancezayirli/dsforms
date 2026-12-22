@@ -19,14 +19,12 @@ import (
 // gets. That is why gridlines are HTML rather than SVG lines: a stroke inside a
 // stretched viewBox would be smeared horizontally.
 
-// Spark is the two paths of a sparkline: the line itself and the area beneath.
+// Spark is the path of a sparkline.
 type Spark struct {
 	Line string
-	Fill string
 }
 
-// Sparkline normalises values into a w×h box and returns the line path plus the
-// same path closed down to the baseline for the area fill.
+// Sparkline normalises values into a w×h box and returns the line path.
 //
 // pad insets the curve vertically so the stroke is not clipped at the extremes.
 func Sparkline(values []int, w, h, pad float64) Spark {
@@ -62,9 +60,7 @@ func Sparkline(values []int, w, h, pad float64) Spark {
 		points = append(points, fmt.Sprintf("%.1f %.1f", x, y))
 	}
 
-	line := "M" + strings.Join(points, " L")
-	fill := fmt.Sprintf("M0 %.0f L", h) + strings.Join(points, " L") + fmt.Sprintf(" L%.0f %.0f Z", w, h)
-	return Spark{Line: line, Fill: fill}
+	return Spark{Line: "M" + strings.Join(points, " L")}
 }
 
 // Bar is one day's stacked column: an accepted segment above a held segment.
@@ -98,7 +94,7 @@ func StackedBars(accepted, held []int, w, h float64) []Bar {
 		}
 	}
 
-	step := w / float64(n)
+	step, wide := w/float64(n), barWidthFor(n, w)
 	bars := make([]Bar, 0, n)
 	for i := 0; i < n; i++ {
 		var ah, hh float64
@@ -109,7 +105,7 @@ func StackedBars(accepted, held []int, w, h float64) []Bar {
 			hh = float64(held[i]) / float64(maxTotal) * h
 		}
 		bars = append(bars, Bar{
-			X:     float64(i)*step + step/2 - barWidth/2,
+			X:     float64(i)*step + step/2 - wide/2,
 			Y:     h - ah - hh,
 			H:     ah,
 			HeldY: h - hh,
@@ -123,8 +119,14 @@ func StackedBars(accepted, held []int, w, h float64) []Bar {
 // rendered width scales with the card rather than being 14 CSS pixels.
 const barWidth = 14
 
-// BarWidth exposes the column width to templates.
+// BarWidth is the widest a column gets.
 func BarWidth() float64 { return barWidth }
+
+// barWidthFor is the column width for so many days across w: the widest, or
+// seven tenths of a day's room when there are too many days for that.
+func barWidthFor(days int, w float64) float64 {
+	return min(barWidth, w/float64(max(days, 1))*0.7)
+}
 
 // Grid is one horizontal gridline: a value label and how far down the plot it
 // sits, as a percentage.
@@ -133,45 +135,44 @@ type Grid struct {
 	Top   float64
 }
 
-// GridLines returns the four labelled gridlines behind a chart, top (max) to
-// bottom (zero).
+// GridLines returns up to four labelled gridlines behind a chart, top (max) to
+// bottom (zero), each standing at its own number.
 //
 // They are rendered as absolutely-positioned HTML rather than SVG lines,
 // because the chart's SVG uses preserveAspectRatio="none" and would stretch any
 // stroke drawn inside it.
 func GridLines(maxValue int) []Grid {
-	const steps = 4
-	lines := make([]Grid, 0, steps)
-	for i := 0; i < steps; i++ {
-		frac := float64(i) / float64(steps-1)
-		lines = append(lines, Grid{
-			Value: int(float64(maxValue) * (1 - frac)),
-			Top:   frac * 100,
-		})
+	if maxValue <= 0 {
+		return []Grid{{Value: 0, Top: 100}}
+	}
+	steps := min(maxValue, 3)
+	lines := make([]Grid, 0, steps+1)
+	for i := steps; i >= 0; i-- {
+		value := maxValue * i / steps
+		lines = append(lines, Grid{Value: value, Top: 100 * (1 - float64(value)/float64(maxValue))})
 	}
 	return lines
 }
 
-// Percent returns part/total as a rounded percentage, guarding the empty case
-// so a brand-new instance shows 0% rather than NaN%.
+// Percent returns part/total as a whole percentage, rounded down, so that 100%
+// is said only of all of it. The empty case is 0%.
 func Percent(part, total int) int {
 	if total <= 0 {
 		return 0
 	}
-	return int(float64(part) / float64(total) * 100)
+	return part * 100 / total
 }
 
-// Sparkline geometry shared by the forms grid and the overview KPIs. The
+// Sparkline geometry of the forms grid. The
 // viewBox is fixed and the SVG stretches, so these are proportions rather than
 // pixel sizes.
 const (
 	sparkDays       = 30
 	sparkWidth      = 220
-	sparkHeight     = 40
 	formSparkHeight = 34
 )
 
-// SparkViewBox and friends expose the geometry to templates so the viewBox in
+// FormSparkViewBox and friends expose the geometry to templates so the viewBox in
 // the markup cannot drift from the coordinates the paths were generated in.
 //
 // Derived from the same constants the generators use, which is what makes that
@@ -179,7 +180,6 @@ const (
 // a sparkWidth of 220 — so changing a constant moved every path and left the
 // viewBox behind, silently cropping or shrinking the drawing. The function whose
 // stated purpose is preventing that drift was the one place it could happen.
-func SparkViewBox() string     { return viewBox(sparkWidth, sparkHeight) }
 func FormSparkViewBox() string { return viewBox(sparkWidth, formSparkHeight) }
 
 // ChartViewBox is the coordinate space StackedBars emits into.

@@ -130,7 +130,7 @@ curl -X POST https://your-server.com/f/FORM_ID \
 
 - Session tokens stored as SHA-256 hashes — a leaked cookie does not expose the session
 - Changing a password invalidates every session on every device
-- bcrypt at cost 12, minimum 12 characters, enforced in the store so it covers the UI and both CLI commands
+- bcrypt at cost 12, 12 characters to 72 bytes, enforced in the store so it covers the UI and both CLI commands
 - HMAC-SHA256 signed flash cookies; `HttpOnly`, `SameSite=Lax`, conditional `Secure`
 - Per-IP rate limiting on submissions, and a 5-attempt / 15-minute login lockout
 - `X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy` and a CSP
