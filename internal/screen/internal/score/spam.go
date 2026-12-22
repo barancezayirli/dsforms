@@ -52,11 +52,10 @@ const extraLinkWeight = 2
 
 // gibberishWeight is the score for a field whose value contains a token that
 // looks synthetically generated rather than real text. Kept at half the
-// threshold — pile-up only, never an instant hold — because the underlying
-// vowel-ratio/case-transition heuristic is biased toward English/Romance-
-// language phonotactics and can flag real names from consonant-heavy
-// languages (e.g. "Sobczyk"). A single flagged field must never lose a real
-// submission; two independently-flagged fields reliably means a bot.
+// threshold — pile-up only, never an instant hold — because the check goes by
+// how ordinary text is put together, and a real name can still be unlike it. A
+// single flagged field must never lose a real submission; two
+// independently-flagged fields reliably means a bot.
 const gibberishWeight = 3
 
 // spamKeywords are high-confidence content-spam tokens, lowercased. Kept short
