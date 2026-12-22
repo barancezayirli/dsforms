@@ -68,7 +68,6 @@
   /* No bin on a row: a message is deleted by ticking it, or where it is read. */
   .list-inbox td.cell-delete { display: none; }
   .list-inbox .truncate:not(.cell-preview) { white-space: nowrap; }
-  .list-inbox a.person-name { padding-block: 11px; margin-block: -11px; }
   .list-inbox .person { min-height: 0; }
 }
 

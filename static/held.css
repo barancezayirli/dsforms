@@ -50,7 +50,7 @@
   .list-held .cell-tick .field-tick { margin-right: -10px; }
   .list-held .cell-score { grid-area: score; }
   .list-held .cell-form { grid-area: form; display: flex; align-items: baseline; gap: 8px; }
-  .list-held a.person-name { padding-block: 12px; margin-block: -6px; }
+  .list-held a.person-name { margin-block: -6px; }
 }
 
 /* The filter rules */
