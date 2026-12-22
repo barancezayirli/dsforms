@@ -478,7 +478,7 @@ func (s *Store) DeleteHeld(ids []string, forms FormScope) (int, error) {
 	// variables" — which is how "Empty quarantine" used to break on exactly the
 	// large queue that needed emptying. Callers here are bounded by a page of
 	// checkboxes, but the limit is a property of the statement, not the caller.
-	// To clear the whole queue use DeleteAllHeld, which binds nothing.
+	// To clear the whole queue use ClearShownHeld, which binds no ids.
 	const batch = 500
 
 	total := 0

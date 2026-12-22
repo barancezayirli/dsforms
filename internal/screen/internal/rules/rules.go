@@ -170,10 +170,7 @@ func matches(r Rule, values []string, ip string) bool {
 
 	case TypeDomain:
 		for _, v := range values {
-			host, ok := addr.Domain(v)
-			// Anchored on a dot so "example.ru" does not also match
-			// "notexample.ru", which is a different organisation.
-			if ok && (host == r.Value || strings.HasSuffix(host, "."+r.Value)) {
+			if addr.InDomain(v, r.Value) {
 				return true
 			}
 		}

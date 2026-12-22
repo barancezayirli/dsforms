@@ -31,14 +31,12 @@ func badForm(w http.ResponseWriter, templates map[string]*template.Template, sta
 
 // ReadableForm stands before the addresses that take a form: one that is too
 // large or can't be read gets the page for what went wrong, and nothing is done.
-// An upload is read by its own address.
-func ReadableForm(templates map[string]*template.Template, assetVer string) func(http.Handler) http.Handler {
+// ownBody names the addresses that read what is sent themselves.
+func ReadableForm(templates map[string]*template.Template, assetVer string, ownBody func(path string) bool) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			if r.Method == http.MethodPost {
-				// ParseForm leaves an upload alone, and keeps what it has read,
-				// so the address behind reads the same form.
-				if err := r.ParseForm(); err != nil {
+			if r.Method == http.MethodPost && !ownBody(r.URL.Path) {
+				if err := readForm(r); err != nil {
 					log.Printf("read form of %s: %v", r.URL.Path, err)
 					status := http.StatusBadRequest
 					var large *http.MaxBytesError
@@ -52,4 +50,19 @@ func ReadableForm(templates map[string]*template.Template, assetVer string) func
 			next.ServeHTTP(w, r)
 		})
 	}
+}
+
+// readForm reads a form however it was sent, as r.FormValue would, and says
+// when it can't. What it read stays for the address behind.
+func readForm(r *http.Request) error {
+	// First by itself: ParseMultipartForm forgets this error for a form that is
+	// not sent in parts.
+	if err := r.ParseForm(); err != nil {
+		return err
+	}
+	// The body is capped well below what is held in memory.
+	if err := r.ParseMultipartForm(1 << 20); err != nil && !errors.Is(err, http.ErrNotMultipart) {
+		return err
+	}
+	return nil
 }

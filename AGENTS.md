@@ -449,7 +449,7 @@ reach another form's rows.
 **Bound parameters cap at 32766.** An `IN (…)` built from an unbounded list must
 batch, or be rewritten as a set-based statement. "Empty quarantine" enumerated
 every id and therefore failed on exactly the queue large enough to need
-emptying — see `DeleteAllHeld`.
+emptying — see `ClearShownHeld`.
 
 **Timestamps.** Always `sqliteTimestamp(t)`. Handing a `time.Time` to the driver
 stringifies it with an offset (`"2026-09-09T17:22:49-07:00"`, or `"… +0000 UTC"`

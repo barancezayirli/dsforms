@@ -222,6 +222,12 @@ func staticHandler() http.Handler {
 // makes /healthz fail.
 type healthCheck func(context.Context) error
 
+// readsItsOwnBody names the addresses that set their own limit on what is sent
+// and read it themselves.
+func readsItsOwnBody(path string) bool {
+	return path == "/admin/backups/import" || path == "/mcp"
+}
+
 // newRouter builds the middleware stack, /healthz and the error pages.
 //
 // The error pages render from templates and fall back to plain text for any
@@ -290,8 +296,7 @@ func newRouter(healthy healthCheck, templates map[string]*template.Template) *ch
 	// something.
 	r.Use(func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			switch r.URL.Path {
-			case "/admin/backups/import", "/mcp":
+			if readsItsOwnBody(r.URL.Path) {
 				next.ServeHTTP(w, r)
 				return
 			}
@@ -857,7 +862,7 @@ func routes(d serverDeps) *chi.Mux {
 		http.Redirect(w, r, "/admin", http.StatusFound)
 	})
 	r.Get("/admin/login", authHandler.LoginPage)
-	readable := handler.ReadableForm(d.templates, base.AssetVer)
+	readable := handler.ReadableForm(d.templates, base.AssetVer, readsItsOwnBody)
 	r.With(readable).Post("/admin/login", authHandler.LoginSubmit)
 	r.Get("/success", adminHandler.Success)
 

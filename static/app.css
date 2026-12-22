@@ -444,6 +444,8 @@ a.link:hover { text-decoration: underline; }
 /* — bar: what can be done with the picked rows — */
 .bar { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; background: var(--wash); border-radius: var(--radius-lg); padding: 7px 9px 7px 16px; }
 .bar[hidden] { display: none; }
+/* Two lines of targets a finger wide stand on one another. */
+@media (max-width: 640px) { .bar { row-gap: 0; } }
 .bar .count { font-size: 13px; color: var(--quiet); }
 
 /* — pages of a list — */
@@ -708,6 +710,8 @@ a.link:hover { text-decoration: underline; }
 @media (max-width: 640px) {
   /* A list, then one message, then back: a phone shows one of the two. */
   .row-held > .col-side, .row-held.chosen > .col-main { display: none; }
+  /* No row of a list is the open one; without the script, that is by its colour. */
+  .row-held:not(.chosen) .list-held tbody tr.on { background: transparent; }
   .row-held.chosen > .col-side { display: block; }
   .content:has(.row-held.chosen) :is(.number-strip, .page-head p) { display: none; }
   .inbox-head .page-head p { grid-column: 1 / -1; }

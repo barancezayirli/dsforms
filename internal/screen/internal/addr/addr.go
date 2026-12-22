@@ -139,23 +139,33 @@ func reduce(v string) (string, bool) {
 	return shaped(ASCIILower(v))
 }
 
-// Domain is the part after the "@" of the address a value holds. Unlike
-// Canonical it takes every address a message can hold, whatever stands before
-// the "@", so that a rule for a domain matches them all.
-func Domain(v string) (string, bool) {
+// InDomain says whether a value holds an address of a domain, or of one below
+// it. It takes what version 1.3.0 took, which refused only a space, a tab and a
+// new line, and every address a mail program reads with a blank or an "@" in
+// quotes before the "@". It only compares, so it is wider than Canonical, which
+// says what may become a rule.
+func InDomain(v, domain string) bool {
 	v = strings.TrimSpace(v)
-	if addr, err := mail.ParseAddress(v); err == nil {
-		v = addr.Address
-	} else if strings.Count(v, "@") != 1 || strings.ContainsAny(v, " \t\n") {
-		// Prose that mentions an address, or a list of them, is no address.
-		return "", false
+	if a, err := mail.ParseAddress(v); err == nil {
+		v = a.Address
+		at := strings.LastIndex(v, "@")
+		if strings.ContainsAny(v[:max(at, 0)], " \t@") && below(ASCIILower(v[at+1:]), domain) {
+			return true
+		}
 	}
-	at := strings.LastIndex(v, "@")
-	host := ASCIILower(v[at+1:])
-	if at < 0 || !strings.Contains(host, ".") || strings.ContainsFunc(host, blank) {
-		return "", false
+	// Prose that mentions an address, or a list of them, is no address.
+	v = ASCIILower(v)
+	if strings.Count(v, "@") != 1 || strings.ContainsAny(v, " \t\n") {
+		return false
 	}
-	return host, true
+	host := v[strings.Index(v, "@")+1:]
+	return strings.Contains(host, ".") && below(host, domain)
+}
+
+// below says whether a host is the domain or one below it. It is anchored on a
+// dot, so that "example.ru" does not take "notexample.ru" with it.
+func below(host, domain string) bool {
+	return host == domain || strings.HasSuffix(host, "."+domain)
 }
 
 // blank is a blank or a control character, of any script.

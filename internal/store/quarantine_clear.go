@@ -159,18 +159,3 @@ func (s *Store) clearHeld(f HeldFilter, agreed func(q execQuerier, actual int) e
 	}
 	return n, nil
 }
-
-// DeleteAllHeld empties the quarantine in one statement and reports how many
-// rows went.
-//
-// Enumerating ids to delete them all is both slower and bounded by SQLite's
-// parameter limit; a set-based DELETE has neither problem. The returned count is
-// what the operator is shown, so it must be the real RowsAffected rather than
-// the length of a list we happened to fetch first.
-func (s *Store) DeleteAllHeld() (int, error) {
-	n, err := deleteHeldWhere(s.conn(), HeldFilter{Forms: AllForms()})
-	if err != nil {
-		return 0, fmt.Errorf("delete all held: %w", err)
-	}
-	return n, nil
-}

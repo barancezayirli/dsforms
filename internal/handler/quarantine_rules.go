@@ -72,14 +72,16 @@ func (d filterRulesData) AllowTyped() screen.Rule {
 	return screen.Rule{}
 }
 
-// Dead says how many rules can never match, and what to do about them.
+// Dead says how many rules can never match. Each is then named with what to do.
 func (d filterRulesData) Dead() string {
 	n := len(d.Problems)
 	if n == 0 {
 		return ""
 	}
-	return plural(n, "rule") + " can never match. They were saved in a form this version no longer produces, " +
-		"so they are not filtering anything. Remove and re-add each one."
+	if n == 1 {
+		return "1 rule can never match, so it filters nothing."
+	}
+	return plural(n, "rule") + " can never match, so they filter nothing."
 }
 
 // RulesPage renders the operator's block/allow lists and custom keywords.

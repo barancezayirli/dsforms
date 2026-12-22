@@ -358,6 +358,25 @@
     if (row) row.classList.toggle('chosen', on);
   }
 
+  // openRow is the row of the message in the panel.
+  function openRow() {
+    var card = $('#held-panel [data-name]');
+    return (card && card.getAttribute('data-row')) || '';
+  }
+
+  // markRows marks the row of the open message. A phone that shows the list
+  // marks none: no message is open beside it.
+  function markRows() {
+    var shown = $('.row-held.chosen') || !isMobile() ? openRow() : '';
+    $$('[data-held-row]').forEach(function (row) {
+      var open = row.id === shown;
+      var name = $('[data-held-link]', row);
+      row.classList.toggle('on', open);
+      if (open) name.setAttribute('aria-current', 'true');
+      else name.removeAttribute('aria-current');
+    });
+  }
+
   // showHeld puts the message at an address into the panel.
   function showHeld(address, step) {
     var panel = $('#held-panel');
@@ -366,15 +385,9 @@
       panel.innerHTML = html;
       var card = $('[data-name]', panel);
       if (card) panel.setAttribute('aria-label', card.getAttribute('data-name'));
-      $$('[data-held-row]').forEach(function (row) {
-        var open = !!card && row.id === card.getAttribute('data-row');
-        var name = $('[data-held-link]', row);
-        row.classList.toggle('on', open);
-        if (open) name.setAttribute('aria-current', 'true');
-        else name.removeAttribute('aria-current');
-      });
-      if (step) step();
       chosen(true);
+      markRows();
+      if (step) step();
       focusOn(panel);
     }, function (led) {
       window.location.href = led || address;
@@ -394,14 +407,14 @@
   // listStep makes the current step of the history the list. The script says
   // where the page is scrolled to there, not the browser.
   function listStep(address) {
-    var open = $('[data-held-row].on');
     history.scrollRestoration = 'manual';
-    history.replaceState({ list: true, row: open ? open.id : '' }, '', address);
+    history.replaceState({ list: true, row: openRow() }, '', address);
   }
 
   function showList(row) {
     asked++;
     chosen(false);
+    markRows();
     var link = row && document.getElementById(row);
     if (link) focusOn($('[data-held-link]', link), 'center');
   }
@@ -661,6 +674,7 @@
   window.addEventListener('resize', function () {
     if (!isMobile()) document.body.classList.remove('nav-open');
     tellMenu();
+    markRows();
   });
 
   // "Back" can show a page as it was left, with the menu still open over it, and
@@ -716,4 +730,5 @@
   // Initial pass so a server-rendered page with pre-checked rows is consistent.
   $$('[data-bulk]').forEach(refreshBulk);
   adoptHeld();
+  markRows();
 })();
