@@ -8,6 +8,7 @@ import (
 
 	"github.com/barancezayirli/formward/internal/letter"
 	"github.com/barancezayirli/formward/internal/safe"
+	"github.com/barancezayirli/formward/internal/sender"
 	"github.com/barancezayirli/formward/internal/store"
 )
 
@@ -81,7 +82,7 @@ func (d *Digest) Run() (bool, error) {
 		// The sender and the reasons, never the submission body: this email
 		// leaves the server, and forwarding spam payloads by mail is how a
 		// quarantine digest becomes a delivery mechanism.
-		fmt.Fprintf(&b, "  · %s — score %d", senderLabel(sub.Data), sub.SpamScore)
+		fmt.Fprintf(&b, "  · %s — score %d", sender.Label(sub.Data), sub.SpamScore)
 		if len(rules) > 0 {
 			fmt.Fprintf(&b, " (%s)", strings.Join(rules, ", "))
 		}
