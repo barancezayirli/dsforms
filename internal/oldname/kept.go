@@ -33,7 +33,7 @@ var List = []Kept{
 	{Place: "commands_test.go", Text: `"dsforms"`, Reason: "the old command name, and the service (GRD-R6, GRD-D12)"},
 	{Place: "commands_test.go", Text: `^dsforms-backup-`, Reason: "holds those backups to their start (GRD-D13)"},
 	{Place: "internal/cli/cli_test.go", Text: `^dsforms-backup-`, Reason: "holds those backups to their start (GRD-D13)"},
-	{Place: "main.go", Text: `"dsforms-backup-%s.db"`, Reason: "scripts look for backups made by the command by this start (GRD-D13)"},
+	{Place: "internal/cli/backup.go", Text: `"dsforms-backup-%s.db"`, Reason: "scripts look for backups made by the command by this start (GRD-D13)"},
 	{Place: "name_test.go", Text: `"dsforms-backup-*.db"`, Reason: "holds those backups to their start (GRD-D13)"},
 	{Place: "internal/mail/mail_test.go", Text: `"[DSForms] New submission: Contact"`, Reason: "a form's name that looks like the old subject (GRD-D7)"},
 	{Place: "docker-compose.yml", Text: "\n  dsforms:", Reason: "commands in a schedule name the service (GRD-D12)"},
@@ -54,7 +54,9 @@ var List = []Kept{
 	{Place: "password_strength_test.go", Text: `"DSFORMS_`, Reason: "settings under either name must not weaken a password"},
 
 	// For now: the data path, the program, and the commands in the guides.
-	{Place: "main.go", Text: `"/data/dsforms.db"`, Until: "T6", Reason: "each command has its own copy of the data path until there is one"},
+	{Place: "internal/cli/user.go", Text: `"/data/dsforms.db"`, Until: "T6", Reason: "each command has its own copy of the data path until there is one"},
+	{Place: "internal/cli/backup.go", Text: `"/data/dsforms.db"`, Until: "T6", Reason: "each command has its own copy of the data path until there is one"},
+	{Place: "internal/cli/token.go", Text: `"/data/dsforms.db"`, Until: "T6", Reason: "each command has its own copy of the data path until there is one"},
 	{Place: "internal/handler/backup.go", Text: `"dsforms-import-*.db"`, Until: "T6", Reason: "the cleanup at the start looks for this name only"},
 	{Place: "Dockerfile", Text: "-o dsforms .", Until: "T6", Reason: "the program is renamed together with the link from its old name"},
 	{Place: "Dockerfile", Text: "/app/dsforms .", Until: "T6", Reason: "the program is renamed together with the link from its old name"},
