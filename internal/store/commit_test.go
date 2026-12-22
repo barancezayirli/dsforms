@@ -108,3 +108,44 @@ func TestAWriteThatWaitedAcrossAReplacementIsRefused(t *testing.T) {
 		}
 	}
 }
+
+// TestAWriteThatBeginsAsARestoreClosesThePoolIsRefused is F3: the restore has let
+// go of the turn and not yet closed the pool. A write that begins then waits for
+// that, and is not committed into the file that is about to be set aside.
+func TestAWriteThatBeginsAsARestoreClosesThePoolIsRefused(t *testing.T) {
+	t.Parallel()
+	s, err := New(filepath.Join(t.TempDir(), "own.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	pool := s.DB()
+	conn, err := pool.Conn(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := conn.Raw(func(c any) error { c.(interface{ DropWaiting() }).DropWaiting(); return nil }); err != nil {
+		t.Fatal(err)
+	}
+	if err := conn.Close(); err != nil {
+		t.Fatal(err)
+	}
+	ended := make(chan error, 1)
+	go func() { ended <- s.CreateForm(Form{ID: "late", Name: "Late"}) }()
+	for deadline := time.Now().Add(20 * time.Second); pool.Stats().InUse == 0 && len(ended) == 0; time.Sleep(time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatal("after 20 seconds the write has no connection")
+		}
+	}
+	if err := pool.Close(); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case err = <-ended:
+	case <-time.After(time.Minute):
+		t.Fatal("after a minute the write has not ended")
+	}
+	if err == nil {
+		t.Error("F3 the write was said to be done")
+	}
+}

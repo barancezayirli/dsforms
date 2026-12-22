@@ -10,6 +10,7 @@ import (
 	"io/fs"
 	"os"
 	"strings"
+	"sync"
 	"sync/atomic"
 
 	"github.com/barancezayirli/formward/internal/sqlfile"
@@ -48,8 +49,10 @@ type connector struct {
 	name, address string
 	file          os.FileInfo
 
-	closed atomic.Bool   // the pool has been closed
-	drops  atomic.Uint64 // how often what was waiting to be written was dropped
+	drops     atomic.Uint64 // how often what was waiting to be written was dropped
+	droppedAt atomic.Int64  // when that last was, in nanoseconds since 1970
+	closed    chan struct{} // closed with the pool
+	closing   sync.Once
 }
 
 func (c *connector) Driver() driver.Driver { return registered }
@@ -150,7 +153,7 @@ func openFile(path, options string) (*sql.DB, string, error) {
 			all += "&" + option
 		}
 	}
-	db := sql.OpenDB(&connector{name: name, address: sqlfile.Address(name, all), file: file})
+	db := sql.OpenDB(&connector{name: name, address: sqlfile.Address(name, all), file: file, closed: make(chan struct{})})
 	if err := db.Ping(); err != nil {
 		if !errors.As(err, new(movedError)) {
 			err = fmt.Errorf("open database: %w", err)

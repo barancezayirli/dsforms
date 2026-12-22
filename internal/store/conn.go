@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
+	"time"
 
 	"github.com/barancezayirli/formward/internal/sqlfile"
 	"modernc.org/sqlite"
@@ -22,6 +23,11 @@ import (
 //     files;
 //   - its file is no longer the data, nor set aside by a restore that may still
 //     put it back. This is what holds for a command beside the server.
+
+// A restore lets go of the turn a moment before it closes the pool. closeWait is
+// how long a statement that begins after DropWaiting waits for that closing, so
+// that it is not committed in between.
+const closeWait = 2 * time.Second
 
 // driverConn is what database/sql uses of the driver's connection.
 type driverConn interface {
@@ -59,12 +65,35 @@ func (c *connector) guard(conn driver.Conn) (driver.Conn, error) {
 
 // DropWaiting has every write that has begun on this pool refused. A restore
 // reaches it through sql.Conn.Raw.
-func (g *guarded) DropWaiting() { g.pool.drops.Add(1) }
+func (g *guarded) DropWaiting() {
+	g.pool.droppedAt.Store(time.Now().UnixNano())
+	g.pool.drops.Add(1)
+}
 
 // begin notes where a statement outside a transaction, or a transaction, begins.
-func (g *guarded) begin() {
-	if !g.inTx {
-		g.began, g.refused = g.pool.drops.Load(), nil
+func (g *guarded) begin(ctx context.Context) {
+	if g.inTx {
+		return
+	}
+	g.began, g.refused = g.pool.drops.Load(), nil
+	if g.began == 0 {
+		return
+	}
+	if left := time.Until(time.Unix(0, g.pool.droppedAt.Load()).Add(closeWait)); left > 0 {
+		select {
+		case <-g.pool.closed:
+		case <-ctx.Done(): // the statement says so itself
+		case <-time.After(left):
+		}
+	}
+}
+
+func (c *connector) isClosed() bool {
+	select {
+	case <-c.closed:
+		return true
+	default:
+		return false
 	}
 }
 
@@ -78,18 +107,18 @@ func (g *guarded) why(err error) error {
 }
 
 func (g *guarded) ExecContext(ctx context.Context, query string, args []driver.NamedValue) (driver.Result, error) {
-	g.begin()
+	g.begin(ctx)
 	result, err := g.driverConn.ExecContext(ctx, query, args)
 	return result, g.why(err)
 }
 
 func (g *guarded) QueryContext(ctx context.Context, query string, args []driver.NamedValue) (driver.Rows, error) {
-	g.begin()
+	g.begin(ctx)
 	return g.driverConn.QueryContext(ctx, query, args)
 }
 
 func (g *guarded) BeginTx(ctx context.Context, opts driver.TxOptions) (driver.Tx, error) {
-	g.begin()
+	g.begin(ctx)
 	tx, err := g.driverConn.BeginTx(ctx, opts)
 	if err != nil {
 		return nil, err
@@ -119,7 +148,7 @@ func (g *guarded) mayCommit() int32 {
 	switch drops := g.pool.drops.Load(); {
 	case g.began != drops:
 		err = errors.New("a restore took its turn while the write waited")
-	case drops > 0 && g.pool.closed.Load():
+	case drops > 0 && g.pool.isClosed():
 		err = errors.New("a restore is replacing the database")
 	default:
 		err = g.pool.kept()
@@ -151,6 +180,6 @@ func (c *connector) kept() error {
 
 // Close is what database/sql calls when the pool is closed.
 func (c *connector) Close() error {
-	c.closed.Store(true)
+	c.closing.Do(func() { close(c.closed) })
 	return nil
 }
