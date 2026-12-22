@@ -131,9 +131,10 @@ func buildAsReleased(t *testing.T, env ...string) string {
 type program struct {
 	path, dir, db string
 	env           []string
-	last          []string // settings that win over every other
-	stop          func()   // ends the running server at once, as a crash does
-	printed       string   // what a run that ended wrote to its standard output
+	last          []string      // settings that win over every other
+	stop          func()        // ends the running server at once, as a crash does
+	logged        func() string // ends the running server and returns what it said on its error output
+	printed       string        // what a run that ended wrote to its standard output
 }
 
 // run prepares one run of the program. It gets the settings named here and no
@@ -212,6 +213,10 @@ func (p *program) launch(t *testing.T, args ...string) (site, said string, code 
 		_ = cmd.Process.Kill()
 		<-ended
 	}
+	p.logged = func() string {
+		p.stop()
+		return output.String()
+	}
 	t.Cleanup(p.stop)
 
 	const limit = time.Minute
@@ -263,7 +268,7 @@ func openRead(t *testing.T, path string) *sql.DB {
 	if _, err := os.Stat(path + "-wal"); os.IsNotExist(err) {
 		how = "?immutable=1"
 	}
-	db, err := sql.Open("sqlite", "file:"+path+how)
+	db, err := sql.Open("sqlite", "file:"+(&url.URL{Path: path}).EscapedPath()+how)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -68,6 +68,8 @@ func put(t *testing.T, dir, name, content string) {
 	}
 }
 
+const ifRestoring = "If a restore is running, wait and try again."
+
 // outcome is what must happen: a file is used, or it is refused and the message
 // names each of these.
 type outcome struct {
@@ -83,6 +85,7 @@ func refuse(names ...string) outcome { return outcome{names: names} }
 func (want outcome) check(t *testing.T, dir string) string {
 	t.Helper()
 	before := dirstate.Of(t, dir)
+	_, notThere := os.Stat(filepath.Join(dir, want.use))
 	got, err := ResolveDBPath()
 	if after := dirstate.Of(t, dir); after != before {
 		t.Errorf("looking for the data file changed the folder.\nbefore:\n%s\nafter:\n%s", before, after)
@@ -90,17 +93,21 @@ func (want outcome) check(t *testing.T, dir string) string {
 	if want.use != "" {
 		if err != nil {
 			t.Errorf("refused: %v\nwant %s used", err, want.use)
-		} else if got != filepath.Join(dir, want.use) {
-			t.Errorf("uses %s, want %s", got, want.use)
+		} else if use := (DataFile{Path: filepath.Join(dir, want.use), New: notThere != nil}); got != use {
+			t.Errorf("uses %+v, want %+v", got, use)
 		}
 		return ""
 	}
 	if err == nil {
-		t.Errorf("uses %s, want a refusal that names %q", got, want.names)
+		t.Errorf("uses %+v, want a refusal that names %q", got, want.names)
 		return ""
 	}
-	if got != "" {
-		t.Errorf("a refusal comes with the path %s, which a caller could go on to open", got)
+	if got != (DataFile{}) {
+		t.Errorf("a refusal comes with %+v, which a caller could go on to open", got)
+	}
+	// Everything a person finds during a restore looks like one that was cut off.
+	if strings.Contains(strings.ReplaceAll(err.Error(), dir, ""), ".rollback") && !strings.Contains(err.Error(), ifRestoring) {
+		t.Errorf("the refusal names a parked copy without %q: %v", ifRestoring, err)
 	}
 	for _, name := range want.names {
 		// The whole name: the data file's is also the start of its parked copy's.
@@ -207,8 +214,8 @@ func TestAPathOutsideTheDataFolder(t *testing.T) {
 	}
 	t.Run("GRD-R5 a database in memory", func(t *testing.T) {
 		t.Setenv("DB_PATH", ":memory:")
-		if got, err := ResolveDBPath(); err != nil || got != ":memory:" {
-			t.Errorf("got %q, %v", got, err)
+		if got, err := ResolveDBPath(); err != nil || got != (DataFile{Path: ":memory:", New: true}) {
+			t.Errorf("got %+v, %v", got, err)
 		}
 	})
 }
@@ -274,7 +281,10 @@ func TestALogWithoutItsDataFile(t *testing.T) {
 			if tc.set != "" {
 				t.Setenv("DB_PATH", filepath.Join(dir, tc.set))
 			}
-			tc.want.check(t, dir)
+			message := tc.want.check(t, dir)
+			if len(tc.want.names) > 0 && !strings.Contains(message, "or move the log to another folder") {
+				t.Errorf("a person who does not need the log is not told what to do: %q", message)
+			}
 		})
 	}
 }
@@ -377,10 +387,10 @@ func TestADataFolderThatCannotBeRead(t *testing.T) {
 		t.Helper()
 		got, err := ResolveDBPath()
 		if err == nil {
-			t.Fatalf("uses %s, want a refusal", got)
+			t.Fatalf("uses %+v, want a refusal", got)
 		}
-		if got != "" {
-			t.Errorf("a refusal comes with the path %s", got)
+		if got != (DataFile{}) {
+			t.Errorf("a refusal comes with %+v", got)
 		}
 		if !strings.Contains(err.Error(), folder) || !strings.Contains(err.Error(), reason) {
 			t.Errorf("the refusal is %q, want the folder %s and the reason %q", err, folder, reason)

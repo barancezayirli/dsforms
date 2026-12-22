@@ -1,6 +1,6 @@
 # T6 · tests stage
 
-Commit: the one with `Tests: T6` on `phase-1/t6-upgrade`. Stubs: `config.ResolveDBPath`, `cli.Run` (`panic("todo")`).
+Commits: the ones with `Tests: T6` on `phase-1/t6-upgrade`.
 
 | Where | Holds |
 |---|---|
@@ -14,17 +14,26 @@ Commit: the one with `Tests: T6` on `phase-1/t6-upgrade`. Stubs: `config.Resolve
 Tried on a throwaway build of T6: all green, and the script passed. There, 22 deliberate breaks each turned a named test red.
 Green today, red when broken: `TestTheComposeFilesKeepTheirNames`, `TestThePersonChooses…`, the existing-install half of `TestTheExampleSettings`, `TestTheDataFolderOfTheImage`. `TestABackupByCommandWhileVisitorsWrite` is red only because no path is set; with one it holds today.
 
-## For the builder
+## For the fix round (the review's points 1 to 9)
 
-- **The way in:** `var dataDir = "/data"` in `internal/config/config.go`. Keep the name, a plain string, and use it for both names: config's tests replace it, the built program gets `data` with `-X …/internal/config.dataDir=data`.
-- `cli.Run` gets the words after the program's name. A refusal is `Error: <what ResolveDBPath says>` on errOut, exit 1. `Load` panics with that error. A refusal returns an empty path.
-- E4's sentence is exact when both data files are there. With a parked copy in play the message names the files found (the parked copy by its full name) and `DB_PATH`.
-- Two tests in `main_test.go` (T5's file, so left alone) must go in your commit, each with a `Test change:` line: `TestUnknownSubcommandDoesNotStartTheServer` reads the switch that leaves `main.go` (now `TestTheOldCommandNameInTheImage`, a wrong word), and `TestParseTokenExpiry` calls a function that moves (now `TestTheTokenCommands` and `TestACommandThatCannotWork`).
-- `internal/handler/backup.go:120` (also T5's) must use `backup.StagedUploadPattern`: one line.
-- The Dockerfile keeps `WORKDIR /app`, has no ENTRYPOINT, starts `["./formward"]`, and has one `RUN ln …` for the old name.
-- `internal/oldname/kept.go`: remove the T6 entries with what they name; what stays (the link, the data file in the guides) gets a lasting entry.
-- Say so where it is no longer true that a start makes an empty database: `internal/backup/backup.go:448,519,532`, `docs/operations.md:149`.
-- Add `internal/dirstate` where `internal/oldname` is listed: `AGENTS.md`, `docs/development.md`, `scripts/cover.sh`, `tooling=`.
+Tried on a throwaway fix: all green on macOS and Linux, `T6-docker.sh` too, and each of 38 deliberate breaks turned a test red.
+
+| Point | Red now |
+|---|---|
+| 1, 2 backups | `TestASnapshotIsMadeWhereNobodyElseCanRead`, `TestABackupOnAnotherFilesystem`, `TestABackupThatCannotBeWritten`; green today: `TestABackupKeepsTheRightsItHad`, `TestADownloadedBackupLeavesNothingBehind` |
+| 3 refusals | `TestASettingTheServerCannotUse`, and every test that uses `refuses` |
+| 4 a restore meanwhile | `internal/store/open_test.go`, `TestARestoreBetweenLookingAndOpening`, `TestARestoreWhileItLooks`, `TestOnlyANewDataFileIsMade`, `TestCheckingAnUploadNeverMakesOne`; `TestRestoresBesideCommands` is red in most runs, not in all |
+| 5, 6, 7, 9 | `internal/config/dbpath_ways_test.go`, `dbpath_test.go`; the program in `datafile_restore_test.go` |
+| 8 | `TestAStartWarnsOfAParkedCopy` |
+
+- **Stubs:** `store.Open` panics; `config.DataFile.New` is never set. **Ways in, keep the names:** `rename` and `resolve` in `internal/cli`, `lstat` in `internal/config` (every look at a name in the folder goes through it).
+- `Load` still panics and `Load().DBPath` is the file's name, also when the setting is an address: the sweep, the restore and the Backups page work on it. What `store.Open` gets is `DataFile.Path`.
+- `mode=rw` is not enough. SQLite opens the file, and opens its log by name when it first reads. With a restore between the two, the first write destroys the restored file. Comparing the file at the path before opening and after the first read (`os.SameFile`) is enough for the test.
+- One look is not enough: with the file aside at the first and the parked copy gone at the second, a restore looks like a new install. Look again before saying so.
+- What 1.3.0 opens decides a spelling: without `file:`, what comes after `?` is dropped, `mode=memory` too, and nothing is unescaped; a link is followed before `..`.
+- "Found both" counts a change in a file's log as the file's last change.
+- `RATE_BURST` and `RATE_PER_MINUTE` below 1 are refused by name, before a data file is made.
+- A failed write keeps no snapshot any more, so "Temp file preserved at" goes.
 
 ## Decisions, all settled by the lead
 

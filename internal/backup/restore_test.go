@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -914,5 +915,73 @@ func TestValidationFailuresAreSortedToo(t *testing.T) {
 		t.Errorf("Import returned %v, want it to carry ErrNotAttempted: the file "+
 			"could not be read, which is not the same as it being a bad file, and "+
 			"re-uploading the same bytes hits the same wall", err)
+	}
+}
+
+// TestABackupAndARestoreInAFolderOfAnyName is GRD-R5: a folder's name can have
+// characters that mean something in an address. Every file a restore opens beside
+// the data file, and the snapshot in the temporary folder, is the one meant.
+func TestABackupAndARestoreInAFolderOfAnyName(t *testing.T) {
+	for _, folder := range []string{"my data", "what?", "a#b", "100%25", "file:data"} {
+		t.Run("GRD-R5 "+folder, func(t *testing.T) {
+			above := t.TempDir()
+			t.Chdir(above)
+			if err := os.Mkdir(folder, 0o700); err != nil {
+				t.Fatal(err)
+			}
+			t.Setenv("TMPDIR", filepath.Join(above, folder))
+			made, _, _ := restoreFixture(t)
+			if err := made.Close(); err != nil {
+				t.Fatal(err)
+			}
+			dbPath := filepath.Join(above, folder, "live.db")
+			live, err := store.New(dbPath)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer func() { live.Close() }()
+			if err := live.CreateForm(store.Form{ID: "f1", Name: "Kept"}); err != nil {
+				t.Fatal(err)
+			}
+			snapshot, err := Export(live.DB())
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := live.DeleteForm("f1"); err != nil {
+				t.Fatal(err)
+			}
+			if err := Import(live, snapshot, dbPath); err != nil {
+				t.Fatal(err)
+			}
+			if got := formNames(t, live); !slices.Equal(got, []string{"Kept"}) {
+				t.Errorf("after the restore it holds %q", got)
+			}
+			beside, err := os.ReadDir(above)
+			if err != nil || len(beside) != 1 {
+				t.Errorf("beside the folder there is %v, %v; want nothing", beside, err)
+			}
+		})
+	}
+}
+
+// TestCheckingAnUploadNeverMakesOne is GRD-AC10: an upload that is gone, which a
+// start in the same folder can do, is an error, and no file is made under its name.
+func TestCheckingAnUploadNeverMakesOne(t *testing.T) {
+	live, dbPath, upload := restoreFixture(t)
+	defer live.Close()
+	if err := os.Remove(upload); err != nil {
+		t.Fatal(err)
+	}
+	if err := Validate(upload); err == nil {
+		t.Error("an upload that is not there was found good")
+	}
+	if err := Import(live, upload, dbPath); err == nil {
+		t.Error("an upload that is not there was restored")
+	}
+	if _, err := os.Lstat(upload); !os.IsNotExist(err) {
+		t.Errorf("a file was made in its place: %v", err)
+	}
+	if got := formNames(t, live); !slices.Equal(got, []string{"Original"}) {
+		t.Errorf("the data file holds %q", got)
 	}
 }

@@ -52,15 +52,19 @@ func (c command) fail(format string, args ...any) int {
 	return 1
 }
 
+// resolve is a variable only for the tests, which take the file away between
+// looking for it and opening it, as a restore does.
+var resolve = config.ResolveDBPath
+
 // open opens the data file the server uses. ok is false when it was refused or
 // could not be opened, which has been said.
 func (c command) open() (s *store.Store, ok bool) {
-	path, err := config.ResolveDBPath()
+	file, err := resolve()
 	if err != nil {
 		c.fail("Error: %v", err)
 		return nil, false
 	}
-	s, err = store.New(path)
+	s, err = store.New(file.Path)
 	if err != nil {
 		c.fail("Error opening database: %v", err)
 		return nil, false

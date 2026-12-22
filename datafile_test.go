@@ -114,14 +114,15 @@ func (p *program) refuses(t *testing.T, args ...string) string {
 	return said
 }
 
-// sentence is what a refusal says: one line, which may start with "Error: ".
-func sentence(t *testing.T, said string) string {
+// reason is what a refusal says without "Error: " in front of it, which the
+// server may leave out. It can be more than one line, each one thing to do.
+func reason(t *testing.T, said string) string {
 	t.Helper()
-	line, more, ended := strings.Cut(strings.TrimPrefix(said, "Error: "), "\n")
-	if line == "" || !ended || more != "" {
-		t.Errorf("want one sentence on a line of its own, got:\n%s", said)
+	why := strings.TrimPrefix(said, "Error: ")
+	if strings.TrimSpace(why) == "" || !strings.HasSuffix(why, "\n") {
+		t.Errorf("want why it stopped, and a line that ends, got: %q", said)
 	}
-	return line
+	return why
 }
 
 // everyCommand is one of each command that opens the data file, and one that
@@ -422,7 +423,7 @@ func TestTheServerAndEveryCommandUseTheSameDataFile(t *testing.T) {
 			}
 			for _, args := range everyCommand {
 				said := p.refuses(t, args...)
-				if !strings.HasPrefix(said, "Error: ") || sentence(t, said) != sentence(t, server) {
+				if !strings.HasPrefix(said, "Error: ") || reason(t, said) != reason(t, server) {
 					t.Errorf("%q says %q, want \"Error: \" and what the server says:\n%s", args, said, server)
 				}
 			}
@@ -670,7 +671,7 @@ func TestALogLeftBehindIsNotLost(t *testing.T) {
 			}
 			for _, args := range everyCommand {
 				said := p.refuses(t, args...)
-				if !strings.HasPrefix(said, "Error: ") || sentence(t, said) != sentence(t, server) {
+				if !strings.HasPrefix(said, "Error: ") || reason(t, said) != reason(t, server) {
 					t.Errorf("%q says %q, want \"Error: \" and what the server says:\n%s", args, said, server)
 				}
 			}
@@ -741,7 +742,7 @@ func TestADataFolderThatCannotBeReadStartsNothing(t *testing.T) {
 }
 
 // TestASettingTheServerCannotUse is GRD-R5 for every other setting that stops a
-// start: one sentence that names the setting, the exit code 1, and no data file.
+// start: one line that names the setting, the exit code 1, and no data file.
 func TestASettingTheServerCannotUse(t *testing.T) {
 	t.Parallel()
 	built := forAnyFolder(t)
@@ -762,8 +763,9 @@ func TestASettingTheServerCannotUse(t *testing.T) {
 			t.Parallel()
 			p := newProgram(t, built)
 			p.last = tc.settings
-			if said := sentence(t, p.refuses(t)); !strings.Contains(said, tc.want) {
-				t.Errorf("it says %q, want %q", said, tc.want)
+			said := reason(t, p.refuses(t))
+			if !strings.Contains(said, tc.want) || strings.Count(said, "\n") != 1 {
+				t.Errorf("it says %q, want one line with %q", said, tc.want)
 			}
 		})
 	}

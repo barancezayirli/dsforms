@@ -81,7 +81,7 @@ var dataDir = "/data"
 // It panics on missing required values, and on a data folder it cannot take a
 // data file from, so the app fails fast at startup.
 func Load() Config {
-	dbPath, err := ResolveDBPath()
+	file, err := ResolveDBPath()
 	if err != nil {
 		panic(err)
 	}
@@ -101,7 +101,7 @@ func Load() Config {
 	return Config{
 		ListenAddr:           envOr("LISTEN_ADDR", ":8080"),
 		BaseURL:              baseURL,
-		DBPath:               dbPath,
+		DBPath:               file.Path,
 		SecretKey:            requireEnv("SECRET_KEY"),
 		SMTPHost:             os.Getenv("SMTP_HOST"),
 		SMTPPort:             envOrInt("SMTP_PORT", 587),

@@ -109,7 +109,15 @@ files() { (cd data && find . -type f -exec cksum {} + | sort -k3); }
 inside() { docker run --rm -v "$install/data:/data" -w /data alpine:3.19 sh -c "$1" || bad "$1"; }
 is() { [ "$1" = "$2" ] || { printf 'got:\n%s\nwant:\n%s\n' "$1" "$2"; return 1; }; }
 has() { case "$1" in *"$2"*) return 0 ;; *) printf 'got:\n%s\nwant in it: %s\n' "$1" "$2"; return 1 ;; esac; }
-refused() { [ "${ended:-0}" -ne 0 ] || { printf 'ended with %s:\n%s\n' "$ended" "$said"; return 1; }; }
+# refused: it ended with 1 and said why in words for a person.
+refused() {
+  case "${ended:-0} $said" in
+    1\ *panic* | 1\ *goroutine\ *) ;;
+    1\ ?*) return 0 ;;
+  esac
+  printf 'ended with %s:\n%s\n' "$ended" "$said"
+  return 1
+}
 
 echo "== a 1.3.0 install, with the settings of its guide"
 cat > .env << ENV
@@ -160,8 +168,26 @@ for command in './dsforms' '["./dsforms"]' '/app/dsforms'; do
 done
 here
 
-echo "== refusals, with the image's own /data"
+echo "== a backup folder on another disk"
 docker compose down --timeout 1 > /dev/null 2>&1
+# made_in runs the guide's line with a backup folder of this size, and lists what is left in it.
+made_in() {
+  here "    tmpfs: [\"/disk:size=$1\"]
+    environment:
+      BACKUP_LOCAL_DIR: /disk
+"
+  ends sh -c './dsforms backup create; code=$?; ls -l /disk | grep -v ^total | sed "s/^/left: /"; exit $code'
+}
+made_in 64m
+check "GRD-AC11 the backup line ends well" is "$ended" 0
+check "GRD-AC11 one backup, which others can read as before" is \
+  "$(printf '%s\n' "$said" | sed -nE 's/^left: ([-rwx]+) .* (dsforms-backup-).*/\1 \2/p')" "-rw-r--r-- dsforms-backup-"
+made_in 64k
+check "GRD-AC11 a disk that is full fails the line" refused
+check "GRD-AC11 it leaves nothing there" is "$(printf '%s\n' "$said" | grep '^left: ')" ""
+here
+
+echo "== refusals, with the image's own /data"
 for words in "./dsforms backupp create" "./formward serve"; do
   before=$(files)
   # shellcheck disable=SC2086 # these are words

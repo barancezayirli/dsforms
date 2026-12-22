@@ -22,11 +22,32 @@ const (
 // logSuffix names SQLite's write-ahead log beside a data file.
 const logSuffix = "-wal"
 
-// ResolveDBPath returns the data file the server and every command use: DB_PATH
+// lstat is a variable only for the tests, which move the file between two looks,
+// as a restore does. Every look at a name in the data file's folder goes through
+// it.
+var lstat = os.Lstat
+
+// DataFile is the data file the server and every command use. One that is New is
+// not there yet and is made by store.New. Any other was found, and store.Open
+// opens it without ever making one: it can be gone by then, set aside by a
+// restore, and an empty one in its place would cost the owner both copies.
+type DataFile struct {
+	Path string
+	New  bool
+}
+
+// ResolveDBPath says which data file that is. Stub: New is never set, and the
+// callers still use store.New for every file.
+func ResolveDBPath() (DataFile, error) {
+	path, err := resolvePath()
+	return DataFile{Path: path}, err
+}
+
+// resolvePath returns the data file the server and every command use: DB_PATH
 // when it is set, else the one in the data folder. It only looks; it never
 // creates, moves or removes. It refuses, with what was found and what to do,
 // where opening a file could show an empty install beside data that is there.
-func ResolveDBPath() (string, error) {
+func resolvePath() (string, error) {
 	path := os.Getenv("DB_PATH")
 	switch {
 	case path == "":
@@ -172,7 +193,7 @@ func lookAt(path string) (dataFile, error) {
 // kindOf says what is at path, following a link; there is false when nothing,
 // not even a link, has that name.
 func kindOf(path string) (k kind, there bool, err error) {
-	info, err := os.Lstat(path)
+	info, err := lstat(path)
 	if errors.Is(err, fs.ErrNotExist) {
 		return absent, false, nil
 	}

@@ -111,6 +111,13 @@ func New(path string) (*Store, error) {
 	return &Store{db: db}, nil
 }
 
+// Open opens a data file that is there, which New would also do, and never makes
+// one. path is a file's name, whatever characters are in it, or a file: address,
+// whose options are kept.
+func Open(path string) (*Store, error) {
+	panic("todo")
+}
+
 // Close closes the underlying database connection.
 func (s *Store) Close() error {
 	return s.conn().Close()
