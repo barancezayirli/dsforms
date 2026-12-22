@@ -154,6 +154,7 @@ The product is called dsforms and has a dark purple admin. It becomes Formward: 
 - **D24.** Search shows the 50 newest and says when there are more. (default)
 - **D25.** Forms sent as `multipart/form-data` are read in this phase, their text fields only. (owner, 2026-12-22)
 - **D26.** A chosen file shows in the message as its name and "(file not kept)", so that the owner knows to ask for it. The text has the same limit as today; with files a post may be up to 10 MB, read past and never stored. A backslash in a field's name may be lost when a form is sent this way, because senders write it in two ways. (default)
+- **D27.** An `email` field that is sent empty counts as no address: the message is taken. A wrong address is refused as before, and a waitlist still needs one. (default)
 
 ## 7. Open questions
 - none

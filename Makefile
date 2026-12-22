@@ -1,5 +1,8 @@
 .PHONY: e2e e2e-changed e2e-deps test build docker-build docker-up docker-down dev-up dev-down dev-rebuild lint fmt fmt-check test-changed test-full cover
 
+# The project's Go version, not this computer's: another one can behave otherwise, and GitHub and the image use this one.
+export GOTOOLCHAIN := go$(shell sed -n 's/^go //p' go.mod)
+
 test:
 	go test ./... -race -count=1
 
