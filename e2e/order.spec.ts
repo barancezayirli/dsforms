@@ -136,6 +136,8 @@ for (const part of parts) test(`GRD-AC20, GRD-AC21: after any four steps and ans
      * whether another of its kind was made after it, and of the script's own memory what the person asked for last.
      */
     const now = (steps: number) => JSON.stringify([steps, read, shown(), wanted, entries.map((e) => (e as { drawer?: string } | null)?.drawer ?? ''), entry, live(document).map((el) => el.textContent), asked.map((a) => [a.what, a.of, a.last()])]);
+    // Nothing here depends on how the page looks, and drawing it takes a slow computer most of the time.
+    document.documentElement.style.display = 'none';
     const from = performance.now();
     // Each round takes one way to its end: the choices of the round before, but for the last that had another one.
     let choices: { of: string[]; taken: number }[] = [];
