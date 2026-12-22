@@ -63,6 +63,11 @@ func TestVisitorsAreAnsweredAsBefore(t *testing.T) { // GRD-AC4, GRD-R4, GRD-AC3
 				was.Stored = []support.Stored{{In: strings.TrimPrefix(was.To, "/f/"), IP: was.IP, Threshold: 7,
 					Fields: map[string]string{"message": "with a file", "cv": "cv.pdf (file not kept)"}}}
 			}
+			if len(was.Stored) == 1 && was.Stored[0].Fields["message"] == "from a script" {
+				// "script" gave 3 points as random letters then, and is a word now (GRD-D29).
+				was.Stored = slices.Clone(was.Stored)
+				was.Stored[0].Score -= 3
+			}
 			if was.Status >= 400 && was.Accept != "application/json" {
 				// A few bare words then, a page that a browser can show now (T14-4). What each
 				// says is in visitor_pages_test.go.

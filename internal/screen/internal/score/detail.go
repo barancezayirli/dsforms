@@ -214,8 +214,7 @@ func DetailFields(data, files map[string]string, extraKeywords []string) (int, [
 		}
 
 		// Gibberish/synthetic-looking field value. Deliberately checked against
-		// the original-case value, not lower — lowercasing would destroy the
-		// case-transition signal the heuristic relies on.
+		// the original-case value, not lower — the check reads the capitals.
 		_, isFile := files[key]
 		if token, ok := gibberishToken(value); ok && !isFile {
 			score += gibberishWeight
