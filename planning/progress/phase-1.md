@@ -63,3 +63,4 @@
 - 2026-12-21 23:06 T7 tests complete at 2e491e8, F2 merged in; fix round 2 started
 - 2026-12-21 23:10 T6 fix round 3 acea53c, gates 6/6; T6-docker.sh run by the lead: every check passed; third look started, one test to make quicker
 - 2026-12-21 23:13 T7 fix round 2 b37279b, gates 6/6, 294 browser tests; third look and evidence check started. T6 third look: nothing critical, four points accepted
+- 2026-12-21 23:14 T7 tried by hand in the built program at b37279b: 17 of 17 checks; evidence complete (gate ran on b37279b). T6 quicker kill test a18fc39
