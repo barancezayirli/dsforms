@@ -16,7 +16,10 @@ import (
 	"github.com/barancezayirli/formward/internal/postbox"
 )
 
-const button = "https://forms.example.com/admin/quarantine"
+const (
+	button = "https://forms.example.com/admin/quarantine"
+	change = "https://forms.example.com/admin/forms/f1/edit"
+)
 
 // render renders a letter and reads both versions back.
 func render(t *testing.T, l letter.Letter) postbox.Email {
@@ -34,6 +37,7 @@ func render(t *testing.T, l letter.Letter) postbox.Email {
 
 // filled is a letter with something in every field there is, also in one that is
 // added later: say gives the words of the nth. Every list has two of its kind.
+// It returns how many there are, without the two addresses.
 func filled(say func(n int) string) (letter.Letter, int) {
 	var l letter.Letter
 	n := 0
@@ -60,8 +64,8 @@ func filled(say func(n int) string) (letter.Letter, int) {
 		}
 	}
 	fill(reflect.ValueOf(&l).Elem())
-	l.Button.URL = button
-	return l, n
+	l.Button.URL, l.FootLink.URL = button, change
+	return l, n - 2
 }
 
 var marker = regexp.MustCompile(`word\d{3}`)
@@ -75,12 +79,12 @@ func TestBothVersionsSayEveryPartOfALetterInTheSameOrder(t *testing.T) {
 	if !slices.Equal(styled, plain) {
 		t.Errorf("GRD-AC37 the styled version says %q\nthe plain one %q", styled, plain)
 	}
-	// All but the button's address, which both have in full.
-	if len(styled) != n-1 || len(slices.Compact(slices.Sorted(slices.Values(styled)))) != n-1 {
-		t.Errorf("GRD-AC37 the styled version says %d of the %d parts, each once: %q", len(styled), n-1, styled)
+	if len(styled) != n || len(slices.Compact(slices.Sorted(slices.Values(styled)))) != n {
+		t.Errorf("GRD-AC37 the styled version says %d of the %d parts, each once: %q", len(styled), n, styled)
 	}
-	if !strings.Contains(e.Text, button) || !slices.Equal(e.Page.Links(), []string{button}) {
-		t.Errorf("GRD-AC37 the button's address: plain %q, styled %q", e.Text, e.Page.Links())
+	// Both have the two addresses in full.
+	if !strings.Contains(e.Text, button) || !strings.Contains(e.Text, change) || !slices.Equal(e.Page.Links(), []string{button, change}) {
+		t.Errorf("GRD-AC37 the addresses: plain %q, styled %q", e.Text, e.Page.Links())
 	}
 }
 
@@ -149,15 +153,15 @@ func TestWhatIsTypedIsTextInEveryPartOfALetter(t *testing.T) {
 			if got := e.Page.Shape(); got != want {
 				t.Errorf("GRD-AC38 what was typed changed the elements to\n%s\nwant\n%s", got, want)
 			}
-			e.LoadsNothing(t, button)
+			e.LoadsNothing(t, button, change)
 			if name == "control characters" {
 				return // what a program shows for them is its own affair
 			}
-			if got := strings.Count(e.Page.Text(), typed); got != n-1 {
-				t.Errorf("GRD-AC38 the styled version shows it as typed %d times, want %d:\n%s", got, n-1, e.Page.Text())
+			if got := strings.Count(e.Page.Text(), typed); got != n {
+				t.Errorf("GRD-AC38 the styled version shows it as typed %d times, want %d:\n%s", got, n, e.Page.Text())
 			}
-			if got := strings.Count(e.Text, typed); got != n-1 {
-				t.Errorf("GRD-AC38 the plain version shows it as typed %d times, want %d:\n%s", got, n-1, e.Text)
+			if got := strings.Count(e.Text, typed); got != n {
+				t.Errorf("GRD-AC38 the plain version shows it as typed %d times, want %d:\n%s", got, n, e.Text)
 			}
 		})
 	}
@@ -224,6 +228,37 @@ func TestOnlyAnAddressTheOwnerWroteCanBeClicked(t *testing.T) {
 	}
 }
 
+// GRD-D17: an address with a blank to fill in is not the owner's alone, and half
+// of it would lead nowhere. It is no link, and all of it is there to be read.
+func TestAnAddressWithABlankInItIsNoLink(t *testing.T) {
+	t.Parallel()
+	for name, address := range map[string]string{
+		"at the start":  "https://{{name}}.boxworks.example/claim",
+		"in the middle": "https://boxworks.example/{{position}}/claim",
+		"at the end":    "https://boxworks.example/claim?email={{email}}",
+		"alone":         "https://{{name}}",
+		"and another":   "https://boxworks.example/{{position}}?next=https://boxworks.example/b",
+		"two of them":   "https://boxworks.example/{{position}}?name={{name}}&email={{email}}",
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			for _, p := range []letter.Person{
+				{Name: "ada", Email: "ada@example.com", Position: 7},
+				{Email: "ada@example.com"}, // the blank is left empty, and was there all the same
+				{Name: "https://evil.example/", Email: "ada@example.com", Position: 7},
+			} {
+				said := strings.NewReplacer("{{name}}", p.Name, "{{email}}", p.Email, "{{position}}", map[int]string{7: "7"}[p.Position])
+				text := "Claim it (" + address + "), or see https://boxworks.example/help. Until then, {{name}}, https://boxworks.example/a"
+				e := render(t, letter.Letter{Title: "Hello", Body: letter.Fill(text, p)})
+				if got, want := e.Page.Links(), []string{"https://boxworks.example/help", "https://boxworks.example/a"}; !slices.Equal(got, want) {
+					t.Errorf("GRD-D17 with the name %q the links are %q, want %q", p.Name, got, want)
+				}
+				e.Says(t, "Hello", said.Replace(text))
+			}
+		})
+	}
+}
+
 // The owner's text is text as well: only an address in it is more.
 func TestTheOwnersOwnTextIsShownAsTyped(t *testing.T) {
 	t.Parallel()
@@ -259,13 +294,15 @@ func TestLineBreaksAccentsAndEmojiAreKept(t *testing.T) {
 }
 
 // AGENTS.md §3
-func TestTheLetterIsALeaf(t *testing.T) {
+func TestTheLetterAndTheSenderAreLeaves(t *testing.T) {
 	t.Parallel()
-	_, files := astcheck.Package(t, ".")
-	for path, f := range files {
-		for _, dep := range imports(f) {
-			if strings.HasPrefix(dep, "github.com/") {
-				t.Errorf("%s imports %s, and may import only the standard library", path, dep)
+	for _, dir := range []string{".", "../sender"} {
+		_, files := astcheck.Package(t, dir)
+		for path, f := range files {
+			for _, dep := range imports(f) {
+				if strings.HasPrefix(dep, "github.com/") {
+					t.Errorf("%s imports %s, and may import only the standard library", path, dep)
+				}
 			}
 		}
 	}

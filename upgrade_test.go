@@ -14,6 +14,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -21,6 +22,7 @@ import (
 
 	"github.com/barancezayirli/formward/internal/auth"
 	"github.com/barancezayirli/formward/internal/config"
+	"github.com/barancezayirli/formward/internal/postbox"
 	"github.com/barancezayirli/formward/internal/store"
 	"github.com/barancezayirli/formward/testdata/upgrade/support"
 	"github.com/go-chi/chi/v5"
@@ -123,11 +125,11 @@ func value(t *testing.T, db *sql.DB, query string, args ...any) string {
 // asOwned is the program in the folder of an install of 1.3.0: its data file and
 // its settings, all of them and unchanged. Only three belong to this computer:
 // the port, the port of the mail server, and where /data is.
-func asOwned(t *testing.T, box *support.Postbox) *program {
+func asOwned(t *testing.T, box *postbox.Box) *program {
 	t.Helper()
 	p := newProgram(t, forAnyFolder(t))
 	p.env = settingsOf(t, oldFolder+"/v1.3.0.env")
-	p.last = []string{"SMTP_PORT=" + box.Port}
+	p.last = []string{"SMTP_PORT=" + strconv.Itoa(box.Port)}
 	for _, setting := range p.env { // the driver has its own for a server
 		if strings.HasPrefix(setting, "BASE_URL=") || strings.HasPrefix(setting, "SECRET_KEY=") {
 			p.last = append(p.last, setting)
@@ -145,16 +147,6 @@ func bodyOf(t *testing.T, resp *http.Response) string {
 		t.Fatal(err)
 	}
 	return string(body)
-}
-
-func openPostbox(t *testing.T) *support.Postbox {
-	t.Helper()
-	box, err := support.OpenPostbox(nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { box.Close() })
-	return box
 }
 
 // startOld starts it and waits until it has done what a start does by itself:
@@ -191,7 +183,7 @@ type upgrade struct {
 	done          bool
 	before, after []byte // the data file, just before the first start and just after it
 	old           *oldInstall
-	mails         []support.Mail
+	mails         []postbox.Mail
 	files         []string // what the data folder held afterwards
 	said          string
 }
@@ -220,7 +212,7 @@ func upgradedFrom(t *testing.T, version string) (old *oldInstall, before, after 
 	u := upgrades[version]
 	u.once.Do(func() {
 		u.old = readOld(t, version)
-		box := openPostbox(t)
+		box := postbox.Open(t)
 		p := asOwned(t, box)
 		u.old.copyTo(t, version+".db", p.data(oldData))
 		u.before = []byte(contentOf(t, p.data(oldData)))
@@ -453,7 +445,7 @@ func TestAnUpgradeAsksForNothing(t *testing.T) {
 // what an owner, a visitor, an agent and an app do on the first day.
 func TestOneRunOnTheOldData(t *testing.T) {
 	t.Parallel()
-	old, box := readOld(t, "v1.3.0"), openPostbox(t)
+	old, box := readOld(t, "v1.3.0"), postbox.Open(t)
 	p := asOwned(t, box)
 	old.copyTo(t, "v1.3.0.db", p.data(oldData))
 	addr := p.startOld(t, old)
@@ -504,15 +496,15 @@ func TestOneRunOnTheOldData(t *testing.T) {
 	ask(t, agent, keys.Access, "list_forms", nil)
 
 	// The mail settings still count: the form's owner hears of the message.
-	var told []support.Mail
+	var told []postbox.Mail
 	if err := support.Until("an email about the new message", func() (bool, string, error) {
-		told = slices.DeleteFunc(box.Got(), func(m support.Mail) bool { return !strings.Contains(m.Text, "The first one after the upgrade") })
+		told = slices.DeleteFunc(box.Got(), func(m postbox.Mail) bool { return !strings.Contains(m.Open(t).Text, "The first one after the upgrade") })
 		return len(told) > 0, fmt.Sprintf("%d emails, none about it", len(box.Got())), nil
 	}); err != nil {
 		t.Fatalf("GRD-R3 %v", err)
 	}
 	login := base64.StdEncoding.EncodeToString([]byte("\x00post@example.com\x00test-data-not-a-password"))
-	if told[0].To != "first@example.com" || told[0].Login != login {
+	if told[0].To[0] != "first@example.com" || told[0].Login != login {
 		t.Errorf("GRD-R3 the email went to %q, signed in with %q; want first@example.com, with the user and password of the settings", told[0].To, told[0].Login)
 	}
 	p.holds(t, oldData)
@@ -536,11 +528,16 @@ func TestAnEmailCutOffIsFinishedOnce(t *testing.T) { // GRD-R3
 		t.Fatalf("the old install left %v: nothing was cut off", old.Mail)
 	}
 	var to []string
+	names := map[string]string{"ana": "Ana", "ben": "Bén O'Brien", "cleo": "Cleo 🎈", "dora": "<b>Dora</b>", "emil": "Emil"}
 	for _, m := range upgrades[last].mails {
-		to = append(to, m.To)
-		if !strings.Contains(m.Text, "Doors open on Friday") {
-			t.Errorf("an email nobody asked for went to %s:\n%s", m.To, m.Text)
+		to = append(to, m.To...)
+		e := m.Open(t)
+		if e.Subject != "Doors open on Friday" {
+			t.Errorf("an email nobody asked for went to %s:\n%s", m.To, m.Raw)
 		}
+		// GRD-AC36: the rest get it in the new look, each with their own name.
+		who, _, _ := strings.Cut(m.To[0], "@")
+		e.Says(t, `Früher Zugang – "Launch" & more 🎈`, "Doors open on Friday", "Dear "+names[who]+",", "we open on Friday.")
 	}
 	if want := slices.Clone(old.Mail["pending"]); !slices.Equal(slices.Sorted(slices.Values(to)), slices.Sorted(slices.Values(want))) {
 		t.Errorf("the email went to %q, want each of %q once, and none of %q again", to, want, old.Mail["sent"])
@@ -563,7 +560,7 @@ func TestAnEmailCutOffIsFinishedOnce(t *testing.T) { // GRD-R3
 func TestASecondStartChangesNothing(t *testing.T) { // GRD-R3, GRD-AC3
 	t.Parallel()
 	old, _, after := upgraded(t)
-	box := openPostbox(t)
+	box := postbox.Open(t)
 	p := asOwned(t, box)
 	content := contentOf(t, after)
 	if err := os.WriteFile(p.data(oldData), []byte(content), 0o600); err != nil {
@@ -615,7 +612,7 @@ func (p *program) printedAfter(t *testing.T, addr, ready string) string {
 // uses what its owner has from then: passwords and tokens.
 func TestThePublishedImagesDataOpens(t *testing.T) { // GRD-R3, GRD-AC5, GRD-R4
 	t.Parallel()
-	old, box := readOld(t, image), openPostbox(t)
+	old, box := readOld(t, image), postbox.Open(t)
 	p := asOwned(t, box)
 	old.copyTo(t, image+".db", p.data(oldData))
 	addr := strings.TrimPrefix(p.start(t), "http://")

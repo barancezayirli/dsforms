@@ -5,15 +5,16 @@ package letter
 
 // Letter is what an email says, from top to bottom.
 type Letter struct {
-	Brand  string // whose email it is, at the top
-	Title  string
-	Intro  string
-	Facts  []Fact
-	Body   []Span
-	Items  []Item
-	Button *Link
-	After  string // the quiet line under the button
-	Foot   string // below the card
+	Brand    string // whose email it is, at the top
+	Title    string
+	Intro    string
+	Facts    []Fact
+	Body     []Span
+	Items    []Item
+	Button   *Link
+	After    string // the quiet line under the button
+	Foot     string // below the card
+	FootLink *Link  // after the foot
 }
 
 // Fact is one field and what was filled in.
@@ -22,7 +23,7 @@ type Fact struct{ Name, Value string }
 // Item is one row of a list.
 type Item struct{ Title, Note, Value string }
 
-// Link is a button.
+// Link is a button, or the link in the foot.
 type Link struct{ Text, URL string }
 
 // Span is a piece of the body. Only in an owner's own text do web addresses

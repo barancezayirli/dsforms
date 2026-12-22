@@ -2,12 +2,7 @@ package mail_test
 
 import (
 	"go/ast"
-	"go/token"
-	"io/fs"
-	"os"
-	"path/filepath"
 	"slices"
-	"strconv"
 	"strings"
 	"testing"
 
@@ -26,7 +21,7 @@ func headerWriters(f *ast.File) (out []string) {
 		if fn, ok := decl.(*ast.FuncDecl); ok {
 			name = fn.Name.Name
 		}
-		if slices.ContainsFunc(texts(decl), isHeader) {
+		if slices.ContainsFunc(astcheck.Strings(decl), isHeader) {
 			out = append(out, name)
 		}
 	}
@@ -36,22 +31,6 @@ func headerWriters(f *ast.File) (out []string) {
 func isHeader(text string) bool {
 	name, rest, colon := strings.Cut(strings.TrimLeft(text, "\r\n"), ":")
 	return slices.Contains(mailHeaders, strings.ToLower(name)) && (!colon || rest == "" || rest[0] == ' ')
-}
-
-// texts are the strings written out in a piece of code.
-func texts(n ast.Node) (out []string) {
-	ast.Inspect(n, func(n ast.Node) bool {
-		if _, ok := n.(*ast.ImportSpec); ok {
-			return false
-		}
-		if lit, ok := n.(*ast.BasicLit); ok && lit.Kind == token.STRING {
-			if text, err := strconv.Unquote(lit.Value); err == nil {
-				out = append(out, text)
-			}
-		}
-		return true
-	})
-	return out
 }
 
 // makesAnEmail finds a file that puts an email together: it speaks to a mail
@@ -69,7 +48,7 @@ var makesAnEmail = astcheck.Detector{
 			calls(f, "github.com/barancezayirli/formward/internal/letter", "Render") {
 			return true
 		}
-		return slices.ContainsFunc(texts(f), func(text string) bool {
+		return slices.ContainsFunc(astcheck.Strings(f), func(text string) bool {
 			low := strings.ToLower(text)
 			return strings.Contains(text, ":") && isHeader(text) ||
 				strings.Contains(low, "multipart/alternative") || strings.Contains(low, "mime-version")
@@ -112,7 +91,7 @@ func calls(f *ast.File, path string, names ...string) (found bool) {
 func TestAnEmailIsPutTogetherHereAlone(t *testing.T) {
 	t.Parallel()
 	makesAnEmail.Verify(t)
-	folders := goFolders(t, "../..")
+	folders := astcheck.Folders(t, "../..")
 	for _, must := range []string{"../..", "../../internal/handler", "../../internal/broadcaster", "../../internal/webhook"} {
 		if !slices.Contains(folders, must) {
 			t.Fatalf("%s was not looked at, only %q", must, folders)
@@ -129,30 +108,6 @@ func TestAnEmailIsPutTogetherHereAlone(t *testing.T) {
 			}
 		}
 	}
-}
-
-// goFolders is every folder of the program with code in it, tests aside.
-func goFolders(t *testing.T, root string) (out []string) {
-	t.Helper()
-	err := filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
-		if err != nil || !d.IsDir() {
-			return err
-		}
-		if name := d.Name(); path != root && (strings.HasPrefix(name, ".") || slices.Contains([]string{"node_modules", "testdata", "planning", "work", "e2e"}, name)) {
-			return fs.SkipDir
-		}
-		entries, err := os.ReadDir(path)
-		if slices.ContainsFunc(entries, func(e fs.DirEntry) bool {
-			return strings.HasSuffix(e.Name(), ".go") && !strings.HasSuffix(e.Name(), "_test.go")
-		}) {
-			out = append(out, strings.TrimSuffix(path, "/"))
-		}
-		return err
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	return out
 }
 
 // T10-AC1: what is taken out of a header is taken out in one place.

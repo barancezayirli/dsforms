@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/barancezayirli/formward/internal/redact"
+	"github.com/barancezayirli/formward/internal/sender"
 	"github.com/barancezayirli/formward/internal/store"
 	"github.com/go-chi/chi/v5"
 )
@@ -15,10 +16,7 @@ import (
 // One message: beside its list, and on a page of its own.
 
 // Field is one key/value pair in the reader's field grid.
-type Field struct {
-	Key   string
-	Value string
-}
+type Field = sender.Field
 
 // HiddenBlock is one region of a submission that MCP clients are not shown,
 // with the original lines quoted in full.

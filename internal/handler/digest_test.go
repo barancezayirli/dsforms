@@ -200,23 +200,30 @@ func TestDigestShowsASendersNameAsTyped(t *testing.T) {
 	}
 }
 
-// GRD-AC38: the name of a field is the visitor's choice, so no list of names for
-// a text is enough.
-func TestDigestNeverShowsWhatAMessageSays(t *testing.T) {
+// GRD-AC38, GRD-D23: the text is never in it. Which field that is, and which one
+// names the sender, is what the pages go by.
+func TestDigestNeverShowsTheTextOfAMessage(t *testing.T) {
 	t.Parallel()
-	for _, field := range []string{"message", "Body", "content", "comment", "enquiry", "aaa", "Your message", "<b>"} {
+	const text = "buy cheap pills at evil.example"
+	for _, tt := range []struct {
+		fields map[string]string
+		want   string
+	}{
+		{map[string]string{"message": text}, "Submission"},
+		{map[string]string{"Body": text}, "Submission"},
+		{map[string]string{"CONTENT": text, "name": " "}, "Submission"},
+		{map[string]string{"message": text, "email": "bot@example.net"}, "bot@example.net"},
+		{map[string]string{"message": text, "from": "Bot"}, "Bot"},
+		{map[string]string{"message": text, "subject": "Refund please"}, "Refund please"},
+		{map[string]string{"message": text, "subject": "Refund please", "from": "Bot"}, "Bot"},
+	} {
 		s, box, d := digestFixture(t)
-		hold(t, s, "h1", map[string]string{field: "buy cheap pills at evil.example"}, 6, time.Now().UTC(), "markup")
+		hold(t, s, "h1", tt.fields, 6, time.Now().UTC(), "markup")
 		e := digested(t, d, box)
-		e.Says(t, "Submission", "Contact", "Link markup")
+		listed(t, e, tt.want)
+		e.Says(t, tt.want, "Contact", "Link markup")
 		e.NeverSays(t, "pills", "evil.example")
 	}
-	// An address names a sender as well as a name does.
-	s, box, d := digestFixture(t)
-	hold(t, s, "h1", map[string]string{"email": "bot@example.net", "a": "buy cheap pills"}, 6, time.Now().UTC(), "markup")
-	e := digested(t, d, box)
-	e.Says(t, "bot@example.net", "Contact")
-	e.NeverSays(t, "pills")
 }
 
 // T10-AC1, design E7: DIGEST_TO is typed by whoever runs the server.

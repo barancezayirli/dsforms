@@ -14,6 +14,7 @@ import (
 
 const (
 	open      = "https://forms.example.com/admin/forms/f1/submissions/s1"
+	change    = "https://forms.example.com/admin/forms/f1/edit"
 	moreText  = "The message goes on. Open it to read all of it."
 	moreField = "Open the message to see all of them."
 )
@@ -59,17 +60,18 @@ func TestTheEmailAboutANewMessage(t *testing.T) {
 	}
 	e.Says(t, "Formward", "Mehmet Yılmaz wrote to you", "in Quote request", "email", "mehmet@example.net", "quantity", "400",
 		"We need about 400 printed boxes by the end of March. Can you send a price for two sizes?", "Read and answer",
-		"You get this because you asked for an email for each new message in Quote request.")
+		"You get this because you asked for an email for each new message in Quote request.", "Change it")
 	e.NeverSays(t, moreText, moreField, "Made with", "Leave the list")
 	for version, text := range map[string]string{"plain": e.Text, "styled": e.Page.Text()} {
 		if n := strings.Count(text, "Mehmet Yılmaz"); n != 1 {
 			t.Errorf("GRD-AC36 the %s version has the name %d times, want 1:\n%s", version, n, text)
 		}
 	}
-	// GRD-AC36, GRD-AC37: the button, and its address in full
-	e.LoadsNothing(t, open)
-	if !slices.Contains(e.Page.Links(), open) || !strings.Contains(e.Text, open) {
-		t.Errorf("GRD-AC37 the button leads to %q, plain:\n%s", e.Page.Links(), e.Text)
+	// GRD-AC36, GRD-AC37: the button and the link in the foot, and their addresses
+	// in full
+	e.LoadsNothing(t, open, change)
+	if !slices.Equal(e.Page.Links(), []string{open, change}) || !strings.Contains(e.Text, open) || !strings.Contains(e.Text, change) {
+		t.Errorf("GRD-AC37 the links lead to %q, plain:\n%s", e.Page.Links(), e.Text)
 	}
 	for _, hit := range oldname.Find(e.Text + e.HTML) {
 		t.Errorf("GRD-R1 the email says %q", hit.Found)
@@ -94,7 +96,11 @@ func TestTheTitleOfTheEmailAboutANewMessage(t *testing.T) {
 		"an empty text":                  {map[string]string{"name": "Ada", "message": " \r\n"}, none, []string{"Ada"}},
 		"a name that is not a sender":    {map[string]string{"company name": "Acme", "message": "Hello"}, none, []string{"company name", "Acme", "Hello"}},
 		"two names, and none is lost":    {map[string]string{"Name": "Ada", "name": "Grace", "message": "Hello"}, "Ada wrote to you", []string{"Grace", "Hello"}},
-		"two texts, and none is lost":    {map[string]string{"name": "Ada", "body": "One", "message": "Two"}, "Ada wrote to you", []string{"Two", "One"}},
+		"two texts, and none is lost":    {map[string]string{"name": "Ada", "body": "One", "message": "Two"}, "Ada wrote to you", []string{"body", "One", "Two"}},
+		"a field without a name":         {map[string]string{"": "Nameless", "name": "Ada", "message": "Hello"}, "Ada wrote to you", []string{"Nameless", "Hello"}},
+		"only a field without a name":    {map[string]string{"": "Nameless", "message": "Hello"}, none, []string{"Nameless", "Hello"}},
+		"a name of blanks that look so":  {map[string]string{"name": "\u00a0\u3000", "message": "Hello"}, none, []string{"Hello"}},
+		"a name before a full name":      {map[string]string{"Full Name": "Ada Byron", "name": "Ada", "message": "Hello"}, "Ada wrote to you", []string{"Ada Byron", "Hello"}},
 		"a name that looks like headers": {map[string]string{"name": "Subject: Bcc: eve@evil.example", "message": "Hello"}, "Subject: Bcc: eve@evil.example wrote to you", []string{"Hello"}},
 		"nothing":                        {map[string]string{}, none, nil},
 	} {
@@ -290,7 +296,7 @@ func TestCodeInAFieldIsShownAsTyped(t *testing.T) {
 			t.Errorf("GRD-AC38 %q changed the elements to\n%s\nwant\n%s", typed, got, want)
 		}
 		e.Says(t, typed+" wrote to you", typed, typed, typed)
-		e.LoadsNothing(t, open)
+		e.LoadsNothing(t, open, change)
 	}
 }
 
@@ -318,12 +324,12 @@ func TestALineOf64KBCanBeSentAndRead(t *testing.T) {
 }
 
 // GRD-AC36: the address of the program is written with a slash at its end by some.
-func TestTheButtonsAddressHasNoDoubleSlash(t *testing.T) {
+func TestTheAddressesHaveNoDoubleSlash(t *testing.T) {
 	t.Parallel()
 	m, box := mailer(t)
 	m.BaseURL += "/"
 	if err := m.SendNotification(store.Form{ID: "f1", Name: "Contact", EmailTo: "me@example.com"}, ada); err != nil {
 		t.Fatal(err)
 	}
-	box.Only(t).LoadsNothing(t, open)
+	box.Only(t).LoadsNothing(t, open, change)
 }

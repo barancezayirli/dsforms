@@ -6,6 +6,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 )
 
 const good = "From: =?utf-8?q?Y=C4=B1lmaz_&_S=C3=B6hne?= <hello@acme.example>\r\n" +
@@ -114,5 +115,18 @@ func TestTheServerKeepsWhatCameOverTheWire(t *testing.T) {
 	got := b.Wait(t, 1)
 	if len(got) != 1 || got[0].Raw != "one\r\n.\r\n..two\r\n" || got[0].From != "me@example.com" || !slices.Equal(got[0].To, []string{"a@x.example", "b@x.example"}) {
 		t.Errorf("the server has %+v", got)
+	}
+
+	b.Answer = func(Mail) string { return "hold" }
+	go smtp.SendMail(at, nil, "me@example.com", []string{"c@x.example"}, []byte("held\r\n")) //nolint:errcheck // it never hears an answer
+	for deadline := time.After(30 * time.Second); len(b.Held()) == 0; {
+		select {
+		case <-b.arrived:
+		case <-deadline:
+			t.Fatal("waited for an email that is held, and there is none")
+		}
+	}
+	if held := b.Held(); held[0].To[0] != "c@x.example" || len(b.Got()) != 1 {
+		t.Errorf("held %+v, taken %d", held, len(b.Got()))
 	}
 }

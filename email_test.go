@@ -37,15 +37,15 @@ func mailRouter(t *testing.T) (*chi.Mux, *store.Store, *postbox.Box, *broadcaste
 	}), s, box, worker
 }
 
-// pressed is the page behind the button of an email, for someone who is signed
-// out and signs in on the way.
-func pressed(t *testing.T, r http.Handler, e postbox.Email) answer {
+// pressed is the page behind the nth link of an email, the button first, for
+// someone who is signed out and signs in on the way.
+func pressed(t *testing.T, r http.Handler, e postbox.Email, n int) answer {
 	t.Helper()
 	links := e.Page.Links()
-	if len(links) == 0 || !strings.HasPrefix(links[0], site+"/") {
+	if len(links) != 2 || !strings.HasPrefix(links[n], site+"/") {
 		t.Fatalf("GRD-AC36 the email has the links %q", links)
 	}
-	path := strings.TrimPrefix(links[0], site)
+	path := strings.TrimPrefix(links[n], site)
 	v := newVisitor(t, r)
 	asked := must(t, v.get(path), http.StatusFound)
 	in := v.signIn(must(t, v.get(asked.to), http.StatusOK), "admin", "admin")
@@ -70,9 +70,13 @@ func TestTheButtonOfAnEmailOpensThatMessage(t *testing.T) {
 		if !strings.Contains(e.Text, "The one I mean") {
 			continue
 		}
-		page := pressed(t, r, e)
+		page := pressed(t, r, e, 0)
 		if !strings.Contains(page.words, "The one I mean") {
 			t.Errorf("GRD-AC36 the button opens another page: %.500s", page.words)
+		}
+		// "Change it" opens that form's settings, where the address is.
+		if settings := pressed(t, r, e, 1); !strings.Contains(settings.body, `value="me@example.com"`) {
+			t.Errorf("GRD-AC36 \"Change it\" opens another page: %.500s", settings.words)
 		}
 		return
 	}
@@ -93,7 +97,7 @@ func TestTheButtonOpensAMessageThatWasHeld(t *testing.T) {
 	box.Wait(t, 1)
 	e := box.Only(t)
 	e.Says(t, "Ada wrote to you", "in Contact", "A real one")
-	if page := pressed(t, r, e); !strings.Contains(page.words, "A real one") {
+	if page := pressed(t, r, e, 0); !strings.Contains(page.words, "A real one") {
 		t.Errorf("GRD-AC36 the button opens another page: %.500s", page.words)
 	}
 }

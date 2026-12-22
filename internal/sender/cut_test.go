@@ -1,8 +1,10 @@
-package handler
+package sender_test
 
 import (
 	"strings"
 	"testing"
+
+	"github.com/barancezayirli/formward/internal/sender"
 )
 
 // Signs that typed_test.go doesn't have, at a limit of 40.
@@ -20,7 +22,7 @@ func TestCutKeepsASignWhole(t *testing.T) { // GRD-AC20
 		"more than 32 half flags":       {w(5) + strings.Repeat(flag, 20), w(5) + strings.Repeat(flag, 17) + "\U0001F1F3…"},
 		"a blank before the end":        {w(39) + " more", w(39) + "…"},
 	} {
-		if got := cut(tt.in, 40); got != tt.want {
+		if got := sender.Cut(tt.in, 40); got != tt.want {
 			t.Errorf("GRD-AC20 %s: %+q, want %+q", what, got, tt.want)
 		}
 	}

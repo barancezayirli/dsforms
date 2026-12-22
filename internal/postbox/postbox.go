@@ -1,8 +1,8 @@
 // Package postbox is a mail server on this computer that sends nothing on, and
 // the reader that opens what it got the way an email program does.
 //
-// It exists only for tests, like internal/astcheck: nothing outside a _test.go
-// file imports it, so it is never linked into the binary.
+// It exists only for tests, like internal/astcheck: beside _test.go files only
+// testdata/upgrade/make.go imports it, so it is never linked into the binary.
 package postbox
 
 import (
@@ -31,12 +31,14 @@ type Box struct {
 	Host string
 	Port int
 
-	// Answer decides what the server says to an email: "" takes it, anything
-	// else is the server's answer, such as "550 no such person".
+	// Answer decides what the server says to an email: "" takes it, "hold" never
+	// answers, and anything else is the server's answer, such as "550 no such
+	// person".
 	Answer func(Mail) string
 
 	mu      sync.Mutex
 	got     []Mail
+	held    []Mail
 	arrived chan struct{}
 	from    net.Listener
 }
@@ -44,19 +46,28 @@ type Box struct {
 // Open starts a server for one test.
 func Open(t testing.TB) *Box {
 	t.Helper()
-	l, err := net.Listen("tcp", "127.0.0.1:0")
+	b, err := Listen(nil)
 	if err != nil {
 		t.Fatalf("postbox: %v", err)
+	}
+	t.Cleanup(func() { b.Close() })
+	return b
+}
+
+// Listen starts a server with these answers; Close ends it.
+func Listen(answer func(Mail) string) (*Box, error) {
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		return nil, err
 	}
 	host, port, err := net.SplitHostPort(l.Addr().String())
 	if err != nil {
-		t.Fatalf("postbox: %v", err)
+		return nil, err
 	}
-	b := &Box{Host: host, from: l, arrived: make(chan struct{}, 1)}
+	b := &Box{Host: host, Answer: answer, from: l, arrived: make(chan struct{}, 1)}
 	if b.Port, err = strconv.Atoi(port); err != nil {
-		t.Fatalf("postbox: %v", err)
+		return nil, err
 	}
-	t.Cleanup(func() { l.Close() })
 	go func() {
 		for {
 			conn, err := l.Accept()
@@ -66,7 +77,17 @@ func Open(t testing.TB) *Box {
 			go b.serve(conn)
 		}
 	}()
-	return b
+	return b, nil
+}
+
+// Close ends the server.
+func (b *Box) Close() error { return b.from.Close() }
+
+// Held is every email the server has never answered.
+func (b *Box) Held() []Mail {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return slices.Clone(b.held)
 }
 
 // Got is every email that was taken, the oldest first.
@@ -104,19 +125,26 @@ func (b *Box) Only(t testing.TB) Email {
 }
 
 func (b *Box) take(m Mail) string {
+	says := ""
+	if b.Answer != nil {
+		says = b.Answer(m)
+	}
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	if b.Answer != nil {
-		if says := b.Answer(m); says != "" {
-			return says
-		}
+	switch says {
+	case "":
+		b.got = append(b.got, m)
+		says = "250 taken"
+	case "hold":
+		b.held = append(b.held, m)
+	default:
+		return says
 	}
-	b.got = append(b.got, m)
 	select {
 	case b.arrived <- struct{}{}:
 	default:
 	}
-	return "250 taken"
+	return says
 }
 
 func (b *Box) serve(conn net.Conn) {
@@ -149,7 +177,9 @@ func (b *Box) serve(conn net.Conn) {
 			if m.Raw, err = data(in); err != nil {
 				return
 			}
-			say(b.take(m))
+			if says := b.take(m); says != "hold" {
+				say(says)
+			}
 		case "QUIT":
 			say("221 bye")
 			return
