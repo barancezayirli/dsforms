@@ -719,7 +719,7 @@ func (s *Server) registerReadTools(srv *mcp.Server) {
 		Name:  "search_submissions",
 		Title: "Search submissions",
 		Description: "Full-text search across submission content. " +
-			"Searches accepted submissions only, not quarantine." + untrustedNote,
+			"Searches accepted submissions only, not quarantine. Newest first." + untrustedNote,
 		Annotations: readOnly(),
 	}, func(_ context.Context, req *mcp.CallToolRequest, in searchIn) (*mcp.CallToolResult, listSubmissionsOut, error) {
 		if err := requireScope(req, ScopeRead); err != nil {

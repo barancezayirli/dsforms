@@ -115,6 +115,8 @@ a.link:hover { text-decoration: underline; }
 
 /* — the three layout classes — */
 .stack { display: flex; flex-direction: column; gap: 16px; }
+/* A form that only names others shows nothing, and takes no gap of its own. */
+.stack > form:not(:has(> :not([type="hidden"]))) { display: none; }
 .cluster { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .cluster[hidden] { display: none; }
 .split { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; }
@@ -236,7 +238,7 @@ a.link:hover { text-decoration: underline; }
 .page-head .actions { margin-left: auto; }
 .page-head > div { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; min-width: 0; }
 .page-head h1 { min-width: 0; font-size: 20px; overflow-wrap: anywhere; }
-.page-head p { font-size: 14px; }
+.page-head p { min-width: 0; font-size: 14px; overflow-wrap: anywhere; }
 .page-head .tag { max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
 @media (max-width: 640px) {
   /* The title has the first line, beside what can be done; the rest follows. */
@@ -325,6 +327,7 @@ a.link:hover { text-decoration: underline; }
 .btn.sm { min-height: 30px; }
 .btn-icon.sm { width: 30px; }
 .btn-block { width: 100%; }
+.btn[hidden] { display: none; }
 /* On a sheet, the second button is a wash rather than an outline. */
 .card .btn-secondary, .card .btn-danger { background: var(--wash); box-shadow: none; }
 .card .btn-secondary:hover:not(:disabled), .card .btn-danger:hover:not(:disabled) { background: var(--edge); }
@@ -342,6 +345,7 @@ a.link:hover { text-decoration: underline; }
 .field-error { display: flex; align-items: flex-start; gap: 6px; font-size: 13.5px; font-weight: 600; margin-top: 6px; }
 .field-tick { display: inline-flex; align-items: center; gap: 8px; min-height: 28px; cursor: pointer; font-size: 13px; position: relative; }
 .field-tick input, .field-choice-opt input { position: absolute; opacity: 0; width: 1px; height: 1px; pointer-events: none; }
+.field-tick[hidden] { display: none; }
 .field-tick-box { width: 18px; height: 18px; flex: none; border-radius: 7px; border: 1.5px solid var(--quieter); }
 .field-tick:hover .field-tick-box { border-color: var(--blue); }
 .field-tick input:checked + .field-tick-box { border-color: var(--blue); background: var(--blue); box-shadow: inset 0 0 0 3px var(--sheet); }
@@ -372,7 +376,7 @@ a.link:hover { text-decoration: underline; }
 
 /* — notice: the icon and the words say which kind, not a colour — */
 .notice { display: flex; flex-wrap: wrap; align-items: center; gap: 9px; padding: 12px 16px; border-radius: 18px; background: var(--notice); color: var(--notice-ink); font-size: 14px; }
-.notice span { flex: 1 1 200px; min-width: 0; line-height: 1.5; }
+.notice span { flex: 1 1 200px; min-width: 0; line-height: 1.5; overflow-wrap: anywhere; }
 .notice-info .i { align-self: center; }
 .notice-warning, .notice-error { font-weight: 550; }
 .notice-link { margin-left: auto; font-weight: 650; text-decoration: underline; }
@@ -385,6 +389,7 @@ a.link:hover { text-decoration: underline; }
 .empty-icon { width: 46px; height: 46px; display: grid; place-items: center; border-radius: 50%; background: var(--blue-wash); color: var(--blue-ink); }
 .empty-icon .i { font-size: 22px; }
 .empty h1 { font-size: 22px; }
+.empty h2 { font-size: 19px; }
 .bare .empty h1 { font-size: 21px; }
 .bare .empty p { font-size: 15px; line-height: 1.6; color: var(--ink-2); }
 .empty h3 { font-size: 16px; }
@@ -442,8 +447,11 @@ a.link:hover { text-decoration: underline; }
 .pager .pages { display: flex; align-items: center; gap: 4px; margin-left: auto; flex-wrap: wrap; }
 .pager .pages .btn { min-width: 34px; min-height: 34px; padding: 0 10px; }
 .pager .ellipsis { color: var(--quieter); padding: 0 4px; }
+.pager label, .pager > .muted { font-size: 13px; color: var(--quiet); }
+.pager select { width: auto; min-height: 32px; padding-block: 3px; font-size: 13px; }
 @media (max-width: 640px) {
   .pager .pages .btn { min-width: 44px; min-height: 44px; }
+  .pager select { min-height: 44px; }
 }
 
 /* — bare page: a page without the menu — */
@@ -467,8 +475,8 @@ a.link:hover { text-decoration: underline; }
 
 /* == Pages ==
    Only what a page not yet moved to the parts still needs, and what one screen
-   has alone. Each rule for a page not moved goes with its task: T9 (messages),
-   T11 (quarantine, rules), T13 (the rest). */
+   has alone. Each rule for a page not moved goes with its task: T11 (quarantine,
+   rules), T13 (the rest). */
 
 /* Overview */
 .overview-head .page-head > div { display: block; }
@@ -509,6 +517,7 @@ a.link:hover { text-decoration: underline; }
 .recent-row:last-child { background-image: none; }
 .recent-top { display: flex; align-items: center; gap: 9px; }
 .recent-top .person-name { flex: 1; min-width: 0; }
+.recent-top .nowrap { font-size: 12.5px; }
 .recent-unread { color: var(--ink); font-weight: 650; }
 .recent-line { display: block; margin-top: 3px; font-size: 13.5px; }
 .meter { position: relative; height: 9px; border-radius: var(--radius-pill); background: var(--wash); overflow: hidden; }
@@ -536,16 +545,121 @@ a.link:hover { text-decoration: underline; }
 .hr { height: 1px; border: 0; margin: 11px 0; background: var(--line); }
 .rule-b { background-image: linear-gradient(var(--line), var(--line)); background-repeat: no-repeat; background-position: bottom; background-size: 100% 1px; }
 
-/* T9: the list of messages and one message */
+/* A form's inbox */
+.inbox-head { flex-wrap: nowrap; }
+.inbox-head .page-head { min-width: 0; }
+@media (max-width: 640px) {
+  /* The title and the button share a line; the address stands under them. */
+  .inbox-head { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px 10px; }
+  .inbox-head .page-head, .inbox-head .page-head > div { display: contents; }
+  .inbox-head h1 { grid-row: 1; grid-column: 1; align-self: center; }
+  .inbox-head form { grid-row: 1; grid-column: 2; }
+  .inbox-head .tag { grid-column: 1 / -1; justify-self: start; }
+}
+.number-strip-3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.number-strip-3 .number-value { overflow-wrap: anywhere; }
 .unread-dot { width: 7px; height: 7px; flex: none; border-radius: 50%; }
-.preview { max-width: 300px; color: var(--quiet); }
-.field-grid { display: grid; grid-template-columns: minmax(0, 130px) minmax(0, 1fr); gap: 10px 18px; }
-.field-key { font-size: 13px; color: var(--quiet); padding-top: 2px; }
-.field-val { font-size: 15px; overflow-wrap: anywhere; }
+.card-list { container-type: inline-size; }
+.card .bar .btn-danger { background: none; }
+.list-inbox { table-layout: fixed; }
+.list-inbox th.cell-tick { width: 34px; }
+.list-inbox th.cell-from { width: 27%; }
+.list-inbox th.cell-signals { width: 118px; }
+.list-inbox th.cell-when { width: 106px; }
+.list-inbox th.cell-delete { width: 44px; }
+.list-inbox .cell-preview { color: var(--quiet); }
+.list-inbox .cell-when { font-size: 13px; }
+.list-inbox .cell-signals .cluster { gap: 6px; }
+.list-inbox .cell-signals .tag { white-space: normal; }
+.list-inbox .person-text { flex: 1; }
+/* Rows of one height, also for one without an address. */
+.list-inbox .person { min-height: 42px; }
+/* The tags get what they need on one line, and the preview the rest. */
+@container (min-width: 680px) {
+  .list-inbox th.cell-from { width: 22%; }
+  .list-inbox th.cell-signals { width: 196px; }
+  .list-inbox .cell-signals .tag { white-space: nowrap; }
+}
+/* A wide card: the columns of the picture. */
+@container (min-width: 1040px) {
+  .list-inbox th.cell-from { width: 20%; }
+  .list-inbox th.cell-signals { width: 25%; }
+  .list-inbox th.cell-when { width: 12%; }
+}
+/* On a phone a message reads from top to bottom. */
+@media (max-width: 640px) {
+  .number-strip-3 > .card { padding: 16px 12px 16px 16px; }
+  .number-sub a { display: inline-flex; align-items: center; min-height: 44px; margin-block: -10px; }
+  /* A finger's width, with the count 10px from the box: the box lies over it. */
+  .card-list .field-tick { min-width: 44px; }
+  .card-list .bar .field-tick { margin-right: -26px; position: relative; z-index: 1; }
+  .list-inbox, .list-inbox tbody { display: block; }
+  .list-inbox tbody tr { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; grid-template-areas: "tick from when" "tick preview preview" "tick signals signals"; align-items: start; padding: 12px 0; }
+  .list-inbox td { display: block; min-width: 0; padding: 2px 0; }
+  /* The box stands at the card's edge and keeps a finger's width. */
+  .list-inbox .cell-tick { grid-area: tick; }
+  .list-inbox .cell-tick .field-tick { margin-right: -18px; }
+  .list-inbox .person { gap: 7px; }
+  .list-inbox .cell-from { grid-area: from; }
+  /* In line with the name and the address, which stand beside the dot. */
+  .list-inbox .cell-preview { grid-area: preview; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; margin-left: 14px; white-space: normal; overflow-wrap: anywhere; }
+  .list-inbox .cell-signals { grid-area: signals; margin-left: 14px; }
+  .list-inbox .cell-signals .tag { white-space: nowrap; }
+  .list-inbox .cell-when { grid-area: when; }
+  /* No bin on a row: a message is deleted by ticking it, or where it is read. */
+  .list-inbox td.cell-delete { display: none; }
+  .list-inbox .truncate:not(.cell-preview) { white-space: nowrap; }
+  .list-inbox a.person-name { padding-block: 11px; margin-block: -11px; }
+  .list-inbox .person { min-height: 0; }
+}
+
+/* One message */
+.card-message { max-width: 720px; }
+/* A card that holds a message runs to its own edges, with room under the last box. */
+.card:has(> .drawer-body) { padding: 0 0 22px; gap: 0; }
+.btn-back { max-width: 100%; }
 .drawer-scroll { flex: 1; min-height: 0; overflow-y: auto; padding-bottom: 22px; }
-.drawer-toolbar { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; padding: 14px 18px; position: sticky; top: 0; z-index: 2; background-color: var(--sheet); }
+.drawer-toolbar { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; padding: 14px 18px; position: sticky; top: 0; z-index: 2; background: var(--sheet); border-radius: inherit; }
+.drawer-steps { gap: 4px; }
+@media (min-width: 641px) {
+  /* As in the picture: round buttons, the two steps a size smaller. */
+  .drawer-toolbar .btn-icon { min-height: 38px; }
+  .drawer-toolbar .btn-icon.sm { width: 32px; min-height: 32px; }
+}
+.drawer-steps .dim { font-size: 13px; margin-left: 4px; }
 .drawer-body { padding: 26px 28px 10px; }
+.drawer-body > .hr { margin: 18px 0; }
+.message-head { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 8px 14px; }
+.message-head .person { flex: 1 1 240px; align-items: flex-start; }
+.message-head h1.person-name, .message-head h2.person-name { font-size: 18px; font-weight: 550; letter-spacing: -.02em; color: var(--ink); }
+.message-head .person-email { font-size: 13.5px; }
+.message-when { text-align: right; font-size: 13px; }
+.message-when .mono { font-size: 12.5px; }
+.message-fields .field-grid + .message-label { margin-top: 18px; }
+.message-label { margin-bottom: 7px; }
+.message-fields .panel-box { margin-bottom: 18px; }
+.message-fields .code, .message-check .code { white-space: pre-wrap; overflow-wrap: anywhere; }
+.message-check { margin: 12px 22px 0; }
+.panel-box .rule-box, .panel-box .notice { margin-top: 10px; }
+.panel-box .rule-head > .tag { margin-left: auto; }
+.rule-box .code-row { margin-top: 5px; }
+.field-grid { display: grid; grid-template-columns: minmax(0, 130px) minmax(0, 1fr); gap: 10px 18px; }
+.field-key { font-size: 13px; color: var(--quiet); padding-top: 2px; overflow-wrap: anywhere; }
+.field-val { font-size: 15px; white-space: pre-wrap; overflow-wrap: anywhere; }
 .locked { overflow: hidden; }
+@media (max-width: 640px) {
+  .drawer-toolbar { gap: 6px; }
+  /* Under the name, and in line with it. */
+  .message-when { text-align: left; padding-left: 51px; }
+}
+
+/* Search */
+.result-form { display: block; flex: 0 1 auto; max-width: 40%; }
+.empty-wide { display: block; }
+@media (max-width: 640px) {
+  .empty .empty-wide { display: none; }
+  .recent-row { min-height: 44px; }
+}
 
 /* T9 and T11: why a message was held */
 .panel-box, .rule-box { border-radius: 18px; background: var(--wash-2); padding: 14px 16px; }

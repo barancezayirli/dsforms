@@ -25,7 +25,7 @@ Only dates are changed by hand, and in the finished file.
 **For the next one**
 - `upgraded(t)` upgrades 1.3.0 once per package run and gives each test a copy; `eachOld` runs a test for 1.3.0 and 1.1.0; `serve` and `as` open it in process; `asOwned` is the program.
 - A column that a later phase renames, moves or drops fails `TestEveryColumnIsCompared` or `TestEveryRowIsKept`: change the list `everyColumn` in `upgrade_data_test.go` to look for the values where they went. A new column of an old table goes in `columnsSince`, with what an old row has there. A new table needs nothing.
-- `lost` lets an answer say more than 1.3.0's, never less.
+- `lost` lets an answer say more than 1.3.0's, never less. `lostInSearch` allows one change more: a search gives the newest first (T9), not the best match. Any other tool keeps its order.
 - `TestMain` (`shared_test.go`) fails the package when a test changed `testdata/upgrade`. It also has the folder of what is made once: `forAnyFolder` now builds the program once for all tests, not once for each.
 - An install that began before 1.0 has sessions whose end is written the way Go prints a time. They are still read right; a new query on `sessions.expires_at` must not parse it.
 - Exports: F1 writes more as text than 1.3.0 did. The old data has nothing that shows it, so the files are compared byte for byte.

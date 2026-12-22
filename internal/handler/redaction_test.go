@@ -173,7 +173,7 @@ func TestTheListMarksAFlaggedRow(t *testing.T) {
 	seedForRedaction(t, s)
 
 	body := fetch(t, s, r, "/admin/forms/f1")
-	if n := strings.Count(body, "hidden text"); n != 1 {
+	if n := strings.Count(shownText(body), "Contains hidden instructions"); n != 1 {
 		t.Errorf("the flag appears on %d rows, want exactly 1 (two submissions, one flagged)", n)
 	}
 }

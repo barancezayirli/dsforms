@@ -20,7 +20,7 @@ type AdminStore interface {
 	CreateForm(f store.Form) error
 	DeleteForm(id string) error
 	DeleteSubmission(id string) error
-	DeleteSubmissions(formID string, ids []string) error
+	DeleteSubmissions(formID string, ids []string) (int, error)
 	Forms(forms store.FormScope) ([]store.Form, error)
 	GetForm(id string) (store.Form, error)
 	GetSubmission(id string) (store.Submission, error)

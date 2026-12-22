@@ -1,0 +1,211 @@
+package handler
+
+import (
+	"net/mail"
+	"net/url"
+	"sort"
+	"strings"
+	"unicode"
+)
+
+// Who sent a message and what they wrote first, for every page that lists or
+// shows one. A stranger chooses the field names, so each rule reads the fields
+// in sorted order: two that fit must not take turns.
+
+// senderKinds are the fields that name a sender, the best first.
+var senderKinds = []string{"name", "fullname", "email", "from", "subject"}
+
+// messageKinds are the fields that hold the text of a message, the best first.
+var messageKinds = []string{"message", "body", "content"}
+
+var fieldSpacing = strings.NewReplacer(" ", "", "_", "", "-", "")
+
+// isKind says whether a field is of a kind, in any capitals. "Full Name",
+// "full_name" and "fullName" are one; "company name" and "username" are none.
+func isKind(key, kind string) bool {
+	if kind == "fullname" {
+		key = fieldSpacing.Replace(key)
+	}
+	return strings.EqualFold(key, kind)
+}
+
+func blank(s string) bool { return strings.TrimSpace(s) == "" }
+
+// filledIn is the field of the best of these kinds that was filled in. ok says
+// whether there is one: a field can have no name, so "" is no answer to that.
+func filledIn(data map[string]string, kinds ...string) (key string, ok bool) {
+	keys := sortedKeys(data)
+	for _, kind := range kinds {
+		for _, k := range keys {
+			if isKind(k, kind) && !blank(data[k]) {
+				return k, true
+			}
+		}
+	}
+	return "", false
+}
+
+func sortedKeys(data map[string]string) []string {
+	keys := make([]string, 0, len(data))
+	for k := range data {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	return keys
+}
+
+// What a list shows of a stranger's text, in characters.
+const nameShown, previewShown = 100, 200
+
+// cut is the start of a text, for a list: a longer one ends in "…". Blanks at
+// the ends are dropped, and those between count as one.
+func cut(s string, limit int) string {
+	var r []rune
+	apart := false
+	for _, c := range s {
+		if unicode.IsSpace(c) {
+			apart = len(r) > 0
+			continue
+		}
+		if apart {
+			r = append(r, ' ')
+			apart = false
+		}
+		if r = append(r, c); len(r) > limit {
+			return strings.TrimRight(string(r[:wholeSigns(r, limit)]), " ") + "…"
+		}
+	}
+	return string(r)
+}
+
+// steppedBack is how far a cut goes back for a sign made of several characters.
+// One with more parts is cut where the limit is.
+const steppedBack = 32
+
+// addsOn are characters that change the one before them, beside marks: the
+// later parts of a Korean letter, skin tones, and what Unicode lists as such.
+var addsOn = []*unicode.RangeTable{unicode.M, unicode.Other_Grapheme_Extend, unicode.Join_Control, {
+	R16: []unicode.Range16{{Lo: 0x1160, Hi: 0x11FF, Stride: 1}, {Lo: 0xD7B0, Hi: 0xD7FB, Stride: 1}},
+	R32: []unicode.Range32{{Lo: 0x1F3FB, Hi: 0x1F3FF, Stride: 1}},
+}}
+
+// takesNext are characters that join the next one to those before: the joiner
+// of emoji, and the signs that join two letters in the scripts of India.
+const takesNext = "\u200d\u094d\u09cd\u0acd\u0b4d\u0c4d\u0d4d"
+
+// wholeSigns is where to cut r, at limit or a little before it, so that what a
+// reader sees as one character is not split.
+func wholeSigns(r []rune, limit int) int {
+	for at := limit; at > 0 && at >= limit-steppedBack; at-- {
+		if !unicode.In(r[at], addsOn...) && !strings.ContainsRune(takesNext, r[at-1]) && !splitsFlag(r, at) {
+			return at
+		}
+	}
+	return limit
+}
+
+// splitsFlag says whether at is between the two halves of a flag, which are
+// counted from the first half in the row.
+func splitsFlag(r []rune, at int) bool {
+	halves := 0
+	for halves < at && unicode.Is(unicode.Regional_Indicator, r[at-1-halves]) {
+		halves++
+	}
+	return unicode.Is(unicode.Regional_Indicator, r[at]) && halves%2 == 1 && halves <= steppedBack
+}
+
+// senderName is who wrote, whole, for the open message: their name, then their
+// address, and when there is neither, whatever they filled in.
+func senderName(data map[string]string) string {
+	if k, ok := filledIn(data, senderKinds...); ok {
+		return data[k]
+	}
+	for _, k := range sortedKeys(data) {
+		if !blank(data[k]) {
+			return data[k]
+		}
+	}
+	return "Submission"
+}
+
+// senderLabel is the sender's name in a list.
+func senderLabel(data map[string]string) string {
+	return cut(senderName(data), nameShown)
+}
+
+// emailOf is what was filled in as "email", or "".
+func emailOf(data map[string]string) string {
+	if k, ok := filledIn(data, "email"); ok {
+		return data[k]
+	}
+	return ""
+}
+
+// emailBeside is the address shown under the sender's name: none when the
+// address is what names them.
+func emailBeside(data map[string]string) string {
+	if email := emailOf(data); email != senderName(data) {
+		return email
+	}
+	return ""
+}
+
+// emailUnder is emailBeside in a list.
+func emailUnder(data map[string]string) string {
+	return cut(emailBeside(data), nameShown)
+}
+
+// replyTo is the link that writes to the sender, or "" when the field "email"
+// holds no address. The public form accepts what mail.ParseAddress reads, so
+// the address is taken out the same way, and written back with the quotes it
+// needs. All but the "@" before the domain is escaped, so that nothing in it is
+// read as a second recipient, a subject or a body.
+func replyTo(data map[string]string) string {
+	for _, k := range sortedKeys(data) {
+		if !isKind(k, "email") {
+			continue
+		}
+		if a, err := mail.ParseAddress(data[k]); err == nil {
+			address := strings.Trim((&mail.Address{Address: a.Address}).String(), "<>")
+			at := strings.LastIndex(address, "@")
+			return "mailto:" + inLink(address[:at]) + "@" + inLink(address[at+1:])
+		}
+	}
+	return ""
+}
+
+func inLink(s string) string { return strings.ReplaceAll(url.QueryEscape(s), "+", "%20") }
+
+// splitSubmissionFields separates the text of a message from the other fields,
+// which are returned in a stable order. Every page that shows either asks here.
+func splitSubmissionFields(data map[string]string) (fields []Field, text string) {
+	textKey, ok := filledIn(data, messageKinds...)
+	for _, k := range sortedKeys(data) {
+		if ok && k == textKey {
+			text = data[k]
+		} else {
+			fields = append(fields, Field{Key: k, Value: data[k]})
+		}
+	}
+	return fields, text
+}
+
+// previewOf is the start of what someone wrote: their message, or, without one,
+// the other fields they filled in, beside what names them above it. A field
+// without a name is shown as its value alone.
+func previewOf(data map[string]string) string {
+	fields, text := splitSubmissionFields(data)
+	if text != "" {
+		return cut(text, previewShown)
+	}
+	name, named := filledIn(data, senderKinds...)
+	email, mailed := filledIn(data, "email")
+	var parts []string
+	for _, f := range fields {
+		if named && f.Key == name || mailed && f.Key == email || blank(f.Value) {
+			continue
+		}
+		parts = append(parts, f.Key+" "+f.Value)
+	}
+	return cut(strings.Join(parts, " · "), previewShown)
+}

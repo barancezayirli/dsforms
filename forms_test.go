@@ -527,7 +527,7 @@ func inTheLook(t *testing.T, where string, a answer, status int, says string) {
 	t.Helper()
 	back := slices.ContainsFunc(a.elements, func(el element) bool { return el.name == "a" && strings.HasPrefix(el.attr("href"), "/admin") })
 	if a.status != status || !strings.Contains(a.words, says) || !back {
-		t.Errorf("GRD-AC26 %s: %d %.120q (a way back: %v), want %d and the page %q", where, a.status, a.body, back, status, says)
+		t.Errorf("%s: %d %.120q (a way back: %v), want %d and the page %q", where, a.status, a.body, back, status, says)
 	}
 }
 

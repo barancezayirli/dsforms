@@ -21,32 +21,30 @@ import (
 // the task that does it. It only gets shorter: a page is taken off by its task,
 // and one that follows the rules and is still here fails. Nothing is added.
 var notMoved = map[string]string{
-	"form_detail.html":       "T9",
-	"submission_detail.html": "T9",
-	"search.html":            "T9",
-	"quarantine.html":        "T11",
-	"rules.html":             "T11",
-	"waitlists.html":         "T13",
-	"waitlist_new.html":      "T13",
-	"waitlist_edit.html":     "T13",
-	"waitlist_detail.html":   "T13",
-	"broadcast_new.html":     "T13",
-	"broadcast_detail.html":  "T13",
-	"users.html":             "T13",
-	"users_new.html":         "T13",
-	"account.html":           "T13",
-	"tokens.html":            "T13",
-	"token_new.html":         "T13",
-	"access_fields.html":     "T13",
-	"oauth_consent.html":     "T13",
-	"backups.html":           "T13",
+	"quarantine.html":       "T11",
+	"rules.html":            "T11",
+	"waitlists.html":        "T13",
+	"waitlist_new.html":     "T13",
+	"waitlist_edit.html":    "T13",
+	"waitlist_detail.html":  "T13",
+	"broadcast_new.html":    "T13",
+	"broadcast_detail.html": "T13",
+	"users.html":            "T13",
+	"users_new.html":        "T13",
+	"account.html":          "T13",
+	"tokens.html":           "T13",
+	"token_new.html":        "T13",
+	"access_fields.html":    "T13",
+	"oauth_consent.html":    "T13",
+	"backups.html":          "T13",
 }
 
 // templateParts are the parts of design §3a that take only values. Each is one
 // {{define}} in templates/parts.html, and the class it is drawn with has its
-// name. A task that adds one changes this list and says so (T9: message-fields).
+// name. A task that adds one changes this list and says so.
 var templateParts = []string{
 	"page-head", "notice", "empty", "field", "person", "number", "code", "pager", "question", "bare-start", "bare-end",
+	"message-fields",
 }
 
 // classParts are the ones that hold other content, and the layout: one class each.

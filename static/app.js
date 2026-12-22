@@ -194,6 +194,7 @@
      onerror= — it is not a second line of defence, and the server-side escaping
      is the only one. */
   var lastFocus = null;
+  var asked = 0; // the newest asking for a message: an older answer is not shown
 
   function drawerRoot() {
     var root = $('#drawer-root');
@@ -214,33 +215,45 @@
   // closing after five steps would land on the fourth drawer — which popstate
   // would faithfully reopen. The drawer occupies exactly one entry, so Back
   // always returns to the list.
-  function openDrawer(url, history_) {
+  //
+  // behind is the address of the list under the panel; step is the way the
+  // person went from the message before, "older" or "newer".
+  function openDrawer(url, history_, behind, step) {
     var root = drawerRoot();
+    var mine = ++asked;
     root.setAttribute('aria-busy', 'true');
+    // Never aborted: the server may mark the message as read all the same, and
+    // only its answer says when the list can be asked for.
     fetch(url, { headers: { 'X-Fragment': '1' }, credentials: 'same-origin' })
       .then(function (r) {
+        bringUpToDate(behind);
         // A redirect is never a fragment. fetch follows one transparently, and
         // an expired session redirects to /admin/login, which answers 200 with a
         // full page — so r.ok alone would put the login form inside the drawer,
         // where Escape, the backdrop and the close button all select elements
         // that page does not contain. The server also answers 401 here now;
         // this covers any other redirect.
+        if (mine !== asked) return Promise.reject('late');
         if (r.redirected) { window.location.href = r.url; return Promise.reject('redirected'); }
         return r.ok ? r.text() : Promise.reject(r.status);
       })
       .then(function (html) {
+        if (mine !== asked) return;
         root.innerHTML = html;
         root.removeAttribute('aria-busy');
         document.body.classList.add('locked');
-        if (history_ === 'push') history.pushState({ drawer: url }, '', url);
-        else if (history_ === 'replace') history.replaceState({ drawer: url }, '', url);
+        var state = { drawer: url, behind: behind };
+        if (history_ === 'push') history.pushState(state, '', url);
+        else if (history_ === 'replace') history.replaceState(state, '', url);
         var panel = $('.drawer', root);
         if (panel) {
-          var focusable = panel.querySelector('[autofocus], button, a[href], input');
-          (focusable || panel).focus();
+          var next = step && $('[data-step="' + step + '"]', panel);
+          (next || $('button, a[href], input', panel) || panel).focus();
         }
       })
       .catch(function (reason) {
+        // A newer asking took this one's place.
+        if (mine !== asked) return;
         // Clear the busy state before leaving: if the navigation does not take
         // (a cancelled beforeunload, a response that triggers a download), an
         // empty region left marked aria-busy is announced as loading forever.
@@ -252,13 +265,58 @@
   }
 
   function closeDrawer(pop) {
+    asked++;
     var root = $('#drawer-root');
+    if (root) root.removeAttribute('aria-busy');
     if (!root || !root.innerHTML) return;
     root.innerHTML = '';
     document.body.classList.remove('locked');
     if (!pop && history.state && history.state.drawer) history.back();
     if (lastFocus && document.contains(lastFocus)) lastFocus.focus();
     lastFocus = null;
+  }
+
+  /* — what a reload would show ———————————————————————————————————————————
+     Opening a message changes what the list behind it says, also when it is no
+     longer shown once the answer is there. The server is asked for that page
+     again, and each part marked data-live takes what it now holds. What has not
+     changed is left alone, so the focus and the ticks stay. */
+  var listAsked = 0; // the newest asking for the list, as `asked` for a message
+
+  function bringUpToDate(url) {
+    if (!url) return;
+    var mine = ++listAsked;
+    fetch(url, { credentials: 'same-origin' })
+      .then(function (r) { return r.ok && !r.redirected ? r.text() : null; })
+      .then(function (html) {
+        if (!html || mine !== listAsked) return;
+        var fresh = new DOMParser().parseFromString(html, 'text/html');
+        $$('[data-live]').forEach(function (old) {
+          var now = $('[data-live="' + old.getAttribute('data-live') + '"]', fresh);
+          if (now) bring(old, now);
+        });
+      })
+      .catch(function () { /* the page stays as it was loaded */ });
+  }
+
+  function ownWords(el) {
+    return Array.prototype.map.call(el.childNodes, function (n) {
+      return n.nodeType === 3 ? n.textContent.trim() : '';
+    }).join('');
+  }
+
+  function bring(old, now) {
+    if (old.isEqualNode(now)) return;
+    Array.prototype.forEach.call(now.attributes, function (a) {
+      if (old.getAttribute(a.name) !== a.value) old.setAttribute(a.name, a.value);
+    });
+    var a = old.children;
+    var b = now.children;
+    if (!a.length || a.length !== b.length || ownWords(old) !== ownWords(now)) {
+      if (old.innerHTML !== now.innerHTML) old.innerHTML = now.innerHTML;
+      return;
+    }
+    for (var i = 0; i < a.length; i++) bring(a[i], b[i]);
   }
 
   /* Keep focus inside what lies over the page, the open drawer or the phone's
@@ -438,8 +496,9 @@
       // opening from the list pushes a new one.
       var stepping = !!closest(el, '#drawer-root');
       if (!stepping) lastFocus = document.activeElement;
-      openDrawer(el.getAttribute('href') || el.getAttribute('data-drawer'),
-                 stepping ? 'replace' : 'push');
+      openDrawer(el.getAttribute('href'), stepping ? 'replace' : 'push',
+                 stepping ? history.state && history.state.behind : location.href,
+                 el.getAttribute('data-step'));
       return;
     }
 
@@ -465,7 +524,7 @@
     if ((el = closest(e.target, '[data-row-open]'))) {
       if (closest(e.target, 'a, button, input, label')) return;
       var link = $('[data-drawer]', el);
-      if (link) { lastFocus = document.activeElement; openDrawer(link.getAttribute('href'), 'push'); }
+      if (link) { lastFocus = link; openDrawer(link.getAttribute('href'), 'push', location.href); }
     }
   });
 
@@ -515,7 +574,7 @@
   });
 
   window.addEventListener('popstate', function (e) {
-    if (e.state && e.state.drawer) openDrawer(e.state.drawer, 'none');
+    if (e.state && e.state.drawer) openDrawer(e.state.drawer, 'none', e.state.behind);
     else closeDrawer(true);
   });
 
@@ -526,9 +585,14 @@
     tellMenu();
   });
 
-  // "Back" can show a page as it was left, with the menu still open over it.
+  // "Back" can show a page as it was left, with the menu still open over it, and
+  // with ticks and a number of rows that are no longer true.
   window.addEventListener('pageshow', function (e) {
     if (e.persisted) showMenu(false);
+    $$('select[data-autosubmit]').forEach(function (select) {
+      Array.prototype.forEach.call(select.options, function (o) { o.selected = o.defaultSelected; });
+    });
+    $$('[data-bulk]').forEach(refreshBulk);
   });
 
   makeButton($('a[data-menu-toggle]'));
@@ -562,6 +626,11 @@
       chosen(e.dataTransfer.files[0].name);
     });
   });
+
+  // What only the script can do is shown, and what only a page without it
+  // needs is put away.
+  $$('[data-js]').forEach(function (el) { el.hidden = false; });
+  $$('[data-no-js]').forEach(function (el) { el.hidden = true; });
 
   // Initial pass so a server-rendered page with pre-checked rows is consistent.
   $$('[data-bulk]').forEach(refreshBulk);

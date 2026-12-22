@@ -48,7 +48,13 @@ func TemplateFuncs() template.FuncMap {
 		"initial":          Initial,
 		// A listing row asks only whether to show a badge, so it gets the
 		// cheap answer from the same package that gives the detailed one.
-		"hasHidden":   redact.Any,
+		"hasHidden": redact.Any,
+		// Who sent a message, and how to answer them: one rule for every page.
+		"sender":      senderLabel,
+		"senderEmail": emailOf,
+		"emailUnder":  emailUnder,
+		"replyTo":     replyTo,
+		"preview":     previewOf,
 		"minPassword": func() int { return store.MinPasswordLength },
 	}
 }
