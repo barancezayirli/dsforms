@@ -133,7 +133,7 @@ func called(t testing.TB, typed string) string {
 // leftOut are names that hold a web address or an email address.
 func leftOut() (names []string) {
 	names = []string{
-		"Ada\r\nevil.example", "Ada @ Boxworks", "@", "Awww.Ada", "WWW.", "www. Ada", "WwW\u3002Ada",
+		"Ada\r\nevil.example", "Ada @ Boxworks", "@", "Awww.Ada", "WWW.", "www. Ada", "WwW\u3002Ada", "www\u2024Ada", "www\ufe52Ada",
 		"Ada 3.5", "Ada.4", "1.1.1.1", "\u0661.\u0662", "ada-.bob", "ada_.bob", "a.b", "A.b",
 		strings.Repeat("a", 90) + " evil.example", // cut inside of it
 
@@ -149,7 +149,7 @@ func leftOut() (names []string) {
 		"https://evil.example/a", "http://evil", "HTTPS://Evil.Example", "ftp://evil", "x://y",
 		"www.evil.example", "www.evil", "WWW.Evil.Example",
 		"evil.example", "evil.com", "shop.evil.example", "evil-shop.co.uk", "münchen.example", "24.evil.example", "EVIL.com", "Evil.somethingNew",
-		"evil\u3002com", "evil\uff0ecom", "evil\uff61com",
+		"evil\u3002com", "evil\uff0ecom", "evil\uff61com", "evil\u2024com", "evil\ufe52com",
 		"ada@evil.example", "Ada@Evil.Com", "ada@evil",
 	} {
 		for _, around := range [][2]string{{"", ""}, {"Ada ", " now"}, {"(", ")"}, {"Ada, ", "."}, {"Ada:", "/x?y=1"}, {"“", "”!"}, {"אדה ", " שלום"}, {"<a href=\"", "\">x</a>"}} {
@@ -161,7 +161,9 @@ func leftOut() (names []string) {
 
 // kept is how a name reads that is not left out.
 var kept = map[string]string{
-	// A dot with a letter right behind it gets a blank, whatever word that is.
+	// A dot gets a blank, whatever word or sign is behind it (T10-11).
+	"Ph.D., Ada": "Ph. D. , Ada", "Ada (Jr.)": "Ada (Jr. )", "J.-P. Sartre": "J. -P. Sartre", "J._P.": "J. _P.", "Ada .5": "Ada . 5", "Ada B.!": "Ada B. !",
+	"Ada\u2024Bob\ufe52Eve": "Ada\u2024 Bob\ufe52 Eve", "Ada.\u0301x": "Ada. \u0301x", "Ada.\u00b2": "Ada. \u00b2", "Ada.\u24d2\u24de\u24dc": "Ada. \u24d2\u24de\u24dc", "Ada.👩\u200d🚀": "Ada. 👩\u200d🚀",
 	"J.R.R. Tolkien": "J. R. R. Tolkien", "J.R.R.Tolkien": "J. R. R. Tolkien", "Dr.Who": "Dr. Who", "DR.WHO": "DR. WHO", "St.John": "St. John",
 	"J.Smith": "J. Smith", "Ph.D. Ada": "Ph. D. Ada", "Evil.Com": "Evil. Com", "EVIL.COM": "EVIL. COM", "Shop.Evil.Co.Uk/x": "Shop. Evil. Co. Uk/x",
 	"И.Иванов": "И. Иванов", "د.أحمد": "د. أحمد", "田.太郎": "田. 太郎", "田。太郎": "田。 太郎", "Ada\uff0eBob\uff61Eve": "Ada\uff0e Bob\uff61 Eve",
@@ -176,7 +178,7 @@ var kept = map[string]string{
 
 // asTyped are names that don't change by a letter.
 var asTyped = []string{
-	"J. R. R. Tolkien", "St. John", "Dr. Who", "J. Smith", "Sammy Davis Jr.", "Ada B.", "Ada...", "Ada. Bob.", ".", "Ada .5", "1. FC Köln",
+	"J. R. R. Tolkien", "St. John", "Dr. Who", "J. Smith", "Sammy Davis Jr.", "Ada B.", "Ada...", "Ada. Bob.", ".", "1. FC Köln",
 	"Yılmaz Ö.", "Ж. Иванов", "Γ. Παπαδόπουλος", "د. أحمد", "山田 太郎", "महेश कुमार", "김민준", "ד\"ר כהן", "Rene\u0301",
 	"O'Brien-Smith, Ada", "Ada: Bob / Eve", "wwwilma", "www", "<b>Dora</b> & Co", "http", "https:", "// Ada",
 	// The two joiners belong to the word or the picture they stand in.
@@ -196,7 +198,7 @@ func TestANameWithAWebAddressIsLeftOut(t *testing.T) {
 	}
 }
 
-// T10-N5: every other name is there, and only a dot right before a letter changes it.
+// T10-N5: every other name is there, and only a dot with something right behind it changes it.
 func TestANameWithADotIsKept(t *testing.T) {
 	t.Parallel()
 	for typed, want := range kept {
@@ -226,11 +228,10 @@ func without(s string, drop func(rune) bool) string {
 	}, s)
 }
 
-const dots = ".\u3002\uff0e\uff61"
+const dots = ".\u3002\uff0e\uff61\u2024\ufe52"
 
 // T10-N5: whatever is typed as a name, what is sent of it leads nowhere, and is
-// what was typed. An address can't begin a part of its name with "-" or "_", so
-// behind a dot only letters and digits count.
+// what was typed. T10-11: behind a dot is a blank, a dot or the end.
 func FuzzANameLeadsNowhere(f *testing.F) {
 	for _, name := range slices.Concat(leftOut(), asTyped) {
 		f.Add(name)
@@ -241,16 +242,14 @@ func FuzzANameLeadsNowhere(f *testing.F) {
 	f.Fuzz(func(t *testing.T, typed string) {
 		typed = string([]rune(typed)) // a byte that is no text is a "\ufffd"
 		sent := called(t, typed)
-		seen := without(sent, unseen)
+		seen := without(sent, func(r rune) bool { return unseen(r) || unicode.IsControl(r) })
 		if strings.Contains(seen, "://") || strings.Contains(seen, "@") {
 			t.Errorf("T10-N5 the name %q reads %q, with an address in it", typed, sent)
 		}
 		r := []rune(seen)
-		for i := 1; i+1 < len(r); i++ {
-			if strings.ContainsRune(dots, r[i]) &&
-				(unicode.In(r[i-1], unicode.L, unicode.M, unicode.Nd) || r[i-1] == '-' || r[i-1] == '_') &&
-				unicode.In(r[i+1], unicode.L, unicode.Nd) {
-				t.Errorf("T10-N5 the name %q reads %q, with the dot of an address", typed, sent)
+		for i := 0; i+1 < len(r); i++ {
+			if strings.ContainsRune(dots, r[i]) && r[i+1] != ' ' && !strings.ContainsRune(dots, r[i+1]) {
+				t.Errorf("T10-11 the name %q reads %q, with something right behind a dot", typed, sent)
 			}
 		}
 		if sent != strings.Join(strings.Fields(sent), " ") {
@@ -287,7 +286,7 @@ func TestANameIsOneLineOfAHundredCharacters(t *testing.T) {
 		"  Ada \r\n\r\n\t Lovelace\u2028":              "Ada Lovelace",
 		strings.Repeat("Ada ", 40) + "evil.example":    strings.TrimSpace(strings.Repeat("Ada ", 25)) + "…",
 		strings.Repeat("a", 95) + " https://a.example": strings.Repeat("a", 95) + " http…",
-		strings.Repeat("a", 94) + " evil.example":      strings.Repeat("a", 94) + " evil.…",
+		strings.Repeat("a", 94) + " evil.example":      strings.Repeat("a", 94) + " evil. …",
 	} {
 		if got := called(t, typed); got != want {
 			t.Errorf("T10-N1 the name %q reads %q, want %q", typed, got, want)

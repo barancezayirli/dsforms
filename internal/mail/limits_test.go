@@ -103,11 +103,22 @@ func TestAnEmailTheServerDoesNotConfirmMayHaveArrived(t *testing.T) {
 // T10-N2: an email the server says no to has not arrived.
 func TestAnEmailTheServerRefusesHasNotArrived(t *testing.T) {
 	t.Parallel()
-	for _, answer := range []string{"451 try later", "554 not wanted"} {
+	for _, answer := range []string{"451 try later", "554 not wanted", "354 go on", "199 wait"} {
 		box := postbox.Start(t, &postbox.Box{Answer: func(postbox.Mail) string { return answer }})
 		err := ends(t, box, mail.Limits{}, "Hello")
 		if err == nil || !strings.Contains(err.Error(), answer[4:]) || strings.Contains(err.Error(), maybeArrived) {
 			t.Errorf("T10-N2 after %q the send ended with %v", answer, err)
+		}
+	}
+}
+
+// T10-10: every answer from 200 to 299 is a yes.
+func TestAnyYesAfterTheTextMeansSent(t *testing.T) {
+	t.Parallel()
+	for _, answer := range []string{"250 taken", "200 ok", "251 will forward", "252 will try", "299 fine", "250-taken\r\n250 as number 7", "200-ok\r\n200 as number 7"} {
+		box := postbox.Start(t, &postbox.Box{Answer: func(postbox.Mail) string { return answer }})
+		if err := ends(t, box, mail.Limits{}, "Hello"); err != nil {
+			t.Errorf("T10-10 after %q the send ended with %v, want it sent", answer, err)
 		}
 	}
 }

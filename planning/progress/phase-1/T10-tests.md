@@ -83,3 +83,22 @@ For the builder:
 - N6: a subject of blanks alone is empty. The title is the subject.
 - N8: HELO alone and EHLO without AUTH are one case again, "the mail server takes no login". A refused login has the server's own answer after "the mail server refused the login"; the words for an open line are in the test.
 - docs/waitlists.md says how a name is changed.
+
+## T10-8 to T10-12
+
+No stubs. Green on a rough build, both fuzz tests for 40 seconds too; each of 20 breaks there turned one red.
+
+| Finding | Test | Now |
+|---|---|---|
+| T10-8, T10-9 | internal/mail/sender_spelling_test.go: 302 values of SMTP_FROM, with a login that is an address, a word and none, beside what 1.3.0 did (its own mail.go was run for them); `FuzzTheSenderIsTheAddressInTheSetting`; quotes around the whole | red |
+| T10-9 | internal/handler/digest_test.go: DIGEST_TO | red |
+| T10-10 | internal/mail/limits_test.go: every 2xx; a 1xx or 3xx is still a no | red |
+| T10-11 | internal/letter/fill_test.go: tables and `FuzzANameLeadsNowhere` | red |
+| T10-12 | with the check in `WaitlistSubmitHandler.Handle` taken out, these fail: the table and the fuzz test in waitlist_address_test.go, and `TestAnEmailGoesToTheAddressOnThePage` | shown |
+
+For the builder:
+
+- One "<" in the whole text: the address behind it, whatever stands before or after. Only with several "<" is it a list, and there the parts end at "," and ";". That one rule replaces the search by words. "hello@acme.example two@acme.example" is still the first.
+- A `"` without its pair is a character like any other.
+- The quotes around the whole come off first: `'a@b.example'` reads as an address with them, too. DIGEST_TO loses them in `Digest`, a login and a form's address keep theirs.
+- What the cut leaves gets its blank too: "evil. …".
