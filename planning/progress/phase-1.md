@@ -80,3 +80,4 @@
 - 2026-12-22 00:26 T9 screen check: 6 spacing and size differences, no failure; waiting for the code review
 - 2026-12-22 00:27 T8 data and tests at 127b38a, all green, no app code needed; gates 6/6; review and evidence check started
 - 2026-12-22 00:28 T10 claimed by phase-1/t10-emails; tests started
+- 2026-12-22 00:34 T9 review: 4 important, 4 suggestions, none critical; all decided; tests for them started. T8 evidence ok for AC3 to AC6 and AC14

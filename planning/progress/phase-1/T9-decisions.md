@@ -8,3 +8,8 @@
 - "Reply" uses the field called "email", in any capitals, when it holds a valid address.
 - In addresses, `page` is always a page of a list, and `from` is the page of the list a message was opened from.
 - On a phone a row has no delete button of its own, as in the design: delete by ticking, or from the open message.
+- The message is the field "message", else "body", else "content", in any capitals. The others are ordinary fields.
+- A list shows at most 100 characters of a sender's name and 200 of a message; the open message shows everything.
+- A preview leaves out only what is already shown as the sender's name and email.
+- A search counts its first 50 different words.
+- Gone on purpose, since the design has none: the "read" tag, bold words in the search line, icons on "Get the snippet" and "Check quarantine".
