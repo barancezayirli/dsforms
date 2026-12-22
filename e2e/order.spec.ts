@@ -41,9 +41,16 @@ const parts = [
   ['open 1', 'open 0'], ['open 1', 'open 1'], ['open 1', 'answer 0'],
 ];
 
-for (const part of parts) test(`GRD-AC20, GRD-AC21: after any four steps and answers in any order, the list and the panel say what a reload says: ${part.join(', ')}, and on`, async ({ page }) => {
+// Undrawn, a page gives nothing the focus, and Escape is pressed on the page as a whole. So all orders of fewer steps
+// are tried drawn too, where it is pressed in the panel, as a person does.
+const tries = [
+  ...parts.map((part) => ({ part, most: 4, drawn: false, title: `any four steps and answers in any order, the list and the panel say what a reload says: ${part.join(', ')}, and on` })),
+  { part: [] as string[], most: 3, drawn: true, title: 'any three steps and answers in any order, with the focus where it is for a person, the list and the panel say what a reload says' },
+];
+
+for (const { part, most, drawn, title } of tries) test(`GRD-AC20, GRD-AC21: after ${title}`, async ({ page }) => {
   const { lists, messages } = await answersOf(page);
-  const result = await page.evaluate(async ({ lists, messages, part }) => {
+  const result = await page.evaluate(async ({ lists, messages, part, most, drawn }) => {
     type Asked = { what: string; of: number; last: () => boolean; answer: () => void };
     const live = (doc: ParentNode) => [...doc.querySelectorAll<HTMLElement>('[data-live]')];
     const parse = (html: string) => new DOMParser().parseFromString(html, 'text/html');
@@ -66,7 +73,6 @@ for (const part of parts) test(`GRD-AC20, GRD-AC21: after any four steps and ans
       return `<!doctype html><body>${parts.filter((el) => !row(el)).map((el) => el.outerHTML).join('')}<table><tbody>${parts.filter(row).map((el) => el.outerHTML).join('')}</tbody></table>`;
     });
 
-    const most = 4;
     const made = { list: 0, message: 0 }; // how many of each were asked for
     let read = 0; // what the server has marked as read
     let asked: Asked[] = [];
@@ -115,11 +121,17 @@ for (const part of parts) test(`GRD-AC20, GRD-AC21: after any four steps and ans
       const to = () => drawer()?.querySelector<HTMLElement>(`[data-step="${way}"]`);
       step[way] = { can: () => !!to(), go: () => { wanted = idOf(to()!.getAttribute('href')!); to()!.click(); } };
     }
-    step['Escape'] = { can: () => !!drawer(), go: () => { wanted = -1; (document.activeElement ?? document.body).dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })); } };
+    step['Escape'] = { can: () => !!drawer(), go: () => {
+      wanted = -1;
+      const at = document.activeElement ?? document.body;
+      if (drawer()!.contains(at)) inPanel++;
+      at.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+    } };
     step['Back'] = { can: () => entry > 0, go: () => { wanted = -1; (window.history as History).back(); } };
 
     const wrong: string[] = [];
     let orders = 0;
+    let inPanel = 0; // how often Escape was pressed with the focus in the panel
     const offered: string[][] = []; // the choices there were where this part has only its own
     const seen = new Set<string>();
     const took = new Set<string>();
@@ -136,8 +148,8 @@ for (const part of parts) test(`GRD-AC20, GRD-AC21: after any four steps and ans
      * whether another of its kind was made after it, and of the script's own memory what the person asked for last.
      */
     const now = (steps: number) => JSON.stringify([steps, read, shown(), wanted, entries.map((e) => (e as { drawer?: string } | null)?.drawer ?? ''), entry, live(document).map((el) => el.textContent), asked.map((a) => [a.what, a.of, a.last()])]);
-    // Nothing here depends on how the page looks, and drawing it takes a slow computer most of the time.
-    document.documentElement.style.display = 'none';
+    // But for the focus nothing here depends on how the page looks, and drawing it takes a slow computer most of the time.
+    if (!drawn) document.documentElement.style.display = 'none';
     const from = performance.now();
     // Each round takes one way to its end: the choices of the round before, but for the last that had another one.
     let choices: { of: string[]; taken: number }[] = [];
@@ -179,12 +191,13 @@ for (const part of parts) test(`GRD-AC20, GRD-AC21: after any four steps and ans
       orders++;
       while (choices.length && ++choices.at(-1)!.taken === choices.at(-1)!.of.length) choices.pop();
     } while (choices.length);
-    return { orders, offered, wrong, took: [...took].sort(), ms: Math.round(performance.now() - from) };
-  }, { lists, messages, part });
-  test.info().annotations.push({ type: 'orders', description: `${result.orders} in ${result.ms} ms` });
+    return { orders, inPanel, states: seen.size, offered, wrong, took: [...took].sort(), ms: Math.round(performance.now() - from) };
+  }, { lists, messages, part, most, drawn });
+  test.info().annotations.push({ type: 'orders', description: `${result.orders} in ${result.ms} ms, ${result.states} states, Escape in the panel ${result.inPanel} times` });
   const begun = part.map((_, at) => [...new Set(parts.filter((one) => one.slice(0, at).join() === part.slice(0, at).join()).map((one) => one[at]))]);
   expect(result.offered, 'the choices that the parts begin with').toEqual(begun);
-  expect(result.orders, 'orders tried').toBeGreaterThan(500);
+  expect(result.orders, 'orders tried').toBeGreaterThan(drawn ? 100 : 500);
+  if (drawn) expect(result.inPanel, 'Escape was pressed in the panel').toBeGreaterThan(0);
   expect(result.took, 'each kind of step was taken').toEqual(['Back', 'Escape', 'newer', 'older', 'open 0', 'open 1']);
   expect(result.wrong).toEqual([]);
 });

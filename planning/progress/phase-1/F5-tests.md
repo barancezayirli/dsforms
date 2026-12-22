@@ -5,6 +5,7 @@ Commits: e71d76a (lighter tests), a1b3ad5 (measuring, taken out in 3139807), 313
 ## 1. e2e/order.spec.ts
 - Reason: on GitHub the browser draws without a graphics card, and each of 60,596 steps laid the page out and drew it. Splitting alone did not help: in run 51120868272 all six parts hit 30 s.
 - Now: the page is `display: none` while the orders are tried, and the test is six, by the first two choices. Each part fails when the page offers a choice there that no part begins with.
+- Undrawn, a page has no focus, so Escape is pressed on the page as a whole. A seventh test tries all orders of three steps drawn (680, in 0.7 s here), with Escape in the panel 74 times. A start.js that ignores Escape there passes the six and fails this one.
 - Nothing lost: 3,491 states before; 3,491 in the six parts together, the same ones (ids, names and times made equal), and the same undrawn. 7,298 orders before, 13,671 now, since the parts overlap.
 
 ## 2. The root package
@@ -15,7 +16,7 @@ Commits: e71d76a (lighter tests), a1b3ad5 (measuring, taken out in 3139807), 313
 
 ## 3. The two that failed once: both faults of the test
 - The rule test: the page lists the newest rule first. When a second passed between two inserts, 45.155.204.0/99 stood before 45.155.204 and was taken for it. Reproduced word for word by making the rules in the other order; both orders are tested now.
-- The mail test: its email was 39 MB, and making it under -race counts in the 20 s. On GitHub it took 3 to 9 s beside the root tests alone; in the failed run four packages ran. Inferred, not caught in the act. Not the buffers: GitHub's hold 32 + 4 MB at most. The email is 13 MB now, and a postbox with a Step takes little unread (own test).
+- The mail test: its email was 39 MB, and making it under -race counts in the 20 s. On GitHub it took 3 to 9 s beside the root tests alone; in the failed run four packages ran. Inferred, not caught in the act: a buffer on the way that swallows the whole email would have looked the same, and that too is a fault of the test, not of the program. Not the buffers: GitHub's hold 32 + 4 MB at most. The email is 13 MB now, and a postbox with a Step takes little unread (own test).
 
 ## 4. The browser tests over 15 s (run 51133776900: 8 in names.spec.ts, 11 in command.spec.ts)
 - e2e/names.spec.ts: 8 tests are 24. Ten pages to a test, the token steps in one of their own; one sign-in instead of one for each page; `test.slow()` is gone. Counted before and after, the same ones: 192 looks at a page, 168 questions, at 4 widths and 2 ways of naming.
