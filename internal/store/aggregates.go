@@ -20,7 +20,12 @@ const dayKey = "2006-01-02"
 
 // firstDay is when a period of so many days begins, which the chart and every
 // number over the same days share: midnight UTC, with today as the last day.
-func firstDay(days int, now time.Time) time.Time { return time.Time{} } // todo: T7
+func firstDay(days int, now time.Time) time.Time {
+	if days < 1 {
+		days = 1
+	}
+	return now.UTC().Truncate(24*time.Hour).AddDate(0, 0, -(days - 1))
+}
 
 // SubmissionsPerDay returns one bucket per day for the last n days, oldest
 // first, including days with no submissions.
@@ -32,7 +37,7 @@ func (s *Store) SubmissionsPerDay(days int, forms FormScope) ([]DayCounts, error
 	if days < 1 {
 		days = 1
 	}
-	start := time.Now().UTC().Truncate(24*time.Hour).AddDate(0, 0, -(days - 1))
+	start := firstDay(days, time.Now())
 
 	scopeClause, scopeArgs := forms.clause("form_id")
 	args := append([]any{sqliteTimestamp(start)}, scopeArgs...)
@@ -80,7 +85,7 @@ func (s *Store) SubmissionsPerFormPerDay(days int) (map[string][]int, error) {
 	if days < 1 {
 		days = 1
 	}
-	start := time.Now().UTC().Truncate(24*time.Hour).AddDate(0, 0, -(days - 1))
+	start := firstDay(days, time.Now())
 
 	rows, err := s.conn().Query(`
 		SELECT form_id, date(created_at) AS day, COUNT(*)
@@ -213,7 +218,7 @@ type SignalTally struct {
 // weights in internal/spam can be retuned and the threshold is configurable, so
 // re-scoring old submissions would report reasons that were never applied.
 func (s *Store) TopSpamSignals(days int, forms FormScope) ([]SignalTally, error) {
-	start := time.Now().UTC().AddDate(0, 0, -days)
+	start := firstDay(days, time.Now())
 	// Through the join: spam_signals has no form_id of its own, so the scope
 	// has to reach it by way of the submission it belongs to.
 	scopeClause, scopeArgs := forms.clause("s.form_id")
@@ -247,7 +252,7 @@ func (s *Store) TopSpamSignals(days int, forms FormScope) ([]SignalTally, error)
 // HeldSince counts submissions held in the last n days, for the "15.7% of
 // traffic" style stats.
 func (s *Store) HeldSince(days int, forms FormScope) (held, total int, err error) {
-	start := time.Now().UTC().AddDate(0, 0, -days)
+	start := firstDay(days, time.Now())
 	scopeClause, scopeArgs := forms.clause("form_id")
 	args := append([]any{sqliteTimestamp(start)}, scopeArgs...)
 	row := s.conn().QueryRow(`

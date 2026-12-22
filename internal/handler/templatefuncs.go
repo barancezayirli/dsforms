@@ -36,7 +36,6 @@ func TemplateFuncs() template.FuncMap {
 		"add":              func(a, b int) int { return a + b },
 		"sub":              func(a, b int) int { return a - b },
 		"pct":              Percent,
-		"SparkViewBox":     SparkViewBox,
 		"FormSparkViewBox": FormSparkViewBox,
 		"ChartViewBox":     ChartViewBox,
 		"BarWidth":         BarWidth,

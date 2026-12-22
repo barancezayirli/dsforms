@@ -2,11 +2,14 @@ package webhook
 
 import (
 	"bytes"
+	"crypto/tls"
 	"encoding/json"
+	"errors"
 	"fmt"
-	"io"
+	"net"
 	"net/http"
 	"sort"
+	"syscall"
 	"time"
 
 	"github.com/barancezayirli/formward/internal/store"
@@ -20,8 +23,46 @@ type Sender struct {
 // NewSender creates a Sender with a 5-second timeout.
 func NewSender() *Sender {
 	return &Sender{
-		Client: &http.Client{Timeout: 5 * time.Second},
+		Client: &http.Client{Timeout: 5 * time.Second, CheckRedirect: keepTheMessage},
 	}
+}
+
+var errCircles = errors.New("it was passed on to another address too many times")
+
+// keepTheMessage follows only the redirects that send the message again (307 and
+// 308). The others would only open the new address, so the message has not
+// arrived: their answer is handed back as it is.
+func keepTheMessage(req *http.Request, via []*http.Request) error {
+	switch req.Response.StatusCode {
+	case http.StatusTemporaryRedirect, http.StatusPermanentRedirect:
+		if len(via) >= 10 {
+			return errCircles
+		}
+		return nil
+	}
+	return http.ErrUseLastResponse
+}
+
+// reason says why a request failed in words of our own. A chat address works
+// like a password, and the errors of net/http repeat it, its server and where it
+// leads to, so none of their words are passed on.
+func reason(err error) string {
+	var dns *net.DNSError
+	var cert *tls.CertificateVerificationError
+	var timed interface{ Timeout() bool }
+	switch {
+	case errors.Is(err, errCircles):
+		return errCircles.Error()
+	case errors.As(err, &timed) && timed.Timeout():
+		return "it did not answer in time"
+	case errors.Is(err, syscall.ECONNREFUSED):
+		return "connection refused"
+	case errors.As(err, &dns):
+		return "the server's name was not found"
+	case errors.As(err, &cert):
+		return "its certificate is not trusted"
+	}
+	return "the address could not be reached"
 }
 
 // Send dispatches a webhook for the given form and submission.
@@ -49,13 +90,17 @@ func (s *Sender) Send(form store.Form, sub store.Submission) error {
 
 	resp, err := s.Client.Post(form.WebhookURL, "application/json", bytes.NewReader(payload))
 	if err != nil {
-		return fmt.Errorf("send webhook: %w", err)
+		return fmt.Errorf("send webhook: %s", reason(err))
 	}
 	defer resp.Body.Close()
 
-	if resp.StatusCode >= 300 {
-		body, _ := io.ReadAll(io.LimitReader(resp.Body, 512))
-		return fmt.Errorf("send webhook: status %d: %s", resp.StatusCode, string(body))
+	switch {
+	case resp.StatusCode == http.StatusMovedPermanently, resp.StatusCode == http.StatusFound, resp.StatusCode == http.StatusSeeOther:
+		return errors.New("send webhook: the address has moved; put the new one here")
+	case resp.StatusCode >= 300:
+		// Not what it answered: an answer may repeat the address, written in
+		// any way.
+		return fmt.Errorf("send webhook: status %d", resp.StatusCode)
 	}
 	return nil
 }

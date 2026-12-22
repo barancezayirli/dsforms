@@ -133,21 +133,21 @@ type Grid struct {
 	Top   float64
 }
 
-// GridLines returns the four labelled gridlines behind a chart, top (max) to
-// bottom (zero).
+// GridLines returns up to four labelled gridlines behind a chart, top (max) to
+// bottom (zero), each standing at its own number.
 //
 // They are rendered as absolutely-positioned HTML rather than SVG lines,
 // because the chart's SVG uses preserveAspectRatio="none" and would stretch any
 // stroke drawn inside it.
 func GridLines(maxValue int) []Grid {
-	const steps = 4
-	lines := make([]Grid, 0, steps)
-	for i := 0; i < steps; i++ {
-		frac := float64(i) / float64(steps-1)
-		lines = append(lines, Grid{
-			Value: int(float64(maxValue) * (1 - frac)),
-			Top:   frac * 100,
-		})
+	if maxValue <= 0 {
+		return []Grid{{Value: 0, Top: 100}}
+	}
+	steps := min(maxValue, 3)
+	lines := make([]Grid, 0, steps+1)
+	for i := steps; i >= 0; i-- {
+		value := maxValue * i / steps
+		lines = append(lines, Grid{Value: value, Top: 100 * (1 - float64(value)/float64(maxValue))})
 	}
 	return lines
 }
@@ -161,17 +161,16 @@ func Percent(part, total int) int {
 	return int(float64(part) / float64(total) * 100)
 }
 
-// Sparkline geometry shared by the forms grid and the overview KPIs. The
+// Sparkline geometry of the forms grid. The
 // viewBox is fixed and the SVG stretches, so these are proportions rather than
 // pixel sizes.
 const (
 	sparkDays       = 30
 	sparkWidth      = 220
-	sparkHeight     = 40
 	formSparkHeight = 34
 )
 
-// SparkViewBox and friends expose the geometry to templates so the viewBox in
+// FormSparkViewBox and friends expose the geometry to templates so the viewBox in
 // the markup cannot drift from the coordinates the paths were generated in.
 //
 // Derived from the same constants the generators use, which is what makes that
@@ -179,7 +178,6 @@ const (
 // a sparkWidth of 220 — so changing a constant moved every path and left the
 // viewBox behind, silently cropping or shrinking the drawing. The function whose
 // stated purpose is preventing that drift was the one place it could happen.
-func SparkViewBox() string     { return viewBox(sparkWidth, sparkHeight) }
 func FormSparkViewBox() string { return viewBox(sparkWidth, formSparkHeight) }
 
 // ChartViewBox is the coordinate space StackedBars emits into.

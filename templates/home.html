@@ -2,59 +2,46 @@
 
 {{define "header-actions"}}
 <a class="btn btn-primary" href="/admin/forms/new">
-  <svg class="i" style="font-size:15px"><use href="#ph-plus"/></svg>New form
+  <svg class="i"><use href="#ph-plus"/></svg>New form
 </a>
 {{end}}
 
 {{define "content"}}
-<div class="page-head">
-  <div style="min-width:0">
-    <h3 style="font-size:25px">{{.Greeting}}</h3>
-    <div class="muted" style="font-size:13px;margin-top:4px">{{.Summary}}</div>
-  </div>
-  <div class="actions">
-    <form method="GET" class="field-choice" role="group" aria-label="Date range">
-      {{$r := .Range}}
-      <label class="field-choice-opt"><input type="radio" name="range" value="7"  data-autosubmit {{if eq $r 7}}checked{{end}}><span>7d</span></label>
-      <label class="field-choice-opt"><input type="radio" name="range" value="30" data-autosubmit {{if eq $r 30}}checked{{end}}><span>30d</span></label>
-      <label class="field-choice-opt"><input type="radio" name="range" value="90" data-autosubmit {{if eq $r 90}}checked{{end}}><span>90d</span></label>
-    </form>
-  </div>
+<div class="split overview-head">
+  {{template "page-head" (dict "Title" .Greeting "Text" .Summary)}}
+  <nav class="field-choice field-choice-bar" aria-label="Date range">
+    {{range .Periods}}<a class="field-choice-opt" href="/admin?range={{.Days}}" {{if .Picked}}aria-current="true"{{end}}>{{.Days}}d</a>{{end}}
+  </nav>
 </div>
+
+{{if .FirstDay}}
+<div class="card">
+  <ol class="steps">
+    <li class="step"><a class="link" href="/admin/forms/new">Create a form</a></li>
+    <li class="step">Put it on your site</li>
+    <li class="step">Send a test</li>
+  </ol>
+</div>
+{{end}}
 
 <div class="number-strip">
-  {{range .KPIs}}
-  <div class="card kpi">
-    <div class="kpi-head">
-      <svg class="i"><use href="#ph-{{.Icon}}"/></svg>
-      <span class="kpi-label">{{.Label}}</span>
-    </div>
-    <div class="kpi-row">
-      <span class="kpi-value">{{.Value}}</span>
-      {{if .Delta}}<span class="kpi-delta">{{.Delta}}</span>{{end}}
-    </div>
-    <div class="kpi-sub">{{.Sub}}</div>
-    {{if .Spark.Line}}
-    <svg class="spark" viewBox="{{SparkViewBox}}" preserveAspectRatio="none" aria-hidden="true">
-      <path d="{{.Spark.Fill}}" fill="var(--a-800)"/>
-      <path d="{{.Spark.Line}}" fill="none" stroke="var(--a-500)" stroke-width="1.5"/>
-    </svg>
-    {{end}}
-  </div>
-  {{end}}
+  {{range .KPIs}}{{template "number" .}}{{end}}
 </div>
 
-<div class="row">
-  <div class="col-main" style="flex:2 1 440px">
-    <div class="card" style="height:100%">
+<div class="row row-chart">
+  <div class="col-main">
+    <div class="card">
       <div class="card-head">
         <span class="card-title">Submissions over time</span>
+        {{if .Bars}}
         <div class="legend">
-          <span><span class="swatch" style="background:var(--a-500)"></span>Accepted</span>
-          <span><span class="swatch" style="background:var(--a-800)"></span>Quarantined</span>
+          <span><span class="swatch"></span>Accepted</span>
+          <span><span class="swatch swatch-held"></span>Quarantined</span>
         </div>
+        {{end}}
       </div>
 
+      {{if .Bars}}
       <!-- Gridlines are absolutely-positioned HTML, not SVG. The chart below
            uses preserveAspectRatio="none" so it can stretch to the card, which
            would smear any stroke drawn inside it. The 34px gutter holds the
@@ -71,8 +58,8 @@
           {{$w := .BarWidth}}
           {{range .Bars}}
           <g>
-            <rect x="{{.X}}" y="{{.HeldY}}" width="{{$w}}" height="{{.HeldH}}" rx="2" fill="var(--a-800)"/>
-            <rect x="{{.X}}" y="{{.Y}}" width="{{$w}}" height="{{.H}}" rx="2" fill="var(--a-500)"/>
+            <rect x="{{.X}}" y="{{.HeldY}}" width="{{$w}}" height="{{.HeldH}}" rx="2" fill="var(--chart-held)"/>
+            <rect x="{{.X}}" y="{{.Y}}" width="{{$w}}" height="{{.H}}" rx="2" fill="var(--chart-good)"/>
           </g>
           {{end}}
         </svg>
@@ -80,65 +67,68 @@
       <div class="chart-ticks">
         {{range .TickLabels}}<span>{{.}}</span>{{end}}
       </div>
+      {{else}}
+      <p class="muted">—</p>
+      {{end}}
     </div>
   </div>
 
-  <div class="col-side" style="flex:1 1 280px;display:flex;flex-direction:column;gap:12px">
+  <div class="col-side stack">
     <div class="card">
       <span class="card-title">Top spam signals</span>
       <p class="card-meta">Weighted hits from the stored breakdowns, last {{.Range}} days</p>
       {{if .Signals}}
-      <div style="display:flex;flex-direction:column;gap:10px;margin-top:6px">
+      <div class="signals">
         {{range .Signals}}
         <div>
-          <div style="display:flex;align-items:center;gap:7px;font-size:12px">
-            <svg class="i i-accent" style="font-size:13px"><use href="#ph-{{.Icon}}"/></svg>
-            <span style="flex:1;min-width:0" class="truncate">{{.Label}}</span>
-            <span class="dim nowrap">{{.Hits}} · w{{.Weight}}</span>
+          <div class="signal-head">
+            <svg class="i i-accent"><use href="#ph-{{.Icon}}"/></svg>
+            <span class="signal-name truncate">{{.Label}}</span>
+            <span class="muted nowrap">{{.Hits}} · w{{.Weight}}</span>
           </div>
-          <div class="meter" style="margin-top:5px">
-            <i class="{{if .Hot}}hot{{end}}" style="width:{{.Percent}}%"></i>
-          </div>
+          <div class="meter"><i style="width:{{.Percent}}%"></i></div>
         </div>
         {{end}}
       </div>
+      {{else if .SignalsRead}}
+      <p class="muted">Nothing has been held in this period.</p>
       {{else}}
-      <p class="dim" style="font-size:12px">Nothing has been held in this period.</p>
+      <p class="muted">—</p>
       {{end}}
     </div>
 
     <div class="card">
       <div class="card-head">
         <span class="card-title">Rate limit</span>
-        <span class="tag tag-sm">{{.RateLabel}}</span>
+        <span class="tag">{{.RateLabel}}</span>
       </div>
       <!-- The limiter is in-process and resets on restart. Saying so is the
            difference between a useful panel and one that implies a history it
            does not keep. -->
       <p class="card-meta">Per-IP activity since the last restart</p>
       {{if .Activity}}
-      <div style="display:flex;flex-direction:column;gap:0;margin-top:4px">
+      <div>
         {{range .Activity}}
-        <div class="rule-b" style="display:flex;align-items:center;gap:8px;padding:7px 0;font-size:12px">
-          <span class="mono truncate" style="flex:1;min-width:0">{{.IP}}</span>
-          <span class="dim nowrap">{{.Requests}}</span>
-          <span class="tag tag-sm {{if eq .State "throttled"}}{{else}}{{end}}">{{.State}}</span>
+        <div class="rate-row rule-b">
+          <span class="rate-ip mono truncate">{{.IP}}</span>
+          <span class="muted nowrap">{{.Requests}}</span>
+          <span class="tag tag-sm">{{.State}}</span>
         </div>
         {{end}}
       </div>
       {{else}}
-      <p class="dim" style="font-size:12px">No form submissions since the last restart.</p>
+      <p class="muted">No form submissions since the last restart.</p>
       {{end}}
     </div>
   </div>
 </div>
 
-<div class="row">
-  <div class="col-main" style="flex:1.4 1 420px">
+<div class="row row-lists">
+  <div class="col-main">
     <div class="card">
       <span class="card-title">By form</span>
       {{if .Forms}}
-      <div class="list-wrap" style="margin-top:4px">
+      <div class="list-wrap">
         <table class="list">
           <thead>
             <tr><th>Form</th><th>Received</th><th>Held</th><th>Unread</th><th>Read rate</th></tr>
@@ -148,15 +138,12 @@
             <tr>
               <td><a href="/admin/forms/{{.FormID}}">{{.Name}}</a></td>
               <td class="muted" data-label="Received">{{.Received}}</td>
-              <td data-label="Held">
-                {{if .Held}}<span class="tag tag-sm {{if .HeldHot}}{{else}}{{end}}">{{.Held}}</span>
-                {{else}}<span class="dim">—</span>{{end}}
-              </td>
+              <td data-label="Held">{{if .Held}}<span class="tag tag-sm">{{.Held}}</span>{{else}}<span class="dim">{{.Held}}</span>{{end}}</td>
               <td data-label="Unread" class="{{if .Unread}}number-accent{{else}}dim{{end}}">{{.Unread}}</td>
               <td data-label="Read rate">
-                <div style="display:flex;align-items:center;gap:8px">
+                <div class="cluster">
                   <div class="meter meter-inline"><i style="width:{{.ReadRate}}%"></i></div>
-                  <span class="dim" style="font-size:11px">{{.ReadRate}}%</span>
+                  <span class="muted">{{.ReadRate}}%</span>
                 </div>
               </td>
             </tr>
@@ -164,32 +151,35 @@
           </tbody>
         </table>
       </div>
+      {{else if .FormsRead}}
+      <p class="muted">No forms yet.</p>
       {{else}}
-      <p class="dim" style="font-size:12px">No forms yet.</p>
+      <p class="muted">—</p>
       {{end}}
     </div>
   </div>
 
-  <div class="col-side" style="flex:1 1 300px">
+  <div class="col-side">
     <div class="card">
       <span class="card-title">Recent</span>
       {{if .Recent}}
-      <div style="display:flex;flex-direction:column;margin-top:4px">
+      <div>
         {{range .Recent}}
-        <a class="rule-b" style="display:block;padding:9px 0"
-           href="/admin/forms/{{.FormID}}/submissions/{{.ID}}" data-drawer>
-          <div style="display:flex;align-items:center;gap:9px">
+        <a class="recent-row rule-b" href="/admin/forms/{{.FormID}}/submissions/{{.ID}}" data-drawer>
+          <span class="recent-top">
             <span class="person-face {{if not .Read}}person-unread{{end}}" aria-hidden="true">{{.Initial}}</span>
-            <span class="truncate" style="flex:1;min-width:0;font-size:13px;{{if not .Read}}font-weight:500{{end}}">{{.Name}}</span>
-            <span class="dim nowrap" style="font-size:11px">{{.Age}}</span>
-          </div>
-          {{if .Preview}}<div class="muted truncate" style="font-size:12px;margin-top:3px">{{.Preview}}</div>{{end}}
-          <div class="dim" style="font-size:11px;margin-top:2px">{{.FormName}}</div>
+            <span class="person-name truncate {{if not .Read}}recent-unread{{end}}">{{.Name}}</span>
+            <span class="dim nowrap">{{.Age}}</span>
+          </span>
+          {{if .Preview}}<span class="muted truncate recent-line">{{.Preview}}</span>{{end}}
+          <span class="dim recent-line">{{.FormName}}</span>
         </a>
         {{end}}
       </div>
+      {{else if .RecentRead}}
+      <p class="muted">Nothing has arrived yet.</p>
       {{else}}
-      <p class="dim" style="font-size:12px">Nothing has arrived yet.</p>
+      <p class="muted">—</p>
       {{end}}
     </div>
   </div>

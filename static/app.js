@@ -110,7 +110,7 @@
       text = target.innerText || target.textContent || '';
     }
     var done = function () {
-      var label = $('.copy-label', btn) || btn;
+      var label = $('[data-copy-label], .copy-label', btn) || btn;
       var original = label.textContent;
       label.textContent = 'Copied';
       btn.setAttribute('aria-label', 'Copied');
@@ -144,7 +144,7 @@
       sel.removeAllRanges();
       sel.addRange(range);
     }
-    var label = $('.copy-label', btn) || btn;
+    var label = $('[data-copy-label], .copy-label', btn) || btn;
     var original = label.textContent;
     label.textContent = 'Press ' + (navigator.platform.indexOf('Mac') === 0 ? '⌘C' : 'Ctrl+C');
     setTimeout(function () { label.textContent = original; }, 2500);
@@ -375,6 +375,24 @@
         answered = null;
       }
     });
+  });
+
+  /* — trying a chat address —————————————————————————————————————————————
+     Without the script the form is sent and the answer is a page; with it the
+     result is said beside the button. The server words the reason. */
+  document.addEventListener('submit', function (e) {
+    var form = e.target;
+    if (!form.matches || !form.matches('[data-test-webhook]')) return;
+    e.preventDefault();
+    var button = $('button', form);
+    var out = $('[data-test-result]');
+    button.disabled = true;
+    out.textContent = 'Sending…';
+    fetch(form.getAttribute('action'), { method: 'POST', credentials: 'same-origin' })
+      .then(function (r) { return r.json(); })
+      .then(function (d) { out.textContent = d.success ? 'Delivered.' : 'Failed: ' + (d.error || 'unknown error'); })
+      .catch(function (err) { out.textContent = 'Failed: ' + err.message; })
+      .finally(function () { button.disabled = false; });
   });
 
   /* — wiring ————————————————————————————————————————————————————————————— */
