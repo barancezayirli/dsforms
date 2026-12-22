@@ -12,3 +12,4 @@
 - 2026-12-21 19:13 T3 claimed by phase-1/t3-name (tests now, the build after T2 merges)
 - 2026-12-21 19:13 T2 reviewed (Sonnet, 1 critical, 6 others); fix round 1, tests 1d2158e
 - 2026-12-21 19:20 T2 done: gates passed at 0ffeb7c
+- 2026-12-21 19:23 T1, T2: GitHub run 50953031931 passed, Go job 2 min 31 s, browser job 2 min 37 s
