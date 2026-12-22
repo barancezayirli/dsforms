@@ -279,7 +279,7 @@ Produces: `config.ResolveDBPath() (config.DataFile, error)`, `store.Open(path)` 
 - [ ] GRD-AC12
 
 ### T7 · Look: Overview, the forms, and a form's settings
-Status: in progress
+Status: done
 Covers: GRD-R16, GRD-AC18, GRD-AC19, GRD-AC26, GRD-AC40, GRD-D22
 Depends on: T5
 Touches: templates (home, dashboard, form_new, form_edit), internal/handler/overview.go, chart.go and forms.go, internal/store/aggregates.go, static/app.css, static/app.js (T6 does not touch these)
@@ -300,7 +300,7 @@ Produces: nothing
 - GRD-R16: the address asks for a period of "abc" or 9999 days → 30 days are shown and marked as picked (default)
 - GRD-AC18: QA: home.overview.1 to 8 → each shows what the brief says for that state (screens home.overview.1)
 - GRD-AC18: some numbers can't be read → those show as unknown, never as 0, with the warning (screens home.overview.7, design E9)
-- GRD-AC18: there is no form yet → three steps: create a form, put it on your site, send a test (screens home.overview.3)
+- GRD-AC18: there is no form and no waitlist yet → three steps: create a form, put it on your site, send a test (screens home.overview.3)
 - GRD-AC18: the list of forms can't be read → the warning, and not the steps of the first day (default)
 - GRD-AC18: the newest message has HTML code in its name and text → both show as typed (default)
 - GRD-AC19: QA: forms.list.1 to 5 → each shows what the brief says for that state (screens forms.list.1)
@@ -326,10 +326,10 @@ Produces: nothing
 - GRD-AC18: Overview on a phone, signed in as a user whose name has 60 letters → the greeting wraps, and the page is no wider (T5's test check)
 
 #### Criteria
-- [ ] GRD-AC18
-- [ ] GRD-AC19
-- [ ] GRD-AC26
-- [ ] GRD-AC40
+- [x] GRD-AC18: overview_test.go, e2e/forms.spec.ts; pictures in planning/qa/phase-1/T7
+- [x] GRD-AC19: forms_test.go, internal/store/form_order_test.go, e2e/forms.spec.ts
+- [x] GRD-AC26: settings_test.go, paste_test.go, chat_address_test.go, e2e/forms.spec.ts, e2e/question.spec.ts (294 passed); tried on the built program
+- [x] GRD-AC40: overview_test.go, chart_width_test.go
 
 ### T8 · Upgrade: a real 1.3.0 install keeps everything
 Status: todo
