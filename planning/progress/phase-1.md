@@ -66,3 +66,4 @@
 - 2026-12-21 23:14 T7 tried by hand in the built program at b37279b: 17 of 17 checks; evidence complete (gate ran on b37279b). T6 quicker kill test a18fc39
 - 2026-12-21 23:16 T7 done: gates passed at d2f9749
 - 2026-12-21 23:16 T9 claimed by phase-1/t9-inbox; tests started
+- 2026-12-21 23:24 T6 tests for the last points 01776de, feature/phase-1 merged in; fix round 4 started
