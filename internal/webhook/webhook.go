@@ -105,6 +105,13 @@ func (s *Sender) Send(form store.Form, sub store.Submission) error {
 	return nil
 }
 
+// Try sends a message as Send does, and says too whether it was delivered to an
+// address that answered by sending us on with 302 or 303, so that nobody can
+// tell for sure that the message was taken.
+func (s *Sender) Try(form store.Form, sub store.Submission) (sentOn bool, err error) {
+	return false, errors.New("not written yet") // todo: T7
+}
+
 // sortedKeys returns the map keys in sorted order.
 func sortedKeys(m map[string]string) []string {
 	keys := make([]string, 0, len(m))

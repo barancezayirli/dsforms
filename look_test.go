@@ -966,3 +966,45 @@ func TestMainKeepsNoListOfPages(t *testing.T) {
 		}
 	}
 }
+
+// TestCodeIsDrawnByItsPart is T5-AC2: a page that is moved hands what is there
+// to be copied to the part "code", and writes no box for it.
+func TestCodeIsDrawnByItsPart(t *testing.T) {
+	t.Parallel()
+	l := shipped(t)
+	read := 0
+	for file, text := range l.templates {
+		if _, later := l.notMoved[file]; later || file == "parts.html" {
+			continue
+		}
+		page, err := readTemplate(file, text)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, elements := range page {
+			read += len(elements)
+			if slices.ContainsFunc(elements, func(el element) bool { return el.name == "pre" }) {
+				t.Errorf("T5-AC2 %s writes a <pre> by hand: use the part %q", file, "code")
+			}
+		}
+	}
+	if read == 0 {
+		t.Fatal("no page was read")
+	}
+}
+
+// TestTheStylesheetNamesTheTasksThatAreLeft is T5-AC1: what it says of the
+// pages still to be moved is what the list says.
+func TestTheStylesheetNamesTheTasksThatAreLeft(t *testing.T) {
+	t.Parallel()
+	l := shipped(t)
+	_, says, found := strings.Cut(l.css, "/* == Pages ==")
+	says, _, _ = strings.Cut(says, "*/")
+	named := regexp.MustCompile(`\bT\d+\b`).FindAllString(says, -1)
+	left := slices.Collect(maps.Values(l.notMoved))
+	slices.Sort(named)
+	slices.Sort(left)
+	if named, left = slices.Compact(named), slices.Compact(left); !found || !slices.Equal(named, left) {
+		t.Errorf("T5-AC1 over the section Pages static/app.css names %v, and the pages not yet moved are of %v", named, left)
+	}
+}

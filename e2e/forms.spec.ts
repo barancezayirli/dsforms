@@ -58,14 +58,21 @@ test.describe('it fits, and can be read in both themes', () => {
     ['a new form', () => '/admin/forms/new', 'Create form'],
     ['settings', (id: string) => `/admin/forms/${id}/edit`, 'Save changes'],
   ] as const) {
-    test(`GRD-AC26: ${name}, with a mistake in it`, async ({ page, seeded }) => {
+    test(`GRD-AC26: ${name}, with mistakes in it: all are said at once, and the first has the focus`, async ({ page, seeded }) => {
       await signIn(page);
       await page.goto(path(seeded.form.id));
       await page.getByLabel('Name').fill('Contact');
       await page.getByLabel('Redirect after submit').fill('shop.example/thanks');
+      await page.getByLabel('Webhook URL').fill('ftp://hooks.example/x');
       await page.getByRole('button', { name: button }).click();
       await expect(page.getByText('Redirect must be a full http(s) URL')).toBeVisible();
+      await expect(page.getByText('Webhook URL must use http or https.')).toBeVisible();
       await expect(page.getByLabel('Redirect after submit')).toHaveValue('shop.example/thanks');
+      await expect(page.getByLabel('Redirect after submit'), 'the first mistake').toBeFocused();
+      await page.getByLabel('Name').fill('   ');
+      await page.getByRole('button', { name: button }).click();
+      await expect(page.getByText('Form name is required.')).toBeVisible();
+      await expect(page.getByLabel('Name'), 'the first mistake').toBeFocused();
       await fitsAndCanBeRead(page);
     });
   }
@@ -74,12 +81,13 @@ test.describe('it fits, and can be read in both themes', () => {
 test.describe('on a phone', () => {
   test.use({ viewport: phone });
 
-  for (const [name, item] of [['home', 'GRD-AC18'], ['forms', 'GRD-AC19']] as const) {
+  for (const [name, item] of [['home', 'GRD-AC18'], ['forms', 'GRD-AC19'], ['form settings', 'GRD-AC26']] as const) {
     test(`${item}: ${name}: every link and button is 44 px high and wide`, async ({ page, allowStatus, seeded }) => {
       await open(page, allowStatus, pages.find((p) => p.name === name)!, seeded);
       const { small, looked } = await page.getByRole('main').evaluate((main) => {
-        // A choice is pressed on its label, which is drawn in its place.
-        const all = [...main.querySelectorAll<HTMLElement>('a[href], button, summary, label:has(input)')].filter((el) => el.checkVisibility());
+        // A choice is pressed on its label, which is drawn in its place. A link within a sentence is as high as its line.
+        const inSentence = (el: HTMLElement) => el.tagName === 'A' && getComputedStyle(el).display === 'inline' && el.parentElement!.textContent!.trim() !== el.textContent!.trim();
+        const all = [...main.querySelectorAll<HTMLElement>('a[href], button, summary, label:has(input)')].filter((el) => el.checkVisibility() && !inSentence(el));
         const boxes = all.map((el) => ({ name: (el.getAttribute('aria-label') || el.textContent || '').replace(/\s+/g, ' ').trim(), box: el.getBoundingClientRect() }));
         const few = boxes.filter(({ box }) => box.width < 43.5 || box.height < 43.5);
         return { looked: all.length, small: few.map(({ name, box }) => `"${name}": ${Math.round(box.width)} by ${Math.round(box.height)}`) };
@@ -289,3 +297,205 @@ test.describe('in an app of its own', () => {
     expect(code.trim().endsWith('</form>'), code).toBe(true);
   });
 });
+
+/** What is drawn of a table's cell: the words in it, without its label. */
+interface Cell {
+  label: string;
+  left: number;
+  right: number;
+  top: number;
+  bottom: number;
+  words: { left: number; right: number };
+}
+
+/** The rows of "By form", each with the cells after the name. */
+function rowsOf(page: Page): Promise<Cell[][]> {
+  return page.getByRole('main').locator('table').evaluate((table) =>
+    [...table.querySelectorAll('tbody tr')].map((row) =>
+      [...row.querySelectorAll('td')].slice(1).map((td) => {
+        const words = document.createRange();
+        words.selectNodeContents(td);
+        const [box, own] = [td.getBoundingClientRect(), words.getBoundingClientRect()];
+        const label = getComputedStyle(td, '::before').content.replace(/^"|:?\s*"$/g, '');
+        return { label, left: box.left, right: box.right, top: box.top, bottom: box.bottom, words: { left: own.left, right: own.right } };
+      })));
+}
+
+test.describe('how the numbers stand', () => {
+  test.use(inOwnApp);
+
+  test('GRD-AC18: a form with a long name leaves the numbers of "By form" in sight', async ({ page }) => {
+    await signIn(page);
+    const names = ['w'.repeat(200), 'Spring open day '.repeat(13).slice(0, 200).trim()];
+    for (const name of names) await newForm(page, { name });
+    for (const size of [wide, tablet]) {
+      await page.setViewportSize(size);
+      await page.goto('/admin');
+      const table = page.getByRole('main').locator('table');
+      for (const name of ['Received', 'Held', 'Unread', 'Read rate']) {
+        const head = table.getByRole('columnheader', { name, exact: true });
+        expect(!(await scrolling(head)), `${size.width}: "${name}" is there without scrolling sideways`).toBe(true);
+        const box = (await head.boundingBox())!;
+        expect(box.x >= 0 && box.x + box.width <= size.width, `${size.width}: "${name}" is on the screen`).toBe(true);
+      }
+      for (const row of await rowsOf(page)) {
+        for (const cell of row) expect(cell.words.right, `${size.width}: a number is on the screen`).toBeLessThanOrEqual(size.width);
+      }
+      for (const name of names) {
+        const shown = await table.locator('tbody a').evaluateAll((links, whole) => {
+          const a = links.find((l) => l.textContent!.trim() === whole);
+          if (!a) return 'not there';
+          for (let at: Element = a; at.tagName !== 'TABLE'; at = at.parentElement!) {
+            if (at.getAttribute('title') === whole) return 'whole';
+            if (getComputedStyle(at).overflowX !== 'visible' && at.scrollWidth > at.clientWidth + 1) return 'cut, without a title';
+          }
+          return 'whole';
+        }, name);
+        expect(shown, `${size.width}: the name ${name.slice(0, 12)}…`).toBe('whole');
+      }
+    }
+  });
+
+  test('GRD-AC18: on a phone "By form" is a list, the label at the left and its number at the right', async ({ page }) => {
+    await signIn(page);
+    await newForm(page, { name: 'Contact' });
+    await page.setViewportSize(phone);
+    await page.goto('/admin');
+    const [row] = await rowsOf(page);
+    expect(row.map((cell) => cell.label)).toEqual(['Received', 'Held', 'Unread', 'Read rate']);
+    for (const [i, cell] of row.entries()) {
+      expect.soft(cell.right - cell.words.right, `${cell.label}: from its number to the right side`).toBeLessThanOrEqual(8);
+      expect.soft(cell.words.left - cell.left, `${cell.label}: room for the label at the left`).toBeGreaterThan(40);
+      expect.soft(cell.bottom - cell.top, `${cell.label}: one line`).toBeLessThanOrEqual(40);
+      if (i) expect.soft(cell.top - row[i - 1].bottom, `${cell.label}: under the one before`).toBeGreaterThanOrEqual(-1);
+    }
+  });
+
+  test('GRD-AC18: the four numbers stand beside each other, and two by two on a tablet and a phone', async ({ page }) => {
+    await signIn(page);
+    await newForm(page, { name: 'Contact' });
+    for (const [size, want] of [[wide, 4], [tablet, 2], [phone, 2]] as const) {
+      await page.setViewportSize(size);
+      await page.goto('/admin');
+      const at = [];
+      for (const label of ['Submissions', 'Unread', 'Spam held', 'Waitlist']) {
+        at.push((await page.getByRole('main').getByText(label, { exact: true }).filter({ visible: true }).first().boundingBox())!);
+      }
+      const rows = new Map<number, number[]>();
+      for (const box of at) rows.set(Math.round(box.y), [...(rows.get(Math.round(box.y)) ?? []), Math.round(box.x)]);
+      const lines = [...rows.values()];
+      expect(lines.map((l) => l.length), `on each line at ${size.width}`).toEqual(want === 4 ? [4] : [2, 2]);
+      if (want === 2) expect(lines[1], `under each other at ${size.width}`).toEqual(lines[0]);
+    }
+  });
+});
+
+test('GRD-AC19: on a card each number stands under its word', async ({ page, seeded }) => {
+  await signIn(page);
+  await page.goto('/admin/forms');
+  await expect(page.getByRole('link', { name: seeded.form.name }).first()).toBeVisible();
+  const pairs = await page.getByRole('main').evaluate((main) =>
+    ['total', 'unread', 'held'].map((word) => {
+      const label = [...main.querySelectorAll('*')].find((el) => !el.children.length && el.textContent!.trim() === word)!;
+      const number = [...label.parentElement!.children].find((el) => /^(\d+|—)$/.test(el.textContent!.trim()))!;
+      const [over, under] = [label.getBoundingClientRect(), number.getBoundingClientRect()];
+      return { word, under: under.top >= over.bottom - 1, inLine: Math.abs(over.left - under.left) <= 1 };
+    }));
+  expect(pairs).toEqual(['total', 'unread', 'held'].map((word) => ({ word, under: true, inLine: true })));
+});
+
+test('GRD-AC26: the buttons that copy stand beside their box in blue, and on a phone under it, in line with its text', async ({ page, seeded }) => {
+  await signIn(page);
+  await page.goto(`/admin/forms/${seeded.form.id}/edit`);
+  const main = page.getByRole('main');
+  for (const size of [wide, phone]) {
+    await page.setViewportSize(size);
+    for (const [name, words] of [['Copy', /^\s*POST http/], ['Copy snippet', /<form method="POST"/]] as const) {
+      const button = main.getByRole('button', { name, exact: true });
+      const code = main.getByText(words).last();
+      const [at, box] = [(await button.boundingBox())!, (await code.boundingBox())!];
+      const { red, blue } = await button.evaluate((el) => {
+        const canvas = document.createElement('canvas').getContext('2d')!;
+        canvas.fillStyle = getComputedStyle(el).color;
+        canvas.fillRect(0, 0, 1, 1);
+        const [red, , blue] = canvas.getImageData(0, 0, 1, 1).data;
+        return { red, blue };
+      });
+      expect.soft(blue - red, `"${name}" is blue at ${size.width}`).toBeGreaterThan(60);
+      if (size === wide) {
+        expect.soft(at.x, `"${name}" stands at the right of its box`).toBeGreaterThanOrEqual(box.x + box.width - 1);
+        expect.soft(Math.abs(at.y - box.y), `"${name}" stands at the top of its box`).toBeLessThanOrEqual(8);
+      } else {
+        expect.soft(at.y, `"${name}" stands under its box`).toBeGreaterThanOrEqual(box.y + box.height - 1);
+        const icon = (await button.locator('svg').boundingBox())!;
+        const text = await code.evaluate((el) => el.getBoundingClientRect().left + parseFloat(getComputedStyle(el).paddingLeft) + parseFloat(getComputedStyle(el).borderLeftWidth));
+        expect.soft(Math.abs(icon.x - text), `"${name}" begins where the text of its box does`).toBeLessThanOrEqual(3);
+      }
+    }
+  }
+});
+
+test.describe('a chat address with JavaScript', () => {
+  test.use(inOwnApp);
+  const saved = 'https://hooks.example/kept'; // Never asked: nothing is sent in these two.
+
+  test('GRD-AC26: it can be tried only while the field shows the saved one', async ({ page }) => {
+    await signIn(page);
+    const id = await newForm(page, { name: 'Contact', webhook_url: saved, webhook_format: 'slack' });
+    await page.goto(`/admin/forms/${id}/edit`);
+    const button = page.getByRole('button', { name: 'Test webhook' });
+    const field = page.getByLabel('Webhook URL');
+    /** Gone, or there and not to be pressed, with the reason. */
+    const off = async (when: string) => {
+      await expect.poll(async () => !(await button.isVisible()) || (await button.isDisabled()), `off ${when}`).toBe(true);
+      if (await button.isVisible()) await expect(page.getByText(/\bsaved? .*\b(address|first|try)\b/i), `it says why, ${when}`).toBeVisible();
+    };
+    await expect(button).toBeEnabled();
+    await expect(page.getByText('This tries the saved address.')).toBeVisible();
+    await field.press('End');
+    await field.press('x');
+    await off('after one letter');
+    await field.fill('');
+    await off('with nothing in it');
+    await field.fill(saved);
+    await expect(button, 'the saved address again').toBeEnabled();
+    await expect(page.getByText('This tries the saved address.')).toBeVisible();
+  });
+
+  test('GRD-AC26: tried after the sign-in has ended, it goes to the sign-in page and does not say "Failed"', async ({ page, context }) => {
+    await signIn(page);
+    const id = await newForm(page, { name: 'Contact', webhook_url: saved, webhook_format: 'slack' });
+    await page.goto(`/admin/forms/${id}/edit`);
+    await context.clearCookies();
+    await page.getByRole('button', { name: 'Test webhook' }).click();
+    await expect(page.getByLabel('Password'), 'the sign-in page').toBeVisible();
+    expect(new URL(page.url()).pathname).toBe('/admin/login');
+    await expect(page.getByText('Failed')).toHaveCount(0);
+  });
+});
+
+for (const javaScriptEnabled of [false, true]) {
+  test.describe(`plain JSON, with JavaScript ${javaScriptEnabled ? 'on' : 'off'}`, () => {
+    test.use({ ...inOwnApp, javaScriptEnabled });
+    test('GRD-AC26: an address that answers by sending us on is delivered, and to be checked', async ({ page }) => {
+      const got: string[] = [];
+      const target = createServer((req, res) => {
+        got.push(`${req.method} ${req.url}`);
+        req.resume();
+        req.on('end', () => (req.url === '/take' ? res.writeHead(302, { location: '/done' }) : res.writeHead(200)).end());
+      });
+      await new Promise<void>((ready) => target.listen(0, '127.0.0.1', ready));
+      try {
+        await signIn(page);
+        const id = await newForm(page, { name: 'Contact', webhook_url: `http://127.0.0.1:${(target.address() as AddressInfo).port}/take`, webhook_format: 'generic' });
+        await page.goto(`/admin/forms/${id}/edit`);
+        await page.getByRole('button', { name: 'Test webhook' }).click();
+        await expect(page.getByText('Delivered. The address answered by sending us on, so check that the message arrived.', { exact: true })).toBeVisible();
+        expect(got).toEqual(['POST /take', 'GET /done']);
+      } finally {
+        target.closeAllConnections();
+        await new Promise((closed) => target.close(closed));
+      }
+    });
+  });
+}

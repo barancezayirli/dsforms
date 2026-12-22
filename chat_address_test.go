@@ -2,14 +2,18 @@ package main
 
 import (
 	"bytes"
+	"cmp"
 	"encoding/base64"
 	"encoding/json"
+	"fmt"
+	"io"
 	"log"
 	"net"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
 	"regexp"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -31,11 +35,19 @@ const movedTo = "zzelsewhere"
 const moved = "the address has moved; put the new one here"
 
 // brokenChat is a chat service that does not take a message: the address of it
-// that a form has, what the reason must name, and how it is reached.
+// that a form has and its format, what the reason must name, and how it is reached.
 type brokenChat struct {
 	address string
 	says    string
 	sender  *webhook.Sender
+	format  string // "": slack
+}
+
+// unknownName is a network where no server's name can be found.
+type unknownName struct{}
+
+func (unknownName) RoundTrip(r *http.Request) (*http.Response, error) {
+	return nil, &net.OpError{Op: "dial", Net: "tcp", Err: &net.DNSError{Err: "no such host", Name: r.URL.Hostname(), Server: "192.0.2.53:53", IsNotFound: true}}
 }
 
 func brokenChats(t *testing.T) map[string]brokenChat {
@@ -64,7 +76,15 @@ func brokenChats(t *testing.T) map[string]brokenChat {
 		return serve(func(w http.ResponseWriter, r *http.Request) { http.Redirect(w, r, to, status) })
 	}
 	page := serve(func(http.ResponseWriter, *http.Request) {}) // says 200 to anything
-	inCircles := leads("/services/"+chatPath+"/"+movedTo+"?token="+chatToken, http.StatusTemporaryRedirect)
+	lost := webhook.NewSender()
+	lost.Client.Transport = unknownName{}
+	untrusted := httptest.NewUnstartedServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
+	untrusted.Config.ErrorLog = log.New(io.Discard, "", 0) // the service's log, not ours
+	untrusted.StartTLS()
+	t.Cleanup(untrusted.Close)
+
+	secretPath := "/services/" + chatPath + "/" + movedTo + "?token=" + chatToken
+	inCircles := leads(secretPath, http.StatusTemporaryRedirect)
 	repeats := serve(func(w http.ResponseWriter, r *http.Request) {
 		whole := "http://" + r.Host + r.URL.String()
 		w.WriteHeader(http.StatusNotFound)
@@ -74,22 +94,29 @@ func brokenChats(t *testing.T) map[string]brokenChat {
 
 	usual := webhook.NewSender()
 	return map[string]brokenChat{
-		"nobody answers":                       {nobody + secret, `refused`, usual},
-		"it does not answer in time":           {silent + secret, `(?i)time|too long|deadline`, hasty},
-		"it has moved":                         {leads(page+"/"+movedTo, http.StatusFound) + secret, moved, usual},
-		"it has moved for good":                {leads(page+"/"+movedTo, http.StatusMovedPermanently) + secret, moved, usual},
-		"it has moved to where nobody answers": {leads(nobody+"/"+movedTo, http.StatusFound) + secret, moved, usual},
-		"it passes the message on in circles":  {inCircles + secret, `(?i)redirect|moved|elsewhere|another address`, usual},
-		"it passes the message on to nobody":   {leads(nobody+"/"+movedTo, http.StatusTemporaryRedirect) + secret, `(?i)refused|redirect|elsewhere|another address`, usual},
-		"a 404 that repeats the address":       {repeats + secret, `404`, usual},
-		"an address that can't be read":        {"http://127.0.0.1:" + chatPath + "/" + chatToken, `\w`, usual},
+		"nobody answers":                       {nobody + secret, `refused`, usual, ""},
+		"it does not answer in time":           {silent + secret, `(?i)time|too long|deadline`, hasty, ""},
+		"it has moved":                         {leads(page+"/"+movedTo, http.StatusFound) + secret, moved, usual, ""},
+		"it has moved for good":                {leads(page+"/"+movedTo, http.StatusMovedPermanently) + secret, moved, usual, ""},
+		"it has moved to where nobody answers": {leads(nobody+"/"+movedTo, http.StatusFound) + secret, moved, usual, ""},
+		"it passes the message on in circles":  {inCircles + secret, `(?i)redirect|moved|elsewhere|another address`, usual, ""},
+		"it passes the message on to nobody":   {leads(nobody+"/"+movedTo, http.StatusTemporaryRedirect) + secret, `(?i)refused|redirect|elsewhere|another address`, usual, ""},
+		"a 404 that repeats the address":       {repeats + secret, `404`, usual, ""},
+		"its name can't be found":              {"https://zzhost.example" + secret, `(?i)\bname\b`, lost, ""},
+		"its certificate is not trusted":       {untrusted.URL + secret, `(?i)certificate`, usual, ""},
+		// Plain JSON follows 302 and 303, and the last answer counts.
+		"plain JSON, moved for good":       {leads(page+"/"+movedTo, http.StatusMovedPermanently) + secret, moved, usual, "generic"},
+		"plain JSON, in circles":           {leads(secretPath, http.StatusFound) + secret, `(?i)redirect|moved|elsewhere|another address`, usual, "generic"},
+		"plain JSON, on to nobody":         {leads(nobody+"/"+movedTo, http.StatusSeeOther) + secret, `(?i)refused|redirect|elsewhere|another address`, usual, "generic"},
+		"plain JSON, on to one that fails": {leads(repeats+secretPath, http.StatusFound) + secret, `404`, usual, "generic"},
+		"an address that can't be read":    {"http://127.0.0.1:" + chatPath + "/" + chatToken, `\w`, usual, ""},
 	}
 }
 
 // addressIn is the first part of a chat address, or of where it leads, that a
 // text has, or "".
 func addressIn(text, address string) string {
-	host, _, _ := strings.Cut(strings.TrimPrefix(address, "http://"), "/")
+	host, _, _ := strings.Cut(strings.TrimPrefix(strings.TrimPrefix(address, "http://"), "https://"), "/")
 	for _, part := range []string{chatPath, chatToken, movedTo, host, url.QueryEscape(host)} {
 		if strings.Contains(strings.ToLower(text), strings.ToLower(part)) {
 			return part
@@ -121,13 +148,16 @@ func spelledOut(a answer) string {
 	return strings.Join(texts, "\n")
 }
 
-// besideItsField is all of a page but the field that holds the chat address.
-func besideItsField(a answer) string {
+// beside is all of a page but what stands in the fields of these names.
+func beside(a answer, fields ...string) string {
 	all := a.words
 	for _, el := range a.elements {
-		all += "\n" + el.text
+		field := slices.Contains(fields, el.attr("name"))
+		if !field {
+			all += "\n" + el.text
+		}
 		for _, at := range el.attrs {
-			if el.attr("name") != "webhook_url" || at.name != "value" {
+			if !field || at.name != "value" {
 				all += "\n" + at.value
 			}
 		}
@@ -152,7 +182,7 @@ func TestAFailedChatTestNeverTellsTheChatAddress(t *testing.T) { // GRD-AC26, GR
 					t.Errorf("GRD-AC26 %s has %q of the chat address: %.400q", where, part, text)
 				}
 			}
-			f := store.Form{ID: "f1", Name: "Contact", WebhookURL: chat.address, WebhookFormat: "slack"}
+			f := store.Form{ID: "f1", Name: "Contact", WebhookURL: chat.address, WebhookFormat: cmp.Or(chat.format, "slack")}
 
 			// What is written to the log when a real message can't be passed on.
 			err := chat.sender.Send(f, store.Submission{ID: "s1", FormID: "f1", Data: map[string]string{"name": "Jane"}})
@@ -195,7 +225,7 @@ func TestAFailedChatTestNeverTellsTheChatAddress(t *testing.T) { // GRD-AC26, GR
 			if !failed || !says.MatchString(why) {
 				t.Errorf("GRD-R13 the page does not say \"Failed: \" and a reason with %s: %d %.200q", chat.says, page.status, page.body)
 			}
-			clean("the page, beside its field,", besideItsField(page))
+			clean("the page, beside its field,", beside(page, "webhook_url"))
 			clean("the log", logged.String())
 		})
 	}
@@ -242,5 +272,48 @@ func TestAMessageThatAMovedChatAddressDoesNotGetIsLoggedAsAFailure(t *testing.T)
 	}
 	if part := addressIn(logged.String(), chat.address); part != "" {
 		t.Errorf("GRD-AC26 the log has %q of the chat address, or of where it leads: %q", part, logged.String())
+	}
+}
+
+func TestAnAddressThatSendsOnIsSaidToBeUncertain(t *testing.T) { // GRD-AC26 (lead, 2026-12-21)
+	t.Parallel()
+	const uncertain = "Delivered. The address answered by sending us on, so check that the message arrived."
+	taken := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
+	t.Cleanup(taken.Close)
+	for _, tt := range []struct {
+		status int
+		says   string
+	}{{200, "Delivered."}, {302, uncertain}, {303, uncertain}, {307, "Delivered."}, {308, "Delivered."}} {
+		t.Run(fmt.Sprint(tt.status), func(t *testing.T) {
+			t.Parallel()
+			target := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				w.Header().Set("Location", taken.URL+"/"+movedTo)
+				w.WriteHeader(tt.status)
+			}))
+			t.Cleanup(target.Close)
+			own := webhook.NewSender()
+			own.Client.Transport = &http.Transport{} // connections that no other test closes
+			t.Cleanup(own.Client.CloseIdleConnections)
+			r, s := routerWith(t, serverDeps{webhook: own})
+			if err := s.CreateForm(store.Form{ID: "f1", Name: "Contact", WebhookURL: target.URL, WebhookFormat: "generic"}); err != nil {
+				t.Fatal(err)
+			}
+			v := admin(t, r)
+			page := v.send(asBrowser("POST", "/admin/forms/f1/test-webhook"))
+			if page.to != "" {
+				page = must(t, v.get(page.to), 200)
+			}
+			if !strings.Contains(page.words, tt.says) || tt.says != uncertain && strings.Contains(page.words, "sending us on") {
+				t.Errorf("GRD-AC26 an answer of %d: the page does not say %q alone: %.600q", tt.status, tt.says, page.words)
+			}
+			if strings.Contains(beside(page, "webhook_url"), movedTo) {
+				t.Errorf("GRD-AC26 an answer of %d: the page says where it leads", tt.status)
+			}
+			script := v.post("/admin/forms/f1/test-webhook", nil)
+			var told struct{ Success bool }
+			if err := json.Unmarshal([]byte(script.body), &told); err != nil || !told.Success {
+				t.Errorf("GRD-AC26 an answer of %d: the script is told %q (%v), want a success", tt.status, script.body, err)
+			}
+		})
 	}
 }

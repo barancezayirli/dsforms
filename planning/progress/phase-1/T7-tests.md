@@ -1,6 +1,6 @@
 # T7 · tests stage
 
-Commit: the one with `Tests: T7`. Stub: `firstDay` in internal/store/aggregates.go (a wrong value), since "just after midnight" needs a clock.
+Commits: the ones with `Tests: T7`. Stubs: `firstDay` (built), and `webhook.Sender.Try` (review), which has to say that the address sent us on.
 Every new test went green on a rough build in a throwaway copy, and each that is green today went red on a broken line there.
 
 | Item | Test | Now |
@@ -14,20 +14,21 @@ Every new test went green on a rough build in a throwaway copy, and each that is
 | AC26, R13 | chat_address_test.go: a failed try never shows the chat address, on the page, in a cookie, in the log | red |
 | AC18, 19, 26 | look_test.go: the four pages are off the list; the old chart colours | red |
 | AC18, 19, 26, R13 | e2e/forms.spec.ts, 19 tests: 11 red, 8 green; question.spec.ts: deleting a form, 4 green | |
+| Review 1-23 | settings_test.go, internal/handler/percent_test.go, internal/store/form_order_test.go, look_test.go, e2e/forms.spec.ts, question.spec.ts | red |
 
 ## For the builder
 
 - data_failure_test.go refuses the nth query of a page, whichever it is. A page may show the true figure or "—", with the warning, and never "No forms yet" or "0 forms". The cards must still be listed when their counts can't be read, so the list needs a query that does not count.
 - Read from the page: the words and their order as in picture home-light (label, number, change, note); a card as "total 60 unread 13 held 15" or "60 total 13 unread 15 held"; the chart as `<rect>`s, held at the foot; the period by `name="range"` or `?range=`, with `checked`, `aria-current` or `aria-pressed`.
 - The dash means "can't be read", so "Held" by form shows 0 for none. The change against an empty period stays "—" (picture).
-- Steps: "Create a form", "on your site", "Send a test". Today's words stay on the page too.
+- Steps: "Create a form", "on your site", "Send a test", each with a short line on how, and nothing else on the first day.
 - A mistake is said once, at its field: `aria-invalid`, `aria-describedby`. Not saved: "Your changes were not saved. Try again."
 - `test-webhook`: an `Accept` with text/html gets a page ("Delivered.", "Failed: …"), a script gets JSON as today.
-- chat_address_test.go: `webhook.Sender.Send` gives a reason without the address, its host, path or token, also when the answer repeats it; the log of a real message has the same words. internal/webhook/moved_test.go: 307 and 308 are followed; 301, 302 and 303 are not, and `Send` says "the address has moved; put the new one here", not where to.
+- chat_address_test.go, internal/webhook/moved_test.go: a reason never has the address, its host, path or token, nor where it leads. Slack and Discord follow 307 and 308; plain JSON 302 and 303 too, and then `Try` says so. No Referer goes on.
 - `UpdateForm` says nothing when the form is gone; it has to. A strictness of 7 is lost today when saved.
-- `Spark` of `kpi`, `SparkViewBox` and `sparkHeight` are free to go: no test names them.
-- Days are UTC, as today; the greeting and "3h" use the server's clock. Queries today: Overview 7, forms 5, and 2 for the sign-in.
-- `HeldSince` and `TopSpamSignals` are also read by the quarantine page and `get_stats` (MCP): they change with it.
+- `HeldSince` and `TopSpamSignals` are also read by the quarantine page and `get_stats` (MCP): they change with it. Days are UTC; the greeting and "3h" use the server's clock.
+- Review: `UpdateForm` first, then read the saved form for the heading and the code. `At(field)` stays, the stand-in templates of admin_test.go use it. The question: `data-confirm` has the text, the title is an attribute of the same form. The number counts held ones too; one is "Its 1 submission goes with it, …". Where the box can't be shown the browser's own box says title and text.
+- Review, no test: delete kpi.Icon, signalBar.Hot, formRow.HeldHot, Spark.Fill, and overviewData.TotalHeld and RetentionDays, which nothing reads either. The fixtures no longer set them.
 
 ## For the ui-checker (pictures home-*.png, hosted-forms-light.png without what is hosted; light and dark, 1280 and 390)
 
@@ -36,3 +37,4 @@ Start the program on an empty folder. `fillAmounts` (overview_test.go) lists goo
 - .7: `ALTER TABLE waitlist_entries RENAME TO gone` (the numbers of the menu), or `ALTER TABLE submissions RENAME COLUMN read TO gone`; rename back after. .8: post to `/f/x` more often than RATE_BURST.
 - forms.list.1 to 5: 4, 0, 1 and 40 forms; a name of 200 letters without an address. Also: does each small chart fit its card, and does the tile "New form" line up.
 - forms.edit: new, a mistake in each field, settings, saved, not saved (`CREATE TRIGGER t BEFORE UPDATE ON forms BEGIN SELECT RAISE(ABORT,'x'); END`), the question before deleting, a chat address that answers 500. The strictness as one shape; type, spacing, focus rings.
+- Review, sizes: the copy button at 390 (14), 20 px in the delete card (15), small gaps in "By form" at 390 (20), nothing wraps under a number at 768 (21), buttons 33 px in cards and 38 px in the header, 44 px at 390 (23), the circled mark (18).

@@ -13,10 +13,9 @@ export const today: Record<string, { words: string[]; controls: string[]; headin
   'not found': { words: [], controls: ['Back to'] },
 
   'home, new install': {
-    words: ['Submissions', 'Unread', 'Spam held', 'Waitlist', 'Submissions over time', 'Accepted', 'Quarantined', 'Top spam signals',
-      'Nothing has been held in this period.', 'Rate limit', 'No form submissions since the last restart.', 'By form', 'No forms yet.',
-      'Recent', 'Nothing has arrived yet.'],
-    controls: ['New form', '7d', '30d', '90d'],
+    // The greeting and three steps, and no zeros (lead, 2026-12-21). A form without a message has the rest: overview_test.go.
+    words: ['Good ', 'Create a form', 'Put it on your site', 'Send a test'],
+    controls: ['New form', 'Create a form'],
   },
   'forms, none': { words: ['No forms yet', 'A form is a name, a notify address and an endpoint.'], controls: ['New form', 'Create your first form'] },
   'waitlists, none': { words: ['No waitlists yet', 'hands out positions from #1'], controls: ['New waitlist', 'Create a waitlist'] },

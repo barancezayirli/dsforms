@@ -349,17 +349,57 @@ func TestAKnownNothingIsZeroAndNoDash(t *testing.T) { // GRD-D22, home.overview.
 // firstSteps are the three steps of the first day, in their order.
 var firstSteps = regexp.MustCompile(`(?i)\bcreate (?:a|your first) form\b.*\bon your (?:site|website)\b.*\bsend (?:a|yourself a) test\b`)
 
-func TestTheFirstDayShowsThreeSteps(t *testing.T) { // GRD-AC18, home.overview.3
+func TestTheFirstDayShowsTheThreeStepsAndNothingElse(t *testing.T) { // GRD-AC18, home.overview.3 (lead, 2026-12-21)
 	t.Parallel()
 	r, s := testRouter(t)
 	v := admin(t, r)
 	a := must(t, v.get("/admin"), 200)
-	if !firstSteps.MatchString(a.words) {
-		t.Errorf("GRD-AC18 no steps: create a form, put it on your site, send a test: %.900q", a.words)
+	_, main, _ := strings.Cut(a.body, "<main")
+	main, _, _ = strings.Cut(main, "</main>")
+	elements, words := readHTML("<main" + main)
+	if !firstSteps.MatchString(words) || !strings.Contains(words, "Good ") {
+		t.Errorf("GRD-AC18 no greeting, or no steps: create a form, put it on your site, send a test: %.900q", words)
 	}
-	if strings.Contains(a.words, notAll) {
+	if strings.Contains(words, notAll) {
 		t.Error("GRD-AC18 the first day warns that something could not be loaded")
 	}
+	for _, not := range []string{"Submissions over time", "Spam held", "Waitlist", "By form", "Recent", "Top spam signals", "Rate limit", "Accepted", "No forms yet", "Nothing has"} {
+		if strings.Contains(words, not) {
+			t.Errorf("GRD-AC18 the first day has %q on it", not)
+		}
+	}
+	if m := regexp.MustCompile(`(?:^|\s)(?:0%?|—)(?:\s|$)`).FindString(words); m != "" {
+		t.Errorf("GRD-AC18 the first day shows %q: %.900q", strings.TrimSpace(m), words)
+	}
+	if n := drawings(a); n != 0 {
+		t.Errorf("GRD-AC18 %d drawings on the first day, want none", n)
+	}
+	cards, newForm := 0, false
+	for _, el := range elements {
+		if slices.Contains(strings.Fields(el.attr("class")), "card") {
+			cards++
+		}
+		if u, err := url.Parse(el.attr("href")); el.attr("name") == "range" || err == nil && u.Query().Has("range") {
+			t.Errorf("GRD-AC18 the first day offers a period: <%s>", el.name)
+		}
+		newForm = newForm || el.name == "a" && el.attr("href") == "/admin/forms/new"
+	}
+	if cards != 1 || !newForm {
+		t.Errorf("GRD-AC18 %d cards on the first day, want one, with a link that creates a form (%v)", cards, newForm)
+	}
+	steps := strings.Split(main, "<li")[1:]
+	if len(steps) != 3 {
+		t.Fatalf("GRD-AC18 %d steps, want 3", len(steps))
+	}
+	for i, name := range []string{"Create a form", "Put it on your site", "Send a test"} {
+		step, _, _ := strings.Cut(steps[i], "</li>")
+		_, says := readHTML("<li" + step)
+		before, how, found := strings.Cut(says, name)
+		if !found || strings.TrimSpace(before) != "" || len(strings.Fields(how)) < 3 {
+			t.Errorf("GRD-AC18 step %d is %q, want %q and a short line on how", i+1, says, name)
+		}
+	}
+
 	if err := s.CreateForm(store.Form{ID: "f1", Name: "Contact"}); err != nil {
 		t.Fatal(err)
 	}
@@ -475,7 +515,10 @@ func TestAMessageOnOverviewIsShownAsTyped(t *testing.T) { // GRD-AC18
 
 func TestSomeoneSendingTooFastIsNamed(t *testing.T) { // GRD-AC18, home.overview.8
 	t.Parallel()
-	r, _ := routerWith(t, serverDeps{cfg: config.Config{RateBurst: 2, RatePerMinute: 1}})
+	r, s := routerWith(t, serverDeps{cfg: config.Config{RateBurst: 2, RatePerMinute: 1}})
+	if err := s.CreateForm(store.Form{ID: "f1", Name: "Contact"}); err != nil { // the first day has no panels
+		t.Fatal(err)
+	}
 	for range 5 {
 		req := httptest.NewRequest("POST", site+"/f/nobody", nil)
 		req.Header.Set("X-Forwarded-For", "203.0.113.9")

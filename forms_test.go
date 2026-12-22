@@ -41,10 +41,8 @@ func cardOf(t *testing.T, a answer, form string) answer {
 	return card
 }
 
-var cardNumbers = []*regexp.Regexp{ // the word over its number, or under it
-	regexp.MustCompile(`\btotal (\S+) unread (\S+) held (\S+)`),
-	regexp.MustCompile(`(\S+) total (\S+) unread (\S+) held\b`),
-}
+// cardNumbers are the figures of a card, each under its word, as in the picture.
+var cardNumbers = regexp.MustCompile(`\btotal (\S+) unread (\S+) held (\S+)`)
 
 // readForms reads the figures of the page of all forms: one line for each card,
 // and what stands over them.
@@ -53,10 +51,8 @@ func readForms(t *testing.T, a answer, made amounts) numbers {
 	got := numbers{}
 	for name, id := range map[string]string{"Busy": made.busy, "Quiet": made.quiet, "Never": made.never} {
 		words := cardOf(t, a, id).words
-		for _, pattern := range cardNumbers {
-			if m := pattern.FindStringSubmatch(words); m != nil {
-				got[name] = strings.Join(m[1:], " ")
-			}
+		if m := cardNumbers.FindStringSubmatch(words); m != nil {
+			got[name] = strings.Join(m[1:], " ")
 		}
 		if got[name] == "" {
 			t.Errorf("%s: the card of %s has no total, unread and held: %q", a.path, name, words)
@@ -346,24 +342,33 @@ func kept(sent url.Values) url.Values {
 	return kept
 }
 
-// saysWhy fails unless the page gives the reason, once, at the field it is about.
-func saysWhy(t *testing.T, where string, a answer, field, says string) {
+// saysWhy fails unless the page gives each reason once, at the field it is
+// about, and marks no other field. wrong is the reason by the name of the field.
+func saysWhy(t *testing.T, where string, a answer, wrong map[string]string) {
 	t.Helper()
-	if n := strings.Count(a.words, says); n != 1 {
-		t.Errorf("%s: %q is there %d times, want once", where, says, n)
+	for field, says := range wrong {
+		if n := strings.Count(a.words, says); n != 1 {
+			t.Errorf("%s: %q is there %d times, want once", where, says, n)
+		}
+		if !slices.ContainsFunc(a.elements, func(el element) bool { return el.attr("name") == field }) {
+			t.Errorf("%s: the page has no field %s", where, field)
+		}
 	}
 	for _, el := range a.elements {
-		if el.has("aria-invalid") && el.attr("name") != field {
-			t.Errorf("%s: %s is marked as wrong, want %s", where, el.attr("name"), field)
-		}
-		if el.attr("name") != field || el.name != "input" {
+		says, is := wrong[el.attr("name")]
+		if !is || el.name != "input" {
+			if el.has("aria-invalid") {
+				t.Errorf("%s: %s is marked as wrong, and is not", where, el.attr("name"))
+			}
 			continue
 		}
 		if el.attr("aria-invalid") != "true" {
-			t.Errorf("%s: %s is not marked as wrong", where, field)
+			t.Errorf("%s: %s is not marked as wrong", where, el.attr("name"))
 		}
-		if at := el.attr("aria-describedby"); !slices.ContainsFunc(a.elements, func(e element) bool { return at != "" && e.attr("id") == at }) {
-			t.Errorf("%s: the reason is not tied to %s (aria-describedby=%q)", where, field, at)
+		_, at, found := strings.Cut(a.body, ` id="`+el.attr("aria-describedby")+`"`)
+		_, at, _ = strings.Cut(at, ">")
+		if _, words := readHTML(at); !found || el.attr("aria-describedby") == "" || !strings.HasPrefix(words, says) {
+			t.Errorf("%s: %s is tied to %.80q (aria-describedby=%q), want %q", where, el.attr("name"), words, el.attr("aria-describedby"), says)
 		}
 	}
 }
@@ -380,7 +385,7 @@ func TestAFormThatCantBeMadeKeepsWhatWasTyped(t *testing.T) { // GRD-AC26
 			if a.to != "" {
 				t.Fatalf("GRD-AC26 it sends the browser to %q", a.to)
 			}
-			saysWhy(t, "GRD-AC26 "+tt.name, a, tt.field, tt.says)
+			saysWhy(t, "GRD-AC26 "+tt.name, a, map[string]string{tt.field: tt.says})
 			sameFields(t, "GRD-AC26 still on the page", filled(t, a, "/admin/forms/new"), kept(sent))
 			if forms, err := s.ListForms(store.AllForms()); err != nil || len(forms) != 0 {
 				t.Errorf("GRD-AC26 %d forms were made, want none (%v)", len(forms), err)
@@ -406,7 +411,7 @@ func TestSettingsThatCantBeSavedKeepWhatWasTyped(t *testing.T) { // GRD-AC26
 			if a.to != "" {
 				t.Fatalf("GRD-AC26 it sends the browser to %q", a.to)
 			}
-			saysWhy(t, "GRD-AC26 "+tt.name, a, tt.field, tt.says)
+			saysWhy(t, "GRD-AC26 "+tt.name, a, map[string]string{tt.field: tt.says})
 			sameFields(t, "GRD-AC26 still on the page", filled(t, a, "/admin/forms/f1/edit"), kept(sent))
 			if after := onlyForm(t, s); after != before {
 				t.Errorf("GRD-AC26 the form is %+v now, was %+v", after, before)
@@ -493,7 +498,13 @@ func TestSettingsAreNeverSaidToBeSavedWhenTheyAreNot(t *testing.T) { // GRD-AC26
 	v := admin(t, r)
 	watchQueries(t, s).eachRefused(v, func() answer { return v.post("/admin/forms/f1/edit", sent) }, func(where string, a answer) {
 		if f := onlyForm(t, s); f != before {
-			t.Fatalf("GRD-AC26 %s: it was saved: %+v", where, f)
+			if a.to == "" { // what was refused may be read beside the save, which then went well and says so
+				t.Fatalf("GRD-AC26 %s: it was saved, and the answer is %d: %+v", where, a.status, f)
+			}
+			if err := s.UpdateForm(before); err != nil {
+				t.Fatal(err)
+			}
+			return
 		}
 		if a.to != "" {
 			t.Errorf("GRD-AC26 %s: nothing was saved, and it goes on to %q", where, a.to)
@@ -502,6 +513,9 @@ func TestSettingsAreNeverSaidToBeSavedWhenTheyAreNot(t *testing.T) { // GRD-AC26
 		if n := strings.Count(a.words, notSaved); n != 1 {
 			t.Errorf("GRD-AC26 %s: %q is there %d times, want once: %d %.200q", where, notSaved, n, a.status, a.body)
 			return
+		}
+		if a.status != 500 {
+			t.Errorf("GRD-AC26 %s: nothing was saved, and the status is %d, want 500", where, a.status)
 		}
 		sameFields(t, "GRD-AC26 "+where, filled(t, a, "/admin/forms/f1/edit"), sent)
 	})
@@ -552,6 +566,9 @@ func TestAFormThatCantBeReadOrRemovedSaysSo(t *testing.T) { // GRD-AC26
 				return
 			}
 			sameFields(t, "GRD-AC26 "+where, filled(t, a, "/admin/forms/new"), typed())
+			if a.status != 500 {
+				t.Errorf("GRD-AC26 %s: nothing was made, and the status is %d, want 500", where, a.status)
+			}
 		}
 	})
 	hadForms, hadMessages = count() // One was made at last.
