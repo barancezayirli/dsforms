@@ -77,6 +77,12 @@ type Submission struct {
 	// or for a row held before this was recorded. Read it through
 	// QuarantinedSince, which owns the fallback.
 	HeldAt time.Time
+
+	// RuleID names the filter rule that decided how this is stored, "" for none.
+	// The two writers count it on the rule in the same turn as the message, so
+	// the count and the messages agree and a visitor waits once. It is not a
+	// column: a read leaves it empty.
+	RuleID string
 }
 
 // CreateSubmission creates a new submission. created_at is written explicitly so
@@ -100,14 +106,25 @@ func (s *Store) CreateSubmission(sub Submission) error {
 	// conventions: this one reads sub.SpamScore, CreateHeldSubmission takes it as
 	// a parameter and ignores the field. Nothing in the types says so, which is
 	// why both doc comments do.
-	_, err := s.conn().Exec(
+	tx, err := s.conn().Begin()
+	if err != nil {
+		return fmt.Errorf("create submission: begin: %w", err)
+	}
+	defer tx.Rollback() //nolint:errcheck // no-op once Commit succeeds
+
+	if _, err := tx.Exec(
 		"INSERT INTO submissions (id, form_id, data, ip, created_at, spam_score, held_threshold) "+
 			"VALUES (?, ?, ?, ?, ?, ?, ?)",
 		sub.ID, sub.FormID, sub.RawData, sub.IP, sqliteTimestamp(createdAt),
 		sub.SpamScore, sub.HeldThreshold,
-	)
-	if err != nil {
+	); err != nil {
 		return fmt.Errorf("create submission: %w", err)
+	}
+	if err := countRuleHit(tx, sub.RuleID); err != nil {
+		return fmt.Errorf("create submission: %w", err)
+	}
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("create submission: commit: %w", err)
 	}
 	return nil
 }

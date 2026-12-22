@@ -229,6 +229,10 @@ func (s *Store) CreateHeldSubmission(sub Submission, score, threshold int, signa
 		}
 	}
 
+	if err := countRuleHit(tx, sub.RuleID); err != nil {
+		return fmt.Errorf("create held submission: %w", err)
+	}
+
 	if err := tx.Commit(); err != nil {
 		return fmt.Errorf("create held submission: commit: %w", err)
 	}
@@ -343,16 +347,29 @@ func (s *Store) RestoreSubmission(id string) (Submission, error) {
 	// The AND is_held = 1 guard is what makes this idempotent: a double-click or
 	// a resubmitted POST affects no rows and returns ErrNotFound rather than
 	// restoring twice and sending the withheld notification twice.
-	sub, err := scanHeld(s.conn().QueryRow(
+	tx, err := s.conn().Begin()
+	if err != nil {
+		return Submission{}, fmt.Errorf("restore submission: begin: %w", err)
+	}
+	defer tx.Rollback() //nolint:errcheck // no-op once Commit succeeds
+
+	sub, err := scanHeld(tx.QueryRow(
 		"UPDATE submissions SET is_held = 0, read = 0, held_at = '' WHERE id = ? AND is_held = 1 "+
 			"RETURNING "+heldColumns, id))
 	if err != nil {
 		if errors.Is(err, ErrNotFound) {
 			// The AND is_held = 1 guard makes a second restore affect no rows.
 			// Same question as above: already restored, or gone entirely?
+			// The turn goes back first: an in-memory store has one connection.
+			if err := tx.Rollback(); err != nil {
+				return Submission{}, fmt.Errorf("restore submission: %w", err)
+			}
 			return Submission{}, s.classifyMissingHeld(id)
 		}
 		return Submission{}, fmt.Errorf("restore submission: %w", err)
+	}
+	if err := tx.Commit(); err != nil {
+		return Submission{}, fmt.Errorf("restore submission: commit: %w", err)
 	}
 	return sub, nil
 }

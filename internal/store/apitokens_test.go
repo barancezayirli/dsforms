@@ -321,16 +321,14 @@ func TestTouchAPITokenRecordsLastUse(t *testing.T) {
 		t.Errorf("LastUsedAt = %v on a fresh token, want the zero time", tok.LastUsedAt)
 	}
 
-	if err := s.TouchAPIToken(tok.ID); err != nil {
-		t.Fatalf("TouchAPIToken error = %v", err)
-	}
+	touched(t, s, tok.ID)
 
 	got, err := s.GetAPIToken(raw)
 	if err != nil {
 		t.Fatalf("GetAPIToken error = %v", err)
 	}
 	if got.LastUsedAt.IsZero() {
-		t.Error("LastUsedAt is still zero after TouchAPIToken")
+		t.Error("LastUsedAt is still zero after the token was used")
 	}
 }
 

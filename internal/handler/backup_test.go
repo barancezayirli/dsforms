@@ -214,7 +214,7 @@ func createMultipartFile(t *testing.T, fieldName, fileName, filePath string) (*b
 // failingReopenStore wraps the real store and fails Reopen, so the two
 // post-swap outcomes are reachable from a handler test.
 //
-// BackupStore is two methods, which is what makes this possible at all — while
+// BackupStore is three methods, which is what makes this possible at all — while
 // the field was *store.Store there was no way to reach these branches without
 // breaking the filesystem underneath a live database.
 type failingReopenStore struct {
@@ -224,6 +224,8 @@ type failingReopenStore struct {
 }
 
 func (f *failingReopenStore) DB() *sql.DB { return f.inner.DB() }
+
+func (f *failingReopenStore) BringUpToDate(path string) error { return f.inner.BringUpToDate(path) }
 
 func (f *failingReopenStore) Reopen(path string) error {
 	f.reopens++

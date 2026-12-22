@@ -2,6 +2,7 @@ package backup_test
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -20,17 +21,6 @@ import (
 // killed after any one of its steps, the start and every command refuse, or open
 // a data file that is whole. Whoever then does what is said has every message.
 func TestARestoreKilledAfterAnyStep(t *testing.T) {
-	// aside copies a stop's folder, so that each look starts from the same one.
-	aside := func(t *testing.T, s backup.Stop) string {
-		t.Helper()
-		dir := t.TempDir()
-		if err := os.CopyFS(dir, os.DirFS(filepath.Dir(s.DBPath))); err != nil {
-			t.Fatal(err)
-		}
-		path := filepath.Join(dir, filepath.Base(s.DBPath))
-		t.Setenv("DB_PATH", path)
-		return path
-	}
 	// opened gives what the app then has.
 	opened := func(t *testing.T) (ids []string, torn bool) {
 		t.Helper()
@@ -58,6 +48,15 @@ func TestARestoreKilledAfterAnyStep(t *testing.T) {
 			end += ", with a journal and a log"
 		}
 		stops := backup.StopsOf(t, run.end, run.kept)
+		back := 0 // the steps of an undoing: a file goes back to its name
+		for _, stop := range stops {
+			if from, _, moved := strings.Cut(stop.Step, " to "); moved && strings.Contains(from, backup.RollbackSuffix) {
+				back++
+			}
+		}
+		if (back > 0) != (run.end != backup.Works) {
+			t.Fatalf("%s: %d steps of it put a file back", end, back)
+		}
 		if len(stops) < 2 {
 			t.Fatalf("%s: found only %d steps, so this looks in the wrong place", end, len(stops))
 		}
@@ -91,6 +90,7 @@ func TestARestoreKilledAfterAnyStep(t *testing.T) {
 					if got, torn := opened(t); torn || !slices.Equal(got, backup.Had) {
 						t.Errorf("after doing what is said it holds %q, torn %v, want %q. It said:\n%s", got, torn, backup.Had, refusal)
 					}
+					canWrite(t, path)
 					return
 				}
 
@@ -104,14 +104,19 @@ func TestARestoreKilledAfterAnyStep(t *testing.T) {
 				}
 				parked := file.ParkedCopies()
 				got, torn := opened(t)
+				if !torn {
+					canWrite(t, path) // F3: no restore is running any more
+				}
 				if !torn && slices.Equal(got, backup.Had) {
 					return
 				}
 				// What the failed opening wrote may be there too. Where that was
 				// stopped in the middle of a write, the undoing takes its journal
-				// away before the file: this once the start opens a file with half
-				// a write in it, and it must warn of the one that is whole.
-				taken := run.kept.Journal && run.end == backup.CannotBeOpen && stop.Step == "without "+filepath.Base(path)+"-journal"
+				// away before the file: from then until the file is gone the start
+				// opens a file with half a write in it, and it must warn of the one
+				// that is whole.
+				name := "without " + filepath.Base(path)
+				taken := run.kept.Journal && run.end == backup.CannotBeOpen && slices.Contains([]string{name + "-journal", name + "-wal"}, stop.Step)
 				if restored := slices.DeleteFunc(slices.Clone(got), func(id string) bool { return id == "half" }); !taken && (torn || !slices.Equal(restored, backup.InBackup)) {
 					t.Fatalf("it holds %q, torn %v, want all the install had or what was restored", got, torn)
 				}
@@ -135,6 +140,82 @@ func TestARestoreKilledAfterAnyStep(t *testing.T) {
 					t.Errorf("with the copies the start warns of moved back it holds %q, torn %v, want %q", got, torn, backup.Had)
 				}
 			})
+		}
+	}
+}
+
+// aside copies a stop's folder, so that each look starts from the same one, and
+// gives the data file's place in it.
+func aside(t *testing.T, s backup.Stop) string {
+	t.Helper()
+	dir := t.TempDir()
+	if err := os.CopyFS(dir, os.DirFS(filepath.Dir(s.DBPath))); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(dir, filepath.Base(s.DBPath))
+	t.Setenv("DB_PATH", path)
+	return path
+}
+
+// TestTheRestoreAfterOneThatWasKilled is F3: whatever was left, after what the start
+// says is done, the next restore works. It stops first only for a file, a log or a
+// journal that was set aside, and then works after what it says is done.
+func TestTheRestoreAfterOneThatWasKilled(t *testing.T) {
+	next := filepath.Join(t.TempDir(), "next.db")
+	backup.SeedBackupFile(t, next, "next")
+	upload, err := os.ReadFile(next)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want, _ := contents(t, next)
+	for _, end := range []string{backup.Works, backup.CannotBeOpen} { // every step there is
+		stops := backup.StopsOf(t, end, backup.Kept{Log: true})
+		alone := 0 // the stops that leave shared memory with no file
+		for i, stop := range stops {
+			t.Run(fmt.Sprintf("F3 %s, step %d", end, i+1), func(t *testing.T) {
+				t.Logf("killed after: %s", stop.Step)
+				path := aside(t, stop)
+				there := func(part string) bool { _, err := os.Lstat(path + part); return err == nil }
+				if there(backup.RollbackSuffix+"-shm") && !there(backup.RollbackSuffix) || there("-shm") && !there("") {
+					alone++
+				}
+				if _, refusal := config.ResolveDBPath(); refusal != nil {
+					dirstate.Advised(t, refusal.Error(), false)[0].Do(t, nil)
+				}
+				s, err := store.Open(path)
+				if err != nil {
+					t.Fatal(err)
+				}
+				defer s.Close()
+				restore := func() error {
+					t.Helper()
+					again := filepath.Join(filepath.Dir(path), "next.db")
+					if err := os.WriteFile(again, upload, 0o600); err != nil {
+						t.Fatal(err)
+					}
+					return backup.Import(s, again, path)
+				}
+				holdsSomething := there(backup.RollbackSuffix) || there(backup.RollbackSuffix+"-wal") || there(backup.RollbackSuffix+"-journal")
+				err = restore()
+				if stopped := errors.Is(err, backup.ErrNotAttempted); stopped != holdsSomething {
+					t.Errorf("the next restore ended with %v; is there something to keep: %v", err, holdsSomething)
+				}
+				if err != nil {
+					dirstate.Advised(t, err.Error(), false)[0].Do(t, nil)
+					if err := restore(); err != nil {
+						t.Fatalf("after doing what it says the next restore ended with %v", err)
+					}
+				}
+				if got, torn := contents(t, path); torn || !slices.Equal(got, want) {
+					t.Errorf("it holds %q, torn %v, want %q", got, torn, want)
+				}
+				if left, err := filepath.Glob(path + backup.RollbackSuffix + "*"); err != nil || len(left) != 0 {
+					t.Errorf("this is left: %q, %v", left, err)
+				}
+			})
+		}
+		if alone == 0 {
+			t.Errorf("%s: no step left shared memory alone, so this looks in the wrong place", end)
 		}
 	}
 }
@@ -184,6 +265,20 @@ func TestARestoreThatCannotBeUndoneSaysWhatToDo(t *testing.T) {
 			dirstate.Advised(t, refusal.Error(), false)[0].Do(t, nil)
 			had("starting again and doing what that says")
 		})
+	}
+}
+
+// canWrite fails unless a write to the data file is done, by the server or a command
+// that starts now.
+func canWrite(t *testing.T, path string) {
+	t.Helper()
+	s, err := store.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	if err := s.CreateForm(store.Form{ID: "after the start", Name: "after"}); err != nil {
+		t.Errorf("F3 after a restore that was killed nobody can write: %v", err)
 	}
 }
 

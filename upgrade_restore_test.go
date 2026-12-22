@@ -119,8 +119,8 @@ func (v *visitor) upload(content []byte) answer {
 }
 
 // TestAWrongFileChangesNothing uploads what is no backup into an install with the
-// data of 1.3.0. The last one gets as far as the data file's place and can't be
-// opened there, so the data from before has to come back.
+// data of 1.3.0. The last one has the tables and can't be brought up to date, which is
+// found out before anything moves.
 func TestAWrongFileChangesNothing(t *testing.T) { // GRD-R8, GRD-AC14
 	t.Parallel()
 	backup, err := os.ReadFile(filepath.Join(oldFolder, "v1.3.0-backup-page.db"))
@@ -131,7 +131,7 @@ func TestAWrongFileChangesNothing(t *testing.T) { // GRD-R8, GRD-AC14
 	for i := 4096; i < len(damaged); i += 4096 { // the start of every page but the first
 		copy(damaged[i:], "no longer a page of a database")
 	}
-	const refused, cameBack = "That file was rejected. Your database is unchanged.", "Restore failed. Your existing database is unchanged and still in use."
+	const refused = "That file was rejected. Your database is unchanged."
 	for _, tc := range []struct {
 		name    string
 		content []byte
@@ -143,7 +143,7 @@ func TestAWrongFileChangesNothing(t *testing.T) { // GRD-R8, GRD-AC14
 		{"GRD-R8 another program that has people too", aDatabase(t, "CREATE TABLE users (id INTEGER PRIMARY KEY, email TEXT)", "INSERT INTO users (email) VALUES ('a@example.com')"), refused},
 		{"GRD-R8 half a backup", backup[:len(backup)/2], refused},
 		{"GRD-R8 a damaged backup", damaged, refused},
-		{"GRD-AC14 one that can't be opened in the data file's place", aDatabase(t, "CREATE TABLE users (id TEXT)", "CREATE TABLE forms (id TEXT)", "CREATE TABLE submissions (id TEXT)"), cameBack},
+		{"GRD-AC14 one that can't be brought up to date", aDatabase(t, "CREATE TABLE users (id TEXT)", "CREATE TABLE forms (id TEXT)", "CREATE TABLE submissions (id TEXT)"), refused},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
