@@ -223,7 +223,9 @@ func toWAL(path string) error {
 // finish. Setting aside is a rename, which overwrites its destination, so the
 // next restore would silently destroy what may be the only copy of the messages.
 // config.ResolveDBPath refuses a start that would hide it; this holds for
-// whatever still got a database there.
+// whatever still got a database there. Shared memory alone is nothing to keep: it
+// is cleared, and where that fails the restore goes on, since it is replaced or
+// removed later.
 func nothingLeft(dbPath string) error {
 	beside, err := sqlfile.LookOnDisk(dbPath)
 	if err != nil {
@@ -231,6 +233,10 @@ func nothingLeft(dbPath string) error {
 			ErrRejected, ErrNotAttempted, err)
 	}
 	if len(beside.Left) == 0 {
+		alone := dbPath + rollbackSuffix + sqlfile.Shared
+		if err := remove(alone); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			log.Printf("import: warning: could not clear what an earlier restore left: %v", err)
+		}
 		return nil
 	}
 	return fmt.Errorf("%w: %w: a restore did not finish, and what it set aside is still there: %s. "+

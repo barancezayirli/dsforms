@@ -14,6 +14,7 @@
 - The turn a restore keeps is SQLite's own: it takes the turn to write on the uploaded file before anything moves, and keeps it until it is finished or undone. There is no lock on the data folder, so a restore works on every disk where the app itself works.
 - After a restore that could not be undone, whoever writes is told that the service has to be restarted, not to try again.
 - While a restore is undone, the restored file goes before its `-shm`, which holds the turn. At no step is a write of another process answered as stored and then gone.
+- A `-shm` whose data file is not there holds no message and nobody's turn. It never stops a restore or causes a warning, and the next restore clears it. A `-wal` or `-journal` set aside still stops the next restore, also when it is alone: it may hold messages.
 - A rush on a slow disk stays as it is. The disk's own speed is the limit, and each message is safe on it before the visitor is told "ok": `synchronous=FULL` stays, since `NORMAL` would be many times faster and could lose answered messages in a power cut. Whoever is refused hears it after 30 seconds, and nothing refused is stored.
 
 Messages stored on Linux, two runs each, both versions in the same container on a disk that does 50 safe writes a second (measured at 025b568):

@@ -1,7 +1,7 @@
 # F3 · build
 
 On `phase-1/f3-rush`. From 16ec05c: 26dedcd (S3), 7fd77f7 (S1), d81b710 (S2, S4), 82b78e4 (N1).
-Last round, from a2f5deb: the phase branch merged in, and K1, the order of an undo.
+From a2f5deb: the phase branch merged in, and 14c3455 (K1, the order of an undo). Last: K3.
 
 ## Where it is
 - Queue: `internal/store/queue.go` (`turns`, one per pool; `writes` says what stands in it, by
@@ -16,6 +16,8 @@ Last round, from a2f5deb: the phase branch merged in, and K1, the order of an un
   in the -shm: removed before its file, another process makes a new -shm, finds no lock, and is
   told "stored" for what then goes. Every place that removes a database uses this order. When
   the file can't be removed, the -shm stays, and the turn with it.
+- What a killed restore left: `nothingLeft` stops for a file, log or journal set aside. A -shm
+  without its file is not in `sqlfile.Standing.Left`, so it is named nowhere, and is cleared.
 - Upload: `Store.BringUpToDate`, with the address's options, before anything moves. `Reopen`
   opens with ours alone, then gives the pool all of them.
 - After a restore that could not be undone: `handler.Restart`, a guard before every route but

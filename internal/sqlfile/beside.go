@@ -34,7 +34,7 @@ type Standing struct {
 
 	Parked     string   // the file a restore set aside, "" when there is none
 	ParkedLogs []string // its journal and log that hold something
-	Left       []string // every file of it that is there
+	Left       []string // every file of it that is there, but no shared memory alone
 }
 
 // Look says what stands beside name. look follows links and there does not; both
@@ -68,7 +68,8 @@ func Look(name string, there, look func(string) (fs.FileInfo, error)) (Standing,
 		if err != nil {
 			return s, err
 		}
-		if info == nil {
+		// Shared memory without its file holds no message, and nobody's lock.
+		if info == nil || part == Shared && s.Parked == "" {
 			continue
 		}
 		s.Left = append(s.Left, parked)
