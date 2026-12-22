@@ -279,6 +279,45 @@ func TestALogThatIsStillAside(t *testing.T) {
 	}
 }
 
+// TestALoopOfLinksIsRefused is GRD-R5: links on the way to the data file that lead
+// back to themselves, also over a folder that is not there. It says so and ends.
+func TestALoopOfLinksIsRefused(t *testing.T) {
+	t.Parallel()
+	built := forAnyFolder(t)
+	for _, tc := range []struct {
+		set   string
+		links map[string]string
+	}{
+		{"data/loop/../x.db", map[string]string{"loop": "loop"}},
+		{"data/loop/../x.db", map[string]string{"loop": "gone/../loop"}},
+		{"data/loop/../x.db", map[string]string{"loop": "gone/../other", "other": "gone/../loop"}},
+		{"file:data/loop/../x.db", map[string]string{"loop": "gone/../loop"}},
+		{"data/loop", map[string]string{"loop": "gone/../loop"}},
+		{"data/loop", map[string]string{"loop": "loop/../loop"}},
+	} {
+		t.Run(fmt.Sprint("GRD-R5 ", tc.set, " ", tc.links), func(t *testing.T) {
+			t.Parallel()
+			p := newProgram(t, built)
+			p.db = tc.set
+			dataFile(t, p.data("x.db"), "shop")
+			for name, to := range tc.links {
+				if err := os.Symlink(to, p.data(name)); err != nil {
+					t.Fatal(err)
+				}
+			}
+			for _, args := range [][]string{nil, {"user", "list"}} {
+				said := p.refuses(t, args...)
+				if len(said) > 1000 {
+					t.Fatalf("%q says far too much: %.300s", args, said)
+				}
+				if !strings.Contains(said, "in a loop") || !strings.Contains(said, "data/loop") || strings.Contains(said, "Cannot read the data folder") {
+					t.Errorf("%q says %q, want that data/loop is a loop, and nothing wrong with the folder", args, said)
+				}
+			}
+		})
+	}
+}
+
 // TestTheGuideSaysARestartIsSafe is GRD-AC10: one advice everywhere. A start that
 // finds something missing stops, so nobody has to keep the service from starting.
 func TestTheGuideSaysARestartIsSafe(t *testing.T) {

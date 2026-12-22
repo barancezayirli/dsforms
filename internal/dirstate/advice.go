@@ -15,7 +15,7 @@ import (
 // These are the words it knows, each FILE with its whole path. Anything else
 // about moving or putting is a fault: it could be read in two ways.
 //
-//	move FILE back to FILE            and more after it: and FILE back to FILE
+//	move FILE back to FILE            and more after it: , FILE back to FILE and FILE back to FILE
 //	move FILE to FILE                 also: or to another folder
 //	move FILE to another folder       and more before it: move FILE and FILE to …
 //	put FILE back                     from where the owner has it
@@ -177,10 +177,11 @@ func stepsOf(t testing.TB, sentence, it string, before []step) []step {
 				for _, f := range files {
 					steps = append(steps, step{"move", f, to})
 				}
-				if at(i+1) != "and" || !strings.Contains(at(i+2), "/") {
+				if at(i+1) == "and" && strings.Contains(at(i+2), "/") {
+					i++
+				} else if !strings.HasSuffix(words[i], ",") || !strings.Contains(at(i+1), "/") {
 					break
 				}
-				i++
 			}
 		}
 	}

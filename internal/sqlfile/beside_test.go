@@ -188,7 +188,8 @@ func TestTheWordsForWhatToDo(t *testing.T) {
 }
 
 // TestReturnKnowsWhoseALogIs is GRD-AC10: one that is played into the wrong file
-// destroys it, and the right one that is taken away loses messages.
+// destroys it, and the right one that is taken away loses messages. A restore moves
+// the journal and the log one after the other, so each is judged by its own kind.
 func TestReturnKnowsWhoseALogIs(t *testing.T) {
 	t.Parallel()
 	const file, itsLog, itsJournal = "/x.rollback", "/x.rollback-wal", "/x.rollback-journal"
@@ -209,10 +210,16 @@ func TestReturnKnowsWhoseALogIs(t *testing.T) {
 			"move /x-journal to another folder and then " + back, ""},
 		{"the journal of an empty file, and its log", []string{file}, []string{"/x-journal", "/x-wal"}, true,
 			"move /x-journal to another folder and then " + back, " Leave /x-wal where it is."},
+		{"its log, and its journal is parked already", []string{file, itsJournal}, []string{"/x-wal"}, false,
+			back + " and /x.rollback-journal back to /x-journal", " Leave /x-wal where it is."},
+		{"its journal, and its log is parked still", []string{file, itsLog}, []string{"/x-journal"}, false,
+			back + " and /x.rollback-wal back to /x-wal", " Leave /x-journal where it is."},
 		{"another's log, since its own is parked", []string{file, itsLog}, []string{"/x-wal"}, false,
 			"move /x-wal to another folder and then " + back + " and /x.rollback-wal back to /x-wal", ""},
-		{"another's journal and log, since its journal is parked", []string{file, itsJournal}, []string{"/x-journal", "/x-wal"}, false,
-			"move /x-journal and /x-wal to another folder and then " + back + " and /x.rollback-journal back to /x-journal", ""},
+		{"another's journal, since its own is parked, and its log", []string{file, itsJournal}, []string{"/x-journal", "/x-wal"}, false,
+			"move /x-journal to another folder and then " + back + " and /x.rollback-journal back to /x-journal", " Leave /x-wal where it is."},
+		{"another's journal and log, since both of its own are parked", []string{file, itsJournal, itsLog}, []string{"/x-journal", "/x-wal"}, false,
+			"move /x-journal and /x-wal to another folder and then " + back + ", /x.rollback-journal back to /x-journal and /x.rollback-wal back to /x-wal", ""},
 	} {
 		if do, leave := Return(tc.parked, tc.logs, tc.empty); do != tc.do || leave != tc.leave {
 			t.Errorf("GRD-AC10 %s: %q and %q, want %q and %q", tc.name, do, leave, tc.do, tc.leave)

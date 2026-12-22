@@ -41,18 +41,23 @@ func TestARestoreKilledAfterAnyStep(t *testing.T) {
 		return contents(t, file.Path)
 	}
 
+	log, journal, both := backup.Kept{Log: true}, backup.Kept{Journal: true}, backup.Kept{Journal: true, Log: true}
 	for _, run := range []struct {
-		end      string
-		journals bool
+		end  string
+		kept backup.Kept
 	}{
-		{backup.Works, false}, {backup.CannotBeMoved, false}, {backup.CannotBeOpen, false},
-		{backup.Works, true}, {backup.CannotBeMoved, true}, {backup.CannotBeOpen, true},
+		{backup.Works, log}, {backup.CannotBeMoved, log}, {backup.CannotBeOpen, log},
+		{backup.Works, journal}, {backup.CannotBeMoved, journal}, {backup.CannotBeOpen, journal},
+		{backup.Works, both}, {backup.CannotBeMoved, both}, {backup.CannotBeOpen, both},
 	} {
 		end := run.end
-		if run.journals {
+		switch run.kept {
+		case journal:
 			end += ", with journals"
+		case both:
+			end += ", with a journal and a log"
 		}
-		stops := backup.StopsOf(t, run.end, run.journals)
+		stops := backup.StopsOf(t, run.end, run.kept)
 		if len(stops) < 2 {
 			t.Fatalf("%s: found only %d steps, so this looks in the wrong place", end, len(stops))
 		}
@@ -106,7 +111,7 @@ func TestARestoreKilledAfterAnyStep(t *testing.T) {
 				// stopped in the middle of a write, the undoing takes its journal
 				// away before the file: this once the start opens a file with half
 				// a write in it, and it must warn of the one that is whole.
-				taken := run.journals && run.end == backup.CannotBeOpen && stop.Step == "without "+filepath.Base(path)+"-journal"
+				taken := run.kept.Journal && run.end == backup.CannotBeOpen && stop.Step == "without "+filepath.Base(path)+"-journal"
 				if restored := slices.DeleteFunc(slices.Clone(got), func(id string) bool { return id == "half" }); !taken && (torn || !slices.Equal(restored, backup.InBackup)) {
 					t.Fatalf("it holds %q, torn %v, want all the install had or what was restored", got, torn)
 				}

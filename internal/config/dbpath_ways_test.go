@@ -305,6 +305,67 @@ func TestALinkInTheDataFilesPlace(t *testing.T) {
 	}
 }
 
+// TestHowManyLinksAreFollowed is GRD-R5: as many on the way to the data file's folder
+// as on the way to the file, and one more is a loop for both. Links that lead back to
+// themselves are in TestALoopOfLinksIsRefused, on the program.
+func TestHowManyLinksAreFollowed(t *testing.T) {
+	loop := func(set string) bool {
+		t.Helper()
+		t.Setenv("DB_PATH", set)
+		_, err := ResolveDBPath()
+		if err != nil && (!strings.Contains(err.Error(), "in a loop") || strings.Contains(err.Error(), "Cannot read the data folder")) {
+			t.Fatalf("GRD-R5 %s: it says %q, want that the links are a loop", filepath.Base(set), err)
+		}
+		return err != nil
+	}
+	// The temporary folder can be behind a link of its own, which counts too.
+	dir, err := filepath.EvalSymlinks(dataFolder(t, "x.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(filepath.Join(dir, "sub"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	const most = 60
+	limits := map[string]int{}
+	for _, tc := range []struct{ kind, end, through, after string }{
+		{"file", "x.db", "", ""},
+		{"folder", "sub", "", "/../x.db"},
+		{"folder over one that is not there", "sub", "gone/../", "/../x.db"},
+		{"folder that is not there", "nowhere", "", "/../x.db"},
+	} {
+		to := tc.end
+		for n := 1; n <= most; n++ {
+			name := fmt.Sprintf("%s %d", tc.kind, n)
+			if err := os.Symlink(tc.through+to, filepath.Join(dir, name)); err != nil {
+				t.Fatal(err)
+			}
+			if to = name; loop(filepath.Join(dir, name) + tc.after) {
+				break
+			}
+			limits[tc.kind] = n
+		}
+	}
+	for kind, n := range limits {
+		if n != limits["file"] || n < 10 || n == most {
+			t.Errorf("GRD-R5 %d links to a %s are followed, and %d to a file", n, kind, limits["file"])
+		}
+	}
+	if len(limits) != 4 {
+		t.Fatalf("GRD-R5 of some kind not one link is followed: %v", limits)
+	}
+	// One link to the file, and the others on the way to that file's folder.
+	for others, want := range map[int]bool{limits["file"] - 1: false, limits["file"]: true} {
+		mixed := filepath.Join(dir, fmt.Sprint("mixed ", others))
+		if err := os.Symlink(fmt.Sprintf("folder %d/../x.db", others), mixed); err != nil {
+			t.Fatal(err)
+		}
+		if got := loop(mixed); got != want {
+			t.Errorf("GRD-R5 1 link to the file over %d to a folder: a loop is %v, want %v; %d are followed", others, got, want, limits["file"])
+		}
+	}
+}
+
 // TestFoundBothSaysWhichIsWhich is GRD-AC9: after design E4's sentence, each
 // file's size and last change, so a person can tell them apart without a tool.
 // What came last can be only in the log beside the file, so its change counts.

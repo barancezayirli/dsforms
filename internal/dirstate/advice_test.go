@@ -24,6 +24,8 @@ func TestAdviceIsFollowedToTheWord(t *testing.T) {
 			"[move /d/x.rollback /d/x|move /d/x.rollback-wal /d/x-wal]"},
 		{"Move /d/a-wal to /d/b-wal, or to another folder if you do not need it.", false,
 			"[move /d/a-wal /d/b-wal] or [move /d/a-wal ]"},
+		{"Move /d/a.rollback back to /d/a, /d/b.rollback back to /d/b and /d/c.rollback back to /d/c.", false,
+			"[move /d/a.rollback /d/a|move /d/b.rollback /d/b|move /d/c.rollback /d/c]"},
 		{"Move /d/a, /d/b and /d/c to another folder.", false, "[move /d/a |move /d/b |move /d/c ]"},
 		{"Put /d/x back and start again,\nor move /d/x-wal to another folder if you do not need it.", false,
 			"[put /d/x ] or [move /d/x-wal ]"},
@@ -146,6 +148,33 @@ func TestAHalfWrittenFileIsWholeAgainWithItsJournal(t *testing.T) {
 	}
 	if _, err := os.Lstat(path + "-journal"); !os.IsNotExist(err) {
 		t.Errorf("SQLite did not use the journal: %v", err)
+	}
+
+	// With a log too, it needs both: each has something that is nowhere else.
+	before := read(t, path)
+	for without, want := range map[string]string{"": "2 forms, 1 messages", "-wal": "1 forms, 1 messages", "-journal": ""} {
+		two := filepath.Join(t.TempDir(), "two.db")
+		write(t, two, before)
+		HalfWritten(t, two)
+		AddLog(t, two, "INSERT INTO forms VALUES ('late')")
+		if without != "" {
+			if err := os.Remove(two + without); err != nil {
+				t.Fatal(err)
+			}
+		}
+		db, err := sql.Open("sqlite", two)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var got string
+		err = db.QueryRow("SELECT (SELECT count(*) FROM forms) || ' forms, ' || (SELECT count(*) FROM submissions) || ' messages'").Scan(&got)
+		if want != "" && (err != nil || got != want) {
+			t.Errorf("without %q it has %q, %v; want %q", without, got, err, want)
+		}
+		if want == "" && err == nil && got == "2 forms, 1 messages" {
+			t.Error("without its journal it has everything")
+		}
+		db.Close()
 	}
 
 	// The journal of a new database, on the other hand, empties a file.

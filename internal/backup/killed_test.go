@@ -20,6 +20,9 @@ const (
 	CannotBeOpen  = "the restored file cannot be opened"
 )
 
+// Kept is what the data file keeps beside it, for StopsOf.
+type Kept struct{ Journal, Log bool }
+
 // Stop is what a restore leaves that is killed after one of its steps.
 type Stop struct {
 	Step     string
@@ -35,11 +38,11 @@ var Had, InBackup = []string{"f1", "had", "late"}, []string{"backed-up", "f2"}
 
 // StopsOf runs one restore to its end and returns a stop for each file it moved
 // or removed. A command has the data file open and writes last, after the restore
-// wrote the log into the file. With journals, the data file is not in WAL mode, that
+// wrote the log into the file. With a journal, the data file is not in WAL mode, that
 // command is killed in the middle of its write, and so is who opens the restored
-// file when it cannot be opened. It replaces rename and remove, so its test must not
-// be parallel.
-func StopsOf(t *testing.T, end string, journals bool) []Stop {
+// file when it cannot be opened. With both, "late" is in a log over that. It replaces
+// rename and remove, so its test must not be parallel.
+func StopsOf(t *testing.T, end string, kept Kept) []Stop {
 	t.Helper()
 	live, dbPath, upload := restoreFixture(t)
 	defer live.Close()
@@ -55,9 +58,11 @@ func StopsOf(t *testing.T, end string, journals bool) []Stop {
 		t.Fatal(err)
 	}
 	var beside *sql.DB
-	if journals {
-		if err := live.CreateForm(store.Form{ID: Had[2], Name: Had[2]}); err != nil {
-			t.Fatal(err)
+	if kept.Journal {
+		if !kept.Log {
+			if err := live.CreateForm(store.Form{ID: Had[2], Name: Had[2]}); err != nil {
+				t.Fatal(err)
+			}
 		}
 		outOfWALMode(t, live, dbPath)
 	} else {
@@ -73,10 +78,16 @@ func StopsOf(t *testing.T, end string, journals bool) []Stop {
 		}
 	}
 	s.onClosed = func() {
-		if journals {
-			dirstate.HalfWritten(t, dbPath)
-		} else if _, err := beside.Exec("INSERT INTO forms (id, name) VALUES (?, ?)", Had[2], Had[2]); err != nil {
-			t.Fatal(err)
+		late := fmt.Sprintf("INSERT INTO forms (id, name) VALUES ('%s', 'late')", Had[2])
+		if !kept.Journal {
+			if _, err := beside.Exec(late); err != nil {
+				t.Fatal(err)
+			}
+			return
+		}
+		dirstate.HalfWritten(t, dbPath)
+		if kept.Log {
+			dirstate.AddLog(t, dbPath, late)
 		}
 	}
 	s.onOpen = func(n int) error {
@@ -84,7 +95,7 @@ func StopsOf(t *testing.T, end string, journals bool) []Stop {
 			opened = end == Works
 			return nil
 		}
-		if journals {
+		if kept.Journal {
 			dirstate.HalfWritten(t, dbPath)
 		} else {
 			leaveALog(t, dbPath)

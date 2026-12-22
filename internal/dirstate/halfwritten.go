@@ -39,6 +39,28 @@ func HalfWritten(t testing.TB, path string) {
 	}
 }
 
+// AddLog puts a log beside a file HalfWritten made, so that it needs both: do is in
+// the log alone, which is of the file as its journal makes it.
+func AddLog(t testing.TB, path, do string) {
+	t.Helper()
+	copied := filepath.Join(t.TempDir(), "copy.db")
+	write(t, copied, read(t, path))
+	write(t, copied+"-journal", read(t, path+"-journal"))
+	db, err := sql.Open("sqlite", copied)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	db.SetMaxOpenConns(1)
+	// The file's first page says that it has a log, so it has to be in the log too.
+	for _, one := range []string{"PRAGMA journal_mode = WAL", "PRAGMA wal_autocheckpoint = 0", do, "PRAGMA user_version = 1"} {
+		if _, err := db.Exec(one); err != nil {
+			t.Fatalf("%s: %v", one, err)
+		}
+	}
+	write(t, path+"-wal", read(t, copied+"-wal"))
+}
+
 // HalfMade is the same for a new database: path has nothing in it yet, and
 // path-journal says so.
 func HalfMade(t testing.TB, path string) {

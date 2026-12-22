@@ -63,7 +63,9 @@ Tried on a throwaway fix: all green on macOS and Linux, `T6-docker.sh` too, and 
 
 - **The words a message may use to say what to do** are at the top of `internal/dirstate/advice.go`: whole names, never "it" or "both", one sentence for each way.
 - **A log still aside beside its file:** no kill leaves that, but an owner does who deletes `FILE.rollback` after the start's warning and not its log. So the refusal asks: "If you moved FILE.rollback back to FILE, move FILE.rollback-wal to FILE-wal. If not, move FILE.rollback-wal to another folder." With a log beside FILE already, only the second.
-- **Whose log is beside the empty place:** the parked file's, unless that has its own log aside too, or it is a journal beside an empty file. Then it goes to another folder.
+- **Whose log is beside the empty place:** judged by kind, since a restore moves the journal and the log one after the other. A log is the parked file's unless that has its own log aside too; a journal is, unless that has its own journal aside too or the place has an empty file. What is not its own goes to another folder. `StopsOf` has a run with a journal and a log, both needed.
+- **A linked data file:** what to do is said for the link's name and the target's name each on its own (`TestDoingWhatARefusalSaysAboutALink`). A copy beside the link is moved to the target's name, never onto the link.
+- **Links:** one counter and one limit on the way to the file and to its folder (`TestHowManyLinksAreFollowed`); a loop anywhere gets the refusal for a loop (`TestALoopOfLinksIsRefused`, the program).
 - A file with nothing in it and a journal, and nothing parked, is a new install that was stopped while it was made. It starts.
 - Undoing removes the restored file's journal before the file. Killed between the two, a start opens a file with half a write in it, and warns of the parked one. Only somebody who takes the restored file out of WAL mode gets there.
 
