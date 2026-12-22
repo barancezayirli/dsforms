@@ -166,13 +166,13 @@ func TestSweepStagedUploadsRemovesOnlyAbandonedUploads(t *testing.T) {
 		"formward-import-notes.txt",
 	)
 	// The program puts digits there and nothing else: any other name is a person's (T15-V5).
-	for _, version := range []string{"dsforms", "formward"} {
+	for _, starts := range []string{"dsforms-import-", "formward-import-"} {
 		for _, name := range []string{"march", "abc", "2026-12-21", "12a", "a12", "1.2", "1 (1)", "", "-1", "\u0661"} {
 			for _, ending := range []string{".db", ".db-wal", ".db-shm", ".db-journal"} {
-				keep = append(keep, version+"-import-"+name+ending)
+				keep = append(keep, starts+name+ending)
 			}
 		}
-		keep = append(keep, "my-"+version+"-import-1.db", version+"-import-1.db.gz", version+"-import-1xdb")
+		keep = append(keep, "my-"+starts+"1.db", starts+"1.db.gz", starts+"1xdb")
 	}
 	for _, n := range append(append([]string{}, stale...), keep...) {
 		if err := os.WriteFile(filepath.Join(dir, n), []byte("x"), 0o644); err != nil {
