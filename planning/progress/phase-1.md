@@ -167,3 +167,6 @@
 - 2026-12-22 12:29 T18 claimed by phase-1/t18-letters, tests being written; T15's first part being built
 - 2026-12-22 12:45 F7 built at c31e9b1, in strict review; tried by the lead with docker stop under 20 writers: every post told stored is there, every email went out once at 0.2 s and 3 s a mail, 68 counted in the log with a mail server that is stuck
 - 2026-12-22 12:45 F6: the review's four findings being built; T18 being built
+- 2026-12-22 13:00 F6 merged at 5ada3b2: five restores under 40 writers and eight uploads tried by the lead on the final build, none lost, six refused with the reason in the log; the full gate is running
+- 2026-12-22 13:00 F7: no Critical in the strict review; its findings go to the test author. T15 first part: no Critical; its findings go to the test author
+- 2026-12-22 13:04 F6 done: the gate passed 6 of 6 on the merge 5ada3b2
