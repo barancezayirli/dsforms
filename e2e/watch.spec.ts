@@ -56,6 +56,7 @@ for (const [title, page, names] of [
   ['opens /not-found-no-style', '/not-found-no-style', '/gone.css'],
   ['opens /script-throws in a second tab', '/script-throws', 'the menu is gone'],
   ['opens /script-throws as a second person', '/script-throws', 'the menu is gone'],
+  ['opens /script-throws in a page the tests share', '/script-throws', 'the menu is gone'],
   ['opens /console-error, then a fine page', '/console-error', 'the list is empty by mistake'],
 ] as const) {
   test(`T2-AC3: a test that ${title} fails, and names the page and ${names}`, () => {

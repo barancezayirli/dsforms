@@ -1,6 +1,6 @@
 import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { alive, checkout, expect, makeE2e, otherCopy, run, test, until, type Seen } from './support/harness.ts';
+import { alive, checkout, expect, makeE2e, otherCopy, root, run, test, until, type Seen } from './support/harness.ts';
 
 // `make e2e` itself, in a copy of this checkout, over one small probe instead of the specs.
 
@@ -131,6 +131,14 @@ test('T2-AC1: stopped with Ctrl-C it fails, and leaves no program and no folder 
   e2e.interrupt();
   expect((await e2e.ended).code).not.toBe(0);
   expectNothingLeft(e2e.record());
+});
+
+test('T2-AC1: every make target is phony, so a file or folder with its name never makes it pass without running', () => {
+  const makefile = readFileSync(join(root, 'Makefile'), 'utf8');
+  const targets = [...makefile.matchAll(/^([a-z][\w-]*):(?!=)/gm)].map((m) => m[1]);
+  const phony = [...makefile.matchAll(/^\.PHONY:(.*)$/gm)].flatMap((m) => m[1].trim().split(/\s+/));
+  expect(targets, 'the search finds the targets').toContain('e2e');
+  expect(phony.sort()).toEqual(targets.sort());
 });
 
 test.describe('T2-AC1: the short run', () => {

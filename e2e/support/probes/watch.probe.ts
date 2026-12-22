@@ -1,5 +1,6 @@
 import { createServer, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
+import type { Page } from '@playwright/test';
 import { expect, test as base } from '../test.ts';
 
 // Pages with one thing wrong each, or nothing. watch.spec.ts runs these and reads which failed, and with what words.
@@ -88,4 +89,17 @@ test('opens /console-error, then a fine page', async ({ page }) => {
 test('opens /no-style and fails by itself too', async ({ page }) => {
   await page.goto('/no-style');
   expect('the title').toBe('another title');
+});
+
+test.describe('with a page opened before the tests', () => {
+  let shared: Page;
+  test.beforeAll(async ({ browser, site }) => {
+    shared = await browser.newPage();
+    await shared.goto(`${site.url}/fine`);
+  });
+  test.afterAll(() => shared.close());
+
+  test('opens /script-throws in a page the tests share', async ({ site }) => {
+    await shared.goto(`${site.url}/script-throws`);
+  });
 });
