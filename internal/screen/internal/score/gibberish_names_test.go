@@ -210,36 +210,95 @@ func randomLetters(r *rand.Rand, n int, letterCase string, digits bool) string {
 	return string(s)
 }
 
-func TestNineInTenRandomStringsCountAsRandomLetters(t *testing.T) { // GRD-AC52
+// stretched is s with one of its letters, whichever, standing 3 to 10 times in a row.
+func stretched(r *rand.Rand, s string) string {
+	letters := []rune(s)
+	at := r.Intn(len(letters))
+	for !unicode.IsLetter(letters[at]) {
+		at = r.Intn(len(letters))
+	}
+	return string(slices.Insert(letters, at, slices.Repeat(letters[at:at+1], 2+r.Intn(8))...))
+}
+
+// Also with one letter stretched: a random string doesn't hide behind the rule
+// that leaves stretched words alone.
+func TestNineInTenRandomStringsCountAsRandomLetters(t *testing.T) { // GRD-AC52, GRD-R23
 	t.Parallel()
 	const tried = 2000
 	for _, n := range []int{8, 12, 20} {
 		for _, letterCase := range []string{"small", "first capital", "capitals", "mixed"} {
 			for _, digits := range []bool{false, true} {
-				name := fmt.Sprintf("%d letters, %s", n, letterCase)
-				if digits {
-					name += ", with digits"
-				}
-				t.Run(name, func(t *testing.T) {
-					t.Parallel()
-					// A seed of its own, so that every kind is the same strings on every run.
-					r := rand.New(rand.NewSource(int64(18*1000 + n)))
-					found := 0
-					var missed []string
-					for range tried {
-						s := randomLetters(r, n, letterCase, digits)
-						if _, random := randomIn(s); random {
-							found++
-						} else if len(missed) < 8 {
-							missed = append(missed, s)
+				for _, stretch := range []bool{false, true} {
+					name := fmt.Sprintf("%d letters, %s", n, letterCase)
+					if digits {
+						name += ", with digits"
+					}
+					if stretch {
+						name += ", one letter stretched"
+					}
+					t.Run(name, func(t *testing.T) {
+						t.Parallel()
+						// A seed of its own, so that every kind is the same strings on every run.
+						r := rand.New(rand.NewSource(int64(18*1000 + n)))
+						found := 0
+						var missed []string
+						for range tried {
+							s := randomLetters(r, n, letterCase, digits)
+							if stretch {
+								s = stretched(r, s)
+							}
+							if _, random := randomIn(s); random {
+								found++
+							} else if len(missed) < 8 {
+								missed = append(missed, s)
+							}
 						}
-					}
-					if found*10 < tried*9 {
-						t.Errorf("%d of %d count as random letters, want at least 9 of 10; missed, for example, %v", found, tried, missed)
-					}
-				})
+						if found*10 < tried*9 {
+							t.Errorf("%d of %d count as random letters, want at least 9 of 10; missed, for example, %v", found, tried, missed)
+						}
+					})
+				}
 			}
 		}
+	}
+}
+
+// People stretch a word to say it louder, and laugh in pairs of letters. A
+// letter or a pair that stands three times or more in a row is read as twice.
+func TestAStretchedWordIsNoRandomLetters(t *testing.T) { // GRD-R23
+	t.Parallel()
+	for _, word := range []string{
+		"Nooooooooo", "Soooooooo", "Pleeeeeease", "Heyyyyyyyy", "Hmmmmmmmm", "Dankeeeeee", "Süüüüüüper", "Çooooook", "Dziękujęęęęęę",
+		"Graciaaaaas", "Goooooooool", "hahahahahaha", "ahahahahahah", "jajajajajaja", "hihihihihihi", "kkkkkkkkkk", "aaaaaaaa", "zzzzzzzzzz",
+		"NOOOOOOOOO", "HAHAHAHAHAHA", "SÜÜÜÜÜÜPER", "AAAAAAAA", "OWOWOWOWOWOW",
+	} {
+		for _, value := range []string{word, word + "!!!", "Hello, I would like a quote, " + word + " thank you."} {
+			if text, random := randomIn(value); random {
+				t.Errorf("in %q, %q counts as random letters", value, text)
+			}
+		}
+	}
+	if m := (map[string]string{"name": "Nooooooooo", "company": "hahahahahaha", "message": "Soooooooo good"}); IsSpam(m) {
+		t.Errorf("%v is held", m)
+	}
+}
+
+func TestALongRunOfOneLetterOrPairIsNoRandomLetters(t *testing.T) { // GRD-R23
+	t.Parallel()
+	var wrong []string
+	for a := 'a'; a <= 'z'; a++ {
+		for b := 'a'; b <= 'z'; b++ { // the same letter twice is the run of one letter
+			run := strings.Repeat(string(a)+string(b), 100)
+			// One letter more ends the run in half a pair.
+			for _, value := range []string{run, run + string(a), strings.ToUpper(run)} {
+				if _, random := randomIn(value); random {
+					wrong = append(wrong, value[:4]+"…")
+				}
+			}
+		}
+	}
+	if len(wrong) > 0 {
+		t.Errorf("%d of %d runs count as random letters, such as %v", len(wrong), 26*26*3, wrong[:min(8, len(wrong))])
 	}
 }
 

@@ -8,6 +8,7 @@ Commit: the one with `Tests: T18`. No stubs: everything goes through `Detail`, `
 - GRD-AC52: 24 kinds of random strings (8, 12, 20 letters; small, first capital, capitals, mixed; with and without digits), 2,000 each, fixed seed → at least 9 of 10 found.
 - GRD-AC52: the real spam in spam_test.go → held, at least the points of before, the other checks' points exact.
 - GRD-R23: 13 names with capitals inside, 6 names with loose accents → none counts.
+- GRD-R23, added after the build: stretched words, and runs of 200 letters of every letter and pair → none counts; random strings with one letter stretched → still 9 of 10.
 - GRD-R23: a random string in a sentence → that string is found (here), and the page shows it (internal/handler/quarantine_submit_test.go).
 - GRD-R23: a message held before for "Schmidt" and "Schwarz" → the page shows the same reasons and score (same file).
 
