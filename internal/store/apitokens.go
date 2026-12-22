@@ -300,18 +300,26 @@ func (s *Store) DeleteAPIToken(userID, id string) (bool, error) {
 // within the hour, taking its own last_used_at with it; the grant is what the
 // operator looks at to tell a connection in use from a forgotten one.
 func (s *Store) TouchAPIToken(id string) error {
-	now := sqliteTimestamp(time.Now())
+	at := time.Now()
+	return s.recordUse(id, func() time.Time { return at })
+}
+
+// recordUse writes down a use of a token. at is asked for its time once the turn
+// to write is there. A newer use that is already written down stays.
+func (s *Store) recordUse(id string, at func() time.Time) error {
 	tx, err := s.conn().Begin()
 	if err != nil {
 		return fmt.Errorf("touch api token: begin: %w", err)
 	}
 	defer tx.Rollback() //nolint:errcheck // no-op once Commit succeeds
-	if _, err := tx.Exec("UPDATE api_tokens SET last_used_at = ? WHERE id = ?", now, id); err != nil {
+	now := sqliteTimestamp(at())
+	if _, err := tx.Exec("UPDATE api_tokens SET last_used_at = ? WHERE id = ? AND last_used_at < ?", now, id, now); err != nil {
 		return fmt.Errorf("touch api token: %w", err)
 	}
 	if _, err := tx.Exec(
-		"UPDATE oauth_grants SET last_used_at = ? WHERE id = (SELECT grant_id FROM api_tokens WHERE id = ? AND grant_id != '')",
-		now, id,
+		"UPDATE oauth_grants SET last_used_at = ? WHERE id = (SELECT grant_id FROM api_tokens WHERE id = ? AND grant_id != '') "+
+			"AND last_used_at < ?",
+		now, id, now,
 	); err != nil {
 		return fmt.Errorf("touch api token grant: %w", err)
 	}
@@ -322,28 +330,37 @@ func (s *Store) TouchAPIToken(id string) error {
 }
 
 // TouchAPITokenLater is TouchAPIToken without the wait for a turn to write, for a
-// request that should not be held up by it. One such write is under way for each
-// token at most: a use while it is, is recorded by it. Close waits for them.
+// request that should not be held up by it. At most one such write waits for each
+// token, and it records the last use there was when its turn comes. One that
+// still waits when the program stops is lost: the time of a last use only informs.
 func (s *Store) TouchAPITokenLater(id string) {
 	s.touchMu.Lock()
 	defer s.touchMu.Unlock()
-	if s.stopping || s.touching[id] {
+	_, waits := s.touching[id]
+	if s.touching == nil {
+		s.touching = make(map[string]time.Time)
+	}
+	s.touching[id] = time.Now()
+	if waits {
 		return
 	}
-	if s.touching == nil {
-		s.touching = make(map[string]bool)
-	}
-	s.touching[id] = true
-	s.touches.Go(func() {
-		defer func() {
+	go func() {
+		taken := false
+		take := func() time.Time {
 			s.touchMu.Lock()
 			defer s.touchMu.Unlock()
+			at := s.touching[id]
 			delete(s.touching, id)
-		}()
+			taken = true
+			return at
+		}
 		safe.Do("record the last use of a token", func() {
-			if err := s.TouchAPIToken(id); err != nil {
+			if err := s.recordUse(id, take); err != nil {
 				log.Printf("recording the last use of token %s: %v", id, err)
 			}
 		})
-	})
+		if !taken {
+			take()
+		}
+	}()
 }

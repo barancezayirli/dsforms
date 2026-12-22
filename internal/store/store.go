@@ -45,12 +45,9 @@ type Store struct {
 	// reopening after a restore keeps.
 	options string
 
-	// The last uses of tokens that are waiting to be written. closing is set by
-	// Close, which waits for them.
+	// The last use of each token that has one waiting to be written.
 	touchMu  sync.Mutex
-	touching map[string]bool
-	touches  sync.WaitGroup
-	stopping bool
+	touching map[string]time.Time
 
 	closing bool // Close has been called; guarded by mu
 }
@@ -167,13 +164,8 @@ func prepare(db *sql.DB) (*Store, error) {
 	return &Store{db: db}, nil
 }
 
-// Close records what TouchAPITokenLater still has to, and closes the underlying
-// database connection.
+// Close closes the underlying database connection.
 func (s *Store) Close() error {
-	s.touchMu.Lock()
-	s.stopping = true
-	s.touchMu.Unlock()
-	s.touches.Wait()
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.closing = true
