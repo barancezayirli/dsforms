@@ -684,7 +684,7 @@ Produces: nothing
 - [x] GRD-AC42: visitor_pages_test.go, every_address_test.go, visitor_rush_test.go; tried on the built program
 
 ### T15 · Tests: every package reaches its minimum
-Status: todo
+Status: in progress
 Covers: T15-AC1, T15-AC2
 Depends on: T4, T6, T10
 Touches: scripts/cover.sh, .github/workflows/test.yml, and test files of internal/handler, internal/broadcaster, internal/screen/internal/addr, internal/store, internal/backup, internal/auth, internal/mcpserver (T14 owns the tests of the two public handlers)
@@ -720,7 +720,7 @@ Produces: nothing
 - [ ] T15-AC2 Each added test fails when the behaviour it names is broken; none only runs the code. Shown once for each, with the line that was broken, in the task's note.
 
 ### T17 · Forms: a website may send them as multipart
-Status: in progress
+Status: done
 Covers: GRD-R22, GRD-AC50, GRD-AC51, GRD-D25, GRD-D26
 Depends on: T14
 Touches: internal/handler/submit.go, internal/handler/waitlist_submit.go, a new file beside them that reads a post, README.md, docs/waitlists.md
@@ -749,8 +749,8 @@ Produces: one function that reads the fields of a visitor's post, used by both h
 - GRD-AC51: a file of 9 MB → no file appears on the disk, and the memory in use stays about the same (default)
 
 #### Criteria
-- [ ] GRD-AC50
-- [ ] GRD-AC51
+- [x] GRD-AC50: sent_in_parts_test.go, e2e/multipart.spec.ts; tried on the built program
+- [x] GRD-AC51: sent_in_parts_test.go, e2e/multipart.spec.ts; tried on the built program
 
 ### T16 · Look: every page, every width, no mouse, no script
 Status: todo
