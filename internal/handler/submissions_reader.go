@@ -8,17 +8,12 @@ import (
 	"strings"
 
 	"github.com/barancezayirli/formward/internal/redact"
+	"github.com/barancezayirli/formward/internal/sender"
 	"github.com/barancezayirli/formward/internal/store"
 	"github.com/go-chi/chi/v5"
 )
 
 // One message: beside its list, and on a page of its own.
-
-// Field is one key/value pair in the reader's field grid.
-type Field struct {
-	Key   string
-	Value string
-}
 
 // HiddenBlock is one region of a submission that MCP clients are not shown,
 // with the original lines quoted in full.
@@ -92,7 +87,7 @@ type submissionDetailData struct {
 	// message body. Sorted because Go randomises map iteration and the old
 	// template ranged over the map directly — so the reader reshuffled its own
 	// field order on every refresh.
-	Fields  []Field
+	Fields  []sender.Field
 	Message string
 
 	Signals []store.SpamSignal
@@ -177,7 +172,7 @@ func (h *AdminHandler) SubmissionDetail(w http.ResponseWriter, r *http.Request) 
 		}
 	}
 
-	fields, message := splitSubmissionFields(sub.Data)
+	fields, message := sender.Split(sub.Data)
 
 	// A restored submission keeps its spam score, so an unreadable breakdown
 	// renders "score 11" with nothing beside it — the inverse of the bug the
@@ -197,8 +192,8 @@ func (h *AdminHandler) SubmissionDetail(w http.ResponseWriter, r *http.Request) 
 		PageData:   h.Shell(w, r, form.Name, "forms"),
 		Form:       form,
 		Submission: sub,
-		From:       senderName(sub.Data),
-		Email:      emailBeside(sub.Data),
+		From:       sender.Name(sub.Data),
+		Email:      sender.EmailBeside(sub.Data),
 		Fields:     fields,
 		Message:    message,
 		Hidden:     hiddenBlocks(sub.Data),

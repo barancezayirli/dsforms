@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"database/sql"
+	"fmt"
 	"net"
 	"net/http"
 	"net/http/cookiejar"
@@ -12,6 +13,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -131,10 +133,11 @@ func buildAsReleased(t *testing.T, env ...string) string {
 type program struct {
 	path, dir, db string
 	env           []string
-	last          []string      // settings that win over every other
-	stop          func()        // ends the running server at once, as a crash does
-	logged        func() string // ends the running server and returns what it said on its error output
-	printed       string        // what a run that ended wrote to its standard output
+	last          []string                         // settings that win over every other
+	stop          func()                           // ends the running server at once, as a crash does
+	close         func(within time.Duration) error // asks the running server to end, as Docker does
+	logged        func() string                    // ends the running server and returns what it said on its error output
+	printed       string                           // what a run that ended wrote to its standard output
 }
 
 // run prepares one run of the program. It gets the settings named here and no
@@ -212,6 +215,17 @@ func (p *program) launch(t *testing.T, args ...string) (site, said string, code 
 	p.stop = func() {
 		_ = cmd.Process.Kill()
 		<-ended
+	}
+	p.close = func(within time.Duration) error {
+		if err := cmd.Process.Signal(syscall.SIGTERM); err != nil {
+			return err
+		}
+		select {
+		case <-ended:
+			return nil
+		case <-time.After(within):
+			return fmt.Errorf("the program was asked to end %s ago and still runs", within)
+		}
 	}
 	p.logged = func() string {
 		p.stop()

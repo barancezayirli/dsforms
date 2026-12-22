@@ -10,7 +10,9 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/barancezayirli/formward/internal/letter"
 	"github.com/barancezayirli/formward/internal/safe"
+	"github.com/barancezayirli/formward/internal/sender"
 	"github.com/barancezayirli/formward/internal/store"
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
@@ -18,7 +20,7 @@ import (
 
 // ConfirmationMailer sends a single confirmation email. Implemented by *mail.Mailer.
 type ConfirmationMailer interface {
-	SendMail(to, subject, body string) error
+	SendLetter(to, subject string, l letter.Letter) error
 }
 
 // WaitlistSubmitStore is what the public waitlist endpoint needs from storage.
@@ -82,7 +84,8 @@ func (h *WaitlistSubmitHandler) Handle(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	addr, err := netmail.ParseAddress(email)
-	if err != nil {
+	// The list shows the address that gets the email, or it isn't taken.
+	if err != nil || !sender.ReadsAsItself(addr.Address) {
 		http.Error(w, "invalid email", http.StatusBadRequest)
 		return
 	}
@@ -137,28 +140,12 @@ func (h *WaitlistSubmitHandler) Handle(w http.ResponseWriter, r *http.Request) {
 // sendConfirmation sends the confirmation email, recovering from any panic.
 func (h *WaitlistSubmitHandler) sendConfirmation(wl store.Waitlist, email, name string, position int) {
 	safe.Do("waitlist submit: confirmation for "+email, func() {
-		vars := map[string]string{
-			"email":    email,
-			"name":     name,
-			"position": strconv.Itoa(position),
-		}
-		subject := substituteVars(wl.ConfirmSubject, vars)
-		body := substituteVars(wl.ConfirmBody, vars)
-		if err := h.Mailer.SendMail(email, subject, body); err != nil {
+		subject, l := letter.ForWaitlist(wl.Name, wl.ConfirmSubject, wl.ConfirmBody,
+			letter.Person{Name: name, Email: email, Position: position})
+		if err := h.Mailer.SendLetter(email, subject, l); err != nil {
 			log.Printf("waitlist submit: confirmation email to %s failed: %v", email, err)
 		}
 	})
-}
-
-// substituteVars replaces {{key}} tokens with literal values via strings.NewReplacer.
-// Using literal replacement (not text/template execution) means signup-supplied
-// values cannot inject template directives.
-func substituteVars(s string, vars map[string]string) string {
-	pairs := make([]string, 0, len(vars)*2)
-	for k, v := range vars {
-		pairs = append(pairs, "{{"+k+"}}", v)
-	}
-	return strings.NewReplacer(pairs...).Replace(s)
 }
 
 // appendPosition adds a position query param to a redirect URL.

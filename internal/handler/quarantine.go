@@ -8,6 +8,7 @@ import (
 	"strconv"
 
 	"github.com/barancezayirli/formward/internal/screen"
+	"github.com/barancezayirli/formward/internal/sender"
 	"github.com/barancezayirli/formward/internal/store"
 )
 
@@ -81,18 +82,18 @@ type heldRow struct {
 }
 
 // FromWhole is the sender's name for the panel of the one that is open.
-func (r heldRow) FromWhole() string { return senderName(r.Data) }
+func (r heldRow) FromWhole() string { return sender.Name(r.Data) }
 
 // Written is what the person sent, for the part that also shows an accepted
 // message.
 func (r heldRow) Written() writtenFields {
-	fields, message := splitSubmissionFields(r.Data)
+	fields, message := sender.Split(r.Data)
 	return writtenFields{Fields: fields, Message: message, Hidden: hiddenBlocks(r.Data)}
 }
 
 // writtenFields are the values the part "message-fields" takes.
 type writtenFields struct {
-	Fields  []Field
+	Fields  []sender.Field
 	Message string
 	Hidden  []HiddenBlock
 }
@@ -396,7 +397,7 @@ func (h *QuarantineHandler) row(sub store.Submission, names map[string]string) h
 		Submission: sub,
 		FormName:   name,
 		Signals:    signals,
-		From:       senderLabel(sub.Data),
+		From:       sender.Label(sub.Data),
 		// Time in quarantine, not time since it was submitted: this is read
 		// against "Auto-deleted after N days", and it is the age the retention
 		// sweep counts.

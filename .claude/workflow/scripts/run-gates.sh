@@ -45,7 +45,7 @@
 # (the JUnit XML, or `go test -json` lines, the gate's test runner writes), a gate that passed fails when a report it wrote has a test over the
 # limit that is not marked slow (`slow_mark=<ERE>` on the test's name; slow tests are left out of a task's run, so one
 # over the limit is unmarked). On a busy computer a test's time among the others says little, so each (the first 60)
-# is run alone first, by its alone= line below: within the limit alone, it is noted and the gate passes. The time alone
+# is run alone first, by its alone= line below, up to three times: within the limit once, it is noted and the gate passes. The time alone
 # is the command's "took <n>s" line, or else the whole command's. When a gate fails and `alone.<glob>=<command with {test}>` lines are set (the glob
 # matches the JUnit report that named the test, so each runner gets its own command; `alone=` is the fallback for a
 # report no glob matches), each failed test in its reports (the first five) is run alone, only to classify it:
@@ -411,7 +411,7 @@ classify_failures() {
 # gate wrote is one nobody marked, unless only the busy computer made it slow: its time alone decides. Prints a line for
 # each; fails when one is over the limit alone too, or its time alone isn't known.
 judge_slow() {
-  local names rep t secs k=0 log bad=0 code
+  local names rep t secs k=0 log bad=0 code best
   names=$(cd "$root" && "$WORKFLOW_SCRIPTS/wf" junit slow --with-report --limit "$slow_limit" \
     ${slow_mark:+--exempt "$slow_mark"} --newer-than "$1" "${junits[@]}" 2>&1); code=$?
   [ $code -ne 0 ] || return 0
@@ -421,11 +421,18 @@ judge_slow() {
     if [ $k -gt 60 ] || ! can_run_alone; then
       echo "slow: $t took ${secs}s, over slow_limit=${slow_limit}s and not marked slow ($rep)"; bad=1; continue
     fi
-    run_alone "$rep" "$t" "$log"
+    best=''
+    for _ in 1 2 3; do
+      run_alone "$rep" "$t" "$log"
+      [ "$alone_state" = passed ] || break
+      best=$(awk -v a="$alone_secs" -v b="$best" 'BEGIN { print (b == "" || a + 0 < b + 0) ? a : b }')
+      awk -v a="$best" -v l="$slow_limit" 'BEGIN { exit !(a + 0 > l + 0) }' || break
+    done
+    alone_secs=$best
     if [ "$alone_state" != passed ]; then
       echo "slow: $t took ${secs}s, over slow_limit=${slow_limit}s and not marked slow; alone: ${alone_why:-$alone_state} (log $log)"; bad=1
     elif awk -v a="$alone_secs" -v l="$slow_limit" 'BEGIN { exit !(a + 0 > l + 0) }'; then
-      echo "slow: $t took ${secs}s, ${alone_secs}s alone, over slow_limit=${slow_limit}s and not marked slow (log $log)"; bad=1
+      echo "slow: $t took ${secs}s, ${alone_secs}s alone at best, over slow_limit=${slow_limit}s and not marked slow (log $log)"; bad=1
     else
       echo "note: $t took ${secs}s among the others and ${alone_secs}s alone; the computer was busy, the test isn't slow"
     fi

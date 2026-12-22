@@ -283,30 +283,6 @@ func TestSubmissionReaderRejectsHeldSubmissions(t *testing.T) {
 	}
 }
 
-// senderLabel must name the same person on every render. It used to range the
-// data map twice, so a submission carrying both "name" and "Name" — legal,
-// since only ambiguity in the email field is rejected — showed a different
-// sender each time the queue was refreshed, and a submission with none of the
-// preferred keys showed a wholly arbitrary field value.
-func TestSenderLabelIsDeterministic(t *testing.T) {
-	t.Parallel()
-
-	cases := []map[string]string{
-		{"name": "Alpha", "Name": "Beta", "message": "hi"},
-		{"From": "a@x.com", "from": "b@y.com"},
-		{"zz": "last", "aa": "first", "mm": "middle"},
-		{"Subject": "S", "subject": "T", "SUBJECT": "U"},
-	}
-	for _, data := range cases {
-		first := senderLabel(data)
-		for i := 0; i < 200; i++ {
-			if got := senderLabel(data); got != first {
-				t.Fatalf("senderLabel(%v) returned %q then %q — the queue would reshuffle per render", data, first, got)
-			}
-		}
-	}
-}
-
 // The age on the quarantine page is time in quarantine, because it is read
 // against "Auto-deleted after 30 days" beside it. A 40-day-old inbox message
 // marked as spam a moment ago has 30 days left, not minus ten: showing "40d"

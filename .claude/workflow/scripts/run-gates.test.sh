@@ -170,7 +170,13 @@ want 0 "p Test60 took 30.0s among the others and 1s alone" "60 tests that are qu
 fresh "$(many 61)" 'slow_limit=10' 'junit=w/*.jsonl' 'alone.*.jsonl=echo took 1s; echo 1 test passed'
 want 1 "a test over slow_limit" "more than 60 slow tests fail the gate" "$gates"
 fresh "$slow_report" 'slow_limit=10' 'junit=w/*.jsonl' 'alone.*.jsonl=case {test} in *TestB) echo took 10.1s ;; *) echo took 2s ;; esac; echo 1 test passed'
-want 1 "slow: p TestB took 31.0s, 10.1s alone" "a test that is slow alone too fails" "$gates"
+want 1 "slow: p TestB took 31.0s, 10.1s alone at best" "a test that is slow alone too fails" "$gates"
+# One bad moment says nothing: the best of up to three runs alone counts.
+fresh "$slow_report" 'slow_limit=10' 'junit=w/*.jsonl' 'alone.*.jsonl=echo x >> tries.log; [ $(grep -c x tries.log) -lt 3 ] && echo took 12s || echo took 5s; echo 1 test passed'
+want 0 "p TestA took 30.0s among the others and 5s alone" "a test within the limit on its third run alone passes" "$gates"
+[ "$(grep -c x tries.log)" = 4 ] || { echo "FAIL ran alone $(grep -c x tries.log) times, want 3 for the first test and 1 for the second"; fail=1; }
+fresh "$slow_report" 'slow_limit=10' 'junit=w/*.jsonl' 'alone.*.jsonl=echo x >> tries.log; echo took $((10 + $(grep -c x tries.log)))s; echo 1 test passed'
+want 1 "slow: p TestA took 30.0s, 11s alone at best" "a test over the limit three times alone fails, by its best time" "$gates"
 fresh "$slow_report" 'slow_limit=10' 'junit=w/*.jsonl' 'alone.*.jsonl=echo took 1s; echo 1 test failed; false'
 want 1 "a test over slow_limit" "a slow test that fails alone fails the gate" "$gates"
 fresh "$slow_report" 'slow_limit=10' 'junit=w/*.jsonl' 'alone.*.jsonl=echo no tests to run'

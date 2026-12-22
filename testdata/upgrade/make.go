@@ -49,9 +49,11 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
+	"github.com/barancezayirli/formward/internal/postbox"
 	"github.com/barancezayirli/formward/testdata/upgrade/support"
 	_ "modernc.org/sqlite"
 )
@@ -352,24 +354,24 @@ func (m *maker) version130() {
 	db := filepath.Join(m.work, "dsforms.db")
 
 	// The mail server: one address is always refused, and the last email is cut off.
-	box := ok(support.OpenPostbox(nil))
+	box := ok(postbox.Listen(nil))
 	m.onEnd(func() { box.Close() })
-	box.Answer = func(mail support.Mail) string {
+	box.Answer = func(mail postbox.Mail) string {
 		switch {
-		case mail.To == refused:
+		case mail.To[0] == refused:
 			return "550 this mailbox is full"
-		case !strings.Contains(mail.Text, cutOff):
+		case !strings.Contains(mail.Raw, cutOff):
 			return ""
-		case mail.To == waitsAgain: // the last who signed up is the first in the row: tried once, and not sent
+		case mail.To[0] == waitsAgain: // the last who signed up is the first in the row: tried once, and not sent
 			return "451 try again later"
-		case mail.To == "ben@example.com":
+		case mail.To[0] == "ben@example.com":
 			return "hold"
 		}
 		return ""
 	}
 
 	log.Print("0.5.2, the first version of this install")
-	in := m.start(m.build("v0.5.2"), db, box.Port)
+	in := m.start(m.build("v0.5.2"), db, strconv.Itoa(box.Port))
 	owner := in.signIn("admin", "admin")
 	id["first form"] = owner.post("/admin/forms/new", "/admin/forms/([^/]+)/edit", fields("name", "From the first version", "email_to", "first@example.com"))
 	for n := range 3 {
@@ -380,7 +382,7 @@ func (m *maker) version130() {
 
 	log.Print("1.3.0")
 	program := m.build("v1.3.0")
-	in = m.start(program, db, box.Port)
+	in = m.start(program, db, strconv.Itoa(box.Port))
 	owner = in.signIn("admin", "admin")
 	visitor := in.person()
 
@@ -560,7 +562,7 @@ func (m *maker) version130() {
 	if len(made.Mail["sent"]) < 2 || len(made.Mail["pending"]) < 2 {
 		panic(fmt.Errorf("the email was not cut off in the middle: %v", made.Mail))
 	}
-	made.Mail["last seen by the mail server"] = []string{box.Held()[0].To}
+	made.Mail["last seen by the mail server"] = box.Held()[0].To
 
 	// Dates, the one thing changed by hand. Each message is older than the next,
 	// back to 40 days; the two that are held for a month, and what has run out.
@@ -648,9 +650,9 @@ func (m *maker) record130(program string, made support.MadeUp) {
 	log.Print("1.3.0 once more, on a copy: what it says is written down")
 	db := filepath.Join(m.work, "again.db")
 	copyFile(folder+"/v1.3.0.db", db)
-	box := ok(support.OpenPostbox(nil))
+	box := ok(postbox.Listen(nil))
 	m.onEnd(func() { box.Close() })
-	in := m.start(program, db, box.Port)
+	in := m.start(program, db, strconv.Itoa(box.Port))
 	id := made.ID
 	look := ok(support.Open(db))
 	defer look.Close()

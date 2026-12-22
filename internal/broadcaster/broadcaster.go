@@ -12,6 +12,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/barancezayirli/formward/internal/letter"
 	"github.com/barancezayirli/formward/internal/safe"
 	"github.com/barancezayirli/formward/internal/store"
 )
@@ -20,6 +21,7 @@ import (
 type Store interface {
 	NextPendingDeliveries(limit int) ([]store.Delivery, error)
 	GetBroadcast(id string) (store.Broadcast, error)
+	DeliveryRecipient(deliveryID string) (store.Recipient, error)
 	MarkDeliverySent(id string) error
 	MarkDeliveryFailed(id, errMsg string, maxAttempts int) error
 	HasPendingDeliveries(broadcastID string) (bool, error)
@@ -32,7 +34,14 @@ var _ Store = (*store.Store)(nil)
 
 // Mailer sends one email. Implemented by *mail.Mailer.
 type Mailer interface {
-	SendMail(to, subject, body string) error
+	SendLetter(to, subject string, l letter.Letter) error
+}
+
+// mayHaveArrived is what the error of a send is when the email was handed over
+// and never confirmed. Unconfirmed is the reason as a person reads it.
+type mayHaveArrived interface {
+	error
+	Unconfirmed() string
 }
 
 // Worker drains the delivery queue. Exported configuration fields (Store,
@@ -101,6 +110,19 @@ func (w *Worker) RunOnce() (int, error) {
 			continue
 		}
 
+		// Each person reads their own name and place, under the waitlist's name.
+		// Without it the email is not sent.
+		to, rerr := w.Store.DeliveryRecipient(d.ID)
+		if rerr != nil {
+			log.Printf("broadcaster: recipient of %s: %v", d.ID, rerr)
+			if err := w.Store.MarkDeliveryFailed(d.ID, "recipient lookup failed", w.MaxAttempts); err != nil {
+				log.Printf("broadcaster: mark failed (recipient) %s: %v", d.ID, err)
+			}
+			continue
+		}
+		subject, mail := letter.ForWaitlist(to.Waitlist, b.Subject, b.Body,
+			letter.Person{Name: to.Name, Email: d.Email, Position: to.Position})
+
 		// The send is guarded per delivery, not per batch. A panic here used to
 		// escape RunOnce, and once the worker loop recovered it the loop saw
 		// n = 0, err = nil — indistinguishable from an empty queue. So the
@@ -109,8 +131,15 @@ func (w *Worker) RunOnce() (int, error) {
 		// progress page never resolved. Treating a panic as a failed send lets
 		// it exhaust MaxAttempts and stop, which is what an erroring send
 		// already did.
-		sendErr := w.sendGuarded(d.Email, b.Subject, b.Body)
-		if sendErr != nil {
+		sendErr := w.sendGuarded(d.Email, subject, mail)
+		var lost mayHaveArrived
+		if errors.As(sendErr, &lost) {
+			// Never sent again: its one try was the last.
+			log.Printf("broadcaster: delivery %s: %v", d.ID, sendErr)
+			if err := w.Store.MarkDeliveryFailed(d.ID, lost.Unconfirmed(), 1); err != nil {
+				log.Printf("broadcaster: mark unconfirmed %s: %v", d.ID, err)
+			}
+		} else if sendErr != nil {
 			if err := w.Store.MarkDeliveryFailed(d.ID, sendErr.Error(), w.MaxAttempts); err != nil {
 				log.Printf("broadcaster: mark failed %s: %v", d.ID, err)
 			}
@@ -163,10 +192,10 @@ func (w *Worker) runOnceSafely() (n int, err error) {
 
 // sendGuarded calls the mailer, converting a panic into an ordinary error so one
 // malformed recipient costs that delivery rather than the batch or the process.
-func (w *Worker) sendGuarded(to, subject, body string) (err error) {
+func (w *Worker) sendGuarded(to, subject string, l letter.Letter) (err error) {
 	panicked := true
 	safe.Do("broadcaster: send to "+to, func() {
-		err = w.Mailer.SendMail(to, subject, body)
+		err = w.Mailer.SendLetter(to, subject, l)
 		panicked = false
 	})
 	if panicked {
