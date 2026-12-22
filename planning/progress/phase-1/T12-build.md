@@ -41,3 +41,16 @@ Decisions:
   four one-container ways.
 
 Not tried: an IPv6 port binding, a second network, the old `docker-compose`, real nginx or Caddy.
+
+## Last round (second look)
+
+Commit: 4b2b7c9, on 9315569. No test edited.
+
+Passes: `go test ./...`; `T12-docker.sh` (every check, 388); gates 1 to 4; `make e2e-changed` (no page changed).
+Gate: step 5 fails on the time limit only, twice, at load 35 to 95 (T12-gate3.out). Not pushed: the gate is not green.
+
+Left, for the test author: `TestAStepThatLosesTheDataIsSeen` is slow by itself (59 s with the build, alone
+under -race, on a busy machine) and needs the `TestSlow_` mark or less work. T11's
+`TestTheQuarantineIsNeverFalseWhicheverQueryFails` took 10 to 11 s alone.
+
+Done: R1 to R6, Q1 to Q3, V1 to V3; the guide is 259 lines (V3 allows it).
