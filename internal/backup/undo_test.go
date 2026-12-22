@@ -91,6 +91,9 @@ const commandFile = "BACKUP_TEST_COMMAND_FILE"
 
 // beACommand does what each line of in says, and answers each with a line.
 func beACommand(path string, in io.Reader) error {
+	if id := os.Getenv(commandAsks); id != "" { // see asking_test.go
+		return askOnce(path, id, in)
+	}
 	s, err := store.Open(path)
 	if err != nil {
 		return err
@@ -100,6 +103,7 @@ func beACommand(path string, in io.Reader) error {
 		verb, id, _ := strings.Cut(lines.Text(), " ")
 		switch verb {
 		case "write":
+			fmt.Println("begun")
 			err = s.CreateForm(store.Form{ID: id, Name: id})
 		case "read": // and keep reading, which holds what it sees
 			var conn *sql.Conn
@@ -122,7 +126,7 @@ func beACommand(path string, in io.Reader) error {
 			err = fmt.Errorf("not a word of this command: %q", verb)
 		}
 		if err != nil {
-			fmt.Println("failed:", err)
+			fmt.Println("failed:", strings.ReplaceAll(err.Error(), "\n", " "))
 		} else {
 			fmt.Println("done")
 		}
@@ -181,7 +185,80 @@ func (c *command) does(t *testing.T, what string) bool {
 	if _, err := fmt.Fprintln(c.in, what); err != nil {
 		t.Fatal(err)
 	}
-	return c.answer(t) == "done"
+	said := c.answer(t)
+	if said == "begun" {
+		said = c.answer(t)
+	}
+	return said == "done"
+}
+
+// begins tells the command to write, and returns when it has begun to: what it
+// answers comes later, since a restore keeps every writer waiting.
+func (c *command) begins(t *testing.T, id string) *late {
+	t.Helper()
+	if _, err := fmt.Fprintln(c.in, "write "+id); err != nil {
+		t.Fatal(err)
+	}
+	if said := c.answer(t); said != "begun" {
+		t.Fatalf("the command says %q", said)
+	}
+	l := &late{who: "a command", id: id, ended: make(chan error, 1)}
+	go func() {
+		line, err := c.out.ReadString('\n')
+		if line = strings.TrimSpace(line); err == nil && line != "done" {
+			err = errors.New(line)
+		}
+		l.ended <- err
+	}()
+	return l
+}
+
+// late is a write that begins while a restore is under way, and is answered when
+// that lets it.
+type late struct {
+	who, id string
+	ended   chan error
+}
+
+// begin begins a write through the connections of db, and returns when it waits for
+// its turn or has ended. One that shows neither is left to go on after a moment.
+func begin(who, id string, db *sql.DB, write func(id string) error) *late {
+	l := &late{who: who, id: id, ended: make(chan error, 1)}
+	before := db.Stats().InUse
+	go func() { l.ended <- write(id) }()
+	for deadline := time.Now().Add(200 * time.Millisecond); len(l.ended) == 0 && db.Stats().InUse <= before && time.Now().Before(deadline); {
+		time.Sleep(time.Millisecond)
+	}
+	return l
+}
+
+// form begins to write a form through a store.
+func form(who, id string, s *store.Store) *late {
+	return begin(who, id, s.DB(), func(id string) error { return s.CreateForm(store.Form{ID: id, Name: id}) })
+}
+
+// answer is what the write was told, nil for done.
+func (l *late) answer(t *testing.T) error {
+	t.Helper()
+	select {
+	case err := <-l.ended:
+		l.ended <- err
+		return err
+	case <-time.After(time.Minute):
+		t.Fatalf("a minute after the restore the write %s of %s has no answer", l.id, l.who)
+		return nil
+	}
+}
+
+// done are the ids of the writes that were told that they are done.
+func done(t *testing.T, all []*late) (ids []string) {
+	t.Helper()
+	for _, l := range all {
+		if l.answer(t) == nil {
+			ids = append(ids, l.id)
+		}
+	}
+	return ids
 }
 
 // holds fails unless the store has exactly these forms, now and after a restart,
@@ -223,17 +300,17 @@ func holds(t *testing.T, live *store.Store, dbPath string, want []string) {
 	}
 }
 
-// TestAWriteBeforeAnUndoneRestoreIsKept is GRD-AC10: what was answered as saved
-// after the restore wrote the log into the data file is only in the log. A restore
-// that is then undone, or refused, gives it back.
+// TestAWriteBeforeAnUndoneRestoreIsKept is GRD-AC10 and F3: who writes while a
+// restore is under way that is then undone, or refused, waits for that. What is
+// answered as done is there.
 func TestAWriteBeforeAnUndoneRestoreIsKept(t *testing.T) {
 	for _, step := range []string{"the upload cannot be moved into place", "the restored file cannot be opened"} {
 		for _, tc := range []struct {
 			who           string
-			server, other bool // who writes after the log was first written into the file
+			server, other bool // who writes once the log is in the file
 			closed        bool // the command writes when the server has closed its connections
 			late          bool // the command writes while the restored file is opened
-			reader        bool // somebody reads meanwhile, so the log cannot be written into the file
+			reader        bool // somebody reads meanwhile
 		}{
 			{who: "the server writes", server: true},
 			{who: "a command writes", other: true},
@@ -253,33 +330,28 @@ func TestAWriteBeforeAnUndoneRestoreIsKept(t *testing.T) {
 				if tc.reader {
 					reader = startCommand(t, dbPath)
 				}
-				saved := []string{"f1"}
-				byCommand := func(id string) {
-					if beside.does(t, "write "+id) {
-						saved = append(saved, id)
-					}
-				}
+				var begun []*late
 				s := &steppedStore{Store: live, path: dbPath}
 				if tc.closed {
-					s.onClosed = func() { byCommand("closed") }
+					s.onClosed = func() { begun = append(begun, beside.begins(t, "closed")) }
 				}
 				s.onAsk = func(n int) {
-					if n == 1 { // the log is written into the file next
-						if step == "the upload cannot be moved into place" {
-							if err := os.Remove(upload); err != nil {
-								t.Fatal(err)
-							}
-						}
+					if n != 2 { // at 1 the log is written into the file next
 						return
 					}
-					if tc.reader && n == 2 && !reader.does(t, "read") {
+					if step == "the upload cannot be moved into place" {
+						if err := os.Remove(upload); err != nil {
+							t.Fatal(err)
+						}
+					}
+					if tc.reader && !reader.does(t, "read") {
 						t.Fatal("the reader could not read")
 					}
-					if id := fmt.Sprint("server-", n); tc.server && live.CreateForm(store.Form{ID: id, Name: id}) == nil {
-						saved = append(saved, id)
+					if tc.server {
+						begun = append(begun, form("the server", "server", live))
 					}
 					if tc.other {
-						byCommand(fmt.Sprint("command-", n))
+						begun = append(begun, beside.begins(t, "command"))
 					}
 				}
 				s.onOpen = func(n int) error {
@@ -287,19 +359,19 @@ func TestAWriteBeforeAnUndoneRestoreIsKept(t *testing.T) {
 						return nil
 					}
 					if tc.late {
-						byCommand("late")
+						begun = append(begun, beside.begins(t, "late"))
 					}
 					return errors.New("the restored file cannot be opened")
 				}
 
 				err := Import(s, upload, dbPath)
-				if len(saved) < 2 {
-					t.Fatalf("nothing was saved during the restore, so this tests nothing: %v", err)
+				if len(begun) == 0 {
+					t.Fatalf("nobody wrote during the restore, so this tests nothing: %v", err)
 				}
 				if !errors.Is(err, ErrRolledBack) && !errors.Is(err, ErrRejected) {
 					t.Errorf("the restore ended with %v, want it undone or refused", err)
 				}
-				holds(t, live, dbPath, saved)
+				holds(t, live, dbPath, append(done(t, begun), "f1"))
 			})
 		}
 	}
@@ -334,43 +406,42 @@ func TestACommandGoesOnAfterAnUndoneRestore(t *testing.T) {
 	holds(t, live, dbPath, saved)
 }
 
-// TestARestoreThatWorksHoldsOnlyTheBackup is GRD-AC10: the same writes, and a
-// restore that is finished. Nothing of them, and nothing written later by a command
-// that still has the old file, is in what was restored.
-func TestARestoreThatWorksHoldsOnlyTheBackup(t *testing.T) {
+// TestARestoreThatWorksHoldsTheBackup is GRD-AC10 and F3: the same writes, and a
+// restore that is finished. Nothing is in what was restored but the writes that were
+// answered as done, and a command that still has the old file is told that what it
+// writes later is not.
+func TestARestoreThatWorksHoldsTheBackup(t *testing.T) {
 	for _, reads := range []bool{false, true} {
 		t.Run(fmt.Sprint("GRD-AC10 somebody reads meanwhile: ", reads), func(t *testing.T) {
 			t.Parallel()
 			live, dbPath, upload := restoreFixture(t)
-			beside, reader := startCommand(t, dbPath), startCommand(t, dbPath)
-			saved := []string{"f1"}
-			s := &steppedStore{Store: live, onOpen: func(int) error { beside.does(t, "write late"); return nil }}
+			beside, second, reader := startCommand(t, dbPath), startCommand(t, dbPath), startCommand(t, dbPath)
+			var begun []*late
+			s := &steppedStore{Store: live, onOpen: func(int) error { begun = append(begun, second.begins(t, "late")); return nil }}
 			s.onAsk = func(n int) {
-				if n == 1 {
+				if n != 2 {
 					return
 				}
-				if reads && n == 2 && !reader.does(t, "read") {
+				if reads && !reader.does(t, "read") {
 					t.Fatal("the reader could not read")
 				}
-				if id := fmt.Sprint("server-", n); live.CreateForm(store.Form{ID: id, Name: id}) == nil {
-					saved = append(saved, id)
-				}
-				if id := fmt.Sprint("command-", n); beside.does(t, "write "+id) {
-					saved = append(saved, id)
-				}
+				begun = append(begun, form("the server", "server", live), beside.begins(t, "command"))
 			}
 			err := Import(s, upload, dbPath)
-			if len(saved) < 2 {
-				t.Fatalf("nothing was saved during the restore, so this tests nothing: %v", err)
+			if len(begun) == 0 {
+				t.Fatalf("nobody wrote during the restore, so this tests nothing: %v", err)
 			}
+			has := "f2"
 			switch {
 			case err == nil:
-				beside.does(t, "write later")
-				saved = []string{"f2"}
+				done(t, begun) // by then the command is free again
+				begun = append(begun, beside.begins(t, "later"))
 			case !reads || !errors.Is(err, ErrRejected) && !errors.Is(err, ErrRolledBack):
 				t.Fatalf("the restore ended with %v", err)
+			default:
+				has = "f1"
 			}
-			holds(t, live, dbPath, saved)
+			holds(t, live, dbPath, append(done(t, begun), has))
 		})
 	}
 }
@@ -411,10 +482,11 @@ func TestACommandThatClosesDuringTheSwapLeavesTheRestoredLog(t *testing.T) {
 	closed := make(chan string, 1)
 	held := false
 	s := &steppedStore{Store: live, path: dbPath}
+	// Before the restore, which lets nobody write once it is under way.
+	if !beside.does(t, "fill") {
+		t.Fatal("the command could not write")
+	}
 	s.onClosed = func() {
-		if !beside.does(t, "fill") {
-			t.Fatal("the command could not write")
-		}
 		if _, err := fmt.Fprintln(beside.in, "close"); err != nil {
 			t.Fatal(err)
 		}

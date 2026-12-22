@@ -28,11 +28,8 @@ func TestAnUndoneRestoreLeavesNoJournalOfTheRestoredFile(t *testing.T) {
 	live, dbPath, upload := restoreFixture(t)
 	beside := startCommand(t, dbPath)
 	s := &steppedStore{Store: live, path: dbPath}
-	s.onClosed = func() {
-		if !beside.does(t, "write late") {
-			t.Fatal("the command could not write")
-		}
-	}
+	var begun []*late
+	s.onClosed = func() { begun = append(begun, beside.begins(t, "late")) }
 	s.onOpen = func(n int) error {
 		if n > 1 {
 			return nil
@@ -43,7 +40,7 @@ func TestAnUndoneRestoreLeavesNoJournalOfTheRestoredFile(t *testing.T) {
 	if err := Import(s, upload, dbPath); !errors.Is(err, ErrRolledBack) {
 		t.Fatalf("the restore ended with %v, want it undone", err)
 	}
-	holds(t, live, dbPath, []string{"f1", "late"})
+	holds(t, live, dbPath, append(done(t, begun), "f1"))
 }
 
 // TestADataFileThatNeedsItsJournal is GRD-AC10: the data file itself is not in WAL
@@ -119,7 +116,7 @@ func TestTheRestoredFileIsInWALModeBeforeItHasItsName(t *testing.T) {
 
 // Stays are the files an undoing can fail on: one of the restored database that
 // cannot be removed, or one that was set aside and cannot be moved back.
-var Stays = []string{"-journal", "-wal", "", rollbackSuffix + "-wal", rollbackSuffix}
+var Stays = []string{"-journal", "-wal", "", "-shm", rollbackSuffix + "-wal", rollbackSuffix + "-shm", rollbackSuffix}
 
 // Stranded runs a restore that can neither be finished nor undone, since the file
 // stays that adds this to the data file's name. It gives the data file's place and
@@ -131,21 +128,18 @@ func Stranded(t *testing.T, stays string) (dbPath, said string) {
 	if err := live.CreateSubmission(store.Submission{ID: Had[1], FormID: "f1", RawData: "{}"}); err != nil {
 		t.Fatal(err)
 	}
-	beside := besideTheServer(t, dbPath)
 	s := &steppedStore{Store: live, path: dbPath}
-	s.onClosed = func() { // so that the log holds something nothing else does
-		if _, err := beside.Exec("INSERT INTO forms (id, name) VALUES (?, ?)", Had[2], Had[2]); err != nil {
-			t.Fatal(err)
-		}
-	}
+	s.onClosed = onlyInTheLog(t, dbPath, lateForm) // so that the log holds something nothing else does
 	s.onOpen = func(int) error {
 		if stays == "-journal" {
 			dirstate.HalfWritten(t, dbPath)
 		} else {
 			leaveALog(t, dbPath)
 		}
-		if err := os.WriteFile(dbPath+"-shm", make([]byte, 32768), 0o600); err != nil {
-			t.Fatal(err)
+		if _, err := os.Lstat(dbPath + "-shm"); err != nil { // it is one of the files that have to go
+			if err := os.WriteFile(dbPath+"-shm", make([]byte, 32768), 0o600); err != nil {
+				t.Fatal(err)
+			}
 		}
 		return errors.New(CannotBeOpen)
 	}

@@ -3,12 +3,14 @@ package handler
 import (
 	"bytes"
 	"errors"
+	"fmt"
 	"github.com/barancezayirli/formward/internal/flash"
 	"html/template"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -16,6 +18,7 @@ import (
 	"github.com/barancezayirli/formward/internal/auth"
 	"github.com/barancezayirli/formward/internal/mcpserver"
 	"github.com/barancezayirli/formward/internal/store"
+	"github.com/barancezayirli/formward/testdata/upgrade/support"
 	"github.com/go-chi/chi/v5"
 )
 
@@ -306,8 +309,16 @@ func TestTokenListReportsUseAndScopes(t *testing.T) {
 	if err != nil {
 		t.Fatalf("CreateAPIToken: %v", err)
 	}
-	if err := s.TouchAPIToken(used.ID); err != nil {
-		t.Fatalf("TouchAPIToken: %v", err)
+	s.TouchAPITokenLater(used.ID)
+	if err := support.Until("the use of the token to be recorded", func() (bool, string, error) {
+		tokens, err := s.ListAPITokens(admin.ID)
+		i := slices.IndexFunc(tokens, func(tok store.APIToken) bool { return tok.ID == used.ID })
+		if err != nil || i < 0 {
+			return false, "", fmt.Errorf("%d tokens, %w", len(tokens), err)
+		}
+		return !tokens[i].LastUsedAt.IsZero(), "never used", nil
+	}); err != nil {
+		t.Fatal(err)
 	}
 
 	body := doTokenRequest(t, s, r, "GET", "/admin/tokens", "").Body.String()

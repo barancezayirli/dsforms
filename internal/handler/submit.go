@@ -69,16 +69,14 @@ func deliver(ctx string, n Notifier, wh WebhookSender, form store.Form, sub stor
 // This is the surface reachable from an unauthenticated request, so it is the
 // one worth keeping smallest. It cannot enumerate forms, read a submission
 // back, or touch users at all: it resolves the one form named in the URL, reads
-// the rules, bumps a matched rule's hit counter, and writes a submission row.
+// the rules, and writes a submission row.
 //
-// IncrementRuleHits is the one write here that is not a submission, and it is
-// reachable without authentication — worth knowing when reading what public
-// traffic can change.
+// With that row a matched rule's hit counter goes up: the one thing besides the
+// message that public traffic can change, without authentication.
 type SubmitStore interface {
 	CreateHeldSubmission(sub store.Submission, score, threshold int, signals []store.SpamSignal) error
 	CreateSubmission(sub store.Submission) error
 	GetForm(id string) (store.Form, error)
-	IncrementRuleHits(id string) error
 	ListFilterRules() ([]screen.Rule, error)
 }
 
@@ -234,15 +232,15 @@ func (h *SubmitHandler) Handle(w http.ResponseWriter, r *http.Request) {
 	// submission was never judged against.
 	score, signals, held, threshold := v.Score, v.Signals, v.Hold, v.Threshold
 
-	// Counting the hit is a database write, so it stays out of the decision:
-	// screening is pure and this is a side effect of having made it.
+	// The hit is counted by the store, with the message, so screening stays
+	// pure.
+	ruleID := ""
 	if v.Matched {
-		if v.MatchedRuleID == "" {
+		ruleID = v.MatchedRuleID
+		if ruleID == "" {
 			// A rule decided this and we cannot say which. Loud, because the
 			// silent version loses the operator's "N blocked" count.
 			log.Printf("submit: form %s: a filter rule matched with no ID; hit not counted", formID)
-		} else {
-			h.countRuleHit(v.MatchedRuleID)
 		}
 	}
 
@@ -263,6 +261,7 @@ func (h *SubmitHandler) Handle(w http.ResponseWriter, r *http.Request) {
 			Data:      data,
 			IP:        ip,
 			CreatedAt: time.Now().UTC().Truncate(time.Second),
+			RuleID:    ruleID,
 		}
 		storeSignals := make([]store.SpamSignal, 0, len(signals))
 		for _, sig := range signals {
@@ -313,6 +312,7 @@ func (h *SubmitHandler) Handle(w http.ResponseWriter, r *http.Request) {
 		SpamScore:     score,
 		HeldThreshold: threshold,
 		CreatedAt:     time.Now().UTC().Truncate(time.Second),
+		RuleID:        ruleID,
 	}
 	if err := h.Store.CreateSubmission(sub); err != nil {
 		log.Printf("submit: failed to save submission: %v", err)
@@ -324,14 +324,6 @@ func (h *SubmitHandler) Handle(w http.ResponseWriter, r *http.Request) {
 	go safe.Do(ctx, func() { deliver(ctx, h.Notifier, h.Webhook, form, sub) })
 
 	respondSuccess(w, r, formID, redirectURL)
-}
-
-// countRuleHit records that a filter rule matched, for the "N blocked" column
-// in the rules screen. A failure here must not affect the submission.
-func (h *SubmitHandler) countRuleHit(id string) {
-	if err := h.Store.IncrementRuleHits(id); err != nil {
-		log.Printf("submit: incrementing hits for rule %s: %v", id, err)
-	}
 }
 
 // respondSuccess writes a successful submission response — JSON if the client

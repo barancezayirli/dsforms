@@ -481,6 +481,39 @@ func TestARestoreWhileItLooks(t *testing.T) {
 	}
 }
 
+// TestSharedMemoryAloneIsNothing is F3: what SQLite shares between programs holds no
+// message. Without its file it is nobody's, so a start goes on, and warns of nothing.
+func TestSharedMemoryAloneIsNothing(t *testing.T) {
+	for _, file := range []string{oldFile, newFile, thirdFile} {
+		for _, tc := range []struct {
+			name  string
+			files []string
+		}{
+			{"the data file's", []string{file + "-shm"}},
+			{"one set aside, with no data file", []string{file + ".rollback-shm"}},
+			{"one set aside, beside the data file", []string{file, file + "-wal", file + "-shm", file + ".rollback-shm"}},
+			{"both, with no data file", []string{file + "-shm", file + ".rollback-shm"}},
+			{"an upload's", []string{file, "formward-import-1.db-shm"}},
+		} {
+			t.Run("F3 "+tc.name+": "+file, func(t *testing.T) {
+				dir := dataFolder(t, tc.files...)
+				t.Setenv("DB_PATH", "")
+				want := file
+				switch {
+				case file == thirdFile:
+					t.Setenv("DB_PATH", filepath.Join(dir, file))
+				case !slices.Contains(tc.files, file):
+					want = newFile // nothing of an old install is there
+				}
+				use(want).check(t, dir)
+				if d, err := ResolveDBPath(); err != nil || len(d.ParkedCopies())+len(d.UnusedLogs()) != 0 {
+					t.Errorf("the start warns of %q and %q, %v", d.ParkedCopies(), d.UnusedLogs(), err)
+				}
+			})
+		}
+	}
+}
+
 // TestAParkedLog is GRD-AC10: a restore sets the log aside with its file, and it can
 // hold messages that are nowhere else. So it is never passed over, and both are
 // named where both go back. A journal is the same: without it the file is not

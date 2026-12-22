@@ -591,9 +591,24 @@ func routerWith(t *testing.T, d serverDeps) (*chi.Mux, *store.Store) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { s.Close() })
+	t.Cleanup(func() { closeAll(t, s) })
 	d.store = s
 	return routes(d), s
+}
+
+// closeAll closes a store and returns when nothing writes to its file any more, so
+// that the folder can go: closing does not wait for a token's last use.
+func closeAll(t *testing.T, s *store.Store) {
+	t.Helper()
+	db := s.DB()
+	if err := s.Close(); err != nil {
+		t.Error(err)
+	}
+	for deadline := time.Now().Add(20 * time.Second); db.Stats().OpenConnections > 0; time.Sleep(time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatalf("20 seconds after the store was closed %d connections are open", db.Stats().OpenConnections)
+		}
+	}
 }
 
 func TestAPageOfManyFormsAsksNoMoreOfTheDatabase(t *testing.T) { // T7, across all forms

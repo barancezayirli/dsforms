@@ -1,6 +1,7 @@
 package store
 
 import (
+	"database/sql"
 	"errors"
 	"fmt"
 	"strings"
@@ -98,10 +99,14 @@ func (s *Store) DeleteFilterRule(id string) (bool, error) {
 	return n > 0, nil
 }
 
-// IncrementRuleHits records that a rule matched a submission, so the operator
-// can see which rules are doing work and which are stale.
-func (s *Store) IncrementRuleHits(id string) error {
-	if _, err := s.conn().Exec("UPDATE filter_rules SET hits = hits + 1 WHERE id = ?", id); err != nil {
+// countRuleHit records that a rule decided a submission, so the operator can see
+// which rules are doing work and which are stale. "" is no rule. One that is gone
+// by now counts nothing and is no error: the message is stored all the same.
+func countRuleHit(tx *sql.Tx, id string) error {
+	if id == "" {
+		return nil
+	}
+	if _, err := tx.Exec("UPDATE filter_rules SET hits = hits + 1 WHERE id = ?", id); err != nil {
 		return fmt.Errorf("increment rule hits: %w", err)
 	}
 	return nil

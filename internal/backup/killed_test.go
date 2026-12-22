@@ -5,8 +5,8 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
-	"strings"
 	"testing"
 
 	"github.com/barancezayirli/formward/internal/dirstate"
@@ -36,9 +36,9 @@ type Stop struct {
 // so one file read with the other's log shows.
 var Had, InBackup = []string{"f1", "had", "late"}, []string{"backed-up", "f2"}
 
-// StopsOf runs one restore to its end and returns a stop for each file it moved
-// or removed. A command has the data file open and writes last, after the restore
-// wrote the log into the file. With a journal, the data file is not in WAL mode, that
+// StopsOf runs one restore to its end and returns a stop for before the first
+// step and for each file it moved or removed. A command has the data file open and wrote last, and the file is as if
+// that had not come out of the log yet: see onlyInTheLog. With a journal, the data file is not in WAL mode, that
 // command is killed in the middle of its write, and so is who opens the restored
 // file when it cannot be opened. With both, "late" is in a log over that. It replaces
 // rename and remove, so its test must not be parallel.
@@ -57,7 +57,7 @@ func StopsOf(t *testing.T, end string, kept Kept) []Stop {
 	if err := errors.Join(err, saved.Close()); err != nil {
 		t.Fatal(err)
 	}
-	var beside *sql.DB
+	var putBack func()
 	if kept.Journal {
 		if !kept.Log {
 			if err := live.CreateForm(store.Form{ID: Had[2], Name: Had[2]}); err != nil {
@@ -66,29 +66,28 @@ func StopsOf(t *testing.T, end string, kept Kept) []Stop {
 		}
 		outOfWALMode(t, live, dbPath)
 	} else {
-		beside = besideTheServer(t, dbPath)
+		putBack = onlyInTheLog(t, dbPath, lateForm)
 	}
 	opened := false
 	s := &steppedStore{Store: live, path: dbPath}
-	s.onAsk = func(n int) {
-		if n == 1 && end == CannotBeMoved {
-			if err := os.Remove(upload); err != nil {
-				t.Fatal(err)
-			}
+	var stops []Stop
+	stop := func(step string) {
+		dir := t.TempDir()
+		if err := os.CopyFS(dir, os.DirFS(filepath.Dir(dbPath))); err != nil {
+			t.Fatal(err)
 		}
+		stops = append(stops, Stop{Step: step, DBPath: filepath.Join(dir, filepath.Base(dbPath)), Finished: opened})
 	}
 	s.onClosed = func() {
-		late := fmt.Sprintf("INSERT INTO forms (id, name) VALUES ('%s', 'late')", Had[2])
 		if !kept.Journal {
-			if _, err := beside.Exec(late); err != nil {
-				t.Fatal(err)
+			putBack()
+		} else {
+			dirstate.HalfWritten(t, dbPath)
+			if kept.Log {
+				dirstate.AddLog(t, dbPath, lateForm)
 			}
-			return
 		}
-		dirstate.HalfWritten(t, dbPath)
-		if kept.Log {
-			dirstate.AddLog(t, dbPath, late)
-		}
+		stop("the server has let go of the file, and nothing has moved")
 	}
 	s.onOpen = func(n int) error {
 		if n > 1 || end != CannotBeOpen {
@@ -103,17 +102,12 @@ func StopsOf(t *testing.T, end string, kept Kept) []Stop {
 		return errors.New(CannotBeOpen)
 	}
 
-	var stops []Stop
-	stop := func(step string) {
-		dir := t.TempDir()
-		if err := os.CopyFS(dir, os.DirFS(filepath.Dir(dbPath))); err != nil {
-			t.Fatal(err)
-		}
-		stops = append(stops, Stop{Step: step, DBPath: filepath.Join(dir, filepath.Base(dbPath)), Finished: opened})
-	}
 	realRename, realRemove := rename, remove
 	defer func() { rename, remove = realRename, realRemove }()
 	rename = func(from, to string) error {
+		if end == CannotBeMoved && from == upload { // what belongs to it may have moved by then
+			return errors.New(CannotBeMoved)
+		}
 		err := realRename(from, to)
 		if err == nil {
 			stop(fmt.Sprintf("%s to %s", filepath.Base(from), filepath.Base(to)))
@@ -133,37 +127,81 @@ func StopsOf(t *testing.T, end string, kept Kept) []Stop {
 	return stops
 }
 
-// besideTheServer has the data file open as a command does, until the test ends. It
-// is another connection and no other process, which takes long to start.
-func besideTheServer(t *testing.T, path string) *sql.DB {
+// lateForm is the write that is only in the log, or only in a file that needs its
+// journal.
+var lateForm = fmt.Sprintf("INSERT INTO forms (id, name) VALUES ('%s', 'late')", Had[2])
+
+// onlyInTheLog has a command do a write that stays in the log of the data file, and
+// returns what makes it so again after a restore has written the log into the file.
+// While a restore is under way nobody else can write, so nothing new gets into the
+// log; but only one that holds something shows whether it is kept and goes with its
+// own file. The command has the file open until the test ends. It is another
+// connection and no other process, which takes long to start.
+func onlyInTheLog(t *testing.T, path, do string) (putBack func()) {
 	t.Helper()
 	db, err := sql.Open("sqlite", path)
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { db.Close() })
-	if err := db.Ping(); err != nil {
+	db.SetMaxOpenConns(1)
+	var busy, inLog, moved int
+	if err := db.QueryRow("PRAGMA wal_checkpoint(TRUNCATE)").Scan(&busy, &inLog, &moved); err != nil || busy != 0 {
+		t.Fatalf("the log could not be emptied: busy %d, %v", busy, err)
+	}
+	content := map[string][]byte{path: nil, path + "-wal": nil}
+	if content[path], err = os.ReadFile(path); err != nil {
 		t.Fatal(err)
 	}
-	return db
+	if _, err := db.Exec(do); err != nil {
+		t.Fatal(err)
+	}
+	if content[path+"-wal"], err = os.ReadFile(path + "-wal"); err != nil || len(content[path+"-wal"]) == 0 {
+		t.Fatalf("the write is not in the log: %v", err)
+	}
+	return func() {
+		for name, was := range content { // in place: who has it open still does
+			if err := os.WriteFile(name, was, 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}
+		// What the connections share says that all of the log is in the file. With
+		// its beginning gone the next one to look reads the log anew.
+		shared, err := os.OpenFile(path+"-shm", os.O_WRONLY, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := shared.WriteAt(make([]byte, 136), 0); err != nil {
+			t.Fatal(err)
+		}
+		if err := shared.Close(); err != nil {
+			t.Fatal(err)
+		}
+	}
 }
 
-// leaveALog opens a file, writes to it and leaves its log beside it, as an opening
-// does that fails half way.
+// leaveALog puts a log beside a restored file that holds something, as an opening
+// would leave that fails half way. Nobody can write into the file itself before the
+// restore is over, so the write is done in a copy, whose log is the same. The copy is
+// made by another process: to close the file in this one would drop SQLite's locks.
 func leaveALog(t *testing.T, path string) {
 	t.Helper()
-	s, err := store.Open(path)
+	other := filepath.Join(t.TempDir(), "copy.db")
+	if said, err := exec.Command("cp", path, other).CombinedOutput(); err != nil {
+		t.Fatalf("%v: %s", err, said)
+	}
+	db, err := sql.Open("sqlite", other)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := s.CreateForm(store.Form{ID: "half", Name: "half"}); err != nil {
+	if _, err := db.Exec("INSERT INTO forms (id, name) VALUES ('half', 'half')"); err != nil {
 		t.Fatal(err)
 	}
-	log, err := os.ReadFile(path + "-wal")
+	log, err := os.ReadFile(other + "-wal")
 	if err != nil || len(log) == 0 {
 		t.Fatalf("there is no log to leave: %v", err)
 	}
-	if err := s.Close(); err != nil {
+	if err := db.Close(); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(path+"-wal", log, 0o600); err != nil {
@@ -195,8 +233,19 @@ func outOfWALMode(t *testing.T, s *store.Store, path string) {
 // the data file's name: the server is running on the file there.
 func TestALeftoverStopsTheNextRestore(t *testing.T) {
 	t.Parallel()
-	for _, left := range [][]string{{"-wal"}, {"-journal"}, {"-shm"}, {"", "-journal", "-wal", "-shm"}} {
-		t.Run("GRD-AC10 "+strings.Join(left, " and "), func(t *testing.T) {
+	var mixes [][]string
+	parts := []string{"-shm", "", "-journal", "-wal"}
+	for mix := 2; mix < 1<<len(parts); mix++ { // from 2: shared memory alone is TestSharedMemoryAloneStopsNoRestore
+		var left []string
+		for i, part := range parts {
+			if mix&(1<<i) != 0 {
+				left = append(left, part)
+			}
+		}
+		mixes = append(mixes, left)
+	}
+	for _, left := range mixes {
+		t.Run("GRD-AC10 "+fmt.Sprintf("%q", left), func(t *testing.T) {
 			t.Parallel()
 			live, dbPath, upload := restoreFixture(t)
 			for _, part := range left {

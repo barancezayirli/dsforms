@@ -228,15 +228,6 @@ func readsItsOwnBody(path string) bool {
 	return path == "/admin/backups/import" || path == "/mcp"
 }
 
-// newRouter builds the middleware stack, /healthz and the error pages.
-//
-// The error pages render from templates and fall back to plain text for any
-// template the map lacks, so a router built with nil answers in plain text.
-// The recovery middleware has to be registered before any route (chi's Use
-// panics after one), so newRouter decides what it renders. It used to read a
-// package-level variable assigned later instead, which every router in the
-// process shared. Production builds one router, so only tests saw another
-// router's page, and they raced on the variable.
 // emptiesBrowserCache has the browser drop what it kept of this site, so that
 // "Back" shows no private page after signing out.
 func emptiesBrowserCache(next http.Handler) http.Handler {
@@ -246,7 +237,16 @@ func emptiesBrowserCache(next http.Handler) http.Handler {
 	})
 }
 
-func newRouter(healthy healthCheck, templates map[string]*template.Template) *chi.Mux {
+// newRouter builds the middleware stack, /healthz and the error pages.
+//
+// The error pages render from templates and fall back to plain text for any
+// template the map lacks, so a router built with nil answers in plain text.
+// The recovery middleware has to be registered before any route (chi's Use
+// panics after one), so newRouter decides what it renders. It used to read a
+// package-level variable assigned later instead, which every router in the
+// process shared. Production builds one router, so only tests saw another
+// router's page, and they raced on the variable.
+func newRouter(healthy healthCheck, templates map[string]*template.Template, before ...func(http.Handler) http.Handler) *chi.Mux {
 	r := chi.NewRouter()
 
 	assetVer := assetVersion()
@@ -290,6 +290,8 @@ func newRouter(healthy healthCheck, templates map[string]*template.Template) *ch
 			next.ServeHTTP(w, r)
 		})
 	})
+
+	r.Use(before...)
 
 	// Request body size limit (64KB), with two exemptions.
 	//
@@ -511,12 +513,10 @@ func verifyMCPToken(st *store.Store, guard *ratelimit.LoginGuard) mcpauth.TokenV
 		}
 		guard.RecordSuccess(ip)
 
-		// Best-effort, and deliberately not fatal: the request is already
-		// authenticated, and refusing it because a bookkeeping column would not
-		// write turns a cosmetic problem into an outage.
-		if err := st.TouchAPIToken(tok.ID); err != nil {
-			log.Printf("mcp: recording last use of token %s: %v", tok.ID, err)
-		}
+		// Best-effort and later: the request is already authenticated, and
+		// neither a column that would not write nor a wait for another writer
+		// may hold it up or refuse it.
+		st.TouchAPITokenLater(tok.ID)
 
 		return &mcpauth.TokenInfo{
 			Scopes: tok.Scopes,
@@ -812,7 +812,8 @@ func routes(d serverDeps) *chi.Mux {
 		MCPEnabled:   d.cfg.MCPEnabled,
 		OAuthEnabled: d.cfg.MCPOAuth,
 	}
-	backupHandler := &handler.BackupHandler{Base: base, Store: d.store, Counts: d.store}
+	restart := &handler.Restart{}
+	backupHandler := &handler.BackupHandler{Base: base, Store: d.store, Counts: d.store, Restart: restart}
 
 	waitlistSubmitHandler := &handler.WaitlistSubmitHandler{
 		Store:   d.store,
@@ -857,7 +858,7 @@ func routes(d serverDeps) *chi.Mux {
 		// failed restore.
 		var ok int
 		return d.store.DB().QueryRowContext(ctx, "SELECT 1").Scan(&ok)
-	}, d.templates)
+	}, d.templates, restart.Guard)
 	r.With(rateLimitMiddleware(limiter)).Post("/f/{formID}", submitHandler.Handle)
 	r.With(rateLimitMiddleware(limiter)).Post("/w/{waitlistID}", waitlistSubmitHandler.Handle)
 

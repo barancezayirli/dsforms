@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"sync/atomic"
 	"time"
 
 	"github.com/barancezayirli/formward/internal/auth"
@@ -19,24 +20,42 @@ import (
 const restored = "restored"
 
 // BackupStore is what the backup screen needs from storage: the handle to snapshot
-// from, and the way to reopen after the file underneath has been replaced.
-//
-// An alias rather than a second declaration. backup.Import needs the identical
-// pair, and this handler's only reason to hold them is to hand them to it — so
-// writing the methods out again here produced two copies of one contract that
-// happened to typecheck only while they stayed byte-identical. The alias makes
-// them the same type, which is what they always were.
+// from, and what a restore asks for.
 //
 // DB() is a real hole in the narrowing, not a clean seam: whoever holds it has
 // unrestricted SQL, so this constrains who may reach the database rather than
 // what they may do with it.
 type BackupStore = backup.Store
 
+// restartNeeded is what everyone is told after a restore that could neither be
+// finished nor undone.
+const restartNeeded = "Restore failed and the database could not be reopened. Restart the service. " +
+	"A restart is safe: if something is missing, it stops and says what to do."
+
+// Restart knows whether the program has no database to serve any more, which
+// only a new start changes. To wait, which is what a write says while a restore
+// is running, helps nobody then.
+type Restart struct{ needed atomic.Bool }
+
+// Guard answers every request but /healthz, which speaks for itself, with what
+// has to be done. It stands before the sign-in, which needs the database.
+func (s *Restart) Guard(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if s.needed.Load() && r.URL.Path != "/healthz" {
+			http.Error(w, restartNeeded, http.StatusServiceUnavailable)
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
 // BackupHandler handles backup export and import.
 type BackupHandler struct {
 	Base
 	Store  BackupStore
 	Counts ContentsCounter
+	// Restart, if set, is told when a restore leaves no database in service.
+	Restart *Restart
 }
 
 // Export streams the database as a downloadable backup file.
@@ -130,9 +149,10 @@ func (h *BackupHandler) Import(w http.ResponseWriter, r *http.Request) {
 		log.Printf("backup import error: %v", err)
 		switch {
 		case errors.Is(err, backup.ErrUnavailable):
-			flash.Set(w, h.SecretKey, "error",
-				"Restore failed and the database could not be reopened. Restart the service. "+
-					"A restart is safe: if something is missing, it stops and says what to do.")
+			if h.Restart != nil {
+				h.Restart.needed.Store(true)
+			}
+			flash.Set(w, h.SecretKey, "error", restartNeeded)
 		case errors.Is(err, backup.ErrRolledBack):
 			flash.Set(w, h.SecretKey, "error",
 				"Restore failed. Your existing database is unchanged and still in use.")
