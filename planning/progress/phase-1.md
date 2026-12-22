@@ -38,3 +38,25 @@
 - 2026-12-21 21:11 T6 reviewed (Opus): one critical, all seven findings accepted
 - 2026-12-21 21:16 T5 done: gates passed at 8f8ebc1
 - 2026-12-21 21:16 T7 claimed: branch phase-1/t7-forms, slot 2
+- 2026-12-21 21:29 T6 tests for the findings e01ee55; fix round 1 started
+- 2026-12-21 21:34 T7 tests 60fc7cb; questions decided
+- 2026-12-21 21:39 T7 tests complete 87f104a; build started
+- 2026-12-21 21:44 T6 fix round 1 at 8434357 (100 of 100 restores beside commands, ten times); five more tests asked for
+- 2026-12-21 22:07 T7 built at a388119, gates passed; review and screen check started. F2 (signing in) claimed
+- 2026-12-21 22:12 T7 reviewed (Opus): no critical, all findings accepted; the rule for redirects corrected
+- 2026-12-21 22:12 T6 tests for a restore cut off after any step 19994f1, 6ef6213; fix round 2 started
+- 2026-12-21 22:13 T7 screens checked: 12 points, decided
+- 2026-12-21 22:18 F2 tests written; T7's tests for the findings started
+- 2026-12-21 22:26 T6 fix round 2 at eef6811, one slow test to change; second look started
+- 2026-12-21 22:34 T7 tests for the findings cff63a5; fix round 1 started
+- 2026-12-21 22:35 T6 second look: the first findings closed, seven new ones accepted (one critical)
+- 2026-12-21 22:38 F2 built, gates 6/6; strict review started. T6 gates 6/6 at c8a94bc, tests for the second look's points started
+- 2026-12-21 22:41 F2 reviewed (Opus): no critical, five findings accepted; tests for them started
+- 2026-12-21 22:47 F2 tests for the findings 57e9465; two more points added
+- 2026-12-21 22:49 T7 fix round 1 c67f5a6, gates 6/6, 276 browser tests; second look at code and screens started. F2 fix round 1 started
+- 2026-12-21 22:52 T7 second look at the code: no critical, all points accepted; tests started
+- 2026-12-21 22:52 T7 second look at the screens: the earlier points closed, four small ones accepted
+- 2026-12-21 22:54 F2 fix round 1 built, gates 6/6, 246 browser tests; tried by hand in the built program: 15 of 15 checks; second look started
+- 2026-12-21 22:55 T6 tests for the second look ddd2e3b, 9556b74; fix round 3 started
+- 2026-12-21 22:57 F2 done: gates passed at 09a790c
+- 2026-12-21 23:03 T7 tests for points 24 to 35 e2faa1f; one more asked, and the merge of F2

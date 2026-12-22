@@ -104,6 +104,7 @@ Moving code between files changes no behaviour, and is a commit of its own, so i
 | E5 | `/data` can't be read | the error is shown; the app does not guess and does not start |
 | E6 | the data file is missing and its parked copy (`.rollback`) from an interrupted restore is there, for any path | the server and every command refuse and name the parked file, instead of creating an empty database |
 | E6a | the data file is missing or empty and its log (`-wal`) has something in it | the server and every command refuse and name the log and its data file; with no path set, for either name (T6) |
+| E6b | a restore was cut off and the log it set aside (`.rollback-wal`) has something in it | the refusal names it beside the parked data file; both are moved back (T6) |
 | E7 | A value a visitor or an operator typed reaches an email header | line breaks are removed, and a name with accents is encoded so that it reads right |
 | E8 | A value a visitor typed reaches an email's HTML | it is escaped; an address in it is plain text, not a link |
 | E9 | Part of a page could not be loaded | today's warning, in the new look: "Some data could not be loaded, so counts here may be wrong or missing." |

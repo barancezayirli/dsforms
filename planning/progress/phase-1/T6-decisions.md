@@ -15,3 +15,18 @@ Lead, 2026-12-21, after the strict review:
 - A parked copy beside a data file in use is named in the log at the start.
 - A backup that fails part way leaves nothing under a backup's name, and the snapshot is made in a private folder.
 - A refusal is a plain sentence and exit code 1, not a panic.
+- SQLite opens the log by name only at the first read, so a found file is compared before opening and after that read, on every connection. If a restore got in between, the command stops without writing.
+- RATE_BURST and RATE_PER_MINUTE below 1 are refused by name, before a data file is made (1.3.0 stopped on them too).
+- After a failed backup no snapshot is kept.
+- A restore that is undone keeps every write answered before it, also one made while the restore began.
+- A linked data file: a restore changes the file the link leads to, and the link stays.
+- An unfinished backup copy left by a killed command is removed by the next backup when it is older than a day.
+- During a restore the old log is set aside beside the old data file (`.rollback-wal`) and comes back with it when the restore is undone.
+
+Lead, 2026-12-21, after the second look:
+- A database is up to four files: the file, `-wal`, `-shm` and `-journal`. One list in the code names them, and a restore moves or removes all of them.
+- An uploaded backup is put in WAL mode before it takes the data file's place.
+- A data file whose newest log is still set aside is not opened: the app says to move the log back.
+- Every refusal is tested by doing what it says.
+- An owner who moved the old data file back and one who deleted it leave the same files behind, so the message about a log that is still aside names both cases and what to do in each.
+- Unfinished copies that 1.3.0 left in the temp folder are not removed: they are named like an owner's own backups.

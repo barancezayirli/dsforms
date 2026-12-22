@@ -199,16 +199,50 @@ func TestUpdatePassword(t *testing.T) {
 	}
 }
 
-// TestANewPasswordEndsEverySessionOfThatPerson is F1-R2.
+// TestAPasswordChangedOnThePageIsNoLongerTheDefault is F2-R1: what is stored
+// and what is returned say so alike.
+func TestAPasswordChangedOnThePageIsNoLongerTheDefault(t *testing.T) {
+	t.Parallel()
+	s := mustNew(t)
+	changed, err := s.ChangePassword(mustCheck(t, s, "admin", "admin"), "newpassphrase")
+	if err != nil {
+		t.Fatalf("F2-R1 the password is not changed: %v", err)
+	}
+	if stored := mustCheck(t, s, "admin", "newpassphrase"); stored.IsDefaultPassword || changed.IsDefaultPassword {
+		t.Errorf("F2-R1 it is still marked as the default: stored %v, returned %v", stored.IsDefaultPassword, changed.IsDefaultPassword)
+	}
+}
+
+// passwordChanges are the two ways a password is changed: by command, whatever
+// the stored one is, and on the page, for the one that was checked.
+var passwordChanges = map[string]func(s *Store, u User, password string) error{
+	"by command": func(s *Store, u User, password string) error { return s.UpdatePassword(u.ID, password) },
+	"on the page": func(s *Store, u User, password string) error {
+		_, err := s.ChangePassword(u, password)
+		return err
+	},
+}
+
+// TestANewPasswordEndsEverySessionOfThatPerson is F1-R2, for both ways.
 func TestANewPasswordEndsEverySessionOfThatPerson(t *testing.T) {
 	t.Parallel()
+	for name, change := range passwordChanges {
+		t.Run("F1-R2 "+name, func(t *testing.T) {
+			t.Parallel()
+			newPasswordEndsSessions(t, change)
+		})
+	}
+}
+
+func newPasswordEndsSessions(t *testing.T, change func(s *Store, u User, password string) error) {
+	t.Helper()
 	s := mustNew(t)
 	if err := s.CreateUser("alice", "longenoughpassphrase"); err != nil {
 		t.Fatal(err)
 	}
 	admin, _ := s.GetUserByUsername("admin")
 	alice, _ := s.GetUserByUsername("alice")
-	laptop, phone, hers := newSession(t, s, admin.ID), newSession(t, s, admin.ID), newSession(t, s, alice.ID)
+	laptop, phone, hers := newSession(t, s, admin), newSession(t, s, admin), newSession(t, s, alice)
 	token, _, err := s.CreateAPIToken(admin.ID, "laptop", []string{"read"}, nil, 0)
 	if err != nil {
 		t.Fatal(err)
@@ -216,7 +250,7 @@ func TestANewPasswordEndsEverySessionOfThatPerson(t *testing.T) {
 	client := newClient(t, s)
 	app := issue(t, s, client, admin.ID)
 
-	if err := s.UpdatePassword(admin.ID, "newpassphrase"); err != nil {
+	if err := change(s, admin, "newpassphrase"); err != nil {
 		t.Fatal(err)
 	}
 
@@ -236,40 +270,56 @@ func TestANewPasswordEndsEverySessionOfThatPerson(t *testing.T) {
 }
 
 // TestAPasswordThatCannotBeStoredChangesNothing is F1-R2: the password, the
-// mark of a default password and the sessions change together or not at all.
+// mark of a default password and the sessions change together or not at all,
+// for both ways.
 func TestAPasswordThatCannotBeStoredChangesNothing(t *testing.T) {
 	t.Parallel()
+	for way, change := range passwordChanges {
+		t.Run("F1-R2 "+way, func(t *testing.T) {
+			t.Parallel()
+			refusedPasswordChangesNothing(t, change)
+		})
+	}
+}
+
+func refusedPasswordChangesNothing(t *testing.T, change func(s *Store, u User, password string) error) {
+	t.Helper()
 	for _, tc := range []struct {
 		name     string
 		refuse   string // a trigger that makes the database refuse one write
 		user     string // empty is the admin
 		password string
+		reason   string // in the error
 	}{
-		{name: "too short", password: "elevenchars"},
-		{name: "longer than bcrypt takes", password: strings.Repeat("a", 73)},
+		{name: "too short", password: "elevenchars", reason: "at least 12 characters"},
+		{name: "longer than bcrypt takes", password: strings.Repeat("a", 73), reason: "72 bytes"},
 		{name: "a person who does not exist", user: "nobody", password: "newpassphrase"},
-		{name: "the password is refused", password: "newpassphrase",
+		{name: "the password is refused", password: "newpassphrase", reason: "refused",
 			refuse: "CREATE TRIGGER refuse BEFORE UPDATE ON users BEGIN SELECT RAISE(ABORT, 'refused'); END"},
-		{name: "ending the sessions is refused", password: "newpassphrase",
+		{name: "ending the sessions is refused", password: "newpassphrase", reason: "refused",
 			refuse: "CREATE TRIGGER refuse BEFORE DELETE ON sessions BEGIN SELECT RAISE(ABORT, 'refused'); END"},
 	} {
-		t.Run("F1-R2 "+tc.name, func(t *testing.T) {
+		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			s := mustNew(t)
 			admin, _ := s.GetUserByUsername("admin")
-			session := newSession(t, s, admin.ID)
+			session := newSession(t, s, admin)
 			if tc.refuse != "" {
 				if _, err := s.DB().Exec(tc.refuse); err != nil {
 					t.Fatal(err)
 				}
 			}
-			id := tc.user
-			if id == "" {
-				id = admin.ID
+			u := admin
+			if tc.user != "" {
+				u.ID = tc.user
 			}
 
-			if err := s.UpdatePassword(id, tc.password); err == nil {
-				t.Error("UpdatePassword reported success")
+			err := change(s, u, tc.password)
+			if err == nil || !strings.Contains(err.Error(), tc.reason) {
+				t.Errorf("the answer is %v, want an error with %q", err, tc.reason)
+			}
+			if tc.reason != "" && errors.Is(err, ErrWrongPassword) {
+				t.Errorf("the answer is a wrong password: %v", err)
 			}
 
 			after, err := s.GetUserByUsername("admin")
@@ -289,9 +339,9 @@ func TestAPasswordThatCannotBeStoredChangesNothing(t *testing.T) {
 	}
 }
 
-func newSession(t *testing.T, s *Store, userID string) string {
+func newSession(t *testing.T, s *Store, u User) string {
 	t.Helper()
-	token, err := s.CreateSession(userID, time.Hour)
+	token, err := s.CreateSession(u, time.Hour)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -872,7 +922,7 @@ func TestCreateSession(t *testing.T) {
 	t.Parallel()
 	s := mustNew(t)
 	admin, _ := s.GetUserByUsername("admin")
-	token, err := s.CreateSession(admin.ID, 30*24*time.Hour)
+	token, err := s.CreateSession(admin, 30*24*time.Hour)
 	if err != nil {
 		t.Fatalf("error = %v", err)
 	}
@@ -885,7 +935,7 @@ func TestGetSessionValid(t *testing.T) {
 	t.Parallel()
 	s := mustNew(t)
 	admin, _ := s.GetUserByUsername("admin")
-	token, _ := s.CreateSession(admin.ID, 30*24*time.Hour)
+	token, _ := s.CreateSession(admin, 30*24*time.Hour)
 	userID, err := s.GetSession(token)
 	if err != nil {
 		t.Fatalf("error = %v", err)
@@ -899,7 +949,7 @@ func TestGetSessionExpired(t *testing.T) {
 	t.Parallel()
 	s := mustNew(t)
 	admin, _ := s.GetUserByUsername("admin")
-	token, _ := s.CreateSession(admin.ID, -1*time.Hour)
+	token, _ := s.CreateSession(admin, -1*time.Hour)
 	_, err := s.GetSession(token)
 	if err == nil {
 		t.Fatal("expected error for expired session")
@@ -919,7 +969,7 @@ func TestDeleteSession(t *testing.T) {
 	t.Parallel()
 	s := mustNew(t)
 	admin, _ := s.GetUserByUsername("admin")
-	token, _ := s.CreateSession(admin.ID, 30*24*time.Hour)
+	token, _ := s.CreateSession(admin, 30*24*time.Hour)
 	if err := s.DeleteSession(token); err != nil {
 		t.Fatalf("error = %v", err)
 	}
@@ -933,8 +983,8 @@ func TestCleanExpiredSessions(t *testing.T) {
 	t.Parallel()
 	s := mustNew(t)
 	admin, _ := s.GetUserByUsername("admin")
-	s.CreateSession(admin.ID, -1*time.Hour) // expired
-	validToken, _ := s.CreateSession(admin.ID, 30*24*time.Hour)
+	s.CreateSession(admin, -1*time.Hour) // expired
+	validToken, _ := s.CreateSession(admin, 30*24*time.Hour)
 	if err := s.CleanExpiredSessions(); err != nil {
 		t.Fatalf("error = %v", err)
 	}
@@ -946,7 +996,7 @@ func TestCleanExpiredSessions(t *testing.T) {
 func TestCreateSessionEmptyUserID(t *testing.T) {
 	t.Parallel()
 	s := mustNew(t)
-	_, err := s.CreateSession("", 30*24*time.Hour)
+	_, err := s.CreateSession(User{}, 30*24*time.Hour)
 	if err == nil {
 		t.Fatal("expected error for empty userID")
 	}
@@ -1461,7 +1511,7 @@ func TestCreateSessionStoresQueryableExpiry(t *testing.T) {
 	if err != nil {
 		t.Fatalf("GetUserByUsername: %v", err)
 	}
-	token, err := s.CreateSession(user.ID, 2*time.Hour)
+	token, err := s.CreateSession(user, 2*time.Hour)
 	if err != nil {
 		t.Fatalf("CreateSession: %v", err)
 	}
@@ -1488,6 +1538,59 @@ func TestCreateSessionStoresQueryableExpiry(t *testing.T) {
 	}
 	if _, err := s.GetSession(token); err != nil {
 		t.Errorf("the cleanup sweep deleted a live session: %v", err)
+	}
+}
+
+// TestPasswordsHaveAMaximumLength is F2-R4: 72 bytes, whatever they spell, for
+// everything that stores a password. What is refused stores nothing.
+func TestPasswordsHaveAMaximumLength(t *testing.T) {
+	t.Parallel()
+	const old = "the first passphrase"
+	add := func(s *Store, u User, password string) error { return s.CreateUser("new", password) }
+	stores := map[string]func(s *Store, u User, password string) error{"a new user": add}
+	for way, change := range passwordChanges {
+		stores["changed "+way] = change
+	}
+	for _, tc := range []struct {
+		name, password string
+		stored         bool
+	}{
+		{"72 letters", strings.Repeat("a", 72), true},
+		{"36 letters of two bytes", strings.Repeat("\u00e9", 36), true},
+		{"73 letters", strings.Repeat("a", 73), false},
+		{"40 letters of two bytes", strings.Repeat("\u00e9", 40), false},
+		{"18 emoji and a letter", strings.Repeat("\U0001F600", 18) + "a", false},
+	} {
+		for way, store := range stores {
+			t.Run("F2-R4 "+tc.name+", "+way, func(t *testing.T) {
+				t.Parallel()
+				s := mustNew(t)
+				if err := s.CreateUser("ada", old); err != nil {
+					t.Fatal(err)
+				}
+				name := "ada"
+				if way == "a new user" {
+					name = "new"
+				}
+
+				err := store(s, mustCheck(t, s, "ada", old), tc.password)
+
+				if tc.stored {
+					if err != nil {
+						t.Fatalf("the password is not stored: %v", err)
+					}
+					mustCheck(t, s, name, tc.password)
+					return
+				}
+				if !errors.Is(err, ErrPasswordTooLong) {
+					t.Errorf("the answer is %v, want ErrPasswordTooLong", err)
+				}
+				mustCheck(t, s, "ada", old)
+				if users, err := s.ListUsers(); err != nil || len(users) != 2 {
+					t.Errorf("%d people are stored, %v, want the two from before", len(users), err)
+				}
+			})
+		}
 	}
 }
 

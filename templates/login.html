@@ -2,13 +2,15 @@
 <form class="card stack" method="POST" action="/admin/login">
   {{if .Next}}<input type="hidden" name="next" value="{{.Next}}">{{end}}
   {{if .Locked}}{{template "notice" (dict "Kind" "error" "Text" "Too many failed attempts. Try again in 15 minutes.")}}{{end}}
+  {{if .Failed}}{{template "notice" (dict "Kind" "error" "Text" "Something went wrong. Try again.")}}{{end}}
+  {{if .PasswordChanged}}{{template "notice" (dict "Kind" "info" "Text" "Your password was changed. Sign in with the new one.")}}{{end}}
   {{if .LoginError}}{{template "notice" (dict "Kind" "error" "Text" "Invalid username or password.")}}{{end}}
   <!-- The browser forgot the session; the server did not. Says what to do,
        because changing the password is the only action that ends the session
        that is still live. -->
   {{if .LogoutIncomplete}}{{template "notice" (dict "Kind" "warning" "Text" "The session could not be ended on the server. Sign in and change your password to end it.")}}{{end}}
   <div>
-    {{template "field" (dict "Name" "username" "Label" "Username" "Required" true "Autofocus" true "Autocomplete" "username")}}
+    {{template "field" (dict "Name" "username" "Label" "Username" "Value" .Username "Required" true "Autofocus" true "Autocomplete" "username")}}
     {{template "field" (dict "Name" "password" "Label" "Password" "Type" "password" "Required" true "Autocomplete" "current-password")}}
   </div>
   <button class="btn btn-primary btn-block" type="submit">Log in</button>

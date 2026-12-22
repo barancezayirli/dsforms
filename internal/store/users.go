@@ -110,12 +110,44 @@ func (s *Store) ListUsers() ([]User, error) {
 // install starts with one too.
 const MinPasswordLength = 12
 
-// ErrPasswordTooShort is returned by CreateUser and UpdatePassword.
+// ErrPasswordTooShort and ErrPasswordTooLong are CheckNewPassword's answers.
 var ErrPasswordTooShort = fmt.Errorf("password must be at least %d characters", MinPasswordLength)
 
-// ErrWrongPassword is CheckPassword's answer to a wrong password and to an
-// unknown username alike.
+// maxPasswordBytes is the longest password bcrypt takes.
+const maxPasswordBytes = 72
+
+// ErrPasswordTooLong is the answer to a new password that bcrypt cannot take.
+var ErrPasswordTooLong = fmt.Errorf("password must be at most %d bytes", maxPasswordBytes)
+
+// ErrWrongPassword is the answer of CheckPassword, CreateSession and
+// ChangePassword alike: to a wrong password, to an unknown username, to a user
+// who is gone and to a password that has been changed since it was checked.
 var ErrWrongPassword = errors.New("wrong username or password")
+
+// CheckNewPassword says whether a password can be stored. Its length is counted
+// in bytes. It is not asked at sign-in.
+func CheckNewPassword(password string) error {
+	if len(password) < MinPasswordLength {
+		return ErrPasswordTooShort
+	}
+	if len(password) > maxPasswordBytes {
+		return ErrPasswordTooLong
+	}
+	return nil
+}
+
+// hashNewPassword is the hash to store for a new password, or CheckNewPassword's
+// answer, unwrapped.
+func hashNewPassword(password string) (string, error) {
+	if err := CheckNewPassword(password); err != nil {
+		return "", err
+	}
+	hash, err := bcrypt.GenerateFromPassword([]byte(password), passwordCost())
+	if err != nil {
+		return "", fmt.Errorf("hash password: %w", err)
+	}
+	return string(hash), nil
+}
 
 // passwordCost is the bcrypt strength of a stored password. The cheap one cannot
 // reach a released program: testing.Testing() is false in any binary not built by
@@ -135,17 +167,14 @@ func unknownUserHash() []byte {
 
 // CreateUser creates a new user with a bcrypt-hashed password.
 func (s *Store) CreateUser(username, password string) error {
-	if len(password) < MinPasswordLength {
-		return ErrPasswordTooShort
-	}
-	hash, err := bcrypt.GenerateFromPassword([]byte(password), passwordCost())
+	hash, err := hashNewPassword(password)
 	if err != nil {
-		return fmt.Errorf("create user: %w", err)
+		return err
 	}
 	id := uuid.New().String()
 	_, err = s.conn().Exec(
 		"INSERT INTO users (id, username, password, is_default_password) VALUES (?, ?, ?, 0)",
-		id, username, string(hash),
+		id, username, hash,
 	)
 	if err != nil {
 		return fmt.Errorf("create user: %w", err)
@@ -153,41 +182,69 @@ func (s *Store) CreateUser(username, password string) error {
 	return nil
 }
 
-// UpdatePassword stores a user's new password, clears IsDefaultPassword and ends
-// every session of that user. All of it happens or none of it does. API tokens
-// and connected apps are left as they are.
+// UpdatePassword stores a user's new password whatever the stored one is, for
+// the command that sets one. A page uses ChangePassword.
 func (s *Store) UpdatePassword(userID, newPassword string) error {
-	if len(newPassword) < MinPasswordLength {
-		return ErrPasswordTooShort
+	hash, err := hashNewPassword(newPassword)
+	if err != nil {
+		return err
 	}
-	hash, err := bcrypt.GenerateFromPassword([]byte(newPassword), passwordCost())
+	stored, err := s.storePassword(userID, hash, nil)
 	if err != nil {
 		return fmt.Errorf("update password: %w", err)
 	}
+	if !stored {
+		return fmt.Errorf("update password: user not found")
+	}
+	return nil
+}
+
+// ChangePassword stores a new password for a user CheckPassword returned, while
+// the password that was checked is still the stored one, and ends every session
+// of that user. It returns the user with the new password.
+func (s *Store) ChangePassword(u User, newPassword string) (User, error) {
+	hash, err := hashNewPassword(newPassword)
+	if err != nil {
+		return User{}, err
+	}
+	stored, err := s.storePassword(u.ID, hash, &u.passwordHash)
+	if err != nil {
+		return User{}, fmt.Errorf("change password: %w", err)
+	}
+	if !stored {
+		return User{}, fmt.Errorf("change password: %w", ErrWrongPassword)
+	}
+	u.passwordHash, u.IsDefaultPassword = hash, false
+	return u, nil
+}
+
+// storePassword stores a password hash, clears IsDefaultPassword and ends every
+// session of the user. All of it happens or none of it does. API tokens and
+// connected apps are left as they are. With checked, it happens only while that
+// is the stored hash. It answers false when there is no such row.
+func (s *Store) storePassword(userID, hash string, checked *string) (bool, error) {
 	tx, err := s.conn().Begin()
 	if err != nil {
-		return fmt.Errorf("update password: %w", err)
+		return false, err
 	}
 	defer tx.Rollback()
 
-	result, err := tx.Exec(
-		"UPDATE users SET password = ?, is_default_password = 0 WHERE id = ?",
-		string(hash), userID,
-	)
-	if err != nil {
-		return fmt.Errorf("update password: %w", err)
+	query, args := "UPDATE users SET password = ?, is_default_password = 0 WHERE id = ?", []any{hash, userID}
+	if checked != nil {
+		query, args = query+" AND password = ?", append(args, *checked)
 	}
-	n, _ := result.RowsAffected()
-	if n == 0 {
-		return fmt.Errorf("update password: user not found")
+	result, err := tx.Exec(query, args...)
+	if err != nil {
+		return false, err
+	}
+	n, err := result.RowsAffected()
+	if err != nil || n == 0 {
+		return false, err
 	}
 	if _, err := tx.Exec("DELETE FROM sessions WHERE user_id = ?", userID); err != nil {
-		return fmt.Errorf("update password: end sessions: %w", err)
+		return false, fmt.Errorf("end sessions: %w", err)
 	}
-	if err := tx.Commit(); err != nil {
-		return fmt.Errorf("update password: %w", err)
-	}
-	return nil
+	return true, tx.Commit()
 }
 
 // DeleteUser deletes a user. Fails if it's the last remaining user.
