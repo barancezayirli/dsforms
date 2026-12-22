@@ -57,7 +57,7 @@ The sizes, the gaps and the box's radius of 18px are those of the pictures
 {{- with .Facts}}
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="table-layout:fixed">
 {{- range .}}
-<tr><td class="k" width="30%" style="width:30%;padding:7px 16px 7px 0;vertical-align:top;font-size:13.5px;color:#526a77;white-space:pre-wrap;word-break:break-word">{{.Name}}</td><td class="i" style="padding:7px 0;vertical-align:top;font-size:15px;color:#102a3b;white-space:pre-wrap;word-break:break-word">{{.Value}}</td></tr>
+<tr><td class="k" width="26%" style="width:26%;padding:7px 16px 7px 0;vertical-align:top;font-size:13.5px;color:#526a77;white-space:pre-wrap;word-break:break-word">{{.Name}}</td><td class="i" style="padding:7px 0;vertical-align:top;font-size:15px;color:#102a3b;white-space:pre-wrap;word-break:break-word">{{.Value}}</td></tr>
 {{- end}}
 </table>
 {{- end}}
@@ -65,7 +65,7 @@ The sizes, the gaps and the box's radius of 18px are those of the pictures
 {{- if .Quoted}}
 <div class="m i" style="margin-top:14px;padding:16px 18px;border-radius:18px;background:#f3f7f9;color:#102a3b;white-space:pre-wrap;word-break:break-word">{{template "body" .Pieces}}</div>
 {{- else}}
-<div class="i" style="margin:0;color:#102a3b;white-space:pre-wrap;word-break:break-word">{{template "body" .Pieces}}</div>
+<div class="i" style="margin:0 0 12px;color:#102a3b;white-space:pre-wrap;word-break:break-word">{{template "body" .Pieces}}</div>
 {{- end}}
 {{- end}}
 {{- with .Items}}
