@@ -5,7 +5,6 @@ import (
 	"database/sql/driver"
 	"errors"
 	"fmt"
-	"io"
 	"log"
 	"time"
 
@@ -85,14 +84,6 @@ func (g *guarded) enter(ctx context.Context) (leave func(), err error) {
 	}, nil
 }
 
-// waiting is how many writes of this store have begun and do not have the turn yet:
-// those in the queue, and the first of it, which asks SQLite. The tests look at it.
-func (s *Store) waiting() int {
-	s.mu.RLock()
-	defer s.mu.RUnlock()
-	return s.pool.turns.waiting()
-}
-
 // refusal is an error a person is told in a sentence of ours, with its cause kept.
 type refusal struct{ sentence, cause error }
 
@@ -126,45 +117,6 @@ func (g *guarded) ExecContext(ctx context.Context, query string, args []driver.N
 	return result, g.why(err)
 }
 
-// QueryContext keeps the place of a write that gives rows back until they are
-// closed, which is when it is committed at the latest.
-func (g *guarded) QueryContext(ctx context.Context, query string, args []driver.NamedValue) (driver.Rows, error) {
-	if !writes(query) {
-		return g.driverConn.QueryContext(ctx, query, args)
-	}
-	leave := func() {}
-	if !g.inTx {
-		var err error
-		if leave, err = g.enter(ctx); err != nil {
-			return nil, err
-		}
-	}
-	rows, err := g.driverConn.QueryContext(ctx, query, args)
-	if err != nil {
-		leave()
-		return nil, g.why(err)
-	}
-	return guardedRows{rows, g, leave}, nil
-}
-
-type guardedRows struct {
-	driver.Rows
-	conn  *guarded
-	leave func()
-}
-
-func (r guardedRows) Next(dest []driver.Value) error {
-	if err := r.Rows.Next(dest); err != io.EOF {
-		return r.conn.why(err)
-	}
-	return io.EOF
-}
-
-func (r guardedRows) Close() error {
-	defer r.leave()
-	return r.conn.why(r.Rows.Close())
-}
-
 func (g *guarded) BeginTx(ctx context.Context, opts driver.TxOptions) (driver.Tx, error) {
 	leave, err := g.enter(ctx)
 	if err != nil {
@@ -175,7 +127,6 @@ func (g *guarded) BeginTx(ctx context.Context, opts driver.TxOptions) (driver.Tx
 		leave()
 		return nil, g.why(err)
 	}
-	g.pool.turns.has()
 	g.inTx = true
 	return guardedTx{tx, g, leave}, nil
 }

@@ -290,22 +290,12 @@ func (s *Store) DeleteAPIToken(userID, id string) (bool, error) {
 	return n > 0, nil
 }
 
-// TouchAPIToken records that a token was just used.
-//
-// Callers treat a failure here as a log line, never as a failed request: the
-// request was already authenticated, and refusing it because a bookkeeping
-// column would not write turns a cosmetic problem into an outage.
+// recordUse writes down a use of a token. at is asked for its time once the turn
+// to write is there. A newer use that is already written down stays.
 //
 // An OAuth access token also stamps its grant. The token itself rotates out
 // within the hour, taking its own last_used_at with it; the grant is what the
 // operator looks at to tell a connection in use from a forgotten one.
-func (s *Store) TouchAPIToken(id string) error {
-	at := time.Now()
-	return s.recordUse(id, func() time.Time { return at })
-}
-
-// recordUse writes down a use of a token. at is asked for its time once the turn
-// to write is there. A newer use that is already written down stays.
 func (s *Store) recordUse(id string, at func() time.Time) error {
 	tx, err := s.conn().Begin()
 	if err != nil {
@@ -329,10 +319,11 @@ func (s *Store) recordUse(id string, at func() time.Time) error {
 	return nil
 }
 
-// TouchAPITokenLater is TouchAPIToken without the wait for a turn to write, for a
-// request that should not be held up by it. At most one such write waits for each
-// token, and it records the last use there was when its turn comes. One that
-// still waits when the program stops is lost: the time of a last use only informs.
+// TouchAPITokenLater records that a token was just used, without holding up the
+// request: it was already authenticated, so a failure is a log line. At most one
+// such write waits for each token, and it records the last use there was when its
+// turn comes. One that still waits when the program stops is lost: the time of a
+// last use only informs.
 func (s *Store) TouchAPITokenLater(id string) {
 	s.touchMu.Lock()
 	defer s.touchMu.Unlock()

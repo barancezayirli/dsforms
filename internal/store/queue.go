@@ -3,7 +3,6 @@ package store
 import (
 	"context"
 	"errors"
-	"regexp"
 	"slices"
 	"strings"
 	"sync"
@@ -20,10 +19,9 @@ var errBusy = errors.New("The database is busy with another write. Wait and try 
 
 // turns is the queue of one pool.
 type turns struct {
-	mu     sync.Mutex
-	taken  bool // somebody is first
-	asking bool // and SQLite has not yet given it the turn
-	line   []chan struct{}
+	mu    sync.Mutex
+	taken bool // somebody is first
+	line  []chan struct{}
 }
 
 // join returns when the caller is first. It gives up, and leaves the line, after
@@ -31,7 +29,7 @@ type turns struct {
 func (t *turns) join(ctx context.Context, limit time.Duration) error {
 	t.mu.Lock()
 	if !t.taken {
-		t.taken, t.asking = true, true
+		t.taken = true
 		t.mu.Unlock()
 		return nil
 	}
@@ -61,40 +59,22 @@ func (t *turns) join(ctx context.Context, limit time.Duration) error {
 	return err
 }
 
-// has notes that the first has the turn.
-func (t *turns) has() {
-	t.mu.Lock()
-	defer t.mu.Unlock()
-	t.asking = false
-}
-
 // leave makes the next in line the first.
 func (t *turns) leave() {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	if len(t.line) == 0 {
-		t.taken, t.asking = false, false
+		t.taken = false
 		return
 	}
-	t.asking = true
 	close(t.line[0])
 	t.line = t.line[1:]
 }
 
-func (t *turns) waiting() int {
-	t.mu.Lock()
-	defer t.mu.Unlock()
-	if t.asking {
-		return len(t.line) + 1
-	}
-	return len(t.line)
-}
-
-// writingWith finds what a statement that begins with WITH writes with.
-var writingWith = regexp.MustCompile(`(?i)\b(insert|update|delete)\b|\breplace\s+into\b`)
-
-// writes says whether a statement asks for the turn to write. What begins and ends
-// a transaction by hand is left to SQLite.
+// writes says whether a statement that stands alone asks for the turn to write,
+// by its first word. A write that begins with WITH, or gives rows back, is made in
+// a transaction: TestNoWriteAsksForItsRowOutsideATransaction holds the store to
+// that. What begins and ends a transaction by hand is left to SQLite.
 func writes(query string) bool {
 	for {
 		query = strings.TrimSpace(query)
@@ -109,8 +89,6 @@ func writes(query string) bool {
 			switch strings.ToUpper(word) {
 			case "INSERT", "UPDATE", "DELETE", "REPLACE", "CREATE", "DROP", "ALTER":
 				return true
-			case "WITH":
-				return writingWith.MatchString(query)
 			}
 			return false
 		}
