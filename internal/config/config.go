@@ -72,6 +72,16 @@ type Config struct {
 	MCPOAuth bool
 }
 
+// dataDir is the folder that holds the data file when no path is set. It is a
+// variable only for the tests: this package's change it, and the ones that run
+// the built program set it when they link it (-X), so none reads a real /data.
+var dataDir = "/data"
+
+// ResolveDBPath returns the data file the server and every command use.
+func ResolveDBPath() (string, error) {
+	panic("todo")
+}
+
 // Load reads configuration from environment variables.
 // It panics on missing required values so the app fails fast at startup.
 func Load() Config {

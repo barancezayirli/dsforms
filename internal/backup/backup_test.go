@@ -633,6 +633,10 @@ func TestSweepRemovesTheSidecarsToo(t *testing.T) {
 		"dsforms-import-123.db-wal",
 		"dsforms-import-123.db-shm",
 		"dsforms-import-456.db-journal",
+		"formward-import-123.db", // GRD-AC10: both versions'
+		"formward-import-123.db-wal",
+		"formward-import-123.db-shm",
+		"formward-import-456.db-journal",
 	}
 	keep := databaseFiles()
 	for _, name := range append(append([]string{}, leftovers...), keep...) {

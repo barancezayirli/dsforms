@@ -1,0 +1,410 @@
+package config
+
+import (
+	"fmt"
+	"os"
+	"path/filepath"
+	"regexp"
+	"strings"
+	"testing"
+
+	"github.com/barancezayirli/formward/internal/dirstate"
+	"github.com/barancezayirli/formward/internal/oldname"
+)
+
+// These tests are the decision of which data file is used. The ones that run
+// the program and look at what an owner sees are in datafile_test.go at the root.
+// None is parallel: they set DB_PATH, and dataDir.
+
+// shippedDataDir is read before any test puts another folder in its place.
+var shippedDataDir = dataDir
+
+// TestMain gives every test of this package an empty data folder, so that none
+// depends on what this computer has at /data.
+func TestMain(m *testing.M) {
+	dir, err := os.MkdirTemp("", "config-data-")
+	if err != nil {
+		panic(err)
+	}
+	dataDir = dir
+	code := m.Run()
+	os.RemoveAll(dir)
+	os.Exit(code)
+}
+
+// The four files that can lie in the data folder. A parked copy is what an
+// interrupted restore set aside.
+const (
+	oldFile   = "dsforms.db"
+	oldParked = "dsforms.db.rollback"
+	newFile   = "formward.db"
+	newParked = "formward.db.rollback"
+	thirdFile = "elsewhere.db"
+)
+
+// dataFolder is a data folder of the test's own with these files in it, each
+// with contents of its own.
+func dataFolder(t *testing.T, files ...string) string {
+	t.Helper()
+	dir := t.TempDir()
+	for _, name := range files {
+		put(t, dir, name, "what "+name+" holds")
+	}
+	useDataFolder(t, dir)
+	return dir
+}
+
+func useDataFolder(t *testing.T, dir string) {
+	t.Helper()
+	before := dataDir
+	dataDir = dir
+	t.Cleanup(func() { dataDir = before })
+}
+
+func put(t *testing.T, dir, name, content string) {
+	t.Helper()
+	if err := os.WriteFile(filepath.Join(dir, name), []byte(content), 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// outcome is what must happen: a file is used, or it is refused and the message
+// names each of these.
+type outcome struct {
+	use   string
+	names []string
+}
+
+func use(name string) outcome        { return outcome{use: name} }
+func refuse(names ...string) outcome { return outcome{names: names} }
+
+// check resolves the path, holds it to the outcome, and holds the folder to
+// what it was. It returns the message of a refusal.
+func (want outcome) check(t *testing.T, dir string) string {
+	t.Helper()
+	before := dirstate.Of(t, dir)
+	got, err := ResolveDBPath()
+	if after := dirstate.Of(t, dir); after != before {
+		t.Errorf("looking for the data file changed the folder.\nbefore:\n%s\nafter:\n%s", before, after)
+	}
+	if want.use != "" {
+		if err != nil {
+			t.Errorf("refused: %v\nwant %s used", err, want.use)
+		} else if got != filepath.Join(dir, want.use) {
+			t.Errorf("uses %s, want %s", got, want.use)
+		}
+		return ""
+	}
+	if err == nil {
+		t.Errorf("uses %s, want a refusal that names %q", got, want.names)
+		return ""
+	}
+	if got != "" {
+		t.Errorf("a refusal comes with the path %s, which a caller could go on to open", got)
+	}
+	for _, name := range want.names {
+		// The whole name: the data file's is also the start of its parked copy's.
+		path := filepath.Join(dir, name)
+		if !regexp.MustCompile(regexp.QuoteMeta(path) + `(?:[^\w.-]|\.?(?:\s|$))`).MatchString(err.Error()) {
+			t.Errorf("the refusal does not name %s: %v", path, err)
+		}
+	}
+	return err.Error()
+}
+
+// TestEveryMixOfDataFiles is GRD-R5 (design E1 to E4, E6): every mix of the four
+// files, with no path set and with the path set to each name and to a third.
+func TestEveryMixOfDataFiles(t *testing.T) {
+	const (
+		o, op = oldFile, oldParked
+		n, np = newFile, newParked
+	)
+	both := refuse(o, n)
+	for _, tc := range []struct {
+		files                 []string
+		unset, setOld, setNew outcome
+	}{
+		{nil, use(n), use(o), use(n)},
+		{[]string{o}, use(o), use(o), use(n)},
+		{[]string{op}, refuse(op), refuse(op), use(n)},
+		{[]string{n}, use(n), use(o), use(n)},
+		{[]string{np}, refuse(np), use(o), refuse(np)},
+
+		{[]string{o, op}, use(o), use(o), use(n)},
+		{[]string{n, np}, use(n), use(o), use(n)},
+		{[]string{o, n}, both, use(o), use(n)},
+		{[]string{op, n}, refuse(op, n), refuse(op), use(n)},
+		{[]string{o, np}, refuse(o, np), use(o), refuse(np)},
+		{[]string{op, np}, refuse(op, np), refuse(op), refuse(np)},
+
+		{[]string{o, op, n}, both, use(o), use(n)},
+		{[]string{o, n, np}, both, use(o), use(n)},
+		{[]string{o, op, np}, refuse(o, np), use(o), refuse(np)},
+		{[]string{op, n, np}, refuse(op, n), refuse(op), use(n)},
+		{[]string{o, op, n, np}, both, use(o), use(n)},
+	} {
+		name := strings.Join(tc.files, " and ")
+		if name == "" {
+			name = "nothing"
+		}
+		t.Run(name, func(t *testing.T) {
+			dir := dataFolder(t, tc.files...)
+
+			for _, unset := range []string{"unset", "empty"} { // GRD-R5: present but empty counts as not set
+				t.Run("GRD-R5 GRD-AC7 GRD-AC8 GRD-AC9 GRD-AC10 the path is "+unset, func(t *testing.T) {
+					t.Setenv("DB_PATH", "")
+					if unset == "unset" {
+						if err := os.Unsetenv("DB_PATH"); err != nil { // Setenv puts it back
+							t.Fatal(err)
+						}
+					}
+					message := tc.unset.check(t, dir)
+					if len(tc.unset.names) == 0 {
+						return
+					}
+					bothThere := fmt.Sprintf("Found both %s and %s. Set DB_PATH to the one to use.", filepath.Join(dir, o), filepath.Join(dir, n))
+					if tc.unset.names[0] == o && tc.unset.names[1] == n && !strings.Contains(message, bothThere) {
+						t.Errorf("GRD-AC9 the refusal says %q, want %q", message, bothThere)
+					}
+					if len(tc.unset.names) == 2 && tc.unset.names[1] != np && !strings.Contains(message, "DB_PATH") {
+						t.Errorf("GRD-AC9 the refusal does not say which setting chooses: %q", message)
+					}
+				})
+			}
+			for set, want := range map[string]outcome{o: tc.setOld, n: tc.setNew, thirdFile: use(thirdFile)} {
+				t.Run("GRD-R5 GRD-AC9 GRD-AC10 the path is set to "+set, func(t *testing.T) {
+					t.Setenv("DB_PATH", filepath.Join(dir, set))
+					want.check(t, dir)
+				})
+			}
+		})
+	}
+}
+
+// TestAPathOutsideTheDataFolder is GRD-AC10 (design E1, E6) for a path that is
+// neither name, in a folder of its own, with an old install in the data folder.
+func TestAPathOutsideTheDataFolder(t *testing.T) {
+	dataFolder(t, oldFile, newFile)
+	for _, tc := range []struct {
+		name  string
+		files []string
+		want  outcome
+	}{
+		{"GRD-R5 nothing is there yet", nil, use(thirdFile)},
+		{"GRD-R5 the file is there", []string{thirdFile}, use(thirdFile)},
+		{"GRD-AC10 only its parked copy is there", []string{thirdFile + ".rollback"}, refuse(thirdFile + ".rollback")},
+		{"GRD-AC10 both are there", []string{thirdFile, thirdFile + ".rollback"}, use(thirdFile)},
+		{"GRD-AC10 the parked copy of another file is there", []string{"other.db.rollback"}, use(thirdFile)},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			for _, name := range tc.files {
+				put(t, dir, name, "what "+name+" holds")
+			}
+			t.Setenv("DB_PATH", filepath.Join(dir, thirdFile))
+			tc.want.check(t, dir)
+		})
+	}
+	t.Run("GRD-R5 a database in memory", func(t *testing.T) {
+		t.Setenv("DB_PATH", ":memory:")
+		if got, err := ResolveDBPath(); err != nil || got != ":memory:" {
+			t.Errorf("got %q, %v", got, err)
+		}
+	})
+}
+
+// TestSomethingElseInTheDataFilesPlace is GRD-R5 and GRD-AC10: a file with
+// nothing in it, a folder (which Docker makes when it is told to mount a file
+// that is not there) and a link that leads nowhere. Never a guess, and never a
+// new file beside or behind it.
+func TestSomethingElseInTheDataFilesPlace(t *testing.T) {
+	empty := func(t *testing.T, path string) { put(t, filepath.Dir(path), filepath.Base(path), "") }
+	folder := func(t *testing.T, path string) {
+		if err := os.Mkdir(path, 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// The link's folder is there, so opening it would make a file at its end.
+	nowhere := func(t *testing.T, path string) {
+		if err := os.Symlink(filepath.Join(t.TempDir(), "gone.db"), path); err != nil {
+			t.Fatal(err)
+		}
+	}
+	linked := func(t *testing.T, path string) {
+		away := t.TempDir()
+		put(t, away, "real.db", "what the real file holds")
+		if err := os.Symlink(filepath.Join(away, "real.db"), path); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	// Once for each way a file is chosen; the rule is the same for all of them.
+	for _, chosen := range []struct {
+		how, file string
+		set       bool
+	}{
+		{"the old file, no path set", oldFile, false},
+		{"the new file, no path set", newFile, false},
+		{"a path that is set", thirdFile, true},
+	} {
+		file, parked := chosen.file, chosen.file+".rollback"
+		for _, tc := range []struct {
+			name   string
+			make   func(*testing.T, string)
+			parked func(*testing.T, string)
+			want   outcome
+		}{
+			// Nothing is hidden by it, and 1.3.0 filled it: a file has to be made
+			// first to mount it alone.
+			{"GRD-R5 a file with nothing in it is used", empty, nil, use(file)},
+			// It holds nothing, so what the install has is in the parked copy.
+			{"GRD-AC10 a file with nothing in it beside a parked copy", empty, linked, refuse(parked)},
+			{"GRD-R5 a folder", folder, nil, refuse(file)},
+			{"GRD-R5 a link that leads nowhere", nowhere, nil, refuse(file)},
+			{"GRD-R5 a link to a file is used", linked, nil, use(file)},
+			{"GRD-AC10 no file, and a parked copy that is a folder", nil, folder, refuse(parked)},
+			{"GRD-AC10 no file, and a parked copy that is a link to nowhere", nil, nowhere, refuse(parked)},
+		} {
+			t.Run(tc.name+": "+chosen.how, func(t *testing.T) {
+				dir := dataFolder(t)
+				t.Setenv("DB_PATH", "")
+				if chosen.set {
+					t.Setenv("DB_PATH", filepath.Join(dir, file))
+				}
+				if tc.make != nil {
+					tc.make(t, filepath.Join(dir, file))
+				}
+				if tc.parked != nil {
+					tc.parked(t, filepath.Join(dir, parked))
+				}
+				tc.want.check(t, dir)
+			})
+		}
+	}
+
+	// Beside a file of the other name, whatever is there counts as there.
+	for _, tc := range []struct {
+		name          string
+		odd, withData string
+		make          func(*testing.T, string)
+	}{
+		{"GRD-AC9 an old file with nothing in it beside a new one", oldFile, newFile, empty},
+		{"GRD-AC9 a new file with nothing in it beside an old one", newFile, oldFile, empty},
+		{"GRD-AC9 a folder in the old file's place beside a new one", oldFile, newFile, folder},
+		{"GRD-AC9 a folder in the new file's place beside an old one", newFile, oldFile, folder},
+		{"GRD-AC9 a link to nowhere in the old file's place beside a new one", oldFile, newFile, nowhere},
+		{"GRD-AC9 a link to nowhere in the new file's place beside an old one", newFile, oldFile, nowhere},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := dataFolder(t, tc.withData)
+			t.Setenv("DB_PATH", "")
+			tc.make(t, filepath.Join(dir, tc.odd))
+			refuse(oldFile, newFile).check(t, dir)
+		})
+	}
+}
+
+// TestADataFolderThatCannotBeRead is GRD-R5 (design E5): the reason is given,
+// and no path that somebody could open.
+func TestADataFolderThatCannotBeRead(t *testing.T) {
+	refused := func(t *testing.T, folder, reason string) {
+		t.Helper()
+		got, err := ResolveDBPath()
+		if err == nil {
+			t.Fatalf("uses %s, want a refusal", got)
+		}
+		if got != "" {
+			t.Errorf("a refusal comes with the path %s", got)
+		}
+		if !strings.Contains(err.Error(), folder) || !strings.Contains(err.Error(), reason) {
+			t.Errorf("the refusal is %q, want the folder %s and the reason %q", err, folder, reason)
+		}
+	}
+
+	t.Run("GRD-R5 it is not there", func(t *testing.T) {
+		dir := filepath.Join(t.TempDir(), "data")
+		useDataFolder(t, dir)
+		t.Setenv("DB_PATH", "")
+		refused(t, dir, "no such file or directory")
+		if _, err := os.Lstat(dir); !os.IsNotExist(err) {
+			t.Errorf("the folder was made: %v", err)
+		}
+	})
+	for _, set := range []string{"", oldFile} {
+		t.Run("GRD-R5 it is a file, path "+set, func(t *testing.T) {
+			parent := t.TempDir()
+			put(t, parent, "data", "a file")
+			dir := filepath.Join(parent, "data")
+			useDataFolder(t, dir)
+			t.Setenv("DB_PATH", "")
+			if set != "" {
+				t.Setenv("DB_PATH", filepath.Join(dir, set))
+			}
+			refused(t, dir, "not a directory")
+		})
+		t.Run("GRD-R5 this user may not look into it, path "+set, func(t *testing.T) {
+			if os.Geteuid() == 0 {
+				t.Skip("root may look into every folder")
+			}
+			dir := dataFolder(t, oldFile)
+			t.Setenv("DB_PATH", "")
+			if set != "" {
+				t.Setenv("DB_PATH", filepath.Join(dir, set))
+			}
+			before := dirstate.Of(t, dir)
+			rights := func(mode os.FileMode) {
+				if err := os.Chmod(dir, mode); err != nil {
+					t.Fatal(err)
+				}
+			}
+			rights(0)
+			defer rights(0o700)
+			refused(t, dir, "permission denied")
+			rights(0o700)
+			if after := dirstate.Of(t, dir); after != before {
+				t.Errorf("the folder changed.\nbefore:\n%s\nafter:\n%s", before, after)
+			}
+		})
+	}
+}
+
+// TestTheServersSettingsUseTheSameDataFile is GRD-AC12 for the server: Load has
+// the path ResolveDBPath gives, and does not start with none.
+func TestTheServersSettingsUseTheSameDataFile(t *testing.T) {
+	t.Run("GRD-AC7 the old file", func(t *testing.T) {
+		dir := dataFolder(t, oldFile)
+		setAllRequired(t)
+		t.Setenv("DB_PATH", "")
+		if got := Load().DBPath; got != filepath.Join(dir, oldFile) {
+			t.Errorf("the server uses %s, want the old file", got)
+		}
+	})
+	t.Run("GRD-AC9 a refusal", func(t *testing.T) {
+		dir := dataFolder(t, oldFile, newFile)
+		setAllRequired(t)
+		t.Setenv("DB_PATH", "")
+		defer func() {
+			want := "Found both " + filepath.Join(dir, oldFile) + " and " + filepath.Join(dir, newFile)
+			if said := fmt.Sprint(recover()); !strings.Contains(said, want) {
+				t.Errorf("Load ended with %q, want a panic that says %q", said, want)
+			}
+		}()
+		t.Errorf("Load went on with %s", Load().DBPath)
+	})
+}
+
+// TestTheDataFolderOfTheImage is GRD-R5: what the tests replace is, in the
+// program that ships, the folder the image keeps its data in, and an install made
+// before the new name has its file there.
+func TestTheDataFolderOfTheImage(t *testing.T) {
+	dockerfile, err := os.ReadFile("../../Dockerfile")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if shippedDataDir != "/data" || !strings.Contains(string(dockerfile), "\nVOLUME [\"/data\"]\n") {
+		t.Errorf("GRD-R5 the program looks in %q, and the image must keep its data in /data", shippedDataDir)
+	}
+	if got := filepath.Join(shippedDataDir, oldFile); got != oldname.DataFile {
+		t.Errorf("GRD-D4 these tests take %s for the old file, and it is %s", got, oldname.DataFile)
+	}
+}

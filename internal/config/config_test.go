@@ -4,6 +4,7 @@ import (
 	"github.com/barancezayirli/formward/internal/screen"
 
 	"os"
+	"path/filepath"
 	"regexp"
 	"strings"
 	"testing"
@@ -58,8 +59,8 @@ func TestLoad(t *testing.T) {
 				if cfg.ListenAddr != ":8080" {
 					t.Errorf("ListenAddr = %q, want %q", cfg.ListenAddr, ":8080")
 				}
-				if cfg.DBPath != "/data/dsforms.db" {
-					t.Errorf("DBPath = %q, want %q", cfg.DBPath, "/data/dsforms.db")
+				if want := filepath.Join(dataDir, "formward.db"); cfg.DBPath != want {
+					t.Errorf("GRD-AC8 DBPath = %q, want %q", cfg.DBPath, want)
 				}
 				if cfg.SMTPPort != 587 {
 					t.Errorf("SMTPPort = %d, want %d", cfg.SMTPPort, 587)

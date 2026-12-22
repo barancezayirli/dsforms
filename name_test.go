@@ -82,31 +82,6 @@ func TestTheCommandsSayFormward(t *testing.T) {
 	})
 }
 
-// dataPath is a path to a data file written in the source or in a setting.
-var dataPath = regexp.MustCompile(`/data/[^"\s]*\.db`)
-
-// TestWithNoPathSetTheOldDataFileIsOpened is GRD-R2 (design E2), for as long as
-// nothing looks for a file under the new name: a command or a new example
-// setting that names another file would start an existing install empty.
-func TestWithNoPathSetTheOldDataFileIsOpened(t *testing.T) {
-	t.Parallel()
-	for _, name := range []string{"main.go", "internal/config/config.go", ".env.example"} {
-		text, err := os.ReadFile(name)
-		if err != nil {
-			t.Fatal(err)
-		}
-		paths := dataPath.FindAllString(string(text), -1)
-		if len(paths) == 0 {
-			t.Errorf("GRD-R2 %s names no data file, so this checks nothing", name)
-		}
-		for _, path := range paths {
-			if path != oldname.DataFile {
-				t.Errorf("GRD-R2 %s opens %s, and an existing install has %s", name, path, oldname.DataFile)
-			}
-		}
-	}
-}
-
 // TestTheWebsiteSaysFormwardAndIsOtherwiseAsBefore is GRD-AC1. What the page
 // said before is in testdata/website.txt, with NAME for the product's name in
 // either form and TOKEN for the start of a token.

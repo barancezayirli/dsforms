@@ -126,10 +126,12 @@ func buildAsReleased(t *testing.T, env ...string) string {
 	return out
 }
 
-// program is the built program with a folder and a database of its own.
+// program is the built program with a folder and a database of its own. With no
+// db it gets no path, and looks for its data file itself.
 type program struct {
 	path, dir, db string
 	env           []string
+	stop          func() // ends the running server at once, as a crash does
 }
 
 // run prepares one run of the program. It gets the settings named here and no
@@ -137,7 +139,13 @@ type program struct {
 func (p *program) run(env []string, args ...string) *exec.Cmd {
 	cmd := exec.Command(p.path, args...)
 	cmd.Dir = p.dir
-	cmd.Env = append(append([]string{"DB_PATH=" + p.db}, p.env...), env...)
+	cmd.Env = append(append([]string{}, p.env...), env...)
+	if p.db != "" {
+		cmd.Env = append(cmd.Env, "DB_PATH="+p.db)
+	}
+	if len(cmd.Env) == 0 {
+		cmd.Env = []string{"NO_SETTINGS="} // none at all would be this computer's
+	}
 	return cmd
 }
 
@@ -166,6 +174,18 @@ func (p *program) start(t *testing.T) string {
 
 func (p *program) tryStart(t *testing.T) (site string, ok bool) {
 	t.Helper()
+	site, output, _ := p.launch(t)
+	if site == "" && !strings.Contains(output, "address already in use") {
+		t.Fatalf("the program ended instead of serving:\n%s", output)
+	}
+	return site, site != ""
+}
+
+// launch runs the program with the settings of a server until it serves or ends.
+// It returns the server's address, or else what the program said and its exit
+// code. With no args it is the server; a wrong command must not become one.
+func (p *program) launch(t *testing.T, args ...string) (site, said string, code int) {
+	t.Helper()
 	free, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
@@ -175,7 +195,7 @@ func (p *program) tryStart(t *testing.T) (site string, ok bool) {
 	site = "http://" + addr
 
 	var output bytes.Buffer // read only after ended is closed
-	cmd := p.run([]string{"LISTEN_ADDR=" + addr, "BASE_URL=" + site, "SECRET_KEY=" + strings.Repeat("k", 32)})
+	cmd := p.run([]string{"LISTEN_ADDR=" + addr, "BASE_URL=" + site, "SECRET_KEY=" + strings.Repeat("k", 32)}, args...)
 	cmd.Stdout, cmd.Stderr = &output, &output
 	if err := cmd.Start(); err != nil {
 		t.Fatal(err)
@@ -183,13 +203,13 @@ func (p *program) tryStart(t *testing.T) (site string, ok bool) {
 	ended := make(chan struct{})
 	go func() {
 		defer close(ended)
-		_ = cmd.Wait() // it is always killed, or its output says why it ended
+		_ = cmd.Wait() // it is killed, or its output says why it ended
 	}()
-	stop := func() {
+	p.stop = func() {
 		_ = cmd.Process.Kill()
 		<-ended
 	}
-	t.Cleanup(stop)
+	t.Cleanup(p.stop)
 
 	const limit = time.Minute
 	deadline := time.After(limit)
@@ -200,13 +220,10 @@ func (p *program) tryStart(t *testing.T) (site string, ok bool) {
 	for {
 		select {
 		case <-ended:
-			if strings.Contains(output.String(), "address already in use") {
-				return "", false
-			}
-			t.Fatalf("the program ended instead of serving:\n%s", output.String())
+			return "", output.String(), cmd.ProcessState.ExitCode()
 		case <-deadline:
-			stop()
-			t.Fatalf("waited %s for %s/healthz to answer 200, last: %s\n%s", limit, site, last, output.String())
+			p.stop()
+			t.Fatalf("waited %s for %s/healthz to answer 200 or the program to end, last: %s\n%s", limit, site, last, output.String())
 		case <-again.C:
 			resp, err := client.Get(site + "/healthz")
 			if err != nil {
@@ -215,7 +232,7 @@ func (p *program) tryStart(t *testing.T) (site string, ok bool) {
 			}
 			resp.Body.Close()
 			if resp.StatusCode == http.StatusOK {
-				return site, true
+				return site, "", 0
 			}
 			last = resp.Status
 		}
@@ -226,16 +243,28 @@ func (p *program) tryStart(t *testing.T) (site string, ok bool) {
 // itself: the store's own New would add the first admin if the program had not.
 func (p *program) storedPassword(t *testing.T, username string) string {
 	t.Helper()
-	db, err := sql.Open("sqlite", "file:"+p.db+"?mode=ro&_pragma=busy_timeout(5000)")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer db.Close()
+	db := openRead(t, p.db)
 	var stored string
 	if err := db.QueryRow("SELECT password FROM users WHERE username = ?", username).Scan(&stored); err != nil {
 		t.Fatalf("reading the stored password of %s: %v", username, err)
 	}
 	return stored
+}
+
+// openRead opens a data file only to read it. With no log beside it nothing has
+// it open, and it is read in a way that puts nothing beside it.
+func openRead(t *testing.T, path string) *sql.DB {
+	t.Helper()
+	how := "?mode=ro&_pragma=busy_timeout(5000)"
+	if _, err := os.Stat(path + "-wal"); os.IsNotExist(err) {
+		how = "?immutable=1"
+	}
+	db, err := sql.Open("sqlite", "file:"+path+how)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { db.Close() })
+	return db
 }
 
 // session is one signed-in browser.

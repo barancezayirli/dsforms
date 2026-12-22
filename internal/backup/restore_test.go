@@ -556,12 +556,14 @@ func TestSweepStagedUploadsRemovesOnlyAbandonedUploads(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
 
-	stale := []string{"dsforms-import-123.db", "dsforms-import-abc.db"}
+	// Of the version before the new name and of this one (GRD-AC10).
+	stale := []string{"dsforms-import-123.db", "dsforms-import-abc.db", "formward-import-123.db", "formward-import-abc.db"}
 	keep := append(databaseFiles(),
 		"my-backup.db",                         // an operator's own file
 		"dsforms-backup-2026-12-21-030000.db",  // a backup made by command into the same folder
 		"formward-backup-2026-12-21-030000.db", // one downloaded from the page and put there
 		"dsforms-import-notes.txt",             // right prefix, wrong kind
+		"formward-import-notes.txt",
 	)
 	for _, n := range append(append([]string{}, stale...), keep...) {
 		if err := os.WriteFile(filepath.Join(dir, n), []byte("x"), 0o644); err != nil {

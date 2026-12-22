@@ -23,7 +23,16 @@ var List = []Kept{
 
 	// What an existing install depends on.
 	{Place: "internal/config/config.go", Text: `"/data/dsforms.db"`, Reason: "an existing install's data file keeps its name (GRD-D4)"},
-	{Place: "internal/config/config_test.go", Text: `"/data/dsforms.db"`, Reason: "holds the data file to its name (GRD-D4)"},
+	{Place: "internal/config/dbpath_test.go", Text: `"dsforms.db`, Reason: "the data file of an existing install, and its parked copy (GRD-D4)"},
+	{Place: "datafile_test.go", Text: `"dsforms.db`, Reason: "the data file of an existing install, and its parked copy (GRD-D4)"},
+	{Place: "datafile_test.go", Text: `data/dsforms.db`, Reason: "a refusal names the files it found (GRD-AC9)"},
+	{Place: "datafile_test.go", Text: `"dsforms-import-1.db`, Reason: "an upload an earlier version left behind"},
+	{Place: "datafile_test.go", Text: `"dsforms-backup-`, Reason: "a backup made by command (GRD-D13)"},
+	{Place: "commands_test.go", Text: `exec dsforms`, Reason: "commands in a schedule name the service (GRD-D12)"},
+	{Place: "commands_test.go", Text: `./dsforms `, Reason: "the commands of the 1.3.0 guide (GRD-R6)"},
+	{Place: "commands_test.go", Text: `"dsforms"`, Reason: "the old command name, and the service (GRD-R6, GRD-D12)"},
+	{Place: "commands_test.go", Text: `^dsforms-backup-`, Reason: "holds those backups to their start (GRD-D13)"},
+	{Place: "internal/cli/cli_test.go", Text: `^dsforms-backup-`, Reason: "holds those backups to their start (GRD-D13)"},
 	{Place: "main.go", Text: `"dsforms-backup-%s.db"`, Reason: "scripts look for backups made by the command by this start (GRD-D13)"},
 	{Place: "name_test.go", Text: `"dsforms-backup-*.db"`, Reason: "holds those backups to their start (GRD-D13)"},
 	{Place: "internal/mail/mail_test.go", Text: `"[DSForms] New submission: Contact"`, Reason: "a form's name that looks like the old subject (GRD-D7)"},
