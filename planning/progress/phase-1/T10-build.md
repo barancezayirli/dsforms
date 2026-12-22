@@ -18,3 +18,11 @@ Measured at 1280 (design at 1440, so x less 80): card 560 wide at x 360 (design 
 field values 146 from the names (148 to 152), at 390 93 (88); button top 380 few (380), 549 many (549);
 card height, few 427 (383) and many 618 (595), both taller by the time line; digest few 520 (519), at 390 570 (573); waitlist 243 (242).
 Known differences: the time line, "are waiting", the app's words for reasons, no "Leave the list", no "Made with Formward".
+
+## Fix round
+Commits: `1c93bb7` addresses and head · `27c9848` time limits · `ee0750f` names in waitlist emails · `1b30743` layout and words · `dae203f` docs, workflow.conf.
+- One place each: addresses and SMTP_FROM `internal/mail/address.go`; limits and "not confirmed" `internal/mail/smtp.go`, recorded in `broadcaster.RunOnce`; a waitlist's name `emailName` in `internal/letter/letter.go`, the address rule `internal/letter/address.go`; the cuts `internal/sender`.
+- `Letter` has `By` (the typed name a title begins with) and `MoreFacts`, `MoreBody`, `MoreItems`. `Fill` is now `fill`: `ForWaitlist` is the only way in.
+- The talk with the server stops after 1 MB of answers.
+- Pictures taken again. Button top at 1280: few 380, many 580 (design 549, the "more fields" line now stands above it); card: few 427, many 628.
+
