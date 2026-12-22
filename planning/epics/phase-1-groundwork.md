@@ -332,7 +332,7 @@ Produces: nothing
 - [x] GRD-AC40: overview_test.go, chart_width_test.go
 
 ### T8 · Upgrade: a real 1.3.0 install keeps everything
-Status: in progress
+Status: done
 Covers: GRD-R3, GRD-R4, GRD-R8, GRD-AC3, GRD-AC4, GRD-AC5, GRD-AC6, GRD-AC14, GRD-D3
 Depends on: T6
 Touches: testdata/upgrade (new), .gitignore, a new test file at the root, internal/backup
@@ -375,11 +375,11 @@ Produces: `testdata/upgrade/v1.3.0.db` and `v1.1.0.db`, and the script that made
 - GRD-D3: one run on the 1.3.0 data: start, sign in, post, read with the token, renew the app → all work with no step in between (owner, 2026-12-21)
 
 #### Criteria
-- [ ] GRD-AC3
-- [ ] GRD-AC4
-- [ ] GRD-AC5
-- [ ] GRD-AC6
-- [ ] GRD-AC14
+- [x] GRD-AC3: upgrade_test.go, upgrade_data_test.go, on data made by 1.3.0 and 1.1.0
+- [x] GRD-AC4: upgrade_use_test.go, on data made by 1.3.0 and 1.1.0
+- [x] GRD-AC5: upgrade_use_test.go, on data made by 1.3.0 and 1.1.0
+- [x] GRD-AC6: upgrade_use_test.go, on data made by 1.3.0 and 1.1.0
+- [x] GRD-AC14: upgrade_restore_test.go, on data made by 1.3.0 and 1.1.0
 
 ### T9 · Look: a form's inbox, a message, and search
 Status: in progress
@@ -562,7 +562,7 @@ Produces: nothing
 - [ ] GRD-AC48
 
 ### T12 · Upgrade: both image names, and the guide
-Status: todo
+Status: in progress
 Covers: GRD-R7, GRD-R9, GRD-AC13, GRD-AC15, GRD-D11
 Depends on: T6
 Touches: .github/workflows/docker-publish.yml, docs, README.md, .claude/skills/release

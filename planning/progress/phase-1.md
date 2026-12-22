@@ -86,3 +86,5 @@
 - 2026-12-22 00:53 T10 tests written (local, not pushed); decided; the build waits for T9. T8: 1.1.0 comparison started
 - 2026-12-22 00:56 T9 fix round at 8b250d5, gates 6/6, 327 browser tests; tried by hand 21/21; second look and evidence check started
 - 2026-12-22 01:03 T9 evidence ok; second look: three findings not closed in general, one new; tests, then escalation
+- 2026-12-22 01:06 T8 done: gates passed at d3cfb69
+- 2026-12-22 01:06 T12 claimed by phase-1/t12-guide; tests started
