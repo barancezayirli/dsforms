@@ -1,3 +1,8 @@
+import type { Seeded } from './seed.ts';
+
+/** Words of a page, or the words around something that `seed` named. */
+type Words = string | ((d: Seeded) => string);
+
 /**
  * What each page of the list had before the new look, taken from the running app of 21 December 2026 (6a81f8c): the
  * words that belong to the page, and what can be pressed or filled in, by the start of its name. The menu, the search
@@ -6,7 +11,7 @@
  * none (planning/design/brief.md, "On a phone"). `notOnAPhone` are the controls that a picture leaves out there, and
  * that have another way; `onlyOnAPhone` are those that a wider screen has no use for.
  */
-export const today: Record<string, { words: string[]; controls: string[]; headings?: string[]; notOnAPhone?: string[]; onlyOnAPhone?: string[] }> = {
+export const today: Record<string, { words: Words[]; controls: string[]; headings?: string[]; notOnAPhone?: string[]; onlyOnAPhone?: string[] }> = {
   'sign in': { words: [], controls: ['Username', 'Password', 'Log in'] },
   'sign in, refused': { words: ['Invalid username or password.'], controls: ['Username', 'Password', 'Log in'] },
   'sign in, after a sign-out that did not finish': { words: ['could not be ended on the server', 'change your password'], controls: ['Username', 'Password', 'Log in'] },
@@ -100,7 +105,7 @@ export const today: Record<string, { words: string[]; controls: string[]; headin
   users: { words: ['Everyone who can sign in here.', 'admin', 'you', 'person-'], controls: ['Add user', 'Remove person-', 'Change password'], headings: ['User', 'Added'] },
   tokens: { words: ['Script', 'read', 'All', 'Never', 'No end', 'Connected apps'], controls: ['New token', 'Revoke Script'], headings: ['Name', 'May', 'Forms', 'Last used', 'Until'] },
   consent: {
-    words: ['Let Assistant in?', 'It acts as admin', 'you go back to 127.0.0.1:9', 'http://127.0.0.1:9/callback', 'You can disconnect it at any time in API tokens.'],
+    words: [(d) => `Let ${d.consent.client} in?`, 'It acts as admin', 'you go back to 127.0.0.1:9', 'http://127.0.0.1:9/callback', 'You can disconnect it at any time in API tokens.'],
     controls: ['Read', 'Write', 'Delete', 'All forms', 'Only the ones I choose', 'Quiet', 'Contact', 'Allow', "Don't allow"],
   },
 };

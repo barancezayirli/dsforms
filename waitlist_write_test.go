@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"net/http"
 	"net/url"
 	"regexp"
 	"slices"
@@ -292,6 +293,30 @@ func TestAMessageSentByTheWorkerSaysWhoItDidNotReach(t *testing.T) { // GRD-AC27
 	page := must(t, v.get(a.to), 200)
 	if got := readSent(t, page); got["sent"] != "1" || got["failed"] != "1" || got["waiting"] != "0" || !regexp.MustCompile(`p2@example\.com .*no such mailbox`).MatchString(page.words) {
 		t.Errorf("GRD-AC27 the page says %v and %q", got, mainOf(page).words)
+	}
+}
+
+func TestWithoutAMailServerItIsSaidBeforeAnythingIsWritten(t *testing.T) { // GRD-AC27, decided for T13 on 2026-12-22
+	t.Parallel()
+	// The words of the picture form.freebie.nomail, for this page.
+	notSetUp := regexp.MustCompile(`Email is not set up on this server\b.*\bSMTP_HOST\b`)
+	without, s := testRouter(t)
+	with, sWith, _, _ := mailRouter(t)
+	for _, server := range []struct {
+		r    http.Handler
+		s    *store.Store
+		says bool
+	}{{without, s, true}, {with, sWith, false}} {
+		aWaitlist(t, server.s, "w1", "Launch", 3)
+		aWaitlist(t, server.s, "w0", "Later", 0)
+		v := admin(t, server.r)
+		for what, a := range map[string]answer{
+			"opened": v.get(writeTo), "with nobody on it": v.get("/admin/waitlists/w0/broadcast"), "after a mistake": v.post(writeTo, url.Values{"subject": {"News"}}),
+		} {
+			if words := mainOf(must(t, a, 200)).words; notSetUp.MatchString(words) != server.says || strings.Contains(words, "Email is not set up") != server.says {
+				t.Errorf("GRD-AC27 the page to write, %s: it says that email is not set up: %v, want %v: %q", what, !server.says, server.says, words)
+			}
+		}
 	}
 }
 

@@ -21,6 +21,8 @@ Commits: those with `Tests: T13`. No stubs. Each test that is green today went r
 - Words are the pictures' (D21; b4.py, b5.py), today's where there is no picture. New: "Type a user name.", "Type a text.", the sentence on Account ("A new password signs you out on every other device. This one stays signed in."), "Messages that came in before the restore began are replaced too.".
 - Mistakes go through `mistakes` and the part `field`; the first has `autofocus`, also a textarea. No page has a password in it.
 - The sent page: the first 100 in a whole order (a time alone is not one), a reason cut by letters and not bytes (a mail server's may be a megabyte), the page under 1 MB. The tries are `BROADCAST_MAX_ATTEMPTS`; 0 is 3, as in the worker. A rough sent page passed all its tests together.
+- Without a mail server the page to write says so before sending: "Email is not set up on this server, … `SMTP_HOST` …", also after a mistake and with nobody on the list. The button stays.
+- In the browser tests the shared app has a mail server that never answers (e2e/support/mailserver.ts), so the seeded email is always on its way.
 - An unreadable number is "—" or "unknown"; the write page then has "Send to everyone". A save that fails is 500 with what was typed, or a page with an error notice.
 - Removing a person keeps the page (`?page=`). Buttons in rows name whom: "Remove omar", "Revoke Script".
 - Direction: the nearest element with a `dir` is `auto` (or a `<bdi>`) and its first letter is the typed text's; fields too.
