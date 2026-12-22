@@ -83,7 +83,7 @@ func (h *WaitlistSubmitHandler) Handle(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "email is required", http.StatusBadRequest)
 		return
 	}
-	addr, err := netmail.ParseAddress(email)
+	addr, err := netmail.ParseAddress(sender.WithoutDot(email))
 	// The list shows the address that gets the email, or it isn't taken.
 	if err != nil || !sender.ReadsAsItself(addr.Address) {
 		http.Error(w, "invalid email", http.StatusBadRequest)

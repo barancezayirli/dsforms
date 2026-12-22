@@ -1231,9 +1231,12 @@ func (s *Server) registerInstanceWideTools(srv *mcp.Server, scopes Scopes) {
 			// reachable and validated.
 			rule, err := s.store.AddFilterRule(screen.KindBlock, strings.TrimSpace(in.Type), in.Value, in.Note)
 			if err != nil {
-				// Validation messages from the store name the actual problem (an
-				// unknown type, a malformed CIDR, a duplicate), which is exactly
-				// what a client needs to correct itself.
+				// A rule that can't be one is refused in the sentence of the rules
+				// page. Any other error, such as a duplicate, names itself too.
+				var invalid store.InvalidRuleError
+				if errors.As(err, &invalid) {
+					return nil, addBlockRuleOut{}, invalid
+				}
 				return nil, addBlockRuleOut{}, err
 			}
 			return nil, addBlockRuleOut{
