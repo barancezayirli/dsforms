@@ -6,3 +6,5 @@
 - 2026-12-21 19:03 T1 tests 28271e6
 - 2026-12-21 19:06 T2 built 91219b6
 - 2026-12-21 19:07 T1 built a8694cb
+- 2026-12-21 19:11 T1 checked (real program: strength 12 on two paths, with BCRYPT_COST=4 set)
+- 2026-12-21 19:11 T1 reviewed (Opus, no findings)
