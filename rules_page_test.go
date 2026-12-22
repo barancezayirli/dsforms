@@ -162,7 +162,7 @@ func TestARuleThatCanNeverMatchSaysWhatIsWrongAndWhatToDo(t *testing.T) { // GRD
 	type dead struct{ kind, ruleType, value, about string }
 	all := []dead{
 		{"block", "email", "bot@localhost", "address"}, {"block", "email", "Bot <bot@example.com>", "address"}, {"allow", "email", "ADA@example.com", "address"}, {"block", "email", "a\u00a0b@example.com", "address"},
-		{"block", "domain", "Example.COM", "domain"}, {"block", "domain", "no dot", "domain"},
+		{"block", "domain", "Example.COM", "domain"}, {"block", "domain", "no dot", "domain"}, {"block", "domain", "https://example.com/", "domain"},
 		{"block", "ip", "45.155.204", "IP address"}, {"block", "ip", "2001:DB8::1", "IP address"}, {"block", "cidr", "45.155.204.0/99", "range"},
 		{"allow", "keyword", "invoice", "keyword"}, {"block", "email", `<img src=x onerror=alert(2)>`, "address"},
 	}

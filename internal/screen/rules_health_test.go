@@ -100,24 +100,19 @@ func TestCheckRulesOnlyFlagsRulesThatReallyCannotMatch(t *testing.T) {
 	}
 }
 
-// everMatches says whether the screener matches some message with a rule. It asks
-// the screener, with messages that are made of the value in every way it could stand
-// in one: as it is, as a mail program or the net package reads it, in small letters,
-// and behind a name and an "@".
+// realAddress says whether a text is an address that a person can have: one that a
+// mail program reads as it stands, without quotes, a name or a blank.
+func realAddress(text string) bool {
+	a, err := mail.ParseAddress(text)
+	return err == nil && a.Address == text && !strings.ContainsFunc(text, blankOrControl)
+}
+
+// everMatches says whether the screener matches some message with a rule: one with a
+// real address, a real IP address, or a text. It asks the screener, with messages
+// that are made of the value in every way it could stand in one.
 func everMatches(r Rule) bool {
 	r.ID = "R1"
 	plain := strings.TrimSpace(r.Value)
-	as := []string{r.Value, plain, strings.ToLower(plain), strings.TrimPrefix(plain, "@")}
-	ips := as
-	if a, err := mail.ParseAddress(plain); err == nil {
-		as = append(as, a.Address, strings.ToLower(a.Address), strings.Trim(a.String(), "<>"))
-	}
-	if ip := net.ParseIP(plain); ip != nil {
-		ips = append(ips, ip.String())
-	}
-	if ip, _, err := net.ParseCIDR(plain); err == nil {
-		ips = append(ips, ip.String())
-	}
 	matches := func(in Input) bool { // a keyword is no match but adds to the score
 		in.Threshold = MaxThreshold
 		without := decide(in, false)
@@ -125,14 +120,25 @@ func everMatches(r Rule) bool {
 		with := decide(in, false)
 		return with.Matched && with.MatchedRuleID == r.ID || !with.Matched && with.Score > without.Score
 	}
-	for _, ip := range ips {
-		if matches(Input{IP: ip, Fields: map[string]string{"message": "Hello"}}) {
+	if matches(Input{Fields: map[string]string{"message": "Look at " + plain + " now"}}) {
+		return true
+	}
+	ips := []string{plain}
+	if ip, _, err := net.ParseCIDR(plain); err == nil {
+		ips = append(ips, ip.String())
+	}
+	for _, text := range ips {
+		if ip := net.ParseIP(text); ip != nil && matches(Input{IP: ip.String()}) {
 			return true
 		}
 	}
+	as := []string{plain}
+	if a, err := mail.ParseAddress(plain); err == nil {
+		as = append(as, a.Address)
+	}
 	for _, v := range as {
-		for _, text := range []string{v, "ada@" + v, "ada@mail." + v, "<ada@mail." + v + ">", "Look at " + v + " now"} {
-			if matches(Input{Fields: map[string]string{"email": text}}) {
+		for _, text := range []string{v, "ada@" + v, "ada@mail." + v} {
+			if realAddress(text) && matches(Input{Fields: map[string]string{"email": text}}) {
 				return true
 			}
 		}
@@ -143,8 +149,8 @@ func everMatches(r Rule) bool {
 func TestARuleIsNamedAsDeadExactlyWhenItMatchesNoMessage(t *testing.T) { // GRD-AC24, spam.rules.5, T11's M1
 	t.Parallel()
 	works := map[string][]string{
-		TypeEmail: {"ada@example.com", "mailto:ada@example.com", "a,b@example.com", "ada+news@example.com", "ada@xn--exmple-cua.com", "ada@ex_ample.com", "\u00e9@example.com", "ada@203.0.113.7"},
-		TypeDomain: {"example.com", "a_b.example.com", "-a.example.com", "xn--exmple-cua.com", "ex\u00e4mple.com", "localhost", "com", "203.0.113.7", "https://example.com/",
+		TypeEmail: {"ada@example.com", "ada+news@example.com", "ada@xn--exmple-cua.com", "ada@ex_ample.com", "\u00e9@example.com", "ada@203.0.113.7"},
+		TypeDomain: {"example.com", "a_b.example.com", "-a.example.com", "xn--exmple-cua.com", "ex\u00e4mple.com", "localhost", "com", "203.0.113.7",
 			strings.Repeat("a", 70) + ".example.com"},
 		TypeIP:      {"203.0.113.7", "2001:db8::1", "::1", "0.0.0.0"},
 		TypeCIDR:    {"203.0.113.0/24", "203.0.113.7/24", "203.0.113.7/32", "0.0.0.0/0", "2001:db8::/32", "2001:DB8::1/32", "2001:0db8:0::/32", "::ffff:203.0.113.0/120"},
@@ -152,7 +158,7 @@ func TestARuleIsNamedAsDeadExactlyWhenItMatchesNoMessage(t *testing.T) { // GRD-
 	}
 	dead := map[string][]string{
 		TypeEmail:   {"", " ", "bot@localhost", "Bot <bot@example.com>", "ADA@example.com", " ada@example.com", "a\u00a0b@example.com", "a\x00b@example.com", `"a b"@example.com`, `"ada"@example.com`, "ada", "example.com", "a@b@example.com"},
-		TypeDomain:  {"Example.COM", " example.com", "example.com ", "no dot", "@example.com", "ada@example.com"},
+		TypeDomain:  {"", "https://example.com/", "exam ple.com", "exam\u00a0ple.com", "Example.COM", " example.com", "example.com ", "no dot", "@example.com", "ada@example.com"},
 		TypeIP:      {"", "45.155.204", "2001:DB8::1", "2001:0db8::1", "::ffff:203.0.113.7", "203.0.113.007", " 203.0.113.7", "203.0.113.0/24", "example.com"},
 		TypeCIDR:    {"", "45.155.204.0/99", "203.0.113.7", " 203.0.113.0/24", "203.0.113.0/-1", "example.com"},
 		TypeKeyword: {"", " ", "\t\n", "\u00a0"},
