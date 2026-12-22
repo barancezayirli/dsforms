@@ -21,11 +21,11 @@ import (
 // block is the first part of a page that begins with a tag like open, to where
 // that tag ends.
 func block(a answer, name string, open *regexp.Regexp) (answer, bool) {
-	at := open.FindStringIndex(a.body)
-	if at == nil {
+	at := tagAt(a.body, open)
+	if at < 0 {
 		return piece(a, name, ""), false
 	}
-	text := a.body[at[0]:]
+	text := a.body[at:]
 	tag := regexp.MustCompile(`^<(\w+)`).FindStringSubmatch(text)[1]
 	depth := 0
 	for _, one := range regexp.MustCompile(`</?`+tag+`\b[^>]*>`).FindAllStringIndex(text, -1) {
@@ -39,6 +39,22 @@ func block(a answer, name string, open *regexp.Regexp) (answer, bool) {
 		}
 	}
 	return piece(a, name, text), true
+}
+
+// tagAt is where the first tag like open begins, or -1. The pattern is tried on a
+// tag at a time: on a whole page it takes many times as long.
+func tagAt(body string, open *regexp.Regexp) int {
+	for at := 0; ; at++ {
+		next := strings.IndexByte(body[at:], '<')
+		if next < 0 {
+			return -1
+		}
+		at += next
+		tag, _, _ := strings.Cut(body[at:], ">")
+		if open.MatchString(body[at:min(at+len(tag)+1, len(body))]) {
+			return at
+		}
+	}
 }
 
 var (

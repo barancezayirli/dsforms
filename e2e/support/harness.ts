@@ -111,6 +111,19 @@ export function checkout(dir: string): string {
   return dir;
 }
 
+/**
+ * `checkout` with the test tools in it as an install leaves them, for a test of something else than the install. They
+ * are a copy, since `make` installs into them again when the lock file is newer.
+ */
+export function installed(dir: string): string {
+  checkout(dir);
+  cpSync(realpathSync(join(root, 'e2e/node_modules')), join(dir, 'e2e/node_modules'), { recursive: true, verbatimSymlinks: true });
+  // What `make` compares with the lock file: written last, by an install too.
+  const lock = join(dir, 'e2e/node_modules/.package-lock.json');
+  writeFileSync(lock, readFileSync(lock));
+  return dir;
+}
+
 /** `make e2e` over one of support/probes/, which writes down what it ran against. */
 export function makeE2e(dir: string, probe: string, env: Record<string, string> = {}) {
   const record = join(dir, 'record.json');

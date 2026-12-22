@@ -73,19 +73,24 @@ func inParts(fields ...entry) (kind, body string) {
 	return inPartsType, b.String() + "--" + boundary + "--\r\n"
 }
 
+// lineBreaksInNames writes them as a newer Go does by itself. The writer of Go 1.25
+// puts them into the head of the part as they are, and that is no form any more.
+var lineBreaksInNames = strings.NewReplacer("\r", "%0D", "\n", "%0A")
+
 // byAProgram is how Go's own writer sends it, which puts a "\" before a quote.
 func byAProgram(fields ...entry) (kind, body string) {
 	var b bytes.Buffer
 	w := multipart.NewWriter(&b)
 	for _, f := range fields {
+		name := lineBreaksInNames.Replace(f.name)
 		var part io.Writer
 		var err error
 		if f.file {
-			if part, err = w.CreateFormFile(f.name, f.value); err == nil {
+			if part, err = w.CreateFormFile(name, lineBreaksInNames.Replace(f.value)); err == nil {
 				_, err = io.WriteString(part, f.holds)
 			}
 		} else {
-			err = w.WriteField(f.name, f.value)
+			err = w.WriteField(name, f.value)
 		}
 		if err != nil {
 			panic(err) // a buffer takes everything

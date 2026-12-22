@@ -1,6 +1,7 @@
 package main
 
 import (
+	"fmt"
 	"net/url"
 	"regexp"
 	"slices"
@@ -249,7 +250,7 @@ func TestARuleThatCanNeverMatchSaysWhatIsWrongAndWhatToDo(t *testing.T) { // GRD
 	look := func(t *testing.T, rules []dead) {
 		r, s := testRouter(t)
 		for i, one := range rules { // as an old version left it: this one saves none of these
-			if _, err := s.DB().Exec("INSERT INTO filter_rules (id, kind, type, value) VALUES (?, ?, ?, ?)", string(rune('a'+i)), one.kind, one.ruleType, one.value); err != nil {
+			if _, err := s.DB().Exec("INSERT INTO filter_rules (id, kind, type, value, created_at) VALUES (?, ?, ?, ?, datetime('now', ?))", string(rune('a'+i)), one.kind, one.ruleType, one.value, fmt.Sprintf("-%d minutes", i)); err != nil {
 				t.Fatal(err)
 			}
 		}
@@ -258,7 +259,8 @@ func TestARuleThatCanNeverMatchSaysWhatIsWrongAndWhatToDo(t *testing.T) { // GRD
 		says := strings.Split(notices(a), " | ")
 		for _, one := range rules {
 			value := strings.Join(strings.Fields(one.value), " ")
-			i := slices.IndexFunc(says, regexp.MustCompile(`(?:^|\W)`+regexp.QuoteMeta(value)+`(?:\W|$)`).MatchString)
+			// Not the notice of 45.155.204.0/99 for 45.155.204: which stands first is up to when they were made.
+			i := slices.IndexFunc(says, regexp.MustCompile(`(?:^|\W)`+regexp.QuoteMeta(value)+`(?:[^\w.]|\.\W|\.?$)`).MatchString)
 			if i < 0 {
 				t.Errorf("GRD-AC24 no notice names %q: %q", value, says)
 				continue
@@ -287,8 +289,15 @@ func TestARuleThatCanNeverMatchSaysWhatIsWrongAndWhatToDo(t *testing.T) { // GRD
 			look(t, []dead{one})
 		})
 	}
+	// The page has the newest first, so each of them stands before each other one once.
 	t.Run("all of them at once", func(t *testing.T) {
 		t.Parallel()
 		look(t, all)
+	})
+	t.Run("all of them at once, made the other way round", func(t *testing.T) {
+		t.Parallel()
+		turned := slices.Clone(all)
+		slices.Reverse(turned)
+		look(t, turned)
 	})
 }
