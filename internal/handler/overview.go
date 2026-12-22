@@ -15,6 +15,7 @@ import (
 // mutate anything even by mistake.
 type OverviewStore interface {
 	HeldSince(days int, forms store.FormScope) (held, total int, err error)
+	ListWaitlists() ([]store.WaitlistSummary, error)
 	PerFormStats(forms store.FormScope) ([]store.FormStats, error)
 	RecentSubmissions(n int) ([]store.RecentSubmission, error)
 	SubmissionsPerDay(days int, forms store.FormScope) ([]store.DayCounts, error)
@@ -110,7 +111,8 @@ type overviewData struct {
 	Range    int
 	Periods  []period
 
-	// FirstDay is a new install: the forms were read and there is none.
+	// FirstDay is a new install: there is neither a form nor a waitlist, and
+	// both were read.
 	FirstDay bool
 	// What was read. A panel says "nothing" only when it knows that.
 	SignalsRead, FormsRead, RecentRead bool
@@ -254,7 +256,11 @@ func (h *OverviewHandler) Page(w http.ResponseWriter, r *http.Request) {
 			})
 		}
 	}
-	data.FirstDay = data.FormsRead && len(data.Forms) == 0
+	if data.FormsRead && len(data.Forms) == 0 {
+		// A waitlist without a form is in use too.
+		waitlists, err := h.Store.ListWaitlists()
+		data.FirstDay = !failed("waitlists", err) && len(waitlists) == 0
+	}
 
 	recent, err := h.Store.RecentSubmissions(5)
 	if data.RecentRead = !failed("recent", err); data.RecentRead {

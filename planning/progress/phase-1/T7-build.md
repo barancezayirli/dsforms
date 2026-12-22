@@ -4,6 +4,8 @@ Overview, the forms list, new form and settings are built from templates/parts.h
 
 - Parts gained options, not siblings: page-head `Accent`/`Tag`, field `Placeholder`/select, number `Delta`/`Accent`, code `ID`.
 - app.css: 499 lines before, 548 after. `--a-500/700/800`, `.kpi*`, `.spark`, `.codecard*` are gone.
+- A refused or failed save of form or waitlist settings goes through `refused` (handler/page.go); the code to paste is
+  the part `code` (`inPasted` escapes the landing page for the pasted HTML).
 - One measure of a period: `firstDay`. A number that can't be read is a dash.
 - `webhook.Sender.Send` words its own reasons, so no caller can repeat the address. Only 307 and 308 are followed.
 - The snippet stays in form_edit.html (templates_test.go reads it there), so `code-block` is written by hand.

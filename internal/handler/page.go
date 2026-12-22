@@ -2,6 +2,7 @@ package handler
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
 	"html/template"
 	"log"
@@ -356,3 +357,37 @@ func (m mistakes) said() string {
 	}
 	return strings.Join(texts, " ")
 }
+
+// unsaved is what settings say of a change that was not made.
+type unsaved struct {
+	// NotSaved says that the save itself failed.
+	NotSaved string
+	// Unread says that what is stored can't be read now.
+	Unread bool
+}
+
+// refused answers a change of settings that was refused, or that failed: the
+// page with everything typed, around what is stored. get reads that; when it
+// can't, fallback stands for it and the page is told. A save that failed, which
+// notSaved says, answers 500. What is gone answers 404.
+func refused[T any](b *Base, w http.ResponseWriter, r *http.Request, file, notSaved string,
+	get func() (T, error), fallback T, page func(saved T, not unsaved) any) {
+	saved, err := get()
+	not := unsaved{NotSaved: notSaved}
+	switch {
+	case errors.Is(err, store.ErrNotFound):
+		b.NotFound(w, r)
+		return
+	case err != nil:
+		log.Printf("settings: read what is saved: %v", err)
+		saved, not.Unread = fallback, true
+	}
+	status := http.StatusOK
+	if notSaved != "" {
+		status = http.StatusInternalServerError
+	}
+	b.send(w, file, "base", status, page(saved, not))
+}
+
+// notSaved is what a page says when the save itself failed.
+const notSaved = "Your changes were not saved. Try again."

@@ -64,6 +64,7 @@ type waitlistFormData struct {
 	Saved   *store.Waitlist
 	BaseURL string
 	Error   string
+	unsaved
 }
 
 // Kept is the waitlist as stored, for the heading and the code to copy.
@@ -184,24 +185,34 @@ func (h *WaitlistHandler) Edit(w http.ResponseWriter, r *http.Request) {
 		ConfirmBody:    r.FormValue("confirm_body"),
 	}
 
-	saved, ok := h.getWaitlistOr404(w, id)
-	if !ok {
-		return
-	}
 	if wrong := checkWaitlist(wl); len(wrong) > 0 {
-		h.Render(w, "waitlist_edit.html", waitlistFormData{
-			PageData: h.Shell(w, r, "Edit Waitlist", "waitlists"),
-			Waitlist: wl, Saved: &saved, BaseURL: h.BaseURL, Error: wrong.said(),
-		})
+		h.refuse(w, r, wl, wrong.said(), "")
 		return
 	}
 
-	if err := h.Store.UpdateWaitlist(wl); err != nil {
+	switch err := h.Store.UpdateWaitlist(wl); {
+	case errors.Is(err, store.ErrNotFound):
+		h.NotFound(w, r)
+	case err != nil:
 		log.Printf("waitlist edit %s: %v", id, err)
-		http.Error(w, "internal error", http.StatusInternalServerError)
-		return
+		h.refuse(w, r, wl, "", notSaved)
+	default:
+		http.Redirect(w, r, "/admin/waitlists/"+id+"/edit", http.StatusFound)
 	}
-	http.Redirect(w, r, "/admin/waitlists/"+id+"/edit", http.StatusFound)
+}
+
+// refuse answers a save of a waitlist that was refused or failed.
+func (h *WaitlistHandler) refuse(w http.ResponseWriter, r *http.Request, typed store.Waitlist, wrong, failed string) {
+	refused(&h.Base, w, r, "waitlist_edit.html", failed,
+		func() (store.Waitlist, error) { return h.Store.GetWaitlist(typed.ID) }, store.Waitlist{ID: typed.ID},
+		func(saved store.Waitlist, not unsaved) any {
+			data := waitlistFormData{
+				PageData: h.Shell(w, r, "Edit Waitlist", "waitlists"),
+				Waitlist: typed, Saved: &saved, BaseURL: h.BaseURL, Error: wrong, unsaved: not,
+			}
+			data.Degraded = data.Degraded || not.Unread
+			return data
+		})
 }
 
 // Delete handles POST to delete a waitlist and its entries/broadcasts.

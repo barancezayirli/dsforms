@@ -62,8 +62,8 @@
       {{template "code" (dict "ID" "endpoint-url" "Text" .Address "Copy" "Copy")}}
 
       <p class="card-meta">Paste-ready HTML</p>
-      {{template "code" (dict "ID" "form-snippet" "Copy" "Copy snippet" "BaseURL" .BaseURL "Path" (print "/f/" .Kept.ID) "Redirect" .Kept.Redirect)}}
-      {{if not .Kept.Redirect}}
+      {{template "code" (dict "ID" "form-snippet" "Copy" "Copy snippet" "BaseURL" .BaseURL "Path" (print "/f/" .Kept.ID) "Redirect" .Kept.Redirect "Unread" .Unread)}}
+      {{if not (or .Kept.Redirect .Unread)}}
       <span class="field-hint">Set a redirect above to use <code>_redirect</code> from your own site.</span>
       {{end}}
 

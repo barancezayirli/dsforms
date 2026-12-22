@@ -2,6 +2,7 @@ package handler
 
 import (
 	"fmt"
+	"html"
 	"html/template"
 
 	"github.com/barancezayirli/formward/internal/redact"
@@ -32,10 +33,13 @@ var TemplatePartials = []string{"icons.html", "access_fields.html", "parts.html"
 // rule stated in two places is a rule that will disagree with itself.
 func TemplateFuncs() template.FuncMap {
 	return template.FuncMap{
-		"dict":             dict,
-		"add":              func(a, b int) int { return a + b },
-		"sub":              func(a, b int) int { return a - b },
-		"pct":              Percent,
+		"dict": dict,
+		"add":  func(a, b int) int { return a + b },
+		"sub":  func(a, b int) int { return a - b },
+		"pct":  Percent,
+		// inPasted escapes a value for an attribute of code that is shown to be
+		// copied. The page escapes the whole again, so pasting gives the value.
+		"inPasted":         html.EscapeString,
 		"FormSparkViewBox": FormSparkViewBox,
 		"ChartViewBox":     ChartViewBox,
 		"BarWidth":         BarWidth,

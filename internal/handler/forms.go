@@ -84,8 +84,7 @@ type formEditData struct {
 	BaseURL    string
 	Formats    []option
 	Strictness []option
-	// NotSaved says that the save itself failed.
-	NotSaved string
+	unsaved
 	// Count is how many submissions the form has, held ones too.
 	Count figure
 }
@@ -338,23 +337,16 @@ func (h *AdminHandler) settings(w http.ResponseWriter, r *http.Request, typed st
 	return data
 }
 
-// refused is the settings after a mistake or a failed save: what was typed in
-// the fields, everything else from the stored form. When that can't be read the
-// page still keeps what was typed, and says that something is missing. It
-// answers itself, and says so with false, when the form is gone.
-func (h *AdminHandler) refused(w http.ResponseWriter, r *http.Request, typed store.Form) (formEditData, bool) {
-	saved, err := h.Store.GetForm(typed.ID)
-	switch {
-	case errors.Is(err, store.ErrNotFound):
-		h.NotFound(w, r)
-		return formEditData{}, false
-	case err != nil:
-		log.Printf("form settings: read %s: %v", typed.ID, err)
-		data := h.settings(w, r, typed, &store.Form{ID: typed.ID})
-		data.Degraded = true
-		return data, true
-	}
-	return h.settings(w, r, typed, &saved), true
+// refuse answers a save of a form that was refused or failed.
+func (h *AdminHandler) refuse(w http.ResponseWriter, r *http.Request, typed store.Form, wrong mistakes, failed string) {
+	refused(&h.Base, w, r, "form_edit.html", failed,
+		func() (store.Form, error) { return h.Store.GetForm(typed.ID) }, store.Form{ID: typed.ID},
+		func(saved store.Form, not unsaved) any {
+			data := h.settings(w, r, typed, &saved)
+			data.mistakes, data.unsaved = wrong, not
+			data.Degraded = data.Degraded || not.Unread
+			return data
+		})
 }
 
 // EditForm handles POST to update a form.
@@ -371,10 +363,7 @@ func (h *AdminHandler) EditForm(w http.ResponseWriter, r *http.Request) {
 
 	f, wrong := checkForm(typed)
 	if len(wrong) > 0 {
-		if data, ok := h.refused(w, r, typed); ok {
-			data.mistakes = wrong
-			h.Render(w, "form_edit.html", data)
-		}
+		h.refuse(w, r, typed, wrong, "")
 		return
 	}
 
@@ -384,10 +373,7 @@ func (h *AdminHandler) EditForm(w http.ResponseWriter, r *http.Request) {
 	case err != nil:
 		// Nothing was stored, and what was typed stays on the page.
 		log.Printf("edit form: update %s: %v", id, err)
-		if data, ok := h.refused(w, r, f); ok {
-			data.NotSaved = "Your changes were not saved. Try again."
-			h.send(w, "form_edit.html", "base", http.StatusInternalServerError, data)
-		}
+		h.refuse(w, r, typed, nil, notSaved)
 	default:
 		flash.Set(w, h.SecretKey, "success", "Saved.")
 		http.Redirect(w, r, "/admin/forms/"+id+"/edit", http.StatusFound)

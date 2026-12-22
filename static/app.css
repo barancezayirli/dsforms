@@ -280,8 +280,8 @@ a.link:hover { text-decoration: underline; }
 .list tbody tr:hover { background: var(--wash-2); }
 .list tbody tr.on { background: var(--blue-row); }
 .list tbody tr.on .tag { background: var(--sheet); }
-.list tbody td:first-child { border-radius: var(--radius-md) 0 0 var(--radius-md); }
-.list tbody td:last-child { border-radius: 0 var(--radius-md) var(--radius-md) 0; }
+.list tbody tr:hover td:first-child, .list tbody tr.on td:first-child { border-radius: var(--radius-md) 0 0 var(--radius-md); }
+.list tbody tr:hover td:last-child, .list tbody tr.on td:last-child { border-radius: 0 var(--radius-md) var(--radius-md) 0; }
 .list .row-link { cursor: pointer; }
 .list .unread .person-name { color: var(--ink); font-weight: 650; }
 .list .unread .unread-dot { background: var(--dot); }
@@ -419,14 +419,11 @@ a.link:hover { text-decoration: underline; }
 .question h2 { font-size: 19px; margin-bottom: 10px; }
 
 /* — code: something to copy — */
-.code-row { display: flex; align-items: flex-start; gap: 6px; }
-.code-row .code { flex: 1; min-width: 0; }
-.code-row .btn { color: var(--blue-ink); }
+/* The button stands beside a box that has room, and under one that does not. */
+.code-row { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 6px; }
+.code-row .code { flex: 1 1 420px; min-width: 0; }
+.code-row .btn { color: var(--blue-ink); padding-left: 14px; }
 .code { font-family: var(--font-mono); font-size: 12.5px; line-height: 1.7; color: var(--ink); background: var(--wash-2); border-radius: 12px; padding: 10px 14px; overflow-x: auto; white-space: pre; }
-@media (max-width: 640px) {
-  .code-row { flex-direction: column; align-items: stretch; }
-  .code-row .btn { align-self: flex-start; padding-left: 14px; }
-}
 
 /* — side panel: details beside a list. app.js puts them into it — */
 .side-panel .backdrop { position: fixed; inset: 0; z-index: 65; background: var(--veil); }
@@ -445,6 +442,9 @@ a.link:hover { text-decoration: underline; }
 .pager .pages { display: flex; align-items: center; gap: 4px; margin-left: auto; flex-wrap: wrap; }
 .pager .pages .btn { min-width: 34px; min-height: 34px; padding: 0 10px; }
 .pager .ellipsis { color: var(--quieter); padding: 0 4px; }
+@media (max-width: 640px) {
+  .pager .pages .btn { min-width: 44px; min-height: 44px; }
+}
 
 /* — bare page: a page without the menu — */
 .bare { min-height: 100vh; display: grid; place-items: center; padding: 28px 16px; }
@@ -461,6 +461,9 @@ a.link:hover { text-decoration: underline; }
 .bare .field:last-child { margin-bottom: 0; }
 .bare .card > .btn { margin-top: 22px; }
 .bare .card > .bare-note { margin-top: 18px; }
+@media (min-width: 641px) {
+  .bare .btn { min-height: 42px; }
+}
 
 /* == Pages ==
    Only what a page not yet moved to the parts still needs, and what one screen

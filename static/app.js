@@ -386,13 +386,18 @@
      Without the script the form is sent and the answer is a page; with it the
      result is said beside the button. The server words the result. The button
      tries the saved address, so it goes while the field shows another. */
-  document.addEventListener('input', function (e) {
+  // The page came with the saved address in the field. A browser can put another
+  // one there without an "input": on Back, or a reload.
+  function matchSaved() {
     var form = $('[data-test-webhook]');
-    if (!form || e.target.name !== 'webhook_url') return;
-    // The page came with the saved address in the field.
-    form.hidden = e.target.value !== e.target.defaultValue;
-    $('[data-test-result]').textContent = '';
-  });
+    var field = $('#webhook_url');
+    if (!form || !field) return;
+    var other = field.value !== field.defaultValue;
+    if (other && !form.hidden) $('[data-test-result]').textContent = '';
+    form.hidden = other;
+  }
+  document.addEventListener('input', function (e) { if (e.target.id === 'webhook_url') matchSaved(); });
+  window.addEventListener('pageshow', matchSaved);
 
   document.addEventListener('submit', function (e) {
     var form = e.target;

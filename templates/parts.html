@@ -81,26 +81,29 @@
 {{end}}
 
 {{/* code: something to copy. Text, a line or a block of them; or, for the form
-     to paste into a site, Path (with BaseURL and Redirect) in its place. ID and
+     to paste into a site, Path (with BaseURL and Redirect) in its place, Signup
+     for a waitlist's, and Unread when what it is made of can't be read. ID and
      Copy, for a button named Copy that copies it. The keyboard can reach the
      box, to scroll what is too wide. */}}
 {{define "code"}}
+{{if .Unread}}<p class="muted">The code can't be shown right now.</p>{{else}}
 <div class="code-row">
   <pre class="code" {{with .ID}}id="{{.}}"{{end}} tabindex="0">{{if .Path}}&lt;form method="POST" action="{{.BaseURL}}{{.Path}}"&gt;
-  &lt;input type="text"  name="name"    required&gt;
+{{if .Signup}}  &lt;input type="email" name="email" required&gt;{{else}}  &lt;input type="text"  name="name"    required&gt;
   &lt;input type="email" name="email"   required&gt;
-  &lt;textarea name="message" required&gt;&lt;/textarea&gt;
+  &lt;textarea name="message" required&gt;&lt;/textarea&gt;{{end}}
 
   &lt;!-- left empty by people, filled by bots --&gt;
   &lt;input type="text" name="_honeypot" style="display:none" tabindex="-1"&gt;
-{{if .Redirect}}  &lt;input type="hidden" name="_redirect" value="{{.Redirect}}"&gt;
+{{if .Redirect}}  &lt;input type="hidden" name="_redirect" value="{{inPasted .Redirect}}"&gt;
 {{end}}
-  &lt;button type="submit"&gt;Send&lt;/button&gt;
+  &lt;button type="submit"&gt;{{if .Signup}}Join{{else}}Send{{end}}&lt;/button&gt;
 &lt;/form&gt;{{else}}{{.Text}}{{end}}</pre>
   {{if .Copy}}<button class="btn btn-quiet" type="button" data-copy="#{{.ID}}">
     <svg class="i" aria-hidden="true"><use href="#ph-copy"/></svg><span data-copy-label>{{.Copy}}</span>
   </button>{{end}}
 </div>
+{{end}}
 {{end}}
 
 {{/* pager: Pager (a Pagination) and URL, the address up to the page's number */}}
