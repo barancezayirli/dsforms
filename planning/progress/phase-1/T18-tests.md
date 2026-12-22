@@ -1,7 +1,5 @@
 # T18 · tests: ordinary names are no random letters
-
 Commit: the one with `Tests: T18`. No stubs: everything goes through `Detail`, `IsSpam` and the real page.
-
 **Builder: don't open `internal/screen/internal/score/testdata/names_unseen.txt`.** The test says only how many of it are wrong.
 
 ## Tests (internal/screen/internal/score/gibberish_names_test.go unless named)
@@ -26,8 +24,7 @@ Commit: the one with `Tests: T18`. No stubs: everything goes through `Detail`, `
 | unseen half | 90 of 360 | 5 of 360 |
 | messages held, of 1,419 each | 310 and 233 | 0 and 0 |
 | random, 8 letters: small or capitals / mixed | 53% / 89% | 91% / 93% |
-| random, 12 letters | 59% / 98% | 98% / 99% |
-| random, 20 letters | 44% / 100% | 100% / 100% |
+| random, 12 / 20 letters, small | 59% / 44% | 98% / 100% |
 
 The idea: how often three letters follow each other in ordinary text of 29 languages, one table for all of them, start and end of a word included, accents taken off (18,954 entries of 4 bits). A word's values are added up, and under a limit it is random; a word with capitals inside is judged whole and in its pieces, less some points for each capital, and the better one counts. Parts beside `/ - & '` are judged alone, and under 6 letters not at all.
 
@@ -39,6 +36,4 @@ The idea: how often three letters follow each other in ordinary text of 29 langu
 - Red: `go test ./internal/screen/internal/score`, `go test ./internal/handler -run 'TestDecideGolden$'`, `go test . -run 'TestVisitorsAreAnsweredAsBefore$'` for the old answers they hold.
 - Green on the rough build: all packages (`internal/oldname` needs a git checkout and wasn't run there).
 - Pass today, seen red on a broken rough build: loose accents, both page tests, TestGibberishAloneNeverHolds, the real spam.
-
-## For the builder
-- `latinVowels` and the comments in gibberish.go and spam.go (`gibberishWeight` names Sobczyk) describe the old rule.
+- For the builder: `latinVowels` and the comments in gibberish.go and spam.go (`gibberishWeight` names Sobczyk) describe the old rule.
