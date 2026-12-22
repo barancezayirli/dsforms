@@ -1,0 +1,20 @@
+# T16 · build stage
+
+Built all six items of the brief. Pictures: planning/qa/phase-1/T16/after/ (same names as before/).
+
+| Item | Change |
+|---|---|
+| 1 | `--field` light #7f949f -> #798e99 (3 to 1 on the page); `.search` edge uses `--field`. Dark needed no new value. |
+| 2 | One rule in parts.css for the names of the inbox and of the quarantine on a phone: room for a finger, ring drawn inside it. |
+| 3 | Header: sticky and one row only where `.main` is 700 px or more (container query), else it scrolls with the page. The title is cut; actions wrap when not sticky. |
+| 4 | The narrow-laptop menu variables are set on `.app`, so pages without a menu keep their word. |
+| 5 | Copy buttons carry `data-js hidden`. |
+| 6 | `POST /admin/submissions/{id}/read` and `AdminHandler.MarkRead` removed; `Store.MarkRead` stays. testdata/upgrade/make.go still posts to it: it talks to the old release. |
+
+Decisions
+- Between 641 px and about 770 px (about 940 with the wide menu) the header is now not sticky. It was two rows there, higher than the 82 px the page allows for.
+- The design's formward.css keeps the old `--field`; app.css is darker on purpose (AC33).
+- Also fixed on the way: with the wide menu chosen, 641 to 700 px scrolled sideways on inbox and waitlist.
+
+Left
+- Quarantine at 390: beside a very long form name, "just now" breaks into one letter a line (`.list-held .cell-form`, static/held.css). Seen before this change's scope; not in the brief.
