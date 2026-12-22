@@ -597,7 +597,7 @@ Produces: `docs/upgrading.md`
 - [x] GRD-AC15: upgrading_test.go, upgrading_steps_test.go, planning/progress/phase-1/T12-docker.sh (388 checks on real containers at 8310302)
 
 ### T13 · Look: waitlists, people, tokens and backups
-Status: in progress
+Status: done
 Covers: GRD-AC27, GRD-AC28, GRD-D21
 Depends on: T5
 Touches: templates (waitlist and broadcast pages, users, account, tokens, access fields, consent, backups), internal/handler/waitlist_admin.go, users.go, tokens.go, oauth.go and backup.go, internal/store/waitlists.go, static/app.css
@@ -647,8 +647,8 @@ Produces: nothing
 - GRD-AC27: the waitlist pages on a phone → every link and button is at least 44 px to tap, and the example code can be scrolled with the keyboard (T5's screen check)
 
 #### Criteria
-- [ ] GRD-AC27
-- [ ] GRD-AC28
+- [x] GRD-AC27: waitlist_pages_test.go, waitlist_write_test.go, waitlist_sent_test.go, e2e/settings.spec.ts; tried on the built program; pictures in planning/qa/phase-1/T13
+- [x] GRD-AC28: users_page_test.go, tokens_page_test.go, new_token_test.go, backups_page_test.go, e2e/settings.spec.ts; tried on the built program; pictures in planning/qa/phase-1/T13
 
 ### T14 · Visitors: a form that is gone says so
 Status: done
