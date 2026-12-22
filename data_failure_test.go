@@ -5,6 +5,7 @@ import (
 	"database/sql/driver"
 	"errors"
 	"fmt"
+	"net/http"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -120,17 +121,13 @@ func (q *queries) during(fail func(n int) bool, do func()) int {
 // eachRefused asks for one thing again and again, as v: each time another of its
 // queries is refused, with all after it, and then alone. It ends when there is
 // none left to refuse, which is the only time that what was asked for is done.
-// It hands every answer to check, but for those of the sign-in check, which
-// sends v to sign in again.
+// It hands every answer to check, but for those of the sign-in check.
 func (q *queries) eachRefused(v *visitor, ask func() answer, check func(where string, a answer)) {
 	v.t.Helper()
-	session := v.cookie("formward_session")
-	defer v.hold("formward_session", session)
 	const most = 50
 	checked := 0
 	for n := 1; n <= most; n++ {
 		for _, on := range []bool{true, false} {
-			v.hold("formward_session", session) // a refused sign-in check takes it away
 			var a answer
 			asked := q.during(func(at int) bool { return at == n || on && at > n }, func() { a = ask() })
 			if asked < n {
@@ -139,7 +136,7 @@ func (q *queries) eachRefused(v *visitor, ask func() answer, check func(where st
 				}
 				return
 			}
-			if strings.HasPrefix(a.to, "/admin/login") {
+			if v.uncheckedSignIn(a) {
 				continue
 			}
 			checked++
@@ -154,4 +151,11 @@ func (q *queries) eachRefused(v *visitor, ask func() answer, check func(where st
 		}
 	}
 	v.t.Fatalf("more than %d queries", most)
+}
+
+// uncheckedSignIn says that an answer is none to what was asked: whether v is
+// signed in could not be looked up (T15-AC2), or a new password has ended the
+// session. In the first case the browser keeps its session, so the next try counts.
+func (v *visitor) uncheckedSignIn(a answer) bool {
+	return a.status == http.StatusServiceUnavailable && v.cookie("formward_session") != "" || strings.HasPrefix(a.to, "/admin/login")
 }

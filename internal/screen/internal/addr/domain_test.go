@@ -43,7 +43,7 @@ func TestAnAddressIsInItsDomainAndInNoOther(t *testing.T) { // T15-AC2
 
 // A form needs no field for an address. One that has it takes one address, and two
 // fields that both claim to be it are refused, as in every version so far.
-func TestAMessageHasOneSenderOrNone(t *testing.T) { // T15-AC2
+func TestAMessageHasOneSenderOrNone(t *testing.T) { // T15-AC2, GRD-D27
 	t.Parallel()
 	for _, tt := range []struct {
 		name   string
@@ -55,6 +55,10 @@ func TestAMessageHasOneSenderOrNone(t *testing.T) { // T15-AC2
 		{"an address", map[string]string{"email": "ada@example.com", "message": "hello"}, true},
 		{"an address with a name", map[string]string{"Email": "Ada <ada@example.com>"}, true},
 		{"an address inside a company", map[string]string{"email": "ada@localhost"}, true},
+		{"a field left empty", map[string]string{"email": "", "message": "hello"}, true},
+		{"blanks alone", map[string]string{"Email": " \t\r\n\u00a0"}, true},
+		{"two fields, one of them empty", map[string]string{"email": "", "Email": "ada@example.com"}, false},
+		{"two fields, the other with blanks", map[string]string{"email": "ada@example.com", "EMAIL": "  "}, false},
 		{"a text that is none", map[string]string{"email": "call me"}, false},
 		{"two addresses in one field", map[string]string{"email": "ada@example.com, eve@example.com"}, false},
 		{"two fields", map[string]string{"email": "ada@example.com", "Email": "eve@example.com"}, false},

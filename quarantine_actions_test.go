@@ -557,13 +557,11 @@ func TestWhatCouldNotBeDoneInTheQuarantineIsNeverSaidToBeDone(t *testing.T) { //
 			_, tt.form = emptyForm(must(t, v.get("/admin/quarantine"), 200))
 		}
 		for n := 1; n < 50; n++ {
-			session := v.cookie("formward_session")
 			var a answer
 			if asked := q.during(func(at int) bool { return at >= n }, func() { a = v.post(tt.path, tt.form) }); asked < n {
 				break
 			}
-			v.hold("formward_session", session)
-			if strings.HasPrefix(a.to, "/admin/login") {
+			if v.uncheckedSignIn(a) {
 				continue
 			}
 			refused++

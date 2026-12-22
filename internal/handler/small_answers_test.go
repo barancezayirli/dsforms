@@ -5,10 +5,12 @@ import (
 	"fmt"
 	"net/http/httptest"
 	"net/url"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/barancezayirli/formward/internal/dbfail"
 	"github.com/barancezayirli/formward/internal/letter"
 	"github.com/barancezayirli/formward/internal/store"
 )
@@ -293,6 +295,54 @@ func TestTheNextPageSaysWhatHappened(t *testing.T) { // T15-AC2
 		}
 		if !gone {
 			t.Errorf("T15-AC2 the message %q would stand on every page after it", tt.words)
+		}
+	}
+}
+
+// A token for some forms alone can't be made while nobody can say which forms
+// there are. That is a failure, not a mistake of the owner, and it keeps what they
+// ticked: never does the page come back with every form allowed.
+func TestATokenThatCantBeCheckedKeepsWhatWasTicked(t *testing.T) { // T15-AC2
+	t.Parallel()
+	in := newInside(t)
+	in.fill()
+	kept, q := dbfail.Keep(t, in.s.DB()), dbfail.Watch(t, in.s.DB())
+	sent := url.Values{"name": {"Weekly report"}, "scopes": {"read", "write"}, "reach": {"listed"}, "form_ids": {"f2"}}
+	for _, fragment := range []bool{false, true} {
+		var a answered
+		q.Each(t, func() {
+			q.Unwatched(kept.Back)
+			r := httptest.NewRequest("POST", "/admin/tokens", strings.NewReader(sent.Encode()))
+			r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+			if fragment {
+				r.Header.Set("X-Fragment", "1")
+			}
+			a = in.do(r)
+		}, func(refused string) {
+			where := fmt.Sprintf("T15-AC2 a token, as a piece of a page %v, %s", fragment, refused)
+			if a.code != 500 || strings.Contains(a.body, dbfail.Word) {
+				t.Errorf("%s: %d to %q, want 500 without the database's words", where, a.code, a.to)
+			}
+			q.Unwatched(func() {
+				if changed := kept.Changed(); changed != "" {
+					t.Errorf("%s: this was made:\n%s", where, changed)
+				}
+			})
+			ticked := func(name, value string) bool {
+				return regexp.MustCompile(`name="` + name + `" value="` + value + `"[^>]*\bchecked\b`).MatchString(a.body)
+			}
+			if !strings.Contains(a.body, `value="Weekly report"`) || !ticked("scopes", "read") || !ticked("scopes", "write") || ticked("scopes", "delete") {
+				t.Errorf("%s: the name or what it may do is not as it was sent", where)
+			}
+			if ticked("reach", "all") || !ticked("reach", "listed") {
+				t.Errorf("%s: the page comes back with every form allowed", where)
+			}
+			if listed := strings.Contains(a.body, `name="form_ids" value="f1"`); listed && (!ticked("form_ids", "f2") || ticked("form_ids", "f1")) {
+				t.Errorf("%s: another form is ticked than the one that was", where)
+			}
+		})
+		if a.code != 303 {
+			t.Errorf("T15-AC2 with every query answered: %d %s, want the token", a.code, a.words)
 		}
 	}
 }

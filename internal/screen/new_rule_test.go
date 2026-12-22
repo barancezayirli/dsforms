@@ -42,7 +42,7 @@ func TestARuleThatCantWorkIsRefusedWithItsReason(t *testing.T) { // T15-AC2
 
 // What the program asks before it takes a message: one sender or none, and a file is
 // never one.
-func TestAMessageIsRefusedWhenItsSenderIsUnclear(t *testing.T) { // T15-AC2
+func TestAMessageIsRefusedWhenItsSenderIsUnclear(t *testing.T) { // T15-AC2, GRD-D27
 	t.Parallel()
 	for _, tt := range []struct {
 		name          string
@@ -51,6 +51,9 @@ func TestAMessageIsRefusedWhenItsSenderIsUnclear(t *testing.T) { // T15-AC2
 	}{
 		{"no field for an address", map[string]string{"message": "hello"}, nil, true},
 		{"one address", map[string]string{"email": "ada@example.com"}, nil, true},
+		{"an address left empty", map[string]string{"email": " "}, nil, true},
+		{"an empty address and a file called like one", map[string]string{"email": "", "Email": "a.jpg"}, map[string]string{"Email": "a.jpg"}, false},
+		{"an empty address and a full one", map[string]string{"email": "", "Email": "ada@example.com"}, nil, false},
 		{"one bad address", map[string]string{"email": "call me"}, nil, false},
 		{"two fields", map[string]string{"email": "ada@example.com", "Email": "ada@example.com"}, nil, false},
 		{"an address and a file elsewhere", map[string]string{"email": "ada@example.com", "photo": "a.jpg"}, map[string]string{"photo": "a.jpg"}, true},

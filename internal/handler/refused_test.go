@@ -80,7 +80,7 @@ func firstDifference(want, got string) string {
 
 // wentWrong says whether an answer to an action says that it failed.
 func (a answered) wentWrong() bool {
-	return a.code >= 500 || a.kind == "error" || strings.Contains(a.words, "so access cannot be limited") // at the field, on the page
+	return a.code >= 500 || a.kind == "error"
 }
 
 // Whatever an owner or a visitor does is done and said to be done, or not done

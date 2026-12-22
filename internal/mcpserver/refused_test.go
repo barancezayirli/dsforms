@@ -1,6 +1,7 @@
 package mcpserver
 
 import (
+	"context"
 	"fmt"
 	"strings"
 	"testing"
@@ -79,6 +80,20 @@ func (h *harness) again(t *testing.T) {
 // something was done which was not.
 func TestAnAgentIsToldThatARequestFailedWhicheverQueryFails(t *testing.T) { // T15-AC2
 	t.Parallel()
+	all := newHarness(t, "read", "write", "delete")
+	tools, err := all.connect(t).ListTools(context.Background(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	looked := map[string]bool{}
+	for _, c := range toolCalls {
+		looked[c.tool] = true
+	}
+	for _, tool := range tools.Tools {
+		if !looked[tool.Name] {
+			t.Errorf("T15-AC2 the tool %s is not looked at: it needs a line in toolCalls", tool.Name)
+		}
+	}
 	for i, c := range toolCalls {
 		t.Run(fmt.Sprint(i+1, " ", c.tool), func(t *testing.T) {
 			t.Parallel()
