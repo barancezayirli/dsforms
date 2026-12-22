@@ -66,7 +66,9 @@ docker inspect -f '{{range .Mounts}}{{.Name}} {{.Source}} to {{.Destination}}{{p
 ```
 
 The second command should name `dsforms_data` for `/data`. If it names another
-volume or a folder, write that one in place of `dsforms_data` below.
+volume or a folder, write that one in place of `dsforms_data` below. A long row
+of letters and digits is a volume too: Docker made it because you started
+without `-v`. Your messages are in it, so write that name.
 
 Then type these. In the last line, add every `-e`, `-p` and `--restart` option
 you used before, such as your address and your mail server. A container that is
@@ -79,7 +81,8 @@ docker rm dsforms
 docker run -d --name dsforms -p 8080:8080 -e SECRET_KEY="$(openssl rand -base64 32)" -v dsforms_data:/data ghcr.io/barancezayirli/formward
 ```
 
-If you have your old `SECRET_KEY`, use it in place of `$(openssl rand -base64 32)`.
+The first command showed your old `SECRET_KEY`, if you had set one. Use it in
+place of `$(openssl rand -base64 32)`.
 
 ### Compose with the image
 
