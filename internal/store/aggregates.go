@@ -150,7 +150,7 @@ func (s *Store) PerFormStats(forms FormScope) ([]FormStats, error) {
 		LEFT JOIN submissions s ON s.form_id = f.id
 		WHERE 1 = 1`+scopeClause+`
 		GROUP BY f.id
-		ORDER BY 3 DESC, f.created_at DESC`, scopeArgs...)
+		ORDER BY 3 DESC, f.created_at DESC, f.id`, scopeArgs...)
 	if err != nil {
 		return nil, fmt.Errorf("per form stats: %w", err)
 	}

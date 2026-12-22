@@ -53,7 +53,7 @@ selection-slash shield-check shield-warning sidebar-simple sign-out slack-logo
 sliders-horizontal star
 terminal-window text-aa trash tray tray-arrow-down
 upload-simple user-check user-circle user-focus user-minus users-three
-warning webhooks-logo x
+warning warning-circle webhooks-logo x
 "
 
 check_mode=0

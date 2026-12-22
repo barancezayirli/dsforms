@@ -57,9 +57,21 @@ type waitlistListData struct {
 
 type waitlistFormData struct {
 	PageData
+	// Waitlist is what the fields show.
 	Waitlist store.Waitlist
-	BaseURL  string
-	Error    string
+	// Saved is the waitlist as it is stored, when the fields show something
+	// else: after a mistake.
+	Saved   *store.Waitlist
+	BaseURL string
+	Error   string
+}
+
+// Kept is the waitlist as stored, for the heading and the code to copy.
+func (d waitlistFormData) Kept() store.Waitlist {
+	if d.Saved != nil {
+		return *d.Saved
+	}
+	return d.Waitlist
 }
 
 // List renders all waitlists.
@@ -88,6 +100,20 @@ func (h *WaitlistHandler) NewPage(w http.ResponseWriter, r *http.Request) {
 	h.Render(w, "waitlist_new.html", data)
 }
 
+// checkWaitlist gives everything that stops a waitlist from being saved. A
+// redirect is held to the same rule as a form's, and for the same reason: it is
+// the allowlist for _redirect on this waitlist, so a typo disables it silently.
+func checkWaitlist(wl store.Waitlist) mistakes {
+	var wrong mistakes
+	if wl.Name == "" {
+		wrong = append(wrong, mistake{"name", "Waitlist name is required."})
+	}
+	if !urlsafe.ConfiguredRedirect(wl.Redirect) {
+		wrong = append(wrong, mistake{"redirect", "Redirect must be a full http(s) URL or a path starting with /."})
+	}
+	return wrong
+}
+
 // Create handles POST to create a new waitlist.
 func (h *WaitlistHandler) Create(w http.ResponseWriter, r *http.Request) {
 
@@ -98,23 +124,11 @@ func (h *WaitlistHandler) Create(w http.ResponseWriter, r *http.Request) {
 		ConfirmBody:    r.FormValue("confirm_body"),
 	}
 
-	if wl.Name == "" {
-		data := waitlistFormData{
+	if wrong := checkWaitlist(wl); len(wrong) > 0 {
+		h.Render(w, "waitlist_new.html", waitlistFormData{
 			PageData: h.Shell(w, r, "New Waitlist", "waitlists"),
-			Waitlist: wl, BaseURL: h.BaseURL, Error: "Waitlist name is required.",
-		}
-		h.Render(w, "waitlist_new.html", data)
-		return
-	}
-
-	// Same rule as a form's redirect, and for the same reason: this value is the
-	// allowlist for _redirect on this waitlist, so a typo disables it silently.
-	if !urlsafe.ConfiguredRedirect(wl.Redirect) {
-		data := waitlistFormData{
-			PageData: h.Shell(w, r, "New Waitlist", "waitlists"),
-			Waitlist: wl, BaseURL: h.BaseURL, Error: "Redirect must be a full http(s) URL or a path starting with /.",
-		}
-		h.Render(w, "waitlist_new.html", data)
+			Waitlist: wl, BaseURL: h.BaseURL, Error: wrong.said(),
+		})
 		return
 	}
 
@@ -170,29 +184,18 @@ func (h *WaitlistHandler) Edit(w http.ResponseWriter, r *http.Request) {
 		ConfirmBody:    r.FormValue("confirm_body"),
 	}
 
-	if wl.Name == "" {
-		data := waitlistFormData{
+	saved, ok := h.getWaitlistOr404(w, id)
+	if !ok {
+		return
+	}
+	if wrong := checkWaitlist(wl); len(wrong) > 0 {
+		h.Render(w, "waitlist_edit.html", waitlistFormData{
 			PageData: h.Shell(w, r, "Edit Waitlist", "waitlists"),
-			Waitlist: wl, BaseURL: h.BaseURL, Error: "Waitlist name is required.",
-		}
-		h.Render(w, "waitlist_edit.html", data)
+			Waitlist: wl, Saved: &saved, BaseURL: h.BaseURL, Error: wrong.said(),
+		})
 		return
 	}
 
-	// Same rule as a form's redirect, and for the same reason: this value is the
-	// allowlist for _redirect on this waitlist, so a typo disables it silently.
-	if !urlsafe.ConfiguredRedirect(wl.Redirect) {
-		data := waitlistFormData{
-			PageData: h.Shell(w, r, "Edit Waitlist", "waitlists"),
-			Waitlist: wl, BaseURL: h.BaseURL, Error: "Redirect must be a full http(s) URL or a path starting with /.",
-		}
-		h.Render(w, "waitlist_edit.html", data)
-		return
-	}
-
-	if _, ok := h.getWaitlistOr404(w, id); !ok {
-		return
-	}
 	if err := h.Store.UpdateWaitlist(wl); err != nil {
 		log.Printf("waitlist edit %s: %v", id, err)
 		http.Error(w, "internal error", http.StatusInternalServerError)

@@ -66,7 +66,6 @@ func shown(n int, read bool) string {
 
 // kpi is one of the four headline numbers, as the number part takes it.
 type kpi struct {
-	Icon   string
 	Label  string
 	Value  string
 	Delta  string
@@ -87,14 +86,12 @@ type signalBar struct {
 	Hits    int
 	Weight  int
 	Percent int
-	Hot     bool
 }
 
 // formRow is one row of the "By form" table.
 type formRow struct {
 	store.FormStats
 	ReadRate int
-	HeldHot  bool
 }
 
 // recentRow is one entry in the activity feed.
@@ -130,9 +127,6 @@ type overviewData struct {
 	Recent    []recentRow
 	Activity  []ratelimit.Activity
 	RateLabel string
-
-	TotalHeld     int
-	RetentionDays int
 }
 
 // ranges are the periods the header switcher offers.
@@ -150,10 +144,9 @@ func (h *OverviewHandler) Page(w http.ResponseWriter, r *http.Request) {
 	}
 
 	data := overviewData{
-		PageData:      h.Shell(w, r, "Home", "home"),
-		Range:         days,
-		BarWidth:      BarWidth(),
-		RetentionDays: h.RetentionDays,
+		PageData: h.Shell(w, r, "Home", "home"),
+		Range:    days,
+		BarWidth: BarWidth(),
 	}
 	for _, p := range overviewRanges {
 		data.Periods = append(data.Periods, period{Days: p, Picked: p == days})
@@ -187,8 +180,6 @@ func (h *OverviewHandler) Page(w http.ResponseWriter, r *http.Request) {
 		data.Grid = GridLines(maxTotal)
 		data.TickLabels = tickLabels(series)
 	}
-
-	data.TotalHeld = data.Nav.Held
 
 	// The previous window of the same length, so the delta is a comparison
 	// rather than a number floating on its own.
@@ -249,7 +240,7 @@ func (h *OverviewHandler) Page(w http.ResponseWriter, r *http.Request) {
 			p := Percent(t.Hits, maxHits)
 			data.Signals = append(data.Signals, signalBar{
 				Label: RuleLabel(t.Check), Icon: RuleIcon(t.Check),
-				Hits: t.Hits, Weight: t.Weight, Percent: p, Hot: p > 60,
+				Hits: t.Hits, Weight: t.Weight, Percent: p,
 			})
 		}
 	}
@@ -260,7 +251,6 @@ func (h *OverviewHandler) Page(w http.ResponseWriter, r *http.Request) {
 			data.Forms = append(data.Forms, formRow{
 				FormStats: st,
 				ReadRate:  Percent(st.Read, st.Received),
-				HeldHot:   st.Held > 0,
 			})
 		}
 	}
@@ -296,6 +286,9 @@ func (h *OverviewHandler) Page(w http.ResponseWriter, r *http.Request) {
 	case nav.Held > 0:
 		data.Summary += " · " + plural(nav.Held, "submission") + " held in quarantine"
 	}
+	if data.FirstDay {
+		data.Summary = "" // there is nothing to count yet
+	}
 
 	h.Render(w, "home.html", data)
 }
@@ -314,16 +307,25 @@ func greeting(t time.Time) string {
 
 // deltaLabel renders a period-over-period change, or "—" when there is no
 // previous period to compare against. Showing "+100%" for a first week would be
-// arithmetic rather than information.
+// arithmetic rather than information. "0%" says that nothing changed, so a
+// change too small for a whole per cent says "<1%".
 func deltaLabel(now, prev int) string {
 	if prev == 0 {
 		return dash
 	}
-	change := Percent(now-prev, prev)
-	if change >= 0 {
-		return "+" + itoa(change) + "%"
+	diff := now - prev
+	sign := "+"
+	if diff < 0 {
+		sign = "-"
 	}
-	return itoa(change) + "%"
+	switch by := Percent(max(diff, -diff), prev); {
+	case diff == 0:
+		return "0%"
+	case by == 0:
+		return "<1%"
+	default:
+		return sign + itoa(by) + "%"
+	}
 }
 
 // tickLabels picks five evenly-spaced date labels for the chart's x axis.

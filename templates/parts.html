@@ -56,7 +56,7 @@
          {{if .Error}}aria-invalid="true" aria-describedby="{{.Name}}-error"{{end}}>
   {{end}}
   {{with .Hint}}<span class="field-hint">{{.}}</span>{{end}}
-  {{if .Error}}<span class="field-error" id="{{.Name}}-error"><svg class="i" aria-hidden="true"><use href="#ph-warning"/></svg>{{.Error}}</span>{{end}}
+  {{if .Error}}<span class="field-error" id="{{.Name}}-error"><svg class="i" aria-hidden="true"><use href="#ph-warning-circle"/></svg>{{.Error}}</span>{{end}}
 </div>
 {{end}}
 
@@ -80,9 +80,28 @@
 </div>
 {{end}}
 
-{{/* code: Text, something to copy; ID, for a button that copies it. The
-     keyboard can reach it, to scroll what is too wide. */}}
-{{define "code"}}<pre class="code" {{with .ID}}id="{{.}}"{{end}} tabindex="0">{{.Text}}</pre>{{end}}
+{{/* code: something to copy. Text, a line or a block of them; or, for the form
+     to paste into a site, Path (with BaseURL and Redirect) in its place. ID and
+     Copy, for a button named Copy that copies it. The keyboard can reach the
+     box, to scroll what is too wide. */}}
+{{define "code"}}
+<div class="code-row">
+  <pre class="code" {{with .ID}}id="{{.}}"{{end}} tabindex="0">{{if .Path}}&lt;form method="POST" action="{{.BaseURL}}{{.Path}}"&gt;
+  &lt;input type="text"  name="name"    required&gt;
+  &lt;input type="email" name="email"   required&gt;
+  &lt;textarea name="message" required&gt;&lt;/textarea&gt;
+
+  &lt;!-- left empty by people, filled by bots --&gt;
+  &lt;input type="text" name="_honeypot" style="display:none" tabindex="-1"&gt;
+{{if .Redirect}}  &lt;input type="hidden" name="_redirect" value="{{.Redirect}}"&gt;
+{{end}}
+  &lt;button type="submit"&gt;Send&lt;/button&gt;
+&lt;/form&gt;{{else}}{{.Text}}{{end}}</pre>
+  {{if .Copy}}<button class="btn btn-quiet" type="button" data-copy="#{{.ID}}">
+    <svg class="i" aria-hidden="true"><use href="#ph-copy"/></svg><span data-copy-label>{{.Copy}}</span>
+  </button>{{end}}
+</div>
+{{end}}
 
 {{/* pager: Pager (a Pagination) and URL, the address up to the page's number */}}
 {{define "pager"}}
@@ -103,12 +122,12 @@
      shows it before something that can't be undone, and asks with the
      browser's own box when it can't. */}}
 {{define "question"}}
-<dialog class="question" aria-labelledby="question-text" hidden>
-  {{with .Title}}<h2>{{.}}</h2>{{end}}
+<dialog class="question" aria-labelledby="question-title question-text" hidden>
+  <h2 id="question-title" {{if not .Title}}hidden{{end}}>{{.Title}}</h2>
   <p id="question-text">{{.Text}}</p>
   <form method="dialog" class="cluster">
-    <button class="btn btn-secondary" value="cancel">Cancel</button>
     <button class="btn btn-primary" value="ok" data-question-ok>Confirm</button>
+    <button class="btn btn-secondary" value="cancel">Cancel</button>
   </form>
 </dialog>
 {{end}}

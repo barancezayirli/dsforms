@@ -19,14 +19,12 @@ import (
 // gets. That is why gridlines are HTML rather than SVG lines: a stroke inside a
 // stretched viewBox would be smeared horizontally.
 
-// Spark is the two paths of a sparkline: the line itself and the area beneath.
+// Spark is the path of a sparkline.
 type Spark struct {
 	Line string
-	Fill string
 }
 
-// Sparkline normalises values into a w×h box and returns the line path plus the
-// same path closed down to the baseline for the area fill.
+// Sparkline normalises values into a w×h box and returns the line path.
 //
 // pad insets the curve vertically so the stroke is not clipped at the extremes.
 func Sparkline(values []int, w, h, pad float64) Spark {
@@ -62,9 +60,7 @@ func Sparkline(values []int, w, h, pad float64) Spark {
 		points = append(points, fmt.Sprintf("%.1f %.1f", x, y))
 	}
 
-	line := "M" + strings.Join(points, " L")
-	fill := fmt.Sprintf("M0 %.0f L", h) + strings.Join(points, " L") + fmt.Sprintf(" L%.0f %.0f Z", w, h)
-	return Spark{Line: line, Fill: fill}
+	return Spark{Line: "M" + strings.Join(points, " L")}
 }
 
 // Bar is one day's stacked column: an accepted segment above a held segment.
@@ -158,13 +154,13 @@ func GridLines(maxValue int) []Grid {
 	return lines
 }
 
-// Percent returns part/total as a rounded percentage, guarding the empty case
-// so a brand-new instance shows 0% rather than NaN%.
+// Percent returns part/total as a whole percentage, rounded down, so that 100%
+// is said only of all of it. The empty case is 0%.
 func Percent(part, total int) int {
 	if total <= 0 {
 		return 0
 	}
-	return int(float64(part) / float64(total) * 100)
+	return part * 100 / total
 }
 
 // Sparkline geometry of the forms grid. The

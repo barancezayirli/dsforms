@@ -9,20 +9,31 @@
 {{define "content"}}
 <div class="split overview-head">
   {{template "page-head" (dict "Title" .Greeting "Text" .Summary)}}
+  {{if not .FirstDay}}
   <nav class="field-choice field-choice-bar" aria-label="Date range">
     {{range .Periods}}<a class="field-choice-opt" href="/admin?range={{.Days}}" {{if .Picked}}aria-current="true"{{end}}>{{.Days}}d</a>{{end}}
   </nav>
+  {{end}}
 </div>
 
 {{if .FirstDay}}
 <div class="card">
   <ol class="steps">
-    <li class="step"><a class="link" href="/admin/forms/new">Create a form</a></li>
-    <li class="step">Put it on your site</li>
-    <li class="step">Send a test</li>
+    <li class="step">
+      <span><a class="link" href="/admin/forms/new">Create a form</a>
+        <span class="step-how">Give it a name and the email address that should get the messages.</span></span>
+    </li>
+    <li class="step">
+      <span>Put it on your site
+        <span class="step-how">Paste its snippet where the form should be.</span></span>
+    </li>
+    <li class="step">
+      <span>Send a test
+        <span class="step-how">Send your form once and watch the message arrive here.</span></span>
+    </li>
   </ol>
 </div>
-{{end}}
+{{else}}
 
 <div class="number-strip">
   {{range .KPIs}}{{template "number" .}}{{end}}
@@ -184,4 +195,5 @@
     </div>
   </div>
 </div>
+{{end}}
 {{end}}

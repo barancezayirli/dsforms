@@ -116,6 +116,7 @@ a.link:hover { text-decoration: underline; }
 /* — the three layout classes — */
 .stack { display: flex; flex-direction: column; gap: 16px; }
 .cluster { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.cluster[hidden] { display: none; }
 .split { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; }
 
 /* — the frame — */
@@ -188,6 +189,7 @@ a.link:hover { text-decoration: underline; }
 /* The narrow menu: chosen by the person (body.rail, set before first paint), or
    by the width of a small laptop until they choose. Only the variables differ. */
 @media (min-width: 641px) {
+  .header .btn { min-height: 38px; }
   .sidebar .menu-close { display: none; }
   body:not(.js) .header .menu-button { display: none; }
   body.rail { --side-w: var(--rail-w); --side-text: none; --side-justify: center; --side-row: column; }
@@ -259,6 +261,11 @@ a.link:hover { text-decoration: underline; }
 .card-chart { display: block; width: 100%; height: 34px; margin-top: 12px; overflow: visible; }
 .card-actions { display: flex; gap: 8px; margin-top: 12px; }
 .card-actions > .btn:first-child { flex: 1; }
+@media (min-width: 641px) {
+  .card-actions > .btn { min-height: 36px; }
+  .card-actions > .btn-icon { width: 36px; }
+}
+.card-body + .cluster { margin-top: 12px; }
 @media (max-width: 640px) {
   .card { padding: 20px; }
   .card-name { display: flex; align-items: center; min-height: 44px; }
@@ -302,7 +309,7 @@ a.link:hover { text-decoration: underline; }
 /* — button: main, second, quiet, danger; normal and small — */
 .btn {
   display: inline-flex; align-items: center; justify-content: center; gap: 6px;
-  min-height: 38px; padding: 7px 15px;
+  min-height: 33px; padding: 6px 15px;
   font-size: 14px; font-weight: 550; line-height: 1.2; white-space: nowrap;
   color: var(--ink); background: transparent; border: 0; border-radius: var(--radius-pill);
 }
@@ -391,12 +398,13 @@ a.link:hover { text-decoration: underline; }
 .number-value.sm { font-size: 23px; letter-spacing: -.02em; }
 .number-delta { font-size: 13px; font-weight: 400; letter-spacing: 0; color: var(--quiet); }
 .number-accent { color: var(--blue); }
-div:has(> .number-value.sm) { display: flex; flex-direction: column-reverse; justify-content: flex-end; }
 .number-strip { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(150px, 100%), 1fr)); background: var(--sheet); border-radius: var(--radius-lg); box-shadow: var(--shadow-sm); overflow: hidden; }
 .number-strip .number-label { font-size: 14.5px; font-weight: 500; }
 .number-strip > .card { gap: 6px; background: none; border-radius: 0; box-shadow: none; padding: 22px 26px; }
-@media (max-width: 640px) {
+@media (max-width: 860px) {
   .number-strip { grid-template-columns: 1fr 1fr; }
+}
+@media (max-width: 640px) {
   .number-strip > .card { padding: 18px 20px; }
   .number-value { font-size: 28px; }
 }
@@ -409,15 +417,15 @@ div:has(> .number-value.sm) { display: flex; flex-direction: column-reverse; jus
 .question::backdrop { background: var(--veil); }
 .question p { font-size: 14.5px; line-height: 1.55; margin-bottom: 18px; overflow-wrap: anywhere; }
 .question h2 { font-size: 19px; margin-bottom: 10px; }
-.question .cluster { justify-content: flex-end; }
 
 /* — code: something to copy — */
 .code-row { display: flex; align-items: flex-start; gap: 6px; }
 .code-row .code { flex: 1; min-width: 0; }
-.code, .code-block { font-family: var(--font-mono); font-size: 12.5px; line-height: 1.7; color: var(--ink); background: var(--wash-2); border-radius: 12px; padding: 10px 14px; overflow-x: auto; white-space: pre; }
+.code-row .btn { color: var(--blue-ink); }
+.code { font-family: var(--font-mono); font-size: 12.5px; line-height: 1.7; color: var(--ink); background: var(--wash-2); border-radius: 12px; padding: 10px 14px; overflow-x: auto; white-space: pre; }
 @media (max-width: 640px) {
   .code-row { flex-direction: column; align-items: stretch; }
-  .code-row .btn { align-self: flex-start; }
+  .code-row .btn { align-self: flex-start; padding-left: 14px; }
 }
 
 /* — side panel: details beside a list. app.js puts them into it — */
@@ -455,9 +463,9 @@ div:has(> .number-value.sm) { display: flex; flex-direction: column-reverse; jus
 .bare .card > .bare-note { margin-top: 18px; }
 
 /* == Pages ==
-   Only what a page not yet moved to the parts still needs. Each rule goes with
-   the task that moves its page: T7 (home, forms), T9 (messages), T11
-   (quarantine, rules), T13 (the rest). */
+   Only what a page not yet moved to the parts still needs, and what one screen
+   has alone. Each rule for a page not moved goes with its task: T9 (messages),
+   T11 (quarantine, rules), T13 (the rest). */
 
 /* Overview */
 .overview-head .page-head > div { display: block; }
@@ -468,10 +476,17 @@ div:has(> .number-value.sm) { display: flex; flex-direction: column-reverse; jus
 .row-chart > .col-side { flex: 1 1 280px; }
 .row-lists > .col-main { flex: 1.4 1 420px; }
 .row-lists > .col-side { flex: 1 1 300px; }
+.row-lists .list td:first-child a { overflow-wrap: anywhere; }
+.row-lists .list .cluster { flex-wrap: nowrap; }
+@media (max-width: 640px) {
+  .row-lists .list td[data-label] { display: flex; align-items: center; justify-content: space-between; gap: 14px; }
+  .row-lists .list td[data-label]::before { content: attr(data-label); flex: none; }
+}
 .steps { display: flex; flex-direction: column; gap: 10px; list-style: none; counter-reset: step; }
-.step { display: flex; align-items: center; gap: 14px; min-height: 44px; font-size: 15px; font-weight: 600; counter-increment: step; }
+.step { display: flex; align-items: center; gap: 14px; min-height: 62px; font-size: 15px; font-weight: 600; counter-increment: step; }
 .step::before { content: counter(step); display: grid; place-items: center; width: 38px; height: 38px; flex: none; border-radius: 50%; background: var(--blue-wash); color: var(--blue-ink); }
-.step a { display: inline-flex; align-items: center; min-height: 44px; }
+.step a { display: inline-flex; align-items: center; min-height: 44px; margin-block: -12px; }
+.step-how { display: block; font-size: 13px; font-weight: 400; color: var(--quiet); }
 .chart { position: relative; flex: 1 1 auto; min-height: 190px; margin-top: 14px; }
 .chart rect { rx: 5px; }
 .chart svg { position: absolute; left: 34px; top: 0; width: calc(100% - 34px); height: 100%; }

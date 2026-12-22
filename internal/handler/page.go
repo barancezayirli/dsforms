@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"strings"
 
 	"github.com/barancezayirli/formward/internal/auth"
 	"github.com/barancezayirli/formward/internal/flash"
@@ -325,4 +326,33 @@ func (b *Base) show(w http.ResponseWriter, file string, status int, data any) {
 // Render sends a page with the menu around it.
 func (b *Base) Render(w http.ResponseWriter, file string, data any) {
 	b.send(w, file, "base", http.StatusOK, data)
+}
+
+// mistake is what stops something from being saved, and the field it is about.
+type mistake struct{ Field, Text string }
+
+// mistakes are all of them, in the order the fields stand on the page. A page
+// shows each at its field with the field part, and puts the focus on the first.
+type mistakes []mistake
+
+// At is the mistake to show at a field, or nothing.
+func (m mistakes) At(field string) string {
+	for _, one := range m {
+		if one.Field == field {
+			return one.Text
+		}
+	}
+	return ""
+}
+
+// First says whether the focus belongs on a field.
+func (m mistakes) First(field string) bool { return len(m) > 0 && m[0].Field == field }
+
+// said is every mistake in one line, for a page without a place at each field.
+func (m mistakes) said() string {
+	texts := make([]string, len(m))
+	for i, one := range m {
+		texts[i] = one.Text
+	}
+	return strings.Join(texts, " ")
 }

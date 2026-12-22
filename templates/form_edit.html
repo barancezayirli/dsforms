@@ -7,19 +7,19 @@
 {{end}}
 
 {{define "content"}}
-{{template "page-head" (dict "Title" .Title "Tag" (print "/f/" .Form.ID))}}
-
 {{with .NotSaved}}{{template "notice" (dict "Kind" "error" "Text" .)}}{{end}}
+
+{{template "page-head" (dict "Title" .Title "Tag" (print "/f/" .Kept.ID))}}
 
 <div class="row">
   <div class="col-main">
     <form class="stack" method="POST" action="/admin/forms/{{.Form.ID}}/edit">
       <div class="card">
         <span class="card-title">Form</span>
-        {{template "field" (dict "Name" "name" "Label" "Name" "Value" .Form.Name "Required" true "Error" (.At "name"))}}
+        {{template "field" (dict "Name" "name" "Label" "Name" "Value" .Form.Name "Required" true "Autofocus" (.First "name") "Error" (.At "name"))}}
         {{template "field" (dict "Name" "email_to" "Label" "Notify address" "Type" "email" "Value" .Form.EmailTo "Placeholder" "you@example.com" "Hint" "Leave empty to store submissions without emailing anyone.")}}
-        {{template "field" (dict "Name" "redirect" "Label" "Redirect after submit" "Value" .Form.Redirect "Placeholder" "https://yoursite.com/thanks" "Hint" "Defaults to the built-in success page. If this is a full URL, it is also the allowlist for _redirect: any page on that origin is accepted." "Error" (.At "redirect"))}}
-        {{template "field" (dict "Name" "webhook_url" "Label" "Webhook URL" "Value" .Form.WebhookURL "Placeholder" "https://hooks.slack.com/services/…" "Error" (.At "webhook_url"))}}
+        {{template "field" (dict "Name" "redirect" "Label" "Redirect after submit" "Value" .Form.Redirect "Autofocus" (.First "redirect") "Placeholder" "https://yoursite.com/thanks" "Hint" "Defaults to the built-in success page. If this is a full URL, it is also the allowlist for _redirect: any page on that origin is accepted." "Error" (.At "redirect"))}}
+        {{template "field" (dict "Name" "webhook_url" "Label" "Webhook URL" "Value" .Form.WebhookURL "Autofocus" (.First "webhook_url") "Placeholder" "https://hooks.slack.com/services/…" "Error" (.At "webhook_url"))}}
         {{template "field" (dict "Name" "webhook_format" "Label" "Webhook format" "Type" "select" "Options" .Formats)}}
       </div>
 
@@ -59,42 +59,24 @@
   <div class="col-side stack">
     <div class="card">
       <span class="card-title">Endpoint</span>
-      <div class="code-row">
-        {{template "code" (dict "ID" "endpoint-url" "Text" (print "POST " .BaseURL "/f/" .Form.ID))}}
-        <button class="btn btn-quiet" type="button" data-copy="#endpoint-url">
-          <svg class="i"><use href="#ph-copy"/></svg><span data-copy-label>Copy</span>
-        </button>
-      </div>
+      {{template "code" (dict "ID" "endpoint-url" "Text" .Address "Copy" "Copy")}}
 
       <p class="card-meta">Paste-ready HTML</p>
-      <pre class="code-block" id="form-snippet" tabindex="0">&lt;form method="POST" action="{{.BaseURL}}/f/{{.Form.ID}}"&gt;
-  &lt;input type="text"  name="name"    required&gt;
-  &lt;input type="email" name="email"   required&gt;
-  &lt;textarea name="message" required&gt;&lt;/textarea&gt;
-
-  &lt;!-- left empty by people, filled by bots --&gt;
-  &lt;input type="text" name="_honeypot" style="display:none" tabindex="-1"&gt;
-{{if .Form.Redirect}}  &lt;input type="hidden" name="_redirect" value="{{.Form.Redirect}}"&gt;
-{{end}}
-  &lt;button type="submit"&gt;Send&lt;/button&gt;
-&lt;/form&gt;</pre>
-      {{if not .Form.Redirect}}
+      {{template "code" (dict "ID" "form-snippet" "Copy" "Copy snippet" "BaseURL" .BaseURL "Path" (print "/f/" .Kept.ID) "Redirect" .Kept.Redirect)}}
+      {{if not .Kept.Redirect}}
       <span class="field-hint">Set a redirect above to use <code>_redirect</code> from your own site.</span>
       {{end}}
-      <div class="cluster">
-        <button class="btn btn-quiet" type="button" data-copy="#form-snippet">
-          <svg class="i"><use href="#ph-copy"/></svg><span data-copy-label>Copy snippet</span>
-        </button>
-      </div>
 
-      {{if .Form.WebhookURL}}
+      {{if .CanTest}}
       <hr class="hr">
-      <!-- Tries the address that is saved. A script reports the result here;
-           without one the answer is a page. -->
+      <!-- Tries the address that is saved, so the button goes while the field
+           shows another. A script reports the result here; without one the
+           answer is a page. -->
       <form class="cluster" method="POST" action="/admin/forms/{{.Form.ID}}/test-webhook" data-test-webhook>
         <button class="btn btn-secondary" type="submit">
           <svg class="i"><use href="#ph-webhooks-logo"/></svg>Test webhook
         </button>
+        <span class="muted">This tries the saved address.</span>
       </form>
       <p class="muted" role="status" data-test-result></p>
       {{end}}
@@ -111,7 +93,7 @@
           <svg class="i"><use href="#ph-file-csv"/></svg>Export CSV
         </a>
         <form method="POST" action="/admin/forms/{{.Form.ID}}/delete"
-              data-confirm="Delete this form and every submission it has received? This cannot be undone.">
+              data-confirm-title="{{.DeleteTitle}}" data-confirm="{{.DeleteQuestion}}">
           <button class="btn btn-danger" type="submit">
             <svg class="i"><use href="#ph-trash"/></svg>Delete form
           </button>
