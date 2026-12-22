@@ -356,9 +356,8 @@ func TestCSVSafe(t *testing.T) {
 			"a;-5": "a;'-5", "a;－5": "a;'－5", "a\n-élan": "a\n'-élan", "a\t-A1": "a\t'-A1",
 			"a;- 5": "a;'- 5", "a;-- 5": "a;'-- 5", "a\n- item": "a\n'- item", "a\n-- Ada": "a\n'-- Ada", "a\n－ item": "a\n'－ item",
 			"sorry;-(": "sorry;'-(", "a;-( 1+1)": "a;'-( 1+1)", "a; －(1+1)": "a; '－(1+1)", "a;-+1": "a;'-+1", "a;-,": "a;'-,",
-			// What the next column holds, or the text after the other
-			// separator, can still be in the same cell as these.
-			"a;-": "a;'-", "a\n-- ": "a\n'-- ", "a;-\tb": "a;'-\tb", "a\t-;b": "a\t'-;b", "a\n-;b": "a\n'-;b", "a\n-\tb": "a\n'-\tb",
+			"a;-": "a;'-", "a\n--\nAda": "a\n'--\nAda", "a\n-- \r\nAda": "a\n'-- \r\nAda", "a\n－－\nb": "a\n'－－\nb",
+			"a;-;b": "a;'-;b", "a; - - ;b": "a; '- - ;b", "a\t-\tb": "a\t'-\tb", "a;-\tb": "a;'-\tb", "a\t-;b": "a\t'-;b",
 			// A double quote hides nothing.
 			`a;"=1+1;b`: `a;"'=1+1;b`, `a;" =1+1`: `a;" '=1+1`, `a; ""+b`: `a; ""'+b`, "a\t\"@b": "a\t\"'@b", "a\n\"＝b": "a\n\"'＝b",
 			`a;"-5"`: `a;"'-5"`, `a;-";b`: `a;'-";b`,
@@ -374,7 +373,6 @@ func TestCSVSafe(t *testing.T) {
 			"020 7946-0958":                    "",
 			"(+44) 20 7946 0958":               "",
 			"Thanks ;-) see you":               "", "a;-)": "", "a;-), b": "", "a;-)))": "", "a;－) b": "", `a;"-)`: "",
-			"a\n--\nAda": "", "a\n-- \r\nAda": "", "a\n－－\nb": "", "a;-;b": "", "a; - - ;b": "", "a\t-\tb": "",
 			`She said "yes"; "no" - and left`: "", `a;"b"`: "", `a;"";b`: "",
 			"https://example.com/list;page=2?sort=-date;q=a+b&to=@ada": "",
 			"Élodie Müller; naïve café – déjà vu":                      "",
@@ -457,9 +455,8 @@ func spreadsheetCells(file, separator string) []string {
 	return cells
 }
 
-// harmlessDash is a cell of dashes and spaces alone, or one with a dash and a
-// closing bracket.
-var harmlessDash = regexp.MustCompile(`^[-－]([-－ ]*$|\))`)
+// harmlessDash is a dash with a closing bracket directly after it.
+var harmlessDash = regexp.MustCompile(`^[-－]\)`)
 
 func startsFormula(cell string) bool {
 	first, _ := utf8.DecodeRuneInString(cell)
