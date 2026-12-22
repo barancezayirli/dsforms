@@ -92,3 +92,5 @@
 - 2026-12-22 01:26 T12 tests at 3a961ad; build started; merges after T11
 - 2026-12-22 01:34 T9 escalated fix at c5649ec: B1 to B7 closed, 328 browser tests, tried by hand 26/26; two tests of ours are made quicker, then the gate. T12 built at 8931d68, in review
 - 2026-12-22 01:38 T12 review: 2 critical (the guide could lose data with --rm, and on the way back), 7 important; turned round; tests started
+- 2026-12-22 01:50 T9 done: gates passed at 449a70b
+- 2026-12-22 01:51 T11 claimed by phase-1/t11-quarantine; T10's follow-up tests start
