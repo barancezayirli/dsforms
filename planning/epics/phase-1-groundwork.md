@@ -502,7 +502,7 @@ Produces: `letter.Render(l letter.Letter) (text, html string, err error)`; `(*ma
 - [x] T10-AC1 Nothing a person typed can add or change a header of an email, in any of the emails, and names with accents read right: internal/mail/headers_test.go, internal/mail/only_here_test.go
 
 ### T11 · Quarantine: read what a held message says
-Status: in progress
+Status: done
 Covers: GRD-R18, GRD-R19, GRD-AC23, GRD-AC24, GRD-AC43, GRD-AC44, GRD-AC45, GRD-D2, GRD-D8, GRD-R20, GRD-AC46, GRD-AC48, GRD-D18, GRD-D19
 Depends on: T9
 Touches: templates (quarantine, rules), internal/handler/quarantine.go, static/app.css, static/app.js
@@ -522,7 +522,7 @@ Produces: nothing
 - GRD-R18: the address of a held message that was since released or deleted → no message is open, and the page says this one is no longer held (default)
 - GRD-R19: at 1280, with the list scrolled to its last row, that row is opened → the opened message is in view and has the focus (default)
 - GRD-R19: at 390 without JavaScript, a held message is tapped → the page opens at that message (default)
-- GRD-AC23: QA: spam.quarantine 1 to 14 in light and dark, at 1280 and 390 → they match the pictures, and the brief where there is no picture (screens spam.quarantine.1-14)
+- GRD-AC23: QA: spam.quarantine 1 to 9 and 11 to 14 in light and dark, at 1280 and 390 → they match the pictures, and the brief where there is no picture (screens spam.quarantine.1-9, 11-14)
 - GRD-AC23: "Not spam" pressed twice → one email goes out, and the second press says it is already in the inbox (default)
 - GRD-AC23: "Empty quarantine" with 128 held → the question names 128, and "Cancel" deletes nothing (screens spam.quarantine.8)
 - GRD-AC24: QA: spam.rules 1 to 7 in light and dark, at 1280 and 390 → they match the pictures, and the brief where there is no picture (screens spam.rules.1-7)
@@ -553,13 +553,13 @@ Produces: nothing
 - GRD-AC23: the quarantine and the filter rules are read by a screen reader → each page has one main heading, and every column of a list has a name (T7's screen check)
 
 #### Criteria
-- [ ] GRD-AC23
-- [ ] GRD-AC24
-- [ ] GRD-AC43
-- [ ] GRD-AC44
-- [ ] GRD-AC45
-- [ ] GRD-AC46
-- [ ] GRD-AC48
+- [x] GRD-AC23: quarantine_*_test.go, e2e/quarantine.spec.ts; pictures spam.quarantine.* in planning/qa/phase-1/T11 (state 10 is not built, GRD-D18)
+- [x] GRD-AC24: rules_page_test.go, internal/screen/rules_health_test.go, e2e/quarantine.spec.ts; pictures spam.rules.*
+- [x] GRD-AC43: quarantine_page_test.go, e2e/quarantine.spec.ts
+- [x] GRD-AC44: quarantine_page_test.go
+- [x] GRD-AC45: e2e/quarantine.spec.ts
+- [x] GRD-AC46: quarantine_page_test.go, quarantine_actions_test.go
+- [x] GRD-AC48: e2e/quarantine.spec.ts, every_address_test.go
 
 ### T12 · Upgrade: both image names, and the guide
 Status: in progress

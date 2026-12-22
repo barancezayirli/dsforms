@@ -129,3 +129,5 @@
 - 2026-12-22 05:32 T10 sender rule rewritten (e90e165), gates 6/6; last look at it and trial. T11: tests for the last points started
 - 2026-12-22 05:50 T10 done: gates passed at 437a76f
 - 2026-12-22 05:50 T10 tried by hand at e90e165: 44 checks, 16 emails, all right. F4 (small): a receiver's address with a dot at the end, quotes that aren't a pair
+- 2026-12-22 06:30 T11 done: gates passed at 0ddb327
+- 2026-12-22 06:30 T11 tried by hand at 23aa8de: 22 checks, all right, also with a mail server that never answers. For T15: TestAnActionOfTheQuarantineLeadsNowhereElse is heavy (4 s with -race), make it lighter
