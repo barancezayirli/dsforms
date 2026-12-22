@@ -79,3 +79,4 @@
 - 2026-12-22 00:23 T9 test check accepted at 81804c9, gates 6/6
 - 2026-12-22 00:26 T9 screen check: 6 spacing and size differences, no failure; waiting for the code review
 - 2026-12-22 00:27 T8 data and tests at 127b38a, all green, no app code needed; gates 6/6; review and evidence check started
+- 2026-12-22 00:28 T10 claimed by phase-1/t10-emails; tests started
