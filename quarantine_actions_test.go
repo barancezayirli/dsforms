@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/barancezayirli/formward/internal/screen"
 	"github.com/barancezayirli/formward/internal/store"
 )
 
@@ -327,11 +328,12 @@ func TestAButtonAboutTheSenderIsForThatSender(t *testing.T) { // GRD-D8, GRD-AC2
 		a := stranger.post("/f/f1", url.Values{"name": {"Someone"}, "email": {email}, "message": {"Please call me about the boxes"}})
 		return a.status >= 400 || hits() > before // no form takes it, or it is caught
 	}
-	ada := []string{"Ada@Example.com", "Ada Lind <ada@example.com>", `"ada"@example.com`} // the same person in each
+	ada := []string{"Ada@Example.com", "Ada Lind <ada@example.com>", `"ada"@example.com`, "ada@example.com.", "Ada Lind <ada@example.com.>"} // the same person in each
 	plain, offered := []string{"ada@example.com", "a@example.com", "b@example.com", "ab@example.com"}, 0
 	for _, email := range append(ada,
 		`"\"ada\""@example.com`, `"(a note)ada"@example.com`, `"a\\b"@example.com`, `"a b"@example.com`,
 		"a\u00a0b@example.com", "a\u2003b@example.com", "a\tb@example.com", "a\x01b@example.com", "a\x7fb@example.com",
+		"@example.com", "ada@example..com", "ada@example.com,", // F4-3
 	) {
 		blank := strings.ContainsFunc(strings.ReplaceAll(email, "Ada Lind", ""), func(r rune) bool { return r > 0x7e || r < 0x20 })
 		for _, button := range []string{"Block this sender", "Always allow this sender"} {
@@ -341,11 +343,17 @@ func TestAButtonAboutTheSenderIsForThatSender(t *testing.T) { // GRD-D8, GRD-AC2
 			if there && blank {
 				t.Errorf("GRD-D8 %q is there for %q, which has a blank or a control character in it", button, email)
 			}
+			if !there && slices.Contains(ada, email) {
+				t.Errorf("F4-3 %q is not there for %q", button, email)
+			}
 			if there {
 				offered++
 				must(t, said(t, v, press(t, v, page, openedAt, button)), 200)
 				if rules := rulesOf(t, s); len(rules) != 1 {
 					t.Errorf("GRD-D8 %q for %q makes the rules %q, want one", button, email, rules)
+				}
+				if rules, err := s.ListFilterRules(); err != nil || len(screen.CheckRules(rules)) > 0 {
+					t.Errorf("F4-3 %q for %q makes a rule that the page of the rules calls useless: %+v (%v)", button, email, rules, err)
 				}
 				if button == "Block this sender" {
 					if !catches(email) {

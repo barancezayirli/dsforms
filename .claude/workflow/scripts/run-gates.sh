@@ -44,7 +44,8 @@
 # Slow tests and flaky ones (a task's gates only, never --full): with `slow_limit=<seconds>` and `junit=<glob>` lines
 # (the JUnit XML, or `go test -json` lines, the gate's test runner writes), a gate that passed fails when a report it wrote has a test over the
 # limit that is not marked slow (`slow_mark=<ERE>` on the test's name; slow tests are left out of a task's run, so one
-# over the limit is unmarked). On a busy computer a test's time among the others says little, so each (the first 60)
+# over the limit is unmarked). On a busy computer a test's time among the others says little: a clock beside the gate
+# says how many times slower than idle the computer was, the limit is that many times longer, and each still over it (the first 60)
 # is run alone first, by its alone= line below, up to three times: within the limit once, it is noted and the gate passes. The time alone
 # is the command's "took <n>s" line, or else the whole command's. When a gate fails and `alone.<glob>=<command with {test}>` lines are set (the glob
 # matches the JUnit report that named the test, so each runner gets its own command; `alone=` is the fallback for a
@@ -411,8 +412,9 @@ classify_failures() {
 # gate wrote is one nobody marked, unless only the busy computer made it slow: its time alone decides. Prints a line for
 # each; fails when one is over the limit alone too, or its time alone isn't known.
 judge_slow() {
-  local names rep t secs k=0 log bad=0 code best
-  names=$(cd "$root" && "$WORKFLOW_SCRIPTS/wf" junit slow --with-report --limit "$slow_limit" \
+  local names rep t secs k=0 log bad=0 code best over
+  over=$(awk -v l="$slow_limit" -v s="${slower:-1}" 'BEGIN { print l * (s > 1 ? s : 1) }')
+  names=$(cd "$root" && "$WORKFLOW_SCRIPTS/wf" junit slow --with-report --limit "$over" \
     ${slow_mark:+--exempt "$slow_mark"} --newer-than "$1" "${junits[@]}" 2>&1); code=$?
   [ $code -ne 0 ] || return 0
   [ $code -eq 1 ] || { echo "$names"; return 1; }
@@ -450,9 +452,19 @@ for j in "${!gates[@]}"; do
   log=$(printf '%s/%02d.log' "$logs" "$i")
   start=$(date +%s)
   marker="$logs/.started"; : > "$marker"
+  slower='' clock=''
+  if [ "$level" = gate ] && [ -n "$slow_limit" ] && [ ${#junits[@]} -gt 0 ]; then
+    rm -f "$logs/.ended"
+    "$WORKFLOW_SCRIPTS/wf" slowdown "$logs/.ended" > "$logs/.slowdown" 2>/dev/null & clock=$!
+  fi
   (cd "$root" && bash -c "$cmd") > "$log" 2>&1
   status=$?
   secs=$(( $(date +%s) - start ))
+  if [ -n "$clock" ]; then
+    : > "$logs/.ended"; wait "$clock"; slower=$(cat "$logs/.slowdown")
+    # A gate shorter than the limit has no test over it, and says nothing about the computer.
+    awk -v s="$secs" -v l="$slow_limit" 'BEGIN { exit !(s + 0 >= l + 0) }' || slower=1
+  fi
   slow_out=''
   if [ $status -eq 0 ] && [ "$level" = gate ] && [ -n "$slow_limit" ] && [ ${#junits[@]} -gt 0 ]; then
     slow_out=$(judge_slow "$marker" "$i") || status=1

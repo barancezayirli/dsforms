@@ -43,11 +43,11 @@ func senderOf(from, user string) (head, told string, err error) {
 	switch {
 	case found:
 		told = quoted(address)
-		head = fromHead(name, told)
+		head = fromHead(paired(name), told)
 	case login != "":
-		head = fromHead(typed, login)
+		head = fromHead(paired(typed), login)
 	case user != "":
-		head, _ = headText(typed)
+		head, _ = headText(paired(typed))
 	case word.MatchString(typed):
 		head, told = typed, typed
 	default:
@@ -61,6 +61,20 @@ func senderOf(from, user string) (head, told string, err error) {
 		return "", "", fmt.Errorf("SMTP_FROM is empty")
 	}
 	return head, told, nil
+}
+
+// paired is a name without a quote at one of its ends whose partner is missing,
+// as when the quotes around a whole setting were the ends of two texts.
+func paired(name string) string {
+	for _, q := range []string{`"`, `'`} {
+		if strings.Count(name, q) != 1 {
+			continue
+		}
+		if rest := strings.TrimSuffix(strings.TrimPrefix(name, q), q); rest != name {
+			return paired(strings.TrimSpace(rest)) // the other quote may be at an end now
+		}
+	}
+	return name
 }
 
 // word is a single word of plain ASCII that a mail server takes as a sender.

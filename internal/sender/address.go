@@ -23,7 +23,17 @@ func ReadAddress(typed string) (name, address string, err error) {
 	case strings.IndexFunc(s, Breaks) >= 0:
 		return "", "", errors.New("it has a line break or a control character in it")
 	}
-	if a, parseErr := mail.ParseAddress(s); parseErr == nil {
+	a, parseErr := mail.ParseAddress(s)
+	if parseErr != nil {
+		s = WithoutDot(s)
+		a, parseErr = mail.ParseAddress(s)
+	}
+	// A comment behind an address that can't be read as it stands is no part of it.
+	if rest := comment.ReplaceAllString(s, ""); parseErr != nil && strings.Contains(rest, "@") {
+		s = rest
+		a, parseErr = mail.ParseAddress(s)
+	}
+	if parseErr == nil {
 		return a.Name, a.Address, nil
 	}
 	if strings.HasSuffix(s, ">") {
@@ -81,6 +91,32 @@ func Bare(s string) (address string, ok bool) {
 	a, err := mail.ParseAddress((&mail.Address{Address: s}).String())
 	return s, err == nil && a.Address == s
 }
+
+// WithoutDot is a typed address without the dot at the end of a whole domain
+// name, and the blanks beside it. The dot may stand before a last ">" or a
+// comment. It is how an address is kept, shown, told to a mail server and
+// compared. Anything else is as it was.
+func WithoutDot(typed string) string {
+	s := strings.TrimSpace(typed)
+	if s == "" || !strings.ContainsRune(".>)", rune(s[len(s)-1])) || !strings.Contains(s, "@") {
+		return typed // nothing else can end that way, and every value of a message is asked
+	}
+	at := dotAtTheEnd.FindStringSubmatchIndex(s)
+	if at == nil {
+		return typed
+	}
+	before := s[:at[0]]
+	if !strings.Contains(before, "@") || strings.HasSuffix(before, ".") {
+		return typed
+	}
+	return string(dotAtTheEnd.ExpandString([]byte(before), "$1$2", s, at))
+}
+
+// dotAtTheEnd is a dot with nothing behind it but what ends an address.
+var dotAtTheEnd = regexp.MustCompile(`[\s\pZ]*\.(?:[\s\pZ]*(>(?:[\s\pZ]*\([^()<>]*\))?)|([\s\pZ]*\([^()<>]*\))?)$`)
+
+// comment is one behind an address.
+var comment = regexp.MustCompile(`[\s\pZ]*\([^()<>]*\)$`)
 
 var inQuotes = regexp.MustCompile(`^"(?:[^"\\]|\\.)*"$`)
 

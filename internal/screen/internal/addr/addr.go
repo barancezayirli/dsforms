@@ -17,6 +17,8 @@ import (
 	"strconv"
 	"strings"
 	"unicode"
+
+	"github.com/barancezayirli/formward/internal/sender"
 )
 
 // SenderState describes how well a submission identifies who sent it.
@@ -132,11 +134,22 @@ func Canonical(v string) (string, bool) {
 // reduce reads a value once: as a mail program does, and as it stands when that
 // can't be read.
 func reduce(v string) (string, bool) {
-	v = strings.TrimSpace(v)
+	v = Dotless(strings.TrimSpace(v))
 	if addr, err := mail.ParseAddress(v); err == nil {
 		return shaped(ASCIILower(addr.Address))
 	}
 	return shaped(ASCIILower(v))
+}
+
+// Dotless is a value without the dot at the end of a whole domain name, so that
+// an address is compared alike with it and without. It stays where the domain
+// would be left without any, which 1.3.0 took for an address with it.
+func Dotless(v string) string {
+	d := sender.WithoutDot(v)
+	if strings.Contains(d[strings.LastIndex(d, "@")+1:], ".") {
+		return d
+	}
+	return v
 }
 
 // InDomain says whether a value holds an address of a domain, or of one below
@@ -146,6 +159,14 @@ func reduce(v string) (string, bool) {
 // says what may become a rule.
 func InDomain(v, domain string) bool {
 	v = strings.TrimSpace(v)
+	if d := Dotless(v); d != v && inDomain(d, domain) {
+		return true
+	}
+	return inDomain(v, domain)
+}
+
+// inDomain is InDomain for a value as it stands.
+func inDomain(v, domain string) bool {
 	if a, err := mail.ParseAddress(v); err == nil {
 		v = a.Address
 		at := strings.LastIndex(v, "@")
