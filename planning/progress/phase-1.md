@@ -47,3 +47,4 @@
 - 2026-12-21 22:12 T6 tests for a restore cut off after any step 19994f1, 6ef6213; fix round 2 started
 - 2026-12-21 22:13 T7 screens checked: 12 points, decided
 - 2026-12-21 22:18 F2 tests written; T7's tests for the findings started
+- 2026-12-21 22:26 T6 fix round 2 at eef6811, one slow test to change; second look started
