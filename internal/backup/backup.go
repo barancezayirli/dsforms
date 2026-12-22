@@ -10,6 +10,7 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/barancezayirli/formward/internal/sqlfile"
 	_ "modernc.org/sqlite"
 )
 
@@ -54,23 +55,19 @@ var credentialTables = []string{
 
 // Export creates a snapshot of the DB using VACUUM INTO, with the credential
 // tables emptied.
-// Returns the path to the temp file. Caller must delete it.
+// Returns the path to the temp file. Caller must Discard it.
 func Export(db *sql.DB) (string, error) {
-	tmpFile, err := os.CreateTemp("", "formward-backup-*.db")
+	// In a folder that is its owner's alone: until the credentials are out, and
+	// while every message is in it, nobody else may read it.
+	dir, err := os.MkdirTemp("", "formward-backup-*")
 	if err != nil {
-		return "", fmt.Errorf("export: create temp file: %w", err)
+		return "", fmt.Errorf("export: create temp folder: %w", err)
 	}
-	tmpPath := tmpFile.Name()
-	tmpFile.Close()
-
-	// Remove the file first — VACUUM INTO requires the destination to not exist.
-	if err := os.Remove(tmpPath); err != nil {
-		return "", fmt.Errorf("export: remove temp file before vacuum: %w", err)
-	}
+	tmpPath := filepath.Join(dir, "snapshot.db")
 
 	_, err = db.Exec("VACUUM INTO ?", tmpPath)
 	if err != nil {
-		os.Remove(tmpPath)
+		Discard(tmpPath)
 		return "", fmt.Errorf("export: vacuum into: %w", err)
 	}
 
@@ -79,10 +76,23 @@ func Export(db *sql.DB) (string, error) {
 	// touched: an operator taking a backup must not thereby revoke their own
 	// tokens.
 	if err := stripCredentials(tmpPath); err != nil {
-		os.Remove(tmpPath)
+		Discard(tmpPath)
 		return "", err
 	}
 	return tmpPath, nil
+}
+
+// Discard removes a snapshot Export made, with the folder it was made in.
+func Discard(path string) {
+	if err := os.RemoveAll(filepath.Dir(path)); err != nil {
+		log.Printf("export: could not remove the snapshot %s: %v", path, err)
+	}
+}
+
+// existing is the address of a database that must be there: opening one that is
+// gone is an error, and makes nothing.
+func existing(path, options string) string {
+	return sqlfile.Address(path, "mode=rw"+options)
 }
 
 // stripCredentials empties the credential tables in a snapshot and rewrites the
@@ -94,7 +104,7 @@ func Export(db *sql.DB) (string, error) {
 // shipping exactly what it was written to remove. Pinned by
 // TestDeleteAloneLeavesTheBytesInTheFile.
 func stripCredentials(path string) (err error) {
-	db, openErr := sql.Open("sqlite", path)
+	db, openErr := sql.Open("sqlite", existing(path, ""))
 	if openErr != nil {
 		return fmt.Errorf("stripping credentials: open %s: %w", path, openErr)
 	}
@@ -118,7 +128,7 @@ func stripCredentials(path string) (err error) {
 	// Switching the journal mode removes the failure instead of detecting it.
 	// There is then no sidecar to checkpoint, nothing can be left outside the
 	// file that is renamed, and no -wal is left beside a staged upload. It
-	// lasts only for the strip: store.New opens with journal_mode(WAL), so a
+	// lasts only for the strip: the store opens with journal_mode(WAL), so a
 	// restored database is back in WAL on the next open.
 	//
 	// The result row is what has to be checked, not the error: PRAGMA
@@ -219,9 +229,28 @@ func machineFault(err error) bool {
 	return false
 }
 
+// holdOpen opens the database and reads from it once, which is when SQLite
+// takes the shared lock it keeps until the connection closes. With no database
+// at path there is nothing to hold, and nil is returned: the swap fails on that
+// by itself and says so.
+func holdOpen(path string) (*sql.DB, error) {
+	if _, err := os.Stat(path); os.IsNotExist(err) {
+		return nil, nil
+	}
+	db, err := sql.Open("sqlite", existing(path, "&_pragma=busy_timeout(5000)"))
+	if err != nil {
+		return nil, err
+	}
+	var version int
+	if err := db.QueryRow("PRAGMA schema_version").Scan(&version); err != nil {
+		return nil, errors.Join(err, db.Close())
+	}
+	return db, nil
+}
+
 // Validate checks that a file is a valid Formward SQLite database.
 func Validate(path string) error {
-	db, err := sql.Open("sqlite", path)
+	db, err := sql.Open("sqlite", existing(path, ""))
 	if err != nil {
 		return fmt.Errorf("validate: open: %w", err)
 	}
@@ -494,6 +523,23 @@ func Import(s Store, uploadedPath, dbPath string) error {
 			walFrames.Int64-flushed.Int64, walFrames.Int64)
 	}
 
+	// Held until the swap is done. SQLite removes a log, by name, when the last
+	// connection to its file closes. A command that closed during the swap would
+	// remove the restored database's log; while this connection is open, none is
+	// the last one. It is not a claim on the file, so it keeps nobody out.
+	held, err := holdOpen(dbPath)
+	if err != nil {
+		return fmt.Errorf("%w: %w: cannot hold the current database while it is "+
+			"set aside: %w", ErrRejected, ErrNotAttempted, err)
+	}
+	if held != nil {
+		defer func() {
+			if err := held.Close(); err != nil {
+				log.Printf("import: warning: close the database that was set aside: %v", err)
+			}
+		}()
+	}
+
 	// Close before any filesystem operation so no write races the rename.
 	if err := s.DB().Close(); err != nil {
 		log.Printf("import: warning: close old db: %v", err)
@@ -543,22 +589,24 @@ func Import(s Store, uploadedPath, dbPath string) error {
 		return fmt.Errorf("%w: %w", ErrRolledBack, cause)
 	}
 
+	// Park the previous database rather than letting the next rename destroy it.
+	// Before its log goes: a command that opens the file from here on finds none,
+	// and one that opened it earlier has the log that is about to be removed.
+	if err := os.Rename(dbPath, dbPath+rollbackSuffix); err != nil {
+		return rollBack(fmt.Errorf("cannot set the current database aside: %w", err), nothingMoved)
+	}
+
 	// Stale WAL and SHM belong to the database being replaced. The WAL must go,
 	// or SQLite replays its frames over the new file; SHM is reconstructable.
 	walPath := dbPath + "-wal"
 	if _, statErr := os.Stat(walPath); statErr == nil {
 		if err := os.Remove(walPath); err != nil {
 			return rollBack(fmt.Errorf("cannot remove the old WAL file, which would be "+
-				"replayed over the restored database: %w", err), nothingMoved)
+				"replayed over the restored database: %w", err), originalParked)
 		}
 	}
 	if err := os.Remove(dbPath + "-shm"); err != nil && !os.IsNotExist(err) {
 		log.Printf("import: warning: could not remove SHM file: %v", err)
-	}
-
-	// Park the previous database rather than letting the next rename destroy it.
-	if err := os.Rename(dbPath, dbPath+rollbackSuffix); err != nil {
-		return rollBack(fmt.Errorf("cannot set the current database aside: %w", err), nothingMoved)
 	}
 
 	// The swap. Same filesystem by construction — the handler writes the upload

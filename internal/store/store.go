@@ -2,14 +2,18 @@ package store
 
 import (
 	"database/sql"
+	"errors"
 	"fmt"
+	"io/fs"
 	"log"
+	"os"
+	"strings"
 	"sync"
 	"time"
 
+	"github.com/barancezayirli/formward/internal/sqlfile"
 	"github.com/google/uuid"
 	"golang.org/x/crypto/bcrypt"
-	_ "modernc.org/sqlite"
 )
 
 // ErrNotFound is what every lookup here returns when the row does not exist.
@@ -34,55 +38,95 @@ type Store struct {
 	// through conn(); write only in Reopen.
 	mu sync.RWMutex
 	db *sql.DB
+	// options are those of the address the store was opened with, which a
+	// reopening after a restore keeps.
+	options string
 }
 
-// fileDSN is the connection string for a database file, used by New and
-// Reopen alike so the two cannot drift.
-//
-// busy_timeout and _txlock=immediate are what make concurrent writers queue
-// instead of failing. In WAL mode with a pool, two deferred transactions can
-// both read, and the second to write then gets SQLITE_BUSY at once — no wait,
-// no retry. An OAuth code presented twice at once turned that into a replay
-// that revoked nothing, and a form submission arriving mid-exchange into a 500.
-// Immediate transactions take the write lock at BEGIN, and the timeout makes
-// a waiting writer wait rather than fail.
-func fileDSN(path string) string {
-	return path + "?_pragma=foreign_keys(1)&_pragma=journal_mode(WAL)&_pragma=busy_timeout(5000)&_txlock=immediate"
-}
-
-// New opens a SQLite database and runs migrations.
+// New opens a data file, making it when it is not there, and runs migrations.
 func New(path string) (*Store, error) {
-	dsn := fileDSN(path)
-	if path == ":memory:" {
+	name, _, memory := sqlfile.Parse(path)
+	if memory {
+		return inMemory(path)
+	}
+	name, err := sqlfile.Clean(name)
+	if err != nil {
+		return nil, fmt.Errorf("open database: %w", err)
+	}
+	// Made here and nowhere else, and only if nothing has the name: the pool
+	// itself never makes a file.
+	f, err := os.OpenFile(name, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o644)
+	switch {
+	case err == nil:
+		if err := f.Close(); err != nil {
+			return nil, fmt.Errorf("create database: %w", err)
+		}
+	case !errors.Is(err, fs.ErrExist):
+		return nil, fmt.Errorf("create database: %w", err)
+	}
+	return Open(path)
+}
+
+// Open opens a data file that is there, which New would also do, and never makes
+// one. path is a file's name, whatever characters are in it, or a file: address,
+// whose options are kept.
+func Open(path string) (*Store, error) {
+	db, options, err := openFile(path, "")
+	if err != nil {
+		return nil, err
+	}
+	s, err := prepare(db)
+	if err != nil {
+		return nil, errors.Join(err, db.Close())
+	}
+	s.options = options
+	return s, nil
+}
+
+// inMemory is a database with no file, which the tests use.
+func inMemory(path string) (*Store, error) {
+	dsn := path + "&_pragma=foreign_keys(1)"
+	switch {
+	case path == ":memory:":
 		// Use file URI for in-memory so pragmas apply correctly.
 		dsn = "file::memory:?_pragma=foreign_keys(1)"
+	case !strings.Contains(path, "?"):
+		dsn = path + "?_pragma=foreign_keys(1)"
 	}
 	db, err := sql.Open("sqlite", dsn)
 	if err != nil {
 		return nil, fmt.Errorf("open database: %w", err)
 	}
-
-	if path == ":memory:" {
-		// database/sql pools connections, and every new connection to an
-		// in-memory database gets its own private, empty one. A second
-		// connection would therefore see no tables at all — "no such table:
-		// submissions" from a perfectly valid query. Capping the pool at one
-		// keeps every caller on the same database.
-		//
-		// This only affects tests; the file-backed path keeps WAL concurrency.
-		db.SetMaxOpenConns(1)
+	// database/sql pools connections, and every new connection to an
+	// in-memory database gets its own private, empty one. A second
+	// connection would therefore see no tables at all — "no such table:
+	// submissions" from a perfectly valid query. Capping the pool at one
+	// keeps every caller on the same database.
+	db.SetMaxOpenConns(1)
+	s, err := prepare(db)
+	if err != nil {
+		return nil, errors.Join(err, db.Close())
 	}
+	return s, nil
+}
 
+// migrate brings the schema of an open database up to date.
+func migrate(db *sql.DB) error {
 	if err := runMigrations(db); err != nil {
-		return nil, err
+		return err
 	}
 	if err := runAlterMigrations(db); err != nil {
-		return nil, err
+		return err
 	}
-	if err := runSearchMigrations(db); err != nil {
-		return nil, err
-	}
+	return runSearchMigrations(db)
+}
 
+// prepare migrates a database that was just opened, and gives one without a
+// person its first admin.
+func prepare(db *sql.DB) (*Store, error) {
+	if err := migrate(db); err != nil {
+		return nil, err
+	}
 	var count int
 	if err := db.QueryRow("SELECT COUNT(*) FROM users").Scan(&count); err != nil {
 		return nil, fmt.Errorf("count users: %w", err)
@@ -109,13 +153,6 @@ func New(path string) (*Store, error) {
 	}
 
 	return &Store{db: db}, nil
-}
-
-// Open opens a data file that is there, which New would also do, and never makes
-// one. path is a file's name, whatever characters are in it, or a file: address,
-// whose options are kept.
-func Open(path string) (*Store, error) {
-	panic("todo")
 }
 
 // Close closes the underlying database connection.
@@ -151,26 +188,16 @@ func (s *Store) conn() *sql.DB {
 // old connection. If the old connection was already closed (e.g. by Import),
 // that close error is intentionally ignored.
 func (s *Store) Reopen(path string) error {
-	newDB, err := sql.Open("sqlite", fileDSN(path))
+	// Never makes the file: an empty one here would be reported as a restore or
+	// a rollback that worked.
+	newDB, _, err := openFile(path, s.options)
 	if err != nil {
-		return fmt.Errorf("reopen: open new db: %w", err)
-	}
-	if err := newDB.Ping(); err != nil {
-		newDB.Close()
-		return fmt.Errorf("reopen: ping: %w", err)
-	}
-	if err := runMigrations(newDB); err != nil {
-		newDB.Close()
-		return fmt.Errorf("reopen: %w", err)
-	}
-	if err := runAlterMigrations(newDB); err != nil {
-		newDB.Close()
 		return fmt.Errorf("reopen: %w", err)
 	}
 	// A restored backup arrives carrying whatever search index that file had —
 	// possibly none, if it predates this feature — so the index is resynced on
 	// reopen as well as on a normal open.
-	if err := runSearchMigrations(newDB); err != nil {
+	if err := migrate(newDB); err != nil {
 		newDB.Close()
 		return fmt.Errorf("reopen: %w", err)
 	}

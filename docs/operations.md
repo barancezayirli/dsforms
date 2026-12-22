@@ -29,6 +29,20 @@ The seeded `admin` / `admin` account is written directly rather than through the
 normal path, which is why it is shorter than the minimum and why the first run
 warns you to change it.
 
+## Where your data is
+
+Inside the container the data file is in `/data`. With our `docker-compose.yml`
+that is the `data` folder beside the compose file on your computer. With the
+`docker run` command of the README it is a Docker volume;
+`docker volume inspect` shows where that is.
+
+To choose another data file, set `DB_PATH` in `.env`, with the path as the
+container sees it, for example `DB_PATH=/data/formward.db`, then run
+`docker compose up -d`.
+
+Do not move, copy or rename the data files while a restore is running. If
+Formward refuses to start during one, wait and try again.
+
 ## Backups
 
 From the admin UI: **Backups** downloads a full snapshot, or restores from one.

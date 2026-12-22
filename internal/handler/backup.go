@@ -57,7 +57,7 @@ func (h *BackupHandler) Export(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "internal error", http.StatusInternalServerError)
 		return
 	}
-	defer os.Remove(tmpPath)
+	defer backup.Discard(tmpPath)
 
 	f, err := os.Open(tmpPath)
 	if err != nil {

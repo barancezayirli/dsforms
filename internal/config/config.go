@@ -14,7 +14,8 @@ import (
 type Config struct {
 	ListenAddr string
 	BaseURL    string
-	DBPath     string
+	DBPath     string   // the data file's name
+	Data       DataFile // how to open it
 	SecretKey  string
 
 	SMTPHost string
@@ -101,15 +102,16 @@ func Load() Config {
 	return Config{
 		ListenAddr:           envOr("LISTEN_ADDR", ":8080"),
 		BaseURL:              baseURL,
-		DBPath:               file.Path,
+		DBPath:               file.Name(),
+		Data:                 file,
 		SecretKey:            requireEnv("SECRET_KEY"),
 		SMTPHost:             os.Getenv("SMTP_HOST"),
 		SMTPPort:             envOrInt("SMTP_PORT", 587),
 		SMTPUser:             os.Getenv("SMTP_USER"),
 		SMTPPass:             os.Getenv("SMTP_PASS"),
 		SMTPFrom:             os.Getenv("SMTP_FROM"),
-		RateBurst:            envOrInt("RATE_BURST", 5),
-		RatePerMinute:        envOrInt("RATE_PER_MINUTE", 6),
+		RateBurst:            envAtLeastOne("RATE_BURST", 5),
+		RatePerMinute:        envAtLeastOne("RATE_PER_MINUTE", 6),
 		BroadcastThrottleMs:  envOrInt("BROADCAST_THROTTLE_MS", 200),
 		BroadcastMaxAttempts: envOrInt("BROADCAST_MAX_ATTEMPTS", 3),
 		BackupLocalDir:       os.Getenv("BACKUP_LOCAL_DIR"),
@@ -248,6 +250,15 @@ func envOrInt(key string, fallback int) int {
 	n, err := strconv.Atoi(v)
 	if err != nil {
 		panic(fmt.Sprintf("environment variable %s must be an integer, got %q", key, v))
+	}
+	return n
+}
+
+// envAtLeastOne is envOrInt for a number that means nothing below 1.
+func envAtLeastOne(key string, fallback int) int {
+	n := envOrInt(key, fallback)
+	if n < 1 {
+		panic(fmt.Sprintf("environment variable %s must be 1 or more, got %d", key, n))
 	}
 	return n
 }

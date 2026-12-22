@@ -178,7 +178,7 @@ main.go        config, store, handler construction, routes — no logic
   │            handler declares
   └── handler  HTTP: request → store/domain calls → template
         ├── auth                        wraps store (sessions)
-        ├── backup                      imports nothing from internal/
+        ├── backup                      imports sqlfile alone
         ├── store                       every SQL statement in the project
         ├── screen                      the hold/accept decision, sealed
         ├── mcpserver                   the MCP surface; owns the token scopes
@@ -200,10 +200,11 @@ Verified with `go list -f '{{join .Imports "\n"}}'`, not from memory:
 
 - `handler` → auth, backup, flash, mcpserver, oauth, ratelimit, redact, safe, screen, store, urlsafe
 - `cli` → backup, config, mcpserver, store
-- `store` → screen · `config` → backup, screen · `broadcaster` → safe, store
+- `store` → screen, sqlfile · `config` → backup, screen, sqlfile · `broadcaster` → safe, store
 - `mcpserver` → redact, screen, store
 - `auth`, `mail`, `webhook` → store · `ratelimit` → safe
-- `backup`, `flash`, `oauth`, `redact`, `safe` and `urlsafe` import nothing from `internal/`
+- `backup` → sqlfile
+- `flash`, `oauth`, `redact`, `safe`, `sqlfile` and `urlsafe` import nothing from `internal/`
 
 `backup` used to import `store`, for one parameter: `Import(s *store.Store, …)`,
 which called two methods on it. Naming those two in an interface `backup`
@@ -259,6 +260,16 @@ diagram claimed `mail` for two rounds because nobody did, and it claimed
   `/data/formward.db`, or the file an earlier install has under the old name, and it
   refuses where opening a file could show an empty install beside data. Every
   command and the server take the path from it.
+- **A data file that was found is never made again.** `ResolveDBPath` returns a
+  `DataFile`. Unless it is `New`, it is opened with `store.Open`, which makes no
+  file; `store.New` makes one. A restore can take the file away between the look
+  and the open, and an empty file in its place is what the restore then takes for
+  the owner's data. Every connection of a pool is checked to be on the file that
+  was opened, after its first read, because SQLite opens the log by name only
+  then. A restore holds its own connection to the old file across the swap, so
+  that no other connection is the last to close and remove the new log.
+- **A database's address is made by `internal/sqlfile`**, never by adding `?` to a
+  name: a name can hold `?`, `#` and `%`.
 - **`cli` runs the commands** and only `main.go` imports it. It never calls
   `os.Exit` and never loads the server's settings.
 - **`main.go` holds no business logic**, and there is no global state outside it.
@@ -642,6 +653,7 @@ main.go                  wiring only
 internal/
   config/                env → Config, and where the data file is
   cli/                   the user, token and backup commands
+  sqlfile/               a database's file name and the address SQLite opens
   store/                 all SQLite
   auth/ flash/           sessions, one-time messages
   screen/                the hold/accept decision; implementation sealed

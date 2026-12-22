@@ -1,7 +1,9 @@
 package cli
 
 import (
+	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"time"
@@ -33,6 +35,7 @@ func (c command) backup(args []string) int {
 	if err != nil {
 		return c.fail("Error creating backup: %v", err)
 	}
+	defer backup.Discard(exportPath)
 
 	// Move to backup dir with timestamp filename
 	timestamp := time.Now().Format("2006-01-02-150405")
@@ -40,22 +43,47 @@ func (c command) backup(args []string) int {
 
 	// Ensure backup dir exists
 	if err := os.MkdirAll(backupDir, 0755); err != nil {
-		os.Remove(exportPath)
 		return c.fail("Error creating backup directory: %v", err)
 	}
 
 	if err := rename(exportPath, destPath); err != nil {
-		// If rename fails (cross-device), try copy
-		data, readErr := os.ReadFile(exportPath)
-		if readErr != nil {
-			return c.fail("Error reading backup: %v", readErr)
+		// If rename fails (cross-device), copy
+		if err := copyWhole(exportPath, destPath); err != nil {
+			return c.fail("Error writing backup to %s: %v", destPath, err)
 		}
-		if writeErr := os.WriteFile(destPath, data, 0644); writeErr != nil {
-			return c.fail("Error writing backup to %s: %v\nTemp file preserved at: %s", destPath, writeErr, exportPath)
-		}
-		os.Remove(exportPath) // Only delete after successful write
 	}
 
 	fmt.Fprintf(c.out, "Backup created: %s\n", destPath)
 	return 0
+}
+
+// copyWhole copies from to to, which gets its name only once all of it is on the
+// disk: a script takes any file with a backup's name for a whole one.
+func copyWhole(from, to string) (err error) {
+	in, err := os.Open(from)
+	if err != nil {
+		return err
+	}
+	defer in.Close()
+	// Not a backup's start of a name. The rights are those 1.3.0 gave the copy.
+	unfinished := filepath.Join(filepath.Dir(to), fmt.Sprintf(".unfinished-%d-%s", os.Getpid(), filepath.Base(to)))
+	out, err := os.OpenFile(unfinished, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o644)
+	if err != nil {
+		return err
+	}
+	defer func() {
+		if err != nil {
+			if removeErr := os.Remove(unfinished); removeErr != nil {
+				err = errors.Join(err, removeErr)
+			}
+		}
+	}()
+	_, err = io.Copy(out, in)
+	if err == nil {
+		err = out.Sync()
+	}
+	if err := errors.Join(err, out.Close()); err != nil {
+		return err
+	}
+	return rename(unfinished, to)
 }

@@ -45,6 +45,7 @@ var List = []Kept{
 	{Place: "Dockerfile", Text: "/app/dsforms", Reason: "the link from the program's earlier name, which existing installs run (GRD-R6)"},
 	{Place: "docs/configuration.md", Text: "`/data/dsforms.db`", Reason: "an existing install's data file keeps its name (GRD-D4)"},
 	{Place: "docs/operations.md", Text: "has `dsforms.db`", Reason: "an existing install's data file keeps its name (GRD-D4)"},
+	{Place: ".env.example", Text: "is /data/dsforms.db", Reason: "an existing install's data file keeps its name (GRD-D4)"},
 	{Place: "docker-compose.yml", Text: "\n  dsforms:", Reason: "commands in a schedule name the service (GRD-D12)"},
 	{Place: "docker-compose.dev.yml", Text: "\n  dsforms:", Reason: "the service of docker-compose.yml (GRD-D12)"},
 	{Place: "docs/deployment.md", Text: "\n  dsforms:", Reason: "the service keeps its name (GRD-D12)"},

@@ -552,19 +552,35 @@ func rateLimitMiddleware(l *ratelimit.Limiter) func(http.Handler) http.Handler {
 	}
 }
 
+// loadConfig is config.Load for a person: a setting that stops the start is
+// said as it is, without the program's insides.
+func loadConfig() config.Config {
+	defer func() {
+		if r := recover(); r != nil {
+			fmt.Fprintln(os.Stderr, r)
+			os.Exit(1)
+		}
+	}()
+	return config.Load()
+}
+
 func main() {
 	// Any word after the program's name is a command, and never starts the server.
 	if len(os.Args) > 1 {
 		os.Exit(cli.Run(os.Args[1:], os.Stdout, os.Stderr))
 	}
 
-	cfg := config.Load()
+	cfg := loadConfig()
 
-	s, err := store.New(cfg.DBPath)
+	s, err := cli.OpenData(cfg.Data)
 	if err != nil {
 		log.Fatalf("failed to open database: %v", err)
 	}
 	defer s.Close()
+
+	for _, parked := range cfg.Data.ParkedCopies() {
+		log.Printf("warning: %s is beside the data file. It may hold earlier data; check it before deleting it.", parked)
+	}
 
 	// Clean expired sessions periodically
 	go func() {

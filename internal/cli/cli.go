@@ -52,6 +52,16 @@ func (c command) fail(format string, args ...any) int {
 	return 1
 }
 
+// OpenData opens the data file that was resolved, for the server and every
+// command. Only a new one may be made.
+func OpenData(file config.DataFile) (*store.Store, error) {
+	open := store.Open
+	if file.New {
+		open = store.New
+	}
+	return open(file.Path)
+}
+
 // resolve is a variable only for the tests, which take the file away between
 // looking for it and opening it, as a restore does.
 var resolve = config.ResolveDBPath
@@ -64,7 +74,7 @@ func (c command) open() (s *store.Store, ok bool) {
 		c.fail("Error: %v", err)
 		return nil, false
 	}
-	s, err = store.New(file.Path)
+	s, err = OpenData(file)
 	if err != nil {
 		c.fail("Error opening database: %v", err)
 		return nil, false
