@@ -284,7 +284,7 @@ func TestWhatIsStoredInTheLastSecondIsCounted(t *testing.T) { // F7, S3
 		p.asked(t, greeted, 1, "mail server")
 		kind, body := asAlways(text("message", "in the last second"))
 		visitor := begins(t, site, "/f/both", kind, body)
-		letGo := aWriter(t, p.data(newData))
+		letGo := p.holdsTheTurn(t)
 		visitor.sendsTheRest(t)
 		p.stops(t, site, syscall.SIGTERM)
 		select {

@@ -1,6 +1,4 @@
 # T15 · tests stage, first part
-No stub. Red until the build: `cover_test.go`; signed_in_failure_test.go and auth_test.go (503, the session is kept); empty_address_test.go
-(GRD-D27; screened in domain_test.go, new_rule_test.go); `TestATokenThatCantBeCheckedKeepsWhatWasTicked` (500); `mark_spam` in refused_test.go.
 | Package | Before | After | New files |
 |---|---|---|---|
 | internal/handler | 74.4 | 96.2 | the driver inside_test.go, and refused, parts, turned_away, quarantine_answers, broadcast_page, rules_page, try_chat, small_answers, gone, oauth_failure |
@@ -29,10 +27,8 @@ Can't happen, may stay: chart.go 84 and 87, overview.go 341, tokens.go 617, subm
 | internal/ratelimit | 87.5 | 88.6 | in ratelimit_test.go; its two loops wait for F7, which replaces them |
 | internal/handler (digest.go) | 96.9 | 97.0 | in digest_test.go; `Start` waits for F7 |
 
-- Green since cc0f2eb: `TestTheSweepIsOfThisFolderWhateverItsName`, `TestADatabaseInTroubleDoesNotBlameTheUpload`. Red until the build: `TestAnEmptyDatabaseThatCantBeMadeDoesNotBlameTheUpload` (store.go, `Usable`).
 - Broken, and found: backup.go 74, 81, 138, 231, 235, 297, 391; restore.go 38; sqlfile.go 95, 164, 178, 188, 194, 198, 200; beside.go 25, 106; ratelimit.go 74, 134, 228; digest.go 60, 69, 108, 116.
-- `TestABackupOfEveryKindIsRestored`: 14 kinds, 28 restores and the same checks before and after. Each kind has a process of its own (`internal/ownprocess`): SQLite's memory
-  has one lock in a process. With -race at a load of 75 to 116, the slowest kind: 15.2 to 18.4 s before, 3.9 to 5.8 s now. So also the killed restore and four of the root.
+- `TestABackupOfEveryKindIsRestored`: each kind has a process of its own (`internal/ownprocess`), since SQLite's memory has one lock in a process.
 
 ## Last part, after F7
 | Package | Before | After | New files |
@@ -42,6 +38,11 @@ Can't happen, may stay: chart.go 84 and 87, overview.go 341, tokens.go 617, subm
 | internal/broadcaster | 58.7 | 95.0 | worker_test.go, unwritten_test.go |
 | internal/underway, internal/ratelimit | 74.7, 95.1 | 98.9, 100 | in their test files, on a virtual clock; the digest's `Start` in digest_test.go |
 
-- **Red until the build**, F7's last look: three tests of unwritten_test.go, `TestAnEmailWhoseAnswerCanNotBeWrittenIsCountedAtAStop`.
+- F7's last look: unwritten_test.go and `TestAnEmailWhoseAnswerCanNotBeWrittenIsCountedAtAStop`, green since 2f9d06a.
 - Broken, each seen red: 15 lines of broadcaster.go, 15 of the loops, 34 of the store, 7 of main.go.
 - A start is tried with the disk full at 72 places. No test of the root but `TestSlow_` takes 10 s; no test file has 750 lines.
+- AC1 on GitHub: e2e/workflow.spec.ts, 14 changes of the workflow each seen red.
+- -wal and -shm beside the data file, seen once: SQLite leaves both when two connections close in the same instant, here the program's and the
+  test's own writer. Two processes that close together: 39 of 200, all the data there each time. The test: 3 of 480 when its writer is aimed at that
+  instant, 0 of 480 with none. The program had written and closed. `holdsTheTurn` keeps the turn without a connection.
+- **Red until the build**, the strict review: V1, V2 in unwritten_test.go; V5 in backup/leftovers_test.go and cli/backup_test.go. V3, V4 are done.

@@ -483,7 +483,7 @@ func TestAStopRecordsWhenATokenWasLastUsed(t *testing.T) { // F7, decided 1
 		t.Fatalf("a new token was used %s times, so this tests nothing", got[0])
 	}
 	site := p.start(t)
-	letGo := aWriter(t, p.data(newData))
+	letGo := p.holdsTheTurn(t)
 	if status, _, err := support.Ask(http.DefaultClient.Do, site, token, "list_forms", nil); status != http.StatusOK || err != nil {
 		t.Fatalf("an agent is answered %d, %v", status, err)
 	}

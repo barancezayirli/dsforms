@@ -157,7 +157,7 @@ func TestSweepStagedUploadsRemovesOnlyAbandonedUploads(t *testing.T) {
 	dir := t.TempDir()
 
 	// Of the version before the new name and of this one (GRD-AC10).
-	stale := []string{"dsforms-import-123.db", "dsforms-import-abc.db", "formward-import-123.db", "formward-import-abc.db"}
+	stale := []string{"dsforms-import-123.db", "dsforms-import-4294967295.db", "formward-import-123.db", "formward-import-4294967295.db"}
 	keep := append(databaseFiles(),
 		"my-backup.db",                         // an operator's own file
 		"dsforms-backup-2026-12-21-030000.db",  // a backup made by command into the same folder
@@ -165,6 +165,15 @@ func TestSweepStagedUploadsRemovesOnlyAbandonedUploads(t *testing.T) {
 		"dsforms-import-notes.txt",             // right prefix, wrong kind
 		"formward-import-notes.txt",
 	)
+	// The program puts digits there and nothing else: any other name is a person's (T15-V5).
+	for _, version := range []string{"dsforms", "formward"} {
+		for _, name := range []string{"march", "abc", "2026-12-21", "12a", "a12", "1.2", "1 (1)", "", "-1", "\u0661"} {
+			for _, ending := range []string{".db", ".db-wal", ".db-shm", ".db-journal"} {
+				keep = append(keep, version+"-import-"+name+ending)
+			}
+		}
+		keep = append(keep, "my-"+version+"-import-1.db", version+"-import-1.db.gz", version+"-import-1xdb")
+	}
 	for _, n := range append(append([]string{}, stale...), keep...) {
 		if err := os.WriteFile(filepath.Join(dir, n), []byte("x"), 0o644); err != nil {
 			t.Fatalf("seeding %s: %v", n, err)

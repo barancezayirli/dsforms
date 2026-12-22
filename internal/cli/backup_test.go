@@ -295,6 +295,10 @@ func TestABackupRemovesOldUnfinishedOnes(t *testing.T) {
 		{"unfinished-1-" + backup + "2025-01-02-030000.db", old, false},
 		{"my.unfinished-1-" + backup + "2025-01-02-030000.db", old, false},
 		{".unfinished-1-" + backup + "2025-01-02-030000.db.gz", old, false},
+		{".unfinished-1-" + backup + "mine.db", old, false}, // a command puts a time there and nothing else (T15-V5)
+		{".unfinished-1-" + backup + "2025-01-02.db", old, false},
+		{".unfinished-1-" + backup + "2025-01-02-030000-mine.db", old, false},
+		{".unfinished-1-" + backup + ".db", old, false},
 		{".unfinished-letter.txt", old, false},
 		{".unfinished-mine-" + backup + "2025-01-02-030000.db", old, false},
 		{"notes.txt", old, false},
