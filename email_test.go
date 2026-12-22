@@ -315,27 +315,33 @@ func TestAFormKeepsItsAddressWithoutTheDotAtTheEnd(t *testing.T) {
 	}
 }
 
-// T10-N2: the program ends when it is asked to, also while a mail server keeps an
-// email without an answer. Docker waits ten seconds before it ends it by force.
-func TestClosingTheAppDoesNotWaitForAMailServer(t *testing.T) {
+// T10-N2, F7: the program ends when it is asked to, also while a mail server keeps an
+// email without an answer and a visitor stops in the middle of a message. Docker
+// waits ten seconds before it ends it by force, and the program takes eight
+// (TestHowLongThingsMayTake). What fails here is eight for each of the two, which is
+// far enough from eight for a busy computer.
+func TestSlow_ClosingTheAppDoesNotWaitForAMailServer(t *testing.T) {
 	t.Parallel()
 	p := newProgram(t, forAnyFolder(t))
 	box := postbox.Start(t, &postbox.Box{Answer: func(postbox.Mail) string { return "hold" }})
-	p.last = []string{"SMTP_HOST=" + box.Host, fmt.Sprintf("SMTP_PORT=%d", box.Port), "SMTP_FROM=hello@boxworks.example"}
+	p.last = mailingBy(box)
 	s := openData(t, p.data(newData), "ada")
 	aWaitlist(t, s, "wl", "Places", 2)
 	_, err := s.BroadcastToWaitlist(store.Broadcast{ID: "b1", WaitlistID: "wl", Subject: "Hi", Body: "Hi"}, nil)
 	if err := errors.Join(err, s.Close()); err != nil {
 		t.Fatal(err)
 	}
-	p.start(t)
+	kind, body := asAlways(text("message", "never whole"))
+	begins(t, p.start(t), "/f/ada", kind, body)
 	if err := support.Until("the mail server to have an email it doesn't answer", func() (bool, string, error) {
 		return len(box.Held()) > 0, fmt.Sprintf("%d emails", len(box.Held())), nil
 	}); err != nil {
 		t.Fatalf("%v\n%s", err, p.logged())
 	}
-	if err := p.close(10 * time.Second); err != nil {
+	if err := p.close(15 * time.Second); err != nil {
 		t.Errorf("T10-N2 %v", err)
+	} else if code, _ := p.ended(0); code != 0 {
+		t.Errorf("F7 it ended with %d, want 0", code)
 	}
 }
 

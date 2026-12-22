@@ -31,6 +31,7 @@ import (
 	"github.com/barancezayirli/formward/internal/safe"
 	"github.com/barancezayirli/formward/internal/screen"
 	"github.com/barancezayirli/formward/internal/store"
+	"github.com/barancezayirli/formward/internal/underway"
 	"github.com/barancezayirli/formward/internal/webhook"
 	"github.com/go-chi/chi/v5"
 	mcpauth "github.com/modelcontextprotocol/go-sdk/auth"
@@ -738,6 +739,7 @@ type serverDeps struct {
 	sendMailer *mail.Mailer     // nil when SMTP is unconfigured
 	webhook    handler.WebhookSender
 	worker     handler.BroadcastNotifier
+	work       *underway.Work // nil in a test that stops nothing
 }
 
 // routes builds the handlers and the full route table.
