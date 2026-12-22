@@ -159,7 +159,7 @@ Produces: the files named in design §3a
 - [x] T4-AC2 No file in the store or the handlers, tests aside, is longer than 750 lines. (`layout_test.go`)
 
 ### T5 · Look: shared parts, the menu, and signing in
-Status: in progress
+Status: done
 Covers: GRD-R10, GRD-R15, GRD-AC16, GRD-AC17, GRD-AC25, GRD-AC29, GRD-AC30, GRD-AC39, GRD-D5, T5-AC1, T5-AC2
 Depends on: T3
 Touches: static/app.css, static/app.js, templates/parts.html (new), templates/base.html, the bare pages, internal/handler/page.go, internal/handler/auth.go, internal/handler/templatefuncs.go, internal/auth, internal/flash, main.go (page list), AGENTS.md
@@ -212,14 +212,14 @@ Produces: `templates/parts.html` with `page-head`, `notice`, `empty`, `field`, `
 - GRD-R13: with JavaScript off, on a phone, the menu is opened → every place in it can be reached (default)
 
 #### Criteria
-- [ ] GRD-AC16
-- [ ] GRD-AC17
-- [ ] GRD-AC25
-- [ ] GRD-AC29
-- [ ] GRD-AC30
-- [ ] GRD-AC39
-- [ ] T5-AC1 A page that uses a fixed inline style, a colour of its own, or a class that is not in the stylesheet fails a test.
-- [ ] T5-AC2 The parts are the ones in design §3a, a task that adds one names it, and each is written once.
+- [x] GRD-AC16: visit_test.go, e2e/look.spec.ts
+- [x] GRD-AC17: internal/handler/auth_test.go; tried on the built program
+- [x] GRD-AC25: visit_test.go, internal/handler/page_test.go
+- [x] GRD-AC29: visit_test.go, internal/handler/name_test.go
+- [x] GRD-AC30: e2e/look.spec.ts (242 passed)
+- [x] GRD-AC39: visit_test.go
+- [x] T5-AC1: look_test.go, 6 gates at 17db995 A page that uses a fixed inline style, a colour of its own, or a class that is not in the stylesheet fails a test.
+- [x] T5-AC2: look_test.go, question_test.go, e2e/question.spec.ts The parts are the ones in design §3a, a task that adds one names it, and each is written once.
 
 ### T6 · Upgrade: the data is found, and the old commands work
 Status: in progress
@@ -279,7 +279,7 @@ Produces: `config.ResolveDBPath() (config.DataFile, error)`, `store.Open(path)` 
 - [ ] GRD-AC12
 
 ### T7 · Look: Overview, the forms, and a form's settings
-Status: todo
+Status: in progress
 Covers: GRD-R16, GRD-AC18, GRD-AC19, GRD-AC26, GRD-AC40, GRD-D22
 Depends on: T5
 Touches: templates (home, dashboard, form_new, form_edit), internal/handler/overview.go, chart.go and forms.go, internal/store/aggregates.go, static/app.css, static/app.js (T6 does not touch these)
