@@ -46,9 +46,9 @@ func TestMain(m *testing.M) {
 	}())
 }
 
-// newInstall is the data of an install that was started for the first time, in a
+// firstInstall is the data of an install that was started for the first time, in a
 // file of the test's own.
-func newInstall(t *testing.T) (s *store.Store, path string) {
+func firstInstall(t *testing.T) (s *store.Store, path string) {
 	t.Helper()
 	path = filepath.Join(t.TempDir(), "routes.db") // a page names it
 	s = installAt(t, path)

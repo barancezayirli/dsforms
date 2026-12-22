@@ -10,13 +10,13 @@ Commits: e71d76a (lighter tests), a1b3ad5 (measuring, taken out in 3139807), 313
 
 ## 2. The root package
 - Reason: work, not waiting. A memory disk (/dev/shm) made no difference on GitHub. The time went to making a database for each test, to patterns reading HTML over and over, and to four packages sharing 4 cores.
-- `installAt`, `newInstall` and `shippedTemplates` (shared_test.go): one first start, copied; templates read once. `readHTML` (look_test.go) reads without patterns; fuzzed against the old one, 1.5 million inputs, the only difference being a fault of the old one on broken UTF-8.
+- `installAt`, `firstInstall` and `shippedTemplates` (shared_test.go): one first start, copied; templates read once. `readHTML` (look_test.go) reads without patterns; fuzzed against the old one, 1.5 million inputs, the only difference being a fault of the old one on broken UTF-8.
 - `TestAnActionOfTheQuarantineLeadsNowhereElse`: the hand-sent requests run for each state of the message (inbox, gone, held), not six times. `TestNotSpamPressedTwiceSendsOneEmail`: still 20 rounds, on a page with one message.
 - A slow runner still took 255 s, so the workflow runs `-run=^Test[A-E]` and `-skip=^Test[A-E]` beside each other. e2e/workflow.spec.ts holds them to one pattern.
 
 ## 3. The two that failed once: both faults of the test
 - The rule test: the page lists the newest rule first. When a second passed between two inserts, 45.155.204.0/99 stood before 45.155.204 and was taken for it. Reproduced word for word by making the rules in the other order; both orders are tested now.
-- The mail test: its email was 39 MB, and making it under -race counts in the 20 s. On GitHub it took 3 to 9 s beside the root tests alone; in the failed run four packages ran. Inferred, not caught in the act: a buffer on the way that swallows the whole email would have looked the same, and that too is a fault of the test, not of the program. Not the buffers: GitHub's hold 32 + 4 MB at most. The email is 13 MB now, and a postbox with a Step takes little unread (own test).
+- The mail test: its email was 39 MB, and making it under -race counts in the 20 s. On GitHub it took 3 to 9 s beside the root tests alone; in the failed run four packages ran. Inferred, not caught in the act: a buffer on the way that swallows the whole email would have looked the same, and that too is a fault of the test, not of the program. GitHub's own buffers should hold 32 + 4 MB at most. The email is 13 MB now, and a postbox with a Step takes little unread (own test).
 
 ## 4. The browser tests over 15 s (run 51133776900: 8 in names.spec.ts, 11 in command.spec.ts)
 - e2e/names.spec.ts: 8 tests are 24. Ten pages to a test, the token steps in one of their own; one sign-in instead of one for each page; `test.slow()` is gone. Counted before and after, the same ones: 192 looks at a page, 168 questions, at 4 widths and 2 ways of naming.
@@ -33,4 +33,4 @@ Commits: e71d76a (lighter tests), a1b3ad5 (measuring, taken out in 3139807), 313
 ## Left
 - `TestARestoreKilledAfterAnyStep` (F6's) failed in 3 of the first 5 runs here and passed in runs 51128635846, 51129658252 and 51133776900, which are green, three in a row: "the file is whole without its journal" (killed_test.go:98).
 - Run 51133776900, the slowest: Go parts 5m02 and 2m29, browser job 12m27, of which 6m08 installing the tools and Chromium.
-- Merged with feature/phase-1 (19dcf6c, T13 and T14), without conflicts. The copied data file is `routes.db`, a name T13's test of the backups reads on the page.
+- Merged with feature/phase-1 (19dcf6c with T13 and T14, then d388d8b with T17). `newInstall` is T17's now, and ours is `firstInstall`. The copied data file is `routes.db`, a name T13's test of the backups reads on the page.

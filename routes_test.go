@@ -28,7 +28,7 @@ func testRouter(t *testing.T) (*chi.Mux, *store.Store) {
 func testRouterWith(t *testing.T, change func(*serverDeps)) (*chi.Mux, *store.Store) {
 	t.Helper()
 
-	s, dbPath := newInstall(t)
+	s, dbPath := firstInstall(t)
 
 	deps := serverDeps{
 		store:     s,
@@ -172,7 +172,7 @@ func TestPublicRoutesAreReachableWithoutASession(t *testing.T) {
 func mcpRouter(t *testing.T, scopes ...string) (*chi.Mux, *store.Store, string) {
 	t.Helper()
 
-	s, dbPath := newInstall(t)
+	s, dbPath := firstInstall(t)
 
 	admin, err := s.GetUserByUsername("admin")
 	if err != nil {
@@ -282,7 +282,7 @@ func TestMCPRefusesEveryUnauthenticatedShape(t *testing.T) {
 func TestMCPRouteIsAbsentWhenDisabled(t *testing.T) {
 	t.Parallel()
 
-	s, dbPath := newInstall(t)
+	s, dbPath := firstInstall(t)
 
 	r := routes(serverDeps{
 		store: s,

@@ -32,7 +32,7 @@ func oauthRouter(t *testing.T, base string, oauthOn bool) (*chi.Mux, *store.Stor
 // oauthRouterWith is oauthRouter with templates that the test can change.
 func oauthRouterWith(t *testing.T, base string, oauthOn bool, templates map[string]*template.Template) (*chi.Mux, *store.Store) {
 	t.Helper()
-	s, dbPath := newInstall(t)
+	s, dbPath := firstInstall(t)
 	r := routes(serverDeps{
 		store: s,
 		cfg: config.Config{

@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"fmt"
+	"io"
 	"maps"
 	"net/http"
 	"net/http/httptest"
@@ -40,7 +41,19 @@ const urlencoded = "application/x-www-form-urlencoded"
 // "none" sends no such header.
 func (v *visitor) sends(path, accept, kind, body string) answer {
 	v.t.Helper()
-	req := httptest.NewRequest("POST", site+path, strings.NewReader(body))
+	return v.sendsFrom("", path, accept, kind, strings.NewReader(body))
+}
+
+// sendsFrom is sends from the computer with this address.
+func (v *visitor) sendsFrom(ip, path, accept, kind string, body io.Reader) answer {
+	v.t.Helper()
+	req := httptest.NewRequest("POST", site+path, body)
+	if f, made := body.(*feed); made {
+		req.ContentLength = f.length
+	}
+	if ip != "" {
+		req.Header.Set("X-Forwarded-For", ip)
+	}
 	req.Header.Set("Content-Type", kind)
 	req.Header.Set("Origin", "https://shop.example")
 	req.Header.Set("Referer", "https://shop.example/zz-page")
@@ -789,7 +802,9 @@ func TestWhatAPersonCannotSeeChangesNoAnswer(t *testing.T) { // T14-7
 		return version
 	}
 
-	const parts = "multipart/form-data; boundary=here"
+	parts, inOne := inParts(text("message", "hello"))
+	_, signUp := inParts(text("email", "NEW"), text("name", "Ada"), chosen("cv", "cv.pdf", "%PDF"))
+	_, wrong := inParts(text("email", "ada"), text("message", "hello"))
 	n := 0
 	// Who is not to be taken has an address of its own, by which it would be known later.
 	from := func(ip, path, accept, kind, body string) answer {
@@ -817,7 +832,9 @@ func TestWhatAPersonCannotSeeChangesNoAnswer(t *testing.T) { // T14-7
 		{"a message that can't be read", "/f/f2", urlencoded, "message=%zz", false},
 		{"a message that is too long", "/f/f2", urlencoded, "message=" + strings.Repeat("a", 70<<10), false},
 		{"a message as text", "/f/f2", "text/plain", "message=hello", false},
-		{"a message in parts", "/f/f2", parts, "--here\r\nContent-Disposition: form-data; name=\"message\"\r\n\r\nhello\r\n--here--\r\n", false},
+		{"a message in parts", "/f/f2", parts, inOne, true},
+		{"a message in parts with a wrong address", "/f/f2", parts, wrong, false},
+		{"a message in parts that breaks off", "/f/f2", parts, inOne[:len(inOne)-9], false},
 		{"a message to a form that is gone", "/f/gone", urlencoded, "message=hello", false},
 		{"a sign-up", "/w/w2", urlencoded, "email=NEW&name=Ada", true},
 		{"one with a page to go to", "/w/w2", urlencoded, "email=NEW&_redirect=/other", true},
@@ -830,6 +847,7 @@ func TestWhatAPersonCannotSeeChangesNoAnswer(t *testing.T) { // T14-7
 		{"a sign-up that can't be read", "/w/w2", urlencoded, "email=%zz", false},
 		{"a sign-up that is too long", "/w/w2", urlencoded, "email=ada@example.org&name=" + strings.Repeat("a", 70<<10), false},
 		{"a sign-up as text", "/w/w2", "text/plain", "email=ada@example.org", false},
+		{"a sign-up in parts, with a file", "/w/w2", parts, signUp, true},
 		{"a sign-up to a list that is gone", "/w/gone", urlencoded, "email=ada@example.org", false},
 	} {
 		// It is there and empty when a person sends the example code, and not there at all
@@ -841,8 +859,14 @@ func TestWhatAPersonCannotSeeChangesNoAnswer(t *testing.T) { // T14-7
 				t.Helper()
 				n++
 				body := strings.ReplaceAll(tt.body, "NEW", fmt.Sprintf("%s%d@example.org", who, n))
-				if field != "" && tt.kind == urlencoded {
+				switch {
+				case field == "":
+				case tt.kind == urlencoded:
 					body = strings.TrimSuffix(field+"&"+body, "&")
+				case tt.kind == parts:
+					_, value, _ := strings.Cut(field, "=")
+					_, first := inParts(text("_honeypot", strings.ReplaceAll(value, "+", " ")))
+					body = strings.TrimSuffix(first, "--"+boundary+"--\r\n") + body
 				}
 				return from(fmt.Sprintf("2001:db8:%s::%x", map[string]string{"is": "1", "not": "bad"}[who], n), tt.path+query, accept, tt.kind, body)
 			}

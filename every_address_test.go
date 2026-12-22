@@ -1,10 +1,8 @@
 package main
 
 import (
-	"bytes"
 	"fmt"
 	"maps"
-	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -220,20 +218,15 @@ func TestABodyThatCannotBeReadGetsThePageForIt(t *testing.T) { // GRD-AC42
 func TestAFormSentInPartsIsReadLikeAnyOther(t *testing.T) { // GRD-AC42
 	t.Parallel()
 	inParts := func(v *visitor, path string, form url.Values) answer {
-		body := &bytes.Buffer{}
-		w := multipart.NewWriter(body)
+		var fields []entry
 		for name, values := range form {
 			for _, value := range values {
-				if err := w.WriteField(name, value); err != nil {
-					t.Fatal(err)
-				}
+				fields = append(fields, text(name, value))
 			}
 		}
-		if err := w.Close(); err != nil {
-			t.Fatal(err)
-		}
-		req := httptest.NewRequest("POST", site+path, body)
-		req.Header.Set("Content-Type", w.FormDataContentType())
+		kind, body := byAProgram(fields...)
+		req := httptest.NewRequest("POST", site+path, strings.NewReader(body))
+		req.Header.Set("Content-Type", kind)
 		return v.send(req)
 	}
 

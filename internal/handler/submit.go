@@ -130,7 +130,7 @@ var internalFields = map[string]bool{
 // Handle processes a form submission.
 // Flow:
 //  1. Look up form by ID → 404 if missing
-//  2. Parse form body
+//  2. Read the fields, sent either way (see readPost)
 //  3. Resolve the redirect once, before anything else can exit (see
 //     redirectTarget)
 //  4. Filter internal fields, build data map
@@ -161,7 +161,8 @@ func (h *SubmitHandler) Handle(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if err := r.ParseForm(); err != nil {
+	files, err := readPost(w, r)
+	if err != nil {
 		log.Printf("submit: form %s parse error: %v", formID, err)
 		h.Pages.unread(w, r, aMessage, err)
 		return
@@ -193,7 +194,7 @@ func (h *SubmitHandler) Handle(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if !h.Screener.SenderOK(data) {
+	if !h.Screener.SenderOK(data, files) {
 		log.Printf("submit: rejected submission for form %s from %s (invalid or ambiguous email field)", formID, ExtractIP(r))
 		h.Pages.refuse(w, r, aMessage, badAddress)
 		return
@@ -220,6 +221,7 @@ func (h *SubmitHandler) Handle(w http.ResponseWriter, r *http.Request) {
 	v := h.Screener.Decide(screen.Input{
 		FormID:    formID,
 		Fields:    data,
+		Files:     files,
 		IP:        ip,
 		Rules:     rules,
 		Threshold: h.effectiveThreshold(form),

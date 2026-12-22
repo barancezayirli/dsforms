@@ -57,6 +57,12 @@ func TestVisitorsAreAnsweredAsBefore(t *testing.T) { // GRD-AC4, GRD-R4, GRD-AC3
 				}
 			}
 			before = after
+			if was.What == "a form that sends files" {
+				// The old version read nothing of it (GRD-D25).
+				was.Status, was.Location, was.Type, was.Answer = http.StatusFound, "/success", "", ""
+				was.Stored = []support.Stored{{In: strings.TrimPrefix(was.To, "/f/"), IP: was.IP, Threshold: 7,
+					Fields: map[string]string{"message": "with a file", "cv": "cv.pdf (file not kept)"}}}
+			}
 			if was.Status >= 400 && was.Accept != "application/json" {
 				// A few bare words then, a page that a browser can show now (T14-4). What each
 				// says is in visitor_pages_test.go.
