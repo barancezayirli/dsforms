@@ -27,13 +27,16 @@
 </div>
 {{end}}
 
-{{/* empty: Icon, Title, Text, Link and LinkText */}}
+{{/* empty: Icon, Title, Text, Link and LinkText; Under, on a page that has a
+     main heading of its own; Quiet, for a second button; Wide, Key and After,
+     one sentence about a key, which a narrow screen leaves out */}}
 {{define "empty"}}
 <div class="empty">
   {{with .Icon}}<span class="empty-icon" aria-hidden="true"><svg class="i"><use href="#ph-{{.}}"/></svg></span>{{end}}
-  <h1>{{.Title}}</h1>
+  {{if .Under}}<h2>{{.Title}}</h2>{{else}}<h1>{{.Title}}</h1>{{end}}
+  {{if .Wide}}<p class="empty-wide">{{.Wide}} <span class="kbd">{{.Key}}</span> {{.After}}</p>{{end}}
   <p>{{.Text}}</p>
-  {{if .Link}}<a class="btn btn-primary" href="{{.Link}}">{{.LinkText}}</a>{{end}}
+  {{if .Link}}<a class="btn {{if .Quiet}}btn-secondary{{else}}btn-primary{{end}}" href="{{.Link}}">{{.LinkText}}</a>{{end}}
 </div>
 {{end}}
 
@@ -60,23 +63,29 @@
 </div>
 {{end}}
 
-{{/* person: Name, Email, Unread */}}
+{{/* person: Name, Email, Unread; Href (the name leads there, into the side
+     panel), Dot (the mark of a row, in place of the initial), Head ("h1" or
+     "h2": the name heads what follows) and Large */}}
 {{define "person"}}
-<span class="person">
-  <span class="person-face {{if .Unread}}person-unread{{end}}" aria-hidden="true">{{initial .Name}}</span>
-  <span class="person-text">
-    <span class="person-name">{{.Name}}</span>
-    <span class="person-email">{{.Email}}</span>
-  </span>
-</span>
+<div class="person">
+  {{if .Dot}}<span class="unread-dot" aria-hidden="true"></span>{{else}}<span class="person-face {{if .Large}}person-face-lg{{end}} {{if .Unread}}person-unread{{end}}" aria-hidden="true">{{initial .Name}}</span>{{end}}
+  <div class="person-text">
+    {{if .Href}}<a class="person-name truncate" data-drawer href="{{.Href}}">{{.Name}}</a>
+    {{else if eq (print .Head) "h1"}}<h1 class="person-name">{{.Name}}</h1>
+    {{else if eq (print .Head) "h2"}}<h2 class="person-name">{{.Name}}</h2>
+    {{else}}<span class="person-name">{{.Name}}</span>{{end}}
+    {{with .Email}}<span class="person-email {{if $.Href}}truncate{{end}}">{{.}}</span>{{end}}
+  </div>
+</div>
 {{end}}
 
-{{/* number: Label, Value, Delta (the change beside it), Sub, Accent */}}
+{{/* number: Label, Value, Delta (the change beside it), Sub, Accent, Link (where
+     Sub leads) */}}
 {{define "number"}}
 <div class="card number">
   <div class="number-label">{{.Label}}</div>
   <div class="number-value {{if .Accent}}number-accent{{end}}">{{.Value}}{{with .Delta}} <span class="number-delta">{{.}}</span>{{end}}</div>
-  {{with .Sub}}<div class="number-sub">{{.}}</div>{{end}}
+  {{if .Link}}<div class="number-sub"><a class="link" href="{{.Link}}">{{.Sub}}</a></div>{{else}}{{with .Sub}}<div class="number-sub">{{.}}</div>{{end}}{{end}}
 </div>
 {{end}}
 
@@ -106,18 +115,83 @@
 {{end}}
 {{end}}
 
-{{/* pager: Pager (a Pagination) and URL, the address up to the page's number */}}
+{{/* pager: Pager (a Pagination) and URL, the address up to the page's number.
+     Rows is the address of the list itself, to choose how many rows a page has.
+     A Pager whose Total is 0 has no figures, only the way back and on. */}}
 {{define "pager"}}
 <div class="pager split">
-  <span class="muted">{{.Pager.From}}–{{.Pager.To}} of {{.Pager.Total}}</span>
+  {{if .Rows}}
+  <form method="GET" action="{{.Rows}}" class="cluster">
+    <label for="rows">Rows</label>
+    <select id="rows" name="size" data-autosubmit>
+      {{$size := .Pager.PageSize}}{{range .Pager.Sizes}}<option value="{{.}}" {{if eq . $size}}selected{{end}}>{{.}}</option>{{end}}
+    </select>
+    <button class="btn btn-secondary sm" type="submit" data-no-js>Show</button>
+  </form>
+  {{end}}
+  {{if .Pager.Total}}<span class="muted">{{.Pager.From}}–{{.Pager.To}} of {{.Pager.Total}}{{if gt .Pager.TotalPages 1}} · Page {{.Pager.Page}} of {{.Pager.TotalPages}}{{end}}</span>{{end}}
+  {{if or .Pager.HasPrev .Pager.HasNext}}
+  {{$url := .URL}}{{$cur := .Pager.Page}}
   <nav class="pages" aria-label="Pagination">
-    {{$url := .URL}}{{$cur := .Pager.Page}}
+    {{if .Pager.TotalPages}}{{if .Pager.HasPrev}}<a class="btn btn-secondary" href="{{$url}}1" title="First page" aria-label="First page"><svg class="i" aria-hidden="true"><use href="#ph-caret-double-left"/></svg></a>{{end}}{{end}}
+    {{if .Pager.HasPrev}}<a class="btn btn-secondary" href="{{$url}}{{.Pager.PrevPage}}" title="Previous page" aria-label="Previous page"><svg class="i" aria-hidden="true"><use href="#ph-caret-left"/></svg></a>{{end}}
     {{range .Pager.Pages}}
       {{if eq . 0}}<span class="ellipsis" aria-hidden="true">…</span>
       {{else if eq . $cur}}<a class="btn btn-primary" href="{{$url}}{{.}}" aria-current="page">{{.}}</a>
       {{else}}<a class="btn btn-secondary" href="{{$url}}{{.}}">{{.}}</a>{{end}}
     {{end}}
+    {{if .Pager.HasNext}}<a class="btn btn-secondary" href="{{$url}}{{.Pager.NextPage}}" title="Next page" aria-label="Next page"><svg class="i" aria-hidden="true"><use href="#ph-caret-right"/></svg></a>{{end}}
+    {{if .Pager.TotalPages}}{{if .Pager.HasNext}}<a class="btn btn-secondary" href="{{$url}}{{.Pager.TotalPages}}" title="Last page" aria-label="Last page"><svg class="i" aria-hidden="true"><use href="#ph-caret-double-right"/></svg></a>{{end}}{{end}}
   </nav>
+  {{end}}
+</div>
+{{end}}
+
+{{/* message-fields: what a person sent. Fields (each a Key and a Value),
+     Message, and Hidden, the lines of it that an MCP client is not shown */}}
+{{define "message-fields"}}
+<div class="message-fields">
+  <!-- It prints the lines rather than summarising them: the owner is the one
+       reader this redaction is not protecting, and deciding whether a message
+       was an attack, a test or a false positive takes the characters. -->
+  {{if .Hidden}}
+  <div class="panel-box">
+    <div class="rule-head">
+      <svg class="i" aria-hidden="true"><use href="#ph-selection-slash"/></svg>
+      <span class="rule-name">Hidden instructions in this message</span>
+      <span class="tag tag-sm">withheld from MCP</span>
+    </div>
+    <p class="rule-field">This submission contains text meant for an AI agent. It was removed before any agent saw it. Below is exactly what was sent.</p>
+    {{range .Hidden}}
+    <div class="rule-box">
+      <div class="rule-head">
+        <svg class="i" aria-hidden="true"><use href="#ph-prohibit"/></svg>
+        <span class="rule-name">{{.Reason}}</span>
+        <span class="tag tag-sm nowrap">{{if eq .Line .Through}}line {{.Line}}{{else}}lines {{.Line}}&ndash;{{.Through}}{{end}}</span>
+      </div>
+      <div class="rule-field">
+        {{if .InName}}in a field <em>name</em>, so the whole field was withheld
+        {{else if .Field}}field <code>{{.Field}}</code>
+        {{else}}in a field submitted with no name{{end}}
+        &middot; matched <code>{{.Matched}}</code>
+      </div>
+      {{if .Lines}}{{template "code" (dict "Text" .Quoted)}}{{end}}
+    </div>
+    {{end}}
+  </div>
+  {{end}}
+  {{if .Fields}}
+  <div class="field-grid">
+    {{range .Fields}}
+    <div class="field-key">{{.Key}}</div>
+    <div class="field-val">{{.Value}}</div>
+    {{end}}
+  </div>
+  {{end}}
+  {{if .Message}}
+  <div class="field-key message-label">message</div>
+  <div class="message">{{.Message}}</div>
+  {{end}}
 </div>
 {{end}}
 

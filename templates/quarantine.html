@@ -84,7 +84,7 @@
       </button>
     </form>
     {{end}}
-    {{$email := index .Data "email"}}
+    {{$email := senderEmail .Data}}
     {{if $email}}
     <form method="POST" action="/admin/rules">
       <input type="hidden" name="kind" value="block">

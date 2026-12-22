@@ -87,7 +87,7 @@ func syncSearchIndex(db execQuerier) error {
 	return nil
 }
 
-// SearchSubmissions returns accepted submissions matching a query, best first.
+// SearchSubmissions returns accepted submissions matching a query, newest first.
 // forms bounds the search. The FTS table carries no form_id, so the scope
 // reaches it through the join back to submissions, which the query already has.
 func (s *Store) SearchSubmissions(query string, forms FormScope, limit int) ([]SearchResult, error) {
@@ -102,14 +102,22 @@ func (s *Store) SearchSubmissions(query string, forms FormScope, limit int) ([]S
 	scopeClause, scopeArgs := forms.clause("s.form_id")
 	args := append([]any{match}, scopeArgs...)
 	args = append(args, limit)
+	// The ids are picked first, so that only the rows that are shown are read
+	// whole. They are picked by walking the messages newest first until there
+	// are enough: looking up every match to sort it takes seconds in a large
+	// inbox. Without the index hint SQLite does exactly that.
 	rows, err := s.conn().Query(`
 		SELECT `+heldColumnsWithFormName("s")+`
-		FROM submissions_fts x
-		JOIN submissions s ON s.rowid = x.rowid
+		FROM submissions s
 		JOIN forms f ON f.id = s.form_id
-		WHERE submissions_fts MATCH ? AND s.is_held = 0`+scopeClause+`
-		ORDER BY rank
-		LIMIT ?`, args...)
+		WHERE s.rowid IN (
+			SELECT s.rowid
+			FROM submissions s INDEXED BY idx_submissions_created_at
+			WHERE s.rowid IN (SELECT rowid FROM submissions_fts WHERE submissions_fts MATCH ?)
+				AND s.is_held = 0`+scopeClause+`
+			ORDER BY s.created_at DESC, s.id
+			LIMIT ?)
+		ORDER BY s.created_at DESC, s.id`, args...)
 	if err != nil {
 		return nil, fmt.Errorf("search submissions: %w", err)
 	}
