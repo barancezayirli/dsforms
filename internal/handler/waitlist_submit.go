@@ -14,6 +14,7 @@ import (
 	"github.com/barancezayirli/formward/internal/safe"
 	"github.com/barancezayirli/formward/internal/sender"
 	"github.com/barancezayirli/formward/internal/store"
+	"github.com/barancezayirli/formward/internal/underway"
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
 )
@@ -39,6 +40,7 @@ type WaitlistSubmitHandler struct {
 	Mailer  ConfirmationMailer
 	BaseURL string
 	Pages   VisitorPages
+	Work    *underway.Work // counts what goes out
 }
 
 // Handle processes a waitlist signup.
@@ -131,7 +133,7 @@ func (h *WaitlistSubmitHandler) Handle(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if !alreadyJoined && wl.ConfirmSubject != "" && h.Mailer != nil {
-		go h.sendConfirmation(wl, email, data["name"], position)
+		h.Work.Go("email", func() { h.sendConfirmation(wl, email, data["name"], position) })
 	}
 
 	respondJoined(w, r, redirectURL, position, alreadyJoined)
@@ -158,7 +160,7 @@ func (h *WaitlistSubmitHandler) sendConfirmation(wl store.Waitlist, email, name 
 		subject, l := letter.ForWaitlist(wl.Name, wl.ConfirmSubject, wl.ConfirmBody,
 			letter.Person{Name: name, Email: email, Position: position})
 		if err := h.Mailer.SendLetter(email, subject, l); err != nil {
-			log.Printf("waitlist submit: confirmation email to %s failed: %v", email, err)
+			logUnsent(h.Work, "email", err, "waitlist submit: confirmation email to %s failed: %v", email, err)
 		}
 	})
 }

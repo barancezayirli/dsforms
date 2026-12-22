@@ -10,6 +10,7 @@ import (
 	"github.com/barancezayirli/formward/internal/screen"
 	"github.com/barancezayirli/formward/internal/sender"
 	"github.com/barancezayirli/formward/internal/store"
+	"github.com/barancezayirli/formward/internal/underway"
 )
 
 // The quarantine's page. What is done there is in quarantine_actions.go, and the
@@ -55,6 +56,7 @@ type QuarantineHandler struct {
 	// never in the CRM, with nothing anywhere to say so.
 	Notifier Notifier
 	Webhook  WebhookSender
+	Work     *underway.Work // counts what goes out
 
 	// RetentionDays is how long held submissions are kept, for the UI copy. It
 	// is derived from quarantineRetention in main.go, so the two cannot drift.

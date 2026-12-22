@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"database/sql"
 	"fmt"
+	"io"
 	"net"
 	"net/http"
 	"net/http/cookiejar"
@@ -136,8 +137,11 @@ type program struct {
 	last          []string                         // settings that win over every other
 	stop          func()                           // ends the running server at once, as a crash does
 	close         func(within time.Duration) error // asks the running server to end, as Docker does
-	logged        func() string                    // ends the running server and returns what it said on its error output
-	printed       string                           // what a run that ended wrote to its standard output
+	signal        func(os.Signal) error
+	ended         func(within time.Duration) (code int, err error) // waits until the server has ended by itself
+	logged        func() string                                    // ends the running server and returns what it said on its error output
+	printed       string                                           // what a run that ended wrote to its standard output
+	unheard       *gate                                            // when set, nobody reads what the program says before it is let go
 }
 
 // run prepares one run of the program. It gets the settings named here and no
@@ -193,45 +197,7 @@ func (p *program) tryStart(t *testing.T) (site string, ok bool) {
 // output and its exit code. With no args it is the server; a wrong command must not become one.
 func (p *program) launch(t *testing.T, args ...string) (site, said string, code int) {
 	t.Helper()
-	free, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	addr := free.Addr().String()
-	free.Close()
-	site = "http://" + addr
-
-	var printed, output bytes.Buffer // read only after ended is closed
-	cmd := p.run([]string{"LISTEN_ADDR=" + addr, "BASE_URL=" + site, "SECRET_KEY=" + strings.Repeat("k", 32)}, args...)
-	cmd.Stdout, cmd.Stderr = &printed, &output
-	if err := cmd.Start(); err != nil {
-		t.Fatal(err)
-	}
-	ended := make(chan struct{})
-	go func() {
-		defer close(ended)
-		_ = cmd.Wait() // it is killed, or its output says why it ended
-	}()
-	p.stop = func() {
-		_ = cmd.Process.Kill()
-		<-ended
-	}
-	p.close = func(within time.Duration) error {
-		if err := cmd.Process.Signal(syscall.SIGTERM); err != nil {
-			return err
-		}
-		select {
-		case <-ended:
-			return nil
-		case <-time.After(within):
-			return fmt.Errorf("the program was asked to end %s ago and still runs", within)
-		}
-	}
-	p.logged = func() string {
-		p.stop()
-		return output.String()
-	}
-	t.Cleanup(p.stop)
+	site, printed, ended := p.runs(t, args...)
 
 	const limit = time.Minute
 	deadline := time.After(limit)
@@ -243,10 +209,14 @@ func (p *program) launch(t *testing.T, args ...string) (site, said string, code 
 		select {
 		case <-ended:
 			p.printed = printed.String()
-			return "", output.String(), cmd.ProcessState.ExitCode()
+			code, err := p.ended(0)
+			if err != nil {
+				t.Fatal(err)
+			}
+			return "", p.logged(), code
 		case <-deadline:
 			p.stop()
-			t.Fatalf("waited %s for %s/healthz to answer 200 or the program to end, last: %s\n%s", limit, site, last, output.String())
+			t.Fatalf("waited %s for %s/healthz to answer 200 or the program to end, last: %s\n%s", limit, site, last, p.logged())
 		case <-again.C:
 			resp, err := client.Get(site + "/healthz")
 			if err != nil {
@@ -260,6 +230,80 @@ func (p *program) launch(t *testing.T, args ...string) (site, said string, code 
 			last = resp.Status
 		}
 	}
+}
+
+// runs begins a run of the program at an address of its own and waits for nothing.
+// What it printed can be read once it has ended.
+func (p *program) runs(t *testing.T, args ...string) (site string, printed *bytes.Buffer, ended chan struct{}) {
+	t.Helper()
+	free, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	addr := free.Addr().String()
+	free.Close()
+	site = "http://" + addr
+
+	var output bytes.Buffer // read only after ended is closed
+	printed = new(bytes.Buffer)
+	cmd := p.run([]string{"LISTEN_ADDR=" + addr, "BASE_URL=" + site, "SECRET_KEY=" + strings.Repeat("k", 32)}, args...)
+	cmd.Stdout, cmd.Stderr = printed, &output
+	if p.unheard != nil {
+		cmd.Stderr = readLater{&output, p.unheard}
+	}
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	ended = make(chan struct{})
+	go func() {
+		defer close(ended)
+		_ = cmd.Wait() // it is killed, or its output says why it ended
+	}()
+	p.stop = func() {
+		if p.unheard != nil {
+			p.unheard.letGo() // or its end is not seen
+		}
+		_ = cmd.Process.Kill()
+		<-ended
+	}
+	p.signal = cmd.Process.Signal
+	p.ended = func(within time.Duration) (int, error) {
+		select {
+		case <-ended:
+		case <-time.After(within):
+		}
+		select { // of two that are ready the one above takes either
+		case <-ended:
+			return cmd.ProcessState.ExitCode(), nil
+		default:
+			return 0, fmt.Errorf("the program was asked to end %s ago and still runs", within)
+		}
+	}
+	p.close = func(within time.Duration) error {
+		if err := p.signal(syscall.SIGTERM); err != nil {
+			return err
+		}
+		_, err := p.ended(within)
+		return err
+	}
+	p.logged = func() string {
+		p.stop()
+		return output.String()
+	}
+	t.Cleanup(p.stop)
+	return site, printed, ended
+}
+
+// readLater takes what is written to it once its gate is open. Until then a program
+// that has more to say than a pipe holds waits at that line.
+type readLater struct {
+	io.Writer
+	*gate
+}
+
+func (l readLater) Write(b []byte) (int, error) {
+	l.wait()
+	return l.Writer.Write(b)
 }
 
 // storedPassword reads what the program stored for a user. It opens the file

@@ -1,0 +1,213 @@
+// Package underway knows what the program does in the background, so that a stop
+// can wait until it is done.
+//
+// A nil *Work does what it is asked and counts nothing, for a program or a test
+// that stops nothing.
+package underway
+
+import (
+	"context"
+	"maps"
+	"sync"
+	"time"
+
+	"github.com/barancezayirli/formward/internal/safe"
+)
+
+// Work is what was begun and is not done. Its zero value is ready to use.
+type Work struct {
+	mu    sync.Mutex
+	left  map[string]int // by kind, none of them 0
+	none  chan struct{}  // closed when nothing is left; nil when nobody waits
+	stop  chan struct{}  // closed when a stop begins
+	stops bool
+	ended map[string]int // by kind, what a stop cut off
+}
+
+// Begin counts something that the caller does itself, until done is called once.
+func (w *Work) Begin(kind string) (done func()) {
+	if w == nil {
+		return func() {}
+	}
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return w.begin(kind)
+}
+
+// Round is Begin for one more of something that goes on and on: once a stop has
+// begun there is none, and ok is false.
+func (w *Work) Round(kind string) (done func(), ok bool) {
+	if w == nil {
+		return func() {}, true
+	}
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if w.stops {
+		return nil, false
+	}
+	return w.begin(kind), true
+}
+
+// begin is Begin with the lock held.
+func (w *Work) begin(kind string) (done func()) {
+	if w.left == nil {
+		w.left = map[string]int{}
+	}
+	w.left[kind]++
+	return func() {
+		w.mu.Lock()
+		defer w.mu.Unlock()
+		if w.left[kind]--; w.left[kind] == 0 {
+			delete(w.left, kind)
+		}
+		if len(w.left) == 0 && w.none != nil {
+			close(w.none)
+			w.none = nil
+		}
+	}
+}
+
+// GiveUp counts something that the stop cut off. Whoever does it says so as the
+// last thing before it is done, so that it is not counted as left too.
+func (w *Work) GiveUp(kind string) {
+	if w == nil {
+		return
+	}
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if w.ended == nil {
+		w.ended = map[string]int{}
+	}
+	w.ended[kind]++
+}
+
+// GivenUp is how much of each kind was cut off.
+func (w *Work) GivenUp() map[string]int {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return maps.Clone(w.ended)
+}
+
+// Go does something in the background. A panic in it costs only itself. kind is
+// what the log calls it when the program ends before it is done, such as "email".
+// It works during a stop too: a request that is answered then has emails to send.
+func (w *Work) Go(kind string, do func()) { w.InTurn(kind, do) }
+
+// InTurn is Go for several that are done one after another. Each is counted from
+// now until it is done, and one that breaks does not stop the rest.
+func (w *Work) InTurn(kind string, do ...func()) {
+	done := make([]func(), len(do))
+	for i := range do {
+		done[i] = w.Begin(kind)
+	}
+	go func() {
+		for i, one := range do {
+			safe.Do(kind, one)
+			done[i]()
+		}
+	}()
+}
+
+// Every does something again and again, with this long in between, until a stop
+// begins. Only a round that has begun is under way.
+func (w *Work) Every(kind string, interval time.Duration, do func()) {
+	go func() {
+		ticker := time.NewTicker(interval)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-w.Stopping():
+				return
+			case <-ticker.C:
+				w.round(kind, do)
+			}
+		}
+	}()
+}
+
+// Whenever is Every for something that is also due at once, and each time it is
+// woken.
+func (w *Work) Whenever(kind string, interval time.Duration, wake <-chan struct{}, do func()) {
+	go func() {
+		for w.round(kind, do) {
+			select {
+			case <-w.Stopping():
+				return
+			case <-wake:
+			case <-time.After(interval):
+			}
+		}
+	}()
+}
+
+// round does one round, and says false when a stop has begun.
+func (w *Work) round(kind string, do func()) bool {
+	done, ok := w.Round(kind)
+	if !ok {
+		return false
+	}
+	defer done()
+	safe.Do(kind, do)
+	return true
+}
+
+// Stopping is closed when a stop begins.
+func (w *Work) Stopping() <-chan struct{} {
+	if w == nil {
+		return nil
+	}
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return w.stopping()
+}
+
+func (w *Work) stopping() chan struct{} {
+	if w.stop == nil {
+		w.stop = make(chan struct{})
+	}
+	return w.stop
+}
+
+// Stopped says whether a stop has begun.
+func (w *Work) Stopped() bool {
+	select {
+	case <-w.Stopping():
+		return true
+	default:
+		return false
+	}
+}
+
+// Stop begins a stop. Again is the same as once.
+func (w *Work) Stop() {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if !w.stops {
+		w.stops = true
+		close(w.stopping())
+	}
+}
+
+// Wait returns when nothing is under way or ctx ends, and how much of each kind is
+// not done.
+func (w *Work) Wait(ctx context.Context) (left map[string]int) {
+	for {
+		w.mu.Lock()
+		if len(w.left) == 0 {
+			w.mu.Unlock()
+			return nil
+		}
+		if w.none == nil {
+			w.none = make(chan struct{})
+		}
+		none := w.none
+		w.mu.Unlock()
+		select {
+		case <-none:
+		case <-ctx.Done():
+			w.mu.Lock()
+			defer w.mu.Unlock()
+			return maps.Clone(w.left)
+		}
+	}
+}

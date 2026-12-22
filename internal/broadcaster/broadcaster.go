@@ -6,6 +6,7 @@
 package broadcaster
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"log"
@@ -15,6 +16,7 @@ import (
 	"github.com/barancezayirli/formward/internal/letter"
 	"github.com/barancezayirli/formward/internal/safe"
 	"github.com/barancezayirli/formward/internal/store"
+	"github.com/barancezayirli/formward/internal/underway"
 )
 
 // Store is the subset of *store.Store the worker needs.
@@ -22,6 +24,9 @@ type Store interface {
 	NextPendingDeliveries(limit int) ([]store.Delivery, error)
 	GetBroadcast(id string) (store.Broadcast, error)
 	DeliveryRecipient(deliveryID string) (store.Recipient, error)
+	StartDelivery(id string) (bool, error)
+	ReturnDelivery(id string) error
+	SettleDeliveries() error
 	MarkDeliverySent(id string) error
 	MarkDeliveryFailed(id, errMsg string, maxAttempts int) error
 	HasPendingDeliveries(broadcastID string) (bool, error)
@@ -51,15 +56,20 @@ type mayHaveArrived interface {
 type Worker struct {
 	Store       Store
 	Mailer      Mailer
-	BatchSize   int           // deliveries pulled per pass
-	MaxAttempts int           // attempts before a delivery is marked failed
-	Throttle    time.Duration // pause between individual sends
-	Idle        time.Duration // poll interval when the queue is empty
+	Work        *underway.Work // counts each email, and ends the worker at a stop
+	BatchSize   int            // deliveries pulled per pass
+	MaxAttempts int            // attempts before a delivery is marked failed
+	Throttle    time.Duration  // pause between individual sends
+	Idle        time.Duration  // poll interval when the queue is empty
 
 	signal     chan struct{}
 	signalOnce sync.Once
 	startOnce  sync.Once
-	sleepFn    func() // overridable in tests; nil → time.Sleep(Throttle) when Throttle > 0, else no-op
+	// unwritten writes down the answer to the last email, when the data did not
+	// take it. There is never more than one: a round ends at the first that is
+	// not written, and none is sent before it is.
+	unwritten func() error
+	sleepFn   func() // overridable in tests; nil → time.Sleep(Throttle) when Throttle > 0, else no-op
 }
 
 func (w *Worker) sleep() {
@@ -68,7 +78,10 @@ func (w *Worker) sleep() {
 		return
 	}
 	if w.Throttle > 0 {
-		time.Sleep(w.Throttle)
+		select {
+		case <-time.After(w.Throttle):
+		case <-w.Work.Stopping():
+		}
 	}
 }
 
@@ -81,99 +94,129 @@ func (w *Worker) ensureSignal() {
 
 // RunOnce processes one batch of pending deliveries, then finalizes any
 // broadcasts that have no pending deliveries left. Returns the number processed.
+// When what became of one cannot be written down it ends with that error.
 func (w *Worker) RunOnce() (int, error) {
+	if w.unwritten != nil {
+		if err := w.unwritten(); err != nil {
+			return 0, err
+		}
+		w.unwritten = nil
+	}
+	// Between two rounds no email is under way, and every answer that is known is
+	// written, so a row that says so has none to come.
+	if err := w.Store.SettleDeliveries(); err != nil {
+		return 0, err
+	}
 	ds, err := w.Store.NextPendingDeliveries(w.BatchSize)
 	if err != nil {
 		return 0, err
 	}
 
 	bcache := map[string]store.Broadcast{}
+	processed := 0
 	for _, d := range ds {
-		b, ok := bcache[d.BroadcastID]
-		if !ok {
-			loaded, gerr := w.Store.GetBroadcast(d.BroadcastID)
-			if gerr != nil {
-				log.Printf("broadcaster: get broadcast %s: %v", d.BroadcastID, gerr)
-				if err := w.Store.MarkDeliveryFailed(d.ID, "broadcast lookup failed", w.MaxAttempts); err != nil {
-					log.Printf("broadcaster: mark failed (lookup) %s: %v", d.ID, err)
-				}
-				continue
-			}
-			bcache[d.BroadcastID] = loaded
-			b = loaded
+		went, err := w.sendOne(d, bcache)
+		if err != nil {
+			return processed, fmt.Errorf("delivery %s: %w", d.ID, err)
 		}
-
-		if w.Mailer == nil {
-			if err := w.Store.MarkDeliveryFailed(d.ID, store.ReasonNoMailer, w.MaxAttempts); err != nil {
-				log.Printf("broadcaster: mark failed (no mailer) %s: %v", d.ID, err)
-			}
-			continue
+		if !went {
+			break
 		}
-
-		// Each person reads their own name and place, under the waitlist's name.
-		// Without it the email is not sent.
-		to, rerr := w.Store.DeliveryRecipient(d.ID)
-		// Its person was removed from the waitlist after this batch was read, and
-		// the delivery went with them.
-		if errors.Is(rerr, store.ErrNotFound) {
-			continue
-		}
-		if rerr != nil {
-			log.Printf("broadcaster: recipient of %s: %v", d.ID, rerr)
-			if err := w.Store.MarkDeliveryFailed(d.ID, "recipient lookup failed", w.MaxAttempts); err != nil {
-				log.Printf("broadcaster: mark failed (recipient) %s: %v", d.ID, err)
-			}
-			continue
-		}
-		subject, mail := letter.ForWaitlist(to.Waitlist, b.Subject, b.Body,
-			letter.Person{Name: to.Name, Email: d.Email, Position: to.Position})
-
-		// The send is guarded per delivery, not per batch. A panic here used to
-		// escape RunOnce, and once the worker loop recovered it the loop saw
-		// n = 0, err = nil — indistinguishable from an empty queue. So the
-		// poisoned row was retried every Idle interval forever, its attempts
-		// never incremented, its broadcast never finalized, and the operator's
-		// progress page never resolved. Treating a panic as a failed send lets
-		// it exhaust MaxAttempts and stop, which is what an erroring send
-		// already did.
-		sendErr := w.sendGuarded(d.Email, subject, mail)
-		var lost mayHaveArrived
-		if errors.As(sendErr, &lost) {
-			// Never sent again: its one try was the last.
-			log.Printf("broadcaster: delivery %s: %v", d.ID, sendErr)
-			if err := w.Store.MarkDeliveryFailed(d.ID, lost.Unconfirmed(), 1); err != nil {
-				log.Printf("broadcaster: mark unconfirmed %s: %v", d.ID, err)
-			}
-		} else if sendErr != nil {
-			if err := w.Store.MarkDeliveryFailed(d.ID, sendErr.Error(), w.MaxAttempts); err != nil {
-				log.Printf("broadcaster: mark failed %s: %v", d.ID, err)
-			}
-		} else if err := w.Store.MarkDeliverySent(d.ID); err != nil {
-			// The mail went out and we cannot record it. Logging and moving on
-			// leaves the row pending with its attempts untouched, so the next
-			// cycle sends the identical broadcast to the same person, forever —
-			// the same poisoned-row shape the comment above describes, on the
-			// write instead of the send.
-			//
-			// So it is counted as an attempt. That is deliberately the safer lie:
-			// the row ends up labelled failed when the mail actually arrived,
-			// while the alternative is unbounded duplicates to a real recipient.
-			// The error text carries the truth for whoever reads the row, and
-			// MaxAttempts caps the duplicates at a handful instead of forever.
-			log.Printf("broadcaster: delivery %s was SENT but could not be recorded: %v", d.ID, err)
-			recordErr := fmt.Sprintf("%s (%v) — this address may receive the broadcast more than once",
-				store.ReasonSentUnsaved, err)
-			if err := w.Store.MarkDeliveryFailed(d.ID, recordErr, w.MaxAttempts); err != nil {
-				log.Printf("broadcaster: delivery %s cannot be recorded at all "+
-					"(sent=%v, failed=%v); it will be retried until the database "+
-					"accepts a write", d.ID, err, recordErr)
-			}
-		}
-		w.sleep()
+		processed++
 	}
 
 	w.finalize()
-	return len(ds), nil
+	return processed, nil
+}
+
+// sendOne sends one delivery and records what became of it. It says false when a
+// stop has begun: then none is begun, and one that was cut off before it could
+// have arrived stays as it was, with no try counted. The error is of a record
+// that could not be written.
+func (w *Worker) sendOne(d store.Delivery, bcache map[string]store.Broadcast) (bool, error) {
+	done, ok := w.Work.Round("email")
+	if !ok {
+		return false, nil
+	}
+	defer done()
+	b, ok := bcache[d.BroadcastID]
+	if !ok {
+		loaded, gerr := w.Store.GetBroadcast(d.BroadcastID)
+		if gerr != nil {
+			log.Printf("broadcaster: get broadcast %s: %v", d.BroadcastID, gerr)
+			return true, w.Store.MarkDeliveryFailed(d.ID, "broadcast lookup failed", w.MaxAttempts)
+		}
+		bcache[d.BroadcastID] = loaded
+		b = loaded
+	}
+
+	if w.Mailer == nil {
+		return true, w.Store.MarkDeliveryFailed(d.ID, store.ReasonNoMailer, w.MaxAttempts)
+	}
+
+	// Each person reads their own name and place, under the waitlist's name.
+	// Without it the email is not sent.
+	to, rerr := w.Store.DeliveryRecipient(d.ID)
+	// Its person was removed from the waitlist after this batch was read, and
+	// the delivery went with them.
+	if errors.Is(rerr, store.ErrNotFound) {
+		return true, nil
+	}
+	if rerr != nil {
+		log.Printf("broadcaster: recipient of %s: %v", d.ID, rerr)
+		return true, w.Store.MarkDeliveryFailed(d.ID, "recipient lookup failed", w.MaxAttempts)
+	}
+	subject, mail := letter.ForWaitlist(to.Waitlist, b.Subject, b.Body,
+		letter.Person{Name: to.Name, Email: d.Email, Position: to.Position})
+
+	// Written before the email is handed over, so that whatever ends the program
+	// from here on, it is not sent twice. One that can't be written is not sent.
+	started, err := w.Store.StartDelivery(d.ID)
+	if err != nil || !started {
+		return true, err
+	}
+
+	// The send is guarded per delivery, not per batch. A panic here used to
+	// escape RunOnce, and once the worker loop recovered it the loop saw
+	// n = 0, err = nil — indistinguishable from an empty queue. So the
+	// poisoned row was retried every Idle interval forever, its attempts
+	// never incremented, its broadcast never finalized, and the operator's
+	// progress page never resolved. Treating a panic as a failed send lets
+	// it exhaust MaxAttempts and stop, which is what an erroring send
+	// already did.
+	sendErr := w.sendGuarded(d.Email, subject, mail)
+	// The stop ended the send. Its error names the address, and is not logged.
+	cut := errors.Is(sendErr, context.Canceled)
+	// What became of it, kept until the data takes it: asked again, the mail
+	// server would get the email twice.
+	var answer func() error
+	var lost mayHaveArrived
+	switch {
+	case errors.As(sendErr, &lost):
+		// Never sent again: its one try was the last.
+		if !cut {
+			log.Printf("broadcaster: delivery %s: %v", d.ID, sendErr)
+		}
+		why := lost.Unconfirmed()
+		answer = func() error { return w.Store.MarkDeliveryFailed(d.ID, why, 1) }
+	case cut:
+		answer = func() error { return w.Store.ReturnDelivery(d.ID) }
+	case sendErr != nil:
+		why := sendErr.Error()
+		answer = func() error { return w.Store.MarkDeliveryFailed(d.ID, why, w.MaxAttempts) }
+	default:
+		answer = func() error { return w.Store.MarkDeliverySent(d.ID) }
+	}
+	if err := answer(); err != nil {
+		w.unwritten = answer
+		return true, err
+	}
+	if cut {
+		w.Work.GiveUp("email")
+		return false, nil
+	}
+	w.sleep()
+	return true, nil
 }
 
 // runOnceSafely is RunOnce with any escaping panic turned into an error.
@@ -238,9 +281,9 @@ func Tries(set int) int {
 	return set
 }
 
-// Start launches the worker goroutine. It runs until the process exits, waking
-// on Notify() or every Idle interval to check for new work. Calling Start()
-// more than once is a no-op; only one goroutine is ever launched.
+// Start launches the worker. It runs until a stop begins, waking on Notify() or
+// every Idle interval to check for new work. Calling Start() more than once is a
+// no-op; only one worker is ever launched.
 func (w *Worker) Start() {
 	w.startOnce.Do(func() {
 		if w.BatchSize <= 0 {
@@ -251,22 +294,19 @@ func (w *Worker) Start() {
 			w.Idle = 5 * time.Second
 		}
 		w.ensureSignal()
-		go func() {
-			for {
+		// A round is counted under no name: a stop waits for it, and its emails
+		// are counted by themselves.
+		w.Work.Whenever("", w.Idle, w.signal, func() {
+			for !w.Work.Stopped() {
 				n, err := w.runOnceSafely()
 				if err != nil {
 					log.Printf("broadcaster: run error: %v", err)
-					time.Sleep(w.Idle)
-					continue
 				}
-				if n == 0 {
-					select {
-					case <-w.signal:
-					case <-time.After(w.Idle):
-					}
+				if err != nil || n == 0 {
+					return
 				}
 			}
-		}()
+		})
 	})
 }
 
