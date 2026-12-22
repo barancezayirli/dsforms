@@ -1,0 +1,232 @@
+package store
+
+import (
+	"fmt"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/google/uuid"
+	"golang.org/x/crypto/bcrypt"
+)
+
+// User represents a user account.
+type User struct {
+	ID                string
+	Username          string
+	IsDefaultPassword bool
+	CreatedAt         time.Time
+	passwordHash      string
+}
+
+// GetUserByUsername looks up a user by username.
+func (s *Store) GetUserByUsername(username string) (User, error) {
+	var u User
+	var isDefault int
+	err := s.conn().QueryRow(
+		"SELECT id, username, password, is_default_password, created_at FROM users WHERE username = ?",
+		username,
+	).Scan(&u.ID, &u.Username, &u.passwordHash, &isDefault, &u.CreatedAt)
+	if err != nil {
+		return User{}, fmt.Errorf("user not found: %w", err)
+	}
+	u.IsDefaultPassword = isDefault == 1
+	return u, nil
+}
+
+// GetUserByID looks up a user by ID.
+func (s *Store) GetUserByID(id string) (User, error) {
+	var u User
+	var isDefault int
+	err := s.conn().QueryRow(
+		"SELECT id, username, password, is_default_password, created_at FROM users WHERE id = ?",
+		id,
+	).Scan(&u.ID, &u.Username, &u.passwordHash, &isDefault, &u.CreatedAt)
+	if err != nil {
+		return User{}, fmt.Errorf("get user by id: %w", err)
+	}
+	u.IsDefaultPassword = isDefault == 1
+	return u, nil
+}
+
+// ListUsers returns all users.
+func (s *Store) ListUsers() ([]User, error) {
+	rows, err := s.conn().Query(
+		"SELECT id, username, password, is_default_password, created_at FROM users ORDER BY created_at",
+	)
+	if err != nil {
+		return nil, fmt.Errorf("list users: %w", err)
+	}
+	defer rows.Close()
+
+	var users []User
+	for rows.Next() {
+		var u User
+		var isDefault int
+		if err := rows.Scan(&u.ID, &u.Username, &u.passwordHash, &isDefault, &u.CreatedAt); err != nil {
+			return nil, fmt.Errorf("list users: %w", err)
+		}
+		u.IsDefaultPassword = isDefault == 1
+		users = append(users, u)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("list users: %w", err)
+	}
+	return users, nil
+}
+
+// MinPasswordLength is the shortest password this instance will store.
+//
+// Enforced on write, in the store, because that is where all four *operator*
+// ways of setting a password converge: the admin form, the account page,
+// `formward user add` and `formward user set-password`. There was no check on any
+// of them, so an account could be created with an EMPTY password and would then
+// log in normally with full admin rights — verified against a running instance
+// before this was added.
+//
+// The default-admin seed is a fifth path and does not converge here: it hashes
+// and INSERTs directly, so it is exempt by construction rather than by
+// permission. That is deliberate — see the note on login below — but it means
+// "every path that sets a password is checked" is false as stated, and the
+// exemption is worth knowing about before adding a sixth.
+//
+// Twelve, not eight, because the markup said twelve first and the two never
+// agreed: the Nocturne port put "minimum 12 characters" into account.html and
+// users_new.html on 2026-09-09, a day before any minimum existed in code, and
+// when one arrived it was 8. Both numbers were picked a day apart, so neither
+// is a long-standing promise — but 12 is the one operators were shown, and
+// raising the check is the direction that does not weaken anything. Neither
+// page states it now; both call minPassword, which reads this.
+//
+// Deliberately not enforced on login. Existing accounts may hold shorter
+// passwords, and rejecting them at the door would lock people out of their own
+// data to fix a problem they cannot then log in to fix. Note this is not only
+// an upgrade concern: the seed below writes a 5-character password, so a fresh
+// install starts with one too.
+const MinPasswordLength = 12
+
+// ErrPasswordTooShort is returned by CreateUser and UpdatePassword.
+var ErrPasswordTooShort = fmt.Errorf("password must be at least %d characters", MinPasswordLength)
+
+// passwordCost is the bcrypt strength of a stored password. The cheap one cannot
+// reach a released program: testing.Testing() is false in any binary not built by
+// `go test`. It is deliberately not a setting.
+func passwordCost() int {
+	if testing.Testing() {
+		return bcrypt.MinCost
+	}
+	return 12
+}
+
+// CreateUser creates a new user with a bcrypt-hashed password.
+func (s *Store) CreateUser(username, password string) error {
+	if len(password) < MinPasswordLength {
+		return ErrPasswordTooShort
+	}
+	hash, err := bcrypt.GenerateFromPassword([]byte(password), passwordCost())
+	if err != nil {
+		return fmt.Errorf("create user: %w", err)
+	}
+	id := uuid.New().String()
+	_, err = s.conn().Exec(
+		"INSERT INTO users (id, username, password, is_default_password) VALUES (?, ?, ?, 0)",
+		id, username, string(hash),
+	)
+	if err != nil {
+		return fmt.Errorf("create user: %w", err)
+	}
+	return nil
+}
+
+// UpdatePassword updates a user's password and clears IsDefaultPassword.
+func (s *Store) UpdatePassword(userID, newPassword string) error {
+	if len(newPassword) < MinPasswordLength {
+		return ErrPasswordTooShort
+	}
+	hash, err := bcrypt.GenerateFromPassword([]byte(newPassword), passwordCost())
+	if err != nil {
+		return fmt.Errorf("update password: %w", err)
+	}
+	result, err := s.conn().Exec(
+		"UPDATE users SET password = ?, is_default_password = 0 WHERE id = ?",
+		string(hash), userID,
+	)
+	if err != nil {
+		return fmt.Errorf("update password: %w", err)
+	}
+	n, _ := result.RowsAffected()
+	if n == 0 {
+		return fmt.Errorf("update password: user not found")
+	}
+	return nil
+}
+
+// DeleteUser deletes a user. Fails if it's the last remaining user.
+func (s *Store) DeleteUser(id string) error {
+	tx, err := s.conn().Begin()
+	if err != nil {
+		return fmt.Errorf("delete user: %w", err)
+	}
+	defer tx.Rollback()
+
+	var count int
+	if err := tx.QueryRow("SELECT COUNT(*) FROM users").Scan(&count); err != nil {
+		return fmt.Errorf("delete user: %w", err)
+	}
+	if count <= 1 {
+		return fmt.Errorf("cannot delete the last user")
+	}
+	result, err := tx.Exec("DELETE FROM users WHERE id = ?", id)
+	if err != nil {
+		return fmt.Errorf("delete user: %w", err)
+	}
+	n, _ := result.RowsAffected()
+	if n == 0 {
+		return fmt.Errorf("delete user: user not found")
+	}
+	return tx.Commit()
+}
+
+// HasDefaultPassword checks if a user still has the default password.
+func (s *Store) HasDefaultPassword(userID string) (bool, error) {
+	var isDefault int
+	err := s.conn().QueryRow(
+		"SELECT is_default_password FROM users WHERE id = ?",
+		userID,
+	).Scan(&isDefault)
+	if err != nil {
+		return false, fmt.Errorf("has default password: %w", err)
+	}
+	return isDefault == 1, nil
+}
+
+// CheckPassword verifies a plaintext password against the stored hash for a user.
+func (s *Store) CheckPassword(username, password string) (User, error) {
+	u, err := s.GetUserByUsername(username)
+	if err != nil {
+		return User{}, fmt.Errorf("check password: %w", err)
+	}
+	if err := bcrypt.CompareHashAndPassword([]byte(u.passwordHash), []byte(password)); err != nil {
+		return User{}, fmt.Errorf("check password: %w", err)
+	}
+	return u, nil
+}
+
+// Initials returns up to two uppercase letters for the avatar in the sidebar
+// and the submission reader. Falls back to "?" so the avatar circle is never
+// empty — an empty circle reads as a rendering bug rather than a person.
+func (u User) Initials() string {
+	fields := strings.Fields(strings.ReplaceAll(u.Username, ".", " "))
+	switch {
+	case len(fields) == 0:
+		return "?"
+	case len(fields) == 1:
+		r := []rune(fields[0])
+		if len(r) == 1 {
+			return strings.ToUpper(string(r[0]))
+		}
+		return strings.ToUpper(string(r[0:2]))
+	default:
+		return strings.ToUpper(string([]rune(fields[0])[0:1]) + string([]rune(fields[1])[0:1]))
+	}
+}
