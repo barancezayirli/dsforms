@@ -80,9 +80,6 @@ func (h *harness) again(t *testing.T) {
 func TestAnAgentIsToldThatARequestFailedWhicheverQueryFails(t *testing.T) { // T15-AC2
 	t.Parallel()
 	for i, c := range toolCalls {
-		if c.tool == "mark_spam" {
-			continue // its case comes with a change of the tool: T15-tests.md
-		}
 		t.Run(fmt.Sprint(i+1, " ", c.tool), func(t *testing.T) {
 			t.Parallel()
 			h := newHarness(t, "read", "write", "delete")
