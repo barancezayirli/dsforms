@@ -113,7 +113,7 @@ func (q *queries) eachTime(t *testing.T, ask func(n int) answer, meanwhile func(
 	t.Helper()
 	for n := 1; n <= 50; n++ {
 		var a answer
-		asked := q.during(func(at int) bool {
+		asked := q.During(func(at int) bool {
 			if at == n {
 				meanwhile(n)
 			}

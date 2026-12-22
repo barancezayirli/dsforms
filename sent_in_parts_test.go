@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/barancezayirli/formward/internal/mail"
+	"github.com/barancezayirli/formward/internal/ownprocess"
 	"github.com/barancezayirli/formward/internal/postbox"
 	"github.com/barancezayirli/formward/internal/store"
 )
@@ -456,6 +457,9 @@ func TestAPostMeansTheSameHoweverItIsSent(t *testing.T) { // GRD-AC50, GRD-R22, 
 	for who, accept := range map[string]string{"a browser": chrome, "a program": asJSON} {
 		t.Run(who, func(t *testing.T) {
 			t.Parallel()
+			if !ownprocess.Is(t) {
+				return
+			}
 			ways := []struct {
 				how string
 				put func(...entry) (kind, body string)

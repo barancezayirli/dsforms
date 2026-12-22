@@ -458,7 +458,7 @@ func TestWhatCouldNotBeDoneIsNeverSaidToBeDone(t *testing.T) { // GRD-AC49, GRD-
 		// The post has few queries: one refused alone is enough to look at.
 		for n := 1; ; n++ {
 			var a answer
-			if asked := q.during(func(at int) bool { return at >= n }, func() { a = v.post(tt.path, tt.form) }); asked < n {
+			if asked := q.During(func(at int) bool { return at >= n }, func() { a = v.post(tt.path, tt.form) }); asked < n {
 				break
 			}
 			if v.uncheckedSignIn(a) {

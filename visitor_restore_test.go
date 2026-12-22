@@ -257,11 +257,7 @@ func TestWhoReadsDuringARestoreNeedsNoNewConnection(t *testing.T) {
 			}
 		}
 	}
-	opened := func() int {
-		q.mu.Lock()
-		defer q.mu.Unlock()
-		return q.n
-	}
+	opened := q.Asked
 	read(16)
 	rush := opened()
 	none := func(when string) {

@@ -254,7 +254,7 @@ func TestSigningOutEmptiesWhatTheBrowserKept(t *testing.T) { // GRD-AC28, decide
 		"signing out of a sign-in that was ended already": {ended, nil},
 	} {
 		var a answer
-		q.during(out.refuse, func() { a = out.v.post("/admin/logout", nil) })
+		q.During(out.refuse, func() { a = out.v.post("/admin/logout", nil) })
 		if a.status != http.StatusFound || !strings.HasPrefix(a.to, "/admin/login") || !slices.Equal(a.header.Values("Clear-Site-Data"), []string{`"cache"`}) {
 			t.Errorf("%s answers %d, to %q, with Clear-Site-Data %q, want the sign-in page and \"cache\" and nothing else", what, a.status, a.to, a.header.Values("Clear-Site-Data"))
 		}

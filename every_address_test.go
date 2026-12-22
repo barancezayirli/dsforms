@@ -12,6 +12,7 @@ import (
 	"testing"
 
 	"github.com/barancezayirli/formward/internal/auth"
+	"github.com/barancezayirli/formward/internal/ownprocess"
 	"github.com/barancezayirli/formward/internal/store"
 )
 
@@ -31,6 +32,9 @@ func (v *visitor) asked(path string) answer {
 // its page, so a browser that kept it would show it alone after Back.
 func TestAPieceIsNeverKeptInPlaceOfItsPage(t *testing.T) { // GRD-AC48, GRD-AC25
 	t.Parallel()
+	if !ownprocess.Is(t) {
+		return
+	}
 	r, s := oauthRouter(t, site, true)
 	v := admin(t, r)
 	fill(t, v, s)

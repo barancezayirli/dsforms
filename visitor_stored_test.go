@@ -193,7 +193,7 @@ func TestAFormDeletedWhileAPostIsUnderWay(t *testing.T) { // GRD-AC41, T14-1
 			had := rows(in)
 			do("CREATE TEMP TABLE kept AS SELECT * FROM main." + of)
 			var a answer
-			asked := q.during(func(at int) bool {
+			asked := q.During(func(at int) bool {
 				if at == n {
 					do("DELETE FROM main." + of)
 				}

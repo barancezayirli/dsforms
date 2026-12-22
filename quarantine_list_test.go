@@ -9,6 +9,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/barancezayirli/formward/internal/ownprocess"
 )
 
 // The quarantine as a list (T11): its pages, its numbers and its columns.
@@ -113,6 +115,9 @@ func readQuarantine(t *testing.T, a answer) numbers {
 
 func TestTheQuarantineIsNeverFalseWhicheverQueryFails(t *testing.T) { // GRD-AC43, GRD-AC23, GRD-D22, spam.quarantine.12, design E9
 	t.Parallel()
+	if !ownprocess.Is(t) {
+		return
+	}
 	r, s := testRouter(t)
 	fillAmounts(t, s) // 21 held, 8 of them in the last 30 days, beside 12 that were not
 	var id string

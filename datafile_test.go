@@ -43,8 +43,10 @@ func forAnyFolder(t *testing.T) string {
 
 var anyFolder = &build{name: "for-any-folder"}
 
-// build is the program linked once for all the tests that need it like that, as
-// forAnyFolder says and with these variables of package main set too.
+// build is the program for all the tests that need it like that. With nothing set it is
+// linked as forAnyFolder says. With variables of package main set it is this test binary
+// itself, which then runs main and nothing else (see TestMain): so it is watched for
+// races as the tests are, and what it runs counts as tested.
 type build struct {
 	name string
 	set  map[string]string
@@ -55,10 +57,11 @@ func (b *build) path(t *testing.T) string {
 	t.Helper()
 	path := filepath.Join(shared, b.name)
 	b.once.Do(func() {
-		flags := "VERSION=0.0.0-test -X github.com/barancezayirli/formward/internal/config.dataDir=data"
-		for name, value := range b.set {
-			flags += " -X main." + name + "=" + value
+		if len(b.set) > 0 {
+			b.ofTheseTests(t, path)
+			return
 		}
+		flags := "VERSION=0.0.0-test -X github.com/barancezayirli/formward/internal/config.dataDir=data"
 		if err := os.Rename(buildAsReleased(t, flags), path); err != nil {
 			t.Fatal(err)
 		}

@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/barancezayirli/formward/internal/ownprocess"
 	"github.com/barancezayirli/formward/internal/screen"
 	"github.com/barancezayirli/formward/internal/store"
 )
@@ -429,6 +430,9 @@ func TestARuleThatIsThereAlreadyIsNotMadeTwice(t *testing.T) { // GRD-AC24
 
 func TestTwoPeopleWithTheSameHeldMessage(t *testing.T) { // GRD-R20, GRD-AC23
 	t.Parallel()
+	if !ownprocess.Is(t) {
+		return
+	}
 	r, s := testRouter(t)
 	aForm(t, s, "f1", "Contact")
 	v := admin(t, r)
@@ -562,7 +566,7 @@ func TestWhatCouldNotBeDoneInTheQuarantineIsNeverSaidToBeDone(t *testing.T) { //
 		}
 		for n := 1; n < 50; n++ {
 			var a answer
-			if asked := q.during(func(at int) bool { return at >= n }, func() { a = v.post(tt.path, tt.form) }); asked < n {
+			if asked := q.During(func(at int) bool { return at >= n }, func() { a = v.post(tt.path, tt.form) }); asked < n {
 				break
 			}
 			if v.uncheckedSignIn(a) {

@@ -7,6 +7,7 @@
 package ownprocess
 
 import (
+	"flag"
 	"fmt"
 	"os"
 	"os/exec"
@@ -37,6 +38,8 @@ func Is(t T) bool {
 	if until, ok := t.Deadline(); ok { // it ends before we are ended, and says where it was
 		args = append(args, fmt.Sprint("-test.timeout=", max(time.Until(until)*9/10, time.Second)))
 	}
+	// What go test -cover counts there counts here too.
+	args = append(args, "-test.gocoverdir="+flag.Lookup("test.gocoverdir").Value.String())
 	again := exec.Command(os.Args[0], args...)
 	// The race detector would keep it for a second as it ends.
 	again.Env = append(os.Environ(), alone+"="+t.Name(), "GORACE=atexit_sleep_ms=0 "+os.Getenv("GORACE"))
