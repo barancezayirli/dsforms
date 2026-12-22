@@ -12,8 +12,8 @@ import (
 // SQLite lets one connection write at a time, and the others try again and again:
 // who gets the turn is luck, and in a rush some have none until they give up. So
 // the writers of one pool stand in a queue, and only the first asks SQLite. A
-// command beside the server and a restore are writers from outside: they meet the
-// first of the queue. Readers never wait in it.
+// restore stands in it like any write. A command beside the server is a writer from
+// outside: it meets the first of the queue. Readers never wait in it.
 
 var errBusy = errors.New("The database is busy with another write. Wait and try again.")
 

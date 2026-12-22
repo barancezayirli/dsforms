@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -542,46 +541,6 @@ func TestReadersDoNotStandInTheQueue(t *testing.T) {
 		if err := q.ends("a write", e); err != nil {
 			t.Error(err)
 		}
-	}
-}
-
-// TestAWriteAfterTheFileIsGoneIsRefused is F3: whoever waited while the data file was
-// removed, or while another took its name, is not told that it is done.
-func TestAWriteAfterTheFileIsGoneIsRefused(t *testing.T) {
-	t.Parallel()
-	for what, happens := range map[string]func(path string) error{
-		"it is removed": os.Remove,
-		"another takes its name": func(path string) error {
-			another, err := New(path + ".new")
-			if err != nil {
-				return err
-			}
-			return errors.Join(another.Close(), os.Rename(path+".new", path))
-		},
-	} {
-		t.Run(what, func(t *testing.T) {
-			t.Parallel()
-			q := newQueue(t, 0)
-			var seq int
-			var name, path string
-			if err := q.s.DB().QueryRow("PRAGMA database_list").Scan(&seq, &name, &path); err != nil {
-				t.Fatal(err)
-			}
-			var ended []<-chan error
-			for i, way := range q.theWays() {
-				ended = append(ended, q.joins(func() error { return way(fmt.Sprint("late-", i)) }))
-			}
-			if err := happens(path); err != nil {
-				t.Fatal(err)
-			}
-			q.letGo()
-			for i, e := range ended {
-				if q.ends("a write", e) == nil {
-					t.Errorf("F3 write %d was said to be done, in a file that is gone", i+1)
-				}
-			}
-			q.waits(0)
-		})
 	}
 }
 

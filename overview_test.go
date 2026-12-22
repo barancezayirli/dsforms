@@ -571,8 +571,10 @@ func TestSomeoneSendingTooFastIsNamed(t *testing.T) { // GRD-AC18, home.overview
 // DBPath it serves that data file, else an empty one.
 func routerWith(t *testing.T, d serverDeps) (*chi.Mux, *store.Store) {
 	t.Helper()
-	if d.cfg.DBPath == "" {
+	data := d.cfg.DBPath
+	if data == "" {
 		d.cfg.DBPath = t.TempDir() + "/own.db"
+		data = oneCache(d.cfg.DBPath)
 	}
 	if d.cfg.BaseURL == "" {
 		d.cfg.BaseURL = site
@@ -584,7 +586,7 @@ func routerWith(t *testing.T, d serverDeps) (*chi.Mux, *store.Store) {
 	if d.templates == nil {
 		d.templates = shippedTemplates(t)
 	}
-	s := installAt(t, d.cfg.DBPath)
+	s := installAt(t, data)
 	t.Cleanup(func() { closeAll(t, s) })
 	d.store = s
 	return routes(d), s
