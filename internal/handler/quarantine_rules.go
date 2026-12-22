@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"log"
 	"net/http"
-	"strings"
 
 	"github.com/barancezayirli/formward/internal/flash"
 	"github.com/barancezayirli/formward/internal/screen"
@@ -147,7 +146,7 @@ func (h *QuarantineHandler) AddRule(w http.ResponseWriter, r *http.Request) {
 		case errors.Is(err, store.ErrRuleExists):
 			msg = "That rule already exists."
 		case errors.As(err, &invalid):
-			kind, msg = "error", refusal(typed)
+			kind, msg = "error", invalid.Error()
 		case held == "":
 			h.broke(w, err)
 			return
@@ -168,33 +167,6 @@ func (h *QuarantineHandler) AddRule(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	http.Redirect(w, r, "/admin/rules", http.StatusSeeOther)
-}
-
-// refusal says in a sentence what is wrong with a rule that can't be one. The
-// program's own error is for the log.
-func refusal(typed screen.Rule) string {
-	value := strings.Join(strings.Fields(typed.Value), " ")
-	if value == "" {
-		return "Type what the rule is for."
-	}
-	var what string
-	switch {
-	case typed.Kind != screen.KindBlock && typed.Kind != screen.KindAllow:
-		return "That kind of rule does not exist."
-	case typed.Type == screen.TypeEmail:
-		what = "it is not an email address"
-	case typed.Type == screen.TypeDomain:
-		what = "it is not a domain such as example.com"
-	case typed.Type == screen.TypeIP:
-		what = "it is not an IP address"
-	case typed.Type == screen.TypeCIDR:
-		what = "it is not an address range such as 45.155.204.0/24"
-	case typed.Type == screen.TypeKeyword:
-		what = "a keyword needs at least two characters"
-	default:
-		return "That kind of rule does not exist."
-	}
-	return "A rule can't be made of " + value + ", because " + what + "."
 }
 
 // DeleteRule removes a rule.

@@ -3,6 +3,8 @@ package store
 import (
 	"fmt"
 	"time"
+
+	"github.com/barancezayirli/formward/internal/sender"
 )
 
 // Form represents a form endpoint.
@@ -30,7 +32,7 @@ type FormSummary struct {
 func (s *Store) CreateForm(f Form) error {
 	_, err := s.conn().Exec(
 		"INSERT INTO forms (id, name, email_to, redirect, webhook_url, webhook_format, spam_threshold) VALUES (?, ?, ?, ?, ?, ?, ?)",
-		f.ID, f.Name, f.EmailTo, f.Redirect, f.WebhookURL, f.WebhookFormat, f.SpamThreshold,
+		f.ID, f.Name, sender.WithoutDot(f.EmailTo), f.Redirect, f.WebhookURL, f.WebhookFormat, f.SpamThreshold,
 	)
 	if err != nil {
 		return fmt.Errorf("create form: %w", err)
@@ -115,7 +117,21 @@ const formColumns = "id, name, email_to, redirect, webhook_url, webhook_format, 
 
 // columns are where a row of formColumns is read into.
 func (f *Form) columns() []any {
-	return []any{&f.ID, &f.Name, &f.EmailTo, &f.Redirect, &f.WebhookURL, &f.WebhookFormat, &f.CreatedAt, &f.SpamThreshold}
+	return []any{&f.ID, &f.Name, (*address)(&f.EmailTo), &f.Redirect, &f.WebhookURL, &f.WebhookFormat, &f.CreatedAt, &f.SpamThreshold}
+}
+
+// address is a form's address as it is read: an older version saved one with the
+// dot at the end of its domain, which stays in the database and nowhere else.
+type address string
+
+// Scan reads the column, which is never NULL.
+func (a *address) Scan(src any) error {
+	text, ok := src.(string)
+	if !ok {
+		return fmt.Errorf("an address that is %T, not a text", src)
+	}
+	*a = address(sender.WithoutDot(text))
+	return nil
 }
 
 // UpdateForm updates a form's fields.
@@ -123,7 +139,7 @@ func (f *Form) columns() []any {
 func (s *Store) UpdateForm(f Form) error {
 	result, err := s.conn().Exec(
 		"UPDATE forms SET name = ?, email_to = ?, redirect = ?, webhook_url = ?, webhook_format = ?, spam_threshold = ? WHERE id = ?",
-		f.Name, f.EmailTo, f.Redirect, f.WebhookURL, f.WebhookFormat, f.SpamThreshold, f.ID,
+		f.Name, sender.WithoutDot(f.EmailTo), f.Redirect, f.WebhookURL, f.WebhookFormat, f.SpamThreshold, f.ID,
 	)
 	if err != nil {
 		return fmt.Errorf("update form: %w", err)

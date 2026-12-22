@@ -23,7 +23,12 @@ func ReadAddress(typed string) (name, address string, err error) {
 	case strings.IndexFunc(s, Breaks) >= 0:
 		return "", "", errors.New("it has a line break or a control character in it")
 	}
-	if a, parseErr := mail.ParseAddress(s); parseErr == nil {
+	a, parseErr := mail.ParseAddress(s)
+	if parseErr != nil {
+		s = WithoutDot(s)
+		a, parseErr = mail.ParseAddress(s)
+	}
+	if parseErr == nil {
 		return a.Name, a.Address, nil
 	}
 	if strings.HasSuffix(s, ">") {
@@ -70,7 +75,7 @@ func InBrackets(s string, open int) (name, address string, ok bool) {
 // quotes it needs, such as "john doe@b.example". Whatever it gives can be read by
 // an email program once it is quoted.
 func Bare(s string) (address string, ok bool) {
-	s = strings.TrimSuffix(s, ".") // of a whole domain name
+	s = WithoutDot(s)
 	if a, err := mail.ParseAddress("<" + s + ">"); err == nil {
 		return a.Address, true
 	}
@@ -80,6 +85,21 @@ func Bare(s string) (address string, ok bool) {
 	}
 	a, err := mail.ParseAddress((&mail.Address{Address: s}).String())
 	return s, err == nil && a.Address == s
+}
+
+// WithoutDot is a typed address as it is kept, shown and told to a mail server:
+// without the dot at the end of a whole domain name, which may stand before a
+// last ">". Anything else is as it was.
+func WithoutDot(typed string) string {
+	s, end := strings.TrimSpace(typed), ""
+	if inner, ok := strings.CutSuffix(s, ">"); ok {
+		s, end = inner, ">"
+	}
+	cut, ok := strings.CutSuffix(s, ".")
+	if !ok || !strings.Contains(cut, "@") || strings.HasSuffix(cut, ".") {
+		return typed
+	}
+	return cut + end
 }
 
 var inQuotes = regexp.MustCompile(`^"(?:[^"\\]|\\.)*"$`)
@@ -94,14 +114,38 @@ func NameBefore(s string, i int) string {
 }
 
 // Setting is a value of the settings without the quotes around the whole of it,
-// which YAML and .env files leave there.
+// which YAML and .env files leave there. Two texts in quotes, one at each end,
+// are not quotes around the whole and stay.
 func Setting(s string) string {
 	s = strings.TrimSpace(s)
-	for len(s) > 1 && (s[0] == '"' || s[0] == '\'') && s[len(s)-1] == s[0] {
+	for len(s) > 1 && (s[0] == '"' || s[0] == '\'') && s[len(s)-1] == s[0] && onePair(s) {
 		s = strings.TrimSpace(s[1 : len(s)-1])
 	}
 	return s
 }
+
+// onePair says that the quotes at the two ends of s are one pair: inside, there
+// is no quote of their kind, or the first one opens a text of its own. A quote
+// behind a "\" in double quotes, or an apostrophe between two letters, is none.
+func onePair(s string) bool {
+	q, skip := s[:1], escaped
+	if q == "'" {
+		skip = apostrophe
+	}
+	inner := skip.ReplaceAllString(s[1:len(s)-1], "x")
+	i := strings.Index(inner, q)
+	if i < 0 {
+		return true
+	}
+	// It opens a text: nothing or a blank is before it, and a word after it.
+	return (i == 0 || strings.TrimRight(inner[:i], " \t") != inner[:i]) &&
+		i+1 < len(inner) && !strings.ContainsRune(" \t,;<>", rune(inner[i+1]))
+}
+
+var (
+	escaped    = regexp.MustCompile(`\\.`)
+	apostrophe = regexp.MustCompile(`\pL'\pL`)
+)
 
 // ReadsAsItself says that an email to this address, as it is stored and shown,
 // goes to it and to no other.
