@@ -102,11 +102,12 @@ func (w *Worker) RunOnce() (int, error) {
 		if !w.takeBack() {
 			return 0, nil
 		}
-		if err := answer(); err != nil {
-			w.keep(answer)
+		// Let go of first: a try that breaks is the last one, and costs this
+		// answer alone. Settling then says that its email may have arrived.
+		w.unwritten = nil
+		if err := w.writeKept(answer); err != nil {
 			return 0, err
 		}
-		w.unwritten = nil
 	}
 	// Between two rounds no email is under way, and every answer that is known is
 	// written, so a row that says so has none to come.
@@ -246,6 +247,18 @@ func (w *Worker) keep(answer func() error) {
 			w.Work.GiveUp("email")
 		}
 	})
+}
+
+// writeKept tries a kept answer again. Its email is under way while it does, so
+// that a stop which begins now waits for it.
+func (w *Worker) writeKept(answer func() error) error {
+	done := w.Work.Begin("email")
+	defer done()
+	err := answer()
+	if err != nil {
+		w.keep(answer)
+	}
+	return err
 }
 
 // runOnceSafely is RunOnce with any escaping panic turned into an error.

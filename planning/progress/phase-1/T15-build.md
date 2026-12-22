@@ -41,3 +41,7 @@ test-check: the 11 test files with `RequireAuth(…, nil)` have their `Test chan
 - `go test ./...`, `make cover` and gates 1 to 5 pass. e2e: 504 of 505; `e2e/workflow.spec.ts:64` wants the old `go test`
   command of .github/workflows/test.yml, which the merged GitHub step changed. Not pushed.
 - Seen once under load: `TestAStopRecordsWhenATokenWasLastUsed` found -wal and -shm beside the data file (60 runs alone pass).
+
+## The strict review
+- V1, V2: `writeKept` lets go of the answer, then counts it as "email" while it tries it.
+- V5: the sweep of uploads and of unfinished backups take only names the program makes; `filesNamed` takes patterns.
