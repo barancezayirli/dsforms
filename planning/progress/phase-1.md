@@ -170,3 +170,5 @@
 - 2026-12-22 13:00 F6 merged at 5ada3b2: five restores under 40 writers and eight uploads tried by the lead on the final build, none lost, six refused with the reason in the log; the full gate is running
 - 2026-12-22 13:00 F7: no Critical in the strict review; its findings go to the test author. T15 first part: no Critical; its findings go to the test author
 - 2026-12-22 13:04 F6 done: the gate passed 6 of 6 on the merge 5ada3b2
+- 2026-12-22 13:08 T18 built at 9de02ad, gate 6 of 6; tried by the lead beside the old filter: robots held 60 of 60 (47), people 2 of 16 (5), but names from languages outside Europe are flagged too often: the table learns more languages, and the tests get a limit for each language
+- 2026-12-22 13:08 F7: tests for the review's findings at a64dfc2, being built
