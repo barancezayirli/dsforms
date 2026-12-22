@@ -10,6 +10,7 @@ import (
 	"testing"
 	"text/template/parse"
 
+	"github.com/barancezayirli/formward/internal/astcheck"
 	"github.com/barancezayirli/formward/internal/handler"
 )
 
@@ -567,13 +568,18 @@ func TestMainKeepsNoListOfPages(t *testing.T) {
 	if len(templates) != len(handler.Pages) {
 		t.Errorf("the program parses %d pages, handler.Pages has %d", len(templates), len(handler.Pages))
 	}
-	source, err := os.ReadFile("main.go")
-	if err != nil {
-		t.Fatal(err)
+	// Whichever file of package main it is in.
+	_, files := astcheck.Package(t, ".")
+	var named []string
+	for _, file := range files {
+		named = append(named, astcheck.Strings(file)...)
+	}
+	if !slices.Contains(named, "404.html") {
+		t.Fatal("package main names no page at all, so this looks past it")
 	}
 	for _, p := range handler.Pages {
-		if p.File != "404.html" && p.File != "500.html" && strings.Contains(string(source), `"`+p.File+`"`) {
-			t.Errorf("main.go names %s itself; it reads handler.Pages", p.File)
+		if p.File != "404.html" && p.File != "500.html" && slices.Contains(named, p.File) {
+			t.Errorf("package main names %s itself; it reads handler.Pages", p.File)
 		}
 	}
 }

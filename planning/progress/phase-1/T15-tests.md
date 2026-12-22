@@ -19,8 +19,6 @@ No stub. Red until the build: `cover_test.go`; signed_in_failure_test.go and aut
 - handler: 103 error checks switched off one by one, 55 found by the new tests and 14 more by the older ones. The 34
   that stay green only write a log line, say again what another line says too, or are in "Can't happen" below.
 - mcpserver: tools.go, 31 error checks, 16 checks of what a token may do, 6 of pages, limits and names; handler's, one by one: this note at a433ab7; auth, flash, sender, screen, addr, rules: each new case
-**The review's C1 to C4**: signing_out_test.go, token_unread_test.go, cover_test.go, empty_address_test.go. All green since the build.
-
 Can't happen, may stay: chart.go 84 and 87, overview.go 341, tokens.go 617, submit.go 242 and 290, waitlist_submit.go 114 and 170, oauth.go 134 and 316, submissions_reader.go 69.
 
 ## Second part
@@ -35,6 +33,15 @@ Can't happen, may stay: chart.go 84 and 87, overview.go 341, tokens.go 617, subm
 - Broken, and found: backup.go 74, 81, 138, 231, 235, 297, 391; restore.go 38; sqlfile.go 95, 164, 178, 188, 194, 198, 200; beside.go 25, 106; ratelimit.go 74, 134, 228; digest.go 60, 69, 108, 116.
 - `TestABackupOfEveryKindIsRestored`: 14 kinds, 28 restores and the same checks before and after. Each kind has a process of its own (`internal/ownprocess`): SQLite's memory
   has one lock in a process. With -race at a load of 75 to 116, the slowest kind: 15.2 to 18.4 s before, 3.9 to 5.8 s now. So also the killed restore and four of the root.
-- `TestARuleCountsEachMessageOnceWhenManyArriveAtOnce` (F3): what filterrules_test.go held before, and many at once.
-- The files over 750 lines are split; datafile_test.go waits for F7.
-- Left: store (a stored message that can't be decoded, a held one saved half way), broadcaster, dirstate, root, GitHub's step, data_failure_test.go's refuser onto `dbfail`.
+
+## Last part, after F7
+| Package | Before | After | New files |
+|---|---|---|---|
+| . (main.go, stop.go) | 61.7 | 90 | start_test.go; program_test.go: a program with settings of its own is this test binary, so it counts |
+| internal/store | 75.4 | 91.4 | failing_test.go (every method, each query and each table refused; a new method needs a case), stored_test.go, a rule in invariants_test.go |
+| internal/broadcaster | 58.7 | 95.0 | worker_test.go, unwritten_test.go |
+| internal/underway, internal/ratelimit | 74.7, 95.1 | 98.9, 100 | in their test files, on a virtual clock; the digest's `Start` in digest_test.go |
+
+- **Red until the build**, F7's last look: three tests of unwritten_test.go, `TestAnEmailWhoseAnswerCanNotBeWrittenIsCountedAtAStop`.
+- Broken, each seen red: 15 lines of broadcaster.go, 15 of the loops, 34 of the store, 7 of main.go.
+- A start is tried with the disk full at 72 places. No test of the root but `TestSlow_` takes 10 s; no test file has 750 lines.
