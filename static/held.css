@@ -1,0 +1,72 @@
+/* What is held and why, and the filter rules: the Pages section goes on. */
+
+/* Why a message was held */
+.panel-box, .rule-box { border-radius: 18px; background: var(--wash-2); padding: 14px 16px; }
+.panel-box .rule-box { background: var(--sheet); }
+.rule-box .tag, .panel-box .tag { background: var(--sheet); }
+.panel-box .rule-box .tag { background: var(--wash); }
+.rule-box .code { background: var(--sheet); }
+.panel-box .rule-box .code { background: var(--wash-2); }
+.rule-head { display: flex; align-items: center; gap: 8px; }
+.rule-head .i { font-size: 14px; color: var(--blue); }
+.rule-head .tag { margin-left: auto; }
+.rule-name { font-size: 13px; font-weight: 600; }
+.rule-field { font-size: 12.5px; color: var(--quieter); margin-top: 5px; overflow-wrap: anywhere; }
+
+/* The quarantine: the list beside the open message. */
+.list-held th.cell-from { width: 28%; }
+.list-held th.cell-score { width: 56px; }
+.list-held th.cell-form { width: 68px; }
+.list-held td { overflow-wrap: anywhere; }
+.list-held .person-name, .list-held .person-email { font-family: var(--font-mono); font-size: 13px; }
+.list-held .person-email { font-size: 12px; }
+.list-held .cell-signals .cluster { gap: 5px; }
+.list-held .cell-signals .tag { white-space: normal; }
+.list-held td.cell-form { font-size: 12px; }
+.list-held tr, .held-card { scroll-margin-top: 12px; }
+#held-panel { scroll-margin-top: 12px; border-radius: var(--radius-lg); }
+.held-card { gap: 12px; }
+.held-card .card-head .card-kicker { margin-right: auto; }
+.held-card .person-name { font-size: 15px; font-weight: 550; color: var(--ink); }
+.held-meta { font-size: 12px; overflow-wrap: anywhere; }
+.held-card .reasons { display: flex; flex-direction: column; gap: 9px; }
+.held-card .meter > i { background: linear-gradient(90deg, var(--meter), var(--chart-good)); }
+.held-actions { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 8px; }
+.held-actions .btn { white-space: normal; }
+.held-wide { grid-column: 1 / -1; }
+.held-note { font-size: 12px; overflow-wrap: anywhere; }
+.held-back { align-self: flex-start; }
+@media (min-width: 641px) { .held-back { display: none; } }
+@media (max-width: 640px) {
+  /* A list, then one message, then back: a phone shows one of the two. */
+  .row-held > .col-side, .row-held.chosen > .col-main { display: none; }
+  /* No row of a list is the open one; without the script, that is by its colour. */
+  .row-held:not(.chosen) .list-held tbody tr.on { background: transparent; }
+  .row-held.chosen > .col-side { display: block; }
+  .content:has(.row-held.chosen) :is(.number-strip, .page-head p) { display: none; }
+  .inbox-head .page-head p { grid-column: 1 / -1; }
+  .list-held tbody tr { grid-template-areas: "tick from score" "tick signals signals" "tick form form"; }
+  .list-held .cell-tick .field-tick { margin-right: -10px; }
+  .list-held .cell-score { grid-area: score; }
+  .list-held .cell-form { grid-area: form; display: flex; align-items: baseline; gap: 8px; }
+  .list-held a.person-name { padding-block: 12px; margin-block: -6px; }
+}
+
+/* The filter rules */
+.rule-form { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.rule-form input:where(:not([type=radio], [type=hidden])) { flex: 1 1 160px; width: auto; min-width: 0; }
+.rule-form input.rule-note { flex: 0 1 160px; }
+/* A line of its own, so that the long example in it can be read whole. */
+.rule-form input.rule-wide { flex-basis: 100%; }
+.rule-form input[aria-invalid="true"] { border: 2px solid var(--ink); }
+.rule-value { font-size: 12.5px; overflow-wrap: anywhere; }
+.rule-word { max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
+.rule-levels { font-size: 11.5px; display: flex; flex-direction: column; gap: 5px; }
+.rule-allowed { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 11px; }
+.rule-allowed > div { min-width: 0; }
+.row-rules .card-body { flex: none; }
+@media (max-width: 640px) {
+  .rule-form input:where(:not([type=radio], [type=hidden])), .rule-form input.rule-note { flex: 1 1 100%; min-height: 44px; }
+  .rule-form input.rule-wide { padding-inline: 8px; }
+  .rule-form input.rule-wide::placeholder { font-size: 10.5px; }
+}

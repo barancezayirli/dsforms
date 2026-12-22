@@ -1,0 +1,177 @@
+// The listeners, the drop zone, and what is done once the page is there.
+// One of the files of the script; base.html loads them in their order, and
+// their functions call each other.
+'use strict';
+
+  /* — wiring ————————————————————————————————————————————————————————————— */
+  document.addEventListener('click', function (e) {
+    var el;
+
+    if (closest(e.target, '[data-menu-toggle]')) { e.preventDefault(); toggleMenu(); return; }
+    // Closed by the script, unless the address opened it (#menu), which only
+    // following the link can undo.
+    if (closest(e.target, '[data-menu-close]') && menuOpen()) { e.preventDefault(); setMenu(false); return; }
+
+    if ((el = closest(e.target, '[data-copy], [data-copy-text]'))) { e.preventDefault(); copyFrom(el); return; }
+
+    if ((el = closest(e.target, '[data-drawer]'))) {
+      // Let modified clicks (new tab, download) behave normally.
+      if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
+      e.preventDefault();
+      // Stepping from inside the drawer replaces its single history entry;
+      // opening from the list pushes a new one.
+      var stepping = !!closest(el, '#drawer-root');
+      if (!stepping) lastFocus = document.activeElement;
+      openDrawer(el.getAttribute('href'), stepping ? 'replace' : 'push',
+                 stepping ? history.state && history.state.behind : location.href,
+                 el.getAttribute('data-step'));
+      return;
+    }
+
+    if (closest(e.target, '[data-drawer-close]') || closest(e.target, '#drawer-root .backdrop')) {
+      // Only swallow the click when there is actually a drawer to close.
+      // These controls live in templates that render both as an overlay and as
+      // an ordinary page, so the same Close or Cancel link is on screen with no
+      // drawer open — and preventDefault there left a link that did nothing at
+      // all. Falling through to the href makes it navigate, which is what it
+      // says it does.
+      if (!$('#drawer-root .drawer')) return;
+      e.preventDefault(); closeDrawer(false); return;
+    }
+
+    if ((el = closest(e.target, '[data-held-link]'))) {
+      if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
+      if (selectHeld(el)) e.preventDefault();
+      return;
+    }
+
+    if ((el = closest(e.target, '[data-held-back]'))) {
+      if (backToList()) e.preventDefault();
+      return;
+    }
+
+    // A click anywhere on a submission row opens it, except on a control that
+    // has its own job (a checkbox, one of the row's action buttons).
+    if ((el = closest(e.target, '[data-row-open]'))) {
+      if (closest(e.target, 'a, button, input, label')) return;
+      var link = $('[data-drawer]', el);
+      if (link) { lastFocus = link; openDrawer(link.getAttribute('href'), 'push', location.href); }
+      else if ((link = $('[data-held-link]', el))) selectHeld(link);
+    }
+  });
+
+  document.addEventListener('change', function (e) {
+    var el = e.target;
+
+    if (el.matches && el.matches('[data-bulk-all]')) {
+      var scope = bulkScope(el);
+      $$('[data-bulk-item]', scope).forEach(function (b) { b.checked = el.checked; });
+      refreshBulk(scope);
+      return;
+    }
+    if (el.matches && el.matches('[data-bulk-item]')) { refreshBulk(bulkScope(el)); return; }
+
+    // Segmented controls and rows-per-page selects submit their own form, so a
+    // range or page-size change is a normal server round trip.
+    if (el.matches && el.matches('[data-autosubmit]')) {
+      var form = el.form || closest(el, 'form');
+      if (form) form.submit();
+    }
+  });
+
+  document.addEventListener('input', function (e) {
+    if (!e.target.matches || !e.target.matches('[data-strength]')) return;
+    var meter = $(e.target.getAttribute('data-strength'));
+    if (!meter) return;
+    var min = parseInt(e.target.getAttribute('data-strength-min'), 10);
+    if (!(min > 0)) min = 12;
+    var n = scorePassword(e.target.value, min);
+    $$('span', meter).forEach(function (seg, i) { seg.classList.toggle('on', i < n); });
+  });
+
+  document.addEventListener('keydown', function (e) {
+    if (asking()) return; // the box closes itself, and keeps the focus
+    // ⌘K / Ctrl-K focuses search, matching the hint chip in the header.
+    if ((e.metaKey || e.ctrlKey) && (e.key === 'k' || e.key === 'K')) {
+      var search = $('[data-search]');
+      if (search) { e.preventDefault(); search.focus(); search.select(); }
+      return;
+    }
+    if (e.key === 'Escape') {
+      if ($('#drawer-root .drawer')) { closeDrawer(false); return; }
+      if (menuOpen()) setMenu(false);
+      return;
+    }
+    trapFocus(e, $('#drawer-root .drawer') || (menuOpen() ? $('.sidebar') : null));
+  });
+
+  window.addEventListener('popstate', function (e) {
+    var state = e.state || {};
+    if (state.drawer) openDrawer(state.drawer, 'none', state.behind);
+    else if (state.held) showHeld(state.held);
+    else if (state.list) showList(state.row);
+    else closeDrawer(true);
+  });
+
+  // Leaving a phone's width with the menu open would otherwise strand the
+  // backdrop over a menu that is already in place.
+  window.addEventListener('resize', function () {
+    if (!isMobile()) document.body.classList.remove('nav-open');
+    tellMenu();
+    markRows();
+  });
+
+  // "Back" can show a page as it was left, with the menu still open over it, and
+  // with ticks and a number of rows that are no longer true.
+  window.addEventListener('pageshow', function (e) {
+    if (e.persisted) {
+      showMenu(false);
+      $$('[data-bulk-item]').forEach(function (box) { box.checked = false; });
+    }
+    $$('select[data-autosubmit]').forEach(function (select) {
+      Array.prototype.forEach.call(select.options, function (o) { o.selected = o.defaultSelected; });
+    });
+    $$('[data-bulk]').forEach(refreshBulk);
+  });
+
+  makeButton($('a[data-menu-toggle]'));
+  adoptMenu();
+  tellMenu();
+
+  /* — drop zone ——————————————————————————————————————————————————————————
+     Backups restore. The button stays disabled until a file is actually
+     chosen, because a restore replaces every form, submission and user. */
+  $$('[data-dropzone]').forEach(function (zone) {
+    var input = $('input[type=file]', zone) || $(zone.getAttribute('data-dropzone'));
+    if (!input) return;
+    var label = $('[data-dropzone-name]', zone);
+    var submit = $(zone.getAttribute('data-dropzone-submit') || '');
+
+    function chosen(name) {
+      if (label) label.textContent = name;
+      if (submit) submit.disabled = !name;
+    }
+    zone.addEventListener('click', function (e) { if (e.target !== input) input.click(); });
+    input.addEventListener('change', function () { chosen(input.files.length ? input.files[0].name : ''); });
+    ['dragenter', 'dragover'].forEach(function (t) {
+      zone.addEventListener(t, function (e) { e.preventDefault(); zone.classList.add('over'); });
+    });
+    ['dragleave', 'drop'].forEach(function (t) {
+      zone.addEventListener(t, function (e) { e.preventDefault(); zone.classList.remove('over'); });
+    });
+    zone.addEventListener('drop', function (e) {
+      if (!e.dataTransfer.files.length) return;
+      input.files = e.dataTransfer.files;
+      chosen(e.dataTransfer.files[0].name);
+    });
+  });
+
+  // What only the script can do is shown, and what only a page without it
+  // needs is put away.
+  $$('[data-js]').forEach(function (el) { el.hidden = false; });
+  $$('[data-no-js]').forEach(function (el) { el.hidden = true; });
+
+  // Initial pass so a server-rendered page with pre-checked rows is consistent.
+  $$('[data-bulk]').forEach(refreshBulk);
+  adoptHeld();
+  markRows();

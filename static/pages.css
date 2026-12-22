@@ -1,0 +1,70 @@
+/* == Pages ==
+   Only what a page not yet moved to the parts still needs, and what one screen
+   has alone. Each rule for a page not moved goes with its task, T13. */
+
+/* Overview */
+.overview-head .page-head > div { display: block; }
+.overview-head .page-head h1 { font-size: 25px; }
+.overview-head .page-head p { margin-top: 4px; font-size: 13px; }
+.row-chart > .col-main { display: flex; flex-direction: column; flex: 2 1 440px; }
+.row-chart > .col-main > .card { flex: 1; }
+.row-chart > .col-side { flex: 1 1 280px; }
+.row-lists > .col-main { flex: 1.4 1 420px; }
+.row-lists > .col-side { flex: 1 1 300px; }
+.row-lists .list td:first-child a { overflow-wrap: anywhere; }
+.row-lists .list .cluster { flex-wrap: nowrap; }
+@media (max-width: 640px) {
+  .row-lists .list td[data-label] { display: flex; align-items: center; justify-content: space-between; gap: 14px; }
+  .row-lists .list td[data-label]::before { content: attr(data-label); flex: none; }
+}
+.steps { display: flex; flex-direction: column; gap: 10px; list-style: none; counter-reset: step; }
+.step { display: flex; align-items: center; gap: 14px; min-height: 62px; font-size: 15px; font-weight: 600; counter-increment: step; }
+.step::before { content: counter(step); display: grid; place-items: center; width: 38px; height: 38px; flex: none; border-radius: 50%; background: var(--blue-wash); color: var(--blue-ink); }
+.step a { display: inline-flex; align-items: center; min-height: 44px; margin-block: -12px; }
+.step-how { display: block; font-size: 13px; font-weight: 400; color: var(--quiet); }
+.chart { position: relative; flex: 1 1 auto; min-height: 190px; margin-top: 14px; }
+.chart rect { rx: 5px; }
+.chart svg { position: absolute; left: 34px; top: 0; width: calc(100% - 34px); height: 100%; }
+.gridline { position: absolute; left: 0; right: 0; display: flex; align-items: center; gap: 8px; transform: translateY(-50%); }
+.gridline span:first-child { width: 26px; flex: none; text-align: right; font-size: 12px; color: var(--quieter); line-height: 1; }
+.gridline span:last-child { flex: 1; height: 1px; background: var(--line); }
+.chart-ticks { display: flex; justify-content: space-between; font-size: 12px; color: var(--quieter); margin: 6px 0 0 34px; }
+.legend { display: flex; align-items: center; gap: 12px; font-size: 12.5px; color: var(--quiet); }
+.legend span.swatch { width: 9px; height: 9px; border-radius: 50%; display: inline-block; margin-right: 5px; background: var(--chart-good); }
+.legend span.swatch-held { background: var(--chart-held); }
+.signals { display: flex; flex-direction: column; gap: 12px; margin-top: 6px; }
+.signal-head { display: flex; align-items: center; gap: 7px; margin-bottom: 5px; font-size: 14px; }
+.signal-name { flex: 1; min-width: 0; }
+.rate-row { display: flex; align-items: center; gap: 8px; padding: 7px 0; font-size: 13px; }
+.rate-ip { flex: 1; min-width: 0; }
+.recent-row { display: block; padding: 10px 0; }
+.recent-row:last-child { background-image: none; }
+.recent-top { display: flex; align-items: center; gap: 9px; }
+.recent-top .person-name { flex: 1; min-width: 0; }
+.recent-top .nowrap { font-size: 12.5px; }
+.recent-unread { color: var(--ink); font-weight: 650; }
+.recent-line { display: block; margin-top: 3px; font-size: 13.5px; }
+.meter { position: relative; height: 9px; border-radius: var(--radius-pill); background: var(--wash); overflow: hidden; }
+.meter > i { display: block; height: 100%; border-radius: var(--radius-pill); background: var(--bar); }
+.meter-inline { width: 64px; height: 7px; flex: none; }
+.meter-scale { display: flex; justify-content: space-between; font-size: 12px; color: var(--quieter); margin-top: 4px; }
+
+/* The forms and a new one */
+.narrow { width: 100%; max-width: 680px; }
+.tile-new { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; min-height: 200px; padding: 20px; border: 1px dashed var(--field); border-radius: var(--radius-lg); text-align: center; }
+.tile-new:hover { border-color: var(--blue); background: var(--wash-2); }
+.tile-new .i { font-size: 20px; color: var(--blue); }
+.tile-new span { max-width: 24ch; font-size: 14px; font-weight: 550; }
+.tile-new span.muted { font-size: 13px; font-weight: 400; }
+.grid { display: grid; gap: 16px; grid-template-columns: repeat(auto-fit, minmax(min(250px, 100%), 1fr)); }
+/* A card of a form keeps its width, however few there are. */
+.grid-cards { grid-template-columns: repeat(auto-fill, minmax(min(250px, 100%), 1fr)); }
+
+/* T7 to T13: two columns, and the actions at the end of a line */
+.content > * { min-width: 0; }
+.row { display: flex; flex-wrap: wrap; gap: 16px; }
+.row > .col-main { flex: 1.5 1 440px; min-width: 0; }
+.row > .col-side { flex: 1 1 320px; min-width: 0; }
+.actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-left: auto; }
+.hr { height: 1px; border: 0; margin: 11px 0; background: var(--line); }
+.rule-b { background-image: linear-gradient(var(--line), var(--line)); background-repeat: no-repeat; background-position: bottom; background-size: 100% 1px; }
