@@ -6,6 +6,7 @@ import (
 	"html/template"
 
 	"github.com/barancezayirli/formward/internal/redact"
+	"github.com/barancezayirli/formward/internal/sender"
 	"github.com/barancezayirli/formward/internal/store"
 )
 
@@ -50,11 +51,10 @@ func TemplateFuncs() template.FuncMap {
 		// cheap answer from the same package that gives the detailed one.
 		"hasHidden": redact.Any,
 		// Who sent a message, and how to answer them: one rule for every page.
-		"sender":      senderLabel,
-		"senderEmail": emailOf,
-		"emailUnder":  emailUnder,
-		"replyTo":     replyTo,
-		"preview":     previewOf,
+		"sender":      sender.Label,
+		"emailUnder":  sender.EmailUnder,
+		"replyTo":     sender.ReplyTo,
+		"preview":     sender.Preview,
 		"minPassword": func() int { return store.MinPasswordLength },
 	}
 }

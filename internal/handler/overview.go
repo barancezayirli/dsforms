@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/barancezayirli/formward/internal/ratelimit"
+	"github.com/barancezayirli/formward/internal/sender"
 	"github.com/barancezayirli/formward/internal/store"
 )
 
@@ -265,12 +266,12 @@ func (h *OverviewHandler) Page(w http.ResponseWriter, r *http.Request) {
 	recent, err := h.Store.RecentSubmissions(5)
 	if data.RecentRead = !failed("recent", err); data.RecentRead {
 		for _, rs := range recent {
-			name := senderLabel(rs.Data)
+			name := sender.Label(rs.Data)
 			data.Recent = append(data.Recent, recentRow{
 				RecentSubmission: rs,
 				Name:             name,
 				Initial:          Initial(name),
-				Preview:          previewOf(rs.Data),
+				Preview:          sender.Preview(rs.Data),
 				Age:              Age(rs.CreatedAt),
 			})
 		}

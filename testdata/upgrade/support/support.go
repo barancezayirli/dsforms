@@ -1,25 +1,20 @@
 // Package support is what make.go, which fills the databases beside it, and the
-// upgrade tests both need: the form of what is written down, a mail server, and
-// the one helper that moves dates.
+// upgrade tests both need: the form of what is written down, and the one helper
+// that moves dates.
 //
 // It stands below testdata, so it is not part of the app or of `go build ./...`.
 package support
 
 import (
-	"bufio"
 	"database/sql"
 	"encoding/json"
 	"fmt"
 	"io"
-	"net"
 	"net/http"
-	"net/textproto"
 	"net/url"
 	"os"
 	"regexp"
-	"slices"
 	"strings"
-	"sync"
 	"time"
 )
 
@@ -323,119 +318,6 @@ func Ask(do func(*http.Request) (*http.Response, error), site, token, tool strin
 		return 0, nil, fmt.Errorf("%s answered nothing that can be read: %.300q", tool, said)
 	}
 	return resp.StatusCode, answer.Result.Data, nil
-}
-
-// Mail is one email that arrived.
-type Mail struct {
-	To, Login string
-	Text      string // head and body, as sent
-}
-
-// Postbox is a mail server on this computer. It sends nothing on.
-type Postbox struct {
-	Port string
-
-	// Answer decides what the server says to an email: "" takes it, "hold" never
-	// answers, and anything else is the server's answer.
-	Answer func(Mail) string
-
-	mu    sync.Mutex
-	mails []Mail
-	held  []Mail
-	from  net.Listener
-}
-
-// OpenPostbox starts the server; Close ends it.
-func OpenPostbox(answer func(Mail) string) (*Postbox, error) {
-	l, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		return nil, err
-	}
-	_, port, err := net.SplitHostPort(l.Addr().String())
-	if err != nil {
-		return nil, err
-	}
-	box := &Postbox{Port: port, Answer: answer, from: l}
-	go func() {
-		for {
-			conn, err := l.Accept()
-			if err != nil {
-				return // closed
-			}
-			go box.serve(conn)
-		}
-	}()
-	return box, nil
-}
-
-// Close ends the server.
-func (b *Postbox) Close() error { return b.from.Close() }
-
-// Got returns every email that was taken, the oldest first.
-func (b *Postbox) Got() []Mail {
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	return slices.Clone(b.mails)
-}
-
-// Held returns the emails the server has never answered.
-func (b *Postbox) Held() []Mail {
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	return slices.Clone(b.held)
-}
-
-func (b *Postbox) serve(conn net.Conn) {
-	defer conn.Close()
-	in := textproto.NewReader(bufio.NewReader(conn))
-	say := func(line string) { fmt.Fprintf(conn, "%s\r\n", line) }
-	say("220 postbox")
-	var mail Mail
-	for {
-		line, err := in.ReadLine()
-		if err != nil {
-			return
-		}
-		verb, rest, _ := strings.Cut(line, " ")
-		switch strings.ToUpper(verb) {
-		case "EHLO":
-			say("250-postbox\r\n250-8BITMIME\r\n250 AUTH PLAIN")
-		case "AUTH":
-			mail.Login = strings.TrimPrefix(rest, "PLAIN ")
-			say("235 welcome")
-		case "RCPT":
-			mail.To = strings.Trim(strings.TrimPrefix(rest, "TO:"), "<>")
-			say("250 ok")
-		case "DATA":
-			say("354 go on")
-			text, err := in.ReadDotBytes()
-			if err != nil {
-				return
-			}
-			mail.Text = string(text)
-			answer := ""
-			if b.Answer != nil {
-				answer = b.Answer(mail)
-			}
-			b.mu.Lock()
-			switch answer {
-			case "":
-				b.mails = append(b.mails, mail)
-				answer = "250 taken"
-			case "hold":
-				b.held = append(b.held, mail)
-			}
-			b.mu.Unlock()
-			if answer != "hold" {
-				say(answer)
-			}
-		case "QUIT":
-			say("221 bye")
-			return
-		default:
-			say("250 ok")
-		}
-	}
 }
 
 // Until asks again and again until it holds, for a minute at most, and fails with

@@ -48,11 +48,33 @@ Set a subject and body on the waitlist and each new subscriber gets one on first
 signup. Template variables: `{{email}}`, `{{name}}`, `{{position}}`. Needs SMTP
 configured.
 
+The email has the waitlist's name at its top, the subject as its title, and your
+text with its line breaks. A web address you write can be clicked. One with a
+template variable inside it is shown as text, and so is anything a visitor typed.
+
+Signing up needs no proof that the address is one's own, so these emails change
+a person's name. Your list and its export have it as typed.
+
+- Characters nobody sees are removed, and the name is one line of at most 100
+  characters.
+- A name is left out when it holds "://", "www.", "@", or a dot with a word before
+  it and a lower-case letter or a digit after it, such as "example.com" or "3.5".
+- Any other dot with a letter, digit, accent or symbol right after it gets a
+  space: "Dr.Who" reads "Dr. Who". Before punctuation it stays: "(Jr.)".
+
+Where there is no name, the space before `{{name}}` goes too: "Hi {{name}},"
+reads "Hi,". A subject that is then empty is replaced by the waitlist's name.
+
+A sign-up is answered with "invalid email" when an email to the address as
+listed would go somewhere else or nowhere.
+
 ## Broadcasting
 
-Open a waitlist and click **Send broadcast**. The queue is restart-safe: if the
+Open a waitlist and click **Send broadcast**. It looks like the confirmation and
+takes the same template variables, filled in for each person. The queue is restart-safe: if the
 server dies mid-send it resumes where it stopped rather than starting over or
-double-sending.
+double-sending. A delivery the mail server did not confirm is marked failed,
+with that reason, and is not sent again.
 
 | Variable | Default | Description |
 |----------|---------|-------------|

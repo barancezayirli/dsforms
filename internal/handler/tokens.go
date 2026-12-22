@@ -275,6 +275,7 @@ func (h *TokensHandler) NewPage(w http.ResponseWriter, r *http.Request) {
 // Both presentations are defined in one template and share one body, so they
 // cannot drift into offering different scopes.
 func (h *TokensHandler) renderForm(w http.ResponseWriter, r *http.Request, errMsg, name string, choice accessChoice) {
+	fragment := piece(w, r)
 	data := tokenFormData{
 		PageData: h.Shell(w, r, "New API token", "tokens"),
 		Error:    errMsg,
@@ -293,7 +294,7 @@ func (h *TokensHandler) renderForm(w http.ResponseWriter, r *http.Request, errMs
 	data.accessFields = newAccessFields(choice, forms)
 	data.FormsUnavailable = err != nil
 
-	if r.Header.Get("X-Fragment") != "" {
+	if fragment {
 		h.send(w, "token_new.html", "drawer", http.StatusOK, data)
 		return
 	}

@@ -132,3 +132,25 @@ func FuzzCanonicalFoldsAllASCIICase(f *testing.F) {
 		}
 	})
 }
+
+// FuzzCanonicalOfCanonicalIsTheSame is T11's A3: an address has one normal form,
+// however often it is made. A rule is stored as the normal form of what it was
+// made from, and what a button hands over is one already.
+func FuzzCanonicalOfCanonicalIsTheSame(f *testing.F) {
+	for _, seed := range []string{
+		"ada@example.com", " Ada@Example.com ", "Ada Lind <ada@example.com>", `"ada"@example.com`, "(a note)ada@example.com", "ada@example.com (a note)",
+		`"\"ada\""@example.com`, `"(a note)ada"@example.com`, `"a.b"@example.com`, `"a\\b"@example.com`, `"a,b"@example.com`, `"a b"@example.com`,
+		"a\u00a0b@example.com", "a\x00b@example.com", "=?utf-8?q?Ada?= <ada@example.com>", "", "@", "a@b",
+	} {
+		f.Add(seed)
+	}
+	f.Fuzz(func(t *testing.T, v string) {
+		once, ok := Canonical(v)
+		if !ok {
+			return
+		}
+		if twice, ok := Canonical(once); !ok || twice != once {
+			t.Errorf("Canonical(%q) is %q, and Canonical of that is %q (%v), want the same", v, once, twice, ok)
+		}
+	})
+}

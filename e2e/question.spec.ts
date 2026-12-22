@@ -43,7 +43,7 @@ const all: Asks[] = [
     path: (d) => `/admin/forms/${d.form.id}`,
     before: (page) => tick(page, 'A visitor'),
     button: (page) => page.getByRole('main').getByRole('button', { name: 'Delete', exact: true }),
-    says: 'Delete the selected submissions? This cannot be undone.',
+    says: 'Delete 1 submission? This cannot be undone.',
     yes: 'Delete',
     sends: (d) => ({ to: `/admin/forms/${d.form.id}/submissions/bulk-delete`, fields: [['ids', d.message.id]] }),
   },
@@ -51,10 +51,28 @@ const all: Asks[] = [
     name: 'the button over the held messages, outside its form',
     path: () => '/admin/quarantine',
     before: (page, d) => tick(page, d.form.name),
-    button: (page) => page.locator('[data-bulk-bar]').getByRole('button', { name: 'Confirm spam' }),
-    says: 'Delete the selected submissions permanently?',
-    yes: 'Confirm spam',
+    button: (page) => page.locator('.bar').getByRole('button', { name: 'Delete', exact: true }),
+    says: 'Delete 1 held submission? This cannot be undone.',
+    yes: 'Delete',
+    // The bar gives messages back too, so what it sends says which of the two.
+    sends: (d) => ({ to: expect.stringMatching(/^\/admin\/quarantine\//), fields: expect.arrayContaining([['ids', d.held.id]]) }),
+  },
+  {
+    name: 'the button of the held message that is open', // GRD-D8
+    path: (d) => `/admin/quarantine?sel=${d.held.id}`,
+    button: (page) => page.locator('#held-panel').getByRole('button', { name: 'Delete', exact: true }),
+    says: 'Delete this submission permanently?',
+    yes: 'Delete',
     sends: (d) => ({ to: '/admin/quarantine/delete', fields: [['ids', d.held.id]] }),
+  },
+  {
+    name: 'the button that empties the quarantine', // GRD-AC23
+    path: () => '/admin/quarantine',
+    button: (page) => page.getByRole('button', { name: 'Empty quarantine' }),
+    says: /^.*\b1 held submission\b.* This cannot be undone\.$/,
+    yes: 'Empty quarantine',
+    // What was shown goes along, and nothing but that is deleted (T11 A2).
+    sends: () => ({ to: '/admin/quarantine/empty', fields: expect.arrayContaining([[expect.any(String), '1']]) }),
   },
   {
     name: 'a form in the side panel',

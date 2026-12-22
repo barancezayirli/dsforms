@@ -5,6 +5,7 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/barancezayirli/formward/internal/letter"
 	"github.com/barancezayirli/formward/internal/store"
 )
 
@@ -19,6 +20,7 @@ type fakeStore struct {
 	failNextPending  bool
 	failGetBroadcast bool
 	failMarkSent     bool
+	failRecipient    int // how many times reading who a delivery goes to still fails
 }
 
 func newFakeStore(b store.Broadcast, emails []string) *fakeStore {
@@ -73,6 +75,16 @@ func (f *fakeStore) GetBroadcast(id string) (store.Broadcast, error) {
 		return store.Broadcast{}, errors.New("get broadcast boom")
 	}
 	return f.broadcast, nil
+}
+
+func (f *fakeStore) DeliveryRecipient(id string) (store.Recipient, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.failRecipient > 0 {
+		f.failRecipient--
+		return store.Recipient{}, errors.New("recipient boom")
+	}
+	return store.Recipient{Waitlist: "Workshop places", Name: "Hannah", Position: 1}, nil
 }
 
 func (f *fakeStore) MarkDeliverySent(id string) error {
@@ -136,7 +148,7 @@ type fakeMailer struct {
 	calls    int
 }
 
-func (m *fakeMailer) SendMail(to, subject, body string) error {
+func (m *fakeMailer) SendLetter(to, subject string, l letter.Letter) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.calls++
@@ -255,6 +267,40 @@ func TestRunOnceMarksFailedWhenGetBroadcastFails(t *testing.T) {
 	}
 }
 
+// GRD-D10: an email without the waitlist's name at its top is not sent. It is
+// a failed try like any other, so it is tried again, and not without end.
+func TestRunOnceTriesAgainWhenTheWaitlistCannotBeRead(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		fails, sent, tries int
+		status             string
+	}{
+		{1, 1, 1, store.DeliveryStatusSent},
+		{2, 1, 2, store.DeliveryStatusSent},
+		{3, 0, 3, store.DeliveryStatusFailed},
+		{9, 0, 3, store.DeliveryStatusFailed},
+	} {
+		fs := newFakeStore(store.Broadcast{ID: "b1", Subject: "S", Body: "B"}, []string{"a@x.com"})
+		fs.failRecipient = tc.fails
+		fm := &fakeMailer{}
+		w := newTestWorker(fs, fm)
+		for range w.MaxAttempts + 2 {
+			if _, err := w.RunOnce(); err != nil {
+				t.Fatalf("RunOnce: %v", err)
+			}
+		}
+		if got := fm.callCount(); got != tc.sent {
+			t.Errorf("GRD-D10 after %d failures the email was sent %d times, want %d", tc.fails, got, tc.sent)
+		}
+		if got := fs.failedCount("a"); got != tc.tries {
+			t.Errorf("GRD-D10 after %d failures %d tries were counted, want %d", tc.fails, got, tc.tries)
+		}
+		if got := fs.statusOf("a"); got != tc.status {
+			t.Errorf("GRD-D10 after %d failures the delivery is %q, want %q", tc.fails, got, tc.status)
+		}
+	}
+}
+
 // TestRunOncePanicExhaustsAttempts pins that a panicking send is treated like a
 // failing send rather than like an empty queue.
 //
@@ -312,7 +358,7 @@ type poisonMailer struct {
 	ok     []string
 }
 
-func (m *poisonMailer) SendMail(to, subject, body string) error {
+func (m *poisonMailer) SendLetter(to, subject string, l letter.Letter) error {
 	if to == m.poison {
 		panic("poisoned recipient")
 	}

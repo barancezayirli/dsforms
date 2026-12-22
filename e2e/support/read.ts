@@ -95,3 +95,37 @@ export async function themeOf(page: Page): Promise<string> {
     return odd.length ? `mixed: ${theme}, but not ${odd.slice(0, 5).join(', ')}` : theme;
   });
 }
+
+/** What has the focus, where it is, and whether a person can see that it has it. */
+export const focused = (page: Page) =>
+  page.evaluate(() => {
+    const el = document.activeElement as HTMLElement;
+    const name = (el.getAttribute('aria-label') || el.innerText || el.getAttribute('name') || el.tagName).replace(/\s+/g, ' ').trim();
+    // A tick box is drawn by what stands beside it.
+    const drawn = [el, ...(el.matches('input[type=checkbox]') ? [...(el.closest('label')?.querySelectorAll('*') ?? [])] : [])];
+    const outlined = drawn.find((d) => {
+      const s = getComputedStyle(d);
+      return s.outlineStyle !== 'none' && parseFloat(s.outlineWidth) >= 1;
+    });
+    const box = (outlined ?? el).getBoundingClientRect();
+    const at = document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2);
+    const inSight = !!at && (el.contains(at) || at.contains(el) || !!el.closest('label')?.contains(at));
+    return {
+      name,
+      where: el === document.body ? 'nowhere' : el.closest('dialog') ? 'the question' : el.closest('#drawer-root') ? 'the panel' : el.closest('#held-panel') ? 'the open held message' : el.closest('tbody tr') ? 'a row' : 'the page',
+      row: el.closest('tbody tr')?.querySelector('.person-name')?.textContent?.trim(),
+      shown: !!outlined && inSight,
+    };
+  });
+
+/** Presses Tab until something with such a name has the focus. */
+export async function tabTo(page: Page, what: RegExp) {
+  const passed: string[] = [];
+  for (let i = 0; i < 40; i++) {
+    const at = await focused(page);
+    if (what.test(at.name)) return at;
+    passed.push(at.name);
+    await page.keyboard.press('Tab');
+  }
+  throw new Error(`Tab does not reach ${what}, only ${passed.join(', ')}`);
+}
