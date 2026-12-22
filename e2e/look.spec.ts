@@ -7,7 +7,7 @@ import { readPage, themeOf } from './support/read.ts';
 import { signIn } from './support/signin.ts';
 import { expect, test } from './support/test.ts';
 import { today } from './support/today.ts';
-import type { Page } from '@playwright/test';
+import type { Locator, Page } from '@playwright/test';
 
 const phone = { width: 390, height: 844 };
 const tablet = { width: 768, height: 1024 };
@@ -156,7 +156,7 @@ test.describe('the frame around every page', () => {
       const el = document.activeElement as HTMLElement;
       const name = (el.getAttribute('aria-label') || el.innerText || el.title || el.getAttribute('placeholder') || el.tagName).replace(/\s+/g, ' ').trim();
       const { left, right, width } = el.getBoundingClientRect();
-      return { name, seen: el.checkVisibility({ visibilityProperty: true, opacityProperty: true }) && width > 0 && right > 0 && left < innerWidth };
+      return { name, inMenu: !!el.closest('aside'), seen: el.checkVisibility({ visibilityProperty: true, opacityProperty: true }) && width > 0 && right > 0 && left < innerWidth };
     });
 
   test('GRD-AC16: on a phone the keyboard passes a closed menu by, opens it, and closes it', async ({ page }) => {
@@ -172,6 +172,126 @@ test.describe('the frame around every page', () => {
     await expect(place(page, 'Backups')).toBeInViewport();
     await page.keyboard.press('Escape');
     await expect(place(page, 'Backups')).not.toBeInViewport();
+  });
+
+  test('GRD-AC16: on a phone the keyboard goes round inside the open menu, both ways', async ({ page }) => {
+    await page.setViewportSize(phone);
+    await signIn(page);
+    for (const key of ['Tab', 'Shift+Tab']) {
+      await openMenu(page);
+      await expect(place(page, 'Home'), 'the menu has come in').toBeInViewport({ ratio: 1 });
+      const stops: string[] = [];
+      while (stops.length < 40 && (stops.length < 2 || stops.at(-1) !== stops[0])) {
+        await page.keyboard.press(key);
+        const at = await focused(page);
+        expect(at.inMenu, `${key}: "${at.name}", after ${stops.join(', ') || 'none'}, is in the menu`).toBe(true);
+        expect(at.seen, `${key}: "${at.name}" has the focus and can't be seen`).toBe(true);
+        stops.push(at.name);
+      }
+      expect(stops.at(-1), `${key}: it comes round to where it began`).toBe(stops[0]);
+      const names = stops.map((s) => s.replace(/ \d+$/, ''));
+      expect(names, key).toEqual(expect.arrayContaining([...places.map(([name]) => name), 'Log out']));
+      await page.keyboard.press('Escape');
+      await expect(place(page, 'Backups')).not.toBeInViewport();
+    }
+  });
+
+  test('GRD-AC16: on a phone Escape closes the menu and goes back to its button, in view, wherever the page was', async ({ page }) => {
+    await page.setViewportSize(phone);
+    await signIn(page);
+    await page.goto('/admin');
+    const button = menuButton(page);
+    for (const scrolled of [false, true]) {
+      await openMenu(page);
+      if (scrolled) {
+        await page.evaluate(() => scrollTo({ top: document.documentElement.scrollHeight, behavior: 'instant' }));
+        expect(await page.evaluate(() => scrollY), 'the page is long enough to scroll').toBeGreaterThan(200);
+      }
+      await page.keyboard.press('Escape');
+      await expect(place(page, 'Backups')).not.toBeInViewport();
+      await expect(button).toBeFocused();
+      await expect(button, `scrolled down: ${scrolled}`).toBeInViewport({ ratio: 1 });
+    }
+  });
+
+  const menuWidth = async (page: Page) => (await page.getByRole('navigation').first().boundingBox())!.width;
+
+  for (const key of ['Enter', 'Space']) {
+    test(`GRD-AC16: the menu button is a button, which ${key} works, and it says whether the menu is open`, async ({ page }) => {
+      await page.setViewportSize(phone);
+      await signIn(page);
+      // In the header, since the open menu has a button of its own to close it.
+      const button = page.getByRole('banner').getByRole('button', { name: /\bmenu\b/i });
+      await expect(button, 'a button in the header').toBeVisible();
+      await expect(button, 'on a phone, closed').toHaveAttribute('aria-expanded', 'false');
+      await button.press(key);
+      await expect(place(page, 'Backups')).toBeInViewport();
+      await expect(button, 'on a phone, open').toHaveAttribute('aria-expanded', 'true');
+      await page.keyboard.press('Escape');
+      await expect(button, 'on a phone, closed again').toHaveAttribute('aria-expanded', 'false');
+
+      await page.setViewportSize(wide);
+      await page.goto('/admin/users');
+      const whole = await menuWidth(page);
+      await expect(button, 'on a wide screen, whole').toHaveAttribute('aria-expanded', 'true');
+      await button.press(key);
+      await expect.poll(() => menuWidth(page), 'the menu is narrow').toBeLessThan(whole / 2);
+      await expect(button, 'on a wide screen, narrow').toHaveAttribute('aria-expanded', 'false');
+      await page.goto('/admin/rules');
+      await expect(button, 'narrow on the next page too').toHaveAttribute('aria-expanded', 'false');
+      await button.press(key);
+      await expect.poll(() => menuWidth(page), 'the menu is whole again').toBe(whole);
+      await expect(button, 'on a wide screen, whole again').toHaveAttribute('aria-expanded', 'true');
+    });
+  }
+
+  test.describe('JavaScript off, on a phone', () => {
+    test.use({ javaScriptEnabled: false, viewport: phone });
+    test('GRD-R13: the menu closes again', async ({ page }) => {
+      await signIn(page);
+      await openMenu(page);
+      await page.getByRole('complementary').getByRole('link', { name: 'Close menu' }).click();
+      await expect(place(page, 'Backups')).not.toBeInViewport();
+    });
+  });
+
+  for (const [where, size] of [['on a phone', phone], ['on a wide screen', wide]] as const) {
+    test(`GRD-AC16: ${where} a press anywhere on the search puts the cursor in it`, async ({ page }) => {
+      await page.setViewportSize(size);
+      await signIn(page);
+      const search = page.getByRole('search');
+      const field = search.getByRole('searchbox');
+      const { width, height } = (await search.boundingBox())!;
+      // Its two ends, its middle, and just inside its upper and lower edge.
+      for (const [x, y] of [[8, height / 2], [width - 8, height / 2], [width / 2, height / 2], [width / 2, 2], [width / 2, height - 2]]) {
+        await field.blur();
+        await search.click({ position: { x, y } });
+        await expect(field, `pressed at ${x}, ${y} of ${width} by ${height}`).toBeFocused();
+      }
+    });
+  }
+
+  test('GRD-AC16: on a phone the search, the name of the app and the account are high enough for a finger', async ({ page }) => {
+    await page.setViewportSize(phone);
+    await signIn(page);
+    const height = async (what: Locator) => (await what.boundingBox())!.height;
+    expect.soft(await height(page.getByRole('search')), 'the search').toBeGreaterThanOrEqual(44);
+    await openMenu(page);
+    const menu = page.getByRole('complementary');
+    expect.soft(await height(menu.getByRole('link', { name: 'Formward' })), '"Formward"').toBeGreaterThanOrEqual(44);
+    const account = await menu.locator('a[href="/admin/account"]').filter({ visible: true }).all();
+    expect(account.length, 'ways to the account').toBeGreaterThan(0);
+    for (const way of account) expect.soft(await height(way), 'the account').toBeGreaterThanOrEqual(44);
+  });
+
+  test('GRD-AC16: on a phone, coming back to a page the browser kept in memory shows the menu closed', async ({ page }) => {
+    await page.setViewportSize(phone);
+    await signIn(page);
+    await openMenu(page);
+    // What the browser says when "Back" shows a page as it was left, instead of loading it.
+    await page.evaluate(() => window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true })));
+    await expect(place(page, 'Backups')).not.toBeInViewport();
+    await openMenu(page); // And it opens on the first press.
   });
 
   test('GRD-AC16: on a wide screen the keyboard goes down the menu in its order, then to the page', async ({ page }) => {
@@ -218,8 +338,15 @@ test.describe('the frame around every page', () => {
     await p.setViewportSize(wide);
     await inReach('wide');
     await cut('wide');
+    await expect(p.getByTitle(long.username, { exact: true }).first(), 'the whole name is its title').toBeVisible();
     await menuButton(p).click({ timeout: 3_000 });
     await inReach('beside a narrow menu');
+    const account = p.getByRole('complementary').getByRole('link', { name: long.username });
+    await expect(account, 'the way to the account, in a narrow menu').toBeVisible();
+    await expect(account).toHaveAttribute('title', long.username);
+    await account.click();
+    await p.waitForURL('**/admin/account');
+    await p.goto('/admin/forms');
     await p.setViewportSize(phone);
     await openMenu(p);
     await inReach('on a phone');

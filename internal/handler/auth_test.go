@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/barancezayirli/formward/internal/auth"
+	"github.com/barancezayirli/formward/internal/oldname"
 	"github.com/barancezayirli/formward/internal/ratelimit"
 	"github.com/barancezayirli/formward/internal/store"
 	"github.com/go-chi/chi/v5"
@@ -410,13 +411,20 @@ func TestAdminGuardTamperedCookie(t *testing.T) {
 	}
 }
 
-// failingSessionStore deletes nothing and says so.
+// failingSessionStore deletes nothing and says so. With only set, that one
+// session alone can't be deleted.
 type failingSessionStore struct {
 	AuthStore
-	err error
+	err  error
+	only string
 }
 
-func (f failingSessionStore) DeleteSession(string) error { return f.err }
+func (f failingSessionStore) DeleteSession(token string) error {
+	if f.only != "" && token != f.only {
+		return f.AuthStore.DeleteSession(token)
+	}
+	return f.err
+}
 
 // TestLogoutSaysSoWhenTheSessionSurvives is the regression test for a silent
 // security failure.
@@ -476,6 +484,48 @@ func TestLogoutSaysSoWhenTheSessionSurvives(t *testing.T) {
 	}
 	if !strings.Contains(loc, "logout=incomplete") {
 		t.Errorf("Location = %q, want the incomplete-logout signal", loc)
+	}
+}
+
+// TestLogoutWithACookieFromBeforeSaysSoWhenEitherSessionSurvives is GRD-D5: the
+// other one still ends, and the browser keeps neither.
+func TestLogoutWithACookieFromBeforeSaysSoWhenEitherSessionSurvives(t *testing.T) {
+	t.Parallel()
+	for _, survives := range []string{auth.CookieName, oldname.SessionCookie} {
+		t.Run(survives, func(t *testing.T) {
+			t.Parallel()
+			s, _ := setupAuth(t)
+			admin, err := s.GetUserByUsername("admin")
+			if err != nil {
+				t.Fatal(err)
+			}
+			req := httptest.NewRequest("POST", "/admin/logout", nil)
+			tokens := map[string]string{}
+			for _, name := range []string{auth.CookieName, oldname.SessionCookie} {
+				if tokens[name], err = s.CreateSession(admin.ID, time.Hour); err != nil {
+					t.Fatal(err)
+				}
+				req.AddCookie(&http.Cookie{Name: name, Value: tokens[name]})
+			}
+			ah := &AuthHandler{
+				Store: failingSessionStore{AuthStore: s, err: errors.New("database is unavailable"), only: tokens[survives]},
+				Base:  Base{Nav: s, SecretKey: testSecretKey, BaseURL: "https://example.com"},
+			}
+			w := httptest.NewRecorder()
+			ah.Logout(w, req)
+
+			if loc := w.Header().Get("Location"); !strings.Contains(loc, "logout=incomplete") {
+				t.Errorf("GRD-D5 Location = %q, want the incomplete-logout signal", loc)
+			}
+			for name, token := range tokens {
+				if !slices.ContainsFunc(w.Result().Cookies(), func(c *http.Cookie) bool { return c.Name == name && c.MaxAge < 0 }) {
+					t.Errorf("GRD-D5 the browser keeps %s", name)
+				}
+				if _, err := s.GetSession(token); name != survives && err == nil {
+					t.Errorf("GRD-D5 the session in %s was not ended", name)
+				}
+			}
+		})
 	}
 }
 

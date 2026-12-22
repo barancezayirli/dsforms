@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"go/ast"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -229,6 +230,44 @@ func TestTheReviewCheckReadsTheFoldersInside(t *testing.T) { // T4-AC1
 	}
 	got := unreviewed(regexp.MustCompile(`^internal/handler/(admin|users)[a-z_]*\.go$`), paths, nil)
 	if want := []string{"internal/handler/orgs/admin.go"}; !slices.Equal(got, want) {
+		t.Errorf("got %q, want %q", got, want)
+	}
+}
+
+// pageMakers names, by file and line, each place in base/dir that runs a
+// template, called there or handed on.
+func pageMakers(t *testing.T, base, dir string) []string {
+	t.Helper()
+	fset, files := astcheck.Package(t, filepath.Join(base, dir))
+	var out []string
+	for path, f := range files {
+		ast.Inspect(f, func(n ast.Node) bool {
+			if sel, ok := n.(*ast.SelectorExpr); ok && (sel.Sel.Name == "ExecuteTemplate" || sel.Sel.Name == "Execute") {
+				out = append(out, fmt.Sprintf("%s:%d", filepath.Base(path), fset.Position(sel.Sel.Pos()).Line))
+			}
+			return true
+		})
+	}
+	slices.Sort(out)
+	return out
+}
+
+// A page made in one place breaks in one way: whole error page, or none of it.
+func TestOnePlaceOfTheHandlersMakesThePages(t *testing.T) { // GRD-AC25
+	t.Parallel()
+	if got := pageMakers(t, ".", "internal/handler"); len(got) != 1 || !strings.HasPrefix(got[0], "page.go:") {
+		t.Errorf("GRD-AC25 templates are run at %q, want one place, in page.go: use Render or show", got)
+	}
+}
+
+func TestThePageCheckFindsEveryPlaceThatRunsATemplate(t *testing.T) { // GRD-AC25
+	t.Parallel()
+	base := writeTree(t, map[string]string{
+		"p/a.go":      "package p\n\nfunc a() {\n\tt.Execute(w, 1)\n\th.Templates[\"x\"].\n\t\tExecuteTemplate(w, \"base\", 1)\n}\n",
+		"p/b.go":      "package p\n\n// t.Execute(w, 1)\nvar s = \"t.Execute(w, 1)\"\n\nvar run = t.ExecuteTemplate\n",
+		"p/a_test.go": "package p\n\nfunc b() { t.Execute(w, 1) }\n",
+	})
+	if got, want := pageMakers(t, base, "p"), []string{"a.go:4", "a.go:6", "b.go:6"}; !slices.Equal(got, want) {
 		t.Errorf("got %q, want %q", got, want)
 	}
 }

@@ -665,6 +665,33 @@ func TestEveryPageIsMadeFromTheSharedParts(t *testing.T) {
 	}
 }
 
+// TestTheIconOfTheBrowserTabHasTheColoursOfTheTokens is GRD-R10: the icon is a
+// file of its own, which can't use a token, so it repeats their values.
+func TestTheIconOfTheBrowserTabHasTheColoursOfTheTokens(t *testing.T) {
+	t.Parallel()
+	icon, err := staticFS.ReadFile("static/favicon.svg")
+	if err != nil {
+		t.Fatal(err)
+	}
+	css := blankNonCode(shipped(t).css)
+	tokens := map[string]bool{}
+	for _, m := range regexp.MustCompile(`--[\w-]+:\s*(#[0-9A-Fa-f]{3,8})\b`).FindAllStringSubmatch(css, -1) {
+		tokens[strings.ToLower(m[1])] = true
+	}
+	if len(tokens) == 0 {
+		t.Fatal("no colour found in the tokens of static/app.css")
+	}
+	found := colours(string(icon))
+	if len(found) == 0 {
+		t.Fatal("no colour found in static/favicon.svg")
+	}
+	for _, c := range found {
+		if !tokens[strings.ToLower(c)] {
+			t.Errorf("GRD-R10 static/favicon.svg has the colour %q, which no token of static/app.css has", c)
+		}
+	}
+}
+
 // TestTheGuardOfTheLook is T5-AC1 and T5-AC2: what fails the guard, and what it
 // says. Each row changes one thing in a look with nothing wrong.
 func TestTheGuardOfTheLook(t *testing.T) {
@@ -717,6 +744,8 @@ func TestTheGuardOfTheLook(t *testing.T) {
 		// The stylesheet.
 		{"a class nothing uses", inSection("Pages", `.old, .card .older { top: 0 }`), []string{`uses the class "old"`, `uses the class "older"`}},
 		{"a class nothing uses, for phones only", inSection("Pages", `@MEDIA (max-width: 640px) { .old { top: 0 } }`), []string{`uses the class "old"`}},
+		{"a class that is only the start of others in use", both(inSection("Pages", `.nav { top: 0 } .nav-open, .nav-back { top: 0 }`),
+			both(put(`<p class="nav-back">x</p>`), script(`x.classList.add('nav-open');`))), []string{`uses the class "nav"`}},
 		{"a class that is only in words and addresses", both(inSection("Pages", `.export { top: 0 }`), put(`<a href="/export" title="export">export</a>`)),
 			[]string{`uses the class "export"`}},
 		{"a class a condition puts on", both(inSection("Pages", `.on { top: 0 }`), put(`<p class="{{if .A}}on{{end}}"></p>`)), nil},

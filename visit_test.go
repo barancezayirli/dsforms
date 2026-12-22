@@ -1,8 +1,12 @@
 package main
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
+	"html/template"
+	"log"
+	"maps"
 	"net/http"
 	"net/http/cookiejar"
 	"net/http/httptest"
@@ -14,6 +18,7 @@ import (
 	"time"
 
 	"github.com/barancezayirli/formward/internal/flash"
+	"github.com/barancezayirli/formward/internal/handler"
 	"github.com/barancezayirli/formward/internal/oldname"
 	"github.com/barancezayirli/formward/internal/store"
 	"github.com/go-chi/chi/v5"
@@ -35,6 +40,7 @@ type answer struct {
 	path     string
 	status   int
 	to       string // where it sends the browser
+	cookies  []*http.Cookie
 	body     string
 	elements []element
 	words    string
@@ -58,7 +64,7 @@ func (v *visitor) send(req *http.Request) answer {
 	w := httptest.NewRecorder()
 	v.r.ServeHTTP(w, req)
 	v.jar.SetCookies(at, w.Result().Cookies())
-	a := answer{path: req.URL.RequestURI(), status: w.Code, to: w.Header().Get("Location"), body: w.Body.String()}
+	a := answer{path: req.URL.RequestURI(), status: w.Code, to: w.Header().Get("Location"), cookies: w.Result().Cookies(), body: w.Body.String()}
 	if strings.HasPrefix(w.Header().Get("Content-Type"), "text/html") || strings.HasPrefix(strings.TrimSpace(a.body), "<!DOCTYPE") {
 		a.elements, a.words = readHTML(a.body)
 	}
@@ -101,6 +107,25 @@ func (v *visitor) cookie(name string) string {
 
 func (v *visitor) hold(name, value string) {
 	v.jar.SetCookies(&url.URL{Scheme: "https", Host: "example.com"}, []*http.Cookie{{Name: name, Value: value, Path: "/"}})
+}
+
+// holdFromBefore gives the browser the two cookies it has from before the new
+// name: a session the server still knows, which is returned, and a notice.
+func (v *visitor) holdFromBefore(s *store.Store) string {
+	v.t.Helper()
+	person, err := s.GetUserByUsername("admin")
+	if err != nil {
+		v.t.Fatal(err)
+	}
+	session, err := s.CreateSession(person.ID, 24*time.Hour)
+	if err != nil {
+		v.t.Fatal(err)
+	}
+	v.hold(oldname.SessionCookie, session)
+	sent := httptest.NewRecorder()
+	flash.Set(sent, strings.Repeat("a", 32), "success", "From before the upgrade.")
+	v.hold(oldname.FlashCookie, sent.Result().Cookies()[0].Value)
+	return session
 }
 
 // admin is a browser signed in as the first person of the install.
@@ -159,6 +184,23 @@ func fill(t *testing.T, v *visitor, s *store.Store) {
 		t.Fatal(err)
 	}
 	v.get("/admin") // The notice of the last action is shown here, and is gone.
+}
+
+// askForAccess registers an app, and returns the address of the page where it
+// asks the person for access.
+func askForAccess(t *testing.T, v *visitor) string {
+	t.Helper()
+	reg := v.send(httptest.NewRequest("POST", site+"/oauth/register",
+		strings.NewReader(`{"client_name":"Assistant","redirect_uris":["http://127.0.0.1:9/callback"]}`)))
+	must(t, reg, http.StatusCreated)
+	var app struct {
+		ID string `json:"client_id"`
+	}
+	if err := json.Unmarshal([]byte(reg.body), &app); err != nil {
+		t.Fatal(err)
+	}
+	return "/oauth/authorize?" + url.Values{"response_type": {"code"}, "client_id": {app.ID}, "state": {"a&b"},
+		"redirect_uri": {"http://127.0.0.1:9/callback"}, "code_challenge": {strings.Repeat("a", 43)}, "code_challenge_method": {"S256"}}.Encode()
 }
 
 // later is what no page may show yet (GRD-R15).
@@ -380,20 +422,8 @@ func TestABrowserFromBeforeTheNewNameSignsInOnceMore(t *testing.T) {
 	if message == "" {
 		t.Fatal("no message to open")
 	}
-	person, err := s.GetUserByUsername("admin")
-	if err != nil {
-		t.Fatal(err)
-	}
-	old, err := s.CreateSession(person.ID, 24*time.Hour) // still good on the server
-	if err != nil {
-		t.Fatal(err)
-	}
-
 	v := newVisitor(t, r)
-	v.hold(oldname.SessionCookie, old)
-	sent := httptest.NewRecorder()
-	flash.Set(sent, strings.Repeat("a", 32), "success", "From before the upgrade.")
-	v.hold(oldname.FlashCookie, sent.Result().Cookies()[0].Value)
+	old := v.holdFromBefore(s)
 
 	asked := v.get(message)
 	if asked.status != http.StatusFound || !strings.HasPrefix(asked.to, "/admin/login") {
@@ -415,18 +445,76 @@ func TestABrowserFromBeforeTheNewNameSignsInOnceMore(t *testing.T) {
 		t.Fatal("GRD-D5 no cookie named formward_session after signing in")
 	}
 
+	v.hasNothingFromBefore(s, old)
+	old = v.holdFromBefore(s) // as if it came back
 	if out := v.post("/admin/logout", nil); out.status != http.StatusFound || out.to != "/admin/login" {
 		t.Errorf("GRD-D5 signing out answers %d, to %q", out.status, out.to)
 	}
-	if v.cookie(oldname.SessionCookie) != old {
-		t.Fatal("the old cookie is gone, so the next page proves nothing")
-	}
+	v.hasNothingFromBefore(s, old)
 	if next := v.get("/admin"); next.status != http.StatusFound || !strings.HasPrefix(next.to, "/admin/login") {
 		t.Errorf("GRD-D5 after signing out the next page answers %d, to %q; want the sign-in page", next.status, next.to)
 	}
 	if _, err := s.GetSession(session); err == nil {
 		t.Error("GRD-D5 the session still works on the server after signing out")
 	}
+}
+
+// hasNothingFromBefore fails when the browser still has a cookie of the old
+// name, or the server still knows the session that was in it.
+func (v *visitor) hasNothingFromBefore(s *store.Store, session string) {
+	v.t.Helper()
+	for _, name := range []string{oldname.SessionCookie, oldname.FlashCookie} {
+		if v.cookie(name) != "" {
+			v.t.Errorf("GRD-D5 the browser still has the cookie %s", name)
+		}
+	}
+	if _, err := s.GetSession(session); err == nil {
+		v.t.Error("GRD-D5 the server still knows the session from before the new name")
+	}
+}
+
+// TestSigningInAndOutWithAndWithoutACookieFromBefore is GRD-D5.
+func TestSigningInAndOutWithAndWithoutACookieFromBefore(t *testing.T) {
+	t.Parallel()
+
+	t.Run("only that browser's own session ends", func(t *testing.T) {
+		t.Parallel()
+		r, s := testRouter(t)
+		elsewhere := admin(t, r)
+		v := newVisitor(t, r)
+		old := v.holdFromBefore(s)
+		must(t, v.signIn(v.get("/admin/login"), "admin", "admin"), 302)
+		v.hasNothingFromBefore(s, old)
+		must(t, v.get("/admin"), 200)
+		must(t, elsewhere.get("/admin"), 200)
+	})
+	t.Run("one the server no longer knows is no problem", func(t *testing.T) {
+		t.Parallel()
+		r, s := testRouter(t)
+		v := newVisitor(t, r)
+		v.hold(oldname.SessionCookie, "long gone")
+		if in := v.signIn(v.get("/admin/login"), "admin", "admin"); in.status != 302 || in.to != "/admin/forms" {
+			t.Fatalf("GRD-D5 signing in answers %d, to %q", in.status, in.to)
+		}
+		v.hasNothingFromBefore(s, "long gone")
+		v.hold(oldname.SessionCookie, "long gone")
+		if out := v.post("/admin/logout", nil); out.to != "/admin/login" {
+			t.Errorf("GRD-D5 signing out sends the browser to %q", out.to)
+		}
+		v.hasNothingFromBefore(s, "long gone")
+	})
+	t.Run("without one nothing is said about it", func(t *testing.T) {
+		t.Parallel()
+		r, _ := testRouter(t)
+		v := newVisitor(t, r)
+		in := v.signIn(v.get("/admin/login"), "admin", "admin")
+		out := v.post("/admin/logout", nil)
+		for what, a := range map[string]answer{"in": in, "out": out} {
+			if len(a.cookies) != 1 || a.cookies[0].Name != "formward_session" {
+				t.Errorf("GRD-D5 signing %s sets the cookies %v, want formward_session alone", what, a.cookies)
+			}
+		}
+	})
 }
 
 // TestSigningIn is GRD-AC17, through the real routes.
@@ -437,17 +525,7 @@ func TestSigningIn(t *testing.T) {
 		t.Parallel()
 		r, _ := oauthRouter(t, site, true)
 		v := newVisitor(t, r)
-		reg := v.send(httptest.NewRequest("POST", site+"/oauth/register",
-			strings.NewReader(`{"client_name":"Assistant","redirect_uris":["http://127.0.0.1:9/callback"]}`)))
-		must(t, reg, http.StatusCreated)
-		var app struct {
-			ID string `json:"client_id"`
-		}
-		if err := json.Unmarshal([]byte(reg.body), &app); err != nil {
-			t.Fatal(err)
-		}
-		request := "/oauth/authorize?" + url.Values{"response_type": {"code"}, "client_id": {app.ID}, "state": {"a&b"},
-			"redirect_uri": {"http://127.0.0.1:9/callback"}, "code_challenge": {strings.Repeat("a", 43)}, "code_challenge_method": {"S256"}}.Encode()
+		request := askForAccess(t, v)
 
 		wrong := v.signIn(must(t, v.get(must(t, v.get(request), 302).to), 200), "admin", "wrong")
 		again := must(t, v.get(must(t, wrong, 302).to), 200)
@@ -519,6 +597,127 @@ func TestAnAddressThatDoesNotExist(t *testing.T) {
 	}
 }
 
+// TestEveryPageThatBreaksSaysSomethingWentWrong is GRD-AC25 for each page of
+// handler.Pages and each piece for the side panel, through its own address: with
+// its template broken half way, the whole answer is the error page, and why is
+// in the log alone. Not parallel, since the log is one for the whole program.
+func TestEveryPageThatBreaksSaysSomethingWentWrong(t *testing.T) {
+	templates, err := parseTemplates()
+	if err != nil {
+		t.Fatal(err)
+	}
+	r, s := oauthRouterWith(t, site, true, templates)
+	v := admin(t, r)
+	fill(t, v, s)
+	find := func(path, pattern string) string {
+		t.Helper()
+		m := regexp.MustCompile(pattern).FindString(must(t, v.get(path), 200).body)
+		if m == "" {
+			t.Fatalf("%s has no %s", path, pattern)
+		}
+		return m
+	}
+	const id = `[0-9a-f-]{36}`
+	message := find("/admin/search?q=order+13", `/admin/forms/`+id+`/submissions/`+id)
+	form, _, _ := strings.Cut(message, "/submissions/")
+	held := find("/admin/quarantine", `/admin/quarantine\?sel=`+id)
+	list := find("/admin/waitlists", `/admin/waitlists/`+id)
+	email := find(list+"/broadcast", list+`/broadcasts/`+id)
+
+	type ask struct {
+		path  string
+		form  url.Values // sent, when there is one: the page comes back with what is wrong in it
+		piece bool       // for the side panel
+	}
+	page := func(path string) ask { return ask{path: path} }
+	piece := func(path string) ask { return ask{path: path, piece: true} }
+	sent := func(path string, form url.Values) ask { return ask{path: path, form: form} }
+	asks := map[string][]ask{
+		"home.html":              {page("/admin")},
+		"dashboard.html":         {page("/admin/forms")},
+		"form_new.html":          {page("/admin/forms/new"), sent("/admin/forms/new", url.Values{"name": {""}})},
+		"form_edit.html":         {page(form + "/edit"), sent(form+"/edit", url.Values{"name": {""}})},
+		"form_detail.html":       {page(form)},
+		"submission_detail.html": {page(message), piece(message)},
+		"search.html":            {page("/admin/search?q=order")},
+		"quarantine.html":        {page("/admin/quarantine"), piece(held)},
+		"rules.html":             {page("/admin/rules")},
+		"waitlists.html":         {page("/admin/waitlists")},
+		"waitlist_new.html":      {page("/admin/waitlists/new"), sent("/admin/waitlists/new", url.Values{"name": {""}})},
+		"waitlist_edit.html":     {page(list + "/edit"), sent(list+"/edit", url.Values{"name": {""}})},
+		"waitlist_detail.html":   {page(list)},
+		"broadcast_new.html":     {page(list + "/broadcast"), sent(list+"/broadcast", url.Values{"subject": {""}})},
+		"broadcast_detail.html":  {page(email)},
+		"users.html":             {page("/admin/users")},
+		"users_new.html":         {page("/admin/users/new"), sent("/admin/users/new", url.Values{"username": {""}})},
+		"account.html":           {page("/admin/account"), sent("/admin/account/password", url.Values{"current_password": {"wrong"}})},
+		"tokens.html":            {page("/admin/tokens")},
+		"token_new.html":         {page("/admin/tokens/new"), piece("/admin/tokens/new"), sent("/admin/tokens", url.Values{"name": {""}})},
+		"backups.html":           {page("/admin/backups")},
+		"login.html":             {page("/admin/login")},
+		"oauth_consent.html":     {page(askForAccess(t, v)), page("/oauth/authorize?client_id=unknown")},
+		"success.html":           {page("/success")},
+		"404.html":               {page("/no-such-page")},
+		"500.html":               {page("/admin")}, // with home.html broken too
+	}
+
+	var logged bytes.Buffer
+	before := log.Writer()
+	log.SetOutput(&logged)
+	t.Cleanup(func() { log.SetOutput(before) })
+	const half = `<!DOCTYPE html><p>half a page</p>{{index .ZzReason 9}}`
+	broken := func(name string) *template.Template {
+		return template.Must(template.New(name).Parse(
+			half + `{{define "base"}}` + half + `{{end}}{{define "drawer"}}` + half + `{{end}}{{define "held-panel"}}` + half + `{{end}}`))
+	}
+	for _, p := range handler.Pages {
+		if len(asks[p.File]) == 0 {
+			t.Errorf("GRD-AC25 %s: give this test the address that shows it", p.File)
+		}
+		for _, one := range asks[p.File] {
+			whole := maps.Clone(templates)
+			templates[p.File] = broken(p.File)
+			// What is left when the page for it breaks too is a few words.
+			status, words := http.StatusInternalServerError, "Something went wrong"
+			switch p.File {
+			case "404.html":
+				status, words = http.StatusNotFound, "Page not found"
+			case "500.html":
+				templates["home.html"], words = broken("home.html"), "internal error"
+			}
+			logged.Reset()
+
+			method, body := "GET", ""
+			if one.form != nil {
+				method, body = "POST", one.form.Encode()
+			}
+			req := httptest.NewRequest(method, site+one.path, strings.NewReader(body))
+			req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+			if one.piece {
+				req.Header.Set("X-Fragment", "1")
+			}
+			a := v.send(req)
+			maps.Copy(templates, whole)
+
+			where := fmt.Sprintf("GRD-AC25 %s broken, %s %s (a piece: %v)", p.File, method, one.path, one.piece)
+			if a.status != status {
+				t.Errorf("%s: status %d, want %d", where, a.status, status)
+			}
+			if !strings.Contains(a.body, words) {
+				t.Errorf("%s: does not say %q: %.120q", where, words, a.body)
+			}
+			for _, bit := range []string{"half a page", "ZzReason"} {
+				if strings.Contains(a.body, bit) {
+					t.Errorf("%s: the answer has %q", where, bit)
+				}
+			}
+			if !strings.Contains(logged.String(), "ZzReason") {
+				t.Errorf("%s: the log does not say why: %q", where, logged.String())
+			}
+		}
+	}
+}
+
 // TestTheThankYouPageIsTheVisitorsOwn is GRD-AC29 (GRD-D9): no name of the
 // product on it, or in what it is made of.
 func TestTheThankYouPageIsTheVisitorsOwn(t *testing.T) {
@@ -534,6 +733,9 @@ func TestTheThankYouPageIsTheVisitorsOwn(t *testing.T) {
 	for _, el := range page.elements {
 		if el.name == "a" {
 			t.Errorf("GRD-AC29 the page sends the visitor to %q", el.attr("href"))
+		}
+		if el.name == "link" && strings.Contains(el.attr("rel"), "icon") && el.attr("href") != "data:," { // that one is none
+			t.Errorf("GRD-AC29 the browser tab shows the icon %q", el.attr("href"))
 		}
 	}
 }
