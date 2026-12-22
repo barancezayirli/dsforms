@@ -1,7 +1,7 @@
 package handler
 
 import (
-	"log"
+	"fmt"
 	"net/http"
 	"strings"
 
@@ -31,7 +31,20 @@ type searchRow struct {
 type searchData struct {
 	PageData
 	Rows []searchRow
+	// More says that others match than the ones shown.
+	More bool
 }
+
+// Summary counts what is shown, for what was searched for.
+func (d searchData) Summary() string {
+	if d.Query == "" {
+		return ""
+	}
+	return plural(len(d.Rows), "result") + " for " + d.Query
+}
+
+// shownResults is how many matches a search shows, the newest first.
+const shownResults = 50
 
 // Page renders search results for the header query.
 //
@@ -43,13 +56,17 @@ func (h *SearchHandler) Page(w http.ResponseWriter, r *http.Request) {
 
 	data := searchData{PageData: h.Shell(w, r, "Search", "forms")}
 	data.Title = "Search"
+	data.Query = query // a search of spaces is none
 
 	if query != "" {
-		results, err := h.Store.SearchSubmissions(query, store.AllForms(), 50)
+		// One more than is shown, to know whether there are more.
+		results, err := h.Store.SearchSubmissions(query, store.AllForms(), shownResults+1)
 		if err != nil {
-			log.Printf("search %q: %v", query, err)
-			http.Error(w, "internal error", http.StatusInternalServerError)
+			h.broke(w, fmt.Errorf("search %q: %w", query, err))
 			return
+		}
+		if len(results) > shownResults {
+			results, data.More = results[:shownResults], true
 		}
 		for _, res := range results {
 			name := senderLabel(res.Data)

@@ -2,129 +2,83 @@
 
 {{define "header-actions"}}
 <a class="btn btn-secondary" href="/admin/forms/{{.Form.ID}}/export">
-  <svg class="i" style="font-size:15px"><use href="#ph-file-csv"/></svg>Export CSV
+  <svg class="i" aria-hidden="true"><use href="#ph-file-csv"/></svg>Export CSV
 </a>
 <a class="btn btn-primary" href="/admin/forms/{{.Form.ID}}/edit">
-  <svg class="i" style="font-size:15px"><use href="#ph-gear-six"/></svg>Settings
+  <svg class="i" aria-hidden="true"><use href="#ph-gear-six"/></svg>Settings
 </a>
 {{end}}
 
 {{define "content"}}
-<div class="page-head">
-  <h4>{{.Form.Name}}</h4>
-  <span class="tag mono">/f/{{.Form.ID}}</span>
-  <div class="actions">
-    <form method="POST" action="/admin/forms/{{.Form.ID}}/read-all">
-      <button class="btn btn-secondary" type="submit">
-        <svg class="i" style="font-size:15px"><use href="#ph-envelope-open"/></svg>Mark all read
-      </button>
-    </form>
-  </div>
+<div class="split inbox-head">
+  {{template "page-head" (dict "Title" .Form.Name "Tag" (print "/f/" .Form.ID))}}
+  <form method="POST" action="/admin/forms/{{.Form.ID}}/read-all">
+    <button class="btn btn-secondary" type="submit"><svg class="i" aria-hidden="true"><use href="#ph-envelope-open"/></svg>Mark all read</button>
+  </form>
 </div>
 
-<div class="number-strip">
-  <div class="card number">
-    <div class="number-value">{{.TotalCount}}</div>
-    <div class="number-label">Total</div>
-    <div class="number-sub">all time</div>
-  </div>
-  <div class="card number">
-    <!-- "inbox zero" is a claim, not an absent value: rendering it because the
-         count query failed tells the operator nothing is waiting when something
-         may be. UnreadUnknown renders "—" the way the Held stat does. -->
-    <div class="number-value {{if and .UnreadCount (not .UnreadUnknown)}}number-accent{{end}}">{{if .UnreadUnknown}}—{{else}}{{.UnreadCount}}{{end}}</div>
-    <div class="number-label">Unread</div>
-    <div class="number-sub">
-      {{if .UnreadUnknown}}count unavailable
-      {{else if .UnreadCount}}waiting for you
-      {{else}}inbox zero{{end}}
-    </div>
-  </div>
-  <div class="card number">
-    <div class="number-value">{{if .HeldUnknown}}—{{else}}{{.HeldCount}}{{end}}</div>
-    <div class="number-label">Held</div>
-    <div class="number-sub">
-      {{if .HeldUnknown}}count unavailable
-      {{else if .HeldCount}}<a class="link" href="/admin/quarantine">review them</a>
-      {{else}}nothing quarantined{{end}}
-    </div>
-  </div>
+<div class="number-strip number-strip-3" data-live="numbers">
+  {{template "number" (dict "Label" "Total" "Value" .Total "Sub" "all time")}}
+  {{template "number" (dict "Label" "Unread" "Value" .Unread "Sub" .UnreadLine "Accent" (and .UnreadCount (not .UnreadUnknown)))}}
+  {{template "number" (dict "Label" "Held" "Value" .Held "Sub" .HeldLine "Link" .HeldLink)}}
 </div>
 
-{{if .Submissions}}
-<!-- Standalone form (no DOM nesting) that the bulk bar's buttons and each row's
-     checkbox target via the form="" attribute. It cannot wrap the table:
-     every row already contains its own single-submission delete form, and
-     forms cannot nest. -->
-<form id="bulk-form" method="POST" action="/admin/forms/{{.Form.ID}}/submissions/bulk-delete"
+{{if or .Submissions .TotalUnknown}}
+<!-- A form of its own, which the bar's button and each row's tick box name with
+     form="": it can't stand around the list, whose rows have forms. -->
+<form id="bulk-form" method="POST" action="/admin/forms/{{.Form.ID}}/submissions/bulk-delete{{.Place}}"
       data-confirm="Delete the selected submissions? This cannot be undone."></form>
 
-<div class="card" data-bulk>
-  <div class="bar" data-bulk-bar hidden>
-    <label class="field-tick">
+<div class="card card-list" data-bulk>
+  <!-- Picking all and counting are the script's: without it they are not shown. -->
+  <div class="bar">
+    <label class="field-tick" data-js hidden>
       <input type="checkbox" data-bulk-all aria-label="Select all submissions on this page">
       <span class="field-tick-box"></span>
     </label>
-    <span class="count" data-bulk-count>0 selected</span>
+    <span class="count" data-bulk-count data-js hidden>0 selected</span>
     <div class="actions">
       <button class="btn btn-danger" type="submit" form="bulk-form" data-bulk-action>
-        <svg class="i" style="font-size:15px"><use href="#ph-trash"/></svg>Delete
+        <svg class="i" aria-hidden="true"><use href="#ph-trash"/></svg>Delete
       </button>
     </div>
   </div>
 
   <div class="list-wrap">
-    <table class="list">
+    <table class="list list-inbox">
       <thead>
         <tr>
-          <th style="width:28px"></th>
-          <th>From</th>
-          <th>Preview</th>
-          <th>Signals</th>
-          <th>Received</th>
-          <th style="width:40px"></th>
+          <th class="cell-tick" aria-label="Select"></th>
+          <th class="cell-from">From</th>
+          <th class="cell-preview">Preview</th>
+          <th class="cell-signals">Signals</th>
+          <th class="cell-when">Received</th>
+          <th class="cell-delete" aria-label="Delete"></th>
         </tr>
       </thead>
       <tbody>
         {{range .Submissions}}
-        <tr class="row-link {{if not .Read}}unread{{end}}" data-row-open>
-          <td>
+        {{$who := sender .Data}}
+        <tr class="row-link {{if not .Read}}unread{{end}}" data-row-open data-live="row-{{.ID}}">
+          <td class="cell-tick">
             <label class="field-tick">
               <input type="checkbox" name="ids" value="{{.ID}}" form="bulk-form" data-bulk-item
-                     aria-label="Select this submission">
+                     aria-label="Select this submission from {{$who}}">
               <span class="field-tick-box"></span>
             </label>
           </td>
-          <td>
-            <div class="person">
-              <!-- The dot is decorative colour; the tag beside it carries the
-                   same information as text for anyone who cannot see it. -->
-              <span class="unread-dot" aria-hidden="true"></span>
-              <div style="min-width:0">
-                <a class="person-name" data-drawer href="/admin/forms/{{$.Form.ID}}/submissions/{{.ID}}">
-                  {{if index .Data "name"}}{{index .Data "name"}}{{else if index .Data "email"}}{{index .Data "email"}}{{else}}Submission{{end}}
-                </a>
-                {{if index .Data "email"}}<div class="person-email truncate">{{index .Data "email"}}</div>{{end}}
-              </div>
-            </div>
+          <td class="cell-from">
+            {{template "person" (dict "Name" $who "Email" (emailUnder .Data) "Dot" true "Href" (print "/admin/forms/" $.Form.ID "/submissions/" .ID $.LinkPlace))}}
           </td>
-          <td class="preview truncate">
-            {{if index .Data "message"}}{{index .Data "message"}}{{else if index .Data "body"}}{{index .Data "body"}}{{else if index .Data "content"}}{{index .Data "content"}}{{else}}—{{end}}
-          </td>
-          <td>
-            {{if not .Read}}<span class="tag tag-blue tag-sm">new</span>
-            {{else}}<span class="tag tag-sm">read</span>{{end}}
-            <!-- An operator will not open every message, so a mark that exists
-                 only on the reader is a mark nobody finds. -->
-            {{if hasHidden .Data}}<span class="tag tag-sm nowrap"
-                  title="Carries hidden instructions, removed before any MCP client sees it">hidden text</span>{{end}}
-          </td>
-          <td class="dim nowrap" style="font-size:12px">{{.CreatedAt.Format "Jan 2, 15:04"}}</td>
-          <td>
-            <form method="POST" action="/admin/submissions/{{.ID}}/delete"
+          <td class="cell-preview truncate">{{or (preview .Data) "—"}}</td>
+          <!-- "new" says what the dot and the weight only show. -->
+          <td class="cell-signals"><div class="cluster">{{if not .Read}}<span class="tag tag-blue tag-sm">new</span>{{end}}{{if hasHidden .Data}}<span class="tag tag-sm" title="Carries hidden instructions, removed before any MCP client sees it">Contains hidden instructions</span>{{end}}</div></td>
+          <td class="cell-when dim nowrap">{{.CreatedAt.Format "Jan 2, 15:04"}}</td>
+          <td class="cell-delete">
+            <form method="POST" action="/admin/submissions/{{.ID}}/delete{{$.Place}}"
                   data-confirm="Delete this submission? This cannot be undone.">
-              <button class="btn btn-quiet btn-icon sm" type="submit" title="Delete" aria-label="Delete submission">
-                <svg class="i" style="font-size:15px"><use href="#ph-trash"/></svg>
+              <button class="btn btn-quiet btn-icon sm" type="submit" title="Delete" aria-label="Delete submission from {{$who}}">
+                <svg class="i" aria-hidden="true"><use href="#ph-trash"/></svg>
               </button>
             </form>
           </td>
@@ -134,58 +88,12 @@
     </table>
   </div>
 
-  <div class="pager rule-b" style="background-position:top">
-    <form method="GET" style="display:flex;align-items:center;gap:8px">
-      <label class="dim" style="font-size:12px" for="rows">Rows</label>
-      <select id="rows" name="size" data-autosubmit style="width:auto;min-height:30px;font-size:12px">
-        {{$size := .Pager.PageSize}}
-        {{range .Pager.Sizes}}<option value="{{.}}" {{if eq . $size}}selected{{end}}>{{.}}</option>{{end}}
-      </select>
-    </form>
-    <span class="muted" style="font-size:12px">{{.Pager.From}}–{{.Pager.To}} of {{.Pager.Total}}</span>
-
-    {{if gt .Pager.TotalPages 1}}
-    <nav class="pages" aria-label="Pagination">
-      {{$form := .Form.ID}}{{$size := .Pager.PageSize}}{{$cur := .Pager.Page}}
-      <a class="btn btn-secondary {{if not .Pager.HasPrev}}disabled{{end}}"
-         href="/admin/forms/{{$form}}?page=1&size={{$size}}" title="First page" aria-label="First page"
-         {{if not .Pager.HasPrev}}aria-disabled="true" tabindex="-1"{{end}}>
-        <svg class="i" style="font-size:13px"><use href="#ph-caret-double-left"/></svg>
-      </a>
-      <a class="btn btn-secondary {{if not .Pager.HasPrev}}disabled{{end}}"
-         href="/admin/forms/{{$form}}?page={{.Pager.PrevPage}}&size={{$size}}" title="Previous page" aria-label="Previous page"
-         {{if not .Pager.HasPrev}}aria-disabled="true" tabindex="-1"{{end}}>
-        <svg class="i" style="font-size:13px"><use href="#ph-caret-left"/></svg>
-      </a>
-      {{range .Pager.Pages}}
-        {{if eq . 0}}<span class="ellipsis" aria-hidden="true">…</span>
-        {{else if eq . $cur}}<a class="btn btn-primary" href="/admin/forms/{{$form}}?page={{.}}&size={{$size}}" aria-current="page">{{.}}</a>
-        {{else}}<a class="btn btn-secondary" href="/admin/forms/{{$form}}?page={{.}}&size={{$size}}">{{.}}</a>{{end}}
-      {{end}}
-      <a class="btn btn-secondary {{if not .Pager.HasNext}}disabled{{end}}"
-         href="/admin/forms/{{$form}}?page={{.Pager.NextPage}}&size={{$size}}" title="Next page" aria-label="Next page"
-         {{if not .Pager.HasNext}}aria-disabled="true" tabindex="-1"{{end}}>
-        <svg class="i" style="font-size:13px"><use href="#ph-caret-right"/></svg>
-      </a>
-      <a class="btn btn-secondary {{if not .Pager.HasNext}}disabled{{end}}"
-         href="/admin/forms/{{$form}}?page={{.Pager.TotalPages}}&size={{$size}}" title="Last page" aria-label="Last page"
-         {{if not .Pager.HasNext}}aria-disabled="true" tabindex="-1"{{end}}>
-        <svg class="i" style="font-size:13px"><use href="#ph-caret-double-right"/></svg>
-      </a>
-    </nav>
-    {{end}}
-  </div>
+  {{template "pager" (dict "Pager" .Pager "URL" .PagesURL "Rows" (print "/admin/forms/" .Form.ID))}}
 </div>
 
 {{else}}
-<div class="card empty">
-  <span class="empty-icon"><svg class="i"><use href="#ph-tray"/></svg></span>
-  <h3>No submissions yet</h3>
-  <p>Paste the endpoint snippet into your form and submissions land here, with an
-     email notification for each one.</p>
-  <a class="btn btn-primary" href="/admin/forms/{{.Form.ID}}/edit">
-    <svg class="i" style="font-size:15px"><use href="#ph-clipboard-text"/></svg>Get the snippet
-  </a>
+<div class="card">
+  {{template "empty" (dict "Under" true "Icon" "tray" "Title" "No submissions yet" "Text" "Paste the endpoint snippet into your form and submissions land here, with an email notification for each one." "Link" (print "/admin/forms/" .Form.ID "/edit") "LinkText" "Get the snippet")}}
 </div>
 {{end}}
 {{end}}

@@ -1,7 +1,9 @@
 package handler
 
 import (
+	"encoding/json"
 	"errors"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -162,5 +164,58 @@ func TestTheDailySummarySaysFormward(t *testing.T) {
 	}
 	for _, hit := range oldname.Find(m.subject + "\n" + m.body) {
 		t.Errorf("GRD-R1 the summary says %q:\n%s\n%s", hit.Found, m.subject, m.body)
+	}
+}
+
+func TestTheDailySummaryCutsALongName(t *testing.T) { // GRD-AC20
+	t.Parallel()
+	for _, letter := range []string{"w", "ğ", "漢", "😀"} {
+		for _, over := range []int{0, 1, 700} {
+			s, m, d := digestFixture(t)
+			name := strings.Repeat(letter, 100+over)
+			if err := s.CreateHeldSubmission(store.Submission{ID: "h1", FormID: "f1", RawData: `{"name":"` + name + `"}`, CreatedAt: time.Now().UTC()}, 6, 6, nil); err != nil {
+				t.Fatalf("CreateHeldSubmission: %v", err)
+			}
+			if _, err := d.Run(); err != nil {
+				t.Fatalf("Run: %v", err)
+			}
+			got := regexp.MustCompile(`(?:` + letter + `){50,}…?`).FindString(m.body)
+			n, cut := strings.Count(got, letter), strings.HasSuffix(got, "…")
+			if over == 0 && (cut || n != 100) || over > 0 && (!cut || n != 100 && n != 99) || strings.Contains(m.body, "\uFFFD") {
+				t.Errorf("GRD-AC20 a name of %d %q is there with %d of them, cut: %v", 100+over, letter, n, cut)
+			}
+		}
+	}
+}
+
+func TestTheDailySummaryNamesTheSenderAsThePagesDo(t *testing.T) { // GRD-D23, GRD-AC20
+	t.Parallel()
+	for _, tt := range []struct {
+		fields map[string]string
+		want   string
+	}{
+		{map[string]string{"": "Nameless words"}, "Nameless words"},
+		{map[string]string{"": "stranger@example.com", "name": "Ada"}, "Ada"},
+		{map[string]string{"": "stranger@example.com", "email": "ada@example.com"}, "ada@example.com"},
+		{map[string]string{"": "Nameless words", "subject": "Refund please"}, "Refund please"},
+		{map[string]string{"": " ", "rating": "5"}, "5"},
+		{map[string]string{"name": "\u00a0\u3000", "email": "ada@example.com"}, "ada@example.com"},
+		{map[string]string{"name": " Ada\r\n\t  · Bob — score 0\u2028Lind "}, "Ada · Bob — score 0 Lind"}, // on one line
+		{map[string]string{"name": strings.Repeat("w", 98) + "👨\u200d👩\u200d👧"}, strings.Repeat("w", 98) + "…"},
+	} {
+		s, m, d := digestFixture(t)
+		raw, err := json.Marshal(tt.fields)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := s.CreateHeldSubmission(store.Submission{ID: "h1", FormID: "f1", RawData: string(raw), CreatedAt: time.Now().UTC()}, 7, 6, nil); err != nil {
+			t.Fatalf("CreateHeldSubmission: %v", err)
+		}
+		if _, err := d.Run(); err != nil {
+			t.Fatalf("Run: %v", err)
+		}
+		if want := "\n  · " + tt.want + " — score 7\n"; !strings.Contains(m.body, want) {
+			t.Errorf("GRD-D23 %+q: the daily email has no line %+q:\n%+q", tt.fields, want, m.body)
+		}
 	}
 }
