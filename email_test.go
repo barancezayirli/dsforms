@@ -256,6 +256,61 @@ func TestAnEmailGoesToTheAddressOnThePage(t *testing.T) {
 	}
 }
 
+// F4-1: the dot at the end of a whole domain name is no part of the address that a
+// form tells of its messages: not where it is saved, on no page, and not for the mail
+// server. An older version saved it as it was typed.
+func TestAFormKeepsItsAddressWithoutTheDotAtTheEnd(t *testing.T) {
+	t.Parallel()
+	for typed, want := range map[string]struct{ text, address string }{
+		`me@example.com.`:           {`me@example.com`, `me@example.com`},
+		`Ops <me@example.com.>`:     {`Ops <me@example.com>`, `me@example.com`},
+		`"john doe"@example.com.`:   {`"john doe"@example.com`, `john doe@example.com`},
+		`Ops, too <me@example.com>`: {`Ops, too <me@example.com>`, `me@example.com`},
+	} {
+		for how, save := range map[string]func(t *testing.T, owner *visitor, s *store.Store){
+			"a new form": func(t *testing.T, owner *visitor, s *store.Store) {
+				must(t, owner.post("/admin/forms/new", url.Values{"name": {"Contact"}, "email_to": {typed}}), http.StatusFound)
+			},
+			"a changed form": func(t *testing.T, owner *visitor, s *store.Store) {
+				aForm(t, s, "f1", "Contact")
+				must(t, owner.post("/admin/forms/f1/edit", url.Values{"name": {"Contact"}, "email_to": {typed}}), http.StatusFound)
+			},
+			"a form of an older version": func(t *testing.T, _ *visitor, s *store.Store) {
+				aForm(t, s, "f1", "Contact")
+				if _, err := s.DB().Exec("UPDATE forms SET email_to = ?", typed); err != nil {
+					t.Fatal(err)
+				}
+			},
+		} {
+			t.Run(how+" "+typed, func(t *testing.T) {
+				t.Parallel()
+				r, s, box, _ := mailRouter(t)
+				owner := admin(t, r)
+				save(t, owner, s)
+				f := onlyForm(t, s)
+				if f.EmailTo != want.text {
+					t.Errorf("F4-1 %q is saved as %q, want %q", typed, f.EmailTo, want.text)
+				}
+				edit := "/admin/forms/" + f.ID + "/edit"
+				if shown := filled(t, must(t, owner.get(edit), http.StatusOK), edit).Get("email_to"); shown != want.text {
+					t.Errorf("F4-1 the settings show %q for %q, want %q", shown, typed, want.text)
+				}
+				if all := must(t, owner.get("/admin/forms"), http.StatusOK).words; !strings.Contains(all, want.text) || strings.Contains(all, "example.com.") {
+					t.Errorf("F4-1 the list of the forms does not show %q as %q: %q", typed, want.text, all)
+				}
+				must(t, newVisitor(t, r).post("/f/"+f.ID, url.Values{"name": {"Ada"}, "message": {"Hello"}}), http.StatusFound)
+				got := box.Wait(t, 1)[0]
+				if to := got.Open(t).To.Address; to != want.address {
+					t.Errorf("F4-1 for %q the email is to %q, want %q", typed, to, want.address)
+				}
+				if len(got.To) != 1 || strings.HasSuffix(got.To[0], ".") {
+					t.Errorf("F4-1 for %q the server was told %q", typed, got.To)
+				}
+			})
+		}
+	}
+}
+
 // T10-N2: the program ends when it is asked to, also while a mail server keeps an
 // email without an answer. Docker waits ten seconds before it ends it by force.
 func TestClosingTheAppDoesNotWaitForAMailServer(t *testing.T) {

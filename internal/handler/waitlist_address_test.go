@@ -108,6 +108,14 @@ var addresses = map[string]string{
 	`Ada ada@b.example`:             ``,
 	`"ada@b.example" <eve@c.exam>`:  `eve@c.exam`,
 	`ada@b.example (Ada, Boxworks)`: `ada@b.example`,
+	`ada@b.example.`:                `ada@b.example`, // F4-1: of a whole domain name
+	` <ada@b.example.> `:            `ada@b.example`,
+	`Ada <ada@b.example.>`:          `ada@b.example`,
+	`"john doe"@b.example.`:         `john doe@b.example`,
+	`ada.@b.example.`:               ``, // no address without the dot at the end either
+	`ada@b.example..`:               ``,
+	`ada@b..example`:                ``,
+	`ada@.`:                         ``,
 }
 
 // T10-N4: the address on the list is the one an email goes to. One that would be

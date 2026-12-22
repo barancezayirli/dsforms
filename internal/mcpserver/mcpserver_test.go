@@ -821,6 +821,59 @@ func TestAddBlockRuleReportsValidationProblems(t *testing.T) {
 	}
 }
 
+// F4-3: an agent can't add a rule that the rules page then calls useless. It is told
+// what is wrong in the sentence of that page, and nothing is saved.
+func TestAddBlockRuleRefusesWhatCanNeverMatchAsThePageDoes(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t, "read", "write")
+	h.seed(t)
+	session := h.connect(t)
+	for _, tt := range []struct{ ruleType, value, says string }{
+		{"email", "@example.com", "A rule can't be made of @example.com, because it is not an email address."},
+		{"email", "ada@example.com.", "A rule can't be made of ada@example.com., because it is not an email address."},
+		{"email", "ada@example..com", "A rule can't be made of ada@example..com, because it is not an email address."},
+		{"email", "ada@example.com,", "A rule can't be made of ada@example.com,, because it is not an email address."},
+		{"email", "bot@localhost", "A rule can't be made of bot@localhost, because it is not an email address."},
+		{"domain", "no dot", "A rule can't be made of no dot, because it is not a domain such as example.com."},
+		{"ip", "45.155.204", "A rule can't be made of 45.155.204, because it is not an IP address."},
+		{"cidr", "45.155.204.0/99", "A rule can't be made of 45.155.204.0/99, because it is not an address range such as 45.155.204.0/24."},
+		{"keyword", "a", "A rule can't be made of a, because a keyword needs at least two characters."},
+		{"email", "  ", "Type what the rule is for."},
+	} {
+		res := call(t, session, "add_block_rule", map[string]any{"type": tt.ruleType, "value": tt.value})
+		if !res.IsError || !strings.Contains(resultText(res), tt.says) {
+			t.Errorf("F4-3 a rule of the type %s for %q: refused is %v, with %q; want %q", tt.ruleType, tt.value, res.IsError, resultText(res), tt.says)
+		}
+	}
+	if rules, err := h.store.ListFilterRules(); err != nil || len(rules) != 0 {
+		t.Errorf("F4-3 the rules are %+v (%v), want none", rules, err)
+	}
+	out := decode[addBlockRuleOut](t, call(t, session, "add_block_rule", map[string]any{"type": "domain", "value": "@example.com"}))
+	if out.Rule.Value != "example.com" {
+		t.Errorf("F4-3 the domain @example.com is saved as %q, want example.com", out.Rule.Value)
+	}
+}
+
+// F4-1: an older version saved a form's address with the dot at the end of a whole
+// domain name. An agent reads the address that gets the email.
+func TestListFormsShowsAnAddressWithoutTheDotAtTheEnd(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t, "read")
+	h.seed(t)
+	if _, err := h.store.DB().Exec("UPDATE forms SET email_to = 'me@example.com.'"); err != nil {
+		t.Fatal(err)
+	}
+	out := decode[listFormsOut](t, call(t, h.connect(t), "list_forms", nil))
+	if len(out.Forms) == 0 {
+		t.Fatal("F4-1 there are no forms")
+	}
+	for _, form := range out.Forms {
+		if form.EmailTo != "me@example.com" {
+			t.Errorf("F4-1 the form %s has the address %q, want me@example.com", form.ID, form.EmailTo)
+		}
+	}
+}
+
 // ---------------------------------------------------------------------------
 // Deletes
 // ---------------------------------------------------------------------------

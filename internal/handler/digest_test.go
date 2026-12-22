@@ -303,6 +303,9 @@ func TestDigestReachesTheAddressThatWasTyped(t *testing.T) {
 		`Ops, too <o@example.com>`:   "o@example.com", // T10-F3
 		`"Ops, too <o@example.com>"`: "o@example.com",
 		`'"Ops" <ops@example.com>'`:  "ops@example.com",
+		"ops@example.com.\n":         "ops@example.com", // F4-1
+		`"ops@example.com."`:         "ops@example.com",
+		`Ops <ops@example.com.>`:     "ops@example.com",
 	} {
 		s, box, d := digestFixture(t)
 		hold(t, s, "h1", map[string]string{"name": "Bot\r\nBcc: eve@evil.example"}, 6, time.Now().UTC())

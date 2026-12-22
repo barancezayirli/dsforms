@@ -63,6 +63,19 @@ func spellings() (out []spelling) {
 	} {
 		out = append(out, spelling{typed + " " + hello, reads, hello}, spelling{"'" + typed + " " + hello + "'", reads, hello}, spelling{typed + `  "hello"@acme.example`, reads, hello})
 	}
+	// A text in quotes behind the address is no part of the name, nor are the quotes at
+	// the two ends one pair (F4-2).
+	for typed, reads := range map[string]string{`"Acme"`: `Acme`, `"Acme, Inc."`: `Acme, Inc.`, `"me@home.example"`: `me@home.example`, `'Acme'`: `'Acme'`, `'Acme, Inc.'`: `'Acme, Inc.'`, `""`: ``, `"Yılmaz \"&\" Söhne"`: `Yılmaz "&" Söhne`, `Acme`: `Acme`} {
+		for _, address := range []string{"<" + hello + ">", hello, `<"hello"@acme.example>`} {
+			for _, rest := range []string{` "B"`, ` 'B'`, `, "Two" <two@acme.example>, "B"`} {
+				if !strings.HasPrefix(address, "<") && strings.Contains(rest, "<") {
+					continue // the first in brackets is another
+				}
+				out = append(out, spelling{typed + " " + address + rest, reads, hello})
+			}
+		}
+	}
+	out = append(out, spelling{`'"Acme" <` + hello + `> "B"'`, `Acme`, hello}, spelling{`"'Acme' <` + hello + `> 'B'"`, `'Acme'`, hello})
 	return append(out, spelling{`"` + hello + `"`, "", hello}, spelling{` "` + hello + ", two@acme.example\" ", "", hello})
 }
 
@@ -240,6 +253,7 @@ func TestQuotesAroundASenderWithoutAnAddress(t *testing.T) {
 	for typed, name := range map[string]string{
 		`"Acme Forms"`: "Acme Forms", `'Acme, Inc.'`: "Acme, Inc.", ` "Yılmaz & Söhne" `: "Yılmaz & Söhne", `'noreply'`: "noreply", `"noreply"`: "noreply",
 		`""`: "", `''`: "", `'Acme' Forms`: `'Acme' Forms`,
+		`"Acme" & "Co"`: `"Acme" & "Co"`, `'Acme' & 'Co'`: `'Acme' & 'Co'`, `'"Acme" & "Co"'`: `"Acme" & "Co"`, // F4-2
 	} {
 		m, err := sentFrom(t, box, "letter", typed, login)
 		if err != nil {

@@ -1,6 +1,7 @@
 package store
 
 import (
+	"errors"
 	"testing"
 	"time"
 
@@ -184,5 +185,97 @@ func TestDeleteFilterRuleUnknownID(t *testing.T) {
 	}
 	if removed {
 		t.Error("DeleteFilterRule reported a removal for an id that does not exist")
+	}
+}
+
+// F4-3: whatever is typed, no rule is saved that the rules page then calls useless.
+// It is refused as a wrong value is, and nothing is stored.
+func TestNoRuleIsSavedThatCanNeverMatch(t *testing.T) {
+	t.Parallel()
+	s := mustNew(t)
+	kinds := []string{screen.KindBlock, screen.KindAllow}
+	types := []string{screen.TypeEmail, screen.TypeDomain, screen.TypeIP, screen.TypeCIDR, screen.TypeKeyword}
+
+	values := []string{"", " ", "@", ".", "@example.com", "@.example.com", ".example.com", "example.com.", "localhost", "bot@localhost", "casino", "q", "0.0.0.0/0", "::/0", "::ffff:203.0.113.7", "::ffff:203.0.113.0/120", "::ffff:0:0/95", "2001:DB8::1", "2001:db8::7/32", `"ada"@example.com`, `"a b"@example.com`, "Ada <ada@example.com.>"}
+	for _, start := range []string{"ada@example.com", "Ada <ada@example.com>", "example.com", "203.0.113.7", "203.0.113.7/24", "2001:db8::1", "2001:db8::/32", "guest post"} {
+		values = append(values, start)
+		for i := range len(start) + 1 {
+			for _, piece := range []string{" ", "\t", "\x00", "\u00a0", "\u2003", "\x7f", `"`, `\`, "@", "<", ">", "(", ")", "[", "]", ",", ";", ":", ".", "/", "%", "-", "K", "\u212a", "\u0130", "\u00e9", "\xff"} {
+				values = append(values, start[:i]+piece+start[i:])
+			}
+		}
+	}
+
+	var saved []screen.Rule
+	refused := 0
+	for _, kind := range kinds {
+		for _, ruleType := range types {
+			for _, value := range values {
+				rule, err := s.AddFilterRule(kind, ruleType, value, "")
+				var invalid InvalidRuleError
+				switch {
+				case err == nil:
+					saved = append(saved, rule)
+				case errors.As(err, &invalid):
+					refused++
+					// An address that a message can come from as it stands is no wrong one.
+					if ruleType == screen.TypeEmail && len(screen.CheckRules([]screen.Rule{{ID: "r", Kind: kind, Type: ruleType, Value: value}})) == 0 {
+						t.Errorf("F4-3 the %s rule for the address %q is refused, and it can match: %v", kind, value, err)
+					}
+				case !errors.Is(err, ErrRuleExists):
+					t.Fatalf("F4-3 the %s rule of the type %s for %q: %v", kind, ruleType, value, err)
+				}
+			}
+		}
+	}
+	rules, err := s.ListFilterRules()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(rules) != len(saved) {
+		t.Errorf("F4-3 %d rules were saved, and %d are there", len(saved), len(rules))
+	}
+	byID, said := map[string]screen.Rule{}, map[string]int{}
+	for _, rule := range rules {
+		byID[rule.ID] = rule
+	}
+	for _, problem := range screen.CheckRules(rules) {
+		rule := byID[problem.RuleID]
+		if said[rule.Kind+rule.Type]++; said[rule.Kind+rule.Type] <= 5 { // enough is said
+			t.Errorf("F4-3 the %s rule of the type %s for %q was saved, and is then called useless: %s", rule.Kind, rule.Type, rule.Value, problem.Reason)
+		}
+	}
+	if len(said) > 0 {
+		t.Errorf("F4-3 of %d saved rules these are called useless, by kind and type: %v", len(rules), said)
+	}
+	if len(saved) < 500 || refused < 500 {
+		t.Errorf("F4-3 only %d rules were saved and %d refused", len(saved), refused)
+	}
+}
+
+// F4-3: what can match is still saved, in the form that the page shows.
+func TestARuleThatCanMatchIsSavedInItsPlainForm(t *testing.T) {
+	t.Parallel()
+	for _, tt := range []struct{ ruleType, typed, saved string }{
+		{screen.TypeDomain, "@example.com", "example.com"}, {screen.TypeDomain, " @Example.COM ", "example.com"}, {screen.TypeDomain, ".example.com", "example.com"},
+		{screen.TypeDomain, "mail.example.com", "mail.example.com"},
+		{screen.TypeEmail, "Ada <Ada@Example.com>", "ada@example.com"}, {screen.TypeEmail, "ada@ex_ample.com", "ada@ex_ample.com"}, {screen.TypeEmail, "\u00e9@example.com", "\u00e9@example.com"}, {screen.TypeEmail, "ada@[203.0.113.7]", "ada@[203.0.113.7]"},
+		{screen.TypeIP, "2001:0DB8::0001", "2001:db8::1"}, {screen.TypeIP, "::ffff:203.0.113.7", "203.0.113.7"},
+		{screen.TypeCIDR, "45.155.204.7/24", "45.155.204.0/24"}, {screen.TypeCIDR, "0.0.0.0/0", "0.0.0.0/0"},
+		{screen.TypeKeyword, " Guest Post ", "guest post"}, {screen.TypeKeyword, "\u4e2d", "\u4e2d"}, {screen.TypeKeyword, "@example.com", "@example.com"},
+	} {
+		for _, kind := range []string{screen.KindBlock, screen.KindAllow} {
+			if kind == screen.KindAllow && tt.ruleType == screen.TypeKeyword {
+				continue // it lets nothing through
+			}
+			s := mustNew(t)
+			if _, err := s.AddFilterRule(kind, tt.ruleType, tt.typed, ""); err != nil {
+				t.Errorf("F4-3 the %s rule of the type %s for %q is refused: %v", kind, tt.ruleType, tt.typed, err)
+				continue
+			}
+			if rules, err := s.ListFilterRules(); err != nil || len(rules) != 1 || rules[0].Value != tt.saved || rules[0].Kind != kind {
+				t.Errorf("F4-3 the %s rule of the type %s for %q is saved as %+v (%v), want %q", kind, tt.ruleType, tt.typed, rules, err, tt.saved)
+			}
+		}
 	}
 }

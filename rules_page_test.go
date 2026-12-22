@@ -100,6 +100,9 @@ func TestAWrongRuleIsNotSavedAndSaysWhy(t *testing.T) { // GRD-AC24, spam.rules.
 		{"block", "cidr", "45.155.204.0/99", ""}, {"block", "cidr", "45.155.204.0", ""}, {"block", "ip", "45.155.204", ""},
 		{"block", "keyword", "a", ""}, {"block", "email", "bot@localhost", ""}, {"block", "email", "a\u00a0b@example.com", ""}, {"allow", "email", "a\u2003b@example.com", "a customer"},
 		{"block", "email", "a\x7fb@example.com", ""}, {"block", "ip", "2001:db8::/32", ""}, {"block", "email", "not an address", ""}, {"block", "domain", "no dot", ""}, {"allow", "email", `<img src=x onerror=alert(2)>`, "a customer"},
+		// F4-3: what the page would then call useless.
+		{"block", "email", "@example.com", ""}, {"allow", "email", "@example.com", "a customer"}, {"block", "email", "ada@example.com.", ""}, {"allow", "email", "ada@example.com.", "a customer"},
+		{"block", "email", "ada@.example.com", ""}, {"allow", "email", "ada@example..com", "a customer"}, {"block", "email", "ada@example.com>", ""}, {"block", "email", "ada@example.com,", ""}, {"allow", "email", "ada\xff@example.com", "a customer"},
 	} {
 		a := must(t, v.post("/admin/rules", url.Values{"kind": {tt.kind}, "type": {tt.ruleType}, "value": {tt.value}, "note": {tt.note}}), 200)
 		if !strings.Contains(a.body, "notice-error") && !strings.Contains(a.body, "field-error") || strings.Count(a.words, strings.Join(strings.Fields(tt.value), " ")) == 0 {
@@ -132,6 +135,52 @@ func TestAWrongRuleIsNotSavedAndSaysWhy(t *testing.T) { // GRD-AC24, spam.rules.
 	}
 }
 
+// F4-3: what stops a rule from being saved is said in the page's own sentences, and a
+// domain may be typed with the "@" before it.
+func TestARuleThatCouldNeverMatchIsRefusedInThePagesSentence(t *testing.T) { // GRD-AC24
+	t.Parallel()
+	const useless = "A keyword can only hold a message, never let one through"
+	for _, tt := range []struct{ kind, ruleType, value, says string }{
+		{"block", "email", "@example.com", "A rule can't be made of @example.com, because it is not an email address."},
+		{"allow", "email", "ada@example.com.", "A rule can't be made of ada@example.com., because it is not an email address."},
+		{"allow", "keyword", "casino", useless}, {"allow", "keyword", "a customer", useless},
+	} {
+		for _, from := range []string{"", "a"} { // the page of the rules, and a held message
+			r, s := testRouter(t)
+			aForm(t, s, "f1", "Contact")
+			held(t, s, "f1", "a", time.Hour, map[string]string{"name": "Ada", "email": "ada@example.com"})
+			v := admin(t, r)
+			a := v.post("/admin/rules", url.Values{"kind": {tt.kind}, "type": {tt.ruleType}, "value": {tt.value}, "held": {from}})
+			if from != "" {
+				a = said(t, v, a)
+			}
+			must(t, a, 200)
+			says := notices(a)
+			if !strings.Contains(says, tt.says) || strings.Contains(says, "two characters") || strings.Contains(says, "Rule added") {
+				t.Errorf("F4-3 the %s rule of the type %s for %q, from %q: it says %q, want %q", tt.kind, tt.ruleType, tt.value, from, says, tt.says)
+			}
+			if got := rulesOf(t, s); len(got) != 0 {
+				t.Errorf("F4-3 the %s rule of the type %s for %q, from %q: the rules are %q, want none", tt.kind, tt.ruleType, tt.value, from, got)
+			}
+			if from == "" && !slices.ContainsFunc(a.elements, func(el element) bool {
+				return el.name == "input" && el.attr("name") == "value" && el.attr("value") == tt.value && el.attr("aria-invalid") == "true"
+			}) {
+				t.Errorf("F4-3 the %s rule of the type %s: %q is not in the field that is marked as wrong", tt.kind, tt.ruleType, tt.value)
+			}
+		}
+	}
+	r, s := testRouter(t)
+	v := admin(t, r)
+	for _, kind := range []string{"block", "allow"} {
+		if a := said(t, v, v.post("/admin/rules", url.Values{"kind": {kind}, "type": {"domain"}, "value": {"@example.com"}})); strings.Contains(a.words, "can never match") {
+			t.Errorf("F4-3 the %s rule for the domain @example.com is called useless: %q", kind, notices(a))
+		}
+	}
+	if got := rulesOf(t, s); !slices.Equal(got, []string{"allow domain example.com", "block domain example.com"}) {
+		t.Errorf("F4-3 the domain @example.com makes the rules %q", got)
+	}
+}
+
 // A rule that is refused where a message is read says it as a notice there.
 func TestARuleRefusedInTheQuarantineSaysWhyInASentence(t *testing.T) { // GRD-AC24, GRD-R20, T11's U14
 	t.Parallel()
@@ -142,6 +191,7 @@ func TestARuleRefusedInTheQuarantineSaysWhyInASentence(t *testing.T) { // GRD-AC
 	for _, tt := range [][3]string{
 		{"block", "email", "not an address"}, {"allow", "email", "a\u00a0b@example.com"}, {"block", "ip", "45.155.204"}, {"block", "cidr", "45.155.204.0/99"},
 		{"block", "keyword", "a"}, {"block", "planet", "ada"}, {"block", "email", "   "}, {"other", "email", "ada@example.com"},
+		{"block", "email", "@example.com"}, {"allow", "email", "ada@example.com."}, {"block", "email", "ada@example..com"}, {"allow", "keyword", "casino"}, // F4-3
 	} {
 		a := must(t, said(t, v, v.post("/admin/rules", url.Values{"kind": {tt[0]}, "type": {tt[1]}, "value": {tt[2]}, "held": {"a"}})), 200)
 		if sender(heldPanel(t, a)) != "Ada" || !strings.Contains(a.body, "notice-error") {

@@ -294,6 +294,15 @@ func TestAnAddressIsQuotedOnce(t *testing.T) {
 			`Me@Home <me@example.com>`:                    `me@example.com`,
 			`two@example.com; Acme "Inc <me@example.com>`: `me@example.com`,
 			`Büro, Süd <"john doe"@example.com>`:          `john doe@example.com`,
+			// F4-1: the dot at the end of a whole domain name.
+			`me@example.com.`:            `me@example.com`,
+			` me@example.com. `:          `me@example.com`,
+			`<me@example.com.>`:          `me@example.com`,
+			`Ada <me@example.com.>`:      `me@example.com`,
+			`Ops, too <me@example.com.>`: `me@example.com`,
+			`"john doe"@example.com.`:    `john doe@example.com`,
+			`john doe@example.com.`:      `john doe@example.com`,
+			`"me."@example.com.`:         `me.@example.com`,
 		} {
 			for who, m := range map[string]struct {
 				from, to string
@@ -309,7 +318,7 @@ func TestAnAddressIsQuotedOnce(t *testing.T) {
 				read, told := e.To.Address, got.To[0]
 				if who == "the sender" {
 					read, told = e.From.Address, got.From
-					if typed == `john doe@example.com` {
+					if strings.TrimSuffix(typed, ".") == `john doe@example.com` {
 						want = `doe@example.com` // T10-F2: a name and an address
 					}
 				}
