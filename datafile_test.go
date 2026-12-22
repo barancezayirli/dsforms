@@ -159,10 +159,7 @@ func dataFile(t *testing.T, path, mark string) {
 
 func openData(t *testing.T, path, mark string) *store.Store {
 	t.Helper()
-	s, err := store.New(path)
-	if err != nil {
-		t.Fatal(err)
-	}
+	s := installAt(t, path)
 	if err := s.CreateUser(mark, passphrase); err != nil {
 		t.Fatal(err)
 	}

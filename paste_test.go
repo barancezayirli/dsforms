@@ -111,12 +111,13 @@ func TestTheCodeToPasteIsRightForAnyAddressOfTheApp(t *testing.T) { // GRD-AC26
 		`https://forms.example/'a'`,
 		`https://forms.example/"><img src=x>`,
 	} {
+		r, s := oauthRouter(t, base, false)
+		v := admin(t, r)
 		for kind, p := range pastes {
-			r, s := oauthRouter(t, base, false)
 			if err := p.make(s, ""); err != nil {
 				t.Fatal(err)
 			}
-			a := must(t, admin(t, r).get(p.settings), 200)
+			a := must(t, v.get(p.settings), 200)
 			_, code, found := strings.Cut(a.words, `<form method="POST"`)
 			if !found {
 				t.Fatalf("GRD-AC26 the settings of a %s show no code to paste: %.300q", kind, a.words)

@@ -1,8 +1,10 @@
 package main
 
 import (
+	"errors"
 	"fmt"
 	"html/template"
+	"io/fs"
 	"maps"
 	"os"
 	"path/filepath"
@@ -45,23 +47,37 @@ func TestMain(m *testing.M) {
 }
 
 // newInstall is the data of an install that was started for the first time, in a
-// file of the test's own. The file is made once and copied: making one is most of
-// what a small test would do. Starting without a file is tested in internal/store.
+// file of the test's own.
 func newInstall(t *testing.T) (s *store.Store, path string) {
+	t.Helper()
+	path = filepath.Join(t.TempDir(), "app.db")
+	s = installAt(t, path)
+	t.Cleanup(func() { closeAll(t, s) })
+	return s, path
+}
+
+// installAt opens the data file at path. When there is none it puts one there as
+// the first start leaves it. That file is made once and copied: making one is most
+// of what a small test would do. Starting without a file is tested in internal/store.
+func installAt(t *testing.T, path string) *store.Store {
 	t.Helper()
 	content, err := firstStart()
 	if err != nil {
 		t.Fatal(err)
 	}
-	path = filepath.Join(t.TempDir(), "app.db")
-	if err := os.WriteFile(path, content, 0o600); err != nil {
+	f, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o644)
+	if err == nil {
+		_, err = f.Write(content)
+		err = errors.Join(err, f.Close())
+	}
+	if err != nil && !errors.Is(err, fs.ErrExist) {
 		t.Fatal(err)
 	}
-	if s, err = store.New(path); err != nil {
+	s, err := store.New(path)
+	if err != nil {
 		t.Fatalf("store.New: %v", err)
 	}
-	t.Cleanup(func() { closeAll(t, s) })
-	return s, path
+	return s
 }
 
 var firstStart = sync.OnceValues(func() ([]byte, error) {
