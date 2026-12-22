@@ -435,7 +435,7 @@ Produces: the part `message-fields` in `templates/parts.html`, given a list of `
 Status: todo
 Covers: GRD-R14, GRD-AC36, GRD-AC37, GRD-AC38, GRD-D9, GRD-D10, GRD-D14, GRD-D15, GRD-D16, GRD-D17, GRD-R21, GRD-AC47, T10-AC1
 Depends on: T3
-Touches: internal/letter (new), internal/mail, internal/handler/digest.go, internal/handler/waitlist_submit.go, internal/broadcaster, internal/store (one query for the broadcast), main.go (interface checks), AGENTS.md
+Touches: internal/letter (new), internal/mail, internal/handler/digest.go, internal/handler/waitlist_submit.go, internal/broadcaster, internal/store (one query for the broadcast), main.go (interface checks), AGENTS.md, .claude/workflow.conf (`letter` in `sensitive=`: it puts what visitors typed into emails)
 Builder: adapter-builder
 Handoff: email.message (few, many, long); email.digest (few, many); email.waitlist (confirmation, broadcast)
 
