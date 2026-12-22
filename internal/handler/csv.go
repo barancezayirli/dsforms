@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"io"
 	"strings"
-	"unicode"
 	"unicode/utf8"
 )
 
@@ -51,67 +50,33 @@ func csvSafeAll(line []string) []string {
 // csvSafe writes as text whatever a spreadsheet could read as a formula, by
 // putting a single quote in front of it. Nothing else changes.
 //
-// A formula starts with = + - @ or a full-width form of one. It is quoted at the
-// start of a value, after any white space, and also inside a value after a
-// semicolon, a tab or a line break: a spreadsheet set to split on semicolons
-// begins a new cell there. Inside a value a dash that cannot start a calculation
-// stays (plainDash). A value that begins with a tab or a carriage return is
-// quoted as a whole too.
+// A formula starts with = + - @ or a full-width form of one. It is quoted
+// wherever a cell could begin, past spaces and double quotes: at the start of a
+// value, and after a semicolon, a tab or a line break inside one, since a
+// spreadsheet may split there. Only "-)" inside a value stays. A value that
+// begins with a tab or a carriage return is quoted as a whole too.
 func csvSafe(s string) string {
 	var out strings.Builder
 	if strings.HasPrefix(s, "\t") || strings.HasPrefix(s, "\r") {
 		out.WriteByte('\'')
 	}
-	atValueStart := true // nothing but white space so far
-	atPartStart := true  // nothing but spaces since a cell could have begun
-	for i := 0; i < len(s); i++ {
-		switch s[i] {
-		case ' ':
+	atValueStart, atCellStart := true, true
+	for i, r := range s {
+		switch r {
+		case ' ', '"':
 		case '\t', '\r', '\n':
-			atPartStart = true
+			atCellStart = true
 		case ';':
-			atValueStart, atPartStart = false, true
+			atValueStart, atCellStart = false, true
 		default:
-			if atPartStart && needsQuote(s[i:], atValueStart) {
+			smiley := !atValueStart && (r == '-' || r == '－') && strings.HasPrefix(s[i+utf8.RuneLen(r):], ")")
+			if atCellStart && !smiley && strings.ContainsRune("=+-@＝＋－＠", r) {
 				out.WriteByte('\'')
 			}
-			atValueStart, atPartStart = false, false
+			atValueStart, atCellStart = false, false
 		}
-		out.WriteByte(s[i])
+		_, size := utf8.DecodeRuneInString(s[i:]) // an invalid byte is copied as it is
+		out.WriteString(s[i : i+size])
 	}
 	return out.String()
-}
-
-// needsQuote reports whether text has to be quoted where a cell could begin.
-func needsQuote(text string, atValueStart bool) bool {
-	first, size := utf8.DecodeRuneInString(text)
-	switch first {
-	case '=', '+', '@', '＝', '＋', '＠':
-		return true
-	case '-', '－':
-		return atValueStart || !plainDash(text[size:])
-	}
-	return false
-}
-
-// plainDash reports whether what follows a dash rules out a calculation: the end
-// of the part or a space, also after more dashes, or one bracket of a smiley
-// followed by the end, a space or punctuation.
-func plainDash(rest string) bool {
-	ends := func(s string) bool { return s == "" || strings.IndexByte(" ;\t\r\n", s[0]) >= 0 }
-	if ends(strings.TrimLeft(rest, "-－")) {
-		return true
-	}
-	if after, ok := strings.CutPrefix(rest, ")"); ok {
-		next, _ := utf8.DecodeRuneInString(after)
-		return ends(after) || unicode.IsPunct(next)
-	}
-	after, ok := strings.CutPrefix(rest, "(")
-	if !ok {
-		return false
-	}
-	if decimals, dot := strings.CutPrefix(after, "."); dot {
-		return decimals == "" || decimals[0] < '0' || decimals[0] > '9'
-	}
-	return ends(after) || strings.IndexByte(",!?:)", after[0]) >= 0
 }

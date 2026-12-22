@@ -237,12 +237,15 @@ func (s *Store) CheckPassword(username, password string) (User, error) {
 	if errors.Is(err, sql.ErrNoRows) {
 		// The result is not used: no username, so no password is right.
 		_ = bcrypt.CompareHashAndPassword(unknownUserHash(), []byte(password))
-		return User{}, fmt.Errorf("check password: %w", bcrypt.ErrMismatchedHashAndPassword)
+		return User{}, fmt.Errorf("check password: %w", ErrWrongPassword)
 	}
 	if err != nil {
 		return User{}, fmt.Errorf("check password: %w", err)
 	}
 	if err := bcrypt.CompareHashAndPassword([]byte(u.passwordHash), []byte(password)); err != nil {
+		if errors.Is(err, bcrypt.ErrMismatchedHashAndPassword) {
+			err = ErrWrongPassword
+		}
 		return User{}, fmt.Errorf("check password: %w", err)
 	}
 	return u, nil

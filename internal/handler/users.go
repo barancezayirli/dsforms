@@ -12,7 +12,6 @@ import (
 	"github.com/barancezayirli/formward/internal/flash"
 	"github.com/barancezayirli/formward/internal/store"
 	"github.com/go-chi/chi/v5"
-	"golang.org/x/crypto/bcrypt"
 )
 
 // UsersStore is what user administration needs from storage.
@@ -229,7 +228,7 @@ func (h *UsersHandler) UpdatePassword(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if _, err := h.Store.CheckPassword(currentUser.Username, currentPassword); err != nil {
-		if errors.Is(err, bcrypt.ErrMismatchedHashAndPassword) {
+		if errors.Is(err, store.ErrWrongPassword) {
 			renderError("Current password is incorrect.")
 			return
 		}
