@@ -21,3 +21,4 @@ Lead, 2026-12-21, after the strict review:
 - A restore that is undone keeps every write answered before it, also one made while the restore began.
 - A linked data file: a restore changes the file the link leads to, and the link stays.
 - An unfinished backup copy left by a killed command is removed by the next backup when it is older than a day.
+- During a restore the old log is set aside beside the old data file (`.rollback-wal`) and comes back with it when the restore is undone.
