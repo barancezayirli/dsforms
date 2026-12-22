@@ -28,6 +28,7 @@ Commit: the one with `Tests: T18`. No stubs: everything goes through `Detail`, `
   - Point 2 (other scripts): their texts in Latin letters made English and Nahuatl worse and none better. Left out; their names pass.
   - N1b: the readings of the short parts added up, limit 4 lower: 66, 87 and 98% found at 8, 12 and 20 letters, no ordinary word hit. At the common limit 86, 96 and 99%, and "node.js/npm" and "dd/mm/yyyy" are hit. Read as one word, 42 of 4,530 pairs of ordinary short words are hit too.
   - `pieces` can go: 16 settings pass without it (limit -3.3, 0.2 a letter, 1 to 1.25 a capital).
+- Added at 20b812f, O1 to O4: digits around or in random letters change no answer, small capitals are read as plain letters, no number in base 16 counts. Short parts found, over 60,000 strings each: 85.1 and 97.3% at 12 and 20 letters, just over the 85 and 97 asked.
 
 ## Proof
 - Red: `go test ./internal/screen/internal/score`, `go test ./internal/handler -run 'TestDecideGolden$'`, `go test . -run 'TestVisitorsAreAnsweredAsBefore$'` for the old answers they hold.

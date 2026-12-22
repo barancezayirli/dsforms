@@ -1,6 +1,10 @@
 package score
 
 import (
+	"crypto/md5"
+	"crypto/sha1"
+	"crypto/sha256"
+	"fmt"
 	"math/rand"
 	"strings"
 	"testing"
@@ -226,12 +230,14 @@ func TestALetterMadeOfTwoIsReadAsBoth(t *testing.T) { // GRD-R23, T18's N6
 	}
 }
 
-// A number for a bank or a parcel is no word: it has two digits or more to a letter.
+// A number for a bank or a parcel is no word: it has two digits or more to a
+// letter, and fewer than 8 letters.
 func TestANumberWithLettersInItIsNoRandomLetters(t *testing.T) { // GRD-R23, T18's N5
 	t.Parallel()
 	for _, text := range []string{
 		"DE89370400440532013000", "GB29NWBK60161331926819", "NL91ABNA0417164300", "PL61109010140000071219812874", "FR7630006000011234567890189",
-		"SE4550000000058398257466", "BG80BNBG96611020345678", "1Z999AA10123456784", "RR123456785CN", "JJFMGB0003900078272345", "xqzjvk123456789012",
+		"SE4550000000058398257466", "BG80BNBG96611020345678", "1Z999AA10123456784", "RR123456785CN", "JJFMGB0003900078272345",
+		"RO49AAAA1B31007593840000", "GI75NWBK000000007099453", "xqzjvk123456789012",
 	} {
 		if got, random := randomIn(text); random {
 			t.Errorf("%q counts as random letters: %q", text, got)
@@ -240,6 +246,162 @@ func TestANumberWithLettersInItIsNoRandomLetters(t *testing.T) { // GRD-R23, T18
 	for _, text := range []string{"xqzjvk12345678901", "x1q2z3j4v5k6w7x8"} {
 		if _, random := randomIn(text); !random {
 			t.Errorf("%q, with fewer than two digits to a letter, does not count as random letters", text)
+		}
+	}
+}
+
+func someDigits(r *rand.Rand, n int) string {
+	d := make([]byte, n)
+	for i := range d {
+		d[i] = byte('0' + r.Intn(10))
+	}
+	return string(d)
+}
+
+func TestManyDigitsDoNotChangeWhatRandomLettersAre(t *testing.T) { // GRD-AC52, T18's O1
+	t.Parallel()
+	r := rand.New(rand.NewSource(1810))
+	var random []string
+	for _, n := range []int{8, 12, 20} {
+		for range 500 {
+			random = append(random, randomLetters(r, n, "small", false))
+		}
+	}
+	judgedAlike(t, random, func(s string) string { return s + someDigits(r, 2*len(s)) })
+	judgedAlike(t, random, func(s string) string { return someDigits(r, 3*len(s)) + s })
+	judgedAlike(t, random, func(s string) string {
+		var b strings.Builder
+		for _, c := range s {
+			b.WriteString(string(c) + someDigits(r, 2))
+		}
+		return b.String()
+	})
+}
+
+// inParts is s in parts of at most every letters, each with what add makes of it.
+func inParts(s string, every int, add func(string) string) string {
+	var parts []string
+	for ; s != ""; s = s[min(every, len(s)):] {
+		parts = append(parts, add(s[:min(every, len(s))]))
+	}
+	return strings.Join(parts, "-")
+}
+
+func TestOneDigitInEachShortPartDoesNotChangeWhatRandomLettersAre(t *testing.T) { // GRD-AC52, T18's O2
+	t.Parallel()
+	for name, at := range map[string]func(*rand.Rand, int) int{
+		"first": func(*rand.Rand, int) int { return 0 }, "last": func(_ *rand.Rand, n int) int { return n },
+		"anywhere": func(r *rand.Rand, n int) int { return r.Intn(n + 1) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			r := rand.New(rand.NewSource(1820))
+			digit := func(p string) string {
+				i := at(r, len(p))
+				return p[:i] + someDigits(r, 1) + p[i:]
+			}
+			for _, every := range []int{4, 5} {
+				var parted []string
+				for _, n := range []int{8, 12, 20} {
+					for range 500 {
+						parted = append(parted, inParts(randomLetters(r, n, "small", false), every, func(p string) string { return p }))
+					}
+				}
+				judgedAlike(t, parted, func(s string) string {
+					parts := strings.Split(s, "-")
+					for i := range parts {
+						parts[i] = digit(parts[i])
+					}
+					return strings.Join(parts, "-")
+				})
+			}
+			if name != "anywhere" {
+				return
+			}
+			// The check finds barely more than this, so it takes many strings to tell.
+			const tried = 60000
+			for n, least := range map[int]int{8: 51, 12: 85, 20: 97} {
+				found := 0
+				for i := range tried {
+					if _, random := randomIn(inParts(randomLetters(r, n, "small", false), 4+i%2, digit)); random {
+						found++
+					}
+				}
+				if found*100 < tried*least {
+					t.Errorf("%d letters: %d of %d found, want at least %d in 100", n, found, tried, least)
+				}
+			}
+		})
+	}
+}
+
+func TestShortWordsWithDigitsAreNoRandomLetters(t *testing.T) { // GRD-R23, T18's O2
+	t.Parallel()
+	for _, text := range []string{
+		"mp3/mp4/m4a", "1st/2nd/3rd", "1st-2nd-3rd-4th", "room2/floor3", "win10/win11", "x64/arm64", "b2b/b2c", "v1-beta2-test3",
+		"level1/level2/level3", "covid-19/sars-2", "24h/7d", "area1-shop2", "plan2/plan3", "web2-web3", "team1/team2",
+	} {
+		if got, random := randomIn(text); random {
+			t.Errorf("%q counts as random letters: %q", text, got)
+		}
+	}
+}
+
+func TestASmallCapitalIsReadAsItsPlainLetter(t *testing.T) { // GRD-R23, T18's O3
+	t.Parallel()
+	small := map[rune]rune{}
+	plain := []rune("abcdefghijklmnopqrstuvwyz") // there is none for x
+	for i, r := range []rune("ᴀʙᴄᴅᴇꜰɢʜɪᴊᴋʟᴍɴᴏᴘꞯʀꜱᴛᴜᴠᴡʏᴢ") {
+		small[plain[i]] = r
+		if read := string(AppendLetters(nil, r)); read != string(plain[i]) {
+			t.Errorf("%q (%U) is read as %q, want %q", r, r, read, plain[i])
+		}
+	}
+	low := samples(t)
+	for i := range low {
+		low[i] = strings.ToLower(low[i])
+	}
+	judgedAlike(t, low, func(s string) string {
+		return strings.Map(func(r rune) rune {
+			if c, ok := small[r]; ok {
+				return c
+			}
+			return r
+		}, s)
+	})
+}
+
+// A UUID, a checksum and a colour are numbers in base 16, every one of them.
+func TestANumberInBase16IsNoRandomLetters(t *testing.T) { // GRD-R23, T18's O4
+	t.Parallel()
+	kinds := map[string]func([]byte) string{
+		"UUID": func(b []byte) string {
+			h := md5.Sum(b)
+			h[6], h[8] = h[6]&0x0f|0x40, h[8]&0x3f|0x80 // version 4
+			return fmt.Sprintf("%x-%x-%x-%x-%x", h[:4], h[4:6], h[6:8], h[8:10], h[10:])
+		},
+		"MD5":     func(b []byte) string { return fmt.Sprintf("%x", md5.Sum(b)) },
+		"SHA-1":   func(b []byte) string { return fmt.Sprintf("%x", sha1.Sum(b)) },
+		"SHA-256": func(b []byte) string { return fmt.Sprintf("%x", sha256.Sum256(b)) },
+	}
+	for kind, number := range kinds {
+		wrong, example := 0, ""
+		for i := range 400 {
+			text := number(fmt.Appendf(nil, "file %d", i))
+			for _, written := range []string{text, strings.ToUpper(text)} {
+				if _, random := randomIn(written); random {
+					wrong++
+					example = written
+				}
+			}
+		}
+		if wrong > 0 {
+			t.Errorf("%s: %d of 800 count as random letters, such as %s", kind, wrong, example)
+		}
+	}
+	for _, text := range []string{"#ffaabbcc", "#DEADBEEF", "de:ad:be:ef:ca:fe", "DEADBEEFCAFE", "sha256:bdcafbdceffdbcadbeefcdbf", "bdfcdb", "bdc1-cdf2-fdb3-dbc4"} {
+		if got, random := randomIn(text); random {
+			t.Errorf("%q counts as random letters: %q", text, got)
 		}
 	}
 }
