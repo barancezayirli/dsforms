@@ -73,26 +73,24 @@ func loginNext(raw string) string {
 }
 
 // LoginPage renders the login form.
-func (h *AuthHandler) LoginPage(w http.ResponseWriter, r *http.Request) {
-	h.show(w, "login.html", http.StatusOK, h.loginData(r))
-}
-
-// loginData is the state of the sign-in page as the request asks for it.
 //
 // ?error=1, ?logout=incomplete and ?password=changed are signals from a
 // redirect rather than state, which is why they are parameters and not a
 // flash: the login page is reached while logged out, and the flash cookie is
 // read by the shell that this page deliberately does not render. Each picks a
 // fixed notice; no text from the address is shown.
-func (h *AuthHandler) loginData(r *http.Request) LoginData {
+func (h *AuthHandler) LoginPage(w http.ResponseWriter, r *http.Request) {
+	data := h.loginData(r)
 	q := r.URL.Query()
-	return LoginData{
-		AssetVer: h.AssetVer, Version: h.Version, Host: r.Host,
-		LoginError:       q.Get("error") == "1",
-		LogoutIncomplete: q.Get("logout") == "incomplete",
-		PasswordChanged:  q.Get("password") == "changed",
-		Next:             loginNext(r.FormValue("next")),
-	}
+	data.LoginError = q.Get("error") == "1"
+	data.LogoutIncomplete = q.Get("logout") == "incomplete"
+	data.PasswordChanged = q.Get("password") == "changed"
+	h.show(w, "login.html", http.StatusOK, data)
+}
+
+// loginData is what the sign-in page shows in every state.
+func (h *AuthHandler) loginData(r *http.Request) LoginData {
+	return LoginData{AssetVer: h.AssetVer, Version: h.Version, Host: r.Host, Next: loginNext(r.FormValue("next"))}
 }
 
 // LoginSubmit processes a login form submission.
