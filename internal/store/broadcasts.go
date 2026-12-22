@@ -54,8 +54,8 @@ const (
 	DeliveryStatusFailed  = "failed"
 )
 
-// ReasonSentUnsaved is how the reason begins of a delivery whose email went out
-// while that could not be written down. Once a delivery has it, it stays.
+// ReasonSentUnsaved is how the reason begins that an older version kept for a
+// delivery whose email went out while that could not be written down.
 const ReasonSentUnsaved = "delivered, but the result could not be saved"
 
 // ReasonUnconfirmed is kept for an email of which nobody knows whether it
@@ -323,30 +323,26 @@ func (s *Store) DeliveryRecipient(deliveryID string) (Recipient, error) {
 // not by an older one, which shows these words.
 const reasonUnderWay = "The mail server has not confirmed this email yet, so it may have arrived."
 
-// underWayOf is true of such a delivery, whose columns are named after table. One
-// that went out before and could not be recorded keeps that reason in front of
-// the mark. No answer of a mail server is either, for each of those begins with
-// words of ours.
+// underWayOf is true of such a delivery, whose columns are named after table. No
+// answer of a mail server is this reason, for each of those begins with words of
+// ours.
 func underWayOf(table string) string {
-	status, reason := table+"status", table+"error"
-	return "(" + status + " = 'failed' AND (" + reason + " = '" + reasonUnderWay + "' OR " +
-		"(instr(" + reason + ", '" + ReasonSentUnsaved + "') = 1 AND instr(" + reason + ", '" + reasonUnderWay + "') > 0)))"
+	return "(" + table + "status = 'failed' AND " + table + "error = '" + reasonUnderWay + "')"
 }
 
 var underWay = underWayOf("")
 
-// beforeStart is the reason a delivery under way had before.
-const beforeStart = "CASE WHEN instr(error, '" + ReasonSentUnsaved + "') = 1 THEN replace(error, ' " + reasonUnderWay + "', '') ELSE '' END"
+// sentByAnOlderVersion is true of a delivery that an older version left waiting,
+// though it knew that the email had gone out.
+const sentByAnOlderVersion = "(status = 'pending' AND instr(error, '" + ReasonSentUnsaved + "') = 1)"
 
 // StartDelivery writes down that a delivery's email is about to be handed to the
 // mail server, and says false when there is no such delivery to send any more.
 func (s *Store) StartDelivery(id string) (bool, error) {
 	res, err := s.conn().Exec(`
 		UPDATE deliveries
-		SET status = 'failed', attempts = attempts + 1,
-		    error = CASE WHEN instr(error, ?) = 1 THEN error || ' ' || ? ELSE ? END,
-		    updated_at = datetime('now')
-		WHERE id = ? AND status = 'pending'`, ReasonSentUnsaved, reasonUnderWay, reasonUnderWay, id)
+		SET status = 'failed', attempts = attempts + 1, error = ?, updated_at = datetime('now')
+		WHERE id = ? AND status = 'pending'`, reasonUnderWay, id)
 	if err != nil {
 		return false, fmt.Errorf("start delivery: %w", err)
 	}
@@ -362,7 +358,7 @@ func (s *Store) StartDelivery(id string) (bool, error) {
 func (s *Store) ReturnDelivery(id string) error {
 	_, err := s.conn().Exec(`
 		UPDATE deliveries
-		SET status = 'pending', attempts = attempts - 1, error = `+beforeStart+`,
+		SET status = 'pending', attempts = attempts - 1, error = '',
 		    updated_at = datetime('now')
 		WHERE id = ? AND `+underWay, id)
 	if err != nil {
@@ -371,13 +367,15 @@ func (s *Store) ReturnDelivery(id string) error {
 	return nil
 }
 
-// SettleDeliveries gives up what is written as under way. It is for whoever
-// sends, between two sends: then no answer is to come for such a delivery,
-// because the program ended or the answer could not be written.
+// SettleDeliveries puts right what no send will. It is for whoever sends, between
+// two sends and with every answer it knows written down: then none is to come for
+// what is under way, because the program that had it ended, and it is given up.
+// What an older version knew to be sent is marked as sent, so that it never goes
+// again.
 func (s *Store) SettleDeliveries() error {
 	// Asked first, so that nobody waits for the turn to write with nothing to do.
 	var any bool
-	if err := s.conn().QueryRow("SELECT EXISTS (SELECT 1 FROM deliveries WHERE " + underWay + ")").Scan(&any); err != nil {
+	if err := s.conn().QueryRow("SELECT EXISTS (SELECT 1 FROM deliveries WHERE " + underWay + " OR " + sentByAnOlderVersion + ")").Scan(&any); err != nil {
 		return fmt.Errorf("settle deliveries: %w", err)
 	}
 	if !any {
@@ -385,9 +383,10 @@ func (s *Store) SettleDeliveries() error {
 	}
 	_, err := s.conn().Exec(`
 		UPDATE deliveries
-		SET error = CASE WHEN instr(error, ?) = 1 THEN `+beforeStart+` ELSE ? END,
+		SET status = CASE WHEN status = 'pending' THEN 'sent' ELSE status END,
+		    error = CASE WHEN status = 'pending' THEN '' ELSE ? END,
 		    updated_at = datetime('now')
-		WHERE `+underWay, ReasonSentUnsaved, ReasonUnconfirmed)
+		WHERE `+underWay+" OR "+sentByAnOlderVersion, ReasonUnconfirmed)
 	if err != nil {
 		return fmt.Errorf("settle deliveries: %w", err)
 	}
@@ -408,16 +407,15 @@ func (s *Store) MarkDeliverySent(id string) error {
 
 // MarkDeliveryFailed records a failed attempt, which a start has counted
 // already. The delivery stays 'pending' (eligible for retry) until attempts reach
-// maxAttempts, then becomes 'failed'. A reason that says the email went out is
-// never replaced.
+// maxAttempts, then becomes 'failed'.
 func (s *Store) MarkDeliveryFailed(id, errMsg string, maxAttempts int) error {
 	_, err := s.conn().Exec(`
 		UPDATE deliveries
 		SET attempts = attempts + 1 - `+underWay+`,
-		    error = CASE WHEN instr(error, ?) = 1 THEN `+beforeStart+` ELSE ? END,
+		    error = ?,
 		    status = CASE WHEN attempts + 1 - `+underWay+` >= ? THEN 'failed' ELSE 'pending' END,
 		    updated_at = datetime('now')
-		WHERE id = ?`, ReasonSentUnsaved, errMsg, maxAttempts, id)
+		WHERE id = ?`, errMsg, maxAttempts, id)
 	if err != nil {
 		return fmt.Errorf("mark delivery failed: %w", err)
 	}

@@ -118,12 +118,14 @@ func (u *silentConns) end() {
 // pieceSize is how much of an answer is handed over under one deadline.
 const pieceSize = 32 << 10
 
-// sendBuffer is how much of an answer the system keeps for a connection. Linux
-// lets a write that waits go on only when a third of it is free, and by itself it
-// keeps megabytes: a slow but steady reader would then not be seen to read for a
-// whole deadline. With this one it is, and a distant reader still gets more than
-// a megabyte a second.
-const sendBuffer = 128 << 10
+// keptUnsent is how much of an answer the system may keep for a connection
+// beyond what is on its way, and sendBuffer the size of the whole buffer where
+// only that can be said. What is kept counts as taken, so a slow but steady
+// reader is seen to read only when it is little.
+const (
+	keptUnsent = 128 << 10
+	sendBuffer = 128 << 10
+)
 
 // paced gives whoever asked so long to take each piece of an answer. A long
 // download goes on as long as something of it is read; one that nobody reads
@@ -139,7 +141,7 @@ func (p paced) Accept() (net.Conn, error) {
 		return nil, err
 	}
 	if tcp, ok := c.(*net.TCPConn); ok {
-		if err := tcp.SetWriteBuffer(sendBuffer); err != nil {
+		if err := keepLittle(tcp); err != nil {
 			log.Printf("limiting what is kept for a connection: %v", err)
 		}
 	}

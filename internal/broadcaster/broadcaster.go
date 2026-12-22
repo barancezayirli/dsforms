@@ -65,7 +65,11 @@ type Worker struct {
 	signal     chan struct{}
 	signalOnce sync.Once
 	startOnce  sync.Once
-	sleepFn    func() // overridable in tests; nil → time.Sleep(Throttle) when Throttle > 0, else no-op
+	// unwritten writes down the answer to the last email, when the data did not
+	// take it. There is never more than one: a round ends at the first that is
+	// not written, and none is sent before it is.
+	unwritten func() error
+	sleepFn   func() // overridable in tests; nil → time.Sleep(Throttle) when Throttle > 0, else no-op
 }
 
 func (w *Worker) sleep() {
@@ -92,8 +96,14 @@ func (w *Worker) ensureSignal() {
 // broadcasts that have no pending deliveries left. Returns the number processed.
 // When what became of one cannot be written down it ends with that error.
 func (w *Worker) RunOnce() (int, error) {
-	// Between two rounds no email is under way, so a row that says so has no
-	// answer to come.
+	if w.unwritten != nil {
+		if err := w.unwritten(); err != nil {
+			return 0, err
+		}
+		w.unwritten = nil
+	}
+	// Between two rounds no email is under way, and every answer that is known is
+	// written, so a row that says so has none to come.
 	if err := w.Store.SettleDeliveries(); err != nil {
 		return 0, err
 	}
@@ -177,6 +187,9 @@ func (w *Worker) sendOne(d store.Delivery, bcache map[string]store.Broadcast) (b
 	sendErr := w.sendGuarded(d.Email, subject, mail)
 	// The stop ended the send. Its error names the address, and is not logged.
 	cut := errors.Is(sendErr, context.Canceled)
+	// What became of it, kept until the data takes it: asked again, the mail
+	// server would get the email twice.
+	var answer func() error
 	var lost mayHaveArrived
 	switch {
 	case errors.As(sendErr, &lost):
@@ -184,15 +197,18 @@ func (w *Worker) sendOne(d store.Delivery, bcache map[string]store.Broadcast) (b
 		if !cut {
 			log.Printf("broadcaster: delivery %s: %v", d.ID, sendErr)
 		}
-		err = w.Store.MarkDeliveryFailed(d.ID, lost.Unconfirmed(), 1)
+		why := lost.Unconfirmed()
+		answer = func() error { return w.Store.MarkDeliveryFailed(d.ID, why, 1) }
 	case cut:
-		err = w.Store.ReturnDelivery(d.ID)
+		answer = func() error { return w.Store.ReturnDelivery(d.ID) }
 	case sendErr != nil:
-		err = w.Store.MarkDeliveryFailed(d.ID, sendErr.Error(), w.MaxAttempts)
+		why := sendErr.Error()
+		answer = func() error { return w.Store.MarkDeliveryFailed(d.ID, why, w.MaxAttempts) }
 	default:
-		err = w.recordSent(d.ID)
+		answer = func() error { return w.Store.MarkDeliverySent(d.ID) }
 	}
-	if err != nil {
+	if err := answer(); err != nil {
+		w.unwritten = answer
 		return true, err
 	}
 	if cut {
@@ -201,28 +217,6 @@ func (w *Worker) sendOne(d store.Delivery, bcache map[string]store.Broadcast) (b
 	}
 	w.sleep()
 	return true, nil
-}
-
-// recordSent writes down that an email went out.
-func (w *Worker) recordSent(id string) error {
-	err := w.Store.MarkDeliverySent(id)
-	if err == nil {
-		return nil
-	}
-	// The mail went out and we cannot record it. Logging and moving on would
-	// leave the row as it is with its attempts untouched.
-	//
-	// So it is counted as an attempt. That is deliberately the safer lie:
-	// the row ends up labelled failed when the mail actually arrived,
-	// while the alternative is unbounded duplicates to a real recipient.
-	// The error text carries the truth for whoever reads the row, and
-	// MaxAttempts caps the duplicates at a handful instead of forever.
-	log.Printf("broadcaster: delivery %s was SENT but could not be recorded: %v", id, err)
-	recordErr := fmt.Sprintf("%s (%v) — this address may receive the broadcast more than once",
-		store.ReasonSentUnsaved, err)
-	// When that can't be written either, the row stays under way, and is given up
-	// once the data takes writes again.
-	return w.Store.MarkDeliveryFailed(id, recordErr, w.MaxAttempts)
 }
 
 // runOnceSafely is RunOnce with any escaping panic turned into an error.

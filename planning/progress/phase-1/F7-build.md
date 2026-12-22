@@ -19,15 +19,14 @@
 - `.claude/workflow.conf` `sensitive=` has neither `stop.go` nor `internal/underway/` (not changed).
 
 ## The review's findings (S1 to S8)
-- S1 is no schema change. Under way is `status='failed'` with a reason of its own (`reasonUnderWay` in
-  `store/broadcasts.go`; behind the reason of one that was sent and not recorded). So an older version shows it as
-  one that may have arrived and never sends it again, and an upgrade or an older backup needs nothing. This
-  version counts it as waiting; the worker gives it up (`SettleDeliveries`) before each round: after a kill, a
-  restore, or an answer that could not be written. A column or a table would have needed edits to other tests.
+- S1 and U1: no schema change. Under way is `status='failed'` with a reason of its own (`reasonUnderWay`), so an
+  older version shows it as one that may have arrived and never sends it again. This version counts it as waiting.
+  An answer the data does not take is kept by the worker (one at most, `Worker.unwritten`) and written before
+  anything else; `SettleDeliveries` then gives up what nobody knows (after a kill or a restore), and marks as sent
+  what an older version left waiting though it was sent.
 - A waitlist email is now 2 writes (under way, answer); it was 1. Each round also reads once.
-- S2: `paced` in `stop.go`: 32 KB a deadline, and a send buffer of 128 KB. Without the buffer
-  a slow reader is cut off on Linux (`TestLittleIsKeptForWhoReads`: it keeps megabytes, and a waiting write goes on
-  only when a third is free); passing with it in `golang:1.25.4-bookworm`. A far reader gets about 1 MB/s or more.
+- S2 and U2: `paced` in `stop.go`: 32 KB a deadline, and little kept: on Linux `TCP_NOTSENT_LOWAT` 128 KB
+  (`stop_linux.go`), elsewhere, or where that can't be set, a send buffer of 128 KB.
 - S3: `underway.GiveUp`: who is cut off says so; requests are those there were when the time was up.
 - S6: `listenForStop` begins the stop from the signal, also while the program still starts.
 - Two tests that depended on the computer's speed were repaired after the build (F7-tests.md, S2 and S6); the program was not at fault.
