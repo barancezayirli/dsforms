@@ -55,12 +55,58 @@ func inspected(word, field string) string {
 	return words[len(words)-1]
 }
 
+// typedLine is a command, read once: a journey types it many times.
+type typedLine struct {
+	text   string
+	words  []string
+	verb   string            // of docker
+	values map[string]string // of the options that matter here
+	plain  []string          // the words that are no option
+	writes string            // the file it makes
+	// The containers it asks for their options, or for their restart rule.
+	optionsOf, ruleOf string
+	changes           bool // see changing
+}
+
+func readLine(text string) typedLine {
+	l := typedLine{text: text, words: wordsOf(text), values: map[string]string{}, changes: changing.MatchString(text)}
+	if l.words[0] != "docker" || len(l.words) < 3 {
+		return l
+	}
+	l.verb = l.words[1]
+	for i := 2; i < len(l.words); i++ {
+		word := l.words[i]
+		switch name, value, joined := strings.Cut(word, "="); {
+		case word == ">":
+			i++
+			l.writes = strings.TrimPrefix(l.words[i], "./")
+		case joined && strings.HasPrefix(name, "--"):
+			l.values[name] = value
+		case slices.Contains([]string{"--name", "--volumes-from", "--env-file", "--restart", "-f", "--format", "-t", "--time", "-e", "-p", "-v", "--network"}, word) && i+1 < len(l.words):
+			l.values[word] = l.words[i+1]
+			i++
+		case inspected(word, "PortBindings") != "":
+			l.optionsOf = inspected(word, "PortBindings")
+		case !strings.HasPrefix(word, "-"):
+			l.plain = append(l.plain, word)
+		}
+	}
+	l.ruleOf = inspected(l.values["--restart"], "RestartPolicy.Name")
+	return l
+}
+
+func readLines(commands []string) (lines []typedLine) {
+	for _, command := range commands {
+		lines = append(lines, readLine(command))
+	}
+	return lines
+}
+
 // does takes one line, and returns the error Docker answers. After an error
 // nothing has changed. fails is an error from outside, such as a full disk.
-func (w *walk) does(command string, fails bool) string {
-	words := wordsOf(command)
-	if words[0] == "rm" {
-		for _, file := range words[1:] {
+func (w *walk) does(l typedLine, fails bool) string {
+	if l.words[0] == "rm" {
+		for _, file := range l.words[1:] {
 			if file = strings.TrimPrefix(file, "./"); !fails && !strings.HasPrefix(file, "-") {
 				if _, there := w.files[file]; !there {
 					return "No such file: " + file
@@ -70,27 +116,12 @@ func (w *walk) does(command string, fails bool) string {
 		}
 		return ""
 	}
-	if words[0] != "docker" || len(words) < 3 {
+	if l.verb == "" {
 		return ""
 	}
-	// The plain words, and the values of the options that matter here.
-	values, plain, settings := map[string]string{}, []string{}, ""
-	for i := 2; i < len(words); i++ {
-		switch name, value, joined := strings.Cut(words[i], "="); {
-		case words[i] == ">":
-			i++
-			settings = strings.TrimPrefix(words[i], "./")
-			w.files[settings] = false // the shell makes the file first
-		case joined && strings.HasPrefix(name, "--"):
-			values[name] = value
-		case slices.Contains([]string{"--name", "--volumes-from", "--env-file", "--restart", "-f", "--format", "-t", "--time", "-e", "-p", "-v", "--network"}, words[i]) && i+1 < len(words):
-			values[words[i]] = words[i+1]
-			i++
-		case inspected(words[i], "PortBindings") != "":
-			values["options"] = inspected(words[i], "PortBindings")
-		case !strings.HasPrefix(words[i], "-"):
-			plain = append(plain, words[i])
-		}
+	command, values, plain := l.text, l.values, l.plain
+	if l.writes != "" {
+		w.files[l.writes] = false // the shell makes the file first
 	}
 	if fails {
 		return ""
@@ -100,7 +131,7 @@ func (w *walk) does(command string, fails bool) string {
 	}
 	b := w.boxes[plain[0]]
 	missing := func(name string) string { return noContainer + ": " + name }
-	if words[1] != "create" && words[1] != "run" && words[1] != "pull" && b == nil {
+	if l.verb != "create" && l.verb != "run" && l.verb != "pull" && b == nil {
 		return missing(plain[0])
 	}
 	ruleOf := func(name string) string {
@@ -119,11 +150,10 @@ func (w *walk) does(command string, fails bool) string {
 			w.boxes[name].running, w.seen = true, false
 		}
 	}
-	switch words[1] {
+	switch l.verb {
 	case "inspect":
-		w.files[settings] = strings.Contains(command, ".Config.Env")
-		if settings == "" {
-			delete(w.files, "")
+		if l.writes != "" {
+			w.files[l.writes] = strings.Contains(command, ".Config.Env")
 		}
 	case "create", "run":
 		name, from := values["--name"], values["--volumes-from"]
@@ -135,14 +165,14 @@ func (w *walk) does(command string, fails bool) string {
 		case w.boxes[from] == nil:
 			return missing(from)
 		}
-		if values["options"] != "" && w.boxes[values["options"]] == nil {
-			return missing(values["options"])
+		if l.optionsOf != "" && w.boxes[l.optionsOf] == nil {
+			return missing(l.optionsOf)
 		}
 		if !w.files[strings.TrimPrefix(values["--env-file"], "./")] {
 			return fmt.Sprintf("no step wrote the settings %q", values["--env-file"])
 		}
-		w.boxes[name] = &box{image: plain[0], rule: ruleOf(values["options"])}
-		if words[1] == "run" {
+		w.boxes[name] = &box{image: plain[0], rule: ruleOf(l.optionsOf)}
+		if l.verb == "run" {
 			start(name)
 		}
 	case "start":
@@ -153,8 +183,8 @@ func (w *walk) does(command string, fails bool) string {
 		}
 	case "update":
 		rule, given := values["--restart"]
-		if from := inspected(rule, "RestartPolicy.Name"); from != "" {
-			rule = ruleOf(from)
+		if l.ruleOf != "" {
+			rule = ruleOf(l.ruleOf)
 		}
 		if !given || rule == "" {
 			return "invalid restart policy"
@@ -193,90 +223,101 @@ func (w *walk) is() string {
 	return strings.Join(out, ", ")
 }
 
-// step is one piece of a section: words, or a block to type.
+// step is one piece of a section: a block to type, or words, and what a reader
+// takes from them.
 type step struct {
-	prose    string
-	commands []string
+	commands []typedLine
+	looks    bool        // it says to sign in and look
+	names    []typedLine // lines in the words
+	told     *recipe     // after an error in the block above
 }
 
 func stepsOf(section string) (steps []step) {
 	at := 0
 	for _, m := range fence.FindAllStringIndex(section, -1) {
-		steps = append(steps, step{prose: section[at:m[0]]})
+		steps = append(steps, readWords(section[at:m[0]]))
 		if commands := commandsIn(section[m[0]:m[1]]); len(commands) > 0 {
-			steps = append(steps, step{commands: commands})
+			steps = append(steps, step{commands: readLines(commands)})
 		}
 		at = m[1]
 	}
-	return append(steps, step{prose: section[at:]})
+	return append(steps, readWords(section[at:]))
 }
 
 func (s step) has(verb string) bool {
-	return slices.ContainsFunc(s.commands, func(c string) bool { return strings.HasPrefix(c, "docker "+verb+" ") })
+	return slices.ContainsFunc(s.commands, func(l typedLine) bool { return l.verb == verb })
 }
 
 var (
 	looks = regexp.MustCompile(`(?i)sign(?:ed)? in\b(?:[^.]|\.\s)*\bmessages?\b|\bmessages?\b(?:[^.]|\.\s)*\bsign(?:ed)? in\b`)
 	// changes: what a reader has to be told after an error in one of these.
 	changing = regexp.MustCompile(`^(?:docker (?:update|rename|create|start|stop|run) |docker compose (?:pull|up|down)\b|git )`)
-	// ownName is the line for a container with a name of its own, both ways round.
-	anError = regexp.MustCompile(`(?i)\berrors?\b`)
-	goBack  = regexp.MustCompile(`(?i)\bgo back\b`)
-	again   = regexp.MustCompile(`(?i)\bagain\b`)
+	anError  = regexp.MustCompile(`(?i)\berrors?\b`)
+	goBack   = regexp.MustCompile(`(?i)\bgo back\b`)
+	again    = regexp.MustCompile(`(?i)\bagain\b`)
+	// ownName is the line for a container with a name of its own.
 	ownName = regexp.MustCompile(`^docker rename ([a-z]\w*) dsforms$`)
 )
 
 // recipe is what the guide says to do after an error in a block.
 type recipe struct {
-	undo []string
+	undo []typedLine
 	back bool // go back to the version there was, or type the block again
 }
 
-// recipeAfter reads the words between a block and the next one.
-func recipeAfter(steps []step, block int) *recipe {
-	var found *recipe
+// readWords reads what stands between two blocks.
+func readWords(prose string) step {
+	s := step{looks: looks.MatchString(strings.Join(strings.Fields(prose), " ")), names: readLines(commandsIn(prose))}
+	for _, paragraph := range paragraphsOf(prose) {
+		if !anError.MatchString(paragraph) {
+			continue
+		}
+		told := &recipe{back: goBack.MatchString(paragraph)}
+		if !told.back && !again.MatchString(paragraph) {
+			continue
+		}
+		for _, l := range readLines(commandsIn(paragraph)) {
+			if strings.HasPrefix(l.text, "docker rename dsforms") {
+				told.undo = append(told.undo, l)
+			}
+		}
+		s.told = told
+	}
+	return s
+}
+
+// recipeAfter is the last one in the words between a block and the next one.
+func recipeAfter(steps []step, block int) (told *recipe) {
 	for _, s := range steps[block+1:] {
 		if s.commands != nil {
 			break
 		}
-		for _, paragraph := range paragraphsOf(s.prose) {
-			if !anError.MatchString(paragraph) {
-				continue
-			}
-			r := &recipe{back: goBack.MatchString(paragraph)}
-			if !r.back && !again.MatchString(paragraph) {
-				continue
-			}
-			for _, command := range commandsIn(paragraph) {
-				if strings.HasPrefix(command, "docker rename dsforms") {
-					r.undo = append(r.undo, command)
-				}
-			}
-			found = r
+		if s.told != nil {
+			told = s.told
 		}
 	}
-	return found
+	return told
 }
 
 // reader follows a guide.
 type reader struct {
 	*walk // nil with Compose, where only Docker knows what happens
 	ways
-	guide, own string // own is the name of the container, before the upgrade
-	rule       string // and what starts it
-	old        bool   // types docker-compose, the old one
-	breaks     int    // the line that answers with an error, counted from 0
-	typed      int
-	plan       []string
-	problems   []string
+	own      string // the name of the container, before the upgrade
+	rule     string // and what starts it
+	old      bool   // types docker-compose, the old one
+	breaks   int    // the line that answers with an error, counted from 0
+	typed    int
+	plan     []string
+	problems []string
 }
 
-func newReader(guide string, w ways, own string, removes bool, breaks int) *reader {
+func newReader(w ways, own string, removes bool, breaks int) *reader {
 	one := &box{running: true, rule: "always", removes: removes, image: oldImage}
 	if removes {
 		one.rule = "no" // Docker takes only one of the two
 	}
-	return &reader{ways: w, guide: guide, own: own, rule: one.rule, breaks: breaks, walk: &walk{boxes: map[string]*box{own: one}, files: map[string]bool{}}}
+	return &reader{ways: w, own: own, rule: one.rule, breaks: breaks, walk: &walk{boxes: map[string]*box{own: one}, files: map[string]bool{}}}
 }
 
 func (r *reader) note(what, line string) { r.plan = append(r.plan, what+"\t"+line) }
@@ -286,13 +327,14 @@ func (r *reader) wrong(format string, args ...any) {
 }
 
 // types one line, and returns its error.
-func (r *reader) types(command string) string {
+func (r *reader) types(l typedLine) string {
 	fails := r.typed == r.breaks
 	r.typed++
 	answer := ""
 	if r.walk != nil {
-		answer = r.does(command, fails)
+		answer = r.does(l, fails)
 	}
+	command := l.text
 	if r.old {
 		command = strings.ReplaceAll(command, "docker compose", "docker-compose")
 	}
@@ -313,29 +355,29 @@ func (r *reader) follow(steps []step) bool {
 	for i := 0; i < len(steps); i++ {
 		s := steps[i]
 		if r.walk != nil && s.commands == nil {
-			r.reads(s.prose)
+			r.reads(s)
 			continue
 		}
 		for n := 0; n < len(s.commands); n++ {
-			command := s.commands[n]
-			if r.old && strings.Contains(command, " up ") && strings.Contains(r.guide, "`docker-compose down`") {
+			l := s.commands[n]
+			if r.old && r.downFirst && strings.Contains(l.text, " up ") {
 				r.note("type", "docker-compose down")
 			}
-			answer := r.types(command)
-			if answer == "" || strings.HasPrefix(command, "docker rm ") && strings.HasPrefix(answer, noContainer) && strings.Contains(strings.ToLower(r.guide), strings.ToLower(noContainer)) {
+			answer := r.types(l)
+			if answer == "" || r.mayBeGone && l.verb == "rm" && strings.HasPrefix(answer, noContainer) {
 				continue
 			}
 			if answer != "an error" {
-				r.wrong("%s: %s", answer, command)
+				r.wrong("%s: %s", answer, l.text)
 				return true
 			}
-			if !changing.MatchString(command) {
+			if !l.changes {
 				n-- // the rule at the top: put it right, and type the line again
 				continue
 			}
 			told := recipeAfter(steps, i)
 			if told == nil {
-				r.wrong("after an error, the words below the block do not say to type it again or to go back: %s", command)
+				r.wrong("after an error, the words below the block do not say to type it again or to go back: %s", l.text)
 				return true
 			}
 			for _, undo := range told.undo {
@@ -352,16 +394,16 @@ func (r *reader) follow(steps []step) bool {
 
 // reads does what the words say: look, or give the container the name for the
 // upgrade, or its own name again.
-func (r *reader) reads(prose string) {
-	if looks.MatchString(strings.Join(strings.Fields(prose), " ")) {
+func (r *reader) reads(s step) {
+	if s.looks {
 		r.looks()
 	}
 	if r.own == "dsforms" {
 		return
 	}
-	for _, command := range commandsIn(prose) {
-		if name := strings.Fields(command); command == "docker rename dsforms "+r.own || command == "docker rename "+r.own+" dsforms" && r.boxes[name[2]] != nil {
-			for r.types(command) == "an error" { // the line again
+	for _, l := range s.names {
+		if l.verb == "rename" && len(l.plain) == 2 && (l.plain[0] == "dsforms" && l.plain[1] == r.own || l.plain[0] == r.own && l.plain[1] == "dsforms" && r.boxes[r.own] != nil) {
+			for r.types(l) == "an error" { // the line again
 			}
 		}
 	}
@@ -403,12 +445,18 @@ func (r *reader) ends(image string) {
 // ways are the steps for one container: forward until the new one runs, the one
 // that removes the old one, and back, where the block that makes the old one
 // again is for a reader who has none.
-type ways struct{ forward, clean, back []step }
+type ways struct {
+	forward, clean, back []step
+	mayBeGone            bool // the guide says that docker rm may find nothing
+	downFirst            bool // and that the old docker-compose needs a down
+}
 
 func waysOf(guide string) (w ways) {
 	_, at := partOf(guide, copyPart)
 	section, _ := partOf(guide, runPart)
-	for _, s := range append([]step{{prose: guide[:max(at, 0)]}}, stepsOf(section)...) {
+	w.mayBeGone = strings.Contains(strings.ToLower(guide), strings.ToLower(noContainer))
+	w.downFirst = strings.Contains(guide, "`docker-compose down`")
+	for _, s := range append([]step{readWords(guide[:max(at, 0)])}, stepsOf(section)...) {
 		if len(w.clean) > 0 || s.has("rm") {
 			w.clean = append(w.clean, s)
 		} else {
@@ -486,7 +534,7 @@ func journeys(guide string) ([]string, map[string][]string) {
 		for _, name := range slices.Compact([]string{"dsforms", own}) {
 			for _, removes := range []bool{false, true} {
 				for breaks, lines := -1, 0; breaks < lines; breaks++ {
-					r := newReader(guide, w, name, removes, breaks)
+					r := newReader(w, name, removes, breaks)
 					rounds[round](r)
 					if breaks < 0 {
 						lines = r.typed
@@ -502,56 +550,63 @@ func journeys(guide string) ([]string, map[string][]string) {
 			}
 		}
 	}
-	return append(problems, wrongWay(guide, w)...), plans
+	return append(problems, wrongWay(w)...), plans
 }
 
 // wrongWay: whoever has dsforms-old and makes it again, or has none and starts
 // it, meets an error at once, and nothing has changed.
-func wrongWay(guide string, w ways) (problems []string) {
+func wrongWay(w ways) (problems []string) {
 	for _, clean := range []bool{false, true} {
-		r := newReader(guide, w, "dsforms", false, -1)
+		r := newReader(w, "dsforms", false, -1)
 		r.goesForward(clean)
 		before := r.is()
 		block := w.back[slices.IndexFunc(w.back, func(s step) bool { return s.has("create") != clean && (s.has("create") || s.has("start")) })]
-		if !slices.ContainsFunc(block.commands, func(c string) bool { return r.types(c) != "" }) || r.is() != before {
+		if !slices.ContainsFunc(block.commands, func(l typedLine) bool { return r.types(l) != "" }) || r.is() != before {
 			problems = append(problems, fmt.Sprintf("going back with the wrong block, when dsforms-old is there: %v, changes %s to %s", !clean, before, r.is()))
 		}
 	}
 	return problems
 }
 
-// composed walks one kind of Compose install forward, back and forward again.
-// The lines "file" are for the reader's editor.
-func composed(guide string, part *regexp.Regexp, old bool, breaks int) *reader {
+// composeWaysOf are the steps of one kind of Compose install. A second block
+// that starts it, in the section for going back, is for coming forward again.
+func composeWaysOf(guide string, part *regexp.Regexp) (w ways) {
+	w.downFirst = strings.Contains(guide, "`docker-compose down`")
 	section, _ := partOf(guide, part)
-	forward := stepsOf(section)
+	w.forward = stepsOf(section)
 	section, _ = partOf(guide, backPart)
 	section, _ = partOf(section, part)
-	back, again := stepsOf(section), forward
+	w.back, w.clean = stepsOf(section), w.forward
 	ups := []int{}
-	for i, s := range back {
-		if slices.ContainsFunc(s.commands, func(c string) bool { return strings.HasPrefix(c, "docker compose up ") }) {
+	for i, s := range w.back {
+		if slices.ContainsFunc(s.commands, func(l typedLine) bool { return strings.HasPrefix(l.text, "docker compose up ") }) {
 			ups = append(ups, i)
 		}
 	}
 	if len(ups) > 1 {
-		back, again = back[:ups[1]], back[ups[1]:]
+		w.back, w.clean = w.back[:ups[1]], w.back[ups[1]:]
 	}
-	r := &reader{guide: guide, old: old, breaks: breaks}
+	return w
+}
+
+// composed walks one kind of Compose install forward, back and forward again.
+// The lines "file" are for the reader's editor.
+func composed(w ways, old bool, breaks int) *reader {
+	r := &reader{ways: w, old: old, breaks: breaks}
 	goesBack := func() {
 		r.note("file", "old")
-		r.follow(back)
+		r.follow(w.back)
 		r.note("look", "old")
 	}
 	r.note("file", "new")
-	for !r.follow(forward) {
+	for !r.follow(w.forward) {
 		goesBack()
 		r.note("file", "new")
 	}
 	r.note("look", "new")
 	goesBack()
 	r.note("file", "new")
-	for !r.follow(again) {
+	for !r.follow(w.clean) {
 		goesBack()
 		r.note("file", "new")
 	}
@@ -564,8 +619,12 @@ func composed(guide string, part *regexp.Regexp, old bool, breaks int) *reader {
 func composePlans(guide string) (problems []string, plans map[string][]string) {
 	plans = map[string][]string{}
 	for name, part := range map[string]*regexp.Regexp{"image": composePart, "source": sourcePart} {
+		w := composeWaysOf(guide, part)
+		if name == "image" {
+			plans["compose-old.image.00"] = composed(w, true, -1).plan
+		}
 		for breaks, lines := -1, 0; breaks < lines; breaks++ {
-			r := composed(guide, part, false, breaks)
+			r := composed(w, false, breaks)
 			if breaks < 0 {
 				lines = r.typed
 			}
@@ -575,7 +634,6 @@ func composePlans(guide string) (problems []string, plans map[string][]string) {
 			plans[fmt.Sprintf("compose.%s.%02d", name, breaks+1)] = r.plan
 		}
 	}
-	plans["compose-old.image.00"] = composed(guide, composePart, true, -1).plan
 	slices.Sort(problems)
 	return slices.Compact(problems), plans
 }
@@ -794,45 +852,45 @@ func TestAStepThatLosesTheDataIsSeen(t *testing.T) {
 		t.Fatalf("good steps have problems:\n%s", strings.Join(problems, "\n"))
 	}
 	undoBack := "type `docker rename dsforms dsforms-old` and `docker rename dsforms-new dsforms`, then these lines again"
-	for what, change := range map[string][2]string{
-		"nobody looks":                       {"Sign in. Are your messages there?", "Fine."},
-		"nobody looks after going back":      {"Sign in: the messages are there.", ""},
-		"both run":                           {"docker stop dsforms-old\n", ""},
-		"the old one starts again":           {"docker update --restart no dsforms-old\n", ""},
-		"the new one starts again":           {"docker update --restart no dsforms-new\n", ""},
-		"nothing starts after a restart":     {"docker update --restart $(docker inspect -f '{{.HostConfig.RestartPolicy.Name}}' dsforms) dsforms-old\n", ""},
-		"the old one goes first":             {"docker create --name dsforms --vol", "docker rm dsforms-old\ndocker create --name dsforms --vol"},
-		"the data by hand":                   {"--volumes-from dsforms-old", "-v dsforms_data:/data"},
-		"the data of nobody":                 {"--volumes-from dsforms-old", "--volumes-from formward"},
-		"no settings":                        {"--env-file formward.env ", ""},
-		"settings nobody wrote":              {"' dsforms > formward.env", "' dsforms"},
-		"the key stays":                      {"docker rm dsforms-old\nrm formward.env\n", "docker rm dsforms-old\n"},
-		"the old one stays":                  {"docker rm dsforms-old\n", ""},
-		"back to the new image":              {oldImage + ":1.1.0", newImage},
-		"started at once, beside the other":  {"docker create", "docker run -d"},
-		"no line for another name":           {"Another name? Type `docker rename web dsforms`.\n\n## Make", "## Make"},
-		"another name, not given back":       {"Then `docker rename dsforms web`.\n\n## Compose", "## Compose"},
-		"another name, going back":           {"Another name? Type `docker rename web dsforms`. No", "No"},
-		"another name, not given after back": {"Then `docker rename dsforms web`.\n\n### Compose", "### Compose"},
-		"no way out of the first block":      {"After an error, type `docker rename dsforms-old dsforms`, and then these lines again.", ""},
-		"a way out that leaves the name":     {"type `docker rename dsforms-old dsforms`, and then", "type"},
-		"no way out of the second block":     {"After an error, see \"Go back\".", ""},
-		"a way out that cannot work":         {"After an error, see \"Go back\".", "After an error, type `docker rename dsforms-old dsforms`, and then these lines again."},
-		"no way out of going back":           {undoBack, "stop"},
-		"going back again, with new names":   {undoBack, "type these lines again"},
-		"half of the way out of going back":  {"`docker rename dsforms dsforms-old` and ", ""},
-		"a rule that is lost by going again": {"docker start dsforms\ndocker update --restart no dsforms-new", "docker update --restart no dsforms-new\ndocker start dsforms"},
-		"the wrong block changes something":  {"docker update --restart $(docker inspect -f '{{.HostConfig.RestartPolicy.Name}}' dsforms) dsforms-old\ndocker stop dsforms\n", "docker stop dsforms\ndocker update --restart $(docker inspect -f '{{.HostConfig.RestartPolicy.Name}}' dsforms) dsforms-old\n"},
-		"no word that it may be gone":        {"\"No such container\" is fine.", ""},
-		"no way out with Compose":            {"docker compose pull\ndocker compose up -d\n```\n\nAfter an error, go back.", "docker compose pull\ndocker compose up -d\n```\n"},
-		"no way out of the source":           {"git checkout v1.3.0\ndocker compose up -d --build\n```\n\nAfter an error, type both again.", "git checkout v1.3.0\ndocker compose up -d --build\n```\n"},
+	for what, change := range map[string][3]string{
+		"nobody looks":                       {"Sign in. Are your messages there?", "Fine.", "nobody has looked yet whether the messages are there: docker rm dsforms-old"},
+		"nobody looks after going back":      {"Sign in: the messages are there.", "", "nobody has looked yet whether the messages are there: docker rm dsforms-new"},
+		"both run":                           {"docker stop dsforms-old\n", "", "dsforms-old and dsforms run on the same data"},
+		"the old one starts again":           {"docker update --restart no dsforms-old\n", "", "dsforms-old starts again with the computer"},
+		"the new one starts again":           {"docker update --restart no dsforms-new\n", "", "dsforms-new starts again with the computer"},
+		"nothing starts after a restart":     {"docker update --restart $(docker inspect -f '{{.HostConfig.RestartPolicy.Name}}' dsforms) dsforms-old\n", "", "dsforms starts with the computer: \"no\""},
+		"the old one goes first":             {"docker create --name dsforms --vol", "docker rm dsforms-old\ndocker create --name dsforms --vol", "it needs, for one container"},
+		"the data by hand":                   {"--volumes-from dsforms-old", "-v dsforms_data:/data", "it does not take the data over"},
+		"the data of nobody":                 {"--volumes-from dsforms-old", "--volumes-from formward", "No such container: formward"},
+		"no settings":                        {"--env-file formward.env ", "", "no step wrote the settings \"\""},
+		"settings nobody wrote":              {"' dsforms > formward.env", "' dsforms", "no step wrote the settings \"formward.env\""},
+		"the key stays":                      {"docker rm dsforms-old\nrm formward.env\n", "docker rm dsforms-old\n", "the secret key is still in"},
+		"the old one stays":                  {"docker rm dsforms-old\n", "", "it needs, for one container"},
+		"back to the new image":              {oldImage + ":1.1.0", newImage, "want dsforms alone, running, from " + oldImage},
+		"started at once, beside the other":  {"docker create", "docker run -d", "it needs, for one container"},
+		"no line for another name":           {"Another name? Type `docker rename web dsforms`.\n\n## Make", "## Make", "No such container: dsforms: docker inspect"},
+		"another name, not given back":       {"Then `docker rename dsforms web`.\n\n## Compose", "\n\n## Compose", "want web alone, running, from " + newImage},
+		"another name, going back":           {"Another name? Type `docker rename web dsforms`. No", "No", "No such container: dsforms:"},
+		"another name, not given after back": {"Then `docker rename dsforms web`.\n\n### Compose", "\n\n### Compose", "want web alone, running, from " + oldImage},
+		"no way out of the first block":      {"After an error, type `docker rename dsforms-old dsforms`, and then these lines again.", "", "to go back: docker create --name dsforms "},
+		"a way out that leaves the name":     {"type `docker rename dsforms-old dsforms`, and then", "type", "No such container: dsforms:"},
+		"no way out of the second block":     {"After an error, see \"Go back\".", "", "to go back: docker stop dsforms-old"},
+		"a way out that cannot work":         {"After an error, see \"Go back\".", "After an error, type `docker rename dsforms-old dsforms`, and then these lines again.", "No such container: dsforms-old: docker update --restart no"},
+		"no way out of going back":           {undoBack, "stop", "to go back: docker start dsforms"},
+		"going back again, with new names":   {undoBack, "type these lines again", "at the end there is dsforms-new"},
+		"half of the way out of going back":  {"`docker rename dsforms dsforms-old` and ", "", "No such container: dsforms-old: docker update"},
+		"a rule that is lost by going again": {"docker start dsforms\ndocker update --restart no dsforms-new", "docker update --restart no dsforms-new\ndocker start dsforms", "dsforms starts with the computer: \"no\""},
+		"the wrong block changes something":  {"docker update --restart $(docker inspect -f '{{.HostConfig.RestartPolicy.Name}}' dsforms) dsforms-old\ndocker stop dsforms\n", "docker stop dsforms\ndocker update --restart $(docker inspect -f '{{.HostConfig.RestartPolicy.Name}}' dsforms) dsforms-old\n", "going back with the wrong block"},
+		"no word that it may be gone":        {"\"No such container\" is fine.", "", "No such container: dsforms-old: docker rm dsforms-old"},
+		"no way out with Compose":            {"docker compose pull\ndocker compose up -d\n```\n\nAfter an error, go back.", "docker compose pull\ndocker compose up -d\n```\n", "to go back: docker compose up -d"},
+		"no way out of the source":           {"git checkout v1.3.0\ndocker compose up -d --build\n```\n\nAfter an error, type both again.", "git checkout v1.3.0\ndocker compose up -d --build\n```\n", "to go back: git checkout v1.3.0"},
 	} {
 		text := strings.Replace(good, change[0], change[1], 1)
 		if text == good {
 			t.Fatalf("%s: nothing was changed", what)
 		}
-		if len(all(text)) == 0 {
-			t.Errorf("%s: not seen", what)
+		if problems := all(text); !slices.ContainsFunc(problems, func(p string) bool { return strings.Contains(p, change[2]) }) {
+			t.Errorf("%s: want a problem with %q, got:\n%s", what, change[2], strings.Join(problems, "\n"))
 		}
 	}
 	want := []string{"docker", "create", "--env-file", "a.env", "$(docker inspect -f '{{x (y) }} -p' b)", "--name='c d'", `"e f"`}
