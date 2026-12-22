@@ -45,3 +45,4 @@
 - 2026-12-21 22:07 T7 built at a388119, gates passed; review and screen check started. F2 (signing in) claimed
 - 2026-12-21 22:12 T7 reviewed (Opus): no critical, all findings accepted; the rule for redirects corrected
 - 2026-12-21 22:12 T6 tests for a restore cut off after any step 19994f1, 6ef6213; fix round 2 started
+- 2026-12-21 22:13 T7 screens checked: 12 points, decided
