@@ -1,30 +1,28 @@
 # F3 · build
 
-Commits on `phase-1/f3-rush`, second round (from 08da796): 594b102 (queue), 8c9b677 (the
-restore's turn), 62294c3 (upload up to date, folder lock), b2f265e (last use), a993f83.
+On `phase-1/f3-rush`. Last round, from 16ec05c: 26dedcd (S3), 7fd77f7 (S1), d81b710 (S2, S4),
+82b78e4 (N1).
 
 ## Where it is
-- Queue: `internal/store/queue.go` (`turns`, one per pool; `writes` says what stands in it).
-  `conn.go` `enter` takes the queue's time off the connection's `busy_timeout`.
-- Refused writes: `conn.go` `mayCommit`, a commit hook: `sqlfile.Restoring`, then the file.
-- Restore: `internal/backup/restore.go` `takeTurn`: the turn, the log, the folder's lock; all
-  held until the old database is removed, or until it is back. 5 s in all.
-- Upload: `backup.Store.BringUpToDate`, before anything moves. The handler adds it
-  (`restorable`), so `BackupStore` is `backup.Live`.
-- Folder lock: `internal/sqlfile/restoring*.go`, a `flock`. On Windows a restore is refused.
+- Queue: `internal/store/queue.go` (`turns`, one per pool; `writes` says what stands in it, by
+  the first word of a statement alone). `conn.go` `enter` takes the queue's time off the
+  connection's `busy_timeout`.
+- Refused writes: `conn.go` `mayCommit`, a commit hook: is my file under the data's name.
+- Restore: `internal/backup/restore.go` `takeTurn` (the turn on the data, the log), `claim` (the
+  turn on the upload, whose -shm moves with it). Both held to the end. An uploaded file that can
+  neither be served nor removed keeps its turn until the program stops.
+- Upload: `Store.BringUpToDate`, with the address's options, before anything moves. `Reopen`
+  opens with ours alone, then gives the pool all of them.
+- After a restore that could not be undone: `handler.Restart`, a guard before every route but
+  `/healthz`, answers 503.
 - Last use: `apitokens.go` `TouchAPITokenLater`. `Close` does not wait.
 
 ## Run
-- `go test ./...`: pass. `-race` on store, backup, root: 3 runs pass, 1 failed
-  `TestSlow_AWriteWaitsOnlyOnceForItsTurn` (load above 80; 10 of 10 pass alone). Its writes
-  begin 0.75 s apart and may wait 3 s, so a stall of 1.5 s undoes its count.
-- The new tests 20 times over: pass.
-- Gate, three times: exit 1 at 5/6, a test over `slow_limit`, a different set each time, none
-  of them new. No test failed. `make e2e-changed` (6/6, not reached): 328 passed.
-- The lead's script, 12 times: 10 stored 3000 of 3000 (slowest 5.4 to 8.7 s). Two had 303 and
-  47 connections reset before an answer; every answered post was stored. `somaxconn` here
-  is 128. Three runs of 08da796 in between stored all (slowest 10.1 to 14.9 s).
+- `go test ./...` and `-race` on store, backup, root: pass. The F3 tests 20 times over: pass.
+- Gate: exit 1 at 5/6, only `slow_limit`, no test failed. Alone at best:
+  `TestTheOldNameStandsOnlyWhereTheListKeepsIt` 10.9 s, `TestALargeInboxAsksAndReadsNoMoreThanASmallOne`
+  19.5 s, `TestEverySpellingOfAPath` 14.9 s, `TestARestoreKilledAfterAnyStep` 13.7 s (1.4 s in a
+  run of its own afterwards). `make e2e-changed` (6/6, not reached): 418 passed.
 
-## Limits, for the lead
-- Not less code: 516 lines came and 210 went outside tests (queue 119, folder lock 80).
+## For the lead
 - `main.go` is over 750 lines, as it was before.
