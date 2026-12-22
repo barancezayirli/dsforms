@@ -91,6 +91,9 @@ const commandFile = "BACKUP_TEST_COMMAND_FILE"
 
 // beACommand does what each line of in says, and answers each with a line.
 func beACommand(path string, in io.Reader) error {
+	if id := os.Getenv(commandAsks); id != "" { // see asking_test.go
+		return askOnce(path, id, in)
+	}
 	s, err := store.Open(path)
 	if err != nil {
 		return err

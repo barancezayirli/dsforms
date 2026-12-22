@@ -126,7 +126,7 @@ func TestARestoreKilledAfterAnyStep(t *testing.T) {
 				// opens a file with half a write in it, and it must warn of the one
 				// that is whole.
 				name := "without " + filepath.Base(path)
-				taken := run.kept.Journal && run.end == backup.CannotBeOpen && slices.Contains([]string{name + "-journal", name + "-wal", name + "-shm"}, stop.Step)
+				taken := run.kept.Journal && run.end == backup.CannotBeOpen && slices.Contains([]string{name + "-journal", name + "-wal"}, stop.Step)
 				if restored := slices.DeleteFunc(slices.Clone(got), func(id string) bool { return id == "half" }); !taken && (torn || !slices.Equal(restored, backup.InBackup)) {
 					t.Fatalf("it holds %q, torn %v, want all the install had or what was restored", got, torn)
 				}

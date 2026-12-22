@@ -1,11 +1,12 @@
 # F3 · tests stage
 
-Four commits with `Tests: F3`; the fourth is for the simpler lock. "Rough build" is a quick build of the decisions in a throwaway copy: every test here is green on it. Red and green are against a931317 with the phase branch merged in.
+Five commits with `Tests: F3`; the fourth is for the simpler lock, the fifth for the order of an undo (its table row is against 025b568). "Rough build" is a quick build of the decisions in a throwaway copy: every test here is green on it. Red and green are against a931317 with the phase branch merged in.
 
 | Case | Test | Now |
 |---|---|---|
 | S1 the server, an open command and one that starts write at every step; the restore works, can't move, can't open. Who starts in the middle waits, and is stored or told in a sentence | internal/backup/steps_test.go `TestAWriteBegunAtAnyStep`, `TestSlow_AWriteBegunAtAnyStepOfASlowRestore` | red |
 | S1 the same with a command that is another process | `TestACommandThatStartsDuringARestore` | red |
+| K1 another process asks once after each file that is moved or removed; also when the upload can be neither served nor removed | asking_test.go `TestAnotherProcessWritesAtAnyStepOfARestore` | red |
 | S1 nothing opens the data file beside SQLite: whoever opens a file stands in a list, with why | own_file_test.go `TestNothingOpensTheDataFileBesideSQLite` | red |
 | S1 a kill before the first step and after each one, an undo's included | killed_outcome_test.go `TestARestoreKilledAfterAnyStep` | green |
 | N1 after a restore that could not be undone: page, agent and open command say "restart the service" | restore_undone_test.go | red |
@@ -26,10 +27,10 @@ Four commits with `Tests: F3`; the fourth is for the simpler lock. "Rough build"
 - The tests read `s.pool.turns` (`mu`, `taken`, `line`). `waiting`, `has`, `asking` and `TouchAPIToken` are used by none.
 - **An address with an option that writes**, `?_pragma=user_version(77)`: the server's opening of the restored file then waits 30 s for the restore's own turn, and the restore is undone. `TestARestoreThroughEveryWayToNameTheDataFile` shows it. The rough build brings the upload up to date with the address's options, opens it with ours alone, and gives the pool all of them for later connections.
 - The upload's -wal and -shm move before its file: the lock is on the -shm. When the file then can't move and they stay, no test turns red: the old ones replace them, or they are empty.
-- After an undo's journal is gone the start can open a torn restored file until that is gone too, now for three steps and not one. It warns of the whole one, as before.
+- After an undo's journal is gone the start can open a torn restored file until that is gone too, for the steps of the -journal and the -wal. It warns of the whole one, as before.
 - "Restart the service" has to reach whoever asks: today the page goes to the login and an agent gets 401 "invalid token".
 - A file without a log is no file that nobody writes to: `openRead` (immutable) made `TestAPostDuringARestoreIsKeptOrRefused` fail once in 80. It has its own reader now.
 
 ## How sure the rush is
 
-`TestInARushNobodyIsRefused` measures the computer and fails only when some are refused three times running. It is the one test that a very uneven computer could still upset. The order test needs no clock.
+`TestInARushNobodyIsRefused` measures the computer and fails only when some are refused three times running. It is the one test that a very uneven computer could still upset. The order test needs no clock. The chat address tests have a network in memory (memory_network_test.go): they failed once when other programs had used every port of the computer. Other tests that connect still need a free one.
