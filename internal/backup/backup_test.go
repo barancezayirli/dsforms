@@ -21,6 +21,12 @@ import (
 // TestMain gives this package a folder for temporary files that goes with it:
 // what these tests export is left there.
 func TestMain(m *testing.M) {
+	if path := os.Getenv(commandFile); path != "" { // see undo_test.go
+		if err := beACommand(path, os.Stdin); err != nil {
+			panic(err)
+		}
+		os.Exit(0)
+	}
 	dir, err := os.MkdirTemp("", "backup-tests-")
 	if err != nil {
 		panic(err)
