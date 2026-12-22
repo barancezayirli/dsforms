@@ -1,4 +1,5 @@
 import type { Locator, Page } from '@playwright/test';
+import { naming } from './support/naming.ts';
 import type { Seeded } from './support/seed.ts';
 import { signIn } from './support/signin.ts';
 import { expect, test } from './support/test.ts';
@@ -23,15 +24,9 @@ interface Asks {
   says: string | RegExp;
   /** The heading over it. Most questions have none. */
   title?: (d: Seeded) => string | RegExp;
-  yes: string;
+  yes: string | RegExp;
   sends: (d: Seeded) => Sent;
 }
-
-/** A sentence of ours with a typed name in it, which may have the marks around it that keep its direction to itself. */
-const naming = (before: string, name: string, after: string) => {
-  const plain = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  return new RegExp(`^${plain(before)}\\u2068?${plain(name)}\\u2069?${plain(after)}$`);
-};
 
 const tick = (page: Page, who: string) => page.getByRole('row').filter({ hasText: who }).locator('label').click();
 
@@ -41,7 +36,7 @@ const all: Asks[] = [
     path: (d) => `/admin/forms/${d.form.id}`,
     button: (page) => page.getByRole('row').getByRole('button', { name: 'Delete submission' }),
     says: 'Delete this submission? This cannot be undone.',
-    yes: 'Delete submission from A visitor',
+    yes: naming('Delete submission from ', 'A visitor'),
     sends: (d) => ({ to: `/admin/submissions/${d.message.id}/delete`, fields: [] }),
   },
   {
@@ -150,7 +145,7 @@ for (const by of ['the mouse', 'Enter'] as const) {
       test(it.name, async ({ page, seeded }) => {
         const sent = await ready(page, it, seeded);
         const question = page.getByRole('dialog').filter({ has: page.getByText(it.says) });
-        const answer = (name: string) => question.getByRole('button', { name, exact: true });
+        const answer = (name: string | RegExp) => question.getByRole('button', { name, exact: true });
         const press = async (when: string) => {
           await use(by === 'Enter' && it.enter ? it.enter(page) : it.button(page, seeded));
           await expect(question, `it asks, ${when}`).toBeVisible();

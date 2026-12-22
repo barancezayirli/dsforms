@@ -536,8 +536,55 @@ func TestWhoeverJoinsWhileAMessageIsSentIsNotCountedIn(t *testing.T) { // GRD-AC
 		}
 		page = must(t, v.get(writeTo), 200)
 	})
-	if went == 0 || stopped == 0 {
-		t.Errorf("it was sent %d times, and %d times not: this test does not reach both", went, stopped)
+	if stopped == 0 {
+		t.Errorf("it was sent all %d times: nobody joined before it was", went)
+	}
+	// With no other window it goes to those whom the page counted.
+	must(t, sendsLetter(t, v, page, theLetter()), 302)
+}
+
+func TestAnEmailGoesToWhoIsOnTheWaitlistWhenItIsMade(t *testing.T) { // GRD-AC27, decided for T13: N8
+	t.Parallel()
+	r, s := testRouter(t)
+	aWaitlist(t, s, "w1", "Launch", 3)
+	v := admin(t, r)
+	other, err := s.DB().Conn(t.Context()) // open before the watching begins
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer other.Close()
+	type swap struct {
+		done  bool // the other window was not told to wait
+		first bool // and nothing had been written down yet
+	}
+	page := must(t, v.get(writeTo), 200)
+	went, swaps := 0, map[int]swap{}
+	watchQueries(t, s).eachTime(t, func(int) answer { return sendsLetter(t, v, page, theLetter()) }, func(n int) {
+		// One goes and another comes, so the number is the same as before.
+		var was int
+		if err := other.QueryRowContext(t.Context(), "SELECT count(*) FROM broadcasts").Scan(&was); err != nil {
+			t.Error(err)
+		}
+		_, err := other.ExecContext(t.Context(), "UPDATE waitlist_entries SET email = ? WHERE id = 'w1-2'", fmt.Sprintf("new%d@example.com", n))
+		swaps[n] = swap{err == nil, was == went}
+	}, func(where string, n int, a answer) {
+		var to, on string
+		if a.to != "" {
+			went++
+			if err := s.DB().QueryRow("SELECT group_concat(email, ' ') FROM (SELECT email FROM deliveries WHERE broadcast_id = ? ORDER BY email)", a.to[strings.LastIndex(a.to, "/")+1:]).Scan(&to); err != nil {
+				t.Fatal(err)
+			}
+			if err := s.DB().QueryRow("SELECT group_concat(email, ' ') FROM (SELECT email FROM waitlist_entries WHERE waitlist_id = 'w1' ORDER BY email)").Scan(&on); err != nil {
+				t.Fatal(err)
+			}
+			if swaps[n].done && swaps[n].first && to != on {
+				t.Errorf("GRD-AC27 %s: on the waitlist are %s, and it goes to %s", where, on, to)
+			}
+		}
+		page = must(t, v.get(writeTo), 200)
+	})
+	if went == 0 {
+		t.Error("it was never sent: this test does not reach what it is about")
 	}
 }
 

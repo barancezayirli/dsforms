@@ -67,6 +67,7 @@ func (v *visitor) send(req *http.Request) answer {
 	v.jar.SetCookies(at, w.Result().Cookies())
 	a := answer{path: req.URL.RequestURI(), status: w.Code, to: w.Header().Get("Location"), header: w.Header(), cookies: w.Result().Cookies(), body: w.Body.String()}
 	if strings.HasPrefix(w.Header().Get("Content-Type"), "text/html") || strings.HasPrefix(strings.TrimSpace(a.body), "<!DOCTYPE") {
+		a.body = strings.ReplaceAll(a.body, "<wbr>", "") // where a line may end: nobody reads or copies it
 		a.elements, a.words = readHTML(a.body)
 	}
 	return a

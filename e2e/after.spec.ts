@@ -2,6 +2,7 @@ import type { Page } from '@playwright/test';
 import { phone, wide } from './support/expect.ts';
 import { newForm, write } from './support/made.ts';
 import { pages } from './support/pages.ts';
+import { naming } from './support/naming.ts';
 import { seed, type Seeded } from './support/seed.ts';
 import { signIn } from './support/signin.ts';
 import { expect, inOwnApp, test } from './support/test.ts';
@@ -183,7 +184,7 @@ test.describe('in an app of its own', () => {
           [quarantine, 'Delete, ticked', picked('Delete', true), /^1 submission deleted\./],
           [inbox, 'Delete, ticked', picked('Delete', true), /^1 submission deleted\./],
           ['/admin/rules', 'a rule is added', rule('spam.example@example.com'), /^Rule added\./],
-          ['/admin/rules', 'a rule is removed', async () => main(page).getByRole('button', { name: 'Remove rule spam.example@example.com' }).click(), /^Rule removed\./],
+          ['/admin/rules', 'a rule is removed', async () => main(page).getByRole('button', { name: naming('Remove rule ', 'spam.example@example.com') }).click(), /^Rule removed\./],
           [`${inbox}/edit`, 'settings are saved', async () => main(page).getByRole('button', { name: 'Save changes' }).click(), /saved/i],
           [quarantine, 'Empty quarantine', async () => { await main(page).getByRole('button', { name: 'Empty quarantine' }).click(); await yes(); }, /^\d submissions deleted\./],
         ];

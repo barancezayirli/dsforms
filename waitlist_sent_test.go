@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/barancezayirli/formward/internal/broadcaster"
+	"github.com/barancezayirli/formward/internal/letter"
 	"github.com/barancezayirli/formward/internal/mail"
 	"github.com/barancezayirli/formward/internal/postbox"
 	"github.com/barancezayirli/formward/internal/store"
@@ -177,7 +178,7 @@ func TestReasonsWrittenDownBeforeReadTheSame(t *testing.T) { // GRD-AC27, decide
 	r, s := testRouter(t)
 	aWaitlist(t, s, "w1", "Launch", 3)
 	v := admin(t, r)
-	for i, tt := range []struct{ kept, says string }{
+	for i, tt := range []struct{ kept, says string }{ // each after three tries
 		{"send mail: 550 5.1.1 no such mailbox", "The mail server said: 550 5.1.1 no such mailbox"},                                       // as 1.3.0 wrote it
 		{`send mail: RCPT: 550 "5.1.1 <p1@example.com> \"zz\" is full"`, `The mail server said: 550 5.1.1 <p1@example.com> "zz" is full`}, // some builds quote it
 		{"send mail: RCPT: 550 it said: 551 no", "The mail server said: 550 it said: 551 no"},
@@ -186,7 +187,7 @@ func TestReasonsWrittenDownBeforeReadTheSame(t *testing.T) { // GRD-AC27, decide
 		{"send mail: RCPT: EOF", ""},
 		{"broadcast lookup failed", ""},
 		{"recipient lookup failed", ""},
-		{"delivered, but the result could not be saved (database is locked) — this address may receive the broadcast more than once", ""},
+		{"delivered, but the result could not be saved (database is locked) — this address may receive the broadcast more than once", wasSent(3)},
 		{"The mail server did not confirm this email, so it may have arrived.", "The mail server did not confirm this email, so it may have arrived."},
 	} {
 		id := fmt.Sprintf("kept%d", i)
@@ -194,9 +195,6 @@ func TestReasonsWrittenDownBeforeReadTheSame(t *testing.T) { // GRD-AC27, decide
 		why := whysOf(must(t, v.get("/admin/waitlists/w1/broadcasts/"+id), 200))[id+"-1@example.com"]
 		if tt.says != "" && why != tt.says || tt.says == "" && (!isASentence(why) || programsWords.MatchString(why) || strings.Contains(why, "server said")) {
 			t.Errorf("GRD-AC27 %q is shown as %q, want %q (nothing: a sentence for a person)", tt.kept, why, tt.says)
-		}
-		if strings.HasPrefix(tt.kept, "delivered") && !regexp.MustCompile(`(?i)arrived|more than once|twice`).MatchString(why) {
-			t.Errorf("GRD-AC27 it was delivered, and the reason is %q", why)
 		}
 	}
 }
@@ -306,5 +304,123 @@ func TestARemovedPersonGetsNothingMoreAndTheNumbersStayTrue(t *testing.T) { // G
 	}
 	if a := must(t, v.get(last.to), 200); strings.Contains(a.words, "sending") || strings.Contains(a.words, "It goes on") {
 		t.Errorf("GRD-AC27 nobody is left to send to, and the page says that it goes on: %q", mainOf(a).words)
+	}
+}
+
+// wasSent is the reason of an email that went out while nothing could be written
+// down, after so many tries.
+func wasSent(tries int) string {
+	if tries > 1 {
+		return "It was sent, but that could not be saved. It may have arrived more than once."
+	}
+	return "It was sent, but that could not be saved."
+}
+
+// breaks is a mailer that comes to a sudden end.
+type breaks struct{ broadcaster.Mailer }
+
+func (breaks) SendLetter(string, string, letter.Letter) error { panic("zz-broken") }
+
+func TestWhatIsKnownToHaveBeenSentIsNeverSaidNotToHaveBeen(t *testing.T) { // GRD-AC27, GRD-D22, decided for T13: N2
+	t.Parallel()
+	for name, tt := range map[string]struct {
+		tries int
+		then  func(t *testing.T, box *postbox.Box, worker *broadcaster.Worker) // what comes of the tries after the first
+	}{
+		"tried once":      {1, func(*testing.T, *postbox.Box, *broadcaster.Worker) {}},
+		"sent every time": {3, func(*testing.T, *postbox.Box, *broadcaster.Worker) {}},
+		"then refused": {3, func(_ *testing.T, box *postbox.Box, _ *broadcaster.Worker) {
+			box.Step = func(string) string { return "550 no such mailbox" }
+		}},
+		"then not confirmed": {3, func(_ *testing.T, box *postbox.Box, _ *broadcaster.Worker) {
+			box.Answer = func(postbox.Mail) string { return "end" }
+		}},
+		"then nobody there": {3, func(t *testing.T, _ *postbox.Box, w *broadcaster.Worker) {
+			w.Mailer = &mail.Mailer{Host: "127.0.0.1", Port: nobodyListens(t), From: "a@boxworks.example", BaseURL: site}
+		}},
+		"then no mail server": {3, func(_ *testing.T, _ *postbox.Box, w *broadcaster.Worker) { w.Mailer = nil }},
+		"then it broke":       {3, func(_ *testing.T, _ *postbox.Box, w *broadcaster.Worker) { w.Mailer = breaks{} }},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			r, s, box, worker := mailRouter(t)
+			worker.MaxAttempts = tt.tries
+			aWaitlist(t, s, "w1", "Launch", 1)
+			v := admin(t, r)
+			sent := must(t, sendsLetter(t, v, v.get(writeTo), theLetter()), 302)
+			// That it was sent can't be written down; that it was tried can.
+			if _, err := s.DB().Exec("CREATE TRIGGER full BEFORE UPDATE ON deliveries WHEN NEW.status = 'sent' BEGIN SELECT RAISE(ABORT, 'zz-disk is full'); END"); err != nil {
+				t.Fatal(err)
+			}
+			for try := range tt.tries {
+				if try == 1 {
+					tt.then(t, box, worker)
+				}
+				if _, err := worker.RunOnce(); err != nil {
+					t.Fatal(err)
+				}
+			}
+			box.Wait(t, 1)
+			var status string
+			var tries int
+			if err := s.DB().QueryRow("SELECT status, attempts FROM deliveries").Scan(&status, &tries); err != nil || status != "failed" {
+				t.Fatalf("it is %q after %d tries (%v): this test does not reach the page", status, tries, err)
+			}
+			a := must(t, v.get(sent.to), 200)
+			if why := whysOf(a)["p1@example.com"]; why != wasSent(tries) {
+				t.Errorf("GRD-AC27 it went out, and after %d tries the reason is %q, want %q", tries, why, wasSent(tries))
+			}
+			if strings.Contains(a.body, "zz-") {
+				t.Error("GRD-D22 the page shows the database's own words")
+			}
+		})
+	}
+}
+
+func TestWithEverybodyRemovedAnEmailWentToNobody(t *testing.T) { // GRD-AC27, decided for T13: N3
+	t.Parallel()
+	r, s, box, worker := mailRouter(t)
+	aWaitlist(t, s, "w1", "Launch", 2)
+	v := admin(t, r)
+	sent := must(t, sendsLetter(t, v, v.get(writeTo), theLetter()), 302)
+	for _, id := range []string{"w1-1", "w1-2"} {
+		must(t, v.post("/admin/waitlists/w1/entries/"+id+"/delete", nil), 302)
+	}
+	none := regexp.MustCompile(`(?i)\bnobody (?:got|gets|will get) it\b[^.]*\bremoved\b`)
+	claims := regexp.MustCompile(`\b0 of 0\b|(?i:\bsent 0\b)|\b0% sent`)
+	tag := regexp.MustCompile(`(?s)class="tag\b[^>]*>(?:\s|<svg.*?</svg>)*(?:sent|sending)\s*<`)
+	look := func(when string) {
+		for _, path := range []string{sent.to, writeTo} {
+			page := mainOf(must(t, v.get(path), 200))
+			if !none.MatchString(page.words) {
+				t.Errorf("GRD-AC27 %s, %s does not say that nobody got it because they were removed: %q", when, path, page.words)
+			}
+			if one := claims.FindString(page.words + page.body); one != "" || tag.MatchString(page.body) {
+				t.Errorf("GRD-AC27 %s, %s claims that it was sent, or is on its way (%q): %q", when, path, one, page.words)
+			}
+		}
+		if a := must(t, v.get(sent.to), 200); !strings.Contains(a.words, "What you wrote") || bar.MatchString(mainOf(a).body) {
+			t.Errorf("GRD-AC27 %s, the page has no text that was written, or shows how far it is: %q", when, mainOf(a).words)
+		}
+	}
+	look("before anything was sent")
+	if _, err := worker.RunOnce(); err != nil {
+		t.Fatal(err)
+	}
+	look("after the program had its turn")
+	if got := box.Got(); len(got) != 0 {
+		t.Errorf("GRD-AC27 %d emails went out", len(got))
+	}
+
+	// One who got it, and one who was removed: somebody did.
+	aWaitlist(t, s, "w2", "Second", 2)
+	other := must(t, sendsLetter(t, v, v.get("/admin/waitlists/w2/broadcast"), theLetter()), 302)
+	must(t, v.post("/admin/waitlists/w2/entries/w2-2/delete", nil), 302)
+	if _, err := worker.RunOnce(); err != nil {
+		t.Fatal(err)
+	}
+	a := must(t, v.get(other.to), 200)
+	if got := readSent(t, a); got["sent"] != "1" || got["all"] != "1" || none.MatchString(a.words) {
+		t.Errorf("GRD-AC27 one got it, and the page says %q", mainOf(a).words)
 	}
 }

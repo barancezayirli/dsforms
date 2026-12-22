@@ -57,3 +57,32 @@ func TestWhatWasDoneInTheSettingsIsSaidOnceAndHasTheFocus(t *testing.T) { // GRD
 		}
 	}
 }
+
+func TestAMessageForSomeoneSignedInWaitsUntilSomeoneIs(t *testing.T) { // GRD-AC28, GRD-AC42, decided for T13: N1
+	t.Parallel()
+	r, _ := testRouter(t)
+	for _, tt := range []struct {
+		what, path string
+		sent       url.Values
+		says       string
+	}{
+		{"done", "/admin/waitlists/new", url.Values{"name": {"Spring"}}, "Waitlist created."},
+		{"not done", "/admin/backups/import", nil, "Failed to read uploaded file."},
+	} {
+		v := admin(t, r)
+		must(t, v.post(tt.path, tt.sent), 302)
+		must(t, v.post("/admin/logout", nil), 302)
+		for _, path := range []string{"/admin/login", "/admin/login?error=1", "/admin/login?logout=incomplete", "/admin/login"} {
+			if a := must(t, v.get(path), 200); strings.Contains(a.words, tt.says) {
+				t.Errorf("%s: signed out, %s says %q", tt.what, path, notices(a))
+			}
+		}
+		must(t, v.post("/admin/login", url.Values{"username": {"admin"}, "password": {"admin"}}), 302)
+		if says := notices(must(t, v.get("/admin/waitlists"), 200)); says != tt.says {
+			t.Errorf("%s: signed in again, the first page says %q, want %q", tt.what, says, tt.says)
+		}
+		if says := notices(must(t, v.get("/admin/waitlists"), 200)); says != "" {
+			t.Errorf("%s: and the page after it says %q", tt.what, says)
+		}
+	}
+}

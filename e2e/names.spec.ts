@@ -1,9 +1,12 @@
+import { join } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 import type { Locator, Page } from '@playwright/test';
-import { expectNoSidewaysScroll, phone, pushedSideways, wide } from './support/expect.ts';
+import { expectNoSidewaysScroll, phone, pushedSideways, tablet, wide } from './support/expect.ts';
 import { open } from './support/open.ts';
 import { pages, type PageEntry } from './support/pages.ts';
-import { seed, type Typed } from './support/seed.ts';
 import { letIn } from './support/letin.ts';
+import { withoutMarks } from './support/naming.ts';
+import { seed, type Typed } from './support/seed.ts';
 import { signIn } from './support/signin.ts';
 import { expect, inOwnApp, test } from './support/test.ts';
 
@@ -74,6 +77,129 @@ const pulledApart = (part: Locator) =>
     return found;
   });
 
+/**
+ * Typed text that starts at the right because it is read from there. Each starts at the left edge of the page, as what
+ * stands beside or under it does, and only its own letters run the other way. A message by itself is a text of its own.
+ */
+const atTheRight = (part: Locator) =>
+  part.evaluate((el) => {
+    const found = new Set<string>();
+    const walk = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+    for (let node = walk.nextNode(); node; node = walk.nextNode()) {
+      const near = node.parentElement!;
+      if (!node.textContent!.includes('שלום') || !near.checkVisibility() || near.closest('.message, textarea, option, button, .btn')) continue;
+      let block = near;
+      while (['inline', 'contents'].includes(getComputedStyle(block).display)) block = block.parentElement!;
+      const style = getComputedStyle(block);
+      if (style.textAlign === 'center' || (['right', 'end'].includes(style.textAlign) && block.closest('td[data-label]'))) continue; // so for every value
+      const edge = block.getBoundingClientRect().left + parseFloat(style.borderLeftWidth) + parseFloat(style.paddingLeft);
+      const range = document.createRange();
+      range.selectNodeContents(block);
+      const lines = new Map<number, number>();
+      for (const r of [...range.getClientRects()].filter((r) => r.width > 1)) {
+        const middle = (r.top + r.bottom) / 2;
+        const same = [...lines.keys()].find((y) => Math.abs(y - middle) < 8) ?? middle;
+        lines.set(same, Math.min(lines.get(same) ?? Infinity, r.left));
+      }
+      const from = Math.max(...lines.values()) - edge;
+      if (from > 1.5) found.add(`${Math.round(from)} px in, <${block.tagName.toLowerCase()} class="${block.className}">: ${block.textContent!.replace(/\s+/g, ' ').trim().slice(0, 80)}`);
+    }
+    return [...found];
+  });
+
+/**
+ * Buttons of more than one line, higher than a button, or with words outside of them. What is cut with "…" is inside.
+ * The two by two in the quarantine have words of ours alone, and wrap there (T11).
+ */
+const badButtons = (part: Locator) =>
+  part.locator('button, .btn').evaluateAll((all) =>
+    all.filter((el) => el.checkVisibility() && el.textContent!.trim() && !el.closest('.held-actions')).flatMap((el) => {
+      const box = el.getBoundingClientRect();
+      const lines: number[] = [];
+      const bad = new Set<string>();
+      if (box.height > Math.max(44, parseFloat(getComputedStyle(el).minHeight) || 0) + 1) bad.add(`${Math.round(box.height)} px high`);
+      const walk = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+      for (let node = walk.nextNode(); node; node = walk.nextNode()) {
+        if (!node.textContent!.trim() || node.parentElement!.closest('.unseen')) continue;
+        const range = document.createRange();
+        range.selectNodeContents(node);
+        let cut: Element | null = node.parentElement;
+        while (cut && cut !== el && getComputedStyle(cut).textOverflow !== 'ellipsis') cut = cut.parentElement;
+        const style = getComputedStyle(cut!);
+        const inside = style.textOverflow === 'ellipsis' && style.overflowX !== 'visible' ? cut!.getBoundingClientRect() : null;
+        for (const r of range.getClientRects()) {
+          if (r.width <= 1) continue;
+          const middle = (r.top + r.bottom) / 2;
+          if (!lines.some((y) => Math.abs(y - middle) < 6)) lines.push(middle);
+          const [left, right] = inside ? [inside.left, inside.right] : [r.left, r.right];
+          if (left < box.left - 1 || right > box.right + 1 || r.top < box.top - 1 || r.bottom > box.bottom + 1) bad.add('its words leave it');
+        }
+      }
+      if (lines.length > 1) bad.add(`${lines.length} lines`);
+      return bad.size ? [`${[...bad].join(', ')}: ${el.textContent!.replace(/\s+/g, ' ').trim().slice(0, 60)}`] : [];
+    }));
+
+/**
+ * Words in a list that are broken although they had room: in a fair share of their row, or in what their cell has. An
+ * address that needs two lines breaks after its "@", and within a part only when that part alone is too long.
+ */
+const brokenWords = (part: Locator) =>
+  part.locator('.list td').evaluateAll((all) =>
+    all.filter((el) => el.checkVisibility()).flatMap((td) => {
+      const found: string[] = [];
+      const row = td.parentElement!;
+      const [cell, style] = [td.getBoundingClientRect(), getComputedStyle(td)];
+      const [from, to] = [cell.left + parseFloat(style.paddingLeft), cell.right - parseFloat(style.paddingRight)];
+      const walk = document.createTreeWalker(td, NodeFilter.SHOW_TEXT);
+      const texts: Text[] = [];
+      for (let node = walk.nextNode(); node; node = walk.nextNode()) texts.push(node as Text);
+      for (const node of texts) {
+        let block = node.parentElement!;
+        while (block !== td && ['inline', 'contents'].includes(getComputedStyle(block).display)) block = block.parentElement!;
+        const left = Math.max(from, block.getBoundingClientRect().left);
+        const share = style.display === 'table-cell' ? row.getBoundingClientRect().width / row.children.length - (left - cell.left) - parseFloat(style.paddingRight) : 0;
+        const room = Math.max(to - left, share);
+        const wide = (text: string) => {
+          const one = document.createElement('span');
+          one.style.cssText = 'position: absolute; visibility: hidden; white-space: nowrap;';
+          one.textContent = text;
+          node.parentElement!.append(one);
+          const { width } = one.getBoundingClientRect();
+          one.remove();
+          return width;
+        };
+        const broken = (at: number, text: string) => {
+          const range = document.createRange();
+          range.setStart(node, at);
+          range.setEnd(node, at + text.length);
+          const middles = [...range.getClientRects()].filter((r) => r.width > 0).map((r) => (r.top + r.bottom) / 2);
+          return Math.max(...middles) - Math.min(...middles) > 6;
+        };
+        for (const { index, 0: word } of node.data.matchAll(/\S+/g)) {
+          if (!broken(index, word)) continue;
+          if (wide(word) <= room) found.push(`"${word.slice(0, 60)}" is ${Math.round(wide(word))} px wide, has ${Math.round(room)}, and is broken`);
+          else if (word.includes('@')) {
+            const at = index + word.indexOf('@') + 1;
+            for (const [start, half] of [[index, word.slice(0, at - index)], [at, word.slice(at - index)]] as const) {
+              if (half && broken(start, half) && wide(half) <= room) found.push(`"${half.slice(0, 60)}" of "${word.slice(0, 60)}" is ${Math.round(wide(half))} px wide, has ${Math.round(room)}, and is broken`);
+            }
+          }
+        }
+      }
+      return found;
+    }));
+
+/** Notices whose icon does not stand beside the first line of their words. */
+const lonelyIcons = (part: Locator) =>
+  part.locator('.notice:has(> .i)').evaluateAll((all) =>
+    all.filter((el) => el.checkVisibility()).flatMap((el) => {
+      const icon = el.querySelector(':scope > .i')!.getBoundingClientRect();
+      const range = document.createRange();
+      range.selectNodeContents(el.querySelector(':scope > :not(.i)')!);
+      const words = range.getBoundingClientRect();
+      return icon.right <= words.left && icon.bottom > words.top && icon.top < words.bottom ? [] : [el.textContent!.replace(/\s+/g, ' ').trim().slice(0, 80)];
+    }));
+
 /** What a page of the settings shows, and the side panel. The other pages have tests of their own for what is in them. */
 const whole = (page: Page) => page.locator('main, .bare').first();
 
@@ -88,6 +214,10 @@ async function look(page: Page, name: string, part?: Locator, { asks = true } = 
   await fits('the page');
   note('turned around by a name', await turned(page.locator('body')));
   note('a name is pulled apart', await pulledApart(page.locator('body')));
+  note('it starts at the right', await atTheRight(page.locator('body')));
+  note('a button', await badButtons(page.locator('body')));
+  note('a word in a list', await brokenWords(page.locator('body')));
+  note('a notice without its icon beside it', await lonelyIcons(page.locator('body')));
   if (part) {
     note('cut, or scrolled by itself', await pushedSideways(part));
     note('its lines start at different places', await uneven(part));
@@ -97,6 +227,7 @@ async function look(page: Page, name: string, part?: Locator, { asks = true } = 
   for (let i = 0; i < (await asking.count()); i++) {
     const button = asking.nth(i);
     if (!(await button.evaluate((b: HTMLButtonElement) => b.dataset.confirm || b.form?.dataset.confirm))) continue;
+    const whom = withoutMarks(await button.evaluate((b) => b.textContent!.trim() || b.getAttribute('aria-label')!)).replace(/\s+/g, ' ');
     await button.click({ timeout: 5_000 });
     const question = page.getByRole('dialog').filter({ has: page.getByRole('button', { name: 'Cancel' }) });
     await expect(question, `${name}: it asks`).toBeVisible();
@@ -104,6 +235,18 @@ async function look(page: Page, name: string, part?: Locator, { asks = true } = 
     await fits(`the question "${words}"`);
     note(`cut in the question "${words}"`, await pushedSideways(question));
     for (const text of await question.locator('h2:visible, p:visible').all()) note('a name is pulled apart in the question', await pulledApart(text));
+    note(`a button of the question "${words}"`, await badButtons(question));
+    const yes = question.getByRole('button').first();
+    note('a name is pulled apart in the button of the question', await pulledApart(yes));
+    // Cut or not, all of it is there for who hears it, and for who points at it.
+    const has = await yes.evaluate((b) => ({
+      name: b.getAttribute('aria-label') ?? b.textContent!,
+      title: b.title,
+      cut: [b, ...b.querySelectorAll('*')].some((el) => getComputedStyle(el).textOverflow === 'ellipsis' && el.scrollWidth > el.clientWidth + 1),
+    }));
+    const plain = (text: string) => withoutMarks(text).replace(/\s+/g, ' ').trim();
+    if (plain(has.name) !== whom) note('the button of the question is not called', [`"${whom}", but "${plain(has.name)}"`]);
+    if (has.cut && plain(has.title) !== whom) note('the button of the question is cut, and its title is not', [`"${whom}", but "${plain(has.title)}"`]);
     await question.getByRole('button', { name: 'Cancel' }).click();
     await expect(question).toBeHidden();
   }
@@ -113,18 +256,26 @@ async function look(page: Page, name: string, part?: Locator, { asks = true } = 
 test.describe('in an app of its own', () => {
   test.use(inOwnApp);
   for (const [how, as] of Object.entries(typed)) {
-    for (const size of [phone, wide]) {
+    for (const size of [wide, tablet, phone, { width: 320, height: 640 }]) {
       test(`GRD-AC27, GRD-AC28: ${how}: every page of the app and its questions, ${size.width} px wide`, async ({ page, ownApp, allowStatus }) => {
         test.slow(); // every page there is
         await page.setViewportSize(size);
         const d = await seed(ownApp, as);
         await signIn(page);
-        // Names shorter than the line under them.
+        // Names shorter than the line under them, and ordinary ones beside the long.
         const password = 'a new long password';
         for (const [path, form] of [
           [`/w/${d.waitlist.id}`, { email: `ada-and-more-of-her@${as.host}`, name: as.text('Ada') }],
+          [`/w/${d.waitlist.id}`, { email: 'noa.levi@example.com', name: 'Noa Levi' }],
           ['/admin/users/new', { username: as.text('Al'), password, confirm_password: password }],
+          ['/admin/users/new', { username: 'noa.levi@example.com', password, confirm_password: password }],
         ] as const) expect((await page.request.post(path, { form, maxRedirects: 0 })).status(), path).toBe(302);
+        // What a mail server said, with blanks in it and without.
+        const db = new DatabaseSync(join(ownApp.folder, 'app.db'), { timeout: 5_000 });
+        for (const [who, why] of [['noa.levi@example.com', 'the mailbox is full, and will be for some time '.repeat(6)], ['omar.haddad@example.org', 'OW'.repeat(150)], ['short@example.com', 'no such mailbox']]) {
+          db.prepare("INSERT INTO deliveries (id, broadcast_id, email, status, attempts, error) VALUES (?, ?, ?, 'failed', 3, ?)").run(who, d.broadcast.id, who, `send mail: RCPT: 550 ${why}`);
+        }
+        db.close();
         const wrong: string[] = [];
         for (const entry of pages.filter((p: PageEntry) => p.data === 'seeded')) {
           await page.context().clearCookies();

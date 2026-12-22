@@ -15,7 +15,8 @@ export interface Read {
  */
 export async function readPage(page: Page): Promise<Read> {
   return page.evaluate(() => {
-    const tidy = (s: string | null | undefined) => (s ?? '').replace(/\s+/g, ' ').trim();
+    // The marks that keep the direction of a name to itself are not read.
+    const tidy = (s: string | null | undefined) => (s ?? '').replace(/[\u2068\u2069]/g, '').replace(/\s+/g, ' ').trim();
     const left = (el: Element) => {
       if (el.closest('aside, [hidden], script, style, noscript')) return true;
       const closed = el.parentElement?.closest('details:not([open])');

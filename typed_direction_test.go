@@ -28,8 +28,8 @@ var typedWord = regexp.MustCompile(rtl + `(\w+)`)
 // in an element with a direction of its own does not count for the one around it.
 //
 // Each of two names has its own, so that a list of them keeps the direction of the
-// page. A cell, a row or a label, but for one text that is cut at its end, never has the direction of what is typed in it: it
-// would change sides. And a question has no elements, so there a typed text stands
+// page. A cell, a row or a label, but for one text that is cut at its end, never
+// has the direction of what is typed in it: it would change sides. And a question has no elements, so there a typed text stands
 // between the two characters that do the same as a <bdi>.
 func withItsDirection(t *testing.T, a answer) (wrong []string, shown map[string]bool) {
 	t.Helper()
@@ -257,6 +257,63 @@ func TestTheReaderOfDirectionsKnowsWhoseATextIs(t *testing.T) {
 	} {
 		if wrong, _ := withItsDirection(t, answer{body: markup}); (len(wrong) == 0) != ok {
 			t.Errorf("%s: right is %v, and it finds %q", markup, ok, wrong)
+		}
+	}
+}
+
+// turns are the characters that change the direction of what comes after them.
+var turns = regexp.MustCompile("[\u061C\u200E\u200F\u202A-\u202E\u2066-\u2069]")
+
+// escapes says whether a text of ours has a sign of direction in it that does not
+// belong to a pair around one name.
+func escapes(text string) bool {
+	return turns.MatchString(regexp.MustCompile("\u2068([^\u061C\u200E\u200F\u202A-\u202E\u2066-\u2069]*)\u2069").ReplaceAllString(text, "$1"))
+}
+
+func TestNoTypedNameBreaksOutOfTheSentenceItIsIn(t *testing.T) { // GRD-AC27, GRD-AC28, decided for T13: N5
+	t.Parallel()
+	const all = "\u061C\u200E\u200F\u202A\u202B\u202C\u202D\u202E\u2066\u2067\u2068\u2069"
+	name := func(what string) string { return "a" + all + what + "\u2069\u202Ez" }
+	r, s := oauthRouter(t, site, true)
+	v := admin(t, r)
+	newID(t, v.post("/admin/forms/new", url.Values{"name": {name("form")}}), `^/admin/forms/([^/]+)/edit$`)
+	list := newID(t, v.post("/admin/waitlists/new", url.Values{"name": {name("waitlist")}}), `^/admin/waitlists/([^/]+)/edit$`)
+	must(t, newVisitor(t, r).post("/w/"+list, url.Values{"email": {"dana@example.com"}, "name": {name("person")}}), 302)
+	must(t, said(t, v, v.post(addToken, url.Values{"name": {name("token")}, "scopes": {"read"}, "reach": {"all"}})), 200)
+	if err := s.CreateUser(name("user"), "a long password"); err != nil {
+		t.Fatal(err)
+	}
+	app, err := s.CreateOAuthClient(name("app"), []string{"http://127.0.0.1:9/callback"}, []string{"authorization_code", "refresh_token"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	code, err := s.CreateAuthCode(store.AuthCode{ClientID: app.ID, UserID: theAdmin(t, s).ID, RedirectURI: "http://127.0.0.1:9/callback", CodeChallenge: "x", Scopes: []string{"read"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.ExchangeAuthCode(code, func(store.AuthCode) bool { return true }); err != nil {
+		t.Fatal(err)
+	}
+	asked := map[string]bool{}
+	eachPage(t, v, func(path, _ string, a answer) {
+		for _, el := range a.elements {
+			texts := []string{el.attr("data-confirm"), el.attr("data-confirm-title"), el.attr("data-confirm-named")}
+			if el.name == "button" {
+				texts = append(texts, el.attr("aria-label"), el.attr("title"))
+			}
+			for i, text := range texts {
+				if escapes(text) {
+					t.Errorf("on %s a name breaks out of %+q", path, text)
+				}
+				if m := regexp.MustCompile(`a(form|waitlist|person|token|user|app)z`).FindStringSubmatch(turns.ReplaceAllString(text, "")); m != nil && i < 3 {
+					asked[m[1]] = true
+				}
+			}
+		}
+	})
+	for _, what := range []string{"form", "waitlist", "person", "token", "user", "app"} {
+		if !asked[what] {
+			t.Errorf("no question has the name of the %s, without its signs, as one word", what)
 		}
 	}
 }

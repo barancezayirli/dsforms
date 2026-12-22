@@ -1,4 +1,5 @@
 import type { Page } from '@playwright/test';
+import { naming } from './naming.ts';
 import { signIn } from './signin.ts';
 import { expect, inOwnApp, test } from './test.ts';
 
@@ -41,7 +42,7 @@ async function expectOver(page: Page, name: string): Promise<void> {
   await expect(main(page).getByRole('heading', { name: 'API tokens' }), 'the page is there, and no question to send the form again').toBeVisible();
   await expect(main(page).getByText(/can(?:'t|not) be shown/i), 'it says that the token is not shown any more').toBeVisible();
   expect(await all(page), 'the token is not in the page').not.toMatch(aToken);
-  await expect(main(page).getByRole('button', { name: `Revoke ${name}` }), 'and it was made once').toHaveCount(1);
+  await expect(main(page).getByRole('button', { name: naming('Revoke ', name) }), 'and it was made once').toHaveCount(1);
 }
 
 const signOut = async (page: Page) => {
@@ -99,7 +100,7 @@ export function backAndReload(keeps: boolean): void {
           await travel(page, 'goBack');
           const has = await all(page);
           expect(has, `${i + 1} times back, on ${page.url()}: a token`).not.toMatch(aToken);
-          expect(has, `${i + 1} times back, on ${page.url()}: a private page`).not.toMatch(/Revoke Script|Remove |action="\/admin\/logout"/);
+          expect(has, `${i + 1} times back, on ${page.url()}: a private page`).not.toMatch(/Revoke \u2068?Script|Remove |action="\/admin\/logout"/);
         }
       });
     }

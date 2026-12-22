@@ -4,6 +4,7 @@ import { open } from './support/open.ts';
 import { pages } from './support/pages.ts';
 import { focused, scrolling } from './support/read.ts';
 import { letIn } from './support/letin.ts';
+import { naming, withoutMarks } from './support/naming.ts';
 import { seed } from './support/seed.ts';
 import { signIn } from './support/signin.ts';
 import { expect, inOwnApp, test } from './support/test.ts';
@@ -148,6 +149,56 @@ for (const [missing, subject, text, says] of [['subject', '   ', 'Today.', 'Type
   });
 }
 
+test('GRD-AC27: blank is the same for the question before an email as for the page that sends it', async ({ page, seeded }) => {
+  await signIn(page);
+  const path = `/admin/waitlists/${seeded.waitlist.id}/broadcast`;
+  await page.goto(path);
+  // Whatever is a space, a control character or can't be seen, and some that only look blank.
+  const all = Array.from({ length: 0xffff }, (_, i) => String.fromCharCode(i + 1)).filter((c) => /[\p{Z}\p{Cc}\p{Cf}\u2800\u3164\u115f]/u.test(c) || !c.trim());
+  const asks = await page.evaluate((all) => {
+    let asked = false;
+    HTMLDialogElement.prototype.showModal = () => void (asked = true);
+    window.addEventListener('submit', (e) => e.preventDefault()); // after the page's own: nothing is sent
+    const text = document.querySelector<HTMLTextAreaElement>('main textarea')!;
+    const form = text.form!;
+    document.querySelector<HTMLInputElement>('main [name=subject]')!.value = 'News';
+    const try_ = (typed: string) => {
+      asked = false;
+      text.value = typed;
+      form.requestSubmit(form.querySelector<HTMLButtonElement>('button[type=submit]'));
+      return asked;
+    };
+    return { text: try_('Today.'), chars: all.map(try_) };
+  }, all);
+  expect(asks.text, 'it asks before a text is sent').toBe(true);
+  // No page shows so many people, so nothing is sent; what is missing is said first.
+  const says = async (body: string) => (await (await page.request.post(path, { form: { subject: 'News', body, people: '-1' } })).text()).includes('Type a text.');
+  expect(await says('Today.')).toBe(false);
+  const other: string[] = [];
+  for (let i = 0; i < all.length; i += 20) {
+    const some = all.slice(i, i + 20);
+    (await Promise.all(some.map(says))).forEach((blank, k) => {
+      if (blank === asks.chars[i + k]) other.push(`U+${some[k].charCodeAt(0).toString(16).padStart(4, '0')}: ${blank ? 'blank for the program, and it asks' : 'a text for the program, and it does not ask'}`);
+    });
+  }
+  expect(other).toEqual([]);
+  for (const c of ['\ufeff', '\u0085', '\u00a0', '\u3000']) expect(asks.chars[all.indexOf(c)], `asked with U+${c.charCodeAt(0).toString(16)} alone`).toBe(false);
+});
+
+test('GRD-AC27: signs of direction in a typed subject do not break out of the question', async ({ page, seeded }) => {
+  const signs = '\u061c\u200e\u200f\u202a\u202b\u202c\u202d\u202e\u2066\u2067\u2068\u2069';
+  const question = page.getByRole('dialog');
+  await signIn(page);
+  await page.goto(`/admin/waitlists/${seeded.waitlist.id}/broadcast`);
+  await main(page).getByLabel('Subject').fill(`We${signs} open\u2069\u202e today`);
+  await main(page).getByLabel('Text').fill('Come.');
+  await main(page).getByRole('button', { name: 'Send to 1 person' }).click();
+  await expect(question).toBeVisible();
+  const words = await question.evaluate((el) => [...el.querySelectorAll('h2, p, button')].map((one) => one.textContent).join('\n'));
+  expect(words.replace(/\u2068([^\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]*)\u2069/g, '$1'), 'signs beside those around the subject').not.toMatch(/[\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]/);
+  expect(withoutMarks(words), 'and its words are all there').toContain('We open today');
+});
+
 test('GRD-AC20: the words that were searched for are not bolder than the sentence they stand in', async ({ page }) => {
   await signIn(page);
   await page.goto('/admin/search?q=zzqxnothing');
@@ -204,11 +255,12 @@ test.describe('in an app of its own', () => {
     await letIn(page, d);
     const failed = `/admin/waitlists/${d.waitlist.id}/broadcasts/${d.broadcast.id}`;
     // Nothing is set up to send it with, so it fails, soon but not at once.
-    await expect.poll(async () => (await page.request.get(failed)).text(), 'it was given up').toContain(`${d.waitlist.email}</`);
+    await expect.poll(async () => (await (await page.request.get(failed)).text()).replaceAll('<wbr>', ''), 'it was given up').toContain(`${d.waitlist.email}</`);
     for (const [path, lists, button] of [
       [`/admin/waitlists/${d.waitlist.id}`, 1, /^Remove/],
       ['/admin/users', 1, /^Remove/],
       ['/admin/tokens', 2, /^(Revoke|Disconnect)/],
+      ['/admin/rules', 1, /^Remove/],
       [failed, 1, null],
     ] as const) {
       await page.goto(path);
@@ -238,7 +290,7 @@ test.describe('in an app of its own', () => {
           expect.soft(row.fromTop, `${at}: px from the top to "${row.does}"`).toBeLessThanOrEqual(16);
           expect.soft(row.fromRight, `${at}: px from the right to "${row.does}"`).toBeLessThanOrEqual(16);
         }
-        expect(row.values.length, at).toBeGreaterThan(0);
+        if (path !== '/admin/rules') expect(row.values.length, at).toBeGreaterThan(0);
         for (const value of row.values) {
           expect.soft(value.left, `${at}: px from the left to the value of "${value.label}", where its label is`).toBeGreaterThan(30);
           // A sentence of several lines ends its lines at a word.
@@ -312,7 +364,7 @@ test.describe('without JavaScript, on a phone, in an app of its own', () => {
     await expect(page.getByText('Saved.', { exact: true })).toBeVisible();
     for (const email of ['ann@example.com', 'bob@example.com']) await page.request.post(`/w/${id}`, { form: { email }, maxRedirects: 0 });
     await page.getByRole('link', { name: 'Signups' }).first().click();
-    await main(page).getByRole('button', { name: 'Remove ann@example.com' }).click();
+    await main(page).getByRole('button', { name: naming('Remove ', 'ann@example.com') }).click();
     await expect(main(page).getByText('ann@example.com')).toHaveCount(0);
     await expect(main(page).getByRole('row').filter({ hasText: 'bob@example.com' })).toContainText('#1');
     await page.getByRole('link', { name: 'Write to everyone' }).first().click();
@@ -333,7 +385,7 @@ test.describe('without JavaScript, on a phone, in an app of its own', () => {
     await main(page).getByLabel('Password', { exact: true }).fill(password);
     await main(page).getByLabel('The same password again').fill(password);
     await main(page).getByRole('button', { name: 'Add user' }).click();
-    await main(page).getByRole('button', { name: 'Remove omar' }).click();
+    await main(page).getByRole('button', { name: naming('Remove ', 'omar') }).click();
     await expect(main(page).getByText('omar', { exact: true })).toHaveCount(0);
 
     await page.goto('/admin/tokens');
@@ -343,8 +395,8 @@ test.describe('without JavaScript, on a phone, in an app of its own', () => {
     await expect(page.getByText('Token made. Copy it now, it is shown only once.')).toBeVisible();
     await expectNoSidewaysScroll(page);
     await page.goto('/admin/tokens');
-    await main(page).getByRole('button', { name: 'Revoke Script' }).click();
-    await expect(main(page).getByRole('button', { name: 'Revoke Script' })).toHaveCount(0);
+    await main(page).getByRole('button', { name: naming('Revoke ', 'Script') }).click();
+    await expect(main(page).getByRole('button', { name: naming('Revoke ', 'Script') })).toHaveCount(0);
 
     await page.goto('/admin/account');
     await main(page).getByLabel('Current password').fill('admin');
