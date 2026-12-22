@@ -17,7 +17,7 @@ Commit: the one with `Tests: T1` on `phase-1/t1-fast-tests`. No stubs, no skips.
 ## For the builder
 
 - Make it green: `go test -race -count=1 ./internal/store -run 'TestAPasswordIsCheapToHashInsideAGoTest$'`. Replace the literal 12 at `internal/store/store.go:569`, `:752` and `:772` with `passwordCost()`.
-- Set `slow_limit=10`. With cheap hashing, no test ran over 10 s here, but the backup package is close (below).
+- Set `slow_limit=10`. With cheap hashing, no test ran over 10 s here.
 
 ## Proven to fail, in a scratch clone with cheap hashing added
 
@@ -29,6 +29,6 @@ Commit: the one with `Tests: T1` on `phase-1/t1-fast-tests`. No stubs, no skips.
 
 `TestClearHeldIsAtomicUnderConcurrentWrites` (`internal/store/quarantine_test.go`). Each writer now waits for a clearer to look after every 20 rows, and goes on past its 100 rows until a writer got between a look and a clear. Only a refusal with more rows than expected counts as overlap: before, one clearer refusing the other counted too. The pass on a single core without overlap is gone. The old total, exactly 200 rows, became "written equals deleted, and at least 200".
 
-## Close to the limit
+## The restore tests
 
-Restore tests in `internal/backup` take 5 to 9.4 s in the package and under 1 s alone. `TestImportRefusesWhenTheWALCannotBeFullyFlushed` waits out SQLite's 5 s busy timeout while it holds `importMu` (`internal/backup/backup.go:395`), and the others wait behind it.
+Fixed: `TestImportRefusesWhenTheWALCannotBeFullyFlushed` waited out SQLite's 5 s busy timeout while the other restore tests queued behind it. Its live store now waits 100 ms. With cheap hashing it takes 0.8 s instead of 5.9, and the slowest test of `internal/backup` 3.7 s instead of 9.1. It is still red without the frames check in `Import`.

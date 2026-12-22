@@ -441,6 +441,15 @@ func TestImportRefusesWhenTheWALCannotBeFullyFlushed(t *testing.T) {
 		}
 	}
 
+	// The checkpoint waits for the reader as long as the live store waits for
+	// any lock, five seconds, and Import holds off every other restore in this
+	// package meanwhile. The reader never lets go, so a short wait ends the same
+	// way. The setting belongs to a connection, hence only one of them.
+	live.DB().SetMaxOpenConns(1)
+	if _, err := live.DB().Exec("PRAGMA busy_timeout=100"); err != nil {
+		t.Fatalf("shortening the wait for a lock: %v", err)
+	}
+
 	err = Import(live, uploadPath, dbPath)
 	if !errors.Is(err, ErrRejected) {
 		t.Fatalf("Import returned %v, want ErrRejected.\nThe write-ahead log still "+
