@@ -165,3 +165,5 @@
 - 2026-12-22 12:19 F5 merged at a730eb6; GitHub's run 51145548415 of its branch is green
 - 2026-12-22 12:29 F5 done: gates passed at a730eb6
 - 2026-12-22 12:29 T18 claimed by phase-1/t18-letters, tests being written; T15's first part being built
+- 2026-12-22 12:45 F7 built at c31e9b1, in strict review; tried by the lead with docker stop under 20 writers: every post told stored is there, every email went out once at 0.2 s and 3 s a mail, 68 counted in the log with a mail server that is stuck
+- 2026-12-22 12:45 F6: the review's four findings being built; T18 being built
