@@ -133,3 +133,4 @@
 - 2026-12-22 06:30 T11 tried by hand at 23aa8de: 22 checks, all right, also with a mail server that never answers. For T15: TestAnActionOfTheQuarantineLeadsNowhereElse is heavy (4 s with -race), make it lighter
 - 2026-12-22 06:36 F3 second round built at a931317 (queue of writers, a restore keeps its turn, a lock on the data folder); second look started. Connections cut in a rush of 1,000 are this computer's (a bare server loses 61 of 36,000 too). F4 (three small leftovers) started
 - 2026-12-22 06:44 F3 second look at a931317: no Critical, no Important, A1 to A7 closed; a simpler lock taken, tests for it started. F4 tests at 5ada3bf, build started. T12 tests committed, last run on containers
+- 2026-12-22 06:51 T12 tests at 9315569, last build round started. T13 claimed, tests started
