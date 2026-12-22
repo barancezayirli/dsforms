@@ -229,6 +229,10 @@ func (s *Store) CreateHeldSubmission(sub Submission, score, threshold int, signa
 		}
 	}
 
+	if err := countRuleHit(tx, sub.RuleID); err != nil {
+		return fmt.Errorf("create held submission: %w", err)
+	}
+
 	if err := tx.Commit(); err != nil {
 		return fmt.Errorf("create held submission: commit: %w", err)
 	}
