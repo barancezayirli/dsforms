@@ -1,5 +1,5 @@
 # Phase 1 — Groundwork
-Status: Draft
+Status: Approved (owner, 2026-12-21)
 Spec: specs/groundwork.md · Design: designs/phase-1-groundwork.md · Handoff: design/brief.md, design/screens.md and the pictures in design/batch-1, 3, 4 and 5
 Done when: a copy of dsforms 1.3.0 with messages in it is upgraded with the guide, and opens as Formward in the new look, with everything still there.
 
@@ -18,7 +18,7 @@ The product gets its new name and look before anything new is built on it. The t
 - W9: T16      (looks at every page, so it comes last)
 
 ### T1 · Tests: a full run takes about a minute
-Status: todo
+Status: in progress
 Covers: T1-AC1, T1-AC2, T1-AC3
 Depends on: none
 Touches: internal/store, .claude/workflow.conf (T1 also makes the one test steady that depends on how busy the computer is)
@@ -48,7 +48,7 @@ Produces: nothing; `passwordCost() int` stays private to the store
 - [ ] T1-AC3 A password stored before the change still signs in.
 
 ### T2 · Tests: a page is checked in a real browser
-Status: todo
+Status: in progress
 Covers: T2-AC1, T2-AC2, T2-AC3
 Depends on: none
 Touches: e2e (new), Makefile, .github/workflows/test.yml, .gitignore, .claude/workflow.conf (the e2e_all line; Owns: that line, T1 owns slow_limit)

@@ -1,8 +1,8 @@
 # Groundwork: technical design
 
-Status: Draft
+Status: Approved (owner, 2026-12-21)
 Phase: 1 · Boards: `design/brief.md` and `design/batch-1/`, `batch-3/`, `batch-4/`, `batch-5/` (the states named in `specs/groundwork.md`) · Research: §8 here · Code map: auditor at 906469c, 2026-12-21
-Every choice below is (default) unless marked with the owner's date.
+The owner approved every choice below on 2026-12-21, the ones marked (default) included.
 
 ## 1. What changes, in one paragraph
 

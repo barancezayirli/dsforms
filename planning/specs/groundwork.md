@@ -2,7 +2,7 @@
 
 **ID:** GRD
 **Phase:** 1
-**Status:** Draft. **Scope:** dsforms becomes Formward in name and look, and an existing install upgrades to it without losing anything. Defines desired behaviour, not implementation.
+**Status:** Approved (owner, 2026-12-21). **Scope:** dsforms becomes Formward in name and look, and an existing install upgrades to it without losing anything. Defines desired behaviour, not implementation.
 **Related:** `planning/design/brief.md`, `planning/design/screens.md`
 
 ## 1. Purpose
