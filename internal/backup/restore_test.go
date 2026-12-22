@@ -265,8 +265,9 @@ func TestWhoeverIsToldThatItIsStoredFindsIt(t *testing.T) {
 				upload.setup = utf16
 			}
 			live, path, uploaded := data(t, before, upload)
+			by := live
 			if end == noTurn { // it gives up soon, where it would take half a minute
-				live = opened(t, path, 50*time.Millisecond)
+				by = opened(t, path, 50*time.Millisecond)
 			}
 			content, err := os.ReadFile(uploaded)
 			if err != nil {
@@ -328,7 +329,7 @@ func TestWhoeverIsToldThatItIsStoredFindsIt(t *testing.T) {
 				if err := os.WriteFile(uploaded, content, 0o600); err != nil {
 					t.Fatal(err)
 				}
-				if err := Restore(live, uploaded); (err == nil) != (end == works) || errors.Is(err, ErrNotAttempted) != (end == noTurn) {
+				if err := Restore(by, uploaded); (err == nil) != (end == works) || errors.Is(err, ErrNotAttempted) != (end == noTurn) {
 					t.Errorf("F6 the restore ended with %v", err)
 				}
 			}
