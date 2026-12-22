@@ -100,3 +100,4 @@
 - 2026-12-22 02:18 T11 tests complete at 7911d03; build started. Seen once under load: POST /f answered 500; lead looks into it
 - 2026-12-22 02:21 F3 (found by T11's tests, reproduced by the lead): in a rush of 1,000 posts at once 6 in 100 were answered with an error after 5 seconds of waiting; with 30 seconds none. Fix task, starts when a place is free
 - 2026-12-22 02:28 T10 built (fbc373f), gates 6/6; review and screen check started. F3 claimed by phase-1/f3-rush; tests started
+- 2026-12-22 02:34 T10 reviewed at fbc373f: 1 Critical, 3 Important, 3 Suggestions, all to be fixed; the screen check runs, then the tests for the fixes
