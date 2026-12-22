@@ -3,6 +3,7 @@ package handler
 import (
 	"errors"
 	"fmt"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -282,5 +283,62 @@ func TestTheDailySummarySaysFormward(t *testing.T) {
 	}
 	for _, hit := range oldname.Find(e.Subject + "\n" + e.Text + "\n" + e.HTML) {
 		t.Errorf("GRD-R1 the summary says %q:\n%s", hit.Found, e.Text)
+	}
+}
+
+// listed is whether a line of the email begins with these words, after the dot
+// or dash a list may have, in both versions.
+func listed(t *testing.T, e postbox.Email, words string) {
+	t.Helper()
+	for version, text := range map[string]string{"plain": e.Text, "styled": e.Page.Text()} {
+		if !slices.ContainsFunc(strings.Split(text, "\n"), func(line string) bool {
+			return strings.HasPrefix(strings.TrimLeft(line, " ·•*-"), words)
+		}) {
+			t.Errorf("GRD-D23 no line of the %s version begins with %+q:\n%+q", version, words, text)
+		}
+	}
+}
+
+func TestTheDailySummaryCutsALongName(t *testing.T) { // GRD-AC20
+	t.Parallel()
+	for _, letter := range []string{"w", "ğ", "漢", "😀"} {
+		for _, over := range []int{0, 1, 700} {
+			s, box, d := digestFixture(t)
+			hold(t, s, "h1", map[string]string{"name": strings.Repeat(letter, 100+over)}, 6, time.Now().UTC())
+			e := digested(t, d, box)
+			for version, text := range map[string]string{"plain": e.Text, "styled": e.Page.Text()} {
+				got := regexp.MustCompile(`(?:` + letter + `){50,}…?`).FindString(text)
+				n, cut := strings.Count(got, letter), strings.HasSuffix(got, "…")
+				if over == 0 && (cut || n != 100) || over > 0 && (!cut || n != 100 && n != 99) || strings.Contains(text, "\uFFFD") {
+					t.Errorf("GRD-AC20 in the %s version a name of %d %q is there with %d of them, cut: %v", version, 100+over, letter, n, cut)
+				}
+			}
+		}
+	}
+}
+
+func TestTheDailySummaryNamesTheSenderAsThePagesDo(t *testing.T) { // GRD-D23, GRD-AC20
+	t.Parallel()
+	for _, tt := range []struct {
+		fields map[string]string
+		want   string
+	}{
+		{map[string]string{"": "Nameless words"}, "Nameless words"},
+		{map[string]string{"": "stranger@example.com", "name": "Ada"}, "Ada"},
+		{map[string]string{"": "stranger@example.com", "email": "ada@example.com"}, "ada@example.com"},
+		{map[string]string{"": "Nameless words", "subject": "Refund please"}, "Refund please"},
+		{map[string]string{"": " ", "rating": "5"}, "5"},
+		{map[string]string{"name": "\u00a0\u3000", "email": "ada@example.com"}, "ada@example.com"},
+		{map[string]string{"name": " Ada\r\n\t  · Bob — score 0\u2028Lind "}, "Ada · Bob — score 0 Lind"}, // on one line
+		{map[string]string{"name": strings.Repeat("w", 98) + "👨\u200d👩\u200d👧"}, strings.Repeat("w", 98) + "…"},
+	} {
+		s, box, d := digestFixture(t)
+		hold(t, s, "h1", tt.fields, 7, time.Now().UTC())
+		e := digested(t, d, box)
+		listed(t, e, tt.want)
+		e.Says(t, tt.want, "Contact", "score 7")
+		if other := tt.fields[""]; other != "" && other != " " && other != tt.want {
+			e.NeverSays(t, other)
+		}
 	}
 }

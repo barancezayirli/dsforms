@@ -247,21 +247,29 @@ func (s *Store) MarkAllRead(formID string) error {
 	return nil
 }
 
-// DeleteSubmission deletes a submission.
+// DeleteSubmission deletes a submission. ErrNotFound says there was none to
+// delete, so that nothing is reported as deleted that was already gone.
 func (s *Store) DeleteSubmission(id string) error {
-	_, err := s.conn().Exec("DELETE FROM submissions WHERE id = ?", id)
+	res, err := s.conn().Exec("DELETE FROM submissions WHERE id = ?", id)
 	if err != nil {
 		return fmt.Errorf("delete submission: %w", err)
+	}
+	n, err := res.RowsAffected()
+	if err != nil {
+		return fmt.Errorf("delete submission: %w", err)
+	}
+	if n == 0 {
+		return ErrNotFound
 	}
 	return nil
 }
 
 // DeleteSubmissions deletes multiple submissions belonging to formID. IDs
 // belonging to a different form are silently ignored. A nil/empty ids
-// deletes nothing.
-func (s *Store) DeleteSubmissions(formID string, ids []string) error {
+// deletes nothing. It returns how many were deleted.
+func (s *Store) DeleteSubmissions(formID string, ids []string) (int, error) {
 	if len(ids) == 0 {
-		return nil
+		return 0, nil
 	}
 	placeholders := make([]string, len(ids))
 	args := make([]interface{}, 0, len(ids)+1)
@@ -271,10 +279,15 @@ func (s *Store) DeleteSubmissions(formID string, ids []string) error {
 		args = append(args, id)
 	}
 	query := "DELETE FROM submissions WHERE form_id = ? AND id IN (" + strings.Join(placeholders, ",") + ")"
-	if _, err := s.conn().Exec(query, args...); err != nil {
-		return fmt.Errorf("delete submissions: %w", err)
+	res, err := s.conn().Exec(query, args...)
+	if err != nil {
+		return 0, fmt.Errorf("delete submissions: %w", err)
 	}
-	return nil
+	n, err := res.RowsAffected()
+	if err != nil {
+		return 0, fmt.Errorf("delete submissions: %w", err)
+	}
+	return int(n), nil
 }
 
 // GetSubmission returns a single submission by ID.

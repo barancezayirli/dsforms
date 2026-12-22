@@ -6,12 +6,18 @@ import (
 	"log"
 	"net/http"
 	"sort"
-	"strings"
+	"strconv"
 
-	"github.com/barancezayirli/formward/internal/redact"
+	"github.com/barancezayirli/formward/internal/flash"
 	"github.com/barancezayirli/formward/internal/store"
 	"github.com/go-chi/chi/v5"
 )
+
+// A form's inbox, what can be done there, and the export. One message is in
+// submissions_reader.go.
+
+// pageSize is how many signups a waitlist's page lists (waitlist_admin.go).
+const pageSize = 20
 
 // formDetailData holds the data passed to form_detail.html.
 type formDetailData struct {
@@ -19,6 +25,7 @@ type formDetailData struct {
 	Form          store.Form
 	Submissions   []store.Submission
 	TotalCount    int
+	TotalUnknown  bool
 	UnreadCount   int
 	UnreadUnknown bool
 	HeldCount     int
@@ -26,128 +33,152 @@ type formDetailData struct {
 	Pager         Pagination
 }
 
-// submissionDetailData holds the data passed to submission_detail.html.
-// Field is one key/value pair in the reader's field grid.
-type Field struct {
-	Key   string
-	Value string
-}
+// Total is what stands as the number of messages.
+func (d formDetailData) Total() string { return numberOr(d.TotalCount, d.TotalUnknown) }
 
-// HiddenBlock is one region of a submission that MCP clients are not shown,
-// with the original lines quoted in full.
-//
-// The admin is the audience the redaction is not protecting: an operator
-// deciding whether this was an attack, a test, or a false positive needs the
-// characters, not a summary of them. So the reader marks what was withheld and
-// then prints it.
-type HiddenBlock struct {
-	Field   string
-	InName  bool
-	Line    int
-	Through int
-	Reason  string
-	Matched string
-	Lines   []string
-}
+// Unread is what stands as the number of unread ones, and the line under it.
+func (d formDetailData) Unread() string { return numberOr(d.UnreadCount, d.UnreadUnknown) }
 
-// hiddenBlocks reports what the MCP path would remove from these fields.
-//
-// It calls the same function the MCP path calls rather than reading a stored
-// flag. Nothing is written when a submission arrives, so there is no column to
-// migrate, no backfill for the submissions already in the database, and — the
-// reason that matters — no way for the mark to drift from what clients are
-// actually served, because it is the same code answering both questions.
-func hiddenBlocks(data map[string]string) []HiddenBlock {
-	_, hits := redact.Fields(data)
-	if len(hits) == 0 {
-		return nil
+// UnreadLine says what the unread number means.
+func (d formDetailData) UnreadLine() string {
+	switch {
+	case d.UnreadUnknown:
+		return "count unavailable"
+	case d.UnreadCount > 0:
+		return "waiting for you"
+	default:
+		return "inbox zero"
 	}
-	out := make([]HiddenBlock, 0, len(hits))
-	for _, h := range hits {
-		block := HiddenBlock{
-			Field: h.Field, InName: h.InName, Line: h.Line, Through: h.Through,
-			Reason: h.Reason.Describe(), Matched: h.Matched,
-		}
+}
 
-		// A hit about a field *name* names a field that was dropped rather than
-		// cleaned, so there is no value to quote; the operator sees the name
-		// itself in the field grid above. Read from the flag, not from an empty
-		// Field — a form can legitimately post an empty key.
-		if !h.InName {
-			lines := strings.Split(data[h.Field], "\n")
-			from, to := h.Line-1, h.Through
-			if from < 0 || to > len(lines) || from >= to {
-				// A report that does not line up with the value it came from is
-				// a bug in redact, not something to render around. Skipped
-				// rather than clamped: a quietly wrong quotation is worse than
-				// none.
-				continue
-			}
-			block.Lines = lines[from:to]
-		}
-		out = append(out, block)
+// Held is what stands as the number of held messages.
+func (d formDetailData) Held() string { return numberOr(d.HeldCount, d.HeldUnknown) }
+
+// HeldLine says what the held number means.
+func (d formDetailData) HeldLine() string {
+	switch {
+	case d.HeldUnknown:
+		return "count unavailable"
+	case d.HeldCount > 0:
+		return "review them"
+	default:
+		return "nothing quarantined"
 	}
-	return out
 }
 
-type submissionDetailData struct {
-	PageData
-	Form       store.Form
-	Submission store.Submission
-
-	// Fields are the submission's data keys in sorted order, excluding the
-	// message body. Sorted because Go randomises map iteration and the old
-	// template ranged over the map directly — so the reader reshuffled its own
-	// field order on every refresh.
-	Fields  []Field
-	Message string
-
-	Signals []store.SpamSignal
-
-	// Hidden is what an MCP client would not have been shown. Empty for almost
-	// every submission, and the template renders nothing at all when it is.
-	Hidden []HiddenBlock
-
-	NewerID  string
-	OlderID  string
-	Position int
-	Total    int
-	// SignalsFailed distinguishes "nothing was recorded" from "the breakdown
-	// could not be read"; PositionKnown suppresses the "N of M" counter rather
-	// than rendering "0 of 0" from a query that failed.
-	SignalsFailed bool
-	PositionKnown bool
+// HeldLink leads to the quarantine when there is something in it.
+func (d formDetailData) HeldLink() string {
+	if d.HeldUnknown || d.HeldCount == 0 {
+		return ""
+	}
+	return "/admin/quarantine"
 }
 
-const pageSize = 20
+// Place is what the address of a delete says of the page of the list, and
+// LinkPlace what the address of a message says of it.
+func (d formDetailData) Place() string { return listPlace("page", d.Pager.Page, d.Pager.PageSize) }
 
-// FormDetail renders the paginated submissions table for a form.
+// LinkPlace is that for a link to a message.
+func (d formDetailData) LinkPlace() string {
+	return listPlace(fromPage, d.Pager.Page, d.Pager.PageSize)
+}
+
+// PagesURL is the address of a page of this list, up to the page's number.
+func (d formDetailData) PagesURL() string {
+	path := "/admin/forms/" + d.Form.ID + "?"
+	if d.Pager.PageSize != PageSizes[0] {
+		path += "size=" + strconv.Itoa(d.Pager.PageSize) + "&"
+	}
+	return path + "page="
+}
+
+func numberOr(n int, unknown bool) string {
+	if unknown {
+		return dash
+	}
+	return strconv.Itoa(n)
+}
+
+// fromPage is what the address of a message calls the page of the list it was
+// opened from. Every link that says "page" leads to a page of a list.
+const fromPage = "from"
+
+// listPlace is the query that keeps a person on the page of a list they were on,
+// with as many rows: "" for the first page at the usual size. name is what the
+// page is called there. It is made of numbers alone, whatever the request said.
+func listPlace(name string, page, size int) string {
+	size = NormalisePageSize(size)
+	q := ""
+	if page > 1 {
+		q = "?" + name + "=" + strconv.Itoa(page)
+	}
+	if size != PageSizes[0] {
+		if q == "" {
+			q = "?"
+		} else {
+			q += "&"
+		}
+		q += "size=" + strconv.Itoa(size)
+	}
+	return q
+}
+
+// placeOf is the page of the list and its rows that a request's address names,
+// the page under the name given.
+func placeOf(r *http.Request, name string) (page, size int) {
+	page, _ = strconv.Atoi(r.URL.Query().Get(name))
+	size, _ = strconv.Atoi(r.URL.Query().Get("size"))
+	return page, size
+}
+
+// pageWithoutTotal is the pager of a list whose length can't be read: the page
+// asked for, the one before, and the one after when this one is full.
+func pageWithoutTotal(r *http.Request) Pagination {
+	page, size := placeOf(r, "page")
+	// Kept small enough that the offset can't run over.
+	page = min(max(page, 1), 1<<30)
+	return Pagination{Page: page, PageSize: NormalisePageSize(size), HasPrev: page > 1, PrevPage: max(1, page-1), NextPage: page + 1}
+}
+
+// readForm reads the form of an address, and answers when there is none.
+func (h *AdminHandler) readForm(w http.ResponseWriter, r *http.Request, id string) (store.Form, bool) {
+	form, err := h.Store.GetForm(id)
+	switch {
+	case errors.Is(err, store.ErrNotFound):
+		h.NotFound(w, r)
+		return store.Form{}, false
+	case err != nil:
+		h.broke(w, fmt.Errorf("get form %s: %w", id, err))
+		return store.Form{}, false
+	}
+	return form, true
+}
+
+// FormDetail renders the paginated list of a form's messages.
 func (h *AdminHandler) FormDetail(w http.ResponseWriter, r *http.Request) {
 	formID := chi.URLParam(r, "id")
-	form, err := h.Store.GetForm(formID)
-	if err != nil {
-		if errors.Is(err, store.ErrNotFound) {
-			http.Error(w, "form not found", http.StatusNotFound)
-			return
-		}
-		log.Printf("admin: get form %s: %v", formID, err)
-		http.Error(w, "internal error", http.StatusInternalServerError)
+	form, ok := h.readForm(w, r, formID)
+	if !ok {
 		return
 	}
 
-	total, err := h.Store.CountSubmissions(formID)
-	if err != nil {
-		log.Printf("admin: count submissions for %s: %v", formID, err)
-		http.Error(w, "internal error", http.StatusInternalServerError)
-		return
+	// A total that can't be read is a dash; the messages are still listed.
+	total, totalErr := h.Store.CountSubmissions(formID)
+	var pager Pagination
+	if totalErr != nil {
+		log.Printf("admin: count submissions for %s: %v", formID, totalErr)
+		pager = pageWithoutTotal(r)
+	} else {
+		pager = PaginationFrom(r, total)
 	}
-	pager := PaginationFrom(r, total)
 
 	subs, err := h.Store.ListSubmissionsPaged(formID, pager.PageSize, pager.Offset())
 	if err != nil {
-		log.Printf("admin: list submissions for %s: %v", formID, err)
-		http.Error(w, "internal error", http.StatusInternalServerError)
+		h.broke(w, fmt.Errorf("list submissions for %s: %w", formID, err))
 		return
+	}
+	if totalErr != nil {
+		pager.HasNext = len(subs) == pager.PageSize
 	}
 	// "inbox zero" is a positive assertion, so a swallowed error here is worse
 	// than the bare 0 it renders: it tells the operator there is nothing waiting.
@@ -170,232 +201,95 @@ func (h *AdminHandler) FormDetail(w http.ResponseWriter, r *http.Request) {
 		Form:          form,
 		Submissions:   subs,
 		TotalCount:    total,
+		TotalUnknown:  totalErr != nil,
 		UnreadCount:   unread,
 		UnreadUnknown: unreadErr != nil,
 		HeldCount:     held,
 		HeldUnknown:   heldErr != nil,
 		Pager:         pager,
 	}
-	data.Degraded = data.Degraded || unreadErr != nil || heldErr != nil
+	data.Degraded = data.Degraded || totalErr != nil || unreadErr != nil || heldErr != nil
 	h.Render(w, "form_detail.html", data)
-}
-
-// SubmissionDetail renders a single submission detail page and auto-marks it read.
-func (h *AdminHandler) SubmissionDetail(w http.ResponseWriter, r *http.Request) {
-	formID := chi.URLParam(r, "formID")
-	subID := chi.URLParam(r, "subID")
-
-	form, err := h.Store.GetForm(formID)
-	if err != nil {
-		http.Error(w, "form not found", http.StatusNotFound)
-		return
-	}
-
-	sub, err := h.Store.GetSubmission(subID)
-	if err != nil {
-		http.Error(w, "submission not found", http.StatusNotFound)
-		return
-	}
-
-	// A held submission belongs to the quarantine screen, which shows the score
-	// breakdown and the restore/confirm controls this page has none of. The
-	// guard comes before the auto-mark below: without it, opening a guessable
-	// held id here would silently mark it read from a screen that cannot act on
-	// it. Sending the operator to the right screen beats a 404.
-	if sub.IsHeld {
-		http.Redirect(w, r, "/admin/quarantine?sel="+subID, http.StatusSeeOther)
-		return
-	}
-
-	// Auto-mark read. The in-memory flag follows the write, not the intent: it
-	// used to be set unconditionally, so a failed MarkRead rendered the
-	// submission as read while the database still said unread — the sidebar
-	// badge kept counting it and the inbox row kept its unread styling, and the
-	// reader disagreed with both.
-	markReadFailed := false
-	if !sub.Read {
-		if err := h.Store.MarkRead(subID); err != nil {
-			log.Printf("submission detail: mark read %s error: %v", subID, err)
-			markReadFailed = true
-		} else {
-			sub.Read = true
-		}
-	}
-
-	fields, message := splitSubmissionFields(sub.Data)
-
-	// A restored submission keeps its spam score, so an unreadable breakdown
-	// renders "score 11" with nothing beside it — the inverse of the bug the
-	// full-column read was written to fix.
-	signals, signalsErr := h.Store.SubmissionSignals(subID)
-	if signalsErr != nil {
-		log.Printf("submission detail: signals for %s: %v", subID, signalsErr)
-	}
-	// A failed Neighbours renders the drawer counter as "0 of 0" — a hard
-	// numeric claim manufactured from a query that did not run.
-	newer, older, position, total, neighboursErr := h.Store.Neighbours(formID, subID)
-	if neighboursErr != nil {
-		log.Printf("submission detail: neighbours for %s: %v", subID, neighboursErr)
-	}
-
-	data := submissionDetailData{
-		PageData:   h.Shell(w, r, form.Name, "forms"),
-		Form:       form,
-		Submission: sub,
-		Fields:     fields,
-		Message:    message,
-		Hidden:     hiddenBlocks(sub.Data),
-		Signals:    signals,
-		NewerID:    newer,
-		OlderID:    older,
-		Position:   position,
-		Total:      total,
-
-		// Distinguishes "no signals recorded" from "the breakdown could not be
-		// read", which look identical otherwise — the same distinction heldRow
-		// makes on the quarantine screen.
-		SignalsFailed: signalsErr != nil,
-		PositionKnown: neighboursErr == nil && total > 0,
-	}
-	data.Degraded = data.Degraded || signalsErr != nil || neighboursErr != nil || markReadFailed
-
-	// app.js asks for the same URL with X-Fragment when it opens the drawer over
-	// the list. Without JS — or when the link is opened directly, or shared —
-	// the identical content renders as a full page instead.
-	if r.Header.Get("X-Fragment") != "" {
-		h.send(w, "submission_detail.html", "drawer", http.StatusOK, data)
-		return
-	}
-	h.Render(w, "submission_detail.html", data)
-}
-
-// messageKeys are the field names rendered as the message body rather than as a
-// row in the field grid.
-var messageKeys = map[string]bool{"message": true, "body": true, "content": true}
-
-// splitSubmissionFields separates the message body from the rest of a
-// submission's fields and returns those fields in a stable order.
-func splitSubmissionFields(data map[string]string) ([]Field, string) {
-	keys := make([]string, 0, len(data))
-	for k := range data {
-		keys = append(keys, k)
-	}
-	sort.Strings(keys)
-
-	var (
-		fields  []Field
-		message string
-	)
-	for _, k := range keys {
-		if messageKeys[strings.ToLower(k)] && message == "" {
-			message = data[k]
-			continue
-		}
-		fields = append(fields, Field{Key: k, Value: data[k]})
-	}
-	return fields, message
 }
 
 // MarkRead handles POST to mark a single submission as read.
 func (h *AdminHandler) MarkRead(w http.ResponseWriter, r *http.Request) {
-	id := chi.URLParam(r, "id")
-
-	sub, err := h.Store.GetSubmission(id)
-	if err != nil {
-		if errors.Is(err, store.ErrNotFound) {
-			http.Error(w, "submission not found", http.StatusNotFound)
-			return
-		}
-		log.Printf("mark read: get submission %s error: %v", id, err)
-		http.Error(w, "internal error", http.StatusInternalServerError)
+	sub, ok := h.readSubmission(w, r, chi.URLParam(r, "id"))
+	if !ok {
 		return
 	}
-
-	if err := h.Store.MarkRead(id); err != nil {
-		log.Printf("mark read: %s error: %v", id, err)
-		http.Error(w, "internal error", http.StatusInternalServerError)
+	if err := h.Store.MarkRead(sub.ID); err != nil {
+		h.broke(w, fmt.Errorf("mark read %s: %w", sub.ID, err))
 		return
 	}
-
 	http.Redirect(w, r, "/admin/forms/"+sub.FormID, http.StatusFound)
 }
 
 // MarkAllRead handles POST to mark all submissions for a form as read.
 func (h *AdminHandler) MarkAllRead(w http.ResponseWriter, r *http.Request) {
 	id := chi.URLParam(r, "id")
-
 	if err := h.Store.MarkAllRead(id); err != nil {
-		log.Printf("mark all read: form %s error: %v", id, err)
-		http.Error(w, "internal error", http.StatusInternalServerError)
+		h.broke(w, fmt.Errorf("mark all read, form %s: %w", id, err))
 		return
 	}
-
 	http.Redirect(w, r, "/admin/forms/"+id, http.StatusFound)
 }
 
-// DeleteSubmission handles POST to delete a single submission.
+// DeleteSubmission handles POST to delete a single submission, and leads back
+// to the page of the list it was on.
 func (h *AdminHandler) DeleteSubmission(w http.ResponseWriter, r *http.Request) {
-	id := chi.URLParam(r, "id")
-
-	sub, err := h.Store.GetSubmission(id)
-	if err != nil {
-		if errors.Is(err, store.ErrNotFound) {
-			http.Error(w, "submission not found", http.StatusNotFound)
-			return
-		}
-		log.Printf("delete submission: get %s error: %v", id, err)
-		http.Error(w, "internal error", http.StatusInternalServerError)
+	sub, ok := h.readSubmission(w, r, chi.URLParam(r, "id"))
+	if !ok {
 		return
 	}
-
-	if err := h.Store.DeleteSubmission(id); err != nil {
-		log.Printf("delete submission: %s error: %v", id, err)
-		http.Error(w, "internal error", http.StatusInternalServerError)
+	switch err := h.Store.DeleteSubmission(sub.ID); {
+	case errors.Is(err, store.ErrNotFound): // deleted in another window meanwhile
+		h.NotFound(w, r)
+		return
+	case err != nil:
+		h.broke(w, fmt.Errorf("delete submission %s: %w", sub.ID, err))
 		return
 	}
-
-	http.Redirect(w, r, "/admin/forms/"+sub.FormID, http.StatusFound)
+	h.deleted(w, r, sub.FormID, 1)
 }
 
 // BulkDeleteSubmissions handles POST to delete multiple submissions for a
 // form at once. Missing/empty "ids" deletes nothing.
 func (h *AdminHandler) BulkDeleteSubmissions(w http.ResponseWriter, r *http.Request) {
 	formID := chi.URLParam(r, "id")
-
 	if err := r.ParseForm(); err != nil {
 		http.Error(w, "bad request", http.StatusBadRequest)
 		return
 	}
-	ids := r.PostForm["ids"]
-
-	if err := h.Store.DeleteSubmissions(formID, ids); err != nil {
-		log.Printf("bulk delete submissions: form %s error: %v", formID, err)
-		http.Error(w, "internal error", http.StatusInternalServerError)
+	n, err := h.Store.DeleteSubmissions(formID, r.PostForm["ids"])
+	if err != nil {
+		h.broke(w, fmt.Errorf("bulk delete, form %s: %w", formID, err))
 		return
 	}
+	h.deleted(w, r, formID, n)
+}
 
-	http.Redirect(w, r, "/admin/forms/"+formID, http.StatusFound)
+// deleted says how many were deleted, on the page of the list it leads back to.
+func (h *AdminHandler) deleted(w http.ResponseWriter, r *http.Request, formID string, n int) {
+	if n > 0 {
+		flash.Set(w, h.SecretKey, "success", plural(n, "submission")+" deleted.")
+	}
+	page, size := placeOf(r, "page")
+	http.Redirect(w, r, "/admin/forms/"+formID+listPlace("page", page, size), http.StatusFound)
 }
 
 // ExportCSV handles GET to export submissions as CSV.
 func (h *AdminHandler) ExportCSV(w http.ResponseWriter, r *http.Request) {
 	id := chi.URLParam(r, "id")
 
-	f, err := h.Store.GetForm(id)
-	if err != nil {
-		if errors.Is(err, store.ErrNotFound) {
-			http.Error(w, "form not found", http.StatusNotFound)
-			return
-		}
-		log.Printf("export csv: get form %s error: %v", id, err)
-		http.Error(w, "internal error", http.StatusInternalServerError)
+	f, ok := h.readForm(w, r, id)
+	if !ok {
 		return
 	}
 
 	subs, err := h.Store.ListSubmissions(id)
 	if err != nil {
-		log.Printf("export csv: list submissions for %s error: %v", id, err)
-		http.Error(w, "internal error", http.StatusInternalServerError)
+		h.broke(w, fmt.Errorf("export csv: list submissions for %s: %w", id, err))
 		return
 	}
 

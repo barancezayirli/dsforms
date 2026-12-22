@@ -146,7 +146,7 @@
           </thead>
           <tbody>
             {{range .Forms}}
-            <tr>
+            <tr data-live="form-{{.FormID}}">
               <td><a href="/admin/forms/{{.FormID}}">{{.Name}}</a></td>
               <td class="muted" data-label="Received">{{.Received}}</td>
               <td data-label="Held">{{if .Held}}<span class="tag">{{.Held}}</span>{{else}}<span class="dim">{{.Held}}</span>{{end}}</td>
@@ -176,7 +176,7 @@
       {{if .Recent}}
       <div>
         {{range .Recent}}
-        <a class="recent-row rule-b" href="/admin/forms/{{.FormID}}/submissions/{{.ID}}" data-drawer>
+        <a class="recent-row rule-b" data-live="row-{{.ID}}" href="/admin/forms/{{.FormID}}/submissions/{{.ID}}" data-drawer>
           <span class="recent-top">
             <span class="person-face {{if not .Read}}person-unread{{end}}" aria-hidden="true">{{.Initial}}</span>
             <span class="person-name truncate {{if not .Read}}recent-unread{{end}}">{{.Name}}</span>

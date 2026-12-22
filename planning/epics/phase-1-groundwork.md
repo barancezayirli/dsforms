@@ -332,7 +332,7 @@ Produces: nothing
 - [x] GRD-AC40: overview_test.go, chart_width_test.go
 
 ### T8 · Upgrade: a real 1.3.0 install keeps everything
-Status: in progress
+Status: done
 Covers: GRD-R3, GRD-R4, GRD-R8, GRD-AC3, GRD-AC4, GRD-AC5, GRD-AC6, GRD-AC14, GRD-D3
 Depends on: T6
 Touches: testdata/upgrade (new), .gitignore, a new test file at the root, internal/backup
@@ -375,14 +375,14 @@ Produces: `testdata/upgrade/v1.3.0.db` and `v1.1.0.db`, and the script that made
 - GRD-D3: one run on the 1.3.0 data: start, sign in, post, read with the token, renew the app → all work with no step in between (owner, 2026-12-21)
 
 #### Criteria
-- [ ] GRD-AC3
-- [ ] GRD-AC4
-- [ ] GRD-AC5
-- [ ] GRD-AC6
-- [ ] GRD-AC14
+- [x] GRD-AC3: upgrade_test.go, upgrade_data_test.go, on data made by 1.3.0 and 1.1.0
+- [x] GRD-AC4: upgrade_use_test.go, on data made by 1.3.0 and 1.1.0
+- [x] GRD-AC5: upgrade_use_test.go, on data made by 1.3.0 and 1.1.0
+- [x] GRD-AC6: upgrade_use_test.go, on data made by 1.3.0 and 1.1.0
+- [x] GRD-AC14: upgrade_restore_test.go, on data made by 1.3.0 and 1.1.0
 
 ### T9 · Look: a form's inbox, a message, and search
-Status: in progress
+Status: done
 Covers: GRD-R12, GRD-AC20, GRD-AC21, GRD-AC22, GRD-AC34, GRD-AC49, GRD-D23, GRD-D24
 Depends on: T5
 Touches: templates (form_detail, submission_detail, search, parts), internal/handler/submissions.go and search.go, static/app.css, static/app.js
@@ -435,14 +435,14 @@ Produces: the part `message-fields` in `templates/parts.html`, given a list of `
 - GRD-AC22: search is opened without words on a phone → the hint is a whole sentence, without a missing key (T5's screen check)
 
 #### Criteria
-- [ ] GRD-AC20
-- [ ] GRD-AC21
-- [ ] GRD-AC22
-- [ ] GRD-AC34
-- [ ] GRD-AC49
+- [x] GRD-AC20: inbox_test.go, listed_test.go, inbox_size_test.go, e2e/messages.spec.ts; pictures forms.inbox.*
+- [x] GRD-AC21: message_test.go, e2e/messages.spec.ts; pictures forms.message.*
+- [x] GRD-AC22: search_page_test.go, internal/store, internal/mcpserver/searchwords_test.go; pictures search.results.*
+- [x] GRD-AC34: e2e/messages.spec.ts, e2e/order.spec.ts
+- [x] GRD-AC49: inbox_test.go, internal/store/deleted_test.go
 
 ### T10 · Look: the emails
-Status: todo
+Status: in progress
 Covers: GRD-R14, GRD-AC36, GRD-AC37, GRD-AC38, GRD-D9, GRD-D10, GRD-D14, GRD-D15, GRD-D16, GRD-D17, GRD-R21, GRD-AC47, T10-AC1
 Depends on: T3
 Touches: internal/letter (new), internal/mail, internal/handler/digest.go, internal/handler/waitlist_submit.go, internal/broadcaster, internal/store (one query for the broadcast), main.go (interface checks), AGENTS.md, .claude/workflow.conf (`letter` in `sensitive=`: it puts what visitors typed into emails)
@@ -502,7 +502,7 @@ Produces: `letter.Render(l letter.Letter) (text, html string, err error)`; `(*ma
 - [ ] T10-AC1 Nothing a person typed can add or change a header of an email, in any of the emails, and names with accents read right.
 
 ### T11 · Quarantine: read what a held message says
-Status: todo
+Status: in progress
 Covers: GRD-R18, GRD-R19, GRD-AC23, GRD-AC24, GRD-AC43, GRD-AC44, GRD-AC45, GRD-D2, GRD-D8, GRD-R20, GRD-AC46, GRD-AC48, GRD-D18, GRD-D19
 Depends on: T9
 Touches: templates (quarantine, rules), internal/handler/quarantine.go, static/app.css, static/app.js
@@ -562,7 +562,7 @@ Produces: nothing
 - [ ] GRD-AC48
 
 ### T12 · Upgrade: both image names, and the guide
-Status: todo
+Status: in progress
 Covers: GRD-R7, GRD-R9, GRD-AC13, GRD-AC15, GRD-D11
 Depends on: T6
 Touches: .github/workflows/docker-publish.yml, docs, README.md, .claude/skills/release

@@ -165,7 +165,8 @@ test.describe('T2-AC1: the short run', () => {
     };
     await git('init', '-q');
     await git('add', '-A');
-    await git('-c', 'user.name=t', '-c', 'user.email=t@example.invalid', 'commit', '-qm', 'before', '--no-verify');
+    // Without its upkeep, which git leaves running behind the commit: it would write in a folder that is being removed.
+    await git('-c', 'maintenance.auto=false', '-c', 'user.name=t', '-c', 'user.email=t@example.invalid', 'commit', '-qm', 'before', '--no-verify');
     for (const f of change) writeFileSync(join(dir, f), `${readFileSync(join(dir, f), 'utf8')}\n`);
     const { code, output } = await run('make', ['e2e-changed', `BASE=${base}`, 'E2E_ARGS=--list'], { cwd: dir }).ended;
     return { code, output, specs: [...new Set(output.match(/\b[a-z]+\.spec\.ts\b/g) ?? [])].sort() };

@@ -264,7 +264,7 @@ var pageMarkers = map[string][]string{
 	"search.html":            {"/admin/forms/f1/submissions/s1", "jane"},
 	"quarantine.html":        {"/admin/quarantine/s1/restore", "Link markup"},
 	"dashboard.html":         {"/admin/forms/f1"},
-	"form_detail.html":       {"/admin/forms/f1/submissions/s1", "hidden text"},
+	"form_detail.html":       {"/admin/forms/f1/submissions/s1", "Contains hidden instructions"},
 	"home.html":              {"203.0.113.5", "Contact", "Jane"},
 	"rules.html":             {"spam.example", "can never match"},
 	"waitlists.html":         {"/admin/waitlists/w1"},

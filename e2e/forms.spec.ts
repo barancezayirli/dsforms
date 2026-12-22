@@ -2,41 +2,17 @@ import { randomBytes } from 'node:crypto';
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import type { Locator, Page } from '@playwright/test';
-import { expectAccessible, expectNoSidewaysScroll } from './support/expect.ts';
+import { expectFitForAFinger, expectNoSidewaysScroll, fitsAndCanBeRead, phone, tablet, wide } from './support/expect.ts';
+import { newForm } from './support/made.ts';
 import { open } from './support/open.ts';
 import { pages } from './support/pages.ts';
-import { readPage, themeOf } from './support/read.ts';
+import { readPage } from './support/read.ts';
 import { signIn } from './support/signin.ts';
 import { expect, inOwnApp, test } from './support/test.ts';
 
 // Overview, the forms and a form's settings (T7): what only a browser shows. What they say is in overview_test.go and
 // forms_test.go, that nothing of a page is gone in look.spec.ts, and the question before a form is deleted in
 // question.spec.ts.
-
-const phone = { width: 390, height: 844 };
-const tablet = { width: 768, height: 1024 };
-const wide = { width: 1280, height: 800 };
-
-/** A form made through its page, signed in: its id. */
-async function newForm(page: Page, fields: Record<string, string>): Promise<string> {
-  const made = await page.request.post('/admin/forms/new', { form: fields, maxRedirects: 0 });
-  const id = /^\/admin\/forms\/([^/]+)\/edit$/.exec(made.headers()['location'] ?? '')?.[1];
-  if (!id) throw new Error(`the form was not made: ${made.status()} ${await made.text()}`);
-  return id;
-}
-
-/** The page fits at every width, and can be read in both themes. */
-async function fitsAndCanBeRead(page: Page): Promise<void> {
-  for (const size of [wide, tablet, phone]) {
-    await page.setViewportSize(size);
-    await expectNoSidewaysScroll(page);
-    for (const colorScheme of ['dark', 'light'] as const) {
-      await page.emulateMedia({ colorScheme });
-      expect(await themeOf(page)).toBe(colorScheme);
-      if (size !== tablet) await expectAccessible(page);
-    }
-  }
-}
 
 test.describe('it fits, and can be read in both themes', () => {
   const items: Record<string, string> = {
@@ -84,16 +60,7 @@ test.describe('on a phone', () => {
   for (const [name, item] of [['home', 'GRD-AC18'], ['forms', 'GRD-AC19'], ['form settings', 'GRD-AC26']] as const) {
     test(`${item}: ${name}: every link and button is 44 px high and wide`, async ({ page, allowStatus, seeded }) => {
       await open(page, allowStatus, pages.find((p) => p.name === name)!, seeded);
-      const { small, looked } = await page.getByRole('main').evaluate((main) => {
-        // A choice is pressed on its label, which is drawn in its place. A link within a sentence is as high as its line.
-        const inSentence = (el: HTMLElement) => el.tagName === 'A' && getComputedStyle(el).display === 'inline' && el.parentElement!.textContent!.trim() !== el.textContent!.trim();
-        const all = [...main.querySelectorAll<HTMLElement>('a[href], button, summary, label:has(input)')].filter((el) => el.checkVisibility() && !inSentence(el));
-        const boxes = all.map((el) => ({ name: (el.getAttribute('aria-label') || el.textContent || '').replace(/\s+/g, ' ').trim(), box: el.getBoundingClientRect() }));
-        const few = boxes.filter(({ box }) => box.width < 43.5 || box.height < 43.5);
-        return { looked: all.length, small: few.map(({ name, box }) => `"${name}": ${Math.round(box.width)} by ${Math.round(box.height)}`) };
-      });
-      expect(looked, 'links and buttons found').toBeGreaterThan(5);
-      expect(small).toEqual([]);
+      await expectFitForAFinger(page.getByRole('main'));
     });
   }
 

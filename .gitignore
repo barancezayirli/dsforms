@@ -5,6 +5,7 @@ formward
 # Data
 /data/
 *.db
+!/testdata/upgrade/*.db
 
 # Environment
 .env

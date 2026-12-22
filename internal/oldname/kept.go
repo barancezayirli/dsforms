@@ -33,6 +33,7 @@ var List = []Kept{
 	{Place: "datafile_test.go", Text: `data/dsforms.db`, Reason: "a refusal names the files it found (GRD-AC9)"},
 	{Place: "datafile_test.go", Text: `"dsforms-import-1.db`, Reason: "an upload an earlier version left behind"},
 	{Place: "datafile_test.go", Text: `"dsforms-backup-`, Reason: "a backup made by command (GRD-D13)"},
+	{Place: "testdata/upgrade/", Text: Everything, Reason: "what the versions with the old name made, and the script that ran them (GRD-R3)"},
 	{Place: "commands_test.go", Text: `exec dsforms`, Reason: "commands in a schedule name the service (GRD-D12)"},
 	{Place: "commands_test.go", Text: `./dsforms `, Reason: "the commands of the 1.3.0 guide (GRD-R6)"},
 	{Place: "commands_test.go", Text: `"dsforms"`, Reason: "the old command name, and the service (GRD-R6, GRD-D12)"},

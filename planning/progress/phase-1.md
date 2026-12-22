@@ -79,3 +79,19 @@
 - 2026-12-22 00:23 T9 test check accepted at 81804c9, gates 6/6
 - 2026-12-22 00:26 T9 screen check: 6 spacing and size differences, no failure; waiting for the code review
 - 2026-12-22 00:27 T8 data and tests at 127b38a, all green, no app code needed; gates 6/6; review and evidence check started
+- 2026-12-22 00:28 T10 claimed by phase-1/t10-emails; tests started
+- 2026-12-22 00:34 T9 review: 4 important, 4 suggestions, none critical; all decided; tests for them started. T8 evidence ok for AC3 to AC6 and AC14
+- 2026-12-22 00:42 T8 review: the 1.3.0 proof holds (about 35 breaks); 1.1.0 is only counted: to be compared like 1.3.0 (T8-add)
+- 2026-12-22 00:44 T9 failing tests at 22042cb (local); fix round started
+- 2026-12-22 00:53 T10 tests written (local, not pushed); decided; the build waits for T9. T8: 1.1.0 comparison started
+- 2026-12-22 00:56 T9 fix round at 8b250d5, gates 6/6, 327 browser tests; tried by hand 21/21; second look and evidence check started
+- 2026-12-22 01:03 T9 evidence ok; second look: three findings not closed in general, one new; tests, then escalation
+- 2026-12-22 01:06 T8 done: gates passed at d3cfb69
+- 2026-12-22 01:06 T12 claimed by phase-1/t12-guide; tests started
+- 2026-12-22 01:21 T9 tests for the second look at c236d89 (local); escalated fix started
+- 2026-12-22 01:26 T12 tests at 3a961ad; build started; merges after T11
+- 2026-12-22 01:34 T9 escalated fix at c5649ec: B1 to B7 closed, 328 browser tests, tried by hand 26/26; two tests of ours are made quicker, then the gate. T12 built at 8931d68, in review
+- 2026-12-22 01:38 T12 review: 2 critical (the guide could lose data with --rm, and on the way back), 7 important; turned round; tests started
+- 2026-12-22 01:50 T9 done: gates passed at 449a70b
+- 2026-12-22 01:51 T11 claimed by phase-1/t11-quarantine; T10's follow-up tests start
+- 2026-12-22 02:02 T12 failing tests at 27a2f84 (tried on real containers, 340 script checks on a draft); its build waits for a free place; T10's follow-up tests started

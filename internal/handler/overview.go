@@ -71,6 +71,7 @@ type kpi struct {
 	Delta  string
 	Sub    string
 	Accent bool
+	Link   string // where Sub leads; no number of Overview has one
 }
 
 // period is one choice of the range switcher.
@@ -345,14 +346,4 @@ func tickLabels(series []store.DayCounts) []string {
 		out = append(out, series[idx].Day.Format("Jan 2"))
 	}
 	return out
-}
-
-// previewOf picks the message-ish field for the activity feed.
-func previewOf(data map[string]string) string {
-	for _, key := range []string{"message", "body", "content"} {
-		if v, ok := data[key]; ok && v != "" {
-			return v
-		}
-	}
-	return ""
 }
