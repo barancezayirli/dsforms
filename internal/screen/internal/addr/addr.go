@@ -210,10 +210,10 @@ func ASCIILower(s string) string {
 
 // DropEmptySender takes away the sender's field when it was sent empty: that is
 // no address at all, so the message is as one without the field. Ask SenderValid
-// first: two such fields are refused, empty or not. posted is every value that
-// was sent under each name, of which fields holds the first. It says false, and
-// takes nothing, when the empty field was sent again under the same name: those
-// are two fields too.
+// first, which refuses fields under two names, such as "email" and "Email".
+// posted is every value that was sent under each name, of which fields holds the
+// first. Under one name the first counts: an address followed by an empty one is
+// taken, while an empty one followed by anything says false, and takes nothing.
 func DropEmptySender(fields map[string]string, posted map[string][]string) bool {
 	if value, state := SenderAddress(fields); state != SenderOne || strings.TrimSpace(value) != "" {
 		return true

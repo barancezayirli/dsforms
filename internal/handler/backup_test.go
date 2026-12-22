@@ -51,7 +51,7 @@ func setupBackup(t *testing.T) (*store.Store, *chi.Mux, string, *BackupHandler) 
 
 	r := chi.NewRouter()
 	r.Group(func(r chi.Router) {
-		r.Use(auth.RequireAuth(s))
+		r.Use(auth.RequireAuth(s, nil))
 		r.Get("/admin/backups", bh.Page)
 		r.Get("/admin/backups/export", bh.Export)
 		r.Post("/admin/backups/import", bh.Import)

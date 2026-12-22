@@ -255,26 +255,29 @@ type formLister interface {
 // and silently granting less than they ticked is how someone spends an hour
 // debugging a refusal the form could have named.
 //
-// unread is set when the forms could not be read to check the choice against.
-func (c accessChoice) validate(fl formLister) (_ mcpserver.Scopes, _ []string, wrong mistakes, unread bool) {
-	scopes, err := mcpserver.ValidateScopes(c.Scopes)
+// err is set when the forms could not be read to check the choice against.
+func (c accessChoice) validate(fl formLister) (_ mcpserver.Scopes, _ []string, wrong mistakes, err error) {
+	scopes, scopeErr := mcpserver.ValidateScopes(c.Scopes)
 	switch {
 	case len(c.Scopes) == 0:
 		wrong = append(wrong, mistake{"scopes", "Pick at least one thing it may do."})
-	case err != nil:
-		wrong = append(wrong, mistake{"scopes", capitalise(err.Error()) + "."})
+	case scopeErr != nil:
+		wrong = append(wrong, mistake{"scopes", capitalise(scopeErr.Error()) + "."})
 	}
 	var formIDs []string
 	if !c.AllForms {
-		if formIDs, err = validateForms(fl, c.Forms); err != nil {
-			wrong = append(wrong, mistake{"forms", capitalise(err.Error()) + "."})
-			unread = errors.Is(err, errFormsUnread)
+		var formsErr error
+		if formIDs, formsErr = validateForms(fl, c.Forms); formsErr != nil {
+			wrong = append(wrong, mistake{"forms", capitalise(formsErr.Error()) + "."})
+			if errors.Is(formsErr, errFormsUnread) {
+				err = formsErr
+			}
 		}
 	}
 	if len(wrong) > 0 {
-		return nil, nil, wrong, unread
+		return nil, nil, wrong, err
 	}
-	return scopes, formIDs, nil, false
+	return scopes, formIDs, nil, nil
 }
 
 // scopeOptions builds the checkbox list from the package that owns the value
@@ -321,7 +324,7 @@ const madeParam = "made"
 // the rejected-form path below re-renders their actual choice, because
 // re-ticking a box they cleared would be the handler overruling them.
 func (h *TokensHandler) NewPage(w http.ResponseWriter, r *http.Request) {
-	h.renderForm(w, r, "", nil, false, "", accessChoice{Scopes: []string{string(mcpserver.ScopeRead)}, AllForms: true})
+	h.renderForm(w, r, nil, nil, "", accessChoice{Scopes: []string{string(mcpserver.ScopeRead)}, AllForms: true})
 }
 
 // renderForm draws the create form, as a fragment when the drawer asked for it
@@ -329,11 +332,13 @@ func (h *TokensHandler) NewPage(w http.ResponseWriter, r *http.Request) {
 //
 // Both presentations are defined in one template and share one body, so they
 // cannot drift into offering different scopes.
-func (h *TokensHandler) renderForm(w http.ResponseWriter, r *http.Request, errMsg string, wrong mistakes, failed bool, name string, choice accessChoice) {
+//
+// failed is why the token could not be checked or saved, nil when it was not
+// tried or only refused. The page says it at the field, or else at the top.
+func (h *TokensHandler) renderForm(w http.ResponseWriter, r *http.Request, failed error, wrong mistakes, name string, choice accessChoice) {
 	fragment := piece(w, r)
 	data := tokenFormData{
 		PageData: h.Shell(w, r, "New token", "tokens"),
-		Error:    errMsg,
 		Enabled:  h.MCPEnabled,
 		TTLDays:  h.TTLDays,
 		Name:     name,
@@ -354,8 +359,11 @@ func (h *TokensHandler) renderForm(w http.ResponseWriter, r *http.Request, errMs
 	// A mistake at a field is no failure; a token that could not be checked or
 	// saved is.
 	status, piece := http.StatusOK, "base"
-	if failed {
+	if failed != nil {
 		status = http.StatusInternalServerError
+		if len(wrong) == 0 {
+			data.Error = "That token could not be made. Try again."
+		}
 	}
 	if fragment {
 		piece = "drawer"
@@ -483,7 +491,7 @@ func (h *TokensHandler) Create(w http.ResponseWriter, r *http.Request) {
 	// A refusal comes back on the form, carrying what was typed. Sending someone
 	// to the list on a typo drops them somewhere the form is not.
 	if wrong = append(wrong, access...); len(wrong) > 0 {
-		h.renderForm(w, r, "", wrong, unread, name, choice)
+		h.renderForm(w, r, unread, wrong, name, choice)
 		return
 	}
 
@@ -495,7 +503,7 @@ func (h *TokensHandler) Create(w http.ResponseWriter, r *http.Request) {
 	raw, tok, err := h.Store.CreateAPIToken(user.ID, name, scopes.Strings(), formIDs, expiry)
 	if err != nil {
 		log.Printf("tokens: create for %s: %v", user.ID, err)
-		h.renderForm(w, r, "That token could not be made. Try again.", nil, true, name, choice)
+		h.renderForm(w, r, err, nil, name, choice)
 		return
 	}
 	// The id and the scopes, never the value. This line is the reason the value

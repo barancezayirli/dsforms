@@ -84,7 +84,7 @@ func setupQuarantineWithMailer(t *testing.T, m Notifier) (*store.Store, *mockWeb
 
 	r := chi.NewRouter()
 	r.Group(func(r chi.Router) {
-		r.Use(auth.RequireAuth(s))
+		r.Use(auth.RequireAuth(s, nil))
 		r.Get("/admin/quarantine", h.Page)
 		r.Post("/admin/quarantine/{id}/restore", h.Restore)
 		r.Post("/admin/quarantine/{id}/report", h.Report)
@@ -252,7 +252,7 @@ func TestSubmissionReaderRejectsHeldSubmissions(t *testing.T) {
 		}}
 	r := chi.NewRouter()
 	r.Group(func(r chi.Router) {
-		r.Use(auth.RequireAuth(s))
+		r.Use(auth.RequireAuth(s, nil))
 		r.Get("/admin/forms/{formID}/submissions/{subID}", ah.SubmissionDetail)
 	})
 

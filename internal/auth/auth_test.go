@@ -114,7 +114,7 @@ func TestRequireAuthValidSession(t *testing.T) {
 	admin, _ := s.GetUserByUsername("admin")
 	token, _ := s.CreateSession(admin, 30*24*time.Hour)
 
-	handler := RequireAuth(s)(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	handler := RequireAuth(s, nil)(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		u, ok := UserFromContext(r.Context())
 		if !ok {
 			t.Fatal("no user in context")
@@ -137,7 +137,7 @@ func TestRequireAuthValidSession(t *testing.T) {
 func TestRequireAuthInvalidToken(t *testing.T) {
 	t.Parallel()
 	s, _ := store.New(":memory:")
-	handler := RequireAuth(s)(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	handler := RequireAuth(s, nil)(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusOK)
 	}))
 	req := httptest.NewRequest("GET", "/admin/forms", nil)
@@ -159,7 +159,7 @@ func TestRequireAuthInvalidToken(t *testing.T) {
 func TestRequireAuthNoCookie(t *testing.T) {
 	t.Parallel()
 	s, _ := store.New(":memory:")
-	handler := RequireAuth(s)(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	handler := RequireAuth(s, nil)(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusOK)
 	}))
 	req := httptest.NewRequest("GET", "/admin/forms", nil)
@@ -175,7 +175,7 @@ func TestRequireAuthExpiredSession(t *testing.T) {
 	s, _ := store.New(":memory:")
 	admin, _ := s.GetUserByUsername("admin")
 	token, _ := s.CreateSession(admin, -1*time.Hour) // already expired
-	handler := RequireAuth(s)(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	handler := RequireAuth(s, nil)(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusOK)
 	}))
 	req := httptest.NewRequest("GET", "/admin/forms", nil)
@@ -193,7 +193,7 @@ func TestRequireAuthDeletedSession(t *testing.T) {
 	admin, _ := s.GetUserByUsername("admin")
 	token, _ := s.CreateSession(admin, 30*24*time.Hour)
 	s.DeleteSession(token) // simulate logout
-	handler := RequireAuth(s)(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	handler := RequireAuth(s, nil)(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusOK)
 	}))
 	req := httptest.NewRequest("GET", "/admin/forms", nil)
@@ -218,7 +218,7 @@ func TestRequireAuthAnswers401ToFragmentRequests(t *testing.T) {
 		t.Fatalf("store.New: %v", err)
 	}
 
-	handler := RequireAuth(s)(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	handler := RequireAuth(s, nil)(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusOK)
 	}))
 
@@ -280,7 +280,7 @@ func TestRequireAuthRemembersWhereAGetWasGoing(t *testing.T) {
 	if err != nil {
 		t.Fatalf("store.New: %v", err)
 	}
-	handler := RequireAuth(s)(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	handler := RequireAuth(s, nil)(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusOK)
 	}))
 
@@ -333,7 +333,7 @@ func TestASessionWhoseUserCantBeReadLetsNobodyIn(t *testing.T) { // T15-AC2
 		{"a part of a page, and the user can't be read", "1", nil, down, http.StatusServiceUnavailable, false, true},
 	} {
 		inside := false
-		page := RequireAuth(failingSessions{tt.session, tt.user})(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		page := RequireAuth(failingSessions{tt.session, tt.user}, nil)(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			inside = true
 		}))
 		r := httptest.NewRequest("GET", "/admin/forms", nil)

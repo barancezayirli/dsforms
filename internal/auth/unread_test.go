@@ -17,7 +17,7 @@ func TestASignInThatCantBeCheckedIsAnsweredAsAsked(t *testing.T) { // T15-AC2
 			t.Error(err)
 		}
 	}
-	guarded := RequireAuth(failingSessions{session: errors.New("down")}, page)(http.NotFoundHandler())
+	guarded := RequireAuth(failingSessions{session: errors.New("down")}, TryLater(page))(http.NotFoundHandler())
 	for _, tt := range []struct{ name, accept, fragment, want string }{
 		{"a browser", "text/html,*/*", "", "the page"},
 		{"a part of a page", "*/*", "1", triedLater + "\n"},

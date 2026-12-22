@@ -59,7 +59,7 @@ func setupAuthWith(t *testing.T, now *time.Time, seen func(*store.Store) AuthSto
 	r.Post("/admin/logout", ah.Logout)
 
 	r.Group(func(r chi.Router) {
-		r.Use(auth.RequireAuth(s))
+		r.Use(auth.RequireAuth(s, nil))
 		r.Get("/admin/forms", func(w http.ResponseWriter, r *http.Request) {
 			w.WriteHeader(http.StatusOK)
 			w.Write([]byte("dashboard"))

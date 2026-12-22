@@ -80,7 +80,7 @@ func setupOAuthWith(t *testing.T, wrap func(*store.Store) OAuthStore) oauthEnv {
 		Consent: oauth.NewConsentSigner(testSecretKey, func() time.Time { return now }),
 	}
 	r := chi.NewRouter()
-	h.Mount(r, auth.RequireAuth(s), func(next http.Handler) http.Handler { return next })
+	h.Mount(r, auth.RequireAuth(s, nil), func(next http.Handler) http.Handler { return next })
 	return oauthEnv{s: s, r: r, now: &now}
 }
 

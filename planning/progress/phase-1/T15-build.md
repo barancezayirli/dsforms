@@ -22,3 +22,10 @@ Done: the check of the minimums (scripts/cover.sh), the faults the tests found, 
 `go test ./...` and `make e2e` (505) pass. run-gates.sh stopped twice at 5/6, on slow_limit alone:
 `TestAPageIsWholeOrSaysThatItIsNot` (internal/handler/refused_test.go:19) took 11.85s and 11.12s alone, load 66 to 92.
 It is a test of the tests stage, so the build did not mark it slow. e2e-changed (6/6) was not reached. Not pushed.
+
+## The review's C1 to C5
+- C1: `RequireAuth(store, unchecked http.Handler)`; signing out hands a sign-in that can't be checked to `Logout` itself.
+  Every other address has `auth.TryLater(page)` (nil: without a page). This replaces `page...` above.
+- C2: every package of `go list ./...` needs a figure or "[no statements]"; tooling is not asked for.
+- C3: the comment of `addr.DropEmptySender`. C4: `errTokensUnread`, 500 "internal error"; locked out hears what the others do.
+- C5: `validate` gives the failure to read as an error, and `renderForm` takes it and no banner text.

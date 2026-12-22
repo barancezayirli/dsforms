@@ -41,7 +41,7 @@ func setupUsersWith(t *testing.T, seen func(*store.Store) UsersStore) (*store.St
 
 	r := chi.NewRouter()
 	r.Group(func(r chi.Router) {
-		r.Use(auth.RequireAuth(s))
+		r.Use(auth.RequireAuth(s, nil))
 		r.Get("/admin/users", uh.ListUsers)
 		r.Get("/admin/users/new", uh.NewUserPage)
 		r.Post("/admin/users/new", uh.CreateUser)
