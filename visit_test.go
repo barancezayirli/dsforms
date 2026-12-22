@@ -723,6 +723,7 @@ func TestEveryPageThatBreaksSaysSomethingWentWrong(t *testing.T) {
 		"login.html":             {page("/admin/login")},
 		"oauth_consent.html":     {page(askForAccess(t, v)), page("/oauth/authorize?client_id=unknown")},
 		"success.html":           {page("/success")},
+		"form_gone.html":         {sent("/f/gone", url.Values{"message": {"hello"}}), sent("/w/gone", url.Values{"email": {"ada@example.com"}})},
 		"404.html":               {page("/no-such-page")},
 		"500.html":               {page("/admin")}, // with home.html broken too
 	}
@@ -748,6 +749,8 @@ func TestEveryPageThatBreaksSaysSomethingWentWrong(t *testing.T) {
 			switch p.File {
 			case "404.html":
 				status, words = http.StatusNotFound, "Page not found"
+			case "form_gone.html": // the page for it names the product
+				status, words = http.StatusNotFound, "not sent"
 			case "500.html":
 				templates["home.html"], words = broken("home.html"), "internal error"
 			}

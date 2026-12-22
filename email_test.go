@@ -195,7 +195,7 @@ func TestAnEmailGoesToTheAddressOnThePage(t *testing.T) {
 	}
 	for address, status := range typed {
 		a := newVisitor(t, r).post("/w/wl", url.Values{"email": {address}})
-		if a.status != status || status == http.StatusBadRequest && strings.TrimSpace(a.body) != "invalid email" {
+		if a.status != status || status == http.StatusBadRequest && !strings.Contains(a.words, "email address") {
 			t.Errorf("T10-N4 joining as %q answers %d %q, want %d", address, a.status, a.body, status)
 		}
 	}
