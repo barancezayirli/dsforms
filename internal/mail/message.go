@@ -7,12 +7,10 @@ package mail
 import (
 	"bytes"
 	"encoding/base64"
-	"errors"
 	"fmt"
 	"mime"
 	"mime/multipart"
 	"mime/quotedprintable"
-	netmail "net/mail"
 	"net/textproto"
 	"strings"
 	"time"
@@ -22,9 +20,9 @@ import (
 	"github.com/barancezayirli/formward/internal/letter"
 )
 
-// compose is the whole email. from and to are bare addresses, as bareAddress
-// gives them; name and subject may hold anything.
-func compose(name, from, to, subject string, l letter.Letter, date time.Time) ([]byte, error) {
+// compose is the whole email. sentBy is the "From" as senderOf wrote it and to is
+// an address as quoted gives it; subject may hold anything.
+func compose(sentBy, to, subject string, l letter.Letter, date time.Time) ([]byte, error) {
 	text, html, err := letter.Render(l)
 	if err != nil {
 		return nil, err
@@ -40,16 +38,6 @@ func compose(name, from, to, subject string, l letter.Letter, date time.Time) ([
 		return nil, fmt.Errorf("end the email: %w", err)
 	}
 
-	sentBy := from
-	if name = oneLine(name); name != "" {
-		written := words(name)
-		if written == name {
-			written = `"` + strings.NewReplacer(`\`, `\\`, `"`, `\"`).Replace(name) + `"`
-			sentBy = written + " <" + from + ">"
-		} else {
-			sentBy = written + "\r\n <" + from + ">"
-		}
-	}
 	var msg bytes.Buffer
 	for _, header := range [][2]string{
 		{"From", sentBy},
@@ -100,11 +88,16 @@ func breaks(r rune) bool { return unicode.IsControl(r) || r == '\u2028' || r == 
 const plainest, inOneWord = 60, 39
 
 // words writes a value of a head: as it is when it is short plain ASCII that
-// can't be read as an encoded word, and otherwise as encoded words, one a line.
+// can't be read as an encoded word, and otherwise as encoded words.
 func words(s string) string {
 	if len(s) <= plainest && !strings.Contains(s, "=?") && strings.IndexFunc(s, func(r rune) bool { return r < ' ' || r > '~' }) < 0 {
 		return s
 	}
+	return encoded(s)
+}
+
+// encoded is s as encoded words, one a line.
+func encoded(s string) string {
 	var out []string
 	for s != "" {
 		n := 0
@@ -119,51 +112,4 @@ func words(s string) string {
 		s = s[n:]
 	}
 	return strings.Join(out, "\r\n ")
-}
-
-// bareAddress is the address as a mail server and a head take it, quoted where it
-// must be. It is one person's: a line break inside it, or a second "@", is
-// refused rather than sent somewhere.
-func bareAddress(s string) (string, error) {
-	s = strings.TrimSpace(s)
-	if strings.HasSuffix(s, ">") {
-		if a, err := netmail.ParseAddress(s); err == nil {
-			s = a.Address
-		}
-	}
-	if s == "" {
-		return "", errors.New("there is none")
-	}
-	if strings.IndexFunc(s, breaks) >= 0 {
-		return "", errors.New("it has a line break or a control character in it")
-	}
-	at := strings.LastIndex(s, "@")
-	if at < 0 {
-		if strings.ContainsAny(s, ` ,;:<>"()[]\`) {
-			return "", errors.New("it is not an address")
-		}
-		return s, nil
-	}
-	if strings.Contains(s[:at], "@") {
-		return "", errors.New("it is more than one address")
-	}
-	quoted := (&netmail.Address{Address: s}).String()
-	return strings.TrimSuffix(strings.TrimPrefix(quoted, "<"), ">"), nil
-}
-
-// senderOf reads SMTP_FROM: a name and an address, or an address alone. A name
-// with a comma in it may stand there without quotes.
-func senderOf(from string) (name, address string, err error) {
-	from = oneLine(from)
-	address = from
-	if a, parseErr := netmail.ParseAddress(from); parseErr == nil {
-		name, address = a.Name, a.Address
-	} else if open := strings.LastIndex(from, "<"); open >= 0 && strings.HasSuffix(from, ">") {
-		name, address = strings.Trim(strings.TrimSpace(from[:open]), `"`), from[open+1:len(from)-1]
-		if decoded, decodeErr := new(mime.WordDecoder).DecodeHeader(name); decodeErr == nil {
-			name = decoded
-		}
-	}
-	address, err = bareAddress(address)
-	return name, address, err
 }

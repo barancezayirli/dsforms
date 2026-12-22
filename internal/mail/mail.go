@@ -53,15 +53,15 @@ func (m *Mailer) SendLetter(to, subject string, l letter.Letter) error {
 
 // send puts an email together and hands it to the mail server.
 func (m *Mailer) send(to, subject string, l letter.Letter, date time.Time) error {
-	to, err := bareAddress(to)
+	_, address, err := readAddress(to)
 	if err != nil {
 		return fmt.Errorf("the address it goes to: %w", err)
 	}
-	name, from, err := senderOf(m.From)
+	head, from, err := senderOf(m.From, m.User)
 	if err != nil {
-		return fmt.Errorf("the sender's address: %w", err)
+		return fmt.Errorf("the sender: %w", err)
 	}
-	msg, err := compose(name, from, to, subject, l, date)
+	msg, err := compose(head, quoted(address), subject, l, date)
 	if err != nil {
 		return err
 	}
@@ -71,11 +71,7 @@ func (m *Mailer) send(to, subject string, l letter.Letter, date time.Time) error
 	if m.User != "" && m.Pass != "" {
 		auth = smtp.PlainAuth("", m.User, m.Pass, m.Host)
 	}
-	// The server is told an address alone.
-	if m.User != "" {
-		from = m.User
-	}
-	return smtp.SendMail(net.JoinHostPort(m.Host, fmt.Sprintf("%d", m.Port)), auth, from, []string{to}, msg)
+	return smtp.SendMail(net.JoinHostPort(m.Host, fmt.Sprintf("%d", m.Port)), auth, from, []string{quoted(address)}, msg)
 }
 
 // MockCall records a single call to SendNotification.
