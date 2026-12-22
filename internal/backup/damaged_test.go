@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/barancezayirli/formward/internal/dbfail"
+	"github.com/barancezayirli/formward/internal/ownprocess"
 	"github.com/barancezayirli/formward/internal/store"
 )
 
@@ -166,7 +167,7 @@ func TestASnapshotThatCantBeRemovedIsNamed(t *testing.T) { // T15-AC2
 		t.Fatal(err)
 	}
 	defer os.Chmod(folder, 0o700)
-	said := logged(t, func() { Discard(path) })
+	said := ownprocess.Logged(func() { Discard(path) })
 	if !strings.Contains(said, path) || !strings.Contains(said, "permission denied") {
 		t.Errorf("T15-AC2 the log says %q, want %s and why", said, path)
 	}

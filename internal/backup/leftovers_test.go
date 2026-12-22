@@ -1,14 +1,14 @@
 package backup
 
 import (
-	"bytes"
-	"log"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/barancezayirli/formward/internal/ownprocess"
 )
 
 // TestOldSnapshotsAreRemoved: a backup that was killed leaves its snapshot, which
@@ -119,18 +119,15 @@ func TestAnOldSnapshotThatCannotBeRemoved(t *testing.T) {
 	if err := os.Chtimes(folder, long, long); err != nil {
 		t.Fatal(err)
 	}
-	var said bytes.Buffer
-	before := log.Writer()
-	defer log.SetOutput(before)
-	log.SetOutput(&said)
-	path, err := Export(live.DB())
-	log.SetOutput(before)
+	var path string
+	var err error
+	said := ownprocess.Logged(func() { path, err = Export(live.DB()) })
 	if err != nil {
 		t.Fatalf("the backup was not made: %v", err)
 	}
 	defer Discard(path)
-	if !strings.Contains(said.String(), folder) || !strings.Contains(said.String(), "permission denied") {
-		t.Errorf("the log says %q, want %s and why", said.String(), folder)
+	if !strings.Contains(said, folder) || !strings.Contains(said, "permission denied") {
+		t.Errorf("the log says %q, want %s and why", said, folder)
 	}
 }
 

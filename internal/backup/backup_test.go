@@ -14,8 +14,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/barancezayirli/formward/internal/store"
 	_ "modernc.org/sqlite"
+
+	"github.com/barancezayirli/formward/internal/store"
 )
 
 // TestMain gives this package a folder for temporary files that goes with it:

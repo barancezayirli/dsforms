@@ -1,7 +1,9 @@
 package ownprocess
 
 import (
+	"bytes"
 	"fmt"
+	"log"
 	"os"
 	"path/filepath"
 	"slices"
@@ -96,5 +98,26 @@ func TestWhatDoesNotPassThereFailsHere(t *testing.T) { // T15-AC2
 		if (n.said == "") != (says == "") || !strings.Contains(n.said, says) {
 			t.Errorf("%s: it says %q, want %q in it", name, n.said, says)
 		}
+	}
+}
+
+// It is given back whatever happens, and has what was said meanwhile and no more.
+func TestTheLogIsReadAndGivenBack(t *testing.T) { // T15-AC2
+	var outside bytes.Buffer
+	before := log.Writer()
+	defer log.SetOutput(before)
+	log.SetOutput(&outside)
+	said := Logged(func() { log.Print("zz-inside") })
+	log.Print("zz-after")
+	func() {
+		defer func() { _ = recover() }()
+		Logged(func() { panic("zz-broken") })
+	}()
+	log.Print("zz-last")
+	if !strings.Contains(said, "zz-inside") || strings.Contains(said, "zz-after") {
+		t.Errorf("T15-AC2 it read %q, want zz-inside alone", said)
+	}
+	if got := outside.String(); strings.Contains(got, "zz-inside") || !strings.Contains(got, "zz-after") || !strings.Contains(got, "zz-last") {
+		t.Errorf("T15-AC2 the log itself has %q, want what was said before and after", got)
 	}
 }

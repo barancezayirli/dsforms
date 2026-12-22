@@ -1,6 +1,7 @@
 package main
 
 import (
+	"errors"
 	"fmt"
 	"io"
 	"maps"
@@ -20,6 +21,7 @@ import (
 	"github.com/barancezayirli/formward/internal/broadcaster"
 	"github.com/barancezayirli/formward/internal/postbox"
 	"github.com/barancezayirli/formward/internal/store"
+	"github.com/barancezayirli/formward/testdata/upgrade/support"
 )
 
 // F7, S1: an email to a waitlist that is under way when the program ends, however it
@@ -494,5 +496,40 @@ func TestWhatWasWrittenOutlastsAPowerCut(t *testing.T) { // F7, S1
 	defer s.Close()
 	if got := value(t, s.DB(), "PRAGMA synchronous"); got != "2" && got != "3" {
 		t.Errorf("F7 PRAGMA synchronous is %s, want 2 or 3", got)
+	}
+}
+
+// TestAnEmailWhoseAnswerCanNotBeWrittenIsCountedAtAStop: the mail server has the email,
+// and the data takes nothing more until the program has ended. The program does not go
+// silently: the log counts it, and the page says that it may have arrived.
+func TestAnEmailWhoseAnswerCanNotBeWrittenIsCountedAtAStop(t *testing.T) { // F7, last look
+	t.Parallel()
+	p := installed(t, hasty)
+	p.anEmailToAll(t, 2)
+	box := postbox.Start(t, &postbox.Box{Answer: func(postbox.Mail) string {
+		db, err := support.Open(p.data(newData))
+		if err == nil {
+			_, err = db.Exec(nothingIsWritten)
+			err = errors.Join(err, db.Close())
+		}
+		if err != nil {
+			t.Error(err)
+		}
+		return ""
+	}})
+	p.last = append(mailingBy(box), "BROADCAST_THROTTLE_MS=1")
+	site := p.start(t)
+	p.until(t, "the first email to be taken", func() (bool, string) { return len(box.Got()) == 1, "not yet" })
+	p.stops(t, site, syscall.SIGTERM)
+	said := p.ends(t)
+	if lines, n := unfinished(said); len(lines) != 1 || !maps.Equal(n, map[string]int{"email": 1}) || strings.Contains(strings.Join(lines, ""), "@") {
+		t.Errorf("F7 of what was not finished it says %q, want one line with 1 email and no address. All of it:\n%s", lines, said)
+	}
+	p.sql(t, allIsWritten)
+	if got, want := p.goesOn(t), []string{"p1@example.com"}; !slices.Equal(got, want) {
+		t.Errorf("F7 after the start the email went to %q, want the other, %q", got, want)
+	}
+	if got, want := whysOf(p.aboutTheEmail(t)), map[string]string{"p2@example.com": mayHaveArrived}; !maps.Equal(got, want) {
+		t.Errorf("F7 the page says %q, want %q", got, want)
 	}
 }

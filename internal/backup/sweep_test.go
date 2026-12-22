@@ -1,27 +1,15 @@
 package backup
 
 import (
-	"bytes"
 	"errors"
-	"log"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
-)
 
-// logged is what the log says while do runs. The log is the whole program's: a test
-// that asks for it does not run beside others.
-func logged(t *testing.T, do func()) string {
-	t.Helper()
-	var said bytes.Buffer
-	before := log.Writer()
-	defer log.SetOutput(before)
-	log.SetOutput(&said)
-	do()
-	return said.String()
-}
+	"github.com/barancezayirli/formward/internal/ownprocess"
+)
 
 // The folder of the data file can have any name. What stopped restores left in it goes,
 // and nothing in a folder beside it does, whatever its name looks like.
@@ -65,7 +53,7 @@ func TestTheSweepGoesOnPastWhatItCantRemove(t *testing.T) { // T15-AC2
 	}
 	var removed int
 	var err error
-	said := logged(t, func() { removed, err = SweepStagedUploads(dir) })
+	said := ownprocess.Logged(func() { removed, err = SweepStagedUploads(dir) })
 	if err != nil || removed != 4 {
 		t.Errorf("T15-AC2 it says %d removed, %v; want 4", removed, err)
 	}

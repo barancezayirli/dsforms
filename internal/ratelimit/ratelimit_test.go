@@ -2,8 +2,13 @@ package ratelimit
 
 import (
 	"fmt"
+	"maps"
+	"slices"
 	"testing"
+	"testing/synctest"
 	"time"
+
+	"github.com/barancezayirli/formward/internal/underway"
 )
 
 func TestLimiterFirstBurstSucceeds(t *testing.T) {
@@ -347,4 +352,47 @@ func TestTheSweepFreesNobody(t *testing.T) { // T15-AC1
 	if g.RecordFailure("5.6.7.8"); g.IsLocked("5.6.7.8") {
 		t.Error("T15-AC1 two wrong tries from before the sweep still count")
 	}
+}
+
+// The two lists of addresses would grow for ever. Each is swept every interval, as long as
+// no stop has begun, and only of who has been silent for long. The clock is synctest's.
+func TestTheListsOfAddressesAreSweptUntilAStop(t *testing.T) { // T15-AC2
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		const interval, silent = 10 * time.Minute, time.Hour
+		work := new(underway.Work)
+		l, g := NewLimiter(5, 1, time.Now), NewLoginGuard(2, 3*time.Hour, time.Now)
+		l.StartCleanup(work, interval, silent)
+		g.StartCleanup(work, interval, silent)
+		known := func() string { // the addresses of each
+			synctest.Wait()
+			l.mu.Lock()
+			defer l.mu.Unlock()
+			g.mu.Lock()
+			defer g.mu.Unlock()
+			return fmt.Sprint(slices.Sorted(maps.Keys(l.buckets)), slices.Sorted(maps.Keys(g.attempts)))
+		}
+		is := func(when, want string) {
+			t.Helper()
+			if got := known(); got != want {
+				t.Errorf("T15-AC2 %s it knows %s, want %s", when, got, want)
+			}
+		}
+		l.Allow("early")
+		g.RecordFailure("early")
+		g.RecordFailure("locked") // twice, so it is locked for three hours
+		g.RecordFailure("locked")
+		time.Sleep(30*time.Minute + time.Second)
+		l.Allow("late")
+		g.RecordFailure("late")
+		is("after half an hour", "[early late] [early late locked]")
+		time.Sleep(40 * time.Minute)
+		is("after 70 minutes", "[late] [late locked]")
+		if !g.IsLocked("locked") {
+			t.Error("T15-AC2 a sweep let somebody in who is locked out")
+		}
+		work.Stop()
+		time.Sleep(24 * time.Hour)
+		is("a day after the stop", "[late] [late locked]")
+	})
 }

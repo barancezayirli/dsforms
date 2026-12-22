@@ -1,20 +1,24 @@
 package handler
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"regexp"
 	"slices"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/barancezayirli/formward/internal/dbfail"
+	"github.com/barancezayirli/formward/internal/letter"
 	"github.com/barancezayirli/formward/internal/mail"
 	"github.com/barancezayirli/formward/internal/oldname"
 	"github.com/barancezayirli/formward/internal/postbox"
 	"github.com/barancezayirli/formward/internal/screen"
 	"github.com/barancezayirli/formward/internal/store"
+	"github.com/barancezayirli/formward/internal/underway"
 )
 
 const quarantinePage = "https://forms.example.com/admin/quarantine"
@@ -497,5 +501,64 @@ func TestADigestIsWholeOrSaysThatItIsNot(t *testing.T) { // T15-AC2, GRD-D22
 	}
 	if !sent || err != nil {
 		t.Errorf("T15-AC2 when all is well again: sent %v, %v", sent, err)
+	}
+}
+
+// mailedAt is a mailer that notes when it was asked, and answers with says.
+type mailedAt struct {
+	at   []time.Time
+	says func(n int) error
+}
+
+func (m *mailedAt) SendLetter(string, string, letter.Letter) error {
+	m.at = append(m.at, time.Now())
+	return m.says(len(m.at))
+}
+
+// The digest goes once a day until a stop. One that fails or breaks costs that day alone,
+// and the log says why. What the stop itself cut off is counted there and not explained:
+// the reason would name the address.
+func TestTheDigestGoesEveryDayUntilAStop(t *testing.T) { // T15-AC2, GRD-R20
+	s, _, d := digestFixture(t)
+	hold(t, s, "m1", map[string]string{"message": "buy"}, 9, time.Now())
+	logged := logOf(t)
+	synctest.Test(t, func(t *testing.T) {
+		d.Work = new(underway.Work)
+		box := &mailedAt{says: func(n int) error {
+			switch n {
+			case 1:
+				return errors.New("zz-refused")
+			case 2:
+				panic("zz-broken")
+			case 4:
+				d.Work.Stop()
+				return fmt.Errorf("to ops@example.com: %w", context.Canceled)
+			}
+			return nil
+		}}
+		d.Mailer = box
+		start := time.Now()
+		d.Start(24 * time.Hour)
+		time.Sleep(10 * 24 * time.Hour)
+		synctest.Wait()
+		var days []float64
+		for _, at := range box.at {
+			days = append(days, at.Sub(start).Hours()/24)
+		}
+		if want := []float64{1, 2, 3, 4}; !slices.Equal(days, want) {
+			t.Errorf("T15-AC2 the digest was sent after %v days, want %v, and none after the stop", days, want)
+		}
+		if got := d.Work.GivenUp(); len(got) != 1 || got["email"] != 1 {
+			t.Errorf("F7 the stop cut the last one off, and it says %v, want 1 email", got)
+		}
+	})
+	said := logged.String()
+	for _, want := range []string{"zz-refused", "zz-broken", "quarantine digest sent to ops@example.com"} {
+		if strings.Count(said, want) != 1 {
+			t.Errorf("T15-AC2 the log says %q %d times, want once:\n%s", want, strings.Count(said, want), said)
+		}
+	}
+	if strings.Contains(said, "canceled") {
+		t.Errorf("F7 the log explains what the stop cut off:\n%s", said)
 	}
 }

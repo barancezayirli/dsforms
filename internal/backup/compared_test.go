@@ -7,8 +7,9 @@ import (
 	"sync/atomic"
 	"testing"
 
-	"github.com/barancezayirli/formward/internal/ownprocess"
 	"modernc.org/sqlite"
+
+	"github.com/barancezayirli/formward/internal/ownprocess"
 )
 
 // TestAnEmptyDatabaseThatCantBeMadeDoesNotBlameTheUpload: what an upload lacks is told

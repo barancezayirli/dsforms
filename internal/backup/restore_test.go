@@ -17,10 +17,11 @@ import (
 	"testing"
 	"time"
 
+	_ "modernc.org/sqlite"
+
 	"github.com/barancezayirli/formward/internal/dirstate"
 	"github.com/barancezayirli/formward/internal/sqlfile"
 	"github.com/barancezayirli/formward/internal/store"
-	_ "modernc.org/sqlite"
 )
 
 // F6: what a restore promises, seen from outside: a store, its file, and other
