@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log"
 	"net/netip"
 	"strings"
 
@@ -995,9 +996,11 @@ func (s *Server) registerWriteTools(srv *mcp.Server) {
 			return nil, markSpamOut{}, fmt.Errorf("marking as spam: %w", err)
 		}
 
+		// The message has moved: from here on nothing may say that it failed.
+		// Without the names the answer goes without one.
 		names, err := s.formNames(tokenForms(req))
 		if err != nil {
-			return nil, markSpamOut{}, err
+			log.Printf("mcp: mark_spam: %v", err)
 		}
 		return guarded(markSpamOut{
 			OK:         true,

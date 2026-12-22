@@ -19,8 +19,8 @@ import (
 func CanMatch(r Rule) bool {
 	switch r.Type {
 	case TypeEmail:
-		normal, ok := addr.Canonical(r.Value)
-		return ok && normal == addr.Dotless(r.Value) && strings.Index(normal, "@") > 0 && real(normal)
+		normal, _ := addr.Canonical(r.Value)
+		return normal == addr.Dotless(r.Value) && strings.Index(normal, "@") > 0 && real(normal)
 	case TypeDomain:
 		// The domain itself, or one below it.
 		for _, probe := range []string{"ada@" + r.Value, "ada@mail." + r.Value} {

@@ -128,8 +128,6 @@ func (h *QuarantineHandler) renderRules(w http.ResponseWriter, r *http.Request, 
 			data.Allow = append(data.Allow, rule)
 		case rule.Kind == screen.KindBlock:
 			data.Block = append(data.Block, rule)
-		default:
-			log.Printf("rules: rule %s has unknown kind %q; not displayed", rule.ID, rule.Kind)
 		}
 	}
 	h.Render(w, "rules.html", data)

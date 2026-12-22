@@ -237,6 +237,14 @@ func emptiesBrowserCache(next http.Handler) http.Handler {
 	})
 }
 
+// requireSignIn lets in who is signed in. When that can't be checked, a browser
+// gets the page for a failure.
+func requireSignIn(s auth.SessionStore, base handler.Base) func(http.Handler) http.Handler {
+	return auth.RequireAuth(s, func(w http.ResponseWriter) {
+		handler.ErrorPage(w, base.Templates, "500.html", http.StatusServiceUnavailable, "database unavailable", base.AssetVer)
+	})
+}
+
 // newRouter builds the middleware stack, /healthz and the error pages.
 //
 // The error pages render from templates and fall back to plain text for any
@@ -392,7 +400,7 @@ func mountMCP(r *chi.Mux, d serverDeps, base handler.Base) {
 			Store:   d.store,
 			Consent: oauth.NewConsentSigner(d.cfg.SecretKey, time.Now),
 		}
-		oh.Mount(r, auth.RequireAuth(d.store), rateLimitMiddleware(limiter))
+		oh.Mount(r, requireSignIn(d.store, base), rateLimitMiddleware(limiter))
 		log.Printf("MCP OAuth enabled: clients sign in at %s%s", d.cfg.BaseURL, oauth.PathAuthorize)
 	}
 
@@ -885,10 +893,10 @@ func routes(d serverDeps) *chi.Mux {
 
 	// The header goes before the sign-in is looked at: signing out of a sign-in
 	// that has ended already leaves as little behind.
-	r.With(emptiesBrowserCache, auth.RequireAuth(d.store), readable).Post("/admin/logout", authHandler.Logout)
+	r.With(emptiesBrowserCache, requireSignIn(d.store, base), readable).Post("/admin/logout", authHandler.Logout)
 
 	r.Group(func(r chi.Router) {
-		r.Use(auth.RequireAuth(d.store))
+		r.Use(requireSignIn(d.store, base))
 		r.Use(readable)
 		r.Get("/admin", overviewHandler.Page)
 		r.Get("/admin/forms", adminHandler.Dashboard)

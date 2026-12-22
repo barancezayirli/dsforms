@@ -194,14 +194,10 @@ func matches(r Rule, values []string, ip string) bool {
 		}
 		_, network, err := net.ParseCIDR(r.Value)
 		return err == nil && network.Contains(parsed)
-
-	case TypeKeyword:
-		// Keyword rules feed the scorer instead of matching here; Match filters
-		// them out before this is reached.
-		return false
 	}
 
-	// Unreachable while the filter_rules CHECK constraint holds. It is called out
+	// Keyword rules feed the scorer instead: Match filters them out before this.
+	// Unreachable for any other type while the filter_rules CHECK constraint holds. It is called out
 	// rather than left as a bare fallthrough because returning false here is
 	// fail-open for a *block* rule: a rule the operator believes is protecting
 	// them would silently match nothing.

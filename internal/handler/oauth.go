@@ -244,7 +244,7 @@ func (h *OAuthHandler) AuthorizeSubmit(w http.ResponseWriter, r *http.Request) {
 	}
 
 	choice := readAccessChoice(r)
-	scopes, formIDs, wrong := choice.validate(h.Store)
+	scopes, formIDs, wrong, _ := choice.validate(h.Store)
 	if len(wrong) > 0 {
 		h.renderConsent(w, r, client, req, choice, "", wrong, http.StatusOK)
 		return
