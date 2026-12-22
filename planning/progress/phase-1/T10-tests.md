@@ -64,7 +64,7 @@ For the builder:
 - S3 needs places of their own in `Letter`; `TestBothVersionsSayEveryPartOfALetterInTheSameOrder` counts them by itself.
 - `e2e_reach=` in .claude/workflow.conf has no `letter` yet, so a change of letter.html alone runs no browser test.
 
-## The last round: N4 to N7
+## The last round: N4 to N8
 
 No stubs. All green on a rough build, both fuzz tests for 40 seconds too; each decision undone there turned one red.
 
@@ -74,12 +74,12 @@ No stubs. All green on a rough build, both fuzz tests for 40 seconds too; each d
 | N4 | a form's address (email_test.go, sender_address_test.go), DIGEST_TO (digest_test.go) | green |
 | N5 | internal/letter/fill_test.go (tables and `FuzzANameLeadsNowhere`), one name each in both waitlist emails | red |
 | N6 | fill_test.go, confirmation_test.go, broadcast_email_test.go | red |
-| N7 | internal/mail/hello_test.go: HELO alone (red); no AUTH, an open line, a login (green) | red |
+| N8, which takes N7 back | internal/mail/hello_test.go: with a login set, nothing of an email is told before it is taken, and the reason in plain words (red); without a login (green) | red |
 
 For the builder:
 
 - N4: ask `mail`, which reads the address when it sends, so that there is one reading. An address it refuses, such as one with a second "@" or a tab inside its quotes, is "invalid email" at the door too.
 - N5: an accent belongs to its letter, also when it is a character of its own. The selector of an emoji (U+FE0F) and the letters of a flag (U+E0020 to U+E007F behind U+1F3F4) stay with it: they are seen. The blanks come after the cut, so they don't count to the 100.
 - N6: a subject of blanks alone is empty. The title is the subject.
-- N7: `Extension("AUTH")` is false for HELO and for EHLO without AUTH alike, so the greeting has to be told apart.
+- N8: HELO alone and EHLO without AUTH are one case again, "the mail server takes no login". A refused login has the server's own answer after "the mail server refused the login"; the words for an open line are in the test.
 - docs/waitlists.md says how a name is changed.

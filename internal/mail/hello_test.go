@@ -10,24 +10,38 @@ import (
 	"github.com/barancezayirli/formward/internal/postbox"
 )
 
-// T10-N7: what a server says to the greeting decides about the login, as in Go's
-// own smtp.SendMail, which 1.3.0 used.
-func TestTheLoginIsForAServerThatAsksForOne(t *testing.T) {
+// T10-N8: with a login set, a server is told nothing of an email before it took
+// that login, and the reason says so in plain words. Without one, an email goes to
+// any server.
+func TestAnEmailWaitsForTheLogin(t *testing.T) {
 	t.Parallel()
+	const (
+		none = "the mail server takes no login"
+		no   = "the mail server refused the login"
+		open = "the line to the mail server is not encrypted, so the login is not sent"
+		away = "0.0.0.0" // not known as this computer, and reaches it
+	)
 	for name, tt := range map[string]struct {
-		host   string // "" is the box's own
-		ehlo   string // what it answers, "" is that it takes a login
-		reason string // of the email that isn't sent, "" when it is
-		login  bool
+		host       string // "" is the box's own
+		user, pass string
+		ehlo, auth string   // what the server answers, "" is yes
+		reason     []string // what the error says, none when the email goes out
 	}{
-		"it takes one": {login: true},
-		// The oldest greeting has no logins, and the email goes out without.
-		"it only knows HELO":              {ehlo: "502 not known"},
-		"it only knows HELO, not here":    {host: "0.0.0.0", ehlo: "500 what?"},
-		"it takes none":                   {ehlo: "250 postbox", reason: "server doesn't support AUTH"},
-		"it takes none, but other things": {ehlo: "250-postbox\r\n250 8BITMIME", reason: "server doesn't support AUTH"},
-		// Another computer over an open line. The address is every one of this computer.
-		"an open line": {host: "0.0.0.0", reason: "unencrypted connection"},
+		"the login is taken": {user: login, pass: "secret"},
+
+		"it only knows HELO":              {user: login, pass: "secret", ehlo: "502 not known", reason: []string{none}},
+		"it only knows HELO, far away":    {host: away, user: login, pass: "secret", ehlo: "500 what?", reason: []string{none}},
+		"it takes none":                   {user: login, pass: "secret", ehlo: "250 postbox", reason: []string{none}},
+		"it takes none, but other things": {user: login, pass: "secret", ehlo: "250-postbox\r\n250 8BITMIME", reason: []string{none}},
+		"the login is wrong":              {user: login, pass: "secret", auth: "535 wrong password", reason: []string{no, "535", "wrong password"}},
+		"the login fails for now":         {user: login, pass: "secret", auth: "454 try later", reason: []string{no, "454", "try later"}},
+		"it asks for something else":      {user: login, pass: "secret", auth: "334 ", reason: []string{"login"}},
+		"an open line":                    {host: away, user: login, pass: "secret", reason: []string{open}},
+
+		"no login set":                 {},
+		"no login set, only HELO":      {ehlo: "502 not known"},
+		"no login set, and none taken": {ehlo: "250 postbox"},
+		"no login set, far away":       {host: away},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -37,28 +51,36 @@ func TestTheLoginIsForAServerThatAsksForOne(t *testing.T) {
 				mu.Lock()
 				defer mu.Unlock()
 				steps = append(steps, step)
-				if step == "EHLO" {
-					return tt.ehlo
-				}
-				return ""
+				return map[string]string{"EHLO": tt.ehlo, "AUTH": tt.auth}[step]
 			}})
-			if tt.host != "" {
-				box.Host = tt.host
+			host := tt.host
+			if host == "" {
+				host = box.Host
 			}
-			err := ends(t, box, mail.Limits{}, "Hello")
+			err := sending(t, &mail.Mailer{Host: host, Port: box.Port, User: tt.user, Pass: tt.pass, From: sender}, "Hello")
 			mu.Lock()
 			defer mu.Unlock()
-			if asked := slices.Contains(steps, "AUTH"); asked != tt.login {
-				t.Errorf("T10-N7 the talk went %q, want a login: %t", steps, tt.login)
+			if asked, want := slices.Contains(steps, "AUTH"), tt.user != "" && (tt.reason == nil || tt.auth != ""); asked != want {
+				t.Errorf("T10-N8 the talk went %q, want a login: %t", steps, want)
 			}
-			if tt.reason != "" {
-				if err == nil || !strings.Contains(err.Error(), tt.reason) || len(box.Got()) != 0 {
-					t.Errorf("T10-N7 the send ended with %v and %d emails, want %q", err, len(box.Got()), tt.reason)
+			if tt.reason == nil {
+				if err != nil || len(box.Got()) != 1 || (box.Got()[0].Login != "") != (tt.user != "") {
+					t.Errorf("T10-N8 the send ended with %v and the emails %+v, want one", err, box.Got())
 				}
 				return
 			}
-			if err != nil || len(box.Got()) != 1 || (box.Got()[0].Login != "") != tt.login {
-				t.Errorf("T10-N7 the send ended with %v and the emails %+v, want one", err, box.Got())
+			for _, told := range []string{"MAIL", "RCPT", "DATA", "TEXT"} {
+				if slices.Contains(steps, told) {
+					t.Errorf("T10-N8 the server was told %s without a login: %q", told, steps)
+				}
+			}
+			if err == nil || len(box.Got()) != 0 {
+				t.Fatalf("T10-N8 the send ended with %v and %d emails, want an error and none", err, len(box.Got()))
+			}
+			for _, says := range tt.reason {
+				if !strings.Contains(err.Error(), says) {
+					t.Errorf("T10-N8 the reason is %q, want %q in it", err, says)
+				}
 			}
 		})
 	}

@@ -23,7 +23,12 @@ const maybeArrived = "The mail server did not confirm this email, so it may have
 // send that never ends fails.
 func ends(t *testing.T, box *postbox.Box, limits mail.Limits, text string) error {
 	t.Helper()
-	m := &mail.Mailer{Host: box.Host, Port: box.Port, User: "login@acme.example", Pass: "secret", From: sender, Limits: limits}
+	return sending(t, &mail.Mailer{Host: box.Host, Port: box.Port, User: "login@acme.example", Pass: "secret", From: sender, Limits: limits}, text)
+}
+
+// sending is ends for a mailer of one's own.
+func sending(t *testing.T, m *mail.Mailer, text string) error {
+	t.Helper()
 	done := make(chan error, 1)
 	go func() {
 		done <- m.SendLetter("me@example.com", "Hello", letter.Letter{Title: "Hello", Body: []letter.Span{{Text: text}}})
@@ -32,7 +37,7 @@ func ends(t *testing.T, box *postbox.Box, limits mail.Limits, text string) error
 	case err := <-done:
 		return err
 	case <-time.After(20 * time.Second):
-		t.Fatalf("T10-N2 waited 20 seconds for a send with the limits %+v to end, and it had not", limits)
+		t.Fatalf("T10-N2 waited 20 seconds for a send with the limits %+v to end, and it had not", m.Limits)
 		return nil
 	}
 }
