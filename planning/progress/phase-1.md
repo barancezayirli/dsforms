@@ -117,3 +117,4 @@
 - 2026-12-22 03:59 T11 tests for the findings at 12ef224 (local); two more points decided (Back on a phone, domain rules), tests asked, then the fixes. T15 also: split internal/store/quarantine_test.go
 - 2026-12-22 04:05 T11 tests complete at 67408b1 (local); fixes started
 - 2026-12-22 04:07 T10 last tests at b9bc0b4 (local); last fixes started
+- 2026-12-22 04:23 T10 tried by hand at 0327fda: 42 checks, 16 emails, all right, twice. One fix left (a login always comes first), test at 9ce1e76 (local)
