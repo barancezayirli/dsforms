@@ -1,7 +1,7 @@
 # T15 · tests stage, first part
-No stub. `cover_test.go` is red until the builder changes scripts/cover.sh; all else holds what the program does today.
+No stub. Red until the build: `cover_test.go`; signed_in_failure_test.go and auth_test.go (503, the session is kept); empty_address_test.go
+(GRD-D27; screened in domain_test.go, new_rule_test.go); `TestATokenThatCantBeCheckedKeepsWhatWasTicked` (500); `mark_spam` in refused_test.go.
 Every test went red on a broken line in a throwaway copy.
-
 | Package | Before | After | New files |
 |---|---|---|---|
 | internal/handler | 74.4 | 96.2 | the driver inside_test.go, and refused, parts, turned_away, quarantine_answers, broadcast_page, rules_page, try_chat, small_answers, gone, oauth_failure |
