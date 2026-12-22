@@ -317,6 +317,7 @@ Produces: nothing
 - GRD-AC26: a signed-in person opens the settings of a form that was deleted → the "page not found" page, not a line of bare text (default)
 - GRD-AC26: settings are saved → "Saved." is shown once (screens form.settings)
 - GRD-R13: with JavaScript off, another period is picked on Overview, and a chat address is tested in a form's settings → both work, with the result on a page (default)
+- GRD-AC26: a form that is gone is opened, edited or deleted, and the database fails while a page is made → "Page not found" or "Something went wrong" in the look, with a way back; never bare text (T5's decisions)
 
 #### Criteria
 - [ ] GRD-AC18
@@ -423,6 +424,7 @@ Produces: the part `message-fields` in `templates/parts.html`, given a list of `
 - GRD-D23: a message whose name field is called "Full Name", "NAME" or "name" → the list, the message, search and Overview all show the same name (default)
 - GRD-D24: 50 messages match, then 51 → no hint, then "There are more. Add a word to narrow it down." (default)
 - GRD-R13: with JavaScript off, two messages are picked and deleted, and 50 rows a page are chosen → both work (default)
+- GRD-AC21: a message or form that is gone is opened, and the database fails while a page is made → "Page not found" or "Something went wrong" in the look, with a way back; never bare text (T5's decisions)
 
 #### Criteria
 - [ ] GRD-AC20
@@ -539,6 +541,7 @@ Produces: nothing
 - GRD-D19: with JavaScript off, "Delete" is pressed → it is deleted at once, as today (default)
 - GRD-AC23: with JavaScript off, two held messages are picked → they can be deleted or released together (default)
 - GRD-AC48: a held message is opened, read and released with the keyboard alone → it is in its form, and the focus is on the next one in the list (default)
+- GRD-AC23: a held message that is gone is opened or acted on, and the database fails while the page is made → "Page not found" or "Something went wrong" in the look, with a way back; never bare text (T5's decisions)
 
 #### Criteria
 - [ ] GRD-AC23
@@ -624,6 +627,7 @@ Produces: nothing
 - GRD-AC27: a waitlist's settings are saved → "Saved." is shown once (default)
 - GRD-D21: the page to approve an app → it shows the full return address and the warning under each permission, as today (default)
 - GRD-R13: with JavaScript off, a backup is restored → it works (default)
+- GRD-AC28: a waitlist, user or token that is gone is opened or removed, and the database fails while a page is made → "Page not found" or "Something went wrong" in the look, with a way back; never bare text (T5's decisions)
 
 #### Criteria
 - [ ] GRD-AC27
