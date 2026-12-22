@@ -280,6 +280,10 @@ func machineFault(err error) bool {
 	return false
 }
 
+// turnWait is how long a restore waits for its turn: far less than a writer of
+// the store does, so that visitors do not wait behind a restore for longer.
+const turnWait = 5 * time.Second
+
 // holdOpen opens the database and reads from it once, which is when SQLite
 // takes the shared lock it keeps until the connection closes. With no database
 // at path there is nothing to hold, and nil is returned: the swap fails on that
@@ -288,7 +292,7 @@ func holdOpen(path string) (*sql.DB, error) {
 	if _, err := os.Stat(path); os.IsNotExist(err) {
 		return nil, nil
 	}
-	db, err := sql.Open("sqlite", existing(path, "&_pragma=busy_timeout(5000)"))
+	db, err := sql.Open("sqlite", existing(path, fmt.Sprintf("&_pragma=busy_timeout(%d)", turnWait.Milliseconds())))
 	if err != nil {
 		return nil, err
 	}
@@ -424,7 +428,7 @@ const earlierStagedUploadPattern = "dsforms-import-*.db"
 func SweepStagedUploads(dir string) (int, error) {
 	var matches []string
 	for _, pattern := range []string{StagedUploadPattern, earlierStagedUploadPattern} {
-		for _, ending := range sqlfile.Files() {
+		for _, ending := range sharedLast() {
 			found, err := filepath.Glob(filepath.Join(dir, pattern+ending))
 			if err != nil {
 				return 0, fmt.Errorf("sweep staged uploads: %w", err)
@@ -444,16 +448,18 @@ func SweepStagedUploads(dir string) (int, error) {
 }
 
 // Store is what Import needs to swap the database file underneath a running
-// process: the handle to close, and the way to open the replacement.
+// process: the handle to close, the way to open the replacement, and the way to
+// bring the upload up to date before it takes the data's name.
 //
-// Declared here rather than taking *store.Store because those two methods are
-// the whole dependency. Naming them drops store from this package's non-test
+// Declared here rather than taking *store.Store because those methods are the
+// whole dependency. Naming them drops store from this package's non-test
 // build entirely — only the tests still import it, since swapping a database
-// needs a real one — and the pair is small enough to read as what it is, which
+// needs a real one — and the set is small enough to read as what it is, which
 // matters when the operation is "replace the database".
 type Store interface {
 	DB() *sql.DB
 	Reopen(path string) error
+	BringUpToDate(path string) error
 }
 
 // importMu serializes restores.

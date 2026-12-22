@@ -8,11 +8,9 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
-	"io"
 	"log"
 	"net"
 	"net/http"
-	"net/http/httptest"
 	"net/url"
 	"regexp"
 	"slices"
@@ -63,24 +61,17 @@ func (unknownName) RoundTrip(r *http.Request) (*http.Response, error) {
 
 func brokenChats(t *testing.T) map[string]brokenChat {
 	t.Helper()
-	serve := func(h http.HandlerFunc) string {
-		srv := httptest.NewServer(h)
-		t.Cleanup(srv.Close)
-		return srv.URL
-	}
+	reachable := newMemoryNetwork(t)
+	serve := reachable.serve
 	secret := "/services/" + chatPath + "?a=1&token=" + chatToken
 
-	gone, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	nobody := "http://" + gone.Addr().String()
-	gone.Close()
+	nobody := "http://" + reachable.free()
 
 	stop := make(chan struct{})
 	silent := serve(func(http.ResponseWriter, *http.Request) { <-stop })
 	t.Cleanup(func() { close(stop) }) // before its server closes, which waits for it
 	hasty := webhook.NewSender()
+	hasty.Client.Transport = reachable.transport()
 	hasty.Client.Timeout = 50 * time.Millisecond
 
 	leads := func(to string, status int) string {
@@ -91,10 +82,7 @@ func brokenChats(t *testing.T) map[string]brokenChat {
 	lost.Client.Transport = unknownName{}
 	misnamed := webhook.NewSender()
 	misnamed.Client.Transport = wrongName{}
-	untrusted := httptest.NewUnstartedServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
-	untrusted.Config.ErrorLog = log.New(io.Discard, "", 0) // the service's log, not ours
-	untrusted.StartTLS()
-	t.Cleanup(untrusted.Close)
+	untrusted := reachable.serveTLS(func(http.ResponseWriter, *http.Request) {})
 
 	secretPath := "/services/" + chatPath + "/" + movedTo + "?token=" + chatToken
 	inCircles := leads(secretPath, http.StatusTemporaryRedirect)
@@ -106,6 +94,7 @@ func brokenChats(t *testing.T) map[string]brokenChat {
 	})
 
 	usual := webhook.NewSender()
+	usual.Client.Transport = reachable.transport()
 	return map[string]brokenChat{
 		"nobody answers":                       {nobody + secret, `refused`, usual, ""},
 		"it does not answer in time":           {silent + secret, `(?i)time|too long|deadline`, hasty, ""},
@@ -116,7 +105,7 @@ func brokenChats(t *testing.T) map[string]brokenChat {
 		"it passes the message on to nobody":   {leads(nobody+"/"+movedTo, http.StatusTemporaryRedirect) + secret, `(?i)refused|redirect|elsewhere|another address`, usual, ""},
 		"a 404 that repeats the address":       {repeats + secret, `404`, usual, ""},
 		"its name can't be found":              {"https://zzhost.example" + secret, `(?i)\bname\b`, lost, ""},
-		"its certificate is not trusted":       {untrusted.URL + secret, `(?i)certificate`, usual, ""},
+		"its certificate is not trusted":       {untrusted + secret, `(?i)certificate`, usual, ""},
 		"its certificate is for another name":  {"https://zzhost.example" + secret, `(?i)certificate`, misnamed, ""},
 		// Plain JSON follows 302 and 303, and the last answer counts.
 		"plain JSON, moved for good":       {leads(page+"/"+movedTo, http.StatusMovedPermanently) + secret, moved, usual, "generic"},
@@ -292,24 +281,22 @@ func TestAMessageThatAMovedChatAddressDoesNotGetIsLoggedAsAFailure(t *testing.T)
 func TestAnAddressThatSendsOnIsSaidToBeUncertain(t *testing.T) { // GRD-AC26 (lead, 2026-12-21)
 	t.Parallel()
 	const uncertain = "Delivered. The address answered by sending us on, so check that the message arrived."
-	taken := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
-	t.Cleanup(taken.Close)
+	reachable := newMemoryNetwork(t)
+	taken := reachable.serve(func(http.ResponseWriter, *http.Request) {})
 	for _, tt := range []struct {
 		status int
 		says   string
 	}{{200, "Delivered."}, {302, uncertain}, {303, uncertain}, {307, "Delivered."}, {308, "Delivered."}} {
 		t.Run(fmt.Sprint(tt.status), func(t *testing.T) {
 			t.Parallel()
-			target := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-				w.Header().Set("Location", taken.URL+"/"+movedTo)
+			target := reachable.serve(func(w http.ResponseWriter, _ *http.Request) {
+				w.Header().Set("Location", taken+"/"+movedTo)
 				w.WriteHeader(tt.status)
-			}))
-			t.Cleanup(target.Close)
+			})
 			own := webhook.NewSender()
-			own.Client.Transport = &http.Transport{} // connections that no other test closes
-			t.Cleanup(own.Client.CloseIdleConnections)
+			own.Client.Transport = reachable.transport()
 			r, s := routerWith(t, serverDeps{webhook: own})
-			if err := s.CreateForm(store.Form{ID: "f1", Name: "Contact", WebhookURL: target.URL, WebhookFormat: "generic"}); err != nil {
+			if err := s.CreateForm(store.Form{ID: "f1", Name: "Contact", WebhookURL: target, WebhookFormat: "generic"}); err != nil {
 				t.Fatal(err)
 			}
 			v := admin(t, r)

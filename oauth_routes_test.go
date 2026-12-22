@@ -42,7 +42,7 @@ func oauthRouterWith(t *testing.T, base string, oauthOn bool, templates map[stri
 	if err != nil {
 		t.Fatalf("store.New: %v", err)
 	}
-	t.Cleanup(func() { s.Close() })
+	t.Cleanup(func() { closeAll(t, s) })
 	r := routes(serverDeps{
 		store: s,
 		cfg: config.Config{

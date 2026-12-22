@@ -253,7 +253,7 @@ func TestAFoundFileIsOpenedAsANewOneIs(t *testing.T) {
 		}
 		return strings.Join(said, ", ")
 	}
-	const want = "journal_mode wal, foreign_keys 1, busy_timeout 5000"
+	const want = "journal_mode wal, foreign_keys 1, busy_timeout 30000" // F3: a rush of visitors waits its turn
 
 	t.Run("GRD-R6 a file with nothing in it", func(t *testing.T) {
 		t.Parallel()

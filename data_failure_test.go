@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"database/sql/driver"
 	"errors"
 	"fmt"
 	"path/filepath"
@@ -18,9 +19,11 @@ import (
 // to, whichever they are: no test has to know which queries a page is made of.
 // While it watches, each query (or transaction) opens a connection of its own.
 type queries struct {
-	mu   sync.Mutex
-	n    int
-	fail func(n int) bool
+	mu    sync.Mutex
+	n     int
+	fail  func(n int) bool
+	wait  int   // if set, how many milliseconds a new connection waits for a lock
+	waits []int // how many each connection was opened with
 }
 
 // errDatabase has a word in it that no page may show.
@@ -29,7 +32,7 @@ var errDatabase = errors.New("zz-disk: the database can't be read")
 var watched sync.Map // the path of a data file → its *queries
 
 func init() {
-	sqlite.RegisterConnectionHook(func(_ sqlite.ExecQuerierContext, dsn string) error {
+	sqlite.RegisterConnectionHook(func(conn sqlite.ExecQuerierContext, dsn string) error {
 		path, _, _ := sqlfile.Parse(dsn)                           // the store opens a file: address
 		if whole, err := filepath.EvalSymlinks(path); err == nil { // as SQLite names it
 			path = whole
@@ -45,8 +48,30 @@ func init() {
 		if q.fail != nil && q.fail(q.n) {
 			return errDatabase
 		}
-		return nil
+		wait, err := waitOf(conn)
+		q.waits = append(q.waits, wait)
+		if err == nil && q.wait != 0 {
+			_, err = conn.ExecContext(context.Background(), fmt.Sprint("PRAGMA busy_timeout = ", q.wait), nil)
+		}
+		return err
 	})
+}
+
+// waitOf is how many milliseconds a connection waits for a lock before it gives up.
+func waitOf(conn sqlite.ExecQuerierContext) (int, error) {
+	rows, err := conn.QueryContext(context.Background(), "PRAGMA busy_timeout", nil)
+	if err != nil {
+		return 0, err
+	}
+	row := make([]driver.Value, 1)
+	if err := errors.Join(rows.Next(row), rows.Close()); err != nil {
+		return 0, err
+	}
+	wait, ok := row[0].(int64)
+	if !ok {
+		return 0, fmt.Errorf("the wait for a lock is %v", row[0])
+	}
+	return int(wait), nil
 }
 
 // watchQueries starts to watch the database of s, after the test has filled it.

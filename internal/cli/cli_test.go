@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -546,47 +547,63 @@ func TestABackupOnAnotherFilesystem(t *testing.T) {
 		}
 	})
 
-	// nothing holds a failed backup to what it must leave: nothing.
-	nothing := func(t *testing.T, temp, folder, reason string) {
-		t.Helper()
-		out, errOut, code := run("backup", "create")
-		if code != 1 || !strings.HasPrefix(errOut, "Error") || !strings.Contains(errOut, reason) {
-			t.Errorf("ended with %d and %q, want 1 and an error with %q", code, errOut, reason)
-		}
-		if out != "" || strings.Contains(errOut, "created") {
-			t.Errorf("it speaks of success: %q %q", out, errOut)
-		}
-		if left := namesIn(t, folder); len(left) != 0 {
-			t.Errorf("the backup folder holds %q", left)
-		}
-		if left := namesIn(t, temp); len(left) != 0 || strings.Contains(errOut, "preserved") {
-			t.Errorf("the temporary folder holds %q, and it said %q", left, errOut)
-		}
-	}
-
-	t.Run("GRD-AC11 it is cut off part way", func(t *testing.T) {
-		temp, folder := ownTemp(t), t.TempDir()
-		t.Setenv("BACKUP_LOCAL_DIR", folder)
-		// The system lets a file grow to 64 KB and then refuses, as a full disk
-		// does. The snapshot is there by then, and is larger.
-		var limit syscall.Rlimit
-		if err := syscall.Getrlimit(syscall.RLIMIT_FSIZE, &limit); err != nil {
-			t.Fatal(err)
-		}
-		defer syscall.Setrlimit(syscall.RLIMIT_FSIZE, &limit)
-		onAnotherFilesystem(t, func() {
-			if err := syscall.Setrlimit(syscall.RLIMIT_FSIZE, &syscall.Rlimit{Cur: 64 << 10, Max: limit.Max}); err != nil {
-				t.Error(err)
-			}
-		}, os.Rename)
-		nothing(t, temp, folder, "file too large")
-	})
 	t.Run("GRD-AC11 it is written and cannot get its name", func(t *testing.T) {
 		temp, folder := ownTemp(t), t.TempDir()
 		t.Setenv("BACKUP_LOCAL_DIR", folder)
 		onAnotherFilesystem(t, func() {}, func(string, string) error { return syscall.EIO })
-		nothing(t, temp, folder, "input/output error")
+		failsAndLeavesNothing(t, temp, folder, "input/output error")
 	})
+}
+
+// failsAndLeavesNothing holds a failed backup to what it must leave: nothing.
+func failsAndLeavesNothing(t *testing.T, temp, folder, reason string) {
+	t.Helper()
+	out, errOut, code := run("backup", "create")
+	if code != 1 || !strings.HasPrefix(errOut, "Error") || !strings.Contains(errOut, reason) {
+		t.Errorf("ended with %d and %q, want 1 and an error with %q", code, errOut, reason)
+	}
+	if out != "" || strings.Contains(errOut, "created") {
+		t.Errorf("it speaks of success: %q %q", out, errOut)
+	}
+	if left := namesIn(t, folder); len(left) != 0 {
+		t.Errorf("the backup folder holds %q", left)
+	}
+	if left := namesIn(t, temp); len(left) != 0 || strings.Contains(errOut, "preserved") {
+		t.Errorf("the temporary folder holds %q, and it said %q", left, errOut)
+	}
+}
+
+// cutsOff is set for the process that TestABackupThatIsCutOffPartWay starts.
+const cutsOff = "CLI_TEST_CUTS_OFF"
+
+// TestABackupThatIsCutOffPartWay is GRD-AC11. The system lets a file grow to 64 KB
+// and then refuses, as a full disk does. The snapshot is there by then, and is larger.
+// That holds for every file of a process, the log that go test keeps of a test
+// included, so the test starts itself again as a process of its own, which keeps none.
+func TestABackupThatIsCutOffPartWay(t *testing.T) {
+	if os.Getenv(cutsOff) == "" {
+		again := exec.Command(os.Args[0], "-test.v", "-test.run", "^"+t.Name()+"$")
+		again.Env = append(os.Environ(), cutsOff+"=1")
+		said, err := again.CombinedOutput()
+		if err != nil || !strings.Contains(string(said), "--- PASS: "+t.Name()) {
+			t.Fatalf("in a process of its own: %v\n%s", err, said)
+		}
+		return
+	}
+	newInstall(t)
+	temp, folder := ownTemp(t), t.TempDir()
+	t.Setenv("BACKUP_LOCAL_DIR", folder)
+	var limit syscall.Rlimit
+	if err := syscall.Getrlimit(syscall.RLIMIT_FSIZE, &limit); err != nil {
+		t.Fatal(err)
+	}
+	limit.Cur = 64 << 10
+	onAnotherFilesystem(t, func() {
+		if err := syscall.Setrlimit(syscall.RLIMIT_FSIZE, &limit); err != nil {
+			t.Error(err)
+		}
+	}, os.Rename)
+	failsAndLeavesNothing(t, temp, folder, "file too large")
 }
 
 // TestABackupRemovesOldUnfinishedOnes is GRD-AC11: one that was killed half way

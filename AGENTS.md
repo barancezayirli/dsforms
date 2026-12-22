@@ -202,7 +202,7 @@ Verified with `go list -f '{{join .Imports "\n"}}'`, not from memory:
 
 - `handler` → auth, backup, flash, letter, mcpserver, oauth, ratelimit, redact, safe, screen, sender, sqlfile, store, urlsafe
 - `cli` → backup, config, mcpserver, store
-- `store` → screen, sender, sqlfile · `screen` → sender · `config` → screen, sqlfile · `broadcaster` → letter, safe, store
+- `store` → safe, screen, sender, sqlfile · `screen` → sender · `config` → screen, sqlfile · `broadcaster` → letter, safe, store
 - `mcpserver` → redact, screen, store
 - `auth`, `webhook` → store · `mail` → letter, sender, store · `ratelimit` → safe
 - `backup` → sqlfile
@@ -210,7 +210,7 @@ Verified with `go list -f '{{join .Imports "\n"}}'`, not from memory:
 - `flash`, `oauth`, `redact`, `safe`, `sender`, `sqlfile` and `urlsafe` import nothing from `internal/`
 
 `backup` used to import `store`, for one parameter: `Import(s *store.Store, …)`,
-which called two methods on it. Naming those two in an interface `backup`
+which called methods on it. Naming those in an interface `backup`
 declares itself dropped the import entirely. That is the rule below applied to a
 package that was already written — the dependency was never real, only spelled
 that way.
@@ -279,6 +279,16 @@ diagram claimed `mail` for two rounds because nobody did, and it claimed
   was opened, after its first read, because SQLite opens the log by name only
   then. A restore holds its own connection to the old file across the swap, so
   that no other connection is the last to close and remove the new log.
+- **Writers wait in one queue** (`internal/store/queue.go`), in the order they
+  came; readers never do. SQLite by itself hands the turn to write to whoever
+  asks at the right moment.
+- **A write is asked about as it is committed** (`internal/store/conn.go`): one
+  whose file is no longer under the data's name is refused. A restore keeps the
+  turn to write until it is finished or undone, on the file it sets aside and on
+  the one it puts there. Else a writer is told "stored" for what is then gone.
+- **Nothing opens the data file beside SQLite.** Closing such a handle drops
+  every lock the program has on the file, the restore's turn too
+  (`own_file_test.go` lists who may open a file).
 - **A database's address is made by `internal/sqlfile`**, never by adding `?` to a
   name: a name can hold `?`, `#` and `%`.
 - **`cli` runs the commands** and only `main.go` imports it. It never calls

@@ -25,46 +25,18 @@ import (
 // breaking the filesystem underneath it. Store is two methods, so a fake is
 // four lines — the narrowing paying for itself.
 type flakyStore struct {
-	inner       *store.Store
+	*store.Store
 	failReopens int
 	reopens     int
 }
-
-func (f *flakyStore) DB() *sql.DB { return f.inner.DB() }
 
 func (f *flakyStore) Reopen(path string) error {
 	f.reopens++
 	if f.reopens <= f.failReopens {
 		return errors.New("simulated reopen failure")
 	}
-	return f.inner.Reopen(path)
+	return f.Store.Reopen(path)
 }
-
-// vanishingUploadStore removes a file the first time DB() is called.
-//
-// The only seams into Import are DB() and Reopen(), and both DB() calls happen
-// before the park — so deleting the upload there makes the *swap* rename fail
-// with the original already parked. That is the one branch that actually renames
-// the previous database back, and nothing else reaches it: making the rename
-// fail through the filesystem breaks Validate first, because integrity_check
-// needs to write.
-type vanishingUploadStore struct {
-	inner  *store.Store
-	remove string
-	calls  int
-}
-
-func (v *vanishingUploadStore) DB() *sql.DB {
-	v.calls++
-	if v.calls == 1 && v.remove != "" {
-		if err := os.Remove(v.remove); err != nil {
-			panic("vanishingUploadStore: " + err.Error())
-		}
-	}
-	return v.inner.DB()
-}
-
-func (v *vanishingUploadStore) Reopen(path string) error { return v.inner.Reopen(path) }
 
 // sabotagingStore fails Reopen and, on the way, removes the parked database.
 //
@@ -74,11 +46,9 @@ func (v *vanishingUploadStore) Reopen(path string) error { return v.inner.Reopen
 // database could not be restored to its place, and it is otherwise unreachable
 // without a filesystem fault injector.
 type sabotagingStore struct {
-	inner    *store.Store
+	*store.Store
 	parkPath string
 }
-
-func (b *sabotagingStore) DB() *sql.DB { return b.inner.DB() }
 
 func (b *sabotagingStore) Reopen(string) error {
 	_ = os.Remove(b.parkPath)
@@ -95,20 +65,18 @@ func (b *sabotagingStore) Reopen(string) error {
 // concurrent calls simply finish one after the other, which is why the first
 // version of this test passed with the mutex removed.
 type slowReopenStore struct {
-	inner   *store.Store
+	*store.Store
 	entered chan struct{}
 	release chan struct{}
 	once    sync.Once
 }
-
-func (b *slowReopenStore) DB() *sql.DB { return b.inner.DB() }
 
 func (b *slowReopenStore) Reopen(path string) error {
 	b.once.Do(func() {
 		close(b.entered)
 		<-b.release
 	})
-	return b.inner.Reopen(path)
+	return b.Store.Reopen(path)
 }
 
 // restoreFixture builds a live store holding one form, plus a valid backup file
@@ -222,7 +190,7 @@ func assertNoRollbackFile(t *testing.T, dbPath string) {
 func TestImportRollsBackWhenReopenFails(t *testing.T) {
 	t.Parallel()
 	live, dbPath, uploadPath := restoreFixture(t)
-	s := &flakyStore{inner: live, failReopens: 1}
+	s := &flakyStore{Store: live, failReopens: 1}
 
 	err := Import(s, uploadPath, dbPath)
 	if !errors.Is(err, ErrRolledBack) {
@@ -305,13 +273,16 @@ func TestImportRollsBackWhenTheOriginalCannotBeParked(t *testing.T) {
 // is already parked and must be renamed back — was reachable only by reverting
 // the fix, which the whole suite then still passed.
 //
-// The upload is staged in its own directory, made read-only after validation, so
-// the rename cannot unlink it. That is the same class of refusal as the EXDEV
-// failure this staging location was changed to avoid.
+// The upload is removed when the restore has all it needs and nothing has moved, so
+// the move itself is what fails.
 func TestImportRollsBackWhenTheSwapFails(t *testing.T) {
 	t.Parallel()
 	live, dbPath, uploadPath := restoreFixture(t)
-	s := &vanishingUploadStore{inner: live, remove: uploadPath}
+	s := &steppedStore{Store: live, path: dbPath, onClosed: func() {
+		if err := os.Remove(uploadPath); err != nil {
+			t.Fatal(err)
+		}
+	}}
 
 	err := Import(s, uploadPath, dbPath)
 	if !errors.Is(err, ErrRolledBack) {
@@ -362,7 +333,7 @@ func TestImportReportsUnavailableWhenTheDatabaseIsGone(t *testing.T) {
 func TestImportReportsUnavailableWhenRollbackAlsoFails(t *testing.T) {
 	t.Parallel()
 	live, dbPath, uploadPath := restoreFixture(t)
-	s := &flakyStore{inner: live, failReopens: 2}
+	s := &flakyStore{Store: live, failReopens: 2}
 
 	err := Import(s, uploadPath, dbPath)
 	if !errors.Is(err, ErrUnavailable) {
@@ -459,7 +430,7 @@ func TestImportRefusesWhenTheWALCannotBeFullyFlushed(t *testing.T) {
 	}
 
 	// The checkpoint waits for the reader as long as the live store waits for
-	// any lock, five seconds, and Import holds off every other restore in this
+	// any lock, half a minute, and Import holds off every other restore in this
 	// package meanwhile. The reader never lets go, so a short wait ends the same
 	// way. The setting belongs to a connection, hence only one of them.
 	live.DB().SetMaxOpenConns(1)
@@ -487,7 +458,7 @@ func TestImportRefusesWhenTheWALCannotBeFullyFlushed(t *testing.T) {
 func TestImportSaysSoWhenThePreviousDatabaseIsNowhere(t *testing.T) {
 	t.Parallel()
 	live, dbPath, uploadPath := restoreFixture(t)
-	s := &sabotagingStore{inner: live, parkPath: dbPath + rollbackSuffix}
+	s := &sabotagingStore{Store: live, parkPath: dbPath + rollbackSuffix}
 
 	err := Import(s, uploadPath, dbPath)
 	if !errors.Is(err, ErrUnavailable) {
@@ -622,7 +593,7 @@ func TestImportSerializesConcurrentRestores(t *testing.T) {
 	seedBackupFile(t, second, "SecondRestore")
 
 	s := &slowReopenStore{
-		inner:   live,
+		Store:   live,
 		entered: make(chan struct{}),
 		release: make(chan struct{}),
 	}

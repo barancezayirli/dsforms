@@ -587,9 +587,7 @@ func TestTouchAPITokenRecordsGrantUse(t *testing.T) {
 	pair := issue(t, s, newClient(t, s), u.ID)
 	tok := mustBeLive(t, s, pair.Access, "access token")
 
-	if err := s.TouchAPIToken(tok.ID); err != nil {
-		t.Fatal(err)
-	}
+	touched(t, s, tok.ID)
 	// Access tokens rotate hourly, so their own last_used_at is lost with them;
 	// the grant is what the operator sees in Connected apps.
 	grants, _ := s.ListOAuthGrants(u.ID)

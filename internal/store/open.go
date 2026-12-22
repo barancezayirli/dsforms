@@ -10,6 +10,7 @@ import (
 	"io/fs"
 	"os"
 	"strings"
+	"sync/atomic"
 
 	"github.com/barancezayirli/formward/internal/sqlfile"
 	_ "modernc.org/sqlite"
@@ -25,8 +26,15 @@ import (
 // Immediate transactions take the write lock at BEGIN, and the timeout makes
 // a waiting writer wait rather than fail.
 //
+// The wait is turnWait, long enough that a rush of visitors, who are written one
+// after another, is all stored. Only a restore waits less, on a connection of
+// its own, so that visitors do not wait behind it.
+//
 // mode=rw is what keeps SQLite from making a file that is not there.
-const ourOptions = "mode=rw&_pragma=foreign_keys(1)&_pragma=journal_mode(WAL)&_pragma=busy_timeout(5000)&_txlock=immediate"
+const (
+	turnWait   = "30000" // milliseconds
+	ourOptions = "mode=rw&_pragma=foreign_keys(1)&_pragma=journal_mode(WAL)&_pragma=busy_timeout(" + turnWait + ")&_txlock=immediate"
+)
 
 // connector opens every connection of one pool, all on the one file that was at
 // name when the pool was made.
@@ -39,6 +47,9 @@ const ourOptions = "mode=rw&_pragma=foreign_keys(1)&_pragma=journal_mode(WAL)&_p
 type connector struct {
 	name, address string
 	file          os.FileInfo
+	turns         turns
+
+	closed atomic.Bool // the pool has been closed
 }
 
 func (c *connector) Driver() driver.Driver { return registered }
@@ -60,7 +71,7 @@ type movedError struct{ name string }
 
 func (e movedError) Error() string {
 	return e.name + " is not there, or another file is in its place.\n" +
-		"If a restore is running, wait and try again."
+		"If a restore is running, wait and try again. If it has failed, restart the service."
 }
 
 // same fails unless the file at the name is still the one the pool was made for.
@@ -96,55 +107,69 @@ func (c *connector) Connect(ctx context.Context) (driver.Conn, error) {
 		}
 		return nil, err
 	}
-	return conn, nil
+	return c.guard(ctx, conn)
 }
 
-func firstRead(ctx context.Context, conn driver.Conn) (err error) {
+func firstRead(ctx context.Context, conn driver.Conn) error {
 	q, ok := conn.(driver.QueryerContext)
 	if !ok {
 		return errors.New("the SQLite driver cannot be asked for a first read")
 	}
-	rows, err := q.QueryContext(ctx, "PRAGMA schema_version", nil)
-	if err != nil {
-		return err
-	}
-	defer func() { err = errors.Join(err, rows.Close()) }()
-	if err := rows.Next(make([]driver.Value, 1)); err != nil && !errors.Is(err, io.EOF) {
-		return err
-	}
-	return nil
+	_, err := oneNumber(ctx, q, "PRAGMA schema_version")
+	return err
 }
 
-// openFile makes the pool for a data file that is there. path is a file's name,
-// or a file: address whose options are kept; options are further ones.
-func openFile(path, options string) (*sql.DB, string, error) {
-	name, query, _ := sqlfile.Parse(path)
-	if query != "" {
-		options = query
-	}
-	name, err := sqlfile.Clean(name)
+// oneNumber is the answer of a statement that gives one number, or none.
+func oneNumber(ctx context.Context, conn driver.QueryerContext, query string) (n int64, err error) {
+	rows, err := conn.QueryContext(ctx, query, nil)
 	if err != nil {
-		return nil, "", fmt.Errorf("open database: %w", err)
+		return 0, err
 	}
-	file, err := os.Stat(name)
-	if errors.Is(err, fs.ErrNotExist) {
-		return nil, "", movedError{name}
+	defer func() { err = errors.Join(err, rows.Close()) }()
+	row := make([]driver.Value, 1)
+	if err := rows.Next(row); err != nil && !errors.Is(err, io.EOF) {
+		return 0, err
 	}
-	if err != nil {
-		return nil, "", fmt.Errorf("open database: %w", err)
-	}
+	n, _ = row[0].(int64)
+	return n, nil
+}
+
+// openedWith is what a connection to the data file at name is opened with.
+func openedWith(name, options string) string {
 	all := ourOptions
 	for _, option := range strings.Split(options, "&") {
 		if option != "" && !strings.HasPrefix(option, "mode=") {
 			all += "&" + option
 		}
 	}
-	db := sql.OpenDB(&connector{name: name, address: sqlfile.Address(name, all), file: file})
+	return sqlfile.Address(name, all)
+}
+
+// openFile makes the pool for a data file that is there. path is a file's name,
+// or a file: address whose options are kept; options are further ones.
+func openFile(path, options string) (*sql.DB, *connector, string, error) {
+	name, query, _ := sqlfile.Parse(path)
+	if query != "" {
+		options = query
+	}
+	name, err := sqlfile.Clean(name)
+	if err != nil {
+		return nil, nil, "", fmt.Errorf("open database: %w", err)
+	}
+	file, err := os.Stat(name)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, nil, "", movedError{name}
+	}
+	if err != nil {
+		return nil, nil, "", fmt.Errorf("open database: %w", err)
+	}
+	pool := &connector{name: name, address: openedWith(name, options), file: file}
+	db := sql.OpenDB(pool)
 	if err := db.Ping(); err != nil {
 		if !errors.As(err, new(movedError)) {
 			err = fmt.Errorf("open database: %w", err)
 		}
-		return nil, "", errors.Join(err, db.Close())
+		return nil, nil, "", errors.Join(err, db.Close())
 	}
-	return db, options, nil
+	return db, pool, options, nil
 }

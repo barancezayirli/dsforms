@@ -723,6 +723,7 @@ func TestAStartRemovesUnfinishedUploadsAlone(t *testing.T) {
 	stay := []string{oldParked, "dsforms-backup-2026-12-21-030000.db", "formward-backup-2026-12-21.db", "my copy.db"}
 	for _, name := range append([]string{
 		"dsforms-import-1.db", "dsforms-import-1.db-wal", "formward-import-2.db", "formward-import-2.db-shm", "formward-import-3.db-journal",
+		"formward-import-4.db-shm", "formward-import-5.db-wal",
 	}, stay...) {
 		if err := os.WriteFile(p.data(name), []byte("in "+name), 0o600); err != nil {
 			t.Fatal(err)
