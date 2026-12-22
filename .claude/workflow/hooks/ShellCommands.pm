@@ -25,6 +25,8 @@ my $SHELLS   = qr/^(bash|sh|zsh|dash|ksh)$/;
 my $TEXT     = qr/^(git|gh|curl|wget|echo|printf|say|test|\[|\[\[|grep|egrep|fgrep|rg|ag|ack|sed|awk|gawk|perl|jq|yq|cat|head|tail|less|ls|cp|mv|rm|mkdir|touch|chmod|which|whereis|type|hash|man|brew|apt|apt-get|for|case|select|read|local|declare|typeset|export|readonly|unset|alias)$/;
 my $WRAPPERS = qr/^(command|builtin|exec|env|sudo|doas|nohup|nice|timeout|gtimeout|stdbuf|setsid|xargs|parallel|find|watch|caffeinate|time)$/;
 
+my $GIT_ENV = qr/^(?:GIT_DIR|GIT_WORK_TREE|GIT_COMMON_DIR|GIT_CONFIG\w*)\b/;
+
 sub each_command {
   my ($text, $on) = @_;
   my $state = { on => $on, dir => '', maybe => [], old => undef, stack => [], vars => {}, git_env => 0, block => 0 };
@@ -66,10 +68,18 @@ sub _tell {
   });
 }
 
+# Whether a command runs what it is fed: a shell among its words, or `source` of its own input.
+sub _reads_commands {
+  my (@w) = @_;
+  return 1 if grep { base_name($_) =~ $SHELLS } @w;
+  return scalar grep { $w[$_] =~ /^(source|\.)$/ && $w[$_ + 1] =~ m{^/(dev|proc/self)/(stdin|fd/\d+)$} } 0 .. $#w - 1;
+}
+
 # A nested run whose cd and variables don't reach the caller's.
 sub _run_apart {
-  my ($s, $text, $depth) = @_;
+  my ($s, $text, $depth, $git_env) = @_;
   my $inner = _copy($s);
+  $inner->{git_env} ||= $git_env || 0;
   _run($inner, $text, $depth);
 }
 
@@ -81,6 +91,7 @@ sub _parse {
   my ($redirect, $arith) = (0, 0);
   my $before = '';      # the operator before the command being read
   my $line_shell = 0;   # a shell is run somewhere on this line: its heredocs may feed it
+  my $line_git   = 0;   # and git settings are given to a command on it
   my @strings;          # here-strings of the command being read
 
   my $end_word = sub {
@@ -95,8 +106,10 @@ sub _parse {
     $end_word->();
     $redirect = 0;
     if (@words || @redirects) {
-      $line_shell ||= grep { base_name($_) =~ $SHELLS } @words;
-      if (@strings && grep { base_name($_) =~ $SHELLS } @words) { _run_apart($s, $_, $depth + 1) for @strings }
+      $line_shell ||= _reads_commands(@words);
+      my $git = grep { $_ =~ $GIT_ENV } @words;
+      $line_git ||= $git;
+      if (@strings && _reads_commands(@words)) { _run_apart($s, $_, $depth + 1, $git) for @strings }
       _judge($s, [@words], [@redirects], $depth, $before, $after // '');
     }
     @words = @redirects = @strings = ();
@@ -225,13 +238,13 @@ sub _parse {
         my ($body, $body_end) = _heredoc_body(\@c, $i, $doc);
         next unless defined $body_end; # no end: its lines are read as commands
         $i = $body_end;
-        (my $joined = $body) =~ s/\\\n//g; # as an unquoted one is read: a line that ends in a backslash goes on
-        if ($line_shell || $continues) { _run_apart($s, $body, $depth + 1) }
+        my $joined = _join_lines($body);
+        if ($line_shell || $continues) { _run_apart($s, $body, $depth + 1, $line_git) }
         elsif (!$doc->{quoted} && $joined =~ /\$\(|`/) { _substitutions($s, $joined, $depth) }
         elsif ($on_data)               { $on_data->($body) }
       }
       @heredocs   = ();
-      $line_shell = 0;
+      $line_shell = $line_git = 0;
     }
     elsif ($ch eq '(') {
       $end_command->('(');
@@ -314,16 +327,25 @@ sub _heredoc_mark {
 
 # The heredoc's body after the line break at $i, and the index of the line break that ends its last line (the text's
 # end when there is none). Nothing when its end word never comes.
+# The lines of an unquoted heredoc as the shell reads them: one that ends in a backslash goes on in the next, unless that
+# backslash is itself escaped.
+sub _join_lines {
+  my ($text) = @_;
+  $text =~ s/\\(\n|.)/$1 eq "\n" ? '' : "\\$1"/ge;
+  return $text;
+}
+
 sub _heredoc_body {
   my ($c, $i, $doc) = @_;
   my $n = @$c;
-  my ($body, $at) = ('', $i + 1);
+  my ($body, $at, $goes_on) = ('', $i + 1, 0);
   while ($at <= $n - 1) {
     my $to = $at;
     $to++ while $to < $n && $c->[$to] ne "\n";
     my $line = $at <= $to - 1 ? join('', @$c[$at .. $to - 1]) : '';
     (my $bare = $line) =~ s/^\t+//;
-    return ($body, $to < $n ? $to : $n - 1) if ($doc->{dash} ? $bare : $line) eq $doc->{word};
+    return ($body, $to < $n ? $to : $n - 1) if !$goes_on && ($doc->{dash} ? $bare : $line) eq $doc->{word};
+    $goes_on = !$doc->{quoted} && _join_lines("$line\n") !~ /\n\z/;
     $body .= "$line\n";
     $at = $to + 1;
   }
@@ -336,8 +358,6 @@ sub _substitutions {
   $too_deep->() if $depth > 12;
   _parse(_copy($s), $text, $depth + 1, 1) if $text =~ /\$\(|`/;
 }
-
-my $GIT_ENV = qr/^(?:GIT_DIR|GIT_WORK_TREE|GIT_COMMON_DIR|GIT_CONFIG\w*)\b/;
 
 sub _judge {
   my ($s, $words, $redirects, $depth, $before, $after) = @_;
@@ -397,7 +417,10 @@ sub _judge {
   }
   elsif ($name eq 'eval') {
     _tell($s, '', [], $redirects) if @$redirects;
+    # What the text itself sets stays (1); what stands in front of eval ends with it.
+    $s->{git_env} ||= 'eval' if $git_env;
     _run($s, join(' ', @w), $depth + 1);
+    $s->{git_env} = 0 if $s->{git_env} eq 'eval';
     return;
   }
   elsif ($name =~ /^(cd|pushd|popd)$/) {
@@ -455,7 +478,7 @@ sub git_dir {
   my ($c) = @_;
   my @w = @{ $c->{args} };
   my $dir = $c->{dir};
-  my (@settings, $moved);
+  my (@settings, $moved, $elsewhere);
   while (@w && $w[0] =~ /^-/) {
     my $o = shift @w;
     if ($o eq '-C' || $o =~ /^-C(.+)$/s) {
@@ -464,12 +487,12 @@ sub git_dir {
       $moved = join_dir($moved // '', $to);
     }
     elsif ($o =~ /^(-c|--config-env)$/) { push @settings, shift(@w) // '' }
-    elsif ($o =~ /^--(git-dir|work-tree|namespace)(=|$)/) { shift @w unless $o =~ /=/; undef $dir }
+    elsif ($o =~ /^--(git-dir|work-tree|namespace)(=|$)/) { shift @w unless $o =~ /=/; $elsewhere = 1 }
   }
   # The other folders it may work in: none when -C names one by its full path.
   my @maybe = @{ $c->{maybe} // [] };
   if (defined $moved) { @maybe = $moved =~ m{^[/~]} ? () : map { join_dir($_, $moved) } @maybe }
-  undef $dir if $c->{git_env};
+  ($dir, @maybe) = (undef, $dir, @maybe) if ($elsewhere || $c->{git_env}) && defined $dir; # it may work there still
   return ($dir, shift(@w) // '', \@w, \@settings, \@maybe);
 }
 
