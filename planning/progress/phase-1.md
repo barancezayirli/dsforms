@@ -172,3 +172,5 @@
 - 2026-12-22 13:04 F6 done: the gate passed 6 of 6 on the merge 5ada3b2
 - 2026-12-22 13:08 T18 built at 9de02ad, gate 6 of 6; tried by the lead beside the old filter: robots held 60 of 60 (47), people 2 of 16 (5), but names from languages outside Europe are flagged too often: the table learns more languages, and the tests get a limit for each language
 - 2026-12-22 13:08 F7: tests for the review's findings at a64dfc2, being built
+- 2026-12-22 13:30 T18: tests for 32 more languages and the review's findings at 89d8931, being built; the hidden half was used to choose the settings, so the lead checks the final build with lists of their own
+- 2026-12-22 13:30 T15 first part: the review's findings built at 9442419, tried by the lead with an unreadable database (13 of 13); the test author checks 11 changed test files
