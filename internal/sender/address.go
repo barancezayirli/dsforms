@@ -66,15 +66,20 @@ func InBrackets(s string, open int) (name, address string, ok bool) {
 	return "", "", false
 }
 
-// Bare reads a text that is an address and nothing else, also one with a blank
-// before the "@" and no quotes.
+// Bare reads a text that is an address and nothing else, also one that lacks the
+// quotes it needs, such as "john doe@b.example". Whatever it gives can be read by
+// an email program once it is quoted.
 func Bare(s string) (address string, ok bool) {
+	s = strings.TrimSuffix(s, ".") // of a whole domain name
 	if a, err := mail.ParseAddress("<" + s + ">"); err == nil {
 		return a.Address, true
 	}
-	local, domain, at := strings.Cut(s, "@")
-	return s, at && local != "" && domain != "" && local == strings.TrimSpace(local) &&
-		!strings.ContainsAny(local, `<>,;:"()[]\`) && !strings.ContainsAny(domain, ` @<>,;:"()\`)
+	at := strings.LastIndex(s, "@")
+	if at < 1 || s[:at] != strings.TrimSpace(s[:at]) || strings.ContainsAny(s[:at], `<>,;:"()[]\@`) {
+		return "", false
+	}
+	a, err := mail.ParseAddress((&mail.Address{Address: s}).String())
+	return s, err == nil && a.Address == s
 }
 
 var inQuotes = regexp.MustCompile(`^"(?:[^"\\]|\\.)*"$`)

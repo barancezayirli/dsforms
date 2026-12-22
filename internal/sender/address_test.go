@@ -26,3 +26,30 @@ func TestReadAddressWithABracketAtTheEnd(t *testing.T) {
 		}
 	}
 }
+
+// T10-1: an address that is taken as it stands is one that an email program can read
+// once it is quoted. The dot at the end of a whole domain name is no part of it.
+func TestABareAddressCanBeRead(t *testing.T) {
+	t.Parallel()
+	for typed, want := range map[string]string{
+		"ada@b.example":       "ada@b.example",
+		`"ada l"@b.example`:   "ada l@b.example",
+		"ada l@b.example":     "ada l@b.example",
+		"ada..l@b.example":    "ada..l@b.example",
+		"jürgen@müller.exam":  "jürgen@müller.exam",
+		"ada@b.example.":      "ada@b.example",
+		"ada@b.example..":     "",
+		"ada@b..example":      "",
+		"ada@.example":        "",
+		"ada@b.example, eve@": "",
+		"ada@eve@b.example":   "",
+		`"ada@b.example`:      "",
+		"@b.example":          "",
+		"ada":                 "",
+	} {
+		address, ok := sender.Bare(typed)
+		if ok != (want != "") || ok && address != want {
+			t.Errorf("T10-1 %q is read as %q (%v), want %q", typed, address, ok, want)
+		}
+	}
+}
