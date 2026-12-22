@@ -1,8 +1,9 @@
 import type { Locator, Page } from '@playwright/test';
 import type { App } from './support/app.ts';
 import { inFront, tooPale } from './support/drawn.ts';
-import { expectAccessible, expectFitForAFinger, expectNoSidewaysScroll, narrow, phone, pushedSideways, stickOut, tablet, wide } from './support/expect.ts';
+import { brokenWords, expectAccessible, expectFitForAFinger, expectNoSidewaysScroll, narrow, phone, pushedSideways, stickOut, tablet, wide } from './support/expect.ts';
 import { everywhere, type Full } from './support/full.ts';
+import { menuButton } from './support/menu.ts';
 import { open, openState } from './support/open.ts';
 import { everything, pages, type At, type State } from './support/pages.ts';
 import { focused, themeOf } from './support/read.ts';
@@ -102,6 +103,7 @@ async function look(at: At, state: State): Promise<string[]> {
     note('GRD-AC31, cut or scrolled by itself', await pushedSideways(page.locator(part)));
     if (width <= phone.width) {
       note('GRD-AC31, words out of their place', await stickOut(page.locator(part)));
+      note('GRD-AC32, a word broken inside', await brokenWords(page.locator(part)));
       note('GRD-AC32, still a table', await tables(page, part));
       note('GRD-AC32, out of sight', await offTheSide(page, part));
     }
@@ -255,3 +257,69 @@ for (const name of ['sign in', 'consent']) {
     expect(wrong).toEqual([]);
   });
 }
+
+test.describe('GRD-R12: the head of the page and the focus', () => {
+  test.use(apps.full.use);
+  // The head stays in sight only where the main column has room for one row of it (static/app.css, @container).
+  const room = 700;
+  /** Pages with the longest name and with the most buttons in the head. */
+  const heads: Record<string, (d: Full) => string> = {
+    'an inbox': (d) => `/admin/forms/${d.busy.id}?size=100`,
+    "a form's settings": (d) => `/admin/forms/${d.busy.id}/edit`,
+    'a waitlist': (d) => `/admin/waitlists/${d.crowd.id}`,
+  };
+  const head = (page: Page) => page.locator('header.header');
+
+  for (const [name, path] of Object.entries(heads)) {
+    for (const menu of ['narrow', 'wide'] as const) {
+      test(`${name}, with the ${menu} menu: at ${room} px and wider the head is one row that stays, below that it scrolls away, and it never covers what has the focus`, async ({ page, full: { d } }) => {
+        await page.emulateMedia({ reducedMotion: 'reduce' });
+        await page.setViewportSize({ ...wide, height: 500 });
+        await signIn(page);
+        await page.goto(path(d));
+        const column = () => page.locator('.main').evaluate((el) => el.getBoundingClientRect().width);
+        const beside = async () => page.viewportSize()!.width - (await column());
+        const isNarrow = (await beside()) < 150;
+        if (isNarrow !== (menu === 'narrow')) await menuButton(page).click();
+        await expect.poll(async () => (await beside()) < 150, { message: `the menu is ${menu}` }).toBe(menu === 'narrow');
+        const menuWidth = await beside();
+
+        const wrong: string[] = [];
+        for (const wanted of [room - 1, room, 860, 1028]) {
+          await page.setViewportSize({ width: Math.round(wanted + menuWidth), height: 500 });
+          expect(Math.round(await column()), 'the main column is as wide as the test wants it').toBe(wanted);
+          const say = (what: string) => wrong.push(`main column of ${wanted} px: ${what}`);
+          await page.evaluate(() => scrollTo({ top: 0, behavior: 'instant' }));
+          const middles = await head(page).evaluate((el) =>
+            [...el.querySelectorAll('a, button, input')].filter((c) => c.checkVisibility()).map((c) => c.getBoundingClientRect()).map((r) => (r.top + r.bottom) / 2));
+          expect(middles.length, 'buttons in the head').toBeGreaterThan(1);
+          if (wanted >= room && Math.max(...middles) - Math.min(...middles) > 4) say(`the head has more than one row: ${middles.map(Math.round)}`);
+
+          // Down with Tab, and up again, where what comes into sight comes from under the head.
+          for (const key of ['Tab', 'Shift+Tab']) {
+            await page.locator('.content').evaluate((el, last) => {
+              const all = [...el.querySelectorAll<HTMLElement>('a[href], button, input, select')].filter((c) => c.checkVisibility() && !c.matches(':disabled'));
+              (last ? all.at(-1)! : all[0]!).focus();
+            }, key === 'Shift+Tab');
+            for (let i = 0; i < 45; i++) {
+              await page.keyboard.press(key);
+              const covered = await page.evaluate(() => {
+                const at = document.activeElement!;
+                const over = document.querySelector('header.header')!;
+                if (over.contains(at) || !over.parentElement!.contains(at)) return null;
+                const [a, h] = [(at.closest('.field-tick') ?? at).getBoundingClientRect(), over.getBoundingClientRect()];
+                return a.top < h.bottom - 1 && a.bottom > h.top && h.bottom > 0 ? `"${(at.getAttribute('aria-label') || at.textContent || '').trim().slice(0, 40)}" at ${Math.round(a.top)}, the head ends at ${Math.round(h.bottom)}` : '';
+              });
+              if (covered === null) break;
+              if (covered) say(`with ${key}, under the head: ${covered}`);
+            }
+          }
+          await page.evaluate(() => scrollTo({ top: document.documentElement.scrollHeight, behavior: 'instant' }));
+          const { top, bottom } = await head(page).evaluate((el) => el.getBoundingClientRect());
+          if (wanted >= room ? Math.round(top) !== 0 : bottom > 0) say(`scrolled down, the head stands from ${Math.round(top)} to ${Math.round(bottom)}`);
+        }
+        expect(wrong).toEqual([]);
+      });
+    }
+  }
+});

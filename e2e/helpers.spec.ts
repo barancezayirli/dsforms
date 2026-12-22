@@ -1,5 +1,5 @@
 import { contrast, tooPale } from './support/drawn.ts';
-import { expectAccessible, expectNoSidewaysScroll } from './support/expect.ts';
+import { brokenWords, expectAccessible, expectNoSidewaysScroll } from './support/expect.ts';
 import { noApp } from './support/harness.ts';
 import { seed } from './support/seed.ts';
 import { signIn } from './support/signin.ts';
@@ -129,4 +129,22 @@ test.describe('tooPale', () => {
     await page.setContent(doc('<button disabled style="color:#ccc;background:#fff">Save</button>'));
     expect(await tooPale(page)).toEqual([]);
   });
+});
+
+test.describe('brokenWords', () => {
+  const row = (name: string, style = '') =>
+    `<!doctype html><title>t</title><style>* { overflow-wrap: anywhere } td { width: 300px; display: flex; gap: 8px; font: 14px sans-serif } ${style}</style><main><table><tr><td><span>${name}</span><span class="when">just now</span></td></tr></table></main>`;
+  test.use({ baseURL: noApp, viewport: { width: 390, height: 800 } });
+  for (const [what, page, words] of [
+    ['a short word beside a short name', row('Contact'), []],
+    ['a short word that a long name has pressed to nothing', row('w'.repeat(200)), ['just', 'now']],
+    ['the same where it keeps its width, and the name, which has to break', row('w'.repeat(200), '.when { white-space: nowrap }'), []],
+    ['a line that ends after a hyphen', row(`${'a'.repeat(25)}-${'b'.repeat(25)}`, '.when { display: none }'), []],
+  ] as const) {
+    test(`GRD-AC32: ${what}: ${words.length ? 'named' : 'nothing is wrong'}`, async ({ page: at }) => {
+      await at.setContent(page);
+      const found = await brokenWords(at.locator('main'));
+      expect(found.map((f) => /"(.*?)"/.exec(f)![1])).toEqual(words);
+    });
+  }
 });

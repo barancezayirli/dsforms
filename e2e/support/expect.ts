@@ -95,3 +95,42 @@ export const stickOut = (part: Locator) =>
     }
     return out;
   });
+
+/**
+ * The words of a part of the page that are broken inside, though they would fit on a line. A line is as wide as the box
+ * they stand in, and for a plain word at least half of its entry in a list or its card: a cell that its neighbour has
+ * pressed to a few pixels is no reason to break "now". What is longer has to break, as an address of 200 letters does.
+ */
+export const brokenWords = (part: Locator) =>
+  part.evaluate((el) => {
+    const out: string[] = [];
+    const walk = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+    for (let node = walk.nextNode(); node; node = walk.nextNode()) {
+      const [holder, text] = [node.parentElement!, node.textContent!];
+      if (!text.trim() || holder.closest('.code, option, textarea') || !holder.checkVisibility()) continue;
+      let block = holder;
+      while (['inline', 'contents'].includes(getComputedStyle(block).display)) block = block.parentElement!;
+      const style = getComputedStyle(block);
+      const own = block.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
+      const half = (block.closest('tr, .card-form, .recent-row, .rule-allowed, .card') ?? el).getBoundingClientRect().width / 2;
+      const pieces = (from: number, length: number) => {
+        const range = document.createRange();
+        range.setStart(node!, from);
+        range.setEnd(node!, from + length);
+        return [...range.getClientRects()].filter((r) => r.width > 0);
+      };
+      const long = (all: DOMRect[]) => all.reduce((sum, r) => sum + r.width, 0);
+      for (const { 0: whole, index } of text.matchAll(/\S+/g)) {
+        const plain = /^[\p{L}\p{M}\p{N}'\u2019.,;:!?()\u201c\u201d]+$/u.test(whole) && !/[.:]\S/.test(whole);
+        if (long(pieces(index, whole.length)) > (plain ? Math.max(own, half) : own)) continue;
+        // A line may end after a hyphen or a slash.
+        for (const { 0: word, index: at } of whole.matchAll(/[^\-\/?\u2010-\u2014]+/g)) {
+          const seen = pieces(index + at, word.length);
+          const lines = new Set(seen.map((r) => Math.round(r.top))).size;
+          // Or once in a word, with a hyphen that the browser puts there by the rules of the language.
+          if (lines > (style.hyphens === 'auto' ? 2 : 1)) out.push(`"${word.slice(0, 40)}" of "${block.textContent!.replace(/\s+/g, ' ').trim().slice(0, 40)}", ${Math.round(long(seen))} px long, in a box of ${Math.round(own)} px`);
+        }
+      }
+    }
+    return out;
+  });

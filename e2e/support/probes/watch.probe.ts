@@ -171,6 +171,19 @@ test.describe(() => {
     await signIn(page);
     await page.goto(`/admin/forms/${seeded.form.id}/submissions/${seeded.message.id}`);
   });
+  test('finds a message new that was opened before in the shared app', async ({ page, seeded }) => {
+    await signIn(page);
+    await page.goto(`/admin/forms/${seeded.form.id}/submissions/${seeded.message.id}`);
+    await page.goto(`/admin/forms/${seeded.form.id}`);
+    await expect(page.locator('tbody tr').getByText('new', { exact: true })).toBeVisible();
+  });
+  test('changes what is in the shared app', async ({ page, seeded }) => {
+    await signIn(page);
+    await page.goto(`/admin/forms/${seeded.form.id}/edit`);
+    await page.getByLabel('Name', { exact: true }).fill('Another name');
+    await page.getByRole('button', { name: 'Save changes' }).click();
+    await expect(page.getByText('Saved.')).toBeVisible();
+  });
 });
 
 test.describe(() => {

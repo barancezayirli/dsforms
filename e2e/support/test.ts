@@ -52,25 +52,44 @@ async function run(use: (app: App) => Promise<void>, mail?: StartOptions['mail']
   await app.stop();
 }
 
+/** What is in each table: how many rows, and all that is written in them. */
+type Contents = Record<string, { rows: number; all: string }>;
+
 /**
- * How many rows each table has, which signing in and reading must not change. So sessions are left out, and the search
- * index's own tables, which are written again when a message is marked as read.
+ * What an app holds, which signing in and reading must not change. So sessions are left out, and the search index's own
+ * tables. Of the emails on their way only the number counts: the program itself writes down how each one goes.
  */
-function rows(app: App): Record<string, number> {
+function contents(app: App): Contents {
   const db = new DatabaseSync(join(app.folder, 'app.db'), { readOnly: true });
   try {
     const tables = db.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' AND name <> 'sessions' AND name NOT LIKE '%_fts%'").all();
-    return Object.fromEntries(tables.map(({ name }) => [name, Number(db.prepare(`SELECT count(*) AS n FROM "${name}"`).get()!.n)]));
+    return Object.fromEntries(tables.map(({ name }) => {
+      const all = db.prepare(`SELECT * FROM "${name}"`).all();
+      return [name, { rows: all.length, all: name === 'deliveries' ? '' : JSON.stringify(all) }];
+    }));
   } finally {
     db.close();
   }
 }
 
-/** The apps that a worker's tests share, each with the rows it should have. */
-type Shared = Map<App, Record<string, number>>;
+/**
+ * Keeps every message of an app that tests share as new or as read as it was made. Opening one is reading, which any of
+ * them may do, and it would be read for the next test: the program marks it, and the mark is dropped.
+ */
+function keepUnread(app: App): void {
+  const db = new DatabaseSync(join(app.folder, 'app.db'), { timeout: 5_000 });
+  try {
+    db.exec('CREATE TRIGGER shared_by_tests BEFORE UPDATE OF read ON submissions BEGIN SELECT RAISE(IGNORE); END');
+  } finally {
+    db.close();
+  }
+}
+
+/** The apps that a worker's tests share, each with what it should hold. */
+type Shared = Map<App, Contents>;
 
 async function share(app: App, shared: Shared, use: (app: App) => Promise<void>): Promise<void> {
-  shared.set(app, rows(app));
+  shared.set(app, contents(app));
   await use(app);
   shared.delete(app);
 }
@@ -146,7 +165,8 @@ function watch(browser: Browser): Watching {
  *
  * What went wrong before a test counts against that test, the first to end after it.
  *
- * A test that adds to or removes from an app that others share fails too, whichever way it did.
+ * A test that changes what is in an app that others share fails too, whichever way it did. Opening a message is no change
+ * there: it stays new.
  *
  * `page.goto('/admin')` goes to `app`.
  */
@@ -163,7 +183,8 @@ export const test = base.extend<{ watched: void; unchanged: void; allowed: Set<n
   emptyApp: [async ({ shared }, use) => run((app) => share(app, shared, use)), { scope: 'worker' }],
   seeded: [async ({ app, shared }, use) => {
     const made = await seed(app);
-    shared.set(app, rows(app));
+    keepUnread(app);
+    shared.set(app, contents(app));
     await use(made);
   }, { scope: 'worker' }],
   full: [async ({ shared, playwright }, use) => run(async (app) => {
@@ -171,6 +192,7 @@ export const test = base.extend<{ watched: void; unchanged: void; allowed: Set<n
     await request.post('/admin/login', { form: { username: 'admin', password: 'admin' }, maxRedirects: 0 });
     const d = await fill(app, { request });
     await request.dispose();
+    keepUnread(app);
     await share(app, shared, () => use({ app, d }));
   }), { scope: 'worker' }],
   startOwn: async ({}, use) => {
@@ -197,9 +219,12 @@ export const test = base.extend<{ watched: void; unchanged: void; allowed: Set<n
     await use();
     const changed: string[] = [];
     for (const [app, had] of shared) {
-      const has = rows(app);
+      const has = contents(app);
       shared.set(app, has); // The next test is not blamed for it.
-      for (const table of Object.keys(has)) if (has[table] !== had[table]) changed.push(`${table}: ${had[table]} rows, now ${has[table]}`);
+      for (const [table, now] of Object.entries(has)) {
+        if (now.rows !== had[table]?.rows) changed.push(`${table}: ${had[table]?.rows} rows, now ${now.rows}`);
+        else if (now.all !== had[table].all) changed.push(`${table}: other contents`);
+      }
     }
     if (changed.length) throw new Error(`this test changed the app that other tests share, so it needs ownApp:\n${changed.join('\n')}`);
   }, { auto: true }],

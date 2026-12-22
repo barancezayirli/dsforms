@@ -26,6 +26,12 @@ R13, the menu without a script: e2e/look.spec.ts has it already (green).
 4. AC31: from 641 to 860 wide the pages without a menu lose the word Formward: `body:not(.rail-manual)` sets `--side-text: none`, meant for the menu.
 5. AC35: without a script "Copy" and "Copy snippet" are there and do nothing. Hidden without it, as `data-js` does; the address can be selected.
 
+## Second round, after the build
+- Red, AC32: no word is broken inside on a phone where it would fit (`brokenWords`, asked of every page and state at 390 and 320). Two: "just now" beside a long form name
+  in the quarantine (`.list-held .cell-form`), and "Authorization:" at 320 beside "Send it as", once a token is made.
+- Green, each red on four breaks: the head at a main column of 699, 700, 860 and 1028 px, with both menus: one row that stays, or it scrolls away; never over the focus.
+- What tests share is read-only: a message opened there stays new (a trigger in the app's data), and a test that changes anything in it fails (support/test.ts).
+
 ## For who adds a page, a state or an action
 - A page: `pages` (its route), with its template in `templates`. A state: `states`, with `data` for the app it needs: `full` is a busy app (support/full.ts), read only.
 - An action: support/actions.ts, one `run` that fails unless it is done; a new hook of a script goes into `hooks`, with how it is done without.
