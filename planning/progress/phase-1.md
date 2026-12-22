@@ -29,3 +29,4 @@
 - 2026-12-21 20:24 F1 done: gates passed at e72781a
 - 2026-12-21 20:30 T5 reviewed (Opus): every finding accepted, for this task's fix round
 - 2026-12-21 20:32 T5 screens checked: what belongs to T5 goes in its fix round; the rest became cases of T7, T9 and T13
+- 2026-12-21 20:33 T6 claimed: branch phase-1/t6-upgrade, slot 1

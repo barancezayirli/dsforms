@@ -222,7 +222,7 @@ Produces: `templates/parts.html` with `page-head`, `notice`, `empty`, `field`, `
 - [ ] T5-AC2 The parts are the ones in design §3a, a task that adds one names it, and each is written once.
 
 ### T6 · Upgrade: the data is found, and the old commands work
-Status: todo
+Status: in progress
 Covers: GRD-R5, GRD-R6, GRD-AC7, GRD-AC8, GRD-AC9, GRD-AC10, GRD-AC11, GRD-AC12, GRD-D4, GRD-D12, GRD-D13
 Depends on: T3
 Touches: main.go, internal/cli (new), internal/config, internal/backup, Dockerfile, docker-compose.yml, docker-compose.dev.yml, AGENTS.md
