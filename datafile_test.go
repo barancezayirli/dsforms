@@ -12,11 +12,13 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
 	"github.com/barancezayirli/formward/internal/dirstate"
 	"github.com/barancezayirli/formward/internal/store"
+	"github.com/barancezayirli/formward/testdata/upgrade/support"
 )
 
 // An upgrade must never show an owner an empty app while their data is there.
@@ -36,8 +38,19 @@ const (
 // build serves every test, and none touches this computer's /data.
 func forAnyFolder(t *testing.T) string {
 	t.Helper()
-	return buildAsReleased(t, "VERSION=0.0.0-test -X github.com/barancezayirli/formward/internal/config.dataDir=data")
+	path := filepath.Join(shared, "for-any-folder")
+	buildOnce.Do(func() {
+		if err := os.Rename(buildAsReleased(t, "VERSION=0.0.0-test -X github.com/barancezayirli/formward/internal/config.dataDir=data"), path); err != nil {
+			t.Fatal(err)
+		}
+	})
+	if _, err := os.Stat(path); err != nil {
+		t.Fatalf("the program could not be built; the first test that needed it says why: %v", err)
+	}
+	return path
 }
+
+var buildOnce sync.Once
 
 // newProgram is a folder of its own with the program and an empty data folder.
 // No path is set.
@@ -295,8 +308,22 @@ func (s *session) restore(t *testing.T, backup string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var body bytes.Buffer
-	form := multipart.NewWriter(&body)
+	kind, body := uploadOf(t, content)
+	resp, err := s.client.Post(s.site+"/admin/backups/import", kind, body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusFound {
+		t.Fatalf("restoring: %s", resp.Status)
+	}
+}
+
+// uploadOf is what a browser sends when a file is chosen on the Backups page.
+func uploadOf(t *testing.T, content []byte) (contentType string, body *bytes.Buffer) {
+	t.Helper()
+	body = &bytes.Buffer{}
+	form := multipart.NewWriter(body)
 	part, err := form.CreateFormFile("file", "backup.db")
 	if err != nil {
 		t.Fatal(err)
@@ -307,14 +334,7 @@ func (s *session) restore(t *testing.T, backup string) {
 	if err := form.Close(); err != nil {
 		t.Fatal(err)
 	}
-	resp, err := s.client.Post(s.site+"/admin/backups/import", form.FormDataContentType(), &body)
-	if err != nil {
-		t.Fatal(err)
-	}
-	resp.Body.Close()
-	if resp.StatusCode != http.StatusFound {
-		t.Fatalf("restoring: %s", resp.Status)
-	}
+	return form.FormDataContentType(), body
 }
 
 // theBackup returns the one backup made by command, and removes nothing.
@@ -542,16 +562,13 @@ func (p *program) acceptsATokenMadeByCommand(t *testing.T, username string) {
 	if err != nil {
 		t.Fatalf("making a token: %v\n%s", err, out)
 	}
-	token := regexp.MustCompile(`(?m)^\s+(fwd_[0-9a-f]{64})$`).FindSubmatch(out)
-	if token == nil {
-		t.Fatalf("no token was shown:\n%s", out)
-	}
+	token := tokenIn(t, string(out))
 	p.env = append(p.env, "MCP_ENABLED=true", "MCP_ALLOW_INSECURE=true")
 	site := p.start(t)
 	for _, tc := range []struct {
 		token string
 		want  int
-	}{{string(token[1]), http.StatusOK}, {"fwd_" + strings.Repeat("0", 64), http.StatusUnauthorized}} {
+	}{{token, http.StatusOK}, {"fwd_" + strings.Repeat("0", 64), http.StatusUnauthorized}} {
 		req, err := http.NewRequest("POST", site+"/mcp", strings.NewReader(initialize))
 		if err != nil {
 			t.Fatal(err)
@@ -567,6 +584,16 @@ func (p *program) acceptsATokenMadeByCommand(t *testing.T, username string) {
 		}
 	}
 	signIn(t, site, username, passphrase)
+}
+
+// tokenIn finds the token in what the command or the page that made it says.
+func tokenIn(t *testing.T, said string) string {
+	t.Helper()
+	token := regexp.MustCompile(`\bfwd_[0-9a-f]{64}\b`).FindString(said)
+	if token == "" {
+		t.Fatalf("no token was shown:\n%s", said)
+	}
+	return token
 }
 
 // TestThePersonChoosesBetweenTwoDataFiles is GRD-AC9: after the refusal, the
@@ -816,15 +843,21 @@ func TestADownloadedBackupLeavesNothingBehind(t *testing.T) {
 // the test's data folder for the image's.
 func exampleSettings(t *testing.T) []string {
 	t.Helper()
-	var settings []string
-	for _, line := range strings.Split(contentOf(t, ".env.example"), "\n") {
-		line, _, _ = strings.Cut(line, " #") // a comment behind a value
-		if line = strings.TrimSpace(line); line != "" && !strings.HasPrefix(line, "#") {
-			settings = append(settings, strings.ReplaceAll(line, "/data/", "data/"))
-		}
+	return settingsOf(t, ".env.example")
+}
+
+// settingsOf reads an .env file for a program that has its data in data/.
+func settingsOf(t *testing.T, path string) []string {
+	t.Helper()
+	settings, err := support.Settings(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i, setting := range settings {
+		settings[i] = strings.ReplaceAll(setting, "/data/", "data/")
 	}
 	if len(settings) < 5 {
-		t.Fatalf("found only the settings %q in .env.example", settings)
+		t.Fatalf("found only the settings %q in %s", settings, path)
 	}
 	return settings
 }

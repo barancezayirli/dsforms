@@ -1,0 +1,83 @@
+{
+  "note": "Test data, made by make.go: no person, address, password, token or key in this folder is or was in use anywhere.",
+  "passwords": {
+    "Zoë O'Brien": "Grüße, \"quoted\" & 🔑",
+    "admin": "admin",
+    "by-command": "made by the command",
+    "jonas": "changed in 1.3.0 – once"
+  },
+  "tokens": {
+    "careers alone": "dsf_eb37e812b23fb81205a6b68ccb8140b01409afcd33271c18c3068906596a06d2",
+    "everything": "dsf_d38d527133e5a13e25264e432561dff98b1a7d633b163d8ac0a1519a81cb7efb",
+    "expired": "dsf_63ef737a3d3b28f51cdeafc30e1e1306a63710f627d8c98316ebb61cbd88c5bc",
+    "reads": "dsf_870b7e7a219710c6d541dff518a1e457761490ee237d6caa7e02132a3ebb64b4",
+    "taken back": "dsf_c3765213a7497bb5c65927b5ed40e65d2a2ba4c7320bbe99ff218acc063cc548",
+    "two forms": "dsf_9b3adc54dd5a9704a716f2f15cc3abac5790f478b85141920bf65084e3a47021"
+  },
+  "apps": {
+    "assistant": {
+      "client_id": "faf25185-b4b9-4934-a959-3b576524b8da",
+      "access_token": "dsf_756a666e1aff067486561faddacf8490968f76e7c36ec3469b8ac4aa288c53cb",
+      "refresh_token": "dsr_dc22d9920b032826cbf2281960c7f88f3bb7b9ec398368ef8f0e994f840f9c61",
+      "used_refresh_token": "dsr_8bf3d4ed0f25207ec195714315208bb8e4d4eb2de3768c0fc61bcb721ef1ea44"
+    },
+    "disconnected": {
+      "client_id": "1b5c74aa-fd5e-44f8-bd6b-1fa7c97668ba",
+      "access_token": "dsf_fa2484868fc8b8cf3d26b23f4d19ff0aef3ebf9e812d5d52e9a03e9cb22abfb4",
+      "refresh_token": "dsr_394cfd1a5d2f0fc1d123175dc663a78f15b8dde7983f3460b5c3180baf9c16b5"
+    },
+    "helper": {
+      "client_id": "8440ecc5-4eae-4e9b-a362-9189d45618b0",
+      "access_token": "dsf_6ef9bb07582882ebe86f864dfff2453bb48dd903717fc1f32e2ba3161740811c",
+      "refresh_token": "dsr_e0327db9e2ae793358eff6ebd18c1bb1a5f81c0264eab5135aee38a7349df903"
+    },
+    "idle": {
+      "client_id": "048e1257-a54f-48ee-a363-85a7a64d2cf1",
+      "access_token": "dsf_317c4cff00d0789b0212c16ae75ef197ec5e9f9a61714341f91ff5f535d539f9",
+      "refresh_token": "dsr_d02594f7403a482bc1a98fdc9585d5f5395c493839297f69b2ed4d19136df424"
+    },
+    "never finished": {
+      "client_id": "03d47658-abf3-4734-96f1-095f9b780727",
+      "access_token": "",
+      "refresh_token": ""
+    }
+  },
+  "ids": {
+    "careers": "501cb6a1-f746-4ba6-9c90-07280de58f41",
+    "careers message": "7c1b1a64-c634-4971-8c29-6e901b4871e9",
+    "contact": "a85dc1cf-0398-43fb-a200-3e1ffaf2f612",
+    "email cut off": "d43ea3ee-15b9-400d-bfcd-1cf634f2bbf4",
+    "empty": "940ac4ce-accf-46f0-b336-96947dbdfac3",
+    "first form": "35cd2424-7758-435e-9909-9a85137109ad",
+    "held 29 days": "2db8612f-ace8-4134-b9ef-fb66782d07c3",
+    "held 31 days": "b49ef435-e115-4cd5-9c60-6ca62d12cf12",
+    "held by address": "65456d37-9a26-4949-afaf-457905543e01",
+    "held by an agent": "9a22dd12-577c-404f-bf50-a42c1022aeaf",
+    "held by computer": "358add79-29ca-4d92-ae46-ba1bd2bc8889",
+    "held by domain": "3139e426-ae5b-420f-84ce-5aab7e1fe46e",
+    "held by network": "b94433f1-4603-4277-b9ff-88acb4bb38ae",
+    "held by word": "c8facef2-f52f-48b5-8c34-41a18fc826ea",
+    "held, markup in it": "f6793e1e-bcf8-4ee6-8bcc-a80f3fbc53fb",
+    "hostile message": "8fa18b32-0a28-400e-a8d7-b4fd8076e343",
+    "launch": "a9d448ec-20cb-4551-ae20-312eb752e60e",
+    "let go": "bd88fb44-90e2-4332-bf85-1823bf3fe279",
+    "orders": "37299459-5581-476e-9dd8-577f01fa537c",
+    "plain": "a3263c14-d3be-4468-bbd2-4c44750d528e",
+    "quiet": "3cec006d-550e-4ed7-9b3d-9006d6ecd2e2"
+  },
+  "mail": {
+    "last seen by the mail server": [
+      "ben@example.com"
+    ],
+    "pending": [
+      "emil@example.com",
+      "full-mailbox@example.com",
+      "ben@example.com",
+      "ana@example.com"
+    ],
+    "sent": [
+      "dora@example.com",
+      "cleo@example.com"
+    ]
+  }
+}

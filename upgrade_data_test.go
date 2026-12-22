@@ -1,0 +1,365 @@
+package main
+
+import (
+	"database/sql"
+	"fmt"
+	"maps"
+	"net/http"
+	"regexp"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/barancezayirli/formward/testdata/upgrade/support"
+)
+
+// everyColumn is every table and column of 1.3.0, and what of it the first start may
+// change. TestEveryColumnIsCompared holds the list to the old database itself, so
+// a table or column can't be left out, and one that a later version renames or
+// drops fails here until its values are looked for where they went.
+var everyColumn = []struct{ table, columns, may string }{
+	{"users", "id username password is_default_password created_at", ""},
+	{"forms", "id name email_to redirect webhook_url webhook_format created_at spam_threshold", ""},
+	{"submissions", "id form_id data ip read created_at is_held spam_score held_threshold held_at notified", "id = '{held 31 days}'"},
+	{"spam_signals", "id submission_id rule field match_text weight", "submission_id = '{held 31 days}'"},
+	{"filter_rules", "id kind type value note hits created_at", ""},
+	{"sessions", "token_hash user_id created_at expires_at", ""},
+	{"api_tokens", "id user_id name token_hash scopes form_ids created_at last_used_at expires_at grant_id", ""},
+	{"oauth_clients", "id name redirect_uris grant_types created_at", ""},
+	{"oauth_auth_codes", "code_hash client_id user_id redirect_uri code_challenge resource scopes form_ids expires_at used_at grant_id", ""},
+	{"oauth_grants", "id client_id user_id redirect_uri scopes form_ids created_at last_used_at", ""},
+	{"oauth_refresh_tokens", "token_hash grant_id expires_at used_at", ""},
+	{"waitlists", "id name redirect confirm_subject confirm_body created_at", ""},
+	{"waitlist_entries", "id waitlist_id email data ip created_at", ""},
+	// The email that was cut off is finished: TestAnEmailCutOffIsFinishedOnce.
+	{"broadcasts", "id waitlist_id subject body created_at", ""},
+	{"broadcasts", "status", "id = '{email cut off}'"},
+	{"deliveries", "id broadcast_id email", ""},
+	{"deliveries", "status error attempts updated_at", "broadcast_id = '{email cut off}' AND email IN ({pending})"},
+	{"sqlite_sequence", "name seq", ""},
+	// The index of the search. Its rows are SQLite's own: TestTheSearchFindsWhatItFound.
+	{"submissions_fts", "data", "rowid IN (SELECT rowid FROM submissions WHERE id = '{held 31 days}')"},
+	{"submissions_fts_data", "id", "1"},
+	{"submissions_fts_data", "block", "1"},
+	{"submissions_fts_idx", "segid term pgno", "1"},
+	{"submissions_fts_docsize", "id sz", "1"},
+	{"submissions_fts_config", "k v", "1"},
+}
+
+func inPlace(old *oldInstall, condition string) string {
+	for name, id := range old.ID {
+		condition = strings.ReplaceAll(condition, "{"+name+"}", id)
+	}
+	return strings.ReplaceAll(condition, "{pending}", "'"+strings.Join(old.Mail["pending"], "', '")+"'")
+}
+
+// tables lists the tables of a database, and the columns of each.
+func tables(t *testing.T, db *sql.DB) map[string][]string {
+	t.Helper()
+	out := map[string][]string{}
+	if err := support.Each(db, "SELECT t.name, c.name FROM sqlite_master t, pragma_table_info(t.name) c WHERE t.type = 'table'", func(row []string) error {
+		out[row[0]] = append(out[row[0]], row[1])
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	return out
+}
+
+// rowsOf returns the rows of a table in their order, each as one line of text
+// with the values just as the file has them.
+func rowsOf(t *testing.T, db *sql.DB, table string, columns []string, but string) []string {
+	t.Helper()
+	exact := make([]string, len(columns))
+	for i, c := range columns {
+		exact[i] = "hex(" + c + ")" // a date is not read as one, and a wrong letter is not mended
+	}
+	query := "SELECT " + strings.Join(columns, " || '', ") + " || '', " + strings.Join(exact, " || '.' || ") + " FROM " + table
+	if but != "" {
+		query += " WHERE NOT (" + but + ")"
+	}
+	var out []string
+	if err := support.Each(db, query+" ORDER BY rowid", func(row []string) error {
+		out = append(out, fmt.Sprintf("%q", row))
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	return out
+}
+
+// allRows returns every row of every table but the search's own.
+func allRows(t *testing.T, path string) map[string][]string {
+	t.Helper()
+	db := openRead(t, path)
+	out := map[string][]string{}
+	for table, columns := range tables(t, db) {
+		if !strings.HasPrefix(table, "submissions_fts") {
+			out[table] = rowsOf(t, db, table, columns, "")
+		}
+	}
+	if len(out) < 5 {
+		t.Fatalf("%s holds only the tables %v", path, slices.Sorted(maps.Keys(out)))
+	}
+	return out
+}
+
+// uncompared says which columns of a database the list misses, and what is in
+// the list and not in the database.
+func uncompared(has map[string][]string, compared map[string][]string) []string {
+	var out []string
+	for table, columns := range has {
+		for _, c := range columns {
+			if !slices.Contains(compared[table], c) {
+				out = append(out, table+"."+c+" is compared by nothing")
+			}
+		}
+	}
+	for table, columns := range compared {
+		for _, c := range columns {
+			if !slices.Contains(has[table], c) {
+				out = append(out, table+"."+c+" is not in the old database")
+			}
+		}
+	}
+	slices.Sort(out)
+	return out
+}
+
+func TestEveryColumnIsCompared(t *testing.T) { // GRD-AC3
+	t.Parallel()
+	_, before, _ := upgraded(t)
+	compared := map[string][]string{}
+	for _, k := range everyColumn {
+		compared[k.table] = append(compared[k.table], strings.Fields(k.columns)...)
+	}
+	has := tables(t, openRead(t, before))
+	for _, problem := range uncompared(has, compared) {
+		t.Errorf("GRD-AC3 %s", problem)
+	}
+	if n := len(has); n < 20 {
+		t.Errorf("only %d tables were found in the old database", n)
+	}
+
+	// The check itself: it must see a table and a column nobody thought of.
+	has["invoices"], has["users"] = []string{"id"}, append(has["users"], "phone")
+	compared["forms"] = append(compared["forms"], "color")
+	want := []string{"forms.color is not in the old database", "invoices.id is compared by nothing", "users.phone is compared by nothing"}
+	if got := uncompared(has, compared); !slices.Equal(got, want) {
+		t.Errorf("with two columns too many and one too few it says %q, want %q", got, want)
+	}
+}
+
+// TestTheOldDataWouldShowALoss: a comparison says nothing about a column that is
+// empty in every row, or a table with one row.
+func TestTheOldDataWouldShowALoss(t *testing.T) { // GRD-AC3
+	t.Parallel()
+	_, before, _ := upgraded(t)
+	db := openRead(t, before)
+	for table, columns := range tables(t, db) {
+		if strings.HasPrefix(table, "submissions_fts") || table == "sqlite_sequence" {
+			continue
+		}
+		if n := value(t, db, "SELECT count(*) FROM "+table); n == "0" || n == "1" {
+			t.Errorf("%s has %s rows", table, n)
+		}
+		for _, c := range columns {
+			if value(t, db, "SELECT count(*) FROM "+table+" WHERE "+c+" || '' NOT IN ('', '0', '{}')") == "0" {
+				t.Errorf("%s.%s says nothing in any row", table, c)
+			}
+		}
+	}
+}
+
+func TestEveryRowIsKept(t *testing.T) { // GRD-AC3, GRD-R3
+	t.Parallel()
+	old, before, after := upgraded(t)
+	was, now := openRead(t, before), openRead(t, after)
+	for _, k := range everyColumn {
+		if k.may == "1" {
+			continue
+		}
+		columns, but := strings.Fields(k.columns), inPlace(old, k.may)
+		a, b := rowsOf(t, was, k.table, columns, but), rowsOf(t, now, k.table, columns, but)
+		if len(a) == 0 {
+			t.Errorf("%s: nothing to compare", k.table)
+		}
+		if len(a) != len(b) {
+			t.Errorf("GRD-AC3 %s has %d rows, had %d", k.table, len(b), len(a))
+		}
+		for i := range min(len(a), len(b)) {
+			if a[i] != b[i] {
+				t.Errorf("GRD-AC3 %s, row %d is\n%.600s\nwas\n%.600s", k.table, i, b[i], a[i])
+				break
+			}
+		}
+	}
+	if got := value(t, now, "SELECT count(*) FROM submissions WHERE id = ?", old.ID["held 31 days"]); got != "0" {
+		t.Error("GRD-AC3 the message held for 31 days is still there")
+	}
+	if got := value(t, now, "SELECT count(*) FROM broadcasts WHERE status != 'done'"); got != "0" {
+		t.Errorf("GRD-R3 %s emails to a waitlist are not done", got)
+	}
+}
+
+// TestDatesAreMovedToToday: the helper moves every date there is, and only by
+// that is a stored message as old as it was.
+func TestDatesAreMovedToToday(t *testing.T) {
+	t.Parallel()
+	old, before, _ := upgraded(t)
+	db := openRead(t, before)
+	for called, days := range map[string]string{"held 31 days": "31", "held 29 days": "29", "held by an agent": "2"} {
+		// The upgrade was a moment ago, so the whole days are the same.
+		if got := value(t, db, "SELECT cast((unixepoch('now') - unixepoch(held_at)) / 86400 AS INTEGER) || '' FROM submissions WHERE id = ?", old.ID[called]); got != days {
+			t.Errorf("%q is held for %s days today, want %s", called, got, days)
+		}
+	}
+	moved, err := support.DateColumns(db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	date := regexp.MustCompile(`^\d{4}-\d\d-\d\d[T ]\d\d:\d\d`)
+	for table, columns := range tables(t, db) {
+		for _, c := range columns {
+			isDate := slices.Contains(moved, [2]string{table, c})
+			if err := support.Each(db, "SELECT DISTINCT "+c+" || '' FROM "+table+" WHERE "+c+" || '' != ''", func(row []string) error {
+				if date.MatchString(row[0]) != isDate {
+					t.Errorf("%s.%s holds %.40q, and is it moved? %v", table, c, row[0], isDate)
+				}
+				return nil
+			}); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	if got := support.MoveText("a 2026-12-31T23:59:59Z b 2026-02-28 23:00:00 c 2026-12-31", 2*time.Hour); got != "a 2027-01-01T01:59:59Z b 2026-03-01 01:00:00 c 2026-12-31" {
+		t.Errorf("the dates in a text became %q", got)
+	}
+}
+
+func TestAnAgentIsToldTheSame(t *testing.T) { // GRD-AC3, GRD-AC5: counts, settings, marks, reasons, scores, dates, rules
+	t.Parallel()
+	old, _, after := upgraded(t)
+	r, _ := serve(t, after)
+	old.answersAsBefore(t, through(r), old.Token["everything"])
+}
+
+func TestTheSearchFindsWhatItFound(t *testing.T) { // GRD-AC3
+	t.Parallel()
+	_, _, after := upgraded(t)
+	if _, err := openOld(t, after).Exec("INSERT INTO submissions_fts(submissions_fts, rank) VALUES ('integrity-check', 1)"); err != nil {
+		t.Errorf("GRD-AC3 the index of the search does not fit the messages: %v", err)
+	}
+}
+
+func TestTheSettingsAreShownAsTheyWere(t *testing.T) { // GRD-AC3
+	t.Parallel()
+	old, _, after := upgraded(t)
+	r, s := serve(t, after)
+	owner := as(t, r, s, "admin")
+	if len(old.Settings) != 8 { // five forms and three waitlists
+		t.Fatalf("the old version showed %d pages of settings, want 8", len(old.Settings))
+	}
+	for path, was := range old.Settings {
+		now := filled(t, must(t, owner.get(path), http.StatusOK), path)
+		for field, value := range was {
+			// A browser sends each line of a text field with both marks, and a page may hold either.
+			if got := strings.ReplaceAll(now.Get(field), "\r\n", "\n"); !now.Has(field) || got != strings.ReplaceAll(value, "\r\n", "\n") {
+				t.Errorf("GRD-AC3 %s: %s is %q, was %q", path, field, got, value)
+			}
+		}
+		// Saved as the page shows them, they stay the same.
+		must(t, owner.post(path, now), http.StatusFound)
+		if again := filled(t, must(t, owner.get(path), http.StatusOK), path); again.Encode() != now.Encode() {
+			t.Errorf("GRD-AC3 %s: saved unchanged, it is %v, was %v", path, again, now)
+		}
+	}
+}
+
+func TestTheDownloadsAreTheSame(t *testing.T) { // GRD-AC3
+	t.Parallel()
+	old, _, after := upgraded(t)
+	r, s := serve(t, after)
+	owner := as(t, r, s, "admin")
+	if len(old.Exports) != 8 {
+		t.Fatalf("the old version gave %d files, want 8", len(old.Exports))
+	}
+	for path, was := range old.Exports {
+		got, want := must(t, owner.get(path), http.StatusOK).body, support.MoveText(was, old.by)
+		if at := difference(got, want); at >= 0 {
+			t.Errorf("GRD-AC3 %s is, from byte %d,\n%.200q\nwas\n%.200q", path, at, got[at:], want[at:])
+		}
+	}
+}
+
+// difference is where two texts are first not the same, or -1.
+func difference(a, b string) int {
+	for i := range min(len(a), len(b)) {
+		if a[i] != b[i] {
+			return i
+		}
+	}
+	if len(a) != len(b) {
+		return min(len(a), len(b))
+	}
+	return -1
+}
+
+func TestTheCommandsListTheSame(t *testing.T) { // GRD-AC3: people, and everybody's tokens with their rights and forms
+	t.Parallel()
+	old, _, after := upgraded(t)
+	p := newProgram(t, forAnyFolder(t))
+	p.db = after
+	lastUsed := regexp.MustCompile(`(?m)\d{4}-\d\d-\d\d \d\d:\d\d$`) // to the minute, so moving it can round
+	if len(old.Commands) != 4 {
+		t.Fatalf("the old version was given %d commands, want 4", len(old.Commands))
+	}
+	for words, was := range old.Commands {
+		out, err := p.run(nil, strings.SplitN(words, " ", 3)...).Output()
+		want := lastUsed.ReplaceAllString(support.MoveText(was, old.by), "a date")
+		if got := lastUsed.ReplaceAllString(string(out), "a date"); err != nil || got != want {
+			t.Errorf("GRD-AC3 %s: %v\n%s\nwas\n%s", words, err, got, want)
+		}
+	}
+}
+
+// TestTheOwnerSeesEverythingAgain looks at the pages: what is in the database
+// must also be shown.
+func TestTheOwnerSeesEverythingAgain(t *testing.T) { // GRD-AC3, GRD-R4
+	t.Parallel()
+	old, _, after := upgraded(t)
+	r, s := serve(t, after)
+	owner, zoe := as(t, r, s, "admin"), as(t, r, s, "Zoë O'Brien")
+	for _, tc := range []struct {
+		who  *visitor
+		path string
+		want []string
+	}{
+		{owner, "/admin/forms", []string{"Contact", "Bewerbungen – Café „Zoë“ 🚀 O'Brien & <b>Söhne</b>", `Nobody has "written" here`, "From the first version", "Orders and returns, Orders and returns"}},
+		{owner, "/admin/users", []string{"admin", "jonas", "Zoë O'Brien", "by-command"}},
+		{owner, "/admin/rules", []string{"rude.person@example.com", "spam.example.net", "198.51.100.7", "203.0.113.64/28", "cheap widgets",
+			"friend@example.org", "always welcome", "partner.example.org", "2001:db8::1", "2001:db8:aaaa::/48", "unused.example.org"}},
+		{owner, "/admin/waitlists", []string{`Früher Zugang – "Launch" & more 🎈`, "Plain", "Nobody signed up"}},
+		{owner, "/admin/tokens", []string{"everything", "reads", "careers alone", "expired", "Assistant", "app.example.com"}},
+		{zoe, "/admin/tokens", []string{"Zoës “two” forms", `Zoës "Helfer" 🤖`}},
+		{owner, "/admin/waitlists/" + old.ID["launch"], []string{"ana@example.com", "ben@example.com", "full-mailbox@example.com", "cleo@example.com", "dora@example.com", "emil@example.com"}},
+		{owner, "/admin/quarantine?sel=" + old.ID["held 29 days"], []string{"Newer Spam", "viagra"}},
+	} {
+		words := must(t, tc.who.get(tc.path), http.StatusOK).words
+		for _, want := range tc.want {
+			if !strings.Contains(words, want) {
+				t.Errorf("GRD-AC3 %s does not show %q: %.1500s", tc.path, want, words)
+			}
+		}
+	}
+	for _, gone := range []string{"taken back", "Disconnected"} {
+		if words := must(t, owner.get("/admin/tokens"), http.StatusOK).words; strings.Contains(words, gone) {
+			t.Errorf("GRD-R4 /admin/tokens shows %q, which was ended before the upgrade", gone)
+		}
+	}
+	_, counts := menu(must(t, owner.get("/admin/account"), http.StatusOK))
+	if counts["Quarantine"] != "8" {
+		t.Errorf("GRD-AC3 the menu counts %q held messages, want 8: nine, and one held too long", counts["Quarantine"])
+	}
+}

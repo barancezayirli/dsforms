@@ -1,0 +1,317 @@
+{
+  "made_at": "2026-12-22T07:25:26Z",
+  "version": "1.1.0",
+  "told": [
+    {
+      "tool": "list_forms",
+      "args": null,
+      "answer": {
+        "forms": [
+          {
+            "created_at": "2026-12-22T07:25:26Z",
+            "held": 0,
+            "id": "996d820d-2e88-4d8f-bfeb-ba3191b4e9fb",
+            "name": "Ünused",
+            "received": 0,
+            "submit_path": "/f/996d820d-2e88-4d8f-bfeb-ba3191b4e9fb",
+            "unread": 0
+          },
+          {
+            "created_at": "2026-12-22T07:25:26Z",
+            "email_to": "contact@example.com",
+            "held": 2,
+            "id": "a33e24ec-9ba3-43c0-9f79-e9e687df2d16",
+            "name": "Contact 1.1.0",
+            "received": 5,
+            "submit_path": "/f/a33e24ec-9ba3-43c0-9f79-e9e687df2d16",
+            "unread": 4
+          }
+        ]
+      }
+    },
+    {
+      "tool": "list_filter_rules",
+      "args": null,
+      "answer": {
+        "rules": [
+          {
+            "created_at": "2026-12-22T07:25:26Z",
+            "hits": 0,
+            "id": "dc08832d-4d8e-4ace-8309-ff3da8795c32",
+            "kind": "allow",
+            "type": "domain",
+            "value": "partner.example.org"
+          },
+          {
+            "created_at": "2026-12-22T07:25:26Z",
+            "hits": 1,
+            "id": "4f13df81-6a1c-4399-8052-2f19a5906ad6",
+            "kind": "block",
+            "note": "since 1.1.0",
+            "type": "email",
+            "value": "blocked@example.com"
+          }
+        ]
+      }
+    },
+    {
+      "tool": "get_stats",
+      "args": null,
+      "answer": {
+        "days": 7,
+        "per_form": [
+          {
+            "form_id": "a33e24ec-9ba3-43c0-9f79-e9e687df2d16",
+            "held": 2,
+            "name": "Contact 1.1.0",
+            "read": 1,
+            "received": 5,
+            "unread": 4
+          },
+          {
+            "form_id": "996d820d-2e88-4d8f-bfeb-ba3191b4e9fb",
+            "held": 0,
+            "name": "Ünused",
+            "read": 0,
+            "received": 0,
+            "unread": 0
+          }
+        ],
+        "quarantined": 2,
+        "total_accepted_submissions": 5,
+        "unread": 4,
+        "waitlist_entries": 3
+      }
+    },
+    {
+      "tool": "list_submissions",
+      "args": {
+        "form_id": "a33e24ec-9ba3-43c0-9f79-e9e687df2d16",
+        "limit": 100,
+        "status": "unread"
+      },
+      "answer": {
+        "count": 4,
+        "status": "unread",
+        "submissions": [
+          {
+            "created_at": "2026-12-22T07:25:26Z",
+            "fields": {
+              "email": "p2@example.com",
+              "message": "Message 2",
+              "name": "Person 2"
+            },
+            "form_id": "a33e24ec-9ba3-43c0-9f79-e9e687df2d16",
+            "form_name": "Contact 1.1.0",
+            "held": false,
+            "id": "6c1043a4-53b3-4988-b01f-9bd2c5339d53",
+            "ip": "192.0.2.3",
+            "read": false,
+            "spam_score": 0,
+            "spam_threshold": 6
+          },
+          {
+            "created_at": "2026-12-22T07:25:26Z",
+            "fields": {
+              "email": "p0@example.com",
+              "message": "Message 0",
+              "name": "Person 0"
+            },
+            "form_id": "a33e24ec-9ba3-43c0-9f79-e9e687df2d16",
+            "form_name": "Contact 1.1.0",
+            "held": false,
+            "id": "7eb5df81-ea83-4082-8e78-3f5e80725128",
+            "ip": "192.0.2.1",
+            "read": false,
+            "spam_score": 0,
+            "spam_threshold": 6
+          },
+          {
+            "created_at": "2026-12-22T07:25:26Z",
+            "fields": {
+              "email": "p1@example.com",
+              "message": "Message 1",
+              "name": "Person 1"
+            },
+            "form_id": "a33e24ec-9ba3-43c0-9f79-e9e687df2d16",
+            "form_name": "Contact 1.1.0",
+            "held": false,
+            "id": "c6b40c97-e1e6-478f-97ef-5eeb7e84961c",
+            "ip": "192.0.2.2",
+            "read": false,
+            "spam_score": 0,
+            "spam_threshold": 6
+          },
+          {
+            "created_at": "2026-12-22T07:25:26Z",
+            "fields": {
+              "email": "p3@example.com",
+              "message": "Message 3",
+              "name": "Person 3"
+            },
+            "form_id": "a33e24ec-9ba3-43c0-9f79-e9e687df2d16",
+            "form_name": "Contact 1.1.0",
+            "held": false,
+            "id": "c823f9a8-8214-4856-a0f4-38bb15f89b47",
+            "ip": "192.0.2.4",
+            "read": false,
+            "spam_score": 0,
+            "spam_threshold": 6
+          }
+        ]
+      }
+    },
+    {
+      "tool": "list_submissions",
+      "args": {
+        "form_id": "a33e24ec-9ba3-43c0-9f79-e9e687df2d16",
+        "limit": 100,
+        "status": "read"
+      },
+      "answer": {
+        "count": 1,
+        "status": "read",
+        "submissions": [
+          {
+            "created_at": "2026-12-22T07:25:26Z",
+            "fields": {
+              "email": "p4@example.com",
+              "message": "Message 4",
+              "name": "Person 4"
+            },
+            "form_id": "a33e24ec-9ba3-43c0-9f79-e9e687df2d16",
+            "form_name": "Contact 1.1.0",
+            "held": false,
+            "id": "4150e54c-910e-4f73-80b7-b1be04acf2d7",
+            "ip": "192.0.2.5",
+            "read": true,
+            "spam_score": 0,
+            "spam_threshold": 6
+          }
+        ]
+      }
+    },
+    {
+      "tool": "search_submissions",
+      "args": {
+        "limit": 100,
+        "query": "opening"
+      },
+      "answer": {
+        "count": 0,
+        "status": "all",
+        "submissions": []
+      }
+    },
+    {
+      "tool": "search_submissions",
+      "args": {
+        "limit": 100,
+        "query": "Müller"
+      },
+      "answer": {
+        "count": 0,
+        "status": "all",
+        "submissions": []
+      }
+    },
+    {
+      "tool": "search_submissions",
+      "args": {
+        "limit": 100,
+        "query": "O'Brien"
+      },
+      "answer": {
+        "count": 0,
+        "status": "all",
+        "submissions": []
+      }
+    },
+    {
+      "tool": "search_submissions",
+      "args": {
+        "limit": 100,
+        "query": "casino"
+      },
+      "answer": {
+        "count": 0,
+        "status": "all",
+        "submissions": []
+      }
+    },
+    {
+      "tool": "search_submissions",
+      "args": {
+        "limit": 100,
+        "query": "forty"
+      },
+      "answer": {
+        "count": 0,
+        "status": "all",
+        "submissions": []
+      }
+    },
+    {
+      "tool": "list_quarantine",
+      "args": {
+        "limit": 100
+      },
+      "answer": {
+        "submissions": [
+          {
+            "created_at": "2026-12-22T07:25:26Z",
+            "fields": {
+              "message": "<a href=\"http://x.example.com\">held for a link</a>"
+            },
+            "form_id": "a33e24ec-9ba3-43c0-9f79-e9e687df2d16",
+            "form_name": "Contact 1.1.0",
+            "held": true,
+            "id": "91c1445b-7518-4ea3-be81-07f9c9042d93",
+            "ip": "192.0.2.21",
+            "read": false,
+            "signals": [
+              {
+                "check": "markup",
+                "field": "message",
+                "match": "<a href",
+                "weight": 6
+              }
+            ],
+            "spam_score": 6,
+            "spam_threshold": 6
+          },
+          {
+            "created_at": "2026-12-22T07:25:26Z",
+            "fields": {
+              "email": "blocked@example.com",
+              "message": "held by a rule"
+            },
+            "form_id": "a33e24ec-9ba3-43c0-9f79-e9e687df2d16",
+            "form_name": "Contact 1.1.0",
+            "held": true,
+            "id": "b8e9b90d-4455-45f1-b96b-f4125b776bc8",
+            "ip": "192.0.2.20",
+            "read": false,
+            "signals": [
+              {
+                "check": "rule",
+                "match": "blocked@example.com",
+                "weight": 6
+              }
+            ],
+            "spam_score": 6,
+            "spam_threshold": 6
+          }
+        ],
+        "total": 2
+      }
+    }
+  ],
+  "settings": null,
+  "exports": null,
+  "commands": {
+    "user list": "USERNAME             CREATED\nadmin                2026-12-22 07:25:25\nmia                  2026-12-22 07:25:26\n"
+  },
+  "deliveries": null,
+  "posts": null
+}
