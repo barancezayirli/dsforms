@@ -1,5 +1,6 @@
 import { randomBytes } from 'node:crypto';
 import type { Page } from '@playwright/test';
+import { heldIn } from './seed.ts';
 
 /** A form made through its page, signed in: its id. */
 export async function newForm(page: Page, fields: Record<string, string>): Promise<string> {
@@ -21,7 +22,7 @@ export async function write(page: Page, form: string, messages: Record<string, s
 /** Gives every held message back to its inbox, as "Not spam" does: what is odd enough for a test is often held. */
 export async function restoreHeld(page: Page): Promise<void> {
   const list = await (await page.request.get('/admin/quarantine')).text();
-  for (const id of new Set([...list.matchAll(/\/admin\/quarantine\?sel=([0-9a-f-]{36})/g)].map((m) => m[1]))) {
+  for (const id of heldIn(list)) {
     const back = await page.request.post(`/admin/quarantine/${id}/restore`, { maxRedirects: 0 });
     if (back.status() !== 303) throw new Error(`${id} was not given back: ${back.status()}`);
   }

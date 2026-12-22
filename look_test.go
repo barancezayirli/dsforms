@@ -21,8 +21,6 @@ import (
 // the task that does it. It only gets shorter: a page is taken off by its task,
 // and one that follows the rules and is still here fails. Nothing is added.
 var notMoved = map[string]string{
-	"quarantine.html":       "T11",
-	"rules.html":            "T11",
 	"waitlists.html":        "T13",
 	"waitlist_new.html":     "T13",
 	"waitlist_edit.html":    "T13",

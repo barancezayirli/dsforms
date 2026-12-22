@@ -22,6 +22,9 @@ export interface Seeded {
   consent: { client: string; path: string };
 }
 
+/** The held messages that a page of the quarantine links to, whatever else its addresses say. */
+export const heldIn = (html: string) => new Set([...html.matchAll(/"\/admin\/quarantine\?[^"]*?\bsel=([0-9a-f-]{36})/g)].map((m) => m[1]));
+
 /** Fills the app through its own pages and addresses. Each call makes a new set, with names of its own. */
 export async function seed(app: App): Promise<Seeded> {
   const tag = randomBytes(4).toString('hex');
@@ -70,7 +73,7 @@ export async function seed(app: App): Promise<Seeded> {
   const from = `held-${tag}@example.com`;
   const heldIds = async () => {
     const { body } = await call('/admin/quarantine', 200);
-    return new Set([...body.matchAll(/\/admin\/quarantine\?sel=([0-9a-f-]{36})/g)].map((m) => m[1]));
+    return heldIn(body);
   };
   const before = await heldIds();
   await submit({ name: 'A seller', email: from, message: '<a href="http://example.com/offer">look</a>' });

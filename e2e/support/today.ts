@@ -4,9 +4,9 @@
  * and the notices around a page are not here. A task that restyles a page keeps all of it, or changes a line here and
  * says which line of the design does. `headings` are those over the columns of a table: a phone shows a list, which has
  * none (planning/design/brief.md, "On a phone"). `notOnAPhone` are the controls that a picture leaves out there, and
- * that have another way.
+ * that have another way; `onlyOnAPhone` are those that a wider screen has no use for.
  */
-export const today: Record<string, { words: string[]; controls: string[]; headings?: string[]; notOnAPhone?: string[] }> = {
+export const today: Record<string, { words: string[]; controls: string[]; headings?: string[]; notOnAPhone?: string[]; onlyOnAPhone?: string[] }> = {
   'sign in': { words: [], controls: ['Username', 'Password', 'Log in'] },
   'sign in, refused': { words: ['Invalid username or password.'], controls: ['Username', 'Password', 'Log in'] },
   'sign in, after a sign-out that did not finish': { words: ['could not be ended on the server', 'change your password'], controls: ['Username', 'Password', 'Log in'] },
@@ -69,8 +69,9 @@ export const today: Record<string, { words: string[]; controls: string[]; headin
   'search, nothing found': { words: ['0 results for zzqxnothing', 'Nothing matched', 'Held submissions are not searched'], controls: ['Check quarantine'] },
   quarantine: {
     words: ['Auto-deleted after 30 days', 'threshold 6', 'Awaiting review', 'Retention', 'A seller', '2001:db8::', 'why it was held', 'score 6 / 6', 'Link markup', 'field message', 'Restoring moves this submission back'],
-    controls: ['Tune filter', 'Empty quarantine', 'Select this held submission', 'A seller', 'Not spam', 'Confirm spam', 'Block this IP', 'Block sender', 'Allowlist sender', 'Report as a false positive'],
+    controls: ['Tune filter', 'Empty quarantine', 'Select this submission from A seller', 'A seller', 'Not spam', 'Delete', 'Block this IP address', 'Block this sender', 'Always allow this sender', 'Report a mistake'],
     headings: ['From', 'Signals', 'Score'],
+    onlyOnAPhone: ['Back to the list'], // GRD-AC45: a wide screen has the list beside it
   },
   rules: {
     words: ['Blocklist', 'Custom keywords', 'Score threshold', 'Allowlist'],

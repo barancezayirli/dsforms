@@ -73,7 +73,14 @@ func (v *visitor) send(req *http.Request) answer {
 
 func (v *visitor) get(path string) answer {
 	v.t.Helper()
-	return v.send(httptest.NewRequest("GET", site+path, nil))
+	return v.send(httptest.NewRequest("GET", site+withoutPlace(path), nil))
+}
+
+// withoutPlace is what a browser asks the server for: an address without the place on
+// its page.
+func withoutPlace(path string) string {
+	path, _, _ = strings.Cut(path, "#")
+	return path
 }
 
 func (v *visitor) post(path string, form url.Values) answer {

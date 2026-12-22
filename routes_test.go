@@ -22,6 +22,12 @@ import (
 // the routes must not depend on them being present.
 func testRouter(t *testing.T) (*chi.Mux, *store.Store) {
 	t.Helper()
+	return testRouterWith(t, func(*serverDeps) {})
+}
+
+// testRouterWith is testRouter with something else in it: a mailer, a setting.
+func testRouterWith(t *testing.T, change func(*serverDeps)) (*chi.Mux, *store.Store) {
+	t.Helper()
 
 	dbPath := filepath.Join(t.TempDir(), "routes.db")
 	s, err := store.New(dbPath)
@@ -35,11 +41,13 @@ func testRouter(t *testing.T) (*chi.Mux, *store.Store) {
 		t.Fatalf("parseTemplates: %v", err)
 	}
 
-	return routes(serverDeps{
+	deps := serverDeps{
 		store:     s,
 		cfg:       config.Config{DBPath: dbPath, BaseURL: "https://example.com", SecretKey: strings.Repeat("a", 32), RateBurst: 100, RatePerMinute: 600},
 		templates: templates,
-	}), s
+	}
+	change(&deps)
+	return routes(deps), s
 }
 
 // TestRoutesServeTheStyledErrorPages pins the production wiring of the error

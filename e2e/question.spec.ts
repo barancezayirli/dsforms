@@ -51,10 +51,27 @@ const all: Asks[] = [
     name: 'the button over the held messages, outside its form',
     path: () => '/admin/quarantine',
     before: (page, d) => tick(page, d.form.name),
-    button: (page) => page.locator('[data-bulk-bar]').getByRole('button', { name: 'Confirm spam' }),
+    button: (page) => page.locator('.bar').getByRole('button', { name: 'Delete', exact: true }),
     says: 'Delete the selected submissions permanently?',
-    yes: 'Confirm spam',
+    yes: 'Delete',
+    // The bar gives messages back too, so what it sends says which of the two.
+    sends: (d) => ({ to: expect.stringMatching(/^\/admin\/quarantine\//), fields: expect.arrayContaining([['ids', d.held.id]]) }),
+  },
+  {
+    name: 'the button of the held message that is open', // GRD-D8
+    path: (d) => `/admin/quarantine?sel=${d.held.id}`,
+    button: (page) => page.locator('#held-panel').getByRole('button', { name: 'Delete', exact: true }),
+    says: 'Delete this submission permanently?',
+    yes: 'Delete',
     sends: (d) => ({ to: '/admin/quarantine/delete', fields: [['ids', d.held.id]] }),
+  },
+  {
+    name: 'the button that empties the quarantine', // GRD-AC23
+    path: () => '/admin/quarantine',
+    button: (page) => page.getByRole('button', { name: 'Empty quarantine' }),
+    says: /^.*\b1 held submission\b.* This cannot be undone\.$/,
+    yes: 'Empty quarantine',
+    sends: () => ({ to: '/admin/quarantine/empty', fields: [] }),
   },
   {
     name: 'a form in the side panel',

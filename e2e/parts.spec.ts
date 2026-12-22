@@ -87,9 +87,9 @@ for (const name of ['home', 'form', 'rules', 'waitlist', 'users', 'tokens']) {
 
 test('T7: a row that is pointed at or picked has round corners', async ({ page, seeded }) => {
   await signIn(page);
-  for (const [path, link] of [['/admin', `/admin/forms/${seeded.form.id}`], [`/admin/quarantine?sel=${seeded.held.id}`, `/admin/quarantine?sel=${seeded.held.id}`]]) {
+  for (const [path, link] of [['/admin', `[href="/admin/forms/${seeded.form.id}"]`], [`/admin/quarantine?sel=${seeded.held.id}`, `[href*="sel=${seeded.held.id}"]`]]) {
     await page.goto(path);
-    const row = page.getByRole('main').locator('tbody tr').filter({ has: page.locator(`a[href="${link}"]`) });
+    const row = page.getByRole('main').locator('tbody tr').filter({ has: page.locator(`a${link}`) });
     if (path === '/admin') await row.hover();
     const box = (await row.boundingBox())!;
     const [edge] = await pixels(page, [{ x: Math.ceil(box.x), y: Math.ceil(box.y), width: 40 }]);

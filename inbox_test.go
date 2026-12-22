@@ -115,13 +115,23 @@ func mainOf(a answer) answer {
 	return piece(a, "main", "<main"+text)
 }
 
-// inboxRows are the messages of a list, from top to bottom, each by its id.
-func inboxRows(a answer) (order []string, rows map[string]answer) {
+var (
+	messageLink = regexp.MustCompile(`/submissions/([^/"?]+)(?:\?[^"]*)?"`)
+	heldLink    = regexp.MustCompile(`"/admin/quarantine\?(?:[^"]*[&;])?sel=([^&"#]+)`)
+)
+
+// inboxRows are the messages of a list, from top to bottom, each by its id, and
+// heldRows those of the quarantine.
+func inboxRows(a answer) (order []string, rows map[string]answer) { return listRows(a, messageLink) }
+func heldRows(a answer) (order []string, rows map[string]answer)  { return listRows(a, heldLink) }
+
+// listRows are the rows of a list, by the id in the link that each has.
+func listRows(a answer, link *regexp.Regexp) (order []string, rows map[string]answer) {
 	rows = map[string]answer{}
 	_, text, _ := strings.Cut(a.body, "<tbody")
 	text, _, _ = strings.Cut(text, "</tbody>")
 	for _, row := range strings.Split(text, "<tr")[1:] {
-		m := regexp.MustCompile(`/submissions/([^/"?]+)(?:\?[^"]*)?"`).FindStringSubmatch(row)
+		m := link.FindStringSubmatch(row)
 		if m == nil {
 			continue
 		}
@@ -233,20 +243,42 @@ func TestEveryColumnOfTheInboxHasAName(t *testing.T) { // GRD-R12
 	r, s := testRouter(t)
 	aForm(t, s, "f1", "Contact")
 	accepted(t, s, "f1", "a", time.Hour, map[string]string{"name": "Ada"})
-	a := must(t, admin(t, r).get("/admin/forms/f1"), 200)
-	_, head, _ := strings.Cut(a.body, "<thead")
-	head, _, _ = strings.Cut(head, "</thead>")
-	cells := regexp.MustCompile(`<th\b`).FindAllStringIndex(head, -1)
-	for i, at := range cells {
-		text, _, _ := strings.Cut(head[at[0]:], "</th>")
-		els, words := readHTML(text)
-		if words == "" && els[0].attr("aria-label") == "" {
-			t.Errorf("GRD-R12 column %d of the list has no name", i+1)
+	everyColumnHasAName(t, "GRD-R12", must(t, admin(t, r).get("/admin/forms/f1"), 200))
+}
+
+// everyColumnHasAName is about each list of a page, of which there is one or more.
+func everyColumnHasAName(t *testing.T, item string, a answer) {
+	t.Helper()
+	tables := strings.Split(a.body, "<table")[1:]
+	if len(tables) == 0 {
+		t.Errorf("%s %s has no list", item, a.path)
+	}
+	for n, table := range tables {
+		table, _, _ = strings.Cut(table, "</table>")
+		head, body, _ := strings.Cut(table, "</thead>")
+		cells := regexp.MustCompile(`<th\b`).FindAllStringIndex(head, -1)
+		for i, at := range cells {
+			text, _, _ := strings.Cut(head[at[0]:], "</th>")
+			els, words := readHTML(text)
+			if words == "" && els[0].attr("aria-label") == "" {
+				t.Errorf("%s %s, list %d: column %d has no name", item, a.path, n+1, i+1)
+			}
+		}
+		row, _, _ := strings.Cut(body, "</tr>")
+		if len(cells) == 0 || strings.Count(row, "<td") != len(cells) {
+			t.Errorf("%s %s, list %d: %d names over %d columns", item, a.path, n+1, len(cells), strings.Count(row, "<td"))
 		}
 	}
-	if row := theRow(t, a, "a"); len(cells) == 0 || strings.Count(row.body, "<td") != len(cells) {
-		t.Errorf("GRD-R12 %d names over %d columns", len(cells), strings.Count(row.body, "<td"))
+}
+
+// mainHeadings is how many of them a page has.
+func mainHeadings(a answer) (n int) {
+	for _, el := range a.elements {
+		if el.name == "h1" {
+			n++
+		}
 	}
+	return n
 }
 
 func TestARowWithoutANameOrATextShowsWhatWasFilledIn(t *testing.T) { // GRD-AC20, forms.inbox.8
@@ -713,21 +745,12 @@ func TestEachOfTheThreePagesHasOneMainHeading(t *testing.T) { // GRD-R12
 	v := admin(t, r)
 	for _, path := range []string{"/admin/forms/f1", "/admin/forms/f2", "/admin/forms/f1/submissions/a", "/admin/forms/f1/submissions/odd",
 		"/admin/search", "/admin/search?q=boxes", "/admin/search?q=nothing"} {
-		a := must(t, v.get(path), 200)
-		n := 0
-		for _, el := range a.elements {
-			if el.name == "h1" {
-				n++
-			}
-		}
-		if n != 1 {
+		if n := mainHeadings(must(t, v.get(path), 200)); n != 1 {
 			t.Errorf("GRD-R12 %s has %d main headings, want one", path, n)
 		}
 	}
-	for _, el := range opened(v, "/admin/forms/f1/submissions/a").elements {
-		if el.name == "h1" {
-			t.Error("GRD-R12 the side panel has a main heading, over that of the page behind it")
-		}
+	if mainHeadings(opened(v, "/admin/forms/f1/submissions/a")) != 0 {
+		t.Error("GRD-R12 the side panel has a main heading, over that of the page behind it")
 	}
 }
 
@@ -772,13 +795,17 @@ func TestEveryPlaceNamesTheSenderByOneRule(t *testing.T) { // GRD-D23
 		panel := opened(v, path)
 		recent := mainOf(must(t, v.get("/admin"), 200))
 		_, after, _ := strings.Cut(recent.body, `href="`+path+`"`)
-		_, inQuarantine, _ := strings.Cut(mainOf(must(t, v.get("/admin/quarantine"), 200)).body, "<tbody")
+		inQuarantine := must(t, v.get("/admin/quarantine?sel=held"), 200)
+		_, rows := heldRows(inQuarantine)
 		names := map[string]string{
 			"the inbox": sender(theRow(t, must(t, v.get("/admin/forms/f1"), 200), id)),
 			"the panel": sender(must(t, panel, 200)),
 			"the page":  sender(mainOf(must(t, v.get(path), 200))),
 			"search":    sender(mainOf(must(t, v.get("/admin/search?q=findme"), 200))),
 			"Overview":  sender(piece(recent, "Recent", after)),
+			// Both, since T11.
+			"the quarantine":      sender(rows["held"]),
+			"a held message open": sender(heldPanel(t, inQuarantine)),
 		}
 		want := tt.want
 		if want == "" {
@@ -791,10 +818,6 @@ func TestEveryPlaceNamesTheSenderByOneRule(t *testing.T) { // GRD-D23
 			if name != want {
 				t.Errorf("GRD-D23 %v: %s names %q, want %q", tt.fields, place, name, want)
 			}
-		}
-		// That page gets its new look, and so the part "person", in T11.
-		if row := piece(recent, "quarantine", inQuarantine); !strings.HasPrefix(strings.TrimPrefix(row.words, "> "), want+" ") {
-			t.Errorf("GRD-D23 %v: the quarantine names %.60q, want %q", tt.fields, row.words, want)
 		}
 		if _, err := s.DB().Exec("DELETE FROM submissions"); err != nil {
 			t.Fatal(err)

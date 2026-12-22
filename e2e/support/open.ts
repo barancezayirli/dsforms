@@ -19,3 +19,9 @@ export async function open(page: Page, allowStatus: Allows['allowStatus'], entry
     expect(await page.content(), `${path} shows what seed made`).toContain(words);
   }
 }
+
+/** Returns when an answer that was under way before this has been given, and shown if the page shows it. */
+export async function afterOneMore(page: Page, path: string): Promise<void> {
+  await page.request.get(path); // As long as another answer takes, and more.
+  await page.evaluate(() => new Promise((next) => requestAnimationFrame(() => requestAnimationFrame(next))));
+}
