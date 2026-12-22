@@ -39,3 +39,12 @@ The gate ends at its affected-tests step, on the time limit only: under `-race`,
 `TestACommandThatClosesDuringTheSwapLeavesTheRestoredLog` takes 41 s (1 s without), most likely its 60 MB write.
 It holds the restore mutex, so the `internal/backup` tests queued behind it are reported slow too.
 The test author's to change.
+
+## Fix round 3
+
+Commit: acea53c. All unit tests, `TestRestoresBesideCommands` 5 times, `T6-docker.sh` and all six gate steps pass.
+
+- `internal/sqlfile/beside.go` has the list of a database's files, what stands beside a name, and the words for
+  the steps. `config` and `backup` build every message from it; `config` no longer imports `backup`.
+- The restore is in `internal/backup/restore.go`.
+- `TestARestoreKilledAfterAnyStep` took 8.8 s alone under `-race` and 10.1 s in one gate run (limit 10 s).
