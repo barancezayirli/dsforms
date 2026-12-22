@@ -32,3 +32,4 @@ Commit `a2ef4ff`. Gate 6/6 (`T10-gate3.out`); both fuzz tests 150 s each.
 - N4: `sender.ReadsAsItself`, asked at the sign-up door; `ReadAddress` moved to `internal/sender/address.go` with it, since `handler` doesn't import `mail`.
 - N5: `internal/letter/address.go`; the list of endings is gone. `www` counts with any of the four dots. Control characters that end no line are skipped when a name is judged, as what nobody sees is.
 - N6: `letter.ForWaitlist`. N7: `bounded` in `internal/mail/smtp.go` notes the `HELO` line, as `smtp.Client` doesn't tell the greeting.
+- N8 (takes N7 back): `logIn` in `internal/mail/smtp.go`, commit `a127b53`; gate 6/6 on the third run (`T10-gate4.out`), the first two had one test over the time limit under load.
