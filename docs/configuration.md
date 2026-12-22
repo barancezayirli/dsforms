@@ -13,7 +13,7 @@ SMTP — it just has nowhere to send the notification.
 | `SMTP_PORT` | No | `587` | SMTP port |
 | `SMTP_USER` | No | — | SMTP username (empty for auth-free servers like Mailpit) |
 | `SMTP_PASS` | No | — | SMTP password |
-| `SMTP_FROM` | For email | — | From address, e.g. `Formward <noreply@example.com>` |
+| `SMTP_FROM` | For email | — | From address, e.g. `Formward <noreply@example.com>`. With several addresses the first is used. Without one, the text is the sender's name and `SMTP_USER` the address; see [SMTP providers](#smtp-providers). |
 | `LISTEN_ADDR` | No | `:8080` | HTTP listen address |
 | `BASE_URL` | No | — | Public URL. Sets the `Secure` cookie flag, builds links in emails, and acts as one of the origins `_redirect` may point at. |
 | `DB_PATH` | No | `/data/formward.db` | SQLite database path. Unset, an install that has `/data/dsforms.db` from before the rename keeps using it. With both files there, the app does not start until this names one. |
@@ -41,6 +41,15 @@ SMTP — it just has nowhere to send the notification.
 
 Any SMTP server works; these are just the ones with a tested example.
 
+If `SMTP_FROM` holds no address and `SMTP_USER` is not one either (such as
+`apikey`), the text stands as it is and the server is told `SMTP_USER`. Without
+`SMTP_USER`, a single word is taken as it is, and anything else is refused with a
+reason in the log.
+
+A mail server has 30 seconds to connect and for each step, and 5 minutes to
+confirm an email. An email that was handed over and not confirmed may have
+arrived, so it is not sent again.
+
 ## Emails
 
 Every email has a styled version, light or dark as the reader's mail program is,
@@ -50,7 +59,8 @@ outside, and what a visitor typed is shown as text.
 The email about a new message is titled with the sender's name, or with the
 form's name when there is no name or no message. It shows up to ten fields and
 the first 1,000 characters of the message, a button that opens the message, and a
-link to the form's settings.
+link to the form's settings. A long name is cut in the title and kept whole
+among the fields.
 
 ## Spam filtering
 

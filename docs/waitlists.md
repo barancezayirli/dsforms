@@ -52,12 +52,18 @@ The email has the waitlist's name at its top, the subject as its title, and your
 text with its line breaks. A web address you write can be clicked. One with a
 template variable inside it is shown as text, and so is anything a visitor typed.
 
+In these emails a person's name is one line of at most 100 characters. A name
+that holds a web address is left out, since signing up needs no proof that the
+address is one's own; your list and its export have it as typed. Where there is
+no name, the blank before `{{name}}` goes too: "Hi {{name}}," reads "Hi,".
+
 ## Broadcasting
 
 Open a waitlist and click **Send broadcast**. It looks like the confirmation and
 takes the same template variables, filled in for each person. The queue is restart-safe: if the
 server dies mid-send it resumes where it stopped rather than starting over or
-double-sending.
+double-sending. A delivery the mail server did not confirm is marked failed,
+with that reason, and is not sent again.
 
 | Variable | Default | Description |
 |----------|---------|-------------|

@@ -206,7 +206,8 @@ Verified with `go list -f '{{join .Imports "\n"}}'`, not from memory:
 - `mcpserver` → redact, screen, store
 - `auth`, `webhook` → store · `mail` → letter, sender, store · `ratelimit` → safe
 - `backup` → sqlfile
-- `flash`, `letter`, `oauth`, `redact`, `safe`, `sender`, `sqlfile` and `urlsafe` import nothing from `internal/`
+- `letter` → sender
+- `flash`, `oauth`, `redact`, `safe`, `sender`, `sqlfile` and `urlsafe` import nothing from `internal/`
 
 `backup` used to import `store`, for one parameter: `Import(s *store.Store, …)`,
 which called two methods on it. Naming those two in an interface `backup`
@@ -223,7 +224,8 @@ diagram claimed `mail` for two rounds because nobody did, and it claimed
 **Rules that follow:**
 
 - **An email is a `letter.Letter`, and only `mail` sends it.** `letter` makes both
-  versions; `mail` writes the head, in one function. A colour of the look stands
+  versions; `mail` writes the head, in one function. `letter` asks `sender`, to
+  cut a person's name as a list does, and nothing else of ours. A colour of the look stands
   in `internal/letter/letter.html` too, because an email can't use `app.css`.
   Which field names the sender, which is the text and how a list cuts it are
   `sender`'s, for pages and emails alike.
