@@ -263,6 +263,16 @@ func TestAPackageTheSavedOutputHasNoFigureOfFailsTheCheck(t *testing.T) { // T15
 	}
 }
 
+// A package that is tested and has not one statement has nothing to be measured.
+func TestAPackageWithoutAStatementIsNotShort(t *testing.T) { // T15-AC1, C2
+	t.Parallel()
+	saved := measured("", "95.0") + measured("/internal/desk", "95.0") + measured("/internal/vault", "95.0") +
+		"ok  \tshop.example/app/internal/lamp\t0.012s\tcoverage: [no statements]\n"
+	if said, passed := judged(t, coverConf, saved); !passed || names(said, "internal/lamp") {
+		t.Errorf("T15-AC1 it fails the check or is named\n%s", said)
+	}
+}
+
 // Go itself is run here, since the case is what it says of a package without tests.
 func TestAPackageWithoutTestsCountsAsNothing(t *testing.T) { // T15-AC1
 	t.Parallel()
