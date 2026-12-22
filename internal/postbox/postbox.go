@@ -24,6 +24,7 @@ import (
 type Mail struct {
 	From  string   // what MAIL FROM said, without its brackets
 	To    []string // what each RCPT TO said, without its brackets
+	Asked string   // what MAIL FROM said after the address, such as "SMTPUTF8"
 	Login string
 	Raw   string // head and body, every byte as sent, the doubled dots undone
 }
@@ -43,6 +44,9 @@ type Box struct {
 	// as "RCPT". "TLS" is the handshake and "TEXT" the reading of the email, where
 	// all but "" stops.
 	Step func(step string) string
+
+	// UTF8 makes the server offer to take bare accents, in an address and in a line.
+	UTF8 bool
 
 	// Cert makes the server offer to go on in private, with this certificate.
 	Cert *tls.Certificate
@@ -217,17 +221,25 @@ func (b *Box) serve(conn net.Conn) {
 		instead, usual := step(verb), "250 ok"
 		switch verb {
 		case "EHLO":
-			// No 8BITMIME: an email with bare accents in it is not allowed here.
-			usual = "250-postbox\r\n250 AUTH PLAIN"
+			// No 8BITMIME by itself: an email with bare accents in it is not allowed here.
+			usual = "250-postbox\r\n"
 			if !private {
-				usual = "250-postbox\r\n250-STARTTLS\r\n250 AUTH PLAIN"
+				usual += "250-STARTTLS\r\n"
 			}
+			if b.UTF8 {
+				usual += "250-8BITMIME\r\n250-SMTPUTF8\r\n"
+			}
+			usual += "250 AUTH PLAIN"
 		case "STARTTLS":
 			usual = "220 go on"
 		case "AUTH":
 			m.Login, usual = strings.TrimPrefix(rest, "PLAIN "), "235 welcome"
 		case "MAIL":
-			m = Mail{Login: m.Login, From: bare(rest, "FROM:")}
+			// What is asked for stands after the last bracket, which may be the address's own.
+			if at := strings.LastIndex(rest, ">"); at >= 0 {
+				rest, m.Asked = rest[:at+1], strings.TrimSpace(rest[at+1:])
+			}
+			m = Mail{Login: m.Login, Asked: m.Asked, From: bare(rest, "FROM:")}
 		case "RCPT":
 			m.To = append(m.To, bare(rest, "TO:"))
 		case "DATA":

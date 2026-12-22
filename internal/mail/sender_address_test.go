@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 	"testing/quick"
+	"unicode"
 
 	"github.com/barancezayirli/formward/internal/letter"
 	"github.com/barancezayirli/formward/internal/mail"
@@ -38,6 +39,10 @@ func sentFrom(t *testing.T, box *postbox.Box, kind, from, user string) (postbox.
 
 var fromLine = regexp.MustCompile(`(?m)^From:(.*(?:\r\n[ \t].*)*)\r\n`)
 
+// theAddress is an address at the end of a header, or alone in it. What stands
+// before its "@" may be in quotes, with anything inside.
+var theAddress = regexp.MustCompile(strings.ReplaceAll(`<ADDRESS>$|^ADDRESS$`, "ADDRESS", `(?:"(?:[^"\\]|\\.)*"|[^\s"<>]+)@[^\s<>]+`))
+
 // withoutAnAddress opens an email whose "From" need not have an address in it,
 // and returns what is there as it was sent, on one line. All else is read as
 // strictly as ever.
@@ -48,7 +53,8 @@ func withoutAnAddress(t *testing.T, m postbox.Mail) (e postbox.Email, from strin
 		t.Fatalf("no From in\n%.500s", m.Raw)
 	}
 	from = strings.TrimSpace(strings.ReplaceAll(m.Raw[at[2]:at[3]], "\r\n", ""))
-	if strings.IndexFunc(from, func(r rune) bool { return r != '\t' && (r < ' ' || r > '~') }) >= 0 {
+	// An address itself stands there as it is (T10-D2).
+	if around := theAddress.ReplaceAllString(from, ""); strings.IndexFunc(around, func(r rune) bool { return r != '\t' && (r < ' ' || r > '~') }) >= 0 {
 		t.Errorf("T10-1 the sender is not plain ASCII on one line: %q", from)
 	}
 	m.Raw = m.Raw[:at[0]] + "From: someone@example.com\r\n" + m.Raw[at[1]:]
@@ -95,8 +101,6 @@ func TestTheSenderAddressOfAnInstallKeepsWorking(t *testing.T) {
 		{from: `"Acme"  Forms`},
 		{from: `Acme <>`},
 		{from: `Acme @ Home`},
-		{from: `hallo@müller.example`}, // no address a head can hold, and the server may not take it
-		{from: `Müller <hallo@müller.example>`},
 		{from: strings.Repeat("Größe ", 60) + "x"},
 	} {
 		eachKind(t, func(t *testing.T, kind string) {
@@ -167,13 +171,98 @@ func TestWhateverIsTypedAsTheSenderAnEmailGoesOut(t *testing.T) {
 			e, _ := withoutAnAddress(t, m)
 			postbox.SameHeaders(t, e, harmless)
 			if user == login {
-				m.Open(t) // from one person, whose address can be read
+				// From one person, whose address can be read. One with accents stands
+				// there as it is, so it is read with an x for each.
+				at := fromLine.FindStringIndex(m.Raw)
+				m.Raw = m.Raw[:at[0]] + strings.Map(func(r rune) rune {
+					if r > unicode.MaxASCII {
+						return 'x'
+					}
+					return r
+				}, m.Raw[at[0]:at[1]]) + m.Raw[at[1]:]
+				m.Open(t)
 			}
 		}
 		return !t.Failed()
 	}
 	if err := quick.Check(holds, &quick.Config{MaxCount: 100}); err != nil {
 		t.Errorf("T10-1 %v", err)
+	}
+}
+
+// T10-D2: an address with letters outside ASCII goes out as 1.3.0 sent it, seen with
+// its own mail.go: as it was typed, to the server and in the head, whether or not
+// the server offers SMTPUTF8. Where it does, Go's net/smtp asks for that. A name
+// beside it is encoded like any other.
+func TestAnAddressWithAccentsGoesOutAsItIs(t *testing.T) {
+	t.Parallel()
+	for _, address := range []string{"hallo@müller.example", "jürgen@example.com", "山田@例え.example", "ελένη.κ@example.com"} {
+		eachKind(t, func(t *testing.T, kind string) {
+			for _, offers := range []bool{true, false} {
+				box := postbox.Start(t, &postbox.Box{UTF8: offers})
+				asked := map[bool]string{true: "BODY=8BITMIME SMTPUTF8"}[offers]
+				for _, tt := range []struct{ from, name, to string }{
+					{address, "", "me@example.com"},
+					{"Müller, Söhne <" + address + ">", "Müller, Söhne", "me@example.com"},
+					{address + ", two@example.com", "", "me@example.com"},
+					{"Acme <hello@acme.example>", "Acme", address},
+					{"Acme <hello@acme.example>", "Acme", "Ada <" + address + ">"},
+					{address, "", address},
+				} {
+					for _, user := range []string{"", login, "apikey"} {
+						m := &mail.Mailer{Host: box.Host, Port: box.Port, From: tt.from, User: user, Pass: "secret"}
+						before := len(box.Got())
+						if err := kinds[kind](m, tt.to, "Contact"); err != nil {
+							t.Errorf("T10-D2 from %q to %q, SMTP_USER %q, SMTPUTF8 %v: %v. 1.3.0 sent it", tt.from, tt.to, user, offers, err)
+							continue
+						}
+						got := box.Got()[before]
+						from, to := "hello@acme.example", "me@example.com"
+						if strings.Contains(tt.from, address) {
+							from = address
+						}
+						if strings.Contains(tt.to, address) {
+							to = address
+						}
+						told := user
+						if user == "" {
+							told = from
+						}
+						if got.From != told || !slices.Equal(got.To, []string{to}) || got.Asked != asked {
+							t.Errorf("T10-D2 the server was told %q to %q %q, want %q to %q %q", got.From, got.To, got.Asked, told, to, asked)
+						}
+						// All else is read as strictly as ever, with a plain address in its place.
+						if n := strings.Count(got.Raw, address); n != strings.Count(from+to, address) {
+							t.Errorf("T10-D2 the address stands %d times in\n%.300s", n, got.Raw)
+						}
+						const plain = "plain@example.com"
+						got.Raw = strings.ReplaceAll(got.Raw, address, plain)
+						e := got.Open(t)
+						if e.From != (netmail.Address{Name: tt.name, Address: strings.ReplaceAll(from, address, plain)}) || e.To.Address != strings.ReplaceAll(to, address, plain) {
+							t.Errorf("T10-D2 the email from %q to %q says it is from %+v to %+v", tt.from, tt.to, e.From, e.To)
+						}
+					}
+				}
+			}
+		})
+	}
+}
+
+// T10-D2: whether such an address will do is for the server to say, and its reason
+// is what the log gets.
+func TestAServerThatRefusesAnAddressIsQuoted(t *testing.T) {
+	t.Parallel()
+	for _, step := range []string{"MAIL", "RCPT"} {
+		eachKind(t, func(t *testing.T, kind string) {
+			box := postbox.Start(t, &postbox.Box{Step: at(step, "553 no accents here")})
+			m := &mail.Mailer{Host: box.Host, Port: box.Port, From: "hallo@müller.example"}
+			if err := kinds[kind](m, "jürgen@example.com", "Contact"); err == nil || !strings.Contains(err.Error(), "no accents here") {
+				t.Errorf("T10-D2 a server that refuses at %s gave %v", step, err)
+			}
+			if n := len(box.Got()); n != 0 {
+				t.Errorf("T10-D2 %d emails were taken", n)
+			}
+		})
 	}
 }
 

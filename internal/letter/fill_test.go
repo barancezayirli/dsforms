@@ -105,10 +105,16 @@ func TestANameWithAWebAddressIsLeftOut(t *testing.T) {
 		strings.Repeat("a", 95) + " https://a.example", // where it would be cut
 		"Ada\r\nevil.example",
 	}
+	// T10-D1: in any capitals, the common endings, and two letters after a part of
+	// two letters or more.
+	for _, ending := range []string{"com", "net", "org", "info", "biz", "io", "co", "app", "dev", "xyz", "online", "shop", "site", "top", "club", "me", "de", "uk"} {
+		title := strings.ToUpper(ending[:1]) + ending[1:]
+		names = append(names, "evil."+ending, "Evil."+title, "EVIL."+strings.ToUpper(ending), "Ada, see Evil."+title+"/x", "(Shop.Evil."+title+")", "Ada@Evil."+title+".")
+	}
 	for _, address := range []string{
 		"https://evil.example/a", "http://evil", "HTTPS://Evil.Example", "ftp://evil", "x://y",
 		"www.evil.example", "www.evil", "WWW.Evil.Example",
-		"evil.example", "evil.com", "shop.evil.example", "evil-shop.co.uk", "EVIL.EXAMPLE", "münchen.example", "24.evil.example", "ada@evil.example",
+		"evil.example", "evil.com", "shop.evil.example", "evil-shop.co.uk", "münchen.example", "24.evil.example", "ada@evil.example",
 	} {
 		for _, around := range [][2]string{{"", ""}, {"Ada ", " now"}, {"(", ")"}, {"Ada, ", "."}, {"Ada:", "/x?y=1"}, {"“", "”!"}, {"אדה ", " שלום"}, {"<a href=\"", "\">x</a>"}} {
 			names = append(names, around[0]+address+around[1])
@@ -121,11 +127,13 @@ func TestANameWithAWebAddressIsLeftOut(t *testing.T) {
 	}
 }
 
-// T10-N1: a dot alone makes no address, in any script.
+// T10-N1, T10-D1: a dot alone makes no address, in any script, nor does a name that
+// begins as a common ending does.
 func TestANameWithADotIsKept(t *testing.T) {
 	t.Parallel()
 	for _, name := range []string{
-		"J.R.R. Tolkien", "J.R.R.Tolkien", "St. John", "Dr.Who", "Dr. Who", "J. Smith", "J.Smith", "Sammy Davis Jr.", "Ada B.", "Ph.D. Ada", "Ada...", "Ada. Bob.",
+		"J.R.R. Tolkien", "J.R.R.Tolkien", "St. John", "Dr.Who", "Dr. Who", "J. Smith", "J.Smith", "St.John", "J.Wu", "J.Li Wu", "DR.WHO",
+		"Dr.Cooper", "Dr.Melissa", "Dr.Ionescu", "Dr.Topol", "St.Clubb", "Dr.Dee", "Sammy Davis Jr.", "Ada B.", "Ph.D. Ada", "Ada...", "Ada. Bob.",
 		"Yılmaz Ö.", "Ж. Иванов", "И.Иванов", "Γ. Παπαδόπουλος", "د. أحمد", "د.أحمد", "山田 太郎", "महेश कुमार", "김민준", "ד\"ר כהן",
 		"O'Brien-Smith, Ada", "Ada: Bob / Eve", "wwwilma", "<b>Dora</b> & Co", "👩‍🚀 Ada", "http", "Ada @ Boxworks", "1. FC Köln",
 	} {
