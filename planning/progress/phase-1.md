@@ -10,3 +10,4 @@
 - 2026-12-21 19:11 T1 reviewed (Opus, no findings)
 - 2026-12-21 19:12 T1 done: gates passed at 34c0458
 - 2026-12-21 19:13 T3 claimed by phase-1/t3-name (tests now, the build after T2 merges)
+- 2026-12-21 19:13 T2 reviewed (Sonnet, 1 critical, 6 others); fix round 1, tests 1d2158e
