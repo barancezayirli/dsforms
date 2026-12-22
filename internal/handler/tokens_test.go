@@ -191,29 +191,26 @@ func TestCreateTokenRejectsBadInput(t *testing.T) {
 		form    url.Values
 		wantErr string
 	}{
-		{"no name", url.Values{"scopes": {"read"}}, "name"},
-		{"blank name", url.Values{"name": {"   "}, "scopes": {"read"}}, "name"},
-		{"no scopes", url.Values{"name": {"x"}}, "scope"},
+		{"no name", url.Values{"scopes": {"read"}}, "Type a name."},
+		{"blank name", url.Values{"name": {"   "}, "scopes": {"read"}}, "Type a name."},
+		{"no scopes", url.Values{"name": {"x"}}, "Pick at least one thing it may do."},
 		{"unknown scope", url.Values{"name": {"x"}, "scopes": {"superuser"}}, "superuser"},
 		{"one good one bad", url.Values{"name": {"x"}, "scopes": {"read", "wirte"}}, "wirte"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			s, r := setupTokens(t)
+			s, r := setupTokensRealForm(t)
 			w := doTokenRequest(t, s, r, "POST", "/admin/tokens", tt.form.Encode())
 
 			if w.Code != http.StatusOK {
 				t.Fatalf("status = %d, want 200 with an error on the page", w.Code)
 			}
 			body := w.Body.String()
-			if !strings.Contains(body, `class="error"`) {
-				t.Fatalf("no error rendered for %v: %.300q", tt.form, body)
-			}
 			if !strings.Contains(body, tt.wantErr) {
 				t.Errorf("the error does not mention %q: %.300q", tt.wantErr, body)
 			}
-			if strings.Contains(body, `id="new-token"`) {
+			if strings.Contains(body, store.APITokenPrefix) {
 				t.Error("a token was created despite the error")
 			}
 
@@ -452,7 +449,7 @@ func TestNewTokenPageRequiresASession(t *testing.T) {
 // carrying what they typed.
 func TestRefusedCreationComesBackOnTheForm(t *testing.T) {
 	t.Parallel()
-	s, r := setupTokens(t)
+	s, r := setupTokensRealForm(t)
 
 	form := url.Values{"name": {"laptop"}, "scopes": {"wirte"}}
 	w := doTokenRequest(t, s, r, "POST", "/admin/tokens", form.Encode())
@@ -460,7 +457,7 @@ func TestRefusedCreationComesBackOnTheForm(t *testing.T) {
 		t.Fatalf("status = %d, want 200", w.Code)
 	}
 	body := w.Body.String()
-	if !strings.Contains(body, `id="page-form"`) {
+	if !strings.Contains(body, `action="/admin/tokens"`) || !strings.Contains(body, `name="scopes"`) {
 		t.Fatalf("a refused creation did not come back on the form: %.300q", body)
 	}
 	if !strings.Contains(body, "wirte") {

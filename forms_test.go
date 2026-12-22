@@ -361,7 +361,7 @@ func saysWhy(t *testing.T, where string, a answer, wrong map[string]string) {
 	}
 	for _, el := range a.elements {
 		says, is := wrong[el.attr("name")]
-		if !is || el.name != "input" {
+		if !is || el.name != "input" && el.name != "textarea" {
 			if el.has("aria-invalid") {
 				t.Errorf("%s: %s is marked as wrong, and is not", where, el.attr("name"))
 			}

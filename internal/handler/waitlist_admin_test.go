@@ -137,7 +137,7 @@ func TestWaitlistCreateRequiresName(t *testing.T) {
 	if w.Code != http.StatusOK { // re-renders form with error
 		t.Errorf("status = %d, want 200 (re-render)", w.Code)
 	}
-	if !strings.Contains(w.Body.String(), "name is required") {
+	if !strings.Contains(w.Body.String(), "Type a name.") {
 		t.Error("expected validation error in body")
 	}
 }
@@ -555,7 +555,7 @@ func TestBroadcastDetailShowsCounts(t *testing.T) {
 	if w.Code != http.StatusOK {
 		t.Fatalf("status = %d, want 200", w.Code)
 	}
-	if !strings.Contains(w.Body.String(), "Pending") {
+	if !strings.Contains(w.Body.String(), "Waiting") {
 		t.Error("body should show delivery status counts")
 	}
 }
@@ -610,7 +610,7 @@ func TestWaitlistNewPage(t *testing.T) {
 	if w.Code != http.StatusOK {
 		t.Fatalf("status = %d, want 200", w.Code)
 	}
-	if !strings.Contains(w.Body.String(), "New Waitlist") {
+	if !strings.Contains(w.Body.String(), "New waitlist") {
 		t.Error("body should contain the new-waitlist form heading")
 	}
 }
@@ -627,8 +627,8 @@ func TestBroadcastPageRenders(t *testing.T) {
 	if w.Code != http.StatusOK {
 		t.Fatalf("status = %d, want 200", w.Code)
 	}
-	if !strings.Contains(w.Body.String(), "Broadcast") {
-		t.Error("body should render the broadcast compose page")
+	if !strings.Contains(w.Body.String(), "Write to everyone") {
+		t.Error("body should render the page to write to the waitlist")
 	}
 }
 
@@ -644,7 +644,7 @@ func TestWaitlistEditRequiresName(t *testing.T) {
 	if w.Code != http.StatusOK {
 		t.Errorf("status = %d, want 200 (re-render)", w.Code)
 	}
-	if !strings.Contains(w.Body.String(), "name is required") {
+	if !strings.Contains(w.Body.String(), "Type a name.") {
 		t.Error("expected validation error in body")
 	}
 	got, _ := s.GetWaitlist("wl")

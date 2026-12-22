@@ -1,4 +1,4 @@
-import type { Page } from '@playwright/test';
+import type { Locator, Page } from '@playwright/test';
 
 export interface Read {
   /** Every word a person can see, one space between them. Not the menu's. */
@@ -128,4 +128,15 @@ export async function tabTo(page: Page, what: RegExp) {
     await page.keyboard.press('Tab');
   }
   throw new Error(`Tab does not reach ${what}, only ${passed.join(', ')}`);
+}
+
+/** The box around some words that has to be scrolled sideways to read them all, or null when it fits. */
+export async function scrolling(words: Locator) {
+  const box = await words.evaluateHandle((el) => {
+    for (let at: Element | null = el; at && at.tagName !== 'MAIN'; at = at.parentElement) {
+      if (getComputedStyle(at).overflowX !== 'visible' && at.scrollWidth > at.clientWidth + 1) return at;
+    }
+    return null;
+  });
+  return box.asElement();
 }

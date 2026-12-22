@@ -93,16 +93,26 @@ const all: Asks[] = [
     sends: (d) => ({ to: `/admin/forms/${d.form.id}/delete`, fields: [] }),
   },
   {
+    name: 'the button that deletes a waitlist with its people', // GRD-AC27
+    path: (d) => `/admin/waitlists/${d.waitlist.id}/edit`,
+    button: (page) => page.getByRole('button', { name: 'Delete waitlist' }),
+    title: (d) => `Delete ${d.waitlist.name}?`,
+    says: /^Its 1 signup .*This can't be undone\.$/,
+    yes: 'Delete waitlist',
+    sends: (d) => ({ to: `/admin/waitlists/${d.waitlist.id}/delete`, fields: [] }),
+  },
+  {
     name: 'an email to a waitlist, whose question is on the button',
     path: (d) => `/admin/waitlists/${d.waitlist.id}/broadcast`,
     before: async (page) => {
       await page.getByLabel('Subject').fill('We open');
-      await page.getByLabel('Body').fill('Today.');
+      await page.getByLabel('Text').fill('Today.');
     },
-    button: (page) => page.getByRole('button', { name: 'Send broadcast' }),
+    button: (page) => page.getByRole('button', { name: 'Send to 1 person' }),
     enter: (page) => page.getByLabel('Subject'),
-    says: /^Send this broadcast to .+ recipients\? It cannot be recalled\.$/,
-    yes: 'Send broadcast',
+    title: () => 'Send to 1 person?', // GRD-AC27
+    says: /^.*can't take it back\.$/,
+    yes: 'Send to 1 person',
     sends: (d) => ({ to: `/admin/waitlists/${d.waitlist.id}/broadcast`, fields: [['subject', 'We open'], ['body', 'Today.']] }),
   },
 ];

@@ -272,10 +272,10 @@ var pageMarkers = map[string][]string{
 	"submission_detail.html": {"Link markup", "backlinks", "2 of 612", "Hidden instructions", "forged chat turn"},
 	"waitlist_detail.html":   {"a@example.com"},
 	"broadcast_detail.html":  {"Hi"},
-	"broadcast_new.html":     {"42 recipient"},
+	"broadcast_new.html":     {"42 people"},
 	"users.html":             {"admin"},
 	"tokens.html":            {"dsf_shown_once", "laptop", "read, write", "https://x.example/mcp", "All forms", "careers bot", "Claude Desktop", "claude.example", "/admin/tokens/grants/g1/delete"},
-	"token_new.html":         {"laptop", "Create token", "All forms", "Only the forms I choose", "Contact"},
+	"token_new.html":         {"laptop", "Make the token", "All forms", "Only the ones I choose", "Contact"},
 
 	// No populated/empty split: these render the same shape whatever the data,
 	// so a marker would pin nothing. Stated rather than omitted, so the next

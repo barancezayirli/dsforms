@@ -343,7 +343,7 @@ test.describe('the frame around every page', () => {
       await signIn(page);
       let letThrough = () => {};
       const held = new Promise<void>((go) => (letThrough = go));
-      await page.route('**/static/app.js*', async (route) => {
+      await page.route('**/static/*.js*', async (route) => {
         await held;
         await route.continue();
       });

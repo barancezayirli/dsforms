@@ -1,12 +1,12 @@
 import { randomBytes } from 'node:crypto';
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import type { Locator, Page } from '@playwright/test';
+import type { Page } from '@playwright/test';
 import { expectFitForAFinger, expectNoSidewaysScroll, fitsAndCanBeRead, phone, tablet, wide } from './support/expect.ts';
 import { newForm } from './support/made.ts';
 import { open } from './support/open.ts';
 import { pages } from './support/pages.ts';
-import { readPage } from './support/read.ts';
+import { readPage, scrolling } from './support/read.ts';
 import { signIn } from './support/signin.ts';
 import { expect, inOwnApp, test } from './support/test.ts';
 
@@ -113,17 +113,6 @@ test.describe('on a phone', () => {
     }
   });
 });
-
-/** The box around some words that has to be scrolled sideways to read them all, or null when it fits. */
-async function scrolling(words: Locator) {
-  const box = await words.evaluateHandle((el) => {
-    for (let at: Element | null = el; at && at.tagName !== 'MAIN'; at = at.parentElement) {
-      if (getComputedStyle(at).overflowX !== 'visible' && at.scrollWidth > at.clientWidth + 1) return at;
-    }
-    return null;
-  });
-  return box.asElement();
-}
 
 test.describe('with JavaScript off', () => {
   test.use({ javaScriptEnabled: false });

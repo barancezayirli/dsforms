@@ -151,7 +151,7 @@ func theRow(t *testing.T, a answer, id string) answer {
 	return rows[id]
 }
 
-var personName = regexp.MustCompile(`(?s)<[^>]*\bclass="[^"]*\bperson-name\b[^"]*"[^>]*>(.*?)</`)
+var personName = regexp.MustCompile(`<[^>]*\bclass="[^"]*\bperson-name\b[^"]*"[^>]*>\s*(?:<[^>]*>\s*)*([^<]*)`)
 
 // sender is the name a part of a page gives to who wrote: the first it shows,
 // as the part "person" does.

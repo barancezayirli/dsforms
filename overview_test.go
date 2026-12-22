@@ -452,7 +452,8 @@ func wentWrong(a answer) bool {
 }
 
 // neverFalse fails when a page that could not read everything says so nowhere,
-// or shows anything but the true figure or a dash. The menu shows no figure then.
+// or shows anything but the true figure or a dash. The menu shows no figure then,
+// or that of fillAmounts, unless truth has another as "menu Waitlists".
 func neverFalse(t *testing.T, where string, a answer, got, truth numbers) {
 	t.Helper()
 	if !strings.Contains(a.words, notAll) {
@@ -476,6 +477,9 @@ func neverFalse(t *testing.T, where string, a answer, got, truth numbers) {
 	}
 	_, counts := menu(a)
 	for name, want := range map[string]string{"Forms": "14", "Waitlists": "5", "Quarantine": "21"} {
+		if more, has := truth["menu "+name]; has {
+			want = more
+		}
 		if n, has := counts[name]; has && n != want {
 			t.Errorf("GRD-D22 %s: the menu shows %s at %s, want %s or nothing", where, n, name, want)
 		}
@@ -648,7 +652,7 @@ func TestTheOldChartColoursAreGone(t *testing.T) { // GRD-AC18, GRD-AC19
 	t.Parallel()
 	l := shipped(t)
 	for _, old := range []string{"--a-500", "--a-700", "--a-800"} {
-		for file, text := range map[string]string{"static/app.css": l.css, "home.html": l.templates["home.html"], "dashboard.html": l.templates["dashboard.html"]} {
+		for file, text := range map[string]string{"the stylesheet": l.css, "home.html": l.templates["home.html"], "dashboard.html": l.templates["dashboard.html"]} {
 			if strings.Contains(text, old) {
 				t.Errorf("%s still has %s", file, old)
 			}
