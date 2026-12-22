@@ -10,9 +10,11 @@ Commit: the one with `Tests: T9`. Stub: `DeleteSubmissions` gives a count, alway
 | D23 | inbox_test.go: 14 ways to give a name; list, panel, page, search, Overview, quarantine | red |
 | AC21 | message_test.go: fields and text, panel = page, reply, hidden lines, deleted while opened red; typed words, spam check, ends, held, "Message" in any spelling green | |
 | AC22, D24 | search_page_test.go, deleted_test.go: with their form, 50 newest, 50 and 51 red; anything typed green | |
+| AC20, 21 | added: e2e, after a delete the same page and rows, with and without a script; the menu's number after a message was opened | red |
+| AC20, 21 | added: inbox_test.go, a delete never leads out of the inbox | green |
 | AC20, 22 | inbox_size_test.go: 10,000 messages ask and read no more than 200 | green |
 | AC20-22 | look_test.go: the three pages are off the list, `message-fields` is a part | red |
-| AC20-22, 32, 34, R13 | e2e/messages.spec.ts, 25 tests: 14 red, 11 green; question.spec.ts: the row's button, 4 red | |
+| AC20-22, 32, 34, R13 | e2e/messages.spec.ts, 28 tests: 17 red, 11 green; question.spec.ts: the row's button, 4 red | |
 
 Browser: 25 tests, 37 s of work, about 9 s of a full run (1.7 min) with four workers, once green.
 Size today (busy machine), 200 → 10,000 messages: inbox 8 queries, 5 → 11 ms; a message 7, 3 → 17 ms; search 4, 10 ms → 6.6 s when all match, for `ORDER BY rank` over the join. Picking the ids first and sorting by date: 9 ms. inbox_size_test.go takes 14 s until then.
@@ -24,7 +26,8 @@ Size today (busy machine), 200 → 10,000 messages: inbox 8 queries, 5 → 11 ms
 - Reply is for a field `email` in any case, with a valid address, escaped. One h1 a page, none in the panel; the part `empty` has an h1 of its own. No "Close" on the page.
 - A message under another form's address is "Page not found" and stays unread. A failed read is 500, not 404. The total can be a dash too, with the messages still listed.
 - `DeleteSubmission` of what is gone gives `ErrNotFound`. `SearchSubmissions` also serves MCP `search_submissions`: its order becomes newest first there too.
-- app.js: a late answer must not replace a newer one; focus stays on "Older"; after closing, the row and the numbers are as after a reload; after Back, picks and "Rows" are true (`pageshow`). Without a script the bar and a button beside "Rows" must be there.
+- After a delete: carry `page` and `size` in the addresses (row, Older/Newer, forms' `action`), not in fields: question.spec.ts compares those. `PaginationFrom` already gives the last page.
+- app.js: a late answer must not replace a newer one; focus stays on "Older"; after closing, the row, the numbers and the menu's number (gone at 0) are as after a reload; after Back, picks and "Rows" are true (`pageshow`). Without a script the bar and a button beside "Rows" must be there.
 - Too wide today: the notice "form created" with a long name (`.notice` does not break words), a long form name's tag in search, a field's long name in a message.
 
 ## For the ui-checker (light and dark; 1280, 768, 390; there are no pictures of search: use the brief)

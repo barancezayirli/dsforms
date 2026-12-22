@@ -31,6 +31,9 @@ async function inbox(page: Page, people: string[]): Promise<{ form: string; path
   return { form, path, names };
 }
 
+/** The address of a message as the list has it, without what may be said there of the list. */
+const address = async (link: Locator) => (await link.getAttribute('href'))!.split('?')[0]!;
+
 /** What has the focus, where it is, and whether a person can see that it has it. */
 const focused = (page: Page) =>
   page.evaluate(() => {
@@ -62,6 +65,54 @@ const pushedSideways = (part: Locator) =>
         return e.checkVisibility() && s.overflowX !== 'visible' && s.textOverflow !== 'ellipsis' && !e.closest('.code') && e.clientWidth > 1 && e.scrollWidth > e.clientWidth + 1;
       })
       .map((e) => `<${e.tagName.toLowerCase()} class="${e.getAttribute('class') ?? ''}"> ${e.scrollWidth} in ${e.clientWidth}`));
+
+/**
+ * On the second page of 50 of 54 messages, deletes one from its row, one from where it is read, one reached from there
+ * with "Older", and then the last one, picked. Each time the person stays there; when the page is gone, on the last one.
+ */
+async function deletesOnTheSecondPage(page: Page, scripts: boolean): Promise<void> {
+  const { form, path } = await inbox(page, ['Ada', 'Kenji', 'Omar', 'Sofia']);
+  await write(page, form, Array.from({ length: 50 }, (_, i) => ({ name: `Later ${i}`, message: `Another question ${i}` })));
+  await page.goto(`${path}?size=50`);
+  const first = await senders(page);
+  expect(first).toHaveLength(50);
+  await page.goto(`${path}?size=50&page=2`);
+  let left = await senders(page);
+  expect(left).toHaveLength(4);
+  const sure = async () => {
+    if (scripts) await page.getByRole('dialog').filter({ hasText: 'This cannot be undone.' }).getByRole('button', { name: /^Delete/ }).click();
+  };
+  const reader = scripts ? panel(page) : main(page);
+  const isLeft = async (how: string, names: string[]) => {
+    await expect(rows(page).locator('.person-name'), `${how}: the messages of the page`).toHaveText(names);
+    await expect(page.getByText('1 submission deleted.'), how).toBeVisible();
+    expect(new URL(page.url()).pathname, how).toBe(path);
+    await expect(main(page).getByLabel('Rows'), how).toHaveValue('50');
+    left = names;
+  };
+
+  await rows(page).first().getByRole('button', { name: /^Delete submission/ }).click();
+  await sure();
+  await isLeft('from its row', left.slice(1));
+
+  await rows(page).first().getByRole('link', { name: left[0], exact: true }).click();
+  await reader.getByRole('button', { name: 'Delete submission' }).click();
+  await sure();
+  await isLeft('where it is read', left.slice(1));
+
+  await rows(page).first().getByRole('link', { name: left[0], exact: true }).click();
+  await expect(reader.getByText('51 of 52')).toBeVisible();
+  await older(page).click();
+  await expect(reader.getByText('52 of 52')).toBeVisible();
+  await reader.getByRole('button', { name: 'Delete submission' }).click();
+  await sure();
+  await isLeft('after "Older"', left.slice(0, 1));
+
+  await rows(page).first().locator('label').click();
+  await main(page).getByRole('button', { name: 'Delete', exact: true }).click();
+  await sure();
+  await isLeft('the last one of the page, picked', first);
+}
 
 test.describe('it fits, and can be read in both themes', () => {
   const items: Record<string, string> = {
@@ -240,10 +291,10 @@ test.describe('in an app of its own', () => {
 
   test('GRD-AC21: a message that comes late does not take the place of the one opened after it', async ({ page }) => {
     const { path, names } = await inbox(page, ['Ada', 'Kenji', 'Omar']);
-    const slow = await rows(page).nth(0).getByRole('link', { name: names[0] }).getAttribute('href');
-    const quick = await rows(page).nth(2).getByRole('link', { name: names[2] }).getAttribute('href');
+    const slow = await address(rows(page).nth(0).getByRole('link', { name: names[0] }));
+    const quick = await address(rows(page).nth(2).getByRole('link', { name: names[2] }));
     let held: Route | undefined;
-    await page.route(`**${slow}`, (route) => { held = route; });
+    await page.route((url) => url.pathname === slow, (route) => { held = route; });
     await rows(page).nth(0).getByRole('link', { name: names[0] }).click();
     await expect.poll(() => !!held, 'the first is asked for').toBe(true);
     await rows(page).nth(2).getByRole('link', { name: names[2] }).click();
@@ -261,7 +312,7 @@ test.describe('in an app of its own', () => {
 
   test('GRD-AC21: a message opened after the sign-in has ended leads to the sign-in page, and then to the message', async ({ page, context, allowStatus }) => {
     const { names } = await inbox(page, ['Ada']);
-    const href = await rows(page).first().getByRole('link', { name: names[0] }).getAttribute('href');
+    const href = await address(rows(page).first().getByRole('link', { name: names[0] }));
     allowStatus(401);
     await context.clearCookies();
     await rows(page).first().getByRole('link', { name: names[0] }).click();
@@ -275,7 +326,7 @@ test.describe('in an app of its own', () => {
 
   test('GRD-AC21: a message deleted in another window is opened from the list: the page says that it is gone', async ({ page, allowStatus }) => {
     const { names } = await inbox(page, ['Ada', 'Kenji']);
-    const href = (await rows(page).first().getByRole('link', { name: names[0] }).getAttribute('href'))!;
+    const href = await address(rows(page).first().getByRole('link', { name: names[0] }));
     await page.request.post(`/admin/submissions/${href.split('/').at(-1)}/delete`);
     allowStatus(404);
     await rows(page).first().getByRole('link', { name: names[0] }).click();
@@ -408,8 +459,43 @@ test.describe('in an app of its own', () => {
     await expect(result).toBeFocused();
   });
 
+  test('GRD-AC20, GRD-AC21: after a delete the person is on the same page of the list, with as many rows', async ({ page }) => {
+    await deletesOnTheSecondPage(page, true);
+  });
+
+  test('GRD-AC21: the number in the menu is what a reload would show after messages were opened', async ({ page }) => {
+    const { names } = await inbox(page, ['Ada', 'Kenji', 'Omar']);
+    const menu = page.getByRole('link', { name: /^Forms/ }).and(page.locator('.nav-item'));
+    const close = async () => {
+      await page.keyboard.press('Escape');
+      await expect(panel(page).getByRole('dialog')).toHaveCount(0);
+    };
+    const says = async (when: string, words: RegExp) => {
+      await expect(menu, when).toHaveText(words);
+      await page.reload();
+      await expect(menu, `${when}, loaded again`).toHaveText(words);
+    };
+    await expect(menu).toHaveText(/^\s*Forms\s*3\s*$/);
+    for (const when of ['one was opened', 'the same one again']) {
+      await rows(page).first().getByRole('link', { name: names[0] }).click();
+      await expect(panel(page).getByText(`from ${names[0]}`)).toBeVisible();
+      await close();
+      await says(when, /^\s*Forms\s*2\s*$/);
+    }
+    await rows(page).nth(1).getByRole('link', { name: names[1] }).click();
+    await expect(panel(page).getByText('2 of 3')).toBeVisible();
+    await older(page).click();
+    await expect(panel(page).getByText('3 of 3')).toBeVisible();
+    await close();
+    await says('the last two, one with "Older"', /^\s*Forms\s*$/);
+  });
+
   test.describe('with JavaScript off', () => {
     test.use({ javaScriptEnabled: false });
+
+    test('GRD-AC20, GRD-AC21, GRD-R13: after a delete the person is on the same page of the list, with as many rows', async ({ page }) => {
+      await deletesOnTheSecondPage(page, false);
+    });
 
     test('GRD-R13: two messages are picked and deleted, and 50 rows a page are chosen', async ({ page }) => {
       const { path } = await inbox(page, Array.from({ length: 25 }, (_, i) => `Person ${i}`));

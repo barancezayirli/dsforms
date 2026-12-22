@@ -14,7 +14,7 @@ import (
 
 const thereAreMore = "There are more. Add a word to narrow it down."
 
-var searchHit = regexp.MustCompile(`href="/admin/forms/([^/"]+)/submissions/([^/"]+)"`)
+var searchHit = regexp.MustCompile(`href="/admin/forms/([^/"]+)/submissions/([^/"?]+)(?:\?[^"]*)?"`)
 
 // hits are the messages a page of search shows, from top to bottom.
 func hits(a answer) (out []string) {

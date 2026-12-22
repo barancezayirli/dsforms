@@ -121,7 +121,7 @@ func inboxRows(a answer) (order []string, rows map[string]answer) {
 	_, text, _ := strings.Cut(a.body, "<tbody")
 	text, _, _ = strings.Cut(text, "</tbody>")
 	for _, row := range strings.Split(text, "<tr")[1:] {
-		m := regexp.MustCompile(`/submissions/([^/"?]+)"`).FindStringSubmatch(row)
+		m := regexp.MustCompile(`/submissions/([^/"?]+)(?:\?[^"]*)?"`).FindStringSubmatch(row)
 		if m == nil {
 			continue
 		}
@@ -347,6 +347,36 @@ func TestAPageOfTheInboxShowsItsMessagesAndWhichPageItIs(t *testing.T) { // GRD-
 	}
 	if len(to) > 12 {
 		t.Errorf("GRD-AC20 %d pages are linked at once", len(to))
+	}
+}
+
+func TestADeleteLeadsToTheInboxWhateverItsAddressSays(t *testing.T) { // GRD-AC20, GRD-AC21
+	t.Parallel()
+	r, s := testRouter(t)
+	aForm(t, s, "f1", "Contact")
+	many(t, s, "f1", 60)
+	v := admin(t, r)
+	evil := url.QueryEscape("//evil.example/a")
+	for i, query := range []string{
+		"", "?page=999&size=25", "?page=-1&size=-50", "?page=x&size=7", "?page=99999999999999999999&size=25", "?page=" + evil + "&size=" + evil,
+		"?back=" + evil + "&next=" + evil + "&return=" + evil, "?page=2%0d%0aLocation:%20https://evil.example&size=25",
+	} {
+		for what, a := range map[string]answer{
+			"one":    v.post(fmt.Sprintf("/admin/submissions/f1-%d/delete%s", 2*i+1, query), nil),
+			"picked": v.post("/admin/forms/f1/submissions/bulk-delete"+query, url.Values{"ids": {fmt.Sprintf("f1-%d", 2*i+2)}}),
+		} {
+			to, err := url.Parse(a.to)
+			if err != nil || to.Host != "" || to.Scheme != "" || to.Path != "/admin/forms/f1" || strings.Contains(a.to, "evil") {
+				t.Errorf("GRD-AC20 %s, deleted with %q: it leads to %q (%d)", what, query, a.to, a.status)
+				continue
+			}
+			if order, _ := inboxRows(must(t, said(t, v, a), 200)); len(order) == 0 {
+				t.Errorf("GRD-AC20 %s, deleted with %q: %q has no messages, and 44 or more are left", what, query, a.to)
+			}
+		}
+	}
+	if left := ids(t, s, "f1"); len(left) != 44 {
+		t.Errorf("GRD-AC20 %d messages are left, want 44", len(left))
 	}
 }
 

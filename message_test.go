@@ -284,7 +284,11 @@ func TestNewerAndOlderEndAtTheFirstAndTheLast(t *testing.T) { // GRD-AC21, forms
 				if id != "" {
 					want = []string{"/admin/forms/" + tt.form + "/submissions/" + id}
 				}
-				if got := hrefs(a, name); !slices.Equal(got, want) {
+				got := hrefs(a, name)
+				for i := range got { // It may say which page of the list to go back to.
+					got[i], _, _ = strings.Cut(got[i], "?")
+				}
+				if !slices.Equal(got, want) {
 					t.Errorf("GRD-AC21 %s: %q leads to %v, want %v", where, name, got, want)
 				}
 			}
