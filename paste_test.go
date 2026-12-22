@@ -1,6 +1,7 @@
 package main
 
 import (
+	"maps"
 	"net/url"
 	"regexp"
 	"slices"
@@ -163,28 +164,43 @@ func TestWhenWhatIsSavedCantBeReadTheCodeIsNotShown(t *testing.T) { // GRD-AC26,
 	}
 }
 
-func TestAfterAFailedSaveTheCodeIsTheSavedOneOrNotShown(t *testing.T) { // GRD-AC26
+func TestAfterAFailedSaveThePageKeepsWhatWasTypedAndTheSavedCode(t *testing.T) { // GRD-AC26, GRD-D22
 	t.Parallel()
 	const landing = "https://old.example/thanks"
-	p := pastes["form"]
-	r, s := testRouter(t)
-	if err := p.make(s, landing); err != nil {
-		t.Fatal(err)
-	}
-	noSaves(t, s)
-	v := admin(t, r)
-	sent := url.Values{"name": {"Contact"}, "redirect": {"https://new.example/thanks"}}
-	shown := map[bool]bool{}
-	watchQueries(t, s).eachRefused(v, func() answer { return v.post(p.settings, sent) }, func(where string, a answer) {
-		if a.status != 500 || strings.Count(a.words, notSaved) != 1 {
-			t.Errorf("GRD-AC26 %s: %d, %.200q, want 500 and %q", where, a.status, a.words, notSaved)
-			return
+	for kind, p := range pastes {
+		r, s := testRouter(t)
+		if err := p.make(s, landing); err != nil {
+			t.Fatal(err)
 		}
-		sameFields(t, "GRD-AC26 "+where, filled(t, a, p.settings), sent)
-		shown[codeOrWhy(t, where, a, landing)] = true
-	})
-	if !shown[true] || !shown[false] {
-		t.Errorf("GRD-AC26 the code was there: %v, and it was not: %v; want both, by the query that is refused", shown[true], shown[false])
+		noSaves(t, s)
+		v := admin(t, r)
+		sent := maps.Clone(p.sent)
+		sent.Set("redirect", "https://new.example/typed")
+		shown := map[bool]bool{}
+		check := func(where string, a answer) {
+			t.Helper()
+			if a.status != 500 || strings.Count(a.words, notSaved) != 1 || !strings.Contains(a.body, "</html>") {
+				t.Errorf("GRD-AC26 a %s, %s: %d, %.200q, want 500 and the page with %q", kind, where, a.status, a.words, notSaved)
+				return
+			}
+			sameFields(t, "GRD-AC26 "+where, filled(t, a, p.settings), sent)
+			if strings.Contains(beside(a, "redirect"), "new.example") {
+				t.Errorf("GRD-AC26 %s: an address that was not saved stands beside its field", where)
+			}
+			there := codeOrWhy(t, where, a, landing)
+			if !there && !strings.Contains(a.words, notAll) {
+				t.Errorf("GRD-D22 %s: no warning", where)
+			}
+			shown[there] = true
+		}
+		check("with everything read", v.post(p.settings, sent))
+		watchQueries(t, s).eachRefused(v, func() answer { return v.post(p.settings, sent) }, check)
+		if !shown[true] || !shown[false] {
+			t.Errorf("GRD-AC26 a %s: the code was there: %v, and it was not: %v; want both, by the query that is refused", kind, shown[true], shown[false])
+		}
+		if a := v.post(strings.Replace(p.settings, "f1", "gone", 1), sent); a.status != 404 {
+			t.Errorf("GRD-AC26 a %s that is gone: %d, want 404", kind, a.status)
+		}
 	}
 }
 

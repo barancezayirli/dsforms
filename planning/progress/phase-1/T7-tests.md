@@ -14,7 +14,7 @@ Every new test went green on a rough build in a throwaway copy, and each that is
 | AC26, R13 | chat_address_test.go: a failed try never shows the chat address, on the page, in a cookie, in the log | red |
 | AC18, 19, 26 | look_test.go: the four pages are off the list; the old chart colours | red |
 | AC18, 19, 26, R13 | e2e/forms.spec.ts, 19 tests: 11 red, 8 green; question.spec.ts: deleting a form, 4 green | |
-| Review | 1-23, built: settings_test.go, internal/handler/percent_test.go, internal/store/form_order_test.go, look_test.go, e2e. 24-35: paste_test.go (27, 30, 25, 34), settings_test.go (29), overview_test.go (31), chat_address_test.go (28, green), look_test.go (34), e2e/forms.spec.ts (24, 26, 27), e2e/parts.spec.ts (32, 33, 35) | red |
+| Review | 1-23, built: settings_test.go, internal/handler/percent_test.go, internal/store/form_order_test.go, look_test.go, e2e. 24-36: paste_test.go (27, 30, 25, 34, 36), settings_test.go (29), overview_test.go (31), chat_address_test.go (28, green), look_test.go (34), e2e/forms.spec.ts (24, 26, 27), e2e/parts.spec.ts (32, 33, 35) | red |
 
 ## For the builder
 
