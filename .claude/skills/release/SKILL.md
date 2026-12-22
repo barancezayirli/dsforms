@@ -51,9 +51,10 @@ Report to the owner: the checks and their results, what could not be checked, th
 
 ## 6. After the merge
 
-Check that the tag, the changelog and the image exist. The image has two names, and both must show the same digest:
+Check that the tag, the changelog and the image exist. The package `formward` is new and may start private: the owner makes it public in the package's settings on GitHub. Only then check both names the way a stranger does, signed out. The image has two names, and both must show the same digest:
 
 ```bash
+docker logout ghcr.io
 docker buildx imagetools inspect ghcr.io/barancezayirli/formward:<version> --format '{{.Manifest.Digest}}'
 docker buildx imagetools inspect ghcr.io/barancezayirli/dsforms:<version> --format '{{.Manifest.Digest}}'
 ```
