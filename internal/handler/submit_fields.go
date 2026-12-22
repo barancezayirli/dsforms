@@ -178,6 +178,10 @@ type partsSource struct {
 // Read gives io.ErrUnexpectedEOF for a body that ends without the last boundary.
 // mime/multipart says io.EOF for one cut off inside the headers of a part, the
 // same as for its end.
+//
+// The end is known by the last bytes only, so a post made to look so is judged
+// by them: one cut just after `name="--b--` is taken without that part, and one
+// with a blank after the last boundary and no line end is refused.
 func (s *partsSource) Read(p []byte) (int, error) {
 	if s.room == 0 {
 		return 0, errNotInParts

@@ -284,7 +284,7 @@ func newRouter(healthy healthCheck, templates map[string]*template.Template, bef
 
 	r.Use(before...)
 
-	// Request body size limit (64KB), with two exemptions.
+	// Request body size limit (64KB), with exemptions.
 	//
 	// The cap is applied here, before any route runs, so a route that needs a
 	// different one cannot ask for it later: the body is already wrapped and a
