@@ -676,7 +676,8 @@ Produces: nothing
 - GRD-AC42: a program that asks for JSON posts to a deleted form, and to a deleted waitlist → status 404 with a short error in JSON (default)
 - GRD-AC42: a program that lists JSON among other kinds it accepts → the JSON answer (default)
 - GRD-AC42: a form that exists gets a post from a browser and from a program → the same answers as before (default)
-- GRD-D20: the address of a deleted form is opened, not posted to → the same "Nothing here" page as any wrong address (default)
+- GRD-D20: the address of a form is opened, not posted to, one that exists and one that is gone → the same visitor's page, with no word about Formward (default)
+- GRD-D20: a form in a frame of a website is refused, and one is taken → the visitor sees the page in the frame; no page of the app can be framed (default)
 
 #### Criteria
 - [ ] GRD-AC41
@@ -782,6 +783,7 @@ Produces: nothing
 - GRD-AC35: with JavaScript off, a backup file is chosen → it can be restored (default)
 - GRD-AC35: with JavaScript off, a form's webhook is tested → the result is shown on a page (default)
 - GRD-D1: a device in light and one in dark → every page on the list takes the colours of the chosen look for that setting (owner, 2026-12-21)
+- GRD-AC31: the sign-in page between 721 and 1000 wide → the name Formward stands beside the mark, as at other widths (design brief)
 - T16-AC1: the list of pages not yet moved is read → it is empty, and a new page made without the shared parts fails the test (default)
 
 #### Criteria

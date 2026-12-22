@@ -146,7 +146,7 @@ The product is called dsforms and has a dark purple admin. It becomes Formward: 
 - **D17.** In a waitlist email, an address the owner wrote can be clicked; one a visitor typed can't. (default)
 - **D18.** After "Not spam" the page says the notification is on its way. It does not wait to see whether the email arrived, so `spam.quarantine` 10 is not built. (default)
 - **D19.** With JavaScript off, deleting happens at once, without a question, as today. (default)
-- **D20.** Only a post to a form that is gone gets the page; opening its address shows "Nothing here", as any other wrong address. (default)
+- **D20.** Opening the address of a form or a waitlist, instead of posting to it, shows a visitor's page that says so, the same whether it exists or not. The pages for visitors may stand in a frame of a website. (default)
 
 - **D21.** The words of the pictures are used, except where they are not true: a new password signs out the other devices, not this one. The page to approve an app keeps the full return address and the warnings it has today. (default)
 - **D22.** A number that can't be read is shown as a dash, never as 0. (default)
