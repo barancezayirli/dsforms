@@ -67,3 +67,4 @@
 - 2026-12-21 23:16 T7 done: gates passed at d2f9749
 - 2026-12-21 23:16 T9 claimed by phase-1/t9-inbox; tests started
 - 2026-12-21 23:24 T6 tests for the last points 01776de, feature/phase-1 merged in; fix round 4 started
+- 2026-12-21 23:33 T6 fix round 4 cee52a2, ef46124; last narrow look and three small test changes started
