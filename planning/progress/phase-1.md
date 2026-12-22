@@ -60,3 +60,4 @@
 - 2026-12-21 22:55 T6 tests for the second look ddd2e3b, 9556b74; fix round 3 started
 - 2026-12-21 22:57 F2 done: gates passed at 09a790c
 - 2026-12-21 23:03 T7 tests for points 24 to 35 e2faa1f; one more asked, and the merge of F2
+- 2026-12-21 23:06 T7 tests complete at 2e491e8, F2 merged in; fix round 2 started
