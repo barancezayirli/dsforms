@@ -50,11 +50,12 @@ func TestNotSpamPressedTwiceSendsOneEmail(t *testing.T) { // GRD-AC23
 	if err := s.CreateForm(store.Form{ID: "f1", Name: "Contact", EmailTo: "me@example.com"}); err != nil {
 		t.Fatal(err)
 	}
-	manyHeld(t, s, "f1", 21)
 	windows := []*visitor{admin(t, r), admin(t, r)}
 	inInbox := regexp.MustCompile(`(?i)\balready\b.*\bin the inbox\b`)
 	for i := range 20 {
-		path := fmt.Sprintf("/admin/quarantine/f1-%d/restore", i+1)
+		id := fmt.Sprintf("f1-%d", i+1)
+		held(t, s, "f1", id, time.Hour, map[string]string{"email": id + "@example.com"}) // alone, so that each page is short
+		path := "/admin/quarantine/" + id + "/restore"
 		var both [2]answer
 		var wait sync.WaitGroup
 		for w, v := range windows {
@@ -84,6 +85,7 @@ func TestNotSpamPressedTwiceSendsOneEmail(t *testing.T) { // GRD-AC23
 			}
 		}
 	}
+	held(t, s, "f1", "f1-21", time.Hour, map[string]string{"email": "f1-21@example.com"})
 	must(t, windows[0].post("/admin/quarantine/f1-21/restore", nil), 303)
 	for k, n := range mails.until(t, "f1-21") {
 		got[k] += n

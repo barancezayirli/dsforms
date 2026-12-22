@@ -179,8 +179,18 @@ func (b *Box) take(m Mail) string {
 	return says
 }
 
+// unread is about how much the system keeps for a server with a Step that has
+// stopped reading. The sender's side keeps up to 4 MB more.
+const unread = 64 << 10
+
 func (b *Box) serve(conn net.Conn) {
 	defer func() { conn.Close() }()
+	if tcp, ok := conn.(*net.TCPConn); ok && b.Step != nil {
+		// Linux keeps up to 32 MB for a server that reads nothing, and as much as it likes of that.
+		if err := tcp.SetReadBuffer(unread); err != nil {
+			return
+		}
+	}
 	in := bufio.NewReader(conn)
 	step := func(name string) string {
 		if b.Step == nil {

@@ -111,12 +111,13 @@ func TestTheCodeToPasteIsRightForAnyAddressOfTheApp(t *testing.T) { // GRD-AC26
 		`https://forms.example/'a'`,
 		`https://forms.example/"><img src=x>`,
 	} {
+		r, s := oauthRouter(t, base, false)
+		v := admin(t, r)
 		for kind, p := range pastes {
-			r, s := oauthRouter(t, base, false)
 			if err := p.make(s, ""); err != nil {
 				t.Fatal(err)
 			}
-			a := must(t, admin(t, r).get(p.settings), 200)
+			a := must(t, v.get(p.settings), 200)
 			_, code, found := strings.Cut(a.words, `<form method="POST"`)
 			if !found {
 				t.Fatalf("GRD-AC26 the settings of a %s show no code to paste: %.300q", kind, a.words)
@@ -136,10 +137,7 @@ func TestTheCodeToPasteIsRightForAnyAddressOfTheApp(t *testing.T) { // GRD-AC26
 // The part escapes what it is given by itself, so that no page has to remember it.
 func TestThePartWithTheCodeToPasteEscapesWhatItIsGiven(t *testing.T) { // GRD-AC26
 	t.Parallel()
-	templates, err := parseTemplates()
-	if err != nil {
-		t.Fatal(err)
-	}
+	templates := shippedTemplates(t)
 	const base, path, landing = `https://forms.example/"a"?b=1&copy=2`, `/f/"b"&copy=3`, `https://shop.example/?q="c"&copy=4`
 	for _, page := range []string{"form_edit.html", "waitlist_edit.html"} {
 		var body strings.Builder

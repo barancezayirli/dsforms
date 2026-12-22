@@ -6,7 +6,7 @@ import { expect, root, test } from './support/harness.ts';
 // GitHub can't be run here, so this reads what it would be told.
 
 interface Step { run?: string; if?: string; 'continue-on-error'?: unknown }
-interface Job { needs?: unknown; if?: string; 'continue-on-error'?: unknown; steps: Step[] }
+interface Job { strategy?: { matrix: Record<string, string[]>; 'fail-fast'?: boolean }; needs?: unknown; if?: string; 'continue-on-error'?: unknown; steps: Step[] }
 interface Trigger { branches?: string[]; 'branches-ignore'?: string[]; paths?: string[]; 'paths-ignore'?: string[] }
 const file = parse(readFileSync(join(root, '.github/workflows/test.yml'), 'utf8')) as {
   on: { push: Trigger; pull_request?: Trigger | null };
@@ -59,4 +59,18 @@ test('T2-AC2: either of the two failing fails the run', () => {
       expect(step.run, 'a pipe or an "or" would hide the failure').not.toMatch(/\|/);
     }
   }
+});
+
+test('T2-AC2, F5: the Go tests run in two parts beside each other, which together are all of them', () => {
+  const [name] = jobsThatRun(/\bgo test\b/);
+  const { strategy, steps } = file.jobs[name];
+  const commands = steps.map((s) => s.run ?? '').filter((run) => /\bgo test\b/.test(run));
+  expect(commands).toEqual(['go test -race -count=1 -timeout 5m "${{ matrix.tests }}" ./...']);
+  const { tests, ...others } = strategy!.matrix;
+  expect(others, 'nothing else makes parts').toEqual({});
+  // What one part takes, the other leaves: the same pattern, so a new test is always in one of them.
+  expect(tests).toHaveLength(2);
+  expect(tests[0]).toMatch(/^-run=\^Test\[\S+\]$/);
+  expect(tests[1]).toBe(tests[0].replace('-run=', '-skip='));
+  expect(strategy!['fail-fast'], 'a part that fails does not stop the other').toBe(false);
 });

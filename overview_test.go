@@ -582,15 +582,9 @@ func routerWith(t *testing.T, d serverDeps) (*chi.Mux, *store.Store) {
 		d.cfg.RateBurst, d.cfg.RatePerMinute = 100, 600
 	}
 	if d.templates == nil {
-		var err error
-		if d.templates, err = parseTemplates(); err != nil {
-			t.Fatal(err)
-		}
+		d.templates = shippedTemplates(t)
 	}
-	s, err := store.New(d.cfg.DBPath)
-	if err != nil {
-		t.Fatal(err)
-	}
+	s := installAt(t, d.cfg.DBPath)
 	t.Cleanup(func() { closeAll(t, s) })
 	d.store = s
 	return routes(d), s

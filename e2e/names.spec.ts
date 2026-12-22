@@ -1,12 +1,13 @@
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import type { Locator, Page } from '@playwright/test';
+import type { App } from './support/app.ts';
 import { expectNoSidewaysScroll, phone, pushedSideways, tablet, wide } from './support/expect.ts';
 import { open } from './support/open.ts';
 import { pages, type PageEntry } from './support/pages.ts';
 import { letIn } from './support/letin.ts';
 import { withoutMarks } from './support/naming.ts';
-import { seed, type Typed } from './support/seed.ts';
+import { seed, type Seeded, type Typed } from './support/seed.ts';
 import { signIn } from './support/signin.ts';
 import { expect, inOwnApp, test } from './support/test.ts';
 
@@ -253,40 +254,64 @@ async function look(page: Page, name: string, part?: Locator, { asks = true } = 
   return wrong;
 }
 
+/** Every page with data in it, ten to a test, so that no test is long however many pages there are. */
+const seededPages = pages.filter((p: PageEntry) => p.data === 'seeded');
+const tens = Array.from({ length: Math.ceil(seededPages.length / 10) }, (_, i) => seededPages.slice(i * 10, i * 10 + 10));
+const addressOf = (entry: PageEntry, d: Seeded) => (typeof entry.path === 'string' ? entry.path : entry.path(d));
+
+/** An app in which everything is called `as`, with someone signed in. */
+async function named(page: Page, app: App, as: Typed): Promise<Seeded> {
+  const d = await seed(app, as);
+  await signIn(page);
+  // Names shorter than the line under them, and ordinary ones beside the long.
+  const password = 'a new long password';
+  for (const [path, form] of [
+    [`/w/${d.waitlist.id}`, { email: `ada-and-more-of-her@${as.host}`, name: as.text('Ada') }],
+    [`/w/${d.waitlist.id}`, { email: 'noa.levi@example.com', name: 'Noa Levi' }],
+    ['/admin/users/new', { username: as.text('Al'), password, confirm_password: password }],
+    ['/admin/users/new', { username: 'noa.levi@example.com', password, confirm_password: password }],
+  ] as const) expect((await page.request.post(path, { form, maxRedirects: 0 })).status(), path).toBe(302);
+  // What a mail server said, with blanks in it and without.
+  const db = new DatabaseSync(join(app.folder, 'app.db'), { timeout: 5_000 });
+  for (const [who, why] of [['noa.levi@example.com', 'the mailbox is full, and will be for some time '.repeat(6)], ['omar.haddad@example.org', 'OW'.repeat(150)], ['short@example.com', 'no such mailbox']]) {
+    db.prepare("INSERT INTO deliveries (id, broadcast_id, email, status, attempts, error) VALUES (?, ?, ?, 'failed', 3, ?)").run(who, d.broadcast.id, who, `send mail: RCPT: 550 ${why}`);
+  }
+  db.close();
+  return d;
+}
+
+/** Asks for pages without looking at them, so that the ones after them stand as they do for who has seen these. */
+async function pass(page: Page, entries: PageEntry[], d: Seeded): Promise<void> {
+  for (const entry of entries) expect((await page.request.get(addressOf(entry, d))).status(), entry.name).toBe(entry.status);
+}
+
 test.describe('in an app of its own', () => {
   test.use(inOwnApp);
   for (const [how, as] of Object.entries(typed)) {
     for (const size of [wide, tablet, phone, { width: 320, height: 640 }]) {
-      test(`GRD-AC27, GRD-AC28: ${how}: every page of the app and its questions, ${size.width} px wide`, async ({ page, ownApp, allowStatus }) => {
-        test.slow(); // every page there is
-        await page.setViewportSize(size);
-        const d = await seed(ownApp, as);
-        await signIn(page);
-        // Names shorter than the line under them, and ordinary ones beside the long.
-        const password = 'a new long password';
-        for (const [path, form] of [
-          [`/w/${d.waitlist.id}`, { email: `ada-and-more-of-her@${as.host}`, name: as.text('Ada') }],
-          [`/w/${d.waitlist.id}`, { email: 'noa.levi@example.com', name: 'Noa Levi' }],
-          ['/admin/users/new', { username: as.text('Al'), password, confirm_password: password }],
-          ['/admin/users/new', { username: 'noa.levi@example.com', password, confirm_password: password }],
-        ] as const) expect((await page.request.post(path, { form, maxRedirects: 0 })).status(), path).toBe(302);
-        // What a mail server said, with blanks in it and without.
-        const db = new DatabaseSync(join(ownApp.folder, 'app.db'), { timeout: 5_000 });
-        for (const [who, why] of [['noa.levi@example.com', 'the mailbox is full, and will be for some time '.repeat(6)], ['omar.haddad@example.org', 'OW'.repeat(150)], ['short@example.com', 'no such mailbox']]) {
-          db.prepare("INSERT INTO deliveries (id, broadcast_id, email, status, attempts, error) VALUES (?, ?, ?, 'failed', 3, ?)").run(who, d.broadcast.id, who, `send mail: RCPT: 550 ${why}`);
-        }
-        db.close();
-        const wrong: string[] = [];
-        for (const entry of pages.filter((p: PageEntry) => p.data === 'seeded')) {
-          await page.context().clearCookies();
-          await open(page, allowStatus, { ...entry, shows: undefined }, d);
-          if (entry.name === 'new email to a waitlist') {
-            await page.getByLabel('Subject').fill(as.text('We open'));
-            await page.getByLabel('Text').fill(as.text('Today.'));
+      for (const [i, ten] of tens.entries()) {
+        test(`GRD-AC27, GRD-AC28: ${how}: every page of the app and its questions, ${size.width} px wide, from "${ten[0].name}"`, async ({ page, ownApp, allowStatus }) => {
+          await page.setViewportSize(size);
+          const d = await named(page, ownApp, as);
+          await pass(page, tens.slice(0, i).flat(), d);
+          const wrong: string[] = [];
+          for (const entry of ten) {
+            await open(page, allowStatus, { ...entry, signedIn: false, shows: undefined }, d); // as who signed in above
+            if (entry.name === 'new email to a waitlist') {
+              await page.getByLabel('Subject').fill(as.text('We open'));
+              await page.getByLabel('Text').fill(as.text('Today.'));
+            }
+            wrong.push(...(await look(page, entry.name, settings.includes(entry.name) ? whole(page) : undefined)));
           }
-          wrong.push(...(await look(page, entry.name, settings.includes(entry.name) ? whole(page) : undefined)));
-        }
+          expect(wrong).toEqual([]);
+        });
+      }
 
+      test(`GRD-AC27, GRD-AC28: ${how}: an app let in, a chosen file and a new token, ${size.width} px wide`, async ({ page, ownApp }) => {
+        await page.setViewportSize(size);
+        const d = await named(page, ownApp, as);
+        await pass(page, seededPages, d);
+        const wrong: string[] = [];
         await letIn(page, d);
         await page.goto('/admin/tokens');
         await expect(main(page).getByRole('button', { name: /^Disconnect/ })).toBeVisible();
