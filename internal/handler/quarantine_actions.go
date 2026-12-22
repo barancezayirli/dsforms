@@ -9,8 +9,8 @@ import (
 	"strings"
 
 	"github.com/barancezayirli/formward/internal/flash"
-	"github.com/barancezayirli/formward/internal/safe"
 	"github.com/barancezayirli/formward/internal/store"
+	"github.com/barancezayirli/formward/internal/underway"
 	"github.com/go-chi/chi/v5"
 )
 
@@ -41,17 +41,17 @@ const (
 	releaseWithoutForm
 )
 
-// release puts a held submission back into its form as unread. send, when it is
-// not nil, sends what was withheld while it sat in the queue; the caller runs it.
-func (h *QuarantineHandler) release(id string) (result outcome, form store.Form, send func()) {
-	failed := func(result outcome, logLine string) (outcome, store.Form, func()) {
+// release puts a held submission back into its form as unread. send is what was
+// withheld while it sat in the queue; the caller has it sent.
+func (h *QuarantineHandler) release(id string) (result outcome, form store.Form, send []outbound) {
+	failed := func(result outcome, logLine string) (outcome, store.Form, []outbound) {
 		log.Printf("quarantine: restore %s: %s", id, logLine)
 		return result, store.Form{}, nil
 	}
 	// A row that is no longer held is the ordinary result of a double-click or a
 	// resubmitted POST, not a failure — the first request restored it. A row
 	// that is gone was deleted or swept, and never reached the inbox.
-	missed := func(err error) (outcome, store.Form, func()) {
+	missed := func(err error) (outcome, store.Form, []outbound) {
 		switch {
 		case errors.Is(err, store.ErrSubmissionGone):
 			return failed(releaseGone, "gone")
@@ -83,31 +83,27 @@ func (h *QuarantineHandler) release(id string) (result outcome, form store.Form,
 	if sub.Notified || !delivers(h.Notifier, h.Webhook, form) {
 		return released, form, nil
 	}
-	// The same pair the hold withheld. deliver attempts them independently,
-	// shared with the submit path so the two cannot drift again. notified records
-	// delivery, not intent, so it is set only when the email actually went;
-	// nothing currently re-drives a notified = 0 row, so a failed send is not
-	// retried.
-	return released, form, func() {
-		if deliver("quarantine: restore", h.Notifier, h.Webhook, form, sub) {
-			if err := h.Store.MarkNotified(sub.ID); err != nil {
-				log.Printf("quarantine: mark notified %s: %v", sub.ID, err)
-			}
+	// The same pair the hold withheld, from the same function as on the submit
+	// path. notified records delivery, not intent, so it is set only when the
+	// email actually went; nothing currently re-drives a notified = 0 row, so a
+	// failed send is not retried.
+	return released, form, deliveries("quarantine: restore", h.Notifier, h.Webhook, form, sub, func() {
+		if err := h.Store.MarkNotified(sub.ID); err != nil {
+			log.Printf("quarantine: mark notified %s: %v", sub.ID, err)
 		}
-	}
+	})
 }
 
-// sendLater runs the sends in one goroutine, one after another, each guarded so
-// that one that breaks doesn't stop the rest. Nobody waits for them.
-func sendLater(sends []func()) {
-	if len(sends) == 0 {
-		return
+// sendLater sends what was given back: the emails one after another, and beside
+// them the webhooks, so that neither waits for the other. Nobody waits for them.
+func sendLater(work *underway.Work, sends []outbound) {
+	byKind := map[string][]func(){}
+	for _, out := range sends {
+		byKind[out.kind] = append(byKind[out.kind], out.send)
 	}
-	go func() {
-		for _, send := range sends {
-			safe.Do("quarantine: restore", send)
-		}
-	}()
+	for kind, inTurn := range byKind {
+		work.InTurn(kind, inTurn...)
+	}
 }
 
 // Restore gives one held message back.
@@ -118,9 +114,9 @@ func (h *QuarantineHandler) Restore(w http.ResponseWriter, r *http.Request) {
 	switch result {
 	case released:
 		kind, msg = "success", "Restored to "+form.Name+" as unread."
-		if send != nil {
+		if len(send) > 0 {
 			msg += " The notification is on its way."
-			sendLater([]func(){send})
+			sendLater(h.Work, send)
 		}
 	case releasedBefore:
 		kind, msg = "success", "Already restored — it is in the inbox."
@@ -160,20 +156,18 @@ func (h *QuarantineHandler) Picked(w http.ResponseWriter, r *http.Request) {
 // restoreAll gives back each of these and says how many went.
 func (h *QuarantineHandler) restoreAll(w http.ResponseWriter, ids []string) {
 	var done, failed int
-	var sends []func()
+	var sends []outbound
 	for _, id := range ids {
 		switch result, _, send := h.release(id); result {
 		case released:
 			done++
-			if send != nil {
-				sends = append(sends, send)
-			}
+			sends = append(sends, send...)
 		case releaseFailed, releaseWithoutForm:
 			failed++
 		case releasedBefore, releaseGone:
 		}
 	}
-	sendLater(sends)
+	sendLater(h.Work, sends)
 
 	var said []string
 	if done == 1 {

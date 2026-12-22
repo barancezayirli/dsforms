@@ -1,6 +1,7 @@
 package mail
 
 import (
+	"context"
 	"fmt"
 	"sync"
 	"time"
@@ -21,6 +22,9 @@ type Mailer struct {
 	From    string
 	BaseURL string
 	Limits  Limits // left empty by the program
+	// Until ends every send that is under way, and any that is begun after: the
+	// program has to end. nil ends none.
+	Until context.Context
 }
 
 // Limits is how long a mail server may take. One that is 0 is the program's own.
