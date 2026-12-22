@@ -82,13 +82,14 @@
 
 {{/* code: something to copy. Text, a line or a block of them; or, for the form
      to paste into a site, Path (with BaseURL and Redirect) in its place, Signup
-     for a waitlist's, and Unread when what it is made of can't be read. ID and
+     for a waitlist's, and Unread when what it is made of can't be read. The caller
+     passes BaseURL through inPasted. ID and
      Copy, for a button named Copy that copies it. The keyboard can reach the
      box, to scroll what is too wide. */}}
 {{define "code"}}
 {{if .Unread}}<p class="muted">The code can't be shown right now.</p>{{else}}
 <div class="code-row">
-  <pre class="code" {{with .ID}}id="{{.}}"{{end}} tabindex="0">{{if .Path}}&lt;form method="POST" action="{{.BaseURL}}{{.Path}}"&gt;
+  <pre class="code" {{with .ID}}id="{{.}}"{{end}} tabindex="0">{{if .Path}}&lt;form method="POST" action="{{.BaseURL}}{{inPasted .Path}}"&gt;
 {{if .Signup}}  &lt;input type="email" name="email" required&gt;{{else}}  &lt;input type="text"  name="name"    required&gt;
   &lt;input type="email" name="email"   required&gt;
   &lt;textarea name="message" required&gt;&lt;/textarea&gt;{{end}}

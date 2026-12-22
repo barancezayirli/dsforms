@@ -102,6 +102,9 @@ func resolveOnce() (DataFile, error) {
 		}
 	}
 	clean, err := sqlfile.Clean(name)
+	if errors.Is(err, syscall.ELOOP) {
+		return DataFile{}, loop(name)
+	}
 	if err != nil {
 		return DataFile{}, unreadable(name, err)
 	}
@@ -208,27 +211,31 @@ type dataFile struct {
 	beside   []sqlfile.Standing
 }
 
+// at is what stands beside the name the data file has: what the place leads to,
+// when it is a link. SQLite keeps the logs there, and there alone.
+func (f dataFile) at() sqlfile.Standing { return f.beside[len(f.beside)-1] }
+
 // parked is the file a restore set aside for this place and then its logs, or
-// nil when there is no such file.
+// nil when there is no such file. The one beside the data file's own name comes
+// before the one beside a link to it.
 func (f dataFile) parked() []string {
-	for _, s := range f.beside {
-		if s.Parked != "" {
+	for i := len(f.beside) - 1; i >= 0; i-- {
+		if s := f.beside[i]; s.Parked != "" {
 			return append([]string{s.Parked}, s.ParkedLogs...)
 		}
 	}
 	return nil
 }
 
+// putBack says how to have the parked file again, under the data file's own
+// name. A link to it is never replaced.
+func (f dataFile) putBack() (do, leave string) {
+	return sqlfile.Return(f.parked(), f.at().Logs, f.kind == empty, f.at().Name)
+}
+
 func (f dataFile) parkedLogs() (logs []string) {
 	for _, s := range f.beside {
 		logs = append(logs, s.ParkedLogs...)
-	}
-	return logs
-}
-
-func (f dataFile) logs() (logs []string) {
-	for _, s := range f.beside {
-		logs = append(logs, s.Logs...)
 	}
 	return logs
 }
@@ -252,55 +259,67 @@ func (f dataFile) onlyParked() bool { return len(f.copies()) > 0 && f.holdsNothi
 // there: something is in this file's place that a choice must take into account.
 func (f dataFile) there() bool { return f.kind != absent && !f.onlyParked() }
 
-// fault is why nothing may be opened while this place is as it is, or "".
+// fault is why nothing may be opened while this place is as it is, or "". What
+// stands beside one name is judged on its own, never with the other name's.
 func (f dataFile) fault() string {
-	switch {
-	case f.parked() != nil:
+	// A file set aside under the data file's own name is what to have back, and
+	// open says how.
+	if f.holdsNothing() && f.at().Parked != "" {
 		return ""
-	case !f.holdsNothing():
-		return f.stillAside()
 	}
-	// SQLite drops the log of a file that is missing or has nothing in it, and
-	// with it messages that are nowhere else.
 	var said []string
 	for _, s := range f.beside {
-		// A start that was stopped while it made a new file leaves it empty,
-		// with a journal. There is nothing to lose.
-		begun := f.kind == empty && len(f.parkedLogs()) == 0 && !slices.ContainsFunc(s.Logs,
-			func(log string) bool { return !strings.HasSuffix(log, sqlfile.Journal) })
-		if len(s.Logs) == 0 || begun {
-			continue
+		fault := ""
+		if !f.holdsNothing() {
+			fault = f.stillAside(s)
+		} else if len(s.Logs) > 0 {
+			fault = f.lost(s)
 		}
-		need := "it"
-		if len(s.Logs) > 1 {
-			need = "them"
+		if fault != "" {
+			said = append(said, fault)
 		}
-		said = append(said, fmt.Sprintf("%s may hold messages that are nowhere else.\n"+
-			"The data file, %s, is missing or empty.\nPut %s back and start again,\n"+
-			"or move %s to another folder if you do not need %s.",
-			sqlfile.List(s.Logs), s.Name, s.Name, sqlfile.List(s.Logs), need))
 	}
 	return strings.Join(said, "\n")
 }
 
-// stillAside is the fault of a data file that is back, or restored, while a log
-// or journal is still set aside: it can hold the newest messages of the file
-// that was there before, and only the owner knows whether this is that file.
-func (f dataFile) stillAside() string {
-	for _, s := range f.beside {
-		if len(s.ParkedLogs) == 0 {
-			continue
-		}
-		do := "If you moved " + s.Name + sqlfile.Aside + " back to " + s.Name + ", " +
-			sqlfile.Move(s.ParkedLogs, " to ") + ". If not, " + sqlfile.Away(s.ParkedLogs) + "."
-		// A file that has a log of its own has been in use since.
-		if len(f.logs()) > 0 {
-			do = "If none is, " + sqlfile.Away(s.ParkedLogs) + "."
-		}
-		return fmt.Sprintf("Found %s beside %s, set aside by an interrupted restore. "+
-			"The newest messages may be there.\n"+restoreAdvice+"\n%s", sqlfile.List(s.ParkedLogs), s.Name, do)
+// lost is the fault of a journal or log beside a name whose data file is missing
+// or empty: SQLite drops it, and with it messages that are nowhere else.
+func (f dataFile) lost(s sqlfile.Standing) string {
+	// A start that was stopped while it made a new file leaves it empty, with a
+	// journal. There is nothing to lose.
+	begun := f.kind == empty && len(f.copies()) == 0 && !slices.ContainsFunc(s.Logs,
+		func(log string) bool { return !strings.HasSuffix(log, sqlfile.Journal) })
+	if begun {
+		return ""
 	}
-	return ""
+	need := "it"
+	if len(s.Logs) > 1 {
+		need = "them"
+	}
+	file := f.at().Name
+	return fmt.Sprintf("%s may hold messages that are nowhere else.\n"+
+		"The data file, %s, is missing or empty.\nPut %s back and start again,\n"+
+		"or move %s to another folder if you do not need %s.",
+		sqlfile.List(s.Logs), file, file, sqlfile.List(s.Logs), need)
+}
+
+// stillAside is the fault of a data file that is back, or restored, while a log
+// or journal is still set aside without its file: it can hold the newest
+// messages of the file that was there before, and only the owner knows whether
+// this is that file.
+func (f dataFile) stillAside(s sqlfile.Standing) string {
+	if s.Parked != "" || len(s.ParkedLogs) == 0 {
+		return ""
+	}
+	file := f.at().Name
+	do := "If you moved " + s.Name + sqlfile.Aside + " back to " + file + ", " +
+		sqlfile.Move(s.ParkedLogs, " to ", file) + ". If not, " + sqlfile.Away(s.ParkedLogs) + "."
+	// A file that has a log of its own has been in use since.
+	if len(f.at().Logs) > 0 {
+		do = "If none is, " + sqlfile.Away(s.ParkedLogs) + "."
+	}
+	return fmt.Sprintf("Found %s beside %s, set aside by an interrupted restore. "+
+		"The newest messages may be there.\n"+restoreAdvice+"\n%s", sqlfile.List(s.ParkedLogs), file, do)
 }
 
 // logsAlone is the refusal for logs a restore set aside, without their file.
@@ -309,13 +328,13 @@ func (f dataFile) logsAlone() string {
 	return fmt.Sprintf("%s is missing or empty.\nFound %s, set aside by an interrupted restore without the data file, "+
 		"with messages that may be nowhere else.\n"+restoreAdvice+"\nIf none is, put %s back and %s, "+
 		"or %s if you do not need what was set aside.",
-		f.path, sqlfile.List(logs), f.path, sqlfile.Move(logs, " back to "), sqlfile.Away(logs))
+		f.path, sqlfile.List(logs), f.path, sqlfile.Move(logs, " back to ", f.at().Name), sqlfile.Away(logs))
 }
 
 // toUse says how to use what was set aside for this place. It must have a parked
 // file.
 func (f dataFile) toUse() string {
-	do, leave := sqlfile.Return(f.parked(), f.logs(), f.kind == empty)
+	do, leave := f.putBack()
 	return fmt.Sprintf("To use %s, %s and set DB_PATH to %s.%s", f.path, do, f.path, leave)
 }
 
@@ -338,7 +357,7 @@ func (f dataFile) open() (DataFile, error) {
 		if len(parked) > 1 {
 			verb = "are"
 		}
-		do, leave := sqlfile.Return(parked, f.logs(), f.kind == empty)
+		do, leave := f.putBack()
 		return DataFile{}, fmt.Errorf("%s is missing or empty.\n%s, set aside by an interrupted restore, %s there.\n"+
 			restoreAdvice+"\nIf none is, %s.%s\nThen start again.", f.path, sqlfile.List(parked), verb, do, leave)
 	}
@@ -368,8 +387,7 @@ func lookAt(path string) (dataFile, error) {
 
 	target, info, err := follow(path)
 	if errors.Is(err, syscall.ELOOP) {
-		return f, fmt.Errorf("%s is a link that leads back to itself, in a loop.\n"+
-			"Put the data file there, or set DB_PATH to the data file, and start again.", path)
+		return f, loop(path)
 	}
 	if err != nil {
 		return f, unreadable(folder, err)
@@ -417,44 +435,15 @@ func there(path string) (fs.FileInfo, error) {
 	return info, err
 }
 
-// mostLinks is how many links in a row are followed before they are a loop.
-const mostLinks = 40
-
-// follow says where path leads and what is there. info is nil when nothing is;
-// target is then the name that is missing, path itself unless it is a link.
+// follow is sqlfile.Follow, with this package's look at a name.
 func follow(path string) (target string, info fs.FileInfo, err error) {
-	target = path
-	for range mostLinks {
-		info, err = lstat(target)
-		if errors.Is(err, fs.ErrNotExist) {
-			return target, nil, nil
-		}
-		if err != nil {
-			return target, nil, err
-		}
-		if info.Mode()&fs.ModeSymlink == 0 {
-			return target, info, nil
-		}
-		next, err := os.Readlink(target)
-		if errors.Is(err, fs.ErrNotExist) {
-			return target, nil, nil // gone since the look at it
-		}
-		if err != nil {
-			return target, nil, err
-		}
-		if !filepath.IsAbs(next) {
-			next = filepath.Dir(target) + "/" + next
-		}
-		clean, err := sqlfile.Clean(next)
-		if errors.Is(err, fs.ErrNotExist) {
-			return next, nil, nil
-		}
-		if err != nil {
-			return target, nil, err
-		}
-		target = clean
-	}
-	return target, nil, syscall.ELOOP
+	return sqlfile.Follow(path, lstat)
+}
+
+// loop is the refusal for links that lead back to themselves.
+func loop(path string) error {
+	return fmt.Errorf("%s is a link that leads back to itself, in a loop.\n"+
+		"Put the data file there, or set DB_PATH to the data file, and start again.", path)
 }
 
 // unreadable is the refusal for a data folder that does not give an answer.

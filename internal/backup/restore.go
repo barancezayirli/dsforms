@@ -264,10 +264,8 @@ func rollBack(s Store, dbPath string, swapped bool, release func(), cause error)
 	// the way of it.
 	release()
 
-	// Reopen alone is not evidence the previous database is back. SQLite can
-	// create a file that is missing, so Reopen on an absent dbPath would
-	// manufacture an empty database, return nil, and this would report a
-	// successful rollback while serving zero forms and zero users.
+	// Reopen never makes a file, so it would fail on a missing one by itself.
+	// Looking first gives a message that says so.
 	if _, err := os.Stat(dbPath); err != nil {
 		return fmt.Errorf("%w: restore failed (%w) and there is no database at %s: %w. "+
 			restartIsSafe, ErrUnavailable, cause, dbPath, err)

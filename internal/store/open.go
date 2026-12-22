@@ -12,7 +12,7 @@ import (
 	"strings"
 
 	"github.com/barancezayirli/formward/internal/sqlfile"
-	"modernc.org/sqlite"
+	_ "modernc.org/sqlite"
 )
 
 // ourOptions are what every connection to a data file is opened with.
@@ -41,7 +41,18 @@ type connector struct {
 	file          os.FileInfo
 }
 
-func (c *connector) Driver() driver.Driver { return &sqlite.Driver{} }
+func (c *connector) Driver() driver.Driver { return registered }
+
+// registered is the "sqlite" driver itself, not another of its kind: what is
+// hooked onto it then holds for these connections too.
+var registered = func() driver.Driver {
+	db, err := sql.Open("sqlite", "")
+	if err != nil {
+		panic(err) // the import below registers it
+	}
+	defer db.Close()
+	return db.Driver()
+}()
 
 // movedError is the refusal for a data file that is not the one that was found.
 // It is a sentence for a person, so nothing is put in front of it.

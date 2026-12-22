@@ -4,6 +4,7 @@ import (
 	"errors"
 	"io/fs"
 	"os"
+	"slices"
 	"strings"
 	"time"
 )
@@ -118,10 +119,16 @@ func Original(parked string) string {
 }
 
 // Move says to give each of parked its name again; to is " to " or " back to ".
-func Move(parked []string, to string) string {
+// onto, when given, is the database that gets them: the one a link leads to,
+// for what stands beside the link, which is never replaced.
+func Move(parked []string, to string, onto ...string) string {
 	each := make([]string, len(parked))
 	for i, name := range parked {
-		each[i] = name + to + Original(name)
+		goal := Original(name)
+		if len(onto) > 0 {
+			goal = onto[0] + name[strings.LastIndex(name, Aside)+len(Aside):]
+		}
+		each[i] = name + to + goal
 	}
 	return "move " + List(each)
 }
@@ -131,20 +138,26 @@ func Away(files []string) string { return "move " + List(files) + " to another f
 
 // Return says how to have a database again that a restore set aside: parked is
 // its file and then its logs, logs are what stands beside the empty place, and
-// empty says that a file with nothing in it is there. A log beside the place is
-// the parked file's, unless that has its own aside too, or it is a journal beside
-// an empty file: then it would be played into the wrong file. leave is a sentence
-// of its own, or "".
-func Return(parked, logs []string, empty bool) (do, leave string) {
+// empty says that a file with nothing in it is there. A journal or log beside
+// the place is the parked file's, unless that has one of the same kind aside
+// too (a restore moves the two one after the other), or it is a journal beside
+// an empty file: then it would be played into the wrong file. leave is what to
+// say about those that stay, or "". onto is as in Move.
+func Return(parked, logs []string, empty bool, onto ...string) (do, leave string) {
 	var away []string
 	for _, log := range logs {
-		if len(parked) > 1 || empty && strings.HasSuffix(log, Journal) {
+		kind := Log
+		if strings.HasSuffix(log, Journal) {
+			kind = Journal
+		}
+		ofItsKind := slices.ContainsFunc(parked[1:], func(name string) bool { return strings.HasSuffix(name, kind) })
+		if ofItsKind || empty && kind == Journal {
 			away = append(away, log)
 		} else {
 			leave += " Leave " + log + " where it is."
 		}
 	}
-	do = Move(parked, " back to ")
+	do = Move(parked, " back to ", onto...)
 	if len(away) > 0 {
 		do = Away(away) + " and then " + do
 	}

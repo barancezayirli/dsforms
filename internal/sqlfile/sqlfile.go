@@ -12,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 )
 
 const scheme = "file:"
@@ -69,10 +70,19 @@ func unescape(s string) string {
 	return b.String()
 }
 
+// mostLinks is how many links are followed on the way to one file, to it and to
+// the folders before it together, before they are taken for a loop.
+const mostLinks = 40
+
 // Clean is the same file under its shortest name, as SQLite finds it: extra
 // slashes and "." parts go, and ".." is followed from where the part before it
 // leads, not from how it is spelled, since that part can be a link.
 func Clean(name string) (string, error) {
+	return clean(name, new(int))
+}
+
+// clean is Clean, counting in links those it follows.
+func clean(name string, links *int) (string, error) {
 	var done string
 	if strings.HasPrefix(name, "/") {
 		done = "/"
@@ -82,17 +92,14 @@ func Clean(name string) (string, error) {
 		case part == "" || part == ".":
 			continue
 		case part == ".." && done != "" && filepath.Base(done) != "..":
-			real, err := resolve(done)
+			real, err := resolve(done, links)
 			if err != nil {
 				return "", err
 			}
 			done = parent(real)
 			continue
 		}
-		if done != "" && done != "/" {
-			done += "/"
-		}
-		done += part
+		done = join(done, part)
 	}
 	if done == "" {
 		return ".", nil
@@ -100,24 +107,100 @@ func Clean(name string) (string, error) {
 	return done, nil
 }
 
-// resolve is a folder's name with no link in it, also where the folder is not
-// there: what a link leads to is followed, and the rest has no link to follow.
-func resolve(dir string) (string, error) {
-	real, err := filepath.EvalSymlinks(dir)
-	if !errors.Is(err, fs.ErrNotExist) {
-		return real, err
+// join puts one more part after a name.
+func join(name, part string) string {
+	if name != "" && name != "/" {
+		name += "/"
 	}
-	if to, linkErr := os.Readlink(dir); linkErr == nil {
-		if !filepath.IsAbs(to) {
-			to = filepath.Dir(dir) + "/" + to
+	return name + part
+}
+
+// resolve is a folder's name with no link in it, also where the folder is not
+// there: every link is followed, and what is missing has none to follow.
+func resolve(dir string, links *int) (string, error) {
+	var done string
+	if strings.HasPrefix(dir, "/") {
+		done = "/"
+	}
+	rest := strings.Split(dir, "/")
+	for len(rest) > 0 {
+		part := rest[0]
+		rest = rest[1:]
+		switch part {
+		case "", ".":
+			continue
+		case "..":
+			if done == "" {
+				done = "."
+			}
+			done = parent(done)
+			continue
 		}
-		if to, err = Clean(to); err != nil {
+		next := join(done, part)
+		to, err := os.Readlink(next)
+		switch {
+		case errors.Is(err, fs.ErrNotExist), errors.Is(err, syscall.EINVAL): // nothing, or no link
+			done = next
+			continue
+		case err != nil:
 			return "", err
 		}
-		return resolve(to)
+		if err := oneMore(links, dir); err != nil {
+			return "", err
+		}
+		if filepath.IsAbs(to) {
+			done = "/"
+		}
+		rest = append(strings.Split(to, "/"), rest...)
 	}
-	above, err := resolve(filepath.Dir(dir))
-	return filepath.Join(above, filepath.Base(dir)), err
+	if done == "" {
+		return ".", nil
+	}
+	return done, nil
+}
+
+// oneMore counts a link on the way to name, and fails when there are too many.
+func oneMore(links *int, name string) error {
+	if *links++; *links > mostLinks {
+		return &fs.PathError{Op: "follow", Path: name, Err: syscall.ELOOP}
+	}
+	return nil
+}
+
+// Follow says where name leads, through every link, and what is there as lstat
+// tells it. info is nil when nothing is; target is then the name that is missing,
+// name itself unless it is a link. Too many links are syscall.ELOOP.
+func Follow(name string, lstat func(string) (fs.FileInfo, error)) (target string, info fs.FileInfo, err error) {
+	target = name
+	links := 0
+	for {
+		info, err = lstat(target)
+		if errors.Is(err, fs.ErrNotExist) {
+			return target, nil, nil
+		}
+		if err != nil {
+			return target, nil, err
+		}
+		if info.Mode()&fs.ModeSymlink == 0 {
+			return target, info, nil
+		}
+		next, err := os.Readlink(target)
+		if errors.Is(err, fs.ErrNotExist) {
+			return target, nil, nil // gone since the look at it
+		}
+		if err != nil {
+			return target, nil, err
+		}
+		if err := oneMore(&links, name); err != nil {
+			return target, nil, err
+		}
+		if !filepath.IsAbs(next) {
+			next = filepath.Dir(target) + "/" + next
+		}
+		if target, err = clean(next, &links); err != nil {
+			return next, nil, err
+		}
+	}
 }
 
 // parent is the folder above real, a name with no link in it. Above "." or ".."
