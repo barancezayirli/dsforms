@@ -48,6 +48,18 @@ index 80cb8e3..0da0e4f 100644
  		PageData:      h.Shell(w, r, form.Name, "forms"),
  		Form:          form,
  		Submissions:   subs,
+diff --git a/internal/handler/page.go b/internal/handler/page.go
+index 7c2a55c..271bbf1 100644
+--- a/internal/handler/page.go
++++ b/internal/handler/page.go
+@@ -107,6 +107,7 @@ var navGroups = map[string]string{
+ 	"users":      "System",
+ 	"tokens":     "System",
+ 	"account":    "System",
++	"org": "System", "members": "System", "plan": "System", "skills": "System", "settings": "System",
+ 	"backups":    "System",
+ }
+ 
 diff --git a/internal/handler/sketch.go b/internal/handler/sketch.go
 new file mode 100644
 index 0000000..c4305e3
@@ -187,6 +199,62 @@ index 0000000..c4305e3
 +	sort.Slice(out, func(i, j int) bool { return out[i].N > out[j].N || out[i].N == out[j].N && out[i].Name < out[j].Name })
 +	return out
 +}
+diff --git a/internal/handler/sketchpages.go b/internal/handler/sketchpages.go
+new file mode 100644
+index 0000000..cb6aca9
+--- /dev/null
++++ b/internal/handler/sketchpages.go
+@@ -0,0 +1,50 @@
++package handler
++
++// Sketch only: serves the drawn screens in sk/ inside the app's real shell.
++
++import (
++	"encoding/json"
++	"html/template"
++	"net/http"
++	"os"
++	"regexp"
++	"strings"
++
++	"github.com/go-chi/chi/v5"
++)
++
++type sketchPage struct {
++	PageData
++	Body, Actions template.HTML
++}
++
++var skName = regexp.MustCompile(`^[a-z0-9.-]+$`)
++
++func (h *AdminHandler) SketchPage(w http.ResponseWriter, r *http.Request) {
++	name := chi.URLParam(r, "name")
++	b, err := os.ReadFile("sk/" + name + ".html")
++	if !skName.MatchString(name) || err != nil {
++		http.Error(w, "no such sketch", http.StatusNotFound)
++		return
++	}
++	head, body, _ := strings.Cut(string(b), "\n")
++	var m struct{ Title, Active, Layout, Actions, Crumb string }
++	if err := json.Unmarshal([]byte(head), &m); err != nil {
++		http.Error(w, err.Error(), http.StatusInternalServerError)
++		return
++	}
++	switch m.Layout {
++	case "raw":
++		w.Header().Set("Content-Type", "text/html; charset=utf-8")
++		w.Header().Del("X-Frame-Options")
++		w.Write([]byte(body))
++	case "bare":
++		h.Templates["sketchbare.html"].ExecuteTemplate(w, "sketchbare.html", sketchPage{PageData: PageData{Title: m.Title, AssetVer: h.AssetVer}, Body: template.HTML(body)})
++	default:
++		p := h.Shell(w, r, m.Title, m.Active)
++		if m.Crumb != "" {
++			p.Crumb = m.Crumb
++		}
++		h.Render(w, "sketch.html", sketchPage{PageData: p, Body: template.HTML(body), Actions: template.HTML(m.Actions)})
++	}
++}
 diff --git a/internal/handler/templatefuncs.go b/internal/handler/templatefuncs.go
 index 6605148..b9981d4 100644
 --- a/internal/handler/templatefuncs.go
@@ -200,23 +268,62 @@ index 6605148..b9981d4 100644
  	}
  }
 diff --git a/main.go b/main.go
-index c728420..ad6bab0 100644
+index c728420..4fc6ada 100644
 --- a/main.go
 +++ b/main.go
-@@ -1261,6 +1261,8 @@ func routes(d serverDeps) *chi.Mux {
+@@ -136,7 +136,7 @@ var version = "dev"
+ // Both lists are package-level so TestTemplatesParse can walk them: nothing
+ // else in the repo parses the real template files, and a broken one would
+ // otherwise surface only as a log.Fatalf at startup.
+-var basePages = []string{
++var basePages = []string{"sketch.html", 
+ 	"dashboard.html", "form_new.html", "form_edit.html", "form_detail.html",
+ 	"submission_detail.html", "users.html", "users_new.html", "account.html",
+ 	"backups.html", "waitlists.html", "waitlist_new.html", "waitlist_edit.html",
+@@ -144,7 +144,7 @@ var basePages = []string{
+ 	"quarantine.html", "rules.html", "home.html", "search.html", "tokens.html", "token_new.html",
+ }
+ 
+-var standalonePages = []string{"login.html", "success.html", "404.html", "500.html", "oauth_consent.html"}
++var standalonePages = []string{"sketchbare.html", "login.html", "success.html", "404.html", "500.html", "oauth_consent.html"}
+ 
+ // parseTemplates parses base.html once and clones it per page.
+ //
+@@ -1240,6 +1240,9 @@ func routes(d serverDeps) *chi.Mux {
+ 	r.Get("/", func(w http.ResponseWriter, r *http.Request) {
+ 		http.Redirect(w, r, "/admin", http.StatusFound)
+ 	})
++	r.Get("/p/{name}", adminHandler.SketchPage)
++	r.Handle("/skimg/*", http.StripPrefix("/skimg/", http.FileServer(http.Dir("skimg"))))
++
+ 	r.Get("/admin/login", authHandler.LoginPage)
+ 	r.Post("/admin/login", authHandler.LoginSubmit)
+ 	r.Get("/success", adminHandler.Success)
+@@ -1261,6 +1264,9 @@ func routes(d serverDeps) *chi.Mux {
  		r.Get("/admin/forms/{id}/export", adminHandler.ExportCSV)
  		r.Get("/admin/forms/{formID}/submissions/{subID}", adminHandler.SubmissionDetail)
  		r.Post("/admin/submissions/{id}/read", adminHandler.MarkRead)
++		r.Get("/admin/s/{name}", adminHandler.SketchPage)
 +		r.Post("/admin/submissions/{id}/tag", adminHandler.SketchTag)
 +		r.Post("/admin/submissions/{id}/retry", adminHandler.SketchRetry)
  		r.Post("/admin/submissions/{id}/delete", adminHandler.DeleteSubmission)
  		r.Get("/admin/search", searchHandler.Page)
  		r.Get("/admin/quarantine", quarantineHandler.Page)
 diff --git a/static/app.js b/static/app.js
-index c7b7050..6000533 100644
+index c7b7050..a5123fd 100644
 --- a/static/app.js
 +++ b/static/app.js
-@@ -242,6 +242,7 @@
+@@ -228,6 +228,9 @@
+      Selecting a held submission swaps the right-hand breakdown panel. Same
+      fragment mechanism as the drawer; the row is a real link to
+      /admin/quarantine?sel=ID, so it works without JS too. */
++  var here = document.querySelector('.filterline [aria-current=page]');
++  if (here && here.parentNode.scrollWidth > here.parentNode.clientWidth) here.parentNode.scrollLeft = here.offsetLeft - 20;
++
+   function selectHeld(link) {
+     var panel = $('#held-panel');
+     if (!panel) return false;
+@@ -242,6 +245,7 @@
          panel.innerHTML = html;
          history.replaceState({}, '', link.href);
          $$('[data-held-row]').forEach(function (row) { row.classList.remove('on'); });
@@ -310,7 +417,7 @@ index 94964be..bf61505 100644
          </div>
          <!-- Disabled until a file is actually chosen: a restore is the single
 diff --git a/templates/base.html b/templates/base.html
-index 117047f..427e08c 100644
+index 117047f..eea739d 100644
 --- a/templates/base.html
 +++ b/templates/base.html
 @@ -4,8 +4,8 @@
@@ -347,12 +454,35 @@ index 117047f..427e08c 100644
        <nav>
          <div class="nav-group">
            <div class="nav-group-title kicker">Overview</div>
-@@ -74,24 +84,24 @@
+@@ -68,30 +78,47 @@
+ 
+         <div class="nav-group">
+           <div class="nav-group-title kicker">System</div>
++{{if hosted}}
++          <a class="nav-item {{if eq .Active "org"}}on{{end}}" href="/admin/s/org.settings.owner" title="Organization">
++            <svg class="i"><use href="#ph-buildings"/></svg><span class="label">Organization</span>
++          </a>
++          <a class="nav-item {{if eq .Active "members"}}on{{end}}" href="/admin/s/org.members.several" title="Members">
++            <svg class="i"><use href="#ph-users"/></svg><span class="label">Members</span>
++          </a>
++          <a class="nav-item {{if eq .Active "plan"}}on{{end}}" href="/admin/s/plan.usage.far" title="Plan">
++            <svg class="i"><use href="#ph-receipt"/></svg><span class="label">Plan</span>
++          </a>
++{{else}}
+           <a class="nav-item {{if eq .Active "users"}}on{{end}}" href="/admin/users" title="Users">
+             <svg class="i"><use href="#ph-user-circle"/></svg><span class="label">Users</span>
+-          </a>
++          </a>{{end}}
            <a class="nav-item {{if eq .Active "tokens"}}on{{end}}" href="/admin/tokens" title="API tokens">
              <svg class="i"><use href="#ph-lock-key"/></svg><span class="label">API tokens</span>
            </a>
--          <a class="nav-item {{if eq .Active "backups"}}on{{end}}" href="/admin/backups" title="Backups">
-+          {{if not hosted}}<a class="nav-item {{if eq .Active "backups"}}on{{end}}" href="/admin/backups" title="Backups">
++          <a class="nav-item {{if eq .Active "skills"}}on{{end}}" href="/admin/s/settings.skills.on" title="Agent skills">
++            <svg class="i"><use href="#ph-robot"/></svg><span class="label">Agent skills</span>
++          </a>
++          {{if not hosted}}<a class="nav-item {{if eq .Active "settings"}}on{{end}}" href="/admin/s/settings.branding.on" title="Settings">
++            <svg class="i"><use href="#ph-sliders-horizontal"/></svg><span class="label">Settings</span>
++          </a>
+           <a class="nav-item {{if eq .Active "backups"}}on{{end}}" href="/admin/backups" title="Backups">
              <svg class="i"><use href="#ph-database"/></svg><span class="label">Backups</span>
 -          </a>
 +          </a>{{end}}
@@ -377,7 +507,7 @@ index 117047f..427e08c 100644
            </a>
            <form method="POST" action="/admin/logout" style="display:flex">
              <button class="btn btn-quiet btn-icon sm" title="Log out" aria-label="Log out">
-@@ -107,7 +117,7 @@
+@@ -107,7 +134,7 @@
          <button class="btn btn-secondary btn-icon" data-sidebar-toggle title="Toggle sidebar" aria-label="Toggle sidebar">
            <svg class="i"><use href="#ph-sidebar-simple"/></svg>
          </button>
@@ -460,7 +590,7 @@ index 3bbf129..9daf130 100644
  
 +  {{if and hosted (ge .TotalForms 2)}}
 +  <div class="tile-new">
-+    <strong style="font-size:15px;font-weight:650">You use 2 of 2 forms</strong>
++    <strong style="font-size:15px;font-weight:650">You use all your forms</strong>
 +    <span class="dim" style="font-size:13px;max-width:26ch">Upgrade to add another. The forms you have keep working.</span>
 +    <a class="btn btn-primary" href="#" style="margin-top:6px">See plans</a>
 +  </div>
@@ -704,6 +834,43 @@ index a370944..e168844 100644
        {{end}}
      </div>
    </div>
+diff --git a/templates/icons.html b/templates/icons.html
+index c56a6e1..051350c 100644
+--- a/templates/icons.html
++++ b/templates/icons.html
+@@ -73,5 +73,32 @@
+ <symbol id="ph-warning" viewBox="0 0 256 256"><path d="M236.8,188.09,149.35,36.22h0a24.76,24.76,0,0,0-42.7,0L19.2,188.09a23.51,23.51,0,0,0,0,23.72A24.35,24.35,0,0,0,40.55,224h174.9a24.35,24.35,0,0,0,21.33-12.19A23.51,23.51,0,0,0,236.8,188.09ZM222.93,203.8a8.5,8.5,0,0,1-7.48,4.2H40.55a8.5,8.5,0,0,1-7.48-4.2,7.59,7.59,0,0,1,0-7.72L120.52,44.21a8.75,8.75,0,0,1,15,0l87.45,151.87A7.59,7.59,0,0,1,222.93,203.8ZM120,144V104a8,8,0,0,1,16,0v40a8,8,0,0,1-16,0Zm20,36a12,12,0,1,1-12-12A12,12,0,0,1,140,180Z"/></symbol>
+ <symbol id="ph-webhooks-logo" viewBox="0 0 256 256"><path d="M178.16,176H111.32A48,48,0,1,1,25.6,139.19a8,8,0,0,1,12.8,9.61A31.69,31.69,0,0,0,32,168a32,32,0,0,0,64,0,8,8,0,0,1,8-8h74.16a16,16,0,1,1,0,16ZM64,184a16,16,0,0,0,14.08-23.61l35.77-58.14a8,8,0,0,0-2.62-11,32,32,0,1,1,46.1-40.06A8,8,0,1,0,172,44.79a48,48,0,1,0-75.62,55.33L64.44,152c-.15,0-.29,0-.44,0a16,16,0,0,0,0,32Zm128-64a48.18,48.18,0,0,0-18,3.49L142.08,71.6A16,16,0,1,0,128,80l.44,0,35.78,58.15a8,8,0,0,0,11,2.61A32,32,0,1,1,192,200a8,8,0,0,0,0,16,48,48,0,0,0,0-96Z"/></symbol>
+ <symbol id="ph-x" viewBox="0 0 256 256"><path d="M205.66,194.34a8,8,0,0,1-11.32,11.32L128,139.31,61.66,205.66a8,8,0,0,1-11.32-11.32L116.69,128,50.34,61.66A8,8,0,0,1,61.66,50.34L128,116.69l66.34-66.35a8,8,0,0,1,11.32,11.32L139.31,128Z"/></symbol>
++<symbol id="ph-gift" viewBox="0 0 256 256"><path d="M216,72H180.92c.39-.33.79-.65,1.17-1A29.53,29.53,0,0,0,192,49.57,32.62,32.62,0,0,0,158.44,16,29.53,29.53,0,0,0,137,25.91a54.94,54.94,0,0,0-9,14.48,54.94,54.94,0,0,0-9-14.48A29.53,29.53,0,0,0,97.56,16,32.62,32.62,0,0,0,64,49.57,29.53,29.53,0,0,0,73.91,71c.38.33.78.65,1.17,1H40A16,16,0,0,0,24,88v32a16,16,0,0,0,16,16v64a16,16,0,0,0,16,16H200a16,16,0,0,0,16-16V136a16,16,0,0,0,16-16V88A16,16,0,0,0,216,72ZM149,36.51a13.69,13.69,0,0,1,10-4.5h.49A16.62,16.62,0,0,1,176,49.08a13.69,13.69,0,0,1-4.5,10c-9.49,8.4-25.24,11.36-35,12.4C137.7,60.89,141,45.5,149,36.51Zm-64.09.36A16.63,16.63,0,0,1,96.59,32h.49a13.69,13.69,0,0,1,10,4.5c8.39,9.48,11.35,25.2,12.39,34.92-9.72-1-25.44-4-34.92-12.39a13.69,13.69,0,0,1-4.5-10A16.6,16.6,0,0,1,84.87,36.87ZM40,88h80v32H40Zm16,48h64v64H56Zm144,64H136V136h64Zm16-80H136V88h80v32Z"/></symbol>
++<symbol id="ph-buildings" viewBox="0 0 256 256"><path d="M240,208H224V96a16,16,0,0,0-16-16H144V32a16,16,0,0,0-24.88-13.32L39.12,72A16,16,0,0,0,32,85.34V208H16a8,8,0,0,0,0,16H240a8,8,0,0,0,0-16ZM208,96V208H144V96ZM48,85.34,128,32V208H48ZM112,112v16a8,8,0,0,1-16,0V112a8,8,0,1,1,16,0Zm-32,0v16a8,8,0,0,1-16,0V112a8,8,0,1,1,16,0Zm0,56v16a8,8,0,0,1-16,0V168a8,8,0,0,1,16,0Zm32,0v16a8,8,0,0,1-16,0V168a8,8,0,0,1,16,0Z"/></symbol>
++<symbol id="ph-globe" viewBox="0 0 256 256"><path d="M128,24h0A104,104,0,1,0,232,128,104.12,104.12,0,0,0,128,24Zm88,104a87.61,87.61,0,0,1-3.33,24H174.16a157.44,157.44,0,0,0,0-48h38.51A87.61,87.61,0,0,1,216,128ZM102,168H154a115.11,115.11,0,0,1-26,45A115.27,115.27,0,0,1,102,168Zm-3.9-16a140.84,140.84,0,0,1,0-48h59.88a140.84,140.84,0,0,1,0,48ZM40,128a87.61,87.61,0,0,1,3.33-24H81.84a157.44,157.44,0,0,0,0,48H43.33A87.61,87.61,0,0,1,40,128ZM154,88H102a115.11,115.11,0,0,1,26-45A115.27,115.27,0,0,1,154,88Zm52.33,0H170.71a135.28,135.28,0,0,0-22.3-45.6A88.29,88.29,0,0,1,206.37,88ZM107.59,42.4A135.28,135.28,0,0,0,85.29,88H49.63A88.29,88.29,0,0,1,107.59,42.4ZM49.63,168H85.29a135.28,135.28,0,0,0,22.3,45.6A88.29,88.29,0,0,1,49.63,168Zm98.78,45.6a135.28,135.28,0,0,0,22.3-45.6h35.66A88.29,88.29,0,0,1,148.41,213.6Z"/></symbol>
++<symbol id="ph-credit-card" viewBox="0 0 256 256"><path d="M224,48H32A16,16,0,0,0,16,64V192a16,16,0,0,0,16,16H224a16,16,0,0,0,16-16V64A16,16,0,0,0,224,48Zm0,16V88H32V64Zm0,128H32V104H224v88Zm-16-24a8,8,0,0,1-8,8H168a8,8,0,0,1,0-16h32A8,8,0,0,1,208,168Zm-64,0a8,8,0,0,1-8,8H120a8,8,0,0,1,0-16h16A8,8,0,0,1,144,168Z"/></symbol>
++<symbol id="ph-file" viewBox="0 0 256 256"><path d="M213.66,82.34l-56-56A8,8,0,0,0,152,24H56A16,16,0,0,0,40,40V216a16,16,0,0,0,16,16H200a16,16,0,0,0,16-16V88A8,8,0,0,0,213.66,82.34ZM160,51.31,188.69,80H160ZM200,216H56V40h88V88a8,8,0,0,0,8,8h48V216Z"/></symbol>
++<symbol id="ph-table" viewBox="0 0 256 256"><path d="M224,48H32a8,8,0,0,0-8,8V192a16,16,0,0,0,16,16H216a16,16,0,0,0,16-16V56A8,8,0,0,0,224,48ZM40,112H80v32H40Zm56,0H216v32H96ZM216,64V96H40V64ZM40,160H80v32H40Zm176,32H96V160H216v32Z"/></symbol>
++<symbol id="ph-pencil-simple" viewBox="0 0 256 256"><path d="M227.31,73.37,182.63,28.68a16,16,0,0,0-22.63,0L36.69,152A15.86,15.86,0,0,0,32,163.31V208a16,16,0,0,0,16,16H92.69A15.86,15.86,0,0,0,104,219.31L227.31,96a16,16,0,0,0,0-22.63ZM92.69,208H48V163.31l88-88L180.69,120ZM192,108.68,147.31,64l24-24L216,84.68Z"/></symbol>
++<symbol id="ph-eye" viewBox="0 0 256 256"><path d="M247.31,124.76c-.35-.79-8.82-19.58-27.65-38.41C194.57,61.26,162.88,48,128,48S61.43,61.26,36.34,86.35C17.51,105.18,9,124,8.69,124.76a8,8,0,0,0,0,6.5c.35.79,8.82,19.57,27.65,38.4C61.43,194.74,93.12,208,128,208s66.57-13.26,91.66-38.34c18.83-18.83,27.3-37.61,27.65-38.4A8,8,0,0,0,247.31,124.76ZM128,192c-30.78,0-57.67-11.19-79.93-33.25A133.47,133.47,0,0,1,25,128,133.33,133.33,0,0,1,48.07,97.25C70.33,75.19,97.22,64,128,64s57.67,11.19,79.93,33.25A133.46,133.46,0,0,1,231.05,128C223.84,141.46,192.43,192,128,192Zm0-112a48,48,0,1,0,48,48A48.05,48.05,0,0,0,128,80Zm0,80a32,32,0,1,1,32-32A32,32,0,0,1,128,160Z"/></symbol>
++<symbol id="ph-paint-brush" viewBox="0 0 256 256"><path d="M232,32a8,8,0,0,0-8-8c-44.08,0-89.31,49.71-114.43,82.63A60,60,0,0,0,32,164c0,30.88-19.54,44.73-20.47,45.37A8,8,0,0,0,16,224H92a60,60,0,0,0,57.37-77.57C182.3,121.31,232,76.08,232,32ZM92,208H34.63C41.38,198.41,48,183.92,48,164a44,44,0,1,1,44,44Zm32.42-94.45q5.14-6.66,10.09-12.55A76.23,76.23,0,0,1,155,121.49q-5.9,4.94-12.55,10.09A60.54,60.54,0,0,0,124.42,113.55Zm42.7-2.68a92.57,92.57,0,0,0-22-22c31.78-34.53,55.75-45,69.9-47.91C212.17,55.12,201.65,79.09,167.12,110.87Z"/></symbol>
++<symbol id="ph-receipt" viewBox="0 0 256 256"><path d="M72,104a8,8,0,0,1,8-8h96a8,8,0,0,1,0,16H80A8,8,0,0,1,72,104Zm8,40h96a8,8,0,0,0,0-16H80a8,8,0,0,0,0,16ZM232,56V208a8,8,0,0,1-11.58,7.15L192,200.94l-28.42,14.21a8,8,0,0,1-7.16,0L128,200.94,99.58,215.15a8,8,0,0,1-7.16,0L64,200.94,35.58,215.15A8,8,0,0,1,24,208V56A16,16,0,0,1,40,40H216A16,16,0,0,1,232,56Zm-16,0H40V195.06l20.42-10.22a8,8,0,0,1,7.16,0L96,199.06l28.42-14.22a8,8,0,0,1,7.16,0L160,199.06l28.42-14.22a8,8,0,0,1,7.16,0L216,195.06Z"/></symbol>
++<symbol id="ph-clock" viewBox="0 0 256 256"><path d="M128,24A104,104,0,1,0,232,128,104.11,104.11,0,0,0,128,24Zm0,192a88,88,0,1,1,88-88A88.1,88.1,0,0,1,128,216Zm64-88a8,8,0,0,1-8,8H128a8,8,0,0,1-8-8V72a8,8,0,0,1,16,0v48h48A8,8,0,0,1,192,128Z"/></symbol>
++<symbol id="ph-robot" viewBox="0 0 256 256"><path d="M200,48H136V16a8,8,0,0,0-16,0V48H56A32,32,0,0,0,24,80V192a32,32,0,0,0,32,32H200a32,32,0,0,0,32-32V80A32,32,0,0,0,200,48Zm16,144a16,16,0,0,1-16,16H56a16,16,0,0,1-16-16V80A16,16,0,0,1,56,64H200a16,16,0,0,1,16,16Zm-52-56H92a28,28,0,0,0,0,56h72a28,28,0,0,0,0-56Zm-24,16v24H116V152ZM80,164a12,12,0,0,1,12-12h8v24H92A12,12,0,0,1,80,164Zm84,12h-8V152h8a12,12,0,0,1,0,24ZM72,108a12,12,0,1,1,12,12A12,12,0,0,1,72,108Zm88,0a12,12,0,1,1,12,12A12,12,0,0,1,160,108Z"/></symbol>
++<symbol id="ph-dots-six-vertical" viewBox="0 0 256 256"><path d="M104,60A12,12,0,1,1,92,48,12,12,0,0,1,104,60Zm60,12a12,12,0,1,0-12-12A12,12,0,0,0,164,72ZM92,116a12,12,0,1,0,12,12A12,12,0,0,0,92,116Zm72,0a12,12,0,1,0,12,12A12,12,0,0,0,164,116ZM92,184a12,12,0,1,0,12,12A12,12,0,0,0,92,184Zm72,0a12,12,0,1,0,12,12A12,12,0,0,0,164,184Z"/></symbol>
++<symbol id="ph-image" viewBox="0 0 256 256"><path d="M216,40H40A16,16,0,0,0,24,56V200a16,16,0,0,0,16,16H216a16,16,0,0,0,16-16V56A16,16,0,0,0,216,40Zm0,16V158.75l-26.07-26.06a16,16,0,0,0-22.63,0l-20,20-44-44a16,16,0,0,0-22.62,0L40,149.37V56ZM40,172l52-52,80,80H40Zm176,28H194.63l-36-36,20-20L216,181.38V200ZM144,100a12,12,0,1,1,12,12A12,12,0,0,1,144,100Z"/></symbol>
++<symbol id="ph-plugs" viewBox="0 0 256 256"><path d="M149.66,138.34a8,8,0,0,0-11.32,0L120,156.69,99.31,136l18.35-18.34a8,8,0,0,0-11.32-11.32L88,124.69,69.66,106.34a8,8,0,0,0-11.32,11.32L64.69,124,41.37,147.31a32,32,0,0,0,0,45.26l5.38,5.37-28.41,28.4a8,8,0,0,0,11.32,11.32l28.4-28.41,5.37,5.38a32,32,0,0,0,45.26,0L132,191.31l6.34,6.35a8,8,0,0,0,11.32-11.32L131.31,168l18.35-18.34A8,8,0,0,0,149.66,138.34Zm-52.29,65a16,16,0,0,1-22.62,0L52.69,181.25a16,16,0,0,1,0-22.62L76,135.31,120.69,180Zm140.29-185a8,8,0,0,0-11.32,0l-28.4,28.41-5.37-5.38a32.05,32.05,0,0,0-45.26,0L124,64.69l-6.34-6.35a8,8,0,0,0-11.32,11.32l80,80a8,8,0,0,0,11.32-11.32L191.31,132l23.32-23.31a32,32,0,0,0,0-45.26l-5.38-5.37,28.41-28.4A8,8,0,0,0,237.66,18.34Zm-34.35,79L180,120.69,135.31,76l23.32-23.31a16,16,0,0,1,22.62,0l22.06,22A16,16,0,0,1,203.31,97.37Z"/></symbol>
++<symbol id="ph-code" viewBox="0 0 256 256"><path d="M69.12,94.15,28.5,128l40.62,33.85a8,8,0,1,1-10.24,12.29l-48-40a8,8,0,0,1,0-12.29l48-40a8,8,0,0,1,10.24,12.3Zm176,27.7-48-40a8,8,0,1,0-10.24,12.3L227.5,128l-40.62,33.85a8,8,0,1,0,10.24,12.29l48-40a8,8,0,0,0,0-12.29ZM162.73,32.48a8,8,0,0,0-10.25,4.79l-64,176a8,8,0,0,0,4.79,10.26A8.14,8.14,0,0,0,96,224a8,8,0,0,0,7.52-5.27l64-176A8,8,0,0,0,162.73,32.48Z"/></symbol>
++<symbol id="ph-sun" viewBox="0 0 256 256"><path d="M120,40V16a8,8,0,0,1,16,0V40a8,8,0,0,1-16,0Zm72,88a64,64,0,1,1-64-64A64.07,64.07,0,0,1,192,128Zm-16,0a48,48,0,1,0-48,48A48.05,48.05,0,0,0,176,128ZM58.34,69.66A8,8,0,0,0,69.66,58.34l-16-16A8,8,0,0,0,42.34,53.66Zm0,116.68-16,16a8,8,0,0,0,11.32,11.32l16-16a8,8,0,0,0-11.32-11.32ZM192,72a8,8,0,0,0,5.66-2.34l16-16a8,8,0,0,0-11.32-11.32l-16,16A8,8,0,0,0,192,72Zm5.66,114.34a8,8,0,0,0-11.32,11.32l16,16a8,8,0,0,0,11.32-11.32ZM48,128a8,8,0,0,0-8-8H16a8,8,0,0,0,0,16H40A8,8,0,0,0,48,128Zm80,80a8,8,0,0,0-8,8v24a8,8,0,0,0,16,0V216A8,8,0,0,0,128,208Zm112-88H216a8,8,0,0,0,0,16h24a8,8,0,0,0,0-16Z"/></symbol>
++<symbol id="ph-moon" viewBox="0 0 256 256"><path d="M233.54,142.23a8,8,0,0,0-8-2,88.08,88.08,0,0,1-109.8-109.8,8,8,0,0,0-10-10,104.84,104.84,0,0,0-52.91,37A104,104,0,0,0,136,224a103.09,103.09,0,0,0,62.52-20.88,104.84,104.84,0,0,0,37-52.91A8,8,0,0,0,233.54,142.23ZM188.9,190.34A88,88,0,0,1,65.66,67.11a89,89,0,0,1,31.4-26A106,106,0,0,0,96,56,104.11,104.11,0,0,0,200,160a106,106,0,0,0,14.92-1.06A89,89,0,0,1,188.9,190.34Z"/></symbol>
++<symbol id="ph-user-plus" viewBox="0 0 256 256"><path d="M256,136a8,8,0,0,1-8,8H232v16a8,8,0,0,1-16,0V144H200a8,8,0,0,1,0-16h16V112a8,8,0,0,1,16,0v16h16A8,8,0,0,1,256,136Zm-57.87,58.85a8,8,0,0,1-12.26,10.3C165.75,181.19,138.09,168,108,168s-57.75,13.19-77.87,37.15a8,8,0,0,1-12.25-10.3c14.94-17.78,33.52-30.41,54.17-37.17a68,68,0,1,1,71.9,0C164.6,164.44,183.18,177.07,198.13,194.85ZM108,152a52,52,0,1,0-52-52A52.06,52.06,0,0,0,108,152Z"/></symbol>
++<symbol id="ph-hourglass-medium" viewBox="0 0 256 256"><path d="M200,75.64V40a16,16,0,0,0-16-16H72A16,16,0,0,0,56,40V76a16.07,16.07,0,0,0,6.4,12.8L114.67,128,62.4,167.2A16.07,16.07,0,0,0,56,180v36a16,16,0,0,0,16,16H184a16,16,0,0,0,16-16V180.36a16.09,16.09,0,0,0-6.35-12.77L141.27,128l52.38-39.6A16.05,16.05,0,0,0,200,75.64ZM72,40H184V75.64L178.23,80H77.33L72,76Zm56,78L98.67,96h58.4Zm56,98H72V180l48-36v24a8,8,0,0,0,16,0V144.08l48,36.28Z"/></symbol>
++<symbol id="ph-arrow-right" viewBox="0 0 256 256"><path d="M221.66,133.66l-72,72a8,8,0,0,1-11.32-11.32L196.69,136H40a8,8,0,0,1,0-16H196.69L138.34,61.66a8,8,0,0,1,11.32-11.32l72,72A8,8,0,0,1,221.66,133.66Z"/></symbol>
++<symbol id="ph-plugs-connected" viewBox="0 0 256 256"><path d="M237.66,18.34a8,8,0,0,0-11.32,0l-52.4,52.41-5.37-5.38a32.05,32.05,0,0,0-45.26,0L100,88.69l-6.34-6.35A8,8,0,0,0,82.34,93.66L88.69,100,65.37,123.31a32,32,0,0,0,0,45.26l5.38,5.37-52.41,52.4a8,8,0,0,0,11.32,11.32l52.4-52.41,5.37,5.38a32,32,0,0,0,45.26,0L156,167.31l6.34,6.35a8,8,0,0,0,11.32-11.32L167.31,156l23.32-23.31a32,32,0,0,0,0-45.26l-5.38-5.37,52.41-52.4A8,8,0,0,0,237.66,18.34Zm-116.29,161a16,16,0,0,1-22.62,0L76.69,157.25a16,16,0,0,1,0-22.62L100,111.31,144.69,156Zm57.94-57.94L156,144.69,111.31,100l23.32-23.31a16,16,0,0,1,22.62,0l22.06,22A16,16,0,0,1,179.31,121.37ZM88.57,35A8,8,0,0,1,103.43,29l8,20A8,8,0,0,1,96.57,55ZM24.57,93A8,8,0,0,1,35,88.57l20,8A8,8,0,0,1,49,111.43l-20-8A8,8,0,0,1,24.57,93ZM231.43,163a8,8,0,0,1-10.4,4.46l-20-8A8,8,0,1,1,207,144.57l20,8A8,8,0,0,1,231.43,163Zm-64,58.06A8,8,0,0,1,152.57,227l-8-20A8,8,0,0,1,159.43,201Z"/></symbol>
++<symbol id="ph-users" viewBox="0 0 256 256"><path d="M117.25,157.92a60,60,0,1,0-66.5,0A95.83,95.83,0,0,0,3.53,195.63a8,8,0,1,0,13.4,8.74,80,80,0,0,1,134.14,0,8,8,0,0,0,13.4-8.74A95.83,95.83,0,0,0,117.25,157.92ZM40,108a44,44,0,1,1,44,44A44.05,44.05,0,0,1,40,108Zm210.14,98.7a8,8,0,0,1-11.07-2.33A79.83,79.83,0,0,0,172,168a8,8,0,0,1,0-16,44,44,0,1,0-16.34-84.87,8,8,0,1,1-5.94-14.85,60,60,0,0,1,55.53,105.64,95.83,95.83,0,0,1,47.22,37.71A8,8,0,0,1,250.14,206.7Z"/></symbol>
++<symbol id="ph-warning-circle" viewBox="0 0 256 256"><path d="M128,24A104,104,0,1,0,232,128,104.11,104.11,0,0,0,128,24Zm0,192a88,88,0,1,1,88-88A88.1,88.1,0,0,1,128,216Zm-8-80V80a8,8,0,0,1,16,0v56a8,8,0,0,1-16,0Zm20,36a12,12,0,1,1-12-12A12,12,0,0,1,140,172Z"/></symbol>
++<symbol id="ph-handshake" viewBox="0 0 256 256"><path d="M254.3,107.91,228.78,56.85a16,16,0,0,0-21.47-7.15L182.44,62.13,130.05,48.27a8.14,8.14,0,0,0-4.1,0L73.56,62.13,48.69,49.7a16,16,0,0,0-21.47,7.15L1.7,107.9a16,16,0,0,0,7.15,21.47l27,13.51,55.49,39.63a8.06,8.06,0,0,0,2.71,1.25l64,16a8,8,0,0,0,7.6-2.1l55.07-55.08,26.42-13.21a16,16,0,0,0,7.15-21.46Zm-54.89,33.37L165,113.72a8,8,0,0,0-10.68.61C136.51,132.27,116.66,130,104,122L147.24,80h31.81l27.21,54.41ZM41.53,64,62,74.22,36.43,125.27,16,115.06Zm116,119.13L99.42,168.61l-49.2-35.14,28-56L128,64.28l9.8,2.59-45,43.68-.08.09a16,16,0,0,0,2.72,24.81c20.56,13.13,45.37,11,64.91-5L188,152.66Zm62-57.87-25.52-51L214.47,64,240,115.06Zm-87.75,92.67a8,8,0,0,1-7.75,6.06,8.13,8.13,0,0,1-1.95-.24L80.41,213.33a7.89,7.89,0,0,1-2.71-1.25L51.35,193.26a8,8,0,0,1,9.3-13l25.11,17.94L126,208.24A8,8,0,0,1,131.82,217.94Z"/></symbol>
++<symbol id="ph-house" viewBox="0 0 256 256"><path d="M219.31,108.68l-80-80a16,16,0,0,0-22.62,0l-80,80A15.87,15.87,0,0,0,32,120v96a8,8,0,0,0,8,8h64a8,8,0,0,0,8-8V160h32v56a8,8,0,0,0,8,8h64a8,8,0,0,0,8-8V120A15.87,15.87,0,0,0,219.31,108.68ZM208,208H160V152a8,8,0,0,0-8-8H104a8,8,0,0,0-8,8v56H48V120l80-80,80,80Z"/></symbol>
++<symbol id="ph-scales" viewBox="0 0 256 256"><path d="M239.43,133l-32-80h0a8,8,0,0,0-9.16-4.84L136,62V40a8,8,0,0,0-16,0V65.58L54.26,80.19A8,8,0,0,0,48.57,85h0v.06L16.57,165a7.92,7.92,0,0,0-.57,3c0,23.31,24.54,32,40,32s40-8.69,40-32a7.92,7.92,0,0,0-.57-3L66.92,93.77,120,82V208H104a8,8,0,0,0,0,16h48a8,8,0,0,0,0-16H136V78.42L187,67.1,160.57,133a7.92,7.92,0,0,0-.57,3c0,23.31,24.54,32,40,32s40-8.69,40-32A7.92,7.92,0,0,0,239.43,133ZM56,184c-7.53,0-22.76-3.61-23.93-14.64L56,109.54l23.93,59.82C78.76,180.39,63.53,184,56,184Zm144-32c-7.53,0-22.76-3.61-23.93-14.64L200,77.54l23.93,59.82C222.76,148.39,207.53,152,200,152Z"/></symbol>
+ </svg>
+ {{end}}
 diff --git a/templates/login.html b/templates/login.html
 index b677a7e..ef80bfb 100644
 --- a/templates/login.html
@@ -808,10 +975,10 @@ index 8b1391a..fac091e 100644
        </p>
      </div>
 diff --git a/templates/quarantine.html b/templates/quarantine.html
-index 0f74ef7..7d53bc0 100644
+index 0f74ef7..fa96308 100644
 --- a/templates/quarantine.html
 +++ b/templates/quarantine.html
-@@ -22,7 +22,7 @@
+@@ -22,10 +22,17 @@
      <span class="tag tag-outline tag-sm">score {{.SpamScore}} / {{$.Threshold}}</span>
    </div>
    <div style="font-size:15px;font-weight:500;margin-top:6px">{{.From}}</div>
@@ -820,7 +987,17 @@ index 0f74ef7..7d53bc0 100644
      {{if .IP}}{{.IP}} · {{end}}{{.FormName}} · {{.Age}}
    </div>
  
-@@ -113,7 +113,7 @@
++  <div class="field-key" style="margin-top:16px">what they wrote</div>
++  <div class="held-words">
++    {{$msg := index .Data "message"}}
++    {{if $msg}}<div class="message">{{$msg}}</div>{{end}}
++    {{range $k, $v := .Data}}{{if and (ne $k "message") (ne $k "name")}}<div class="held-field"><span>{{$k}}</span> {{$v}}</div>{{end}}{{end}}
++  </div>
++
+   <!-- Threshold meter. The scale is max(12, score) rather than the threshold
+        itself, so a submission that scraped in at exactly the threshold does
+        not look identical to one that tripled it — which is the distinction the
+@@ -113,7 +120,7 @@
      </form>
    </div>
  
@@ -829,7 +1006,7 @@ index 0f74ef7..7d53bc0 100644
      Restoring moves this submission back into <strong>{{.FormName}}</strong> as
      unread and sends the notification that was withheld.
    </p>
-@@ -132,7 +132,7 @@
+@@ -132,7 +139,7 @@
  <div class="page-head">
    <h4>Quarantine</h4>
    {{if .HeldTotal}}<span class="tag tag-accent">{{.HeldTotal}} held</span>{{end}}
@@ -838,7 +1015,7 @@ index 0f74ef7..7d53bc0 100644
      Auto-deleted after {{.RetentionDays}} days · threshold {{.Threshold}}
    </span>
    {{if .HeldTotal}}
-@@ -186,7 +186,7 @@
+@@ -186,7 +193,7 @@
        </div>
  
        <div class="table-wrap">
@@ -847,7 +1024,7 @@ index 0f74ef7..7d53bc0 100644
            <thead>
              <tr>
                <th style="width:28px"></th>
-@@ -210,11 +210,11 @@
+@@ -210,11 +217,11 @@
                <td>
                  <a class="mono" data-held-link href="/admin/quarantine?sel={{.ID}}"
                     style="font-size:13px;display:block">{{.From}}</a>
@@ -861,7 +1038,7 @@ index 0f74ef7..7d53bc0 100644
                    {{else}}{{range .Rules}}<span class="tag tag-neutral tag-sm nowrap">{{.}}</span>{{end}}{{end}}
                  </div>
                </td>
-@@ -223,8 +223,8 @@
+@@ -223,8 +230,8 @@
                        style="justify-content:center;min-width:26px">{{.SpamScore}}</span>
                </td>
                <td>
@@ -872,7 +1049,7 @@ index 0f74ef7..7d53bc0 100644
                </td>
              </tr>
              {{end}}
-@@ -234,7 +234,7 @@
+@@ -234,7 +241,7 @@
  
        {{if gt .Pager.TotalPages 1}}
        <div class="pager rule-b" style="background-position:top">
@@ -979,6 +1156,37 @@ index fb445b4..6eb20f4 100644
        </div>
        {{if .Preview}}
        <div class="muted truncate" style="font-size:12.5px;margin-top:4px">{{.Preview}}</div>
+diff --git a/templates/sketch.html b/templates/sketch.html
+new file mode 100644
+index 0000000..045722d
+--- /dev/null
++++ b/templates/sketch.html
+@@ -0,0 +1,3 @@
++{{template "base" .}}
++{{define "header-actions"}}{{.Actions}}{{end}}
++{{define "content"}}{{.Body}}{{end}}
+diff --git a/templates/sketchbare.html b/templates/sketchbare.html
+new file mode 100644
+index 0000000..d585a5a
+--- /dev/null
++++ b/templates/sketchbare.html
+@@ -0,0 +1,16 @@
++<!DOCTYPE html>
++<html lang="en">
++<head>
++  <meta charset="UTF-8">
++  <meta name="viewport" content="width=device-width, initial-scale=1.0">
++  <meta name="color-scheme" content="light dark">
++  <title>{{.Title}} · Formward</title>
++  <link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
++  <link rel="stylesheet" href="/static/app.css?v={{.AssetVer}}">
++</head>
++<body>
++{{template "icons"}}
++{{.Body}}
++<script src="/static/app.js?v={{.AssetVer}}"></script>
++</body>
++</html>
 diff --git a/templates/submission_detail.html b/templates/submission_detail.html
 index 5f80595..e58ad59 100644
 --- a/templates/submission_detail.html

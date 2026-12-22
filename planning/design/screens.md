@@ -1,8 +1,8 @@
 # Screens
 
-Every screen Formward has or will have, in six batches that go to design one at a time. It comes from [`features.md`](../features.md): every feature that shows something has its screens here.
+Every screen Formward has or will have, in six batches. All are drawn: pictures in `batch-1/` to `batch-6/`, and every one can be opened with [`sketch/`](sketch/README.md). It comes from [`features.md`](../features.md): every feature that shows something has its screens here.
 
-- **Now:** `live` is in the app today, in the Nocturne design, and gets the new look. `grows` is live and gains something new. `new` has no design yet.
+- **Now:** `live` is in the app today, in the Nocturne design, and gets the new look. `grows` is live and gains something new. `new` is not in the app yet.
 - **Where:** `both`, `hosted` or `self-hosted`. A self-hosted install never shows a hosted screen or a link to one.
 - **For every screen,** besides the states listed: light and dark (owner, 2026-12-21), phone and desktop width, a long name or message, something failed to load, and working without JavaScript.
 - **For every hosted screen and every feature a plan can switch off:** what each role (owner, admin, member) sees, and the state "not in your plan".
@@ -21,7 +21,7 @@ Sets the colours, type and parts every later batch uses.
 | `forms.inbox` | A form's messages: sender, preview, tags, date; pick many, filter by tag, export | filled, none yet, some picked, unread, hidden text found, filter finds nothing | both | grows | F6, F8, F47 |
 | `forms.message` | Read one: fields, reply, delete, next and previous, spam check, tags, what the actions did | plain, was held then restored, hidden instructions, actions done, action failed with retry, freebie sent | both | grows | F6, F26, F40, F41, F47 |
 | `search.results` | Find a message in every form | nothing typed, results, nothing found | both | live | F7 |
-| `spam.quarantine` | Review held messages: list, score, each reason; not spam, delete, block, allow, empty | filled, one open, empty | both | live | F9 |
+| `spam.quarantine` | Review held messages: list, score, what they wrote, each reason; not spam, delete, block, allow, empty | filled, one open, empty | both | grows | F9, F61 |
 | `spam.rules` | Block list, allow list, own keywords, how strict | filled, none yet, a rule that can't match, bad value | both | live | F10, F11 |
 | `error.pages` | Page not found, something went wrong | each one | both | live | F27 |
 

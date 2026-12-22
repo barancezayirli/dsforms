@@ -50,6 +50,7 @@ Every feature is in the self-hosted version, with no limits, unless it says **ho
 
 ### Phase 1: groundwork
 - **F27** Formward: the product has its new name and look everywhere, and an existing dsforms install upgrades to it with its data, form addresses, tokens and settings. (FW-1, FW-5) · screens: every existing one, redesigned
+- **F61** Read a held message: in the quarantine, see what the person wrote next to the reasons it was held. (owner, 2026-12-21) · screens: the quarantine
 
 ### Phase 2: organizations and plans (hosted only)
 - **F28** Sign up: create an account, accept the terms, verify the email address and reset a forgotten password. (FW-2) · screens: sign-up, verify email, forgot password, reset password

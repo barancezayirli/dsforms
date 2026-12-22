@@ -1,7 +1,7 @@
 # Formward: design brief
 
-Status: the look is chosen (owner, 2026-12-21: "Yep, it looks good"). Batch 1 of 6 is drawn and waits for the owner's approval. The later batches add their places to this file.
-Features: [`../features.md`](../features.md). Every screen: [`screens.md`](screens.md).
+Status: the look and batch 1 are approved (owner, 2026-12-21: "Yep, it looks good. Go for it."). Batches 2 to 6 are drawn with the designer's picks (owner, 2026-12-21: "Go for your recommendation for your all batches"). The picks are listed in "Batches 2 to 6" below.
+Features: [`../features.md`](../features.md). Every screen: [`screens.md`](screens.md). To open them all: [`sketch/`](sketch/README.md).
 
 ## What we're designing
 
@@ -44,9 +44,9 @@ Use these words on screen, always the same ones.
 
 ## Look and feel
 
-**Chosen by the owner, 2026-12-21.** Soft paper, blue ink. The styles are in [`formward.css`](formward.css), laid over today's `static/app.css`; pictures are in [`batch-1/`](batch-1/).
+**Chosen by the owner, 2026-12-21.** Soft paper, blue ink. The styles are in [`formward.css`](formward.css), laid over today's `static/app.css`. Pictures are in `batch-1/` to `batch-6/`: one per state, named as in `screens.md`, and `-phone` for the phone.
 
-**How it was made, and how the next batches are made:** by restyling the real, running app. Every screen keeps the parts it has today, and gains only what [`../features.md`](../features.md) lists. An idea that is not on the list is a question for the owner first.
+**How it was made, and how a later screen is made:** by restyling the real, running app. Every screen keeps the parts it has today, and gains only what [`../features.md`](../features.md) lists. An idea that is not on the list is a question for the owner first.
 
 The owner's words that led here: "maybe like a paper design", "more smooth and more rounded stuff, and a bit more inky", "this is too much boxy", "different styling for the stats", "something like a light blue".
 
@@ -141,13 +141,14 @@ Today's menu stays.
 | In the menu | Screens |
 |---|---|
 | Overview: Home | `home.overview` |
-| Collect: Forms, Waitlists | `forms.list`, `forms.inbox`, `forms.message`; waitlists in batch 5 |
+| Collect: Forms, Waitlists | `forms.list`, `forms.inbox`, `forms.message`; waitlists in `screens.md`, batch 5 |
 | Moderate: Quarantine, Filter rules | `spam.quarantine`, `spam.rules` |
-| System: Users, API tokens, Backups | batch 4; Backups only when self-hosted |
+| System, self-hosted: Users, API tokens, Agent skills, Settings, Backups | batch 4 |
+| System, hosted: Organization, Members, Plan, API tokens, Agent skills | batches 2 and 4 |
 | At the top, on every page | `search.results` |
 | Outside the menu | `auth.signin`, `error.pages` |
 
-Leave room for what later batches add: a freebie and a row of actions on a form, and in the hosted version a switch between organizations, the plan, and a message when a limit is reached.
+On hosted, the switch between organizations sits at the top of the menu.
 
 ## Every screen and state
 
@@ -267,7 +268,7 @@ In every form, in every field, in accepted submissions only.
 
 ### `spam.quarantine`: was one of these real?
 
-Two jobs, both fast: spot the real one among the junk, and clear the rest. For each: who, the reasons, the score, the form, and how long it has waited. For the open one: everything, and the actions "Not spam", "Delete", "Block this sender", "Block this IP address", "Always allow this sender", "Report a mistake".
+Two jobs, both fast: spot the real one among the junk, and clear the rest. For each: who, the reasons, the score, the form, and how long it has waited. For the open one: what they wrote, next to the reasons (F61), and the actions "Not spam", "Delete", "Block this sender", "Block this IP address", "Always allow this sender", "Report a mistake".
 
 1. Eight held, one open
 2. None open
@@ -307,6 +308,29 @@ Always block, always allow, my own spam words, and how strict to be. Next to eac
 1. **Answer someone, on a phone:** from the email, to the submission, reply, the next one.
 2. **Rescue a real one:** Overview says 8 held → quarantine → open → "Not spam" → always allow this sender.
 3. **Clear the junk:** quarantine → look through 8 → delete them all.
+
+## Batches 2 to 6
+
+The states are in [`screens.md`](screens.md) and the pictures show each one. These are the picks behind them. A pick is easy to change until its phase's plan is approved.
+
+| About | The pick |
+|---|---|
+| Roles | An owner can do everything, the plan and deleting the organization included. An admin: forms, waitlists, people and settings. A member: read, answer and tag. |
+| How long a link works | Verify an email: 24 hours. New password: 1 hour. Invite: 7 days. Export: 7 days. |
+| A payment that failed | Everything keeps working. We try again after a week. After two weeks the organization goes to the free plan, and nothing is deleted. |
+| A limit | One blue box, the same everywhere: which limit, what still works, "See plans". Someone who can't upgrade is told who can. |
+| A form's settings | Seven sections: Basics, Connect, Fields, Spam, After a submit, Freebie, Ready-made form. |
+| After a submit | One list from top to bottom, for the email and the page the visitor lands on too. If one step fails, the next ones still run. Each step runs for every message or only for a tag. |
+| Steps to pick from | An email, Twenty, Slack, Discord, a sheet (Google Sheets), a waitlist, a webhook, a page. |
+| Freebie | A file up to 10 MB, or a link. |
+| Your own domain, branding, data | Sections of the organization's settings on hosted. Branding is under Settings when self-hosted. |
+| Usage data (self-hosted) | Off until you turn it on. It sends the version, how many forms and messages, and which features are on. The page shows exactly what was sent. |
+| Emails | One layout, light and dark, one button. Our name at the top of our emails; your organization's name at the top of what your visitors get. |
+| Website | Its own layout, the same colours and type, real pictures of the app. The legal pages are a layout only; their text is written before launch. |
+
+**Made up, on purpose:** every price, limit and list of what a plan includes. The real ones are not in this repository.
+
+**Still to decide:** whether a held message counts towards the limit, and whether plans can be paid yearly.
 
 ## Design system, copy and accessibility
 
