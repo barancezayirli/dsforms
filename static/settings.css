@@ -1,6 +1,11 @@
 /* Users, the account, tokens and backups: the Pages section goes on. */
 
-/* T13: restoring a backup */
+/* — restoring a backup — */
 .dropzone { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 26px 20px; border: 1px dashed var(--field); border-radius: 20px; text-align: center; cursor: pointer; }
 .dropzone:hover, .dropzone.over { border-color: var(--blue); background: var(--wash-2); }
+.dropzone:focus-within { outline: 2px solid var(--blue); outline-offset: 2px; }
 .dropzone .i { font-size: 22px; color: var(--blue); }
+.dropzone strong { overflow-wrap: anywhere; }
+.dropzone input { max-width: 100%; }
+/* With the script the zone says what was chosen, and the field itself is out of sight. */
+.dropzone-live input { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }

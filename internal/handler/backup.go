@@ -31,46 +31,29 @@ type BackupStore = backup.Store
 // BackupHandler handles backup export and import.
 type BackupHandler struct {
 	Base
-	Store BackupStore
-}
-
-// backupPageData holds the data passed to backups.html.
-type backupPageData struct {
-	PageData
-}
-
-// Page renders the backups management page.
-func (h *BackupHandler) Page(w http.ResponseWriter, r *http.Request) {
-
-	data := backupPageData{
-		PageData: h.Shell(w, r, "Backups", "backups"),
-	}
-
-	h.Render(w, "backups.html", data)
+	Store  BackupStore
+	Counts ContentsCounter
 }
 
 // Export streams the database as a downloadable backup file.
 func (h *BackupHandler) Export(w http.ResponseWriter, r *http.Request) {
 	tmpPath, err := backup.Export(h.Store.DB())
 	if err != nil {
-		log.Printf("backup export error: %v", err)
-		http.Error(w, "internal error", http.StatusInternalServerError)
+		h.broke(w, fmt.Errorf("backup export: %w", err))
 		return
 	}
 	defer backup.Discard(tmpPath)
 
 	f, err := os.Open(tmpPath)
 	if err != nil {
-		log.Printf("backup export: open temp file: %v", err)
-		http.Error(w, "internal error", http.StatusInternalServerError)
+		h.broke(w, fmt.Errorf("backup export: open temp file: %w", err))
 		return
 	}
 	defer f.Close()
 
 	fi, err := f.Stat()
 	if err != nil {
-		log.Printf("backup export: stat error: %v", err)
-		http.Error(w, "internal error", http.StatusInternalServerError)
+		h.broke(w, fmt.Errorf("backup export: stat: %w", err))
 		return
 	}
 

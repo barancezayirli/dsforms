@@ -139,20 +139,26 @@
   tellMenu();
 
   /* — drop zone ——————————————————————————————————————————————————————————
-     Backups restore. The button stays disabled until a file is actually
-     chosen, because a restore replaces every form, submission and user. */
+     Backups restore. The zone is a label of the file field, so a click and the
+     keyboard need no script. The script takes drops, shows what was chosen, and
+     shuts the button until there is something to send. */
   $$('[data-dropzone]').forEach(function (zone) {
-    var input = $('input[type=file]', zone) || $(zone.getAttribute('data-dropzone'));
+    var input = $('input[type=file]', zone);
     if (!input) return;
     var label = $('[data-dropzone-name]', zone);
+    var size = $('[data-dropzone-size]', zone);
+    var was = [label && label.textContent, size && size.textContent];
     var submit = $(zone.getAttribute('data-dropzone-submit') || '');
 
-    function chosen(name) {
-      if (label) label.textContent = name;
-      if (submit) submit.disabled = !name;
+    function chosen() {
+      var file = input.files[0];
+      if (label) label.textContent = file ? file.name : was[0];
+      if (size) size.textContent = file ? Math.ceil(file.size / 1024) + ' KB' : was[1];
+      if (submit) submit.disabled = !file;
     }
-    zone.addEventListener('click', function (e) { if (e.target !== input) input.click(); });
-    input.addEventListener('change', function () { chosen(input.files.length ? input.files[0].name : ''); });
+    zone.classList.add('dropzone-live');
+    chosen();
+    input.addEventListener('change', chosen);
     ['dragenter', 'dragover'].forEach(function (t) {
       zone.addEventListener(t, function (e) { e.preventDefault(); zone.classList.add('over'); });
     });
@@ -162,7 +168,7 @@
     zone.addEventListener('drop', function (e) {
       if (!e.dataTransfer.files.length) return;
       input.files = e.dataTransfer.files;
-      chosen(e.dataTransfer.files[0].name);
+      chosen();
     });
   });
 

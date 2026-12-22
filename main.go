@@ -803,7 +803,7 @@ func routes(d serverDeps) *chi.Mux {
 		MCPEnabled:   d.cfg.MCPEnabled,
 		OAuthEnabled: d.cfg.MCPOAuth,
 	}
-	backupHandler := &handler.BackupHandler{Base: base, Store: d.store}
+	backupHandler := &handler.BackupHandler{Base: base, Store: d.store, Counts: d.store}
 
 	waitlistSubmitHandler := &handler.WaitlistSubmitHandler{
 		Store:   d.store,
