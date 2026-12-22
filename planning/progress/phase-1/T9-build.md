@@ -27,3 +27,16 @@ Commits: 27831a1 (code), 40ffb01 (pictures), and the note after them. No test ch
 - tdd.sh red was recorded after the code, with the 8 source files put back to 22042cb and then restored.
 
 Pictures: planning/qa/phase-1/T9/.
+
+## Second fix round (T9-findings2 B1-B8, D5-D7)
+- B1: "" stood both for a field without a name and for "no such field". `filledIn` gives `key, ok`, and is the only
+  search for a field: the name, the email, the text and the preview ask it.
+- B2: SQLite looks up every part of a phrase, and the limit counted typed words. `ftsQuery` counts parts; a part that
+  comes again inside another word is looked up again, so 50 repeats count too, and the phrase ends there. 21 letters of
+  Go are marks to SQLite (`unindexed`); searchparts_test.go compares the two over all of Unicode, also after an upgrade.
+  1 MB / a short one: `boxes.boxes…` 22 / 7ms, different words with dots 13 / 0.2ms; reading 1 MB alone is 14-19ms.
+- B3: the list was asked for only by an answer that was shown, and the others were aborted. Now each answer asks for it.
+- B4, B5: `cut` folds blanks and cuts in one pass that stops at the limit; `wholeSigns` steps back. Beyond the list of B4,
+  also the parts of a Korean letter and joined Indian letters (submissions_sender_test.go).
+- B6: the part before the last "@" is escaped by itself. B7: inbox_test.go has it. B8, D7: nothing changed.
+- For T10: `Field`, which `splitSubmissionFields` gives back, is declared in submissions_reader.go:18 and moves along.

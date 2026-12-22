@@ -194,8 +194,7 @@
      onerror= — it is not a second line of defence, and the server-side escaping
      is the only one. */
   var lastFocus = null;
-  var asked = 0; // the newest asking for a message: an older answer is dropped
-  var pending = null;
+  var asked = 0; // the newest asking for a message: an older answer is not shown
 
   function drawerRoot() {
     var root = $('#drawer-root');
@@ -222,11 +221,12 @@
   function openDrawer(url, history_, behind, step) {
     var root = drawerRoot();
     var mine = ++asked;
-    if (pending) pending.abort();
-    pending = window.AbortController ? new AbortController() : null;
     root.setAttribute('aria-busy', 'true');
-    fetch(url, { headers: { 'X-Fragment': '1' }, credentials: 'same-origin', signal: pending && pending.signal })
+    // Never aborted: the server may mark the message as read all the same, and
+    // only its answer says when the list can be asked for.
+    fetch(url, { headers: { 'X-Fragment': '1' }, credentials: 'same-origin' })
       .then(function (r) {
+        bringUpToDate(behind);
         // A redirect is never a fragment. fetch follows one transparently, and
         // an expired session redirects to /admin/login, which answers 200 with a
         // full page — so r.ok alone would put the login form inside the drawer,
@@ -250,7 +250,6 @@
           var next = step && $('[data-step="' + step + '"]', panel);
           (next || $('button, a[href], input', panel) || panel).focus();
         }
-        bringUpToDate(behind);
       })
       .catch(function (reason) {
         // A newer asking took this one's place.
@@ -267,8 +266,8 @@
 
   function closeDrawer(pop) {
     asked++;
-    if (pending) pending.abort();
     var root = $('#drawer-root');
+    if (root) root.removeAttribute('aria-busy');
     if (!root || !root.innerHTML) return;
     root.innerHTML = '';
     document.body.classList.remove('locked');
@@ -278,9 +277,10 @@
   }
 
   /* — what a reload would show ———————————————————————————————————————————
-     Opening a message changes what the list behind it says. The server is asked
-     for that page again, and each part marked data-live takes what it now
-     holds. What has not changed is left alone, so the focus and the ticks stay. */
+     Opening a message changes what the list behind it says, also when it is no
+     longer shown once the answer is there. The server is asked for that page
+     again, and each part marked data-live takes what it now holds. What has not
+     changed is left alone, so the focus and the ticks stay. */
   var listAsked = 0; // the newest asking for the list, as `asked` for a message
 
   function bringUpToDate(url) {
