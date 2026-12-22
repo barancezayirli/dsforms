@@ -101,9 +101,9 @@ func proseOf(text string) string {
 // takesTheNewVersion: from this command on, the old version no longer runs.
 var takesTheNewVersion = regexp.MustCompile(`^(?:docker compose .*\b(?:pull|up|down)\b|docker (?:pull|rm|run|create|stop|rename|update)\b|git (?:pull|checkout|fetch)\b)`)
 
-// says fails the item unless the guide has each of these words, wherever its
+// guideSays fails the item unless the guide has each of these words, wherever its
 // lines break.
-func says(t *testing.T, guide, item string, words ...string) {
+func guideSays(t *testing.T, guide, item string, words ...string) {
 	t.Helper()
 	guide = strings.Join(strings.Fields(guide), " ")
 	for _, word := range words {
@@ -190,7 +190,7 @@ func TestTheGuideNamesWhatAPersonNotices(t *testing.T) {
 	guide := contentOf(t, "docs/upgrading.md")
 
 	t.Run("GRD-D4 the data file keeps its name", func(t *testing.T) {
-		says(t, guide, "GRD-D4", oldname.DataFile)
+		guideSays(t, guide, "GRD-D4", oldname.DataFile)
 	})
 	t.Run("GRD-D5 everyone signs in once more", func(t *testing.T) {
 		matches(t, guide, "GRD-D5", "that everyone signs in once more", `(?i)\bsign(?:s|ed|ing)? in (?:once more|once again|again|one more time)`)
@@ -205,7 +205,7 @@ func TestTheGuideNamesWhatAPersonNotices(t *testing.T) {
 		if message != "[Formward] New submission:" {
 			t.Errorf("GRD-D7 the app's subject begins with %q", message)
 		}
-		says(t, guide, "GRD-D7", message)
+		guideSays(t, guide, "GRD-D7", message)
 		// The guide has a number of its own.
 		counted := regexp.MustCompile(`\d+`)
 		if len(counted.FindAllString(summary, -1)) != 1 || strings.Contains(summary, " 1 ") {
@@ -225,42 +225,53 @@ func TestTheGuideNamesWhatAPersonNotices(t *testing.T) {
 		}
 	})
 	t.Run("GRD-D13 a backup from the page and one by command", func(t *testing.T) {
-		says(t, guide, "GRD-R9", downloadedAs(t))
-		says(t, guide, "GRD-D13", "dsforms-backup-")
+		guideSays(t, guide, "GRD-R9", downloadedAs(t))
+		guideSays(t, guide, "GRD-D13", "dsforms-backup-")
 	})
 	t.Run("GRD-D11 both names of the image", func(t *testing.T) {
-		says(t, guide, "GRD-D11", newImage, oldImage)
+		guideSays(t, guide, "GRD-D11", newImage, oldImage)
 		matches(t, guide, "GRD-D11", "that every release has both names", `(?i)\b(?:both|either)\b`, `(?i)\b(?:release|version|image)`)
 	})
 	t.Run("GRD-D12 what must stay as it is", func(t *testing.T) {
-		says(t, guide, "GRD-R9", "dsforms_data", "DB_PATH")
+		guideSays(t, guide, "GRD-R9", "dsforms_data", "DB_PATH")
 		matches(t, guide, "GRD-R9", "to keep the volume, the folder and the path as they are",
 			`(?i)\bvolume\b`, `(?i)\bfolder\b`, `(?i)\b(?:keep|leave|do not change|don't change)\b`)
 		matches(t, guide, "GRD-D12", "that the Compose service keeps its name", `(?i)\bservice\b`, "`dsforms`")
 	})
 }
 
-// TestTheQuarantineHasTheButtonsTheGuideNames is GRD-D8, for the app. It is red
-// until T11 gives the buttons these words.
+// TestTheQuarantineHasTheButtonsTheGuideNames is GRD-D8, for the app: the page
+// has each button that the guide names, with the very same words, and none of
+// the old ones.
 func TestTheQuarantineHasTheButtonsTheGuideNames(t *testing.T) {
 	t.Parallel()
-	pages, err := filepath.Glob("templates/*.html")
-	if err != nil || len(pages) < 10 {
-		t.Fatalf("found the templates %q: %v", pages, err)
-	}
-	var all strings.Builder
-	for _, page := range pages {
-		all.WriteString(contentOf(t, page))
-	}
+	r, s := testRouter(t)
+	aForm(t, s, "f1", "Contact")
+	manyHeld(t, s, "f1", 1)
+	has := buttonsOf(heldPanel(t, must(t, admin(t, r).get("/admin/quarantine?sel=f1-1"), 200)))
 	for _, word := range quarantineButtons {
-		if !strings.Contains(all.String(), word) {
-			t.Errorf("GRD-D8 no page has %q yet (T11)", word)
+		if !slices.Contains(has, word) {
+			t.Errorf("GRD-D8 the quarantine has no button %q: %q", word, has)
 		}
 	}
-	for _, word := range []string{"Confirm spam", "Allowlist sender", "Report as a false positive"} {
-		if strings.Contains(all.String(), word) {
-			t.Errorf("GRD-D8 a page still has %q (T11)", word)
+	for _, word := range []string{"Confirm spam", "Block sender", "Block this IP", "Allowlist sender", "Report as a false positive"} {
+		if slices.Contains(has, word) {
+			t.Errorf("GRD-D8 the quarantine still has the button %q", word)
 		}
+	}
+	named := 0
+	for _, paragraph := range paragraphsOf(contentOf(t, "docs/upgrading.md")) {
+		if !regexp.MustCompile(`(?i)\bbuttons?\b`).MatchString(paragraph) || !regexp.MustCompile(`(?i)\bquarantine\b`).MatchString(paragraph) {
+			continue
+		}
+		for _, m := range regexp.MustCompile(`["“]([^"”]+)["”]`).FindAllStringSubmatch(strings.Join(strings.Fields(paragraph), " "), -1) {
+			if named++; !slices.Contains(has, m[1]) {
+				t.Errorf("GRD-D8 the guide names a button %q, and the page has %q", m[1], has)
+			}
+		}
+	}
+	if named < len(quarantineButtons) {
+		t.Errorf("GRD-D8 the guide has %d names of buttons in quotes where it speaks of the quarantine, want at least %d", named, len(quarantineButtons))
 	}
 }
 
@@ -602,7 +613,7 @@ func TestTheReleaseChecksWhatEveryoneCanPull(t *testing.T) {
 	if public[0] > looked || out[0] > looked {
 		t.Error("GRD-AC13 the release skill looks at the images before the package is public and nobody is signed in")
 	}
-	says(t, text, "GRD-AC13", newImage+":<version>", oldImage+":<version>")
+	guideSays(t, text, "GRD-AC13", newImage+":<version>", oldImage+":<version>")
 }
 
 // TestTheGuideSaysHowToGoBack is GRD-R9: to the version there was, on the same
@@ -625,7 +636,7 @@ func TestTheGuideSaysHowToGoBack(t *testing.T) {
 			t.Errorf("GRD-R9 to go back there is no command like %s: %q", want, commands)
 		}
 	}
-	says(t, text, "GRD-R9", oldImage+":1.1.0")
+	guideSays(t, text, "GRD-R9", oldImage+":1.1.0")
 	matches(t, text, "GRD-R9", "that messages received since are kept", `(?i)\bmessages?\b`, `(?i)\b(?:since|meanwhile|after the upgrade)\b`)
 }
 
