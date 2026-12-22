@@ -11,3 +11,5 @@
 - There is no restore by command, so nothing is tested for one.
 - Writers wait in a queue inside the program, in the order they came. The 30 seconds count once, for the queue and the database together.
 - A restore keeps its turn until it is finished or undone, so nobody can write in between. This holds for the server and for commands. Nobody but the restore writes to the data until it is finished.
+- The turn a restore keeps is SQLite's own: it takes the turn to write on the uploaded file before anything moves, and keeps it until it is finished or undone. There is no lock on the data folder, so a restore works on every disk where the app itself works.
+- After a restore that could not be undone, whoever writes is told that the service has to be restarted, not to try again.
