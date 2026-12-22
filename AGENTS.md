@@ -198,9 +198,9 @@ Nothing else crosses that edge, and `mcpserver` imports no handler.
 
 Verified with `go list -f '{{join .Imports "\n"}}'`, not from memory:
 
-- `handler` → auth, backup, flash, mcpserver, oauth, ratelimit, redact, safe, screen, store, urlsafe
+- `handler` → auth, backup, flash, mcpserver, oauth, ratelimit, redact, safe, screen, sqlfile, store, urlsafe
 - `cli` → backup, config, mcpserver, store
-- `store` → screen, sqlfile · `config` → backup, screen, sqlfile · `broadcaster` → safe, store
+- `store` → screen, sqlfile · `config` → screen, sqlfile · `broadcaster` → safe, store
 - `mcpserver` → redact, screen, store
 - `auth`, `mail`, `webhook` → store · `ratelimit` → safe
 - `backup` → sqlfile
@@ -653,7 +653,7 @@ main.go                  wiring only
 internal/
   config/                env → Config, and where the data file is
   cli/                   the user, token and backup commands
-  sqlfile/               a database's file name and the address SQLite opens
+  sqlfile/               a database's files, their names and SQLite addresses
   store/                 all SQLite
   auth/ flash/           sessions, one-time messages
   screen/                the hold/accept decision; implementation sealed

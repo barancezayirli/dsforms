@@ -1,0 +1,152 @@
+package sqlfile
+
+import (
+	"errors"
+	"io/fs"
+	"os"
+	"strings"
+	"time"
+)
+
+// What a database keeps beside its file, by what is added to the file's name.
+// SQLite plays a journal or a log into whatever file has the name it is beside,
+// so the file and these are moved, removed and named together.
+const (
+	Journal = "-journal"
+	Log     = "-wal"
+	Shared  = "-shm"
+)
+
+// Aside is what a restore adds to a database's name for the one it sets aside.
+const Aside = ".rollback"
+
+// Files lists what is added to a database's name for each of its files, in the
+// order in which they are removed or moved back: what SQLite would play into the
+// data file first, the data file last.
+func Files() []string { return []string{Journal, Log, Shared, ""} }
+
+// Standing is what stands beside one database's name.
+type Standing struct {
+	Name    string
+	Logs    []string  // the journal and log beside Name that hold something
+	Changed time.Time // the last change of one of them
+
+	Parked     string   // the file a restore set aside, "" when there is none
+	ParkedLogs []string // its journal and log that hold something
+	Left       []string // every file of it that is there
+}
+
+// Look says what stands beside name. look follows links and there does not; both
+// give nil and no error when nothing is there.
+func Look(name string, there, look func(string) (fs.FileInfo, error)) (Standing, error) {
+	s := Standing{Name: name}
+	filled := func(path string) (fs.FileInfo, error) {
+		info, err := look(path)
+		if err != nil || info == nil || !info.Mode().IsRegular() || info.Size() == 0 {
+			return nil, err
+		}
+		return info, nil
+	}
+	for _, part := range []string{Journal, Log} {
+		info, err := filled(name + part)
+		if err != nil {
+			return s, err
+		}
+		if info != nil {
+			s.Logs = append(s.Logs, name+part)
+			if info.ModTime().After(s.Changed) {
+				s.Changed = info.ModTime()
+			}
+		}
+	}
+	// The file before its logs: a restore removes or moves back the logs first,
+	// so a file that is gone here has taken its logs with it.
+	for _, part := range []string{"", Journal, Log, Shared} {
+		parked := name + Aside + part
+		info, err := there(parked)
+		if err != nil {
+			return s, err
+		}
+		if info == nil {
+			continue
+		}
+		s.Left = append(s.Left, parked)
+		switch part {
+		case "":
+			s.Parked = parked
+		case Journal, Log:
+			info, err := filled(parked)
+			if err != nil {
+				return s, err
+			}
+			if info != nil {
+				s.ParkedLogs = append(s.ParkedLogs, parked)
+			}
+		}
+	}
+	return s, nil
+}
+
+// LookOnDisk is Look with the file system as it is.
+func LookOnDisk(name string) (Standing, error) {
+	nothing := func(info fs.FileInfo, err error) (fs.FileInfo, error) {
+		if errors.Is(err, fs.ErrNotExist) {
+			return nil, nil
+		}
+		return info, err
+	}
+	return Look(name,
+		func(path string) (fs.FileInfo, error) { return nothing(os.Lstat(path)) },
+		func(path string) (fs.FileInfo, error) { return nothing(os.Stat(path)) })
+}
+
+// The words for what to do with files. Every message that asks an owner to move
+// one is made of these, with each file's whole name.
+
+// List is "a", "a and b" or "a, b and c".
+func List(names []string) string {
+	if len(names) < 2 {
+		return strings.Join(names, "")
+	}
+	return strings.Join(names[:len(names)-1], ", ") + " and " + names[len(names)-1]
+}
+
+// Original is the name a file had before a restore set it aside.
+func Original(parked string) string {
+	i := strings.LastIndex(parked, Aside)
+	return parked[:i] + parked[i+len(Aside):]
+}
+
+// Move says to give each of parked its name again; to is " to " or " back to ".
+func Move(parked []string, to string) string {
+	each := make([]string, len(parked))
+	for i, name := range parked {
+		each[i] = name + to + Original(name)
+	}
+	return "move " + List(each)
+}
+
+// Away says to take files out of the folder.
+func Away(files []string) string { return "move " + List(files) + " to another folder" }
+
+// Return says how to have a database again that a restore set aside: parked is
+// its file and then its logs, logs are what stands beside the empty place, and
+// empty says that a file with nothing in it is there. A log beside the place is
+// the parked file's, unless that has its own aside too, or it is a journal beside
+// an empty file: then it would be played into the wrong file. leave is a sentence
+// of its own, or "".
+func Return(parked, logs []string, empty bool) (do, leave string) {
+	var away []string
+	for _, log := range logs {
+		if len(parked) > 1 || empty && strings.HasSuffix(log, Journal) {
+			away = append(away, log)
+		} else {
+			leave += " Leave " + log + " where it is."
+		}
+	}
+	do = Move(parked, " back to ")
+	if len(away) > 0 {
+		do = Away(away) + " and then " + do
+	}
+	return do, leave
+}

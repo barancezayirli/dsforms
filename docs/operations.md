@@ -145,9 +145,12 @@ A restore replaces the live database, so it is written to fail safely:
 - The uploaded file is checked before anything is touched. A file that is not a
   valid Formward database is refused and nothing changes.
 - The existing database is set aside, not overwritten, until the replacement has
-  actually opened, and its write-ahead log with it (`<DB_PATH>.rollback` and
-  `<DB_PATH>.rollback-wal`). If the replacement does not open, both are put back
-  and the original stays in service with every write it took.
+  actually opened, and what SQLite keeps beside it goes with it. A database is up
+  to four files: the data file, `-journal`, `-wal` and `-shm`, so what is set
+  aside is `<DB_PATH>.rollback`, `<DB_PATH>.rollback-journal`,
+  `<DB_PATH>.rollback-wal` and `<DB_PATH>.rollback-shm`. If the replacement does
+  not open, they are put back and the original stays in service with every write
+  it took.
 - You are told which of those happened. *"That file was rejected"* means your
   database is untouched; *"your existing database is unchanged and still in
   use"* means the swap failed and was undone.
@@ -161,15 +164,27 @@ A restore replaces the live database, so it is written to fail safely:
   being read or cleaned, say — Formward goes by the reason SQLite gives. When
   that reason does not say, it reports the file as rejected rather than guess:
   so if re-uploading fails the same way, the server log is the place to look.
-- In the one case where neither works, the message names the file your data is
-  in (`<DB_PATH>.rollback`) and says not to restart before moving it back.
+- In the one case where neither works, the server log names each file to move and
+  where to. A restart is safe: if something is missing, the start stops and says
+  what to do.
 
-The server and every command refuse to start where the data file is missing and
-its `.rollback` copy or log is there, or a `-wal` log with something in it is, so that
-no empty database is made beside your data. The message names the files and says
-what to do.
+The server and every command refuse to start where opening the data file would
+leave messages behind: the data file is missing while its `.rollback` copy, a
+log or a journal is there, or a `.rollback-wal` or `.rollback-journal` is still
+there beside a data file that is back. The message names every file. To do what
+it says:
 
-If a restore is interrupted by the process dying, Formward refuses to start
-another one while `<DB_PATH>.rollback`, or its `-wal` or `-shm`, exists, because
-those files may be your only remaining copy. If you move the data back by hand,
-move the log with the file: the newest messages may be in the log alone.
+- *Move `FILE.rollback` back to `FILE`* (and each file it names with it, to the
+  name it gives). *Leave `FILE-wal` where it is* when it says so.
+- *Put `FILE` back* from wherever you have it, *or move* the log or journal *to
+  another folder* if you do not need what is in it.
+- A log or journal that is still set aside beside a data file: *if you moved
+  `FILE.rollback` back to `FILE`, move `FILE.rollback-wal` to `FILE-wal`. If not,
+  move `FILE.rollback-wal` to another folder.*
+
+Never copy a log or journal beside a data file it does not belong to: SQLite
+plays it into whatever file has the name.
+
+Formward also refuses to start another restore while anything set aside is left,
+because it may be your only remaining copy. Move the files it names to another
+folder, and restore again.

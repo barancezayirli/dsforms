@@ -23,7 +23,7 @@ formward/
 │   ├── cli/                   # The user, token and backup commands
 │   ├── config/                # Environment loading, and where the data is
 │   ├── store/                 # Every SQL statement in the project
-│   ├── sqlfile/               # A database's file name and its SQLite address
+│   ├── sqlfile/               # A database's files, their names and SQLite addresses
 │   ├── screen/                # The spam hold/accept decision, sealed
 │   ├── urlsafe/               # Which URLs we hand out or call
 │   ├── auth/                  # Session tokens + RequireAuth

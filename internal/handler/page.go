@@ -12,6 +12,7 @@ import (
 
 	"github.com/barancezayirli/formward/internal/auth"
 	"github.com/barancezayirli/formward/internal/flash"
+	"github.com/barancezayirli/formward/internal/sqlfile"
 	"github.com/barancezayirli/formward/internal/store"
 )
 
@@ -233,7 +234,7 @@ func (b *Base) dbStatus() DBStatus {
 	// would need. Its fixed ~32 KB would also read as 36 KB for an empty
 	// database.
 	total := info.Size()
-	if wal, err := os.Stat(b.DBPath + "-wal"); err == nil {
+	if wal, err := os.Stat(b.DBPath + sqlfile.Log); err == nil {
 		total += wal.Size()
 	}
 

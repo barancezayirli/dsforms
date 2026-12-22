@@ -144,8 +144,8 @@ func (h *BackupHandler) Import(w http.ResponseWriter, r *http.Request) {
 		switch {
 		case errors.Is(err, backup.ErrUnavailable):
 			flash.Set(w, h.SecretKey, "error",
-				"Restore failed and the database could not be reopened. "+
-					"The service needs to be restarted.")
+				"Restore failed and the database could not be reopened. Restart the service. "+
+					"A restart is safe: if something is missing, it stops and says what to do.")
 		case errors.Is(err, backup.ErrRolledBack):
 			flash.Set(w, h.SecretKey, "error",
 				"Restore failed. Your existing database is unchanged and still in use.")

@@ -1,11 +1,15 @@
-// Package sqlfile turns a database's file name into the address SQLite opens,
-// and back. A name is a name whatever characters are in it; an address is where
-// ?, # and % mean something.
+// Package sqlfile knows the files of an SQLite database. It turns a file's name
+// into the address SQLite opens, and back: a name is a name whatever characters
+// are in it, and an address is where ?, # and % mean something. And it says what
+// stands beside a database's name, and how to tell an owner what to do with it.
 package sqlfile
 
 import (
 	"encoding/hex"
+	"errors"
+	"io/fs"
 	"net/url"
+	"os"
 	"path/filepath"
 	"strings"
 )
@@ -67,8 +71,7 @@ func unescape(s string) string {
 
 // Clean is the same file under its shortest name, as SQLite finds it: extra
 // slashes and "." parts go, and ".." is followed from where the part before it
-// leads, not from how it is spelled, since that part can be a link. It fails
-// when that part is not there, as opening the file would.
+// leads, not from how it is spelled, since that part can be a link.
 func Clean(name string) (string, error) {
 	var done string
 	if strings.HasPrefix(name, "/") {
@@ -79,7 +82,7 @@ func Clean(name string) (string, error) {
 		case part == "" || part == ".":
 			continue
 		case part == ".." && done != "" && filepath.Base(done) != "..":
-			real, err := filepath.EvalSymlinks(done)
+			real, err := resolve(done)
 			if err != nil {
 				return "", err
 			}
@@ -95,6 +98,26 @@ func Clean(name string) (string, error) {
 		return ".", nil
 	}
 	return done, nil
+}
+
+// resolve is a folder's name with no link in it, also where the folder is not
+// there: what a link leads to is followed, and the rest has no link to follow.
+func resolve(dir string) (string, error) {
+	real, err := filepath.EvalSymlinks(dir)
+	if !errors.Is(err, fs.ErrNotExist) {
+		return real, err
+	}
+	if to, linkErr := os.Readlink(dir); linkErr == nil {
+		if !filepath.IsAbs(to) {
+			to = filepath.Dir(dir) + "/" + to
+		}
+		if to, err = Clean(to); err != nil {
+			return "", err
+		}
+		return resolve(to)
+	}
+	above, err := resolve(filepath.Dir(dir))
+	return filepath.Join(above, filepath.Base(dir)), err
 }
 
 // parent is the folder above real, a name with no link in it. Above "." or ".."
