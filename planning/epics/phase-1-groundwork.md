@@ -550,6 +550,7 @@ Produces: nothing
 - GRD-AC23: with JavaScript off, two held messages are picked → they can be deleted or released together (default)
 - GRD-AC48: a held message is opened, read and released with the keyboard alone → it is in its form, and the focus is on the next one in the list (default)
 - GRD-AC23: a held message that is gone is opened or acted on, and the database fails while the page is made → "Page not found" or "Something went wrong" in the look, with a way back; never bare text (T5's decisions)
+- GRD-AC23: the quarantine and the filter rules are read by a screen reader → each page has one main heading, and every column of a list has a name (T7's screen check)
 
 #### Criteria
 - [ ] GRD-AC23
@@ -640,6 +641,7 @@ Produces: nothing
 - GRD-AC28: the account page on a phone, for a user whose name has 60 letters → the name wraps, and the page is no wider (T5's test check)
 - GRD-AC28: a new user or a new password has two mistakes → both are shown at once, each at its field, and the focus is on the first (T7's review)
 - GRD-AC27: two waitlists are made in the same second → their order is the same every time (T7's review)
+- GRD-AC28: the waitlists, people, tokens and backups are read by a screen reader → each page has one main heading, and every column of a list has a name (T7's screen check)
 - GRD-AC27: the waitlist pages on a phone → every link and button is at least 44 px to tap, and the example code can be scrolled with the keyboard (T5's screen check)
 
 #### Criteria
