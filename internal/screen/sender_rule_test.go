@@ -15,7 +15,7 @@ import (
 // oddSenders are what a field "email" can hold beside a plain address.
 var oddSenders = []string{
 	"ada@example.com", " Ada@EXAMPLE.com\t", "Ada Lind <ada@example.com>", `"Lind, Ada" <ada@example.com>`, `"ada"@example.com`, "(a note)ada@example.com",
-	"ada@example.com.", "Ada Lind <Ada@example.com.>", "ada@example.com..", "ada@example.com,",
+	"ada@example.com.", "Ada Lind <Ada@example.com.>", "ada@example.com..", "ada@example.com,", ".(@0.0.",
 	`"\"ada\""@example.com`, `"(a note)ada"@example.com`, `"a\\b"@example.com`, `"a,b"@example.com`, `"a b"@example.com`, `"<ada"@example.com`,
 	"a\u00a0b@example.com", "a\u2003b@example.com", "a\u3000b@example.com", "a\u0085b@example.com", "a\x00b@example.com", "a\x7fb@example.com", "ada@exam\u00a0ple.com",
 	"call me", "\xdc@.", "ada@localhost", "a@b@example.com", "",
@@ -46,8 +46,8 @@ func asTheyWroteIt(v string) []string {
 }
 
 // dotAtTheEnd is the dot of a whole domain name, and blanks beside it, where an
-// address ends: at the end of a text, before a ">" or before a comment.
-var dotAtTheEnd = regexp.MustCompile(`[\s\v\pZ\x{85}]*\.[\s\v\pZ\x{85}]*([>(].*)?$`)
+// address ends: at the end of a text, before a last ">", or before a last comment.
+var dotAtTheEnd = regexp.MustCompile(`[\s\v\pZ\x{85}]*\.[\s\v\pZ\x{85}]*(>?[\s\v\pZ\x{85}]*(?:\([^()]*\))?)$`)
 
 // withoutDot is a value without that dot (F4-3).
 func withoutDot(v string) string {
