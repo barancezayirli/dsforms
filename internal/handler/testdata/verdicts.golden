@@ -526,77 +526,70 @@
   field message = "casino backlinks crypto pump"
   ip="203.0.113.5" threshold=6 prior=0
   rule (none)
-  -> HOLD score=18 matchedRule=""
+  -> HOLD score=15 matchedRule=""
      signal keyword field="message" match="casino" weight=5
      signal keyword field="message" match="backlinks" weight=5
      signal keyword field="message" match="crypto pump" weight=5
-     signal gibberish field="message" match="crypto" weight=3
 
 === matrix/keyword-many/allow-email
   field email = "a@x.com"
   field message = "casino backlinks crypto pump"
   ip="203.0.113.5" threshold=6 prior=0
   rule allow/email "vip@customer.com"
-  -> HOLD score=18 matchedRule=""
+  -> HOLD score=15 matchedRule=""
      signal keyword field="message" match="casino" weight=5
      signal keyword field="message" match="backlinks" weight=5
      signal keyword field="message" match="crypto pump" weight=5
-     signal gibberish field="message" match="crypto" weight=3
 
 === matrix/keyword-many/allow-email-mike
   field email = "a@x.com"
   field message = "casino backlinks crypto pump"
   ip="203.0.113.5" threshold=6 prior=0
   rule allow/email "mike@works.com"
-  -> HOLD score=18 matchedRule=""
+  -> HOLD score=15 matchedRule=""
      signal keyword field="message" match="casino" weight=5
      signal keyword field="message" match="backlinks" weight=5
      signal keyword field="message" match="crypto pump" weight=5
-     signal gibberish field="message" match="crypto" weight=3
 
 === matrix/keyword-many/allow-domain
   field email = "a@x.com"
   field message = "casino backlinks crypto pump"
   ip="203.0.113.5" threshold=6 prior=0
   rule allow/domain "customer.com"
-  -> HOLD score=18 matchedRule=""
+  -> HOLD score=15 matchedRule=""
      signal keyword field="message" match="casino" weight=5
      signal keyword field="message" match="backlinks" weight=5
      signal keyword field="message" match="crypto pump" weight=5
-     signal gibberish field="message" match="crypto" weight=3
 
 === matrix/keyword-many/block-email
   field email = "a@x.com"
   field message = "casino backlinks crypto pump"
   ip="203.0.113.5" threshold=6 prior=0
   rule block/email "bot@example.com"
-  -> HOLD score=18 matchedRule=""
+  -> HOLD score=15 matchedRule=""
      signal keyword field="message" match="casino" weight=5
      signal keyword field="message" match="backlinks" weight=5
      signal keyword field="message" match="crypto pump" weight=5
-     signal gibberish field="message" match="crypto" weight=3
 
 === matrix/keyword-many/block-domain
   field email = "a@x.com"
   field message = "casino backlinks crypto pump"
   ip="203.0.113.5" threshold=6 prior=0
   rule block/domain "example.com"
-  -> HOLD score=18 matchedRule=""
+  -> HOLD score=15 matchedRule=""
      signal keyword field="message" match="casino" weight=5
      signal keyword field="message" match="backlinks" weight=5
      signal keyword field="message" match="crypto pump" weight=5
-     signal gibberish field="message" match="crypto" weight=3
 
 === matrix/keyword-many/block-domain-ru
   field email = "a@x.com"
   field message = "casino backlinks crypto pump"
   ip="203.0.113.5" threshold=6 prior=0
   rule block/domain "example.ru"
-  -> HOLD score=18 matchedRule=""
+  -> HOLD score=15 matchedRule=""
      signal keyword field="message" match="casino" weight=5
      signal keyword field="message" match="backlinks" weight=5
      signal keyword field="message" match="crypto pump" weight=5
-     signal gibberish field="message" match="crypto" weight=3
 
 === matrix/keyword-many/block-ip
   field email = "a@x.com"
@@ -619,11 +612,10 @@
   field message = "casino backlinks crypto pump"
   ip="203.0.113.5" threshold=6 prior=0
   rule block/keyword "widget"
-  -> HOLD score=18 matchedRule=""
+  -> HOLD score=15 matchedRule=""
      signal keyword field="message" match="casino" weight=5
      signal keyword field="message" match="backlinks" weight=5
      signal keyword field="message" match="crypto pump" weight=5
-     signal gibberish field="message" match="crypto" weight=3
 
 === matrix/keyword-many/allow-beats-block
   field email = "a@x.com"
@@ -631,11 +623,10 @@
   ip="203.0.113.5" threshold=6 prior=0
   rule block/domain "customer.com"
   rule allow/email "vip@customer.com"
-  -> HOLD score=18 matchedRule=""
+  -> HOLD score=15 matchedRule=""
      signal keyword field="message" match="casino" weight=5
      signal keyword field="message" match="backlinks" weight=5
      signal keyword field="message" match="crypto pump" weight=5
-     signal gibberish field="message" match="crypto" weight=3
 
 === matrix/sql-probe/no-rules
   field email = "a@x.com"
@@ -2293,11 +2284,10 @@
   field message = "casino backlinks crypto pump"
   ip="203.0.113.5" threshold=4 prior=0
   rule (none)
-  -> HOLD score=18 matchedRule=""
+  -> HOLD score=15 matchedRule=""
      signal keyword field="message" match="casino" weight=5
      signal keyword field="message" match="backlinks" weight=5
      signal keyword field="message" match="crypto pump" weight=5
-     signal gibberish field="message" match="crypto" weight=3
 
 === threshold-4/sql-probe
   field email = "a@x.com"
@@ -2497,11 +2487,10 @@
   field message = "casino backlinks crypto pump"
   ip="203.0.113.5" threshold=9 prior=0
   rule (none)
-  -> HOLD score=18 matchedRule=""
+  -> HOLD score=15 matchedRule=""
      signal keyword field="message" match="casino" weight=5
      signal keyword field="message" match="backlinks" weight=5
      signal keyword field="message" match="crypto pump" weight=5
-     signal gibberish field="message" match="crypto" weight=3
 
 === threshold-9/sql-probe
   field email = "a@x.com"
@@ -2701,11 +2690,10 @@
   field message = "casino backlinks crypto pump"
   ip="203.0.113.5" threshold=20 prior=0
   rule (none)
-  -> accept score=18 matchedRule=""
+  -> accept score=15 matchedRule=""
      signal keyword field="message" match="casino" weight=5
      signal keyword field="message" match="backlinks" weight=5
      signal keyword field="message" match="crypto pump" weight=5
-     signal gibberish field="message" match="crypto" weight=3
 
 === threshold-20/sql-probe
   field email = "a@x.com"
@@ -2905,11 +2893,10 @@
   field message = "casino backlinks crypto pump"
   ip="203.0.113.5" threshold=6 prior=1
   rule (none)
-  -> HOLD score=18 matchedRule=""
+  -> HOLD score=15 matchedRule=""
      signal keyword field="message" match="casino" weight=5
      signal keyword field="message" match="backlinks" weight=5
      signal keyword field="message" match="crypto pump" weight=5
-     signal gibberish field="message" match="crypto" weight=3
 
 === repeat-prior-1/sql-probe
   field email = "a@x.com"
@@ -3112,11 +3099,10 @@
   field message = "casino backlinks crypto pump"
   ip="203.0.113.5" threshold=6 prior=2
   rule (none)
-  -> HOLD score=24 matchedRule=""
+  -> HOLD score=21 matchedRule=""
      signal keyword field="message" match="casino" weight=5
      signal keyword field="message" match="backlinks" weight=5
      signal keyword field="message" match="crypto pump" weight=5
-     signal gibberish field="message" match="crypto" weight=3
      signal repeat_ip field="" match="203.0.113.5" weight=6
 
 === repeat-prior-2/sql-probe
