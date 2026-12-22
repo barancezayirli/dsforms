@@ -19,12 +19,12 @@ func TestAPartOfASearchIsAWordOfTheIndex(t *testing.T) { // GRD-AC22
 			t.Fatal(err)
 		}
 	}
-	// A block of letters at a time, each between two others.
+	// A block of letters at a time, each behind an "a": one word, but for what ends it.
 	for block := rune(0); block <= unicode.MaxRune; block += 0x400 {
 		var b strings.Builder
 		for r := block; r < block+0x400; r++ {
 			if unicode.IsLetter(r) || unicode.IsDigit(r) || strings.ContainsRune("@.-_'", r) {
-				b.WriteString(" a" + string(r) + "b")
+				b.WriteString("a" + string(r))
 			}
 		}
 		if b.Len() == 0 {
