@@ -33,3 +33,15 @@ goes on. With JavaScript the page drops it when it is left.
 - Copy no design gives: "Nobody got it: everyone it was for was removed from the waitlist.", "nobody got it:
   removed from the waitlist", "It was sent, but that could not be saved." (and "It may have arrived more than
   once.").
+
+## Open: the gate is red on a race in a test (not pushed)
+
+`TestWhatIsKnownToHaveBeenSentIsNeverSaidNotToHaveBeen`, cases "then refused" and "then not confirmed", set
+`box.Step` / `box.Answer` (`waitlist_sent_test.go:333`, `:336`) while the box already listens;
+`internal/postbox/postbox.go:183` reads it from the connection's goroutine with nothing ordering the two. The
+race detector then fails every test running beside it. Reproduce: `go test -race -count=40 -cpu=1,4,16 -run
+'TestWhatIsKnownToHaveBeenSentIsNeverSaidNotToHaveBeen/(then_refused|then_not_confirmed)' .` For the tester:
+give the box its function before the first try and switch what it says with an atomic.
+
+Everything else: `go test ./...` passes, `make e2e` 477 passed, the root package under `-race` without that one
+test passes. Gate: 1-4 ok, 5 failed, 6 not run.
