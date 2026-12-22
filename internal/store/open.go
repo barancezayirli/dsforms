@@ -71,7 +71,7 @@ type movedError struct{ name string }
 
 func (e movedError) Error() string {
 	return e.name + " is not there, or another file is in its place.\n" +
-		"If a restore is running, wait and try again."
+		"If a restore is running, wait and try again. If it has failed, restart the service."
 }
 
 // same fails unless the file at the name is still the one the pool was made for.
