@@ -1,6 +1,7 @@
 package auth
 
 import (
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -297,5 +298,45 @@ func TestRequireAuthRemembersWhereAGetWasGoing(t *testing.T) {
 				t.Errorf("Location = %q, want %q", loc, tc.want)
 			}
 		})
+	}
+}
+
+// failingSessions is a store that knows every session, and can't read who it is of.
+type failingSessions struct{ err error }
+
+func (f failingSessions) GetSession(string) (string, error)      { return "u1", nil }
+func (f failingSessions) GetUserByID(string) (store.User, error) { return store.User{ID: "u1"}, f.err }
+
+// A session alone lets nobody in: the account behind it has to be there.
+func TestASessionWhoseUserCantBeReadLetsNobodyIn(t *testing.T) { // T15-AC2
+	t.Parallel()
+	for _, tt := range []struct {
+		name, fragment string
+		err            error
+		code           int
+		inside         bool
+	}{
+		{"the user is there", "", nil, http.StatusOK, true},
+		{"the user is gone", "", store.ErrNotFound, http.StatusFound, false},
+		{"the database can't be read", "", errors.New("the disk is gone"), http.StatusFound, false},
+		{"a part of a page, and the user is gone", "1", store.ErrNotFound, http.StatusUnauthorized, false},
+	} {
+		inside := false
+		page := RequireAuth(failingSessions{tt.err})(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			inside = true
+		}))
+		r := httptest.NewRequest("GET", "/admin/forms", nil)
+		r.AddCookie(&http.Cookie{Name: CookieName, Value: "token"})
+		if tt.fragment != "" {
+			r.Header.Set("X-Fragment", tt.fragment)
+		}
+		w := httptest.NewRecorder()
+		page.ServeHTTP(w, r)
+		if inside != tt.inside || w.Code != tt.code {
+			t.Errorf("T15-AC2 %s: the page was reached: %v (%d), want %v (%d)", tt.name, inside, w.Code, tt.inside, tt.code)
+		}
+		if to := w.Header().Get("Location"); tt.code == http.StatusFound && to != "/admin/login?next=%2Fadmin%2Fforms" {
+			t.Errorf("T15-AC2 %s: sent to %q, want the page to sign in", tt.name, to)
+		}
 	}
 }
