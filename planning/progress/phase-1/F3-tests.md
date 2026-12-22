@@ -1,6 +1,6 @@
 # F3 · tests stage
 
-Six commits with `Tests: F3`; the fourth is for the simpler lock, the fifth for the order of an undo (its table row is against 025b568). "Rough build" is a quick build of the decisions in a throwaway copy: every test here is green on it. Red and green are against a931317 with the phase branch merged in.
+Seven commits with `Tests: F3`; the fourth is for the simpler lock, the fifth for the order of an undo (its table row is against 025b568). "Rough build" is a quick build of the decisions in a throwaway copy: every test here is green on it. Red and green are against a931317 with the phase branch merged in.
 
 | Case | Test | Now |
 |---|---|---|
@@ -9,6 +9,7 @@ Six commits with `Tests: F3`; the fourth is for the simpler lock, the fifth for 
 | K1 another process asks once after each file that is moved or removed; also when the upload can be neither served nor removed | asking_test.go `TestAnotherProcessWritesAtAnyStepOfARestore` | red, green with the undo's new order |
 | K3 what may lie alone after a restore that was killed: shared memory stops nothing and is warned of nowhere, a file, log or journal set aside stops the next restore; after a kill at each step the next one works | leftover_test.go, killed_outcome_test.go `TestTheRestoreAfterOneThatWasKilled`, killed_test.go `TestALeftoverStopsTheNextRestore`, config `TestSharedMemoryAloneIsNothing` | the first two red against 14c3455, green now |
 | K4 only the shared memory can't be removed: the advice names no file that is gone | `Stays` in journal_test.go | green |
+| K6 something that can't be removed has a name that a move or its undo needs: refused before anything moves | blocked_test.go; the data file's own names in a test apart | red against d131914 |
 | S1 nothing opens the data file beside SQLite: whoever opens a file stands in a list, with why | own_file_test.go `TestNothingOpensTheDataFileBesideSQLite` | red |
 | S1 a kill before the first step and after each one, an undo's included | killed_outcome_test.go `TestARestoreKilledAfterAnyStep` | green |
 | N1 after a restore that could not be undone: page, agent and open command say "restart the service" | restore_undone_test.go | red |
