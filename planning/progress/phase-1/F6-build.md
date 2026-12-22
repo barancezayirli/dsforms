@@ -29,8 +29,7 @@ In this build:
 - Run beside six programs that write and compute, at a load of 50 to 230, with all goroutines written down for
   whoever takes too long: 3,858 rounds of single tests (684 of them half with -race; limit 10 s, 30 s with
   -race), 24 of the whole package and 44 of the restore and visitor tests of the root with -race. None hung.
-  An earlier 185 had five over 10 s, all with -race, all at work and none waiting.
-- With -race and this load the slowest single test took 22.6 s, and 1.5 s by itself.
+  An earlier 185 had five over 10 s, all with -race and at work. The slowest took 22.6 s, 1.5 s by itself.
 - A log that is emptied with a wait hangs in every round of `TestALongLookHoldsNobodyUp`: there is none here.
 - A backup of 139 MB: the copy takes 0.8 s, `SELECT 1` never over 0.1 s, a write at most 3.4 s.
 
