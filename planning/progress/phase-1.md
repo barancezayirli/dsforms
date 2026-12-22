@@ -123,3 +123,4 @@
 - 2026-12-22 04:43 T10 second look: the sender's address is still read wrong in one spelling (it came back: tests, then the escalation agent), 4 smaller points; the rest is closed. Waits for a free place
 - 2026-12-22 04:44 T11 second look: the Criticals are closed; 2 smaller points from the fixes, 4 of the lead's. Tests when a place is free; T11 merges after T10 (its time limits for mail servers)
 - 2026-12-22 04:46 T12 fixes in (2617313), its 340 docker checks pass; only the test of the quarantine's buttons is red, until T11 is merged. Second look at the Criticals started. T10: tests for the finding that came back started
+- 2026-12-22 04:50 T12 second look: both Criticals closed on real containers; 5 smaller places where a reader could get stuck, decided; tests when a place is free
