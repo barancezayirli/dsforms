@@ -240,6 +240,108 @@ func TestAStartWarnsOfAParkedCopy(t *testing.T) {
 	}
 }
 
+// TestAStartWarnsOfALogBesideALink is GRD-AC10: the owner moved the data file to
+// where the link leads, and not its log or journal. SQLite never reads that one, so
+// each start names it until it is gone. By then the app is in use: the old log in
+// its place would undo what came since. Doing what the warning says loses nothing.
+func TestAStartWarnsOfALogBesideALink(t *testing.T) {
+	t.Parallel()
+	built := forAnyFolder(t)
+	for _, tc := range []struct {
+		name, part, content, set string
+		warns                    bool
+	}{
+		{"a log", "-wal", "", "", true},
+		{"a log, and the path is set", "-wal", "", "data/" + oldData, true},
+		{"a log, and the path is an address", "-wal", "", "file:data/" + oldData, true},
+		{"a journal", "-journal", "a journal", "", true},
+		{"an empty log", "-wal", "nothing", "", false},
+		{"shared memory alone", "-shm", "shared memory", "", false},
+	} {
+		t.Run("GRD-AC10 "+tc.name, func(t *testing.T) {
+			t.Parallel()
+			p := newProgram(t, built)
+			p.db = tc.set
+			link, real := p.data(oldData), filepath.Join(p.dir, "away", "real.db")
+			if err := os.Mkdir(filepath.Dir(real), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			stoppedByForce(t, link, "shop") // the last message is in the log alone
+			log, err := os.ReadFile(link + "-wal")
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, err := range []error{os.Remove(link + "-wal"), os.Remove(link + "-shm"), os.Rename(link, real), os.Symlink(real, link)} {
+				if err != nil {
+					t.Fatal(err)
+				}
+			}
+			switch tc.content {
+			case "":
+			case "nothing":
+				log = nil
+			default:
+				log = []byte(tc.content)
+			}
+			beside := link + tc.part
+			if err := os.WriteFile(beside, log, 0o600); err != nil {
+				t.Fatal(err)
+			}
+			warnings := func() (lines []string) {
+				for _, line := range strings.Split(strings.ReplaceAll(p.logged(), "data/"+oldData, link), "\n") {
+					if strings.Contains(line, beside) {
+						lines = append(lines, line)
+					}
+				}
+				return lines
+			}
+
+			site := p.start(t)
+			write(t, site, "shop", "since the start")
+			said := warnings()
+			p.stop()
+			if !tc.warns {
+				if len(said) != 0 {
+					t.Errorf("nothing is in it, and the log says %q", said)
+				}
+				return
+			}
+			if len(said) != 1 {
+				t.Fatalf("the log names %s in %q, want one warning", filepath.Base(beside), said)
+			}
+			for _, want := range []string{"is not used", real, "nowhere else"} {
+				if !strings.Contains(said[0], want) {
+					t.Errorf("the warning %q does not say %q", said[0], want)
+				}
+			}
+			p.start(t)
+			p.stop()
+			if again := warnings(); len(again) != 1 {
+				t.Errorf("the next start warns %q, want once again", again)
+			}
+			dirstate.NamesWhatIsThere(t, said[0])
+			for _, moved := range []bool{true, false} { // whatever the owner answers
+				if advised := dirstate.Advised(t, said[0], moved); len(advised) != 1 {
+					t.Fatalf("the warning %q has %d ways, want one", said[0], len(advised))
+				} else if _, err := os.Lstat(beside); err == nil {
+					advised[0].Do(t, nil)
+				}
+			}
+			if to, err := os.Readlink(link); err != nil || to != real {
+				t.Fatalf("the link leads to %q, %v", to, err)
+			}
+			p.start(t)
+			if last := warnings(); len(last) != 0 {
+				t.Errorf("it is gone, and the log says %q", last)
+			}
+			if got := messagesIn(t, real); !slices.Equal(got, []string{"from shop", "since the start"}) {
+				t.Errorf("after doing what the warning says the app has %q. It said: %s", got, said[0])
+			}
+			p.holds(t, oldData)
+		})
+	}
+}
+
 // TestALogThatIsStillAside is GRD-AC10: the owner moved the data file back after an
 // interrupted restore, and not its log or journal. The server and every command
 // refuse, rather than show an app without the newest messages or open a file that

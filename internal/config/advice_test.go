@@ -214,6 +214,16 @@ func TestDoingWhatARefusalSaysBringsEverythingBack(t *testing.T) {
 		{name: "the restored file is in use, and only the old journal is still aside",
 			files: files{"F": another.files[""], "F" + aside + "-journal": journal},
 			want:  map[string][]string{"": {"another", "another-early"}}},
+		// Only a log of the same kind says that the file has been in use since.
+		{name: "the file is back and has its journal, its log is still aside", movedBack: true,
+			files: files{"F": both.files[""], "F-journal": both.files["-journal"], "F" + aside + "-wal": both.files["-wal"]},
+			want:  map[string][]string{"": both.holds}, says: []string{"If you moved F.rollback back to F"}},
+		{name: "the file is back and has its log, its journal is still aside", movedBack: true,
+			files: files{"F": both.files[""], "F-wal": both.files["-wal"], "F" + aside + "-journal": both.files["-journal"]},
+			want:  map[string][]string{"": both.holds}, says: []string{"If you moved F.rollback back to F"}},
+		{name: "a restored file has a journal, and an old log is still aside",
+			files: files{"F": journaled.files[""], "F-journal": journal, "F" + aside + "-wal": another.files["-wal"]},
+			want:  map[string][]string{"": mine}, says: []string{"If you moved F.rollback back to F"}},
 		// The file has been in use since, and has a newer log of its own.
 		{name: "the log set aside is beside a file with a log",
 			files: files{"F": another.files[""], "F-wal": another.files["-wal"], "F" + aside + "-wal": log}, movedBack: true,
@@ -355,16 +365,17 @@ func TestDoingWhatARefusalSaysBringsEverythingBack(t *testing.T) {
 // name is never put with the other's: whatever is done, the link stays a link, and
 // the app has all of one install and nothing of another.
 func TestDoingWhatARefusalSaysAboutALink(t *testing.T) {
-	logged, _, _, another, old := installs(t)
+	logged, journaled, _, another, old := installs(t)
 	const target = "away/real.db"
 	whole := func(i install) []string { return i.holds[:len(i.holds)-1] } // without its log
 	for _, tc := range []struct {
 		name      string
 		files     map[string]string // LINK is the link's name
+		back      string            // the file its owner has, for "put back"; logged's when ""
 		movedBack bool
 		names     []string   // what the first refusal must name
 		main      []string   // what the app has after the first way
-		others    [][]string // and after any other
+		others    [][]string // and after the others, each of which there must be
 	}{
 		{name: "the target was moved back, its log not, and an old copy is beside the link", movedBack: true,
 			files: map[string]string{target: logged.files[""], target + ".rollback-wal": logged.files["-wal"], "LINK.rollback": old.files[""]},
@@ -374,10 +385,34 @@ func TestDoingWhatARefusalSaysAboutALink(t *testing.T) {
 			names: []string{target + ".rollback-wal"}, main: whole(another)},
 		{name: "a copy is beside the link, and a log beside the missing target",
 			files: map[string]string{target + "-wal": logged.files["-wal"], "LINK.rollback": old.files[""]},
-			names: []string{target + "-wal"}, main: logged.holds, others: [][]string{whole(old)}},
+			names: []string{target + "-wal", "LINK.rollback"}, main: logged.holds, others: [][]string{whole(old)}},
 		{name: "a copy with its log is beside the link, and a log beside the missing target",
 			files: map[string]string{target + "-wal": logged.files["-wal"], "LINK.rollback": old.files[""], "LINK.rollback-wal": old.files["-wal"]},
-			names: []string{target + "-wal"}, main: logged.holds, others: [][]string{old.holds}},
+			names: []string{target + "-wal", "LINK.rollback", "LINK.rollback-wal"}, main: logged.holds, others: [][]string{old.holds}},
+		{name: "a copy is beside the link, and a journal beside the missing target", back: journaled.files[""],
+			files: map[string]string{target + "-journal": journaled.files["-journal"], "LINK.rollback": old.files[""]},
+			names: []string{target + "-journal", "LINK.rollback"}, main: journaled.holds, others: [][]string{whole(old)}},
+		// What is beside the link is the copy's own, unless that has one aside too.
+		{name: "a copy and its log are beside the link, and the target is missing",
+			files: map[string]string{"LINK.rollback": old.files[""], "LINK-wal": old.files["-wal"]},
+			names: []string{"LINK-wal", "LINK.rollback"}, main: whole(logged), others: [][]string{old.holds}},
+		{name: "a copy and its journal are beside the link, and the target is missing", back: another.files[""],
+			files: map[string]string{"LINK.rollback": journaled.files[""], "LINK-journal": journaled.files["-journal"]},
+			names: []string{"LINK-journal", "LINK.rollback"}, main: whole(another), others: [][]string{journaled.holds}},
+		{name: "a copy with its log, and the log of another file, are beside the link, and the target is missing",
+			files: map[string]string{"LINK.rollback": old.files[""], "LINK.rollback-wal": old.files["-wal"], "LINK-wal": another.files["-wal"]},
+			names: []string{"LINK-wal", "LINK.rollback", "LINK.rollback-wal"}, main: whole(logged), others: [][]string{old.holds}},
+		// The owner moved the file to where the link leads, and not its log. It is
+		// that file's only until the file is next used: only the owner knows.
+		{name: "the log was left beside the link, and the target is missing", movedBack: true,
+			files: map[string]string{"LINK-wal": logged.files["-wal"]},
+			names: []string{"LINK-wal"}, main: logged.holds},
+		{name: "the journal was left beside the link, and the target is missing", movedBack: true, back: journaled.files[""],
+			files: map[string]string{"LINK-journal": journaled.files["-journal"]},
+			names: []string{"LINK-journal"}, main: journaled.holds},
+		{name: "a log of another file is beside the link, and the target is missing",
+			files: map[string]string{"LINK-wal": another.files["-wal"]},
+			names: []string{"LINK-wal"}, main: whole(logged)},
 		{name: "a copy with its log is beside the missing target, and an old log beside the link",
 			files: map[string]string{target + ".rollback": logged.files[""], target + ".rollback-wal": logged.files["-wal"], "LINK-wal": old.files["-wal"]},
 			names: []string{target + ".rollback", target + ".rollback-wal"}, main: logged.holds},
@@ -396,7 +431,8 @@ func TestDoingWhatARefusalSaysAboutALink(t *testing.T) {
 			{"a path that is set", thirdFile, true},
 		} {
 			t.Run("GRD-AC10 "+tc.name+": "+chosen.how, func(t *testing.T) {
-				ways := 1
+				ways, missing := 1, slices.Clone(tc.others)
+			nextWay:
 				for way := 0; way < ways; way++ {
 					dir := dataFolder(t)
 					real, link := filepath.Join(dir, target), filepath.Join(dir, chosen.file)
@@ -421,10 +457,14 @@ func TestDoingWhatARefusalSaysAboutALink(t *testing.T) {
 
 					var file DataFile
 					var said string
-					for round := 0; ; round++ {
+					round := 0
+					for ; ; round++ {
 						var err error
 						if file, err = ResolveDBPath(); err == nil {
 							break
+						}
+						if round > 0 && way > 0 && len(tc.others) == 0 {
+							continue nextWay // for who does not need the log; the target is still missing
 						}
 						if round == 3 || err.Error() == said {
 							t.Fatalf("after doing what it says it still says:\n%v", err)
@@ -444,7 +484,11 @@ func TestDoingWhatARefusalSaysAboutALink(t *testing.T) {
 							if name != real {
 								t.Fatalf("it says to put %s back; its owner has only %s:\n%s", name, real, said)
 							}
-							if err := os.WriteFile(real, []byte(logged.files[""]), 0o600); err != nil {
+							back := tc.back
+							if back == "" {
+								back = logged.files[""]
+							}
+							if err := os.WriteFile(real, []byte(back), 0o600); err != nil {
 								t.Fatal(err)
 							}
 						})
@@ -466,6 +510,12 @@ func TestDoingWhatARefusalSaysAboutALink(t *testing.T) {
 					if !slices.ContainsFunc(want, func(one []string) bool { return slices.Equal(one, got) }) {
 						t.Errorf("after way %d the app has %q, want one of %q. The last it said:\n%s", way+1, got, want, said)
 					}
+					if round == 1 { // one refusal said all of it
+						missing = slices.DeleteFunc(missing, func(one []string) bool { return slices.Equal(one, got) })
+					}
+				}
+				if len(missing) > 0 {
+					t.Errorf("the first refusal does not say how to have %q", missing)
 				}
 			})
 		}
