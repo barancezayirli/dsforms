@@ -12,37 +12,41 @@ Which way did you install it?
 - With a `docker-compose.yml` that has an `image:` line: read "Compose with the image".
 - With a `docker-compose.yml` that has a `build:` line: read "Compose with the source code". That is every install of 1.3.0.
 
-**Your container's name.** One container: type `docker ps` and read the last
-column. If yours has another name than `dsforms`, put it in place of `dsforms`
-in every line below. The name `./dsforms`, with a dot, is the program: it stays
-as it is in every line.
+**For every line on this page:** type one line at a time. After an error, stop,
+put right what it says, and type the line again, unless the words below the
+lines say something else.
 
-With Compose, `dsforms` is the name in your file, and nothing has to change.
-Stay in the same folder for every line: Compose names its storage after it. The
-old `docker-compose`, with a hyphen, works the same.
+**One container with another name.** `docker ps` shows the name in its last
+column. If it is not `dsforms` but, say, `web`, type `docker rename web dsforms`.
+You get your name back at the end. If this answers with an error, there is a
+container `dsforms` already, and nothing has changed: look which one is yours.
+
+**With Compose**, `dsforms` is the name in your file, and nothing has to change.
+Stay in the same folder for every line: Compose names its storage after it. If
+you have the old `docker-compose`, with a hyphen, type it in place of `docker
+compose`, and type `docker-compose down` before each line with `up`. Without it
+the old one can stop with an error, `ContainerConfig`. Your data stays.
 
 ## 1. Make a copy first
 
-Do this while the old version runs. The copy has to be outside Docker. Type the
-two lines for your install.
+Do this while the old version runs. The copy has to be outside Docker.
 
 One container:
 
 ```bash
 docker exec -e BACKUP_LOCAL_DIR=/data/backups dsforms ./dsforms backup create
-docker cp dsforms:/data/backups ./formward-copy
+docker cp dsforms:/data/backups/. ./formward-copy
 ```
 
 Compose:
 
 ```bash
 docker compose exec -e BACKUP_LOCAL_DIR=/data/backups dsforms ./dsforms backup create
-docker compose cp dsforms:/data/backups ./formward-copy
+docker cp $(docker compose ps -q dsforms):/data/backups/. ./formward-copy
 ```
 
-A good answer says "Backup created", and then the folder `formward-copy` has a
-file whose name starts with `dsforms-backup-`. If you do not get both, stop here
-and change nothing.
+A good answer says "Backup created" and names a file. The same file is now in the
+folder `formward-copy`. If it is not, stop here and change nothing.
 
 ## 2. Get the new version and start it
 
@@ -52,8 +56,7 @@ they are. Do not change them: your data is there.
 ### One container, started with docker run
 
 The new container gets the storage, the settings and the ports of the old one.
-First set the old one aside under another name, and make the new one. Type one
-line at a time, and do not go on after an error.
+The old one is set aside under another name.
 
 ```bash
 docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' dsforms > formward.env
@@ -62,12 +65,12 @@ docker rename dsforms dsforms-old
 docker create --name dsforms --volumes-from dsforms-old --env-file formward.env $(docker inspect -f '{{range $p,$b := .HostConfig.PortBindings}}{{range $b}}-p {{if .HostIp}}{{.HostIp}}:{{end}}{{.HostPort}}:{{$p}} {{end}}{{end}}--restart {{.HostConfig.RestartPolicy.Name}}{{if eq .HostConfig.RestartPolicy.Name "on-failure"}}:{{.HostConfig.RestartPolicy.MaximumRetryCount}}{{end}} --network {{.HostConfig.NetworkMode}}' dsforms-old) ghcr.io/barancezayirli/formward
 ```
 
-A good answer to the last line is one long row of letters and digits. If it is
-an error, stop: your old version still runs. `docker rename dsforms-old dsforms`
-gives it its name back.
+After an error your old version still runs. Type `docker rename dsforms-old dsforms`,
+which may say that there is no such container, and then these lines again.
 
-Not carried over: labels, memory limits, a second network, `--rm` and `-P`. If
-you used one of these, add it to the last line yourself.
+Not carried over: labels, memory limits, a second network, `--rm` and `-P`. Leave
+`--rm` out. If you need one of the others, add it to the last line, before the
+image name.
 
 Now stop the old one and start the new one. Never run both at once: they use the
 same data.
@@ -78,18 +81,19 @@ docker stop dsforms-old
 docker start dsforms
 ```
 
+After an error, see "Go back to the version you had" below.
+
 Open your address, sign in and look whether your messages are there. If they are
-not, see "Go back to the version you had" below. Only when they are there, remove
-the old one:
+not, go back too. Only when they are there, remove the old one:
 
 ```bash
 docker rm dsforms-old
 rm formward.env
 ```
 
-The second line deletes formward.env, which holds your secret key. A container
-started with `--rm` removes itself when it stops: then `docker rm` answers that
-there is no such container, and that is fine.
+If `docker rm` answers "No such container", it is gone already, and that is fine.
+The second line deletes formward.env, which holds your secret key. If your
+container had another name, type `docker rename dsforms web` now.
 
 ### Compose with the image
 
@@ -107,6 +111,8 @@ docker compose pull
 docker compose up -d
 ```
 
+After an error, go back to the version you had, below.
+
 ### Compose with the source code
 
 In the folder of the source, type:
@@ -117,7 +123,8 @@ docker compose up -d --build
 ```
 
 If `git pull` says that you are not on a branch, type `git checkout main` and
-then both lines again.
+then both lines again. After any other error, go back to the version you had,
+below.
 
 ## 3. Sign in
 
@@ -132,7 +139,7 @@ In a container the command is now `./formward`. `./dsforms` still works.
 **Email subjects.** If a mail filter uses the old subject, change the filter.
 
 - A new message was `[DSForms] New submission: Contact`. It is now `[Formward] New submission: Contact`.
-- The daily summary was `dsforms: 3 submissions held for review`. It is now `Formward: 3 submissions held for review`.
+- The daily summary was `dsforms: 3 submissions held for review`. It is now `Formward: 3 messages are waiting`.
 
 **Long messages.** The email about a new message shows the first 1,000
 characters and 10 fields. It says when there is more, and the page has all of
@@ -161,35 +168,32 @@ in after you made it. Everyone signs in again.
 
 ### One container
 
-**If you still have the old one** (no `docker rm` yet, and no `--rm`):
+If your container has another name, type `docker rename web dsforms` first.
 
-```bash
-docker stop dsforms
-docker rename dsforms dsforms-new
-docker rename dsforms-old dsforms
-docker update --restart $(docker inspect -f '{{.HostConfig.RestartPolicy.Name}}{{if eq .HostConfig.RestartPolicy.Name "on-failure"}}:{{.HostConfig.RestartPolicy.MaximumRetryCount}}{{end}}' dsforms-new) dsforms
-docker update --restart no dsforms-new
-docker start dsforms
-```
-
-Sign in, and look whether your messages are there. Then:
-
-```bash
-docker rm dsforms-new
-rm formward.env
-```
-
-**If you removed it**, or it removed itself: make it again from the new one.
-These lines start version 1.1.0. Do not go on after an error.
+Then type `docker ps -a`. If it does not show `dsforms-old`, make it again:
 
 ```bash
 docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' dsforms > formward.env
-docker rename dsforms dsforms-new
-docker create --name dsforms --volumes-from dsforms-new --env-file formward.env $(docker inspect -f '{{range $p,$b := .HostConfig.PortBindings}}{{range $b}}-p {{if .HostIp}}{{.HostIp}}:{{end}}{{.HostPort}}:{{$p}} {{end}}{{end}}--restart {{.HostConfig.RestartPolicy.Name}}{{if eq .HostConfig.RestartPolicy.Name "on-failure"}}:{{.HostConfig.RestartPolicy.MaximumRetryCount}}{{end}} --network {{.HostConfig.NetworkMode}}' dsforms-new) ghcr.io/barancezayirli/dsforms:1.1.0
-docker update --restart no dsforms-new
-docker stop dsforms-new
-docker start dsforms
+docker create --name dsforms-old --volumes-from dsforms --env-file formward.env $(docker inspect -f '{{range $p,$b := .HostConfig.PortBindings}}{{range $b}}-p {{if .HostIp}}{{.HostIp}}:{{end}}{{.HostPort}}:{{$p}} {{end}}{{end}}--restart {{.HostConfig.RestartPolicy.Name}}{{if eq .HostConfig.RestartPolicy.Name "on-failure"}}:{{.HostConfig.RestartPolicy.MaximumRetryCount}}{{end}} --network {{.HostConfig.NetworkMode}}' dsforms) ghcr.io/barancezayirli/dsforms:1.1.0
 ```
+
+An error here has changed nothing: type both lines again. These versions have an
+image: 1.1.0, 1.0.1, 1.0.0, 0.5.2, 0.5.1 and 0.1.1. If yours is not there, take
+the next older one, or else the oldest.
+
+Now everybody:
+
+```bash
+docker update --restart $(docker inspect -f '{{.HostConfig.RestartPolicy.Name}}{{if eq .HostConfig.RestartPolicy.Name "on-failure"}}:{{.HostConfig.RestartPolicy.MaximumRetryCount}}{{end}}' dsforms) dsforms-old
+docker stop dsforms
+docker rename dsforms dsforms-new
+docker rename dsforms-old dsforms
+docker start dsforms
+docker update --restart no dsforms-new
+```
+
+After an error, type `docker rename dsforms dsforms-old` and
+`docker rename dsforms-new dsforms`. Either may fail. Then type these lines again.
 
 Sign in, and look whether your messages are there. Then:
 
@@ -198,10 +202,7 @@ docker rm dsforms-new
 rm formward.env
 ```
 
-These versions have an image: 1.1.0, 1.0.1, 1.0.0, 0.5.2, 0.5.1 and 0.1.1. To
-start another of them, write its number in place of `1.1.0`. If yours has no
-image, take the next older one; if it was older than all of them, take the
-oldest, 0.1.1.
+If your container had another name, type `docker rename dsforms web` now.
 
 ### Compose with the image
 
@@ -217,6 +218,8 @@ Then type:
 docker compose up -d
 ```
 
+After an error, type the line again.
+
 To come to Formward again, write `:latest` again and follow step 2.
 
 ### Compose with the source code
@@ -226,6 +229,8 @@ git checkout v1.3.0
 docker compose up -d --build
 ```
 
+After an error, type both lines again.
+
 For another version, write its number. To come to Formward again later:
 
 ```bash
@@ -233,6 +238,8 @@ git checkout main
 git pull
 docker compose up -d --build
 ```
+
+After an error, type these lines again.
 
 ## Special cases
 
