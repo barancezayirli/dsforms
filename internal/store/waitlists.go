@@ -264,7 +264,7 @@ func (s *Store) DeleteEntry(waitlistID, id string) error {
 
 	_, err = tx.Exec(`
 		DELETE FROM deliveries
-		WHERE status = 'pending'
+		WHERE (status = 'pending' OR `+underWay+`)
 		  AND broadcast_id IN (SELECT id FROM broadcasts WHERE waitlist_id = ?)
 		  AND email = (SELECT email FROM waitlist_entries WHERE id = ? AND waitlist_id = ?)`,
 		waitlistID, id, waitlistID)

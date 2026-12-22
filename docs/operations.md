@@ -33,10 +33,14 @@ warns you to change it.
 
 On SIGTERM or Ctrl-C the server takes no new visitor, finishes the requests,
 emails and webhooks under way, and ends within 8 seconds, inside the 10 that
-Docker waits; a second signal ends it at once. What it could not finish is
+Docker waits; a second signal ends it at once. On a very busy computer those 10
+may cut a stop short, so give it more (`stop_grace_period: 20s`, as
+`docker-compose.yml` does, or `docker stop -t 20`). What it could not finish is
 counted in one log line (`stopped before these were done: 2 emails, 1 webhook`):
 a message's email or webhook named there is not sent again, and a waitlist email
-goes on after the next start unless it may already have arrived.
+goes on after the next start. A waitlist email that was with the mail server
+when the program ended, however it ended, is not sent again: the page lists it as
+one that may have arrived.
 
 ## Where your data is
 

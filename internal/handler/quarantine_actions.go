@@ -87,7 +87,7 @@ func (h *QuarantineHandler) release(id string) (result outcome, form store.Form,
 	// path. notified records delivery, not intent, so it is set only when the
 	// email actually went; nothing currently re-drives a notified = 0 row, so a
 	// failed send is not retried.
-	return released, form, deliveries("quarantine: restore", h.Notifier, h.Webhook, form, sub, func() {
+	return released, form, deliveries(h.Work, "quarantine: restore", h.Notifier, h.Webhook, form, sub, func() {
 		if err := h.Store.MarkNotified(sub.ID); err != nil {
 			log.Printf("quarantine: mark notified %s: %v", sub.ID, err)
 		}

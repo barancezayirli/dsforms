@@ -2,6 +2,8 @@ services:
   dsforms:
     build: .
     restart: unless-stopped
+    # A stop takes up to 8 seconds; this leaves a busy computer room for it.
+    stop_grace_period: 20s
     ports:
       - "8080:8080"
     volumes:

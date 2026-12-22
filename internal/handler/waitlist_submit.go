@@ -160,7 +160,7 @@ func (h *WaitlistSubmitHandler) sendConfirmation(wl store.Waitlist, email, name 
 		subject, l := letter.ForWaitlist(wl.Name, wl.ConfirmSubject, wl.ConfirmBody,
 			letter.Person{Name: name, Email: email, Position: position})
 		if err := h.Mailer.SendLetter(email, subject, l); err != nil {
-			logUnsent(err, "waitlist submit: confirmation email to %s failed: %v", email, err)
+			logUnsent(h.Work, "email", err, "waitlist submit: confirmation email to %s failed: %v", email, err)
 		}
 	})
 }

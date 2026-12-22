@@ -87,6 +87,12 @@ func (f *fakeStore) DeliveryRecipient(id string) (store.Recipient, error) {
 	return store.Recipient{Waitlist: "Workshop places", Name: "Hannah", Position: 1}, nil
 }
 
+func (f *fakeStore) StartDelivery(string) (bool, error) { return true, nil }
+
+func (f *fakeStore) ReturnDelivery(string) error { return nil }
+
+func (f *fakeStore) SettleDeliveries() error { return nil }
+
 func (f *fakeStore) MarkDeliverySent(id string) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()

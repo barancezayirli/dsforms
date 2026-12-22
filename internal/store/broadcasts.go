@@ -58,6 +58,10 @@ const (
 // while that could not be written down. Once a delivery has it, it stays.
 const ReasonSentUnsaved = "delivered, but the result could not be saved"
 
+// ReasonUnconfirmed is kept for an email of which nobody knows whether it
+// arrived. Its delivery is given up, so that it is not sent twice.
+const ReasonUnconfirmed = "The mail server did not confirm this email, so it may have arrived."
+
 // Why a broadcast to a waitlist was not made.
 var (
 	ErrNobody       = errors.New("nobody is on the waitlist")
@@ -156,8 +160,8 @@ func (s *Store) GetBroadcastSummary(id string) (BroadcastSummary, error) {
 		SELECT
 			COUNT(*),
 			COUNT(CASE WHEN status = 'sent' THEN 1 END),
-			COUNT(CASE WHEN status = 'failed' THEN 1 END),
-			COUNT(CASE WHEN status = 'pending' THEN 1 END)
+			COUNT(CASE WHEN status = 'failed' AND NOT `+underWay+` THEN 1 END),
+			COUNT(CASE WHEN status = 'pending' OR `+underWay+` THEN 1 END)
 		FROM deliveries WHERE broadcast_id = ?`, id,
 	).Scan(&sum.Total, &sum.Sent, &sum.Failed, &sum.Pending)
 	if err != nil {
@@ -172,8 +176,8 @@ func (s *Store) ListBroadcasts(waitlistID string) ([]BroadcastSummary, error) {
 		SELECT b.id, b.waitlist_id, b.subject, b.body, b.status, b.created_at,
 			COUNT(d.id),
 			COUNT(CASE WHEN d.status = 'sent' THEN 1 END),
-			COUNT(CASE WHEN d.status = 'failed' THEN 1 END),
-			COUNT(CASE WHEN d.status = 'pending' THEN 1 END)
+			COUNT(CASE WHEN d.status = 'failed' AND NOT `+underWayOf("d.")+` THEN 1 END),
+			COUNT(CASE WHEN d.status = 'pending' OR `+underWayOf("d.")+` THEN 1 END)
 		FROM broadcasts b
 		LEFT JOIN deliveries d ON d.broadcast_id = b.id
 		WHERE b.waitlist_id = ?
@@ -210,7 +214,7 @@ func (s *Store) FailedTries(broadcastID string) (int, error) {
 	var n int
 	err := s.conn().QueryRow(`
 		SELECT CASE WHEN MIN(attempts) = MAX(attempts) AND SUM(error = ?) = 0 THEN MAX(attempts) ELSE 0 END
-		FROM deliveries WHERE broadcast_id = ? AND status = 'failed'
+		FROM deliveries WHERE broadcast_id = ? AND status = 'failed' AND NOT `+underWay+`
 		HAVING COUNT(*) > 0`, ReasonNoMailer, broadcastID).Scan(&n)
 	if errors.Is(err, sql.ErrNoRows) {
 		return 0, nil
@@ -227,7 +231,7 @@ func (s *Store) FailedTries(broadcastID string) (int, error) {
 func (s *Store) ListFailedDeliveries(broadcastID string, limit int) ([]Delivery, error) {
 	// A mail server's reason can be a megabyte: only its start is read.
 	rows, err := s.conn().Query(
-		"SELECT email, substr(error, 1, 1000), attempts FROM deliveries WHERE broadcast_id = ? AND status = 'failed' ORDER BY rowid LIMIT ?",
+		"SELECT email, substr(error, 1, 1000), attempts FROM deliveries WHERE broadcast_id = ? AND status = 'failed' AND NOT "+underWay+" ORDER BY rowid LIMIT ?",
 		broadcastID, limit)
 	if err != nil {
 		return nil, fmt.Errorf("list failed deliveries: %w", err)
@@ -313,27 +317,105 @@ func (s *Store) DeliveryRecipient(deliveryID string) (Recipient, error) {
 	return r, nil
 }
 
+// reasonUnderWay marks a delivery whose email is with the mail server. Until its
+// answer is written the row reads as given up, because it may have arrived:
+// whatever ends the program then, it is not sent again, not by this version and
+// not by an older one, which shows these words.
+const reasonUnderWay = "The mail server has not confirmed this email yet, so it may have arrived."
+
+// underWayOf is true of such a delivery, whose columns are named after table. One
+// that went out before and could not be recorded keeps that reason in front of
+// the mark. No answer of a mail server is either, for each of those begins with
+// words of ours.
+func underWayOf(table string) string {
+	status, reason := table+"status", table+"error"
+	return "(" + status + " = 'failed' AND (" + reason + " = '" + reasonUnderWay + "' OR " +
+		"(instr(" + reason + ", '" + ReasonSentUnsaved + "') = 1 AND instr(" + reason + ", '" + reasonUnderWay + "') > 0)))"
+}
+
+var underWay = underWayOf("")
+
+// beforeStart is the reason a delivery under way had before.
+const beforeStart = "CASE WHEN instr(error, '" + ReasonSentUnsaved + "') = 1 THEN replace(error, ' " + reasonUnderWay + "', '') ELSE '' END"
+
+// StartDelivery writes down that a delivery's email is about to be handed to the
+// mail server, and says false when there is no such delivery to send any more.
+func (s *Store) StartDelivery(id string) (bool, error) {
+	res, err := s.conn().Exec(`
+		UPDATE deliveries
+		SET status = 'failed', attempts = attempts + 1,
+		    error = CASE WHEN instr(error, ?) = 1 THEN error || ' ' || ? ELSE ? END,
+		    updated_at = datetime('now')
+		WHERE id = ? AND status = 'pending'`, ReasonSentUnsaved, reasonUnderWay, reasonUnderWay, id)
+	if err != nil {
+		return false, fmt.Errorf("start delivery: %w", err)
+	}
+	n, err := res.RowsAffected()
+	if err != nil {
+		return false, fmt.Errorf("start delivery: %w", err)
+	}
+	return n > 0, nil
+}
+
+// ReturnDelivery takes a start back for an email that cannot have arrived: it
+// waits to be sent again, and no try is counted.
+func (s *Store) ReturnDelivery(id string) error {
+	_, err := s.conn().Exec(`
+		UPDATE deliveries
+		SET status = 'pending', attempts = attempts - 1, error = `+beforeStart+`,
+		    updated_at = datetime('now')
+		WHERE id = ? AND `+underWay, id)
+	if err != nil {
+		return fmt.Errorf("return delivery: %w", err)
+	}
+	return nil
+}
+
+// SettleDeliveries gives up what is written as under way. It is for whoever
+// sends, between two sends: then no answer is to come for such a delivery,
+// because the program ended or the answer could not be written.
+func (s *Store) SettleDeliveries() error {
+	// Asked first, so that nobody waits for the turn to write with nothing to do.
+	var any bool
+	if err := s.conn().QueryRow("SELECT EXISTS (SELECT 1 FROM deliveries WHERE " + underWay + ")").Scan(&any); err != nil {
+		return fmt.Errorf("settle deliveries: %w", err)
+	}
+	if !any {
+		return nil
+	}
+	_, err := s.conn().Exec(`
+		UPDATE deliveries
+		SET error = CASE WHEN instr(error, ?) = 1 THEN `+beforeStart+` ELSE ? END,
+		    updated_at = datetime('now')
+		WHERE `+underWay, ReasonSentUnsaved, ReasonUnconfirmed)
+	if err != nil {
+		return fmt.Errorf("settle deliveries: %w", err)
+	}
+	return nil
+}
+
 // MarkDeliverySent marks a delivery as sent.
 func (s *Store) MarkDeliverySent(id string) error {
+	// A try that was counted at its start was no failed one.
 	_, err := s.conn().Exec(
-		"UPDATE deliveries SET status = 'sent', error = '', updated_at = datetime('now') WHERE id = ?",
-		id,
-	)
+		"UPDATE deliveries SET status = 'sent', error = '', attempts = attempts - "+underWay+", updated_at = datetime('now') WHERE id = ?",
+		id)
 	if err != nil {
 		return fmt.Errorf("mark delivery sent: %w", err)
 	}
 	return nil
 }
 
-// MarkDeliveryFailed records a failed attempt. The delivery stays 'pending'
-// (eligible for retry) until attempts reach maxAttempts, then becomes 'failed'.
-// A reason that says the email went out is never replaced.
+// MarkDeliveryFailed records a failed attempt, which a start has counted
+// already. The delivery stays 'pending' (eligible for retry) until attempts reach
+// maxAttempts, then becomes 'failed'. A reason that says the email went out is
+// never replaced.
 func (s *Store) MarkDeliveryFailed(id, errMsg string, maxAttempts int) error {
 	_, err := s.conn().Exec(`
 		UPDATE deliveries
-		SET attempts = attempts + 1,
-		    error = CASE WHEN instr(error, ?) = 1 THEN error ELSE ? END,
-		    status = CASE WHEN attempts + 1 >= ? THEN 'failed' ELSE 'pending' END,
+		SET attempts = attempts + 1 - `+underWay+`,
+		    error = CASE WHEN instr(error, ?) = 1 THEN `+beforeStart+` ELSE ? END,
+		    status = CASE WHEN attempts + 1 - `+underWay+` >= ? THEN 'failed' ELSE 'pending' END,
 		    updated_at = datetime('now')
 		WHERE id = ?`, ReasonSentUnsaved, errMsg, maxAttempts, id)
 	if err != nil {
@@ -342,11 +424,12 @@ func (s *Store) MarkDeliveryFailed(id, errMsg string, maxAttempts int) error {
 	return nil
 }
 
-// HasPendingDeliveries reports whether a broadcast still has pending deliveries.
+// HasPendingDeliveries reports whether a broadcast still has pending deliveries,
+// or one under way.
 func (s *Store) HasPendingDeliveries(broadcastID string) (bool, error) {
 	var n int
 	err := s.conn().QueryRow(
-		"SELECT COUNT(*) FROM deliveries WHERE broadcast_id = ? AND status = 'pending'",
+		"SELECT COUNT(*) FROM deliveries WHERE broadcast_id = ? AND (status = 'pending' OR "+underWay+")",
 		broadcastID,
 	).Scan(&n)
 	if err != nil {

@@ -50,11 +50,11 @@ type outbound struct {
 //
 // It is shared by the accept path and the restore path so those two cannot drift.
 // Nothing here may block the response: a caller has them sent in the background.
-func deliveries(ctx string, n Notifier, wh WebhookSender, form store.Form, sub store.Submission, emailed func()) (out []outbound) {
+func deliveries(work *underway.Work, ctx string, n Notifier, wh WebhookSender, form store.Form, sub store.Submission, emailed func()) (out []outbound) {
 	if emails(n, form) {
 		out = append(out, outbound{"email", func() {
 			if err := n.SendNotification(form, sub); err != nil {
-				logUnsent(err, "%s: email failed for submission %s: %v", ctx, sub.ID, err)
+				logUnsent(work, "email", err, "%s: email failed for submission %s: %v", ctx, sub.ID, err)
 			} else if emailed != nil {
 				emailed()
 			}
@@ -63,19 +63,21 @@ func deliveries(ctx string, n Notifier, wh WebhookSender, form store.Form, sub s
 	if chats(wh, form) {
 		out = append(out, outbound{"webhook", func() {
 			if err := wh.Send(form, sub); err != nil {
-				logUnsent(err, "%s: webhook failed for submission %s: %v", ctx, sub.ID, err)
+				logUnsent(work, "webhook", err, "%s: webhook failed for submission %s: %v", ctx, sub.ID, err)
 			}
 		}})
 	}
 	return out
 }
 
-// logUnsent logs why something was not sent. Not when a stop ended it: the error
-// names the address, and the stop says how many it left.
-func logUnsent(err error, format string, args ...any) {
-	if !errors.Is(err, context.Canceled) {
-		log.Printf(format, args...)
+// logUnsent logs why something was not sent. A send that a stop ended is counted
+// instead: its error names the address, and the stop says how many it left.
+func logUnsent(work *underway.Work, kind string, err error, format string, args ...any) {
+	if errors.Is(err, context.Canceled) {
+		work.GiveUp(kind)
+		return
 	}
+	log.Printf(format, args...)
 }
 
 // SubmitStore is what the public submit endpoint needs from storage.
@@ -334,7 +336,7 @@ func (h *SubmitHandler) Handle(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	for _, out := range deliveries("submit: form "+formID, h.Notifier, h.Webhook, form, sub, nil) {
+	for _, out := range deliveries(h.Work, "submit: form "+formID, h.Notifier, h.Webhook, form, sub, nil) {
 		h.Work.Go(out.kind, out.send)
 	}
 

@@ -25,7 +25,7 @@ import (
 var (
 	stopWithin    = "8s"  // to finish what is under way; Docker waits 10
 	headersWithin = "10s" // for the headers of a request
-	idleWithin    = "2m"  // for a connection without a request
+	idleWithin    = "3m"  // for a connection without a request; longer than a proxy keeps its own
 	postWithin    = "5m"  // for the body of every post but the upload of a backup and /mcp
 	pieceWithin   = "2m"  // for whoever asked to take the next piece of an answer
 	recordWithin  = "1s"  // the end of a stop, kept for writing down what was cut off
@@ -115,30 +115,109 @@ func (u *silentConns) end() {
 	}
 }
 
-// listenUntilAsked answers on the server until it cannot, which is the error, or until it is
-// asked to end. Then it finishes what is under way, all within stopWithin. cut ends
-// the emails that are still being sent when that time is nearly up, so that there
-// is time left to record what became of them.
-func listenUntilAsked(srv *http.Server, work *underway.Work, cut func()) error {
+// pieceSize is how much of an answer is handed over under one deadline.
+const pieceSize = 32 << 10
+
+// sendBuffer is how much of an answer the system keeps for a connection. Linux
+// lets a write that waits go on only when a third of it is free, and by itself it
+// keeps megabytes: a slow but steady reader would then not be seen to read for a
+// whole deadline. With this one it is, and a distant reader still gets more than
+// a megabyte a second.
+const sendBuffer = 128 << 10
+
+// paced gives whoever asked so long to take each piece of an answer. A long
+// download goes on as long as something of it is read; one that nobody reads
+// ends.
+type paced struct {
+	net.Listener
+	within time.Duration
+}
+
+func (p paced) Accept() (net.Conn, error) {
+	c, err := p.Listener.Accept()
+	if err != nil {
+		return nil, err
+	}
+	if tcp, ok := c.(*net.TCPConn); ok {
+		if err := tcp.SetWriteBuffer(sendBuffer); err != nil {
+			log.Printf("limiting what is kept for a connection: %v", err)
+		}
+	}
+	return &pacedConn{Conn: c, within: p.within}, nil
+}
+
+// pacedConn has no ReadFrom, so that a copy of a file is written in pieces too.
+type pacedConn struct {
+	net.Conn
+	within time.Duration
+}
+
+// Write sets the deadline as it begins each piece, so none runs while there is
+// nothing to write.
+func (c *pacedConn) Write(b []byte) (n int, err error) {
+	for len(b) > 0 && err == nil {
+		if err = c.SetWriteDeadline(time.Now().Add(c.within)); err != nil {
+			break
+		}
+		var m int
+		m, err = c.Conn.Write(b[:min(len(b), pieceSize)])
+		n, b = n+m, b[m:]
+	}
+	return n, err
+}
+
+// CloseWrite is what net/http ends a refusal with, so that it arrives whole.
+func (c *pacedConn) CloseWrite() error {
+	if half, ok := c.Conn.(interface{ CloseWrite() error }); ok {
+		return half.CloseWrite()
+	}
+	return nil
+}
+
+// listenForStop begins a stop when the program is asked to end, however far its
+// start has got, and then sends when that was.
+func listenForStop(work *underway.Work) <-chan time.Time {
+	asked := make(chan os.Signal, 1)
+	signal.Notify(asked, syscall.SIGTERM, syscall.SIGINT)
+	began := make(chan time.Time, 1)
+	go func() {
+		<-asked
+		// From here a second signal ends the program as it ends any other.
+		signal.Reset(syscall.SIGTERM, syscall.SIGINT)
+		at := time.Now()
+		log.Println("stopping")
+		work.Stop()
+		began <- at
+	}()
+	return began
+}
+
+// listenUntilAsked answers on the server until it cannot, which is the error, or
+// until a stop begins. Then it finishes what is under way, all within stopWithin.
+// cut ends the emails that are still being sent when that time is nearly up, so
+// that there is time left to record what became of them.
+func listenUntilAsked(srv *http.Server, work *underway.Work, began <-chan time.Time, cut func()) error {
 	quiet := &silentConns{conns: map[net.Conn]bool{}}
 	srv.ConnState = quiet.follow
 
-	asked := make(chan os.Signal, 1)
-	signal.Notify(asked, syscall.SIGTERM, syscall.SIGINT)
+	var at time.Time
 	failed := make(chan error, 1)
-	go func() { failed <- srv.ListenAndServe() }()
+	// Asked to end while it started, it takes no visitor at all.
+	if !work.Stopped() {
+		ln, err := net.Listen("tcp", srv.Addr)
+		if err != nil {
+			return err
+		}
+		go func() { failed <- srv.Serve(paced{ln, howLong(pieceWithin)}) }()
+	}
 	select {
 	case err := <-failed:
 		return err
-	case <-asked:
+	case at = <-began:
 	}
-	// From here a second signal ends the program as it ends any other.
-	signal.Reset(syscall.SIGTERM, syscall.SIGINT)
-	log.Println("stopping")
 
-	all, end := context.WithTimeout(context.Background(), howLong(stopWithin)*7/8)
+	all, end := context.WithDeadline(context.Background(), at.Add(howLong(stopWithin)*7/8))
 	defer end()
-	work.Stop()
 	quiet.end()
 	// Shutdown says when the time is up before all connections have ended; what
 	// is left then is counted below.
@@ -147,17 +226,31 @@ func listenUntilAsked(srv *http.Server, work *underway.Work, cut func()) error {
 	if len(left) == 0 && !cutShort {
 		return nil
 	}
-	if said := leftUnfinished(left); said != "" {
-		log.Printf("stopped before these were done: %s", said)
-	}
 	cut()
 	if err := srv.Close(); err != nil {
 		log.Printf("ending the connections: %v", err)
 	}
 	last, done := context.WithTimeout(context.Background(), howLong(recordWithin))
 	defer done()
-	work.Wait(last)
+	if said := leftUnfinished(unfinishedBy(work, left, work.Wait(last))); said != "" {
+		log.Printf("stopped before these were done: %s", said)
+	}
 	return nil
+}
+
+// unfinishedBy is what a stop did not finish: what it cut off, what is still not
+// done at its end, and the requests whose connections it closed, which are those
+// there were when the time was up.
+func unfinishedBy(work *underway.Work, atCut, atEnd map[string]int) map[string]int {
+	all := map[string]int{}
+	maps.Copy(all, work.GivenUp())
+	for kind, n := range atEnd {
+		all[kind] += n
+	}
+	if n := atCut["request"]; n > 0 {
+		all["request"] = n
+	}
+	return all
 }
 
 // leftUnfinished says how many of each kind are left. A round of a worker is counted

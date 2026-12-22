@@ -610,6 +610,9 @@ func main() {
 	// What goes on in the background, so that a stop can wait for it.
 	work := new(underway.Work)
 	s.Work = work
+	// Before anything goes on in the background: asked to end while it starts, the
+	// program finishes that too.
+	stopping := listenForStop(work)
 
 	// Clean expired sessions periodically. Guarded apart, so that one bad sweep
 	// does not cost the other.
@@ -723,7 +726,7 @@ func main() {
 	server := newServer(countRequests(work, r))
 	server.Addr = cfg.ListenAddr
 	log.Printf("starting server on %s", cfg.ListenAddr)
-	if err := listenUntilAsked(server, work, cutSending); err != nil {
+	if err := listenUntilAsked(server, work, stopping, cutSending); err != nil {
 		log.Fatalf("server error: %v", err)
 	}
 }

@@ -143,7 +143,7 @@ func (d *Digest) Start(interval time.Duration) {
 	d.Work.Every("digest", interval, func() {
 		sent, err := d.Run()
 		if err != nil {
-			logUnsent(err, "quarantine digest: %v", err)
+			logUnsent(d.Work, "email", err, "quarantine digest: %v", err)
 			return
 		}
 		if sent {

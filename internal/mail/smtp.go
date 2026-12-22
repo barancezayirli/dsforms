@@ -14,6 +14,8 @@ import (
 	"net/textproto"
 	"strconv"
 	"time"
+
+	"github.com/barancezayirli/formward/internal/store"
 )
 
 const (
@@ -35,7 +37,7 @@ func (m *Mailer) limits() Limits {
 	return l
 }
 
-const notConfirmed = "The mail server did not confirm this email, so it may have arrived."
+const notConfirmed = store.ReasonUnconfirmed
 
 // unconfirmed is an email that was handed over whole and never answered. It may
 // have arrived, so it is not sent again.

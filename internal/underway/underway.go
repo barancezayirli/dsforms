@@ -21,6 +21,7 @@ type Work struct {
 	none  chan struct{}  // closed when nothing is left; nil when nobody waits
 	stop  chan struct{}  // closed when a stop begins
 	stops bool
+	ended map[string]int // by kind, what a stop cut off
 }
 
 // Begin counts something that the caller does itself, until done is called once.
@@ -64,6 +65,27 @@ func (w *Work) begin(kind string) (done func()) {
 			w.none = nil
 		}
 	}
+}
+
+// GiveUp counts something that the stop cut off. Whoever does it says so as the
+// last thing before it is done, so that it is not counted as left too.
+func (w *Work) GiveUp(kind string) {
+	if w == nil {
+		return
+	}
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if w.ended == nil {
+		w.ended = map[string]int{}
+	}
+	w.ended[kind]++
+}
+
+// GivenUp is how much of each kind was cut off.
+func (w *Work) GivenUp() map[string]int {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return maps.Clone(w.ended)
 }
 
 // Go does something in the background. A panic in it costs only itself. kind is
