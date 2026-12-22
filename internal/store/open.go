@@ -7,10 +7,8 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"io/fs"
 	"os"
 	"strings"
-	"sync/atomic"
 
 	"github.com/barancezayirli/formward/internal/sqlfile"
 	_ "modernc.org/sqlite"
@@ -27,8 +25,7 @@ import (
 // a waiting writer wait rather than fail.
 //
 // The wait is turnWait, long enough that a rush of visitors, who are written one
-// after another, is all stored. Only a restore waits less, on a connection of
-// its own, so that visitors do not wait behind it.
+// after another, is all stored.
 //
 // mode=rw is what keeps SQLite from making a file that is not there.
 const (
@@ -36,20 +33,16 @@ const (
 	ourOptions = "mode=rw&_pragma=foreign_keys(1)&_pragma=journal_mode(WAL)&_pragma=busy_timeout(" + turnWait + ")&_txlock=immediate"
 )
 
-// connector opens every connection of one pool, all on the one file that was at
-// name when the pool was made.
-//
-// A look before the pool is made is not enough, for two reasons. The pool opens
-// further connections whenever it likes. And SQLite opens the file first and its
-// log, by name, only when it first reads: a restore between the two gives a
-// connection the old file with the restored one's log, and its first write then
-// destroys what was restored.
-type connector struct {
-	name, address string
-	file          os.FileInfo
-	turns         turns
+// idleConnections is how many connections a pool keeps for the next to ask. SQLite
+// looks at the log as it opens one, and on a slow disk that waits for seconds behind a
+// restore; who has a connection reads on. Measured, each takes 0.2 MB, and up to 5 MB
+// once it has read much of a large database.
+const idleConnections = 16
 
-	closed atomic.Bool // the pool has been closed
+// connector opens every connection of one pool.
+type connector struct {
+	address string
+	turns   turns
 }
 
 func (c *connector) Driver() driver.Driver { return registered }
@@ -65,58 +58,17 @@ var registered = func() driver.Driver {
 	return db.Driver()
 }()
 
-// movedError is the refusal for a data file that is not the one that was found.
-// It is a sentence for a person, so nothing is put in front of it.
-type movedError struct{ name string }
-
-func (e movedError) Error() string {
-	return e.name + " is not there, or another file is in its place.\n" +
-		"If a restore is running, wait and try again. If it has failed, restart the service."
-}
-
-// same fails unless the file at the name is still the one the pool was made for.
-func (c *connector) same() error {
-	now, err := os.Stat(c.name)
-	if err != nil && !errors.Is(err, fs.ErrNotExist) {
-		return err
-	}
-	if err != nil || !os.SameFile(c.file, now) {
-		return movedError{c.name}
-	}
-	return nil
-}
-
-// Connect opens one connection, makes it read so that its log is open, and only
-// then makes sure the file is still the same one. A connection that fails that
-// is closed before anything is asked of it; SQLite does not checkpoint or remove
-// a log on closing a file that has been moved.
+// Connect opens one connection.
 func (c *connector) Connect(ctx context.Context) (driver.Conn, error) {
-	if err := c.same(); err != nil {
-		return nil, err
-	}
 	conn, err := c.Driver().Open(c.address)
-	if err == nil {
-		err = firstRead(ctx, conn)
-	}
-	if moved := c.same(); moved != nil {
-		err = moved
-	}
 	if err != nil {
-		if conn != nil {
-			err = errors.Join(err, conn.Close())
-		}
 		return nil, err
 	}
-	return c.guard(ctx, conn)
-}
-
-func firstRead(ctx context.Context, conn driver.Conn) error {
-	q, ok := conn.(driver.QueryerContext)
-	if !ok {
-		return errors.New("the SQLite driver cannot be asked for a first read")
+	g, err := c.guard(ctx, conn)
+	if err != nil {
+		return nil, errors.Join(err, conn.Close())
 	}
-	_, err := oneNumber(ctx, q, "PRAGMA schema_version")
-	return err
+	return g, nil
 }
 
 // oneNumber is the answer of a statement that gives one number, or none.
@@ -146,30 +98,22 @@ func openedWith(name, options string) string {
 }
 
 // openFile makes the pool for a data file that is there. path is a file's name,
-// or a file: address whose options are kept; options are further ones.
-func openFile(path, options string) (*sql.DB, *connector, string, error) {
-	name, query, _ := sqlfile.Parse(path)
-	if query != "" {
-		options = query
-	}
+// or a file: address whose options are kept.
+func openFile(path string) (*sql.DB, *connector, error) {
+	name, options, _ := sqlfile.Parse(path)
 	name, err := sqlfile.Clean(name)
 	if err != nil {
-		return nil, nil, "", fmt.Errorf("open database: %w", err)
+		return nil, nil, fmt.Errorf("open database: %w", err)
 	}
-	file, err := os.Stat(name)
-	if errors.Is(err, fs.ErrNotExist) {
-		return nil, nil, "", movedError{name}
+	// SQLite would refuse it too, and not say which file.
+	if _, err := os.Stat(name); err != nil {
+		return nil, nil, fmt.Errorf("open database: %w", err)
 	}
-	if err != nil {
-		return nil, nil, "", fmt.Errorf("open database: %w", err)
-	}
-	pool := &connector{name: name, address: openedWith(name, options), file: file}
+	pool := &connector{address: openedWith(name, options)}
 	db := sql.OpenDB(pool)
+	db.SetMaxIdleConns(idleConnections)
 	if err := db.Ping(); err != nil {
-		if !errors.As(err, new(movedError)) {
-			err = fmt.Errorf("open database: %w", err)
-		}
-		return nil, nil, "", errors.Join(err, db.Close())
+		return nil, nil, errors.Join(fmt.Errorf("open database: %w", err), db.Close())
 	}
-	return db, pool, options, nil
+	return db, pool, nil
 }

@@ -40,8 +40,9 @@ To choose another data file, set `DB_PATH` in `.env`, with the path as the
 container sees it, for example `DB_PATH=/data/formward.db`, then run
 `docker compose up -d`.
 
-Do not move, copy or rename the data files while a restore is running. If
-Formward refuses to start during one, wait and try again.
+Stop the service before you move, rename or replace the data file, or a file
+beside it. A running server keeps the file open that it started with: it would go
+on in the one you moved away, and what it stores there is missing in the new one.
 
 ## Backups
 
@@ -58,6 +59,15 @@ The snapshot is a standard SQLite file taken with `VACUUM INTO`, so it is safe
 to take while the server is running and it is compacted — expect it to be
 smaller than the figure the Backups page reports, which is the on-disk footprint
 including the write-ahead log.
+
+Other accounts of the same machine can read the files that `backup create`
+writes. To keep them private, run the command with `umask 077`, or close the
+folder with `chmod 700`. A script that copies the files from another account
+stops working then.
+
+```bash
+docker compose exec dsforms sh -c 'umask 077 && ./formward backup create'
+```
 
 You can open it with any SQLite client, or drop it in as a direct replacement
 for the live database. Stop the server, then move the old database **and its
@@ -78,11 +88,9 @@ it.
 An install made before the rename has `dsforms.db`, and the same holds for it.
 
 Restoring through the Backups page is the safer route and does none of this by
-hand: it checkpoints the running database first and refuses outright if the log
-cannot be flushed, then parks the old file until the replacement has opened.
-That park is not an undo — it is deleted once the new database answers, so a
-restore that succeeds on the wrong snapshot has nothing to go back to. Take
-your own copy first.
+hand: the server goes on running, and what is not finished changes nothing. A
+restore that works on the wrong snapshot cannot be undone, though. Take your own
+copy first.
 
 **API tokens, login sessions and OAuth connections are not in a snapshot.**
 They are cleared from
@@ -95,7 +103,7 @@ back and worked again.
 
 They are stripped on the way in as well as on the way out, so restoring through
 the Backups page cleans a snapshot taken by an older build, or a raw copy of a
-database file, before anything is swapped.
+database file, before anything is replaced.
 
 **Whether a file is cleaned depends on how it gets there.** The stripping lives
 in export and restore; starting the server on a database file does not clean it.
@@ -140,33 +148,36 @@ own session postdates the snapshot.
 
 ## What happens if a restore fails
 
-A restore replaces the live database, so it is written to fail safely:
+Your data stays as it was. A restore copies the backup into the running database
+in one step, which happens whole or not at all, also when the server is stopped
+or the power fails in the middle of it.
 
-- The uploaded file is checked before anything is touched. A file that is not a
-  valid Formward database is refused and nothing changes.
-- The existing database is set aside, not overwritten, until the replacement has
-  actually opened, and what SQLite keeps beside it goes with it. A database is up
-  to four files: the data file, `-journal`, `-wal` and `-shm`, so what is set
-  aside is `<DB_PATH>.rollback`, `<DB_PATH>.rollback-journal`,
-  `<DB_PATH>.rollback-wal` and `<DB_PATH>.rollback-shm`. If the replacement does
-  not open, they are put back and the original stays in service with every write
-  it took.
-- You are told which of those happened. *"That file was rejected"* means your
-  database is untouched; *"your existing database is unchanged and still in
-  use"* means the swap failed and was undone.
-- A restore can also be refused because this instance was not in a state to
-  accept it — a parked database from a restore that did not finish, a
-  write-ahead log another request is holding open, a disk with no room. Your
-  database is untouched here too, and the message says the file is not the
-  problem, because the obvious next step otherwise is to re-export and re-upload
+- The uploaded file is checked and made ready before that. A file that is not a
+  valid Formward database is refused: *"That file was rejected. Your database is
+  unchanged."*
+- What acts by itself in the uploaded file, its triggers and views, is taken out
+  first, and Formward makes its own again.
+- A restore can also be refused because of this instance: another write that does
+  not end, or a disk with no room. For a short time a restore needs room for
+  several copies of the backup. The message then says that it is not because of
+  the file, because the obvious next step otherwise is to re-export and re-upload
   the one thing that was already fine. The server log names the obstacle.
   Where a failure could be either — the disk filling up while the upload is
   being read or cleaned, say — Formward goes by the reason SQLite gives. When
   that reason does not say, it reports the file as rejected rather than guess:
   so if re-uploading fails the same way, the server log is the place to look.
-- In the one case where neither works, the server log names each file to move and
-  where to. A restart is safe: if something is missing, the start stops and says
-  what to do.
+- Whoever sends a message meanwhile waits a moment, and it is stored in the
+  restored data. If it takes too long, they are told that it is busy, and that
+  nothing was stored. What was stored before the restore is replaced, like all
+  other data.
+
+## If a restore of an older version was interrupted
+
+Up to version 1.3.0 a restore moved the data file aside, with what SQLite keeps
+beside it (`-journal`, `-wal` and `-shm`), to names with `.rollback` in them. If it
+was interrupted, your messages may be in those files. A restore today does not
+touch them, and a restart is safe: if something is missing, the start stops and
+says what to do.
 
 The server and every command refuse to start where opening the data file would
 leave messages behind: the data file is missing while its `.rollback` copy, a
@@ -190,7 +201,3 @@ with what to do.
 
 Never copy a log or journal beside a data file it does not belong to: SQLite
 plays it into whatever file has the name.
-
-Formward also refuses to start another restore while anything set aside is left,
-because it may be your only remaining copy. Move the files it names to another
-folder, and restore again.

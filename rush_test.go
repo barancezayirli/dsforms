@@ -13,14 +13,12 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
-	"sync"
 	"testing"
 	"time"
 
 	"github.com/barancezayirli/formward/internal/backup"
 	"github.com/barancezayirli/formward/internal/cli"
 	"github.com/barancezayirli/formward/internal/config"
-	"github.com/barancezayirli/formward/internal/sqlfile"
 	"github.com/barancezayirli/formward/internal/store"
 	"github.com/barancezayirli/formward/testdata/upgrade/support"
 )
@@ -77,6 +75,7 @@ func TestEveryConnectionWaitsHalfAMinuteForItsTurn(t *testing.T) {
 	})
 	rush := func() {
 		t.Helper()
+		s.DB().SetMaxIdleConns(0) // none is kept, so each of these is new
 		var all []*sql.Conn
 		for range 5 {
 			conn, err := s.DB().Conn(t.Context())
@@ -127,7 +126,9 @@ func TestEveryConnectionWaitsHalfAMinuteForItsTurn(t *testing.T) {
 	command("user", "delete", "ada")
 	command("backup", "create")
 
+	session := v.cookie("formward_session")
 	must(t, v.restore(backupOf(t, s)), http.StatusFound)
+	v.hold("formward_session", session) // the answer took it away
 	if v.get("/admin/backups").status == http.StatusOK {
 		t.Fatal("nothing was restored: the session is still good") // a backup has no sessions in it
 	}
@@ -249,18 +250,6 @@ func (p post) marked(n int) (post, string) {
 		p.form.Set("ref", mark)
 	}
 	return p, mark
-}
-
-// keptIn is how often a marked post is in the data file at path.
-func keptIn(t *testing.T, path, mark string) (n int) {
-	t.Helper()
-	now := openShared(t, path)
-	defer now.Close()
-	if err := now.QueryRow(`SELECT (SELECT count(*) FROM submissions WHERE data LIKE '%"' || ?1 || '"%') + `+
-		`(SELECT count(*) FROM waitlist_entries WHERE email = ?1 || '@example.com')`, mark).Scan(&n); err != nil {
-		t.Fatal(err)
-	}
-	return n
 }
 
 // saysStored: the visitor is told that it arrived.
@@ -746,209 +735,5 @@ func TestSlow_AnAgentsLastUseIsWhenItAsked(t *testing.T) {
 	}
 	if got.After(after) {
 		t.Errorf("F3 the last use is %s, and the agent asked no later than %s", got, after)
-	}
-}
-
-// openShared opens a data file that others write to. Not openRead, which takes one
-// without a log for a file that nobody writes to, and then reads nonsense.
-func openShared(t *testing.T, path string) *sql.DB {
-	t.Helper()
-	db, err := sql.Open("sqlite", sqlfile.Address(path, "mode=rw&_pragma=busy_timeout(5000)"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { db.Close() })
-	return db
-}
-
-// aReader looks at the data file at path as it is now, and goes on until it is told
-// to let go, as a backup of a big file does.
-func aReader(t *testing.T, path string) (letGo func()) {
-	t.Helper()
-	db := openShared(t, path)
-	conn, err := db.Conn(context.Background())
-	if err != nil {
-		t.Fatal(err)
-	}
-	var forms int
-	if _, err := conn.ExecContext(context.Background(), "BEGIN"); err != nil {
-		t.Fatal(err)
-	}
-	if err := conn.QueryRowContext(context.Background(), "SELECT count(*) FROM forms").Scan(&forms); err != nil {
-		t.Fatal(err)
-	}
-	letGo = sync.OnceFunc(func() { conn.Close(); db.Close() })
-	t.Cleanup(letGo)
-	return letGo
-}
-
-// restoring begins a restore, and returns when it keeps every writer waiting or is
-// through.
-func restoring(t *testing.T, v *visitor, path string, content []byte) <-chan answer {
-	t.Helper()
-	probe, err := sql.Open("sqlite", sqlfile.Address(path, "mode=rw&_txlock=immediate"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer probe.Close()
-	ended, answers := make(chan struct{}), make(chan answer, 1)
-	go func() {
-		answers <- v.restore(content)
-		close(ended)
-	}()
-	if err := support.Until("the restore to have its turn", func() (bool, string, error) {
-		select {
-		case <-ended:
-			return true, "", nil
-		default:
-		}
-		turn, err := probe.Begin()
-		if err != nil {
-			return true, "", nil
-		}
-		return false, "anyone can write", turn.Rollback()
-	}); err != nil {
-		t.Fatal(err)
-	}
-	return answers
-}
-
-// TestSlow_ARestoreGivesUpBeforeTheVisitorsDo is F3: one that cannot have its turn
-// tries for 5 seconds. Then it says so and has changed nothing, and who waited
-// behind it is stored.
-func TestSlow_ARestoreGivesUpBeforeTheVisitorsDo(t *testing.T) {
-	t.Parallel()
-	for what, inTheWay := range map[string]func(*testing.T, string) func(){"a long read": aReader, "a long write": aWriter} {
-		t.Run(what, func(t *testing.T) { // one after the other, as there is one restore at a time
-			folder := t.TempDir()
-			path := filepath.Join(folder, "own.db")
-			r, s := routerWith(t, serverDeps{cfg: config.Config{DBPath: path}})
-			all := posts(t, s)
-			content := backupOf(t, s)
-			v := admin(t, r)
-			letGo := func() {}
-			if what == "a long read" {
-				letGo = inTheWay(t, path)
-			}
-			// It is not in the backup, and the reader does not see it.
-			if err := s.CreateForm(store.Form{ID: "since", Name: "Since the backup"}); err != nil {
-				t.Fatal(err)
-			}
-			if what == "a long write" {
-				letGo = inTheWay(t, path)
-			}
-
-			restored := restoring(t, v, path, content)
-			answers := make(chan answer, 1)
-			go func() { answers <- all[0].send(newVisitor(t, r), 1) }()
-			if a := within(t, restored, "the restore, with "+what+" in the way,"); a.status != http.StatusFound || a.to != "/admin/backups" {
-				t.Errorf("F3 the restore was answered %d, to %q", a.status, a.to)
-			}
-			if page := v.get("/admin/backups"); page.status != http.StatusOK || !strings.Contains(page.words, "could not be started") || !strings.Contains(page.words, "Your database is unchanged") {
-				t.Errorf("F3 after %s the page of backups, answered %d, does not say that the restore could not be started and that nothing changed: %.600s", what, page.status, page.words)
-			}
-			if what == "a long write" {
-				letGo() // nobody can write before that
-			}
-			if a := within(t, answers, "the post that waited behind the restore"); a.status != http.StatusFound || a.to != "/success" {
-				t.Errorf("F3 the post that waited behind the restore was answered %d, to %q", a.status, a.to)
-			}
-			letGo()
-
-			now, err := store.Open(path)
-			if err != nil {
-				t.Fatal(err)
-			}
-			defer now.Close()
-			if got := stored(t, now, "submissions"); got != 1 {
-				t.Errorf("F3 %d messages are in the data file, want the one that waited", got)
-			}
-			if _, err := now.GetForm("since"); err != nil {
-				t.Errorf("F3 a restore that gave up changed the data: %v", err)
-			}
-			entries, err := os.ReadDir(folder)
-			if err != nil {
-				t.Fatal(err)
-			}
-			for _, e := range entries {
-				if !slices.Contains([]string{"own.db", "own.db-wal", "own.db-shm"}, e.Name()) {
-					t.Errorf("F3 a restore that gave up left %s", e.Name())
-				}
-			}
-		})
-	}
-}
-
-// TestAPostDuringARestoreIsKeptOrRefused is F3: the visitor who is told that it
-// arrived finds it in the restored data. The restore is held up until the posts are
-// there, and is then let go on.
-func TestAPostDuringARestoreIsKeptOrRefused(t *testing.T) {
-	t.Parallel()
-	path := t.TempDir() + "/own.db"
-	r, s := routerWith(t, serverDeps{cfg: config.Config{DBPath: path}})
-	all := posts(t, s)
-	content := backupOf(t, s)
-	from := 0
-	marked := func(p post) (post, string) {
-		from++
-		return p.marked(from)
-	}
-	kept := func(mark string) int {
-		t.Helper()
-		return keptIn(t, path, mark)
-	}
-	type sent struct {
-		name, mark string
-		answer
-	}
-	const rounds, each = 5, 5
-	restored := 0
-	for range rounds {
-		v := admin(t, r)
-		letGo := aReader(t, path)
-		if err := s.CreateForm(store.Form{ID: fmt.Sprint("since", from), Name: "Since the backup"}); err != nil {
-			t.Fatal(err)
-		}
-		done := restoring(t, v, path, content)
-		answers := make(chan sent, each*len(all))
-		for range each {
-			for _, p := range all {
-				p, mark := marked(p)
-				at := from
-				go func() { answers <- sent{p.name, mark, p.send(newVisitor(t, r), at)} }()
-			}
-		}
-		// They have their connections and wait. A server that lets none begin now is
-		// right too, so this goes on after a second.
-		for deadline := time.Now().Add(time.Second); s.DB().Stats().InUse < cap(answers) && time.Now().Before(deadline); {
-			time.Sleep(time.Millisecond)
-		}
-		letGo()
-		within(t, done, "the restore")
-		for range cap(answers) {
-			a := within(t, answers, "a post during a restore")
-			switch n := kept(a.mark); {
-			case saysStored(a.answer) && n != 1:
-				t.Errorf("F3 %s during a restore was answered %d, and %d are in the data", a.name, a.status, n)
-			case !saysStored(a.answer) && (n != 0 || a.status != http.StatusInternalServerError && a.status != http.StatusServiceUnavailable):
-				t.Errorf("F3 %s during a restore was answered %d, and %d are in the data", a.name, a.status, n)
-			}
-		}
-		if v.get("/admin/backups").status == http.StatusOK {
-			continue // it gave up: on a busy computer 5 seconds can pass
-		}
-		restored++
-		for _, p := range all {
-			p, mark := marked(p)
-			if a := p.send(newVisitor(t, r), from); !saysStored(a) || kept(mark) != 1 {
-				t.Errorf("F3 %s after the restore was answered %d, and %d are in the data", p.name, a.status, kept(mark))
-			}
-		}
-		if t.Failed() || restored == 2 {
-			break
-		}
-	}
-	if restored == 0 {
-		t.Fatalf("none of %d restores worked, so this tested nothing", rounds)
 	}
 }

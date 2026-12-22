@@ -60,10 +60,9 @@ var List = []Kept{
 	{Place: "docs/mcp.md", Text: "docker compose exec dsforms", Reason: "the service keeps its name (GRD-D12)"},
 	{Place: "docs/operations.md", Text: "docker compose exec dsforms", Reason: "the service keeps its name (GRD-D12)"},
 	{Place: "internal/backup/backup.go", Text: `"dsforms-import-*.db"`, Reason: "an upload an earlier version left behind is found by this name"},
-	{Place: "internal/backup/backup_test.go", Text: `"dsforms-import-`, Reason: "uploads an earlier version left behind"},
-	{Place: "internal/backup/restore_test.go", Text: `"dsforms-import-`, Reason: "uploads an earlier version left behind"},
-	{Place: "internal/backup/restore_test.go", Text: `"dsforms.db`, Reason: "the sweep must leave an existing install's database, log and parked copy (GRD-D4)"},
-	{Place: "internal/backup/restore_test.go", Text: `"dsforms-backup-`, Reason: "the sweep must leave backups made by the command (GRD-D13)"},
+	{Place: "internal/backup/leftovers_test.go", Text: `"dsforms-import-`, Reason: "uploads an earlier version left behind"},
+	{Place: "internal/backup/leftovers_test.go", Text: `"dsforms.db`, Reason: "the sweep must leave an existing install's database, log and parked copy (GRD-D4)"},
+	{Place: "internal/backup/leftovers_test.go", Text: `"dsforms-backup-`, Reason: "the sweep must leave backups made by the command (GRD-D13)"},
 	{Place: "internal/handler/page_test.go", Text: `"dsforms.db"`, Reason: "the page names the file an existing install really uses (GRD-D4)"},
 	{Place: "password_strength_test.go", Text: `"DSFORMS_`, Reason: "settings under either name must not weaken a password"},
 

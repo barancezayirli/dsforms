@@ -1,6 +1,5 @@
 # T14 · tests stage
-Commit: the one with `Tests: T14`. Stub: `templates/form_gone.html` (an empty page) and its line in `handler.Pages`. All tests
-were green together on a rough build in a throwaway copy, and 30 breaks of it each turned one red.
+Stub: `templates/form_gone.html` (an empty page) and its line in `handler.Pages`. Green on a rough build, each break of it red.
 
 | Item | Test (visitor_pages_test.go unless said) | Now |
 |---|---|---|

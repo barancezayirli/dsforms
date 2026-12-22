@@ -8,14 +8,9 @@ import (
 	"log"
 	"time"
 
+	"github.com/barancezayirli/formward/internal/sqlfile"
 	"modernc.org/sqlite"
 )
-
-// A write goes into the file its connection is on, and a restore puts another in
-// its place. So each write is asked about at the moment it is committed: one
-// whose file is no longer the data's is refused. A restore keeps the turn to
-// write until it is finished or undone, on the file it sets aside and on the one
-// it puts there, so no write is committed in between.
 
 // driverConn is what database/sql uses of the driver's connection.
 type driverConn interface {
@@ -27,39 +22,47 @@ type driverConn interface {
 	driver.Pinger
 	driver.SessionResetter
 	driver.Validator
+	// NewRestore begins to copy the database at an address over this one.
+	NewRestore(address string) (*sqlite.Backup, error)
 }
 
-// guarded is one connection of a pool. A write on it stands in the pool's queue
-// and is asked about as it is committed.
+// guarded is one connection of a pool. A write on it stands in the pool's queue.
 type guarded struct {
 	driverConn
 	pool  *connector
 	limit time.Duration // the longest a write waits for its turn: its busy_timeout
 	inTx  bool
-	// refused is why the write under way was not committed.
-	refused error
 }
 
 // guard wraps a connection that was just opened.
 func (c *connector) guard(ctx context.Context, conn driver.Conn) (driver.Conn, error) {
 	all, ok := conn.(driverConn)
-	hooks, asks := conn.(sqlite.HookRegisterer)
-	if !ok || !asks {
-		return nil, errors.New("the SQLite driver cannot be asked about a write")
+	if !ok {
+		return nil, errors.New("the SQLite driver lacks something the store needs")
 	}
 	limit, err := oneNumber(ctx, all, "PRAGMA busy_timeout")
 	if err != nil {
 		return nil, err
 	}
-	g := &guarded{driverConn: all, pool: c, limit: time.Duration(limit) * time.Millisecond}
-	hooks.RegisterCommitHook(g.mayCommit)
-	return g, nil
+	return &guarded{driverConn: all, pool: c, limit: time.Duration(limit) * time.Millisecond}, nil
+}
+
+// waits is how long SQLite waits for others on this connection from now on.
+func (g *guarded) waits(limit time.Duration) error {
+	_, err := g.driverConn.ExecContext(context.Background(), fmt.Sprint("PRAGMA busy_timeout = ", max(limit, 0).Milliseconds()), nil)
+	return err
+}
+
+// waitsAsAlways is after a statement that was given another wait.
+func (g *guarded) waitsAsAlways() {
+	if err := g.waits(g.limit); err != nil {
+		log.Printf("a connection could not be given its wait again: %v", err)
+	}
 }
 
 // enter waits in the queue for a statement outside a transaction, or for a
 // transaction, and gives SQLite what is left of the limit. leave ends the write.
 func (g *guarded) enter(ctx context.Context) (leave func(), err error) {
-	g.refused = nil
 	from := time.Now()
 	if err := g.pool.turns.join(ctx, g.limit); err != nil {
 		return nil, err
@@ -68,18 +71,12 @@ func (g *guarded) enter(ctx context.Context) (leave func(), err error) {
 	if waited < 10*time.Millisecond {
 		return g.pool.turns.leave, nil
 	}
-	wait := func(limit time.Duration) error {
-		_, err := g.driverConn.ExecContext(context.WithoutCancel(ctx), fmt.Sprint("PRAGMA busy_timeout = ", max(limit, 0).Milliseconds()), nil)
-		return err
-	}
-	if err := wait(g.limit - waited); err != nil {
+	if err := g.waits(g.limit - waited); err != nil {
 		g.pool.turns.leave()
 		return nil, err
 	}
 	return func() {
-		if err := wait(g.limit); err != nil {
-			log.Printf("a connection could not be given its wait again: %v", err)
-		}
+		g.waitsAsAlways()
 		g.pool.turns.leave()
 	}, nil
 }
@@ -92,14 +89,9 @@ func (r refusal) Unwrap() []error { return []error{r.sentence, r.cause} }
 
 // why puts a sentence in the place of SQLite's own error for a write that was not
 // done.
-func (g *guarded) why(err error) error {
+func why(err error) error {
 	var coded interface{ Code() int }
-	switch {
-	case err == nil:
-		return nil
-	case g.refused != nil:
-		return refusal{g.refused, err}
-	case errors.As(err, &coded) && coded.Code()&0xff == 5: // SQLITE_BUSY
+	if errors.As(err, &coded) && coded.Code()&0xff == 5 { // SQLITE_BUSY
 		return refusal{errBusy, err}
 	}
 	return err
@@ -114,7 +106,7 @@ func (g *guarded) ExecContext(ctx context.Context, query string, args []driver.N
 		defer leave()
 	}
 	result, err := g.driverConn.ExecContext(ctx, query, args)
-	return result, g.why(err)
+	return result, why(err)
 }
 
 func (g *guarded) BeginTx(ctx context.Context, opts driver.TxOptions) (driver.Tx, error) {
@@ -125,7 +117,7 @@ func (g *guarded) BeginTx(ctx context.Context, opts driver.TxOptions) (driver.Tx
 	tx, err := g.driverConn.BeginTx(ctx, opts)
 	if err != nil {
 		leave()
-		return nil, g.why(err)
+		return nil, why(err)
 	}
 	g.inTx = true
 	return guardedTx{tx, g, leave}, nil
@@ -150,7 +142,7 @@ func (t guardedTx) Commit() error {
 		// Where it did not, there is none to roll back, and that is what it says.
 		_ = t.Tx.Rollback()
 	}
-	return t.conn.why(err)
+	return why(err)
 }
 
 func (t guardedTx) Rollback() error {
@@ -158,17 +150,65 @@ func (t guardedTx) Rollback() error {
 	return t.Tx.Rollback()
 }
 
-// mayCommit refuses a write with anything but 0, which rolls it back.
-func (g *guarded) mayCommit() int32 {
-	if err := g.pool.same(); err != nil {
-		g.refused = err
-		return 1
+// CopyFrom puts the database at path in the place of everything in this one. It is one
+// write, with its turn like any other: it happens whole or not at all, and every
+// connection and program that has this database open goes on in the new one. The two
+// have pages of the same size.
+func (s *Store) CopyFrom(path string) error {
+	conn, err := s.db.Conn(context.Background())
+	if err != nil {
+		return fmt.Errorf("copy into the database: %w", err)
 	}
-	return 0
+	defer conn.Close()
+	err = conn.Raw(func(c any) error {
+		g, ok := c.(*guarded)
+		if !ok {
+			return errors.New("it has no file")
+		}
+		return g.copyFrom(path)
+	})
+	if err != nil {
+		return fmt.Errorf("copy into the database: %w", err)
+	}
+	return nil
 }
 
-// Close is what database/sql calls when the pool is closed.
-func (c *connector) Close() error {
-	c.closed.Store(true)
+func (g *guarded) copyFrom(path string) error {
+	leave, err := g.enter(context.Background())
+	if err != nil {
+		return err
+	}
+	defer leave()
+	// A statement, because only that makes SQLite count its wait for the turn anew. The
+	// copy is none, and would go on with the count of whoever waited here last.
+	if _, err := oneNumber(context.Background(), g.driverConn, "PRAGMA busy_timeout"); err != nil {
+		return err
+	}
+	all, err := g.NewRestore(sqlfile.Address(path, "mode=rw"))
+	if err != nil {
+		return why(err)
+	}
+	if _, err := all.Step(-1); err != nil {
+		_ = all.Finish() // it takes the copy back, and says the same again
+		return why(err)
+	}
+	if err := all.Finish(); err != nil {
+		return why(err)
+	}
+	g.emptyLog()
 	return nil
+}
+
+// emptyLog writes the log, which holds the whole database after a copy, into the file
+// and gives its room back. That needs a moment without readers, for which it does not
+// wait: nobody could write meanwhile. SQLite uses the log again when it stays.
+func (g *guarded) emptyLog() {
+	defer g.waitsAsAlways()
+	err := g.waits(0)
+	if err == nil {
+		_, err = g.driverConn.ExecContext(context.Background(), "PRAGMA wal_checkpoint(TRUNCATE)", nil)
+	}
+	if err != nil {
+		log.Printf("the log could not be written into the data file: %v", err)
+	}
 }
