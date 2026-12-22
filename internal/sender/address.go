@@ -98,6 +98,9 @@ func Bare(s string) (address string, ok bool) {
 // compared. Anything else is as it was.
 func WithoutDot(typed string) string {
 	s := strings.TrimSpace(typed)
+	if s == "" || !strings.ContainsRune(".>)", rune(s[len(s)-1])) || !strings.Contains(s, "@") {
+		return typed // nothing else can end that way, and every value of a message is asked
+	}
 	at := dotAtTheEnd.FindStringSubmatchIndex(s)
 	if at == nil {
 		return typed
