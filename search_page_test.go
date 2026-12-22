@@ -1,0 +1,140 @@
+package main
+
+import (
+	"fmt"
+	"net/url"
+	"regexp"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+)
+
+// The page of search (T9).
+
+const thereAreMore = "There are more. Add a word to narrow it down."
+
+var searchHit = regexp.MustCompile(`href="/admin/forms/([^/"]+)/submissions/([^/"]+)"`)
+
+// hits are the messages a page of search shows, from top to bottom.
+func hits(a answer) (out []string) {
+	for _, m := range searchHit.FindAllStringSubmatch(mainOf(a).body, -1) {
+		out = append(out, m[2])
+	}
+	return out
+}
+
+func TestSearchShowsAcceptedMessagesWithTheirForm(t *testing.T) { // GRD-AC22, search.results.1, 2, 3
+	t.Parallel()
+	r, s := testRouter(t)
+	aForm(t, s, "f1", "Quote request")
+	aForm(t, s, "f2", "Contact")
+	accepted(t, s, "f1", "a", 2*time.Hour, map[string]string{"name": "Ada Lind", "message": "Boxes for tea"})
+	held(t, s, "f1", "h", time.Hour, map[string]string{"name": "A seller", "message": "Cheap boxes"})
+	accepted(t, s, "f2", "b", time.Hour, map[string]string{"email": "omar@example.com", "wants": "boxes"})
+	accepted(t, s, "f2", "c", time.Hour, map[string]string{"name": "Kenji", "message": "Labels"})
+	v := admin(t, r)
+	a := must(t, v.get("/admin/search?q=boxes"), 200)
+	if got := hits(a); !slices.Equal(got, []string{"b", "a"}) {
+		t.Errorf("GRD-AC22 it finds %v, want the two accepted ones, the newest first", got)
+	}
+	if words := mainOf(a).words; strings.Contains(words, "A seller") || !strings.Contains(words, "2 results for boxes") {
+		t.Errorf("GRD-AC22 it says %q", words)
+	}
+	rows := strings.Split(mainOf(a).body, "/submissions/")[1:]
+	for i, want := range [][2]string{{"omar@example.com", "Contact"}, {"Ada Lind", "Quote request"}} {
+		if i >= len(rows) {
+			break
+		}
+		if _, words := readHTML("<a " + rows[i]); !strings.Contains(words, want[0]) || !strings.Contains(words, want[1]) {
+			t.Errorf("GRD-AC22 result %d is %q, want %q of the form %q", i+1, words, want[0], want[1])
+		}
+	}
+	a = must(t, v.get("/admin/search?q=labels"), 200)
+	if words := mainOf(a).words; !strings.Contains(words, "1 result for labels") {
+		t.Errorf("GRD-AC22 it says %q", words)
+	}
+	a = must(t, v.get("/admin/search?q=nowhere"), 200)
+	if words := mainOf(a).words; !strings.Contains(words, "Nothing matched") || !slices.Contains(hrefs(mainOf(a), "Check quarantine"), "/admin/quarantine") {
+		t.Errorf("GRD-AC22 with nothing found it says %q", words)
+	}
+	for _, path := range []string{"/admin/search", "/admin/search?q=", "/admin/search?q=+++"} {
+		a := must(t, v.get(path), 200)
+		if words := mainOf(a).words; !strings.Contains(words, "Matches are across every field of every accepted submission.") || strings.Contains(words, "Nothing matched") || len(hits(a)) != 0 {
+			t.Errorf("GRD-AC22 %s says %q", path, words)
+		}
+	}
+}
+
+func TestSearchTakesAnythingThatIsTyped(t *testing.T) { // GRD-AC22
+	t.Parallel()
+	r, s := testRouter(t)
+	aForm(t, s, "f1", "Contact")
+	accepted(t, s, "f1", "a", time.Hour, map[string]string{"name": "O'Brien", "message": `20% off "boxes"`})
+	v := admin(t, r)
+	for typed, finds := range map[string]bool{
+		`"boxes"`: true, `20%`: true, `O'Brien`: true, `"`: false, `%`: false, `50%_`: false, `'; DROP TABLE submissions;--`: false,
+		`<script>alert(1)</script>`: false, `"><img src=x onerror=alert(2)>`: false, `{{.Nav}}`: false, `boxes AND`: false, `NEAR(boxes, 2)`: false,
+		`data:boxes`: false, `^boxes*`: true, "\x00": false, "caf\xe9 ü 漢字": false, `&amp;`: false, strings.Repeat("w", 4000): false,
+	} {
+		a := must(t, v.get("/admin/search?"+url.Values{"q": {typed}}.Encode()), 200)
+		if got := len(hits(a)) == 1; got != finds {
+			t.Errorf("GRD-AC22 %.40q finds the message: %v, want %v", typed, got, finds)
+		}
+		onlyWords(t, a.path, a)
+		if strings.ContainsAny(typed, "\x00\xe9") {
+			continue // no page can show them
+		}
+		inField := slices.ContainsFunc(a.elements, func(el element) bool { return el.attr("name") == "q" && el.attr("value") == typed })
+		if words := mainOf(a).words; !inField || !strings.Contains(words, typed) {
+			t.Errorf("GRD-AC22 %.40q is not shown as typed: in the field %v, in %.200q", typed, inField, words)
+		}
+	}
+}
+
+func TestSearchShowsThe50NewestAndSaysWhenThereAreMore(t *testing.T) { // GRD-D24, GRD-AC22
+	t.Parallel()
+	r, s := testRouter(t)
+	aForm(t, s, "f1", "Contact")
+	v := admin(t, r)
+	many(t, s, "f1", 50)
+	held(t, s, "f1", "h", time.Hour, map[string]string{"message": "boxes"}) // it would be the 51st
+	want := make([]string, 50)
+	for i := range want {
+		want[i] = fmt.Sprintf("f1-%d", i+1)
+	}
+	look := func(hint bool) {
+		t.Helper()
+		a := must(t, v.get("/admin/search?q=boxes"), 200)
+		if got := hits(a); !slices.Equal(got, want) {
+			t.Errorf("GRD-D24 it shows %d messages, %.60v…, want the 50 newest", len(got), got)
+		}
+		if got := strings.Contains(a.words, thereAreMore); got != hint {
+			t.Errorf("GRD-D24 with %d that match it says %q: %v, want %v", len(ids(t, s, "f1"))-1, thereAreMore, got, hint)
+		}
+	}
+	look(false)
+	// One older, which says "boxes" more often than any other.
+	accepted(t, s, "f1", "older", 48*time.Hour, map[string]string{"message": "boxes boxes boxes"})
+	look(true)
+}
+
+func TestSearchIsNeverFalseWhenAQueryFails(t *testing.T) { // GRD-AC22, design E9
+	t.Parallel()
+	r, s := testRouter(t)
+	aForm(t, s, "f1", "Contact")
+	accepted(t, s, "f1", "a", time.Hour, map[string]string{"name": "Ada", "message": "Boxes"})
+	v := admin(t, r)
+	watchQueries(t, s).eachRefused(v, func() answer { return v.get("/admin/search?q=boxes") }, func(where string, a answer) {
+		if a.status != 200 {
+			inTheLook(t, "GRD-AC22 "+where, a, 500, "Something went wrong")
+			return
+		}
+		if !strings.Contains(a.words, notAll) {
+			t.Errorf("GRD-AC22 %s: no warning", where)
+		}
+		if got := hits(a); len(got) != 1 || strings.Contains(a.words, "Nothing matched") {
+			t.Errorf("GRD-AC22 %s: it shows %v and says %q", where, got, mainOf(a).words)
+		}
+	})
+}

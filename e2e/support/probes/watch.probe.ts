@@ -23,6 +23,7 @@ const pages: Record<string, [status: number, html: string]> = {
   '/no-font': [200, page('<style>@font-face{font-family:Gone;src:url(/gone.woff2)} body{font-family:Gone}</style>', 'words')],
   '/broken-line': [200, page('', '<img alt="" src="/cut.png">')],
   '/no-frame': [200, page('', '<iframe title="f" src="/gone-frame"></iframe>')],
+  '/piece': [200, page('<script>fetch("/server-error", { headers: { "x-fragment": "1" } }).then(() => { document.title = "asked"; })</script>')],
   '/slow': [200, page('', '<p>here</p><img alt="" src="/never.png">')],
   '/form': [200, page('', '<form method="post" action="/server-error"><button>Save</button></form>')],
   '/not-found': [404, page('<link rel="stylesheet" href="/here.css">')],
@@ -63,7 +64,7 @@ const test = base.extend<object, { site: Site; visitor: Page }>({
   baseURL: async ({ site }, use) => use(site.url),
 });
 
-for (const path of Object.keys(pages).filter((p) => !['/slow', '/no-font', '/form', '/not-found-no-style'].includes(p))) {
+for (const path of Object.keys(pages).filter((p) => !['/slow', '/piece', '/no-font', '/form', '/not-found-no-style'].includes(p))) {
   test(`opens ${path}`, async ({ page }) => {
     await page.goto(path);
   });
@@ -78,6 +79,14 @@ for (const [path, status] of [['/not-found', 404], ['/server-error', 500], ['/no
   test(`opens ${path} and allows ${status}`, async ({ page, allowStatus }) => {
     allowStatus(status);
     await page.goto(path);
+  });
+}
+
+for (const allowed of [undefined, 500]) {
+  test(`opens /piece${allowed ? ` and allows ${allowed}` : ''}`, async ({ page, allowStatus }) => {
+    if (allowed) allowStatus(allowed);
+    await page.goto('/piece');
+    await expect(page).toHaveTitle('asked');
   });
 }
 

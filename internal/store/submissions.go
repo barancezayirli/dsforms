@@ -258,10 +258,10 @@ func (s *Store) DeleteSubmission(id string) error {
 
 // DeleteSubmissions deletes multiple submissions belonging to formID. IDs
 // belonging to a different form are silently ignored. A nil/empty ids
-// deletes nothing.
-func (s *Store) DeleteSubmissions(formID string, ids []string) error {
+// deletes nothing. It returns how many were deleted (T9: not counted yet).
+func (s *Store) DeleteSubmissions(formID string, ids []string) (int, error) {
 	if len(ids) == 0 {
-		return nil
+		return 0, nil
 	}
 	placeholders := make([]string, len(ids))
 	args := make([]interface{}, 0, len(ids)+1)
@@ -272,9 +272,9 @@ func (s *Store) DeleteSubmissions(formID string, ids []string) error {
 	}
 	query := "DELETE FROM submissions WHERE form_id = ? AND id IN (" + strings.Join(placeholders, ",") + ")"
 	if _, err := s.conn().Exec(query, args...); err != nil {
-		return fmt.Errorf("delete submissions: %w", err)
+		return 0, fmt.Errorf("delete submissions: %w", err)
 	}
-	return nil
+	return 0, nil
 }
 
 // GetSubmission returns a single submission by ID.

@@ -1,5 +1,11 @@
 import AxeBuilder from '@axe-core/playwright';
-import type { Page } from '@playwright/test';
+import type { Locator, Page } from '@playwright/test';
+import { themeOf } from './read.ts';
+import { expect } from './test.ts';
+
+export const phone = { width: 390, height: 844 };
+export const tablet = { width: 768, height: 1024 };
+export const wide = { width: 1280, height: 800 };
 
 /** Fails when the page can be scrolled sideways in its window, naming both widths and what sticks out. */
 export async function expectNoSidewaysScroll(page: Page): Promise<void> {
@@ -39,4 +45,31 @@ export async function expectAccessible(page: Page, { except }: { except?: string
     const lines = violations.flatMap((v) => v.nodes.map((n) => `${v.id}: ${v.help}: ${n.target.join(' ')}`));
     throw new Error(`${page.url()} is not accessible:\n${lines.join('\n')}`);
   }
+}
+
+/** The page fits at every width, and can be read in both themes. */
+export async function fitsAndCanBeRead(page: Page): Promise<void> {
+  for (const size of [wide, tablet, phone]) {
+    await page.setViewportSize(size);
+    await expectNoSidewaysScroll(page);
+    for (const colorScheme of ['dark', 'light'] as const) {
+      await page.emulateMedia({ colorScheme });
+      expect(await themeOf(page)).toBe(colorScheme);
+      if (size !== tablet) await expectAccessible(page);
+    }
+  }
+}
+
+/** Every link, button and choice in a part of the page, and what `more` selects, is 44 px high and wide, as a finger needs. */
+export async function expectFitForAFinger(part: Locator, { more = [], atLeast = 6 }: { more?: string[]; atLeast?: number } = {}): Promise<void> {
+  const { small, looked } = await part.evaluate((el, more) => {
+    // A choice is pressed on its label, which is drawn in its place. A link within a sentence is as high as its line.
+    const inSentence = (el: HTMLElement) => el.tagName === 'A' && getComputedStyle(el).display === 'inline' && el.parentElement!.textContent!.trim() !== el.textContent!.trim();
+    const all = [...el.querySelectorAll<HTMLElement>(['a[href]', 'button', 'summary', 'label:has(input)', ...more].join())].filter((el) => el.checkVisibility() && !inSentence(el));
+    const boxes = all.map((el) => ({ name: (el.getAttribute('aria-label') || el.textContent || '').replace(/\s+/g, ' ').trim(), box: el.getBoundingClientRect() }));
+    const few = boxes.filter(({ box }) => box.width < 43.5 || box.height < 43.5);
+    return { looked: all.length, small: few.map(({ name, box }) => `"${name}": ${Math.round(box.width)} by ${Math.round(box.height)}`) };
+  }, more);
+  expect(looked, 'links and buttons found').toBeGreaterThanOrEqual(atLeast);
+  expect(small).toEqual([]);
 }

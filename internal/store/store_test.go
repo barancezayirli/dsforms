@@ -607,7 +607,7 @@ func TestDeleteSubmissions(t *testing.T) {
 	_ = s.CreateSubmission(Submission{ID: "s1", FormID: "f1", RawData: `{}`})
 	_ = s.CreateSubmission(Submission{ID: "s2", FormID: "f1", RawData: `{}`})
 	_ = s.CreateSubmission(Submission{ID: "s3", FormID: "f1", RawData: `{}`})
-	if err := s.DeleteSubmissions("f1", []string{"s1", "s3"}); err != nil {
+	if _, err := s.DeleteSubmissions("f1", []string{"s1", "s3"}); err != nil {
 		t.Fatalf("error = %v", err)
 	}
 	subs, _ := s.ListSubmissions("f1")
@@ -624,7 +624,7 @@ func TestDeleteSubmissionsScopedToForm(t *testing.T) {
 	_ = s.CreateSubmission(Submission{ID: "s1", FormID: "f1", RawData: `{}`})
 	_ = s.CreateSubmission(Submission{ID: "s2", FormID: "f2", RawData: `{}`})
 	// Requesting s2's ID under f1's scope must not delete it.
-	if err := s.DeleteSubmissions("f1", []string{"s1", "s2"}); err != nil {
+	if _, err := s.DeleteSubmissions("f1", []string{"s1", "s2"}); err != nil {
 		t.Fatalf("error = %v", err)
 	}
 	subs, _ := s.ListSubmissions("f2")
@@ -638,7 +638,7 @@ func TestDeleteSubmissionsEmpty(t *testing.T) {
 	s := mustNew(t)
 	_ = s.CreateForm(Form{ID: "f1", Name: "C", EmailTo: "m@e.com"})
 	_ = s.CreateSubmission(Submission{ID: "s1", FormID: "f1", RawData: `{}`})
-	if err := s.DeleteSubmissions("f1", nil); err != nil {
+	if _, err := s.DeleteSubmissions("f1", nil); err != nil {
 		t.Fatalf("error = %v", err)
 	}
 	subs, _ := s.ListSubmissions("f1")

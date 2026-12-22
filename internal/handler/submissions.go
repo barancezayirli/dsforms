@@ -368,7 +368,7 @@ func (h *AdminHandler) BulkDeleteSubmissions(w http.ResponseWriter, r *http.Requ
 	}
 	ids := r.PostForm["ids"]
 
-	if err := h.Store.DeleteSubmissions(formID, ids); err != nil {
+	if _, err := h.Store.DeleteSubmissions(formID, ids); err != nil {
 		log.Printf("bulk delete submissions: form %s error: %v", formID, err)
 		http.Error(w, "internal error", http.StatusInternalServerError)
 		return

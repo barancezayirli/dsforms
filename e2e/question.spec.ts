@@ -35,7 +35,7 @@ const all: Asks[] = [
     path: (d) => `/admin/forms/${d.form.id}`,
     button: (page) => page.getByRole('row').getByRole('button', { name: 'Delete submission' }),
     says: 'Delete this submission? This cannot be undone.',
-    yes: 'Delete submission',
+    yes: 'Delete submission from A visitor',
     sends: (d) => ({ to: `/admin/submissions/${d.message.id}/delete`, fields: [] }),
   },
   {

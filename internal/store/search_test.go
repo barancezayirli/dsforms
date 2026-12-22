@@ -129,7 +129,7 @@ func TestSearchIndexFollowsWrites(t *testing.T) {
 	if got, _ := s.SearchSubmissions("pricing", AllForms(), 25); len(got) != 1 {
 		t.Fatalf("baseline: got %v, want 1", ids(got))
 	}
-	if err := s.DeleteSubmissions("f1", []string{"s2"}); err != nil {
+	if _, err := s.DeleteSubmissions("f1", []string{"s2"}); err != nil {
 		t.Fatalf("DeleteSubmissions: %v", err)
 	}
 	if got, _ := s.SearchSubmissions("pricing", AllForms(), 25); len(got) != 0 {
