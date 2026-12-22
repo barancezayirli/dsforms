@@ -428,7 +428,7 @@ const earlierStagedUploadPattern = "dsforms-import-*.db"
 func SweepStagedUploads(dir string) (int, error) {
 	var matches []string
 	for _, pattern := range []string{StagedUploadPattern, earlierStagedUploadPattern} {
-		for _, ending := range sqlfile.Files() {
+		for _, ending := range sharedLast() {
 			found, err := filepath.Glob(filepath.Join(dir, pattern+ending))
 			if err != nil {
 				return 0, fmt.Errorf("sweep staged uploads: %w", err)

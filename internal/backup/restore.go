@@ -38,13 +38,13 @@ import (
 //  4. The upload's log and shared memory, then the upload, get FILE's names:
 //     until the upload has its name as after step 3, then opens the restored
 //     file, warns of what is aside.
-//  5. It is opened. The journal, log, shared memory and file set aside are
-//     removed, in that order: opens the restored file, and warns while one is
-//     left.
+//  5. It is opened. The journal, log, file and shared memory set aside are
+//     removed, in that order: opens the restored file, and warns until the
+//     file set aside is gone.
 //
 // Undone after step 3 or 4, so that nothing of one database meets the other:
 //
-//	a. The restored journal, log, shared memory and file are removed, in that
+//	a. The restored journal, log, file and shared memory are removed, in that
 //	   order: as after step 4, and once the file is gone, as after step 3. Killed
 //	   between a journal and its file, a start opens a file with half a write in
 //	   it and warns of the one set aside.
@@ -293,8 +293,8 @@ func flush(ctx context.Context, conn *sql.Conn, deadline time.Time) error {
 }
 
 // fileFirst is the order in which a database is set aside: the data file first,
-// so that nothing new finds it. In every other step it goes last, so that no log
-// is left beside a missing file.
+// so that nothing new finds it. In every other move it goes last, so that no log
+// is left beside a missing file, and who finds it finds its locks.
 func fileFirst() []string {
 	files := sqlfile.Files()
 	last := len(files) - 1
@@ -314,10 +314,17 @@ func move(from, to string, order []string) error {
 	return nil
 }
 
+// sharedLast is the order in which every database is removed. The locks are in the
+// shared memory: with that gone and the file still there, another process makes a
+// new one, finds no lock in it, and writes into a file that is about to go.
+func sharedLast() []string {
+	return []string{sqlfile.Journal, sqlfile.Log, "", sqlfile.Shared}
+}
+
 // drop removes what there is of the database at path, and stops at the first file
 // that stays.
 func drop(path string) error {
-	for _, part := range sqlfile.Files() {
+	for _, part := range sharedLast() {
 		if err := remove(path + part); err != nil && !errors.Is(err, fs.ErrNotExist) {
 			return err
 		}
@@ -363,7 +370,8 @@ func rollBack(s Store, dbPath string, swapped bool, release func(), cause error)
 	aside := dbPath + rollbackSuffix
 	if swapped {
 		if err := drop(dbPath); err != nil {
-			return stranded(dbPath, true, cause, err)
+			_, there := os.Lstat(dbPath)
+			return stranded(dbPath, !errors.Is(there, fs.ErrNotExist), cause, err)
 		}
 	}
 	if _, err := os.Lstat(aside); err == nil {
@@ -390,7 +398,7 @@ func rollBack(s Store, dbPath string, swapped bool, release func(), cause error)
 
 // stranded is the error of a restore that can neither be finished nor undone, and
 // says from what is there how to have the previous database again. restored says
-// that the uploaded database could not be removed.
+// that the uploaded database is still there.
 func stranded(dbPath string, restored bool, cause, reason error) error {
 	said := fmt.Errorf("%w: restore failed (%w) and the previous database could not be moved back: %w. "+
 		restartIsSafe, ErrUnavailable, cause, reason)

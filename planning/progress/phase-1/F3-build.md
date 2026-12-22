@@ -1,7 +1,7 @@
 # F3 · build
 
-On `phase-1/f3-rush`. Last round, from 16ec05c: 26dedcd (S3), 7fd77f7 (S1), d81b710 (S2, S4),
-82b78e4 (N1).
+On `phase-1/f3-rush`. From 16ec05c: 26dedcd (S3), 7fd77f7 (S1), d81b710 (S2, S4), 82b78e4 (N1).
+Last round, from a2f5deb: the phase branch merged in, and K1, the order of an undo.
 
 ## Where it is
 - Queue: `internal/store/queue.go` (`turns`, one per pool; `writes` says what stands in it, by
@@ -11,6 +11,11 @@ On `phase-1/f3-rush`. Last round, from 16ec05c: 26dedcd (S3), 7fd77f7 (S1), d81b
 - Restore: `internal/backup/restore.go` `takeTurn` (the turn on the data, the log), `claim` (the
   turn on the upload, whose -shm moves with it). Both held to the end. An uploaded file that can
   neither be served nor removed keeps its turn until the program stops.
+- Undo: `restore.go` `rollBack`. The restored database is removed in the order -journal, -wal,
+  the file, -shm (`sharedLast`), then the old one comes back, its file last. The turn is a lock
+  in the -shm: removed before its file, another process makes a new -shm, finds no lock, and is
+  told "stored" for what then goes. Every place that removes a database uses this order. When
+  the file can't be removed, the -shm stays, and the turn with it.
 - Upload: `Store.BringUpToDate`, with the address's options, before anything moves. `Reopen`
   opens with ours alone, then gives the pool all of them.
 - After a restore that could not be undone: `handler.Restart`, a guard before every route but

@@ -22,8 +22,8 @@ const (
 const Aside = ".rollback"
 
 // Files lists what is added to a database's name for each of its files, in the
-// order in which they are removed or moved back: what SQLite would play into the
-// data file first, the data file last.
+// order in which they get a database's name: what SQLite would play into the data
+// file first, the data file last.
 func Files() []string { return []string{Journal, Log, Shared, ""} }
 
 // Standing is what stands beside one database's name.
