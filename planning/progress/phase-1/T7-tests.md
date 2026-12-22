@@ -14,7 +14,7 @@ Every new test went green on a rough build in a throwaway copy, and each that is
 | AC26, R13 | chat_address_test.go: a failed try never shows the chat address, on the page, in a cookie, in the log | red |
 | AC18, 19, 26 | look_test.go: the four pages are off the list; the old chart colours | red |
 | AC18, 19, 26, R13 | e2e/forms.spec.ts, 19 tests: 11 red, 8 green; question.spec.ts: deleting a form, 4 green | |
-| Review 1-23 | settings_test.go, internal/handler/percent_test.go, internal/store/form_order_test.go, look_test.go, e2e/forms.spec.ts, question.spec.ts | red |
+| Review | 1-23, built: settings_test.go, internal/handler/percent_test.go, internal/store/form_order_test.go, look_test.go, e2e. 24-35: paste_test.go (27, 30, 25, 34), settings_test.go (29), overview_test.go (31), chat_address_test.go (28, green), look_test.go (34), e2e/forms.spec.ts (24, 26, 27), e2e/parts.spec.ts (32, 33, 35) | red |
 
 ## For the builder
 
@@ -27,8 +27,8 @@ Every new test went green on a rough build in a throwaway copy, and each that is
 - chat_address_test.go, internal/webhook/moved_test.go: a reason never has the address, its host, path or token, nor where it leads. Slack and Discord follow 307 and 308; plain JSON 302 and 303 too, and then `Try` says so. No Referer goes on.
 - `UpdateForm` says nothing when the form is gone; it has to. A strictness of 7 is lost today when saved.
 - `HeldSince` and `TopSpamSignals` are also read by the quarantine page and `get_stats` (MCP): they change with it. Days are UTC; the greeting and "3h" use the server's clock.
-- Review: `UpdateForm` first, then read the saved form for the heading and the code. `At(field)` stays, the stand-in templates of admin_test.go use it. The question: `data-confirm` has the text, the title is an attribute of the same form. The number counts held ones too; one is "Its 1 submission goes with it, …". Where the box can't be shown the browser's own box says title and text.
-- Review, no test: delete kpi.Icon, signalBar.Hot, formRow.HeldHot, Spark.Fill, and overviewData.TotalHeld and RetentionDays, which nothing reads either. The fixtures no longer set them.
+- Review: `UpdateForm` first, then read the saved form for the heading and the code. `At(field)` stays, the stand-in templates of admin_test.go use it. `data-confirm` has the question's text, the title is an attribute of the same form. The number counts held ones too; one is "Its 1 submission goes with it, …". Where the box can't be shown the browser's own box says title and text.
+- Review 24-35: in a template `| html` counts as the page's own escaping, so the code to paste needs an escaping function of its own. The first day needs the number of waitlists, not of signups. "The code can't be shown right now." stands where the code was, without its button. The consent page is not on `.bare` yet, and its buttons are 42 px high all the same. A rule in app.css can't start with `.col-side` outside of Pages (look_test.go).
 
 ## For the ui-checker (pictures home-*.png, hosted-forms-light.png without what is hosted; light and dark, 1280 and 390)
 

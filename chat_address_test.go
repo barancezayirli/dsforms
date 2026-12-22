@@ -3,6 +3,8 @@ package main
 import (
 	"bytes"
 	"cmp"
+	"crypto/tls"
+	"crypto/x509"
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
@@ -46,6 +48,15 @@ type brokenChat struct {
 // unknownName is a network where no server's name can be found.
 type unknownName struct{}
 
+// wrongName is a network where a server's certificate is for another name. What
+// Go says of it names both.
+type wrongName struct{}
+
+func (wrongName) RoundTrip(r *http.Request) (*http.Response, error) {
+	other := &x509.Certificate{DNSNames: []string{movedTo + ".example"}}
+	return nil, &tls.CertificateVerificationError{UnverifiedCertificates: []*x509.Certificate{other}, Err: x509.HostnameError{Certificate: other, Host: r.URL.Hostname()}}
+}
+
 func (unknownName) RoundTrip(r *http.Request) (*http.Response, error) {
 	return nil, &net.OpError{Op: "dial", Net: "tcp", Err: &net.DNSError{Err: "no such host", Name: r.URL.Hostname(), Server: "192.0.2.53:53", IsNotFound: true}}
 }
@@ -78,6 +89,8 @@ func brokenChats(t *testing.T) map[string]brokenChat {
 	page := serve(func(http.ResponseWriter, *http.Request) {}) // says 200 to anything
 	lost := webhook.NewSender()
 	lost.Client.Transport = unknownName{}
+	misnamed := webhook.NewSender()
+	misnamed.Client.Transport = wrongName{}
 	untrusted := httptest.NewUnstartedServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
 	untrusted.Config.ErrorLog = log.New(io.Discard, "", 0) // the service's log, not ours
 	untrusted.StartTLS()
@@ -104,6 +117,7 @@ func brokenChats(t *testing.T) map[string]brokenChat {
 		"a 404 that repeats the address":       {repeats + secret, `404`, usual, ""},
 		"its name can't be found":              {"https://zzhost.example" + secret, `(?i)\bname\b`, lost, ""},
 		"its certificate is not trusted":       {untrusted.URL + secret, `(?i)certificate`, usual, ""},
+		"its certificate is for another name":  {"https://zzhost.example" + secret, `(?i)certificate`, misnamed, ""},
 		// Plain JSON follows 302 and 303, and the last answer counts.
 		"plain JSON, moved for good":       {leads(page+"/"+movedTo, http.StatusMovedPermanently) + secret, moved, usual, "generic"},
 		"plain JSON, in circles":           {leads(secretPath, http.StatusFound) + secret, `(?i)redirect|moved|elsewhere|another address`, usual, "generic"},

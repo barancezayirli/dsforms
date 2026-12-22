@@ -296,6 +296,24 @@ test.describe('in an app of its own', () => {
     expect(code).toContain('<input type="hidden" name="_redirect" value="https://shop.example/thanks">');
     expect(code.trim().endsWith('</form>'), code).toBe(true);
   });
+
+  test('GRD-AC26: the copied code of a form and of a waitlist sends people to any saved landing page', async ({ page, context, ownApp }) => {
+    await context.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: ownApp.url });
+    await signIn(page);
+    const redirect = `https://shop.example/thanks?q="a"&copy=<b>&amp;c='d'`;
+    for (const kind of ['forms', 'waitlists']) {
+      const made = await page.request.post(`/admin/${kind}/new`, { form: { name: 'Contact', redirect }, maxRedirects: 0 });
+      await page.goto(made.headers()['location']);
+      await page.evaluate(() => navigator.clipboard.writeText(''));
+      await page.getByRole('button', { name: 'Copy snippet', exact: true }).click();
+      await expect.poll(() => page.evaluate(() => navigator.clipboard.readText()), kind).not.toBe('');
+      const landings = await page.evaluate(async () => {
+        const site = new DOMParser().parseFromString(await navigator.clipboard.readText(), 'text/html');
+        return [...site.querySelectorAll<HTMLInputElement>('form input[name="_redirect"]')].map((el) => el.value);
+      });
+      expect.soft(landings, `pasted from ${kind}`).toEqual([redirect]);
+    }
+  });
 });
 
 /** What is drawn of a table's cell: the words in it, without its label. */
@@ -404,35 +422,62 @@ test('GRD-AC19: on a card each number stands under its word', async ({ page, see
   expect(pairs).toEqual(['total', 'unread', 'held'].map((word) => ({ word, under: true, inLine: true })));
 });
 
-test('GRD-AC26: the buttons that copy stand beside their box in blue, and on a phone under it, in line with its text', async ({ page, seeded }) => {
+test('GRD-AC26: in the narrow side column a button that copies stands in blue under its box, which has the whole width', async ({ page, seeded }) => {
   await signIn(page);
-  await page.goto(`/admin/forms/${seeded.form.id}/edit`);
   const main = page.getByRole('main');
-  for (const size of [wide, phone]) {
-    await page.setViewportSize(size);
-    for (const [name, words] of [['Copy', /^\s*POST http/], ['Copy snippet', /<form method="POST"/]] as const) {
-      const button = main.getByRole('button', { name, exact: true });
-      const code = main.getByText(words).last();
-      const [at, box] = [(await button.boundingBox())!, (await code.boundingBox())!];
-      const { red, blue } = await button.evaluate((el) => {
-        const canvas = document.createElement('canvas').getContext('2d')!;
-        canvas.fillStyle = getComputedStyle(el).color;
-        canvas.fillRect(0, 0, 1, 1);
-        const [red, , blue] = canvas.getImageData(0, 0, 1, 1).data;
-        return { red, blue };
-      });
-      expect.soft(blue - red, `"${name}" is blue at ${size.width}`).toBeGreaterThan(60);
-      if (size === wide) {
-        expect.soft(at.x, `"${name}" stands at the right of its box`).toBeGreaterThanOrEqual(box.x + box.width - 1);
-        expect.soft(Math.abs(at.y - box.y), `"${name}" stands at the top of its box`).toBeLessThanOrEqual(8);
-      } else {
-        expect.soft(at.y, `"${name}" stands under its box`).toBeGreaterThanOrEqual(box.y + box.height - 1);
+  const forms: [path: string, boxes: [name: string, words: RegExp][]][] = [
+    [`/admin/forms/${seeded.form.id}/edit`, [['Copy', /^\s*POST http/], ['Copy snippet', /<form method="POST"/]]],
+    [`/admin/waitlists/${seeded.waitlist.id}/edit`, [['Copy snippet', /<form method="POST"/]]],
+  ];
+  for (const [path, boxes] of forms) {
+    await page.goto(path);
+    for (const size of [wide, phone]) {
+      await page.setViewportSize(size);
+      for (const [name, words] of boxes) {
+        const where = `${path}: "${name}" at ${size.width}`;
+        const button = main.getByRole('button', { name, exact: true });
+        const code = main.getByText(words).last();
+        const [at, box] = [(await button.boundingBox())!, (await code.boundingBox())!];
+        const { red, blue } = await button.evaluate((el) => {
+          const canvas = document.createElement('canvas').getContext('2d')!;
+          canvas.fillStyle = getComputedStyle(el).color;
+          canvas.fillRect(0, 0, 1, 1);
+          const [red, , blue] = canvas.getImageData(0, 0, 1, 1).data;
+          return { red, blue };
+        });
+        expect.soft(blue - red, `${where} is blue`).toBeGreaterThan(60);
+        expect.soft(at.y, `${where} stands under its box`).toBeGreaterThanOrEqual(box.y + box.height - 1);
+        expect.soft(at.y - box.y - box.height, `${where} stands close to it`).toBeLessThanOrEqual(12);
         const icon = (await button.locator('svg').boundingBox())!;
-        const text = await code.evaluate((el) => el.getBoundingClientRect().left + parseFloat(getComputedStyle(el).paddingLeft) + parseFloat(getComputedStyle(el).borderLeftWidth));
-        expect.soft(Math.abs(icon.x - text), `"${name}" begins where the text of its box does`).toBeLessThanOrEqual(3);
+        const { text, card } = await code.evaluate((el) => {
+          const px = (of: Element, side: 'Left' | 'Right') => parseFloat(getComputedStyle(of)[`padding${side}`]) + parseFloat(getComputedStyle(of)[`border${side}Width`]);
+          const card = el.closest('.card')!;
+          return { text: el.getBoundingClientRect().left + px(el, 'Left'), card: card.getBoundingClientRect().width - px(card, 'Left') - px(card, 'Right') };
+        });
+        expect.soft(Math.abs(icon.x - text), `${where} begins where the text of its box does`).toBeLessThanOrEqual(3);
+        expect.soft(Math.abs(box.width - card), `${where}: its box is ${box.width} px wide, and its card has room for ${card}`).toBeLessThanOrEqual(1);
       }
     }
   }
+});
+
+test('GRD-AC26: in a wide card the button that copies stands beside its box', async ({ page, seeded }) => {
+  // No page has such a card yet, so the part is put into one here.
+  await signIn(page);
+  await page.setViewportSize(wide);
+  await page.goto(`/admin/forms/${seeded.form.id}/edit`);
+  const main = page.getByRole('main');
+  await main.getByRole('button', { name: 'Copy', exact: true }).evaluate((button) => {
+    const card = document.createElement('div');
+    card.className = 'card';
+    card.append(button.parentElement!);
+    document.querySelector('main')!.append(card);
+  });
+  const at = (await main.getByRole('button', { name: 'Copy', exact: true }).boundingBox())!;
+  const box = (await main.getByText(/^\s*POST http/).last().boundingBox())!;
+  expect(box.width, 'the card is wide').toBeGreaterThan(600);
+  expect.soft(at.x, 'at the right of its box').toBeGreaterThanOrEqual(box.x + box.width - 1);
+  expect.soft(Math.abs(at.y - box.y), 'at the top of its box').toBeLessThanOrEqual(8);
 });
 
 test.describe('a chat address with JavaScript', () => {
@@ -460,6 +505,33 @@ test.describe('a chat address with JavaScript', () => {
     await field.fill(saved);
     await expect(button, 'the saved address again').toBeEnabled();
     await expect(page.getByText('This tries the saved address.')).toBeVisible();
+  });
+
+  test('GRD-AC26: it can not be tried when the browser puts another address back', async ({ page }) => {
+    await signIn(page);
+    const id = await newForm(page, { name: 'Contact', webhook_url: saved, webhook_format: 'slack' });
+    const button = page.getByRole('button', { name: 'Test webhook' });
+    const field = page.getByLabel('Webhook URL');
+    await page.goto(`/admin/forms/${id}/edit`);
+    await field.fill('https://hooks.example/other');
+    await expect(button).toBeHidden();
+    await page.goto('/admin/forms');
+    await page.goBack();
+    await expect(field, 'the browser puts back what was typed').toHaveValue('https://hooks.example/other');
+    await expect(button, 'after Back').toBeHidden();
+    await field.fill(saved);
+    await expect(button, 'the saved address again').toBeVisible();
+    await page.goto('/admin/forms');
+    await page.goBack();
+    await expect(field).toHaveValue(saved);
+    await expect(button, 'after Back, with the saved address').toBeVisible();
+
+    // A reload, or a page the browser had kept: the field is filled in without an "input".
+    await field.evaluate((el: HTMLInputElement) => {
+      el.value = 'https://hooks.example/other';
+      dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true }));
+    });
+    await expect(button, 'when the page is shown again').toBeHidden();
   });
 
   test('GRD-AC26: tried after the sign-in has ended, it goes to the sign-in page and does not say "Failed"', async ({ page, context }) => {

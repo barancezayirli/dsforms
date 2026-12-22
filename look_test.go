@@ -974,7 +974,8 @@ func TestCodeIsDrawnByItsPart(t *testing.T) {
 	l := shipped(t)
 	read := 0
 	for file, text := range l.templates {
-		if _, later := l.notMoved[file]; later || file == "parts.html" {
+		// A waitlist's code box came to the part before the rest of its page.
+		if _, later := l.notMoved[file]; later && file != "waitlist_edit.html" || file == "parts.html" {
 			continue
 		}
 		page, err := readTemplate(file, text)

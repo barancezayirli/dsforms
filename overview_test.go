@@ -408,6 +408,39 @@ func TestTheFirstDayShowsTheThreeStepsAndNothingElse(t *testing.T) { // GRD-AC18
 	}
 }
 
+func TestAWaitlistWithoutAFormHasItsHome(t *testing.T) { // GRD-AC18, home.overview.3 (lead, 2026-12-21)
+	t.Parallel()
+	for _, signups := range []int{0, 2} {
+		r, s := testRouter(t)
+		if err := s.CreateWaitlist(store.Waitlist{ID: "w1", Name: "Launch"}); err != nil {
+			t.Fatal(err)
+		}
+		for i := range signups {
+			if _, _, err := s.CreateEntry(store.WaitlistEntry{ID: fmt.Sprint("e", i), WaitlistID: "w1", Email: fmt.Sprintf("jane%d@example.com", i)}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		v := admin(t, r)
+		a := must(t, v.get("/admin"), 200)
+		if firstSteps.MatchString(a.words) {
+			t.Errorf("GRD-AC18 with a waitlist of %d the first day's steps are shown", signups)
+			continue
+		}
+		got := readOverview(t, a, 30)
+		if got["waitlist"] != fmt.Sprint(signups) || got["submissions"] != "0" || got["forms"] != "0" {
+			t.Errorf("GRD-AC18 with a waitlist of %d and no form, Overview shows %v", signups, got)
+		}
+		if !strings.Contains(a.words, "Rate limit") || !strings.Contains(a.words, "100 burst") {
+			t.Error("GRD-AC18 with a waitlist and no form the rate limit is not shown")
+		}
+		watchQueries(t, s).eachRefused(v, func() answer { return v.get("/admin") }, func(where string, a answer) {
+			if a.status == 200 && firstSteps.MatchString(a.words) {
+				t.Errorf("GRD-D22 %s: there is a waitlist, and the first day's steps are shown", where)
+			}
+		})
+	}
+}
+
 // sayings are what a page says when there is nothing. None of them may be said
 // when it is not known.
 var sayings = regexp.MustCompile(`No forms yet|Create your first form|Nothing has arrived yet|Nothing has been held|Page not found|(?:^| )0 (?:forms?|submissions?)\b`)

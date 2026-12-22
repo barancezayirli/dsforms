@@ -162,6 +162,20 @@ func TestAfterASaveThatDidNotWorkOnlyTheFieldsShowWhatWasTyped(t *testing.T) { /
 	}
 }
 
+func TestAFailedSaveKeepsThePickedFormatWithoutAnAddress(t *testing.T) { // GRD-AC26 (lead, 2026-12-21)
+	t.Parallel()
+	for _, format := range []string{"generic", "slack", "discord"} {
+		r, s := testRouter(t)
+		if err := s.CreateForm(store.Form{ID: "f1", Name: "Contact"}); err != nil {
+			t.Fatal(err)
+		}
+		noSaves(t, s)
+		sent := url.Values{"name": {"  Contact  "}, "email_to": {"new@example.com"}, "redirect": {"/thanks"}, "webhook_url": {""}, "webhook_format": {format}, "spam_threshold": {"4"}}
+		a := must(t, admin(t, r).post("/admin/forms/f1/edit", sent), 500)
+		sameFields(t, "GRD-AC26 still on the page", filled(t, a, "/admin/forms/f1/edit"), sent)
+	}
+}
+
 // The same shape elsewhere: a waitlist's settings show its name and code too.
 func TestAfterAMistakeAWaitlistsSettingsShowWhatIsSaved(t *testing.T) { // T7, decided for forms on 2026-12-21
 	t.Parallel()

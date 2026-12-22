@@ -582,9 +582,10 @@ func TestEmbedSnippetsRedirectToTheConfiguredOrigin(t *testing.T) {
 		}
 	}
 
-	// The denominator, matching the honeypot guard beside it: two snippets exist.
-	if checked < 2 {
-		t.Fatalf("inspected %d snippets, want at least 2; the snippet regex has "+
-			"stopped matching and this guard is checking nothing", checked)
+	// The denominator. The settings of a form and of a waitlist share one snippet,
+	// the part "code"; paste_test.go reads the value it gives on both pages.
+	if checked < 1 {
+		t.Fatal("inspected no snippet; the snippet regex has " +
+			"stopped matching and this guard is checking nothing")
 	}
 }
