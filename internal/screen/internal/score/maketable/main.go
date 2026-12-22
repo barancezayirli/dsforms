@@ -30,6 +30,10 @@ const (
 	commonVoice = "https://raw.githubusercontent.com/common-voice/common-voice/2dc538396eb26b6d36160e7db1f09ce0c77332b7/server/data/"
 	udhr        = "https://raw.githubusercontent.com/unicode-org/udhr/e6a1b6f8cb048fba115d6b81bab47875a4eca0d8/data/udhr/"
 
+	// none stands for the locale and the checksum of a language Common Voice
+	// has no file of.
+	none = "-"
+
 	// largestSource is more than the largest text is, several times over.
 	largestSource = 16 << 20
 )
@@ -40,7 +44,8 @@ var sourceList string
 // source is one file of one language's text.
 type source struct{ url, sum string }
 
-// language is the two texts of a language: Common Voice's and the Declaration.
+// language is the two texts of a language: Common Voice's, which not every
+// language has, and the Declaration.
 type language struct{ sentences, declaration source }
 
 func languages(list string) ([]language, error) {
@@ -53,10 +58,11 @@ func languages(list string) ([]language, error) {
 		if len(f) != 4 {
 			return nil, fmt.Errorf("sources.txt: %q: want a locale, a checksum, a key and a checksum", line)
 		}
-		all = append(all, language{
-			sentences:   source{commonVoice + f[0] + "/sentence-collector.txt", f[1]},
-			declaration: source{udhr + "udhr_" + f[2] + ".xml", f[3]},
-		})
+		l := language{declaration: source{udhr + "udhr_" + f[2] + ".xml", f[3]}}
+		if f[0] != none {
+			l.sentences = source{commonVoice + f[0] + "/sentence-collector.txt", f[1]}
+		}
+		all = append(all, l)
 	}
 	return all, nil
 }
@@ -114,7 +120,7 @@ func declarationText(raw []byte) (string, error) {
 }
 
 // countWords adds the words of text to words, as the check reads letters. A
-// word ends at anything that is no letter; a loose accent is passed over.
+// word ends at anything that is no letter and is not passed over.
 func countWords(words map[string]int, text string) {
 	var word []byte
 	end := func() {
@@ -125,7 +131,7 @@ func countWords(words map[string]int, text string) {
 	}
 	for _, r := range text {
 		switch {
-		case unicode.Is(unicode.Mn, r):
+		case score.IsPassedOver(r):
 		case unicode.IsLetter(r):
 			before := len(word)
 			if word = score.AppendLetters(word, r); len(word) == before {
@@ -238,11 +244,7 @@ func (p *triples) table() ([]byte, error) {
 					return nil, fmt.Errorf("no number for the triple %d %d %d: too little text", a, b, c)
 				}
 				level := byte(max(0, min(score.TripleLevels-1, math.Round((v-score.TripleLowest)/score.TripleStep))))
-				i := score.TripleIndex(a, b, c)
-				if i%2 == 0 {
-					level <<= 4
-				}
-				out[i/2] |= level
+				out[score.TripleIndex(a, b, c)] = level
 			}
 		}
 	}
@@ -253,9 +255,12 @@ func (p *triples) table() ([]byte, error) {
 func build(all []language, get func(source) ([]byte, error)) ([]byte, error) {
 	var sum triples
 	for _, l := range all {
-		sentences, err := get(l.sentences)
-		if err != nil {
-			return nil, err
+		var sentences []byte
+		if l.sentences.url != "" {
+			var err error
+			if sentences, err = get(l.sentences); err != nil {
+				return nil, err
+			}
 		}
 		raw, err := get(l.declaration)
 		if err != nil {

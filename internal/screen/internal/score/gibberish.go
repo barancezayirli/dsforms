@@ -9,66 +9,96 @@ import (
 
 // gibberishMinLetters is the fewest letters the check judges. Short words and
 // abbreviations (LLC, IBM, NASA) cannot be told from noise, so they are left
-// alone. Letters are counted, not bytes: "Şükrü" is 5 letters in 8 bytes.
+// alone. Only letters the check can read count, one each however many bytes:
+// "Şükrü" is 5, and "三菱UFJ銀行" is 3.
 const gibberishMinLetters = 6
 
 // A word is random letters when what the table of triples.go gives it, less
-// gibberishPerLetter for each letter, falls under gibberishLimit. A word with
-// capitals inside is also read as its pieces (Java, Script), and the better of
-// the two readings counts; each capital costs gibberishPerCapital, though the
-// first is free in the word read whole. So "McDonald" is a name and
-// "xKqZjWmB" is not. A stretched word ("Sooooo", "hahahaha") is read squeezed;
-// capitals inside such a run ("HaHaHaHa") make pieces, each squeezed alone.
+// gibberishPerLetter for each letter, falls under gibberishLimit. Each capital
+// inside after the first costs gibberishPerCapital: "McDonald" is a name and
+// "xKqZjWmB" is not. A stretched word ("Sooooo", "hahahaha") is read squeezed.
 const (
-	gibberishLimit      = -4.2
-	gibberishPerLetter  = 0.3
-	gibberishPerCapital = 2.0
+	gibberishLimit      = -3.4
+	gibberishPerLetter  = 0.2
+	gibberishPerCapital = 1.0
+)
+
+// Parts too short to be judged alone are judged together when they have
+// gibberishMinInParts letters or more in all: what each gets is added up, and
+// the sum has to fall gibberishLessInParts under the limit, because every part
+// ends as a word does not.
+const (
+	gibberishMinInParts  = 8
+	gibberishLessInParts = 4.0
 )
 
 // isGibberishToken reports whether a whitespace-delimited token holds random
 // letters. It must be given the token as it was typed, for the capitals. What
-// stands between other signs ("Smith-Jones", "GmbH&Co") is judged by itself;
-// digits are passed over, so "xq7zkv" is one word.
+// stands between other signs ("Smith-Jones", "GmbH&Co") is judged by itself,
+// and the short parts also together; signs nobody sees are passed over, and so
+// are digits, so "xq7zkv" is one word.
 func isGibberishToken(token string) bool {
+	together, inShort := 0.0, 0
 	for _, part := range strings.FieldsFunc(token, func(r rune) bool {
-		return !unicode.IsLetter(r) && !unicode.IsDigit(r) && !unicode.Is(unicode.Mn, r)
+		return !unicode.IsLetter(r) && !unicode.IsDigit(r) && !IsPassedOver(r)
 	}) {
-		if isRandomLetters(part) {
+		p := readPart(part)
+		switch {
+		case p.letters < gibberishMinLetters:
+			// Capitals only (HTML/CSS) and numbered parts (a UUID) are
+			// short for a reason.
+			if p.small && p.digits == 0 {
+				together += reading(p.word)
+				inShort += p.letters
+			}
+		case p.digits >= 2*p.letters:
+			// An account or a parcel number.
+		case p.isRandom():
 			return true
 		}
 	}
-	return false
+	return inShort >= gibberishMinInParts && together < gibberishLimit-gibberishLessInParts
 }
 
-func isRandomLetters(part string) bool {
-	var word []byte
-	var starts []int // where in word a capital inside it stands
-	letters, small := 0, false
-	for _, r := range part {
-		if !unicode.IsLetter(r) {
+// part is what the check reads in a part of a token.
+type part struct {
+	word     []byte // its letters, as the table knows them
+	letters  int    // how many letters were read
+	digits   int
+	capitals int  // capitals that follow a small letter
+	small    bool // whether it has a letter that is no capital
+}
+
+func readPart(text string) part {
+	var p part
+	afterSmall := false
+	for _, r := range text {
+		if unicode.IsDigit(r) {
+			p.digits++
+		}
+		before := len(p.word)
+		if p.word = AppendLetters(p.word, r); len(p.word) == before {
 			continue
 		}
-		letters++
-		if unicode.IsUpper(r) && small {
-			starts = append(starts, len(word))
+		p.letters++
+		upper := unicode.IsUpper(r)
+		if upper && afterSmall {
+			p.capitals++
 		}
-		small = unicode.IsLower(r)
-		word = AppendLetters(word, r)
+		p.small = p.small || !upper
+		afterSmall = unicode.IsLower(r)
 	}
+	return p
+}
+
+// isRandom judges a part by itself.
+func (p part) isRandom() bool {
 	// The letters a stretch repeats are not read, so they don't count: a run
 	// of "aqaqaq…" is a word of four.
-	if letters-(len(word)-len(squeeze(word))) < gibberishMinLetters {
+	if p.letters-(len(p.word)-len(squeeze(p.word))) < gibberishMinLetters {
 		return false
 	}
-
-	capitals := float64(len(starts))
-	whole := reading(word) - gibberishPerCapital*max(0, capitals-1)
-	pieces, from := -gibberishPerCapital*capitals, 0
-	for _, to := range append(starts, len(word)) {
-		pieces += reading(word[from:to])
-		from = to
-	}
-	return max(whole, pieces) < gibberishLimit
+	return reading(p.word)-gibberishPerCapital*float64(max(0, p.capitals-1)) < gibberishLimit
 }
 
 // reading is what a word gets, less what its letters cost.

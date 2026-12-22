@@ -18,15 +18,24 @@ func TestEverySourceIsNamedWithItsChecksum(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(all) != 29 {
-		t.Fatalf("%d languages, want 29", len(all))
+	if len(all) != 49 {
+		t.Fatalf("%d languages, want 49", len(all))
 	}
+	sentences := 0
 	for _, l := range all {
-		for _, s := range []source{l.sentences, l.declaration} {
+		files := []source{l.declaration}
+		if l.sentences.url != "" {
+			files = append(files, l.sentences)
+			sentences++
+		}
+		for _, s := range files {
 			if len(s.sum) != 2*sha256.Size {
 				t.Errorf("%s: %q is no SHA-256", s.url, s.sum)
 			}
 		}
+	}
+	if sentences != 44 {
+		t.Errorf("%d languages have a file of Common Voice, want 44", sentences)
 	}
 	if _, err := languages("en abc eng"); err == nil {
 		t.Error("a line with a checksum missing is accepted")
@@ -84,6 +93,29 @@ func TestTheSameTextsGiveTheSameTable(t *testing.T) {
 		if !bytes.Equal(first, again) {
 			t.Fatal("the same texts gave another table")
 		}
+	}
+}
+
+func TestALanguageCommonVoiceHasNoFileOfIsItsDeclaration(t *testing.T) {
+	t.Parallel()
+	all, err := languages("- - mri abc")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var asked []string
+	table, err := build(all, func(s source) ([]byte, error) {
+		asked = append(asked, s.url)
+		return []byte("<udhr><para>The quick brown fox jumps over the lazy dog</para></udhr>"), nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(asked) != 1 || !strings.HasSuffix(asked[0], "udhr_mri.xml") {
+		t.Errorf("asked for %q, want the Declaration alone", asked)
+	}
+	// A byte for every triple, and not all of one level.
+	if len(table) != score.TripleEntries || bytes.Count(table, table[:1]) == len(table) {
+		t.Errorf("a table of %d bytes, want %d levels", len(table), score.TripleEntries)
 	}
 }
 

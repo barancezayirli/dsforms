@@ -7,12 +7,13 @@ import (
 
 // The table behind the check for random letters: for every two letters of a
 // word, or its start and one letter, how likely each next letter, or the end of
-// the word, is in ordinary text of 29 languages taken together. Its sources and
-// their licences are in triples.txt; maketable makes it again from them.
+// the word, is in ordinary text of many languages written in Latin letters,
+// taken together. Its sources and their licences are in triples.txt; maketable
+// makes it again from them.
 //
-// One entry is 4 bits, two to a byte, the first in the high half. An entry is a
-// level: the natural logarithm of how many times as likely the letter is as one
-// drawn from 27 at random, in steps of TripleStep from TripleLowest.
+// One entry is a byte, a level: the natural logarithm of how many times as
+// likely the letter is as one drawn from 27 at random, in steps of TripleStep
+// from TripleLowest.
 
 // A run that fails leaves the table as it was.
 //
@@ -29,11 +30,11 @@ const (
 	// letter, then a letter or the end.
 	TripleEntries = 27 * 26 * 27
 	// TripleBytes is the size of the table.
-	TripleBytes = (TripleEntries + 1) / 2
+	TripleBytes = TripleEntries
 
-	TripleLowest = -6.5
-	TripleStep   = 0.6
-	TripleLevels = 16
+	TripleLowest = -7.0
+	TripleStep   = 0.04
+	TripleLevels = 256
 )
 
 // TripleIndex is where the table holds a triple. a is 0 for the start of a word
@@ -44,12 +45,7 @@ func TripleIndex(a, b, c int) int {
 }
 
 func tripleValue(a, b, c int) float64 {
-	i := TripleIndex(a, b, c)
-	level := triples[i/2] >> 4
-	if i%2 == 1 {
-		level = triples[i/2] & 0xf
-	}
-	return TripleLowest + TripleStep*float64(level)
+	return TripleLowest + TripleStep*float64(triples[TripleIndex(a, b, c)])
 }
 
 // letterScore adds up the table's values over a word of the letters a to z: the
@@ -75,11 +71,12 @@ func letterScore(word []byte) float64 {
 var plainLetters = buildPlainLetters()
 
 func buildPlainLetters() map[rune]string {
-	plain := map[rune]string{'ß': "ss", 'æ': "ae", 'œ': "oe", 'þ': "th", 'ø': "o", 'đ': "d", 'ð': "d", 'ł': "l", 'ı': "i"}
+	plain := map[rune]string{'ß': "ss", 'æ': "ae", 'œ': "oe", 'þ': "th", 'ĳ': "ij"}
 	for base, marked := range map[string]string{
-		"a": "áàâäãåāăąạảấầẩẫậắằẳẵặ", "c": "çćĉċč", "d": "ď", "e": "éèêëēĕėęěẹẻẽếềểễệ", "g": "ĝğġģ", "h": "ĥħ",
-		"i": "íìîïĩīĭįịỉ", "j": "ĵ", "k": "ķ", "l": "ĺļľŀ", "n": "ñńņň", "o": "óòôöõōŏőơọỏốồổỗộớờởỡợ", "r": "ŕŗř",
-		"s": "śŝşšș", "t": "ţťŧț", "u": "úùûüũūŭůűųưụủứừửữự", "w": "ŵẁẃẅ", "y": "ýÿŷȳỳỷỹỵ", "z": "źżž",
+		"a": "áàâäãåāăąạảấầẩẫậắằẳẵặǎ", "b": "ɓ", "c": "çćĉċč", "d": "ďđðɗḍḏ", "e": "éèêëēĕėęěẹẻẽếềểễệəɛǝ",
+		"g": "ĝğġģḡ", "h": "ĥħḥḫ", "i": "íìîïĩīĭįịỉıǐ", "j": "ĵ", "k": "ķƙĸ", "l": "ĺļľŀłḷ", "m": "ḿṃ",
+		"n": "ñńņňŋṅǹṇ", "o": "óòôöõōŏőơọỏốồổỗộớờởỡợøɔǒ", "r": "ŕŗřṛ", "s": "śŝşšșṣ", "t": "ţťŧțṭṯ",
+		"u": "úùûüũūŭůűųưụủứừửữựǔǖǘǚǜ", "w": "ŵẁẃẅ", "y": "ýÿŷȳỳỷỹỵƴ", "z": "źżžẓ",
 	} {
 		for _, r := range marked {
 			plain[r] = base
@@ -88,10 +85,21 @@ func buildPlainLetters() map[rune]string {
 	return plain
 }
 
+// IsPassedOver reports whether r stands between letters without ending a word:
+// an accent or another mark written by itself, or a sign that does not show,
+// such as a zero width space or a soft hyphen.
+func IsPassedOver(r rune) bool {
+	return unicode.Is(unicode.M, r) || unicode.Is(unicode.Cf, r)
+}
+
 // AppendLetters appends to word what the table reads r as: r in small letters
-// without its accent. A letter the table has no place for adds nothing.
+// without its accent, a fullwidth letter as the narrow one. A letter the table
+// has no place for adds nothing.
 func AppendLetters(word []byte, r rune) []byte {
 	r = unicode.ToLower(r)
+	if r >= 'ａ' && r <= 'ｚ' {
+		r -= 'ａ' - 'a'
+	}
 	if r >= 'a' && r <= 'z' {
 		return append(word, byte(r))
 	}
