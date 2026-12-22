@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"maps"
 	"net"
 	"net/http"
 	"net/url"
@@ -321,15 +322,15 @@ type breaks struct{ broadcaster.Mailer }
 
 func (breaks) SendLetter(string, string, letter.Letter) error { panic("zz-broken") }
 
-func TestWhatIsKnownToHaveBeenSentIsNeverSaidNotToHaveBeen(t *testing.T) { // GRD-AC27, GRD-D22, decided for T13: N2
+func TestWhatIsKnownToHaveBeenSentIsNeverSaidNotToHaveBeen(t *testing.T) { // GRD-AC27, GRD-D22, decided for T13: N2, and for F7: U1
 	t.Parallel()
 	for name, tt := range map[string]struct {
 		tries        int
-		step, answer string                                         // what the mail server says from the second try on
+		step, answer string                                         // what the mail server says from the second round on
 		then         func(t *testing.T, worker *broadcaster.Worker) // what else is different from then on
 	}{
-		"tried once":         {tries: 1},
-		"sent every time":    {tries: 3},
+		"one try":            {tries: 1},
+		"three tries":        {tries: 3},
 		"then refused":       {tries: 3, step: "550 no such mailbox"},
 		"then not confirmed": {tries: 3, answer: "end"},
 		"then nobody there": {tries: 3, then: func(t *testing.T, w *broadcaster.Worker) {
@@ -354,26 +355,29 @@ func TestWhatIsKnownToHaveBeenSentIsNeverSaidNotToHaveBeen(t *testing.T) { // GR
 			if _, err := s.DB().Exec("CREATE TRIGGER full BEFORE UPDATE ON deliveries WHEN NEW.status = 'sent' BEGIN SELECT RAISE(ABORT, 'zz-disk is full'); END"); err != nil {
 				t.Fatal(err)
 			}
-			for try := range tt.tries {
-				if later.Store(try > 0); try == 1 && tt.then != nil {
+			for round := range 4 {
+				if later.Store(round > 0); round == 1 && tt.then != nil {
 					tt.then(t, worker)
 				}
-				if _, err := worker.RunOnce(); err != nil {
-					t.Fatal(err)
-				}
-			}
-			box.Wait(t, 1)
-			var status string
-			var tries int
-			if err := s.DB().QueryRow("SELECT status, attempts FROM deliveries").Scan(&status, &tries); err != nil || status != "failed" {
-				t.Fatalf("it is %q after %d tries (%v): this test does not reach the page", status, tries, err)
+				inARow(t, 1, worker.RunOnce)
 			}
 			a := must(t, v.get(sent.to), 200)
-			if why := whysOf(a)["p1@example.com"]; why != wasSent(tries) {
-				t.Errorf("GRD-AC27 it went out, and after %d tries the reason is %q, want %q", tries, why, wasSent(tries))
+			if got, want := readSent(t, a), (numbers{"sent": "0", "all": "1", "waiting": "1", "failed": "0"}); !maps.Equal(got, want) || len(whysOf(a)) > 0 {
+				t.Errorf("GRD-AC27 that it went out can't be written, and the page says %v and %q, want %v", got, whysOf(a), want)
 			}
 			if strings.Contains(a.body, "zz-") {
 				t.Error("GRD-D22 the page shows the database's own words")
+			}
+			if _, err := s.DB().Exec(allIsWritten); err != nil {
+				t.Fatal(err)
+			}
+			inARow(t, 2, worker.RunOnce)
+			if got := box.Got(); len(got) != 1 || len(box.Held()) > 0 {
+				t.Errorf("F7 it went out %d times, and %d more were not answered; want once", len(got), len(box.Held()))
+			}
+			a = must(t, v.get(sent.to), 200)
+			if got, want := readSent(t, a), (numbers{"sent": "1", "all": "1", "waiting": "0", "failed": "0"}); !maps.Equal(got, want) {
+				t.Errorf("GRD-AC27 it went out and that can be written now, and the page says %v, want %v", got, want)
 			}
 		})
 	}
@@ -389,11 +393,11 @@ func TestWithNobodyLeftAnEmailSaysThatTheyWereRemovedAndNoMore(t *testing.T) { /
 	for name, tt := range map[string]struct {
 		during bool   // they are removed while the first of them gets it
 		refuse string // what the data file doesn't take
-		went   int    // how many emails went out before they were gone
+		went   int    // how many emails go out at least before they are gone, one for each at most
 	}{
 		"before it went out":                      {},
 		"while it was going out":                  {during: true, went: 1},
-		"after it went out and that was not kept": {refuse: "CREATE TRIGGER full BEFORE UPDATE ON deliveries WHEN NEW.status = 'sent' BEGIN SELECT RAISE(ABORT, 'zz-disk is full'); END", went: 2},
+		"after it went out and that was not kept": {refuse: "CREATE TRIGGER full BEFORE UPDATE ON deliveries WHEN NEW.status = 'sent' BEGIN SELECT RAISE(ABORT, 'zz-disk is full'); END", went: 1},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -418,11 +422,7 @@ func TestWithNobodyLeftAnEmailSaysThatTheyWereRemovedAndNoMore(t *testing.T) { /
 			if _, err := s.DB().Exec(tt.refuse); err != nil {
 				t.Fatal(err)
 			}
-			run := func() {
-				if _, err := worker.RunOnce(); err != nil {
-					t.Fatal(err)
-				}
-			}
+			run := func() { inARow(t, 1, worker.RunOnce) }
 			if tt.went > 0 {
 				run()
 			}
@@ -450,7 +450,7 @@ func TestWithNobodyLeftAnEmailSaysThatTheyWereRemovedAndNoMore(t *testing.T) { /
 			look("right after they were removed")
 			run()
 			look("after the program had its next turn")
-			if got := box.Got(); len(got) != tt.went {
+			if got := box.Got(); len(got) < tt.went || tt.refuse == "" && len(got) > tt.went || len(got) > 2 {
 				t.Errorf("%d emails went out, want %d: this test does not reach what it is about", len(got), tt.went)
 			}
 		})

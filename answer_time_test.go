@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"testing/synctest"
@@ -163,13 +164,18 @@ func TestWhoStopsReadingIsNotWaitedFor(t *testing.T) { // F7, S2
 	}
 }
 
-// TestLittleIsKeptForWhoReads: what the system keeps of an answer counts as taken, and
-// Linux lets a write that waits go on when a third of it is free. So that whoever takes
-// 4 KB per second is seen to read within 2 minutes, it may keep no more than three
-// times 480 KB. By itself Linux keeps megabytes.
-func TestLittleIsKeptForWhoReads(t *testing.T) { // F7, S2
+// TestLittleIsKeptForWhoReads: what the system keeps of an answer counts as taken, so
+// it must be little: whoever takes 4 KB per second is seen to read within 2 minutes.
+// A Mac lets a write that waits go on when a third of what it keeps is free, so three
+// times 480 KB are allowed there. Linux is told how much may wait to be sent, 128 KB;
+// the rest is on its way, which here is no more than this reader's system takes. By
+// itself it keeps megabytes. (Linux has one more test, of its tuning.)
+func TestLittleIsKeptForWhoReads(t *testing.T) { // F7, S2 and U2
 	t.Parallel()
-	const most = 3 * 120 * 4 << 10
+	most := int64(3 * 120 * 4 << 10)
+	if runtime.GOOS == "linux" {
+		most = 512 << 10
+	}
 	for range 5 {
 		kept, ok := keptUnread(t)
 		if !ok {

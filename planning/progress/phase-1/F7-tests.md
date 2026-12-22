@@ -23,6 +23,8 @@ together on a rough build in a throwaway copy, and 24 breaks of it each turned t
 | S1 | stop_waitlist_test.go: two ends of the program at four points of an email's way, nothing can be written, the page meanwhile and once it is settled, a power cut | red; the last two green, red on a break |
 | S2 | `TestAnAnswerThatNobodyReadsIsEnded` (the program); answer_time_test.go: the server on a virtual clock (`testing/synctest`), and how much Linux keeps of an answer, in bytes | green, red on a break |
 | S3, S5, S6 | `TestWhatIsStoredInTheLastSecondIsCounted`, `TestAStopDoesNotWaitForWhoAsksNothing`, `TestAStopWhileTheProgramStarts` (held where nobody reads its log) | red; S5 green, red on a break |
+| U1 | stop_waitlist_test.go `TestWhileTheDataRefusesWritesNobodyGetsTwo`, `TestAnEmailThatAnOlderVersionKnewWasSentIsNotSentAgain`, `TestSlow_AnEmailTakenWhile…`; T13's N2 test in waitlist_sent_test.go holds the new rule | red |
+| U2 | answer_time_linux_test.go (Linux alone); `TestLittleIsKeptForWhoReads`: 512 KB on Linux, 1.4 MB elsewhere | red; green, red without any limit |
 
 Stubs: internal/underway (`Go`, `Every`, `Stopping`, `Stop`, `Wait`), stop.go (`newServer` and the four times), `serverDeps.work`.
 
@@ -34,7 +36,5 @@ Stubs: internal/underway (`Go`, `Every`, `Stopping`, `Stop`, `Wait`), stop.go (`
 - `deliver`, the confirmation and the broadcaster log a failure with the address in it: not when the stop is the reason.
 - An email that the stop cuts off before the closing dot is no try. After it, it is `Unconfirmed`, recorded before the data is closed.
 - `http.Server.Shutdown` waits 5 s for a connection that has not asked anything (browsers open such ones); close those yourself (`ConnState`).
-- docs/deployment.md, "Health checks" and what a stop does; AGENTS.md §3 for the new package; `sensitive=` has no stop.go and no internal/underway.
 - S1: an email that isn't sent because its row can't be written ends the round with an error or with 0 done; else the worker goes on without a pause.
-- S1: with an answer that can't be written the running program resolves it too, once the data takes it: nobody waits for good.
 - S3: what the stop itself cuts off counts as well as what is left after the last wait, also an email begun and cut off in it.

@@ -1,14 +1,17 @@
 package main
 
 import (
+	"fmt"
 	"io"
 	"maps"
 	"net/http"
+	"net/url"
 	"path/filepath"
 	"regexp"
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"syscall"
 	"testing"
@@ -148,7 +151,7 @@ func TestNobodyGetsAnEmailTwiceHoweverTheProgramEnds(t *testing.T) { // F7, S1
 	}
 }
 
-// inARow has the worker do so many rounds. What it can't do it says in the log.
+// inARow has the worker do so many rounds. What it can't write it says as an error.
 func inARow(t *testing.T, rounds int, once func() (int, error)) {
 	t.Helper()
 	for range rounds {
@@ -159,7 +162,7 @@ func inARow(t *testing.T, rounds int, once func() (int, error)) {
 }
 
 const (
-	nothingIsWritten = "CREATE TRIGGER full BEFORE UPDATE ON deliveries BEGIN SELECT RAISE(ABORT, 'zz-disk is full'); END"
+	nothingIsWritten = "CREATE TRIGGER IF NOT EXISTS full BEFORE UPDATE ON deliveries BEGIN SELECT RAISE(ABORT, 'zz-disk is full'); END"
 	allIsWritten     = "DROP TRIGGER full"
 )
 
@@ -203,57 +206,162 @@ func TestAnEmailThatCannotBeWrittenDownIsNotSent(t *testing.T) { // F7, S1
 	}
 }
 
-// TestAnEmailWhoseAnswerCannotBeWrittenIsNotSentAgain: the program goes on running.
-// When the data takes something again nobody is left waiting for good.
-func TestAnEmailWhoseAnswerCannotBeWrittenIsNotSentAgain(t *testing.T) { // F7, S1
+// TestWhileTheDataRefusesWritesNobodyGetsTwo: that an email is under way can't be
+// written at first, and then, of each email, neither its answer nor what the program
+// tries after it, for so many rounds of the worker. The program runs on, so it knows
+// each answer, and in the end the page says what happened.
+func TestWhileTheDataRefusesWritesNobodyGetsTwo(t *testing.T) { // F7, U1
 	t.Parallel()
-	for name, says := range map[string]string{"it was taken": "", "no answer came": "end"} {
-		t.Run(name, func(t *testing.T) {
-			t.Parallel()
-			made := make(chan *store.Store, 1)
-			var first atomic.Value
-			r, s, box, worker := mailRouter(t, &postbox.Box{Answer: func(m postbox.Mail) string {
-				if !first.CompareAndSwap(nil, m.To[0]) {
-					return ""
+	const no = "550 5.1.1 no such mailbox"
+	always := func(says string) func(int) string { return func(int) string { return says } }
+	for name, tt := range map[string]struct {
+		says  func(try int) string // the mail server, to each person's first try, second and so on
+		tries int                  // how many are allowed
+		sent  bool
+		why   string // when it was not sent
+		asked int    // how often each email comes to the mail server
+	}{
+		"taken":                        {always(""), 3, true, "", 1},
+		"taken, with one try":          {always(""), 1, true, "", 1},
+		"refused each time":            {always(no), 3, false, "The mail server said: " + no, 3},
+		"refused, with one try":        {always(no), 1, false, "The mail server said: " + no, 1},
+		"never confirmed":              {always("end"), 3, false, mayHaveArrived, 1},
+		"refused for now, then taken":  {func(try int) string { return map[int]string{1: "451 later"}[try] }, 3, true, "", 2},
+		"refused, then never answered": {func(try int) string { return map[int]string{1: no, 2: "end"}[try] }, 3, false, mayHaveArrived, 2},
+	} {
+		for _, rounds := range []int{1, 5} {
+			t.Run(fmt.Sprintf("%s, for %d rounds", name, rounds), func(t *testing.T) {
+				t.Parallel()
+				made := make(chan *store.Store, 1)
+				var mu sync.Mutex
+				came := map[string]int{}
+				r, s, box, worker := mailRouter(t, &postbox.Box{Answer: func(m postbox.Mail) string {
+					data := <-made
+					defer func() { made <- data }()
+					if _, err := data.DB().Exec(nothingIsWritten); err != nil {
+						t.Error(err)
+					}
+					mu.Lock()
+					defer mu.Unlock()
+					came[m.To[0]]++
+					return tt.says(came[m.To[0]])
+				}})
+				made <- s
+				worker.MaxAttempts = tt.tries
+				aWaitlist(t, s, "w1", "Launch", 3)
+				v := admin(t, r)
+				sent := must(t, sendsLetter(t, v, v.get(writeTo), theLetter()), 302)
+				if _, err := s.DB().Exec(nothingIsWritten); err != nil {
+					t.Fatal(err)
 				}
-				if _, err := (<-made).DB().Exec(nothingIsWritten); err != nil {
-					t.Error(err)
+				// Each time the data takes writes again there is at most one email more.
+				for range 6*tt.tries + 2 {
+					inARow(t, rounds, worker.RunOnce)
+					page := must(t, v.get(sent.to), 200)
+					if got := readSent(t, page); tt.sent && (got["failed"] != "0" || len(whysOf(page)) > 0) {
+						t.Errorf("F7 while nothing can be written the page says that an email failed: %v, %q", got, whysOf(page))
+					}
+					if _, err := s.DB().Exec(allIsWritten); err != nil {
+						t.Fatal(err)
+					}
+					inARow(t, 1, worker.RunOnce)
+					if _, err := s.DB().Exec(nothingIsWritten); err != nil {
+						t.Fatal(err)
+					}
 				}
-				return says
-			}})
-			made <- s
-			aWaitlist(t, s, "w1", "Launch", 3)
-			v := admin(t, r)
-			sent := must(t, sendsLetter(t, v, v.get(writeTo), theLetter()), 302)
-			inARow(t, 4, worker.RunOnce) // one more than the tries there are
-			who, _ := first.Load().(string)
-			if got := recipients(box); !slices.Equal(got, []string{who}) {
-				t.Errorf("F7 nothing can be written since the first email arrived, and emails went to %q, want %q alone", got, who)
-			}
-			if _, err := s.DB().Exec(allIsWritten); err != nil {
-				t.Fatal(err)
-			}
-			inARow(t, 3, worker.RunOnce)
-			if got, want := recipients(box), []string{"p1@example.com", "p2@example.com", "p3@example.com"}; !slices.Equal(got, want) {
-				t.Errorf("F7 the email went to %q, want each of %q once", got, want)
-			}
-			page := must(t, v.get(sent.to), 200)
-			got, whys := readSent(t, page), whysOf(page)
-			if got["waiting"] != "0" || strings.Contains(page.words, "It goes on") {
-				t.Errorf("F7 nobody gets another email, and the page says that it goes on: %v", got)
-			}
-			if got["sent"] != strconv.Itoa(3-len(whys)) {
-				t.Errorf("F7 the page says %v and names %q", got, whys)
-			}
-			for named, why := range whys {
-				if named != who || why != mayHaveArrived && (says != "" || why != wasSent(1)) {
-					t.Errorf("F7 the page says of %s %q, want of %s alone that it may have arrived", named, why, who)
+				if _, err := s.DB().Exec(allIsWritten); err != nil {
+					t.Fatal(err)
 				}
-			}
-			if says != "" && len(whys) == 0 {
-				t.Errorf("F7 no answer came to the email to %s, and the page does not say so", who)
-			}
-		})
+				inARow(t, 2, worker.RunOnce)
+
+				all := []string{"p1@example.com", "p2@example.com", "p3@example.com"}
+				page := must(t, v.get(sent.to), 200)
+				whys := whysOf(page)
+				for _, who := range all {
+					if came[who] != tt.asked {
+						t.Errorf("F7 the email to %s came to the mail server %d times, want %d", who, came[who], tt.asked)
+					}
+					if whys[who] != tt.why {
+						t.Errorf("F7 of %s the page says %q, want %q", who, whys[who], tt.why)
+					}
+				}
+				had, want := recipients(box), numbers{"sent": "3", "all": "3", "waiting": "0", "failed": "0"}
+				if tt.sent || tt.why == mayHaveArrived {
+					if !slices.Equal(had, all) {
+						t.Errorf("F7 the email went to %q, want each of %q once", had, all)
+					}
+				}
+				if !tt.sent {
+					want["sent"], want["failed"] = "0", "3"
+					if tries := inTries.FindString(page.words); !strings.HasPrefix(tries, fmt.Sprintf("after %d tr", tt.asked)) {
+						t.Errorf("F7 each was tried %d times, and the page says %q", tt.asked, tries)
+					}
+				}
+				if got := readSent(t, page); !maps.Equal(got, want) || strings.Contains(page.words, "It goes on") {
+					t.Errorf("F7 in the end the page says %v, want %v and not that it goes on", got, want)
+				}
+			})
+		}
+	}
+}
+
+// TestAnEmailThatAnOlderVersionKnewWasSentIsNotSentAgain: that version could not write
+// down that it was sent, and left it waiting for one more try.
+func TestAnEmailThatAnOlderVersionKnewWasSentIsNotSentAgain(t *testing.T) { // F7, U1
+	t.Parallel()
+	r, s, box, worker := mailRouter(t)
+	aWaitlist(t, s, "w1", "Launch", 1)
+	sentTo(t, s, "one", "News", 1, 0, 2)
+	const known = "one-2@example.com"
+	if _, err := s.DB().Exec("UPDATE deliveries SET attempts = 1, error = ? WHERE email = ?",
+		"delivered, but the result could not be saved (database is locked) — this address may receive the broadcast more than once", known); err != nil {
+		t.Fatal(err)
+	}
+	inARow(t, 3, worker.RunOnce)
+	if got, want := recipients(box), []string{"one-1@example.com"}; !slices.Equal(got, want) {
+		t.Errorf("F7 the email went to %q, want %q: the other had it", got, want)
+	}
+	page := must(t, admin(t, r).get("/admin/waitlists/w1/broadcasts/one"), 200)
+	why, named := whysOf(page)[known]
+	if got := readSent(t, page); got["waiting"] != "0" || named && why != wasSent(1) || !named && got["sent"] != "3" {
+		t.Errorf("F7 the page says %v and of %s %q, want that it was sent", got, known, why)
+	}
+}
+
+// TestSlow_AnEmailTakenWhileTheDataIsBusyForLongIsSentOnce: another program writes for
+// longer than a write waits, which is 30 seconds. A visitor's message that came after
+// the email was taken is refused then, so the email's own write was given up before.
+func TestSlow_AnEmailTakenWhileTheDataIsBusyForLongIsSentOnce(t *testing.T) { // F7, U1
+	t.Parallel()
+	p := installed(t, patient)
+	p.anEmailToAll(t, 2)
+	g := newGate(t)
+	box := postbox.Start(t, &postbox.Box{Answer: func(postbox.Mail) string { g.wait(); return "" }})
+	p.last = append(mailingBy(box), "BROADCAST_THROTTLE_MS=1")
+	site := p.start(t)
+	p.asked(t, g, 1, "mail server")
+	letGo := aWriter(t, p.data(newData))
+	g.letGo()
+	p.until(t, "the first email to be taken", func() (bool, string) { return len(box.Got()) == 1, "not yet" })
+	for range 2 { // the second time so that settling it was refused too
+		if a := sends(site, "/f/ada", 1, url.Values{"message": {"too busy"}}); a.status < 500 {
+			t.Fatalf("a message while the data is busy: %+v, want a refusal", a)
+		}
+	}
+	letGo()
+	db := openRead(t, p.data(newData))
+	p.until(t, "the email to all to be done", func() (bool, string) {
+		status := value(t, db, "SELECT status FROM broadcasts")
+		return status == "done", status
+	})
+	db.Close()
+	p.stops(t, site, syscall.SIGTERM)
+	p.endsWithAllDone(t)
+	if got, want := recipients(box), []string{"p1@example.com", "p2@example.com"}; !slices.Equal(got, want) {
+		t.Errorf("F7 the email went to %q, want each of %q once", got, want)
+	}
+	if got := p.rows(t, allDelivered); !slices.Equal(got, []string{"sent 2"}) {
+		t.Errorf("F7 both were taken, and there are %q", got)
 	}
 }
 
@@ -298,18 +406,15 @@ func TestAnEmailUnderWayIsStillToGo(t *testing.T) { // F7, S1
 // TestWhatIsSaidOfAnEmailUnderWayAndOnceItIsSettled: beside one that was sent and one
 // that failed. While the mail server has it, it waits, and nothing is said of it
 // beside that number. Its answer is never written, as when the program is killed: a
-// new worker settles it, once, and by what was known of it before.
+// new worker, which doesn't know the answer, settles it once.
 func TestWhatIsSaidOfAnEmailUnderWayAndOnceItIsSettled(t *testing.T) { // F7, S1
 	t.Parallel()
 	for name, tt := range map[string]struct {
 		tries int
 		why   string // of the last of these tries
-		says  string // at the end
 	}{
-		"never tried before": {0, "", mayHaveArrived},
-		"refused for now":    {1, "send mail: RCPT: 451 try again later", mayHaveArrived},
-		"sent before, and that was not saved": {1,
-			store.ReasonSentUnsaved + " (database is locked) — this address may receive the broadcast more than once", wasSent(2)},
+		"never tried before": {0, ""},
+		"refused for now":    {1, "send mail: RCPT: 451 try again later"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -368,8 +473,8 @@ func TestWhatIsSaidOfAnEmailUnderWayAndOnceItIsSettled(t *testing.T) { // F7, S1
 			if got, want := readSent(t, a), (numbers{"sent": "1", "all": "3", "waiting": "0", "failed": "2"}); !maps.Equal(got, want) {
 				t.Errorf("F7 once it is settled the page says %v, want %v", got, want)
 			}
-			if whys := whysOf(a); len(whys) != 2 || whys[last] != tt.says || whys[failed] != whysOf(page)[failed] {
-				t.Errorf("F7 once it is settled the page says %q, want of %s %q, and of %s what it said before", whys, last, tt.says, failed)
+			if whys := whysOf(a); len(whys) != 2 || whys[last] != mayHaveArrived || whys[failed] != whysOf(page)[failed] {
+				t.Errorf("F7 once it is settled the page says %q, want of %s %q, and of %s what it said before", whys, last, mayHaveArrived, failed)
 			}
 			if !strings.Contains(a.words, "Failed 2 "+seeWhy) || strings.Contains(a.words, "It goes on") {
 				t.Errorf("F7 the two were tried %d and 3 times, and the page says %q", tt.tries+1, mainOf(a).words)
