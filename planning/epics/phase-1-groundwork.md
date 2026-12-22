@@ -16,8 +16,9 @@ The product gets its new name and look before anything new is built on it. The t
 - W7: T12 ∥ T13      (nothing shared)
 - W8: T14 ∥ T15      (T14 owns the public form handler; T15 adds tests elsewhere)
 - W9: T17      (the same handlers as T14, after it)
-- W10: T15, T18  (T18 after the first part of T15, in the same package)
-- W11: T16      (looks at every page, so it comes last)
+- W10: T15      (tests elsewhere, after the fixes it tests)
+- W11: T18      (after the first part of T15, in the same package)
+- W12: T16      (looks at every page, so it comes last)
 
 ### T1 · Tests: a full run takes about a minute
 Status: done
@@ -220,8 +221,8 @@ Produces: `templates/parts.html` with `page-head`, `notice`, `empty`, `field`, `
 - [x] GRD-AC29: visit_test.go, internal/handler/name_test.go
 - [x] GRD-AC30: e2e/look.spec.ts (242 passed)
 - [x] GRD-AC39: visit_test.go
-- [x] T5-AC1: look_test.go, 6 gates at 17db995 A page that uses a fixed inline style, a colour of its own, or a class that is not in the stylesheet fails a test.
-- [x] T5-AC2: look_test.go, question_test.go, e2e/question.spec.ts The parts are the ones in design §3a, a task that adds one names it, and each is written once.
+- [x] T5-AC1 A page that uses a fixed inline style, a colour of its own, or a class that is not in the stylesheet fails a test. (look_test.go, 6 gates at 17db995)
+- [x] T5-AC2 The parts are the ones in design §3a, a task that adds one names it, and each is written once. (look_test.go, question_test.go, e2e/question.spec.ts)
 
 ### T6 · Upgrade: the data is found, and the old commands work
 Status: done
@@ -773,6 +774,7 @@ Produces: nothing
 - GRD-AC52: a surname, a company and a street, each hard to say, in three fields of one message → it isn't held (default)
 - GRD-AC52: every real spam message in the tests → held, as before (default)
 - GRD-AC52: random strings of 8, 12 and 20 letters, in small letters, capitals and mixed → at least 9 of 10 count as random letters, for each kind (default)
+- GRD-D29: a word that gave points as random letters in the last release, "script" → gives none (owner)
 - GRD-R23: names with capitals inside (McDonald, JavaScript, a company in mixed letters) → no random letters (default)
 - GRD-R23: a random string beside an ordinary sentence → still found, and the page shows it (default)
 - GRD-R23: the breakdown of a message held before → unchanged (default)
