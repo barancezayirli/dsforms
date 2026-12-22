@@ -17,3 +17,6 @@
 - 2026-12-21 19:29 T3 built 791b465 (0f9b926 the module path, 791b465 the words); review and test check started
 - 2026-12-21 19:30 T3 checked for real on 791b465: 1.3.0's data file opened by the renamed program (old token works, new ones start with fwd_, 7 agent tools, sign-in, home and not-found pages without the old name), then opened by 1.3.0 again (both tokens work)
 - 2026-12-21 19:33 T3 tests accepted c4e1b7d, gates passed on it; reviewed (Opus, 2 suggestions, both taken)
+- 2026-12-21 19:41 T3 done: gates passed at e87d279
+- 2026-12-21 19:41 the slow-test gate judged a busy computer, not the test (15.7 s beside the others, 1.8 s alone): it now runs a suspect alone first (e87d279)
+- 2026-12-21 19:41 T4 claimed by phase-1/t4-split; T5 claimed by phase-1/t5-parts

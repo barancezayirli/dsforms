@@ -83,7 +83,7 @@ Produces: `make e2e`, `make e2e-changed BASE=<ref>`; `e2e/support/pages.ts` with
 - [x] T2-AC3 An error in the browser's console, or a file that fails to load, fails the test of that page. Left out: the page's own answer when an error page is tested, and a request dropped by moving on. (`e2e/pages.spec.ts`, `watch.spec.ts`)
 
 ### T3 · Name: dsforms is called Formward
-Status: in progress
+Status: done
 Covers: GRD-R1, GRD-R2, GRD-AC1, GRD-AC2, GRD-D6, GRD-D7
 Depends on: T1, T2
 Touches: every package (imports), go.mod, templates, static, docs, README.md, Makefile, Dockerfile, .github
@@ -127,11 +127,11 @@ Produces: module path `github.com/barancezayirli/formward`; `store.APITokenPrefi
 - GRD-D7: the form's name contains the old name → only the part in brackets says Formward; the form's name is as typed (default)
 
 #### Criteria
-- [ ] GRD-AC1
-- [ ] GRD-AC2
+- [x] GRD-AC1 (`internal/oldname`, `internal/handler/name_test.go`, `name_test.go`)
+- [x] GRD-AC2 (`internal/mcpserver/mcpserver_test.go`, `oauth_routes_test.go`, `internal/handler/name_test.go`; also seen in the built program)
 
 ### T4 · Code: one file per subject
-Status: todo
+Status: in progress
 Covers: T4-AC1, T4-AC2
 Depends on: T3
 Touches: internal/store, internal/handler/admin.go, .claude/workflow.conf
@@ -159,7 +159,7 @@ Produces: the files named in design §3a
 - [ ] T4-AC2 No file in the store or the handlers, tests aside, is longer than 750 lines.
 
 ### T5 · Look: shared parts, the menu, and signing in
-Status: todo
+Status: in progress
 Covers: GRD-R10, GRD-R15, GRD-AC16, GRD-AC17, GRD-AC25, GRD-AC29, GRD-AC30, GRD-AC39, GRD-D5, T5-AC1, T5-AC2
 Depends on: T3
 Touches: static/app.css, static/app.js, templates/parts.html (new), templates/base.html, the bare pages, internal/handler/page.go, internal/handler/auth.go, internal/handler/templatefuncs.go, internal/auth, internal/flash, main.go (page list), AGENTS.md
