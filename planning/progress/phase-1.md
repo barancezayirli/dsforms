@@ -125,3 +125,4 @@
 - 2026-12-22 04:46 T12 fixes in (2617313), its 340 docker checks pass; only the test of the quarantine's buttons is red, until T11 is merged. Second look at the Criticals started. T10: tests for the finding that came back started
 - 2026-12-22 04:50 T12 second look: both Criticals closed on real containers; 5 smaller places where a reader could get stuck, decided; tests when a place is free
 - 2026-12-22 04:54 T10 tests for the sender rule at 530ecec (local): 302 spellings compared with 1.3.0, 166 differ today; four points decided
+- 2026-12-22 05:01 T10 tests complete at 03d6b0d (local), 341 spellings; escalation started
