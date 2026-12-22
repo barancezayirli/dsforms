@@ -4,11 +4,9 @@ import (
 	"bytes"
 	"errors"
 	"html"
-	"log"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
-	"os"
 	"regexp"
 	"slices"
 	"strings"
@@ -61,7 +59,7 @@ func setupAuthWith(t *testing.T, now *time.Time, seen func(*store.Store) AuthSto
 	r.Post("/admin/logout", ah.Logout)
 
 	r.Group(func(r chi.Router) {
-		r.Use(auth.RequireAuth(s))
+		r.Use(auth.RequireAuth(s, nil))
 		r.Get("/admin/forms", func(w http.ResponseWriter, r *http.Request) {
 			w.WriteHeader(http.StatusOK)
 			w.Write([]byte("dashboard"))
@@ -373,9 +371,7 @@ func TestASignInTheDatabaseFailsSaysSo(t *testing.T) {
 					t.Fatal(err)
 				}
 				exec(t, s, tc.breaks)
-				var logged bytes.Buffer
-				log.SetOutput(&logged)
-				t.Cleanup(func() { log.SetOutput(os.Stderr) })
+				logged := logOf(t)
 
 				w := sendSignIn(t, r, url.Values{"username": {username}, "password": {password}, "next": {on.next}})
 

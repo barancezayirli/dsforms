@@ -151,8 +151,9 @@ var internalFields = map[string]bool{
 //  3. Resolve the redirect once, before anything else can exit (see
 //     redirectTarget)
 //  4. Filter internal fields, build data map
-//  5. Validate: data map must have ≥1 key → else 400
-//  6. Validate: an "email" field, if present, must be a well-formed address → else 400
+//  5. Validate: an "email" field, if it isn't empty, must be a well-formed
+//     address, and there is at most one → else 400. An empty one is then left out
+//  6. Validate: data map must have ≥1 key → else 400
 //  7. Honeypot: if _honeypot is filled in → succeed without judging or saving
 //  8. Filter rules: allow → accept and skip scoring; block → hold on arrival
 //  9. Otherwise score, plus repeat-IP; at or above the effective threshold → hold
@@ -205,15 +206,15 @@ func (h *SubmitHandler) Handle(w http.ResponseWriter, r *http.Request) {
 	// visitor a success message while the submission is gone. Without a log line
 	// "I submitted and never heard back" has nothing to correlate against.
 	// Field values are not logged, only the reason.
-	if len(data) == 0 {
-		log.Printf("submit: rejected submission for form %s from %s (no form data)", formID, ExtractIP(r))
-		h.Pages.refuse(w, r, aMessage, noFields)
+	if !h.Screener.SenderOK(data, files) || !h.Screener.DropEmptyAddress(data, r.PostForm) {
+		log.Printf("submit: rejected submission for form %s from %s (invalid or ambiguous email field)", formID, ExtractIP(r))
+		h.Pages.refuse(w, r, aMessage, badAddress)
 		return
 	}
 
-	if !h.Screener.SenderOK(data, files) {
-		log.Printf("submit: rejected submission for form %s from %s (invalid or ambiguous email field)", formID, ExtractIP(r))
-		h.Pages.refuse(w, r, aMessage, badAddress)
+	if len(data) == 0 {
+		log.Printf("submit: rejected submission for form %s from %s (no form data)", formID, ExtractIP(r))
+		h.Pages.refuse(w, r, aMessage, noFields)
 		return
 	}
 

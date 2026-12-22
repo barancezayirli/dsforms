@@ -14,7 +14,6 @@ package addr
 
 import (
 	"net/mail"
-	"strconv"
 	"strings"
 	"unicode"
 
@@ -32,20 +31,6 @@ const (
 	// SenderAmbiguous means two or more fields claim to be the sender.
 	SenderAmbiguous
 )
-
-// String names the state, so a log line or a failed assertion reads
-// "SenderAmbiguous" rather than "2".
-func (s SenderState) String() string {
-	switch s {
-	case SenderNone:
-		return "SenderNone"
-	case SenderOne:
-		return "SenderOne"
-	case SenderAmbiguous:
-		return "SenderAmbiguous"
-	}
-	return "SenderState(" + strconv.Itoa(int(s)) + ")"
-}
 
 // SenderAddress resolves the single field that identifies the submitter,
 // returning its raw value.
@@ -223,9 +208,32 @@ func ASCIILower(s string) string {
 	return string(b)
 }
 
+// DropEmptySender takes away the sender's field when it was sent empty: that is
+// no address at all, so the message is as one without the field. Ask SenderValid
+// first, which refuses fields under two names, such as "email" and "Email".
+// posted is every value that was sent under each name, of which fields holds the
+// first. Under one name the first counts: an address followed by an empty one is
+// taken, while an empty one followed by anything says false, and takes nothing.
+func DropEmptySender(fields map[string]string, posted map[string][]string) bool {
+	if value, state := SenderAddress(fields); state != SenderOne || strings.TrimSpace(value) != "" {
+		return true
+	}
+	for k := range fields {
+		if !strings.EqualFold(k, "email") {
+			continue
+		}
+		if len(posted[k]) > 1 {
+			return false
+		}
+		delete(fields, k)
+	}
+	return true
+}
+
 // SenderValid reports whether a submission names exactly one well-formed sender.
 //
-// Absent is valid — not every form has an email field. Ambiguous is not: two
+// Absent is valid — not every form has an email field — and so is a field left
+// empty (GRD-D27). Ambiguous is not: two
 // fields both claiming to be the sender means the submitter picks which value is
 // read, and every tie-break has a side they can land on.
 //
@@ -240,6 +248,9 @@ func SenderValid(fields map[string]string) bool {
 	case SenderNone:
 		return true
 	case SenderOne:
+		if strings.TrimSpace(value) == "" {
+			return true
+		}
 		_, err := mail.ParseAddress(value)
 		return err == nil
 	default:

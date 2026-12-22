@@ -687,7 +687,8 @@ internal/
   underway/              what goes on in the background, counted for a stop
   astcheck/ oldname/     tooling, used by tests only: the harness for the
   dirstate/ postbox/     structural guards, the search for the old name, what a
-                         folder holds, and a mail server that keeps what it gets
+  dbfail/                folder holds, a mail server that keeps what it gets,
+                         and a database that refuses queries
   handler/               HTTP
 testdata/upgrade/        what 1.3.0 and 1.1.0 left behind, and the script that made it
 templates/               html/template, embedded

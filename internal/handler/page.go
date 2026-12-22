@@ -10,7 +10,6 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
-	"strings"
 
 	"github.com/barancezayirli/formward/internal/auth"
 	"github.com/barancezayirli/formward/internal/flash"
@@ -359,15 +358,6 @@ func (m mistakes) At(field string) string {
 
 // First says whether the focus belongs on a field.
 func (m mistakes) First(field string) bool { return len(m) > 0 && m[0].Field == field }
-
-// said is every mistake in one line, for a page without a place at each field.
-func (m mistakes) said() string {
-	texts := make([]string, len(m))
-	for i, one := range m {
-		texts[i] = one.Text
-	}
-	return strings.Join(texts, " ")
-}
 
 // unsaved is what settings say of a change that was not made.
 type unsaved struct {

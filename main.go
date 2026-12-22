@@ -241,6 +241,14 @@ func emptiesBrowserCache(next http.Handler) http.Handler {
 	})
 }
 
+// requireSignIn lets in who is signed in. When that can't be checked, a browser
+// gets the page for a failure.
+func requireSignIn(s auth.SessionStore, base handler.Base) func(http.Handler) http.Handler {
+	return auth.RequireAuth(s, auth.TryLater(func(w http.ResponseWriter) {
+		handler.ErrorPage(w, base.Templates, "500.html", http.StatusServiceUnavailable, "database unavailable", base.AssetVer)
+	}))
+}
+
 // newRouter builds the middleware stack, /healthz and the error pages.
 //
 // The error pages render from templates and fall back to plain text for any
@@ -390,7 +398,7 @@ func mountMCP(r *chi.Mux, d serverDeps, base handler.Base) {
 			Store:   d.store,
 			Consent: oauth.NewConsentSigner(d.cfg.SecretKey, time.Now),
 		}
-		oh.Mount(r, auth.RequireAuth(d.store), rateLimitMiddleware(limiter))
+		oh.Mount(r, requireSignIn(d.store, base), rateLimitMiddleware(limiter))
 		log.Printf("MCP OAuth enabled: clients sign in at %s%s", d.cfg.BaseURL, oauth.PathAuthorize)
 	}
 
@@ -477,6 +485,10 @@ const (
 	mcpTokenLockout     = 15 * time.Minute
 )
 
+// errTokensUnread answers 500. The library writes the text of the error into the
+// answer, so it holds nothing of what went wrong.
+var errTokensUnread = errors.New("internal error")
+
 // verifyMCPToken resolves a bearer token into the scopes it carries.
 //
 // The guard is checked before the database is touched, so a caller grinding
@@ -484,17 +496,18 @@ const (
 // token clears its own IP's failure count, so one client's typo cannot lock out
 // a shared egress address for fifteen minutes once it is fixed.
 //
-// Every failure returns mcpauth.ErrInvalidToken and nothing else. Unknown, revoked
-// and expired are one answer on the wire: telling them apart is a distinction
+// Unknown, revoked, expired and locked out are one answer on the wire,
+// mcpauth.ErrInvalidToken and nothing else: telling them apart is a distinction
 // available to whoever is guessing, and it is worth nothing to a legitimate
-// client, which either has a working token or does not.
+// client, which either has a working token or does not. When the tokens can't be
+// read, the answer is errTokensUnread.
 //
 // The token value itself is never logged, here or anywhere.
 func verifyMCPToken(st *store.Store, guard *ratelimit.LoginGuard) mcpauth.TokenVerifier {
 	return func(_ context.Context, token string, r *http.Request) (*mcpauth.TokenInfo, error) {
 		ip := handler.ExtractIP(r)
 		if guard.IsLocked(ip) {
-			return nil, fmt.Errorf("too many failed attempts: %w", mcpauth.ErrInvalidToken)
+			return nil, mcpauth.ErrInvalidToken
 		}
 
 		tok, err := st.GetAPIToken(token)
@@ -505,14 +518,14 @@ func verifyMCPToken(st *store.Store, guard *ratelimit.LoginGuard) mcpauth.TokenV
 			// minutes *after* the database came back — turning a transient
 			// problem into a longer one, for the client least deserving of it.
 			//
-			// The refusal is identical either way: the caller still gets 401 and
-			// cannot tell the two apart, which is the point.
+			// Nor is it called invalid: an app may throw away a good token that
+			// is. It is the same for every token, so a guesser learns nothing.
 			if errors.Is(err, store.ErrNotFound) {
 				guard.RecordFailure(ip)
-			} else {
-				log.Printf("mcp: verifying a token: %v", err)
+				return nil, mcpauth.ErrInvalidToken
 			}
-			return nil, mcpauth.ErrInvalidToken
+			log.Printf("mcp: verifying a token: %v", err)
+			return nil, errTokensUnread
 		}
 		guard.RecordSuccess(ip)
 
@@ -898,11 +911,14 @@ func routes(d serverDeps) *chi.Mux {
 	r.Get("/success", adminHandler.Success)
 
 	// The header goes before the sign-in is looked at: signing out of a sign-in
-	// that has ended already leaves as little behind.
-	r.With(emptiesBrowserCache, auth.RequireAuth(d.store), readable).Post("/admin/logout", authHandler.Logout)
+	// that has ended already leaves as little behind. Whoever signs out while the
+	// sign-in can't be checked is signed out in this browser all the same: Logout
+	// clears the cookie and says when the session may still be open.
+	leaving := auth.RequireAuth(d.store, http.HandlerFunc(authHandler.Logout))
+	r.With(emptiesBrowserCache, leaving, readable).Post("/admin/logout", authHandler.Logout)
 
 	r.Group(func(r chi.Router) {
-		r.Use(auth.RequireAuth(d.store))
+		r.Use(requireSignIn(d.store, base))
 		r.Use(readable)
 		r.Get("/admin", overviewHandler.Page)
 		r.Get("/admin/forms", adminHandler.Dashboard)

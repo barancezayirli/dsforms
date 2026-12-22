@@ -2,6 +2,9 @@ package auth
 
 import (
 	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
 	"log"
 	"net/http"
 	"net/url"
@@ -59,8 +62,14 @@ func ClearSessionCookie() *http.Cookie {
 	}
 }
 
-// RequireAuth validates the session token via DB lookup.
-func RequireAuth(ss SessionStore) func(http.Handler) http.Handler {
+// RequireAuth validates the session token via DB lookup. A session or a person
+// that is gone signs the browser out. When the database can't be read, nobody
+// knows that, and unchecked answers: nil is TryLater without a page, which
+// keeps the cookie and says 503. Signing out has its own answer.
+func RequireAuth(ss SessionStore, unchecked http.Handler) func(http.Handler) http.Handler {
+	if unchecked == nil {
+		unchecked = TryLater(nil)
+	}
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			// A fragment request gets 401, not a redirect to the login page.
@@ -85,6 +94,16 @@ func RequireAuth(ss SessionStore) func(http.Handler) http.Handler {
 				http.Redirect(w, r, login, http.StatusFound)
 			}
 
+			refuse := func(err error) {
+				if errors.Is(err, store.ErrNotFound) {
+					http.SetCookie(w, ClearSessionCookie())
+					unauthorized()
+					return
+				}
+				log.Printf("auth: can't check the sign-in of %s %s: %v", r.Method, r.URL.Path, err)
+				unchecked.ServeHTTP(w, r)
+			}
+
 			token, ok := GetSessionToken(r)
 			if !ok {
 				unauthorized()
@@ -92,21 +111,45 @@ func RequireAuth(ss SessionStore) func(http.Handler) http.Handler {
 			}
 			userID, err := ss.GetSession(token)
 			if err != nil {
-				http.SetCookie(w, ClearSessionCookie())
-				unauthorized()
+				refuse(err)
 				return
 			}
 			user, err := ss.GetUserByID(userID)
 			if err != nil {
-				log.Printf("auth: failed to load user %s: %v", userID, err)
-				http.SetCookie(w, ClearSessionCookie())
-				unauthorized()
+				refuse(fmt.Errorf("load user %s: %w", userID, err))
 				return
 			}
 			ctx := context.WithValue(r.Context(), userContextKey, user)
 			next.ServeHTTP(w, r.WithContext(ctx))
 		})
 	}
+}
+
+// triedLater is what somebody is told when the sign-in can't be checked.
+const triedLater = "Your sign-in can't be checked right now. Try again in a moment."
+
+// TryLater answers 503 in the form the request reads: a part of a page gets
+// plain words, a program JSON, and a browser what page writes, or plain words
+// when page is nil.
+func TryLater(page func(http.ResponseWriter)) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Retry-After", "30")
+		asksForPage := strings.Contains(r.Header.Get("Accept"), "text/html")
+		switch {
+		case r.Header.Get("X-Fragment") != "":
+			http.Error(w, triedLater, http.StatusServiceUnavailable)
+		case !asksForPage:
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusServiceUnavailable)
+			if err := json.NewEncoder(w).Encode(map[string]any{"success": false, "error": triedLater}); err != nil {
+				log.Printf("auth: answer: %v", err) // the browser has gone
+			}
+		case page != nil:
+			page(w)
+		default:
+			http.Error(w, triedLater, http.StatusServiceUnavailable)
+		}
+	})
 }
 
 // UserFromContext retrieves the authenticated user from the request context.
