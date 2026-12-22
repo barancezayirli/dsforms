@@ -152,3 +152,119 @@ func (q *Queries) Each(t testing.TB, do func(), check func(refused string)) int 
 	t.Fatalf("it asks more than %d queries", most)
 	return 0
 }
+
+// Kept is a database as it was at one moment, to compare with and to go back to.
+type Kept struct {
+	t      testing.TB
+	db     *sql.DB
+	tables []string
+}
+
+const copied = "zz_kept_"
+
+// Keep remembers every row there is now. Tables that SQLite keeps for a search
+// are left out: they follow from the others.
+func Keep(t testing.TB, db *sql.DB) *Kept {
+	t.Helper()
+	k := &Kept{t: t, db: db}
+	rows, err := db.Query(`SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite!_%' ESCAPE '!'
+		AND NOT EXISTS (SELECT 1 FROM sqlite_master v WHERE v.sql LIKE 'CREATE VIRTUAL%'
+			AND (sqlite_master.name = v.name OR sqlite_master.name LIKE v.name || '!_%' ESCAPE '!'))
+		ORDER BY name`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var name string
+		if err := rows.Scan(&name); err != nil {
+			t.Fatal(err)
+		}
+		k.tables = append(k.tables, name)
+	}
+	if err := rows.Err(); err != nil {
+		t.Fatal(err)
+	}
+	k.do(func(exec func(string)) {
+		for _, name := range k.tables {
+			exec(fmt.Sprintf("CREATE TABLE %s%s AS SELECT * FROM %s", copied, name, name))
+		}
+	})
+	return k
+}
+
+// Back puts every row back to where it was.
+func (k *Kept) Back() {
+	k.t.Helper()
+	k.do(func(exec func(string)) {
+		exec("PRAGMA defer_foreign_keys = ON")
+		for _, name := range k.tables {
+			exec("DELETE FROM " + name)
+		}
+		for _, name := range k.tables {
+			exec(fmt.Sprintf("INSERT INTO %s SELECT * FROM %s%s", name, copied, name))
+		}
+	})
+}
+
+func (k *Kept) do(steps func(exec func(string))) {
+	k.t.Helper()
+	tx, err := k.db.Begin()
+	if err != nil {
+		k.t.Fatal(err)
+	}
+	defer tx.Rollback()
+	steps(func(query string) {
+		if _, err := tx.Exec(query); err != nil {
+			k.t.Fatalf("%s: %v", query, err)
+		}
+	})
+	if err := tx.Commit(); err != nil {
+		k.t.Fatal(err)
+	}
+}
+
+// Changed is what the rows are now where they are not as they were: a line for
+// each that is new or gone, "" when all is as it was.
+func (k *Kept) Changed() string {
+	k.t.Helper()
+	var out string
+	for _, name := range k.tables {
+		for sign, query := range map[string]string{
+			"+ ": fmt.Sprintf("SELECT * FROM %s EXCEPT SELECT * FROM %s%s", name, copied, name),
+			"- ": fmt.Sprintf("SELECT * FROM %s%s EXCEPT SELECT * FROM %s", copied, name, name),
+		} {
+			for _, row := range k.rows(query) {
+				out += sign + name + " " + row + "\n"
+			}
+		}
+	}
+	return out
+}
+
+func (k *Kept) rows(query string) (out []string) {
+	k.t.Helper()
+	rows, err := k.db.Query(query)
+	if err != nil {
+		k.t.Fatalf("%s: %v", query, err)
+	}
+	defer rows.Close()
+	names, err := rows.Columns()
+	if err != nil {
+		k.t.Fatal(err)
+	}
+	for rows.Next() {
+		row, into := make([]any, len(names)), make([]any, len(names))
+		for i := range row {
+			into[i] = &row[i]
+		}
+		if err := rows.Scan(into...); err != nil {
+			k.t.Fatal(err)
+		}
+		out = append(out, fmt.Sprint(row...))
+	}
+	if err := rows.Err(); err != nil {
+		k.t.Fatal(err)
+	}
+	return out
+}

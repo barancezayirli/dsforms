@@ -4,11 +4,9 @@ import (
 	"bytes"
 	"errors"
 	"html"
-	"log"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
-	"os"
 	"regexp"
 	"slices"
 	"strings"
@@ -373,9 +371,7 @@ func TestASignInTheDatabaseFailsSaysSo(t *testing.T) {
 					t.Fatal(err)
 				}
 				exec(t, s, tc.breaks)
-				var logged bytes.Buffer
-				log.SetOutput(&logged)
-				t.Cleanup(func() { log.SetOutput(os.Stderr) })
+				logged := logOf(t)
 
 				w := sendSignIn(t, r, url.Values{"username": {username}, "password": {password}, "next": {on.next}})
 

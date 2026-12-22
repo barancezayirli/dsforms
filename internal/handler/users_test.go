@@ -1,15 +1,12 @@
 package handler
 
 import (
-	"bytes"
 	"errors"
 	"fmt"
 	"html"
-	"log"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
-	"os"
 	"strings"
 	"testing"
 	"time"
@@ -366,9 +363,7 @@ func TestAPasswordPageThatCannotStoreThePasswordKeepsTheOldOne(t *testing.T) {
 			s, r := setupUsers(t)
 			asked := loginCookie(t, s)
 			exec(t, s, refuse)
-			var logged bytes.Buffer
-			log.SetOutput(&logged)
-			t.Cleanup(func() { log.SetOutput(os.Stderr) })
+			logged := logOf(t)
 			form := url.Values{"current_password": {"admin"}, "new_password": {"newpassphrase"}, "confirm_password": {"newpassphrase"}}
 
 			w := doAdminRequestAs(t, asked, r, "POST", "/admin/account/password", form.Encode())
@@ -700,9 +695,7 @@ func TestAPasswordPageThatCannotCheckThePasswordSaysSo(t *testing.T) {
 	}
 	s, r := setupUsersWith(t, func(s *store.Store) UsersStore { return passwordsUnread{s, closed} })
 	asked := loginCookie(t, s)
-	var logged bytes.Buffer
-	log.SetOutput(&logged)
-	t.Cleanup(func() { log.SetOutput(os.Stderr) })
+	logged := logOf(t)
 	form := url.Values{"current_password": {"admin"}, "new_password": {"newpassphrase"}, "confirm_password": {"newpassphrase"}}
 
 	w := doAdminRequestAs(t, asked, r, "POST", "/admin/account/password", form.Encode())

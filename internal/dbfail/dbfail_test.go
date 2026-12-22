@@ -85,3 +85,51 @@ func TestOnlyTheWatchedDatabaseIsRefused(t *testing.T) {
 		t.Error("the address of a new data file has no path in it")
 	}
 }
+
+func TestADatabaseGoesBackToWhatItWas(t *testing.T) {
+	t.Parallel()
+	db, err := sql.Open("sqlite", NewFile(t)+"&_pragma=foreign_keys(1)")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { db.Close() })
+	exec := func(query string) {
+		t.Helper()
+		if _, err := db.Exec(query); err != nil {
+			t.Fatalf("%s: %v", query, err)
+		}
+	}
+	// The one that hangs on the other comes first by its name.
+	exec("CREATE TABLE people (id TEXT PRIMARY KEY, list TEXT REFERENCES the_lists(id) ON DELETE CASCADE, age INTEGER)")
+	exec("CREATE TABLE the_lists (id TEXT PRIMARY KEY)")
+	exec("CREATE VIRTUAL TABLE people_fts USING fts5(id)")
+	exec("INSERT INTO the_lists VALUES ('a'), ('b')")
+	exec("INSERT INTO people VALUES ('ada', 'a', 36), ('eve', 'b', NULL)")
+	k := Keep(t, db)
+	if now := k.Changed(); now != "" {
+		t.Fatalf("nothing was done and it changed:\n%s", now)
+	}
+	for _, tt := range []struct {
+		do    string
+		lines []string
+	}{
+		{"DELETE FROM the_lists WHERE id = 'a'", []string{"- people ada", "- the_lists a"}},
+		{"UPDATE people SET age = 37 WHERE id = 'ada'", []string{"+ people ada", "- people ada"}},
+		{"INSERT INTO the_lists VALUES ('c')", []string{"+ the_lists c"}},
+	} {
+		exec(tt.do)
+		now := k.Changed()
+		if n := strings.Count(now, "\n"); n != len(tt.lines) {
+			t.Errorf("after %s %d rows differ, want %d:\n%s", tt.do, n, len(tt.lines), now)
+		}
+		for _, line := range tt.lines {
+			if !strings.Contains(now, line) {
+				t.Errorf("after %s it does not say %q:\n%s", tt.do, line, now)
+			}
+		}
+		k.Back()
+		if now := k.Changed(); now != "" {
+			t.Errorf("after %s it does not go back:\n%s", tt.do, now)
+		}
+	}
+}
