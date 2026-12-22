@@ -51,4 +51,11 @@ Report to the owner: the checks and their results, what could not be checked, th
 
 ## 6. After the merge
 
-Check that the tag, the changelog and the image exist, tick the build plan, and move the board. Deploying the hosted version is the owner's.
+Check that the tag, the changelog and the image exist. The image has two names, and both must show the same digest:
+
+```bash
+docker buildx imagetools inspect ghcr.io/barancezayirli/formward:<version> --format '{{.Manifest.Digest}}'
+docker buildx imagetools inspect ghcr.io/barancezayirli/dsforms:<version> --format '{{.Manifest.Digest}}'
+```
+
+If the image workflow did not start by itself, start it by hand **on the newest tag**: an older one would move `latest` back, and on a branch it stops at once. Then tick the build plan, and move the board. Deploying the hosted version is the owner's.

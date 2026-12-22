@@ -68,12 +68,29 @@ var List = []Kept{
 
 	{Place: "e2e/look.spec.ts", Text: `'dsforms.rail'`, Reason: "a menu collapsed before the new name stays collapsed"},
 
-	// For now: the image, which is published under one name.
-	{Place: "README.md", Text: "ghcr.io/barancezayirli/dsforms:", Until: "T12", Reason: "the only image there is"},
-	{Place: "README.md", Text: "badge/ghcr.io-dsforms", Until: "T12", Reason: "the only image there is"},
-	{Place: "README.md", Text: "pkgs/container/dsforms", Until: "T12", Reason: "the only image there is"},
-	{Place: "docs/deployment.md", Text: "ghcr.io/barancezayirli/dsforms:", Until: "T12", Reason: "the only image there is"},
-	{Place: "docs/index.html", Text: "ghcr.io/barancezayirli/dsforms:", Until: "T12", Reason: "the only image there is"},
+	// The image's old name, still published, and the guide for who comes from it.
+	{Place: ".github/workflows/docker-publish.yml", Text: "ghcr.io/barancezayirli/dsforms", Reason: "a release is also published under the old image name (GRD-D11)"},
+	{Place: "docs/deployment.md", Text: "ghcr.io/barancezayirli/dsforms`", Reason: "says the old image name is still published (GRD-D11)"},
+	{Place: "docs/deployment.md", Text: "from DSForms", Reason: "leads whoever has the old name to the guide (GRD-R9)"},
+	{Place: "README.md", Text: "from DSForms", Reason: "leads whoever has the old name to the guide (GRD-R9)"},
+	{Place: "README.md", Text: "From DSForms to Formward", Reason: "what the upgrade guide is for (GRD-R9)"},
+	{Place: ".claude/skills/release/SKILL.md", Text: "ghcr.io/barancezayirli/dsforms:", Reason: "a release is checked under both image names (GRD-D11)"},
+	{Place: "docs/upgrading.md", Text: "DSForms is now called", Reason: "says which product this was (GRD-R9)"},
+	{Place: "docs/upgrading.md", Text: "ghcr.io/barancezayirli/dsforms", Reason: "the old image name: still published, and the way back (GRD-D11)"},
+	{Place: "docs/upgrading.md", Text: "--name dsforms", Reason: "the container keeps the name an install has (GRD-D12)"},
+	{Place: "docs/upgrading.md", Text: "docker stop dsforms", Reason: "the container of an install made before"},
+	{Place: "docs/upgrading.md", Text: "docker rm dsforms", Reason: "the container of an install made before"},
+	{Place: "docs/upgrading.md", Text: "{{end}}' dsforms", Reason: "the container of an install made before"},
+	{Place: "docs/upgrading.md", Text: "cp dsforms:/data", Reason: "the container of an install made before"},
+	{Place: "docs/upgrading.md", Text: "exec -e BACKUP_LOCAL_DIR=/data/backups dsforms", Reason: "the container and the service keep their names (GRD-D12)"},
+	{Place: "docs/upgrading.md", Text: "compose exec dsforms", Reason: "the service keeps its name (GRD-D12)"},
+	{Place: "docs/upgrading.md", Text: "`dsforms`", Reason: "the service and the container keep their names (GRD-D12)"},
+	{Place: "docs/upgrading.md", Text: "./dsforms", Reason: "the version before has only the old command (GRD-R6)"},
+	{Place: "docs/upgrading.md", Text: "dsforms_data", Reason: "another volume name would start an install empty (GRD-D12)"},
+	{Place: "docs/upgrading.md", Text: "/data/dsforms.db", Reason: "an existing install's data file keeps its name (GRD-D4)"},
+	{Place: "docs/upgrading.md", Text: "[DSForms] New submission", Reason: "the old subject, which a mail filter has (GRD-D7)"},
+	{Place: "docs/upgrading.md", Text: "dsforms: 3 submissions", Reason: "the old subject of the daily summary (GRD-D7)"},
+	{Place: "docs/upgrading.md", Text: "`dsforms-backup-`", Reason: "backups made by command keep this start (GRD-D13)"},
 
 	// What a browser holds.
 	{Place: "internal/auth/auth.go", Text: `"dsforms_session"`, Reason: "signing in or out ends the session a browser has under this name (GRD-D5)"},
