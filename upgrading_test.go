@@ -100,7 +100,7 @@ func proseOf(text string) string {
 }
 
 // takesTheNewVersion: from this command on, the old version no longer runs.
-var takesTheNewVersion = regexp.MustCompile(`^(?:docker compose .*\b(?:pull|up|down)\b|docker (?:pull|rm|run)\b|git (?:pull|checkout|fetch)\b)`)
+var takesTheNewVersion = regexp.MustCompile(`^(?:docker compose .*\b(?:pull|up|down)\b|docker (?:pull|rm|run|create|stop|rename|update)\b|git (?:pull|checkout|fetch)\b)`)
 
 // says fails the item unless the guide has each of these words, wherever its
 // lines break.
@@ -279,8 +279,11 @@ func TestTheGuideServesEveryInstall(t *testing.T) {
 		title    *regexp.Regexp
 		commands []string // each a pattern
 	}{
-		{"make a copy first", copyPart, []string{`^docker exec .*\./dsforms backup create$`, `^docker compose exec dsforms \./dsforms backup create$`}},
-		{"one container, started with docker run", runPart, []string{`^docker pull ` + newImage + `(:latest)?$`, `^docker stop dsforms$`, `^docker rm dsforms$`, `^docker run .*` + newImage}},
+		{"make a copy first, and have it outside Docker", copyPart, []string{
+			`^docker exec .*\./dsforms backup create$`, `^docker cp dsforms:/data/backups \S+$`,
+			`^docker compose exec .*dsforms \./dsforms backup create$`, `^docker compose cp dsforms:/data/backups \S+$`}},
+		{"one container, started with docker run", runPart, []string{
+			`^docker pull ` + newImage + `(:latest)?$`, `^docker create .*--volumes-from .*` + newImage + `(:latest)?$`, `^docker start `, `^docker rm `}},
 		{"Compose with the image", composePart, []string{`^docker compose pull( dsforms)?$`, `^docker compose up -d( dsforms)?$`}},
 		{"Compose with the source, which every 1.3.0 is", sourcePart, []string{`^git pull\b`, `^docker compose up -d --build( dsforms)?$`}},
 	} {
@@ -311,6 +314,9 @@ func TestTheGuideServesEveryInstall(t *testing.T) {
 // losesData says what is wrong with a command for somebody whose data is in the
 // volume dsforms_data, or in a folder beside the Compose file.
 func losesData(command string) string {
+	if regexp.MustCompile(`^rm (?:-f )?(?:\./)?formward\.env$`).MatchString(command) {
+		return "" // the settings a step wrote, with the secret key
+	}
 	for pattern, why := range map[string]string{
 		`^docker compose .*\bdown\b.* (-v|--volumes)\b`:                         "it deletes the volume",
 		`^docker (volume (rm|remove|prune)|system prune|rm .*(-\w*v|--volume))`: "it deletes volumes",
@@ -322,8 +328,12 @@ func losesData(command string) string {
 			return why
 		}
 	}
-	if strings.HasPrefix(command, "docker run ") && strings.Contains(command, "ghcr.io/") && !strings.Contains(command, " -v dsforms_data:/data ") {
-		return "it starts without the data's volume"
+	// Where the data is differs from one reader to the next, so nobody types it:
+	// the new container takes it from the old one.
+	if ours := regexp.MustCompile(`^docker (?:run|create) .*ghcr\.io/`).MatchString(command); ours && !strings.Contains(command, " --volumes-from ") {
+		return "it starts without the data of the container there was"
+	} else if ours && regexp.MustCompile(` (?:-v|--volume|--mount)\b`).MatchString(command) {
+		return "it has a place for the data typed by hand"
 	}
 	return ""
 }
@@ -365,7 +375,7 @@ func nobodyCalled(command string, named []string) string {
 func startedAs(text string) []string {
 	names := []string{"dsforms"}
 	for _, command := range commandsIn(text) {
-		if m := regexp.MustCompile(`^docker run .*--name[ =](\S+)`).FindStringSubmatch(command); m != nil {
+		if m := regexp.MustCompile(`^docker (?:(?:run|create) .*--name[ =]|rename \S+ )(\S+)`).FindStringSubmatch(command); m != nil {
 			names = append(names, m[1])
 		}
 	}
@@ -403,18 +413,18 @@ func TestWhatTheGuideSaysToType(t *testing.T) {
 			}
 			p := inTheImage(t, built)
 			dataFile(t, p.data(oldData), "shop")
-			// The folder for backups is not set by itself: the command has it, or
-			// the guide says to set it.
+			// Few have set the folder for backups, so the command has it.
 			p.env = nil
-			if m := regexp.MustCompile(`BACKUP_LOCAL_DIR=/(data/\w+)`).FindStringSubmatch(guide); m != nil {
+			if m := regexp.MustCompile(` -e BACKUP_LOCAL_DIR=/(data/\w+) `).FindStringSubmatch(command); m != nil {
 				p.env = []string{"BACKUP_LOCAL_DIR=" + m[1]}
 			}
-			if inRun := regexp.MustCompile(`^docker exec `).MatchString(command); inRun && !strings.Contains(command, "-e BACKUP_LOCAL_DIR=/data/") {
-				p.env = nil // a container started with the README's command has no settings file
-			}
 			args := strings.Fields(program[2])
-			if out, err := p.called("dsforms").run(nil, args...).CombinedOutput(); err != nil {
+			out, err := p.called("dsforms").run(nil, args...).CombinedOutput()
+			if err != nil {
 				t.Fatalf("GRD-R9 it does not work: %v\n%s", err, out)
+			}
+			if !strings.Contains(string(out), "Backup created") {
+				t.Errorf("GRD-R9 it says %q, and the guide tells the reader to look for \"Backup created\"", out)
 			}
 			if slices.Equal(args, []string{"backup", "create"}) {
 				made, err := filepath.Glob(p.data("*", "dsforms-backup-*.db"))
@@ -508,6 +518,79 @@ func TestEveryImageAndVersionTheGuidesNameExists(t *testing.T) {
 	}
 }
 
+// TestTheGuideWarnsWhereDataWouldBeLost is GRD-R9: each sentence that keeps a
+// reader from losing messages, or from an upgrade that does nothing.
+func TestTheGuideWarnsWhereDataWouldBeLost(t *testing.T) {
+	t.Parallel()
+	guide := contentOf(t, "docs/upgrading.md")
+	part := func(title *regexp.Regexp) string {
+		text, _ := partOf(guide, title)
+		return text
+	}
+	back := part(backPart)
+	composeBack, _ := partOf(back, composePart)
+
+	for _, says := range []struct {
+		name, text, what string
+		patterns         []string
+	}{
+		{"the copy that worked", part(copyPart), `that it answers "Backup created"`, []string{`Backup created`}},
+		{"no copy, no upgrade", part(copyPart), "to stop when that does not come", []string{`(?i)\b(?:stop|do not go on|don't go on|go no further)\b`, `(?i)\b(?:if|until|unless|when|without)\b`}},
+		{"the copy is outside", part(copyPart), "that the copy has to be outside Docker", []string{`(?i)\boutside\b`, `(?i)\bdocker\b|\bcontainer\b`}},
+		{"another name", guide, "to put the container's name in place of dsforms in every line", []string{"`dsforms`", `(?i)\bin place of\b|\binstead of\b|\breplace\b`, `(?i)\b(?:every|each) (?:line|command)\b`}},
+		{"the command keeps its name", guide, "that ./dsforms stays as it is in those lines", []string{"`\\./dsforms`", `(?i)\b(?:stays?|keep|leave|not)\b`, `(?i)\b(?:line|name)`}},
+		{"Compose's name", guide, "that dsforms is the name in a Compose file, and nothing has to change", []string{`\bCompose\b`, "`dsforms`", `(?i)\bfile\b`, `(?i)\b(?:nothing|no need|leave|do not change|don't change)\b`}},
+		{"a pinned image", part(composePart), "to set an image line that ends in a number to :latest", []string{`:latest\b`, `(?i)\b(?:number|version)\b`, `(?i)\b(?:image|line)\b`}},
+		{"a pinned image after going back", composeBack, "to set the line to :latest again to come back", []string{`:latest\b`, `(?i)\bagain\b`}},
+		{"without Docker, the program", guide, "that the build writes formward, and the old file stays", []string{`(?i)\bwithout docker\b`, "(?i)\\bbuil[dt]\\b[^.]*`(?:\\./)?formward`", "`(?:\\./)?dsforms`"}},
+		{"without Docker, what starts it", guide, "that a service or a scheduled line has to name the new file", []string{`(?i)\bservice\b`, `(?i)\bschedul`, "`(?:\\./)?formward`"}},
+		{"the old docker-compose", guide, "that the old docker-compose works the same", []string{"`docker-compose`", `(?i)\bworks?\b`}},
+		{"the same folder", guide, "to stay in the same folder, since Compose names its storage after it", []string{`\bCompose\b`, `(?i)\bsame folder\b`, `(?i)\bnames?\b`}},
+		{"the oldest image", back, "which versions have an image, and that an older one goes back to the oldest", []string{`(?i)\boldest\b|\bolder\b`, `\b0\.1\.1\b`, `\b0\.5\.2\b`, `\b1\.0\.1\b`}},
+	} {
+		t.Run("GRD-R9 "+says.name, func(t *testing.T) { matches(t, says.text, "GRD-R9", says.what, says.patterns...) })
+	}
+
+	copying := part(copyPart)
+	if m := regexp.MustCompile(`(?i)\b(?:to also have|optional(?:ly)?|if you (?:want|like))\b`).FindString(proseOf(copying)); m != "" {
+		t.Errorf("GRD-R9 the copy outside Docker is a step, and the guide says %q", m)
+	}
+	names := strings.Index(guide, "docker ps")
+	first := regexp.MustCompile("(?m)^docker .*\\bdsforms\\b").FindStringIndex(guide)
+	if names < 0 || first != nil && first[0] < names {
+		t.Error("GRD-R9 the guide does not ask for the container's name (docker ps) before the first line that has it")
+	}
+	commands := commandsIn(copying)
+	for _, kind := range []string{"docker ", "docker compose "} {
+		made := slices.IndexFunc(commands, func(c string) bool { return strings.HasPrefix(c, kind+"exec ") })
+		out := slices.IndexFunc(commands, func(c string) bool { return strings.HasPrefix(c, kind+"cp ") })
+		if out < made {
+			t.Errorf("GRD-R9 with %sthe copy is taken out before it is made", kind)
+		}
+	}
+	// The line to put in the file can be copied.
+	if !regexp.MustCompile("(?ms)^```yaml\n +image: ghcr\\.io/barancezayirli/(?:formward|dsforms):latest\n```").MatchString(part(composePart)) {
+		t.Error("GRD-R9 the section for Compose with the image does not show the image line with :latest")
+	}
+}
+
+// TestTheReleaseChecksWhatEveryoneCanPull is GRD-AC13: a new package starts
+// private, so both names are looked at the way a stranger does.
+func TestTheReleaseChecksWhatEveryoneCanPull(t *testing.T) {
+	t.Parallel()
+	text := contentOf(t, ".claude/skills/release/SKILL.md")
+	public := regexp.MustCompile(`(?i)\bpublic\b`).FindStringIndex(text)
+	out := regexp.MustCompile(`docker logout ghcr\.io|DOCKER_CONFIG=`).FindStringIndex(text)
+	looked := strings.Index(text, "imagetools inspect")
+	if public == nil || out == nil || looked < 0 {
+		t.Fatalf("GRD-AC13 the release skill does not say to make the package public (%v), to look signed out (%v), and at both names (%d)", public, out, looked)
+	}
+	if public[0] > looked || out[0] > looked {
+		t.Error("GRD-AC13 the release skill looks at the images before the package is public and nobody is signed in")
+	}
+	says(t, text, "GRD-AC13", newImage+":<version>", oldImage+":<version>")
+}
+
 // TestTheGuideSaysHowToGoBack is GRD-R9: to the version there was, on the same
 // data. 1.3.0 never had an image, so its owners go back in the source.
 func TestTheGuideSaysHowToGoBack(t *testing.T) {
@@ -518,7 +601,8 @@ func TestTheGuideSaysHowToGoBack(t *testing.T) {
 	}
 	commands := commandsIn(text)
 	for _, want := range []string{
-		`^docker run .*-v dsforms_data:/data .*` + oldImage + `:1\.1\.0$`,
+		`^docker start `,
+		`^docker create .*--volumes-from .*` + oldImage + `:1\.1\.0$`,
 		`^docker compose up -d( dsforms)?$`,
 		`^git checkout v1\.3\.0$`,
 		`^docker compose up -d --build( dsforms)?$`,
@@ -570,8 +654,14 @@ func TestTheChecksOfTheGuideSeeAMistake(t *testing.T) {
 		"docker rm -f dsforms":                       false,
 		"rm -rf data":                                true,
 		"docker run -d -e DB_PATH=/data/formward.db": true,
-		"docker run -d --name formward -v formward_data:/data " + newImage: true,
-		"docker run -d --name formward -v dsforms_data:/data " + newImage:  false,
+		"docker run -d --name formward -v formward_data:/data " + newImage:            true,
+		"docker run -d --name formward -v dsforms_data:/data " + newImage:             true,
+		"docker create --name formward --volumes-from dsforms -v a:/data " + newImage: true,
+		"docker create --name formward --volumes-from dsforms " + newImage:            false,
+		"rm formward.env":      false,
+		"rm -f formward.env":   false,
+		"rm formward.env data": true,
+		"rm dsforms.db":        true,
 	} {
 		if why := losesData(command); (why != "") != bad {
 			t.Errorf("%s: %q", command, why)

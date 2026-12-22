@@ -30,9 +30,9 @@ images="" # ids of images the script made, beside the ones named after $me
 cleanup() {
   code=$?
   cd "$install" 2> /dev/null && docker compose down --volumes --remove-orphans --timeout 1 > /dev/null 2>&1
-  docker ps -aq --filter "name=^$me[-_]" | xargs docker rm -f > /dev/null 2>&1
+  docker ps -aq --filter "name=^$me[-_]" | xargs docker rm -f -v > /dev/null 2>&1
   # On Linux the container's files belong to root.
-  docker run --rm -v "$work:/work" alpine:3.19 sh -c 'rm -rf /work/install/data' > /dev/null 2>&1
+  docker run --rm -v "$work:/work" alpine:3.19 sh -c 'rm -rf /work/install/data /work/folder' > /dev/null 2>&1
   docker volume ls -q --filter "name=^$me[-_]" | xargs docker volume rm > /dev/null 2>&1
   for image in $images $(docker image ls --format '{{.Repository}}:{{.Tag}}' | grep "^$me[-_/]"); do docker image rm -f "$image" > /dev/null 2>&1; done
   cd / && rm -rf "$work"

@@ -159,7 +159,7 @@ func withValues(text string, values map[string]string, wrong func(string, ...any
 	})
 }
 
-var versionTag = regexp.MustCompile(`^refs/tags/v((\d+)\.(\d+)\.\d+)$`)
+var versionTag = regexp.MustCompile(`^refs/tags/v((\d+)\.(\d+)\.\d+(-[\w.]+)?)$`)
 
 // namesFor is what docker/metadata-action makes of its images and tags: each
 // image with each tag. A semver tag comes only from a version tag; the version
@@ -176,13 +176,19 @@ func namesFor(images, tags, ref string, wrong func(string, ...any)) (made public
 			if version != nil {
 				pattern := strings.TrimPrefix(line, "type=semver,pattern=")
 				ending := strings.NewReplacer("{{version}}", version[1], "{{major}}", version[2], "{{minor}}", version[3]).Replace(pattern)
+				if version[4] != "" {
+					ending = version[1] // a version before the release has only its whole name
+				}
 				if strings.ContainsAny(ending, "{},=") {
 					wrong("this test does not know the tag %q", line)
 				}
 				if len(endings) == 0 || endings[0] == "latest" {
 					made.version = ending
 				}
-				endings = append(endings, ending, "latest") // the action adds it itself for a version
+				endings = append(endings, ending)
+				if version[4] == "" {
+					endings = append(endings, "latest") // the action adds it itself for a version
+				}
 			}
 		case line == "type=raw,value=latest":
 			endings = append(endings, "latest")
@@ -219,6 +225,8 @@ func TestAReleaseHasBothNames(t *testing.T) {
 			for tag, endings := range map[string][]string{
 				"v2.0.0":   {"2.0.0", "2.0", "latest"},
 				"v2.10.13": {"2.10.13", "2.10", "latest"},
+				// Whoever follows "latest" gets no version that is still tried out.
+				"v3.0.0-rc.1": {"3.0.0-rc.1"},
 			} {
 				t.Run(fmt.Sprintf("GRD-R7 GRD-AC13 %s of %s in %s", event, tag, repository), func(t *testing.T) {
 					t.Parallel()
