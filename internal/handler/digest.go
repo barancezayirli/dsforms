@@ -28,6 +28,7 @@ type DigestStore interface {
 	HeldCount() (int, error)
 	HeldSubmissions(forms store.FormScope, limit, offset int) ([]store.Submission, error)
 	SubmissionSignals(submissionID string) ([]store.SpamSignal, error)
+	GetForm(id string) (store.Form, error)
 }
 
 // Digest emails an operator once a day about what quarantine is holding.
@@ -68,37 +69,68 @@ func (d *Digest) Run() (bool, error) {
 		return false, fmt.Errorf("digest: count held: %w", err)
 	}
 
-	var b strings.Builder
-	fmt.Fprintf(&b, "%s awaiting review in quarantine.\n\n", plural(total, "submission"))
-	for _, sub := range held {
-		signals, err := d.Store.SubmissionSignals(sub.ID)
-		if err != nil {
-			log.Printf("digest: signals for %s: %v", sub.ID, err)
-		}
-		rules := make([]string, 0, len(signals))
-		for _, sig := range signals {
-			rules = append(rules, RuleLabel(sig.Check))
-		}
-		// The sender and the reasons, never the submission body: this email
-		// leaves the server, and forwarding spam payloads by mail is how a
-		// quarantine digest becomes a delivery mechanism.
-		fmt.Fprintf(&b, "  · %s — score %d", sender.Label(sub.Data), sub.SpamScore)
-		if len(rules) > 0 {
-			fmt.Fprintf(&b, " (%s)", strings.Join(rules, ", "))
-		}
-		b.WriteString("\n")
-	}
-	if total > len(held) {
-		fmt.Fprintf(&b, "  … and %d more\n", total-len(held))
-	}
-	fmt.Fprintf(&b, "\nReview them: %s/admin/quarantine\n", strings.TrimRight(d.BaseURL, "/"))
-	fmt.Fprintf(&b, "Held submissions are deleted automatically after %d days.\n", d.Retention)
-
 	subject := fmt.Sprintf("Formward: %s held for review", plural(total, "submission"))
-	if err := d.Mailer.SendLetter(d.To, subject, letter.Letter{Body: []letter.Span{{Text: b.String()}}}); err != nil {
+	if err := d.Mailer.SendLetter(d.To, subject, d.letter(held, total)); err != nil {
 		return false, fmt.Errorf("digest: send: %w", err)
 	}
 	return true, nil
+}
+
+// letter is the daily list: who wrote each of the newest held messages, through
+// which form, why it is held and its score. Never the text of a message: this
+// email leaves the server, and forwarding spam by mail is how a quarantine
+// digest becomes a delivery mechanism.
+func (d *Digest) letter(held []store.Submission, total int) letter.Letter {
+	waiting := " are waiting"
+	if total == 1 {
+		waiting = " is waiting"
+	}
+	l := letter.Letter{
+		Brand:  "Formward",
+		Mark:   true,
+		Title:  plural(total, "message") + waiting,
+		Intro:  "Look for a real one before they are deleted. Each waits " + plural(d.Retention, "day") + ".",
+		Button: &letter.Link{Text: "Open quarantine", URL: strings.TrimRight(d.BaseURL, "/") + "/admin/quarantine"},
+		Foot:   "You get this once a day, only when something was held.",
+	}
+	if total > len(held) {
+		l.After = fmt.Sprintf("And %d more", total-len(held))
+	}
+	forms := map[string]string{}
+	for _, sub := range held {
+		form, known := forms[sub.FormID]
+		if !known {
+			f, err := d.Store.GetForm(sub.FormID)
+			if err != nil {
+				log.Printf("digest: form %s: %v", sub.FormID, err)
+				// An opaque id beats a blank, as on the quarantine page.
+				f.Name = sub.FormID
+			}
+			form, forms[sub.FormID] = f.Name, f.Name
+		}
+		signals, err := d.Store.SubmissionSignals(sub.ID)
+		reasons := strings.Join(heldRow{Signals: signals}.Rules(), ", ")
+		if err != nil {
+			log.Printf("digest: signals for %s: %v", sub.ID, err)
+			reasons = "reason unavailable"
+		}
+		note := form
+		if reasons != "" {
+			note += ": " + reasons
+		}
+		// Who wrote is asked without the text, so that it never names them.
+		fields, _ := sender.Split(sub.Data)
+		others := make(map[string]string, len(fields))
+		for _, f := range fields {
+			others[f.Key] = f.Value
+		}
+		l.Items = append(l.Items, letter.Item{
+			Title: sender.Label(others),
+			Note:  note,
+			Value: fmt.Sprintf("score %d", sub.SpamScore),
+		})
+	}
+	return l
 }
 
 // Start runs the digest once a day until the process exits.

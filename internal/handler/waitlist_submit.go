@@ -138,28 +138,12 @@ func (h *WaitlistSubmitHandler) Handle(w http.ResponseWriter, r *http.Request) {
 // sendConfirmation sends the confirmation email, recovering from any panic.
 func (h *WaitlistSubmitHandler) sendConfirmation(wl store.Waitlist, email, name string, position int) {
 	safe.Do("waitlist submit: confirmation for "+email, func() {
-		vars := map[string]string{
-			"email":    email,
-			"name":     name,
-			"position": strconv.Itoa(position),
-		}
-		subject := substituteVars(wl.ConfirmSubject, vars)
-		body := substituteVars(wl.ConfirmBody, vars)
-		if err := h.Mailer.SendLetter(email, subject, letter.Letter{Body: []letter.Span{{Text: body}}}); err != nil {
+		subject, l := letter.ForWaitlist(wl.Name, wl.ConfirmSubject, wl.ConfirmBody,
+			letter.Person{Name: name, Email: email, Position: position})
+		if err := h.Mailer.SendLetter(email, subject, l); err != nil {
 			log.Printf("waitlist submit: confirmation email to %s failed: %v", email, err)
 		}
 	})
-}
-
-// substituteVars replaces {{key}} tokens with literal values via strings.NewReplacer.
-// Using literal replacement (not text/template execution) means signup-supplied
-// values cannot inject template directives.
-func substituteVars(s string, vars map[string]string) string {
-	pairs := make([]string, 0, len(vars)*2)
-	for k, v := range vars {
-		pairs = append(pairs, "{{"+k+"}}", v)
-	}
-	return strings.NewReplacer(pairs...).Replace(s)
 }
 
 // appendPosition adds a position query param to a redirect URL.
