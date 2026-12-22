@@ -344,7 +344,8 @@ func readHTML(text string) ([]element, string) {
 			_, text, _ = strings.Cut(text, "-->")
 			continue
 		}
-		m := tagOpen.FindStringSubmatch(text)
+		tag := firstTag(text)
+		m := tagOpen.FindStringSubmatch(tag)
 		if m == nil { // an end tag, a doctype, or a lone "<"
 			if len(text) > 1 && (text[1] == '/' || text[1] == '!') {
 				if formEnd.MatchString(text) {
@@ -364,14 +365,14 @@ func readHTML(text string) ([]element, string) {
 			form = forms
 		}
 		el.form = form
-		text = text[len(m[0]):]
+		tag, text = tag[len(m[0]):], text[len(m[0]):]
 		for {
-			a := tagAttr.FindStringSubmatch(text)
+			a := tagAttr.FindStringSubmatch(tag)
 			if a == nil {
 				break
 			}
 			el.attrs = append(el.attrs, attribute{strings.ToLower(a[1]), html.UnescapeString(a[2] + a[3] + a[4])})
-			text = text[len(a[0]):]
+			tag, text = tag[len(a[0]):], text[len(a[0]):]
 		}
 		_, text, _ = strings.Cut(text, ">")
 		words.WriteByte(' ')
@@ -388,6 +389,25 @@ func readHTML(text string) ([]element, string) {
 		out = append(out, el)
 	}
 	return out, strings.Join(strings.Fields(words.String()), " ")
+}
+
+// firstTag is text up to the first ">" that is not in quotes. The patterns are
+// many times quicker on a tag than on all the rest of a page.
+func firstTag(text string) string {
+	var quote rune
+	for i, c := range text {
+		switch {
+		case quote != 0:
+			if c == quote {
+				quote = 0
+			}
+		case c == '"' || c == '\'':
+			quote = c
+		case c == '>':
+			return text[:i+1]
+		}
+	}
+	return text
 }
 
 func (e element) attr(name string) string {

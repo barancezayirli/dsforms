@@ -16,7 +16,7 @@ SMTP — it just has nowhere to send the notification.
 | `SMTP_FROM` | For email | — | From address, e.g. `Formward <noreply@example.com>` |
 | `LISTEN_ADDR` | No | `:8080` | HTTP listen address |
 | `BASE_URL` | No | — | Public URL. Sets the `Secure` cookie flag, builds links in emails, and acts as one of the origins `_redirect` may point at. |
-| `DB_PATH` | No | `/data/dsforms.db` | SQLite database path |
+| `DB_PATH` | No | `/data/formward.db` | SQLite database path. Unset, an install that has `/data/dsforms.db` from before the rename keeps using it. With both files there, the app does not start until this names one. |
 | `SPAM_THRESHOLD` | No | `6` | Score at or above which a submission is held for review. Clamped to 1–20; `0` or unset means the default. Each form can override it in its settings. |
 | `DIGEST_TO` | No | — | Address for the daily quarantine digest. Empty disables it. |
 | `RATE_BURST` | No | `5` | Max form submissions per IP in a burst |

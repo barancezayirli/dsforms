@@ -65,3 +65,13 @@
 - 2026-12-21 23:13 T7 fix round 2 b37279b, gates 6/6, 294 browser tests; third look and evidence check started. T6 third look: nothing critical, four points accepted
 - 2026-12-21 23:14 T7 tried by hand in the built program at b37279b: 17 of 17 checks; evidence complete (gate ran on b37279b). T6 quicker kill test a18fc39
 - 2026-12-21 23:16 T7 done: gates passed at d2f9749
+- 2026-12-21 23:16 T9 claimed by phase-1/t9-inbox; tests started
+- 2026-12-21 23:24 T6 tests for the last points 01776de, feature/phase-1 merged in; fix round 4 started
+- 2026-12-21 23:33 T6 fix round 4 cee52a2, ef46124; last narrow look and three small test changes started
+- 2026-12-21 23:35 T6 last look (1,120 mixes tried): nothing critical, three rare points accepted
+- 2026-12-21 23:42 T6 tests for the last three points 4fd27ed; one changed from a warning to a refusal
+- 2026-12-21 23:44 T6 tests complete at 23a4c2f; fix round 5, the last, started
+- 2026-12-21 23:49 T9 tests d9fe0b3; two more asked
+- 2026-12-21 23:52 T9 tests complete at eed16dd; build started
+- 2026-12-22 00:01 T6 done: gates passed at a8063c0
+- 2026-12-22 00:02 T8 claimed by phase-1/t8-upgrade-proof; data and tests started

@@ -30,3 +30,4 @@ Lead, 2026-12-21, after the second look:
 - Every refusal is tested by doing what it says.
 - An owner who moved the old data file back and one who deleted it leave the same files behind, so the message about a log that is still aside names both cases and what to do in each.
 - Unfinished copies that 1.3.0 left in the temp folder are not removed: they are named like an owner's own backups.
+- A data file that was moved, with a link in its place, and whose log was left beside the link: the app does not start until the owner has moved that log. SQLite never reads it there, and the first start would make it useless. When the file has a log of its own, it has been in use since, and the app starts with a warning.

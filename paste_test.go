@@ -101,6 +101,67 @@ func TestTheCodeToPasteIsRightForAnyLandingPage(t *testing.T) { // GRD-AC26
 	}
 }
 
+func TestTheCodeToPasteIsRightForAnyAddressOfTheApp(t *testing.T) { // GRD-AC26
+	t.Parallel()
+	for _, base := range []string{
+		`https://forms.example`,
+		`https://forms.example/a?b=1&copy=2`,
+		`https://forms.example/a?b=1&amp;b=2`,
+		`https://forms.example/"a"`,
+		`https://forms.example/'a'`,
+		`https://forms.example/"><img src=x>`,
+	} {
+		for kind, p := range pastes {
+			r, s := oauthRouter(t, base, false)
+			if err := p.make(s, ""); err != nil {
+				t.Fatal(err)
+			}
+			a := must(t, admin(t, r).get(p.settings), 200)
+			_, code, found := strings.Cut(a.words, `<form method="POST"`)
+			if !found {
+				t.Fatalf("GRD-AC26 the settings of a %s show no code to paste: %.300q", kind, a.words)
+			}
+			elements, _ := readHTML(`<form method="POST"` + code)
+			form, want := elements[0], base+map[string]string{"form": "/f/f1", "waitlist": "/w/f1"}[kind]
+			if got := form.attr("action"); got != want || len(form.attrs) != 2 {
+				t.Errorf("GRD-AC26 %s: pasted, the code sends to %q, with the attributes %q; want only to %q", kind, got, form.attrs, want)
+			}
+			if slices.ContainsFunc(a.elements, func(el element) bool { return el.name == "img" }) {
+				t.Errorf("GRD-AC26 %s: the address became an element of our own page", kind)
+			}
+		}
+	}
+}
+
+// The part escapes what it is given by itself, so that no page has to remember it.
+func TestThePartWithTheCodeToPasteEscapesWhatItIsGiven(t *testing.T) { // GRD-AC26
+	t.Parallel()
+	templates, err := parseTemplates()
+	if err != nil {
+		t.Fatal(err)
+	}
+	const base, path, landing = `https://forms.example/"a"?b=1&copy=2`, `/f/"b"&copy=3`, `https://shop.example/?q="c"&copy=4`
+	for _, page := range []string{"form_edit.html", "waitlist_edit.html"} {
+		var body strings.Builder
+		given := map[string]any{"ID": "x", "Copy": "Copy", "BaseURL": base, "Path": path, "Redirect": landing, "Signup": false, "Unread": false}
+		if err := templates[page].ExecuteTemplate(&body, "code", given); err != nil {
+			t.Fatal(err)
+		}
+		_, words := readHTML(body.String())
+		_, code, found := strings.Cut(words, `<form method="POST"`)
+		if !found {
+			t.Fatalf("GRD-AC26 the part shows no code: %q", words)
+		}
+		elements, _ := readHTML(`<form method="POST"` + code)
+		if got := elements[0].attr("action"); got != base+path {
+			t.Errorf("GRD-AC26 %s: pasted, the code sends to %q, want %q", page, got, base+path)
+		}
+		if !slices.ContainsFunc(elements, func(el element) bool { return el.attr("name") == "_redirect" && el.attr("value") == landing }) {
+			t.Errorf("GRD-AC26 %s: pasted, the code does not have the landing page %q: %q", page, landing, code)
+		}
+	}
+}
+
 var noCode = regexp.MustCompile(`(?i)\bcode can['’]t be shown right now\b`)
 
 // codeOrWhy fails unless the page shows the code of the saved form or waitlist,

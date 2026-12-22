@@ -36,7 +36,6 @@ type OverviewHandler struct {
 
 	RateBurst     int
 	RatePerMinute int
-	RetentionDays int
 }
 
 // dash is what a number that can't be read is shown as. Never 0: that is a

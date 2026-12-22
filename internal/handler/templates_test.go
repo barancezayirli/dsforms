@@ -554,7 +554,7 @@ func TestEmbedSnippetsRedirectToTheConfiguredOrigin(t *testing.T) {
 	}
 
 	snippet := regexp.MustCompile(`(?s)<pre[^>]*>.*?</pre>`)
-	postsToUs := regexp.MustCompile(`&lt;form method="POST" action="\{\{\.BaseURL\}\}`)
+	postsToUs := regexp.MustCompile(`&lt;form method="POST" action="\{\{(?:inPasted )?\.BaseURL\}\}`)
 	redirectInput := regexp.MustCompile(`name="_redirect" value="([^"]*)"`)
 
 	checked := 0
@@ -583,7 +583,7 @@ func TestEmbedSnippetsRedirectToTheConfiguredOrigin(t *testing.T) {
 	}
 
 	// The denominator. The settings of a form and of a waitlist share one snippet,
-	// the part "code"; paste_test.go reads the value it gives on both pages.
+	// the part "code"; paste_test.go reads what it gives, on both pages and alone.
 	if checked < 1 {
 		t.Fatal("inspected no snippet; the snippet regex has " +
 			"stopped matching and this guard is checking nothing")

@@ -213,3 +213,15 @@ func TestANewFileIsSearchedOnceGitTracksIt(t *testing.T) {
 		t.Errorf("problems = %q, want the new file named", got)
 	}
 }
+
+// TestNothingWaitsForT6 is GRD-R6 and GRD-D4: the program and the data file have
+// their new names, so what is left of the old ones is kept for good, with its
+// reason.
+func TestNothingWaitsForT6(t *testing.T) {
+	t.Parallel()
+	for _, k := range List {
+		if k.Until == "T6" {
+			t.Errorf("GRD-R6 %s still keeps %q until T6", k.Place, k.Text)
+		}
+	}
+}
