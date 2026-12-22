@@ -11,3 +11,7 @@
 - On a phone the page shows the list; a chosen message takes its place, with "Back to the list". After "Not spam" or "Delete" the next message is shown, on a phone and on a computer.
 - After an action that loads the page again, the focus is on the notice that says what happened. This is one shared rule for all pages.
 - Ticks don't come back with "Back", and the question before deleting picked rows says how many.
+- "Empty quarantine" deletes what was held when the page was drawn. What arrived later stays, and the notice says so.
+- The notifications of several released messages go out one after another.
+- The box that shows a reason is a shared part, used in the inbox and in the quarantine.
+- Enter on a tick box does nothing.

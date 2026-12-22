@@ -107,3 +107,4 @@
 - 2026-12-22 02:46 F3 tests complete at c1679c6; build started
 - 2026-12-22 02:49 T11 test check: accepted and made stricter (423fd8a). No extra test for a typed GET: the route test covers it
 - 2026-12-22 02:52 T11 screen check done: 3 serious points (one also in the inbox), the rest small; decided. The code review runs
+- 2026-12-22 02:53 T11 code review done: 2 Critical, 4 Important, 6 Suggestions; all decided. Tests for them start when a place is free
