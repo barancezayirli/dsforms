@@ -382,7 +382,7 @@ Produces: `testdata/upgrade/v1.3.0.db` and `v1.1.0.db`, and the script that made
 - [ ] GRD-AC14
 
 ### T9 · Look: a form's inbox, a message, and search
-Status: todo
+Status: in progress
 Covers: GRD-R12, GRD-AC20, GRD-AC21, GRD-AC22, GRD-AC34, GRD-AC49, GRD-D23, GRD-D24
 Depends on: T5
 Touches: templates (form_detail, submission_detail, search, parts), internal/handler/submissions.go and search.go, static/app.css, static/app.js
