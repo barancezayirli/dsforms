@@ -131,7 +131,7 @@ Produces: module path `github.com/barancezayirli/formward`; `store.APITokenPrefi
 - [x] GRD-AC2 (`internal/mcpserver/mcpserver_test.go`, `oauth_routes_test.go`, `internal/handler/name_test.go`; also seen in the built program)
 
 ### T4 · Code: one file per subject
-Status: in progress
+Status: done
 Covers: T4-AC1, T4-AC2
 Depends on: T3
 Touches: internal/store, internal/handler/admin.go, .claude/workflow.conf
@@ -155,8 +155,8 @@ Produces: the files named in design §3a
 - T4-AC2: a test file has more than 750 lines → accepted (default)
 
 #### Criteria
-- [ ] T4-AC1 Every function, type, constant and comment is the same as before the move, only its file differs, and every test passes unchanged.
-- [ ] T4-AC2 No file in the store or the handlers, tests aside, is longer than 750 lines.
+- [x] T4-AC1 Every function, type, constant and comment is the same as before the move, only its file differs, and every test passes unchanged. (`T4-same.go`: 625 pieces, 0 differ; no test file edited)
+- [x] T4-AC2 No file in the store or the handlers, tests aside, is longer than 750 lines. (`layout_test.go`)
 
 ### T5 · Look: shared parts, the menu, and signing in
 Status: in progress
