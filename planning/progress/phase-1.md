@@ -51,3 +51,4 @@
 - 2026-12-21 22:34 T7 tests for the findings cff63a5; fix round 1 started
 - 2026-12-21 22:35 T6 second look: the first findings closed, seven new ones accepted (one critical)
 - 2026-12-21 22:38 F2 built, gates 6/6; strict review started. T6 gates 6/6 at c8a94bc, tests for the second look's points started
+- 2026-12-21 22:41 F2 reviewed (Opus): no critical, five findings accepted; tests for them started
