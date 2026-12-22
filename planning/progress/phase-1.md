@@ -179,3 +179,4 @@
 - 2026-12-22 13:51 F7: the review's findings built at 17c609b; in a second look, and the cause of a test that fails about once in 11 runs on Linux is looked for
 - 2026-12-22 13:56 F7 at c7a5685, tried by the lead: docker stop under 20 writers with three mail servers, all 484 posts told stored are there, no email twice, under 8 s; 42 cuts in the middle of a waitlist email to 60 people, nobody twice, all who aren't sure named on the page. Two findings of the second look go to the test author
 - 2026-12-22 13:56 T15, second part: backup, sqlfile, ratelimit and handler are over their minimum, 21 long test files split, two small faults in backup mended at cc0f2eb; store, broadcaster, main.go and GitHub's step after F7
+- 2026-12-22 14:14 T18 done: gates passed at 471ae56
