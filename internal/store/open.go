@@ -134,6 +134,17 @@ func oneNumber(ctx context.Context, conn driver.QueryerContext, query string) (n
 	return n, nil
 }
 
+// address is what a connection to the data file at name is opened with.
+func address(name, options string) string {
+	all := ourOptions
+	for _, option := range strings.Split(options, "&") {
+		if option != "" && !strings.HasPrefix(option, "mode=") {
+			all += "&" + option
+		}
+	}
+	return sqlfile.Address(name, all)
+}
+
 // openFile makes the pool for a data file that is there. path is a file's name,
 // or a file: address whose options are kept; options are further ones.
 func openFile(path, options string) (*sql.DB, *connector, string, error) {
@@ -152,13 +163,7 @@ func openFile(path, options string) (*sql.DB, *connector, string, error) {
 	if err != nil {
 		return nil, nil, "", fmt.Errorf("open database: %w", err)
 	}
-	all := ourOptions
-	for _, option := range strings.Split(options, "&") {
-		if option != "" && !strings.HasPrefix(option, "mode=") {
-			all += "&" + option
-		}
-	}
-	pool := &connector{name: name, address: sqlfile.Address(name, all), file: file}
+	pool := &connector{name: name, address: address(name, options), file: file}
 	db := sql.OpenDB(pool)
 	if err := db.Ping(); err != nil {
 		if !errors.As(err, new(movedError)) {

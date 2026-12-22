@@ -29,13 +29,15 @@ import (
 // what to move where.
 //
 //  1. The upload is made ready and brought up to date, the log written into
-//     FILE, and FILE held open:
+//     FILE, FILE held open, and the turn to write taken on the upload:
 //     nothing moved.
 //  2. FILE is set aside: refuses; FILE.rollback goes back, and the journal or
 //     log still beside FILE stays.
 //  3. Its journal, log and shared memory are set aside, in that order: refuses;
 //     all of them go back.
-//  4. The upload becomes FILE: opens the restored file, warns of what is aside.
+//  4. The upload's log and shared memory, then the upload, get FILE's names:
+//     until the upload has its name as after step 3, then opens the restored
+//     file, warns of what is aside.
 //  5. It is opened. The journal, log, shared memory and file set aside are
 //     removed, in that order: opens the restored file, and warns while one is
 //     left.
@@ -53,12 +55,12 @@ import (
 // A write that lands after step 1 is in the journal or log alone, which is why
 // they are set aside with the file and never removed before the restore stands.
 //
-// The restore takes the turn to write before step 1 and keeps it until the
-// database set aside is removed, or, when it is undone, until its files are back.
-// So no write is unfinished when it begins, and none is committed while it runs:
-// one that waited goes into the old file if that is in service again, and is
-// refused by the store if it is not. For as long it holds FILE's folder, so that
-// nothing is written into the uploaded database before it is there to stay.
+// The restore takes the turn to write on FILE before step 1, so that no write is
+// unfinished when it begins, and on the upload before anything moves. The second
+// lock is in the upload's shared memory and goes with it to FILE's names. Both
+// are kept until the database set aside is removed, or, when it is undone, until
+// its files are back. So who opens the restored file waits, and is stored if the
+// file stays; and whose file is gone when its turn comes is refused by the store.
 func Import(s Store, uploadedPath, dbPath string) error {
 	importMu.Lock()
 	defer importMu.Unlock()
@@ -81,7 +83,7 @@ func Import(s Store, uploadedPath, dbPath string) error {
 		return fmt.Errorf("%w: %w: cannot hold the current database while it is "+
 			"set aside: %w", ErrRejected, ErrNotAttempted, err)
 	}
-	giveBack, err := takeTurn(s.DB(), held, dbPath)
+	giveBack, err := takeTurn(s.DB(), held)
 	if err != nil {
 		if held != nil {
 			err = errors.Join(err, held.Close())
@@ -98,11 +100,71 @@ func Import(s Store, uploadedPath, dbPath string) error {
 	}
 	defer release()
 
+	upload, over, err := claim(uploadedPath)
+	if err != nil {
+		return rejected(err)
+	}
+
 	// Close before any filesystem operation so no write races the rename.
 	if err := s.DB().Close(); err != nil {
 		log.Printf("import: warning: close old db: %v", err)
 	}
-	return swap(s, uploadedPath, dbPath, release)
+	err = swap(s, uploadedPath, dbPath, release)
+	// An uploaded database that can neither be served nor removed keeps its turn
+	// until the program ends, so that nobody is told "stored" for what the way back
+	// from there would move away.
+	if now, statErr := os.Stat(dbPath); !errors.Is(err, ErrUnavailable) || statErr != nil || !os.SameFile(upload, now) {
+		over()
+	}
+	return err
+}
+
+// claim takes the turn to write on the upload, which nobody else has a reason to
+// hold, until over is called. file is the upload as it is on disk.
+func claim(uploadedPath string) (file os.FileInfo, over func(), err error) {
+	db, err := holdOpen(uploadedPath)
+	if err != nil {
+		return nil, nil, fmt.Errorf("claim the upload: %w", err)
+	}
+	if db == nil {
+		return nil, nil, fmt.Errorf("claim the upload: there is no %s", uploadedPath)
+	}
+	giveBack, err := turnOn(db)
+	if err == nil {
+		file, err = os.Stat(uploadedPath)
+	}
+	over = func() {
+		if giveBack != nil {
+			giveBack()
+		}
+		if err := db.Close(); err != nil {
+			log.Printf("import: warning: close the upload: %v", err)
+		}
+	}
+	if err != nil {
+		over()
+		return nil, nil, fmt.Errorf("claim the upload: %w", err)
+	}
+	return file, over, nil
+}
+
+// turnOn takes the turn to write on a database, which there is when no write is
+// unfinished. It is the caller's until giveBack.
+func turnOn(db *sql.DB) (giveBack func(), err error) {
+	ctx := context.Background()
+	turn, err := db.Conn(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if _, err := turn.ExecContext(ctx, "BEGIN IMMEDIATE"); err != nil {
+		return nil, errors.Join(err, turn.Close())
+	}
+	return sync.OnceFunc(func() {
+		_, err := turn.ExecContext(ctx, "ROLLBACK")
+		if err = errors.Join(err, turn.Close()); err != nil {
+			log.Printf("import: warning: give back the turn to write: %v", err)
+		}
+	}), nil
 }
 
 // ready makes the staged upload the file that will be in service, and refuses one
@@ -176,49 +238,28 @@ func nothingLeft(dbPath string) error {
 		ErrRejected, ErrNotAttempted, sqlfile.List(beside.Left), sqlfile.Away(beside.Left))
 }
 
-// takeTurn waits for the turn to write, which there is when no write is
-// unfinished, with it writes the log into the database, so that what is set
-// aside is whole, and holds the database's folder. Both are the caller's until
-// release. With turnWait over, no write of its own possible or no lock to be had,
-// there is an error and nothing has moved. held is nil with no database at the
-// path, which the swap says by itself.
-func takeTurn(db, held *sql.DB, dbPath string) (release func(), err error) {
+// takeTurn takes the turn to write on the database in service, and with it writes
+// the log into the file, so that what is set aside is whole. With turnWait over,
+// or no write of its own possible, there is an error and nothing has moved. held
+// is nil with no database at the path, which the swap says by itself.
+func takeTurn(db, held *sql.DB) (giveBack func(), err error) {
 	if held == nil {
 		return func() {}, nil
 	}
 	ctx, deadline := context.Background(), time.Now().Add(turnWait)
-	turn, err := held.Conn(ctx)
+	giveBack, err = turnOn(held)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("the current database is still being written: %w", err)
 	}
-	if _, err := turn.ExecContext(ctx, "BEGIN IMMEDIATE"); err != nil {
-		return nil, errors.Join(fmt.Errorf("the current database is still being written: %w", err), turn.Close())
-	}
-	giveBack := sync.OnceFunc(func() {
-		_, err := turn.ExecContext(ctx, "ROLLBACK")
-		if err = errors.Join(err, turn.Close()); err != nil {
-			log.Printf("import: warning: give back the turn to write: %v", err)
-		}
-	})
 	pooled, err := db.Conn(ctx)
 	if err == nil {
 		err = errors.Join(flush(ctx, pooled, deadline), pooled.Close())
 	}
-	var letGo func() error
-	if err == nil {
-		letGo, err = sqlfile.HoldForRestore(dbPath, time.Until(deadline))
-	}
 	if err != nil {
 		giveBack()
 		return nil, err
 	}
-	return sync.OnceFunc(func() {
-		// The folder first: who then gets the turn may write.
-		if err := letGo(); err != nil {
-			log.Printf("import: warning: let go of the database's folder: %v", err)
-		}
-		giveBack()
-	}), nil
+	return giveBack, nil
 }
 
 // flush writes the whole write-ahead log into the database file, waiting until
@@ -292,9 +333,10 @@ func swap(s Store, uploadedPath, dbPath string, release func()) error {
 		return rollBack(s, dbPath, false, release, fmt.Errorf("cannot set the current database aside: %w", err))
 	}
 	// Same filesystem by construction — the handler writes the upload beside the
-	// database precisely so this cannot fail with EXDEV.
-	if err := rename(uploadedPath, dbPath); err != nil {
-		return rollBack(s, dbPath, false, release, fmt.Errorf("the uploaded database could not be put into place: %w", err))
+	// database precisely so this cannot fail with EXDEV. The log and shared memory
+	// go first: the turn to write is in them.
+	if err := move(uploadedPath, dbPath, sqlfile.Files()); err != nil {
+		return rollBack(s, dbPath, true, release, fmt.Errorf("the uploaded database could not be put into place: %w", err))
 	}
 	if err := s.Reopen(dbPath); err != nil {
 		return rollBack(s, dbPath, true, release, fmt.Errorf("the restored database could not be opened: %w", err))
@@ -313,7 +355,7 @@ func swap(s Store, uploadedPath, dbPath string, release func()) error {
 const restartIsSafe = "A restart is safe: if something is missing, it stops and says what to do"
 
 // rollBack puts the previous database back and returns the right sentinel.
-// swapped says that the upload has taken the database's name.
+// swapped says that something of the upload may have the database's names.
 //
 // Not named recover — that is a builtin, and shadowing it inside a package that
 // may one day want a deferred recover is a trap for the next reader.

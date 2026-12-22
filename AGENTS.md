@@ -283,10 +283,12 @@ diagram claimed `mail` for two rounds because nobody did, and it claimed
   came; readers never do. SQLite by itself hands the turn to write to whoever
   asks at the right moment.
 - **A write is asked about as it is committed** (`internal/store/conn.go`): one
-  whose file is no longer under the data's name is refused, and so is one into
-  what a restore has put there and not yet finished. A restore keeps the turn to
-  write until it is finished or undone, and holds the data's folder
-  (`sqlfile.Restoring`). Else a writer is told "stored" for what is then gone.
+  whose file is no longer under the data's name is refused. A restore keeps the
+  turn to write until it is finished or undone, on the file it sets aside and on
+  the one it puts there. Else a writer is told "stored" for what is then gone.
+- **Nothing opens the data file beside SQLite.** Closing such a handle drops
+  every lock the program has on the file, the restore's turn too
+  (`own_file_test.go` lists who may open a file).
 - **A database's address is made by `internal/sqlfile`**, never by adding `?` to a
   name: a name can hold `?`, `#` and `%`.
 - **`cli` runs the commands** and only `main.go` imports it. It never calls

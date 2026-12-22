@@ -215,9 +215,10 @@ func (awayConnector) Driver() driver.Driver { return registered }
 
 // BringUpToDate gives the database at path, which is not the one in service, all
 // that this version needs, so that a restore has nothing to write into it once it
-// has the data's name.
+// has the data's name. It is opened as the data is, so that an option that writes
+// has written before then too.
 func (s *Store) BringUpToDate(path string) error {
-	db, _, _, err := openFile(path, "")
+	db, _, _, err := openFile(path, s.options)
 	if err != nil {
 		return err
 	}
@@ -230,7 +231,14 @@ func (s *Store) BringUpToDate(path string) error {
 func (s *Store) Reopen(path string) error {
 	// Never makes the file: an empty one here would be reported as a restore or
 	// a rollback that worked.
-	newDB, pool, _, err := openFile(path, s.options)
+	name, query, _ := sqlfile.Parse(path)
+	options := s.options
+	if query != "" {
+		options = query
+	}
+	// With our own options alone: the restore still has the turn to write, and an
+	// option of the address that writes would wait for it.
+	newDB, pool, _, err := openFile(name, "")
 	if err != nil {
 		return fmt.Errorf("reopen: %w", err)
 	}
@@ -241,6 +249,10 @@ func (s *Store) Reopen(path string) error {
 		newDB.Close()
 		return fmt.Errorf("reopen: %w", err)
 	}
+	// Every connection from here on has the address's options, the idle ones too.
+	pool.address = address(pool.name, options)
+	newDB.SetMaxIdleConns(0)
+	newDB.SetMaxIdleConns(2)
 	// Swap under the write lock, so no reader can observe the field mid-change.
 	s.mu.Lock()
 	defer s.mu.Unlock()
