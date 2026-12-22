@@ -467,15 +467,15 @@ func ownNameIn(guide string) string {
 
 // journeys walks each round for each reader: without an error, and then once for
 // each line, with an error there. It returns what goes wrong, and the plans.
-func journeys(guide string) (problems []string, plans map[string][]string) {
-	w := waysOf(guide)
+func journeys(guide string) ([]string, map[string][]string) {
+	var problems []string
+	w, plans := waysOf(guide), map[string][]string{}
 	has := func(steps []step, verb string) int {
 		return slices.IndexFunc(steps, func(s step) bool { return s.has(verb) })
 	}
 	if len(w.clean) == 0 || has(w.forward, "create") < 0 || has(w.back, "create") < 0 || has(w.back, "start") <= has(w.back, "create") {
-		return []string{"it needs, for one container: forward, a block that removes the old one after the others; to go back, first a block that makes dsforms-old again, for a reader who has none, then one block that starts it, for everybody"}, nil
+		return []string{"it needs, for one container: forward, a block that removes the old one after the others; to go back, first a block that makes dsforms-old again, for a reader who has none, then one block that starts it, for everybody"}, plans
 	}
-	plans = map[string][]string{}
 	own := ownNameIn(guide)
 	if own == "" {
 		problems = append(problems, "it has no line like `docker rename web dsforms` for a container with another name")
