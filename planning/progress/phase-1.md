@@ -85,3 +85,4 @@
 - 2026-12-22 00:44 T9 failing tests at 22042cb (local); fix round started
 - 2026-12-22 00:53 T10 tests written (local, not pushed); decided; the build waits for T9. T8: 1.1.0 comparison started
 - 2026-12-22 00:56 T9 fix round at 8b250d5, gates 6/6, 327 browser tests; tried by hand 21/21; second look and evidence check started
+- 2026-12-22 01:03 T9 evidence ok; second look: three findings not closed in general, one new; tests, then escalation

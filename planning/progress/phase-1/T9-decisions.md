@@ -15,3 +15,7 @@
 - Gone on purpose, since the design has none: the "read" tag, bold words in the search line, icons on "Get the snippet" and "Check quarantine".
 - When none of the naming fields was filled in and another value stands as the sender, the preview keeps that field with its name.
 - A quoted address keeps its quotes in the Reply link. The email under a name is cut at 100 characters in lists.
+- A field without a name is an ordinary field; it never names the sender.
+- A search counts its first 50 different parts, whatever joins them; this replaces "50 different words".
+- Every answer to an opened message brings the list up to date, also when that message is no longer shown.
+- A list's cut folds blanks first, and never splits what a reader sees as one character.
