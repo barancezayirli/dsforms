@@ -88,7 +88,7 @@
 {{define "code"}}
 {{if .Unread}}<p class="muted">The code can't be shown right now.</p>{{else}}
 <div class="code-row">
-  <pre class="code" {{with .ID}}id="{{.}}"{{end}} tabindex="0">{{if .Path}}&lt;form method="POST" action="{{.BaseURL}}{{.Path}}"&gt;
+  <pre class="code" {{with .ID}}id="{{.}}"{{end}} tabindex="0">{{if .Path}}&lt;form method="POST" action="{{inPasted .BaseURL}}{{inPasted .Path}}"&gt;
 {{if .Signup}}  &lt;input type="email" name="email" required&gt;{{else}}  &lt;input type="text"  name="name"    required&gt;
   &lt;input type="email" name="email"   required&gt;
   &lt;textarea name="message" required&gt;&lt;/textarea&gt;{{end}}

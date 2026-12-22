@@ -18,10 +18,12 @@ changing anything; it is written for whoever does the work next.
 
 ```
 formward/
-├── main.go                    # CLI dispatch + server wiring, no logic
+├── main.go                    # Server wiring, no logic
 ├── internal/
-│   ├── config/                # Environment loading
+│   ├── cli/                   # The user, token and backup commands
+│   ├── config/                # Environment loading, and where the data is
 │   ├── store/                 # Every SQL statement in the project
+│   ├── sqlfile/               # A database's files, their names and SQLite addresses
 │   ├── screen/                # The spam hold/accept decision, sealed
 │   ├── urlsafe/               # Which URLs we hand out or call
 │   ├── auth/                  # Session tokens + RequireAuth
@@ -31,6 +33,7 @@ formward/
 │   ├── ratelimit/             # Token bucket + login guard
 │   ├── backup/                # Export (VACUUM INTO) + import (atomic swap)
 │   ├── astcheck/              # Shared harness for the structural guards
+│   ├── dirstate/              # What a folder holds and what a message says to do with it, for tests
 │   ├── oldname/               # The search for the old name, and what keeps it
 │   └── handler/               # HTTP handlers
 ├── templates/                 # Go html/template

@@ -13,21 +13,35 @@ From the command line — useful when you are locked out:
 
 ```bash
 # List users
-docker compose exec dsforms ./dsforms user list
+docker compose exec dsforms ./formward user list
 
 # Add a user
-docker compose exec dsforms ./dsforms user add alice secretpassword
+docker compose exec dsforms ./formward user add alice secretpassword
 
 # Reset a password
-docker compose exec dsforms ./dsforms user set-password admin a-new-passphrase
+docker compose exec dsforms ./formward user set-password admin a-new-passphrase
 
 # Delete a user
-docker compose exec dsforms ./dsforms user delete alice
+docker compose exec dsforms ./formward user delete alice
 ```
 
 The seeded `admin` / `admin` account is written directly rather than through the
 normal path, which is why it is shorter than the minimum and why the first run
 warns you to change it.
+
+## Where your data is
+
+Inside the container the data file is in `/data`. With our `docker-compose.yml`
+that is the `data` folder beside the compose file on your computer. With the
+`docker run` command of the README it is a Docker volume;
+`docker volume inspect` shows where that is.
+
+To choose another data file, set `DB_PATH` in `.env`, with the path as the
+container sees it, for example `DB_PATH=/data/formward.db`, then run
+`docker compose up -d`.
+
+Do not move, copy or rename the data files while a restore is running. If
+Formward refuses to start during one, wait and try again.
 
 ## Backups
 
@@ -37,7 +51,7 @@ From the command line:
 
 ```bash
 # Set BACKUP_LOCAL_DIR in .env first
-docker compose exec dsforms ./dsforms backup create
+docker compose exec dsforms ./formward backup create
 ```
 
 The snapshot is a standard SQLite file taken with `VACUUM INTO`, so it is safe
@@ -54,13 +68,14 @@ that `-wal` may hold writes the old database never checkpointed, and Formward
 installs no signal handler, so a container stop leaves them there.
 
 Move all three into a directory together, keeping their names. SQLite finds a
-log only at `<database>-wal`, so renaming them apart — `dsforms.db.old` beside
-`dsforms.db-wal.old` — detaches the log and the writes in it stop being visible.
+log only at `<database>-wal`, so renaming them apart — `formward.db.old` beside
+`formward.db-wal.old` — detaches the log and the writes in it stop being visible.
 They are still in the file: name it for the database it belongs to, here
-`dsforms.db.old-wal`, and it is found again, as long as nothing has opened that
-database for writing in the meantime. Not `dsforms.db-wal` — that name now
+`formward.db.old-wal`, and it is found again, as long as nothing has opened that
+database for writing in the meantime. Not `formward.db-wal` — that name now
 belongs to the database you restored, and SQLite would replay these frames over
 it.
+An install made before the rename has `dsforms.db`, and the same holds for it.
 
 Restoring through the Backups page is the safer route and does none of this by
 hand: it checkpoints the running database first and refuses outright if the log
@@ -100,7 +115,7 @@ That is the dangerous outcome, because nothing downstream can tell. The read is
 not atomic either, so the copy can come out torn instead — usually the louder
 failure, since a torn file tends to refuse to open or fail the integrity check,
 though one torn mid-checkpoint can be structurally valid and pass. Use the
-Backups page, `dsforms backup create`, or `VACUUM INTO` against the live
+Backups page, `formward backup create`, or `VACUUM INTO` against the live
 database itself.
 
 **A snapshot is still sensitive.** Nothing but those two tables is stripped, so
@@ -130,7 +145,12 @@ A restore replaces the live database, so it is written to fail safely:
 - The uploaded file is checked before anything is touched. A file that is not a
   valid Formward database is refused and nothing changes.
 - The existing database is set aside, not overwritten, until the replacement has
-  actually opened. If it does not, the original is put back and stays in service.
+  actually opened, and what SQLite keeps beside it goes with it. A database is up
+  to four files: the data file, `-journal`, `-wal` and `-shm`, so what is set
+  aside is `<DB_PATH>.rollback`, `<DB_PATH>.rollback-journal`,
+  `<DB_PATH>.rollback-wal` and `<DB_PATH>.rollback-shm`. If the replacement does
+  not open, they are put back and the original stays in service with every write
+  it took.
 - You are told which of those happened. *"That file was rejected"* means your
   database is untouched; *"your existing database is unchanged and still in
   use"* means the swap failed and was undone.
@@ -144,10 +164,33 @@ A restore replaces the live database, so it is written to fail safely:
   being read or cleaned, say — Formward goes by the reason SQLite gives. When
   that reason does not say, it reports the file as rejected rather than guess:
   so if re-uploading fails the same way, the server log is the place to look.
-- In the one case where neither works, the message names the file your data is
-  in (`<DB_PATH>.rollback`) and says not to restart before moving it back —
-  starting with no database there creates an empty one.
+- In the one case where neither works, the server log names each file to move and
+  where to. A restart is safe: if something is missing, the start stops and says
+  what to do.
 
-If a restore is interrupted by the process dying, Formward refuses to start
-another one while `<DB_PATH>.rollback` exists, because that file may be your
-only remaining copy.
+The server and every command refuse to start where opening the data file would
+leave messages behind: the data file is missing while its `.rollback` copy, a
+log or a journal is there, or a `.rollback-wal` or `.rollback-journal` is still
+there beside a data file that is back. The message names every file. To do what
+it says:
+
+- *Move `FILE.rollback` back to `FILE`* (and each file it names with it, to the
+  name it gives). *Leave `FILE-wal` where it is* when it says so.
+- *Put `FILE` back* from wherever you have it, *or move* the log or journal *to
+  another folder* if you do not need what is in it.
+- A log or journal that is still set aside beside a data file: *if you moved
+  `FILE.rollback` back to `FILE`, move `FILE.rollback-wal` to `FILE-wal`. If not,
+  move `FILE.rollback-wal` to another folder.*
+
+**The data file behind a link.** To move it to another disk and leave a link in
+its place, stop the app and move the file *and its `-wal`* (and `-journal`, when
+there is one): SQLite reads them beside the file the link leads to, not beside
+the link. A `LINK-wal` that was left behind stops the start, or is warned of,
+with what to do.
+
+Never copy a log or journal beside a data file it does not belong to: SQLite
+plays it into whatever file has the name.
+
+Formward also refuses to start another restore while anything set aside is left,
+because it may be your only remaining copy. Move the files it names to another
+folder, and restore again.

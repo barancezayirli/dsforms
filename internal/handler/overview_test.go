@@ -51,7 +51,6 @@ func overviewRouter(t *testing.T, s *store.Store) *chi.Mux {
 		Limiter:       ratelimit.NewLimiter(5, 5, time.Now),
 		RateBurst:     5,
 		RatePerMinute: 5,
-		RetentionDays: 30,
 	}
 
 	r := chi.NewRouter()

@@ -7,11 +7,13 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 
+	"github.com/barancezayirli/formward/internal/dirstate"
 	"github.com/barancezayirli/formward/internal/store"
 	_ "modernc.org/sqlite"
 )
@@ -114,40 +116,51 @@ func (b *slowReopenStore) Reopen(path string) error {
 // from a rolled-back one.
 func restoreFixture(t *testing.T) (live *store.Store, dbPath, uploadPath string) {
 	t.Helper()
-
-	dir := t.TempDir()
-	dbPath = filepath.Join(dir, "live.db")
-	live, err := store.New(dbPath)
+	files, err := fixtureFiles()
 	if err != nil {
-		t.Fatalf("store.New: %v", err)
+		t.Fatalf("making the two databases: %v", err)
 	}
-	if err := live.CreateForm(store.Form{ID: "f1", Name: "Original", EmailTo: "a@b.com"}); err != nil {
-		t.Fatalf("seeding live store: %v", err)
-	}
-
-	otherDir := t.TempDir()
-	otherPath := filepath.Join(otherDir, "other.db")
-	other, err := store.New(otherPath)
-	if err != nil {
-		t.Fatalf("store.New for backup: %v", err)
-	}
-	if err := other.CreateForm(store.Form{ID: "f2", Name: "Restored", EmailTo: "b@c.com"}); err != nil {
-		t.Fatalf("seeding backup store: %v", err)
-	}
-	other.Close()
-
 	// The upload lands beside the live database, which is what the handler now
 	// does and what keeps the swap a same-filesystem rename.
-	uploadPath = filepath.Join(dir, "upload.db")
-	data, err := os.ReadFile(otherPath)
-	if err != nil {
-		t.Fatalf("reading backup file: %v", err)
+	dir := t.TempDir()
+	dbPath, uploadPath = filepath.Join(dir, "live.db"), filepath.Join(dir, "upload.db")
+	for path, content := range map[string][]byte{dbPath: files[0], uploadPath: files[1]} {
+		if err := os.WriteFile(path, content, 0o644); err != nil {
+			t.Fatal(err)
+		}
 	}
-	if err := os.WriteFile(uploadPath, data, 0o644); err != nil {
-		t.Fatalf("writing upload: %v", err)
+	if live, err = store.Open(dbPath); err != nil {
+		t.Fatalf("store.Open: %v", err)
 	}
 	return live, dbPath, uploadPath
 }
+
+// fixtureFiles are the live database and the backup as closed files. Making one
+// waits for the disk many times, so it is done once and every test has its copy.
+var fixtureFiles = sync.OnceValues(func() (files [2][]byte, err error) {
+	dir, err := os.MkdirTemp("", "fixture-")
+	if err != nil {
+		return files, err
+	}
+	defer os.RemoveAll(dir)
+	for i, form := range []store.Form{
+		{ID: "f1", Name: "Original", EmailTo: "a@b.com"},
+		{ID: "f2", Name: "Restored", EmailTo: "b@c.com"},
+	} {
+		path := filepath.Join(dir, form.ID)
+		s, err := store.New(path)
+		if err != nil {
+			return files, err
+		}
+		if err := errors.Join(s.CreateForm(form), s.Close()); err != nil {
+			return files, err
+		}
+		if files[i], err = os.ReadFile(path); err != nil {
+			return files, err
+		}
+	}
+	return files, nil
+})
 
 // seedBackupFile writes a valid Formward database, holding a distinguishable
 // form, to path.
@@ -344,7 +357,8 @@ func TestImportReportsUnavailableWhenTheDatabaseIsGone(t *testing.T) {
 
 // TestImportReportsUnavailableWhenRollbackAlsoFails pins the one genuinely
 // unrecoverable state, so it is reported as itself rather than inferred from a
-// generic failure. It is the only outcome where the operator must restart.
+// generic failure. It is the only outcome where the operator must restart, and is
+// told that they can.
 func TestImportReportsUnavailableWhenRollbackAlsoFails(t *testing.T) {
 	t.Parallel()
 	live, dbPath, uploadPath := restoreFixture(t)
@@ -357,6 +371,9 @@ func TestImportReportsUnavailableWhenRollbackAlsoFails(t *testing.T) {
 	if errors.Is(err, ErrRolledBack) {
 		t.Error("ErrUnavailable must not also satisfy ErrRolledBack — they call for " +
 			"opposite operator responses")
+	}
+	if !strings.Contains(err.Error(), "restart is safe") {
+		t.Errorf("GRD-AC10 it does not say that a restart is safe: %v", err)
 	}
 }
 
@@ -462,15 +479,12 @@ func TestImportRefusesWhenTheWALCannotBeFullyFlushed(t *testing.T) {
 	}
 }
 
-// TestImportSaysWhereTheDatabaseIsWhenItCannotBePutBack covers the worst state
-// the function can reach, and the message is the point of the test.
-//
-// The replacement failed, and the previous database could not be renamed back.
-// Telling the operator only "restart the service" is actively harmful here:
-// starting with no database at dbPath makes store.New create an empty one and
-// re-seed the default admin login, on a public URL, while their real data sits
-// under a suffix nothing else in the codebase mentions.
-func TestImportSaysWhereTheDatabaseIsWhenItCannotBePutBack(t *testing.T) {
+// TestImportSaysSoWhenThePreviousDatabaseIsNowhere: the replacement failed, and
+// what was set aside is gone by then, so there is nothing to put back. The message
+// says that no database is there, and sends nobody to a file that is not there
+// either. What it says when the files are there is in
+// TestARestoreThatCannotBeUndoneSaysWhatToDo.
+func TestImportSaysSoWhenThePreviousDatabaseIsNowhere(t *testing.T) {
 	t.Parallel()
 	live, dbPath, uploadPath := restoreFixture(t)
 	s := &sabotagingStore{inner: live, parkPath: dbPath + rollbackSuffix}
@@ -483,12 +497,10 @@ func TestImportSaysWhereTheDatabaseIsWhenItCannotBePutBack(t *testing.T) {
 		t.Fatal("nothing was rolled back; reporting this as a rollback tells the " +
 			"operator their database is still in use when it is not")
 	}
-	for _, want := range []string{rollbackSuffix, "default admin"} {
-		if !strings.Contains(err.Error(), want) {
-			t.Errorf("the error does not mention %q, so the operator is not told where "+
-				"their database is or why restarting is dangerous:\n  %v", want, err)
-		}
+	if !strings.Contains(err.Error(), "no database at "+dbPath) {
+		t.Errorf("it does not say that there is no database at %s:\n%v", dbPath, err)
 	}
+	dirstate.NamesWhatIsThere(t, err.Error())
 }
 
 // TestImportDoesNotRaceWithReaders is the regression test for a data race this
@@ -556,12 +568,14 @@ func TestSweepStagedUploadsRemovesOnlyAbandonedUploads(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
 
-	stale := []string{"dsforms-import-123.db", "dsforms-import-abc.db"}
+	// Of the version before the new name and of this one (GRD-AC10).
+	stale := []string{"dsforms-import-123.db", "dsforms-import-abc.db", "formward-import-123.db", "formward-import-abc.db"}
 	keep := append(databaseFiles(),
 		"my-backup.db",                         // an operator's own file
 		"dsforms-backup-2026-12-21-030000.db",  // a backup made by command into the same folder
 		"formward-backup-2026-12-21-030000.db", // one downloaded from the page and put there
 		"dsforms-import-notes.txt",             // right prefix, wrong kind
+		"formward-import-notes.txt",
 	)
 	for _, n := range append(append([]string{}, stale...), keep...) {
 		if err := os.WriteFile(filepath.Join(dir, n), []byte("x"), 0o644); err != nil {
@@ -912,5 +926,73 @@ func TestValidationFailuresAreSortedToo(t *testing.T) {
 		t.Errorf("Import returned %v, want it to carry ErrNotAttempted: the file "+
 			"could not be read, which is not the same as it being a bad file, and "+
 			"re-uploading the same bytes hits the same wall", err)
+	}
+}
+
+// TestABackupAndARestoreInAFolderOfAnyName is GRD-R5: a folder's name can have
+// characters that mean something in an address. Every file a restore opens beside
+// the data file, and the snapshot in the temporary folder, is the one meant.
+func TestABackupAndARestoreInAFolderOfAnyName(t *testing.T) {
+	for _, folder := range []string{"my data", "what?", "a#b", "100%25", "file:data"} {
+		t.Run("GRD-R5 "+folder, func(t *testing.T) {
+			above := t.TempDir()
+			t.Chdir(above)
+			if err := os.Mkdir(folder, 0o700); err != nil {
+				t.Fatal(err)
+			}
+			t.Setenv("TMPDIR", filepath.Join(above, folder))
+			made, _, _ := restoreFixture(t)
+			if err := made.Close(); err != nil {
+				t.Fatal(err)
+			}
+			dbPath := filepath.Join(above, folder, "live.db")
+			live, err := store.New(dbPath)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer func() { live.Close() }()
+			if err := live.CreateForm(store.Form{ID: "f1", Name: "Kept"}); err != nil {
+				t.Fatal(err)
+			}
+			snapshot, err := Export(live.DB())
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := live.DeleteForm("f1"); err != nil {
+				t.Fatal(err)
+			}
+			if err := Import(live, snapshot, dbPath); err != nil {
+				t.Fatal(err)
+			}
+			if got := formNames(t, live); !slices.Equal(got, []string{"Kept"}) {
+				t.Errorf("after the restore it holds %q", got)
+			}
+			beside, err := os.ReadDir(above)
+			if err != nil || len(beside) != 1 {
+				t.Errorf("beside the folder there is %v, %v; want nothing", beside, err)
+			}
+		})
+	}
+}
+
+// TestCheckingAnUploadNeverMakesOne is GRD-AC10: an upload that is gone, which a
+// start in the same folder can do, is an error, and no file is made under its name.
+func TestCheckingAnUploadNeverMakesOne(t *testing.T) {
+	live, dbPath, upload := restoreFixture(t)
+	defer live.Close()
+	if err := os.Remove(upload); err != nil {
+		t.Fatal(err)
+	}
+	if err := Validate(upload); err == nil {
+		t.Error("an upload that is not there was found good")
+	}
+	if err := Import(live, upload, dbPath); err == nil {
+		t.Error("an upload that is not there was restored")
+	}
+	if _, err := os.Lstat(upload); !os.IsNotExist(err) {
+		t.Errorf("a file was made in its place: %v", err)
+	}
+	if got := formNames(t, live); !slices.Equal(got, []string{"Original"}) {
+		t.Errorf("the data file holds %q", got)
 	}
 }

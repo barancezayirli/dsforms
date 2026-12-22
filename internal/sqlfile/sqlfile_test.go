@@ -1,0 +1,239 @@
+package sqlfile
+
+import (
+	"database/sql"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+
+	_ "modernc.org/sqlite"
+)
+
+// SQLite is the judge here: what it opens for an address, and where, is what this
+// package must say.
+
+// awkward are names whose characters mean something in an address, or look as if
+// they were escaped already.
+var awkward = []string{
+	"plain.db", "my shop.db", "what?.db", "what?mode=memory", "a#b.db", "100%.db", "a%20b.db", "a%3Fb.db", "a+b&c=d;e.db",
+	"\u00e9t\u00e9.db", "a'b\"c.db", "a:b.db", "a\\b.db", "[a]*.db", "file:a.db", ":memory:.db", " a ", "-a", "a\nb.db",
+}
+
+// opened lets SQLite open an address and returns the one file it made below dir,
+// with all of its folders; none when it made none.
+func opened(t *testing.T, dir, address string) string {
+	t.Helper()
+	db, err := sql.Open("sqlite", address)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	if _, err := db.Exec("CREATE TABLE IF NOT EXISTS made (x)"); err != nil {
+		t.Fatalf("SQLite does not open %q: %v", address, err)
+	}
+	var found []string
+	err = filepath.WalkDir(dir, func(path string, d os.DirEntry, err error) error {
+		if err == nil && d.Type().IsRegular() {
+			found = append(found, path)
+		}
+		return err
+	})
+	if err != nil || len(found) > 1 {
+		t.Fatalf("SQLite made %q for %q, %v; want one file at most", found, address, err)
+	}
+	return strings.Join(found, "")
+}
+
+// folder is one of the test's own, with a plain name and no link above it, in
+// which the test stands.
+func folder(t *testing.T, above string) string {
+	t.Helper()
+	dir, err := os.MkdirTemp(above, "in-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if dir, err = filepath.EvalSymlinks(dir); err != nil {
+		t.Fatal(err)
+	}
+	t.Chdir(dir)
+	return dir
+}
+
+// TestAnAddressIsOfTheFileWithExactlyThisName is GRD-R5, there and back.
+func TestAnAddressIsOfTheFileWithExactlyThisName(t *testing.T) {
+	above := t.TempDir()
+	for _, name := range awkward {
+		for _, in := range []string{"", "a folder ?#%25/"} {
+			t.Run("GRD-R5 "+in+name, func(t *testing.T) {
+				dir := folder(t, above)
+				if in != "" {
+					if err := os.Mkdir(filepath.Join(dir, in), 0o700); err != nil {
+						t.Fatal(err)
+					}
+				}
+				for _, full := range []string{dir + "/" + in + name, in + name} {
+					address := Address(full, "mode=rwc&_pragma=user_version(77)")
+					if got := opened(t, dir, address); got != dir+"/"+in+name {
+						t.Errorf("SQLite opens %q for the address %q of %q", got, address, full)
+					}
+					got, query, memory := Parse(address)
+					if got != full || query != "mode=rwc&_pragma=user_version(77)" || memory {
+						t.Errorf("Parse(%q) = %q, %q, %v; want the name %q and the options back", address, got, query, memory, full)
+					}
+				}
+			})
+		}
+	}
+	t.Run("GRD-R5 slashes at the start are no computer's name", func(t *testing.T) {
+		dir := folder(t, above)
+		for _, slashes := range []string{"/", "//", "///"} { // and the one dir starts with
+			if got := opened(t, dir, Address(slashes+dir+"/x.db", "mode=rwc")); got != dir+"/x.db" {
+				t.Errorf("with %q in front SQLite opens %q", slashes, got)
+			}
+		}
+	})
+}
+
+// TestParseReadsAnAddressAsSQLiteDoes is GRD-R5: whichever file SQLite opens for
+// an address, or none, is the one Parse names.
+func TestParseReadsAnAddressAsSQLiteDoes(t *testing.T) {
+	above := t.TempDir()
+	for _, tc := range []struct{ address, query string }{
+		{"file:x.db", ""},
+		{"file:DIR/x.db", ""},
+		{"file://DIR/x.db", ""},
+		{"file://localhostDIR/x.db", ""},
+		{"file:///DIR/x.db", ""},
+		{"file:DIR/x.db?", ""},
+		{"file:DIR/x.db?cache=private", "cache=private"},
+		{"file:DIR/x.db?cache=private&mode=rwc", "cache=private&mode=rwc"},
+		{"file:DIR/x.db#part", ""},
+		{"file:DIR/x.db?cache=private#part", "cache=private"},
+		{"file:DIR/x.db#part?mode=memory", ""},
+		{"file:DIR/x%2Edb", ""},
+		{"file:DIR/a%20b%3f%23%25.db", ""},
+		{"file:DIR/a+b.db", ""},
+		{"file:DIR/%C3%A9.db", ""},
+		{"file:DIR/100%.db", ""},
+		{"file:DIR/a%20b%.db", ""}, // one that is escaped, and one that only looks so
+		{"file:DIR/a%2.db", ""},
+		{"file:DIR/x.db?note=:memory:", "note=:memory:"},
+		{"file:DIR/:memory:.db", ""},
+		{"file::memory:", ""},
+		{"file::memory:?cache=private", "cache=private"},
+		{"file:%3Amemory:", ""},
+		{"file:DIR/x.db?mode=memory", "mode=memory"},
+		{"file:DIR/x.db?cache=private&mode=memory", "cache=private&mode=memory"},
+		{"file:DIR/x.db?mode=%6Demory", "mode=%6Demory"},
+		{"file:DIR/x.db?mode=memory&mode=rwc", "mode=memory&mode=rwc"}, // the last one counts
+		{"file:DIR/x.db?mode=rwc&mode=memory", "mode=rwc&mode=memory"},
+	} {
+		t.Run("GRD-R5 "+tc.address, func(t *testing.T) {
+			dir := folder(t, above)
+			address := strings.Replace(tc.address, "DIR", dir, 1)
+			name, query, memory := Parse(address)
+			if query != tc.query {
+				t.Errorf("Parse(%q) gives the options %q, want %q", address, query, tc.query)
+			}
+			made := opened(t, dir, address)
+			if memory != (made == "") {
+				t.Fatalf("Parse(%q) says in memory: %v, and SQLite made %q", address, memory, made)
+			}
+			if memory {
+				return
+			}
+			if !filepath.IsAbs(name) {
+				name = dir + "/" + name
+			}
+			if filepath.Clean(name) != made {
+				t.Errorf("Parse(%q) names %q, and SQLite made %q", address, name, made)
+			}
+		})
+	}
+	t.Run("GRD-R5 what is not an address comes back as it is", func(t *testing.T) {
+		for _, name := range slices.Concat(awkward, []string{"/data/x.db", "x.db?mode=memory", "FILE:x.db", "./file:x.db", "/data//x.db/"}) {
+			if strings.HasPrefix(name, "file:") {
+				continue
+			}
+			if got, query, memory := Parse(name); got != name || query != "" || memory {
+				t.Errorf("Parse(%q) = %q, %q, %v; want it back", name, got, query, memory)
+			}
+		}
+		if _, _, memory := Parse(":memory:"); !memory {
+			t.Error(":memory: is not in memory")
+		}
+	})
+}
+
+// TestCleanIsTheSameFile is GRD-R5: the shortest name is of the file SQLite opens
+// for the long one, and it is short.
+func TestCleanIsTheSameFile(t *testing.T) {
+	above := t.TempDir()
+	for _, tc := range []struct{ name, want string }{
+		{"DIR/x.db", "DIR/x.db"},
+		{"DIR/x.db/", "DIR/x.db"},
+		{"DIR//x.db//", "DIR/x.db"},
+		{"DIR/./x.db/.", "DIR/x.db"},
+		{"//DIR/x.db", "DIR/x.db"},
+		{"DIR/sub/../x.db", "DIR/x.db"},
+		{"DIR/sub/../sub/./../x.db", "DIR/x.db"},
+		{"DIR/link/../x.db", "DIR/other/x.db"},
+		// A folder that is not there has no link in it, so ".." only takes it away.
+		{"DIR/gone/../x.db", "DIR/x.db"},
+		{"DIR/gone/deeper/../../x.db", "DIR/x.db"},
+		{"DIR/gone/../sub/../x.db", "DIR/x.db"},
+		{"DIR/gone/../link/../x.db", "DIR/other/x.db"},
+		{"DIR/sub/gone/../../x.db", "DIR/x.db"},
+		{"DIR/link/gone/../../x.db", "DIR/other/x.db"},
+		{"DIR/nowhere/../x.db", "DIR/other/x.db"}, // a link to a folder that is not there
+		{"gone/../x.db", "x.db"},
+		{"gone/../../in/x.db", "../in/x.db"},
+		{"DIR/link/x.db", "DIR/link/x.db"}, // a link that is not left is no reason to change the name
+		{"DIR/link/../../x.db", "DIR/x.db"},
+		{"DIR/sub/up/../x.db", "TOP/x.db"},
+		{"x.db", "x.db"},
+		{"./x.db", "x.db"},
+		{"sub/../x.db", "x.db"},
+		{"sub//x.db/", "sub/x.db"},
+		{"link/../x.db", "other/x.db"},
+		{"../in/x.db", "../in/x.db"},
+		{"../in/../in/x.db", "../in/x.db"},
+		{"up/in/x.db", "up/in/x.db"},
+		{"up/../x.db", "../../x.db"}, // a link to the folder above, from inside
+		{" /x.db", " /x.db"},
+		{"what?#%.db", "what?#%.db"},
+	} {
+		t.Run("GRD-R5 "+tc.name, func(t *testing.T) {
+			top := folder(t, above)
+			dir := filepath.Join(top, "mid", "in")
+			for _, sub := range []string{"sub", "other/deep", " "} {
+				if err := os.MkdirAll(filepath.Join(dir, sub), 0o700); err != nil {
+					t.Fatal(err)
+				}
+			}
+			for link, to := range map[string]string{"link": "other/deep", "up": "..", "sub/up": "../..", "nowhere": "other/gone"} {
+				if err := os.Symlink(to, filepath.Join(dir, link)); err != nil {
+					t.Fatal(err)
+				}
+			}
+			t.Chdir(dir)
+			name, want := strings.Replace(tc.name, "DIR", dir, 1), strings.NewReplacer("DIR", dir, "TOP", top).Replace(tc.want)
+			got, err := Clean(name)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got != want {
+				t.Errorf("Clean(%q) = %q, want %q", name, got, want)
+			}
+			made, err := os.Stat(opened(t, top, Address(name, "mode=rwc")))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if short, err := os.Stat(got); err != nil || !os.SameFile(made, short) {
+				t.Errorf("Clean(%q) = %q is not the file SQLite opens: %v", name, got, err)
+			}
+		})
+	}
+}

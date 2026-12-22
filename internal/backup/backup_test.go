@@ -2,8 +2,11 @@ package backup
 
 import (
 	"bytes"
+	"context"
 	"database/sql"
+	"database/sql/driver"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -14,6 +17,27 @@ import (
 	"github.com/barancezayirli/formward/internal/store"
 	_ "modernc.org/sqlite"
 )
+
+// TestMain gives this package a folder for temporary files that goes with it:
+// what these tests export is left there.
+func TestMain(m *testing.M) {
+	if path := os.Getenv(commandFile); path != "" { // see undo_test.go
+		if err := beACommand(path, os.Stdin); err != nil {
+			panic(err)
+		}
+		os.Exit(0)
+	}
+	dir, err := os.MkdirTemp("", "backup-tests-")
+	if err != nil {
+		panic(err)
+	}
+	if err := os.Setenv("TMPDIR", dir); err != nil {
+		panic(err)
+	}
+	code := m.Run()
+	os.RemoveAll(dir)
+	os.Exit(code)
+}
 
 func testStore(t *testing.T) (*store.Store, string) {
 	t.Helper()
@@ -633,6 +657,10 @@ func TestSweepRemovesTheSidecarsToo(t *testing.T) {
 		"dsforms-import-123.db-wal",
 		"dsforms-import-123.db-shm",
 		"dsforms-import-456.db-journal",
+		"formward-import-123.db", // GRD-AC10: both versions'
+		"formward-import-123.db-wal",
+		"formward-import-123.db-shm",
+		"formward-import-456.db-journal",
 	}
 	keep := databaseFiles()
 	for _, name := range append(append([]string{}, leftovers...), keep...) {
@@ -858,5 +886,102 @@ func TestValidateTellsAnUnreadableSchemaFromAMissingTable(t *testing.T) {
 	// nothing naming the backup, the check, or the table it was reading.
 	if !strings.Contains(err.Error(), `"users"`) {
 		t.Errorf("error does not name what it was looking for: %v", err)
+	}
+}
+
+// watchedVacuum is a database that hands the one statement Export runs on it to a
+// test, which is how it sees where a snapshot is while it is being made.
+type watchedVacuum struct{ into func(path string) error }
+
+func (w watchedVacuum) Connect(context.Context) (driver.Conn, error) { return w, nil }
+func (w watchedVacuum) Driver() driver.Driver                        { return nil }
+func (w watchedVacuum) Prepare(query string) (driver.Stmt, error) {
+	return nil, fmt.Errorf("not expected: %s", query)
+}
+func (w watchedVacuum) Begin() (driver.Tx, error) {
+	return nil, errors.New("not expected: a transaction")
+}
+func (w watchedVacuum) Close() error { return nil }
+func (w watchedVacuum) ExecContext(_ context.Context, query string, args []driver.NamedValue) (driver.Result, error) {
+	if !strings.HasPrefix(query, "VACUUM INTO") || len(args) != 1 {
+		return nil, fmt.Errorf("not expected: %s %v", query, args)
+	}
+	return driver.ResultNoRows, w.into(args[0].Value.(string))
+}
+
+// TestASnapshotIsMadeWhereNobodyElseCanRead: it holds every message, and the
+// credentials until they are taken out, in a folder that every user of the
+// computer can look into. So it is made in one that is its owner's alone, and
+// when it fails nothing of it stays.
+func TestASnapshotIsMadeWhereNobodyElseCanRead(t *testing.T) {
+	live, _ := testStore(t)
+	defer live.Close()
+	real := func(path string) error {
+		_, err := live.DB().Exec("VACUUM INTO ?", path)
+		return err
+	}
+
+	for _, tc := range []struct {
+		name  string
+		into  func(path string) error
+		fails bool
+	}{
+		{"it is made", real, false},
+		{"it stops part way", func(path string) error {
+			if err := os.WriteFile(path, []byte("SQLite format 3"), 0o644); err != nil {
+				return err
+			}
+			return errors.New("database or disk is full")
+		}, true},
+		{"its credentials cannot be taken out", func(path string) error {
+			return os.WriteFile(path, []byte(strings.Repeat("not a database ", 100)), 0o644)
+		}, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			temp := t.TempDir()
+			t.Setenv("TMPDIR", temp)
+			asked := false
+			private := func(when, path string) {
+				folder := filepath.Dir(path)
+				info, err := os.Stat(folder)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if filepath.Dir(folder) != temp || info.Mode().Perm() != 0o700 {
+					t.Errorf("%s the snapshot is in %s with the rights %v, want a folder of its own in %s that only its owner can open",
+						when, folder, info.Mode().Perm(), temp)
+				}
+			}
+			db := sql.OpenDB(watchedVacuum{into: func(path string) error {
+				asked = true
+				private("while it is made", path)
+				return tc.into(path)
+			}})
+			defer db.Close()
+
+			path, err := Export(db)
+			if !asked {
+				t.Fatalf("nothing was exported: %v", err)
+			}
+			if tc.fails {
+				if err == nil || path != "" {
+					t.Errorf("it gave %q and %v, want an error and no path", path, err)
+				}
+				if left, err := os.ReadDir(temp); err != nil || len(left) != 0 {
+					t.Errorf("this is left of it: %v, %v", left, err)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			private("when it is done", path)
+			if err := Validate(path); err != nil {
+				t.Errorf("the snapshot is not whole: %v", err)
+			}
+			if beside, err := os.ReadDir(filepath.Dir(path)); err != nil || len(beside) != 1 {
+				t.Errorf("its folder holds %v, %v; want the snapshot alone", beside, err)
+			}
+		})
 	}
 }

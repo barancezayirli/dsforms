@@ -55,7 +55,7 @@ delete. No per-submission fee, no vendor, no Redis, no Postgres.
 ## Quick start
 
 ```bash
-docker run -d --name dsforms -p 8080:8080 \
+docker run -d --name formward -p 8080:8080 \
   -e SECRET_KEY="$(openssl rand -base64 32)" \
   -v dsforms_data:/data \
   ghcr.io/barancezayirli/dsforms:latest

@@ -10,13 +10,15 @@ COPY . .
 # published release rendered the "dev" fallback, including tagged ones. The
 # default keeps a plain `docker build` honest about being an untagged build.
 ARG VERSION=dev
-RUN CGO_ENABLED=0 go build -ldflags="-s -w -X main.version=${VERSION}" -o dsforms .
+RUN CGO_ENABLED=0 go build -ldflags="-s -w -X main.version=${VERSION}" -o formward .
 
 # Runtime stage
 FROM alpine:3.19
 RUN apk add --no-cache ca-certificates tzdata
 WORKDIR /app
-COPY --from=builder /app/dsforms .
+COPY --from=builder /app/formward .
+# The program's earlier name, which schedules and containers' own start commands use.
+RUN ln -s formward /app/dsforms
 VOLUME ["/data"]
 EXPOSE 8080
 
@@ -31,4 +33,4 @@ EXPOSE 8080
 HEALTHCHECK --interval=30s --timeout=3s --start-period=5s --retries=3 \
   CMD wget -qO- http://localhost:8080/healthz || exit 1
 
-CMD ["./dsforms"]
+CMD ["./formward"]

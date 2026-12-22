@@ -57,7 +57,7 @@ func (h *BackupHandler) Export(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "internal error", http.StatusInternalServerError)
 		return
 	}
-	defer os.Remove(tmpPath)
+	defer backup.Discard(tmpPath)
 
 	f, err := os.Open(tmpPath)
 	if err != nil {
@@ -114,7 +114,7 @@ func (h *BackupHandler) Import(w http.ResponseWriter, r *http.Request) {
 	// deployment, and it was live: at the feature's first commit the form field
 	// name still matched, so restores reached the rename and failed there. The
 	// later field-name mismatch only hid it for the last stretch.
-	tmp, err := os.CreateTemp(filepath.Dir(h.DBPath), "dsforms-import-*.db")
+	tmp, err := os.CreateTemp(filepath.Dir(h.DBPath), backup.StagedUploadPattern)
 	if err != nil {
 		log.Printf("backup import: create temp file beside %s: %v", h.DBPath, err)
 		flash.Set(w, h.SecretKey, "error",
@@ -144,8 +144,8 @@ func (h *BackupHandler) Import(w http.ResponseWriter, r *http.Request) {
 		switch {
 		case errors.Is(err, backup.ErrUnavailable):
 			flash.Set(w, h.SecretKey, "error",
-				"Restore failed and the database could not be reopened. "+
-					"The service needs to be restarted.")
+				"Restore failed and the database could not be reopened. Restart the service. "+
+					"A restart is safe: if something is missing, it stops and says what to do.")
 		case errors.Is(err, backup.ErrRolledBack):
 			flash.Set(w, h.SecretKey, "error",
 				"Restore failed. Your existing database is unchanged and still in use.")
