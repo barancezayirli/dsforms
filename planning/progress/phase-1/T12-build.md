@@ -21,3 +21,23 @@ Decisions:
 Left for T11: merge it first. The guide's table of old and new buttons is the words of GRD-D8.
 Left for later: the guide speaks of the new look and the new emails (T9, T10, T11); read it once when all
 are merged. Not checked: a proxy on real nginx or Caddy (the test reads the settings), a real release run.
+
+## Fix round
+
+Commits: 2e636c3 (merge of feature/phase-1), 937671d. No test edited.
+
+Passes: `go test ./...` but `TestTheQuarantineHasTheButtonsTheGuideNames` (until T11); fmt-check, lint;
+`T12-docker.sh` (every check, 340); `make e2e-changed` (no page changed). Gate: ends at step 5 on that one test
+(T12-gate2.out).
+
+**The lead runs `T12-docker.sh` before the merge, and again for the QA round (G8).**
+
+Done: G1 to G10 with P1 to P6. The guide is new for one container and the ways back; `type=raw,value=latest`
+left the workflow; the release skill makes `formward` public and looks signed out.
+
+Decisions:
+- Going back before the old one is removed reads its restart rule from the new container, not a fixed word.
+- The guide is 252 lines, over "about 220": the Compose and source ways are already short, the length is the
+  four one-container ways.
+
+Not tried: an IPv6 port binding, a second network, the old `docker-compose`, real nginx or Caddy.
