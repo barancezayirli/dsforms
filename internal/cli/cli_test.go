@@ -817,10 +817,10 @@ func TestACommandWithNoDataFileToOpen(t *testing.T) {
 	})
 }
 
-// TestARestoreBetweenLookingAndOpening is GRD-AC10 and GRD-AC12: a command finds
-// the data file, a restore sets it aside, and the command opens it. That is a plain
-// refusal, and nothing is made in the file's place, where the restore puts its own.
-func TestARestoreBetweenLookingAndOpening(t *testing.T) {
+// TestAFileThatGoesBetweenLookingAndOpening is GRD-AC10 and GRD-AC12: a command finds
+// the data file, its owner moves it, and the command opens it. That is a plain refusal,
+// and nothing is made in the file's place.
+func TestAFileThatGoesBetweenLookingAndOpening(t *testing.T) {
 	real := resolve
 	t.Cleanup(func() { resolve = real })
 	for _, args := range [][]string{
@@ -846,9 +846,8 @@ func TestARestoreBetweenLookingAndOpening(t *testing.T) {
 			if before == "" {
 				t.Fatal("it did not look through resolve, so this tests nothing")
 			}
-			if code != 1 || out != "" || !strings.HasPrefix(errOut, "Error") || !strings.Contains(errOut, in.path) ||
-				!strings.Contains(errOut, "restore") || !strings.Contains(errOut, "wait and try again") {
-				t.Errorf("ended with %d, %q, %q; want 1, the file named, and that a restore may be running: wait and try again", code, out, errOut)
+			if code != 1 || out != "" || !strings.HasPrefix(errOut, "Error") || !strings.Contains(errOut, in.path) {
+				t.Errorf("ended with %d, %q, %q; want 1 and the file named", code, out, errOut)
 			}
 			if after := dirstate.Of(t, filepath.Dir(in.path)); after != before {
 				t.Errorf("the folder changed.\nbefore:\n%s\nafter:\n%s", before, after)

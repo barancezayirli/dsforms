@@ -111,8 +111,7 @@ It deliberately does not verify database *integrity*. A corrupt database is not
 something a restart repairs, and failing a liveness probe on it turns a
 damaged-but-serving instance into a crash loop.
 
-What it does and does not catch, verified both ways: it catches a database
-handle that has been closed — the state a failed restore could leave behind, and
-the reason the endpoint exists. It does not catch the file being deleted out
+What it does and does not catch: it catches a database that no longer answers. It
+does not catch the file being deleted out
 from under a running process, because SQLite keeps the open inode and queries
 keep succeeding against a file that no longer has a name.

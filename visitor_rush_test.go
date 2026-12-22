@@ -1,11 +1,13 @@
 package main
 
 import (
+	"database/sql"
 	"net/http"
 	"strings"
 	"testing"
 
 	"github.com/barancezayirli/formward/internal/config"
+	"github.com/barancezayirli/formward/internal/sqlfile"
 )
 
 // What a visitor is told whose turn to be stored does not come in a rush.
@@ -31,6 +33,30 @@ func (p post) isToldBusy(t *testing.T, where string, a answer) {
 		t.Errorf("%s: the page does not say that it is busy: %.300q", where, a.words)
 	}
 	notStored(t, where, a, p.noun())
+}
+
+// keptIn is how often a marked post is in the data file at path.
+func keptIn(t *testing.T, path, mark string) (n int) {
+	t.Helper()
+	now := openShared(t, path)
+	defer now.Close()
+	if err := now.QueryRow(`SELECT (SELECT count(*) FROM submissions WHERE data LIKE '%"' || ?1 || '"%') + `+
+		`(SELECT count(*) FROM waitlist_entries WHERE email = ?1 || '@example.com')`, mark).Scan(&n); err != nil {
+		t.Fatal(err)
+	}
+	return n
+}
+
+// openShared opens a data file that others write to. Not openRead, which takes one
+// without a log for a file that nobody writes to, and then reads nonsense.
+func openShared(t *testing.T, path string) *sql.DB {
+	t.Helper()
+	db, err := sql.Open("sqlite", sqlfile.Address(path, "mode=rw&_pragma=busy_timeout(5000)"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { db.Close() })
+	return db
 }
 
 // eachForJSONToo are the posts as a browser and as a script send them.

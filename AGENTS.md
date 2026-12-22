@@ -210,11 +210,10 @@ Verified with `go list -f '{{join .Imports "\n"}}'`, not from memory:
 - `letter` → sender
 - `flash`, `oauth`, `redact`, `safe`, `sender`, `sqlfile` and `urlsafe` import nothing from `internal/`
 
-`backup` used to import `store`, for one parameter: `Import(s *store.Store, …)`,
-which called methods on it. Naming those in an interface `backup`
-declares itself dropped the import entirely. That is the rule below applied to a
-package that was already written — the dependency was never real, only spelled
-that way.
+`backup` used to import `store`, for the one parameter of a restore, which called
+methods on it. Naming those in an interface `backup` declares itself dropped the
+import entirely. That is the rule below applied to a package that was already
+written — the dependency was never real, only spelled that way.
 
 Note what `handler` does *not* import: **`mail`, `webhook` and `broadcaster`**.
 It reaches all three only through interfaces it declares itself, which is the
@@ -274,22 +273,19 @@ diagram claimed `mail` for two rounds because nobody did, and it claimed
   command and the server take the path from it.
 - **A data file that was found is never made again.** `ResolveDBPath` returns a
   `DataFile`. Unless it is `New`, it is opened with `store.Open`, which makes no
-  file; `store.New` makes one. A restore can take the file away between the look
-  and the open, and an empty file in its place is what the restore then takes for
-  the owner's data. Every connection of a pool is checked to be on the file that
-  was opened, after its first read, because SQLite opens the log by name only
-  then. A restore holds its own connection to the old file across the swap, so
-  that no other connection is the last to close and remove the new log.
+  file; `store.New` makes one. The file can be gone between the look and the open,
+  and an empty one in its place looks like the owner's data.
 - **Writers wait in one queue** (`internal/store/queue.go`), in the order they
   came; readers never do. SQLite by itself hands the turn to write to whoever
   asks at the right moment.
-- **A write is asked about as it is committed** (`internal/store/conn.go`): one
-  whose file is no longer under the data's name is refused. A restore keeps the
-  turn to write until it is finished or undone, on the file it sets aside and on
-  the one it puts there. Else a writer is told "stored" for what is then gone.
+- **A restore is one write** (`backup.Restore`, `Store.CopyFrom`). All that can fail
+  for a reason of the upload is done on the staged copy; then SQLite copies it into
+  the database in service, with its turn in the queue. No file is moved, no
+  connection closed, nothing undone. Do not bring back a swap: each of its steps
+  needed a rule of its own, and three times one was missing.
 - **Nothing opens the data file beside SQLite.** Closing such a handle drops
-  every lock the program has on the file, the restore's turn too
-  (`own_file_test.go` lists who may open a file).
+  every lock the program has on the file (`own_file_test.go` lists who may open a
+  file).
 - **A database's address is made by `internal/sqlfile`**, never by adding `?` to a
   name: a name can hold `?`, `#` and `%`.
 - **`cli` runs the commands** and only `main.go` imports it. It never calls
@@ -655,10 +651,10 @@ step turned out hollow; every one that did it caught a real regression later.
 an assumption about SQLite or the filesystem is worth as much as one that pins
 our own behaviour, because the sealed packages are exactly the ones whose
 correctness rests entirely outside them. `PRAGMA wal_checkpoint` reports
-contention as a *row value* with a nil error; `os.Rename` overwrites its
-destination; opening a missing SQLite file creates it. Each of those was assumed
+contention as a *row value* with a nil error; a `DELETE` leaves the bytes in the
+file; opening a missing SQLite file creates it. Each of those was assumed
 wrongly here, in reviewed and committed code, and each is four lines to pin —
-see `internal/backup/contracts_test.go`. Isolation bounds what can be wrong
+see `internal/backup/stripping_test.go`. Isolation bounds what can be wrong
 *together*; it does nothing about what you have to get right *alone*.
 
 **Pages are checked in a real browser.** `make e2e` builds the program, starts it
