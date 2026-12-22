@@ -2,7 +2,7 @@
 
 Commit: the one with `Tests: T8`. No stubs. Every test is green: what 1.3.0 left is all there. Nothing for a builder.
 
-**The data** (`testdata/upgrade/`, 1.4 MB): `go run ./testdata/upgrade/make.go` fills it in ten seconds, through pages, public
+**The data** (`testdata/upgrade/`, 1.2 MB): `go run ./testdata/upgrade/make.go` fills it in ten seconds, through pages, public
 addresses, commands, OAuth and MCP. The install begins on 0.5.2 (messages without a score), goes on with 1.3.0 built from its tag,
 and is killed in the middle of a waitlist email. `v1.1.0.db` is from the published image. `v1.3.0.json` is what 1.3.0 itself
 answered when it was started again on a copy; `made-up.json` has the passwords, tokens and keys; `v1.3.0.env` every setting.
