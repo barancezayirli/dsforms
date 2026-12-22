@@ -15,3 +15,6 @@ Lead, 2026-12-21, after the strict review:
 - A parked copy beside a data file in use is named in the log at the start.
 - A backup that fails part way leaves nothing under a backup's name, and the snapshot is made in a private folder.
 - A refusal is a plain sentence and exit code 1, not a panic.
+- SQLite opens the log by name only at the first read, so a found file is compared before opening and after that read, on every connection. If a restore got in between, the command stops without writing.
+- RATE_BURST and RATE_PER_MINUTE below 1 are refused by name, before a data file is made (1.3.0 stopped on them too).
+- After a failed backup no snapshot is kept.
