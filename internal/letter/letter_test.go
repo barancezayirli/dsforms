@@ -245,11 +245,13 @@ func TestAnAddressWithABlankInItIsNoLink(t *testing.T) {
 			for _, p := range []letter.Person{
 				{Name: "ada", Email: "ada@example.com", Position: 7},
 				{Email: "ada@example.com"}, // the blank is left empty, and was there all the same
-				{Name: "https://evil.example/", Email: "ada@example.com", Position: 7},
+				{Name: "<b>ada</b>", Email: "ada@example.com", Position: 7},
 			} {
-				said := strings.NewReplacer("{{name}}", p.Name, "{{email}}", p.Email, "{{position}}", map[int]string{7: "7"}[p.Position])
+				// T10-S5: an empty name has no blank before it.
+				said := strings.NewReplacer(" {{name}}", strings.TrimRight(" "+p.Name, " "), "{{name}}", p.Name, "{{email}}", p.Email, "{{position}}", map[int]string{7: "7"}[p.Position])
 				text := "Claim it (" + address + "), or see https://boxworks.example/help. Until then, {{name}}, https://boxworks.example/a"
-				e := render(t, letter.Letter{Title: "Hello", Body: letter.Fill(text, p)})
+				_, l := letter.ForWaitlist("Workshop places", "Hello", text, p)
+				e := render(t, l)
 				if got, want := e.Page.Links(), []string{"https://boxworks.example/help", "https://boxworks.example/a"}; !slices.Equal(got, want) {
 					t.Errorf("GRD-D17 with the name %q the links are %q, want %q", p.Name, got, want)
 				}
@@ -293,16 +295,56 @@ func TestLineBreaksAccentsAndEmojiAreKept(t *testing.T) {
 	}
 }
 
-// AGENTS.md §3
-func TestTheLetterAndTheSenderAreLeaves(t *testing.T) {
+// AGENTS.md §3. A name in a waitlist email is cut by the rule a list has (T10-N1),
+// so a letter may ask the sender package, and no other.
+func TestTheLetterAsksTheSenderPackageAloneAndThatAsksNone(t *testing.T) {
 	t.Parallel()
-	for _, dir := range []string{".", "../sender"} {
+	for dir, may := range map[string]string{".": "github.com/barancezayirli/formward/internal/sender", "../sender": ""} {
 		_, files := astcheck.Package(t, dir)
 		for path, f := range files {
 			for _, dep := range imports(f) {
-				if strings.HasPrefix(dep, "github.com/") {
-					t.Errorf("%s imports %s, and may import only the standard library", path, dep)
+				if strings.HasPrefix(dep, "github.com/") && dep != may {
+					t.Errorf("%s imports %s, and may import only the standard library and %q", path, dep, may)
 				}
+			}
+		}
+	}
+}
+
+// T10-S1: what a person typed runs in its own direction, and only that. An
+// element that says nothing runs as the one around it does.
+func TestWhatAPersonTypedTakesItsOwnDirection(t *testing.T) {
+	t.Parallel()
+	for _, quoted := range []bool{false, true} {
+		e := render(t, letter.Letter{
+			Brand: "Formward", Title: "the title", Intro: "the intro", Quoted: quoted,
+			Facts:  []letter.Fact{{Name: "field one", Value: "value one"}, {Name: "field two", Value: "value two"}},
+			Body:   []letter.Span{{Text: "the text https://boxworks.example/a goes on", Own: true}},
+			Items:  []letter.Item{{Title: "sender one", Note: "reason one", Value: "score 1"}, {Title: "sender two", Note: "reason two", Value: "score 2"}},
+			Button: &letter.Link{Text: "the button", URL: button}, After: "the quiet lines", Foot: "the foot", FootLink: &letter.Link{Text: "the link", URL: change},
+		})
+		runs := map[string]string{}
+		var walk func(p *postbox.Page, dir string)
+		walk = func(p *postbox.Page, dir string) {
+			if own, set := p.Attrs["dir"]; set {
+				dir = own
+			}
+			if words := strings.TrimSpace(p.Data); words != "" {
+				runs[words] = dir
+			}
+			for _, kid := range p.Kids {
+				walk(kid, dir)
+			}
+		}
+		walk(e.Page.All("body")[0], "")
+		for _, typed := range []string{"the title", "the intro", "value one", "value two", "the text", "goes on", "sender one", "sender two"} {
+			if got := runs[typed]; got != "auto" {
+				t.Errorf("T10-S1 %q runs %q, want its own way (auto)", typed, got)
+			}
+		}
+		for _, ours := range []string{"field one", "field two", "reason one", "score 1", "reason two", "score 2", "the button", "the quiet lines", "the foot", "the link"} {
+			if got, there := runs[ours]; !there || got != "" && got != "ltr" {
+				t.Errorf("T10-S1 %q runs %q (there: %v), want it to stay from left to right", ours, got, there)
 			}
 		}
 	}

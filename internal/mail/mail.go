@@ -21,7 +21,17 @@ type Mailer struct {
 	Pass    string
 	From    string
 	BaseURL string
+	Limits  Limits // left empty by the program
 }
+
+// Limits is how long a mail server may take. One that is 0 is the program's own.
+type Limits struct {
+	Step    time.Duration // to connect, and for each step of the talk
+	Confirm time.Duration // to answer once it has the whole email
+}
+
+// limits are the ones that count for m.
+func (m *Mailer) limits() Limits { panic("todo") }
 
 // SendNotification sends the email about a new message to the form's address,
 // dated when the message came in.

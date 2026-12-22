@@ -535,9 +535,10 @@ func TestAnEmailCutOffIsFinishedOnce(t *testing.T) { // GRD-R3
 		if e.Subject != "Doors open on Friday" {
 			t.Errorf("an email nobody asked for went to %s:\n%s", m.To, m.Raw)
 		}
-		// GRD-AC36: the rest get it in the new look, each with their own name.
+		// GRD-AC36: the rest get it in the new look, each with their own name, and one
+		// without a name has no blank for it (T10-S5).
 		who, _, _ := strings.Cut(m.To[0], "@")
-		e.Says(t, `Früher Zugang – "Launch" & more 🎈`, "Doors open on Friday", "Dear "+names[who]+",", "we open on Friday.")
+		e.Says(t, `Früher Zugang – "Launch" & more 🎈`, "Doors open on Friday", strings.TrimSpace("Dear "+names[who])+",", "we open on Friday.")
 	}
 	if want := slices.Clone(old.Mail["pending"]); !slices.Equal(slices.Sorted(slices.Values(to)), slices.Sorted(slices.Values(want))) {
 		t.Errorf("the email went to %q, want each of %q once, and none of %q again", to, want, old.Mail["sent"])

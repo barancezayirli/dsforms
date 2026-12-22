@@ -7,8 +7,10 @@ package postbox
 
 import (
 	"bufio"
+	"crypto/tls"
 	"errors"
 	"fmt"
+	"io"
 	"net"
 	"slices"
 	"strconv"
@@ -32,22 +34,38 @@ type Box struct {
 	Port int
 
 	// Answer decides what the server says to an email: "" takes it, "hold" never
-	// answers, and anything else is the server's answer, such as "550 no such
-	// person".
+	// answers, "end" hangs up, "endless" begins an answer that has no end, and
+	// anything else is the server's answer, such as "550 no such person".
 	Answer func(Mail) string
+
+	// Step decides, in the same words, what the server says before and after that:
+	// it is asked with "" for the greeting, and else with the word it was sent, such
+	// as "RCPT". "TLS" is the handshake and "TEXT" the reading of the email, where
+	// all but "" stops.
+	Step func(step string) string
+
+	// Cert makes the server offer to go on in private, with this certificate.
+	Cert *tls.Certificate
 
 	mu      sync.Mutex
 	got     []Mail
 	held    []Mail
 	arrived chan struct{}
+	closed  chan struct{}
+	once    sync.Once
 	from    net.Listener
 }
 
 // Open starts a server for one test.
 func Open(t testing.TB) *Box {
 	t.Helper()
-	b, err := Listen(nil)
-	if err != nil {
+	return Start(t, &Box{})
+}
+
+// Start is Open for a server that is told what to say from its first word on.
+func Start(t testing.TB, b *Box) *Box {
+	t.Helper()
+	if err := b.listen(); err != nil {
 		t.Fatalf("postbox: %v", err)
 	}
 	t.Cleanup(func() { b.Close() })
@@ -56,17 +74,22 @@ func Open(t testing.TB) *Box {
 
 // Listen starts a server with these answers; Close ends it.
 func Listen(answer func(Mail) string) (*Box, error) {
+	b := &Box{Answer: answer}
+	return b, b.listen()
+}
+
+func (b *Box) listen() error {
 	l, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
-		return nil, err
+		return err
 	}
 	host, port, err := net.SplitHostPort(l.Addr().String())
 	if err != nil {
-		return nil, err
+		return err
 	}
-	b := &Box{Host: host, Answer: answer, from: l, arrived: make(chan struct{}, 1)}
+	b.Host, b.from, b.arrived, b.closed = host, l, make(chan struct{}, 1), make(chan struct{})
 	if b.Port, err = strconv.Atoi(port); err != nil {
-		return nil, err
+		return err
 	}
 	go func() {
 		for {
@@ -77,13 +100,16 @@ func Listen(answer func(Mail) string) (*Box, error) {
 			go b.serve(conn)
 		}
 	}()
-	return b, nil
+	return nil
 }
 
 // Close ends the server.
-func (b *Box) Close() error { return b.from.Close() }
+func (b *Box) Close() error {
+	b.once.Do(func() { close(b.closed) })
+	return b.from.Close()
+}
 
-// Held is every email the server has never answered.
+// Held is every email the server was given and never answered.
 func (b *Box) Held() []Mail {
 	b.mu.Lock()
 	defer b.mu.Unlock()
@@ -134,8 +160,7 @@ func (b *Box) take(m Mail) string {
 	switch says {
 	case "":
 		b.got = append(b.got, m)
-		says = "250 taken"
-	case "hold":
+	case "hold", "end", "endless":
 		b.held = append(b.held, m)
 	default:
 		return says
@@ -148,43 +173,93 @@ func (b *Box) take(m Mail) string {
 }
 
 func (b *Box) serve(conn net.Conn) {
-	defer conn.Close()
+	defer func() { conn.Close() }()
 	in := bufio.NewReader(conn)
-	say := func(line string) { fmt.Fprintf(conn, "%s\r\n", line) }
-	say("220 postbox")
+	step := func(name string) string {
+		if b.Step == nil {
+			return ""
+		}
+		return b.Step(name)
+	}
+	// answer says the usual thing, or what a test wants instead. ok is false when
+	// the talk is over.
+	answer := func(instead, usual string) (ok bool) {
+		switch instead {
+		case "":
+			instead = usual
+		case "hold":
+			return true
+		case "end":
+			return false
+		case "endless":
+			for pace := time.NewTicker(5 * time.Millisecond); ; <-pace.C {
+				if _, err := fmt.Fprintf(conn, "%s-and more\r\n", usual[:3]); err != nil {
+					pace.Stop()
+					return false // the other side has hung up
+				}
+			}
+		}
+		_, err := fmt.Fprintf(conn, "%s\r\n", instead)
+		return err == nil
+	}
+	if !answer(step(""), "220 postbox") {
+		return
+	}
 	var m Mail
+	private := b.Cert == nil
 	for {
 		line, err := in.ReadString('\n')
 		if err != nil {
 			return
 		}
 		verb, rest, _ := strings.Cut(strings.TrimRight(line, "\r\n"), " ")
-		switch strings.ToUpper(verb) {
+		verb = strings.ToUpper(verb)
+		instead, usual := step(verb), "250 ok"
+		switch verb {
 		case "EHLO":
 			// No 8BITMIME: an email with bare accents in it is not allowed here.
-			say("250-postbox\r\n250 AUTH PLAIN")
+			usual = "250-postbox\r\n250 AUTH PLAIN"
+			if !private {
+				usual = "250-postbox\r\n250-STARTTLS\r\n250 AUTH PLAIN"
+			}
+		case "STARTTLS":
+			usual = "220 go on"
 		case "AUTH":
-			m.Login = strings.TrimPrefix(rest, "PLAIN ")
-			say("235 welcome")
+			m.Login, usual = strings.TrimPrefix(rest, "PLAIN "), "235 welcome"
 		case "MAIL":
 			m = Mail{Login: m.Login, From: bare(rest, "FROM:")}
-			say("250 ok")
 		case "RCPT":
 			m.To = append(m.To, bare(rest, "TO:"))
-			say("250 ok")
 		case "DATA":
-			say("354 go on")
+			usual = "354 go on"
+		case "QUIT":
+			usual = "221 bye"
+		}
+		if !answer(instead, usual) || verb == "QUIT" && instead == "" {
+			return
+		}
+		if instead != "" {
+			continue
+		}
+		switch verb {
+		case "STARTTLS":
+			if step("TLS") != "" {
+				_, _ = io.Copy(io.Discard, conn) // until the other side hangs up
+				return
+			}
+			conn = tls.Server(conn, &tls.Config{Certificates: []tls.Certificate{*b.Cert}})
+			in, private = bufio.NewReader(conn), true
+		case "DATA":
+			if step("TEXT") != "" {
+				<-b.closed // it stays open, and nobody reads
+				return
+			}
 			if m.Raw, err = data(in); err != nil {
 				return
 			}
-			if says := b.take(m); says != "hold" {
-				say(says)
+			if says := b.take(m); !answer(says, "250 taken") {
+				return
 			}
-		case "QUIT":
-			say("221 bye")
-			return
-		default:
-			say("250 ok")
 		}
 	}
 }

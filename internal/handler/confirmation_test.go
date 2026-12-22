@@ -79,27 +79,34 @@ func TestTheConfirmationOfASignup(t *testing.T) {
 func TestTheConfirmationForSomeoneWithoutAName(t *testing.T) {
 	t.Parallel()
 	e := confirmed(t, workshop, url.Values{})
-	e.Says(t, "Hi ,", "you are number 3")
-	e.NeverSays(t, "{{")
+	e.Says(t, "Hi, you are number 3") // T10-S5
+	e.NeverSays(t, "{{", "Hi ,")
 }
 
-// GRD-R21, GRD-AC38, GRD-D17, design E8
+// GRD-R21, GRD-AC38, GRD-D17, design E8. T10-N1: a name with a web address in it
+// is left out, so an address that is there is the owner's.
 func TestWhatAVisitorTypesIsTextInTheConfirmation(t *testing.T) {
 	t.Parallel()
 	wl := workshop
 	wl.ConfirmSubject = "Welcome, {{name}}"
 	wl.ConfirmBody = "Hi {{name}}, see https://boxworks.example/places for more."
 	harmless := confirmed(t, wl, url.Values{"name": {"Hannah"}})
-	for _, typed := range []string{
-		`<a href="https://evil.example">claim it</a>`,
-		"https://evil.example/claim",
-		"{{email}}",
-		"{{position}} {{name}}",
-		"</style><img src=x>",
-		"Ada\r\n\r\n--x\r\nContent-Type: text/html\r\n\r\n<b>eve</b>",
+	for typed, name := range map[string]string{
+		`<a href="https://evil.example">claim it</a>`:                 "",
+		"https://evil.example/claim":                                  "",
+		"Ada, claim it at evil.example":                               "",
+		"{{email}}":                                                   " {{email}}",
+		"{{position}} {{name}}":                                       " {{position}} {{name}}",
+		"</style><img src=x>":                                         " </style><img src=x>",
+		"Ada\r\n\r\n--x\r\nContent-Type: text/html\r\n\r\n<b>eve</b>": " Ada --x Content-Type: text/html <b>eve</b>",
+		strings.Repeat("ğ", 101):                                      " " + strings.Repeat("ğ", 100) + "…",
 	} {
-		e := confirmed(t, wl, url.Values{"name": {typed}})
-		e.Says(t, "Workshop places", "Welcome, ", "Hi "+typed+", see https://boxworks.example/places for more.")
+		e := confirmed(t, wl, url.Values{"name": {typed}, "city": {"https://evil.example/city"}})
+		e.Says(t, "Workshop places", "Welcome,"+name+" Hi"+name+", see https://boxworks.example/places for more.")
+		e.NeverSays(t, "evil.example")
+		if e.Subject != "Welcome,"+name {
+			t.Errorf("T10-N1 with the name %q the subject is %q, want %q", typed, e.Subject, "Welcome,"+name)
+		}
 		if got, want := e.Page.Shape(), harmless.Page.Shape(); got != want {
 			t.Errorf("GRD-AC38 %q changed the elements to\n%s\nwant\n%s", typed, got, want)
 		}
@@ -118,15 +125,18 @@ func TestANameInTheSubjectOfTheConfirmation(t *testing.T) {
 	wl.ConfirmSubject = "Welcome, {{name}}"
 	harmless := confirmed(t, wl, url.Values{"name": {"Hannah"}})
 	for _, br := range postbox.Breaks {
-		e := confirmed(t, wl, url.Values{"name": {"Hannah" + br + "Bcc: eve@evil.example"}})
+		e := confirmed(t, wl, url.Values{"name": {"Hannah" + br + "Bcc: eve"}})
 		postbox.SameHeaders(t, e, harmless)
 		postbox.Unbroken(t, "the subject", e.Subject)
-		if !strings.HasPrefix(e.Subject, "Welcome, Hannah") || !strings.HasSuffix(e.Subject, "eve@evil.example") {
+		if !strings.HasPrefix(e.Subject, "Welcome, Hannah") || !strings.HasSuffix(e.Subject, "Bcc: eve") {
 			t.Errorf("T10-AC1 with %q the subject is %q", br, e.Subject)
 		}
 	}
-	if e := confirmed(t, wl, url.Values{"name": {"Çağla Yılmaz"}}); e.Subject != "Welcome, Çağla Yılmaz" {
-		t.Errorf("T10-AC1 the subject is %q", e.Subject)
+	wl.ConfirmSubject = "{{name}}"
+	for _, name := range []string{"Çağla Yılmaz", "=?utf-8?q?x?=", "=?iso-8859-9?q?Y=FD?="} { // T10-4: the letters typed
+		if e := confirmed(t, wl, url.Values{"name": {name}}); e.Subject != name {
+			t.Errorf("T10-AC1 the subject is %q, want %q", e.Subject, name)
+		}
 	}
 }
 

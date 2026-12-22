@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"unicode/utf8"
 
 	"github.com/barancezayirli/formward/internal/oldname"
 	"github.com/barancezayirli/formward/internal/postbox"
@@ -153,7 +154,7 @@ func TestTenFieldsAreShownAndTheRestIsCounted(t *testing.T) {
 			}
 		}
 		if more != "" {
-			e.Says(t, more)
+			e.Says(t, "value-10 "+more+" Read and answer") // T10-S3: right after the last field
 		} else {
 			e.NeverSays(t, "more field", moreField)
 		}
@@ -168,6 +169,60 @@ func TestTheNameInTheTitleIsNotCountedAsAField(t *testing.T) {
 	e.NeverSays(t, "more field")
 }
 
+// T10-6: the title has a name as every list has it, on one line and cut after 100
+// characters. One that was cut is whole among the fields, and nothing is said
+// twice otherwise.
+func TestALongNameIsCutInTheTitleAndWholeAmongTheFields(t *testing.T) {
+	t.Parallel()
+	for name, tc := range map[string]struct {
+		typed, title string
+		field        bool
+	}{
+		"100 characters":       {strings.Repeat("ğ", 100), strings.Repeat("ğ", 100), false},
+		"101":                  {strings.Repeat("ğ", 101), strings.Repeat("ğ", 100) + "…", true},
+		"a letter for a name":  {strings.Repeat("Ada Lovelace ", 400), strings.TrimSpace(strings.Repeat("Ada Lovelace ", 7)) + " Ada Lovel…", true},
+		"a sign that is cut":   {strings.Repeat("w", 99) + "👩‍👩‍👧 Ada", strings.Repeat("w", 99) + "…", true},
+		"two lines":            {"Ada\r\n\tLovelace", "Ada Lovelace", false},
+		"blanks around it":     {"  Ada  ", "Ada", false},
+		"100 and a line break": {strings.Repeat("ğ", 100) + "\n", strings.Repeat("ğ", 100), false},
+		"characters of an URL": {"https://evil.example/" + strings.Repeat("a", 90), "https://evil.example/" + strings.Repeat("a", 79) + "…", true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			for _, key := range []string{"name", "Full Name"} {
+				e := about(t, with(numbered(10), key, tc.typed, "message", "Hello"))
+				if h := e.Page.All("h1"); len(h) != 1 || strings.TrimSpace(h[0].Text()) != tc.title+" wrote to you" {
+					t.Errorf("T10-6 the title is %q, want %q", h[0].Text(), tc.title+" wrote to you")
+				}
+				e.Says(t, tc.title+" wrote to you in Quote request")
+				if tc.field {
+					// The first of the ten fields, so one more is left out.
+					e.Says(t, "in Quote request "+key, tc.typed, "f01", "value-01", "f09", "value-09 And 1 more field.", "Hello")
+				} else {
+					e.Says(t, "in Quote request f01", "value-01", "f10", "value-10 Hello")
+				}
+				if e.Subject != "[Formward] New submission: Quote request" {
+					t.Errorf("T10-6 the subject is %q", e.Subject)
+				}
+			}
+		})
+	}
+}
+
+// T10-S4: "Change it" is a link at the end of the sentence it belongs to.
+func TestChangeItStandsInItsSentence(t *testing.T) {
+	t.Parallel()
+	const sentence = "You get this because you asked for an email for each new message in Quote request. Change it"
+	e := about(t, map[string]string{"name": "Ada", "message": "Hello"})
+	if !slices.Contains(strings.Split(e.Page.Text(), "\n"), sentence) {
+		t.Errorf("T10-S4 no line of the styled version is %q:\n%s", sentence, e.Page.Text())
+	}
+	links := e.Page.All("a")
+	if last := links[len(links)-1]; strings.TrimSpace(last.Text()) != "Change it" || last.Attrs["href"] != change {
+		t.Errorf("T10-S4 the last link is %q to %q", last.Text(), last.Attrs["href"])
+	}
+}
+
 // GRD-D15, GRD-AC36: email.message, long
 func TestTheFirstThousandCharactersAreShown(t *testing.T) {
 	t.Parallel()
@@ -180,16 +235,24 @@ func TestTheFirstThousandCharactersAreShown(t *testing.T) {
 		"1,000 with accents":     {accents, accents},
 		"1,001 with emoji":       {strings.Repeat("👋👋👋👋 ", 200) + "👋", strings.TrimSpace(strings.Repeat("👋👋👋👋 ", 200))},
 		"cut at the end of line": {ten[:995] + "\nlastly, more", ten[:995]},
+		// T10-5: blanks at the end are nothing to read.
+		"1,000 and a line break":        {ten[:999] + "j\r\n", ten[:999] + "j"},
+		"1,000 and many blanks":         {ten[:999] + "j" + strings.Repeat(" \t\n\u00a0\u3000", 100), ten[:999] + "j"},
+		"990 and blanks past the limit": {ten[:989] + strings.Repeat("\n", 50), ten[:989]},
+		"1,000, blanks and a word":      {ten[:999] + "j\n\n\n\nend", ten[:999] + "j"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			e := about(t, map[string]string{"name": "Ada", "message": tc.typed})
-			cut := tc.typed != tc.shown
+			cut := strings.TrimSpace(tc.typed) != strings.TrimSpace(tc.shown)
 			for version, text := range map[string]string{"plain": e.Text, "styled": e.Page.Text()} {
 				said := strings.Join(strings.Fields(text), " ")
 				_, after, found := strings.Cut(said, strings.Join(strings.Fields(tc.shown), " "))
-				after = strings.TrimSpace(strings.TrimPrefix(strings.TrimPrefix(after, "…"), "..."))
-				if !found || !strings.HasPrefix(after, "Read and answer") {
+				next := "Read and answer"
+				if cut {
+					next = "… " + moreText + " " + next // T10-S3: right after the text
+				}
+				if !found || !strings.HasPrefix(strings.TrimSpace(after), next) {
 					t.Errorf("GRD-AC36 the %s version does not end its text where it should; after it comes %.120q", version, after)
 				}
 				if strings.Contains(said, moreText) != cut {
@@ -204,9 +267,8 @@ func TestTheFirstThousandCharactersAreShown(t *testing.T) {
 func TestBothVersionsAreCutAlike(t *testing.T) {
 	t.Parallel()
 	e := about(t, with(numbered(24), "message", strings.Repeat("abcdefghi ", 150)))
-	e.Says(t, "A new message in Quote request", "f01", "value-01", "f10", "value-10", strings.TrimSpace(strings.Repeat("abcdefghi ", 99)))
-	e.Says(t, "And 14 more fields. "+moreField)
-	e.Says(t, moreText)
+	// T10-S3: what is left out is said where it was, and before the button.
+	e.Says(t, "A new message in Quote request", "f01", "value-01", "f10", "value-10 And 14 more fields. "+moreField+" abcdefghi abcdefghi", "abcdefghi… "+moreText+" Read and answer", "1.2.3.4")
 	e.NeverSays(t, "value-11", strings.Repeat("abcdefghi ", 101))
 }
 
@@ -257,6 +319,7 @@ func parts(boundary string) []string {
 func TestTypedTextNeverBecomesAPartOfTheEmail(t *testing.T) {
 	t.Parallel()
 	harmless := about(t, map[string]string{"name": "Ada", "message": "Hello", "city": "Berlin"})
+	longName := about(t, map[string]string{"name": strings.Repeat("a", 101), "message": "Hello", "city": "Berlin"})
 	// The boundary of an email this visitor could have been shown.
 	_, seen, _ := strings.Cut(harmless.Header.Get("Content-Type"), "boundary=")
 	seen = strings.Trim(seen, `"`)
@@ -275,7 +338,11 @@ func TestTypedTextNeverBecomesAPartOfTheEmail(t *testing.T) {
 			if e.Subject != harmless.Subject {
 				t.Errorf("T10-AC1 the subject is %q", e.Subject)
 			}
-			if got, want := e.Page.Shape(), harmless.Page.Shape(); got != want {
+			want := harmless.Page.Shape()
+			if utf8.RuneCountInString(strings.Join(strings.Fields(fields["name"]), " ")) > 100 {
+				want = longName.Page.Shape() // T10-6: such a name is among the fields as well
+			}
+			if got := e.Page.Shape(); got != want {
 				t.Errorf("GRD-AC38 %.80q changed the elements to\n%s\nwant\n%s", typed, got, want)
 			}
 			e.Says(t, typed)

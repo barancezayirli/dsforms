@@ -76,10 +76,10 @@ func TestDigestSummarisesHeldSubmissions(t *testing.T) {
 	t.Parallel()
 	s, box, d := digestFixture(t)
 	for i, id := range []string{"h1", "h2"} {
-		hold(t, s, id, map[string]string{"name": "Bot " + id, "message": "buy cheap pills at evil.example"}, 6+i, time.Now().UTC(), "markup")
+		hold(t, s, id, map[string]string{"name": "Bot " + id, "message": "buy cheap pills at evil.example"}, 6+i, time.Now().UTC().Add(-time.Duration(i)*time.Hour), "markup") // the newest first
 	}
 	e := digested(t, d, box)
-	if e.To.Address != "ops@example.com" || e.Subject != "Formward: 2 submissions held for review" {
+	if e.To.Address != "ops@example.com" || e.Subject != "Formward: 2 messages are waiting" {
 		t.Errorf("%q to %v", e.Subject, e.To)
 	}
 	e.Says(t, "Formward", "2 messages", "waiting", "Look for a real one before they are deleted. Each waits 30 days.",
@@ -107,7 +107,7 @@ func TestDigestListsTheFiftyNewestAndCountsTheRest(t *testing.T) {
 			hold(t, s, fmt.Sprintf("h%03d", i), map[string]string{"name": fmt.Sprintf("Sender %03d.", i)}, 6, first.Add(time.Duration(i)*time.Hour), "markup")
 		}
 		e := digested(t, d, box)
-		if want := fmt.Sprintf("Formward: %d submissions held for review", held); e.Subject != want {
+		if want := fmt.Sprintf("Formward: %d messages are waiting", held); e.Subject != want {
 			t.Errorf("GRD-AC36 the subject is %q, want %q", e.Subject, want)
 		}
 		var newest []string
@@ -115,8 +115,13 @@ func TestDigestListsTheFiftyNewestAndCountsTheRest(t *testing.T) {
 			newest = append(newest, fmt.Sprintf("Sender %03d.", i))
 		}
 		e.Says(t, slices.Concat([]string{fmt.Sprintf("%d messages", held), "waiting"}, newest)...)
+		// T10-S6: the subject says what the title does.
+		if h := e.Page.All("h1"); len(h) != 1 || e.Subject != "Formward: "+strings.TrimSpace(h[0].Text()) {
+			t.Errorf("T10-S6 the subject is %q, over another title:\n%.200s", e.Subject, e.Text)
+		}
 		if held > 50 {
-			e.Says(t, more)
+			// T10-S3: right after the last row, and before the button.
+			e.Says(t, newest[49]+" Contact: Link markup score 6 "+more+" Open quarantine")
 			e.NeverSays(t, fmt.Sprintf("Sender %03d.", held-50), "Sender 001.")
 		} else {
 			e.NeverSays(t, "more")
@@ -129,7 +134,10 @@ func TestDigestCountsOneMessageAsOne(t *testing.T) {
 	s, box, d := digestFixture(t)
 	hold(t, s, "h1", map[string]string{"name": "Bot"}, 6, time.Now().UTC())
 	e := digested(t, d, box)
-	e.Says(t, "1 message", "waiting", "Bot", "Contact", "score 6")
+	e.Says(t, "1 message is waiting", "Bot", "Contact", "score 6")
+	if e.Subject != "Formward: 1 message is waiting" {
+		t.Errorf("T10-S6 the subject is %q", e.Subject)
+	}
 	// A reason that was never written down is not one that can't be read.
 	e.NeverSays(t, "1 messages", "reason unavailable")
 }
@@ -177,6 +185,59 @@ func TestDigestSaysWhenAReasonCannotBeRead(t *testing.T) {
 		t.Errorf("GRD-AC36 %d reasons are unavailable, want 1:\n%s", n, e.Text)
 	}
 	e.NeverSays(t, "malformed")
+}
+
+// formless is a store that can't read some of the forms.
+type formless struct {
+	*store.Store
+	ids []string
+}
+
+func (f formless) GetForm(id string) (store.Form, error) {
+	if slices.Contains(f.ids, id) {
+		return store.Form{}, errors.New("database disk image is malformed")
+	}
+	return f.Store.GetForm(id)
+}
+
+// T10-7: a form that can't be read is named by its id, as on the quarantine page.
+// Its messages are listed all the same, and the others keep their form's name.
+func TestDigestNamesAFormThatCannotBeReadByItsID(t *testing.T) {
+	t.Parallel()
+	for _, unread := range [][]string{{"f2"}, {"f1", "f2"}} {
+		s, box, d := digestFixture(t)
+		if err := s.CreateForm(store.Form{ID: "f2", Name: "Quote request"}); err != nil {
+			t.Fatal(err)
+		}
+		now := time.Now().UTC()
+		hold(t, s, "h1", map[string]string{"name": "First."}, 6, now, "markup")
+		for i, name := range []string{"Second.", "Third."} {
+			if err := s.CreateHeldSubmission(store.Submission{ID: name, FormID: "f2", Data: map[string]string{"name": name}, CreatedAt: now.Add(-time.Duration(i+1) * time.Hour)}, 7, 6, nil); err != nil {
+				t.Fatal(err)
+			}
+		}
+		d.Store = formless{s, unread}
+		e := digested(t, d, box)
+		first := "Contact"
+		if len(unread) == 2 {
+			first = "f1"
+		}
+		e.Says(t, "3 messages are waiting", "First. "+first+": Link markup score 6", "Second. f2 score 7", "Third. f2 score 7", "Open quarantine")
+		e.NeverSays(t, "Quote request", "malformed")
+	}
+}
+
+// T10-2: DIGEST_TO is an address like any other.
+func TestDigestReachesAnAddressInQuotes(t *testing.T) {
+	t.Parallel()
+	for typed, want := range map[string]string{`"john doe"@example.com`: "john doe@example.com", `john doe@example.com`: "john doe@example.com", `Ops <"john doe"@example.com>`: "john doe@example.com", `Ops <ops@example.com>`: "ops@example.com"} {
+		s, box, d := digestFixture(t)
+		hold(t, s, "h1", map[string]string{"name": "Bot"}, 6, time.Now().UTC())
+		d.To = typed
+		if e := digested(t, d, box); e.To.Address != want {
+			t.Errorf("T10-2 DIGEST_TO %q is read as %q, want %q", typed, e.To.Address, want)
+		}
+	}
 }
 
 // GRD-AC38, design E8
@@ -285,7 +346,7 @@ func TestTheDailySummarySaysFormward(t *testing.T) {
 	s, box, d := digestFixture(t)
 	hold(t, s, "h1", map[string]string{"name": "Bot"}, 6, time.Now().UTC())
 	e := digested(t, d, box)
-	if want := "Formward: 1 submission held for review"; e.Subject != want {
+	if want := "Formward: 1 message is waiting"; e.Subject != want {
 		t.Errorf("GRD-R1 subject = %q, want %q", e.Subject, want)
 	}
 	for _, hit := range oldname.Find(e.Subject + "\n" + e.Text + "\n" + e.HTML) {

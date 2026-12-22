@@ -41,6 +41,22 @@ func TestAnEmailIsReadAsAnEmailProgramReadsIt(t *testing.T) {
 	}
 }
 
+// The names a program of twenty years ago wrote, in Turkish.
+func TestANameInAnOlderCharacterSetIsRead(t *testing.T) {
+	t.Parallel()
+	for word, want := range map[string]string{
+		"=?iso-8859-9?q?Y=FDld=FDz_G=FCne=FE?=": "Yıldız Güneş",
+		"=?Windows-1254?B?3WxrZXI=?=":           "İlker",
+	} {
+		if e := (Mail{Raw: strings.Replace(good, "=?utf-8?q?Y=C4=B1lmaz_&_S=C3=B6hne?=", word, 1)}).Open(t); e.From.Name != want {
+			t.Errorf("%s is read as %q, want %q", word, e.From.Name, want)
+		}
+	}
+	if _, err := Read(strings.Replace(good, "utf-8?q?Y", "x-none?q?Y", 1)); err == nil {
+		t.Error("a name in a character set nobody knows was read")
+	}
+}
+
 func TestABrokenEmailIsRefused(t *testing.T) {
 	t.Parallel()
 	for name, change := range map[string][2]string{
@@ -128,5 +144,21 @@ func TestTheServerKeepsWhatCameOverTheWire(t *testing.T) {
 	}
 	if held := b.Held(); held[0].To[0] != "c@x.example" || len(b.Got()) != 1 {
 		t.Errorf("held %+v, taken %d", held, len(b.Got()))
+	}
+}
+
+// What a test asks for at a step happens there, and no email is taken before.
+func TestTheServerStopsAtTheStepATestNames(t *testing.T) {
+	t.Parallel()
+	for _, step := range []string{"", "MAIL", "RCPT", "DATA"} {
+		for _, stops := range []string{"end", "421 not now"} {
+			b := Start(t, &Box{Step: func(at string) string { return map[bool]string{at == step: stops}[true] }})
+			err := smtp.SendMail(b.Host+":"+strconv.Itoa(b.Port), nil, "me@example.com", []string{"a@x.example"}, []byte("one\r\n"))
+			if err == nil || len(b.Got())+len(b.Held()) != 0 {
+				t.Errorf("a server that says %q at %q took an email", stops, step)
+			} else if stops != "end" && !strings.Contains(err.Error(), "not now") {
+				t.Errorf("at %q the reason is %v", step, err)
+			}
+		}
 	}
 }

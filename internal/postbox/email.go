@@ -38,6 +38,27 @@ func (m Mail) Open(t testing.TB) Email {
 	return e
 }
 
+// names reads encoded words, also in the two older character sets of Turkish: an
+// SMTP_FROM written years ago can have them. They are Latin 1 but for six letters.
+var names = &mime.WordDecoder{CharsetReader: func(charset string, in io.Reader) (io.Reader, error) {
+	if !slices.Contains([]string{"iso-8859-9", "windows-1254"}, strings.ToLower(charset)) {
+		return nil, fmt.Errorf("the character set %q", charset)
+	}
+	typed, err := io.ReadAll(in)
+	if err != nil {
+		return nil, err
+	}
+	var out strings.Builder
+	for _, b := range typed {
+		if letter, turkish := map[byte]rune{0xD0: 'Ğ', 0xDD: 'İ', 0xDE: 'Ş', 0xF0: 'ğ', 0xFD: 'ı', 0xFE: 'ş'}[b]; turkish {
+			out.WriteRune(letter)
+		} else {
+			out.WriteRune(rune(b))
+		}
+	}
+	return strings.NewReader(out.String()), nil
+}}
+
 // longest is the most bytes a line may have, without its end (RFC 5322, 2.1.1).
 const longest = 998
 
@@ -75,11 +96,11 @@ func Read(raw string) (Email, error) {
 	if _, err := msg.Header.Date(); err != nil {
 		return e, fmt.Errorf("the date: %w", err)
 	}
-	if e.Subject, err = new(mime.WordDecoder).DecodeHeader(msg.Header.Get("Subject")); err != nil {
+	if e.Subject, err = names.DecodeHeader(msg.Header.Get("Subject")); err != nil {
 		return e, fmt.Errorf("the subject: %w", err)
 	}
 	for name, into := range map[string]*mail.Address{"From": &e.From, "To": &e.To} {
-		list, err := msg.Header.AddressList(name)
+		list, err := (&mail.AddressParser{WordDecoder: names}).ParseList(msg.Header.Get(name))
 		if err != nil {
 			return e, fmt.Errorf("%s %q: %w", name, msg.Header.Get(name), err)
 		}

@@ -92,3 +92,19 @@ func TestTheNewMessageEmailSaysFormward(t *testing.T) {
 		})
 	}
 }
+
+// T10-N2: the program sets no limits of its own, so these are what it has. No
+// test waits for them.
+func TestAMailServerHas30SecondsForAStepAnd5MinutesToConfirm(t *testing.T) {
+	t.Parallel()
+	for set, want := range map[Limits]Limits{
+		{}:                                      {Step: 30 * time.Second, Confirm: 5 * time.Minute},
+		{Step: time.Second}:                     {Step: time.Second, Confirm: 5 * time.Minute},
+		{Confirm: time.Second}:                  {Step: 30 * time.Second, Confirm: time.Second},
+		{Step: time.Second, Confirm: time.Hour}: {Step: time.Second, Confirm: time.Hour},
+	} {
+		if got := (&Mailer{Limits: set}).limits(); got != want {
+			t.Errorf("T10-N2 with %+v set the limits are %+v, want %+v", set, got, want)
+		}
+	}
+}

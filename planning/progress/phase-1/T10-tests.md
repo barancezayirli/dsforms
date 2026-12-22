@@ -34,3 +34,32 @@ Every new test went green on a rough build in a throwaway copy; each of some 60 
 ## For the ui-checker
 
 Pictures: planning/design/batch-3 `email.message.*`, batch-4 `email.digest.*`, batch-5 `email.waitlist.*`; light and dark, 1280 and 390. No test looks at colours, sizes or dark mode. Known differences: "waiting" for "held today", the app's words for the reasons, no "Leave the list", no "Made with Formward", "at boxworks.example" is left out.
+
+## The findings of the review and the screen check
+
+Stub: `(*mail.Mailer).limits`, with `Limits{Step, Confirm}` beside it (0 is the program's own: 30 seconds and 5 minutes). Every test below went green on a rough build, and each decision undone there turned one red.
+
+| Finding | Test | Now |
+|---|---|---|
+| N1 | internal/letter/fill_test.go (addresses, names with a dot, 100 characters: subject, title and body); confirmation_test.go, broadcast_email_test.go; email_test.go: the owner's export has what was typed | red |
+| N2 | internal/mail/limits_test.go (each step held, endless or ended; after the text; QUIT), mail_test.go (the two limits), broadcast_email_test.go (not sent again, the rest get theirs) | red |
+| N2 | email_test.go: closing the app; limits_test.go: a refusal, longer to confirm than for a step, the login only in private | green |
+| N3 | internal/sender/cut_test.go, sender_address_test.go (a second "@": green) | red |
+| T10-1, T10-3 | internal/mail/sender_address_test.go: the table, and random text | red |
+| T10-2 | sender_address_test.go, digest_test.go | red |
+| T10-4, T10-7, S4 | sender_address_test.go and both waitlist emails; digest_test.go; new_message_test.go | green |
+| T10-5, T10-6, S3, S5, S6 | new_message_test.go, cut_test.go, digest_test.go, fill_test.go | red |
+| S1, S2 | e2e/email.spec.ts (testdata/letter writes the pages), letter_test.go for `dir` | red |
+
+For the builder:
+
+- `smtp.SendMail` has no limits, so its steps move here: keep its STARTTLS with the certificate checked, and its AUTH. A limit is for a whole step, not for each line: a server can go on talking. An error of QUIT is none: the email is sent.
+- Unconfirmed is no answer after the text, also when the connection ends there. An answer that says no is a failed try as today.
+- `letter` may import `sender` for the cut, and nothing else (AGENTS.md §3 says it imports nothing).
+- S5: a line break before `{{name}}` stays. "https://… {{name}}" with an empty name is still a link: the empty span must not stand right behind the address.
+- T10-3: in a name, an encoded word may only hold letters, digits and `!*+-/=_`. One in UTF-8 can be read and written again, as now.
+- T10-1: an address with accents ("hallo@müller.example") can't stand in a head, so it counts as none.
+- S1: the wrapper's `text-align:left` has to go too, or `dir` alone moves nothing.
+- S2: at 195 it is the button "Open quarantine" that sticks out (121 px, for its longest word and its padding). The score fits.
+- S3 needs places of their own in `Letter`; `TestBothVersionsSayEveryPartOfALetterInTheSameOrder` counts them by itself.
+- `e2e_reach=` in .claude/workflow.conf has no `letter` yet, so a change of letter.html alone runs no browser test.

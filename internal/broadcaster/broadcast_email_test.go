@@ -5,7 +5,9 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/barancezayirli/formward/internal/mail"
 	"github.com/barancezayirli/formward/internal/postbox"
@@ -106,22 +108,31 @@ func TestEachPersonReadsTheirOwnNameAndPlace(t *testing.T) {
 	}
 }
 
-// GRD-R21, GRD-AC38, GRD-D17
+// GRD-R21, GRD-AC38, GRD-D17, T10-N1, T10-S5
 func TestWhatAPersonTypedIsTextInABroadcast(t *testing.T) {
 	t.Parallel()
-	people := []joined{
-		{"plain@example.com", "Hannah"},
-		{"none@example.com", ""},
-		{"blank@example.com", "{{email}}"},
-		{"link@example.com", `<a href="https://evil.example">x</a>`},
-		{"address@example.com", "https://evil.example"},
-		{"lines@example.com", "Eve\r\nBcc: eve@evil.example"},
+	people := []struct {
+		joined
+		reads string // the name in the email, with the blank before it
+	}{
+		{joined{"plain@example.com", "Hannah"}, " Hannah"},
+		{joined{"none@example.com", ""}, ""},
+		{joined{"blank@example.com", "{{email}}"}, " {{email}}"},
+		{joined{"code@example.com", "<b>Hannah</b><img src=x>"}, " <b>Hannah</b><img src=x>"},
+		{joined{"lines@example.com", "Eve\r\nBcc: ada"}, " Eve Bcc: ada"},
+		{joined{"long@example.com", strings.Repeat("ğ", 101)}, " " + strings.Repeat("ğ", 100) + "…"},
+		{joined{"encoded@example.com", "=?utf-8?q?x?="}, " =?utf-8?q?x?="}, // T10-4
+		// T10-N1: a name with a web address in it is left out
+		{joined{"link@example.com", `<a href="https://evil.example">x</a>`}, ""},
+		{joined{"address@example.com", "https://evil.example"}, ""},
+		{joined{"host@example.com", "Ada, claim it at evil.example"}, ""},
 	}
-	s, box, w := waitlist(t, "Yılmaz & Söhne <b>", people...)
+	var all []joined
 	var to []string
 	for _, p := range people {
-		to = append(to, p.email)
+		all, to = append(all, p.joined), append(to, p.email)
 	}
+	s, box, w := waitlist(t, "Yılmaz & Söhne <b>", all...)
 	broadcast(t, s, "Hello {{name}}", "Hi {{name}}, see https://boxworks.example/places", to...)
 	got := received(t, w, box)
 	if len(got) != len(people) {
@@ -130,7 +141,11 @@ func TestWhatAPersonTypedIsTextInABroadcast(t *testing.T) {
 	harmless := got["plain@example.com"]
 	for _, p := range people {
 		e := got[p.email]
-		e.Says(t, "Yılmaz & Söhne <b>", "Hello "+p.name, "Hi "+p.name+", see https://boxworks.example/places", "You get this because you joined Yılmaz & Söhne <b>")
+		if e.Subject != "Hello"+p.reads {
+			t.Errorf("T10-N1 with the name %q the subject is %q, want %q", p.name, e.Subject, "Hello"+p.reads)
+		}
+		e.Says(t, "Yılmaz & Söhne <b>", "Hello"+p.reads+" Hi"+p.reads+", see https://boxworks.example/places", "You get this because you joined Yılmaz & Söhne <b>")
+		e.NeverSays(t, "evil.example", "Hi ,")
 		if p.name == "" {
 			e.NeverSays(t, "{{")
 		}
@@ -208,6 +223,131 @@ func TestAPersonTakenOffTheListMeanwhile(t *testing.T) {
 	if len(got) != 2 {
 		t.Fatalf("%d people got the email, want 2", len(got))
 	}
-	got[hannah].Says(t, "Workshop places", "Places open", "Hi , number .")
+	got[hannah].Says(t, "Workshop places", "Places open", "Hi, number .") // T10-S5
 	got[mehmet].Says(t, "Hi Mehmet, number 1.")
+}
+
+// oneRun is RunOnce, which must come back however the mail server behaves.
+func oneRun(t *testing.T, w *Worker) {
+	t.Helper()
+	done := make(chan error, 1)
+	go func() {
+		_, err := w.RunOnce()
+		done <- err
+	}()
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatalf("RunOnce: %v", err)
+		}
+	case <-time.After(30 * time.Second):
+		t.Fatal("T10-N2 waited 30 seconds for the worker to go on after a server that stopped, and it had not")
+	}
+}
+
+type delivery struct {
+	email, status string
+	tries         int
+	why           string
+}
+
+func deliveries(t *testing.T, s *store.Store) (out []delivery) {
+	t.Helper()
+	rows, err := s.DB().Query("SELECT email, status, attempts, error FROM deliveries ORDER BY rowid")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var d delivery
+		if err := rows.Scan(&d.email, &d.status, &d.tries, &d.why); err != nil {
+			t.Fatal(err)
+		}
+		out = append(out, d)
+	}
+	if err := rows.Err(); err != nil {
+		t.Fatal(err)
+	}
+	return out
+}
+
+// T10-N2: an email the server has and never confirms may have arrived. It is not
+// sent again, its reason says so in plain words, and the others get theirs.
+func TestAnUnconfirmedEmailIsNotSentAgain(t *testing.T) {
+	t.Parallel()
+	for _, does := range []string{"hold", "end", "endless"} {
+		t.Run(does, func(t *testing.T) {
+			t.Parallel()
+			s, box, w := waitlist(t, "Workshop places", joined{hannah, "Hannah"}, joined{mehmet, "Mehmet"}, joined{"ada@example.org", "Ada"})
+			box.Answer = func(m postbox.Mail) string {
+				if m.To[0] == mehmet {
+					return does
+				}
+				return ""
+			}
+			w.Mailer.(*mail.Mailer).Limits = mail.Limits{Step: time.Hour, Confirm: 2 * time.Second}
+			broadcast(t, s, "Places open", "Hi {{name}}", hannah, mehmet, "ada@example.org")
+			for range 3 {
+				oneRun(t, w)
+			}
+			want := []delivery{
+				{hannah, store.DeliveryStatusSent, 0, ""},
+				{mehmet, store.DeliveryStatusFailed, 1, "The mail server did not confirm this email, so it may have arrived."},
+				{"ada@example.org", store.DeliveryStatusSent, 0, ""},
+			}
+			if got := deliveries(t, s); !slices.Equal(got, want) {
+				t.Errorf("T10-N2 the deliveries are\n%+v\nwant\n%+v", got, want)
+			}
+			if taken, held := len(box.Got()), len(box.Held()); taken != 2 || held != 1 {
+				t.Errorf("T10-N2 the server took %d emails and left %d unanswered, want 2 and 1", taken, held)
+			}
+			if sum, err := s.GetBroadcastSummary("b1"); err != nil || sum.Sent != 2 || sum.Failed != 1 || sum.IsSending() {
+				t.Errorf("T10-N2 the broadcast is %+v (%v), want done, with 2 sent and 1 failed", sum, err)
+			}
+		})
+	}
+}
+
+// T10-N2: a server that stops before it has the email, or says no to it, got
+// nothing: a failed try, and the next one sends it.
+func TestAServerThatStoppedIsTriedAgain(t *testing.T) {
+	t.Parallel()
+	for _, step := range []string{"", "MAIL", "DATA", "the email"} {
+		t.Run("at "+step, func(t *testing.T) {
+			t.Parallel()
+			s, _, w := waitlist(t, "Workshop places", joined{hannah, "Hannah"})
+			var stopped atomic.Bool
+			once := func(says string) string {
+				if stopped.Swap(true) {
+					return ""
+				}
+				return says
+			}
+			box := postbox.Start(t, &postbox.Box{
+				Step: func(at string) string {
+					if at == step {
+						return once("hold")
+					}
+					return ""
+				},
+				Answer: func(postbox.Mail) string {
+					if step == "the email" {
+						return once("451 try later")
+					}
+					return ""
+				},
+			})
+			w.Mailer = &mail.Mailer{Host: box.Host, Port: box.Port, From: "hello@boxworks.example", Limits: mail.Limits{Step: 2 * time.Second, Confirm: time.Hour}}
+			broadcast(t, s, "Places open", "Hi {{name}}", hannah)
+			oneRun(t, w)
+			if got := deliveries(t, s)[0]; got.status != store.DeliveryStatusPending || got.tries != 1 || got.why == "" || strings.Contains(got.why, "may have arrived") {
+				t.Errorf("T10-N2 after the first try the delivery is %+v, want one to try again", got)
+			}
+			oneRun(t, w)
+			oneRun(t, w)
+			if got := deliveries(t, s)[0]; got.status != store.DeliveryStatusSent || len(box.Got()) != 1 {
+				t.Errorf("T10-N2 the delivery is %+v after %d emails, want one sent", got, len(box.Got()))
+			}
+		})
+	}
 }

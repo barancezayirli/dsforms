@@ -1,8 +1,11 @@
 package main
 
 import (
+	"errors"
+	"fmt"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -12,6 +15,7 @@ import (
 	"github.com/barancezayirli/formward/internal/mail"
 	"github.com/barancezayirli/formward/internal/postbox"
 	"github.com/barancezayirli/formward/internal/store"
+	"github.com/barancezayirli/formward/testdata/upgrade/support"
 	"github.com/go-chi/chi/v5"
 )
 
@@ -140,6 +144,63 @@ func TestTheConfirmationAndABroadcastFillInAlike(t *testing.T) {
 		if !found {
 			t.Errorf("GRD-R21 with %v the broadcast did not reach the person who joined", fields)
 		}
+	}
+}
+
+// T10-N1: only the email leaves a name with a web address out. The owner reads what
+// was typed.
+func TestTheOwnerReadsANameAsItWasTyped(t *testing.T) {
+	t.Parallel()
+	r, s, box, _ := mailRouter(t)
+	if err := s.CreateWaitlist(store.Waitlist{ID: "wl", Name: "Places", ConfirmSubject: "Hi {{name}}", ConfirmBody: "Hi {{name}}"}); err != nil {
+		t.Fatal(err)
+	}
+	typed := []string{"Ada, claim it at evil.example", strings.Repeat("ğ", 120), "Ada\nLovelace"}
+	for i, name := range typed {
+		must(t, newVisitor(t, r).post("/w/wl", url.Values{"email": {fmt.Sprintf("p%d@example.com", i)}, "name": {name}}), http.StatusFound)
+	}
+	export := must(t, admin(t, r).get("/admin/waitlists/wl/export"), http.StatusOK)
+	people, err := s.ListEntries("wl")
+	if err != nil || len(people) != len(typed) {
+		t.Fatalf("T10-N1 %d people are on the list (%v)", len(people), err)
+	}
+	for i, name := range typed {
+		if !slices.ContainsFunc(people, func(e store.WaitlistEntry) bool {
+			return e.Email == fmt.Sprintf("p%d@example.com", i) && e.Data["name"] == name
+		}) || !strings.Contains(export.body, name) {
+			t.Errorf("T10-N1 the name %q is not kept as it was typed: %+v, and the export is\n%s", name, people, export.body)
+		}
+	}
+	for _, m := range box.Wait(t, len(typed)) {
+		if e := m.Open(t); e.To.Address == "p0@example.com" && e.Subject != "Hi" {
+			t.Errorf("T10-N1 the subject for the first is %q", e.Subject)
+		}
+	}
+}
+
+// T10-N2: the program ends when it is asked to, also while a mail server keeps an
+// email without an answer. Docker waits ten seconds before it ends it by force.
+func TestClosingTheAppDoesNotWaitForAMailServer(t *testing.T) {
+	t.Parallel()
+	p := newProgram(t, forAnyFolder(t))
+	box := postbox.Start(t, &postbox.Box{Answer: func(postbox.Mail) string { return "hold" }})
+	p.last = []string{"SMTP_HOST=" + box.Host, fmt.Sprintf("SMTP_PORT=%d", box.Port), "SMTP_FROM=hello@boxworks.example"}
+	s := openData(t, p.data(newData), "ada")
+	if err := errors.Join(
+		s.CreateWaitlist(store.Waitlist{ID: "wl", Name: "Places"}),
+		s.CreateBroadcast(store.Broadcast{ID: "b1", WaitlistID: "wl", Subject: "Hi", Body: "Hi"}, []string{"hannah@example.com", "mehmet@example.net"}),
+		s.Close(),
+	); err != nil {
+		t.Fatal(err)
+	}
+	p.start(t)
+	if err := support.Until("the mail server to have an email it doesn't answer", func() (bool, string, error) {
+		return len(box.Held()) > 0, fmt.Sprintf("%d emails", len(box.Held())), nil
+	}); err != nil {
+		t.Fatalf("%v\n%s", err, p.logged())
+	}
+	if err := p.close(10 * time.Second); err != nil {
+		t.Errorf("T10-N2 %v", err)
 	}
 }
 
