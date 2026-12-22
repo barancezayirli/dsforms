@@ -222,7 +222,7 @@ Produces: `templates/parts.html` with `page-head`, `notice`, `empty`, `field`, `
 - [x] T5-AC2: look_test.go, question_test.go, e2e/question.spec.ts The parts are the ones in design §3a, a task that adds one names it, and each is written once.
 
 ### T6 · Upgrade: the data is found, and the old commands work
-Status: in progress
+Status: done
 Covers: GRD-R5, GRD-R6, GRD-AC7, GRD-AC8, GRD-AC9, GRD-AC10, GRD-AC11, GRD-AC12, GRD-D4, GRD-D12, GRD-D13
 Depends on: T3
 Touches: main.go, internal/cli (new), internal/config, internal/backup, Dockerfile, docker-compose.yml, docker-compose.dev.yml, AGENTS.md
@@ -271,12 +271,12 @@ Produces: `config.ResolveDBPath() (config.DataFile, error)`, `store.Open(path)` 
 - GRD-AC11: the disk is full while a backup is written → a failing exit code, and no file that looks like a backup (T6's review)
 
 #### Criteria
-- [ ] GRD-AC7
-- [ ] GRD-AC8
-- [ ] GRD-AC9
-- [ ] GRD-AC10
-- [ ] GRD-AC11
-- [ ] GRD-AC12
+- [x] GRD-AC7: datafile_test.go; T6-docker.sh on a real 1.3.0
+- [x] GRD-AC8: datafile_test.go; T6-docker.sh
+- [x] GRD-AC9: datafile_test.go, internal/config/dbpath_ways_test.go; T6-docker.sh
+- [x] GRD-AC10: datafile_test.go, internal/config/advice_test.go, internal/backup/killed_test.go; T6-docker.sh
+- [x] GRD-AC11: commands_test.go, internal/cli/cli_test.go; T6-docker.sh
+- [x] GRD-AC12: datafile_test.go (the built program and every command)
 
 ### T7 · Look: Overview, the forms, and a form's settings
 Status: done
@@ -332,7 +332,7 @@ Produces: nothing
 - [x] GRD-AC40: overview_test.go, chart_width_test.go
 
 ### T8 · Upgrade: a real 1.3.0 install keeps everything
-Status: todo
+Status: in progress
 Covers: GRD-R3, GRD-R4, GRD-R8, GRD-AC3, GRD-AC4, GRD-AC5, GRD-AC6, GRD-AC14, GRD-D3
 Depends on: T6
 Touches: testdata/upgrade (new), .gitignore, a new test file at the root, internal/backup

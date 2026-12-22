@@ -73,3 +73,5 @@
 - 2026-12-21 23:44 T6 tests complete at 23a4c2f; fix round 5, the last, started
 - 2026-12-21 23:49 T9 tests d9fe0b3; two more asked
 - 2026-12-21 23:52 T9 tests complete at eed16dd; build started
+- 2026-12-22 00:01 T6 done: gates passed at a8063c0
+- 2026-12-22 00:02 T8 claimed by phase-1/t8-upgrade-proof; data and tests started
