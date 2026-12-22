@@ -289,10 +289,16 @@ func TestAnAddressIsQuotedOnce(t *testing.T) {
 			`o'brien+news/x=1@example.com`:   `o'brien+news/x=1@example.com`,
 			`"john doe" <me@example.com>`:    `me@example.com`,
 			`"a@b.example" <me@example.com>`: `me@example.com`,
+			// T10-F3: whatever stands before the brackets, as for a sender (T10-8).
+			`Ops, too <me@example.com>`:                   `me@example.com`,
+			`Me@Home <me@example.com>`:                    `me@example.com`,
+			`two@example.com; Acme "Inc <me@example.com>`: `me@example.com`,
+			`Büro, Süd <"john doe"@example.com>`:          `john doe@example.com`,
 		} {
 			for who, m := range map[string]struct {
 				from, to string
 			}{"the one it goes to": {sender, typed}, "the sender": {typed, "me@example.com"}} {
+				want := want
 				mailer, box := mailer(t)
 				mailer.From = m.from
 				if err := kinds[kind](mailer, m.to, "Contact"); err != nil {
@@ -303,6 +309,9 @@ func TestAnAddressIsQuotedOnce(t *testing.T) {
 				read, told := e.To.Address, got.To[0]
 				if who == "the sender" {
 					read, told = e.From.Address, got.From
+					if typed == `john doe@example.com` {
+						want = `doe@example.com` // T10-F2: a name and an address
+					}
 				}
 				if read != want {
 					t.Errorf("T10-2 %q as %s is read as %q, want %q", typed, who, read, want)
@@ -319,7 +328,7 @@ func TestAnAddressIsQuotedOnce(t *testing.T) {
 func TestTwoAddressesInOneAreRefusedWithTheReason(t *testing.T) {
 	t.Parallel()
 	eachKind(t, func(t *testing.T, kind string) {
-		for _, typed := range []string{"me@example.com, two@example.com", "me@example.com;two@example.com", "me@example.com two@example.com", "me@two@example.com", "me@@example.com", "Ada <me@example.com>, two@example.com"} {
+		for _, typed := range []string{"me@example.com, two@example.com", "me@example.com;two@example.com", "me@example.com two@example.com", "me@two@example.com", "me@@example.com", "Ada <me@example.com>, two@example.com", "Ada <me@example.com>, Two <two@example.com>"} {
 			m, box := mailer(t)
 			err := kinds[kind](m, typed, "Contact")
 			if err == nil || !strings.Contains(err.Error(), "more than one address") {

@@ -90,7 +90,7 @@ No stubs. Green on a rough build, both fuzz tests for 40 seconds too; each of 20
 
 | Finding | Test | Now |
 |---|---|---|
-| T10-8, T10-9 | internal/mail/sender_spelling_test.go: 302 values of SMTP_FROM, with a login that is an address, a word and none, beside what 1.3.0 did (its own mail.go was run for them); `FuzzTheSenderIsTheAddressInTheSetting`; quotes around the whole | red |
+| T10-8, T10-9 | internal/mail/sender_spelling_test.go: 341 values of SMTP_FROM, with a login that is an address, a word and none, beside what 1.3.0 did (its own mail.go was run for them); `FuzzTheSenderIsTheAddressInTheSetting`; quotes around the whole | red |
 | T10-9 | internal/handler/digest_test.go: DIGEST_TO | red |
 | T10-10 | internal/mail/limits_test.go: every 2xx; a 1xx or 3xx is still a no | red |
 | T10-11 | internal/letter/fill_test.go: tables and `FuzzANameLeadsNowhere` | red |
@@ -101,4 +101,6 @@ For the builder:
 - One "<" in the whole text: the address behind it, whatever stands before or after. Only with several "<" is it a list, and there the parts end at "," and ";". That one rule replaces the search by words. "hello@acme.example two@acme.example" is still the first.
 - A `"` without its pair is a character like any other.
 - The quotes around the whole come off first: `'a@b.example'` reads as an address with them, too. DIGEST_TO loses them in `Digest`, a login and a form's address keep theirs.
-- What the cut leaves gets its blank too: "evil. …".
+- F2: "Acme hello@acme.example" is the name and the address, only when no word before is an address: of several the first still counts. Only SMTP_FROM; a stored "john doe@b.example" stays one address.
+- F3: the same function for a form's address and DIGEST_TO, with "<...>" at the end. With two "<" it is still refused. The door of a waitlist stays as strict as it is.
+- F4: a blank behind a dot only before a letter, a digit, an accent or a symbol, so "evil.…" stays as the cut leaves it.

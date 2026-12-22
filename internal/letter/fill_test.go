@@ -1,6 +1,7 @@
 package letter_test
 
 import (
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -161,9 +162,9 @@ func leftOut() (names []string) {
 
 // kept is how a name reads that is not left out.
 var kept = map[string]string{
-	// A dot gets a blank, whatever word or sign is behind it (T10-11).
-	"Ph.D., Ada": "Ph. D. , Ada", "Ada (Jr.)": "Ada (Jr. )", "J.-P. Sartre": "J. -P. Sartre", "J._P.": "J. _P.", "Ada .5": "Ada . 5", "Ada B.!": "Ada B. !",
-	"Ada\u2024Bob\ufe52Eve": "Ada\u2024 Bob\ufe52 Eve", "Ada.\u0301x": "Ada. \u0301x", "Ada.\u00b2": "Ada. \u00b2", "Ada.\u24d2\u24de\u24dc": "Ada. \u24d2\u24de\u24dc", "Ada.👩\u200d🚀": "Ada. 👩\u200d🚀",
+	// A dot gets a blank before any letter, digit, accent or symbol (T10-11, T10-F4).
+	"Ph.D., Ada": "Ph. D., Ada", "Ada .5": "Ada . 5", "Ada.+1": "Ada. +1", "Ada.<b>": "Ada. <b>",
+	"Ada\u2024Bob\ufe52Eve": "Ada\u2024 Bob\ufe52 Eve", "Ada.\u0301x": "Ada. \u0301x", "Ada.\u24d2\u24de\u24dc": "Ada. \u24d2\u24de\u24dc", "Ada.👩\u200d🚀": "Ada. 👩\u200d🚀",
 	"J.R.R. Tolkien": "J. R. R. Tolkien", "J.R.R.Tolkien": "J. R. R. Tolkien", "Dr.Who": "Dr. Who", "DR.WHO": "DR. WHO", "St.John": "St. John",
 	"J.Smith": "J. Smith", "Ph.D. Ada": "Ph. D. Ada", "Evil.Com": "Evil. Com", "EVIL.COM": "EVIL. COM", "Shop.Evil.Co.Uk/x": "Shop. Evil. Co. Uk/x",
 	"И.Иванов": "И. Иванов", "د.أحمد": "د. أحمد", "田.太郎": "田. 太郎", "田。太郎": "田。 太郎", "Ada\uff0eBob\uff61Eve": "Ada\uff0e Bob\uff61 Eve",
@@ -178,7 +179,7 @@ var kept = map[string]string{
 
 // asTyped are names that don't change by a letter.
 var asTyped = []string{
-	"J. R. R. Tolkien", "St. John", "Dr. Who", "J. Smith", "Sammy Davis Jr.", "Ada B.", "Ada...", "Ada. Bob.", ".", "1. FC Köln",
+	"J. R. R. Tolkien", "St. John", "Dr. Who", "J. Smith", "Sammy Davis Jr.", "Ada B.", "Ada...", "Ada. Bob.", ".", "Ada (Jr.)", "J.-P. Sartre", "J._P.", "Ada B.!", "“Ada B.”", "Ada B.: Bob", "Ada B./Bob", "Ada B.…", "1. FC Köln",
 	"Yılmaz Ö.", "Ж. Иванов", "Γ. Παπαδόπουλος", "د. أحمد", "山田 太郎", "महेश कुमार", "김민준", "ד\"ר כהן", "Rene\u0301",
 	"O'Brien-Smith, Ada", "Ada: Bob / Eve", "wwwilma", "www", "<b>Dora</b> & Co", "http", "https:", "// Ada",
 	// The two joiners belong to the word or the picture they stand in.
@@ -230,8 +231,12 @@ func without(s string, drop func(rune) bool) string {
 
 const dots = ".\u3002\uff0e\uff61\u2024\ufe52"
 
+// dotAndSign is a dot with punctuation right behind it, which is no dot itself.
+var dotAndSign = regexp.MustCompile(`[` + dots + `][^\PP` + dots + `]`)
+
 // T10-N5: whatever is typed as a name, what is sent of it leads nowhere, and is
-// what was typed. T10-11: behind a dot is a blank, a dot or the end.
+// what was typed. T10-11, T10-F4: no letter, digit, accent or symbol stands
+// right behind a dot, and what else does still does.
 func FuzzANameLeadsNowhere(f *testing.F) {
 	for _, name := range slices.Concat(leftOut(), asTyped) {
 		f.Add(name)
@@ -248,7 +253,7 @@ func FuzzANameLeadsNowhere(f *testing.F) {
 		}
 		r := []rune(seen)
 		for i := 0; i+1 < len(r); i++ {
-			if strings.ContainsRune(dots, r[i]) && r[i+1] != ' ' && !strings.ContainsRune(dots, r[i+1]) {
+			if strings.ContainsRune(dots, r[i]) && unicode.In(r[i+1], unicode.L, unicode.Nd, unicode.M, unicode.S) {
 				t.Errorf("T10-11 the name %q reads %q, with something right behind a dot", typed, sent)
 			}
 		}
@@ -262,6 +267,10 @@ func FuzzANameLeadsNowhere(f *testing.F) {
 		said, all := without(sent, gone), without(typed, gone)
 		if start, cut := strings.CutSuffix(said, "…"); said != all && !(cut && strings.HasPrefix(all, start)) {
 			t.Errorf("T10-N5 the name %q reads %q, which is something else", typed, sent)
+		}
+		clean := without(typed, func(r rune) bool { return unseen(r) || unicode.IsControl(r) && !unicode.IsSpace(r) })
+		if n := len(dotAndSign.FindAllString(clean, -1)); !strings.HasSuffix(sent, "…") && len(dotAndSign.FindAllString(seen, -1)) != n {
+			t.Errorf("T10-F4 the name %q reads %q, with a blank between a dot and a sign", typed, sent)
 		}
 		plain := typed == strings.Join(strings.Fields(typed), " ") && len([]rune(typed)) <= 100 &&
 			!strings.ContainsAny(typed, dots) && !strings.ContainsFunc(typed, unseen)
@@ -286,7 +295,7 @@ func TestANameIsOneLineOfAHundredCharacters(t *testing.T) {
 		"  Ada \r\n\r\n\t Lovelace\u2028":              "Ada Lovelace",
 		strings.Repeat("Ada ", 40) + "evil.example":    strings.TrimSpace(strings.Repeat("Ada ", 25)) + "…",
 		strings.Repeat("a", 95) + " https://a.example": strings.Repeat("a", 95) + " http…",
-		strings.Repeat("a", 94) + " evil.example":      strings.Repeat("a", 94) + " evil. …",
+		strings.Repeat("a", 94) + " evil.example":      strings.Repeat("a", 94) + " evil.…",
 	} {
 		if got := called(t, typed); got != want {
 			t.Errorf("T10-N1 the name %q reads %q, want %q", typed, got, want)

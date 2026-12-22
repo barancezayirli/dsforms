@@ -1,6 +1,7 @@
 package mail_test
 
 import (
+	"mime"
 	netmail "net/mail"
 	"regexp"
 	"slices"
@@ -8,6 +9,7 @@ import (
 	"testing"
 	"unicode"
 
+	"github.com/barancezayirli/formward/internal/mail"
 	"github.com/barancezayirli/formward/internal/postbox"
 )
 
@@ -53,6 +55,13 @@ func spellings() (out []spelling) {
 	// Without brackets.
 	for _, from := range []string{hello, `"hello"@acme.example`, hello + ", two@acme.example", hello + ";two@acme.example"} {
 		out = append(out, spelling{from, "", hello}, spelling{"'" + from + "'", "", hello})
+	}
+	// The last word is the address, and the words before it are the name (T10-F2).
+	for typed, reads := range map[string]string{
+		`Acme`: `Acme`, `Acme Forms`: `Acme Forms`, `Acme, Inc.`: `Acme, Inc.`, `"Acme, Inc."`: `Acme, Inc.`, `Acme; Co`: `Acme; Co`, `Acme @ Home`: `Acme @ Home`, `@acme`: `@acme`,
+		`Acme "Inc`: `Acme "Inc`, `Acme \ Co`: `Acme \ Co`, `Acme: Forms`: `Acme: Forms`, `Yılmaz & Söhne`: `Yılmaz & Söhne`, `=?utf-8?q?Y=C4=B1ld=C4=B1z?=`: `Yıldız`, `=?iso-8859-9?q?Y=FDld=FDz?=`: `Yıldız`,
+	} {
+		out = append(out, spelling{typed + " " + hello, reads, hello}, spelling{"'" + typed + " " + hello + "'", reads, hello}, spelling{typed + `  "hello"@acme.example`, reads, hello})
 	}
 	return append(out, spelling{`"` + hello + `"`, "", hello}, spelling{` "` + hello + ", two@acme.example\" ", "", hello})
 }
@@ -128,7 +137,9 @@ func letters(s string) string {
 }
 
 // T10-8: a name, an address in "<...>", and what stands behind them. Unless all of it
-// is one address to email itself, the sender is the one in the brackets.
+// is one address to email itself, the sender is the one in the brackets. With nothing
+// behind it the same text reaches that address (T10-F3), and an address that is one
+// word needs no brackets as a sender (T10-F2).
 func FuzzTheSenderIsTheAddressInTheSetting(f *testing.F) {
 	for _, name := range []string{"", "Acme", "Me@Home", "me@home.example, Acme", "me@home.example;", `"Acme, Inc."`, `"Acme`, `Acme "x@y.example`, "'Acme", "Acme (DE)", "me@home.example (", "Acme: ", "Yılmaz\r\nBcc: ada", "=?utf-8?q?x?=", `\`, "Ada\x00", ">", "漢字 @"} {
 		f.Add(name, "hello@acme.example", "")
@@ -139,40 +150,86 @@ func FuzzTheSenderIsTheAddressInTheSetting(f *testing.F) {
 	f.Add("'Acme", "hello@acme.example", "'")
 	f.Add(`"Acme`, "hello@acme.example", `"`)
 	f.Add("Acme", "hello@acme.example", " GmbH; two@acme.example")
+	// Accents have their own test (T10-D2), and email has no longer addresses.
+	odd := func(address string) bool {
+		return len(address) > 254 || strings.ContainsFunc(address, func(r rune) bool { return r < ' ' || r > '~' })
+	}
 	box := postbox.Open(f)
 	f.Fuzz(func(t *testing.T, name, address, rest string) {
 		a, err := netmail.ParseAddress("<" + address + ">")
 		if err != nil || strings.ContainsAny(name+address+rest, "<") || strings.Contains(address+rest, ">") ||
-			strings.ContainsFunc(address, func(r rune) bool { return r < ' ' || r > '~' }) {
+			odd(address) {
 			return // another kind of setting
 		}
+		if _, err := new(mime.WordDecoder).DecodeHeader(name); err != nil {
+			return // a character set that the reader here doesn't know
+		}
 		from := name + " <" + address + ">" + rest
-		m, err := sentFrom(t, box, "letter", from, "")
-		if err != nil {
-			t.Fatalf("T10-8 SMTP_FROM %q: %v", from, err)
+		if whole, err := netmail.ParseAddress(oneLine(from)); err == nil && odd(whole.Address) {
+			return
 		}
-		e := m.Open(t)
-		// As email reads the whole, if it does.
-		clean := strings.TrimSpace(strings.Map(func(r rune) rune {
-			if unicode.IsControl(r) || r == '\u2028' || r == '\u2029' {
-				return ' '
+		alone := strings.TrimSpace(rest) == ""
+		readsAs(t, box, from, name, a.Address, alone)
+		if !alone {
+			return
+		}
+		if !strings.ContainsFunc(name, breaks) {
+			before := len(box.Got())
+			if err := kinds["letter"](&mail.Mailer{Host: box.Host, Port: box.Port, From: sender}, from, "Contact"); err != nil {
+				t.Fatalf("T10-F3 to %q: %v", from, err)
 			}
-			return r
-		}, from))
-		wants, names := []string{a.Address}, []string{letters(name)}
-		if whole, err := netmail.ParseAddress(clean); err == nil {
-			wants, names = []string{whole.Address}, append(names, letters(whole.Name))
+			want := a.Address
+			if whole, err := netmail.ParseAddress(strings.TrimSpace(from)); err == nil {
+				want = whole.Address
+			}
+			got := box.Got()[before]
+			if told, err := netmail.ParseAddress("<" + got.To[0] + ">"); err != nil || told.Address != want || got.Open(t).To.Address != want {
+				t.Errorf("T10-F3 the email to %q went to %q, want %q", from, got.To, want)
+			}
 		}
-		if !slices.Contains(wants, e.From.Address) {
-			t.Errorf("T10-8 SMTP_FROM %q: the sender is %q, want %q", from, e.From.Address, wants)
-		}
-		if told, err := netmail.ParseAddress("<" + m.From + ">"); err != nil || told.Address != e.From.Address {
-			t.Errorf("T10-8 SMTP_FROM %q: the server was told %q, and the head has %q", from, m.From, e.From.Address)
-		}
-		if strings.TrimSpace(rest) == "" && !strings.Contains(name, "=?") && !slices.Contains(names, letters(e.From.Name)) {
-			t.Errorf("T10-8 SMTP_FROM %q: the name is %q, want %q", from, e.From.Name, name)
+		if bare := strings.TrimSpace(name + " " + address); letters(name) != "" && !strings.Contains(name, "@") && !strings.ContainsAny(address, " \t") &&
+			strings.Trim(bare, `"'`) == bare {
+			readsAs(t, box, bare, name, a.Address, true)
 		}
 	})
+}
+
+// breaks says that a character can't stand in a line.
+func breaks(r rune) bool { return unicode.IsControl(r) || r == '\u2028' || r == '\u2029' }
+
+// oneLine is a setting without its line breaks.
+func oneLine(s string) string {
+	return strings.TrimSpace(strings.Map(func(r rune) rune {
+		if breaks(r) {
+			return ' '
+		}
+		return r
+	}, s))
+}
+
+// readsAs sends with this SMTP_FROM, and wants the sender it means: this address, or
+// the one that email reads in the whole of it. The name counts where it is all that
+// stands beside the address.
+func readsAs(t *testing.T, box *postbox.Box, from, name, address string, named bool) {
+	t.Helper()
+	m, err := sentFrom(t, box, "letter", from, "")
+	if err != nil {
+		t.Fatalf("T10-8 SMTP_FROM %q: %v", from, err)
+	}
+	e := m.Open(t)
+	wants, names := []string{address}, []string{letters(name)}
+	if whole, err := netmail.ParseAddress(oneLine(from)); err == nil {
+		wants, names = []string{whole.Address}, append(names, letters(whole.Name))
+	}
+	if !slices.Contains(wants, e.From.Address) {
+		t.Errorf("T10-8 SMTP_FROM %q: the sender is %q, want %q", from, e.From.Address, wants)
+	}
+	if told, err := netmail.ParseAddress("<" + m.From + ">"); err != nil || told.Address != e.From.Address {
+		t.Errorf("T10-8 SMTP_FROM %q: the server was told %q, and the head has %q", from, m.From, e.From.Address)
+	}
+	if named && !strings.Contains(name, "=?") && !slices.Contains(names, letters(e.From.Name)) {
+		t.Errorf("T10-8 SMTP_FROM %q: the name is %q, want %q", from, e.From.Name, name)
+	}
 }
 
 // T10-9: quotes around the whole of SMTP_FROM are no part of it, also when there is no

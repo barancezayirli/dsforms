@@ -296,11 +296,13 @@ func TestDigestReachesTheAddressThatWasTyped(t *testing.T) {
 		`"\"ops\""@example.com`:       `"ops"@example.com`,
 		`Ops <"on call"@example.com>`: "on call@example.com",
 		// T10-9: quotes around the whole are left from a settings file.
-		`"ops@example.com"`:         "ops@example.com",
-		`'ops@example.com'`:         "ops@example.com",
-		" \"ops@example.com\"\n":    "ops@example.com",
-		`"Ops <ops@example.com>"`:   "ops@example.com",
-		`'"Ops" <ops@example.com>'`: "ops@example.com",
+		`"ops@example.com"`:          "ops@example.com",
+		`'ops@example.com'`:          "ops@example.com",
+		" \"ops@example.com\"\n":     "ops@example.com",
+		`"Ops <ops@example.com>"`:    "ops@example.com",
+		`Ops, too <o@example.com>`:   "o@example.com", // T10-F3
+		`"Ops, too <o@example.com>"`: "o@example.com",
+		`'"Ops" <ops@example.com>'`:  "ops@example.com",
 	} {
 		s, box, d := digestFixture(t)
 		hold(t, s, "h1", map[string]string{"name": "Bot\r\nBcc: eve@evil.example"}, 6, time.Now().UTC())

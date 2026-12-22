@@ -104,6 +104,8 @@ var addresses = map[string]string{
 	`"Ada <ada@b.example>"@c.exam`:  ``,
 	`ada@b.example, eve@b.example`:  ``,
 	`ada`:                           ``,
+	`Ada, Boxworks <ada@b.example>`: ``, // only an owner may leave out the quotes (T10-F3)
+	`Ada ada@b.example`:             ``,
 	`"ada@b.example" <eve@c.exam>`:  `eve@c.exam`,
 	`ada@b.example (Ada, Boxworks)`: `ada@b.example`,
 }
