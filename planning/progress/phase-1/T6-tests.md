@@ -72,7 +72,7 @@ Tried on a throwaway fix: all green on macOS and Linux, `T6-docker.sh` too, and 
 ## For the last round (a log beside a link, and quicker tests)
 
 - **Still aside beside its file:** only a log of the same kind beside FILE says that FILE has been in use since. With FILE-journal and FILE.rollback-wal, or FILE-wal and FILE.rollback-journal, the refusal asks whether the file was moved back.
-- **A log or journal beside a link, the target there:** the app starts and warns each time, and says one thing: move it to another folder. The app is in use by then, and an old log put beside the target would undo every message since (`TestAStartWarnsOfALogBesideALink` counts them).
+- **A log or journal beside a link, the target there:** once the app has started, that log put beside the target would undo every message since. So the server and every command refuse first, and the owner's own "if" decides (`TestALogLeftBesideALinkIsRefused`). When the target has a filled log of the same kind, it has been in use since: the app starts and warns, and says one thing, to move the old log to another folder (`TestAStartWarnsOfALogBesideALink`).
 - **The same, the target missing:** the owner's own "if" decides: moved there, and the app not started since. Then the log goes with the file; if not, to another folder.
 - **A copy beside the link, the target missing, and a log beside either:** the first refusal names all of it, and has a way for the target and a way for the copy. By kind again: what is beside the link is the copy's own, unless the copy has one aside.
 - **Tests that refuse one query after another** use SQLite's shared cache (`watchQueries`), so a new connection does not read the schema again.

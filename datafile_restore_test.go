@@ -240,51 +240,89 @@ func TestAStartWarnsOfAParkedCopy(t *testing.T) {
 	}
 }
 
-// TestAStartWarnsOfALogBesideALink is GRD-AC10: the owner moved the data file to
-// where the link leads, and not its log or journal. SQLite never reads that one, so
-// each start names it until it is gone. By then the app is in use: the old log in
-// its place would undo what came since. Doing what the warning says loses nothing.
+// leftBeside makes what an owner leaves who moves the data file of an app that was
+// stopped by force to another folder, with a link in its place, and forgets the log.
+// The message "still in the log" is in that log alone.
+func leftBeside(t *testing.T, p *program) (link, real string) {
+	t.Helper()
+	link, real = p.data(oldData), filepath.Join(p.dir, "away", "real.db")
+	if err := os.Mkdir(filepath.Dir(real), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	stoppedByForce(t, link, "shop")
+	for _, err := range []error{os.Remove(link + "-shm"), os.Rename(link, real), os.Symlink(real, link)} {
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	return link, real
+}
+
+// setTo are the ways to say that the data file is the one with the old name.
+var setTo = map[string]string{"no path set": "", "the path is set": "data/" + oldData, "the path is an address": "file:data/" + oldData}
+
+// TestALogLeftBesideALinkIsRefused is GRD-AC10: SQLite never reads that log, and once
+// the app has started, putting it where it belongs would undo what came since. So the
+// server and every command stop before that, and only the owner knows whose log it is.
+func TestALogLeftBesideALinkIsRefused(t *testing.T) {
+	t.Parallel()
+	built := forAnyFolder(t)
+	for how, set := range setTo {
+		for moved, messages := range map[bool][]string{true: {"from shop", "still in the log"}, false: {"from shop"}} {
+			t.Run(fmt.Sprintf("GRD-AC10 %s, the owner moved the file: %v", how, moved), func(t *testing.T) {
+				t.Parallel()
+				p := newProgram(t, built)
+				p.db = set
+				link, real := leftBeside(t, p)
+
+				server := p.refuses(t)
+				for _, args := range everyCommand {
+					if said := p.refuses(t, args...); !strings.HasPrefix(said, "Error: ") || reason(t, said) != reason(t, server) {
+						t.Errorf("%q says %q, want \"Error: \" and what the server says:\n%s", args, said, server)
+					}
+				}
+				why := strings.ReplaceAll(reason(t, server), "data/"+oldData, link)
+				for _, want := range []string{link + "-wal", "is not used", real, "nowhere else"} {
+					if !strings.Contains(why, want) {
+						t.Errorf("it does not say %q:\n%s", want, why)
+					}
+				}
+				dirstate.NamesWhatIsThere(t, why)
+				dirstate.Advised(t, why, moved)[0].Do(t, nil)
+				if _, err := os.Lstat(link + "-wal"); !errors.Is(err, fs.ErrNotExist) {
+					t.Errorf("after doing what it says the log is still beside the link: %v", err)
+				}
+				if to, err := os.Readlink(link); err != nil || to != real {
+					t.Fatalf("the link leads to %q, %v", to, err)
+				}
+				p.start(t)
+				if got := messagesIn(t, real); !slices.Equal(got, messages) {
+					t.Errorf("after doing what it says the app has %q, want %q. It said:\n%s", got, messages, why)
+				}
+				p.holds(t, oldData)
+			})
+		}
+	}
+}
+
+// TestAStartWarnsOfALogBesideALink is GRD-AC10: the file has a log of its own where
+// the link leads, so it has been in use since, and the one beside the link can only
+// be kept. The start says so, and doing what it says loses nothing.
 func TestAStartWarnsOfALogBesideALink(t *testing.T) {
 	t.Parallel()
 	built := forAnyFolder(t)
-	for _, tc := range []struct {
-		name, part, content, set string
-		warns                    bool
-	}{
-		{"a log", "-wal", "", "", true},
-		{"a log, and the path is set", "-wal", "", "data/" + oldData, true},
-		{"a log, and the path is an address", "-wal", "", "file:data/" + oldData, true},
-		{"a journal", "-journal", "a journal", "", true},
-		{"an empty log", "-wal", "nothing", "", false},
-		{"shared memory alone", "-shm", "shared memory", "", false},
-	} {
-		t.Run("GRD-AC10 "+tc.name, func(t *testing.T) {
+	for how, set := range setTo {
+		t.Run("GRD-AC10 "+how, func(t *testing.T) {
 			t.Parallel()
 			p := newProgram(t, built)
-			p.db = tc.set
-			link, real := p.data(oldData), filepath.Join(p.dir, "away", "real.db")
-			if err := os.Mkdir(filepath.Dir(real), 0o755); err != nil {
-				t.Fatal(err)
-			}
-			stoppedByForce(t, link, "shop") // the last message is in the log alone
-			log, err := os.ReadFile(link + "-wal")
+			p.db = set
+			link, real := leftBeside(t, p)
+			beside := link + "-wal"
+			log, err := os.ReadFile(beside)
 			if err != nil {
 				t.Fatal(err)
 			}
-			for _, err := range []error{os.Remove(link + "-wal"), os.Remove(link + "-shm"), os.Rename(link, real), os.Symlink(real, link)} {
-				if err != nil {
-					t.Fatal(err)
-				}
-			}
-			switch tc.content {
-			case "":
-			case "nothing":
-				log = nil
-			default:
-				log = []byte(tc.content)
-			}
-			beside := link + tc.part
-			if err := os.WriteFile(beside, log, 0o600); err != nil {
+			if err := os.WriteFile(real+"-wal", log, 0o600); err != nil {
 				t.Fatal(err)
 			}
 			warnings := func() (lines []string) {
@@ -296,16 +334,13 @@ func TestAStartWarnsOfALogBesideALink(t *testing.T) {
 				return lines
 			}
 
-			site := p.start(t)
-			write(t, site, "shop", "since the start")
-			said := warnings()
-			p.stop()
-			if !tc.warns {
-				if len(said) != 0 {
-					t.Errorf("nothing is in it, and the log says %q", said)
-				}
-				return
+			p.command(t, "user", "list")
+			// The command was the last to use the file, so its log went into it.
+			if err := os.WriteFile(real+"-wal", log, 0o600); err != nil {
+				t.Fatal(err)
 			}
+			write(t, p.start(t), "shop", "since the start")
+			said := warnings()
 			if len(said) != 1 {
 				t.Fatalf("the log names %s in %q, want one warning", filepath.Base(beside), said)
 			}
@@ -314,19 +349,12 @@ func TestAStartWarnsOfALogBesideALink(t *testing.T) {
 					t.Errorf("the warning %q does not say %q", said[0], want)
 				}
 			}
-			p.start(t)
-			p.stop()
-			if again := warnings(); len(again) != 1 {
-				t.Errorf("the next start warns %q, want once again", again)
-			}
 			dirstate.NamesWhatIsThere(t, said[0])
-			for _, moved := range []bool{true, false} { // whatever the owner answers
-				if advised := dirstate.Advised(t, said[0], moved); len(advised) != 1 {
-					t.Fatalf("the warning %q has %d ways, want one", said[0], len(advised))
-				} else if _, err := os.Lstat(beside); err == nil {
-					advised[0].Do(t, nil)
-				}
+			advised := dirstate.Advised(t, said[0], true)
+			if len(advised) != 1 {
+				t.Fatalf("the warning %q has %d ways, want one", said[0], len(advised))
 			}
+			advised[0].Do(t, nil)
 			if to, err := os.Readlink(link); err != nil || to != real {
 				t.Fatalf("the link leads to %q, %v", to, err)
 			}
@@ -334,7 +362,7 @@ func TestAStartWarnsOfALogBesideALink(t *testing.T) {
 			if last := warnings(); len(last) != 0 {
 				t.Errorf("it is gone, and the log says %q", last)
 			}
-			if got := messagesIn(t, real); !slices.Equal(got, []string{"from shop", "since the start"}) {
+			if got := messagesIn(t, real); !slices.Equal(got, []string{"from shop", "since the start", "still in the log"}) {
 				t.Errorf("after doing what the warning says the app has %q. It said: %s", got, said[0])
 			}
 			p.holds(t, oldData)

@@ -365,7 +365,7 @@ func TestDoingWhatARefusalSaysBringsEverythingBack(t *testing.T) {
 // name is never put with the other's: whatever is done, the link stays a link, and
 // the app has all of one install and nothing of another.
 func TestDoingWhatARefusalSaysAboutALink(t *testing.T) {
-	logged, journaled, _, another, old := installs(t)
+	logged, journaled, both, another, old := installs(t)
 	const target = "away/real.db"
 	whole := func(i install) []string { return i.holds[:len(i.holds)-1] } // without its log
 	for _, tc := range []struct {
@@ -413,6 +413,23 @@ func TestDoingWhatARefusalSaysAboutALink(t *testing.T) {
 		{name: "a log of another file is beside the link, and the target is missing",
 			files: map[string]string{"LINK-wal": another.files["-wal"]},
 			names: []string{"LINK-wal"}, main: whole(logged)},
+		// The same with the target there: once the app has started, the log is of no
+		// use any more. Only a log of the same kind says that it has.
+		{name: "the log was left beside the link, and the target is there", movedBack: true,
+			files: map[string]string{target: logged.files[""], "LINK-wal": logged.files["-wal"]},
+			names: []string{"LINK-wal", target}, main: logged.holds},
+		{name: "the journal was left beside the link, and the target is there", movedBack: true,
+			files: map[string]string{target: journaled.files[""], "LINK-journal": journaled.files["-journal"]},
+			names: []string{"LINK-journal", target}, main: journaled.holds},
+		{name: "the journal was left beside the link, and the target is there with its log", movedBack: true,
+			files: map[string]string{target: both.files[""], target + "-wal": both.files["-wal"], "LINK-journal": both.files["-journal"]},
+			names: []string{"LINK-journal", target}, main: both.holds},
+		{name: "a log of another file is beside the link, and the target is there",
+			files: map[string]string{target: logged.files[""], "LINK-wal": another.files["-wal"]},
+			names: []string{"LINK-wal", target}, main: whole(logged)},
+		{name: "a journal of another file is beside the link, and the target is there",
+			files: map[string]string{target: another.files[""], "LINK-journal": journaled.files["-journal"]},
+			names: []string{"LINK-journal", target}, main: whole(another)},
 		{name: "a copy with its log is beside the missing target, and an old log beside the link",
 			files: map[string]string{target + ".rollback": logged.files[""], target + ".rollback-wal": logged.files["-wal"], "LINK-wal": old.files["-wal"]},
 			names: []string{target + ".rollback", target + ".rollback-wal"}, main: logged.holds},
