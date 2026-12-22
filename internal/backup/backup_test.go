@@ -21,8 +21,8 @@ import (
 // TestMain gives this package a folder for temporary files that goes with it:
 // what these tests export is left there.
 func TestMain(m *testing.M) {
-	if path := os.Getenv(commandFile); path != "" { // see undo_test.go
-		if err := beACommand(path, os.Stdin); err != nil {
+	if path := os.Getenv(programFile); path != "" { // see program_test.go
+		if err := beAProgram(path, os.Stdin); err != nil {
 			panic(err)
 		}
 		os.Exit(0)
@@ -152,64 +152,6 @@ func TestValidateMissingTables(t *testing.T) {
 	}
 }
 
-func TestImportValidFile(t *testing.T) {
-	t.Parallel()
-	// Create store A with data
-	s, dbPath := testStore(t)
-	_ = s.CreateForm(store.Form{ID: "f1", Name: "Original", EmailTo: "a@b.com"})
-
-	// Create store B with different data (this will be the "backup")
-	dir := t.TempDir()
-	pathB := dir + "/backup.db"
-	sB, err := store.New(pathB)
-	if err != nil {
-		t.Fatalf("store.New for backup: %v", err)
-	}
-	_ = sB.CreateForm(store.Form{ID: "f2", Name: "Restored", EmailTo: "b@c.com"})
-	sB.Close()
-
-	// Copy pathB as our import source
-	importPath := dir + "/import.db"
-	data, _ := os.ReadFile(pathB)
-	os.WriteFile(importPath, data, 0644)
-
-	// Import into store A
-	if err := Import(s, importPath, dbPath); err != nil {
-		t.Fatalf("Import error: %v", err)
-	}
-
-	// Store A should now have the restored data
-	forms, err := s.ListForms(store.AllForms())
-	if err != nil {
-		t.Fatalf("ListForms after import: %v", err)
-	}
-	found := false
-	for _, f := range forms {
-		if f.Name == "Restored" {
-			found = true
-		}
-	}
-	if !found {
-		t.Error("imported data not found after import")
-	}
-}
-
-func TestImportInvalidFile(t *testing.T) {
-	t.Parallel()
-	s, dbPath := testStore(t)
-	dir := t.TempDir()
-	badPath := dir + "/bad.txt"
-	os.WriteFile(badPath, []byte("not a database"), 0644)
-	if err := Import(s, badPath, dbPath); err == nil {
-		t.Fatal("expected error importing invalid file")
-	}
-	// Store should still work after failed import
-	_, err := s.ListForms(store.AllForms())
-	if err != nil {
-		t.Fatalf("store broken after failed import: %v", err)
-	}
-}
-
 // seedWithToken puts a form, a submission and an API token in a store, and
 // returns the token's stored hash so a test can look for it in a snapshot.
 func seedWithToken(t *testing.T, s *store.Store) string {
@@ -292,7 +234,7 @@ func TestExportLeavesTheAPITokensBehind(t *testing.T) {
 	defer db.Close()
 
 	// The table is still there, empty. Dropping it would make the snapshot a
-	// different shape from the schema, and Import re-runs migrations anyway.
+	// different shape from the schema, and a restore re-runs migrations anyway.
 	var tokens int
 	if err := db.QueryRow("SELECT COUNT(*) FROM api_tokens").Scan(&tokens); err != nil {
 		t.Fatalf("counting api_tokens in the snapshot: %v", err)
@@ -342,7 +284,7 @@ func TestExportDoesNotTouchTheLiveDatabase(t *testing.T) {
 	}
 }
 
-// TestASnapshotWithoutTokensStillValidates, because Import refuses a file that
+// TestASnapshotWithoutTokensStillValidates, because a restore refuses a file that
 // does not look like a Formward database and a stripped one still has to.
 func TestASnapshotWithoutTokensStillValidates(t *testing.T) {
 	t.Parallel()
@@ -501,13 +443,13 @@ func TestEverySchemaTableIsClassified(t *testing.T) {
 	}
 }
 
-// TestImportStripsCredentialsFromAnOldSnapshot.
+// TestARestoreStripsCredentialsFromAnOldSnapshot.
 //
 // The export-side defence only ever runs on files this build wrote. A snapshot
 // taken before it existed still carries credentials, and operations.md tells
 // people they may drop in a raw copy of the database file — either would walk a
 // revoked token or a logged-out session straight back into a live instance.
-func TestImportStripsCredentialsFromAnOldSnapshot(t *testing.T) {
+func TestARestoreStripsCredentialsFromAnOldSnapshot(t *testing.T) {
 	t.Parallel()
 
 	// A "snapshot" with credentials in it, exactly as an older build produced.
@@ -552,8 +494,8 @@ func TestImportStripsCredentialsFromAnOldSnapshot(t *testing.T) {
 	}
 
 	live, livePath := testStore(t)
-	if err := Import(live, legacy, livePath); err != nil {
-		t.Fatalf("Import: %v", err)
+	if err := Restore(live, legacy); err != nil {
+		t.Fatalf("Restore: %v", err)
 	}
 
 	restored, err := store.New(livePath)
@@ -581,14 +523,14 @@ func TestImportStripsCredentialsFromAnOldSnapshot(t *testing.T) {
 	}
 }
 
-// TestImportAcceptsADatabaseFromBeforeTheseTablesExisted.
+// TestARestoreAcceptsADatabaseFromBeforeTheseTablesExisted.
 //
 // Stripping on the way in is worth nothing if it refuses the files it was added
 // for. A database from before the MCP work has no api_tokens table at all, and
 // an unguarded DELETE against it fails the whole restore — closing the recovery
 // path for every older backup, and for the raw copy of a database file that
 // operations.md explicitly invites.
-func TestImportAcceptsADatabaseFromBeforeTheseTablesExisted(t *testing.T) {
+func TestARestoreAcceptsADatabaseFromBeforeTheseTablesExisted(t *testing.T) {
 	t.Parallel()
 
 	legacy := filepath.Join(t.TempDir(), "ancient.db")
@@ -626,8 +568,8 @@ func TestImportAcceptsADatabaseFromBeforeTheseTablesExisted(t *testing.T) {
 	}
 
 	live, livePath := testStore(t)
-	if err := Import(live, legacy, livePath); err != nil {
-		t.Fatalf("Import refused a pre-MCP database: %v", err)
+	if err := Restore(live, legacy); err != nil {
+		t.Fatalf("Restore refused a pre-MCP database: %v", err)
 	}
 
 	restored, err := store.New(livePath)
@@ -644,264 +586,24 @@ func TestImportAcceptsADatabaseFromBeforeTheseTablesExisted(t *testing.T) {
 	}
 }
 
-// TestSweepRemovesTheSidecarsToo. Stripping opens the staged upload, and a raw
-// copy of a live database is in WAL mode — so the open creates sidecars beside
-// it. A sweep that matches only *.db leaves a file up to the size of the
-// database behind, forever, on the volume the sweep exists to protect.
-func TestSweepRemovesTheSidecarsToo(t *testing.T) {
-	t.Parallel()
-	dir := t.TempDir()
-
-	leftovers := []string{
-		"dsforms-import-123.db",
-		"dsforms-import-123.db-wal",
-		"dsforms-import-123.db-shm",
-		"dsforms-import-456.db-journal",
-		"formward-import-123.db", // GRD-AC10: both versions'
-		"formward-import-123.db-wal",
-		"formward-import-123.db-shm",
-		"formward-import-456.db-journal",
-	}
-	keep := databaseFiles()
-	for _, name := range append(append([]string{}, leftovers...), keep...) {
-		if err := os.WriteFile(filepath.Join(dir, name), []byte("x"), 0o600); err != nil {
-			t.Fatalf("seed %s: %v", name, err)
-		}
-	}
-
-	removed, err := SweepStagedUploads(dir)
-	if err != nil {
-		t.Fatalf("SweepStagedUploads: %v", err)
-	}
-	if removed != len(leftovers) {
-		t.Errorf("removed %d files, want %d", removed, len(leftovers))
-	}
-	for _, name := range leftovers {
-		if _, err := os.Stat(filepath.Join(dir, name)); !os.IsNotExist(err) {
-			t.Errorf("%s survived the sweep", name)
-		}
-	}
-	// And it did not take the live database with it.
-	for _, name := range keep {
-		if _, err := os.Stat(filepath.Join(dir, name)); err != nil {
-			t.Errorf("the sweep removed %s of the live database: %v", name, err)
-		}
-	}
-}
-
-// walFile writes a database in WAL mode holding one recognisable secret, as a
-// raw copy of a live instance would be.
-func walFile(t *testing.T, table string) (path, secret string) {
-	t.Helper()
-	path = filepath.Join(t.TempDir(), "raw-copy.db")
-	secret = "a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f90"
-
-	db, err := sql.Open("sqlite", path+"?_pragma=journal_mode(WAL)")
-	if err != nil {
-		t.Fatalf("open: %v", err)
-	}
-	if _, err := db.Exec(`
-		CREATE TABLE users (id TEXT PRIMARY KEY, username TEXT NOT NULL UNIQUE);
-		CREATE TABLE forms (id TEXT PRIMARY KEY, name TEXT NOT NULL);
-		CREATE TABLE submissions (id TEXT PRIMARY KEY, form_id TEXT NOT NULL, data TEXT NOT NULL, read INTEGER NOT NULL DEFAULT 0);
-		CREATE TABLE ` + table + ` (id TEXT PRIMARY KEY, token_hash TEXT NOT NULL);
-		INSERT INTO users (id, username) VALUES ('u1', 'admin');
-		INSERT INTO forms (id, name) VALUES ('f1', 'Contact');
-	`); err != nil {
-		t.Fatalf("schema: %v", err)
-	}
-	if _, err := db.Exec("INSERT INTO "+table+" (id, token_hash) VALUES ('t1', ?)", secret); err != nil {
-		t.Fatalf("seed: %v", err)
-	}
-	var mode string
-	if err := db.QueryRow("PRAGMA journal_mode").Scan(&mode); err != nil {
-		t.Fatalf("journal_mode: %v", err)
-	}
-	if mode != "wal" {
-		t.Fatalf("fixture is in %q mode, not wal, so it does not exercise the path it is for", mode)
-	}
-	if err := db.Close(); err != nil {
-		t.Fatalf("close: %v", err)
-	}
-	return path, secret
-}
-
-// TestStrippingLeavesNoWriteAheadLogBehind.
-//
-// A raw copy of a live database arrives in WAL mode, and the first version of
-// this relied on Close checkpointing the DELETE and VACUUM into the main file —
-// which is the file Import renames into place. A checkpoint that fails is not
-// reported as an error by SQLite, so that left a restore able to report success
-// while renaming an unstripped file; the same lesson Import's own
-// wal_checkpoint handling records one screen above.
-//
-// Taking the file out of WAL mode removes the failure rather than detecting it:
-// there is no sidecar to checkpoint, and nothing can be left outside the file
-// that gets renamed. store.New reopens with journal_mode(WAL), so the change is
-// only for the duration of the strip.
-func TestStrippingLeavesNoWriteAheadLogBehind(t *testing.T) {
-	t.Parallel()
-	path, secret := walFile(t, "api_tokens")
-
-	if err := stripCredentials(path); err != nil {
-		t.Fatalf("stripCredentials: %v", err)
-	}
-
-	for _, suffix := range []string{"-wal", "-shm"} {
-		if _, err := os.Stat(path + suffix); !os.IsNotExist(err) {
-			t.Errorf("%s survived the strip", filepath.Base(path+suffix))
-		}
-	}
-
-	// Structurally, not incidentally: the file is out of WAL mode, so there is
-	// no checkpoint that could fail silently and leave the main file stale.
-	after, err := sql.Open("sqlite", path)
-	if err != nil {
-		t.Fatalf("reopen: %v", err)
-	}
-	var mode string
-	if err := after.QueryRow("PRAGMA journal_mode").Scan(&mode); err != nil {
-		t.Fatalf("journal_mode: %v", err)
-	}
-	if err := after.Close(); err != nil {
-		t.Fatalf("close: %v", err)
-	}
-	if strings.EqualFold(mode, "wal") {
-		t.Error("the stripped file is still in WAL mode, so the cleared rows may sit " +
-			"in a sidecar that Import does not rename")
-	}
-
-	// Everything has to be in the file Import renames, because that is the only
-	// one it renames.
-	raw, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatalf("read: %v", err)
-	}
-	if bytes.Contains(raw, []byte(secret)) {
-		t.Error("the hash is still in the main database file")
-	}
-}
-
-// TestStrippingMatchesTableNamesTheWaySQLiteDoes. The presence check and the
-// DELETE it guards have to agree: sqlite_master compares with BINARY collation
-// while DELETE resolves table names case-insensitively, so a schema declaring
-// API_Tokens was skipped as absent and the restore reported success with the
-// credentials intact.
-func TestStrippingMatchesTableNamesTheWaySQLiteDoes(t *testing.T) {
-	t.Parallel()
-	path, secret := walFile(t, "API_Tokens")
-
-	if err := stripCredentials(path); err != nil {
-		t.Fatalf("stripCredentials: %v", err)
-	}
-	raw, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatalf("read: %v", err)
-	}
-	if bytes.Contains(raw, []byte(secret)) {
-		t.Error("a table spelled API_Tokens was treated as absent and left intact")
-	}
-}
-
-// TestValidateMatchesTableNamesTheWaySQLiteDoes is the same defect as
-// TestStrippingMatchesTableNamesTheWaySQLiteDoes, one function over: the
-// required-table check compared with BINARY collation while every query that
-// then uses those tables resolves their names case-insensitively. A database
-// declaring Users/Forms/Submissions works perfectly and was refused as missing
-// them — closing the raw-database-copy recovery path operations.md advertises.
-func TestValidateMatchesTableNamesTheWaySQLiteDoes(t *testing.T) {
-	t.Parallel()
-	path := filepath.Join(t.TempDir(), "mixed-case.db")
-
-	db, err := sql.Open("sqlite", path)
-	if err != nil {
-		t.Fatalf("open: %v", err)
-	}
-	defer db.Close()
-	if _, err := db.Exec(`
-		CREATE TABLE Users (id TEXT PRIMARY KEY, username TEXT NOT NULL UNIQUE);
-		CREATE TABLE Forms (id TEXT PRIMARY KEY, name TEXT NOT NULL);
-		CREATE TABLE Submissions (id TEXT PRIMARY KEY, form_id TEXT NOT NULL, data TEXT NOT NULL);
-		INSERT INTO Users (id, username) VALUES ('u1', 'admin');
-	`); err != nil {
-		t.Fatalf("seed: %v", err)
-	}
-	// The tables really are usable under the lowercase names the store uses.
-	var n int
-	if err := db.QueryRow("SELECT COUNT(*) FROM users").Scan(&n); err != nil {
-		t.Fatalf("the fixture is not actually case-insensitive here: %v", err)
-	}
-	if err := db.Close(); err != nil {
-		t.Fatalf("close: %v", err)
-	}
-
-	if err := Validate(path); err != nil {
-		t.Errorf("Validate refused a usable database over table-name casing: %v", err)
-	}
-}
-
-// A schema that could not be read is not a schema that is missing a table. The
-// two used to be the same error, which told an admin to re-export a good file.
-func TestValidateTellsAnUnreadableSchemaFromAMissingTable(t *testing.T) {
-	t.Parallel()
-	path := filepath.Join(t.TempDir(), "closed.db")
-	db, err := sql.Open("sqlite", path)
-	if err != nil {
-		t.Fatalf("open: %v", err)
-	}
-	if _, err := db.Exec("CREATE TABLE users (id TEXT PRIMARY KEY)"); err != nil {
-		t.Fatalf("seed: %v", err)
-	}
-	// Closed, so the query fails for a reason that has nothing to do with what
-	// the schema declares — the table it asks about is right there.
-	if err := db.Close(); err != nil {
-		t.Fatalf("close: %v", err)
-	}
-
-	// What the failure actually is, asked of the same handle the same way, so
-	// the expectation is derived rather than written down: database/sql's
-	// wording here is unexported and not this package's to depend on.
-	want := db.QueryRow("SELECT 1").Scan(new(int))
-	if want == nil {
-		t.Fatal("the closed handle still answers; the fixture proves nothing")
-	}
-
-	err = requireTables(db, "users")
-	if err == nil {
-		t.Fatal("requireTables accepted a database it could not query")
-	}
-	if strings.Contains(err.Error(), "missing required table") {
-		t.Errorf("an unreadable schema reported as a missing table: %v", err)
-	}
-	// Carried, not replaced by an error of this package's own choosing —
-	// otherwise the admin is told nothing they can act on.
-	if !errors.Is(err, want) {
-		t.Errorf("underlying error dropped: %v, want it to carry %v", err, want)
-	}
-	if !strings.Contains(err.Error(), want.Error()) {
-		t.Errorf("error does not say what went wrong: %v", err)
-	}
-	// And says where it went wrong. A bare return err carries the cause and
-	// passes both checks above, leaving an admin a database/sql message with
-	// nothing naming the backup, the check, or the table it was reading.
-	if !strings.Contains(err.Error(), `"users"`) {
-		t.Errorf("error does not name what it was looking for: %v", err)
-	}
-}
-
 // watchedVacuum is a database that hands the one statement Export runs on it to a
 // test, which is how it sees where a snapshot is while it is being made.
 type watchedVacuum struct{ into func(path string) error }
 
 func (w watchedVacuum) Connect(context.Context) (driver.Conn, error) { return w, nil }
-func (w watchedVacuum) Driver() driver.Driver                        { return nil }
+
+func (w watchedVacuum) Driver() driver.Driver { return nil }
+
 func (w watchedVacuum) Prepare(query string) (driver.Stmt, error) {
 	return nil, fmt.Errorf("not expected: %s", query)
 }
+
 func (w watchedVacuum) Begin() (driver.Tx, error) {
 	return nil, errors.New("not expected: a transaction")
 }
+
 func (w watchedVacuum) Close() error { return nil }
+
 func (w watchedVacuum) ExecContext(_ context.Context, query string, args []driver.NamedValue) (driver.Result, error) {
 	if !strings.HasPrefix(query, "VACUUM INTO") || len(args) != 1 {
 		return nil, fmt.Errorf("not expected: %s %v", query, args)

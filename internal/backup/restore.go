@@ -423,3 +423,10 @@ func stranded(dbPath string, restored bool, cause, reason error) error {
 	}
 	return fmt.Errorf("%w. To have the previous database back, stop the server, then %s.%s", said, do, leave)
 }
+
+// Restore puts the uploaded database in the place of everything in s, whole or not at
+// all. With ErrRejected nothing has changed, with ErrNotAttempted beside it the upload
+// is not the reason.
+func Restore(s Store, uploadedPath string) error {
+	panic("todo")
+}

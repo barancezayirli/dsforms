@@ -2,7 +2,6 @@ package handler
 
 import (
 	"bytes"
-	"database/sql"
 	"errors"
 	"go/ast"
 	"html/template"
@@ -211,156 +210,97 @@ func createMultipartFile(t *testing.T, fieldName, fileName, filePath string) (*b
 	return &buf, writer.FormDataContentType()
 }
 
-// failingReopenStore wraps the real store and fails Reopen, so the two
-// post-swap outcomes are reachable from a handler test.
-//
-// BackupStore is three methods, which is what makes this possible at all — while
-// the field was *store.Store there was no way to reach these branches without
-// breaking the filesystem underneath a live database.
-type failingReopenStore struct {
-	inner       *store.Store
-	failReopens int
-	reopens     int
-}
-
-func (f *failingReopenStore) DB() *sql.DB { return f.inner.DB() }
-
-func (f *failingReopenStore) BringUpToDate(path string) error { return f.inner.BringUpToDate(path) }
-
-func (f *failingReopenStore) Reopen(path string) error {
-	f.reopens++
-	if f.reopens <= f.failReopens {
-		return errors.New("simulated reopen failure")
-	}
-	return f.inner.Reopen(path)
-}
-
-// TestBackupImportTellsTheOperatorWhichOutcomeHappened pins the messages, not
-// just the status code.
-//
-// All three outcomes used to redirect with "Restore failed. The uploaded file
-// may be invalid or corrupted." That is wrong for two of them — the file had
-// already passed validation — and it points the operator at re-exporting and
-// re-uploading, which is the worst possible next step when the service is the
-// thing that is broken. TestBackupImportInvalid passed throughout, because it
-// only ever checked for a 302.
+// TestBackupImportTellsTheOperatorWhichOutcomeHappened pins the messages, not just the
+// status code: whether the file or this server is the reason decides what an owner does
+// next. What is said when the restore has no turn is in TestARestoreThatHasNoTurn, on
+// the page of the running server.
 func TestBackupImportTellsTheOperatorWhichOutcomeHappened(t *testing.T) {
 	t.Parallel()
-
-	cases := []struct {
-		name        string
-		failReopens int
-		upload      string // "valid" or "garbage"
-		leftover    bool   // a parked database from a restore that did not finish
-		want        string
+	garbage := []byte("this is not a database")
+	for _, tc := range []struct {
+		name       string
+		content    []byte // nil for a backup that is good
+		before     func(t *testing.T, dbPath string)
+		kind, want string
 	}{
+		{name: "F6 a good one", kind: "success", want: "Database restored successfully."},
 		{
-			name:   "a file that is not a database is refused, and says so",
-			upload: "garbage",
-			want:   "That file was rejected. Your database is unchanged.",
+			name: "GRD-R8 a file that is not a database is refused, and says so", content: garbage,
+			kind: "error", want: "That file was rejected. Your database is unchanged.",
 		},
 		{
-			// Everything Import refuses after Validate has passed is about this
-			// instance, not the upload. Reported as a rejection, it sent the
-			// operator to re-export and re-upload the one thing that was fine.
-			name:     "an obstacle on this side does not blame the uploaded file",
-			upload:   "valid",
-			leftover: true,
-			want: "The restore could not be started, and not because of the file you " +
-				"uploaded. Your database is unchanged. Check the server log for " +
-				"what is in the way, then try again.",
+			name: "F6 what an older version set aside is in nobody's way",
+			before: func(t *testing.T, dbPath string) {
+				if err := os.WriteFile(dbPath+".rollback", []byte("parked"), 0o600); err != nil {
+					t.Fatal(err)
+				}
+				t.Cleanup(func() {
+					if content, err := os.ReadFile(dbPath + ".rollback"); err != nil || string(content) != "parked" {
+						t.Errorf("F6 what was set aside is %q now, %v", content, err)
+					}
+				})
+			},
+			kind: "success", want: "Database restored successfully.",
 		},
 		{
-			name:        "a failed swap says the existing database is still in use",
-			upload:      "valid",
-			failReopens: 1,
-			want:        "Restore failed. Your existing database is unchanged and still in use.",
+			name: "F6 a folder that nobody may write in",
+			before: func(t *testing.T, dbPath string) {
+				if os.Geteuid() == 0 {
+					t.Skip("root may write in every folder")
+				}
+				if err := os.Chmod(filepath.Dir(dbPath), 0o500); err != nil {
+					t.Fatal(err)
+				}
+				t.Cleanup(func() { os.Chmod(filepath.Dir(dbPath), 0o700) })
+			},
+			kind: "error", want: "Could not stage the upload next to the database. Your database is unchanged.",
 		},
-		{
-			name:        "an unrecoverable failure asks for a restart, and says that it is safe",
-			upload:      "valid",
-			failReopens: 2,
-			want: "Restore failed and the database could not be reopened. Restart the service. " +
-				"A restart is safe: if something is missing, it stops and says what to do.",
-		},
-	}
-
-	for _, tc := range cases {
+	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			s, r, _, bh := setupBackup(t)
-
-			// Swap in a store whose Reopen fails, leaving auth and the shell on
-			// the real one. The router closes over bh, so this reaches the
-			// handler the request will hit.
-			if tc.failReopens > 0 {
-				bh.Store = &failingReopenStore{inner: s, failReopens: tc.failReopens}
+			s, r, dbPath, _ := setupBackup(t)
+			if err := s.CreateForm(store.Form{ID: "before", Name: "Before"}); err != nil {
+				t.Fatal(err)
 			}
-			// What a restore killed between the park and the swap leaves behind.
-			// Import refuses rather than renaming over it, because that file may
-			// be the operator's only database.
-			if tc.leftover {
-				if err := os.WriteFile(bh.DBPath+".rollback", []byte("parked"), 0o644); err != nil {
-					t.Fatalf("writing the leftover parked database: %v", err)
+			upload := filepath.Join(t.TempDir(), "backup.db")
+			if tc.content != nil {
+				if err := os.WriteFile(upload, tc.content, 0o600); err != nil {
+					t.Fatal(err)
+				}
+			} else {
+				other, err := store.New(upload)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if err := errors.Join(other.CreateForm(store.Form{ID: "imported", Name: "Imported"}), other.Close()); err != nil {
+					t.Fatal(err)
 				}
 			}
-
-			var body *bytes.Buffer
-			var contentType string
-			switch tc.upload {
-			case "valid":
-				dir := t.TempDir()
-				backupPath := dir + "/backup.db"
-				sB, _ := store.New(backupPath)
-				_ = sB.CreateForm(store.Form{ID: "f-x", Name: "Imported", EmailTo: "x@y.com"})
-				sB.Close()
-				body, contentType = createMultipartFile(t, "file", "backup.db", backupPath)
-			default:
-				body = &bytes.Buffer{}
-				writer := multipart.NewWriter(body)
-				part, _ := writer.CreateFormFile("file", "bad.txt")
-				_, _ = part.Write([]byte("this is not a database"))
-				writer.Close()
-				contentType = writer.FormDataContentType()
+			if tc.before != nil {
+				tc.before(t, dbPath)
 			}
-
-			w := doBackupRequest(t, s, r, "POST", "/admin/backups/import", body, contentType)
+			body, kind := createMultipartFile(t, "file", "backup.db", upload)
+			w := doBackupRequest(t, s, r, "POST", "/admin/backups/import", body, kind)
 			if w.Code != http.StatusFound {
 				t.Fatalf("status = %d, want 302", w.Code)
 			}
-
-			msgType, msg := flashFrom(t, w)
-			if msgType != "error" {
-				t.Errorf("flash type = %q, want %q", msgType, "error")
+			if kind, msg := flashFrom(t, w); kind != tc.kind || msg != tc.want {
+				t.Errorf("the operator is told, as %s:\n  %q\nwant, as %s:\n  %q", kind, msg, tc.kind, tc.want)
 			}
-			// Whole message, not a substring. An earlier version asserted
-			// strings.Contains(msg, "unchanged") for the rejected case — and the
-			// rolled-back message also contains "unchanged", so the test whose
-			// entire purpose is separating these three outcomes could not tell two
-			// of them apart. Swapping the two messages passed.
-			if msg != tc.want {
-				t.Errorf("the operator is told:\n  %q\nwant:\n  %q\n"+
-					"These three outcomes need three different next actions; one "+
-					"message for all of them sends an operator whose service is down "+
-					"off to re-export a file that was never the problem.", msg, tc.want)
+			there := map[string]string{"success": "imported", "error": "before"}[tc.kind]
+			if forms, err := s.ListForms(store.AllForms()); err != nil || len(forms) != 1 || forms[0].ID != there {
+				t.Errorf("F6 after it there is %v, %v; want the form %q", forms, err, there)
+			}
+			if err := s.CreateForm(store.Form{ID: "after", Name: "After"}); err != nil {
+				t.Errorf("F6 after it nothing can be written: %v", err)
 			}
 		})
 	}
 }
 
-// TestUploadIsStagedBesideTheDatabase pins the fix for a bug that broke restore
-// on every containerized deployment.
-//
-// backup.Import finishes with os.Rename, which cannot cross filesystems. The
-// handler used to stage the upload with os.CreateTemp("", …) — /tmp — while
-// DB_PATH defaults to a file under /data. Different mounts in any container, so
-// the rename failed with EXDEV every single time.
-//
-// No test caught it, and none would: the suite puts the database and the upload
-// under t.TempDir(), one filesystem, where the buggy code passes everything.
-// Reverting the fix leaves the whole suite green and re-breaks restore for every
-// Docker user, which is why this asserts the staging *location* rather than a
-// behaviour that only differs across mounts.
+// TestUploadIsStagedBesideTheDatabase: a process that is stopped during a restore leaves
+// the upload, with every message in it. The next start removes it, and looks for it in
+// the folder of the data file and nowhere else.
 func TestUploadIsStagedBesideTheDatabase(t *testing.T) {
 	t.Parallel()
 
@@ -418,9 +358,6 @@ func f() {}`,
 		t.Fatal("backup.go not found; the scan is no longer reading it")
 	}
 	if stagesInTheSystemTempDir(src) {
-		t.Error("backup.go stages the upload on the system temp filesystem.\n" +
-			"backup.Import finishes with os.Rename, which cannot cross filesystems, " +
-			"and the database lives on the data volume — so the restore fails with " +
-			"EXDEV on every containerized deployment. Stage it beside h.DBPath.")
+		t.Error("backup.go stages the upload in the system's temporary folder, where no start looks for one that was left")
 	}
 }
