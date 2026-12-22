@@ -27,7 +27,7 @@
 :root {
   color-scheme: light;
   --paper: #f2f4f4; --well: #e6ecef; --sheet: #fff; --wash: #edf2f5; --wash-2: #f3f7f9;
-  --line: #e3e9ec; --edge: #dce4e8; --field: #7f949f;
+  --line: #e3e9ec; --edge: #dce4e8; --field: #798e99;
   --ink: #102a3b; --ink-2: #2c4a5c; --quiet: #526a77; --quieter: #5a707c;
   --blue: #0c72b8; --blue-ink: #075f9c; --blue-wash: #def0fc; --blue-row: #e6f4fd; --dot: #2f9be0;
   --button: #12374f; --button-hover: #1c4d6d; --button-press: #0a2434; --on-button: #fff;
@@ -183,7 +183,7 @@ a.link:hover { text-decoration: underline; }
 .header-actions { flex: 1 1 auto; justify-content: flex-end; flex-wrap: nowrap; }
 .search {
   display: flex; align-items: center; flex: 0 1 230px; min-width: 150px; height: 38px;
-  background: var(--sheet); border-radius: var(--radius-pill); box-shadow: 0 0 0 1px var(--edge);
+  background: var(--sheet); border-radius: var(--radius-pill); box-shadow: 0 0 0 1px var(--field);
 }
 .search:focus-within { box-shadow: 0 0 0 2px var(--blue); }
 .search label { display: flex; flex: 1; align-self: stretch; align-items: center; gap: 7px; min-width: 0; padding: 0 14px; border-radius: inherit; cursor: text; }
