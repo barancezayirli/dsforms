@@ -4,7 +4,7 @@ Every screen Formward has or will have, in six batches that go to design one at 
 
 - **Now:** `live` is in the app today, in the Nocturne design, and gets the new look. `grows` is live and gains something new. `new` has no design yet.
 - **Where:** `both`, `hosted` or `self-hosted`. A self-hosted install never shows a hosted screen or a link to one.
-- **For every screen,** besides the states listed: phone and desktop width, a long name or message, something failed to load, and working without JavaScript.
+- **For every screen,** besides the states listed: light and dark (owner, 2026-12-21), phone and desktop width, a long name or message, something failed to load, and working without JavaScript.
 - **For every hosted screen and every feature a plan can switch off:** what each role (owner, admin, member) sees, and the state "not in your plan".
 
 ## Batch 1: the look and daily use

@@ -1,0 +1,1213 @@
+diff --git a/internal/handler/admin.go b/internal/handler/admin.go
+index 80cb8e3..0da0e4f 100644
+--- a/internal/handler/admin.go
++++ b/internal/handler/admin.go
+@@ -450,6 +450,9 @@ func (h *AdminHandler) Success(w http.ResponseWriter, r *http.Request) {
+ 
+ // formDetailData holds the data passed to form_detail.html.
+ type formDetailData struct {
++	Tag string
++	Tags []SketchCount
++	All int
+ 	PageData
+ 	Form          store.Form
+ 	Submissions   []store.Submission
+@@ -578,7 +581,27 @@ func (h *AdminHandler) FormDetail(w http.ResponseWriter, r *http.Request) {
+ 	}
+ 	pager := PaginationFrom(r, total)
+ 
++	tag := r.URL.Query().Get("tag")
++	every, err := h.Store.ListSubmissionsPaged(formID, max(total, 1), 0)
++	if err != nil {
++		http.Error(w, "internal error", http.StatusInternalServerError)
++		return
++	}
++	counts := skCounts(every)
+ 	subs, err := h.Store.ListSubmissionsPaged(formID, pager.PageSize, pager.Offset())
++	if tag != "" {
++		var hit []store.Submission
++		for _, s := range every {
++			for _, t := range tagsOf(s) {
++				if t.Name == tag {
++					hit = append(hit, s)
++				}
++			}
++		}
++		pager = PaginationFrom(r, len(hit))
++		lo := min(pager.Offset(), len(hit))
++		subs = hit[lo:min(lo+pager.PageSize, len(hit))]
++	}
+ 	if err != nil {
+ 		log.Printf("admin: list submissions for %s: %v", formID, err)
+ 		http.Error(w, "internal error", http.StatusInternalServerError)
+@@ -601,6 +624,7 @@ func (h *AdminHandler) FormDetail(w http.ResponseWriter, r *http.Request) {
+ 	}
+ 
+ 	data := formDetailData{
++		Tag: tag, Tags: counts, All: total,
+ 		PageData:      h.Shell(w, r, form.Name, "forms"),
+ 		Form:          form,
+ 		Submissions:   subs,
+diff --git a/internal/handler/sketch.go b/internal/handler/sketch.go
+new file mode 100644
+index 0000000..c4305e3
+--- /dev/null
++++ b/internal/handler/sketch.go
+@@ -0,0 +1,133 @@
++package handler
++
++// Sketch only: sample tags and action history, kept in memory.
++
++import (
++	"net/http"
++	"os"
++	"sort"
++	"strings"
++	"sync"
++	"time"
++
++	"github.com/barancezayirli/dsforms/internal/store"
++	"github.com/go-chi/chi/v5"
++)
++
++type SketchTag struct {
++	Name  string
++	Agent bool
++}
++type SketchDid struct {
++	Icon, What, Detail, When string
++	Failed                   bool
++}
++type SketchCount struct {
++	Name string
++	N    int
++}
++
++var (
++	skMu      sync.Mutex
++	skTags    = map[string][]SketchTag{}
++	skRetried = map[string]bool{}
++)
++
++func hosted() bool { return os.Getenv("SKETCH_HOSTED") != "" }
++
++func skDefault(s store.Submission) []SketchTag {
++	m := s.Data["message"]
++	var t []SketchTag
++	switch {
++	case strings.Contains(m, "damaged"):
++		t = append(t, SketchTag{"support", true})
++	case s.FormID == "quote-request" && s.ID[0] < '8' || strings.Contains(m, "900 loaves"):
++		t = append(t, SketchTag{"sales lead", true})
++	}
++	if strings.Contains(m, "1,000") || strings.Contains(m, "5,000") {
++		t = append(t, SketchTag{"big order", false})
++	}
++	return t
++}
++func skTagsLocked(s store.Submission) []SketchTag {
++	if t, ok := skTags[s.ID]; ok {
++		return t
++	}
++	return skDefault(s)
++}
++func tagsOf(s store.Submission) []SketchTag {
++	skMu.Lock()
++	defer skMu.Unlock()
++	return skTagsLocked(s)
++}
++func skFails(s store.Submission) bool {
++	skMu.Lock()
++	defer skMu.Unlock()
++	return !skRetried[s.ID] && s.FormID == "quote-request" && s.Data["name"] == "Kenji Watanabe" && strings.HasPrefix(s.Data["message"], "Tea")
++}
++func didOf(s store.Submission) []SketchDid {
++	at := func(sec int) string { return s.CreatedAt.Add(time.Duration(sec) * time.Second).Format("Jan 2, 15:04") }
++	mail := SketchDid{Icon: "envelope-simple", What: "Email sent to you", When: at(1)}
++	slack := SketchDid{Icon: "slack-logo", What: "Posted to Slack", Detail: "#new-messages", When: at(2)}
++	switch s.FormID {
++	case "quote-request":
++		tw := SketchDid{Icon: "user-check", What: "Saved as a contact in Twenty", When: at(2)}
++		if skFails(s) {
++			tw = SketchDid{Icon: "warning", What: "Not saved in Twenty", Detail: "Twenty did not answer", When: at(9), Failed: true}
++		}
++		return []SketchDid{mail, tw, slack}
++	case "price-list":
++		return []SketchDid{mail, {Icon: "paper-plane-tilt", What: "Freebie sent", Detail: "Price list 2027.pdf to " + s.Data["email"], When: at(2)}}
++	case "open-day":
++		return []SketchDid{mail, {Icon: "users-three", What: "Added to a waitlist", Detail: "Workshop places", When: at(1)}}
++	}
++	return []SketchDid{mail, slack}
++}
++
++func (h *AdminHandler) SketchTag(w http.ResponseWriter, r *http.Request) {
++	s, err := h.Store.GetSubmission(chi.URLParam(r, "id"))
++	if err != nil {
++		http.Error(w, "submission not found", http.StatusNotFound)
++		return
++	}
++	add, rm := strings.ToLower(strings.TrimSpace(r.FormValue("add"))), r.FormValue("remove")
++	skMu.Lock()
++	out, had := []SketchTag{}, false
++	for _, t := range skTagsLocked(s) {
++		had = had || t.Name == add
++		if t.Name != rm {
++			out = append(out, t)
++		}
++	}
++	if add != "" && !had && len(add) <= 40 {
++		out = append(out, SketchTag{Name: add})
++	}
++	skTags[s.ID] = out
++	skMu.Unlock()
++	http.Redirect(w, r, "/admin/forms/"+s.FormID+"/submissions/"+s.ID, http.StatusSeeOther)
++}
++func (h *AdminHandler) SketchRetry(w http.ResponseWriter, r *http.Request) {
++	s, err := h.Store.GetSubmission(chi.URLParam(r, "id"))
++	if err != nil {
++		http.Error(w, "submission not found", http.StatusNotFound)
++		return
++	}
++	skMu.Lock()
++	skRetried[s.ID] = true
++	skMu.Unlock()
++	http.Redirect(w, r, "/admin/forms/"+s.FormID+"/submissions/"+s.ID, http.StatusSeeOther)
++}
++func skCounts(all []store.Submission) []SketchCount {
++	n := map[string]int{}
++	for _, s := range all {
++		for _, t := range tagsOf(s) {
++			n[t.Name]++
++		}
++	}
++	out := []SketchCount{}
++	for k, v := range n {
++		out = append(out, SketchCount{k, v})
++	}
++	sort.Slice(out, func(i, j int) bool { return out[i].N > out[j].N || out[i].N == out[j].N && out[i].Name < out[j].Name })
++	return out
++}
+diff --git a/internal/handler/templatefuncs.go b/internal/handler/templatefuncs.go
+index 6605148..b9981d4 100644
+--- a/internal/handler/templatefuncs.go
++++ b/internal/handler/templatefuncs.go
+@@ -44,6 +44,7 @@ func TemplateFuncs() template.FuncMap {
+ 		// A listing row asks only whether to show a badge, so it gets the
+ 		// cheap answer from the same package that gives the detailed one.
+ 		"hasHidden":   redact.Any,
++		"tagsOf": tagsOf, "didOf": didOf, "failedOf": skFails, "hosted": hosted,
+ 		"minPassword": func() int { return store.MinPasswordLength },
+ 	}
+ }
+diff --git a/main.go b/main.go
+index c728420..ad6bab0 100644
+--- a/main.go
++++ b/main.go
+@@ -1261,6 +1261,8 @@ func routes(d serverDeps) *chi.Mux {
+ 		r.Get("/admin/forms/{id}/export", adminHandler.ExportCSV)
+ 		r.Get("/admin/forms/{formID}/submissions/{subID}", adminHandler.SubmissionDetail)
+ 		r.Post("/admin/submissions/{id}/read", adminHandler.MarkRead)
++		r.Post("/admin/submissions/{id}/tag", adminHandler.SketchTag)
++		r.Post("/admin/submissions/{id}/retry", adminHandler.SketchRetry)
+ 		r.Post("/admin/submissions/{id}/delete", adminHandler.DeleteSubmission)
+ 		r.Get("/admin/search", searchHandler.Page)
+ 		r.Get("/admin/quarantine", quarantineHandler.Page)
+diff --git a/static/app.js b/static/app.js
+index c7b7050..6000533 100644
+--- a/static/app.js
++++ b/static/app.js
+@@ -242,6 +242,7 @@
+         panel.innerHTML = html;
+         history.replaceState({}, '', link.href);
+         $$('[data-held-row]').forEach(function (row) { row.classList.remove('on'); });
++        if (window.innerWidth <= 640) panel.scrollIntoView();
+         var row = closest(link, '[data-held-row]');
+         if (row) row.classList.add('on');
+       })
+diff --git a/templates/404.html b/templates/404.html
+index e3219db..5bd6720 100644
+--- a/templates/404.html
++++ b/templates/404.html
+@@ -3,8 +3,8 @@
+ <head>
+   <meta charset="UTF-8">
+   <meta name="viewport" content="width=device-width, initial-scale=1.0">
+-  <meta name="color-scheme" content="dark">
+-  <title>Not found — dsforms</title>
++  <meta name="color-scheme" content="light">
++  <title>Not found · Formward</title>
+   <link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
+   <link rel="stylesheet" href="/static/app.css">
+ </head>
+diff --git a/templates/500.html b/templates/500.html
+index b6e8a23..14ae0c5 100644
+--- a/templates/500.html
++++ b/templates/500.html
+@@ -3,8 +3,8 @@
+ <head>
+   <meta charset="UTF-8">
+   <meta name="viewport" content="width=device-width, initial-scale=1.0">
+-  <meta name="color-scheme" content="dark">
+-  <title>Server error — dsforms</title>
++  <meta name="color-scheme" content="light">
++  <title>Server error · Formward</title>
+   <link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
+   <link rel="stylesheet" href="/static/app.css">
+ </head>
+diff --git a/templates/access_fields.html b/templates/access_fields.html
+index c8ddce7..bbb26f1 100644
+--- a/templates/access_fields.html
++++ b/templates/access_fields.html
+@@ -23,8 +23,8 @@
+              {{if index $.Ticked .Value}}checked{{end}}>
+       <span>
+         <strong>{{.Value}}</strong>
+-        <span class="dim" style="display:block;font-size:12px;line-height:1.45">{{.Description}}</span>
+-        <span style="display:flex;gap:5px;align-items:flex-start;font-size:12px;line-height:1.45;margin-top:3px">
++        <span class="dim" style="display:block;font-size:13px;line-height:1.45">{{.Description}}</span>
++        <span style="display:flex;gap:5px;align-items:flex-start;font-size:13px;line-height:1.45;margin-top:3px">
+           <svg class="i i-accent" style="font-size:13px;flex:none;margin-top:2px"><use href="#ph-warning"/></svg>
+           <span>{{.Caution}}</span>
+         </span>
+@@ -48,7 +48,7 @@
+              {{if .AllForms}}checked{{end}}>
+       <span>
+         <strong>All forms</strong>
+-        <span class="dim" style="display:block;font-size:12px;line-height:1.45">
++        <span class="dim" style="display:block;font-size:13px;line-height:1.45">
+           Everything you collect now, and every form you add later. Ticking any
+           form below limits access to it.
+         </span>
+@@ -60,7 +60,7 @@
+              {{if not .AllForms}}checked{{end}}>
+       <span>
+         <strong>Only the forms I choose</strong>
+-        <span class="dim" style="display:block;font-size:12px;line-height:1.45">
++        <span class="dim" style="display:block;font-size:13px;line-height:1.45">
+           A form added later is outside it until you grant access again.
+         </span>
+       </span>
+diff --git a/templates/backups.html b/templates/backups.html
+index 94964be..bf61505 100644
+--- a/templates/backups.html
++++ b/templates/backups.html
+@@ -33,7 +33,7 @@
+       <a class="btn btn-primary btn-block" href="/admin/backups/export">
+         <svg class="i" style="font-size:15px"><use href="#ph-download-simple"/></svg>Download snapshot
+       </a>
+-      <p class="dim" style="font-size:11px;margin-top:8px">
++      <p class="dim" style="font-size:12.5px;margin-top:8px">
+         <code>VACUUM INTO</code> a temp file, then streamed — safe while the server is running.
+         API tokens and login sessions are left out. The rest is all there — treat the
+         file like the database it is a copy of.
+@@ -61,7 +61,7 @@
+         <div class="dropzone" data-dropzone data-dropzone-submit="#restore-btn">
+           <svg class="i"><use href="#ph-cloud-arrow-up"/></svg>
+           <span style="font-size:13px" data-dropzone-name>Drop a <code>.db</code> file, or browse</span>
+-          <span class="dim" style="font-size:11px">up to 100 MB</span>
++          <span class="dim" style="font-size:12.5px">up to 100 MB</span>
+           <input type="file" name="file" accept=".db" required style="display:none">
+         </div>
+         <!-- Disabled until a file is actually chosen: a restore is the single
+diff --git a/templates/base.html b/templates/base.html
+index 117047f..427e08c 100644
+--- a/templates/base.html
++++ b/templates/base.html
+@@ -4,8 +4,8 @@
+ <head>
+   <meta charset="UTF-8">
+   <meta name="viewport" content="width=device-width, initial-scale=1.0">
+-  <meta name="color-scheme" content="dark">
+-  <title>{{.Title}} — dsforms</title>
++  <meta name="color-scheme" content="light dark">
++  <title>{{.Title}} · Formward</title>
+   <link rel="icon" href="/static/favicon.svg?v={{.AssetVer}}" type="image/svg+xml">
+   <link rel="preload" href="/static/fonts/inter-latin-wght-normal.f052ee44.woff2" as="font" type="font/woff2" crossorigin>
+   <link rel="stylesheet" href="/static/app.css?v={{.AssetVer}}">
+@@ -31,10 +31,20 @@
+     <aside class="sidebar rule-r">
+       <a class="brand" href="/admin">
+         <span class="brand-mark"><svg class="i"><use href="#ph-tray-arrow-down"/></svg></span>
+-        <span class="brand-word">ds<em>forms</em></span>
+-        {{if .Version}}<span class="tag tag-neutral tag-sm" style="margin-left:auto">{{.Version}}</span>{{end}}
++        <span class="brand-word">Formward</span>
++        {{if and .Version (not hosted)}}<span class="tag tag-neutral tag-sm" style="margin-left:auto">{{.Version}}</span>{{end}}
+       </a>
+ 
++      {{if hosted}}
++      <details class="org">
++        <summary aria-label="Organization: Boxworks. Switch"><span class="avatar" aria-hidden="true">B</span><span class="label truncate">Boxworks</span><svg class="i"><use href="#ph-caret-down"/></svg></summary>
++        <div class="org-menu">
++          <a href="#" aria-current="true"><span class="avatar" aria-hidden="true">B</span><span style="flex:1">Boxworks</span><svg class="i" style="color:var(--blue)"><use href="#ph-check"/></svg></a>
++          <a href="#"><span class="avatar" aria-hidden="true">N</span>North Studio</a>
++          <a href="#"><span class="avatar" aria-hidden="true"><svg class="i" style="font-size:13px"><use href="#ph-plus"/></svg></span>New organization</a>
++        </div>
++      </details>
++      {{end}}
+       <nav>
+         <div class="nav-group">
+           <div class="nav-group-title kicker">Overview</div>
+@@ -74,24 +84,24 @@
+           <a class="nav-item {{if eq .Active "tokens"}}on{{end}}" href="/admin/tokens" title="API tokens">
+             <svg class="i"><use href="#ph-lock-key"/></svg><span class="label">API tokens</span>
+           </a>
+-          <a class="nav-item {{if eq .Active "backups"}}on{{end}}" href="/admin/backups" title="Backups">
++          {{if not hosted}}<a class="nav-item {{if eq .Active "backups"}}on{{end}}" href="/admin/backups" title="Backups">
+             <svg class="i"><use href="#ph-database"/></svg><span class="label">Backups</span>
+-          </a>
++          </a>{{end}}
+         </div>
+       </nav>
+ 
+       <div class="sidebar-foot">
+-        <div class="db-card">
++        {{if not hosted}}<div class="db-card">
+           <div class="db-card-row">
+             <svg class="i"><use href="#ph-hard-drives"/></svg><span>{{.DB.Name}}</span>
+           </div>
+           <div class="db-card-sub">{{.DB.Size}}{{if and .DB.Size .DB.Journal}} · {{end}}{{.DB.Journal}}</div>
+-        </div>
++        </div>{{end}}
+         <div class="user-row">
+           <span class="avatar" aria-hidden="true">{{.CurrentUser.Initials}}</span>
+           <a class="user-text truncate" href="/admin/account" style="flex:1;min-width:0">
+             <span style="font-size:13px;line-height:1.2;display:block">{{.CurrentUser.Username}}</span>
+-            <span class="dim" style="font-size:11px">owner</span>
++            <span class="dim" style="font-size:12.5px">owner</span>
+           </a>
+           <form method="POST" action="/admin/logout" style="display:flex">
+             <button class="btn btn-quiet btn-icon sm" title="Log out" aria-label="Log out">
+@@ -107,7 +117,7 @@
+         <button class="btn btn-secondary btn-icon" data-sidebar-toggle title="Toggle sidebar" aria-label="Toggle sidebar">
+           <svg class="i"><use href="#ph-sidebar-simple"/></svg>
+         </button>
+-        <div class="brand-mobile brand-word" style="font-size:15px">ds<em>forms</em></div>
++        <div class="brand-mobile brand-word" style="font-size:15px">Formward</div>
+         <div class="crumb-block">
+           <div class="crumb">{{.Crumb}}</div>
+           <div class="crumb-title truncate">{{.Title}}</div>
+diff --git a/templates/broadcast_detail.html b/templates/broadcast_detail.html
+index 70d0987..4b9abc5 100644
+--- a/templates/broadcast_detail.html
++++ b/templates/broadcast_detail.html
+@@ -37,7 +37,7 @@
+   <div class="field-key" style="margin-top:12px">body</div>
+   <div class="message">{{.Broadcast.Body}}</div>
+   {{if .Broadcast.IsSending}}
+-  <p class="dim" style="font-size:11px;margin-top:10px">
++  <p class="dim" style="font-size:12.5px;margin-top:10px">
+     Sending is in progress. Refresh to update the counts — the worker keeps
+     going whether this page is open or not.
+   </p>
+diff --git a/templates/broadcast_new.html b/templates/broadcast_new.html
+index 71cbd9b..7cd4612 100644
+--- a/templates/broadcast_new.html
++++ b/templates/broadcast_new.html
+@@ -43,7 +43,7 @@
+           <!-- Never render a count from a query that failed: this number also
+                goes into the confirmation dialog below, which tells the operator
+                the send cannot be recalled. -->
+-          <span class="muted" style="font-size:12px">
++          <span class="muted" style="font-size:13px">
+             {{if .RecipientCountKnown}}{{.EntryCount}} recipient{{if ne .EntryCount 1}}s{{end}}
+             {{else}}recipient count unavailable{{end}}
+           </span>
+@@ -68,14 +68,14 @@
+            href="/admin/waitlists/{{$.Waitlist.ID}}/broadcasts/{{.ID}}">
+           <div style="min-width:0;flex:1">
+             <div class="truncate" style="font-size:13px">{{.Subject}}</div>
+-            <div class="dim" style="font-size:11px">{{.Sent}}/{{.Total}} · {{.CreatedAt.Format "Jan 2"}}</div>
++            <div class="dim" style="font-size:12.5px">{{.Sent}}/{{.Total}} · {{.CreatedAt.Format "Jan 2"}}</div>
+           </div>
+           <span class="tag tag-sm {{if .IsSending}}tag-accent{{else}}tag-neutral{{end}}">{{.Status}}</span>
+         </a>
+         {{end}}
+       </div>
+       {{else}}
+-      <p class="dim" style="font-size:12px">Nothing sent yet.</p>
++      <p class="dim" style="font-size:13px">Nothing sent yet.</p>
+       {{end}}
+     </div>
+   </div>
+diff --git a/templates/dashboard.html b/templates/dashboard.html
+index 3bbf129..9daf130 100644
+--- a/templates/dashboard.html
++++ b/templates/dashboard.html
+@@ -1,9 +1,9 @@
+ {{template "base" .}}
+ 
+ {{define "header-actions"}}
+-<a class="btn btn-primary btn-34" href="/admin/forms/new">
++{{if not (and hosted (ge .TotalForms 2))}}<a class="btn btn-primary btn-34" href="/admin/forms/new">
+   <svg class="i" style="font-size:15px"><use href="#ph-plus"/></svg>New form
+-</a>
++</a>{{end}}
+ {{end}}
+ 
+ {{define "content"}}
+@@ -28,7 +28,7 @@
+     </div>
+ 
+     <a href="/admin/forms/{{.ID}}" style="font-size:17px;font-weight:500;display:block;margin-top:2px">{{.Name}}</a>
+-    <div class="dim truncate" style="font-size:12px;margin-top:2px">
++    <div class="dim truncate" style="font-size:13px;margin-top:2px">
+       {{if .EmailTo}}&rarr; {{.EmailTo}}{{else}}no notification address{{end}}
+     </div>
+ 
+@@ -69,11 +69,19 @@
+   </div>
+   {{end}}
+ 
++  {{if and hosted (ge .TotalForms 2)}}
++  <div class="tile-new">
++    <strong style="font-size:15px;font-weight:650">You use 2 of 2 forms</strong>
++    <span class="dim" style="font-size:13px;max-width:26ch">Upgrade to add another. The forms you have keep working.</span>
++    <a class="btn btn-primary" href="#" style="margin-top:6px">See plans</a>
++  </div>
++  {{else}}
+   <a class="tile-new" href="/admin/forms/new">
+     <svg class="i"><use href="#ph-plus"/></svg>
+     <span style="font-size:13px;font-weight:500">New form</span>
+-    <span class="dim" style="font-size:11px;max-width:24ch">Name it, pick a notify address, paste the snippet</span>
++    <span class="dim" style="font-size:12.5px;max-width:24ch">Name it, pick a notify address, paste the snippet</span>
+   </a>
++  {{end}}
+ </div>
+ 
+ {{else}}
+diff --git a/templates/form_detail.html b/templates/form_detail.html
+index dedf876..2c25623 100644
+--- a/templates/form_detail.html
++++ b/templates/form_detail.html
+@@ -51,7 +51,20 @@
+   </div>
+ </div>
+ 
+-{{if .Submissions}}
++{{if .Tags}}
++<nav class="filterline" aria-label="Filter by tag">
++  <a class="chip {{if not .Tag}}on{{end}}" href="/admin/forms/{{.Form.ID}}" {{if not .Tag}}aria-current="true"{{end}}>All <span class="n">{{.All}}</span></a>
++  {{range .Tags}}<a class="chip {{if eq .Name $.Tag}}on{{end}}" href="/admin/forms/{{$.Form.ID}}?tag={{.Name}}" {{if eq .Name $.Tag}}aria-current="true"{{end}}>{{.Name}} <span class="n">{{.N}}</span></a>{{end}}
++</nav>
++{{end}}
++{{if and .Tag (not .Submissions)}}
++<div class="card elev-sm empty">
++  <span class="empty-icon"><svg class="i"><use href="#ph-magnifying-glass"/></svg></span>
++  <h3>Nothing has the tag {{.Tag}}</h3>
++  <p>Open a message to tag it, or see them all.</p>
++  <a class="btn btn-secondary" href="/admin/forms/{{.Form.ID}}">See all messages</a>
++</div>
++{{else if .Submissions}}
+ <!-- Standalone form (no DOM nesting) that the bulk bar's buttons and each row's
+      checkbox target via the form="" attribute. It cannot wrap the table:
+      every row already contains its own single-submission delete form, and
+@@ -74,13 +87,13 @@
+   </div>
+ 
+   <div class="table-wrap">
+-    <table class="table" style="min-width:640px">
++    <table class="table t-inbox" style="min-width:640px">
+       <thead>
+         <tr>
+           <th style="width:28px"></th>
+           <th>From</th>
+           <th>Preview</th>
+-          <th>Signals</th>
++          <th>Tags</th>
+           <th>Received</th>
+           <th style="width:40px"></th>
+         </tr>
+@@ -111,15 +124,17 @@
+           <td class="preview truncate">
+             {{if index .Data "message"}}{{index .Data "message"}}{{else if index .Data "body"}}{{index .Data "body"}}{{else if index .Data "content"}}{{index .Data "content"}}{{else}}—{{end}}
+           </td>
+-          <td>
++          <td><div class="tags" style="gap:5px">
++            {{if failedOf .}}<span class="tag tag-outline tag-sm nowrap"><svg class="i" style="font-size:13px"><use href="#ph-warning"/></svg>action failed</span>{{end}}
+             {{if not .Read}}<span class="tag tag-accent tag-sm">new</span>
+-            {{else}}<span class="tag tag-neutral tag-sm">read</span>{{end}}
++            {{end}}
+             <!-- An operator will not open every message, so a mark that exists
+                  only on the reader is a mark nobody finds. -->
+             {{if hasHidden .Data}}<span class="tag tag-outline tag-sm nowrap"
+                   title="Carries hidden instructions, removed before any MCP client sees it">hidden text</span>{{end}}
+-          </td>
+-          <td class="dim nowrap" style="font-size:12px">{{.CreatedAt.Format "Jan 2, 15:04"}}</td>
++            {{range tagsOf .}}<span class="tag tag-own tag-sm nowrap">{{.Name}}</span>{{end}}
++          </div></td>
++          <td class="dim nowrap" style="font-size:13px">{{.CreatedAt.Format "Jan 2, 15:04"}}</td>
+           <td>
+             <form method="POST" action="/admin/submissions/{{.ID}}/delete"
+                   data-confirm="Delete this submission? This cannot be undone.">
+@@ -135,14 +150,14 @@
+   </div>
+ 
+   <div class="pager rule-b" style="background-position:top">
+-    <form method="GET" style="display:flex;align-items:center;gap:8px">
+-      <label class="dim" style="font-size:12px" for="rows">Rows</label>
+-      <select class="input" id="rows" name="size" data-autosubmit style="width:auto;min-height:30px;font-size:12px">
++    <form method="GET" style="display:flex;align-items:center;gap:8px">{{if .Tag}}<input type="hidden" name="tag" value="{{.Tag}}">{{end}}
++      <label class="dim" style="font-size:13px" for="rows">Rows</label>
++      <select class="input" id="rows" name="size" data-autosubmit style="width:auto;min-height:30px;font-size:13px">
+         {{$size := .Pager.PageSize}}
+         {{range .Pager.Sizes}}<option value="{{.}}" {{if eq . $size}}selected{{end}}>{{.}}</option>{{end}}
+       </select>
+     </form>
+-    <span class="muted" style="font-size:12px">{{.Pager.From}}–{{.Pager.To}} of {{.Pager.Total}}</span>
++    <span class="muted" style="font-size:13px">{{.Pager.From}}–{{.Pager.To}} of {{.Pager.Total}}</span>
+ 
+     {{if gt .Pager.TotalPages 1}}
+     <nav class="pages" aria-label="Pagination">
+@@ -153,22 +168,22 @@
+         <svg class="i" style="font-size:13px"><use href="#ph-caret-double-left"/></svg>
+       </a>
+       <a class="btn btn-secondary {{if not .Pager.HasPrev}}disabled{{end}}"
+-         href="/admin/forms/{{$form}}?page={{.Pager.PrevPage}}&size={{$size}}" title="Previous page" aria-label="Previous page"
++         href="/admin/forms/{{$form}}?page={{.Pager.PrevPage}}&size={{$size}}{{if $.Tag}}&tag={{$.Tag}}{{end}}" title="Previous page" aria-label="Previous page"
+          {{if not .Pager.HasPrev}}aria-disabled="true" tabindex="-1"{{end}}>
+         <svg class="i" style="font-size:13px"><use href="#ph-caret-left"/></svg>
+       </a>
+       {{range .Pager.Pages}}
+         {{if eq . 0}}<span class="ellipsis" aria-hidden="true">…</span>
+-        {{else if eq . $cur}}<a class="btn btn-primary" href="/admin/forms/{{$form}}?page={{.}}&size={{$size}}" aria-current="page">{{.}}</a>
+-        {{else}}<a class="btn btn-secondary" href="/admin/forms/{{$form}}?page={{.}}&size={{$size}}">{{.}}</a>{{end}}
++        {{else if eq . $cur}}<a class="btn btn-primary" href="/admin/forms/{{$form}}?page={{.}}&size={{$size}}{{if $.Tag}}&tag={{$.Tag}}{{end}}" aria-current="page">{{.}}</a>
++        {{else}}<a class="btn btn-secondary" href="/admin/forms/{{$form}}?page={{.}}&size={{$size}}{{if $.Tag}}&tag={{$.Tag}}{{end}}">{{.}}</a>{{end}}
+       {{end}}
+       <a class="btn btn-secondary {{if not .Pager.HasNext}}disabled{{end}}"
+-         href="/admin/forms/{{$form}}?page={{.Pager.NextPage}}&size={{$size}}" title="Next page" aria-label="Next page"
++         href="/admin/forms/{{$form}}?page={{.Pager.NextPage}}&size={{$size}}{{if $.Tag}}&tag={{$.Tag}}{{end}}" title="Next page" aria-label="Next page"
+          {{if not .Pager.HasNext}}aria-disabled="true" tabindex="-1"{{end}}>
+         <svg class="i" style="font-size:13px"><use href="#ph-caret-right"/></svg>
+       </a>
+       <a class="btn btn-secondary {{if not .Pager.HasNext}}disabled{{end}}"
+-         href="/admin/forms/{{$form}}?page={{.Pager.TotalPages}}&size={{$size}}" title="Last page" aria-label="Last page"
++         href="/admin/forms/{{$form}}?page={{.Pager.TotalPages}}&size={{$size}}{{if $.Tag}}&tag={{$.Tag}}{{end}}" title="Last page" aria-label="Last page"
+          {{if not .Pager.HasNext}}aria-disabled="true" tabindex="-1"{{end}}>
+         <svg class="i" style="font-size:13px"><use href="#ph-caret-double-right"/></svg>
+       </a>
+diff --git a/templates/form_edit.html b/templates/form_edit.html
+index 1b30e1c..c277e72 100644
+--- a/templates/form_edit.html
++++ b/templates/form_edit.html
+@@ -75,7 +75,7 @@
+         <!-- The weights are absolute constants, so moving the threshold changes
+              which single signals are enough on their own. Naming that here is
+              the tradeoff the operator is actually choosing between. -->
+-        <div class="panel-box" style="font-size:11.5px;line-height:1.6;margin-top:4px">
++        <div class="panel-box" style="font-size:12.5px;line-height:1.6;margin-top:4px">
+           <div><strong>Lenient · 9</strong> <span class="dim">— a lone link-markup hit (+6) no longer holds.</span></div>
+           <div style="margin-top:5px"><strong>Balanced · 6</strong> <span class="dim">— one markup link holds; one keyword never does.</span></div>
+           <div style="margin-top:5px"><strong>Strict · 4</strong> <span class="dim">— a lone keyword hit (+5) now holds on its own.</span></div>
+@@ -103,7 +103,7 @@
+ 
+       <div class="card-meta" style="margin-top:10px">Paste-ready HTML</div>
+       <div class="codecard" style="box-shadow:none;background:transparent">
+-        <pre class="code" id="form-snippet" style="font-size:11.5px;line-height:1.7">&lt;form method="POST" action="{{.BaseURL}}/f/{{.Form.ID}}"&gt;
++        <pre class="code" id="form-snippet" style="font-size:12.5px;line-height:1.7">&lt;form method="POST" action="{{.BaseURL}}/f/{{.Form.ID}}"&gt;
+   &lt;input type="text"  name="name"    required&gt;
+   &lt;input type="email" name="email"   required&gt;
+   &lt;textarea name="message" required&gt;&lt;/textarea&gt;
+@@ -125,7 +125,7 @@
+       <button class="btn btn-secondary" type="button" id="test-webhook-btn">
+         <svg class="i" style="font-size:15px"><use href="#ph-webhooks-logo"/></svg>Test webhook
+       </button>
+-      <div id="test-webhook-result" class="dim" style="font-size:11.5px;margin-top:6px"></div>
++      <div id="test-webhook-result" class="dim" style="font-size:12.5px;margin-top:6px"></div>
+       {{end}}
+     </div>
+ 
+diff --git a/templates/home.html b/templates/home.html
+index a370944..e168844 100644
+--- a/templates/home.html
++++ b/templates/home.html
+@@ -30,7 +30,7 @@
+       <span class="kpi-label">{{.Label}}</span>
+     </div>
+     <div class="kpi-row">
+-      <span class="kpi-value">{{.Value}}</span>
++      <span class="kpi-value {{if eq (print .Value) "0"}}zero{{end}}">{{.Value}}</span>
+       {{if .Delta}}<span class="kpi-delta">{{.Delta}}</span>{{end}}
+     </div>
+     <div class="kpi-sub">{{.Sub}}</div>
+@@ -91,7 +91,7 @@
+       <div style="display:flex;flex-direction:column;gap:10px;margin-top:6px">
+         {{range .Signals}}
+         <div>
+-          <div style="display:flex;align-items:center;gap:7px;font-size:12px">
++          <div style="display:flex;align-items:center;gap:7px;font-size:13px">
+             <svg class="i i-accent" style="font-size:13px"><use href="#ph-{{.Icon}}"/></svg>
+             <span style="flex:1;min-width:0" class="truncate">{{.Label}}</span>
+             <span class="dim nowrap">{{.Hits}} · w{{.Weight}}</span>
+@@ -103,7 +103,7 @@
+         {{end}}
+       </div>
+       {{else}}
+-      <p class="dim" style="font-size:12px">Nothing has been held in this period.</p>
++      <p class="dim" style="font-size:13px">Nothing has been held in this period.</p>
+       {{end}}
+     </div>
+ 
+@@ -119,7 +119,7 @@
+       {{if .Activity}}
+       <div style="display:flex;flex-direction:column;gap:0;margin-top:4px">
+         {{range .Activity}}
+-        <div class="rule-b" style="display:flex;align-items:center;gap:8px;padding:7px 0;font-size:12px">
++        <div class="rule-b" style="display:flex;align-items:center;gap:8px;padding:7px 0;font-size:13px">
+           <span class="mono truncate" style="flex:1;min-width:0">{{.IP}}</span>
+           <span class="dim nowrap">{{.Requests}}</span>
+           <span class="tag tag-sm {{if eq .State "throttled"}}tag-outline{{else}}tag-neutral{{end}}">{{.State}}</span>
+@@ -127,7 +127,7 @@
+         {{end}}
+       </div>
+       {{else}}
+-      <p class="dim" style="font-size:12px">No form submissions since the last restart.</p>
++      <p class="dim" style="font-size:13px">No form submissions since the last restart.</p>
+       {{end}}
+     </div>
+   </div>
+@@ -156,7 +156,7 @@
+               <td>
+                 <div style="display:flex;align-items:center;gap:8px">
+                   <div class="bar bar-inline"><i style="width:{{.ReadRate}}%"></i></div>
+-                  <span class="dim" style="font-size:11px">{{.ReadRate}}%</span>
++                  <span class="dim" style="font-size:12.5px">{{.ReadRate}}%</span>
+                 </div>
+               </td>
+             </tr>
+@@ -165,7 +165,7 @@
+         </table>
+       </div>
+       {{else}}
+-      <p class="dim" style="font-size:12px">No forms yet.</p>
++      <p class="dim" style="font-size:13px">No forms yet.</p>
+       {{end}}
+     </div>
+   </div>
+@@ -181,15 +181,15 @@
+           <div style="display:flex;align-items:center;gap:9px">
+             <span class="avatar {{if not .Read}}avatar-unread{{end}}" aria-hidden="true">{{.Initial}}</span>
+             <span class="truncate" style="flex:1;min-width:0;font-size:13px;{{if not .Read}}font-weight:500{{end}}">{{.Name}}</span>
+-            <span class="dim nowrap" style="font-size:11px">{{.Age}}</span>
++            <span class="dim nowrap" style="font-size:12.5px">{{.Age}}</span>
+           </div>
+-          {{if .Preview}}<div class="muted truncate" style="font-size:12px;margin-top:3px">{{.Preview}}</div>{{end}}
+-          <div class="dim" style="font-size:11px;margin-top:2px">{{.FormName}}</div>
++          {{if .Preview}}<div class="muted truncate" style="font-size:13px;margin-top:3px">{{.Preview}}</div>{{end}}
++          <div class="dim" style="font-size:12.5px;margin-top:2px">{{.FormName}}</div>
+         </a>
+         {{end}}
+       </div>
+       {{else}}
+-      <p class="dim" style="font-size:12px">Nothing has arrived yet.</p>
++      <p class="dim" style="font-size:13px">Nothing has arrived yet.</p>
+       {{end}}
+     </div>
+   </div>
+diff --git a/templates/login.html b/templates/login.html
+index b677a7e..ef80bfb 100644
+--- a/templates/login.html
++++ b/templates/login.html
+@@ -3,8 +3,8 @@
+ <head>
+   <meta charset="UTF-8">
+   <meta name="viewport" content="width=device-width, initial-scale=1.0">
+-  <meta name="color-scheme" content="dark">
+-  <title>Login — dsforms</title>
++  <meta name="color-scheme" content="light dark">
++  <title>Sign in: Formward</title>
+   <link rel="icon" href="/static/favicon.svg?v={{.AssetVer}}" type="image/svg+xml">
+   <!-- The same stylesheet the admin uses. This page used to carry its own copy
+        of the design tokens, which is how the two drifted apart. -->
+@@ -23,7 +23,7 @@
+         <span class="brand-mark" style="width:30px;height:30px">
+           <svg class="i" style="font-size:17px"><use href="#ph-tray-arrow-down"/></svg>
+         </span>
+-        <span class="brand-word" style="font-size:20px">ds<em>forms</em></span>
++        <span class="brand-word" style="font-size:20px">Formward</span>
+       </div>
+ 
+       <form class="card elev-md" method="POST" action="/admin/login" style="padding:22px">
+@@ -50,7 +50,7 @@
+         {{end}}
+ 
+         <label class="field">
+-          <span>Username</span>
++          <span>{{if hosted}}Email{{else}}Username{{end}}</span>
+           <input class="input" name="username" required autofocus autocomplete="username">
+         </label>
+         <label class="field">
+@@ -59,14 +59,15 @@
+         </label>
+ 
+         <button class="btn btn-primary btn-block" type="submit" style="height:38px">Log in</button>
++        {{if hosted}}<div style="display:flex;flex-wrap:wrap;justify-content:space-between;gap:4px;margin-top:6px"><a class="btn btn-ghost" href="#">Forgot your password?</a><a class="btn btn-ghost" href="#">Create an account</a></div>{{end}}
+ 
+-        <p class="dim" style="font-size:11px;text-align:center;margin-top:12px">
++        <p class="dim" style="font-size:12.5px;text-align:center;margin-top:12px">
+           5 attempts, then a 15-minute lockout on this IP.
+         </p>
+       </form>
+ 
+-      <p class="dim" style="font-size:11px;text-align:center;margin-top:14px">
+-        {{.Host}} · dsforms {{.Version}} · self-hosted
++      <p class="dim" style="font-size:12.5px;text-align:center;margin-top:14px">
++        {{if not hosted}}{{.Host}} · Formward {{.Version}} · self-hosted{{end}}
+       </p>
+     </div>
+   </main>
+diff --git a/templates/oauth_consent.html b/templates/oauth_consent.html
+index 8b1391a..fac091e 100644
+--- a/templates/oauth_consent.html
++++ b/templates/oauth_consent.html
+@@ -3,8 +3,8 @@
+ <head>
+   <meta charset="UTF-8">
+   <meta name="viewport" content="width=device-width, initial-scale=1.0">
+-  <meta name="color-scheme" content="dark">
+-  <title>Connect a client — dsforms</title>
++  <meta name="color-scheme" content="light">
++  <title>Connect a client · Formward</title>
+   <link rel="icon" href="/static/favicon.svg?v={{.AssetVer}}" type="image/svg+xml">
+   <link rel="stylesheet" href="/static/app.css?v={{.AssetVer}}">
+ </head>
+@@ -18,7 +18,7 @@
+         <span class="brand-mark" style="width:30px;height:30px">
+           <svg class="i" style="font-size:17px"><use href="#ph-tray-arrow-down"/></svg>
+         </span>
+-        <span class="brand-word" style="font-size:20px">ds<em>forms</em></span>
++        <span class="brand-word" style="font-size:20px">Formward</span>
+       </div>
+ 
+       {{if .Fatal}}
+@@ -26,7 +26,7 @@
+            be trusted must not send the browser anywhere it names. -->
+       <div class="card elev-md" style="padding:22px">
+         <div class="notice"><svg class="i"><use href="#ph-warning"/></svg><span>{{.Fatal}}</span></div>
+-        <p class="dim" style="font-size:12px;margin-top:12px">
++        <p class="dim" style="font-size:13px;margin-top:12px">
+           Start the connection again from the client.
+         </p>
+       </div>
+@@ -40,7 +40,7 @@
+           It will act on your dsforms as <strong>{{.Username}}</strong>, and
+           sign-in results go to <strong>{{.RedirectHost}}</strong>.
+         </p>
+-        <p class="dim" style="font-size:11.5px;margin:0 0 14px;word-break:break-all">{{.RedirectURI}}</p>
++        <p class="dim" style="font-size:12.5px;margin:0 0 14px;word-break:break-all">{{.RedirectURI}}</p>
+ 
+         {{if .AskedFor}}
+         <!-- Shown, not pre-ticked: a client asks for whatever the server
+@@ -75,7 +75,7 @@
+       </form>
+       {{end}}
+ 
+-      <p class="dim" style="font-size:11px;text-align:center;margin-top:14px">
++      <p class="dim" style="font-size:12.5px;text-align:center;margin-top:14px">
+         dsforms {{.Version}} · self-hosted
+       </p>
+     </div>
+diff --git a/templates/quarantine.html b/templates/quarantine.html
+index 0f74ef7..7d53bc0 100644
+--- a/templates/quarantine.html
++++ b/templates/quarantine.html
+@@ -22,7 +22,7 @@
+     <span class="tag tag-outline tag-sm">score {{.SpamScore}} / {{$.Threshold}}</span>
+   </div>
+   <div style="font-size:15px;font-weight:500;margin-top:6px">{{.From}}</div>
+-  <div class="dim mono" style="font-size:12px;margin-top:2px">
++  <div class="dim mono" style="font-size:13px;margin-top:2px">
+     {{if .IP}}{{.IP}} · {{end}}{{.FormName}} · {{.Age}}
+   </div>
+ 
+@@ -113,7 +113,7 @@
+     </form>
+   </div>
+ 
+-  <p class="dim" style="font-size:11px;margin-top:10px">
++  <p class="dim" style="font-size:12.5px;margin-top:10px">
+     Restoring moves this submission back into <strong>{{.FormName}}</strong> as
+     unread and sends the notification that was withheld.
+   </p>
+@@ -132,7 +132,7 @@
+ <div class="page-head">
+   <h4>Quarantine</h4>
+   {{if .HeldTotal}}<span class="tag tag-accent">{{.HeldTotal}} held</span>{{end}}
+-  <span class="muted" style="font-size:12px">
++  <span class="muted" style="font-size:13px">
+     Auto-deleted after {{.RetentionDays}} days · threshold {{.Threshold}}
+   </span>
+   {{if .HeldTotal}}
+@@ -186,7 +186,7 @@
+       </div>
+ 
+       <div class="table-wrap">
+-        <table class="table" style="min-width:460px">
++        <table class="table t-held" style="min-width:460px">
+           <thead>
+             <tr>
+               <th style="width:28px"></th>
+@@ -210,11 +210,11 @@
+               <td>
+                 <a class="mono" data-held-link href="/admin/quarantine?sel={{.ID}}"
+                    style="font-size:13px;display:block">{{.From}}</a>
+-                {{if .IP}}<div class="dim mono" style="font-size:11px">{{.IP}}</div>{{end}}
++                {{if .IP}}<div class="dim mono" style="font-size:12.5px">{{.IP}}</div>{{end}}
+               </td>
+               <td>
+                 <div style="display:flex;flex-wrap:wrap;gap:4px">
+-                  {{if .SignalsFailed}}<span class="dim" style="font-size:11px">reason unavailable</span>
++                  {{if .SignalsFailed}}<span class="dim" style="font-size:12.5px">reason unavailable</span>
+                   {{else}}{{range .Rules}}<span class="tag tag-neutral tag-sm nowrap">{{.}}</span>{{end}}{{end}}
+                 </div>
+               </td>
+@@ -223,8 +223,8 @@
+                       style="justify-content:center;min-width:26px">{{.SpamScore}}</span>
+               </td>
+               <td>
+-                <div class="muted" style="font-size:12px">{{.FormName}}</div>
+-                <div class="dim" style="font-size:11px">{{.Age}}</div>
++                <div class="muted" style="font-size:13px">{{.FormName}}</div>
++                <div class="dim" style="font-size:12.5px">{{.Age}}</div>
+               </td>
+             </tr>
+             {{end}}
+@@ -234,7 +234,7 @@
+ 
+       {{if gt .Pager.TotalPages 1}}
+       <div class="pager rule-b" style="background-position:top">
+-        <span class="muted" style="font-size:12px">{{.Pager.From}}–{{.Pager.To}} of {{.Pager.Total}}</span>
++        <span class="muted" style="font-size:13px">{{.Pager.From}}–{{.Pager.To}} of {{.Pager.Total}}</span>
+         <nav class="pages" aria-label="Pagination">
+           {{$cur := .Pager.Page}}
+           {{range .Pager.Pages}}
+diff --git a/templates/rules.html b/templates/rules.html
+index 9061817..d263dca 100644
+--- a/templates/rules.html
++++ b/templates/rules.html
+@@ -3,7 +3,7 @@
+ {{define "content"}}
+ <div class="page-head">
+   <h4>Filter rules</h4>
+-  <span class="muted" style="font-size:12px">
++  <span class="muted" style="font-size:13px">
+     Explicit overrides of the scoring filter. Allow always beats block.
+   </span>
+ </div>
+@@ -28,7 +28,7 @@
+       filtering anything. Remove and re-add each one.</div>
+     <ul style="margin:6px 0 0;padding-left:18px">
+       {{range .Problems}}
+-      <li class="dim" style="font-size:12px"><code class="mono">{{.Value}}</code> — {{.Reason}}</li>
++      <li class="dim" style="font-size:13px"><code class="mono">{{.Value}}</code> — {{.Reason}}</li>
+       {{end}}
+     </ul>
+   </div>
+@@ -75,7 +75,7 @@
+               <td class="mono" style="font-size:12.5px">{{.Value}}</td>
+               <td><span class="tag tag-neutral tag-sm">{{.Type}}</span></td>
+               <td class="muted">{{.Hits}}</td>
+-              <td class="dim nowrap" style="font-size:12px">{{.CreatedAt.Format "Jan 2"}}</td>
++              <td class="dim nowrap" style="font-size:13px">{{.CreatedAt.Format "Jan 2"}}</td>
+               <td>
+                 <form method="POST" action="/admin/rules/{{.ID}}/delete">
+                   <button class="btn btn-quiet btn-icon sm" type="submit"
+@@ -90,7 +90,7 @@
+         </table>
+       </div>
+       {{else}}
+-      <p class="dim" style="font-size:12px">No block rules yet.</p>
++      <p class="dim" style="font-size:13px">No block rules yet.</p>
+       {{end}}
+     </div>
+ 
+@@ -113,7 +113,7 @@
+           <form method="POST" action="/admin/rules/{{.ID}}/delete" style="display:inline-flex">
+             <button class="btn btn-quiet" type="submit" style="padding:0 0 0 4px;min-height:0"
+                     title="Remove keyword" aria-label="Remove keyword {{.Value}}">
+-              <svg class="i" style="font-size:12px"><use href="#ph-x"/></svg>
++              <svg class="i" style="font-size:13px"><use href="#ph-x"/></svg>
+             </button>
+           </form>
+         </span>
+@@ -144,7 +144,7 @@
+       <!-- The weights are absolute, so moving the threshold changes which
+            single signals are enough on their own. Saying so here is the
+            tradeoff the operator is actually making. -->
+-      <div class="panel-box" style="font-size:11.5px;line-height:1.6">
++      <div class="panel-box" style="font-size:12.5px;line-height:1.6">
+         <div><strong>Lenient · 9</strong> <span class="dim">— a lone link-markup hit (+6) no longer holds.</span></div>
+         <div style="margin-top:5px"><strong>Balanced · 6</strong> <span class="dim">— the default. One markup link holds; one keyword never does.</span></div>
+         <div style="margin-top:5px"><strong>Strict · 4</strong> <span class="dim">— a lone keyword hit (+5) now holds on its own.</span></div>
+@@ -167,7 +167,7 @@
+            over HTTP, so a submission carrying both "email" and "Email" has no
+            single sender — filter.SenderAddress calls that ambiguous and no allow
+            rule matches, rather than picking a winner the submitter chose. -->
+-      <p class="dim" style="font-size:11px;margin-top:-2px">
++      <p class="dim" style="font-size:12.5px;margin-top:-2px">
+         Matched against the submission's <code>email</code> field only — not any
+         field that happens to contain the address. A form sending two different
+         <code>email</code> fields is rejected outright.
+@@ -192,7 +192,7 @@
+         <div style="display:flex;align-items:center;gap:8px">
+           <div style="min-width:0;flex:1">
+             <div class="mono truncate" style="font-size:12.5px">{{.Value}}</div>
+-            {{if .Note}}<div class="dim" style="font-size:11px">{{.Note}}</div>{{end}}
++            {{if .Note}}<div class="dim" style="font-size:12.5px">{{.Note}}</div>{{end}}
+           </div>
+           <form method="POST" action="/admin/rules/{{.ID}}/delete">
+             <button class="btn btn-quiet btn-icon sm" type="submit"
+@@ -204,7 +204,7 @@
+         {{end}}
+       </div>
+       {{else}}
+-      <p class="dim" style="font-size:12px;margin-top:6px">No allow rules yet.</p>
++      <p class="dim" style="font-size:13px;margin-top:6px">No allow rules yet.</p>
+       {{end}}
+     </div>
+   </div>
+diff --git a/templates/search.html b/templates/search.html
+index fb445b4..6eb20f4 100644
+--- a/templates/search.html
++++ b/templates/search.html
+@@ -28,7 +28,7 @@
+         <span class="avatar {{if not .Read}}avatar-unread{{end}}" aria-hidden="true">{{.Initial}}</span>
+         <span class="truncate" style="flex:1;min-width:0;font-size:13.5px;{{if not .Read}}font-weight:500{{end}}">{{.Name}}</span>
+         <span class="tag tag-neutral tag-sm nowrap">{{.FormName}}</span>
+-        <span class="dim nowrap" style="font-size:11px">{{.Age}}</span>
++        <span class="dim nowrap" style="font-size:12.5px">{{.Age}}</span>
+       </div>
+       {{if .Preview}}
+       <div class="muted truncate" style="font-size:12.5px;margin-top:4px">{{.Preview}}</div>
+diff --git a/templates/submission_detail.html b/templates/submission_detail.html
+index 5f80595..e58ad59 100644
+--- a/templates/submission_detail.html
++++ b/templates/submission_detail.html
+@@ -39,7 +39,7 @@
+          position is a hard numeric claim, and one manufactured from a query
+          that did not run is worse than no counter at all. -->
+     {{if .PositionKnown}}
+-    <span class="dim nowrap" style="font-size:11px;margin-left:5px">{{.Position}} of {{.Total}}</span>
++    <span class="dim nowrap" style="font-size:12.5px;margin-left:5px">{{.Position}} of {{.Total}}</span>
+     {{end}}
+   </div>
+ 
+@@ -51,7 +51,7 @@
+       </button>
+     </form>
+     {{if index .Submission.Data "email"}}
+-    <a class="btn btn-primary" style="font-size:12px" href="mailto:{{index .Submission.Data "email"}}">
++    <a class="btn btn-primary" style="font-size:13px" href="mailto:{{index .Submission.Data "email"}}">
+       <svg class="i" style="font-size:14px"><use href="#ph-arrow-bend-up-left"/></svg>Reply
+     </a>
+     {{end}}
+@@ -70,12 +70,12 @@
+         {{if index .Submission.Data "name"}}{{index .Submission.Data "name"}}{{else}}Submission{{end}}
+       </div>
+       {{if index .Submission.Data "email"}}
+-      <div class="muted truncate" style="font-size:12px">{{index .Submission.Data "email"}}</div>
++      <div class="muted truncate" style="font-size:13px">{{index .Submission.Data "email"}}</div>
+       {{end}}
+     </div>
+     <div style="text-align:right">
+-      <div style="font-size:12px">{{.Submission.CreatedAt.Format "Jan 2, 2006 15:04"}}</div>
+-      {{if .Submission.IP}}<div class="dim mono" style="font-size:11px">{{.Submission.IP}}</div>{{end}}
++      <div style="font-size:13px">{{.Submission.CreatedAt.Format "Jan 2, 2006 15:04"}}</div>
++      {{if .Submission.IP}}<div class="dim mono" style="font-size:12.5px">{{.Submission.IP}}</div>{{end}}
+     </div>
+   </div>
+ 
+@@ -94,6 +94,20 @@
+   <div class="field-key" style="margin:18px 0 7px">message</div>
+   <div class="message">{{.Message}}</div>
+   {{end}}
++
++  <div class="field-key" style="margin:22px 0 8px">tags</div>
++  <div class="tags">
++    {{range tagsOf .Submission}}
++    <form method="POST" action="/admin/submissions/{{$.Submission.ID}}/tag" style="display:inline-flex">
++      <span class="tag tag-own" >{{.Name}}{{if .Agent}} <small>by agent</small>{{end}}
++        <button name="remove" value="{{.Name}}" title="Remove tag" aria-label="Remove tag {{.Name}}"><svg class="i"><use href="#ph-x"/></svg></button></span>
++    </form>
++    {{end}}
++    <form class="tag-add" method="POST" action="/admin/submissions/{{.Submission.ID}}/tag">
++      <input class="input" name="add" maxlength="40" required placeholder="New tag" aria-label="New tag">
++      <button class="btn btn-ghost" type="submit">Add</button>
++    </form>
++  </div>
+ </div>
+ 
+ <!-- What an MCP client was not shown. Rendered only when there is something
+@@ -108,7 +122,7 @@
+     <span style="font-size:13px">Hidden instructions in this message</span>
+     <span class="tag tag-outline tag-sm" style="margin-left:auto">withheld from MCP</span>
+   </div>
+-  <div class="dim" style="font-size:12px;margin-top:5px">
++  <div class="dim" style="font-size:13px;margin-top:5px">
+     Removed before any MCP client was shown this submission. The message above
+     is unchanged — it is exactly what was sent.
+   </div>
+@@ -136,6 +150,21 @@
+ </div>
+ {{end}}
+ 
++<div class="panel-box" style="margin:14px 22px 0">
++  <div style="font-size:14px;font-weight:650">What happened next</div>
++  <div class="did">
++    {{range didOf .Submission}}
++    <div class="did-row {{if .Failed}}failed{{end}}">
++      <svg class="i"><use href="#ph-{{.Icon}}"/></svg>
++      <div class="what"><strong style="font-weight:{{if .Failed}}650{{else}}500{{end}}">{{.What}}</strong>{{if .Detail}}<small>{{.Detail}}</small>{{end}}</div>
++      <span class="when">{{.When}}</span>
++      {{if .Failed}}<form method="POST" action="/admin/submissions/{{$.Submission.ID}}/retry"><button class="btn btn-primary" type="submit" style="padding-block:6px">Try again</button></form>
++      {{else}}<svg class="i ok" role="img" aria-label="Done"><use href="#ph-check-circle"/></svg>{{end}}
++    </div>
++    {{end}}
++  </div>
++</div>
++
+ <!-- Spam check. A submission that reached the inbox passed; one restored from
+      quarantine keeps the breakdown that held it, because that is the evidence
+      of a false positive. -->
+@@ -180,17 +209,17 @@
+     {{end}}
+   </div>
+   {{else if not .Submission.HeldThreshold}}
+-  <div class="dim" style="font-size:12px;margin-top:5px">
++  <div class="dim" style="font-size:13px;margin-top:5px">
+     Received before scores were recorded, so there is nothing to show. New
+     submissions carry theirs.
+   </div>
+   {{else if .Submission.SpamScore}}
+-  <div class="dim" style="font-size:12px;margin-top:5px">
++  <div class="dim" style="font-size:13px;margin-top:5px">
+     Scored below the threshold, so it was delivered. The breakdown is kept only
+     for submissions that were held.
+   </div>
+   {{else}}
+-  <div class="dim" style="font-size:12px;margin-top:5px">
++  <div class="dim" style="font-size:13px;margin-top:5px">
+     Nothing scored against this submission.
+   </div>
+   {{end}}
+diff --git a/templates/success.html b/templates/success.html
+index 49b7284..2dba0aa 100644
+--- a/templates/success.html
++++ b/templates/success.html
+@@ -3,8 +3,8 @@
+ <head>
+   <meta charset="UTF-8">
+   <meta name="viewport" content="width=device-width, initial-scale=1.0">
+-  <meta name="color-scheme" content="dark">
+-  <title>Thanks — dsforms</title>
++  <meta name="color-scheme" content="light">
++  <title>Thanks · Formward</title>
+   <link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
+   <link rel="stylesheet" href="/static/app.css">
+ </head>
+diff --git a/templates/tokens.html b/templates/tokens.html
+index 5c83161..e1bfd2e 100644
+--- a/templates/tokens.html
++++ b/templates/tokens.html
+@@ -35,7 +35,7 @@
+     </button>
+   </div>
+   <div class="card-meta" style="margin-top:10px">Point a client at this endpoint</div>
+-  <div class="code" id="mcp-endpoint" style="font-size:11.5px;user-select:all">{{.BaseURL}}/mcp</div>
++  <div class="code" id="mcp-endpoint" style="font-size:12.5px;user-select:all">{{.BaseURL}}/mcp</div>
+   <div class="form-hint" style="margin-top:6px">
+     Send it as <code>Authorization: Bearer &lt;token&gt;</code> over Streamable HTTP.
+   </div>
+@@ -51,10 +51,10 @@
+         {{range .Tokens}}
+         <tr>
+           <td style="font-size:13.5px">{{.Name}}</td>
+-          <td class="dim nowrap" style="font-size:12px">{{.ScopeList}}</td>
+-          <td class="dim truncate" style="font-size:12px;max-width:180px" title="{{.Reach}}">{{.Reach}}</td>
+-          <td class="dim nowrap" style="font-size:12px">{{.LastUsed}}</td>
+-          <td class="dim nowrap" style="font-size:12px">{{.Expires}}</td>
++          <td class="dim nowrap" style="font-size:13px">{{.ScopeList}}</td>
++          <td class="dim truncate" style="font-size:13px;max-width:180px" title="{{.Reach}}">{{.Reach}}</td>
++          <td class="dim nowrap" style="font-size:13px">{{.LastUsed}}</td>
++          <td class="dim nowrap" style="font-size:13px">{{.Expires}}</td>
+           <td style="text-align:right">
+             <form method="POST" action="/admin/tokens/{{.ID}}/delete"
+                   data-confirm="Revoke {{.Name}}? Any client using it stops working immediately.">
+@@ -95,11 +95,11 @@
+         {{range .Grants}}
+         <tr>
+           <td style="font-size:13.5px">{{.ClientName}}
+-            <span class="dim" style="display:block;font-size:11.5px">{{.RedirectHost}}</span></td>
+-          <td class="dim nowrap" style="font-size:12px">{{.ScopeList}}</td>
+-          <td class="dim truncate" style="font-size:12px;max-width:180px" title="{{.Reach}}">{{.Reach}}</td>
+-          <td class="dim nowrap" style="font-size:12px">{{.Connected}}</td>
+-          <td class="dim nowrap" style="font-size:12px">{{.LastUsed}}</td>
++            <span class="dim" style="display:block;font-size:12.5px">{{.RedirectHost}}</span></td>
++          <td class="dim nowrap" style="font-size:13px">{{.ScopeList}}</td>
++          <td class="dim truncate" style="font-size:13px;max-width:180px" title="{{.Reach}}">{{.Reach}}</td>
++          <td class="dim nowrap" style="font-size:13px">{{.Connected}}</td>
++          <td class="dim nowrap" style="font-size:13px">{{.LastUsed}}</td>
+           <td style="text-align:right">
+             <form method="POST" action="/admin/tokens/grants/{{.ID}}/delete"
+                   data-confirm="Disconnect {{.ClientName}}? It stops working immediately.">
+diff --git a/templates/users.html b/templates/users.html
+index 35bd8df..8dcf730 100644
+--- a/templates/users.html
++++ b/templates/users.html
+@@ -36,10 +36,10 @@
+                   </div>
+                 </div>
+               </td>
+-              <td class="dim nowrap" style="font-size:12px">{{.CreatedAt.Format "Jan 2, 2006"}}</td>
++              <td class="dim nowrap" style="font-size:13px">{{.CreatedAt.Format "Jan 2, 2006"}}</td>
+               <td style="text-align:right">
+                 {{if .IsYou}}
+-                <span class="dim" style="font-size:11px">Cannot remove yourself</span>
++                <span class="dim" style="font-size:12.5px">Cannot remove yourself</span>
+                 {{else}}
+                 <form method="POST" action="/admin/users/{{.ID}}/delete"
+                       data-confirm="Remove {{.Username}}? Their sessions end immediately.">
+diff --git a/templates/waitlist_detail.html b/templates/waitlist_detail.html
+index 81f667f..30cc047 100644
+--- a/templates/waitlist_detail.html
++++ b/templates/waitlist_detail.html
+@@ -38,7 +38,7 @@
+         <tr>
+           <td class="mono dim">#{{.Position}}</td>
+           <td class="truncate">{{.Email}}</td>
+-          <td class="dim nowrap" style="font-size:12px">{{.CreatedAt.Format "Jan 2, 15:04"}}</td>
++          <td class="dim nowrap" style="font-size:13px">{{.CreatedAt.Format "Jan 2, 15:04"}}</td>
+           <td>
+             <form method="POST" action="/admin/waitlists/{{$.Waitlist.ID}}/entries/{{.ID}}/delete"
+                   data-confirm="Remove this signup? Positions below it shift up.">
+@@ -55,7 +55,7 @@
+ 
+   {{if or .HasPrev .HasNext}}
+   <div class="pager rule-b" style="background-position:top">
+-    <span class="muted" style="font-size:12px">Page {{.Page}}</span>
++    <span class="muted" style="font-size:13px">Page {{.Page}}</span>
+     <nav class="pages" aria-label="Pagination">
+       {{if .HasPrev}}
+       <a class="btn btn-secondary" href="/admin/waitlists/{{.Waitlist.ID}}?page={{.PrevPage}}">
+diff --git a/templates/waitlists.html b/templates/waitlists.html
+index 9e07664..f51b353 100644
+--- a/templates/waitlists.html
++++ b/templates/waitlists.html
+@@ -21,7 +21,7 @@
+       <span class="tag tag-outline tag-sm">open</span>
+     </div>
+     <a href="/admin/waitlists/{{.ID}}" style="font-size:17px;font-weight:500;display:block;margin-top:2px">{{.Name}}</a>
+-    <div class="dim mono truncate" style="font-size:12px;margin-top:2px">/w/{{.ID}}</div>
++    <div class="dim mono truncate" style="font-size:13px;margin-top:2px">/w/{{.ID}}</div>
+ 
+     <div style="margin-top:14px">
+       <div class="stat-value">{{.EntryCount}}</div>
+@@ -43,7 +43,7 @@
+   <a class="tile-new" href="/admin/waitlists/new">
+     <svg class="i"><use href="#ph-plus"/></svg>
+     <span style="font-size:13px;font-weight:500">New waitlist</span>
+-    <span class="dim" style="font-size:11px;max-width:24ch">Dedups by email and hands out positions from #1</span>
++    <span class="dim" style="font-size:12.5px;max-width:24ch">Dedups by email and hands out positions from #1</span>
+   </a>
+ </div>
+ 
