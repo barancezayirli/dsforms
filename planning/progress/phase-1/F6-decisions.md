@@ -11,3 +11,8 @@ Until now a restore moved the data file aside and the upload into its place unde
 5. Goes: Store.Reopen and the swap of its handle, the look at the file's name at each connection (`same`, `movedError`), internal/backup's moves, undo and `stranded`, `ErrUnavailable`, `ErrRolledBack` where nothing returns it, handler.Restart and its guard, what internal/sqlfile holds for them alone, and their tests. The queue for writes stays (the rush).
 6. Stays: what a start says and refuses when an older version's restore was interrupted (`.rollback`, GRD-AC10); a restore never touches such a file, is not stopped by it, and says nothing new about it. The sweep of old staged uploads stays.
 7. Smaller is the aim: fewer lines than before, no new part, no new dependency.
+
+## After the tests (lead)
+8. Triggers and views of the upload are dropped from the staged copy before anything else is written to it; the program makes its own again. (An upload can bring some that act by themselves.) One sentence about it in docs/operations.md.
+9. Moving or replacing the data file by hand under a running server is not guarded: docs/operations.md says to stop the service first, and why.
+10. Two tests hung once each, 31 s and 104 s. The longest wait for a turn is 30 s, so this counts as a possible fault of the way until it is explained.

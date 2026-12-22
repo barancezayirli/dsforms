@@ -31,7 +31,7 @@ formward/
 │   ├── mail/                  # SMTP notifications
 │   ├── webhook/               # Slack / Discord / generic JSON
 │   ├── ratelimit/             # Token bucket + login guard
-│   ├── backup/                # Export (VACUUM INTO) + import (atomic swap)
+│   ├── backup/                # Export (VACUUM INTO) + restore (one write)
 │   ├── astcheck/              # Shared harness for the structural guards
 │   ├── dirstate/              # What a folder holds and what a message says to do with it, for tests
 │   ├── oldname/               # The search for the old name, and what keeps it

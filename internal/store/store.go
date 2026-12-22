@@ -1,9 +1,7 @@
 package store
 
 import (
-	"context"
 	"database/sql"
-	"database/sql/driver"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -36,20 +34,12 @@ var ErrNotFound = sql.ErrNoRows
 
 // Store wraps the SQLite database connection.
 type Store struct {
-	// mu guards db, which Reopen replaces while the server is serving. Read
-	// through conn(); write only in Reopen.
-	mu   sync.RWMutex
 	db   *sql.DB
 	pool *connector // of db, nil with no file
-	// options are those of the address the store was opened with, which a
-	// reopening after a restore keeps.
-	options string
 
 	// The last use of each token that has one waiting to be written.
 	touchMu  sync.Mutex
 	touching map[string]time.Time
-
-	closing bool // Close has been called; guarded by mu
 }
 
 // New opens a data file, making it when it is not there, and runs migrations.
@@ -80,7 +70,7 @@ func New(path string) (*Store, error) {
 // one. path is a file's name, whatever characters are in it, or a file: address,
 // whose options are kept.
 func Open(path string) (*Store, error) {
-	db, pool, options, err := openFile(path, "")
+	db, pool, err := openFile(path)
 	if err != nil {
 		return nil, err
 	}
@@ -88,7 +78,7 @@ func Open(path string) (*Store, error) {
 	if err != nil {
 		return nil, errors.Join(err, db.Close())
 	}
-	s.pool, s.options = pool, options
+	s.pool = pool
 	return s, nil
 }
 
@@ -165,103 +155,22 @@ func prepare(db *sql.DB) (*Store, error) {
 }
 
 // Close closes the underlying database connection.
-func (s *Store) Close() error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	s.closing = true
-	return s.db.Close()
-}
+func (s *Store) Close() error { return s.db.Close() }
 
 // DB returns the underlying *sql.DB for backup operations.
-func (s *Store) DB() *sql.DB {
-	return s.conn()
-}
+func (s *Store) DB() *sql.DB { return s.db }
 
-// conn reads the current handle under the lock.
-//
-// Every access to s.db goes through here, because Reopen replaces it while the
-// server is live. Reading the field directly is a data race in the plain Go
-// sense — verified with -race between Reopen's write and a concurrent read — and
-// the /healthz probe turned it from a coincidence into something exercised every
-// few seconds rather than only when a request happened to overlap a restore.
-//
-// The lock covers the pointer read, not the query that follows. A request that
-// takes the handle immediately before a restore swaps it will use the old one
-// and get "sql: database is closed" — an honest error, and unavoidable when the
-// database is being replaced underneath live traffic. What it will not do is
-// read a half-written pointer.
-func (s *Store) conn() *sql.DB {
-	s.mu.RLock()
-	defer s.mu.RUnlock()
-	// A pool that another than Close has closed is a restore's doing, and what
-	// database/sql would say of it is not for a person.
-	if s.pool != nil && s.pool.closed.Load() && !s.closing {
-		return away
-	}
-	return s.db
-}
-
-// away is what there is while a restore has the data closed: nothing is done with
-// it, and it says why.
-var away = sql.OpenDB(awayConnector{})
-
-type awayConnector struct{}
-
-func (awayConnector) Connect(context.Context) (driver.Conn, error) {
-	return nil, errors.New("The data is closed for a restore. Wait and try again.")
-}
-
-func (awayConnector) Driver() driver.Driver { return registered }
+// conn is what the queries of this package go through.
+func (s *Store) conn() *sql.DB { return s.db }
 
 // BringUpToDate gives the database at path, which is not the one in service, all
-// that this version needs, so that a restore has nothing to write into it once it
-// has the data's name. It is opened as the data is, so that an option that writes
-// has written before then too.
+// that a start of this version gives one.
 func (s *Store) BringUpToDate(path string) error {
-	db, _, _, err := openFile(path, s.options)
+	db, _, err := openFile(path)
 	if err != nil {
 		return err
 	}
 	return errors.Join(migrate(db), db.Close())
-}
-
-// Reopen opens a new database at path, confirms it is healthy, then closes the
-// old connection. If the old connection was already closed (e.g. by Import),
-// that close error is intentionally ignored.
-func (s *Store) Reopen(path string) error {
-	// Never makes the file: an empty one here would be reported as a restore or
-	// a rollback that worked.
-	name, query, _ := sqlfile.Parse(path)
-	options := s.options
-	if query != "" {
-		options = query
-	}
-	// With our own options alone: the restore still has the turn to write, and an
-	// option of the address that writes would wait for it.
-	newDB, pool, _, err := openFile(name, "")
-	if err != nil {
-		return fmt.Errorf("reopen: %w", err)
-	}
-	// A restored backup arrives carrying whatever search index that file had —
-	// possibly none, if it predates this feature — so the index is resynced on
-	// reopen as well as on a normal open.
-	if err := migrate(newDB); err != nil {
-		newDB.Close()
-		return fmt.Errorf("reopen: %w", err)
-	}
-	// Every connection from here on has the address's options, the idle ones too.
-	pool.address = openedWith(pool.name, options)
-	newDB.SetMaxIdleConns(0)
-	newDB.SetMaxIdleConns(2)
-	// Swap under the write lock, so no reader can observe the field mid-change.
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	// Close old connection; ignore error — may already be closed by Import.
-	if s.db != nil {
-		s.db.Close()
-	}
-	s.db, s.pool = newDB, pool
-	return nil
 }
 
 // sqliteTime is the text layout SQLite's own datetime('now') produces. Times

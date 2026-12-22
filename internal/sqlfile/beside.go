@@ -18,12 +18,12 @@ const (
 	Shared  = "-shm"
 )
 
-// Aside is what a restore adds to a database's name for the one it sets aside.
+// Aside is what a restore of a version up to 1.3.0 added to a database's name for
+// the one it set aside. A restore moves nothing any more; one that was interrupted
+// then can still have left the only copy of messages.
 const Aside = ".rollback"
 
-// Files lists what is added to a database's name for each of its files, in the
-// order in which they get a database's name: what SQLite would play into the data
-// file first, the data file last.
+// Files lists what is added to a database's name for each of its files.
 func Files() []string { return []string{Journal, Log, Shared, ""} }
 
 // Standing is what stands beside one database's name.
@@ -60,7 +60,7 @@ func Look(name string, there, look func(string) (fs.FileInfo, error)) (Standing,
 			}
 		}
 	}
-	// The file before its logs: a restore removes or moves back the logs first,
+	// The file before its logs: that restore removed or moved back the logs first,
 	// so a file that is gone here has taken its logs with it.
 	for _, part := range []string{"", Journal, Log, Shared} {
 		parked := name + Aside + part

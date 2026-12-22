@@ -75,8 +75,8 @@ var (
 	_ handler.TokensStore         = (*store.Store)(nil)
 	_ handler.OAuthStore          = (*store.Store)(nil)
 
-	// backup.Import swaps the database file underneath the process; it names the
-	// two methods that takes rather than importing store at all.
+	// backup.Restore copies an upload into the database in service; it names the
+	// methods that takes rather than importing store at all.
 	//
 	// handler.BackupStore is an alias for this type, so the assertion above is
 	// redundant to the compiler. It is kept deliberately: this block is the list
@@ -236,7 +236,7 @@ func readsItsOwnBody(path string) bool {
 // package-level variable assigned later instead, which every router in the
 // process shared. Production builds one router, so only tests saw another
 // router's page, and they raced on the variable.
-func newRouter(healthy healthCheck, templates map[string]*template.Template, before ...func(http.Handler) http.Handler) *chi.Mux {
+func newRouter(healthy healthCheck, templates map[string]*template.Template) *chi.Mux {
 	r := chi.NewRouter()
 
 	assetVer := assetVersion()
@@ -281,8 +281,6 @@ func newRouter(healthy healthCheck, templates map[string]*template.Template, bef
 		})
 	})
 
-	r.Use(before...)
-
 	// Request body size limit (64KB), with two exemptions.
 	//
 	// The cap is applied here, before any route runs, so a route that needs a
@@ -309,14 +307,8 @@ func newRouter(healthy healthCheck, templates map[string]*template.Template, bef
 	// /healthz asks the database, rather than reporting that the HTTP server is
 	// listening — which it always is, right up until it is useless.
 	//
-	// A failed backup restore could leave the process holding a closed database
-	// handle: every route 500s, only a restart fixes it, and this endpoint went on
-	// answering "ok" so nothing detected it. That is now the exact condition it
-	// reports, since a closed handle fails to ping.
-	//
-	// The tradeoff is accepted deliberately: a transient database problem now
-	// fails the healthcheck and an orchestrator may restart the container. The
-	// state this exists to catch is only recoverable by restarting.
+	// The tradeoff is accepted deliberately: a transient database problem fails
+	// the healthcheck and an orchestrator may restart the container.
 	r.Get("/healthz", func(w http.ResponseWriter, r *http.Request) {
 		ctx, cancel := context.WithTimeout(r.Context(), 2*time.Second)
 		defer cancel()
@@ -657,7 +649,7 @@ func main() {
 		log.Println("email notifications disabled (SMTP_HOST or SMTP_FROM not set)")
 	}
 
-	// Clear any restore uploads left behind by a process that died mid-swap.
+	// Clear any restore uploads left behind by a process that died during a restore.
 	// Startup is the one moment nothing can be in flight, so every match here is
 	// certainly stale — see backup.SweepStagedUploads.
 	if n, err := backup.SweepStagedUploads(filepath.Dir(cfg.DBPath)); err != nil {
@@ -802,8 +794,7 @@ func routes(d serverDeps) *chi.Mux {
 		MCPEnabled:   d.cfg.MCPEnabled,
 		OAuthEnabled: d.cfg.MCPOAuth,
 	}
-	restart := &handler.Restart{}
-	backupHandler := &handler.BackupHandler{Base: base, Store: d.store, Restart: restart}
+	backupHandler := &handler.BackupHandler{Base: base, Store: d.store}
 
 	visitors := handler.VisitorPages{Templates: base.Templates, AssetVer: base.AssetVer}
 	submitHandler.Pages = visitors
@@ -846,12 +837,10 @@ func routes(d serverDeps) *chi.Mux {
 		// more every probe as the data grows — and, more importantly, corruption
 		// is not something a restart fixes. Failing a liveness probe on it turns
 		// a damaged-but-serving instance into a crash loop, which is strictly
-		// worse than serving errors with the damage in the log. This endpoint
-		// exists for the state a restart DOES fix: a database handle closed by a
-		// failed restore.
+		// worse than serving errors with the damage in the log.
 		var ok int
 		return d.store.DB().QueryRowContext(ctx, "SELECT 1").Scan(&ok)
-	}, d.templates, restart.Guard)
+	}, d.templates)
 	// Every method but POST, which is named after it and so takes its place.
 	r.HandleFunc("/f/{formID}", visitors.NotAPost)
 	r.HandleFunc("/w/{waitlistID}", visitors.NotAPost)

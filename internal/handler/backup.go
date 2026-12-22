@@ -8,7 +8,6 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
-	"sync/atomic"
 	"time"
 
 	"github.com/barancezayirli/formward/internal/backup"
@@ -23,34 +22,10 @@ import (
 // what they may do with it.
 type BackupStore = backup.Store
 
-// restartNeeded is what everyone is told after a restore that could neither be
-// finished nor undone.
-const restartNeeded = "Restore failed and the database could not be reopened. Restart the service. " +
-	"A restart is safe: if something is missing, it stops and says what to do."
-
-// Restart knows whether the program has no database to serve any more, which
-// only a new start changes. To wait, which is what a write says while a restore
-// is running, helps nobody then.
-type Restart struct{ needed atomic.Bool }
-
-// Guard answers every request but /healthz, which speaks for itself, with what
-// has to be done. It stands before the sign-in, which needs the database.
-func (s *Restart) Guard(next http.Handler) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if s.needed.Load() && r.URL.Path != "/healthz" {
-			http.Error(w, restartNeeded, http.StatusServiceUnavailable)
-			return
-		}
-		next.ServeHTTP(w, r)
-	})
-}
-
 // BackupHandler handles backup export and import.
 type BackupHandler struct {
 	Base
 	Store BackupStore
-	// Restart, if set, is told when a restore leaves no database in service.
-	Restart *Restart
 }
 
 // backupPageData holds the data passed to backups.html.
@@ -123,16 +98,9 @@ func (h *BackupHandler) Import(w http.ResponseWriter, r *http.Request) {
 	}
 	defer file.Close()
 
-	// The upload is staged BESIDE the live database, not in the system temp
-	// directory.
-	//
-	// backup.Import finishes with os.Rename, which cannot cross filesystems. The
-	// old os.CreateTemp("", …) put the file in /tmp while DB_PATH defaults to
-	// the database under /data — different mounts in any container, so the rename failed
-	// with EXDEV on every restore. That was not an edge case, it was the default
-	// deployment, and it was live: at the feature's first commit the form field
-	// name still matched, so restores reached the rename and failed there. The
-	// later field-name mismatch only hid it for the last stretch.
+	// The upload is staged beside the live database, not in the system temp
+	// directory, which can be small or in memory: this is where there is room for
+	// all of the data, and where a start looks for what a killed restore left.
 	tmp, err := os.CreateTemp(filepath.Dir(h.DBPath), backup.StagedUploadPattern)
 	if err != nil {
 		log.Printf("backup import: create temp file beside %s: %v", h.DBPath, err)
@@ -153,30 +121,16 @@ func (h *BackupHandler) Import(w http.ResponseWriter, r *http.Request) {
 	}
 	tmp.Close()
 
-	if err := backup.Import(h.Store, tmpPath, h.DBPath); err != nil {
-		// Three outcomes needing three different responses. One message for all
-		// of them told an operator whose database was fine that their file was
-		// corrupt, and an operator whose service was down the same thing — so the
-		// obvious next step, re-export and re-upload, was aimed at a process that
-		// could no longer answer.
+	if err := backup.Restore(h.Store, tmpPath); err != nil {
+		// Whose fault it was decides what is said: one message for all told an
+		// operator whose file was fine that it was corrupt.
 		log.Printf("backup import error: %v", err)
 		switch {
-		case errors.Is(err, backup.ErrUnavailable):
-			if h.Restart != nil {
-				h.Restart.needed.Store(true)
-			}
-			flash.Set(w, h.SecretKey, "error", restartNeeded)
-		case errors.Is(err, backup.ErrRolledBack):
-			flash.Set(w, h.SecretKey, "error",
-				"Restore failed. Your existing database is unchanged and still in use.")
 		case errors.Is(err, backup.ErrNotAttempted):
-			// Before ErrRejected, which this also is: nothing was touched. But
-			// the obstacle is on this side — the live database's own state, a
-			// parked database from a restore that did not finish or a
-			// write-ahead log that will not flush, or else a failure reading or
-			// rewriting the upload that SQLite attributed to the machine. So
-			// "that file was rejected" would send the operator to re-export and
-			// re-upload the one thing that was not the problem.
+			// Before ErrRejected, which this also is. The obstacle is on this side —
+			// another write that did not end, or a failure of the machine. So "that
+			// file was rejected" would send the operator to re-export and re-upload
+			// the one thing that was not the problem.
 			flash.Set(w, h.SecretKey, "error",
 				"The restore could not be started, and not because of the file you "+
 					"uploaded. Your database is unchanged. Check the server log for "+
@@ -186,7 +140,7 @@ func (h *BackupHandler) Import(w http.ResponseWriter, r *http.Request) {
 				"That file was rejected. Your database is unchanged.")
 		default:
 			// Never the reassuring message. AGENTS.md §4: in a switch over a closed
-			// set the safe outcome is not default. Every return from Import carries
+			// set the safe outcome is not default. Every return from Restore carries
 			// a sentinel today, so this is unreachable — which is exactly when the
 			// next unsentinelled return starts telling an operator their database
 			// is fine while nobody has established that.

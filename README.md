@@ -41,7 +41,7 @@ delete. No per-submission fee, no vendor, no Redis, no Postgres.
   a restart-safe broadcast when you launch.
 - **Admin UI** with search, bulk actions, CSV export and a reading drawer.
 - **Backups that fail safely** — download or restore a snapshot from the UI; a
-  failed restore puts the original back rather than leaving you with nothing.
+  restore that fails changes nothing.
 - **Honeypot, rate limiting and login lockout** built in. No CAPTCHA.
 - **MCP endpoint** (optional) — point an MCP client at your instance to list
   unread messages, read one, mark it as spam, or ask what is in the database.

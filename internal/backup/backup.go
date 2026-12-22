@@ -10,7 +10,6 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/barancezayirli/formward/internal/sqlfile"
@@ -154,7 +153,12 @@ func existing(path, options string) string {
 // grep finds them — this function would have looked like it worked while
 // shipping exactly what it was written to remove. Pinned by
 // TestDeleteAloneLeavesTheBytesInTheFile.
-func stripCredentials(path string) (err error) {
+func stripCredentials(path string) error {
+	return rewrite(path, func(*sql.DB) error { return nil })
+}
+
+// rewrite is stripCredentials, with something to do before anything is written.
+func rewrite(path string, first func(*sql.DB) error) (err error) {
 	db, openErr := sql.Open("sqlite", existing(path, ""))
 	if openErr != nil {
 		return fmt.Errorf("stripping credentials: open %s: %w", path, openErr)
@@ -164,23 +168,19 @@ func stripCredentials(path string) (err error) {
 			err = fmt.Errorf("stripping credentials: closing %s: %w", path, closeErr)
 		}
 	}()
+	// What first sets for the VACUUM holds for one connection.
+	db.SetMaxOpenConns(1)
+	if err := first(db); err != nil {
+		return err
+	}
 
 	// Out of WAL mode before anything is written.
 	//
 	// An uploaded file may be a raw copy of a live database, and those are in
 	// WAL mode — so the DELETE and the VACUUM would live in a sidecar until
-	// Close checkpointed them into the main file, which is the only file Import
-	// renames into place. Relying on that was the first version of this, and
-	// SQLite does not report a failed checkpoint as an error: Close returns nil
-	// and the unstripped main file gets renamed, a restore reporting success
-	// while resurrecting every revoked token and logged-out session. Import's
-	// own wal_checkpoint handling records the same lesson one screen below.
-	//
-	// Switching the journal mode removes the failure instead of detecting it.
-	// There is then no sidecar to checkpoint, nothing can be left outside the
-	// file that is renamed, and no -wal is left beside a staged upload. It
-	// lasts only for the strip: the store opens with journal_mode(WAL), so a
-	// restored database is back in WAL on the next open.
+	// Close checkpointed them into the main file, and SQLite does not report a
+	// failed checkpoint as an error. A snapshot is handed over as that one file.
+	// A VACUUM also cannot change the size of the pages in WAL mode.
 	//
 	// The result row is what has to be checked, not the error: PRAGMA
 	// journal_mode answers with the mode it ended up in, so a switch that did
@@ -191,8 +191,8 @@ func stripCredentials(path string) (err error) {
 	// read-only file — came back as a coded error caught just below, and the
 	// silent case has not been reproduced with this driver. The guard stays
 	// because the PRAGMA's contract allows it and the cost of being wrong is a
-	// restore that reports success while resurrecting every credential it was
-	// supposed to remove. Unproven, though, not proven safe.
+	// snapshot that still holds every credential it was supposed to lose.
+	// Unproven, though, not proven safe.
 	var mode string
 	if err := db.QueryRow("PRAGMA journal_mode=DELETE").Scan(&mode); err != nil {
 		return fmt.Errorf("stripping credentials: taking %s out of WAL mode: %w", path, err)
@@ -203,7 +203,7 @@ func stripCredentials(path string) (err error) {
 		// refusals do. Saying "not your file" on a guess is the claim that sends
 		// an operator hunting something that is not there.
 		return fmt.Errorf("stripping credentials: %s is still in %q journal mode, so the "+
-			"cleared rows would not be written to the file that gets restored", path, mode)
+			"cleared rows would not be written to the file", path, mode)
 	}
 
 	for _, table := range credentialTables {
@@ -280,29 +280,6 @@ func machineFault(err error) bool {
 	return false
 }
 
-// turnWait is how long a restore waits for its turn: far less than a writer of
-// the store does, so that visitors do not wait behind a restore for longer.
-const turnWait = 5 * time.Second
-
-// holdOpen opens the database and reads from it once, which is when SQLite
-// takes the shared lock it keeps until the connection closes. With no database
-// at path there is nothing to hold, and nil is returned: the swap fails on that
-// by itself and says so.
-func holdOpen(path string) (*sql.DB, error) {
-	if _, err := os.Stat(path); os.IsNotExist(err) {
-		return nil, nil
-	}
-	db, err := sql.Open("sqlite", existing(path, fmt.Sprintf("&_pragma=busy_timeout(%d)", turnWait.Milliseconds())))
-	if err != nil {
-		return nil, err
-	}
-	var version int
-	if err := db.QueryRow("PRAGMA schema_version").Scan(&version); err != nil {
-		return nil, errors.Join(err, db.Close())
-	}
-	return db, nil
-}
-
 // Validate checks that a file is a valid Formward SQLite database.
 func Validate(path string) error {
 	db, err := sql.Open("sqlite", existing(path, ""))
@@ -353,50 +330,27 @@ func requireTables(db rowQueryer, tables ...string) error {
 	return nil
 }
 
-// rollbackSuffix names the file the previous database is parked under while the
-// replacement is proven to open. It lives beside the database deliberately: the
-// rename that moves it must be on one filesystem to be atomic.
-const rollbackSuffix = RollbackSuffix
-
-// RollbackSuffix is what a restore adds to the database's name for the copy it
-// sets aside.
-const RollbackSuffix = sqlfile.Aside
-
-// The three outcomes of a restore, which need three different responses and used
-// to be one error value.
+// The outcomes of a restore that did not work. Nothing has changed after any of them.
 //
-// Callers must be able to tell "your file was refused and nothing changed" from
-// "the restore failed but your database is still serving" from "there is no
-// working database now". The handler used to print "the uploaded file may be
-// invalid or corrupted" for all three — wrong for two of them, since the file
-// had already passed Validate, and it sends the operator to re-export and
-// re-upload against a process that can no longer answer.
+// Callers must be able to tell them apart: to say that a file is invalid when it
+// is not sends the operator to export and upload again what was fine already.
 var (
-	// ErrRejected: refused before the live database was touched.
+	// ErrRejected: refused, and the database is as it was. Every error of a
+	// restore is one.
 	ErrRejected = errors.New("backup: restore rejected")
-	// ErrNotAttempted: refused, and not because of the uploaded file — this
-	// instance was not in a state to accept it. A leftover parked database, a
-	// write-ahead log another request is pinning, a disk that would not take the
-	// write.
+	// ErrNotAttempted: refused, and not because of the uploaded file. Another
+	// write that did not end, a disk that would not take the write.
 	//
-	// Passing Validate is not the line, and neither is reaching it. Both it and
-	// stripCredentials read the staged upload, so both fail either way, and both
-	// are sorted by machineFault through rejected. This sentinel claims the
-	// operator's file is fine, so it belongs only where that is known.
+	// Passing Validate is not the line, and neither is reaching it. Every step on
+	// the staged upload can fail either way, and is sorted by machineFault through
+	// rejected. This sentinel claims the operator's file is fine, so it belongs
+	// only where that is known.
 	//
 	// Wrapped alongside ErrRejected rather than instead of it, because the
-	// guarantee an operator needs first — nothing was touched, your database is
-	// as it was — is the same one, and a caller asking only that must not have to
-	// learn a second name for it. This says whose fault it was, which is what
-	// decides whether re-exporting the file could possibly help. It could not:
-	// telling them it was rejected sends them to redo the one thing that was
-	// already fine.
+	// guarantee an operator needs first — your database is as it was — is the
+	// same one, and a caller asking only that must not have to learn a second
+	// name for it.
 	ErrNotAttempted = errors.New("backup: restore not attempted")
-	// ErrRolledBack: the swap failed and the previous database is back in service.
-	ErrRolledBack = errors.New("backup: restore rolled back")
-	// ErrUnavailable: the swap failed and so did the recovery. The process has no
-	// working database and only a restart will fix it.
-	ErrUnavailable = errors.New("backup: database unavailable")
 )
 
 // StagedUploadPattern matches the temp files the handler stages beside the
@@ -407,17 +361,12 @@ const StagedUploadPattern = "formward-import-*.db"
 // process stopped during a restore may have left one for the next version.
 const earlierStagedUploadPattern = "dsforms-import-*.db"
 
-// The sweep takes every file of a staged upload. A raw copy of a live database arrives in WAL mode, so opening it to clear the
-// credential tables creates these. Without them in the sweep, a crash mid-strip
-// leaks a file up to the size of the database, forever, on the volume the sweep
-// exists to keep from filling.
-// SweepStagedUploads removes leftover restore uploads from dir.
+// SweepStagedUploads removes leftover restore uploads from dir, each with what
+// SQLite keeps beside a file while it is made ready.
 //
-// The upload is staged next to the database so the final rename cannot cross a
-// filesystem. The cost is that a process killed between staging and the swap
-// leaves the file there — up to the upload limit, on the data volume, with
-// nothing to clean it up. Several interrupted restores quietly fill the disk
-// that the database needs.
+// A process killed during a restore leaves them there — up to the upload limit,
+// on the data volume, with nothing to clean it up. Several interrupted restores
+// quietly fill the disk that the database needs.
 //
 // Called at startup, where "in flight" cannot be true: nothing has begun a
 // restore yet, so every match is certainly stale. Doing it on a timer instead
@@ -428,7 +377,7 @@ const earlierStagedUploadPattern = "dsforms-import-*.db"
 func SweepStagedUploads(dir string) (int, error) {
 	var matches []string
 	for _, pattern := range []string{StagedUploadPattern, earlierStagedUploadPattern} {
-		for _, ending := range sharedLast() {
+		for _, ending := range sqlfile.Files() {
 			found, err := filepath.Glob(filepath.Join(dir, pattern+ending))
 			if err != nil {
 				return 0, fmt.Errorf("sweep staged uploads: %w", err)
@@ -446,35 +395,3 @@ func SweepStagedUploads(dir string) (int, error) {
 	}
 	return removed, nil
 }
-
-// Store is what Import needs to swap the database file underneath a running
-// process: the handle to close, the way to open the replacement, and the way to
-// bring the upload up to date before it takes the data's name.
-//
-// Declared here rather than taking *store.Store because those methods are the
-// whole dependency. Naming them drops store from this package's non-test
-// build entirely — only the tests still import it, since swapping a database
-// needs a real one — and the set is small enough to read as what it is, which
-// matters when the operation is "replace the database".
-type Store interface {
-	DB() *sql.DB
-	Reopen(path string) error
-	BringUpToDate(path string) error
-}
-
-// importMu serializes restores.
-//
-// Two overlapping Imports both close the live handle and then contend for one
-// fixed park path: the second can rename the first's parked database away, or
-// swap its upload into place between the first's swap and reopen. Every outcome
-// is some interleaving of two half-finished swaps over one file.
-//
-// Admin-only, so the reach is small, but it costs a mutex to remove entirely and
-// there is no sensible concurrent behaviour to preserve — a second restore while
-// the first is mid-swap should wait, not race.
-var importMu sync.Mutex
-
-// rename and remove are variables only for the tests, which look at the folder as
-// it is after each of them: that is what a restore leaves that is killed there.
-// Every file a restore moves or removes goes through them.
-var rename, remove = os.Rename, os.Remove
