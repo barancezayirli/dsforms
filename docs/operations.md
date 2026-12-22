@@ -29,6 +29,19 @@ The seeded `admin` / `admin` account is written directly rather than through the
 normal path, which is why it is shorter than the minimum and why the first run
 warns you to change it.
 
+## Stopping and restarting
+
+On SIGTERM or Ctrl-C the server takes no new visitor, finishes the requests,
+emails and webhooks under way, and ends within 8 seconds, inside the 10 that
+Docker waits; a second signal ends it at once. On a very busy computer those 10
+may cut a stop short, so give it more (`stop_grace_period: 20s`, as
+`docker-compose.yml` does, or `docker stop -t 20`). What it could not finish is
+counted in one log line (`stopped before these were done: 2 emails, 1 webhook`):
+a message's email or webhook named there is not sent again, and a waitlist email
+goes on after the next start. A waitlist email that was with the mail server
+when the program ended, however it ended, is not sent again: the page lists it as
+one that may have arrived.
+
 ## Where your data is
 
 Inside the container the data file is in `/data`. With our `docker-compose.yml`
@@ -74,8 +87,9 @@ for the live database. Stop the server, then move the old database **and its
 `-wal` and `-shm` files** aside before putting the new one in place: SQLite
 replays a leftover `-wal` over whatever file it finds, which would write the old
 database's last transactions into your replacement. Move rather than delete —
-that `-wal` may hold writes the old database never checkpointed, and Formward
-installs no signal handler, so a container stop leaves them there.
+that `-wal` may hold writes the old database never checkpointed: a stop writes
+them into the file, but a server that was killed, or stopped in the middle of a
+long write, leaves them there.
 
 Move all three into a directory together, keeping their names. SQLite finds a
 log only at `<database>-wal`, so renaming them apart — `formward.db.old` beside

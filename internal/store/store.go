@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/barancezayirli/formward/internal/sqlfile"
+	"github.com/barancezayirli/formward/internal/underway"
 	"github.com/google/uuid"
 	"golang.org/x/crypto/bcrypt"
 )
@@ -34,6 +35,10 @@ var ErrNotFound = sql.ErrNoRows
 
 // Store wraps the SQLite database connection.
 type Store struct {
+	// Work counts what the store does in the background. Set it before use; nil
+	// counts nothing.
+	Work *underway.Work
+
 	db   *sql.DB
 	pool *connector // of db, nil with no file
 

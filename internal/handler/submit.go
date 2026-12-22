@@ -1,6 +1,7 @@
 package handler
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"log"
@@ -9,9 +10,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/barancezayirli/formward/internal/safe"
 	"github.com/barancezayirli/formward/internal/screen"
 	"github.com/barancezayirli/formward/internal/store"
+	"github.com/barancezayirli/formward/internal/underway"
 	"github.com/barancezayirli/formward/internal/urlsafe"
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
@@ -36,32 +37,47 @@ func delivers(n Notifier, wh WebhookSender, form store.Form) bool {
 	return emails(n, form) || chats(wh, form)
 }
 
-// deliver sends whatever a form is configured for and reports whether the email
-// went. Both sends are attempted independently: they are separate promises to
-// the operator, and a dead SMTP server must not also cost them the webhook.
+// outbound is one thing that goes out about a message.
+type outbound struct {
+	kind string // as underway counts it
+	send func()
+}
+
+// deliveries are what a form has go out about a message: its email and its
+// webhook. They are separate promises to the operator, sent apart, so that a slow
+// or dead server of one costs the other nothing. emailed, which may be nil, is
+// called when the email has arrived.
 //
-// It is shared by the accept path and the restore path so those two cannot
-// drift — they already had, when a stray return in the restore copy made a
-// failed email skip the withheld webhook. The return value exists for the
-// restore path, which records delivery in the notified column and must only do
-// so when the email actually arrived.
-//
-// Callers run this in a goroutine (via safe.Do): nothing here may block the
-// response.
-func deliver(ctx string, n Notifier, wh WebhookSender, form store.Form, sub store.Submission) (emailed bool) {
+// It is shared by the accept path and the restore path so those two cannot drift.
+// Nothing here may block the response: a caller has them sent in the background.
+func deliveries(work *underway.Work, ctx string, n Notifier, wh WebhookSender, form store.Form, sub store.Submission, emailed func()) (out []outbound) {
 	if emails(n, form) {
-		if err := n.SendNotification(form, sub); err != nil {
-			log.Printf("%s: email failed for submission %s: %v", ctx, sub.ID, err)
-		} else {
-			emailed = true
-		}
+		out = append(out, outbound{"email", func() {
+			if err := n.SendNotification(form, sub); err != nil {
+				logUnsent(work, "email", err, "%s: email failed for submission %s: %v", ctx, sub.ID, err)
+			} else if emailed != nil {
+				emailed()
+			}
+		}})
 	}
 	if chats(wh, form) {
-		if err := wh.Send(form, sub); err != nil {
-			log.Printf("%s: webhook failed for submission %s: %v", ctx, sub.ID, err)
-		}
+		out = append(out, outbound{"webhook", func() {
+			if err := wh.Send(form, sub); err != nil {
+				logUnsent(work, "webhook", err, "%s: webhook failed for submission %s: %v", ctx, sub.ID, err)
+			}
+		}})
 	}
-	return emailed
+	return out
+}
+
+// logUnsent logs why something was not sent. A send that a stop ended is counted
+// instead: its error names the address, and the stop says how many it left.
+func logUnsent(work *underway.Work, kind string, err error, format string, args ...any) {
+	if errors.Is(err, context.Canceled) {
+		work.GiveUp(kind)
+		return
+	}
+	log.Printf(format, args...)
 }
 
 // SubmitStore is what the public submit endpoint needs from storage.
@@ -88,6 +104,7 @@ type SubmitHandler struct {
 	BaseURL  string
 	Screener *screen.Screener
 	Pages    VisitorPages
+	Work     *underway.Work // counts what goes out
 
 	// DefaultThreshold is the instance-wide spam threshold from config. A form
 	// may override it; zero falls back to screen.DefaultThreshold.
@@ -320,8 +337,9 @@ func (h *SubmitHandler) Handle(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	ctx := "submit: form " + formID
-	go safe.Do(ctx, func() { deliver(ctx, h.Notifier, h.Webhook, form, sub) })
+	for _, out := range deliveries(h.Work, "submit: form "+formID, h.Notifier, h.Webhook, form, sub, nil) {
+		h.Work.Go(out.kind, out.send)
+	}
 
 	respondSuccess(w, r, redirectURL)
 }

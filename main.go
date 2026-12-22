@@ -31,6 +31,7 @@ import (
 	"github.com/barancezayirli/formward/internal/safe"
 	"github.com/barancezayirli/formward/internal/screen"
 	"github.com/barancezayirli/formward/internal/store"
+	"github.com/barancezayirli/formward/internal/underway"
 	"github.com/barancezayirli/formward/internal/webhook"
 	"github.com/go-chi/chi/v5"
 	mcpauth "github.com/modelcontextprotocol/go-sdk/auth"
@@ -221,6 +222,9 @@ func staticHandler() http.Handler {
 // makes /healthz fail.
 type healthCheck func(context.Context) error
 
+// errStopping is what a health check says during a stop.
+var errStopping = errors.New("the program is stopping")
+
 // readsItsOwnBody names the addresses that set their own limit on what is sent
 // and read it themselves.
 func readsItsOwnBody(path string) bool {
@@ -333,7 +337,9 @@ func newRouter(healthy healthCheck, templates map[string]*template.Template) *ch
 		defer cancel()
 
 		body, status := "ok", http.StatusOK
-		if err := healthy(ctx); err != nil {
+		if err := healthy(ctx); errors.Is(err, errStopping) {
+			body, status = "stopping", http.StatusServiceUnavailable
+		} else if err != nil {
 			log.Printf("healthz: %v", err)
 			body, status = "database unavailable", http.StatusServiceUnavailable
 		}
@@ -372,10 +378,10 @@ func mountMCP(r *chi.Mux, d serverDeps, base handler.Base) {
 	// would count towards an API client's budget. They are different populations
 	// with different shapes.
 	limiter := ratelimit.NewLimiter(mcpRateBurst, mcpRatePerMinute, time.Now)
-	limiter.StartCleanup(10*time.Minute, 30*time.Minute)
+	limiter.StartCleanup(d.work, 10*time.Minute, 30*time.Minute)
 
 	guard := ratelimit.NewLoginGuard(mcpMaxTokenFailures, mcpTokenLockout, time.Now)
-	guard.StartCleanup(30*time.Minute, 30*time.Minute)
+	guard.StartCleanup(d.work, 30*time.Minute, 30*time.Minute)
 
 	srv := mcpserver.New(d.store, version, mcpserver.Options{
 		IncludeIPs: d.cfg.MCPIncludeIPs,
@@ -406,6 +412,7 @@ func mountMCP(r *chi.Mux, d serverDeps, base handler.Base) {
 			// expiry, whatever the database says.
 			AllowMissingExpiration: true,
 		}))
+		r.Use(noHurry) // an agent's connection has no limit
 		r.Handle("/mcp", srv.Handler())
 	})
 
@@ -444,6 +451,9 @@ type challengeWriter struct {
 	challenge   string
 	wroteHeader bool
 }
+
+// Unwrap lets noHurry reach the connection.
+func (c *challengeWriter) Unwrap() http.ResponseWriter { return c.ResponseWriter }
 
 func (c *challengeWriter) WriteHeader(status int) {
 	if !c.wroteHeader {
@@ -596,7 +606,12 @@ func main() {
 	if err != nil {
 		log.Fatalf("failed to open database: %v", err)
 	}
-	defer s.Close()
+	defer func() {
+		// Closing writes the log into the data file.
+		if err := s.Close(); err != nil {
+			log.Printf("closing the database: %v", err)
+		}
+	}()
 
 	for _, parked := range cfg.Data.ParkedCopies() {
 		log.Printf("warning: %s is beside the data file. It may hold earlier data; check it before deleting it.", parked)
@@ -605,56 +620,53 @@ func main() {
 		log.Printf("warning: %s", unused)
 	}
 
-	// Clean expired sessions periodically
-	go func() {
-		ticker := time.NewTicker(1 * time.Hour)
-		for range ticker.C {
-			// Guarded per tick, not per goroutine: one bad sweep should cost one
-			// hour, not the HTTP server. A panic here would otherwise take the
-			// process down and read as a crash loop under Docker's restart policy.
-			safe.Do("session cleanup", func() {
-				if err := s.CleanExpiredSessions(); err != nil {
-					log.Printf("session cleanup error: %v", err)
-				}
-			})
-			// Run whether or not OAuth is on now: rows written while it was
-			// on are still credentials until they expire.
-			safe.Do("oauth cleanup", func() {
-				if err := s.CleanExpiredOAuth(); err != nil {
-					log.Printf("oauth cleanup error: %v", err)
-				}
-			})
-		}
-	}()
+	// What goes on in the background, so that a stop can wait for it.
+	work := new(underway.Work)
+	s.Work = work
+	// Before anything goes on in the background: asked to end while it starts, the
+	// program finishes that too.
+	stopping := listenForStop(work)
+
+	// Clean expired sessions periodically. Guarded apart, so that one bad sweep
+	// does not cost the other.
+	work.Every("sweep", time.Hour, func() {
+		safe.Do("session cleanup", func() {
+			if err := s.CleanExpiredSessions(); err != nil {
+				log.Printf("session cleanup error: %v", err)
+			}
+		})
+		// Run whether or not OAuth is on now: rows written while it was
+		// on are still credentials until they expire.
+		safe.Do("oauth cleanup", func() {
+			if err := s.CleanExpiredOAuth(); err != nil {
+				log.Printf("oauth cleanup error: %v", err)
+			}
+		})
+	})
 
 	// Quarantine retention. Held submissions are reviewable for 30 days and then
 	// deleted — the promise the UI makes, and the reason holding spam does not
 	// grow the database without bound. Sweeps once at startup so an instance
 	// that is restarted more often than daily still expires things.
-	go func() {
-		purge := func() {
-			safe.Do("quarantine purge", func() {
-				n, err := s.PurgeHeldOlderThan(time.Now().UTC().Add(-quarantineRetention))
-				if err != nil {
-					log.Printf("quarantine purge error: %v", err)
-					return
-				}
-				if n > 0 {
-					log.Printf("quarantine: purged %d submission(s) held longer than %s", n, quarantineRetention)
-				}
-			})
+	work.Whenever("sweep", 24*time.Hour, nil, func() {
+		n, err := s.PurgeHeldOlderThan(time.Now().UTC().Add(-quarantineRetention))
+		if err != nil {
+			log.Printf("quarantine purge error: %v", err)
+			return
 		}
-		purge()
-		ticker := time.NewTicker(24 * time.Hour)
-		for range ticker.C {
-			purge()
+		if n > 0 {
+			log.Printf("quarantine: purged %d submission(s) held longer than %s", n, quarantineRetention)
 		}
-	}()
+	})
 
 	templates, err := parseTemplates()
 	if err != nil {
 		log.Fatalf("failed to parse templates: %v", err)
 	}
+
+	// Ends the emails that a stop cannot wait for.
+	sending, cutSending := context.WithCancel(context.Background())
+	defer cutSending()
 
 	var mailer handler.Notifier
 	var sendMailer *mail.Mailer
@@ -666,6 +678,7 @@ func main() {
 			Pass:    cfg.SMTPPass,
 			From:    cfg.SMTPFrom,
 			BaseURL: cfg.BaseURL,
+			Until:   sending,
 		}
 		mailer = sendMailer
 		log.Printf("email notifications enabled (SMTP: %s)", cfg.SMTPHost)
@@ -686,6 +699,7 @@ func main() {
 
 	worker := &broadcaster.Worker{
 		Store:       s,
+		Work:        work,
 		BatchSize:   50,
 		MaxAttempts: cfg.BroadcastMaxAttempts,
 		Throttle:    time.Duration(cfg.BroadcastThrottleMs) * time.Millisecond,
@@ -719,10 +733,13 @@ func main() {
 		sendMailer: sendMailer,
 		webhook:    webhookSender,
 		worker:     worker,
+		work:       work,
 	})
 
+	server := newServer(countRequests(work, r))
+	server.Addr = cfg.ListenAddr
 	log.Printf("starting server on %s", cfg.ListenAddr)
-	if err := http.ListenAndServe(cfg.ListenAddr, r); err != nil && err != http.ErrServerClosed {
+	if err := listenUntilAsked(server, work, stopping, cutSending); err != nil {
 		log.Fatalf("server error: %v", err)
 	}
 }
@@ -743,6 +760,7 @@ type serverDeps struct {
 	sendMailer *mail.Mailer     // nil when SMTP is unconfigured
 	webhook    handler.WebhookSender
 	worker     handler.BroadcastNotifier
+	work       *underway.Work // nil in a test that stops nothing
 }
 
 // routes builds the handlers and the full route table.
@@ -762,13 +780,14 @@ func routes(d serverDeps) *chi.Mux {
 		BaseURL:          d.cfg.BaseURL,
 		Screener:         screener,
 		DefaultThreshold: d.cfg.SpamThreshold,
+		Work:             d.work,
 	}
 
 	limiter := ratelimit.NewLimiter(d.cfg.RateBurst, d.cfg.RatePerMinute, time.Now)
-	limiter.StartCleanup(10*time.Minute, 30*time.Minute)
+	limiter.StartCleanup(d.work, 10*time.Minute, 30*time.Minute)
 
 	loginGuard := ratelimit.NewLoginGuard(5, 15*time.Minute, time.Now)
-	loginGuard.StartCleanup(30*time.Minute, 30*time.Minute)
+	loginGuard.StartCleanup(d.work, 30*time.Minute, 30*time.Minute)
 
 	// Every admin handler shares the same secret, templates and shell state, so
 	// they share one Base rather than repeating the same field list in every
@@ -803,6 +822,7 @@ func routes(d serverDeps) *chi.Mux {
 		Store:            d.store,
 		Notifier:         d.mailer,
 		Webhook:          d.webhook,
+		Work:             d.work,
 		RetentionDays:    int(quarantineRetention / (24 * time.Hour)),
 		DefaultThreshold: d.cfg.SpamThreshold,
 	}
@@ -826,6 +846,7 @@ func routes(d serverDeps) *chi.Mux {
 		Store:   d.store,
 		BaseURL: d.cfg.BaseURL,
 		Pages:   visitors,
+		Work:    d.work,
 	}
 	if d.sendMailer != nil {
 		waitlistSubmitHandler.Mailer = d.sendMailer
@@ -842,6 +863,7 @@ func routes(d serverDeps) *chi.Mux {
 			To:        d.cfg.DigestTo,
 			BaseURL:   d.cfg.BaseURL,
 			Retention: int(quarantineRetention / (24 * time.Hour)),
+			Work:      d.work,
 		}
 		digest.Start(24 * time.Hour)
 		log.Printf("quarantine digest enabled (daily to %s)", d.cfg.DigestTo)
@@ -852,6 +874,9 @@ func routes(d serverDeps) *chi.Mux {
 	}
 
 	r := newRouter(func(ctx context.Context) error {
+		if d.work.Stopped() {
+			return errStopping
+		}
 		// A real query, not Ping. Ping proves a connection object exists;
 		// SELECT 1 proves the pool can actually execute, which is the difference
 		// between "the handle is there" and "the handle works".
@@ -945,7 +970,7 @@ func routes(d serverDeps) *chi.Mux {
 		r.Post("/admin/account/password", usersHandler.UpdatePassword)
 		r.Get("/admin/backups", backupHandler.Page)
 		r.Get("/admin/backups/export", backupHandler.Export)
-		r.Post("/admin/backups/import", backupHandler.Import)
+		r.With(noHurry).Post("/admin/backups/import", backupHandler.Import)
 	})
 	return r
 }

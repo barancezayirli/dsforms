@@ -4,6 +4,7 @@ package mail
 // each step, and telling an email that was refused from one that may have arrived.
 
 import (
+	"context"
 	"crypto/tls"
 	"errors"
 	"fmt"
@@ -13,6 +14,8 @@ import (
 	"net/textproto"
 	"strconv"
 	"time"
+
+	"github.com/barancezayirli/formward/internal/store"
 )
 
 const (
@@ -34,7 +37,7 @@ func (m *Mailer) limits() Limits {
 	return l
 }
 
-const notConfirmed = "The mail server did not confirm this email, so it may have arrived."
+const notConfirmed = store.ReasonUnconfirmed
 
 // unconfirmed is an email that was handed over whole and never answered. It may
 // have arrived, so it is not sent again.
@@ -83,13 +86,28 @@ func logIn(c *smtp.Client, auth smtp.Auth) error {
 
 // deliver hands one email to the server. A limit is for a whole step, however
 // much the server says in it.
-func (m *Mailer) deliver(from, to string, msg []byte) error {
+//
+// Until ends the talk. The error is then context.Canceled, and says as any other
+// whether the email may have arrived.
+func (m *Mailer) deliver(from, to string, msg []byte) (err error) {
 	limits := m.limits()
-	conn, err := net.DialTimeout("tcp", net.JoinHostPort(m.Host, strconv.Itoa(m.Port)), limits.Step)
+	until := m.Until
+	if until == nil {
+		until = context.Background()
+	}
+	defer func() {
+		if err != nil && until.Err() != nil {
+			err = fmt.Errorf("%w: %w", until.Err(), err)
+		}
+	}()
+	dialer := net.Dialer{Timeout: limits.Step}
+	conn, err := dialer.DialContext(until, "tcp", net.JoinHostPort(m.Host, strconv.Itoa(m.Port)))
 	if err != nil {
 		return fmt.Errorf("reach the mail server: %w", err)
 	}
 	defer conn.Close()
+	// Closing ends whatever the talk waits for.
+	defer context.AfterFunc(until, func() { _ = conn.Close() })()
 	within := func(d time.Duration) error { return conn.SetDeadline(time.Now().Add(d)) }
 	step := func(name string, do func() error) error {
 		if err := within(limits.Step); err != nil {

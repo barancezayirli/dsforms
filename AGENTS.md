@@ -186,6 +186,7 @@ main.go        config, store, handler construction, routes — no logic
         ├── letter                      the one layout of an email, and its blanks
         ├── sender                      who wrote, the text, the cut for a list, reading an address
         ├── urlsafe                     which URLs we hand out or call
+        ├── underway                    what goes on in the background, for a stop to wait for
         ├── oauth                       the OAuth protocol rules: PKCE, redirects,
         │                               registration, consent signature, metadata
         └── ratelimit · flash · safe
@@ -200,11 +201,11 @@ Nothing else crosses that edge, and `mcpserver` imports no handler.
 
 Verified with `go list -f '{{join .Imports "\n"}}'`, not from memory:
 
-- `handler` → auth, backup, flash, letter, mcpserver, oauth, ratelimit, redact, safe, screen, sender, sqlfile, store, urlsafe
+- `handler` → auth, backup, flash, letter, mcpserver, oauth, ratelimit, redact, safe, screen, sender, sqlfile, store, underway, urlsafe
 - `cli` → backup, config, mcpserver, store
-- `store` → safe, screen, sender, sqlfile · `screen` → sender · `config` → screen, sqlfile · `broadcaster` → letter, safe, store
+- `store` → screen, sender, sqlfile, underway · `screen` → sender · `config` → screen, sqlfile · `broadcaster` → letter, safe, store, underway
 - `mcpserver` → redact, screen, store
-- `auth`, `webhook` → store · `mail` → letter, sender, store · `ratelimit` → safe
+- `auth`, `webhook` → store · `mail` → letter, sender, store · `ratelimit` → underway · `underway` → safe
 - `backup` → sqlfile
 - `letter` → sender
 - `flash`, `oauth`, `redact`, `safe`, `sender`, `sqlfile` and `urlsafe` import nothing from `internal/`
@@ -231,8 +232,8 @@ diagram claimed `mail` for two rounds because nobody did, and it claimed
   one and who sends to it ask `sender.ReadAddress`.
 
 - **Leaves stay leaves.** `flash` and `safe` import nothing from `internal/` at
-  all; `ratelimit` imports only `safe`. That is what makes them testable without
-  a database.
+  all; `ratelimit` imports only `underway`, which imports only `safe`. That is
+  what makes them testable without a database.
 
   `safe` is the one permitted exception to a leaf importing anything, because it
   has no dependencies of its own and every layer needs it: a goroutine anywhere
@@ -300,7 +301,7 @@ usually would not.
 
 `internal/safe` is the deliberate exception and worth stating so nobody deletes
 it on that rule: it is a single function, but it is needed from `main`,
-`handler`, `broadcaster` and `ratelimit`, and every other home would invert the
+`handler`, `broadcaster` and `underway`, and every other home would invert the
 dependency direction.
 
 ### Modularity: check before you write
@@ -376,8 +377,9 @@ refusal to start, not a fallback), and in the leaf constructors
 programmer-error argument. Never during a request. `screen.New` is the reachable
 one — it panics via the tracker it constructs, which is itself sealed.
 
-**Goroutines.** Run anything outliving a request through `safe.Do`, which
-recovers and logs — a `recover()` only catches panics in its *own* goroutine, so
+**Goroutines.** Begin anything outliving a request through `underway.Work`, so
+that a stop waits for it (`TestEverythingInTheBackgroundIsCounted`). It runs it
+through `safe.Do`, which recovers and logs — a `recover()` only catches panics in its *own* goroutine, so
 an unguarded worker takes the whole process down with it. Wrap a background
 *loop* per iteration rather than per goroutine, so one bad tick costs one tick.
 
@@ -682,6 +684,7 @@ internal/
   letter/                the layout of every email, styled and as plain text
   sender/                who wrote a submission, its text, and the cut for a list
   safe/                  run a func without letting a panic escape
+  underway/              what goes on in the background, counted for a stop
   astcheck/ oldname/     tooling, used by tests only: the harness for the
   dirstate/ postbox/     structural guards, the search for the old name, what a
   dbfail/                folder holds, a mail server that keeps what it gets,

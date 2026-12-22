@@ -6,7 +6,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/barancezayirli/formward/internal/safe"
 	"github.com/google/uuid"
 )
 
@@ -322,8 +321,7 @@ func (s *Store) recordUse(id string, at func() time.Time) error {
 // TouchAPITokenLater records that a token was just used, without holding up the
 // request: it was already authenticated, so a failure is a log line. At most one
 // such write waits for each token, and it records the last use there was when its
-// turn comes. One that still waits when the program stops is lost: the time of a
-// last use only informs.
+// turn comes. A stop waits for it.
 func (s *Store) TouchAPITokenLater(id string) {
 	s.touchMu.Lock()
 	defer s.touchMu.Unlock()
@@ -335,7 +333,7 @@ func (s *Store) TouchAPITokenLater(id string) {
 	if waits {
 		return
 	}
-	go func() {
+	s.Work.Go("token use", func() {
 		taken := false
 		take := func() time.Time {
 			s.touchMu.Lock()
@@ -345,13 +343,14 @@ func (s *Store) TouchAPITokenLater(id string) {
 			taken = true
 			return at
 		}
-		safe.Do("record the last use of a token", func() {
-			if err := s.recordUse(id, take); err != nil {
-				log.Printf("recording the last use of token %s: %v", id, err)
+		// Also when the write breaks: else no later use is recorded.
+		defer func() {
+			if !taken {
+				take()
 			}
-		})
-		if !taken {
-			take()
+		}()
+		if err := s.recordUse(id, take); err != nil {
+			log.Printf("recording the last use of token %s: %v", id, err)
 		}
-	}()
+	})
 }

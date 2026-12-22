@@ -100,7 +100,9 @@ flag.
 `503 database unavailable` when it cannot. It runs a real query rather than
 checking that the server is listening — the failure worth catching is a process
 that is up and answering every request with an error, which only a restart
-fixes.
+fixes. While the server is stopping it refuses new connections; only a request
+on a connection that is already open gets `503 stopping`. See
+[Stopping and restarting](operations.md#stopping-and-restarting).
 
 The Docker image ships a `HEALTHCHECK` that uses it, so `docker ps` reports
 health and orchestrators restart the container on their own. Nothing needs

@@ -7,9 +7,9 @@ import (
 	"time"
 
 	"github.com/barancezayirli/formward/internal/letter"
-	"github.com/barancezayirli/formward/internal/safe"
 	"github.com/barancezayirli/formward/internal/sender"
 	"github.com/barancezayirli/formward/internal/store"
+	"github.com/barancezayirli/formward/internal/underway"
 )
 
 // DigestMailer sends the daily quarantine digest. It is the SendLetter half of
@@ -43,6 +43,7 @@ type Digest struct {
 	To        string
 	BaseURL   string
 	Retention int
+	Work      *underway.Work // counts the digest, and ends it at a stop
 }
 
 // Run sends one digest if there is anything to report.
@@ -134,24 +135,19 @@ func (d *Digest) letter(held []store.Submission, total int) letter.Letter {
 	return l
 }
 
-// Start runs the digest once a day until the process exits.
+// Start runs the digest once every interval until a stop begins.
 func (d *Digest) Start(interval time.Duration) {
-	go func() {
-		ticker := time.NewTicker(interval)
-		for range ticker.C {
-			// Per tick: a malformed submission should cost one digest, not the
-			// process. Run reads every held row, so it is the loop here most
-			// exposed to bad data.
-			safe.Do("quarantine digest", func() {
-				sent, err := d.Run()
-				if err != nil {
-					log.Printf("quarantine digest: %v", err)
-					return
-				}
-				if sent {
-					log.Printf("quarantine digest sent to %s", d.To)
-				}
-			})
+	// Each in its own round: a malformed submission should cost one digest, not
+	// the process. Run reads every held row, so it is the one here most exposed
+	// to bad data.
+	d.Work.Every("digest", interval, func() {
+		sent, err := d.Run()
+		if err != nil {
+			logUnsent(d.Work, "email", err, "quarantine digest: %v", err)
+			return
 		}
-	}()
+		if sent {
+			log.Printf("quarantine digest sent to %s", d.To)
+		}
+	})
 }

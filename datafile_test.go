@@ -38,9 +38,28 @@ const (
 // build serves every test, and none touches this computer's /data.
 func forAnyFolder(t *testing.T) string {
 	t.Helper()
-	path := filepath.Join(shared, "for-any-folder")
-	buildOnce.Do(func() {
-		if err := os.Rename(buildAsReleased(t, "VERSION=0.0.0-test -X github.com/barancezayirli/formward/internal/config.dataDir=data"), path); err != nil {
+	return anyFolder.path(t)
+}
+
+var anyFolder = &build{name: "for-any-folder"}
+
+// build is the program linked once for all the tests that need it like that, as
+// forAnyFolder says and with these variables of package main set too.
+type build struct {
+	name string
+	set  map[string]string
+	once sync.Once
+}
+
+func (b *build) path(t *testing.T) string {
+	t.Helper()
+	path := filepath.Join(shared, b.name)
+	b.once.Do(func() {
+		flags := "VERSION=0.0.0-test -X github.com/barancezayirli/formward/internal/config.dataDir=data"
+		for name, value := range b.set {
+			flags += " -X main." + name + "=" + value
+		}
+		if err := os.Rename(buildAsReleased(t, flags), path); err != nil {
 			t.Fatal(err)
 		}
 	})
@@ -49,8 +68,6 @@ func forAnyFolder(t *testing.T) string {
 	}
 	return path
 }
-
-var buildOnce sync.Once
 
 // newProgram is a folder of its own with the program and an empty data folder.
 // No path is set.
