@@ -53,8 +53,7 @@ test.describe('in an app of its own, since opening every page reads a message', 
     await page.setViewportSize(wide);
     await signIn(page);
     let lists = 0;
-    const later = ['waitlist', 'users', 'tokens']; // T13 brings these to the new look
-    for (const entry of pages.filter((p) => p.data === 'seeded' && !later.includes(p.name))) {
+    for (const entry of pages.filter((p) => p.data === 'seeded')) {
       await open(page, allowStatus, { ...entry, signedIn: false }, seeded);
       for (const table of await main(page).locator('table').all()) {
         lists++;
@@ -66,7 +65,7 @@ test.describe('in an app of its own, since opening every page reads a message', 
         expect.soft(new Set(sizes.map((s) => s.split(' ').at(-1))).size, `${entry.name}: ${sizes}`).toBe(1);
       }
     }
-    expect(lists).toBeGreaterThanOrEqual(4);
+    expect(lists).toBeGreaterThanOrEqual(7);
   });
 });
 

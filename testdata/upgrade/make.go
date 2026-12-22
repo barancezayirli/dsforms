@@ -354,9 +354,7 @@ func (m *maker) version130() {
 	db := filepath.Join(m.work, "dsforms.db")
 
 	// The mail server: one address is always refused, and the last email is cut off.
-	box := ok(postbox.Listen(nil))
-	m.onEnd(func() { box.Close() })
-	box.Answer = func(mail postbox.Mail) string {
+	box := ok(postbox.Listen(func(mail postbox.Mail) string {
 		switch {
 		case mail.To[0] == refused:
 			return "550 this mailbox is full"
@@ -368,7 +366,8 @@ func (m *maker) version130() {
 			return "hold"
 		}
 		return ""
-	}
+	}))
+	m.onEnd(func() { box.Close() })
 
 	log.Print("0.5.2, the first version of this install")
 	in := m.start(m.build("v0.5.2"), db, strconv.Itoa(box.Port))

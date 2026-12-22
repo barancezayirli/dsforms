@@ -204,8 +204,8 @@ func TestWaitlistSubmitHoneypotRedirectOffOriginRefused(t *testing.T) {
 		"_redirect": {"https://evil.example.net/phish"},
 	}
 	w := postWaitlist(r, "wl", form, "")
-	if loc := w.Header().Get("Location"); loc != "https://example.com/joined" {
-		t.Errorf("Location = %q, want the configured redirect — the honeypot branch "+
+	if loc := w.Header().Get("Location"); loc != "https://example.com/joined?position=1" {
+		t.Errorf("Location = %q, want the configured redirect, with the place it would have had — the honeypot branch "+
 			"calls http.Redirect on its own and needs the same rule", loc)
 	}
 }

@@ -32,11 +32,8 @@ func TestTheRecipientOfADelivery(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	for id, to := range map[string][]string{
-		"a": {"first@example.com", "ada@example.com", "none@example.com", "broken@example.com", "gone@example.com", "last@example.com"},
-		"b": {"ada@example.com"},
-	} {
-		if err := s.CreateBroadcast(Broadcast{ID: "of-" + id, WaitlistID: id, Subject: "s", Body: "b"}, to); err != nil {
+	for _, id := range []string{"a", "b"} {
+		if _, err := s.BroadcastToWaitlist(Broadcast{ID: "of-" + id, WaitlistID: id, Subject: "s", Body: "b"}, nil); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -55,13 +52,15 @@ func TestTheRecipientOfADelivery(t *testing.T) {
 		}
 		got[d.BroadcastID+" "+d.Email] = r
 	}
+	if len(got) != 6 { // but the one who was removed: removed_person_test.go
+		t.Errorf("GRD-AC47 emails wait for %v", got)
+	}
 	for of, want := range map[string]Recipient{
 		"of-a first@example.com":  {"Workshop places", "First", 1},
 		"of-a ada@example.com":    {"Workshop places", "Ada", 2},
 		"of-b ada@example.com":    {"Yılmaz & Söhne", "A. Byron", 1},
 		"of-a none@example.com":   {"Workshop places", "", 3},
 		"of-a broken@example.com": {"Workshop places", "", 4},
-		"of-a gone@example.com":   {"Workshop places", "", 0},
 		"of-a last@example.com":   {"Workshop places", "Last", 5},
 	} {
 		if got[of] != want {

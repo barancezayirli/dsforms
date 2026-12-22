@@ -1,13 +1,17 @@
 import { DatabaseSync } from 'node:sqlite';
 import { join } from 'node:path';
 import { test as base, type Browser, type BrowserContext, type Page, type Request } from '@playwright/test';
-import { startApp, type App } from './app.ts';
+import { startApp, type App, type StartOptions } from './app.ts';
+import { silentMail } from './mailserver.ts';
 import { seed, type Seeded } from './seed.ts';
 
 export { expect } from '@playwright/test';
 
 export interface Apps {
-  /** The built program, one per worker, for the tests that only read. One that adds to it fails: it uses `ownApp`. */
+  /**
+   * The built program, one per worker, for the tests that only read. One that adds to it fails: it uses `ownApp`.
+   * It alone has a mail server, which never answers, so the email that `seed` sends is on its way in every test.
+   */
   app: App;
   /** Another one, a new install. */
   emptyApp: App;
@@ -24,15 +28,15 @@ export interface Allows {
   /**
    * Says that a page this test opens answers with this status, 400 or more. Without it such an answer fails the test,
    * also after a click or a form post. It covers the page's own answer, and that of a piece of a page which app.js asks
-   * for (X-Fragment), never a file on it, and this test alone.
+   * for (X-Fragment) or of a page in a frame on it, never a file on it, and this test alone.
    */
   allowStatus(status: number): void;
 }
 
-async function run(use: (app: App) => Promise<void>): Promise<void> {
+async function run(use: (app: App) => Promise<void>, mail?: StartOptions['mail']): Promise<void> {
   const binary = process.env.E2E_BINARY;
   if (!binary) throw new Error('no built program: playwright.config.ts builds it before the run (support/build.ts)');
-  const app = await startApp({ binary });
+  const app = await startApp({ binary, mail });
   await use(app);
   await app.stop();
 }
@@ -105,7 +109,7 @@ function watch(browser: Browser): Watching {
       const request = res.request();
       if (res.status() < 400) return;
       if (isPageItself(request) || request.headers()['x-fragment']) note(`${request.url()}: the page itself answered ${res.status()}`, res.status());
-      else note(`${where(pageOf(request))}: ${request.url()} failed to load: status ${res.status()}`);
+      else note(`${where(pageOf(request))}: ${request.url()} failed to load: status ${res.status()}`, request.isNavigationRequest() ? res.status() : undefined);
     });
     context.on('requestfailed', (request) => {
       const why = request.failure()?.errorText;
@@ -137,7 +141,14 @@ function watch(browser: Browser): Watching {
  */
 export const test = base.extend<{ watched: void; unchanged: void; allowed: Set<number> } & Allows & Own, Apps & { watching: Watching; shared: Shared }>({
   shared: [async ({}, use) => use(new Map()), { scope: 'worker' }],
-  app: [async ({ shared }, use) => run((app) => share(app, shared, use)), { scope: 'worker' }],
+  app: [async ({ shared }, use) => {
+    const mail = await silentMail();
+    try {
+      await run((app) => share(app, shared, use), mail);
+    } finally {
+      await mail.stop();
+    }
+  }, { scope: 'worker' }],
   emptyApp: [async ({ shared }, use) => run((app) => share(app, shared, use)), { scope: 'worker' }],
   seeded: [async ({ app, shared }, use) => {
     const made = await seed(app);

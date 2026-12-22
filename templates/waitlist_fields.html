@@ -1,0 +1,13 @@
+<!-- waitlist-fields: the two cards of a waitlist, on the page that makes one and
+     on its settings. -->
+{{define "waitlist-fields"}}
+  <div class="card">
+    {{range .AddressFields}}{{template "field" .}}{{end}}
+  </div>
+  <div class="card">
+    <span class="card-title">Confirmation email</span>
+    <p class="card-body">Each new person gets it.</p>
+    {{range .EmailFields}}{{template "field" .}}{{end}}
+    <p class="muted">Leave the subject empty to send nothing.</p>
+  </div>
+{{end}}

@@ -1,6 +1,7 @@
 package handler
 
 import (
+	"fmt"
 	"net/http"
 
 	"github.com/barancezayirli/formward/internal/store"
@@ -60,5 +61,8 @@ func newFlash(msgType, message string) *FlashData {
 
 // Success renders the public success page (no auth required).
 func (h *AdminHandler) Success(w http.ResponseWriter, r *http.Request) {
-	h.show(w, "success.html", http.StatusOK, map[string]any{"AssetVer": h.AssetVer})
+	err := writeVisitorPage(w, h.Templates, "success.html", http.StatusOK, map[string]any{"AssetVer": h.AssetVer})
+	if err != nil {
+		h.broke(w, fmt.Errorf("success.html: %w", err))
+	}
 }

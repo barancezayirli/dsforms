@@ -6,16 +6,17 @@
      design first. -->
 
 {{/* page-head: Title, Text, Accent (the end of the line, marked), Tag (an
-     address or code beside the title), Count (a tag in words beside it), Back
-     (an address) */}}
+     address or code beside the title), Name (what a person typed, after Text; bold, or not with Plain), Count (a tag in words beside it, with
+     CountIcon before them, and CountBlue for what is under way), Back (an
+     address) */}}
 {{define "page-head"}}
 <div class="page-head">
   {{with .Back}}<a class="btn btn-quiet btn-icon" href="{{.}}" aria-label="Back"><svg class="i"><use href="#ph-caret-left"/></svg></a>{{end}}
   <div>
-    <h1>{{.Title}}</h1>
+    <h1 dir="auto">{{.Title}}</h1>
     {{with .Tag}}<span class="tag mono">{{.}}</span>{{end}}
-    {{with .Count}}<span class="tag">{{.}}</span>{{end}}
-    {{if .Text}}<p class="muted">{{.Text}}{{with .Accent}} · <strong class="number-accent">{{.}}</strong>{{end}}</p>{{end}}
+    {{if .Count}}<span class="tag {{if .CountBlue}}tag-blue{{end}}">{{with .CountIcon}}<svg class="i" aria-hidden="true"><use href="#ph-{{.}}"/></svg>{{end}}{{.Count}}</span>{{end}}
+    {{if .Text}}<p class="muted" dir="auto">{{.Text}}{{with .Name}} {{if $.Plain}}<bdi>{{.}}</bdi>{{else}}<strong dir="auto">{{.}}</strong>{{end}}{{end}}{{with .Accent}} · <strong class="number-accent">{{.}}</strong>{{end}}</p>{{end}}
   </div>
 </div>
 {{end}}
@@ -45,28 +46,32 @@
 
 {{/* field: Name, Label, Value, Hint, Error; Type ("textarea" for a text area,
      "select" for a choice of Options, each with Value, Label and Picked),
-     Placeholder, Required, Autofocus, Autocomplete */}}
+     Placeholder, Required, Autofocus, Autocomplete, Max (the most letters). What is typed has its own
+     direction. Strength, the least number of letters of a new password, draws
+     how strong it is under the field. */}}
 {{define "field"}}
 <div class="field">
   <label for="{{.Name}}">{{.Label}}</label>
   {{if eq (print .Type) "textarea"}}
-  <textarea id="{{.Name}}" name="{{.Name}}" {{if .Required}}required{{end}} {{with .Placeholder}}placeholder="{{.}}"{{end}}
+  <textarea id="{{.Name}}" name="{{.Name}}" dir="auto" {{if .Required}}required{{end}} {{if .Autofocus}}autofocus{{end}} {{with .Placeholder}}placeholder="{{.}}"{{end}}
             {{if .Error}}aria-invalid="true" aria-describedby="{{.Name}}-error"{{end}}>{{.Value}}</textarea>
   {{else if eq (print .Type) "select"}}
   <select id="{{.Name}}" name="{{.Name}}" {{if .Error}}aria-invalid="true" aria-describedby="{{.Name}}-error"{{end}}>
     {{range .Options}}<option value="{{.Value}}" {{if .Picked}}selected{{end}}>{{.Label}}</option>{{end}}
   </select>
   {{else}}
-  <input id="{{.Name}}" name="{{.Name}}" type="{{or .Type "text"}}" value="{{.Value}}" {{if .Required}}required{{end}}
-         {{if .Autofocus}}autofocus{{end}} {{with .Autocomplete}}autocomplete="{{.}}"{{end}} {{with .Placeholder}}placeholder="{{.}}"{{end}}
+  <input id="{{.Name}}" name="{{.Name}}" type="{{or .Type "text"}}" value="{{.Value}}" dir="auto" {{if .Required}}required{{end}}
+         {{if .Autofocus}}autofocus{{end}} {{with .Max}}maxlength="{{.}}"{{end}} {{with .Autocomplete}}autocomplete="{{.}}"{{end}} {{with .Placeholder}}placeholder="{{.}}"{{end}}
+         {{if .Strength}}data-strength="#{{.Name}}-strength" data-strength-min="{{.Strength}}"{{end}}
          {{if .Error}}aria-invalid="true" aria-describedby="{{.Name}}-error"{{end}}>
+  {{if .Strength}}<span class="field-strength" id="{{.Name}}-strength" aria-hidden="true"><span></span><span></span><span></span><span></span></span>{{end}}
   {{end}}
   {{with .Hint}}<span class="field-hint">{{.}}</span>{{end}}
   {{if .Error}}<span class="field-error" id="{{.Name}}-error"><svg class="i" aria-hidden="true"><use href="#ph-warning-circle"/></svg>{{.Error}}</span>{{end}}
 </div>
 {{end}}
 
-{{/* person: Name, Email, Unread; Href (the name leads there, into the side
+{{/* person: Name, Email, Unread, Tag (a word beside a name that stands alone); Href (the name leads there, into the side
      panel), Dot (the mark of a row, in place of the initial), Head ("h1" or
      "h2": the name heads what follows) and Large; Plain (the name without a
      mark or an initial). With Href: InPlace (app.js puts it beside the list,
@@ -75,11 +80,11 @@
 <div class="person">
   {{if .Plain}}{{else if .Dot}}<span class="unread-dot" aria-hidden="true"></span>{{else}}<span class="person-face {{if .Large}}person-face-lg{{end}} {{if .Unread}}person-unread{{end}}" aria-hidden="true">{{initial .Name}}</span>{{end}}
   <div class="person-text">
-    {{if .Href}}<a class="person-name truncate" {{if .InPlace}}data-held-link{{else}}data-drawer{{end}} href="{{.Href}}" {{if .Current}}aria-current="true"{{end}} {{if .Focus}}autofocus{{end}}>{{.Name}}</a>
-    {{else if eq (print .Head) "h1"}}<h1 class="person-name">{{.Name}}</h1>
-    {{else if eq (print .Head) "h2"}}<h2 class="person-name">{{.Name}}</h2>
-    {{else}}<span class="person-name">{{.Name}}</span>{{end}}
-    {{with .Email}}<span class="person-email {{if $.Href}}truncate{{end}}">{{.}}</span>{{end}}
+    {{if .Href}}<a class="person-name truncate" {{if .InPlace}}data-held-link{{else}}data-drawer{{end}} dir="auto" href="{{.Href}}" {{if .Current}}aria-current="true"{{end}} {{if .Focus}}autofocus{{end}}>{{breakable .Name}}</a>
+    {{else if eq (print .Head) "h1"}}<h1 class="person-name" dir="auto">{{breakable .Name}}</h1>
+    {{else if eq (print .Head) "h2"}}<h2 class="person-name" dir="auto">{{breakable .Name}}</h2>
+    {{else}}<span class="person-name" dir="auto">{{breakable .Name}}{{with .Tag}} <span class="tag tag-sm" dir="ltr">{{.}}</span>{{end}}</span>{{end}}
+    {{with .Email}}<span dir="auto" class="person-email {{if $.Href}}truncate{{end}}">{{breakable .}}</span>{{end}}
   </div>
 </div>
 {{end}}
@@ -102,7 +107,7 @@
 {{define "code"}}
 {{if .Unread}}<p class="muted">The code can't be shown right now.</p>{{else}}
 <div class="code-row">
-  <pre class="code" {{with .ID}}id="{{.}}"{{end}} tabindex="0">{{if .Path}}&lt;form method="POST" action="{{inPasted .BaseURL}}{{inPasted .Path}}"&gt;
+  <pre class="code" dir="auto" {{with .ID}}id="{{.}}"{{end}} tabindex="0">{{if .Path}}&lt;form method="POST" action="{{inPasted .BaseURL}}{{inPasted .Path}}"&gt;
 {{if .Signup}}  &lt;input type="email" name="email" required&gt;{{else}}  &lt;input type="text"  name="name"    required&gt;
   &lt;input type="email" name="email"   required&gt;
   &lt;textarea name="message" required&gt;&lt;/textarea&gt;{{end}}
@@ -188,14 +193,14 @@
   {{if .Fields}}
   <div class="field-grid">
     {{range .Fields}}
-    <div class="field-key">{{.Key}}</div>
-    <div class="field-val">{{.Value}}</div>
+    <div class="field-key" dir="auto">{{.Key}}</div>
+    <div class="field-val" dir="auto">{{.Value}}</div>
     {{end}}
   </div>
   {{end}}
   {{if .Message}}
   <div class="field-key message-label">message</div>
-  <div class="message">{{.Message}}</div>
+  <div class="message" dir="auto">{{.Message}}</div>
   {{end}}
 </div>
 {{end}}
@@ -246,9 +251,20 @@
 </dialog>
 {{end}}
 
+{{/* styles: the stylesheet, its files in their order. It is given the version
+     that they are cached by. */}}
+{{define "styles"}}
+  <link rel="stylesheet" href="/static/app.css?v={{.}}">
+  <link rel="stylesheet" href="/static/parts.css?v={{.}}">
+  <link rel="stylesheet" href="/static/pages.css?v={{.}}">
+  <link rel="stylesheet" href="/static/inbox.css?v={{.}}">
+  <link rel="stylesheet" href="/static/held.css?v={{.}}">
+  <link rel="stylesheet" href="/static/settings.css?v={{.}}">
+{{end}}
+
 {{/* bare-start and bare-end: the whole document of a page without the menu.
      Title, AssetVer, Brand (the product's mark above the page) and NoIcon (no
-     product icon in the browser tab). */}}
+     product icon in the browser tab), Wide (a wider box). */}}
 {{define "bare-start"}}<!DOCTYPE html>
 <html lang="en">
 <head>
@@ -258,11 +274,11 @@
   <title>{{.Title}}</title>
   {{if not .NoIcon}}<link rel="icon" href="/static/favicon.svg?v={{.AssetVer}}" type="image/svg+xml">{{end}}
   <link rel="preload" href="/static/fonts/inter-latin-wght-normal.f052ee44.woff2" as="font" type="font/woff2" crossorigin>
-  <link rel="stylesheet" href="/static/app.css?v={{.AssetVer}}">
+  {{template "styles" .AssetVer}}
 </head>
 <body>
 <main class="bare">
-<div class="bare-box stack">
+<div class="bare-box stack{{if .Wide}} bare-box-wide{{end}}">
   {{if .Brand}}
   <div class="bare-brand cluster">
     <span class="brand-mark" aria-hidden="true"><svg class="i"><use href="#ph-tray-arrow-down"/></svg></span>

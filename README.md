@@ -117,6 +117,10 @@ curl -X POST https://your-server.com/f/FORM_ID \
 # {"success": true}
 ```
 
+**When a message is not taken**, the visitor gets a short page that says so and
+what to do; that page may stand in a frame of your website. A program that asks for JSON gets the status, with `{"error": "…"}`
+for 404, 429, 500 and 503, and a line of plain text for 400.
+
 ## Documentation
 
 | | |

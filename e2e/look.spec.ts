@@ -4,7 +4,7 @@ import { menuButton, openMenu, place, places } from './support/menu.ts';
 import { open } from './support/open.ts';
 import { pages, type PageEntry } from './support/pages.ts';
 import { readPage, themeOf } from './support/read.ts';
-import { seed } from './support/seed.ts';
+import { seed, type Seeded } from './support/seed.ts';
 import { signIn } from './support/signin.ts';
 import { expect, inOwnApp, test } from './support/test.ts';
 import { today } from './support/today.ts';
@@ -15,28 +15,29 @@ const tablet = { width: 768, height: 1024 };
 const wide = { width: 1280, height: 800 };
 
 /** The two apps of the page list, with one test for each page of it. */
-function eachPage(check: (entry: PageEntry, show: { page: Page; goto: () => Promise<void> }) => Promise<void>): void {
+function eachPage(check: (entry: PageEntry, show: { page: Page; goto: () => Promise<void>; seeded: Seeded }) => Promise<void>): void {
   for (const data of ['empty', 'seeded'] as const) {
     test.describe(data === 'empty' ? 'a new install' : 'an app in use', () => {
       if (data === 'empty') test.use({ baseURL: async ({ emptyApp }, use) => use(emptyApp.url) });
       for (const entry of pages.filter((p) => p.data === data)) {
         test(entry.name, async ({ page, allowStatus, seeded }) =>
-          check(entry, { page, goto: () => open(page, allowStatus, entry, seeded) }));
+          check(entry, { page, seeded, goto: () => open(page, allowStatus, entry, seeded) }));
       }
     });
   }
 }
 
 test.describe('GRD-R10: a page has all it had, and all of it can be used, at every width', () => {
-  eachPage(async (entry, { page, goto }) => {
+  eachPage(async (entry, { page, goto, seeded }) => {
     const had = today[entry.name];
     expect(had, `support/today.ts says what "${entry.name}" had`).toBeTruthy();
+    const words = had.words.map((w) => (typeof w === 'string' ? w : w(seeded)));
     await goto();
     for (const size of [wide, tablet, phone]) {
       await page.setViewportSize(size);
       const now = await readPage(page);
       const missing = [
-        ...[...had.words, ...(size === phone ? [] : (had.headings ?? []))].filter((w) => !now.text.includes(w)),
+        ...[...words, ...(size === phone ? [] : (had.headings ?? []))].filter((w) => !now.text.includes(w)),
         ...had.controls.filter((c) => !now.controls.some((name) => name.startsWith(c))).map((c) => `to press or fill in: ${c}`),
       ];
       expect(missing, `gone from the page at ${size.width}`).toEqual([]);
@@ -80,6 +81,20 @@ test.describe('the pages without a menu, in both themes', () => {
     }, 429],
     ['thank you', 'GRD-AC29', (page) => page.goto('/success')],
     ['not found', 'GRD-AC25', (page) => page.goto('/no-such-page'), 404],
+    ['a form that is gone', 'GRD-AC41', async (page) => {
+      await page.goto('/success');
+      await page.evaluate(() => {
+        document.body.innerHTML = '<form method="post" action="/f/gone"><input name="message" value="Hello"></form>';
+        document.forms[0]!.submit();
+      });
+      await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
+      await expect(page.getByText('not sent')).toBeVisible();
+      expect(new URL(page.url()).pathname).toBe('/f/gone');
+    }, 404],
+    ['the address of a form, opened', 'GRD-D20', async (page) => {
+      await page.goto('/f/gone');
+      await expect(page.getByRole('heading', { level: 1, name: 'This address only takes forms' })).toBeVisible();
+    }, 405],
   ];
   for (const [name, item, goto, status] of bare) {
     test(`${item}: ${name}: can be read, and fits`, async ({ page, allowStatus }) => {
@@ -343,7 +358,7 @@ test.describe('the frame around every page', () => {
       await signIn(page);
       let letThrough = () => {};
       const held = new Promise<void>((go) => (letThrough = go));
-      await page.route('**/static/app.js*', async (route) => {
+      await page.route('**/static/*.js*', async (route) => {
         await held;
         await route.continue();
       });

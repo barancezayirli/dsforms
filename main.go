@@ -6,7 +6,6 @@ import (
 	"database/sql"
 	"embed"
 	"encoding/hex"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"html/template"
@@ -226,6 +225,15 @@ type healthCheck func(context.Context) error
 // and read it themselves.
 func readsItsOwnBody(path string) bool {
 	return path == "/admin/backups/import" || path == "/mcp"
+}
+
+// emptiesBrowserCache has the browser drop what it kept of this site, so that
+// "Back" shows no private page after signing out.
+func emptiesBrowserCache(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Clear-Site-Data", `"cache"`)
+		next.ServeHTTP(w, r)
+	})
 }
 
 // newRouter builds the middleware stack, /healthz and the error pages.
@@ -539,17 +547,17 @@ func verifyMCPToken(st *store.Store, guard *ratelimit.LoginGuard) mcpauth.TokenV
 }
 
 func rateLimitMiddleware(l *ratelimit.Limiter) func(http.Handler) http.Handler {
+	return limited(l, handler.TooManyForAProgram)
+}
+
+// limited lets through what the limit of an address allows, and has refuse
+// answer the rest.
+func limited(l *ratelimit.Limiter, refuse http.HandlerFunc) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			ip := handler.ExtractIP(r)
 			if !l.Allow(ip) {
-				if strings.Contains(r.Header.Get("Accept"), "application/json") {
-					w.Header().Set("Content-Type", "application/json")
-					w.WriteHeader(http.StatusTooManyRequests)
-					json.NewEncoder(w).Encode(map[string]string{"error": "too many requests"})
-					return
-				}
-				http.Error(w, "Too many requests", http.StatusTooManyRequests)
+				refuse(w, r)
 				return
 			}
 			next.ServeHTTP(w, r)
@@ -804,17 +812,20 @@ func routes(d serverDeps) *chi.Mux {
 		OAuthEnabled: d.cfg.MCPOAuth,
 	}
 	restart := &handler.Restart{}
-	backupHandler := &handler.BackupHandler{Base: base, Store: d.store, Restart: restart}
+	backupHandler := &handler.BackupHandler{Base: base, Store: d.store, Counts: d.store, Restart: restart}
 
+	visitors := handler.VisitorPages{Templates: base.Templates, AssetVer: base.AssetVer}
+	submitHandler.Pages = visitors
 	waitlistSubmitHandler := &handler.WaitlistSubmitHandler{
 		Store:   d.store,
 		BaseURL: d.cfg.BaseURL,
+		Pages:   visitors,
 	}
 	if d.sendMailer != nil {
 		waitlistSubmitHandler.Mailer = d.sendMailer
 	}
 
-	waitlistHandler := &handler.WaitlistHandler{Base: base, Store: d.store, Broadcaster: d.worker}
+	waitlistHandler := &handler.WaitlistHandler{Base: base, Store: d.store, Broadcaster: d.worker, Tries: broadcaster.Tries(d.cfg.BroadcastMaxAttempts), NoMail: d.sendMailer == nil}
 
 	// Daily quarantine digest. Opt-in via DIGEST_TO, and silently inert without
 	// SMTP — the only background timer this redesign adds.
@@ -850,8 +861,11 @@ func routes(d serverDeps) *chi.Mux {
 		var ok int
 		return d.store.DB().QueryRowContext(ctx, "SELECT 1").Scan(&ok)
 	}, d.templates, restart.Guard)
-	r.With(rateLimitMiddleware(limiter)).Post("/f/{formID}", submitHandler.Handle)
-	r.With(rateLimitMiddleware(limiter)).Post("/w/{waitlistID}", waitlistSubmitHandler.Handle)
+	// Every method but POST, which is named after it and so takes its place.
+	r.HandleFunc("/f/{formID}", visitors.NotAPost)
+	r.HandleFunc("/w/{waitlistID}", visitors.NotAPost)
+	r.With(limited(limiter, submitHandler.TooMany)).Post("/f/{formID}", submitHandler.Handle)
+	r.With(limited(limiter, waitlistSubmitHandler.TooMany)).Post("/w/{waitlistID}", waitlistSubmitHandler.Handle)
 
 	mountMCP(r, d, base)
 
@@ -867,10 +881,13 @@ func routes(d serverDeps) *chi.Mux {
 	r.With(readable).Post("/admin/login", authHandler.LoginSubmit)
 	r.Get("/success", adminHandler.Success)
 
+	// The header goes before the sign-in is looked at: signing out of a sign-in
+	// that has ended already leaves as little behind.
+	r.With(emptiesBrowserCache, auth.RequireAuth(d.store), readable).Post("/admin/logout", authHandler.Logout)
+
 	r.Group(func(r chi.Router) {
 		r.Use(auth.RequireAuth(d.store))
 		r.Use(readable)
-		r.Post("/admin/logout", authHandler.Logout)
 		r.Get("/admin", overviewHandler.Page)
 		r.Get("/admin/forms", adminHandler.Dashboard)
 		r.Get("/admin/forms/new", adminHandler.NewFormPage)

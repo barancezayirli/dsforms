@@ -396,7 +396,7 @@ func TestRenderedPasswordHintStatesTheEnforcedMinimum(t *testing.T) {
 			// phrase rather than a bare digit keeps this from passing on the
 			// unrelated "bcrypt cost 12" beside it — which would otherwise make
 			// the test green for any minimum that happened to equal the cost.
-			hint := "minimum " + want + " characters"
+			hint := "At least " + want + " characters"
 			if !strings.Contains(body, hint) {
 				t.Errorf("%s does not render %q.\nThe page states a password minimum "+
 					"that is not store.MinPasswordLength (%s), which is the exact "+

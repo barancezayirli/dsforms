@@ -65,14 +65,14 @@
           <td class="cell-from">
             {{template "person" (dict "Name" $who "Email" (emailUnder .Data) "Dot" true "Href" (print "/admin/forms/" $.Form.ID "/submissions/" .ID $.LinkPlace))}}
           </td>
-          <td class="cell-preview truncate">{{or (preview .Data) "—"}}</td>
+          <td class="cell-preview truncate" dir="auto">{{or (preview .Data) "—"}}</td>
           <!-- "new" says what the dot and the weight only show. -->
           <td class="cell-signals"><div class="cluster">{{if not .Read}}<span class="tag tag-blue tag-sm">new</span>{{end}}{{if hasHidden .Data}}<span class="tag tag-sm" title="Carries hidden instructions, removed before any MCP client sees it">Contains hidden instructions</span>{{end}}</div></td>
           <td class="cell-when dim nowrap">{{.CreatedAt.Format "Jan 2, 15:04"}}</td>
           <td class="cell-delete">
             <form method="POST" action="/admin/submissions/{{.ID}}/delete{{$.Place}}"
                   data-confirm="Delete this submission? This cannot be undone.">
-              <button class="btn btn-quiet btn-icon sm" type="submit" title="Delete" aria-label="Delete submission from {{$who}}">
+              <button class="btn btn-quiet btn-icon sm" type="submit" title="Delete" aria-label="Delete submission from {{isolate $who}}">
                 <svg class="i" aria-hidden="true"><use href="#ph-trash"/></svg>
               </button>
             </form>

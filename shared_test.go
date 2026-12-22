@@ -50,7 +50,7 @@ func TestMain(m *testing.M) {
 // file of the test's own.
 func newInstall(t *testing.T) (s *store.Store, path string) {
 	t.Helper()
-	path = filepath.Join(t.TempDir(), "app.db")
+	path = filepath.Join(t.TempDir(), "routes.db") // a page names it
 	s = installAt(t, path)
 	t.Cleanup(func() { closeAll(t, s) })
 	return s, path

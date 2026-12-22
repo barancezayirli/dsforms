@@ -36,12 +36,12 @@ type searchData struct {
 	More bool
 }
 
-// Summary counts what is shown, for what was searched for.
+// Summary counts what is shown; the page puts what was searched for behind it.
 func (d searchData) Summary() string {
 	if d.Query == "" {
 		return ""
 	}
-	return plural(len(d.Rows), "result") + " for " + d.Query
+	return plural(len(d.Rows), "result") + " for"
 }
 
 // shownResults is how many matches a search shows, the newest first.

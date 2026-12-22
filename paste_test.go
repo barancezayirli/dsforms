@@ -137,10 +137,7 @@ func TestTheCodeToPasteIsRightForAnyAddressOfTheApp(t *testing.T) { // GRD-AC26
 // The part escapes what it is given by itself, so that no page has to remember it.
 func TestThePartWithTheCodeToPasteEscapesWhatItIsGiven(t *testing.T) { // GRD-AC26
 	t.Parallel()
-	templates, err := parseTemplates()
-	if err != nil {
-		t.Fatal(err)
-	}
+	templates := shippedTemplates(t)
 	const base, path, landing = `https://forms.example/"a"?b=1&copy=2`, `/f/"b"&copy=3`, `https://shop.example/?q="c"&copy=4`
 	for _, page := range []string{"form_edit.html", "waitlist_edit.html"} {
 		var body strings.Builder

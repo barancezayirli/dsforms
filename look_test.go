@@ -20,29 +20,14 @@ import (
 // notMoved is every template that is not made from the shared parts yet, with
 // the task that does it. It only gets shorter: a page is taken off by its task,
 // and one that follows the rules and is still here fails. Nothing is added.
-var notMoved = map[string]string{
-	"waitlists.html":        "T13",
-	"waitlist_new.html":     "T13",
-	"waitlist_edit.html":    "T13",
-	"waitlist_detail.html":  "T13",
-	"broadcast_new.html":    "T13",
-	"broadcast_detail.html": "T13",
-	"users.html":            "T13",
-	"users_new.html":        "T13",
-	"account.html":          "T13",
-	"tokens.html":           "T13",
-	"token_new.html":        "T13",
-	"access_fields.html":    "T13",
-	"oauth_consent.html":    "T13",
-	"backups.html":          "T13",
-}
+var notMoved = map[string]string{}
 
 // templateParts are the parts of design §3a that take only values. Each is one
 // {{define}} in templates/parts.html, and the class it is drawn with has its
 // name. A task that adds one changes this list and says so.
 var templateParts = []string{
 	"page-head", "notice", "empty", "field", "person", "number", "code", "pager", "question", "bare-start", "bare-end",
-	"message-fields", "reasons", "field-tick",
+	"message-fields", "reasons", "field-tick", "styles",
 }
 
 // classParts are the ones that hold other content, and the layout: one class each.
@@ -176,7 +161,7 @@ func (l look) problems() []string {
 					}
 				}
 			}
-			if file == "parts.html" && !hasOwnClass && !strings.HasPrefix(name, "bare-") && slices.Contains(templateParts, name) {
+			if file == "parts.html" && !hasOwnClass && !strings.HasPrefix(name, "bare-") && name != "styles" && slices.Contains(templateParts, name) {
 				note("the part %q has no class %q, so one written by hand would not be seen", name, name)
 			}
 		}
@@ -516,10 +501,18 @@ var (
 	classSelector = regexp.MustCompile(`\.(-?[A-Za-z_][\w-]*)`)
 )
 
+// startsFile is the line that allCSS puts before each file.
+var startsFile = regexp.MustCompile(`(?m)^/\* file (static/\S+) \*/\n`)
+
 func readCSS(css string) stylesheet {
 	s := stylesheet{classes: map[string]bool{}, tokens: map[string]bool{}}
 	add := func(at int, format string, args ...any) {
-		s.problems = append(s.problems, fmt.Sprintf("static/app.css:%d: ", 1+strings.Count(css[:at], "\n"))+fmt.Sprintf(format, args...))
+		file, from := "static/app.css", 0
+		if all := startsFile.FindAllStringSubmatchIndex(css[:at], -1); all != nil {
+			last := all[len(all)-1]
+			file, from = css[last[2]:last[3]], last[1]
+		}
+		s.problems = append(s.problems, fmt.Sprintf("%s:%d: ", file, 1+strings.Count(css[from:at], "\n"))+fmt.Sprintf(format, args...))
 	}
 	heads := sectionHead.FindAllStringSubmatchIndex(css, -1)
 	var found []string
@@ -724,7 +717,7 @@ func shipped(t *testing.T) look {
 		return out
 	}
 	return look{
-		css:       read(staticFS, "static/app.css")["static/app.css"],
+		css:       allCSS(t),
 		scripts:   read(staticFS, "static/*.js"),
 		templates: read(templateFS, "templates/*.html"),
 		notMoved:  notMoved,
@@ -947,9 +940,9 @@ func TestThePartsAreTheOnesOfTheDesign(t *testing.T) {
 	}
 
 	// A piece that several files use is a part, so it is in parts.html. These
-	// are none: the frame, the pictures, one question two pages ask, and the
-	// words of one notice.
-	shared := []string{"base", "content", "header-actions", "icons", "access-fields", "degraded-notice"}
+	// are none: the frame, the pictures, one question two pages ask, the fields of
+	// a waitlist, and the words of one notice.
+	shared := []string{"base", "content", "header-actions", "icons", "access-fields", "waitlist-fields", "degraded-notice"}
 	for name, files := range callers {
 		if slices.Contains(shared, name) || slices.Contains(definedIn[name], "parts.html") {
 			continue

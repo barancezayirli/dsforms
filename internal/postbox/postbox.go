@@ -7,6 +7,7 @@ package postbox
 
 import (
 	"bufio"
+	"cmp"
 	"crypto/tls"
 	"errors"
 	"fmt"
@@ -60,10 +61,12 @@ type Box struct {
 	from    net.Listener
 }
 
-// Open starts a server for one test.
-func Open(t testing.TB) *Box {
+// Open starts a server for one test: the one it is given, or one that takes
+// everything. What it says is set before it listens: from then on it is read by
+// the server, and an answer that changes later changes by itself.
+func Open(t testing.TB, as ...*Box) *Box {
 	t.Helper()
-	return Start(t, &Box{})
+	return Start(t, cmp.Or(append(as, &Box{})...))
 }
 
 // Start is Open for a server that is told what to say from its first word on.
