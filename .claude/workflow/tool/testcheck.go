@@ -24,7 +24,7 @@ var (
 
 // testCheck lists what the test author checks again after a build (guides/testing.md section 7): stubs and skips left
 // in lines the branch added, and changes to a file of a `Tests:` commit since that commit or its `Test accepted:` line,
-// with the builder's `Test change: <path>: <why>` reasons. Only an empty commit's accept lines count.
+// with the builder's `Test change: <path>: <why>` reasons. What a merge of the base brought in is none. Only an empty commit's accept lines count.
 func testCheck(root, base string) ([]string, int, error) {
 	if !isCommit(root, base) {
 		return nil, 2, fmt.Errorf("--base needs a commit, got %q", base)
@@ -145,6 +145,34 @@ func same(root, revA, revB, path string) bool {
 	return inA == inB && bytes.Equal(a, b)
 }
 
+// ownLines is what the branch itself changed in a file up to a revision ("" is the working tree), and where it left base.
+func ownLines(root, base, rev, path string) (lines, from string) {
+	tip := rev
+	if tip == "" {
+		tip = "HEAD"
+	}
+	from = strings.TrimSpace(gitText(root, "merge-base", base, tip))
+	args := []string{"diff", "--no-renames", "--no-ext-diff", "-U0", from}
+	if rev != "" {
+		args = append(args, rev)
+	}
+	_, body, _ := strings.Cut(gitText(root, append(args, "--", path)...), "\n@@")
+	var kept []string
+	for _, l := range strings.Split(body, "\n")[1:] {
+		if strings.HasPrefix(l, "+") || strings.HasPrefix(l, "-") {
+			kept = append(kept, l)
+		}
+	}
+	return strings.Join(kept, "\n"), from
+}
+
+// broughtIn says that a file differs from its baseline only by what a merge of base brought into the branch since.
+func broughtIn(root, base, baseline, path string) bool {
+	then, left := ownLines(root, base, baseline, path)
+	now, merged := ownLines(root, base, "", path)
+	return left != "" && left != merged && then != "" && then == now
+}
+
 func changedTests(root, base string, branch []string) ([]string, error) {
 	own, err := confRegex(root, "tdd_tests")
 	if err != nil {
@@ -180,16 +208,21 @@ func changedTests(root, base string, branch []string) ([]string, error) {
 			files = append(files, gitLines(root, "diff-tree", "-r", "-m", "--root", "--no-renames", "--name-only", "--no-commit-id", sha)...)
 		}
 		for _, f := range files {
-			if _, known := baseline[f]; !known && isTestFile(f, own) {
-				baseline[f] = sha
+			was, known := baseline[f]
+			if !known && isTestFile(f, own) {
 				order = append(order, f)
+			}
+			// The branch's own commit comes before one that a merge of the base brought in.
+			if !known && isTestFile(f, own) || known && !onBranch[was] && onBranch[sha] {
+				baseline[f] = sha
 			}
 		}
 	}
 	var out []string
 	for _, f := range order {
 		sha := baseline[f]
-		if same(root, "", sha, f) || !onBranch[sha] && same(root, "", base, f) {
+		if same(root, "", sha, f) || !onBranch[sha] && same(root, "", base, f) ||
+			onBranch[sha] && broughtIn(root, base, sha, f) {
 			continue
 		}
 		reason := regexp.MustCompile(`(?m)^Test change:\s*` + regexp.QuoteMeta(f) + `:\s*(.+)$`)

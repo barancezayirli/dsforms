@@ -20,6 +20,10 @@
 package screen
 
 import (
+	"errors"
+	"fmt"
+	"strings"
+
 	"github.com/barancezayirli/formward/internal/screen/internal/addr"
 	"github.com/barancezayirli/formward/internal/screen/internal/repeat"
 	"github.com/barancezayirli/formward/internal/screen/internal/rules"
@@ -99,9 +103,57 @@ var AllChecks = score.AllChecks
 // exactly the form a submission is reduced to. Those being two different
 // definitions is what made "Bot <bot@example.com>" invisible to a block rule for
 // the address it contains.
+//
+// What it returns can match some message: a value that could not is refused too.
 func ValidateRule(ruleType, value string) (string, error) {
-	return rules.Validate(ruleType, value)
+	normal, err := rules.Validate(ruleType, value)
+	if err == nil && !rules.CanMatch(Rule{Type: ruleType, Value: normal}) {
+		err = fmt.Errorf("no message can match the %s rule for %q", ruleType, normal)
+	}
+	if err != nil {
+		return "", err
+	}
+	return normal, nil
 }
+
+// NewRule gives the value to store for a rule that somebody adds. A rule that
+// would do nothing is refused, and the error is the sentence for that person,
+// the same wherever the rule was added.
+func NewRule(kind, ruleType, value string) (string, error) {
+	typed := strings.Join(strings.Fields(value), " ")
+	const noSuchKind = "That kind of rule does not exist."
+	switch {
+	case typed == "":
+		return "", errors.New("Type what the rule is for.")
+	case kind != KindBlock && kind != KindAllow:
+		return "", errors.New(noSuchKind)
+	case kind == KindAllow && ruleType == TypeKeyword:
+		return "", errors.New(holdsOnly + ".")
+	}
+	normal, err := ValidateRule(ruleType, value)
+	if err == nil {
+		return normal, nil
+	}
+	var what string
+	switch ruleType {
+	case TypeEmail:
+		what = "it is not an email address"
+	case TypeDomain:
+		what = "it is not a domain such as example.com"
+	case TypeIP:
+		what = "it is not an IP address"
+	case TypeCIDR:
+		what = "it is not an address range such as 45.155.204.0/24"
+	case TypeKeyword:
+		what = "a keyword needs at least two characters"
+	default:
+		return "", errors.New(noSuchKind)
+	}
+	return "", errors.New("A rule can't be made of " + typed + ", because " + what + ".")
+}
+
+// holdsOnly is why there is no allow rule for a keyword.
+const holdsOnly = "A keyword can only hold a message, never let one through"
 
 // SenderAddress is the address that a rule about the sender of a message with
 // these fields is made from: the one field "email", in any capitals. There is
@@ -124,9 +176,12 @@ type RuleProblem struct {
 	RuleID string
 	Value  string
 	Reason string
+	// MatchesText says that the rule still matches a field with exactly its
+	// text, so it is not true that it matches nothing.
+	MatchesText bool
 }
 
-// CheckRules reports stored rules that can never match any message. It matters
+// CheckRules reports stored rules that no message of a person can match. It matters
 // most for a block rule, which would otherwise be listed as if it protected.
 // Such a rule may have been saved by an older version, or typed into one that
 // took it. Each reason is for the person who reads the rules page: what is
@@ -135,7 +190,8 @@ func CheckRules(rs []Rule) []RuleProblem {
 	var out []RuleProblem
 	for _, r := range rs {
 		if reason := deadReason(r); reason != "" {
-			out = append(out, RuleProblem{r.ID, r.Value, reason})
+			matches := (r.Kind == KindAllow || r.Kind == KindBlock) && rules.MatchesText(r)
+			out = append(out, RuleProblem{r.ID, r.Value, reason, matches})
 		}
 	}
 	return out
@@ -147,9 +203,11 @@ func deadReason(r Rule) string {
 	case r.Kind != KindAllow && r.Kind != KindBlock:
 		return "This is neither a block rule nor an allow rule, so no message is checked against it. Remove it and add it again."
 	case r.Kind == KindAllow && r.Type == TypeKeyword:
-		return "A keyword can only hold a message, never let one through, so this rule does nothing. Remove it."
+		return holdsOnly + ", so this rule does nothing. Remove it."
 	case rules.CanMatch(r):
 		return ""
+	case rules.MatchesText(r):
+		return "This is not an email address that anyone can write from, so the rule catches no sender. Remove it and add the address on its own, in small letters."
 	}
 	switch r.Type {
 	case TypeEmail:

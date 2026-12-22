@@ -250,7 +250,7 @@ func (s *Store) Reopen(path string) error {
 		return fmt.Errorf("reopen: %w", err)
 	}
 	// Every connection from here on has the address's options, the idle ones too.
-	pool.address = address(pool.name, options)
+	pool.address = openedWith(pool.name, options)
 	newDB.SetMaxIdleConns(0)
 	newDB.SetMaxIdleConns(2)
 	// Swap under the write lock, so no reader can observe the field mid-change.

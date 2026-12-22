@@ -12,7 +12,6 @@ on:
 
 env:
   REGISTRY: ghcr.io
-  IMAGE_NAME: ${{ github.repository }}
 
 jobs:
   build-and-push:
@@ -22,6 +21,15 @@ jobs:
       packages: write
 
     steps:
+      # First, so that nothing is signed in to or published from a branch: a run
+      # started by hand there would move "latest" to what no version has.
+      - name: Only a version tag
+        run: |
+          case "$GITHUB_REF" in
+            refs/tags/v*) ;;
+            *) echo "::error::Start this workflow on the newest version tag (v*), not on $GITHUB_REF."; exit 1 ;;
+          esac
+
       - uses: actions/checkout@v4
 
       - uses: docker/login-action@v3
@@ -33,11 +41,16 @@ jobs:
       - uses: docker/metadata-action@v5
         id: meta
         with:
-          images: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}
+          # One build under both names, written out so that renaming the
+          # repository changes neither. The old one stays until the owner says.
+          images: |
+            ghcr.io/barancezayirli/formward
+            ghcr.io/barancezayirli/dsforms
+          # "latest" comes with these from the action itself, for a released
+          # version only: a tag like v3.0.0-rc.1 moves neither it nor "3.0".
           tags: |
             type=semver,pattern={{version}}
             type=semver,pattern={{major}}.{{minor}}
-            type=raw,value=latest
 
       - uses: docker/build-push-action@v6
         with:

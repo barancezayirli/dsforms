@@ -26,10 +26,7 @@ type InvalidRuleError struct{ error }
 // unnormalised value would quietly defeat both the UNIQUE constraint and the
 // plain string comparison that filter.Match relies on.
 func (s *Store) AddFilterRule(kind, ruleType, value, note string) (screen.Rule, error) {
-	if kind != screen.KindBlock && kind != screen.KindAllow {
-		return screen.Rule{}, fmt.Errorf("add filter rule: %w", InvalidRuleError{fmt.Errorf("unknown kind %q", kind)})
-	}
-	normalised, err := screen.ValidateRule(ruleType, value)
+	normalised, err := screen.NewRule(kind, ruleType, value)
 	if err != nil {
 		return screen.Rule{}, fmt.Errorf("add filter rule: %w", InvalidRuleError{err})
 	}

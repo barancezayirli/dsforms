@@ -132,3 +132,13 @@
 - 2026-12-22 06:30 T11 done: gates passed at 0ddb327
 - 2026-12-22 06:30 T11 tried by hand at 23aa8de: 22 checks, all right, also with a mail server that never answers. For T15: TestAnActionOfTheQuarantineLeadsNowhereElse is heavy (4 s with -race), make it lighter
 - 2026-12-22 06:36 F3 second round built at a931317 (queue of writers, a restore keeps its turn, a lock on the data folder); second look started. Connections cut in a rush of 1,000 are this computer's (a bare server loses 61 of 36,000 too). F4 (three small leftovers) started
+- 2026-12-22 06:44 F3 second look at a931317: no Critical, no Important, A1 to A7 closed; a simpler lock taken, tests for it started. F4 tests at 5ada3bf, build started. T12 tests committed, last run on containers
+- 2026-12-22 06:51 T12 tests at 9315569, last build round started. T13 claimed, tests started
+- 2026-12-22 07:12 F4 built at 86e1c52, review started. For T15: also make TestTheQuarantineIsNeverFalseWhicheverQueryFails lighter (7 s with -race)
+- 2026-12-22 07:33 T13 tests at 9934254, build started. T12 guide built at 4b2b7c9 (388 container checks), read by the lead; one of its tests is being made lighter. F4 review: 2 Important, being fixed
+- 2026-12-22 07:53 T12 done: gates passed at db6d00f
+- 2026-12-22 07:53 T12 followed on real containers by the lead at 8310302: 388 checks, all right. After the release: both image names at one version have the same fingerprint
+- 2026-12-22 07:53 T14 claimed, tests started
+- 2026-12-22 08:14 T13 built, strict review at 60cbc61: 2 Critical, 4 Important, 5 Suggestions, all taken. T14 tests at 6a73937, build started. F3 simpler restore at 025b568, last look started. For T15: main.go has 926 lines, split it by subject
+- 2026-12-22 08:25 F4 done: gates passed at 4e84983
+- 2026-12-22 08:38 T17 added at the owner's word: forms sent as multipart, text fields only. It starts when T14 is merged, before T16

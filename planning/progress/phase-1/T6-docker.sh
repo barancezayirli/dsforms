@@ -7,64 +7,12 @@
 # It makes a project, containers, images and a volume that start with "t6-check-", a temporary folder and port 18096,
 # and removes them at its end, also when it fails. Needs docker with Compose 2.24, curl, python3 and the tag v1.3.0.
 # Exit: 0 every check passed, 1 one failed, 2 it could not run.
+# The parts it shares with T12-docker.sh are in docker-parts.sh.
 set -u
-root=$(git -C "$(dirname "$0")" rev-parse --show-toplevel) || exit 2
-new=$(git -C "$root" rev-parse --verify "${1:-HEAD}^{commit}") || exit 2
-port=18096
-site="http://127.0.0.1:$port"
-me="t6-check-$$"
-export COMPOSE_PROJECT_NAME="$me" COMPOSE_FILE=docker-compose.yml:here.yml
+me="t6-check-$$" port=18096 new=${1:-HEAD}
+. "$(dirname "$0")/docker-parts.sh"
+needs v1.3.0
 
-fail=0
-ok() { echo "ok    $*"; }
-bad() { echo "FAIL  $*"; fail=1; }
-check() { local what=$1; shift; if "$@"; then ok "$what"; else bad "$what"; fi; }
-stop() { echo "T6-docker: $*" >&2; exit 2; }
-
-for tool in docker curl python3; do command -v "$tool" > /dev/null || stop "$tool is not here"; done
-git -C "$root" rev-parse --verify -q 'v1.3.0^{commit}' > /dev/null || stop "the tag v1.3.0 is not here: git fetch --tags"
-docker info > /dev/null 2>&1 || stop "docker does not answer"
-if curl -s -o /dev/null --max-time 5 "$site"; then stop "something else answers on port $port"; fi
-
-work=$(mktemp -d "${TMPDIR:-/tmp}/t6-check.XXXXXX") || exit 2
-install="$work/install"
-mkdir -p "$install/data"
-images=""
-cleanup() {
-  code=$?
-  cd "$install" 2> /dev/null && docker compose down --volumes --remove-orphans --timeout 1 > /dev/null 2>&1
-  docker ps -aq --filter "name=^$me" | xargs docker rm -f > /dev/null 2>&1
-  # On Linux the container's files belong to root.
-  docker run --rm -v "$work:/work" alpine:3.19 sh -c 'rm -rf /work/install/data' > /dev/null 2>&1
-  docker volume rm "$me-new" > /dev/null 2>&1
-  for image in $images "$me-dsforms"; do docker image rm -f "$image" > /dev/null 2>&1; done
-  cd / && rm -rf "$work"
-  exit "$code"
-}
-trap cleanup EXIT
-trap 'exit 2' INT TERM
-cd "$install" || exit 2
-
-# source_of puts one version's files in the install's folder, as `git pull` would; data/ and .env stay.
-source_of() {
-  find . -mindepth 1 -maxdepth 1 ! -name data ! -name .env ! -name here.yml -exec rm -rf {} +
-  git -C "$root" archive "$1" | tar xf - || stop "could not read $1"
-}
-# here writes the one thing that differs from the owner's: the port. More lines for the service can be given.
-here() { printf 'services:\n  dsforms:\n    ports: !override ["127.0.0.1:%s:8080"]\n%s' "$port" "${1:-}" > here.yml; }
-up() { docker compose up -d --build > "$work/up.log" 2>&1 || { tail -n 30 "$work/up.log"; bad "docker compose up"; exit 1; }; }
-# serving waits until the server answers, for a minute at most.
-serving() {
-  local last="" end=$((SECONDS + 60))
-  while [ $SECONDS -lt $end ]; do
-    last=$(curl -s -o /dev/null -w '%{http_code}' --max-time 5 "$site/healthz")
-    [ "$last" = 200 ] && return 0
-    sleep 0.2
-  done
-  echo "waited a minute for $site/healthz to answer 200, last: $last"
-  docker compose logs --tail 30
-  return 1
-}
 # ends runs words in a new container until it ends, for a minute at most; what it says is in $said, its code in $ended.
 ends() {
   local end=$((SECONDS + 60)) state=""
@@ -79,36 +27,10 @@ ends() {
   [ "$state" = exited ] || { ended=0; said="still $state after a minute: $said"; }
   docker rm -f "$me-once" > /dev/null 2>&1
 }
-login() {
-  rm -f "$work/jar"
-  curl -s -o /dev/null -w '%{redirect_url}' -c "$work/jar" --data-urlencode "username=$1" --data-urlencode "password=$2" "$site/admin/login"
-}
-signs_in() { case "$(login "$1" "$2")" in */admin/forms) return 0 ;; *) return 1 ;; esac; }
-write() { curl -s -o /dev/null -w '%{http_code}' -H 'Accept: application/json' --data-urlencode "message=$1" "$site/f/$form"; }
-stored() { [ "$(write "$1")" = 200 ]; }
-# shown opens every message the form's page leads to and looks for the text.
-shown() {
-  local path
-  for path in $(curl -s -b "$work/jar" "$site/admin/forms/$form" | grep -oE "/admin/forms/$form/submissions/[0-9a-f-]{36}" | sort -u); do
-    curl -s -b "$work/jar" "$site$path" | grep -qF "$1" && return 0
-  done
-  return 1
-}
-# messages prints the texts a database file holds.
-messages() {
-  python3 -I - "$1" << 'PY'
-import json, sqlite3, sys
-db = sqlite3.connect(f"file:{sys.argv[1]}?immutable=1", uri=True)
-assert db.execute("PRAGMA integrity_check").fetchone()[0] == "ok"
-print("\n".join(sorted(json.loads(row[0])["message"] for row in db.execute("SELECT data FROM submissions"))))
-PY
-}
 files() { (cd data && find . -type f -exec cksum {} + | sort -k3); }
 # inside changes files in /data from a container. A change made on the computer can stay unseen in a new container for
 # a while: seen with OrbStack, where a removed file was still found by its name.
 inside() { docker run --rm -v "$install/data:/data" -w /data alpine:3.19 sh -c "$1" || bad "$1"; }
-is() { [ "$1" = "$2" ] || { printf 'got:\n%s\nwant:\n%s\n' "$1" "$2"; return 1; }; }
-has() { case "$1" in *"$2"*) return 0 ;; *) printf 'got:\n%s\nwant in it: %s\n' "$1" "$2"; return 1 ;; esac; }
 # refused: it ended with 1 and said why in words for a person.
 refused() {
   case "${ended:-0} $said" in
@@ -132,7 +54,7 @@ images="$(docker image inspect -f '{{.Id}}' "$me-dsforms")"
 serving || exit 1
 docker compose exec dsforms ./dsforms user add alice secretpassword < /dev/null || bad "1.3.0 adds a person"
 check "1.3.0: signs in" signs_in admin admin
-form=$(curl -s -o /dev/null -w '%{redirect_url}' -b "$work/jar" --data-urlencode "name=Contact" "$site/admin/forms/new" | sed -E 's|.*/admin/forms/([^/]+)/edit$|\1|')
+makes_a_form
 check "1.3.0: takes a message" stored "written in 1.3.0"
 check "1.3.0: takes its last message" stored "just before the upgrade"
 
@@ -231,6 +153,4 @@ echo "== the Compose files"
 check "GRD-D12 the development file adds only the mail server" is \
   "$(COMPOSE_FILE=docker-compose.yml:docker-compose.dev.yml docker compose config --services | sort | tr '\n' ' ')" "dsforms mailpit "
 
-echo
-if [ $fail -eq 0 ]; then echo "T6-docker: every check passed"; else echo "T6-docker: FAILED"; fi
-exit $fail
+ends_with_result

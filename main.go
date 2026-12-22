@@ -690,7 +690,7 @@ func main() {
 	if rules, err := s.ListFilterRules(); err != nil {
 		log.Printf("startup: could not check filter rules: %v", err)
 	} else if problems := screen.CheckRules(rules); len(problems) > 0 {
-		log.Printf("⚠  %d filter rule(s) can never match and are protecting nothing — see /admin/rules", len(problems))
+		log.Printf("⚠  %d filter rule(s) can never match or catch no sender — see /admin/rules", len(problems))
 		for _, p := range problems {
 			log.Printf("   rule %s (%q): %s", p.RuleID, p.Value, p.Reason)
 		}

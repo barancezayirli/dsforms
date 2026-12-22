@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/barancezayirli/formward/internal/screen/internal/addr"
+	"github.com/barancezayirli/formward/internal/sender"
 )
 
 // Rule kinds and types. These strings are also the CHECK constraint values on
@@ -67,6 +68,7 @@ func Validate(ruleType, value string) (string, error) {
 		// domain half of a submission address is folded the same way, so folding
 		// the rule differently would let a Unicode spelling match it.
 		d := addr.ASCIILower(strings.TrimPrefix(strings.TrimPrefix(v, "@"), "."))
+		d = strings.TrimPrefix(sender.WithoutDot("@"+d), "@")
 		if !isHostname(d) {
 			return "", fmt.Errorf("not a valid domain: %s", v)
 		}
@@ -162,7 +164,7 @@ func matches(r Rule, values []string, ip string) bool {
 	switch r.Type {
 	case TypeEmail:
 		for _, v := range values {
-			if a, ok := addr.Canonical(v); ok && a == r.Value {
+			if a, ok := addr.Canonical(v); ok && a == addr.Dotless(r.Value) {
 				return true
 			}
 		}

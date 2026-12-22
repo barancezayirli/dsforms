@@ -116,6 +116,30 @@ func TestTestCheckListsAChangedTestWithItsReason(t *testing.T) {
 	r.want(1, "a_test.go changed since", "test-check", "--base", base)
 }
 
+// What a merge of the base brings into a test file is no change of the builder's; what the builder changed there still is.
+func TestTestCheckLeavesOutWhatTheBaseBroughtIn(t *testing.T) {
+	for _, theirs := range []string{"Test b", "Test b\n\nTests: T2"} {
+		r := newRepo(t)
+		r.write("a_test.go", "package a\n\n// one\n\n// mid\n\n// last\n")
+		r.commit("Test a")
+		r.git("switch", "-qc", "task")
+		r.write("a_test.go", "package a\n\n// ONE\n\n// mid\n\n// last\n")
+		r.commit("Test a red\n\nTests: T1")
+		r.git("switch", "-q", "main")
+		r.write("a_test.go", "package a\n\n// one\n\n// mid\n\n// last\n\n// new\n")
+		r.git("add", "-A")
+		r.git("-c", "user.name=t", "commit", "-q", "--date=2099-01-01T00:00:00Z", "-m", theirs)
+		r.git("switch", "-q", "task")
+		r.git("merge", "-q", "--no-ff", "-m", "Merge main", "main")
+		r.want(0, "test check: ok", "test-check", "--base", "main")
+
+		r.write("a_test.go", "package a\n\n// ONE\n\n// mid\n\n// last\n\n// newer\n")
+		r.want(1, "a_test.go changed since", "test-check", "--base", "main")
+		r.write("a_test.go", "package a\n\n// one\n\n// mid\n\n// last\n\n// new\n")
+		r.want(1, "a_test.go changed since", "test-check", "--base", "main")
+	}
+}
+
 // An accept line with a reason after its path named no file, so the test stayed listed with no word why.
 func TestTestCheckRefusesAnAcceptLineWithMoreThanThePath(t *testing.T) {
 	r := newRepo(t)
