@@ -25,3 +25,5 @@
 - 2026-12-21 19:51 T4 built 9f4e33f; the proof run by the lead: 625 pieces, 0 differ; gate passed
 - 2026-12-21 19:51 T4 reviewed (Opus, 1 important, 1 suggestion); fix round 1
 - 2026-12-21 19:53 T4 done: gates passed at 2253d0a
+- 2026-12-21 20:00 T5 tests dd1c239; build started from afebf54
+- 2026-12-21 20:24 F1 done: gates passed at e72781a

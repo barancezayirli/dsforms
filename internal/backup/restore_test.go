@@ -499,8 +499,8 @@ func TestImportSaysWhereTheDatabaseIsWhenItCannotBePutBack(t *testing.T) {
 // only when a request happened to overlap a restore. /healthz reads it every few
 // seconds forever, and a restore is precisely when the write lands.
 //
-// Verified failing before the lock: -race reported a write at store.go:470
-// against a read at store.go:435.
+// Verified failing before the lock: -race reported the write in store.Reopen
+// against the read in Store.DB.
 func TestImportDoesNotRaceWithReaders(t *testing.T) {
 	t.Parallel()
 	live, dbPath, uploadPath := restoreFixture(t)
