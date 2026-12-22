@@ -39,3 +39,4 @@
 - 2026-12-21 21:16 T5 done: gates passed at 8f8ebc1
 - 2026-12-21 21:16 T7 claimed: branch phase-1/t7-forms, slot 2
 - 2026-12-21 21:29 T6 tests for the findings e01ee55; fix round 1 started
+- 2026-12-21 21:34 T7 tests 60fc7cb; questions decided
