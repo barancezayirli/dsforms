@@ -53,3 +53,4 @@
 - 2026-12-21 22:38 F2 built, gates 6/6; strict review started. T6 gates 6/6 at c8a94bc, tests for the second look's points started
 - 2026-12-21 22:41 F2 reviewed (Opus): no critical, five findings accepted; tests for them started
 - 2026-12-21 22:47 F2 tests for the findings 57e9465; two more points added
+- 2026-12-21 22:49 T7 fix round 1 c67f5a6, gates 6/6, 276 browser tests; second look at code and screens started. F2 fix round 1 started
