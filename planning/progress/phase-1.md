@@ -141,3 +141,4 @@
 - 2026-12-22 07:53 T14 claimed, tests started
 - 2026-12-22 08:14 T13 built, strict review at 60cbc61: 2 Critical, 4 Important, 5 Suggestions, all taken. T14 tests at 6a73937, build started. F3 simpler restore at 025b568, last look started. For T15: main.go has 926 lines, split it by subject
 - 2026-12-22 08:25 F4 done: gates passed at 4e84983
+- 2026-12-22 08:38 T17 added at the owner's word: forms sent as multipart, text fields only. It starts when T14 is merged, before T16
