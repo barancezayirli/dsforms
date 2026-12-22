@@ -110,3 +110,4 @@
 - 2026-12-22 02:53 T11 code review done: 2 Critical, 4 Important, 6 Suggestions; all decided. Tests for them start when a place is free
 - 2026-12-22 03:20 T10 tests for the findings at 35028cd (local); two more points decided, tests asked, then the fixes
 - 2026-12-22 03:22 F3 built (768616a): 3,000 of 3,000 stored in a rush. Two small ways to lose a write in a restore are said to be left; not accepted, the strict review looks for a way to close them. T11: tests for the findings started
+- 2026-12-22 03:26 T10 tests complete at 7d8545b (local); fixes started
