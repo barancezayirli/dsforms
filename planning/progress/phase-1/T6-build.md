@@ -31,6 +31,11 @@ fmt, lint, the affected packages' tests, the browser tests (242), the workflow s
 The gate ends at `test-check`, on two files the merge changed: `main_test.go` (T5's reason no longer matches the
 newest tests commit) and `internal/oldname/oldname_test.go`. Only `test-author` can accept them.
 
-For the test author:
-- `backup.holdOpen` (the old file held across the swap) has no test: removing it turns none red.
-- `internal/sqlfile` has no tests of its own, and `scripts/cover.sh` counts a package's own only.
+## Fix round 2
+
+Commit: 47e8a28. All unit tests, `TestRestoresBesideCommands` 5 times, `T6-docker.sh` and the browser tests (242) pass.
+
+The gate ends at its affected-tests step, on the time limit only: under `-race`,
+`TestACommandThatClosesDuringTheSwapLeavesTheRestoredLog` takes 41 s (1 s without), most likely its 60 MB write.
+It holds the restore mutex, so the `internal/backup` tests queued behind it are reported slow too.
+The test author's to change.
