@@ -34,6 +34,11 @@ func TestMain(m *testing.M) {
 	if err := os.Setenv("TMPDIR", dir); err != nil {
 		panic(err)
 	}
+	if os.Getenv(madeFolder) == "" { // or it is that of the process that started this one
+		if err := os.Setenv(madeFolder, dir); err != nil {
+			panic(err)
+		}
+	}
 	code := m.Run()
 	os.RemoveAll(dir)
 	os.Exit(code)

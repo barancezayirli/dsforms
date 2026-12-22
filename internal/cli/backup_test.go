@@ -4,7 +4,6 @@ import (
 	"database/sql"
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -13,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/barancezayirli/formward/internal/ownprocess"
 	"github.com/barancezayirli/formward/internal/store"
 )
 
@@ -249,21 +249,12 @@ func failsAndLeavesNothing(t *testing.T, temp, folder, reason string) {
 	}
 }
 
-// cutsOff is set for the process that TestABackupThatIsCutOffPartWay starts.
-const cutsOff = "CLI_TEST_CUTS_OFF"
-
 // TestABackupThatIsCutOffPartWay is GRD-AC11. The system lets a file grow to 64 KB
 // and then refuses, as a full disk does. The snapshot is there by then, and is larger.
 // That holds for every file of a process, the log that go test keeps of a test
 // included, so the test starts itself again as a process of its own, which keeps none.
 func TestABackupThatIsCutOffPartWay(t *testing.T) {
-	if os.Getenv(cutsOff) == "" {
-		again := exec.Command(os.Args[0], "-test.v", "-test.run", "^"+t.Name()+"$")
-		again.Env = append(os.Environ(), cutsOff+"=1")
-		said, err := again.CombinedOutput()
-		if err != nil || !strings.Contains(string(said), "--- PASS: "+t.Name()) {
-			t.Fatalf("in a process of its own: %v\n%s", err, said)
-		}
+	if !ownprocess.Is(t) {
 		return
 	}
 	newInstall(t)

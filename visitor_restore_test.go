@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/barancezayirli/formward/internal/config"
+	"github.com/barancezayirli/formward/internal/ownprocess"
 	"github.com/barancezayirli/formward/internal/store"
 )
 
@@ -77,6 +78,9 @@ func (s *aStranger) next(t *testing.T, r http.Handler) (mark string) {
 // started again.
 func TestAVisitorWhileBackupsAreRestored(t *testing.T) { // T14-M3, T14-M4, GRD-AC41
 	t.Parallel()
+	if !ownprocess.Is(t) {
+		return
+	}
 	path := filepath.Join(t.TempDir(), "own.db")
 	r, s := routerWith(t, serverDeps{cfg: config.Config{DBPath: path, RateBurst: 100_000, RatePerMinute: 100_000}})
 	all := posts(t, s)
@@ -173,6 +177,9 @@ func TestAVisitorWhileBackupsAreRestored(t *testing.T) { // T14-M3, T14-M4, GRD-
 // meanwhile was told that it is busy, and is stored when the other is through.
 func TestARestoreThatHasNoTurn(t *testing.T) {
 	t.Parallel()
+	if !ownprocess.Is(t) {
+		return
+	}
 	path, _ := watchedFile(t, 20) // not the half minute it really waits
 	r, s := routerWith(t, serverDeps{cfg: config.Config{DBPath: path}})
 	all := posts(t, s)
@@ -226,6 +233,9 @@ func TestARestoreThatHasNoTurn(t *testing.T) {
 // each has memory of its own.
 func TestWhoReadsDuringARestoreNeedsNoNewConnection(t *testing.T) {
 	t.Parallel()
+	if !ownprocess.Is(t) {
+		return
+	}
 	path, q := watchedFile(t, 0)
 	r, s := routerWith(t, serverDeps{cfg: config.Config{DBPath: path}})
 	v, content := admin(t, r), backupOf(t, s)

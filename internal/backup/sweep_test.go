@@ -77,3 +77,20 @@ func TestTheSweepGoesOnPastWhatItCantRemove(t *testing.T) { // T15-AC2
 		t.Errorf("T15-AC2 the log says %q, want %s and no other", said, stuck)
 	}
 }
+
+// Before the first start there is no folder, and so nothing in it. One that can't be
+// listed is another matter: whoever reads the log learns that nobody looked.
+func TestTheSweepSaysWhenItCouldNotLook(t *testing.T) { // T15-AC2
+	t.Parallel()
+	above := t.TempDir()
+	if removed, err := SweepStagedUploads(filepath.Join(above, "not there")); err != nil || removed != 0 {
+		t.Errorf("T15-AC2 with no folder it says %d removed, %v; want 0 and no error", removed, err)
+	}
+	file := filepath.Join(above, "a file")
+	if err := os.WriteFile(file, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if removed, err := SweepStagedUploads(file); err == nil || removed != 0 {
+		t.Errorf("T15-AC2 with a file in its place it says %d removed, %v; want 0 and an error", removed, err)
+	}
+}

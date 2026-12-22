@@ -37,6 +37,7 @@ formward/
 │   ├── oldname/               # The search for the old name, and what keeps it
 │   ├── postbox/               # A mail server that keeps what it gets, for tests
 │   ├── dbfail/                # A database that refuses queries, for tests
+│   ├── ownprocess/            # A test as a process of its own
 │   └── handler/               # HTTP handlers
 ├── templates/                 # Go html/template
 ├── static/                    # One vanilla JS file, no framework

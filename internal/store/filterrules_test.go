@@ -2,6 +2,10 @@ package store
 
 import (
 	"errors"
+	"fmt"
+	"maps"
+	"path/filepath"
+	"sync"
 	"testing"
 	"time"
 
@@ -119,6 +123,71 @@ func TestDeleteFilterRule(t *testing.T) {
 	}
 	if len(rules) != 0 {
 		t.Errorf("rule survived deletion: %v", rules)
+	}
+}
+
+// TestARuleCountsEachMessageOnceWhenManyArriveAtOnce: the count tells which rules do
+// work and which can go. Messages come through two programs that have the file open, half
+// of them held and half accepted. Each is counted on the rule that decided it, and on no
+// other. That the two agree when a write fails is asked in rush_test.go.
+func TestARuleCountsEachMessageOnceWhenManyArriveAtOnce(t *testing.T) { // T15-AC2, F3
+	t.Parallel()
+	path := filepath.Join(t.TempDir(), "forms.db")
+	one, err := New(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer one.Close()
+	other, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer other.Close()
+	seedForm(t, one, "f1")
+	ids := map[string]string{}
+	for value, kind := range map[string]string{"held.example": screen.KindBlock, "accepted.example": screen.KindAllow, "unused.example": screen.KindBlock} {
+		rule, err := one.AddFilterRule(kind, screen.TypeDomain, value, "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		ids[value] = rule.ID
+	}
+
+	const each = 6 // of either kind, through either program
+	start := make(chan struct{})
+	var ended sync.WaitGroup
+	for program, s := range map[string]*Store{"one": one, "other": other} {
+		for i := range each {
+			held := heldFixture(fmt.Sprint(program, "-held-", i), "f1", 9, time.Now())
+			held.RuleID = ids["held.example"]
+			accepted := Submission{ID: fmt.Sprint(program, "-accepted-", i), FormID: "f1", RawData: "{}", RuleID: ids["accepted.example"]}
+			ended.Go(func() {
+				<-start
+				if err := s.CreateHeldSubmission(held, 9, 5, nil); err != nil {
+					t.Error(err)
+				}
+			})
+			ended.Go(func() {
+				<-start
+				if err := s.CreateSubmission(accepted); err != nil {
+					t.Error(err)
+				}
+			})
+		}
+	}
+	close(start)
+	ended.Wait()
+
+	rules, err := one.ListFilterRules()
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := map[string]int{}
+	for _, rule := range rules {
+		got[rule.Value] = rule.Hits
+	}
+	if want := map[string]int{"held.example": 12, "accepted.example": 12, "unused.example": 0}; !maps.Equal(got, want) {
+		t.Errorf("the rules counted %v, want %v", got, want)
 	}
 }
 

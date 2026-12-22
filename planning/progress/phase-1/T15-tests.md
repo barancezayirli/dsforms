@@ -8,7 +8,6 @@ No stub. Red until the build: `cover_test.go`; signed_in_failure_test.go and aut
 | internal/mcpserver | 87.4 | 98.0 | harness_test.go (moved), refused_test.go |
 | internal/screen, addr, rules | 64.9, 55.9, 79.2 | 98.6, 91.5, 99.1 | new_rule_test.go, domain_test.go, dead_test.go |
 | internal/sender, internal/flash | 85.3, 76.5 | 99.3, 91.2 | reply_test.go; in flash_test.go |
-
 - **AC1**, `cover_test.go`, for the builder: main.go's package (".") is held to 80 and not 90; tooling is read from
   `tooling=` in workflow.conf, where `Makefile$` must not make "." tooling; an output with a `FAIL` line fails the check;
   a package without tests counts as 0; the line stays `under  <dir> …`. "The same check runs on GitHub" has no test yet: second part.
@@ -19,9 +18,7 @@ No stub. Red until the build: `cover_test.go`; signed_in_failure_test.go and aut
 ## Lines broken in a throwaway copy to see a test fail (the first line of each)
 - handler: 103 error checks switched off one by one, 55 found by the new tests and 14 more by the older ones. The 34
   that stay green only write a log line, say again what another line says too, or are in "Can't happen" below.
-- handler's lines, one by one: this note at a433ab7.
-- mcpserver: tools.go, 31 error checks, 16 checks of what a token may do, 6 of pages, limits and names
-- auth, flash, sender, screen, addr, rules: each new case
+- mcpserver: tools.go, 31 error checks, 16 checks of what a token may do, 6 of pages, limits and names; handler's, one by one: this note at a433ab7; auth, flash, sender, screen, addr, rules: each new case
 **The review's C1 to C4**: signing_out_test.go, token_unread_test.go, cover_test.go, empty_address_test.go. All green since the build.
 
 Can't happen, may stay: chart.go 84 and 87, overview.go 341, tokens.go 617, submit.go 242 and 290, waitlist_submit.go 114 and 170, oauth.go 134 and 316, submissions_reader.go 69.
@@ -34,7 +31,10 @@ Can't happen, may stay: chart.go 84 and 87, overview.go 341, tokens.go 617, subm
 | internal/ratelimit | 87.5 | 88.6 | in ratelimit_test.go; its two loops wait for F7, which replaces them |
 | internal/handler (digest.go) | 96.9 | 97.0 | in digest_test.go; `Start` waits for F7 |
 
-- Red until the build: `TestTheSweepIsOfThisFolderWhateverItsName` (backup.go 381) and `TestADatabaseInTroubleDoesNotBlameTheUpload` (restore.go 53).
+- Green since cc0f2eb: `TestTheSweepIsOfThisFolderWhateverItsName`, `TestADatabaseInTroubleDoesNotBlameTheUpload`. Red until the build: `TestAnEmptyDatabaseThatCantBeMadeDoesNotBlameTheUpload` (store.go, `Usable`).
 - Broken, and found: backup.go 74, 81, 138, 231, 235, 297, 391; restore.go 38; sqlfile.go 95, 164, 178, 188, 194, 198, 200; beside.go 25, 106; ratelimit.go 74, 134, 228; digest.go 60, 69, 108, 116.
+- `TestABackupOfEveryKindIsRestored`: 14 kinds, 28 restores and the same checks before and after. Each kind has a process of its own (`internal/ownprocess`): SQLite's memory
+  has one lock in a process. With -race at a load of 75 to 116, the slowest kind: 15.2 to 18.4 s before, 3.9 to 5.8 s now. So also the killed restore and four of the root.
+- `TestARuleCountsEachMessageOnceWhenManyArriveAtOnce` (F3): what filterrules_test.go held before, and many at once.
 - The files over 750 lines are split; datafile_test.go waits for F7.
 - Left: store (a stored message that can't be decoded, a held one saved half way), broadcaster, dirstate, root, GitHub's step, data_failure_test.go's refuser onto `dbfail`.
