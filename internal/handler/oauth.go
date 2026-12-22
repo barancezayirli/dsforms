@@ -163,9 +163,8 @@ type consentData struct {
 	// Fatal replaces the form: the request cannot be trusted enough to send the
 	// browser back to the client, so the page says so and goes nowhere.
 	Fatal string
-	// Error is a fixable problem with what was chosen.
-	Error string
-
+	// Error is what stops an approval that no one field is the reason of.
+	Error        string
 	Username     string
 	ClientName   string
 	RedirectHost string
@@ -214,7 +213,7 @@ func (h *OAuthHandler) AuthorizePage(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	h.renderConsent(w, r, client, req, accessChoice{Scopes: []string{string(mcpserver.ScopeRead)}, AllForms: true},
-		strings.Join(asked, ", "), "", http.StatusOK)
+		strings.Join(asked, ", "), nil, http.StatusOK)
 }
 
 // AuthorizeSubmit records the operator's decision.
@@ -247,9 +246,9 @@ func (h *OAuthHandler) AuthorizeSubmit(w http.ResponseWriter, r *http.Request) {
 	}
 
 	choice := readAccessChoice(r)
-	scopes, formIDs, err := choice.validate(h.Store)
-	if err != nil {
-		h.renderConsent(w, r, client, req, choice, "", capitalise(err.Error())+".", http.StatusOK)
+	scopes, formIDs, wrong := choice.validate(h.Store)
+	if len(wrong) > 0 {
+		h.renderConsent(w, r, client, req, choice, "", wrong, http.StatusOK)
 		return
 	}
 
@@ -287,7 +286,7 @@ func (h *OAuthHandler) trustedClient(w http.ResponseWriter, clientID, redirectUR
 	}
 	if err != nil {
 		log.Printf("oauth: looking up client %q: %v", clientID, err)
-		h.renderFatal(w, "This request could not be checked right now. Try again in a moment.")
+		h.renderStopped(w, http.StatusInternalServerError, "This request could not be checked right now. Try again in a moment.")
 		return store.OAuthClient{}, false
 	}
 	if !oauth.MatchRedirectURI(client.RedirectURIs, redirectURI) {
@@ -323,7 +322,7 @@ func (h *OAuthHandler) redirect(w http.ResponseWriter, r *http.Request, redirect
 	http.Redirect(w, r, to, http.StatusFound)
 }
 
-func (h *OAuthHandler) renderConsent(w http.ResponseWriter, r *http.Request, client store.OAuthClient, req oauth.AuthorizeRequest, choice accessChoice, askedFor, errMsg string, status int) {
+func (h *OAuthHandler) renderConsent(w http.ResponseWriter, r *http.Request, client store.OAuthClient, req oauth.AuthorizeRequest, choice accessChoice, askedFor string, wrong mistakes, status int) {
 	user, _ := auth.UserFromContext(r.Context())
 	forms, err := h.Store.ListForms(store.AllForms())
 	formsUnavailable := err != nil
@@ -338,11 +337,11 @@ func (h *OAuthHandler) renderConsent(w http.ResponseWriter, r *http.Request, cli
 	// Without the list, the page must not say there are no forms: on a consent
 	// screen that reads as "this reaches everything you will ever create".
 	fields.FormsUnavailable = formsUnavailable
+	fields.say(wrong)
 	h.renderPage(w, status, consentData{
 		accessFields:  fields,
 		AssetVer:      h.AssetVer,
 		Version:       h.Version,
-		Error:         errMsg,
 		AskedFor:      askedFor,
 		Username:      user.Username,
 		ClientName:    client.Name,
@@ -357,7 +356,13 @@ func (h *OAuthHandler) renderConsent(w http.ResponseWriter, r *http.Request, cli
 }
 
 func (h *OAuthHandler) renderFatal(w http.ResponseWriter, msg string) {
-	h.renderPage(w, http.StatusBadRequest, consentData{AssetVer: h.AssetVer, Version: h.Version, Fatal: msg})
+	h.renderStopped(w, http.StatusBadRequest, msg)
+}
+
+// renderStopped is the page with no way on: nothing is approved and the browser
+// goes nowhere.
+func (h *OAuthHandler) renderStopped(w http.ResponseWriter, status int, msg string) {
+	h.renderPage(w, status, consentData{AssetVer: h.AssetVer, Version: h.Version, Fatal: msg})
 }
 
 // renderPage sends the consent page. It carries a signed approval, so it must

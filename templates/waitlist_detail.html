@@ -40,7 +40,7 @@
           <td>{{template "person" (dict "Name" .Name "Email" .Under)}}</td>
           <td data-label="Position"><strong>#{{.Position}}</strong></td>
           <td class="nowrap" data-label="Joined">{{.Joined}}</td>
-          <td class="cell-end">
+          <td class="list-end">
             <form method="POST" action="/admin/waitlists/{{$.Waitlist.ID}}/entries/{{.ID}}/delete?page={{$page}}"
                   data-confirm-title="Remove {{.Label}}?" data-confirm="{{.Email}} is taken off this waitlist, and those after them move up one position. This can't be undone.">
               <button class="btn btn-quiet btn-icon sm" type="submit" title="Remove" aria-label="Remove {{.Label}}">

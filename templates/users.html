@@ -24,7 +24,7 @@
               {{else}}{{template "person" (dict "Name" .Username "Email" "Can do everything")}}{{end}}
             </td>
             <td class="nowrap" data-label="Added">{{.CreatedAt.Format "Jan 2, 2006"}}</td>
-            <td class="cell-end">
+            <td class="list-end">
               {{if not .IsYou}}
               <form method="POST" action="/admin/users/{{.ID}}/delete"
                     data-confirm-title="Remove {{.Username}}?" data-confirm="They are signed out at once and can't sign in again.">

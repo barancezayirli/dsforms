@@ -29,7 +29,7 @@
 .card-nums { display: flex; gap: 18px; margin-top: 14px; }
 .card-chart { display: block; width: 100%; height: 34px; margin-top: 12px; overflow: visible; }
 .card-actions { display: flex; gap: 8px; margin-top: 12px; }
-.card-actions > .btn:first-child { flex: 1; }
+.card-actions > .btn:first-child, .card-actions-even > .btn { flex: 1; }
 @media (min-width: 641px) {
   .card-actions > .btn { min-height: 36px; }
   .card-actions > .btn-icon { width: 36px; }
@@ -136,6 +136,21 @@
   .field-choice-grid > :last-child:nth-child(odd) { grid-column: 1 / -1; }
 }
 
+/* The last cell of a row, for its button; and the line under a name. */
+.list-end { text-align: right; }
+.list-under { display: block; font-size: 13px; color: var(--quiet); overflow-wrap: anywhere; }
+
+/* A choice with what it means under it, and the choices under one of them. */
+.field-picks { margin-bottom: 16px; }
+.field-picks > span:first-child { display: block; margin-bottom: 6px; font-size: 14px; font-weight: 550; }
+.field-pick { display: flex; gap: 11px; align-items: flex-start; padding: 8px 0; min-height: 44px; font-size: 14.5px; cursor: pointer; }
+.field-pick input { width: 18px; height: 18px; margin: 2px 0 0; flex: none; accent-color: var(--blue); }
+.field-pick > span { min-width: 0; overflow-wrap: anywhere; }
+.field-pick strong { font-weight: 550; }
+.field-pick small { display: block; font-size: 13px; color: var(--quiet); line-height: 1.45; }
+.field-pick small .i { vertical-align: -2px; margin-right: 4px; }
+.field-picks-under { margin-left: 29px; }
+
 /* — tag: plain, blue — */
 .tag { display: inline-flex; align-items: center; gap: 4px; padding: 2px 10px; border-radius: var(--radius-pill); background: var(--wash); color: var(--ink-2); font-size: 12.5px; font-weight: 550; white-space: nowrap; }
 .tag-blue { background: var(--blue-wash); color: var(--blue-ink); }
@@ -226,6 +241,7 @@
 /* — bare page: a page without the menu — */
 .bare { min-height: 100vh; display: grid; place-items: center; padding: 28px 16px; }
 .bare-box { width: min(380px, 100%); }
+.bare-box-wide { width: min(520px, 100%); }
 .bare-brand { justify-content: center; gap: 10px; margin-bottom: 2px; }
 .bare-brand .brand-mark { width: 30px; height: 30px; }
 .bare-brand .brand-word { font-size: 20px; }

@@ -72,6 +72,13 @@ type grantRow struct {
 	LastUsed     string
 }
 
+// noEnd is what the list says of a token that does not expire.
+const noEnd = "No end"
+
+// NameFocus says whether the focus belongs on the name: when the form is
+// opened, and after a mistake there.
+func (d tokenFormData) NameFocus() bool { return len(d.mistakes) == 0 || d.First("name") }
+
 // tokenRow is one token as the page renders it.
 type tokenRow struct {
 	store.APIToken
@@ -82,6 +89,7 @@ type tokenRow struct {
 	ScopeList string
 	LastUsed  string
 	Expires   string
+	Ended     bool
 
 	// Reach is what this token can see: "All forms", or the names of the ones it
 	// is bounded to. Names rather than ids, because an id tells an operator
@@ -92,6 +100,7 @@ type tokenRow struct {
 // scopeOption is one checkbox on the create form.
 type scopeOption struct {
 	Value       string
+	Label       string
 	Description string
 
 	// Caution is what the scope costs if the client holding it is not the one
@@ -129,6 +138,12 @@ type tokensData struct {
 	// in the response body of the POST that created it, it goes exactly one
 	// place.
 	NewToken string
+	// NewName is the name of the token that was just made.
+	NewName string
+
+	// A list that could not be read is not an empty one.
+	TokensUnread bool
+	GrantsUnread bool
 }
 
 // tokenFormData is the create form, which now lives on its own URL so it can be
@@ -136,6 +151,7 @@ type tokensData struct {
 type tokenFormData struct {
 	PageData
 	accessFields
+	mistakes
 	Error   string
 	Enabled bool
 	TTLDays int
@@ -163,6 +179,16 @@ type accessFields struct {
 	// then says so, rather than "no forms yet" — which on a consent page reads
 	// as "this will reach every form you ever create".
 	FormsUnavailable bool
+
+	// What is wrong with the choice, and where the focus belongs for it.
+	ScopesError, FormsError string
+	FocusScopes, FocusForms bool
+}
+
+// say puts what is wrong with a choice beside it.
+func (f *accessFields) say(wrong mistakes) {
+	f.ScopesError, f.FormsError = wrong.At("scopes"), wrong.At("forms")
+	f.FocusScopes, f.FocusForms = wrong.First("scopes"), wrong.First("forms")
 }
 
 // newAccessFields renders a choice back onto the form.
@@ -214,22 +240,29 @@ type formLister interface {
 }
 
 // validate turns a choice into the scopes and form ids to store. formIDs is
-// nil for every form.
+// nil for every form. It names everything that is wrong, at the field
+// "scopes" or "forms".
 //
 // ValidateScopes rather than ParseScopes: this is a person stating an intent,
 // and silently granting less than they ticked is how someone spends an hour
 // debugging a refusal the form could have named.
-func (c accessChoice) validate(fl formLister) (mcpserver.Scopes, []string, error) {
+func (c accessChoice) validate(fl formLister) (mcpserver.Scopes, []string, mistakes) {
+	var wrong mistakes
 	scopes, err := mcpserver.ValidateScopes(c.Scopes)
-	if err != nil {
-		return nil, nil, err
+	switch {
+	case len(c.Scopes) == 0:
+		wrong = append(wrong, mistake{"scopes", "Pick at least one thing it may do."})
+	case err != nil:
+		wrong = append(wrong, mistake{"scopes", capitalise(err.Error()) + "."})
 	}
-	if c.AllForms {
-		return scopes, nil, nil
+	var formIDs []string
+	if !c.AllForms {
+		if formIDs, err = validateForms(fl, c.Forms); err != nil {
+			wrong = append(wrong, mistake{"forms", capitalise(err.Error()) + "."})
+		}
 	}
-	formIDs, err := validateForms(fl, c.Forms)
-	if err != nil {
-		return nil, nil, err
+	if len(wrong) > 0 {
+		return nil, nil, wrong
 	}
 	return scopes, formIDs, nil
 }
@@ -240,7 +273,7 @@ func scopeOptions() []scopeOption {
 	out := make([]scopeOption, 0, len(mcpserver.AllScopes))
 	for _, s := range mcpserver.AllScopes {
 		out = append(out, scopeOption{
-			Value: string(s), Description: s.Describe(), Caution: s.Caution(),
+			Value: string(s), Label: capitalise(string(s)), Description: s.Describe(), Caution: s.Caution(),
 		})
 	}
 	return out
@@ -248,7 +281,7 @@ func scopeOptions() []scopeOption {
 
 // Page renders the token list.
 func (h *TokensHandler) Page(w http.ResponseWriter, r *http.Request) {
-	h.render(w, r, "")
+	h.render(w, r, "", "")
 }
 
 // NewPage serves the create form in both of its presentations.
@@ -266,7 +299,7 @@ func (h *TokensHandler) Page(w http.ResponseWriter, r *http.Request) {
 // the rejected-form path below re-renders their actual choice, because
 // re-ticking a box they cleared would be the handler overruling them.
 func (h *TokensHandler) NewPage(w http.ResponseWriter, r *http.Request) {
-	h.renderForm(w, r, "", "", accessChoice{Scopes: []string{string(mcpserver.ScopeRead)}, AllForms: true})
+	h.renderForm(w, r, "", nil, "", accessChoice{Scopes: []string{string(mcpserver.ScopeRead)}, AllForms: true})
 }
 
 // renderForm draws the create form, as a fragment when the drawer asked for it
@@ -274,10 +307,10 @@ func (h *TokensHandler) NewPage(w http.ResponseWriter, r *http.Request) {
 //
 // Both presentations are defined in one template and share one body, so they
 // cannot drift into offering different scopes.
-func (h *TokensHandler) renderForm(w http.ResponseWriter, r *http.Request, errMsg, name string, choice accessChoice) {
+func (h *TokensHandler) renderForm(w http.ResponseWriter, r *http.Request, errMsg string, wrong mistakes, name string, choice accessChoice) {
 	fragment := piece(w, r)
 	data := tokenFormData{
-		PageData: h.Shell(w, r, "New API token", "tokens"),
+		PageData: h.Shell(w, r, "New token", "tokens"),
 		Error:    errMsg,
 		Enabled:  h.MCPEnabled,
 		TTLDays:  h.TTLDays,
@@ -293,19 +326,26 @@ func (h *TokensHandler) renderForm(w http.ResponseWriter, r *http.Request, errMs
 	}
 	data.accessFields = newAccessFields(choice, forms)
 	data.FormsUnavailable = err != nil
+	data.mistakes = wrong
+	data.say(wrong)
 
-	if fragment {
-		h.send(w, "token_new.html", "drawer", http.StatusOK, data)
-		return
+	// A mistake at a field is no failure; a token that could not be saved is.
+	status, piece := http.StatusOK, "base"
+	if errMsg != "" {
+		status = http.StatusInternalServerError
 	}
-	h.Render(w, "token_new.html", data)
+	if fragment {
+		piece = "drawer"
+	}
+	h.send(w, "token_new.html", piece, status, data)
 }
 
 // render draws the list. Every exit that shows it goes through here, so the list
 // is always rebuilt from storage and never rendered stale.
 //
-// newToken is the raw value to show once, and only ever arrives from Create.
-func (h *TokensHandler) render(w http.ResponseWriter, r *http.Request, newToken string) {
+// newToken is the raw value to show once, and it and its name only ever arrive
+// from Create.
+func (h *TokensHandler) render(w http.ResponseWriter, r *http.Request, newToken, newName string) {
 	user, _ := auth.UserFromContext(r.Context())
 
 	data := tokensData{
@@ -314,6 +354,7 @@ func (h *TokensHandler) render(w http.ResponseWriter, r *http.Request, newToken 
 		OAuthEnabled: h.OAuthEnabled,
 		BaseURL:      h.Base.BaseURL,
 		NewToken:     newToken,
+		NewName:      newName,
 	}
 
 	tokens, err := h.Store.ListAPITokens(user.ID)
@@ -323,7 +364,7 @@ func (h *TokensHandler) render(w http.ResponseWriter, r *http.Request, newToken 
 		// "you have no tokens" — which would invite creating a duplicate of one
 		// that already exists.
 		log.Printf("tokens: list for %s: %v", user.ID, err)
-		data.Degraded = true
+		data.Degraded, data.TokensUnread = true, true
 	}
 	// Form names for the reach column. A failure degrades that one column to
 	// ids rather than the page, since an id is still an answer.
@@ -338,12 +379,17 @@ func (h *TokensHandler) render(w http.ResponseWriter, r *http.Request, newToken 
 	}
 
 	for _, t := range tokens {
+		expires := noEnd
+		if !t.ExpiresAt.IsZero() {
+			expires = t.ExpiresAt.Format("Jan 2, 2006")
+		}
 		data.Tokens = append(data.Tokens, tokenRow{
 			APIToken:  t,
 			ScopeList: strings.Join(t.Scopes, ", "),
 			Reach:     describeReach(t.Scope(), t.FormIDs, names),
 			LastUsed:  humanTime(t.LastUsedAt, "Never"),
-			Expires:   humanTime(t.ExpiresAt, "Never"),
+			Expires:   expires,
+			Ended:     !t.ExpiresAt.IsZero() && !t.ExpiresAt.After(time.Now()),
 		})
 	}
 
@@ -352,7 +398,7 @@ func (h *TokensHandler) render(w http.ResponseWriter, r *http.Request, newToken 
 		// Degraded for the reason the token list is: an empty section must not
 		// read as "nothing is connected" when it could not be read.
 		log.Printf("tokens: listing connected apps for %s: %v", user.ID, err)
-		data.Degraded = true
+		data.Degraded, data.GrantsUnread = true, true
 	}
 	for _, g := range grants {
 		// The address the approved code went to, not the client's first
@@ -409,24 +455,18 @@ func (h *TokensHandler) Create(w http.ResponseWriter, r *http.Request) {
 	name := strings.TrimSpace(r.FormValue("name"))
 	choice := readAccessChoice(r)
 
+	var wrong mistakes
+	switch {
+	case name == "":
+		wrong = append(wrong, mistake{"name", "Type a name."})
+	case len(name) > 64:
+		wrong = append(wrong, mistake{"name", "That name is too long — 64 characters at most."})
+	}
+	scopes, formIDs, access := choice.validate(h.Store)
 	// A refusal comes back on the form, carrying what was typed. Sending someone
 	// to the list on a typo drops them somewhere the form is not.
-	fail := func(msg string) {
-		h.renderForm(w, r, msg, name, choice)
-	}
-
-	if name == "" {
-		fail("Give the token a name, so you can tell it apart from the others later.")
-		return
-	}
-	if len(name) > 64 {
-		fail("That name is too long — 64 characters at most.")
-		return
-	}
-
-	scopes, formIDs, err := choice.validate(h.Store)
-	if err != nil {
-		fail(capitalise(err.Error()) + ".")
+	if wrong = append(wrong, access...); len(wrong) > 0 {
+		h.renderForm(w, r, "", wrong, name, choice)
 		return
 	}
 
@@ -438,7 +478,7 @@ func (h *TokensHandler) Create(w http.ResponseWriter, r *http.Request) {
 	raw, tok, err := h.Store.CreateAPIToken(user.ID, name, scopes.Strings(), formIDs, expiry)
 	if err != nil {
 		log.Printf("tokens: create for %s: %v", user.ID, err)
-		fail("That token could not be created.")
+		h.renderForm(w, r, "That token could not be made. Try again.", nil, name, choice)
 		return
 	}
 	// The id and the scopes, never the value. This line is the reason the value
@@ -446,7 +486,7 @@ func (h *TokensHandler) Create(w http.ResponseWriter, r *http.Request) {
 	log.Printf("tokens: created %s (%q, scopes %s, %s) for user %s",
 		tok.ID, tok.Name, scopes, tok.Scope(), user.Username)
 
-	h.render(w, r, raw)
+	h.render(w, r, raw, name)
 }
 
 // describeReach says what a token or a connected app can see, in form names.
