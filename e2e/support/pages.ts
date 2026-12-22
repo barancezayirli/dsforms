@@ -53,6 +53,7 @@ export const pages: PageEntry[] = [
   { name: 'search', route: '/admin/search', path: (d) => `/admin/search?q=${encodeURIComponent(d.message.text)}`, shows: (d) => d.form.name, ...seeded },
   { name: 'search, nothing found', route: '/admin/search', path: '/admin/search?q=zzqxnothing', ...seeded },
   { name: 'quarantine', route: '/admin/quarantine', path: (d) => `/admin/quarantine?sel=${d.held.id}`, shows: (d) => d.held.from, ...seeded },
+  { name: 'quarantine, the list', route: '/admin/quarantine', path: '/admin/quarantine', shows: (d) => d.held.from, ...seeded },
   { name: 'rules', route: '/admin/rules', path: '/admin/rules', shows: (d) => d.rule.value, ...seeded },
   { name: 'waitlists', route: '/admin/waitlists', path: '/admin/waitlists', shows: (d) => d.waitlist.name, ...seeded },
   { name: 'waitlist', route: '/admin/waitlists/{id}', path: (d) => `/admin/waitlists/${d.waitlist.id}`, shows: (d) => d.waitlist.email, ...seeded },

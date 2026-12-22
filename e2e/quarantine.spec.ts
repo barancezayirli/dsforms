@@ -26,17 +26,38 @@ async function quarantine(page: Page, people: string[]): Promise<{ form: string;
   await write(page, form, people.map((name, i) => ({ name, email: `person${i}@example.com`, message: `${wrote(name)} <a href="http://example.com/${i}">offer</a>` })));
   await page.goto('/admin/quarantine');
   const names = await senders(page);
-  expect(names.toSorted(), 'all are held').toEqual(people.toSorted());
+  if (people.length <= 25) expect(names.toSorted(), 'all are held').toEqual(people.toSorted());
+  else expect(names, 'the first page is full').toHaveLength(25);
   return { form, names };
 }
 
 const everyone = Array.from({ length: 25 }, (_, i) => `Person ${String(i).padStart(2, '0')}`);
 
-/** The panel begins at the top of the window, with who wrote it in sight. */
-async function atTheTop(page: Page, name: string): Promise<void> {
-  await expect(panel(page).getByText(wrote(name))).toBeVisible();
-  await expect(panel(page).locator('.person-name')).toBeInViewport();
-  await expect.poll(async () => { const { y } = (await panel(page).boundingBox())!; return y >= -1 && y <= 100 ? 'at the top' : `at ${y}`; }).toBe('at the top');
+/** The open message begins in sight: its first line is not covered by anything, and neither is who wrote it. */
+async function beginsInSight(page: Page, name: string, when = name): Promise<void> {
+  await expect(panel(page).getByText(wrote(name)), when).toBeVisible();
+  const lines = () => panel(page).evaluate((el) => {
+    const seen = (at: Element | Range) => {
+      const box = at.getBoundingClientRect();
+      const hits = [box.top + 1, box.bottom - 1].map((y) => document.elementFromPoint(box.left + Math.min(box.width / 2, 20), y));
+      return hits.every((hit) => hit && el.contains(hit)) ? 'in sight' : `${Math.round(box.top)} to ${Math.round(box.bottom)}, behind ${hits.map((hit) => hit?.className || hit?.tagName || 'the edge of the window')}`;
+    };
+    const walk = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+    while (walk.nextNode() && !(walk.currentNode.textContent!.trim() && walk.currentNode.parentElement!.checkVisibility())) { /* the next */ }
+    const first = document.createRange();
+    first.selectNodeContents(walk.currentNode);
+    return { first: seen(first), who: seen(el.querySelector('.person-name')!) };
+  });
+  await expect.poll(lines, when).toEqual({ first: 'in sight', who: 'in sight' });
+}
+
+const heldMessage = (name: string) => `Held message from ${name}`;
+
+/** The panel has the focus, and a screen reader says what it is and who wrote it. */
+async function panelHasTheFocus(page: Page, name: string, when = name): Promise<void> {
+  await expect.poll(async () => (await focused(page)).where, when).toBe('the open held message');
+  await expect(page.locator(':focus'), when).toHaveAccessibleName(heldMessage(name));
+  expect(await page.locator(':focus').evaluate((el) => el.getAttribute('role') ?? el.tagName.toLowerCase()), `${when}: what it is`).toMatch(/^(?:region|article|group|complementary|section|aside)$/);
 }
 
 /** Chooses 50 rows, opens a message below the first 25 and deletes it: the list still has as many rows. */
@@ -65,7 +86,7 @@ async function keepsFiftyRows(page: Page, scripts: boolean): Promise<void> {
 }
 
 test.describe('GRD-AC23, GRD-AC24: it fits, and can be read in both themes', () => {
-  for (const entry of pages.filter((p) => ['quarantine', 'quarantine, nothing held', 'rules', 'rules, none'].includes(p.name))) {
+  for (const entry of pages.filter((p) => ['quarantine', 'quarantine, the list', 'quarantine, nothing held', 'rules', 'rules, none'].includes(p.name))) {
     test.describe(entry.data === 'empty' ? 'a new install' : 'an app in use', () => {
       if (entry.data === 'empty') test.use({ baseURL: async ({ emptyApp }, use) => use(emptyApp.url) });
       test(entry.name, async ({ page, allowStatus, seeded }) => {
@@ -77,6 +98,25 @@ test.describe('GRD-AC23, GRD-AC24: it fits, and can be read in both themes', () 
   }
 });
 
+test('T11 U8: the score runs from the light blue of the meter to the blue of what is good, in both themes', async ({ page, allowStatus, seeded }) => {
+  await open(page, allowStatus, pages.find((p) => p.name === 'quarantine')!, seeded);
+  for (const colorScheme of ['light', 'dark'] as const) {
+    await page.emulateMedia({ colorScheme });
+    const { drawn, tokens } = await panel(page).locator('.meter > i').evaluate((el) => {
+      const colour = (token: string) => {
+        const probe = document.createElement('i');
+        probe.style.color = `var(${token})`;
+        document.body.append(probe);
+        const { color } = getComputedStyle(probe);
+        probe.remove();
+        return color;
+      };
+      return { drawn: getComputedStyle(el).backgroundImage, tokens: ['--meter', '--chart-good'].map(colour) };
+    });
+    expect.soft(drawn.startsWith('linear-gradient') ? drawn.match(/rgba?\([^)]*\)/g) : drawn, colorScheme).toEqual(tokens);
+  }
+});
+
 test.describe('in an app of its own', () => {
   test.use(inOwnApp);
 
@@ -85,8 +125,8 @@ test.describe('in an app of its own', () => {
     const { names } = await quarantine(page, everyone);
     const last = names.at(-1)!;
     await link(page, last).click();
-    await atTheTop(page, last);
-    expect((await focused(page)).where, 'the focus goes along').toBe('the open held message');
+    await beginsInSight(page, last);
+    await panelHasTheFocus(page, last);
     await panel(page).getByRole('link', { name: 'Back to the list' }).or(panel(page).getByRole('button', { name: 'Back to the list' })).click();
     await expect(link(page, last)).toBeInViewport({ ratio: 1 });
     await expect(panel(page).locator('.person-name')).not.toBeInViewport();
@@ -101,7 +141,7 @@ test.describe('in an app of its own', () => {
       let failed = 0;
       await page.route('**/admin/quarantine?*', (route) => (route.request().headers()['x-fragment'] ? (failed++, fail(route)) : route.fallback()));
       await link(page, names[n]!).click();
-      await atTheTop(page, names[n]!);
+      await beginsInSight(page, names[n]!);
       expect(failed, 'the panel was asked for').toBe(1);
       await page.unrouteAll();
     }
@@ -139,6 +179,8 @@ test.describe('in an app of its own', () => {
         }
         await expect(link(page, name), 'it is not held any more').toHaveCount(0);
         await expect.poll(() => focused(page), `after ${name}`).toMatchObject({ where: 'a row', row: next, shown: true });
+        await expect(panel(page).getByText(wrote(next)), 'and is the one that is open').toBeVisible(); // T11 U5
+        await expect(rows(page).filter({ has: page.locator('[aria-current="true"]') }).locator('.person-name')).toHaveText([next]);
       };
       await press(names[1]!, names[2]!);
       await press(names[3]!, names[2]!); // The last of the list: the one before it.
@@ -226,6 +268,96 @@ test.describe('in an app of its own', () => {
     }
   });
 
+  for (const scripts of [true, false]) {
+    test.describe(`JavaScript ${scripts ? 'on' : 'off'}`, () => {
+      test.use({ javaScriptEnabled: scripts });
+
+      test('T11 U3: an opened message begins below the head of the page, from the top and from far down', async ({ page }) => {
+        const { names } = await quarantine(page, everyone);
+        for (const size of [wide, { width: 1440, height: 900 }, phone]) {
+          for (const n of [0, 12, 24]) {
+            await page.setViewportSize(size);
+            await page.goto('/admin/quarantine');
+            await link(page, names[n]!).scrollIntoViewIfNeeded();
+            await link(page, names[n]!).click();
+            await beginsInSight(page, names[n]!, `row ${n + 1} of 25 at ${size.width}`);
+          }
+        }
+      });
+
+      test('T11 U7: a phone shows the list or the open message, never both, and a wide screen shows both', async ({ page }) => {
+        await quarantine(page, [...everyone, ...Array.from({ length: 8 }, (_, i) => `Later ${i}`)]); // two pages
+        const shows = async (what: 'the list' | 'the message' | 'both', when: string) => {
+          await expect(rows(page).first(), `${when}: the list`).toBeVisible({ visible: what !== 'the message' });
+          await expect(panel(page).locator('.person-name'), `${when}: the message`).toBeVisible({ visible: what !== 'the list' });
+          await expect(bar(page), `${when}: the bar`).toBeVisible({ visible: what !== 'the message' });
+        };
+        const yes = async () => { if (scripts) await page.getByRole('dialog').getByRole('button', { name: 'Delete', exact: true }).click(); };
+        const back = () => panel(page).getByRole('link', { name: 'Back to the list' }).or(panel(page).getByRole('button', { name: 'Back to the list' }));
+
+        for (const [path, open] of [['/admin/quarantine', 1], ['/admin/quarantine?page=2', 1]] as const) {
+          await page.setViewportSize(phone);
+          await page.goto(path);
+          await shows('the list', `${path} on a phone, none chosen`);
+          const people = await senders(page);
+          await link(page, people[open]!).click();
+          await shows('the message', `${path} on a phone, one chosen`);
+          await expect(panel(page).locator('.person-name')).toHaveText(people[open]!);
+          await page.setViewportSize(wide);
+          await shows('both', `${path}, the window made wide`);
+          await expect(back()).toBeHidden();
+          await page.setViewportSize(phone);
+          await back().click();
+          await shows('the list', `${path} on a phone, after "Back to the list"`);
+          expect(await senders(page), 'the same page of it').toEqual(people);
+          await expect(link(page, people[open]!), 'at its row').toBeInViewport({ ratio: 1 });
+          if (scripts) await expect.poll(() => focused(page), 'the focus is on the row').toMatchObject({ where: 'a row', row: people[open] });
+
+          await link(page, people[open]!).click();
+          await panel(page).getByRole('button', { name: 'Delete', exact: true }).click();
+          await yes();
+          await expect(page.getByText('1 submission deleted.')).toBeVisible();
+          const next = people[open + 1]!;
+          await shows('the message', `${path} on a phone, after "Delete"`);
+          await expect(panel(page).locator('.person-name'), 'the next one').toHaveText(next);
+          await panelHasTheFocus(page, next, 'the next one');
+          await beginsInSight(page, next, 'the next one');
+          await panel(page).getByRole('button', { name: 'Not spam', exact: true }).click();
+          await expect(page.getByText(/^Restored to Contact as unread/)).toBeVisible();
+          await shows('the message', `${path} on a phone, after "Not spam"`);
+          await expect(panel(page).locator('.person-name')).not.toHaveText(next);
+        }
+        await page.setViewportSize(wide);
+        await page.goto('/admin/quarantine');
+        await shows('both', 'a wide screen, none chosen');
+        await expect(panel(page).locator('.person-name'), 'the first of the list').toHaveText((await senders(page))[0]!);
+      });
+
+      test('T11 U7: on a phone, with the last one gone, the page says that the quarantine is clear', async ({ page }) => {
+        await page.setViewportSize(phone);
+        const { names } = await quarantine(page, ['Ada', 'Kenji']);
+        await link(page, names[0]!).click();
+        for (const name of names) {
+          await expect(panel(page).locator('.person-name')).toHaveText(name);
+          await panel(page).getByRole('button', { name: 'Not spam', exact: true }).click();
+          await expect(page.getByText(/^Restored to Contact as unread/)).toBeVisible();
+        }
+        await expect(page.getByText('Quarantine is clear')).toBeVisible();
+      });
+    });
+  }
+
+  test('T11 U6: each message that is opened in the panel is said by its sender', async ({ page }) => {
+    await page.setViewportSize(wide);
+    const { names } = await quarantine(page, ['Ada', 'Kenji <b>Watanabe</b> & "Co"', 'Omar']);
+    await expect(page.getByLabel(heldMessage(names[0]!), { exact: true }), 'the first, before any is opened').toBeVisible();
+    for (const n of [2, 1, 0]) {
+      await link(page, names[n]!).click();
+      await expect(panel(page).getByText(wrote(names[n]!))).toBeVisible();
+      await panelHasTheFocus(page, names[n]!);
+    }
+  });
+
   test.describe('with JavaScript off, on a phone', () => {
     test.use({ javaScriptEnabled: false, viewport: phone });
 
@@ -237,13 +369,15 @@ test.describe('in an app of its own', () => {
       const { form, names } = await quarantine(page, everyone.slice(0, 12));
       const last = names.at(-1)!;
       await link(page, last).click();
-      await atTheTop(page, last);
+      await beginsInSight(page, last);
       await panel(page).getByRole('link', { name: 'Back to the list' }).click();
       await expect(link(page, last)).toBeInViewport({ ratio: 1 });
 
       await link(page, last).click();
       await panel(page).getByRole('button', { name: 'Delete', exact: true }).click();
       await expect(page.getByText('1 submission deleted.')).toBeVisible();
+      await panel(page).getByRole('link', { name: 'Back to the list' }).click(); // the next one is open (T11 U7)
+      await expect(rows(page).first()).toBeVisible();
       expect(await senders(page)).toEqual(names.slice(0, -1));
 
       for (const [button, picked] of [['Not spam', [1, 3]], ['Delete', [0, 2]]] as const) {

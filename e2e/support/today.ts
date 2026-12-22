@@ -68,10 +68,19 @@ export const today: Record<string, { words: string[]; controls: string[]; headin
   search: { words: ['1 result for', 'A visitor', 'Contact', 'Please call me about order'], controls: ['A A visitor'] },
   'search, nothing found': { words: ['0 results for zzqxnothing', 'Nothing matched', 'Held submissions are not searched'], controls: ['Check quarantine'] },
   quarantine: {
-    words: ['Auto-deleted after 30 days', 'threshold 6', 'Awaiting review', 'Retention', 'A seller', '2001:db8::', 'why it was held', 'score 6 / 6', 'Link markup', 'field message', 'Restoring moves this submission back'],
+    words: ['threshold 6', 'A seller', '2001:db8::', 'why it was held', 'score 6 / 6', 'Link markup', 'field message', 'Restoring moves this submission back'],
     controls: ['Tune filter', 'Empty quarantine', 'Select this submission from A seller', 'A seller', 'Not spam', 'Delete', 'Block this IP address', 'Block this sender', 'Always allow this sender', 'Report a mistake', 'Rows'],
     headings: ['From', 'Signals', 'Score'],
     onlyOnAPhone: ['Back to the list'], // GRD-AC45: a wide screen has the list beside it
+    notOnAPhone: ['Select', 'A seller', 'Not spam', 'Delete', 'Rows'], // T11 U7: the list is behind "Back to the list"
+  },
+  // The same page with no message chosen: a phone shows the list alone (T11 U7).
+  'quarantine, the list': {
+    words: ['Auto-deleted after 30 days', 'threshold 6', 'Awaiting review', 'Retention', 'A seller', '2001:db8::', 'Link markup'],
+    controls: ['Tune filter', 'Empty quarantine', 'Select this submission from A seller', 'A seller', 'Not spam', 'Delete', 'Rows'],
+    headings: ['From', 'Signals', 'Score'],
+    onlyOnAPhone: ['Back to the list'],
+    notOnAPhone: ['Back to the list', 'Not spam', 'Delete', 'Block this', 'Always allow', 'Report a mistake'],
   },
   rules: {
     words: ['Blocklist', 'Custom keywords', 'Score threshold', 'Allowlist'],

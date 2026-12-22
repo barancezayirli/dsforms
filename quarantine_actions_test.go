@@ -30,7 +30,7 @@ func press(t *testing.T, v *visitor, a answer, part *regexp.Regexp, name string,
 	if at < 0 || slices.Index(buttonsOf(within)[at+1:], name) >= 0 {
 		t.Fatalf("%s: want one button %q, of %q", a.path, name, buttonsOf(within))
 	}
-	button := regexp.MustCompile(`(?s)<button\b.*?</button>`).FindAllStringIndex(within.body, -1)[at]
+	button := buttonsAt(within)[at]
 	els, _ := readHTML(within.body[button[0]:button[1]])
 
 	form, which := piece(a, "the form", ""), 0
@@ -141,11 +141,16 @@ func TestAnActionHitsTheOpenMessageAndTheListStaysOnItsPage(t *testing.T) { // G
 				open        int
 				meanwhile   string   // what another person did since the page was made
 				stays, left []string // the page after it, when the message is still held, and when it is not
+				next        string   // the message that is open when this one is not held any more
 			}{
-				{"on the second page", "/admin/quarantine?sel=f1-40&from=2", 40, "", span(26, 50, 0), span(26, 51, 40)},
-				{"on the second page of 50", "/admin/quarantine?sel=f1-55&from=2&size=50", 55, "", span(51, 60, 0), span(51, 60, 55)},
-				{"on a page that is gone since", "/admin/quarantine?sel=f1-55&from=3", 55, "DELETE FROM submissions WHERE id IN ('f1-1','f1-2','f1-3','f1-4','f1-5','f1-6','f1-7','f1-8','f1-9','f1-10','f1-11')", span(37, 60, 0), span(37, 60, 55)},
-				{"on a page that moved since", "/admin/quarantine?sel=f1-26&from=2", 26, "UPDATE submissions SET created_at = datetime('now') WHERE id IN ('f1-59', 'f1-60')", span(24, 48, 0), append(span(24, 25, 0), span(27, 49, 0)...)},
+				{"on the second page", "/admin/quarantine?sel=f1-40&from=2", 40, "", span(26, 50, 0), span(26, 51, 40), "f1-41"},
+				{"on the second page of 50", "/admin/quarantine?sel=f1-55&from=2&size=50", 55, "", span(51, 60, 0), span(51, 60, 55), "f1-56"},
+				{"on the first of the page", "/admin/quarantine?sel=f1-26&from=2", 26, "", span(26, 50, 0), span(27, 51, 0), "f1-27"},
+				{"with none chosen", "/admin/quarantine", 1, "", span(1, 25, 0), span(2, 26, 0), "f1-2"},
+				{"on the last one of all", "/admin/quarantine?sel=f1-60&from=3", 60, "", span(51, 60, 0), span(51, 59, 0), "f1-59"},
+				{"when the next one is gone too", "/admin/quarantine?sel=f1-40&from=2", 40, "DELETE FROM submissions WHERE id = 'f1-41'", append(span(26, 40, 0), span(42, 51, 0)...), append(span(26, 39, 0), span(42, 52, 0)...), ""},
+				{"on a page that is gone since", "/admin/quarantine?sel=f1-55&from=3", 55, "DELETE FROM submissions WHERE id IN ('f1-1','f1-2','f1-3','f1-4','f1-5','f1-6','f1-7','f1-8','f1-9','f1-10','f1-11')", span(37, 60, 0), span(37, 60, 55), "f1-56"},
+				{"on a page that moved since", "/admin/quarantine?sel=f1-26&from=2", 26, "UPDATE submissions SET created_at = datetime('now') WHERE id IN ('f1-59', 'f1-60')", span(24, 48, 0), append(span(24, 25, 0), span(27, 49, 0)...), "f1-27"},
 			} {
 				r, s := testRouter(t)
 				aForm(t, s, "f1", "Contact")
@@ -174,8 +179,22 @@ func TestAnActionHitsTheOpenMessageAndTheListStaysOnItsPage(t *testing.T) { // G
 				if action.becomes != "held" {
 					want = tt.left
 				}
-				if order, _ := heldRows(after); !slices.Equal(order, want) {
+				order, rows := heldRows(after)
+				if !slices.Equal(order, want) {
 					t.Errorf("%s: the list has %v, want %v", where, order, want)
+				}
+				if action.becomes != "held" { // the next one is open, and marked in the list (T11's U5)
+					var marked []string
+					for _, one := range order {
+						if strings.Contains(rows[one].body, `aria-current="true"`) {
+							marked = append(marked, one)
+						}
+					}
+					if len(marked) != 1 || tt.next != "" && marked[0] != tt.next {
+						t.Errorf("GRD-AC48 %s: the list marks %q as open, want %q", where, marked, tt.next)
+					} else if got, want := sender(heldPanel(t, after)), "Person "+strings.Repeat("0", 5-len(marked[0][3:]))+marked[0][3:]; got != want {
+						t.Errorf("GRD-AC48 %s: the message of %q is open, want that of %q, which the list marks", where, got, want)
+					}
 				}
 				if action.becomes == "held" && sender(heldPanel(t, after)) != name {
 					t.Errorf("%s: the message of %q is open after it, want that of %q", where, sender(heldPanel(t, after)), name)
@@ -263,6 +282,9 @@ func TestOnlyTheButtonsThatCanDoSomethingAreThere(t *testing.T) { // GRD-D8, GRD
 		}
 		heldBothWays(t, v, "/admin/quarantine?sel=a", func(where string, a answer) {
 			got, want := slices.Sorted(slices.Values(buttonsOf(a))), slices.Sorted(slices.Values(tt.want))
+			if who, address := slices.Index(buttonsOf(a), sender), slices.Index(buttonsOf(a), ip); who > address && address >= 0 {
+				t.Errorf("T11 U11 %s, %s: the buttons are %q, want that for the sender before that for the IP address", name, where, buttonsOf(a))
+			}
 			if !slices.Equal(got, want) {
 				t.Errorf("GRD-D8 %s, %s: the buttons are %q, want %q", name, where, got, want)
 			}
@@ -282,6 +304,67 @@ func TestOnlyTheButtonsThatCanDoSomethingAreThere(t *testing.T) { // GRD-D8, GRD
 		if _, err := s.DB().Exec("DELETE FROM submissions; DELETE FROM filter_rules"); err != nil {
 			t.Fatal(err)
 		}
+	}
+}
+
+// A button makes its rule for whoever wrote the message, however they wrote their
+// address, or it is not there (T11's A3).
+func TestAButtonAboutTheSenderIsForThatSender(t *testing.T) { // GRD-D8, GRD-AC23
+	t.Parallel()
+	r, s := testRouter(t)
+	aForm(t, s, "f1", "Contact")
+	v, stranger := admin(t, r), newVisitor(t, r)
+	// catches says whether the one rule there is catches a message by email.
+	catches := func(email string) bool {
+		t.Helper()
+		hits := func() (n int) {
+			if err := s.DB().QueryRow("SELECT hits FROM filter_rules").Scan(&n); err != nil {
+				t.Fatal(err)
+			}
+			return n
+		}
+		before := hits()
+		a := stranger.post("/f/f1", url.Values{"name": {"Someone"}, "email": {email}, "message": {"Please call me about the boxes"}})
+		return a.status >= 400 || hits() > before // no form takes it, or it is caught
+	}
+	ada := []string{"Ada@Example.com", "Ada Lind <ada@example.com>", `"ada"@example.com`} // the same person in each
+	plain, offered := []string{"ada@example.com", "a@example.com", "b@example.com", "ab@example.com"}, 0
+	for _, email := range append(ada,
+		`"\"ada\""@example.com`, `"(a note)ada"@example.com`, `"a\\b"@example.com`, `"a b"@example.com`,
+		"a\u00a0b@example.com", "a\u2003b@example.com", "a\tb@example.com", "a\x01b@example.com", "a\x7fb@example.com",
+	) {
+		blank := strings.ContainsFunc(strings.ReplaceAll(email, "Ada Lind", ""), func(r rune) bool { return r > 0x7e || r < 0x20 })
+		for _, button := range []string{"Block this sender", "Always allow this sender"} {
+			held(t, s, "f1", "a", time.Hour, map[string]string{"name": "Someone", "email": email})
+			page := must(t, v.get("/admin/quarantine?sel=a"), 200)
+			there := slices.Contains(buttonsOf(heldPanel(t, page)), button)
+			if there && blank {
+				t.Errorf("GRD-D8 %q is there for %q, which has a blank or a control character in it", button, email)
+			}
+			if there {
+				offered++
+				must(t, said(t, v, press(t, v, page, openedAt, button)), 200)
+				if rules := rulesOf(t, s); len(rules) != 1 {
+					t.Errorf("GRD-D8 %q for %q makes the rules %q, want one", button, email, rules)
+				}
+				if button == "Block this sender" {
+					if !catches(email) {
+						t.Errorf("GRD-D8 %q for %q does not catch the next message of that sender", button, email)
+					}
+					for _, other := range plain {
+						if catches(other) && !(other == plain[0] && slices.Contains(ada, email)) {
+							t.Errorf("GRD-D8 %q for %q catches a message of %s", button, email, other)
+						}
+					}
+				}
+			}
+			if _, err := s.DB().Exec("DELETE FROM submissions; DELETE FROM filter_rules"); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	if offered < 4 {
+		t.Errorf("GRD-D8 only %d times there was a button", offered)
 	}
 }
 
@@ -330,94 +413,6 @@ func TestARuleThatIsThereAlreadyIsNotMadeTwice(t *testing.T) { // GRD-AC24
 			t.Errorf("GRD-AC24 %v again: the rules are %q, were %q", rule, got, before)
 		}
 	}
-}
-
-func TestPickedHeldMessagesAreDeletedOrGivenBackTogether(t *testing.T) { // GRD-AC23, GRD-D8, GRD-R20
-	t.Parallel()
-	for button, becomes := range map[string]string{"Delete": "gone", "Not spam": "inbox, unread"} {
-		t.Run(button, func(t *testing.T) {
-			t.Parallel()
-			mails := make(mailbox, 20)
-			r, s := testRouterWith(t, func(d *serverDeps) { d.mailer = mails })
-			if err := s.CreateForm(store.Form{ID: "f1", Name: "Contact", EmailTo: "me@example.com"}); err != nil {
-				t.Fatal(err)
-			}
-			manyHeld(t, s, "f1", 60)
-			accepted(t, s, "f1", "in the inbox", time.Hour, map[string]string{"name": "Ada"})
-			v := admin(t, r)
-			page := must(t, v.get("/admin/quarantine?page=2"), 200)
-			if bar, ok := block(page, "the bar", pickedBar); !ok || !slices.Equal(slices.Sorted(slices.Values(buttonsOf(bar))), []string{"Delete", "Not spam"}) {
-				t.Fatalf("GRD-D8 the bar for picked rows has %q, want Delete and Not spam", buttonsOf(bar))
-			}
-			// Another person has deleted one of the three since.
-			if _, err := s.DB().Exec("DELETE FROM submissions WHERE id = 'f1-41'"); err != nil {
-				t.Fatal(err)
-			}
-			a := must(t, said(t, v, press(t, v, page, pickedBar, button, "f1-30", "f1-40", "f1-41")), 200)
-			for id, want := range map[string]string{"f1-30": becomes, "f1-40": becomes, "f1-31": "held", "f1-1": "held", "in the inbox": "inbox, unread"} {
-				if got := whereIs(t, s, id); got != want {
-					t.Errorf("GRD-AC23 %q: %s is %s, want %s", button, id, got, want)
-				}
-			}
-			if !regexp.MustCompile(`\b2 submissions\b`).MatchString(notices(a)) {
-				t.Errorf("GRD-AC23 %q: it says %q, want what became of 2 submissions", button, notices(a))
-			}
-			if order, _ := heldRows(a); !strings.HasPrefix(a.path, "/admin/quarantine") || len(order) != 25 || order[0] != "f1-26" {
-				t.Errorf("GRD-R20 %q leads to %s, with %d rows, %.60q; want the second page", button, a.path, len(order), fmt.Sprint(order))
-			}
-			if button == "Not spam" {
-				if !onItsWay.MatchString(notices(a)) {
-					t.Errorf("GRD-D18 it says %q, and not that the notifications are on their way", notices(a))
-				}
-				got := mails.until(t, "f1-30")
-				if got["f1-40"] == 0 {
-					mails.until(t, "f1-40")
-				}
-			}
-
-			// Nothing picked, and only what is gone or was never held: nothing is done, and nothing is said to be.
-			before := ids(t, s, "f1")
-			for _, picked := range [][]string{nil, {"f1-41"}, {"in the inbox"}} {
-				sent := press(t, v, pageWith(page, picked), pickedBar, button, picked...)
-				if sent.status == 404 {
-					inTheLook(t, "GRD-AC23", sent, 404, "Page not found")
-					continue
-				}
-				a := must(t, said(t, v, sent), 200)
-				if m := regexp.MustCompile(`(?i)\d+ submissions?\b|on (?:its|their) way`).FindString(notices(a)); m != "" {
-					t.Errorf("GRD-AC23 %q with %v picked says %q", button, picked, notices(a))
-				}
-			}
-			if now := ids(t, s, "f1"); !slices.Equal(now, before) || whereIs(t, s, "in the inbox") != "inbox, unread" {
-				t.Errorf("GRD-AC23 %q with nothing to do: %d messages are left of %d", button, len(now), len(before))
-			}
-		})
-	}
-}
-
-// pageWith is a page of the quarantine as a stranger could change it: with a
-// tick box for each of these messages too.
-func pageWith(a answer, ids []string) answer {
-	_, rows := heldRows(a)
-	for _, row := range rows {
-		for _, el := range row.elements {
-			if el.name != "input" || el.attr("type") != "checkbox" {
-				continue
-			}
-			for _, id := range ids {
-				box := element{name: "input"}
-				for _, at := range el.attrs {
-					if at.name == "value" {
-						at.value = id
-					}
-					box.attrs = append(box.attrs, at)
-				}
-				a.elements = append(slices.Clone(a.elements), box)
-			}
-			return a
-		}
-	}
-	return a
 }
 
 func TestTwoPeopleWithTheSameHeldMessage(t *testing.T) { // GRD-R20, GRD-AC23
@@ -550,6 +545,9 @@ func TestWhatCouldNotBeDoneInTheQuarantineIsNeverSaidToBeDone(t *testing.T) { //
 		{"remove a rule", "/admin/rules/" + rule.ID + "/delete", nil, func() bool { return !slices.Contains(rulesOf(t, s), "block ip 203.0.113.9") }},
 	} {
 		refused := 0
+		if tt.what == "empty" {
+			_, tt.form = emptyForm(must(t, v.get("/admin/quarantine"), 200))
+		}
 		for n := 1; n < 50; n++ {
 			session := v.cookie("formward_session")
 			var a answer

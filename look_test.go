@@ -42,7 +42,7 @@ var notMoved = map[string]string{
 // name. A task that adds one changes this list and says so.
 var templateParts = []string{
 	"page-head", "notice", "empty", "field", "person", "number", "code", "pager", "question", "bare-start", "bare-end",
-	"message-fields",
+	"message-fields", "reasons", "field-tick",
 }
 
 // classParts are the ones that hold other content, and the layout: one class each.
@@ -908,6 +908,46 @@ func TestThePartsAreTheOnesOfTheDesign(t *testing.T) {
 	for _, class := range classParts {
 		if !classes[class] {
 			t.Errorf("T5-AC2 the stylesheet has no class %q", class)
+		}
+	}
+}
+
+// What both lists have, and what both panels have, is written once (T11's A7 and
+// A9), and AGENTS.md names every part there is. The buttons of a bar stay on their
+// page, beside their form, so that the check of the questions can read them.
+func TestWhatTwoPagesShareIsWrittenOnce(t *testing.T) { // T5-AC2
+	t.Parallel()
+	l := shipped(t)
+	for name, mark := range map[string]string{
+		"the bar over a list": "data-bulk-all", "the number that is ticked": "data-bulk-count", "the tick box of a row": "data-bulk-item",
+		"a reason a message is held": "ruleLabel",
+	} {
+		var in []string
+		for file, text := range l.templates {
+			for range strings.Count(text, mark) {
+				in = append(in, file)
+			}
+		}
+		if !slices.Equal(in, []string{"parts.html"}) {
+			t.Errorf("T5-AC2 %s (%s) is written in %q, want once, in parts.html", name, mark, slices.Sorted(slices.Values(in)))
+		}
+	}
+	for part, pages := range map[string][]string{
+		"reasons": {"quarantine.html", "submission_detail.html"}, "field-tick": {"quarantine.html", "form_detail.html"},
+	} {
+		for _, page := range pages {
+			if !regexp.MustCompile(`\{\{-?\s*template\s+"` + part + `"`).MatchString(l.templates[page]) {
+				t.Errorf("T5-AC2 %s does not use the part %q", page, part)
+			}
+		}
+	}
+	rules, err := os.ReadFile("AGENTS.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, part := range templateParts {
+		if !strings.Contains(string(rules), "`"+part+"`") {
+			t.Errorf("T5-AC2 AGENTS.md does not name the part %q", part)
 		}
 	}
 }

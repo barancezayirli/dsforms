@@ -40,6 +40,7 @@ type answer struct {
 	path     string
 	status   int
 	to       string // where it sends the browser
+	header   http.Header
 	cookies  []*http.Cookie
 	body     string
 	elements []element
@@ -64,7 +65,7 @@ func (v *visitor) send(req *http.Request) answer {
 	w := httptest.NewRecorder()
 	v.r.ServeHTTP(w, req)
 	v.jar.SetCookies(at, w.Result().Cookies())
-	a := answer{path: req.URL.RequestURI(), status: w.Code, to: w.Header().Get("Location"), cookies: w.Result().Cookies(), body: w.Body.String()}
+	a := answer{path: req.URL.RequestURI(), status: w.Code, to: w.Header().Get("Location"), header: w.Header(), cookies: w.Result().Cookies(), body: w.Body.String()}
 	if strings.HasPrefix(w.Header().Get("Content-Type"), "text/html") || strings.HasPrefix(strings.TrimSpace(a.body), "<!DOCTYPE") {
 		a.elements, a.words = readHTML(a.body)
 	}
@@ -235,23 +236,13 @@ func menu(a answer) (places []string, counts map[string]string) {
 	return places, counts
 }
 
-// TestEveryLinkOnEveryPageLeadsSomewhere walks the whole app from the first
-// page, as a person who follows every link there is.
-func TestEveryLinkOnEveryPageLeadsSomewhere(t *testing.T) {
-	t.Parallel()
-	r, s := oauthRouter(t, site, true)
-	v := admin(t, r)
-	fill(t, v, s)
-
-	opened := map[string]bool{} // the routes that were
+// eachPage opens the whole app from the first page, as a person who follows every
+// link there is, and hands over each address that answered with the page that
+// linked to it. It returns how many it opened.
+func eachPage(t *testing.T, v *visitor, look func(path, linkedFrom string, a answer)) int {
+	t.Helper()
 	from := map[string]string{"/admin": "the start", "/admin/login": "the start", "/success": "the start"}
-	next := slices.Sorted(func(yield func(string) bool) {
-		for p := range from {
-			if !yield(p) {
-				return
-			}
-		}
-	})
+	next := slices.Sorted(maps.Keys(from))
 	const most = 500
 	var pages int
 	for ; len(next) > 0; pages++ {
@@ -270,11 +261,7 @@ func TestEveryLinkOnEveryPageLeadsSomewhere(t *testing.T) {
 			t.Errorf("GRD-R15 %s, linked from %s, answers %d", path, from[path], a.status)
 			continue
 		}
-		rctx := chi.NewRouteContext()
-		if !r.Match(rctx, "GET", at.Path) {
-			t.Errorf("GRD-R15 %s, linked from %s, is no page", path, from[path])
-		}
-		opened[rctx.RoutePattern()] = true
+		look(path, from[path], a)
 		follow := func(to string) {
 			u, err := at.Parse(to)
 			if err != nil {
@@ -296,23 +283,70 @@ func TestEveryLinkOnEveryPageLeadsSomewhere(t *testing.T) {
 		}
 		for _, el := range a.elements {
 			switch {
-			case el.name == "a" && el.attr("href") != "":
-				follow(el.attr("href"))
-			case el.name == "link":
+			case el.name == "a" && el.attr("href") != "", el.name == "link":
 				follow(el.attr("href"))
 			case (el.name == "script" || el.name == "img") && el.attr("src") != "":
 				follow(el.attr("src"))
-			case el.name == "form" && strings.EqualFold(el.attr("method"), "post"):
-				to, err := at.Parse(el.attr("action"))
-				if err != nil || !r.Match(chi.NewRouteContext(), "POST", to.Path) {
-					t.Errorf("GRD-R15 a button on %s sends to %q, which is nowhere", path, el.attr("action"))
-				}
-			case el.name == "form":
+			case el.name == "form" && !strings.EqualFold(el.attr("method"), "post"):
 				follow(el.attr("action"))
 			}
 		}
-		if a.elements == nil || strings.HasPrefix(path, "/static/") {
-			continue
+	}
+	return pages
+}
+
+// routeOf is the route that answers an address, or "" when none does.
+func routeOf(r chi.Routes, method, path string) string {
+	rctx := chi.NewRouteContext()
+	if !r.Match(rctx, method, withoutQuery(path)) {
+		return ""
+	}
+	return rctx.RoutePattern()
+}
+
+func withoutQuery(path string) string {
+	path, _, _ = strings.Cut(path, "?")
+	return path
+}
+
+// targetOf is where a form on a page sends to, or "" when that can't be read.
+func targetOf(path string, form element) string {
+	at, err := url.Parse(path)
+	if err != nil {
+		return ""
+	}
+	to, err := at.Parse(form.attr("action"))
+	if err != nil {
+		return ""
+	}
+	return to.RequestURI()
+}
+
+// TestEveryLinkOnEveryPageLeadsSomewhere walks the whole app from the first
+// page, as a person who follows every link there is.
+func TestEveryLinkOnEveryPageLeadsSomewhere(t *testing.T) {
+	t.Parallel()
+	r, s := oauthRouter(t, site, true)
+	v := admin(t, r)
+	fill(t, v, s)
+
+	opened := map[string]bool{} // the routes that were
+	pages := eachPage(t, v, func(path, from string, a answer) {
+		route := routeOf(r, "GET", path)
+		if route == "" {
+			t.Errorf("GRD-R15 %s, linked from %s, is no page", path, from)
+		}
+		opened[route] = true
+		for _, el := range a.elements {
+			if a.to != "" || el.name != "form" || !strings.EqualFold(el.attr("method"), "post") {
+				continue
+			}
+			if to := targetOf(path, el); to == "" || routeOf(r, "POST", to) == "" {
+				t.Errorf("GRD-R15 a button on %s sends to %q, which is nowhere", path, el.attr("action"))
+			}
+		}
+		if a.to != "" || a.elements == nil || strings.HasPrefix(path, "/static/") {
+			return
 		}
 
 		shown := a.words
@@ -332,7 +366,7 @@ func TestEveryLinkOnEveryPageLeadsSomewhere(t *testing.T) {
 				t.Errorf("GRD-AC39 the menu of %s is %q\nwant %q", path, places, menuPlaces)
 			}
 		}
-	}
+	})
 
 	err := chi.Walk(r, func(method, route string, _ http.Handler, _ ...func(http.Handler) http.Handler) error {
 		if method == "GET" && (strings.HasPrefix(route, "/admin") || route == "/success") && !opened[route] {

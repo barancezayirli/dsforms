@@ -1,3 +1,5 @@
+import { join } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 import type { Locator, Page, Route } from '@playwright/test';
 import { expectAccessible, expectFitForAFinger, expectNoSidewaysScroll, fitsAndCanBeRead, phone, pushedSideways, tablet, wide } from './support/expect.ts';
 import { newForm, restoreHeld, write } from './support/made.ts';
@@ -416,6 +418,25 @@ test.describe('in an app of its own', () => {
     await expect(page.getByRole('link', { name: /^Back/ })).toBeVisible();
   });
 
+  test('T11 A12: when a message opened from the list leads elsewhere, the page behind does not go on loading', async ({ page, ownApp }) => {
+    const { names } = await inbox(page, ['Ada', 'Kenji']);
+    const id = (await address(rows(page).first().getByRole('link', { name: names[0] }))).split('/').at(-1)!;
+    const db = new DatabaseSync(join(ownApp.folder, 'app.db')); // marked as spam in another window: it is in the quarantine
+    db.prepare('UPDATE submissions SET is_held = 1 WHERE id = ?').run(id);
+    db.close();
+    // The way there is stopped, as by a page that can't be reached: what is left behind is looked at.
+    const led: string[] = [];
+    await page.route('**/admin/quarantine**', async (route) => {
+      if (!route.request().isNavigationRequest()) return route.fallback();
+      led.push(route.request().url());
+      await route.fulfill({ status: 204 });
+    });
+    await rows(page).first().getByRole('link', { name: names[0] }).click();
+    await expect.poll(() => led.length, 'it leads to the quarantine').toBe(1);
+    await expect(page.locator('[aria-busy="true"]')).toHaveCount(0);
+    await expect(panel(page).locator('.drawer')).toHaveCount(0);
+  });
+
   test('GRD-AC20: the bar counts what is picked, also after "Back"', async ({ page }) => {
     const { path } = await inbox(page, ['Ada', 'Kenji', 'Omar']);
     const bar = main(page).getByText(/^\d+ selected$/);
@@ -434,7 +455,7 @@ test.describe('in an app of its own', () => {
     expect(await isTrue('two picked')).toBe(2);
     await page.goto(`${path}/edit`);
     await page.goBack();
-    await isTrue('after Back');
+    expect(await isTrue('after Back'), 'after Back').toBe(0); // T11 U2
     await page.goto(path);
     await rows(page).first().locator('label').click();
     await main(page).locator('label').filter({ has: page.getByLabel('Select all submissions on this page') }).click();

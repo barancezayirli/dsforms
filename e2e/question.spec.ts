@@ -43,7 +43,7 @@ const all: Asks[] = [
     path: (d) => `/admin/forms/${d.form.id}`,
     before: (page) => tick(page, 'A visitor'),
     button: (page) => page.getByRole('main').getByRole('button', { name: 'Delete', exact: true }),
-    says: 'Delete the selected submissions? This cannot be undone.',
+    says: 'Delete 1 submission? This cannot be undone.',
     yes: 'Delete',
     sends: (d) => ({ to: `/admin/forms/${d.form.id}/submissions/bulk-delete`, fields: [['ids', d.message.id]] }),
   },
@@ -52,7 +52,7 @@ const all: Asks[] = [
     path: () => '/admin/quarantine',
     before: (page, d) => tick(page, d.form.name),
     button: (page) => page.locator('.bar').getByRole('button', { name: 'Delete', exact: true }),
-    says: 'Delete the selected submissions permanently?',
+    says: 'Delete 1 held submission? This cannot be undone.',
     yes: 'Delete',
     // The bar gives messages back too, so what it sends says which of the two.
     sends: (d) => ({ to: expect.stringMatching(/^\/admin\/quarantine\//), fields: expect.arrayContaining([['ids', d.held.id]]) }),
@@ -71,7 +71,8 @@ const all: Asks[] = [
     button: (page) => page.getByRole('button', { name: 'Empty quarantine' }),
     says: /^.*\b1 held submission\b.* This cannot be undone\.$/,
     yes: 'Empty quarantine',
-    sends: () => ({ to: '/admin/quarantine/empty', fields: [] }),
+    // What was shown goes along, and nothing but that is deleted (T11 A2).
+    sends: () => ({ to: '/admin/quarantine/empty', fields: expect.arrayContaining([[expect.any(String), '1']]) }),
   },
   {
     name: 'a form in the side panel',

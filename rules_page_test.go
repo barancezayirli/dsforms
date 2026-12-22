@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 )
 
 // The filter rules (T11).
@@ -48,18 +49,62 @@ func TestTheFilterRulesShowWhatIsSet(t *testing.T) { // GRD-AC24, spam.rules.1, 
 	}
 }
 
+// A sentence, and the words of the program's own errors, which are none.
+var (
+	aSentence = regexp.MustCompile(`^[A-Z][^.]*[a-z][^.]*\b.*\.$`)
+	ourErrors = regexp.MustCompile(`(?i)add filter rule|too short \(|unknown (?:rule )?(?:type|kind)|invalid (?:ip|cidr)|parse|: (?:address|value|invalid|"|not )|must have|:.*:.*: `)
+)
+
+// sayWhatIsWrong fails unless the reason a rule was refused is a sentence for a
+// person, on the field it is about (T11's U14 and U4).
+func sayWhatIsWrong(t *testing.T, a answer, value string) {
+	t.Helper()
+	wrong := 0
+	for _, el := range a.elements {
+		if !el.has("aria-invalid") {
+			continue
+		}
+		wrong++
+		if el.attr("name") != "value" || el.attr("aria-invalid") != "true" || !el.has("autofocus") {
+			t.Errorf("GRD-AC24 %q: the field %q is marked as wrong, with the focus on it: %v; want the rule's, with the focus", value, el.attr("name"), el.has("autofocus"))
+		}
+		id := el.attr("aria-describedby")
+		if reason, found := block(a, "the reason", regexp.MustCompile(`<\w+[^>]*\bid="`+regexp.QuoteMeta(id)+`"`)); !found || id == "" {
+			t.Errorf("GRD-R12 %q: the field is not tied to the reason: aria-describedby=%q", value, id)
+		} else {
+			aReason(t, value, reason.words)
+		}
+	}
+	if wrong != 1 {
+		t.Errorf("GRD-AC24 %q: %d fields are marked as wrong, want the one it was typed in", value, wrong)
+	}
+}
+
+func aReason(t *testing.T, value, says string) {
+	t.Helper()
+	said := says
+	if typed := strings.Join(strings.Fields(value), " "); typed != "" {
+		said = strings.ReplaceAll(says, typed, "it")
+	}
+	if !aSentence.MatchString(said) || ourErrors.MatchString(said) || len(strings.Fields(said)) < 4 {
+		t.Errorf("GRD-AC24 %q is refused with %q, want a whole sentence that names what is wrong", value, says)
+	}
+}
+
 func TestAWrongRuleIsNotSavedAndSaysWhy(t *testing.T) { // GRD-AC24, spam.rules.3, 4
 	t.Parallel()
 	r, s := testRouter(t)
 	v := admin(t, r)
 	for _, tt := range []struct{ kind, ruleType, value, note string }{
 		{"block", "cidr", "45.155.204.0/99", ""}, {"block", "cidr", "45.155.204.0", ""}, {"block", "ip", "45.155.204", ""},
-		{"block", "email", "not an address", ""}, {"block", "domain", "no dot", ""}, {"allow", "email", `<img src=x onerror=alert(2)>`, "a customer"},
+		{"block", "keyword", "a", ""}, {"block", "email", "bot@localhost", ""}, {"block", "email", "a\u00a0b@example.com", ""}, {"allow", "email", "a\u2003b@example.com", "a customer"},
+		{"block", "email", "a\x7fb@example.com", ""}, {"block", "ip", "2001:db8::/32", ""}, {"block", "email", "not an address", ""}, {"block", "domain", "no dot", ""}, {"allow", "email", `<img src=x onerror=alert(2)>`, "a customer"},
 	} {
 		a := must(t, v.post("/admin/rules", url.Values{"kind": {tt.kind}, "type": {tt.ruleType}, "value": {tt.value}, "note": {tt.note}}), 200)
-		if !strings.Contains(a.body, "notice-error") && !strings.Contains(a.body, "field-error") || strings.Count(a.words, tt.value) == 0 {
+		if !strings.Contains(a.body, "notice-error") && !strings.Contains(a.body, "field-error") || strings.Count(a.words, strings.Join(strings.Fields(tt.value), " ")) == 0 {
 			t.Errorf("GRD-AC24 %+v: it does not say what is wrong with it: %.300q", tt, mainOf(a).words)
 		}
+		sayWhatIsWrong(t, a, tt.value)
 		if strings.Contains(a.words, "Rule added") || strings.Contains(a.words, "add filter rule") {
 			t.Errorf("GRD-AC24 %+v: it says %.300q", tt, mainOf(a).words)
 		}
@@ -71,7 +116,7 @@ func TestAWrongRuleIsNotSavedAndSaysWhy(t *testing.T) { // GRD-AC24, spam.rules.
 		var sent url.Values
 		for _, el := range a.elements {
 			if el.name == "form" && el.attr("action") == "/admin/rules" {
-				if f := fieldsOf(a, el.form); f.Get("kind") == tt.kind && (tt.kind == "allow" || f.Get("type") != "keyword") {
+				if f := fieldsOf(a, el.form); f.Get("kind") == tt.kind && (tt.kind == "allow" || (f.Get("type") == "keyword") == (tt.ruleType == "keyword")) {
 					sent = f
 				}
 			}
@@ -83,5 +128,27 @@ func TestAWrongRuleIsNotSavedAndSaysWhy(t *testing.T) { // GRD-AC24, spam.rules.
 	a := said(t, v, v.post("/admin/rules", url.Values{"kind": {"block"}, "type": {"cidr"}, "value": {"45.155.204.0/24"}}))
 	if got := rulesOf(t, s); !slices.Equal(got, []string{"block cidr 45.155.204.0/24"}) || !regexp.MustCompile(`(?i)rule added`).MatchString(notices(a)) {
 		t.Errorf("GRD-AC24 a right one: the rules are %q, and it says %q", got, notices(a))
+	}
+}
+
+// A rule that is refused where a message is read says it as a notice there.
+func TestARuleRefusedInTheQuarantineSaysWhyInASentence(t *testing.T) { // GRD-AC24, GRD-R20, T11's U14
+	t.Parallel()
+	r, s := testRouter(t)
+	aForm(t, s, "f1", "Contact")
+	held(t, s, "f1", "a", time.Hour, map[string]string{"name": "Ada", "email": "ada@example.com"})
+	v := admin(t, r)
+	for _, tt := range [][3]string{
+		{"block", "email", "not an address"}, {"allow", "email", "a\u00a0b@example.com"}, {"block", "ip", "45.155.204"}, {"block", "cidr", "45.155.204.0/99"},
+		{"block", "keyword", "a"}, {"block", "planet", "ada"}, {"block", "email", "   "}, {"other", "email", "ada@example.com"},
+	} {
+		a := must(t, said(t, v, v.post("/admin/rules", url.Values{"kind": {tt[0]}, "type": {tt[1]}, "value": {tt[2]}, "held": {"a"}})), 200)
+		if sender(heldPanel(t, a)) != "Ada" || !strings.Contains(a.body, "notice-error") {
+			t.Errorf("GRD-R20 %q: the message is not open after it, or there is no notice", tt)
+		}
+		aReason(t, tt[2], notices(a))
+		if got := rulesOf(t, s); len(got) > 0 {
+			t.Errorf("GRD-AC24 %q: the rules are %q, want none", tt, got)
+		}
 	}
 }
