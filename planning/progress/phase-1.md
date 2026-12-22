@@ -144,3 +144,4 @@
 - 2026-12-22 08:38 T17 added at the owner's word: forms sent as multipart, text fields only. It starts when T14 is merged, before T16
 - 2026-12-22 09:40 F3 done: gates passed at 29286dd
 - 2026-12-22 09:40 F3 tried by the lead with the build of d131914: 11 restores under 40 writers on macOS and Linux, nothing answered ok was lost after one; 500 posts at once on Linux all stored. To do in T14: posts in flight during a restore answer 503 with the visitor's page
+- 2026-12-22 09:42 F5 claimed by feature/phase-1-f5: the runs on GitHub are red since e350cf1 (a browser test over 30 s, the root package over 5 min, two tests that failed once); the lead had not looked. run-epic says now to look at each merge
