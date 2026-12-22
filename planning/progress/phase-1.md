@@ -121,3 +121,4 @@
 - 2026-12-22 04:35 T11 fixes in (d6a972e), gates 6/6, 390 browser tests; second look at the Criticals started. Still to do: DeleteAllHeld goes, a sentence for a dead rule. F3: tests for the findings started
 - 2026-12-22 04:40 T10 complete at 9ee81ae, gates 6/6; second look, evidence check and trial. T12: fix round started
 - 2026-12-22 04:43 T10 second look: the sender's address is still read wrong in one spelling (it came back: tests, then the escalation agent), 4 smaller points; the rest is closed. Waits for a free place
+- 2026-12-22 04:44 T11 second look: the Criticals are closed; 2 smaller points from the fixes, 4 of the lead's. Tests when a place is free; T11 merges after T10 (its time limits for mail servers)
