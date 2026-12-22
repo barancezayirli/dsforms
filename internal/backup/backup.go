@@ -272,7 +272,11 @@ func requireTables(db rowQueryer, tables ...string) error {
 // rollbackSuffix names the file the previous database is parked under while the
 // replacement is proven to open. It lives beside the database deliberately: the
 // rename that moves it must be on one filesystem to be atomic.
-const rollbackSuffix = ".rollback"
+const rollbackSuffix = RollbackSuffix
+
+// RollbackSuffix is what a restore adds to the database's name for the copy it
+// sets aside. A start looks for that copy too, so both have it from here.
+const RollbackSuffix = ".rollback"
 
 // Whether the previous database has been moved to the rollback path yet, named
 // so the failure sites read as English rather than as a bare true/false.

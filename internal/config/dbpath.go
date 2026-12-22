@@ -8,6 +8,8 @@ import (
 	"path/filepath"
 	"strings"
 	"syscall"
+
+	"github.com/barancezayirli/formward/internal/backup"
 )
 
 // The data file's names. An install made before the new name keeps the old one:
@@ -17,11 +19,8 @@ const (
 	newDataFile = "formward.db"
 )
 
-// What SQLite and a restore put beside a data file.
-const (
-	logSuffix    = "-wal"      // SQLite's write-ahead log
-	parkedSuffix = ".rollback" // the copy an interrupted restore set aside
-)
+// logSuffix names SQLite's write-ahead log beside a data file.
+const logSuffix = "-wal"
 
 // ResolveDBPath returns the data file the server and every command use: DB_PATH
 // when it is set, else the one in the data folder. It only looks; it never
@@ -77,7 +76,7 @@ func defaultDataFile() (string, error) {
 	case older.onlyParked() && newer.onlyParked():
 		return "", fmt.Errorf("Found only %s and %s, the copies interrupted restores set aside. "+
 			"Move the one to use back to its name without %s, and start again.",
-			older.parkedPath(), newer.parkedPath(), parkedSuffix)
+			older.parkedPath(), newer.parkedPath(), backup.RollbackSuffix)
 	case older.there() || older.onlyParked():
 		return older.open()
 	}
@@ -107,7 +106,7 @@ type dataFile struct {
 	log    bool // there is a log with something in it
 }
 
-func (f dataFile) parkedPath() string { return f.path + parkedSuffix }
+func (f dataFile) parkedPath() string { return f.path + backup.RollbackSuffix }
 
 // onlyParked: what this file held is in the parked copy alone. A file with
 // nothing in it holds none of it.
