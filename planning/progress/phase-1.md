@@ -92,3 +92,27 @@
 - 2026-12-22 01:26 T12 tests at 3a961ad; build started; merges after T11
 - 2026-12-22 01:34 T9 escalated fix at c5649ec: B1 to B7 closed, 328 browser tests, tried by hand 26/26; two tests of ours are made quicker, then the gate. T12 built at 8931d68, in review
 - 2026-12-22 01:38 T12 review: 2 critical (the guide could lose data with --rm, and on the way back), 7 important; turned round; tests started
+- 2026-12-22 01:50 T9 done: gates passed at 449a70b
+- 2026-12-22 01:51 T11 claimed by phase-1/t11-quarantine; T10's follow-up tests start
+- 2026-12-22 02:02 T12 failing tests at 27a2f84 (tried on real containers, 340 script checks on a draft); its build waits for a free place; T10's follow-up tests started
+- 2026-12-22 02:09 T11 tests at c966992; decided; three more tests asked, then the build
+- 2026-12-22 02:11 T10 tests complete at 40d3fd0 (local); build started
+- 2026-12-22 02:18 T11 tests complete at 7911d03; build started. Seen once under load: POST /f answered 500; lead looks into it
+- 2026-12-22 02:21 F3 (found by T11's tests, reproduced by the lead): in a rush of 1,000 posts at once 6 in 100 were answered with an error after 5 seconds of waiting; with 30 seconds none. Fix task, starts when a place is free
+- 2026-12-22 02:28 T10 built (fbc373f), gates 6/6; review and screen check started. F3 claimed by phase-1/f3-rush; tests started
+- 2026-12-22 02:34 T10 reviewed at fbc373f: 1 Critical, 3 Important, 3 Suggestions, all to be fixed; the screen check runs, then the tests for the fixes
+- 2026-12-22 02:37 F3 tests at 43dbd32; they found that a message sent during a restore can be answered as stored and be missing (in 1.3.0 too): fixed in F3. Decided; more tests asked
+- 2026-12-22 02:39 T10 screen check done: 6 small points decided; tests for all findings are next. T13 also gets: the direction of typed text on the pages
+- 2026-12-22 02:45 T11 built (e5cc74f), 352 browser tests pass; strict review, screen check and test check started. T10: tests for the findings started
+- 2026-12-22 02:46 F3 tests complete at c1679c6; build started
+- 2026-12-22 02:49 T11 test check: accepted and made stricter (423fd8a). No extra test for a typed GET: the route test covers it
+- 2026-12-22 02:52 T11 screen check done: 3 serious points (one also in the inbox), the rest small; decided. The code review runs
+- 2026-12-22 02:53 T11 code review done: 2 Critical, 4 Important, 6 Suggestions; all decided. Tests for them start when a place is free
+- 2026-12-22 03:20 T10 tests for the findings at 35028cd (local); two more points decided, tests asked, then the fixes
+- 2026-12-22 03:22 F3 built (768616a): 3,000 of 3,000 stored in a rush. Two small ways to lose a write in a restore are said to be left; not accepted, the strict review looks for a way to close them. T11: tests for the findings started
+- 2026-12-22 03:26 T10 tests complete at 7d8545b (local); fixes started
+- 2026-12-22 03:45 F3 reviewed: 2 Critical, 2 Important, 3 Suggestions. The earlier 3,000 of 3,000 was partly luck: a queue makes it sure. One design closes both gaps of a restore. Tests next when a place is free
+- 2026-12-22 03:45 For T14: a visitor whose message can't be stored sees a page, not "internal error". To look at after F3: what is still to be sent when the program is stopped (notifications)
+- 2026-12-22 03:51 T10 fixes in (b644b8e), gates 6/6, 354 browser tests. A last small round: names, the address shown is the address used, an empty subject, a server that only knows HELO
+- 2026-12-22 03:59 T11 tests for the findings at 12ef224 (local); two more points decided (Back on a phone, domain rules), tests asked, then the fixes. T15 also: split internal/store/quarantine_test.go
+- 2026-12-22 04:05 T11 tests complete at 67408b1 (local); fixes started
