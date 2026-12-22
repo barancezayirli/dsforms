@@ -11,10 +11,10 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"reflect"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
-	"unicode"
 	"unicode/utf8"
 
 	"github.com/barancezayirli/formward/internal/auth"
@@ -354,6 +354,9 @@ func TestCSVSafe(t *testing.T) {
 			"a;＝b": "a;'＝b", "a;＋b": "a;'＋b", "a;－b": "a;'－b", "a;＠b": "a;'＠b",
 			"a;  =b": "a;  '=b", "a\n =b": "a\n '=b",
 			"a;-5": "a;'-5", "a;－5": "a;'－5", "a\n-élan": "a\n'-élan",
+			"a;-A1": "a;'-A1", "a;-(1+1)": "a;'-(1+1)", "a;-+1": "a;'-+1", "a;--5": "a;'--5", "a; －(1+1)": "a; '－(1+1)",
+			"a;-(-1)": "a;'-(-1)", "a;-(.5)": "a;'-(.5)", "a;-((1))": "a;'-((1))", "a;-(@b)": "a;'-(@b)", "a;-(\"5\")": "a;'-(\"5\")",
+			"a;-)5": "a;'-)5", "a;-,": "a;'-,",
 			";=b":             ";'=b",
 			"a;=b;c;\n+d\t@e": "a;'=b;c;\n'+d\t'@e",
 			"=a;=b":           "'=a;'=b",
@@ -367,6 +370,8 @@ func TestCSVSafe(t *testing.T) {
 			"(+44) 20 7946 0958":               "",
 			"Please send:\n- two chairs\n - one table\r\n－ a lamp": "",
 			"Thanks ;-) see you": "", "sorry;-(": "", "a;-": "", "a\n--\nAda": "",
+			"a;-;b": "", "a;- 5": "", "a\n---\r\nb": "", "a\n-- Ada": "", "a\n－－": "",
+			"a;-), b": "", "a;-)))": "", "a;-(!": "", "a;-(. Bye": "", "a;－) b": "",
 			"https://example.com/list;page=2?sort=-date;q=a+b&to=@ada": "",
 			"Élodie Müller; naïve café – déjà vu":                      "",
 			"👍🏽 great; 🙂 thanks\n👩‍👩‍👧 = family":                       "",
@@ -389,7 +394,7 @@ func TestCSVSafe(t *testing.T) {
 // quote stands before leading spaces or after them is left open.
 func TestCSVSafeLeavesNoFormulaAndChangesNothingElse(t *testing.T) {
 	t.Parallel()
-	parts := []string{"=", "+", "-", "@", "＝", "＋", "－", "＠", ";", "\t", "\n", "\r", " ", "'", ",", "\"", "a", "é", "7", "🙂", ")"}
+	parts := []string{"=", "+", "-", "@", "＝", "＋", "－", "＠", ";", "\t", "\n", "\r", " ", "'", ",", "\"", "(", ".", "!", "a", "é", "7", "🙂", ")"}
 	check := func(in string) {
 		t.Helper()
 		out := csvSafe(in)
@@ -408,14 +413,23 @@ func TestCSVSafeLeavesNoFormulaAndChangesNothingElse(t *testing.T) {
 		if cell := strings.TrimLeft(out, " \t\r\n"); startsFormula(cell) {
 			t.Fatalf("F1-R1 csvSafe(%q) = %q begins with a formula character", in, out)
 		}
-		for _, cell := range strings.FieldsFunc(out, func(r rune) bool { return strings.ContainsRune(";\t\r\n", r) }) {
-			cell = strings.TrimLeft(cell, " ")
-			first, size := utf8.DecodeRuneInString(cell)
-			next, _ := utf8.DecodeRuneInString(cell[size:])
-			minus := first == '-' || first == '－'
-			if startsFormula(cell) && (!minus || unicode.IsLetter(next) || unicode.IsDigit(next)) {
-				t.Fatalf("F1-R1 csvSafe(%q) = %q has a part that begins with a formula character: %q", in, out, cell)
+		wrote, at := splitParts(out), 0
+		for i, part := range splitParts(in) {
+			if startsCalculation(strings.TrimLeft(wrote[i], " ")) {
+				t.Fatalf("F1-R1 csvSafe(%q) = %q has a part that begins a calculation: %q", in, out, wrote[i])
 			}
+			// Past the first word, a part has a quote exactly when it needs one.
+			if strings.TrimLeft(in[:at], " \t\r\n") != "" {
+				text := strings.TrimLeft(part, " ")
+				want := part
+				if startsCalculation(text) {
+					want = part[:len(part)-len(text)] + "'" + text
+				}
+				if wrote[i] != want {
+					t.Fatalf("F1-R1 csvSafe(%q) = %q writes the part %q as %q, want %q", in, out, part, wrote[i], want)
+				}
+			}
+			at += len(part) + 1
 		}
 	}
 	for _, in := range []string{" =a", "   +a", "\t=a", "\n=a", "\r\n@a", " \n\t -a", "\n- item", " ＝a", "\n\n＋a"} {
@@ -429,6 +443,22 @@ func TestCSVSafeLeavesNoFormulaAndChangesNothingElse(t *testing.T) {
 		}
 		check(in.String())
 	}
+}
+
+// splitParts cuts a value where a spreadsheet may.
+func splitParts(s string) []string {
+	return regexp.MustCompile(`[;\t\r\n]`).Split(s, -1)
+}
+
+// dashAsTyped is what may follow a dash that begins no calculation: nothing or
+// a space, more dashes and then one of those, or one bracket of a smiley.
+var dashAsTyped = regexp.MustCompile(`^[-－]([-－]*( |$)|\)( |\pP|$)|\(( |[,!?:)]|\.(\D|$)|$))`)
+
+func startsCalculation(part string) bool {
+	if first, _ := utf8.DecodeRuneInString(part); first == '-' || first == '－' {
+		return !dashAsTyped.MatchString(part)
+	}
+	return startsFormula(part)
 }
 
 func startsFormula(s string) bool {
