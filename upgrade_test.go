@@ -346,6 +346,71 @@ func lost(where string, was, now any) []string {
 	return out
 }
 
+// lostInSearch is lost for an answer of search_submissions. The old versions gave
+// the best match first; now the newest is first, on purpose. That is all that may
+// differ, so the order is checked for itself and the messages are compared by id.
+func lostInSearch(where string, was, now any) []string {
+	var out []string
+	byID := func(answer any, ordered bool) any {
+		all, _ := answer.(map[string]any)
+		messages, ok := all["submissions"].([]any)
+		if !ok {
+			return answer // lost says what it is instead
+		}
+		text := func(m any, key string) string {
+			fields, _ := m.(map[string]any)
+			return fmt.Sprint(fields[key])
+		}
+		for i := 1; ordered && i < len(messages); i++ {
+			before, err := time.Parse(time.RFC3339, text(messages[i-1], "created_at"))
+			at, err2 := time.Parse(time.RFC3339, text(messages[i], "created_at"))
+			if err != nil || err2 != nil || at.After(before) {
+				out = append(out, fmt.Sprintf("%s is not newest first: number %d is of %v, the one before of %v", where, i, at, before))
+				break
+			}
+		}
+		all = maps.Clone(all)
+		all["submissions"] = slices.SortedStableFunc(slices.Values(messages), func(a, b any) int { return strings.Compare(text(a, "id"), text(b, "id")) })
+		return all
+	}
+	was, now = byID(was, false), byID(now, true)
+	return append(out, lost(where+", by id", was, now)...)
+}
+
+// TestTheSearchComparisonSeesALoss gives lostInSearch the answers it must refuse.
+func TestTheSearchComparisonSeesALoss(t *testing.T) { // GRD-AC3
+	t.Parallel()
+	message := func(id, day, text string) any {
+		return map[string]any{"id": id, "created_at": "2026-11-" + day + "T10:00:00Z", "fields": map[string]any{"message": text}}
+	}
+	answer := func(messages ...any) any {
+		return map[string]any{"count": float64(3), "status": "all", "submissions": messages}
+	}
+	a, b, c := message("a", "02", "best"), message("b", "03", "newest"), message("c", "01", "oldest")
+	was := answer(a, b, c) // the best match first
+	for _, tc := range []struct {
+		name string
+		now  any
+		want string // a part of what it says; "" is nothing
+	}{
+		{"the same, newest first", answer(b, a, c), ""},
+		{"best match first", was, "not newest first"},
+		{"oldest first", answer(c, a, b), "not newest first"},
+		{"one missing", answer(b, a), "has 2 entries, had 3"},
+		{"one twice", answer(b, b, a, c), "has 4 entries, had 3"},
+		{"one twice in place of another", answer(b, a, a), ".id is a, was b"},
+		{"one changed", answer(b, message("a", "02", "other"), c), ".fields.message is other, was best"},
+		{"another date, in order still", answer(b, message("a", "01", "best"), c), ".created_at is 2026-11-01"},
+		{"another count", map[string]any{"count": float64(2), "status": "all", "submissions": []any{b, a, c}}, ".count is 2, was 3"},
+		{"no messages at all", map[string]any{"count": float64(3), "status": "all"}, ".submissions is gone"},
+	} {
+		got := strings.Join(lostInSearch("the answer", was, tc.now), "; ")
+		if tc.want == "" && got != "" || !strings.Contains(got, tc.want) {
+			t.Errorf("GRD-AC3 %s: it says %q, want %q", tc.name, got, tc.want)
+		}
+	}
+}
+
 // answersAsBefore asks an install everything an agent asked the old version.
 func (old *oldInstall) answersAsBefore(t *testing.T, do func(*http.Request) (*http.Response, error), token string) {
 	t.Helper()
@@ -354,7 +419,14 @@ func (old *oldInstall) answersAsBefore(t *testing.T, do func(*http.Request) (*ht
 	}
 	for _, q := range old.Told {
 		where := fmt.Sprintf("%s %v", q.Tool, q.Args)
-		for _, problem := range lost("the answer", old.moved(t, q.Answer), ask(t, do, token, q.Tool, q.Args)) {
+		compare := lost
+		if q.Tool == "search_submissions" {
+			compare = lostInSearch
+			if n, limit := q.Answer["count"].(float64), q.Args["limit"].(float64); n >= limit {
+				t.Fatalf("%s: the old version's answer was cut at %v, so which messages it left out is not known", where, limit)
+			}
+		}
+		for _, problem := range compare("the answer", old.moved(t, q.Answer), ask(t, do, token, q.Tool, q.Args)) {
 			t.Errorf("GRD-AC3 %s: %s", where, problem)
 		}
 	}
