@@ -21,7 +21,7 @@ Commits: e71d76a (lighter tests), a1b3ad5 (measuring, taken out in 3139807), 313
 ## 4. The browser tests over 15 s (run 51133776900: 8 in names.spec.ts, 11 in command.spec.ts)
 - e2e/names.spec.ts: 8 tests are 24. Ten pages to a test, the token steps in one of their own; one sign-in instead of one for each page; `test.slow()` is gone. Counted before and after, the same ones: 192 looks at a page, 168 questions, at 4 widths and 2 ways of naming.
 - e2e/command.spec.ts: still 23 tests, 11 of them "runs every browser test when only ... changed". They run one after another, so no four builds share the cores and the workflow's tool is built once. Only the test of the clean checkout installs; the others get a copy of the installed tools (`installed`, support/harness.ts).
-- In Linux with 4 cores, busy computer, old beside new: names 29.3 to 43.7 s, now 3.3 to 5.4; command at most 14.6 s, now 6.2. Not run on GitHub yet.
+- In Linux with 4 cores, busy computer, old beside new: names 29.3 to 43.7 s, now 3.3 to 5.4; command at most 14.6 s, now 6.2. On GitHub (run 51142891660): names at most 6.6 s, command at most 16.5 (22.3 before) and 15.8 (26.3 before); these tests have a limit of 400 s.
 
 ## Times on GitHub (seconds)
 | | before | after |
@@ -31,6 +31,7 @@ Commits: e71d76a (lighter tests), a1b3ad5 (measuring, taken out in 3139807), 313
 | all browser tests | 2.6 to 3.1 min, red | 2.8 to 5.9 min, green (5.9 with T13's tests in it) |
 
 ## Left
+- Run 51142891660 (4.9 min of browser tests, 505 passed; root 121 and 101 s) was red for T17's `TestAPostMeansTheSameHoweverItIsSent` alone. Go 1.25.4, GitHub's and go.mod's, writes a line break in a field's name as it is; 1.27.4, on this computer, as %0D%0A. The test's sender now writes it so in both.
 - `TestARestoreKilledAfterAnyStep` (F6's) failed in 3 of the first 5 runs here and passed in runs 51128635846, 51129658252 and 51133776900, which are green, three in a row: "the file is whole without its journal" (killed_test.go:98).
 - Run 51133776900, the slowest: Go parts 5m02 and 2m29, browser job 12m27, of which 6m08 installing the tools and Chromium.
 - Merged with feature/phase-1 (19dcf6c with T13 and T14, then d388d8b with T17). `newInstall` is T17's now, and ours is `firstInstall`. The copied data file is `routes.db`, a name T13's test of the backups reads on the page.
