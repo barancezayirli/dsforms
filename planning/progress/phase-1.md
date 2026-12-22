@@ -27,3 +27,4 @@
 - 2026-12-21 19:53 T4 done: gates passed at 2253d0a
 - 2026-12-21 20:00 T5 tests dd1c239; build started from afebf54
 - 2026-12-21 20:24 F1 done: gates passed at e72781a
+- 2026-12-21 20:30 T5 reviewed (Opus): every finding accepted, for this task's fix round
