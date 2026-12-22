@@ -160,6 +160,68 @@ func TestLoginSubmitWrongUsername(t *testing.T) {
 	}
 }
 
+// TestAPasswordStoredByVersion130StillSignsIn is T1-AC3. Both passwords were
+// stored by the published 1.3.0 program itself, at strength 12: one by its
+// `user add`, one by the seed of its first admin, which is shorter than the
+// minimum of 12 characters a new password has to have.
+func TestAPasswordStoredByVersion130StillSignsIn(t *testing.T) {
+	t.Parallel()
+	const (
+		long  = "$2a$12$xbs4An84C3EiAeVV5WeW1eia69vqhID.Cg.l6F3quL.rtw2YiyuW." // made-up-old-passphrase
+		short = "$2a$12$tfI/TnMb16cXnGXTTs630OpyZx8Jq4yFWJuCLPlavrexOtA/5pTd6" // admin
+	)
+	for _, tc := range []struct {
+		name, stored, typed string
+		signedIn            bool
+	}{
+		{"T1-AC3 the right password signs in", long, "made-up-old-passphrase", true},
+		{"T1-AC3 a wrong password is refused", long, "made-up-old-passphrasf", false},
+		{"T1-AC3 a password shorter than today's minimum signs in", short, "admin", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			s, r := setupAuth(t)
+			if _, err := s.DB().Exec("UPDATE users SET password = ? WHERE username = 'admin'", tc.stored); err != nil {
+				t.Fatal(err)
+			}
+
+			form := url.Values{"username": {"admin"}, "password": {tc.typed}}
+			req := httptest.NewRequest("POST", "/admin/login", strings.NewReader(form.Encode()))
+			req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+			answer := httptest.NewRecorder()
+			r.ServeHTTP(answer, req)
+
+			// Signed in means the next page opens, with whatever cookies the
+			// answer gave.
+			req = httptest.NewRequest("GET", "/admin/forms", nil)
+			for _, c := range answer.Result().Cookies() {
+				req.AddCookie(c)
+			}
+			page := httptest.NewRecorder()
+			r.ServeHTTP(page, req)
+
+			wantNext, wantPage := "/admin/forms", http.StatusOK
+			if !tc.signedIn {
+				wantNext, wantPage = "/admin/login?error=1", http.StatusFound
+			}
+			if next := answer.Header().Get("Location"); answer.Code != http.StatusFound || next != wantNext {
+				t.Errorf("signing in answered %d to %q, want 302 to %q", answer.Code, next, wantNext)
+			}
+			if page.Code != wantPage {
+				t.Errorf("the forms page then answered %d, want %d", page.Code, wantPage)
+			}
+
+			var stored string
+			if err := s.DB().QueryRow("SELECT password FROM users WHERE username = 'admin'").Scan(&stored); err != nil {
+				t.Fatal(err)
+			}
+			if stored != tc.stored {
+				t.Errorf("the stored password was rewritten to %q", stored)
+			}
+		})
+	}
+}
+
 func TestLoginSubmitLockout(t *testing.T) {
 	t.Parallel()
 	_, r := setupAuth(t)

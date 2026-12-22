@@ -11,7 +11,7 @@ sensitive=${sensitive//$'\n'/ }
 out=${1:-work/cover.txt}
 if [ $# -eq 0 ]; then
   mkdir -p work
-  go test -cover -count=1 -timeout 40m ./... > "$out" 2>&1 || { tail -n 40 "$out"; echo "cover: the tests failed"; exit 1; }
+  go test -cover -count=1 -timeout 5m ./... > "$out" 2>&1 || { tail -n 40 "$out"; echo "cover: the tests failed"; exit 1; }
 fi
 awk -v module="$module" -v sensitive="$sensitive" '
   BEGIN { n = split(sensitive, s, " "); for (i = 1; i <= n; i++) high[s[i]] = 1 }

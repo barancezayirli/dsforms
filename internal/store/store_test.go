@@ -105,6 +105,45 @@ func TestCreateUserBcryptsPassword(t *testing.T) {
 	}
 }
 
+// TestAPasswordIsCheapToHashInsideAGoTest is T1-AC1: hashing at full strength
+// is what made the suite take a quarter of an hour. 4 is the least the library
+// takes. That the shipped program still hashes at 12 cannot be seen from in
+// here; password_strength_test.go, beside main.go, checks the built program.
+func TestAPasswordIsCheapToHashInsideAGoTest(t *testing.T) {
+	t.Parallel()
+	s := mustNew(t)
+	cheap := func(whose, username string) {
+		t.Helper()
+		u, err := s.GetUserByUsername(username)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if strength, err := bcrypt.Cost([]byte(u.passwordHash)); err != nil || strength != 4 {
+			t.Errorf("%s is hashed at strength %d (%v), want 4", whose, strength, err)
+		}
+	}
+
+	cheap("the first admin", "admin")
+
+	if err := s.CreateUser("alice", "longenoughplaintext"); err != nil {
+		t.Fatal(err)
+	}
+	cheap("a new user", "alice")
+
+	// The first admin again, so a change that stored nothing is not read as cheap.
+	admin, err := s.GetUserByUsername("admin")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.UpdatePassword(admin.ID, "anotherlongpassphrase"); err != nil {
+		t.Fatal(err)
+	}
+	if after, _ := s.GetUserByUsername("admin"); after.passwordHash == admin.passwordHash {
+		t.Error("the changed password was not stored")
+	}
+	cheap("a changed password", "admin")
+}
+
 func TestGetUserByUsername(t *testing.T) {
 	t.Parallel()
 	s := mustNew(t)
