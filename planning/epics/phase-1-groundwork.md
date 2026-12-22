@@ -321,6 +321,7 @@ Produces: nothing
 - GRD-AC26: a form's settings on a phone 390 wide → the three strictness choices stay in one shape and can each be tapped; the link to the quarantine looks like a link without its colour; the address and the example code can be scrolled with the keyboard (T5's screen check)
 - GRD-AC26: settings are saved while the database fails → "Your changes were not saved. Try again.", and what was typed is still there (screens shell.nav.10)
 - GRD-AC19: Overview and the forms on a phone → every link and button is at least 44 px to tap (T5's screen check)
+- GRD-AC18: Overview on a phone, signed in as a user whose name has 60 letters → the greeting wraps, and the page is no wider (T5's test check)
 
 #### Criteria
 - [ ] GRD-AC18
@@ -634,6 +635,7 @@ Produces: nothing
 - GRD-R13: with JavaScript off, a backup is restored → it works (default)
 - GRD-AC28: a waitlist, user or token that is gone is opened or removed, and the database fails while a page is made → "Page not found" or "Something went wrong" in the look, with a way back; never bare text (T5's decisions)
 - GRD-AC28: a new password is typed → the bar under it has room, and doesn't touch the box's focus ring (T5's screen check)
+- GRD-AC28: the account page on a phone, for a user whose name has 60 letters → the name wraps, and the page is no wider (T5's test check)
 - GRD-AC27: the waitlist pages on a phone → every link and button is at least 44 px to tap, and the example code can be scrolled with the keyboard (T5's screen check)
 
 #### Criteria
