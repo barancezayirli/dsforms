@@ -15,7 +15,7 @@ were green together on a rough build in a throwaway copy, and 30 breaks of it ea
 | R17, T14-2 | `TestABrokenPageForVisitorsStillNamesNobody`; `TestEveryPageThatBreaksSaysSomethingWentWrong` (visit_test.go) | red |
 | T14-4 | `TestAProgramThatAsksTooOftenIsToldAsBefore`: the limit of `/mcp` and `/oauth/*` | green |
 | AC41 | e2e/look.spec.ts, "a form that is gone": both themes, three widths, axe | red |
-| AC4 | `TestVisitorsAreAnsweredAsBefore`, `TestAnEmailGoesToTheAddressOnThePage`: changed, see the commit | red |
+| AC4 | `TestVisitorsAreAnsweredAsBefore`, `TestAnEmailGoesToTheAddressOnThePage`: changed, see the first commit | green |
 
 ## For the builder, second round (what the first needed is in T14-build.md)
 - B1: a page of `inAFrame` has no `X-Frame-Options` at all, its few plain words neither; a new page fails until it is on that list. When success.html
@@ -24,7 +24,7 @@ were green together on a rough build in a throwaway copy, and 30 breaks of it ea
 - B4, B5: the decided sentences, word for word. R2: both address sentences end with "If this happens again, tell the owner of the website."
 - R5: `Allow` is one header, `POST`. chi adds each method of a route to it, so a route for GET alone gives "GET, POST" to the others.
 - T14-7: the place is the next one, `CountEntries` + 1; when it can't be read, the answer is the one for what is not stored. One function for both answers.
-- R1 and R4 are met already; each went red on a broken line in a throwaway copy, with 17 more breaks.
+- R1 and R4 are met already; each went red on a broken line in a throwaway copy, as did 15 more breaks of the rough build.
 - e2e: `allowStatus` now also covers a page in a frame (support/test.ts, with a probe).
 
 ## For the merge with F3 (Mode: add)
