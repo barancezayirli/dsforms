@@ -1,0 +1,213 @@
+package broadcaster
+
+import (
+	"encoding/json"
+	"fmt"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/barancezayirli/formward/internal/mail"
+	"github.com/barancezayirli/formward/internal/postbox"
+	"github.com/barancezayirli/formward/internal/store"
+)
+
+// joined is one person on the waitlist.
+type joined struct{ email, name string }
+
+// waitlist is a real store with these people on a waitlist, and a worker that
+// sends to a mail server on this computer.
+func waitlist(t *testing.T, name string, people ...joined) (*store.Store, *postbox.Box, *Worker) {
+	t.Helper()
+	s, err := store.New(":memory:")
+	if err != nil {
+		t.Fatalf("store.New: %v", err)
+	}
+	t.Cleanup(func() { s.Close() })
+	if err := s.CreateWaitlist(store.Waitlist{ID: "wl", Name: name}); err != nil {
+		t.Fatal(err)
+	}
+	for i, p := range people {
+		data := map[string]string{"city": "Berlin"}
+		if p.name != "" {
+			data["name"] = p.name
+		}
+		raw, err := json.Marshal(data)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, _, err := s.CreateEntry(store.WaitlistEntry{ID: fmt.Sprint("e", i), WaitlistID: "wl", Email: p.email, RawData: string(raw)}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	box := postbox.Open(t)
+	return s, box, &Worker{
+		Store:     s,
+		Mailer:    &mail.Mailer{Host: box.Host, Port: box.Port, From: "Boxworks <hello@boxworks.example>", BaseURL: "https://forms.example.com"},
+		BatchSize: 10, MaxAttempts: 3, sleepFn: func() {},
+	}
+}
+
+func broadcast(t *testing.T, s *store.Store, subject, body string, to ...string) {
+	t.Helper()
+	if err := s.CreateBroadcast(store.Broadcast{ID: "b1", WaitlistID: "wl", Subject: subject, Body: body}, to); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// received runs the worker once and opens what arrived, by who got it.
+func received(t *testing.T, w *Worker, box *postbox.Box) map[string]postbox.Email {
+	t.Helper()
+	if _, err := w.RunOnce(); err != nil {
+		t.Fatalf("RunOnce: %v", err)
+	}
+	out := map[string]postbox.Email{}
+	for _, m := range box.Got() {
+		e := m.Open(t)
+		if _, twice := out[e.To.Address]; twice {
+			t.Errorf("%s got two emails", e.To.Address)
+		}
+		out[e.To.Address] = e
+	}
+	return out
+}
+
+const (
+	hannah = "hannah@example.com"
+	mehmet = "mehmet@example.net"
+)
+
+// GRD-R14, GRD-AC36, GRD-AC47, GRD-R21, GRD-D9, GRD-D10: email.waitlist, broadcast
+func TestEachPersonReadsTheirOwnNameAndPlace(t *testing.T) {
+	t.Parallel()
+	s, box, w := waitlist(t, "Workshop places", joined{hannah, "Hannah"}, joined{mehmet, "Mehmet Yılmaz"})
+	broadcast(t, s, "{{name}}, places open on Monday", "Hi {{name}},\n\nyou are number {{position}}. We write to {{email}}. Places open on Monday at 9.\n\nAda, Boxworks", hannah, mehmet)
+	got := received(t, w, box)
+	if len(got) != 2 {
+		t.Fatalf("GRD-AC47 %d people got the email, want 2", len(got))
+	}
+	for email, want := range map[string]struct{ name, place, other string }{hannah: {"Hannah", "1", "Mehmet"}, mehmet: {"Mehmet Yılmaz", "2", "Hannah"}} {
+		e := got[email]
+		if e.Subject != want.name+", places open on Monday" {
+			t.Errorf("GRD-AC47 the subject for %s is %q", email, e.Subject)
+		}
+		e.Says(t, "Workshop places", want.name+", places open on Monday", "Hi "+want.name+",", "you are number "+want.place+". We write to "+email+". Places open on Monday at 9.",
+			"Ada, Boxworks", "You get this because you joined Workshop places")
+		e.NeverSays(t, want.other, "{{", "Formward", "Leave the list", "Made with")
+		e.LoadsNothing(t)
+		for version, text := range map[string]string{"plain": e.Text, "styled": e.Page.Text()} {
+			if !strings.HasPrefix(strings.TrimSpace(text), "Workshop places\n") {
+				t.Errorf("GRD-D10 the %s version does not begin with the waitlist's name:\n%s", version, text)
+			}
+		}
+	}
+	if sum, err := s.GetBroadcastSummary("b1"); err != nil || sum.Sent != 2 || sum.IsSending() {
+		t.Errorf("the broadcast is %+v (%v), want done with 2 sent", sum, err)
+	}
+}
+
+// GRD-R21, GRD-AC38, GRD-D17
+func TestWhatAPersonTypedIsTextInABroadcast(t *testing.T) {
+	t.Parallel()
+	people := []joined{
+		{"plain@example.com", "Hannah"},
+		{"none@example.com", ""},
+		{"blank@example.com", "{{email}}"},
+		{"link@example.com", `<a href="https://evil.example">x</a>`},
+		{"address@example.com", "https://evil.example"},
+		{"lines@example.com", "Eve\r\nBcc: eve@evil.example"},
+	}
+	s, box, w := waitlist(t, "Yılmaz & Söhne <b>", people...)
+	var to []string
+	for _, p := range people {
+		to = append(to, p.email)
+	}
+	broadcast(t, s, "Hello {{name}}", "Hi {{name}}, see https://boxworks.example/places", to...)
+	got := received(t, w, box)
+	if len(got) != len(people) {
+		t.Fatalf("%d emails arrived, want %d", len(got), len(people))
+	}
+	harmless := got["plain@example.com"]
+	for _, p := range people {
+		e := got[p.email]
+		e.Says(t, "Yılmaz & Söhne <b>", "Hello "+p.name, "Hi "+p.name+", see https://boxworks.example/places", "You get this because you joined Yılmaz & Söhne <b>")
+		if p.name == "" {
+			e.NeverSays(t, "{{")
+		}
+		if got, want := e.Page.Shape(), harmless.Page.Shape(); got != want {
+			t.Errorf("GRD-AC38 the name %q changed the elements to\n%s\nwant\n%s", p.name, got, want)
+		}
+		if links := e.Page.Links(); !slices.Equal(links, []string{"https://boxworks.example/places"}) {
+			t.Errorf("GRD-D17 with the name %q the links are %q, want the owner's alone", p.name, links)
+		}
+		e.LoadsNothing(t, "https://boxworks.example/places")
+		postbox.SameHeaders(t, e, harmless)
+		postbox.Unbroken(t, "the subject", e.Subject)
+	}
+}
+
+// GRD-AC36: an install that stopped in the middle of a broadcast.
+func TestAHalfSentBroadcastGoesToTheRestAlone(t *testing.T) {
+	t.Parallel()
+	s, box, w := waitlist(t, "Workshop places", joined{hannah, "Hannah"}, joined{mehmet, "Mehmet"}, joined{"ada@example.org", "Ada"})
+	broadcast(t, s, "Places open", "Hi {{name}}", hannah, mehmet, "ada@example.org")
+	first, err := s.NextPendingDeliveries(1)
+	if err != nil || len(first) != 1 || first[0].Email != hannah {
+		t.Fatalf("the first delivery is %+v (%v)", first, err)
+	}
+	if err := s.MarkDeliverySent(first[0].ID); err != nil {
+		t.Fatal(err)
+	}
+	got := received(t, w, box)
+	if _, again := got[hannah]; again || len(got) != 2 {
+		t.Errorf("GRD-AC36 the email went to %d people, to Hannah again: %v", len(got), again)
+	}
+	got[mehmet].Says(t, "Workshop places", "Places open", "Hi Mehmet")
+	if n := len(received(t, w, box)); n != 2 {
+		t.Errorf("GRD-AC36 a second run made it %d emails", n)
+	}
+}
+
+// GRD-D10: a name that can't be read is a failed try, and its reason is kept.
+func TestNobodyGetsABroadcastWithoutTheWaitlistsName(t *testing.T) {
+	t.Parallel()
+	s, box, w := waitlist(t, "Workshop places", joined{hannah, "Hannah"})
+	broadcast(t, s, "Places open", "Hi {{name}}", hannah)
+	if _, err := s.DB().Exec("ALTER TABLE waitlists RENAME COLUMN name TO gone"); err != nil {
+		t.Fatal(err)
+	}
+	if n := len(received(t, w, box)); n != 0 {
+		t.Fatalf("GRD-D10 %d emails went out without the waitlist's name", n)
+	}
+	var tries int
+	var why, status string
+	if err := s.DB().QueryRow("SELECT attempts, error, status FROM deliveries").Scan(&tries, &why, &status); err != nil {
+		t.Fatal(err)
+	}
+	if tries != 1 || why == "" || status != store.DeliveryStatusPending {
+		t.Errorf("GRD-D10 the delivery is %q after %d tries, reason %q", status, tries, why)
+	}
+	if _, err := s.DB().Exec("ALTER TABLE waitlists RENAME COLUMN gone TO name"); err != nil {
+		t.Fatal(err)
+	}
+	if n := len(received(t, w, box)); n != 1 {
+		t.Errorf("GRD-D10 %d emails went out once the name could be read, want 1", n)
+	}
+}
+
+// GRD-R14: a person who was taken off the waitlist while the email was going out
+// is still sent it, as today, and nothing in it says so.
+func TestAPersonTakenOffTheListMeanwhile(t *testing.T) {
+	t.Parallel()
+	s, box, w := waitlist(t, "Workshop places", joined{hannah, "Hannah"}, joined{mehmet, "Mehmet"})
+	broadcast(t, s, "Places open", "Hi {{name}}, number {{position}}.", hannah, mehmet)
+	if err := s.DeleteEntry("wl", "e0"); err != nil {
+		t.Fatal(err)
+	}
+	got := received(t, w, box)
+	if len(got) != 2 {
+		t.Fatalf("%d people got the email, want 2", len(got))
+	}
+	got[hannah].Says(t, "Workshop places", "Places open", "Hi , number .")
+	got[mehmet].Says(t, "Hi Mehmet, number 1.")
+}

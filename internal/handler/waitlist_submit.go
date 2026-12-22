@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/barancezayirli/formward/internal/letter"
 	"github.com/barancezayirli/formward/internal/safe"
 	"github.com/barancezayirli/formward/internal/store"
 	"github.com/go-chi/chi/v5"
@@ -18,7 +19,7 @@ import (
 
 // ConfirmationMailer sends a single confirmation email. Implemented by *mail.Mailer.
 type ConfirmationMailer interface {
-	SendMail(to, subject, body string) error
+	SendLetter(to, subject string, l letter.Letter) error
 }
 
 // WaitlistSubmitStore is what the public waitlist endpoint needs from storage.
@@ -144,7 +145,7 @@ func (h *WaitlistSubmitHandler) sendConfirmation(wl store.Waitlist, email, name 
 		}
 		subject := substituteVars(wl.ConfirmSubject, vars)
 		body := substituteVars(wl.ConfirmBody, vars)
-		if err := h.Mailer.SendMail(email, subject, body); err != nil {
+		if err := h.Mailer.SendLetter(email, subject, letter.Letter{Body: []letter.Span{{Text: body}}}); err != nil {
 			log.Printf("waitlist submit: confirmation email to %s failed: %v", email, err)
 		}
 	})

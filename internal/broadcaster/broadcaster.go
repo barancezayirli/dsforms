@@ -12,6 +12,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/barancezayirli/formward/internal/letter"
 	"github.com/barancezayirli/formward/internal/safe"
 	"github.com/barancezayirli/formward/internal/store"
 )
@@ -20,6 +21,7 @@ import (
 type Store interface {
 	NextPendingDeliveries(limit int) ([]store.Delivery, error)
 	GetBroadcast(id string) (store.Broadcast, error)
+	DeliveryRecipient(deliveryID string) (store.Recipient, error)
 	MarkDeliverySent(id string) error
 	MarkDeliveryFailed(id, errMsg string, maxAttempts int) error
 	HasPendingDeliveries(broadcastID string) (bool, error)
@@ -32,7 +34,7 @@ var _ Store = (*store.Store)(nil)
 
 // Mailer sends one email. Implemented by *mail.Mailer.
 type Mailer interface {
-	SendMail(to, subject, body string) error
+	SendLetter(to, subject string, l letter.Letter) error
 }
 
 // Worker drains the delivery queue. Exported configuration fields (Store,
@@ -166,7 +168,7 @@ func (w *Worker) runOnceSafely() (n int, err error) {
 func (w *Worker) sendGuarded(to, subject, body string) (err error) {
 	panicked := true
 	safe.Do("broadcaster: send to "+to, func() {
-		err = w.Mailer.SendMail(to, subject, body)
+		err = w.Mailer.SendLetter(to, subject, letter.Letter{Body: []letter.Span{{Text: body}}})
 		panicked = false
 	})
 	if panicked {

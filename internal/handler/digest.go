@@ -6,15 +6,16 @@ import (
 	"strings"
 	"time"
 
+	"github.com/barancezayirli/formward/internal/letter"
 	"github.com/barancezayirli/formward/internal/safe"
 	"github.com/barancezayirli/formward/internal/store"
 )
 
-// DigestMailer sends the daily quarantine digest. It is the SendMail half of
+// DigestMailer sends the daily quarantine digest. It is the SendLetter half of
 // mail.Mailer, kept narrow so main.go can wire a nil and get no digest rather
 // than a crash.
 type DigestMailer interface {
-	SendMail(to, subject, body string) error
+	SendLetter(to, subject string, l letter.Letter) error
 }
 
 // DigestStore is what the quarantine digest needs from storage.
@@ -93,7 +94,7 @@ func (d *Digest) Run() (bool, error) {
 	fmt.Fprintf(&b, "Held submissions are deleted automatically after %d days.\n", d.Retention)
 
 	subject := fmt.Sprintf("Formward: %s held for review", plural(total, "submission"))
-	if err := d.Mailer.SendMail(d.To, subject, b.String()); err != nil {
+	if err := d.Mailer.SendLetter(d.To, subject, letter.Letter{Body: []letter.Span{{Text: b.String()}}}); err != nil {
 		return false, fmt.Errorf("digest: send: %w", err)
 	}
 	return true, nil

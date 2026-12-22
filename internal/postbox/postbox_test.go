@@ -1,0 +1,118 @@
+package postbox
+
+import (
+	"net/smtp"
+	"slices"
+	"strconv"
+	"strings"
+	"testing"
+)
+
+const good = "From: =?utf-8?q?Y=C4=B1lmaz_&_S=C3=B6hne?= <hello@acme.example>\r\n" +
+	"To: ada@example.com\r\n" +
+	"Subject: =?utf-8?q?Gr=C3=BC=C3=9Fe?=\r\n" +
+	"Date: Wed, 15 Jan 2025 10:30:00 +0000\r\n" +
+	"MIME-Version: 1.0\r\n" +
+	"Content-Type: multipart/alternative; boundary=xyz\r\n" +
+	"\r\n" +
+	"--xyz\r\n" +
+	"Content-Type: text/plain; charset=utf-8\r\n" +
+	"Content-Transfer-Encoding: quoted-printable\r\n" +
+	"\r\n" +
+	"Gr=C3=BC=C3=9Fe,\r\nAda\r\n" +
+	"--xyz\r\n" +
+	"Content-Type: text/html; charset=utf-8\r\n" +
+	"\r\n" +
+	"<!DOCTYPE html><html><body><p>Gr&uuml;&szlig;e,<br>Ada</p><table><tr><td>a</td><td>b</td></tr></table></body></html>\r\n" +
+	"--xyz--\r\n"
+
+func TestAnEmailIsReadAsAnEmailProgramReadsIt(t *testing.T) {
+	t.Parallel()
+	e := Mail{Raw: good}.Open(t)
+	if e.Subject != "Grüße" || e.From.Name != "Yılmaz & Söhne" || e.From.Address != "hello@acme.example" || e.To.Address != "ada@example.com" {
+		t.Errorf("read %q from %v to %v", e.Subject, e.From, e.To)
+	}
+	if e.Text != "Grüße,\nAda" {
+		t.Errorf("the plain version is %q", e.Text)
+	}
+	if got, want := e.Page.Text(), "Grüße,\nAda\na b"; got != want {
+		t.Errorf("the styled version is %q, want %q", got, want)
+	}
+}
+
+func TestABrokenEmailIsRefused(t *testing.T) {
+	t.Parallel()
+	for name, change := range map[string][2]string{
+		"half a line end":            {"Ada\r\n--xyz\r\n", "Ada\n--xyz\r\n"},
+		"a line that is too long":    {"Ada\r\n--xyz\r\n", strings.Repeat("a", 999) + "\r\n--xyz\r\n"},
+		"an accent in a header":      {"To: ada@", "To: é@"},
+		"a second subject":           {"Date:", "Subject: again\r\nDate:"},
+		"two people":                 {"To: ada@example.com", "To: ada@example.com, eve@example.com"},
+		"no date":                    {"Date:", "X-Date:"},
+		"a third version":            {"--xyz--", "--xyz\r\nContent-Type: text/plain; charset=utf-8\r\n\r\nx\r\n--xyz--"},
+		"no plain version":           {"text/plain", "text/html"},
+		"an unnamed character set":   {"text/plain; charset=utf-8", "text/plain"},
+		"no end":                     {"--xyz--\r\n", ""},
+		"accents said to be ASCII":   {"G", "ü"},
+		"a way not every server has": {"quoted-printable", "8bit"},
+	} {
+		raw := strings.Replace(good, change[0], change[1], 1)
+		if name == "accents said to be ASCII" {
+			raw = strings.Replace(good, "<p>Gr", "<p>ü", 1)
+		}
+		if raw == good {
+			t.Fatalf("%s: nothing was changed", name)
+		}
+		if _, err := Read(raw); err == nil {
+			t.Errorf("an email with %s was read", name)
+		}
+	}
+}
+
+func TestWhatLoadsOrLeadsAwayIsFound(t *testing.T) {
+	t.Parallel()
+	for source, faults := range map[string]int{
+		`<p style="color:#123">x</p><a href="https://ours.example">y</a>`: 0,
+		`<p>&lt;img src=x&gt; https://evil.example</p>`:                   0,
+		`<img src="x.png">`:                                                    2,
+		`<a href="https://evil.example">y</a>`:                                 1,
+		`<p style="background:URL(x)">x</p>`:                                   1,
+		`<style>@import "https://evil.example/x.css";</style>`:                 2,
+		`<table background="x.png"></table>`:                                   1,
+		`<script>1</script>`:                                                   1,
+		`<p onclick="x()">x</p>`:                                               1,
+		`<IMG SRC="x">`:                                                        2,
+		`<link rel="stylesheet" href="https://evil.example/x.css">`:            2,
+		`<meta http-equiv="refresh" content="0;url=https://evil.example"><p>x`: 2,
+	} {
+		page, err := Parse("<html><body>" + source + "</body></html>")
+		if err != nil {
+			t.Fatalf("%s: %v", source, err)
+		}
+		if got := page.faults([]string{"https://ours.example"}); len(got) != faults {
+			t.Errorf("%s: %d faults, want %d: %q", source, len(got), faults, got)
+		}
+	}
+}
+
+func TestTheServerKeepsWhatCameOverTheWire(t *testing.T) {
+	t.Parallel()
+	b := Open(t)
+	b.Answer = func(m Mail) string {
+		if strings.Contains(m.Raw, "refuse") {
+			return "550 no such person"
+		}
+		return ""
+	}
+	at := b.Host + ":" + strconv.Itoa(b.Port)
+	if err := smtp.SendMail(at, nil, "me@example.com", []string{"a@x.example", "b@x.example"}, []byte("one\r\n.\r\n..two\r\n")); err != nil {
+		t.Fatal(err)
+	}
+	if err := smtp.SendMail(at, nil, "me@example.com", []string{"a@x.example"}, []byte("refuse\r\n")); err == nil || !strings.Contains(err.Error(), "550") {
+		t.Errorf("a refused email gave %v", err)
+	}
+	got := b.Wait(t, 1)
+	if len(got) != 1 || got[0].Raw != "one\r\n.\r\n..two\r\n" || got[0].From != "me@example.com" || !slices.Equal(got[0].To, []string{"a@x.example", "b@x.example"}) {
+		t.Errorf("the server has %+v", got)
+	}
+}

@@ -8,6 +8,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/barancezayirli/formward/internal/letter"
 	"github.com/barancezayirli/formward/internal/store"
 )
 
@@ -118,23 +119,26 @@ func (m *Mailer) buildMail(to, subject, body string, sent time.Time) string {
 	return b.String()
 }
 
+// SendLetter sends one email, styled and as plain text, to one person.
+func (m *Mailer) SendLetter(to, subject string, l letter.Letter) error { panic("todo") }
+
 // MockCall records a single call to SendNotification.
 type MockCall struct {
 	Form store.Form
 	Sub  store.Submission
 }
 
-// SentMail records a single SendMail call.
+// SentMail records a single SendLetter call.
 type SentMail struct {
 	To      string
 	Subject string
-	Body    string
+	Letter  letter.Letter
 }
 
 // MockMailer records calls for testing. Use NewMockMailer() or
 // NewFailingMockMailer() to create.
 //
-// sendErr makes every send fail — both SendNotification and SendMail. Without it
+// sendErr makes every send fail — both SendNotification and SendLetter. Without it
 // a mock that always succeeds makes any "and then the other delivery still
 // happened" assertion vacuous, which is exactly how a restore that skipped its
 // webhook whenever email failed stayed green.
@@ -176,7 +180,7 @@ func (m *MockMailer) CallCount() int {
 	return len(m.Calls)
 }
 
-// SendMail records the call and signals waiters, honouring sendErr.
+// SendLetter records the call and signals waiters, honouring sendErr.
 //
 // It ignored sendErr until round 3, while the type's doc said "every send
 // fails" — so anyone writing "and the other thing still happens when email
@@ -184,16 +188,16 @@ func (m *MockMailer) CallCount() int {
 // which send through here, not SendNotification) would have got a green test
 // against a mailer that quietly succeeded. That is the vacuous assertion this
 // field was added to make impossible.
-func (m *MockMailer) SendMail(to, subject, body string) error {
+func (m *MockMailer) SendLetter(to, subject string, l letter.Letter) error {
 	m.mu.Lock()
-	m.SentMails = append(m.SentMails, SentMail{To: to, Subject: subject, Body: body})
+	m.SentMails = append(m.SentMails, SentMail{To: to, Subject: subject, Letter: l})
 	err := m.sendErr
 	m.mu.Unlock()
 	m.ch <- struct{}{}
 	return err
 }
 
-// SendMailCount returns the number of SendMail calls recorded.
+// SendMailCount returns the number of SendLetter calls recorded.
 func (m *MockMailer) SendMailCount() int {
 	m.mu.Lock()
 	defer m.mu.Unlock()

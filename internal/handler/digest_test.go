@@ -2,110 +2,238 @@ package handler
 
 import (
 	"errors"
+	"fmt"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/barancezayirli/formward/internal/mail"
 	"github.com/barancezayirli/formward/internal/oldname"
+	"github.com/barancezayirli/formward/internal/postbox"
+	"github.com/barancezayirli/formward/internal/screen"
 	"github.com/barancezayirli/formward/internal/store"
 )
 
-type stubMailer struct {
-	to, subject, body string
-	calls             int
-	err               error
-}
+const quarantinePage = "https://forms.example.com/admin/quarantine"
 
-func (m *stubMailer) SendMail(to, subject, body string) error {
-	m.calls++
-	m.to, m.subject, m.body = to, subject, body
-	return m.err
-}
-
-func digestFixture(t *testing.T) (*store.Store, *stubMailer, *Digest) {
+// digestFixture is a digest of a real store, sent by the real mailer to a mail
+// server on this computer.
+func digestFixture(t *testing.T) (*store.Store, *postbox.Box, *Digest) {
 	t.Helper()
 	s, err := store.New(":memory:")
 	if err != nil {
 		t.Fatalf("store.New: %v", err)
 	}
+	t.Cleanup(func() { s.Close() })
 	if err := s.CreateForm(store.Form{ID: "f1", Name: "Contact"}); err != nil {
 		t.Fatalf("CreateForm: %v", err)
 	}
-	m := &stubMailer{}
-	return s, m, &Digest{
-		Store: s, Mailer: m, To: "ops@example.com",
-		BaseURL: "https://forms.example.com/", Retention: 30,
+	box := postbox.Open(t)
+	return s, box, &Digest{
+		Store:  s,
+		Mailer: &mail.Mailer{Host: box.Host, Port: box.Port, From: "Formward <noreply@example.com>", BaseURL: "https://forms.example.com/"},
+		To:     "ops@example.com", BaseURL: "https://forms.example.com/", Retention: 30,
 	}
 }
 
-// An empty daily email trains people to ignore the ones that matter.
+// hold puts a message into quarantine.
+func hold(t *testing.T, s *store.Store, id string, data map[string]string, score int, at time.Time, reasons ...screen.Check) {
+	t.Helper()
+	var signals []store.SpamSignal
+	for _, r := range reasons {
+		signals = append(signals, store.SpamSignal{Check: r, Field: "message", Match: "x", Weight: score})
+	}
+	if err := s.CreateHeldSubmission(store.Submission{ID: id, FormID: "f1", Data: data, CreatedAt: at}, score, 6, signals); err != nil {
+		t.Fatalf("CreateHeldSubmission: %v", err)
+	}
+}
+
+// digested runs the digest and opens the email.
+func digested(t *testing.T, d *Digest, box *postbox.Box) postbox.Email {
+	t.Helper()
+	if sent, err := d.Run(); !sent || err != nil {
+		t.Fatalf("sent = %v, %v, want one digest", sent, err)
+	}
+	return box.Only(t)
+}
+
+// GRD-D16. An empty daily email trains people to ignore the ones that matter.
 func TestDigestSaysNothingWhenNothingIsHeld(t *testing.T) {
 	t.Parallel()
-	_, m, d := digestFixture(t)
-
-	sent, err := d.Run()
-	if err != nil {
-		t.Fatalf("Run: %v", err)
+	_, box, d := digestFixture(t)
+	if sent, err := d.Run(); sent || err != nil {
+		t.Errorf("GRD-D16 sent = %v, %v with nothing held", sent, err)
 	}
-	if sent {
-		t.Error("a digest was sent with nothing held")
-	}
-	if m.calls != 0 {
-		t.Errorf("mailer called %d times, want 0", m.calls)
+	if n := len(box.Got()); n != 0 {
+		t.Errorf("GRD-D16 %d emails with nothing held", n)
 	}
 }
 
+// GRD-R14, GRD-AC36, GRD-D16: email.digest, few
 func TestDigestSummarisesHeldSubmissions(t *testing.T) {
 	t.Parallel()
-	s, m, d := digestFixture(t)
-
+	s, box, d := digestFixture(t)
 	for i, id := range []string{"h1", "h2"} {
-		if err := s.CreateHeldSubmission(store.Submission{
-			ID: id, FormID: "f1",
-			Data:      map[string]string{"name": "Bot " + id, "message": "buy cheap pills at evil.example"},
-			RawData:   `{"name":"Bot ` + id + `","message":"buy cheap pills at evil.example"}`,
-			CreatedAt: time.Now().UTC(),
-		}, 6+i, 6, []store.SpamSignal{{Check: "markup", Field: "message", Match: "[url=", Weight: 6}}); err != nil {
-			t.Fatalf("CreateHeldSubmission: %v", err)
-		}
+		hold(t, s, id, map[string]string{"name": "Bot " + id, "message": "buy cheap pills at evil.example"}, 6+i, time.Now().UTC(), "markup")
 	}
-
-	sent, err := d.Run()
-	if err != nil {
-		t.Fatalf("Run: %v", err)
+	e := digested(t, d, box)
+	if e.To.Address != "ops@example.com" || e.Subject != "Formward: 2 submissions held for review" {
+		t.Errorf("%q to %v", e.Subject, e.To)
 	}
-	if !sent || m.calls != 1 {
-		t.Fatalf("sent = %v, calls = %d, want one digest", sent, m.calls)
+	e.Says(t, "Formward", "2 messages", "waiting", "Look for a real one before they are deleted. Each waits 30 days.",
+		"Bot h1", "Contact", "Link markup", "score 6", "Bot h2", "Contact", "Link markup", "score 7", "Open quarantine", "once a day")
+	e.LoadsNothing(t, quarantinePage)
+	if !strings.Contains(e.Text, quarantinePage) || !slices.Contains(e.Page.Links(), quarantinePage) {
+		t.Errorf("GRD-AC37 the button leads to %q, plain:\n%s", e.Page.Links(), e.Text)
 	}
-	if m.to != "ops@example.com" {
-		t.Errorf("to = %q", m.to)
-	}
-	if !strings.Contains(m.subject, "2 submissions") {
-		t.Errorf("subject = %q, want the count", m.subject)
-	}
-	for _, want := range []string{"Bot h1", "Bot h2", "Link markup", "https://forms.example.com/admin/quarantine", "30 days"} {
-		if !strings.Contains(m.body, want) {
-			t.Errorf("body missing %q:\n%s", want, m.body)
-		}
-	}
+	// It counts what waits, not what one day held (GRD-D16), and nothing is missing.
+	e.NeverSays(t, "held today", "more", "reason unavailable")
 
 	// The body of a held submission must never leave the server by email.
 	// Forwarding spam payloads is how a quarantine digest becomes a delivery
 	// mechanism for the very thing it is reporting.
-	if strings.Contains(m.body, "buy cheap pills") || strings.Contains(m.body, "evil.example") {
-		t.Errorf("digest forwarded the spam payload:\n%s", m.body)
+	e.NeverSays(t, "buy cheap pills", "evil.example")
+}
+
+// GRD-AC36, GRD-D16: email.digest, many
+func TestDigestListsTheFiftyNewestAndCountsTheRest(t *testing.T) {
+	t.Parallel()
+	for held, more := range map[int]string{50: "", 51: "And 1 more", 128: "And 78 more"} {
+		s, box, d := digestFixture(t)
+		first := time.Now().UTC().Add(-time.Duration(held) * time.Hour)
+		for i := 1; i <= held; i++ {
+			hold(t, s, fmt.Sprintf("h%03d", i), map[string]string{"name": fmt.Sprintf("Sender %03d.", i)}, 6, first.Add(time.Duration(i)*time.Hour), "markup")
+		}
+		e := digested(t, d, box)
+		if want := fmt.Sprintf("Formward: %d submissions held for review", held); e.Subject != want {
+			t.Errorf("GRD-AC36 the subject is %q, want %q", e.Subject, want)
+		}
+		var newest []string
+		for i := held; i > held-50; i-- {
+			newest = append(newest, fmt.Sprintf("Sender %03d.", i))
+		}
+		e.Says(t, slices.Concat([]string{fmt.Sprintf("%d messages", held), "waiting"}, newest)...)
+		if held > 50 {
+			e.Says(t, more)
+			e.NeverSays(t, fmt.Sprintf("Sender %03d.", held-50), "Sender 001.")
+		} else {
+			e.NeverSays(t, "more")
+		}
+	}
+}
+
+func TestDigestCountsOneMessageAsOne(t *testing.T) {
+	t.Parallel()
+	s, box, d := digestFixture(t)
+	hold(t, s, "h1", map[string]string{"name": "Bot"}, 6, time.Now().UTC())
+	e := digested(t, d, box)
+	e.Says(t, "1 message", "waiting", "Bot", "Contact", "score 6")
+	// A reason that was never written down is not one that can't be read.
+	e.NeverSays(t, "1 messages", "reason unavailable")
+}
+
+// GRD-AC36: each row names the form its message came through.
+func TestDigestNamesTheFormOfEachMessage(t *testing.T) {
+	t.Parallel()
+	s, box, d := digestFixture(t)
+	if err := s.CreateForm(store.Form{ID: "f2", Name: "Quote request"}); err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now().UTC()
+	hold(t, s, "h1", map[string]string{"name": "First."}, 6, now, "markup")
+	if err := s.CreateHeldSubmission(store.Submission{ID: "h2", FormID: "f2", Data: map[string]string{"name": "Second."}, CreatedAt: now.Add(-time.Hour)}, 7, 6, nil); err != nil {
+		t.Fatal(err)
+	}
+	digested(t, d, box).Says(t, "First.", "Contact", "score 6", "Second.", "Quote request", "score 7")
+}
+
+// unreadable is a store that can't read the reasons of one message.
+type unreadable struct {
+	*store.Store
+	id string
+}
+
+func (u unreadable) SubmissionSignals(id string) ([]store.SpamSignal, error) {
+	if id == u.id {
+		return nil, errors.New("database disk image is malformed")
+	}
+	return u.Store.SubmissionSignals(id)
+}
+
+// GRD-AC36
+func TestDigestSaysWhenAReasonCannotBeRead(t *testing.T) {
+	t.Parallel()
+	s, box, d := digestFixture(t)
+	now := time.Now().UTC()
+	hold(t, s, "h1", map[string]string{"name": "First."}, 6, now, "markup")
+	hold(t, s, "h2", map[string]string{"name": "Second."}, 7, now.Add(-time.Hour), "markup")
+	hold(t, s, "h3", map[string]string{"name": "Third."}, 8, now.Add(-2*time.Hour), "markup")
+	d.Store = unreadable{s, "h2"}
+	e := digested(t, d, box)
+	e.Says(t, "3 messages", "First.", "Link markup", "Second.", "reason unavailable", "score 7", "Third.", "Link markup")
+	if n := strings.Count(e.Text, "reason unavailable"); n != 1 {
+		t.Errorf("GRD-AC36 %d reasons are unavailable, want 1:\n%s", n, e.Text)
+	}
+	e.NeverSays(t, "malformed")
+}
+
+// GRD-AC38, design E8
+func TestDigestShowsASendersNameAsTyped(t *testing.T) {
+	t.Parallel()
+	var harmless string
+	for _, typed := range []string{"Ada", `<b>Jane</b> <img src="https://evil.example/x.png">`, `<a href="https://evil.example">here</a>`, "https://evil.example", "{{name}}", "Ada\r\n--x\r\nContent-Type: text/html\r\n\r\n<b>x"} {
+		s, box, d := digestFixture(t)
+		if err := s.UpdateForm(store.Form{ID: "f1", Name: "Contact " + typed}); err != nil {
+			t.Fatal(err)
+		}
+		hold(t, s, "h1", map[string]string{"name": typed}, 6, time.Now().UTC(), "markup")
+		e := digested(t, d, box)
+		e.Says(t, typed, "Contact "+typed, "score 6")
+		e.LoadsNothing(t, quarantinePage)
+		if harmless == "" {
+			harmless = e.Page.Shape()
+		} else if got := e.Page.Shape(); got != harmless {
+			t.Errorf("GRD-AC38 %q changed the elements to\n%s\nwant\n%s", typed, got, harmless)
+		}
+	}
+}
+
+// GRD-AC38: the name of a field is the visitor's choice, so no list of names for
+// a text is enough.
+func TestDigestNeverShowsWhatAMessageSays(t *testing.T) {
+	t.Parallel()
+	for _, field := range []string{"message", "Body", "content", "comment", "enquiry", "aaa", "Your message", "<b>"} {
+		s, box, d := digestFixture(t)
+		hold(t, s, "h1", map[string]string{field: "buy cheap pills at evil.example"}, 6, time.Now().UTC(), "markup")
+		e := digested(t, d, box)
+		e.Says(t, "Submission", "Contact", "Link markup")
+		e.NeverSays(t, "pills", "evil.example")
+	}
+	// An address names a sender as well as a name does.
+	s, box, d := digestFixture(t)
+	hold(t, s, "h1", map[string]string{"email": "bot@example.net", "a": "buy cheap pills"}, 6, time.Now().UTC(), "markup")
+	e := digested(t, d, box)
+	e.Says(t, "bot@example.net", "Contact")
+	e.NeverSays(t, "pills")
+}
+
+// T10-AC1, design E7: DIGEST_TO is typed by whoever runs the server.
+func TestDigestReachesAnAddressWithALineBreakAtItsEnd(t *testing.T) {
+	t.Parallel()
+	s, box, d := digestFixture(t)
+	hold(t, s, "h1", map[string]string{"name": "Bot\r\nBcc: eve@evil.example"}, 6, time.Now().UTC())
+	d.To = "ops@example.com\r\n"
+	e := digested(t, d, box)
+	if e.To.Address != "ops@example.com" || len(e.Header["Bcc"]) != 0 || len(box.Got()[0].To) != 1 {
+		t.Errorf("T10-AC1 the digest went to %q:\n%.500s", box.Got()[0].To, e.Raw)
 	}
 }
 
 func TestDigestDisabledWithoutRecipientOrMailer(t *testing.T) {
 	t.Parallel()
-	s, m, d := digestFixture(t)
-	if err := s.CreateHeldSubmission(store.Submission{
-		ID: "h1", FormID: "f1", Data: map[string]string{"name": "Bot"},
-		RawData: `{"name":"Bot"}`, CreatedAt: time.Now().UTC(),
-	}, 6, 6, nil); err != nil {
-		t.Fatalf("CreateHeldSubmission: %v", err)
-	}
+	s, box, d := digestFixture(t)
+	hold(t, s, "h1", map[string]string{"name": "Bot"}, 6, time.Now().UTC())
 
 	d.To = ""
 	if sent, err := d.Run(); sent || err != nil {
@@ -115,8 +243,11 @@ func TestDigestDisabledWithoutRecipientOrMailer(t *testing.T) {
 	if sent, err := d.Run(); sent || err != nil {
 		t.Errorf("with no mailer: sent=%v err=%v, want a silent no-op", sent, err)
 	}
-	if m.calls != 0 {
-		t.Errorf("mailer called %d times", m.calls)
+	if n := len(box.Got()); n != 0 {
+		t.Errorf("%d emails were sent", n)
+	}
+	if n, err := s.HeldCount(); n != 1 || err != nil {
+		t.Errorf("GRD-R14 %d messages are held (%v), want the one there was", n, err)
 	}
 }
 
@@ -124,14 +255,9 @@ func TestDigestDisabledWithoutRecipientOrMailer(t *testing.T) {
 // config looks exactly like a quiet week.
 func TestDigestReportsSendFailure(t *testing.T) {
 	t.Parallel()
-	s, m, d := digestFixture(t)
-	m.err = errors.New("smtp: connection refused")
-	if err := s.CreateHeldSubmission(store.Submission{
-		ID: "h1", FormID: "f1", Data: map[string]string{"name": "Bot"},
-		RawData: `{"name":"Bot"}`, CreatedAt: time.Now().UTC(),
-	}, 6, 6, nil); err != nil {
-		t.Fatalf("CreateHeldSubmission: %v", err)
-	}
+	s, box, d := digestFixture(t)
+	box.Answer = func(postbox.Mail) string { return "451 connection refused" }
+	hold(t, s, "h1", map[string]string{"name": "Bot"}, 6, time.Now().UTC())
 
 	sent, err := d.Run()
 	if err == nil {
@@ -148,19 +274,13 @@ func TestDigestReportsSendFailure(t *testing.T) {
 // TestTheDailySummarySaysFormward is GRD-R1.
 func TestTheDailySummarySaysFormward(t *testing.T) {
 	t.Parallel()
-	s, m, d := digestFixture(t)
-	if err := s.CreateHeldSubmission(store.Submission{
-		ID: "h1", FormID: "f1", RawData: `{"name":"Bot"}`, CreatedAt: time.Now().UTC(),
-	}, 6, 6, nil); err != nil {
-		t.Fatal(err)
+	s, box, d := digestFixture(t)
+	hold(t, s, "h1", map[string]string{"name": "Bot"}, 6, time.Now().UTC())
+	e := digested(t, d, box)
+	if want := "Formward: 1 submission held for review"; e.Subject != want {
+		t.Errorf("GRD-R1 subject = %q, want %q", e.Subject, want)
 	}
-	if sent, err := d.Run(); !sent || err != nil {
-		t.Fatalf("sent = %v, %v", sent, err)
-	}
-	if want := "Formward: 1 submission held for review"; m.subject != want {
-		t.Errorf("GRD-R1 subject = %q, want %q", m.subject, want)
-	}
-	for _, hit := range oldname.Find(m.subject + "\n" + m.body) {
-		t.Errorf("GRD-R1 the summary says %q:\n%s\n%s", hit.Found, m.subject, m.body)
+	for _, hit := range oldname.Find(e.Subject + "\n" + e.Text + "\n" + e.HTML) {
+		t.Errorf("GRD-R1 the summary says %q:\n%s", hit.Found, e.Text)
 	}
 }

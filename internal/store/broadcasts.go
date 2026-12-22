@@ -170,6 +170,17 @@ func (s *Store) NextPendingDeliveries(limit int) ([]Delivery, error) {
 	return out, nil
 }
 
+// Recipient is what a broadcast says about the person a delivery goes to, and
+// the name of the waitlist they are on.
+type Recipient struct {
+	Waitlist string // the waitlist's name
+	Name     string // "" when they gave none, or are no longer on the waitlist
+	Position int    // as entryPosition counts it; 0 when no longer on the waitlist
+}
+
+// DeliveryRecipient reads who a delivery goes to.
+func (s *Store) DeliveryRecipient(deliveryID string) (Recipient, error) { panic("todo") }
+
 // MarkDeliverySent marks a delivery as sent.
 func (s *Store) MarkDeliverySent(id string) error {
 	_, err := s.conn().Exec(
