@@ -29,3 +29,8 @@ It is a test of the tests stage, so the build did not mark it slow. e2e-changed 
 - C2: every package of `go list ./...` needs a figure or "[no statements]"; tooling is not asked for.
 - C3: the comment of `addr.DropEmptySender`. C4: `errTokensUnread`, 500 "internal error"; locked out hears what the others do.
 - C5: `validate` gives the failure to read as an error, and `renderForm` takes it and no banner text.
+
+## Gate after C1 to C5 (9442419)
+`go test ./...`, `make e2e` (505), `make fmt-check lint` and `make test-changed` (race) pass. run-gates.sh stops at 1/6,
+test-check: the 11 test files with `RequireAuth(…, nil)` have their `Test change:` lines and wait for the test author's
+`Test accepted:` commit. So the slow_limit check and e2e-changed did not run in the gate. Not pushed.
