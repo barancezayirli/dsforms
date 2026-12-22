@@ -108,12 +108,12 @@ func TestARuleForAnAddressWithABlankOrAControlCharacterIsRefused(t *testing.T) {
 	}
 }
 
-// domainMatches says whether a rule for example.com matches a message with these fields, and does what its kind says.
-func domainMatches(t *testing.T, kind string, fields map[string]string) bool {
+// domainMatches says whether a rule for a domain matches a message with these fields, and does what its kind says.
+func domainMatches(t *testing.T, kind, domain string, fields map[string]string) bool {
 	t.Helper()
-	got := decide(Input{Fields: fields, Rules: []Rule{{ID: "R1", Kind: kind, Type: TypeDomain, Value: "example.com"}}}, false)
+	got := decide(Input{Fields: fields, Rules: []Rule{{ID: "R1", Kind: kind, Type: TypeDomain, Value: domain}}}, false)
 	if got.Matched && got.Hold != (kind == KindBlock) {
-		t.Errorf("the %s rule for example.com matches %q, and held is %v", kind, fields, got.Hold)
+		t.Errorf("the %s rule for %s matches %q, and held is %v", kind, domain, fields, got.Hold)
 	}
 	return got.Matched
 }
@@ -140,7 +140,7 @@ func TestADomainRuleMatchesEveryAddressOfTheDomain(t *testing.T) { // spam.rules
 	}
 	for _, address := range addresses {
 		for _, one := range []struct{ kind, field string }{{KindBlock, "email"}, {KindBlock, "website"}, {KindAllow, "email"}, {KindAllow, "Email"}} {
-			if !domainMatches(t, one.kind, map[string]string{one.field: address}) {
+			if !domainMatches(t, one.kind, "example.com", map[string]string{one.field: address}) {
 				t.Errorf("the %s rule for example.com does not match a message with %q in %q", one.kind, address, one.field)
 			}
 		}
@@ -155,7 +155,7 @@ func TestADomainRuleMatchesNothingElse(t *testing.T) { // spam.rules.1, T11's E5
 		"example.com", "https://example.com/a", "",
 	} {
 		for _, kind := range []string{KindBlock, KindAllow} {
-			if domainMatches(t, kind, map[string]string{"email": other}) {
+			if domainMatches(t, kind, "example.com", map[string]string{"email": other}) {
 				t.Errorf("the %s rule for example.com matches a message with the email %q", kind, other)
 			}
 		}
@@ -165,9 +165,104 @@ func TestADomainRuleMatchesNothingElse(t *testing.T) { // spam.rules.1, T11's E5
 		for _, fields := range []map[string]string{
 			{"website": address}, {"email": "ada@example.org", "website": address}, {"email": "ada@example.org", "Email": address}, {"email": address, "EMAIL": address},
 		} {
-			if domainMatches(t, KindAllow, fields) {
+			if domainMatches(t, KindAllow, "example.com", fields) {
 				t.Errorf("the allow rule for example.com matches a message with the fields %q", fields)
 			}
 		}
 	}
+}
+
+// addedByE5 says whether a value is one of those a rule for a domain matches since
+// E5, and 1.3.0 did not: an address of it with a blank or an "@" in quotes before
+// the "@". It is read as a mail program does.
+func addedByE5(v, domain string) bool {
+	a, err := mail.ParseAddress(strings.TrimSpace(v))
+	if err != nil {
+		return false
+	}
+	at := strings.LastIndex(a.Address, "@")
+	host := asciiLower130(a.Address[at+1:])
+	return strings.ContainsAny(a.Address[:at], " \t@") && (host == domain || strings.HasSuffix(host, "."+domain))
+}
+
+// asIn130 fails unless a rule for a domain, of either kind, matches a message with
+// this value where 1.3.0's did, and beside those only what E5 adds.
+func asIn130(t *testing.T, domain, v string) (added bool) {
+	t.Helper()
+	const other = "ada@example.org"
+	added = addedByE5(v, domain)
+	for _, one := range []struct {
+		kind   string
+		fields map[string]string
+		reads  bool // the rule looks at this value
+	}{
+		{KindBlock, map[string]string{"email": v}, true},
+		{KindBlock, map[string]string{"email": other, "website": v}, true},
+		{KindAllow, map[string]string{"email": v}, true},
+		{KindAllow, map[string]string{"email": other, "website": v}, false},
+		{KindAllow, map[string]string{"email": other, "Email": v}, false},
+	} {
+		was := domainMatchedIn130(one.kind, domain, one.fields)
+		if got, want := domainMatches(t, one.kind, domain, one.fields), was || one.reads && added; got != want {
+			t.Errorf("the %s rule for %s with the fields %q: matches is %v, want %v; in 1.3.0 it was %v", one.kind, domain, one.fields, got, want, was)
+		}
+	}
+	return added
+}
+
+func TestADomainRuleMatchesWhatItDidIn130(t *testing.T) { // spam.rules.1, T11's B2
+	t.Parallel()
+	short := []string{"a@example.com", `"a"@example.com`, `A <"a"@example.com>`}
+	starts := append([]string{
+		"Ada <ada@mail.example.com>", `"Ada Lind" <"a"@example.com>`, "ada@example.com (a note)", "ada@a.example.com", "ada@localhost", "ada@notexample.com", "example.com",
+	}, short...)
+	most := []string{ // two of them at once, in a short one
+		" ", "\t", "\x00", "\u00a0", `"`, `\`, "@", "<", ">", "(", ",",
+	}
+	pieces := append([]string{
+		"\n", "\r", "\v", "\f", "\x1f", "\x7f", "\u0085", "\u2003", "\u2028", "\u3000", "\u200b", "\ufeff", ")", "[", "]", ".", ":", ";", "=", "K", "\u212a", "\u0130", "\u00e9", "\x80", "\xff",
+	}, most...)
+	tried, added := map[string]bool{}, 0
+	try := func(v string) {
+		if tried[v] || t.Failed() && len(tried) > 5000 { // enough is said
+			return
+		}
+		tried[v] = true
+		if asIn130(t, "example.com", v) {
+			added++
+		}
+	}
+	for _, start := range append(starts, oddSenders...) {
+		try(start)
+		for i := range len(start) + 1 {
+			for _, piece := range pieces {
+				try(start[:i] + piece + start[i:])
+			}
+		}
+	}
+	for _, start := range short {
+		for i := range len(start) + 1 {
+			for j := i; j <= len(start); j++ {
+				for _, one := range most {
+					for _, two := range most {
+						try(start[:i] + one + start[i:j] + two + start[j:])
+					}
+				}
+			}
+		}
+	}
+	// Letters that become an A to Z when they are made small are not that letter.
+	for _, v := range []string{"ada@mike.example", "ada@MIKE.example", "ada@mi\u212ae.example", "ada@M\u0130KE.example", `"a b"@mi\u212ae.example`, `"a b"@a.MIKE.example`} {
+		asIn130(t, "mike.example", v)
+	}
+	if !t.Failed() && (len(tried) < 20_000 || added < 100) {
+		t.Errorf("only %d values were tried, %d of them E5's", len(tried), added)
+	}
+}
+
+func FuzzADomainRuleMatchesWhatItDidIn130(f *testing.F) { // spam.rules.1, T11's B2
+	for _, v := range append(oddSenders, "ada@a\u00a0b.example.com", `"a b"@mail.example.com`, `Ada <"a@b"@example.com>`) {
+		f.Add(v)
+	}
+	f.Fuzz(func(t *testing.T, v string) { asIn130(t, "example.com", v) })
 }

@@ -250,8 +250,8 @@ func TestQuarantineRestoreDistinguishesGoneFromAlreadyRestored(t *testing.T) {
 		t.Parallel()
 		s, _, r := setupQuarantine(t)
 		seedHeld(t, s, "gone", 6, nil)
-		if _, err := s.DeleteAllHeld(); err != nil {
-			t.Fatalf("DeleteAllHeld: %v", err)
+		if _, err := s.ClearHeld(store.HeldFilter{Forms: store.AllForms()}, 1); err != nil {
+			t.Fatalf("ClearHeld: %v", err)
 		}
 
 		w := doAdminRequest(t, s, r, "POST", "/admin/quarantine/gone/restore", "")

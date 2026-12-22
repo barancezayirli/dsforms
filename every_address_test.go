@@ -1,8 +1,10 @@
 package main
 
 import (
+	"bytes"
 	"fmt"
 	"maps"
+	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -11,6 +13,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/barancezayirli/formward/internal/auth"
 	"github.com/barancezayirli/formward/internal/store"
 )
 
@@ -151,18 +154,33 @@ func TestABodyThatCannotBeReadGetsThePageForIt(t *testing.T) { // GRD-AC42
 		if filled != "" {
 			filled += "&"
 		}
-		kind := "application/x-www-form-urlencoded"
-		bodies := map[string]string{
-			"too large":        filled + "more=" + strings.Repeat("a", 70<<10),
-			"that breaks off":  filled + "more=%",
-			"that is no field": filled + "more=%zz",
+		const plain, upload = "application/x-www-form-urlencoded", "multipart/form-data; boundary=here"
+		part := func(name, value string) string {
+			return "--here\r\nContent-Disposition: form-data; name=" + name + "\r\n\r\n" + value
+		}
+		var parts string
+		for name, values := range form.fields {
+			for _, value := range values {
+				parts += part(fmt.Sprintf("%q", name), value) + "\r\n"
+			}
+		}
+		type sentAs struct{ kind, body string }
+		bodies := map[string]sentAs{
+			"too large":                          {plain, filled + "more=" + strings.Repeat("a", 70<<10)},
+			"that breaks off":                    {plain, filled + "more=%"},
+			"that is no field":                   {plain, filled + "more=%zz"},
+			"in parts, too large":                {upload, parts + part(`"more"`, strings.Repeat("a", 70<<10)) + "\r\n--here--\r\n"},
+			"in parts, with a file, too large":   {upload, parts + part(`"more"; filename="a.txt"`, strings.Repeat("a", 70<<10)) + "\r\n--here--\r\n"},
+			"in parts, that breaks off":          {upload, parts + part(`"more"`, "half")},
+			"in parts, with nothing in it":       {upload, ""},
+			"in parts, that says not where":      {"multipart/form-data", parts + "--here--\r\n"},
+			"in parts, with a head that is none": {upload, parts + "--here\r\nnothing\r\n\r\nmore\r\n--here--\r\n"},
 		}
 		if form.aUpload {
-			kind = "multipart/form-data; boundary=here"
-			bodies = map[string]string{"with nothing in it": "", "that breaks off": "--here\r\nContent-Disposition: form-data; name=\"file\"; filename=\"a.db\"\r\n\r\nhalf"}
+			bodies = map[string]sentAs{"with nothing in it": {upload, ""}, "that breaks off": {upload, "--here\r\nContent-Disposition: form-data; name=\"file\"; filename=\"a.db\"\r\n\r\nhalf"}}
 		}
 		for _, what := range slices.Sorted(maps.Keys(bodies)) { // the first that fails speaks for the route
-			body := bodies[what]
+			kind, body := bodies[what].kind, bodies[what].body
 			who := v
 			if route == "/admin/login" {
 				who = stranger
@@ -194,5 +212,78 @@ func TestABodyThatCannotBeReadGetsThePageForIt(t *testing.T) { // GRD-AC42
 	}
 	if a := v.get("/admin/forms"); a.status != 200 || !regexp.MustCompile(`\bContact\b`).MatchString(a.words) {
 		t.Errorf("GRD-AC42 after it the forms answer %d", a.status)
+	}
+}
+
+// TestAFormSentInPartsIsReadLikeAnyOther is T11's B3: what 1.3.0 read from a body
+// of the type multipart/form-data is read as it was, as a program sends it.
+func TestAFormSentInPartsIsReadLikeAnyOther(t *testing.T) { // GRD-AC42
+	t.Parallel()
+	inParts := func(v *visitor, path string, form url.Values) answer {
+		body := &bytes.Buffer{}
+		w := multipart.NewWriter(body)
+		for name, values := range form {
+			for _, value := range values {
+				if err := w.WriteField(name, value); err != nil {
+					t.Fatal(err)
+				}
+			}
+		}
+		if err := w.Close(); err != nil {
+			t.Fatal(err)
+		}
+		req := httptest.NewRequest("POST", site+path, body)
+		req.Header.Set("Content-Type", w.FormDataContentType())
+		return v.send(req)
+	}
+
+	r, s := testRouter(t)
+	v := newVisitor(t, r)
+	if a := inParts(v, "/admin/login", url.Values{"username": {"admin"}, "password": {"wrong"}, "next": {"/admin/rules"}}); !strings.HasPrefix(a.to, "/admin/login") || v.cookie(auth.CookieName) != "" {
+		t.Errorf("B3 the sign-in with a wrong password answers %d, to %q", a.status, a.to)
+	}
+	if a := inParts(v, "/admin/login", url.Values{"username": {"admin"}, "password": {"admin"}, "next": {"/admin/rules"}}); a.status != 302 || a.to != "/admin/rules" {
+		t.Errorf("B3 the sign-in answers %d, to %q; want /admin/rules, where the person was going", a.status, a.to)
+		v = admin(t, r)
+	}
+	aForm(t, s, "f1", "Contact")
+	if err := s.CreateWaitlist(store.Waitlist{ID: "w1", Name: "Launch"}); err != nil {
+		t.Fatal(err)
+	}
+
+	for _, tt := range []struct {
+		what, path string
+		form       url.Values
+		stored     string // what asks for it
+		want       string
+	}{
+		{"a new form", "/admin/forms/new", url.Values{"name": {"Größe & Co"}, "email_to": {"ada@example.com"}, "redirect": {"https://example.com/thanks"}},
+			"SELECT name || ', ' || email_to || ', ' || redirect FROM forms WHERE id <> 'f1'", "Größe & Co, ada@example.com, https://example.com/thanks"},
+		{"a form's settings", "/admin/forms/f1/edit", url.Values{"name": {"Sales"}, "email_to": {"kenji@example.com"}, "spam_threshold": {"9"}},
+			"SELECT name || ', ' || email_to || ', ' || spam_threshold FROM forms WHERE id = 'f1'", "Sales, kenji@example.com, 9"},
+		{"a new waitlist", "/admin/waitlists/new", url.Values{"name": {"Beta"}, "redirect": {"https://example.com/beta"}},
+			"SELECT name || ', ' || redirect FROM waitlists WHERE id <> 'w1'", "Beta, https://example.com/beta"},
+		{"a waitlist's settings", "/admin/waitlists/w1/edit", url.Values{"name": {"Spring"}, "confirm_subject": {"You are in"}, "confirm_body": {"Line 1\r\nLine 2"}},
+			"SELECT name || ', ' || confirm_subject || ', ' || replace(confirm_body, char(13), '') FROM waitlists WHERE id = 'w1'", "Spring, You are in, Line 1\nLine 2"},
+		{"a new user", "/admin/users/new", url.Values{"username": {"jonas"}, "password": {"a long password"}, "confirm_password": {"a long password"}},
+			"SELECT username FROM users WHERE username <> 'admin'", "jonas"},
+	} {
+		if a := inParts(v, tt.path, tt.form); a.status != 302 && a.status != 303 {
+			t.Errorf("B3 %s answers %d, want that it is saved: %.200q", tt.what, a.status, mainOf(a).words)
+		}
+		var got string
+		if err := s.DB().QueryRow(tt.stored).Scan(&got); err != nil || got != tt.want {
+			t.Errorf("B3 %s: stored is %q (%v), want %q", tt.what, got, err, tt.want)
+		}
+	}
+
+	ada := newVisitor(t, r)
+	if err := s.CreateUser("ada", "a long password"); err != nil {
+		t.Fatal(err)
+	}
+	must(t, ada.signIn(ada.get("/admin/login"), "ada", "a long password"), 302)
+	inParts(ada, "/admin/account/password", url.Values{"current_password": {"a long password"}, "new_password": {"quite another one"}, "confirm_password": {"quite another one"}})
+	if a := newVisitor(t, r).signIn(answer{}, "ada", "quite another one"); a.status != 302 {
+		t.Errorf("B3 the password was not changed: a sign-in with the new one answers %d", a.status)
 	}
 }

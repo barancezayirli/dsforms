@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"unicode"
 )
 
 // The filter rules (T11).
@@ -151,4 +152,65 @@ func TestARuleRefusedInTheQuarantineSaysWhyInASentence(t *testing.T) { // GRD-AC
 			t.Errorf("GRD-AC24 %q: the rules are %q, want none", tt, got)
 		}
 	}
+}
+
+// What the program says to itself about a rule that can never match.
+var ourReasons = regexp.MustCompile(`(?i)matching produces|no longer a valid|unrecognised|consulted|stored as|this version|normal(?:ised|ized) form|: it\b|[‘’"“]{2}`)
+
+func TestARuleThatCanNeverMatchSaysWhatIsWrongAndWhatToDo(t *testing.T) { // GRD-AC24, spam.rules.5, T11's L1
+	t.Parallel()
+	type dead struct{ kind, ruleType, value, about string }
+	all := []dead{
+		{"block", "email", "bot@localhost", "address"}, {"block", "email", "Bot <bot@example.com>", "address"}, {"allow", "email", "ADA@example.com", "address"}, {"block", "email", "a\u00a0b@example.com", "address"},
+		{"block", "domain", "Example.COM", "domain"}, {"block", "domain", "no dot", "domain"}, {"block", "domain", "https://example.com/", "domain"},
+		{"block", "ip", "45.155.204", "IP address"}, {"block", "ip", "2001:DB8::1", "IP address"}, {"block", "cidr", "45.155.204.0/99", "range"},
+		{"allow", "keyword", "invoice", "keyword"}, {"block", "email", `<img src=x onerror=alert(2)>`, "address"},
+	}
+	whole := regexp.MustCompile(`^[A-Z][^.]*[a-z].*\.$`)
+	toDo := regexp.MustCompile(`(?i)\b(?:remove|delete)\b.*`)
+	look := func(t *testing.T, rules []dead) {
+		r, s := testRouter(t)
+		for i, one := range rules { // as an old version left it: this one saves none of these
+			if _, err := s.DB().Exec("INSERT INTO filter_rules (id, kind, type, value) VALUES (?, ?, ?, ?)", string(rune('a'+i)), one.kind, one.ruleType, one.value); err != nil {
+				t.Fatal(err)
+			}
+		}
+		a := must(t, admin(t, r).get("/admin/rules"), 200)
+		onlyWords(t, "GRD-AC24 the rules", a)
+		says := strings.Split(notices(a), " | ")
+		for _, one := range rules {
+			value := strings.Join(strings.Fields(one.value), " ")
+			i := slices.IndexFunc(says, regexp.MustCompile(`(?:^|\W)`+regexp.QuoteMeta(value)+`(?:\W|$)`).MatchString)
+			if i < 0 {
+				t.Errorf("GRD-AC24 no notice names %q: %q", value, says)
+				continue
+			}
+			text := says[i]
+			// The value may stand before the sentence, as in "bot@localhost: This is ...".
+			if rest := strings.TrimLeft(strings.TrimPrefix(text, value), " :—–"); rest != "" && rest != text && unicode.IsUpper([]rune(rest)[0]) {
+				text = rest
+			}
+			text = regexp.MustCompile(`(^|\W)`+regexp.QuoteMeta(value)+`(\W|$)`).ReplaceAllString(text, "${1}it${2}")
+			text = regexp.MustCompile(`^it\b`).ReplaceAllString(text, "It")
+			if !whole.MatchString(text) || ourErrors.MatchString(text) || ourReasons.MatchString(text) || len(strings.Fields(text)) < 6 {
+				t.Errorf("GRD-AC24 the %s rule of the type %s: it says %q, want whole sentences for a person", one.kind, one.ruleType, says[i])
+			}
+			if !strings.Contains(text, one.about) {
+				t.Errorf("GRD-AC24 the %s rule of the type %s: it says %q, and not that something is wrong with the %s", one.kind, one.ruleType, says[i], one.about)
+			}
+			if !toDo.MatchString(text) {
+				t.Errorf("GRD-AC24 the %s rule of the type %s: it says %q, and not what to do", one.kind, one.ruleType, says[i])
+			}
+		}
+	}
+	for _, one := range all {
+		t.Run(one.kind+" "+one.ruleType+" "+one.value, func(t *testing.T) {
+			t.Parallel()
+			look(t, []dead{one})
+		})
+	}
+	t.Run("all of them at once", func(t *testing.T) {
+		t.Parallel()
+		look(t, all)
+	})
 }

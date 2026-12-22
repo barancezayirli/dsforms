@@ -76,6 +76,18 @@ async function atTheRow(page: Page, name: string, when: string): Promise<void> {
   await expect.poll(() => focused(page), `${when}: the focus is on the row`).toMatchObject({ where: 'a row', row: name });
 }
 
+/** The rows that are marked as the open one, by their colour and for a screen reader. */
+async function marked(page: Page): Promise<{ colour: string[]; said: string[] }> {
+  await page.mouse.move(0, 0); // a row under the pointer has a colour too
+  return rows(page).evaluateAll((all) => {
+    const names = (some: Element[]) => some.map((row) => row.querySelector('.person-name')!.textContent!.trim());
+    return {
+      colour: names(all.filter((row) => getComputedStyle(row).backgroundColor !== 'rgba(0, 0, 0, 0)')),
+      said: names(all.filter((row) => row.querySelector('[aria-current]:not([aria-current="false"])'))),
+    };
+  });
+}
+
 /** Chooses 50 rows, opens a message below the first 25 and deletes it: the list still has as many rows. */
 async function keepsFiftyRows(page: Page, scripts: boolean): Promise<void> {
   await signIn(page);
@@ -341,6 +353,40 @@ test.describe('in an app of its own', () => {
         await page.goto('/admin/quarantine');
         await shows(page, 'both', 'a wide screen, none chosen');
         await expect(panel(page).locator('.person-name'), 'the first of the list').toHaveText((await senders(page))[0]!);
+      });
+
+      test('T11 L3: a phone that shows the list marks no row as the open one, and a computer marks the one beside it', async ({ page }) => {
+        const { names } = await quarantine(page, everyone.slice(0, 6));
+        // Without JavaScript the page can't say which width it has: a phone shows no colour, and that is all.
+        const none = async (when: string) => {
+          await shows(page, 'the list', when);
+          await expect.poll(async () => (await marked(page)).colour, `${when}: by its colour`).toEqual([]);
+          if (scripts) await expect.poll(async () => (await marked(page)).said, `${when}: for a screen reader`).toEqual([]);
+        };
+        const one = (name: string, when: string) => expect.poll(() => marked(page), when).toEqual({ colour: [name], said: [name] });
+
+        await page.setViewportSize(phone);
+        for (const path of ['/admin/quarantine', '/admin/quarantine?size=50']) {
+          await page.goto(path);
+          await none(`${path}, nothing chosen`);
+        }
+        await link(page, names[2]!).click();
+        await shows(page, 'the message', 'one chosen');
+        await back(page).click();
+        await none('after "Back to the list"');
+        if (scripts) {
+          await link(page, names[3]!).click();
+          await shows(page, 'the message', 'another chosen');
+          await page.goBack();
+          await none('after "Back"');
+        }
+
+        await page.setViewportSize(wide);
+        await page.goto('/admin/quarantine');
+        await one(names[0]!, 'on a computer, nothing chosen');
+        await link(page, names[4]!).click();
+        await expect(panel(page).locator('.person-name')).toHaveText(names[4]!);
+        await one(names[4]!, 'on a computer, one chosen');
       });
 
       test('T11 U7: on a phone, with the last one gone, the page says that the quarantine is clear', async ({ page }) => {

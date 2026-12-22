@@ -357,7 +357,7 @@ func TestAMessageThatIsNoLongerHeldSaysSo(t *testing.T) { // GRD-R18, spam.quara
 	if a := must(t, v.get("/admin/quarantine"), 200); noLongerHeld.MatchString(a.words) || sender(heldPanel(t, a)) != "Name of stays" {
 		t.Errorf("GRD-R18 without an address of its own the first message is open: %.300q", mainOf(a).words)
 	}
-	if _, err := s.DeleteAllHeld(); err != nil {
+	if _, err := s.ClearHeld(store.HeldFilter{Forms: store.AllForms()}, 1); err != nil {
 		t.Fatal(err)
 	}
 	look("nothing is held", 0)
