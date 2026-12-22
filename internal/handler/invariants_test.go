@@ -3,6 +3,7 @@ package handler
 import (
 	"go/ast"
 	"go/token"
+	"path/filepath"
 	"regexp"
 	"sort"
 	"strconv"
@@ -486,6 +487,87 @@ func TestHandlersDoNotDependOnDatabaseSQL(t *testing.T) {
 		t.Fatalf("only %d files scanned; the scan is not reading the package", checked)
 	}
 	t.Logf("scanned %d files", checked)
+}
+
+// ownCSVDetector reports whether a file writes CSV anywhere but in writeCSV,
+// which is where a name or a value becomes text.
+func ownCSVDetector() astcheck.Detector {
+	return astcheck.Detector{
+		Name: "CSV written outside writeCSV",
+		Match: func(f *ast.File) bool {
+			local := astcheck.ImportedAs(f, "encoding/csv")
+			found := false
+			for _, decl := range f.Decls {
+				if fn, ok := decl.(*ast.FuncDecl); ok && fn.Recv == nil && fn.Name.Name == "writeCSV" {
+					continue
+				}
+				ast.Inspect(decl, func(n ast.Node) bool {
+					sel, ok := n.(*ast.SelectorExpr)
+					if !ok || (sel.Sel.Name != "NewWriter" && sel.Sel.Name != "Writer") {
+						return true
+					}
+					if pkg, ok := sel.X.(*ast.Ident); ok && local[pkg.Name] {
+						found = true
+					}
+					return true
+				})
+			}
+			return found
+		},
+		Positive: map[string]string{
+			"a handler with a writer of its own": `package handler
+import "encoding/csv"
+func Export(w io.Writer) { cw := csv.NewWriter(w); cw.Flush() }`,
+			"under another name": `package handler
+import table "encoding/csv"
+func Export(w io.Writer) { table.NewWriter(w).Flush() }`,
+			"a method called writeCSV": `package handler
+import "encoding/csv"
+func (h *Handler) writeCSV(w io.Writer) { csv.NewWriter(w).Flush() }`,
+			"a writer made without its constructor": `package handler
+import "encoding/csv"
+var out csv.Writer`,
+		},
+		Negative: map[string]string{
+			"the shared function": `package handler
+import "encoding/csv"
+func writeCSV(w io.Writer) { csv.NewWriter(w).Flush() }`,
+			"reading CSV": `package handler
+import "encoding/csv"
+func Import(r io.Reader) { csv.NewReader(r).ReadAll() }`,
+			"another package's writer": `package handler
+import "bufio"
+func Export(w io.Writer) { bufio.NewWriter(w).Flush() }`,
+		},
+	}
+}
+
+// TestEveryExportGoesThroughWriteCSV is F1-R1 for an export written later, in
+// any package.
+func TestEveryExportGoesThroughWriteCSV(t *testing.T) {
+	t.Parallel()
+	own := ownCSVDetector()
+	own.Verify(t)
+
+	sources, err := filepath.Glob("../*/*.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	dirs := map[string]bool{"../..": true}
+	for _, path := range sources {
+		dirs[filepath.Dir(path)] = true
+	}
+	if !dirs["../handler"] || !dirs["../mcpserver"] {
+		t.Fatalf("the packages found are %v, want every one of internal/", dirs)
+	}
+	for dir := range dirs {
+		_, files := astcheck.Package(t, dir)
+		for path, f := range files {
+			if own.Match(f) {
+				t.Errorf("F1-R1 %s writes CSV itself. Call writeCSV: it writes every name and value as text.", path)
+			}
+		}
+	}
 }
 
 // rawRedirectDetector reports whether a file reads the _redirect form field

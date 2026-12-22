@@ -1,12 +1,16 @@
 package handler
 
 import (
+	"encoding/csv"
 	"encoding/json"
 	"fmt"
 	"html/template"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -648,6 +652,49 @@ func TestExportCSVSanitizesFormulas(t *testing.T) {
 	if !strings.Contains(body, "'=cmd") {
 		t.Errorf("formula not sanitized; CSV body = %q", body)
 	}
+}
+
+// TestTheFormExportWritesAFieldNameAsText is F1-R1.
+func TestTheFormExportWritesAFieldNameAsText(t *testing.T) {
+	t.Parallel()
+	s, r := setupAdmin(t)
+	_ = s.CreateForm(store.Form{ID: "f1", Name: "C", EmailTo: "a@b.com"})
+	at := time.Date(2026, 12, 21, 9, 30, 0, 0, time.UTC)
+	for _, sub := range []store.Submission{
+		{ID: "s1", IP: "203.0.113.7", CreatedAt: at, RawData: `{"=sum":"one","+plus":"two","-minus":"three","@at":"four","\ttab":"five","name":"=six"}`},
+		{ID: "s2", IP: "2001:db8::1", CreatedAt: at.Add(time.Minute), RawData: `{"name":"Ada","age":"36"}`},
+	} {
+		sub.FormID = "f1"
+		if err := s.CreateSubmission(sub); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	w := doAdminRequest(t, s, r, "GET", "/admin/forms/f1/export", "")
+
+	got := readCSV(t, w.Body)
+	slices.SortFunc(got[1:], slices.Compare)
+	want := [][]string{
+		{"id", "submitted_at", "ip", "read", "'\ttab", "'+plus", "'-minus", "'=sum", "'@at", "age", "name"},
+		{"s1", "2026-12-21T09:30:00Z", "203.0.113.7", "false", "five", "two", "three", "one", "four", "", "'=six"},
+		{"s2", "2026-12-21T09:31:00Z", "2001:db8::1", "false", "", "", "", "", "", "36", "Ada"},
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("F1-R1 the export is\n%q\nwant\n%q", got, want)
+	}
+}
+
+// readCSV reads an export the way a spreadsheet does.
+func readCSV(t *testing.T, r io.Reader) [][]string {
+	t.Helper()
+	lines, err := csv.NewReader(r).ReadAll()
+	if err != nil {
+		t.Fatalf("reading the export: %v", err)
+	}
+	if len(lines) == 0 {
+		t.Fatal("the export has no header")
+	}
+	return lines
 }
 
 func TestExportCSVEmpty(t *testing.T) {

@@ -199,6 +199,105 @@ func TestUpdatePassword(t *testing.T) {
 	}
 }
 
+// TestANewPasswordEndsEverySessionOfThatPerson is F1-R2.
+func TestANewPasswordEndsEverySessionOfThatPerson(t *testing.T) {
+	t.Parallel()
+	s := mustNew(t)
+	if err := s.CreateUser("alice", "longenoughpassphrase"); err != nil {
+		t.Fatal(err)
+	}
+	admin, _ := s.GetUserByUsername("admin")
+	alice, _ := s.GetUserByUsername("alice")
+	laptop, phone, hers := newSession(t, s, admin.ID), newSession(t, s, admin.ID), newSession(t, s, alice.ID)
+	token, _, err := s.CreateAPIToken(admin.ID, "laptop", []string{"read"}, nil, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	client := newClient(t, s)
+	app := issue(t, s, client, admin.ID)
+
+	if err := s.UpdatePassword(admin.ID, "newpassphrase"); err != nil {
+		t.Fatal(err)
+	}
+
+	for name, session := range map[string]string{"first": laptop, "second": phone} {
+		if _, err := s.GetSession(session); err == nil {
+			t.Errorf("the person's %s session is still signed in", name)
+		}
+	}
+	if got, err := s.GetSession(hers); err != nil || got != alice.ID {
+		t.Errorf("another person's session: %q, %v, want it still signed in as %q", got, err, alice.ID)
+	}
+	mustBeLive(t, s, token, "the person's API token")
+	mustBeLive(t, s, app.Access, "the person's connected app")
+	if _, err := s.RefreshGrant(app.Refresh, client.ID); err != nil {
+		t.Errorf("the connected app cannot renew its access: %v", err)
+	}
+}
+
+// TestAPasswordThatCannotBeStoredChangesNothing is F1-R2: the password, the
+// mark of a default password and the sessions change together or not at all.
+func TestAPasswordThatCannotBeStoredChangesNothing(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name     string
+		refuse   string // a trigger that makes the database refuse one write
+		user     string // empty is the admin
+		password string
+	}{
+		{name: "too short", password: "elevenchars"},
+		{name: "longer than bcrypt takes", password: strings.Repeat("a", 73)},
+		{name: "a person who does not exist", user: "nobody", password: "newpassphrase"},
+		{name: "the password is refused", password: "newpassphrase",
+			refuse: "CREATE TRIGGER refuse BEFORE UPDATE ON users BEGIN SELECT RAISE(ABORT, 'refused'); END"},
+		{name: "ending the sessions is refused", password: "newpassphrase",
+			refuse: "CREATE TRIGGER refuse BEFORE DELETE ON sessions BEGIN SELECT RAISE(ABORT, 'refused'); END"},
+	} {
+		t.Run("F1-R2 "+tc.name, func(t *testing.T) {
+			t.Parallel()
+			s := mustNew(t)
+			admin, _ := s.GetUserByUsername("admin")
+			session := newSession(t, s, admin.ID)
+			if tc.refuse != "" {
+				if _, err := s.DB().Exec(tc.refuse); err != nil {
+					t.Fatal(err)
+				}
+			}
+			id := tc.user
+			if id == "" {
+				id = admin.ID
+			}
+
+			if err := s.UpdatePassword(id, tc.password); err == nil {
+				t.Error("UpdatePassword reported success")
+			}
+
+			after, err := s.GetUserByUsername("admin")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if after.passwordHash != admin.passwordHash {
+				t.Error("the stored password changed")
+			}
+			if !after.IsDefaultPassword {
+				t.Error("the default password is no longer marked as one")
+			}
+			if got, err := s.GetSession(session); err != nil || got != admin.ID {
+				t.Errorf("the session: %q, %v, want it still signed in", got, err)
+			}
+		})
+	}
+}
+
+func newSession(t *testing.T, s *Store, userID string) string {
+	t.Helper()
+	token, err := s.CreateSession(userID, time.Hour)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return token
+}
+
 func TestDeleteUserNonLast(t *testing.T) {
 	t.Parallel()
 	s := mustNew(t)
@@ -716,6 +815,44 @@ func TestCheckPassword(t *testing.T) {
 	_, err = s.CheckPassword("nonexistent", "admin")
 	if err == nil {
 		t.Fatal("expected error for nonexistent user, got nil")
+	}
+}
+
+// TestAnUnknownUsernameAndAWrongPasswordGetTheSameAnswer is F1-R3. That both
+// take the same work is in signin_test.go, beside main.go: it is a matter of
+// the strength the built program uses.
+func TestAnUnknownUsernameAndAWrongPasswordGetTheSameAnswer(t *testing.T) {
+	t.Parallel()
+	s := mustNew(t)
+	for name, password := range map[string]string{
+		"an ordinary password":            "wrongpassphrase",
+		"no password":                     "",
+		"a password longer than is taken": strings.Repeat("a", 100),
+	} {
+		known, wrong := s.CheckPassword("admin", password)
+		nobody, unknown := s.CheckPassword("nobody", password)
+		if wrong == nil || unknown == nil {
+			t.Fatalf("F1-R3 %s: wrong password %v, unknown username %v, want both refused", name, wrong, unknown)
+		}
+		if unknown.Error() != wrong.Error() {
+			t.Errorf("F1-R3 %s: an unknown username says %q, a wrong password %q", name, unknown, wrong)
+		}
+		if known != (User{}) || nobody != (User{}) {
+			t.Errorf("F1-R3 %s: a refused sign-in returned a user: %+v, %+v", name, known, nobody)
+		}
+	}
+}
+
+// TestASignInTheDatabaseCannotAnswerSaysSo is F1-R3: only a username that is
+// not there counts as one.
+func TestASignInTheDatabaseCannotAnswerSaysSo(t *testing.T) {
+	t.Parallel()
+	s := mustNew(t)
+	if err := s.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.CheckPassword("admin", "admin"); err == nil || !strings.Contains(err.Error(), "database is closed") {
+		t.Errorf("CheckPassword on a closed database = %v, want the database's own reason", err)
 	}
 }
 

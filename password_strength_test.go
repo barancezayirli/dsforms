@@ -105,8 +105,9 @@ func wantStrength12(t *testing.T, whose, stored string) {
 var releaseBuild = regexp.MustCompile(`(?m)^RUN (CGO_ENABLED=0 go build .*-o )\S+( \.)$`)
 
 // buildAsReleased builds the program with the Dockerfile's own command, so a
-// flag or a tag added there is in what these tests run.
-func buildAsReleased(t *testing.T) string {
+// flag or a tag added there is in what these tests run. env is added to the
+// build's environment.
+func buildAsReleased(t *testing.T, env ...string) string {
 	t.Helper()
 	dockerfile, err := os.ReadFile("Dockerfile")
 	if err != nil {
@@ -118,7 +119,7 @@ func buildAsReleased(t *testing.T) string {
 	}
 	out := filepath.Join(t.TempDir(), "built")
 	cmd := exec.Command("sh", "-c", string(line[1])+`"$OUT"`+string(line[2]))
-	cmd.Env = append(os.Environ(), "OUT="+out, "VERSION=0.0.0-test")
+	cmd.Env = append(append(os.Environ(), "OUT="+out, "VERSION=0.0.0-test"), env...)
 	if msg, err := cmd.CombinedOutput(); err != nil {
 		t.Fatalf("building the program: %v\n%s", err, msg)
 	}
@@ -243,18 +244,24 @@ type session struct {
 	client *http.Client
 }
 
-func signIn(t *testing.T, site, username, password string) *session {
+// newBrowser is a browser nobody has signed in with yet.
+func newBrowser(t *testing.T, site string) *session {
 	t.Helper()
 	jar, err := cookiejar.New(nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	s := &session{site: site, client: &http.Client{
+	return &session{site: site, client: &http.Client{
 		Jar:     jar,
 		Timeout: time.Minute,
 		// Where an answer leads is how these pages say whether it worked.
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 	}}
+}
+
+func signIn(t *testing.T, site, username, password string) *session {
+	t.Helper()
+	s := newBrowser(t, site)
 	s.post(t, "/admin/login", "/admin/forms", url.Values{"username": {username}, "password": {password}})
 	return s
 }

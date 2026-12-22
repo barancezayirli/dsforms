@@ -341,6 +341,63 @@ func TestUpdatePasswordInvalidatesSessions(t *testing.T) {
 	}
 }
 
+// TestTheBrowserThatChangedThePasswordStaysSignedIn is F1-R2: with a new
+// session, since the one it asked with ends like the others.
+func TestTheBrowserThatChangedThePasswordStaysSignedIn(t *testing.T) {
+	t.Parallel()
+	s, r := setupUsers(t)
+	admin, _ := s.GetUserByUsername("admin")
+	asked := loginCookie(t, s)
+	form := url.Values{"current_password": {"admin"}, "new_password": {"newpassphrase"}, "confirm_password": {"newpassphrase"}}
+
+	w := doAdminRequestAs(t, asked, r, "POST", "/admin/account/password", form.Encode())
+
+	if got := w.Header().Get("Location"); w.Code != http.StatusFound || got != "/admin/account" {
+		t.Fatalf("answer = %d to %q, want 302 to /admin/account", w.Code, got)
+	}
+	next := httptest.NewRequest("GET", "/admin/account", nil)
+	for _, c := range w.Result().Cookies() {
+		next.AddCookie(c)
+	}
+	token, ok := auth.GetSessionToken(next)
+	if !ok {
+		t.Fatal("F1-R2 the browser was given no new session")
+	}
+	if got, err := s.GetSession(token); err != nil || got != admin.ID {
+		t.Errorf("F1-R2 the new session: %q, %v, want it signed in as %q", got, err, admin.ID)
+	}
+	if _, err := s.GetSession(asked.Value); err == nil {
+		t.Error("F1-R2 the session the browser asked with is still signed in")
+	}
+}
+
+// TestAPasswordPageThatCannotEndTheSessionsKeepsTheOldPassword is F1-R2: an
+// error on the page means that nothing changed.
+func TestAPasswordPageThatCannotEndTheSessionsKeepsTheOldPassword(t *testing.T) {
+	t.Parallel()
+	s, r := setupUsers(t)
+	asked := loginCookie(t, s)
+	if _, err := s.DB().Exec("CREATE TRIGGER refuse BEFORE DELETE ON sessions BEGIN SELECT RAISE(ABORT, 'refused'); END"); err != nil {
+		t.Fatal(err)
+	}
+	form := url.Values{"current_password": {"admin"}, "new_password": {"newpassphrase"}, "confirm_password": {"newpassphrase"}}
+
+	w := doAdminRequestAs(t, asked, r, "POST", "/admin/account/password", form.Encode())
+
+	if w.Code != http.StatusInternalServerError {
+		t.Errorf("status = %d, want 500", w.Code)
+	}
+	if _, err := s.CheckPassword("admin", "admin"); err != nil {
+		t.Errorf("F1-R2 the old password no longer works: %v", err)
+	}
+	if _, err := s.CheckPassword("admin", "newpassphrase"); err == nil {
+		t.Error("F1-R2 the new password works, and the page said it failed")
+	}
+	if _, err := s.GetSession(asked.Value); err != nil {
+		t.Errorf("F1-R2 the browser is no longer signed in: %v", err)
+	}
+}
+
 func TestWarnBannerVisibleWhenDefault(t *testing.T) {
 	t.Parallel()
 	s, r := setupUsers(t)

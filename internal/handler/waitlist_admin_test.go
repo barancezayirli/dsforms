@@ -9,6 +9,8 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -273,6 +275,62 @@ func TestWaitlistExportCSVSanitizesFormulas(t *testing.T) {
 	// The dangerous value must be neutralized with a leading apostrophe.
 	if !strings.Contains(body, "'=cmd") {
 		t.Errorf("formula not sanitized; CSV body = %q", body)
+	}
+}
+
+// TestTheWaitlistExportWritesEachNameAndValueAsTextOnce is F1-R1.
+func TestTheWaitlistExportWritesEachNameAndValueAsTextOnce(t *testing.T) {
+	t.Parallel()
+	s, h := setupWaitlistAdmin(t)
+	_ = s.CreateWaitlist(store.Waitlist{ID: "wl", Name: "Launch"})
+	if _, _, err := s.CreateEntry(store.WaitlistEntry{ID: "e1", WaitlistID: "wl", Email: "+ada@example.com",
+		RawData: `{"=sum":"-one","'=quoted":"'=two","name":"Ada"}`}); err != nil {
+		t.Fatal(err)
+	}
+	entries, err := s.ListEntries("wl")
+	if err != nil || len(entries) != 1 {
+		t.Fatalf("ListEntries: %d entries, %v", len(entries), err)
+	}
+
+	req := withURLParam(withUser(httptest.NewRequest("GET", "/admin/waitlists/wl/export", nil)), "id", "wl")
+	w := httptest.NewRecorder()
+	h.ExportCSV(w, req)
+
+	want := [][]string{
+		{"position", "email", "joined_at", "'=quoted", "'=sum", "name"},
+		{"1", "'+ada@example.com", entries[0].CreatedAt.Format("2006-01-02T15:04:05Z"), "'=two", "'-one", "Ada"},
+	}
+	if got := readCSV(t, w.Body); !reflect.DeepEqual(got, want) {
+		t.Errorf("F1-R1 the export is\n%q\nwant\n%q", got, want)
+	}
+}
+
+// TestWriteCSVWritesEveryNameAndValueAsText is F1-R1, for whatever export calls
+// it: the header and the cells follow one rule.
+func TestWriteCSVWritesEveryNameAndValueAsText(t *testing.T) {
+	t.Parallel()
+	given := []string{
+		"=a", "+b", "-c", "@d", "\te", "\rf", "=", "-5", // written as text
+		"", "name", "a=b", " =a", "'=a", "7", "3.5", "2026-12-21T09:30:00Z",
+		"0b6f3c1e-8f57-4c0e-9d3b-2f1f5f0c7a11", "203.0.113.7", "::1", "ada@example.com", "true",
+	}
+	want := []string{
+		"'=a", "'+b", "'-c", "'@d", "'\te", "'\rf", "'=", "'-5",
+		"", "name", "a=b", " =a", "'=a", "7", "3.5", "2026-12-21T09:30:00Z",
+		"0b6f3c1e-8f57-4c0e-9d3b-2f1f5f0c7a11", "203.0.113.7", "::1", "ada@example.com", "true",
+	}
+	var out bytes.Buffer
+	if err := writeCSV(&out, given, [][]string{given, given}); err != nil {
+		t.Fatal(err)
+	}
+	lines := readCSV(t, &out)
+	if len(lines) != 3 {
+		t.Fatalf("wrote %d lines, want a header and two rows", len(lines))
+	}
+	for i, where := range []string{"the header", "the first row", "the last row"} {
+		if !slices.Equal(lines[i], want) {
+			t.Errorf("F1-R1 %s is\n%q\nwant\n%q", where, lines[i], want)
+		}
 	}
 }
 

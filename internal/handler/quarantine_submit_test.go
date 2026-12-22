@@ -432,7 +432,7 @@ func TestSubmitCustomKeywordPilesUpButDoesNotHoldAlone(t *testing.T) {
 // rather than hardcoding a number. Writing `SpamScore == 3` pins the scorer's
 // current tuning as well as the persistence contract: retune gibberishWeight and
 // this test fails saying "stored SpamScore = 4, want 3", in the handler package,
-// pointing a reader at submit.go and store.go — both of which would be correct.
+// pointing a reader at submit.go and the store's submissions.go — both of which would be correct.
 // Comparing against the verdict pins the thing this test is about.
 func TestAcceptedSubmissionsStoreTheirVerdict(t *testing.T) {
 	t.Parallel()
