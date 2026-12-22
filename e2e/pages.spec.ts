@@ -1,26 +1,10 @@
 import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
-import { pages, type PageEntry } from './support/pages.ts';
-import type { Seeded } from './support/seed.ts';
-import { signIn } from './support/signin.ts';
-import { expect, test, type Allows } from './support/test.ts';
-import type { Page } from '@playwright/test';
+import { open } from './support/open.ts';
+import { pages } from './support/pages.ts';
+import { expect, test } from './support/test.ts';
 
 // No test here asks for an error check: `test` watches every page by itself (watch.spec.ts proves that).
-async function open(page: Page, allowStatus: Allows['allowStatus'], entry: PageEntry, d?: Seeded): Promise<void> {
-  if (entry.status >= 400) allowStatus(entry.status);
-  if (entry.signedIn) await signIn(page);
-  const path = typeof entry.path === 'string' ? entry.path : entry.path(d!);
-  const answer = await page.goto(path);
-  expect(answer?.status(), `status of ${path}`).toBe(entry.status);
-  // Not sent on to the sign-in page, which would answer 200 too.
-  expect(new URL(page.url()).pathname).toBe(path.split('?')[0]);
-  if (entry.shows) {
-    const words = entry.shows(d!);
-    expect(words, 'what seed made has a name').not.toBe('');
-    expect(await page.content(), `${path} shows what seed made`).toContain(words);
-  }
-}
 
 test.describe('T2-AC3: every page of a new install opens with no error and no missing file', () => {
   test.use({ baseURL: async ({ emptyApp }, use) => use(emptyApp.url) });

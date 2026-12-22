@@ -102,7 +102,7 @@ test('T2-AC1: two checkouts run it at the same time, each on its own program and
   const [a, b] = ['a', 'b'].map((name) => {
     const dir = checkout(join(scratch, name));
     const page = join(dir, 'templates/login.html');
-    writeFileSync(page, readFileSync(page, 'utf8').replace('</body>', `<!--build ${name}--><p>build ${name}</p></body>`));
+    writeFileSync(page, readFileSync(page, 'utf8').replace('{{template "bare-end"}}', `<p>build ${name}</p>{{template "bare-end"}}`));
     return dir;
   });
   const runs = [

@@ -1,7 +1,6 @@
 package handler
 
 import (
-	"bytes"
 	"errors"
 	"fmt"
 	"log"
@@ -77,7 +76,7 @@ func (h *WaitlistHandler) List(w http.ResponseWriter, r *http.Request) {
 		PageData:  h.Shell(w, r, "Waitlist", "waitlists"),
 		Waitlists: wls,
 	}
-	h.render(w, "waitlists.html", data)
+	h.Render(w, "waitlists.html", data)
 }
 
 // NewPage renders the create-waitlist form.
@@ -86,7 +85,7 @@ func (h *WaitlistHandler) NewPage(w http.ResponseWriter, r *http.Request) {
 		PageData: h.Shell(w, r, "New Waitlist", "waitlists"),
 		BaseURL:  h.BaseURL,
 	}
-	h.render(w, "waitlist_new.html", data)
+	h.Render(w, "waitlist_new.html", data)
 }
 
 // Create handles POST to create a new waitlist.
@@ -104,7 +103,7 @@ func (h *WaitlistHandler) Create(w http.ResponseWriter, r *http.Request) {
 			PageData: h.Shell(w, r, "New Waitlist", "waitlists"),
 			Waitlist: wl, BaseURL: h.BaseURL, Error: "Waitlist name is required.",
 		}
-		h.render(w, "waitlist_new.html", data)
+		h.Render(w, "waitlist_new.html", data)
 		return
 	}
 
@@ -115,7 +114,7 @@ func (h *WaitlistHandler) Create(w http.ResponseWriter, r *http.Request) {
 			PageData: h.Shell(w, r, "New Waitlist", "waitlists"),
 			Waitlist: wl, BaseURL: h.BaseURL, Error: "Redirect must be a full http(s) URL or a path starting with /.",
 		}
-		h.render(w, "waitlist_new.html", data)
+		h.Render(w, "waitlist_new.html", data)
 		return
 	}
 
@@ -126,21 +125,6 @@ func (h *WaitlistHandler) Create(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	http.Redirect(w, r, "/admin/waitlists/"+wl.ID+"/edit", http.StatusFound)
-}
-
-// render executes a template against the base layout, buffering first so a
-// mid-render error produces a clean 500 rather than corrupted partial output.
-func (h *WaitlistHandler) render(w http.ResponseWriter, name string, data any) {
-	var buf bytes.Buffer
-	if err := h.Templates[name].ExecuteTemplate(&buf, "base", data); err != nil {
-		log.Printf("%s template error: %v", name, err)
-		http.Error(w, "internal error", http.StatusInternalServerError)
-		return
-	}
-	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	if _, err := buf.WriteTo(w); err != nil {
-		log.Printf("%s write error: %v", name, err)
-	}
 }
 
 // getWaitlistOr404 fetches a waitlist or writes a 404/500.
@@ -171,7 +155,7 @@ func (h *WaitlistHandler) EditPage(w http.ResponseWriter, r *http.Request) {
 		Waitlist: wl,
 		BaseURL:  h.BaseURL,
 	}
-	h.render(w, "waitlist_edit.html", data)
+	h.Render(w, "waitlist_edit.html", data)
 }
 
 // Edit handles POST to update a waitlist.
@@ -191,7 +175,7 @@ func (h *WaitlistHandler) Edit(w http.ResponseWriter, r *http.Request) {
 			PageData: h.Shell(w, r, "Edit Waitlist", "waitlists"),
 			Waitlist: wl, BaseURL: h.BaseURL, Error: "Waitlist name is required.",
 		}
-		h.render(w, "waitlist_edit.html", data)
+		h.Render(w, "waitlist_edit.html", data)
 		return
 	}
 
@@ -202,7 +186,7 @@ func (h *WaitlistHandler) Edit(w http.ResponseWriter, r *http.Request) {
 			PageData: h.Shell(w, r, "Edit Waitlist", "waitlists"),
 			Waitlist: wl, BaseURL: h.BaseURL, Error: "Redirect must be a full http(s) URL or a path starting with /.",
 		}
-		h.render(w, "waitlist_edit.html", data)
+		h.Render(w, "waitlist_edit.html", data)
 		return
 	}
 
@@ -284,7 +268,7 @@ func (h *WaitlistHandler) Detail(w http.ResponseWriter, r *http.Request) {
 		PrevPage:   page - 1,
 		NextPage:   page + 1,
 	}
-	h.render(w, "waitlist_detail.html", data)
+	h.Render(w, "waitlist_detail.html", data)
 }
 
 // DeleteEntry handles POST to delete one entry, scoped to its waitlist.
@@ -389,7 +373,7 @@ func (h *WaitlistHandler) BroadcastPage(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 
-	h.render(w, "broadcast_new.html", broadcastNewData{
+	h.Render(w, "broadcast_new.html", broadcastNewData{
 		PageData:   h.Shell(w, r, "Broadcast", "waitlists"),
 		Waitlist:   wl,
 		EntryCount: count,
@@ -428,7 +412,7 @@ func (h *WaitlistHandler) CreateBroadcast(w http.ResponseWriter, r *http.Request
 		}
 		data.Degraded = data.Degraded || countErr != nil || listErr != nil
 		data.RecipientCountKnown = countErr == nil
-		h.render(w, "broadcast_new.html", data)
+		h.Render(w, "broadcast_new.html", data)
 	}
 
 	if subject == "" || body == "" {
@@ -492,7 +476,7 @@ func (h *WaitlistHandler) BroadcastDetail(w http.ResponseWriter, r *http.Request
 		return
 	}
 
-	h.render(w, "broadcast_detail.html", broadcastDetailData{
+	h.Render(w, "broadcast_detail.html", broadcastDetailData{
 		PageData:  h.Shell(w, r, "Broadcast", "waitlists"),
 		Waitlist:  wl,
 		Broadcast: sum,

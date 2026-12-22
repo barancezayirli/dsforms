@@ -128,24 +128,6 @@ const quarantineRetention = 30 * 24 * time.Hour
 // in the sidebar. It stays "dev" for a plain `go build`.
 var version = "dev"
 
-// basePages extend templates/base.html and are rendered with
-// ExecuteTemplate(w, "base", data). Each must define a "content" block.
-//
-// standalonePages are full documents that do not use the shell.
-//
-// Both lists are package-level so TestTemplatesParse can walk them: nothing
-// else in the repo parses the real template files, and a broken one would
-// otherwise surface only as a log.Fatalf at startup.
-var basePages = []string{
-	"dashboard.html", "form_new.html", "form_edit.html", "form_detail.html",
-	"submission_detail.html", "users.html", "users_new.html", "account.html",
-	"backups.html", "waitlists.html", "waitlist_new.html", "waitlist_edit.html",
-	"waitlist_detail.html", "broadcast_new.html", "broadcast_detail.html",
-	"quarantine.html", "rules.html", "home.html", "search.html", "tokens.html", "token_new.html",
-}
-
-var standalonePages = []string{"login.html", "success.html", "404.html", "500.html", "oauth_consent.html"}
-
 // parseTemplates parses base.html once and clones it per page.
 //
 // The clone is needed because every page defines a block named "content" and
@@ -169,29 +151,26 @@ func parseTemplates() (map[string]*template.Template, error) {
 		return nil, fmt.Errorf("parse base template: %w", err)
 	}
 
-	templates := make(map[string]*template.Template, len(basePages)+len(standalonePages))
-	for _, name := range basePages {
-		t, err := baseTmpl.Clone()
-		if err != nil {
-			return nil, fmt.Errorf("clone base template for %s: %w", name, err)
+	templates := make(map[string]*template.Template, len(handler.Pages))
+	for _, p := range handler.Pages {
+		// A page without the menu is a whole document of its own; the others
+		// fill in a copy of base.html. Both get the partials: a missing template
+		// is an execution-time failure that parsing alone will not catch.
+		var (
+			t     *template.Template
+			err   error
+			files = []string{"templates/" + p.File}
+		)
+		if p.Bare {
+			t = template.New(p.File).Funcs(funcMap)
+			files = append(files, partials...)
+		} else if t, err = baseTmpl.Clone(); err != nil {
+			return nil, fmt.Errorf("clone base template for %s: %w", p.File, err)
 		}
-		if _, err := t.ParseFS(templateFS, "templates/"+name); err != nil {
-			return nil, fmt.Errorf("parse template %s: %w", name, err)
+		if _, err := t.ParseFS(templateFS, files...); err != nil {
+			return nil, fmt.Errorf("parse template %s: %w", p.File, err)
 		}
-		templates[name] = t
-	}
-
-	for _, name := range standalonePages {
-		// The partials come along: these pages do not extend base.html but
-		// they still render icons (and the consent page the access fields), and
-		// a missing template is an execution-time failure that parsing alone
-		// will not catch.
-		t, err := template.New(name).Funcs(funcMap).ParseFS(templateFS,
-			append([]string{"templates/" + name}, partials...)...)
-		if err != nil {
-			return nil, fmt.Errorf("parse template %s: %w", name, err)
-		}
-		templates[name] = t
+		templates[p.File] = t
 	}
 
 	return templates, nil
@@ -255,17 +234,9 @@ type healthCheck func(context.Context) error
 func newRouter(healthy healthCheck, templates map[string]*template.Template) *chi.Mux {
 	r := chi.NewRouter()
 
+	assetVer := assetVersion()
 	render := func(w http.ResponseWriter, name string, status int, fallback string) {
-		tmpl, ok := templates[name]
-		if !ok {
-			http.Error(w, fallback, status)
-			return
-		}
-		w.Header().Set("Content-Type", "text/html; charset=utf-8")
-		w.WriteHeader(status)
-		if err := tmpl.ExecuteTemplate(w, name, nil); err != nil {
-			log.Printf("%s template error: %v", name, err)
-		}
+		handler.ErrorPage(w, templates, name, status, fallback, assetVer)
 	}
 
 	// Recovery middleware — must be first so it wraps all other middleware

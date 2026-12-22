@@ -22,13 +22,13 @@
 
   <label class="field">
     <span>Name</span>
-    <input class="input" type="text" name="name" required maxlength="64" autofocus
+    <input type="text" name="name" required maxlength="64" autofocus
            value="{{.Name}}" placeholder="laptop, ci, desktop client">
-    <span class="form-hint">So you can tell it apart from your other tokens later.</span>
+    <span class="field-hint">So you can tell it apart from your other tokens later.</span>
   </label>
 
   {{template "access-fields" .}}
-  <span class="form-hint" style="display:block;margin-top:-6px;margin-bottom:6px">
+  <span class="field-hint" style="display:block;margin-top:-6px;margin-bottom:6px">
     {{if .TTLDays}}Expires after {{.TTLDays}} days.{{else}}Does not expire — revoke it from the list when it is no longer needed.{{end}}
   </span>
 
@@ -68,7 +68,7 @@
   <span class="muted" style="font-size:13px">A credential for one MCP client.</span>
 </div>
 
-<div class="card elev-sm" style="max-width:480px">
+<div class="card" style="max-width:480px">
   {{template "token-form" .}}
 </div>
 {{end}}

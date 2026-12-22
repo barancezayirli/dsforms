@@ -1,6 +1,7 @@
 package handler
 
 import (
+	"fmt"
 	"html/template"
 
 	"github.com/barancezayirli/formward/internal/redact"
@@ -8,10 +9,10 @@ import (
 )
 
 // TemplatePartials are the shared template files every page is parsed with,
-// beside its own: the icon sprite, and the access-fields block the API token
-// form and the OAuth consent page both render. One list, read by main.go and
+// beside its own: the icon sprite, the access-fields block the API token form
+// and the OAuth consent page both render, and the shared parts. One list, read by main.go and
 // by the test harness, for the reason TemplateFuncs is one map.
-var TemplatePartials = []string{"icons.html", "access_fields.html"}
+var TemplatePartials = []string{"icons.html", "access_fields.html", "parts.html"}
 
 // TemplateFuncs is the function map every template set is parsed with.
 //
@@ -31,6 +32,7 @@ var TemplatePartials = []string{"icons.html", "access_fields.html"}
 // rule stated in two places is a rule that will disagree with itself.
 func TemplateFuncs() template.FuncMap {
 	return template.FuncMap{
+		"dict":             dict,
 		"add":              func(a, b int) int { return a + b },
 		"sub":              func(a, b int) int { return a - b },
 		"pct":              Percent,
@@ -46,4 +48,20 @@ func TemplateFuncs() template.FuncMap {
 		"hasHidden":   redact.Any,
 		"minPassword": func() int { return store.MinPasswordLength },
 	}
+}
+
+// dict makes the values a shared part is given: names and values in turn.
+func dict(pairs ...any) (map[string]any, error) {
+	if len(pairs)%2 != 0 {
+		return nil, fmt.Errorf("dict: %d values, want names and values in turn", len(pairs))
+	}
+	out := make(map[string]any, len(pairs)/2)
+	for i := 0; i < len(pairs); i += 2 {
+		name, ok := pairs[i].(string)
+		if !ok {
+			return nil, fmt.Errorf("dict: a name is a %T, want text", pairs[i])
+		}
+		out[name] = pairs[i+1]
+	}
+	return out, nil
 }

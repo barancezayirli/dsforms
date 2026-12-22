@@ -13,28 +13,28 @@
 {{end}}
 
 <form method="POST" action="/admin/forms/new" style="max-width:560px">
-  <div class="card elev-sm">
+  <div class="card">
     <label class="field">
       <span>Name</span>
-      <input class="input" name="name" value="{{.Form.Name}}" required autofocus placeholder="Contact form">
+      <input name="name" value="{{.Form.Name}}" required autofocus placeholder="Contact form">
     </label>
     <label class="field">
       <span>Notify address</span>
-      <input class="input" type="email" name="email_to" value="{{.Form.EmailTo}}" placeholder="you@example.com">
-      <span class="form-hint">Leave empty to store submissions without emailing anyone.</span>
+      <input type="email" name="email_to" value="{{.Form.EmailTo}}" placeholder="you@example.com">
+      <span class="field-hint">Leave empty to store submissions without emailing anyone.</span>
     </label>
     <label class="field">
       <span>Redirect after submit</span>
-      <input class="input" name="redirect" value="{{.Form.Redirect}}" placeholder="https://yoursite.com/thanks">
-      <span class="form-hint">If this is a full URL, it is also the allowlist for <code>_redirect</code>: any page on that origin is accepted.</span>
+      <input name="redirect" value="{{.Form.Redirect}}" placeholder="https://yoursite.com/thanks">
+      <span class="field-hint">If this is a full URL, it is also the allowlist for <code>_redirect</code>: any page on that origin is accepted.</span>
     </label>
     <label class="field">
       <span>Webhook URL</span>
-      <input class="input" name="webhook_url" value="{{.Form.WebhookURL}}" placeholder="https://hooks.slack.com/services/…">
+      <input name="webhook_url" value="{{.Form.WebhookURL}}" placeholder="https://hooks.slack.com/services/…">
     </label>
     <label class="field" style="margin-bottom:0">
       <span>Webhook format</span>
-      <select class="input" name="webhook_format">
+      <select name="webhook_format">
         <option value=""        {{if eq .Form.WebhookFormat ""}}selected{{end}}>None</option>
         <option value="generic" {{if eq .Form.WebhookFormat "generic"}}selected{{end}}>Generic JSON</option>
         <option value="slack"   {{if eq .Form.WebhookFormat "slack"}}selected{{end}}>Slack</option>

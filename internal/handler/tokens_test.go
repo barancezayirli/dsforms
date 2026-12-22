@@ -311,7 +311,7 @@ func TestTokenFormOffersEveryScope(t *testing.T) {
 
 	tmpl, ok := realTemplates(t)["token_new.html"]
 	if !ok {
-		t.Fatal("token_new.html is not in basePageNames")
+		t.Fatal("token_new.html is not in Pages")
 	}
 
 	data := tokenFormData{

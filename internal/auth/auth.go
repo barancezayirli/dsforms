@@ -10,7 +10,11 @@ import (
 	"github.com/barancezayirli/formward/internal/store"
 )
 
-const CookieName = "dsforms_session"
+const CookieName = "formward_session"
+
+// OldCookieName is what the session cookie was called before the new name. It
+// signs nobody in: it is known so that signing in or out can end it.
+const OldCookieName = "dsforms_session"
 
 type contextKey string
 

@@ -43,6 +43,25 @@ func TestCreateSessionCookieSecureFalseHTTP(t *testing.T) {
 	}
 }
 
+// TestTheSessionCookieHasTheNewName is GRD-D5: the old one is not read.
+func TestTheSessionCookieHasTheNewName(t *testing.T) {
+	t.Parallel()
+	for _, c := range []*http.Cookie{CreateSessionCookie("token", "https://example.com"), ClearSessionCookie()} {
+		if c.Name != "formward_session" {
+			t.Errorf("GRD-D5 the cookie is named %q, want formward_session", c.Name)
+		}
+	}
+	req := httptest.NewRequest("GET", "/", nil)
+	req.AddCookie(&http.Cookie{Name: OldCookieName, Value: "old"})
+	if token, ok := GetSessionToken(req); ok {
+		t.Errorf("GRD-D5 the old cookie alone gives the token %q", token)
+	}
+	req.AddCookie(&http.Cookie{Name: "formward_session", Value: "new"})
+	if token, _ := GetSessionToken(req); token != "new" {
+		t.Errorf("GRD-D5 beside the old cookie the token is %q, want new", token)
+	}
+}
+
 func TestGetSessionToken(t *testing.T) {
 	t.Parallel()
 	req := httptest.NewRequest("GET", "/", nil)

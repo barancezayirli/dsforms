@@ -1,3 +1,5 @@
+import { DatabaseSync } from 'node:sqlite';
+import { join } from 'node:path';
 import { test as base, type Browser, type BrowserContext, type Page, type Request } from '@playwright/test';
 import { startApp, type App } from './app.ts';
 import { seed, type Seeded } from './seed.ts';
@@ -5,12 +7,17 @@ import { seed, type Seeded } from './seed.ts';
 export { expect } from '@playwright/test';
 
 export interface Apps {
-  /** The built program, one per worker, with whatever this worker's tests put in it. */
+  /** The built program, one per worker, for the tests that only read. One that adds to it fails: it uses `ownApp`. */
   app: App;
-  /** Another one that no test writes to: a new install. */
+  /** Another one, a new install. */
   emptyApp: App;
   /** What `seed` made in `app`, once per worker. */
   seeded: Seeded;
+}
+
+export interface Own {
+  /** A new install for this test alone, which may change it. `test.use(inOwnApp)` opens the pages there. */
+  ownApp: App;
 }
 
 export interface Allows {
@@ -27,6 +34,29 @@ async function run(use: (app: App) => Promise<void>): Promise<void> {
   const app = await startApp({ binary });
   await use(app);
   await app.stop();
+}
+
+/**
+ * How many rows each table has, which signing in and reading must not change. So sessions are left out, and the search
+ * index's own tables, which are written again when a message is marked as read.
+ */
+function rows(app: App): Record<string, number> {
+  const db = new DatabaseSync(join(app.folder, 'app.db'), { readOnly: true });
+  try {
+    const tables = db.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' AND name <> 'sessions' AND name NOT LIKE '%_fts%'").all();
+    return Object.fromEntries(tables.map(({ name }) => [name, Number(db.prepare(`SELECT count(*) AS n FROM "${name}"`).get()!.n)]));
+  } finally {
+    db.close();
+  }
+}
+
+/** The apps that a worker's tests share, each with the rows it should have. */
+type Shared = Map<App, Record<string, number>>;
+
+async function share(app: App, shared: Shared, use: (app: App) => Promise<void>): Promise<void> {
+  shared.set(app, rows(app));
+  await use(app);
+  shared.delete(app);
 }
 
 /** One thing that went wrong. `answer` is set when it is a page's own answer, which a test may allow. */
@@ -100,12 +130,20 @@ function watch(browser: Browser): Watching {
  *
  * What went wrong before a test counts against that test, the first to end after it.
  *
+ * A test that adds to or removes from an app that others share fails too, whichever way it did.
+ *
  * `page.goto('/admin')` goes to `app`.
  */
-export const test = base.extend<{ watched: void; allowed: Set<number> } & Allows, Apps & { watching: Watching }>({
-  app: [async ({}, use) => run(use), { scope: 'worker' }],
-  emptyApp: [async ({}, use) => run(use), { scope: 'worker' }],
-  seeded: [async ({ app }, use) => use(await seed(app)), { scope: 'worker' }],
+export const test = base.extend<{ watched: void; unchanged: void; allowed: Set<number> } & Allows & Own, Apps & { watching: Watching; shared: Shared }>({
+  shared: [async ({}, use) => use(new Map()), { scope: 'worker' }],
+  app: [async ({ shared }, use) => run((app) => share(app, shared, use)), { scope: 'worker' }],
+  emptyApp: [async ({ shared }, use) => run((app) => share(app, shared, use)), { scope: 'worker' }],
+  seeded: [async ({ app, shared }, use) => {
+    const made = await seed(app);
+    shared.set(app, rows(app));
+    await use(made);
+  }, { scope: 'worker' }],
+  ownApp: async ({}, use) => run(use),
   baseURL: async ({ app }, use) => use(app.url),
   allowed: async ({}, use) => use(new Set<number>()),
   allowStatus: async ({ allowed }, use) => use((status) => void allowed.add(status)),
@@ -115,8 +153,21 @@ export const test = base.extend<{ watched: void; allowed: Set<number> } & Allows
     watching.stop();
     watching.check(new Set()); // What came after the last test: an `afterAll`, a fixture closing.
   }, { scope: 'worker', auto: true }],
+  unchanged: [async ({ shared }, use) => {
+    await use();
+    const changed: string[] = [];
+    for (const [app, had] of shared) {
+      const has = rows(app);
+      shared.set(app, has); // The next test is not blamed for it.
+      for (const table of Object.keys(has)) if (has[table] !== had[table]) changed.push(`${table}: ${had[table]} rows, now ${has[table]}`);
+    }
+    if (changed.length) throw new Error(`this test changed the app that other tests share, so it needs ownApp:\n${changed.join('\n')}`);
+  }, { auto: true }],
   watched: [async ({ watching, allowed }, use) => {
     await use();
     watching.check(allowed);
   }, { auto: true }],
 });
+
+/** For `test.use`, in tests that change what is in the app. */
+export const inOwnApp = { baseURL: async ({ ownApp }: Own, use: (url: string) => Promise<void>) => use(ownApp.url) };

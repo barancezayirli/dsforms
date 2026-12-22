@@ -1,6 +1,7 @@
 package flash
 
 import (
+	"net/http"
 	"net/http/httptest"
 	"testing"
 )
@@ -23,6 +24,22 @@ func TestSetWritesCookie(t *testing.T) {
 	}
 	if !found {
 		t.Fatal("flash cookie not set")
+	}
+}
+
+// TestTheFlashCookieHasTheNewName is GRD-D5.
+func TestTheFlashCookieHasTheNewName(t *testing.T) {
+	t.Parallel()
+	w := httptest.NewRecorder()
+	Set(w, testSecret, "success", "Done!")
+	set := w.Result().Cookies()[0]
+	if set.Name != "formward_flash" {
+		t.Errorf("GRD-D5 the cookie is named %q, want formward_flash", set.Name)
+	}
+	req := httptest.NewRequest("GET", "/", nil)
+	req.AddCookie(&http.Cookie{Name: OldCookieName, Value: set.Value})
+	if _, message := Get(req, httptest.NewRecorder(), testSecret); message != "" {
+		t.Errorf("GRD-D5 the old cookie still shows %q", message)
 	}
 }
 

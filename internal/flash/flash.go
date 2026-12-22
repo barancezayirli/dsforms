@@ -9,7 +9,11 @@ import (
 	"strings"
 )
 
-const CookieName = "dsforms_flash"
+const CookieName = "formward_flash"
+
+// OldCookieName is what the cookie was called before the new name. It is never
+// shown: it is known so that signing in or out can remove it.
+const OldCookieName = "dsforms_flash"
 
 // Set writes a signed flash cookie.
 func Set(w http.ResponseWriter, secretKey, msgType, message string) {

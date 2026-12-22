@@ -2,7 +2,7 @@ import { expectAccessible, expectNoSidewaysScroll } from './support/expect.ts';
 import { noApp } from './support/harness.ts';
 import { seed } from './support/seed.ts';
 import { signIn } from './support/signin.ts';
-import { expect, test } from './support/test.ts';
+import { expect, inOwnApp, test } from './support/test.ts';
 
 // What the other specs lean on (T2, Produces). They are switched on for every page in T16.
 
@@ -24,14 +24,17 @@ test.describe('signIn', () => {
   });
 });
 
-test('T2-AC1: seed can be called again, and makes a second set beside the first', async ({ page, app }) => {
-  const one = await seed(app);
-  const two = await seed(app);
-  expect(two.form.id).not.toBe(one.form.id);
-  await signIn(page);
-  await page.goto('/admin/forms');
-  const html = await page.content();
-  for (const form of [one.form, one.emptyForm, two.form, two.emptyForm]) expect(html).toContain(form.id);
+test.describe('seed', () => {
+  test.use(inOwnApp);
+  test('T2-AC1: seed can be called again, and makes a second set beside the first', async ({ page, ownApp }) => {
+    const one = await seed(ownApp);
+    const two = await seed(ownApp);
+    expect(two.form.id).not.toBe(one.form.id);
+    await signIn(page);
+    await page.goto('/admin/forms');
+    const html = await page.content();
+    for (const form of [one.form, one.emptyForm, two.form, two.emptyForm]) expect(html).toContain(form.id);
+  });
 });
 
 test.describe('expectNoSidewaysScroll', () => {

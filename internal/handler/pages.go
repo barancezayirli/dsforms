@@ -1,0 +1,40 @@
+package handler
+
+// Page is one page of the app.
+type Page struct {
+	// File is its template, in templates/.
+	File string
+	// Bare says that it stands without the menu: a whole document of its own,
+	// where the others fill in base.html's "content".
+	Bare bool
+}
+
+// Pages is every page there is, read by main.go and by the tests.
+var Pages = []Page{
+	{File: "home.html"},
+	{File: "dashboard.html"},
+	{File: "form_new.html"},
+	{File: "form_edit.html"},
+	{File: "form_detail.html"},
+	{File: "submission_detail.html"},
+	{File: "search.html"},
+	{File: "quarantine.html"},
+	{File: "rules.html"},
+	{File: "waitlists.html"},
+	{File: "waitlist_new.html"},
+	{File: "waitlist_edit.html"},
+	{File: "waitlist_detail.html"},
+	{File: "broadcast_new.html"},
+	{File: "broadcast_detail.html"},
+	{File: "users.html"},
+	{File: "users_new.html"},
+	{File: "account.html"},
+	{File: "tokens.html"},
+	{File: "token_new.html"},
+	{File: "backups.html"},
+	{File: "login.html", Bare: true},
+	{File: "oauth_consent.html", Bare: true},
+	{File: "success.html", Bare: true},
+	{File: "404.html", Bare: true},
+	{File: "500.html", Bare: true},
+}
