@@ -34,6 +34,11 @@ so you can show "You're #42 on the list".
 { "success": true, "position": 42, "already_joined": false }
 ```
 
+A sign-up that is not taken gets a short page that says so, which may stand in a
+frame of your website. A program that asks
+for JSON gets the status, with `{"error": "…"}` for 404, 429, 500 and 503, and a
+line of plain text for 400.
+
 A duplicate email returns the original position with `"already_joined": true`.
 No second entry is created.
 
@@ -65,8 +70,9 @@ a person's name. Your list and its export have it as typed.
 Where there is no name, the space before `{{name}}` goes too: "Hi {{name}},"
 reads "Hi,". A subject that is then empty is replaced by the waitlist's name.
 
-A sign-up is answered with "invalid email" when an email to the address as
-listed would go somewhere else or nowhere.
+A sign-up is refused when an email to the address as listed would go somewhere
+else or nowhere. A program is answered with "invalid email"; a visitor gets a
+page that asks to check the address.
 
 ## Broadcasting
 

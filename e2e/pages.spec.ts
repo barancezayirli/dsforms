@@ -28,7 +28,8 @@ test('T2-AC3: every page the program registers is on the list', () => {
     [...readFileSync(`${root}${f}`, 'utf8').matchAll(/\.Get\("(\/[^"]*)"/g)].map((m) => m[1]),
   );
   // They answer with a redirect, plain text or a file, not a page.
-  const notPages = ['/', '/healthz', '/admin/forms/{id}/export', '/admin/waitlists/{id}/export', '/admin/backups/export'];
+  // The address of a form or a waitlist, opened, is a page for visitors (look.spec.ts, visitor_pages_test.go).
+  const notPages = ['/f/{formID}', '/w/{waitlistID}', '/', '/healthz', '/admin/forms/{id}/export', '/admin/waitlists/{id}/export', '/admin/backups/export'];
   expect(registered, 'the search finds the routes').toContain('/admin/forms/{id}');
   const listed = pages.map((p) => p.route);
   expect(registered.filter((r) => !notPages.includes(r) && !listed.includes(r))).toEqual([]);

@@ -87,6 +87,7 @@ type SubmitHandler struct {
 	Webhook  WebhookSender
 	BaseURL  string
 	Screener *screen.Screener
+	Pages    VisitorPages
 
 	// DefaultThreshold is the instance-wide spam threshold from config. A form
 	// may override it; zero falls back to screen.DefaultThreshold.
@@ -131,19 +132,19 @@ var internalFields = map[string]bool{
 //  1. Look up form by ID → 404 if missing
 //  2. Parse form body
 //  3. Resolve the redirect once, before anything else can exit (see
-//     redirectTarget), then honeypot: if _honeypot non-empty → silently
-//     succeed without saving
+//     redirectTarget)
 //  4. Filter internal fields, build data map
 //  5. Validate: data map must have ≥1 key → else 400
 //  6. Validate: an "email" field, if present, must be a well-formed address → else 400
-//  7. (redirect already resolved at step 3) extract client IP
+//  7. Honeypot: if _honeypot is filled in → succeed without judging or saving
 //  8. Filter rules: allow → accept and skip scoring; block → hold on arrival
 //  9. Otherwise score, plus repeat-IP; at or above the effective threshold → hold
 //  10. Held submissions are stored with their breakdown and notify nobody
 //  11. Otherwise save, send email and webhook notifications async
 //  12. Respond (JSON or redirect) — identical whether held or accepted
 //
-// The honeypot is checked before the filter rules, not after as the design
+// The honeypot is checked after what a post is checked for, so that it changes no
+// answer, and before the filter rules, not after as the design
 // handoff specified: allow rules match on the submitted email field, which is
 // attacker-controlled, so consulting them first would let a bot bypass the
 // honeypot by naming an allowlisted address.
@@ -152,17 +153,17 @@ func (h *SubmitHandler) Handle(w http.ResponseWriter, r *http.Request) {
 	form, err := h.Store.GetForm(formID)
 	if err != nil {
 		if errors.Is(err, store.ErrNotFound) {
-			http.Error(w, "form not found", http.StatusNotFound)
+			h.Pages.refuse(w, r, aMessage, formGone)
 			return
 		}
 		log.Printf("submit: failed to get form %s: %v", formID, err)
-		http.Error(w, "internal error", http.StatusInternalServerError)
+		h.Pages.failed(w, r, aMessage, err)
 		return
 	}
 
 	if err := r.ParseForm(); err != nil {
 		log.Printf("submit: form %s parse error: %v", formID, err)
-		http.Error(w, "bad request", http.StatusBadRequest)
+		h.Pages.unread(w, r, aMessage, err)
 		return
 	}
 
@@ -171,21 +172,6 @@ func (h *SubmitHandler) Handle(w http.ResponseWriter, r *http.Request) {
 	// honeypot path keep returning the raw value.
 	ip := ExtractIP(r)
 	redirectURL := redirectTarget(r, "submit: form "+formID, form.Redirect, h.BaseURL, ip)
-
-	// Honeypot — drop without storing, but leave a trace.
-	//
-	// This is the one drop left in this handler; everything else is now held for
-	// review. It stays a drop because the honeypot catches the highest-volume
-	// bot traffic and quarantining it would bury the queue it exists to keep
-	// reviewable. The log line is the compromise: password managers and autofill
-	// extensions are a known benign trigger, so when someone reports that they
-	// submitted and never heard back, there is something to correlate against.
-	// Field values are never logged, here or anywhere else in this file.
-	if r.FormValue("_honeypot") != "" {
-		log.Printf("submit: dropped submission for form %s from %s (honeypot)", formID, ip)
-		respondSuccess(w, r, formID, redirectURL)
-		return
-	}
 
 	// Build data map, filtering internal fields.
 	data := make(map[string]string)
@@ -203,13 +189,24 @@ func (h *SubmitHandler) Handle(w http.ResponseWriter, r *http.Request) {
 	// Field values are not logged, only the reason.
 	if len(data) == 0 {
 		log.Printf("submit: rejected submission for form %s from %s (no form data)", formID, ExtractIP(r))
-		http.Error(w, "no form data", http.StatusBadRequest)
+		h.Pages.refuse(w, r, aMessage, noFields)
 		return
 	}
 
 	if !h.Screener.SenderOK(data) {
 		log.Printf("submit: rejected submission for form %s from %s (invalid or ambiguous email field)", formID, ExtractIP(r))
-		http.Error(w, "invalid email", http.StatusBadRequest)
+		h.Pages.refuse(w, r, aMessage, badAddress)
+		return
+	}
+
+	// Honeypot — drop without storing.
+	//
+	// This is the one drop left in this handler; everything else is now held for
+	// review. It stays a drop because the honeypot catches the highest-volume
+	// bot traffic and quarantining it would bury the queue it exists to keep
+	// reviewable.
+	if trapped(r, "submit: dropped submission for form "+formID) {
+		respondSuccess(w, r, redirectURL)
 		return
 	}
 
@@ -279,17 +276,17 @@ func (h *SubmitHandler) Handle(w http.ResponseWriter, r *http.Request) {
 			// same status under the same database conditions, so the response
 			// cannot be used to tell "held" from "accepted".
 			log.Printf("submit: form %s: holding submission %s failed: %v", formID, sub.ID, err)
-			http.Error(w, "internal error", http.StatusInternalServerError)
+			h.Pages.failed(w, r, aMessage, err)
 			return
 		}
-		respondSuccess(w, r, formID, redirectURL)
+		respondSuccess(w, r, redirectURL)
 		return
 	}
 
 	rawData, err := json.Marshal(data)
 	if err != nil {
 		log.Printf("submit: failed to marshal data: %v", err)
-		http.Error(w, "internal error", http.StatusInternalServerError)
+		h.Pages.failed(w, r, aMessage, err)
 		return
 	}
 
@@ -316,25 +313,34 @@ func (h *SubmitHandler) Handle(w http.ResponseWriter, r *http.Request) {
 	}
 	if err := h.Store.CreateSubmission(sub); err != nil {
 		log.Printf("submit: failed to save submission: %v", err)
-		http.Error(w, "internal error", http.StatusInternalServerError)
+		h.Pages.failed(w, r, aMessage, err)
 		return
 	}
 
 	ctx := "submit: form " + formID
 	go safe.Do(ctx, func() { deliver(ctx, h.Notifier, h.Webhook, form, sub) })
 
-	respondSuccess(w, r, formID, redirectURL)
+	respondSuccess(w, r, redirectURL)
+}
+
+// trapped says that the field people don't see is filled in. It is asked after
+// every check of a post, so that the field changes no answer, and before anything
+// is judged, counted or stored. It leaves a trace, under ctx: password managers
+// are known to fill such a field, and then somebody never hears back.
+func trapped(r *http.Request, ctx string) bool {
+	if r.FormValue("_honeypot") == "" {
+		return false
+	}
+	log.Printf("%s from %s (honeypot)", ctx, ExtractIP(r))
+	return true
 }
 
 // respondSuccess writes a successful submission response — JSON if the client
 // asked for it, otherwise a redirect. Shared by the honeypot, spam-drop, and
 // normal-success paths so they cannot drift apart.
-func respondSuccess(w http.ResponseWriter, r *http.Request, formID, redirectURL string) {
-	if strings.Contains(r.Header.Get("Accept"), "application/json") {
-		w.Header().Set("Content-Type", "application/json")
-		if err := json.NewEncoder(w).Encode(map[string]bool{"success": true}); err != nil {
-			log.Printf("submit: form %s failed to write JSON response: %v", formID, err)
-		}
+func respondSuccess(w http.ResponseWriter, r *http.Request, redirectURL string) {
+	if wantsJSON(r) {
+		writeJSON(w, http.StatusOK, map[string]bool{"success": true})
 		return
 	}
 	http.Redirect(w, r, redirectURL, http.StatusFound)

@@ -92,6 +92,7 @@ for (const [title, why] of [
   ['opens /fine', 'nothing is wrong with it'],
   ['opens /console-warning', 'a warning is not an error'],
   ['opens /not-found and allows 404', 'the 404 is the page itself, and the test says so'],
+  ['opens /no-frame and allows 404', 'the 404 is the page in the frame, and the test says so'],
   ['opens /server-error and allows 500', 'the 500 is the page itself, and the test says so'],
   ['opens /piece and allows 500', 'the 500 is a piece of the page that its script asked for, and the test says so'],
   ['moves on from /slow', 'the picture was dropped by moving on'],

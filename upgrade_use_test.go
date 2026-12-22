@@ -17,7 +17,8 @@ import (
 
 // TestVisitorsAreAnsweredAsBefore sends to the old addresses what visitors sent to
 // 1.3.0 on the same data: each gets the answer it got then, and leaves the same in
-// the same form or waitlist, held for the same reasons.
+// the same form or waitlist, held for the same reasons. Only what a browser shows of
+// a refusal is another: a page.
 func TestVisitorsAreAnsweredAsBefore(t *testing.T) { // GRD-AC4, GRD-R4, GRD-AC3
 	t.Parallel()
 	blocked := map[string]string{last: "rude.person@example.com", image: "blocked@example.com"}
@@ -56,6 +57,14 @@ func TestVisitorsAreAnsweredAsBefore(t *testing.T) { // GRD-AC4, GRD-R4, GRD-AC3
 				}
 			}
 			before = after
+			if was.Status >= 400 && was.Accept != "application/json" {
+				// A few bare words then, a page that a browser can show now (T14-4). What each
+				// says is in visitor_pages_test.go.
+				if now.Type != "text/html; charset=utf-8" || !strings.Contains(now.Answer, "not sent") {
+					t.Errorf("GRD-AC4 %s: refused with %q %.200q, want the page that says so", was.What, now.Type, now.Answer)
+				}
+				now.Type, now.Answer = was.Type, was.Answer
+			}
 			if !reflect.DeepEqual(now, was) {
 				t.Errorf("GRD-AC4 %s:\n got %+v\nwant %+v", was.What, now, was)
 			}
