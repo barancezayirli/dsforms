@@ -3,6 +3,8 @@ package main
 import (
 	"fmt"
 	"go/ast"
+	"go/parser"
+	"go/token"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -68,6 +70,83 @@ func longFiles(t *testing.T, base, dir string) []string {
 	}
 	slices.Sort(long)
 	return long
+}
+
+// forTests are the packages that must never be linked into the program.
+var forTests = []string{"internal/astcheck", "internal/oldname"}
+
+// importsForTests names each Go file under base that is no test and imports a
+// package of forTests, under whatever name.
+func importsForTests(t *testing.T, base string) []string {
+	t.Helper()
+	var out []string
+	read := 0
+	err := filepath.WalkDir(base, func(path string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		name := d.Name()
+		if d.IsDir() {
+			if path != base && (strings.HasPrefix(name, ".") || name == "node_modules" || name == "testdata") {
+				return filepath.SkipDir
+			}
+			return nil
+		}
+		if !strings.HasSuffix(name, ".go") || strings.HasSuffix(name, "_test.go") {
+			return nil
+		}
+		f, err := parser.ParseFile(token.NewFileSet(), path, nil, parser.ImportsOnly)
+		if err != nil {
+			return err
+		}
+		read++
+		rel, err := filepath.Rel(base, path)
+		if err != nil {
+			return err
+		}
+		for _, imp := range f.Imports {
+			for _, pkg := range forTests {
+				if strings.HasSuffix(strings.Trim(imp.Path.Value, "`\""), "/"+pkg) {
+					out = append(out, filepath.ToSlash(rel)+" imports "+pkg)
+				}
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if read == 0 {
+		t.Fatalf("no Go file found in %s", base)
+	}
+	slices.Sort(out)
+	return out
+}
+
+func TestOnlyTestsImportWhatIsMadeForTests(t *testing.T) { // GRD-R2
+	t.Parallel()
+	for _, problem := range importsForTests(t, ".") {
+		t.Errorf("GRD-R2 %s, which is for tests alone and never part of the program", problem)
+	}
+}
+
+func TestTheImportCheckFindsEachFileThatIsNoTest(t *testing.T) { // GRD-R2
+	t.Parallel()
+	const old = "\"example.com/x/internal/oldname\""
+	got := importsForTests(t, writeTree(t, map[string]string{
+		"main.go":                     "package main\n\nimport " + old + "\n",
+		"main_test.go":                "package main\n\nimport " + old + "\n",
+		"internal/a/a.go":             "package a\n\nimport (\n\t\"fmt\"\n\n\tn " + old + "\n)\n",
+		"internal/b/b.go":             "package b\n\nimport _ `example.com/x/internal/astcheck`\n",
+		"internal/c/c.go":             "package c\n\nimport \"example.com/x/internal/oldnames\"\n\n// " + old + "\n",
+		"internal/oldname/oldname.go": "package oldname\n\nimport \"fmt\"\n",
+		".claude/tool/tool.go":        "package main\n\nimport " + old + "\n",
+		"internal/c/testdata/data.go": "package data\n\nimport " + old + "\n",
+	}))
+	want := []string{"internal/a/a.go imports internal/oldname", "internal/b/b.go imports internal/astcheck", "main.go imports internal/oldname"}
+	if !slices.Equal(got, want) {
+		t.Errorf("got %q, want %q", got, want)
+	}
 }
 
 // writeTree makes a folder that holds the given files, by path.

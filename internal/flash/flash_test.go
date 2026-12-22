@@ -4,8 +4,6 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
-
-	"github.com/barancezayirli/formward/internal/oldname"
 )
 
 const testSecret = "test-secret-key-32-chars-long!!"
@@ -39,7 +37,7 @@ func TestTheFlashCookieHasTheNewName(t *testing.T) {
 		t.Errorf("GRD-D5 the cookie is named %q, want formward_flash", set.Name)
 	}
 	req := httptest.NewRequest("GET", "/", nil)
-	req.AddCookie(&http.Cookie{Name: oldname.FlashCookie, Value: set.Value})
+	req.AddCookie(&http.Cookie{Name: OldCookieName, Value: set.Value})
 	if _, message := Get(req, httptest.NewRecorder(), testSecret); message != "" {
 		t.Errorf("GRD-D5 the old cookie still shows %q", message)
 	}

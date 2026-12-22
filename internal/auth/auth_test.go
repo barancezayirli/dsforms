@@ -6,7 +6,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/barancezayirli/formward/internal/oldname"
 	"github.com/barancezayirli/formward/internal/store"
 )
 
@@ -53,7 +52,7 @@ func TestTheSessionCookieHasTheNewName(t *testing.T) {
 		}
 	}
 	req := httptest.NewRequest("GET", "/", nil)
-	req.AddCookie(&http.Cookie{Name: oldname.SessionCookie, Value: "old"})
+	req.AddCookie(&http.Cookie{Name: OldCookieName, Value: "old"})
 	if token, ok := GetSessionToken(req); ok {
 		t.Errorf("GRD-D5 the old cookie alone gives the token %q", token)
 	}

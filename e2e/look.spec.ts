@@ -4,8 +4,9 @@ import { menuButton, openMenu, place, places } from './support/menu.ts';
 import { open } from './support/open.ts';
 import { pages, type PageEntry } from './support/pages.ts';
 import { readPage, themeOf } from './support/read.ts';
+import { seed } from './support/seed.ts';
 import { signIn } from './support/signin.ts';
-import { expect, test } from './support/test.ts';
+import { expect, inOwnApp, test } from './support/test.ts';
 import { today } from './support/today.ts';
 import type { Locator, Page } from '@playwright/test';
 
@@ -108,27 +109,76 @@ test.describe('the pages without a menu, in both themes', () => {
 });
 
 test.describe('the frame around every page', () => {
-  test('GRD-AC16: it can be read in both themes, with a notice, the password warning and numbers', async ({ page, seeded }) => {
-    expect(seeded.held.id, 'something is held').toBeTruthy();
-    await signIn(page);
-    await page.goto('/admin/rules');
-    await page.setViewportSize(phone);
-    await page.getByLabel('Rule to block').fill(`frame-${randomBytes(4).toString('hex')}@example.com`);
-    await page.getByRole('button', { name: 'Block', exact: true }).click();
-    const notice = page.getByText('Rule added.');
-    await expect(notice).toBeInViewport();
-    await expect(page.getByText('The default password is still in use.')).toBeVisible();
-    expect((await readPage(page)).outOfReach, 'what the notice covers').toEqual([]);
-    await page.evaluate(() => scrollTo(0, 0));
+  test.describe('in an app of its own', () => {
+    test.use(inOwnApp);
+    test('GRD-AC16: it can be read in both themes, with a notice, the password warning and numbers', async ({ page, ownApp }) => {
+      await seed(ownApp); // Something is unread, and something is held.
+      await signIn(page);
+      await page.goto('/admin/rules');
+      await page.setViewportSize(phone);
+      await page.getByLabel('Rule to block').fill(`frame-${randomBytes(4).toString('hex')}@example.com`);
+      await page.getByRole('button', { name: 'Block', exact: true }).click();
+      const notice = page.getByText('Rule added.');
+      await expect(notice).toBeInViewport();
+      await expect(page.getByText('The default password is still in use.')).toBeVisible();
+      expect((await readPage(page)).outOfReach, 'what the notice covers').toEqual([]);
+      await page.evaluate(() => scrollTo(0, 0));
 
-    for (const size of [phone, wide]) {
-      await page.setViewportSize(size);
-      await openMenu(page);
-      for (const colorScheme of ['dark', 'light'] as const) {
-        await page.emulateMedia({ colorScheme });
-        await expectAccessible(page, { except: 'main' });
+      for (const size of [phone, wide]) {
+        await page.setViewportSize(size);
+        await openMenu(page);
+        for (const colorScheme of ['dark', 'light'] as const) {
+          await page.emulateMedia({ colorScheme });
+          await expectAccessible(page, { except: 'main' });
+        }
       }
-    }
+    });
+
+    test('GRD-AC16: a user name of 60 letters is cut short, and "Log out" stays in reach', async ({ page, browser, ownApp }) => {
+      const long = { username: randomBytes(30).toString('hex').replace(/\d/g, 'w'), password: 'a long password' };
+      await signIn(page);
+      const made = await page.request.post('/admin/users/new', { form: { ...long, confirm_password: long.password }, maxRedirects: 0 });
+      expect(made.status()).toBe(302);
+      const theirs = await browser.newContext({ baseURL: ownApp.url });
+      const p = await theirs.newPage();
+      await signIn(p, long);
+
+      const logOut = p.getByRole('button', { name: 'Log out' });
+      const inReach = async (where: string) => {
+        await expect(logOut, where).toBeInViewport({ ratio: 1 });
+        await logOut.click({ trial: true });
+        expect(await logOut.evaluate((b) => b.querySelector('svg')?.checkVisibility() || b.textContent?.trim()), `${where}: it shows what it is`).toBeTruthy();
+        await expectNoSidewaysScroll(p);
+      };
+      const cut = (where: string) =>
+        expect(p.getByText(long.username).first().evaluate((el) => {
+          const whole = document.createRange();
+          whole.selectNodeContents(el);
+          let box: Element | null = el;
+          while (box && getComputedStyle(box).overflowX === 'visible') box = box.parentElement;
+          return !!box && box.tagName !== 'ASIDE' && box !== document.body && whole.getBoundingClientRect().width > box.clientWidth;
+        }), `${where}: the name is cut short`).resolves.toBe(true);
+
+      await p.setViewportSize(wide);
+      await inReach('wide');
+      await cut('wide');
+      await expect(p.getByTitle(long.username, { exact: true }).first(), 'the whole name is its title').toBeVisible();
+      await menuButton(p).click({ timeout: 3_000 });
+      await inReach('beside a narrow menu');
+      const account = p.getByRole('complementary').getByRole('link', { name: long.username });
+      await expect(account, 'the way to the account, in a narrow menu').toBeVisible();
+      await expect(account).toHaveAttribute('title', long.username);
+      await account.click();
+      await p.waitForURL('**/admin/account');
+      await p.goto('/admin/forms');
+      await p.setViewportSize(phone);
+      await openMenu(p);
+      await inReach('on a phone');
+      await cut('on a phone');
+      await logOut.click();
+      await p.waitForURL('**/admin/login');
+      await theirs.close();
+    });
   });
 
   for (const javaScriptEnabled of [false, true]) {
@@ -284,6 +334,49 @@ test.describe('the frame around every page', () => {
     for (const way of account) expect.soft(await height(way), 'the account').toBeGreaterThanOrEqual(44);
   });
 
+  test.describe('GRD-AC16: on a phone, before the script has loaded', () => {
+    /** Opens a page whose script does not arrive until it is let through. */
+    const early = async (page: Page) => {
+      await page.setViewportSize(phone);
+      await signIn(page);
+      let letThrough = () => {};
+      const held = new Promise<void>((go) => (letThrough = go));
+      await page.route('**/static/app.js*', async (route) => {
+        await held;
+        await route.continue();
+      });
+      await page.goto('/admin/rules', { waitUntil: 'commit' });
+      const link = page.getByRole('banner').getByRole('link', { name: 'Menu' });
+      await expect(link, 'the link, without the script').toBeVisible();
+      return { link, button: page.getByRole('banner').getByRole('button', { name: 'Menu' }), letThrough };
+    };
+
+    test('the menu opened by its link is open for the script too, and Escape closes it', async ({ page }) => {
+      const { link, button, letThrough } = await early(page);
+      await link.click();
+      await expect(place(page, 'Backups')).toBeInViewport();
+      expect(new URL(page.url()).hash).toBe('#menu');
+      letThrough();
+      await expect(button, 'the button of the script').toBeVisible();
+      await expect(button).toHaveAttribute('aria-expanded', 'true');
+      await expect(place(page, 'Backups'), 'still open').toBeInViewport();
+      await page.keyboard.press('Escape');
+      await expect(place(page, 'Backups')).not.toBeInViewport();
+      await expect(button).toHaveAttribute('aria-expanded', 'false');
+      expect(new URL(page.url()).hash, 'the address no longer opens the menu').toBe('');
+      await openMenu(page);
+      await expect(button).toHaveAttribute('aria-expanded', 'true');
+    });
+
+    test('the focus on the link stays on the button that takes its place', async ({ page }) => {
+      const { link, button, letThrough } = await early(page);
+      await link.focus();
+      letThrough();
+      await expect(button, 'the button of the script').toBeVisible();
+      await expect(button).toBeFocused();
+    });
+  });
+
   test('GRD-AC16: on a phone, coming back to a page the browser kept in memory shows the menu closed', async ({ page }) => {
     await page.setViewportSize(phone);
     await signIn(page);
@@ -308,52 +401,6 @@ test.describe('the frame around every page', () => {
     expect(stops.slice(first, first + places.length).map((s) => s.replace(/ \d+$/, ''))).toEqual(places.map(([name]) => name));
     expect(stops.indexOf('Log out')).toBeGreaterThan(first);
     expect(stops.at(-1)).toMatch(/^Search/);
-  });
-
-  test('GRD-AC16: a user name of 60 letters is cut short, and "Log out" stays in reach', async ({ page, browser, app }) => {
-    const long = { username: randomBytes(30).toString('hex').replace(/\d/g, 'w'), password: 'a long password' };
-    await signIn(page);
-    const made = await page.request.post('/admin/users/new', { form: { ...long, confirm_password: long.password }, maxRedirects: 0 });
-    expect(made.status()).toBe(302);
-    const theirs = await browser.newContext({ baseURL: app.url });
-    const p = await theirs.newPage();
-    await signIn(p, long);
-
-    const logOut = p.getByRole('button', { name: 'Log out' });
-    const inReach = async (where: string) => {
-      await expect(logOut, where).toBeInViewport({ ratio: 1 });
-      await logOut.click({ trial: true });
-      expect(await logOut.evaluate((b) => b.querySelector('svg')?.checkVisibility() || b.textContent?.trim()), `${where}: it shows what it is`).toBeTruthy();
-      await expectNoSidewaysScroll(p);
-    };
-    const cut = (where: string) =>
-      expect(p.getByText(long.username).first().evaluate((el) => {
-        const whole = document.createRange();
-        whole.selectNodeContents(el);
-        let box: Element | null = el;
-        while (box && getComputedStyle(box).overflowX === 'visible') box = box.parentElement;
-        return !!box && box.tagName !== 'ASIDE' && box !== document.body && whole.getBoundingClientRect().width > box.clientWidth;
-      }), `${where}: the name is cut short`).resolves.toBe(true);
-
-    await p.setViewportSize(wide);
-    await inReach('wide');
-    await cut('wide');
-    await expect(p.getByTitle(long.username, { exact: true }).first(), 'the whole name is its title').toBeVisible();
-    await menuButton(p).click({ timeout: 3_000 });
-    await inReach('beside a narrow menu');
-    const account = p.getByRole('complementary').getByRole('link', { name: long.username });
-    await expect(account, 'the way to the account, in a narrow menu').toBeVisible();
-    await expect(account).toHaveAttribute('title', long.username);
-    await account.click();
-    await p.waitForURL('**/admin/account');
-    await p.goto('/admin/forms');
-    await p.setViewportSize(phone);
-    await openMenu(p);
-    await inReach('on a phone');
-    await cut('on a phone');
-    await logOut.click();
-    await p.waitForURL('**/admin/login');
-    await theirs.close();
   });
 
   test.describe('GRD-R10: the menu as it was left before the upgrade', () => {

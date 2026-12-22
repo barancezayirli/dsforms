@@ -12,7 +12,6 @@ import (
 	"time"
 
 	"github.com/barancezayirli/formward/internal/auth"
-	"github.com/barancezayirli/formward/internal/oldname"
 	"github.com/barancezayirli/formward/internal/ratelimit"
 	"github.com/barancezayirli/formward/internal/store"
 	"github.com/go-chi/chi/v5"
@@ -491,7 +490,7 @@ func TestLogoutSaysSoWhenTheSessionSurvives(t *testing.T) {
 // other one still ends, and the browser keeps neither.
 func TestLogoutWithACookieFromBeforeSaysSoWhenEitherSessionSurvives(t *testing.T) {
 	t.Parallel()
-	for _, survives := range []string{auth.CookieName, oldname.SessionCookie} {
+	for _, survives := range []string{auth.CookieName, auth.OldCookieName} {
 		t.Run(survives, func(t *testing.T) {
 			t.Parallel()
 			s, _ := setupAuth(t)
@@ -501,7 +500,7 @@ func TestLogoutWithACookieFromBeforeSaysSoWhenEitherSessionSurvives(t *testing.T
 			}
 			req := httptest.NewRequest("POST", "/admin/logout", nil)
 			tokens := map[string]string{}
-			for _, name := range []string{auth.CookieName, oldname.SessionCookie} {
+			for _, name := range []string{auth.CookieName, auth.OldCookieName} {
 				if tokens[name], err = s.CreateSession(admin.ID, time.Hour); err != nil {
 					t.Fatal(err)
 				}

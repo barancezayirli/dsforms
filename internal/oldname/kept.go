@@ -78,5 +78,7 @@ var List = []Kept{
 	{Place: "docs/index.html", Text: "ghcr.io/barancezayirli/dsforms:", Until: "T12", Reason: "the only image there is"},
 
 	// What a browser holds.
+	{Place: "internal/auth/auth.go", Text: `"dsforms_session"`, Reason: "signing in or out ends the session a browser has under this name (GRD-D5)"},
+	{Place: "internal/flash/flash.go", Text: `"dsforms_flash"`, Reason: "signing in or out removes the notice a browser has under this name (GRD-D5)"},
 	{Place: "templates/base.html", Text: `'dsforms.rail'`, Reason: "a menu collapsed before the new name is read once, and stays collapsed"},
 }

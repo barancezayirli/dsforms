@@ -1,7 +1,9 @@
 import { createServer, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import type { Page } from '@playwright/test';
-import { expect, test as base } from '../test.ts';
+import { seed } from '../seed.ts';
+import { signIn } from '../signin.ts';
+import { expect, inOwnApp, test as base } from '../test.ts';
 
 // Pages with one thing wrong each, or nothing. watch.spec.ts runs these and reads which failed, and with what words.
 // None of them asks for an error check.
@@ -150,4 +152,22 @@ test.describe('with a page that went wrong before the tests', () => {
   });
 
   test('comes after /console-error was opened', () => {});
+});
+
+test('adds to the shared app', async ({ app }) => void (await seed(app)));
+
+test.describe(() => {
+  test.use({ baseURL: async ({ app }, use) => use(app.url) });
+  test('signs in to the shared app and reads what seed made', async ({ page, seeded }) => {
+    await signIn(page);
+    await page.goto(`/admin/forms/${seeded.form.id}/submissions/${seeded.message.id}`);
+  });
+});
+
+test.describe(() => {
+  test.use(inOwnApp);
+  test('adds to an app of its own', async ({ page, ownApp }) => {
+    await seed(ownApp);
+    await signIn(page);
+  });
 });

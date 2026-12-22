@@ -17,9 +17,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/barancezayirli/formward/internal/auth"
 	"github.com/barancezayirli/formward/internal/flash"
 	"github.com/barancezayirli/formward/internal/handler"
-	"github.com/barancezayirli/formward/internal/oldname"
 	"github.com/barancezayirli/formward/internal/store"
 	"github.com/go-chi/chi/v5"
 )
@@ -121,10 +121,10 @@ func (v *visitor) holdFromBefore(s *store.Store) string {
 	if err != nil {
 		v.t.Fatal(err)
 	}
-	v.hold(oldname.SessionCookie, session)
+	v.hold(auth.OldCookieName, session)
 	sent := httptest.NewRecorder()
 	flash.Set(sent, strings.Repeat("a", 32), "success", "From before the upgrade.")
-	v.hold(oldname.FlashCookie, sent.Result().Cookies()[0].Value)
+	v.hold(flash.OldCookieName, sent.Result().Cookies()[0].Value)
 	return session
 }
 
@@ -463,7 +463,7 @@ func TestABrowserFromBeforeTheNewNameSignsInOnceMore(t *testing.T) {
 // name, or the server still knows the session that was in it.
 func (v *visitor) hasNothingFromBefore(s *store.Store, session string) {
 	v.t.Helper()
-	for _, name := range []string{oldname.SessionCookie, oldname.FlashCookie} {
+	for _, name := range []string{auth.OldCookieName, flash.OldCookieName} {
 		if v.cookie(name) != "" {
 			v.t.Errorf("GRD-D5 the browser still has the cookie %s", name)
 		}
@@ -492,12 +492,12 @@ func TestSigningInAndOutWithAndWithoutACookieFromBefore(t *testing.T) {
 		t.Parallel()
 		r, s := testRouter(t)
 		v := newVisitor(t, r)
-		v.hold(oldname.SessionCookie, "long gone")
+		v.hold(auth.OldCookieName, "long gone")
 		if in := v.signIn(v.get("/admin/login"), "admin", "admin"); in.status != 302 || in.to != "/admin/forms" {
 			t.Fatalf("GRD-D5 signing in answers %d, to %q", in.status, in.to)
 		}
 		v.hasNothingFromBefore(s, "long gone")
-		v.hold(oldname.SessionCookie, "long gone")
+		v.hold(auth.OldCookieName, "long gone")
 		if out := v.post("/admin/logout", nil); out.to != "/admin/login" {
 			t.Errorf("GRD-D5 signing out sends the browser to %q", out.to)
 		}

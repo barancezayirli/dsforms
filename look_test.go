@@ -263,6 +263,7 @@ type element struct {
 	name  string
 	attrs []attribute
 	text  string // of a <script>, <style>, <title> or <textarea>
+	form  int    // which form it stands in, counted from 1 (0: none)
 }
 
 type attribute struct{ name, value string }
@@ -326,6 +327,7 @@ func readings(list *parse.ListNode) []string {
 }
 
 var (
+	formEnd = regexp.MustCompile(`^(?i:</form[\s>])`)
 	tagOpen = regexp.MustCompile(`^<([a-zA-Z][\w-]*)`)
 	tagAttr = regexp.MustCompile(`^[\s/]*([^\s"'<>/=]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>` + "`" + `]+)))?`)
 )
@@ -336,6 +338,7 @@ var (
 func readHTML(text string) ([]element, string) {
 	var out []element
 	var words strings.Builder
+	forms, form := 0, 0
 	for len(text) > 0 {
 		next := strings.IndexByte(text, '<')
 		if next < 0 {
@@ -350,6 +353,9 @@ func readHTML(text string) ([]element, string) {
 		m := tagOpen.FindStringSubmatch(text)
 		if m == nil { // an end tag, a doctype, or a lone "<"
 			if len(text) > 1 && (text[1] == '/' || text[1] == '!') {
+				if formEnd.MatchString(text) {
+					form = 0
+				}
 				_, text, _ = strings.Cut(text, ">")
 				words.WriteByte(' ')
 			} else if text != "" {
@@ -359,6 +365,11 @@ func readHTML(text string) ([]element, string) {
 			continue
 		}
 		el := element{name: strings.ToLower(m[1])}
+		if el.name == "form" {
+			forms++
+			form = forms
+		}
+		el.form = form
 		text = text[len(m[0]):]
 		for {
 			a := tagAttr.FindStringSubmatch(text)

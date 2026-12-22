@@ -48,7 +48,7 @@ const all: Asks[] = [
   {
     name: 'the button over the held messages, outside its form',
     path: () => '/admin/quarantine',
-    before: (page) => tick(page, 'A seller'),
+    before: (page, d) => tick(page, d.form.name),
     button: (page) => page.locator('[data-bulk-bar]').getByRole('button', { name: 'Confirm spam' }),
     says: 'Delete the selected submissions permanently?',
     yes: 'Confirm spam',
