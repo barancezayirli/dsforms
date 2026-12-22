@@ -187,10 +187,14 @@ a.link:hover { text-decoration: underline; }
 .search input { border: 0; background: transparent; min-height: 0; padding: 0; font-size: 13px; outline: none; }
 .kbd { font-size: 11px; color: var(--quieter); background: var(--wash); border-radius: 7px; padding: 1px 5px; }
 .content { padding: 8px 22px 56px; }
+/* A column that has no word on the screen still has one for who can't see it. */
+.unseen { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 
 /* The narrow menu: chosen by the person (body.rail, set before first paint), or
    by the width of a small laptop until they choose. Only the variables differ. */
 @media (min-width: 641px) {
+  /* What is scrolled to stops under the fixed head. */
+  html { scroll-padding-top: 82px; }
   .header .btn { min-height: 38px; }
   .sidebar .menu-close { display: none; }
   body:not(.js) .header .menu-button { display: none; }
@@ -438,7 +442,7 @@ a.link:hover { text-decoration: underline; }
 }
 
 /* — bar: what can be done with the picked rows — */
-.bar { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; background: var(--wash); border-radius: var(--radius-pill); padding: 7px 9px 7px 16px; }
+.bar { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; background: var(--wash); border-radius: var(--radius-lg); padding: 7px 9px 7px 16px; }
 .bar[hidden] { display: none; }
 .bar .count { font-size: 13px; color: var(--quiet); }
 
@@ -556,12 +560,14 @@ a.link:hover { text-decoration: underline; }
   .inbox-head .tag { grid-column: 1 / -1; justify-self: start; }
 }
 .number-strip-3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-.number-strip-3 .number-value { overflow-wrap: anywhere; }
+.number-strip-3 :is(.number-value, .number-sub) { overflow-wrap: anywhere; hyphens: auto; }
 .unread-dot { width: 7px; height: 7px; flex: none; border-radius: 50%; }
 .card-list { container-type: inline-size; }
 .card .bar .btn-danger { background: none; }
-.list-inbox { table-layout: fixed; }
-.list-inbox th.cell-tick { width: 34px; }
+/* The two lists with a bar over them, an inbox and the quarantine. */
+.list-rows { table-layout: fixed; }
+.list-rows th.cell-tick { width: 34px; }
+.list-rows .person-text { flex: 1; }
 .list-inbox th.cell-from { width: 27%; }
 .list-inbox th.cell-signals { width: 118px; }
 .list-inbox th.cell-when { width: 106px; }
@@ -570,7 +576,6 @@ a.link:hover { text-decoration: underline; }
 .list-inbox .cell-when { font-size: 13px; }
 .list-inbox .cell-signals .cluster { gap: 6px; }
 .list-inbox .cell-signals .tag { white-space: normal; }
-.list-inbox .person-text { flex: 1; }
 /* Rows of one height, also for one without an address. */
 .list-inbox .person { min-height: 42px; }
 /* The tags get what they need on one line, and the preview the rest. */
@@ -592,17 +597,20 @@ a.link:hover { text-decoration: underline; }
   /* A finger's width, with the count 10px from the box: the box lies over it. */
   .card-list .field-tick { min-width: 44px; }
   .card-list .bar .field-tick { margin-right: -26px; position: relative; z-index: 1; }
-  .list-inbox, .list-inbox tbody { display: block; }
-  .list-inbox tbody tr { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; grid-template-areas: "tick from when" "tick preview preview" "tick signals signals"; align-items: start; padding: 12px 0; }
-  .list-inbox td { display: block; min-width: 0; padding: 2px 0; }
+  .list-rows, .list-rows tbody { display: block; }
+  .list-rows tbody tr { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: start; }
+  .list-rows td { display: block; min-width: 0; }
+  .list-rows .cell-tick { grid-area: tick; }
+  .list-rows .cell-from { grid-area: from; }
+  .list-rows .cell-signals { grid-area: signals; }
+  .list-inbox tbody tr { grid-template-areas: "tick from when" "tick preview preview" "tick signals signals"; padding: 12px 0; }
+  .list-inbox td { padding: 2px 0; }
   /* The box stands at the card's edge and keeps a finger's width. */
-  .list-inbox .cell-tick { grid-area: tick; }
   .list-inbox .cell-tick .field-tick { margin-right: -18px; }
   .list-inbox .person { gap: 7px; }
-  .list-inbox .cell-from { grid-area: from; }
   /* In line with the name and the address, which stand beside the dot. */
   .list-inbox .cell-preview { grid-area: preview; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; margin-left: 14px; white-space: normal; overflow-wrap: anywhere; }
-  .list-inbox .cell-signals { grid-area: signals; margin-left: 14px; }
+  .list-inbox .cell-signals { margin-left: 14px; }
   .list-inbox .cell-signals .tag { white-space: nowrap; }
   .list-inbox .cell-when { grid-area: when; }
   /* No bin on a row: a message is deleted by ticking it, or where it is read. */
@@ -674,25 +682,23 @@ a.link:hover { text-decoration: underline; }
 .rule-field { font-size: 12.5px; color: var(--quieter); margin-top: 5px; overflow-wrap: anywhere; }
 
 /* The quarantine: the list beside the open message. */
-.list-held { table-layout: fixed; }
-.list-held th.cell-tick { width: 34px; }
 .list-held th.cell-from { width: 28%; }
 .list-held th.cell-score { width: 56px; }
 .list-held th.cell-form { width: 68px; }
 .list-held td { overflow-wrap: anywhere; }
-.list-held .person-text { flex: 1; }
 .list-held .person-name, .list-held .person-email { font-family: var(--font-mono); font-size: 13px; }
 .list-held .person-email { font-size: 12px; }
 .list-held .cell-signals .cluster { gap: 5px; }
 .list-held .cell-signals .tag { white-space: normal; }
-.list-held .cell-form { font-size: 12px; }
+.list-held td.cell-form { font-size: 12px; }
 .list-held tr, .held-card { scroll-margin-top: 12px; }
 #held-panel { scroll-margin-top: 12px; border-radius: var(--radius-lg); }
 .held-card { gap: 12px; }
 .held-card .card-head .card-kicker { margin-right: auto; }
 .held-card .person-name { font-size: 15px; font-weight: 550; color: var(--ink); }
 .held-meta { font-size: 12px; overflow-wrap: anywhere; }
-.held-reasons { display: flex; flex-direction: column; gap: 9px; }
+.held-card .reasons { display: flex; flex-direction: column; gap: 9px; }
+.held-card .meter > i { background: linear-gradient(90deg, var(--meter), var(--chart-good)); }
 .held-actions { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 8px; }
 .held-actions .btn { white-space: normal; }
 .held-wide { grid-column: 1 / -1; }
@@ -700,16 +706,13 @@ a.link:hover { text-decoration: underline; }
 .held-back { align-self: flex-start; }
 @media (min-width: 641px) { .held-back { display: none; } }
 @media (max-width: 640px) {
-  /* As in the picture: the open message stands above the list. */
-  .row-held > .col-side { order: -1; }
+  /* A list, then one message, then back: a phone shows one of the two. */
+  .row-held > .col-side, .row-held.chosen > .col-main { display: none; }
+  .row-held.chosen > .col-side { display: block; }
+  .content:has(.row-held.chosen) :is(.number-strip, .page-head p) { display: none; }
   .inbox-head .page-head p { grid-column: 1 / -1; }
-  .list-held, .list-held tbody { display: block; }
-  .list-held tbody tr { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; grid-template-areas: "tick from score" "tick signals signals" "tick form form"; align-items: start; }
-  .list-held td { display: block; min-width: 0; }
-  .list-held .cell-tick { grid-area: tick; }
+  .list-held tbody tr { grid-template-areas: "tick from score" "tick signals signals" "tick form form"; }
   .list-held .cell-tick .field-tick { margin-right: -10px; }
-  .list-held .cell-from { grid-area: from; }
-  .list-held .cell-signals { grid-area: signals; }
   .list-held .cell-score { grid-area: score; }
   .list-held .cell-form { grid-area: form; display: flex; align-items: baseline; gap: 8px; }
   .list-held a.person-name { padding-block: 12px; margin-block: -6px; }
@@ -718,7 +721,9 @@ a.link:hover { text-decoration: underline; }
 /* The filter rules */
 .rule-form { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 .rule-form input:where(:not([type=radio], [type=hidden])) { flex: 1 1 160px; width: auto; min-width: 0; }
-.rule-form input.rule-note { flex: 0 1 106px; }
+.rule-form input.rule-note { flex: 0 1 160px; }
+/* A line of its own, so that the long example in it can be read whole. */
+.rule-form input.rule-wide { flex-basis: 100%; }
 .rule-form input[aria-invalid="true"] { border: 2px solid var(--ink); }
 .rule-value { font-size: 12.5px; overflow-wrap: anywhere; }
 .rule-word { max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
@@ -728,6 +733,8 @@ a.link:hover { text-decoration: underline; }
 .row-rules .card-body { flex: none; }
 @media (max-width: 640px) {
   .rule-form input:where(:not([type=radio], [type=hidden])), .rule-form input.rule-note { flex: 1 1 100%; min-height: 44px; }
+  .rule-form input.rule-wide { padding-inline: 8px; }
+  .rule-form input.rule-wide::placeholder { font-size: 10.5px; }
 }
 
 /* T13: restoring a backup */

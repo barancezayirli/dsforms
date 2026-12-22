@@ -6,6 +6,28 @@
 </a>
 {{end}}
 
+<!-- The hidden fields of the panel's forms: the page of the list to come back to. -->
+{{define "held-fields"}}
+<input type="hidden" name="from" value="{{.Pager.Page}}">
+<input type="hidden" name="size" value="{{.Pager.PageSize}}">
+{{end}}
+
+<!-- A button that makes a rule about the open message: Page, Held (its id),
+     Kind, Type, Value, Note, Label, Icon and Wide. -->
+{{define "rule-button"}}
+<form {{if .Wide}}class="held-wide"{{end}} method="POST" action="/admin/rules">
+  <input type="hidden" name="kind" value="{{.Kind}}">
+  <input type="hidden" name="type" value="{{.Type}}">
+  <input type="hidden" name="value" value="{{.Value}}">
+  <input type="hidden" name="note" value="{{.Note}}">
+  <input type="hidden" name="held" value="{{.Held}}">
+  {{template "held-fields" .Page}}
+  <button class="btn btn-secondary btn-block" type="submit">
+    <svg class="i" aria-hidden="true"><use href="#ph-{{.Icon}}"/></svg>{{.Label}}
+  </button>
+</form>
+{{end}}
+
 <!-- The open message. It is also served on its own, so that opening a row swaps
      just this instead of reloading the page. -->
 {{define "held-panel"}}
@@ -13,13 +35,13 @@
      which would otherwise say that something could not be read. -->
 {{if .Fragment}}{{template "degraded-notice" .}}{{end}}
 {{with .Selected}}
-<div class="card held-card">
+<div class="card held-card" data-name="Held message from {{.FromWhole}}" data-row="held-{{.ID}}">
   <a class="btn btn-secondary sm held-back" href="{{$.Back}}" data-held-back>
     <svg class="i" aria-hidden="true"><use href="#ph-caret-left"/></svg>Back to the list
   </a>
   <div class="card-head">
     <span class="card-kicker">why it was held</span>
-    <span class="tag">score {{.SpamScore}} / {{$.Threshold}}</span>
+    <span class="tag">score {{.SpamScore}} / {{$.Applied}}</span>
   </div>
   <div>
     {{template "person" (dict "Name" .FromWhole "Head" "h2" "Plain" true)}}
@@ -34,37 +56,21 @@
   <div>
     <div class="meter"><i style="width:{{$.MeterPercent}}%"></i></div>
     <div class="meter-scale">
-      <span>0</span><span>threshold {{$.Threshold}}</span><span>{{$.MeterMax}}</span>
+      <span>0</span><span>threshold {{$.Applied}}</span><span>{{$.MeterMax}}</span>
     </div>
   </div>
 
   {{if .SignalsFailed}}
   {{template "notice" (dict "Kind" "warning" "Text" "The reason this was held could not be read.")}}
   {{else if .Signals}}
-  <div class="held-reasons">
-    {{range .Signals}}
-    <div class="rule-box">
-      <div class="rule-head">
-        <svg class="i" aria-hidden="true"><use href="#ph-{{ruleIcon .Check}}"/></svg>
-        <span class="rule-name">{{ruleLabel .Check}}</span>
-        <span class="tag">+{{.Weight}}</span>
-      </div>
-      {{if .Match}}
-      <div class="rule-field">{{if .Field}}field <code>{{.Field}}</code> · {{end}}matched</div>
-      <!-- Attacker-supplied text: the template escapes it. -->
-      {{template "code" (dict "Text" .Match)}}
-      {{end}}
-    </div>
-    {{end}}
-  </div>
+  {{template "reasons" .Signals}}
   {{end}}
 
   <hr class="hr">
 
   <div class="held-actions">
     <form method="POST" action="/admin/quarantine/{{.ID}}/restore">
-      <input type="hidden" name="page" value="{{$.Pager.Page}}">
-      <input type="hidden" name="size" value="{{$.Pager.PageSize}}">
+      {{template "held-fields" $}}
       <input type="hidden" name="focus" value="{{$.Next}}">
       <button class="btn btn-primary btn-block" type="submit">
         <svg class="i" aria-hidden="true"><use href="#ph-arrow-u-up-left"/></svg>Not spam
@@ -78,51 +84,19 @@
       </button>
     </form>
 
-    {{if .IP}}
-    <form method="POST" action="/admin/rules">
-      <input type="hidden" name="kind" value="block">
-      <input type="hidden" name="type" value="ip">
-      <input type="hidden" name="value" value="{{.IP}}">
-      <input type="hidden" name="note" value="blocked from quarantine">
-      <input type="hidden" name="held" value="{{.ID}}">
-      <input type="hidden" name="from" value="{{$.Pager.Page}}">
-      <input type="hidden" name="size" value="{{$.Pager.PageSize}}">
-      <button class="btn btn-secondary btn-block" type="submit">
-        <svg class="i" aria-hidden="true"><use href="#ph-prohibit"/></svg>Block this IP address
-      </button>
-    </form>
-    {{end}}
     {{$id := .ID}}
     {{with .Sender}}
-    <form method="POST" action="/admin/rules">
-      <input type="hidden" name="kind" value="block">
-      <input type="hidden" name="type" value="email">
-      <input type="hidden" name="value" value="{{.}}">
-      <input type="hidden" name="note" value="blocked from quarantine">
-      <input type="hidden" name="held" value="{{$id}}">
-      <input type="hidden" name="from" value="{{$.Pager.Page}}">
-      <input type="hidden" name="size" value="{{$.Pager.PageSize}}">
-      <button class="btn btn-secondary btn-block" type="submit">
-        <svg class="i" aria-hidden="true"><use href="#ph-user-minus"/></svg>Block this sender
-      </button>
-    </form>
-    <form class="held-wide" method="POST" action="/admin/rules">
-      <input type="hidden" name="kind" value="allow">
-      <input type="hidden" name="type" value="email">
-      <input type="hidden" name="value" value="{{.}}">
-      <input type="hidden" name="note" value="allowlisted from quarantine">
-      <input type="hidden" name="held" value="{{$id}}">
-      <input type="hidden" name="from" value="{{$.Pager.Page}}">
-      <input type="hidden" name="size" value="{{$.Pager.PageSize}}">
-      <button class="btn btn-secondary btn-block" type="submit">
-        <svg class="i" aria-hidden="true"><use href="#ph-user-check"/></svg>Always allow this sender
-      </button>
-    </form>
+    {{template "rule-button" (dict "Page" $ "Held" $id "Kind" "block" "Type" "email" "Value" . "Note" "blocked from quarantine" "Icon" "user-minus" "Label" "Block this sender")}}
+    {{end}}
+    {{if .IP}}
+    {{template "rule-button" (dict "Page" $ "Held" $id "Kind" "block" "Type" "ip" "Value" .IP "Note" "blocked from quarantine" "Icon" "prohibit" "Label" "Block this IP address")}}
+    {{end}}
+    {{with .Sender}}
+    {{template "rule-button" (dict "Page" $ "Held" $id "Kind" "allow" "Type" "email" "Value" . "Note" "allowlisted from quarantine" "Icon" "user-check" "Label" "Always allow this sender" "Wide" true)}}
     {{end}}
 
     <form class="held-wide" method="POST" action="/admin/quarantine/{{.ID}}/report">
-      <input type="hidden" name="from" value="{{$.Pager.Page}}">
-      <input type="hidden" name="size" value="{{$.Pager.PageSize}}">
+      {{template "held-fields" $}}
       <button class="btn btn-quiet btn-block" type="submit">
         <svg class="i" aria-hidden="true"><use href="#ph-flag"/></svg>Report a mistake
       </button>
@@ -131,12 +105,12 @@
 
   <p class="dim held-note">
     Restoring moves this submission back into <strong>{{.FormName}}</strong> as
-    unread and sends the notification that was withheld.
+    unread{{if .Sends}} and sends the notification that was withheld{{end}}.
   </p>
 </div>
 {{else}}
-<div class="card held-card">
-  <a class="btn btn-secondary sm held-back" href="#held-list" data-held-back>
+<div class="card held-card" data-name="Held message">
+  <a class="btn btn-secondary sm held-back" href="{{.Back}}" data-held-back>
     <svg class="i" aria-hidden="true"><use href="#ph-caret-left"/></svg>Back to the list
   </a>
   {{template "empty" (dict "Under" true "Icon" "selection-slash" "Title" "Nothing to show" "Text" "This submission is no longer held. It was given back to its form, or deleted.")}}
@@ -150,6 +124,9 @@
   {{template "page-head" (dict "Title" "Quarantine" "Count" $count "Text" (print "Auto-deleted after " .RetentionDays " days · threshold " .Threshold))}}
   {{if .HeldTotal}}
   <form method="POST" action="/admin/quarantine/empty" data-confirm="{{.EmptyQuestion}}">
+    <input type="hidden" name="shown" value="{{.Newest.Count}}">
+    <input type="hidden" name="newest_since" value="{{.Newest.Since}}">
+    <input type="hidden" name="newest_id" value="{{.Newest.ID}}">
     <button class="btn btn-danger" type="submit">
       <svg class="i" aria-hidden="true"><use href="#ph-trash"/></svg>Empty quarantine
     </button>
@@ -166,36 +143,34 @@
 
 <!-- A form of its own, which the bar's buttons and each row's tick box name
      with form="". -->
-<form id="held-bulk" method="POST" action="/admin/quarantine/picked">
+<form id="held-bulk" method="POST" action="/admin/quarantine/picked" hidden><button type="submit" formmethod="dialog" hidden></button>
   <input type="hidden" name="page" value="{{.Pager.Page}}">
   <input type="hidden" name="size" value="{{.Pager.PageSize}}">
 </form>
 
-<div class="row row-held">
+<div class="row row-held {{if .Chosen}}chosen{{end}}">
   <div class="col-main">
     <div class="card card-list" id="held-list" data-bulk>
       <div class="bar">
-        <label class="field-tick" data-js hidden>
-          <input type="checkbox" data-bulk-all aria-label="Select all held submissions">
-          <span class="field-tick-box"></span>
-        </label>
-        <span class="count" data-bulk-count data-js hidden>0 selected</span>
+        {{template "field-tick" (dict "All" true "Label" "Select all held submissions")}}
         <div class="actions">
           <button class="btn btn-secondary" type="submit" form="held-bulk" name="do" value="restore" data-bulk-action>
             <svg class="i" aria-hidden="true"><use href="#ph-arrow-u-up-left"/></svg>Not spam
           </button>
           <button class="btn btn-danger" type="submit" form="held-bulk" name="do" value="delete" data-bulk-action
-                  data-confirm="Delete the selected submissions permanently?">
+                  data-confirm="Delete the ticked submissions? This cannot be undone."
+                  data-confirm-one="Delete 1 held submission? This cannot be undone."
+                  data-confirm-many="Delete {n} held submissions? This cannot be undone.">
             <svg class="i" aria-hidden="true"><use href="#ph-trash"/></svg>Delete
           </button>
         </div>
       </div>
 
       <div class="list-wrap">
-        <table class="list list-held">
+        <table class="list list-rows list-held">
           <thead>
             <tr>
-              <th class="cell-tick" aria-label="Select"></th>
+              <th class="cell-tick"><span class="unseen">Select</span></th>
               <th class="cell-from">From</th>
               <th class="cell-signals">Signals</th>
               <th class="cell-score">Score</th>
@@ -207,11 +182,7 @@
             {{range .Rows}}
             <tr id="held-{{.ID}}" class="row-link {{if eq .ID $sel}}on{{end}}" data-row-open data-held-row>
               <td class="cell-tick">
-                <label class="field-tick">
-                  <input type="checkbox" name="ids" value="{{.ID}}" form="held-bulk" data-bulk-item
-                         aria-label="Select this submission from {{.From}}">
-                  <span class="field-tick-box"></span>
-                </label>
+                {{template "field-tick" (dict "Value" .ID "Form" "held-bulk" "Label" (print "Select this submission from " .From))}}
               </td>
               <td class="cell-from">
                 {{template "person" (dict "Name" .From "Email" .IP "Plain" true "InPlace" true "Href" ($.Open .ID) "Current" (eq .ID $sel) "Focus" (eq .ID $.Focus))}}
@@ -237,14 +208,14 @@
     </div>
   </div>
 
-  <div class="col-side" id="held-panel" tabindex="-1">
+  <div class="col-side" id="held-panel" role="region" aria-label="{{.PanelName}}" tabindex="-1" {{if .Focus}}autofocus{{end}}>
     {{template "held-panel" .}}
   </div>
 </div>
 
 {{else}}
 {{if .Gone}}
-<div id="held-panel" tabindex="-1">
+<div id="held-panel" role="region" aria-label="{{.PanelName}}" tabindex="-1">
   {{template "held-panel" .}}
 </div>
 {{end}}

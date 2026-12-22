@@ -86,19 +86,7 @@
        that could not be loaded. */}}
   {{template "notice" (dict "Kind" "warning" "Text" "The reason this was held could not be read.")}}
   {{else if .Signals}}
-    {{range .Signals}}
-    <div class="rule-box">
-      <div class="rule-head">
-        <svg class="i" aria-hidden="true"><use href="#ph-{{ruleIcon .Check}}"/></svg>
-        <span class="rule-name">{{ruleLabel .Check}}</span>
-        <span class="tag tag-sm">+{{.Weight}}</span>
-      </div>
-      {{if .Match}}
-      <div class="rule-field">{{if .Field}}field <code>{{.Field}}</code> · {{end}}matched</div>
-      {{template "code" (dict "Text" .Match)}}
-      {{end}}
-    </div>
-    {{end}}
+    {{template "reasons" .Signals}}
   {{else if not .Submission.HeldThreshold}}
   <p class="rule-field">Received before scores were recorded, so there is nothing to show. New submissions carry theirs.</p>
   {{else if .Submission.SpamScore}}

@@ -44,6 +44,9 @@ func (d filterRulesData) ErrorIn() string {
 	return "block"
 }
 
+// Wrong says whether the rule that was not saved was for this list.
+func (d filterRulesData) Wrong(list string) bool { return d.Error != "" && d.ErrorIn() == list }
+
 // BlockTyped, KeywordTyped and AllowTyped are what stands in each list's fields:
 // what was typed there and not saved, or nothing.
 func (d filterRulesData) BlockTyped() screen.Rule {
@@ -126,10 +129,6 @@ func (h *QuarantineHandler) renderRules(w http.ResponseWriter, r *http.Request, 
 // AddRule creates a block, allow or keyword rule. From a held message, which the
 // form then names as "held", it leads back to that message.
 func (h *QuarantineHandler) AddRule(w http.ResponseWriter, r *http.Request) {
-	if err := r.ParseForm(); err != nil {
-		http.Error(w, "bad request", http.StatusBadRequest)
-		return
-	}
 	typed := screen.Rule{
 		Kind:  r.PostFormValue("kind"),
 		Type:  r.PostFormValue("type"),
@@ -146,7 +145,7 @@ func (h *QuarantineHandler) AddRule(w http.ResponseWriter, r *http.Request) {
 		case errors.Is(err, store.ErrRuleExists):
 			msg = "That rule already exists."
 		case errors.As(err, &invalid):
-			kind, msg = "error", invalid.Error()
+			kind, msg = "error", refusal(typed)
 		case held == "":
 			h.broke(w, err)
 			return
@@ -157,7 +156,7 @@ func (h *QuarantineHandler) AddRule(w http.ResponseWriter, r *http.Request) {
 		// On the page of the rules the person sees what they typed again. A
 		// wrong value is the operator mistyping, so nothing is logged.
 		if held == "" {
-			h.renderRules(w, r, strings.TrimPrefix(err.Error(), "add filter rule: "), typed)
+			h.renderRules(w, r, msg, typed)
 			return
 		}
 	}
@@ -167,6 +166,33 @@ func (h *QuarantineHandler) AddRule(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	http.Redirect(w, r, "/admin/rules", http.StatusSeeOther)
+}
+
+// refusal says in a sentence what is wrong with a rule that can't be one. The
+// program's own error is for the log.
+func refusal(typed screen.Rule) string {
+	value := strings.Join(strings.Fields(typed.Value), " ")
+	if value == "" {
+		return "Type what the rule is for."
+	}
+	var what string
+	switch {
+	case typed.Kind != screen.KindBlock && typed.Kind != screen.KindAllow:
+		return "That kind of rule does not exist."
+	case typed.Type == screen.TypeEmail:
+		what = "it is not an email address"
+	case typed.Type == screen.TypeDomain:
+		what = "it is not a domain such as example.com"
+	case typed.Type == screen.TypeIP:
+		what = "it is not an IP address"
+	case typed.Type == screen.TypeCIDR:
+		what = "it is not an address range such as 45.155.204.0/24"
+	case typed.Type == screen.TypeKeyword:
+		what = "a keyword needs at least two characters"
+	default:
+		return "That kind of rule does not exist."
+	}
+	return "A rule can't be made of " + value + ", because " + what + "."
 }
 
 // DeleteRule removes a rule.

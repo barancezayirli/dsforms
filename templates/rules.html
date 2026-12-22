@@ -25,7 +25,7 @@
         rules use the client address.
       </p>
 
-      {{if and .Error (eq .ErrorIn "block")}}{{template "notice" (dict "Kind" "error" "Text" .Error)}}{{end}}
+      {{if .Wrong "block"}}{{template "notice" (dict "Kind" "error" "ID" "rule-error" "Text" .Error)}}{{end}}
       {{$typed := .BlockTyped}}
       <form class="rule-form" method="POST" action="/admin/rules">
         <input type="hidden" name="kind" value="block">
@@ -35,7 +35,7 @@
           <label class="field-choice-opt"><input type="radio" name="type" value="ip" {{if eq $typed.Type "ip"}}checked{{end}}><span>IP</span></label>
           <label class="field-choice-opt"><input type="radio" name="type" value="cidr" {{if eq $typed.Type "cidr"}}checked{{end}}><span>CIDR</span></label>
         </div>
-        <input name="value" value="{{$typed.Value}}" {{if $typed.Value}}aria-invalid="true"{{end}}
+        <input class="rule-wide" name="value" value="{{$typed.Value}}" {{if .Wrong "block"}}aria-invalid="true" aria-describedby="rule-error" autofocus{{end}}
                placeholder="spammer@example.com, example.ru, or 45.155.204.0/24"
                aria-label="Rule to block" required>
         <button class="btn btn-primary" type="submit">Block</button>
@@ -45,7 +45,7 @@
       <div class="list-wrap">
         <table class="list">
           <thead>
-            <tr><th>Rule</th><th>Type</th><th>Blocked</th><th>Added</th><th aria-label="Remove"></th></tr>
+            <tr><th>Rule</th><th>Type</th><th>Blocked</th><th>Added</th><th><span class="unseen">Remove</span></th></tr>
           </thead>
           <tbody>
             {{range .Block}}
@@ -97,11 +97,11 @@
       </div>
       {{end}}
 
-      {{if and .Error (eq .ErrorIn "keyword")}}{{template "notice" (dict "Kind" "error" "Text" .Error)}}{{end}}
+      {{if .Wrong "keyword"}}{{template "notice" (dict "Kind" "error" "ID" "rule-error" "Text" .Error)}}{{end}}
       <form class="rule-form" method="POST" action="/admin/rules">
         <input type="hidden" name="kind" value="block">
         <input type="hidden" name="type" value="keyword">
-        <input name="value" value="{{.KeywordTyped}}" {{if .KeywordTyped}}aria-invalid="true"{{end}} placeholder="crypto pump" aria-label="Keyword to add" required>
+        <input name="value" value="{{.KeywordTyped}}" {{if .Wrong "keyword"}}aria-invalid="true" aria-describedby="rule-error" autofocus{{end}} placeholder="crypto pump" aria-label="Keyword to add" required>
         <button class="btn btn-secondary" type="submit">Add</button>
       </form>
     </div>
@@ -146,12 +146,12 @@
         <code>email</code> fields is rejected outright.
       </p>
 
-      {{if and .Error (eq .ErrorIn "allow")}}{{template "notice" (dict "Kind" "error" "Text" .Error)}}{{end}}
+      {{if .Wrong "allow"}}{{template "notice" (dict "Kind" "error" "ID" "rule-error" "Text" .Error)}}{{end}}
       {{$typed := .AllowTyped}}
       <form class="rule-form" method="POST" action="/admin/rules">
         <input type="hidden" name="kind" value="allow">
         <input type="hidden" name="type" value="email">
-        <input name="value" value="{{$typed.Value}}" {{if $typed.Value}}aria-invalid="true"{{end}} placeholder="real.customer@example.com" aria-label="Address to allow" required>
+        <input class="rule-wide" name="value" value="{{$typed.Value}}" {{if .Wrong "allow"}}aria-invalid="true" aria-describedby="rule-error" autofocus{{end}} placeholder="real.customer@example.com" aria-label="Address to allow" required>
         <!-- Allowlisting skips every check, and six months on the note is all
              that says why. -->
         <input class="rule-note" name="note" value="{{$typed.Note}}" placeholder="why (optional)" aria-label="Why this address is allowed">

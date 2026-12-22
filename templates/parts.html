@@ -20,9 +20,10 @@
 </div>
 {{end}}
 
-{{/* notice: Kind (info, warning, error), Text, Link and LinkText */}}
+{{/* notice: Kind (info, warning, error), Text, Link and LinkText; ID, for what
+     it is the reason of; Focus, on the one that says what an action did */}}
 {{define "notice"}}
-<div class="notice notice-{{.Kind}}" {{if eq .Kind "error"}}role="alert"{{else}}role="status"{{end}}>
+<div class="notice notice-{{.Kind}}" {{with .ID}}id="{{.}}"{{end}} {{if eq .Kind "error"}}role="alert"{{else}}role="status"{{end}} {{if .Focus}}tabindex="-1" autofocus{{end}}>
   <svg class="i" aria-hidden="true"><use href="#ph-{{if eq .Kind "info"}}check-circle{{else if eq .Kind "warning"}}shield-warning{{else}}warning{{end}}"/></svg>
   <span>{{.Text}}</span>
   {{if .Link}}<a class="notice-link" href="{{.Link}}">{{.LinkText}}</a>{{end}}
@@ -196,6 +197,38 @@
   <div class="field-key message-label">message</div>
   <div class="message">{{.Message}}</div>
   {{end}}
+</div>
+{{end}}
+
+{{/* field-tick: the tick box of a row. Label, Value (what it stands for) and Form
+     (the id of the form it is sent with). All: the one over a list, which ticks
+     every row, with the number that is ticked beside it; Label. A browser never
+     brings a tick back with "Back". */}}
+{{define "field-tick"}}
+<label class="field-tick" {{if .All}}data-js hidden{{end}}>
+  <input type="checkbox" autocomplete="off" {{if .All}}data-bulk-all{{else}}name="ids" value="{{.Value}}" form="{{.Form}}" data-bulk-item{{end}} aria-label="{{.Label}}">
+  <span class="field-tick-box"></span>
+</label>
+{{if .All}}<span class="count" data-bulk-count data-js hidden>0 selected</span>{{end}}
+{{end}}
+
+{{/* reasons: why a message was held. A list of signals, each with Check, Weight,
+     Field and Match */}}
+{{define "reasons"}}
+<div class="reasons">
+{{range .}}
+<div class="rule-box">
+  <div class="rule-head">
+    <svg class="i" aria-hidden="true"><use href="#ph-{{ruleIcon .Check}}"/></svg>
+    <span class="rule-name">{{ruleLabel .Check}}</span>
+    <span class="tag tag-sm">+{{.Weight}}</span>
+  </div>
+  {{if .Match}}
+  <div class="rule-field">{{if .Field}}field <code>{{.Field}}</code> · {{end}}matched</div>
+  {{template "code" (dict "Text" .Match)}}
+  {{end}}
+</div>
+{{end}}
 </div>
 {{end}}
 

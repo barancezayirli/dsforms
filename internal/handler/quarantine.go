@@ -5,9 +5,7 @@ import (
 	"fmt"
 	"log"
 	"net/http"
-	"net/url"
 	"strconv"
-	"strings"
 
 	"github.com/barancezayirli/formward/internal/screen"
 	"github.com/barancezayirli/formward/internal/store"
@@ -25,16 +23,16 @@ import (
 // one.
 type QuarantineStore interface {
 	AddFilterRule(kind, ruleType, value, note string) (screen.Rule, error)
-	DeleteAllHeld() (int, error)
+	ClearShownHeld(m store.HeldMark) (deleted, left int, err error)
 	DeleteFilterRule(id string) (bool, error)
 	DeleteHeld(ids []string, forms store.FormScope) (int, error)
 	GetForm(id string) (store.Form, error)
 	GetHeldSubmission(id string) (store.Submission, error)
-	HeldCount() (int, error)
 	HeldSince(days int, forms store.FormScope) (held, total int, err error)
 	HeldSubmissions(forms store.FormScope, limit, offset int) ([]store.Submission, error)
 	ListFilterRules() ([]screen.Rule, error)
 	ListForms(forms store.FormScope) ([]store.FormSummary, error)
+	NewestHeld() (store.HeldMark, error)
 	MarkNotified(id string) error
 	RestoreSubmission(id string) (store.Submission, error)
 	SubmissionSignals(submissionID string) ([]store.SpamSignal, error)
@@ -73,6 +71,9 @@ type heldRow struct {
 	Signals  []store.SpamSignal
 	From     string
 	Age      string
+
+	// Sends says that giving it back sends the notification that was held.
+	Sends bool
 
 	// SignalsFailed distinguishes "this submission has no recorded signals"
 	// from "the breakdown could not be read", which look identical otherwise.
@@ -124,10 +125,18 @@ type quarantineData struct {
 	// Gone is set when the address names a message that is no longer held.
 	Gone bool
 
-	// Meter geometry for the selected row.
+	// Meter geometry for the selected row, and the threshold it was judged by.
+	// Threshold is the instance's.
 	MeterPercent int
 	MeterMax     int
+	Applied      int
 	Threshold    int
+
+	// Chosen is set when the address names the open message: a phone then shows
+	// it alone, in place of the list.
+	Chosen bool
+	// Newest is what the page was drawn from, for "Empty quarantine".
+	Newest store.HeldMark
 
 	HeldTotal         int
 	AwaitingCount     int
@@ -141,10 +150,10 @@ type quarantineData struct {
 
 	// Next is the row that takes the focus when the open message leaves the
 	// list: the one after it, or before it when it is the last. Focus is the row
-	// that the address says to focus.
+	// that the address says to focus and to open.
 	Next  string
 	Focus string
-	// Back leads from the open message to its row.
+	// Back leads from the open message to the page of the list, at its row.
 	Back string
 
 	// Fragment is set when the response is the panel alone rather than the whole
@@ -173,24 +182,30 @@ func (d quarantineData) EmptyQuestion() string {
 	return "Delete all " + strconv.Itoa(d.HeldTotal) + " held submissions? This cannot be undone."
 }
 
+// PanelName is what a screen reader calls the open message.
+func (d quarantineData) PanelName() string {
+	if d.Selected == nil {
+		return "Held message"
+	}
+	return "Held message from " + d.Selected.FromWhole()
+}
+
 // Open is the address of a held message, opened from the page of the list shown.
 func (d quarantineData) Open(id string) string {
-	return openHeld(id, d.Pager.Page, d.Pager.PageSize) + "#held-panel"
+	at := d.place()
+	at.Chosen = id
+	return quarantinePath + at.Query(fromPage) + "#held-panel"
 }
 
 // ListPlace is what the address of a delete says of the page of the list, and of
-// the row that takes the focus afterwards.
+// the row that is opened afterwards.
 func (d quarantineData) ListPlace() string {
-	place := listPlace("page", d.Pager.Page, d.Pager.PageSize)
-	if d.Next == "" {
-		return place
-	}
-	sep := "?"
-	if place != "" {
-		sep = "&"
-	}
-	return place + sep + "focus=" + url.QueryEscape(d.Next)
+	at := d.place()
+	at.Focus = d.Next
+	return at.Query("page")
 }
+
+func (d quarantineData) place() Place { return Place{Page: d.Pager.Page, Size: d.Pager.PageSize} }
 
 // PagesURL is the address of a page of the list, up to the page's number.
 func (d quarantineData) PagesURL() string { return pagesURL(quarantinePath, d.Pager.PageSize) }
@@ -198,24 +213,27 @@ func (d quarantineData) PagesURL() string { return pagesURL(quarantinePath, d.Pa
 const quarantinePath = "/admin/quarantine"
 
 // openHeld is the address of the page with a held message open.
-func openHeld(id string, page, size int) string {
-	return quarantinePath + "?sel=" + url.QueryEscape(id) + strings.Replace(listPlace(fromPage, page, size), "?", "&", 1)
+func openHeld(id string, at Place) string {
+	at.Chosen = id
+	return quarantinePath + at.Query(fromPage)
 }
 
 // Page renders the quarantine queue.
 func (h *QuarantineHandler) Page(w http.ResponseWriter, r *http.Request) {
-	total, err := h.Store.HeldCount()
+	fragment := piece(w, r)
+	newest, err := h.Store.NewestHeld()
 	if err != nil {
-		h.broke(w, fmt.Errorf("quarantine: count: %w", err))
+		h.broke(w, fmt.Errorf("quarantine: newest: %w", err))
 		return
 	}
+	total := newest.Count
 	query := r.URL.Query()
 	named := "page"
 	if query.Get(fromPage) != "" {
 		named = fromPage
 	}
-	page, size := placeOf(r, named)
-	pager := NewPagination(page, size, total)
+	at := placeOf(r, named)
+	pager := NewPagination(at.Page, at.Size, total)
 
 	held, err := h.Store.HeldSubmissions(store.AllForms(), pager.PageSize, pager.Offset())
 	if err != nil {
@@ -232,27 +250,41 @@ func (h *QuarantineHandler) Page(w http.ResponseWriter, r *http.Request) {
 		rows = append(rows, row)
 	}
 
-	// The open message is the one the address names, whatever page it is on, and
-	// the first of the page when it names none.
+	// The open message is the one the address names, whatever page it is on; after
+	// an action, the row the address says to focus; and else the first of the page.
+	wanted, focus := query.Get("sel"), query.Get("focus")
+	at = Place{Page: pager.Page, Size: pager.PageSize}
+	open := -1
+	for i := range rows {
+		if rows[i].ID == wanted || wanted == "" && rows[i].ID == focus {
+			open = i
+			break
+		}
+	}
+	if open < 0 && wanted == "" && len(rows) > 0 {
+		open = 0
+	}
 	var selected *heldRow
 	var next string
 	gone := false
-	wanted := query.Get("sel")
-	for i := range rows {
-		if rows[i].ID != wanted && (wanted != "" || i > 0) {
-			continue
-		}
-		selected = &rows[i]
+	switch {
+	case open >= 0:
+		selected = &rows[open]
 		switch {
-		case i+1 < len(rows):
-			next = rows[i+1].ID
-		case i > 0:
-			next = rows[i-1].ID
+		case open+1 < len(rows):
+			next = rows[open+1].ID
+		case open > 0:
+			next = rows[open-1].ID
+		case pager.Page > 1:
+			// The only row of the last page: what comes before it is on the page before.
+			before, err := h.Store.HeldSubmissions(store.AllForms(), 1, pager.Offset()-1)
+			if err != nil {
+				log.Printf("quarantine: the row before: %v", err)
+			} else if len(before) > 0 {
+				next = before[0].ID
+			}
 		}
-		break
-	}
-	inList := selected != nil
-	if selected == nil && wanted != "" {
+	case wanted != "":
 		sub, err := h.Store.GetHeldSubmission(wanted)
 		switch {
 		case errors.Is(err, store.ErrNotFound), errors.Is(err, store.ErrSubmissionGone):
@@ -265,6 +297,12 @@ func (h *QuarantineHandler) Page(w http.ResponseWriter, r *http.Request) {
 			signalsFailed = signalsFailed || row.SignalsFailed
 			selected = &row
 		}
+	}
+	switch {
+	case selected == nil:
+		focus = ""
+	case focus != "":
+		focus = selected.ID
 	}
 
 	// On the screen dedicated to spam volume, a failed query rendering "0 held ·
@@ -298,23 +336,32 @@ func (h *QuarantineHandler) Page(w http.ResponseWriter, r *http.Request) {
 		Oldest:            oldest,
 		RetentionDays:     h.RetentionDays,
 		Threshold:         h.DefaultThreshold,
+		Applied:           h.DefaultThreshold,
 		Pager:             pager,
+		Newest:            newest,
+		Chosen:            wanted != "" && (selected != nil || gone) || focus != "",
 		Next:              next,
-		Focus:             query.Get("focus"),
-		Back:              "#held-list",
-		Fragment:          r.Header.Get("X-Fragment") != "",
+		Focus:             focus,
+		Back:              quarantinePath + at.Query("page") + "#held-list",
+		Fragment:          fragment,
 	}
+	data.FocusElsewhere = focus != ""
 	// Per-row degradation is right for a single unreadable breakdown, but the
 	// page still owes an aggregate signal — a queue where every Form column has
 	// fallen back to a raw id is the "reads like a fresh install" shape.
 	data.Degraded = data.Degraded || sinceErr != nil || oldestErr != nil || signalsFailed || namesFailed
 	if selected != nil {
-		// app.js puts the panel beside a list that has the row.
-		if inList || data.Fragment {
-			data.Back = "#held-" + selected.ID
-		}
+		data.Back = quarantinePath + at.Query("page") + "#held-" + selected.ID
 		if selected.HeldThreshold != 0 {
-			data.Threshold = selected.HeldThreshold
+			data.Applied = selected.HeldThreshold
+		}
+		if !selected.Notified {
+			form, err := h.Store.GetForm(selected.FormID)
+			if err != nil {
+				log.Printf("quarantine: form of %s: %v", selected.ID, err)
+				data.Degraded = true
+			}
+			selected.Sends = err == nil && delivers(h.Notifier, h.Webhook, form)
 		}
 		// The meter never reads as full at the threshold itself: a submission
 		// that scraped in at exactly the threshold looks very different from

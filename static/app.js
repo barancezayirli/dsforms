@@ -170,8 +170,16 @@
     $$('[data-bulk-count]', scope).forEach(function (n) {
       n.textContent = checked.length + ' selected';
     });
-    $$('[data-bulk-action]', scope).forEach(function (b) { b.disabled = checked.length === 0; });
-
+    $$('[data-bulk-action]', scope).forEach(function (b) {
+      b.disabled = checked.length === 0;
+      // The question says how many, in the words the button came with.
+      var many = b.getAttribute('data-confirm-many');
+      if (many) {
+        b.setAttribute('data-confirm', checked.length === 1
+          ? b.getAttribute('data-confirm-one')
+          : many.replace('{n}', checked.length));
+      }
+    });
   }
 
   /* — reader drawer ————————————————————————————————————————————————————
@@ -196,7 +204,7 @@
 
   // askPiece asks for the part of a page that shows one message. Only the newest
   // asking is answered: show gets its HTML, and fail is called when it can't be
-  // had. came, when given, is called for every answer, late ones too. It is
+  // had, with the address the answer led to when it led elsewhere. came, when given, is called for every answer, late ones too. It is
   // never aborted: the server may mark the message as read all the same.
   function askPiece(url, show, fail, came) {
     var mine = ++asked;
@@ -206,7 +214,7 @@
         if (mine !== asked) return null;
         // A redirect is never a piece. fetch follows one, and it may lead to a
         // whole page, such as the sign-in, which must not land inside this one.
-        if (r.redirected) { window.location.href = r.url; return null; }
+        if (r.redirected) { fail(r.url); return null; }
         if (!r.ok) throw r.status;
         return r.text().then(function (html) { if (mine === asked) show(html); });
       })
@@ -250,13 +258,13 @@
         var next = step && $('[data-step="' + step + '"]', panel);
         (next || $('button, a[href], input', panel) || panel).focus();
       }
-    }, function () {
+    }, function (led) {
       // Clear the busy state before leaving: if the navigation does not take
       // (a cancelled beforeunload, a response that triggers a download), an
       // empty region left marked aria-busy is announced as loading forever.
       root.removeAttribute('aria-busy');
       // A fragment we cannot load should still take the user somewhere real.
-      window.location.href = url;
+      window.location.href = led || url;
     }, function () { bringUpToDate(behind); });
   }
 
@@ -328,40 +336,96 @@
     else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
   }
 
+  /* — the focus ——————————————————————————————————————————————————————————
+     Where it goes after something on the page has changed: what takes it is
+     brought into sight, clear of the fixed head, unless it already begins in
+     the upper third. */
+  function focusOn(el, block) {
+    var head = parseFloat(getComputedStyle(document.documentElement).scrollPaddingTop) || 0;
+    var top = el.getBoundingClientRect().top;
+    if (block === 'center' || top < head || top > window.innerHeight / 3) el.scrollIntoView({ block: block || 'start' });
+    el.focus({ preventScroll: true });
+  }
+
   /* — the open held message ——————————————————————————————————————————————
-     Opening a row of the quarantine swaps the panel beside the list, or above
-     it on a phone, and takes the focus there. The row's link is the address of
-     the page with that message open, so it works without this too. */
-  function selectHeld(link) {
+     Opening a row of the quarantine swaps the panel beside the list, or shows
+     it in place of the list on a phone, and takes the focus there. The row's
+     link is the address of the page with that message open, so it works without
+     this too. On a phone the message is a step of its own in the history, so
+     that "Back" leads to the list; beside the list it is not. */
+  function chosen(on) {
+    var row = $('.row-held');
+    if (row) row.classList.toggle('chosen', on);
+  }
+
+  // showHeld puts the message at an address into the panel.
+  function showHeld(address, step) {
     var panel = $('#held-panel');
     if (!panel) return false;
-    var address = link.getAttribute('href').split('#')[0];
-    askPiece(link.href, function (html) {
+    askPiece(address, function (html) {
       panel.innerHTML = html;
-      history.replaceState({}, '', address);
+      var card = $('[data-name]', panel);
+      if (card) panel.setAttribute('aria-label', card.getAttribute('data-name'));
       $$('[data-held-row]').forEach(function (row) {
-        var open = row.contains(link);
+        var open = !!card && row.id === card.getAttribute('data-row');
         var name = $('[data-held-link]', row);
         row.classList.toggle('on', open);
         if (open) name.setAttribute('aria-current', 'true');
         else name.removeAttribute('aria-current');
       });
-      var top = panel.getBoundingClientRect().top;
-      if (isMobile() || top < 0 || top > window.innerHeight / 3) panel.scrollIntoView({ block: 'start' });
-      panel.focus({ preventScroll: true });
-    }, function () {
-      window.location.href = link.href;
+      if (step) step();
+      chosen(true);
+      focusOn(panel);
+    }, function (led) {
+      window.location.href = led || address;
     });
     return true;
   }
 
-  // backToRow is "Back to the list": to the row of the open message, and the
-  // focus with it. Without the script the link alone goes there.
-  function backToRow(link) {
-    var row = $$('[data-held-row]').filter(function (r) { return '#' + r.id === link.getAttribute('href'); })[0];
-    if (!row) return false;
-    row.scrollIntoView({ block: 'center' });
-    $('[data-held-link]', row).focus({ preventScroll: true });
+  function selectHeld(link) {
+    var address = link.getAttribute('href').split('#')[0];
+    return showHeld(address, function () {
+      if (!isMobile()) { history.replaceState(history.state, '', address); return; }
+      listStep(location.href);
+      history.pushState({ held: address }, '', address);
+    });
+  }
+
+  // listStep makes the current step of the history the list. The script says
+  // where the page is scrolled to there, not the browser.
+  function listStep(address) {
+    var open = $('[data-held-row].on');
+    history.scrollRestoration = 'manual';
+    history.replaceState({ list: true, row: open ? open.id : '' }, '', address);
+  }
+
+  function showList(row) {
+    asked++;
+    chosen(false);
+    var link = row && document.getElementById(row);
+    if (link) focusOn($('[data-held-link]', link), 'center');
+  }
+
+  // A phone that loads the page with a message open, as after an action or from
+  // a link, gets the list as the step before it.
+  function adoptHeld() {
+    var state = history.state;
+    if (state && state.list) { showList(state.row); return; }
+    var open = $('.row-held.chosen');
+    if (!open || !isMobile()) return;
+    var back = $('[data-held-back]', open);
+    if (!state && back) {
+      var address = location.href;
+      listStep(back.getAttribute('href').split('#')[0]);
+      history.pushState({ held: address }, '', address);
+    }
+    focusOn($('#held-panel'));
+  }
+
+  // backToList is "Back to the list". Without the script the link goes there.
+  function backToList() {
+    if (!history.state || !history.state.held) return false;
+    history.back();
     return true;
   }
 
@@ -525,7 +589,7 @@
     }
 
     if ((el = closest(e.target, '[data-held-back]'))) {
-      if (backToRow(el)) e.preventDefault();
+      if (backToList()) e.preventDefault();
       return;
     }
 
@@ -585,7 +649,10 @@
   });
 
   window.addEventListener('popstate', function (e) {
-    if (e.state && e.state.drawer) openDrawer(e.state.drawer, 'none', e.state.behind);
+    var state = e.state || {};
+    if (state.drawer) openDrawer(state.drawer, 'none', state.behind);
+    else if (state.held) showHeld(state.held);
+    else if (state.list) showList(state.row);
     else closeDrawer(true);
   });
 
@@ -599,7 +666,10 @@
   // "Back" can show a page as it was left, with the menu still open over it, and
   // with ticks and a number of rows that are no longer true.
   window.addEventListener('pageshow', function (e) {
-    if (e.persisted) showMenu(false);
+    if (e.persisted) {
+      showMenu(false);
+      $$('[data-bulk-item]').forEach(function (box) { box.checked = false; });
+    }
     $$('select[data-autosubmit]').forEach(function (select) {
       Array.prototype.forEach.call(select.options, function (o) { o.selected = o.defaultSelected; });
     });
@@ -645,4 +715,5 @@
 
   // Initial pass so a server-rendered page with pre-checked rows is consistent.
   $$('[data-bulk]').forEach(refreshBulk);
+  adoptHeld();
 })();

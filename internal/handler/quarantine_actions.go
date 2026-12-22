@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"log"
 	"net/http"
-	"net/url"
 	"strconv"
 	"strings"
 
@@ -18,39 +17,17 @@ import (
 // What is done with held messages. Every action says what it did and leads back
 // to the page of the list it was taken from.
 
-// place is the page of the list and its rows that an action's form or address
-// names, the page under the name given.
-func place(r *http.Request, name string) (page, size int) {
-	page, _ = strconv.Atoi(r.FormValue(name))
-	size, _ = strconv.Atoi(r.FormValue("size"))
-	return page, size
-}
-
-// backToList leads to the page of the list an action was taken from, with the
-// focus on the row that was named to take it.
-func backToList(w http.ResponseWriter, r *http.Request) {
-	page, size := place(r, "page")
-	q := url.Values{}
-	if page > 1 {
-		q.Set("page", strconv.Itoa(page))
-	}
-	if size = NormalisePageSize(size); size != PageSizes[0] {
-		q.Set("size", strconv.Itoa(size))
-	}
-	if focus := r.FormValue("focus"); focus != "" {
-		q.Set("focus", focus)
-	}
-	to := quarantinePath
-	if len(q) > 0 {
-		to += "?" + q.Encode()
-	}
-	http.Redirect(w, r, to, http.StatusSeeOther)
+// backToList leads to the page of the list an action was taken from. A row
+// named to take the focus is opened too.
+func backToList(w http.ResponseWriter, r *http.Request, named string) {
+	at := placeOf(r, named)
+	at.Focus = r.FormValue("focus")
+	http.Redirect(w, r, quarantinePath+at.Query("page"), http.StatusSeeOther)
 }
 
 // backToMessage leads to the page with the message still open.
 func backToMessage(w http.ResponseWriter, r *http.Request, id string) {
-	page, size := place(r, fromPage)
-	http.Redirect(w, r, openHeld(id, page, size), http.StatusSeeOther)
+	http.Redirect(w, r, openHeld(id, placeOf(r, fromPage)), http.StatusSeeOther)
 }
 
 // outcome is what became of a message that was to be given back.
@@ -64,17 +41,17 @@ const (
 	releaseWithoutForm
 )
 
-// release puts a held submission back into its form as unread and sends what
-// was withheld while it sat in the queue. sends says whether anything is sent.
-func (h *QuarantineHandler) release(id string) (result outcome, form store.Form, sends bool) {
-	failed := func(result outcome, logLine string) (outcome, store.Form, bool) {
+// release puts a held submission back into its form as unread. send, when it is
+// not nil, sends what was withheld while it sat in the queue; the caller runs it.
+func (h *QuarantineHandler) release(id string) (result outcome, form store.Form, send func()) {
+	failed := func(result outcome, logLine string) (outcome, store.Form, func()) {
 		log.Printf("quarantine: restore %s: %s", id, logLine)
-		return result, store.Form{}, false
+		return result, store.Form{}, nil
 	}
 	// A row that is no longer held is the ordinary result of a double-click or a
 	// resubmitted POST, not a failure — the first request restored it. A row
 	// that is gone was deleted or swept, and never reached the inbox.
-	missed := func(err error) (outcome, store.Form, bool) {
+	missed := func(err error) (outcome, store.Form, func()) {
 		switch {
 		case errors.Is(err, store.ErrSubmissionGone):
 			return failed(releaseGone, "gone")
@@ -104,33 +81,46 @@ func (h *QuarantineHandler) release(id string) (result outcome, form store.Form,
 	}
 
 	if sub.Notified || !delivers(h.Notifier, h.Webhook, form) {
-		return released, form, false
+		return released, form, nil
 	}
-	// Async and panic-guarded, matching the submit path — and sending the same
-	// pair the hold withheld. deliver attempts them independently, shared with
-	// the submit path so the two cannot drift again. notified records delivery,
-	// not intent, so it is set only when the email actually went; nothing
-	// currently re-drives a notified = 0 row, so a failed send is not retried.
-	go safe.Do("quarantine: restore", func() {
+	// The same pair the hold withheld. deliver attempts them independently,
+	// shared with the submit path so the two cannot drift again. notified records
+	// delivery, not intent, so it is set only when the email actually went;
+	// nothing currently re-drives a notified = 0 row, so a failed send is not
+	// retried.
+	return released, form, func() {
 		if deliver("quarantine: restore", h.Notifier, h.Webhook, form, sub) {
 			if err := h.Store.MarkNotified(sub.ID); err != nil {
 				log.Printf("quarantine: mark notified %s: %v", sub.ID, err)
 			}
 		}
-	})
-	return released, form, true
+	}
+}
+
+// sendLater runs the sends in one goroutine, one after another, each guarded so
+// that one that breaks doesn't stop the rest. Nobody waits for them.
+func sendLater(sends []func()) {
+	if len(sends) == 0 {
+		return
+	}
+	go func() {
+		for _, send := range sends {
+			safe.Do("quarantine: restore", send)
+		}
+	}()
 }
 
 // Restore gives one held message back.
 func (h *QuarantineHandler) Restore(w http.ResponseWriter, r *http.Request) {
 	id := chi.URLParam(r, "id")
-	result, form, sends := h.release(id)
+	result, form, send := h.release(id)
 	kind, msg := "error", ""
 	switch result {
 	case released:
 		kind, msg = "success", "Restored to "+form.Name+" as unread."
-		if sends {
+		if send != nil {
 			msg += " The notification is on its way."
+			sendLater([]func(){send})
 		}
 	case releasedBefore:
 		kind, msg = "success", "Already restored — it is in the inbox."
@@ -149,49 +139,51 @@ func (h *QuarantineHandler) Restore(w http.ResponseWriter, r *http.Request) {
 		backToMessage(w, r, id)
 		return
 	}
-	backToList(w, r)
+	backToList(w, r, fromPage)
 }
 
 // Picked gives back or deletes the messages whose boxes are ticked.
 func (h *QuarantineHandler) Picked(w http.ResponseWriter, r *http.Request) {
-	if err := r.ParseForm(); err != nil {
-		http.Error(w, "bad request", http.StatusBadRequest)
-		return
-	}
+	do := r.PostFormValue("do")
 	ids := r.PostForm["ids"]
-	switch r.PostFormValue("do") {
-	case "delete":
+	switch {
+	case len(ids) == 0:
+		flash.Set(w, h.SecretKey, "error", nothingTicked)
+	case do == "delete":
 		h.remove(w, ids)
-	case "restore":
+	case do == "restore":
 		h.restoreAll(w, ids)
 	}
-	backToList(w, r)
+	backToList(w, r, "page")
 }
 
 // restoreAll gives back each of these and says how many went.
 func (h *QuarantineHandler) restoreAll(w http.ResponseWriter, ids []string) {
 	var done, failed int
-	sends := false
+	var sends []func()
 	for _, id := range ids {
-		switch result, _, sent := h.release(id); result {
+		switch result, _, send := h.release(id); result {
 		case released:
 			done++
-			sends = sends || sent
+			if send != nil {
+				sends = append(sends, send)
+			}
 		case releaseFailed, releaseWithoutForm:
 			failed++
 		case releasedBefore, releaseGone:
 		}
 	}
+	sendLater(sends)
 
 	var said []string
 	if done == 1 {
 		said = append(said, "1 submission is back in its form, unread.")
-		if sends {
+		if len(sends) > 0 {
 			said = append(said, "Its notification is on its way.")
 		}
 	} else if done > 1 {
 		said = append(said, plural(done, "submission")+" are back in their forms, unread.")
-		if sends {
+		if len(sends) > 0 {
 			said = append(said, "Notifications that were held back are on their way.")
 		}
 	}
@@ -200,12 +192,10 @@ func (h *QuarantineHandler) restoreAll(w http.ResponseWriter, ids []string) {
 		kind = "error"
 		said = append(said, plural(failed, "submission")+" could not be restored.")
 	}
-	if len(said) == 0 && len(ids) > 0 {
+	if len(said) == 0 {
 		kind, said = "error", []string{noneHeld(len(ids))}
 	}
-	if len(said) > 0 {
-		flash.Set(w, h.SecretKey, kind, strings.Join(said, " "))
-	}
+	flash.Set(w, h.SecretKey, kind, strings.Join(said, " "))
 }
 
 // noneHeld says that none of the messages asked about is held any more.
@@ -218,17 +208,14 @@ func noneHeld(asked int) string {
 
 // Delete permanently removes held submissions.
 func (h *QuarantineHandler) Delete(w http.ResponseWriter, r *http.Request) {
-	if err := r.ParseForm(); err != nil {
-		http.Error(w, "bad request", http.StatusBadRequest)
-		return
-	}
+	r.PostFormValue("ids") // reads the form, when nothing before this has
 	ids := r.PostForm["ids"]
 	// A message that could not be deleted stays open.
 	if !h.remove(w, ids) && len(ids) == 1 {
 		backToMessage(w, r, ids[0])
 		return
 	}
-	backToList(w, r)
+	backToList(w, r, "page")
 }
 
 // remove deletes these and says what went. It returns false when it failed.
@@ -260,21 +247,40 @@ func (h *QuarantineHandler) remove(w http.ResponseWriter, ids []string) bool {
 	return err == nil
 }
 
-// Empty deletes the entire queue.
+// Empty deletes what was held when the page was drawn, which its form says: the
+// number shown and the newest one. What came since stays.
 //
 // One set-based statement rather than a fetch-then-delete-by-id: enumerating ids
 // capped the button at SQLite's 32766-parameter limit and silently truncated at
-// whatever page size was fetched, so on a queue large enough to need emptying it
-// either failed outright or reported a count it had not actually deleted.
+// whatever page size was fetched.
 func (h *QuarantineHandler) Empty(w http.ResponseWriter, r *http.Request) {
-	n, err := h.Store.DeleteAllHeld()
-	if err != nil {
+	shown, err := strconv.Atoi(r.PostFormValue("shown"))
+	mark := store.HeldMark{Since: r.PostFormValue("newest_since"), ID: r.PostFormValue("newest_id"), Count: shown}
+	if err != nil || shown < 0 || mark.Since == "" || mark.ID == "" {
+		log.Printf("quarantine: empty: the form does not say what was shown")
+		badForm(w, h.Templates, http.StatusBadRequest, h.AssetVer)
+		return
+	}
+	n, left, err := h.Store.ClearShownHeld(mark)
+	var more *store.CountMismatchError
+	switch {
+	case errors.As(err, &more):
+		flash.Set(w, h.SecretKey, "error", plural(left, "submission")+
+			" are held now, more than the page showed, so nothing was deleted.")
+	case err != nil:
 		log.Printf("quarantine: empty: %v", err)
 		flash.Set(w, h.SecretKey, "error", "The quarantine could not be emptied.")
-	} else {
-		flash.Set(w, h.SecretKey, "success", plural(n, "submission")+" deleted.")
+	default:
+		said := plural(n, "submission") + " deleted."
+		switch {
+		case left == 1:
+			said += " 1 that arrived meanwhile is still held."
+		case left > 1:
+			said += " " + itoa(left) + " that arrived meanwhile are still held."
+		}
+		flash.Set(w, h.SecretKey, "success", said)
 	}
-	http.Redirect(w, r, "/admin/quarantine", http.StatusSeeOther)
+	http.Redirect(w, r, quarantinePath, http.StatusSeeOther)
 }
 
 // Report records a false positive for weight tuning.

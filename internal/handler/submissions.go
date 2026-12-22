@@ -5,8 +5,10 @@ import (
 	"fmt"
 	"log"
 	"net/http"
+	"net/url"
 	"sort"
 	"strconv"
+	"strings"
 
 	"github.com/barancezayirli/formward/internal/flash"
 	"github.com/barancezayirli/formward/internal/store"
@@ -76,12 +78,12 @@ func (d formDetailData) HeldLink() string {
 
 // Place is what the address of a delete says of the page of the list, and
 // LinkPlace what the address of a message says of it.
-func (d formDetailData) Place() string { return listPlace("page", d.Pager.Page, d.Pager.PageSize) }
+func (d formDetailData) Place() string { return d.place().Query("page") }
 
 // LinkPlace is that for a link to a message.
-func (d formDetailData) LinkPlace() string {
-	return listPlace(fromPage, d.Pager.Page, d.Pager.PageSize)
-}
+func (d formDetailData) LinkPlace() string { return d.place().Query(fromPage) }
+
+func (d formDetailData) place() Place { return Place{Page: d.Pager.Page, Size: d.Pager.PageSize} }
 
 // PagesURL is the address of a page of this list, up to the page's number.
 func (d formDetailData) PagesURL() string {
@@ -104,45 +106,59 @@ func numberOr(n int, unknown bool) string {
 	return strconv.Itoa(n)
 }
 
+// nothingTicked is what a bar says that was sent with no row ticked.
+const nothingTicked = "Nothing was ticked, so nothing was done."
+
 // fromPage is what the address of a message calls the page of the list it was
 // opened from. Every link that says "page" leads to a page of a list.
 const fromPage = "from"
 
-// listPlace is the query that keeps a person on the page of a list they were on,
-// with as many rows: "" for the first page at the usual size. name is what the
-// page is called there. It is made of numbers alone, whatever the request said.
-func listPlace(name string, page, size int) string {
-	size = NormalisePageSize(size)
-	q := ""
-	if page > 1 {
-		q = "?" + name + "=" + strconv.Itoa(page)
-	}
-	if size != PageSizes[0] {
-		if q == "" {
-			q = "?"
-		} else {
-			q += "&"
-		}
-		q += "size=" + strconv.Itoa(size)
-	}
-	return q
+// Place is where a person is in a list: its page, the rows a page has, the
+// message that is chosen, and the row that takes the focus. It writes its own
+// query, for an inbox and for the quarantine.
+type Place struct {
+	Page, Size    int
+	Chosen, Focus string
 }
 
-// placeOf is the page of the list and its rows that a request's address names,
-// the page under the name given.
-func placeOf(r *http.Request, name string) (page, size int) {
-	page, _ = strconv.Atoi(r.URL.Query().Get(name))
-	size, _ = strconv.Atoi(r.URL.Query().Get("size"))
-	return page, size
+// Query is the query that keeps a person there: "" for the first page at the
+// usual size with nothing chosen. name is what the page is called in it. Its
+// numbers are made by us, and what a request named is escaped.
+func (p Place) Query(name string) string {
+	var parts []string
+	if p.Chosen != "" {
+		parts = append(parts, "sel="+url.QueryEscape(p.Chosen))
+	}
+	if p.Page > 1 {
+		parts = append(parts, name+"="+strconv.Itoa(p.Page))
+	}
+	if size := NormalisePageSize(p.Size); size != PageSizes[0] {
+		parts = append(parts, "size="+strconv.Itoa(size))
+	}
+	if p.Focus != "" {
+		parts = append(parts, "focus="+url.QueryEscape(p.Focus))
+	}
+	if len(parts) == 0 {
+		return ""
+	}
+	return "?" + strings.Join(parts, "&")
+}
+
+// placeOf is the place that a request's form or address names, the page under
+// the name given.
+func placeOf(r *http.Request, name string) Place {
+	page, _ := strconv.Atoi(r.FormValue(name))
+	size, _ := strconv.Atoi(r.FormValue("size"))
+	return Place{Page: page, Size: size}
 }
 
 // pageWithoutTotal is the pager of a list whose length can't be read: the page
 // asked for, the one before, and the one after when this one is full.
 func pageWithoutTotal(r *http.Request) Pagination {
-	page, size := placeOf(r, "page")
+	at := placeOf(r, "page")
 	// Kept small enough that the offset can't run over.
-	page = min(max(page, 1), 1<<30)
-	return Pagination{Page: page, PageSize: NormalisePageSize(size), HasPrev: page > 1, PrevPage: max(1, page-1), NextPage: page + 1}
+	page := min(max(at.Page, 1), 1<<30)
+	return Pagination{Page: page, PageSize: NormalisePageSize(at.Size), HasPrev: page > 1, PrevPage: max(1, page-1), NextPage: page + 1}
 }
 
 // readForm reads the form of an address, and answers when there is none.
@@ -262,9 +278,9 @@ func (h *AdminHandler) DeleteSubmission(w http.ResponseWriter, r *http.Request) 
 // form at once. Missing/empty "ids" deletes nothing.
 func (h *AdminHandler) BulkDeleteSubmissions(w http.ResponseWriter, r *http.Request) {
 	formID := chi.URLParam(r, "id")
-	if err := r.ParseForm(); err != nil {
-		http.Error(w, "bad request", http.StatusBadRequest)
-		return
+	ids := r.PostFormValue("ids")
+	if ids == "" {
+		flash.Set(w, h.SecretKey, "error", nothingTicked)
 	}
 	n, err := h.Store.DeleteSubmissions(formID, r.PostForm["ids"])
 	if err != nil {
@@ -279,8 +295,7 @@ func (h *AdminHandler) deleted(w http.ResponseWriter, r *http.Request, formID st
 	if n > 0 {
 		flash.Set(w, h.SecretKey, "success", plural(n, "submission")+" deleted.")
 	}
-	page, size := placeOf(r, "page")
-	http.Redirect(w, r, "/admin/forms/"+formID+listPlace("page", page, size), http.StatusFound)
+	http.Redirect(w, r, "/admin/forms/"+formID+placeOf(r, "page").Query("page"), http.StatusFound)
 }
 
 // ExportCSV handles GET to export submissions as CSV.

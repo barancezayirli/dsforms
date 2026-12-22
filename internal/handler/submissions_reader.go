@@ -134,6 +134,7 @@ func (h *AdminHandler) readSubmission(w http.ResponseWriter, r *http.Request, id
 
 // SubmissionDetail renders a single submission detail page and auto-marks it read.
 func (h *AdminHandler) SubmissionDetail(w http.ResponseWriter, r *http.Request) {
+	fragment := piece(w, r)
 	formID := chi.URLParam(r, "formID")
 	subID := chi.URLParam(r, "subID")
 
@@ -213,10 +214,10 @@ func (h *AdminHandler) SubmissionDetail(w http.ResponseWriter, r *http.Request) 
 		SignalsFailed: signalsErr != nil,
 		// No position for a message that was deleted while it was read.
 		PositionKnown: neighboursErr == nil && position > 0,
-		Fragment:      r.Header.Get("X-Fragment") != "",
+		Fragment:      fragment,
 	}
-	page, size := placeOf(r, fromPage)
-	data.Place, data.LinkPlace = listPlace("page", page, size), listPlace(fromPage, page, size)
+	at := placeOf(r, fromPage)
+	data.Place, data.LinkPlace = at.Query("page"), at.Query(fromPage)
 	data.Degraded = data.Degraded || signalsErr != nil || neighboursErr != nil || markReadFailed
 
 	// app.js asks for the same URL with X-Fragment when it opens the drawer over
