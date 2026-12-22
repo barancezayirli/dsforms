@@ -58,3 +58,14 @@ Commit: cee52a2. All unit tests, `TestRestoresBesideCommands` 5 times, `T6-docke
   `{{.BaseURL}}`, which `TestEmbedSnippetsRedirectToTheConfiguredOrigin` looks for.
 - The gate ends at its affected-tests step on the time limit only: `TestAWaitlistWithoutAFormHasItsHome`
   (T7's, red until the driver change) takes 4.6 s alone under `-race` and 21 s among the root package's tests.
+
+## Fix round 5
+
+Commit: d018567. E1 to E3, D1, D2 and the docs line are done. `go test ./...`,
+`TestRestoresBesideCommands` 5 times, `T6-docker.sh` and the browser tests (294) pass.
+
+- A start that warned of a `LINK-wal` can refuse on the next one: a clean stop removes `TARGET-wal`.
+  The refusal's "if you have not started the app since" covers it.
+- The gate ends at its affected-tests step on the time limit only:
+  `TestTheCodeToPasteIsRightForAnyAddressOfTheApp`, 4.1 s alone under `-race`. It re-times only
+  the first five slow tests alone, and this one was sixth.
