@@ -90,3 +90,4 @@
 - 2026-12-22 01:06 T12 claimed by phase-1/t12-guide; tests started
 - 2026-12-22 01:21 T9 tests for the second look at c236d89 (local); escalated fix started
 - 2026-12-22 01:26 T12 tests at 3a961ad; build started; merges after T11
+- 2026-12-22 01:34 T9 escalated fix at c5649ec: B1 to B7 closed, 328 browser tests, tried by hand 26/26; two tests of ours are made quicker, then the gate. T12 built at 8931d68, in review
