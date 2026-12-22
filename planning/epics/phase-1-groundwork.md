@@ -83,7 +83,7 @@ Produces: `make e2e`, `make e2e-changed BASE=<ref>`; `e2e/support/pages.ts` with
 - [ ] T2-AC3 An error in the browser's console, or a file that fails to load, fails the test of that page. Left out: the page's own answer when an error page is tested, and a request dropped by moving on.
 
 ### T3 · Name: dsforms is called Formward
-Status: todo
+Status: in progress
 Covers: GRD-R1, GRD-R2, GRD-AC1, GRD-AC2, GRD-D6, GRD-D7
 Depends on: T1, T2
 Touches: every package (imports), go.mod, templates, static, docs, README.md, Makefile, Dockerfile, .github

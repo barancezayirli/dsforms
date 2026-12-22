@@ -9,3 +9,4 @@
 - 2026-12-21 19:11 T1 checked (real program: strength 12 on two paths, with BCRYPT_COST=4 set)
 - 2026-12-21 19:11 T1 reviewed (Opus, no findings)
 - 2026-12-21 19:12 T1 done: gates passed at 34c0458
+- 2026-12-21 19:13 T3 claimed by phase-1/t3-name (tests now, the build after T2 merges)
