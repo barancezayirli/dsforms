@@ -25,8 +25,15 @@ import (
 // Immediate transactions take the write lock at BEGIN, and the timeout makes
 // a waiting writer wait rather than fail.
 //
+// The wait is turnWait, long enough that a rush of visitors, who are written one
+// after another, is all stored. Only a restore waits less, on a connection of
+// its own, so that visitors do not wait behind it.
+//
 // mode=rw is what keeps SQLite from making a file that is not there.
-const ourOptions = "mode=rw&_pragma=foreign_keys(1)&_pragma=journal_mode(WAL)&_pragma=busy_timeout(5000)&_txlock=immediate"
+const (
+	turnWait   = "30000" // milliseconds
+	ourOptions = "mode=rw&_pragma=foreign_keys(1)&_pragma=journal_mode(WAL)&_pragma=busy_timeout(" + turnWait + ")&_txlock=immediate"
+)
 
 // connector opens every connection of one pool, all on the one file that was at
 // name when the pool was made.

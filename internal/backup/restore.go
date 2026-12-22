@@ -1,7 +1,9 @@
 package backup
 
 import (
+	"context"
 	"database/sql"
+	"database/sql/driver"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -165,12 +167,31 @@ func nothingLeft(dbPath string) error {
 // (busy=1, log=53, checkpointed=52) with a nil error, so an Exec-and-check-err
 // guard passes in precisely the case it exists to catch. One concurrent admin
 // request is enough to produce it.
-func flush(db *sql.DB) error {
-	var busy, walFrames, flushed sql.NullInt64
-	if err := db.QueryRow("PRAGMA wal_checkpoint(TRUNCATE)").
-		Scan(&busy, &walFrames, &flushed); err != nil {
+func flush(db *sql.DB) (err error) {
+	refused := func(err error) error {
 		return fmt.Errorf("%w: %w: cannot flush the current database to disk, so it "+
 			"cannot be safely set aside: %w", ErrRejected, ErrNotAttempted, err)
+	}
+	ctx := context.Background()
+	conn, err := db.Conn(ctx)
+	if err != nil {
+		return refused(err)
+	}
+	// The connection waits as a restore does, so it is thrown away afterwards and
+	// never serves anything else.
+	defer func() {
+		_ = conn.Raw(func(any) error { return driver.ErrBadConn })
+		if closed := conn.Close(); closed != nil && !errors.Is(closed, sql.ErrConnDone) {
+			log.Printf("import: warning: close the connection that flushed: %v", closed)
+		}
+	}()
+	if _, err := conn.ExecContext(ctx, fmt.Sprintf("PRAGMA busy_timeout = %d", turnWait.Milliseconds())); err != nil {
+		return refused(err)
+	}
+	var busy, walFrames, flushed sql.NullInt64
+	if err := conn.QueryRowContext(ctx, "PRAGMA wal_checkpoint(TRUNCATE)").
+		Scan(&busy, &walFrames, &flushed); err != nil {
+		return refused(err)
 	}
 	// A database not in WAL mode reports -1 for both counts: nothing to flush.
 	if walFrames.Int64 > 0 && flushed.Int64 < walFrames.Int64 {

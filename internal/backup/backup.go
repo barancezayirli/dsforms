@@ -280,6 +280,10 @@ func machineFault(err error) bool {
 	return false
 }
 
+// turnWait is how long a restore waits for its turn: far less than a writer of
+// the store does, so that visitors do not wait behind a restore for longer.
+const turnWait = 5 * time.Second
+
 // holdOpen opens the database and reads from it once, which is when SQLite
 // takes the shared lock it keeps until the connection closes. With no database
 // at path there is nothing to hold, and nil is returned: the swap fails on that
@@ -288,7 +292,7 @@ func holdOpen(path string) (*sql.DB, error) {
 	if _, err := os.Stat(path); os.IsNotExist(err) {
 		return nil, nil
 	}
-	db, err := sql.Open("sqlite", existing(path, "&_pragma=busy_timeout(5000)"))
+	db, err := sql.Open("sqlite", existing(path, fmt.Sprintf("&_pragma=busy_timeout(%d)", turnWait.Milliseconds())))
 	if err != nil {
 		return nil, err
 	}
