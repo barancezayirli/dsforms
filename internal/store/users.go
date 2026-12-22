@@ -1,6 +1,8 @@
 package store
 
 import (
+	"database/sql"
+	"errors"
 	"fmt"
 	"strings"
 	"testing"
@@ -27,8 +29,11 @@ func (s *Store) GetUserByUsername(username string) (User, error) {
 		"SELECT id, username, password, is_default_password, created_at FROM users WHERE username = ?",
 		username,
 	).Scan(&u.ID, &u.Username, &u.passwordHash, &isDefault, &u.CreatedAt)
-	if err != nil {
+	if errors.Is(err, sql.ErrNoRows) {
 		return User{}, fmt.Errorf("user not found: %w", err)
+	}
+	if err != nil {
+		return User{}, fmt.Errorf("get user by username: %w", err)
 	}
 	u.IsDefaultPassword = isDefault == 1
 	return u, nil
@@ -101,7 +106,7 @@ func (s *Store) ListUsers() ([]User, error) {
 // Deliberately not enforced on login. Existing accounts may hold shorter
 // passwords, and rejecting them at the door would lock people out of their own
 // data to fix a problem they cannot then log in to fix. Note this is not only
-// an upgrade concern: the seed below writes a 5-character password, so a fresh
+// an upgrade concern: the seed in New writes a 5-character password, so a fresh
 // install starts with one too.
 const MinPasswordLength = 12
 
@@ -116,6 +121,12 @@ func passwordCost() int {
 		return bcrypt.MinCost
 	}
 	return 12
+}
+
+// unknownUserHash is what CheckPassword compares with when there is no user: a
+// fixed string in bcrypt's form at passwordCost(), so nothing is hashed for it.
+func unknownUserHash() []byte {
+	return fmt.Appendf(nil, "$2a$%02d$%s", passwordCost(), strings.Repeat(".", 53))
 }
 
 // CreateUser creates a new user with a bcrypt-hashed password.
@@ -138,7 +149,9 @@ func (s *Store) CreateUser(username, password string) error {
 	return nil
 }
 
-// UpdatePassword updates a user's password and clears IsDefaultPassword.
+// UpdatePassword stores a user's new password, clears IsDefaultPassword and ends
+// every session of that user. All of it happens or none of it does. API tokens
+// and connected apps are left as they are.
 func (s *Store) UpdatePassword(userID, newPassword string) error {
 	if len(newPassword) < MinPasswordLength {
 		return ErrPasswordTooShort
@@ -147,7 +160,13 @@ func (s *Store) UpdatePassword(userID, newPassword string) error {
 	if err != nil {
 		return fmt.Errorf("update password: %w", err)
 	}
-	result, err := s.conn().Exec(
+	tx, err := s.conn().Begin()
+	if err != nil {
+		return fmt.Errorf("update password: %w", err)
+	}
+	defer tx.Rollback()
+
+	result, err := tx.Exec(
 		"UPDATE users SET password = ?, is_default_password = 0 WHERE id = ?",
 		string(hash), userID,
 	)
@@ -157,6 +176,12 @@ func (s *Store) UpdatePassword(userID, newPassword string) error {
 	n, _ := result.RowsAffected()
 	if n == 0 {
 		return fmt.Errorf("update password: user not found")
+	}
+	if _, err := tx.Exec("DELETE FROM sessions WHERE user_id = ?", userID); err != nil {
+		return fmt.Errorf("update password: end sessions: %w", err)
+	}
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("update password: %w", err)
 	}
 	return nil
 }
@@ -201,8 +226,15 @@ func (s *Store) HasDefaultPassword(userID string) (bool, error) {
 }
 
 // CheckPassword verifies a plaintext password against the stored hash for a user.
+// An unknown username costs one comparison, as a wrong password does, and gets
+// the same answer.
 func (s *Store) CheckPassword(username, password string) (User, error) {
 	u, err := s.GetUserByUsername(username)
+	if errors.Is(err, sql.ErrNoRows) {
+		// The result is not used: no username, so no password is right.
+		_ = bcrypt.CompareHashAndPassword(unknownUserHash(), []byte(password))
+		return User{}, fmt.Errorf("check password: %w", bcrypt.ErrMismatchedHashAndPassword)
+	}
 	if err != nil {
 		return User{}, fmt.Errorf("check password: %w", err)
 	}
