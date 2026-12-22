@@ -200,7 +200,7 @@ Verified with `go list -f '{{join .Imports "\n"}}'`, not from memory:
 
 - `handler` → auth, backup, flash, mcpserver, oauth, ratelimit, redact, safe, screen, sqlfile, store, urlsafe
 - `cli` → backup, config, mcpserver, store
-- `store` → screen, sqlfile · `config` → screen, sqlfile · `broadcaster` → safe, store
+- `store` → safe, screen, sqlfile · `config` → screen, sqlfile · `broadcaster` → safe, store
 - `mcpserver` → redact, screen, store
 - `auth`, `mail`, `webhook` → store · `ratelimit` → safe
 - `backup` → sqlfile

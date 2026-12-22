@@ -41,6 +41,13 @@ type Store struct {
 	// options are those of the address the store was opened with, which a
 	// reopening after a restore keeps.
 	options string
+
+	// The last uses of tokens that are waiting to be written. closing is set by
+	// Close, which waits for them.
+	touchMu  sync.Mutex
+	touching map[string]bool
+	touches  sync.WaitGroup
+	closing  bool
 }
 
 // New opens a data file, making it when it is not there, and runs migrations.
@@ -155,8 +162,13 @@ func prepare(db *sql.DB) (*Store, error) {
 	return &Store{db: db}, nil
 }
 
-// Close closes the underlying database connection.
+// Close records what TouchAPITokenLater still has to, and closes the underlying
+// database connection.
 func (s *Store) Close() error {
+	s.touchMu.Lock()
+	s.closing = true
+	s.touchMu.Unlock()
+	s.touches.Wait()
 	return s.conn().Close()
 }
 

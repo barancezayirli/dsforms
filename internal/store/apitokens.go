@@ -2,9 +2,11 @@ package store
 
 import (
 	"fmt"
+	"log"
 	"strings"
 	"time"
 
+	"github.com/barancezayirli/formward/internal/safe"
 	"github.com/google/uuid"
 )
 
@@ -299,14 +301,49 @@ func (s *Store) DeleteAPIToken(userID, id string) (bool, error) {
 // operator looks at to tell a connection in use from a forgotten one.
 func (s *Store) TouchAPIToken(id string) error {
 	now := sqliteTimestamp(time.Now())
-	if _, err := s.conn().Exec("UPDATE api_tokens SET last_used_at = ? WHERE id = ?", now, id); err != nil {
+	tx, err := s.conn().Begin()
+	if err != nil {
+		return fmt.Errorf("touch api token: begin: %w", err)
+	}
+	defer tx.Rollback() //nolint:errcheck // no-op once Commit succeeds
+	if _, err := tx.Exec("UPDATE api_tokens SET last_used_at = ? WHERE id = ?", now, id); err != nil {
 		return fmt.Errorf("touch api token: %w", err)
 	}
-	if _, err := s.conn().Exec(
+	if _, err := tx.Exec(
 		"UPDATE oauth_grants SET last_used_at = ? WHERE id = (SELECT grant_id FROM api_tokens WHERE id = ? AND grant_id != '')",
 		now, id,
 	); err != nil {
 		return fmt.Errorf("touch api token grant: %w", err)
 	}
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("touch api token: commit: %w", err)
+	}
 	return nil
+}
+
+// TouchAPITokenLater is TouchAPIToken without the wait for a turn to write, for a
+// request that should not be held up by it. One such write is under way for each
+// token at most: a use while it is, is recorded by it. Close waits for them.
+func (s *Store) TouchAPITokenLater(id string) {
+	s.touchMu.Lock()
+	defer s.touchMu.Unlock()
+	if s.closing || s.touching[id] {
+		return
+	}
+	if s.touching == nil {
+		s.touching = make(map[string]bool)
+	}
+	s.touching[id] = true
+	s.touches.Go(func() {
+		defer func() {
+			s.touchMu.Lock()
+			defer s.touchMu.Unlock()
+			delete(s.touching, id)
+		}()
+		safe.Do("record the last use of a token", func() {
+			if err := s.TouchAPIToken(id); err != nil {
+				log.Printf("recording the last use of token %s: %v", id, err)
+			}
+		})
+	})
 }

@@ -497,12 +497,10 @@ func verifyMCPToken(st *store.Store, guard *ratelimit.LoginGuard) mcpauth.TokenV
 		}
 		guard.RecordSuccess(ip)
 
-		// Best-effort, and deliberately not fatal: the request is already
-		// authenticated, and refusing it because a bookkeeping column would not
-		// write turns a cosmetic problem into an outage.
-		if err := st.TouchAPIToken(tok.ID); err != nil {
-			log.Printf("mcp: recording last use of token %s: %v", tok.ID, err)
-		}
+		// Best-effort and later: the request is already authenticated, and
+		// neither a column that would not write nor a wait for another writer
+		// may hold it up or refuse it.
+		st.TouchAPITokenLater(tok.ID)
 
 		return &mcpauth.TokenInfo{
 			Scopes: tok.Scopes,
