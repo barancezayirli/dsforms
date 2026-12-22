@@ -318,6 +318,9 @@ Produces: nothing
 - GRD-AC26: settings are saved → "Saved." is shown once (screens form.settings)
 - GRD-R13: with JavaScript off, another period is picked on Overview, and a chat address is tested in a form's settings → both work, with the result on a page (default)
 - GRD-AC26: a form that is gone is opened, edited or deleted, and the database fails while a page is made → "Page not found" or "Something went wrong" in the look, with a way back; never bare text (T5's decisions)
+- GRD-AC26: a form's settings on a phone 390 wide → the three strictness choices stay in one shape and can each be tapped; the link to the quarantine looks like a link without its colour; the address and the example code can be scrolled with the keyboard (T5's screen check)
+- GRD-AC26: settings are saved while the database fails → "Your changes were not saved. Try again.", and what was typed is still there (screens shell.nav.10)
+- GRD-AC19: Overview and the forms on a phone → every link and button is at least 44 px to tap (T5's screen check)
 
 #### Criteria
 - [ ] GRD-AC18
@@ -425,6 +428,8 @@ Produces: the part `message-fields` in `templates/parts.html`, given a list of `
 - GRD-D24: 50 messages match, then 51 → no hint, then "There are more. Add a word to narrow it down." (default)
 - GRD-R13: with JavaScript off, two messages are picked and deleted, and 50 rows a page are chosen → both work (default)
 - GRD-AC21: a message or form that is gone is opened, and the database fails while a page is made → "Page not found" or "Something went wrong" in the look, with a way back; never bare text (T5's decisions)
+- GRD-AC20: the inbox on a phone → names, "review them" and the choice of rows are at least 44 px to tap; between 641 and 900 px wide the list doesn't scroll sideways (T5's screen check)
+- GRD-AC22: search is opened without words on a phone → the hint is a whole sentence, without a missing key (T5's screen check)
 
 #### Criteria
 - [ ] GRD-AC20
@@ -628,6 +633,8 @@ Produces: nothing
 - GRD-D21: the page to approve an app → it shows the full return address and the warning under each permission, as today (default)
 - GRD-R13: with JavaScript off, a backup is restored → it works (default)
 - GRD-AC28: a waitlist, user or token that is gone is opened or removed, and the database fails while a page is made → "Page not found" or "Something went wrong" in the look, with a way back; never bare text (T5's decisions)
+- GRD-AC28: a new password is typed → the bar under it has room, and doesn't touch the box's focus ring (T5's screen check)
+- GRD-AC27: the waitlist pages on a phone → every link and button is at least 44 px to tap, and the example code can be scrolled with the keyboard (T5's screen check)
 
 #### Criteria
 - [ ] GRD-AC27
