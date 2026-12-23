@@ -5,6 +5,9 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"os"
+	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -58,8 +61,48 @@ var cookiesOf = map[string]aCookie{
 			return []string{b.token, b.userID, b.email}, ok
 		},
 	},
-	doneCookie: threeOf(doneCookie),
-	passCookie: threeOf(passCookie),
+	doneCookie:     threeOf(doneCookie),
+	passCookie:     threeOf(passCookie),
+	questionCookie: threeOf(questionCookie),
+}
+
+// TestEveryCookieOfTheServiceGoesThroughOneEncoding: each name of one is among those tested
+// here, and none is sealed or set but by the code that joins its fields.
+func TestEveryCookieOfTheServiceGoesThroughOneEncoding(t *testing.T) { // C2
+	t.Parallel()
+	named, sealing := regexp.MustCompile(`"formward_\w+"`), regexp.MustCompile(`\bflash\.(?:Seal|Unseal)\(|\bhttp\.Cookie\{Name: [^}]*\bValue:`)
+	files, err := filepath.Glob("*.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	doors, err := filepath.Glob("../../*.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	names := map[string]bool{}
+	for _, file := range append(files, doors...) {
+		if strings.HasSuffix(file, "_test.go") {
+			continue
+		}
+		text, err := os.ReadFile(file)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, name := range named.FindAllString(string(text), -1) {
+			names[strings.Trim(name, `"`)] = true
+		}
+		if found := sealing.FindAllString(string(text), -1); len(found) > 0 && file != "accounts.go" {
+			t.Errorf("C2 %s seals or sets a cookie by itself: %q", file, found)
+		}
+	}
+	for name := range names {
+		if _, tested := cookiesOf[name]; !tested {
+			t.Errorf("C2 the cookie %s is not among those whose fields are tested here", name)
+		}
+	}
+	if len(names) != len(cookiesOf) {
+		t.Errorf("C2 the source names %d cookies, and %d are tested", len(names), len(cookiesOf))
+	}
 }
 
 // awkward is what a field can hold that some way of joining fields takes for its own sign.

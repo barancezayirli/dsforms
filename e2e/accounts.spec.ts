@@ -294,6 +294,36 @@ test('ORG-AC1: the email that could not be sent, and a wrong password on the pag
   await looksRight(page, 'auth.verify, the email was not sent');
 });
 
+for (const javaScriptEnabled of [true, false]) {
+  test.describe(`${javaScriptEnabled ? 'with' : 'without'} JavaScript`, () => {
+    test.use({ javaScriptEnabled });
+
+    test('ORG-AC15: whom an app asks and who has no account signs up, names an organization, and lets it in there', async ({ page, hosted, mail }) => {
+      const { path } = await appThatAsks(hosted.url, 'Assistant', { redirect: `${hosted.url}/success`, scope: 'read write' });
+      await page.goto(path);
+      await main(page).getByRole('link', { name: 'Create an account' }).click();
+      await field(page, 'Email').fill(newOne);
+      await field(page, 'Password').fill(chosen);
+      await main(page).getByRole('checkbox').check();
+      await button(page, 'Create account').click();
+      await page.goto(await linkIn(mail, hosted, newOne));
+      await button(page, 'Confirm').click();
+      await main(page).getByRole('link', { name: 'Go on' }).click();
+      await field(page, 'Name').fill('Harbour');
+      await button(page, 'Create organization').click();
+
+      await expect(main(page).getByRole('heading', { level: 1 })).toContainText('Assistant');
+      expect(new URL(page.url()).pathname + new URL(page.url()).search, 'the question as it was asked').toBe(path);
+      await expect(main(page).getByLabel('Organization', { exact: true }).locator('option')).toHaveText(['Harbour']);
+      await button(page, 'Allow').click();
+      await page.waitForURL('**/success?*');
+      expect(new URL(page.url()).searchParams.get('code'), 'the app gets a code').toBeTruthy();
+      await page.goto('/admin');
+      await expect(page, 'and it is led to once').toHaveURL(/\/o\/[^/]+\/admin$/);
+    });
+  });
+}
+
 /** Sentences of the service's own pages that no browser comes to, each with why. */
 const unseen: Record<string, string> = {
   'Something went wrong': 'the data has to fail; hosted_untold_test.go and TestWhatCanNotBeReadIsNoOldLink make it fail',
