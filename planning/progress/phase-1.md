@@ -191,3 +191,6 @@
 - 2026-12-22 22:42 full gate on f93d201: 6 of 6
 - 2026-12-22 22:42 the report is written: planning/reports/phase-1-groundwork.md
 - 2026-12-22 22:43 phase-1 done: gates passed at cf35dfe (saved pass 542db90a, docs checked) (full)
+- 2026-12-22 22:55 GitHub on the merge 7c99854: every test green, the job "cover" red (internal/config 89.0%, minimum 90%). It had been merged before that run was finished
+- 2026-12-22 23:03 fix/config-tests merged: tests of the settings package's own warnings, 96.8%; no product code changed
+- 2026-12-22 23:09 GitHub on release/formward c4deb77: every job green, "cover" too
