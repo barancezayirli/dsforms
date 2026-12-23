@@ -180,7 +180,8 @@ func newDoor(d hostedDeps) *door {
 		senders:    screen.NewRepeats(sendersKnown, d.now),
 		webhook:    webhook.NewGuardedSender(d.guard),
 	}
-	h.orgs = orgs.New(orgs.Options{Dir: d.cfg.Hosted.Dir, Limits: d.limits, Now: d.now, Work: d.work, IDs: h.ids, Ready: h.ready})
+	h.orgs = orgs.New(orgs.Options{Dir: d.cfg.Hosted.Dir, Limits: d.limits, Now: d.now, Work: d.work, IDs: h.ids, Ready: h.ready,
+		ToMake: h.toMake, Made: d.main.DatabaseMadeLater})
 
 	r := newRouter(func(ctx context.Context) error {
 		if d.work.Stopped() {
@@ -221,6 +222,15 @@ func (h *hosting) ids() ([]string, error) {
 		ids[i] = one.ID
 	}
 	return ids, nil
+}
+
+// toMake says whether an organization's database is still to be made.
+func (h *hosting) toMake(id string) (bool, error) {
+	o, err := h.main.Organization(id)
+	if errors.Is(err, service.ErrNotFound) {
+		return false, nil
+	}
+	return o.DatabaseToMake, err
 }
 
 // ready makes what answers for an organization whose database was just opened.

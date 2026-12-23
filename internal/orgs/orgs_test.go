@@ -332,3 +332,47 @@ func TestTheUsualNumbers(t *testing.T) { // E12
 		t.Errorf("E12 the service runs with %+v, and the design says %+v", orgs.Usual, want)
 	}
 }
+
+// TestADatabaseThatIsStillToBeMadeIsMade, and no other that is missing: an empty file in the
+// place of one that was lost would hide that everything is gone.
+func TestADatabaseThatIsStillToBeMadeIsMade(t *testing.T) { // ORG-AC13, E13
+	t.Parallel()
+	var told []string
+	var mu sync.Mutex
+	broken := errors.New("the main database can't be read")
+	w := newWorld(t, func(o *orgs.Options) {
+		o.ToMake = func(id string) (bool, error) {
+			if id == "unread" {
+				return false, broken
+			}
+			return id == "half" || id == "there", nil
+		}
+		o.Made = func(id string) {
+			mu.Lock()
+			defer mu.Unlock()
+			told = append(told, id)
+		}
+	}, "there", "lost")
+	use := func(id string) error { return w.use(id, func(*orgs.Org) error { return nil }) }
+	w.must(os.Remove(w.file("lost")))
+	w.must(use("there"))
+	w.must(use("half"))
+	if _, err := os.Stat(w.file("half")); err != nil {
+		t.Errorf("ORG-AC13 the one that was still to be made: %v", err)
+	}
+	for _, id := range []string{"lost", "unread"} {
+		err := use(id)
+		if err == nil || id == "unread" && !errors.Is(err, broken) {
+			t.Errorf("ORG-AC13 %s is opened, or without its reason: %v", id, err)
+		}
+		if _, err := os.Stat(w.file(id)); !errors.Is(err, os.ErrNotExist) {
+			t.Errorf("ORG-AC13 %s was made: %v", id, err)
+		}
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	slices.Sort(told)
+	if want := []string{"half", "there"}; !slices.Equal(told, want) {
+		t.Errorf("ORG-AC13 told as made: %q, want %q", told, want)
+	}
+}

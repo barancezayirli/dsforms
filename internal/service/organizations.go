@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"log"
 	"time"
 
 	"github.com/barancezayirli/formward/internal/dbconn"
@@ -17,12 +18,15 @@ type Organization struct {
 	Plan   string // the plan's id
 	MadeBy string // an account's id
 	MadeAt time.Time
+	// DatabaseToMake says that its database was never opened yet, so that one that is
+	// missing is made. Only such a one is.
+	DatabaseToMake bool
 }
 
-const organizationColumns = "id, name, plan, made_by, made_at"
+const organizationColumns = "id, name, plan, made_by, made_at, to_make"
 
 func scanOrganization(sc dbconn.RowScanner) (o Organization, err error) {
-	err = sc.Scan(&o.ID, &o.Name, &o.Plan, &o.MadeBy, &o.MadeAt)
+	err = sc.Scan(&o.ID, &o.Name, &o.Plan, &o.MadeBy, &o.MadeAt, &o.DatabaseToMake)
 	return o, err
 }
 
@@ -37,7 +41,7 @@ func (m *Main) CreateOrganization(name, userID string) (Organization, error) {
 	if err != nil {
 		return Organization{}, fmt.Errorf("create organization: %w", err)
 	}
-	o := Organization{ID: uuid.New().String(), Name: name, MadeBy: userID, MadeAt: m.now()}
+	o := Organization{ID: uuid.New().String(), Name: name, MadeBy: userID, MadeAt: m.now(), DatabaseToMake: true}
 	err = m.write(func(tx *sql.Tx) error {
 		err := tx.QueryRow("SELECT id FROM plans WHERE first = 1").Scan(&o.Plan)
 		if errors.Is(err, sql.ErrNoRows) {
@@ -47,8 +51,8 @@ func (m *Main) CreateOrganization(name, userID string) (Organization, error) {
 			return err
 		}
 		made := dbconn.Timestamp(o.MadeAt)
-		if _, err := tx.Exec("INSERT INTO organizations ("+organizationColumns+") VALUES (?, ?, ?, ?, ?)",
-			o.ID, o.Name, o.Plan, o.MadeBy, made); err != nil {
+		if _, err := tx.Exec("INSERT INTO organizations ("+organizationColumns+") VALUES (?, ?, ?, ?, ?, ?)",
+			o.ID, o.Name, o.Plan, o.MadeBy, made, o.DatabaseToMake); err != nil {
 			return err
 		}
 		_, err = tx.Exec("INSERT INTO members (organization_id, user_id, role, since) VALUES (?, ?, ?, ?)", o.ID, userID, Owner, made)
@@ -58,6 +62,17 @@ func (m *Main) CreateOrganization(name, userID string) (Organization, error) {
 		return Organization{}, failed("create organization", err)
 	}
 	return o, nil
+}
+
+// DatabaseMadeLater notes that the database of an organization was opened, without holding up
+// whoever opened it for the turn to write. A failure is a log line, and the next opening
+// tries again. A stop waits for it.
+func (m *Main) DatabaseMadeLater(organization string) {
+	m.Work.Go("organization's database noted", func() {
+		if _, err := m.db.Exec("UPDATE organizations SET to_make = 0 WHERE id = ?", organization); err != nil {
+			log.Printf("noting that organization %s has its database: %v", organization, err)
+		}
+	})
 }
 
 // Organization is one by its id.

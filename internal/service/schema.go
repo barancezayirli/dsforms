@@ -64,7 +64,8 @@ CREATE TABLE IF NOT EXISTS organizations (
     plan    TEXT NOT NULL REFERENCES plans(id),
     made_by TEXT NOT NULL,
     made_at DATETIME NOT NULL,
-    as_made INTEGER NOT NULL DEFAULT 1
+    as_made INTEGER NOT NULL DEFAULT 1,
+    to_make INTEGER NOT NULL DEFAULT 0 -- its database was never opened yet
 );
 CREATE INDEX IF NOT EXISTS idx_organizations_made_by ON organizations(made_by);
 
@@ -269,6 +270,7 @@ func migrate(tx *sql.Tx) error {
 	if err := dbconn.Alter(tx, []string{
 		"ALTER TABLE addresses ADD COLUMN added_at DATETIME NOT NULL DEFAULT '1970-01-01 00:00:00'",
 		"ALTER TABLE members ADD COLUMN used INTEGER NOT NULL DEFAULT 0",
+		"ALTER TABLE organizations ADD COLUMN to_make INTEGER NOT NULL DEFAULT 0",
 	}, nil); err != nil {
 		return err
 	}
