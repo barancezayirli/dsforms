@@ -27,7 +27,7 @@
               <td data-label="Role">
                 {{if .Roles}}
                 <form class="cluster" method="POST" action="{{$.Root}}/admin/members/{{.ID}}/role">
-                  <select name="role" aria-label="Role of {{isolate .Email}}">{{range .Roles}}<option value="{{.Value}}" {{if .Picked}}selected{{end}}>{{.Label}}</option>{{end}}</select>
+                  <select name="role" data-shows-save aria-label="Role of {{isolate .Email}}">{{range .Roles}}<option value="{{.Value}}" {{if .Picked}}selected{{end}}>{{.Label}}</option>{{end}}</select>
                   <button class="btn btn-quiet" type="submit" aria-label="Save the role of {{isolate .Email}}">Save</button>
                 </form>
                 {{else}}{{.Says}}{{end}}

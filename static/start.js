@@ -79,6 +79,22 @@
     }
   });
 
+  // The button that saves a choice is there once another one is picked. Sending on
+  // the choice itself would act on every step of the arrow keys.
+  function offerSave(select) {
+    var button = $('button', select.form);
+    if (!button) return;
+    var same = !Array.prototype.some.call(select.options, function (o) { return o.selected !== o.defaultSelected; });
+    // Hidden so that it keeps its place: the column is as wide either way.
+    button.style.visibility = same ? 'hidden' : '';
+  }
+  $$('[data-shows-save]').forEach(offerSave);
+  document.addEventListener('change', function (e) {
+    if (e.target.matches && e.target.matches('[data-shows-save]')) offerSave(e.target);
+  });
+  // "Back" can show a choice that was never saved, and the button belongs to it.
+  window.addEventListener('pageshow', function () { $$('[data-shows-save]').forEach(offerSave); });
+
   document.addEventListener('input', function (e) {
     if (!e.target.matches || !e.target.matches('[data-strength]')) return;
     var meter = $(e.target.getAttribute('data-strength'));
