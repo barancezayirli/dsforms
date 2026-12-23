@@ -3,6 +3,7 @@ package broadcaster
 import (
 	"context"
 	"errors"
+	"runtime"
 	"slices"
 	"strings"
 	"sync"
@@ -156,5 +157,76 @@ func TestAStopEndsTheWaitForATurn(t *testing.T) { // E13
 		time.Sleep(2 * time.Hour)
 		synctest.Wait()
 		box.each(t, "E13 after the stop of one", "Aa@example.com")
+	})
+}
+
+// oneLeft fails unless there is one turn and no more. It has none left after it.
+func oneLeft(t *testing.T, turns *Turns, when string) {
+	t.Helper()
+	over := make(chan struct{})
+	close(over)
+	first, second := turns.take(over), turns.take(over)
+	if !first || second {
+		t.Fatalf("ORG-AC20 %s: there is one turn: %v, and another: %v; want one", when, first, second)
+	}
+}
+
+// TestATurnThatComesWithTheStopIsNotLost: whoever waits is told to stop, and is given the turn
+// before they have left the line. That is so in most of the rounds, as the lock is held until
+// both want it, and there is one turn after each in either case.
+func TestATurnThatComesWithTheStopIsNotLost(t *testing.T) { // ORG-AC20, E13
+	t.Parallel()
+	for range 300 {
+		turns := NewTurns(1)
+		turns.take(nil)
+		stop, got, gave := make(chan struct{}), make(chan bool, 1), make(chan struct{})
+		go func() { got <- turns.take(stop) }()
+		for waits := 0; waits == 0; runtime.Gosched() {
+			turns.mu.Lock()
+			waits = len(turns.waiting)
+			turns.mu.Unlock()
+		}
+		turns.mu.Lock()
+		go func() { turns.give(); close(gave) }()
+		for range 50 {
+			runtime.Gosched()
+		}
+		close(stop)
+		for range 50 {
+			runtime.Gosched()
+		}
+		turns.mu.Unlock()
+		<-gave
+		if <-got {
+			turns.give()
+		}
+		oneLeft(t, turns, "after a stop and a turn at once")
+	}
+}
+
+// TestWhoeverStoppedWaitingIsGivenNoTurn: the next in the line has it.
+func TestWhoeverStoppedWaitingIsGivenNoTurn(t *testing.T) { // ORG-AC20, E13
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		turns := NewTurns(1)
+		turns.take(nil)
+		stop, gone, next := make(chan struct{}), make(chan bool, 1), make(chan bool, 1)
+		go func() { gone <- turns.take(stop) }()
+		synctest.Wait()
+		go func() { next <- turns.take(nil) }()
+		synctest.Wait()
+		close(stop)
+		if <-gone {
+			t.Error("ORG-AC20 whoever was told to stop has a turn that nobody gave")
+		}
+		turns.give()
+		synctest.Wait()
+		select {
+		case <-next:
+		default:
+			t.Fatal("ORG-AC20 the next in the line waits, though the turn was given")
+		}
+		turns.give()
+		oneLeft(t, turns, "after one that stopped waiting")
 	})
 }
