@@ -394,6 +394,7 @@ export const hooks: Record<string, string> = {
   dropzone: 'take a copy, and restore it', 'dropzone-name': 'take a copy, and restore it', 'dropzone-size': 'take a copy, and restore it', 'dropzone-verb': 'take a copy, and restore it', 'dropzone-submit': 'take a copy, and restore it',
   'held-link': 'open a held message', 'held-row': 'open a held message', 'held-back': 'a link back to the list (quarantine.spec.ts)',
   'menu-toggle': 'open every place of the menu', 'menu-close': 'a link that closes it (look.spec.ts)',
+  switch: 'the menu of organizations is a disclosure of the browser, which opens and closes without it (organizations.spec.ts)',
   search: 'a key that goes to the search, which can be pressed',
   strength: 'advice; what a password needs is written under it', 'strength-min': 'advice; what a password needs is written under it',
   'test-webhook': 'try the chat address of a form', 'test-result': 'try the chat address of a form',

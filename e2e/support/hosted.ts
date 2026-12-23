@@ -154,7 +154,7 @@ export const ofOrganizations: OnlyThere = {
     '/admin/members/invites/{id}/again', '/admin/members/invites/{id}/back', '/invite',
   ],
   templates: ['organization.html', 'organization_new.html', 'organization_name.html', 'members.html', 'members_invite.html', 'invite.html'],
-  partsOf: { 'base.html': { says: ['Organization', 'Members'] } },
+  partsOf: { 'base.html': { says: ['Organization', 'Members', 'invite', 'New organization'] } },
   sentences: (file) => /(people|invite|organization|member)s?\.go$/.test(file),
 };
 

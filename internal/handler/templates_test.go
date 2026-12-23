@@ -333,7 +333,7 @@ var pageMarkers = map[string][]string{
 	"role_no.html":           {"ben@example.com"},
 	"organization.html":      {"ben@example.com"},
 	"organization_new.html":  {"New organization"},
-	"members.html":           {"eve@example.com", "Invites waiting"},
+	"members.html":           {"/admin/members/invites/i1/again", "Invites waiting"},
 	"members_invite.html":    {"name@example.com"},
 	"form_detail.html":       {"/admin/forms/f1/submissions/s1", "Contains hidden instructions"},
 	"home.html":              {"203.0.113.5", "Contact", "Jane"},
