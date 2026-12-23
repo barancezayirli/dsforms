@@ -151,7 +151,7 @@ func TestScore(t *testing.T) {
 	}
 }
 
-func TestIsSpam(t *testing.T) {
+func TestWhatIsHeldAtTheDefaultThreshold(t *testing.T) {
 	t.Parallel()
 	tests := []struct {
 		name string

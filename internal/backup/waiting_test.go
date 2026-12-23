@@ -1,6 +1,7 @@
 package backup
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -182,4 +183,63 @@ func TestARefusedRestoreEndsNoEmail(t *testing.T) { // F6, F7, fix-end R1
 	if now := append(theEmails(t, path), states(t, path)...); !slices.Equal(now, was) {
 		t.Errorf("F6 it was refused, and the emails are %q, want %q", now, was)
 	}
+}
+
+// TestAFileWhoseEmailsCanNotBeEndedIsRefused, and the upload is the reason: its tables
+// don't take what has to be written. Without an email that is under way it is restored.
+func TestAFileWhoseEmailsCanNotBeEndedIsRefused(t *testing.T) { // F6, F7, fix-end Q3
+	t.Parallel()
+	for name, tc := range map[string]struct {
+		table, takes string
+		waits        [3]string
+	}{
+		"nobody can be marked as not sent": {"deliveries", "status <> 'failed'", [3]string{"pending", "0", ""}},
+		"nobody can be marked as sent":     {"deliveries", "status <> 'sent'", [3]string{"pending", "1", goneUnsaved}},
+		"no reason can be kept":            {"deliveries", "length(error) < 9", [3]string{"pending", "0", ""}},
+		"no email can end":                 {"broadcasts", "status <> 'done'", [3]string{"pending", "0", ""}},
+	} {
+		for _, waits := range []bool{true, false} {
+			t.Run(fmt.Sprintf("%s, and one waits: %v", name, waits), func(t *testing.T) {
+				t.Parallel()
+				before := made{word: old, messages: 5}
+				live, path, uploaded := data(t, before, made{word: restored, messages: 5})
+				table := asked(t, uploaded, "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = ?", tc.table)[0]
+				change(t, uploaded, "DROP TABLE "+tc.table, table[:strings.LastIndex(table, ")")]+", CHECK ("+tc.takes+"))")
+				if !waits {
+					if err := Restore(live, uploaded); err != nil {
+						t.Fatalf("F6 nothing waits in it, and it is refused: %v", err)
+					}
+					return
+				}
+				anEmail(t, uploaded, "going", tc.waits)
+				err := Restore(live, uploaded)
+				blamesTheUpload(t, err)
+				before.serves(t, live, path, filepath.Base(uploaded))
+			})
+		}
+	}
+}
+
+// closesTheFile is a store beside whom the upload can no longer be written, from when
+// it was found to be usable: something of this computer is the reason.
+type closesTheFile struct{ *store.Store }
+
+func (s closesTheFile) Usable(path string) error {
+	return errors.Join(s.Store.Usable(path), os.Chmod(path, 0o400))
+}
+
+func TestAnEmailThatCanNotBeEndedBecauseOfThisComputerIsNotTheFilesFault(t *testing.T) { // F6, F7, fix-end Q3
+	t.Parallel()
+	if os.Geteuid() == 0 {
+		t.Skip("root writes to every file")
+	}
+	before := made{word: old, messages: 5}
+	live, path, uploaded := data(t, before, made{word: restored, messages: 5})
+	anEmail(t, uploaded, "going", [3]string{"pending", "0", ""})
+	if err := Restore(closesTheFile{live}, uploaded); !errors.Is(err, ErrRejected) || !errors.Is(err, ErrNotAttempted) {
+		t.Errorf("F6 it is refused with %v, want this computer to be the reason", err)
+	}
+	// What SQLite keeps beside the upload can't be written into it either.
+	name := filepath.Base(uploaded)
+	before.serves(t, live, path, name, name+"-wal", name+"-shm")
 }

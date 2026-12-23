@@ -14,6 +14,7 @@ import (
 	"time"
 	"unicode"
 	"unicode/utf16"
+	"unicode/utf8"
 
 	"github.com/barancezayirli/formward/internal/store"
 	"github.com/barancezayirli/formward/internal/webhook"
@@ -23,10 +24,10 @@ import (
 // what a chat notice says of a part that does not fit. The tests read what is sent, as
 // the service does, and know nothing of how it is made.
 
-// address is the one of a chat, without a network: it keeps what it is sent.
-type address [][]byte
+// chatAddress is where a chat is, without a network: it keeps what it is sent.
+type chatAddress [][]byte
 
-func (a *address) RoundTrip(r *http.Request) (*http.Response, error) {
+func (a *chatAddress) RoundTrip(r *http.Request) (*http.Response, error) {
 	body, err := io.ReadAll(r.Body)
 	*a = append(*a, body)
 	return &http.Response{StatusCode: http.StatusOK, Body: http.NoBody, Request: r}, err
@@ -35,7 +36,7 @@ func (a *address) RoundTrip(r *http.Request) (*http.Response, error) {
 // posted is what the address of a form gets for one message.
 func posted(t *testing.T, format string, form store.Form, sub store.Submission) [][]byte {
 	t.Helper()
-	var got address
+	var got chatAddress
 	form.WebhookURL, form.WebhookFormat = "https://chat.example/hook", format
 	by := webhook.Sender{Client: &http.Client{Transport: &got}}
 	if err := by.Send(form, sub); err != nil {
@@ -89,35 +90,69 @@ func slackReads(s string) (shown, own string) {
 	return entities.Replace(s), own
 }
 
-// discordReads is a text as Discord shows it: a backslash before a sign makes it what
-// was typed, and else [words](address) is a link that shows the words alone. A blank of
-// no width between the two parts, which nobody sees, keeps them apart as well.
+// discordReads is a text as Discord shows it. A backslash before a sign makes it what
+// was typed. An address goes on to the next blank or "<", and what is in it is no sign,
+// a backslash neither: that would be shown. Else these are Discord's own: [words](an
+// address), *bold*, _italic_, ~~struck~~, ||hidden||, `code`, <a mention or a time>,
+// @everyone and :an_emoji:, and at the start of a line # - >.
 func discordReads(s string) (shown, own string) {
 	var out strings.Builder
-	r := []rune(s)
-	opened, closed := false, false // a "[" before here, and a "]" right before
-	for i := 0; i < len(r); i++ {
-		c, plain := r[i], false
-		if c == '\\' && i+1 < len(r) && r[i+1] <= unicode.MaxASCII && (unicode.IsPunct(r[i+1]) || unicode.IsSymbol(r[i+1])) {
-			i++
-			c, plain = r[i], true
-		}
-		if c == '\u200b' && closed {
-			closed = false
+	start := true // of a line, or only blanks and signs since
+	for len(s) > 0 {
+		if m := address.FindString(s); m != "" {
+			out.WriteString(m)
+			s, start = s[len(m):], false
 			continue
 		}
-		if c == '(' && !plain && opened && closed {
-			own = "a link with other words"
+		c, wide := utf8.DecodeRuneInString(s)
+		s = s[wide:]
+		next, wide := utf8.DecodeRuneInString(s)
+		switch {
+		case c == '\\' && wide > 0 && !unicode.IsSpace(next) && (next > unicode.MaxASCII || !unicode.IsLetter(next) && !unicode.IsDigit(next)):
+			c, s, start = next, s[wide:], false
+		case strings.ContainsRune("*_~|`[<@", c), c == ':' && anEmoji.MatchString(s), start && strings.ContainsRune("#->", c):
+			own += string(c)
 		}
-		opened = opened || c == '[' && !plain
-		closed = c == ']' && !plain
+		start = c == '\n' || start && unicode.IsSpace(c)
 		out.WriteRune(c)
+	}
+	if own != "" {
+		own = "signs that Discord reads, " + own
 	}
 	return out.String(), own
 }
 
+var (
+	address = regexp.MustCompile(`^https?://[^\s<]+`)
+	anEmoji = regexp.MustCompile(`^[\w~+-]+:`)
+)
+
+// boldInSlack says whether a text is a name in *bold* and nothing else: it stands on one
+// line and has a blank at neither end. In it Slack reads * _ ~ ` and :an_emoji:, which
+// can't be escaped, so there is none but a "_" between two letters or digits. "…" is
+// where a longer one is cut.
+func boldInSlack(s string) bool {
+	name, from := strings.CutPrefix(s, "*")
+	name, to := strings.CutSuffix(name, "*")
+	r := []rune(name)
+	if !from || !to || len(r) == 0 || unicode.IsSpace(r[0]) || unicode.IsSpace(r[len(r)-1]) {
+		return false
+	}
+	if r[len(r)-1] == '…' {
+		r = r[:len(r)-1]
+	}
+	word := func(i int) bool { return i >= 0 && i < len(r) && unicode.In(r[i], unicode.L, unicode.M, unicode.N) }
+	for i, c := range r {
+		if !word(i) && !strings.ContainsRune(" .,-", c) && !(c == '_' && word(i-1) && word(i+1)) {
+			return false
+		}
+	}
+	return true
+}
+
 // bySlack is docs.slack.dev: a text has 1 to 3000 characters, one in a header 150; a
-// message has 50 blocks, a section 10 fields of 2000, a context 10 elements.
+// message has 50 blocks, a section 10 fields of 2000, a context 10 elements. All texts of
+// the blocks have 10,000 together: Slack has such a limit, and does not say which.
 func bySlack(t *testing.T, payload []byte) (k taken) {
 	t.Helper()
 	k.reads = slackReads
@@ -140,10 +175,15 @@ func bySlack(t *testing.T, payload []byte) (k taken) {
 	k.number("blocks", len(p.Blocks), 1, 50)
 	// Else "@here", as it is typed, becomes a mention (automatic parsing).
 	asWritten := func(what string, x text) {
-		if x.Type != "plain_text" && !x.Verbatim {
+		switch {
+		case x.Type == "plain_text":
+		case !x.Verbatim:
 			k.refused = append(k.refused, what+" is neither plain_text nor verbatim")
+		case !boldInSlack(x.Text):
+			k.refused = append(k.refused, fmt.Sprintf("%s has signs that Slack reads: %.80q", what, x.Text))
 		}
 	}
+	all := 0
 	for _, b := range p.Blocks {
 		most := 3000
 		switch b.Type {
@@ -161,17 +201,18 @@ func bySlack(t *testing.T, payload []byte) (k taken) {
 			k.number("elements in a context", len(b.Elements), 1, 10)
 		}
 		if b.Text != nil {
-			k.text("the text of a "+b.Type, b.Text.Text, most)
+			all += k.text("the text of a "+b.Type, b.Text.Text, most)
 			asWritten("the text of a "+b.Type, *b.Text)
 		}
 		for _, f := range b.Fields {
-			k.text("a field", f.Text, 2000)
+			all += k.text("a field", f.Text, 2000)
 			asWritten("a field", f)
 		}
 		for _, e := range b.Elements {
-			k.text("an element", e.Text, 3000)
+			all += k.text("an element", e.Text, 3000)
 		}
 	}
+	k.number("characters in all blocks", all, 1, 10_000)
 	return k
 }
 
@@ -316,6 +357,12 @@ func (f filled) fits(t *testing.T, format string) {
 	if shown := f.fields - missing; shown < least {
 		t.Errorf("%s shows %d of %d fields, want at least %d", format, shown, f.fields, least)
 	}
+	// Nothing is left out that has room beside the few words of ours.
+	if f.form == 0 && longer == 1 && f.fields <= 40 && f.texts <= 2700 {
+		if all := f.fields * (f.names + f.texts); format == "slack" && all <= 9500 && missing > 0 {
+			t.Errorf("slack leaves out %d fields, and all have %d characters", missing, all)
+		}
+	}
 	long := size(f.letter) * longer
 	if f.fields == 1 && seen*long < min(f.texts-4, 900)-long {
 		t.Errorf("%s shows %d letters of a text of %d", format, seen, f.texts)
@@ -329,11 +376,11 @@ func (f filled) fits(t *testing.T, format string) {
 }
 
 // own are the signs that one of the chats reads as its own.
-const own = `&<>[]()\`
+const own = `&<>[]()\*_~|#-:@` + "`"
 
 // letters are what a text is made of: of one byte and of up to four, two that are one
 // for a reader, a flag, a family, and signs that take more room than they show.
-var letters = []string{"Z", "ü", "漢", "😀", "Z\u0301", "-🇩🇪", "👨\u200d👩\u200d👧", "&", "<", "[", `\`}
+var letters = []string{"Z", "ü", "漢", "😀", "Z\u0301", "-🇩🇪", "👨\u200d👩\u200d👧", "&", "<", "[", `\`, "*", "_", "`"}
 
 // TestAChatTakesEveryNotice is for each limit of either service: at it, one below and
 // one above, and far above.
@@ -359,6 +406,12 @@ func TestAChatTakesEveryNotice(t *testing.T) { // GRD-AC26, fix-end R2
 		}
 		add("all at once", filled{letter: l, form: 256, names: 256, texts: 1024, fields: 25})
 		add("all at once", filled{letter: l, form: 3000, names: 2000, texts: 3000, fields: 60})
+	}
+	for _, n := range []int{3, 4, 5, 10, 38, 39, 40, 41} { // about 10,000 in all
+		for _, all := range []int{9400, 9700, 9900, 10_000, 10_100} {
+			add("many fields", filled{letter: "ü", names: 4, texts: all/n - 4, fields: n})
+			add("many fields", filled{letter: "&", names: 60, texts: all/n - 60, fields: n})
+		}
 	}
 	for _, n := range append(around(5, 10, 25, 50, 240, 245, 250), 1, 1000) {
 		for _, long := range []int{4, 60, 200, 230, 1024, 3000} {
@@ -388,12 +441,22 @@ func TestAChatTakesEveryNotice(t *testing.T) { // GRD-AC26, fix-end R2
 // stands: in a value, short or long, in the name of a field, and in the form's name.
 func TestWhatAVisitorTypedAndAFormsNameShowInAChatNoticeAsTheyWereTyped(t *testing.T) { // GRD-AC26, fix-end R9
 	t.Parallel()
-	for _, typed := range []string{
+	texts := []string{
 		"a < b && c > d", "&amp; &lt;b&gt; &", "<!channel> <!here>", "@here @everyone @channel", "<@U123> <#C123> <@&5>",
 		"<https://a.example|other words>", "https://a.example/?a=1&b=2",
 		"[other words](https://a.example)", "[a](b) [c](d)", "[[a]](b)", "[a [b](c)](d)", "x](y) [z", "[a](<https://a.example>)",
-		`\[a](b)`, `\\[a](b)`, `[a\](b)`, `[a]\(b)`, `C:\new\`, `\`,
-	} {
+		`\[a](b)`, `\\[a](b)`, `[a\](b)`, `[a]\(b)`, `C:\new\`, `\`, `C:\übung`, ":smile: a:b:c", "- one\n- two", "1. one\n  > two\n  # three", "-# small", ">>> all",
+		"```\ncode\n```", "*", "a * b", " *a* ", "__a__ ~~b~~ ||c||", "*a_b*_c_", "Ann\nLee", "first_name", "_name_", "a__b",
+		"see https://a.example/a_b_c?d=~e~#f-g, or http://a.example/_x_", "https://a.example/x_(y)_z", "https://a.example/*x*_y_", "(https://a.example/_x_)",
+		"*https://a.example/_x_*", "<https://a.example/_x_>", "[https://a.example/_x_](https://b.example/_x_)", "HTTPS://A.EXAMPLE/_x_", "xhttps://a.example/_x_", "https://_ http:/_a_", "https://a.example/`x`|_y_|", "https://a.example/\\_x_",
+	}
+	// Every sign that either reads, at the start of a line, inside a word, around one,
+	// and doubled.
+	for _, sign := range "\\*_~|>#-<:@[]()`&" {
+		x := string(sign)
+		texts = append(texts, x+"word", x+" word", "a line\n"+x+" word\n"+x+"word", "wo"+x+"rd", x+"word"+x, x+x+"word"+x+x, "a "+x+"word"+x+", "+x+"b"+x)
+	}
+	for _, typed := range texts {
 		for format := range chats {
 			for where, m := range map[string]struct {
 				form string
@@ -408,6 +471,39 @@ func TestWhatAVisitorTypedAndAFormsNameShowInAChatNoticeAsTheyWereTyped(t *testi
 				if shows := notice(t, format, store.Form{ID: "f1", Name: m.form}, store.Submission{Data: m.data}); !strings.Contains(shows, typed) {
 					t.Errorf("%s: %q as %s shows as %.300q", format, typed, where, shows)
 				}
+			}
+		}
+	}
+}
+
+// TestAPlainAddressStaysAsItIsInADiscordNotice, so that it can be pressed: one of these
+// signs alone, whatever else is escaped beside it.
+func TestAPlainAddressStaysAsItIsInADiscordNotice(t *testing.T) { // fix-end Q1
+	t.Parallel()
+	for _, address := range []string{"https://a.example", "http://a.example/a_b_c/~me~/-x-/?q=1&r=a%20b+c#d-e", "https://me:pw@a.example:8080/_x_,_y_"} {
+		for _, typed := range []string{address, "*see* " + address + " (_new_)", "a_b\n" + address + "\n- c"} {
+			for _, payload := range posted(t, "discord", store.Form{ID: "f1", Name: "Contact"}, store.Submission{Data: map[string]string{"message": typed}}) {
+				var p struct {
+					Embeds []struct{ Fields []struct{ Value string } }
+				}
+				if err := json.Unmarshal(payload, &p); err != nil {
+					t.Fatal(err)
+				}
+				if len(p.Embeds) != 1 || len(p.Embeds[0].Fields) != 1 || !slices.Contains(strings.Fields(p.Embeds[0].Fields[0].Value), address) {
+					t.Errorf("%q in %q is sent as %+v", address, typed, p.Embeds)
+				}
+			}
+		}
+	}
+}
+
+// TestAnOrdinaryNameIsBoldInASlackNotice, beside a short value.
+func TestAnOrdinaryNameIsBoldInASlackNotice(t *testing.T) { // fix-end Q1
+	t.Parallel()
+	for _, name := range []string{"name", "first_name", "a_b_c", "E-Mail", "House no. 2, floor", "Straße", "名前"} {
+		for _, payload := range posted(t, "slack", store.Form{ID: "f1", Name: "Contact"}, store.Submission{Data: map[string]string{name: "Ann"}}) {
+			if !strings.Contains(string(payload), `"mrkdwn","text":"*`+name+`*"`) {
+				t.Errorf("%q is not bold: %s", name, payload)
 			}
 		}
 	}

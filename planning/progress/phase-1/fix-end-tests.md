@@ -9,6 +9,8 @@ Commit: the one with `Tests: phase-1/fix-end`. All were green together on a roug
 | R9 | limits_test.go: what a visitor typed, and a form's name, shows in a chat notice as it was typed; every notice of R2 is read as the chat shows it | red |
 | R3 | limits_test.go (all formats), quarantine_release_test.go (a released message), internal/handler/try_chat_test.go ("Test webhook") | red |
 | R4 | internal/mcpserver/gone_test.go: every tool that changes one message | red for delete and mark_read; mark_spam green |
+| Q1, Q4 | limits_test.go: each sign of formatting, where a line starts, in and around a word; a plain address stays whole on Discord; an ordinary name is bold on Slack; the blocks of a Slack notice have 10,000 characters | red; address and bold green |
+| Q2, Q3 | internal/handler/gone_test.go; waiting_test.go: a file whose emails can't be ended, and a computer that can't write | red; the last green |
 | R6 | internal/backup/backup_test.go `TestTheOperationsPageNamesAllThatIsNotInASnapshot` | red |
 | R7 | the score tests ask `DetailFields` (`asks`, `holds`); config asks `SPAM_THRESHOLD` | green, also with the six functions gone |
 
@@ -20,4 +22,4 @@ What the tests hold where the brief left it open:
 - Left-out fields are said as in the email, "And 2 more fields."; a cut text as "goes on" or "first N characters"; a cut name ends in "…". A field with no value is left out without a word.
 - A field with no name is "no name", in any phrase; the message's page says that. Blank is what `strings.TrimSpace` empties.
 - Two older webhook tests count characters now, not bytes.
-- Slack: the three signs as entities in every text, plain_text too, and `plain_text` or `"verbatim": true` in sections (docs.slack.dev, automatic parsing). Discord: a backslash before a sign, itself included, or a blank of no width between `]` and `(`; `*` and `_` are not held.
+- Slack: the three signs as entities in every text, plain_text too, and `plain_text` or `"verbatim": true` in sections (docs.slack.dev, automatic parsing). Discord: a backslash before a sign, read as docs.discord.com and its client do: an address goes on to the next blank or `<`, and a backslash in it would show. So one with other signs is escaped at its `:` too.
