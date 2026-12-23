@@ -23,7 +23,7 @@
   {{if .Organizations}}{{template "field" (dict "Name" "organization" "Label" "Organization" "Type" "select" "Options" .Organizations "Autosubmit" true "Hint" "It can't see your other organizations.")}}
   <button class="btn btn-secondary" type="submit" name="action" value="show" data-no-js>Show its forms</button>
   {{end -}}
-  {{if .Box}}{{template "limit" .Box}}{{else -}}
+  {{if .Box}}{{template "notice" .Box}}{{else -}}
   {{if .AskedFor}}
   {{/* Shown, not pre-ticked: a client asks for whatever the server advertises,
        so the request is not a recommendation. */}}

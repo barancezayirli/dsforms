@@ -22,22 +22,14 @@
 {{end}}
 
 {{/* notice: Kind (info, warning, error), Text, Link and LinkText; ID, for what
-     it is the reason of; Focus, on the one that says what an action did */}}
+     it is the reason of; Focus, on the one that says what an action did. A box of
+     what is not in a plan has a Title over its Text, Words after it (names
+     Strong), and its link is a Button */}}
 {{define "notice"}}
 <div class="notice notice-{{.Kind}}" {{with .ID}}id="{{.}}"{{end}} {{if eq .Kind "error"}}role="alert"{{else}}role="status"{{end}} {{if .Focus}}tabindex="-1" autofocus{{end}}>
   <svg class="i" aria-hidden="true"><use href="#ph-{{if .Icon}}{{.Icon}}{{else if eq .Kind "info"}}check-circle{{else if eq .Kind "warning"}}shield-warning{{else}}warning{{end}}"/></svg>
-  <span>{{.Text}}</span>
-  {{if .Link}}<a class="notice-link" href="{{.Link}}">{{.LinkText}}</a>{{end}}
-</div>
-{{end}}
-
-{{/* limit: what is not in the plan of the hosted service, and whom to ask. Icon,
-     Title, Text, Words after it (names Strong), Link and LinkText for one button */}}
-{{define "limit"}}
-<div class="limit">
-  <svg class="i" aria-hidden="true"><use href="#ph-{{.Icon}}"/></svg>
-  <div><strong>{{.Title}}</strong><p>{{.Text}}{{range .Words}}{{if .Strong}}<strong dir="auto">{{.Text}}</strong>{{else}}{{.Text}}{{end}}{{end}}</p></div>
-  {{if .Link}}<a class="btn btn-primary" href="{{.Link}}">{{.LinkText}}</a>{{end}}
+  <span>{{if .Title}}<strong>{{.Title}}</strong><br>{{end}}{{.Text}}{{range .Words}}{{if .Strong}}<strong dir="auto">{{.Text}}</strong>{{else}}{{.Text}}{{end}}{{end}}</span>
+  {{if .Link}}<a class="{{if .Button}}btn btn-primary{{else}}notice-link{{end}}" href="{{.Link}}">{{.LinkText}}</a>{{end}}
 </div>
 {{end}}
 

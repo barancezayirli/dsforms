@@ -168,7 +168,7 @@ type tokensData struct {
 
 	// Box says that the plan of the organization has no agents, and Closed that no token
 	// can be made here: for that, or because the plan can't be read.
-	Box    *limitBox
+	Box    limitBox
 	Closed bool
 }
 

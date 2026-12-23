@@ -235,7 +235,7 @@ type consentData struct {
 	// Asked is AskedFor, sent back so that it is shown again for another organization.
 	Asked string
 	// Box stands in place of the rights where the plan of the organization has no agents.
-	Box *limitBox
+	Box limitBox
 	// Question is the address of the question, for whoever is in no organization yet.
 	Question             string
 	NoneYet              bool

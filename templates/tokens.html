@@ -15,7 +15,7 @@
 
 {{if not .Enabled}}{{template "notice" (dict "Kind" "warning" "Text" "Agents are switched off on this server, so these tokens do nothing. Set MCP_ENABLED=true to turn them on.")}}{{end}}
 
-{{with .Box}}{{template "limit" .}}
+{{with .Box}}{{template "notice" .}}
 {{end -}}
 {{if .NewToken}}
 <div class="card">

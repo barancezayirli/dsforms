@@ -18,20 +18,13 @@ type More struct {
 	Owners  []string // the emails of those who can change the plan
 }
 
-// limitBox is what the part "limit" of parts.html shows: what is not in the plan, and whom
-// to ask. It has one button.
-type limitBox struct {
-	Icon, Title string
-	// Text is the sentence, and Words go on after it: names are set apart.
-	Text     string
-	Words    []Piece
-	Link     string
-	LinkText string
-}
+// limitBox is what the part "notice" of parts.html is given for what is not in the plan:
+// an icon, a title, a sentence and whom to ask, with one button. It is nil for none.
+type limitBox map[string]any
 
 // agentsBox is the box for whoever may, or may not, change the plan, and nil where the plan
 // has agents. A nil plan is an install's, which has them.
-func agentsBox(plan AgentsPlan, changesThePlan bool) (*limitBox, error) {
+func agentsBox(plan AgentsPlan, changesThePlan bool) (limitBox, error) {
 	if plan == nil {
 		return nil, nil
 	}
@@ -40,17 +33,18 @@ func agentsBox(plan AgentsPlan, changesThePlan bool) (*limitBox, error) {
 		return nil, err
 	}
 	const does = " to let an agent read, sort and set up your forms."
-	box := &limitBox{Icon: "robot", Title: "Agents are not in your plan", Link: "mailto:" + more.Contact, LinkText: "Ask us for more"}
+	box := limitBox{"Kind": "info", "Icon": "robot", "Title": "Agents are not in your plan",
+		"Link": "mailto:" + more.Contact, "LinkText": "Ask us for more", "Button": true}
 	switch {
 	case changesThePlan || len(more.Owners) == 0:
-		box.Text = "Upgrade" + does
+		box["Text"] = "Upgrade" + does
 	default:
 		who := ", the owner,"
 		if len(more.Owners) > 1 {
 			who = ", an owner,"
 		}
-		box.Text = "Ask "
-		box.Words = append(named(more.Owners, " or "), Piece{Text: who + " to upgrade" + does})
+		box["Text"] = "Ask "
+		box["Words"] = append(named(more.Owners, " or "), Piece{Text: who + " to upgrade" + does})
 	}
 	return box, nil
 }
