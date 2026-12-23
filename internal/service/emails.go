@@ -21,9 +21,11 @@ func readEmail(typed string) (string, error) {
 		return "", ErrNotAnEmail
 	}
 	local, domain, _ := strings.Cut(address, "@")
+	// A mail server takes no more bytes than these.
+	const longestLocal, longest = 64, 254
 	// sender takes some of these as they stand, for a mail server to judge.
 	// A domain has a dot: a name of one word is an address inside one network at most.
-	if local == "" || !strings.Contains(domain, ".") || strings.ContainsAny(local, `,;:<>()[]\`) || strings.ContainsAny(domain, `@<>()[],;:"\`) ||
+	if local == "" || len(local) > longestLocal || len(address) > longest || !strings.Contains(domain, ".") || strings.ContainsAny(local, `,;:<>()[]\`) || strings.ContainsAny(domain, `@<>()[],;:"\`) ||
 		strings.HasPrefix(domain, ".") || strings.HasSuffix(domain, ".") || strings.Contains(domain, "..") ||
 		strings.ContainsFunc(address, func(r rune) bool { return unicode.IsSpace(r) || unicode.IsControl(r) || r == '\uFEFF' }) {
 		return "", ErrNotAnEmail
