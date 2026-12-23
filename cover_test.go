@@ -16,7 +16,7 @@ import (
 // from anywhere but the project's own lines shows.
 const coverConf = "sensitive=^main\\.go$|^internal/vault/|^internal/desk/till[a-z]*\\.go$\ntooling=^internal/ruler/|^Makefile$\n"
 
-// coverProject is a small module with scripts/cover.sh and the workflow's tool in it.
+// coverProject is a small module with the two scripts that judge a coverage and the workflow's tool in it.
 func coverProject(t *testing.T, conf string, files map[string]string) string {
 	t.Helper()
 	here, err := filepath.Abs(".")
@@ -24,10 +24,6 @@ func coverProject(t *testing.T, conf string, files map[string]string) string {
 		t.Fatal(err)
 	}
 	dir := t.TempDir()
-	script, err := os.ReadFile("scripts/cover.sh")
-	if err != nil {
-		t.Fatal(err)
-	}
 	all := map[string]string{
 		"go.mod":                  "module shop.example/app\n\ngo 1.25\n",
 		"main.go":                 "package main\n\nfunc main() {}\n",
@@ -38,7 +34,13 @@ func coverProject(t *testing.T, conf string, files map[string]string) string {
 		"internal/ruler/ruler.go": "package ruler\n",
 		"Makefile":                "cover:\n",
 		".claude/workflow.conf":   conf,
-		"scripts/cover.sh":        string(script),
+	}
+	for _, script := range []string{"scripts/cover.sh", "scripts/go-test.sh"} {
+		text, err := os.ReadFile(script)
+		if err != nil {
+			t.Fatal(err)
+		}
+		all[script] = string(text)
 	}
 	for path, text := range files {
 		all[path] = text
@@ -64,7 +66,12 @@ func coverProject(t *testing.T, conf string, files map[string]string) string {
 // cover runs the check in a project and returns what it said and whether it let the project pass.
 func cover(t *testing.T, dir string, args ...string) (string, bool) {
 	t.Helper()
-	cmd := exec.Command(filepath.Join(dir, "scripts/cover.sh"), args...)
+	return script(t, dir, "scripts/cover.sh", args...)
+}
+
+func script(t *testing.T, dir, path string, args ...string) (string, bool) {
+	t.Helper()
+	cmd := exec.Command(filepath.Join(dir, path), args...)
 	cmd.Dir = dir
 	out, err := cmd.CombinedOutput()
 	var exit *exec.ExitError
@@ -316,5 +323,102 @@ func TestAPackageWithoutTestsCountsAsNothing(t *testing.T) { // T15-AC1
 	write(2)
 	if said, passed := cover(t, dir); passed || !strings.Contains(said, "the vault stays shut") {
 		t.Errorf("T15-AC1 a failing test passes the check, or it does not say which\n%s", said)
+	}
+}
+
+// TestSomePackagesAreHeldToTheirMinimum: a check of a task runs the packages it touches,
+// and those alone are judged, by the same numbers. One that ran and has no figure is short.
+func TestSomePackagesAreHeldToTheirMinimum(t *testing.T) { // T15-AC1
+	t.Parallel()
+	good := measured("/internal/lamp", "95.0")
+	for _, tc := range []struct{ name, saved, short string }{
+		{"one, at its limit", measured("/internal/vault", "90.0"), ""},
+		{"one, a tenth under it", measured("/internal/lamp", "80.0") + measured("/internal/vault", "89.9"), "internal/vault"},
+		{"none of them has a statement", "ok  \tshop.example/app/internal/lamp\t0.01s\tcoverage: [no statements]\n", ""},
+		{"one ran without a figure", good + "ok  \tshop.example/app/internal/vault\t0.01s\n", "internal/vault"},
+		{"one has no test files", good + "?   \tshop.example/app/internal/vault\t[no test files]\n", "internal/vault"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			dir := coverProject(t, coverConf, map[string]string{"saved.txt": tc.saved})
+			said, ok := cover(t, dir, "--only", filepath.Join(dir, "saved.txt"))
+			if ok != (tc.short == "") {
+				t.Errorf("T15-AC1 passes %v, want %q as the one that is short\n%s", ok, tc.short, said)
+			}
+			for _, pkg := range []string{".", "internal/desk", "internal/lamp", "internal/vault"} {
+				if got := names(said, pkg); got != (pkg == tc.short) {
+					t.Errorf("T15-AC1 %s is named as short: %v, want %v\n%s", pkg, got, pkg == tc.short, said)
+				}
+			}
+		})
+	}
+}
+
+// TestSomePackagesThatProveNothingAreRefused: work/cover.txt is there from an earlier run of
+// all, and a call that names no file must not be answered by it.
+func TestSomePackagesThatProveNothingAreRefused(t *testing.T) { // T15-AC1
+	t.Parallel()
+	good := measured("/internal/lamp", "95.0") + measured("/internal/vault", "95.0")
+	dir := coverProject(t, coverConf, map[string]string{
+		"work/cover.txt": good,
+		"empty.txt":      "",
+		"nobody.txt":     "\n",
+		"failed.txt":     good + "FAIL\tshop.example/app/internal/vault [build failed]\nFAIL\n",
+	})
+	if said, ok := cover(t, dir, "--only", "work/cover.txt"); !ok {
+		t.Fatalf("T15-AC1 nothing is wrong with the earlier one and it fails\n%s", said)
+	}
+	for name, args := range map[string][]string{
+		"no file":                 {"--only"},
+		"a file without a name":   {"--only", ""},
+		"two files":               {"--only", "work/cover.txt", "work/cover.txt"},
+		"a file that isn't there": {"--only", "none.txt"},
+		"an empty file":           {"--only", "empty.txt"},
+		"a file of no package":    {"--only", "nobody.txt"},
+		"a run that failed":       {"--only", "failed.txt"},
+	} {
+		if said, ok := cover(t, dir, args...); ok {
+			t.Errorf("T15-AC1 with %s it passes\n%s", name, said)
+		}
+	}
+}
+
+// TestARunOfSomePackagesJudgesEachOfThem: Go itself is run here, by the script of the gates,
+// since the case is what it says of a package whose tests never ran.
+func TestARunOfSomePackagesJudgesEachOfThem(t *testing.T) { // T15-AC1
+	t.Parallel()
+	const lit = "package %s\n\nfunc Lit() bool { return true }\n"
+	const test = "package %s\n\nimport \"testing\"\n\nfunc TestLit(t *testing.T) {\n\tif Lit() != %v {\n\t\tt.Fatal(\"it stays dark\")\n\t}\n}\n"
+	dir := coverProject(t, coverConf, map[string]string{
+		"internal/lamp/lamp.go":        fmt.Sprintf(lit, "lamp"),
+		"internal/lamp/lamp_test.go":   fmt.Sprintf(test, "lamp", true),
+		"internal/vault/vault.go":      fmt.Sprintf(lit, "vault"),
+		"internal/vault/vault_test.go": "package vault\n\nimport (\n\t\"os\"\n\t\"testing\"\n)\n\nfunc TestMain(*testing.M) { os.Exit(0) }\n",
+		"internal/bare/bare.go":        fmt.Sprintf(lit, "bare"),
+		"internal/types/types.go":      "package types\n\ntype Lamp struct{}\n",
+		"internal/dark/dark.go":        fmt.Sprintf(lit, "dark"),
+		"internal/dark/dark_test.go":   fmt.Sprintf(test, "dark", false),
+	})
+	run := func(pkgs ...string) (string, bool) {
+		t.Helper()
+		for i, pkg := range pkgs {
+			pkgs[i] = "./internal/" + pkg
+		}
+		return script(t, dir, "scripts/go-test.sh", pkgs...)
+	}
+	if said, ok := run("lamp"); !ok || !strings.Contains(said, "100.0%") {
+		t.Errorf("T15-AC1 a package with all its lines tested passes %v\n%s", ok, said)
+	}
+	said, ok := run("lamp", "vault", "bare", "types")
+	if ok || names(said, "internal/lamp") {
+		t.Errorf("T15-AC1 beside three without a test that ran it passes %v, or the good one is named\n%s", ok, said)
+	}
+	for _, pkg := range []string{"internal/vault", "internal/bare", "internal/types"} {
+		if !names(said, pkg) {
+			t.Errorf("T15-AC1 %s has no test that ran, and is not named\n%s", pkg, said)
+		}
+	}
+	if said, ok := run("lamp", "dark"); ok || !strings.Contains(said, "it stays dark") {
+		t.Errorf("T15-AC1 with a failing test it passes %v, or does not say which\n%s", ok, said)
 	}
 }

@@ -1,10 +1,11 @@
 #!/bin/bash
-# go test -race on the given packages, with a readable log on stdout and the JSON lines in work/test/go.jsonl.
+# go test -race -cover on the given packages, with a readable log on stdout and the JSON lines in work/test/go.jsonl.
+# Once they pass, each of them is judged against its coverage minimum (cover.sh), as GitHub does for all.
 #   scripts/go-test.sh [-skip <pattern>] <package>…
 cd "$(dirname "$0")/.." || exit 1
 mkdir -p work/test
 # -timeout is per package, so a hung test fails with its stack.
-go test -race -count=1 -timeout 5m -json "$@" > work/test/go.jsonl
+go test -race -cover -count=1 -timeout 5m -json "$@" > work/test/go.jsonl
 status=$?
 # A build error reaches stderr or a build-output line; a failed test's own output is printed for that test alone.
 jq -rs '
@@ -17,4 +18,8 @@ jq -rs '
    | map(select(.Action == "output" and ([.Package, .Test] as $t | $bad | index([$t]) != null)) | .Output) | add // ""),
   (.[] | select(.Test == null and (.Action == "pass" or .Action == "fail")) | "\(.Action)\t\(.Package)\t\(.Elapsed)s")
 ' work/test/go.jsonl || exit 1
-exit $status
+[ $status -eq 0 ] || exit $status
+# The closing line of every package, also of one that says no figure: cover.sh refuses that one.
+jq -r '.Package as $p | select(.Action == "output" and .Test == null) | .Output | select(test("^(ok  |[?]   )?\t") and contains($p))' \
+  work/test/go.jsonl > work/test/cover.txt || exit 1
+scripts/cover.sh --only work/test/cover.txt
