@@ -79,3 +79,4 @@
 - 2026-12-23 13:22 T11 done: gates passed at a4f7f1f
 - 2026-12-23 13:40 GitHub on a235f78: all green. The third of its three parts was at 262 of 300 seconds, so the tests run in five parts from now on, each test in exactly one
 - 2026-12-23 13:55 GitHub on aae8612: every Go part and coverage green, two browser tests red: they watch the split and still said three parts; the lead had pushed it without running them. They say five now, and the job names each part again, so a missing one is an error. One part with the same tests took 156 s and then 265 s on another runner: ten minutes for a package there too
+- 2026-12-23 13:58 GitHub on 62f85ed: all seven jobs green. The test author judged the split: right for all 2487 names, but the made-up names of the test that watches it had none at the new cut; added (b4a5578)
