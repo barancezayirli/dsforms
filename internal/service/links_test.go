@@ -5,6 +5,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/barancezayirli/formward/internal/access"
 	"github.com/barancezayirli/formward/internal/service"
 )
 
@@ -157,13 +158,13 @@ func TestAnInviteThatNoLongerWorks(t *testing.T) { // ORG-AC14
 
 	all, err := w.Invites(id)
 	w.must(err)
-	taken, err := w.TakeBackInvite(other, all[0].ID)
+	taken, err := w.TakeBackInvite(other, all[0].ID, omar.ID)
 	is(t, "ORG-R6 another organization takes it back", err, nil)
 	same(t, "ORG-R6 another organization takes it back", taken, false)
 	if _, err := w.LookAtInvite(newer); err != nil {
 		t.Errorf("ORG-R6 another organization ended it: %v", err)
 	}
-	taken, err = w.TakeBackInvite(id, all[0].ID)
+	taken, err = w.TakeBackInvite(id, all[0].ID, ada.ID)
 	is(t, "ORG-R7 taking it back", err, nil)
 	same(t, "ORG-R7 taking it back", taken, true)
 	dead("one taken back", newer)
@@ -203,8 +204,79 @@ func TestOnlyWhoMayInvitesSomebody(t *testing.T) { // ORG-AC14, ORG §5a
 					want = nil
 				}
 			}
-			_, _, err := w.CreateInvite(service.Invite{Organization: id, Email: "new@x.example", Role: role, By: by, Until: w.now.Add(time.Hour)})
+			email := by + "." + string(role) + "@x.example" // one of its own: whose another is counts too
+			_, _, err := w.CreateInvite(service.Invite{Organization: id, Email: email, Role: role, By: by, Until: w.now.Add(time.Hour)})
 			is(t, "ORG §5a "+by+" invites somebody as "+string(role), err, want)
 		}
+	}
+}
+
+// TestAnAdminNeitherReplacesNorTakesBackAnOwnersInvite. Whoever sent it and is an owner now
+// makes it one of an owner's, whatever it lets somebody be.
+func TestAnAdminNeitherReplacesNorTakesBackAnOwnersInvite(t *testing.T) { // ORG-AC14, M2
+	t.Parallel()
+	for _, role := range []service.Role{service.Owner, service.Admin, service.Member} {
+		t.Run(string(role), func(t *testing.T) {
+			t.Parallel()
+			w := newWorld(t)
+			ada, lea, omar, kim, jon, mia := w.account("ada"), w.account("lea"), w.account("omar"), w.account("kim"), w.account("jon"), w.account("mia")
+			id := w.organization("Boxworks", ada)
+			w.joins(id, ada, lea, service.Owner)
+			w.joins(id, ada, omar, service.Admin)
+			w.joins(id, ada, kim, service.Admin)
+			w.joins(id, ada, jon, service.Member)
+			w.organization("Mia's", mia)
+			invites := func(by access.User, email string, as service.Role) (string, service.Invite, error) {
+				return w.CreateInvite(service.Invite{Organization: id, Email: email, Role: as, By: by.ID, Until: w.now.Add(time.Hour)})
+			}
+			takes := func(what string, i service.Invite, by string, want error) {
+				t.Helper()
+				taken, err := w.TakeBackInvite(id, i.ID, by)
+				is(t, "M2 "+what, err, want)
+				same(t, "M2 "+what, taken, want == nil)
+			}
+
+			raw, hers, err := invites(ada, "eve@x.example", role)
+			w.must(err)
+			_, _, err = invites(omar, "Eve@x.example", service.Member)
+			is(t, "M2 an admin replaces it", err, service.ErrOwnersInvite)
+			takes("an admin takes it back", hers, omar.ID, service.ErrOwnersInvite)
+			for what, by := range map[string]string{"a member": jon.ID, "an owner of another one": mia.ID, "nobody": "nobody", "no name": ""} {
+				takes(what+" takes it back", hers, by, service.ErrMayNotInvite)
+			}
+			if still, err := w.LookAtInvite(raw); err != nil || still != hers {
+				t.Errorf("M2 after that it is %+v, %v; want %+v", still, err, hers)
+			}
+
+			_, leas, err := invites(lea, "eve@x.example", service.Member)
+			is(t, "M2 another owner replaces it", err, nil)
+			taken, err := w.TakeBackInvite(id, hers.ID, ada.ID)
+			is(t, "M2 the one that was replaced is taken back", err, nil)
+			same(t, "M2 the one that was replaced is taken back", taken, false)
+			takes("another owner takes it back", leas, ada.ID, nil)
+
+			_, _, err = invites(omar, "eve@x.example", service.Member)
+			w.must(err)
+			_, kims, err := invites(kim, "eve@x.example", service.Admin)
+			is(t, "M2 an admin replaces another admin's", err, nil)
+			takes("an admin takes back another admin's", kims, omar.ID, nil)
+			_, his, err := invites(omar, "eve@x.example", service.Member)
+			w.must(err)
+			takes("an owner takes back an admin's", his, ada.ID, nil)
+
+			// When its time is over it is none any more.
+			_, _, err = invites(ada, "eve@x.example", role)
+			w.must(err)
+			w.now = w.now.Add(time.Hour)
+			_, _, err = invites(omar, "eve@x.example", service.Member)
+			is(t, "M2 an admin invites whom an owner invited, after the end of that", err, nil)
+
+			// The one who sent it is no owner any more.
+			_, _, err = invites(lea, "eve@x.example", service.Member)
+			w.must(err)
+			w.must(w.SetRole(id, lea.ID, service.Admin))
+			_, _, err = invites(omar, "eve@x.example", service.Member)
+			is(t, "M2 an admin replaces one of somebody who is an admin by now", err, nil)
+		})
 	}
 }

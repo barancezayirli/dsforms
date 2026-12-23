@@ -9,10 +9,12 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"syscall"
 	"testing"
 
 	"github.com/barancezayirli/formward/internal/access"
 	"github.com/barancezayirli/formward/internal/dirstate"
+	"github.com/barancezayirli/formward/internal/ownprocess"
 	"github.com/barancezayirli/formward/internal/service"
 	"github.com/barancezayirli/formward/internal/sqlfile"
 	"github.com/barancezayirli/formward/internal/store"
@@ -327,5 +329,192 @@ func TestTheServerAndACommandCanOpenItForTheFirstTime(t *testing.T) { // ORG-AC2
 				t.Errorf("ORG-AC29 one of three that open it at once: %v", err)
 			}
 		}
+	}
+}
+
+// definitions is what the database keeps its rules by, and its indexes, as text.
+func definitions(t testing.TB, db *sql.DB) string {
+	t.Helper()
+	rows, err := db.Query("SELECT type || ' ' || name || ': ' || sql FROM sqlite_master WHERE type IN ('trigger', 'index') AND sql IS NOT NULL ORDER BY type, name")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rows.Close()
+	var all []string
+	for rows.Next() {
+		var one string
+		if err := rows.Scan(&one); err != nil {
+			t.Fatal(err)
+		}
+		all = append(all, one)
+	}
+	if err := rows.Err(); err != nil {
+		t.Fatal(err)
+	}
+	return strings.Join(all, "\n")
+}
+
+// asAnEarlierVersion is what makes the rules of a database those of an earlier version, which
+// had each by the same name and kept nothing with it, and one that is no more.
+func asAnEarlierVersion(t testing.TB, db *sql.DB) (statements []string) {
+	t.Helper()
+	rows, err := db.Query("SELECT type, name, sql FROM sqlite_master WHERE type = 'trigger' OR type = 'index' AND sql LIKE 'CREATE UNIQUE%'")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rows.Close()
+	statements = []string{"DROP TRIGGER IF EXISTS earlier_rule", "CREATE TRIGGER earlier_rule BEFORE INSERT ON organizations BEGIN SELECT RAISE(ABORT, 'earlier'); END"}
+	kinds := map[string]int{}
+	for rows.Next() {
+		var kind, name, makes string
+		if err := rows.Scan(&kind, &name, &makes); err != nil {
+			t.Fatal(err)
+		}
+		kinds[kind]++
+		statements = append(statements, "DROP "+kind+" IF EXISTS "+name)
+		if kind == "trigger" {
+			statements = append(statements, "CREATE TRIGGER "+name+" AFTER INSERT ON plans WHEN 0 BEGIN SELECT 'earlier'; END")
+		} else {
+			statements = append(statements, strings.Replace(makes, "CREATE UNIQUE", "CREATE", 1))
+		}
+	}
+	if err := rows.Err(); err != nil {
+		t.Fatal(err)
+	}
+	if kinds["trigger"] == 0 || kinds["index"] == 0 {
+		t.Fatalf("there are %v, so this tests nothing", kinds)
+	}
+	return statements
+}
+
+// have does these to the database, all or none.
+func (w *world) have(statements ...string) {
+	w.t.Helper()
+	tx, err := w.DB().Begin()
+	w.must(err)
+	defer tx.Rollback() //nolint:errcheck // no-op once Commit succeeds
+	for _, one := range statements {
+		if _, err := tx.Exec(one); err != nil {
+			w.t.Fatalf("%s: %v", one, err)
+		}
+	}
+	w.must(tx.Commit())
+}
+
+// TestACorrectedRuleReachesADatabaseThatIsThere: what an earlier version made is put right by
+// a start, also when several programs start at once, and what is kept in the tables stays.
+func TestACorrectedRuleReachesADatabaseThatIsThere(t *testing.T) { // ORG-AC13, ORG-AC29, M3
+	t.Parallel()
+	for _, atOnce := range []int{1, 3} {
+		t.Run(fmt.Sprint(atOnce, " at once"), func(t *testing.T) {
+			t.Parallel()
+			w := newWorld(t)
+			ada, omar := w.account("ada"), w.account("omar")
+			id := w.organization("Boxworks", ada)
+			w.joins(id, ada, omar, service.Admin)
+			want := definitions(t, w.DB())
+			w.have(asAnEarlierVersion(t, w.DB())...)
+			w.must(w.Close())
+
+			begin, ended := make(chan struct{}), make(chan error, atOnce)
+			for range atOnce {
+				go func() {
+					<-begin
+					m, err := service.Open(w.dir)
+					if err == nil {
+						if err = m.RemoveMember(id, ada.ID); errors.Is(err, service.ErrLastOwner) {
+							err = nil
+						} else {
+							err = fmt.Errorf("after a start the last owner is removed: %v", err)
+						}
+						err = errors.Join(err, m.Close())
+					}
+					ended <- err
+				}()
+			}
+			close(begin)
+			for range atOnce {
+				if err := <-ended; err != nil {
+					t.Errorf("M3 %v", err)
+				}
+			}
+			w.Main = w.opened()
+			if got := definitions(t, w.DB()); got != want {
+				t.Errorf("M3 after a start there are\n%s\nwant\n%s", got, want)
+			}
+			same(t, "M3 the people", w.people(id), "ada=owner omar=admin")
+			_, err := w.CreateAccount("ADA@x.example", passphrase, "2027-01")
+			is(t, "M3 a second account for one email", err, service.ErrEmailTaken)
+			_, err = w.CreateOrganization("Another", omar.ID)
+			is(t, "M3 a rule that is no more", err, nil)
+		})
+	}
+}
+
+// TestAStartThatCanNotPutTheRulesRightLeavesThemAll: here the data breaks one that is to come,
+// two accounts with one email. That is an error, and the file has the rules it had, all of them.
+func TestAStartThatCanNotPutTheRulesRightLeavesThemAll(t *testing.T) { // ORG-AC13, E15, M3
+	t.Parallel()
+	w := newWorld(t)
+	id := w.organization("Boxworks", w.account("ada"))
+	w.have(append(asAnEarlierVersion(t, w.DB()), "INSERT INTO users (id, username, password, is_default_password) VALUES ('again', 'ADA@x.example', 'x', 0)")...)
+	before := definitions(t, w.DB())
+	if m, err := service.Open(w.dir); err == nil {
+		m.Close()
+		t.Error("E15 the service starts with two accounts for one email")
+	}
+	if after := definitions(t, w.DB()); after != before {
+		t.Errorf("M3 after a start that failed there are\n%s\nwant\n%s", after, before)
+	}
+	same(t, "M3 the people", w.people(id), "ada=owner")
+}
+
+// TestOnlyItsOwnerReadsTheMainDatabase: the file that is made, and what stands beside it, are
+// for the account of the computer that runs the service, whatever that makes other files as.
+// One that is there keeps the rights somebody gave it.
+func TestOnlyItsOwnerReadsTheMainDatabase(t *testing.T) { // ORG-AC29, L1
+	t.Parallel()
+	if !ownprocess.Is(t) { // the mask is one for the whole process
+		return
+	}
+	rights := func(dir string) map[string]os.FileMode {
+		t.Helper()
+		files, err := os.ReadDir(dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		out := map[string]os.FileMode{}
+		for _, f := range files {
+			info, err := f.Info()
+			if err != nil {
+				t.Fatal(err)
+			}
+			out[f.Name()] = info.Mode().Perm()
+		}
+		return out
+	}
+	all := func(mode os.FileMode) map[string]os.FileMode {
+		return map[string]os.FileMode{"service.db": mode, "service.db-wal": mode, "service.db-shm": mode}
+	}
+	for _, mask := range []int{0, 0o022, 0o027, 0o077} {
+		before := syscall.Umask(mask)
+		t.Cleanup(func() { syscall.Umask(before) })
+		w := bare(t)
+		w.account("ada")
+		same(t, fmt.Sprintf("L1 with the mask %03o a new one has", mask), rights(w.dir), all(0o600))
+	}
+	syscall.Umask(0o022)
+	for _, mode := range []os.FileMode{0o640, 0o644} {
+		empty := &world{t: t, dir: t.TempDir(), now: noon}
+		empty.must(errors.Join(os.WriteFile(mainFile(empty.dir), nil, mode), os.Chmod(mainFile(empty.dir), mode)))
+		empty.Main = empty.opened()
+		empty.account("ada")
+		same(t, fmt.Sprintf("L1 an empty one that was there with %03o has", mode), rights(empty.dir), all(mode))
+
+		full := bare(t)
+		full.must(errors.Join(full.Close(), os.Chmod(mainFile(full.dir), mode)))
+		full.Main = full.opened()
+		full.account("ada")
+		same(t, fmt.Sprintf("L1 one that was there with %03o has", mode), rights(full.dir), all(mode))
 	}
 }

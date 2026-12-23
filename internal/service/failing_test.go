@@ -79,6 +79,10 @@ func reading() map[string]dbfail.Method[*filled] {
 		"InForce":             func(f *filled) error { return second(f.InForce(f.id)) },
 		"Tally":               func(f *filled) error { return second(f.Tally(f.id, "2027-03")) },
 		"Usage":               func(f *filled) error { return second(f.Usage(f.id)) },
+		"Addresses":           func(f *filled) error { return second(f.Addresses(f.id)) },
+		// Of access, and asked here for what the service does with an email.
+		"GetUserByUsername": func(f *filled) error { return second(f.GetUserByUsername("Ada <ada@x.example>")) },
+		"CheckPassword":     func(f *filled) error { return second(f.CheckPassword("Ada <ada@x.example>", passphrase)) },
 	}
 	out := map[string]dbfail.Method[*filled]{}
 	for name, ask := range reads {
@@ -91,7 +95,7 @@ func writing() map[string]dbfail.Method[*filled] {
 	writes := map[string]func(f *filled) error{
 		"CreateAccount": func(f *filled) error { return second(f.CreateAccount("jon@x.example", passphrase, "2027-01")) },
 		"CreateLink": func(f *filled) error {
-			return second(f.CreateLink(service.Link{UserID: f.ada.ID, For: service.VerifyEmail, Until: noon.Add(time.Hour)}))
+			return second(f.CreateLink(service.Link{UserID: f.ada.ID, For: service.VerifyEmail, Email: "ada@x.example", Until: noon.Add(time.Hour)}))
 		},
 		"UseLink":            func(f *filled) error { return second(f.UseLink(f.link, service.VerifyEmail)) },
 		"CreateOrganization": func(f *filled) error { return second(f.CreateOrganization("New", f.ada.ID)) },
@@ -102,7 +106,7 @@ func writing() map[string]dbfail.Method[*filled] {
 		"CreateInvite": func(f *filled) error {
 			return third(f.CreateInvite(service.Invite{Organization: f.id, Email: "new@x.example", Role: service.Admin, By: f.omar.ID, Until: noon.Add(time.Hour)}))
 		},
-		"TakeBackInvite": func(f *filled) error { return second(f.TakeBackInvite(f.id, f.inviteID)) },
+		"TakeBackInvite": func(f *filled) error { return second(f.TakeBackInvite(f.id, f.inviteID, f.ada.ID)) },
 		"Join":           func(f *filled) error { return second(f.Join(f.toShare, f.mia.ID)) },
 		"AddAddress":     func(f *filled) error { return f.AddAddress(f.id, service.AForm, "f2") },
 		"AddressGone":    func(f *filled) error { return f.AddressGone(f.id, "f1") },
@@ -115,6 +119,7 @@ func writing() map[string]dbfail.Method[*filled] {
 		"SetException": func(f *filled) error {
 			return f.SetException(service.Exception{Organization: f.id, Exception: plan.Exception{Change: planForms(5), LastDay: noon}, Why: "x"})
 		},
+		"DeleteUser":   func(f *filled) error { return f.DeleteUser(f.omar.ID) },
 		"EndException": func(f *filled) error { return f.EndException(f.id) },
 		"CopyTally":    func(f *filled) error { return f.CopyTally(f.id, "2027-03", service.Tally{Accepted: 9, Held: 9}) },
 		// What For gives, which writes the organization too.
@@ -137,6 +142,9 @@ func TestEveryMethodOfTheMainDatabaseIsAskedWhatItSaysInTrouble(t *testing.T) { 
 	accounts := reflect.TypeFor[*access.Accounts]()
 	for i := range accounts.NumMethod() {
 		elsewhere[accounts.Method(i).Name] = "in access"
+	}
+	for _, both := range []string{"GetUserByUsername", "CheckPassword", "DeleteUser"} {
+		delete(elsewhere, both)
 	}
 	for _, problem := range dbfail.Whole(reflect.TypeFor[*service.Main](), methods(), elsewhere) {
 		t.Errorf("E15 %s", problem)

@@ -397,3 +397,32 @@ func TestAnAddressLeadsToItsOrganizationForGood(t *testing.T) { // ORG-AC29
 		}
 	}
 }
+
+// TestTheAddressesOfAnOrganization are the forms and waitlists that are not gone, with when
+// each was added, so that one that was never made can be told from one that is being made.
+func TestTheAddressesOfAnOrganization(t *testing.T) { // ORG-R6
+	t.Parallel()
+	w := newWorld(t)
+	id, other := w.organization("Boxworks", w.account("ada")), w.organization("Other", w.account("omar"))
+	has := func(what, organization string, want ...service.Address) {
+		t.Helper()
+		got, err := w.Addresses(organization)
+		w.must(err)
+		for i := range got {
+			got[i].Since = got[i].Since.UTC()
+		}
+		same(t, "ORG-R6 the addresses "+what, got, want)
+	}
+	has("at first", id)
+	later := noon.Add(time.Minute)
+	w.must(w.AddAddress(id, service.AWaitlist, "z1"))
+	w.now = later
+	w.must(w.AddAddress(id, service.AForm, "f2"))
+	w.must(w.AddAddress(id, service.AForm, "f1"))
+	w.must(w.AddAddress(other, service.AForm, "f3"))
+	has("after three", id, service.Address{ID: "z1", Of: service.AWaitlist, Since: noon},
+		service.Address{ID: "f1", Of: service.AForm, Since: later}, service.Address{ID: "f2", Of: service.AForm, Since: later})
+	w.must(w.AddressGone(id, "z1"))
+	has("without one that is gone", id, service.Address{ID: "f1", Of: service.AForm, Since: later}, service.Address{ID: "f2", Of: service.AForm, Since: later})
+	has("of the other", other, service.Address{ID: "f3", Of: service.AForm, Since: later})
+}

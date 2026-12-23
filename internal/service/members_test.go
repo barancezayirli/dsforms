@@ -199,6 +199,62 @@ func TestInvitesEndWithWhoeverMayNoLongerSendThem(t *testing.T) { // ORG-AC14
 	}
 }
 
+// TestNobodyComesBackByAnInviteFromBefore they were taken out, or their account was deleted:
+// not by one that went to the address they have by then, nor by one to an address they had.
+func TestNobodyComesBackByAnInviteFromBefore(t *testing.T) { // ORG-AC14, M1
+	t.Parallel()
+	for how, goes := range map[string]func(w *world, id, who string) error{
+		"taken out":           (*world).removes,
+		"the account deleted": func(w *world, _, who string) error { return w.DeleteUser(who) },
+	} {
+		for when, later := range map[string][]string{
+			"the address they have": {"now@x.example"},
+			"an address they had":   {"now@x.example", "later@x.example"},
+		} {
+			t.Run(how+", an invite to "+when, func(t *testing.T) {
+				t.Parallel()
+				w := newWorld(t)
+				ada, omar, eve := w.account("ada"), w.account("omar"), w.account("eve")
+				id, other := w.organization("Boxworks", ada), w.organization("Other", eve)
+				w.joins(id, ada, omar, service.Member)
+				back := w.invites(id, ada, "NOW@x.example", service.Admin)
+				w.invites(id, ada, "hers@x.example", service.Member)
+				elsewhere := w.invites(other, eve, "now@x.example", service.Member)
+				for _, email := range later {
+					w.emailBecomes(omar, email)
+				}
+				w.must(goes(w, id, omar.ID))
+				same(t, "M1 the invites that wait", w.waiting(id), []string{"hers@x.example"})
+
+				again := omar
+				if how == "taken out" {
+					w.emailBecomes(omar, "now@x.example")
+				} else {
+					again = w.account("now")
+				}
+				_, err := w.Join(back, again.ID)
+				is(t, "M1 joining by the invite from before", err, service.ErrNotFound)
+				same(t, "M1 the people", w.people(id), "ada=owner")
+
+				// An invite from after that is a new one, and another organization's is its own.
+				w.joins(id, ada, access.User{ID: again.ID, Username: "now@x.example"}, service.Member)
+				same(t, "M1 invited again", w.people(id), "ada=owner now=member")
+				if how == "taken out" && len(later) == 1 {
+					_, err = w.Join(elsewhere, again.ID)
+					is(t, "M1 the other organization's", err, nil)
+				}
+			})
+		}
+	}
+}
+
+// emailBecomes gives an account another email, as T7 will.
+func (w *world) emailBecomes(who access.User, email string) {
+	w.t.Helper()
+	_, err := w.DB().Exec("UPDATE users SET username = ? WHERE id = ?", email, who.ID)
+	w.must(err)
+}
+
 func (w *world) removes(id, who string) error { return w.RemoveMember(id, who) }
 
 func becomes(role service.Role) func(w *world, id, who string) error {
@@ -222,6 +278,7 @@ func TestWhateverHappensAnOrganizationHasAnOwner(t *testing.T) { // ORG-AC13, OR
 		to, by int
 		role   service.Role
 		raw    string
+		id     string
 	}
 	type organization struct {
 		id      string
@@ -252,7 +309,7 @@ func TestWhateverHappensAnOrganizationHasAnOwner(t *testing.T) { // ORG-AC13, OR
 		now, member := o.is[who]
 		var step string
 		var got, want error
-		switch random.IntN(5) {
+		switch random.IntN(6) {
 		case 0:
 			step = fmt.Sprint("remove ", who)
 			got = w.RemoveMember(o.id, people[who].ID)
@@ -297,15 +354,19 @@ func TestWhateverHappensAnOrganizationHasAnOwner(t *testing.T) { // ORG-AC13, OR
 			by := random.IntN(len(people))
 			step = fmt.Sprint(by, " invites ", who, " as ", as)
 			var raw string
-			raw, _, got = w.CreateInvite(service.Invite{Organization: o.id, Email: people[who].Username, Role: as, By: people[by].ID, Until: w.now.Add(1e15)})
+			var made service.Invite
+			waits := slices.IndexFunc(o.invites, func(i invite) bool { return i.to == who })
+			raw, made, got = w.CreateInvite(service.Invite{Organization: o.id, Email: people[who].Username, Role: as, By: people[by].ID, Until: w.now.Add(1e15)})
 			switch {
 			case !may(o.is[by], as):
 				want = service.ErrMayNotInvite
 			case member:
 				want = service.ErrAlreadyMember
+			case waits >= 0 && o.is[o.invites[waits].by] == service.Owner && o.is[by] != service.Owner:
+				want = service.ErrOwnersInvite
 			default:
 				o.invites = slices.DeleteFunc(o.invites, func(i invite) bool { return i.to == who })
-				o.invites = append(o.invites, invite{who, by, as, raw})
+				o.invites = append(o.invites, invite{who, by, as, raw, made.ID})
 			}
 		case 4:
 			if len(o.invites) == 0 {
@@ -316,6 +377,21 @@ func TestWhateverHappensAnOrganizationHasAnOwner(t *testing.T) { // ORG-AC13, OR
 			_, got = w.Join(i.raw, people[i.to].ID)
 			o.is[i.to] = i.role
 			o.invites = slices.DeleteFunc(o.invites, func(other invite) bool { return other.to == i.to })
+		case 5:
+			if len(o.invites) == 0 {
+				continue
+			}
+			i := o.invites[random.IntN(len(o.invites))]
+			step = fmt.Sprint(who, " takes back what ", i.by, " sent to ", i.to)
+			_, got = w.TakeBackInvite(o.id, i.id, people[who].ID)
+			switch {
+			case !may(now, service.Member):
+				want = service.ErrMayNotInvite
+			case o.is[i.by] == service.Owner && now != service.Owner:
+				want = service.ErrOwnersInvite
+			default:
+				o.invites = slices.DeleteFunc(o.invites, func(other invite) bool { return other.id == i.id })
+			}
 		}
 		steps = append(steps, step)
 		o.invites = slices.DeleteFunc(o.invites, func(i invite) bool { return !may(o.is[i.by], i.role) })

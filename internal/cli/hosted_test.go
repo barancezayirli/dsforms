@@ -299,6 +299,37 @@ func TestACommandForPlansThatCannotWork(t *testing.T) { // ORG-AC16
 	}
 }
 
+// TestANewPlanSaysEverySettingThatIsLeftOut in one go, as it is typed, and not those that
+// were said.
+func TestANewPlanSaysEverySettingThatIsLeftOut(t *testing.T) { // ORG-AC16, L2
+	newHosted(t)
+	every := map[string]string{"name": "New", "forms": "3", "users": "2", "messages": "7", "held-days": "9", "notices": "yes", "waitlist-mail": "no", "agents": "yes"}
+	for _, given := range [][]string{{"name"}, {"forms"}, {"agents", "held-days"}, {"name", "forms", "users", "messages"}, {"messages", "waitlist-mail", "notices"},
+		{"name", "users", "messages", "held-days", "notices", "agents"}, {"first"}, {"first", "name"}} {
+		args := []string{"plan", "set", "pro"}
+		for _, name := range given {
+			value := every[name]
+			if name == "first" {
+				value = "yes"
+			}
+			args = append(args, name+"="+value)
+		}
+		out, errOut, code := run(args...)
+		if code != 1 || out != "" || strings.Count(errOut, "\n") != 1 {
+			t.Errorf("L2 %q ended with %d, %q and %q; want 1, nothing and one line", args, code, out, errOut)
+		}
+		words := strings.FieldsFunc(errOut, func(r rune) bool { return !unicode.IsLetter(r) && r != '-' })
+		for name := range every {
+			if says, left := slices.Contains(words, name), !slices.Contains(given, name); says != left {
+				t.Errorf("L2 of %q it says %q: %s is named %v, and left out %v", args, errOut, name, says, left)
+			}
+		}
+	}
+	if list := works(t, "plan", "list"); !strings.Contains(list, "no plan") {
+		t.Errorf("L2 a plan was made:\n%s", list)
+	}
+}
+
 // TestAStrangersWordsStayOnTheirLine: the name of an organization is typed by anybody, and a
 // terminal does what some signs say.
 func TestAStrangersWordsStayOnTheirLine(t *testing.T) { // ORG-AC16

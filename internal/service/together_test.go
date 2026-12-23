@@ -136,7 +136,7 @@ func TestAnInviteTakenBackAsSomebodyJoins(t *testing.T) { // ORG-AC14
 		var taken bool
 		got := w.atOnce(
 			func(m *service.Main) error { _, err := m.Join(raw, mia.ID); return err },
-			func(m *service.Main) (err error) { taken, err = m.TakeBackInvite(id, invite.ID); return err })
+			func(m *service.Main) (err error) { taken, err = m.TakeBackInvite(id, invite.ID, ada.ID); return err })
 		is(t, "ORG-R7 taking it back", got[1], nil)
 		people, want := w.people(id), "ada=owner mia=member"
 		if taken {
@@ -146,6 +146,34 @@ func TestAnInviteTakenBackAsSomebodyJoins(t *testing.T) { // ORG-AC14
 			is(t, "ORG-R7 joining", got[0], nil)
 		}
 		same(t, "ORG-R7 the people", people, want)
+	}
+}
+
+// TestAnOwnerAndAnAdminInviteOneAddressAtTheSameMoment: the owner's is the one that waits,
+// whichever comes first.
+func TestAnOwnerAndAnAdminInviteOneAddressAtTheSameMoment(t *testing.T) { // ORG-AC14, M2
+	t.Parallel()
+	for range 5 {
+		w := newWorld(t)
+		ada, omar := w.account("ada"), w.account("omar")
+		id := w.organization("Boxworks", ada)
+		w.joins(id, ada, omar, service.Admin)
+		invites := func(by access.User, role service.Role) func(m *service.Main) error {
+			return func(m *service.Main) error {
+				_, _, err := m.CreateInvite(service.Invite{Organization: id, Email: "eve@x.example", Role: role, By: by.ID, Until: noon.Add(time.Hour)})
+				return err
+			}
+		}
+		got := w.atOnce(invites(ada, service.Admin), invites(omar, service.Member))
+		is(t, "M2 the owner's", got[0], nil)
+		if got[1] != nil {
+			is(t, "M2 the admin's", got[1], service.ErrOwnersInvite)
+		}
+		all, err := w.Invites(id)
+		w.must(err)
+		if len(all) != 1 || all[0].By != ada.ID || all[0].Role != service.Admin {
+			t.Errorf("M2 these wait: %+v, want the owner's alone", all)
+		}
 	}
 }
 

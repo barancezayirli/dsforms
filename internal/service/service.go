@@ -29,10 +29,13 @@ var ErrNotFound = access.ErrNotFound
 var (
 	ErrNoTerms         = errors.New("no version of the terms was accepted")
 	ErrEmailTaken      = errors.New("there is an account with this email")
+	ErrNotAnEmail      = errors.New("this is not an email address")
 	ErrNotOpen         = errors.New("there is no plan for new organizations yet")
 	ErrOneOnFirstPlan  = errors.New("whoever made this organization has another free one, from the first plan")
 	ErrLastOwner       = errors.New("an organization always has an owner")
 	ErrMayNotInvite    = errors.New("this person may not invite somebody with this role")
+	ErrOwnersInvite    = errors.New("an owner sent this invite, so only an owner can replace it or take it back")
+	ErrNoMember        = errors.New("this person is not a member of the organization")
 	ErrAlreadyMember   = errors.New("this person is a member already")
 	ErrForSomebodyElse = errors.New("this invite was sent to another address")
 	ErrAddressTaken    = errors.New("this address belongs to a form or a waitlist already")

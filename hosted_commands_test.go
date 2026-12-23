@@ -31,6 +31,10 @@ func TestThePlansOfTheServiceInTheProgram(t *testing.T) { // ORG-AC16, ORG-AC29
 			t.Errorf("ORG-AC16 the plans are %q, %v", said, err)
 		}
 		p.holds(t, "service.db")
+		// L1: only the account that runs the service reads it.
+		if info, err := os.Stat(p.data("service.db")); err != nil || info.Mode().Perm() != 0o600 {
+			t.Errorf("L1 the main database has the rights %v, %v; want -rw-------", info.Mode().Perm(), err)
+		}
 	})
 	t.Run("on an install", func(t *testing.T) {
 		t.Parallel()

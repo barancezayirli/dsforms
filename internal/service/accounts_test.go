@@ -220,9 +220,7 @@ func TestAnAccountThatGoes(t *testing.T) { // ORG-AC13, ORG-AC14
 	its := w.token(id, omar)
 	w.invites(id, omar, "mia@x.example", service.Member)
 
-	if err := w.DeleteUser(ada.ID); err == nil {
-		t.Error("ORG-AC13 the account of the last owner is deleted")
-	}
+	is(t, "ORG-AC13 the account of the last owner", w.DeleteUser(ada.ID), service.ErrLastOwner)
 	is(t, "ORG-AC14 an admin's account", w.DeleteUser(omar.ID), nil)
 	is(t, "ORG-AC14 one in no organization", w.DeleteUser(eve.ID), nil)
 	same(t, "ORG-AC14 the people left", w.people(id), "ada=owner")

@@ -73,8 +73,10 @@ func (m *Main) LookAtInvite(raw string) (Invite, error) {
 	return i, nil
 }
 
-// TakeBackInvite ends one of an organization's, and says whether there was one.
-func (m *Main) TakeBackInvite(organization, id string) (bool, error) {
+// TakeBackInvite ends one of an organization's, and says whether there was one. by is the
+// account that asks: an owner, or an admin for what no owner sent (ErrOwnersInvite). For
+// anybody else it is ErrMayNotInvite.
+func (m *Main) TakeBackInvite(organization, id, by string) (bool, error) {
 	res, err := m.db.Exec("DELETE FROM invites WHERE organization_id = ? AND id = ?", organization, id)
 	if err != nil {
 		return false, fmt.Errorf("take back invite: %w", err)

@@ -1,6 +1,9 @@
 package service
 
-import "fmt"
+import (
+	"fmt"
+	"time"
+)
 
 // AddressOf is what a visitor's request is sent to.
 type AddressOf string
@@ -41,3 +44,13 @@ func (m *Main) OrganizationAt(id string) (organization string, err error) {
 	}
 	return organization, nil
 }
+
+// Address is a form or a waitlist that is not gone.
+type Address struct {
+	ID    string
+	Of    AddressOf
+	Since time.Time // when it was added, which is before it is made
+}
+
+// Addresses is the forms and waitlists of an organization that are not gone, the oldest first.
+func (m *Main) Addresses(organization string) ([]Address, error) { panic("todo") }
