@@ -138,10 +138,10 @@ func squeeze(word []byte) []byte {
 
 // gibberishToken returns the first token in value that trips the check and
 // whose word is not in counted yet, adds that word, and says whether there was
-// one. A word is the same in other capitals and with other signs around it. So the quarantine breakdown can show a
-// reviewer the exact text that held their submission. The token is returned
-// with its original casing: the check reads the capitals, and lowering it here
-// would misreport what matched.
+// one. So the quarantine breakdown can show a reviewer the exact text that held
+// their submission. The token is returned with its original casing: the check
+// reads the capitals, and lowering it here would misreport what matched. A word
+// is the same in other capitals and with other signs around it.
 //
 // Three kinds of token are skipped before scoring:
 //

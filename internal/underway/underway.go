@@ -177,8 +177,8 @@ func (w *Work) Every(kind string, interval time.Duration, do func()) {
 	}()
 }
 
-// At does something at each time that next names, until a stop begins. next
-// gives the first such time after the one it is asked about.
+// At does something at each time that next names, once a day at most, until a
+// stop begins. next gives the first such time after the one it is asked about.
 func (w *Work) At(kind string, next func(after time.Time) time.Time, do func()) {
 	go func() {
 		for due := next(w.now()); ; {
@@ -192,12 +192,22 @@ func (w *Work) At(kind string, next func(after time.Time) time.Time, do func()) 
 			if w.now().Before(due) {
 				continue
 			}
+			done := due
 			if !w.round(kind, do) {
 				return
 			}
-			due = next(w.now())
+			// A clock that was set back meanwhile names the day that is done.
+			if due = next(w.now()); sameDay(due, done) {
+				due = next(due)
+			}
 		}
 	}()
+}
+
+func sameDay(a, b time.Time) bool {
+	ay, am, ad := a.Date()
+	by, bm, bd := b.Date()
+	return ay == by && am == bm && ad == bd
 }
 
 // Whenever is Every for something that is also due at once, and each time it is
