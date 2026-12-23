@@ -276,7 +276,7 @@ Two jobs, both fast: spot the real one among the junk, and clear the rest. For e
 4. A real one that scored exactly the threshold
 5. One far over the threshold, with five reasons
 6. Held by a filter rule; marked as spam by hand
-7. Some picked: delete them
+7. Some picked: put them back, or delete them
 8. Empty the quarantine: confirm, with the number
 9. After "Not spam": it is back in the inbox, and the notification went out
 10. After "Not spam", but the email could not be sent

@@ -11,6 +11,7 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	"github.com/barancezayirli/formward/internal/oldname"
 	"github.com/barancezayirli/formward/internal/store"
@@ -122,8 +123,8 @@ func TestBuildSlack_HeaderTruncation(t *testing.T) {
 	var result slackPayload
 	json.Unmarshal(payload, &result)
 	headerText := result.Blocks[0].Text.Text
-	if len(headerText) > 150 {
-		t.Errorf("header text len = %d, want <= 150", len(headerText))
+	if n := utf8.RuneCountInString(headerText); n > 150 {
+		t.Errorf("header text len = %d, want <= 150", n)
 	}
 }
 
@@ -198,8 +199,8 @@ func TestBuildDiscord_FieldTruncation(t *testing.T) {
 	var result discordPayload
 	json.Unmarshal(payload, &result)
 	for _, f := range result.Embeds[0].Fields {
-		if len(f.Value) > 1024 {
-			t.Errorf("field value len = %d, want <= 1024", len(f.Value))
+		if n := utf8.RuneCountInString(f.Value); n > 1024 {
+			t.Errorf("field value len = %d, want <= 1024", n)
 		}
 	}
 }

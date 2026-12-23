@@ -260,7 +260,7 @@ func whyNot(kept string, tries int) string {
 		return "The mail server could not be reached."
 	case strings.HasPrefix(kept, "send mail: the address it goes to"):
 		return "An email can't be sent to this address."
-	case strings.HasSuffix(kept, "may have arrived."):
+	case strings.HasSuffix(kept, "may have arrived."), kept == store.ReasonRestored:
 		return kept
 	}
 	return "The email could not be sent."

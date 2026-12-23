@@ -6,6 +6,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/barancezayirli/formward/internal/dbfail"
 	"github.com/barancezayirli/formward/internal/store"
@@ -55,11 +56,18 @@ func TestATestMessageSaysHowItWent(t *testing.T) { // T15-AC2
 		}
 		path := "/admin/forms/" + tt.form + "/test-webhook"
 
+		began := time.Now().Truncate(time.Second) // a message is kept with whole seconds
 		asked := httptest.NewRequest("POST", path, nil)
 		asked.Header.Set("Accept", "text/html,*/*;q=0.8")
 		a := in.do(asked)
 		if a.code != 303 || a.to != "/admin/forms/"+tt.form+"/edit" || a.kind != tt.kind || a.told != tt.page {
 			t.Errorf("T15-AC2 %s, in a browser: %d to %q, told %q %q; want the settings with %q %q", tt.name, a.code, a.to, a.kind, a.told, tt.kind, tt.page)
+		}
+
+		if tt.sent > 0 {
+			if at := tt.chat.got[0].Sub.CreatedAt; at.Before(began) || at.After(time.Now()) {
+				t.Errorf("GRD-AC26 %s: the test message was sent at %v, want the time of the test, after %v", tt.name, at, began)
+			}
 		}
 
 		a = in.post(path, nil)

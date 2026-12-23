@@ -19,7 +19,7 @@ Every feature is in the self-hosted version, with no limits, unless it says **ho
 - **F8** Export: download a form's messages or a waitlist's signups as CSV, safe to open in a spreadsheet.
 
 ### Spam
-- **F9** Quarantine: suspicious messages are held for 30 days, never dropped, each with its score and the reasons; restore one (its notifications are then sent), delete it, empty the quarantine, or report a false positive.
+- **F9** Quarantine: suspicious messages are held for 30 days, never dropped, each with its score and the reasons; restore one or several (their notifications are then sent), delete one or several, empty the quarantine, or report a false positive.
 - **F10** Filter rules: block an email address, domain, IP address or range, always allow an email address, and add your own spam keywords; block or allow a sender straight from the quarantine, and see rules that can never match.
 - **F11** Sensitivity: set how strict the filter is, for everything or for one form.
 - **F12** Quarantine digest: a daily email about what is held.

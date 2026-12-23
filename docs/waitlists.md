@@ -86,7 +86,9 @@ Open a waitlist and click **Send broadcast**. It looks like the confirmation and
 takes the same template variables, filled in for each person. The queue is restart-safe: if the
 server dies mid-send it resumes where it stopped rather than starting over or
 double-sending. A delivery the mail server did not confirm is marked failed,
-with that reason, and is not sent again.
+with that reason, and is not sent again. After a backup is restored, an email
+that was still going out in it has ended: see
+[Backups](operations.md#backups).
 
 | Variable | Default | Description |
 |----------|---------|-------------|

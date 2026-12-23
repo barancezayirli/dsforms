@@ -24,7 +24,7 @@ type InvalidRuleError struct{ error }
 // into the table — an admin form, a "Block this sender" button in the
 // quarantine drawer, a future CLI — gets the same normalisation. Storing an
 // unnormalised value would quietly defeat both the UNIQUE constraint and the
-// plain string comparison that filter.Match relies on.
+// plain string comparison that rules.Match relies on.
 func (s *Store) AddFilterRule(kind, ruleType, value, note string) (screen.Rule, error) {
 	normalised, err := screen.NewRule(kind, ruleType, value)
 	if err != nil {

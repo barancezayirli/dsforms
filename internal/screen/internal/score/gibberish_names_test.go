@@ -13,7 +13,7 @@ import (
 )
 
 // Tests of the check for random letters against real names and words, and
-// against strings made at random. They ask Detail, as a submission does, and
+// against strings made at random. They ask DetailFields, as a submission does, and
 // know nothing of how the check decides.
 //
 // The names are in two files. names_open.txt is there to be read. Nobody who
@@ -23,7 +23,7 @@ import (
 
 // randomIn is the text of value that counts as random letters, if any does.
 func randomIn(value string) (string, bool) {
-	_, signals := Detail(map[string]string{"company": value})
+	_, signals := asks(map[string]string{"company": value})
 	for _, s := range signals {
 		if s.Check == CheckGibberish {
 			return s.Match, true
@@ -177,7 +177,7 @@ func TestAMessageOfARealSurnameCompanyAndPlaceIsNotHeld(t *testing.T) { // GRD-A
 					for _, company := range kinds["company"] {
 						for _, place := range kinds["place"] {
 							messages++
-							if IsSpam(map[string]string{"name": surname, "company": company, "address": place}) {
+							if holds(map[string]string{"name": surname, "company": company, "address": place}) {
 								held++
 								if half.named {
 									example = ", such as " + surname + ", " + company + ", " + place
@@ -212,7 +212,7 @@ func TestAHardSurnameCompanyAndStreetInOneMessageAreNotHeld(t *testing.T) { // G
 		{"name": "Nkosinathi Mthethwa", "company": "Mkhwanazi Holdings", "address": "Umhlanga"},
 		{"name": "MCKNIGHT", "company": "WRIGHT RHYTHMS LTD", "address": "KNIGHTSBRIDGE"},
 	} {
-		if score, signals := Detail(m); score >= DefaultThreshold {
+		if score, signals := asks(m); score >= DefaultThreshold {
 			t.Errorf("%v scores %d and is held: %+v", m, score, signals)
 		}
 	}
@@ -330,7 +330,7 @@ func TestAStretchedWordIsNoRandomLetters(t *testing.T) { // GRD-R23
 			}
 		}
 	}
-	if m := (map[string]string{"name": "Nooooooooo", "company": "hahahahahaha", "message": "Soooooooo good"}); IsSpam(m) {
+	if m := (map[string]string{"name": "Nooooooooo", "company": "hahahahahaha", "message": "Soooooooo good"}); holds(m) {
 		t.Errorf("%v is held", m)
 	}
 }

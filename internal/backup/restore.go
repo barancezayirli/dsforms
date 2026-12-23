@@ -2,8 +2,11 @@ package backup
 
 import (
 	"database/sql"
+	"errors"
 	"fmt"
 	"strings"
+
+	"github.com/barancezayirli/formward/internal/sqlfile"
 )
 
 // Store is what a restore needs of the database in service: the handle to look at
@@ -31,6 +34,10 @@ func Restore(s Store, uploadedPath string) error {
 		return rejected(err)
 	}
 	if err := s.CopyFrom(uploadedPath); err != nil {
+		// The last of making it ready is done there, and can fail for either.
+		if errors.Is(err, sqlfile.ErrNotMadeReady) {
+			return rejected(err)
+		}
 		return fmt.Errorf("%w: %w: %w", ErrRejected, ErrNotAttempted, err)
 	}
 	return nil

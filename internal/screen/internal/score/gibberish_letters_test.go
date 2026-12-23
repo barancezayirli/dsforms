@@ -86,7 +86,7 @@ func TestARealSpamMessageWithUnseenSignsIsHeldAsBefore(t *testing.T) { // GRD-AC
 			"message": afterEach("AvAJQuWVbvzQPBGpngyOW", sign),
 			"name":    afterEach("Gfngfxr", sign) + " " + afterEach("Viqymx", sign),
 		}
-		if score := Score(m); score < 6 || !IsSpam(m) {
+		if score, _ := asks(m); score < 6 || !holds(m) {
 			t.Errorf("with %U it scores %d, want at least 6, and held", []rune(sign), score)
 		}
 	}
@@ -117,8 +117,9 @@ func TestARandomStringInShortPartsIsFoundAsOftenAsBefore(t *testing.T) { // GRD-
 			}
 		}
 	}
-	if m := map[string]string{"name": "xkqzw-jvbpf", "message": "hgtrz.wqxkb.vncpd"}; !IsSpam(m) {
-		t.Errorf("%v scores %d and is not held", m, Score(m))
+	if m := map[string]string{"name": "xkqzw-jvbpf", "message": "hgtrz.wqxkb.vncpd"}; !holds(m) {
+		score, _ := asks(m)
+		t.Errorf("%v scores %d and is not held", m, score)
 	}
 }
 

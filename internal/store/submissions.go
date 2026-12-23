@@ -138,8 +138,7 @@ func (s *Store) ListSubmissions(formID string) ([]Submission, error) {
 
 // MarkRead marks a submission as read.
 func (s *Store) MarkRead(submissionID string) error {
-	_, err := s.conn().Exec("UPDATE submissions SET read = 1 WHERE id = ?", submissionID)
-	if err != nil {
+	if err := s.setRead(submissionID, true); err != nil {
 		return fmt.Errorf("mark read: %w", err)
 	}
 	return nil
@@ -151,9 +150,32 @@ func (s *Store) MarkRead(submissionID string) error {
 // mark things read can never undo a misclick. The unread badge counts this
 // column, so the two stay in step by construction.
 func (s *Store) MarkUnread(submissionID string) error {
-	_, err := s.conn().Exec("UPDATE submissions SET read = 0 WHERE id = ?", submissionID)
-	if err != nil {
+	if err := s.setRead(submissionID, false); err != nil {
 		return fmt.Errorf("mark unread: %w", err)
+	}
+	return nil
+}
+
+// setRead says ErrNotFound when there is no such submission. That no row changed
+// does not say so: the database can have been told to leave a row as it is.
+func (s *Store) setRead(submissionID string, read bool) error {
+	res, err := s.conn().Exec("UPDATE submissions SET read = ? WHERE id = ?", read, submissionID)
+	if err != nil {
+		return err
+	}
+	n, err := res.RowsAffected()
+	if err != nil {
+		return err
+	}
+	if n > 0 {
+		return nil
+	}
+	var there int
+	if err := s.conn().QueryRow("SELECT COUNT(*) FROM submissions WHERE id = ?", submissionID).Scan(&there); err != nil {
+		return err
+	}
+	if there == 0 {
+		return ErrNotFound
 	}
 	return nil
 }

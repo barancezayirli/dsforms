@@ -118,7 +118,7 @@ func (h *QuarantineHandler) renderRules(w http.ResponseWriter, r *http.Request, 
 	for _, rule := range rules {
 		// Every column is named explicitly. A rule with an unrecognised Kind used
 		// to land in Block by default, which told the operator a sender was
-		// blocked while filter.Match — which iterates only {KindAllow, KindBlock}
+		// blocked while rules.Match — which iterates only {KindAllow, KindBlock}
 		// — never matched it. Claiming a protection that does not exist is worse
 		// than omitting the row.
 		switch {

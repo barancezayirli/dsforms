@@ -2,6 +2,7 @@ package handler
 
 import (
 	"fmt"
+	"net/http/httptest"
 	"net/url"
 	"strings"
 	"testing"
@@ -166,4 +167,42 @@ func TestAHeldMessageSaysWhatGivingItBackSends(t *testing.T) { // T15-AC2
 			t.Errorf("T15-AC2 %s: it no longer says that it sends, nor that something is missing: %s", refused, a.words)
 		}
 	})
+}
+
+// goesAfterTheRead is the store of a message that somebody deletes right after it was
+// read.
+type goesAfterTheRead struct {
+	AdminStore
+	t *testing.T
+}
+
+func (s goesAfterTheRead) GetSubmission(id string) (store.Submission, error) {
+	sub, err := s.AdminStore.GetSubmission(id)
+	if err == nil {
+		if err := s.AdminStore.DeleteSubmission(id); err != nil {
+			s.t.Error(err)
+		}
+	}
+	return sub, err
+}
+
+// A message that goes while its page is made is not there, in the words for one that
+// never was: whole, and as the part that the inbox opens beside its list.
+func TestAMessageThatGoesWhileItIsOpenedIsNotFound(t *testing.T) { // fix-end Q2, T15-AC2
+	t.Parallel()
+	for id, part := range map[string]string{"s2": "", "s3": "1"} { // both unread
+		in, _ := newFilled(t)
+		open := func(id string) answered {
+			r := httptest.NewRequest("GET", "/admin/forms/f1/submissions/"+id, nil)
+			if part != "" {
+				r.Header.Set("X-Fragment", part)
+			}
+			return in.do(r)
+		}
+		never := open("never")
+		in.forms.Store = goesAfterTheRead{in.s, t}
+		if a := open(id); a.code != 404 || a.words != never.words || strings.Contains(a.body, "price list") || strings.Contains(a.body, "Thank you.") {
+			t.Errorf("part %q: %d, %.300q, want 404 and %.300q", part, a.code, a.words, never.words)
+		}
+	}
 }

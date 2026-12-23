@@ -1,7 +1,10 @@
 package main
 
 import (
+	"encoding/json"
 	"fmt"
+	"net/http"
+	"net/http/httptest"
 	"regexp"
 	"strings"
 	"sync"
@@ -9,6 +12,7 @@ import (
 	"time"
 
 	"github.com/barancezayirli/formward/internal/store"
+	"github.com/barancezayirli/formward/internal/webhook"
 )
 
 // "Not spam" (T11): what is sent, and what is said of it.
@@ -176,5 +180,41 @@ func TestNotSpamSaysWhatWasDone(t *testing.T) { // GRD-D18, spam.quarantine.9
 				}
 			}
 		})
+	}
+}
+
+// TestAReleasedMessageSaysWhenItWasSent: the owner's own program is told of it by the
+// real webhook, and the time is that of the message, not that of "Not spam".
+func TestAReleasedMessageSaysWhenItWasSent(t *testing.T) { // GRD-AC23, fix-end R3
+	t.Parallel()
+	got := make(chan string, 10)
+	chat := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+		var sent struct {
+			At string `json:"submitted_at"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&sent); err != nil {
+			t.Error(err)
+		}
+		got <- sent.At
+	}))
+	defer chat.Close()
+	r, s := testRouterWith(t, func(d *serverDeps) { d.webhook = webhook.NewSender() })
+	if err := s.CreateForm(store.Form{ID: "f1", Name: "Contact", WebhookURL: chat.URL}); err != nil {
+		t.Fatal(err)
+	}
+	held(t, s, "f1", "waited", 50*time.Hour, map[string]string{"name": "Ada"})
+	was, err := s.GetSubmission("waited")
+	if err != nil {
+		t.Fatal(err)
+	}
+	v := admin(t, r)
+	must(t, said(t, v, press(t, v, must(t, v.get("/admin/quarantine?sel=waited"), 200), openedAt, "Not spam")), 200)
+	select {
+	case at := <-got:
+		if want := was.CreatedAt.UTC().Format(time.RFC3339); at != want {
+			t.Errorf("GRD-AC26 the webhook says that it was sent at %s, want %s", at, want)
+		}
+	case <-time.After(20 * time.Second):
+		t.Fatal("GRD-AC23 the webhook was told nothing in 20 seconds")
 	}
 }

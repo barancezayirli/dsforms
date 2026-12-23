@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/barancezayirli/formward/internal/flash"
 	"github.com/barancezayirli/formward/internal/screen"
@@ -457,8 +458,9 @@ func (h *AdminHandler) tryWebhook(form store.Form) (reason string, sentOn bool) 
 		return "webhook sender not configured", false
 	}
 	sub := store.Submission{
-		ID:     "test",
-		FormID: form.ID,
+		ID:        "test",
+		FormID:    form.ID,
+		CreatedAt: time.Now().UTC(),
 		Data: map[string]string{
 			"name":    "Test User",
 			"email":   "test@example.com",

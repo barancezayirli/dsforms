@@ -218,6 +218,10 @@ func parent(real string) string {
 	return ""
 }
 
+// ErrNotMadeReady marks a failure to write into a database that is to be copied
+// in, before the copy.
+var ErrNotMadeReady = errors.New("the database to be copied could not be made ready")
+
 // ErrOwnDatabase marks a failure of a database that the program makes for
 // itself, to look at another file with: it says nothing about that file.
 var ErrOwnDatabase = errors.New("the program's own database failed")
