@@ -31,7 +31,7 @@
     <p class="card-body">You lose access to its messages at once.</p>
     <form method="POST" action="{{$.Root}}/admin/organization/leave"
           data-confirm-title="Leave {{isolate .Name}}?" data-confirm="{{.Ask}}">
-      <button class="btn btn-secondary" type="submit"><svg class="i" aria-hidden="true"><use href="#ph-sign-out"/></svg>Leave {{isolate .Name}}</button>
+      <button class="btn btn-secondary" type="submit"><svg class="i" aria-hidden="true"><use href="#ph-sign-out"/></svg><span class="rule-word">Leave {{isolate .Name}}</span></button>
     </form>
     {{end}}
   </div>

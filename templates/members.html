@@ -57,10 +57,10 @@
         {{if .Forms}}
         <div class="cluster">
           <form method="POST" action="{{$.Root}}/admin/members/invites/{{.ID}}/again">
-            <button class="btn btn-quiet" type="submit" aria-label="Send again to {{isolate .Email}}">Send again</button>
+            <button class="btn btn-quiet" type="submit">Send again</button>
           </form>
           <form method="POST" action="{{$.Root}}/admin/members/invites/{{.ID}}/back">
-            <button class="btn btn-quiet" type="submit" aria-label="Take back the invite to {{isolate .Email}}">Take back</button>
+            <button class="btn btn-quiet" type="submit">Take back</button>
           </form>
         </div>
         {{end}}

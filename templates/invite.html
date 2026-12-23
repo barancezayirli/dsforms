@@ -5,7 +5,7 @@
   {{if eq .State "other"}}
   <form class="stack" method="POST" action="/invite">
     <input type="hidden" name="do" value="signout">
-    <button class="btn btn-primary btn-block" type="submit">Sign out and use the other account</button>
+    <button class="btn btn-primary btn-block" type="submit"><span class="rule-word">Sign out and use the other account</span></button>
   </form>
   {{else if eq .State "join"}}
   <form method="POST" action="/invite">

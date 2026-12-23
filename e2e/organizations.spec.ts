@@ -456,7 +456,29 @@ test.describe('without a script', () => {
 });
 
 /** Sentences of these pages that no browser comes to, each with why. */
-const unseen: Record<string, string> = {};
+const unseen: Record<string, string> = Object.fromEntries(Object.entries({
+  'a state that another test here draws, or that the Go tests of the pages come to': [
+    'Your role', 'An owner or an admin can change the settings.', 'You lose access to its messages at once.',
+    'Its forms and people are kept apart from your other ones.', 'Work on this together', 'Invite someone to read and mark messages with you.',
+    'Sign out and use the other account', 'No, thanks', 'Sign in', 'You are signed in as', 'This invite is for someone else', 'It was sent to', 'Sign in as', 'to join.',
+    'This invite no longer works', 'An invite works once and for 7 days. Ask whoever invited you for a new one.',
+    'has no free place', 'All its places for people are taken. Ask', 'You are in', 'already', 'Go to Home',
+    'You use', 'No place is free for another one. Nothing changes for you.', 'You have a free organization already.',
+  ],
+  'a refusal, or a change that could not be made: the Go tests of the pages ask for each': [
+    'Accept the terms to go on.', 'Choose a role.', 'Only an owner can do this. Ask', 'Nobody was invited.', 'is a member already.',
+    'No place is free for another one.', 'Nothing was changed.', 'Type a name to go on.', 'A name has at most 60 letters.',
+    "A name can't be a web address. Leave the dot out.", 'A name has no line breaks and no hidden signs.',
+    'The email to', 'could not be sent.', 'days ago', 'Your changes were not saved. Try again.',
+  ],
+  'of the forms that write to whoever is out, which nothing here does': [
+    'Their', 'address is taken off', 'address could not be taken off', 'yet. Change it on each form.', 'address was taken off',
+    'You lose access at once, and your tokens and connected apps for it end. Invites you sent that still wait end too. Its forms and messages stay.',
+  ],
+  'no sentence of a page as it is written here: a date as Go names it, and what an error page is given where it can not be made': [
+    'Jan 2, 2006', 'January 2', 'Page not found', 'Something went wrong',
+  ],
+}).flatMap(([why, all]) => all.map((words) => [words, why])));
 
 // An install shows none of this, so its lists leave it out (pages.spec.ts, no-script.spec.ts): this comes to all of it.
 test('GRD-R11, ORG-AC34: every page and every form of the organizations is come to', async ({ browserOf, page, hosted, mail, allowStatus }) => {
