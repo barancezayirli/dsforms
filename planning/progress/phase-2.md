@@ -49,3 +49,4 @@
 - 2026-12-23 02:35 T10 begins with its first half, the organization's own database (phase-2/t10-store); its second half after T5
 - 2026-12-23 02:50 GitHub on 4bc36a6: browser and one half of the Go tests green, the other half ended at its limit of 5 minutes, nothing failed or hung; the root package has grown to it. fix/ci-three will make three parts of two
 - 2026-12-23 02:58 T10, first half: tests 1bf170e (37 red); its six picks taken; build started
+- 2026-12-23 03:07 T5 tests d3d1dd6, note cf56acf; its seven picks taken; build started
