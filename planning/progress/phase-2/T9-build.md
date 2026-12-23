@@ -46,3 +46,29 @@ TestTheFormOfALinkIsTakenFromEveryBrowser. e2e was not run.
 ### Red and not part B's
 `internal/cli` TestAStrangersWordsStayOnTheirLine makes an organization with a line break in its name, which
 `CreateOrganization` now refuses. It needs to write that name to the database, as `roles_pages_test.go` does.
+
+## Part B (pages, menu, letter, way in): commits f875e85 to 2bae31a
+
+All T9 tests of the `Tests:` commit pass, and `internal/hosted/organizations_test.go` keeps the package over its
+coverage minimum. Pictures, light and dark at 1280 and 320:
+`/private/tmp/claude-501/s/304821669649/scratchpad/t9b-shots-Dd4E/` (named after the drawn states).
+
+### Where it is
+- Pages: `internal/hosted/{organizations,members,invites}.go`; what they are given, `internal/handler/admin_people.go`.
+- The menu of organizations: `templates/base.html` (`details[data-switch]`), `hosted.Places`; Escape in `static/start.js`.
+- No CSS changed: an install is served the same bytes (`T2-same.go`).
+
+### Differs from a drawing
+- No tabs, Plan, Data or delete: there are no such features. Roles say what they can do today.
+- The menu opens in place, not as a card; its rows carry an icon, not an initial. A waiting invite shows no initial.
+- Join and "No, thanks" are stacked. "Save" stays by a role, shown once another one is picked (a script that sends on
+  choosing would act on each step of the arrow keys).
+- A full organization says "No place is free for another one. Nothing changes for you.", with no upgrade.
+- The question before leaving has "Cancel" and "Leave <name>". The old invite names nobody.
+
+### Words no drawing has
+Signed out with an account ("Sign in as <email> to join."), "You are in <name> already", "Sign out" under the first
+name, "Saved.", and the notices naming the forms an address was taken off.
+
+### Left
+- `wf test-check` waits for the test author to accept the changed lists (each commit has its `Test change:` lines).
