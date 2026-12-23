@@ -6,7 +6,10 @@
 // plan; there NoLimits answers.
 package plan
 
-import "time"
+import (
+	"fmt"
+	"time"
+)
 
 // Plan is what an organization gets. Each number is 0 or more, and 0 means none:
 // a Plan can't say "no limit". New makes one.
@@ -24,11 +27,68 @@ type Change struct {
 }
 
 // Check refuses a number below zero and names its setting.
-func (c Change) Check() error { panic("todo") }
+func (c Change) Check() error {
+	for _, s := range c.settings() {
+		if s.number != nil && *s.number < 0 {
+			return fmt.Errorf("%s: below zero", s.name)
+		}
+	}
+	return nil
+}
+
+// setting is one of a Change: its name, whether it is said, and its number if it
+// is one that is said.
+type setting struct {
+	name   string
+	said   bool
+	number *int
+}
+
+// settings is every setting of a Change, always in the same order.
+func (c Change) settings() []setting {
+	number := func(name string, n *int) setting { return setting{name, n != nil, n} }
+	return []setting{
+		number("forms", c.Forms),
+		number("users", c.Users),
+		number("messages", c.Messages),
+		number("held days", c.HeldDays),
+		{name: "notices", said: c.Notices != nil},
+		{name: "waitlist mail", said: c.WaitlistMail != nil},
+		{name: "agents", said: c.Agents != nil},
+	}
+}
+
+// over is p with what c says in place of what p has.
+func (c Change) over(p Plan) Plan {
+	take(&p.Forms, c.Forms)
+	take(&p.Users, c.Users)
+	take(&p.Messages, c.Messages)
+	take(&p.HeldDays, c.HeldDays)
+	take(&p.Notices, c.Notices)
+	take(&p.WaitlistMail, c.WaitlistMail)
+	take(&p.Agents, c.Agents)
+	return p
+}
+
+func take[T any](to, from *T) {
+	if from != nil {
+		*to = *from
+	}
+}
 
 // New makes a plan of a change that says everything. What is left out or below
 // zero is refused by name.
-func New(name string, c Change) (Plan, error) { panic("todo") }
+func New(name string, c Change) (Plan, error) {
+	if err := c.Check(); err != nil {
+		return Plan{}, err
+	}
+	for _, s := range c.settings() {
+		if !s.said {
+			return Plan{}, fmt.Errorf("%s: left out", s.name)
+		}
+	}
+	return c.over(Plan{Name: name}), nil
+}
 
 // Exception is what one organization has instead of its plan's settings, up to
 // the end of the UTC day LastDay is in. Without a LastDay it never holds.
@@ -38,14 +98,24 @@ type Exception struct {
 }
 
 // Effective is what holds at the time now. The zero Exception changes nothing.
-func Effective(p Plan, e Exception, now time.Time) Plan { panic("todo") }
+func Effective(p Plan, e Exception, now time.Time) Plan {
+	year, month, day := e.LastDay.UTC().Date()
+	over := time.Date(year, month, day+1, 0, 0, 0, 0, time.UTC)
+	if e.LastDay.IsZero() || !now.Before(over) {
+		return p
+	}
+	return e.over(p)
+}
 
 // Month is the calendar month in UTC that now is in, as "2027-01": what counts
 // are kept by.
-func Month(now time.Time) string { panic("todo") }
+func Month(now time.Time) string { return now.UTC().Format("2006-01") }
 
 // NextMonth is when the counts start again.
-func NextMonth(now time.Time) time.Time { panic("todo") }
+func NextMonth(now time.Time) time.Time {
+	year, month, _ := now.UTC().Date()
+	return time.Date(year, month+1, 1, 0, 0, 0, 0, time.UTC)
+}
 
 // Limit names one limit, so that a page can say which it is.
 type Limit string
@@ -74,20 +144,48 @@ type Room struct {
 }
 
 // Room is the answer for one limit. A limit it does not know has no room.
-func (p Plan) Room(l Limit, u Usage) Room { panic("todo") }
+func (p Plan) Room(l Limit, u Usage) Room {
+	switch l {
+	case Forms:
+		return Room{Limit: l, Used: u.Forms, Of: p.Forms}
+	case Users:
+		return Room{Limit: l, Used: u.Users, Of: p.Users}
+	case Messages:
+		return Room{Limit: l, Used: u.Messages, Of: p.Messages}
+	case Held:
+		return Room{Limit: l, Used: u.Held, Of: p.Messages}
+	default:
+		return Room{Limit: l}
+	}
+}
 
 // Full says that nothing more fits: no other form or person may be added, the
 // next message waits, the next held one can't be read.
-func (r Room) Full() bool { panic("todo") }
+func (r Room) Full() bool { return !r.Unlimited && r.Used >= r.Of }
 
 // Near says that four fifths or more are used. A limit of 0 is never near.
-func (r Room) Near() bool { panic("todo") }
+func (r Room) Near() bool {
+	// Of-Of/5 is four fifths of Of, rounded up, and no number is too big for it.
+	return !r.Unlimited && r.Of > 0 && r.Used >= r.Of-r.Of/5
+}
 
 // Fits is how many of n more there is room for.
-func (r Room) Fits(n int) int { panic("todo") }
+func (r Room) Fits(n int) int {
+	switch {
+	case n <= 0:
+		return 0
+	case r.Unlimited:
+		return n
+	case r.Full():
+		return 0
+	}
+	return min(n, r.Of-r.Used)
+}
 
 // NoLimits answers in a self-hosted install, where there is no plan to ask.
 type NoLimits struct{}
 
 // Room has no limit, whatever is used.
-func (NoLimits) Room(l Limit, u Usage) Room { panic("todo") }
+func (NoLimits) Room(l Limit, u Usage) Room {
+	return Room{Limit: l, Used: Plan{}.Room(l, u).Used, Unlimited: true}
+}
