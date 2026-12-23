@@ -2,7 +2,6 @@ package mail
 
 import (
 	"cmp"
-	"fmt"
 	"slices"
 	"strings"
 
@@ -58,11 +57,7 @@ func (m *Mailer) newMessage(form store.Form, sub store.Submission) (subject stri
 	})
 
 	if more := len(fields) - fieldsShown; more > 0 {
-		s := "s"
-		if more == 1 {
-			s = ""
-		}
-		l.MoreFacts = fmt.Sprintf("And %d more field%s. Open the message to see all of them.", more, s)
+		l.MoreFacts = sender.MoreFields(more) + " Open the message to see all of them."
 		fields = fields[:fieldsShown]
 	}
 	for _, f := range fields {

@@ -18,9 +18,6 @@ import (
 // A form's inbox, what can be done there, and the export. One message is in
 // submissions_reader.go.
 
-// pageSize is how many signups a waitlist's page lists (waitlist_admin.go).
-const pageSize = 20
-
 // formDetailData holds the data passed to form_detail.html.
 type formDetailData struct {
 	PageData

@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -392,6 +393,45 @@ func TestEveryCredentialTableIsEmptyInASnapshot(t *testing.T) {
 		if n != 0 {
 			t.Errorf("snapshot holds %d %s rows, want none", n, table)
 		}
+	}
+}
+
+// inWords is what the operations page calls the tables that are not in a snapshot, by
+// how their names begin.
+var inWords = map[string]string{"api_tokens": "API tokens", "sessions": "sessions", "oauth_": "OAuth connections"}
+
+// TestTheOperationsPageNamesAllThatIsNotInASnapshot: a reader decides by it how to keep
+// one. It is named where it is said, and again where it is said what is still in it.
+func TestTheOperationsPageNamesAllThatIsNotInASnapshot(t *testing.T) { // GRD-AC14, fix-end R6
+	t.Parallel()
+	content, err := os.ReadFile(filepath.Join("..", "..", "docs", "operations.md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, begins := range []string{"not in a snapshot.**", "A snapshot is still sensitive.**"} {
+		found := false
+		for _, part := range strings.Split(string(content), "\n\n") {
+			text := strings.Join(strings.Fields(part), " ")
+			if !strings.Contains(text, begins) {
+				continue
+			}
+			found = true
+			for _, table := range credentialTables {
+				named := false
+				for start, words := range inWords {
+					named = named || strings.HasPrefix(table, start) && strings.Contains(strings.ToLower(text), strings.ToLower(words))
+				}
+				if !named {
+					t.Errorf("%s is taken out of a snapshot, and docs/operations.md does not say so in %.120q", table, text)
+				}
+			}
+		}
+		if !found {
+			t.Errorf("docs/operations.md has no part with %q", begins)
+		}
+	}
+	if regexp.MustCompile(`(?i)\b(?:those|these) two\b`).Match(content) {
+		t.Error("docs/operations.md speaks of two tables that are taken out, and there are more")
 	}
 }
 

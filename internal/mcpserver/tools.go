@@ -919,8 +919,7 @@ func (s *Server) registerWriteTools(srv *mcp.Server) {
 		// different statements and a bare bool cannot tell them apart.
 		read := in.Read == nil || *in.Read
 
-		// Read first, so "no such submission" is a clear answer rather than an
-		// UPDATE that matches nothing and reports success.
+		// Read first: a token changes only what it reaches.
 		if _, err := s.inScope(req, in.SubmissionID); err != nil {
 			return nil, okOut{}, err
 		}
@@ -931,6 +930,9 @@ func (s *Server) registerWriteTools(srv *mcp.Server) {
 			verb, err = "read", s.store.MarkRead(in.SubmissionID)
 		} else {
 			err = s.store.MarkUnread(in.SubmissionID)
+		}
+		if errors.Is(err, store.ErrNotFound) { // gone since it was read
+			return nil, okOut{}, noSuchSubmission(in.SubmissionID)
 		}
 		if err != nil {
 			return nil, okOut{}, fmt.Errorf("marking %s: %w", verb, err)
@@ -1053,13 +1055,15 @@ func (s *Server) registerDeleteTools(srv *mcp.Server) {
 		if err := requireScope(req, ScopeDelete); err != nil {
 			return nil, okOut{}, err
 		}
-		// Read first so a delete that matched nothing is reported as "no such
-		// submission" rather than as a success. DeleteSubmission reports no
-		// count, so without this the caller cannot tell the two apart.
+		// Read first: a token deletes only what it reaches. What is gone by
+		// the time of the delete is reported the same way, never as a success.
 		if _, err := s.inScope(req, in.SubmissionID); err != nil {
 			return nil, okOut{}, err
 		}
 		if err := s.store.DeleteSubmission(in.SubmissionID); err != nil {
+			if errors.Is(err, store.ErrNotFound) {
+				return nil, okOut{}, noSuchSubmission(in.SubmissionID)
+			}
 			return nil, okOut{}, fmt.Errorf("deleting submission: %w", err)
 		}
 		return nil, okOut{OK: true, Message: "Submission " + in.SubmissionID + " deleted permanently."}, nil

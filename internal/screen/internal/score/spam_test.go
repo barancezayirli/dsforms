@@ -144,14 +144,14 @@ func TestScore(t *testing.T) {
 		tt := tt
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			if got := Score(tt.data); got != tt.want {
-				t.Errorf("Score() = %d, want %d", got, tt.want)
+			if got, _ := asks(tt.data); got != tt.want {
+				t.Errorf("the score is %d, want %d", got, tt.want)
 			}
 		})
 	}
 }
 
-func TestIsSpam(t *testing.T) {
+func TestWhatIsHeldAtTheDefaultThreshold(t *testing.T) {
 	t.Parallel()
 	tests := []struct {
 		name string
@@ -208,8 +208,8 @@ func TestIsSpam(t *testing.T) {
 		tt := tt
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			if got := IsSpam(tt.data); got != tt.want {
-				t.Errorf("IsSpam() = %v, want %v", got, tt.want)
+			if got := holds(tt.data); got != tt.want {
+				t.Errorf("held: %v, want %v", got, tt.want)
 			}
 		})
 	}
@@ -277,11 +277,11 @@ func TestRealFalsePositiveSubmissions(t *testing.T) {
 		tt := tt
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			if got := Score(tt.data); got != tt.wantScore {
-				t.Errorf("Score() = %d, want %d", got, tt.wantScore)
+			if got, _ := asks(tt.data); got != tt.wantScore {
+				t.Errorf("the score is %d, want %d", got, tt.wantScore)
 			}
-			if IsSpam(tt.data) {
-				t.Errorf("IsSpam() = true, want false (real submission must be kept)")
+			if holds(tt.data) {
+				t.Errorf("it is held (real submission must be kept)")
 			}
 		})
 	}
@@ -336,9 +336,9 @@ func TestRealSpamSamples(t *testing.T) {
 		tt := tt
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			got, signals := Detail(tt.data)
+			got, signals := asks(tt.data)
 			if got < tt.wantScore {
-				t.Errorf("Detail() score = %d, want at least %d", got, tt.wantScore)
+				t.Errorf("the score is %d, want at least %d", got, tt.wantScore)
 			}
 			others := 0
 			for _, s := range signals {
@@ -349,8 +349,8 @@ func TestRealSpamSamples(t *testing.T) {
 			if others != tt.wantOthers {
 				t.Errorf("the checks other than gibberish give %d, want %d: %+v", others, tt.wantOthers, signals)
 			}
-			if !IsSpam(tt.data) {
-				t.Errorf("IsSpam() = false, want true (real spam must be dropped)")
+			if !holds(tt.data) {
+				t.Errorf("it is not held (real spam must be dropped)")
 			}
 		})
 	}
@@ -385,8 +385,8 @@ func TestSQLInjectionProbesDropped(t *testing.T) {
 		tt := tt
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			if !IsSpam(tt.data) {
-				t.Errorf("IsSpam() = false, want true (SQL injection probe must be dropped)")
+			if !holds(tt.data) {
+				t.Errorf("it is not held (SQL injection probe must be dropped)")
 			}
 		})
 	}

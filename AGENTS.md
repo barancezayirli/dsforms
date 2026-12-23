@@ -206,7 +206,7 @@ Verified with `go list -f '{{join .Imports "\n"}}'`, not from memory:
 - `cli` → backup, config, mcpserver, store
 - `store` → screen, sender, sqlfile, underway · `screen` → sender · `config` → screen, sqlfile · `broadcaster` → letter, safe, store, underway
 - `mcpserver` → redact, screen, store
-- `auth`, `webhook` → store · `mail` → letter, sender, store · `ratelimit` → underway · `underway` → safe
+- `auth` → store · `webhook` → sender, store · `mail` → letter, sender, store · `ratelimit` → underway · `underway` → safe
 - `backup` → sqlfile
 - `letter` → sender
 - `flash`, `oauth`, `redact`, `safe`, `sender`, `sqlfile` and `urlsafe` import nothing from `internal/`

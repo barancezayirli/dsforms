@@ -216,17 +216,6 @@ func spamThreshold() int {
 	return clamped
 }
 
-// clampInt bounds v to [lo, hi].
-func clampInt(v, lo, hi int) int {
-	if v < lo {
-		return lo
-	}
-	if v > hi {
-		return hi
-	}
-	return v
-}
-
 func requireEnv(key string) string {
 	v := os.Getenv(key)
 	if v == "" {
