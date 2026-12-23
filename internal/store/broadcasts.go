@@ -62,6 +62,10 @@ const ReasonSentUnsaved = "delivered, but the result could not be saved"
 // arrived. Its delivery is given up, so that it is not sent twice.
 const ReasonUnconfirmed = "The mail server did not confirm this email, so it may have arrived."
 
+// ReasonRestored is kept for an email that waited in a backup, which does not
+// know whom it reached afterwards.
+const ReasonRestored = "Restored from a backup, so it may have been sent already."
+
 // Why a broadcast to a waitlist was not made.
 var (
 	ErrNobody       = errors.New("nobody is on the waitlist")
@@ -393,6 +397,28 @@ func (s *Store) SettleDeliveries() error {
 	return nil
 }
 
+// endWaitingEmails ends, in the database at path, which is not the one in
+// service, every email to a waitlist that is under way. Who was not sent one by
+// then is marked as given up.
+func endWaitingEmails(path string) (err error) {
+	db, _, err := openFile(path)
+	if err != nil {
+		return err
+	}
+	defer func() { err = errors.Join(err, db.Close()) }()
+	// What a start would put right first: some of these are known to have gone.
+	if err := (&Store{db: db}).SettleDeliveries(); err != nil {
+		return err
+	}
+	if _, err := db.Exec("UPDATE deliveries SET status = 'failed', error = ?, updated_at = datetime('now') WHERE status = 'pending'", ReasonRestored); err != nil {
+		return fmt.Errorf("end waiting deliveries: %w", err)
+	}
+	if _, err := db.Exec("UPDATE broadcasts SET status = ? WHERE status = ?", BroadcastStatusDone, BroadcastStatusSending); err != nil {
+		return fmt.Errorf("end waiting broadcasts: %w", err)
+	}
+	return nil
+}
+
 // MarkDeliverySent marks a delivery as sent.
 func (s *Store) MarkDeliverySent(id string) error {
 	// A try that was counted at its start was no failed one.
@@ -407,7 +433,8 @@ func (s *Store) MarkDeliverySent(id string) error {
 
 // MarkDeliveryFailed records a failed attempt, which a start has counted
 // already. The delivery stays 'pending' (eligible for retry) until attempts reach
-// maxAttempts, then becomes 'failed'.
+// maxAttempts, then becomes 'failed'. One that has ended never waits again,
+// however late an answer comes.
 func (s *Store) MarkDeliveryFailed(id, errMsg string, maxAttempts int) error {
 	_, err := s.conn().Exec(`
 		UPDATE deliveries
@@ -415,7 +442,7 @@ func (s *Store) MarkDeliveryFailed(id, errMsg string, maxAttempts int) error {
 		    error = ?,
 		    status = CASE WHEN attempts + 1 - `+underWay+` >= ? THEN 'failed' ELSE 'pending' END,
 		    updated_at = datetime('now')
-		WHERE id = ?`, errMsg, maxAttempts, id)
+		WHERE id = ? AND (status = 'pending' OR `+underWay+`)`, errMsg, maxAttempts, id)
 	if err != nil {
 		return fmt.Errorf("mark delivery failed: %w", err)
 	}
