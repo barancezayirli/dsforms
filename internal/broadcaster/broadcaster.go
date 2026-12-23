@@ -142,6 +142,23 @@ func (w *Worker) RunOnce() (int, error) {
 // have arrived stays as it was, with no try counted. The error is of a record
 // that could not be written.
 func (w *Worker) sendOne(d store.Delivery, bcache map[string]store.Broadcast) (bool, error) {
+	// Waited for before anything of this email is begun: a stop ends the wait, and
+	// the email stays to be sent.
+	var turn *Turns
+	if w.Mailer != nil {
+		turn = w.Turns
+	}
+	if !turn.take(w.Work.Stopping()) {
+		return false, nil
+	}
+	held := true
+	give := func() {
+		if held {
+			held = false
+			turn.give()
+		}
+	}
+	defer give()
 	done, ok := w.Work.Round("email")
 	if !ok {
 		return false, nil
@@ -193,6 +210,7 @@ func (w *Worker) sendOne(d store.Delivery, bcache map[string]store.Broadcast) (b
 	// it exhaust MaxAttempts and stop, which is what an erroring send
 	// already did.
 	sendErr := w.sendGuarded(d.Email, subject, mail)
+	give() // the others wait for the mail server, and for nothing of this one
 	// The stop ended the send. Its error names the address, and is not logged.
 	cut := errors.Is(sendErr, context.Canceled)
 	// What became of it, kept until the data takes it: asked again, the mail

@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -69,7 +70,7 @@ func (s *Store) classifyMissingHeld(id string) error {
 
 // heldColumns is the shared select list for held submissions. Kept in one place
 // so the column order can never drift between the list and single-row scans.
-const heldColumns = `id, form_id, data, ip, read, created_at, is_held, spam_score, held_threshold, notified, held_at, unread_text`
+const heldColumns = `id, form_id, data, ip, read, created_at, is_held, spam_score, held_threshold, notified, held_at, unread_text, chat_notice`
 
 // quarantinedSinceExpr is when a submission's time in quarantine started, in SQL:
 // held_at, or created_at where none was recorded. Submission.QuarantinedSince is the
@@ -125,13 +126,14 @@ func scanHeldExtra(sc dbconn.RowScanner, extra ...any) (Submission, error) {
 		heldInt  int
 		notified int
 		unread   int
+		chat     int
 	)
 	// held_at is scanned into any for the reason access's scanAPIToken gives: the driver
 	// hands back a time.Time for a real value and a plain string for the ''
 	// that means "not held".
 	var heldAt any
 	dest := []any{&sub.ID, &sub.FormID, &rawData, &sub.IP, &readInt, &sub.CreatedAt,
-		&heldInt, &sub.SpamScore, &sub.HeldThreshold, &notified, &heldAt, &unread}
+		&heldInt, &sub.SpamScore, &sub.HeldThreshold, &notified, &heldAt, &unread, &chat}
 	if err := sc.Scan(append(dest, extra...)...); err != nil {
 		return Submission{}, err
 	}
@@ -140,6 +142,7 @@ func scanHeldExtra(sc dbconn.RowScanner, extra ...any) (Submission, error) {
 	sub.Read = readInt == 1
 	sub.IsHeld = heldInt == 1
 	sub.Notified = notified == 1
+	sub.ChatOwed, sub.ChatTold = chat == chatOwed, chat == chatTold
 	// One above the allowance for spam leaves here without what its sender typed.
 	// Only while it is held: a version before this one can restore it, and then
 	// it is a message like any other.
@@ -379,6 +382,10 @@ func (s *Store) DeleteHeld(ids []string, forms access.FormScope) (int, error) {
 	return total, nil
 }
 
+// HeldWithoutDays is how long a held message without days of its own is kept: every one
+// of an install.
+const HeldWithoutDays = 30 * 24 * time.Hour
+
 // PurgeHeldOlderThan deletes held submissions that entered quarantine before
 // cutoff and returns how many went. A message marked as spam gets the full
 // retention window from the day it was marked, however old the message is.
@@ -387,7 +394,11 @@ func (s *Store) DeleteHeld(ids []string, forms access.FormScope) (int, error) {
 // The caller supplies the cutoff rather than a duration so the sweep is
 // testable without sleeping.
 func (s *Store) PurgeHeldOlderThan(cutoff time.Time) (int, error) {
-	n, err := deleteHeldWhere(s.conn(), HeldFilter{Forms: access.AllForms(), HeldBefore: cutoff, undated: true})
+	where, args := HeldFilter{Forms: access.AllForms(), HeldBefore: cutoff, undated: true}.where()
+	n, err := s.inPieces(func() (int, error) {
+		return changed(s.conn().Exec("DELETE FROM submissions WHERE rowid IN (SELECT rowid FROM submissions"+where+" LIMIT ?)",
+			append(slices.Clone(args), Piece)...))
+	})
 	if err != nil {
 		return 0, fmt.Errorf("purge held: %w", err)
 	}

@@ -84,6 +84,21 @@ func roomy() Allowance { return Allow(time.Now(), 1000, 1000, 14) }
 func second[T any](_ T, err error) error        { return err }
 func third[T, U any](_ T, _ U, err error) error { return err }
 
+// someOwed leaves s1 to be told of, s2 as somebody is at telling of it, and chen owed a
+// confirmation.
+func (w *world) someOwed(t *testing.T) {
+	t.Helper()
+	for _, one := range []string{
+		"UPDATE submissions SET notified = 0, chat_notice = 1 WHERE id IN ('s1', 's2')",
+		"UPDATE submissions SET sending_until = '9999-01-01 00:00:00' WHERE id = 's2'",
+		"UPDATE waitlist_entries SET confirm_owed = 1 WHERE id = 'chen'",
+	} {
+		if _, err := w.DB().Exec(one); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
 // reads is every method that only reads, and what it answers.
 func reads() map[string]func(w *world) (any, error) {
 	all := access.AllForms()
@@ -138,6 +153,8 @@ func reads() map[string]func(w *world) (any, error) {
 		"Tally":                   func(w *world) (any, error) { return w.Tally(time.Now().UTC().Format("2006-01")) },
 		"Waiting":                 func(w *world) (any, error) { return w.Waiting(all) },
 		"GoesIn":                  func(w *world) (any, error) { return w.GoesIn("h1", roomy()) },
+		"OwedMessages":            func(w *world) (any, error) { ids, _, err := w.OwedMessages(0); return ids, err },
+		"OwedEntries":             func(w *world) (any, error) { ids, _, err := w.OwedEntries(0); return ids, err },
 	}
 }
 
@@ -192,6 +209,12 @@ func methods() map[string]dbfail.Method[*world] {
 		"ReleaseWaiting": func(w *world) error { return second(w.ReleaseWaiting(roomy())) },
 		"DropWaiting":    func(w *world) error { return second(w.DropWaiting(time.Now().AddDate(0, 2, 0))) },
 		"DropHeld":       func(w *world) error { return second(w.DropHeld(time.Now().AddDate(0, 0, 15))) },
+		"MarkChatTold":   func(w *world) error { return w.MarkChatTold("s1") },
+		"ClaimMessage":   func(w *world) error { return third(w.ClaimMessage("s1", time.Now(), 2)) },
+		"ClaimEntry":     func(w *world) error { return third(w.ClaimEntry("chen", time.Now(), 2)) },
+		"SendFailed":     func(w *world) error { return second(w.SendFailed("s2")) },
+		"EntrySent":      func(w *world) error { return w.EntrySent("chen") },
+		"EntryFailed":    func(w *world) error { return second(w.EntryFailed("chen")) },
 	}
 	out := map[string]dbfail.Method[*world]{
 		// Asked again: there is nothing to do, or something was seen before.
@@ -234,6 +257,7 @@ func TestWhatTheDataCanNotGiveIsAnError(t *testing.T) { // T15-AC2
 	}
 	w := aWorld(t)
 	w.someWait(t)
+	w.someOwed(t)
 	dbfail.Refused(t, w.DB(), w, methods())
 }
 
@@ -247,6 +271,7 @@ func TestAWriteThatFailsHalfWayKeepsNothing(t *testing.T) { // T15-AC2
 	}
 	w := aWorld(t)
 	w.someWait(t)
+	w.someOwed(t)
 	if half := dbfail.Half(t, w.DB(), w, methods()); half < 24 {
 		t.Errorf("there are %d second tables, so this tests little of it", half)
 	}

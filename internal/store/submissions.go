@@ -90,6 +90,9 @@ type Submission struct {
 	// hidden, is counted on no rule, also once it can be read: the count would
 	// tell whose it is. It is not a column: a read leaves it empty.
 	RuleID string
+	// ChatOwed says that the chat of the form is still to be told of one that was
+	// given back or let in, and ChatTold that it was, so that it is not again.
+	ChatOwed, ChatTold bool
 }
 
 // ListSubmissions returns all submissions for a form.

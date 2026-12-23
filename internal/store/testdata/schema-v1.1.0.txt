@@ -255,7 +255,7 @@ CREATE TABLE submissions (
     held_threshold INTEGER NOT NULL DEFAULT 0,
     held_at        DATETIME NOT NULL DEFAULT '',
     notified       INTEGER NOT NULL DEFAULT 1
-, waits_until DATETIME NOT NULL DEFAULT '', held_until DATETIME NOT NULL DEFAULT '', unread_text INTEGER NOT NULL DEFAULT 0)
+, waits_until DATETIME NOT NULL DEFAULT '', held_until DATETIME NOT NULL DEFAULT '', unread_text INTEGER NOT NULL DEFAULT 0, chat_notice INTEGER NOT NULL DEFAULT 0, send_tries INTEGER NOT NULL DEFAULT 0, sending_until DATETIME NOT NULL DEFAULT '')
 
 table submissions_fts ON submissions_fts
 CREATE VIRTUAL TABLE submissions_fts USING fts5(
@@ -299,7 +299,7 @@ CREATE TABLE waitlist_entries (
     email       TEXT NOT NULL,
     data        TEXT NOT NULL DEFAULT '{}',
     ip          TEXT NOT NULL DEFAULT '',
-    created_at  DATETIME NOT NULL DEFAULT (datetime('now')), waits_until DATETIME NOT NULL DEFAULT '',
+    created_at  DATETIME NOT NULL DEFAULT (datetime('now')), waits_until DATETIME NOT NULL DEFAULT '', confirm_owed INTEGER NOT NULL DEFAULT 0, send_tries INTEGER NOT NULL DEFAULT 0, sending_until DATETIME NOT NULL DEFAULT '',
     UNIQUE(waitlist_id, email)
 )
 

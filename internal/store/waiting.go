@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"slices"
 	"time"
 
 	"github.com/barancezayirli/formward/internal/access"
@@ -492,6 +493,14 @@ func (s *Store) ReleaseHeld(ids []string, a Allowance) (Released, error) {
 			if err != nil {
 				return err
 			}
+			// Where there are limits a night sends what is left, so whoever gives
+			// one back holds it first: nobody else tells of it meanwhile.
+			if !a.unlimited {
+				if _, err := tx.Exec("UPDATE submissions SET sending_until = ? WHERE id = ?",
+					dbconn.Timestamp(now.Add(sendingFor)), h.ID); err != nil {
+					return err
+				}
+			}
 			out.In = append(out.In, sub)
 		}
 		return nil
@@ -539,15 +548,21 @@ func (s *Store) Waiting(forms access.FormScope) ([]WaitingDay, error) {
 	return days, nil
 }
 
-// LetIn is what was let in, the oldest first, and with it all that still has to be sent.
+// Piece is how many rows one write of the work of a night changes at most, so that a
+// visitor or a page waits for no more than that one.
+const Piece = 100
+
+// LetIn is what was let in, the oldest first.
 type LetIn struct {
 	Messages []Submission
 	Entries  []WaitlistEntry
+	Months   []string // in which they are counted, each once
 }
 
-// ReleaseWaiting lets in what waits, the oldest first, messages and sign-ups together. Each
-// counts in the month in which it began to wait: so a new month alone frees none, and more
-// room frees as many as there is more. Each is answered once.
+// ReleaseWaiting lets in what waits, the oldest first, messages and sign-ups together, a
+// Piece at most: fewer is all that there is room for. Each counts in the month in which it
+// began to wait: so a new month alone frees none, and more room frees as many as there is
+// more. Each is answered once, and noted as still to be told of.
 func (s *Store) ReleaseWaiting(a Allowance) (LetIn, error) {
 	var out LetIn
 	err := s.write("release waiting", func(tx *sql.Tx) error {
@@ -560,12 +575,18 @@ func (s *Store) ReleaseWaiting(a Allowance) (LetIn, error) {
 		}
 		full := map[string]bool{} // so that a month without room is asked once
 		for _, w := range all {
+			if len(out.Messages)+len(out.Entries) == Piece {
+				break
+			}
 			if full[w.month] {
 				continue
 			}
 			in, err := a.admit(tx, w.month, Tally{Accepted: 1})
 			if err != nil {
 				return err
+			}
+			if in && !slices.Contains(out.Months, w.month) {
+				out.Months = append(out.Months, w.month)
 			}
 			switch {
 			case !in:
@@ -592,32 +613,51 @@ func (s *Store) ReleaseWaiting(a Allowance) (LetIn, error) {
 	return out, nil
 }
 
+// inPieces has piece delete, a Piece at most each time, until there is nothing left of it or
+// a stop begins, and says how many went.
+func (s *Store) inPieces(piece func() (int, error)) (total int, err error) {
+	for {
+		n, err := piece()
+		total += n
+		if err != nil || n < Piece || s.Work.Stopped() {
+			return total, err
+		}
+	}
+}
+
 // DropWaiting deletes what has waited for more than a month, and says how many went.
 func (s *Store) DropWaiting(now time.Time) (int, error) {
-	var gone int
-	err := s.write("drop waiting", func(tx *sql.Tx) error {
-		over := dbconn.Timestamp(now)
-		messages, err := changed(tx.Exec("DELETE FROM submissions WHERE is_held = ? AND waits_until < ?", stateWaits, over))
-		if err != nil {
+	over := dbconn.Timestamp(now)
+	gone, err := s.inPieces(func() (gone int, err error) {
+		err = s.write("drop waiting", func(tx *sql.Tx) error {
+			messages, err := changed(tx.Exec("DELETE FROM submissions WHERE rowid IN "+
+				"(SELECT rowid FROM submissions WHERE is_held = ? AND waits_until < ? LIMIT ?)", stateWaits, over, Piece))
+			if err != nil {
+				return err
+			}
+			entries, err := changed(tx.Exec("DELETE FROM waitlist_entries WHERE rowid IN "+
+				"(SELECT rowid FROM waitlist_entries WHERE NOT ("+onList+") AND waits_until < ? LIMIT ?)", over, Piece-messages))
+			gone = messages + entries
 			return err
+		})
+		if err != nil {
+			return 0, err
 		}
-		entries, err := changed(tx.Exec("DELETE FROM waitlist_entries WHERE NOT ("+onList+") AND waits_until < ?", over))
-		gone = messages + entries
-		return err
+		return gone, nil
 	})
-	if err != nil {
-		return 0, err
-	}
-	return gone, nil
+	return gone, err
 }
 
 // DropHeld deletes the held messages whose own last day is over, and says how many went.
 // One without is PurgeHeldOlderThan's, and only such a one is.
 func (s *Store) DropHeld(now time.Time) (int, error) {
-	n, err := changed(s.conn().Exec("DELETE FROM submissions WHERE is_held = ? AND held_until <> '' AND held_until < ?",
-		stateHeld, dbconn.Timestamp(now)))
+	n, err := s.inPieces(func() (int, error) {
+		return changed(s.conn().Exec("DELETE FROM submissions WHERE rowid IN "+
+			"(SELECT rowid FROM submissions WHERE is_held = ? AND held_until <> '' AND held_until < ? LIMIT ?)",
+			stateHeld, dbconn.Timestamp(now), Piece))
+	})
 	if err != nil {
-		return 0, fmt.Errorf("drop held: %w", err)
+		return n, fmt.Errorf("drop held: %w", err)
 	}
 	return n, nil
 }
@@ -636,15 +676,22 @@ func changed(res sql.Result, err error) (int, error) {
 func toInbox(tx *sql.Tx, id string, from int) (Submission, error) {
 	return scanHeld(tx.QueryRow(
 		"UPDATE submissions SET is_held = ?, read = 0, held_at = '', held_until = '', unread_text = 0, waits_until = '' "+
+			// One that nobody was told of is now to be told of.
+			", chat_notice = CASE WHEN notified = 0 AND chat_notice = 0 THEN ? ELSE chat_notice END "+
 			"WHERE id = ? AND is_held = ? RETURNING "+heldColumns,
-		stateInbox, id, from))
+		stateInbox, chatOwed, id, from))
 }
 
 // toList puts a sign-up that waits on its waitlist, and reads it as the list has it.
 func toList(tx *sql.Tx, waitlistID, id string) (WaitlistEntry, error) {
-	if _, err := tx.Exec("UPDATE waitlist_entries SET waits_until = '' WHERE id = ?", id); err != nil {
+	if _, err := tx.Exec("UPDATE waitlist_entries SET waits_until = '', confirm_owed = 1 WHERE id = ?", id); err != nil {
 		return WaitlistEntry{}, err
 	}
+	return listed(tx, waitlistID, id)
+}
+
+// listed is one sign-up that is on its waitlist, with its position.
+func listed(tx *sql.Tx, waitlistID, id string) (WaitlistEntry, error) {
 	rows, err := tx.Query(entrySelectWithPosition+" AND e.id = ?", waitlistID, id)
 	if err != nil {
 		return WaitlistEntry{}, err

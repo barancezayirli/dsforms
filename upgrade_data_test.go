@@ -57,6 +57,14 @@ var columnsSince = map[string]string{
 	"submissions.held_until":       "held_until = ''",
 	"submissions.unread_text":      "unread_text = 0",
 	"waitlist_entries.waits_until": "waits_until = ''",
+	// What is still to be told of one that was given back or let in: nothing of a row that
+	// an old version wrote.
+	"submissions.chat_notice":        "chat_notice = 0",
+	"submissions.send_tries":         "send_tries = 0",
+	"submissions.sending_until":      "sending_until = ''",
+	"waitlist_entries.confirm_owed":  "confirm_owed = 0",
+	"waitlist_entries.send_tries":    "send_tries = 0",
+	"waitlist_entries.sending_until": "sending_until = ''",
 }
 
 func inPlace(old *oldInstall, condition string) string {
