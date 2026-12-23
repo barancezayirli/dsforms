@@ -3,7 +3,6 @@ package store
 import (
 	"database/sql"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"log"
 	"time"
@@ -69,7 +68,7 @@ func (s *Store) ListWaitlists() ([]WaitlistSummary, error) {
 		SELECT w.id, w.name, w.redirect, w.confirm_subject, w.confirm_body, w.created_at,
 		       COUNT(e.id) AS entry_count
 		FROM waitlists w
-		LEFT JOIN waitlist_entries e ON e.waitlist_id = w.id
+		LEFT JOIN waitlist_entries e ON e.waitlist_id = w.id AND e.` + onList + `
 		GROUP BY w.id
 		ORDER BY w.created_at DESC, w.id DESC
 	`)
@@ -126,66 +125,17 @@ func (s *Store) DeleteWaitlist(id string) error {
 // CreateEntry puts a sign-up on a waitlist, unless its address is there already.
 // Addresses that differ only in A to Z and a to z are one person's, and the one
 // that was typed first is kept. It returns the position of that person, the
-// oldest where the list has both spellings, and whether they were there.
+// oldest where the list has both spellings, and whether they were there. It knows
+// no limit (TakeEntry does).
 func (s *Store) CreateEntry(e WaitlistEntry) (position int, alreadyJoined bool, err error) {
-	if e.Email == "" {
-		return 0, false, fmt.Errorf("create entry: email must not be empty")
-	}
-	rawData := e.RawData
-	if rawData == "" {
-		rawData = "{}"
-	}
-	// One transaction, which has the turn to write from its start: of two who
-	// join at once, the second finds the first. And a sign-up is not kept when
-	// its place can't be told, or the visitor would hear that it was not taken
-	// and never get the confirmation.
-	tx, err := s.conn().Begin()
-	if err != nil {
-		return 0, false, fmt.Errorf("create entry: %w", err)
-	}
-	defer func() {
-		if undo := tx.Rollback(); undo != nil && !errors.Is(undo, sql.ErrTxDone) {
-			log.Printf("create entry: rollback: %v", undo)
-		}
-	}()
-	// NOCASE folds A to Z alone, and not LIKE: _ and % are letters of an address.
-	var row int64
-	err = tx.QueryRow(`SELECT rowid FROM waitlist_entries
-		WHERE waitlist_id = ? AND email = ? COLLATE NOCASE ORDER BY rowid LIMIT 1`,
-		e.WaitlistID, e.Email).Scan(&row)
-	switch {
-	case err == nil:
-		alreadyJoined = true
-	case errors.Is(err, sql.ErrNoRows):
-		res, err := tx.Exec(
-			"INSERT INTO waitlist_entries (id, waitlist_id, email, data, ip) VALUES (?, ?, ?, ?, ?)",
-			e.ID, e.WaitlistID, e.Email, rawData, e.IP,
-		)
-		if err != nil {
-			return 0, false, fmt.Errorf("create entry: %w", err)
-		}
-		if row, err = res.LastInsertId(); err != nil {
-			return 0, false, fmt.Errorf("create entry: its row: %w", err)
-		}
-	default:
-		return 0, false, fmt.Errorf("create entry: look for the address: %w", err)
-	}
-
-	err = tx.QueryRow("SELECT COUNT(*) FROM waitlist_entries WHERE waitlist_id = ? AND rowid <= ?",
-		e.WaitlistID, row).Scan(&position)
-	if err != nil {
-		return 0, alreadyJoined, fmt.Errorf("create entry: position: %w", err)
-	}
-	if err := tx.Commit(); err != nil {
-		return 0, alreadyJoined, fmt.Errorf("create entry: commit: %w", err)
-	}
-	return position, alreadyJoined, nil
+	j, err := s.TakeEntry(e, NoLimit())
+	return j.Position, j.Already, err
 }
 
 // CountEntries returns the number of entries on a waitlist.
 func (s *Store) CountEntries(waitlistID string) (int, error) {
 	var n int
-	err := s.conn().QueryRow("SELECT COUNT(*) FROM waitlist_entries WHERE waitlist_id = ?", waitlistID).Scan(&n)
+	err := s.conn().QueryRow("SELECT COUNT(*) FROM waitlist_entries WHERE waitlist_id = ? AND "+onList, waitlistID).Scan(&n)
 	if err != nil {
 		return 0, fmt.Errorf("count entries: %w", err)
 	}
@@ -222,7 +172,7 @@ const entrySelectWithPosition = `
 	       (SELECT COUNT(*) FROM waitlist_entries e2
 	        WHERE e2.waitlist_id = e.waitlist_id AND e2.rowid <= e.rowid) AS position
 	FROM waitlist_entries e
-	WHERE e.waitlist_id = ?`
+	WHERE e.waitlist_id = ? AND e.` + onList
 
 // ListEntriesPaged returns a page of entries in the order of their position, the
 // first to join first.
@@ -260,12 +210,12 @@ func (s *Store) DeleteEntry(waitlistID, id string) error {
 		DELETE FROM deliveries
 		WHERE (status = 'pending' OR `+underWay+`)
 		  AND broadcast_id IN (SELECT id FROM broadcasts WHERE waitlist_id = ?)
-		  AND email = (SELECT email FROM waitlist_entries WHERE id = ? AND waitlist_id = ?)`,
+		  AND email = (SELECT email FROM waitlist_entries WHERE id = ? AND waitlist_id = ? AND `+onList+`)`,
 		waitlistID, id, waitlistID)
 	if err != nil {
 		return fmt.Errorf("delete entry: its waiting emails: %w", err)
 	}
-	result, err := tx.Exec("DELETE FROM waitlist_entries WHERE id = ? AND waitlist_id = ?", id, waitlistID)
+	result, err := tx.Exec("DELETE FROM waitlist_entries WHERE id = ? AND waitlist_id = ? AND "+onList, id, waitlistID)
 	if err != nil {
 		return fmt.Errorf("delete entry: %w", err)
 	}

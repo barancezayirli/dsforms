@@ -90,7 +90,7 @@ func (s *Store) BroadcastToWaitlist(b Broadcast, shown *int) (int, error) {
 	if err := insertBroadcast(tx, b); err != nil {
 		return 0, fmt.Errorf("broadcast to waitlist: %w", err)
 	}
-	rows, err := tx.Query("SELECT email FROM waitlist_entries WHERE waitlist_id = ? ORDER BY rowid DESC", b.WaitlistID)
+	rows, err := tx.Query("SELECT email FROM waitlist_entries WHERE waitlist_id = ? AND "+onList+" ORDER BY rowid DESC", b.WaitlistID)
 	if err != nil {
 		return 0, fmt.Errorf("broadcast to waitlist: its people: %w", err)
 	}
@@ -302,7 +302,7 @@ func (s *Store) DeliveryRecipient(deliveryID string) (Recipient, error) {
 		FROM deliveries d
 		JOIN broadcasts b ON b.id = d.broadcast_id
 		JOIN waitlists w ON w.id = b.waitlist_id
-		LEFT JOIN waitlist_entries e ON e.waitlist_id = w.id AND e.email = d.email
+		LEFT JOIN waitlist_entries e ON e.waitlist_id = w.id AND e.email = d.email AND e.`+onList+`
 		WHERE d.id = ?`, deliveryID,
 	).Scan(&r.Waitlist, &data, &r.Position)
 	if errors.Is(err, sql.ErrNoRows) {
