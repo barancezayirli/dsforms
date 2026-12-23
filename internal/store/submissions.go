@@ -85,9 +85,10 @@ type Submission struct {
 	Hidden bool
 
 	// RuleID names the filter rule that decided how this is stored, "" for none.
-	// The two writers count it on the rule in the same turn as the message, so
-	// the count and the messages agree and a visitor waits once. It is not a
-	// column: a read leaves it empty.
+	// The writers count it on the rule in the same turn as the message, so a
+	// visitor waits once. What can't be read as it comes, because it waits or is
+	// hidden, is counted on no rule, also once it can be read: the count would
+	// tell whose it is. It is not a column: a read leaves it empty.
 	RuleID string
 }
 

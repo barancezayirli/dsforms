@@ -34,14 +34,18 @@ const (
 )
 
 // inOrderOfWaiting is all that waits, the oldest first, each with the month in which it
-// began to wait: the one before that of its last day. It reads no Submission.
+// began to wait: the one before that of its last day. A time says no more than the second:
+// within one, messages go before sign-ups, and of each the one stored first, which has the
+// lower rowid. It reads no Submission.
 const inOrderOfWaiting = `SELECT id, waitlist, month FROM (
-	SELECT id, '' AS waitlist, strftime('%Y-%m', waits_until, 'start of month', '-1 month') AS month, created_at
+	SELECT id, '' AS waitlist, strftime('%Y-%m', waits_until, 'start of month', '-1 month') AS month,
+		created_at, 0 AS kind, rowid AS stored
 		FROM submissions WHERE is_held = ?
 	UNION ALL
-	SELECT id, waitlist_id, strftime('%Y-%m', waits_until, 'start of month', '-1 month'), created_at
+	SELECT id, waitlist_id, strftime('%Y-%m', waits_until, 'start of month', '-1 month'),
+		created_at, 1, rowid
 		FROM waitlist_entries WHERE NOT (` + onList + `))
-	ORDER BY created_at, id`
+	ORDER BY created_at, kind, stored`
 
 // Allowance is what holds at one moment: how many messages a month, how many held ones of a
 // month can be read, and for how many days a held one is kept. The zero Allowance has room
@@ -223,9 +227,11 @@ func (s *Store) TakeHeldSubmission(sub Submission, score, threshold int, signals
 			return err
 		}
 		out = Held
-		unread := 0
+		unread, ruleID := 0, sub.RuleID
 		if !readable {
-			out, unread = HeldHidden, 1
+			// Counted on no rule, as one that waits: a rule for one address would
+			// tell whose it is.
+			out, unread, ruleID = HeldHidden, 1, ""
 		}
 		// notified = 0, so that a release knows the notification was withheld.
 		if _, err := tx.Exec(`
@@ -246,7 +252,7 @@ func (s *Store) TakeHeldSubmission(sub Submission, score, threshold int, signals
 				return fmt.Errorf("signal %s: %w", sig.Check, err)
 			}
 		}
-		return countRuleHit(tx, sub.RuleID)
+		return countRuleHit(tx, ruleID)
 	})
 	if err != nil {
 		return "", err
@@ -372,7 +378,7 @@ func (s *Store) ReleaseHeld(ids []string, a Allowance) (Released, error) {
 	err = s.write("release held", func(tx *sql.Tx) error {
 		// The ids go in as one parameter, however many they are.
 		held, err := collect(tx, scanHeld, "SELECT "+heldColumns+
-			" FROM submissions WHERE is_held = ? AND id IN (SELECT value FROM json_each(?)) ORDER BY created_at, id",
+			" FROM submissions WHERE is_held = ? AND id IN (SELECT value FROM json_each(?)) ORDER BY created_at, rowid",
 			stateHeld, string(picked))
 		if err != nil {
 			return err

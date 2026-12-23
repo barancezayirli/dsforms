@@ -483,6 +483,10 @@ A statement that asks for `is_held = 0` or `1` does not find the message. Any
 other one, by id or counting all, and every one on `waitlist_entries` but those of
 `internal/store/waiting.go`, takes `arrived` or `onList` from that file
 (`TestWhatWaitsIsLeftOutByEveryRead`, `TestWhatWaitsCanNotBeReachedByItsID`).
+Two counts take in what waits, on purpose. A position on a waitlist counts all
+who signed up before, so that each keeps the number they were told (ORG-D3).
+The search index's own count (`syncSearchIndex`) is held against every row of
+`submissions`, as the index has them all.
 
 **Placeholders.** `?` always; never build SQL by concatenation. Scope an
 `IN (?,?,?)` by owner (`WHERE form_id = ? AND id IN (…)`) so a foreign id cannot

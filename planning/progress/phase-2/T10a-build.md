@@ -23,3 +23,10 @@ Commits `04a9441`, `436d74f`. The tests of `1bf170e` are green, none edited. Gat
 - `reasonsOf` and `inOrderOfWaiting` are constants: they read no Submission, which the guard on the column list can't tell from a statement written in place.
 - No index added. The admin's count of sign-ups now reads the rows: about 0.3 ms for 10,000 and 4 ms for 100,000, measured in SQLite on the busy computer, against next to nothing before.
 - A held one is hidden only while held: restored by an older program, it reads as any message. No test holds this.
+
+## After the review
+
+- A held message that can't be read counts on no filter rule, then or later, as one that waits.
+- The oldest first holds within one second: messages before sign-ups, and of each the one stored first (`rowid`), in `inOrderOfWaiting` and `ReleaseHeld`. No test can see it in `ReleaseHeld`: SQLite answers there in the stored order anyway. `DropWaiting` and `DropHeld` take all that is over at once, so they have no order.
+- AGENTS.md §5 names the two counts that take in what waits.
+- For the second half: a sign-up that waits and is sent again hears "already", so whoever guesses an address learns no more than that. The answer to a robot in the trap counts those that wait too, so that it is the next position: `CountEntries` leaves them out, so this replaces what "Left" says of it.
