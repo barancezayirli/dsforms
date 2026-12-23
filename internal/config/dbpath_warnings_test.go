@@ -64,14 +64,15 @@ func link(t *testing.T, dir, name, target string) {
 	}
 }
 
-// cannotLookAt makes every look at this one name fail, as a broken disk does.
-func cannotLookAt(t *testing.T, path string) {
+// cannotLookAt makes every look at this name, and at what is below it, fail for this
+// reason. A folder without rights is itself still seen, and nothing in it.
+func cannotLookAt(t *testing.T, path string, reason error) {
 	t.Helper()
 	real := lstat
 	t.Cleanup(func() { lstat = real })
 	lstat = func(name string) (fs.FileInfo, error) {
-		if name == path {
-			return nil, &fs.PathError{Op: "lstat", Path: name, Err: syscall.EIO}
+		if name == path || strings.HasPrefix(name, path+"/") {
+			return nil, &fs.PathError{Op: "lstat", Path: name, Err: reason}
 		}
 		return real(name)
 	}
@@ -199,25 +200,19 @@ func TestAWarningThatCannotLookSaysNothing(t *testing.T) {
 		silent(t, fresh, linked)
 	})
 	t.Run("GRD-R5 M5 this user may not look into the folder", func(t *testing.T) {
-		if os.Geteuid() == 0 {
-			t.Skip("root may look into every folder")
-		}
 		dir, fresh, linked := started(t)
-		if err := os.Chmod(dir, 0); err != nil {
-			t.Fatal(err)
-		}
-		defer os.Chmod(dir, 0o700)
+		cannotLookAt(t, dir, syscall.EACCES)
 		silent(t, fresh, linked)
 	})
 	// The look gets as far as the file or the copy, and then no further.
 	t.Run("GRD-R5 M5 a disk that fails halfway, beside a new file", func(t *testing.T) {
 		dir, fresh, _ := started(t)
-		cannotLookAt(t, filepath.Join(dir, oldFile+"-wal"))
+		cannotLookAt(t, filepath.Join(dir, oldFile+"-wal"), syscall.EIO)
 		warnsOf(t, dir, fresh.DataBeside)
 	})
 	t.Run("GRD-R5 M5 a disk that fails halfway, beside a link", func(t *testing.T) {
 		dir, _, linked := started(t)
-		cannotLookAt(t, filepath.Join(dir, "away/real.db-wal"))
+		cannotLookAt(t, filepath.Join(dir, "away/real.db-wal"), syscall.EIO)
 		warnsOf(t, dir, linked.ParkedCopies)
 		warnsOf(t, dir, linked.UnusedLogs)
 	})
