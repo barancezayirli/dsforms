@@ -100,7 +100,8 @@ skip left in the task's diff and every change to a file of the `Tests:` commit, 
 to `test-author` again, fresh, which restores a test whose change the spec doesn't support, accepts one whose reason holds, and sends unfinished code
 back to the builder. It records what it accepts in an empty commit: `Tests: <task id>`, a `Test accepted: <path>`
 line per test file, and a `Skip ok: <path>: <the line>` line per stub or skip that belongs in the code. A test
-file is checked against its own newest `Tests:` commit or accept line, and only when the branch changed it.
+file is checked against what it should be after every `Tests:` commit and accept line of the branch, and only when the branch changed it.
+A merge of two tasks needs no new accept line when it is exactly what git makes of both sides' accepted changes; a line changed, or one side dropped, while merging does.
 
 **Follow-up tests** (`Mode: add`): after the first tests, every further test of the task (a review finding's, the cross
 cases a merge brings) is written by `test-author`, from what

@@ -42,3 +42,11 @@
 - 2026-12-23 02:08 T3 fix round built (454c879); tried by the lead on the real code: one mailbox is one account, a link works once, an owner is always left, who may take an invite back, files for their owner alone. One changed test is with the test author, then the gate
 - 2026-12-23 02:12 T6 built (418926f, gate 6 of 6) and reviewed: 0 critical, 1 important (connections are not kept), 2 minor; the lead tried 47 ways to write an address and every range of IANA's lists; two additions of the lead's (the computer's own addresses, ranges); all taken, its tests begin
 - 2026-12-23 02:18 T3's test change accepted, gate 6 of 6 at f6b66b8; merged. T5 claimed by phase-2/t5-door
+- 2026-12-23 02:30 the merged gate for T3 stopped at `test-check`: it knew one line of history, and `layout_test.go` had an accepted change of T2 and one of T3. Now it works out what each test file should be after all accepted changes (`tool/accepted.go`); a merge that drops or changes a line of a test is listed, which it was not before; 9 s instead of 28 s
+- 2026-12-23 02:27 T6 fix round built (27f3fa4), gate 6 of 6
+- 2026-12-23 02:33 T6 merged but for its last case (after T5); tried again by the lead with nothing named in the setting: none of 47 ways reaches the server
+- 2026-12-23 02:40 T3 done: gates passed at a172104
+- 2026-12-23 02:35 T10 begins with its first half, the organization's own database (phase-2/t10-store); its second half after T5
+- 2026-12-23 02:50 GitHub on 4bc36a6: browser and one half of the Go tests green, the other half ended at its limit of 5 minutes, nothing failed or hung; the root package has grown to it. fix/ci-three will make three parts of two
+- 2026-12-23 02:58 T10, first half: tests 1bf170e (37 red); its six picks taken; build started
+- 2026-12-23 03:07 T5 tests d3d1dd6, note cf56acf; its seven picks taken; build started
