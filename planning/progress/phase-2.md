@@ -27,3 +27,5 @@
 - 2026-12-23 00:26 T3 claimed by phase-2/t3-main
 - 2026-12-23 00:33 T1 done: gates passed at d2f92c0
 - 2026-12-23 00:34 fix/e2e-port merged (gate 6 of 6 on its branch). Left, with a reason: another copy of the app that gets the same port in the same moment could answer a test's first question; never seen, and only in the tests
+- 2026-12-23 00:43 T2 fix round: tests f468c09 (9 red); build started
+- 2026-12-23 00:52 T3 tests ac5298e (58 red); three additions asked for before the build: the old commands refuse on hosted, a new first plan is no way to a second free organization, one first plan at most
