@@ -128,7 +128,7 @@ func anOldList(t *testing.T, people ...string) (path string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	path = filepath.Join(t.TempDir(), "dsforms.db")
+	path = filepath.Join(t.TempDir(), "data.db")
 	if err := os.WriteFile(path, old, 0o600); err != nil {
 		t.Fatal(err)
 	}

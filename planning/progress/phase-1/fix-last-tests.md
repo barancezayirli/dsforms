@@ -1,5 +1,5 @@
 # fix-last · tests stage
-Commits: those with `Tests: phase-1/fix-last`. L and M were green on a rough build in a throwaway copy, and its breaks turned them red.
+Commits: those with `Tests: phase-1/fix-last`. All were green on a rough build in a throwaway copy, and its breaks turned them red.
 
 | Item | Test | Now |
 |---|---|---|
@@ -14,6 +14,13 @@ Commits: those with `Tests: phase-1/fix-last`. L and M were green on a rough bui
 | M4 | internal/handler/confirmation_test.go, internal/store/recipient_test.go | red |
 | M5 | datafile_beside_test.go: the built program and its log | red |
 | M6 | internal/handler/digest_test.go: seven runs in five time zones, with a clock of their own (testing/synctest) | red |
+| U1, U2 | e2e/lists.spec.ts: the two forms of the rules at 1280, 1440 and 390; names of 200 letters, with blanks and without, in five lists and four headings | red |
+| U3 | internal/number/number_test.go: the one function; counts_test.go: fourteen pages, a question and two notices with counts past 999, and what stays a bare number | red; `number.Text` is a stub |
+| U3 | the emails: internal/letter/fill_test.go, internal/handler/digest_test.go | red |
+| U4 | inbox_delete_test.go and the browser tests of the inbox | red |
+| U5 | users_page_test.go | red |
+| U6 | signing_in_test.go: the sign-in page in six states, and an app that is let in or refused | red; the app's two green |
+| U7 | e2e/quarantine.spec.ts: the six buttons at 1280 | red |
 | L2, M4, M6 | upgrading_changes_test.go: what the guides say | red until the guides are written |
 
 What the tests hold where the brief left it open:
@@ -27,3 +34,8 @@ What the tests hold where the brief left it open:
 - M4: the field that the list takes, and then what an email leaves out of a name.
 - M5: files that hold something, by the app's two names, in the folder of the path that was set: formward.db too, and the copies of both. Only while the file is a new one.
 - M6: `Digest.Start` takes the time zone; its body is as it was. A program that is off at eight sends nothing that day; the next email lists all that waits.
+- U1: the example in a field can be read whole at 1280 too (T11 U18 stays), and beside the kinds there is no room for the three of today: it has to be shorter.
+- U2: every name in a list, and a waitlist's too; a list may show less than two lines. What is cut ends in "…", and its title is the whole name. A heading is that of a form, a waitlist and the settings of both.
+- U3: `number.Text`, in a package of its own, since pages and emails both write counts; `letter` may import it. A place on a waitlist and the scale of the chart are counts. Bare stay: the fields a page sends back, the position in the address a visitor is sent to, the export.
+- U4: from the inbox, whichever way, and also when one of two was gone already. The quarantine says "1 submission deleted." as before.
+- U6: one main heading, and it is the first; its words are open.

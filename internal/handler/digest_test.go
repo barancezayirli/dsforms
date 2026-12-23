@@ -119,28 +119,28 @@ func TestDigestSummarisesHeldSubmissions(t *testing.T) {
 func TestDigestListsTheFiftyNewestAndCountsTheRest(t *testing.T) {
 	t.Parallel()
 	s, _, d := digestFixture(t)
-	for held, more := range map[int]string{50: "", 51: "And 1 more", 128: "And 78 more"} {
+	for held, tt := range map[int]struct{ all, more string }{50: {"50", ""}, 51: {"51", "And 1 more"}, 128: {"128", "And 78 more"}, 1128: {"1,128", "And 1,078 more"}} { // U3
 		box := d.anew(t, s)
 		first := time.Now().UTC().Add(-time.Duration(held) * time.Hour)
 		for i := 1; i <= held; i++ {
 			hold(t, s, fmt.Sprintf("h%03d", i), map[string]string{"name": fmt.Sprintf("Sender %03d.", i)}, 6, first.Add(time.Duration(i)*time.Hour), "markup")
 		}
 		e := digested(t, d, box)
-		if want := fmt.Sprintf("Formward: %d messages are waiting", held); e.Subject != want {
+		if want := "Formward: " + tt.all + " messages are waiting"; e.Subject != want {
 			t.Errorf("GRD-AC36 the subject is %q, want %q", e.Subject, want)
 		}
 		var newest []string
 		for i := held; i > held-50; i-- {
 			newest = append(newest, fmt.Sprintf("Sender %03d.", i))
 		}
-		e.Says(t, slices.Concat([]string{fmt.Sprintf("%d messages", held), "waiting"}, newest)...)
+		e.Says(t, slices.Concat([]string{tt.all + " messages", "waiting"}, newest)...)
 		// T10-S6: the subject says what the title does.
 		if h := e.Page.All("h1"); len(h) != 1 || e.Subject != "Formward: "+strings.TrimSpace(h[0].Text()) {
 			t.Errorf("T10-S6 the subject is %q, over another title:\n%.200s", e.Subject, e.Text)
 		}
 		if held > 50 {
 			// T10-S3: right after the last row, and before the button.
-			e.Says(t, newest[49]+" Contact: Link markup score 6 "+more+" Open quarantine")
+			e.Says(t, newest[49]+" Contact: Link markup score 6 "+tt.more+" Open quarantine")
 			e.NeverSays(t, fmt.Sprintf("Sender %03d.", held-50), "Sender 001.")
 		} else {
 			e.NeverSays(t, "more")

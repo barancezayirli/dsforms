@@ -123,7 +123,7 @@ export const actions: Record<string, Action[]> = {
     { name: 'delete a message where it is read', post: '/admin/submissions/{id}/delete', run: async ({ page, d, sure }) => {
       await page.goto(`${inbox(d)}/submissions/${d.message.id}`);
       await sure(press(page, 'Delete submission'));
-      await says(page, '1 submission deleted.');
+      await says(page, /^Submission deleted\./);
       await gone(page, `${inbox(d)}/submissions/${d.message.id}`);
     } },
     { name: 'delete two messages together', post: '/admin/forms/{id}/submissions/bulk-delete', run: async ({ page, d, sure }) => {

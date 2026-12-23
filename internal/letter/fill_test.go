@@ -54,6 +54,7 @@ func TestAPersonIsPutIntoTheOwnersText(t *testing.T) {
 	}{
 		"the name":              {"Hi {{name}}", ada, "Hi Ada", "Hi "},
 		"the email and place":   {"{{email}} is #{{position}}", ada, "ada@example.com is #42", " is #"},
+		"a place past 999":      {"#{{position}}", letter.Person{Email: "ada@example.com", Position: 4812}, "#4,812", "#"}, // U3
 		"nothing to fill in":    {"no blanks here", ada, "no blanks here", "no blanks here"},
 		"no text":               {"", ada, "", ""},
 		"a blank nobody knows":  {"{{unknown}} stays", ada, "{{unknown}} stays", "{{unknown}} stays"},

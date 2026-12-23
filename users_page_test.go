@@ -61,6 +61,9 @@ func TestNobodyIsOfferedToRemoveThemselves(t *testing.T) { // GRD-AC28, settings
 			if you := one.Username == "admin"; removes == you || regexp.MustCompile(`\byou\b`).MatchString(row.words) != you {
 				t.Errorf("GRD-AC28 the row of %q has \"Remove\": %v; it says %q", one.Username, removes, row.words)
 			}
+			if !strings.Contains(row.words, "Owner") || strings.Contains(row.words, "everything") { // U5
+				t.Errorf("U5 the row of %q says %q, want what they are: Owner", one.Username, row.words)
+			}
 			if one.Username == "admin" {
 				continue
 			}

@@ -33,7 +33,7 @@ func TestTheFilterRulesShowWhatIsSet(t *testing.T) { // GRD-AC24, spam.rules.1, 
 	a := must(t, v.get("/admin/rules"), 200)
 	onlyWords(t, "GRD-AC24 the rules", a)
 	for _, want := range []string{
-		"3 rules", "cheap.example domain 1204", "203.0.113.9 ip 0", "ada@example.com Long-time <b>customer</b>, was held in May", "guest post", "<script>alert(1)</script>",
+		"3 rules", "cheap.example domain 1,204", "203.0.113.9 ip 0", "ada@example.com Long-time <b>customer</b>, was held in May", "guest post", "<script>alert(1)</script>",
 		"1 rule can never match", "Lenient · 9", "Balanced · 6", "Strict · 4", "Allow always beats block.",
 	} {
 		if !strings.Contains(a.words, want) {
