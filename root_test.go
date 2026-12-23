@@ -16,6 +16,7 @@ import (
 
 	"github.com/barancezayirli/formward/internal/access"
 	"github.com/barancezayirli/formward/internal/config"
+	"github.com/barancezayirli/formward/internal/leadsto"
 	"github.com/barancezayirli/formward/internal/mail"
 	"github.com/barancezayirli/formward/internal/postbox"
 	"github.com/barancezayirli/formward/internal/screen"
@@ -120,18 +121,10 @@ func staysIn(t *testing.T, where, root string, a answer) {
 }
 
 // isIn says whether a browser that is sent to an address gets to the app of the
-// organization at root: it takes "%2e" for a dot, and dots go up.
+// organization at root.
 func isIn(root, to string) bool {
-	at, err := url.Parse(site + root + "/admin")
-	if err != nil {
-		return false
-	}
-	u, err := at.Parse(strings.NewReplacer("%2e", ".", "%2E", ".").Replace(to))
-	if err != nil || u.Scheme+"://"+u.Host != site || strings.Contains(to, `\`) {
-		return false
-	}
-	path := u.EscapedPath()
-	return path == root+"/admin" || strings.HasPrefix(path, root+"/admin/")
+	host, path := leadsto.Place(to)
+	return host == leadsto.Host && (path == root+"/admin" || strings.HasPrefix(path, root+"/admin/"))
 }
 
 func TestAnAddressOutsideIsSeen(t *testing.T) { // ORG-AC10
@@ -720,7 +713,11 @@ func TestAnAddressWithSomethingElseInPlaceOfAnOrganization(t *testing.T) { // OR
 			if strings.Contains(a.body, "zz-") || strings.Contains(a.body, "acme-2") {
 				t.Errorf("ORG-AC10 %s, %s: the page has a piece of the address", path, who)
 			}
-			staysIn(t, path+", "+who, acme, a)
+			if strings.HasPrefix(req.URL.Path, acme+"/") {
+				staysIn(t, path+", "+who, acme, a)
+			} else if strings.Contains(a.body, "/o/") {
+				t.Errorf("ORG-AC10 %s, %s: it is below no organization, and the page names one", path, who)
+			}
 		}
 	}
 }

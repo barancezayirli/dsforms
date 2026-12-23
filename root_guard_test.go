@@ -169,8 +169,8 @@ func TestNoAddressOfTheAppIsWrittenWithoutItsRoot(t *testing.T) { // ORG-AC10
 	}
 	routes := 0
 	for _, folder := range astcheck.Folders(t, ".") {
-		if folder == filepath.Join("internal", "urlsafe") {
-			continue // it makes the root, and is tested by what it makes
+		if at := filepath.ToSlash(folder); at == "internal/urlsafe" || slices.Contains(forTests, at) {
+			continue // one makes the root, and is tested by what it makes; the others are no part of the program
 		}
 		fset, files := astcheck.Package(t, folder)
 		for path, f := range files {
@@ -187,65 +187,137 @@ func TestNoAddressOfTheAppIsWrittenWithoutItsRoot(t *testing.T) { // ORG-AC10
 	}
 }
 
-// rootless names what a file makes of the handler package without the root it has a
-// field for: its links would lead out of the organization.
-func rootless(f *ast.File, hasRoot map[string]bool) (made []string) {
-	in := astcheck.ImportedAs(f, "github.com/barancezayirli/formward/internal/handler")
+// rootless names what a file makes of a type that has a Root and is not given one: its
+// links would lead out of the organization. hasRoot are those types, by the path of their
+// package, and own is the path of the file's.
+func rootless(f *ast.File, own string, hasRoot map[string][]string) (made []string) {
+	known := map[string]bool{} // as the file writes them
+	for pkg, types := range hasRoot {
+		for _, name := range types {
+			if pkg == own {
+				known[name] = true
+			}
+			for as := range astcheck.ImportedAs(f, pkg) {
+				known[as+"."+name] = true
+				if as == "." {
+					known[name] = true
+				}
+			}
+		}
+	}
+	written := func(e ast.Expr) string {
+		switch e := e.(type) {
+		case *ast.Ident:
+			return e.Name
+		case *ast.SelectorExpr:
+			if on, ok := e.X.(*ast.Ident); ok {
+				return on.Name + "." + e.Sel.Name
+			}
+		}
+		return ""
+	}
+	name := func(e ast.Expr) {
+		if to := written(e); known[to] {
+			made = append(made, to)
+		}
+	}
 	ast.Inspect(f, func(n ast.Node) bool {
-		lit, ok := n.(*ast.CompositeLit)
-		if !ok {
-			return true
-		}
-		to, ok := lit.Type.(*ast.SelectorExpr)
-		if !ok || !hasRoot[to.Sel.Name] {
-			return true
-		}
-		if on, ok := to.X.(*ast.Ident); !ok || !in[on.Name] {
-			return true
-		}
-		if !slices.ContainsFunc(lit.Elts, func(e ast.Expr) bool {
-			kv, ok := e.(*ast.KeyValueExpr)
-			return ok && named(kv.Key, "Root") && isRoot(kv.Value)
-		}) {
-			made = append(made, to.Sel.Name)
+		switch n := n.(type) {
+		case *ast.CompositeLit:
+			if !slices.ContainsFunc(n.Elts, func(e ast.Expr) bool {
+				kv, ok := e.(*ast.KeyValueExpr)
+				return ok && named(kv.Key, "Root") && isRoot(kv.Value)
+			}) {
+				name(n.Type)
+			}
+			// The rows of a list or a map may leave out their type.
+			var row ast.Expr
+			switch list := n.Type.(type) {
+			case *ast.ArrayType:
+				row = list.Elt
+			case *ast.MapType:
+				row = list.Value
+			}
+			if to, ok := row.(*ast.StarExpr); ok {
+				row = to.X
+			}
+			for _, e := range n.Elts {
+				if kv, ok := e.(*ast.KeyValueExpr); ok {
+					e = kv.Value
+				}
+				if lit, ok := e.(*ast.CompositeLit); ok && lit.Type == nil && row != nil {
+					name(row)
+				}
+			}
+		case *ast.CallExpr:
+			if fn, ok := n.Fun.(*ast.Ident); ok && fn.Name == "new" && len(n.Args) == 1 {
+				name(n.Args[0])
+			}
+		case *ast.ValueSpec:
+			if len(n.Values) == 0 && n.Type != nil {
+				name(n.Type)
+			}
 		}
 		return true
 	})
 	return made
 }
 
-// TestWhatHasLinksIsGivenItsRoot: the daily email goes out at eight in the morning, so
-// no test of the route table sees where it leads.
+// TestWhatHasLinksIsGivenItsRoot: the daily email goes out at eight in the morning and the
+// one about a message from a program that is running, so no test of the route table sees
+// where either leads.
 func TestWhatHasLinksIsGivenItsRoot(t *testing.T) { // ORG-AC10
 	t.Parallel()
-	hasRoot := map[string]bool{}
-	_, files := astcheck.Package(t, filepath.Join("internal", "handler"))
-	for _, f := range files {
-		for name, st := range astcheck.Structs(f) {
-			if fields, _ := astcheck.FieldNames(st); slices.Contains(fields, "Root") {
-				hasRoot[name] = true
+	hasRoot := map[string][]string{}
+	for _, folder := range astcheck.Folders(t, ".") {
+		_, files := astcheck.Package(t, folder)
+		for _, f := range files {
+			for name, st := range astcheck.Structs(f) {
+				if fields, _ := astcheck.FieldNames(st); slices.Contains(fields, "Root") {
+					hasRoot[ownModule+filepath.ToSlash(folder)] = append(hasRoot[ownModule+filepath.ToSlash(folder)], name)
+				}
 			}
 		}
 	}
-	if !hasRoot["Base"] || !hasRoot["Digest"] {
-		t.Fatalf("ORG-AC10 these have a root: %v, want Base and Digest among them", hasRoot)
+	for pkg, types := range map[string][]string{"internal/handler": {"Base", "Digest", "LoginData", "PageData"}, "internal/mail": {"Mailer"}} {
+		for _, name := range types {
+			if !slices.Contains(hasRoot[ownModule+pkg], name) {
+				t.Errorf("ORG-AC10 %s.%s has no Root that this sees: %v", pkg, name, hasRoot)
+			}
+		}
 	}
-	_, files = astcheck.Package(t, ".")
-	for path, f := range files {
-		for _, name := range rootless(f, hasRoot) {
-			t.Errorf("ORG-AC10 %s makes a handler.%s and does not give it its Root", path, name)
+	for _, folder := range astcheck.Folders(t, ".") {
+		_, files := astcheck.Package(t, folder)
+		for path, f := range files {
+			for _, name := range rootless(f, ownModule+filepath.ToSlash(folder), hasRoot) {
+				t.Errorf("ORG-AC10 %s makes a %s and does not give it its Root", path, name)
+			}
 		}
 	}
 
-	const head = "package fixture\n\nimport \"github.com/barancezayirli/formward/internal/handler\"\n\n"
+	const imports = "import (\n\t\"github.com/barancezayirli/formward/internal/handler\"\n\tpost \"github.com/barancezayirli/formward/internal/mail\"\n)\n\n"
+	types := map[string][]string{ownModule + "internal/handler": {"Base", "Digest"}, ownModule + "internal/mail": {"Mailer"}, ownModule + "internal/here": {"Own"}}
 	for src, want := range map[string]int{
-		`var d = &handler.Digest{To: "a", Root: d.root}`: 0,
-		`var d = handler.PageLess{}`:                     0,
-		`var d = other.Digest{}`:                         0,
-		`var d = &handler.Digest{To: "a"}`:               1,
-		`var d = handler.Base{Root: ""}`:                 1,
+		`var d = &handler.Digest{To: "a", Root: d.root}`:        0,
+		`var d = handler.PageLess{}`:                            0,
+		`var d = other.Digest{}`:                                0,
+		`var d = mail.Mailer{}`:                                 0, // of another package: this one is called post here
+		`var m = &post.Mailer{Host: "a", Root: root}`:           0,
+		`var o = Own{Root: h.Root}`:                             0,
+		`var o = Digest{}`:                                      0,
+		`func f(m *post.Mailer, b handler.Base) post.Mailer {}`: 0,
+		`type t struct { handler.Base; m *post.Mailer }`:        0,
+		`var m = []post.Mailer{{Root: root}}`:                   1, // write the type in the row
+		`var d = &handler.Digest{To: "a"}`:                      1,
+		`var d = handler.Base{Root: ""}`:                        1,
+		`var m = &post.Mailer{Host: "a"}`:                       1,
+		`func f() { send(post.Mailer{}) }`:                      1,
+		`var m = new(post.Mailer)`:                              1,
+		`var m post.Mailer`:                                     1,
+		`var o = Own{}`:                                         1,
+		`var all = map[string]*post.Mailer{"a": {}, "b": {}}`:   2,
 	} {
-		if got := rootless(astcheck.File(t, head+src), hasRoot); len(got) != want {
+		if got := rootless(astcheck.File(t, "package fixture\n\n"+imports+src), ownModule+"internal/here", types); len(got) != want {
 			t.Errorf("ORG-AC10 %s: named %q, want %d", src, got, want)
 		}
 	}
