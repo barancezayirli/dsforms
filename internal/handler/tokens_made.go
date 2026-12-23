@@ -1,9 +1,11 @@
 package handler
 
 import (
+	"net/http"
 	"sync"
 	"time"
 
+	"github.com/barancezayirli/formward/internal/auth"
 	"github.com/google/uuid"
 )
 
@@ -27,6 +29,30 @@ type madeToken struct {
 type madeTokens struct {
 	mu      sync.Mutex
 	waiting map[string]madeToken
+	// eachHisOwn counts what waits for each on their own, so that what others make costs
+	// nobody theirs.
+	eachHisOwn bool
+}
+
+// MadeTokens are the new tokens of the whole hosted service that wait to be shown.
+type MadeTokens = madeTokens
+
+// NewMadeTokens holds, for each person and organization, as many as an install holds.
+func NewMadeTokens() *MadeTokens { return &madeTokens{eachHisOwn: true} }
+
+// waiting is where this handler's new tokens wait.
+func (h *TokensHandler) waiting() *madeTokens {
+	if h.Made != nil {
+		return h.Made
+	}
+	return &h.made
+}
+
+// shownTo is who a new token is shown to: the session that made it, in the organization it
+// was made in.
+func (h *TokensHandler) shownTo(r *http.Request) string {
+	session, _ := auth.GetSessionToken(r)
+	return h.Root + " " + session
 }
 
 // keep holds a token for the session that made it, and gives what names it in
@@ -38,13 +64,17 @@ func (m *madeTokens) keep(session, raw, name string) string {
 	if m.waiting == nil {
 		m.waiting = map[string]madeToken{}
 	}
-	if len(m.waiting) >= mostWaiting {
-		oldest := ""
-		for one, t := range m.waiting {
-			if oldest == "" || t.until.Before(m.waiting[oldest].until) {
-				oldest = one
-			}
+	counted, oldest := 0, ""
+	for one, t := range m.waiting {
+		if m.eachHisOwn && t.session != session {
+			continue
 		}
+		counted++
+		if oldest == "" || t.until.Before(m.waiting[oldest].until) {
+			oldest = one
+		}
+	}
+	if counted >= mostWaiting {
 		delete(m.waiting, oldest)
 	}
 	m.waiting[id] = madeToken{session: session, raw: raw, name: name, until: time.Now().Add(shownWithin)}

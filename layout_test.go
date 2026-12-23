@@ -511,7 +511,7 @@ var fromTheData = map[string][]string{
 		"AllForms", "FormScope", "OnlyForms", "ParseFormScope",
 		"APIToken", "AuthCode", "OAuthClient", "OAuthGrant", "TokenPair", "User",
 		"CheckNewPassword", "MinPasswordLength",
-		"ErrCodeRejected", "ErrCodeReused", "ErrPasswordTooLong", "ErrPasswordTooShort",
+		"ErrCodeRejected", "ErrCodeReused", "ErrManyApps", "ErrManyTokens", "ErrPasswordTooLong", "ErrPasswordTooShort",
 		"ErrRefreshReused", "ErrRevokeFailed", "ErrWrongPassword",
 	},
 }

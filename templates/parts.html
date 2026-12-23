@@ -22,12 +22,14 @@
 {{end}}
 
 {{/* notice: Kind (info, warning, error), Text, Link and LinkText; ID, for what
-     it is the reason of; Focus, on the one that says what an action did */}}
+     it is the reason of; Focus, on the one that says what an action did. A box of
+     what is not in a plan has a Title over its Text, Words after it (names
+     Strong), and its link is a Button */}}
 {{define "notice"}}
 <div class="notice notice-{{.Kind}}" {{with .ID}}id="{{.}}"{{end}} {{if eq .Kind "error"}}role="alert"{{else}}role="status"{{end}} {{if .Focus}}tabindex="-1" autofocus{{end}}>
   <svg class="i" aria-hidden="true"><use href="#ph-{{if .Icon}}{{.Icon}}{{else if eq .Kind "info"}}check-circle{{else if eq .Kind "warning"}}shield-warning{{else}}warning{{end}}"/></svg>
-  <span>{{.Text}}</span>
-  {{if .Link}}<a class="notice-link" href="{{.Link}}">{{.LinkText}}</a>{{end}}
+  <span>{{if .Title}}<strong>{{.Title}}</strong><br>{{end}}{{.Text}}{{range .Words}}{{if .Strong}}<strong dir="auto">{{.Text}}</strong>{{else}}{{.Text}}{{end}}{{end}}</span>
+  {{if .Link}}<a class="{{if .Button}}btn btn-primary{{else}}notice-link{{end}}" href="{{.Link}}">{{.LinkText}}</a>{{end}}
 </div>
 {{end}}
 
@@ -50,7 +52,7 @@
      "tick" for a box to tick, with Words beside it in place of a Label, some of
      them links (Value ticks it);
      Placeholder, Required, Autofocus, Autocomplete, Max (the most letters). What is typed has its own
-     direction. Strength, the least number of letters of a new password, draws
+     direction. Autosubmit sends a form as soon as another is chosen. Strength, the least number of letters of a new password, draws
      how strong it is under the field. */}}
 {{define "field"}}
 <div {{if ne (print .Type) "tick"}}class="field"{{end}}>
@@ -65,7 +67,7 @@
     <span><strong>{{range .Words}}{{if .Href}}<a class="link" href="{{.Href}}"><u>{{.Text}}</u></a>{{else}}{{.Text}}{{end}}{{end}}</strong></span>
   </label>
   {{else if eq (print .Type) "select"}}
-  <select id="{{.Name}}" name="{{.Name}}" {{if .Error}}aria-invalid="true" aria-describedby="{{.Name}}-error"{{end}}>
+  <select id="{{.Name}}" name="{{.Name}}" {{if .Autosubmit}}data-autosubmit {{end}}{{if .Error}}aria-invalid="true" aria-describedby="{{.Name}}-error"{{end}}>
     {{range .Options}}<option value="{{.Value}}" {{if .Picked}}selected{{end}}>{{.Label}}</option>{{end}}
   </select>
   {{else}}

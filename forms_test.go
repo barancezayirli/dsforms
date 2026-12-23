@@ -208,13 +208,8 @@ func fieldsOf(a answer, which int) url.Values {
 		case el.name == "textarea":
 			out.Set(name, el.text)
 		case el.name == "select":
-			for j, option := range a.elements[i+1:] {
-				if option.name != "option" {
-					break
-				}
-				if j == 0 || option.has("selected") {
-					out.Set(name, option.attr("value"))
-				}
+			if value, any := chosenIn(a.elements[i+1:]); any {
+				out.Set(name, value)
 			}
 		case el.name == "input" && slices.Contains([]string{"radio", "checkbox"}, el.attr("type")):
 			if el.has("checked") {

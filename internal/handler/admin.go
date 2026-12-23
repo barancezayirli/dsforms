@@ -17,6 +17,8 @@ import (
 // only GetForm. Splitting it is a separate change; naming the surface is the
 // precondition for seeing that it wants splitting.
 type AdminStore interface {
+	reasoned
+
 	Waiting(forms access.FormScope) ([]store.WaitingDay, error)
 	CountAllSubmissions(forms access.FormScope) (int, error)
 	CountSubmissions(formID string) (int, error)
@@ -34,7 +36,6 @@ type AdminStore interface {
 	MarkRead(submissionID string) error
 	Neighbours(formID, subID string) (newerID, olderID string, position, total int, err error)
 	PerFormStats(forms access.FormScope) ([]store.FormStats, error)
-	SubmissionSignals(submissionID string) ([]store.SpamSignal, error)
 	SubmissionsPerFormPerDay(days int) (map[string][]int, error)
 	UnreadCount(formID string) (int, error)
 	UpdateForm(f store.Form) error

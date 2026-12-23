@@ -216,14 +216,28 @@ func (w *Work) Every(kind string, interval time.Duration, do func()) {
 // At does something at each time that next names, once a day at most, until a
 // stop begins. next gives the first such time after the one it is asked about.
 func (w *Work) At(kind string, next func(after time.Time) time.Time, do func()) {
+	// name is the time after this one, and none where next breaks: a panic of it costs
+	// itself alone, and it is asked again.
+	name := func(after time.Time) (due time.Time) {
+		safe.Do(kind, func() { due = next(after) })
+		return due
+	}
 	go func() {
-		for due := next(w.now()); ; {
+		for due := name(w.now()); ; {
 			// No longer than an hour at a time: a timer does not follow the
 			// clock when the clock is set, or the computer has slept.
+			wait := time.Hour
+			if !due.IsZero() {
+				wait = min(due.Sub(w.now()), wait)
+			}
 			select {
 			case <-w.Stopping():
 				return
-			case <-time.After(min(due.Sub(w.now()), time.Hour)):
+			case <-time.After(wait):
+			}
+			if due.IsZero() {
+				due = name(w.now())
+				continue
 			}
 			if w.now().Before(due) {
 				continue
@@ -233,8 +247,8 @@ func (w *Work) At(kind string, next func(after time.Time) time.Time, do func()) 
 				return
 			}
 			// A clock that was set back meanwhile names the day that is done.
-			if due = next(w.now()); sameDay(due, done) {
-				due = next(due)
+			if due = name(w.now()); !due.IsZero() && sameDay(due, done) {
+				due = name(due)
 			}
 		}
 	}()

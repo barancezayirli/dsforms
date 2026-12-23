@@ -42,6 +42,8 @@ export interface Hosted extends App {
   session(email: string): string;
   /** Gives somebody another role in an organization while the service runs, which nobody tells it. */
   becomes(email: string, organization: string, role: Role): void;
+  /** Gives the plan of every organization agents, or takes them out of it, the same way. */
+  agents(yes: boolean): void;
 }
 
 /** Fills an empty folder, and says what is in it. */
@@ -79,19 +81,22 @@ export async function startHosted(holds: Holds, { env, ...options }: Omit<StartO
     return of[name];
   };
   const id = (organization: string) => found(made.organizations, organization, 'organization');
+  /** Writes to the main database beside the service, and fails where that changes nothing. */
+  const writes = (what: string, query: string, ...values: (string | number)[]) => {
+    const db = new DatabaseSync(join(app.folder, 'hosted', 'service.db'), { timeout: 5_000 });
+    try {
+      if (Number(db.prepare(query).run(...values).changes) < 1) throw new Error(what);
+    } finally {
+      db.close();
+    }
+  };
   return Object.assign(app, {
     id,
     at: (organization: string, path = '/admin') => `/o/${id(organization)}${path}`,
     session: (email: string) => found(made.sessions, email, 'person'),
-    becomes: (email: string, organization: string, role: Role) => {
-      const db = new DatabaseSync(join(app.folder, 'hosted', 'service.db'), { timeout: 5_000 });
-      try {
-        const { changes } = db.prepare('UPDATE members SET role = ? WHERE organization_id = ? AND user_id = (SELECT id FROM users WHERE username = ?)').run(role, id(organization), email);
-        if (changes !== 1) throw new Error(`${email} is not in ${organization}`);
-      } finally {
-        db.close();
-      }
-    },
+    becomes: (email: string, organization: string, role: Role) =>
+      writes(`${email} is not in ${organization}`, 'UPDATE members SET role = ? WHERE organization_id = ? AND user_id = (SELECT id FROM users WHERE username = ?)', role, id(organization), email),
+    agents: (yes: boolean) => writes('there is no plan', 'UPDATE plans SET agents = ?', yes ? 1 : 0),
   });
 }
 
@@ -134,6 +139,7 @@ export const onlyOnTheService: {
   partsOf: {
     'login.html': { says: ['Email', 'Forgot your password?', 'Create an account', 'Just signed up? Open the link in our email first.'] },
     'account.html': { says: ['Email', 'We send a link to the new address first.', 'Change email'], wrong: ['email', 'email_password'] },
+    'oauth_consent.html': { says: ['Organization', "It can't see your other organizations.", 'Show its forms', 'Look again'] },
   },
 };
 

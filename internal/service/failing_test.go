@@ -27,6 +27,7 @@ type filled struct {
 	token, invite           string
 	inviteID, code, toShare string
 	client                  string
+	tokenID, grantID        string // of omar
 	reset, change, waiting  string // links of ada, and of somebody who is not verified
 }
 
@@ -38,10 +39,14 @@ func aFilledOne(t *testing.T) *filled {
 	w.must(w.PutOnPlan(f.id, big))
 	w.joins(f.id, f.ada, f.omar, service.Admin)
 	f.token = w.token(f.id, f.omar)
-	f.client, _ = w.app(f.id, f.omar)
+	client, pair := w.app(f.id, f.omar)
+	f.client, f.grantID = client, pair.GrantID
+	_, made, err := w.For(f.id).CreateAPIToken(f.omar.ID, "To end", nil, nil, 0)
+	w.must(err)
+	f.tokenID = made.ID
 	f.code = w.code(f.id, f.omar, f.client)
 	f.reset, f.change = w.link(f.ada.ID, service.ResetPassword, time.Hour), w.link(f.ada.ID, service.ChangeEmail, time.Hour)
-	_, err := w.CreateSession(f.ada, time.Hour)
+	_, err = w.CreateSession(f.ada, time.Hour)
 	w.must(err)
 	_, f.waiting, err = w.SignUp("wen@x.example", passphrase, "2027-01", noon.Add(time.Hour))
 	w.must(err)
@@ -79,6 +84,7 @@ func reading() map[string]dbfail.Method[*filled] {
 		"Members":             func(f *filled) error { return second(f.Members(f.id)) },
 		"MembershipsOf":       func(f *filled) error { return second(f.MembershipsOf(f.ada.ID)) },
 		"LastUsed":            func(f *filled) error { return second(f.LastUsed(f.ada.ID)) },
+		"TokensFor":           func(f *filled) error { return third(f.TokensFor(f.id, f.ada.ID)) },
 		"Invites":             func(f *filled) error { return second(f.Invites(f.id)) },
 		"LookAtInvite":        func(f *filled) error { return second(f.LookAtInvite(f.toShare)) },
 		"OrganizationAt":      func(f *filled) error { return second(f.OrganizationAt("f1")) },
@@ -128,6 +134,8 @@ func writing() map[string]dbfail.Method[*filled] {
 		},
 		"TakeBackInvite": func(f *filled) error { return second(f.TakeBackInvite(f.id, f.inviteID, f.ada.ID)) },
 		"Join":           func(f *filled) error { return second(f.Join(f.toShare, f.mia.ID)) },
+		"EndToken":       func(f *filled) error { return f.EndToken(f.id, f.tokenID, f.ada.ID) },
+		"EndApp":         func(f *filled) error { return f.EndApp(f.id, f.grantID, f.ada.ID) },
 		"AddAddress":     func(f *filled) error { return f.AddAddress(f.id, service.AForm, "f2") },
 		"AddressGone":    func(f *filled) error { return f.AddressGone(f.id, "f1") },
 		"SetPlan": func(f *filled) error {

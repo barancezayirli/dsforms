@@ -18,6 +18,7 @@ import (
 	"github.com/barancezayirli/formward/internal/access"
 	"github.com/barancezayirli/formward/internal/auth"
 	"github.com/barancezayirli/formward/internal/oauth"
+	"github.com/barancezayirli/formward/internal/roles"
 	"github.com/barancezayirli/formward/internal/store"
 )
 
@@ -44,6 +45,12 @@ func setupOAuth(t *testing.T) oauthEnv {
 // real one, for the paths a healthy database never takes.
 func setupOAuthWith(t *testing.T, wrap func(*store.Store) OAuthStore) oauthEnv {
 	t.Helper()
+	return setupOAuthOf(t, wrap, nil)
+}
+
+// setupOAuthOf is setupOAuthWith for an organization that is chosen, nil on an install.
+func setupOAuthOf(t *testing.T, wrap func(*store.Store) OAuthStore, of Approving) oauthEnv {
+	t.Helper()
 	s, err := store.New(":memory:")
 	if err != nil {
 		t.Fatal(err)
@@ -54,7 +61,9 @@ func setupOAuthWith(t *testing.T, wrap func(*store.Store) OAuthStore) oauthEnv {
 			BaseURL:   oauthBase,
 			SecretKey: testSecretKey,
 			Templates: map[string]*template.Template{"oauth_consent.html": allTemplates(t)["oauth_consent.html"]},
+			Everyone:  roles.Everything(),
 		},
+		Of:      of,
 		Store:   wrap(s),
 		Consent: oauth.NewConsentSigner(testSecretKey, func() time.Time { return now }),
 	}

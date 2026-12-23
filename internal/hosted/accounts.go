@@ -203,8 +203,8 @@ func (a *Accounts) state(w http.ResponseWriter, status int, d handler.StateData)
 
 // NoOrganization answers whoever is signed in and is in none.
 func (a *Accounts) NoOrganization(w http.ResponseWriter, r *http.Request) {
-	a.state(w, http.StatusOK, handler.StateData{Root: a.root, Tab: "No organization", Icon: "users-three", Title: "No organization yet",
-		Words: []handler.Piece{{Text: "You are not in an organization."}},
+	a.state(w, http.StatusOK, handler.StateData{Root: a.root, Tab: "No organization", Icon: "users-three", Title: handler.NoOrganizationTitle,
+		Words: []handler.Piece{{Text: handler.NoOrganizationWords}},
 		Do:    "logout", Button: "Sign out", Secondary: true})
 }
 
