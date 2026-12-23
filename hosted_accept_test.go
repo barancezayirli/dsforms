@@ -14,6 +14,7 @@ import (
 	"github.com/barancezayirli/formward/internal/ownprocess"
 	"github.com/barancezayirli/formward/internal/plan"
 	"github.com/barancezayirli/formward/internal/postbox"
+	"github.com/barancezayirli/formward/internal/service"
 	"github.com/barancezayirli/formward/testdata/upgrade/support"
 )
 
@@ -34,7 +35,7 @@ func TestWhoeverIsSignedInJoins(t *testing.T) { // ORG-AC11, org.accept.in
 	link := h.invited(box, h.as(h.ada, h.acme), h.jon.Username, "admin")
 	people := dbfail.Keep(t, h.main.DB())
 	page := plainly(must(t, jon.opens(link), http.StatusOK))
-	page.saysAll(t, "ORG-AC11", "Join "+acmeName+"?", h.ada.Username+" invites you to "+acmeName+" as an admin.", "Forms, waitlists, people and settings", "You are signed in as "+h.jon.Username+".")
+	page.saysAll(t, "ORG-AC11", "Join "+acmeName+"?", h.ada.Username+" invites you to "+acmeName+" as an admin.", "You can change its forms, waitlists, people and settings.", "You are signed in as "+h.jon.Username+".")
 	if page.buttonOf("No, thanks") == nil {
 		t.Error("ORG-AC11 there is no way to say no")
 	}
@@ -218,7 +219,7 @@ func TestSomebodyNewChoosesAPasswordAndJoins(t *testing.T) { // ORG-AC11, ORG-AC
 	link := h.invited(box, h.as(h.ada, h.acme), ivy, "member")
 	v := h.browser()
 	page := plainly(must(t, v.opens(link), http.StatusOK))
-	page.saysAll(t, "ORG-AC11", "Join "+acmeName, h.ada.Username+" invites you", "as a member", "Read and mark messages", "First, choose a password.", "At least 12 characters.")
+	page.saysAll(t, "ORG-AC11", "Join "+acmeName, h.ada.Username+" invites you", "as a member", "You can read and mark its messages.", "First, choose a password.", "At least 12 characters.")
 	email := page.fieldNamed("email")
 	if email == nil || email.attr("value") != ivy || !email.has("readonly") && !email.has("disabled") {
 		t.Errorf("ORG-AC11 the address stands as %+v, want it shown and not to be changed", email)
@@ -462,5 +463,52 @@ func TestSigningInThroughAnInviteIsASessionOfItsOwn(t *testing.T) { // ORG-AC34,
 	}
 	if n := value(t, h.main.DB(), "SELECT count(*) FROM sessions WHERE user_id = ?", h.account(ivy)); n != "1" {
 		t.Errorf("ORG-AC34 she has %s sessions, want one", n)
+	}
+}
+
+// TestWhateverEndsASessionEmptiesTheBrowser, as /admin/logout does: a private page that it kept
+// is not there for whoever has the browser next.
+func TestWhateverEndsASessionEmptiesTheBrowser(t *testing.T) { // I2, ORG-AC34
+	t.Parallel()
+	h, box := withMail(t)
+	link := h.invited(box, h.as(h.ada, h.acme), h.jon.Username, "member")
+	reset, err := h.main.CreateLink(service.Link{UserID: h.ada.ID, For: service.ResetPassword, Email: h.ada.Username, Until: h.now().Add(time.Hour)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	const old = "a session from an earlier version"
+	ended := func(a answer) (said []string) {
+		for _, c := range a.cookies {
+			if c.MaxAge < 0 {
+				said = append(said, "without "+c.Name)
+			}
+		}
+		slices.Sort(said)
+		return append(said, a.header.Values("Clear-Site-Data")...)
+	}
+	ben := h.as(h.ben, h.box)
+	ben.hold(auth.OldCookieName, old)
+	logout := ended(ben.post(ben.root+"/admin/logout", nil))
+	if !slices.Contains(logout, `"cache"`) || !slices.Contains(logout, "without "+auth.CookieName) {
+		t.Fatalf("I2 signing out says %q: this compares with nothing", logout)
+	}
+	ben = h.as(h.ben, h.box)
+	page := ben.opens(link)
+	ben.hold(auth.OldCookieName, old)
+	if is := ended(ben.press(page, useOther, nil)); !slices.Equal(is, logout) {
+		t.Errorf("I2 %q says %q, and signing out says %q", useOther, is, logout)
+	}
+
+	// These end what the browser kept, whether or not somebody is signed in still.
+	ada := h.as(h.ada, h.acme)
+	h.joins(h.jon, h.box, h.ben)
+	jon := h.as(h.jon, h.box) // who is in no other
+	for what, a := range map[string]answer{
+		"a new password":                ada.post("/reset/"+reset, url.Values{"new_password": {theirs}, "confirm_password": {theirs}}),
+		"leaving the last organization": jon.post(jon.root+"/admin/organization/leave", nil),
+	} {
+		if got := a.header.Values("Clear-Site-Data"); a.to == "" || !slices.Equal(got, []string{`"cache"`}) {
+			t.Errorf("I2 %s is answered %d to %q, with Clear-Site-Data %q, want \"cache\"", what, a.status, a.to, got)
+		}
 	}
 }

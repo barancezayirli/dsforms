@@ -130,6 +130,12 @@ func open(t *testing.T) *pages {
 	if err != nil {
 		t.Fatal(err)
 	}
+	return openOn(t, main)
+}
+
+// openOn is the pages over a main database that is open.
+func openOn(t *testing.T, main *service.Main) *pages {
+	t.Helper()
 	p := &pages{t: t, main: &people{Main: main}, work: new(underway.Work), mail: &mailbox{}, jar: map[string]string{}, r: chi.NewRouter()}
 	p.clock.Store(time.Now().UnixNano())
 	main.Now = p.now
@@ -167,6 +173,9 @@ func (p *pages) ask(method, path string, form url.Values) (int, string) {
 	p.t.Helper()
 	w := p.sends("203.0.113.1", method, path, form)
 	for _, c := range w.Result().Cookies() {
+		if len(c.Name)+len(c.Value) > 4096 {
+			continue // a browser keeps no cookie that is larger
+		}
 		p.jar[c.Name] = c.Value
 	}
 	ctx, done := context.WithTimeout(context.Background(), 20*time.Second)

@@ -2,9 +2,11 @@ package hosted
 
 import (
 	"fmt"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -13,6 +15,7 @@ import (
 	"github.com/barancezayirli/formward/internal/plan"
 	"github.com/barancezayirli/formward/internal/service"
 	"github.com/barancezayirli/formward/internal/store"
+	"github.com/google/uuid"
 )
 
 // How many invites go out (ORG-D17: our mail server writes to addresses that somebody else
@@ -120,6 +123,14 @@ func TestTheCountOfInvitesIsKeptForADay(t *testing.T) { // ORG-AC11
 	})
 }
 
+// ofMia is what organizationOfMia made once, as files, since a password takes long to hash.
+var ofMia struct {
+	once     sync.Once
+	files    map[string][]byte
+	id       string
+	ada, mia access.User
+}
+
 // organizationOfMia is one that Ada made, with its own database, whose forms write to them.
 func organizationOfMia(t *testing.T) (main *service.Main, id string, ada, mia access.User, s *store.Store) {
 	t.Helper()
@@ -129,28 +140,73 @@ func organizationOfMia(t *testing.T) (main *service.Main, id string, ada, mia ac
 			t.Fatal(err)
 		}
 	}
+	ofMia.once.Do(func() {
+		dir := t.TempDir()
+		main, err := service.Open(dir)
+		must(err)
+		name, n, yes := "The first one", 9, true
+		_, err = main.SetPlan("first", service.PlanChange{Name: &name, First: true, Change: plan.Change{Forms: &n, Users: &n,
+			Messages: &n, HeldDays: &n, Notices: &yes, WaitlistMail: &yes, Agents: &yes}})
+		must(err)
+		for email, to := range map[string]*access.User{"ada@people.example": &ofMia.ada, "Mia@people.example": &ofMia.mia} {
+			*to, err = main.CreateAccount(email, theirPassword, "2027-01")
+			must(err)
+		}
+		o, err := main.CreateOrganization("Acme", ofMia.ada.ID)
+		must(err)
+		must(joins(main, o.ID, ofMia.ada, ofMia.mia))
+		s, err := store.OpenWork(filepath.Join(dir, "own.db"))
+		must(err)
+		for id, to := range map[string]string{"hers": "Mia <mia@people.example>", "too": "mia@people.example", "adas": "ada@people.example", "none": ""} {
+			must(s.CreateForm(store.Form{ID: id, Name: id, EmailTo: to}))
+		}
+		must(s.Close()) // which leaves all of it in the files themselves
+		must(main.Close())
+		all, err := os.ReadDir(dir)
+		must(err)
+		files := map[string][]byte{}
+		for _, one := range all {
+			files[one.Name()], err = os.ReadFile(filepath.Join(dir, one.Name()))
+			must(err)
+		}
+		ofMia.id, ofMia.files = o.ID, files
+	})
 	dir := t.TempDir()
+	for name, bytes := range ofMia.files {
+		must(os.WriteFile(filepath.Join(dir, name), bytes, 0o600))
+	}
 	main, err := service.Open(dir)
 	must(err)
 	t.Cleanup(func() { main.Close() })
-	name, n, yes := "The first one", 9, true
-	_, err = main.SetPlan("first", service.PlanChange{Name: &name, First: true, Change: plan.Change{Forms: &n, Users: &n,
-		Messages: &n, HeldDays: &n, Notices: &yes, WaitlistMail: &yes, Agents: &yes}})
-	must(err)
-	for email, to := range map[string]*access.User{"ada@people.example": &ada, "Mia@people.example": &mia} {
-		*to, err = main.CreateAccount(email, "a long passphrase", "2027-01")
-		must(err)
-	}
-	o, err := main.CreateOrganization("Acme", ada.ID)
-	must(err)
-	must(joins(main, o.ID, ada, mia))
 	s, err = store.OpenWork(filepath.Join(dir, "own.db"))
 	must(err)
 	t.Cleanup(func() { s.Close() })
-	for id, to := range map[string]string{"hers": "Mia <mia@people.example>", "too": "mia@people.example", "adas": "ada@people.example", "none": ""} {
-		must(s.CreateForm(store.Form{ID: id, Name: id, EmailTo: to}))
+	return main, ofMia.id, ofMia.ada, ofMia.mia, s
+}
+
+// theirPassword is that of every account which a test does not sign up itself.
+const theirPassword = "a long passphrase"
+
+// anAccount is a new one with that password, which is hashed already.
+func anAccount(main *service.Main, email string) (access.User, error) {
+	id := uuid.NewString()
+	tx, err := main.DB().Begin()
+	if err != nil {
+		return access.User{}, err
 	}
-	return main, o.ID, ada, mia, s
+	defer tx.Rollback() //nolint:errcheck // no-op once Commit succeeds
+	for _, one := range []string{
+		"INSERT INTO terms_accepted (user_id, version, accepted_at) SELECT ?1, version, accepted_at FROM terms_accepted WHERE user_id = ?3",
+		"INSERT INTO users (id, username, password, is_default_password) SELECT ?1, ?2, password, 0 FROM users WHERE id = ?3",
+	} {
+		if _, err := tx.Exec(one, id, email, ofMia.ada.ID); err != nil {
+			return access.User{}, err
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		return access.User{}, err
+	}
+	return main.GetUserByID(id)
 }
 
 func joins(main *service.Main, id string, by, who access.User) error {

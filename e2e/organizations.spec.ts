@@ -1,6 +1,7 @@
-import type { Page } from '@playwright/test';
+import type { Locator, Page } from '@playwright/test';
+import { tooPale } from './support/drawn.ts';
 import { expect, navigations, notAsked, ofOrganizations, passphrase, test as ofTheService, type Holds, type Hosted } from './support/hosted.ts';
-import { expectAccessible, expectNoSidewaysScroll, narrow, phone, wide } from './support/expect.ts';
+import { expectAccessible, expectFitForAFinger, expectNoSidewaysScroll, narrow, phone, pushedSideways, stickOut, wide } from './support/expect.ts';
 import { keptMail, type KeptMail } from './support/mailserver.ts';
 import { menuButton } from './support/menu.ts';
 import { withoutMarks } from './support/naming.ts';
@@ -45,6 +46,8 @@ const says = (page: Page, words: string) =>
   expect.poll(async () => withoutMarks(await main(page).innerText()).replace(/\s+/g, ' '), 'what the page says').toContain(words);
 const rowOf = (page: Page, email: string) => rows(page).filter({ hasText: email });
 const inMenu = (page: Page, name: string | RegExp) => switcher(page).getByRole('link', { name });
+/** While the list is open it lies over some of the menu, which is no place to press until it is closed. */
+const underTheList = { except: 'nav[data-live="menu"]' };
 
 /** Lets a form be sent with what a browser would stop by itself, so that the service answers it. */
 const sentAsItIs = (page: Page) =>
@@ -147,7 +150,7 @@ for (const javaScriptEnabled of [true, false]) {
       if (javaScriptEnabled) {
         for (const colorScheme of ['light', 'dark'] as const) {
           await page.emulateMedia({ colorScheme });
-          await expectAccessible(page);
+          await expectAccessible(page, underTheList);
         }
         await expectNoSidewaysScroll(page);
         // A name that is cut can be read whole.
@@ -171,7 +174,7 @@ for (const javaScriptEnabled of [true, false]) {
       await expect(inMenu(page, 'Boxworks')).toBeInViewport();
       if (javaScriptEnabled) {
         await expectNoSidewaysScroll(page);
-        await expectAccessible(page);
+        await expectAccessible(page, underTheList);
       }
       await inMenu(page, 'Boxworks').click();
       await expect(page).toHaveURL(new RegExp(`${hosted.at('Boxworks')}$`));
@@ -195,6 +198,236 @@ test('ORG-AC10, org.switch: the menu by the keyboard alone, and Escape closes it
   await expect(page).toHaveURL(new RegExp(`${hosted.at('Boxworks')}$`));
 });
 
+/** The menu of the organizations as it stands on the screen: what opens it, the card with the list, and each entry. */
+const drawnMenu = (page: Page) =>
+  switcher(page).evaluate((details) => {
+    const box = (el: Element) => { const { left, top, right, bottom } = el.getBoundingClientRect(); return { left, top, right, bottom }; };
+    const token = (name: string) => {
+      const probe = document.body.appendChild(document.createElement('i'));
+      probe.style.backgroundColor = `var(${name})`;
+      const is = getComputedStyle(probe).backgroundColor;
+      probe.remove();
+      return is;
+    };
+    const own = (el: Element) => { const s = getComputedStyle(el); return { background: s.backgroundColor, round: parseFloat(s.borderTopLeftRadius) || 0, shadow: s.boxShadow }; };
+    const entries = [...details.querySelectorAll('a')];
+    const summary = details.querySelector('summary')!;
+    let card: Element = entries[0]!;
+    while (!entries.every((a) => card.contains(a))) card = card.parentElement!;
+    const face = (el: Element) => el.querySelector('.person-face');
+    const under = [...document.querySelectorAll('nav[data-live="menu"] a')].map((a) => a.getBoundingClientRect()).find((r) => r.top < card.getBoundingClientRect().bottom);
+    return {
+      card: { ...box(card), ...own(card), withWhatOpensIt: card.contains(summary) },
+      opens: { ...box(summary), ...own(summary), face: face(summary) && { says: face(summary)!.textContent!.trim(), ...own(face(summary)!) } },
+      sidebar: box(details.closest('.sidebar')!),
+      covers: !!under && card.contains(document.elementFromPoint(under.left + under.width / 2, Math.min(under.bottom, card.getBoundingClientRect().bottom) - 2)),
+      entries: entries.map((a) => ({
+        is: a.querySelector('.label')!.textContent!.trim(), starts: face(a)?.checkVisibility() ? face(a)!.textContent!.trim() : '',
+        icons: [...a.querySelectorAll('use')].filter((use) => use.closest('svg')!.checkVisibility()).map((use) => use.getAttribute('href')), open: a.hasAttribute('aria-current'), tag: a.querySelector('.tag')?.textContent!.trim() ?? '',
+      })),
+      ink: [token('--button'), token('--ink')], sheet: token('--sheet'), paper: token('--paper'),
+    };
+  });
+
+/** Opens the menu of the organizations, on a phone after the drawer it stands in, which has come to its place. */
+async function opensTheMenu(page: Page) {
+  const opens = switcher(page).locator('summary');
+  if (!(await opens.isVisible())) await menuButton(page).click();
+  await expect.poll(async () => (await opens.boundingBox())?.x ?? -1, 'the menu is in its place').toBeGreaterThanOrEqual(0);
+  await expect.poll(() => page.locator('.sidebar').evaluate((el) => el.getAnimations().length), 'the menu glides still').toBe(0);
+  const below = () => page.locator('nav[data-live="menu"] a').evaluateAll((all) => all.map((a) => { const { left, top, width } = a.getBoundingClientRect(); return [left, top, width].map(Math.round).join(' '); }));
+  const before = await below();
+  await opens.click();
+  await expect(inMenu(page, 'New organization')).toBeVisible();
+  expect.soft(await below(), 'the menu below it stays where it is').toEqual(before);
+}
+
+test.describe('the menu as it is drawn', () => {
+  test.use({
+    holds: {
+      organizations: [
+        { name: 'Acme', members: [{ email: ada, role: 'owner' }] },
+        { name: 'Boxworks', members: [{ email: ben, role: 'owner' }, { email: mia, role: 'admin' }] },
+        { name: 'north studio', members: [{ email: ben, role: 'owner' }, { email: mia, role: 'member' }] },
+        { name: long, members: [{ email: ben, role: 'owner' }, { email: mia, role: 'member' }] },
+      ],
+    },
+  });
+
+  test('ORG-AC10, org.switch.several, org.switch.invite: the list is a card over the menu, with an initial for each', async ({ as, hosted }) => {
+    test.slow();
+    await invites(await as(ada), hosted, mia);
+    const page = await as(mia);
+    for (const size of [wide, narrow]) {
+      await page.setViewportSize(size);
+      await page.goto(hosted.at('Boxworks', '/admin/forms'));
+      await opensTheMenu(page);
+      for (const colorScheme of ['light', 'dark'] as const) {
+        await page.emulateMedia({ colorScheme });
+        const { card, opens, sidebar, covers, entries, ink, sheet, paper } = await drawnMenu(page);
+        const at = `${size.width} px, ${colorScheme}`;
+        expect.soft(card, `the card, ${at}`).toMatchObject({ withWhatOpensIt: false, background: sheet });
+        expect.soft(card.round, `the card has round corners, ${at}`).toBeGreaterThanOrEqual(8);
+        expect.soft(card.shadow, `the card lies over the page, ${at}`).not.toBe('none');
+        expect.soft(covers, `the card lies over the menu below, ${at}`).toBe(true);
+        expect.soft(card.top, `the card is under the name, ${at}`).toBeGreaterThanOrEqual(opens.bottom - 1);
+        for (const [what, box] of [['the card', card], ['the name', opens]] as const) {
+          expect.soft(box.left, `${what} is inside the menu, ${at}`).toBeGreaterThanOrEqual(sidebar.left);
+          if (size === narrow) expect.soft(box.right, `${what} is inside the drawer, ${at}`).toBeLessThanOrEqual(sidebar.right);
+        }
+        expect.soft([sheet, paper, 'rgba(0, 0, 0, 0)'], `the name stands in a tint, ${at}`).not.toContain(opens.background);
+        expect.soft(opens.round, `the name stands in a pill, ${at}`).toBeGreaterThanOrEqual((opens.bottom - opens.top) / 2);
+        expect.soft(opens.face?.says, at).toBe('B');
+        expect.soft(ink, `its initial is on ink, ${at}`).toContain(opens.face?.background);
+        const [hers, rest] = [entries.slice(0, 3).sort((a, b) => a.is.localeCompare(b.is, 'en')), entries.slice(3)];
+        expect.soft([...hers, ...rest], at).toEqual([
+          { is: 'Boxworks', starts: 'B', icons: ['#ph-check'], open: true, tag: '' },
+          { is: long, starts: 'K', icons: [], open: false, tag: '' },
+          { is: 'north studio', starts: 'N', icons: [], open: false, tag: '' },
+          { is: 'Acme', starts: 'A', icons: [], open: false, tag: 'invite' },
+          { is: 'New organization', starts: '', icons: ['#ph-plus'], open: false, tag: '' },
+        ]);
+        expect.soft(await tooPale(page, '.sidebar'), `too pale, ${at}`).toEqual([]);
+        await expectAccessible(page, { ...underTheList, contrast: false });
+      }
+      await expectNoSidewaysScroll(page);
+      if (size === narrow) await expectFitForAFinger(switcher(page), { atLeast: 6 });
+    }
+  });
+
+  test('ORG-AC10, org.switch: a click beside the list closes it, and so do Escape, its name and going on by keyboard', async ({ as, hosted }) => {
+    const page = await as(mia);
+    const [opens, list] = [switcher(page).locator('summary'), inMenu(page, 'New organization')];
+    for (const size of [wide, narrow]) {
+      await page.setViewportSize(size);
+      await page.goto(hosted.at('Boxworks', '/admin/forms'));
+      const beside = size === wide ? main(page).getByRole('heading').first() : page.locator('.sidebar'); // its edge
+      for (const [how, closes] of [
+        ['a click beside it', () => beside.click({ position: { x: 3, y: 3 } })],
+        ['Escape', () => page.keyboard.press('Escape')],
+        ['its name', () => opens.click()],
+        ['Enter on its name', async () => { await opens.focus(); await page.keyboard.press('Enter'); }],
+        // What gets the focus next stands under the list.
+        ['Tab behind the last of it', async () => { await list.focus(); await page.keyboard.press('Tab'); }],
+        ['Shift and Tab before its name', async () => { await opens.focus(); await page.keyboard.press('Shift+Tab'); }],
+      ] as const) {
+        await opensTheMenu(page);
+        await closes();
+        await expect.soft(list, `${how}, ${size.width} px`).toBeHidden();
+        await expect(opens, `the menu it stands in stays, after ${how}`).toBeInViewport();
+        if (await list.isVisible()) await opens.click();
+      }
+    }
+  });
+
+  test.describe('without a script', () => {
+    test.use({ javaScriptEnabled: false });
+    test('ORG-AC10, org.switch: its name opens the list over the menu, and closes it', async ({ as, hosted }) => {
+      const page = await as(mia);
+      for (const size of [wide, narrow]) {
+        await page.setViewportSize(size);
+        await page.goto(hosted.at('Boxworks', '/admin/forms'));
+        await opensTheMenu(page);
+        await switcher(page).locator('summary').click();
+        await expect(inMenu(page, 'New organization')).toBeHidden();
+      }
+    });
+  });
+});
+
+test.describe('with emails of every length', () => {
+  const wordy = 'konstantinopoulou.fitzgerald.architects.partners@offices.example.com';
+  test.use({ holds: { organizations: [{ name: 'Acme', members: [{ email: ada, role: 'owner' }, { email: mia, role: 'member' }, { email: wordy, role: 'admin' }] }] } });
+
+  test('ORG-AC11, org.members.several: each stands in one line, with "you" beside it and the choice of a role in line', async ({ as, hosted }) => {
+    test.slow();
+    await invites(await as(ada), hosted, `invited.${wordy}`);
+    for (const who of [ada, wordy]) {
+      if (who === wordy) hosted.becomes(wordy, 'Acme', 'owner');
+      const page = await as(who);
+      for (const size of [wide, narrow]) {
+        await page.setViewportSize(size);
+        await page.goto(hosted.at('Acme', '/admin/members'));
+        const at = `${who.slice(0, 12)}, ${size.width} px`;
+        const people = await main(page).locator('.person').evaluateAll((all) => all.map((person) => {
+          const email = person.querySelector<HTMLElement>('.person-name')!;
+          const walk = document.createTreeWalker(email, NodeFilter.SHOW_TEXT);
+          const words = document.createRange();
+          for (let node = walk.nextNode(); node; node = walk.nextNode()) if (node.textContent!.includes('@')) words.selectNodeContents(node);
+          const around: HTMLElement[] = [];
+          for (let el: HTMLElement | null = words.startContainer.parentElement; el && el !== person.parentElement; el = el.parentElement) around.push(el);
+          const cut = around.some((el) => el.scrollWidth > el.clientWidth + 1 && getComputedStyle(el).display !== 'inline');
+          const [line, you] = [words.getBoundingClientRect(), person.querySelector('.tag')?.getBoundingClientRect()];
+          return {
+            is: words.toString().trim(), lines: new Set([...words.getClientRects()].map((r) => Math.round(r.top))).size, cut,
+            whole: around.map((el) => el.title).find(Boolean) ?? '',
+            you: you ? (you.top < line.bottom && you.bottom > line.top && you.left > person.getBoundingClientRect().left + 40 ? 'beside it' : 'under it') : '',
+            inside: !you || you.right <= person.closest('td, .card')!.getBoundingClientRect().right,
+          };
+        }));
+        expect(people.length, at).toBe(4);
+        const plain = (words: string) => withoutMarks(words);
+        for (const one of people) {
+          expect.soft(one.lines, `lines of ${one.is}, ${at}`).toBe(1);
+          if (one.cut) expect.soft(plain(one.whole), `the whole of an email that is cut, ${at}`).toBe(plain(one.is));
+          expect.soft(one.inside, `"you" is inside its place, ${at}`).toBe(true);
+        }
+        expect.soft(people.filter((one) => one.you).map((one) => [plain(one.is), one.you]), at).toEqual([[who, 'beside it']]);
+
+        const roles = await rows(page).evaluateAll((all) => all.map((row) => {
+          const select = row.querySelector('select');
+          if (!select) return null;
+          const middle = (el: Element) => { const r = el.getBoundingClientRect(); return (r.top + r.bottom) / 2; };
+          const save = row.querySelector('form button')!;
+          return {
+            off: Math.round(Math.abs(middle(select) - middle(row.querySelector('td')!))),
+            saved: save.checkVisibility({ visibilityProperty: true }),
+            empty: Math.round(select.closest('form')!.getBoundingClientRect().height - select.getBoundingClientRect().height),
+          };
+        }).filter((one) => !!one));
+        expect(roles.length, `choices of a role, ${at}`).toBe(2);
+        for (const one of roles) {
+          expect.soft(one.saved, `there is nothing to save yet, ${at}`).toBe(false);
+          expect.soft(one.empty, `px that wait for "Save" over or under the choice, ${at}`).toBeLessThanOrEqual(2);
+          if (size === wide) expect.soft(one.off, `px between the middle of the row and that of the choice, ${at}`).toBeLessThanOrEqual(3);
+        }
+        // Once it is there it can be pressed, and hides nothing.
+        const row = rowOf(page, mia);
+        await row.getByRole('combobox').selectOption({ label: 'Admin' });
+        await expect(row.getByRole('button', { name: /^Save/ })).toBeVisible();
+        expect.soft(await stickOut(rows(page).first()), at).toEqual([]);
+        await expectNoSidewaysScroll(page);
+        expect.soft(await pushedSideways(main(page)), `scrolls by itself, ${at}`).toEqual([]);
+      }
+    }
+  });
+});
+
+test('ORG-AC11, org.accept.in, org.create.first: the two answers stand side by side, and a field apart from the words over it', async ({ as, hosted, mail }) => {
+  await invites(await as(ada), hosted, jon);
+  const page = await as(jon);
+  const place = async (what: Locator) => (await what.boundingBox())!;
+  const link = await linkTo(mail, hosted, jon);
+  for (const size of [wide, narrow]) {
+    await page.setViewportSize(size);
+    await page.goto('/admin');
+    await heading(page, nameIt);
+    const [words, label] = [await place(main(page).getByText('You can change it later.')), await place(main(page).locator('label').filter({ hasText: 'Name' }))];
+    const apart = label.y - words.y - words.height;
+    expect.soft(apart, `px between the sentence and the label, ${size.width} px`).toBeGreaterThanOrEqual(10);
+    expect.soft(apart, `px between the sentence and the label, ${size.width} px`).toBeLessThanOrEqual(28);
+
+    await page.goto(link);
+    const [join, no] = [await place(button(page, 'Join')), await place(button(page, 'No, thanks'))];
+    expect.soft(no.y, `on one line, ${size.width} px`).toBeCloseTo(join.y, 0);
+    expect.soft(no.width, `as wide as the other, ${size.width} px`).toBeCloseTo(join.width, 0);
+    const between = no.x - join.x - join.width;
+    expect.soft(between, `px between them, ${size.width} px`).toBeGreaterThanOrEqual(8);
+    expect.soft(between, `px between them, ${size.width} px`).toBeLessThanOrEqual(16);
+    await expectNoSidewaysScroll(page);
+  }
+});
+
 test('ORG-AC11, org.switch.invite, org.accept.in: an invite waits in the menu of whom it is for', async ({ as, hosted }) => {
   test.slow();
   await invites(await as(ada), hosted, ben);
@@ -202,7 +435,7 @@ test('ORG-AC11, org.switch.invite, org.accept.in: an invite waits in the menu of
   await page.goto(hosted.at('Boxworks'));
   await switcher(page).locator('summary').click();
   await expect(inMenu(page, /Acme.*invite/i)).toBeVisible();
-  await expectAccessible(page);
+  await expectAccessible(page, underTheList);
   await inMenu(page, /Acme/).click();
   await expect(main(page).getByRole('heading', { level: 1 })).toContainText('Join');
   await says(page, 'Join Acme?');
@@ -290,6 +523,7 @@ test('ORG-AC11, ORG-AC13, org.members: the people, each state of it as it is dra
   await button(page, 'Take back').click();
   await says(page, `The invite to ${ivy} was taken back.`);
   await says(page, 'Invite someone to read and mark messages with you.');
+  await expect(main(page).getByRole('link', { name: 'Invite someone' }).locator('use')).toHaveAttribute('href', '#ph-user-plus');
   await looksRight(page, 'org.members.only');
 });
 
@@ -455,95 +689,180 @@ test.describe('without a script', () => {
   });
 });
 
-/** Sentences of these pages that no browser comes to, each with why. */
+/** Sentences of these pages that no browser comes to, each with why. The Go tests of the pages ask for each. */
 const unseen: Record<string, string> = Object.fromEntries(Object.entries({
-  'a state that another test here draws, or that the Go tests of the pages come to': [
-    'Your role', 'An owner or an admin can change the settings.', 'You lose access to its messages at once.',
-    'Its forms and people are kept apart from your other ones.', 'Work on this together', 'Invite someone to read and mark messages with you.',
-    'Sign out and use the other account', 'No, thanks', 'Sign in', 'You are signed in as', 'This invite is for someone else', 'It was sent to', 'Sign in as', 'to join.',
-    'This invite no longer works', 'An invite works once and for 7 days. Ask whoever invited you for a new one.',
-    'has no free place', 'All its places for people are taken. Ask', 'You are in', 'already', 'Go to Home',
-    'You use', 'No place is free for another one. Nothing changes for you.', 'You have a free organization already.',
+  'what a page is told when a database fails, or a write comes between its question and its own write': [
+    'Your changes were not saved. Try again.', 'Nobody was invited.', 'Nothing was changed.',
+    'address could not be taken off', 'yet. Change it on each form.', 'Something went wrong',
   ],
-  'a refusal, or a change that could not be made: the Go tests of the pages ask for each': [
-    'Accept the terms to go on.', 'Choose a role.', 'Only an owner can do this. Ask', 'Nobody was invited.', 'is a member already.',
-    'No place is free for another one.', 'Nothing was changed.', 'Type a name to go on.', 'A name has at most 60 letters.',
-    "A name can't be a web address. Leave the dot out.", 'A name has no line breaks and no hidden signs.',
-    'The email to', 'could not be sent.', 'days ago', 'Your changes were not saved. Try again.',
-  ],
-  'of the forms that write to whoever is out, which nothing here does': [
-    'Their', 'address is taken off', 'address could not be taken off', 'yet. Change it on each form.', 'address was taken off',
-    'You lose access at once, and your tokens and connected apps for it end. Invites you sent that still wait end too. Its forms and messages stay.',
-  ],
-  'no sentence of a page as it is written here: a date as Go names it, and what an error page is given where it can not be made': [
-    'Jan 2, 2006', 'January 2', 'Page not found', 'Something went wrong',
-  ],
+  'an invite of days ago, for which the clock would have to be another': ['days ago'],
+  'an invite to an address that a member has had since': ['You are in', 'already', 'Go to Home'],
+  'no sentence, but a date as Go names it, and the tab of an error page': ['Jan 2, 2006', 'January 2', 'Page not found'],
 }).flatMap(([why, all]) => all.map((words) => [words, why])));
 
 // An install shows none of this, so its lists leave it out (pages.spec.ts, no-script.spec.ts): this comes to all of it.
-test('GRD-R11, ORG-AC34: every page and every form of the organizations is come to', async ({ browserOf, page, hosted, mail, allowStatus }) => {
-  test.slow();
-  allowStatus(429);
-  let seen = '';
-  const browser = await browserOf(ada);
-  const [owner, asked, others] = [await browser.newPage(), navigations(browser), navigations(page.context())];
-  const look = async (on = owner) => void (seen += await wordsOn(on));
+test.describe('the whole way through', () => {
+  test.use({
+    holds: {
+      ...team, alone: [jon, ivy], limits: { users: 4 },
+      organizations: team.organizations.map((o) => (o.name === 'Acme' ? { ...o, forms: [{ id: 'acme-form', name: 'Acme quotes', tells: [mia] }] } : o)),
+    },
+  });
 
-  await owner.goto(hosted.at('Acme', '/admin/organization'));
-  await look();
-  await field(owner, 'Name').fill('Acme Two');
-  await button(owner, 'Save changes').click();
-  await look();
-  await invites(owner, hosted, ivy, 'Member');
-  await look();
-  await button(owner, 'Send again').click();
-  await says(owner, `Invite sent to ${ivy}.`);
-  await button(owner, 'Take back').click();
-  await look();
-  await rowOf(owner, mia).getByRole('combobox').selectOption({ label: 'Owner' });
-  const save = rowOf(owner, mia).getByRole('button', { name: /save|change/i });
-  if (await save.isVisible()) await save.click();
-  await says(owner, `${mia} is now an owner.`);
-  await look();
-  await rowOf(owner, mia).getByRole('combobox').selectOption({ label: 'Admin' });
-  if (await save.isVisible()) await save.click();
-  await says(owner, `${mia} is now an admin.`);
-  // One address too often: what was typed stays, beside the reason.
-  const tooMany = main(owner).getByText('Too many invites were sent.');
-  for (let n = 0; n < 20 && !(await tooMany.isVisible()); n++) {
-    await invites(owner, hosted, 'eve@example.com');
-    await owner.waitForLoadState();
-  }
-  await expect(tooMany).toBeVisible();
-  await expect(field(owner, 'Email')).toHaveValue('eve@example.com');
-  await look();
-  await removes(owner, hosted, mia);
-  await look();
-  await owner.goto(hosted.at('Acme', '/admin/organizations/new'));
-  await field(owner, 'Name').fill('Second');
-  await button(owner, 'Create organization').click();
-  await look();
+  test('GRD-R11, ORG-AC34: every page, every form and every sentence of the organizations is come to', async ({ as, browserOf, page, hosted, mail, allowStatus }) => {
+    test.slow();
+    allowStatus(429);
+    let seen = '';
+    const browser = await browserOf(ada);
+    const [owner, asked, others] = [await browser.newPage(), navigations(browser), navigations(page.context())];
+    /** Waits for some words, and takes in all that the page has. */
+    const look = async (on: Page, words: string) => {
+      await expect.poll(async () => withoutMarks(await wordsOn(on)), 'what the page has').toContain(words);
+      seen += withoutMarks(await wordsOn(on));
+    };
+    const [members, settings] = [hosted.at('Acme', '/admin/members'), hosted.at('Acme', '/admin/organization')];
 
-  await page.goto(await linkTo(mail, hosted, 'eve@example.com', 3));
-  await look(page);
-  await field(page, 'Password').fill(chosen);
-  await main(page).getByText('I accept the').click({ position: { x: 4, y: 6 } });
-  await button(page, 'Create account and join').click();
-  await page.goto(hosted.at('Acme', '/admin/organization'));
-  await button(page, /^Leave/).click();
-  await saysYes(page, /^Leave/);
-  await heading(page, nameIt);
-  await look(page);
+    // The name, and all that a name can't be.
+    await owner.goto(settings);
+    await look(owner, 'You are the only owner.');
+    for (const [name, says] of [['', 'Type a name to go on.'], ['x'.repeat(61), 'A name has at most 60 letters.'], ['www.harbour', "A name can't be a web address."], ['Ac\u202eme', 'A name has no line breaks and no hidden signs.']] as const) {
+      await owner.goto(settings);
+      await field(owner, 'Name').evaluate((el) => el.removeAttribute('maxlength'));
+      await sentAsItIs(owner);
+      await field(owner, 'Name').fill(name);
+      await button(owner, 'Save changes').click();
+      await look(owner, says);
+    }
+    await field(owner, 'Name').fill('Acme Two');
+    await button(owner, 'Save changes').click();
+    await look(owner, 'Acme Two');
 
-  const paths = (method: string) => [...asked, ...others].filter((a) => a.method === method).map((a) => a.path);
-  expect(notAsked(ofOrganizations.pages, paths('GET')), 'pages that nobody opened').toEqual([]);
-  expect(notAsked(ofOrganizations.posts, paths('POST')), 'forms that nobody sent').toEqual([]);
-  expect(ofOrganizations.templates.length, 'the templates of these pages are on the list in support/hosted.ts').toBeGreaterThan(0);
-  const words = [...ofOrganizations.templates.map((file) => [file, wordsOf(file)] as const), ...Object.entries(ofOrganizations.partsOf).map(([file, { says }]) => [file, says] as const)];
-  for (const [file, all] of words) {
-    expect(all.filter((words) => !seen.includes(words) && !(words in unseen)), `words of templates/${file} that were not seen`).toEqual([]);
-  }
-  expect(wordsOfTheService(ofOrganizations.sentences).filter((words) => !seen.includes(words) && !(words in unseen)), 'sentences of internal/hosted that were not seen').toEqual([]);
+    // Invites: to nobody, with no role, to a member, sent again, taken back.
+    await owner.goto(hosted.at('Acme', '/admin/members/invite'));
+    await sentAsItIs(owner);
+    await main(owner).getByRole('radio').evaluateAll((all) => all.forEach((one) => ((one as HTMLInputElement).checked = false)));
+    await button(owner, 'Send invite').click();
+    await look(owner, 'Choose a role.');
+    await invites(owner, hosted, mia);
+    await look(owner, 'is a member already.');
+    await invites(owner, hosted, ivy, 'Owner');
+    await look(owner, `Invite sent to ${ivy}.`);
+    await button(owner, 'Send again').click();
+    await look(owner, `Invite sent to ${ivy}.`);
+
+    // An admin on a page from before: what is an owner's stays.
+    const admin = await as(mia);
+    hosted.becomes(mia, 'Acme', 'owner');
+    await admin.goto(members);
+    hosted.becomes(mia, 'Acme', 'admin');
+    await button(admin, 'Take back').click();
+    await look(admin, 'Only an owner can do this. Ask');
+    await button(owner, 'Take back').click();
+    await look(owner, 'was taken back.');
+
+    const save = rowOf(owner, mia).getByRole('button', { name: /save|change/i });
+    for (const [role, says] of [['Owner', 'is now an owner.'], ['Admin', 'is now an admin.'], ['Member', 'is now a member.']] as const) {
+      await rowOf(owner, mia).getByRole('combobox').selectOption({ label: role });
+      if (await save.isVisible()) await save.click();
+      await look(owner, says);
+    }
+    await admin.goto(settings);
+    await look(admin, 'You are a member.');
+    for (const words of ['Your role', 'An owner or an admin can change the settings.', 'You lose access to its messages at once.']) await look(admin, words);
+
+    // One address too often: what was typed stays, beside the reason.
+    const tooMany = main(owner).getByText('Too many invites were sent.');
+    for (let n = 0; n < 20 && !(await tooMany.isVisible()); n++) {
+      await invites(owner, hosted, 'eve@example.com');
+      await owner.waitForLoadState();
+    }
+    await expect(tooMany).toBeVisible();
+    await expect(field(owner, 'Email')).toHaveValue('eve@example.com');
+    await look(owner, 'Too many invites were sent.');
+
+    // Mia goes, and with her the address that a form writes to.
+    await owner.goto(members);
+    await rowOf(owner, mia).getByRole('button', { name: /remove/i }).click();
+    await look(owner, 'Their address is taken off');
+    await saysYes(owner, /^Remove/);
+    await look(owner, 'Their address was taken off');
+
+    // Eve is new: she makes an account, and leaves.
+    await page.goto(await linkTo(mail, hosted, 'eve@example.com', 3));
+    await look(page, 'First, choose a password.');
+    await sentAsItIs(page);
+    await field(page, 'Password').fill(chosen);
+    await button(page, 'Create account and join').click();
+    await look(page, 'Accept the terms to go on.');
+    await field(page, 'Password').fill(chosen);
+    await main(page).getByText('I accept the').click({ position: { x: 4, y: 6 } });
+    await button(page, 'Create account and join').click();
+    await expect(page).toHaveURL(new RegExp(`${hosted.at('Acme')}$`));
+    await page.goto(settings);
+    await button(page, /^Leave/).click();
+    await look(page, 'Invites you sent that still wait end too.');
+    await saysYes(page, /^Leave/);
+    await heading(page, nameIt);
+    await look(page, 'You left Acme Two.');
+
+    // Alone again. An email that nobody takes.
+    await owner.goto(members);
+    await look(owner, 'Work on this together');
+    await invites(owner, hosted, 'nobody@refused.example');
+    await expect(async () => {
+      await owner.goto(members);
+      await expect(main(owner).getByText('could not be sent.')).toBeVisible({ timeout: 500 });
+    }).toPass({ timeout: 15_000 });
+    await look(owner, 'The email to');
+    await button(owner, 'Take back').click();
+    await look(owner, 'was taken back.');
+
+    // An invite for somebody who has an account, in the browser of somebody else.
+    await invites(owner, hosted, jon);
+    await look(owner, `Invite sent to ${jon}.`);
+    await page.goto(await linkTo(mail, hosted, jon));
+    await look(page, 'This invite is for someone else');
+    await button(page, 'Sign out and use the other account').click();
+    await look(page, 'to join.');
+    if (!(await button(page, 'Log in').isVisible())) await main(page).getByRole('link', { name: 'Sign in' }).click();
+    await field(page, 'Email').fill(jon);
+    await field(page, 'Password').fill(passphrase);
+    await button(page, 'Log in').click();
+    await look(page, 'You are signed in as');
+    for (const email of [ben, ivy, mia]) hosted.fills('Acme', email);
+    await button(page, 'Join').click();
+    await look(page, 'has no free place');
+    await owner.goto(members);
+    await look(owner, 'You use 5 of 4 users');
+    await removes(owner, hosted, ivy);
+    await page.goto(await linkTo(mail, hosted, jon));
+    await button(page, 'No, thanks').click();
+    await page.waitForURL(/\/admin/);
+    await page.goto(await linkTo(mail, hosted, jon));
+    await look(page, 'This invite no longer works');
+
+    await owner.goto(hosted.at('Acme', '/admin/organizations/new'));
+    await look(owner, 'Its forms and people are kept apart from your other ones.');
+    await field(owner, 'Name').fill('Second');
+    await button(owner, 'Create organization').click();
+    await look(owner, 'Second');
+    await owner.goto(hosted.at('Acme', '/admin/organizations/new'));
+    await look(owner, 'You have a free organization already.');
+
+    const paths = (method: string) => [...asked, ...others].filter((a) => a.method === method).map((a) => a.path);
+    expect(notAsked(ofOrganizations.pages, paths('GET')), 'pages that nobody opened').toEqual([]);
+    expect(notAsked(ofOrganizations.posts, paths('POST')), 'forms that nobody sent').toEqual([]);
+    expect(ofOrganizations.templates.length, 'the templates of these pages are on the list in support/hosted.ts').toBeGreaterThan(0);
+    const words = [
+      ...ofOrganizations.templates.map((file) => [`templates/${file}`, wordsOf(file)] as const),
+      ...Object.entries(ofOrganizations.partsOf).map(([file, { says }]) => [`templates/${file}`, says] as const),
+      ['internal/hosted', wordsOfTheService(ofOrganizations.sentences)] as const,
+    ];
+    for (const [file, all] of words) expect.soft(all.filter((words) => !seen.includes(words) && !(words in unseen)), `words of ${file} that were not seen`).toEqual([]);
+    const known = words.flatMap(([, all]) => all);
+    expect.soft(Object.keys(unseen).filter((words) => !known.includes(words)), 'on the list of what is not seen, and said nowhere').toEqual([]);
+    expect.soft(Object.keys(unseen).filter((words) => !/^(already|You are in)$/.test(words) && seen.includes(words)), 'on the list of what is not seen, and seen').toEqual([]);
+  });
 });
 
 async function removes(page: Page, hosted: Hosted, email: string) {

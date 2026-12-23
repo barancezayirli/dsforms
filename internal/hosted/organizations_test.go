@@ -3,10 +3,12 @@ package hosted
 import (
 	"context"
 	"errors"
+	"html"
 	"html/template"
 	"io"
 	"net/http"
 	"net/url"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -62,9 +64,7 @@ func (p placesOf) Places(user string) ([]handler.MenuPlace, error) {
 func newTeam(t *testing.T) *team {
 	t.Helper()
 	main, id, ada, mia, forms := organizationOfMia(t)
-	p := open(t)
-	p.main.Main = main
-	main.Now = p.now
+	p := openOn(t, main)
 	o := &team{pages: p, id: id, ada: ada, mia: mia, forms: forms, letters: &keeper{mailbox: p.mail}}
 	p.a.Mailer, p.a.Contact = o.letters, "hello@forms.example"
 	p.a.Make = func(id string) error { o.made = append(o.made, id); return nil }
@@ -160,15 +160,95 @@ func (o *team) then(path string, form url.Values, status int, words ...string) {
 		o.t.Errorf("%s %s answers %d, want %d", method, path, code, status)
 	}
 	for _, w := range words {
-		if !strings.Contains(body, w) {
+		if !strings.Contains(plainly(body), w) {
 			o.t.Errorf("%s %s does not say %q", method, path, w)
 		}
 	}
+	for _, one := range notApart(mainOf.FindString(body)) {
+		o.t.Errorf("M3 %s %s has an email that is not set apart: %q", method, path, one)
+	}
+}
+
+// plainly is a text without the signs that set a name in it apart.
+func plainly(text string) string {
+	return strings.NewReplacer("\u2068", "", "\u2069", "").Replace(text)
+}
+
+var (
+	anEmail = regexp.MustCompile(`[\w.+-]+@people\.example`)
+	mainOf  = regexp.MustCompile(`(?s)<main.*</main>`)
+	// before an email that keeps its direction to itself: the sign for that, or the element or
+	// the attribute that it begins.
+	setsApart = regexp.MustCompile(`(?:\x{2068}|<bdi>\s*|<[a-z0-9]+\b[^>]*\bdir="auto"[^>]*>\s*|\s(?:value|title)=")$`)
+)
+
+// notApart are the emails of a page or a letter that a sign of direction in them would reach
+// out of, with what stands before each.
+func notApart(text string) (loose []string) {
+	for _, at := range anEmail.FindAllStringIndex(text, -1) {
+		before := text[max(0, at[0]-400):at[0]]
+		if !setsApart.MatchString(before) {
+			loose = append(loose, text[max(0, at[0]-60):at[1]])
+		}
+	}
+	return loose
+}
+
+var (
+	aForm   = regexp.MustCompile(`(?s)<form\b[^>]*\baction="([^"]*)"[^>]*>(.*?)</form>`)
+	aHidden = regexp.MustCompile(`<input\b[^>]*\btype="hidden"[^>]*>`)
+	ofField = map[string]*regexp.Regexp{"name": regexp.MustCompile(`\bname="([^"]*)"`), "value": regexp.MustCompile(`\bvalue="([^"]*)"`)}
+)
+
+// form is what the button of a page sends beside what is typed, and where to.
+func (o *team) form(page, button string) (path string, sends url.Values) {
+	o.t.Helper()
+	for _, form := range aForm.FindAllStringSubmatch(page, -1) {
+		if !regexp.MustCompile(`>\s*` + regexp.QuoteMeta(button) + `\s*<`).MatchString(form[2]) {
+			continue
+		}
+		sends = url.Values{}
+		for _, field := range aHidden.FindAllString(form[2], -1) {
+			var of [2]string
+			for i, attr := range []string{"name", "value"} {
+				if m := ofField[attr].FindStringSubmatch(field); m != nil {
+					of[i] = html.UnescapeString(m[1])
+				}
+			}
+			sends.Add(of[0], of[1])
+		}
+		return html.UnescapeString(form[1]), sends
+	}
+	o.t.Fatalf("the page has no button %q: %s", button, mainOf.FindString(page))
+	return "", nil
+}
+
+// presses sends the form of a button on a page that was opened before.
+func (o *team) presses(page, button string, typed url.Values, status int, words ...string) {
+	o.t.Helper()
+	path, form := o.form(page, button)
+	for name, values := range typed {
+		form[name] = values
+	}
+	o.then(path, form, status, words...)
+}
+
+// sees is the page at an address, as it is open in a tab from then on.
+func (o *team) sees(path string) string {
+	o.t.Helper()
+	code, page := o.ask("GET", path, nil)
+	if code == http.StatusFound || code == http.StatusSeeOther {
+		code, page = o.ask("GET", "/invite", nil) // where the link of an invite leads
+	}
+	if code != http.StatusOK {
+		o.t.Fatalf("GET %s answers %d", path, code)
+	}
+	return page
 }
 
 func (o *team) account(email string) access.User {
 	o.t.Helper()
-	u, err := o.main.CreateAccount(email, "a long passphrase", "2027-01")
+	u, err := anAccount(o.main.Main, email)
 	if err != nil {
 		o.t.Fatal(err)
 	}
@@ -203,6 +283,8 @@ func (o *team) waiting(email string) string {
 }
 
 var nothing = url.Values{}
+
+const useTheOther = "Sign out and use the other account"
 
 func TestTheSettingsOfAnOrganization(t *testing.T) { // ORG-AC8, ORG-AC9
 	t.Parallel()
@@ -271,7 +353,7 @@ func TestTheMembersAndTheirInvites(t *testing.T) { // ORG-AC10 to ORG-AC15
 	o.then(o.at("/members/"+o.ada.ID+"/remove"), nothing, 303)
 	o.then(o.at("/members"), nil, 200, "Only an owner can do this. Ask ada@people.example.")
 	o.then(o.at("/members/nobody/role"), url.Values{"role": {"admin"}}, 404)
-	o.then(o.at("/members/nobody/remove"), nothing, 404)
+	o.then(o.at("/members/nobody/remove"), nothing, 303) // as whoever is out already
 
 	o.as(o.ada)
 	o.then(o.at("/members/"+o.mia.ID+"/remove"), nothing, 303)
@@ -288,7 +370,7 @@ func TestTheMembersAndTheirInvites(t *testing.T) { // ORG-AC10 to ORG-AC15
 	o.then(o.at("/members/invites/"+o.waiting("ivy@people.example")+"/back"), nothing, 303)
 	o.then(o.at("/members"), nil, 200, "was taken back.")
 	o.then(o.at("/members/invites/none/again"), nothing, 404)
-	o.then(o.at("/members/invites/none/back"), nothing, 404)
+	o.then(o.at("/members/invites/none/back"), nothing, 303)
 
 	// A letter that does not go out is said on the page.
 	o.mail.refuses = true
@@ -309,8 +391,9 @@ func TestAnInviteOfSomebodyNew(t *testing.T) { // ORG-AC10, ORG-AC11
 	o.then("/invite", nil, 200, "This invite no longer works")
 	o.then(link, nil, 302)
 	o.then("/invite", nil, 200, "Join", "choose a password")
-	o.then("/invite", url.Values{"do": {"join"}, "password": {"short"}}, 200, "Accept the terms to go on.")
-	o.then("/invite", url.Values{"do": {"join"}, "password": {"a passphrase of hers"}, "terms": {"on"}}, 303)
+	page := o.sees("/invite")
+	o.presses(page, "Create account and join", url.Values{"password": {"short"}}, 200, "Accept the terms to go on.")
+	o.presses(page, "Create account and join", url.Values{"password": {"a passphrase of hers"}, "terms": {"on"}}, 303)
 	if o.jar[auth.CookieName] == "" {
 		t.Error("whoever made their account is not signed in")
 	}
@@ -327,7 +410,7 @@ func TestAnInviteOfSomebodyWithAnAccount(t *testing.T) { // ORG-AC10, ORG-AC11, 
 	o.jar = map[string]string{} // nobody is signed in
 	o.then(link, nil, 302)
 	o.then("/invite", nil, 200, "Sign in as")
-	o.then("/invite", url.Values{"do": {"join"}}, 303) // they sign in first
+	o.then("/invite", url.Values{"do": {"join"}, "id": {o.waiting("mia@people.example")}}, 303) // they sign in first
 
 	cookies := o.jar
 	o.as(o.ada) // somebody else is
@@ -335,29 +418,30 @@ func TestAnInviteOfSomebodyWithAnAccount(t *testing.T) { // ORG-AC10, ORG-AC11, 
 		o.jar[name] = value
 	}
 	o.then("/invite", nil, 200, "This invite is for someone else")
-	o.then("/invite", url.Values{"do": {"join"}}, 200, "This invite is for someone else")
-	o.then("/invite", url.Values{"do": {"no"}}, 200, "This invite is for someone else")
-	o.then("/invite", url.Values{"do": {"signout"}}, 303)
+	page := o.sees("/invite")
+	for _, do := range []string{"join", "no"} { // what no button of this page sends
+		_, form := o.form(page, useTheOther)
+		form.Set("do", do)
+		o.then("/invite", form, 200, "This invite is for someone else")
+	}
+	o.presses(page, useTheOther, nil, 303)
 
 	o.as(o.mia)
 	id := o.waiting("mia@people.example")
 	o.then("/invite?id=nothing", nil, 404)
 	o.then("/invite?id="+id, nil, 200, "Join", "You are signed in as")
 	o.then("/invite", url.Values{"id": {id}}, 200, "Join") // neither yes nor no
-	o.then("/invite", url.Values{"id": {id}, "do": {"no"}}, 303)
+	o.presses(o.sees("/invite?id="+id), "No, thanks", nil, 303)
 	o.then("/invite?id="+id, nil, 404)
 
 	for _, how := range []string{"by its id", "by its link"} {
 		o.as(o.ada)
 		link = o.invited("mia@people.example", service.Member)
 		o.as(o.mia)
-		form := url.Values{"do": {"join"}}
 		if how == "by its id" {
-			form.Set("id", o.waiting("mia@people.example"))
-		} else {
-			o.then(link, nil, 302)
+			link = "/invite?id=" + o.waiting("mia@people.example")
 		}
-		o.then("/invite", form, 303)
+		o.presses(o.sees(link), "Join", nil, 303)
 		if err := o.main.RemoveMember(o.id, o.mia.ID, o.ada.ID); err != nil {
 			t.Fatalf("%s: %v", how, err)
 		}
@@ -377,8 +461,7 @@ func TestAnInviteToAFullOrganization(t *testing.T) { // ORG-AC15
 		t.Fatal(err)
 	}
 	o.as(o.mia)
-	o.then(link, nil, 302)
-	o.then("/invite", url.Values{"do": {"join"}}, 200, "has no free place", "so you can come back to this link.")
+	o.presses(o.sees(link), "Join", nil, 200, "has no free place", "so you can come back to this link.")
 }
 
 // TestThePagesWhenNothingCanBeRead answers each of them with an error, and none with a page

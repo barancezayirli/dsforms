@@ -2,12 +2,15 @@ package service_test
 
 import (
 	"database/sql"
+	"errors"
 	"fmt"
 	"strings"
 	"testing"
 	"time"
+	"unicode"
 
 	"github.com/barancezayirli/formward/internal/access"
+	"github.com/barancezayirli/formward/internal/sender"
 	"github.com/barancezayirli/formward/internal/service"
 )
 
@@ -41,6 +44,7 @@ var notOne = []string{"", " ", "no address", "new", "new@", "@x.example", "new@x
 	"new@x.example, eve@x.example", "Ada <new@x.example> eve", "new@eve@x.example", "new@x.example\r\nBcc: eve@x.example",
 	"new,eve@x.example", "new;eve@x.example", "new:eve@x.example", "new<eve@x.example", "new>eve@x.example", "new(eve@x.example", "new[eve@x.example",
 	`new\eve@x.example`, "new\reve@x.example", "new\neve@x.example", "new@boxworks", // the last as auth.signup is drawn
+	"n\u202eew@x.example", "n\u2066ew@x.example", "ne\u200bw@x.example", "new@x\u200ey.example", "n\u00adew@x.example", // turned, or not seen
 	"new one@x.example", `"new one"@x.example`, "new\u00a0one@x.example", "new\x00one@x.example", "\"new\"@x.example\xff",
 	// More bytes than a mail server takes: 64 before the "@", 254 in all.
 	strings.Repeat("n", 65) + "@x.example", strings.Repeat("é", 33) + "@x.example", "new@" + strings.Repeat("x.", 122) + "example", strings.Repeat("n", 3500) + "@x.example"}
@@ -171,6 +175,37 @@ func TestWhatIsNoEmailIsRefused(t *testing.T) { // ORG-AC2, L3
 		same(t, "L3 the email", u.Username, email)
 	}
 	same(t, "L3 the invites", w.waiting(id), []string{})
+}
+
+// TestAnEmailHasNoSignThatNobodySees, and none that turns what stands after it: it would be read
+// as another address than the one an email goes to. Every such sign there is, on both sides.
+func TestAnEmailHasNoSignThatNobodySees(t *testing.T) { // I1, ORG-AC2
+	t.Parallel()
+	var let []string
+	signs := 0
+	for r := rune(1); r <= unicode.MaxRune; r++ {
+		if !sender.Hidden(r) && !unicode.Is(unicode.Bidi_Control, r) {
+			continue
+		}
+		signs++
+		for _, email := range []string{"a" + string(r) + "da@x.example", "ada@x" + string(r) + "y.example"} {
+			if kept, err := service.ReadEmail(email); !errors.Is(err, service.ErrNotAnEmail) {
+				let = append(let, fmt.Sprintf("%+q as %+q", email, kept))
+			}
+		}
+	}
+	if len(let) > 0 {
+		t.Errorf("I1 of the addresses with one of %d such signs %d are taken, as %s", signs, len(let), let[:min(3, len(let))])
+	}
+	if signs < 200 {
+		t.Errorf("I1 %d signs were tried: this test looks past them", signs)
+	}
+	// A letter of another script is one that is seen.
+	for _, email := range []string{"иван@почта.example", "שלום@x.example", "ada+news@x.example"} {
+		if kept, err := service.ReadEmail(email); err != nil || kept != email {
+			t.Errorf("I1 %q is kept as %q, %v", email, kept, err)
+		}
+	}
 }
 
 // TestTheDatabaseTakesNoEmailThatIsNone, whoever writes to it, wherever an email is kept.

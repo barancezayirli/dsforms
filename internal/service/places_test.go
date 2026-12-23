@@ -95,6 +95,29 @@ func TestAnInviteThatWaitsTakesAPlace(t *testing.T) { // ORG-AC11, ORG-R14
 	is(t, "ORG-AC11 on a bigger plan", err, nil)
 }
 
+// TestAnInviteIsSentAgainOverThePlan: it takes the place of the one that waits, and none more,
+// also where a smaller plan has fewer places than are taken.
+func TestAnInviteIsSentAgainOverThePlan(t *testing.T) { // ORG-AC11
+	t.Parallel()
+	w := newWorld(t)
+	ada, omar := w.account("ada"), w.account("omar")
+	id := w.organization("Boxworks", ada)
+	w.joins(id, ada, omar, service.Admin)
+	first := w.invites(id, omar, "one@x.example", service.Member)
+	w.invites(id, ada, "two@x.example", service.Member)
+	w.except(id, plan.Change{Users: ptr(1)}, w.now.Add(30*day), "a test")
+	raw, _, err := w.CreateInvite(w.asked(id, omar, "ONE@x.example", service.Admin))
+	is(t, "ORG-AC11 sent again with 4 of 1 taken", err, nil)
+	is(t, "ORG-AC11 the link from before", second(w.LookAtInvite(first)), service.ErrNotFound)
+	is(t, "ORG-AC11 the new link", second(w.LookAtInvite(raw)), nil)
+	_, _, err = w.CreateInvite(w.asked(id, ada, "three@x.example", service.Member))
+	noPlace(t, "ORG-AC11 one more", err, 4, 1)
+	// One whose time is over has no place to give.
+	w.now = w.now.Add(7 * day)
+	_, _, err = w.CreateInvite(w.asked(id, ada, "one@x.example", service.Member))
+	noPlace(t, "ORG-AC11 again after its week", err, 2, 1)
+}
+
 func TestOfTwoInvitesForTheLastPlaceOneIsSent(t *testing.T) { // ORG-AC11
 	t.Parallel()
 	for range 5 {

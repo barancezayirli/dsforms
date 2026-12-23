@@ -19,7 +19,7 @@ export interface Holds {
     /** Who is in it, the first an owner. An email that is in several is one person. */
     members: { email: string; role: Role }[];
     /** Their ids are those of their public addresses, so none is there twice. */
-    forms?: { id: string; name: string; /** The newest first: they get the ids `<form>-1`, `<form>-2`. */ messages?: string[]; /** In quarantine: `<form>-held-1`. */ held?: string[] }[];
+    forms?: { id: string; name: string; /** The newest first: they get the ids `<form>-1`, `<form>-2`. */ messages?: string[]; /** In quarantine: `<form>-held-1`. */ held?: string[]; /** Emails that it writes to. */ tells?: string[] }[];
     waitlists?: { id: string; name: string; /** Emails, in the order they signed up. */ people?: string[] }[];
   }[];
   /** People with an account who are in no organization. */

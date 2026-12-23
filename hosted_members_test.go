@@ -130,7 +130,7 @@ func TestInvitingSomebody(t *testing.T) { // ORG-AC8, ORG-AC11, org.invite, emai
 	}
 	bare := letter
 	bare.Text = strings.NewReplacer("\u2068", "", "\u2069", "").Replace(letter.Text)
-	for _, says := range []string{h.ada.Username + " invites you to " + acmeName, "Forms, waitlists, people and settings", "as an admin", "The invite works for 7 days.", "Join " + acmeName,
+	for _, says := range []string{h.ada.Username + " invites you to " + acmeName, "You can change its forms, waitlists, people and settings.", "as an admin", "The invite works for 7 days.", "Join " + acmeName,
 		"You don't know " + h.ada.Username + "? Then ignore this email."} {
 		if !strings.Contains(strings.Join(strings.Fields(bare.Text), " "), says) {
 			t.Errorf("email.invite does not say %q: %q", says, bare.Text)
@@ -225,10 +225,12 @@ func TestAnInviteIsReplacedAndTakenBack(t *testing.T) { // ORG-AC11, ORG-AC13
 	}
 	h.browser().opens(link).saysNone(t, "ORG-AC13", "no longer works")
 	// One that is gone by the time a button is pressed is said to be, and nothing breaks.
-	for _, do := range []string{"back", "again"} {
-		if a := ada.post(ada.root+"/admin/members/invites/11111111-2222-4333-8444-555555555555/"+do, nil); a.status != http.StatusNotFound {
-			t.Errorf("ORG-AC9 %s of one that never was answers %d", do, a.status)
-		}
+	const gone = "/members/invites/11111111-2222-4333-8444-555555555555/"
+	if a := ada.post(ada.root+"/admin"+gone+"again", nil); a.status != http.StatusNotFound {
+		t.Errorf("ORG-AC9 one that never was is sent again: %d", a.status)
+	}
+	if a := must(t, ada.sendsTo(gone+"back", nil), http.StatusOK); a.path != ada.root+"/admin/members" {
+		t.Errorf("ORG-AC11 taken back already, she is led to %s", a.path)
 	}
 }
 
@@ -427,8 +429,9 @@ func TestRemovingSomebody(t *testing.T) { // ORG-AC14, ORG-R9, org.members.remov
 	if _, _, err := h.main.OrganizationOfToken(token); err == nil {
 		t.Error("ORG-AC14 the token of whoever was removed works")
 	}
-	if a := ada.post(ada.root+"/admin/members/"+h.mia.ID+"/remove", nil); a.status != http.StatusNotFound {
-		t.Errorf("ORG-AC14 removed twice, it answers %d", a.status)
+	again := must(t, ada.removes(h.mia), http.StatusOK)
+	if again.path != ada.root+"/admin/members" {
+		t.Errorf("ORG-AC14 removed twice, she is led to %s", again.path)
 	}
 }
 

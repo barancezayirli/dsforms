@@ -2,6 +2,7 @@ package service_test
 
 import (
 	"errors"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -307,4 +308,35 @@ func TestSomebodyNewAtTheSameMoment(t *testing.T) { // ORG-AC11, ORG-AC2
 	}
 	same(t, "ORG-AC2 whose password it is", w.tries("eve@x.example", hers), "in")
 	same(t, "ORG-AC2 and not", w.tries("eve@x.example", theirs), "wrong")
+}
+
+// TestAnInviteThatEndsWhileTheAccountIsMade: hashing the password takes a while, and so can the
+// wait for the turn to write. Its time is asked again in the write itself.
+func TestAnInviteThatEndsWhileTheAccountIsMade(t *testing.T) { // ORG-AC11
+	t.Parallel()
+	w := newWorld(t)
+	ada := w.account("ada")
+	id := w.organization("Boxworks", ada)
+	raw := w.invites(id, ada, "eve@x.example", service.Member)
+	var late atomic.Bool
+	before := w.now
+	w.Now = func() time.Time {
+		if late.Load() {
+			return before.Add(7 * day)
+		}
+		return before
+	}
+	kept, q := dbfail.Keep(t, w.DB()), dbfail.Watch(t, w.DB())
+	var err error
+	asked := q.During(func(n int) bool {
+		late.Store(n > 1) // the first is the look at the invite, which is before the password
+		return false
+	}, func() { err = third(w.JoinAnew(raw, hers, "2027-04")) })
+	is(t, "ORG-AC11 she joins as its week is over", err, service.ErrNotFound)
+	if asked < 2 {
+		t.Fatalf("it asks %d times: the write is not reached", asked)
+	}
+	if changed := kept.Changed(); changed != "" {
+		t.Errorf("ORG-AC11 the refusal left\n%s", changed)
+	}
 }

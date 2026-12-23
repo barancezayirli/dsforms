@@ -19,21 +19,22 @@ One commit with `Tests: T9`. Driver: `hosted_people_test.go` on T5's `hosted` an
 A rough build in a throwaway copy turned these green, but for the looks of its pages, which it did not draw. Each of 57 lines broken there was noticed in the end, some only after a test was made to ask for more.
 Green now, and only of use once the addresses are there: TestEachRoleAtEveryAddress, TestAPageOffersWhatARoleMayDo. TestEveryRouteSaysWhoMayUseIt is the red one that asks for them.
 
-## For the build
-- Below `/o/{org}/admin`: GET, POST `/organization` (`name`); POST `/organization/leave`; GET `/members`; GET, POST `/members/invite` (`email`, `role`); POST `/members/{id}/role`, `/members/{id}/remove`, `/members/invites/{id}/again`, `/back`; GET, POST `/organizations/new`. The first one is named at `/admin` and posts to `/admin/organizations/new`. The door: GET `/invite/{secret}` keeps the secret in a cookie and leads to `/invite`, where Join posts.
-- Roles: `People` for the members' addresses, `Name` for the name, `Read` for the page, leaving and making one.
-- Stubs: service `ReadName` (making and renaming use it), `InvitesTo`, `JoinInvited`, `DeclineInvite`, `JoinAnew`, `Leavers`, `LeaverDone`; `by` of `SetRole` and `RemoveMember` is not read yet; store `FormsTelling`, `StopTelling`; hosted `MayInvite`, `SettleLeavers`.
-- What marks an organization whose database is still to be made is yours. A database that somebody opened and that is gone is never made anew, and opening a page never waits for the writer of the main database, so the mark goes later, as `SetLastUsedLater` does.
-- `leavers` is the table I had in mind: a rule without a mark would also take off an address that somebody put there on purpose for a person who is no member.
-- New templates go into `ofOrganizations.templates` (`e2e/support/hosted.ts`), and other addresses you add into its `pages` and `posts`; the way through all of them is red while the list of templates is empty. What `base.html` says there alone goes into `partsOf`. A sentence in a file of `internal/hosted` belongs to the spec that `sentences` there names.
-- These guards ask for a line of yours: question_test, look_test, visit_test (which address shows a template), wiring_test, templates_test and name_test of `internal/handler`.
-
 ## For later tasks
 T11: only that the sign-in keeps an app's question is asked. T12: a place of an invite that was taken back is free at once. T13: the nightly round calls `SettleLeavers`. T14: the letter. T16: every state is in one spec.
 
-## Questions, with my pick
-1. A form writes to one address and a waitlist to none, so there is no list to take somebody off. Pick: compared as one mailbox, a form left with none sends no email, and the page names it.
-2. Joining needs a place too: members and the other waiting invites count. Pick: read as it stands, so an organization over its plan lets nobody join until it fits.
-3. `no-referrer` hides where a form comes from. Pick: `strict-origin`, as T7 settled.
-4. An account that is deleted (phase 3) leaves no mark. Pick: that task notes a leaver for each organization.
-5. The words over a second free one. Pick: "You have a free organization already."
+## The fix round
+The five picks of the first round were taken. No stubs. Red: `go test` of `./internal/service`, `./internal/hosted`, `./internal/handler`, `.`; `make e2e E2E_ARGS=organizations.spec.ts`. A rough look in a throwaway copy turned the browser tests green; each of its lines was then broken and noticed.
+
+| Point | Tests |
+|---|---|
+| S1 | service `before_test.go`; hosted `again_test.go`: TestTheFormsStopAtEveryAddressOfWhoeverIsOut |
+| style | `hosted_look_test.go`; the guards read `static/hosted.css` at the end of the others |
+| L1, L2, L4, Q2 | `e2e/organizations.spec.ts`; the initial of an invite, L3, L5, M1, M2, M4: `again_test.go` |
+| L6, I1, M3 | `letters_test.go`, service `emails_test.go`; `then` of the hosted driver finds an email in a sentence that is not set apart |
+| C1 | hosted `tabs_test.go` (`keptInvites`, and `meanwhile`, how its sentence begins) |
+| I2, M5 | TestWhateverEndsASessionEmptiesTheBrowser; handler `given_test.go` |
+| R | green now, and seen to fail with their line broken: TestARefusedInviteUsesUpNothing, TestAFullOrganizationUsesUpNoInvite, TestNoInviteLeadsToWhereOneIsAlready, TestTheBrowserForgetsAnInviteThatWasAnswered, TestAnInviteIsSentAgainOverThePlan; red: TestAnInviteThatEndsWhileTheAccountIsMade |
+
+- The new table joins the list of TestTheMainDatabaseHasNoTableForMessages, and a new method that of `failing_test.go`.
+- In the menu an entry has a `.person-face` with its initial; the list is in a box of its own beside `summary`.
+- Remove and Take back of whoever or whatever is not there lead to the members' page as done, for any id; "Send again" and a role stay 404, and so does Leave for whoever is out before the request comes.

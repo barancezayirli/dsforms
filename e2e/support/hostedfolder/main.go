@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"strings"
 	"time"
 
 	"github.com/barancezayirli/formward/internal/access"
@@ -29,8 +30,8 @@ type asked struct {
 		Name    string
 		Members []struct{ Email, Role string }
 		Forms   []struct {
-			ID, Name       string
-			Messages, Held []string
+			ID, Name              string
+			Messages, Held, Tells []string
 		}
 		Waitlists []struct {
 			ID, Name string
@@ -141,7 +142,7 @@ func (f *folder) fill(want asked) error {
 		}
 		if err := f.orgs.Use(context.Background(), one.ID, func(at *orgs.Org) error {
 			for _, form := range o.Forms {
-				if err := fillForm(at.Store, form.ID, form.Name, form.Messages, form.Held); err != nil {
+				if err := fillForm(at.Store, store.Form{ID: form.ID, Name: form.Name, EmailTo: strings.Join(form.Tells, ", ")}, form.Messages, form.Held); err != nil {
 					return err
 				}
 			}
@@ -191,8 +192,9 @@ func (f *folder) joins(organization string, owner access.User, email string, rol
 }
 
 // fillForm makes a form with its messages, the first of which is the newest.
-func fillForm(s *store.Store, id, name string, messages, held []string) error {
-	if err := s.CreateForm(store.Form{ID: id, Name: name}); err != nil {
+func fillForm(s *store.Store, f store.Form, messages, held []string) error {
+	id := f.ID
+	if err := s.CreateForm(f); err != nil {
 		return err
 	}
 	message := func(id, form, text string, ago int) (store.Submission, error) {
