@@ -15,3 +15,5 @@
 .list-people .cell-place { width: 18%; }
 .list-people .cell-when { width: 26%; }
 .list-people .cell-remove { width: 10%; }
+/* A date may take two lines in a narrow column, rather than stand over the button. */
+.list-people td.nowrap { white-space: normal; }

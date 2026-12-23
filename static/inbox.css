@@ -45,7 +45,6 @@
 /* On a phone a message reads from top to bottom. */
 @media (max-width: 640px) {
   .number-strip-3 > .card { padding: 16px 12px 16px 16px; }
-  .number-sub a { display: inline-flex; align-items: center; min-height: 44px; margin-block: -10px; }
   /* A finger's width, with the count 10px from the box: the box lies over it. */
   .card-list .field-tick { min-width: 44px; }
   .card-list .bar .field-tick { margin-right: -26px; position: relative; z-index: 1; }
@@ -67,7 +66,9 @@
   .list-inbox .cell-when { grid-area: when; }
   /* No bin on a row: a message is deleted by ticking it, or where it is read. */
   .list-inbox td.cell-delete { display: none; }
-  .list-inbox .truncate:not(.cell-preview) { white-space: nowrap; }
+  /* The address is cut; a name is said whole, as in the quarantine, so that the
+     ring of its link stands around all of it. */
+  .list-inbox .person-email.truncate { white-space: nowrap; }
   .list-inbox .person { min-height: 0; }
 }
 
@@ -76,7 +77,7 @@
 /* A card that holds a message runs to its own edges, with room under the last box. */
 .card:has(> .drawer-body) { padding: 0 0 22px; gap: 0; }
 .btn-back { max-width: 100%; }
-.drawer-scroll { flex: 1; min-height: 0; overflow-y: auto; padding-bottom: 22px; }
+.drawer-scroll { flex: 1; min-height: 0; overflow-y: auto; padding-bottom: 22px; scroll-padding-top: 80px; }
 .drawer-toolbar { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; padding: 14px 18px; position: sticky; top: 0; z-index: 2; background: var(--sheet); border-radius: inherit; }
 .drawer-steps { gap: 4px; }
 @media (min-width: 641px) {
@@ -104,6 +105,13 @@
 .field-grid { display: grid; grid-template-columns: minmax(0, 130px) minmax(0, 1fr); gap: 10px 18px; }
 .field-key { font-size: 13px; color: var(--quiet); padding-top: 2px; overflow-wrap: anywhere; }
 .field-val { font-size: 15px; white-space: pre-wrap; overflow-wrap: anywhere; }
+/* On a phone, a value that does not fit beside its label starts on a line of its
+   own, and is broken only if it is longer than that. */
+@media (max-width: 640px) {
+  .field-grid { display: flex; flex-wrap: wrap; row-gap: 8px; }
+  .field-grid > .field-key { flex: 0 0 130px; }
+  .field-grid > .field-val { flex: 1 0 auto; min-width: calc(100% - 148px); max-width: 100%; }
+}
 .locked { overflow: hidden; }
 @media (max-width: 640px) {
   .drawer-toolbar { gap: 6px; }
@@ -113,7 +121,7 @@
 
 /* Search */
 .result-form { display: block; flex: 0 1 auto; max-width: 40%; }
-.empty-wide { display: block; }
+.empty-wide:not([hidden]) { display: block; }
 @media (max-width: 640px) {
   .empty .empty-wide { display: none; }
   .recent-row { min-height: 44px; }
