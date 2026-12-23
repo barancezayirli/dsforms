@@ -301,3 +301,25 @@ func TestARuleThatCanNeverMatchSaysWhatIsWrongAndWhatToDo(t *testing.T) { // GRD
 		look(t, turned)
 	})
 }
+
+func TestTheExamplesOfTheRulesFitWhatIsAsked(t *testing.T) { // U9
+	t.Parallel()
+	r, _ := testRouter(t)
+	picked, example, reason := "", "", ""
+	for _, el := range must(t, admin(t, r).get("/admin/rules"), 200).elements {
+		switch label := el.attr("aria-label"); {
+		case el.attr("name") == "type" && el.has("checked"):
+			picked = el.attr("value")
+		case label == "Rule to block":
+			example = el.attr("placeholder")
+		case el.attr("name") == "note":
+			reason = label + ": " + el.attr("placeholder")
+		}
+	}
+	if picked != "email" || !regexp.MustCompile(`^[\w.]+@[\w.]+\.\w+$`).MatchString(example) {
+		t.Errorf("U9 the kind %q is picked, and the example is %q, want an address", picked, example)
+	}
+	if !regexp.MustCompile(`(?i)if any|optional|leave (?:it )?(?:out|empty)`).MatchString(reason) {
+		t.Errorf("U9 the reason to allow says %q, and not that it may be left out", reason)
+	}
+}

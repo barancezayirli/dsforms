@@ -21,6 +21,11 @@ Commits: those with `Tests: phase-1/fix-last`. All were green on a rough build i
 | U5 | users_page_test.go | red |
 | U6 | signing_in_test.go: the sign-in page in six states, and an app that is let in or refused | red; the app's two green |
 | U7 | e2e/quarantine.spec.ts: the six buttons at 1280 | red |
+| U8 | look_test.go: a list whose cells can have round corners in every browser | red |
+| U9 | rules_page_test.go: the example is an address, and the reason may be left out | red |
+| C1 | internal/letter/fill_test.go: a place in an address, beside one and on the line after | red |
+| C3 | digest_zone_test.go: the built program's log with five settings of `TZ` | red |
+| C4 | internal/underway/underway_test.go: a clock set back while the email goes out | red; by a week green |
 | L2, M4, M6 | upgrading_changes_test.go: what the guides say | green, the guides are written |
 
 What the tests hold where the brief left it open:
@@ -39,3 +44,6 @@ What the tests hold where the brief left it open:
 - U3: `sender.Count`, beside `MoreFields`, which uses it too: pages, emails and chats all ask that package already. A place on a waitlist and the scale of the chart are counts. Bare stay: the fields a page sends back, the position in the address a visitor is sent to, the export.
 - U4: from the inbox, whichever way, and also when one of two was gone already. The quarantine says "1 submission deleted." as before.
 - U6: one main heading, and it is the first; its words are open.
+- U9: the example is judged as the page opens; it need not change with the kind.
+- C3: with `TZ` not set at all the line has the computer's own zone, by a name or by its distance from UTC, never "Local".
+- C4: `Work` has a clock that a test can set, and reads the computer's without one. A clock set back by days gives the next eight o'clock by the clock as it is then: a wrong date that is put right must not silence the email.

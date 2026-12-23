@@ -21,8 +21,16 @@ type Work struct {
 	none  chan struct{}  // closed when nothing is left; nil when nobody waits
 	stop  chan struct{}  // closed when a stop begins
 	stops bool
-	ended map[string]int // by kind, what a stop cut off
-	owed  map[*owed]bool // what a stop has to do
+	ended map[string]int   // by kind, what a stop cut off
+	owed  map[*owed]bool   // what a stop has to do
+	clock func() time.Time // what At reads; nil for the computer's
+}
+
+func (w *Work) now() time.Time {
+	if w == nil || w.clock == nil {
+		return time.Now()
+	}
+	return w.clock()
 }
 
 // owed is something that is done only when a stop begins.
@@ -173,21 +181,21 @@ func (w *Work) Every(kind string, interval time.Duration, do func()) {
 // gives the first such time after the one it is asked about.
 func (w *Work) At(kind string, next func(after time.Time) time.Time, do func()) {
 	go func() {
-		for due := next(time.Now()); ; {
+		for due := next(w.now()); ; {
 			// No longer than an hour at a time: a timer does not follow the
 			// clock when the clock is set, or the computer has slept.
 			select {
 			case <-w.Stopping():
 				return
-			case <-time.After(min(time.Until(due), time.Hour)):
+			case <-time.After(min(due.Sub(w.now()), time.Hour)):
 			}
-			if time.Now().Before(due) {
+			if w.now().Before(due) {
 				continue
 			}
 			if !w.round(kind, do) {
 				return
 			}
-			due = next(time.Now())
+			due = next(w.now())
 		}
 	}()
 }

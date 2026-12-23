@@ -626,3 +626,21 @@ func TestTheStylesheetNamesTheTasksThatAreLeft(t *testing.T) {
 		t.Errorf("T5-AC1 over the section Pages static/app.css names %v, and the pages not yet moved are of %v", named, left)
 	}
 }
+
+// The marked row of a list has round corners by the radius of its outer cells. In a table
+// with collapsed borders a cell has none: Firefox holds to that, and Chromium, which the
+// browser tests run in, draws them all the same.
+func TestAListLetsItsCellsHaveRoundCorners(t *testing.T) { // T7, U8
+	t.Parallel()
+	css := blankNonCode(allCSS(t))
+	if found := regexp.MustCompile(`(?i)border-collapse\s*:\s*collapse`).FindAllString(css, -1); len(found) > 0 {
+		t.Errorf("U8 the stylesheet has %q", found)
+	}
+	list := ""
+	for _, rule := range regexp.MustCompile(`(?m)^\.list\s*\{([^}]*)\}`).FindAllStringSubmatch(css, -1) {
+		list += rule[1]
+	}
+	if !regexp.MustCompile(`border-spacing\s*:\s*0\s*(?:;|$)`).MatchString(list) {
+		t.Errorf("U8 a list does not say that its cells touch: %q", list)
+	}
+}
