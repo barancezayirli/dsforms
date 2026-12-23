@@ -157,8 +157,8 @@ func fieldSets() []struct {
 		// Contains the operator's custom keyword from ruleSets, so the wiring
 		// from a stored keyword rule into the scorer is actually characterised.
 		// Without a field that trips it, the block-keyword rule appeared in 25
-		// cases and fired in none — and severing rules.Keywords from
-		// score.DetailWith entirely survived the whole suite.
+		// cases and fired in none — and severing rules.Keywords from the
+		// scorer entirely survived the whole suite.
 		{"custom-keyword", map[string]string{"email": "a@x.com", "message": "buy our widget today"}},
 
 		// The bypasses. Each of these was accepted at some point in rounds 1-3

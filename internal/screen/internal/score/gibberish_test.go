@@ -46,7 +46,7 @@ func TestIsGibberishToken(t *testing.T) {
 	}
 }
 
-func TestFieldHasGibberish(t *testing.T) {
+func TestAValueWithAWordOfRandomLetters(t *testing.T) {
 	t.Parallel()
 	tests := []struct {
 		name  string
@@ -80,8 +80,8 @@ func TestFieldHasGibberish(t *testing.T) {
 		tt := tt
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			if got := fieldHasGibberish(tt.value); got != tt.want {
-				t.Errorf("fieldHasGibberish(%q) = %v, want %v", tt.value, got, tt.want)
+			if text, got := randomIn(tt.value); got != tt.want {
+				t.Errorf("%q has random letters: %v (%q), want %v", tt.value, got, text, tt.want)
 			}
 		})
 	}

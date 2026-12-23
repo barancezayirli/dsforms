@@ -216,7 +216,9 @@ func TestSpamThreshold(t *testing.T) {
 		{name: "unset falls back to the default", set: "", want: 6},
 		{name: "zero is treated as unset, not as a threshold", set: "0", want: 6},
 		{name: "in range is taken as given", set: "4", want: 4},
+		{name: "lower bound is allowed", set: "1", want: 1},
 		{name: "upper bound is allowed", set: "20", want: 20},
+		{name: "one above range clamps down", set: "21", want: 20},
 		{name: "above range clamps down", set: "500", want: 20},
 		{name: "negative falls back to the default, not the floor", set: "-3", want: screen.DefaultThreshold},
 	}
@@ -231,22 +233,6 @@ func TestSpamThreshold(t *testing.T) {
 				t.Errorf("SPAM_THRESHOLD=%q gave SpamThreshold = %d, want %d", tt.set, got, tt.want)
 			}
 		})
-	}
-}
-
-func TestClampInt(t *testing.T) {
-	t.Parallel()
-	tests := []struct{ v, lo, hi, want int }{
-		{5, 1, 20, 5},
-		{0, 1, 20, 1},
-		{99, 1, 20, 20},
-		{1, 1, 20, 1},
-		{20, 1, 20, 20},
-	}
-	for _, tt := range tests {
-		if got := clampInt(tt.v, tt.lo, tt.hi); got != tt.want {
-			t.Errorf("clampInt(%d, %d, %d) = %d, want %d", tt.v, tt.lo, tt.hi, got, tt.want)
-		}
 	}
 }
 
