@@ -190,3 +190,4 @@
 - 2026-12-22 22:15 the pages in Firefox: 626 of 685 browser tests, one difference in the app (a marked row's corners), mended; the first cause the lead named was wrong and was found by trying it there
 - 2026-12-22 22:42 full gate on f93d201: 6 of 6
 - 2026-12-22 22:42 the report is written: planning/reports/phase-1-groundwork.md
+- 2026-12-22 22:43 phase-1 done: gates passed at cf35dfe (saved pass 542db90a, docs checked) (full)

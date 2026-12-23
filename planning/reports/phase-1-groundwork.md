@@ -56,7 +56,7 @@ A review of the whole range, beside one for each task: no critical finding was l
 ## 4. The full gate
 
 At f93d201, on the computer it was built on: all six passed. The last two are every Go test with the check for data races, and every browser test in Chromium with
-the accessibility check. They run once more on the merge into `release/formward`. GitHub runs the same and checks the
+the accessibility check. The merge into `release/formward` has the same program, so only its documents were checked again. GitHub runs the same and checks the
 minimum of test coverage for each package. Both results are in `planning/progress/phase-1.md`.
 
 ## 5. By hand
