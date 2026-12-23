@@ -1,7 +1,7 @@
 // The program under test: started on a free port and a new empty folder, and stopped again.
 import { spawn } from 'node:child_process';
 import { mkdtempSync, rmSync } from 'node:fs';
-import { connect, createServer, type AddressInfo } from 'node:net';
+import { connect, createServer, type AddressInfo, type Server } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -34,15 +34,20 @@ const HOST = '127.0.0.1';
 const PORT_TRIES = 5;
 const STOP_MS = 5_000;
 
-const freePort = () =>
-  new Promise<number>((resolve, reject) => {
-    const server = createServer();
-    server.on('error', reject);
-    server.listen(0, HOST, () => {
-      const { port } = server.address() as AddressInfo;
-      server.close(() => resolve(port));
-    });
+/** Resolves with its port once the server listens: on every address when no host is given. Port 0 is any free one. */
+export const listen = (server: Server, port: number, host?: string) =>
+  new Promise<number>((ready, failed) => {
+    server.once('error', failed);
+    server.listen(port, host, () => ready((server.address() as AddressInfo).port));
   });
+
+/** A port nobody has on 127.0.0.1. Somebody else can be given it before it is used. */
+export async function freePort(): Promise<number> {
+  const server = createServer();
+  const port = await listen(server, 0, HOST);
+  await new Promise((closed) => server.close(closed));
+  return port;
+}
 
 /** Whether something accepts a connection there. It is sent nothing. */
 const taken = (port: number) =>

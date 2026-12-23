@@ -46,7 +46,7 @@ export async function until<T>(what: string, look: () => T | undefined, deadline
 }
 
 /** Another program of this computer, listening the way a real copy of the app does. It answers everything with 200. */
-export async function otherCopy(): Promise<{ port: number; requests: string[]; stop(): Promise<void> }> {
+export async function otherCopy(_pickPort?: () => Promise<number>): Promise<{ port: number; requests: string[]; stop(): Promise<void> }> {
   const requests: string[] = [];
   const server = createServer((req, res) => {
     requests.push(`${req.method} ${req.url}`);
