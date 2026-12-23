@@ -111,10 +111,11 @@ func TestACopyGivesUpLikeAnyWrite(t *testing.T) { // F6, F3
 		if !Busy(err) || !strings.Contains(err.Error(), "Wait and try again.") {
 			t.Errorf("F6 the %s in the queue was told %v, want that it is busy", place, err)
 		}
-		// What SQLite said is kept beside the sentence, where it was asked.
+		// Who asked SQLite keeps what it said beside the sentence. The second may get to ask
+		// too, for what is left of its time when the one ahead gives up.
 		var coded interface{ Code() int }
-		if asked := errors.As(err, &coded); asked != (place == "first") || asked && coded.Code()&0xff != 5 {
-			t.Errorf("F6 the cause for the %s is %#v, want SQLITE_BUSY for the one that asked SQLite", place, err)
+		if place == "first" && (!errors.As(err, &coded) || coded.Code()&0xff != 5) {
+			t.Errorf("F6 the cause of %#v is not SQLITE_BUSY", err)
 		}
 		if ahead != nil && w.ends("the write ahead of it", ahead) == nil {
 			t.Error("F3 a write was done while another had the turn")
