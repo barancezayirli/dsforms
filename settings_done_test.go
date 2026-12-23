@@ -25,6 +25,8 @@ func TestWhatWasDoneInTheSettingsIsSaidOnceAndHasTheFocus(t *testing.T) { // GRD
 		sent       url.Values
 		says       string
 	}{
+		{"a form made", "/admin/forms/new", url.Values{"name": {"Orders"}}, `^Form created\.$`}, // M1, GRD-AC49
+		{"a form deleted", "/admin/forms/f1/delete", nil, `^Form deleted\.$`},                   // M1, GRD-AC49
 		{"a waitlist made", "/admin/waitlists/new", url.Values{"name": {"Spring"}}, `(?i)\b(?:made|created|added)\b`},
 		{"a waitlist's settings saved", "/admin/waitlists/w1/edit", typedList(), `^Saved\.$`},
 		{"a person removed", "/admin/waitlists/w1/entries/w1-2/delete", nil, `(?i)\b(?:removed|taken off)\b`},
@@ -55,6 +57,17 @@ func TestWhatWasDoneInTheSettingsIsSaidOnceAndHasTheFocus(t *testing.T) { // GRD
 		if says := notices(must(t, v.get(a.path), 200)); says != "" {
 			t.Errorf("%s: opened again, %s says %q", did.what, a.path, says)
 		}
+	}
+}
+
+func TestAfterASendThePageItselfSaysThatItIsUnderWay(t *testing.T) { // M1, GRD-AC49
+	t.Parallel()
+	r, s, _, _ := mailRouter(t)
+	aWaitlist(t, s, "w1", "Launch", 3)
+	v := admin(t, r)
+	a := must(t, said(t, v, sendsLetter(t, v, v.get(writeTo), url.Values{"subject": {"News"}, "body": {"We open soon."}})), 200)
+	if says := notices(a); says != "" || !strings.Contains(mainOf(a).words, "sending") {
+		t.Errorf("M1 the page of what is being sent has the line %q, want none, and says %q", says, mainOf(a).words)
 	}
 }
 

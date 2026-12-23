@@ -71,6 +71,7 @@ export const actions: Record<string, Action[]> = {
       await field(page, 'Name').fill('Made here');
       await press(page, 'Create form').click();
       await page.waitForURL(/\/admin\/forms\/[^/]+\/edit$/);
+      await says(page, 'Form created.');
       await expect(field(page, 'Name')).toHaveValue('Made here');
     } },
     { name: "change a form's settings", post: '/admin/forms/{id}/edit', run: async ({ page, d }) => {
@@ -161,6 +162,7 @@ export const actions: Record<string, Action[]> = {
       await page.goto(`${inbox(d)}/edit`);
       await sure(press(page, 'Delete form'));
       await page.waitForURL('**/admin/forms');
+      await says(page, 'Form deleted.');
       await gone(page, inbox(d));
     } },
     { name: 'send a message as a visitor', post: '/f/{formID}', run: async ({ page, d }) => {

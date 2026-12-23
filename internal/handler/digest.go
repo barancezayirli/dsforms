@@ -135,12 +135,12 @@ func (d *Digest) letter(held []store.Submission, total int) letter.Letter {
 	return l
 }
 
-// Start runs the digest once every interval until a stop begins.
-func (d *Digest) Start(interval time.Duration) {
+// Start runs the digest once a day until a stop begins. zone is the server's.
+func (d *Digest) Start(zone *time.Location) {
 	// Each in its own round: a malformed submission should cost one digest, not
 	// the process. Run reads every held row, so it is the one here most exposed
 	// to bad data.
-	d.Work.Every("digest", interval, func() {
+	d.Work.Every("digest", 24*time.Hour, func() {
 		sent, err := d.Run()
 		if err != nil {
 			logUnsent(d.Work, "email", err, "quarantine digest: %v", err)

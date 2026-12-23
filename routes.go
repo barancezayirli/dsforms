@@ -142,7 +142,7 @@ func routes(d serverDeps) *chi.Mux {
 			Retention: int(quarantineRetention / (24 * time.Hour)),
 			Work:      d.work,
 		}
-		digest.Start(24 * time.Hour)
+		digest.Start(time.Local)
 		log.Printf("quarantine digest enabled (daily to %s)", d.cfg.DigestTo)
 	} else if d.cfg.DigestTo != "" {
 		// Otherwise an operator who sets DIGEST_TO waits days for a mail that
