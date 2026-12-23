@@ -33,6 +33,11 @@ Built: `internal/orgs`, `hosted.go`, `internal/config/hosted.go`, `service/last.
 - T10/T13: nothing on hosted deletes held messages yet, while the quarantine page states the days.
 - T13: a closed organization's due emails wait until somebody opens it.
 
+## Holding up nobody
+
+- A write takes its turn, then a connection (`dbconn.Queued`). `underway.Latest` is the one shape of "written
+  later, the newest wins". `screen.Repeats` is the door's. A sign-in on hosted resets no count.
+
 ## Checks
 
 `T2-same.go 4bc36a6 HEAD`: 1487 answers compared, 0 not the same. `hosted.spec.ts`: 4 passed.
