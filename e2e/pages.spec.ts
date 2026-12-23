@@ -20,6 +20,8 @@ test('T2-AC3: every page the program registers is on the list', () => {
   // They answer with a redirect, plain text or a file, not a page.
   // The address of a form or a waitlist, opened, is a page for visitors (look.spec.ts, visitor_pages_test.go).
   const notPages = ['/f/{formID}', '/w/{waitlistID}', '/', '/healthz', '/admin/forms/{id}/export', '/admin/waitlists/{id}/export', '/admin/backups/export'];
+  // Only the hosted service has these, and accounts.spec.ts looks at them.
+  notPages.push('/signup', '/forgot', '/verify', '/verify/done', '/reset/done', '/address/done');
   expect(registered, 'the search finds the routes').toContain('/admin/forms/{id}');
   const listed = pages.map((p) => p.route);
   expect(registered.filter((r) => !notPages.includes(r) && !listed.includes(r))).toEqual([]);
@@ -38,12 +40,20 @@ const shared: Record<string, string[]> = {
   'access_fields.html': ['new token', 'new token, with mistakes', 'new token, the forms can not be read'],
   'waitlist_fields.html': ['new waitlist'],
 };
+/** The pages that only the hosted service has: accounts.spec.ts looks at each of their states. */
+const ofTheService = ['signup.html', 'forgot.html', 'reset.html', 'account_state.html', 'icons_hosted.html'];
+const onlyThere = 'only the hosted service says it; accounts.spec.ts looks at it';
 /** Words that no state of an app can show here, each with why. */
 const unseen: Record<string, string> = {
   "Who it did not reach can't be read right now.": 'the data has to fail between two questions of one page; the same line as in "new email, what was sent before can not be read"',
   "The code can't be shown right now.": 'the data has to fail between a form that was not saved and its page; a line like the one before',
   'Recent activity per IP address': 'only the hosted service says it; TestTheOverviewSaysNothingOfARestart asks for it there',
   'No recent form submissions.': 'as the one before: an install says "since the last restart"',
+  Email: onlyThere,
+  'Forgot your password?': onlyThere,
+  'Create an account': onlyThere,
+  'We send a link to the new address first.': onlyThere,
+  'Change email': onlyThere,
 };
 
 const tidy = (s: string) => s.replace(/&(\w+|#x?[0-9a-f]+);/gi, (all, name: string) => ({ amp: '&', lt: '<', gt: '>', quot: '"', rarr: '→', middot: '·', ndash: '–' })[name] ?? all).replace(/\s+/g, ' ').trim();
@@ -64,7 +74,7 @@ const wordsOn = (page: Page) =>
   });
 
 test('GRD-R11: every template is on the list, or is a part of others', () => {
-  const listed = new Set([...Object.values(templates), ...everything.map((s) => s.template), ...Object.keys(shared)]);
+  const listed = new Set([...Object.values(templates), ...everything.map((s) => s.template), ...Object.keys(shared), ...ofTheService]);
   expect(files.filter((file) => !listed.has(file)), 'a template that no page of the list shows').toEqual([]);
   const names = everything.map((s) => s.name);
   expect(names, 'each state has a name of its own').toEqual([...new Set(names)]);
@@ -87,7 +97,9 @@ test.describe('GRD-R11: every state a template can be in is on the list', () => 
       for (const state of looks) seen += await wordsIn(browser, await at(state), state, allowStatus);
       const missing = wordsOf(read(file)).filter((words) => !seen.includes(words) && !(words in unseen));
       expect(missing, `words of templates/${file} that no state on the list shows: add the state to support/pages.ts`).toEqual([]);
-      const wrong = [...read(file).matchAll(/\(\.At "(\w+)"\)/g)].map((m) => `${m[1]}-error`);
+      const wrong = [...read(file).matchAll(/\(\.At "(\w+)"\)/g)].map((m) => `${m[1]}-error`)
+        // The fields of the card for another email are the hosted service's alone.
+        .filter((id) => !['email-error', 'email_password-error'].includes(id));
       expect(wrong.filter((id) => !seen.includes(id)), 'fields that can be wrong, and are in no state on the list').toEqual([]);
     });
   }

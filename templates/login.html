@@ -14,10 +14,10 @@
   <div>
     {{if .Hosted}}{{template "field" (dict "Name" "username" "Label" "Email" "Type" "email" "Value" .Username "Required" true "Autofocus" true "Autocomplete" "username")}}{{else}}{{template "field" (dict "Name" "username" "Label" "Username" "Value" .Username "Required" true "Autofocus" true "Autocomplete" "username")}}{{end}}
     {{template "field" (dict "Name" "password" "Label" "Password" "Type" "password" "Required" true "Autocomplete" "current-password")}}{{if .Hosted}}
-    <p class="bare-note"><a class="link" href="/forgot">Forgot your password?</a></p>{{end}}
+    <p class="bare-note"><a class="link btn btn-quiet" href="/forgot">Forgot your password?</a></p>{{end}}
   </div>
   <button class="btn btn-primary btn-block" type="submit">Log in</button>
   {{if not .Hosted}}<p class="bare-note">5 attempts, then a 15-minute lockout on this IP.</p>{{end}}
 </form>
-<p class="bare-foot">{{if .Hosted}}<a class="link" href="/signup">Create an account</a>{{else}}{{.Host}} · Formward {{.Version}} · self-hosted{{end}}</p>
+<p class="bare-foot">{{if .Hosted}}<a class="link btn btn-quiet" href="/signup">Create an account</a>{{else}}{{.Host}} · Formward {{.Version}} · self-hosted{{end}}</p>
 {{template "bare-end"}}

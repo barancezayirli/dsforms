@@ -31,7 +31,7 @@
 </div>
 {{end}}
 
-{{/* empty: Words, a sentence after Text, parts of it set apart (Strong); Icon, Title, Text, Link and LinkText; Under, on a page that has a
+{{/* empty: Block (the link as wide as the sheet); Words, a sentence after Text, parts of it set apart (Strong); Icon, Title, Text, Link and LinkText; Under, on a page that has a
      main heading of its own; Quiet, for a second button; Wide, Key and After,
      one sentence about a key, which a narrow screen leaves out */}}
 {{define "empty"}}
@@ -40,7 +40,7 @@
   {{if .Under}}<h2>{{.Title}}</h2>{{else}}<h1>{{.Title}}</h1>{{end}}
   {{if .Wide}}<p class="empty-wide" data-js hidden>{{.Wide}} <span class="kbd">{{.Key}}</span> {{.After}}</p>{{end}}
   <p>{{.Text}}{{range .Words}}{{if .Strong}}<strong dir="auto">{{.Text}}</strong>{{else}}{{.Text}}{{end}}{{end}}</p>
-  {{if .Link}}<a class="btn {{if .Quiet}}btn-secondary{{else}}btn-primary{{end}}" href="{{.Link}}">{{.LinkText}}</a>{{end}}
+  {{if .Link}}<a class="btn {{if .Quiet}}btn-secondary{{else}}btn-primary{{end}}{{if .Block}} btn-block{{end}}" href="{{.Link}}">{{.LinkText}}</a>{{end}}
 </div>
 {{end}}
 
@@ -58,12 +58,12 @@
   <textarea id="{{.Name}}" name="{{.Name}}" dir="auto" {{if .Required}}required{{end}} {{if .Autofocus}}autofocus{{end}} {{with .Placeholder}}placeholder="{{.}}"{{end}}
             {{if .Error}}aria-invalid="true" aria-describedby="{{.Name}}-error"{{end}}>{{.Value}}</textarea>
   {{else if eq (print .Type) "tick"}}
-  <label class="field-tick">
+  <div><label class="field-tick">
     <input id="{{.Name}}" name="{{.Name}}" type="checkbox" value="on" {{if .Value}}checked{{end}} {{if .Required}}required{{end}} {{if .Autofocus}}autofocus{{end}}
            {{if .Error}}aria-invalid="true" aria-describedby="{{.Name}}-error"{{end}}>
     <span class="field-tick-box"></span>
-    <span>{{range .Words}}{{if .Href}}<a class="link" href="{{.Href}}">{{.Text}}</a>{{else}}{{.Text}}{{end}}{{end}}</span>
-  </label>
+    <span class="card-body">{{range .Words}}{{if .Href}}<a class="link" href="{{.Href}}">{{.Text}}</a>{{else}}{{.Text}}{{end}}{{end}}</span>
+  </label></div>
   {{else if eq (print .Type) "select"}}
   <select id="{{.Name}}" name="{{.Name}}" {{if .Error}}aria-invalid="true" aria-describedby="{{.Name}}-error"{{end}}>
     {{range .Options}}<option value="{{.Value}}" {{if .Picked}}selected{{end}}>{{.Label}}</option>{{end}}

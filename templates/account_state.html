@@ -4,7 +4,7 @@
 <div class="card">
   {{with .Notice}}{{template "notice" (dict "Kind" "info" "Text" .)}}{{end}}
   {{with .Error}}{{template "notice" (dict "Kind" "error" "Text" .)}}{{end}}
-  {{template "empty" (dict "Icon" .Icon "Title" .Title "Words" .Words "Link" .Link "LinkText" .LinkText "Quiet" .Secondary)}}
+  {{template "empty" (dict "Icon" .Icon "Title" .Title "Words" .Words "Link" .Link "LinkText" .LinkText "Quiet" .Secondary "Block" true)}}
   {{if .Button}}
   {{if eq .Do "again"}}<form method="POST" action="/verify/again">
   {{else if eq .Do "verify"}}<form method="POST" action="/verify/{{.Secret}}">
@@ -15,6 +15,6 @@
   </form>
   {{end}}
 </div>
-{{if .Foot}}<p class="bare-foot">{{.Foot}}{{if .FootLink}} <a class="link" href="{{.FootLink}}">{{.FootLinkText}}</a>{{end}}</p>{{end}}
+{{if .Foot}}<p class="card-body bare-foot">{{.Foot}}{{if .FootLink}} <a class="link" href="{{.FootLink}}">{{.FootLinkText}}</a>{{end}}</p>{{end}}
 {{template "icons-hosted"}}
 {{template "bare-end"}}
