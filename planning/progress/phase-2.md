@@ -44,3 +44,4 @@
 - 2026-12-23 02:18 T3's test change accepted, gate 6 of 6 at f6b66b8; merged. T5 claimed by phase-2/t5-door
 - 2026-12-23 02:30 the merged gate for T3 stopped at `test-check`: it knew one line of history, and `layout_test.go` had an accepted change of T2 and one of T3. Now it works out what each test file should be after all accepted changes (`tool/accepted.go`); a merge that drops or changes a line of a test is listed, which it was not before; 9 s instead of 28 s
 - 2026-12-23 02:27 T6 fix round built (27f3fa4), gate 6 of 6
+- 2026-12-23 02:33 T6 merged but for its last case (after T5); tried again by the lead with nothing named in the setting: none of 47 ways reaches the server

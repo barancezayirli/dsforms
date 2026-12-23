@@ -191,7 +191,7 @@ Produces: `orgs.Use(ctx, id, func(*Org) error)`, `orgs.Each(ctx, func(*Org) erro
 - [ ] ORG-AC30 (opening and closing)
 
 ### T6 · Webhooks: never into the service's own network
-Status: todo
+Status: merged but for its last case: the line in `hosted.go`, after T5
 Covers: ORG-AC28, ORG-AC29 (part)
 Depends on: T5 (for its last step)
 Touches: internal/webhook, hosted.go (the one line that hands the guard over; Owns: that line)
