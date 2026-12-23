@@ -15,3 +15,5 @@
 - 2026-12-22 23:14 the states of D18 are drawn (planning/design/batch-7) and sent to the owner; built like this from T7 on, unless they say otherwise
 - 2026-12-22 23:26 T1 built 19452c9; the lead ran the proof of the move again: 0; browser tests 726 passed; the tests' check and its missing coverage (access, dbconn) with the test author, review started
 - 2026-12-22 23:31 T2 claimed by phase-2/t2-root, which has T1 as built in it
+- 2026-12-22 23:35 T1 reviewed: 0 critical, 1 important (nothing tests that the wait for a new file ends), 5 minor; all taken. The two kinds of file refuse each other from now on
+- 2026-12-22 23:36 T1 tried by the lead on an install made by the 1.3.0 program: password, token, messages and one file kept; 600 requests at once, none refused; 60 first openings, ten at once, none refused, one admin each
