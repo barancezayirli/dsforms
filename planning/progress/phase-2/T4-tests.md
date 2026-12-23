@@ -28,8 +28,7 @@ Red: `tdd.sh red -- go test ./internal/plan`, and each test alone with `-run 'Na
 
 Both rounds: green on a rough build in a throwaway copy, and red there for each line broken on purpose.
 `astcheck.Constants` reads the constants of a type; the tests of `AllChecks` and `AllScopes`, which had a copy each, use it too.
-For the builder: move `Room` from `Plan` to `InForce`; fill `NewException`, `Unlimited`, `AllLimits`; 3650 in `Check` ("held days", "last day" name the setting).
-M3 is the comment on `Usage.Held`, still to write: no test here can hold it, T10's do.
+M3 is the comment on `Usage.Held`: no test here can hold it, T10's do.
 
 ## For the tasks that use it
 

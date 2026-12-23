@@ -7,12 +7,13 @@
 package plan
 
 import (
+	"errors"
 	"fmt"
 	"time"
 )
 
 // Plan is what an organization gets. Each number is 0 or more, and 0 means none:
-// a Plan can't say "no limit". New makes one.
+// a Plan can't say "no limit". HeldDays has a maximum too. New makes one.
 type Plan struct {
 	Name                          string
 	Forms, Users, Messages        int // messages are for one month
@@ -26,12 +27,19 @@ type Change struct {
 	Notices, WaitlistMail, Agents    *bool
 }
 
-// Check refuses a number below zero and names its setting.
+// maxHeldDays is the longest a held message may be kept: ten years.
+const maxHeldDays = 3650
+
+// Check refuses a number below zero, or more days than maxHeldDays, and names
+// its setting.
 func (c Change) Check() error {
 	for _, s := range c.settings() {
 		if s.number != nil && *s.number < 0 {
 			return fmt.Errorf("%s: below zero", s.name)
 		}
+	}
+	if c.HeldDays != nil && *c.HeldDays > maxHeldDays {
+		return fmt.Errorf("held days: more than %d", maxHeldDays)
 	}
 	return nil
 }
@@ -76,8 +84,8 @@ func take[T any](to, from *T) {
 	}
 }
 
-// New makes a plan of a change that says everything. What is left out or below
-// zero is refused by name.
+// New makes a plan of a change that says everything. What is left out, or what
+// Check refuses, is refused by name.
 func New(name string, c Change) (Plan, error) {
 	if err := c.Check(); err != nil {
 		return Plan{}, err
@@ -100,7 +108,15 @@ type Exception struct {
 // NewException makes one of a change that Check takes and of a last day; without
 // either it is refused by name. What is read from where it is kept comes through
 // here too, so a broken one is an error and never a silent one.
-func NewException(c Change, lastDay time.Time) (Exception, error) { panic("todo") }
+func NewException(c Change, lastDay time.Time) (Exception, error) {
+	if err := c.Check(); err != nil {
+		return Exception{}, err
+	}
+	if lastDay.IsZero() {
+		return Exception{}, errors.New("last day: left out")
+	}
+	return Exception{Change: c, LastDay: lastDay}, nil
+}
 
 // InForce is what an organization has now: its plan with its exception. Only it
 // answers, so nobody can ask the plan and forget the exception.
@@ -137,14 +153,16 @@ const (
 )
 
 // AllLimits is every Limit there is.
-var AllLimits []Limit // todo
+var AllLimits = []Limit{Forms, Users, Messages, Held}
 
 // Usage is what an organization uses: forms and people now, messages in one month.
 type Usage struct {
 	Forms    int
 	Users    int // with the invites that wait
 	Messages int // accepted, with the sign-ups to waitlists
-	Held     int
+	// Held is this month's held messages that came within the allowance.
+	// Deleting one never lowers it (ORG-R14, E8).
+	Held int
 }
 
 // Room is how one limit and what is used of it stand to each other. The zero
@@ -156,10 +174,10 @@ type Room struct {
 }
 
 // Unlimited says that there is no limit at all. Of says nothing then.
-func (r Room) Unlimited() bool { panic("todo") }
+func (r Room) Unlimited() bool { return r.unlimited }
 
 // Room is the answer for one limit. A limit it does not know has no room.
-func (p Plan) Room(l Limit, u Usage) Room {
+func (p InForce) Room(l Limit, u Usage) Room {
 	switch l {
 	case Forms:
 		return Room{Limit: l, Used: u.Forms, Of: p.Forms}
@@ -202,5 +220,5 @@ type NoLimits struct{}
 
 // Room has no limit, whatever is used.
 func (NoLimits) Room(l Limit, u Usage) Room {
-	return Room{Limit: l, Used: Plan{}.Room(l, u).Used, unlimited: true}
+	return Room{Limit: l, Used: InForce{}.Room(l, u).Used, unlimited: true}
 }
