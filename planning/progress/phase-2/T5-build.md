@@ -35,9 +35,9 @@ Built: `internal/orgs`, `hosted.go`, `internal/config/hosted.go`, `service/last.
 
 ## Holding up nobody
 
-- A write takes its turn, then a connection (`dbconn.Queued`). `underway.Latest` is the one shape of "written
-  later, the newest wins". `screen.Repeats` is the door's. A sign-in on hosted resets no count.
+A write takes its turn, then a connection (`dbconn.Queued`). `underway.Latest` is "written later, newest wins".
 
 ## Checks
 
-`T2-same.go 4bc36a6 HEAD`: 1487 answers compared, 0 not the same. `hosted.spec.ts`: 4 passed.
+`T2-same.go 4bc36a6 HEAD`: 1487 answers, 0 not the same. Open, both in tests: three tests play a second window
+on the program's own pool, and take 30 s (`anotherWindow` fixes them); `pages.spec.ts` shows no hosted words.
