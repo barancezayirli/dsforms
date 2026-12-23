@@ -84,3 +84,14 @@ name, "Saved.", and the notices naming the forms an address was taken off.
 - C2: cookie fields carry their length (`hosted/fields.go`), so a cookie from before counts as none; a secret is
   looked up or kept only in the shape `access.IsLink` knows; an invite is acted on only under its own id. There are
   no share links yet: they get the shape with `access.NewLink`.
+
+## Fix round, step B
+- `static/hosted.css` is the service's alone: linked under `.Hosted`, listed by neither, a 404 on an install.
+- The menu of organizations is a card over the menu; `static/start.js` closes it on a click or focus outside.
+- A kind of notice is shown by one rule, `handler.ShownAs`; the naming page follows the kind of what it is told.
+  No test asks for that yet. The invite page's one notice is of the error kind.
+- The drawing's differences above about the menu, the initials, the two answers and the stylesheet are closed.
+- At 1280 the email column is narrow: "ada@example.com" loses its last letters, and more while "Save" shows.
+- Red: `TestAnInviteSaysNothingOfAnAccount` compares a waiting invite's initial, which is its email's first letter;
+  `TestTheMenuHasEveryOrganizationOfAPerson` finds a link by its words, which the initial is now among.
+
