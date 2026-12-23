@@ -13,3 +13,5 @@
 - 2026-12-22 23:10 T4 fix round built 9ef027e, gate 6 of 6; tried by the lead: the exception's last second in UTC, from New York too, the fourth of three messages, a setting left out, self-hosted without limits
 - 2026-12-22 23:14 T4 done: gates passed at e3b5ea5
 - 2026-12-22 23:14 the states of D18 are drawn (planning/design/batch-7) and sent to the owner; built like this from T7 on, unless they say otherwise
+- 2026-12-22 23:26 T1 built 19452c9; the lead ran the proof of the move again: 0; browser tests 726 passed; the tests' check and its missing coverage (access, dbconn) with the test author, review started
+- 2026-12-22 23:31 T2 claimed by phase-2/t2-root, which has T1 as built in it
