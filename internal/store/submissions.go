@@ -9,7 +9,6 @@ import (
 	"time"
 
 	"github.com/barancezayirli/formward/internal/access"
-	"github.com/barancezayirli/formward/internal/dbconn"
 )
 
 // QuarantinedSince is when this submission's time in quarantine started: HeldAt, or
@@ -81,55 +80,29 @@ type Submission struct {
 	// QuarantinedSince, which owns the fallback.
 	HeldAt time.Time
 
+	// Hidden is a held one above the allowance for spam: its text, its fields and its
+	// address were left out as it was read.
+	Hidden bool
+
 	// RuleID names the filter rule that decided how this is stored, "" for none.
-	// The two writers count it on the rule in the same turn as the message, so
-	// the count and the messages agree and a visitor waits once. It is not a
-	// column: a read leaves it empty.
+	// The writers count it on the rule in the same turn as the message, so a
+	// visitor waits once. What can't be read as it comes, because it waits or is
+	// hidden, is counted on no rule, also once it can be read: the count would
+	// tell whose it is. It is not a column: a read leaves it empty.
 	RuleID string
 }
 
-// CreateSubmission creates a new submission. created_at is written explicitly so
-// the caller's Submission carries the same timestamp as the stored row — the
-// notification email formats its Date header from the in-memory struct, which
-// left to the column default would be a zero time.Time. A zero CreatedAt falls
-// back to now rather than writing a year 0001 row.
+// CreateSubmission stores a message in the inbox, whatever there is of it
+// already: it knows no limit (TakeSubmission does). created_at is written
+// explicitly so the caller's Submission carries the same timestamp as the stored
+// row — the notification email formats its Date header from the in-memory struct,
+// which left to the column default would be a zero time.Time.
+//
+// SpamScore and HeldThreshold are written from the struct, which is the opposite
+// of CreateHeldSubmission: that one takes them as parameters.
 func (s *Store) CreateSubmission(sub Submission) error {
-	createdAt := sub.CreatedAt
-	if createdAt.IsZero() {
-		createdAt = time.Now()
-	}
-	// SpamScore and HeldThreshold are written from the struct rather than taken
-	// as parameters, which is what CreateHeldSubmission does. This function has
-	// one production caller and a long tail of test fixtures that legitimately
-	// pass zero, so a signature change would be almost entirely churn — and the
-	// struct already carries both fields for reads. Writing them here is what
-	// makes them mean the same thing in both directions.
-	//
-	// The cost is that the two writers now honour the same fields under opposite
-	// conventions: this one reads sub.SpamScore, CreateHeldSubmission takes it as
-	// a parameter and ignores the field. Nothing in the types says so, which is
-	// why both doc comments do.
-	tx, err := s.conn().Begin()
-	if err != nil {
-		return fmt.Errorf("create submission: begin: %w", err)
-	}
-	defer tx.Rollback() //nolint:errcheck // no-op once Commit succeeds
-
-	if _, err := tx.Exec(
-		"INSERT INTO submissions (id, form_id, data, ip, created_at, spam_score, held_threshold) "+
-			"VALUES (?, ?, ?, ?, ?, ?, ?)",
-		sub.ID, sub.FormID, sub.RawData, sub.IP, dbconn.Timestamp(createdAt),
-		sub.SpamScore, sub.HeldThreshold,
-	); err != nil {
-		return fmt.Errorf("create submission: %w", err)
-	}
-	if err := countRuleHit(tx, sub.RuleID); err != nil {
-		return fmt.Errorf("create submission: %w", err)
-	}
-	if err := tx.Commit(); err != nil {
-		return fmt.Errorf("create submission: commit: %w", err)
-	}
-	return nil
+	_, err := s.TakeSubmission(sub, NoLimit())
+	return err
 }
 
 // ListSubmissions returns all submissions for a form.
@@ -162,7 +135,7 @@ func (s *Store) MarkUnread(submissionID string) error {
 // setRead says ErrNotFound when there is no such submission. That no row changed
 // does not say so: the database can have been told to leave a row as it is.
 func (s *Store) setRead(submissionID string, read bool) error {
-	res, err := s.conn().Exec("UPDATE submissions SET read = ? WHERE id = ?", read, submissionID)
+	res, err := s.conn().Exec("UPDATE submissions SET read = ? WHERE id = ? AND "+arrived, read, submissionID)
 	if err != nil {
 		return err
 	}
@@ -174,7 +147,7 @@ func (s *Store) setRead(submissionID string, read bool) error {
 		return nil
 	}
 	var there int
-	if err := s.conn().QueryRow("SELECT COUNT(*) FROM submissions WHERE id = ?", submissionID).Scan(&there); err != nil {
+	if err := s.conn().QueryRow("SELECT COUNT(*) FROM submissions WHERE id = ? AND "+arrived, submissionID).Scan(&there); err != nil {
 		return err
 	}
 	if there == 0 {
@@ -292,7 +265,7 @@ func (s *Store) MarkAllRead(formID string) error {
 // DeleteSubmission deletes a submission. ErrNotFound says there was none to
 // delete, so that nothing is reported as deleted that was already gone.
 func (s *Store) DeleteSubmission(id string) error {
-	res, err := s.conn().Exec("DELETE FROM submissions WHERE id = ?", id)
+	res, err := s.conn().Exec("DELETE FROM submissions WHERE id = ? AND "+arrived, id)
 	if err != nil {
 		return fmt.Errorf("delete submission: %w", err)
 	}
@@ -320,7 +293,7 @@ func (s *Store) DeleteSubmissions(formID string, ids []string) (int, error) {
 		placeholders[i] = "?"
 		args = append(args, id)
 	}
-	query := "DELETE FROM submissions WHERE form_id = ? AND id IN (" + strings.Join(placeholders, ",") + ")"
+	query := "DELETE FROM submissions WHERE " + arrived + " AND form_id = ? AND id IN (" + strings.Join(placeholders, ",") + ")"
 	res, err := s.conn().Exec(query, args...)
 	if err != nil {
 		return 0, fmt.Errorf("delete submissions: %w", err)
@@ -340,7 +313,7 @@ func (s *Store) GetSubmission(id string) (Submission, error) {
 	// reader renders SpamScore beside the stored signal breakdown, so a restored
 	// submission showed "score 0" above weights summing to 11. A handler guard
 	// written against IsHeld would likewise have been a silent no-op.
-	sub, err := scanHeld(s.conn().QueryRow("SELECT "+heldColumns+" FROM submissions WHERE id = ?", id))
+	sub, err := scanHeld(s.conn().QueryRow("SELECT "+heldColumns+" FROM submissions WHERE id = ? AND "+arrived, id))
 	if err != nil {
 		if errors.Is(err, ErrNotFound) {
 			// Callers distinguish "no such submission" from a real failure.

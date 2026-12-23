@@ -1,0 +1,581 @@
+package store
+
+import (
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"log"
+	"time"
+
+	"github.com/barancezayirli/formward/internal/access"
+	"github.com/barancezayirli/formward/internal/dbconn"
+	"github.com/barancezayirli/formward/internal/plan"
+	"github.com/barancezayirli/formward/internal/screen"
+)
+
+// What comes over the limit of a month waits: it is kept for a month, and until it is let
+// in nothing tells more of it than how many there are. This file decides that. It reads no
+// plan: it is given an Allowance.
+
+// Where a message is, as is_held has it. An organization's file alone ever has one that
+// waits.
+const (
+	stateInbox = 0
+	stateHeld  = 1
+	stateWaits = 2
+)
+
+// What a read leaves out is who waits. Every statement that does not already ask for one of
+// the other two states, or for the list, takes its condition from here.
+const (
+	arrived = "is_held <> 2"     // messages that do not wait
+	onList  = "waits_until = ''" // sign-ups that do not wait
+)
+
+// inOrderOfWaiting is all that waits, the oldest first, each with the month in which it
+// began to wait: the one before that of its last day. A time says no more than the second:
+// within one, messages go before sign-ups, and of each the one stored first, which has the
+// lower rowid. It reads no Submission.
+const inOrderOfWaiting = `SELECT id, waitlist, month FROM (
+	SELECT id, '' AS waitlist, strftime('%Y-%m', waits_until, 'start of month', '-1 month') AS month,
+		created_at, 0 AS kind, rowid AS stored
+		FROM submissions WHERE is_held = ?
+	UNION ALL
+	SELECT id, waitlist_id, strftime('%Y-%m', waits_until, 'start of month', '-1 month'),
+		created_at, 1, rowid
+		FROM waitlist_entries WHERE NOT (` + onList + `))
+	ORDER BY created_at, kind, stored`
+
+// Allowance is what holds at one moment: how many messages a month, how many held ones of a
+// month can be read, and for how many days a held one is kept. The zero Allowance has room
+// for nothing and loses nothing: a message waits, and a held one can't be read and is kept
+// as long as an install keeps it.
+type Allowance struct {
+	now                      time.Time // zero is the moment it is used
+	messages, held, heldDays int
+	dated                    bool // a held one gets a last day of its own, heldDays on
+	unlimited                bool
+}
+
+// NoLimit is the Allowance of an install: nothing waits, nothing is hidden, nothing is
+// counted, and a held message has no last day of its own.
+func NoLimit() Allowance { return Allowance{unlimited: true} }
+
+// Allow is an Allowance with limits. now is the moment it holds at, whose month in UTC is
+// the one that is counted. 0 is none, and so is less.
+func Allow(now time.Time, messages, held, heldDays int) Allowance {
+	return Allowance{now: now, messages: max(messages, 0), held: max(held, 0), heldDays: max(heldDays, 0), dated: true}
+}
+
+// orNow is t, and now when t says nothing.
+func orNow(t time.Time) time.Time {
+	if t.IsZero() {
+		return time.Now()
+	}
+	return t
+}
+
+// heldUntil is the last moment of one that is held at heldAt, "" for one without.
+func (a Allowance) heldUntil(heldAt time.Time) string {
+	if !a.dated {
+		return ""
+	}
+	return dbconn.Timestamp(heldAt.UTC().AddDate(0, 0, a.heldDays))
+}
+
+// admit takes a place of month for one, when there is one, and counts it. It is the only
+// thing that decides by an Allowance whether there is room. q is the write that stores
+// what is counted, so that nobody else takes the place between the two.
+func (a Allowance) admit(q dbconn.ExecQuerier, month string, one Tally) (bool, error) {
+	if a.unlimited {
+		return true, nil
+	}
+	used, err := tallyOf(q, month)
+	if err != nil {
+		return false, err
+	}
+	if (one.Accepted > 0 && used.Accepted >= a.messages) || (one.Held > 0 && used.Held >= a.held) {
+		return false, nil
+	}
+	return true, count(q, month, one)
+}
+
+// count adds to the tally of a month. Nothing takes from it.
+func count(q dbconn.ExecQuerier, month string, more Tally) error {
+	_, err := q.Exec(`INSERT INTO tally (month, accepted, held) VALUES (?, ?, ?)
+		ON CONFLICT (month) DO UPDATE SET accepted = accepted + excluded.accepted, held = held + excluded.held`,
+		month, more.Accepted, more.Held)
+	if err != nil {
+		return fmt.Errorf("count in %s: %w", month, err)
+	}
+	return nil
+}
+
+func tallyOf(q dbconn.ExecQuerier, month string) (Tally, error) {
+	var t Tally
+	err := q.QueryRow("SELECT accepted, held FROM tally WHERE month = ?", month).Scan(&t.Accepted, &t.Held)
+	if err != nil && !errors.Is(err, ErrNotFound) {
+		return Tally{}, fmt.Errorf("tally of %s: %w", month, err)
+	}
+	return t, nil
+}
+
+// monthAfter is until when one that begins to wait at t is kept: the same time of day a
+// month later, or on the last day of a month that has no such day. So it is always in the
+// next month, which is how ReleaseWaiting knows the month in which one began to wait.
+func monthAfter(t time.Time) time.Time {
+	t = t.UTC()
+	later := t.AddDate(0, 1, 0)
+	if later.Day() != t.Day() {
+		later = later.AddDate(0, 0, -later.Day())
+	}
+	return later
+}
+
+// write does what do does in one write, which has its turn from its start, or none of it.
+func (s *Store) write(what string, do func(tx *sql.Tx) error) error {
+	tx, err := s.conn().Begin()
+	if err != nil {
+		return fmt.Errorf("%s: begin: %w", what, err)
+	}
+	defer func() {
+		if undo := tx.Rollback(); undo != nil && !errors.Is(undo, sql.ErrTxDone) {
+			log.Printf("%s: rollback: %v", what, undo)
+		}
+	}()
+	if err := do(tx); err != nil {
+		return fmt.Errorf("%s: %w", what, err)
+	}
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("%s: commit: %w", what, err)
+	}
+	return nil
+}
+
+// Outcome is where a message went.
+type Outcome string
+
+const (
+	InInbox    Outcome = "in the inbox"
+	Waits      Outcome = "waits"
+	Held       Outcome = "held"
+	HeldHidden Outcome = "held, and can't be read"
+)
+
+// Tally is how many messages and sign-ups of a month were let in, and how many held ones
+// came within the allowance for them.
+type Tally struct{ Accepted, Held int }
+
+// Tally is that of a month, "2027-01". One without any has the zero Tally.
+func (s *Store) Tally(month string) (Tally, error) {
+	return tallyOf(s.conn(), month)
+}
+
+// TakeSubmission stores a message that passed the filter, in the inbox or among those that
+// wait, and counts it in the same write.
+func (s *Store) TakeSubmission(sub Submission, a Allowance) (Outcome, error) {
+	createdAt := orNow(sub.CreatedAt)
+	var out Outcome
+	err := s.write("take submission", func(tx *sql.Tx) error {
+		now := orNow(a.now)
+		in, err := a.admit(tx, plan.Month(now), Tally{Accepted: 1})
+		if err != nil {
+			return err
+		}
+		out = InInbox
+		state, notified, waitsUntil, ruleID := stateInbox, 1, "", sub.RuleID
+		if !in {
+			// Nothing was told of it yet. And it counts on no rule: a rule for one
+			// address would tell who waits.
+			out = Waits
+			state, notified, waitsUntil, ruleID = stateWaits, 0, dbconn.Timestamp(monthAfter(now)), ""
+		}
+		if _, err := tx.Exec(
+			"INSERT INTO submissions (id, form_id, data, ip, created_at, spam_score, held_threshold, is_held, notified, waits_until) "+
+				"VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+			sub.ID, sub.FormID, sub.RawData, sub.IP, dbconn.Timestamp(createdAt),
+			sub.SpamScore, sub.HeldThreshold, state, notified, waitsUntil,
+		); err != nil {
+			return err
+		}
+		return countRuleHit(tx, ruleID)
+	})
+	if err != nil {
+		return "", err
+	}
+	return out, nil
+}
+
+// TakeHeldSubmission stores a message that the filter holds, as CreateHeldSubmission does,
+// and until when it is kept. Above the allowance it is hidden, whatever is deleted later.
+func (s *Store) TakeHeldSubmission(sub Submission, score, threshold int, signals []SpamSignal, a Allowance) (Outcome, error) {
+	raw := sub.RawData
+	if raw == "" {
+		b, err := json.Marshal(sub.Data)
+		if err != nil {
+			return "", fmt.Errorf("take held submission: marshal data: %w", err)
+		}
+		raw = string(b)
+	}
+	createdAt := orNow(sub.CreatedAt)
+
+	var out Outcome
+	err := s.write("take held submission", func(tx *sql.Tx) error {
+		readable, err := a.admit(tx, plan.Month(orNow(a.now)), Tally{Held: 1})
+		if err != nil {
+			return err
+		}
+		out = Held
+		unread, ruleID := 0, sub.RuleID
+		if !readable {
+			// Counted on no rule, as one that waits: a rule for one address would
+			// tell whose it is.
+			out, unread, ruleID = HeldHidden, 1, ""
+		}
+		// notified = 0, so that a release knows the notification was withheld.
+		if _, err := tx.Exec(`
+			INSERT INTO submissions (id, form_id, data, ip, created_at, is_held, spam_score, held_threshold, held_at, notified, held_until, unread_text)
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?)`,
+			sub.ID, sub.FormID, raw, sub.IP, dbconn.Timestamp(createdAt), stateHeld, score, threshold,
+			dbconn.Timestamp(createdAt), a.heldUntil(createdAt), unread,
+		); err != nil {
+			return err
+		}
+		// threshold is the one applied now: it can be moved afterwards, and the
+		// quarantine shows what this one was judged against.
+		for _, sig := range signals {
+			if _, err := tx.Exec(
+				"INSERT INTO spam_signals (submission_id, rule, field, match_text, weight) VALUES (?, ?, ?, ?, ?)",
+				sub.ID, sig.Check, sig.Field, sig.Match, sig.Weight,
+			); err != nil {
+				return fmt.Errorf("signal %s: %w", sig.Check, err)
+			}
+		}
+		return countRuleHit(tx, ruleID)
+	})
+	if err != nil {
+		return "", err
+	}
+	return out, nil
+}
+
+// Joined is what became of a sign-up.
+type Joined struct {
+	Position int
+	Already  bool // the address was on the list, or waits for it
+	Waits    bool
+}
+
+// TakeEntry puts a sign-up on a waitlist as CreateEntry does. It counts like a message, and
+// over the limit it has its position and waits.
+func (s *Store) TakeEntry(e WaitlistEntry, a Allowance) (Joined, error) {
+	if e.Email == "" {
+		return Joined{}, fmt.Errorf("take entry: email must not be empty")
+	}
+	rawData := e.RawData
+	if rawData == "" {
+		rawData = "{}"
+	}
+	// One write: of two who join at once, the second finds the first. And a sign-up
+	// is not kept when its place can't be told, or the visitor would hear that it
+	// was not taken and never get the confirmation.
+	var j Joined
+	err := s.write("take entry", func(tx *sql.Tx) error {
+		// NOCASE folds A to Z alone, and not LIKE: _ and % are letters of an address.
+		var row int64
+		err := tx.QueryRow(`SELECT rowid, NOT (`+onList+`) FROM waitlist_entries
+			WHERE waitlist_id = ? AND email = ? COLLATE NOCASE ORDER BY rowid LIMIT 1`,
+			e.WaitlistID, e.Email).Scan(&row, &j.Waits)
+		switch {
+		case err == nil:
+			j.Already = true
+		case errors.Is(err, sql.ErrNoRows):
+			now := orNow(a.now)
+			in, err := a.admit(tx, plan.Month(now), Tally{Accepted: 1})
+			if err != nil {
+				return err
+			}
+			waitsUntil := ""
+			if !in {
+				j.Waits, waitsUntil = true, dbconn.Timestamp(monthAfter(now))
+			}
+			res, err := tx.Exec(
+				"INSERT INTO waitlist_entries (id, waitlist_id, email, data, ip, created_at, waits_until) VALUES (?, ?, ?, ?, ?, ?, ?)",
+				e.ID, e.WaitlistID, e.Email, rawData, e.IP, dbconn.Timestamp(orNow(e.CreatedAt)), waitsUntil,
+			)
+			if err != nil {
+				return err
+			}
+			if row, err = res.LastInsertId(); err != nil {
+				return fmt.Errorf("its row: %w", err)
+			}
+		default:
+			return fmt.Errorf("look for the address: %w", err)
+		}
+		// Those who wait have their places too.
+		err = tx.QueryRow("SELECT COUNT(*) FROM waitlist_entries WHERE waitlist_id = ? AND rowid <= ?",
+			e.WaitlistID, row).Scan(&j.Position)
+		if err != nil {
+			return fmt.Errorf("position: %w", err)
+		}
+		return nil
+	})
+	if err != nil {
+		return Joined{Already: j.Already}, err
+	}
+	return j, nil
+}
+
+// HoldByHand is MarkSpam with the days it is kept. One that somebody could read stays
+// readable, takes nothing of the allowance, and stays counted.
+func (s *Store) HoldByHand(id, actor string, a Allowance) (Submission, error) {
+	var sub Submission
+	err := s.write("mark spam", func(tx *sql.Tx) (err error) {
+		heldAt := orNow(a.now)
+		sub, err = scanHeld(tx.QueryRow(
+			"UPDATE submissions SET is_held = ?, read = 0, held_at = ?, held_until = ?, unread_text = 0 "+
+				"WHERE id = ? AND is_held = ? RETURNING "+heldColumns,
+			stateHeld, dbconn.Timestamp(heldAt), a.heldUntil(heldAt), id, stateInbox,
+		))
+		if errors.Is(err, ErrNotFound) {
+			// Asked through tx: an in-memory store has one connection, and a second
+			// question beside this write would wait for it for good.
+			return classifyMarkSpamMiss(tx, id)
+		}
+		if err != nil {
+			return err
+		}
+		if _, err := tx.Exec(
+			"INSERT INTO spam_signals (submission_id, rule, field, match_text, weight) VALUES (?, ?, '', ?, 0)",
+			id, string(screen.CheckManual), actor,
+		); err != nil {
+			return fmt.Errorf("signal: %w", err)
+		}
+		return nil
+	})
+	if err != nil {
+		return Submission{}, err
+	}
+	return sub, nil
+}
+
+// Released is what became of held messages that are no spam.
+type Released struct {
+	In      []Submission // in the inbox, the oldest first; one with Notified has nothing left to send
+	Waiting int
+}
+
+// ReleaseHeld gives these held messages back in one write, the oldest first. One that was
+// never counted counts now, or waits from now on when the month is full. An id that is not
+// held is passed over.
+func (s *Store) ReleaseHeld(ids []string, a Allowance) (Released, error) {
+	picked, err := json.Marshal(ids)
+	if err != nil {
+		return Released{}, fmt.Errorf("release held: %w", err)
+	}
+	var out Released
+	err = s.write("release held", func(tx *sql.Tx) error {
+		// The ids go in as one parameter, however many they are.
+		held, err := collect(tx, scanHeld, "SELECT "+heldColumns+
+			" FROM submissions WHERE is_held = ? AND id IN (SELECT value FROM json_each(?)) ORDER BY created_at, rowid",
+			stateHeld, string(picked))
+		if err != nil {
+			return err
+		}
+		now := orNow(a.now)
+		for _, h := range held {
+			// One that was held by hand was in the inbox before, so it is counted
+			// already: the reason "manual" says so.
+			var byHand int
+			if err := tx.QueryRow("SELECT COUNT(*) FROM spam_signals WHERE submission_id = ? AND rule = ?",
+				h.ID, string(screen.CheckManual)).Scan(&byHand); err != nil {
+				return err
+			}
+			in := byHand > 0
+			if !in {
+				if in, err = a.admit(tx, plan.Month(now), Tally{Accepted: 1}); err != nil {
+					return err
+				}
+			}
+			if !in {
+				if _, err := tx.Exec(
+					"UPDATE submissions SET is_held = ?, waits_until = ?, read = 0, held_at = '', held_until = '', unread_text = 0 WHERE id = ?",
+					stateWaits, dbconn.Timestamp(monthAfter(now)), h.ID,
+				); err != nil {
+					return err
+				}
+				out.Waiting++
+				continue
+			}
+			sub, err := toInbox(tx, h.ID, stateHeld)
+			if err != nil {
+				return err
+			}
+			out.In = append(out.In, sub)
+		}
+		return nil
+	})
+	if err != nil {
+		return Released{}, err
+	}
+	return out, nil
+}
+
+// WaitingDay is how many wait for one form or waitlist that came on one day and are kept
+// until one day. Both are the start of a day in UTC.
+type WaitingDay struct {
+	FormID, WaitlistID string // one of the two
+	Came, Until        time.Time
+	Count              int
+}
+
+// Waiting is how many wait, those that go first at the front. A waitlist belongs to no
+// form, so its sign-ups are in it for AllForms alone.
+func (s *Store) Waiting(forms access.FormScope) ([]WaitingDay, error) {
+	ofForms, args := forms.Clause("form_id")
+	query := "SELECT form_id, '' AS waitlist_id, date(created_at) AS came, date(waits_until) AS until, COUNT(*) " +
+		"FROM submissions WHERE is_held = ?" + ofForms + " GROUP BY form_id, came, until"
+	args = append([]any{stateWaits}, args...)
+	// A waitlist belongs to no form.
+	if forms.All() {
+		query += " UNION ALL SELECT '', waitlist_id, date(created_at) AS came, date(waits_until) AS until, COUNT(*) " +
+			"FROM waitlist_entries WHERE NOT (" + onList + ") GROUP BY waitlist_id, came, until"
+	}
+	days, err := collect(s.conn(), func(row dbconn.RowScanner) (d WaitingDay, err error) {
+		var came, until string
+		if err := row.Scan(&d.FormID, &d.WaitlistID, &came, &until, &d.Count); err != nil {
+			return d, err
+		}
+		if d.Came, err = time.Parse(dayKey, came); err != nil {
+			return d, err
+		}
+		d.Until, err = time.Parse(dayKey, until)
+		return d, err
+	}, query+" ORDER BY until, came, form_id, waitlist_id", args...)
+	if err != nil {
+		return nil, fmt.Errorf("waiting: %w", err)
+	}
+	return days, nil
+}
+
+// LetIn is what was let in, the oldest first, and with it all that still has to be sent.
+type LetIn struct {
+	Messages []Submission
+	Entries  []WaitlistEntry
+}
+
+// ReleaseWaiting lets in what waits, the oldest first, messages and sign-ups together. Each
+// counts in the month in which it began to wait: so a new month alone frees none, and more
+// room frees as many as there is more. Each is answered once.
+func (s *Store) ReleaseWaiting(a Allowance) (LetIn, error) {
+	var out LetIn
+	err := s.write("release waiting", func(tx *sql.Tx) error {
+		type one struct{ id, waitlist, month string }
+		all, err := collect(tx, func(row dbconn.RowScanner) (w one, err error) {
+			return w, row.Scan(&w.id, &w.waitlist, &w.month)
+		}, inOrderOfWaiting, stateWaits)
+		if err != nil {
+			return err
+		}
+		full := map[string]bool{} // so that a month without room is asked once
+		for _, w := range all {
+			if full[w.month] {
+				continue
+			}
+			in, err := a.admit(tx, w.month, Tally{Accepted: 1})
+			if err != nil {
+				return err
+			}
+			switch {
+			case !in:
+				full[w.month] = true
+			case w.waitlist == "":
+				sub, err := toInbox(tx, w.id, stateWaits)
+				if err != nil {
+					return err
+				}
+				out.Messages = append(out.Messages, sub)
+			default:
+				entry, err := toList(tx, w.waitlist, w.id)
+				if err != nil {
+					return err
+				}
+				out.Entries = append(out.Entries, entry)
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		return LetIn{}, err
+	}
+	return out, nil
+}
+
+// DropWaiting deletes what has waited for more than a month, and says how many went.
+func (s *Store) DropWaiting(now time.Time) (int, error) {
+	var gone int
+	err := s.write("drop waiting", func(tx *sql.Tx) error {
+		over := dbconn.Timestamp(now)
+		messages, err := changed(tx.Exec("DELETE FROM submissions WHERE is_held = ? AND waits_until < ?", stateWaits, over))
+		if err != nil {
+			return err
+		}
+		entries, err := changed(tx.Exec("DELETE FROM waitlist_entries WHERE NOT ("+onList+") AND waits_until < ?", over))
+		gone = messages + entries
+		return err
+	})
+	if err != nil {
+		return 0, err
+	}
+	return gone, nil
+}
+
+// DropHeld deletes the held messages whose own last day is over, and says how many went.
+// One without is PurgeHeldOlderThan's, and only such a one is.
+func (s *Store) DropHeld(now time.Time) (int, error) {
+	n, err := changed(s.conn().Exec("DELETE FROM submissions WHERE is_held = ? AND held_until <> '' AND held_until < ?",
+		stateHeld, dbconn.Timestamp(now)))
+	if err != nil {
+		return 0, fmt.Errorf("drop held: %w", err)
+	}
+	return n, nil
+}
+
+// changed is how many rows a statement changed.
+func changed(res sql.Result, err error) (int, error) {
+	if err != nil {
+		return 0, err
+	}
+	n, err := res.RowsAffected()
+	return int(n), err
+}
+
+// toInbox puts one message in the inbox as unread, from the state it is in, with nothing
+// left of what held it back. ErrNotFound says it is not in that state.
+func toInbox(tx *sql.Tx, id string, from int) (Submission, error) {
+	return scanHeld(tx.QueryRow(
+		"UPDATE submissions SET is_held = ?, read = 0, held_at = '', held_until = '', unread_text = 0, waits_until = '' "+
+			"WHERE id = ? AND is_held = ? RETURNING "+heldColumns,
+		stateInbox, id, from))
+}
+
+// toList puts a sign-up that waits on its waitlist, and reads it as the list has it.
+func toList(tx *sql.Tx, waitlistID, id string) (WaitlistEntry, error) {
+	if _, err := tx.Exec("UPDATE waitlist_entries SET waits_until = '' WHERE id = ?", id); err != nil {
+		return WaitlistEntry{}, err
+	}
+	rows, err := tx.Query(entrySelectWithPosition+" AND e.id = ?", waitlistID, id)
+	if err != nil {
+		return WaitlistEntry{}, err
+	}
+	defer rows.Close()
+	entries, err := scanEntries(rows)
+	if err != nil {
+		return WaitlistEntry{}, err
+	}
+	if len(entries) != 1 {
+		return WaitlistEntry{}, fmt.Errorf("sign-up %s: %w", id, ErrNotFound)
+	}
+	return entries[0], nil
+}

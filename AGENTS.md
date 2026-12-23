@@ -207,7 +207,7 @@ Verified with `go list -f '{{join .Imports "\n"}}'`, not from memory:
 - `handler` → access, auth, backup, dbconn, flash, letter, mcpserver, oauth, ratelimit, redact, safe, screen, sender, sqlfile, store, underway, urlsafe
 - `cli` → access, backup, config, mcpserver, plan, sender, service, store
 - `service` (the main database of the hosted service) → access, dbconn, plan, sender, sqlfile
-- `store` → access, dbconn, screen, sender, sqlfile · `access` → dbconn, sender, underway · `dbconn` → sqlfile
+- `store` → access, dbconn, plan, screen, sender, sqlfile · `access` → dbconn, sender, underway · `dbconn` → sqlfile
 - `screen` → sender · `config` → screen, sqlfile · `broadcaster` → letter, safe, store, underway
 - `mcpserver` → access, redact, screen, store
 - `auth` → access, store · `webhook` → sender, store · `mail` → letter, sender, store · `ratelimit` → underway · `underway` → safe
@@ -476,6 +476,17 @@ pass, not in `schema`.
 application_id`, set before its first table, and an install's never gets one:
 `store.OpenWork` refuses an install's file, and `store.New`, `store.Open` and a
 restore refuse one with a number.
+
+**What waits is left out of every read.** In an organization's database a message
+over the limit of its month has `is_held = 2`, and such a sign-up a `waits_until`.
+A statement that asks for `is_held = 0` or `1` does not find the message. Any
+other one, by id or counting all, and every one on `waitlist_entries` but those of
+`internal/store/waiting.go`, takes `arrived` or `onList` from that file
+(`TestWhatWaitsIsLeftOutByEveryRead`, `TestWhatWaitsCanNotBeReachedByItsID`).
+Two counts take in what waits, on purpose. A position on a waitlist counts all
+who signed up before, so that each keeps the number they were told (ORG-D3).
+The search index's own count (`syncSearchIndex`) is held against every row of
+`submissions`, as the index has them all.
 
 **Placeholders.** `?` always; never build SQL by concatenation. Scope an
 `IN (?,?,?)` by owner (`WHERE form_id = ? AND id IN (…)`) so a foreign id cannot

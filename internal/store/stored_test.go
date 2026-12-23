@@ -25,6 +25,7 @@ import (
 func TestARowThatCanNotBeReadIsAnError(t *testing.T) { // T15-AC2
 	t.Parallel()
 	w := aWorld(t)
+	w.someWait(t)
 	dbfail.Unreadable(t, w.DB(), w, methods(), map[string][]string{
 		"UPDATE broadcasts SET created_at = 'zz'":                                   {"ListBroadcasts", "GetBroadcast", "GetBroadcastSummary"},
 		"UPDATE deliveries SET attempts = 'zz'":                                     {"ListFailedDeliveries", "NextPendingDeliveries"},
@@ -36,6 +37,9 @@ func TestARowThatCanNotBeReadIsAnError(t *testing.T) { // T15-AC2
 		"UPDATE spam_signals SET weight = 'zz'":                                     {"SubmissionSignals"},
 		"UPDATE waitlists SET created_at = 'zz'":                                    {"GetWaitlist", "ListWaitlists"},
 		"UPDATE waitlist_entries SET created_at = 'zz' WHERE id = 'bea'":            {"ListEntries", "ListEntriesPaged"},
+		"UPDATE submissions SET waits_until = 'zz' WHERE id = 'late1'":              {"Waiting"},
+		"UPDATE waitlist_entries SET waits_until = 'zz' WHERE id = 'late3'":         {"Waiting"},
+		"UPDATE tally SET accepted = 'zz', held = 'zz'":                             {"Tally"},
 	})
 }
 

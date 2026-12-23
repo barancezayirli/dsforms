@@ -7,45 +7,16 @@ import (
 	"time"
 
 	"github.com/barancezayirli/formward/internal/access"
+	"github.com/barancezayirli/formward/internal/dbfail"
 	"github.com/barancezayirli/formward/internal/plan"
 	"github.com/barancezayirli/formward/internal/service"
 )
 
 // atOnce has things done at the same moment, every second one by another program, such as a
-// command beside the server. They all begin while a third has the turn to write, so each has
-// looked at what there is before any of them could change it. What they answer comes in the
-// order of the things.
+// command beside the server. What they answer comes in the order of the things.
 func (w *world) atOnce(things ...func(m *service.Main) error) []error {
 	w.t.Helper()
-	programs := []*service.Main{w.Main, w.opened()}
-	turn, err := w.opened().DB().Begin()
-	w.must(err)
-	defer turn.Rollback() //nolint:errcheck // it wrote nothing
-	type answer struct {
-		n   int
-		err error
-	}
-	answers := make(chan answer, len(things))
-	for n, do := range things {
-		go func() { answers <- answer{n, do(programs[n%2])} }()
-	}
-	// Each has a connection when it has begun, or has answered already.
-	const patience = 20 * time.Second // a write waits for longer
-	begun := func() int {
-		return programs[0].DB().Stats().InUse + programs[1].DB().Stats().InUse + len(answers)
-	}
-	for deadline := time.Now().Add(patience); begun() < len(things); time.Sleep(time.Millisecond) {
-		if time.Now().After(deadline) {
-			w.t.Fatalf("after %s only %d of %d have begun", patience, begun(), len(things))
-		}
-	}
-	w.must(turn.Rollback())
-	out := make([]error, len(things))
-	for range things {
-		one := <-answers
-		out[one.n] = one.err
-	}
-	return out
+	return dbfail.Together(w.t, w.opened(), []*service.Main{w.Main, w.opened()}, things...)
 }
 
 // oneOf fails unless one of them was done and each other one was refused with refusal.

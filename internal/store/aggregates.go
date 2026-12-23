@@ -229,7 +229,7 @@ func (s *Store) TopSpamSignals(days int, forms access.FormScope) ([]SignalTally,
 		SELECT g.rule, COUNT(*), MAX(g.weight)
 		FROM spam_signals g
 		JOIN submissions s ON s.id = g.submission_id
-		WHERE s.created_at >= ?`+scopeClause+`
+		WHERE s.created_at >= ? AND s.`+arrived+scopeClause+`
 		GROUP BY g.rule
 		ORDER BY 2 DESC`, args...)
 	if err != nil {
@@ -259,7 +259,7 @@ func (s *Store) HeldSince(days int, forms access.FormScope) (held, total int, er
 	args := append([]any{dbconn.Timestamp(start)}, scopeArgs...)
 	row := s.conn().QueryRow(`
 		SELECT COUNT(CASE WHEN is_held = 1 THEN 1 END), COUNT(*)
-		FROM submissions WHERE created_at >= ?`+scopeClause, args...)
+		FROM submissions WHERE created_at >= ? AND `+arrived+scopeClause, args...)
 	if err := row.Scan(&held, &total); err != nil {
 		return 0, 0, fmt.Errorf("held since: %w", err)
 	}
