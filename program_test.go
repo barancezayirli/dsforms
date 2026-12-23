@@ -2,10 +2,13 @@ package main
 
 import (
 	"flag"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/barancezayirli/formward/internal/ownprocess"
 )
 
 // programSet makes this test binary the program. It holds the variables of package main
@@ -54,8 +57,13 @@ func beTheProgram(m *testing.M, set string) {
 	}
 	main()
 	if dir := os.Getenv(programCounts); dir != "" {
-		// Run with no test, the package testing writes the counts of this process there.
-		os.Args = []string{os.Args[0], "-test.run=^$", "-test.gocoverdir=" + dir}
-		m.Run()
+		if err := ownprocess.Counted(dir, func(own string) {
+			// Run with no test, the package testing writes the counts of this process there.
+			os.Args = []string{os.Args[0], "-test.run=^$", "-test.gocoverdir=" + own}
+			m.Run()
+		}); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
 	}
 }
