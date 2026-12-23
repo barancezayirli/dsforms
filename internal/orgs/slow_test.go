@@ -33,13 +33,25 @@ func (g *gate) letGo() {
 // becomes waits until so many are open.
 func (w *world) becomes(what string, want int) {
 	w.t.Helper()
+	w.untilOpen(what, want, want)
+}
+
+// comesDownTo waits until no more than so many are open: whoever has one opened begins to
+// close another, and does not wait for that, so for a moment there is one more.
+func (w *world) comesDownTo(what string, most int) {
+	w.t.Helper()
+	w.untilOpen(what, 0, most)
+}
+
+func (w *world) untilOpen(what string, least, most int) {
+	w.t.Helper()
 	for deadline := time.Now().Add(soon); ; time.Sleep(time.Millisecond) {
 		open, _ := w.Count()
-		if open == want {
+		if least <= open && open <= most {
 			return
 		}
 		if time.Now().After(deadline) {
-			w.t.Fatalf("ORG-AC30 %s: after %s %d are open, want %d", what, soon, open, want)
+			w.t.Fatalf("ORG-AC30 %s: after %s %d are open, want %d to %d", what, soon, open, least, most)
 		}
 	}
 }
