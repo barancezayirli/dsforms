@@ -25,7 +25,7 @@ As `agent-rules.md` says.
 
 ## Before you report, check your own diff
 
-- No input or output in a rule; no handler that decides; no SQL outside `internal/store`.
+- No input or output in a rule; no handler that decides; no SQL outside the packages AGENTS.md §5 names.
 - No error swallowed: no ignored error, no panic reachable from a request, no endless retry, no log-and-drop.
 - No second copy of logic that exists (searched, named in the report); nothing stale left behind.
 - Each test you wrote fails when you break the code it covers (copy aside, break, run, copy back, `cmp`).
