@@ -71,7 +71,8 @@ func setupQuarantineWithMailer(t *testing.T, m Notifier) (*store.Store, *mockWeb
 
 	wh := newMockWebhookSender()
 	h := &QuarantineHandler{
-		Store: s,
+		Limits: NoLimits{},
+		Store:  s,
 		Base: Base{
 			Nav:       s,
 			Everyone:  roles.Everything(),
@@ -126,8 +127,8 @@ func seedHeld(t *testing.T, s *store.Store, id string, score int, signals []stor
 		IP:        "203.0.113.5",
 		CreatedAt: time.Now().UTC(),
 	}
-	if err := s.CreateHeldSubmission(sub, score, screen.DefaultThreshold, signals); err != nil {
-		t.Fatalf("CreateHeldSubmission(%s): %v", id, err)
+	if _, err := s.TakeHeldSubmission(sub, score, screen.DefaultThreshold, signals, store.NoLimit()); err != nil {
+		t.Fatalf("TakeHeldSubmission(%s): %v", id, err)
 	}
 }
 
@@ -248,7 +249,8 @@ func TestSubmissionReaderRejectsHeldSubmissions(t *testing.T) {
 			`{{define "drawer"}}<span class="drawer">{{.Submission.ID}}</span>{{end}}`))
 
 	ah := &AdminHandler{
-		Store: s,
+		Limits: NoLimits{},
+		Store:  s,
 		Base: Base{
 			Nav: s, Everyone: roles.Everything(), SecretKey: testSecretKey, BaseURL: "https://example.com",
 			Templates: map[string]*template.Template{"submission_detail.html": page},
@@ -295,14 +297,14 @@ func TestQuarantinePageShowsTimeInQuarantine(t *testing.T) {
 	s, _, r := setupQuarantine(t)
 	now := time.Now().UTC()
 
-	if err := s.CreateSubmission(store.Submission{ID: "marked", FormID: "f1", RawData: `{"message":"hi"}`, CreatedAt: now.Add(-40 * 24 * time.Hour)}); err != nil {
+	if _, err := s.TakeSubmission(store.Submission{ID: "marked", FormID: "f1", RawData: `{"message":"hi"}`, CreatedAt: now.Add(-40 * 24 * time.Hour)}, store.NoLimit()); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.MarkSpam("marked", "admin"); err != nil {
+	if _, err := s.HoldByHand("marked", "admin", store.NoLimit()); err != nil {
 		t.Fatal(err)
 	}
 	// Held on arrival ten days ago: its age is unchanged by any of this.
-	if err := s.CreateHeldSubmission(store.Submission{ID: "arrived", FormID: "f1", RawData: `{"message":"x"}`, CreatedAt: now.Add(-10 * 24 * time.Hour)}, 8, 6, nil); err != nil {
+	if _, err := s.TakeHeldSubmission(store.Submission{ID: "arrived", FormID: "f1", RawData: `{"message":"x"}`, CreatedAt: now.Add(-10 * 24 * time.Hour)}, 8, 6, nil, store.NoLimit()); err != nil {
 		t.Fatal(err)
 	}
 

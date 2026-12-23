@@ -27,7 +27,8 @@ func setupWaitlistAdmin(t *testing.T) (*store.Store, *WaitlistHandler) {
 		t.Fatalf("store.New: %v", err)
 	}
 	h := &WaitlistHandler{
-		Store: s,
+		Limits: NoLimits{},
+		Store:  s,
 		Base: Base{
 			Nav:       s,
 			Everyone:  roles.Everything(),
@@ -172,7 +173,7 @@ func TestWaitlistDetailShowsEntries(t *testing.T) {
 	t.Parallel()
 	s, h := setupWaitlistAdmin(t)
 	_ = s.CreateWaitlist(store.Waitlist{ID: "wl", Name: "Launch"})
-	_, _, _ = s.CreateEntry(store.WaitlistEntry{ID: "e1", WaitlistID: "wl", Email: "a@x.com", RawData: `{}`})
+	_, _ = s.TakeEntry(store.WaitlistEntry{ID: "e1", WaitlistID: "wl", Email: "a@x.com", RawData: `{}`}, store.NoLimit())
 
 	req := withUser(httptest.NewRequest("GET", "/admin/waitlists/wl", nil))
 	req = withURLParam(req, "id", "wl")
@@ -191,7 +192,7 @@ func TestWaitlistEntryDelete(t *testing.T) {
 	t.Parallel()
 	s, h := setupWaitlistAdmin(t)
 	_ = s.CreateWaitlist(store.Waitlist{ID: "wl", Name: "Launch"})
-	_, _, _ = s.CreateEntry(store.WaitlistEntry{ID: "e1", WaitlistID: "wl", Email: "a@x.com", RawData: `{}`})
+	_, _ = s.TakeEntry(store.WaitlistEntry{ID: "e1", WaitlistID: "wl", Email: "a@x.com", RawData: `{}`}, store.NoLimit())
 
 	req := withUser(httptest.NewRequest("POST", "/admin/waitlists/wl/entries/e1/delete", nil))
 	req = withURLParam(req, "id", "wl")
@@ -219,8 +220,8 @@ func TestBroadcastCreateEnqueuesAndNotifies(t *testing.T) {
 	notifier := &recordingNotifier{}
 	h.Broadcaster = notifier
 	_ = s.CreateWaitlist(store.Waitlist{ID: "wl", Name: "Launch"})
-	_, _, _ = s.CreateEntry(store.WaitlistEntry{ID: "e1", WaitlistID: "wl", Email: "a@x.com", RawData: `{}`})
-	_, _, _ = s.CreateEntry(store.WaitlistEntry{ID: "e2", WaitlistID: "wl", Email: "b@x.com", RawData: `{}`})
+	_, _ = s.TakeEntry(store.WaitlistEntry{ID: "e1", WaitlistID: "wl", Email: "a@x.com", RawData: `{}`}, store.NoLimit())
+	_, _ = s.TakeEntry(store.WaitlistEntry{ID: "e2", WaitlistID: "wl", Email: "b@x.com", RawData: `{}`}, store.NoLimit())
 
 	// With the number of people that the page showed, as a browser sends it.
 	form := url.Values{"subject": {"We launched"}, "body": {"Come back"}}
@@ -251,7 +252,7 @@ func TestBroadcastCreateRequiresSubjectAndBody(t *testing.T) {
 	t.Parallel()
 	s, h := setupWaitlistAdmin(t)
 	_ = s.CreateWaitlist(store.Waitlist{ID: "wl", Name: "Launch"})
-	_, _, _ = s.CreateEntry(store.WaitlistEntry{ID: "e1", WaitlistID: "wl", Email: "a@x.com", RawData: `{}`})
+	_, _ = s.TakeEntry(store.WaitlistEntry{ID: "e1", WaitlistID: "wl", Email: "a@x.com", RawData: `{}`}, store.NoLimit())
 
 	form := url.Values{"subject": {""}, "body": {"x"}}
 	req := withUser(httptest.NewRequest("POST", "/admin/waitlists/wl/broadcast", strings.NewReader(form.Encode())))
@@ -273,7 +274,7 @@ func TestBroadcastDetailShowsCounts(t *testing.T) {
 	t.Parallel()
 	s, h := setupWaitlistAdmin(t)
 	_ = s.CreateWaitlist(store.Waitlist{ID: "wl", Name: "Launch"})
-	if _, _, err := s.CreateEntry(store.WaitlistEntry{ID: "e1", WaitlistID: "wl", Email: "a@x.com"}); err != nil {
+	if _, err := s.TakeEntry(store.WaitlistEntry{ID: "e1", WaitlistID: "wl", Email: "a@x.com"}, store.NoLimit()); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := s.BroadcastToWaitlist(store.Broadcast{ID: "b1", WaitlistID: "wl", Subject: "S", Body: "B"}, nil); err != nil {
@@ -321,7 +322,7 @@ func TestBroadcastDetailWrongWaitlistReturns404(t *testing.T) {
 		t.Fatalf("seed B: %v", err)
 	}
 	// Broadcast belongs to wlB.
-	if _, _, err := s.CreateEntry(store.WaitlistEntry{ID: "e1", WaitlistID: "wlB", Email: "a@x.com"}); err != nil {
+	if _, err := s.TakeEntry(store.WaitlistEntry{ID: "e1", WaitlistID: "wlB", Email: "a@x.com"}, store.NoLimit()); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := s.BroadcastToWaitlist(store.Broadcast{ID: "bB", WaitlistID: "wlB", Subject: "S", Body: "B"}, nil); err != nil {
@@ -356,7 +357,7 @@ func TestBroadcastPageRenders(t *testing.T) {
 	t.Parallel()
 	s, h := setupWaitlistAdmin(t)
 	_ = s.CreateWaitlist(store.Waitlist{ID: "wl", Name: "Launch"})
-	_, _, _ = s.CreateEntry(store.WaitlistEntry{ID: "e1", WaitlistID: "wl", Email: "a@x.com", RawData: `{}`})
+	_, _ = s.TakeEntry(store.WaitlistEntry{ID: "e1", WaitlistID: "wl", Email: "a@x.com", RawData: `{}`}, store.NoLimit())
 	req := withUser(httptest.NewRequest("GET", "/admin/waitlists/wl/broadcast", nil))
 	req = withURLParam(req, "id", "wl")
 	w := httptest.NewRecorder()
@@ -425,7 +426,7 @@ func TestBroadcastCreateRequiresBody(t *testing.T) {
 	t.Parallel()
 	s, h := setupWaitlistAdmin(t)
 	_ = s.CreateWaitlist(store.Waitlist{ID: "wl", Name: "Launch"})
-	_, _, _ = s.CreateEntry(store.WaitlistEntry{ID: "e1", WaitlistID: "wl", Email: "a@x.com", RawData: `{}`})
+	_, _ = s.TakeEntry(store.WaitlistEntry{ID: "e1", WaitlistID: "wl", Email: "a@x.com", RawData: `{}`}, store.NoLimit())
 	form := url.Values{"subject": {"has subject"}, "body": {""}}
 	req := withUser(httptest.NewRequest("POST", "/admin/waitlists/wl/broadcast", strings.NewReader(form.Encode())))
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
@@ -446,7 +447,7 @@ func TestWaitlistEntryDeleteWrongWaitlist(t *testing.T) {
 	s, h := setupWaitlistAdmin(t)
 	_ = s.CreateWaitlist(store.Waitlist{ID: "wlA", Name: "A"})
 	_ = s.CreateWaitlist(store.Waitlist{ID: "wlB", Name: "B"})
-	_, _, _ = s.CreateEntry(store.WaitlistEntry{ID: "eB", WaitlistID: "wlB", Email: "a@x.com", RawData: `{}`})
+	_, _ = s.TakeEntry(store.WaitlistEntry{ID: "eB", WaitlistID: "wlB", Email: "a@x.com", RawData: `{}`}, store.NoLimit())
 	// Try to delete wlB's entry via wlA's URL → 404, entry survives.
 	req := withUser(httptest.NewRequest("POST", "/admin/waitlists/wlA/entries/eB/delete", nil))
 	req = withURLParam(req, "id", "wlA")

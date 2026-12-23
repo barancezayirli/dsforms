@@ -141,7 +141,7 @@ func TestOnlyWhatWasShownIsCleared(t *testing.T) { // GRD-R20
 		t.Errorf("GRD-R20 with a page of 2 it says %d gone, %d left, %v; want none, 3, and that 3 are not 2", gone, left, err)
 	}
 	// It is held a second later, however old it says it is.
-	if err := w.CreateHeldSubmission(Submission{ID: "new", FormID: "f2", RawData: "{}", CreatedAt: time.Now().Add(time.Second)}, 9, 6, nil); err != nil {
+	if _, err := w.TakeHeldSubmission(Submission{ID: "new", FormID: "f2", RawData: "{}", CreatedAt: time.Now().Add(time.Second)}, 9, 6, nil, NoLimit()); err != nil {
 		t.Fatal(err)
 	}
 	if gone, left, err := w.ClearShownHeld(w.mark); err != nil || gone != 3 || left != 1 {

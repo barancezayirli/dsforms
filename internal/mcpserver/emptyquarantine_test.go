@@ -167,21 +167,21 @@ func TestEmptyQuarantineOlderThanDays(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t, "read", "delete")
 	h.seed(t)
-	if err := h.store.CreateHeldSubmission(store.Submission{
+	if _, err := h.store.TakeHeldSubmission(store.Submission{
 		ID: "oldspam", FormID: "contact", RawData: `{"message":"old"}`,
 		CreatedAt: time.Now().UTC().Add(-40 * 24 * time.Hour),
-	}, 8, 6, nil); err != nil {
+	}, 8, 6, nil, store.NoLimit()); err != nil {
 		t.Fatal(err)
 	}
 	// An inbox message from 40 days ago, marked as spam just now. It has been
 	// in quarantine for seconds, so "older than 30 days" must not reach it.
-	if err := h.store.CreateSubmission(store.Submission{
+	if _, err := h.store.TakeSubmission(store.Submission{
 		ID: "oldreal", FormID: "contact", RawData: `{"message":"hello"}`,
 		CreatedAt: time.Now().UTC().Add(-40 * 24 * time.Hour),
-	}); err != nil {
+	}, store.NoLimit()); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := h.store.MarkSpam("oldreal", "admin"); err != nil {
+	if _, err := h.store.HoldByHand("oldreal", "admin", store.NoLimit()); err != nil {
 		t.Fatal(err)
 	}
 	session := h.connect(t)
@@ -281,7 +281,7 @@ func TestEmptyQuarantineFormAndAgeTogether(t *testing.T) {
 		"theirs-old": now.Add(-40 * 24 * time.Hour), "theirs-new": now,
 	} {
 		form := strings.SplitN(id, "-", 2)[0]
-		if err := h.store.CreateHeldSubmission(store.Submission{ID: id, FormID: form, RawData: `{"m":"x"}`, CreatedAt: at}, 8, 6, nil); err != nil {
+		if _, err := h.store.TakeHeldSubmission(store.Submission{ID: id, FormID: form, RawData: `{"m":"x"}`, CreatedAt: at}, 8, 6, nil, store.NoLimit()); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -319,7 +319,7 @@ func TestListQuarantineCountsWhatEmptyQuarantineDeletes(t *testing.T) {
 		"theirs-old": now.Add(-40 * 24 * time.Hour), "theirs-new": now,
 	} {
 		form := strings.SplitN(id, "-", 2)[0]
-		if err := h.store.CreateHeldSubmission(store.Submission{ID: id, FormID: form, RawData: `{"m":"x"}`, CreatedAt: at}, 8, 6, nil); err != nil {
+		if _, err := h.store.TakeHeldSubmission(store.Submission{ID: id, FormID: form, RawData: `{"m":"x"}`, CreatedAt: at}, 8, 6, nil, store.NoLimit()); err != nil {
 			t.Fatal(err)
 		}
 	}

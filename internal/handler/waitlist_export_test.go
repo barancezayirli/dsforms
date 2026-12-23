@@ -21,7 +21,7 @@ func TestWaitlistExportCSV(t *testing.T) {
 	t.Parallel()
 	s, h := setupWaitlistAdmin(t)
 	_ = s.CreateWaitlist(store.Waitlist{ID: "wl", Name: "Launch"})
-	_, _, _ = s.CreateEntry(store.WaitlistEntry{ID: "e1", WaitlistID: "wl", Email: "a@x.com", RawData: `{"name":"Al"}`})
+	_, _ = s.TakeEntry(store.WaitlistEntry{ID: "e1", WaitlistID: "wl", Email: "a@x.com", RawData: `{"name":"Al"}`}, store.NoLimit())
 
 	req := withUser(httptest.NewRequest("GET", "/admin/waitlists/wl/export", nil))
 	req = withURLParam(req, "id", "wl")
@@ -42,7 +42,7 @@ func TestWaitlistExportCSVSanitizesFormulas(t *testing.T) {
 	s, h := setupWaitlistAdmin(t)
 	_ = s.CreateWaitlist(store.Waitlist{ID: "wl", Name: "Launch"})
 	// Malicious extra field value starting with '=' (formula trigger).
-	_, _, _ = s.CreateEntry(store.WaitlistEntry{ID: "e1", WaitlistID: "wl", Email: "a@x.com", RawData: `{"note":"=cmd|'/c calc'!A1"}`})
+	_, _ = s.TakeEntry(store.WaitlistEntry{ID: "e1", WaitlistID: "wl", Email: "a@x.com", RawData: `{"note":"=cmd|'/c calc'!A1"}`}, store.NoLimit())
 
 	req := withUser(httptest.NewRequest("GET", "/admin/waitlists/wl/export", nil))
 	req = withURLParam(req, "id", "wl")
@@ -64,8 +64,8 @@ func TestTheWaitlistExportWritesEachNameAndValueAsTextOnce(t *testing.T) {
 	t.Parallel()
 	s, h := setupWaitlistAdmin(t)
 	_ = s.CreateWaitlist(store.Waitlist{ID: "wl", Name: "Launch"})
-	if _, _, err := s.CreateEntry(store.WaitlistEntry{ID: "e1", WaitlistID: "wl", Email: "+ada@example.com",
-		RawData: `{"=sum":"-one","'=quoted":"'=two","name":"Ada"}`}); err != nil {
+	if _, err := s.TakeEntry(store.WaitlistEntry{ID: "e1", WaitlistID: "wl", Email: "+ada@example.com",
+		RawData: `{"=sum":"-one","'=quoted":"'=two","name":"Ada"}`}, store.NoLimit()); err != nil {
 		t.Fatal(err)
 	}
 	entries, err := s.ListEntries("wl")

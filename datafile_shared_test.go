@@ -42,7 +42,7 @@ func openData(t *testing.T, path, mark string) *store.Store {
 
 func message(t *testing.T, s *store.Store, form, text string) {
 	t.Helper()
-	if err := s.CreateSubmission(store.Submission{ID: idOf(text), FormID: form, RawData: `{"message":"` + text + `"}`}); err != nil {
+	if _, err := s.TakeSubmission(store.Submission{ID: idOf(text), FormID: form, RawData: `{"message":"` + text + `"}`}, store.NoLimit()); err != nil {
 		t.Fatal(err)
 	}
 }

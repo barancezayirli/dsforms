@@ -33,7 +33,7 @@ type WaitlistEntry struct {
 	Data       map[string]string
 	RawData    string // raw JSON stored in the DB; Data is its decoded form
 	IP         string
-	Position   int // computed signup rank; set only by ListEntries/ListEntriesPaged. CreateEntry returns position separately, not via this field.
+	Position   int // computed signup rank; set only by ListEntries/ListEntriesPaged. TakeEntry returns position separately, not via this field.
 	CreatedAt  time.Time
 }
 
@@ -120,16 +120,6 @@ func (s *Store) DeleteWaitlist(id string) error {
 		return fmt.Errorf("delete waitlist: %w", ErrNotFound)
 	}
 	return nil
-}
-
-// CreateEntry puts a sign-up on a waitlist, unless its address is there already.
-// Addresses that differ only in A to Z and a to z are one person's, and the one
-// that was typed first is kept. It returns the position of that person, the
-// oldest where the list has both spellings, and whether they were there. It knows
-// no limit (TakeEntry does).
-func (s *Store) CreateEntry(e WaitlistEntry) (position int, alreadyJoined bool, err error) {
-	j, err := s.TakeEntry(e, NoLimit())
-	return j.Position, j.Already, err
 }
 
 // CountEntries returns the number of entries on a waitlist.

@@ -52,6 +52,10 @@ type serverDeps struct {
 	// everyone is what everybody who signs in may do, and their agents: roles.Everything()
 	// on an install. The hosted service leaves it out, and says it at each request.
 	everyone roles.Who
+	// limits is what may come in and be made, asked at each request: handler.NoLimits on an
+	// install, and what the plan of the organization says on hosted. Whoever makes the program
+	// says which: without it nothing may be let in as if there were no limit.
+	limits handler.Limits
 	// member says of an organization of the hosted service what its pages and its agents
 	// ask: who the organization is, and what a person may do in it now. nil on an install.
 	member organizationMember
@@ -102,6 +106,11 @@ func routes(d serverDeps) *chi.Mux {
 
 	// One screener for an install, or for an organization: it carries the repeat-IP
 	// tally, which is the only state the hold/accept decision keeps.
+	if d.limits == nil {
+		// Whoever makes the program says what may come in. A start without it is a
+		// program that would let everything in, or nothing.
+		panic("routes: no limits were given")
+	}
 	screener := d.screener
 	if screener == nil {
 		screener = screen.New(sendersKnown)
@@ -109,6 +118,7 @@ func routes(d serverDeps) *chi.Mux {
 
 	submitHandler := &handler.SubmitHandler{
 		Store:            d.store,
+		Limits:           d.limits,
 		Notifier:         d.mailer,
 		Webhook:          d.webhook,
 		BaseURL:          d.cfg.BaseURL,
@@ -165,13 +175,14 @@ func routes(d serverDeps) *chi.Mux {
 	quarantineHandler := &handler.QuarantineHandler{
 		Base:             base,
 		Store:            d.store,
+		Limits:           d.limits,
 		Notifier:         d.mailer,
 		Webhook:          d.webhook,
 		Work:             d.work,
 		RetentionDays:    int(quarantineRetention / (24 * time.Hour)),
 		DefaultThreshold: d.cfg.SpamThreshold,
 	}
-	adminHandler := &handler.AdminHandler{Base: base, Store: d.store, Webhook: d.webhook}
+	adminHandler := &handler.AdminHandler{Base: base, Store: d.store, Limits: d.limits, Webhook: d.webhook}
 	usersHandler := &handler.UsersHandler{Base: base, Store: d.store}
 	// Reachable whether or not MCP is switched on: an operator should be able to
 	// prepare a token before turning the endpoint on, and to revoke one after
@@ -189,6 +200,7 @@ func routes(d serverDeps) *chi.Mux {
 	submitHandler.Pages = visitors
 	waitlistSubmitHandler := &handler.WaitlistSubmitHandler{
 		Store:   d.store,
+		Limits:  d.limits,
 		BaseURL: d.cfg.BaseURL,
 		Pages:   visitors,
 		Work:    d.work,
@@ -197,7 +209,7 @@ func routes(d serverDeps) *chi.Mux {
 		waitlistSubmitHandler.Mailer = d.sendMailer
 	}
 
-	waitlistHandler := &handler.WaitlistHandler{Base: base, Store: d.store, Broadcaster: d.worker, Tries: broadcaster.Tries(d.cfg.BroadcastMaxAttempts), NoMail: d.sendMailer == nil}
+	waitlistHandler := &handler.WaitlistHandler{Base: base, Store: d.store, Limits: d.limits, Broadcaster: d.worker, Tries: broadcaster.Tries(d.cfg.BroadcastMaxAttempts), NoMail: d.sendMailer == nil}
 
 	// Daily quarantine digest. Opt-in via DIGEST_TO, and silently inert without
 	// SMTP — the only background timer this redesign adds.

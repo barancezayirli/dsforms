@@ -136,7 +136,7 @@ func TestTheTestNotificationSaysFormward(t *testing.T) {
 	}
 	chat := newMockWebhookSender()
 	r := chi.NewRouter()
-	r.Post("/admin/forms/{id}/test-webhook", (&AdminHandler{Store: s, Webhook: chat}).TestWebhook)
+	r.Post("/admin/forms/{id}/test-webhook", (&AdminHandler{Limits: NoLimits{}, Store: s, Webhook: chat}).TestWebhook)
 	r.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest("POST", "/admin/forms/f1/test-webhook", nil))
 
 	sent, ok := chat.lastCall()

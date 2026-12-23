@@ -12,6 +12,7 @@ import (
 
 	"github.com/barancezayirli/formward/internal/broadcaster"
 	"github.com/barancezayirli/formward/internal/config"
+	"github.com/barancezayirli/formward/internal/handler"
 	"github.com/barancezayirli/formward/internal/mail"
 	"github.com/barancezayirli/formward/internal/postbox"
 	"github.com/barancezayirli/formward/internal/roles"
@@ -34,7 +35,7 @@ func mailRouter(t *testing.T, as ...*postbox.Box) (*chi.Mux, *store.Store, *post
 	m := &mail.Mailer{Host: box.Host, Port: box.Port, From: "Boxworks <hello@boxworks.example>", BaseURL: site}
 	worker := &broadcaster.Worker{Store: s, Mailer: m, BatchSize: 10, MaxAttempts: 3}
 	return routes(serverDeps{
-		store: s, templates: templates, mailer: m, sendMailer: m, worker: worker, everyone: roles.Everything(),
+		store: s, templates: templates, mailer: m, sendMailer: m, worker: worker, everyone: roles.Everything(), limits: handler.NoLimits{},
 		cfg: config.Config{BaseURL: site, SecretKey: strings.Repeat("a", 32), RateBurst: 100, RatePerMinute: 600},
 	}), s, box, worker
 }
@@ -120,7 +121,7 @@ func TestTheButtonOpensAMessageThatWasHeld(t *testing.T) {
 	if err := s.CreateForm(store.Form{ID: "f1", Name: "Contact", EmailTo: "me@example.com"}); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.CreateHeldSubmission(store.Submission{ID: "h1", FormID: "f1", Data: map[string]string{"name": "Ada", "message": "A real one"}, CreatedAt: time.Now()}, 6, 6, nil); err != nil {
+	if _, err := s.TakeHeldSubmission(store.Submission{ID: "h1", FormID: "f1", Data: map[string]string{"name": "Ada", "message": "A real one"}, CreatedAt: time.Now()}, 6, 6, nil, store.NoLimit()); err != nil {
 		t.Fatal(err)
 	}
 	must(t, admin(t, r).post("/admin/quarantine/h1/restore", nil), http.StatusSeeOther)
@@ -145,7 +146,7 @@ func TestTheConfirmationAndABroadcastFillInAlike(t *testing.T) {
 		if err := s.CreateWaitlist(store.Waitlist{ID: "wl", Name: "Workshop & places", ConfirmSubject: subject, ConfirmBody: body}); err != nil {
 			t.Fatal(err)
 		}
-		if _, _, err := s.CreateEntry(store.WaitlistEntry{ID: "e1", WaitlistID: "wl", Email: "first@example.com"}); err != nil {
+		if _, err := s.TakeEntry(store.WaitlistEntry{ID: "e1", WaitlistID: "wl", Email: "first@example.com"}, store.NoLimit()); err != nil {
 			t.Fatal(err)
 		}
 		fields.Set("email", "hannah@example.com")

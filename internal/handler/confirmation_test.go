@@ -20,12 +20,13 @@ func confirmed(t *testing.T, wl store.Waitlist, fields url.Values) postbox.Email
 	wl.Redirect = "https://boxworks.example/joined"
 	s, id := aList(t, wl)
 	for _, email := range []string{"first@example.com", "second@example.com"} {
-		if _, _, err := s.CreateEntry(store.WaitlistEntry{ID: id + email, WaitlistID: id, Email: email}); err != nil {
+		if _, err := s.TakeEntry(store.WaitlistEntry{ID: id + email, WaitlistID: id, Email: email}, store.NoLimit()); err != nil {
 			t.Fatal(err)
 		}
 	}
 	box := postbox.Open(t)
 	h := &WaitlistSubmitHandler{
+		Limits:  NoLimits{},
 		Store:   s,
 		Mailer:  &mail.Mailer{Host: box.Host, Port: box.Port, From: "Boxworks <hello@boxworks.example>", BaseURL: "https://forms.example.com"},
 		BaseURL: "https://forms.example.com",

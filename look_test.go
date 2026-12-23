@@ -448,7 +448,7 @@ func TestThePartsAreTheOnesOfTheDesign(t *testing.T) {
 	// A piece that several files use is a part, so it is in parts.html. These
 	// are none: the frame, the pictures, one question two pages ask, the fields of
 	// a waitlist, and the words of one notice.
-	shared := []string{"base", "content", "header-actions", "icons", "access-fields", "waitlist-fields", "degraded-notice"}
+	shared := []string{"base", "content", "header-actions", "icons", "icons-hosted", "access-fields", "waitlist-fields", "degraded-notice"}
 	for name, files := range callers {
 		if slices.Contains(shared, name) || slices.Contains(definedIn[name], "parts.html") {
 			continue

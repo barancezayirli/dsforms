@@ -43,14 +43,14 @@ func aWorld(t *testing.T) *world {
 	must(s.CreateForm(Form{ID: "f2", Name: "Orders"}))
 	seen := time.Now().Add(-3 * time.Hour)
 	for i := range 3 {
-		must(s.CreateSubmission(Submission{ID: fmt.Sprint("s", i), FormID: "f1", RawData: `{"message":"a price list"}`, CreatedAt: seen.Add(time.Duration(i) * time.Minute)}))
+		must(second(s.TakeSubmission(Submission{ID: fmt.Sprint("s", i), FormID: "f1", RawData: `{"message":"a price list"}`, CreatedAt: seen.Add(time.Duration(i) * time.Minute)}, NoLimit())))
 	}
 	must(s.MarkRead("s0"))
 	signals := []SpamSignal{{Check: "markup", Field: "message", Match: "[url=", Weight: 9}}
 	for i := range 3 {
 		held := Submission{ID: fmt.Sprint("h", i), FormID: "f1", RawData: `{"message":"buy"}`, CreatedAt: seen.Add(time.Duration(i) * time.Minute)}
 		if i < 2 {
-			must(s.CreateHeldSubmission(held, 9, 6, signals))
+			must(second(s.TakeHeldSubmission(held, 9, 6, signals, NoLimit())))
 			continue
 		}
 		_, err := s.TakeHeldSubmission(held, 9, 6, signals, roomy()) // it has a last day of its own
@@ -64,7 +64,7 @@ func aWorld(t *testing.T) *world {
 
 	must(s.CreateWaitlist(Waitlist{ID: "w1", Name: "Launch"}))
 	for _, name := range []string{"amir", "bea", "chen"} {
-		_, _, err := s.CreateEntry(WaitlistEntry{ID: name, WaitlistID: "w1", Email: name + "@example.com", RawData: `{"name":"` + name + `"}`})
+		_, err := s.TakeEntry(WaitlistEntry{ID: name, WaitlistID: "w1", Email: name + "@example.com", RawData: `{"name":"` + name + `"}`}, NoLimit())
 		must(err)
 	}
 	_, err = s.BroadcastToWaitlist(Broadcast{ID: "b1", WaitlistID: "w1", Subject: "News", Body: "Soon."}, nil)
@@ -131,11 +131,13 @@ func reads() map[string]func(w *world) (any, error) {
 		"UnreadCount":             func(w *world) (any, error) { return w.UnreadCount("f1") },
 		"GetWaitlist":             func(w *world) (any, error) { return w.GetWaitlist("w1") },
 		"ListWaitlists":           func(w *world) (any, error) { return w.ListWaitlists() },
+		"NextPosition":            func(w *world) (any, error) { return w.NextPosition("w1") },
 		"CountEntries":            func(w *world) (any, error) { return w.CountEntries("w1") },
 		"ListEntriesPaged":        func(w *world) (any, error) { return w.ListEntriesPaged("w1", 9, 0) },
 		"ListEntries":             func(w *world) (any, error) { return w.ListEntries("w1") },
 		"Tally":                   func(w *world) (any, error) { return w.Tally(time.Now().UTC().Format("2006-01")) },
 		"Waiting":                 func(w *world) (any, error) { return w.Waiting(all) },
+		"GoesIn":                  func(w *world) (any, error) { return w.GoesIn("h1", roomy()) },
 	}
 }
 
@@ -154,36 +156,24 @@ func methods() map[string]dbfail.Method[*world] {
 		"AddFilterRule": func(w *world) error {
 			return second(w.AddFilterRule(screen.KindAllow, screen.TypeEmail, "b@example.com", ""))
 		},
-		"DeleteFilterRule": func(w *world) error { return second(w.DeleteFilterRule(w.rule)) },
-		"CreateForm":       func(w *world) error { return w.CreateForm(Form{ID: "f3", Name: "New"}) },
-		"UpdateForm":       func(w *world) error { return w.UpdateForm(Form{ID: "f1", Name: "Renamed"}) },
-		"DeleteForm":       func(w *world) error { return w.DeleteForm("f1") },
-		"ClearShownHeld":   func(w *world) error { return third(w.ClearShownHeld(w.mark)) },
-		"ClearHeld":        func(w *world) error { return second(w.ClearHeld(HeldFilter{Forms: all}, 3)) },
-		"CreateHeldSubmission": func(w *world) error {
-			return w.CreateHeldSubmission(Submission{ID: "new", FormID: "f1", RawData: "{}", RuleID: w.rule}, 9, 6,
-				[]SpamSignal{{Check: "markup", Field: "a", Match: "x", Weight: 4}, {Check: "repeat", Field: "b", Match: "y", Weight: 5}})
-		},
-		"RestoreSubmission":  func(w *world) error { return second(w.RestoreSubmission("h1")) },
-		"MarkSpam":           func(w *world) error { return second(w.MarkSpam("s1", "ada")) },
+		"DeleteFilterRule":   func(w *world) error { return second(w.DeleteFilterRule(w.rule)) },
+		"CreateForm":         func(w *world) error { return w.CreateForm(Form{ID: "f3", Name: "New"}) },
+		"UpdateForm":         func(w *world) error { return w.UpdateForm(Form{ID: "f1", Name: "Renamed"}) },
+		"DeleteForm":         func(w *world) error { return w.DeleteForm("f1") },
+		"ClearShownHeld":     func(w *world) error { return third(w.ClearShownHeld(w.mark)) },
+		"ClearHeld":          func(w *world) error { return second(w.ClearHeld(HeldFilter{Forms: all}, 3)) },
 		"MarkNotified":       func(w *world) error { return w.MarkNotified("h1") },
 		"DeleteHeld":         func(w *world) error { return second(w.DeleteHeld([]string{"h0", "h1"}, all)) },
 		"PurgeHeldOlderThan": func(w *world) error { return second(w.PurgeHeldOlderThan(time.Now())) },
-		"CreateSubmission": func(w *world) error {
-			return w.CreateSubmission(Submission{ID: "new", FormID: "f1", RawData: "{}", RuleID: w.rule})
-		},
-		"MarkRead":          func(w *world) error { return w.MarkRead("s1") },
-		"MarkUnread":        func(w *world) error { return w.MarkUnread("s0") },
-		"MarkAllRead":       func(w *world) error { return w.MarkAllRead("f1") },
-		"DeleteSubmission":  func(w *world) error { return w.DeleteSubmission("s1") },
-		"DeleteSubmissions": func(w *world) error { return second(w.DeleteSubmissions("f1", []string{"s0", "s1"})) },
-		"CreateWaitlist":    func(w *world) error { return w.CreateWaitlist(Waitlist{ID: "w2", Name: "New"}) },
-		"UpdateWaitlist":    func(w *world) error { return w.UpdateWaitlist(Waitlist{ID: "w1", Name: "Renamed"}) },
-		"DeleteWaitlist":    func(w *world) error { return w.DeleteWaitlist("w1") },
-		"CreateEntry": func(w *world) error {
-			return third(w.CreateEntry(WaitlistEntry{ID: "new", WaitlistID: "w1", Email: "new@example.com"}))
-		},
-		"DeleteEntry": func(w *world) error { return w.DeleteEntry("w1", "chen") },
+		"MarkRead":           func(w *world) error { return w.MarkRead("s1") },
+		"MarkUnread":         func(w *world) error { return w.MarkUnread("s0") },
+		"MarkAllRead":        func(w *world) error { return w.MarkAllRead("f1") },
+		"DeleteSubmission":   func(w *world) error { return w.DeleteSubmission("s1") },
+		"DeleteSubmissions":  func(w *world) error { return second(w.DeleteSubmissions("f1", []string{"s0", "s1"})) },
+		"CreateWaitlist":     func(w *world) error { return w.CreateWaitlist(Waitlist{ID: "w2", Name: "New"}) },
+		"UpdateWaitlist":     func(w *world) error { return w.UpdateWaitlist(Waitlist{ID: "w1", Name: "Renamed"}) },
+		"DeleteWaitlist":     func(w *world) error { return w.DeleteWaitlist("w1") },
+		"DeleteEntry":        func(w *world) error { return w.DeleteEntry("w1", "chen") },
 		"TakeSubmission": func(w *world) error {
 			return second(w.TakeSubmission(Submission{ID: "new", FormID: "f1", RawData: "{}", RuleID: w.rule}, roomy()))
 		},
@@ -205,11 +195,10 @@ func methods() map[string]dbfail.Method[*world] {
 	}
 	out := map[string]dbfail.Method[*world]{
 		// Asked again: there is nothing to do, or something was seen before.
-		"RestoreSubmission, of one that is not held": {Ask: func(w *world) error { return second(w.RestoreSubmission("s1")) }, Writes: true, Says: ErrNotFound},
-		"RestoreSubmission, of one that is gone":     {Ask: func(w *world) error { return second(w.RestoreSubmission("gone")) }, Writes: true, Says: ErrSubmissionGone},
-		"MarkSpam, of one that is held":              {Ask: func(w *world) error { return second(w.MarkSpam("h1", "ada")) }, Writes: true, Says: ErrNotFound},
-		"HoldByHand, of one that is held":            {Ask: func(w *world) error { return second(w.HoldByHand("h1", "ada", roomy())) }, Writes: true, Says: ErrNotFound},
-		"HoldByHand, of one that is gone":            {Ask: func(w *world) error { return second(w.HoldByHand("gone", "ada", roomy())) }, Writes: true, Says: ErrSubmissionGone},
+		// ReleaseHeld passes over what is not held, and GetHeldSubmission says why.
+		"ReleaseHeld, of one that is not held": {Ask: func(w *world) error { return second(w.ReleaseHeld([]string{"s1", "gone"}, roomy())) }},
+		"HoldByHand, of one that is held":      {Ask: func(w *world) error { return second(w.HoldByHand("h1", "ada", roomy())) }, Writes: true, Says: ErrNotFound},
+		"HoldByHand, of one that is gone":      {Ask: func(w *world) error { return second(w.HoldByHand("gone", "ada", roomy())) }, Writes: true, Says: ErrSubmissionGone},
 	}
 	for name, ask := range reads() {
 		out[name] = dbfail.Method[*world]{Ask: func(w *world) error { return second(ask(w)) }}
@@ -258,7 +247,7 @@ func TestAWriteThatFailsHalfWayKeepsNothing(t *testing.T) { // T15-AC2
 	}
 	w := aWorld(t)
 	w.someWait(t)
-	if half := dbfail.Half(t, w.DB(), w, methods()); half < 25 {
+	if half := dbfail.Half(t, w.DB(), w, methods()); half < 24 {
 		t.Errorf("there are %d second tables, so this tests little of it", half)
 	}
 }

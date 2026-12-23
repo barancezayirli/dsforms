@@ -9,7 +9,7 @@ import (
 )
 
 // acceptedFixture is a submission that passed screening: notified, with a real
-// sub-threshold score. That combination is what the MarkSpam tests below are
+// sub-threshold score. That combination is what the HoldByHand tests below are
 // about, so it is spelled out rather than defaulted.
 func acceptedFixture(id, formID string, score, threshold int) Submission {
 	return Submission{
@@ -30,13 +30,13 @@ func TestMarkSpamMovesAnAcceptedSubmissionIntoQuarantine(t *testing.T) {
 	t.Parallel()
 	s := mustNew(t)
 	seedForm(t, s, "f1")
-	if err := s.CreateSubmission(acceptedFixture("s1", "f1", 3, 6)); err != nil {
-		t.Fatalf("CreateSubmission: %v", err)
+	if _, err := s.TakeSubmission(acceptedFixture("s1", "f1", 3, 6), NoLimit()); err != nil {
+		t.Fatalf("TakeSubmission: %v", err)
 	}
 
-	got, err := s.MarkSpam("s1", "admin")
+	got, err := s.HoldByHand("s1", "admin", NoLimit())
 	if err != nil {
-		t.Fatalf("MarkSpam: %v", err)
+		t.Fatalf("HoldByHand: %v", err)
 	}
 	if !got.IsHeld {
 		t.Error("returned submission IsHeld = false, want true")
@@ -72,13 +72,13 @@ func TestMarkSpamPreservesNotified(t *testing.T) {
 	t.Parallel()
 	s := mustNew(t)
 	seedForm(t, s, "f1")
-	if err := s.CreateSubmission(acceptedFixture("s1", "f1", 3, 6)); err != nil {
-		t.Fatalf("CreateSubmission: %v", err)
+	if _, err := s.TakeSubmission(acceptedFixture("s1", "f1", 3, 6), NoLimit()); err != nil {
+		t.Fatalf("TakeSubmission: %v", err)
 	}
 
-	got, err := s.MarkSpam("s1", "admin")
+	got, err := s.HoldByHand("s1", "admin", NoLimit())
 	if err != nil {
-		t.Fatalf("MarkSpam: %v", err)
+		t.Fatalf("HoldByHand: %v", err)
 	}
 	if !got.Notified {
 		t.Error("returned Notified = false; restoring this would re-send a notification already delivered")
@@ -101,13 +101,13 @@ func TestMarkSpamPreservesTheOriginalScore(t *testing.T) {
 	t.Parallel()
 	s := mustNew(t)
 	seedForm(t, s, "f1")
-	if err := s.CreateSubmission(acceptedFixture("s1", "f1", 3, 6)); err != nil {
-		t.Fatalf("CreateSubmission: %v", err)
+	if _, err := s.TakeSubmission(acceptedFixture("s1", "f1", 3, 6), NoLimit()); err != nil {
+		t.Fatalf("TakeSubmission: %v", err)
 	}
 
-	got, err := s.MarkSpam("s1", "admin")
+	got, err := s.HoldByHand("s1", "admin", NoLimit())
 	if err != nil {
-		t.Fatalf("MarkSpam: %v", err)
+		t.Fatalf("HoldByHand: %v", err)
 	}
 	if got.SpamScore != 3 {
 		t.Errorf("SpamScore = %d, want 3 — the score the filter actually gave it", got.SpamScore)
@@ -125,11 +125,11 @@ func TestMarkSpamRecordsWhoDidIt(t *testing.T) {
 	t.Parallel()
 	s := mustNew(t)
 	seedForm(t, s, "f1")
-	if err := s.CreateSubmission(acceptedFixture("s1", "f1", 3, 6)); err != nil {
-		t.Fatalf("CreateSubmission: %v", err)
+	if _, err := s.TakeSubmission(acceptedFixture("s1", "f1", 3, 6), NoLimit()); err != nil {
+		t.Fatalf("TakeSubmission: %v", err)
 	}
-	if _, err := s.MarkSpam("s1", "baran"); err != nil {
-		t.Fatalf("MarkSpam: %v", err)
+	if _, err := s.HoldByHand("s1", "baran", NoLimit()); err != nil {
+		t.Fatalf("HoldByHand: %v", err)
 	}
 
 	signals, err := s.SubmissionSignals("s1")
@@ -159,19 +159,19 @@ func TestMarkSpamIsIdempotent(t *testing.T) {
 	t.Parallel()
 	s := mustNew(t)
 	seedForm(t, s, "f1")
-	if err := s.CreateSubmission(acceptedFixture("s1", "f1", 3, 6)); err != nil {
-		t.Fatalf("CreateSubmission: %v", err)
+	if _, err := s.TakeSubmission(acceptedFixture("s1", "f1", 3, 6), NoLimit()); err != nil {
+		t.Fatalf("TakeSubmission: %v", err)
 	}
-	if _, err := s.MarkSpam("s1", "admin"); err != nil {
-		t.Fatalf("first MarkSpam: %v", err)
+	if _, err := s.HoldByHand("s1", "admin", NoLimit()); err != nil {
+		t.Fatalf("first HoldByHand: %v", err)
 	}
 
-	_, err := s.MarkSpam("s1", "admin")
+	_, err := s.HoldByHand("s1", "admin", NoLimit())
 	if !errors.Is(err, ErrNotFound) {
-		t.Fatalf("second MarkSpam error = %v, want ErrNotFound (already held)", err)
+		t.Fatalf("second HoldByHand error = %v, want ErrNotFound (already held)", err)
 	}
 	if errors.Is(err, ErrSubmissionGone) {
-		t.Error("second MarkSpam reported the submission as gone; it is held, and the two need different messages")
+		t.Error("second HoldByHand reported the submission as gone; it is held, and the two need different messages")
 	}
 
 	signals, err := s.SubmissionSignals("s1")
@@ -179,7 +179,7 @@ func TestMarkSpamIsIdempotent(t *testing.T) {
 		t.Fatalf("SubmissionSignals: %v", err)
 	}
 	if len(signals) != 1 {
-		t.Errorf("got %d signals after two MarkSpam calls, want 1", len(signals))
+		t.Errorf("got %d signals after two HoldByHand calls, want 1", len(signals))
 	}
 }
 
@@ -191,9 +191,9 @@ func TestMarkSpamOnAMissingSubmissionSaysGone(t *testing.T) {
 	s := mustNew(t)
 	seedForm(t, s, "f1")
 
-	_, err := s.MarkSpam("nope", "admin")
+	_, err := s.HoldByHand("nope", "admin", NoLimit())
 	if !errors.Is(err, ErrSubmissionGone) {
-		t.Fatalf("MarkSpam on a missing submission error = %v, want ErrSubmissionGone", err)
+		t.Fatalf("HoldByHand on a missing submission error = %v, want ErrSubmissionGone", err)
 	}
 }
 
@@ -203,17 +203,18 @@ func TestMarkSpamIsRestorable(t *testing.T) {
 	t.Parallel()
 	s := mustNew(t)
 	seedForm(t, s, "f1")
-	if err := s.CreateSubmission(acceptedFixture("s1", "f1", 3, 6)); err != nil {
-		t.Fatalf("CreateSubmission: %v", err)
+	if _, err := s.TakeSubmission(acceptedFixture("s1", "f1", 3, 6), NoLimit()); err != nil {
+		t.Fatalf("TakeSubmission: %v", err)
 	}
-	if _, err := s.MarkSpam("s1", "admin"); err != nil {
-		t.Fatalf("MarkSpam: %v", err)
+	if _, err := s.HoldByHand("s1", "admin", NoLimit()); err != nil {
+		t.Fatalf("HoldByHand: %v", err)
 	}
 
-	restored, err := s.RestoreSubmission("s1")
-	if err != nil {
-		t.Fatalf("RestoreSubmission: %v", err)
+	back, err := s.ReleaseHeld([]string{"s1"}, NoLimit())
+	if err != nil || len(back.In) != 1 {
+		t.Fatalf("ReleaseHeld: %+v, %v", back, err)
 	}
+	restored := back.In[0]
 	if restored.IsHeld {
 		t.Error("IsHeld = true after restore")
 	}
@@ -235,15 +236,15 @@ func TestMarkSpamMarksUnread(t *testing.T) {
 	t.Parallel()
 	s := mustNew(t)
 	seedForm(t, s, "f1")
-	if err := s.CreateSubmission(acceptedFixture("s1", "f1", 3, 6)); err != nil {
-		t.Fatalf("CreateSubmission: %v", err)
+	if _, err := s.TakeSubmission(acceptedFixture("s1", "f1", 3, 6), NoLimit()); err != nil {
+		t.Fatalf("TakeSubmission: %v", err)
 	}
 	if err := s.MarkRead("s1"); err != nil {
 		t.Fatalf("MarkRead: %v", err)
 	}
-	got, err := s.MarkSpam("s1", "admin")
+	got, err := s.HoldByHand("s1", "admin", NoLimit())
 	if err != nil {
-		t.Fatalf("MarkSpam: %v", err)
+		t.Fatalf("HoldByHand: %v", err)
 	}
 	if got.Read {
 		t.Error("Read = true; a quarantined submission has not been read by anyone")
@@ -251,19 +252,19 @@ func TestMarkSpamMarksUnread(t *testing.T) {
 }
 
 // Restoring a message and marking it as spam again starts its time in
-// quarantine over: MarkSpam overwrites held_at.
+// quarantine over: HoldByHand overwrites held_at.
 func TestReMarkingAsSpamRestartsTheClock(t *testing.T) {
 	t.Parallel()
 	s := mustNew(t)
 	seedForm(t, s, "f1")
 	now := time.Now().UTC()
-	if err := s.CreateHeldSubmission(heldFixture("m", "f1", 8, now.Add(-40*24*time.Hour)), 8, 6, nil); err != nil {
+	if _, err := s.TakeHeldSubmission(heldFixture("m", "f1", 8, now.Add(-40*24*time.Hour)), 8, 6, nil, NoLimit()); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.RestoreSubmission("m"); err != nil {
+	if _, err := s.ReleaseHeld([]string{"m"}, NoLimit()); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.MarkSpam("m", "admin"); err != nil {
+	if _, err := s.HoldByHand("m", "admin", NoLimit()); err != nil {
 		t.Fatal(err)
 	}
 	if n, err := s.PurgeHeldOlderThan(now.Add(-30 * 24 * time.Hour)); err != nil || n != 0 {

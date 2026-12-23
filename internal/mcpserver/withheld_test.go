@@ -36,10 +36,10 @@ func TestAWithheldIPIsWithheldEverywhere(t *testing.T) {
 	if merr != nil {
 		t.Fatalf("marshalling: %v", merr)
 	}
-	if err := h.store.CreateSubmission(store.Submission{
+	if _, err := h.store.TakeSubmission(store.Submission{
 		ID: "dirty", FormID: "contact", RawData: string(raw), IP: ip, CreatedAt: time.Now().UTC(),
-	}); err != nil {
-		t.Fatalf("CreateSubmission: %v", err)
+	}, store.NoLimit()); err != nil {
+		t.Fatalf("TakeSubmission: %v", err)
 	}
 	// Both shapes screen records an address in: the repeat_ip check, and a
 	// matched block rule, whose value for an ip rule is the address itself.
@@ -53,11 +53,11 @@ func TestAWithheldIPIsWithheldEverywhere(t *testing.T) {
 		{"ruleheld", store.SpamSignal{Check: "rule", Match: ip, Weight: 9}},
 	}
 	for _, hs := range held {
-		if err := h.store.CreateHeldSubmission(
+		if _, err := h.store.TakeHeldSubmission(
 			store.Submission{ID: hs.id, FormID: "contact", RawData: string(raw), IP: ip, CreatedAt: time.Now().UTC()},
-			9, 6, []store.SpamSignal{hs.signal},
+			9, 6, []store.SpamSignal{hs.signal}, store.NoLimit(),
 		); err != nil {
-			t.Fatalf("CreateHeldSubmission(%s): %v", hs.id, err)
+			t.Fatalf("TakeHeldSubmission(%s): %v", hs.id, err)
 		}
 	}
 
@@ -111,11 +111,11 @@ func TestTheIPSignalIsShownWhenTheOperatorAsks(t *testing.T) {
 	if err := h.store.CreateForm(store.Form{ID: "contact", Name: "Contact", EmailTo: "me@example.com"}); err != nil {
 		t.Fatalf("CreateForm: %v", err)
 	}
-	if err := h.store.CreateHeldSubmission(
+	if _, err := h.store.TakeHeldSubmission(
 		store.Submission{ID: "held", FormID: "contact", RawData: `{"message":"hi"}`, IP: ip, CreatedAt: time.Now().UTC()},
-		9, 6, []store.SpamSignal{{Check: "repeat_ip", Match: ip, Weight: 6}},
+		9, 6, []store.SpamSignal{{Check: "repeat_ip", Match: ip, Weight: 6}}, store.NoLimit(),
 	); err != nil {
-		t.Fatalf("CreateHeldSubmission: %v", err)
+		t.Fatalf("TakeHeldSubmission: %v", err)
 	}
 
 	session := h.connect(t)
@@ -144,11 +144,11 @@ func TestAnUnparseableStoredAddressIsStillWithheld(t *testing.T) {
 	if err := h.store.CreateForm(store.Form{ID: "contact", Name: "Contact", EmailTo: "me@example.com"}); err != nil {
 		t.Fatalf("CreateForm: %v", err)
 	}
-	if err := h.store.CreateHeldSubmission(
+	if _, err := h.store.TakeHeldSubmission(
 		store.Submission{ID: "held", FormID: "contact", RawData: `{"message":"hi"}`, IP: withPort, CreatedAt: time.Now().UTC()},
-		9, 6, []store.SpamSignal{{Check: "repeat_ip", Match: withPort, Weight: 6}},
+		9, 6, []store.SpamSignal{{Check: "repeat_ip", Match: withPort, Weight: 6}}, store.NoLimit(),
 	); err != nil {
-		t.Fatalf("CreateHeldSubmission: %v", err)
+		t.Fatalf("TakeHeldSubmission: %v", err)
 	}
 
 	session := h.connect(t)
@@ -249,13 +249,13 @@ func TestAnIPFieldThatIsNotAnAddressIsWithheld(t *testing.T) {
 			}
 			// Held, with a repeat_ip signal carrying the same recorded value:
 			// the header leaves by two routes and both must answer the same.
-			if err := h.store.CreateHeldSubmission(
+			if _, err := h.store.TakeHeldSubmission(
 				store.Submission{ID: "s", FormID: "contact", RawData: `{"message":"hi"}`,
 					IP: tc.stored, CreatedAt: time.Now().UTC()},
 				9, 6,
-				[]store.SpamSignal{{Check: "repeat_ip", Match: tc.stored, Weight: 6}},
+				[]store.SpamSignal{{Check: "repeat_ip", Match: tc.stored, Weight: 6}}, store.NoLimit(),
 			); err != nil {
-				t.Fatalf("CreateHeldSubmission: %v", err)
+				t.Fatalf("TakeHeldSubmission: %v", err)
 			}
 
 			session := h.connect(t)
@@ -310,12 +310,12 @@ func TestTheWithheldFlagsAgreeOnDefaultConfig(t *testing.T) {
 	if err := h.store.CreateForm(store.Form{ID: "contact", Name: "Contact", EmailTo: "me@example.com"}); err != nil {
 		t.Fatalf("CreateForm: %v", err)
 	}
-	if err := h.store.CreateHeldSubmission(
+	if _, err := h.store.TakeHeldSubmission(
 		store.Submission{ID: "s", FormID: "contact", RawData: `{"message":"hi"}`,
 			IP: ip, CreatedAt: time.Now().UTC()},
-		9, 6, []store.SpamSignal{{Check: "repeat_ip", Match: ip, Weight: 6}},
+		9, 6, []store.SpamSignal{{Check: "repeat_ip", Match: ip, Weight: 6}}, store.NoLimit(),
 	); err != nil {
-		t.Fatalf("CreateHeldSubmission: %v", err)
+		t.Fatalf("TakeHeldSubmission: %v", err)
 	}
 
 	session := h.connect(t)
@@ -353,12 +353,12 @@ func TestNothingRecordedIsNotWithheld(t *testing.T) {
 			if err := h.store.CreateForm(store.Form{ID: "contact", Name: "Contact", EmailTo: "me@example.com"}); err != nil {
 				t.Fatalf("CreateForm: %v", err)
 			}
-			if err := h.store.CreateHeldSubmission(
+			if _, err := h.store.TakeHeldSubmission(
 				store.Submission{ID: "s", FormID: "contact", RawData: `{"message":"hi"}`,
 					IP: "", CreatedAt: time.Now().UTC()},
-				9, 6, []store.SpamSignal{{Check: "repeat_ip", Match: "", Weight: 6}},
+				9, 6, []store.SpamSignal{{Check: "repeat_ip", Match: "", Weight: 6}}, store.NoLimit(),
 			); err != nil {
-				t.Fatalf("CreateHeldSubmission: %v", err)
+				t.Fatalf("TakeHeldSubmission: %v", err)
 			}
 
 			session := h.connect(t)

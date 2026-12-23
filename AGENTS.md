@@ -207,13 +207,15 @@ Nothing else crosses that edge, and `mcpserver` imports no handler.
 
 Verified with `go list -f '{{join .Imports "\n"}}'`, not from memory:
 
-- `handler` → access, auth, backup, dbconn, flash, letter, mcpserver, oauth, ratelimit, redact, roles, safe, screen, sender, sqlfile, store, underway, urlsafe
+- `handler` → access, auth, backup, dbconn, flash, letter, mcpserver, oauth, plan, ratelimit, redact, roles, safe, screen, sender, sqlfile, store, underway, urlsafe
 - `cli` → access, backup, config, mcpserver, plan, sender, service, store
 - `orgs` (opens, keeps and closes the databases of organizations; no page, no HTTP) → store, underway, urlsafe
 - `service` (the main database of the hosted service) → access, dbconn, plan, sender, sqlfile
+- `hosted` (what the hosted service does between its two databases: an organization's limits)
+  → plan, service, store, underway
 - `store` → access, dbconn, plan, screen, sender, sqlfile · `access` → dbconn, sender, underway · `dbconn` → sqlfile
-- `screen` → sender · `config` → screen, sqlfile, urlsafe · `broadcaster` → letter, safe, store, underway
-- `mcpserver` → access, redact, roles, screen, store
+- `screen` → sender · `config` → screen, sender, sqlfile, urlsafe · `broadcaster` → letter, safe, store, underway
+- `mcpserver` → access, plan, redact, roles, screen, store
 - `auth` → access, store · `webhook` → sender, store · `mail` → letter, sender, store · `ratelimit` → underway · `underway` → safe
 - `backup` → sqlfile
 - `letter` → sender
@@ -280,7 +282,7 @@ diagram claimed `mail` for two rounds because nobody did, and it claimed
   statement on any of them. Handlers never touch `db.Query`. A handler that needs
   data needs a method.
 - **What only the hosted service has stands apart** (decision 0006). An install
-  runs nothing of `internal/service` or `internal/orgs`; `cli` imports the first
+  runs nothing of `internal/service`, `internal/orgs` or `internal/hosted`; `cli` imports the first
   for the commands that are there when `HOSTED_DIR` is set, and of the rest only
   `hosted.go` imports either. Its rules are kept by the database (constraints
   and triggers in `service/schema.go`), and the sentence a person reads is made
@@ -750,6 +752,7 @@ internal/
   service/               the hosted service's main database: organizations, members,
                          invites, plans: their SQL
   orgs/                  the databases of the organizations: opened, kept, closed
+  hosted/                an organization's limits, between the two databases
   plan/                  what a plan of the hosted service allows
   roles/                 what each role may do in an organization
   auth/ flash/           sessions, one-time messages

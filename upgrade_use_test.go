@@ -265,7 +265,7 @@ func TestOldTokensDoWhatTheyDid(t *testing.T) { // GRD-AC5, GRD-R4
 	everyForm := []string{"careers", "contact", "first form", "orders", "quiet"}
 
 	// Reading reaches from before to after the upgrade, and no further than reading.
-	if err := s.CreateSubmission(store.Submission{ID: "after-the-upgrade", FormID: old.ID["careers"], RawData: `{"message":"new"}`}); err != nil {
+	if _, err := s.TakeSubmission(store.Submission{ID: "after-the-upgrade", FormID: old.ID["careers"], RawData: `{"message":"new"}`}, store.NoLimit()); err != nil {
 		t.Fatal(err)
 	}
 	if got := messagesOf(t, do, old.Token["reads"], old.ID["careers"]); !got["after-the-upgrade"] || !got[old.ID["careers message"]] || len(got) != 3 {

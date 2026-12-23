@@ -207,6 +207,18 @@ func (r Room) Near() bool {
 	return !r.unlimited && r.Of > 0 && r.Used >= r.Of-r.Of/5
 }
 
+// HiddenWhy is why the text and the sender of a held message are kept back, as a person
+// and an agent are told.
+const HiddenWhy = `It was kept this way to stay within your plan. "Not spam" moves it to the inbox ` +
+	`if a place is left this month. If not, it waits.`
+
+// FullError is why one more can't be made: there is no room for it.
+type FullError struct{ Room Room }
+
+func (e *FullError) Error() string {
+	return fmt.Sprintf("the limit of %s is reached: %d of %d", e.Room.Limit, e.Room.Used, e.Room.Of)
+}
+
 // Fits is how many of n more there is room for.
 func (r Room) Fits(n int) int {
 	switch {

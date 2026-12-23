@@ -1,10 +1,12 @@
 package service
 
 import (
+	"database/sql"
 	"fmt"
 	"time"
 
 	"github.com/barancezayirli/formward/internal/dbconn"
+	"github.com/barancezayirli/formward/internal/plan"
 )
 
 // AddressOf is what a visitor's request is sent to.
@@ -16,15 +18,43 @@ const (
 )
 
 // AddAddress notes whose a form or a waitlist is, before that is made in the organization's
-// own database. An id is for one of them: ErrAddressTaken.
+// own database. An id is for one of them: ErrAddressTaken. A plan has so many forms, and one
+// more is refused with a *plan.FullError: what is in force is read in the write that adds
+// the address, so of two that ask for the last place one gets it. Waitlists have no number.
 func (m *Main) AddAddress(organization string, of AddressOf, id string) error {
-	res, err := m.db.Exec("INSERT INTO addresses (id, organization_id, kind, added_at) SELECT ?, id, ?, ? FROM organizations WHERE id = ?",
-		id, of, dbconn.Timestamp(m.now()), organization)
+	err := m.write(func(tx *sql.Tx) error {
+		res, err := tx.Exec("INSERT INTO addresses (id, organization_id, kind, added_at) SELECT ?, id, ?, ? FROM organizations WHERE id = ?",
+			id, of, dbconn.Timestamp(m.now()), organization)
+		if err != nil {
+			return err
+		}
+		if err := changed(res, nil, noOrganization(organization)); err != nil {
+			return err
+		}
+		if of != AForm {
+			return nil
+		}
+		return m.roomForAForm(tx, organization)
+	})
 	if err != nil {
 		return failed("add address", err)
 	}
-	if err := changed(res, nil, noOrganization(organization)); err != nil {
-		return fmt.Errorf("add address: %w", err)
+	return nil
+}
+
+// roomForAForm says whether the form whose address was just added is one the plan has.
+func (m *Main) roomForAForm(tx *sql.Tx, organization string) error {
+	may, err := m.inForce(tx.QueryRow, organization)
+	if err != nil {
+		return err
+	}
+	var forms int
+	if err := tx.QueryRow("SELECT COUNT(*) FROM addresses WHERE organization_id = ? AND kind = ? AND gone = 0",
+		organization, AForm).Scan(&forms); err != nil {
+		return err
+	}
+	if room := may.Room(plan.Forms, plan.Usage{Forms: forms - 1}); room.Full() {
+		return &plan.FullError{Room: room}
 	}
 	return nil
 }

@@ -72,7 +72,7 @@ func TestAStopFinishesWhatBelongsToStoredMessages(t *testing.T) { // F7, decided
 	}
 	held := []string{"h1", "h2", "h3"}
 	for _, id := range held {
-		if err := s.CreateHeldSubmission(store.Submission{ID: id, FormID: "kept", Data: map[string]string{"message": "given back " + id}, CreatedAt: time.Now()}, 6, 6, nil); err != nil {
+		if _, err := s.TakeHeldSubmission(store.Submission{ID: id, FormID: "kept", Data: map[string]string{"message": "given back " + id}, CreatedAt: time.Now()}, 6, 6, nil, store.NoLimit()); err != nil {
 			t.Fatal(err)
 		}
 	}

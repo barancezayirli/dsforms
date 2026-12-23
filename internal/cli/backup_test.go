@@ -21,7 +21,7 @@ import (
 func TestTheBackupCommand(t *testing.T) {
 	in := newInstall(t)
 	in.open(t, func(s *store.Store) {
-		if err := s.CreateSubmission(store.Submission{ID: "m1", FormID: "contact", RawData: `{"message":"hello"}`}); err != nil {
+		if _, err := s.TakeSubmission(store.Submission{ID: "m1", FormID: "contact", RawData: `{"message":"hello"}`}, store.NoLimit()); err != nil {
 			t.Fatal(err)
 		}
 	})

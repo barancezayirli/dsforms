@@ -704,8 +704,9 @@ func TestASignUpOverTheLimitKeepsItsPosition(t *testing.T) { // ORG-D3
 	}
 	b.want("ORG-D3 the second once more, in capitals and with room", again("QX7-P2@Example.com", b.limits(9, 9)), Joined{Position: 2, Already: true, Waits: true})
 	b.want("ORG-D3 the first once more, without room", again(secret+"-p1@example.com", b.limits(0, 0)), Joined{Position: 1, Already: true})
-	at, already, err := b.CreateEntry(WaitlistEntry{ID: "again", WaitlistID: "w1", Email: secret + "-p2@example.com"})
-	b.want("ORG-D3 the second once more, as an install does it", fmt.Sprint(at, already, err), "2 true <nil>")
+	j, err := b.TakeEntry(WaitlistEntry{ID: "again", WaitlistID: "w1", Email: secret + "-p2@example.com"}, NoLimit())
+	b.must(err)
+	b.want("ORG-D3 the second once more, without any limit", j, Joined{Position: 2, Already: true, Waits: true})
 	b.want("ORG-D3 all there is", b.sees(), "in ; held ; people p1 p3; 2 wait; 2/0")
 
 	n, err := b.BroadcastToWaitlist(Broadcast{ID: "b1", WaitlistID: "w1", Subject: "News"}, nil)
@@ -745,7 +746,7 @@ func TestHeldForTheDaysOfThePlan(t *testing.T) { // ORG-AC23, design E10
 	hold("three", 3)
 	hold("ninety", 90)
 	hold("none", 0)
-	b.must(b.CreateHeldSubmission(b.typed("as before", "f1"), 9, 6, reasons))
+	b.must(second(b.TakeHeldSubmission(b.typed("as before", "f1"), 9, 6, reasons, NoLimit())))
 	start := b.now
 	sweep := func(now time.Time) string {
 		t.Helper()
@@ -973,27 +974,18 @@ func TestAnInstallOnlyGainsWhatStaysEmpty(t *testing.T) { // ORG-AC29, ORG-R18
 	for i := range 30 {
 		b.later()
 		n := fmt.Sprintf("%02d", i)
-		var inbox, held Outcome = InInbox, Held
-		var joined Joined
-		var err error
-		if i%2 == 0 { // as before, and by the way in with no limit
-			b.must(b.CreateSubmission(b.typed("m"+n, "f1")))
-			b.must(b.CreateHeldSubmission(b.typed("h"+n, "f1"), 9, 6, reasons))
-			joined.Position, joined.Already, err = b.CreateEntry(b.person("p"+n, "w1"))
-		} else {
-			inbox, err = b.TakeSubmission(b.typed("m"+n, "f1"), NoLimit())
-			b.must(err)
-			held, err = b.TakeHeldSubmission(b.typed("h"+n, "f1"), 9, 6, reasons, NoLimit())
-			b.must(err)
-			joined, err = b.TakeEntry(b.person("p"+n, "w1"), NoLimit())
-		}
+		inbox, err := b.TakeSubmission(b.typed("m"+n, "f1"), NoLimit())
+		b.must(err)
+		held, err := b.TakeHeldSubmission(b.typed("h"+n, "f1"), 9, 6, reasons, NoLimit())
+		b.must(err)
+		joined, err := b.TakeEntry(b.person("p"+n, "w1"), NoLimit())
 		b.must(err)
 		b.want("ORG-AC29 number "+n, fmt.Sprint(inbox, held, joined), fmt.Sprint(InInbox, Held, Joined{Position: i + 1}))
 	}
 	b.must(second(b.HoldByHand("m01", "ada", NoLimit())))
-	b.must(second(b.MarkSpam("m02", "ada")))
+	b.must(second(b.HoldByHand("m02", "ada", NoLimit())))
 	b.want("ORG-AC29 given back", must2(b.ReleaseHeld([]string{"m01", "h03"}, NoLimit())), "m01 h03, 0 wait")
-	b.must(second(b.RestoreSubmission("h04")))
+	b.must(second(b.ReleaseHeld([]string{"h04"}, NoLimit())))
 
 	for _, empty := range []string{
 		"submissions WHERE waits_until != ''", "submissions WHERE held_until != ''", "submissions WHERE unread_text != 0",

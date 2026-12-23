@@ -71,8 +71,8 @@ func TestListFormsWithUnreadCount(t *testing.T) {
 	s := mustNew(t)
 	f := Form{ID: "form-1", Name: "Contact", EmailTo: "me@example.com"}
 	_ = s.CreateForm(f)
-	_ = s.CreateSubmission(Submission{ID: "sub-1", FormID: "form-1", RawData: `{"name":"Alice"}`})
-	_ = s.CreateSubmission(Submission{ID: "sub-2", FormID: "form-1", RawData: `{"name":"Bob"}`})
+	_, _ = s.TakeSubmission(Submission{ID: "sub-1", FormID: "form-1", RawData: `{"name":"Alice"}`}, NoLimit())
+	_, _ = s.TakeSubmission(Submission{ID: "sub-2", FormID: "form-1", RawData: `{"name":"Bob"}`}, NoLimit())
 	_ = s.MarkRead("sub-1")
 
 	forms, err := s.ListForms(access.AllForms())
@@ -112,7 +112,7 @@ func TestDeleteFormCascades(t *testing.T) {
 	s := mustNew(t)
 	f := Form{ID: "form-1", Name: "Contact", EmailTo: "me@example.com"}
 	_ = s.CreateForm(f)
-	_ = s.CreateSubmission(Submission{ID: "sub-1", FormID: "form-1", RawData: `{"a":"b"}`})
+	_, _ = s.TakeSubmission(Submission{ID: "sub-1", FormID: "form-1", RawData: `{"a":"b"}`}, NoLimit())
 	if err := s.DeleteForm("form-1"); err != nil {
 		t.Fatalf("error = %v", err)
 	}

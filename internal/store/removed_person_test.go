@@ -35,7 +35,7 @@ func TestWhatStillWaitsForARemovedPersonGoesWithThem(t *testing.T) { // GRD-AC27
 				t.Fatal(err)
 			}
 			for _, who := range []string{"a", "b"} {
-				if _, _, err := s.CreateEntry(WaitlistEntry{ID: list + who, WaitlistID: list, Email: who + "@x.com", RawData: `{}`}); err != nil {
+				if _, err := s.TakeEntry(WaitlistEntry{ID: list + who, WaitlistID: list, Email: who + "@x.com", RawData: `{}`}, NoLimit()); err != nil {
 					t.Fatal(err)
 				}
 			}

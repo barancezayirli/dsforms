@@ -113,6 +113,9 @@ func serve(t *testing.T, opts Options, extra map[string]any, scopes ...string) *
 	// legitimately never expire, and without this the SDK rejects every one.
 	mw := auth.RequireBearerToken(verify, &auth.RequireBearerTokenOptions{AllowMissingExpiration: true})
 
+	if opts.Limits == nil {
+		opts.Limits = noLimits{}
+	}
 	server := New(st, "test", opts)
 	ts := httptest.NewServer(mw(server.Handler()))
 	t.Cleanup(ts.Close)
@@ -207,17 +210,22 @@ func (h *harness) seed(t *testing.T) {
 		{ID: "s2", FormID: "contact", RawData: `{"name":"Grace","message":"about the pricing"}`, IP: "198.51.100.2", CreatedAt: base.Add(-time.Hour), SpamScore: 2, HeldThreshold: 6},
 	}
 	for _, sub := range subs {
-		if err := h.store.CreateSubmission(sub); err != nil {
-			t.Fatalf("CreateSubmission(%s): %v", sub.ID, err)
+		if _, err := h.store.TakeSubmission(sub, store.NoLimit()); err != nil {
+			t.Fatalf("TakeSubmission(%s): %v", sub.ID, err)
 		}
 	}
 	if err := h.store.MarkRead("s1"); err != nil {
 		t.Fatalf("MarkRead: %v", err)
 	}
-	if err := h.store.CreateHeldSubmission(
+	if _, err := h.store.TakeHeldSubmission(
 		store.Submission{ID: "spam1", FormID: "contact", RawData: `{"message":"[url=http://x]buy[/url]"}`, CreatedAt: base},
-		9, 6, []store.SpamSignal{{Check: "markup", Field: "message", Match: "[url=", Weight: 9}},
+		9, 6, []store.SpamSignal{{Check: "markup", Field: "message", Match: "[url=", Weight: 9}}, store.NoLimit(),
 	); err != nil {
-		t.Fatalf("CreateHeldSubmission: %v", err)
+		t.Fatalf("TakeHeldSubmission: %v", err)
 	}
 }
+
+// noLimits is what a self-hosted install gives.
+type noLimits struct{}
+
+func (noLimits) Allowance() store.Allowance { return store.NoLimit() }

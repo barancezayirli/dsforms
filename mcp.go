@@ -60,7 +60,8 @@ func mountMCP(r *chi.Mux, d serverDeps, base handler.Base) {
 	// Building the tools costs time and memory. The hosted service has a table for each
 	// open organization, most of which no agent asks; an install builds them as it starts.
 	agents := sync.OnceValue(func() http.Handler {
-		return mcpserver.New(tools, version, mcpserver.Options{IncludeIPs: d.cfg.MCPIncludeIPs, Everyone: d.everyone}).Handler()
+		return mcpserver.New(tools, version, mcpserver.Options{IncludeIPs: d.cfg.MCPIncludeIPs, Everyone: d.everyone, Limits: d.limits,
+			SaysHidden: d.people != nil}).Handler()
 	})
 	if d.people == nil {
 		agents()

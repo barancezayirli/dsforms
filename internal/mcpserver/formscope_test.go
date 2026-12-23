@@ -46,22 +46,22 @@ func (h *harness) seedTwoForms(t *testing.T) {
 		if err != nil {
 			t.Fatalf("marshalling: %v", err)
 		}
-		if err := h.store.CreateSubmission(store.Submission{
+		if _, err := h.store.TakeSubmission(store.Submission{
 			ID: spec.id, FormID: spec.form, RawData: string(raw),
 			CreatedAt: base.Add(-time.Duration(i) * time.Hour),
-		}); err != nil {
-			t.Fatalf("CreateSubmission(%s): %v", spec.id, err)
+		}, store.NoLimit()); err != nil {
+			t.Fatalf("TakeSubmission(%s): %v", spec.id, err)
 		}
 		heldRaw, err := json.Marshal(map[string]string{"message": "held " + spec.word})
 		if err != nil {
 			t.Fatalf("marshalling: %v", err)
 		}
-		if err := h.store.CreateHeldSubmission(
+		if _, err := h.store.TakeHeldSubmission(
 			store.Submission{ID: spec.id + "h", FormID: spec.form,
 				RawData: string(heldRaw), CreatedAt: base},
-			9, 6, []store.SpamSignal{{Check: "markup", Field: "message", Match: "x", Weight: 9}},
+			9, 6, []store.SpamSignal{{Check: "markup", Field: "message", Match: "x", Weight: 9}}, store.NoLimit(),
 		); err != nil {
-			t.Fatalf("CreateHeldSubmission(%sh): %v", spec.id, err)
+			t.Fatalf("TakeHeldSubmission(%sh): %v", spec.id, err)
 		}
 	}
 }

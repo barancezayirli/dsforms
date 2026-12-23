@@ -1,8 +1,6 @@
 import type { Page } from '@playwright/test';
-import { tooPale } from './support/drawn.ts';
-import { expectAccessible, expectNoSidewaysScroll, narrow, wide } from './support/expect.ts';
 import { emptyForAMember, expect, nothingYet, test } from './support/hosted.ts';
-import { byKeyboard } from './support/keyboard.ts';
+import { wellMade } from './support/well-made.ts';
 import { bar, main, rows } from './support/parts.ts';
 
 // What somebody sees whose role is too small (planning/design/batch-7: role.no.page, role.no.action). Mia is an admin of
@@ -12,21 +10,6 @@ const mia = 'mia@example.com';
 const notForYou = 'This page is for owners and admins';
 const notDeleted = 'Nothing was deleted. You are a member of \u2068Acme\u2069 now, and only owners and admins delete messages.';
 const notices = (page: Page) => main(page).locator('.notice');
-
-/** In both looks and at both widths: nothing is cut or pale, and the keyboard goes everywhere. */
-async function wellMade(page: Page): Promise<void> {
-  for (const viewport of [narrow, wide]) {
-    await page.setViewportSize(viewport);
-    for (const colorScheme of ['light', 'dark'] as const) {
-      await page.emulateMedia({ colorScheme });
-      const where = `${colorScheme}, ${viewport.width} wide`;
-      await expectNoSidewaysScroll(page);
-      await expectAccessible(page);
-      expect(await tooPale(page, 'main'), `too pale, ${where}`).toEqual([]);
-      expect(await byKeyboard(page, 'main'), `by keyboard, ${where}`).toEqual([]);
-    }
-  }
-}
 
 for (const javaScriptEnabled of [true, false]) {
   test.describe(`with JavaScript ${javaScriptEnabled ? 'on' : 'off'}`, () => {

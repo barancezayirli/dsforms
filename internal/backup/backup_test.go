@@ -167,10 +167,10 @@ func seedWithToken(t *testing.T, s *store.Store) string {
 	if err := s.CreateForm(store.Form{ID: "f1", Name: "Contact", EmailTo: "a@b.com"}); err != nil {
 		t.Fatalf("CreateForm: %v", err)
 	}
-	if err := s.CreateSubmission(store.Submission{
+	if _, err := s.TakeSubmission(store.Submission{
 		ID: "s1", FormID: "f1", RawData: `{"message":"keep me"}`, CreatedAt: time.Now().UTC(),
-	}); err != nil {
-		t.Fatalf("CreateSubmission: %v", err)
+	}, store.NoLimit()); err != nil {
+		t.Fatalf("TakeSubmission: %v", err)
 	}
 	u, err := s.GetUserByUsername("admin")
 	if err != nil {

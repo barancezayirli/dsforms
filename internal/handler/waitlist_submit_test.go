@@ -26,7 +26,7 @@ func setupWaitlistSubmit(t *testing.T) (*store.Store, *mail.MockMailer, *chi.Mux
 		t.Fatalf("store.New error: %v", err)
 	}
 	m := mail.NewMockMailer()
-	h := &WaitlistSubmitHandler{Store: s, Mailer: m, BaseURL: "https://example.com"}
+	h := &WaitlistSubmitHandler{Limits: NoLimits{}, Store: s, Mailer: m, BaseURL: "https://example.com"}
 	r := chi.NewRouter()
 	r.Post("/w/{waitlistID}", h.Handle)
 	_ = s.CreateWaitlist(store.Waitlist{
@@ -140,7 +140,7 @@ func TestJoiningAgainInOtherCapitalsIsJoiningAgain(t *testing.T) { // L2
 	for _, again := range []string{"Ann@Example.com", "ann@example.com", "ANN@EXAMPLE.COM", "Ann <ann@example.COM>"} {
 		s, m, _ := setupWaitlistSubmit(t)
 		work := new(underway.Work)
-		h := &WaitlistSubmitHandler{Store: s, Mailer: m, BaseURL: "https://example.com", Work: work}
+		h := &WaitlistSubmitHandler{Limits: NoLimits{}, Store: s, Mailer: m, BaseURL: "https://example.com", Work: work}
 		r := chi.NewRouter()
 		r.Post("/w/{waitlistID}", h.Handle)
 		post := func(email, accept string) string {

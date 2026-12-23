@@ -17,7 +17,7 @@ func TestSearchCountsItsFirst50DifferentWords(t *testing.T) { // GRD-AC22
 		words = append(words, fmt.Sprintf("word%02d", i))
 	}
 	fifty := strings.Join(words, " ")
-	if err := h.store.CreateSubmission(store.Submission{ID: "fifty", FormID: "contact", RawData: `{"message":"` + fifty + `"}`}); err != nil {
+	if _, err := h.store.TakeSubmission(store.Submission{ID: "fifty", FormID: "contact", RawData: `{"message":"` + fifty + `"}`}, store.NoLimit()); err != nil {
 		t.Fatal(err)
 	}
 	session := h.connect(t)

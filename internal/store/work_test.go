@@ -134,14 +134,14 @@ func TestAnOrganizationsDatabaseDoesTheWorkOfAnInstall(t *testing.T) { // ORG-AC
 	}
 	s := openWork(t, path)
 	must(s.CreateForm(Form{ID: "f1", Name: "Contact", WebhookURL: "https://chat.example/a"}))
-	must(s.CreateSubmission(Submission{ID: "s1", FormID: "f1", RawData: `{"message":"a price list"}`}))
-	must(s.CreateHeldSubmission(Submission{ID: "h1", FormID: "f1", RawData: `{"message":"buy"}`}, 9, 6, []SpamSignal{{Check: "markup", Field: "message", Match: "[url=", Weight: 9}}))
+	must(second(s.TakeSubmission(Submission{ID: "s1", FormID: "f1", RawData: `{"message":"a price list"}`}, NoLimit())))
+	must(second(s.TakeHeldSubmission(Submission{ID: "h1", FormID: "f1", RawData: `{"message":"buy"}`}, 9, 6, []SpamSignal{{Check: "markup", Field: "message", Match: "[url=", Weight: 9}}, NoLimit())))
 	must(s.CreateWaitlist(Waitlist{ID: "w1", Name: "Launch"}))
-	_, _, err := s.CreateEntry(WaitlistEntry{ID: "e1", WaitlistID: "w1", Email: "amir@example.com", RawData: `{}`})
+	_, err := s.TakeEntry(WaitlistEntry{ID: "e1", WaitlistID: "w1", Email: "amir@example.com", RawData: `{}`}, NoLimit())
 	must(err)
 	_, err = s.BroadcastToWaitlist(Broadcast{ID: "b1", WaitlistID: "w1", Subject: "News"}, nil)
 	must(err)
-	if err := s.CreateSubmission(Submission{ID: "s2", FormID: "nowhere", RawData: `{}`}); err == nil {
+	if _, err := s.TakeSubmission(Submission{ID: "s2", FormID: "nowhere", RawData: `{}`}, NoLimit()); err == nil {
 		t.Error("ORG-AC29 a message of a form that isn't there was stored")
 	}
 	must(s.Close())

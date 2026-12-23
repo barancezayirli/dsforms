@@ -556,11 +556,11 @@ func TestListSubmissionsReadIsFilteredBeforePaging(t *testing.T) {
 	}
 
 	base := time.Now().UTC().Truncate(time.Second)
-	if err := h.store.CreateSubmission(store.Submission{
+	if _, err := h.store.TakeSubmission(store.Submission{
 		ID: "old-read", FormID: "contact", RawData: `{"message":"answered last week"}`,
 		CreatedAt: base.Add(-100 * time.Hour),
-	}); err != nil {
-		t.Fatalf("CreateSubmission: %v", err)
+	}, store.NoLimit()); err != nil {
+		t.Fatalf("TakeSubmission: %v", err)
 	}
 	if err := h.store.MarkRead("old-read"); err != nil {
 		t.Fatalf("MarkRead: %v", err)
@@ -568,11 +568,11 @@ func TestListSubmissionsReadIsFilteredBeforePaging(t *testing.T) {
 	// A full default page of newer, unread submissions on top of it.
 	for i := range 30 {
 		id := fmt.Sprintf("unread-%02d", i)
-		if err := h.store.CreateSubmission(store.Submission{
+		if _, err := h.store.TakeSubmission(store.Submission{
 			ID: id, FormID: "contact", RawData: `{"message":"new"}`,
 			CreatedAt: base.Add(-time.Duration(i) * time.Minute),
-		}); err != nil {
-			t.Fatalf("CreateSubmission(%s): %v", id, err)
+		}, store.NoLimit()); err != nil {
+			t.Fatalf("TakeSubmission(%s): %v", id, err)
 		}
 	}
 

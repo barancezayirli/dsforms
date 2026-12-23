@@ -41,7 +41,7 @@ func written(t *testing.T, form, id string, ago time.Duration, fields map[string
 // accepted puts a message in the inbox of a form.
 func accepted(t *testing.T, s *store.Store, form, id string, ago time.Duration, fields map[string]string) {
 	t.Helper()
-	if err := s.CreateSubmission(written(t, form, id, ago, fields)); err != nil {
+	if _, err := s.TakeSubmission(written(t, form, id, ago, fields), store.NoLimit()); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -52,7 +52,7 @@ var markup = []store.SpamSignal{{Check: screen.CheckMarkup, Field: "message", Ma
 // held puts a message in the quarantine.
 func held(t *testing.T, s *store.Store, form, id string, ago time.Duration, fields map[string]string) {
 	t.Helper()
-	if err := s.CreateHeldSubmission(written(t, form, id, ago, fields), 8, 6, markup); err != nil {
+	if _, err := s.TakeHeldSubmission(written(t, form, id, ago, fields), 8, 6, markup, store.NoLimit()); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -116,7 +116,7 @@ func mainOf(a answer) answer {
 
 var (
 	messageLink = regexp.MustCompile(`/submissions/([^/"?]+)(?:\?[^"]*)?"`)
-	heldLink    = regexp.MustCompile(`"/admin/quarantine\?(?:[^"]*[&;])?sel=([^&"#]+)`)
+	heldLink    = regexp.MustCompile(`"(?:/o/[^/"]+)?/admin/quarantine\?(?:[^"]*[&;])?sel=([^&"#]+)`)
 )
 
 // inboxRows are the messages of a list, from top to bottom, each by its id, and

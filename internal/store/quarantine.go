@@ -190,20 +190,6 @@ func collect[T any](q interface {
 	return out, nil
 }
 
-// CreateHeldSubmission stores a submission that crossed the spam threshold,
-// together with the breakdown that put it there. It knows no limit
-// (TakeHeldSubmission does).
-//
-// score and threshold come from the parameters, and sub.SpamScore /
-// sub.HeldThreshold are ignored. That is the opposite of its sibling:
-// CreateSubmission writes those two fields straight from the struct. Nothing in
-// the types says which, so passing a populated Submission here silently stores
-// the parameters instead.
-func (s *Store) CreateHeldSubmission(sub Submission, score, threshold int, signals []SpamSignal) error {
-	_, err := s.TakeHeldSubmission(sub, score, threshold, signals, NoLimit())
-	return err
-}
-
 // HeldSubmissions returns a page of the quarantine queue, most recently held
 // first. A message marked as spam today sorts above spam held on arrival last
 // week, however long ago it was submitted.
@@ -303,68 +289,6 @@ func (s *Store) SubmissionSignals(submissionID string) ([]SpamSignal, error) {
 		return nil, fmt.Errorf("submission signals: %w", err)
 	}
 	return out, nil
-}
-
-// RestoreSubmission moves a held submission back into its form as unread and
-// returns it, so the caller can send the notification that was withheld.
-//
-// The spam_signals rows are deliberately kept. They are the evidence of a false
-// positive, and someone tuning the filter later needs to see what it got wrong.
-func (s *Store) RestoreSubmission(id string) (Submission, error) {
-	// One statement (toInbox): with an update and then a read, a failed read
-	// reported a restored submission as not restored. Its guard on the state is
-	// what makes a second restore affect no rows, so that the withheld
-	// notification is not sent twice.
-	var sub Submission
-	err := s.write("restore submission", func(tx *sql.Tx) (err error) {
-		sub, err = toInbox(tx, id, stateHeld)
-		return err
-	})
-	if errors.Is(err, ErrNotFound) {
-		// Already restored, or gone entirely? Asked after the write has given its
-		// turn back: an in-memory store has one connection.
-		return Submission{}, s.classifyMissingHeld(id)
-	}
-	if err != nil {
-		return Submission{}, err
-	}
-	return sub, nil
-}
-
-// MarkSpam moves an already-accepted submission into quarantine because an
-// operator said so, and returns it. It knows no days of a plan (HoldByHand does).
-//
-// It is the inverse of RestoreSubmission and is built the same way, for the same
-// reasons: one UPDATE … RETURNING rather than update-then-read, so there is no
-// window in which the row is held but the caller is told it failed; and an
-// `AND is_held = 0` guard, which is what makes a double-clicked mark affect no
-// rows instead of writing a second signal.
-//
-// Three columns are deliberately left alone, and each has a failure behind it:
-//
-//   - notified. This submission was accepted, so its email and webhook already
-//     went. RestoreSubmission's caller re-sends whatever the hold withheld,
-//     gated on notified — so clearing it here would make every later restore
-//     deliver a second copy of a notification the recipient already has.
-//
-//   - spam_score and held_threshold. They record what the filter actually
-//     thought and what bar it applied. Overwriting them would make the
-//     quarantine meter state a number this submission never had, which is the
-//     defect a partial read shipped once already. A manually held submission
-//     therefore shows a score *below* its threshold, which is the truth: no
-//     check fired, a person decided.
-//
-// read is set to 0 on purpose: a submission pulled out for review has not been
-// read by anyone, and a restore should return it to the inbox as unread.
-//
-// The signal row is what stops this from being an unexplained hold. The
-// quarantine breakdown renders signals, and the reader distinguishes "was held,
-// then restored" from "simply passed" by whether any exist — so a held row with
-// none reads as held for no recorded reason. Weight is zero because no rule
-// fired and the score is unchanged; a non-zero weight would make the breakdown
-// sum to more than the score beside it.
-func (s *Store) MarkSpam(id, actor string) (Submission, error) {
-	return s.HoldByHand(id, actor, NoLimit())
 }
 
 // classifyMarkSpamMiss turns a mark that affected no rows into the specific

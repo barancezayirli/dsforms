@@ -135,7 +135,7 @@ func TestDeleteForm(t *testing.T) {
 	t.Parallel()
 	s, r := setupAdmin(t)
 	_ = s.CreateForm(store.Form{ID: "f1", Name: "Contact", EmailTo: "me@example.com"})
-	_ = s.CreateSubmission(store.Submission{ID: "s1", FormID: "f1", RawData: `{}`})
+	_, _ = s.TakeSubmission(store.Submission{ID: "s1", FormID: "f1", RawData: `{}`}, store.NoLimit())
 	w := doAdminRequest(t, s, r, "POST", "/admin/forms/f1/delete", "")
 	if w.Code != http.StatusFound {
 		t.Errorf("status = %d, want 302", w.Code)

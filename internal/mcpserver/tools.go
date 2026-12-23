@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/barancezayirli/formward/internal/access"
+	"github.com/barancezayirli/formward/internal/plan"
 	"github.com/barancezayirli/formward/internal/redact"
 	"github.com/barancezayirli/formward/internal/roles"
 	"github.com/barancezayirli/formward/internal/screen"
@@ -520,9 +521,29 @@ type heldOut struct {
 	Signals []signalOut `json:"signals"`
 }
 
-type listQuarantineOut struct {
-	Submissions []heldOut `json:"submissions"`
-	Total       int       `json:"total" jsonschema:"how many quarantined submissions match the filters given, all of them when none are; this is the expected_count for empty_quarantine with the same filters"`
+// hostedHeldOut is heldOut of the hosted service. A self-hosted install keeps no text back,
+// so neither its answers nor what it says of its tools has the field.
+type hostedHeldOut struct {
+	heldOut
+	// TextHidden is said of one whose text is kept back, and why.
+	TextHidden string `json:"text_hidden,omitempty" jsonschema:"set when the fields, the sender and the matched words are kept back, and why"`
+}
+
+// withHidden is what the hosted service says of a listed message.
+func withHidden(sub store.Submission, out heldOut) hostedHeldOut {
+	said := hostedHeldOut{heldOut: out}
+	if sub.Hidden {
+		said.TextHidden = plan.HiddenWhy
+	}
+	return said
+}
+
+// listQuarantineOut is what list_quarantine of an install answers.
+type listQuarantineOut = quarantineOut[heldOut]
+
+type quarantineOut[T any] struct {
+	Submissions []T `json:"submissions"`
+	Total       int `json:"total" jsonschema:"how many quarantined submissions match the filters given, all of them when none are; this is the expected_count for empty_quarantine with the same filters"`
 }
 
 type listRulesOut struct {
@@ -750,54 +771,11 @@ func (s *Server) registerReadTools(srv *mcp.Server) {
 		return guarded(out)
 	})
 
-	mcp.AddTool(srv, &mcp.Tool{
-		Name:  "list_quarantine",
-		Title: "List quarantined submissions",
-		Description: "List submissions held for spam review, most recently held first, each with " +
-			"the recorded reasons it was held. form_id and older_than_days narrow the list; " +
-			"total counts everything the filters match, not just this page." + untrustedNote,
-		Annotations: readOnly(),
-	}, func(_ context.Context, req *mcp.CallToolRequest, in listQuarantineIn) (*mcp.CallToolResult, listQuarantineOut, error) {
-		if err := requireScope(req, ScopeRead); err != nil {
-			return nil, listQuarantineOut{}, err
-		}
-		// The same filter empty_quarantine builds from the same two arguments,
-		// so this list and its total are exactly what that tool would delete.
-		filter, _, err := s.heldFilter(req, in.FormID, in.OlderThanDays)
-		if err != nil {
-			return nil, listQuarantineOut{}, err
-		}
-		subs, err := s.store.HeldSubmissionsWhere(filter, clampLimit(in.Limit), clampOffset(in.Offset))
-		if err != nil {
-			return nil, listQuarantineOut{}, fmt.Errorf("listing quarantine: %w", err)
-		}
-		total, err := s.store.CountHeld(filter)
-		if err != nil {
-			return nil, listQuarantineOut{}, fmt.Errorf("counting quarantine: %w", err)
-		}
-		names, err := s.formNames(tokenForms(req))
-		if err != nil {
-			return nil, listQuarantineOut{}, err
-		}
-
-		out := listQuarantineOut{Total: total, Submissions: make([]heldOut, 0, len(subs))}
-		for _, sub := range subs {
-			signals, err := s.store.SubmissionSignals(sub.ID)
-			if err != nil {
-				// Reported rather than logged and skipped: a breakdown that
-				// silently comes back empty is indistinguishable from a
-				// submission held for no recorded reason, which is the thing
-				// the breakdown exists to rule out.
-				return nil, listQuarantineOut{}, fmt.Errorf("reading the breakdown for %s: %w", sub.ID, err)
-			}
-			out.Submissions = append(out.Submissions, heldOut{
-				submissionOut: s.toSubmission(sub, names[sub.FormID]),
-				HeldAt:        rfc3339(sub.QuarantinedSince()),
-				Signals:       s.toSignals(signals),
-			})
-		}
-		return guarded(out)
-	})
+	if s.opts.SaysHidden {
+		addListQuarantine(s, srv, withHidden)
+	} else {
+		addListQuarantine(s, srv, func(_ store.Submission, out heldOut) heldOut { return out })
+	}
 
 	mcp.AddTool(srv, &mcp.Tool{
 		Name:  "get_stats",
@@ -995,7 +973,7 @@ func (s *Server) registerWriteTools(srv *mcp.Server) {
 		if _, err := s.inScope(req, in.SubmissionID); err != nil {
 			return nil, markSpamOut{}, err
 		}
-		sub, err := s.store.MarkSpam(in.SubmissionID, s.actor(req))
+		sub, err := s.store.HoldByHand(in.SubmissionID, s.actor(req), s.opts.Limits.Allowance())
 		switch {
 		case errors.Is(err, store.ErrSubmissionGone):
 			return nil, markSpamOut{}, noSuchSubmission(in.SubmissionID)
@@ -1262,4 +1240,56 @@ func (s *Server) registerInstanceWideTools(srv *mcp.Server, scopes Scopes) {
 			}, nil
 		})
 	}
+}
+
+// addListQuarantine adds the tool that lists what is held, each message as said makes it.
+func addListQuarantine[T any](s *Server, srv *mcp.Server, said func(store.Submission, heldOut) T) {
+	mcp.AddTool(srv, &mcp.Tool{
+		Name:  "list_quarantine",
+		Title: "List quarantined submissions",
+		Description: "List submissions held for spam review, most recently held first, each with " +
+			"the recorded reasons it was held. form_id and older_than_days narrow the list; " +
+			"total counts everything the filters match, not just this page." + untrustedNote,
+		Annotations: readOnly(),
+	}, func(_ context.Context, req *mcp.CallToolRequest, in listQuarantineIn) (*mcp.CallToolResult, quarantineOut[T], error) {
+		if err := requireScope(req, ScopeRead); err != nil {
+			return nil, quarantineOut[T]{}, err
+		}
+		// The same filter empty_quarantine builds from the same two arguments,
+		// so this list and its total are exactly what that tool would delete.
+		filter, _, err := s.heldFilter(req, in.FormID, in.OlderThanDays)
+		if err != nil {
+			return nil, quarantineOut[T]{}, err
+		}
+		subs, err := s.store.HeldSubmissionsWhere(filter, clampLimit(in.Limit), clampOffset(in.Offset))
+		if err != nil {
+			return nil, quarantineOut[T]{}, fmt.Errorf("listing quarantine: %w", err)
+		}
+		total, err := s.store.CountHeld(filter)
+		if err != nil {
+			return nil, quarantineOut[T]{}, fmt.Errorf("counting quarantine: %w", err)
+		}
+		names, err := s.formNames(tokenForms(req))
+		if err != nil {
+			return nil, quarantineOut[T]{}, err
+		}
+
+		out := quarantineOut[T]{Total: total, Submissions: make([]T, 0, len(subs))}
+		for _, sub := range subs {
+			signals, err := s.store.SubmissionSignals(sub.ID)
+			if err != nil {
+				// Reported rather than logged and skipped: a breakdown that
+				// silently comes back empty is indistinguishable from a
+				// submission held for no recorded reason, which is the thing
+				// the breakdown exists to rule out.
+				return nil, quarantineOut[T]{}, fmt.Errorf("reading the breakdown for %s: %w", sub.ID, err)
+			}
+			out.Submissions = append(out.Submissions, said(sub, heldOut{
+				submissionOut: s.toSubmission(sub, names[sub.FormID]),
+				HeldAt:        rfc3339(sub.QuarantinedSince()),
+				Signals:       s.toSignals(signals),
+			}))
+		}
+		return guarded(out)
+	})
 }
