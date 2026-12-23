@@ -45,3 +45,5 @@
 - 2026-12-23 02:30 the merged gate for T3 stopped at `test-check`: it knew one line of history, and `layout_test.go` had an accepted change of T2 and one of T3. Now it works out what each test file should be after all accepted changes (`tool/accepted.go`); a merge that drops or changes a line of a test is listed, which it was not before; 9 s instead of 28 s
 - 2026-12-23 02:27 T6 fix round built (27f3fa4), gate 6 of 6
 - 2026-12-23 02:33 T6 merged but for its last case (after T5); tried again by the lead with nothing named in the setting: none of 47 ways reaches the server
+- 2026-12-23 02:40 T3 done: gates passed at a172104
+- 2026-12-23 02:35 T10 begins with its first half, the organization's own database (phase-2/t10-store); its second half after T5
