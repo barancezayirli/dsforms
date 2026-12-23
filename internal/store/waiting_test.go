@@ -815,21 +815,18 @@ func TestAStoredOneIsWhole(t *testing.T) { // ORG-AC19, ORG-AC20
 
 		m, err := b.GetSubmission("m1")
 		b.must(err)
-		rules, err := b.ListFilterRules()
-		b.must(err)
 		hits := 2 // the message and the held one
 		if what == "without room at first" {
-			hits = 1 // a rule that names a sender would tell that somebody who waits is theirs
+			hits = 0 // a rule that names a sender would tell whose they are, then and later
 		}
-		if len(rules) != 1 || rules[0].Hits != hits {
-			t.Errorf("ORG-AC19 %s: the rules are %+v, want %d hits", what, rules, hits)
-		}
+		b.want("ORG-AC19 "+what+": the messages counted on the rule", b.hits(), hits)
 		if m.RawData != sub.RawData || m.IP != visitor || !m.CreatedAt.Equal(noon) || m.SpamScore != 4 || m.HeldThreshold != 7 || m.Read || m.IsHeld || !m.HeldAt.IsZero() || m.Hidden {
 			t.Errorf("ORG-AC19 %s: the message is %+v", what, m)
 		}
 		r, err := b.ReleaseHeld([]string{"h1"}, NoLimit())
 		b.must(err)
 		b.want("ORG-AC21 "+what+": given back", r, "h1, 0 wait")
+		b.want("ORG-AC21 "+what+": the messages counted on the rule, once it is given back", b.hits(), hits)
 		h, err := b.GetSubmission("h1")
 		b.must(err)
 		if h.RawData != held.RawData || h.IP != visitor || !h.CreatedAt.Equal(noon) || h.SpamScore != 11 || h.HeldThreshold != 6 || h.Hidden || h.Notified {
@@ -852,6 +849,118 @@ func TestAStoredOneIsWhole(t *testing.T) { // ORG-AC19, ORG-AC20
 		}
 	}
 	b.want("ORG-R12 of those nothing is counted", b.sees(), "in ; held ; people ; 0 wait; 0/0")
+}
+
+// hits is how many messages are counted on the one rule there is.
+func (b *box) hits() int {
+	b.t.Helper()
+	rules, err := b.ListFilterRules()
+	b.must(err)
+	if len(rules) != 1 {
+		b.t.Fatalf("the rules are %+v, want one", rules)
+	}
+	return rules[0].Hits
+}
+
+// TestARuleCountsWhatCouldBeReadWhenItCame, and no other, whatever becomes of it: a count
+// that goes up would tell whose message it is.
+func TestARuleCountsWhatCouldBeReadWhenItCame(t *testing.T) { // ORG-AC19, ORG-AC21
+	t.Parallel()
+	b := inMemoryBox(t)
+	rule, err := b.AddFilterRule("block", "domain", "example.com", "")
+	b.must(err)
+	spam := func(id string, held int) {
+		b.later()
+		sub := b.typed(id, "f1")
+		sub.RuleID = rule.ID
+		b.must(second(b.TakeHeldSubmission(sub, 9, 6, reasons, b.limits(0, held))))
+	}
+	message := func(id string, messages int) {
+		b.later()
+		sub := b.typed(id, "f1")
+		sub.RuleID = rule.ID
+		b.must(second(b.TakeSubmission(sub, b.limits(messages, 0))))
+	}
+	for _, step := range []struct {
+		what string
+		do   func()
+		want int
+	}{
+		{"one that can't be read is held", func() { spam("h1", 0) }, 0},
+		{"another one", func() { spam("h2", 0) }, 0},
+		{"a message waits", func() { message("m1", 0) }, 0},
+		{"the first is given back", func() { b.release(1, "h1") }, 0},
+		{"the second is, and waits", func() { b.release(1, "h2") }, 0},
+		{"both that wait are let in", func() { b.letIn(3) }, 0},
+		{"one is held by hand", func() { b.must(second(b.HoldByHand("h1", "ada", b.limits(3, 0)))) }, 0},
+		{"and given back", func() { b.release(3, "h1") }, 0},
+		{"one that can be read is held", func() { spam("h3", 1) }, 1},
+		{"it is given back, and waits", func() { b.release(3, "h3") }, 1},
+		{"it is let in", func() { b.letIn(4) }, 1},
+		{"a message comes in", func() { message("m2", 5) }, 2},
+	} {
+		step.do()
+		b.want("ORG-AC21 "+step.what+": counted on the rule", b.hits(), step.want)
+	}
+	b.want("ORG-AC21 all there is", b.sees(), "in h1 h2 m1 h3 m2; held ; people ; 0 wait; 5/1")
+}
+
+// TestInOneSecondTheFirstStoredIsTheOldest: a time says no more than the second, so many can
+// have the same one. The ids go against the order they came in.
+func TestInOneSecondTheFirstStoredIsTheOldest(t *testing.T) { // ORG-AC20, ORG-AC21
+	t.Parallel()
+	b := inMemoryBox(t)
+	full := b.limits(0, 0)
+	for _, id := range []string{"z", "m", "a", "k"} {
+		b.must(second(b.TakeHeldSubmission(b.typed("h"+id, "f1"), 9, 6, reasons, full)))
+	}
+	b.want("ORG-AC21 given back, with room for two", b.release(2, "ha", "hk", "hm", "hz"), "hz hm, 2 wait")
+	b.want("ORG-AC20 one more", b.letIn(3), "ha|")
+	b.want("ORG-AC20 the last", b.letIn(4), "hk|")
+
+	b = inMemoryBox(t)
+	for _, id := range []string{"z", "m", "a", "k"} {
+		b.must(second(b.TakeSubmission(b.typed("m"+id, "f1"), full)))
+	}
+	for i := 1; i <= 4; i++ {
+		b.want(fmt.Sprintf("ORG-AC20 message %d", i), b.letIn(i), []string{"mz|", "mm|", "ma|", "mk|"}[i-1])
+	}
+
+	b = inMemoryBox(t)
+	for i, id := range []string{"z", "m", "a", "k"} { // of two waitlists
+		b.must(second(b.TakeEntry(b.person("p"+id, []string{"w2", "w1"}[i%2]), full)))
+	}
+	for i := 1; i <= 4; i++ {
+		b.want(fmt.Sprintf("ORG-AC20 sign-up %d", i), b.letIn(i), []string{"|pz", "|pm", "|pa", "|pk"}[i-1])
+	}
+
+	// Between a message and a sign-up the order is a fixed one: neither the ids, nor which of
+	// them was stored first, nor what else is stored change it.
+	var first []string
+	for _, ids := range [][2]string{{"a", "b"}, {"b", "a"}} {
+		for _, messageFirst := range []bool{true, false} {
+			b := inMemoryBox(t)
+			if messageFirst {
+				b.must(second(b.TakeEntry(b.person("before", "w1"), NoLimit())))
+			} else {
+				b.must(second(b.TakeSubmission(b.typed("before", "f1"), NoLimit())))
+			}
+			message := func() { b.must(second(b.TakeSubmission(b.typed(ids[0], "f1"), full))) }
+			signUp := func() { b.must(second(b.TakeEntry(b.person(ids[1], "w1"), full))) }
+			if messageFirst {
+				message()
+				signUp()
+			} else {
+				signUp()
+				message()
+			}
+			in := b.letIn(1)
+			first = append(first, fmt.Sprint(len(in.Messages), "+", len(in.Entries)))
+		}
+	}
+	if slices.Sort(first); first[0] != first[3] || first[0] != "1+0" && first[0] != "0+1" {
+		t.Errorf("ORG-AC20 of a message and a sign-up in one second there are let in first %q; want the same kind each time", first)
+	}
 }
 
 // TestAnInstallOnlyGainsWhatStaysEmpty: any number comes, goes to the quarantine and back,

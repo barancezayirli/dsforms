@@ -18,7 +18,8 @@ import (
 // Of what waits nothing is told but how many, and of a held one that is hidden no word.
 // That is asked of every method of the store, a new one too, without knowing its queries.
 
-// late are what waits in a world: a message, one that was held and given back, a sign-up.
+// late are what waits in a world: a message, one that was held, hidden and given back, and a
+// sign-up. A rule matched each of the messages.
 var late = []string{"late1", "late2", "late3"}
 
 // someWait has these come to a world: they wait whatever the day is.
@@ -31,9 +32,11 @@ func (w *world) someWait(t *testing.T) {
 	got, err := w.TakeSubmission(message, full)
 	b.must(err)
 	b.want("a message", got, Waits)
-	held, err := w.TakeHeldSubmission(b.typed(late[1], "f1"), 9, 6, reasons, full)
+	spam := b.typed(late[1], "f1")
+	spam.RuleID = w.rule
+	held, err := w.TakeHeldSubmission(spam, 9, 6, reasons, Allow(b.now, 0, 0, 14))
 	b.must(err)
-	b.want("a held one", held, Held)
+	b.want("a held one", held, HeldHidden)
 	back, err := w.ReleaseHeld(late[1:2], full)
 	b.must(err)
 	b.want("given back", back, Released{Waiting: 1})
@@ -45,39 +48,58 @@ func (w *world) someWait(t *testing.T) {
 }
 
 // tellsOfWaiting are the reads that may answer otherwise when something waits.
-var tellsOfWaiting = map[string]string{"Waiting": "it is what tells how many", "Tally": "a held one came in"}
+var tellsOfWaiting = map[string]string{"Waiting": "it is what tells how many"}
+
+// tellsOfHidden are those that may when a hidden one is held: that it is there, its score,
+// and the kinds of its reasons.
+var tellsOfHidden = map[string]string{
+	"HeldSubmissions": "it is on the list", "HeldSubmissionsWhere": "it is on the list", "NewestHeld": "it is the newest",
+	"HeldCount": "how many", "HeldCountForForm": "how many", "CountHeld": "how many", "HeldSince": "how many", "NavCounts": "how many",
+	"PerFormStats": "how many", "SubmissionsPerDay": "how many", "Contents": "how many", "TopSpamSignals": "the kinds of reasons",
+}
+
+// answers is what every read says now, each by its name.
+func (w *world) answers(t *testing.T) map[string]string {
+	t.Helper()
+	out := map[string]string{}
+	for name, ask := range reads() {
+		got, err := ask(w)
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		out[name] = fmt.Sprintf("%+v", got)
+	}
+	return out
+}
+
+// onlyThese fails when a read that is not among may answers otherwise than before, and when
+// one of may does not, which has no reason to be there then.
+func onlyThese(t *testing.T, what string, before, after, may map[string]string) {
+	t.Helper()
+	for name, was := range before {
+		if why := may[name]; (after[name] != was) != (why != "") {
+			t.Errorf("%s, %s answers\n%.600s\nand before\n%.600s\nmay it differ: %q", what, name, after[name], was, why)
+		}
+	}
+	for name := range may {
+		if _, there := before[name]; !there {
+			t.Errorf("%s is no read any more", name)
+		}
+	}
+}
 
 // TestWhatWaitsIsLeftOutByEveryRead: each answers as it did before it came. The list of
 // reads is held to be whole by TestEveryMethodOfTheStoreIsAskedWhatItSaysInTrouble.
 func TestWhatWaitsIsLeftOutByEveryRead(t *testing.T) { // ORG-AC19, design E7
 	t.Parallel()
 	w := aWorld(t)
-	answers := func() map[string]string {
-		t.Helper()
-		out := map[string]string{}
-		for name, ask := range reads() {
-			got, err := ask(w)
-			if err != nil {
-				t.Fatalf("%s: %v", name, err)
-			}
-			out[name] = fmt.Sprintf("%+v", got)
-		}
-		return out
-	}
-	before := answers()
+	before := w.answers(t)
 	w.someWait(t)
-	after := answers()
-	for name, was := range before {
-		if why := tellsOfWaiting[name]; (after[name] != was) != (why != "") {
-			t.Errorf("ORG-AC19 when some wait, %s answers\n%.600s\nand before\n%.600s\nmay it differ: %q", name, after[name], was, why)
-		}
-		if told := toldOf(after[name]); told != "" {
-			t.Errorf("ORG-AC19 %s has %s of what waits:\n%.600s", name, told, after[name])
-		}
-	}
-	for name := range tellsOfWaiting {
-		if _, there := before[name]; !there {
-			t.Errorf("%s is no read any more", name)
+	after := w.answers(t)
+	onlyThese(t, "ORG-AC19 when some wait", before, after, tellsOfWaiting)
+	for name, said := range after {
+		if told := toldOf(said); told != "" {
+			t.Errorf("ORG-AC19 %s has %s of what waits:\n%.600s", name, told, said)
 		}
 	}
 }
@@ -300,9 +322,13 @@ func TestAHiddenOneIsToldByNoMethod(t *testing.T) { // ORG-AC21, design E8
 	letsIn := map[string]string{"RestoreSubmission": "", "ReleaseHeld": ""}
 	w := aWorld(t)
 	b := &box{Store: w.Store, t: t, now: time.Now().UTC().Truncate(time.Second)}
-	got, err := w.TakeHeldSubmission(b.typed("hidden", "f1"), 9, 6, reasons, Allow(b.now, 9, 0, 14))
+	before := w.answers(t)
+	spam := b.typed("hidden", "f1")
+	spam.RuleID = w.rule
+	got, err := w.TakeHeldSubmission(spam, 9, 6, reasons, Allow(b.now, 9, 0, 14))
 	b.must(err)
 	b.want("ORG-AC21 above the allowance", got, HeldHidden)
+	onlyThese(t, "ORG-AC21 with a hidden one", before, w.answers(t), tellsOfHidden)
 
 	for _, read := range []func(id string) (Submission, error){w.GetSubmission, w.GetHeldSubmission, func(string) (Submission, error) {
 		held, err := w.HeldSubmissions(access.AllForms(), 1, 0)
@@ -346,6 +372,85 @@ func TestAHiddenOneIsToldByNoMethod(t *testing.T) { // ORG-AC21, design E8
 	for name := range letsIn {
 		if !told[name] {
 			t.Errorf("ORG-AC21 %s lets it in and gives nothing to send", name)
+		}
+	}
+}
+
+// TestWhatCanNotBeReadCouldBeAnything: two of one kind that differ in all a visitor chose, and
+// in the rule that matched, are answered alike by every method. So whoever sets up rules, or
+// searches, or counts, learns nothing of one that waits or is hidden.
+func TestWhatCanNotBeReadCouldBeAnything(t *testing.T) { // ORG-AC19, ORG-AC21, design E7, E8
+	t.Parallel()
+	w := aWorld(t)
+	b := &box{Store: w.Store, t: t, now: time.Now().UTC().Truncate(time.Second)}
+	other, err := w.AddFilterRule(screen.KindBlock, screen.TypeKeyword, "price", "")
+	b.must(err)
+	kept := dbfail.Keep(t, w.DB())
+	const id = "unread7"
+	none := Allow(b.now, 0, 0, 14)
+	// One has the words that reads() searches for, and the other has not.
+	one := Submission{ID: id, FormID: "f1", RawData: `{"email":"ada@one.example","message":"a price list"}`, IP: "198.51.100.1", CreatedAt: b.now, RuleID: w.rule}
+	two := Submission{ID: id, FormID: "f1", RawData: `{"phone":"555 0100","sub":"hi","more":"buy it now, and again"}`, IP: "198.51.100.2", CreatedAt: b.now, RuleID: other.ID}
+	why := func(field, match string) []SpamSignal {
+		return []SpamSignal{{Check: "markup", Field: field, Match: match, Weight: 5}, {Check: "rule", Field: field, Match: match, Weight: 4}}
+	}
+	for what, tc := range map[string]struct {
+		first, second func() error
+		letsIn        map[string]bool // what gives it out, or ends the waiting
+	}{
+		"a hidden one": {
+			func() error { return second(w.TakeHeldSubmission(one, 9, 6, why("message", "price"), none)) },
+			func() error { return second(w.TakeHeldSubmission(two, 9, 6, why("more", "again"), none)) },
+			map[string]bool{"RestoreSubmission": true, "ReleaseHeld": true},
+		},
+		"a message that waits": {
+			func() error { return second(w.TakeSubmission(one, none)) },
+			func() error { return second(w.TakeSubmission(two, none)) },
+			map[string]bool{"ReleaseWaiting": true},
+		},
+		"a sign-up that waits": {
+			func() error {
+				return second(w.TakeEntry(WaitlistEntry{ID: id, WaitlistID: "w1", Email: "ada@one.example", RawData: `{"name":"Ada"}`, CreatedAt: b.now}, none))
+			},
+			func() error {
+				return second(w.TakeEntry(WaitlistEntry{ID: id, WaitlistID: "w1", Email: "omar@two.example", RawData: `{"note":"a price"}`, IP: "198.51.100.2", CreatedAt: b.now}, none))
+			},
+			map[string]bool{"ReleaseWaiting": true},
+		},
+	} {
+		said := func(comes func() error) (reads map[string]string, calls []string, names []call) {
+			b.must(comes())
+			reads, names = w.answers(t), callsWith(t, w, id)
+			// Each is asked of one that has just come: after a call that wrote, it comes again.
+			written := func() string { return value(t, w.Store, "SELECT total_changes()") }
+			was := written()
+			for _, c := range names {
+				calls = append(calls, w.ask(c, id))
+				if written() != was {
+					kept.Back()
+					b.must(comes())
+					was = written()
+				}
+			}
+			kept.Back()
+			return reads, calls, names
+		}
+		firstReads, firstCalls, names := said(tc.first)
+		secondReads, secondCalls, _ := said(tc.second)
+		onlyThese(t, "ORG-AC21 "+what+" and then another", firstReads, secondReads, nil)
+		shown := map[string]bool{}
+		for i, c := range names {
+			if firstCalls[i] == secondCalls[i] {
+				continue
+			}
+			if shown[c.name] = true; !tc.letsIn[c.name] {
+				t.Errorf("ORG-AC21 of %s, %v answers\n%.400s\nand of another\n%.400s", what, c, firstCalls[i], secondCalls[i])
+			}
+		}
+		for name := range tc.letsIn {
+			if !shown[name] {
+				t.Errorf("ORG-AC21 %s: %s gives neither out, so it is no exception", what, name)
+			}
 		}
 	}
 }

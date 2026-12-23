@@ -17,9 +17,6 @@ Red: `tdd.sh red -- go test ./internal/store -run '^Name$'`, each alone, until t
 ## For the builder
 
 - `is_held` is 2 for a message that waits. So the version before, and any question for 0 or 1, does not find it. By id and in a plain `COUNT(*)` it has to be left out. `AGENTS.md` §5 needs the rule.
-- `testdata/schema-*.txt` hold the statements to write in `schema.go`, comments too. Other words: write the files again as `schema_test.go` says, with a `Test change:` line. TestAnInstallGainsOnly… holds the names by itself.
-- One is counted already when it was held by hand before: the signal `manual` says so. No column is needed.
-- `TestEverySubmissionReadUsesTheSharedColumnList` holds: a list of waiting ones takes `heldColumns`.
 
 ## For the second half, T12 and T13
 
@@ -28,11 +25,16 @@ Red: `tdd.sh red -- go test ./internal/store -run '^Name$'`, each alone, until t
 - The position a filled trap field is answered with comes from `CountEntries`, which leaves out who waits.
 - T13: a night calls `DropWaiting`, `DropHeld` and, for held ones without days of their own, `PurgeHeldOlderThan`. It copies the tally of the month before too: letting in counts there.
 
+## After the review
+
+- What can't be read counts on no rule: TestARuleCountsWhatCouldBeRead…, TestAStoredOneIsWhole, TestAHiddenOneIsToldByNoMethod; TestWhatCanNotBeReadCouldBeAnything asks every method about two that differ in all but the id.
+- The oldest first, within one second too: TestInOneSecondTheFirstStored…. Letting in and giving back; `DropWaiting` takes all that is over at once, so it has no order.
+
 ## Questions, with my pick
 
 1. Which month does one that is let in count in? Pick: the one in which it began to wait. Then a new month alone frees none by itself, and the round can be asked again at any time. In the current month the store would have to keep the old limit.
 2. Held by hand: takes nothing of the allowance for spam and is never hidden, for it could be read. Pick: yes.
-3. A rule's hits: one that waits is not counted, now or later; a rule for one address would tell who wrote. Pick: yes.
+3. A rule's hits: one that waits, or is hidden when it comes, is not counted, then or later; a rule for one address would tell who wrote. Decided: yes.
 4. The version before shows sign-ups that wait and the text of hidden held ones: it asks nothing that could leave them out. Only an organization's file has them, never an install's. Pick: leave it.
 5. The program dies after letting in and before sending: a message is found again (accepted, `notified` 0), a sign-up is not. Pick: T13 decides; a column would be new in the design.
 6. A waiting one ends at the same time of day a month later, in a shorter month on its last day. Pick: yes.
