@@ -59,6 +59,8 @@ type serverDeps struct {
 	// member says of an organization of the hosted service what its pages and its agents
 	// ask: who the organization is, and what a person may do in it now. nil on an install.
 	member organizationMember
+	// made is where the new tokens of the whole hosted service wait; nil on an install.
+	made *handler.MadeTokens
 	// screener is given where what it remembers is to outlive these routes; nil makes
 	// one here.
 	screener *screen.Screener
@@ -80,6 +82,18 @@ type organizationMember interface {
 	handler.Team
 	// Who is what somebody may do in it now, and access.ErrNotFound when they are not in it.
 	Who(userID string) (roles.Who, error)
+	// What its pages of tokens and of approving an app ask, and whose marks may be read.
+	handler.OrganizationTokens
+	LookedAt(clientID string, until time.Time) error
+	SeesTokensOf(userID, email string) bool
+}
+
+// seesTokensOf is nil for an install, where each sees every mark as it was written.
+func seesTokensOf(member organizationMember) func(userID, email string) bool {
+	if member == nil {
+		return nil
+	}
+	return member.SeesTokensOf
 }
 
 // organizationStore is what an organization of the hosted service asks where both are
@@ -188,6 +202,7 @@ func routes(d serverDeps) *chi.Mux {
 		Work:             d.work,
 		RetentionDays:    int(quarantineRetention / (24 * time.Hour)),
 		DefaultThreshold: d.cfg.SpamThreshold,
+		SeesTokensOf:     seesTokensOf(d.member),
 	}
 	adminHandler := &handler.AdminHandler{Base: base, Store: d.store, Limits: d.limits, Webhook: d.webhook}
 	usersHandler := &handler.UsersHandler{Base: base, Store: d.store}
@@ -204,6 +219,10 @@ func routes(d serverDeps) *chi.Mux {
 		TTLDays:      d.cfg.MCPTokenTTLDays,
 		MCPEnabled:   d.cfg.MCPEnabled,
 		OAuthEnabled: d.cfg.MCPOAuth,
+		Made:         d.made,
+	}
+	if d.member != nil {
+		tokensHandler.Of = d.member
 	}
 	backupHandler := &handler.BackupHandler{Base: base, Store: d.store, Counts: d.store}
 

@@ -26,7 +26,7 @@ var notMoved = map[string]string{}
 // name. A task that adds one changes this list and says so.
 var templateParts = []string{
 	"page-head", "notice", "empty", "field", "person", "number", "code", "pager", "question", "bare-start", "bare-end",
-	"message-fields", "reasons", "field-tick", "styles",
+	"message-fields", "reasons", "field-tick", "styles", "limit",
 }
 
 // classParts are the ones that hold other content, and the layout: one class each.
@@ -36,7 +36,7 @@ var classParts = []string{"card", "list", "side-panel", "stack", "cluster", "spl
 // the parts of design §3a, by the class each has, and nothing else.
 var partClasses = []string{
 	"page-head", "card", "list", "person", "btn", "field", "tag", "notice", "empty", "number", "message", "question",
-	"code", "side-panel", "bar", "tabs", "pager", "bare",
+	"code", "side-panel", "bar", "tabs", "pager", "bare", "limit",
 }
 
 // look is what the guard reads: the stylesheet, the scripts and the templates,

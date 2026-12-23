@@ -312,6 +312,18 @@ func (s *Server) toSubmission(sub store.Submission, formName string) submissionO
 	}
 }
 
+// marksFor is the signals as whoever made the calling token may read them.
+func (s *Server) marksFor(req *mcp.CallToolRequest, signals []store.SpamSignal) []store.SpamSignal {
+	if s.opts.SeesTokensOf == nil {
+		return signals
+	}
+	var userID string
+	if req != nil && req.Extra != nil && req.Extra.TokenInfo != nil {
+		userID = req.Extra.TokenInfo.UserID
+	}
+	return store.MarksFor(signals, func(email string) bool { return s.opts.SeesTokensOf(userID, email) })
+}
+
 // toSignals renders a submission's spam breakdown, redacting the matched text.
 //
 // Match is a slice of the field that tripped the check — CheckURLInName records
@@ -742,7 +754,7 @@ func (s *Server) registerReadTools(srv *mcp.Server) {
 		}
 		return guarded(getSubmissionOut{
 			Submission: s.toSubmission(sub, names[sub.FormID]),
-			Signals:    s.toSignals(signals),
+			Signals:    s.toSignals(s.marksFor(req, signals)),
 		})
 	})
 
@@ -1287,7 +1299,7 @@ func addListQuarantine[T any](s *Server, srv *mcp.Server, said func(store.Submis
 			out.Submissions = append(out.Submissions, said(sub, heldOut{
 				submissionOut: s.toSubmission(sub, names[sub.FormID]),
 				HeldAt:        rfc3339(sub.QuarantinedSince()),
-				Signals:       s.toSignals(signals),
+				Signals:       s.toSignals(s.marksFor(req, signals)),
 			}))
 		}
 		return guarded(out)

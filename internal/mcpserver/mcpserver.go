@@ -117,6 +117,11 @@ type Options struct {
 	// it, on a self-hosted install too.
 	Limits Limits
 
+	// SeesTokensOf says, on the hosted service, whether whoever is userID may see the
+	// tokens of the person with this email now: of a mark by another's agent they are told
+	// whose it was alone. nil on an install, where each sees every mark as it was written.
+	SeesTokensOf func(userID, email string) bool
+
 	// SaysHidden is set where the text of a held message can be kept back, which the hosted
 	// service alone does: its list_quarantine has the field text_hidden.
 	SaysHidden bool
@@ -417,11 +422,8 @@ func (s *Server) actor(req *mcp.CallToolRequest) string {
 	}
 
 	name, _ := info.Extra[TokenNameKey].(string)
-	if name = strings.TrimSpace(name); name == "" {
-		// An unnamed token is not worth an empty pair of brackets.
-		return truncate(who, maxActorLen)
-	}
-	return truncate(who+" ("+name+")", maxActorLen)
+	// An unnamed token is not worth an empty pair of brackets.
+	return truncate(store.MarkedBy(who, strings.TrimSpace(name)), maxActorLen)
 }
 
 // truncate bounds a string by runes, so a multi-byte name cannot be cut in half.

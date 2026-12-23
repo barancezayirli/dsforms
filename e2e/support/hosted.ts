@@ -134,6 +134,7 @@ export const onlyOnTheService: {
   partsOf: {
     'login.html': { says: ['Email', 'Forgot your password?', 'Create an account', 'Just signed up? Open the link in our email first.'] },
     'account.html': { says: ['Email', 'We send a link to the new address first.', 'Change email'], wrong: ['email', 'email_password'] },
+    'oauth_consent.html': { says: ['Organization', "It can't see your other organizations.", 'Show its forms', 'Look again'] },
   },
 };
 

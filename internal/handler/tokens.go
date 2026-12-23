@@ -14,6 +14,7 @@ import (
 	"github.com/barancezayirli/formward/internal/access"
 	"github.com/barancezayirli/formward/internal/auth"
 	"github.com/barancezayirli/formward/internal/mcpserver"
+	"github.com/barancezayirli/formward/internal/roles"
 	"github.com/barancezayirli/formward/internal/sender"
 	"github.com/barancezayirli/formward/internal/store"
 	"github.com/go-chi/chi/v5"
@@ -46,8 +47,14 @@ type TokensHandler struct {
 	Base
 	Store TokensStore
 
-	// made holds each new token until its page has shown it.
+	// Of is the organization whose page this is, on the hosted service: nil on an install,
+	// where everybody sees their own tokens alone.
+	Of OrganizationTokens
+
+	// made holds each new token until its page has shown it, where Made is nil.
 	made madeTokens
+	// Made is that for the whole hosted service, whose organizations are closed and opened.
+	Made *MadeTokens
 
 	// TTLDays is how long a newly created token lasts, from
 	// config.MCPTokenTTLDays. 0 means it never expires.
@@ -69,6 +76,8 @@ type TokensHandler struct {
 type grantRow struct {
 	ID         string
 	ClientName string
+	// Owner is who let it in, where that is another than whoever looks.
+	Owner string
 	// RedirectHost is where the client receives codes. The name is whatever
 	// the client registered itself as; the host is the part that identifies it.
 	RedirectHost string
@@ -90,6 +99,9 @@ func (d tokenFormData) NameFocus() bool { return d.FirstOrNone("name") }
 // tokenRow is one token as the page renders it.
 type tokenRow struct {
 	access.APIToken
+
+	// Owner is who made it, where that is another than whoever looks.
+	Owner string
 
 	// ScopeList and LastUsed are precomputed rather than left to the template.
 	// html/template cannot join a slice or branch on a zero time.Time without a
@@ -153,6 +165,11 @@ type tokensData struct {
 	// A list that could not be read is not an empty one.
 	TokensUnread bool
 	GrantsUnread bool
+
+	// Box says that the plan of the organization has no agents, and Closed that no token
+	// can be made here: for that, or because the plan can't be read.
+	Box    *limitBox
+	Closed bool
 }
 
 // tokenFormData is the create form, which now lives on its own URL so it can be
@@ -256,14 +273,23 @@ type formLister interface {
 // and silently granting less than they ticked is how someone spends an hour
 // debugging a refusal the form could have named.
 //
-// err is set when the forms could not be read to check the choice against.
-func (c accessChoice) validate(fl formLister) (_ mcpserver.Scopes, _ []string, wrong mistakes, err error) {
+// err is set when the forms could not be read to check the choice against. What may says
+// the person may not do is not theirs to give.
+func (c accessChoice) validate(fl formLister, may func(roles.Action) bool) (_ mcpserver.Scopes, _ []string, wrong mistakes, err error) {
 	scopes, scopeErr := mcpserver.ValidateScopes(c.Scopes)
+	var theirs []string
+	for _, s := range scopes {
+		if !may(s.Asks()) {
+			theirs = append(theirs, refusals[s.Asks()].what)
+		}
+	}
 	switch {
 	case len(c.Scopes) == 0:
 		wrong = append(wrong, mistake{"scopes", "Pick at least one thing it may do."})
 	case scopeErr != nil:
 		wrong = append(wrong, mistake{"scopes", capitalise(scopeErr.Error()) + "."})
+	case len(theirs) > 0:
+		wrong = append(wrong, mistake{"scopes", capitalise(onlySome(strings.Join(theirs, " and ")))})
 	}
 	var formIDs []string
 	if !c.AllForms {
@@ -279,6 +305,12 @@ func (c accessChoice) validate(fl formLister) (_ mcpserver.Scopes, _ []string, w
 		return nil, nil, wrong, err
 	}
 	return scopes, formIDs, nil, nil
+}
+
+// offering leaves of the scopes those that may says the person may do.
+func (f accessFields) offering(may func(roles.Action) bool) accessFields {
+	f.Scopes = slices.DeleteFunc(f.Scopes, func(o scopeOption) bool { return !may(mcpserver.Scope(o.Value).Asks()) })
+	return f
 }
 
 // scopeOptions builds the checkbox list from the package that owns the value
@@ -302,8 +334,7 @@ func (h *TokensHandler) Page(w http.ResponseWriter, r *http.Request) {
 	}
 	// The page of a new token is kept by nobody.
 	w.Header().Set("Cache-Control", "no-store")
-	session, _ := auth.GetSessionToken(r)
-	made, ok := h.made.take(id, session)
+	made, ok := h.waiting().take(id, h.shownTo(r))
 	h.render(w, r, made, !ok)
 }
 
@@ -325,6 +356,9 @@ const madeParam = "made"
 // the rejected-form path below re-renders their actual choice, because
 // re-ticking a box they cleared would be the handler overruling them.
 func (h *TokensHandler) NewPage(w http.ResponseWriter, r *http.Request) {
+	if h.makesNone(w, r) {
+		return
+	}
 	h.renderForm(w, r, nil, nil, "", accessChoice{Scopes: []string{string(mcpserver.ScopeRead)}, AllForms: true})
 }
 
@@ -352,7 +386,7 @@ func (h *TokensHandler) renderForm(w http.ResponseWriter, r *http.Request, faile
 		log.Printf("tokens: listing forms for the picker: %v", err)
 		data.Degraded = true
 	}
-	data.accessFields = newAccessFields(choice, forms)
+	data.accessFields = newAccessFields(choice, forms).offering(h.gives(r, h.Of == nil))
 	data.FormsUnavailable = err != nil
 	data.mistakes = wrong
 	data.say(wrong)
@@ -390,13 +424,20 @@ func (h *TokensHandler) render(w http.ResponseWriter, r *http.Request, made made
 		NotShown:     notShown,
 	}
 
-	tokens, err := h.Store.ListAPITokens(user.ID)
+	box, err := agentsBox(h.Of, h.Can(r, roles.ChangePlan))
 	if err != nil {
+		log.Printf("tokens: the plan: %v", err)
+		data.Degraded = true
+	}
+	data.Box, data.Closed = box, box != nil || err != nil
+
+	tokens, grants, tokensErr, grantsErr := h.lists(user.ID)
+	if tokensErr != nil {
 		// Degraded rather than 500: the create form still works, and the banner
 		// says the list could not be read so an empty table is not mistaken for
 		// "you have no tokens" — which would invite creating a duplicate of one
 		// that already exists.
-		log.Printf("tokens: list for %s: %v", user.ID, err)
+		log.Printf("tokens: list for %s: %v", user.ID, tokensErr)
 		data.Degraded, data.TokensUnread = true, true
 	}
 	// Form names for the Forms column. A failure degrades that one column to
@@ -415,7 +456,8 @@ func (h *TokensHandler) render(w http.ResponseWriter, r *http.Request, made made
 			expires = t.ExpiresAt.Format("Jan 2, 2006")
 		}
 		data.Tokens = append(data.Tokens, tokenRow{
-			APIToken:  t,
+			APIToken:  t.APIToken,
+			Owner:     ofAnother(t.UserID, t.Email, user.ID),
 			ScopeList: strings.Join(t.Scopes, ", "),
 			Forms:     describeReach(t.Scope(), t.FormIDs, names),
 			LastUsed:  humanTime(t.LastUsedAt, "Never"),
@@ -424,11 +466,10 @@ func (h *TokensHandler) render(w http.ResponseWriter, r *http.Request, made made
 		})
 	}
 
-	grants, err := h.Store.ListOAuthGrants(user.ID)
-	if err != nil {
+	if grantsErr != nil {
 		// Degraded for the reason the token list is: an empty section must not
 		// read as "nothing is connected" when it could not be read.
-		log.Printf("tokens: listing connected apps for %s: %v", user.ID, err)
+		log.Printf("tokens: listing connected apps for %s: %v", user.ID, grantsErr)
 		data.Degraded, data.GrantsUnread = true, true
 	}
 	for _, g := range grants {
@@ -442,6 +483,7 @@ func (h *TokensHandler) render(w http.ResponseWriter, r *http.Request, made made
 		data.Grants = append(data.Grants, grantRow{
 			ID:           g.ID,
 			ClientName:   g.ClientName,
+			Owner:        ofAnother(g.UserID, g.Email, user.ID),
 			RedirectHost: host,
 			ScopeList:    strings.Join(g.Scopes, ", "),
 			Forms:        describeReach(g.Scope(), g.FormIDs, names),
@@ -471,6 +513,9 @@ func humanTime(t time.Time, zero string) string {
 // address names the waiting token and holds nothing of it.
 func (h *TokensHandler) Create(w http.ResponseWriter, r *http.Request) {
 	user, _ := auth.UserFromContext(r.Context())
+	if h.makesNone(w, r) {
+		return
+	}
 
 	if err := r.ParseForm(); err != nil {
 		http.Error(w, "bad request", http.StatusBadRequest)
@@ -486,7 +531,7 @@ func (h *TokensHandler) Create(w http.ResponseWriter, r *http.Request) {
 	case utf8.RuneCountInString(name) > 64:
 		wrong = append(wrong, mistake{"name", "That name is too long — 64 characters at most."})
 	}
-	scopes, formIDs, access, unread := choice.validate(h.Store)
+	scopes, formIDs, access, unread := choice.validate(h.Store, h.gives(r, h.Of == nil))
 	// A refusal comes back on the form, carrying what was typed. Sending someone
 	// to the list on a typo drops them somewhere the form is not.
 	if wrong = append(wrong, access...); len(wrong) > 0 {
@@ -510,8 +555,7 @@ func (h *TokensHandler) Create(w http.ResponseWriter, r *http.Request) {
 	log.Printf("tokens: created %s (%q, scopes %s, %s) for user %s",
 		tok.ID, tok.Name, scopes, tok.Scope(), user.Username)
 
-	session, _ := auth.GetSessionToken(r)
-	id := h.made.keep(session, raw, name)
+	id := h.waiting().keep(h.shownTo(r), raw, name)
 	http.Redirect(w, r, h.Root+"/admin/tokens?"+madeParam+"="+id, http.StatusSeeOther)
 }
 
@@ -585,12 +629,18 @@ func validateForms(fl formLister, ids []string) ([]string, error) {
 func (h *TokensHandler) Delete(w http.ResponseWriter, r *http.Request) {
 	user, _ := auth.UserFromContext(r.Context())
 	id := chi.URLParam(r, "id")
+	const done = "Token revoked. Any client using it is refused from now on."
+	const not = "That token could not be revoked."
+	if h.Of != nil {
+		h.ended(w, r, h.Of.EndToken, id, user.ID, done, not)
+		return
+	}
 
 	removed, err := h.Store.DeleteAPIToken(user.ID, id)
 	switch {
 	case err != nil:
 		log.Printf("tokens: delete %s for %s: %v", id, user.ID, err)
-		h.tell(w, "error", "That token could not be revoked.")
+		h.tell(w, "error", not)
 	case !removed:
 		// Not an error. A double-submitted form, or a token another session
 		// already revoked, both land here — and saying "could not be revoked"
@@ -598,7 +648,7 @@ func (h *TokensHandler) Delete(w http.ResponseWriter, r *http.Request) {
 		h.tell(w, "success", "That token is already gone.")
 	default:
 		log.Printf("tokens: revoked %s for user %s", id, user.Username)
-		h.tell(w, "success", "Token revoked. Any client using it is refused from now on.")
+		h.tell(w, "success", done)
 	}
 	http.Redirect(w, r, h.Root+"/admin/tokens", http.StatusSeeOther)
 }
@@ -610,16 +660,23 @@ func (h *TokensHandler) RevokeGrant(w http.ResponseWriter, r *http.Request) {
 	user, _ := auth.UserFromContext(r.Context())
 	id := chi.URLParam(r, "id")
 
+	const done = "App disconnected. It is refused from now on and has to be approved again to reconnect."
+	const not = "That app could not be disconnected."
+	if h.Of != nil {
+		h.ended(w, r, h.Of.EndApp, id, user.ID, done, not)
+		return
+	}
+
 	removed, err := h.Store.RevokeOAuthGrant(user.ID, id)
 	switch {
 	case err != nil:
 		log.Printf("tokens: disconnecting grant %s for %s: %v", id, user.ID, err)
-		h.tell(w, "error", "That app could not be disconnected.")
+		h.tell(w, "error", not)
 	case !removed:
 		h.tell(w, "success", "That app is already disconnected.")
 	default:
 		log.Printf("tokens: disconnected grant %s for user %s", id, user.Username)
-		h.tell(w, "success", "App disconnected. It is refused from now on and has to be approved again to reconnect.")
+		h.tell(w, "success", done)
 	}
 	http.Redirect(w, r, h.Root+"/admin/tokens", http.StatusSeeOther)
 }
