@@ -47,7 +47,7 @@ func rootAt(root, path string) string {
 // "Back" shows no private page after signing out.
 func emptiesBrowserCache(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Clear-Site-Data", `"cache"`)
+		handler.EmptyBrowser(w)
 		next.ServeHTTP(w, r)
 	})
 }

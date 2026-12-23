@@ -246,13 +246,10 @@ func (a *Accounts) answerInvite(w http.ResponseWriter, r *http.Request) {
 	}
 	switch {
 	case do == "signout":
-		if token, ok := auth.GetSessionToken(r); ok {
-			if err := a.Store.DeleteSession(token); err != nil {
-				a.broke(w, err)
-				return
-			}
+		if err := handler.EndSession(w, r, a.Store.DeleteSession); err != nil {
+			a.broke(w, err)
+			return
 		}
-		http.SetCookie(w, auth.ClearSessionCookie())
 		http.Redirect(w, r, a.inviteAt(id), http.StatusSeeOther)
 	case o.who.ID == "":
 		a.joinAnew(w, r, o)

@@ -226,7 +226,9 @@ func (o *Organization) Leave(w http.ResponseWriter, r *http.Request) {
 	next, err := o.Main.LastUsed(user.ID)
 	if err == nil {
 		root, _ = urlsafe.Root(next)
-	} else if !errors.Is(err, service.ErrNotFound) {
+	} else if errors.Is(err, service.ErrNotFound) {
+		handler.EmptyBrowser(w) // they are in none now
+	} else {
 		log.Print(err)
 	}
 	o.tell(w, root, kind, "You left "+handler.Isolate(organization.Name)+"."+said)

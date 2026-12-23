@@ -113,13 +113,19 @@ func (a *Accounts) usedAgain(w http.ResponseWriter, r *http.Request, u usedLink)
 	case err == nil && who.ID == u.userID:
 		back()
 		a.SignedIn(w, r, who)
-		a.done(w, r, "/reset/done", "")
+		a.passwordSaved(w, r)
 	case err == nil || errors.Is(err, access.ErrWrongPassword) || errors.Is(err, service.ErrNotVerified):
 		a.tooOld(w, service.ResetPassword, http.StatusOK, "")
 	default:
 		back()
 		a.broke(w, err)
 	}
+}
+
+// passwordSaved leads on from a new password, which signed the account out everywhere.
+func (a *Accounts) passwordSaved(w http.ResponseWriter, r *http.Request) {
+	handler.EmptyBrowser(w)
+	a.done(w, r, "/reset/done", "")
 }
 
 func (a *Accounts) reset(w http.ResponseWriter, r *http.Request) {
@@ -149,6 +155,6 @@ func (a *Accounts) reset(w http.ResponseWriter, r *http.Request) {
 		a.broke(w, err)
 	default:
 		a.SignedIn(w, r, u)
-		a.done(w, r, "/reset/done", "")
+		a.passwordSaved(w, r)
 	}
 }
