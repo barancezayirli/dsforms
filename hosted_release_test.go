@@ -160,51 +160,66 @@ func TestNotSpamOnOne(t *testing.T) { // ORG-AC21, ORG-R14, limit.release.one
 	h.counts("two given back", h.acme, service.Tally{Accepted: 2, Held: 2})
 }
 
-// TestNotSpamWithAPlanThatCanNotBeRead gives no way past the limit, and loses nothing.
+// TestNotSpamWithAPlanThatCanNotBeRead: it stays held and the page says so, for one and for
+// several that are picked. That is no way past the limit, and nothing is lost.
 func TestNotSpamWithAPlanThatCanNotBeRead(t *testing.T) { // ORG-AC21, E15
 	t.Parallel()
-	h, box, said := goesOut(t, 0)
-	leads := h.holdsFor(3)
-	ada := h.as(h.ada, h.acme)
-	h.settled()
-	session := ada.cookie("formward_session")
-	var one answer
-	at := 0
-	dbfail.Watch(t, h.main.DB()).Each(t, func() {
-		ada.hold("formward_session", session)
-		one = ada.post(ada.root+"/admin/quarantine/picked", url.Values{"do": {"restore"}, "ids": leads})
-	}, func(refused string) {
-		at++
-		waits, in, held := 0, 0, 0
-		for _, id := range leads {
-			switch h.at(id) {
-			case "waits":
-				waits++
-			case "in":
-				in++
-			case "held":
-				held++
+	for what, many := range map[string]int{"one": 1, "picked": 3} {
+		t.Run(what, func(t *testing.T) {
+			t.Parallel()
+			h, box, said := goesOut(t, 0)
+			leads := h.holdsFor(many)
+			ada := h.as(h.ada, h.acme)
+			h.settled()
+			session := ada.cookie("formward_session")
+			var a answer
+			asked, stayed := 0, 0
+			dbfail.Watch(t, h.main.DB()).Each(t, func() {
+				ada.hold("formward_session", session)
+				if many == 1 {
+					a = ada.post(ada.root+"/admin/quarantine/"+leads[0]+"/restore", nil)
+				} else {
+					a = ada.post(ada.root+"/admin/quarantine/picked", url.Values{"do": {"restore"}, "ids": leads})
+				}
+			}, func(refused string) {
+				asked++
+				are := map[string]int{}
+				for _, id := range leads {
+					are[h.at(id)]++
+				}
+				// The sign-in and the role are asked before it, and then nothing is said of the message.
+				if strings.HasPrefix(a.to, ada.root+"/admin/quarantine") {
+					ada.hold("formward_session", session)
+					words := notices(follows(ada, a))
+					switch {
+					case are["waits"] == many: // the plan was read, and the month is full
+						if !regexp.MustCompile(`(?i)\bwaits?\b`).MatchString(words) {
+							t.Errorf("E15 %s: they wait, and the page says %q", refused, words)
+						}
+					case are["held"] == many:
+						stayed++
+						if !regexp.MustCompile(`(?i)(?:could not|can't) be read\b.*\bnothing was moved\b`).MatchString(words) {
+							t.Errorf("E15 %s: they are held still, and the page says %q", refused, words)
+						}
+					}
+				}
+				if are["waits"] != many && are["held"] != many {
+					t.Errorf("E15 %s: of %d they are %v, want all held still", refused, many, are)
+				}
+				h.in(h.acme, func(s *store.Store) { // for the next time
+					if _, err := s.DB().Exec("UPDATE submissions SET is_held = 1, waits_until = '', held_at = created_at WHERE instr(id, 'zz-lead-') = 1"); err != nil {
+						t.Fatal(err)
+					}
+				})
+			})
+			if asked < 4 || stayed == 0 {
+				t.Errorf("E15 the main database was refused %d times, and %d times they were held still and the page said so; want at least once", asked, stayed)
 			}
-		}
-		if in != 0 || waits+held != 3 {
-			t.Errorf("E15 %s: %d are in the inbox, %d wait and %d are held; want none in and none gone", refused, in, waits, held)
-		}
-		ada.hold("formward_session", session)
-		if one.to != "" && held == 3 && movedIn(3).MatchString(notices(follows(ada, one))) && strings.Contains(notices(follows(ada, one)), "back in") {
-			t.Errorf("E15 %s: nothing was done, and the page says that they are back", refused)
-		}
-		h.in(h.acme, func(s *store.Store) { // for the next time
-			if _, err := s.DB().Exec("UPDATE submissions SET is_held = 1, waits_until = '', held_at = created_at WHERE instr(id, 'zz-lead-') = 1"); err != nil {
-				t.Fatal(err)
+			h.settled()
+			if n := emailed(box, ""); n != 0 || said() != "" {
+				t.Errorf("E15 %d emails were sent, and the chat was told %q", n, said())
 			}
 		})
-	})
-	if at < 4 {
-		t.Errorf("the main database was refused %d times, so this tests little", at)
-	}
-	h.settled()
-	if n := emailed(box, ""); n != 0 || said() != "" {
-		t.Errorf("E15 %d emails were sent, and the chat was told %q", n, said())
 	}
 }
 

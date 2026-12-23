@@ -69,7 +69,7 @@ func TestWithoutAFolderItIsAnInstall(t *testing.T) { // ORG-AC29
 	t.Setenv("DB_PATH", "mine.db")
 	t.Setenv("OWN_ADDRESSES", "nonsense")
 	cfg := Load()
-	if cfg.Hosted.Dir != "" || cfg.Hosted.TermsURL != "" || cfg.Hosted.PrivacyURL != "" || cfg.Hosted.Own != nil {
+	if cfg.Hosted.Dir != "" || cfg.Hosted.TermsURL != "" || cfg.Hosted.PrivacyURL != "" || cfg.Hosted.Own != nil || cfg.Hosted.Contact != "" {
 		t.Errorf("ORG-AC29 an install has %+v of the service", cfg.Hosted)
 	}
 	if cfg.DBPath != "mine.db" || cfg.DigestTo != "me@example.com" {

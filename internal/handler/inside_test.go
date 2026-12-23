@@ -38,6 +38,7 @@ type inside struct {
 	quarantine *QuarantineHandler
 	forms      *AdminHandler
 	signup     *WaitlistSubmitHandler
+	waitlists  *WaitlistHandler
 }
 
 func newInside(t *testing.T) *inside {
@@ -100,7 +101,7 @@ func insideOf(t *testing.T, address string) *inside {
 	submit := &SubmitHandler{Limits: NoLimits{}, Store: s, BaseURL: base.BaseURL, Screener: screen.New(100), DefaultThreshold: 6, Pages: visitors}
 	signup := &WaitlistSubmitHandler{Limits: NoLimits{}, Store: s, BaseURL: base.BaseURL, Pages: visitors}
 
-	in.submit, in.signup, in.quarantine, in.forms = submit, signup, quarantine, forms
+	in.submit, in.signup, in.quarantine, in.forms, in.waitlists = submit, signup, quarantine, forms, waitlists
 
 	in.r.HandleFunc("/f/{formID}", visitors.NotAPost)
 	in.r.Post("/f/{formID}", submit.Handle)

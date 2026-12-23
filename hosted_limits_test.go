@@ -6,6 +6,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"net/http/httptest"
 	"net/url"
 	"path/filepath"
 	"regexp"
@@ -15,6 +16,7 @@ import (
 	"time"
 
 	"github.com/barancezayirli/formward/internal/dbfail"
+	"github.com/barancezayirli/formward/internal/mcpserver"
 	"github.com/barancezayirli/formward/internal/ownnet"
 	"github.com/barancezayirli/formward/internal/plan"
 	"github.com/barancezayirli/formward/internal/postbox"
@@ -579,5 +581,45 @@ func TestAProgramThatWasToldNoLimitsLetsNothingIn(t *testing.T) { // ORG-AC29
 	}
 	if n := value(t, s.DB(), "SELECT count(*) FROM submissions WHERE is_held = 0 AND instr(data, 'zz-stray') > 0"); n != "0" {
 		t.Error("ORG-AC29 made without limits it takes a message in as an install does")
+	}
+}
+
+// TestAnAgentOfAnInstallIsToldOfNothingHidden: an install hides nothing, so neither what its
+// tools answer nor what they say of themselves names it. The agent of an organization is told.
+func TestAnAgentOfAnInstallIsToldOfNothingHidden(t *testing.T) { // ORG-AC29, ORG-R18, E8
+	t.Parallel()
+	const field = "text_hidden"
+	list := func(r http.Handler, token string) string {
+		t.Helper()
+		w := httptest.NewRecorder()
+		r.ServeHTTP(w, mcpRequest(`{"jsonrpc":"2.0","id":2,"method":"tools/list","params":{}}`, token))
+		if !strings.Contains(w.Body.String(), "list_quarantine") {
+			t.Fatalf("the list of tools is %d %.300q", w.Code, w.Body)
+		}
+		return w.Body.String()
+	}
+	r, s, _ := public(t, func(d *serverDeps) { d.cfg.MCPEnabled = true })
+	var scopes []string
+	for _, one := range mcpserver.AllScopes {
+		scopes = append(scopes, string(one))
+	}
+	token, _, err := s.CreateAPIToken(theAdmin(t, s).ID, "Assistant", scopes, nil, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	thanked(t, "spam", writes(t, r, 0, "/f/f1", chrome, "message=[url=http://example.com]look[/url]"))
+	status, said, err := support.Ask(through(r), site, token, "list_quarantine", nil)
+	if err != nil || status != http.StatusOK || !strings.Contains(fmt.Sprint(said), "example.com") {
+		t.Fatalf("the quarantine of an install is %d %v, %v", status, said, err)
+	}
+	if strings.Contains(fmt.Sprint(said), field) {
+		t.Errorf("ORG-AC29 an install's list_quarantine says %s: %v", field, said)
+	}
+	if strings.Contains(list(r, token), field) {
+		t.Errorf("ORG-R18 the tools of an install speak of %s", field)
+	}
+	h := theService(t, withAgents)
+	if !strings.Contains(list(h, h.token(h.ada, h.acme)), field) {
+		t.Errorf("E8 the tools of an organization do not say what %s is", field)
 	}
 }
