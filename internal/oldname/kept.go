@@ -36,6 +36,7 @@ var List = []Kept{
 	{Place: "testdata/upgrade/", Text: Everything, Reason: "what the versions with the old name made, and the script that ran them (GRD-R3)"},
 	{Place: "upgrading_test.go", Text: Everything, Reason: "holds the upgrade guide to what an install made before the new name has (GRD-R9)"},
 	{Place: "upgrading_steps_test.go", Text: Everything, Reason: "takes the guide's steps from a container of the old image to the new one and back (GRD-R9)"},
+	{Place: "upgrading_changes_test.go", Text: "SMTP_FROM=DSForms <", Reason: "holds the guide to what it says of a sender's name that an install has set (GRD-R9)"},
 	{Place: "release_test.go", Text: Everything, Reason: "holds a release to both names of the image (GRD-R7, GRD-D11)"},
 	{Place: "commands_test.go", Text: `exec dsforms`, Reason: "commands in a schedule name the service (GRD-D12)"},
 	{Place: "commands_test.go", Text: `./dsforms `, Reason: "the commands of the 1.3.0 guide (GRD-R6)"},
