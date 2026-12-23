@@ -31,6 +31,7 @@ The five picks of the first round were taken. No stubs. Red: `go test` of `./int
 | style | `hosted_look_test.go`; the guards read `static/hosted.css` at the end of the others |
 | L1, L2, L4, Q2 | `e2e/organizations.spec.ts`; the initial of an invite, L3, L5, M1, M2, M4: `again_test.go` |
 | L6, I1, M3 | `letters_test.go`, service `emails_test.go`; `then` of the hosted driver finds an email in a sentence that is not set apart |
+| C2 | hosted `kept_test.go`: every cookie's fields, every link's shape, the invite that a form named |
 | C1 | hosted `tabs_test.go` (`keptInvites`, and `meanwhile`, how its sentence begins) |
 | I2, M5 | TestWhateverEndsASessionEmptiesTheBrowser; handler `given_test.go` |
 | R | green now, and seen to fail with their line broken: TestARefusedInviteUsesUpNothing, TestAFullOrganizationUsesUpNoInvite, TestNoInviteLeadsToWhereOneIsAlready, TestTheBrowserForgetsAnInviteThatWasAnswered, TestAnInviteIsSentAgainOverThePlan; red: TestAnInviteThatEndsWhileTheAccountIsMade |

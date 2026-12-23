@@ -162,7 +162,9 @@ func TestTheOlderOfTwoTabsDoesWhatItShows(t *testing.T) { // C1, ORG-AC11
 		if w.Code != 303 || x.signedInNow() {
 			t.Error("C1 the session goes on")
 		}
-		x.then(w.Header().Get("Location"), nil, 200, "Join Acme", "Sign in as jon@people.example")
+		if page := seen(x.sees(w.Header().Get("Location"))); !strings.Contains(page, "Join Acme") || !strings.Contains(page, "Sign in as jon@people.example to join.") {
+			t.Errorf("C1 signed out, the page says %q", page)
+		}
 	})
 	t.Run("Sign in", func(t *testing.T) {
 		t.Parallel()
@@ -174,6 +176,13 @@ func TestTheOlderOfTwoTabsDoesWhatItShows(t *testing.T) { // C1, ORG-AC11
 		x.become(jon)
 		x.then(next, nil, 200, "Join Acme?")
 	})
+}
+
+var aTag = regexp.MustCompile(`<[^>]*>`)
+
+// seen is what somebody reads on a page: its words in a row, without the tags among them.
+func seen(page string) string {
+	return strings.Join(strings.Fields(plainly(html.UnescapeString(aTag.ReplaceAllString(mainOf.FindString(page), "")))), " ")
 }
 
 var signsIn = regexp.MustCompile(`<a\b[^>]*\bhref="([^"]*)"[^>]*>\s*Sign in\s*</a>`)

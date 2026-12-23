@@ -351,6 +351,9 @@ func TestAnotherEmail(t *testing.T) {
 	}
 }
 
+// ofTheShape is a secret as links have them, of none that was made.
+var ofTheShape = strings.Repeat("0123456789abcdef", 4)
+
 func TestWhatCanNotBeReadIsNoOldLink(t *testing.T) {
 	t.Parallel()
 	p := open(t)
@@ -360,7 +363,7 @@ func TestWhatCanNotBeReadIsNoOldLink(t *testing.T) {
 	if err := p.main.Close(); err != nil {
 		t.Fatal(err)
 	}
-	for _, path := range []string{link, "/verify/abc", "/address/abc"} {
+	for _, path := range []string{link, "/verify/" + ofTheShape, "/address/" + ofTheShape} {
 		p.says("GET", path, nil, 500, "Something went wrong")
 	}
 	p.a.sweep()

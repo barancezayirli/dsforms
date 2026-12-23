@@ -25,32 +25,23 @@ func TestTheInviteNamesWhoInvitesOnce(t *testing.T) { // ORG-AC10
 	}
 }
 
-// TestEveryEmailInALetterIsSetApart, in its subject, its plain text and its page: it can be one
-// that was kept when an email could have a sign of direction in it. That is asked of every
-// letter of an account.
-func TestEveryEmailInALetterIsSetApart(t *testing.T) { // I1, ORG-AC11
+// TestTheLetterOfAnInviteSetsApartWhoSentIt, in its subject, its plain text and its page: that
+// can be an email that was kept when one could have a sign of direction in it. The letters of an
+// account name only the address they go to.
+func TestTheLetterOfAnInviteSetsApartWhoSentIt(t *testing.T) { // I1, ORG-AC11
 	t.Parallel()
-	a := &Accounts{}
-	a.BaseURL = "http://forms.example"
-	const one, other = "ada@people.example", "ada2@people.example"
-	for what, e := range map[string]email{
-		"an invite":           inviteLetter(one, "Acme", service.Member, a.at("/invite/x")),
-		"there is an account": a.accountAlready(one),
-		"a new password":      a.newPassword(one, "x"),
-		"another address":     a.newAddress(one, "x"),
-		"told the old one":    a.addressChanged(one, other),
-	} {
-		text, page, err := letter.Render(e.Letter)
-		if err != nil {
-			t.Fatal(err)
+	const one = "ada@people.example"
+	e := inviteLetter(one, "Acme", service.Member, "http://forms.example/invite/x")
+	text, page, err := letter.Render(e.Letter)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for where, said := range map[string]string{"subject": e.subject, "text": text, "page": page} {
+		if !strings.Contains(said, one) {
+			t.Errorf("its %s names nobody: this test looks past it", where)
 		}
-		if !strings.Contains(text, one) {
-			t.Errorf("%s names nobody: this test looks past it", what)
-		}
-		for where, said := range map[string]string{"subject": e.subject, "text": text, "page": page} {
-			for _, loose := range notApart(said) {
-				t.Errorf("I1 %s, in its %s, has an email that is not set apart: %q", what, where, loose)
-			}
+		for _, loose := range notApart(said) {
+			t.Errorf("I1 its %s has an email that is not set apart: %q", where, loose)
 		}
 	}
 }

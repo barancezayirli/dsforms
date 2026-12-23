@@ -41,11 +41,15 @@ func (o *team) places(n int) {
 	o.must(o.main.SetException(service.Exception{Organization: o.id, Exception: plan.Exception{Change: plan.Change{Users: &n}, LastDay: o.now().AddDate(1, 0, 0)}, Why: "a test"}))
 }
 
-// tells adds a form whose new messages go to an address.
+// tells adds a form, the newest there is, whose new messages go to an address.
 func (o *team) tells(name, to string) {
 	o.t.Helper()
 	id := strings.ToLower(strings.ReplaceAll(name, " ", "-"))
-	o.must(o.forms.CreateForm(store.Form{ID: id[:min(14, len(id))], Name: name, EmailTo: to}))
+	id = id[:min(14, len(id))]
+	o.must(o.forms.CreateForm(store.Form{ID: id, Name: name, EmailTo: to}))
+	// Newer than the one before, so that a list is in the order of the names only where it is put in it.
+	_, err := o.forms.DB().Exec("UPDATE forms SET created_at = datetime('now', '+' || rowid || ' minutes') WHERE id = ?", id)
+	o.must(err)
 }
 
 // TestWhatWasDoneAlreadyIsNoError: Leave, Remove and Take back are pressed twice, or by two at
@@ -142,10 +146,10 @@ func TestTheNoticeOfManyFormsFitsACookie(t *testing.T) { // M2, ORG-AC14
 					o := newTeam(t)
 					var names []string
 					for n := range 10 { // beside the two of the driver
-						names = append(names, fmt.Sprintf("Quote number %c", 'A'+n))
+						names = append(names, fmt.Sprintf("a quote %c", 'a'+n))
 						o.tells(names[n]+more, o.mia.Username)
 					}
-					names = append(names, "hers", "too")
+					names = append(names, "hers", "too") // the last of them in the alphabet
 					if tc.hinders != "" {
 						_, err := o.forms.DB().Exec(tc.hinders)
 						o.must(err)
@@ -165,14 +169,27 @@ func TestTheNoticeOfManyFormsFitsACookie(t *testing.T) { // M2, ORG-AC14
 							t.Errorf("M2 the notice does not say %q: %.400q", words, said)
 						}
 					}
-					named := slices.DeleteFunc(slices.Clone(names), func(name string) bool { return !strings.Contains(said, name) })
-					if len(named) != 3 {
-						t.Errorf("M2 the notice names %q, want three", named)
+					if named := namedIn(said, names); !slices.Equal(named, names[:3]) {
+						t.Errorf("M2 the notice names %q, want the first three", named)
 					}
 				})
 			}
 		}
 	}
+}
+
+// namedIn are the names that a sentence has as words of their own, in its order: "others" is no "hers".
+func namedIn(said string, names []string) []string {
+	at := map[string]int{}
+	named := slices.DeleteFunc(slices.Clone(names), func(name string) bool {
+		found := regexp.MustCompile(`\b` + regexp.QuoteMeta(name) + `\b`).FindStringIndex(said)
+		if found != nil {
+			at[name] = found[0]
+		}
+		return found == nil
+	})
+	slices.SortFunc(named, func(a, b string) int { return at[a] - at[b] })
+	return named
 }
 
 // aNotice is what an action left for the page after it.
@@ -191,8 +208,8 @@ func TestAFewFormsAreAllNamed(t *testing.T) { // M2, ORG-AC14
 			}
 			o.then(o.at("/members/"+o.mia.ID+"/remove"), nothing, 303)
 			said := plainly(strings.Join(aNotice.FindAllString(o.sees(o.at("/members")), -1), " "))
-			named := slices.DeleteFunc(slices.Clone(all), func(name string) bool { return !strings.Contains(said, name) })
-			if len(named) != min(3, n) || strings.Contains(said, " and 1 other,") != (n == 4) {
+			want := slices.Sorted(slices.Values(all[:n]))[:min(3, n)]
+			if named := namedIn(said, all); !slices.Equal(named, want) || strings.Contains(said, " and 1 other,") != (n == 4) {
 				t.Errorf("M2 of %d forms the notice says %q", n, said)
 			}
 		})
