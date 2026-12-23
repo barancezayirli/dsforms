@@ -1,7 +1,9 @@
 package store
 
 import (
+	"database/sql"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/barancezayirli/formward/internal/access"
@@ -116,24 +118,31 @@ func (s *Store) ListForms(scope access.FormScope) ([]FormSummary, error) {
 // messages: the list a page can still show when the counts can't be read.
 func (s *Store) Forms(scope access.FormScope) ([]Form, error) {
 	clause, args := scope.Clause("id")
-	rows, err := s.conn().Query("SELECT "+formColumns+" FROM forms f WHERE 1 = 1"+clause+newestFirst, args...)
+	out, err := formRows(s.conn(), clause, args...)
 	if err != nil {
 		return nil, fmt.Errorf("forms: %w", err)
 	}
-	defer rows.Close()
+	return out, nil
+}
 
-	var out []Form
+// formRows is the forms of a database, or of a write, in the order of Forms. clause narrows
+// them, as access.FormScope gives one.
+func formRows(db interface {
+	Query(string, ...any) (*sql.Rows, error)
+}, clause string, args ...any) (out []Form, err error) {
+	rows, err := db.Query("SELECT "+formColumns+" FROM forms f WHERE 1 = 1"+clause+newestFirst, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
 	for rows.Next() {
 		var f Form
 		if err := rows.Scan(f.columns()...); err != nil {
-			return nil, fmt.Errorf("forms: %w", err)
+			return nil, err
 		}
 		out = append(out, f)
 	}
-	if err := rows.Err(); err != nil {
-		return nil, fmt.Errorf("forms: %w", err)
-	}
-	return out, nil
+	return out, rows.Err()
 }
 
 // newestFirst is the order forms are listed in, over "forms f". The id settles
@@ -198,8 +207,56 @@ func (s *Store) DeleteForm(id string) error {
 
 // FormsTelling is the forms whose new messages go to a mailbox, however its address is typed
 // there, in the order of Forms.
-func (s *Store) FormsTelling(email string) ([]Form, error) { panic("todo") }
+func (s *Store) FormsTelling(email string) ([]Form, error) {
+	all, err := formRows(s.conn(), "")
+	if err != nil {
+		return nil, fmt.Errorf("forms that write to an address: %w", err)
+	}
+	return telling(all, email), nil
+}
 
 // StopTelling takes an address off every form whose new messages go to it, and gives those
 // forms, as FormsTelling did. They send no email from then on.
-func (s *Store) StopTelling(email string) ([]Form, error) { panic("todo") }
+func (s *Store) StopTelling(email string) (stopped []Form, err error) {
+	err = s.write("stop writing to an address", func(tx *sql.Tx) error {
+		all, err := formRows(tx, "")
+		if err != nil {
+			return err
+		}
+		stopped = telling(all, email)
+		for _, f := range stopped {
+			if _, err := tx.Exec("UPDATE forms SET email_to = '' WHERE id = ?", f.ID); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	return stopped, nil
+}
+
+// telling is those of some forms that write to the mailbox of email, and none where that
+// names no mailbox.
+func telling(forms []Form, email string) (out []Form) {
+	asked := mailbox(email)
+	if asked == "" {
+		return nil
+	}
+	for _, f := range forms {
+		if strings.EqualFold(mailbox(f.EmailTo), asked) {
+			out = append(out, f)
+		}
+	}
+	return out
+}
+
+// mailbox is the address that an email to typed goes to, as whoever sends it reads it, or "".
+func mailbox(typed string) string {
+	_, address, err := sender.ReadAddress(sender.WithoutDot(sender.TrimBlank(typed)))
+	if err != nil || !strings.Contains(address, "@") {
+		return ""
+	}
+	return address
+}
