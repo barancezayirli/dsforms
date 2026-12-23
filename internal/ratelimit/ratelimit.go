@@ -75,6 +75,13 @@ func limiter(burst int, perSecond float64, now func() time.Time) *Limiter {
 
 // Allow checks if a request from the given IP should be allowed.
 func (l *Limiter) Allow(ip string) bool {
+	_, ok := l.Try(ip)
+	return ok
+}
+
+// Try is Allow whose token back gives back, for whoever asks several limits and is refused
+// by one of them. Without a token there is no back.
+func (l *Limiter) Try(ip string) (back func(), ok bool) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 
@@ -94,12 +101,18 @@ func (l *Limiter) Allow(ip string) bool {
 
 	b.requests++
 
-	if b.tokens >= whole {
-		b.tokens--
-		return true
+	if b.tokens < whole {
+		b.throttled++
+		return nil, false
 	}
-	b.throttled++
-	return false
+	b.tokens--
+	return func() {
+		l.mu.Lock()
+		defer l.mu.Unlock()
+		if l.buckets[ip] == b { // dropped since: it is full again
+			b.tokens = min(b.tokens+1, float64(l.burst))
+		}
+	}, true
 }
 
 // Snapshot returns the busiest IPs currently tracked, busiest first, capped at

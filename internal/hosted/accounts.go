@@ -80,6 +80,9 @@ type Accounts struct {
 	// fromPlace those that one place asks for.
 	toAddress map[string]*ratelimit.Limiter
 	fromPlace *ratelimit.Limiter
+	// invitesOf counts the invites of one organization, invitesBy those of one person and
+	// invitesTo those to one address (people.go).
+	invitesOf, invitesBy, invitesTo *ratelimit.Limiter
 
 	mu      sync.Mutex
 	signUps map[string]*signUp  // by the token of the browser that waits
@@ -108,6 +111,7 @@ func New(o Options) *Accounts {
 		a.toAddress[kind].StartCleanup(o.Work, 10*time.Minute, emailsAtOnce*every)
 	}
 	a.fromPlace.StartCleanup(o.Work, 10*time.Minute, time.Hour)
+	a.countInvites()
 	o.Work.Every("sweep", time.Hour, a.sweep)
 	return a
 }
