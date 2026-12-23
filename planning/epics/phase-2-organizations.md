@@ -191,7 +191,7 @@ Produces: `orgs.Use(ctx, id, func(*Org) error)`, `orgs.Each(ctx, func(*Org) erro
 - [x] ORG-AC30 (opening and closing)
 
 ### T6 · Webhooks: never into the service's own network
-Status: merged but for its last case: the line in `hosted.go`, after T5
+Status: done
 Covers: ORG-AC28, ORG-AC29 (part)
 Depends on: T5 (for its last step)
 Touches: internal/webhook, hosted.go (the one line that hands the guard over; Owns: that line)
@@ -219,7 +219,7 @@ Produces: `webhook.Guard`, given to the sender on hosted only
 - ORG-AC28: the hosted program is started and a form there names a private address → refused, so the guard is really handed over (default)
 
 #### Criteria
-- [ ] ORG-AC28
+- [x] ORG-AC28
 
 ### T7 · Accounts: sign up, verify, sign in, reset
 Status: todo
