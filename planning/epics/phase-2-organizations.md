@@ -222,7 +222,7 @@ Produces: `webhook.Guard`, given to the sender on hosted only
 - [x] ORG-AC28
 
 ### T7 · Accounts: sign up, verify, sign in, reset
-Status: building
+Status: done
 Covers: ORG-AC1, ORG-AC3, ORG-AC4, ORG-AC5, ORG-AC6, ORG-AC7, ORG-AC29 (part), ORG-AC34
 Depends on: T3, T5
 Touches: internal/hosted (new), templates
@@ -259,13 +259,13 @@ Produces: signing in on hosted; the emails verify, reset, change of email and "y
 - ORG-AC1: QA: auth.signup.1 and 2 → as drawn; the terms and the privacy policy open from there (ORG-D9)
 
 #### Criteria
-- [ ] ORG-AC1
-- [ ] ORG-AC3
-- [ ] ORG-AC4
-- [ ] ORG-AC5
-- [ ] ORG-AC6
-- [ ] ORG-AC7
-- [ ] ORG-AC34
+- [x] ORG-AC1
+- [x] ORG-AC3
+- [x] ORG-AC4
+- [x] ORG-AC5
+- [x] ORG-AC6
+- [x] ORG-AC7
+- [x] ORG-AC34
 
 ### T8 · Roles: what each person may do
 Status: done
