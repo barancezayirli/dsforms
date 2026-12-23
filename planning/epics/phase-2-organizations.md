@@ -460,6 +460,8 @@ Consumes: `orgs.Each` (T5), `store.ReleaseWaiting`, `store.DropWaiting` (T10)
 Produces: the nightly round; the release after more room; one sender of waitlist emails for each open organization; `backup create` for the whole service, and the command `org restore`, which puts one organization back
 
 #### Cases
+- ORG-AC20: the program died between letting a message or a sign-up in and sending what it missed → the next round sends it, once; a sign-up's confirmation too (tests of T10; default)
+- ORG-AC27: one that began to wait last month is let in this month → it counts in the month it began to wait, by the limit that holds now, and that month's tally is copied again (tests of T10; default)
 - ORG-AC19: the program died between keeping a form's address and making the form → the nightly round takes the address back, and it no longer counts toward the limit; a form being made in that moment keeps its own (review of T3)
 - ORG-AC20: the plan gets bigger, but not for all that wait → the oldest go in up to the new number, forms and waitlists together; the others go on waiting (design E9)
 - ORG-AC20: new messages arrive while waiting ones go in → together never more than the limit (default)
