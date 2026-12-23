@@ -13,7 +13,7 @@
 
 {{template "page-head" (dict "Title" "Members" "Text" (print "Everyone who can open " (isolate .Name) "."))}}
 
-<div class="row">
+<div class="row members-row">
   <div class="col-main stack">
     {{with .Box}}{{template "notice" .}}{{end}}
     <div class="card">

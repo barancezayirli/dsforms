@@ -97,7 +97,7 @@
 <div class="person person-one">
   <span class="person-face {{if .Unread}}person-unread{{end}}" aria-hidden="true">{{initial .Name}}</span>
   <div class="person-text">
-    <span class="person-line"><span class="person-name" dir="auto" title="{{.Name}}">{{.Name}}</span>{{with .Tag}} <span class="tag tag-sm" dir="ltr">{{.}}</span>{{end}}</span>
+    <span class="person-line"><span class="person-name" dir="auto" title="{{.Name}}">{{breakBeforeAt .Name}}</span>{{with .Tag}} <span class="tag tag-sm" dir="ltr">{{.}}</span>{{end}}</span>
     {{with .Email}}<span dir="auto" class="person-email">{{.}}</span>{{end}}
   </div>
 </div>

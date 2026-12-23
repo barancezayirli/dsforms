@@ -7,8 +7,9 @@
 .switch > summary::-webkit-details-marker { display: none; }
 .switch > summary:hover { background: var(--wash); }
 .switch > summary .person-face { background: var(--button); color: var(--on-button); }
-/* A card over what stands below it, which stays where it is. */
-.switch-list { position: absolute; z-index: 1; top: 100%; left: 0; width: 100%; margin-top: 6px; padding: 6px; border-radius: var(--radius-lg); background: var(--sheet); box-shadow: var(--shadow-lg); }
+/* A card over what stands below it, which stays where it is. The side column cuts what
+   leaves it, so the card's shadow is one that ends inside the column's padding. */
+.switch-list { position: absolute; z-index: 1; top: 100%; left: 0; width: 100%; margin-top: 6px; padding: 6px; border-radius: var(--radius-lg); background: var(--sheet); box-shadow: var(--shadow-sm); }
 .switch-list .nav-item { justify-content: flex-start; padding-left: 8px; }
 .switch-list .label { display: block; }
 .switch-list .nav-item > .i { color: var(--blue); }
@@ -22,23 +23,24 @@
   body:not(.rail-manual) .switch-list { position: fixed; top: auto; left: auto; width: calc(var(--sidebar-w) - 28px); }
 }
 
-/* — a person on one line, with "you" beside their email — */
-.person-one .person-text { flex: 1; }
-.person-line { display: flex; align-items: center; gap: 8px; min-width: 0; }
+/* — a person whose email is their name — */
+.person-one .person-text { flex: 1; min-width: 0; }
+/* One line where the address fits, else two, broken before the "@" (its <wbr>); a half that is
+   longer than the line is cut. "you" has its place at the end of the last line. */
+.person-line { display: flex; align-items: flex-end; gap: 4px; min-width: 0; }
 .person-one .person-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .split > .person-one { max-width: 100%; }
 
 /* — the table of members — */
 .members select { width: auto; }
-.role-choice { flex-wrap: nowrap; }
-/* The email has the room that the others leave, and is cut in it. */
+/* The email has the room that the others leave. From the width where the rows are a table,
+   "Save" stands under the choice, so that picking a role moves no column. */
 @media (min-width: 641px) {
   .members td:first-child { width: 100%; max-width: 0; }
-  .members th, .members td { padding-inline: 3px; }
+  .role-choice { flex-direction: column; align-items: flex-start; gap: 4px; }
 }
-@media (max-width: 640px) {
-  .role-choice { flex-wrap: wrap; }
-}
+/* What each role can do goes under the table before the table gets narrow. */
+.members-row > .col-main { flex-basis: 600px; }
 
 /* — the invite, and the first organization — */
 .answers { display: flex; gap: 12px; }

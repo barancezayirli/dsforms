@@ -49,6 +49,7 @@ func TemplateFuncs() template.FuncMap {
 		"initial":          Initial,
 		"isolate":          isolate,
 		"breakable":        breakable,
+		"breakBeforeAt":    breakBeforeAt,
 		// A listing row asks only whether to show a badge, so it gets the
 		// cheap answer from the same package that gives the detailed one.
 		"hasHidden": redact.Any,
@@ -83,6 +84,13 @@ func dict(pairs ...any) (map[string]any, error) {
 func breakable(typed string) template.HTML {
 	// Escaped here, and only then given the one element of ours.
 	return template.HTML(strings.ReplaceAll(template.HTMLEscapeString(typed), "@", "@<wbr>"))
+}
+
+// breakBeforeAt is breakable for an address that stays on one line but for one place:
+// before its "@".
+func breakBeforeAt(address string) template.HTML {
+	// Escaped here, and only then given the one element of ours.
+	return template.HTML(strings.ReplaceAll(template.HTMLEscapeString(address), "@", "<wbr>@"))
 }
 
 // isolate sets a text that a person typed apart from the sentence around it, so
