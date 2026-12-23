@@ -10,8 +10,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/barancezayirli/formward/internal/access"
 	"github.com/barancezayirli/formward/internal/astcheck"
-	"github.com/barancezayirli/formward/internal/store"
 )
 
 // funcMapScanRoots are the folders that may build a template function map: the
@@ -285,7 +285,7 @@ var passwordMinimumInProse = regexp.MustCompile(
 // that produced that — a number stated in a second location.
 //
 // So the templates may not name it: they call minPassword, which reads
-// store.MinPasswordLength. This looks for a digit offered as the minimum rather
+// access.MinPasswordLength. This looks for a digit offered as the minimum rather
 // than for the specific wrong value, because the next wrong value is a different
 // number.
 func TestPasswordHintStatesNoNumberOfItsOwn(t *testing.T) {
@@ -309,7 +309,7 @@ func TestPasswordHintStatesNoNumberOfItsOwn(t *testing.T) {
 		for _, hit := range passwordMinimumInProse.FindAllString(string(b), -1) {
 			t.Errorf("%s states a length minimum as a literal: %q\n"+
 				"Use {{minPassword}} so the page cannot disagree with "+
-				"store.MinPasswordLength — which is what it did.", e.Name(), hit)
+				"access.MinPasswordLength — which is what it did.", e.Name(), hit)
 		}
 	}
 
@@ -391,7 +391,7 @@ func TestRenderedPasswordHintStatesTheEnforcedMinimum(t *testing.T) {
 			}
 			body := buf.String()
 
-			want := strconv.Itoa(store.MinPasswordLength)
+			want := strconv.Itoa(access.MinPasswordLength)
 			// The hint sentence, with the number in it. Matching the whole
 			// phrase rather than a bare digit keeps this from passing on the
 			// unrelated "bcrypt cost 12" beside it — which would otherwise make
@@ -399,7 +399,7 @@ func TestRenderedPasswordHintStatesTheEnforcedMinimum(t *testing.T) {
 			hint := "At least " + want + " characters"
 			if !strings.Contains(body, hint) {
 				t.Errorf("%s does not render %q.\nThe page states a password minimum "+
-					"that is not store.MinPasswordLength (%s), which is the exact "+
+					"that is not access.MinPasswordLength (%s), which is the exact "+
 					"disagreement this is meant to make impossible.", name, hint, want)
 			}
 

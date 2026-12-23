@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/barancezayirli/formward/internal/access"
 	"github.com/barancezayirli/formward/internal/auth"
 	"github.com/barancezayirli/formward/internal/ownprocess"
 	"github.com/barancezayirli/formward/internal/store"
@@ -60,7 +61,7 @@ func TestUpdatePasswordMismatch(t *testing.T) {
 	t.Parallel()
 	s, r := setupUsers(t)
 	// Long enough that the length guard is not what rejects these.
-	pw := strings.Repeat("a", store.MinPasswordLength)
+	pw := strings.Repeat("a", access.MinPasswordLength)
 	form := url.Values{"current_password": {"admin"}, "new_password": {pw + "1"}, "confirm_password": {pw + "2"}}
 	w := doAdminRequest(t, s, r, "POST", "/admin/account/password", form.Encode())
 	if w.Code != http.StatusOK {
@@ -255,7 +256,7 @@ func TestAPasswordChangedMeanwhileIsNotTheCurrentOne(t *testing.T) {
 			if _, message := flashOf(t, w); message != "" || signedIn(w) {
 				t.Errorf("the browser is given a session: %v, and a notice: %q", signedIn(w), message)
 			}
-			if _, err := s.CheckPassword("admin", mine); !errors.Is(err, store.ErrWrongPassword) {
+			if _, err := s.CheckPassword("admin", mine); !errors.Is(err, access.ErrWrongPassword) {
 				t.Errorf("the refused password signs in: %v", err)
 			}
 			if n := countSessions(t, s); n != open {
@@ -290,7 +291,7 @@ func TestThePasswordPageIsForThePersonWhoIsSignedIn(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	signIn := func() (store.User, string) {
+	signIn := func() (access.User, string) {
 		t.Helper()
 		u, err := s.CheckPassword("ada", same)
 		if err != nil {
@@ -303,7 +304,7 @@ func TestThePasswordPageIsForThePersonWhoIsSignedIn(t *testing.T) {
 		return u, token
 	}
 	first, asked := signIn()
-	var second store.User
+	var second access.User
 	var theirs string
 	between.before = func() {
 		if err := s.DeleteUser(first.ID); err != nil {
@@ -469,7 +470,7 @@ type passwordsUnread struct {
 	closed *store.Store
 }
 
-func (p passwordsUnread) CheckPassword(username, password string) (store.User, error) {
+func (p passwordsUnread) CheckPassword(username, password string) (access.User, error) {
 	return p.closed.CheckPassword(username, password)
 }
 
@@ -511,14 +512,14 @@ func TestAPasswordPageThatCannotCheckThePasswordSaysSo(t *testing.T) {
 func TestUpdatePasswordRejectsShortPassword(t *testing.T) {
 	t.Parallel()
 	s, r := setupUsers(t)
-	short := strings.Repeat("a", store.MinPasswordLength-1)
+	short := strings.Repeat("a", access.MinPasswordLength-1)
 	form := url.Values{"current_password": {"admin"}, "new_password": {short}, "confirm_password": {short}}
 	w := doAdminRequest(t, s, r, "POST", "/admin/account/password", form.Encode())
 
 	if w.Code != http.StatusOK {
 		t.Errorf("status = %d, want 200 (re-render with the reason, not a 500)", w.Code)
 	}
-	want := fmt.Sprintf("Too short. Use at least %d characters.", store.MinPasswordLength)
+	want := fmt.Sprintf("Too short. Use at least %d characters.", access.MinPasswordLength)
 	if body := w.Body.String(); !strings.Contains(body, want) {
 		t.Errorf("page did not state the minimum; want %q, got:\n%s", want, body)
 	}

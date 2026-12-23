@@ -1,4 +1,4 @@
-package store
+package dbconn
 
 import (
 	"context"
@@ -73,8 +73,8 @@ func (t *turns) leave() {
 
 // writes says whether a statement that stands alone asks for the turn to write,
 // by its first word. A write that begins with WITH, or gives rows back, is made in
-// a transaction: TestNoWriteAsksForItsRowOutsideATransaction holds the store to
-// that. What begins and ends a transaction by hand is left to SQLite.
+// a transaction: TestNoWriteAsksForItsRowOutsideATransaction holds whoever writes to a
+// data file to that. What begins and ends a transaction by hand is left to SQLite.
 func writes(query string) bool {
 	for {
 		query = strings.TrimSpace(query)

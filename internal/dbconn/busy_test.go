@@ -1,4 +1,4 @@
-package store
+package dbconn
 
 import (
 	"database/sql"
@@ -7,6 +7,25 @@ import (
 	"testing"
 	"time"
 )
+
+// Writers of one program wait in a queue of ours. Who gives up there never asked
+// SQLite, so the error has no code of it.
+func TestBusyIsATurnInTheQueueThatDidNotCome(t *testing.T) { // T14-M1
+	t.Parallel()
+	var line turns
+	if err := line.join(t.Context(), 0); err != nil {
+		t.Fatal(err)
+	}
+	err := line.join(t.Context(), time.Millisecond)
+	if err == nil {
+		t.Fatal("two are first in the queue, so this tests nothing")
+	}
+	for _, err := range []error{err, fmt.Errorf("create submission: begin: %w", err)} {
+		if !Busy(err) {
+			t.Errorf("T14-M1 %v is not busy", err)
+		}
+	}
+}
 
 type coded int
 
@@ -28,7 +47,7 @@ func TestBusyIsEveryKindOfBusyAndNothingElse(t *testing.T) { // T14-1
 		{"SQLITE_BUSY_TIMEOUT", coded(773), true},
 		{"one with words before it", fmt.Errorf("create entry: %w", coded(517)), true},
 		{"nothing", nil, false},
-		{"no error of SQLite", ErrNotFound, false},
+		{"no error of SQLite", sql.ErrNoRows, false},
 		{"SQLITE_ERROR", coded(1), false},
 		{"SQLITE_LOCKED", coded(6), false},
 		{"SQLITE_LOCKED_SHAREDCACHE", coded(262), false},
@@ -76,24 +95,5 @@ func TestBusyKnowsTheErrorOfTheDriver(t *testing.T) { // T14-1
 	}
 	if !Busy(err) {
 		t.Errorf("T14-1 %v is not busy", err)
-	}
-}
-
-// Writers of one program wait in a queue of ours. Who gives up there never asked
-// SQLite, so the error has no code of it.
-func TestBusyIsATurnInTheQueueThatDidNotCome(t *testing.T) { // T14-M1
-	t.Parallel()
-	var line turns
-	if err := line.join(t.Context(), 0); err != nil {
-		t.Fatal(err)
-	}
-	err := line.join(t.Context(), time.Millisecond)
-	if err == nil {
-		t.Fatal("two are first in the queue, so this tests nothing")
-	}
-	for _, err := range []error{err, fmt.Errorf("create submission: begin: %w", err)} {
-		if !Busy(err) {
-			t.Errorf("T14-M1 %v is not busy", err)
-		}
 	}
 }

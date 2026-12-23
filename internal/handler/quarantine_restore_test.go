@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/barancezayirli/formward/internal/access"
 	"github.com/barancezayirli/formward/internal/store"
 )
 
@@ -165,7 +166,7 @@ func TestQuarantineRestoreAbortsWhenTheFormIsUnreadable(t *testing.T) {
 
 	// The submission must still be held: a restore that could not notify is a
 	// restore that should not have happened.
-	held, err := s.HeldSubmissions(store.AllForms(), 10, 0)
+	held, err := s.HeldSubmissions(access.AllForms(), 10, 0)
 	if err != nil {
 		t.Fatalf("HeldSubmissions: %v", err)
 	}
@@ -250,7 +251,7 @@ func TestQuarantineRestoreDistinguishesGoneFromAlreadyRestored(t *testing.T) {
 		t.Parallel()
 		s, _, r := setupQuarantine(t)
 		seedHeld(t, s, "gone", 6, nil)
-		if _, err := s.ClearHeld(store.HeldFilter{Forms: store.AllForms()}, 1); err != nil {
+		if _, err := s.ClearHeld(store.HeldFilter{Forms: access.AllForms()}, 1); err != nil {
 			t.Fatalf("ClearHeld: %v", err)
 		}
 

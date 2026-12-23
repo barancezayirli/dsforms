@@ -19,6 +19,7 @@ import (
 
 	_ "modernc.org/sqlite"
 
+	"github.com/barancezayirli/formward/internal/access"
 	"github.com/barancezayirli/formward/internal/dirstate"
 	"github.com/barancezayirli/formward/internal/sqlfile"
 	"github.com/barancezayirli/formward/internal/store"
@@ -148,7 +149,7 @@ func data(t *testing.T, before, upload made) (live *store.Store, path, uploaded 
 func (m made) holds(t *testing.T, when string, s *store.Store) (since map[string]bool) {
 	t.Helper()
 	since = map[string]bool{}
-	forms, err := s.ListForms(store.AllForms())
+	forms, err := s.ListForms(access.AllForms())
 	if err != nil {
 		t.Fatalf("F6 %s: %v", when, err)
 	}
@@ -171,7 +172,7 @@ func (m made) holds(t *testing.T, when string, s *store.Store) (since map[string
 			t.Errorf("F6 %s there is something of %q in it", when, other)
 		}
 	}
-	found, err := s.SearchSubmissions(m.word, store.AllForms(), m.messages+1)
+	found, err := s.SearchSubmissions(m.word, access.AllForms(), m.messages+1)
 	if err != nil || len(found) != m.messages {
 		t.Errorf("F6 %s the search finds %d of %d messages, %v", when, len(found), m.messages, err)
 	}
@@ -199,7 +200,7 @@ func (m made) serves(t *testing.T, live *store.Store, path string, beside ...str
 		if err := s.CreateSubmission(store.Submission{ID: id, FormID: m.word, RawData: `{"message":"later"}`}); err != nil {
 			t.Errorf("F6 store %d cannot write: %v", i, err)
 		}
-		if found, err := s.SearchSubmissions("later", store.AllForms(), 9); err != nil || len(found) != 1 {
+		if found, err := s.SearchSubmissions("later", access.AllForms(), 9); err != nil || len(found) != 1 {
 			t.Errorf("F6 store %d finds its new message %d times, %v", i, len(found), err)
 		}
 		if err := s.DeleteSubmission(id); err != nil {

@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	accounts "github.com/barancezayirli/formward/internal/access"
 	"github.com/barancezayirli/formward/internal/oauth"
 	"github.com/barancezayirli/formward/internal/store"
 )
@@ -44,7 +45,7 @@ func TestTokenExchange(t *testing.T) {
 	if !slices.Equal(tok.Scopes, []string{"read", "write"}) || !tok.Scope().All() {
 		t.Errorf("stored token scopes %v, all forms %v", tok.Scopes, tok.Scope().All())
 	}
-	if r, _ := body["refresh_token"].(string); !strings.HasPrefix(r, store.RefreshTokenPrefix) {
+	if r, _ := body["refresh_token"].(string); !strings.HasPrefix(r, accounts.RefreshTokenPrefix) {
 		t.Errorf("refresh_token = %v", body["refresh_token"])
 	}
 }
@@ -222,7 +223,7 @@ func TestTransientFailuresAreServerErrors(t *testing.T) {
 		{"refresh", failingStore{refresh: errDatabase}, "refresh_token"},
 		// A detected replay whose revocation failed: tokens may be live, and
 		// the answer must not look like routine refusal.
-		{"failed revocation after replay", failingStore{exchange: errors.Join(store.ErrCodeReused, store.ErrRevokeFailed, errDatabase)}, "authorization_code"},
+		{"failed revocation after replay", failingStore{exchange: errors.Join(accounts.ErrCodeReused, accounts.ErrRevokeFailed, errDatabase)}, "authorization_code"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -275,11 +276,11 @@ func TestRefreshFromAClientNotRegisteredForIt(t *testing.T) {
 		t.Fatal(err)
 	}
 	u, _ := e.s.GetUserByUsername("admin")
-	raw, err := e.s.CreateAuthCode(store.AuthCode{ClientID: c.ID, UserID: u.ID, RedirectURI: oauthRedirect, CodeChallenge: pkceChallenge, Scopes: []string{"read"}})
+	raw, err := e.s.CreateAuthCode(accounts.AuthCode{ClientID: c.ID, UserID: u.ID, RedirectURI: oauthRedirect, CodeChallenge: pkceChallenge, Scopes: []string{"read"}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	pair, err := e.s.ExchangeAuthCode(raw, func(store.AuthCode) bool { return true })
+	pair, err := e.s.ExchangeAuthCode(raw, func(accounts.AuthCode) bool { return true })
 	if err != nil {
 		t.Fatal(err)
 	}

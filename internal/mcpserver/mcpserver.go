@@ -28,6 +28,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/barancezayirli/formward/internal/access"
 	"github.com/barancezayirli/formward/internal/screen"
 	"github.com/barancezayirli/formward/internal/store"
 	"github.com/modelcontextprotocol/go-sdk/auth"
@@ -41,22 +42,22 @@ import (
 // is not a handler and main.go's assertion block is read by a test that requires
 // every handler field to be wired.
 type Store interface {
-	// Reads. Every one that can span forms takes a store.FormScope, so that
+	// Reads. Every one that can span forms takes a access.FormScope, so that
 	// bounding a token to a form is a property of the statement rather than of
 	// whoever remembered to filter the rows afterwards.
-	CountAllSubmissions(forms store.FormScope) (int, error)
+	CountAllSubmissions(forms access.FormScope) (int, error)
 	GetSubmission(id string) (store.Submission, error)
-	GetUserByID(id string) (store.User, error)
-	HeldSince(days int, forms store.FormScope) (held, total int, err error)
+	GetUserByID(id string) (access.User, error)
+	HeldSince(days int, forms access.FormScope) (held, total int, err error)
 	ListFilterRules() ([]screen.Rule, error)
-	ListForms(forms store.FormScope) ([]store.FormSummary, error)
-	ListSubmissionsFiltered(formID string, read store.ReadFilter, forms store.FormScope, limit, offset int) ([]store.Submission, error)
-	NavCounts(forms store.FormScope) (store.NavCounts, error)
-	PerFormStats(forms store.FormScope) ([]store.FormStats, error)
-	SearchSubmissions(query string, forms store.FormScope, limit int) ([]store.SearchResult, error)
+	ListForms(forms access.FormScope) ([]store.FormSummary, error)
+	ListSubmissionsFiltered(formID string, read store.ReadFilter, forms access.FormScope, limit, offset int) ([]store.Submission, error)
+	NavCounts(forms access.FormScope) (store.NavCounts, error)
+	PerFormStats(forms access.FormScope) ([]store.FormStats, error)
+	SearchSubmissions(query string, forms access.FormScope, limit int) ([]store.SearchResult, error)
 	SubmissionSignals(submissionID string) ([]store.SpamSignal, error)
-	SubmissionsPerDay(days int, forms store.FormScope) ([]store.DayCounts, error)
-	TopSpamSignals(days int, forms store.FormScope) ([]store.SignalTally, error)
+	SubmissionsPerDay(days int, forms access.FormScope) ([]store.DayCounts, error)
+	TopSpamSignals(days int, forms access.FormScope) ([]store.SignalTally, error)
 
 	// Writes.
 	AddFilterRule(kind, ruleType, value, note string) (screen.Rule, error)
@@ -66,7 +67,7 @@ type Store interface {
 	MarkUnread(submissionID string) error
 
 	// Destructive.
-	DeleteHeld(ids []string, forms store.FormScope) (int, error)
+	DeleteHeld(ids []string, forms access.FormScope) (int, error)
 	ClearHeld(f store.HeldFilter, expected int) (int, error)
 	HeldSubmissionsWhere(f store.HeldFilter, limit, offset int) ([]store.Submission, error)
 	CountHeld(f store.HeldFilter) (int, error)
@@ -312,11 +313,11 @@ type FormAccess struct {
 }
 
 // Scope turns the access into the filter the store takes.
-func (f FormAccess) Scope() store.FormScope {
+func (f FormAccess) Scope() access.FormScope {
 	if f.All {
-		return store.AllForms()
+		return access.AllForms()
 	}
-	return store.OnlyForms(f.IDs)
+	return access.OnlyForms(f.IDs)
 }
 
 // formAccess reads the access out of an Extra map, denying anything it cannot
@@ -328,9 +329,9 @@ func formAccess(extra map[string]any) FormAccess {
 
 // tokenForms is the calling token's form scope, and the only reader of FormsKey
 // on a tool request — the same arrangement tokenScopes has for scopes.
-func tokenForms(req *mcp.CallToolRequest) store.FormScope {
+func tokenForms(req *mcp.CallToolRequest) access.FormScope {
 	if req == nil || req.Extra == nil || req.Extra.TokenInfo == nil {
-		return store.FormScope{}
+		return access.FormScope{}
 	}
 	return formAccess(req.Extra.TokenInfo.Extra).Scope()
 }

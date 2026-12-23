@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/barancezayirli/formward/internal/access"
 	"github.com/barancezayirli/formward/internal/mcpserver"
 	"github.com/barancezayirli/formward/internal/store"
 )
@@ -153,7 +154,7 @@ func (c command) token(args []string) int {
 // produces a token narrower than they asked for — or, if every id goes, one
 // that reaches nothing, which reads as a broken endpoint rather than a typo.
 func validateFormIDs(s *store.Store, raw string) ([]string, error) {
-	forms, err := s.ListForms(store.AllForms())
+	forms, err := s.ListForms(access.AllForms())
 	if err != nil {
 		return nil, fmt.Errorf("reading forms: %w", err)
 	}
@@ -206,7 +207,7 @@ func parseTokenExpiry(days string) (time.Duration, error) {
 
 // findUser resolves a username; ok is false when there is none, which has been
 // said. Every token command is scoped to a user.
-func (c command) findUser(s *store.Store, username string) (store.User, bool) {
+func (c command) findUser(s *store.Store, username string) (access.User, bool) {
 	u, err := s.GetUserByUsername(username)
 	if err != nil {
 		c.fail("Error: no user %q", username)

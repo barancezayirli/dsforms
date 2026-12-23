@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/barancezayirli/formward/internal/access"
 	"github.com/barancezayirli/formward/internal/config"
 	"github.com/barancezayirli/formward/internal/store"
 	"github.com/go-chi/chi/v5"
@@ -531,7 +532,7 @@ func TestATokenMadeBeforeTheNewNameWorksAsItDid(t *testing.T) {
 	if err := s.CreateForm(store.Form{ID: "careers", Name: "Careers"}); err != nil {
 		t.Fatal(err)
 	}
-	before := func(name string, scopes, forms []string, expiry time.Duration) (string, store.APIToken) {
+	before := func(name string, scopes, forms []string, expiry time.Duration) (string, access.APIToken) {
 		raw, tok, err := s.CreateAPIToken(admin.ID, name, scopes, forms, expiry)
 		if err != nil {
 			t.Fatal(err)

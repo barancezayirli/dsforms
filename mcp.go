@@ -206,7 +206,7 @@ func verifyMCPToken(st *store.Store, guard *ratelimit.LoginGuard) mcpauth.TokenV
 			// mcpserver, the only reader.
 			//
 			// The forms it may reach travel the same way. A token with none
-			// recorded reaches every form — see store.ParseFormScope, which
+			// recorded reaches every form — see access.ParseFormScope, which
 			// owns that reading — so an upgrade does not revoke what is already
 			// issued, while mcpserver's zero FormAccess still denies, because
 			// the one thing this must not do is grant on a wiring mistake.

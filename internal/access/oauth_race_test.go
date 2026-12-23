@@ -1,24 +1,10 @@
-package store
+package access
 
 import (
 	"errors"
-	"path/filepath"
 	"sync"
 	"testing"
 )
-
-// fileStore is a store on a real file, as production runs: WAL and a pool of
-// connections. The in-memory store serialises everything on one connection, so
-// it cannot show what concurrent requests do to each other.
-func fileStore(t *testing.T) *Store {
-	t.Helper()
-	s, err := New(filepath.Join(t.TempDir(), "concurrent.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { s.Close() })
-	return s
-}
 
 // race runs fn n times at once and returns what each returned.
 func race(n int, fn func() (TokenPair, error)) ([]TokenPair, []error) {
@@ -54,7 +40,7 @@ func race(n int, fn func() (TokenPair, error)) ([]TokenPair, []error) {
 // SQLITE_BUSY instead, revoked nothing, and raised false security alarms.
 func TestConcurrentExchangesOfOneCode(t *testing.T) {
 	t.Parallel()
-	s := fileStore(t)
+	s := onFile(t)
 	c := newClient(t, s)
 	u := admin(t, s)
 	raw := newCode(t, s, c, u.ID, nil)
@@ -79,7 +65,7 @@ func TestConcurrentExchangesOfOneCode(t *testing.T) {
 // rest are reuse, and the whole grant goes.
 func TestConcurrentRefreshesOfOneToken(t *testing.T) {
 	t.Parallel()
-	s := fileStore(t)
+	s := onFile(t)
 	c := newClient(t, s)
 	u := admin(t, s)
 	first := issue(t, s, c, u.ID)

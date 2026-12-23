@@ -7,6 +7,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/barancezayirli/formward/internal/access"
+	"github.com/barancezayirli/formward/internal/dbconn"
 	"github.com/barancezayirli/formward/internal/screen"
 )
 
@@ -88,11 +90,8 @@ func heldColumnsFor(alias string) string {
 	return strings.Join(cols, ", ")
 }
 
-// rowScanner is *sql.Row or *sql.Rows.
-type rowScanner interface{ Scan(...any) error }
-
 // scanHeld reads one row of heldColumns. sc is *sql.Row or *sql.Rows.
-func scanHeld(sc rowScanner) (Submission, error) {
+func scanHeld(sc dbconn.RowScanner) (Submission, error) {
 	return scanHeldExtra(sc)
 }
 
@@ -105,7 +104,7 @@ func scanHeld(sc rowScanner) (Submission, error) {
 // every id is a form name. There is exactly one extra column in this codebase,
 // so owning both the column and its destination here removes the hazard rather
 // than documenting it.
-func scanHeldWithFormName(sc rowScanner) (Submission, string, error) {
+func scanHeldWithFormName(sc dbconn.RowScanner) (Submission, string, error) {
 	var formName string
 	sub, err := scanHeldExtra(sc, &formName)
 	return sub, formName, err
@@ -118,7 +117,7 @@ func heldColumnsWithFormName(alias string) string {
 	return heldColumnsFor(alias) + ", f.name"
 }
 
-func scanHeldExtra(sc rowScanner, extra ...any) (Submission, error) {
+func scanHeldExtra(sc dbconn.RowScanner, extra ...any) (Submission, error) {
 	var (
 		sub      Submission
 		rawData  string
@@ -126,7 +125,7 @@ func scanHeldExtra(sc rowScanner, extra ...any) (Submission, error) {
 		heldInt  int
 		notified int
 	)
-	// held_at is scanned into any for the reason scanAPIToken gives: the driver
+	// held_at is scanned into any for the reason access's scanAPIToken gives: the driver
 	// hands back a time.Time for a real value and a plain string for the ''
 	// that means "not held".
 	var heldAt any
@@ -135,7 +134,7 @@ func scanHeldExtra(sc rowScanner, extra ...any) (Submission, error) {
 	if err := sc.Scan(append(dest, extra...)...); err != nil {
 		return Submission{}, err
 	}
-	sub.HeldAt = sqliteTimeValue(heldAt)
+	sub.HeldAt = dbconn.TimeValue(heldAt)
 	sub.RawData = rawData
 	sub.Read = readInt == 1
 	sub.IsHeld = heldInt == 1
@@ -214,7 +213,7 @@ func (s *Store) CreateHeldSubmission(sub Submission, score, threshold int, signa
 	if _, err := tx.Exec(`
 		INSERT INTO submissions (id, form_id, data, ip, read, created_at, is_held, spam_score, held_threshold, held_at, notified)
 		VALUES (?, ?, ?, ?, 0, ?, 1, ?, ?, ?, 0)`,
-		sub.ID, sub.FormID, raw, sub.IP, sqliteTimestamp(createdAt), score, threshold, sqliteTimestamp(createdAt),
+		sub.ID, sub.FormID, raw, sub.IP, dbconn.Timestamp(createdAt), score, threshold, dbconn.Timestamp(createdAt),
 	); err != nil {
 		return fmt.Errorf("create held submission: %w", err)
 	}
@@ -242,7 +241,7 @@ func (s *Store) CreateHeldSubmission(sub Submission, score, threshold int, signa
 // HeldSubmissions returns a page of the quarantine queue, most recently held
 // first. A message marked as spam today sorts above spam held on arrival last
 // week, however long ago it was submitted.
-func (s *Store) HeldSubmissions(forms FormScope, limit, offset int) ([]Submission, error) {
+func (s *Store) HeldSubmissions(forms access.FormScope, limit, offset int) ([]Submission, error) {
 	return s.HeldSubmissionsWhere(HeldFilter{Forms: forms}, limit, offset)
 }
 
@@ -270,7 +269,7 @@ func (s *Store) CountHeld(f HeldFilter) (int, error) {
 	return n, nil
 }
 
-func countHeldWhere(q execQuerier, f HeldFilter) (int, error) {
+func countHeldWhere(q dbconn.ExecQuerier, f HeldFilter) (int, error) {
 	where, args := f.where()
 	var n int
 	if err := q.QueryRow("SELECT COUNT(*) FROM submissions"+where, args...).Scan(&n); err != nil {
@@ -416,7 +415,7 @@ func (s *Store) MarkSpam(id, actor string) (Submission, error) {
 	sub, err := scanHeld(tx.QueryRow(
 		"UPDATE submissions SET is_held = 1, read = 0, held_at = ? WHERE id = ? AND is_held = 0 "+
 			"RETURNING "+heldColumns,
-		sqliteTimestamp(time.Now()), id,
+		dbconn.Timestamp(time.Now()), id,
 	))
 	if err != nil {
 		if errors.Is(err, ErrNotFound) {
@@ -453,7 +452,7 @@ func (s *Store) MarkSpam(id, actor string) (Submission, error) {
 //
 // It takes the querier rather than hanging off *Store precisely so its one
 // caller can hand it the open transaction — see the note at that call site.
-func classifyMarkSpamMiss(q execQuerier, id string) error {
+func classifyMarkSpamMiss(q dbconn.ExecQuerier, id string) error {
 	var isHeld int
 	switch err := q.QueryRow("SELECT is_held FROM submissions WHERE id = ?", id).Scan(&isHeld); {
 	case errors.Is(err, ErrNotFound):
@@ -489,7 +488,7 @@ func (s *Store) MarkNotified(id string) error {
 // forms bounds the delete: an id outside the scope matches nothing, and the
 // returned count is what actually went rather than what was asked for, which
 // the caller already relies on.
-func (s *Store) DeleteHeld(ids []string, forms FormScope) (int, error) {
+func (s *Store) DeleteHeld(ids []string, forms access.FormScope) (int, error) {
 	// Batched because SQLite caps bound parameters at 32766 (SQLITE_MAX_VARIABLE_NUMBER).
 	// One IN (?,?,…) over an unbounded list fails outright with "too many SQL
 	// variables" — which is how "Empty quarantine" used to break on exactly the
@@ -513,7 +512,7 @@ func (s *Store) DeleteHeld(ids []string, forms FormScope) (int, error) {
 			placeholders[i] = "?"
 			args = append(args, id)
 		}
-		scopeClause, scopeArgs := forms.clause("form_id")
+		scopeClause, scopeArgs := forms.Clause("form_id")
 		args = append(args, scopeArgs...)
 		query := "DELETE FROM submissions WHERE is_held = 1 AND id IN (" +
 			strings.Join(placeholders, ",") + ")" + scopeClause
@@ -542,7 +541,7 @@ func (s *Store) DeleteHeld(ids []string, forms FormScope) (int, error) {
 // The caller supplies the cutoff rather than a duration so the sweep is
 // testable without sleeping.
 func (s *Store) PurgeHeldOlderThan(cutoff time.Time) (int, error) {
-	n, err := deleteHeldWhere(s.conn(), HeldFilter{Forms: AllForms(), HeldBefore: cutoff})
+	n, err := deleteHeldWhere(s.conn(), HeldFilter{Forms: access.AllForms(), HeldBefore: cutoff})
 	if err != nil {
 		return 0, fmt.Errorf("purge held: %w", err)
 	}
@@ -556,8 +555,8 @@ func (s *Store) PurgeHeldOlderThan(cutoff time.Time) (int, error) {
 // Under a form scope it returns two of them: a waitlist entry belongs to no
 // form, so that count is left unmeasured and WaitlistKnown says so rather than
 // reporting a zero nothing looked for.
-func (s *Store) NavCounts(forms FormScope) (NavCounts, error) {
-	scopeClause, scopeArgs := forms.clause("form_id")
+func (s *Store) NavCounts(forms access.FormScope) (NavCounts, error) {
+	scopeClause, scopeArgs := forms.Clause("form_id")
 	args := append(append([]any{}, scopeArgs...), scopeArgs...)
 
 	n := NavCounts{WaitlistKnown: forms.All()}

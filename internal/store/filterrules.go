@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/barancezayirli/formward/internal/dbconn"
 	"github.com/barancezayirli/formward/internal/screen"
 	"github.com/google/uuid"
 )
@@ -42,7 +43,7 @@ func (s *Store) AddFilterRule(kind, ruleType, value, note string) (screen.Rule, 
 
 	_, err = s.conn().Exec(
 		"INSERT INTO filter_rules (id, kind, type, value, note, hits, created_at) VALUES (?, ?, ?, ?, ?, 0, ?)",
-		rule.ID, rule.Kind, rule.Type, rule.Value, rule.Note, sqliteTimestamp(rule.CreatedAt),
+		rule.ID, rule.Kind, rule.Type, rule.Value, rule.Note, dbconn.Timestamp(rule.CreatedAt),
 	)
 	if err != nil {
 		if strings.Contains(err.Error(), "UNIQUE constraint failed") {

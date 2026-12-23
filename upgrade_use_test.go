@@ -1,6 +1,7 @@
 package main
 
 import (
+	"crypto/sha256"
 	"encoding/json"
 	"fmt"
 	"maps"
@@ -11,6 +12,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/barancezayirli/formward/internal/auth"
 	"github.com/barancezayirli/formward/internal/store"
 	"github.com/barancezayirli/formward/testdata/upgrade/support"
 )
@@ -223,6 +225,35 @@ func refusesTool(t *testing.T, do func(*http.Request) (*http.Response, error), t
 	}
 	if status != http.StatusOK || answer["refused"] == nil {
 		t.Errorf("%s %v: answered %d %v, want a refusal", tool, args, status, answer)
+	}
+}
+
+// TestAnOpenSessionOfTheOldFileGoesOn, for as long as it was to last. 1.3.0 kept the
+// SHA-256 of what a browser holds, in hex; what that was for the sessions of the old file
+// nobody wrote down, so the test puts in its own. The browser holds it under the name of
+// today: that the old name signs nobody in was decided (GRD-D5).
+func TestAnOpenSessionOfTheOldFileGoesOn(t *testing.T) { // ORG-AC29, GRD-R4
+	t.Parallel()
+	_, before, _ := upgraded(t)
+	db := openOld(t, before)
+	for browser, until := range map[string]string{"open": "+1 hour", "over": "-1 hour"} {
+		if _, err := db.Exec("INSERT INTO sessions (token_hash, user_id, expires_at) SELECT ?, id, datetime('now', ?) FROM users WHERE username = 'jonas'",
+			fmt.Sprintf("%x", sha256.Sum256([]byte(browser))), until); err != nil {
+			t.Fatal(err)
+		}
+	}
+	inOneFile(t, db)
+	r, _ := serve(t, before)
+	for browser, in := range map[string]bool{"open": true, "over": false, "made up": false} {
+		v := newVisitor(t, r)
+		v.hold(auth.CookieName, browser)
+		page := v.get("/admin/account")
+		if in && (page.status != http.StatusOK || !strings.Contains(page.words, "jonas")) {
+			t.Errorf("ORG-AC29 with a session of the old file the account page answers %d, to %q: %.300s", page.status, page.to, page.words)
+		}
+		if !in && (page.status != http.StatusFound || !strings.HasPrefix(page.to, "/admin/login")) {
+			t.Errorf("ORG-AC29 with a session that is %s the account page answers %d, to %q; want the sign-in", browser, page.status, page.to)
+		}
 	}
 }
 

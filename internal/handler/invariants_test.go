@@ -13,7 +13,26 @@ import (
 	"github.com/barancezayirli/formward/internal/astcheck"
 )
 
-const storePkg = "github.com/barancezayirli/formward/internal/store"
+const (
+	storePkg  = "github.com/barancezayirli/formward/internal/store"
+	accessPkg = "github.com/barancezayirli/formward/internal/access"
+)
+
+// concreteStore says whether a field's type is *store.Store, or a pointer to what
+// access keeps people with, which is a part of it. Both packages can be imported under
+// any name, and more than once.
+func concreteStore(f *ast.File, field *ast.Field) bool {
+	star, ok := field.Type.(*ast.StarExpr)
+	if !ok {
+		return false
+	}
+	sel, ok := star.X.(*ast.SelectorExpr)
+	if !ok {
+		return false
+	}
+	pkg, ok := sel.X.(*ast.Ident)
+	return ok && (astcheck.ImportedAs(f, storePkg)[pkg.Name] && sel.Sel.Name == "Store" || astcheck.ImportedAs(f, accessPkg)[pkg.Name])
+}
 
 // parseHandlerPackage parses this package's non-test source once per test.
 func parseHandlerPackage(t *testing.T) (*token.FileSet, map[string]*ast.File) {
@@ -188,12 +207,11 @@ func TestNoHandlerHoldsTheConcreteStore(t *testing.T) {
 
 	structs := 0
 	for path, f := range files {
-		// Resolve the identifier the store is imported under in THIS file rather
-		// than assuming "store". A second, aliased import of the same package is
-		// legal Go, and `Store *st.Store` reinstates the whole surface while a
-		// scan hardcoding "store" reports success.
-		storeLocal := astcheck.ImportedAs(f, storePkg)
-		if len(storeLocal) == 0 {
+		// concreteStore resolves the identifier the store is imported under in THIS
+		// file rather than assuming "store". A second, aliased import of the same
+		// package is legal Go, and `Store *st.Store` reinstates the whole surface
+		// while a scan hardcoding "store" reports success.
+		if len(astcheck.ImportedAs(f, storePkg))+len(astcheck.ImportedAs(f, accessPkg)) == 0 {
 			continue
 		}
 		ast.Inspect(f, func(n ast.Node) bool {
@@ -207,16 +225,7 @@ func TestNoHandlerHoldsTheConcreteStore(t *testing.T) {
 			}
 			structs++
 			for _, field := range st.Fields.List {
-				star, ok := field.Type.(*ast.StarExpr)
-				if !ok {
-					continue
-				}
-				sel, ok := star.X.(*ast.SelectorExpr)
-				if !ok {
-					continue
-				}
-				pkg, ok := sel.X.(*ast.Ident)
-				if !ok || !storeLocal[pkg.Name] || sel.Sel.Name != "Store" {
+				if !concreteStore(f, field) {
 					continue
 				}
 				name := "(embedded)"
@@ -271,6 +280,9 @@ import (
 )
 type S interface{ GetForm(string) (store.Form, error) }
 type H struct{ Store *st.Store }`,
+			"the part that keeps people": `package handler
+import who "github.com/barancezayirli/formward/internal/access"
+type H struct{ People *who.Anything }`,
 		},
 		Negative: map[string]string{
 			"narrow interface": `package handler
@@ -290,10 +302,6 @@ type H struct{ DB *sql.DB }`,
 // Extracted so the scan and its positive control run the same predicate. Two
 // copies of a matcher is how one of them silently stops matching.
 func holdsConcreteStore(f *ast.File) bool {
-	local := astcheck.ImportedAs(f, storePkg)
-	if len(local) == 0 {
-		return false
-	}
 	found := false
 	ast.Inspect(f, func(n ast.Node) bool {
 		st, ok := n.(*ast.StructType)
@@ -301,13 +309,7 @@ func holdsConcreteStore(f *ast.File) bool {
 			return true
 		}
 		for _, field := range st.Fields.List {
-			if star, ok := field.Type.(*ast.StarExpr); ok {
-				if sel, ok := star.X.(*ast.SelectorExpr); ok {
-					if id, ok := sel.X.(*ast.Ident); ok && local[id.Name] && sel.Sel.Name == "Store" {
-						found = true
-					}
-				}
-			}
+			found = found || concreteStore(f, field)
 		}
 		return true
 	})
@@ -483,7 +485,7 @@ func TestHandlersDoNotDependOnDatabaseSQL(t *testing.T) {
 				"which is the opposite of why they exist. Use store.ErrNotFound.", path)
 		}
 		if names := astcheck.ImportedAs(f, "golang.org/x/crypto/bcrypt"); len(names) > 0 {
-			t.Errorf("F1-R3 %s imports bcrypt. How a password is checked is the store's; use store.ErrWrongPassword.", path)
+			t.Errorf("F1-R3 %s imports bcrypt. How a password is checked is the store's; use access.ErrWrongPassword.", path)
 		}
 	}
 	if checked < 10 {

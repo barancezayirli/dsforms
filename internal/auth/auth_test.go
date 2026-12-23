@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/barancezayirli/formward/internal/access"
 	"github.com/barancezayirli/formward/internal/store"
 )
 
@@ -307,8 +308,10 @@ func TestRequireAuthRemembersWhereAGetWasGoing(t *testing.T) {
 // for who it is of with another.
 type failingSessions struct{ session, err error }
 
-func (f failingSessions) GetSession(string) (string, error)      { return "u1", f.session }
-func (f failingSessions) GetUserByID(string) (store.User, error) { return store.User{ID: "u1"}, f.err }
+func (f failingSessions) GetSession(string) (string, error) { return "u1", f.session }
+func (f failingSessions) GetUserByID(string) (access.User, error) {
+	return access.User{ID: "u1"}, f.err
+}
 
 // A session alone lets nobody in: the account behind it has to be there. What is
 // gone signs the browser out; what can't be read now leaves it signed in.

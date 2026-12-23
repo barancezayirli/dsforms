@@ -11,6 +11,7 @@ import (
 
 	"github.com/go-chi/chi/v5"
 
+	"github.com/barancezayirli/formward/internal/access"
 	"github.com/barancezayirli/formward/internal/store"
 )
 
@@ -21,7 +22,7 @@ func oneOfEachToken(t *testing.T, s *store.Store) (good string, bad map[string]s
 	if err != nil {
 		t.Fatal(err)
 	}
-	create := func(name string, ends time.Duration) (string, store.APIToken) {
+	create := func(name string, ends time.Duration) (string, access.APIToken) {
 		raw, token, err := s.CreateAPIToken(person.ID, name, []string{"read"}, nil, ends)
 		if err != nil {
 			t.Fatal(err)

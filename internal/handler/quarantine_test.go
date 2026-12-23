@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/barancezayirli/formward/internal/access"
 	"github.com/barancezayirli/formward/internal/auth"
 	"github.com/barancezayirli/formward/internal/flash"
 	"github.com/barancezayirli/formward/internal/mail"
@@ -198,7 +199,7 @@ func TestQuarantineDeletesOnlyWhatWasPicked(t *testing.T) {
 	if w := doAdminRequest(t, s, r, "POST", "/admin/quarantine/delete", form.Encode()); w.Code != http.StatusSeeOther {
 		t.Fatalf("delete status = %d, want 303", w.Code)
 	}
-	held, _ := s.HeldSubmissions(store.AllForms(), 10, 0)
+	held, _ := s.HeldSubmissions(access.AllForms(), 10, 0)
 	if len(held) != 1 || held[0].ID != "h3" {
 		t.Fatalf("after bulk delete: %v, want only h3", held)
 	}
@@ -216,7 +217,7 @@ func TestQuarantineReportKeepsTheSubmission(t *testing.T) {
 	if w.Code != http.StatusSeeOther {
 		t.Fatalf("status = %d, want 303", w.Code)
 	}
-	held, _ := s.HeldSubmissions(store.AllForms(), 10, 0)
+	held, _ := s.HeldSubmissions(access.AllForms(), 10, 0)
 	if len(held) != 1 {
 		t.Error("reporting a false positive must not remove the submission")
 	}
@@ -271,7 +272,7 @@ func TestSubmissionReaderRejectsHeldSubmissions(t *testing.T) {
 	}
 
 	// And it must not have been marked read as a side effect.
-	held, err := s.HeldSubmissions(store.AllForms(), 10, 0)
+	held, err := s.HeldSubmissions(access.AllForms(), 10, 0)
 	if err != nil {
 		t.Fatalf("HeldSubmissions: %v", err)
 	}

@@ -1,4 +1,4 @@
-package store
+package access
 
 import (
 	"errors"
@@ -6,9 +6,11 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/barancezayirli/formward/internal/dbconn"
 )
 
-func newClient(t *testing.T, s *Store) OAuthClient {
+func newClient(t *testing.T, s *Accounts) OAuthClient {
 	t.Helper()
 	c, err := s.CreateOAuthClient("Claude", []string{"https://claude.example/cb"}, []string{"authorization_code", "refresh_token"})
 	if err != nil {
@@ -17,7 +19,7 @@ func newClient(t *testing.T, s *Store) OAuthClient {
 	return c
 }
 
-func newCode(t *testing.T, s *Store, c OAuthClient, userID string, formIDs []string) string {
+func newCode(t *testing.T, s *Accounts, c OAuthClient, userID string, formIDs []string) string {
 	t.Helper()
 	raw, err := s.CreateAuthCode(AuthCode{
 		ClientID:      c.ID,
@@ -37,7 +39,7 @@ func newCode(t *testing.T, s *Store, c OAuthClient, userID string, formIDs []str
 func acceptAll(AuthCode) bool { return true }
 
 // issue walks the code path end to end and returns the pair.
-func issue(t *testing.T, s *Store, c OAuthClient, userID string) TokenPair {
+func issue(t *testing.T, s *Accounts, c OAuthClient, userID string) TokenPair {
 	t.Helper()
 	pair, err := s.ExchangeAuthCode(newCode(t, s, c, userID, nil), acceptAll)
 	if err != nil {
@@ -46,7 +48,7 @@ func issue(t *testing.T, s *Store, c OAuthClient, userID string) TokenPair {
 	return pair
 }
 
-func mustBeLive(t *testing.T, s *Store, raw, what string) APIToken {
+func mustBeLive(t *testing.T, s *Accounts, raw, what string) APIToken {
 	t.Helper()
 	tok, err := s.GetAPIToken(raw)
 	if err != nil {
@@ -55,7 +57,7 @@ func mustBeLive(t *testing.T, s *Store, raw, what string) APIToken {
 	return tok
 }
 
-func mustBeDead(t *testing.T, s *Store, raw, what string) {
+func mustBeDead(t *testing.T, s *Accounts, raw, what string) {
 	t.Helper()
 	if _, err := s.GetAPIToken(raw); !errors.Is(err, ErrNotFound) {
 		t.Errorf("%s: GetAPIToken error = %v, want ErrNotFound", what, err)
@@ -216,9 +218,9 @@ func TestAnUnparseableUsedAtStillCountsAsUsed(t *testing.T) {
 
 // expireAll moves every expiry in table into the past. The store has no clock
 // to inject; this is the same instant a real expiry produces.
-func expireAll(t *testing.T, s *Store, table string) {
+func expireAll(t *testing.T, s *Accounts, table string) {
 	t.Helper()
-	if _, err := s.conn().Exec("UPDATE "+table+" SET expires_at = ?", sqliteTimestamp(time.Now().Add(-time.Minute))); err != nil {
+	if _, err := s.conn().Exec("UPDATE "+table+" SET expires_at = ?", dbconn.Timestamp(time.Now().Add(-time.Minute))); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -476,22 +478,6 @@ func TestDeletingAUserRemovesTheirGrants(t *testing.T) {
 	}
 }
 
-func TestTouchAPITokenRecordsGrantUse(t *testing.T) {
-	t.Parallel()
-	s := mustNew(t)
-	u := admin(t, s)
-	pair := issue(t, s, newClient(t, s), u.ID)
-	tok := mustBeLive(t, s, pair.Access, "access token")
-
-	touched(t, s, tok.ID)
-	// Access tokens rotate hourly, so their own last_used_at is lost with them;
-	// the grant is what the operator sees in Connected apps.
-	grants, _ := s.ListOAuthGrants(u.ID)
-	if len(grants) != 1 || grants[0].LastUsedAt.IsZero() {
-		t.Errorf("grant last used = %+v, want set", grants)
-	}
-}
-
 func TestCleanExpiredOAuth(t *testing.T) {
 	t.Parallel()
 	s := mustNew(t)
@@ -507,14 +493,14 @@ func TestCleanExpiredOAuth(t *testing.T) {
 	// An abandoned registration: no grant, older than the pruning window.
 	stale := newClient(t, s)
 	if _, err := s.conn().Exec("UPDATE oauth_clients SET created_at = ? WHERE id = ?",
-		sqliteTimestamp(time.Now().Add(-UnusedClientTTL-time.Hour)), stale.ID); err != nil {
+		dbconn.Timestamp(time.Now().Add(-UnusedClientTTL-time.Hour)), stale.ID); err != nil {
 		t.Fatal(err)
 	}
 	fresh := newClient(t, s)
 	// An approved client older than the window stays: pruning it would cascade
 	// to its grant and silently disconnect a working app.
 	if _, err := s.conn().Exec("UPDATE oauth_clients SET created_at = ? WHERE id = ?",
-		sqliteTimestamp(time.Now().Add(-48*time.Hour)), c.ID); err != nil {
+		dbconn.Timestamp(time.Now().Add(-48*time.Hour)), c.ID); err != nil {
 		t.Fatal(err)
 	}
 
@@ -546,10 +532,10 @@ func TestCleanExpiredOAuth(t *testing.T) {
 	expireAll(t, s2, "oauth_refresh_tokens")
 	// Codes are kept a day past expiry for replay detection; these are older.
 	if _, err := s2.conn().Exec("UPDATE oauth_auth_codes SET expires_at = ?",
-		sqliteTimestamp(time.Now().Add(-SpentCodeRetention-time.Minute))); err != nil {
+		dbconn.Timestamp(time.Now().Add(-SpentCodeRetention-time.Minute))); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s2.conn().Exec("UPDATE api_tokens SET expires_at = ?", sqliteTimestamp(time.Now().Add(-time.Minute))); err != nil {
+	if _, err := s2.conn().Exec("UPDATE api_tokens SET expires_at = ?", dbconn.Timestamp(time.Now().Add(-time.Minute))); err != nil {
 		t.Fatal(err)
 	}
 	if err := s2.CleanExpiredOAuth(); err != nil {
@@ -627,14 +613,14 @@ func TestMakeRoomForOAuthClientEvictsTheOldestPending(t *testing.T) {
 		c := newClient(t, s)
 		// Distinct ages, oldest first.
 		if _, err := s.conn().Exec("UPDATE oauth_clients SET created_at = ? WHERE id = ?",
-			sqliteTimestamp(time.Now().Add(-time.Duration(10-i)*time.Minute)), c.ID); err != nil {
+			dbconn.Timestamp(time.Now().Add(-time.Duration(10-i)*time.Minute)), c.ID); err != nil {
 			t.Fatal(err)
 		}
 		pending = append(pending, c)
 	}
 	approved := newClient(t, s)
 	if _, err := s.conn().Exec("UPDATE oauth_clients SET created_at = ? WHERE id = ?",
-		sqliteTimestamp(time.Now().Add(-time.Hour)), approved.ID); err != nil {
+		dbconn.Timestamp(time.Now().Add(-time.Hour)), approved.ID); err != nil {
 		t.Fatal(err)
 	}
 	issue(t, s, approved, u.ID)

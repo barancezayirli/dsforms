@@ -4,6 +4,8 @@ import (
 	"errors"
 	"testing"
 	"time"
+
+	"github.com/barancezayirli/formward/internal/access"
 )
 
 // How many were deleted, and which 50 a search shows (T9).
@@ -85,7 +87,7 @@ func TestSearchGivesTheNewestAndNotTheClosestMatch(t *testing.T) { // GRD-D24
 		}
 	}
 	for limit, want := range map[int]string{3: "newest middle oldest", 2: "newest middle", 1: "newest"} {
-		found, err := s.SearchSubmissions("boxes", AllForms(), limit)
+		found, err := s.SearchSubmissions("boxes", access.AllForms(), limit)
 		if err != nil {
 			t.Fatal(err)
 		}

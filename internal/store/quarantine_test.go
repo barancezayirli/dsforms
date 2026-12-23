@@ -6,6 +6,8 @@ import (
 	"reflect"
 	"testing"
 	"time"
+
+	"github.com/barancezayirli/formward/internal/access"
 )
 
 // seedForm creates a form to hang submissions off. Every quarantine test needs
@@ -43,7 +45,7 @@ func TestCreateHeldSubmissionStoresScoreAndSignals(t *testing.T) {
 		t.Fatalf("CreateHeldSubmission: %v", err)
 	}
 
-	held, err := s.HeldSubmissions(AllForms(), 10, 0)
+	held, err := s.HeldSubmissions(access.AllForms(), 10, 0)
 	if err != nil {
 		t.Fatalf("HeldSubmissions: %v", err)
 	}
@@ -137,7 +139,7 @@ func TestRestoreSubmission(t *testing.T) {
 		t.Error("a restored submission must land unread — it has never been seen")
 	}
 
-	held, err := s.HeldSubmissions(AllForms(), 10, 0)
+	held, err := s.HeldSubmissions(access.AllForms(), 10, 0)
 	if err != nil {
 		t.Fatalf("HeldSubmissions: %v", err)
 	}
@@ -185,7 +187,7 @@ func TestDeleteHeldCascadesSignals(t *testing.T) {
 		}
 	}
 
-	n, err := s.DeleteHeld([]string{"a", "b"}, AllForms())
+	n, err := s.DeleteHeld([]string{"a", "b"}, access.AllForms())
 	if err != nil {
 		t.Fatalf("DeleteHeld: %v", err)
 	}
@@ -193,7 +195,7 @@ func TestDeleteHeldCascadesSignals(t *testing.T) {
 		t.Errorf("DeleteHeld reported %d rows, want 2", n)
 	}
 
-	held, err := s.HeldSubmissions(AllForms(), 10, 0)
+	held, err := s.HeldSubmissions(access.AllForms(), 10, 0)
 	if err != nil {
 		t.Fatalf("HeldSubmissions: %v", err)
 	}
@@ -227,7 +229,7 @@ func TestDeleteHeldIgnoresAcceptedSubmissions(t *testing.T) {
 	// The reported count is now the direct evidence the is_held guard held: an
 	// accepted submission's id matches nothing, so nothing is deleted and
 	// nothing is claimed.
-	n, err := s.DeleteHeld([]string{"clean"}, AllForms())
+	n, err := s.DeleteHeld([]string{"clean"}, access.AllForms())
 	if err != nil {
 		t.Fatalf("DeleteHeld: %v", err)
 	}
@@ -246,7 +248,7 @@ func TestDeleteHeldIgnoresAcceptedSubmissions(t *testing.T) {
 func TestDeleteHeldEmptyIsNoOp(t *testing.T) {
 	t.Parallel()
 	s := mustNew(t)
-	n, err := s.DeleteHeld(nil, AllForms())
+	n, err := s.DeleteHeld(nil, access.AllForms())
 	if err != nil {
 		t.Errorf("DeleteHeld(nil) = %v, want nil", err)
 	}
@@ -330,7 +332,7 @@ func TestUpgradeFromPreQuarantineSchema(t *testing.T) {
 		[]SpamSignal{{Check: "markup", Field: "message", Match: "[url=", Weight: 6}}); err != nil {
 		t.Fatalf("CreateHeldSubmission after upgrade: %v", err)
 	}
-	held, err := s.HeldSubmissions(AllForms(), 10, 0)
+	held, err := s.HeldSubmissions(access.AllForms(), 10, 0)
 	if err != nil {
 		t.Fatalf("HeldSubmissions after upgrade: %v", err)
 	}
@@ -383,7 +385,7 @@ func TestDeleteHeldExceedsSQLiteVariableLimit(t *testing.T) {
 		ids = append(ids, fmt.Sprintf("absent%06d", i))
 	}
 
-	n, err := s.DeleteHeld(ids, AllForms())
+	n, err := s.DeleteHeld(ids, access.AllForms())
 	if err != nil {
 		t.Fatalf("DeleteHeld with %d ids: %v", len(ids), err)
 	}
@@ -483,7 +485,7 @@ func TestHeldCountForForm(t *testing.T) {
 func TestDeleteHeldWhereWithNoScopeDeletesNothing(t *testing.T) {
 	t.Parallel()
 	s := clearFixture(t)
-	for _, f := range []HeldFilter{{}, {Forms: OnlyForms(nil)}} {
+	for _, f := range []HeldFilter{{}, {Forms: access.OnlyForms(nil)}} {
 		n, err := deleteHeldWhere(s.conn(), f)
 		if err != nil || n != 0 {
 			t.Errorf("deleted %d (%v), want 0", n, err)

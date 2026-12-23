@@ -10,6 +10,7 @@ import (
 	"net/url"
 	"strings"
 
+	"github.com/barancezayirli/formward/internal/access"
 	"github.com/barancezayirli/formward/internal/store"
 )
 
@@ -26,7 +27,7 @@ const userContextKey contextKey = "user"
 // SessionStore is the interface the auth package needs from the store.
 type SessionStore interface {
 	GetSession(token string) (userID string, err error)
-	GetUserByID(id string) (store.User, error)
+	GetUserByID(id string) (access.User, error)
 }
 
 // CreateSessionCookie wraps a session token in an HTTP cookie.
@@ -153,12 +154,12 @@ func TryLater(page func(http.ResponseWriter)) http.Handler {
 }
 
 // UserFromContext retrieves the authenticated user from the request context.
-func UserFromContext(ctx context.Context) (store.User, bool) {
-	u, ok := ctx.Value(userContextKey).(store.User)
+func UserFromContext(ctx context.Context) (access.User, bool) {
+	u, ok := ctx.Value(userContextKey).(access.User)
 	return u, ok
 }
 
 // WithUser returns a context with the user stored. Used by middleware and tests.
-func WithUser(ctx context.Context, u store.User) context.Context {
+func WithUser(ctx context.Context, u access.User) context.Context {
 	return context.WithValue(ctx, userContextKey, u)
 }

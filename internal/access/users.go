@@ -1,4 +1,4 @@
-package store
+package access
 
 import (
 	"database/sql"
@@ -22,7 +22,7 @@ type User struct {
 }
 
 // GetUserByUsername looks up a user by username.
-func (s *Store) GetUserByUsername(username string) (User, error) {
+func (s *Accounts) GetUserByUsername(username string) (User, error) {
 	var u User
 	var isDefault int
 	err := s.conn().QueryRow(
@@ -40,7 +40,7 @@ func (s *Store) GetUserByUsername(username string) (User, error) {
 }
 
 // GetUserByID looks up a user by ID.
-func (s *Store) GetUserByID(id string) (User, error) {
+func (s *Accounts) GetUserByID(id string) (User, error) {
 	var u User
 	var isDefault int
 	err := s.conn().QueryRow(
@@ -55,7 +55,7 @@ func (s *Store) GetUserByID(id string) (User, error) {
 }
 
 // ListUsers returns all users.
-func (s *Store) ListUsers() ([]User, error) {
+func (s *Accounts) ListUsers() ([]User, error) {
 	rows, err := s.conn().Query(
 		"SELECT id, username, password, is_default_password, created_at FROM users ORDER BY created_at, id",
 	)
@@ -82,7 +82,7 @@ func (s *Store) ListUsers() ([]User, error) {
 
 // MinPasswordLength is the shortest password this instance will store.
 //
-// Enforced on write, in the store, because that is where all four *operator*
+// Enforced on write, in this package, because that is where all four *operator*
 // ways of setting a password converge: the admin form, the account page,
 // `formward user add` and `formward user set-password`. There was no check on any
 // of them, so an account could be created with an EMPTY password and would then
@@ -106,7 +106,7 @@ func (s *Store) ListUsers() ([]User, error) {
 // Deliberately not enforced on login. Existing accounts may hold shorter
 // passwords, and rejecting them at the door would lock people out of their own
 // data to fix a problem they cannot then log in to fix. Note this is not only
-// an upgrade concern: the seed in New writes a 5-character password, so a fresh
+// an upgrade concern: the seed in FirstAdmin writes a 5-character password, so a fresh
 // install starts with one too.
 const MinPasswordLength = 12
 
@@ -166,7 +166,7 @@ func unknownUserHash() []byte {
 }
 
 // CreateUser creates a new user with a bcrypt-hashed password.
-func (s *Store) CreateUser(username, password string) error {
+func (s *Accounts) CreateUser(username, password string) error {
 	hash, err := hashNewPassword(password)
 	if err != nil {
 		return err
@@ -184,7 +184,7 @@ func (s *Store) CreateUser(username, password string) error {
 
 // UpdatePassword stores a user's new password whatever the stored one is, for
 // the command that sets one. A page uses ChangePassword.
-func (s *Store) UpdatePassword(userID, newPassword string) error {
+func (s *Accounts) UpdatePassword(userID, newPassword string) error {
 	hash, err := hashNewPassword(newPassword)
 	if err != nil {
 		return err
@@ -202,7 +202,7 @@ func (s *Store) UpdatePassword(userID, newPassword string) error {
 // ChangePassword stores a new password for a user CheckPassword returned, while
 // the password that was checked is still the stored one, and ends every session
 // of that user. It returns the user with the new password.
-func (s *Store) ChangePassword(u User, newPassword string) (User, error) {
+func (s *Accounts) ChangePassword(u User, newPassword string) (User, error) {
 	hash, err := hashNewPassword(newPassword)
 	if err != nil {
 		return User{}, err
@@ -222,7 +222,7 @@ func (s *Store) ChangePassword(u User, newPassword string) (User, error) {
 // session of the user. All of it happens or none of it does. API tokens and
 // connected apps are left as they are. With checked, it happens only while that
 // is the stored hash. It answers false when there is no such row.
-func (s *Store) storePassword(userID, hash string, checked *string) (bool, error) {
+func (s *Accounts) storePassword(userID, hash string, checked *string) (bool, error) {
 	tx, err := s.conn().Begin()
 	if err != nil {
 		return false, err
@@ -248,7 +248,7 @@ func (s *Store) storePassword(userID, hash string, checked *string) (bool, error
 }
 
 // DeleteUser deletes a user. Fails if it's the last remaining user.
-func (s *Store) DeleteUser(id string) error {
+func (s *Accounts) DeleteUser(id string) error {
 	tx, err := s.conn().Begin()
 	if err != nil {
 		return fmt.Errorf("delete user: %w", err)
@@ -274,7 +274,7 @@ func (s *Store) DeleteUser(id string) error {
 }
 
 // HasDefaultPassword checks if a user still has the default password.
-func (s *Store) HasDefaultPassword(userID string) (bool, error) {
+func (s *Accounts) HasDefaultPassword(userID string) (bool, error) {
 	var isDefault int
 	err := s.conn().QueryRow(
 		"SELECT is_default_password FROM users WHERE id = ?",
@@ -289,7 +289,7 @@ func (s *Store) HasDefaultPassword(userID string) (bool, error) {
 // CheckPassword verifies a plaintext password against the stored hash for a user.
 // An unknown username costs one comparison, as a wrong password does, and gets
 // the same answer.
-func (s *Store) CheckPassword(username, password string) (User, error) {
+func (s *Accounts) CheckPassword(username, password string) (User, error) {
 	u, err := s.GetUserByUsername(username)
 	if errors.Is(err, sql.ErrNoRows) {
 		// The result is not used: no username, so no password is right.

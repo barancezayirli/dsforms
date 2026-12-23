@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/barancezayirli/formward/internal/access"
 	"github.com/barancezayirli/formward/internal/dbfail"
 	"github.com/barancezayirli/formward/internal/screen"
 	"github.com/barancezayirli/formward/internal/store"
@@ -300,7 +301,7 @@ func TestAnAgentGetsAPageHoweverManyRowsItAsksFor(t *testing.T) { // T15-AC2
 	if res := call(t, session, "delete_quarantined", map[string]any{"submission_ids": ids[:101]}); !res.IsError || !strings.Contains(resultText(res), "at most 100") {
 		t.Errorf("T15-AC2 101 messages to delete: %.200q, want it refused", resultText(res))
 	}
-	if n, err := h.store.CountHeld(store.HeldFilter{Forms: store.AllForms()}); err != nil || n != rows {
+	if n, err := h.store.CountHeld(store.HeldFilter{Forms: access.AllForms()}); err != nil || n != rows {
 		t.Errorf("T15-AC2 %d are held after that, want all %d (%v)", n, rows, err)
 	}
 	if out := decode[deleteCountOut](t, call(t, session, "delete_quarantined", map[string]any{"submission_ids": ids[:100]})); !out.OK || out.Deleted != 100 {

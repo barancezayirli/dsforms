@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/barancezayirli/formward/internal/access"
 	"github.com/barancezayirli/formward/internal/flash"
 	"github.com/barancezayirli/formward/internal/screen"
 	"github.com/barancezayirli/formward/internal/sender"
@@ -136,7 +137,7 @@ func whatGoes(n figure, none, unknown, one, many string) string {
 // Dashboard renders the admin dashboard with form list and stats.
 func (h *AdminHandler) Dashboard(w http.ResponseWriter, r *http.Request) {
 	// The list counts nothing, so the forms can be shown when the counts can't.
-	forms, err := h.Store.Forms(store.AllForms())
+	forms, err := h.Store.Forms(access.AllForms())
 	if err != nil {
 		h.broke(w, fmt.Errorf("dashboard: %w", err))
 		return
@@ -155,7 +156,7 @@ func (h *AdminHandler) Dashboard(w http.ResponseWriter, r *http.Request) {
 		return true
 	}
 
-	total, err := h.Store.CountAllSubmissions(store.AllForms())
+	total, err := h.Store.CountAllSubmissions(access.AllForms())
 	data.TotalAll = figure(total)
 	if failed("count submissions", err) {
 		data.TotalAll = unknownFigure
@@ -164,7 +165,7 @@ func (h *AdminHandler) Dashboard(w http.ResponseWriter, r *http.Request) {
 	// Counts and sparklines come from two grouped queries rather than a pair
 	// per form: an instance with fifty forms would otherwise issue a hundred
 	// queries to draw one page.
-	stats, err := h.Store.PerFormStats(store.AllForms())
+	stats, err := h.Store.PerFormStats(access.AllForms())
 	statsRead := !failed("per-form stats", err)
 	byForm := make(map[string]store.FormStats, len(stats))
 	for _, st := range stats {
@@ -319,7 +320,7 @@ func (h *AdminHandler) settings(w http.ResponseWriter, r *http.Request, typed st
 		title = "Form settings"
 	}
 	data.PageData = h.Shell(w, r, title, "forms")
-	stats, err := h.Store.PerFormStats(store.OnlyForms([]string{typed.ID}))
+	stats, err := h.Store.PerFormStats(access.OnlyForms([]string{typed.ID}))
 	switch {
 	case err != nil:
 		log.Printf("form settings: count %s: %v", typed.ID, err)

@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/barancezayirli/formward/internal/access"
 	"github.com/barancezayirli/formward/internal/screen"
 	"github.com/barancezayirli/formward/internal/store"
 )
@@ -86,7 +87,7 @@ func TestAnAddressLeftEmptyIsNoAddress(t *testing.T) { // GRD-D27
 		if err != nil {
 			t.Fatal(err)
 		}
-		held, err := in.s.HeldSubmissionsWhere(store.HeldFilter{Forms: store.OnlyForms([]string{"f"})}, 10, 0)
+		held, err := in.s.HeldSubmissionsWhere(store.HeldFilter{Forms: access.OnlyForms([]string{"f"})}, 10, 0)
 		if err != nil {
 			t.Fatal(err)
 		}

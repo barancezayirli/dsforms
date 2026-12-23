@@ -12,7 +12,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/barancezayirli/formward/internal/store"
+	"github.com/barancezayirli/formward/internal/access"
 )
 
 // What signing in does in the program as it is built, where passwords have
@@ -62,7 +62,7 @@ func TestACommandSaysThatAPasswordIsTooLong(t *testing.T) {
 		if !errors.As(err, &exit) || exit.ExitCode() != 1 {
 			t.Errorf("F2-R4 %s %s: %v, want exit 1", args[0], args[1], err)
 		}
-		if lines := strings.Split(string(out), "\n"); !slices.Contains(lines, "Error: "+store.ErrPasswordTooLong.Error()) {
+		if lines := strings.Split(string(out), "\n"); !slices.Contains(lines, "Error: "+access.ErrPasswordTooLong.Error()) {
 			t.Errorf("F2-R4 %s %s says %q, want the store's own sentence alone", args[0], args[1], out)
 		}
 	}

@@ -7,9 +7,9 @@ import (
 	"regexp"
 	"strings"
 
+	"github.com/barancezayirli/formward/internal/access"
 	"github.com/barancezayirli/formward/internal/redact"
 	"github.com/barancezayirli/formward/internal/sender"
-	"github.com/barancezayirli/formward/internal/store"
 )
 
 // TemplatePartials are the shared template files every page is parsed with,
@@ -58,7 +58,7 @@ func TemplateFuncs() template.FuncMap {
 		"replyTo":     sender.ReplyTo,
 		"preview":     sender.Preview,
 		"count":       sender.Count,
-		"minPassword": func() int { return store.MinPasswordLength },
+		"minPassword": func() int { return access.MinPasswordLength },
 	}
 }
 
