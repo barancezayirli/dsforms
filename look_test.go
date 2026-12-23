@@ -627,20 +627,42 @@ func TestTheStylesheetNamesTheTasksThatAreLeft(t *testing.T) {
 	}
 }
 
-// The marked row of a list has round corners by the radius of its outer cells. In a table
-// with collapsed borders a cell has none: Firefox holds to that, and Chromium, which the
-// browser tests run in, draws them all the same.
-func TestAListLetsItsCellsHaveRoundCorners(t *testing.T) { // T7, U8
+// A marked row has round corners by the radius of its outer cells. Firefox cuts the
+// background of a cell by it and never that of the row, and Chromium, which the browser
+// tests run in, cuts both. So where a list is a table its cells have the tint, and the row
+// has nothing under them. Stacked rows have a radius of their own (e2e/parts.spec.ts).
+func TestAMarkedRowHasItsTintOnItsCells(t *testing.T) { // T7, U8
 	t.Parallel()
 	css := blankNonCode(allCSS(t))
-	if found := regexp.MustCompile(`(?i)border-collapse\s*:\s*collapse`).FindAllString(css, -1); len(found) > 0 {
-		t.Errorf("U8 the stylesheet has %q", found)
-	}
-	list := ""
-	for _, rule := range regexp.MustCompile(`(?m)^\.list\s*\{([^}]*)\}`).FindAllStringSubmatch(css, -1) {
-		list += rule[1]
-	}
-	if !regexp.MustCompile(`border-spacing\s*:\s*0\s*(?:;|$)`).MatchString(list) {
-		t.Errorf("U8 a list does not say that its cells touch: %q", list)
+	narrow := regexp.MustCompile(`@(?:media|container)[^{};]*(?:max-width|<=)[^{};]*\{(?:[^{}]*\{[^{}]*\})*[^{}]*\}`)
+	css = narrow.ReplaceAllString(css, "")
+	background := regexp.MustCompile(`(?:^|[;\s])background(?:-color)?\s*:\s*([^;]+)`)
+	for _, state := range []string{".on", ":hover"} {
+		last := map[string]string{} // of the row and of its cells, what the last rule says
+		for _, rule := range regexp.MustCompile(`([^{};]+)\{([^{}]*)\}`).FindAllStringSubmatch(css, -1) {
+			says := background.FindAllStringSubmatch(rule[2], -1)
+			if says == nil {
+				continue
+			}
+			// ":is(a, b)" has a comma too, and stays whole.
+			for _, selector := range regexp.MustCompile(`(?:[^,()]|\([^()]*\))+`).FindAllString(rule[1], -1) {
+				m := regexp.MustCompile(`^\.list(?: |:not\([^()]*\) ).*\btr((?:[.:][\w-]+(?:\([^()]*\))?)+)(\s*>\s*td|\s+td)?$`).FindStringSubmatch(strings.TrimSpace(selector))
+				if m == nil || !strings.Contains(m[1], state) {
+					continue
+				}
+				part := "row"
+				if m[2] != "" {
+					part = "cells"
+				}
+				last[part] = strings.TrimSpace(says[len(says)-1][1])
+			}
+		}
+		bare := regexp.MustCompile(`^(?:none|transparent|0)?$`)
+		if row, said := last["row"]; !said || !bare.MatchString(row) {
+			t.Errorf("U8 the row of a table that is %q has the background %q, want none said there", state, row)
+		}
+		if bare.MatchString(last["cells"]) {
+			t.Errorf("U8 the cells of a row that is %q have no tint: %q", state, last["cells"])
+		}
 	}
 }

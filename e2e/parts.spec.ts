@@ -81,6 +81,26 @@ test('T7: a row that is pointed at or picked has round corners', async ({ page, 
   }
 });
 
+// Firefox rounds a cell's background and not a row's (U8), and in a stacked row the cells leave gaps between them.
+test('T7: a marked row has its tint on its cells in a table, and on itself where it is stacked', async ({ page, seeded }) => {
+  await signIn(page);
+  const seen = new Set<string>();
+  for (const [path, width] of [['/admin', 1280], ['/admin', 390], ['/admin/quarantine', 1280], ['/admin/quarantine', 700], ['/admin/quarantine', 390]] as const) {
+    await page.setViewportSize({ width, height: 800 });
+    await page.goto(path);
+    const row = page.getByRole('main').locator('tbody tr').filter({ has: page.locator(`a[href*="${path === '/admin' ? seeded.form.id : seeded.held.id}"]`) });
+    await row.hover();
+    const has = await row.evaluate((tr) => {
+      const tint = (el: Element) => { const s = getComputedStyle(el); return s.backgroundColor !== 'rgba(0, 0, 0, 0)' || s.backgroundImage !== 'none'; };
+      const cells = [...tr.children].filter((td) => td.checkVisibility());
+      return { table: getComputedStyle(tr).display === 'table-row', row: tint(tr), cells: cells.filter(tint).length, all: cells.length };
+    });
+    seen.add(`${has.table ? 'a table' : 'stacked'}`);
+    expect.soft(has, `${path} at ${width}`).toEqual({ ...has, row: !has.table, cells: has.table ? has.all : 0 });
+  }
+  expect([...seen].sort(), 'both ways a list is drawn').toEqual(['a table', 'stacked']);
+});
+
 test.describe('the page numbers under a list', () => {
   test.use({ ...inOwnApp, viewport: phone });
   test('T7: on a phone each is 44 px to tap', async ({ page }) => {

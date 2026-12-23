@@ -21,7 +21,7 @@ Commits: those with `Tests: phase-1/fix-last`. All were green on a rough build i
 | U5 | users_page_test.go | red |
 | U6 | signing_in_test.go: the sign-in page in six states, and an app that is let in or refused | red; the app's two green |
 | U7 | e2e/quarantine.spec.ts: the six buttons at 1280 | red |
-| U8 | look_test.go: a list whose cells can have round corners in every browser | red |
+| U8 | look_test.go: in a table a marked row has its tint on its cells, and none under them; e2e/parts.spec.ts: a stacked row has it on itself, also at 700 px | red |
 | U9 | rules_page_test.go: the example is an address, and the reason may be left out | red |
 | C1 | internal/letter/fill_test.go: a place in an address, beside one and on the line after | red |
 | C3 | digest_zone_test.go: the built program's log with five settings of `TZ` | red |
