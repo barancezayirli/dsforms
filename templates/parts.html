@@ -53,7 +53,7 @@
      direction. Strength, the least number of letters of a new password, draws
      how strong it is under the field. */}}
 {{define "field"}}
-<div class="{{if eq (print .Type) "tick"}}field-picks{{else}}field{{end}}">
+<div {{if ne (print .Type) "tick"}}class="field"{{end}}>
   {{if ne (print .Type) "tick"}}<label for="{{.Name}}">{{.Label}}</label>{{end}}
   {{if eq (print .Type) "textarea"}}
   <textarea id="{{.Name}}" name="{{.Name}}" dir="auto" {{if .Required}}required{{end}} {{if .Autofocus}}autofocus{{end}} {{with .Placeholder}}placeholder="{{.}}"{{end}}
