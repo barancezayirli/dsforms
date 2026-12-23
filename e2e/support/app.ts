@@ -1,7 +1,7 @@
 // The program under test: started on a free port and a new empty folder, and stopped again.
 import { spawn } from 'node:child_process';
 import { mkdtempSync, rmSync } from 'node:fs';
-import { connect, createServer, type AddressInfo } from 'node:net';
+import { connect, createServer, type AddressInfo, type Server } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -34,15 +34,20 @@ const HOST = '127.0.0.1';
 const PORT_TRIES = 5;
 const STOP_MS = 5_000;
 
-const freePort = () =>
-  new Promise<number>((resolve, reject) => {
-    const server = createServer();
-    server.on('error', reject);
-    server.listen(0, HOST, () => {
-      const { port } = server.address() as AddressInfo;
-      server.close(() => resolve(port));
-    });
+/** Resolves with its port once the server listens: on every address when no host is given. Port 0 is any free one. */
+export const listen = (server: Server, port: number, host?: string) =>
+  new Promise<number>((ready, failed) => {
+    server.once('error', failed);
+    server.listen(port, host, () => ready((server.address() as AddressInfo).port));
   });
+
+/** A port nobody has on 127.0.0.1. Somebody else can be given it before it is used. */
+export async function freePort(): Promise<number> {
+  const server = createServer();
+  const port = await listen(server, 0, HOST);
+  await new Promise((closed) => server.close(closed));
+  return port;
+}
 
 /** Whether something accepts a connection there. It is sent nothing. */
 const taken = (port: number) =>
@@ -80,8 +85,25 @@ const settings = (folder: string, port: number, mail: StartOptions['mail']): Rec
   }),
 });
 
-/** The program ended because something else had its port. */
-class PortTaken extends Error {}
+/** Something else has the port. */
+export class PortTaken extends Error {}
+
+/** Does `start` on a port that `pickPort` proposes, and on another when that one was taken, five at most. */
+export async function onAPort<T>(pickPort: () => Promise<number>, start: (port: number) => Promise<T>): Promise<T> {
+  const tried: number[] = [];
+  let last = '';
+  while (tried.length < PORT_TRIES) {
+    const port = await pickPort();
+    tried.push(port);
+    try {
+      return await start(port);
+    } catch (err) {
+      if (!(err instanceof PortTaken)) throw err;
+      last = err.message;
+    }
+  }
+  throw new Error(`every port tried was taken: ${tried.join(', ')}. The last time: ${last}`);
+}
 
 /**
  * Starts the program and resolves once it answers. When it can't, nothing of it is left, and the error holds the
@@ -90,24 +112,11 @@ class PortTaken extends Error {}
  * A port that was free can be taken before the program listens on it, by any outgoing connection. Then the program is
  * started anew on another. However else it ends, it is not tried again.
  */
-export async function startApp({ pickPort = freePort, ...options }: StartOptions): Promise<App> {
-  const tried: number[] = [];
-  let last = '';
-  while (tried.length < PORT_TRIES) {
-    const port = await pickPort();
-    tried.push(port);
-    if (await taken(port)) {
-      last = 'something already answers there';
-      continue;
-    }
-    try {
-      return await startOn(port, options);
-    } catch (err) {
-      if (!(err instanceof PortTaken)) throw err;
-      last = err.message;
-    }
-  }
-  throw new Error(`every port tried was taken: ${tried.join(', ')}. The last time: ${last}`);
+export function startApp({ pickPort = freePort, ...options }: StartOptions): Promise<App> {
+  return onAPort(pickPort, async (port) => {
+    if (await taken(port)) throw new PortTaken('something already answers there');
+    return startOn(port, options);
+  });
 }
 
 async function startOn(port: number, { binary, deadlineMs = 30_000, mail, env }: Omit<StartOptions, 'pickPort'>): Promise<App> {

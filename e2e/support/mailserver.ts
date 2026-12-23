@@ -1,5 +1,6 @@
 // A mail server on this computer that takes the call and never says a word, so an email to it stays on its way.
-import { createServer, type AddressInfo, type Socket } from 'node:net';
+import { createServer, type Socket } from 'node:net';
+import { listen } from './app.ts';
 
 export interface SilentMail {
   readonly host: string;
@@ -16,13 +17,10 @@ export async function silentMail(): Promise<SilentMail> {
     call.on('close', () => calls.delete(call));
     call.resume();
   });
-  await new Promise<void>((ready, failed) => {
-    server.once('error', failed);
-    server.listen(0, host, ready);
-  });
+  const port = await listen(server, 0, host);
   return {
     host,
-    port: (server.address() as AddressInfo).port,
+    port,
     stop: () => new Promise((done) => {
       server.close(() => done());
       for (const call of calls) call.destroy();

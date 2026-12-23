@@ -1,6 +1,7 @@
 import { existsSync, readFileSync } from 'node:fs';
+import { createServer } from 'node:net';
 import { join } from 'node:path';
-import { startApp, type App } from './support/app.ts';
+import { freePort, listen, startApp, type App } from './support/app.ts';
 import { alive, expect, otherCopy, program, test } from './support/harness.ts';
 
 // The start and stop of one program. These start a small one in its place, so nothing is built here.
@@ -101,9 +102,14 @@ test('T2-AC1: a port another copy of the app answers on is left alone, and anoth
     const free = await otherCopy();
     await free.stop();
     const ports = [other.port, free.port];
+    const note = join(scratch, 'note.json');
     const app = await start({
-      binary: program(scratch, 'app', answering(join(scratch, 'note.json'))),
-      pickPort: async () => ports.shift()!,
+      binary: program(scratch, 'app', answering(note)),
+      pickPort: async () => {
+        // On macOS a program can listen beside a copy that has all addresses, so being refused there is not enough.
+        expect(existsSync(note), 'it was started on the port of the other copy').toBe(false);
+        return ports.shift()!;
+      },
     });
     expect(app.url).toBe(`http://127.0.0.1:${free.port}`);
     expect(other.requests, 'what the tests asked the other copy').toEqual([]);
@@ -116,11 +122,13 @@ test('T2-AC1: a port another copy of the app answers on is left alone, and anoth
 test('T2-AC1: when every port it tries is taken, it gives up and says so', async ({ scratch }) => {
   const other = await otherCopy();
   try {
+    const note = join(scratch, 'note.json');
     const starting = start({
-      binary: program(scratch, 'app', answering(join(scratch, 'note.json'))),
+      binary: program(scratch, 'app', answering(note)),
       pickPort: async () => other.port,
     });
     await expect(starting).rejects.toThrow(new RegExp(`\\b${other.port}\\b`));
+    expect(existsSync(note), 'it was started on the port of the other copy').toBe(false);
     expect(other.requests).toEqual([]);
   } finally {
     await other.stop();
@@ -181,4 +189,47 @@ test('T2-AC1: a program that never answers is stopped at the deadline, and the e
   const [pid, dataFile] = readFileSync(note, 'utf8').trim().split(' ');
   expect(alive(Number(pid))).toBe(false);
   expect(existsSync(join(dataFile, '..'))).toBe(false);
+});
+
+test.describe('the other copy these tests start', () => {
+  test('T2-AC1: nobody else can listen on its port while it runs, on this computer alone or on every address', async () => {
+    const other = await otherCopy();
+    const somebody = [createServer(), createServer()];
+    try {
+      await expect(listen(somebody[0], other.port, '127.0.0.1')).rejects.toThrow(/EADDRINUSE/);
+      await expect(listen(somebody[1], other.port)).rejects.toThrow(/EADDRINUSE/);
+      expect(await (await fetch(`http://127.0.0.1:${other.port}/`)).text()).toBe('ok');
+      expect(other.requests).toEqual(['GET /']);
+    } finally {
+      for (const server of somebody) server.close();
+      await other.stop();
+    }
+  });
+
+  test('T2-AC1: it leaves a port somebody has on this computer alone, and takes another', async () => {
+    const somebody = createServer((socket) => socket.destroy());
+    const taken = await listen(somebody, 0, '127.0.0.1');
+    let picked = 0;
+    const other = await otherCopy(async () => (picked++ === 0 ? taken : freePort()));
+    try {
+      expect(picked, 'the ports it asked for').toBeGreaterThan(1);
+      expect(other.port).not.toBe(taken);
+      expect(await (await fetch(`http://127.0.0.1:${other.port}/`)).text()).toBe('ok');
+    } finally {
+      somebody.close();
+      await other.stop();
+    }
+  });
+
+  test('T2-AC1: when every port is taken it gives up after five, and names them', async () => {
+    const somebody = createServer((socket) => socket.destroy());
+    const taken = await listen(somebody, 0, '127.0.0.1');
+    let picked = 0;
+    try {
+      await expect(otherCopy(async () => (picked++, taken))).rejects.toThrow(new RegExp(`\\b${taken}\\b`));
+      expect(picked).toBe(5);
+    } finally {
+      somebody.close();
+    }
+  });
 });
