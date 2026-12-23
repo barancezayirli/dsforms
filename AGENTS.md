@@ -186,6 +186,7 @@ main.go        config, store, start — no logic; routes.go builds the handlers
         │     ├── access                people, sessions, tokens, connected apps: their SQL
         │     └── dbconn                opening a database, its queue of writers
         ├── screen                      the hold/accept decision, sealed
+        ├── roles                       what each role may do in an organization
         ├── mcpserver                   the MCP surface; owns the token scopes
         ├── redact                      what a stranger wrote that is not language
         ├── letter                      the one layout of an email, and its blanks
@@ -206,17 +207,17 @@ Nothing else crosses that edge, and `mcpserver` imports no handler.
 
 Verified with `go list -f '{{join .Imports "\n"}}'`, not from memory:
 
-- `handler` → access, auth, backup, dbconn, flash, letter, mcpserver, oauth, ratelimit, redact, safe, screen, sender, sqlfile, store, underway, urlsafe
+- `handler` → access, auth, backup, dbconn, flash, letter, mcpserver, oauth, ratelimit, redact, roles, safe, screen, sender, sqlfile, store, underway, urlsafe
 - `cli` → access, backup, config, mcpserver, plan, sender, service, store
 - `orgs` (opens, keeps and closes the databases of organizations; no page, no HTTP) → store, underway, urlsafe
 - `service` (the main database of the hosted service) → access, dbconn, plan, sender, sqlfile
 - `store` → access, dbconn, plan, screen, sender, sqlfile · `access` → dbconn, sender, underway · `dbconn` → sqlfile
 - `screen` → sender · `config` → screen, sqlfile, urlsafe · `broadcaster` → letter, safe, store, underway
-- `mcpserver` → access, redact, screen, store
+- `mcpserver` → access, redact, roles, screen, store
 - `auth` → access, store · `webhook` → sender, store · `mail` → letter, sender, store · `ratelimit` → underway · `underway` → safe
 - `backup` → sqlfile
 - `letter` → sender
-- `flash`, `oauth`, `plan` (what a plan of the hosted service allows), `redact`, `safe`, `sender`, `sqlfile` and `urlsafe` import nothing from `internal/`
+- `flash`, `oauth`, `plan` (what a plan of the hosted service allows), `redact`, `roles`, `safe`, `sender`, `sqlfile` and `urlsafe` import nothing from `internal/`
 
 `backup` used to import `store`, for the one parameter of a restore, which called
 methods on it. Naming those in an interface `backup` declares itself dropped the
@@ -230,6 +231,12 @@ diagram claimed `mail` for two rounds because nobody did, and it claimed
 `broadcaster` imports `screen` until someone did.
 
 **Rules that follow:**
+
+- **Who may do what is `internal/roles`, one table.** A route says its action where
+  it is registered (`may(roles.Delete)`, `Base.Asking`), or why it asks none
+  (`handler.Open`); a tool stands in `toolActions` of `mcpserver`; a button asks
+  the same action as its route (`{{if .Can "delete"}}`). No handler and no
+  template names a role. Nobody said who: nobody may.
 
 - **An email is a `letter.Letter`, and only `mail` sends it.** `letter` makes both
   versions; `mail` writes the head, in one function. `letter` asks `sender`, to
@@ -744,6 +751,7 @@ internal/
                          invites, plans: their SQL
   orgs/                  the databases of the organizations: opened, kept, closed
   plan/                  what a plan of the hosted service allows
+  roles/                 what each role may do in an organization
   auth/ flash/           sessions, one-time messages
   screen/                the hold/accept decision; implementation sealed
                          under screen/internal/{addr,rules,score,repeat}

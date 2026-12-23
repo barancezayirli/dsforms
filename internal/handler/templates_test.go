@@ -16,6 +16,7 @@ import (
 
 	"github.com/barancezayirli/formward/internal/access"
 	"github.com/barancezayirli/formward/internal/ratelimit"
+	"github.com/barancezayirli/formward/internal/roles"
 	"github.com/barancezayirli/formward/internal/screen"
 	"github.com/barancezayirli/formward/internal/sender"
 	"github.com/barancezayirli/formward/internal/store"
@@ -174,7 +175,7 @@ func populatedPageDataAt(root string) map[string]any {
 	// silently skips a {{if}} in base.html, which is the failure this whole test
 	// exists to catch: Query unset meant search.html rendered its empty state and
 	// the entire results branch never executed.
-	shell := PageData{Root: root, Title: "T", Active: "forms", CurrentUser: access.User{Username: "admin"},
+	shell := PageData{Root: root, Who: roles.Everything(), Title: "T", Active: "forms", CurrentUser: access.User{Username: "admin"},
 		Flash: &FlashData{Type: "success", Message: "done"}, Version: "v1", Degraded: true,
 		Query: "jane",
 		Nav:   store.NavCounts{Unread: 3, Held: 12, Waitlist: 2},
@@ -227,6 +228,8 @@ func populatedPageDataAt(root string) map[string]any {
 				accessChoice{Scopes: []string{"read"}, Forms: []string{"f1"}, AllForms: false},
 				[]store.FormSummary{{Form: form}})},
 		"backups.html": backupPageData{PageData: shell},
+		"role_no.html": refusedPage{PageData: shell, Text: "You are a member of Acme: you read messages and mark them.",
+			Names: []refusedName{{Name: "ada@example.com"}, {Before: " and ", Name: "ben@example.com"}}, Then: "can change your role."},
 		"waitlists.html": waitlistListData{PageData: shell,
 			Waitlists: []store.WaitlistSummary{{Waitlist: wl, EntryCount: 42}}},
 		"waitlist_new.html":  waitlistFormData{PageData: shell, Waitlist: wl, BaseURL: "https://x.example"},
@@ -318,6 +321,7 @@ var pageMarkers = map[string][]string{
 	"search.html":            {"/admin/forms/f1/submissions/s1", "jane"},
 	"quarantine.html":        {"/admin/quarantine/s1/restore", "Link markup"},
 	"dashboard.html":         {"/admin/forms/f1"},
+	"role_no.html":           {"ben@example.com"},
 	"form_detail.html":       {"/admin/forms/f1/submissions/s1", "Contains hidden instructions"},
 	"home.html":              {"203.0.113.5", "Contact", "Jane"},
 	"rules.html":             {"spam.example", "can never match"},

@@ -16,6 +16,7 @@ import (
 	"github.com/barancezayirli/formward/internal/handler"
 	"github.com/barancezayirli/formward/internal/mail"
 	"github.com/barancezayirli/formward/internal/ratelimit"
+	"github.com/barancezayirli/formward/internal/roles"
 	"github.com/barancezayirli/formward/internal/screen"
 	"github.com/barancezayirli/formward/internal/store"
 	"github.com/barancezayirli/formward/internal/underway"
@@ -48,6 +49,12 @@ type serverDeps struct {
 	// hosted service the main database, as one organization asks it. It says that this
 	// is the table of one organization of the service, and is nil on an install.
 	people *access.Accounts
+	// everyone is what everybody who signs in may do, and their agents: roles.Everything()
+	// on an install. The hosted service leaves it out, and says it at each request.
+	everyone roles.Who
+	// member says of an organization of the hosted service what its pages and its agents
+	// ask: who the organization is, and what a person may do in it now. nil on an install.
+	member organizationMember
 	// screener is given where what it remembers is to outlive these routes; nil makes
 	// one here.
 	screener *screen.Screener
@@ -56,6 +63,13 @@ type serverDeps struct {
 // sendersKnown is how many pairs of a form and an IP are remembered, for an install and
 // for each organization.
 const sendersKnown = 10000
+
+// organizationMember is what the front door knows of an organization and its people.
+type organizationMember interface {
+	handler.Team
+	// Who is what somebody may do in it now, and access.ErrNotFound when they are not in it.
+	Who(userID string) (roles.Who, error)
+}
 
 // organizationStore is what an organization of the hosted service asks where both are
 // needed: the people and what lets them in from the main database, everything else from
@@ -128,6 +142,10 @@ func routes(d serverDeps) *chi.Mux {
 		Templates: d.templates,
 		Root:      d.root,
 		Hosted:    hosted,
+		Everyone:  d.everyone,
+	}
+	if d.member != nil {
+		base.Team = d.member
 	}
 
 	// public is base for what answers outside the pages of the app, whose error
@@ -223,20 +241,20 @@ func routes(d serverDeps) *chi.Mux {
 		return d.store.DB().QueryRowContext(ctx, "SELECT 1").Scan(&ok)
 	}, d.templates, d.root)
 	// Every method but POST, which is named after it and so takes its place.
-	r.HandleFunc("/f/{formID}", visitors.NotAPost)
-	r.HandleFunc("/w/{waitlistID}", visitors.NotAPost)
-	r.With(limited(limiter, submitHandler.TooMany)).Post("/f/{formID}", submitHandler.Handle)
-	r.With(limited(limiter, waitlistSubmitHandler.TooMany)).Post("/w/{waitlistID}", waitlistSubmitHandler.Handle)
+	handler.Open(r, forVisitors).Handle("/f/{formID}", http.HandlerFunc(visitors.NotAPost))
+	handler.Open(r, forVisitors).Handle("/w/{waitlistID}", http.HandlerFunc(visitors.NotAPost))
+	handler.Open(r.With(limited(limiter, submitHandler.TooMany)), forVisitors).Post("/f/{formID}", submitHandler.Handle)
+	handler.Open(r.With(limited(limiter, waitlistSubmitHandler.TooMany)), forVisitors).Post("/w/{waitlistID}", waitlistSubmitHandler.Handle)
 
 	mountMCP(r, d, public)
 
 	// Embedded CSS, JS and the Inter woff2. Public and unauthenticated: the
 	// login page needs the stylesheet before anyone has a session.
-	r.Handle("/static/*", staticHandler())
+	handler.Open(r, publicFile).Handle("/static/*", staticHandler())
 
 	success := *adminHandler
 	success.Base = public
-	r.Get("/success", success.Success)
+	handler.Open(r, forVisitors).Get("/success", success.Success)
 
 	// The pages of the app, whose addresses start at /admin on an install and
 	// below the root of their organization on hosted. What is above stands
@@ -253,6 +271,7 @@ func routes(d serverDeps) *chi.Mux {
 			readable:    readable,
 			leaving:     auth.RequireAuth(people, d.root, http.HandlerFunc(authHandler.Logout)),
 			signedIn:    requireSignIn(people, d.root, base),
+			base:        base,
 		}, pageHandlers{
 			overview:   overviewHandler,
 			admin:      adminHandler,
@@ -272,11 +291,28 @@ func routes(d serverDeps) *chi.Mux {
 	return r
 }
 
+// Why a route asks nothing of a role.
+const (
+	forVisitors = "a visitor of a site, who signs in to nothing"
+	publicFile  = "a file that everybody may have"
+	signingIn   = "signing in and out, which is one's own"
+	ownAccount  = "one's own account"
+)
+
+// actionOf is what the table says of a route, asked with its handler: the action somebody has
+// to be allowed, or why there is none to ask for, such as a public page or one's own account.
+// It is false for a handler whose route says neither.
+func actionOf(h http.Handler) (action roles.Action, none string, ok bool) {
+	asks, ok := h.(handler.Asks)
+	return asks.Action, asks.None, ok
+}
+
 // signInGate is how somebody gets to the pages of the app: the sign-in, the sign-out, and what
 // stands before every other page.
 type signInGate struct {
 	home, loginPage, loginSubmit, logout http.HandlerFunc
 	readable, leaving, signedIn          func(http.Handler) http.Handler
+	base                                 handler.Base // what answers whoever a role keeps out
 }
 
 // pageHandlers answer the pages behind the sign-in. The front door of the hosted service
@@ -300,72 +336,72 @@ func appRoutes(r chi.Router, g signInGate, p pageHandlers, hosted bool) {
 	overviewHandler, adminHandler, searchHandler, quarantineHandler := p.overview, p.admin, p.search, p.quarantine
 	waitlistHandler, usersHandler, tokensHandler, backupHandler := p.waitlist, p.users, p.tokens, p.backup
 
-	r.Get("/", g.home)
-	r.Get("/admin/login", g.loginPage)
-	r.With(g.readable).Post("/admin/login", g.loginSubmit)
+	handler.Open(r, signingIn).Get("/", g.home)
+	handler.Open(r, signingIn).Get("/admin/login", g.loginPage)
+	handler.Open(r.With(g.readable), signingIn).Post("/admin/login", g.loginSubmit)
 
 	// The header goes before the sign-in is looked at: signing out of a sign-in
 	// that has ended already leaves as little behind. Whoever signs out while the
 	// sign-in can't be checked is signed out in this browser all the same: Logout
 	// clears the cookie and says when the session may still be open.
-	r.With(emptiesBrowserCache, g.leaving, g.readable).Post("/admin/logout", g.logout)
+	handler.Open(r.With(emptiesBrowserCache, g.leaving, g.readable), signingIn).Post("/admin/logout", g.logout)
 
 	r.Group(func(r chi.Router) {
 		r.Use(g.signedIn)
-		r.Use(g.readable)
-		r.Get("/admin", overviewHandler.Page)
-		r.Get("/admin/forms", adminHandler.Dashboard)
-		r.Get("/admin/forms/new", adminHandler.NewFormPage)
-		r.Post("/admin/forms/new", adminHandler.CreateForm)
-		r.Get("/admin/forms/{id}/edit", adminHandler.EditFormPage)
-		r.Post("/admin/forms/{id}/edit", adminHandler.EditForm)
-		r.Post("/admin/forms/{id}/delete", adminHandler.DeleteForm)
-		r.Get("/admin/forms/{id}", adminHandler.FormDetail)
-		r.Post("/admin/forms/{id}/read-all", adminHandler.MarkAllRead)
-		r.Post("/admin/forms/{id}/submissions/bulk-delete", adminHandler.BulkDeleteSubmissions)
-		r.Post("/admin/forms/{id}/test-webhook", adminHandler.TestWebhook)
-		r.Get("/admin/forms/{id}/export", adminHandler.ExportCSV)
-		r.Get("/admin/forms/{formID}/submissions/{subID}", adminHandler.SubmissionDetail)
-		r.Post("/admin/submissions/{id}/delete", adminHandler.DeleteSubmission)
-		r.Get("/admin/search", searchHandler.Page)
-		r.Get("/admin/quarantine", quarantineHandler.Page)
-		r.Post("/admin/quarantine/{id}/restore", quarantineHandler.Restore)
-		r.Post("/admin/quarantine/{id}/report", quarantineHandler.Report)
-		r.Post("/admin/quarantine/delete", quarantineHandler.Delete)
-		r.Post("/admin/quarantine/picked", quarantineHandler.Picked)
-		r.Post("/admin/quarantine/empty", quarantineHandler.Empty)
-		r.Get("/admin/rules", quarantineHandler.RulesPage)
-		r.Post("/admin/rules", quarantineHandler.AddRule)
-		r.Post("/admin/rules/{id}/delete", quarantineHandler.DeleteRule)
-		r.Get("/admin/waitlists", waitlistHandler.List)
-		r.Get("/admin/waitlists/new", waitlistHandler.NewPage)
-		r.Post("/admin/waitlists/new", waitlistHandler.Create)
-		r.Get("/admin/waitlists/{id}/edit", waitlistHandler.EditPage)
-		r.Post("/admin/waitlists/{id}/edit", waitlistHandler.Edit)
-		r.Post("/admin/waitlists/{id}/delete", waitlistHandler.Delete)
-		r.Get("/admin/waitlists/{id}", waitlistHandler.Detail)
-		r.Get("/admin/waitlists/{id}/export", waitlistHandler.ExportCSV)
-		r.Post("/admin/waitlists/{id}/entries/{entryID}/delete", waitlistHandler.DeleteEntry)
-		r.Get("/admin/waitlists/{id}/broadcast", waitlistHandler.BroadcastPage)
-		r.Post("/admin/waitlists/{id}/broadcast", waitlistHandler.CreateBroadcast)
-		r.Get("/admin/waitlists/{id}/broadcasts/{bid}", waitlistHandler.BroadcastDetail)
-		r.Get("/admin/tokens", tokensHandler.Page)
-		r.Get("/admin/tokens/new", tokensHandler.NewPage)
-		r.Post("/admin/tokens", tokensHandler.Create)
-		r.Post("/admin/tokens/{id}/delete", tokensHandler.Delete)
-		r.Post("/admin/tokens/grants/{id}/delete", tokensHandler.RevokeGrant)
+		may := func(a roles.Action) handler.Routes { return g.base.Asking(r, a, g.readable) }
+		may(roles.Read).Get("/admin", overviewHandler.Page)
+		may(roles.Read).Get("/admin/forms", adminHandler.Dashboard)
+		may(roles.Forms).Get("/admin/forms/new", adminHandler.NewFormPage)
+		may(roles.Forms).Post("/admin/forms/new", adminHandler.CreateForm)
+		may(roles.Forms).Get("/admin/forms/{id}/edit", adminHandler.EditFormPage)
+		may(roles.Forms).Post("/admin/forms/{id}/edit", adminHandler.EditForm)
+		may(roles.Forms).Post("/admin/forms/{id}/delete", adminHandler.DeleteForm)
+		may(roles.Read).Get("/admin/forms/{id}", adminHandler.FormDetail)
+		may(roles.Mark).Post("/admin/forms/{id}/read-all", adminHandler.MarkAllRead)
+		may(roles.Delete).Post("/admin/forms/{id}/submissions/bulk-delete", adminHandler.BulkDeleteSubmissions)
+		may(roles.Forms).Post("/admin/forms/{id}/test-webhook", adminHandler.TestWebhook)
+		may(roles.Export).Get("/admin/forms/{id}/export", adminHandler.ExportCSV)
+		may(roles.Read).Get("/admin/forms/{formID}/submissions/{subID}", adminHandler.SubmissionDetail)
+		may(roles.Delete).Post("/admin/submissions/{id}/delete", adminHandler.DeleteSubmission)
+		may(roles.Read).Get("/admin/search", searchHandler.Page)
+		may(roles.Read).Get("/admin/quarantine", quarantineHandler.Page)
+		may(roles.Mark).Post("/admin/quarantine/{id}/restore", quarantineHandler.Restore)
+		may(roles.Mark).Post("/admin/quarantine/{id}/report", quarantineHandler.Report)
+		may(roles.Delete).Post("/admin/quarantine/delete", quarantineHandler.Delete)
+		may(roles.Mark).Post("/admin/quarantine/picked", quarantineHandler.Picked)
+		may(roles.Delete).Post("/admin/quarantine/empty", quarantineHandler.Empty)
+		may(roles.Rules).Get("/admin/rules", quarantineHandler.RulesPage)
+		may(roles.Rules).Post("/admin/rules", quarantineHandler.AddRule)
+		may(roles.Rules).Post("/admin/rules/{id}/delete", quarantineHandler.DeleteRule)
+		may(roles.Read).Get("/admin/waitlists", waitlistHandler.List)
+		may(roles.Waitlists).Get("/admin/waitlists/new", waitlistHandler.NewPage)
+		may(roles.Waitlists).Post("/admin/waitlists/new", waitlistHandler.Create)
+		may(roles.Waitlists).Get("/admin/waitlists/{id}/edit", waitlistHandler.EditPage)
+		may(roles.Waitlists).Post("/admin/waitlists/{id}/edit", waitlistHandler.Edit)
+		may(roles.Waitlists).Post("/admin/waitlists/{id}/delete", waitlistHandler.Delete)
+		may(roles.Read).Get("/admin/waitlists/{id}", waitlistHandler.Detail)
+		may(roles.Export).Get("/admin/waitlists/{id}/export", waitlistHandler.ExportCSV)
+		may(roles.Delete).Post("/admin/waitlists/{id}/entries/{entryID}/delete", waitlistHandler.DeleteEntry)
+		may(roles.Send).Get("/admin/waitlists/{id}/broadcast", waitlistHandler.BroadcastPage)
+		may(roles.Send).Post("/admin/waitlists/{id}/broadcast", waitlistHandler.CreateBroadcast)
+		may(roles.Send).Get("/admin/waitlists/{id}/broadcasts/{bid}", waitlistHandler.BroadcastDetail)
+		may(roles.OwnTokens).Get("/admin/tokens", tokensHandler.Page)
+		may(roles.OwnTokens).Get("/admin/tokens/new", tokensHandler.NewPage)
+		may(roles.OwnTokens).Post("/admin/tokens", tokensHandler.Create)
+		may(roles.OwnTokens).Post("/admin/tokens/{id}/delete", tokensHandler.Delete)
+		may(roles.OwnTokens).Post("/admin/tokens/grants/{id}/delete", tokensHandler.RevokeGrant)
 		if hosted {
 			return
 		}
-		r.Get("/admin/users", usersHandler.ListUsers)
-		r.Get("/admin/users/new", usersHandler.NewUserPage)
-		r.Post("/admin/users/new", usersHandler.CreateUser)
-		r.Post("/admin/users/{id}/delete", usersHandler.DeleteUser)
-		r.Get("/admin/account", usersHandler.AccountPage)
-		r.Post("/admin/account/password", usersHandler.UpdatePassword)
-		r.Get("/admin/backups", backupHandler.Page)
-		r.Get("/admin/backups/export", backupHandler.Export)
-		r.With(noHurry).Post("/admin/backups/import", backupHandler.Import)
+		may(roles.People).Get("/admin/users", usersHandler.ListUsers)
+		may(roles.People).Get("/admin/users/new", usersHandler.NewUserPage)
+		may(roles.People).Post("/admin/users/new", usersHandler.CreateUser)
+		may(roles.People).Post("/admin/users/{id}/delete", usersHandler.DeleteUser)
+		handler.Open(r.With(g.readable), ownAccount).Get("/admin/account", usersHandler.AccountPage)
+		handler.Open(r.With(g.readable), ownAccount).Post("/admin/account/password", usersHandler.UpdatePassword)
+		may(roles.Owners).Get("/admin/backups", backupHandler.Page)
+		may(roles.Owners).Get("/admin/backups/export", backupHandler.Export)
+		g.base.Asking(r.With(noHurry), roles.Owners, g.readable).Post("/admin/backups/import", backupHandler.Import)
 	})
 }
 

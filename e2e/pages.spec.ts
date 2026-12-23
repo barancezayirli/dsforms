@@ -2,6 +2,7 @@ import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import type { Browser, Page } from '@playwright/test';
 import type { App } from './support/app.ts';
+import { emptyForAMember } from './support/hosted.ts';
 import { openState } from './support/open.ts';
 import { everything, pages, templates, type State } from './support/pages.ts';
 import { seed } from './support/seed.ts';
@@ -37,6 +38,8 @@ const shared: Record<string, string[]> = {
   'parts.html': ['quarantine, the worst one', 'form settings, a question with a title', 'waitlist settings', 'form, a page in the middle', 'message, over its list', 'message, hidden instructions'],
   'access_fields.html': ['new token', 'new token, with mistakes', 'new token, the forms can not be read'],
   'waitlist_fields.html': ['new waitlist'],
+  // Only the hosted service has somebody whose role is too small: roles.spec.ts.
+  'role_no.html': [],
 };
 /** Words that no state of an app can show here, each with why. */
 const unseen: Record<string, string> = {
@@ -85,7 +88,7 @@ test.describe('GRD-R11: every state a template can be in is on the list', () => 
       };
       let seen = '';
       for (const state of looks) seen += await wordsIn(browser, await at(state), state, allowStatus);
-      const missing = wordsOf(read(file)).filter((words) => !seen.includes(words) && !(words in unseen));
+      const missing = wordsOf(read(file)).filter((words) => !seen.includes(words) && !(words in unseen) && !emptyForAMember.some((e) => e.template === file && e.says.includes(words)));
       expect(missing, `words of templates/${file} that no state on the list shows: add the state to support/pages.ts`).toEqual([]);
       const wrong = [...read(file).matchAll(/\(\.At "(\w+)"\)/g)].map((m) => `${m[1]}-error`);
       expect(wrong.filter((id) => !seen.includes(id)), 'fields that can be wrong, and are in no state on the list').toEqual([]);

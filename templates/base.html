@@ -71,9 +71,11 @@
             <svg class="i"><use href="#ph-shield-warning"/></svg><span class="label">Quarantine</span>
             {{if .Nav.Held}}<span class="nav-badge">{{count .Nav.Held}}</span>{{end}}
           </a>
+          {{- if .Can "rules"}}
           <a class="nav-item {{if eq .Active "rules"}}on{{end}}" href="{{$.Root}}/admin/rules" title="Filter rules">
             <svg class="i"><use href="#ph-funnel"/></svg><span class="label">Filter rules</span>
           </a>
+          {{- end}}
         </div>
 
         <div class="nav-group">
@@ -169,7 +171,7 @@
              fragment responses, which do not go through this shell. -->
         {{template "degraded-notice" .}}
 
-        {{with .Flash}}{{template "notice" (dict "Kind" .Kind "Text" .Message "Focus" (not $.FocusElsewhere))}}{{end}}
+        {{with .Flash}}{{template "notice" (dict "Kind" .Kind "Icon" .Icon "Text" .Message "Focus" (not $.FocusElsewhere))}}{{end}}
 
         {{template "content" .}}
       </main>

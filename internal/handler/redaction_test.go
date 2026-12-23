@@ -13,6 +13,7 @@ import (
 	"github.com/go-chi/chi/v5"
 
 	"github.com/barancezayirli/formward/internal/auth"
+	"github.com/barancezayirli/formward/internal/roles"
 	"github.com/barancezayirli/formward/internal/store"
 )
 
@@ -52,7 +53,7 @@ func setupRedaction(t *testing.T) (*store.Store, *chi.Mux) {
 	ah := &AdminHandler{
 		Store: s,
 		Base: Base{
-			Nav: s, SecretKey: testSecretKey,
+			Nav: s, Everyone: roles.Everything(), SecretKey: testSecretKey,
 			BaseURL: "https://example.com", Templates: templates,
 		},
 		Webhook: &noopWebhookSender{},

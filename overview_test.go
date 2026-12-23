@@ -15,6 +15,7 @@ import (
 	"github.com/go-chi/chi/v5"
 
 	"github.com/barancezayirli/formward/internal/config"
+	"github.com/barancezayirli/formward/internal/roles"
 	"github.com/barancezayirli/formward/internal/screen"
 	"github.com/barancezayirli/formward/internal/store"
 )
@@ -589,7 +590,7 @@ func routerWith(t *testing.T, d serverDeps) (*chi.Mux, *store.Store) {
 	}
 	s := installAt(t, data)
 	t.Cleanup(func() { closeAll(t, s) })
-	d.store = s
+	d.store, d.everyone = s, roles.Everything()
 	return routes(d), s
 }
 

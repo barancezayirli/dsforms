@@ -22,7 +22,7 @@ import (
 const maxFileLines = 750
 
 // What stands on the data comes first: the two were cut out of the store.
-var subjectDirs = []string{"internal/access", "internal/dbconn", "internal/service", "internal/orgs", "internal/store", "internal/handler"}
+var subjectDirs = []string{"internal/access", "internal/dbconn", "internal/roles", "internal/service", "internal/orgs", "internal/store", "internal/handler"}
 
 // sourceFiles gives the length of every Go file in base/dir and the folders
 // under it, by its path from base. Tests and testdata folders are left out.
@@ -194,6 +194,7 @@ func TestAccountsAndConnectionsStandBelowTheStore(t *testing.T) { // ORG-AC29
 	for dir, may := range map[string][]string{
 		"internal/dbconn": {"internal/sqlfile"},
 		"internal/access": {"internal/dbconn", "internal/sender", "internal/underway"},
+		"internal/roles":  {},
 	} {
 		t.Run(dir, func(t *testing.T) {
 			t.Parallel()
@@ -238,7 +239,7 @@ func TestTheHostedServiceStandsApart(t *testing.T) { // ORG-AC29
 			t.Errorf("this lets %s import it", not)
 		}
 	}
-	known := []string{"internal/access", "internal/dbconn", "internal/plan", "internal/sender", "internal/sqlfile", "internal/underway", "internal/urlsafe"}
+	known := []string{"internal/access", "internal/dbconn", "internal/plan", "internal/roles", "internal/sender", "internal/sqlfile", "internal/underway", "internal/urlsafe"}
 	for _, dep := range ourImports(t, ".", "internal/service") {
 		if !slices.Contains(known, dep) {
 			t.Errorf("ORG-AC29 internal/service imports %s, and may import only %q: it knows of no message", dep, known)

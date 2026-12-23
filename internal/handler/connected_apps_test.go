@@ -14,6 +14,7 @@ import (
 	"github.com/barancezayirli/formward/internal/access"
 	"github.com/barancezayirli/formward/internal/auth"
 	"github.com/barancezayirli/formward/internal/flash"
+	"github.com/barancezayirli/formward/internal/roles"
 	"github.com/barancezayirli/formward/internal/store"
 )
 
@@ -174,7 +175,7 @@ func TestTokenPageDegradesWhenConnectedAppsCannotBeRead(t *testing.T) {
 	th := &TokensHandler{
 		Store:        failingTokensStore{Store: s, listGrants: errors.New("database is locked")},
 		OAuthEnabled: true,
-		Base:         Base{Nav: s, SecretKey: testSecretKey, Templates: allTemplates(t)},
+		Base:         Base{Nav: s, Everyone: roles.Everything(), SecretKey: testSecretKey, Templates: allTemplates(t)},
 	}
 	r := chi.NewRouter()
 	r.With(auth.RequireAuth(s, "", nil)).Get("/admin/tokens", th.Page)
@@ -207,7 +208,7 @@ func TestConnectedAppsEmptyStateWhileOAuthIsOn(t *testing.T) {
 	tmpl := allTemplates(t)["tokens.html"]
 	for _, on := range []bool{true, false} {
 		var buf bytes.Buffer
-		if err := tmpl.ExecuteTemplate(&buf, "base", tokensData{PageData: PageData{Title: "API tokens"}, OAuthEnabled: on, BaseURL: "https://x.example"}); err != nil {
+		if err := tmpl.ExecuteTemplate(&buf, "base", tokensData{PageData: PageData{Title: "API tokens", Who: roles.Everything()}, OAuthEnabled: on, BaseURL: "https://x.example"}); err != nil {
 			t.Fatal(err)
 		}
 		if got := strings.Contains(buf.String(), "No apps connected"); got != on {

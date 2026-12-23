@@ -11,6 +11,7 @@ import (
 
 	"github.com/barancezayirli/formward/internal/access"
 	"github.com/barancezayirli/formward/internal/redact"
+	"github.com/barancezayirli/formward/internal/roles"
 	"github.com/barancezayirli/formward/internal/screen"
 	"github.com/barancezayirli/formward/internal/store"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -621,6 +622,11 @@ func (s *Server) registerReadTools(srv *mcp.Server) {
 		out := listFormsOut{Forms: make([]formOut, 0, len(forms))}
 		for _, f := range forms {
 			st := byID[f.ID]
+			// Where the form writes to is for who may change it.
+			shown := f.Form
+			if !s.who(req.Extra).Can(roles.Forms) {
+				shown = shown.WithoutAddresses()
+			}
 			one := formOut{
 				ID:          f.ID,
 				Name:        f.Name,
@@ -628,7 +634,7 @@ func (s *Server) registerReadTools(srv *mcp.Server) {
 				Received:    st.Received,
 				Held:        st.Held,
 				SubmitURL:   "/f/" + f.ID,
-				EmailTo:     f.EmailTo,
+				EmailTo:     shown.EmailTo,
 				CreatedAt:   rfc3339(f.CreatedAt),
 				ThresholdOv: f.SpamThreshold,
 			}

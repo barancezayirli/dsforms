@@ -14,6 +14,7 @@ import (
 	"github.com/barancezayirli/formward/internal/mcpserver"
 	"github.com/barancezayirli/formward/internal/oauth"
 	"github.com/barancezayirli/formward/internal/ratelimit"
+	"github.com/barancezayirli/formward/internal/roles"
 	"github.com/barancezayirli/formward/internal/store"
 	"github.com/go-chi/chi/v5"
 	mcpauth "github.com/modelcontextprotocol/go-sdk/auth"
@@ -59,7 +60,7 @@ func mountMCP(r *chi.Mux, d serverDeps, base handler.Base) {
 	// Building the tools costs time and memory. The hosted service has a table for each
 	// open organization, most of which no agent asks; an install builds them as it starts.
 	agents := sync.OnceValue(func() http.Handler {
-		return mcpserver.New(tools, version, mcpserver.Options{IncludeIPs: d.cfg.MCPIncludeIPs}).Handler()
+		return mcpserver.New(tools, version, mcpserver.Options{IncludeIPs: d.cfg.MCPIncludeIPs, Everyone: d.everyone}).Handler()
 	})
 	if d.people == nil {
 		agents()
@@ -82,9 +83,13 @@ func mountMCP(r *chi.Mux, d serverDeps, base handler.Base) {
 
 	r.Group(func(r chi.Router) {
 		r.Use(rateLimitMiddleware(limiter))
-		r.Use(bearerOnly(resourceMetadata, verifyMCPToken(tokens, guard))...)
+		var whoIs func(userID string) (roles.Who, error)
+		if d.member != nil {
+			whoIs = d.member.Who
+		}
+		r.Use(bearerOnly(resourceMetadata, verifyMCPToken(tokens, guard, whoIs))...)
 		r.Use(noHurry) // an agent's connection has no limit
-		r.Handle("/mcp", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		handler.Open(r, agentsAsk).Handle("/mcp", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			agents().ServeHTTP(w, r)
 		}))
 	})
@@ -93,6 +98,9 @@ func mountMCP(r *chi.Mux, d serverDeps, base handler.Base) {
 		log.Printf("MCP endpoint enabled at %s/mcp", d.cfg.BaseURL)
 	}
 }
+
+// agentsAsk is why the address for agents asks nothing of a role.
+const agentsAsk = "an agent, whose person's role is asked at each tool"
 
 // tokenStore is what checking a token needs.
 type tokenStore interface {
@@ -197,8 +205,11 @@ var errTokensUnread = errors.New("internal error")
 // client, which either has a working token or does not. When the tokens can't be
 // read, the answer is errTokensUnread.
 //
+// whoIs says what whoever made the token may do now, at each request, where that is asked:
+// nil on an install, where mcpserver.Options.Everyone says it.
+//
 // The token value itself is never logged, here or anywhere.
-func verifyMCPToken(st tokenStore, guard *ratelimit.LoginGuard) mcpauth.TokenVerifier {
+func verifyMCPToken(st tokenStore, guard *ratelimit.LoginGuard, whoIs func(userID string) (roles.Who, error)) mcpauth.TokenVerifier {
 	return func(_ context.Context, token string, r *http.Request) (*mcpauth.TokenInfo, error) {
 		ip := handler.ExtractIP(r)
 		if guard.IsLocked(ip) {
@@ -224,6 +235,17 @@ func verifyMCPToken(st tokenStore, guard *ratelimit.LoginGuard) mcpauth.TokenVer
 		}
 		guard.RecordSuccess(ip)
 
+		var who roles.Who
+		if whoIs != nil {
+			// The role of now. Whoever has left is no one to this organization.
+			if who, err = whoIs(tok.UserID); errors.Is(err, store.ErrNotFound) {
+				return nil, mcpauth.ErrInvalidToken
+			} else if err != nil {
+				log.Printf("mcp: who made the token %s: %v", tok.ID, err)
+				return nil, errTokensUnread
+			}
+		}
+
 		// Best-effort and later: the request is already authenticated, and
 		// neither a column that would not write nor a wait for another writer
 		// may hold it up or refuse it.
@@ -245,6 +267,7 @@ func verifyMCPToken(st tokenStore, guard *ratelimit.LoginGuard) mcpauth.TokenVer
 			// the one thing this must not do is grant on a wiring mistake.
 			Extra: map[string]any{
 				mcpserver.TokenNameKey: tok.Name,
+				mcpserver.RoleKey:      who,
 				mcpserver.FormsKey: mcpserver.FormAccess{
 					All: tok.Scope().All(),
 					IDs: tok.FormIDs,

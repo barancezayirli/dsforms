@@ -174,7 +174,7 @@ func (h *AdminHandler) Dashboard(w http.ResponseWriter, r *http.Request) {
 	seriesRead := !failed("per-form series", err)
 
 	for _, f := range forms {
-		card := formCard{Form: f, Total: unknownFigure, Unread: unknownFigure, Held: unknownFigure}
+		card := formCard{Form: h.shown(r, f), Total: unknownFigure, Unread: unknownFigure, Held: unknownFigure}
 		if statsRead {
 			st := byForm[f.ID]
 			card.Total, card.Unread, card.Held = figure(st.Received), figure(st.Unread), figure(st.Held)
