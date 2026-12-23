@@ -562,7 +562,13 @@ shows in its own organization. `root_guard_test.go` finds an address written any
 other way; the patterns in `routes.go` and lines of the log are free.
 
 **Mutations are POST-only**, inside the `auth.RequireAuth` group. There is no
-CSRF token; the session cookie is `SameSite=Lax` and that is the whole defence.
+CSRF token. On an install the session cookie is `SameSite=Lax` and that is the
+whole defence. The hosted service also refuses every POST that a browser says
+another site's page sent (`fromItsOwnPages` in `hosted.go`); a new address that
+other sites or programs post to is named in `sentByOthers`.
+
+**A password is counted before it is compared** (`LoginGuard.Try`,
+`handler.PasswordTries`), and the try is taken back when it was not wrong.
 The one exception is the OAuth consent form, which hands a credential to a third
 party: it carries a signature over the request it approves and the operator it
 was shown to (`oauth.ConsentSigner`), so a forged or replayed post approves
