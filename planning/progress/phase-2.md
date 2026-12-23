@@ -31,3 +31,4 @@
 - 2026-12-23 00:52 T3 tests ac5298e (58 red); three additions asked for before the build: the old commands refuse on hosted, a new first plan is no way to a second free organization, one first plan at most
 - 2026-12-23 00:56 T3's additions b36fa01, red; build started
 - 2026-12-23 01:15 T2 fix round built (63c2b23, note 59d872d); against 479bdf5 an install differs only where an action names a form that is not there (404). Tried by the lead in the built program: signing in leads to the page asked for. The gate stopped at `slow_limit` for one test of 16 s: it is being made faster, not marked slow
+- 2026-12-23 01:21 T3 built (73ddd81), gate 6 of 6 on the first run; tried by the lead in the built program, three small additions for its fix round; its strict review started
