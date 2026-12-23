@@ -332,6 +332,7 @@ Produces: the pages of an organization and its members; the email invite (T14 ch
 - ORG-AC29: self-hosted: Users as today; no organization, member or invite in the menu or at an address (ORG-R18)
 - ORG-AC35: two are made in two tabs at once; or one is handed to a colleague and a new one made → still one on the first plan for whoever made it (ORG-D11, default)
 - ORG-AC35: a member of three organizations of others makes a first one → made: being a member counts for nothing (default)
+- ORG-AC12: an admin is refused what only an owner may do → words of its own: neither "You are a member" nor "owners and admins" (review of T8)
 
 #### Criteria
 - [ ] ORG-AC8
@@ -406,6 +407,8 @@ Produces: a token and a grant name one organization; `/mcp` finds it by the toke
 - ORG-AC26: the plan loses agents and gets them back → the same tokens and apps work again; trying in between ended none of them (default)
 - ORG-AC26: messages wait or are above the spam allowance → an agent gets the numbers and why, never a word of them (design E7, E8)
 - ORG-AC29: self-hosted: the approval page has no choice of an organization, and tokens and tools are as today (ORG-R18)
+- ORG-AC15: an app is approved for an organization → asks the action of one's own tokens there, by the role of now (review of T8)
+- ORG-AC12: a message was marked by a colleague's agent → a member reads that an agent of that colleague did it, and not the name of the token (review of T8, default)
 
 #### Criteria
 - [ ] ORG-AC15

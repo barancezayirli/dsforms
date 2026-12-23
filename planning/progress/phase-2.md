@@ -62,3 +62,4 @@
 - 2026-12-23 05:54 T6 done: gates passed at 69d1263
 - 2026-12-23 06:08 T7's tests are ready (5691b77), all six picks taken: TERMS_VERSION is a required setting of the service; after a reset the browser that did it gets in; an unsent email is told on the sign-up's waiting page, else in the log; a new email asks for the password, and so does its link in another browser; an account's email needs a domain with a dot
 - 2026-12-23 06:15 T8's tests are ready (8988235), all five picks taken: the words of role.no are the drawings'; a tool that a role may not use is not listed; a member reads neither filter rules nor what was sent; a member's agent may mark as spam; a refused action from a closed page ends on role.no
+- 2026-12-23 06:55 T8 built (f1e208f), its changed test lists accepted (c6609d1), reviewed: 0 critical, 1 important (an agent that misspells a tool is told it lacks rights), 6 minor; all taken. T7 built (1e04def, gate 6 of 6), its review is running
