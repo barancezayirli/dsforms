@@ -37,3 +37,4 @@
 - 2026-12-23 01:43 the merged gate stopped at one browser test of 728: its small server listens on all addresses, and on macOS another test was given the same port on 127.0.0.1. Not the app, not T2; GitHub green on 8580a1d. fix/e2e-both mends it, then the gate runs again for T2
 - 2026-12-23 01:45 T3 fix round: tests c3cb20f (20 red); build started
 - 2026-12-23 01:47 T6 tests 0360ca3 (18 red); fix/e2e-both begins, T6's build after it
+- 2026-12-23 01:58 fix/e2e-both merged (gate 6 of 6 at ff894e8, start.spec.ts on macOS and Linux); T6's build started. Three tests of start.spec.ts that use a port again just after it was freed: mended with T5's tests
