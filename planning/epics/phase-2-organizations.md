@@ -409,6 +409,7 @@ Produces: a token and a grant name one organization; `/mcp` finds it by the toke
 - ORG-AC29: self-hosted: the approval page has no choice of an organization, and tokens and tools are as today (ORG-R18)
 - ORG-AC15: an app is approved for an organization → asks the action of one's own tokens there, by the role of now (review of T8)
 - ORG-AC12: a message was marked by a colleague's agent → a member reads that an agent of that colleague did it, and not the name of the token (review of T8, default)
+- ORG-AC15: something breaks inside one call of a tool → that call is answered with an error, as a page answers 500, and every other organization goes on; the same for each kind of work in the background (test author of T10, default)
 
 #### Criteria
 - [ ] ORG-AC15
