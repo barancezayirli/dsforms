@@ -9,7 +9,6 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/barancezayirli/formward/internal/flash"
 	"github.com/barancezayirli/formward/internal/sender"
 	"github.com/barancezayirli/formward/internal/store"
 	"github.com/go-chi/chi/v5"
@@ -70,7 +69,7 @@ func (d formDetailData) HeldLink() string {
 	if d.HeldUnknown || d.HeldCount == 0 {
 		return ""
 	}
-	return "/admin/quarantine"
+	return quarantinePath(d.Root)
 }
 
 // Place is what the address of a delete says of the page of the list, and
@@ -84,7 +83,7 @@ func (d formDetailData) place() Place { return Place{Page: d.Pager.Page, Size: d
 
 // PagesURL is the address of a page of this list, up to the page's number.
 func (d formDetailData) PagesURL() string {
-	return pagesURL("/admin/forms/"+d.Form.ID, d.Pager.PageSize)
+	return pagesURL(d.Root+"/admin/forms/"+d.Form.ID, d.Pager.PageSize)
 }
 
 // pagesURL is the address of a page of the list at path, up to the page's number.
@@ -225,11 +224,14 @@ func (h *AdminHandler) FormDetail(w http.ResponseWriter, r *http.Request) {
 // MarkAllRead handles POST to mark all submissions for a form as read.
 func (h *AdminHandler) MarkAllRead(w http.ResponseWriter, r *http.Request) {
 	id := chi.URLParam(r, "id")
+	if _, ok := h.readForm(w, r, id); !ok {
+		return
+	}
 	if err := h.Store.MarkAllRead(id); err != nil {
 		h.broke(w, fmt.Errorf("mark all read, form %s: %w", id, err))
 		return
 	}
-	http.Redirect(w, r, "/admin/forms/"+id, http.StatusFound)
+	http.Redirect(w, r, h.Root+"/admin/forms/"+id, http.StatusFound)
 }
 
 // DeleteSubmission handles POST to delete a single submission, and leads back
@@ -254,9 +256,12 @@ func (h *AdminHandler) DeleteSubmission(w http.ResponseWriter, r *http.Request) 
 // form at once. Missing/empty "ids" deletes nothing.
 func (h *AdminHandler) BulkDeleteSubmissions(w http.ResponseWriter, r *http.Request) {
 	formID := chi.URLParam(r, "id")
+	if _, ok := h.readForm(w, r, formID); !ok {
+		return
+	}
 	ids := r.PostFormValue("ids")
 	if ids == "" {
-		flash.Set(w, h.SecretKey, "error", nothingTicked)
+		h.tell(w, "error", nothingTicked)
 	}
 	n, err := h.Store.DeleteSubmissions(formID, r.PostForm["ids"])
 	if err != nil {
@@ -273,9 +278,9 @@ func (h *AdminHandler) deleted(w http.ResponseWriter, r *http.Request, formID st
 		if n > 1 {
 			said = plural(n, "submission") + " deleted."
 		}
-		flash.Set(w, h.SecretKey, "success", said)
+		h.tell(w, "success", said)
 	}
-	http.Redirect(w, r, "/admin/forms/"+formID+placeOf(r, "page").Query("page"), http.StatusFound)
+	http.Redirect(w, r, h.Root+"/admin/forms/"+formID+placeOf(r, "page").Query("page"), http.StatusFound)
 }
 
 // ExportCSV handles GET to export submissions as CSV.

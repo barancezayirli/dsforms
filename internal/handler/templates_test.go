@@ -144,7 +144,10 @@ func TestBasePagesExecuteWithTheirRealData(t *testing.T) {
 
 // populatedPageData returns one fixture per base page, filled enough that every
 // {{if}} and {{range}} in the template takes its populated branch.
-func populatedPageData() map[string]any {
+func populatedPageData() map[string]any { return populatedPageDataAt("") }
+
+// populatedPageDataAt is that for the pages of the organization at root.
+func populatedPageDataAt(root string) map[string]any {
 	sub := store.Submission{
 		ID: "s1", FormID: "f1", IP: "203.0.113.5", SpamScore: 11, HeldThreshold: 6,
 		Data:      map[string]string{"name": "Jane Doe", "email": "jane@example.com", "message": "Hello"},
@@ -171,7 +174,7 @@ func populatedPageData() map[string]any {
 	// silently skips a {{if}} in base.html, which is the failure this whole test
 	// exists to catch: Query unset meant search.html rendered its empty state and
 	// the entire results branch never executed.
-	shell := PageData{Title: "T", Active: "forms", CurrentUser: access.User{Username: "admin"},
+	shell := PageData{Root: root, Title: "T", Active: "forms", CurrentUser: access.User{Username: "admin"},
 		Flash: &FlashData{Type: "success", Message: "done"}, Version: "v1", Degraded: true,
 		Query: "jane",
 		Nav:   store.NavCounts{Unread: 3, Held: 12, Waitlist: 2},
@@ -262,6 +265,42 @@ func populatedPageData() map[string]any {
 			Rows: []searchRow{{SearchResult: store.SearchResult{Submission: sub, FormName: "Contact"},
 				Name: "Jane", Initial: "J", Preview: "Hello", Age: "2h"}}},
 	}
+}
+
+// TestEveryPartOfAPageKeepsTheRoot is ORG-AC10 for what the fixtures show and the walk
+// over the running app (root_test.go) may not: a page with everything on it.
+func TestEveryPartOfAPageKeepsTheRoot(t *testing.T) { // ORG-AC10
+	t.Parallel()
+	const root = "/o/acme"
+	templates := allTemplates(t)
+	check := func(file, part string, data any) {
+		t.Helper()
+		var page bytes.Buffer
+		if err := templates[file].ExecuteTemplate(&page, part, data); err != nil {
+			t.Errorf("ORG-AC10 %s, %s: %v", file, part, err)
+			return
+		}
+		text := page.String()
+		all, inside := strings.Count(text, "/admin"), strings.Count(text, root+"/admin")
+		visitors := file == "success.html" || file == "form_gone.html" || file == "oauth_consent.html"
+		if all != inside || (all == 0) != visitors || strings.Count(text, "/o/") != inside {
+			t.Errorf("ORG-AC10 %s, %s: %d addresses of the app, %d of them in the organization", file, part, all, inside)
+		}
+	}
+	for file, data := range populatedPageDataAt(root) {
+		check(file, "base", data)
+	}
+	for file, states := range standalonePageDataAt(root) {
+		for _, data := range states {
+			if data != nil { // nil is a page that was told nothing, so not where it lives
+				check(file, file, data)
+			}
+		}
+	}
+	pages := populatedPageDataAt(root)
+	check("submission_detail.html", "drawer", pages["submission_detail.html"])
+	check("quarantine.html", "held-panel", pages["quarantine.html"])
+	check("token_new.html", "drawer", pages["token_new.html"])
 }
 
 // pageMarkers are strings that appear only when a page's populated branch runs.

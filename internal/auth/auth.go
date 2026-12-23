@@ -67,7 +67,10 @@ func ClearSessionCookie() *http.Cookie {
 // that is gone signs the browser out. When the database can't be read, nobody
 // knows that, and unchecked answers: nil is TryLater without a page, which
 // keeps the cookie and says 503. Signing out has its own answer.
-func RequireAuth(ss SessionStore, unchecked http.Handler) func(http.Handler) http.Handler {
+//
+// root is what stands before /admin in the pages this guards, and so in the
+// address of their sign-in page: empty on a self-hosted install.
+func RequireAuth(ss SessionStore, root string, unchecked http.Handler) func(http.Handler) http.Handler {
 	if unchecked == nil {
 		unchecked = TryLater(nil)
 	}
@@ -88,7 +91,7 @@ func RequireAuth(ss SessionStore, unchecked http.Handler) func(http.Handler) htt
 				// A GET carries the page it asked for, so signing in comes back
 				// to it — the OAuth consent page depends on this. LoginSubmit
 				// follows it only if it is a path on this server.
-				login := "/admin/login"
+				login := root + "/admin/login"
 				if r.Method == http.MethodGet {
 					login += "?next=" + url.QueryEscape(r.URL.RequestURI())
 				}

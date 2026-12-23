@@ -1,7 +1,7 @@
 {{template "base" .}}
 
 {{define "header-actions"}}
-<a class="btn btn-secondary" href="/admin/waitlists/{{.Waitlist.ID}}">
+<a class="btn btn-secondary" href="{{$.Root}}/admin/waitlists/{{.Waitlist.ID}}">
   <svg class="i" aria-hidden="true"><use href="#ph-list-numbers"/></svg>Signups
 </a>
 {{end}}
@@ -13,13 +13,13 @@
 
 <div class="row">
   <div class="col-main">
-    <form class="stack" method="POST" action="/admin/waitlists/{{.Waitlist.ID}}/edit">
+    <form class="stack" method="POST" action="{{$.Root}}/admin/waitlists/{{.Waitlist.ID}}/edit">
       {{template "waitlist-fields" .}}
       <div class="cluster">
         <button class="btn btn-primary" type="submit">
           <svg class="i" aria-hidden="true"><use href="#ph-check"/></svg>Save changes
         </button>
-        <a class="btn btn-secondary" href="/admin/waitlists">Cancel</a>
+        <a class="btn btn-secondary" href="{{$.Root}}/admin/waitlists">Cancel</a>
       </div>
     </form>
   </div>
@@ -37,7 +37,7 @@
     <div class="card">
       <span class="card-title">Delete this waitlist</span>
       <p class="card-body">{{.Goes}}</p>
-      <form method="POST" action="/admin/waitlists/{{.Waitlist.ID}}/delete"
+      <form method="POST" action="{{$.Root}}/admin/waitlists/{{.Waitlist.ID}}/delete"
             data-confirm-title="{{.DeleteTitle}}" data-confirm="{{.DeleteQuestion}}">
         <button class="btn btn-danger" type="submit">
           <svg class="i" aria-hidden="true"><use href="#ph-trash"/></svg>Delete waitlist

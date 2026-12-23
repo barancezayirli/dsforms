@@ -12,7 +12,6 @@ import (
 
 	"github.com/barancezayirli/formward/internal/auth"
 	"github.com/barancezayirli/formward/internal/backup"
-	"github.com/barancezayirli/formward/internal/flash"
 )
 
 // restored is the kind of the message that the page to sign in reads.
@@ -71,16 +70,16 @@ func (h *BackupHandler) Import(w http.ResponseWriter, r *http.Request) {
 
 	if err := r.ParseMultipartForm(100 << 20); err != nil {
 		log.Printf("backup import: parse multipart: %v", err)
-		flash.Set(w, h.SecretKey, "error", "Failed to read uploaded file.")
-		http.Redirect(w, r, "/admin/backups", http.StatusFound)
+		h.tell(w, "error", "Failed to read uploaded file.")
+		http.Redirect(w, r, h.Root+"/admin/backups", http.StatusFound)
 		return
 	}
 
 	file, _, err := r.FormFile("file")
 	if err != nil {
 		log.Printf("backup import: get form file: %v", err)
-		flash.Set(w, h.SecretKey, "error", "No file uploaded.")
-		http.Redirect(w, r, "/admin/backups", http.StatusFound)
+		h.tell(w, "error", "No file uploaded.")
+		http.Redirect(w, r, h.Root+"/admin/backups", http.StatusFound)
 		return
 	}
 	defer file.Close()
@@ -91,9 +90,9 @@ func (h *BackupHandler) Import(w http.ResponseWriter, r *http.Request) {
 	tmp, err := os.CreateTemp(filepath.Dir(h.DBPath), backup.StagedUploadPattern)
 	if err != nil {
 		log.Printf("backup import: create temp file beside %s: %v", h.DBPath, err)
-		flash.Set(w, h.SecretKey, "error",
+		h.tell(w, "error",
 			"Could not stage the upload next to the database. Your database is unchanged.")
-		http.Redirect(w, r, "/admin/backups", http.StatusFound)
+		http.Redirect(w, r, h.Root+"/admin/backups", http.StatusFound)
 		return
 	}
 	tmpPath := tmp.Name()
@@ -102,8 +101,8 @@ func (h *BackupHandler) Import(w http.ResponseWriter, r *http.Request) {
 	if _, err := io.Copy(tmp, file); err != nil {
 		tmp.Close()
 		log.Printf("backup import: write temp file: %v", err)
-		flash.Set(w, h.SecretKey, "error", "Failed to save uploaded file.")
-		http.Redirect(w, r, "/admin/backups", http.StatusFound)
+		h.tell(w, "error", "Failed to save uploaded file.")
+		http.Redirect(w, r, h.Root+"/admin/backups", http.StatusFound)
 		return
 	}
 	tmp.Close()
@@ -118,12 +117,12 @@ func (h *BackupHandler) Import(w http.ResponseWriter, r *http.Request) {
 			// another write that did not end, or a failure of the machine. So "that
 			// file was rejected" would send the operator to re-export and re-upload
 			// the one thing that was not the problem.
-			flash.Set(w, h.SecretKey, "error",
+			h.tell(w, "error",
 				"The restore could not be started, and not because of the file you "+
 					"uploaded. Your database is unchanged. Check the server log for "+
 					"what is in the way, then try again.")
 		case errors.Is(err, backup.ErrRejected):
-			flash.Set(w, h.SecretKey, "error",
+			h.tell(w, "error",
 				"That file was rejected. Your database is unchanged.")
 		default:
 			// Never the reassuring message. AGENTS.md §4: in a switch over a closed
@@ -131,17 +130,17 @@ func (h *BackupHandler) Import(w http.ResponseWriter, r *http.Request) {
 			// a sentinel today, so this is unreachable — which is exactly when the
 			// next unsentinelled return starts telling an operator their database
 			// is fine while nobody has established that.
-			flash.Set(w, h.SecretKey, "error",
+			h.tell(w, "error",
 				"Restore failed in an unexpected way. Check the server log and verify "+
 					"the database before retrying.")
 		}
-		http.Redirect(w, r, "/admin/backups", http.StatusFound)
+		http.Redirect(w, r, h.Root+"/admin/backups", http.StatusFound)
 		return
 	}
 
 	// Everyone is signed out. The browser that did it is told so on the page to
 	// sign in, and no other: a mark of its own says which one it is.
 	http.SetCookie(w, auth.ClearSessionCookie())
-	flash.Set(w, h.SecretKey, restored, "")
-	http.Redirect(w, r, "/admin/login", http.StatusFound)
+	h.tell(w, restored, "")
+	http.Redirect(w, r, h.Root+"/admin/login", http.StatusFound)
 }

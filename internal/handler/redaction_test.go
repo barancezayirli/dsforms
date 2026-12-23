@@ -60,7 +60,7 @@ func setupRedaction(t *testing.T) (*store.Store, *chi.Mux) {
 
 	r := chi.NewRouter()
 	r.Group(func(r chi.Router) {
-		r.Use(auth.RequireAuth(s, nil))
+		r.Use(auth.RequireAuth(s, "", nil))
 		r.Get("/admin/forms/{id}", ah.FormDetail)
 		r.Get("/admin/forms/{formID}/submissions/{subID}", ah.SubmissionDetail)
 	})

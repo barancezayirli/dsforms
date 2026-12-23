@@ -55,7 +55,7 @@ func overviewRouter(t *testing.T, s *store.Store) *chi.Mux {
 
 	r := chi.NewRouter()
 	r.Group(func(r chi.Router) {
-		r.Use(auth.RequireAuth(s, nil))
+		r.Use(auth.RequireAuth(s, "", nil))
 		r.Get("/admin", h.Page)
 	})
 	return r

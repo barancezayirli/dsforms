@@ -45,6 +45,7 @@ type Digest struct {
 	BaseURL   string
 	Retention int
 	Work      *underway.Work // counts the digest, and ends it at a stop
+	Root      string         // stands before /admin in a link, as in Base
 }
 
 // Run sends one digest if there is anything to report.
@@ -93,7 +94,7 @@ func (d *Digest) letter(held []store.Submission, total int) letter.Letter {
 		Mark:   true,
 		Title:  plural(total, "message") + waiting,
 		Intro:  "Look for a real one before they are deleted. Each waits " + plural(d.Retention, "day") + ".",
-		Button: &letter.Link{Text: "Open quarantine", URL: strings.TrimRight(d.BaseURL, "/") + "/admin/quarantine"},
+		Button: &letter.Link{Text: "Open quarantine", URL: strings.TrimRight(d.BaseURL, "/") + d.Root + "/admin/quarantine"},
 		Foot:   "You get this once a day, only when something was held.",
 	}
 	if total > len(held) {

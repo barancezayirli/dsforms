@@ -10,6 +10,7 @@ import (
 	"github.com/barancezayirli/formward/internal/access"
 	"github.com/barancezayirli/formward/internal/auth"
 	"github.com/barancezayirli/formward/internal/flash"
+	"github.com/barancezayirli/formward/internal/oauth"
 	"github.com/barancezayirli/formward/internal/ratelimit"
 	"github.com/barancezayirli/formward/internal/urlsafe"
 )
@@ -59,16 +60,23 @@ type LoginData struct {
 	// Next is where to go after signing in, already checked to be a path on
 	// this server. Empty means the default landing page.
 	Next string
+	// Root is Base.Root, for the links of the page.
+	Root string
 }
 
-// loginNext returns raw if it is a path on this server and "" otherwise.
+// loginNext returns raw if it is a path on this server, of this organization
+// where the pages are of one, and "" otherwise.
 //
 // next exists so the OAuth authorize endpoint can send a signed-out operator
 // through login and get them back. Everything else about it is an open
 // redirect, so the check is urlsafe.RelativePath — the guard that already
 // survived the known bypasses on _redirect — rather than a second one.
-func loginNext(raw string) string {
+func (h *AuthHandler) loginNext(raw string) string {
 	if raw == "" || !urlsafe.RelativePath(raw) {
+		return ""
+	}
+	// An app that asks for access picks no organization.
+	if h.Root != "" && !urlsafe.Within(raw, h.Root+"/admin") && !urlsafe.Within(raw, oauth.PathAuthorize) {
 		return ""
 	}
 	return raw
@@ -89,13 +97,13 @@ func (h *AuthHandler) LoginPage(w http.ResponseWriter, r *http.Request) {
 	data.PasswordChanged = q.Get("password") == "changed"
 	// Said once: reading it removes it.
 	// Any other message waits for someone to be signed in.
-	data.Restored = flash.Take(r, w, h.SecretKey, restored)
+	data.Restored = flash.Take(r, w, h.SecretKey, h.Root, restored)
 	h.show(w, "login.html", http.StatusOK, data)
 }
 
 // loginData is what the sign-in page shows in every state.
 func (h *AuthHandler) loginData(r *http.Request) LoginData {
-	return LoginData{AssetVer: h.AssetVer, Version: h.Version, Host: r.Host, Next: loginNext(r.FormValue("next"))}
+	return LoginData{AssetVer: h.AssetVer, Version: h.Version, Host: r.Host, Next: h.loginNext(r.FormValue("next")), Root: h.Root}
 }
 
 // LoginSubmit processes a login form submission.
@@ -105,14 +113,14 @@ func (h *AuthHandler) loginData(r *http.Request) LoginData {
 //  3. Parse form: username, password
 //  4. Call store.CheckPassword, then store.CreateSession
 //  5. ErrWrongPassword from either: guard.RecordFailure(ip), redirect to
-//     /admin/login?error=1
+//     Root+"/admin/login?error=1", keeping next
 //  6. Any other error from either: the page says that something went wrong,
 //     status 500, and the guard is left as it was
 //  7. On success: guard.RecordSuccess(ip), set the session cookie, redirect to
-//     next if it is a local path, else /admin/forms
+//     next where loginNext takes it, else Root+"/admin/forms"
 func (h *AuthHandler) LoginSubmit(w http.ResponseWriter, r *http.Request) {
 	ip := ExtractIP(r)
-	next := loginNext(r.FormValue("next"))
+	next := h.loginNext(r.FormValue("next"))
 
 	if h.LoginGuard.IsLocked(ip) {
 		data := h.loginData(r)
@@ -133,7 +141,7 @@ func (h *AuthHandler) LoginSubmit(w http.ResponseWriter, r *http.Request) {
 		h.LoginGuard.RecordFailure(ip)
 		// A failed attempt keeps next, so a mistyped password does not lose the
 		// authorization the operator was in the middle of.
-		failed := "/admin/login?error=1"
+		failed := h.Root + "/admin/login?error=1"
 		if next != "" {
 			failed += "&next=" + url.QueryEscape(next)
 		}
@@ -157,7 +165,7 @@ func (h *AuthHandler) LoginSubmit(w http.ResponseWriter, r *http.Request) {
 		log.Printf("login: the session from before the new name was not ended: %v", err)
 	}
 	if next == "" {
-		next = "/admin/forms"
+		next = h.Root + "/admin/forms"
 	}
 	http.Redirect(w, r, next, http.StatusFound)
 }
@@ -204,8 +212,8 @@ func (h *AuthHandler) Logout(w http.ResponseWriter, r *http.Request) {
 		// credential nobody knows about.
 		log.Printf("logout: session NOT invalidated, it remains valid until it "+
 			"expires: %v", err)
-		http.Redirect(w, r, "/admin/login?logout=incomplete", http.StatusFound)
+		http.Redirect(w, r, h.Root+"/admin/login?logout=incomplete", http.StatusFound)
 		return
 	}
-	http.Redirect(w, r, "/admin/login", http.StatusFound)
+	http.Redirect(w, r, h.Root+"/admin/login", http.StatusFound)
 }

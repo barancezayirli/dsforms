@@ -9,7 +9,6 @@ import (
 	"strings"
 
 	"github.com/barancezayirli/formward/internal/access"
-	"github.com/barancezayirli/formward/internal/flash"
 	"github.com/barancezayirli/formward/internal/sender"
 	"github.com/barancezayirli/formward/internal/store"
 	"github.com/barancezayirli/formward/internal/underway"
@@ -21,15 +20,15 @@ import (
 
 // backToList leads to the page of the list an action was taken from. A row
 // named to take the focus is opened too.
-func backToList(w http.ResponseWriter, r *http.Request, named string) {
+func (h *QuarantineHandler) backToList(w http.ResponseWriter, r *http.Request, named string) {
 	at := placeOf(r, named)
 	at.Focus = r.FormValue("focus")
-	http.Redirect(w, r, quarantinePath+at.Query("page"), http.StatusSeeOther)
+	http.Redirect(w, r, quarantinePath(h.Root)+at.Query("page"), http.StatusSeeOther)
 }
 
 // backToMessage leads to the page with the message still open.
-func backToMessage(w http.ResponseWriter, r *http.Request, id string) {
-	http.Redirect(w, r, openHeld(id, placeOf(r, fromPage)), http.StatusSeeOther)
+func (h *QuarantineHandler) backToMessage(w http.ResponseWriter, r *http.Request, id string) {
+	http.Redirect(w, r, openHeld(h.Root, id, placeOf(r, fromPage)), http.StatusSeeOther)
 }
 
 // outcome is what became of a message that was to be given back.
@@ -132,12 +131,12 @@ func (h *QuarantineHandler) Restore(w http.ResponseWriter, r *http.Request) {
 	case releaseFailed:
 		msg = "That submission could not be restored."
 	}
-	flash.Set(w, h.SecretKey, kind, msg)
+	h.tell(w, kind, msg)
 	if result == releaseFailed || result == releaseWithoutForm {
-		backToMessage(w, r, id)
+		h.backToMessage(w, r, id)
 		return
 	}
-	backToList(w, r, fromPage)
+	h.backToList(w, r, fromPage)
 }
 
 // Picked gives back or deletes the messages whose boxes are ticked.
@@ -146,13 +145,13 @@ func (h *QuarantineHandler) Picked(w http.ResponseWriter, r *http.Request) {
 	ids := r.PostForm["ids"]
 	switch {
 	case len(ids) == 0:
-		flash.Set(w, h.SecretKey, "error", nothingTicked)
+		h.tell(w, "error", nothingTicked)
 	case do == "delete":
 		h.remove(w, ids)
 	case do == "restore":
 		h.restoreAll(w, ids)
 	}
-	backToList(w, r, "page")
+	h.backToList(w, r, "page")
 }
 
 // restoreAll gives back each of these and says how many went.
@@ -191,7 +190,7 @@ func (h *QuarantineHandler) restoreAll(w http.ResponseWriter, ids []string) {
 	if len(said) == 0 {
 		kind, said = "error", []string{noneHeld(len(ids))}
 	}
-	flash.Set(w, h.SecretKey, kind, strings.Join(said, " "))
+	h.tell(w, kind, strings.Join(said, " "))
 }
 
 // noneHeld says that none of the messages asked about is held any more.
@@ -208,10 +207,10 @@ func (h *QuarantineHandler) Delete(w http.ResponseWriter, r *http.Request) {
 	ids := r.PostForm["ids"]
 	// A message that could not be deleted stays open.
 	if !h.remove(w, ids) && len(ids) == 1 {
-		backToMessage(w, r, ids[0])
+		h.backToMessage(w, r, ids[0])
 		return
 	}
-	backToList(w, r, "page")
+	h.backToList(w, r, "page")
 }
 
 // remove deletes these and says what went. It returns false when it failed.
@@ -230,15 +229,15 @@ func (h *QuarantineHandler) remove(w http.ResponseWriter, ids []string) bool {
 		// those rows are permanently gone, and an operator who re-selects and
 		// retries would otherwise reconcile against a count that never happened.
 		log.Printf("quarantine: delete: %v", err)
-		flash.Set(w, h.SecretKey, "error",
+		h.tell(w, "error",
 			plural(n, "submission")+" deleted before the delete failed; the rest are still held.")
 	case err != nil:
 		log.Printf("quarantine: delete: %v", err)
-		flash.Set(w, h.SecretKey, "error", "Those submissions could not be deleted.")
+		h.tell(w, "error", "Those submissions could not be deleted.")
 	case n == 0:
-		flash.Set(w, h.SecretKey, "error", noneHeld(len(ids)))
+		h.tell(w, "error", noneHeld(len(ids)))
 	default:
-		flash.Set(w, h.SecretKey, "success", plural(n, "submission")+" deleted.")
+		h.tell(w, "success", plural(n, "submission")+" deleted.")
 	}
 	return err == nil
 }
@@ -254,18 +253,18 @@ func (h *QuarantineHandler) Empty(w http.ResponseWriter, r *http.Request) {
 	mark := store.HeldMark{Since: r.PostFormValue("newest_since"), ID: r.PostFormValue("newest_id"), Count: shown}
 	if err != nil || shown < 0 || mark.Since == "" || mark.ID == "" {
 		log.Printf("quarantine: empty: the form does not say what was shown")
-		badForm(w, h.Templates, http.StatusBadRequest, h.AssetVer)
+		badForm(w, h.Templates, http.StatusBadRequest, h.AssetVer, h.Root)
 		return
 	}
 	n, left, err := h.Store.ClearShownHeld(mark)
 	var more *store.CountMismatchError
 	switch {
 	case errors.As(err, &more):
-		flash.Set(w, h.SecretKey, "error", plural(left, "submission")+
+		h.tell(w, "error", plural(left, "submission")+
 			" are held now, more than the page showed, so nothing was deleted.")
 	case err != nil:
 		log.Printf("quarantine: empty: %v", err)
-		flash.Set(w, h.SecretKey, "error", "The quarantine could not be emptied.")
+		h.tell(w, "error", "The quarantine could not be emptied.")
 	default:
 		said := plural(n, "submission") + " deleted."
 		switch {
@@ -274,9 +273,9 @@ func (h *QuarantineHandler) Empty(w http.ResponseWriter, r *http.Request) {
 		case left > 1:
 			said += " " + sender.Count(left) + " that arrived meanwhile are still held."
 		}
-		flash.Set(w, h.SecretKey, "success", said)
+		h.tell(w, "success", said)
 	}
-	http.Redirect(w, r, quarantinePath, http.StatusSeeOther)
+	http.Redirect(w, r, quarantinePath(h.Root), http.StatusSeeOther)
 }
 
 // Report records a false positive for weight tuning.
@@ -315,9 +314,9 @@ func (h *QuarantineHandler) Report(w http.ResponseWriter, r *http.Request) {
 	log.Printf("screen: FALSE POSITIVE reported for submission %s (form %s) — score %d, threshold %d, rules [%s]",
 		sub.ID, sub.FormID, sub.SpamScore, sub.HeldThreshold, strings.Join(rules, " "))
 
-	flash.Set(w, h.SecretKey, "success",
+	h.tell(w, "success",
 		"Logged as a false positive. Restore it too if you have not already.")
-	backToMessage(w, r, sub.ID)
+	h.backToMessage(w, r, sub.ID)
 }
 
 // plural renders "1 submission" / "3 submissions".

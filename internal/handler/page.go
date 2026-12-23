@@ -57,6 +57,11 @@ type Base struct {
 	// unknown rather than as a guess.
 	Journal   string
 	Templates map[string]*template.Template
+
+	// Root is what stands before /admin in every address of these pages: empty on
+	// a self-hosted install, and what urlsafe.Root made of an organization on
+	// hosted. Never anything a request brought.
+	Root string
 }
 
 // DBStatus fills the sidebar's database card.
@@ -100,6 +105,9 @@ type PageData struct {
 	// FocusElsewhere is set by a page that puts the focus on something of its
 	// own after an action. Without it the notice of what happened takes it.
 	FocusElsewhere bool
+
+	// Root is Base.Root, for the links of the page.
+	Root string
 }
 
 // navGroups maps a sidebar item to the group heading above it. The header
@@ -139,7 +147,7 @@ var navGroups = map[string]string{
 // does not set Degraded, on the reasoning recorded there.
 func (b *Base) Shell(w http.ResponseWriter, r *http.Request, title, active string) PageData {
 	user, _ := auth.UserFromContext(r.Context())
-	flashType, flashMsg := flash.Get(r, w, b.SecretKey)
+	flashType, flashMsg := flash.Get(r, w, b.SecretKey, b.Root)
 
 	data := PageData{
 		Title:       title,
@@ -151,6 +159,7 @@ func (b *Base) Shell(w http.ResponseWriter, r *http.Request, title, active strin
 		CurrentUser: user,
 		Flash:       newFlash(flashType, flashMsg),
 		DB:          b.dbStatus(),
+		Root:        b.Root,
 	}
 
 	if isNil(b.Nav) {
@@ -172,6 +181,11 @@ func (b *Base) Shell(w http.ResponseWriter, r *http.Request, title, active strin
 	}
 	data.Nav = counts
 	return data
+}
+
+// tell leaves a notice for the next page of the same organization.
+func (b *Base) tell(w http.ResponseWriter, kind, message string) {
+	flash.Set(w, b.SecretKey, b.Root, kind, message)
 }
 
 // isNil reports whether an interface holds nothing usable.
@@ -304,8 +318,8 @@ func writePage(w http.ResponseWriter, tmpl *template.Template, name string, stat
 
 // ErrorPage answers with one of the pages for what went wrong (404.html,
 // 500.html), and with a few plain words when that page can't be made either.
-func ErrorPage(w http.ResponseWriter, templates map[string]*template.Template, name string, status int, words, assetVer string) {
-	if err := WritePage(w, templates[name], name, status, map[string]any{"AssetVer": assetVer}); err != nil {
+func ErrorPage(w http.ResponseWriter, templates map[string]*template.Template, name string, status int, words, assetVer, root string) {
+	if err := WritePage(w, templates[name], name, status, map[string]any{"AssetVer": assetVer, "Root": root}); err != nil {
 		log.Printf("error page: %v", err)
 		http.Error(w, words, status)
 	}
@@ -328,13 +342,13 @@ func found[T any](b *Base, w http.ResponseWriter, r *http.Request, what string, 
 
 // NotFound answers a request for something that is not there, or no longer is.
 func (b *Base) NotFound(w http.ResponseWriter, r *http.Request) {
-	ErrorPage(w, b.Templates, "404.html", http.StatusNotFound, "Page not found", b.AssetVer)
+	ErrorPage(w, b.Templates, "404.html", http.StatusNotFound, "Page not found", b.AssetVer, b.Root)
 }
 
 // broke answers when a page can't be made. The reason is logged, not shown.
 func (b *Base) broke(w http.ResponseWriter, err error) {
 	log.Print(err)
-	ErrorPage(w, b.Templates, "500.html", http.StatusInternalServerError, "internal error", b.AssetVer)
+	ErrorPage(w, b.Templates, "500.html", http.StatusInternalServerError, "internal error", b.AssetVer, b.Root)
 }
 
 // send makes one template of a page's file and sends it, whole or not at all.

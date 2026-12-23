@@ -34,7 +34,7 @@ func TestASignInThatCantBeCheckedIsAnsweredAsAsked(t *testing.T) { // T15-AC2
 		{"a program, and there is no page", nil, "*/*", "", forProgram},
 	} {
 		inside := false
-		guarded := RequireAuth(failingSessions{session: errors.New("down")}, tt.unchecked)(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { inside = true }))
+		guarded := RequireAuth(failingSessions{session: errors.New("down")}, "", tt.unchecked)(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { inside = true }))
 		r := httptest.NewRequest("POST", "/admin/forms", nil)
 		r.AddCookie(&http.Cookie{Name: CookieName, Value: "token"})
 		r.Header.Set("Accept", tt.accept)

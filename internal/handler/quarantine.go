@@ -198,7 +198,7 @@ func (d quarantineData) PanelName() string {
 func (d quarantineData) Open(id string) string {
 	at := d.place()
 	at.Chosen = id
-	return quarantinePath + at.Query(fromPage) + "#held-panel"
+	return quarantinePath(d.Root) + at.Query(fromPage) + "#held-panel"
 }
 
 // ListPlace is what the address of a delete says of the page of the list, and of
@@ -212,14 +212,15 @@ func (d quarantineData) ListPlace() string {
 func (d quarantineData) place() Place { return Place{Page: d.Pager.Page, Size: d.Pager.PageSize} }
 
 // PagesURL is the address of a page of the list, up to the page's number.
-func (d quarantineData) PagesURL() string { return pagesURL(quarantinePath, d.Pager.PageSize) }
+func (d quarantineData) PagesURL() string { return pagesURL(quarantinePath(d.Root), d.Pager.PageSize) }
 
-const quarantinePath = "/admin/quarantine"
+// quarantinePath is the address of the quarantine of the organization at root.
+func quarantinePath(root string) string { return root + "/admin/quarantine" }
 
 // openHeld is the address of the page with a held message open.
-func openHeld(id string, at Place) string {
+func openHeld(root, id string, at Place) string {
 	at.Chosen = id
-	return quarantinePath + at.Query(fromPage)
+	return quarantinePath(root) + at.Query(fromPage)
 }
 
 // Page renders the quarantine queue.
@@ -346,7 +347,7 @@ func (h *QuarantineHandler) Page(w http.ResponseWriter, r *http.Request) {
 		Chosen:            wanted != "" && (selected != nil || gone) || focus != "",
 		Next:              next,
 		Focus:             focus,
-		Back:              quarantinePath + at.Query("page") + "#held-list",
+		Back:              quarantinePath(h.Root) + at.Query("page") + "#held-list",
 		Fragment:          fragment,
 	}
 	data.FocusElsewhere = focus != ""
@@ -355,7 +356,7 @@ func (h *QuarantineHandler) Page(w http.ResponseWriter, r *http.Request) {
 	// fallen back to a raw id is the "reads like a fresh install" shape.
 	data.Degraded = data.Degraded || sinceErr != nil || oldestErr != nil || signalsFailed || namesFailed
 	if selected != nil {
-		data.Back = quarantinePath + at.Query("page") + "#held-" + selected.ID
+		data.Back = quarantinePath(h.Root) + at.Query("page") + "#held-" + selected.ID
 		if selected.HeldThreshold != 0 {
 			data.Applied = selected.HeldThreshold
 		}

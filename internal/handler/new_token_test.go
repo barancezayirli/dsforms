@@ -33,7 +33,7 @@ func TestANewTokenWaitsAMinuteToBeShown(t *testing.T) { // GRD-AC28, decided for
 				h := &TokensHandler{Store: s, Base: Base{Nav: s, SecretKey: testSecretKey, BaseURL: "https://example.com", Templates: templates}}
 				r := chi.NewRouter()
 				r.Group(func(r chi.Router) {
-					r.Use(auth.RequireAuth(s, nil))
+					r.Use(auth.RequireAuth(s, "", nil))
 					r.Get("/admin/tokens", h.Page)
 					r.Post("/admin/tokens", h.Create)
 				})

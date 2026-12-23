@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"encoding/json"
 	"fmt"
 	"html/template"
@@ -30,9 +31,10 @@ const site = "https://example.com"
 // visitor is one browser: it keeps its cookies, and follows no redirect until
 // it is told to.
 type visitor struct {
-	t   *testing.T
-	r   http.Handler
-	jar *cookiejar.Jar
+	t    *testing.T
+	r    http.Handler
+	jar  *cookiejar.Jar
+	root string // of the organization whose app they open, or "" (root_test.go)
 }
 
 // answer is what a page answered, read as a browser reads it.
@@ -58,7 +60,7 @@ func newVisitor(t *testing.T, r http.Handler) *visitor {
 
 func (v *visitor) send(req *http.Request) answer {
 	v.t.Helper()
-	at := &url.URL{Scheme: "https", Host: "example.com", Path: "/"}
+	at := &url.URL{Scheme: "https", Host: "example.com", Path: cmp.Or(req.URL.Path, "/")}
 	for _, c := range v.jar.Cookies(at) {
 		req.AddCookie(c)
 	}
@@ -102,7 +104,7 @@ func (v *visitor) signIn(page answer, username, password string) answer {
 			form.Set(el.attr("name"), el.attr("value"))
 		}
 	}
-	return v.post("/admin/login", form)
+	return v.post(v.root+"/admin/login", form)
 }
 
 func (v *visitor) cookie(name string) string {
@@ -132,7 +134,7 @@ func (v *visitor) holdFromBefore(s *store.Store) string {
 	}
 	v.hold(auth.OldCookieName, session)
 	sent := httptest.NewRecorder()
-	flash.Set(sent, strings.Repeat("a", 32), "success", "From before the upgrade.")
+	flash.Set(sent, strings.Repeat("a", 32), "", "success", "From before the upgrade.")
 	v.hold(flash.OldCookieName, sent.Result().Cookies()[0].Value)
 	return session
 }
@@ -140,8 +142,15 @@ func (v *visitor) holdFromBefore(s *store.Store) string {
 // admin is a browser signed in as the first person of the install.
 func admin(t *testing.T, r http.Handler) *visitor {
 	t.Helper()
+	return adminAt(t, r, "")
+}
+
+// adminAt is admin for the app of the organization at root.
+func adminAt(t *testing.T, r http.Handler, root string) *visitor {
+	t.Helper()
 	v := newVisitor(t, r)
-	if a := v.signIn(v.get("/admin/login"), "admin", "admin"); a.status != http.StatusFound || a.to != "/admin/forms" {
+	v.root = root
+	if a := v.signIn(v.get(root+"/admin/login"), "admin", "admin"); a.status != http.StatusFound || a.to != root+"/admin/forms" {
 		t.Fatalf("the sign-in answered %d, to %q", a.status, a.to)
 	}
 	return v
@@ -235,10 +244,17 @@ func menu(a answer) (places []string, counts map[string]string) {
 // linked to it. It returns how many it opened.
 func eachPage(t *testing.T, v *visitor, look func(path, linkedFrom string, a answer)) int {
 	t.Helper()
-	from := map[string]string{"/admin": "the start", "/admin/login": "the start", "/success": "the start"}
+	pages, _ := eachPageOf(t, v, func(string) bool { return true }, look)
+	return pages
+}
+
+// eachPageOf is eachPage for the addresses that open wants. linked are all that some page
+// it opened links to, opened or not.
+func eachPageOf(t *testing.T, v *visitor, open func(path string) bool, look func(path, linkedFrom string, a answer)) (pages int, linked []string) {
+	t.Helper()
+	from := map[string]string{v.root + "/admin": "the start", v.root + "/admin/login": "the start", "/success": "the start"}
 	next := slices.Sorted(maps.Keys(from))
 	const most = 500
-	var pages int
 	for ; len(next) > 0; pages++ {
 		if pages == most {
 			t.Fatalf("%d addresses opened and there are more: %v", most, next[:min(5, len(next))])
@@ -268,7 +284,9 @@ func eachPage(t *testing.T, v *visitor, look func(path, linkedFrom string, a ans
 			u.Fragment = ""
 			if _, seen := from[u.String()]; !seen {
 				from[u.String()] = path
-				next = append(next, u.String())
+				if open(u.String()) {
+					next = append(next, u.String())
+				}
 			}
 		}
 		if a.to != "" {
@@ -286,7 +304,7 @@ func eachPage(t *testing.T, v *visitor, look func(path, linkedFrom string, a ans
 			}
 		}
 	}
-	return pages
+	return pages, slices.Sorted(maps.Keys(from))
 }
 
 // routeOf is the route that answers an address, or "" when none does.

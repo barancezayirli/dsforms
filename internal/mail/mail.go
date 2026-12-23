@@ -21,6 +21,7 @@ type Mailer struct {
 	Pass    string
 	From    string
 	BaseURL string
+	Root    string // stands before /admin in a link: empty on a self-hosted install
 	Limits  Limits // left empty by the program
 	// Until ends every send that is under way, and any that is begun after: the
 	// program has to end. nil ends none.

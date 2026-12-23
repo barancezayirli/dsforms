@@ -144,7 +144,7 @@ func (h *WaitlistHandler) CreateBroadcast(w http.ResponseWriter, r *http.Request
 	if h.Broadcaster != nil {
 		h.Broadcaster.Notify()
 	}
-	http.Redirect(w, r, "/admin/waitlists/"+id+"/broadcasts/"+b.ID, http.StatusFound)
+	http.Redirect(w, r, h.Root+"/admin/waitlists/"+id+"/broadcasts/"+b.ID, http.StatusFound)
 }
 
 // notSent answers a send that failed, with what was typed.

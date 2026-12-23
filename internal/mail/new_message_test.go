@@ -400,3 +400,21 @@ func TestTheAddressesHaveNoDoubleSlash(t *testing.T) {
 	}
 	box.Only(t).LoadsNothing(t, open, change)
 }
+
+func TestTheEmailAboutAMessageLeadsIntoItsOrganization(t *testing.T) { // ORG-AC10
+	t.Parallel()
+	const in = "https://forms.example.com/o/acme/admin/forms/f1"
+	for _, slash := range []string{"", "/"} {
+		m, box := mailer(t)
+		m.BaseURL, m.Root = "https://forms.example.com"+slash, "/o/acme"
+		if err := m.SendNotification(store.Form{ID: "f1", Name: "Contact", EmailTo: "me@example.com"}, ada); err != nil {
+			t.Fatal(err)
+		}
+		e := box.Only(t)
+		want := []string{in + "/submissions/" + ada.ID, in + "/edit"}
+		if !slices.Equal(e.Page.Links(), want) || !strings.Contains(e.Text, want[0]) || !strings.Contains(e.Text, want[1]) {
+			t.Errorf("ORG-AC10 the links lead to %q, want %q; plain:\n%s", e.Page.Links(), want, e.Text)
+		}
+		e.LoadsNothing(t, want...)
+	}
+}

@@ -97,7 +97,7 @@ func setupAdmin(t *testing.T) (*store.Store, *chi.Mux) {
 
 	r := chi.NewRouter()
 	r.Group(func(r chi.Router) {
-		r.Use(auth.RequireAuth(s, nil))
+		r.Use(auth.RequireAuth(s, "", nil))
 		r.Get("/admin/forms", ah.Dashboard)
 		r.Get("/admin/forms/new", ah.NewFormPage)
 		r.Post("/admin/forms/new", ah.CreateForm)

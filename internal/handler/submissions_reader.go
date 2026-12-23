@@ -144,7 +144,7 @@ func (h *AdminHandler) SubmissionDetail(w http.ResponseWriter, r *http.Request) 
 	// held id here would silently mark it read from a screen that cannot act on
 	// it. Sending the operator to the right screen beats a 404.
 	if sub.IsHeld {
-		http.Redirect(w, r, "/admin/quarantine?sel="+subID, http.StatusSeeOther)
+		http.Redirect(w, r, h.Root+"/admin/quarantine?sel="+subID, http.StatusSeeOther)
 		return
 	}
 

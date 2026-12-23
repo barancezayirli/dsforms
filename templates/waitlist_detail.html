@@ -1,10 +1,10 @@
 {{template "base" .}}
 
 {{define "header-actions"}}
-<a class="btn btn-secondary" href="/admin/waitlists/{{.Waitlist.ID}}/export">
+<a class="btn btn-secondary" href="{{$.Root}}/admin/waitlists/{{.Waitlist.ID}}/export">
   <svg class="i" aria-hidden="true"><use href="#ph-file-csv"/></svg>Export CSV
 </a>
-<a class="btn btn-primary" href="/admin/waitlists/{{.Waitlist.ID}}/broadcast">
+<a class="btn btn-primary" href="{{$.Root}}/admin/waitlists/{{.Waitlist.ID}}/broadcast">
   <svg class="i" aria-hidden="true"><use href="#ph-megaphone"/></svg>Write to everyone
 </a>
 {{end}}
@@ -12,7 +12,7 @@
 {{define "content"}}
 <div class="split inbox-head">
   {{template "page-head" (dict "Title" .Waitlist.Name "Tag" (print "/w/" .Waitlist.ID))}}
-  <a class="btn btn-secondary" href="/admin/waitlists/{{.Waitlist.ID}}/edit">
+  <a class="btn btn-secondary" href="{{$.Root}}/admin/waitlists/{{.Waitlist.ID}}/edit">
     <svg class="i" aria-hidden="true"><use href="#ph-gear-six"/></svg>Settings
   </a>
 </div>
@@ -41,7 +41,7 @@
           <td data-label="Position"><strong>#{{count .Position}}</strong></td>
           <td class="nowrap" data-label="Joined">{{.Joined}}</td>
           <td class="list-end">
-            <form method="POST" action="/admin/waitlists/{{$.Waitlist.ID}}/entries/{{.ID}}/delete?page={{$page}}"
+            <form method="POST" action="{{$.Root}}/admin/waitlists/{{$.Waitlist.ID}}/entries/{{.ID}}/delete?page={{$page}}"
                   data-confirm-title="Remove {{.Asked}}?" data-confirm="{{isolate .Email}} is taken off this waitlist, and those after them move up one position. This can't be undone.">
               <button class="btn btn-quiet btn-icon sm" type="submit" title="Remove" aria-label="Remove {{.Asked}}">
                 <svg class="i" aria-hidden="true"><use href="#ph-x"/></svg>
@@ -54,12 +54,12 @@
     </table>
   </div>
 
-  {{template "pager" (dict "Pager" .Pager "URL" (print "/admin/waitlists/" .Waitlist.ID "?page="))}}
+  {{template "pager" (dict "Pager" .Pager "URL" (print $.Root "/admin/waitlists/" .Waitlist.ID "?page="))}}
 </div>
 
 {{else}}
 <div class="card">
-  {{template "empty" (dict "Under" true "Icon" "list-numbers" "Title" "Nobody yet" "Text" "Put the form on your site, and people show here from number 1." "Link" (print "/admin/waitlists/" .Waitlist.ID "/edit") "LinkText" "Get the form")}}
+  {{template "empty" (dict "Under" true "Icon" "list-numbers" "Title" "Nobody yet" "Text" "Put the form on your site, and people show here from number 1." "Link" (print $.Root "/admin/waitlists/" .Waitlist.ID "/edit") "LinkText" "Get the form")}}
 </div>
 {{end}}
 {{end}}

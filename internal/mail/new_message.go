@@ -16,7 +16,7 @@ const fieldsShown, textShown = 10, 1000
 // newMessage is the email about a submission.
 func (m *Mailer) newMessage(form store.Form, sub store.Submission) (subject string, l letter.Letter) {
 	base := strings.TrimRight(m.BaseURL, "/")
-	at := base + "/admin/forms/" + form.ID
+	at := base + m.Root + "/admin/forms/" + form.ID
 	l = letter.Letter{
 		Brand:  "Formward",
 		Mark:   true,
