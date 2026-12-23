@@ -1,5 +1,6 @@
 import type { Page } from '@playwright/test';
 import { naming } from './naming.ts';
+import { main } from './parts.ts';
 import { signIn } from './signin.ts';
 import { expect, inOwnApp, test } from './test.ts';
 
@@ -8,7 +9,6 @@ import { expect, inOwnApp, test } from './test.ts';
 // back.spec.ts and back-kept.spec.ts.
 
 const aToken = /fwd_[\w-]{16,}/;
-const main = (page: Page) => page.getByRole('main');
 
 /** Asks the page something, and again when it was just moving on to another one: a page may load itself anew on "Back". */
 async function ask<T>(question: () => Promise<T>): Promise<T> {

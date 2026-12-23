@@ -162,7 +162,7 @@ func TestBackupsPageRendersTheMeasuredSize(t *testing.T) {
 	data := backupPageData{PageData: base.Shell(w, req, "Backups", "backups")}
 
 	var buf bytes.Buffer
-	if err := realTemplates(t)["backups.html"].ExecuteTemplate(&buf, "base", data); err != nil {
+	if err := allTemplates(t)["backups.html"].ExecuteTemplate(&buf, "base", data); err != nil {
 		t.Fatalf("execute backups.html: %v", err)
 	}
 	body := buf.String()
@@ -316,7 +316,7 @@ func TestSubmissionPanelStatesAreEachTrue(t *testing.T) {
 	render := func(t *testing.T, d submissionDetailData) string {
 		t.Helper()
 		var buf bytes.Buffer
-		if err := realTemplates(t)["submission_detail.html"].ExecuteTemplate(&buf, "base", d); err != nil {
+		if err := allTemplates(t)["submission_detail.html"].ExecuteTemplate(&buf, "base", d); err != nil {
 			t.Fatalf("execute submission_detail.html: %v", err)
 		}
 		return buf.String()

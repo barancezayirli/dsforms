@@ -671,3 +671,23 @@ func TestTheOldChartColoursAreGone(t *testing.T) { // GRD-AC18, GRD-AC19
 		}
 	}
 }
+
+// "By form" stands under the switch for 7, 30 and 90 days, and its numbers don't
+// change with it.
+func TestByFormSaysThatItsNumbersAreOfAllTime(t *testing.T) { // S1, GRD-R16
+	t.Parallel()
+	r, s := testRouter(t)
+	fillAmounts(t, s)
+	v := admin(t, r)
+	for _, days := range []int{7, 30, 90} {
+		a := must(t, v.get(fmt.Sprintf("/admin?range=%d", days)), 200)
+		_, card, _ := strings.Cut(mainOf(a).words, " By form ")
+		head, _, found := strings.Cut(card, " Received ")
+		if !found {
+			t.Fatalf("S1 with %d days there is no list by form: %.300q", days, mainOf(a).words)
+		}
+		if !strings.Contains(strings.ToLower(head), "all time") {
+			t.Errorf("S1 with %d days picked, over the numbers by form stands %q, without \"all time\"", days, head)
+		}
+	}
+}

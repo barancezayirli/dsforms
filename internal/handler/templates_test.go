@@ -21,56 +21,38 @@ import (
 )
 
 // templateDir is the real templates/ directory. Read from disk rather than
-// embedded because go:embed cannot reach outside its own package directory —
-// the same reason waitlist_admin_test.go uses ParseFiles.
+// embedded because go:embed cannot reach outside its own package directory.
 const templateDir = "../../templates"
 
-// realTemplates parses the pages with a menu exactly as main.go does, including
-// the funcmap. TestRealTemplatesCoverEveryPage below fails on a page that is not
-// in Pages.
-func realTemplates(t *testing.T) map[string]*template.Template {
-	t.Helper()
-
-	funcMap := TemplateFuncs()
-
-	files := []string{filepath.Join(templateDir, "base.html")}
-	for _, p := range TemplatePartials {
-		files = append(files, filepath.Join(templateDir, p))
-	}
-	base, err := template.New("base").Funcs(funcMap).ParseFiles(files...)
-	if err != nil {
-		t.Fatalf("parse base: %v", err)
-	}
-
-	out := map[string]*template.Template{}
-	for _, name := range basePageNames {
-		clone, err := base.Clone()
-		if err != nil {
-			t.Fatalf("clone for %s: %v", name, err)
-		}
-		if _, err := clone.ParseFiles(filepath.Join(templateDir, name)); err != nil {
-			t.Fatalf("parse %s: %v", name, err)
-		}
-		out[name] = clone
-	}
-	return out
-}
-
-// allTemplates is every page, as main.go hands them to the handlers.
+// allTemplates is every page, parsed as main.go does and with its functions.
+// They are parsed once for all tests: a test may change its own map, never a page
+// in it. TestRealTemplatesCoverEveryPage below fails on a file that is not in Pages.
 func allTemplates(t *testing.T) map[string]*template.Template {
 	t.Helper()
 	parsed.Do(func() {
-		parsed.all = realTemplates(t)
+		parse := func(name string, files ...string) *template.Template {
+			tmpl := template.New(name).Funcs(TemplateFuncs())
+			for _, file := range append(files, TemplatePartials...) {
+				if _, err := tmpl.ParseFiles(filepath.Join(templateDir, file)); err != nil {
+					t.Fatalf("parse %s: %v", file, err)
+				}
+			}
+			return tmpl
+		}
+		all := map[string]*template.Template{}
 		for _, p := range Pages {
 			if p.Bare {
-				parsed.all[p.File] = standaloneTemplate(t, p.File)
+				all[p.File] = parse(p.File, p.File)
+			} else {
+				all[p.File] = parse("base", "base.html", p.File)
 			}
 		}
+		parsed.all = all
 	})
-	if len(parsed.all) < len(Pages) {
+	if parsed.all == nil {
 		t.Fatal("the pages could not be parsed")
 	}
-	return maps.Clone(parsed.all) // one parse for every test, which may still change its own map
+	return maps.Clone(parsed.all)
 }
 
 var parsed struct {
@@ -127,7 +109,7 @@ var basePageNames = func() []string {
 // quarantine breakdown panel, which is where the interesting fields live.
 func TestBasePagesExecuteWithTheirRealData(t *testing.T) {
 	t.Parallel()
-	templates := realTemplates(t)
+	templates := allTemplates(t)
 
 	for _, name := range basePageNames {
 		data, ok := populatedPageData()[name]
@@ -354,7 +336,7 @@ func TestPageMarkersCoverEveryBasePage(t *testing.T) {
 // "base".
 func TestQuarantinePanelFragmentExecutes(t *testing.T) {
 	t.Parallel()
-	templates := realTemplates(t)
+	templates := allTemplates(t)
 
 	var buf bytes.Buffer
 	if err := templates["quarantine.html"].ExecuteTemplate(&buf, "held-panel", populatedPageData()["quarantine.html"]); err != nil {
@@ -371,7 +353,7 @@ func TestQuarantinePanelFragmentExecutes(t *testing.T) {
 func TestAPieceForTheSidePanelSaysWhenSomethingIsMissing(t *testing.T) {
 	t.Parallel()
 	const warning = "Some data could not be loaded, so counts here may be wrong or missing."
-	templates := realTemplates(t)
+	templates := allTemplates(t)
 	message := populatedPageData()["submission_detail.html"].(submissionDetailData)
 	held := populatedPageData()["quarantine.html"].(quarantineData)
 	for _, missing := range []bool{true, false} {
@@ -411,7 +393,7 @@ func TestAPieceForTheSidePanelSaysWhenSomethingIsMissing(t *testing.T) {
 // The reader drawer is likewise executed directly as a fragment.
 func TestSubmissionDrawerFragmentExecutes(t *testing.T) {
 	t.Parallel()
-	templates := realTemplates(t)
+	templates := allTemplates(t)
 
 	var buf bytes.Buffer
 	if err := templates["submission_detail.html"].ExecuteTemplate(&buf, "drawer", populatedPageData()["submission_detail.html"]); err != nil {
@@ -467,7 +449,7 @@ func TestEmbedSnippetsCarryTheHoneypot(t *testing.T) {
 	snippet := regexp.MustCompile(`(?s)<pre[^>]*>(.*?)</pre>`)
 	postsToUs := regexp.MustCompile(`<form method="POST" action="https://x\.example/([fw])/`)
 
-	templates := realTemplates(t)
+	templates := allTemplates(t)
 	found := map[string]bool{}
 	for name, data := range populatedPageData() {
 		var page bytes.Buffer

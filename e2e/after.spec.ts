@@ -3,6 +3,7 @@ import { phone, wide } from './support/expect.ts';
 import { newForm, write } from './support/made.ts';
 import { pages } from './support/pages.ts';
 import { naming } from './support/naming.ts';
+import { bar, main, rows } from './support/parts.ts';
 import { seed, type Seeded } from './support/seed.ts';
 import { signIn } from './support/signin.ts';
 import { expect, inOwnApp, test } from './support/test.ts';
@@ -10,9 +11,6 @@ import { expect, inOwnApp, test } from './support/test.ts';
 // What a person finds after something: after "Back", after a reload, and after an action that loads the page again (T11).
 // Each test finds the pages it is about itself, so that a new one is looked at too.
 
-const main = (page: Page) => page.getByRole('main');
-const rows = (page: Page) => main(page).locator('tbody tr');
-const bar = (page: Page) => main(page).locator('.bar');
 const panel = (page: Page) => page.locator('#held-panel');
 
 /** The addresses of an app in use whose page has something, one for each kind of page. Asking for a message reads it. */

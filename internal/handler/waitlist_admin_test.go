@@ -2,47 +2,17 @@ package handler
 
 import (
 	"context"
-	"html/template"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
 	"strings"
 	"testing"
 
+	"github.com/go-chi/chi/v5"
+
 	"github.com/barancezayirli/formward/internal/auth"
 	"github.com/barancezayirli/formward/internal/store"
-	"github.com/go-chi/chi/v5"
 )
-
-// testTemplates parses the real templates the same way main.go does.
-func testTemplates(t *testing.T) map[string]*template.Template {
-	t.Helper()
-	funcMap := TemplateFuncs()
-	// The real base.html, not a stub — these tests are the only ones that
-	// exercise the actual shell. It renders the icon sprite, so icons.html
-	// and the shared parts have to come with it, as parseTemplates() pairs them
-	// in main.go.
-	files := []string{"../../templates/base.html"}
-	for _, p := range TemplatePartials {
-		files = append(files, "../../templates/"+p)
-	}
-	base, err := template.New("base").Funcs(funcMap).ParseFiles(files...)
-	if err != nil {
-		t.Fatalf("parse base: %v", err)
-	}
-	tmpls := map[string]*template.Template{}
-	for _, name := range []string{"waitlists.html", "waitlist_new.html", "waitlist_edit.html", "waitlist_detail.html", "broadcast_new.html", "broadcast_detail.html"} {
-		c, err := base.Clone()
-		if err != nil {
-			t.Fatalf("clone: %v", err)
-		}
-		if _, err := c.ParseFiles("../../templates/" + name); err != nil {
-			t.Fatalf("parse %s: %v", name, err)
-		}
-		tmpls[name] = c
-	}
-	return tmpls
-}
 
 type nopNotifier struct{}
 
@@ -60,7 +30,7 @@ func setupWaitlistAdmin(t *testing.T) (*store.Store, *WaitlistHandler) {
 			Nav:       s,
 			SecretKey: "test-secret",
 			BaseURL:   "https://example.com",
-			Templates: testTemplates(t),
+			Templates: allTemplates(t),
 		},
 		Broadcaster: nopNotifier{},
 	}

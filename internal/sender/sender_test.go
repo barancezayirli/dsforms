@@ -28,6 +28,10 @@ func TestWhoWroteAndWhat(t *testing.T) {
 			"m", "m", "m", "m", []sender.Field{{"body", "b"}, {"content", "c"}}},
 		{map[string]string{"message": " ", "body": "b", "subject": "s", "from": "f"},
 			"f", "f", "b", "b", []sender.Field{{"from", "f"}, {"message", " "}, {"subject", "s"}}},
+		{map[string]string{"message": "\uFEFF", "body": "b", "name": "\uFEFF ", "subject": "\uFEFF", "from": "f"}, // S3
+			"f", "f", "b", "b", []sender.Field{{"from", "f"}, {"message", "\uFEFF"}, {"name", "\uFEFF "}, {"subject", "\uFEFF"}}},
+		{map[string]string{"name": "\uFEFF", "city": "\uFEFF"}, // S3
+			"Submission", "Submission", "", "", []sender.Field{{"city", "\uFEFF"}, {"name", "\uFEFF"}}},
 		{map[string]string{"": "nameless", "company name": "Acme"},
 			"nameless", "nameless", "", "nameless · company name Acme", []sender.Field{{"", "nameless"}, {"company name", "Acme"}}},
 		{map[string]string{"name": long, "message": long},

@@ -22,6 +22,7 @@ import (
 	"github.com/barancezayirli/formward/internal/dirstate"
 	"github.com/barancezayirli/formward/internal/sqlfile"
 	"github.com/barancezayirli/formward/internal/store"
+	"github.com/barancezayirli/formward/testdata/upgrade/support"
 )
 
 // F6: what a restore promises, seen from outside: a store, its file, and other
@@ -424,13 +425,13 @@ func TestALongLookHoldsNobodyUp(t *testing.T) {
 	sees()
 	ended := make(chan error, 1)
 	go func() { ended <- Restore(live, uploaded) }()
-	if err := within(t, ended, "a restore while somebody reads"); err != nil {
+	if err := support.Within(t, time.Minute, ended, "a restore while somebody reads"); err != nil {
 		t.Fatal(err)
 	}
 	go func() {
 		ended <- errors.Join(writeForm(live, "z1"), writeForm(other, "z2"), live.DeleteForm("z1"), other.DeleteForm("z2"))
 	}()
-	if err := within(t, ended, "a write after it"); err != nil {
+	if err := support.Within(t, time.Minute, ended, "a write after it"); err != nil {
 		t.Error(err)
 	}
 	if got := sees(); got != old {
@@ -486,7 +487,7 @@ func TestARestoreWaitsForItsTurn(t *testing.T) {
 			if err := finish(); err != nil {
 				t.Errorf("F6 the write that was under way: %v", err)
 			}
-			if err := within(t, ended, "the restore"); err != nil {
+			if err := support.Within(t, time.Minute, ended, "the restore"); err != nil {
 				t.Errorf("F6 a restore that had to wait: %v", err)
 			}
 			if since := upload.holds(t, "after it", live); len(since) != 0 {
@@ -507,7 +508,7 @@ func TestTwoRestoresAtOnce(t *testing.T) {
 	for _, upload := range []string{uploaded, beside} {
 		go func() { ended <- Restore(live, upload) }()
 	}
-	if err := errors.Join(within(t, ended, "two restores at once"), within(t, ended, "two restores at once")); err != nil {
+	if err := errors.Join(support.Within(t, time.Minute, ended, "two restores at once"), support.Within(t, time.Minute, ended, "two restores at once")); err != nil {
 		t.Fatal(err)
 	}
 	now := first

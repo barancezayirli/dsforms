@@ -5,6 +5,7 @@ import type { Page } from '@playwright/test';
 import type { App } from './app.ts';
 import { everywhere, type Full } from './full.ts';
 import { menuButton, openMenu, place } from './menu.ts';
+import { main } from './parts.ts';
 import type { Seeded } from './seed.ts';
 import { expect, type Allows } from './test.ts';
 
@@ -74,6 +75,9 @@ export const pages: PageEntry[] = [
   { name: 'consent', route: '/oauth/authorize', path: (d) => d.consent.path, shows: (d) => d.consent.client, ...seeded },
 ];
 
+/** One of them, by its name. */
+export const pageOf = (name: string) => pages.find((p) => p.name === name)!;
+
 /** Which template draws the page at an address. */
 export const templates: Record<string, string> = {
   '/admin/login': 'login.html', '/success': 'success.html', '404': '404.html', '/oauth/authorize': 'oauth_consent.html',
@@ -121,7 +125,6 @@ export interface State {
   again?: true;
 }
 
-const main = (page: Page) => page.getByRole('main');
 const row = (page: Page, n = 0) => main(page).locator('tbody tr').nth(n);
 const inbox = (d: Full) => `/admin/forms/${d.busy.id}`;
 const letter = (id: keyof Full['letters']) => (d: Full) => `/admin/forms/${d.busy.id}/submissions/${d.letters[id]}`;

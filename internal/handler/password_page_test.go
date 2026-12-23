@@ -12,13 +12,14 @@ import (
 	"time"
 
 	"github.com/barancezayirli/formward/internal/auth"
+	"github.com/barancezayirli/formward/internal/ownprocess"
 	"github.com/barancezayirli/formward/internal/store"
 )
 
 func TestAccountPage(t *testing.T) {
 	t.Parallel()
 	s, r := setupUsers(t)
-	w := doUserRequest(t, s, r, "GET", "/admin/account", "")
+	w := doAdminRequest(t, s, r, "GET", "/admin/account", "")
 	if w.Code != http.StatusOK {
 		t.Errorf("status = %d, want 200", w.Code)
 	}
@@ -31,7 +32,7 @@ func TestUpdatePasswordValid(t *testing.T) {
 	t.Parallel()
 	s, r := setupUsers(t)
 	form := url.Values{"current_password": {"admin"}, "new_password": {"newpassphrase"}, "confirm_password": {"newpassphrase"}}
-	w := doUserRequest(t, s, r, "POST", "/admin/account/password", form.Encode())
+	w := doAdminRequest(t, s, r, "POST", "/admin/account/password", form.Encode())
 	if w.Code != http.StatusFound {
 		t.Errorf("status = %d, want 302", w.Code)
 	}
@@ -46,7 +47,7 @@ func TestUpdatePasswordWrongCurrent(t *testing.T) {
 	t.Parallel()
 	s, r := setupUsers(t)
 	form := url.Values{"current_password": {"wrong"}, "new_password": {"newpassphrase"}, "confirm_password": {"newpassphrase"}}
-	w := doUserRequest(t, s, r, "POST", "/admin/account/password", form.Encode())
+	w := doAdminRequest(t, s, r, "POST", "/admin/account/password", form.Encode())
 	if w.Code != http.StatusOK {
 		t.Errorf("status = %d, want 200", w.Code)
 	}
@@ -61,7 +62,7 @@ func TestUpdatePasswordMismatch(t *testing.T) {
 	// Long enough that the length guard is not what rejects these.
 	pw := strings.Repeat("a", store.MinPasswordLength)
 	form := url.Values{"current_password": {"admin"}, "new_password": {pw + "1"}, "confirm_password": {pw + "2"}}
-	w := doUserRequest(t, s, r, "POST", "/admin/account/password", form.Encode())
+	w := doAdminRequest(t, s, r, "POST", "/admin/account/password", form.Encode())
 	if w.Code != http.StatusOK {
 		t.Errorf("status = %d, want 200", w.Code)
 	}
@@ -80,7 +81,7 @@ func TestUpdatePasswordClearsDefault(t *testing.T) {
 		t.Fatal("admin should have default password initially")
 	}
 	form := url.Values{"current_password": {"admin"}, "new_password": {"newpassphrase"}, "confirm_password": {"newpassphrase"}}
-	doUserRequest(t, s, r, "POST", "/admin/account/password", form.Encode())
+	doAdminRequest(t, s, r, "POST", "/admin/account/password", form.Encode())
 	has, _ = s.HasDefaultPassword(admin.ID)
 	if has {
 		t.Error("IsDefaultPassword still true after update")
@@ -95,7 +96,7 @@ func TestUpdatePasswordInvalidatesSessions(t *testing.T) {
 	otherToken, _ := s.CreateSession(admin, 30*24*time.Hour)
 	// Change password
 	form := url.Values{"current_password": {"admin"}, "new_password": {"newpassphrase"}, "confirm_password": {"newpassphrase"}}
-	doUserRequest(t, s, r, "POST", "/admin/account/password", form.Encode())
+	doAdminRequest(t, s, r, "POST", "/admin/account/password", form.Encode())
 	// Other session should be invalid
 	_, err := s.GetSession(otherToken)
 	if err == nil {
@@ -153,7 +154,7 @@ func TestAPasswordPageThatCannotStoreThePasswordKeepsTheOldOne(t *testing.T) {
 			s, r := setupUsers(t)
 			asked := loginCookie(t, s)
 			exec(t, s, refuse)
-			logged := logOf(t)
+			logged := ownprocess.LogOf(t)
 			form := url.Values{"current_password": {"admin"}, "new_password": {"newpassphrase"}, "confirm_password": {"newpassphrase"}}
 
 			w := doAdminRequestAs(t, asked, r, "POST", "/admin/account/password", form.Encode())
@@ -365,7 +366,7 @@ func TestAPasswordThatIsTooLongIsSaidOnThePage(t *testing.T) {
 			t.Run("F2-R4 "+tc.name+", "+page.name, func(t *testing.T) {
 				t.Parallel()
 				s, r := setupUsers(t)
-				w := doUserRequest(t, s, r, "POST", page.path, page.form.Encode())
+				w := doAdminRequest(t, s, r, "POST", page.path, page.form.Encode())
 				_, err := s.CheckPassword(page.username, tc.password)
 				if tc.stored {
 					if got := w.Header().Get("Location"); w.Code != http.StatusFound || got != page.stored || err != nil {
@@ -485,7 +486,7 @@ func TestAPasswordPageThatCannotCheckThePasswordSaysSo(t *testing.T) {
 	}
 	s, r := setupUsersWith(t, func(s *store.Store) UsersStore { return passwordsUnread{s, closed} })
 	asked := loginCookie(t, s)
-	logged := logOf(t)
+	logged := ownprocess.LogOf(t)
 	form := url.Values{"current_password": {"admin"}, "new_password": {"newpassphrase"}, "confirm_password": {"newpassphrase"}}
 
 	w := doAdminRequestAs(t, asked, r, "POST", "/admin/account/password", form.Encode())
@@ -512,7 +513,7 @@ func TestUpdatePasswordRejectsShortPassword(t *testing.T) {
 	s, r := setupUsers(t)
 	short := strings.Repeat("a", store.MinPasswordLength-1)
 	form := url.Values{"current_password": {"admin"}, "new_password": {short}, "confirm_password": {short}}
-	w := doUserRequest(t, s, r, "POST", "/admin/account/password", form.Encode())
+	w := doAdminRequest(t, s, r, "POST", "/admin/account/password", form.Encode())
 
 	if w.Code != http.StatusOK {
 		t.Errorf("status = %d, want 200 (re-render with the reason, not a 500)", w.Code)

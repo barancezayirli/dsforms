@@ -529,6 +529,9 @@ func TestAnInboxWithoutMessagesLeadsToTheCode(t *testing.T) { // GRD-AC20, forms
 	if !strings.Contains(a.words, "No submissions yet") || !slices.Equal(hrefs(a, "Get the snippet"), []string{"/admin/forms/f1/edit"}) {
 		t.Errorf("GRD-AC20 an empty inbox does not lead to the code: %q", mainOf(a).words)
 	}
+	if says := "Paste the snippet into your site"; !strings.Contains(a.words, says) { // planning/design/brief.md
+		t.Errorf("S2 an empty inbox does not say %q: %q", says, mainOf(a).words)
+	}
 	held(t, s, "f1", "h", time.Hour, map[string]string{"name": "A seller"})
 	a = must(t, v.get("/admin/forms/f1"), 200)
 	if got := readInbox(t, a); got["held"] != "1" || got["total"] != "0" || !slices.Equal(hrefs(a, "review them"), []string{"/admin/quarantine"}) {
@@ -574,6 +577,7 @@ var samePerson = []struct {
 	{map[string]string{"fullName": "Ada Lind", "email": "ada@example.com", "company": "Acme"}, "Ada Lind"},
 	{map[string]string{"name": `Ada <b>"L"</b> & Co`, "email": "ada@example.com"}, `Ada <b>"L"</b> & Co`},
 	{map[string]string{"name": "   ", "email": "ada@example.com", "company": "Acme"}, "ada@example.com"},
+	{map[string]string{"name": "\uFEFF", "email": "ada@example.com", "company": "Acme"}, "ada@example.com"}, // S3
 	{map[string]string{"company": "Acme", "email": "ada@example.com"}, "ada@example.com"},
 	{map[string]string{"company": "Acme", "EMAIL": "ada@example.com"}, "ada@example.com"},
 	// They look like the name field, and are not.

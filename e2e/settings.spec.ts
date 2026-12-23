@@ -1,5 +1,6 @@
 import type { Locator, Page } from '@playwright/test';
 import { expectNoSidewaysScroll, phone, pushedSideways, wide } from './support/expect.ts';
+import { main } from './support/parts.ts';
 import { focused, scrolling } from './support/read.ts';
 import { letIn } from './support/letin.ts';
 import { withoutMarks } from './support/naming.ts';
@@ -11,7 +12,6 @@ import { expect, inOwnApp, test } from './support/test.ts';
 // waitlist_*_test.go, users_page_test.go, tokens_page_test.go and backups_page_test.go, and that nothing of a page is
 // gone in look.spec.ts.
 
-const main = (page: Page) => page.getByRole('main');
 const password = 'a new long password';
 
 test.describe('on a phone', () => {

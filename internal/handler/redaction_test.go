@@ -10,9 +10,10 @@ import (
 	"testing"
 	"time"
 
+	"github.com/go-chi/chi/v5"
+
 	"github.com/barancezayirli/formward/internal/auth"
 	"github.com/barancezayirli/formward/internal/store"
-	"github.com/go-chi/chi/v5"
 )
 
 // The admin is the one audience that must see exactly what a stranger sent.
@@ -42,7 +43,7 @@ func setupRedaction(t *testing.T) (*store.Store, *chi.Mux) {
 		t.Fatalf("store.New: %v", err)
 	}
 
-	real := realTemplates(t)
+	real := allTemplates(t)
 	templates := map[string]*template.Template{
 		"form_detail.html":       real["form_detail.html"],
 		"submission_detail.html": real["submission_detail.html"],
@@ -255,7 +256,7 @@ func TestAHostileFieldNameIsReportedAsOne(t *testing.T) {
 func TestAFieldWithNoNameIsDescribedAsOne(t *testing.T) {
 	t.Parallel()
 
-	tmpl := realTemplates(t)["submission_detail.html"]
+	tmpl := allTemplates(t)["submission_detail.html"]
 	base, ok := populatedPageData()["submission_detail.html"].(submissionDetailData)
 	if !ok {
 		t.Fatal("fixture is not submissionDetailData")

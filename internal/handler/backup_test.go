@@ -5,20 +5,19 @@ import (
 	"errors"
 	"go/ast"
 	"html/template"
-	"io"
 	"mime/multipart"
 	"net/http"
-	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/go-chi/chi/v5"
+
 	"github.com/barancezayirli/formward/internal/astcheck"
 	"github.com/barancezayirli/formward/internal/auth"
 	"github.com/barancezayirli/formward/internal/store"
-	"github.com/go-chi/chi/v5"
 )
 
 func setupBackup(t *testing.T) (*store.Store, *chi.Mux, string, *BackupHandler) {
@@ -60,25 +59,10 @@ func setupBackup(t *testing.T) (*store.Store, *chi.Mux, string, *BackupHandler) 
 	return s, r, dbPath, bh
 }
 
-func doBackupRequest(t *testing.T, s *store.Store, r *chi.Mux, method, path string, body io.Reader, contentType string) *httptest.ResponseRecorder {
-	t.Helper()
-	admin, _ := s.GetUserByUsername("admin")
-	token, _ := s.CreateSession(admin, 30*24*time.Hour)
-	cookie := auth.CreateSessionCookie(token, "https://example.com")
-	req := httptest.NewRequest(method, path, body)
-	if contentType != "" {
-		req.Header.Set("Content-Type", contentType)
-	}
-	req.AddCookie(cookie)
-	w := httptest.NewRecorder()
-	r.ServeHTTP(w, req)
-	return w
-}
-
 func TestBackupPage(t *testing.T) {
 	t.Parallel()
 	s, r, _, _ := setupBackup(t)
-	w := doBackupRequest(t, s, r, "GET", "/admin/backups", nil, "")
+	w := doAdminRequest(t, s, r, "GET", "/admin/backups", "")
 	if w.Code != http.StatusOK {
 		t.Errorf("status = %d, want 200", w.Code)
 	}
@@ -103,7 +87,7 @@ func TestADownloadRemovesOldSnapshots(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if w := doBackupRequest(t, s, r, "GET", "/admin/backups/export", nil, ""); w.Code != http.StatusOK {
+	if w := doAdminRequest(t, s, r, "GET", "/admin/backups/export", ""); w.Code != http.StatusOK {
 		t.Fatalf("status = %d, want 200", w.Code)
 	}
 	if left, err := filepath.Glob(filepath.Join(temp, "formward-backup-*")); err != nil || len(left) != 1 || filepath.Base(left[0]) != "formward-backup-222" {
@@ -114,7 +98,7 @@ func TestADownloadRemovesOldSnapshots(t *testing.T) {
 func TestBackupExportHeaders(t *testing.T) {
 	t.Parallel()
 	s, r, _, _ := setupBackup(t)
-	w := doBackupRequest(t, s, r, "GET", "/admin/backups/export", nil, "")
+	w := doAdminRequest(t, s, r, "GET", "/admin/backups/export", "")
 	if w.Code != http.StatusOK {
 		t.Errorf("status = %d, want 200", w.Code)
 	}
@@ -132,7 +116,7 @@ func TestBackupExportValidSQLite(t *testing.T) {
 	t.Parallel()
 	s, r, _, _ := setupBackup(t)
 	_ = s.CreateForm(store.Form{ID: "f1", Name: "Test", EmailTo: "a@b.com"})
-	w := doBackupRequest(t, s, r, "GET", "/admin/backups/export", nil, "")
+	w := doAdminRequest(t, s, r, "GET", "/admin/backups/export", "")
 	// Write response body to temp file and verify it's valid SQLite
 	if w.Body.Len() == 0 {
 		t.Fatal("empty response body")
@@ -151,7 +135,7 @@ func TestBackupImportValid(t *testing.T) {
 
 	// Create multipart form with the backup file
 	body, contentType := createMultipartFile(t, "file", "backup.db", backupPath)
-	w := doBackupRequest(t, s, r, "POST", "/admin/backups/import", body, contentType)
+	w := sendAs(t, loginCookie(t, s), r, "POST", "/admin/backups/import", body, contentType)
 
 	if w.Code != http.StatusFound {
 		t.Errorf("status = %d, want 302", w.Code)
@@ -181,7 +165,7 @@ func TestBackupImportInvalid(t *testing.T) {
 	part.Write([]byte("this is not a database"))
 	writer.Close()
 
-	w := doBackupRequest(t, s, r, "POST", "/admin/backups/import", &buf, writer.FormDataContentType())
+	w := sendAs(t, loginCookie(t, s), r, "POST", "/admin/backups/import", &buf, writer.FormDataContentType())
 	if w.Code != http.StatusFound {
 		t.Errorf("status = %d, want 302 (redirect with error flash)", w.Code)
 	}
@@ -280,7 +264,7 @@ func TestBackupImportTellsTheOperatorWhichOutcomeHappened(t *testing.T) {
 				tc.before(t, dbPath)
 			}
 			body, kind := createMultipartFile(t, "file", "backup.db", upload)
-			w := doBackupRequest(t, s, r, "POST", "/admin/backups/import", body, kind)
+			w := sendAs(t, loginCookie(t, s), r, "POST", "/admin/backups/import", body, kind)
 			if w.Code != http.StatusFound {
 				t.Fatalf("status = %d, want 302", w.Code)
 			}

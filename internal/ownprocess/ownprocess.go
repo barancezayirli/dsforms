@@ -4,13 +4,13 @@
 // changed there alone. And it doesn't wait for the tests beside it: all that SQLite
 // does in one process takes its memory through one lock, so a dozen restores at once
 // each take as long as all of them.
+//
+// The log is one for a whole process too: what it says is read here (log.go).
 package ownprocess
 
 import (
-	"bytes"
 	"flag"
 	"fmt"
-	"log"
 	"os"
 	"os/exec"
 	"regexp"
@@ -50,16 +50,4 @@ func Is(t T) bool {
 		t.Errorf("in a process of its own: %v\n%s", err, said)
 	}
 	return false
-}
-
-// Logged is what the program's log says while do runs. The log is the whole
-// process's: a test that asks for it is not run beside others.
-func Logged(do func()) string {
-	var said bytes.Buffer
-	before := log.Writer()
-	defer log.SetOutput(before)
-	log.SetOutput(&said)
-	do()
-	log.SetOutput(before) // or it may still be written to
-	return said.String()
 }

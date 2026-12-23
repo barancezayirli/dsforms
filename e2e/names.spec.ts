@@ -2,11 +2,12 @@ import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import type { Locator, Page } from '@playwright/test';
 import type { App } from './support/app.ts';
-import { expectNoSidewaysScroll, phone, pushedSideways, tablet, wide } from './support/expect.ts';
+import { brokenWords, expectNoSidewaysScroll, phone, pushedSideways, tablet, wide } from './support/expect.ts';
 import { open } from './support/open.ts';
 import { pages, type PageEntry } from './support/pages.ts';
 import { letIn } from './support/letin.ts';
 import { withoutMarks } from './support/naming.ts';
+import { main } from './support/parts.ts';
 import { seed, type Seeded, type Typed } from './support/seed.ts';
 import { signIn } from './support/signin.ts';
 import { expect, inOwnApp, test } from './support/test.ts';
@@ -27,7 +28,6 @@ const typed: Record<string, Typed> = {
     redirect: 'https://xn--9dbne9b.example/callback',
   },
 };
-const main = (page: Page) => page.getByRole('main');
 const settings = ['waitlist', 'waitlist settings', 'new email to a waitlist', 'email to a waitlist', 'users', 'consent'];
 
 /** Cells, rows and labels that took their direction from what stands in them. A text that is cut may. */
@@ -140,56 +140,6 @@ const badButtons = (part: Locator) =>
       return bad.size ? [`${[...bad].join(', ')}: ${el.textContent!.replace(/\s+/g, ' ').trim().slice(0, 60)}`] : [];
     }));
 
-/**
- * Words in a list that are broken although they had room: in a fair share of their row, or in what their cell has. An
- * address that needs two lines breaks after its "@", and within a part only when that part alone is too long.
- */
-const brokenWords = (part: Locator) =>
-  part.locator('.list td').evaluateAll((all) =>
-    all.filter((el) => el.checkVisibility()).flatMap((td) => {
-      const found: string[] = [];
-      const row = td.parentElement!;
-      const [cell, style] = [td.getBoundingClientRect(), getComputedStyle(td)];
-      const [from, to] = [cell.left + parseFloat(style.paddingLeft), cell.right - parseFloat(style.paddingRight)];
-      const walk = document.createTreeWalker(td, NodeFilter.SHOW_TEXT);
-      const texts: Text[] = [];
-      for (let node = walk.nextNode(); node; node = walk.nextNode()) texts.push(node as Text);
-      for (const node of texts) {
-        let block = node.parentElement!;
-        while (block !== td && ['inline', 'contents'].includes(getComputedStyle(block).display)) block = block.parentElement!;
-        const left = Math.max(from, block.getBoundingClientRect().left);
-        const share = style.display === 'table-cell' ? row.getBoundingClientRect().width / row.children.length - (left - cell.left) - parseFloat(style.paddingRight) : 0;
-        const room = Math.max(to - left, share);
-        const wide = (text: string) => {
-          const one = document.createElement('span');
-          one.style.cssText = 'position: absolute; visibility: hidden; white-space: nowrap;';
-          one.textContent = text;
-          node.parentElement!.append(one);
-          const { width } = one.getBoundingClientRect();
-          one.remove();
-          return width;
-        };
-        const broken = (at: number, text: string) => {
-          const range = document.createRange();
-          range.setStart(node, at);
-          range.setEnd(node, at + text.length);
-          const middles = [...range.getClientRects()].filter((r) => r.width > 0).map((r) => (r.top + r.bottom) / 2);
-          return Math.max(...middles) - Math.min(...middles) > 6;
-        };
-        for (const { index, 0: word } of node.data.matchAll(/\S+/g)) {
-          if (!broken(index, word)) continue;
-          if (wide(word) <= room) found.push(`"${word.slice(0, 60)}" is ${Math.round(wide(word))} px wide, has ${Math.round(room)}, and is broken`);
-          else if (word.includes('@')) {
-            const at = index + word.indexOf('@') + 1;
-            for (const [start, half] of [[index, word.slice(0, at - index)], [at, word.slice(at - index)]] as const) {
-              if (half && broken(start, half) && wide(half) <= room) found.push(`"${half.slice(0, 60)}" of "${word.slice(0, 60)}" is ${Math.round(wide(half))} px wide, has ${Math.round(room)}, and is broken`);
-            }
-          }
-        }
-      }
-      return found;
-    }));
-
 /** Notices whose icon does not stand beside the first line of their words. */
 const lonelyIcons = (part: Locator) =>
   part.locator('.notice:has(> .i)').evaluateAll((all) =>
@@ -217,7 +167,7 @@ async function look(page: Page, name: string, part?: Locator, { asks = true } = 
   note('a name is pulled apart', await pulledApart(page.locator('body')));
   note('it starts at the right', await atTheRight(page.locator('body')));
   note('a button', await badButtons(page.locator('body')));
-  note('a word in a list', await brokenWords(page.locator('body')));
+  note('a word in a list', await brokenWords(page.locator('body'), { whole: true }));
   note('a notice without its icon beside it', await lonelyIcons(page.locator('body')));
   if (part) {
     note('cut, or scrolled by itself', await pushedSideways(part));

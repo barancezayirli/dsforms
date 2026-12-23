@@ -9,10 +9,11 @@ import (
 	"testing"
 	"time"
 
+	"github.com/go-chi/chi/v5"
+
 	"github.com/barancezayirli/formward/internal/auth"
 	"github.com/barancezayirli/formward/internal/ratelimit"
 	"github.com/barancezayirli/formward/internal/store"
-	"github.com/go-chi/chi/v5"
 )
 
 const testSecretKey = "test-secret-key-32-chars-long!!"
@@ -402,13 +403,7 @@ func TestAdminGuardNoCookie(t *testing.T) {
 func TestAdminGuardValidCookie(t *testing.T) {
 	t.Parallel()
 	s, r := setupAuth(t)
-	admin, _ := s.GetUserByUsername("admin")
-	token, _ := s.CreateSession(admin, 30*24*time.Hour)
-	cookie := auth.CreateSessionCookie(token, "https://example.com")
-	req := httptest.NewRequest("GET", "/admin/forms", nil)
-	req.AddCookie(cookie)
-	w := httptest.NewRecorder()
-	r.ServeHTTP(w, req)
+	w := doAdminRequest(t, s, r, "GET", "/admin/forms", "")
 	if w.Code != http.StatusOK {
 		t.Errorf("status = %d, want 200", w.Code)
 	}
@@ -417,14 +412,9 @@ func TestAdminGuardValidCookie(t *testing.T) {
 func TestAdminGuardTamperedCookie(t *testing.T) {
 	t.Parallel()
 	s, r := setupAuth(t)
-	admin, _ := s.GetUserByUsername("admin")
-	token, _ := s.CreateSession(admin, 30*24*time.Hour)
-	cookie := auth.CreateSessionCookie(token, "https://example.com")
+	cookie := loginCookie(t, s)
 	cookie.Value += "tampered"
-	req := httptest.NewRequest("GET", "/admin/forms", nil)
-	req.AddCookie(cookie)
-	w := httptest.NewRecorder()
-	r.ServeHTTP(w, req)
+	w := doAdminRequestAs(t, cookie, r, "GET", "/admin/forms", "")
 	if w.Code != http.StatusFound {
 		t.Errorf("status = %d, want 302", w.Code)
 	}

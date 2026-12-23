@@ -3,15 +3,17 @@ package handler
 import (
 	"fmt"
 	"html/template"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/go-chi/chi/v5"
+
 	"github.com/barancezayirli/formward/internal/auth"
 	"github.com/barancezayirli/formward/internal/store"
-	"github.com/go-chi/chi/v5"
 )
 
 type noopWebhookSender struct{}
@@ -115,14 +117,24 @@ func setupAdmin(t *testing.T) (*store.Store, *chi.Mux) {
 	return s, r
 }
 
-// loginCookie mints a session cookie for the seeded admin. Extracted from
-// doAdminRequest because tests that build their own request (to set a header,
-// say) need the same thing.
+// cookieOf signs a person in, by user name.
+func cookieOf(t *testing.T, s *store.Store, username string) *http.Cookie {
+	t.Helper()
+	person, err := s.GetUserByUsername(username)
+	if err != nil {
+		t.Fatalf("read the user %s: %v", username, err)
+	}
+	token, err := s.CreateSession(person, 30*24*time.Hour)
+	if err != nil {
+		t.Fatalf("sign %s in: %v", username, err)
+	}
+	return auth.CreateSessionCookie(token, "https://example.com")
+}
+
+// loginCookie is the cookie of the first user, whom every install has.
 func loginCookie(t *testing.T, s *store.Store) *http.Cookie {
 	t.Helper()
-	admin, _ := s.GetUserByUsername("admin")
-	token, _ := s.CreateSession(admin, 30*24*time.Hour)
-	return auth.CreateSessionCookie(token, "https://example.com")
+	return cookieOf(t, s, "admin")
 }
 
 func doAdminRequest(t *testing.T, s *store.Store, r *chi.Mux, method, path, body string) *httptest.ResponseRecorder {
@@ -135,13 +147,19 @@ func doAdminRequest(t *testing.T, s *store.Store, r *chi.Mux, method, path, body
 // against a broken store never reaches the handler under test.
 func doAdminRequestAs(t *testing.T, cookie *http.Cookie, r *chi.Mux, method, path, body string) *httptest.ResponseRecorder {
 	t.Helper()
-
-	var req *http.Request
+	kind := ""
 	if body != "" {
-		req = httptest.NewRequest(method, path, strings.NewReader(body))
-		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	} else {
-		req = httptest.NewRequest(method, path, nil)
+		kind = "application/x-www-form-urlencoded"
+	}
+	return sendAs(t, cookie, r, method, path, strings.NewReader(body), kind)
+}
+
+// sendAs is doAdminRequestAs with a body of any kind, such as a file.
+func sendAs(t *testing.T, cookie *http.Cookie, r http.Handler, method, path string, body io.Reader, kind string) *httptest.ResponseRecorder {
+	t.Helper()
+	req := httptest.NewRequest(method, path, body)
+	if kind != "" {
+		req.Header.Set("Content-Type", kind)
 	}
 	req.AddCookie(cookie)
 	w := httptest.NewRecorder()

@@ -32,16 +32,23 @@ var (
 	nginxHeader   = regexp.MustCompile(`proxy_set_header\s`)
 )
 
-func hostFromNginx(settings, public string) (string, error) {
+// nginxFor is what nginx's settings say for the requests of a path: the inside of
+// the location that takes it, "" when none does.
+func nginxFor(settings, path string) string {
 	var body, best string
 	for _, m := range nginxLocation.FindAllStringSubmatch(settings, -1) {
 		exact := strings.HasPrefix(m[1], "=")
-		if exact && m[2] == "/mcp" {
-			body, best = m[3], "/mcp exactly, before every other"
-		} else if !exact && strings.HasPrefix("/mcp", m[2]) && len(m[2]) > len(best) {
+		if exact && m[2] == path {
+			return m[3]
+		} else if !exact && strings.HasPrefix(path, m[2]) && len(m[2]) > len(best) {
 			body, best = m[3], m[2]
 		}
 	}
+	return body
+}
+
+func hostFromNginx(settings, public string) (string, error) {
+	body := nginxFor(settings, "/mcp")
 	pass := nginxPass.FindStringSubmatch(body)
 	if pass == nil {
 		return "", fmt.Errorf("no location passes /mcp on")

@@ -4,6 +4,7 @@ import type { Locator, Page, Route } from '@playwright/test';
 import { expectNoSidewaysScroll, phone, pushedSideways, tablet, wide } from './support/expect.ts';
 import { newForm, restoreHeld, write } from './support/made.ts';
 import { afterOneMore } from './support/open.ts';
+import { main, rows, senders } from './support/parts.ts';
 import { focused, readPage, tabTo } from './support/read.ts';
 import { signIn } from './support/signin.ts';
 import { expect, inOwnApp, test } from './support/test.ts';
@@ -12,13 +13,8 @@ import { expect, inOwnApp, test } from './support/test.ts';
 // message_test.go and search_page_test.go, that nothing of a page is gone in look.spec.ts, and the question before a
 // message is deleted in question.spec.ts.
 
-const main = (page: Page) => page.getByRole('main');
 const panel = (page: Page) => page.locator('#drawer-root');
-const rows = (page: Page) => main(page).locator('tbody tr');
 const older = (page: Page) => page.getByRole('link', { name: /^Older/ });
-
-/** Who wrote each message of the list, from top to bottom. */
-const senders = (page: Page) => rows(page).locator('.person-name').allInnerTexts();
 
 /** Opens a new form with a message of each of these people, signed in: the form, and the people as the list has them. */
 async function inbox(page: Page, people: string[]): Promise<{ form: string; path: string; names: string[] }> {

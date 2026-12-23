@@ -61,6 +61,7 @@ func TestTheAddressStandsUnderTheNameUnlessItIsTheName(t *testing.T) { // T15-AC
 		{"an address alone", map[string]string{"EMAIL": "ada@example.com", "message": "hi"}, "ada@example.com", "", "", "", "EMAIL"},
 		{"a name alone", map[string]string{"name": "Ada"}, "", "", "", "name", ""},
 		{"blank ones", map[string]string{"name": " ", "email": " ", "city": "London"}, "", "", "", "", ""},
+		{"a byte order mark in each, which is nothing to read (S3)", map[string]string{"name": "\uFEFF", "email": " \uFEFF", "city": "London"}, "", "", "", "", ""},
 		{"a long address, cut in a list alone", map[string]string{"name": "Ada", "email": long}, long, long, long[:100] + "…", "name", "email"},
 		{"none", map[string]string{"city": "London"}, "", "", "", "", ""},
 	} {

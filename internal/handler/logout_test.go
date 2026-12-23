@@ -69,17 +69,8 @@ func TestLogoutSaysSoWhenTheSessionSurvives(t *testing.T) {
 		Base:  Base{Nav: s, SecretKey: testSecretKey, BaseURL: "https://example.com"},
 	}
 
-	admin, err := s.GetUserByUsername("admin")
-	if err != nil {
-		t.Fatalf("admin user: %v", err)
-	}
-	token, err := s.CreateSession(admin, 30*24*time.Hour)
-	if err != nil {
-		t.Fatalf("create session: %v", err)
-	}
-
 	req := httptest.NewRequest("POST", "/admin/logout", nil)
-	req.AddCookie(auth.CreateSessionCookie(token, "https://example.com"))
+	req.AddCookie(loginCookie(t, s))
 	w := httptest.NewRecorder()
 	ah.Logout(w, req)
 
@@ -195,7 +186,7 @@ func TestLogoutSucceedsQuietly(t *testing.T) {
 func TestLoginPageRendersTheIncompleteLogoutWarning(t *testing.T) {
 	t.Parallel()
 
-	tmpl := standaloneTemplate(t, "login.html")
+	tmpl := allTemplates(t)["login.html"]
 
 	// Whitespace-normalised, because the copy wraps across lines in the template
 	// and an assertion that breaks on re-indentation is a test that fails for the

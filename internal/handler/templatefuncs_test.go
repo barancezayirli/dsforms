@@ -254,7 +254,7 @@ func goFilesUnder(t *testing.T, roots []string) []string {
 // The obvious one — compare the map against a hand-written list of the same
 // names — is a mirror of the literal it checks, kept in the same file, and it
 // cannot know what the templates actually call: "add" is registered and no
-// template uses it. Meanwhile realTemplates parses every real page with this
+// template uses it. Meanwhile allTemplates parses every real page with this
 // map on every run, so a missing entry already fails loudly and by name with
 // "function not defined". A second, hand-maintained copy of the key list is the
 // duplication this file exists to remove.
@@ -376,7 +376,7 @@ func TestPasswordMinimumPatternCatchesTheWordingsPeopleUse(t *testing.T) {
 // because it checks the value rather than the prose.
 func TestRenderedPasswordHintStatesTheEnforcedMinimum(t *testing.T) {
 	t.Parallel()
-	templates := realTemplates(t)
+	templates := allTemplates(t)
 	fixtures := populatedPageData()
 
 	for _, name := range []string{"account.html", "users_new.html"} {

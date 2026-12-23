@@ -3,15 +3,14 @@ package handler
 import (
 	"fmt"
 	"net/http"
-	"net/http/httptest"
 	"net/url"
 	"strings"
 	"testing"
-	"time"
+
+	"github.com/go-chi/chi/v5"
 
 	"github.com/barancezayirli/formward/internal/auth"
 	"github.com/barancezayirli/formward/internal/store"
-	"github.com/go-chi/chi/v5"
 )
 
 func setupUsers(t *testing.T) (*store.Store, *chi.Mux) {
@@ -33,7 +32,7 @@ func setupUsersWith(t *testing.T, seen func(*store.Store) UsersStore) (*store.St
 			Nav:       s,
 			SecretKey: "test-secret-key-32-chars-long!!",
 			BaseURL:   "https://example.com",
-			Templates: realTemplates(t),
+			Templates: allTemplates(t),
 		},
 	}
 
@@ -51,28 +50,10 @@ func setupUsersWith(t *testing.T, seen func(*store.Store) UsersStore) (*store.St
 	return s, r
 }
 
-func doUserRequest(t *testing.T, s *store.Store, r *chi.Mux, method, path, body string) *httptest.ResponseRecorder {
-	t.Helper()
-	admin, _ := s.GetUserByUsername("admin")
-	token, _ := s.CreateSession(admin, 30*24*time.Hour)
-	cookie := auth.CreateSessionCookie(token, "https://example.com")
-	var req *http.Request
-	if body != "" {
-		req = httptest.NewRequest(method, path, strings.NewReader(body))
-		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	} else {
-		req = httptest.NewRequest(method, path, nil)
-	}
-	req.AddCookie(cookie)
-	w := httptest.NewRecorder()
-	r.ServeHTTP(w, req)
-	return w
-}
-
 func TestListUsersReturns200(t *testing.T) {
 	t.Parallel()
 	s, r := setupUsers(t)
-	w := doUserRequest(t, s, r, "GET", "/admin/users", "")
+	w := doAdminRequest(t, s, r, "GET", "/admin/users", "")
 	if w.Code != http.StatusOK {
 		t.Errorf("status = %d, want 200", w.Code)
 	}
@@ -84,7 +65,7 @@ func TestListUsersReturns200(t *testing.T) {
 func TestListUsersCurrentUserTag(t *testing.T) {
 	t.Parallel()
 	s, r := setupUsers(t)
-	w := doUserRequest(t, s, r, "GET", "/admin/users", "")
+	w := doAdminRequest(t, s, r, "GET", "/admin/users", "")
 	if !strings.Contains(w.Body.String(), ">you<") {
 		t.Error("(you) tag not shown")
 	}
@@ -93,7 +74,7 @@ func TestListUsersCurrentUserTag(t *testing.T) {
 func TestNewUserPage(t *testing.T) {
 	t.Parallel()
 	s, r := setupUsers(t)
-	w := doUserRequest(t, s, r, "GET", "/admin/users/new", "")
+	w := doAdminRequest(t, s, r, "GET", "/admin/users/new", "")
 	if w.Code != http.StatusOK {
 		t.Errorf("status = %d, want 200", w.Code)
 	}
@@ -103,7 +84,7 @@ func TestCreateUserValid(t *testing.T) {
 	t.Parallel()
 	s, r := setupUsers(t)
 	form := url.Values{"username": {"alice"}, "password": {"longenoughsecret"}, "confirm_password": {"longenoughsecret"}}
-	w := doUserRequest(t, s, r, "POST", "/admin/users/new", form.Encode())
+	w := doAdminRequest(t, s, r, "POST", "/admin/users/new", form.Encode())
 	if w.Code != http.StatusFound {
 		t.Errorf("status = %d, want 302", w.Code)
 	}
@@ -121,7 +102,7 @@ func TestCreateUserDuplicate(t *testing.T) {
 	// never exercising the duplicate path it is named for.
 	pw := strings.Repeat("a", store.MinPasswordLength)
 	form := url.Values{"username": {"admin"}, "password": {pw}, "confirm_password": {pw}}
-	w := doUserRequest(t, s, r, "POST", "/admin/users/new", form.Encode())
+	w := doAdminRequest(t, s, r, "POST", "/admin/users/new", form.Encode())
 	if w.Code != http.StatusOK {
 		t.Errorf("status = %d, want 200 (re-render)", w.Code)
 	}
@@ -143,7 +124,7 @@ func TestCreateUserMismatchedPasswords(t *testing.T) {
 	// branch — the defect that made two other tests here hollow.
 	pw := strings.Repeat("a", store.MinPasswordLength)
 	form := url.Values{"username": {"alice"}, "password": {pw + "1"}, "confirm_password": {pw + "2"}}
-	w := doUserRequest(t, s, r, "POST", "/admin/users/new", form.Encode())
+	w := doAdminRequest(t, s, r, "POST", "/admin/users/new", form.Encode())
 	if w.Code != http.StatusOK {
 		t.Errorf("status = %d, want 200", w.Code)
 	}
@@ -158,7 +139,7 @@ func TestCreateUserEmptyUsername(t *testing.T) {
 	// Valid length, so the empty-username branch is what is being exercised.
 	pw := strings.Repeat("a", store.MinPasswordLength)
 	form := url.Values{"username": {""}, "password": {pw}, "confirm_password": {pw}}
-	w := doUserRequest(t, s, r, "POST", "/admin/users/new", form.Encode())
+	w := doAdminRequest(t, s, r, "POST", "/admin/users/new", form.Encode())
 	if w.Code != http.StatusOK {
 		t.Errorf("status = %d, want 200", w.Code)
 	}
@@ -169,7 +150,7 @@ func TestDeleteUser(t *testing.T) {
 	s, r := setupUsers(t)
 	_ = s.CreateUser("alice", "longenoughpassphrase")
 	alice, _ := s.GetUserByUsername("alice")
-	w := doUserRequest(t, s, r, "POST", "/admin/users/"+alice.ID+"/delete", "")
+	w := doAdminRequest(t, s, r, "POST", "/admin/users/"+alice.ID+"/delete", "")
 	if w.Code != http.StatusFound {
 		t.Errorf("status = %d, want 302", w.Code)
 	}
@@ -183,7 +164,7 @@ func TestDeleteUserSelf(t *testing.T) {
 	t.Parallel()
 	s, r := setupUsers(t)
 	admin, _ := s.GetUserByUsername("admin")
-	w := doUserRequest(t, s, r, "POST", "/admin/users/"+admin.ID+"/delete", "")
+	w := doAdminRequest(t, s, r, "POST", "/admin/users/"+admin.ID+"/delete", "")
 	// Should redirect with error, user still exists
 	if w.Code != http.StatusFound {
 		t.Errorf("status = %d, want 302", w.Code)
@@ -205,7 +186,7 @@ func TestDeleteUserLast(t *testing.T) {
 	_ = s.CreateUser("alice", "longenoughpassphrase")
 	// Delete alice first
 	alice, _ := s.GetUserByUsername("alice")
-	doUserRequest(t, s, r, "POST", "/admin/users/"+alice.ID+"/delete", "")
+	doAdminRequest(t, s, r, "POST", "/admin/users/"+alice.ID+"/delete", "")
 	// Now try to delete admin (only user left) — self-check catches it first
 	// This test is tricky. Let's just verify the store-level guard works
 	err := s.DeleteUser(admin.ID)
@@ -217,7 +198,7 @@ func TestDeleteUserLast(t *testing.T) {
 func TestDeleteUserNotFound(t *testing.T) {
 	t.Parallel()
 	s, r := setupUsers(t)
-	w := doUserRequest(t, s, r, "POST", "/admin/users/nonexistent/delete", "")
+	w := doAdminRequest(t, s, r, "POST", "/admin/users/nonexistent/delete", "")
 	if w.Code != http.StatusNotFound {
 		t.Errorf("status = %d, want 404", w.Code)
 	}
@@ -230,7 +211,7 @@ func TestWarnBannerVisibleWhenDefault(t *testing.T) {
 	t.Parallel()
 	s, r := setupUsers(t)
 	// Admin has default password — banner should show
-	w := doUserRequest(t, s, r, "GET", "/admin/account", "")
+	w := doAdminRequest(t, s, r, "GET", "/admin/account", "")
 	if !strings.Contains(w.Body.String(), defaultInUse) {
 		t.Error("warning banner not visible with default password")
 	}
@@ -241,15 +222,9 @@ func TestWarnBannerAbsentAfterUpdate(t *testing.T) {
 	s, r := setupUsers(t)
 	// Change password first
 	form := url.Values{"current_password": {"admin"}, "new_password": {"newpassphrase"}, "confirm_password": {"newpassphrase"}}
-	doUserRequest(t, s, r, "POST", "/admin/account/password", form.Encode())
+	doAdminRequest(t, s, r, "POST", "/admin/account/password", form.Encode())
 	// Now re-login with new password and check account page
-	admin, _ := s.GetUserByUsername("admin")
-	token, _ := s.CreateSession(admin, 30*24*time.Hour)
-	cookie := auth.CreateSessionCookie(token, "https://example.com")
-	req := httptest.NewRequest("GET", "/admin/account", nil)
-	req.AddCookie(cookie)
-	w := httptest.NewRecorder()
-	r.ServeHTTP(w, req)
+	w := doAdminRequest(t, s, r, "GET", "/admin/account", "")
 	body := w.Body.String()
 	if strings.Contains(body, defaultInUse) {
 		t.Error("warning banner still visible after password change")
@@ -271,7 +246,7 @@ func TestCreateUserRejectsShortPassword(t *testing.T) {
 	s, r := setupUsers(t)
 	short := strings.Repeat("a", store.MinPasswordLength-1)
 	form := url.Values{"username": {"alice"}, "password": {short}, "confirm_password": {short}}
-	w := doUserRequest(t, s, r, "POST", "/admin/users/new", form.Encode())
+	w := doAdminRequest(t, s, r, "POST", "/admin/users/new", form.Encode())
 
 	if w.Code != http.StatusOK {
 		t.Errorf("status = %d, want 200 (re-render with the reason, not a 500)", w.Code)

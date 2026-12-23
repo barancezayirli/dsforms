@@ -344,3 +344,18 @@ func Until(what string, holds func() (ok bool, last string, err error)) error {
 		}
 	}
 }
+
+// Within is the next thing that comes out of from, for a test that would hang
+// without a limit. It fails the test with what it waited for.
+func Within[T any](t interface {
+	Helper()
+	Fatalf(format string, args ...any)
+}, limit time.Duration, from <-chan T, what string) (got T) {
+	t.Helper()
+	select {
+	case got = <-from:
+	case <-time.After(limit):
+		t.Fatalf("waited %s for %s, and it did not come", limit, what)
+	}
+	return got
+}

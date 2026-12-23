@@ -8,9 +8,11 @@ import (
 	"testing"
 	"time"
 
+	"github.com/go-chi/chi/v5"
+
+	"github.com/barancezayirli/formward/internal/ownprocess"
 	"github.com/barancezayirli/formward/internal/screen"
 	"github.com/barancezayirli/formward/internal/store"
-	"github.com/go-chi/chi/v5"
 )
 
 // TestSubmitRedirectOffOriginRefused is the reproduction for the open redirect.
@@ -241,7 +243,7 @@ func TestRefusedRedirectLogsTheOriginAndNotThePath(t *testing.T) {
 	// Not parallel: it swaps the global log output.
 	_, _, r := setupSubmit(t)
 
-	buf := logOf(t)
+	buf := ownprocess.LogOf(t)
 
 	const secret = "tracking-token-9f83a"
 	form := url.Values{

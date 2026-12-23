@@ -14,10 +14,11 @@ import (
 	"testing"
 	"time"
 
+	"github.com/go-chi/chi/v5"
+
 	"github.com/barancezayirli/formward/internal/oauth"
 	"github.com/barancezayirli/formward/internal/oldname"
 	"github.com/barancezayirli/formward/internal/store"
-	"github.com/go-chi/chi/v5"
 )
 
 // standalonePageData is populatedPageData for the pages that do not use the
@@ -49,7 +50,7 @@ func TestNoPageShowsTheOldName(t *testing.T) {
 	t.Parallel()
 
 	shown := map[string][]string{}
-	templates := realTemplates(t)
+	templates := allTemplates(t)
 	for name, data := range populatedPageData() {
 		var page bytes.Buffer
 		if err := templates[name].ExecuteTemplate(&page, "base", data); err != nil {
@@ -60,7 +61,7 @@ func TestNoPageShowsTheOldName(t *testing.T) {
 	for name, states := range standalonePageData() {
 		for _, data := range states {
 			var page bytes.Buffer
-			if err := standaloneTemplate(t, name).Execute(&page, data); err != nil {
+			if err := templates[name].Execute(&page, data); err != nil {
 				t.Fatalf("%s: %v", name, err)
 			}
 			shown[name] = append(shown[name], page.String())
@@ -109,7 +110,7 @@ func TestAPageShowsAFormsNameAsTyped(t *testing.T) {
 	data := populatedPageData()["form_detail.html"].(formDetailData)
 	data.Form.Name = oldname.TypedFormName
 	var page bytes.Buffer
-	if err := realTemplates(t)["form_detail.html"].ExecuteTemplate(&page, "base", data); err != nil {
+	if err := allTemplates(t)["form_detail.html"].ExecuteTemplate(&page, "base", data); err != nil {
 		t.Fatal(err)
 	}
 	if !strings.Contains(page.String(), oldname.TypedFormName) {
@@ -148,7 +149,7 @@ func TestTheTestNotificationSaysFormward(t *testing.T) {
 func TestABackupFromThePageIsNamedAfterFormward(t *testing.T) {
 	t.Parallel()
 	s, r, _, _ := setupBackup(t)
-	w := doBackupRequest(t, s, r, "GET", "/admin/backups/export", nil, "")
+	w := doAdminRequest(t, s, r, "GET", "/admin/backups/export", "")
 	if got := w.Header().Get("Content-Disposition"); !regexp.MustCompile(`^attachment; filename="formward-backup-\d{4}-\d\d-\d\d\.db"$`).MatchString(got) {
 		t.Errorf("GRD-R1 Content-Disposition = %q, want a file named formward-backup-<day>.db", got)
 	}

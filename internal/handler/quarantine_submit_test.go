@@ -8,11 +8,12 @@ import (
 	"testing"
 	"time"
 
+	"github.com/go-chi/chi/v5"
+
 	"github.com/barancezayirli/formward/internal/auth"
 	"github.com/barancezayirli/formward/internal/mail"
 	"github.com/barancezayirli/formward/internal/screen"
 	"github.com/barancezayirli/formward/internal/store"
-	"github.com/go-chi/chi/v5"
 )
 
 // submitTo posts a form body to the handler and returns the recorder.
@@ -559,7 +560,7 @@ func shownHeld(t *testing.T, s *store.Store, id string) string {
 	t.Helper()
 	q := &QuarantineHandler{
 		Store:         s,
-		Base:          Base{Nav: s, SecretKey: testSecretKey, BaseURL: "https://example.com", Templates: realTemplates(t)},
+		Base:          Base{Nav: s, SecretKey: testSecretKey, BaseURL: "https://example.com", Templates: allTemplates(t)},
 		RetentionDays: 30, DefaultThreshold: screen.DefaultThreshold,
 	}
 	r := chi.NewRouter()

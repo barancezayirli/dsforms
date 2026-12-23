@@ -1,24 +1,22 @@
 package main
 
 import (
-	"bytes"
 	"cmp"
 	"crypto/tls"
 	"crypto/x509"
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
-	"log"
 	"net"
 	"net/http"
 	"net/url"
 	"regexp"
 	"slices"
 	"strings"
-	"sync"
 	"testing"
 	"time"
 
+	"github.com/barancezayirli/formward/internal/ownprocess"
 	"github.com/barancezayirli/formward/internal/store"
 	"github.com/barancezayirli/formward/internal/webhook"
 )
@@ -171,10 +169,7 @@ func beside(a answer, fields ...string) string {
 // TestAFailedChatTestNeverTellsTheChatAddress is not parallel, since the log is
 // one for the whole program.
 func TestAFailedChatTestNeverTellsTheChatAddress(t *testing.T) { // GRD-AC26, GRD-R13 (lead, 2026-12-21)
-	var logged bytes.Buffer
-	before := log.Writer()
-	log.SetOutput(&logged)
-	t.Cleanup(func() { log.SetOutput(before) })
+	logged := ownprocess.LogOf(t)
 
 	for name, chat := range brokenChats(t) {
 		t.Run(name, func(t *testing.T) {
@@ -234,24 +229,6 @@ func TestAFailedChatTestNeverTellsTheChatAddress(t *testing.T) { // GRD-AC26, GR
 	}
 }
 
-// logBuffer is a log that is read while something still writes to it.
-type logBuffer struct {
-	mu   sync.Mutex
-	text strings.Builder
-}
-
-func (b *logBuffer) Write(p []byte) (int, error) {
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	return b.text.Write(p)
-}
-
-func (b *logBuffer) String() string {
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	return b.text.String()
-}
-
 // TestAMessageThatAMovedChatAddressDoesNotGetIsLoggedAsAFailure is not
 // parallel, since the log is one for the whole program.
 func TestAMessageThatAMovedChatAddressDoesNotGetIsLoggedAsAFailure(t *testing.T) { // GRD-AC26 (lead, 2026-12-21)
@@ -260,10 +237,7 @@ func TestAMessageThatAMovedChatAddressDoesNotGetIsLoggedAsAFailure(t *testing.T)
 	if err := s.CreateForm(store.Form{ID: "f1", Name: "Contact", WebhookURL: chat.address, WebhookFormat: "slack"}); err != nil {
 		t.Fatal(err)
 	}
-	logged := &logBuffer{}
-	before := log.Writer()
-	log.SetOutput(logged)
-	t.Cleanup(func() { log.SetOutput(before) })
+	logged := ownprocess.LogOf(t)
 
 	must(t, newVisitor(t, r).post("/f/f1", url.Values{"name": {"Jane"}, "message": {"Hello there"}}), 302)
 

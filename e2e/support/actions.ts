@@ -4,6 +4,7 @@ import type { App } from './app.ts';
 import { letIn } from './letin.ts';
 import { newForm, write } from './made.ts';
 import { openMenu, place } from './menu.ts';
+import { main } from './parts.ts';
 import { seed, type Seeded } from './seed.ts';
 import { signIn } from './signin.ts';
 import { expect } from './test.ts';
@@ -27,7 +28,6 @@ export interface Action {
   run(doing: Doing): Promise<void>;
 }
 
-const main = (page: Page) => page.getByRole('main');
 const press = (page: Page, name: string | RegExp) => main(page).getByRole('button', { name, ...(typeof name === 'string' && { exact: true }) });
 const field = (page: Page, name: string) => main(page).getByLabel(name, { exact: true });
 const says = (page: Page, words: string | RegExp) => expect(page.getByText(words).filter({ visible: true }).first(), `it says "${words}"`).toBeVisible();
