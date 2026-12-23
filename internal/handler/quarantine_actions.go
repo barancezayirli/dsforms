@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/barancezayirli/formward/internal/access"
 	"github.com/barancezayirli/formward/internal/roles"
@@ -147,6 +148,9 @@ func (h *QuarantineHandler) Restore(w http.ResponseWriter, r *http.Request) {
 	switch {
 	case result == releasedBefore:
 		h.tell(w, "success", "Already restored — it is in the inbox.")
+	case result == releaseGone && h.Hosted:
+		// Deleted, or waiting: nothing is told of which.
+		h.tell(w, "error", noneHeld(1))
 	case result == releaseGone:
 		h.tell(w, "error", "That submission no longer exists — it was deleted or aged out of quarantine.")
 	case result == releaseWithoutForm:
@@ -165,7 +169,7 @@ func (h *QuarantineHandler) Restore(w http.ResponseWriter, r *http.Request) {
 		h.backToMessage(w, r, id)
 		return
 	case out.Waiting > 0:
-		h.tell(w, "success", "It is no spam, and it waits: the month of your plan is full.")
+		h.tell(w, waitingNotice, waitsForRoom(out.Waiting, "message", "messages")+". It is kept until "+keptTo(out.Until)+".")
 	default:
 		msg := "Restored to " + forms[out.In[0].FormID].Name + " as unread."
 		if len(send) > 0 {
@@ -234,10 +238,10 @@ func (h *QuarantineHandler) restoreAll(w http.ResponseWriter, ids []string) {
 			said = append(said, "Notifications that were held back are on their way.")
 		}
 	}
-	if out.Waiting > 0 {
-		said = append(said, waitingAfter(out.Waiting, done > 0))
-	}
 	kind := "success"
+	if out.Waiting > 0 {
+		said, kind = append(said, waitingAfter(out.Waiting, done > 0, out.Until)), waitingNotice
+	}
 	if failed > 0 {
 		kind = "error"
 		said = append(said, plural(failed, "submission")+" could not be restored.")
@@ -249,16 +253,20 @@ func (h *QuarantineHandler) restoreAll(w http.ResponseWriter, ids []string) {
 }
 
 // waitingAfter says how many of those given back wait, beside others that went in or not.
-func waitingAfter(n int, others bool) string {
-	of := counted(n, "submission", "submissions")
+func waitingAfter(n int, others bool, until time.Time) string {
+	one, many := "submission", "submissions"
 	if others {
-		of = counted(n, "other", "others")
+		one, many = "other", "others"
 	}
+	kept := " and are kept until "
 	if n == 1 {
-		return of + " waits: the month of your plan is full."
+		kept = " and is kept until "
 	}
-	return of + " wait: the month of your plan is full."
+	return waitsForRoom(n, one, many) + kept + keptTo(until) + "."
 }
+
+// keptTo is the day, in UTC, until which something that waits is kept.
+func keptTo(until time.Time) string { return until.UTC().Format("January 2") }
 
 // noneHeld says that none of the messages asked about is held any more.
 func noneHeld(asked int) string {

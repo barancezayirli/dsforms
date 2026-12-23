@@ -88,8 +88,10 @@ type formEditData struct {
 	Formats    []option
 	Strictness []option
 	unsaved
-	// Count is how many submissions the form has, held ones too.
-	Count figure
+	// Count is how many submissions the form has, held ones too, and Waiting how many
+	// more wait for room in the plan.
+	Count   figure
+	Waiting int
 }
 
 // Kept is the form as stored. The heading, the address and the code to copy
@@ -114,8 +116,27 @@ func (d formEditData) DeleteTitle() string { return deleteTitle(d.Kept().Name, "
 // DeleteQuestion says what goes with the form.
 func (d formEditData) DeleteQuestion() string {
 	const stops = " and the address stops working. This cannot be undone."
+	if d.Waiting > 0 && d.Count != unknownFigure {
+		return d.goesWithWaiting() + ". The address stops working. This cannot be undone."
+	}
 	return whatGoes(d.Count, "The address stops working. This cannot be undone.", "Its submissions go with it,"+stops,
 		"Its 1 submission goes with it,"+stops, "Its %s submissions go with it,"+stops)
+}
+
+// goesWithWaiting names what is read and what waits, which both go with the form.
+func (d formEditData) goesWithWaiting() string {
+	waits := " that wait"
+	if d.Waiting == 1 {
+		waits = " that waits"
+	}
+	if d.Count == 0 {
+		goes := " go with it"
+		if d.Waiting == 1 {
+			goes = " goes with it"
+		}
+		return "Its " + counted(d.Waiting, "submission", "submissions") + waits + goes
+	}
+	return "Its " + counted(int(d.Count), "submission", "submissions") + ", and " + sender.Count(d.Waiting) + waits + ", go with it"
 }
 
 // The question before something with a name is deleted, and what goes with it.
@@ -298,7 +319,8 @@ func (h *AdminHandler) CreateForm(w http.ResponseWriter, r *http.Request) {
 	case errors.As(err, &full):
 		// What was typed stays on the page.
 		data := h.formNew(w, r, typed, nil)
-		data.Flash = newFlash("error", "Your plan has "+plural(full.Room.Of, "form")+".")
+		data.Flash = newFlash("error", "Nothing was made. Your plan has "+plural(full.Room.Of, "form")+
+			", and you have "+sender.Count(full.Room.Used)+".")
 		h.Render(w, "form_new.html", data)
 		return
 	case err != nil:
@@ -340,6 +362,13 @@ func (h *AdminHandler) settings(w http.ResponseWriter, r *http.Request, typed st
 	case len(stats) == 1:
 		data.Count = figure(stats[0].Received + stats[0].Held)
 	}
+	days, err := h.Store.Waiting(access.OnlyForms([]string{typed.ID}))
+	if err != nil {
+		// No number stands there without those that wait.
+		log.Printf("form settings: waiting for %s: %v", typed.ID, err)
+		data.Count, data.Degraded = unknownFigure, true
+	}
+	data.Waiting = waitingOf(days, typed.ID, "")
 	return data
 }
 

@@ -37,14 +37,7 @@ type formDetailData struct {
 
 // WaitingLine says how many wait, or "" when none do.
 func (d formDetailData) WaitingLine() string {
-	switch d.Waiting {
-	case 0:
-		return ""
-	case 1:
-		return "1 message waits: it came when the month of your plan was full."
-	default:
-		return plural(d.Waiting, "message") + " wait: they came when the month of your plan was full."
-	}
+	return waitingLine(d.Waiting, "message", "messages")
 }
 
 // Total is what stands as the number of messages.
@@ -225,10 +218,7 @@ func (h *AdminHandler) FormDetail(w http.ResponseWriter, r *http.Request) {
 	if waitingErr != nil {
 		log.Printf("admin: waiting for %s: %v", formID, waitingErr)
 	}
-	var waiting int
-	for _, day := range days {
-		waiting += day.Count
-	}
+	waiting := waitingOf(days, formID, "")
 
 	data := formDetailData{
 		PageData:      h.Shell(w, r, form.Name, "forms"),

@@ -27,7 +27,7 @@
   {{template "number" (dict "Label" "Held" "Value" .Held "Sub" .HeldLine "Link" .HeldLink)}}
 </div>{{with .WaitingLine}}
 
-{{template "notice" (dict "Kind" "info" "Text" .)}}{{end}}
+{{template "notice" (dict "Kind" "info" "Icon" "clock" "Text" .)}}{{end}}
 
 {{if or .Submissions .TotalUnknown}}
 {{- if .Can "delete"}}

@@ -32,7 +32,7 @@
     } catch (e) { /* private mode: the width of the window decides */ }
   </script>
 
-  {{template "icons"}}
+  {{template "icons"}}{{if .Hosted}}{{template "icons-hosted"}}{{end}}
 
   <div class="app">
     <aside class="sidebar" id="menu">

@@ -116,6 +116,10 @@ type Options struct {
 	// Limits is what holds for a message that is marked as spam: whoever makes the server says
 	// it, on a self-hosted install too.
 	Limits Limits
+
+	// SaysHidden is set where the text of a held message can be kept back, which the hosted
+	// service alone does: its list_quarantine has the field text_hidden.
+	SaysHidden bool
 }
 
 // Limits is what an organization may do now, asked at each call.

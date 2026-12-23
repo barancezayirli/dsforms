@@ -91,6 +91,15 @@ func (a Allowance) heldUntil(heldAt time.Time) string {
 // thing that decides by an Allowance whether there is room. q is the write that stores
 // what is counted, so that nobody else takes the place between the two.
 func (a Allowance) admit(q dbconn.ExecQuerier, month string, one Tally) (bool, error) {
+	ok, err := a.room(q, month, one)
+	if err != nil || !ok || a.unlimited {
+		return ok, err
+	}
+	return true, count(q, month, one)
+}
+
+// room says whether month has a place for one, and takes none.
+func (a Allowance) room(q dbconn.ExecQuerier, month string, one Tally) (bool, error) {
 	if a.unlimited {
 		return true, nil
 	}
@@ -98,10 +107,8 @@ func (a Allowance) admit(q dbconn.ExecQuerier, month string, one Tally) (bool, e
 	if err != nil {
 		return false, err
 	}
-	if (one.Accepted > 0 && used.Accepted >= a.messages) || (one.Held > 0 && used.Held >= a.held) {
-		return false, nil
-	}
-	return true, count(q, month, one)
+	full := (one.Accepted > 0 && used.Accepted >= a.messages) || (one.Held > 0 && used.Held >= a.held)
+	return !full, nil
 }
 
 // count adds to the tally of a month. Nothing takes from it.
@@ -409,6 +416,35 @@ func (s *Store) HoldByHand(id, actor string, a Allowance) (Submission, error) {
 type Released struct {
 	In      []Submission // in the inbox, the oldest first; one with Notified has nothing left to send
 	Waiting int
+	Until   time.Time // until when those that wait are kept
+}
+
+// heldByHand says that a person put this one among the held: it was in the inbox before,
+// so it is counted already.
+func heldByHand(q dbconn.ExecQuerier, id string) (bool, error) {
+	var n int
+	err := q.QueryRow("SELECT COUNT(*) FROM spam_signals WHERE submission_id = ? AND rule = ?",
+		id, string(screen.CheckManual)).Scan(&n)
+	return n > 0, err
+}
+
+// GoesIn says whether ReleaseHeld would put this held message in the inbox now, and changes
+// nothing. Where what is allowed could not be read it says no.
+func (s *Store) GoesIn(id string, a Allowance) (bool, error) {
+	switch {
+	case a.unlimited:
+		return true, nil
+	case a.Unread():
+		return false, nil
+	}
+	in, err := heldByHand(s.conn(), id)
+	if err == nil && !in {
+		in, err = a.room(s.conn(), plan.Month(orNow(a.now)), Tally{Accepted: 1})
+	}
+	if err != nil {
+		return false, fmt.Errorf("would submission %s go in: %w", id, err)
+	}
+	return in, nil
 }
 
 // ReleaseHeld gives these held messages back in one write, the oldest first. One that was
@@ -431,27 +467,25 @@ func (s *Store) ReleaseHeld(ids []string, a Allowance) (Released, error) {
 		}
 		now := orNow(a.now)
 		for _, h := range held {
-			// One that was held by hand was in the inbox before, so it is counted
-			// already: the reason "manual" says so.
-			var byHand int
-			if err := tx.QueryRow("SELECT COUNT(*) FROM spam_signals WHERE submission_id = ? AND rule = ?",
-				h.ID, string(screen.CheckManual)).Scan(&byHand); err != nil {
+			in, err := heldByHand(tx, h.ID)
+			if err != nil {
 				return err
 			}
-			in := byHand > 0
 			if !in {
 				if in, err = a.admit(tx, plan.Month(now), Tally{Accepted: 1}); err != nil {
 					return err
 				}
 			}
 			if !in {
+				until := monthAfter(now)
 				if _, err := tx.Exec(
 					"UPDATE submissions SET is_held = ?, waits_until = ?, read = 0, held_at = '', held_until = '', unread_text = 0 WHERE id = ?",
-					stateWaits, dbconn.Timestamp(monthAfter(now)), h.ID,
+					stateWaits, dbconn.Timestamp(until), h.ID,
 				); err != nil {
 					return err
 				}
 				out.Waiting++
+				out.Until = until
 				continue
 			}
 			sub, err := toInbox(tx, h.ID, stateHeld)

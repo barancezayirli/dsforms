@@ -29,6 +29,13 @@ type waitlistDetailData struct {
 	HasNext    bool
 	PrevPage   int
 	NextPage   int
+	// Waiting is how many wait for room in the plan. Nothing else is said of them.
+	Waiting int
+}
+
+// WaitingLine says how many wait, or "" when none do.
+func (d waitlistDetailData) WaitingLine() string {
+	return waitingLine(d.Waiting, "sign-up", "sign-ups")
 }
 
 // Pager is the control under the list.
@@ -117,7 +124,9 @@ func (h *WaitlistHandler) Detail(w http.ResponseWriter, r *http.Request) {
 		Waitlist: wl, Entries: entries, TotalCount: total,
 		Page: page, HasPrev: page > 1, HasNext: more, PrevPage: page - 1, NextPage: page + 1,
 	}
-	data.Degraded = data.Degraded || total == unknownFigure
+	waiting, err := h.waiting(id)
+	data.Waiting = waiting
+	data.Degraded = data.Degraded || total == unknownFigure || err != nil
 	h.Render(w, "waitlist_detail.html", data)
 }
 

@@ -8,6 +8,7 @@ import (
 	"strconv"
 
 	"github.com/barancezayirli/formward/internal/access"
+	"github.com/barancezayirli/formward/internal/plan"
 	"github.com/barancezayirli/formward/internal/screen"
 	"github.com/barancezayirli/formward/internal/sender"
 	"github.com/barancezayirli/formward/internal/store"
@@ -31,6 +32,7 @@ type QuarantineStore interface {
 	DeleteHeld(ids []string, forms access.FormScope) (int, error)
 	GetForm(id string) (store.Form, error)
 	GetHeldSubmission(id string) (store.Submission, error)
+	GoesIn(id string, a store.Allowance) (bool, error)
 	HeldSince(days int, forms access.FormScope) (held, total int, err error)
 	HeldSubmissions(forms access.FormScope, limit, offset int) ([]store.Submission, error)
 	ListFilterRules() ([]screen.Rule, error)
@@ -98,9 +100,7 @@ func (r heldRow) FromWhole() string {
 const hiddenSender = "Hidden sender"
 
 // HiddenText is said in place of what a held message over the allowance says.
-func (r heldRow) HiddenText() string {
-	return "What was written is hidden: this one came over what your plan holds in a month. Press \"Not spam\" to read it."
-}
+func (r heldRow) HiddenText() string { return plan.HiddenWhy }
 
 // Written is what the person sent, for the part that also shows an accepted
 // message.
@@ -143,6 +143,8 @@ type quarantineData struct {
 	Selected *heldRow
 	// Gone is set when the address names a message that is no longer held.
 	Gone bool
+	// Returns says that "Not spam" puts the open message back in its form now.
+	Returns bool
 
 	// Meter geometry for the selected row, and the threshold it was judged by.
 	// Threshold is the instance's.
@@ -168,7 +170,9 @@ type quarantineData struct {
 	// RetentionUnknown is set when how long they are kept can't be read: no number
 	// stands for it then.
 	RetentionUnknown bool
-	Pager            Pagination
+	// RecentDays is over how many days HeldRecent was counted, or 0 when those can't be read.
+	RecentDays int
+	Pager      Pagination
 
 	// Next is the row that takes the focus when the open message leaves the
 	// list: the one after it, or before it when it is the last. Focus is the row
@@ -226,7 +230,24 @@ func (d quarantineData) ClearText() string {
 	return text + "."
 }
 
-// Recent is what stands as the number of messages held in 30 days, and Share
+// GoneText is what is said of a message that the address names and that is not held. What
+// became of it is not told on the hosted service, where it may be waiting.
+func (d quarantineData) GoneText() string {
+	if d.Hosted {
+		return "This submission is no longer held."
+	}
+	return "This submission is no longer held. It was given back to its form, or deleted."
+}
+
+// RecentLabel heads the number of messages held lately.
+func (d quarantineData) RecentLabel() string {
+	if d.RecentDays == 0 {
+		return "Held"
+	}
+	return "Held (" + strconv.Itoa(d.RecentDays) + "d)"
+}
+
+// Recent is what stands as the number of messages held lately, and Share
 // what stands under it.
 func (d quarantineData) Recent() string { return numberOr(d.HeldRecent, d.HeldRecentUnknown) }
 
@@ -370,12 +391,6 @@ func (h *QuarantineHandler) Page(w http.ResponseWriter, r *http.Request) {
 		focus = selected.ID
 	}
 
-	// On the screen dedicated to spam volume, a failed query rendering "0 held ·
-	// 0% of traffic" reads as "the filter caught nothing in 30 days".
-	heldRecent, trafficRecent, sinceErr := h.Store.HeldSince(30, access.AllForms())
-	if sinceErr != nil {
-		log.Printf("quarantine: held since: %v", sinceErr)
-	}
 	// The oldest of all, which is the last of the last page.
 	var oldest string
 	var oldestErr error
@@ -390,6 +405,24 @@ func (h *QuarantineHandler) Page(w http.ResponseWriter, r *http.Request) {
 
 	retention, retentionKnown := h.Limits.HeldDays(h.RetentionDays)
 
+	// An install's number is of 30 days. An organization's is of the days it keeps what is
+	// held, and where those can't be read none is counted.
+	recentDays := 30
+	if h.Hosted {
+		if recentDays = retention; !retentionKnown {
+			recentDays = 0
+		}
+	}
+	// On the screen dedicated to spam volume, a failed query rendering "0 held ·
+	// 0% of traffic" reads as "the filter caught nothing".
+	var heldRecent, trafficRecent int
+	var sinceErr error
+	if recentDays > 0 {
+		if heldRecent, trafficRecent, sinceErr = h.Store.HeldSince(recentDays, access.AllForms()); sinceErr != nil {
+			log.Printf("quarantine: held since: %v", sinceErr)
+		}
+	}
+
 	data := quarantineData{
 		PageData:          h.Shell(w, r, "Quarantine", "quarantine"),
 		Rows:              rows,
@@ -399,7 +432,8 @@ func (h *QuarantineHandler) Page(w http.ResponseWriter, r *http.Request) {
 		AwaitingCount:     total,
 		HeldRecent:        heldRecent,
 		TrafficRecent:     trafficRecent,
-		HeldRecentUnknown: sinceErr != nil,
+		HeldRecentUnknown: sinceErr != nil || recentDays == 0,
+		RecentDays:        recentDays,
 		Oldest:            oldest,
 		RetentionDays:     retention,
 		RetentionUnknown:  !retentionKnown,
@@ -436,6 +470,16 @@ func (h *QuarantineHandler) Page(w http.ResponseWriter, r *http.Request) {
 		// one that tripled it, and the operator is judging that difference.
 		data.MeterMax = max(12, selected.SpamScore)
 		data.MeterPercent = min(100, Percent(selected.SpamScore, data.MeterMax))
+	}
+
+	// The panel promises what "Not spam" does only while it is so.
+	if selected != nil && !selected.Hidden {
+		returns, err := h.Store.GoesIn(selected.ID, h.Limits.Allowance())
+		if err != nil {
+			log.Printf("quarantine: %v", err)
+			data.Degraded = true
+		}
+		data.Returns = returns
 	}
 
 	// app.js swaps just the panel when a row is clicked.

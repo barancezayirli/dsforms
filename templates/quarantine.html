@@ -51,7 +51,8 @@
   </div>
 
   {{if .Hidden -}}
-  {{template "notice" (dict "Kind" "info" "Text" .HiddenText)}}
+  <div class="card-kicker">Text and sender are hidden</div>
+  {{template "notice" (dict "Kind" "info" "Icon" "lock-key" "Text" .HiddenText)}}
   {{- else -}}
   <div class="card-kicker">what they wrote</div>
   {{template "message-fields" .Written}}
@@ -111,18 +112,20 @@
       </button>
     </form>
   </div>
+{{- if $.Returns}}
 
   <p class="dim held-note">
     Restoring moves this submission back into <strong dir="auto">{{.FormName}}</strong> as
     unread{{if .Sends}} and sends the notification that was withheld{{end}}.
   </p>
+{{- end}}
 </div>
 {{else}}
 <div class="card held-card" data-name="Held message">
   <a class="btn btn-secondary sm held-back" href="{{.Back}}" data-held-back>
     <svg class="i" aria-hidden="true"><use href="#ph-caret-left"/></svg>Back to the list
   </a>
-  {{template "empty" (dict "Under" true "Icon" "selection-slash" "Title" "Nothing to show" "Text" "This submission is no longer held. It was given back to its form, or deleted.")}}
+  {{template "empty" (dict "Under" true "Icon" "selection-slash" "Title" "Nothing to show" "Text" .GoneText)}}
 </div>
 {{end}}
 {{end}}
@@ -145,7 +148,7 @@
 
 {{if .Rows}}
 <div class="number-strip number-strip-3">
-  {{template "number" (dict "Label" "Held (30d)" "Value" .Recent "Sub" .Share)}}
+  {{template "number" (dict "Label" .RecentLabel "Value" .Recent "Sub" .Share)}}
   {{template "number" (dict "Label" "Awaiting review" "Value" (count .AwaitingCount) "Sub" (or (and .Oldest (print "oldest " .Oldest)) "") "Accent" true)}}
   {{template "number" (dict "Label" "Retention" "Value" .Retention "Sub" .RetentionLine)}}
 </div>

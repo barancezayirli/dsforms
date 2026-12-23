@@ -62,8 +62,9 @@ func (l *Limits) HeldDays(int) (int, bool) {
 }
 
 // Counted copies the organization's own tally of this month to the main database, in the
-// background. It copies the whole of it, so that what a failed or a stopped copy left out
-// comes with the next one.
+// background. It copies the whole of the month, so that what a failed or a stopped copy left
+// out comes with the next one of that month. Of a month that has ended none follows: T13
+// copies last month's tally.
 func (l *Limits) Counted() {
 	month := plan.Month(l.now())
 	l.copies.Later(l.work, "count", month, struct{}{}, nil, func(take func() struct{}) {
