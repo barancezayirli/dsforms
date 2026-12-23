@@ -266,7 +266,7 @@ Produces: signing in on hosted; the emails verify, reset, change of email and "y
 - [ ] ORG-AC34
 
 ### T8 · Roles: what each person may do
-Status: building
+Status: done
 Covers: ORG-AC12, ORG-AC14, ORG-AC29 (part)
 Depends on: T5
 Touches: internal/handler, internal/mcpserver, templates
@@ -296,8 +296,8 @@ Produces: `Base.Can(action)`; one list of actions, with the roles that may do ea
 - ORG-AC29: self-hosted: everyone who signs in can do everything, and no page names a role (ORG-R18)
 
 #### Criteria
-- [ ] ORG-AC12
-- [ ] ORG-AC14
+- [x] ORG-AC12
+- [x] ORG-AC14
 
 ### T9 · Organizations and members
 Status: todo
