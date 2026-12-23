@@ -17,6 +17,8 @@ Red: `tdd.sh red -- go test . -run '^<name>$'`, `./internal/service`, `./interna
 | ORG-AC29 an install | TestAnInstallHasNothingOfTheService: green now, and has to stay |
 | each drawn state, no script, keyboard | `e2e/accounts.spec.ts` |
 
+After the review: a post from another site is refused by the service's own pages, its sign-in and its sign-out (`hosted_other_sites_test.go`; a new post of the door needs a line in `ownPosts`), and signing in after a sign-up is answered alike for every address (TestSigningInBeforeTheLinkWasOpened, TestSigningInMakesNoOtherSignUpOnesOwn, TestATryBeforeTheLinkWasOpenedIsAWrongOne, TestNobodyIsToldWhoHasAnAccount). What only the service has stands in `onlyOnTheService` (`e2e/support/hosted.ts`): a new page, form or sentence there joins the way through all of them in `accounts.spec.ts`.
+
 A rough build in a throwaway copy turned all green, three times with `-race`; none takes 8 s. 51 lines broken there one by one were each noticed.
 
 ## For the builder

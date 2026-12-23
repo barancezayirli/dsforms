@@ -119,7 +119,7 @@ export const onlyOnTheService: {
   posts: ['/signup', '/forgot', '/verify/again', '/admin/account/email', '/verify/', '/verify/{secret}', '/reset/', '/reset/{secret}', '/address/', '/address/{secret}'],
   templates: ['signup.html', 'forgot.html', 'reset.html', 'account_state.html', 'icons_hosted.html'],
   partsOf: {
-    'login.html': { says: ['Email', 'Forgot your password?', 'Create an account'] },
+    'login.html': { says: ['Email', 'Forgot your password?', 'Create an account', 'Just signed up? Open the link in our email first.'] },
     'account.html': { says: ['Email', 'We send a link to the new address first.', 'Change email'], wrong: ['email', 'email_password'] },
   },
 };

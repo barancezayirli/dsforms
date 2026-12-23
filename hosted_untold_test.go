@@ -76,6 +76,18 @@ var asksOfAnAddress = map[string]func(h *hosted, email string) []answer{
 		first := v.signsIn(email, "a passphrase that is nobody's")
 		return []answer{first, v.lands(first)}
 	},
+	"signing up, and signing in with that password": func(h *hosted, email string) []answer {
+		v := h.browser()
+		v.signsUp(email, theirs)
+		first := v.signsIn(email, theirs)
+		return []answer{first, v.lands(first)}
+	},
+	"signing up, and signing in with that password in another browser": func(h *hosted, email string) []answer {
+		h.browser().signsUp(email, theirs)
+		v := h.browser()
+		first := v.signsIn(email, theirs)
+		return []answer{first, v.lands(first)}
+	},
 	"another email": func(h *hosted, email string) []answer {
 		v := h.as(h.mia, h.box)
 		first := v.press(must(h.t, v.get(v.root+"/admin/account"), http.StatusOK), "Change email", typing{"Email": email, "Current password": theirPassphrase})
@@ -209,6 +221,19 @@ func TestEveryAddressTakesTheSameWork(t *testing.T) { // ORG-AC34, ORG-AC5
 		t.Fatalf("a sign-up keeps its password with %q", made)
 	}
 	n := 1
+	// Signing in with the password of a sign-up, in its browser and in another.
+	after := map[string][]string{}
+	for i, email := range []string{known, "fay@people.example"} {
+		v := browser(200 + 2*i)
+		signs(v, email)
+		before := len(bcryptWork(t, work))
+		v.signsIn(email, theirs)
+		browser(201+2*i).signsIn(email, theirs)
+		after[email] = bcryptWork(t, work)[before:]
+	}
+	if a := after[known]; !slices.Equal(a, after["fay@people.example"]) || len(a) == 0 {
+		t.Errorf("ORG-AC34 signing in after a sign-up takes the work %q", after)
+	}
 	for what, does := range map[string]func(v *visitor, email string){
 		"signing up": signs,
 		"signing in": func(v *visitor, email string) { v.signsIn(email, "a passphrase that is nobody's") },
@@ -233,6 +258,75 @@ func TestEveryAddressTakesTheSameWork(t *testing.T) { // ORG-AC34, ORG-AC5
 			if !slices.Equal(took[email], took[unknown]) || len(took[email]) == 0 {
 				t.Errorf("ORG-AC34 %s takes the work %q for %s, and %q without an account", what, took[email], email, took[unknown])
 			}
+		}
+	}
+}
+
+// TestSigningInBeforeTheLinkWasOpened: the browser that signed up is led to the page it waits
+// on, and any other gets the words of a wrong password, whether or not an account was made.
+func TestSigningInBeforeTheLinkWasOpened(t *testing.T) { // ORG-AC1, ORG-AC34
+	t.Parallel()
+	for _, email := range []string{unknown, known} {
+		t.Run(email, func(t *testing.T) {
+			t.Parallel()
+			h, box := withMail(t)
+			v, _ := h.waiting(box, email, theirs)
+			for what, typed := range map[string][2]string{"its password": {email, theirs}, "another one": {email, hers}, "none": {email, ""},
+				"capitals and blanks": {" " + strings.ToUpper(email) + " ", theirs}} {
+				for _, root := range []string{"", rootOf(h.acme)} {
+					h.later(time.Hour) // or it is one try too often
+					v.root = root
+					a := v.lands(v.signsIn(typed[0], typed[1]))
+					a.saysAll(t, "ORG-AC34 with "+what, checkMail, "We sent a link to "+email+".")
+					if a.path != "/verify" || a.buttonOf("Send it again") == nil {
+						t.Errorf("ORG-AC34 with %s it leads to %s", what, a.path)
+					}
+					v.root = ""
+					if reachesApp(v) {
+						t.Fatalf("ORG-AC1 with %s somebody is in before the link was opened", what)
+					}
+				}
+			}
+			h.later(time.Hour)
+			for who, one := range map[string]struct {
+				v     *visitor
+				email string
+			}{"another browser": {h.browser(), email}, "the browser that signed up, with another email": {v, "eve@people.example"}} {
+				first := one.v.signsIn(one.email, theirs)
+				if !strings.HasPrefix(first.to, "/admin/login?error=1") || len(first.cookies) > 0 {
+					t.Errorf("ORG-AC34 %s is led to %q, with %v", who, first.to, first.cookies)
+				}
+				a := one.v.lands(first)
+				a.saysAll(t, "ORG-AC34 "+who, wrongOne, justSignedUp)
+				a.saysNone(t, "ORG-AC34 "+who, checkMail)
+			}
+			// Whoever has the right password of an account that is verified is let in there as well.
+			if email == known {
+				h.later(time.Hour)
+				if v.signsIn(known, theirPassphrase); !reachesApp(v) {
+					t.Error("ORG-AC5 after a sign-up with her own address she does not get in with her password")
+				}
+			}
+			h.later(24*time.Hour + time.Second)
+			late, _ := h.waiting(box, email, theirs)
+			h.later(24*time.Hour + time.Second)
+			late.lands(late.signsIn(email, theirs)).saysAll(t, "ORG-AC34 a day later", wrongOne, justSignedUp)
+		})
+	}
+}
+
+// TestSigningInMakesNoOtherSignUpOnesOwn: a browser whose sign-up was followed by a newer one
+// of that address is asked for the password by the link of that, whatever it tried in between.
+func TestSigningInMakesNoOtherSignUpOnesOwn(t *testing.T) { // ORG-AC34
+	t.Parallel()
+	h, box := withMail(t)
+	older, _ := h.waiting(box, unknown, theirs)
+	_, link := h.waiting(box, unknown, hers)
+	for _, password := range []string{theirs, "a passphrase that is nobody's", ""} {
+		older.lands(older.signsIn(unknown, password)).saysAll(t, "ORG-AC34", checkMail)
+		page := must(t, older.get(link), http.StatusOK)
+		if f := page.buttonOf("Confirm"); f == nil || f.fields["Password"] == "" {
+			t.Fatalf("ORG-AC34 the link of a newer sign-up is not asking for its password: %.300s", page.reads())
 		}
 	}
 }

@@ -51,7 +51,8 @@ func TestSigningInWithAnEmail(t *testing.T) { // ORG-AC5
 		return v.lands(v.signsIn(email, password))
 	}
 	wrong, none := refused("jon@people.example", theirs), refused("nob@people.example", theirs)
-	wrong.saysAll(t, "ORG-AC5", "Sign in")
+	wrong.saysAll(t, "ORG-AC5", "Sign in", wrongOne, justSignedUp)
+	h.browser().get("/admin/login").saysNone(t, "ORG-AC5 with nothing typed yet", wrongOne, justSignedUp)
 	if is := sameAnswer(told(wrong, "jon@people.example"), told(none, "nob@people.example")); is != "" {
 		t.Errorf("ORG-AC5 a wrong password and an email without an account differ: %s", is)
 	}
@@ -191,6 +192,7 @@ func TestALinkLeadsToTheAddressInTheSettings(t *testing.T) { // ORG-AC4, ORG-AC3
 		req.Host = "evil.example"
 		req.Header.Set("X-Forwarded-Host", "evil.example")
 		req.Header.Set("Origin", site)
+		req.Header.Set("Sec-Fetch-Site", "same-origin")
 		if a := h.browser().send(req); a.status >= 400 {
 			t.Fatalf("%s answers %d", path, a.status)
 		}

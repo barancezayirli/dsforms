@@ -174,5 +174,9 @@ func TestAnInstallHasNothingOfTheService(t *testing.T) { // ORG-AC29
 	login := must(t, newVisitor(t, r).get("/admin/login"), http.StatusOK)
 	login.saysAll(t, "ORG-AC29", "Username", "self-hosted")
 	login.saysNone(t, "ORG-AC29", "Forgot your password?", "Create an account", "Email")
+	typo := newVisitor(t, r)
+	refused := typo.lands(typo.signIn(login, "admin", "not the password"))
+	refused.saysAll(t, "ORG-AC29", wrongOne)
+	refused.saysNone(t, "ORG-AC29", "signed up", "email")
 	must(t, v.get("/admin/account"), http.StatusOK).saysNone(t, "ORG-AC29", "Change email", "Email")
 }

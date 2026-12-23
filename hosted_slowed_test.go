@@ -77,6 +77,40 @@ func TestOneEmailIsTriedFromManyPlaces(t *testing.T) { // ORG-AC7, ORG-AC34
 	}
 }
 
+// TestATryBeforeTheLinkWasOpenedIsAWrongOne, with the password of the sign-up too, and whether
+// or not an account was made: how many there are says nothing.
+func TestATryBeforeTheLinkWasOpenedIsAWrongOne(t *testing.T) { // ORG-AC7, ORG-AC34
+	t.Parallel()
+	for where, from := range map[string]func(h *hosted, signedUp *visitor) *visitor{
+		"in the browser that signed up": func(_ *hosted, signedUp *visitor) *visitor { return signedUp },
+		"in others":                     func(h *hosted, _ *visitor) *visitor { return h.browser() },
+	} {
+		t.Run(where, func(t *testing.T) {
+			t.Parallel()
+			tries, pages := map[string]int{}, map[string]answer{}
+			for _, email := range []string{known, unknown} {
+				h, box := withMail(t)
+				v, _ := h.waiting(box, email, theirs)
+				for range aLot {
+					// Nothing typed is nothing tried.
+					if a := from(h, v).signsIn(email, ""); a.status >= 400 {
+						t.Fatalf("ORG-AC7 without a password %s is answered %d", email, a.status)
+					}
+				}
+				var last answer
+				tries[email], last = slowed(t, "a sign-up with "+email+", "+where+",", func(int) answer { return from(h, v).signsIn(email, theirs) })
+				pages[email] = told(last, email)
+			}
+			if tries[known] != tries[unknown] || tries[known] < 5 {
+				t.Errorf("ORG-AC34 with an account it is slowed down after %d tries, without after %d", tries[known], tries[unknown])
+			}
+			if is := sameAnswer(pages[known], pages[unknown]); is != "" {
+				t.Errorf("ORG-AC34 slowed down the pages differ: %s", is)
+			}
+		})
+	}
+}
+
 func TestManyEmailsAreTriedFromOnePlace(t *testing.T) { // ORG-AC7, ORG-AC34
 	t.Parallel()
 	h, box := withMail(t)

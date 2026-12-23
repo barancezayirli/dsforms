@@ -213,6 +213,15 @@ test('ORG-AC6: another email, each state of it as it is drawn', async ({ signedI
   expect((await mail.letter(ada)).subject).toBe('Your address was changed');
 });
 
+test('ORG-AC5: a wrong password, as whoever signs in sees it', async ({ page }) => {
+  await page.goto('/admin/login');
+  await field(page, 'Email').fill(ada);
+  await field(page, 'Password').fill('a passphrase that is wrong');
+  await button(page, 'Log in').click();
+  for (const words of ['Invalid username or password.', 'Just signed up? Open the link in our email first.']) await expect(main(page)).toContainText(words);
+  await looksRight(page, 'auth.login on the service, with a wrong password');
+});
+
 test('ORG-AC7: too many tries, as whoever waits sees it', async ({ page, allowStatus }) => {
   allowStatus(429);
   for (let n = 0; n < 50; n++) {
@@ -348,6 +357,10 @@ test('GRD-R11, ORG-AC34: every page, form and sentence that only the service has
 
   await page.context().clearCookies();
   await page.goto('/admin/login');
+  await look('login.html');
+  await field(page, 'Email').fill(ada);
+  await field(page, 'Password').fill('a passphrase that is wrong');
+  await button(page, 'Log in').click();
   await look('login.html');
   await page.goto('/forgot');
   await look('forgot.html');

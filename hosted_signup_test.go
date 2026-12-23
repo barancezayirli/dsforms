@@ -52,15 +52,15 @@ func TestAnAccountIsMadeAndUsedOnceItsLinkWasOpened(t *testing.T) { // ORG-AC1, 
 	e.Says(t, "Verify your email", "Open this link to start with Formward. It works for 24 hours.", "Verify my email",
 		"You did not sign up? Then do nothing, and the account goes away.")
 
-	// The right password before it: the page to wait on, and no page of the app.
-	other := h.browser()
-	early := other.lands(other.signsIn(new, hers))
+	// The right password before it: the page to wait on in this browser, and no page of the app in any.
+	early, other := v.lands(v.signsIn(new, hers)), h.browser()
 	early.saysAll(t, "ORG-AC1", checkMail, new)
-	if early.buttonOf("Send it again") == nil || reachesApp(other) {
-		t.Errorf("ORG-AC1 the right password before the link was opened leads to %s, signed in %v", early.path, reachesApp(other))
+	if early.buttonOf("Send it again") == nil || reachesApp(v) {
+		t.Errorf("ORG-AC1 the right password before the link was opened leads to %s, signed in %v", early.path, reachesApp(v))
 	}
-	if a := h.browser().signsIn(new, theirs); !strings.HasPrefix(a.to, "/admin/login?error=1") {
-		t.Errorf("ORG-AC5 a wrong password before the link was opened: %d to %q", a.status, a.to)
+	other.lands(other.signsIn(new, hers)).saysAll(t, "ORG-AC34", wrongOne, justSignedUp)
+	if reachesApp(other) {
+		t.Error("ORG-AC1 in another browser the right password signs in before the link was opened")
 	}
 
 	link := linkIn(t, e)

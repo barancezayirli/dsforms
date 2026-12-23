@@ -355,18 +355,11 @@ func TestAskingForAnotherEmail(t *testing.T) {
 	p.says("POST", to, ask("moved@people.example", password), 429, "Too many failed attempts.")
 }
 
-func TestSigningInToAnAccountThatWaits(t *testing.T) {
+func TestACookieThatWasChangedIsNone(t *testing.T) {
 	t.Parallel()
 	p := open(t)
 	p.says("POST", "/signup", signingUp(), 302, "")
-	u, err := p.main.CheckPassword(theirEmail, password)
-	w, r := httptest.NewRecorder(), httptest.NewRequest("POST", "/admin/login", nil)
-	if !p.a.Answer(w, r, u, err) || w.Header().Get("Location") != "/verify" || len(w.Result().Cookies()) == 0 {
-		t.Errorf("whoever waits is answered %d, to %q", w.Code, w.Header().Get("Location"))
-	}
-	if p.a.Answer(w, r, u, errors.New("something else")) {
-		t.Error("another failure is answered as if the account waited")
-	}
-	p.jar["formward_signup"] = "altered"
+	p.says("GET", "/verify", nil, 200, "Check your email")
+	p.jar[waitCookie] = "altered"
 	p.says("GET", "/verify", nil, 302, "")
 }

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"maps"
@@ -97,14 +98,14 @@ type formOn struct {
 	disabled       bool              // its button is
 }
 
-// buttonOf finds the form that a button with these words is in, or nil.
+// buttonOf finds the form that a button with these words is in, or nil. A picture alone has a label.
 func (a answer) buttonOf(words string) *formOn {
 	for _, piece := range strings.Split(a.body, "<form")[1:] {
 		piece, _, _ = strings.Cut("<form"+piece, "</form")
 		found := (*formOn)(nil)
 		for _, b := range strings.Split(piece, "<button")[1:] {
 			b, _, _ = strings.Cut("<button"+b, "</button")
-			if els, says := readHTML(b + "</button>"); says == words {
+			if els, says := readHTML(b + "</button>"); cmp.Or(says, els[0].attr("aria-label")) == words {
 				found = &formOn{disabled: els[0].has("disabled")}
 			}
 		}
@@ -151,6 +152,12 @@ type typing map[string]string
 // press fills in the form that a button is in, as a browser without scripts does, and presses it.
 func (v *visitor) press(page answer, button string, what typing) answer {
 	v.t.Helper()
+	return v.post(v.fills(page, button, what))
+}
+
+// fills gives what a press would send, and where to.
+func (v *visitor) fills(page answer, button string, what typing) (path string, form url.Values) {
+	v.t.Helper()
 	f := page.buttonOf(button)
 	if f == nil {
 		v.t.Fatalf("%s (%d) has no button %q: %.600s", page.path, page.status, button, page.reads())
@@ -176,7 +183,7 @@ func (v *visitor) press(page answer, button string, what typing) answer {
 	if err != nil {
 		v.t.Fatal(err)
 	}
-	return v.post(to.RequestURI(), f.values)
+	return to.RequestURI(), f.values
 }
 
 // lands goes where an answer sends the browser, to the page at the end.
@@ -280,7 +287,11 @@ func reachesApp(v *visitor) bool {
 	return !strings.HasPrefix(a.to, "/admin/login") && !strings.Contains(v.lands(a).reads(), checkMail)
 }
 
-const checkMail = "Check your email"
+const (
+	checkMail = "Check your email"
+	// What a sign-in that lets nobody in is answered with, for every address alike.
+	wrongOne, justSignedUp = "Invalid username or password.", "Just signed up? Open the link in our email first."
+)
 
 // asksForReset asks for a link to choose a new password, and gives the page after it.
 func (v *visitor) asksForReset(email string) answer {
