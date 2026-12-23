@@ -186,7 +186,7 @@ func rateLimitMiddleware(l *ratelimit.Limiter) func(http.Handler) http.Handler {
 func limited(l *ratelimit.Limiter, refuse http.HandlerFunc) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			ip := handler.ExtractIP(r)
+			ip := handler.CountedAs(r)
 			if !l.Allow(ip) {
 				refuse(w, r)
 				return

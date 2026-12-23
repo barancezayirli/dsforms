@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/barancezayirli/formward/internal/ratelimit"
 	"github.com/barancezayirli/formward/internal/screen"
 	"github.com/barancezayirli/formward/internal/store"
 	"github.com/barancezayirli/formward/internal/underway"
@@ -398,6 +399,24 @@ func redirectTarget(r *http.Request, ctx, configured, baseURL, ip string) string
 			"Redirect to that origin to allow it", ctx, urlsafe.Origin(requested), ip)
 	}
 	return target
+}
+
+type countedByPlace struct{}
+
+// CountByPlace marks the requests of the hosted service, whose limits count whoever asks by
+// their place (ratelimit.Place). An install counts each address by itself.
+func CountByPlace(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), countedByPlace{}, true)))
+	})
+}
+
+// CountedAs is who a request counts as wherever something is counted by where it comes from.
+func CountedAs(r *http.Request) string {
+	if r.Context().Value(countedByPlace{}) != nil {
+		return ratelimit.Place(ExtractIP(r))
+	}
+	return ExtractIP(r)
 }
 
 // ExtractIP returns the client IP address from the request.

@@ -213,7 +213,7 @@ func newDoor(d hostedDeps) *door {
 		}
 		var ok int
 		return d.main.DB().QueryRowContext(ctx, "SELECT 1").Scan(&ok)
-	}, d.templates, root, fromItsOwnPages(d.cfg.BaseURL))
+	}, d.templates, root, handler.CountByPlace, fromItsOwnPages(d.cfg.BaseURL))
 	handler.Open(r, forVisitors).Handle("/f/{formID}", http.HandlerFunc(h.visitors.NotAPost))
 	handler.Open(r, forVisitors).Handle("/w/{waitlistID}", http.HandlerFunc(h.visitors.NotAPost))
 	handler.Open(r, forVisitors).Post("/f/{formID}", h.visitor("formID", false))
@@ -330,7 +330,7 @@ func (h *hosting) visitor(param string, waitlist bool) http.HandlerFunc {
 		id, err := h.main.OrganizationAt(chi.URLParam(r, param))
 		switch {
 		case errors.Is(err, service.ErrNotFound):
-			if !h.unknown.Allow(handler.ExtractIP(r)) {
+			if !h.unknown.Allow(handler.CountedAs(r)) {
 				h.visitors.TooManyPosts(w, r, waitlist)
 				return
 			}
@@ -533,7 +533,9 @@ func (h *hosting) apps(r chi.Router) {
 func (h *hosting) approving(pages *handler.OAuthHandler) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		user, _ := auth.UserFromContext(r.Context())
-		sent := r.URL.Query()
+		// The organization is chosen on the page. An app may have a parameter of its own
+		// by that name in its question, which is ignored (RFC 6749, 3.1).
+		var sent url.Values
 		if r.Method == http.MethodPost {
 			if err := r.ParseForm(); err != nil {
 				pages.Refuse(w)

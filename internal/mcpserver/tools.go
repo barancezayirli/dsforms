@@ -312,16 +312,22 @@ func (s *Server) toSubmission(sub store.Submission, formName string) submissionO
 	}
 }
 
-// marksFor is the signals as whoever made the calling token may read them.
-func (s *Server) marksFor(req *mcp.CallToolRequest, signals []store.SpamSignal) []store.SpamSignal {
-	if s.opts.SeesTokensOf == nil {
-		return signals
+// reasons are why a message was held or marked, as whoever made the calling token may read
+// it. It is the one way the tools read them.
+func (s *Server) reasons(req *mcp.CallToolRequest, id string) ([]store.SpamSignal, error) {
+	signals, err := s.store.SubmissionSignals(id)
+	if err != nil || s.opts.Marks == nil {
+		return signals, err
 	}
 	var userID string
 	if req != nil && req.Extra != nil && req.Extra.TokenInfo != nil {
 		userID = req.Extra.TokenInfo.UserID
 	}
-	return store.MarksFor(signals, func(email string) bool { return s.opts.SeesTokensOf(userID, email) })
+	of, err := s.opts.Marks(userID)
+	if err != nil {
+		return nil, err
+	}
+	return store.MarksFor(signals, of), nil
 }
 
 // toSignals renders a submission's spam breakdown, redacting the matched text.
@@ -748,13 +754,13 @@ func (s *Server) registerReadTools(srv *mcp.Server) {
 		if err != nil {
 			return nil, getSubmissionOut{}, err
 		}
-		signals, err := s.store.SubmissionSignals(sub.ID)
+		signals, err := s.reasons(req, sub.ID)
 		if err != nil {
 			return nil, getSubmissionOut{}, fmt.Errorf("reading the spam breakdown: %w", err)
 		}
 		return guarded(getSubmissionOut{
 			Submission: s.toSubmission(sub, names[sub.FormID]),
-			Signals:    s.toSignals(s.marksFor(req, signals)),
+			Signals:    s.toSignals(signals),
 		})
 	})
 
@@ -1288,7 +1294,7 @@ func addListQuarantine[T any](s *Server, srv *mcp.Server, said func(store.Submis
 
 		out := quarantineOut[T]{Total: total, Submissions: make([]T, 0, len(subs))}
 		for _, sub := range subs {
-			signals, err := s.store.SubmissionSignals(sub.ID)
+			signals, err := s.reasons(req, sub.ID)
 			if err != nil {
 				// Reported rather than logged and skipped: a breakdown that
 				// silently comes back empty is indistinguishable from a
@@ -1299,7 +1305,7 @@ func addListQuarantine[T any](s *Server, srv *mcp.Server, said func(store.Submis
 			out.Submissions = append(out.Submissions, said(sub, heldOut{
 				submissionOut: s.toSubmission(sub, names[sub.FormID]),
 				HeldAt:        rfc3339(sub.QuarantinedSince()),
-				Signals:       s.toSignals(s.marksFor(req, signals)),
+				Signals:       s.toSignals(signals),
 			}))
 		}
 		return guarded(out)

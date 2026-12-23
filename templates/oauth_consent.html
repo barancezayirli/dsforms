@@ -20,8 +20,8 @@
        nothing. The host is where the code actually goes. */}}
   <p>It acts as <strong dir="auto">{{.Username}}</strong>. After this you go back to <strong dir="ltr">{{.RedirectHost}}</strong>.</p>
   <p class="field-hint mono">{{.RedirectURI}}</p>
-  {{if .Organizations}}{{template "field" (dict "Name" "organization" "Label" "Organization" "Type" "select" "Options" .Organizations "Autosubmit" true "Hint" "It can't see your other organizations.")}}
-  <button class="btn btn-secondary" type="submit" name="action" value="show" data-no-js>Show its forms</button>
+  {{if .Organizations}}<div class="field-picks">{{template "field" (dict "Name" "organization" "Label" "Organization" "Type" "select" "Options" .Organizations "Autosubmit" true "Hint" "It can't see your other organizations.")}}</div>
+  <div class="field-picks" data-no-js><button class="btn btn-secondary" type="submit" name="action" value="show">Show its forms</button></div>
   {{end -}}
   {{if .Box}}{{template "notice" .Box}}{{else -}}
   {{if .AskedFor}}
@@ -45,8 +45,8 @@
     {{if not .Box}}<button class="btn btn-primary" type="submit" name="action" value="approve">Allow</button>
     {{end}}<button class="btn btn-secondary" type="submit" name="action" value="deny">Don't allow</button>
   </div>
-</form>
-<p class="bare-foot">You can disconnect it at any time in API tokens.</p>
+</form>{{if not .Box}}
+<p class="bare-foot">You can disconnect it at any time in API tokens.</p>{{end}}
 {{end}}
 <p class="bare-note">Formward {{.Version}}{{if not .Hosted}} · self-hosted{{end}}</p>
 {{if .Organizations}}<script src="/static/app.js?v={{.AssetVer}}" defer></script>

@@ -277,6 +277,11 @@ func (s *Accounts) ExchangeAuthCode(raw string, accept func(AuthCode) bool) (Tok
 	if err := replaceGrants(tx, c.ClientID, c.UserID, of); err != nil {
 		return TokenPair{}, fmt.Errorf("exchange auth code: replacing the earlier grant: %w", err)
 	}
+	if s.shared {
+		if err := roomForGrant(tx, c.UserID, organization, c.ClientID); err != nil {
+			return TokenPair{}, fmt.Errorf("exchange auth code: %w", err)
+		}
+	}
 	grantID = uuid.New().String()
 	if _, err := tx.Exec(
 		"INSERT INTO oauth_grants (id, client_id, user_id, redirect_uri, scopes, form_ids, created_at"+of.column+") VALUES (?, ?, ?, ?, ?, ?, ?"+of.mark+")",
@@ -563,6 +568,12 @@ func (s *Accounts) CleanExpiredOAuth() error {
 		{clients, []any{clientCutoff}},
 	}
 	var errs []error
+	if s.shared {
+		stmts = append(stmts, struct {
+			query string
+			args  []any
+		}{"DELETE FROM oauth_looks WHERE until <= datetime('now')", nil})
+	}
 	for _, st := range stmts {
 		if _, err := s.conn().Exec(st.query, st.args...); err != nil {
 			errs = append(errs, err)

@@ -2,6 +2,7 @@ package handler
 
 import (
 	"errors"
+	"fmt"
 	"log"
 	"net/http"
 	"net/url"
@@ -48,6 +49,29 @@ type OAuthHandler struct {
 	// database is there for everybody: nil keeps it as an install does. ErrTooOften of it is
 	// answered as somebody who registers too often.
 	Keep func(place, name string, redirectURIs, grantTypes []string) (access.OAuthClient, error)
+	// Full is access.ErrManyApps of a person who can't let one more app in, in the
+	// organization that is chosen: nil on an install, which has no number.
+	Full func(userID, clientID string) error
+}
+
+// manyApps is what whoever has as many connected apps as a person may have is told.
+var manyApps = limitBox{"Kind": "warning",
+	"Text": fmt.Sprintf("You have %d connected apps here. Disconnect one first.", store.MostApps)}
+
+// standsInTheWay is the box in place of the rights: agents are not in the plan, or the person
+// has as many apps as they may. It is nil where the app can be allowed.
+func (h *OAuthHandler) standsInTheWay(r *http.Request, clientID string) (limitBox, error) {
+	box, err := agentsBox(h.Of, h.Can(r, roles.ChangePlan))
+	if err != nil || box != nil || h.Full == nil {
+		return box, err
+	}
+	user, _ := auth.UserFromContext(r.Context())
+	if err := h.Full(user.ID, clientID); errors.Is(err, access.ErrManyApps) {
+		return manyApps, nil
+	} else if err != nil {
+		return nil, err
+	}
+	return nil, nil
 }
 
 // ErrTooOften says that a place has asked for as much as it may for now.
@@ -179,7 +203,7 @@ func (h *OAuthHandler) Register(w http.ResponseWriter, r *http.Request) {
 	if h.Keep == nil {
 		c, err = h.Store.CreateOAuthClient(reg.Name, reg.RedirectURIs, reg.GrantTypes)
 	} else {
-		c, err = h.Keep(ExtractIP(r), reg.Name, reg.RedirectURIs, reg.GrantTypes)
+		c, err = h.Keep(CountedAs(r), reg.Name, reg.RedirectURIs, reg.GrantTypes)
 	}
 	if errors.Is(err, ErrTooOften) {
 		TooManyForAProgram(w, r)
@@ -309,14 +333,20 @@ func (h *OAuthHandler) AuthorizeSubmit(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if action != "approve" {
+		// The app is looked at no more. A no that can't be noted is a no all the same.
+		if h.Of != nil {
+			if err := h.Of.LetGo(client.ID, user.ID); err != nil {
+				log.Printf("oauth: letting client %s go: %v", client.ID, err)
+			}
+		}
 		log.Printf("oauth: %s denied client %s (%q)", user.Username, client.ID, client.Name)
 		h.redirectError(w, r, req.RedirectURI, req.State, oauth.CodeAccessDenied, "")
 		return
 	}
 
-	// Without agents in the plan there is nothing to allow.
-	if box, err := agentsBox(h.Of, h.Can(r, roles.ChangePlan)); err != nil {
-		log.Printf("oauth: the plan, for client %s: %v", client.ID, err)
+	// Without agents in the plan, or with too many apps, there is nothing to allow.
+	if box, err := h.standsInTheWay(r, client.ID); err != nil {
+		log.Printf("oauth: whether client %s can be allowed: %v", client.ID, err)
 		h.renderUnchecked(w, http.StatusServiceUnavailable)
 		return
 	} else if box != nil {
@@ -427,7 +457,7 @@ func (h *OAuthHandler) renderConsent(w http.ResponseWriter, r *http.Request, cli
 	user, _ := auth.UserFromContext(r.Context())
 	choosing := choiceFrom(r.Context())
 	req.Organization = choosing.chosen
-	box, err := agentsBox(h.Of, h.Can(r, roles.ChangePlan))
+	box, err := h.standsInTheWay(r, client.ID)
 	if err == nil && h.Of != nil {
 		err = h.Of.LookedAt(client.ID, user.ID, time.Now().Add(oauth.ConsentTTL))
 	}
@@ -623,7 +653,7 @@ func (h *OAuthHandler) grantError(w http.ResponseWriter, client access.OAuthClie
 	case errors.Is(err, replay):
 		log.Printf("oauth: client %s presented %s that was already used; anything it issued is revoked", client.ID, what)
 		oauth.WriteError(w, &oauth.Error{Code: oauth.CodeInvalidGrant})
-	case errors.Is(err, store.ErrNotFound), errors.Is(err, access.ErrCodeRejected):
+	case errors.Is(err, store.ErrNotFound), errors.Is(err, access.ErrCodeRejected), errors.Is(err, access.ErrManyApps):
 		oauth.WriteError(w, &oauth.Error{Code: oauth.CodeInvalidGrant})
 	default:
 		log.Printf("oauth: client %s presenting %s: %v", client.ID, what, err)

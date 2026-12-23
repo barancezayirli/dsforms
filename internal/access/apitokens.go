@@ -136,8 +136,32 @@ func joinScopes(scopes []string) string {
 // formIDs bounds the token to those forms; nil or empty means every form, and
 // the admin form sends nil when the operator leaves it at "All forms".
 func (s *Accounts) CreateAPIToken(userID, name string, scopes, formIDs []string, expiry time.Duration) (string, APIToken, error) {
-	raw, tok, err := insertAPIToken(s.conn(), userID, name, scopes, formIDs, expiry, "", s.stamp(s.asking()))
+	if !s.shared {
+		raw, tok, err := insertAPIToken(s.conn(), userID, name, scopes, formIDs, expiry, "", stamp{})
+		if err != nil {
+			return "", APIToken{}, fmt.Errorf("create api token: %w", err)
+		}
+		return raw, tok, nil
+	}
+	// Somebody has so many of their own in an organization. One that ran out doesn't count.
+	tx, err := s.conn().Begin()
 	if err != nil {
+		return "", APIToken{}, fmt.Errorf("create api token: %w", err)
+	}
+	defer tx.Rollback() //nolint:errcheck // no-op once Commit succeeds
+	var there int
+	if err := tx.QueryRow("SELECT count(*) FROM api_tokens WHERE user_id = ? AND organization_id = ? AND grant_id = '' AND "+unexpired,
+		userID, s.asking()).Scan(&there); err != nil {
+		return "", APIToken{}, fmt.Errorf("create api token: %w", err)
+	}
+	if there >= MostTokens {
+		return "", APIToken{}, ErrManyTokens
+	}
+	raw, tok, err := insertAPIToken(tx, userID, name, scopes, formIDs, expiry, "", s.stamp(s.asking()))
+	if err != nil {
+		return "", APIToken{}, fmt.Errorf("create api token: %w", err)
+	}
+	if err := tx.Commit(); err != nil {
 		return "", APIToken{}, fmt.Errorf("create api token: %w", err)
 	}
 	return raw, tok, nil
@@ -214,7 +238,10 @@ func (s *Accounts) GetAPIToken(raw string) (APIToken, error) {
 }
 
 // liveToken is what finds a token by the hash of its raw value, while it has not expired.
-const liveToken = "token_hash = ? AND (expires_at = '' OR expires_at > datetime('now'))"
+const liveToken = "token_hash = ? AND " + unexpired
+
+// unexpired says of a token that it has not run out.
+const unexpired = "(expires_at = '' OR expires_at > datetime('now'))"
 
 // ListAPITokens returns one user's hand-made tokens, newest first. It cannot
 // return another user's, and there is no unscoped variant on purpose.

@@ -18,8 +18,9 @@ type More struct {
 	Owners  []string // the emails of those who can change the plan
 }
 
-// limitBox is what the part "notice" of parts.html is given for what is not in the plan:
-// an icon, a title, a sentence and whom to ask, with one button. It is nil for none.
+// limitBox is what the part "notice" of parts.html is given for what stands in the way. For
+// what is not in the plan that is an icon, a title, a sentence and whom to ask: whoever may
+// change the plan has one button. It is nil for none.
 type limitBox map[string]any
 
 // agentsBox is the box for whoever may, or may not, change the plan, and nil where the plan
@@ -33,11 +34,11 @@ func agentsBox(plan AgentsPlan, changesThePlan bool) (limitBox, error) {
 		return nil, err
 	}
 	const does = " to let an agent read, sort and set up your forms."
-	box := limitBox{"Kind": "info", "Icon": "robot", "Title": "Agents are not in your plan",
-		"Link": "mailto:" + more.Contact, "LinkText": "Ask us for more", "Button": true}
+	box := limitBox{"Kind": "info", "Icon": "robot", "Title": "Agents are not in your plan"}
 	switch {
-	case changesThePlan || len(more.Owners) == 0:
+	case changesThePlan:
 		box["Text"] = "Upgrade" + does
+		box["Link"], box["LinkText"], box["Button"] = "mailto:"+more.Contact, "Ask us for more", true
 	default:
 		who := ", the owner,"
 		if len(more.Owners) > 1 {

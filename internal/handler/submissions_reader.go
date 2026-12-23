@@ -172,7 +172,7 @@ func (h *AdminHandler) SubmissionDetail(w http.ResponseWriter, r *http.Request) 
 	// A restored submission keeps its spam score, so an unreadable breakdown
 	// renders "score 11" with nothing beside it — the inverse of the bug the
 	// full-column read was written to fix.
-	signals, signalsErr := h.Store.SubmissionSignals(subID)
+	signals, signalsErr := h.reasons(r, h.Store, subID)
 	if signalsErr != nil {
 		log.Printf("submission detail: signals for %s: %v", subID, signalsErr)
 	}

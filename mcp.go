@@ -62,7 +62,7 @@ func mountMCP(r *chi.Mux, d serverDeps, base handler.Base) {
 	// open organization, most of which no agent asks; an install builds them as it starts.
 	agents := sync.OnceValue(func() http.Handler {
 		return mcpserver.New(tools, version, mcpserver.Options{IncludeIPs: d.cfg.MCPIncludeIPs, Everyone: d.everyone, Limits: d.limits,
-			SaysHidden: d.people != nil, SeesTokensOf: seesTokensOf(d.member)}).Handler()
+			SaysHidden: d.people != nil, Marks: marksOf(d.member)}).Handler()
 	})
 	if d.people == nil {
 		agents()
@@ -80,6 +80,7 @@ func mountMCP(r *chi.Mux, d serverDeps, base handler.Base) {
 		} else {
 			// The front door answers what an app asks, and hands letting one in to here.
 			oh.Store, oh.Of = organizationStore{d.people, d.store}, d.member
+			oh.Full = func(userID, clientID string) error { return access.RoomForApp(d.people, userID, clientID) }
 			oh.MountApproving(r, requireSignIn(people, d.root, base))
 		}
 	}
@@ -227,7 +228,7 @@ var errTokensUnread = errors.New("internal error")
 // The token value itself is never logged, here or anywhere.
 func verifyMCPToken(st tokenStore, guard *ratelimit.LoginGuard, whoIs func(userID string) (roles.Who, error)) mcpauth.TokenVerifier {
 	return func(_ context.Context, token string, r *http.Request) (*mcpauth.TokenInfo, error) {
-		ip := handler.ExtractIP(r)
+		ip := handler.CountedAs(r)
 		if guard.IsLocked(ip) {
 			return nil, mcpauth.ErrInvalidToken
 		}

@@ -2,13 +2,14 @@ package hosted
 
 import (
 	"errors"
-	"log"
+	"fmt"
 	"time"
 
 	"github.com/barancezayirli/formward/internal/access"
 	"github.com/barancezayirli/formward/internal/handler"
 	"github.com/barancezayirli/formward/internal/roles"
 	"github.com/barancezayirli/formward/internal/service"
+	"github.com/barancezayirli/formward/internal/store"
 )
 
 // AgentPages is what the pages of one organization ask the main database about its agents, its
@@ -87,23 +88,22 @@ func ended(err error) (bool, error) {
 	return err == nil, err
 }
 
-// SeesTokensOf says whether userID may see the tokens of the person with this email now.
-// Where that can't be read it says no.
-func (a AgentPages) SeesTokensOf(userID, email string) bool {
+// Marks says whose each mark is to userID, by the members and their roles of now.
+func (a AgentPages) Marks(userID string) (store.Marks, error) {
 	members, err := a.Main.Members(a.ID)
 	if err != nil {
-		log.Printf("organization %s: whose tokens may be seen: %v", a.ID, err)
-		return false
+		return nil, fmt.Errorf("whose marks are whose: %w", err)
 	}
-	var asker, theirs service.Role
-	own := false
+	of := map[string]service.Membership{}
 	for _, one := range members {
-		if one.UserID == userID {
-			asker = one.Role
-		}
-		if one.Email == email {
-			theirs, own = one.Role, one.UserID == userID
-		}
+		of[one.UserID] = one
 	}
-	return asker != "" && roles.As(asker).MayEnd(own, theirs)
+	asker := of[userID]
+	return func(person string) (string, bool) {
+		one, in := of[person]
+		if !in {
+			return "", false
+		}
+		return one.Email, asker.UserID != "" && roles.As(asker.Role).MayEnd(person == userID, one.Role)
+	}, nil
 }

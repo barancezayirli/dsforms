@@ -71,7 +71,7 @@ func (a *Accounts) counted(r *http.Request, typed string) []count {
 	if own, ok := a.ownCount(r, typed); ok {
 		return []count{{a.places, "own:" + own}}
 	}
-	return []count{{a.emails, countedAs(typed)}, {a.places, handler.ExtractIP(r)}}
+	return []count{{a.emails, countedAs(typed)}, {a.places, handler.CountedAs(r)}}
 }
 
 // ownCount names the count this browser has of its own for the account of an email. Only a
@@ -161,7 +161,7 @@ func (a *Accounts) SignedIn(w http.ResponseWriter, r *http.Request, u access.Use
 // left, and "" otherwise.
 func (a *Accounts) mayAsk(r *http.Request, kind, email string) (refusal string) {
 	switch {
-	case !a.fromPlace.Allow(handler.ExtractIP(r)):
+	case !a.fromPlace.Allow(handler.CountedAs(r)):
 		return tooManyAsked
 	case a.toAddress[kind].Allow(countedAs(email)):
 		return ""

@@ -85,15 +85,15 @@ type organizationMember interface {
 	// What its pages of tokens and of approving an app ask, and whose marks may be read.
 	handler.OrganizationTokens
 	handler.Approving
-	SeesTokensOf(userID, email string) bool
+	Marks(userID string) (store.Marks, error)
 }
 
-// seesTokensOf is nil for an install, where each sees every mark as it was written.
-func seesTokensOf(member organizationMember) func(userID, email string) bool {
+// marksOf is nil for an install, where each sees every mark as it was written.
+func marksOf(member organizationMember) func(userID string) (store.Marks, error) {
 	if member == nil {
 		return nil
 	}
-	return member.SeesTokensOf
+	return member.Marks
 }
 
 // organizationStore is what an organization of the hosted service asks where both are
@@ -174,6 +174,7 @@ func routes(d serverDeps) *chi.Mux {
 		Root:      d.root,
 		Hosted:    hosted,
 		Everyone:  d.everyone,
+		Marks:     marksOf(d.member),
 	}
 	if d.member != nil {
 		base.Team = d.member
@@ -202,7 +203,6 @@ func routes(d serverDeps) *chi.Mux {
 		Work:             d.work,
 		RetentionDays:    int(quarantineRetention / (24 * time.Hour)),
 		DefaultThreshold: d.cfg.SpamThreshold,
-		SeesTokensOf:     seesTokensOf(d.member),
 	}
 	adminHandler := &handler.AdminHandler{Base: base, Store: d.store, Limits: d.limits, Webhook: d.webhook}
 	usersHandler := &handler.UsersHandler{Base: base, Store: d.store}

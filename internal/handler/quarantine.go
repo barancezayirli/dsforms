@@ -8,7 +8,6 @@ import (
 	"strconv"
 
 	"github.com/barancezayirli/formward/internal/access"
-	"github.com/barancezayirli/formward/internal/auth"
 	"github.com/barancezayirli/formward/internal/plan"
 	"github.com/barancezayirli/formward/internal/screen"
 	"github.com/barancezayirli/formward/internal/sender"
@@ -62,9 +61,6 @@ type QuarantineHandler struct {
 	Notifier Notifier
 	Webhook  WebhookSender
 	Work     *underway.Work // counts what goes out
-
-	// SeesTokensOf is as mcpserver.Options has it: nil on an install.
-	SeesTokensOf func(userID, email string) bool
 
 	// RetentionDays is how long an install keeps held submissions, for the UI copy. It
 	// is derived from quarantineRetention in main.go, so the two cannot drift. Where a
@@ -499,7 +495,7 @@ func (h *QuarantineHandler) Page(w http.ResponseWriter, r *http.Request) {
 
 // row is a held message as whoever sent r is shown it.
 func (h *QuarantineHandler) row(r *http.Request, sub store.Submission, names map[string]string) heldRow {
-	signals, err := h.Store.SubmissionSignals(sub.ID)
+	signals, err := h.reasons(r, h.Store, sub.ID)
 	if err != nil {
 		// Rendering a hold with no stated reason reads as "the filter is
 		// arbitrary" — the exact impression this queue exists to prevent —
@@ -518,7 +514,7 @@ func (h *QuarantineHandler) row(r *http.Request, sub store.Submission, names map
 	return heldRow{
 		Submission: sub,
 		FormName:   name,
-		Signals:    store.MarksFor(signals, h.sees(r)),
+		Signals:    signals,
 		From:       from,
 		// Time in quarantine, not time since it was submitted: this is read
 		// against "Auto-deleted after N days", and it is the age the retention
@@ -526,15 +522,6 @@ func (h *QuarantineHandler) row(r *http.Request, sub store.Submission, names map
 		Age:           Age(sub.QuarantinedSince()),
 		SignalsFailed: err != nil,
 	}
-}
-
-// sees says whose marks whoever sent r may read as they were written, nil where all.
-func (h *QuarantineHandler) sees(r *http.Request) func(email string) bool {
-	if h.SeesTokensOf == nil {
-		return nil
-	}
-	user, _ := auth.UserFromContext(r.Context())
-	return func(email string) bool { return h.SeesTokensOf(user.ID, email) }
 }
 
 // formNames returns form ids to display names, and whether the lookup failed.

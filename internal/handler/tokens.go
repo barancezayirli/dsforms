@@ -531,10 +531,10 @@ func (h *TokensHandler) Create(w http.ResponseWriter, r *http.Request) {
 	case utf8.RuneCountInString(name) > 64:
 		wrong = append(wrong, mistake{"name", "That name is too long — 64 characters at most."})
 	}
-	scopes, formIDs, access, unread := choice.validate(h.Store, h.gives(r, h.Of == nil))
+	scopes, formIDs, refused, unread := choice.validate(h.Store, h.gives(r, h.Of == nil))
 	// A refusal comes back on the form, carrying what was typed. Sending someone
 	// to the list on a typo drops them somewhere the form is not.
-	if wrong = append(wrong, access...); len(wrong) > 0 {
+	if wrong = append(wrong, refused...); len(wrong) > 0 {
 		h.renderForm(w, r, unread, wrong, name, choice)
 		return
 	}
@@ -545,6 +545,11 @@ func (h *TokensHandler) Create(w http.ResponseWriter, r *http.Request) {
 	}
 
 	raw, tok, err := h.Store.CreateAPIToken(user.ID, name, scopes.Strings(), formIDs, expiry)
+	if errors.Is(err, access.ErrManyTokens) {
+		many := mistake{"name", fmt.Sprintf("You have %d tokens here. Revoke one first.", store.MostTokens)}
+		h.renderForm(w, r, nil, mistakes{many}, name, choice)
+		return
+	}
 	if err != nil {
 		log.Printf("tokens: create for %s: %v", user.ID, err)
 		h.renderForm(w, r, err, nil, name, choice)
