@@ -27,7 +27,8 @@ func (a *Accounts) ChangeEmail(page *handler.UsersHandler) http.HandlerFunc {
 			log.Printf("email of user %s not changed: %v", me.ID, err)
 			refuse(http.StatusInternalServerError, handler.AccountState{Error: "Something went wrong and your email was not changed. Try again."})
 		}
-		if a.Locked(r, me.Username) {
+		back, ok := a.Try(r, me.Username)
+		if !ok {
 			refuse(http.StatusTooManyRequests, handler.AccountState{Error: handler.TooManyTries})
 			return
 		}
@@ -44,19 +45,23 @@ func (a *Accounts) ChangeEmail(page *handler.UsersHandler) http.HandlerFunc {
 		switch {
 		case errors.Is(err, access.ErrWrongPassword):
 			wrong = append(wrong, handler.Mistake{Field: "email_password", Text: "This is not your current password."})
-			if password != "" {
-				a.Wrong(r, me.Username)
+			// Nothing typed is nothing tried.
+			if password == "" {
+				back()
 			}
 		case err != nil:
+			back()
 			notDone(err)
 			return
+		default:
+			back()
 		}
 		if len(wrong) > 0 {
 			refuse(http.StatusOK, handler.AccountState{Wrong: wrong})
 			return
 		}
-		if !a.mayAsk(r, "change", email) {
-			refuse(http.StatusTooManyRequests, handler.AccountState{Error: tooManyAsked})
+		if refusal := a.mayAsk(r, changeEmail, email); refusal != "" {
+			refuse(http.StatusTooManyRequests, handler.AccountState{Error: refusal})
 			return
 		}
 		a.Work.Go("email", func() {

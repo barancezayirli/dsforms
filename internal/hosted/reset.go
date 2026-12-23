@@ -6,9 +6,10 @@ import (
 	"net/http"
 	"time"
 
+	"github.com/barancezayirli/formward/internal/access"
 	"github.com/barancezayirli/formward/internal/handler"
 	"github.com/barancezayirli/formward/internal/service"
-	"github.com/google/uuid"
+	"github.com/go-chi/chi/v5"
 )
 
 const resetFor = time.Hour
@@ -31,8 +32,8 @@ func (a *Accounts) forgot(w http.ResponseWriter, r *http.Request) {
 		a.page(w, "forgot.html", http.StatusOK, data)
 		return
 	}
-	if !a.mayAsk(r, "reset", email) {
-		data.Error = tooManyAsked
+	if refusal := a.mayAsk(r, resetEmail, email); refusal != "" {
+		data.Error = refusal
 		a.page(w, "forgot.html", http.StatusTooManyRequests, data)
 		return
 	}
@@ -72,7 +73,64 @@ func (a *Accounts) resetPage(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+// usedLink is what is kept of a link to choose a password that somebody sent: whose it is,
+// until its hour is over. It is gone after a restart, and the link is then too old.
+type usedLink struct {
+	userID, email string
+	until         time.Time
+}
+
+func (a *Accounts) keepUsed(secret string, l service.Link) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.used[access.LinkHash(secret)] = usedLink{l.UserID, l.Email, l.Until}
+}
+
+func (a *Accounts) usedBefore(secret string) (usedLink, bool) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	u, ok := a.used[access.LinkHash(secret)]
+	return u, ok && a.Now().Before(u.until)
+}
+
+// usedAgain answers a form of a link that was just used, as "Save password" pressed twice
+// sends it. With the password that is the account's now it is done, as the first time was;
+// the password is a try like any other.
+func (a *Accounts) usedAgain(w http.ResponseWriter, r *http.Request, u usedLink) {
+	password := r.PostFormValue("new_password")
+	back, ok := a.Try(r, u.email)
+	if !ok {
+		a.tooOld(w, service.ResetPassword, http.StatusTooManyRequests, handler.TooManyTries)
+		return
+	}
+	// Nothing typed is nothing tried.
+	if password == "" {
+		back()
+		a.tooOld(w, service.ResetPassword, http.StatusOK, "")
+		return
+	}
+	who, err := a.Store.CheckPassword(u.email, password)
+	switch {
+	case err == nil && who.ID == u.userID:
+		back()
+		a.keepOwn(w, u.email)
+		a.done(w, r, "/reset/done", "")
+	case err == nil || errors.Is(err, access.ErrWrongPassword) || errors.Is(err, service.ErrNotVerified):
+		a.tooOld(w, service.ResetPassword, http.StatusOK, "")
+	default:
+		back()
+		a.broke(w, err)
+	}
+}
+
 func (a *Accounts) reset(w http.ResponseWriter, r *http.Request) {
+	secret := chi.URLParam(r, "secret")
+	if u, used := a.usedBefore(secret); used {
+		if _, err := a.Store.LookAtLink(secret, service.ResetPassword); errors.Is(err, service.ErrNotFound) {
+			a.usedAgain(w, r, u)
+			return
+		}
+	}
 	l, ok := a.find(w, r, service.ResetPassword)
 	if !ok {
 		return
@@ -89,14 +147,16 @@ func (a *Accounts) reset(w http.ResponseWriter, r *http.Request) {
 		a.showReset(w, l.secret, wrong)
 		return
 	}
+	a.keepUsed(l.secret, l.Link) // before the write, for whoever sends the same at once
 	u, err := a.Store.SetPasswordByLink(l.secret, password)
 	switch {
 	case errors.Is(err, service.ErrNotFound):
-		a.tooOld(w, service.ResetPassword)
+		used, _ := a.usedBefore(l.secret)
+		a.usedAgain(w, r, used)
 	case err != nil:
 		a.broke(w, err)
 	default:
-		a.cookie(w, passCookie, passFor, uuid.NewString(), countedAs(u.Username))
+		a.keepOwn(w, u.Username)
 		a.done(w, r, "/reset/done", "")
 	}
 }

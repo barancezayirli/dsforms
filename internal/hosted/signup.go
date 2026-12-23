@@ -99,8 +99,8 @@ func (a *Accounts) createAccount(w http.ResponseWriter, r *http.Request) {
 		a.page(w, "signup.html", http.StatusOK, data)
 		return
 	}
-	if !a.mayAsk(r, "signup", email) {
-		data.Error = tooManyAsked
+	if refusal := a.mayAsk(r, signUpEmail, email); refusal != "" {
+		data.Error = refusal
 		a.page(w, "signup.html", http.StatusTooManyRequests, data)
 		return
 	}
@@ -191,8 +191,8 @@ func (a *Accounts) sendAgain(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, "/verify", http.StatusFound)
 		return
 	}
-	if !a.mayAsk(r, "signup", b.email) {
-		a.showWaiting(w, http.StatusTooManyRequests, b, tooManyAsked)
+	if refusal := a.mayAsk(r, signUpEmail, b.email); refusal != "" {
+		a.showWaiting(w, http.StatusTooManyRequests, b, refusal)
 		return
 	}
 	a.about(b.token, func(s *signUp) { s.again, s.justSent, s.failed = a.Now(), true, false })

@@ -74,12 +74,14 @@ type Accounts struct {
 
 	// emails and places count wrong passwords.
 	emails, places *ratelimit.LoginGuard
-	// toAddress counts the emails that are asked for one address, and fromPlace those
-	// that one place asks for.
-	toAddress, fromPlace *ratelimit.Limiter
+	// toAddress counts the emails that are asked for one address, of each kind, and
+	// fromPlace those that one place asks for.
+	toAddress map[string]*ratelimit.Limiter
+	fromPlace *ratelimit.Limiter
 
 	mu      sync.Mutex
-	signUps map[string]*signUp // by the token of the browser that waits
+	signUps map[string]*signUp  // by the token of the browser that waits
+	used    map[string]usedLink // by the hash of the link
 }
 
 // New makes the pages and starts what is done for them in the background.
@@ -90,21 +92,26 @@ func New(o Options) *Accounts {
 	a := &Accounts{Options: o,
 		emails:    ratelimit.NewLoginGuard(wrongForEmail, lockout, o.Now),
 		places:    ratelimit.NewLoginGuard(wrongFromPlace, lockout, o.Now),
-		toAddress: ratelimit.NewLimiter(emailsToAddress, 1, o.Now),
+		toAddress: map[string]*ratelimit.Limiter{},
 		fromPlace: ratelimit.NewLimiter(emailsFromPlace, 1, o.Now),
 		signUps:   map[string]*signUp{},
+		used:      map[string]usedLink{},
 	}
 	for _, g := range []*ratelimit.LoginGuard{a.emails, a.places} {
 		g.StartCleanup(o.Work, 30*time.Minute, 30*time.Minute)
 	}
-	a.toAddress.StartCleanup(o.Work, 10*time.Minute, time.Hour)
+	for kind, every := range moreAfter {
+		a.toAddress[kind] = ratelimit.NewSlowLimiter(emailsAtOnce, every, o.Now)
+		// Kept until it is full again, so that no count begins anew too soon.
+		a.toAddress[kind].StartCleanup(o.Work, 10*time.Minute, emailsAtOnce*every)
+	}
 	a.fromPlace.StartCleanup(o.Work, 10*time.Minute, time.Hour)
 	o.Work.Every("sweep", time.Hour, a.sweep)
 	return a
 }
 
 // sweep drops the accounts that were never verified, and what was kept of browsers that
-// waited.
+// waited and of links that were used.
 func (a *Accounts) sweep() {
 	if err := a.Store.DropUnverified(); err != nil {
 		log.Printf("sweep: %v", err)
@@ -115,6 +122,11 @@ func (a *Accounts) sweep() {
 	for token, s := range a.signUps {
 		if now.After(s.until) {
 			delete(a.signUps, token)
+		}
+	}
+	for hash, u := range a.used {
+		if now.After(u.until) {
+			delete(a.used, hash)
 		}
 	}
 }
@@ -224,15 +236,16 @@ func (a *Accounts) fromCookie(r *http.Request, name string, fields int) ([]strin
 
 func stamp(t time.Time) string { return t.UTC().Format(time.RFC3339) }
 
-// signIn gives the browser a session of u. What was done stands when none can be made: the
+// signIn gives the browser a session of u, and its own count of tries at it. What was done stands when none can be made: the
 // person signs in by hand then.
 func (a *Accounts) signIn(w http.ResponseWriter, u access.User) {
-	token, err := a.Store.CreateSession(u, 30*24*time.Hour)
+	token, err := a.Store.CreateSession(u, auth.SessionLife)
 	if err != nil {
 		log.Printf("sign in user %s after their link: %v", u.ID, err)
 		return
 	}
 	http.SetCookie(w, auth.CreateSessionCookie(token, a.BaseURL))
+	a.keepOwn(w, u.Username)
 }
 
 // signedInAs says whether the browser is signed in to the account.

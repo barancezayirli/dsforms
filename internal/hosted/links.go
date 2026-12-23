@@ -54,7 +54,7 @@ func (a *Accounts) find(w http.ResponseWriter, r *http.Request, what service.Lin
 	}
 	switch {
 	case errors.Is(err, service.ErrNotFound):
-		a.tooOld(w, what)
+		a.tooOld(w, what, http.StatusOK, "")
 	case err != nil:
 		a.broke(w, err)
 	default:
@@ -64,8 +64,8 @@ func (a *Accounts) find(w http.ResponseWriter, r *http.Request, what service.Lin
 }
 
 // tooOld answers a link that no longer works, and names nobody.
-func (a *Accounts) tooOld(w http.ResponseWriter, what service.LinkFor) {
-	d := handler.StateData{Root: a.root, Tab: "Link too old", Icon: "hourglass-medium", Title: "This link is too old"}
+func (a *Accounts) tooOld(w http.ResponseWriter, what service.LinkFor, status int, problem string) {
+	d := handler.StateData{Root: a.root, Tab: "Link too old", Icon: "hourglass-medium", Title: "This link is too old", Error: problem}
 	switch what {
 	case service.VerifyEmail:
 		d.Words = []handler.Piece{{Text: "It worked for 24 hours. Ask for a new one and open it from the newest email."}}
@@ -77,7 +77,7 @@ func (a *Accounts) tooOld(w http.ResponseWriter, what service.LinkFor) {
 		d.Words = []handler.Piece{{Text: "It worked for 24 hours, and only once."}}
 		d.Link, d.LinkText = a.root+"/admin/login", "Sign in"
 	}
-	a.state(w, http.StatusOK, d)
+	a.state(w, status, d)
 }
 
 func (a *Accounts) showConfirm(w http.ResponseWriter, status int, l linkUse, what service.LinkFor, problem, wrong string) {
@@ -112,23 +112,26 @@ func (a *Accounts) confirmPage(what service.LinkFor) http.HandlerFunc {
 // was not. It counts as at sign-in.
 func (a *Accounts) showsPassword(w http.ResponseWriter, r *http.Request, l linkUse, what service.LinkFor) bool {
 	password := r.PostFormValue("password")
-	if a.Locked(r, l.owner.Username) {
+	back, ok := a.Try(r, l.owner.Username)
+	if !ok {
 		a.showConfirm(w, http.StatusTooManyRequests, l, what, handler.TooManyTries, "")
 		return false
 	}
 	// Nothing typed is nothing tried.
 	if password == "" {
+		back()
 		a.showConfirm(w, http.StatusOK, l, what, "", notThePassword)
 		return false
 	}
 	who, err := a.Store.CheckPassword(l.owner.Username, password)
 	switch {
 	case (err == nil || errors.Is(err, service.ErrNotVerified)) && who.ID == l.UserID:
+		back()
 		return true
 	case err == nil || errors.Is(err, service.ErrNotVerified) || errors.Is(err, access.ErrWrongPassword):
-		a.Wrong(r, l.owner.Username)
 		a.showConfirm(w, http.StatusOK, l, what, "", notThePassword)
 	default:
+		back()
 		a.broke(w, err)
 	}
 	return false
@@ -165,7 +168,7 @@ func (a *Accounts) confirm(what service.LinkFor) http.HandlerFunc {
 		// An address that is another account's by now changes nothing, and the page says
 		// no more of it than of any link that does nothing.
 		case errors.Is(err, service.ErrNotFound), errors.Is(err, service.ErrEmailTaken):
-			a.tooOld(w, what)
+			a.tooOld(w, what, http.StatusOK, "")
 		default:
 			a.broke(w, err)
 		}

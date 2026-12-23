@@ -244,9 +244,14 @@ func (h *UsersHandler) UpdatePassword(w http.ResponseWriter, r *http.Request) {
 	currentPassword := r.FormValue("current_password")
 	newPassword := r.FormValue("new_password")
 
-	if h.Tries != nil && h.Tries.Locked(r, currentUser.Username) {
-		h.ShowAccount(w, r, http.StatusTooManyRequests, AccountState{Error: TooManyTries})
-		return
+	back := func() {}
+	if h.Tries != nil {
+		taken, ok := h.Tries.Try(r, currentUser.Username)
+		if !ok {
+			h.ShowAccount(w, r, http.StatusTooManyRequests, AccountState{Error: TooManyTries})
+			return
+		}
+		back = taken
 	}
 	notStored := func(err error) {
 		log.Printf("password of user %s not changed: %v", currentUser.ID, err)
@@ -264,12 +269,16 @@ func (h *UsersHandler) UpdatePassword(w http.ResponseWriter, r *http.Request) {
 	switch {
 	case errors.Is(err, access.ErrWrongPassword):
 		wrong = append(wrong, notCurrent)
-		if h.Tries != nil && currentPassword != "" {
-			h.Tries.Wrong(r, currentUser.Username)
+		// Nothing typed is nothing tried.
+		if currentPassword == "" {
+			back()
 		}
 	case err != nil:
+		back()
 		notStored(err)
 		return
+	default:
+		back()
 	}
 	if problem := passwordProblem(newPassword); problem != "" {
 		wrong = append(wrong, mistake{"new_password", problem})
@@ -294,7 +303,7 @@ func (h *UsersHandler) UpdatePassword(w http.ResponseWriter, r *http.Request) {
 
 	// The change ended every session of this user, so this browser gets a new
 	// one.
-	newToken, err := h.Store.CreateSession(user, 30*24*time.Hour)
+	newToken, err := h.Store.CreateSession(user, auth.SessionLife)
 	if err != nil {
 		// The password is stored, so this is not shown as a failed change.
 		log.Printf("create session after password change for %s error: %v", currentUser.ID, err)
