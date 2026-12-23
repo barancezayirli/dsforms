@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/url"
 	"os"
@@ -318,6 +319,30 @@ func Ask(do func(*http.Request) (*http.Response, error), site, token, tool strin
 		return 0, nil, fmt.Errorf("%s answered nothing that can be read: %.300q", tool, said)
 	}
 	return resp.StatusCode, answer.Result.Data, nil
+}
+
+// FreeAddr is a place on this computer for a program to listen on. It was free a
+// moment ago, and an outgoing connection can take it before the program does: see
+// AgainIfTaken.
+func FreeAddr() (string, error) {
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		return "", err
+	}
+	return l.Addr().String(), l.Close()
+}
+
+// AgainIfTaken starts a program at a FreeAddr, with start, and once more when
+// something else took the port before the program could: five times at most. start
+// returns what the program said if it ended instead of serving, or else nothing.
+// AgainIfTaken returns the same, of the last time.
+func AgainIfTaken(start func() (said string)) (said string) {
+	for range 5 {
+		if said = start(); !strings.Contains(said, "address already in use") {
+			break
+		}
+	}
+	return said
 }
 
 // Until asks again and again until it holds, for a minute at most, and fails with

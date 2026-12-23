@@ -20,6 +20,7 @@ import (
 
 	"github.com/barancezayirli/formward/internal/astcheck"
 	"github.com/barancezayirli/formward/internal/ownprocess"
+	"github.com/barancezayirli/formward/testdata/upgrade/support"
 )
 
 // F7: how long a connection may take, and what a stop does not change. The strict
@@ -319,6 +320,38 @@ func TestAStartThatFailsIsNoGoodEnd(t *testing.T) { // F7, decided 5
 	site, said, code := p.launch(t)
 	if site != "" || code != 1 || !strings.Contains(said, "address already in use") {
 		t.Errorf("F7 its port is taken, and it ends with %d, want 1 and why. It said:\n%s", code, said)
+	}
+}
+
+// TestAProgramWhosePortWasTakenInBetweenIsStartedAgain: a test finds a free port,
+// and an outgoing connection can get it before the program does. Nothing else that
+// ends a start is hidden behind another try.
+func TestAProgramWhosePortWasTakenInBetweenIsStartedAgain(t *testing.T) {
+	t.Parallel()
+	const inUse, other = "Error: listen tcp 127.0.0.1:46847: bind: address already in use\n", "Error: the data file is from a newer version\n"
+	for name, tt := range map[string]struct {
+		says   []string // each start in turn, the last one again and again; "" serves
+		starts int
+		said   string
+	}{
+		"serves at once":             {[]string{""}, 1, ""},
+		"taken twice":                {[]string{inUse, inUse, ""}, 3, ""},
+		"taken four times":           {[]string{inUse, inUse, inUse, inUse, ""}, 5, ""},
+		"taken every time":           {[]string{inUse}, 5, inUse},
+		"ends for another reason":    {[]string{other, ""}, 1, other},
+		"taken, then another reason": {[]string{inUse, other, ""}, 2, other},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			starts := 0
+			said := support.AgainIfTaken(func() string {
+				starts++
+				return tt.says[min(starts, len(tt.says))-1]
+			})
+			if starts != tt.starts || said != tt.said {
+				t.Errorf("it was started %d times and said %q, want %d times and %q", starts, said, tt.starts, tt.said)
+			}
+		})
 	}
 }
 

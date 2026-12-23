@@ -161,18 +161,21 @@ func TestWhyItDidNotReachSomeoneSaysWhoRefused(t *testing.T) { // GRD-AC27, deci
 
 func isASentence(text string) bool { return regexp.MustCompile(`(?s)^\p{Lu}.*[.!]$`).MatchString(text) }
 
-// nobodyListens is a port of this computer where nothing answers.
+// nobodyListens is a port of this computer where nothing answers: the near end of
+// an open connection, so nothing else is given it while the test runs.
 func nobodyListens(t *testing.T) int {
 	t.Helper()
 	l, err := net.Listen("tcp4", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
 	}
-	port := l.Addr().(*net.TCPAddr).Port
-	if err := l.Close(); err != nil {
+	t.Cleanup(func() { l.Close() })
+	conn, err := net.Dial("tcp4", l.Addr().String())
+	if err != nil {
 		t.Fatal(err)
 	}
-	return port
+	t.Cleanup(func() { conn.Close() })
+	return conn.LocalAddr().(*net.TCPAddr).Port
 }
 
 func TestReasonsWrittenDownBeforeReadTheSame(t *testing.T) { // GRD-AC27, decided for T13: an install that was upgraded has them

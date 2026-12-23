@@ -40,7 +40,6 @@ import (
 	"io"
 	"log"
 	"maps"
-	"net"
 	"net/http"
 	"net/http/cookiejar"
 	"net/url"
@@ -155,26 +154,30 @@ type install struct {
 // start starts a program on a data file, with the settings of v1.3.0.env but for
 // the places: those are of this computer.
 func (m *maker) start(program, db, mailPort string) *install {
-	l := ok(net.Listen("tcp", "127.0.0.1:0"))
-	addr := l.Addr().String()
-	check(l.Close())
-	cmd := exec.Command(program)
-	cmd.Dir, cmd.Env = m.work, append(m.settings(db), "LISTEN_ADDR="+addr, "SMTP_PORT="+mailPort)
-	var said bytes.Buffer
-	cmd.Stdout, cmd.Stderr = &said, &said
-	check(cmd.Start())
-	ended := make(chan struct{})
-	go func() { _ = cmd.Wait(); close(ended) }()
-	in := &install{addr: addr, kill: func() { _ = cmd.Process.Kill(); <-ended }}
-	m.onEnd(in.kill)
-	in.serves(func() string {
-		select {
-		case <-ended:
-			return said.String()
-		default:
-			return ""
-		}
+	var in *install
+	said := support.AgainIfTaken(func() string {
+		addr := ok(support.FreeAddr())
+		cmd := exec.Command(program)
+		cmd.Dir, cmd.Env = m.work, append(m.settings(db), "LISTEN_ADDR="+addr, "SMTP_PORT="+mailPort)
+		var said bytes.Buffer
+		cmd.Stdout, cmd.Stderr = &said, &said
+		check(cmd.Start())
+		ended := make(chan struct{})
+		go func() { _ = cmd.Wait(); close(ended) }()
+		in = &install{addr: addr, kill: func() { _ = cmd.Process.Kill(); <-ended }}
+		m.onEnd(in.kill)
+		return in.serves(func() string {
+			select {
+			case <-ended:
+				return said.String()
+			default:
+				return ""
+			}
+		})
 	})
+	if said != "" {
+		panic(fmt.Errorf("the program ended: %s", said))
+	}
 	return in
 }
 
@@ -183,10 +186,11 @@ func (m *maker) settings(db string) []string {
 	return append(env, "DB_PATH="+db, "BACKUP_LOCAL_DIR="+m.work, "PATH="+os.Getenv("PATH"))
 }
 
-func (in *install) serves(ended func() string) {
+// serves waits until the program answers, or has ended and said something, which it returns.
+func (in *install) serves(ended func() string) (said string) {
 	check(support.Until(in.addr+"/healthz to answer 200", func() (bool, string, error) {
-		if said := ended(); said != "" {
-			return false, "", fmt.Errorf("the program ended: %s", said)
+		if said = ended(); said != "" {
+			return true, "", nil
 		}
 		resp, err := http.Get("http://" + in.addr + "/healthz")
 		if err != nil {
@@ -195,6 +199,7 @@ func (in *install) serves(ended func() string) {
 		resp.Body.Close()
 		return resp.StatusCode == http.StatusOK, resp.Status, nil
 	}))
+	return said
 }
 
 // person is one browser, or one program with no cookies.
