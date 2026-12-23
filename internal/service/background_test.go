@@ -19,6 +19,8 @@ import (
 func TestWhenTheLastRoundWas(t *testing.T) { // ORG-AC27
 	t.Parallel()
 	w := newWorld(t)
+	later := func() time.Time { return noon.Add(48 * time.Hour) } // than all of them
+	w.Now = later
 	was := func(what string, want time.Time) {
 		t.Helper()
 		got, err := w.LastRound()
@@ -34,6 +36,7 @@ func TestWhenTheLastRoundWas(t *testing.T) { // ORG-AC27
 	w.must(w.RoundDone(noon.Add(time.Hour))) // of a program that took longer
 	was("after one that came late", noon.Add(24*time.Hour))
 	w.Main = w.opened()
+	w.Now = later
 	was("after a start", noon.Add(24*time.Hour))
 }
 
