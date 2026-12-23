@@ -114,6 +114,47 @@ func TestWhatBelongsToAnInstallIsNotThere(t *testing.T) { // ORG-AC29
 	}
 }
 
+// TestTheOverviewSaysNothingOfARestart: an organization is closed when nobody uses it, and
+// what its limits remember begins anew then, with no restart. An install keeps its words.
+func TestTheOverviewSaysNothingOfARestart(t *testing.T) { // ORG-AC29, E12
+	t.Parallel()
+	h := theService(t, nil)
+	r, s := testRouter(t)
+	aForm(t, s, "zz-box-f", "Contact")
+	for _, tc := range []struct {
+		what    string
+		overed  *visitor
+		visitor *visitor
+		card    string // over who sent lately
+		none    string // when nobody did
+	}{
+		{"an organization", h.as(h.ben, h.box), newVisitor(t, h), "Recent activity per IP address", "No recent form submissions."},
+		{"an install", admin(t, r), newVisitor(t, r), "Per-IP activity since the last restart", "No form submissions since the last restart."},
+	} {
+		says := func(when string, want, not []string) {
+			t.Helper()
+			body := must(t, tc.overed.get(tc.overed.root+"/admin"), http.StatusOK).body
+			for _, one := range want {
+				if !strings.Contains(body, ">"+one+"<") {
+					t.Errorf("ORG-AC29 %s, %s: its overview does not say %q", tc.what, when, one)
+				}
+			}
+			for _, one := range not {
+				if strings.Contains(body, one) {
+					t.Errorf("ORG-AC29 %s, %s: its overview says %q", tc.what, when, one)
+				}
+			}
+		}
+		not := []string{"Recent activity per IP", "No recent form"}
+		if tc.what == "an organization" {
+			not = []string{"restart", "Per-IP"}
+		}
+		says("before anybody sent", []string{tc.card, tc.none}, not)
+		must(t, tc.visitor.post("/f/zz-box-f", url.Values{"message": {"hello"}}), http.StatusFound)
+		says("after somebody sent", []string{tc.card}, append(not, tc.none))
+	}
+}
+
 // TestAnInstallHasNothingOfTheService: no address with an organization, and no page to make
 // an account.
 func TestAnInstallHasNothingOfTheService(t *testing.T) { // ORG-AC29

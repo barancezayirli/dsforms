@@ -226,11 +226,10 @@ func sends(site, path string, n int, fields url.Values) answered {
 	if err != nil {
 		return answered{err: err}
 	}
-	req.Close = true
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	req.Header.Set("Accept", "application/json")
 	req.Header.Set("X-Forwarded-For", fmt.Sprintf("2001:db8:1::%x", n))
-	resp, err := http.DefaultClient.Do(req)
+	resp, err := aNewConnection.Do(req)
 	if err != nil {
 		return answered{err: err}
 	}
@@ -454,7 +453,7 @@ func TestAStopEndsWhileTheDataIsBusy(t *testing.T) { // F7, decided 1
 	kind, body := asAlways(text("message", "waits for its turn"))
 	visitor := begins(t, site, "/f/ada", kind, body)
 	letGo := aWriter(t, p.data(newData))
-	if status, _, err := support.Ask(http.DefaultClient.Do, site, token, "list_forms", nil); status != http.StatusOK || err != nil {
+	if status, _, err := support.Ask(aNewConnection.Do, site, token, "list_forms", nil); status != http.StatusOK || err != nil {
 		t.Fatalf("an agent is answered %d, %v", status, err) // its last use waits now
 	}
 	visitor.sendsTheRest(t)
@@ -484,7 +483,7 @@ func TestAStopRecordsWhenATokenWasLastUsed(t *testing.T) { // F7, decided 1
 	}
 	site := p.start(t)
 	letGo := p.holdsTheTurn(t)
-	if status, _, err := support.Ask(http.DefaultClient.Do, site, token, "list_forms", nil); status != http.StatusOK || err != nil {
+	if status, _, err := support.Ask(aNewConnection.Do, site, token, "list_forms", nil); status != http.StatusOK || err != nil {
 		t.Fatalf("an agent is answered %d, %v", status, err)
 	}
 	p.stops(t, site, syscall.SIGTERM)

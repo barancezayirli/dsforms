@@ -1,7 +1,9 @@
 package service_test
 
 import (
+	"database/sql"
 	"errors"
+	"path/filepath"
 	"slices"
 	"testing"
 	"time"
@@ -9,37 +11,58 @@ import (
 	"github.com/barancezayirli/formward/internal/access"
 	"github.com/barancezayirli/formward/internal/plan"
 	"github.com/barancezayirli/formward/internal/service"
+	"github.com/barancezayirli/formward/internal/sqlfile"
 )
 
-// atOnce has things done at the same moment, every second one by another program, such as a
-// command beside the server. They all begin while a third has the turn to write, so each has
+// holdsTheTurn keeps the one turn there is to write from every program, until it lets go.
+func (w *world) holdsTheTurn() (letGo func()) {
+	w.t.Helper()
+	db, err := sql.Open("sqlite", sqlfile.Address(filepath.Join(w.dir, "service.db"), "mode=rw&_pragma=busy_timeout(5000)"))
+	w.must(err)
+	db.SetMaxOpenConns(1)
+	_, err = db.Exec("BEGIN IMMEDIATE")
+	w.must(err)
+	w.t.Cleanup(func() { db.Close() })
+	return func() {
+		w.t.Helper()
+		w.must(db.Close()) // which rolls back what it began, and it wrote nothing
+	}
+}
+
+// atOnce has things done at the same moment, each by a program of its own, such as the server
+// and the commands beside it: the writes of one program wait for each other before they begin. They all begin while a third has the turn to write, so each has
 // looked at what there is before any of them could change it. What they answer comes in the
 // order of the things.
 func (w *world) atOnce(things ...func(m *service.Main) error) []error {
 	w.t.Helper()
-	programs := []*service.Main{w.Main, w.opened()}
-	turn, err := w.opened().DB().Begin()
-	w.must(err)
-	defer turn.Rollback() //nolint:errcheck // it wrote nothing
+	programs := []*service.Main{w.Main}
+	for len(programs) < len(things) {
+		programs = append(programs, w.opened())
+	}
+	letGo := w.holdsTheTurn()
 	type answer struct {
 		n   int
 		err error
 	}
 	answers := make(chan answer, len(things))
 	for n, do := range things {
-		go func() { answers <- answer{n, do(programs[n%2])} }()
+		go func() { answers <- answer{n, do(programs[n])} }()
 	}
 	// Each has a connection when it has begun, or has answered already.
 	const patience = 20 * time.Second // a write waits for longer
 	begun := func() int {
-		return programs[0].DB().Stats().InUse + programs[1].DB().Stats().InUse + len(answers)
+		n := len(answers)
+		for _, one := range programs {
+			n += one.DB().Stats().InUse
+		}
+		return n
 	}
 	for deadline := time.Now().Add(patience); begun() < len(things); time.Sleep(time.Millisecond) {
 		if time.Now().After(deadline) {
 			w.t.Fatalf("after %s only %d of %d have begun", patience, begun(), len(things))
 		}
 	}
-	w.must(turn.Rollback())
+	letGo()
 	out := make([]error, len(things))
 	for range things {
 		one := <-answers

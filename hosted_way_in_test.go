@@ -216,6 +216,48 @@ func TestWrongPasswordsAreCountedForTheWholeService(t *testing.T) { // ORG-AC8, 
 	must(t, at.send(req), http.StatusFound)
 }
 
+// TestSigningInTakesNothingOffTheCount: any stranger can have an account of their own here,
+// and would sign in to it between their tries at somebody else's. On an install the owner
+// makes the accounts, and whoever signs in begins anew.
+func TestSigningInTakesNothingOffTheCount(t *testing.T) { // ORG-AC8, E16
+	t.Parallel()
+	guess := func(v *visitor, id, theirs, own, ownPassphrase string) (last answer) {
+		t.Helper()
+		v.root = id
+		page := must(t, v.get(v.root+"/admin/login"), http.StatusOK)
+		for range 4 {
+			must(t, v.signIn(page, theirs, "wrong"), http.StatusFound)
+		}
+		if a := must(t, v.signIn(page, own, ownPassphrase), http.StatusFound); strings.Contains(a.to, "/login") {
+			t.Fatalf("four wrong ones, and the right one of another account leads to %q", a.to)
+		}
+		must(t, v.signIn(page, theirs, "wrong"), http.StatusFound)
+		return v.signIn(page, own, ownPassphrase)
+	}
+	h := theService(t, nil)
+	for n, id := range []string{rootOf(h.box), "", rootOf(neverWas)} {
+		v := newVisitor(t, from{fmt.Sprintf("203.0.113.%d", 20+n), h})
+		if a := guess(v, id, h.ben.Username, h.jon.Username, theirPassphrase); a.status != http.StatusTooManyRequests {
+			t.Errorf("ORG-AC8 five wrong ones at %q, with a right one of their own between: %d to %q, want 429", id, a.status, a.to)
+		}
+	}
+	install, _ := testRouter(t)
+	if a := guess(newVisitor(t, install), "", "ada", "admin", "admin"); a.status != http.StatusFound || strings.Contains(a.to, "/login") {
+		t.Errorf("ORG-AC29 on an install, one wrong after a right one: %d to %q", a.status, a.to)
+	}
+}
+
+// from is a program that everybody reaches from one computer.
+type from struct {
+	ip string
+	to http.Handler
+}
+
+func (f from) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	r.Header.Set("X-Forwarded-For", f.ip)
+	f.to.ServeHTTP(w, r)
+}
+
 // TestWhoeverIsRemovedIsOutAtTheNextRequest: nothing of who is in it is kept.
 func TestWhoeverIsRemovedIsOutAtTheNextRequest(t *testing.T) { // ORG-AC9, ORG-AC14, E2
 	t.Parallel()
@@ -439,6 +481,7 @@ func TestOldLinksLeadToTheOrganizationUsedLast(t *testing.T) { // ORG-R2, ORG-AC
 	mia := h.as(h.mia, "")
 	for _, id := range []string{h.box, h.acme, h.box} {
 		must(t, mia.get(rootOf(id)+"/admin/forms"), http.StatusOK)
+		h.settled() // it is noted after the page is answered
 		leads("after she looked at it", mia, id)
 	}
 	leads("in another browser", h.as(h.mia, ""), h.box)

@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"database/sql"
 	"fmt"
 	"net/url"
 	"regexp"
@@ -9,6 +10,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/barancezayirli/formward/internal/store"
 )
 
 func TestADeleteLeadsToTheInboxWhateverItsAddressSays(t *testing.T) { // GRD-AC20, GRD-AC21
@@ -108,7 +111,8 @@ func TestDeletedMessagesAreGoneAndCounted(t *testing.T) { // GRD-AC20, GRD-AC49,
 // eachTime asks for one thing again and again, and each time meanwhile is done
 // right before another of its queries: a second window that acts at that moment.
 // It ends when no query is left to act before. meanwhile must use a connection
-// that was open before the watching began.
+// that was open before the watching began, and that waits for no turn of the
+// program, which has it already: see anotherWindow.
 func (q *queries) eachTime(t *testing.T, ask func(n int) answer, meanwhile func(n int), check func(where string, n int, a answer)) {
 	t.Helper()
 	for n := 1; n <= 50; n++ {
@@ -130,17 +134,26 @@ func (q *queries) eachTime(t *testing.T, ask func(n int) answer, meanwhile func(
 	t.Fatal("more than 50 queries")
 }
 
+// anotherWindow is a connection to the store's file beside the program's own.
+func anotherWindow(t *testing.T, s *store.Store) *sql.Conn {
+	t.Helper()
+	other, err := openShared(t, value(t, s.DB(), "SELECT file FROM pragma_database_list WHERE name = 'main'")).Conn(t.Context())
+	if err == nil {
+		err = other.PingContext(t.Context())
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	return other
+}
+
 func TestTwoWindowsThatDeleteTheSameMessageCountItOnce(t *testing.T) { // GRD-AC49, GRD-AC20, GRD-AC21
 	t.Parallel()
 	r, s := testRouter(t)
 	aForm(t, s, "f1", "Contact")
 	accepted(t, s, "f1", "stays", time.Hour, map[string]string{"name": "Ada"})
 	v := admin(t, r)
-	other, err := s.DB().Conn(context.Background())
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer other.Close()
+	other := anotherWindow(t, s)
 	q := watchQueries(t, s)
 	byOther := false
 	remove := func(id string) func(int) {

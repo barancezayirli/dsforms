@@ -301,13 +301,7 @@ func TestAnOlderOrganizationIsBroughtUpToDate(t *testing.T) { // ORG-AC30, E14
 func TestNoOrganizationHoldsUpAnother(t *testing.T) { // ORG-AC19, E3
 	t.Parallel()
 	h := theService(t, nil)
-	other, err := openShared(t, h.file(h.box)).Conn(t.Context())
-	if err == nil {
-		_, err = other.ExecContext(t.Context(), "BEGIN IMMEDIATE")
-	}
-	if err != nil {
-		t.Fatal(err)
-	}
+	letGo := holdsTheFile(t, h.file(h.box))
 	waits := make(chan int, 1)
 	go func() { waits <- newVisitor(t, h).post("/f/zz-box-f", url.Values{"message": {"zz-waits"}}).status }()
 	ada := h.as(h.ada, h.acme)
@@ -318,9 +312,7 @@ func TestNoOrganizationHoldsUpAnother(t *testing.T) { // ORG-AC19, E3
 		t.Errorf("the message to the other was answered with %d, so nothing was held up and this tests nothing", status)
 	default:
 	}
-	if _, err := other.ExecContext(t.Context(), "ROLLBACK"); err != nil {
-		t.Fatal(err)
-	}
+	letGo()
 	if status := <-waits; status != http.StatusFound {
 		t.Errorf("E3 the visitor who waited gets %d", status)
 	}

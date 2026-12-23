@@ -196,13 +196,7 @@ func TestAStopWhileAnOrganizationIsBusy(t *testing.T) { // ORG-AC30, E13
 	}
 	kind, body := asAlways(text("message", "zz-waits"))
 	visitor := begins(t, site, "/f/form-0", kind, body)
-	other, err := openShared(t, p.data("orgs", ids[0]+".db")).Conn(t.Context())
-	if err == nil {
-		_, err = other.ExecContext(t.Context(), "BEGIN IMMEDIATE")
-	}
-	if err != nil {
-		t.Fatal(err)
-	}
+	letGo := holdsTheFile(t, p.data("orgs", ids[0]+".db"))
 	visitor.sendsTheRest(t)
 	p.stops(t, site, syscall.SIGTERM)
 	if code, err := p.ended(20 * time.Second); err != nil || code != 0 { // a writer waits 30
@@ -211,9 +205,7 @@ func TestAStopWhileAnOrganizationIsBusy(t *testing.T) { // ORG-AC30, E13
 	if status, said, err := visitor.hears(longest); err != nil || status != 0 && status < 400 {
 		t.Errorf("E13 a visitor whose message is not stored is told %d %q, %v", status, said, err)
 	}
-	if _, err := other.ExecContext(t.Context(), "ROLLBACK"); err != nil {
-		t.Fatal(err)
-	}
+	letGo()
 	for i, want := range []int{0, 1} {
 		if got := messagesIn(t, p.data("orgs", ids[i]+".db")); len(got) != want {
 			t.Errorf("E13 of the two messages %d holds %q", i, got)

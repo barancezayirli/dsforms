@@ -51,7 +51,7 @@ func TestACopyIsAWriteInItsTurn(t *testing.T) { // F6, F3
 	w := newWriters(t, 0)
 	from := theirs(t, "theirs", "CREATE TABLE turns (n INTEGER PRIMARY KEY, id TEXT)")
 	before := w.joins(w.note("before"))
-	copied := w.joins(func() error { return copyOver(t, w.db, from) })
+	copied := w.joins(func() error { return copyOver(t, w.db.DB, from) })
 	after := w.joins(w.note("after"))
 	w.letGo()
 	for what, ended := range map[string]<-chan error{"the write before it": before, "the copy": copied, "the write after it": after} {
@@ -59,7 +59,7 @@ func TestACopyIsAWriteInItsTurn(t *testing.T) { // F6, F3
 			t.Errorf("F6 %s: %v", what, err)
 		}
 	}
-	if got := notesIn(t, w.db); !slices.Equal(got, []string{"after", "theirs"}) {
+	if got := notesIn(t, w.db.DB); !slices.Equal(got, []string{"after", "theirs"}) {
 		t.Errorf("F6 the notes are %q, want the other's and the one after it", got)
 	}
 	w.waits(0)
@@ -107,7 +107,7 @@ func TestACopyGivesUpLikeAnyWrite(t *testing.T) { // F6, F3
 		if place == "second" {
 			ahead = w.joins(w.note("ahead"))
 		}
-		err := w.ends("a copy that may wait less than a second", w.now(func() error { return copyOver(t, w.db, from) }))
+		err := w.ends("a copy that may wait less than a second", w.now(func() error { return copyOver(t, w.db.DB, from) }))
 		if !Busy(err) || !strings.Contains(err.Error(), "Wait and try again.") {
 			t.Errorf("F6 the %s in the queue was told %v, want that it is busy", place, err)
 		}
@@ -123,7 +123,7 @@ func TestACopyGivesUpLikeAnyWrite(t *testing.T) { // F6, F3
 	}
 	w.waits(0)
 	w.letGo()
-	if got := notesIn(t, w.db); !slices.Equal(got, []string{"first"}) {
+	if got := notesIn(t, w.db.DB); !slices.Equal(got, []string{"first"}) {
 		t.Errorf("F6 the notes are %q, want them as they were", got)
 	}
 }

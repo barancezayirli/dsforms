@@ -93,7 +93,7 @@ func TestOverTheNumberTheOneUsedLongestAgoIsClosed(t *testing.T) { // ORG-AC30, 
 	w.marks("acme", "a2") // now the other is the one used longest ago
 	w.later(time.Second)
 	w.marks("cargo", "c1")
-	w.isOpen("with one more than may be", 2)
+	w.becomes("with one more than may be", 2) // a moment later: nobody waits for the closing
 	if n := w.opened(func() { w.marks("acme", "a3"); w.marks("cargo", "c2") }); n != 0 {
 		t.Errorf("ORG-AC30 of two used a moment ago %d were closed", n)
 	}

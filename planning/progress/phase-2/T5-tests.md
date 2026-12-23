@@ -31,3 +31,10 @@ The commit with `Tests: T5`. Stubs: `internal/orgs`, `internal/service/last.go`,
 - T7: `/admin/account` is absent on the hosted service until then. T8: whoever is in no organization gets a 404 at an old link.
 - T9: when a program dies between `CreateOrganization` and `Make`, `Make` has to be done again. T10: a form that is made needs `AddAddress`.
 - T11: `/oauth` is not answered yet. T13: tries that are due again in a closed organization wait until it is opened.
+
+## The fix round (`Tests: T5`, after the build)
+
+- I1, M1 `orgs/slow_test.go`. I2 `service/last_later_test.go`, `hosted_turns_test.go`; stub `Main.SetLastUsedLater`. I3 `TestSigningInTakesNothingOffTheCount`. I4 `dbconn/pool_test.go`, `hosted_turns_test.go`; stub `dbconn.Queued(db) *DB`. M2 `TestTheOverviewSays…`, `TestWhoSendsAgain…`. M3, M4 are changes of tests.
+- I4 has one shared place, and no statement of the store changes. `DB` takes the turn before the pool gives a connection, and hands its place to the connection by the context, so that it stands in the queue once and its wait counts once. `conn()` of the store and of the accounts gives a `DB`; the main database needs one too, and a restore. `Queued` finds the queue by `db.Driver()`, so nothing has to be handed along.
+- I2: whose turn it is decides, not who asked first: the organization is read, and compared with the one there is, only once the write has its turn. I1: the rounds of `New` don't wait for a closing either, or one that is slow stops all closing.
+- M2: the count of repeated senders on an install ends with the program or by its number (10000), never by time; so it is here, for each organization by itself.

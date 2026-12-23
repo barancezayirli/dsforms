@@ -36,6 +36,11 @@ func (m *Main) SetLastUsed(organization, userID string) error {
 	return nil
 }
 
+// SetLastUsedLater is SetLastUsed without holding up the request: it lets nobody in, so a
+// failure is a log line. At most one such write waits for each person, and it keeps the
+// organization that was the last when its turn comes. A stop waits for it.
+func (m *Main) SetLastUsedLater(organization, userID string) { panic("todo") }
+
 // noMember names the error of a member that is not there.
 func noMember(err error) error {
 	if errors.Is(err, ErrNotFound) {

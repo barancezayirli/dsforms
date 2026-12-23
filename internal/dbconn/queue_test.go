@@ -26,7 +26,7 @@ const patience = 20 * time.Second
 // turn until it lets go.
 type writers struct {
 	t     *testing.T
-	db    *sql.DB
+	db    *DB // as the program writes
 	pool  *Connector
 	letGo func()
 }
@@ -62,7 +62,7 @@ func newWriters(t *testing.T, limit time.Duration) *writers {
 	if err != nil {
 		t.Fatal(err)
 	}
-	w := &writers{t: t, db: db, pool: pool, letGo: sync.OnceFunc(func() {
+	w := &writers{t: t, db: Queued(db), pool: pool, letGo: sync.OnceFunc(func() {
 		if err := turn.Rollback(); err != nil {
 			t.Error(err)
 		}
@@ -520,7 +520,7 @@ func rush(t *testing.T, many int) (refused int) {
 	t.Helper()
 	path := aFile(t)
 	message := func(db *sql.DB, id string) error {
-		_, err := db.Exec(insert, id)
+		_, err := Queued(db).Exec(insert, id)
 		return err
 	}
 	one, _ := opened(t, path)

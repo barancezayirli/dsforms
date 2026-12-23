@@ -418,14 +418,15 @@ func TestWhatOnlyReadsDoesNotWaitForAWriter(t *testing.T) {
 	t.Setenv("DB_PATH", path)
 	t.Setenv("BACKUP_LOCAL_DIR", t.TempDir())
 	letGo := aWriter(t, path)
-	// Two posts wait too: what reads does not stand in the queue behind them.
+	// Two posts wait too: what reads does not stand in the queue behind them. The first of
+	// them has a connection, and the second none until it is its turn.
 	before, waiters := s.DB().Stats().InUse, make(chan answer, 2)
 	for i, p := range all[:2] {
 		go func() { waiters <- p.send(newVisitor(t, r), i+1) }()
 	}
-	if err := support.Until("two posts to wait for their turn", func() (bool, string, error) {
+	if err := support.Until("a post to wait for its turn", func() (bool, string, error) {
 		n := s.DB().Stats().InUse - before
-		return n >= 2, fmt.Sprint(n, " wait"), nil
+		return n >= 1, fmt.Sprint(n, " connections in use"), nil
 	}); err != nil {
 		t.Fatal(err)
 	}

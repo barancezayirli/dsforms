@@ -219,6 +219,43 @@ func TestManyVisitorsOfManyFormsAtOnce(t *testing.T) { // ORG-AC19, ORG-AC30
 	}
 }
 
+// TestWhoSendsAgainAndAgainIsKnownAfterTheDatabaseWasClosed, as on an install, which holds
+// the third message from one place however long after. Nobody's count is another's.
+func TestWhoSendsAgainAndAgainIsKnownAfterTheDatabaseWasClosed(t *testing.T) { // ORG-AC19, ORG-AC29, E12
+	t.Parallel()
+	h := theService(t, nil)
+	install, s := testRouter(t)
+	aForm(t, s, "zz-box-f", "Contact")
+	const heldOf = "SELECT count(*) FROM submissions WHERE is_held = 1 AND instr(data, 'zz-again') > 0"
+	in := func(id string) (n string) {
+		h.in(id, func(s *store.Store) { n = value(t, s.DB(), heldOf) })
+		return n
+	}
+	send := func(r http.Handler, form string, n int) {
+		t.Helper()
+		must(t, newVisitor(t, r).post("/f/"+form, url.Values{"message": {fmt.Sprintf("zz-again %d", n)}}), http.StatusFound)
+	}
+	for n := range 2 {
+		send(h, "zz-box-f", n)
+		send(install, "zz-box-f", n)
+		h.closesAll()
+		send(h, "zz-acme-f", n)
+		h.closesAll()
+	}
+	if box, acme := in(h.box), in(h.acme); box != "0" || acme != "0" {
+		t.Errorf("ORG-AC19 two messages to each, and %s and %s are held: one counts for the other", box, acme)
+	}
+	h.closesAll()
+	send(h, "zz-box-f", 2)
+	send(install, "zz-box-f", 2)
+	if want, got := value(t, s.DB(), heldOf), in(h.box); want != "1" || got != want {
+		t.Errorf("ORG-AC19 of three messages from one place, each after its database was closed, %s are held; on an install %s", got, want)
+	}
+	if n := in(h.acme); n != "0" {
+		t.Errorf("ORG-AC19 of two to the other organization %s are held", n)
+	}
+}
+
 // emailTo waits for the email to somebody, whatever else is sent meanwhile.
 func emailTo(t *testing.T, box *postbox.Box, who string) postbox.Email {
 	t.Helper()
