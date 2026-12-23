@@ -77,6 +77,7 @@ var List = []Kept{
 	{Place: "README.md", Text: "from DSForms", Reason: "leads whoever has the old name to the guide (GRD-R9)"},
 	{Place: "README.md", Text: "From DSForms to Formward", Reason: "what the upgrade guide is for (GRD-R9)"},
 	{Place: ".claude/skills/release/SKILL.md", Text: "ghcr.io/barancezayirli/dsforms:", Reason: "a release is checked under both image names (GRD-D11)"},
+	{Place: "docs/upgrading.md", Text: "SMTP_FROM=DSForms <", Reason: "the sender's name that the example settings of an older version had (GRD-R9)"},
 	{Place: "docs/upgrading.md", Text: "DSForms is now called", Reason: "says which product this was (GRD-R9)"},
 	{Place: "docs/upgrading.md", Text: "ghcr.io/barancezayirli/dsforms", Reason: "the old image name: still published, and the way back (GRD-D11)"},
 	{Place: "docs/upgrading.md", Text: "--name dsforms", Reason: "the container keeps the name an install has (GRD-D12)"},
