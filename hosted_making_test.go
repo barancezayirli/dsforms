@@ -248,8 +248,9 @@ func TestAPlanHasSoManyForms(t *testing.T) { // ORG-AC18, ORG-AC29, ORG-D15, E10
 	refused := func(when, plan string) {
 		t.Helper()
 		before := forms()
-		here, _ := h.both(h.acme, "forms", service.AForm)
-		says := fmt.Sprintf("Nothing was made. Your plan has %s, and you have %d.", plan, here)
+		// Counted as the refusal counts: each address that is not gone.
+		_, there := h.both(h.acme, "forms", service.AForm)
+		says := fmt.Sprintf("Nothing was made. Your plan has %s, and you have %d.", plan, there)
 		a := makes(ada, "form", "One too many")
 		page := follows(ada, a)
 		if one := notice(t, page, says); strings.Contains(one.body, "#ph-check") || !strings.Contains(one.body, "#ph-warning") {
@@ -306,6 +307,14 @@ func TestAPlanHasSoManyForms(t *testing.T) { // ORG-AC18, ORG-AC29, ORG-D15, E10
 	for _, id := range []string{third, second} {
 		refused("before deleting", "2 forms")
 		must(t, ada.post(ada.root+"/admin/forms/"+id+"/delete", nil), http.StatusFound)
+	}
+	// An address that a crash left without its form has a place too, until it is cleared.
+	if err := h.main.AddAddress(h.acme, service.AForm, "zz-half"); err != nil {
+		t.Fatal(err)
+	}
+	refused("with one form and an address without one", "2 forms")
+	if err := h.main.AddressGone(h.acme, "zz-half"); err != nil {
+		t.Fatal(err)
 	}
 	makesOne("after two were deleted")
 	refused("with that place taken", "2 forms")

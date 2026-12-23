@@ -37,11 +37,17 @@ const (
 // movesBack is what the panel promises of "Not spam".
 var movesBack = regexp.MustCompile(`(?i)\bRestoring moves this submission back into\b`)
 
-// notice is the one notice of a page with these words in it.
+var markOf = regexp.MustCompile(`href="#(ph-[a-z0-9-]+)"`)
+
+// notice is the one notice of a page with these words in it. Its mark has to be among the
+// pictures the page carries: one that is not is drawn as nothing, and nobody is told.
 func notice(t *testing.T, a answer, words string) answer {
 	t.Helper()
 	for _, at := range noticeAt.FindAllStringIndex(a.body, -1) {
 		if one, _ := block(piece(a, "", a.body[at[0]:]), "the notice", noticeAt); strings.Contains(one.words, words) {
+			if mark := markOf.FindStringSubmatch(one.body); mark == nil || !strings.Contains(a.body, `id="`+mark[1]+`"`) {
+				t.Errorf("%s has no picture for the mark %q of the notice %q", a.path, mark, words)
+			}
 			return one
 		}
 	}
