@@ -140,8 +140,8 @@ though one torn mid-checkpoint can be structurally valid and pass. Use the
 Backups page, `formward backup create`, or `VACUUM INTO` against the live
 database itself.
 
-**A snapshot is still sensitive.** Nothing but those two tables is stripped, so
-the file holds every submission, every waitlist entry with its email and IP,
+**A snapshot is still sensitive.** Nothing but the API tokens, the login
+sessions and the OAuth connections is stripped, so the file holds every submission, every waitlist entry with its email and IP,
 every user's bcrypt password hash, and every form's webhook URL — which is
 itself a credential for the Slack or Discord channel it posts to. Treat a
 snapshot as you would the live database, not as something safe to pass around.
@@ -149,8 +149,8 @@ snapshot as you would the live database, not as something safe to pass around.
 **And a restore is a whole-database replacement.** Everything the stripping does
 not remove comes back as the snapshot had it: an account you deleted since
 returns with its password hash, and a password you changed reverts to the old
-one. Clearing tokens and sessions keeps those two out; it does not make a
-restore safe to run without looking at what the snapshot predates.
+one. Clearing tokens, sessions and connections keeps only those out; it does not
+make a restore safe to run without looking at what the snapshot predates.
 
 The cost is the other side of that. **After restoring, your API tokens are gone
 and everyone is signed out, including you.** MCP clients stop working until you
@@ -159,6 +159,14 @@ again. That is deliberate: a client or a person visibly stopping is a
 better failure than a revoked credential quietly working again — and the
 operator performing a restore was always signed out by it anyway, since their
 own session postdates the snapshot.
+
+**An email to a waitlist that was still going out when the snapshot was made
+does not go on after a restore.** The snapshot can't know who got it since, and
+sending the rest would reach some people twice. Everyone it had not reached by
+then is on the email's page, marked as not sent, with that reason. Whoever
+should still get it needs a new email. This too is done by the Backups page: a
+file put at `DB_PATH` by hand is used as it is, and an email that waits in it
+goes out at the start.
 
 ## What happens if a restore fails
 
