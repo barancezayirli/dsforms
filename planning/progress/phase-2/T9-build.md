@@ -91,7 +91,27 @@ name, "Saved.", and the notices naming the forms an address was taken off.
 - A kind of notice is shown by one rule, `handler.ShownAs`; the naming page follows the kind of what it is told.
   No test asks for that yet. The invite page's one notice is of the error kind.
 - The drawing's differences above about the menu, the initials, the two answers and the stylesheet are closed.
-- At 1280 the email column is narrow: "ada@example.com" loses its last letters, and more while "Save" shows.
-- Red: `TestAnInviteSaysNothingOfAnAccount` compares a waiting invite's initial, which is its email's first letter;
-  `TestTheMenuHasEveryOrganizationOfAPerson` finds a link by its words, which the initial is now among.
+- From the pictures (L7, L8): an address is one line, else two broken before its "@" (`breakBeforeAt`); "Save"
+  stands under the role; below 896 px of content the box of roles goes under the table; the menu's shadow is
+  `--shadow-sm`, as the side column cuts what leaves it. An address that fits only without "you" breaks too.
+
+## The merge of agents (T11)
+- Somebody in no organization is answered by "Name your organization", for an app's question too; T11's own page
+  for that is gone.
+- The question is kept in a sealed cookie (`internal/hosted/question.go`) when somebody signed out or with an ended
+  session asks, and by the naming page for somebody in none. `Accounts.Onward` leads to it once: after a first
+  organization, after joining, and after a sign-in that names no page. It is forgotten when it is shown.
+- One of each: `handler.MoreBox` (with `agentsBox` on it), `hosted.ownersOf`, `handler.NamedInWords`.
+
+## For T12, T13 and T14
+- T12: a box of what a plan does not have or what is full is `handler.MoreBox`; "Ask us for more" is on it where a
+  contact is given, and whoever may not change the plan is told whom to ask (`ownersOf`, `agentsBox`). A full
+  organization already says so on the members' and the new organization's pages. A page only the service has takes
+  its rules from `static/hosted.css`, which holds tokens alone, and joins the lists of `e2e/support/hosted.ts`.
+- T13: a leaver is noted with every address they had (`former_emails`, `leavers`); the nightly round calls
+  `hosted.SettleLeavers` inside `orgs.Use`. What waits in the program's memory (an invite that could not be sent, a
+  used link) is gone after a restart.
+- T14: an email of the service is `written` in `internal/hosted/letters.go`, sent by `Accounts.mail` inside
+  `Work.Go`; a name or address a person typed is set apart (`handler.Isolate`, `handler.Words`); owners are
+  `ownersOf`.
 
