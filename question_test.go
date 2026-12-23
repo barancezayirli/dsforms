@@ -18,6 +18,7 @@ var needNoQuestion = map[string]string{
 	"/admin/logout":                       "signing in again undoes it",
 	"/oauth/authorize action=approve":     "the page is the question: allow or deny",
 	"/oauth/authorize action=deny":        "the page is the question: allow or deny",
+	"/oauth/authorize action=show":        "shows the forms of another organization, and grants nothing",
 	"/admin/forms/new":                    "adds a form, which can be deleted",
 	"/admin/forms/*/edit":                 "saves what was typed, which can be typed again",
 	"/admin/forms/*/test-webhook":         "sends a test message to the chat address, and changes nothing here",

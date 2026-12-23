@@ -52,7 +52,8 @@
      "tick" for a box to tick, with Words beside it in place of a Label, some of
      them links (Value ticks it);
      Placeholder, Required, Autofocus, Autocomplete, Max (the most letters). What is typed has its own
-     direction. Readonly, for one that is shown and not typed into. Strength, the least number of letters of a new password, draws
+     direction. Readonly, for one that is shown and not typed into. Autosubmit sends a form as soon as another is
+     chosen. Strength, the least number of letters of a new password, draws
      how strong it is under the field. */}}
 {{define "field"}}
 <div {{if ne (print .Type) "tick"}}class="field"{{end}}>
@@ -67,7 +68,7 @@
     <span><strong>{{range .Words}}{{if .Href}}<a class="link" href="{{.Href}}"><u>{{.Text}}</u></a>{{else}}{{.Text}}{{end}}{{end}}</strong></span>
   </label>
   {{else if eq (print .Type) "select"}}
-  <select id="{{.Name}}" name="{{.Name}}" {{if .Error}}aria-invalid="true" aria-describedby="{{.Name}}-error"{{end}}>
+  <select id="{{.Name}}" name="{{.Name}}" {{if .Autosubmit}}data-autosubmit {{end}}{{if .Error}}aria-invalid="true" aria-describedby="{{.Name}}-error"{{end}}>
     {{range .Options}}<option value="{{.Value}}" {{if .Picked}}selected{{end}}>{{.Label}}</option>{{end}}
   </select>
   {{else}}

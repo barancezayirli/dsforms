@@ -16,27 +16,39 @@
        nothing. The host is where the code actually goes. */}}
   <p>It acts as <strong dir="auto">{{.Username}}</strong>. After this you go back to <strong dir="ltr">{{.RedirectHost}}</strong>.</p>
   <p class="field-hint mono">{{.RedirectURI}}</p>
+  {{if .Organizations}}<div class="field-picks">{{template "field" (dict "Name" "organization" "Label" "Organization" "Type" "select" "Options" .Organizations "Autosubmit" true "Hint" "It can't see your other organizations.")}}</div>
+  <div class="field-picks" data-no-js><button class="btn btn-secondary" type="submit" name="action" value="show">Show its forms</button></div>
+  {{end -}}
+  {{if .Box}}{{template "notice" .Box}}{{else -}}
   {{if .AskedFor}}
   {{/* Shown, not pre-ticked: a client asks for whatever the server advertises,
        so the request is not a recommendation. */}}
   <p class="field-hint"><bdi>{{.ClientName}}</bdi> asked for {{.AskedFor}}. Only <strong>read</strong> is ticked to start; tick the rest only if it needs them.</p>
   {{end}}
 
-  {{template "access-fields" .}}
+  {{template "access-fields" .}}{{end}}
 
   <input type="hidden" name="client_id" value="{{.ClientID}}">
   <input type="hidden" name="redirect_uri" value="{{.RedirectURI}}">
   <input type="hidden" name="state" value="{{.State}}">
   <input type="hidden" name="code_challenge" value="{{.CodeChallenge}}">
   <input type="hidden" name="resource" value="{{.Resource}}">
-  <input type="hidden" name="consent" value="{{.Signature}}">
+  <input type="hidden" name="consent" value="{{.Signature}}">{{with .Shown}}
+  <input type="hidden" name="shown" value="{{.}}">
+  <input type="hidden" name="asked" value="{{$.Asked}}">{{end}}
 
   <div class="card-actions card-actions-even">
-    <button class="btn btn-primary" type="submit" name="action" value="approve">Allow</button>
-    <button class="btn btn-secondary" type="submit" name="action" value="deny">Don't allow</button>
+    {{if not .Box}}<button class="btn btn-primary" type="submit" name="action" value="approve">Allow</button>
+    {{end}}<button class="btn btn-secondary" type="submit" name="action" value="deny">Don't allow</button>
   </div>
-</form>
-<p class="bare-foot">You can disconnect it at any time in API tokens.</p>
+</form>{{if not .Box}}
+<p class="bare-foot">You can disconnect it at any time in API tokens.</p>{{end}}
 {{end}}
-<p class="bare-note">Formward {{.Version}} · self-hosted</p>
+<p class="bare-note">Formward {{.Version}}{{if not .Hosted}} · self-hosted{{end}}</p>
+{{if .Organizations}}<script src="/static/app.js?v={{.AssetVer}}" defer></script>
+<script src="/static/panel.js?v={{.AssetVer}}" defer></script>
+<script src="/static/question.js?v={{.AssetVer}}" defer></script>
+<script src="/static/start.js?v={{.AssetVer}}" defer></script>
+{{end}}{{if .Box}}{{template "icons-hosted"}}
+{{end -}}
 {{template "bare-end"}}

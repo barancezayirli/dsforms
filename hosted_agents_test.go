@@ -15,6 +15,7 @@ import (
 	"github.com/barancezayirli/formward/internal/access"
 	"github.com/barancezayirli/formward/internal/dbfail"
 	"github.com/barancezayirli/formward/internal/mcpserver"
+	"github.com/barancezayirli/formward/internal/roles"
 	"github.com/barancezayirli/formward/testdata/upgrade/support"
 )
 
@@ -26,11 +27,16 @@ func withAgents(d *hostedDeps) { d.cfg.MCPEnabled = true }
 // token is one of somebody's in an organization, for everything there.
 func (h *hosted) token(who access.User, id string) string {
 	h.t.Helper()
+	return h.tokenNamed(who, id, "Assistant")
+}
+
+func (h *hosted) tokenNamed(who access.User, id, name string) string {
+	h.t.Helper()
 	var scopes []string
 	for _, s := range mcpserver.AllScopes {
 		scopes = append(scopes, string(s))
 	}
-	raw, _, err := h.main.For(id).CreateAPIToken(who.ID, "Assistant", scopes, nil, 0)
+	raw, _, err := h.main.For(id).CreateAPIToken(who.ID, name, scopes, nil, 0)
 	if err != nil {
 		h.t.Fatal(err)
 	}
@@ -80,34 +86,38 @@ func TestAnAgentIsInTheOrganizationOfItsToken(t *testing.T) { // ORG-AC9, ORG-AC
 	}
 }
 
-// TestWhatIsAnothersIsNotThereForAnAgent: every tool there is, with every id it takes.
-func TestWhatIsAnothersIsNotThereForAnAgent(t *testing.T) { // ORG-AC9, E1
+// TestWhatIsAnothersIsNotThereForAnAgent: every tool there is, with every id it takes, by a
+// token and by an app, of somebody who is in one organization and of somebody who owns both.
+func TestWhatIsAnothersIsNotThereForAnAgent(t *testing.T) { // ORG-AC9, ORG-AC15, E1
 	t.Parallel()
-	h := theService(t, withAgents)
-	token := h.token(h.ada, h.acme)
+	ownsBoth := func(h *hosted) {
+		h.becomes(h.mia, h.acme, roles.Owner)
+		h.becomes(h.mia, h.box, roles.Owner)
+	}
+	for who, agent := range map[string]func(h *hosted) (token string){
+		"a token":                     func(h *hosted) string { return h.token(h.ada, h.acme) },
+		"a token of an owner of both": func(h *hosted) string { ownsBoth(h); return h.token(h.mia, h.acme) },
+		"an app that an owner of both let in": func(h *hosted) string {
+			ownsBoth(h)
+			_, p := h.connected(h.mia, h.acme)
+			return p.Access
+		},
+	} {
+		t.Run(who, func(t *testing.T) {
+			t.Parallel()
+			h := theService(t, withApps)
+			walksTheTools(t, h, agent(h))
+		})
+	}
+}
+
+// walksTheTools asks for what is of Boxworks with an agent of Acme, and for what never was.
+func walksTheTools(t *testing.T, h *hosted, token string) {
+	t.Helper()
 	before, people := h.holds(h.box), h.people()
 
-	w := httptest.NewRecorder()
-	h.ServeHTTP(w, mcpRequest(`{"jsonrpc":"2.0","id":2,"method":"tools/list","params":{}}`, token))
-	said := w.Body.String()
-	if _, after, isStream := strings.Cut(said, "data: "); isStream {
-		said, _, _ = strings.Cut(after, "\n")
-	}
-	var list struct {
-		Result struct {
-			Tools []struct {
-				Name  string `json:"name"`
-				Input struct {
-					Properties map[string]any `json:"properties"`
-				} `json:"inputSchema"`
-			} `json:"tools"`
-		} `json:"result"`
-	}
-	if err := json.Unmarshal([]byte(said), &list); err != nil {
-		t.Fatalf("%v: %.300q", err, said)
-	}
-	asked := 0
-	for _, tool := range list.Result.Tools {
+	tools, asked := toolsOf(t, h, token), 0
+	for _, tool := range tools {
 		// Each kind of id it may take, and none.
 		for _, kind := range []string{"", "f", "1", "h1", "w", "w-1"} {
 			with := func(mark string) string {
@@ -154,7 +164,7 @@ func TestWhatIsAnothersIsNotThereForAnAgent(t *testing.T) { // ORG-AC9, E1
 		}
 	}
 	if asked < 15 {
-		t.Errorf("%d tools were asked %d times, so this tests little", len(list.Result.Tools), asked)
+		t.Errorf("%d tools were asked %d times, so this tests little", len(tools), asked)
 	}
 	if after := h.holds(h.box); after != before {
 		t.Errorf("ORG-AC9 it was changed from %s to %s", before, after)

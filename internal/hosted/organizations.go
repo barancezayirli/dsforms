@@ -89,14 +89,22 @@ func (o *Organization) people(r *http.Request) (all []service.Membership, me ser
 		if one.UserID == user.ID {
 			me = one
 		}
-		if one.Role == service.Owner {
-			owners = append(owners, one.Email)
-		}
 	}
+	owners = ownersOf(all)
 	if me.UserID == "" {
 		return nil, me, nil, fmt.Errorf("organization %s: %w", o.ID, service.ErrNotFound)
 	}
 	return all, me, owners, nil
+}
+
+// ownersOf are the emails of those who can change the plan, whom the others are told to ask.
+func ownersOf(members []service.Membership) (emails []string) {
+	for _, one := range members {
+		if roles.As(one.Role).Can(roles.ChangePlan) {
+			emails = append(emails, one.Email)
+		}
+	}
+	return emails
 }
 
 // telling names the forms whose new messages go to a member, at any address they had here.
@@ -287,16 +295,17 @@ func (o *Organization) newPage(w http.ResponseWriter, r *http.Request, full bool
 
 // Create makes a further organization and leads there.
 func (o *Organization) Create(w http.ResponseWriter, r *http.Request) {
-	o.Accounts.create(w, r, o.newPage)
+	o.Accounts.create(w, r, o.newPage, func(_ http.ResponseWriter, _ *http.Request, home string) string { return home })
 }
 
 func (a *Accounts) noSecondOne() map[string]any {
 	return handler.MoreBox("buildings", "", freeOne, a.Contact)
 }
 
-// create makes an organization of the name that was typed, and leads to it. again answers
-// with the page that was sent from, where none is made.
-func (a *Accounts) create(w http.ResponseWriter, r *http.Request, again func(w http.ResponseWriter, r *http.Request, full bool, typed string, wrong handler.Mistakes)) {
+// create makes an organization of the name that was typed, and leads to it, or where then
+// says in place of its home. again answers with the page that was sent from, where none is made.
+func (a *Accounts) create(w http.ResponseWriter, r *http.Request, again func(w http.ResponseWriter, r *http.Request, full bool, typed string, wrong handler.Mistakes),
+	then func(w http.ResponseWriter, r *http.Request, home string) string) {
 	user, _ := auth.UserFromContext(r.Context())
 	typed := r.PostFormValue("name")
 	made, err := a.Store.CreateOrganization(typed, user.ID)
@@ -319,11 +328,13 @@ func (a *Accounts) create(w http.ResponseWriter, r *http.Request, again func(w h
 		a.broke(w, err)
 		return
 	}
-	http.Redirect(w, r, root+"/admin", http.StatusSeeOther)
+	http.Redirect(w, r, then(w, r, root+"/admin"), http.StatusSeeOther)
 }
 
-// NoOrganization answers whoever is signed in and is in none: they name their first.
+// NoOrganization answers whoever is signed in and is in none: they name their first. next is
+// the question of an app that they came with.
 func (a *Accounts) NoOrganization(w http.ResponseWriter, r *http.Request) {
+	a.KeepQuestion(w, r.URL.Query().Get("next"))
 	full := false
 	if user, ok := auth.UserFromContext(r.Context()); ok {
 		var err error
@@ -337,7 +348,7 @@ func (a *Accounts) NoOrganization(w http.ResponseWriter, r *http.Request) {
 
 // CreateFirst makes the organization that whoever is in none has named.
 func (a *Accounts) CreateFirst(w http.ResponseWriter, r *http.Request) {
-	a.create(w, r, a.namePage)
+	a.create(w, r, a.namePage, a.onward)
 }
 
 func (a *Accounts) namePage(w http.ResponseWriter, r *http.Request, full bool, typed string, wrong handler.Mistakes) {

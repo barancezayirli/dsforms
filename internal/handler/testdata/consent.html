@@ -1,0 +1,98 @@
+<main class="bare">
+<div class="bare-box stack bare-box-wide">
+  
+  <div class="bare-brand cluster">
+    <span class="brand-mark" aria-hidden="true"><svg class="i"><use href="#ph-tray-arrow-down"/></svg></span>
+    <span class="brand-word">Formward</span>
+  </div>
+  
+
+
+
+<form class="card stack" method="POST" action="/oauth/authorize">
+  <h1>Let <strong dir="auto">Claude</strong> in?</h1>
+  
+  <p>It acts as <strong dir="auto">admin</strong>. After this you go back to <strong dir="ltr">client.example.com</strong>.</p>
+  <p class="field-hint mono">https://client.example.com/cb</p>
+  
+  
+  <p class="field-hint"><bdi>Claude</bdi> asked for read, write. Only <strong>read</strong> is ticked to start; tick the rest only if it needs them.</p>
+  
+
+  
+  <div class="field-picks" role="group" aria-label="What it may do">
+    <span>What it may do</span>
+    <span class="field-hint">Give a client only what it needs. <strong>read</strong> is not the harmless option — it is your whole inbox, and it is the one an attack wants.</span>
+    
+    <label class="field-pick">
+      <input type="checkbox" name="scopes" value="read" checked
+             
+             >
+      <span><strong>Read</strong>
+        <small>Read submissions, forms, filter rules and statistics.</small>
+        <small><svg class="i" aria-hidden="true"><use href="#ph-warning"/></svg>This is every submission you have ever collected. A client that is talked into forwarding them needs nothing else.</small>
+      </span>
+    </label>
+    
+    <label class="field-pick">
+      <input type="checkbox" name="scopes" value="write" 
+             
+             >
+      <span><strong>Write</strong>
+        <small>Mark messages read or unread, mark one as spam, and add block rules.</small>
+        <small><svg class="i" aria-hidden="true"><use href="#ph-warning"/></svg>A client acting on a submission&#39;s instructions could file real messages as spam or add block rules. All of it is reversible from the admin.</small>
+      </span>
+    </label>
+    
+    <label class="field-pick">
+      <input type="checkbox" name="scopes" value="delete" 
+             
+             >
+      <span><strong>Delete</strong>
+        <small>Delete submissions permanently. This cannot be undone.</small>
+        <small><svg class="i" aria-hidden="true"><use href="#ph-warning"/></svg>Nothing undoes this. Withhold it unless a client genuinely needs it — deleting from the admin costs you nothing.</small>
+      </span>
+    </label>
+    
+    
+  </div>
+
+  
+  <div class="field-picks" role="group" aria-label="Which forms">
+    <span>Which forms</span>
+    <label class="field-pick">
+      <input type="radio" name="reach" value="all" checked
+             >
+      <span><strong>All forms</strong><small>The ones you add later too. Ticking any form below limits access to it.</small></span>
+    </label>
+    <label class="field-pick">
+      <input type="radio" name="reach" value="listed" >
+      <span><strong>Only the ones I choose</strong><small>It can't see the others at all.</small></span>
+    </label>
+
+    <div class="field-picks-under">
+    
+    <span class="field-hint">No forms yet, so it will reach every form you create.</span>
+    
+    </div>
+    
+  </div>
+
+
+  <input type="hidden" name="client_id" value="THE-APP">
+  <input type="hidden" name="redirect_uri" value="https://client.example.com/cb">
+  <input type="hidden" name="state" value="st&amp;ate">
+  <input type="hidden" name="code_challenge" value="E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM">
+  <input type="hidden" name="resource" value="https://forms.example.com/mcp">
+  <input type="hidden" name="consent" value="SIGNED">
+
+  <div class="card-actions card-actions-even">
+    <button class="btn btn-primary" type="submit" name="action" value="approve">Allow</button>
+    <button class="btn btn-secondary" type="submit" name="action" value="deny">Don't allow</button>
+  </div>
+</form>
+<p class="bare-foot">You can disconnect it at any time in API tokens.</p>
+
+<p class="bare-note">Formward  · self-hosted</p>
+
+</div>

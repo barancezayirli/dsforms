@@ -47,6 +47,8 @@ var fromAnywhere = map[string]string{
 	"/f/{formID}":     "the forms of other websites",
 	"/w/{waitlistID}": "the waitlists of other websites",
 	"/mcp":            "agents, which have a token and no cookie",
+	"/oauth/register": "apps, before anybody has let them in",
+	"/oauth/token":    "apps, which show a code or a token and no cookie",
 }
 
 // postSaying is a post with these headers.
@@ -108,6 +110,10 @@ var ownPosts = map[string]func(h *hosted, box *postbox.Box) (v *visitor, page an
 		v := h.as(h.ada, h.acme)
 		return v, v.get(v.root + "/admin"), "Log out", nil
 	},
+	approving: func(h *hosted, _ *postbox.Box) (*visitor, answer, string, typing) {
+		v := h.as(h.ada, h.acme)
+		return v, v.get(h.app("Assistant").question), "Allow", nil
+	},
 }
 
 func signingInAt(h *hosted, root string) (*visitor, answer, string, typing) {
@@ -121,7 +127,7 @@ var inAPath = regexp.MustCompile(`\{[^}]*\}`)
 // new one is among them by itself, with somebody signed in who may do everything.
 func TestEveryPostOfTheServiceComesFromItsOwnPages(t *testing.T) { // ORG-AC34, ORG-AC29
 	t.Parallel()
-	h := theService(t, withAgents)
+	h := theService(t, withApps)
 	var routes []string
 	open, pages := 0, 0
 	if err := chi.Walk(h.Handler.(chi.Router), func(method, route string, _ http.Handler, _ ...func(http.Handler) http.Handler) error {
@@ -146,7 +152,7 @@ func TestEveryPostOfTheServiceComesFromItsOwnPages(t *testing.T) { // ORG-AC34, 
 		return inAPath.ReplaceAllString(strings.ReplaceAll(route, "{org}", h.acme), "zz-none")
 	}
 	ada, nobody := h.as(h.ada, h.acme), h.browser()
-	kept, holds := h.kept(), h.holds(h.acme)
+	kept, holds := h.kept()+h.granted(), h.holds(h.acme)
 	for _, route := range routes {
 		for who, v := range map[string]*visitor{"somebody signed in": ada, "nobody": nobody} {
 			for from, says := range fromElsewhere {
@@ -157,7 +163,7 @@ func TestEveryPostOfTheServiceComesFromItsOwnPages(t *testing.T) { // ORG-AC34, 
 		}
 	}
 	h.settled()
-	if h.kept() != kept || h.holds(h.acme) != holds || !reachesApp(ada) {
+	if h.kept()+h.granted() != kept || h.holds(h.acme) != holds || !reachesApp(ada) {
 		t.Error("ORG-AC34 a post from another site did something")
 	}
 	for _, route := range routes {
@@ -181,7 +187,7 @@ func TestThePostsOfTheServiceComeFromItsOwnPages(t *testing.T) { // ORG-AC34
 			v, page, button, what := sets(h, box)
 			to, form := v.fills(must(t, page, http.StatusOK), button, what)
 			h.settled()
-			kept, came := h.kept(), len(newLetters(box))
+			kept, came := h.kept()+h.granted(), len(newLetters(box))
 			for from, says := range fromElsewhere {
 				a := v.postSaying(says, to, form)
 				if a.status != http.StatusForbidden || a.to != "" {
@@ -191,7 +197,7 @@ func TestThePostsOfTheServiceComeFromItsOwnPages(t *testing.T) { // ORG-AC34
 					t.Errorf("ORG-AC34 a post from %s gives the browser %v", from, a.cookies)
 				}
 				h.settled()
-				if now := h.kept(); now != kept || len(newLetters(box)) != came {
+				if now := h.kept() + h.granted(); now != kept || len(newLetters(box)) != came {
 					t.Fatalf("ORG-AC34 a post from %s sent %d emails, and changed\n%s\nto\n%s", from, len(newLetters(box))-came, kept, now)
 				}
 			}
@@ -215,7 +221,7 @@ func TestThePostsOfTheServiceComeFromItsOwnPages(t *testing.T) { // ORG-AC34
 // an install, which has no sign-up.
 func TestWhatIsPostedToFromAnywhereStaysSo(t *testing.T) { // ORG-AC29, ORG-AC34
 	t.Parallel()
-	h := theService(t, withAgents)
+	h := theService(t, withApps)
 	token := h.token(h.ada, h.acme)
 	install, _ := testRouter(t)
 	for what, ask := range map[string]func(says map[string]string) (status int, to string){
@@ -235,6 +241,14 @@ func TestWhatIsPostedToFromAnywhereStaysSo(t *testing.T) { // ORG-AC29, ORG-AC34
 			w := httptest.NewRecorder()
 			h.ServeHTTP(w, req)
 			return w.Code, ""
+		},
+		"an app that registers": func(says map[string]string) (int, string) {
+			req := httptest.NewRequest("POST", site+"/oauth/register", strings.NewReader(`{"redirect_uris":["`+callback+`"]}`))
+			for name, value := range says {
+				req.Header.Set(name, value)
+			}
+			a := h.browser().send(req)
+			return a.status, a.to
 		},
 		"the sign-in of an install": func(says map[string]string) (int, string) {
 			a := newVisitor(t, install).postSaying(says, "/admin/login", url.Values{"username": {"admin"}, "password": {"admin"}})

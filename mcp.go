@@ -10,6 +10,7 @@ import (
 
 	"github.com/barancezayirli/formward/internal/access"
 	"github.com/barancezayirli/formward/internal/auth"
+	"github.com/barancezayirli/formward/internal/config"
 	"github.com/barancezayirli/formward/internal/handler"
 	"github.com/barancezayirli/formward/internal/mcpserver"
 	"github.com/barancezayirli/formward/internal/oauth"
@@ -61,25 +62,27 @@ func mountMCP(r *chi.Mux, d serverDeps, base handler.Base) {
 	// open organization, most of which no agent asks; an install builds them as it starts.
 	agents := sync.OnceValue(func() http.Handler {
 		return mcpserver.New(tools, version, mcpserver.Options{IncludeIPs: d.cfg.MCPIncludeIPs, Everyone: d.everyone, Limits: d.limits,
-			SaysHidden: d.people != nil}).Handler()
+			SaysHidden: d.people != nil, Marks: marksOf(d.member)}).Handler()
 	})
 	if d.people == nil {
 		agents()
 	}
 
-	// With OAuth on, the 401 names the resource metadata, which is how a
-	// client discovers where to sign in. With it off there is nowhere to send
-	// one, and pointing anyway would advertise a flow that goes nowhere.
-	resourceMetadata := ""
 	if d.cfg.MCPOAuth {
-		resourceMetadata = oauth.ResourceMetadataURL(d.cfg.BaseURL)
 		oh := &handler.OAuthHandler{
 			Base:    base,
 			Store:   d.store,
 			Consent: oauth.NewConsentSigner(d.cfg.SecretKey, time.Now),
 		}
-		oh.Mount(r, requireSignIn(people, d.root, base), rateLimitMiddleware(limiter))
-		log.Printf("MCP OAuth enabled: clients sign in at %s%s", d.cfg.BaseURL, oauth.PathAuthorize)
+		if d.people == nil {
+			oh.Mount(r, requireSignIn(people, d.root, base), rateLimitMiddleware(limiter))
+			log.Printf("MCP OAuth enabled: clients sign in at %s%s", d.cfg.BaseURL, oauth.PathAuthorize)
+		} else {
+			// The front door answers what an app asks, and hands letting one in to here.
+			oh.Store, oh.Of = organizationStore{d.people, d.store}, d.member
+			oh.Full = func(userID, clientID string) error { return access.RoomForApp(d.people, userID, clientID) }
+			oh.MountApproving(r, requireSignIn(people, d.root, base))
+		}
 	}
 
 	r.Group(func(r chi.Router) {
@@ -88,7 +91,10 @@ func mountMCP(r *chi.Mux, d serverDeps, base handler.Base) {
 		if d.member != nil {
 			whoIs = d.member.Who
 		}
-		r.Use(bearerOnly(resourceMetadata, verifyMCPToken(tokens, guard, whoIs))...)
+		r.Use(bearerOnly(resourceMetadata(d.cfg), verifyMCPToken(tokens, guard, whoIs))...)
+		if d.member != nil {
+			r.Use(planOfAgents(d.member))
+		}
 		r.Use(noHurry) // an agent's connection has no limit
 		handler.Open(r, agentsAsk).Handle("/mcp", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			agents().ServeHTTP(w, r)
@@ -98,6 +104,16 @@ func mountMCP(r *chi.Mux, d serverDeps, base handler.Base) {
 	if d.people == nil {
 		log.Printf("MCP endpoint enabled at %s/mcp", d.cfg.BaseURL)
 	}
+}
+
+// resourceMetadata is what a 401 names, which is how a client discovers where to sign in.
+// With OAuth off there is nowhere to send one, and pointing anyway would advertise a flow
+// that goes nowhere.
+func resourceMetadata(cfg config.Config) string {
+	if !cfg.MCPOAuth {
+		return ""
+	}
+	return oauth.ResourceMetadataURL(cfg.BaseURL)
 }
 
 // agentsAsk is why the address for agents asks nothing of a role.
@@ -212,7 +228,7 @@ var errTokensUnread = errors.New("internal error")
 // The token value itself is never logged, here or anywhere.
 func verifyMCPToken(st tokenStore, guard *ratelimit.LoginGuard, whoIs func(userID string) (roles.Who, error)) mcpauth.TokenVerifier {
 	return func(_ context.Context, token string, r *http.Request) (*mcpauth.TokenInfo, error) {
-		ip := handler.ExtractIP(r)
+		ip := handler.CountedAs(r)
 		if guard.IsLocked(ip) {
 			return nil, mcpauth.ErrInvalidToken
 		}
@@ -279,5 +295,24 @@ func verifyMCPToken(st tokenStore, guard *ratelimit.LoginGuard, whoIs func(userI
 			// has already refused an expired one.
 			Expiration: tok.ExpiresAt,
 		}, nil
+	}
+}
+
+// planOfAgents answers an agent of an organization whose plan has none: with 403, as its
+// token is good, and it works again with the plan. A plan that can't be read lets no agent
+// in.
+func planOfAgents(plan handler.AgentsPlan) func(http.Handler) http.Handler {
+	return func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			switch in, _, err := plan.Agents(); {
+			case err != nil:
+				log.Printf("mcp: the plan: %v", err)
+				http.Error(w, errTokensUnread.Error(), http.StatusServiceUnavailable)
+			case !in:
+				http.Error(w, handler.AgentsNotInPlan, http.StatusForbidden)
+			default:
+				next.ServeHTTP(w, r)
+			}
+		})
 	}
 }

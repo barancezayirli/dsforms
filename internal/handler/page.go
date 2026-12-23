@@ -37,6 +37,10 @@ type NavCounter interface {
 // database card, the version chip), and copying those into every handler — and
 // into every per-page data struct — is how they drift apart.
 type Base struct {
+	// Marks says whose each mark of a message is to whoever is userID, on the hosted
+	// service: nil on an install, where each reads a mark as it was written.
+	Marks func(userID string) (store.Marks, error)
+
 	Nav       NavCounter
 	SecretKey string
 	BaseURL   string

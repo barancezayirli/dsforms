@@ -59,6 +59,8 @@ type serverDeps struct {
 	// member says of an organization of the hosted service what its pages and its agents
 	// ask: who the organization is, and what a person may do in it now. nil on an install.
 	member organizationMember
+	// made is where the new tokens of the whole hosted service wait; nil on an install.
+	made *handler.MadeTokens
 	// screener is given where what it remembers is to outlive these routes; nil makes
 	// one here.
 	screener *screen.Screener
@@ -91,6 +93,18 @@ type organizationMember interface {
 	handler.Switching
 	// Who is what somebody may do in it now, and access.ErrNotFound when they are not in it.
 	Who(userID string) (roles.Who, error)
+	// What its pages of tokens and of approving an app ask, and whose marks may be read.
+	handler.OrganizationTokens
+	handler.Approving
+	Marks(userID string) (store.Marks, error)
+}
+
+// marksOf is nil for an install, where each sees every mark as it was written.
+func marksOf(member organizationMember) func(userID string) (store.Marks, error) {
+	if member == nil {
+		return nil
+	}
+	return member.Marks
 }
 
 // organizationStore is what an organization of the hosted service asks where both are
@@ -171,6 +185,7 @@ func routes(d serverDeps) *chi.Mux {
 		Root:      d.root,
 		Hosted:    hosted,
 		Everyone:  d.everyone,
+		Marks:     marksOf(d.member),
 	}
 	if d.member != nil {
 		base.Team, base.Switching = d.member, d.member
@@ -219,6 +234,10 @@ func routes(d serverDeps) *chi.Mux {
 		TTLDays:      d.cfg.MCPTokenTTLDays,
 		MCPEnabled:   d.cfg.MCPEnabled,
 		OAuthEnabled: d.cfg.MCPOAuth,
+		Made:         d.made,
+	}
+	if d.member != nil {
+		tokensHandler.Of = d.member
 	}
 	backupHandler := &handler.BackupHandler{Base: base, Store: d.store, Counts: d.store}
 

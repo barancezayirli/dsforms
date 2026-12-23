@@ -44,6 +44,8 @@ export interface Hosted extends App {
   becomes(email: string, organization: string, role: Role): void;
   /** Puts somebody who has an account into an organization while the service runs, as if they had just joined. */
   fills(organization: string, email: string): void;
+  /** Gives the plan of every organization agents, or takes them out of it, the same way. */
+  agents(yes: boolean): void;
 }
 
 /** Fills an empty folder, and says what is in it. */
@@ -81,25 +83,25 @@ export async function startHosted(holds: Holds, { env, ...options }: Omit<StartO
     return of[name];
   };
   const id = (organization: string) => found(made.organizations, organization, 'organization');
+  /** Writes to the main database beside the service, and fails where that changes nothing. */
+  const writes = (what: string, query: string, ...values: (string | number)[]) => {
+    const db = new DatabaseSync(join(app.folder, 'hosted', 'service.db'), { timeout: 5_000 });
+    try {
+      if (Number(db.prepare(query).run(...values).changes) < 1) throw new Error(what);
+    } finally {
+      db.close();
+    }
+  };
   return Object.assign(app, {
     id,
     at: (organization: string, path = '/admin') => `/o/${id(organization)}${path}`,
     session: (email: string) => found(made.sessions, email, 'person'),
     becomes: (email: string, organization: string, role: Role) =>
-      changesOne(app, `${email} is not in ${organization}`, 'UPDATE members SET role = ? WHERE organization_id = ? AND user_id = (SELECT id FROM users WHERE username = ?)', role, id(organization), email),
+      writes(`${email} is not in ${organization}`, 'UPDATE members SET role = ? WHERE organization_id = ? AND user_id = (SELECT id FROM users WHERE username = ?)', role, id(organization), email),
     fills: (organization: string, email: string) =>
-      changesOne(app, `there is nobody ${email}`, "INSERT INTO members (organization_id, user_id, role, since) SELECT ?, id, 'member', datetime('now') FROM users WHERE username = ?", id(organization), email),
+      writes(`there is nobody ${email}`, "INSERT INTO members (organization_id, user_id, role, since) SELECT ?, id, 'member', datetime('now') FROM users WHERE username = ?", id(organization), email),
+    agents: (yes: boolean) => writes('there is no plan', 'UPDATE plans SET agents = ?', yes ? 1 : 0),
   });
-}
-
-/** Changes one row of the main database beside the service, which nobody tells it. */
-function changesOne(app: App, otherwise: string, change: string, ...values: string[]) {
-  const db = new DatabaseSync(join(app.folder, 'hosted', 'service.db'), { timeout: 5_000 });
-  try {
-    if (db.prepare(change).run(...values).changes !== 1) throw new Error(otherwise);
-  } finally {
-    db.close();
-  }
 }
 
 interface OfTheService {
@@ -142,6 +144,7 @@ export const ofAccounts: OnlyThere = {
   partsOf: {
     'login.html': { says: ['Email', 'Forgot your password?', 'Create an account', 'Just signed up? Open the link in our email first.'] },
     'account.html': { says: ['Email', 'We send a link to the new address first.', 'Change email'], wrong: ['email', 'email_password'] },
+    'oauth_consent.html': { says: ['Organization', "It can't see your other organizations.", 'Show its forms'] },
   },
   sentences: (file) => !ofOrganizations.sentences(file),
 };

@@ -359,6 +359,6 @@ func (a *Accounts) joined(w http.ResponseWriter, r *http.Request, o opened, err 
 		a.broke(w, errors.New("the organization of an invite has no address"))
 	default:
 		a.forgetInvite(w, r, o.invite.ID)
-		http.Redirect(w, r, root+"/admin", http.StatusSeeOther)
+		http.Redirect(w, r, a.onward(w, r, root+"/admin"), http.StatusSeeOther)
 	}
 }

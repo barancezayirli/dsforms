@@ -26,11 +26,7 @@ const chooseARole = "Choose a role."
 
 // ownersOnly is what an admin is told who asks for what only an owner does.
 func ownersOnly(owners []string) string {
-	apart := make([]string, len(owners))
-	for i, one := range owners {
-		apart[i] = handler.Isolate(one)
-	}
-	return "Only an owner can do this. Ask " + strings.Join(apart, " or ") + "."
+	return "Only an owner can do this. Ask " + handler.NamedInWords(owners, " or ") + "."
 }
 
 // inOrder is the people as the page lists them: owners first, then by the day they joined,

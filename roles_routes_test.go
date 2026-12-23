@@ -177,17 +177,24 @@ func (h *hosted) letterIsOver() {
 // connects gives somebody a connected app, as its sign-in does.
 func connects(t *testing.T, people *access.Accounts, userID string) {
 	t.Helper()
-	app, err := people.CreateOAuthClient("An app", []string{"http://127.0.0.1:9/callback"}, []string{"authorization_code"})
+	connectsAs(t, people, userID, "An app")
+}
+
+// connectsAs is connects for an app with this name, and gives what the app has then.
+func connectsAs(t *testing.T, people *access.Accounts, userID, name string) (pair access.TokenPair) {
+	t.Helper()
+	app, err := people.CreateOAuthClient(name, []string{"http://127.0.0.1:9/callback"}, []string{"authorization_code"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	code, err := people.CreateAuthCode(access.AuthCode{ClientID: app.ID, UserID: userID, RedirectURI: app.RedirectURIs[0], Scopes: []string{"read"}})
 	if err == nil {
-		_, err = people.ExchangeAuthCode(code, func(access.AuthCode) bool { return true })
+		pair, err = people.ExchangeAuthCode(code, func(access.AuthCode) bool { return true })
 	}
 	if err != nil {
 		t.Fatal(err)
 	}
+	return pair
 }
 
 // offer is one request that a page offers, as a browser would send it.
@@ -318,7 +325,7 @@ func secrets(a answer) (found []string) {
 // route that is added without a word on it is named here.
 func TestEveryRouteSaysWhoMayUseIt(t *testing.T) { // ORG-AC12
 	t.Parallel()
-	h := theService(t, withAgents)
+	h := theService(t, withApps)
 	install, _ := testRouterWith(t, func(d *serverDeps) { d.cfg.MCPEnabled, d.cfg.MCPOAuth = true, true })
 	front, ok := h.Handler.(*chi.Mux)
 	if !ok {

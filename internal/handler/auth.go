@@ -155,7 +155,7 @@ func (h *AuthHandler) loginData(r *http.Request) LoginData {
 //     set the session cookie, redirect to next where loginNext takes it, else
 //     Root+"/admin/forms"
 func (h *AuthHandler) LoginSubmit(w http.ResponseWriter, r *http.Request) {
-	ip := ExtractIP(r)
+	ip := CountedAs(r)
 	next := h.loginNext(r.FormValue("next"))
 
 	username := r.FormValue("username")

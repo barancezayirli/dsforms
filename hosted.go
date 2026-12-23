@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"html/template"
@@ -17,6 +18,7 @@ import (
 	"github.com/barancezayirli/formward/internal/handler"
 	ofservice "github.com/barancezayirli/formward/internal/hosted"
 	"github.com/barancezayirli/formward/internal/mcpserver"
+	"github.com/barancezayirli/formward/internal/oauth"
 	"github.com/barancezayirli/formward/internal/orgs"
 	"github.com/barancezayirli/formward/internal/ratelimit"
 	"github.com/barancezayirli/formward/internal/roles"
@@ -42,6 +44,28 @@ var (
 	_ handler.TokensStore = organizationStore{}
 	_ mcpserver.Store     = organizationStore{}
 	_ handler.Limits      = (*ofservice.Limits)(nil)
+	_ organizationMember  = hostedMember{}
+	_ handler.OAuthStore  = organizationStore{}
+)
+
+// hostedMember is inOrganization with what is asked about its agents.
+type hostedMember struct {
+	inOrganization
+	ofservice.AgentPages
+}
+
+// Agents on the hosted service. A token and a connected app belong to one organization.
+// What an app asks before and after it is let in is answered here, for the whole service,
+// and letting it in by the organization that is chosen.
+//
+// Registering is open to anybody, so it is slowed by the place it comes from, on a count of
+// its own, and of what is registered from one place and let in by nobody so much is kept, and
+// so much of all places together, which is far above what is ever waiting honestly.
+const (
+	registerBurst     = 10
+	registerPerMinute = 10
+	appsFromOnePlace  = 20
+	appsTogether      = 10_000
 )
 
 // serveHosted is main for the hosted service: with HOSTED_DIR set, there is no data file
@@ -69,9 +93,6 @@ func serveHosted(cfg config.Config) {
 			log.Printf("closing the databases: %v", err)
 		}
 	}()
-	if cfg.MCPOAuth {
-		log.Print("MCP_OAUTH is left out: the hosted service signs no app in yet")
-	}
 	listenAndServe(cfg.ListenAddr, d, work, stopping, cutSending)
 }
 
@@ -80,7 +101,8 @@ func serveHosted(cfg config.Config) {
 func sentByOthers(path string) bool {
 	return strings.HasPrefix(path, "/f/") || // the form on a visitor's own site
 		strings.HasPrefix(path, "/w/") || // and their waitlist
-		path == "/mcp" // a program, which shows a token and no cookie
+		path == "/mcp" || // a program, which shows a token and no cookie
+		path == oauth.PathRegister || path == oauth.PathToken // an app, from anywhere, with no cookie
 }
 
 // fromItsOwnPages refuses what a browser says another site's page sent: a POST made there
@@ -136,6 +158,8 @@ type hosting struct {
 	accounts         *ofservice.Accounts // the pages of the service's own, and its count of wrong passwords
 	// senders is kept here, so that it stays while a database is closed.
 	senders *screen.Repeats
+	// made holds the new tokens of every organization until they are shown.
+	made *handler.MadeTokens
 	// webhook is the one sender of every organization, behind the guard.
 	webhook handler.WebhookSender
 }
@@ -180,6 +204,7 @@ func newDoor(d hostedDeps) *door {
 		signIns:    handler.AuthHandler{Base: base, Store: d.main, Service: accounts},
 		accounts:   accounts,
 		senders:    screen.NewRepeats(sendersKnown, d.now),
+		made:       handler.NewMadeTokens(),
 		webhook:    webhook.NewGuardedSender(d.guard),
 	}
 	h.orgs = orgs.New(orgs.Options{Dir: d.cfg.Hosted.Dir, Limits: d.limits, Now: d.now, Work: d.work, IDs: h.ids, Ready: h.ready,
@@ -191,7 +216,7 @@ func newDoor(d hostedDeps) *door {
 		}
 		var ok int
 		return d.main.DB().QueryRowContext(ctx, "SELECT 1").Scan(&ok)
-	}, d.templates, root, fromItsOwnPages(d.cfg.BaseURL))
+	}, d.templates, root, handler.CountByPlace, fromItsOwnPages(d.cfg.BaseURL))
 	handler.Open(r, forVisitors).Handle("/f/{formID}", http.HandlerFunc(h.visitors.NotAPost))
 	handler.Open(r, forVisitors).Handle("/w/{waitlistID}", http.HandlerFunc(h.visitors.NotAPost))
 	handler.Open(r, forVisitors).Post("/f/{formID}", h.visitor("formID", false))
@@ -203,6 +228,9 @@ func newDoor(d hostedDeps) *door {
 	accounts.Routes(r, handler.ReadableForm(d.templates, base.AssetVer, root, readsItsOwnBody(root)))
 	if d.cfg.MCPEnabled {
 		handler.Open(r, agentsAsk).Handle("/mcp", h.agents())
+		if d.cfg.MCPOAuth {
+			h.apps(r)
+		}
 	}
 	// The sign-in pages, and whatever somebody who is not signed in is answered: at the
 	// addresses of old links, and below an organization, where members are handed on.
@@ -242,9 +270,9 @@ func (h *hosting) ready(o *orgs.Org) error {
 		return errors.New("no organization has such an id")
 	}
 	cfg := h.cfg
-	cfg.MCPOAuth = false // no app can sign in to one yet
 	d := serverDeps{store: o.Store, people: h.main.For(o.ID), cfg: cfg, templates: h.templates, webhook: h.webhook, work: o.Work, root: root,
-		screener: h.senders.For(o.ID), member: inOrganization{h.main, o.ID},
+		screener: h.senders.For(o.ID), member: hostedMember{inOrganization{h.main, o.ID}, ofservice.AgentPages{Main: h.main, ID: o.ID, Contact: cfg.Hosted.Contact}},
+		made: h.made,
 		account: func(base handler.Base) accountPages {
 			page := &handler.UsersHandler{Base: base, Store: h.main, Tries: h.accounts}
 			return accountPages{page: page.AccountPage, password: page.UpdatePassword, email: h.accounts.ChangeEmail(page)}
@@ -325,7 +353,7 @@ func (h *hosting) visitor(param string, waitlist bool) http.HandlerFunc {
 		id, err := h.main.OrganizationAt(chi.URLParam(r, param))
 		switch {
 		case errors.Is(err, service.ErrNotFound):
-			if !h.unknown.Allow(handler.ExtractIP(r)) {
+			if !h.unknown.Allow(handler.CountedAs(r)) {
 				h.visitors.TooManyPosts(w, r, waitlist)
 				return
 			}
@@ -492,7 +520,135 @@ func (h *hosting) agents() http.HandlerFunc {
 		}
 		// The organization checks the token again, for itself. This refuses alone.
 		refuse := func(context.Context, string, *http.Request) (*mcpauth.TokenInfo, error) { return nil, why }
-		chain := append(chi.Middlewares{rateLimitMiddleware(h.refused)}, bearerOnly("", refuse)...)
+		chain := append(chi.Middlewares{rateLimitMiddleware(h.refused)}, bearerOnly(resourceMetadata(h.cfg), refuse)...)
 		chain.Handler(http.NotFoundHandler()).ServeHTTP(w, r)
 	}
+}
+
+// apps mounts what apps sign in with. Who is asked about their password is asked at root.
+func (h *hosting) apps(r chi.Router) {
+	limit := func(burst, perMinute int) func(http.Handler) http.Handler {
+		l := ratelimit.NewLimiter(burst, perMinute, time.Now)
+		l.StartCleanup(h.work, 10*time.Minute, 30*time.Minute)
+		return rateLimitMiddleware(l)
+	}
+	pages := &handler.OAuthHandler{
+		Base:    h.signIns.Base,
+		Store:   organizationStore{h.main.Accounts, nil}, // which lists no organization's forms
+		Consent: oauth.NewConsentSigner(h.cfg.SecretKey, time.Now),
+		Keep: func(place, name string, redirectURIs, grantTypes []string) (access.OAuthClient, error) {
+			c, err := access.RegisterFrom(h.main.Accounts, place, name, redirectURIs, grantTypes, appsFromOnePlace, appsTogether)
+			if errors.Is(err, access.ErrPlaceFull) {
+				return c, handler.ErrTooOften
+			}
+			return c, err
+		},
+	}
+	pages.MountForApps(r, limit(registerBurst, registerPerMinute), limit(mcpRateBurst, mcpRatePerMinute))
+
+	r.Group(func(r chi.Router) {
+		r.Use(handler.ReadableForm(h.templates, h.signIns.AssetVer, "", readsItsOwnBody("")))
+		r.Use(h.keepingTheQuestion, requireSignIn(h.main, "", h.signIns.Base))
+		asking := handler.Open(r, "approving an app, asked of the organization that is chosen")
+		asking.Get(oauth.PathAuthorize, h.approving(pages))
+		asking.Post(oauth.PathAuthorize, h.approving(pages))
+	})
+	log.Printf("MCP OAuth enabled: clients sign in at %s%s", h.cfg.BaseURL, oauth.PathAuthorize)
+}
+
+// keepingTheQuestion notes the question of an app that somebody signed out was asked, who may
+// have to make an account first.
+func (h *hosting) keepingTheQuestion(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if _, signedIn := auth.GetSessionToken(r); !signedIn && r.Method == http.MethodGet {
+			h.accounts.KeepQuestion(w, r.URL.RequestURI())
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+// approving hands the question whether an app may in to the organization that is chosen,
+// which is one the person is in. One that they are not in opens nothing.
+func (h *hosting) approving(pages *handler.OAuthHandler) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		user, _ := auth.UserFromContext(r.Context())
+		// The organization is chosen on the page. An app may have a parameter of its own
+		// by that name in its question, which is ignored (RFC 6749, 3.1).
+		var sent url.Values
+		if r.Method == http.MethodPost {
+			if err := r.ParseForm(); err != nil {
+				pages.Refuse(w)
+				return
+			}
+			sent = r.PostForm
+		}
+		all, err := h.choices(user.ID)
+		if err != nil {
+			log.Printf("front door: approving: %v", err)
+			h.trouble(w)
+			return
+		}
+		// Whoever is in none names their first, and is led back to the question from there.
+		if len(all) == 0 {
+			to := h.signIns.Root + "/admin"
+			if r.Method == http.MethodGet {
+				to += "?next=" + url.QueryEscape(r.URL.RequestURI())
+			}
+			http.Redirect(w, r, to, http.StatusSeeOther)
+			return
+		}
+		h.accounts.ForgetQuestion(w, r)
+		is := func(id string) bool {
+			return slices.ContainsFunc(all, func(one handler.Choice) bool { return one.ID == id })
+		}
+		var chosen string
+		switch asked := sent["organization"]; {
+		case len(asked) == 1 && is(asked[0]):
+			chosen = asked[0]
+		case len(asked) == 0 && r.Method != http.MethodPost:
+			chosen, err = h.main.LastUsed(user.ID)
+			if err != nil && !errors.Is(err, service.ErrNotFound) {
+				log.Printf("front door: approving: %v", err)
+				h.trouble(w)
+				return
+			}
+			if !is(chosen) {
+				chosen = all[0].ID
+			}
+		default:
+			pages.Refuse(w)
+			return
+		}
+		who, err := inOrganization{h.main, chosen}.Who(user.ID)
+		switch {
+		case errors.Is(err, service.ErrNotFound):
+			pages.Refuse(w)
+		case err != nil:
+			log.Printf("front door: can't check who is asking: %v", err)
+			h.trouble(w)
+		default:
+			ctx := handler.WithChoice(roles.With(r.Context(), who), all, chosen)
+			h.serve(w, r.WithContext(ctx), chosen, func() { h.trouble(w) })
+		}
+	}
+}
+
+// choices are the organizations somebody is in, by name.
+func (h *hosting) choices(userID string) ([]handler.Choice, error) {
+	of, err := h.main.MembershipsOf(userID)
+	if err != nil {
+		return nil, err
+	}
+	var all []handler.Choice
+	for _, one := range of {
+		organization, err := h.main.Organization(one.Organization)
+		if err != nil {
+			return nil, err
+		}
+		all = append(all, handler.Choice{ID: one.Organization, Name: organization.Name})
+	}
+	slices.SortFunc(all, func(a, b handler.Choice) int {
+		return cmp.Or(strings.Compare(strings.ToLower(a.Name), strings.ToLower(b.Name)), strings.Compare(a.ID, b.ID))
+	})
+	return all, nil
 }

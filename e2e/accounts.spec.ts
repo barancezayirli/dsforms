@@ -1,4 +1,5 @@
 import type { Page } from '@playwright/test';
+import { appThatAsks } from './support/asks.ts';
 import { expect, navigations, notAsked, ofAccounts, passphrase, test as ofTheService, type Hosted } from './support/hosted.ts';
 import { keptMail, silentMail, type KeptMail } from './support/mailserver.ts';
 import { main } from './support/parts.ts';
@@ -16,7 +17,7 @@ const test = ofTheService.extend<{ mail: KeptMail; signedIn: Page }>({
     await use(mail);
     await mail.stop();
   },
-  hostedOptions: async ({ mail }, use) => use({ mail }),
+  hostedOptions: async ({ mail }, use) => use({ mail, env: { MCP_ENABLED: 'true', MCP_OAUTH: 'true' } }),
   signedIn: async ({ browserOf, hosted }, use) => {
     const page = await (await browserOf('ada@example.com')).newPage();
     await page.goto(hosted.at('Acme', '/admin/account'));
@@ -301,7 +302,7 @@ const unseen: Record<string, string> = {
 };
 
 // An install shows none of this, so its lists leave it out (pages.spec.ts, no-script.spec.ts): this comes to all of it.
-test('GRD-R11, ORG-AC34: every page, form and sentence that only the service has is come to', async ({ page, browser, hosted, mail, allowStatus }) => {
+test('GRD-R11, ORG-AC34: every page, form and sentence that only the service has is come to', async ({ page, browser, browserOf, hosted, mail, allowStatus }) => {
   test.slow();
   allowStatus(429);
   const [asked, seen] = [navigations(page.context()), {} as Record<string, string>];
@@ -313,6 +314,18 @@ test('GRD-R11, ORG-AC34: every page, form and sentence that only the service has
     const one = await buttonOfTheState(on);
     if (one) buttons.push(one);
   };
+
+  // The question of an app, for somebody in an organization, with agents in the plan and without. Whoever is in none names
+  // one first (organizations.spec.ts).
+  const { path } = await appThatAsks(hosted.url, 'Assistant');
+  const mia = await (await browserOf('mia@example.com')).newPage();
+  for (const [agents, says] of [[true, 'What it may do'], [false, 'Agents are not in your plan']] as const) {
+    hosted.agents(agents);
+    await mia.goto(path);
+    await expect(main(mia)).toContainText(says);
+    await look('oauth_consent.html', mia);
+  }
+  hosted.agents(true);
 
   await page.goto('/signup');
   await look('signup.html');

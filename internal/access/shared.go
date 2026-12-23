@@ -33,7 +33,13 @@ func MigrateShared(db dbconn.ExecQuerier) error {
 		"ALTER TABLE api_tokens ADD COLUMN organization_id TEXT NOT NULL DEFAULT ''",
 		"ALTER TABLE oauth_auth_codes ADD COLUMN organization_id TEXT NOT NULL DEFAULT ''",
 		"ALTER TABLE oauth_grants ADD COLUMN organization_id TEXT NOT NULL DEFAULT ''",
+		// Where an app registered from.
+		"ALTER TABLE oauth_clients ADD COLUMN place TEXT NOT NULL DEFAULT ''",
 	}, []string{
+		// Who has the question of which app open, and until when it can be answered.
+		"CREATE TABLE IF NOT EXISTS oauth_looks (client_id TEXT NOT NULL, user_id TEXT NOT NULL, until DATETIME NOT NULL, PRIMARY KEY (client_id, user_id))",
+		"CREATE INDEX IF NOT EXISTS idx_oauth_looks_user ON oauth_looks(user_id)",
+		"CREATE INDEX IF NOT EXISTS idx_oauth_clients_place ON oauth_clients(place)",
 		// Somebody's in one organization, to end them together.
 		"CREATE INDEX IF NOT EXISTS idx_api_tokens_organization ON api_tokens(organization_id, user_id)",
 		"CREATE INDEX IF NOT EXISTS idx_oauth_auth_codes_organization ON oauth_auth_codes(organization_id, user_id)",

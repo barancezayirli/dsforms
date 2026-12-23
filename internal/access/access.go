@@ -39,10 +39,12 @@ func In(db *sql.DB) *Accounts { return &Accounts{db: db, uses: &underway.Latest[
 // conn is what the queries of this package go through.
 func (s *Accounts) conn() *dbconn.DB { return dbconn.Queued(s.db) }
 
-// Tables are the tables that Migrate makes, and so those of a file that has people.
+// Tables are the tables that Migrate and MigrateShared make, and so those of a file that
+// has people.
 var Tables = []string{
 	"users", "sessions", "api_tokens",
 	"oauth_clients", "oauth_auth_codes", "oauth_grants", "oauth_refresh_tokens",
+	"oauth_looks", // of a shared database alone
 }
 
 // FirstAdmin gives a database without a person its first admin, and warns while

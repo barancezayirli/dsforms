@@ -44,6 +44,7 @@ func withMailAt(t *testing.T, base string, as ...*postbox.Box) (*hosted, *postbo
 	box := postbox.Open(t, as...)
 	sending, stop := context.WithCancel(context.Background())
 	h := theService(t, func(d *hostedDeps) {
+		withApps(d)
 		d.sendsTo(box)
 		d.cfg.BaseURL, d.sending = base, sending
 	})
@@ -113,37 +114,47 @@ type formOn struct {
 func (a answer) buttonOf(words string) *formOn {
 	for _, piece := range strings.Split(a.body, "<form")[1:] {
 		piece, _, _ = strings.Cut("<form"+piece, "</form")
-		found := (*formOn)(nil)
+		found, button := (*formOn)(nil), element{}
 		for _, b := range strings.Split(piece, "<button")[1:] {
 			b, _, _ = strings.Cut("<button"+b, "</button")
 			if els, says := readHTML(b + "</button>"); cmp.Or(says, els[0].attr("aria-label")) == words {
-				found = &formOn{disabled: els[0].has("disabled")}
+				found, button = &formOn{disabled: els[0].has("disabled")}, els[0]
 			}
 		}
 		if found == nil {
 			continue
 		}
 		els, _ := readHTML(piece)
-		found.action, found.method = els[0].attr("action"), els[0].attr("method")
+		found.action = cmp.Or(button.attr("formaction"), els[0].attr("action"))
+		found.method = cmp.Or(button.attr("formmethod"), els[0].attr("method"))
 		found.values, found.fields = url.Values{}, map[string]string{}
 		byID := map[string]string{}
-		for _, el := range els {
-			if el.name != "input" || el.attr("name") == "" {
+		for i, el := range els {
+			if el.name != "input" && el.name != "select" || el.attr("name") == "" {
 				continue
 			}
 			if id := el.attr("id"); id != "" {
 				byID[id] = el.attr("name")
 			}
-			if kind := el.attr("type"); kind != "checkbox" && kind != "radio" || el.has("checked") {
-				found.values.Set(el.attr("name"), el.attr("value"))
+			if el.name == "select" {
+				if value, any := chosenIn(els[i+1:]); any {
+					found.values.Set(el.attr("name"), value)
+				}
+				continue
 			}
+			if kind := el.attr("type"); kind != "checkbox" && kind != "radio" || el.has("checked") {
+				found.values.Add(el.attr("name"), el.attr("value"))
+			}
+		}
+		if button.attr("name") != "" {
+			found.values.Set(button.attr("name"), button.attr("value"))
 		}
 		for _, l := range strings.Split(piece, "<label")[1:] {
 			l, _, _ = strings.Cut("<label"+l, "</label")
 			inside, says := readHTML(l + "</label>")
 			name := byID[inside[0].attr("for")]
 			for _, el := range inside {
-				if el.name == "input" && el.attr("name") != "" {
+				if (el.name == "input" || el.name == "select") && el.attr("name") != "" {
 					name = el.attr("name")
 				}
 			}
@@ -152,6 +163,20 @@ func (a answer) buttonOf(words string) *formOn {
 		return found
 	}
 	return nil
+}
+
+// chosenIn is what a choice sends, by the elements after it: the option that is selected, or
+// the first.
+func chosenIn(after []element) (value string, any bool) {
+	for i, option := range after {
+		if option.name != "option" {
+			break
+		}
+		if i == 0 || option.has("selected") {
+			value, any = option.attr("value"), true
+		}
+	}
+	return value, any
 }
 
 // terms is the tick of the sign-up, as its label reads.

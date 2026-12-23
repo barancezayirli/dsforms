@@ -4,8 +4,9 @@
 #   scripts/go-test.sh [-skip <pattern>] <package>…
 cd "$(dirname "$0")/.." || exit 1
 mkdir -p work/test
-# -timeout is per package, so a hung test fails with its stack.
-go test -race -cover -count=1 -timeout 5m -json "$@" > work/test/go.jsonl
+# -timeout is per package, so a hung test fails with its stack. Ten minutes, as at GitHub: a busy
+# computer can take twice as long as a quiet one.
+go test -race -cover -count=1 -timeout 10m -json "$@" > work/test/go.jsonl
 status=$?
 # A build error reaches stderr or a build-output line; a failed test's own output is printed for that test alone.
 jq -rs '

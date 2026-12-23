@@ -66,11 +66,13 @@ test('T2-AC2: either of the two failing fails the run', () => {
   }
 });
 
-/** Names a Go test can have: "Test" and two letters in every pair, and what is no test but runs with them. */
+/** Names a Go test can have: "Test" and two letters in every pair, more around a later cut, and what is no test but runs with them. */
 function madeUpNames(): string[] {
   const letters = [...'ABCDEFGHIJKLMNOPQRSTUVWXYZ'];
   const pairs = letters.flatMap((first) => ['', ...letters, 'a', 'z', '1', '_'].map((second) => `Test${first}${second}`));
-  return ['Test', 'Test1', 'Test_', 'TestÉ', ...pairs, 'FuzzA', 'FuzzTestAA', 'FuzzZ', 'ExampleA', 'ExampleTestAA', 'ExampleZ'];
+  // A pattern of test.yml cuts at these letters: whoever cuts elsewhere adds the names around the new cut.
+  const cuts = [...[...'abcdefghijklmnopqrstuvwxyz'].map((next) => `TestT${next}`), ...['', ...letters].map((next) => `TestThe${next}`)];
+  return [...new Set(['Test', 'Test1', 'Test_', 'TestÉ', ...pairs, ...cuts]), 'FuzzA', 'FuzzTestAA', 'FuzzZ', 'ExampleA', 'ExampleTestAA', 'ExampleZ'];
 }
 
 /** A Go test program with these names in it. Each test has two of its own, named like tests of other parts. */
@@ -86,17 +88,17 @@ function testProgram(dir: string, names: string[]): string {
   return join(dir, 'names.test');
 }
 
-test('T2-AC2, F5: the Go tests run in three parts beside each other, and every test is in exactly one', async ({ scratch }) => {
+test('T2-AC2, F5: the Go tests run in five parts beside each other, and every test is in exactly one', async ({ scratch }) => {
   const [name] = jobsThatRun(/\bgo test\b/);
   const job = file.jobs[name];
   const steps = job.steps.filter((s) => /\bgo test\b/.test(s.run ?? ''));
   expect(steps.map((s) => linesOf(s.run!))).toEqual([[
     'mkdir -p "$RUNNER_TEMP/counts"',
-    'go test -race -cover -count=1 -timeout 5m ${{ matrix.tests }} ./... -args -test.gocoverdir="$RUNNER_TEMP/counts"',
+    'go test -race -cover -count=1 -timeout 10m ${{ matrix.tests }} ./... -args -test.gocoverdir="$RUNNER_TEMP/counts"',
   ]]);
   const { tests, ...others } = job.strategy!.matrix;
   expect(others, 'nothing else makes parts').toEqual({});
-  expect(tests).toHaveLength(3);
+  expect(tests).toHaveLength(5);
   expect(job.strategy!['fail-fast'], 'a part that fails does not stop the others').toBe(false);
 
   // Each part's command, run by the shell as GitHub does. This `go` only says what it was asked for.
@@ -110,7 +112,7 @@ test('T2-AC2, F5: the Go tests run in three parts beside each other, and every t
     const asked = await run('bash', ['-e', '-c', steps[0].run!.replace('${{ matrix.tests }}', () => part)], { cwd: scratch, env }).ended;
     expect(asked.code, asked.output).toBe(0);
     const args = asked.output.trim().split('\n');
-    const chosen = args.slice(args.indexOf('5m') + 1, args.indexOf('./...'));
+    const chosen = args.slice(args.indexOf('10m') + 1, args.indexOf('./...'));
     for (const arg of chosen) expect(arg, 'a part only chooses tests').toMatch(/^-(run|skip)=./);
 
     // Go itself says which of the names that is.
@@ -135,7 +137,7 @@ test('F5: what is checked once stands in the first part alone', () => {
   expect(steps.filter((s) => s.if), 'and nothing else is left out of a part').toHaveLength(3);
 });
 
-test('T15-AC1: GitHub holds every package to its minimum, by what the three parts ran', () => {
+test('T15-AC1: GitHub holds every package to its minimum, by what the five parts ran', () => {
   const [tests] = jobsThatRun(/\bgo test\b/);
   const names = jobsThatRun(/\bcover\.sh\b|\bmake cover\b/);
   expect(names, 'one job judges').toHaveLength(1);
@@ -159,7 +161,7 @@ test('T15-AC1: GitHub holds every package to its minimum, by what the three part
   const read = step(job, 'download-artifact');
   expect(read.with).toEqual({ pattern: 'counts-*', path: '${{ runner.temp }}/counts' });
   const folders = parts.strategy!.matrix.tests.map((_, part) => `$RUNNER_TEMP/counts/counts-${part}`);
-  expect(folders).toHaveLength(3);
+  expect(folders).toHaveLength(5);
   const judge = job.steps.filter((s) => s.run);
   expect(judge.map((s) => linesOf(s.run!))).toEqual([[
     `go tool covdata percent -i="${folders.join(',')}" > "$RUNNER_TEMP/percent.txt"`,

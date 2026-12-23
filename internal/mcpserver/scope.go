@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+
+	"github.com/barancezayirli/formward/internal/roles"
 )
 
 // Scope is one class of power a token may carry.
@@ -47,6 +49,21 @@ func (s Scope) Valid() bool {
 		return true
 	default:
 		return false
+	}
+}
+
+// Asks is the action that somebody has to be allowed to give this scope to an agent of
+// theirs, by the roles of the hosted service. A scope that is none asks what nobody may.
+func (s Scope) Asks() roles.Action {
+	switch s {
+	case ScopeRead:
+		return roles.Read
+	case ScopeWrite:
+		return roles.Mark
+	case ScopeDelete:
+		return roles.Delete
+	default:
+		return ""
 	}
 }
 
