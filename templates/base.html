@@ -8,7 +8,8 @@
   <title>{{.Title}} — Formward</title>
   <link rel="icon" href="/static/favicon.svg?v={{.AssetVer}}" type="image/svg+xml">
   <link rel="preload" href="/static/fonts/inter-latin-wght-normal.f052ee44.woff2" as="font" type="font/woff2" crossorigin>
-  {{template "styles" .AssetVer}}
+  {{template "styles" .AssetVer}}{{if .Hosted}}
+  <link rel="stylesheet" href="/static/hosted.css?v={{.AssetVer}}">{{end}}
 </head>
 <body>
   <script>
@@ -46,21 +47,23 @@
       </div>
       {{- if .Places}}
 
-      <!-- Where else there is to go. It opens without the script; the script closes it with Escape. -->
-      <details class="nav-group" data-switch>
-        <summary class="nav-item on" title="{{.OpenPlace.Name}}">
+      <!-- Where else there is to go. A card over the menu below. It opens without the script; the script closes it with Escape, a click beside it, and the focus leaving it. -->
+      <details class="nav-group switch" data-switch>
+        <summary class="nav-item" title="{{.OpenPlace.Name}}">
           <span class="person-face" aria-hidden="true">{{initial .OpenPlace.Name}}</span><span class="label truncate" dir="auto">{{.OpenPlace.Name}}</span><span class="nav-badge"><svg class="i" aria-hidden="true"><use href="#ph-caret-down"/></svg></span>
         </summary>
-        {{- range .Places}}
-        <a class="nav-item" href="{{.Href}}" title="{{.Name}}" {{if .Open}}aria-current="true"{{end}}>
-          <svg class="i" aria-hidden="true"><use href="#ph-buildings"/></svg><span class="label truncate" dir="auto">{{.Name}}</span>
-          {{- if .Invite}} <span class="tag tag-blue tag-sm">invite</span>{{end}}
-          {{- if .Open}} <svg class="i" aria-hidden="true"><use href="#ph-check"/></svg>{{end}}
-        </a>
-        {{- end}}
-        <a class="nav-item" href="{{$.Root}}/admin/organizations/new" title="New organization">
-          <svg class="i" aria-hidden="true"><use href="#ph-plus"/></svg><span class="label">New organization</span>
-        </a>
+        <div class="switch-list">
+          {{- range .Places}}
+          <a class="nav-item" href="{{.Href}}" title="{{.Name}}" {{if .Open}}aria-current="true"{{end}}>
+            <span class="person-face" aria-hidden="true">{{initial .Name}}</span><span class="label truncate" dir="auto">{{.Name}}</span>
+            {{- if .Invite}} <span class="tag tag-blue tag-sm">invite</span>{{end}}
+            {{- if .Open}} <svg class="i" aria-hidden="true"><use href="#ph-check"/></svg>{{end}}
+          </a>
+          {{- end}}
+          <a class="nav-item" href="{{$.Root}}/admin/organizations/new" title="New organization">
+            <span class="person-face" aria-hidden="true"><svg class="i"><use href="#ph-plus"/></svg></span><span class="label">New organization</span>
+          </a>
+        </div>
       </details>
       {{- end}}
 

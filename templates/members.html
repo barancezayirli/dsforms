@@ -18,15 +18,15 @@
     {{with .Box}}{{template "notice" .}}{{end}}
     <div class="card">
       <div class="list-wrap">
-        <table class="list">
+        <table class="list members">
           <thead><tr><th>Person</th><th>Role</th><th>Joined</th><th>{{if not .Alone}}<span class="unseen">Remove</span>{{end}}</th></tr></thead>
           <tbody>
             {{range .Rows}}
             <tr>
-              <td>{{template "person" (dict "Name" .Email "Unread" .You "Tag" (and .You "you"))}}</td>
+              <td>{{template "person" (dict "One" true "Name" .Email "Unread" .You "Tag" (and .You "you"))}}</td>
               <td data-label="Role">
                 {{if .Roles}}
-                <form class="cluster" method="POST" action="{{$.Root}}/admin/members/{{.ID}}/role">
+                <form class="cluster role-choice" method="POST" action="{{$.Root}}/admin/members/{{.ID}}/role">
                   <select name="role" data-shows-save aria-label="Role of {{isolate .Email}}">{{range .Roles}}<option value="{{.Value}}" {{if .Picked}}selected{{end}}>{{.Label}}</option>{{end}}</select>
                   <button class="btn btn-quiet" type="submit" aria-label="Save the role of {{isolate .Email}}">Save</button>
                 </form>
@@ -53,7 +53,7 @@
       <h2 class="card-title">Invites waiting</h2>
       {{range .Waiting}}
       <div class="split">
-        {{template "person" (dict "Name" .Email "Email" .Says)}}
+        {{template "person" (dict "One" true "Name" .Email "Email" .Says)}}
         {{if .Forms}}
         <div class="cluster">
           <form method="POST" action="{{$.Root}}/admin/members/invites/{{.ID}}/again">
@@ -72,7 +72,7 @@
       {{if .Full}}
       {{template "empty" (dict "Under" true "Icon" "users" "Title" "Work on this together" "Text" "Invite someone to read and mark messages with you.")}}
       {{else}}
-      {{template "empty" (dict "Under" true "Icon" "users" "Title" "Work on this together" "Text" "Invite someone to read and mark messages with you." "Link" (print $.Root "/admin/members/invite") "LinkText" "Invite someone")}}
+      {{template "empty" (dict "Under" true "Icon" "users" "Title" "Work on this together" "Text" "Invite someone to read and mark messages with you." "Link" (print $.Root "/admin/members/invite") "LinkText" "Invite someone" "LinkIcon" "user-plus")}}
       {{end}}
     </div>
     {{end}}

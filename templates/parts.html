@@ -43,7 +43,7 @@
   {{if .Under}}<h2>{{.Title}}</h2>{{else}}<h1>{{.Title}}</h1>{{end}}
   {{if .Wide}}<p class="empty-wide" data-js hidden>{{.Wide}} <span class="kbd">{{.Key}}</span> {{.After}}</p>{{end}}
   <p>{{.Text}}{{range .Words}}{{if .Strong}}<strong dir="auto">{{.Text}}</strong>{{else}}{{.Text}}{{end}}{{end}}</p>
-  {{if .Link}}<a class="btn {{if .Quiet}}btn-secondary{{else}}btn-primary{{end}}" href="{{.Link}}">{{.LinkText}}</a>{{end}}
+  {{if .Link}}<a class="btn {{if .Quiet}}btn-secondary{{else}}btn-primary{{end}}" href="{{.Link}}">{{with .LinkIcon}}<svg class="i" aria-hidden="true"><use href="#ph-{{.}}"/></svg>{{end}}{{.LinkText}}</a>{{end}}
 </div>
 {{end}}
 
@@ -93,6 +93,14 @@
 {{if .Row}}
 <span class="person-face {{if .Unread}}person-unread{{end}}" aria-hidden="true">{{.Initial}}</span>
 <span dir="auto" class="person-name truncate {{if .Unread}}recent-unread{{end}}">{{.Name}}</span>
+{{else if .One}}
+<div class="person person-one">
+  <span class="person-face {{if .Unread}}person-unread{{end}}" aria-hidden="true">{{initial .Name}}</span>
+  <div class="person-text">
+    <span class="person-line"><span class="person-name" dir="auto" title="{{.Name}}">{{.Name}}</span>{{with .Tag}} <span class="tag tag-sm" dir="ltr">{{.}}</span>{{end}}</span>
+    {{with .Email}}<span dir="auto" class="person-email">{{.}}</span>{{end}}
+  </div>
+</div>
 {{else}}
 <div class="person">
   {{if .Plain}}{{else if .Dot}}<span class="unread-dot" aria-hidden="true"></span>{{else}}<span class="person-face {{if .Large}}person-face-lg{{end}} {{if .Unread}}person-unread{{end}}" aria-hidden="true">{{initial .Name}}</span>{{end}}
@@ -292,7 +300,8 @@
   <title>{{.Title}}</title>
   {{if not .NoIcon}}<link rel="icon" href="/static/favicon.svg?v={{.AssetVer}}" type="image/svg+xml">{{end}}
   <link rel="preload" href="/static/fonts/inter-latin-wght-normal.f052ee44.woff2" as="font" type="font/woff2" crossorigin>
-  {{template "styles" .AssetVer}}
+  {{template "styles" .AssetVer}}{{if .Hosted}}
+  <link rel="stylesheet" href="/static/hosted.css?v={{.AssetVer}}">{{end}}
 </head>
 <body>
 <main class="bare">

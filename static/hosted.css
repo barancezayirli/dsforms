@@ -1,0 +1,44 @@
+/* What only the hosted service shows: the menu of organizations, its people, and an invite's
+   two answers. Tokens and parts are those of the other sheets, which are loaded before this. */
+
+/* — the menu of organizations — */
+.switch { position: relative; }
+.sidebar:has(.switch[open]) { z-index: 40; }
+.switch > summary { list-style: none; cursor: pointer; padding-left: 8px; background: var(--well); color: var(--ink); font-weight: 650; }
+.switch > summary::-webkit-details-marker { display: none; }
+.switch > summary:hover { background: var(--wash); }
+.switch > summary .person-face { background: var(--button); color: var(--on-button); }
+/* A card over what stands below it, which stays where it is. */
+.switch-list { position: absolute; z-index: 1; top: 100%; left: 0; width: 100%; margin-top: 6px; padding: 6px; border-radius: var(--radius-lg); background: var(--sheet); box-shadow: var(--shadow-lg); }
+.switch-list .nav-item { justify-content: flex-start; padding-left: 8px; }
+.switch-list .label { display: block; }
+.switch-list .nav-item > .i { color: var(--blue); }
+/* Beside the narrow menu the card is wider than it, so it is not held inside. */
+@media (min-width: 641px) {
+  body.rail .switch-list { position: fixed; top: auto; left: auto; width: calc(var(--sidebar-w) - 28px); }
+}
+@media (min-width: 641px) and (max-width: 860px) {
+  body:not(.rail-manual) .switch-list { position: fixed; top: auto; left: auto; width: calc(var(--sidebar-w) - 28px); }
+}
+
+/* — a person on one line, with "you" beside their email — */
+.person-one .person-text { flex: 1; }
+.person-line { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.person-one .person-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.split > .person-one { max-width: 100%; }
+
+/* — the table of members — */
+.members select { width: auto; }
+.role-choice { flex-wrap: nowrap; }
+/* The email has the room that the others leave, and is cut in it. */
+@media (min-width: 641px) {
+  .members td:first-child { width: 100%; max-width: 0; }
+}
+@media (max-width: 640px) {
+  .role-choice { flex-wrap: wrap; }
+}
+
+/* — the invite, and the first organization — */
+.answers { display: flex; gap: 12px; }
+.answers > form { flex: 1; min-width: 0; }
+.name-form { margin-top: 14px; }

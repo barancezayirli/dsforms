@@ -9,6 +9,7 @@ import (
 	"io/fs"
 	"log"
 	"net/http"
+	"slices"
 	"strconv"
 	"time"
 
@@ -106,15 +107,50 @@ func assetVersion() string {
 }
 
 // staticHandler serves the embedded assets. Cached hard, because every URL
-// carries the content hash from assetVersion.
-func staticHandler() http.Handler {
+// carries the content hash from assetVersion. The sheet of the hosted service is not there
+// on an install.
+func staticHandler(hosted bool) http.Handler {
 	sub, err := fs.Sub(staticFS, "static")
 	if err != nil {
 		log.Fatalf("static assets: %v", err)
 	}
+	// It is in no listing, so that the folder reads the same on both.
+	sub = without{FS: sub, name: "hosted.css", opens: hosted}
 	fileServer := http.FileServer(http.FS(sub))
 	return http.StripPrefix("/static/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
 		fileServer.ServeHTTP(w, r)
 	}))
+}
+
+// without is a folder of files that does not list one of them, and unless opens is as if
+// that one were not there.
+type without struct {
+	fs.FS
+	name  string
+	opens bool
+}
+
+func (w without) Open(name string) (fs.File, error) {
+	if name == w.name && !w.opens {
+		return nil, &fs.PathError{Op: "open", Path: name, Err: fs.ErrNotExist}
+	}
+	f, err := w.FS.Open(name)
+	if err != nil {
+		return f, fmt.Errorf("static assets: %w", err)
+	}
+	if dir, ok := f.(fs.ReadDirFile); ok && name == "." {
+		return listedWithout{dir, w.name}, nil
+	}
+	return f, nil
+}
+
+type listedWithout struct {
+	fs.ReadDirFile
+	name string
+}
+
+func (l listedWithout) ReadDir(n int) ([]fs.DirEntry, error) {
+	all, err := l.ReadDirFile.ReadDir(n)
+	return slices.DeleteFunc(all, func(e fs.DirEntry) bool { return e.Name() == l.name }), err
 }

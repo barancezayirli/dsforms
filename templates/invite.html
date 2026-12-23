@@ -1,4 +1,4 @@
-{{template "bare-start" (dict "Title" "Invite — Formward" "AssetVer" .AssetVer "Brand" true)}}
+{{template "bare-start" (dict "Title" "Invite — Formward" "AssetVer" .AssetVer "Brand" true "Hosted" true)}}
 <div class="card">
   {{with .Notice}}{{template "notice" (dict "Kind" "info" "Text" .)}}{{end}}
   {{template "empty" (dict "Icon" .Icon "Title" .Title "Words" .Words)}}
@@ -10,16 +10,18 @@
     <button class="btn btn-primary btn-block" type="submit"><span class="rule-word">Sign out and use the other account</span></button>
   </form>
   {{else if eq .State "join"}}
-  <form method="POST" action="/invite">
-    <input type="hidden" name="do" value="join">
-    <input type="hidden" name="id" value="{{.ID}}">
-    <button class="btn btn-primary btn-block" type="submit">Join</button>
-  </form>
-  <form method="POST" action="/invite">
-    <input type="hidden" name="do" value="no">
-    <input type="hidden" name="id" value="{{.ID}}">
-    <button class="btn btn-secondary btn-block" type="submit">No, thanks</button>
-  </form>
+  <div class="answers">
+    <form method="POST" action="/invite">
+      <input type="hidden" name="do" value="join">
+      <input type="hidden" name="id" value="{{.ID}}">
+      <button class="btn btn-primary btn-block" type="submit">Join</button>
+    </form>
+    <form method="POST" action="/invite">
+      <input type="hidden" name="do" value="no">
+      <input type="hidden" name="id" value="{{.ID}}">
+      <button class="btn btn-secondary btn-block" type="submit">No, thanks</button>
+    </form>
+  </div>
   {{else if eq .State "sign-in"}}
   <a class="btn btn-primary btn-block" href="{{.SignIn}}">Sign in</a>
   {{else}}

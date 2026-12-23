@@ -196,7 +196,7 @@ func newDoor(d hostedDeps) *door {
 	handler.Open(r, forVisitors).Handle("/w/{waitlistID}", http.HandlerFunc(h.visitors.NotAPost))
 	handler.Open(r, forVisitors).Post("/f/{formID}", h.visitor("formID", false))
 	handler.Open(r, forVisitors).Post("/w/{waitlistID}", h.visitor("waitlistID", true))
-	handler.Open(r, publicFile).Handle("/static/*", staticHandler())
+	handler.Open(r, publicFile).Handle("/static/*", staticHandler(true))
 	var success handler.AdminHandler
 	success.Base = base
 	handler.Open(r, forVisitors).Get("/success", success.Success)

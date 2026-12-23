@@ -1,4 +1,4 @@
-{{template "bare-start" (dict "Title" "Name your organization — Formward" "AssetVer" .AssetVer "Brand" true)}}
+{{template "bare-start" (dict "Title" "Name your organization — Formward" "AssetVer" .AssetVer "Brand" true "Hosted" true)}}
 {{with .Notice}}{{template "notice" (dict "Kind" "info" "Text" . "Focus" true)}}{{end}}
 <div class="card">
   <h1>Name your organization</h1>
@@ -6,7 +6,7 @@
   {{template "notice" .Box}}
   {{else}}
   <p class="muted">Your company, your client or just your name. You can change it later.</p>
-  <form class="stack" method="POST" action="{{$.Root}}/admin/organizations/new">
+  <form class="stack name-form" method="POST" action="{{$.Root}}/admin/organizations/new">
     <div>
       {{$wrong := ""}}{{with .Mistakes}}{{$wrong = .At "name"}}{{end}}
       {{template "field" (dict "Name" "name" "Label" "Name" "Value" .Typed "Autofocus" true "Autocomplete" "organization" "Placeholder" "Boxworks" "Error" $wrong)}}

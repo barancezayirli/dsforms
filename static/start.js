@@ -79,14 +79,22 @@
     }
   });
 
+  // The menu of organizations lies over what is below it, so it closes when something
+  // else is pressed or gets the focus.
+  function closeSwitchBeside(e) {
+    var open = $('details[data-switch][open]');
+    if (open && !open.contains(e.target)) open.open = false;
+  }
+  document.addEventListener('click', closeSwitchBeside);
+  document.addEventListener('focusin', closeSwitchBeside);
+
   // The button that saves a choice is there once another one is picked. Sending on
   // the choice itself would act on every step of the arrow keys.
   function offerSave(select) {
     var button = $('button', select.form);
     if (!button) return;
     var same = !Array.prototype.some.call(select.options, function (o) { return o.selected !== o.defaultSelected; });
-    // Hidden so that it keeps its place: the column is as wide either way.
-    button.style.visibility = same ? 'hidden' : '';
+    button.hidden = same;
   }
   $$('[data-shows-save]').forEach(offerSave);
   document.addEventListener('change', function (e) {

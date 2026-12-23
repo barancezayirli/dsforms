@@ -288,7 +288,7 @@ func routes(d serverDeps) *chi.Mux {
 
 	// Embedded CSS, JS and the Inter woff2. Public and unauthenticated: the
 	// login page needs the stylesheet before anyone has a session.
-	handler.Open(r, publicFile).Handle("/static/*", staticHandler())
+	handler.Open(r, publicFile).Handle("/static/*", staticHandler(d.member != nil))
 
 	success := *adminHandler
 	success.Base = public
