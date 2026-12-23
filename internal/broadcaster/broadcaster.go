@@ -61,6 +61,7 @@ type Worker struct {
 	MaxAttempts int            // attempts before a delivery is marked failed
 	Throttle    time.Duration  // pause between individual sends
 	Idle        time.Duration  // poll interval when the queue is empty
+	Turns       *Turns         // shared with other workers; nil is on its own
 
 	signal     chan struct{}
 	signalOnce sync.Once

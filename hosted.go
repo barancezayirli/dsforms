@@ -121,7 +121,8 @@ type hostedDeps struct {
 // door answers for the whole service.
 type door struct {
 	http.Handler
-	orgs *orgs.Orgs
+	orgs   *orgs.Orgs
+	behind *ofservice.Background // what goes on when nobody asks; serveHosted starts it
 }
 
 // hosting is what the door answers with.

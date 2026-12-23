@@ -27,6 +27,8 @@ type filled struct {
 	token, invite           string
 	inviteID, code, toShare string
 	client                  string
+	look                    service.Look
+	mail                    service.DueMail
 	reset, change, waiting  string // links of ada, and of somebody who is not verified
 }
 
@@ -55,6 +57,16 @@ func aFilledOne(t *testing.T) *filled {
 	w.must(w.AddAddress(f.id, service.AForm, "f1"))
 	w.except(f.id, planForms(9), noon, "a friend")
 	w.must(w.CopyTally(f.id, "2027-03", service.Tally{Accepted: 1, Held: 1}))
+	w.must(w.RoundDone(noon))
+	w.must(w.MailDue(f.id, noon))
+	looks, err := w.ToLookAt()
+	w.must(err)
+	mails, err := w.MailToSend()
+	w.must(err)
+	if len(looks) == 0 || len(mails) == 0 {
+		t.Fatalf("noted are %v and %v, want one of each", looks, mails)
+	}
+	f.look, f.mail = looks[0], mails[0]
 	return f
 }
 
@@ -90,6 +102,9 @@ func reading() map[string]dbfail.Method[*filled] {
 		"Tally":               func(f *filled) error { return second(f.Tally(f.id, "2027-03")) },
 		"Usage":               func(f *filled) error { return second(f.Usage(f.id)) },
 		"Addresses":           func(f *filled) error { return second(f.Addresses(f.id)) },
+		"LastRound":           func(f *filled) error { return second(f.LastRound()) },
+		"ToLookAt":            func(f *filled) error { return second(f.ToLookAt()) },
+		"MailToSend":          func(f *filled) error { return second(f.MailToSend()) },
 		// Of access, and asked here for what the service does with an email.
 		"GetUserByUsername": func(f *filled) error { return second(f.GetUserByUsername("Ada <ada@x.example>")) },
 		"CheckPassword":     func(f *filled) error { return second(f.CheckPassword("Ada <ada@x.example>", passphrase)) },
@@ -142,6 +157,10 @@ func writing() map[string]dbfail.Method[*filled] {
 		"DeleteUser":   func(f *filled) error { return f.DeleteUser(f.omar.ID) },
 		"EndException": func(f *filled) error { return f.EndException(f.id) },
 		"CopyTally":    func(f *filled) error { return f.CopyTally(f.id, "2027-03", service.Tally{Accepted: 9, Held: 9}) },
+		"RoundDone":    func(f *filled) error { return f.RoundDone(noon.Add(time.Hour)) },
+		"LookedAt":     func(f *filled) error { return f.LookedAt(f.look) },
+		"MailDue":      func(f *filled) error { return f.MailDue(f.id, noon.Add(-time.Hour)) },
+		"MailSent":     func(f *filled) error { return f.MailSent(f.mail) },
 		// What For gives, which writes the organization too.
 		"For, a token": func(f *filled) error { return third(f.For(f.id).CreateAPIToken(f.omar.ID, "Phone", nil, nil, 0)) },
 		"For, a code": func(f *filled) error {

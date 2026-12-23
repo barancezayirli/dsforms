@@ -1,0 +1,394 @@
+package hosted_test
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"strings"
+	"sync"
+	"testing"
+	"testing/synctest"
+	"time"
+
+	"github.com/barancezayirli/formward/internal/plan"
+	"github.com/barancezayirli/formward/internal/service"
+	"github.com/barancezayirli/formward/internal/store"
+)
+
+// What waits is let in when an organization gets more, and what it missed is sent (T13 of
+// phase 2). The driver is in background_test.go.
+
+// waiting is a folder of two in which these wait in the first, one an hour after the other,
+// and one message in the second. Nothing that was changed until now is news.
+func waiting(t testing.TB, ids ...string) *folder {
+	t.Helper()
+	f := newFolder(t, 2)
+	for n := range 2 {
+		f.allows(n, 0)
+	}
+	r := f.starts(setup{})
+	r.looks()
+	r.stops()
+	for i, id := range ids {
+		f.comes(0, 0, night.Add(time.Duration(i-len(ids))*time.Hour), id)
+	}
+	f.comes(1, 0, night.Add(-time.Hour), "m1")
+	return f
+}
+
+// TestMoreRoomLetsTheOldestInWithoutAPage: by whatever gives more, messages and sign-ups
+// together, as many as the number that holds now. Nobody else is opened for it.
+func TestMoreRoomLetsTheOldestInWithoutAPage(t *testing.T) { // ORG-AC20, ORG-R13, ORG-D4, E9
+	t.Parallel()
+	bigger := func(f *folder, m *service.Main, id string, messages int) error {
+		name, yes, some := "Bigger", true, 20
+		_, err := m.SetPlan(id, service.PlanChange{Name: &name, Change: plan.Change{Forms: &some, Users: &some, Messages: &messages,
+			HeldDays: &some, Notices: &yes, WaitlistMail: &yes, Agents: &yes}})
+		return err
+	}
+	for name, gives := range map[string]func(f *folder, m *service.Main) error{
+		"an exception": func(f *folder, m *service.Main) error {
+			return m.SetException(service.Exception{Organization: f.ids[0], Why: "zz", Exception: plan.Exception{Change: plan.Change{Messages: number(3)}, LastDay: night.AddDate(1, 0, 0)}})
+		},
+		"another plan": func(f *folder, m *service.Main) error {
+			return errors.Join(m.EndException(f.ids[0]), bigger(f, m, "bigger", 3), m.PutOnPlan(f.ids[0], "bigger"))
+		},
+		"more of its own plan": func(f *folder, m *service.Main) error {
+			if err := errors.Join(m.EndException(f.ids[0]), bigger(f, m, "bigger", 0), m.PutOnPlan(f.ids[0], "bigger")); err != nil {
+				return err
+			}
+			all, err := m.ToLookAt()
+			for _, one := range all { // what was noted so far
+				err = errors.Join(err, m.LookedAt(one))
+			}
+			return errors.Join(err, bigger(f, m, "bigger", 3))
+		},
+		"the end of an exception": func(f *folder, m *service.Main) error {
+			return errors.Join(bigger(f, m, "bigger", 3), m.PutOnPlan(f.ids[0], "bigger"), m.EndException(f.ids[0]))
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			f := waiting(t, "m1", "s1", "m2", "s2", "m3")
+			r := f.starts(setup{})
+			f.by(func(m *service.Main) error { return gives(f, m) })
+			r.looks()
+			f.is("ORG-AC20 there is", f.where(0), "m1 in, m2 in, m3 waits, s1 in, s2 waits")
+			f.hasTold("ORG-AC20 of what was let in", append(both(0, "m1", "m2"), welcomed("s1")...)...)
+			own, main := f.counted(0)
+			f.is("ORG-AC27 it counted", own, "2027-03: 3 and 0")
+			f.is("ORG-AC27 the service has", main, own)
+			f.is("E9 these were opened", r.opened(), "0x1")
+
+			r.looks()
+			r.round()
+			f.hasTold("ORG-AC20 when it is looked at again", append(both(0, "m1", "m2"), welcomed("s1")...)...)
+			f.is("ORG-AC20 the other one has", f.where(1), "m1 waits")
+		})
+	}
+}
+
+// TestAsMuchAsThereIsRoomFor: more, but not for all; then more again.
+func TestAsMuchAsThereIsRoomFor(t *testing.T) { // ORG-AC20, E9
+	t.Parallel()
+	f := waiting(t, "m1", "s1", "m2", "m3")
+	r := f.starts(setup{})
+	for _, step := range []struct {
+		messages int
+		want     string
+	}{
+		{1, "m1 in, m2 waits, m3 waits, s1 waits"},
+		{3, "m1 in, m2 in, m3 waits, s1 in"},
+		{2, "m1 in, m2 in, m3 waits, s1 in"}, // less takes nothing back
+		{3, "m1 in, m2 in, m3 waits, s1 in"},
+		{30, "m1 in, m2 in, m3 in, s1 in"},
+	} {
+		f.allows(0, step.messages)
+		r.looks()
+		f.is(fmt.Sprintf("ORG-AC20 with %d messages a month there is", step.messages), f.where(0), step.want)
+	}
+	f.hasTold("ORG-AC20 of all", append(both(0, "m1", "m2", "m3"), welcomed("s1")...)...)
+}
+
+// TestWithinAMinuteOfTheChange: a command beside the service gives more, and nobody opens a
+// page. The clock is synctest's.
+func TestWithinAMinuteOfTheChange(t *testing.T) { // ORG-AC20, ORG-R10, E9
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		f := newFolder(t, 2)
+		time.Sleep(time.Until(night.Add(6 * time.Hour)))
+		now := time.Now().UTC()
+		f.later(now)
+		for n := range 2 {
+			f.allows(n, 0)
+		}
+		f.by(func(m *service.Main) error { return m.RoundDone(now) })
+		r := f.starts(setup{clock: time.Now})
+		r.Start()
+		time.Sleep(5 * time.Minute)
+		f.comes(0, 0, now, "m1", "s1")
+		f.allows(0, 5)
+		time.Sleep(time.Minute)
+		synctest.Wait()
+		f.is("ORG-AC20 a minute later there is", f.where(0), "m1 in, s1 in")
+		f.hasTold("ORG-AC20 a minute later", append(both(0, "m1"), welcomed("s1")...)...)
+		r.stops()
+	})
+}
+
+// TestAChangeThatCouldNotBeLookedAtStaysNoted: the organization can't be opened, or what it
+// may do can't be read. It is let in as soon as that is over.
+func TestAChangeThatCouldNotBeLookedAtStaysNoted(t *testing.T) { // ORG-AC20, E3, E15
+	t.Parallel()
+	for name, tc := range map[string]struct {
+		n            int
+		breaks, ends string
+	}{
+		"its database": {0, "ALTER TABLE tally RENAME TO zz_tally; CREATE VIEW tally AS SELECT * FROM zz_none", "DROP VIEW tally; ALTER TABLE zz_tally RENAME TO tally"},
+		"the plans":    {-1, "PRAGMA legacy_alter_table = ON; ALTER TABLE plans RENAME TO zz_plans", "PRAGMA legacy_alter_table = ON; ALTER TABLE zz_plans RENAME TO plans"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			f := waiting(t, "m1", "s1")
+			f.allows(0, 5)
+			r := f.starts(setup{})
+			f.sql(tc.n, tc.breaks)
+			r.looks()
+			f.is("E15 meanwhile there is", f.where(0), "m1 waits, s1 waits")
+			f.sql(tc.n, tc.ends)
+			r.looks()
+			f.is("ORG-AC20 a minute later there is", f.where(0), "m1 in, s1 in")
+			f.hasTold("ORG-AC20 of it", append(both(0, "m1"), welcomed("s1")...)...)
+		})
+	}
+}
+
+// TestNewOnesAndThoseThatWaitTogetherKeepTheLimit: visitors write while the others are let
+// in, from the first to the last of them.
+func TestNewOnesAndThoseThatWaitTogetherKeepTheLimit(t *testing.T) { // ORG-AC20, ORG-AC19, E5, E9
+	t.Parallel()
+	const old, fresh, limit = 12, 24, 20
+	f := newFolder(t, 1)
+	f.allows(0, 0)
+	var ids []string
+	for i := range old {
+		ids = append(ids, fmt.Sprintf("m%02d", i))
+	}
+	f.comes(0, 0, night.Add(-day), ids...)
+	r := f.starts(setup{})
+	f.allows(0, limit)
+	visitors, err := store.OpenWorkThere(f.file(0))
+	f.must(err)
+	defer visitors.Close()
+	var all sync.WaitGroup
+	all.Go(func() { r.LookAtChanges(context.Background()) })
+	all.Go(func() { r.Round(context.Background()) })
+	for i := range fresh {
+		all.Go(func() {
+			if _, err := visitors.TakeSubmission(message(0, fmt.Sprintf("n%02d", i), night), store.Allow(night, limit, 9, theirDays)); err != nil {
+				t.Error(err)
+			}
+		})
+	}
+	all.Wait()
+	r.settled()
+	r.round() // what came while the others were let in and found room, or waits
+	got := f.where(0)
+	if in := strings.Count(got, " in"); in != limit || strings.Count(got, " waits") != old+fresh-limit {
+		t.Errorf("ORG-AC20 %d are in, want %d and the others waiting: %s", in, limit, got)
+	}
+	own, _ := f.counted(0)
+	f.is("ORG-AC20 it counted", own, fmt.Sprintf("2027-03: %d and 0", limit))
+}
+
+// TestANoticeGoesWhereTheFormSaysNow: not where it said when the message came. One goes
+// after the other, however many they are.
+func TestANoticeGoesWhereTheFormSaysNow(t *testing.T) { // ORG-AC20, ORG-R13, ORG-D15
+	t.Parallel()
+	const many = 20
+	f := newFolder(t, 1)
+	var ids, want []string
+	for i := range many {
+		ids = append(ids, fmt.Sprintf("m%02d", i))
+		want = append(want, "email new@people.example "+ids[i], "chat http://hook.example/new "+ids[i])
+	}
+	f.comes(0, 0, night.Add(-day), ids...)
+	f.comes(0, 0, night.Add(-day), "s1", "s2")
+	f.sql(0, "UPDATE forms SET email_to = 'new@people.example', webhook_url = 'http://hook.example/new'")
+	f.allows(0, 2*many)
+	f.starts(setup{}).looks()
+	f.hasTold("ORG-AC20 of what was let in", append(want, welcomed("s1", "s2")...)...)
+	for way, most := range f.most {
+		if most != 1 {
+			t.Errorf("ORG-AC20 %d went out by %s at one moment, want one after the other", most, way)
+		}
+	}
+	var said string
+	for _, part := range f.text["s2@example.org"].Body {
+		said += part.Text
+	}
+	if !strings.Contains(said, "You are number 2.") {
+		t.Errorf("ORG-D3 the second to sign up is told %q, want the number they were told then", said)
+	}
+}
+
+// TestAPlanWithoutEmailsSendsNone: the chat is told all the same, and nothing comes later,
+// when the plan has emails again.
+func TestAPlanWithoutEmailsSendsNone(t *testing.T) { // ORG-AC20, ORG-AC25, ORG-R16
+	t.Parallel()
+	no, yes := false, true
+	for name, tc := range map[string]struct {
+		change plan.Change
+		want   []string
+	}{
+		"for messages":  {plan.Change{Notices: &no, WaitlistMail: &yes}, append(byChat(0, "m1"), welcomed("s1")...)},
+		"for waitlists": {plan.Change{Notices: &yes, WaitlistMail: &no}, both(0, "m1")},
+		"none at all":   {plan.Change{Notices: &no, WaitlistMail: &no}, byChat(0, "m1")},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			f := waiting(t, "m1", "s1")
+			tc.change.Messages = number(5)
+			f.excepts(0, tc.change)
+			r := f.starts(setup{})
+			r.looks()
+			f.is("ORG-AC20 there is", f.where(0), "m1 in, s1 in")
+			f.hasTold("ORG-R16 with that plan", tc.want...)
+			f.allows(0, 5)
+			f.later(night.Add(day))
+			r.looks()
+			r.round()
+			f.hasTold("ORG-R16 with emails again", tc.want...)
+		})
+	}
+}
+
+// TestEachWayOfSendingIsNotedOnItsOwn: the mail server takes nothing for a while. The chat is
+// told once, and the email goes out with a later round. Marked as spam and given back, there
+// is nothing left to tell.
+func TestEachWayOfSendingIsNotedOnItsOwn(t *testing.T) { // ORG-AC20, ORG-R13
+	t.Parallel()
+	for name, tc := range map[string]struct {
+		refused, first string
+		rest           []string
+	}{
+		"no email arrives": {"email", "chat", append(byEmail(0, "m1"), welcomed("s1")...)},
+		"no chat answers":  {"chat", "email", byChat(0, "m1")},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			f := waiting(t, "m1", "s1")
+			f.answers(func(line string) error {
+				if strings.HasPrefix(line, tc.refused) {
+					return errors.New("not now")
+				}
+				return nil
+			})
+			f.allows(0, 5)
+			r := f.starts(setup{})
+			r.looks()
+			for _, line := range f.asTold() {
+				if !strings.HasPrefix(line, tc.first) {
+					t.Fatalf("it was refused and told all the same: %s", line)
+				}
+			}
+			f.answers(nil)
+			f.later(night.Add(day))
+			r.round()
+			all := append(both(0, "m1"), welcomed("s1")...)
+			f.hasTold("ORG-AC20 the night after, with what was missing: "+strings.Join(tc.rest, ", "), all...)
+
+			for range 2 {
+				f.fills(0, func(s *store.Store) error {
+					a := store.Allow(f.now(), 5, 5, theirDays)
+					if _, err := s.HoldByHand("m1", "zz-ada", a); err != nil {
+						return err
+					}
+					_, err := s.ReleaseHeld([]string{"m1"}, a)
+					return err
+				})
+				f.later(f.now().Add(day))
+				r.round()
+			}
+			f.hasTold("ORG-AC20 marked as spam and given back twice", all...)
+		})
+	}
+}
+
+// TestANoticeThatNeverArrivesIsGivenUp: it is tried again, and not every night for good.
+func TestANoticeThatNeverArrivesIsGivenUp(t *testing.T) { // ORG-AC20
+	t.Parallel()
+	f := waiting(t, "m1", "s1")
+	var mu sync.Mutex
+	tries := map[string]int{}
+	f.answers(func(line string) error {
+		mu.Lock()
+		defer mu.Unlock()
+		tries[line]++
+		return errors.New("no such address")
+	})
+	f.allows(0, 5)
+	r := f.starts(setup{})
+	r.looks()
+	nights := func(n int) string {
+		for range n {
+			f.later(f.now().Add(day))
+			r.round()
+		}
+		mu.Lock()
+		defer mu.Unlock()
+		return fmt.Sprint(tries)
+	}
+	first := nights(1)
+	tenth := nights(9)
+	for line, n := range tries {
+		if n < 2 {
+			t.Errorf("ORG-AC20 %q was tried %d times in ten nights (%s after the first), want it tried again", line, n, first)
+		}
+	}
+	if len(tries) != 3 {
+		t.Errorf("ORG-AC20 these were tried: %v; want an email, a chat and a confirmation", tries)
+	}
+	if last := nights(3); last != tenth {
+		t.Errorf("ORG-AC20 after ten nights it had tried %s, and after thirteen %s; want an end", tenth, last)
+	}
+}
+
+// TestWhatNotSpamLeftUnsentIsSentByTheRound: the program died after a person gave held
+// messages back. One that was in the inbox before had its notice then.
+func TestWhatNotSpamLeftUnsentIsSentByTheRound(t *testing.T) { // ORG-AC20, ORG-AC27
+	t.Parallel()
+	f := newFolder(t, 1)
+	came := night.Add(-day)
+	f.comes(0, 9, came, "m-read", "s-read")
+	f.holds(0, came, store.Allow(came, 9, 9, theirDays), "h1", "h2", "h-stays")
+	f.fills(0, func(s *store.Store) error {
+		a := store.Allow(night.Add(-time.Hour), 9, 9, theirDays)
+		if _, err := s.HoldByHand("m-read", "zz-ada", a); err != nil {
+			return err
+		}
+		out, err := s.ReleaseHeld([]string{"h1", "h2", "m-read"}, a)
+		if len(out.In) != 3 {
+			t.Errorf("given back were %d, want 3", len(out.In))
+		}
+		return err
+	})
+	r := f.starts(setup{})
+	r.round()
+	f.hasTold("ORG-AC20 after the round", both(0, "h1", "h2")...)
+	f.is("ORG-AC20 there is", f.where(0), "h-stays held, h1 in, h2 in, m-read in, s-read in")
+	f.later(night.Add(day))
+	r.round()
+	f.hasTold("ORG-AC20 the night after", both(0, "h1", "h2")...)
+}
+
+// TestWithoutAMailServerTheChatIsTold.
+func TestWithoutAMailServerTheChatIsTold(t *testing.T) { // ORG-AC20
+	t.Parallel()
+	f := waiting(t, "m1", "s1")
+	f.allows(0, 5)
+	r := f.starts(setup{noMail: true})
+	r.looks()
+	f.is("ORG-AC20 there is", f.where(0), "m1 in, s1 in")
+	f.hasTold("ORG-AC20 without a mail server", byChat(0, "m1")...)
+}
