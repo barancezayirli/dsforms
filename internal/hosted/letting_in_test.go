@@ -234,6 +234,41 @@ func TestANoticeGoesWhereTheFormSaysNow(t *testing.T) { // ORG-AC20, ORG-R13, OR
 	}
 }
 
+// TestWhatHadNobodyToTellIsNotToldLater: a form without an email or a chat, or a waitlist
+// without a confirmation, gets one after the message or sign-up was let in.
+func TestWhatHadNobodyToTellIsNotToldLater(t *testing.T) { // ORG-AC20, ORG-D15
+	t.Parallel()
+	const noEmail, noChat, noWords = "UPDATE forms SET email_to = ''", "UPDATE forms SET webhook_url = ''", "UPDATE waitlists SET confirm_subject = ''"
+	for name, tc := range map[string]struct {
+		without []string
+		want    []string
+	}{
+		"no email":        {[]string{noEmail}, append(byChat(0, "m1"), welcomed("s1")...)},
+		"no chat":         {[]string{noChat}, append(byEmail(0, "m1"), welcomed("s1")...)},
+		"no confirmation": {[]string{noWords}, both(0, "m1")},
+		"none of them":    {[]string{noEmail, noChat, noWords}, nil},
+	} {
+		for _, who := range []string{look, round} {
+			t.Run(name+", "+who, func(t *testing.T) {
+				t.Parallel()
+				f := waiting(t, "m1", "s1")
+				f.sql(0, tc.without...)
+				f.allows(0, 5)
+				r := f.starts(setup{})
+				r.sendsBy(who)
+				f.is("ORG-AC20 there is", f.where(0), "m1 in, s1 in")
+				f.hasTold("ORG-D15 with who was there to be told", tc.want...)
+				f.sql(0, "UPDATE forms SET email_to = 'late@people.example', webhook_url = 'http://hook.example/late'", "UPDATE waitlists SET confirm_subject = 'Late'")
+				f.allows(0, 6)
+				r.looks()
+				f.later(night.Add(day))
+				r.round()
+				f.hasTold("ORG-D15 with somebody there by now", tc.want...)
+			})
+		}
+	}
+}
+
 // TestAPlanWithoutEmailsSendsNone: the chat is told all the same, and nothing comes later,
 // when the plan has emails again.
 func TestAPlanWithoutEmailsSendsNone(t *testing.T) { // ORG-AC20, ORG-AC25, ORG-R16
