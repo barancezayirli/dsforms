@@ -20,7 +20,7 @@ No real plan number stands here or in a test. Where a case needs one, the test m
 - W9: T16      (looks at every page, so it comes last)
 
 ### T1 · Code: accounts and work are two things
-Status: todo
+Status: done
 Covers: ORG-AC29 (part)
 Depends on: none
 Touches: internal/store, internal/dbconn (new), internal/access (new)
@@ -48,7 +48,7 @@ Produces: `internal/dbconn` (opening a database, its queue of writers, the copy 
 - ORG-AC29: a rush of messages is written while someone signs in and a token is used → one queue for the file as today; nothing is refused as "busy" (default)
 
 #### Criteria
-- [ ] ORG-AC29 (the move changed nothing)
+- [x] ORG-AC29 (the move changed nothing): `T1-same.go` gives 0 on 55d7509, run again by the lead; phase 1's tests with other names of packages; an install made by the 1.3.0 program opened by the lead
 
 ### T2 · Links: a page knows where it lives
 Status: todo

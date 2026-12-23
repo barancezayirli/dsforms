@@ -23,3 +23,4 @@
 - 2026-12-23 00:10 T1 fix round built d857ecb; the lead tried it again: the upgrade from 1.3.0 as before, and each kind of file refuses the other and leaves it untouched; the last test changes are being accepted
 - 2026-12-23 00:11 T2 built 77b5cc9; 1,493 answers of an install the same as before, 726 browser tests passed; review started
 - 2026-12-23 00:17 T2 reviewed: 0 critical, 1 important (an action on a form that is not there must answer "not found"), 3 minor; all taken
+- 2026-12-23 00:24 T1's last test changes accepted, gate 6 of 6 at b2b63df; merged
