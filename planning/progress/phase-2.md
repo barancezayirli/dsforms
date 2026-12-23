@@ -38,3 +38,5 @@
 - 2026-12-23 01:45 T3 fix round: tests c3cb20f (20 red); build started
 - 2026-12-23 01:47 T6 tests 0360ca3 (18 red); fix/e2e-both begins, T6's build after it
 - 2026-12-23 01:58 fix/e2e-both merged (gate 6 of 6 at ff894e8, start.spec.ts on macOS and Linux); T6's build started. Three tests of start.spec.ts that use a port again just after it was freed: mended with T5's tests
+- 2026-12-23 02:08 T2 done: gates passed at a58206a
+- 2026-12-23 02:08 T3 fix round built (454c879); tried by the lead on the real code: one mailbox is one account, a link works once, an owner is always left, who may take an invite back, files for their owner alone. One changed test is with the test author, then the gate
