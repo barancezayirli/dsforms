@@ -24,3 +24,9 @@ In the session's scratchpad, `p2t11-shots.aCHg69`: the choice (with and without 
 ## Left for later
 
 - T9, at the merge: from "Name your organization" back to the app's question.
+
+## Gate, and what is open
+
+- `run-gates.sh`: exit 1 at the test check, which lists `question_test.go` and `e2e/support/hosted.ts` until a test author accepts them. The other steps were run by their own commands: self-test, format and lint pass.
+- `test-changed`: all packages pass but two. Root went over 5 minutes at a load of 150; alone with `-race` it passes (202 s, 91.5%). `internal/underway` passes alone 6 of 6: two child test processes wrote one coverage file.
+- Browser tests: 769 of 770. `accounts.spec.ts` "every page, form and sentence that only the service has" does not open the page of approving, so it sees none of the words `partsOf` names for it. It needs a test author.
