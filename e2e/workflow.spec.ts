@@ -66,11 +66,13 @@ test('T2-AC2: either of the two failing fails the run', () => {
   }
 });
 
-/** Names a Go test can have: "Test" and two letters in every pair, and what is no test but runs with them. */
+/** Names a Go test can have: "Test" and two letters in every pair, more around a later cut, and what is no test but runs with them. */
 function madeUpNames(): string[] {
   const letters = [...'ABCDEFGHIJKLMNOPQRSTUVWXYZ'];
   const pairs = letters.flatMap((first) => ['', ...letters, 'a', 'z', '1', '_'].map((second) => `Test${first}${second}`));
-  return ['Test', 'Test1', 'Test_', 'TestÉ', ...pairs, 'FuzzA', 'FuzzTestAA', 'FuzzZ', 'ExampleA', 'ExampleTestAA', 'ExampleZ'];
+  // A pattern of test.yml cuts at these letters: whoever cuts elsewhere adds the names around the new cut.
+  const cuts = [...[...'abcdefghijklmnopqrstuvwxyz'].map((next) => `TestT${next}`), ...['', ...letters].map((next) => `TestThe${next}`)];
+  return [...new Set(['Test', 'Test1', 'Test_', 'TestÉ', ...pairs, ...cuts]), 'FuzzA', 'FuzzTestAA', 'FuzzZ', 'ExampleA', 'ExampleTestAA', 'ExampleZ'];
 }
 
 /** A Go test program with these names in it. Each test has two of its own, named like tests of other parts. */
