@@ -10,9 +10,8 @@ Built: `internal/orgs`, `hosted.go`, `internal/config/hosted.go`, `service/last.
 - `members` (`hosted.go:253`) sends a signed-in request to its organization only after `Role`. The sign-in
   and sign-out below `/o/{org}` are the door's, for everybody.
 - Settings are read in `internal/config/hosted.go`: `docs/` says nothing about them.
-- A "405" below `/o/{org}` lists its methods in one order; the router's own order is by chance.
-- On hosted: no Users, Backups, account page or database card (`PageData.Hosted`); MCP OAuth is left out;
-  MCP tools are built at an organization's first agent request.
+- A "405" below `/o/{org}` lists its methods in one order. On hosted: no Users, Backups, account page or
+  database card (`PageData.Hosted`), no MCP OAuth; MCP tools are built at the first agent request.
 
 ## Where later pages and calls go
 
@@ -33,11 +32,8 @@ Built: `internal/orgs`, `hosted.go`, `internal/config/hosted.go`, `service/last.
 - T10/T13: nothing on hosted deletes held messages yet, while the quarantine page states the days.
 - T13: a closed organization's due emails wait until somebody opens it.
 
-## Holding up nobody
-
-A write takes its turn, then a connection (`dbconn.Queued`). `underway.Latest` is "written later, newest wins".
-
 ## Checks
 
+A write takes its turn, then a connection (`dbconn.Queued`); `underway.Latest` is "written later, newest wins".
 `T2-same.go 4bc36a6 HEAD`: 1487 answers, 0 not the same. Open, both in tests: three tests play a second window
 on the program's own pool, and take 30 s (`anotherWindow` fixes them); `pages.spec.ts` shows no hosted words.
