@@ -46,7 +46,8 @@ for JSON gets the status, with `{"error": "…"}` for 404, 429, 500 and 503, and
 line of plain text for 400.
 
 A duplicate email returns the original position with `"already_joined": true`.
-No second entry is created.
+No second entry is created. Capitals make no difference: `Ada@example.com` and
+`ada@example.com` are one person. If a list has both from before, both stay.
 
 > **Launch traffic:** `/w/{id}` shares the per-IP rate limiter with form
 > submissions (`RATE_BURST` / `RATE_PER_MINUTE`). If signups arrive through a
@@ -62,6 +63,9 @@ configured.
 The email has the waitlist's name at its top, the subject as its title, and your
 text with its line breaks. A web address you write can be clicked. One with a
 template variable inside it is shown as text, and so is anything a visitor typed.
+
+`{{name}}` is the name the list shows, whichever of the usual field names your
+form gives it, such as `name` or `full_name`.
 
 Signing up needs no proof that the address is one's own, so these emails change
 a person's name. Your list and its export have it as typed.

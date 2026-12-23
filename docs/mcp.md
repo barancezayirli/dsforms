@@ -176,6 +176,9 @@ again before it touches the database.
 nothing can undo, and a token that files spam should not also be able to erase
 the evidence. Give a client `read` unless it needs more.
 
+`list_forms` says whether a form has a webhook and of which kind, never its
+address: whoever has a Slack or Discord address can write to that channel.
+
 ## Limiting a token to certain forms
 
 A token can be bound to the forms it may reach. From **System → API tokens**,

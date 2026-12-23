@@ -42,6 +42,14 @@ goes on after the next start. A waitlist email that was with the mail server
 when the program ended, however it ended, is not sent again: the page lists it as
 one that may have arrived.
 
+## The daily summary
+
+With `DIGEST_TO` set, an email with the messages that wait in the quarantine goes
+out every day at 8:00 in the server's time zone. A container uses UTC; for another
+one, set `TZ`, for example `TZ=Europe/Berlin`. On a day when nothing waits, or
+when the server is off at 8:00, there is no email. The next one has all that
+still waits.
+
 ## Where your data is
 
 Inside the container the data file is in `/data`. With our `docker-compose.yml`

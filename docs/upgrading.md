@@ -163,6 +163,14 @@ A wrong address is still refused.
 **Fewer names held as spam.** The check for random letters now leaves ordinary
 names and words alone, so less waits in the quarantine for that reason.
 
+**Waitlists.** Someone who signs up again with other capitals in their address
+keeps their first place. Lists you have stay as they are. `{{name}}` in an email is
+now also filled when your form calls the field `Name` or `full_name`.
+
+**The daily summary** goes out at 8:00 in the server's time zone, which is UTC in a
+container unless you [set another](operations.md#the-daily-summary). Before, it
+went out 24 hours after the last start.
+
 **The address of a form you deleted.** A visitor who uses it now sees a page that
 says the form is no longer here and that nothing was sent.
 
@@ -171,6 +179,9 @@ in the [proxy settings](deployment.md#reverse-proxy). Without it nginx refuses a
 backup or a form with files over 1 MB.
 
 **Access tokens.** New tokens start with `fwd_`. Your old tokens keep working.
+
+**Agents.** An agent sees that a form has a webhook, not its address.
+Its search now lists the newest messages first.
 
 **Backups.** A backup that you download from the page is named
 `formward-backup-`, then the day. A backup made by command is still named
