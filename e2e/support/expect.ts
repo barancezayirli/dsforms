@@ -77,7 +77,7 @@ export async function expectFitForAFinger(part: Locator, { more = [], atLeast = 
       if (!fits) {
         let [up, down] = [0, 0];
         for (let y = box.top; y < box.bottom; y += 1) if (hits(middle.x, y + 0.5)) [up, down] = [up || y, y + 1];
-        small.push(`"${(what.getAttribute('aria-label') || what.textContent || '').replace(/\s+/g, ' ').trim().slice(0, 60)}": ${Math.round(box.width)} by ${Math.round(box.height)}, and in its middle a press hits ${Math.round(down - up)} of the height`);
+        small.push(`"${(what.getAttribute('aria-label') || what.textContent!.trim() || what.querySelector('input')?.getAttribute('aria-label') || '').replace(/\s+/g, ' ').trim().slice(0, 60)}": ${Math.round(box.width)} by ${Math.round(box.height)}, and in its middle a press hits ${Math.round(down - up)} of the height`);
       }
       for (const [p, top] of scrolled) if (p.scrollTop !== top) p.scrollTo({ top, behavior: 'instant' });
     }
@@ -176,3 +176,49 @@ export const brokenWords = (part: Locator) =>
     }
     return out;
   });
+
+/** The heads of the tables in a part of the page that lie on each other, or leave the column they stand over. */
+export const crowdedHeads = (part: Locator) =>
+  part.evaluate((el) =>
+    [...el.querySelectorAll('table')].flatMap((table) => {
+      const heads = [...table.querySelectorAll('thead th')].filter((th) => th.checkVisibility() && th.textContent!.trim() && !th.querySelector('.unseen')).map((th) => {
+        const range = document.createRange();
+        range.selectNodeContents(th);
+        return { name: `"${th.textContent!.trim()}"`, words: range.getBoundingClientRect(), column: th.getBoundingClientRect() };
+      });
+      return heads.flatMap(({ name, words, column }, i) => [
+        ...(words.right > column.right + 1 || words.left < column.left - 1 ? [`the head ${name}, ${Math.round(words.width)} px wide, stands over a column of ${Math.round(column.width)}`] : []),
+        ...heads.slice(i + 1).filter((next) => Math.min(words.right, next.words.right) - Math.max(words.left, next.words.left) > 1 && Math.min(words.bottom, next.words.bottom) - Math.max(words.top, next.words.top) > 1)
+          .map((next) => `the heads ${name} and ${next.name} lie on each other`),
+      ]);
+    }));
+
+/**
+ * Where a name of up to `long` px is cut, with "…" or at an edge. Each of the names is that long while this looks, since
+ * those of a test are shorter, or much longer; what is in the page is put back at once.
+ */
+export const cutNames = (names: Locator, long = 120) =>
+  names.evaluateAll((all, long) => {
+    const written = all.filter((el) => el.checkVisibility()).map((name) => {
+      const walk = document.createTreeWalker(name, NodeFilter.SHOW_TEXT, (text) => (text.textContent!.trim() ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_SKIP));
+      const text = walk.nextNode()!;
+      return { name, text, was: text.textContent };
+    });
+    if (!written.length) return ['no name is seen'];
+    const one = document.createElement('span');
+    one.style.cssText = 'position: absolute; visibility: hidden; white-space: nowrap;';
+    written[0]!.text.parentElement!.append(one);
+    one.textContent = 'Maximiliane Bergmann-Kowalski';
+    while (one.getBoundingClientRect().width > long) one.textContent = one.textContent!.slice(0, -1);
+    const name = one.textContent!;
+    one.remove();
+    for (const { text } of written) text.textContent = name;
+    const rooms = written.flatMap(({ text }) => {
+      for (let p = text.parentElement; p && !p.matches('tbody, .card'); p = p.parentElement) {
+        if (getComputedStyle(p).overflowX !== 'visible' && p.scrollWidth > p.clientWidth + 1) return [p.clientWidth];
+      }
+      return [];
+    });
+    for (const { text, was } of written) text.textContent = was;
+    return rooms.length ? [`"${name}", at most ${long} px long, is cut to ${Math.min(...rooms)} in ${rooms.length} of ${written.length} entries`] : [];
+  }, long);

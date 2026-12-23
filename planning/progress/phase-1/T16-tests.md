@@ -29,6 +29,8 @@ Asked of every page and state in every-page.spec.ts, and of all 15 lists at 390 
 - W6 `headApart`: "Settings" and "Write to everyone" stand alone at a main column of 448 and 560. W7: look.spec.ts, no page names a key without the script.
 - Green, red on four breaks: at a main column of 700 px and wider the head is one row that stays, below that it scrolls away.
 - What tests share is filled before the first of them and read-only: a message opened there stays new, and a test that changes anything in it fails (support/test.ts).
+- Third round, W10: "a list beside the menu", the 15 lists at 641, 700, 800, 861 and 960 with both menus: heads on their columns, a name of 120 px whole. Red: the inbox and the
+  quarantine, which are also asked at a main column of 639 (stacked, with a phone's rules for a row) and 640 (a table), and in a window of 640 (stacked).
 
 ## For who adds a page, a state or an action
 - A page: `pages` (its route), with its template in `templates`. A state: `states`, with `data` for the app it needs: `full` is a busy app (support/full.ts), read only.

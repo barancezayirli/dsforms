@@ -1,7 +1,7 @@
 import type { Locator, Page } from '@playwright/test';
 import type { App } from './support/app.ts';
 import { inFront, tooPale } from './support/drawn.ts';
-import { brokenWords, expectAccessible, expectFitForAFinger, expectNoSidewaysScroll, headApart, narrow, phone, pushedSideways, stickOut, tablet, wide } from './support/expect.ts';
+import { brokenWords, crowdedHeads, cutNames, expectAccessible, expectFitForAFinger, expectNoSidewaysScroll, headApart, narrow, phone, pushedSideways, stickOut, tablet, wide } from './support/expect.ts';
 import { everywhere, type Full } from './support/full.ts';
 import { byKeyboard } from './support/keyboard.ts';
 import { menuButton } from './support/menu.ts';
@@ -123,27 +123,62 @@ const main = (page: Page) => page.getByRole('main');
 /** Where something is, whole. */
 const boxOf = async (what: Locator) => (await what.boundingBox())!;
 
+/** How wide the main column is. */
+const column = (page: Page) => page.locator('.main').evaluate((el) => el.getBoundingClientRect().width);
+
+/** Chooses the menu by hand, so that it keeps its width at every width of the window; says that width. */
+async function chooseMenu(page: Page, menu: 'narrow' | 'wide'): Promise<number> {
+  const beside = async () => page.viewportSize()!.width - (await column(page));
+  let isNarrow = (await beside()) < 150;
+  do {
+    await menuButton(page).click();
+    isNarrow = !isNarrow;
+    await expect.poll(async () => (await beside()) < 150, { message: 'the menu is narrow' }).toBe(isNarrow);
+  } while (isNarrow !== (menu === 'narrow'));
+  return beside();
+}
+
+/** Each list, a row of it, and what of the row stands under what. */
+const lists: Record<string, [path: (d: Full) => string, row: string, ...parts: string[]]> = {
+  'an inbox': [(d) => `/admin/forms/${d.busy.id}?size=100`, '.list-inbox tbody tr', '.person-name', '.person-email', '.cell-preview', '.cell-signals'],
+  'the quarantine': [() => '/admin/quarantine?size=100', '.list-held tbody tr', '.person-name', '.person-email', '.cell-signals', '.cell-form'],
+  'the forms': [() => '/admin/forms', '.card-form', '.card-name', '.card-name + .muted', '.card-nums', '.card-actions'],
+  'the forms on Overview': [() => '/admin', '.row-lists tbody tr', 'td:first-child', '[data-label="Received"]', '[data-label="Held"]', '[data-label="Unread"]', '[data-label="Read rate"]'],
+  'the newest messages': [() => '/admin', '.recent-row', '.recent-top', '.recent-line'],
+  'the block rules': [() => '/admin/rules', '.list tbody tr', '.rule-value', 'td .tag', '[data-label="Blocked"]', '[data-label="Added"]'],
+  'the allowed addresses': [() => '/admin/rules', '.rule-allowed', '.rule-value', '.rule-value + .dim'],
+  'the signups': [(d) => `/admin/waitlists/${d.crowd.id}`, '.list tbody tr', '.person-name', '.person-email', '[data-label="Position"]', '[data-label="Joined"]'],
+  'the waitlists': [() => '/admin/waitlists', '.card-form', '.card-name', '.card-name + .muted', '.card-nums', '.card-actions'],
+  'the users': [() => '/admin/users', '.list tbody tr', '.person-name', '.person-email', '[data-label="Added"]'],
+  'the access tokens': [() => '/admin/tokens', '.card:has(h2:text-is("Tokens")) tbody tr', '.person-name', '[data-label="May"]', '[data-label="Forms"]', '[data-label="Last used"]', '[data-label="Until"]'],
+  'the connected apps': [() => '/admin/tokens', '.card:has(h2:text-is("Connected apps")) tbody tr', '.person-name', '.list-under', '[data-label="May"]', '[data-label="Forms"]', '[data-label="Connected"]', '[data-label="Last used"]'],
+  'the emails sent before': [(d) => `/admin/waitlists/${d.crowd.id}/broadcast`, '.recent-row', '.person-name', '.step-how'],
+  'the people an email did not reach': [(d) => `/admin/waitlists/${d.crowd.id}/broadcasts/${d.sent.failed}`, '.list tbody tr', 'td:first-child', '[data-label="Why"]'],
+  'what a search found': [() => `/admin/search?q=${everywhere}`, '.recent-row', '.recent-top', '.recent-line'],
+};
+
+/** What of the entries of a list does not stand under what comes before it, or leaves its entry. */
+const notInOrder = (rows: Locator, parts: string[]) =>
+  rows.evaluateAll((all, parts) => all.flatMap((entry) => {
+    const at = `"${entry.textContent!.replace(/\s+/g, ' ').trim().slice(0, 40)}"`;
+    const boxes = parts.map((part) => ({ part, el: entry.querySelector(part) })).filter(({ part, el }) => el || part === '.person-email').filter(({ el }) => !el || el.checkVisibility())
+      .map(({ part, el }) => {
+        // What is written there: a name has room around it for a finger, over its neighbours.
+        const range = document.createRange();
+        if (el) range.selectNodeContents(el);
+        const [own, words] = [el?.getBoundingClientRect(), range.getBoundingClientRect()];
+        return { part, box: own && { left: own.left, right: own.right, top: Math.max(own.top, words.top), bottom: Math.min(own.bottom, words.bottom) } };
+      }).filter((p) => p.box);
+    const missing = parts.length - boxes.length > 1 ? [`${at}: only ${boxes.map((b) => b.part)}`] : [];
+    const under = boxes.slice(1).flatMap(({ part, box }, i) => (box!.top >= boxes[i]!.box!.bottom - 1 ? [] : [`${at}: ${part} at ${Math.round(box!.top)} is not under ${boxes[i]!.part}, which ends at ${Math.round(boxes[i]!.box!.bottom)}`]));
+    const { left, right } = entry.getBoundingClientRect();
+    const beside = boxes.filter(({ box }) => box!.left < left - 1 || box!.right > right + 1).map(({ part }) => `${at}: ${part} leaves the entry`);
+    return [...missing, ...under, ...beside, ...(left < 0 || right > innerWidth ? [`${at}: from ${left} to ${right} of ${innerWidth}`] : [])];
+  }), parts);
+
 test.describe('in a busy app, on a phone', () => {
   test.use({ ...apps.full.use, viewport: phone });
 
-  /** Each list, a row of it, and what of the row stands under what. */
-  const lists: Record<string, [path: (d: Full) => string, row: string, ...parts: string[]]> = {
-    'an inbox': [(d) => `/admin/forms/${d.busy.id}?size=100`, '.list-inbox tbody tr', '.person-name', '.person-email', '.cell-preview', '.cell-signals'],
-    'the quarantine': [() => '/admin/quarantine?size=100', '.list-held tbody tr', '.person-name', '.person-email', '.cell-signals', '.cell-form'],
-    'the forms': [() => '/admin/forms', '.card-form', '.card-name', '.card-name + .muted', '.card-nums', '.card-actions'],
-    'the forms on Overview': [() => '/admin', '.row-lists tbody tr', 'td:first-child', '[data-label="Received"]', '[data-label="Held"]', '[data-label="Unread"]', '[data-label="Read rate"]'],
-    'the newest messages': [() => '/admin', '.recent-row', '.recent-top', '.recent-line'],
-    'the block rules': [() => '/admin/rules', '.list tbody tr', '.rule-value', 'td .tag', '[data-label="Blocked"]', '[data-label="Added"]'],
-    'the allowed addresses': [() => '/admin/rules', '.rule-allowed', '.rule-value', '.rule-value + .dim'],
-    'the signups': [(d) => `/admin/waitlists/${d.crowd.id}`, '.list tbody tr', '.person-name', '.person-email', '[data-label="Position"]', '[data-label="Joined"]'],
-    'the waitlists': [() => '/admin/waitlists', '.card-form', '.card-name', '.card-name + .muted', '.card-nums', '.card-actions'],
-    'the users': [() => '/admin/users', '.list tbody tr', '.person-name', '.person-email', '[data-label="Added"]'],
-    'the access tokens': [() => '/admin/tokens', '.card:has(h2:text-is("Tokens")) tbody tr', '.person-name', '[data-label="May"]', '[data-label="Forms"]', '[data-label="Last used"]', '[data-label="Until"]'],
-    'the connected apps': [() => '/admin/tokens', '.card:has(h2:text-is("Connected apps")) tbody tr', '.person-name', '.list-under', '[data-label="May"]', '[data-label="Forms"]', '[data-label="Connected"]', '[data-label="Last used"]'],
-    'the emails sent before': [(d) => `/admin/waitlists/${d.crowd.id}/broadcast`, '.recent-row', '.person-name', '.step-how'],
-    'the people an email did not reach': [(d) => `/admin/waitlists/${d.crowd.id}/broadcasts/${d.sent.failed}`, '.list tbody tr', 'td:first-child', '[data-label="Why"]'],
-    'what a search found': [() => `/admin/search?q=${everywhere}`, '.recent-row', '.recent-top', '.recent-line'],
-  };
   for (const [name, [path, row, ...parts]] of Object.entries(lists)) {
     test(`GRD-AC32: ${name}: each entry reads from top to bottom, and nothing of it is cut off at the side`, async ({ page, full }) => {
       await signIn(page);
@@ -151,23 +186,7 @@ test.describe('in a busy app, on a phone', () => {
       const rows = main(page).locator(row);
       expect(await rows.count(), 'entries').toBeGreaterThan(0);
       for (const part of parts) expect(await rows.locator(part).filter({ visible: true }).count(), `${part} is in an entry`).toBeGreaterThan(0);
-      const wrong = await rows.evaluateAll((all, parts) => all.flatMap((entry) => {
-        const at = `"${entry.textContent!.replace(/\s+/g, ' ').trim().slice(0, 40)}"`;
-        const boxes = parts.map((part) => ({ part, el: entry.querySelector(part) })).filter(({ part, el }) => el || part === '.person-email').filter(({ el }) => !el || el.checkVisibility())
-          .map(({ part, el }) => {
-            // What is written there: a name has room around it for a finger, over its neighbours.
-            const range = document.createRange();
-            if (el) range.selectNodeContents(el);
-            const [own, words] = [el?.getBoundingClientRect(), range.getBoundingClientRect()];
-            return { part, box: own && { left: own.left, right: own.right, top: Math.max(own.top, words.top), bottom: Math.min(own.bottom, words.bottom) } };
-          }).filter((p) => p.box);
-        const missing = parts.length - boxes.length > 1 ? [`${at}: only ${boxes.map((b) => b.part)}`] : [];
-        const under = boxes.slice(1).flatMap(({ part, box }, i) => (box!.top >= boxes[i]!.box!.bottom - 1 ? [] : [`${at}: ${part} at ${Math.round(box!.top)} is not under ${boxes[i]!.part}, which ends at ${Math.round(boxes[i]!.box!.bottom)}`]));
-        const { left, right } = entry.getBoundingClientRect();
-        const beside = boxes.filter(({ box }) => box!.left < left - 1 || box!.right > right + 1).map(({ part }) => `${at}: ${part} leaves the entry`);
-        return [...missing, ...under, ...beside, ...(left < 0 || right > innerWidth ? [`${at}: from ${left} to ${right} of ${innerWidth}`] : [])];
-      }), parts);
-      expect(wrong).toEqual([]);
+      expect(await notInOrder(rows, parts)).toEqual([]);
     });
 
     test(`GRD-AC32, GRD-R12: ${name}: at 390 and 320 a finger has 44 px for each action of an entry, no word is broken inside, and the ring of the focus runs through no words`, async ({ page, full }) => {
@@ -239,6 +258,49 @@ for (const name of ['sign in', 'consent']) {
   });
 }
 
+test.describe('GRD-AC31, GRD-AC32: a list beside the menu', () => {
+  test.use(apps.full.use);
+  /** These two are stacked as on a phone while the main column is narrower than this. */
+  const [stacking, room] = [['an inbox', 'the quarantine'], 640];
+
+  for (const [name, [path, row, ...parts]] of Object.entries(lists)) {
+    const stacks = stacking.includes(name);
+    test(`${name}: from 641 to 960 px, with the narrow and the wide menu, each head has its column, and a short name is whole${stacks ? `; under ${room} px of main column each entry reads from top to bottom, as on a phone` : ''}`, async ({ page, full: { d } }) => {
+      await page.emulateMedia({ reducedMotion: 'reduce' });
+      await page.setViewportSize(wide);
+      await signIn(page);
+      await page.goto(path(d));
+      const [rows, list] = [main(page).locator(row), row.replace(/ tbody tr$/, '')];
+      expect(await rows.count(), 'entries').toBeGreaterThan(0);
+      const wrong: string[] = [];
+      for (const menu of ['narrow', 'wide'] as const) {
+        await page.setViewportSize(wide);
+        const menuWidth = await chooseMenu(page, menu);
+        const [under, from] = [room - 1 + menuWidth, room + menuWidth];
+        // At 640 the window is a phone's, which has no menu beside the list, and the list is stacked there as before.
+        for (const width of [...(stacks ? [640, under, from] : []), 641, 700, 800, 861, 960]) {
+          await page.setViewportSize({ width, height: 800 });
+          const inMain = Math.round(await column(page));
+          const say = (all: string[]) => wrong.push(...all.map((one) => `${width} px, main column of ${inMain}: ${one}`));
+          say(await crowdedHeads(main(page)));
+          say(await cutNames(rows.locator(parts[0]!)));
+          if (!stacks) continue;
+          const table = (await tables(page, 'main')).length > 0;
+          const stacked = width <= 640 || inMain < room;
+          if (table === stacked) say([table ? 'the list is a table still' : 'the list is no table']);
+          if (table || !stacked) continue;
+          say(await notInOrder(rows, parts));
+          say(await brokenWords(main(page).locator(list)));
+          await expectFitForAFinger(main(page).locator(list), { atLeast: 1 }).catch((e: Error) => say([`a finger: ${e.message}`]));
+          // The narrowest and the widest that is stacked: the walk with the keyboard takes the longest.
+          if (width === 641 || width === under) say((await byKeyboard(page, list)).map((one) => `the keyboard: ${one}`));
+        }
+      }
+      expect(wrong).toEqual([]);
+    });
+  }
+});
+
 test.describe('GRD-R12: the head of the page and the focus', () => {
   test.use(apps.full.use);
   // The head stays in sight only where the main column has room for one row of it (static/app.css, @container).
@@ -258,20 +320,13 @@ test.describe('GRD-R12: the head of the page and the focus', () => {
         await page.setViewportSize({ ...wide, height: 500 });
         await signIn(page);
         await page.goto(path(d));
-        const column = () => page.locator('.main').evaluate((el) => el.getBoundingClientRect().width);
-        const beside = async () => page.viewportSize()!.width - (await column());
-        // Chosen by hand either way, so that the menu keeps its width at every width of the window.
-        for (const want of menu === 'narrow' ? ['narrow'] : ['narrow', 'wide']) {
-          await menuButton(page).click();
-          await expect.poll(async () => (await beside()) < 150, { message: `the menu is ${want}` }).toBe(want === 'narrow');
-        }
-        const menuWidth = await beside();
+        const menuWidth = await chooseMenu(page, menu);
 
         const wrong: string[] = [];
         for (const wanted of [448, 560, room - 1, room, 860, 1028]) {
           if (wanted + menuWidth <= 640) continue; // a phone, which has no menu beside the page
           await page.setViewportSize({ width: Math.round(wanted + menuWidth), height: 500 });
-          expect(Math.round(await column()), 'the main column is as wide as the test wants it').toBe(wanted);
+          expect(Math.round(await column(page)), 'the main column is as wide as the test wants it').toBe(wanted);
           const say = (what: string) => wrong.push(`main column of ${wanted} px: ${what}`);
           await page.evaluate(() => scrollTo({ top: 0, behavior: 'instant' }));
           const middles = await head(page).evaluate((el) =>
