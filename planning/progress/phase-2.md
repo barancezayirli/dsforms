@@ -67,3 +67,4 @@
 - 2026-12-23 07:31 T8 done: gates passed at a2ad128
 - 2026-12-23 08:46 T10's second half built (04ff2b6), its changed test lists accepted (78a16d9), reviewed: 0 critical, 5 important (four of them sentences or a list that say what is not so), 6 minor; all taken
 - 2026-12-23 09:42 T10 merged whole (aa73073). By the lead, in the built program, a plan of 20 messages and 2 forms: 100 messages at once, 100 the same answers, 20 in the inbox, 80 wait; 60 spam at once, 20 to be read, 40 with their score alone; no word of the 120 on 104 pages or in the export; 20 forms at once, one made; the main database held shut, a message is stored without waiting for it; no word of a visitor in the log
+- 2026-12-23 10:04 gate of T10's merge: stopped at 5 of 6 on a test of T5 that asked for a number at the wrong moment (one organization is still being closed); mended (64d04af). The whole gate runs again with T7, for both

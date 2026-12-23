@@ -554,6 +554,7 @@ Produces: nothing
 - ORG-AC30: 3,000 organizations with random requests, traffic on 200 at once, more than may be open → every message thanked for is stored once in its own; memory and open files under the numbers of the design (design E12)
 - ORG-AC30: the same with a stop and a start in the middle → nothing thanked for is missing (design E13)
 - ORG-AC29: self-hosted: the same list of routes → no address with an organization, no sign-up, no plan (ORG-R18)
+- ORG-AC30: a round goes through 3,000 organizations while visitors write, on a slow disk too → the files that are open stay under the number of the design, with those that are just being closed; if not, an opening waits once too many are closing (tests of T5, E12)
 
 #### Criteria
 - [ ] ORG-AC9
