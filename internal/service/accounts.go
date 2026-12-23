@@ -17,10 +17,14 @@ type Terms struct {
 }
 
 // CreateAccount makes an account with the version of the terms that was accepted, all of it
-// or nothing. No other way makes one.
+// or nothing. No other way makes one. Its user name is the email as readEmail gives it.
 func (m *Main) CreateAccount(email, password, terms string) (access.User, error) {
 	if sender.TrimBlank(terms) == "" {
 		return access.User{}, ErrNoTerms
+	}
+	email, err := readEmail(email)
+	if err != nil {
+		return access.User{}, fmt.Errorf("create account: %w", err)
 	}
 	now := m.now()
 	u, err := access.CreateUserWith(m.Accounts, email, password, now, func(tx *sql.Tx, id string) error {
@@ -31,6 +35,28 @@ func (m *Main) CreateAccount(email, password, terms string) (access.User, error)
 		return access.User{}, failed("create account", err)
 	}
 	return u, nil
+}
+
+// GetUserByUsername is the account of the mailbox that an email names.
+func (m *Main) GetUserByUsername(email string) (access.User, error) {
+	// What is no email is read as "", which no account has.
+	address, _ := readEmail(email)
+	return m.Accounts.GetUserByUsername(address)
+}
+
+// CheckPassword is who signs in with this email and password.
+func (m *Main) CheckPassword(email, password string) (access.User, error) {
+	address, _ := readEmail(email) // as above: the answer, and its cost, of an unknown one
+	return m.Accounts.CheckPassword(address, password)
+}
+
+// DeleteUser deletes an account, with all that is its alone. The last owner of an
+// organization stays: ErrLastOwner.
+func (m *Main) DeleteUser(id string) error {
+	if err := m.Accounts.DeleteUser(id); err != nil {
+		return failed("delete account", err)
+	}
+	return nil
 }
 
 // AcceptedTerms is what an account accepted when it was made.

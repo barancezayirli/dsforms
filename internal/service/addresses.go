@@ -3,6 +3,8 @@ package service
 import (
 	"fmt"
 	"time"
+
+	"github.com/barancezayirli/formward/internal/dbconn"
 )
 
 // AddressOf is what a visitor's request is sent to.
@@ -16,8 +18,8 @@ const (
 // AddAddress notes whose a form or a waitlist is, before that is made in the organization's
 // own database. An id is for one of them: ErrAddressTaken.
 func (m *Main) AddAddress(organization string, of AddressOf, id string) error {
-	res, err := m.db.Exec("INSERT INTO addresses (id, organization_id, kind) SELECT ?, id, ? FROM organizations WHERE id = ?",
-		id, of, organization)
+	res, err := m.db.Exec("INSERT INTO addresses (id, organization_id, kind, added_at) SELECT ?, id, ?, ? FROM organizations WHERE id = ?",
+		id, of, dbconn.Timestamp(m.now()), organization)
 	if err != nil {
 		return failed("add address", err)
 	}
@@ -53,4 +55,11 @@ type Address struct {
 }
 
 // Addresses is the forms and waitlists of an organization that are not gone, the oldest first.
-func (m *Main) Addresses(organization string) ([]Address, error) { panic("todo") }
+func (m *Main) Addresses(organization string) ([]Address, error) {
+	out, err := all(m.db, func(sc dbconn.RowScanner) (a Address, err error) { return a, sc.Scan(&a.ID, &a.Of, &a.Since) },
+		"SELECT id, kind, added_at FROM addresses WHERE organization_id = ? AND gone = 0 ORDER BY added_at, id", organization)
+	if err != nil {
+		return nil, fmt.Errorf("list addresses: %w", err)
+	}
+	return out, nil
+}

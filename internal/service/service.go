@@ -78,7 +78,7 @@ func Open(dir string) (*Main, error) {
 		if err := noOrganizations(dir); err != nil {
 			return nil, fmt.Errorf("the main database %s is missing or empty, and no new one is made: %w", name, err)
 		}
-		if err := dbconn.Create(name); err != nil {
+		if err := dbconn.CreatePrivate(name); err != nil {
 			return nil, err
 		}
 	}
@@ -206,6 +206,10 @@ var rules = []struct {
 	says string
 	is   error
 }{
+	{saysNoTerms, ErrNoTerms},
+	{saysNotAnEmail, ErrNotAnEmail},
+	{saysOwnersInvite, ErrOwnersInvite},
+	{saysNoMember, ErrNoMember},
 	{saysLastOwner, ErrLastOwner},
 	{saysOneOnFirstPlan, ErrOneOnFirstPlan},
 	{saysMayNotInvite, ErrMayNotInvite},

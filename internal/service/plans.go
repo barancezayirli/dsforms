@@ -110,11 +110,17 @@ func changedPlan(tx *sql.Tx, id string, c PlanChange) (Plan, error) {
 
 func newPlan(tx *sql.Tx, id string, c PlanChange) (Plan, error) {
 	const all = "there is no plan with this id, and a new one needs every setting"
-	if c.Name == nil {
-		return Plan{}, errors.New(all + ": name: left out")
+	name := ""
+	if c.Name != nil {
+		name = *c.Name
 	}
-	made, err := plan.New(*c.Name, c.Change)
-	if err != nil {
+	made, err := plan.New(name, c.Change)
+	switch {
+	case c.Name == nil && err != nil: // the name, with whatever else is left out
+		return Plan{}, fmt.Errorf("%s: name, %w", all, err)
+	case c.Name == nil:
+		return Plan{}, errors.New(all + ": name: left out")
+	case err != nil:
 		return Plan{}, fmt.Errorf("%s: %w", all, err)
 	}
 	p := Plan{ID: id, Plan: made}

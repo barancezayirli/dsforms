@@ -33,13 +33,17 @@ func (m *Main) CreateLink(l Link) (raw string, err error) {
 	if l.Until.IsZero() {
 		return "", errors.New("create link: it has no end")
 	}
+	email, err := readEmail(l.Email)
+	if err != nil {
+		return "", fmt.Errorf("create link: %w", err)
+	}
 	raw, hash, err := access.NewLink()
 	if err != nil {
 		return "", fmt.Errorf("create link: %w", err)
 	}
 	_, err = m.db.Exec("INSERT INTO email_links (link_hash, user_id, purpose, email, until) VALUES (?, ?, ?, ?, ?) "+
 		"ON CONFLICT (user_id, purpose) DO UPDATE SET link_hash = excluded.link_hash, email = excluded.email, until = excluded.until",
-		hash, l.UserID, l.For, l.Email, dbconn.Timestamp(l.Until))
+		hash, l.UserID, l.For, email, dbconn.Timestamp(l.Until))
 	if err != nil {
 		return "", failed("create link", err)
 	}

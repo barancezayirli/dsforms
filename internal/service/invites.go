@@ -37,6 +37,9 @@ func (m *Main) CreateInvite(i Invite) (raw string, made Invite, err error) {
 	if i.Until.IsZero() {
 		return "", Invite{}, errors.New("create invite: it has no end")
 	}
+	if i.Email, err = readEmail(i.Email); err != nil {
+		return "", Invite{}, fmt.Errorf("create invite: %w", err)
+	}
 	raw, hash, err := access.NewLink()
 	if err != nil {
 		return "", Invite{}, fmt.Errorf("create invite: %w", err)
@@ -76,16 +79,35 @@ func (m *Main) LookAtInvite(raw string) (Invite, error) {
 // TakeBackInvite ends one of an organization's, and says whether there was one. by is the
 // account that asks: an owner, or an admin for what no owner sent (ErrOwnersInvite). For
 // anybody else it is ErrMayNotInvite.
-func (m *Main) TakeBackInvite(organization, id, by string) (bool, error) {
-	res, err := m.db.Exec("DELETE FROM invites WHERE organization_id = ? AND id = ?", organization, id)
+func (m *Main) TakeBackInvite(organization, id, by string) (taken bool, err error) {
+	err = m.write(func(tx *sql.Tx) error {
+		var role Role
+		err := tx.QueryRow("SELECT role FROM members WHERE organization_id = ? AND user_id = ?", organization, by).Scan(&role)
+		switch {
+		case errors.Is(err, sql.ErrNoRows) || err == nil && role != Owner && role != Admin:
+			return ErrMayNotInvite
+		case err != nil:
+			return err
+		}
+		var owners bool
+		err = tx.QueryRow("SELECT "+ownersInvite+" FROM invites i WHERE i.organization_id = ? AND i.id = ?",
+			dbconn.Timestamp(m.now()), organization, id).Scan(&owners)
+		switch {
+		case errors.Is(err, sql.ErrNoRows):
+			return nil
+		case err != nil:
+			return err
+		case owners && role != Owner:
+			return ErrOwnersInvite
+		}
+		_, err = tx.Exec("DELETE FROM invites WHERE organization_id = ? AND id = ?", organization, id)
+		taken = err == nil
+		return err
+	})
 	if err != nil {
 		return false, fmt.Errorf("take back invite: %w", err)
 	}
-	n, err := res.RowsAffected()
-	if err != nil {
-		return false, fmt.Errorf("take back invite: %w", err)
-	}
-	return n > 0, nil
+	return taken, nil
 }
 
 // Join makes an account a member by an invite, which works once and for its address alone:

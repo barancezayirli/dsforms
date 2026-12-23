@@ -274,6 +274,8 @@ diagram claimed `mail` for two rounds because nobody did, and it claimed
   there when `HOSTED_DIR` is set. Its rules are kept by the database (constraints
   and triggers in `service/schema.go`), and the sentence a person reads is made
   from the refusal, not from a look before the write.
+  Its triggers are dropped and made again at every start, so a corrected one is
+  corrected where it stands.
 - **An install's file holds both; an organization's database has no people.**
   `store.New` and `store.Open` are an install's, `store.OpenWork` an
   organization's. `access` and `dbconn` import nothing of forms and messages.

@@ -9,6 +9,7 @@ package plan
 import (
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 )
 
@@ -85,15 +86,19 @@ func take[T any](to, from *T) {
 }
 
 // New makes a plan of a change that says everything. What is left out, or what
-// Check refuses, is refused by name.
+// Check refuses, is refused by name, all that is left out at once.
 func New(name string, c Change) (Plan, error) {
 	if err := c.Check(); err != nil {
 		return Plan{}, err
 	}
+	var left []string
 	for _, s := range c.settings() {
 		if !s.said {
-			return Plan{}, fmt.Errorf("%s: left out", s.name)
+			left = append(left, s.name)
 		}
+	}
+	if len(left) > 0 {
+		return Plan{}, fmt.Errorf("%s: left out", strings.Join(left, ", "))
 	}
 	return c.Over(Plan{Name: name}), nil
 }

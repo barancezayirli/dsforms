@@ -58,7 +58,7 @@ func start(path string, as kind) (*Store, error) {
 	if err != nil {
 		return nil, fmt.Errorf("open database: %w", err)
 	}
-	if err := dbconn.Create(name); err != nil {
+	if err := as.create(name); err != nil {
 		return nil, err
 	}
 	return open(path, as)

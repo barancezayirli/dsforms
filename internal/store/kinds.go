@@ -21,11 +21,14 @@ type kind struct {
 	// table of people.
 	admits  func(id int32, people bool) error
 	prepare func(*sql.DB) (*Store, error)
+	// create makes the file of a new one.
+	create func(name string) error
 }
 
 var (
-	install = kind{admits: asInstall, prepare: prepare}
-	work    = kind{admits: asWork, prepare: prepareWork}
+	install = kind{admits: asInstall, prepare: prepare, create: dbconn.Create}
+	// An organization's is on a computer of the hosted service, for its owner alone.
+	work = kind{admits: asWork, prepare: prepareWork, create: dbconn.CreatePrivate}
 )
 
 func asInstall(id int32, _ bool) error {
