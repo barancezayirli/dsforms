@@ -3,7 +3,6 @@
 
 /* — the menu of organizations — */
 .switch { position: relative; }
-.sidebar:has(.switch[open]) { z-index: 40; }
 .switch > summary { list-style: none; cursor: pointer; padding-left: 8px; background: var(--well); color: var(--ink); font-weight: 650; }
 .switch > summary::-webkit-details-marker { display: none; }
 .switch > summary:hover { background: var(--wash); }
@@ -15,9 +14,11 @@
 .switch-list .nav-item > .i { color: var(--blue); }
 /* Beside the narrow menu the card is wider than it, so it is not held inside. */
 @media (min-width: 641px) {
+  body.rail .sidebar:has(.switch[open]) { z-index: 40; }
   body.rail .switch-list { position: fixed; top: auto; left: auto; width: calc(var(--sidebar-w) - 28px); }
 }
 @media (min-width: 641px) and (max-width: 860px) {
+  body:not(.rail-manual) .sidebar:has(.switch[open]) { z-index: 40; }
   body:not(.rail-manual) .switch-list { position: fixed; top: auto; left: auto; width: calc(var(--sidebar-w) - 28px); }
 }
 
