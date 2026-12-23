@@ -76,7 +76,7 @@ var AllChecks = []Check{
 
 // Signal is one rule hit that contributed to a submission's score.
 //
-// Signals exist so a held submission can explain itself. Score returns a bare
+// Signals exist so a held submission can explain itself. A score is a bare
 // int, which is enough to decide whether to hold a submission but not enough to
 // review that decision later — and because a false positive is unrecoverable
 // once dropped, the review is the point.
@@ -105,8 +105,10 @@ type Signal struct {
 	Weight int
 }
 
-// Detail returns a submission's weighted spam score alongside every rule hit
-// that contributed to it. Higher is spammier. All matching is case-insensitive.
+// DetailFields returns a submission's weighted spam score alongside every rule
+// hit that contributed to it. Higher is spammier. All matching is
+// case-insensitive. The value in data of a field in files is a file's name,
+// which the check for gibberish leaves out.
 //
 // The signals are ordered deterministically — fields sorted by name, rules
 // within a field in evaluation order, and the whole-submission extra_links hit
@@ -117,25 +119,13 @@ type Signal struct {
 //
 // The weights always sum to the score. The breakdown panel shows both, and a
 // breakdown that does not add up to the number beside it is worse than none.
-func Detail(data map[string]string) (int, []Signal) {
-	return DetailWith(data, nil)
-}
-
-// DetailWith is Detail plus operator-supplied keywords, which the screener
-// takes from the operator's rules.
 //
-// Custom keywords score at the same keywordWeight as the built-in list rather
-// than short-circuiting to a hold. That is deliberate and is the whole reason
-// they run through the scorer: it preserves the rule that a single keyword hit
-// never holds a submission on its own, so an operator who adds an overly broad
-// word does not silently start losing real mail. An operator who genuinely
-// wants an instant hold has block rules for that.
-func DetailWith(data map[string]string, extraKeywords []string) (int, []Signal) {
-	return DetailFields(data, nil, extraKeywords)
-}
-
-// DetailFields is DetailWith for a message with files: the value in data of a
-// field in files is a file's name, which the check for gibberish leaves out.
+// extraKeywords are the operator's. They score at the same keywordWeight as the
+// built-in list rather than short-circuiting to a hold. That is deliberate and
+// is the whole reason they run through the scorer: it preserves the rule that a
+// single keyword hit never holds a submission on its own, so an operator who
+// adds an overly broad word does not silently start losing real mail. An
+// operator who genuinely wants an instant hold has block rules for that.
 func DetailFields(data, files map[string]string, extraKeywords []string) (int, []Signal) {
 	keywords := spamKeywords
 	if len(extraKeywords) > 0 {

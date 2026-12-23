@@ -215,7 +215,7 @@ type SignalTally struct {
 // TopSpamSignals counts which rules fired most over the last n days.
 //
 // It reads the stored spam_signals rows rather than re-scoring anything: the
-// weights in internal/spam can be retuned and the threshold is configurable, so
+// weights in internal/screen can be retuned and the threshold is configurable, so
 // re-scoring old submissions would report reasons that were never applied.
 func (s *Store) TopSpamSignals(days int, forms FormScope) ([]SignalTally, error) {
 	start := firstDay(days, time.Now())

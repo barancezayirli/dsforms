@@ -1,4 +1,4 @@
-// This file is the check for random letters, which Detail folds into the score.
+// This file is the check for random letters, which DetailFields folds into the score.
 // It is a pure predicate: a token in, yes or no out.
 package score
 
@@ -136,14 +136,19 @@ func squeeze(word []byte) []byte {
 	return out
 }
 
-// fieldHasGibberish reports whether value contains at least one gibberish token.
+// gibberishToken returns the first token in value that trips the check,
+// alongside whether one was found, so that the quarantine breakdown can show a
+// reviewer the exact text that held their submission. The token is returned
+// with its original casing: the check reads the capitals, and lowering it here
+// would misreport what matched.
+//
 // Three kinds of token are skipped before scoring:
 //
 //   - URL-shaped tokens (contain "http" or "www."): domains are not put
 //     together as words are, and are not synthetic text.
 //   - Email-shaped tokens: not words for the same reason (a local
 //     part glued to a domain), and — more importantly — correlated with the
-//     other fields. Score adds gibberishWeight per *field*, and a person's email
+//     other fields. gibberishWeight is added per *field*, and a person's email
 //     usually contains their surname while a company's domain usually contains
 //     the company name, so scoring "Sobczyk" once in `name` and again in
 //     "m.sobczyk@sobczyk.pl" turns one signal into the two independent ones the
@@ -154,17 +159,6 @@ func squeeze(word []byte) []byte {
 //     too (see TestRealSpamSamples), and losing a real customer is the worse error.
 //   - Tokens with very few Latin characters: the table knows only the letters
 //     a to z, so it can say nothing about Cyrillic, Arabic, CJK, etc.
-func fieldHasGibberish(value string) bool {
-	_, ok := gibberishToken(value)
-	return ok
-}
-
-// gibberishToken returns the first token in value that trips the check,
-// alongside whether one was found. It exists so Detail can report *which* token
-// fired: fieldHasGibberish found that token already and threw it away, and the
-// quarantine breakdown has to show a reviewer the exact text that held their
-// submission. The token is returned with its original casing: the check reads
-// the capitals, and lowering it here would misreport what matched.
 func gibberishToken(value string) (string, bool) {
 	for _, token := range strings.Fields(value) {
 		if isURLShapedToken(token) || isEmailShapedToken(token) {
