@@ -92,14 +92,25 @@ func (b *Base) shown(r *http.Request, f store.Form) store.Form {
 // refusedNotice is the kind of the notice that says nothing was done.
 const refusedNotice = "refused"
 
-// refusals say what was not done, and what only some do, where "changed" is not the word.
-var refusals = map[roles.Action]struct{ done, what string }{
-	roles.Delete:    {"deleted", "delete messages"},
-	roles.Export:    {"exported", "export"},
-	roles.Forms:     {"changed", "change forms"},
-	roles.Waitlists: {"changed", "change waitlists"},
-	roles.Rules:     {"changed", "change filter rules"},
-	roles.Send:      {"sent", "send to a waitlist"},
+// refusal says what was not done, and what only some do.
+type refusal struct{ notDone, what string }
+
+var refusals = map[roles.Action]refusal{
+	roles.Delete:    {"Nothing was deleted.", "delete messages"},
+	roles.Export:    {"Nothing was exported.", "export"},
+	roles.Forms:     {"Nothing was changed.", "change forms"},
+	roles.Waitlists: {"Nothing was changed.", "change waitlists"},
+	roles.Rules:     {"Nothing was changed.", "change filter rules"},
+	roles.Send:      {"Nothing was sent.", "send to a waitlist"},
+}
+
+// notRemoved is for deleting on a waitlist, where what would go is a person.
+var notRemoved = refusal{"Nobody was removed.", "remove people from a waitlist"}
+
+// section is the part of the app that a request is for: "forms" of /admin/forms/….
+func (b *Base) section(r *http.Request) string {
+	section, _, _ := strings.Cut(strings.TrimPrefix(r.URL.Path, b.Root+"/admin/"), "/")
+	return section
 }
 
 // refusedPage is the page for whoever may not see one.
@@ -130,12 +141,15 @@ func (b *Base) turnAway(w http.ResponseWriter, r *http.Request, a roles.Action) 
 		return
 	}
 	said, ok := refusals[a]
-	if !ok {
-		said.done, said.what = "changed", "do that"
+	switch {
+	case !ok:
+		said = refusal{"Nothing was changed.", "do that"}
+	case a == roles.Delete && b.section(r) == "waitlists":
+		said = notRemoved
 	}
-	words := "Nothing was " + said.done + "."
+	words := said.notDone
 	if name != "" {
-		words += " You are a member of " + name + " now, and only owners and admins " + said.what + "."
+		words += " You are a member of " + isolate(name) + " now, and only owners and admins " + said.what + "."
 	}
 	b.tell(w, refusedNotice, words)
 	http.Redirect(w, r, b.cameFrom(r), http.StatusSeeOther)
@@ -143,8 +157,7 @@ func (b *Base) turnAway(w http.ResponseWriter, r *http.Request, a roles.Action) 
 
 func (b *Base) turnAwayFromPage(w http.ResponseWriter, r *http.Request, name string, helpers []string) {
 	title := "Home"
-	section, _, _ := strings.Cut(strings.TrimPrefix(r.URL.Path, b.Root+"/admin/"), "/")
-	switch section {
+	switch b.section(r) {
 	case "forms", "submissions":
 		title = "Forms"
 	case "waitlists":
@@ -158,7 +171,7 @@ func (b *Base) turnAwayFromPage(w http.ResponseWriter, r *http.Request, name str
 	// The page that was asked for is not the one shown: nothing of the menu is marked.
 	data.Active, data.Crumb = "", ""
 	if name != "" {
-		data.Text = "You are a member of " + name + ": you read messages and mark them."
+		data.Text = "You are a member of " + isolate(name) + ": you read messages and mark them."
 	}
 	for i, one := range helpers {
 		before := ""
@@ -189,8 +202,8 @@ func (b *Base) cameFrom(r *http.Request) string {
 		to += "?" + from.RawQuery
 	}
 	routes := chi.RouteContext(r.Context())
-	// Signing out and a file are no page to be led to.
-	if !urlsafe.Within(to, home) || strings.HasSuffix(from.Path, "/logout") || strings.HasSuffix(from.Path, "/export") ||
+	// A file is no page to be led to.
+	if !urlsafe.Within(to, home) || strings.HasSuffix(from.Path, "/export") ||
 		routes == nil || routes.Routes == nil || !routes.Routes.Match(chi.NewRouteContext(), http.MethodGet, from.Path) {
 		return home
 	}

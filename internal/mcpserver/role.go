@@ -2,17 +2,19 @@ package mcpserver
 
 import (
 	"context"
+	"fmt"
 	"slices"
 
 	"github.com/barancezayirli/formward/internal/roles"
+	"github.com/modelcontextprotocol/go-sdk/jsonrpc"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
 // What the agent of each person may do: what whoever made its token may do now, beside the
 // scopes of the token. The servers are one for everybody, so this is asked at each call.
 
-// toolActions is what each tool asks for. One that is not here is refused to everybody but
-// whoever may do everything.
+// toolActions is what each tool asks for. One that is not here is not there for anybody
+// with a role; whoever may do everything is refused no tool.
 var toolActions = map[string]roles.Action{
 	"list_forms":         roles.Read,
 	"list_submissions":   roles.Read,
@@ -47,21 +49,35 @@ func (s *Server) who(extra *mcp.RequestExtra) roles.Who {
 }
 
 // byRole leaves out of the list what the caller's role may not use, and refuses a call of
-// it before the tool is reached.
+// it before the tool is reached. An install, where everybody may do everything, is answered
+// as by the server alone.
 func (s *Server) byRole(next mcp.MethodHandler) mcp.MethodHandler {
 	return func(ctx context.Context, method string, req mcp.Request) (mcp.Result, error) {
-		may := func(tool string) bool {
-			action, _ := ActionOf(tool)
-			return s.who(req.GetExtra()).Can(action)
+		who := s.who(req.GetExtra())
+		if who == roles.Everything() {
+			return next(ctx, method, req)
 		}
-		if call, ok := req.(*mcp.CallToolRequest); ok && !may(call.Params.Name) {
-			return &mcp.CallToolResult{IsError: true, Content: []mcp.Content{&mcp.TextContent{Text: notTheirRole}}}, nil
+		may := func(tool string) bool {
+			action, ok := ActionOf(tool)
+			return ok && who.Can(action)
+		}
+		if call, ok := req.(*mcp.CallToolRequest); ok {
+			name := call.Params.Name
+			if _, there := ActionOf(name); !there {
+				// In the server's own words for a name it does not know.
+				return nil, &jsonrpc.Error{Code: jsonrpc.CodeInvalidParams, Message: fmt.Sprintf("unknown tool %q", name)}
+			}
+			if !may(name) {
+				return &mcp.CallToolResult{IsError: true, Content: []mcp.Content{&mcp.TextContent{Text: notTheirRole}}}, nil
+			}
 		}
 		result, err := next(ctx, method, req)
 		if list, ok := result.(*mcp.ListToolsResult); ok && err == nil {
-			// The list is the server's own, so what is left out is left out of a copy.
+			// The list is the server's own, so what is left out is left out of a copy. It is
+			// this caller's alone: nothing between may keep it for another.
 			shown := *list
 			shown.Tools = slices.DeleteFunc(slices.Clone(list.Tools), func(t *mcp.Tool) bool { return !may(t.Name) })
+			shown.CacheScope = "private"
 			return &shown, nil
 		}
 		return result, err

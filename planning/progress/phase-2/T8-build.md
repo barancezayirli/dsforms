@@ -8,8 +8,8 @@ action or why it needs none; a button asks the same action as its route.
 - A route of the app, in `appRoutes`: `may(roles.Delete).Post("/admin/…", h.Method)`. The question is
   asked before the form is read. A route that asks nothing: `handler.Open(r, "why").Get(…)`. Outside
   `appRoutes`: `base.Asking(r, action, before)`. `handler.Routes` is what both give.
-- A tool: add it to `toolActions` in `internal/mcpserver/role.go`. One that is missing there is
-  refused to every role.
+- A tool: add it to `toolActions` in `internal/mcpserver/role.go`. One that is missing there is,
+  for every role, a tool that does not exist. An install refuses no tool.
 - A template: `{{if .Can "delete"}}`, `$.Can` inside a `range`. Trim the added lines (`{{- if`) so that
   an install gets the same bytes: `go run planning/progress/phase-2/T2-same.go <before> <after>`.
 - A new action: the table in `internal/roles`, the table of its test, and, where "changed" and "do
@@ -33,3 +33,10 @@ action or why it needs none; a button asks the same action as its route.
 - A member's empty pages say what will show there, with no button.
 - The refused page marks nothing in the menu, as drawn.
 - `service.Role` and `roles.Role` hold the same words; `hosted.go` turns one into the other.
+
+## After the review
+
+- A tool that does not exist is answered in the server's own words for every caller. A list of
+  tools that a role decides says it is for its caller alone (`CacheScope` private).
+- A refusal sets the organization's name apart with `isolate`, which also drops direction signs
+  typed in it. Deleting under `/admin/waitlists` is refused as removing somebody.
