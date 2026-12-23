@@ -35,3 +35,4 @@
 - 2026-12-23 01:26 T3 reviewed: 0 critical, 1 important (one reading of an email address, in the data, not in each caller), 5 minor; all taken; two cases more in T9 and T13
 - 2026-12-23 01:35 T2 merged (gate 6 of 6 at adf99db); the slow test is 2 s now, with the same 299 addresses
 - 2026-12-23 01:43 the merged gate stopped at one browser test of 728: its small server listens on all addresses, and on macOS another test was given the same port on 127.0.0.1. Not the app, not T2; GitHub green on 8580a1d. fix/e2e-both mends it, then the gate runs again for T2
+- 2026-12-23 01:45 T3 fix round: tests c3cb20f (20 red); build started
