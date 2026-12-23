@@ -236,7 +236,7 @@ func (a *Accounts) state(w http.ResponseWriter, status int, d handler.StateData)
 // as they were. The browser can read them.
 func (a *Accounts) cookie(w http.ResponseWriter, name string, life time.Duration, fields ...string) {
 	until := a.Now().Add(life)
-	text := strings.Join(append([]string{name, stamp(until)}, fields...), "\x00")
+	text := joinFields(append([]string{name, stamp(until)}, fields...))
 	http.SetCookie(w, &http.Cookie{Name: name, Value: flash.Seal(a.SecretKey, text), Path: "/", MaxAge: int(life.Seconds()),
 		HttpOnly: true, SameSite: http.SameSiteLaxMode, Secure: strings.HasPrefix(a.BaseURL, "https")})
 }
@@ -257,8 +257,8 @@ func (a *Accounts) sealed(r *http.Request, name string) ([]string, bool) {
 	if !ok {
 		return nil, false
 	}
-	all := strings.Split(text, "\x00")
-	if len(all) < 2 || all[0] != name {
+	all, ok := splitFields(text)
+	if !ok || len(all) < 2 || all[0] != name {
 		return nil, false
 	}
 	until, err := time.Parse(time.RFC3339, all[1])

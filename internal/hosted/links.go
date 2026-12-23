@@ -34,6 +34,10 @@ type linkUse struct {
 // find reads the link of a request, and answers when it no longer works or can't be read.
 func (a *Accounts) find(w http.ResponseWriter, r *http.Request, what service.LinkFor) (linkUse, bool) {
 	u := linkUse{secret: chi.URLParam(r, "secret")}
+	if !access.IsLink(u.secret) {
+		a.tooOld(w, what, http.StatusOK, "")
+		return u, false
+	}
 	var err error
 	u.Link, err = a.Store.LookAtLink(u.secret, what)
 	if err == nil && what != service.ResetPassword {

@@ -64,7 +64,12 @@ func (a *Accounts) inviteFailed(organization, to string) bool {
 // keepInvite takes the secret of a link out of its address. It looks nothing up, so that
 // what it answers says nothing of the invite.
 func (a *Accounts) keepInvite(w http.ResponseWriter, r *http.Request) {
-	a.openedByLink(w, r, chi.URLParam(r, "secret"))
+	secret := chi.URLParam(r, "secret")
+	if !access.IsLink(secret) {
+		a.noMore(w)
+		return
+	}
+	a.openedByLink(w, r, secret)
 	http.Redirect(w, r, "/invite", http.StatusFound)
 }
 
@@ -144,6 +149,9 @@ func (a *Accounts) open(w http.ResponseWriter, r *http.Request, id string) (o op
 		a.noMore(w)
 	case err != nil:
 		a.broke(w, err)
+	// The invite of the secret is asked what it is: what a browser kept is not taken for it.
+	case id != "" && o.invite.ID != id:
+		return o, false, true
 	default:
 		return o, true, true
 	}
