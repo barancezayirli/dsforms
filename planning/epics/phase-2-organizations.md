@@ -131,7 +131,7 @@ Produces: `service.Main` with accounts, organizations, members, invites, email l
 - [ ] ORG-AC14 (what ends with a person)
 
 ### T4 · Plans: what a plan allows
-Status: todo
+Status: done
 Covers: ORG-AC17 (part)
 Depends on: none
 Touches: internal/plan (new)
@@ -153,7 +153,7 @@ Produces: `plan.Plan{Name string; Forms, Users, Messages, HeldDays int; Notices,
 - ORG-AC17: self-hosted → no plan is asked, by a type of its own (`NoLimits`), never by a plan with big numbers (default)
 
 #### Criteria
-- [ ] ORG-AC17 (the numbers in force)
+- [x] ORG-AC17 (the numbers in force): `go test ./internal/plan`, 23 tests; tried by the lead at 9ef027e
 
 ### T5 · Service: the front door
 Status: todo
