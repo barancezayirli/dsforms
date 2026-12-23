@@ -37,10 +37,26 @@ type Store struct {
 }
 
 // New opens a data file, making it when it is not there, and runs migrations.
-func New(path string) (*Store, error) {
+func New(path string) (*Store, error) { return start(path, prepare) }
+
+// Open opens a data file that is there, which New would also do, and never makes
+// one. path is a file's name, whatever characters are in it, or a file: address,
+// whose options are kept.
+func Open(path string) (*Store, error) { return open(path, prepare) }
+
+// OpenWork opens the database of an organization, making it when it is not there. It
+// holds forms, messages and waitlists as an install's does, and nothing about people:
+// whatever is asked of its Accounts is an error.
+func OpenWork(path string) (*Store, error) { return start(path, prepareWork) }
+
+// preparation brings a database that was just opened to where a Store of it starts.
+type preparation func(*sql.DB) (*Store, error)
+
+// start opens the database at path, making its file when it is not there.
+func start(path string, prepare preparation) (*Store, error) {
 	name, _, memory := sqlfile.Parse(path)
 	if memory {
-		return inMemory(path)
+		return inMemory(path, prepare)
 	}
 	name, err := sqlfile.Clean(name)
 	if err != nil {
@@ -49,13 +65,11 @@ func New(path string) (*Store, error) {
 	if err := dbconn.Create(name); err != nil {
 		return nil, err
 	}
-	return Open(path)
+	return open(path, prepare)
 }
 
-// Open opens a data file that is there, which New would also do, and never makes
-// one. path is a file's name, whatever characters are in it, or a file: address,
-// whose options are kept.
-func Open(path string) (*Store, error) {
+// open opens the data file at path, which is there.
+func open(path string, prepare preparation) (*Store, error) {
 	db, pool, err := dbconn.OpenFile(path)
 	if err != nil {
 		return nil, err
@@ -68,12 +82,8 @@ func Open(path string) (*Store, error) {
 	return s, nil
 }
 
-// OpenWork opens the database of an organization, making it when it is not there. It
-// holds forms, messages and waitlists as an install's does, and nothing about people.
-func OpenWork(path string) (*Store, error) { panic("todo") }
-
 // inMemory is a database with no file, which the tests use.
-func inMemory(path string) (*Store, error) {
+func inMemory(path string, prepare preparation) (*Store, error) {
 	dsn := path + "&_pragma=foreign_keys(1)"
 	switch {
 	case path == ":memory:":
@@ -99,11 +109,16 @@ func inMemory(path string) (*Store, error) {
 	return s, nil
 }
 
-// migrate brings the schema of an open database up to date.
+// migrate brings the schema of an install's database up to date.
 func migrate(db *sql.DB) error {
 	if err := access.Migrate(db); err != nil {
 		return err
 	}
+	return migrateWork(db)
+}
+
+// migrateWork brings the tables of forms, messages and waitlists up to date.
+func migrateWork(db *sql.DB) error {
 	if err := runMigrations(db); err != nil {
 		return err
 	}
@@ -111,6 +126,14 @@ func migrate(db *sql.DB) error {
 		return err
 	}
 	return runSearchMigrations(db)
+}
+
+// prepareWork migrates a database of an organization that was just opened.
+func prepareWork(db *sql.DB) (*Store, error) {
+	if err := migrateWork(db); err != nil {
+		return nil, err
+	}
+	return &Store{Accounts: access.In(db), db: db}, nil
 }
 
 // prepare migrates a database that was just opened, and gives one without a
