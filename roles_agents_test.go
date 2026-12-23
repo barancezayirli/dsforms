@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"fmt"
 	"maps"
 	"net/http"
 	"net/http/httptest"
@@ -9,11 +10,14 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/barancezayirli/formward/internal/dbfail"
 	"github.com/barancezayirli/formward/internal/mcpserver"
+	"github.com/barancezayirli/formward/internal/ratelimit"
 	"github.com/barancezayirli/formward/internal/roles"
 	"github.com/barancezayirli/formward/internal/store"
+	"github.com/go-chi/chi/v5"
 )
 
 // What the agent of each person may do (ORG-R9): what whoever made its token may do now, at
@@ -236,6 +240,59 @@ func TestTheAgentOfWhoeverIsRemovedLearnsNothing(t *testing.T) { // ORG-AC14, E2
 	}
 	if said := h.asks(other, "list_forms", nil); !strings.Contains(said, "zz-box-f") {
 		t.Errorf("ORG-AC14 in her other organization her agent is told %.300s", said)
+	}
+}
+
+// TestWhoeverIsRemovedWhileTheyAskIsNobody: the token is good when it is looked up, and its
+// person is out when their role is.
+func TestWhoeverIsRemovedWhileTheyAskIsNobody(t *testing.T) { // ORG-AC14, E2
+	t.Parallel()
+	h := theService(t, withAgents)
+	token := h.token(h.mia, h.acme)
+	people, asked := h.main.For(h.acme), 0
+	verify := verifyMCPToken(people, ratelimit.NewLoginGuard(5, time.Minute, time.Now), func(userID string) (roles.Who, error) {
+		if asked++; asked == 1 {
+			if err := h.main.RemoveMember(h.acme, userID); err != nil {
+				t.Fatal(err)
+			}
+		}
+		return inOrganization{h.main, h.acme}.Who(userID)
+	})
+	r := chi.NewRouter()
+	r.Use(bearerOnly("", verify)...)
+	reached := false
+	r.Handle("/mcp", http.HandlerFunc(func(http.ResponseWriter, *http.Request) { reached = true }))
+	ask := func(token string) string {
+		w := httptest.NewRecorder()
+		r.ServeHTTP(w, mcpRequest(initialize, token))
+		return fmt.Sprint(w.Code, w.Header(), w.Body)
+	}
+	hers, madeUp := ask(token), ask("dsf_zz-made-up")
+	if asked != 1 {
+		t.Fatalf("the role was asked for %d times, so she was not removed in between", asked)
+	}
+	if hers != madeUp || !strings.HasPrefix(hers, "401") || reached {
+		t.Errorf("E2 removed while her agent asks, it is told\n%s\nand one with a made-up token\n%s", hers, madeUp)
+	}
+}
+
+// TestWhoCanHelpIsReadOrIsAnError: an answer that names nobody, or half of them, is none.
+func TestWhoCanHelpIsReadOrIsAnError(t *testing.T) { // E15
+	t.Parallel()
+	h := theService(t, nil)
+	h.settled()
+	of := inOrganization{h.main, h.acme}
+	var name string
+	var can []string
+	var err error
+	do := func() { name, can, err = of.Organization() }
+	n := dbfail.Watch(t, h.main.DB()).Each(t, do, func(when string) {
+		if err == nil || name != "" || len(can) > 0 {
+			t.Errorf("E15 %s it says %q and %q, and the error is %v", when, name, can, err)
+		}
+	})
+	if n < 2 || err != nil || name != "Acme zz-acme" || !slices.Equal(can, []string{h.ada.Username}) {
+		t.Errorf("with every query answered, %d of them, it says %q, %q and %v", n, name, can, err)
 	}
 }
 

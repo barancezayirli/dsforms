@@ -237,8 +237,12 @@ func offersOf(t *testing.T, v *visitor, table chi.Routes, look func(path string,
 // what they sent (planning/design/batch-7: role.no.page and role.no.action).
 var (
 	notThisPage = regexp.MustCompile(`This page is for owners and admins`)
-	notThisDeed = regexp.MustCompile(`Nothing was [a-z ]+\. You are a member of Acme zz-acme now, and only owners and admins [a-z ]+\.`)
+	notThisDeed = regexp.MustCompile(`(Nothing was [a-z ]+|Nobody was removed)\. You are a member of \x{2068}?Acme zz-acme\x{2069}? now, and only owners and admins [a-z ]+\.`)
 )
+
+// apart is a name in a sentence of ours, with the two signs around it that keep the
+// direction of the one out of the other.
+func apart(name string) string { return "\u2068" + name + "\u2069" }
 
 // follows is the page somebody sees in the end: the answer, or the page it leads to.
 func follows(v *visitor, a answer) answer {

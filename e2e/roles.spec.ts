@@ -6,11 +6,11 @@ import { byKeyboard } from './support/keyboard.ts';
 import { bar, main, rows } from './support/parts.ts';
 
 // What somebody sees whose role is too small (planning/design/batch-7: role.no.page, role.no.action). Mia is an admin of
-// Acme, until a test makes her a member.
+// Acme, until a test makes her a member. Its name stands apart from the sentence, between two signs that show nothing.
 
 const mia = 'mia@example.com';
 const notForYou = 'This page is for owners and admins';
-const notDeleted = 'Nothing was deleted. You are a member of Acme now, and only owners and admins delete messages.';
+const notDeleted = 'Nothing was deleted. You are a member of \u2068Acme\u2069 now, and only owners and admins delete messages.';
 const notices = (page: Page) => main(page).locator('.notice');
 
 /** In both looks and at both widths: nothing is cut or pale, and the keyboard goes everywhere. */
@@ -36,7 +36,7 @@ for (const javaScriptEnabled of [true, false]) {
       const page = await (await browserOf(mia, { javaScriptEnabled })).newPage();
       await page.goto(hosted.at('Acme', '/admin/forms/acme-form/edit'));
       await expect(main(page).getByRole('heading', { name: notForYou })).toBeVisible();
-      await expect(main(page)).toContainText('You are a member of Acme: you read messages and mark them. ada@example.com can change your role.');
+      await expect(main(page)).toContainText('You are a member of \u2068Acme\u2069: you read messages and mark them. ada@example.com can change your role.');
       await expect(main(page).getByRole('textbox')).toHaveCount(0);
       if (javaScriptEnabled) await wellMade(page);
       await main(page).getByRole('link', { name: 'Back to Home' }).click();

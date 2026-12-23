@@ -169,7 +169,7 @@ func TestAPageThatIsNotForMembersSaysWhoCanHelp(t *testing.T) { // ORG-AC12, rol
 		if slices.Reverse(can); strings.Contains(page.words, strings.Join(can, " and ")+" can") {
 			helps = "" // either may stand first
 		}
-		for _, want := range []string{"This page is for owners and admins", "You are a member of Acme zz-acme: you read messages and mark them.", helps} {
+		for _, want := range []string{"This page is for owners and admins", "You are a member of " + apart("Acme zz-acme") + ": you read messages and mark them.", helps} {
 			if !strings.Contains(page.words, want) {
 				t.Errorf("ORG-AC12 %s: the page does not say %q: %q", when, want, page.words)
 			}
@@ -221,13 +221,15 @@ func TestWhatIsRefusedIsSaidWhereItWasPressed(t *testing.T) { // ORG-AC12, role.
 	h.becomes(h.mia, h.acme, roles.Member)
 	kept := h.acmeKept()
 	const inbox, queue, list = "/admin/forms/zz-acme-f", "/admin/quarantine", "/admin/waitlists/zz-acme-w"
+	notDeleted := "Nothing was deleted. You are a member of " + apart("Acme zz-acme") + " now, and only owners and admins delete messages."
+	notRemoved := "Nobody was removed. You are a member of " + apart("Acme zz-acme") + " now, and only owners and admins remove people from a waitlist."
 	for _, tc := range []struct{ on, to, heading, says string }{
-		{inbox, "/admin/submissions/zz-acme-1/delete", "Quotes zz-acme", "Nothing was deleted. You are a member of Acme zz-acme now, and only owners and admins delete messages."},
-		{inbox, inbox + "/submissions/bulk-delete", "Quotes zz-acme", "Nothing was deleted. You are a member of Acme zz-acme now, and only owners and admins delete messages."},
-		{queue, "/admin/quarantine/empty", "Quarantine", "Nothing was deleted. You are a member of Acme zz-acme now, and only owners and admins delete messages."},
-		{queue, "/admin/quarantine/delete", "Quarantine", "Nothing was deleted. You are a member of Acme zz-acme now, and only owners and admins delete messages."},
+		{inbox, "/admin/submissions/zz-acme-1/delete", "Quotes zz-acme", notDeleted},
+		{inbox, inbox + "/submissions/bulk-delete", "Quotes zz-acme", notDeleted},
+		{queue, "/admin/quarantine/empty", "Quarantine", notDeleted},
+		{queue, "/admin/quarantine/delete", "Quarantine", notDeleted},
 		{queue, "/admin/rules", "Quarantine", ""},
-		{list, list + "/entries/zz-acme-w-1/delete", "Launch zz-acme", ""},
+		{list, list + "/entries/zz-acme-w-1/delete", "Launch zz-acme", notRemoved},
 	} {
 		where := "ORG-AC12 " + tc.to + ", pressed on " + tc.on
 		a := offer{"POST", mia.root + tc.to, mia.root + tc.on, url.Values{"ids": {"zz-acme-1", "zz-acme-h1"}, "kind": {"block"}, "type": {"keyword"}, "value": {"zz-new"}}}.send(mia)
@@ -239,7 +241,7 @@ func TestWhatIsRefusedIsSaidWhereItWasPressed(t *testing.T) { // ORG-AC12, role.
 			t.Errorf("%s: it leads to %s, want the page it was on", where, page.path)
 		}
 		// Said once.
-		if again := mia.get(mia.root + tc.on); strings.Contains(again.words, "Nothing was") {
+		if again := mia.get(mia.root + tc.on); strings.Contains(again.words, "Nothing was") || strings.Contains(again.words, "Nobody was") {
 			t.Errorf("%s: it is said again on the next page: %q", where, notices(again))
 		}
 	}
@@ -259,26 +261,44 @@ func TestWhatIsRefusedIsSaidWhereItWasPressed(t *testing.T) { // ORG-AC12, role.
 	}
 }
 
-// TestANameIsShownAsItWasTyped, in both answers.
-func TestANameIsShownAsItWasTyped(t *testing.T) { // ORG-AC12
+// TestARefusalLeadsBackToWhereSomebodyWas: the list is long, or a message of it was open.
+func TestARefusalLeadsBackToWhereSomebodyWas(t *testing.T) { // ORG-AC12, role.no.action
 	t.Parallel()
-	h := theService(t, nil)
-	const name = `Smith & <b>Sons</b> "Ltd"`
-	one, err := h.main.CreateOrganization(name, h.jon.ID)
-	if err == nil {
-		err = h.orgs.Make(one.ID)
+	h := withForms(t)
+	mia := h.as(h.mia, h.acme)
+	for _, on := range []string{"/admin/forms/zz-acme-f?page=2", "/admin/quarantine?sel=zz-acme-h1&page=1", "/admin/forms/zz-acme-f/submissions/zz-acme-2?page=2&q=a%20b"} {
+		if a := (offer{"POST", mia.root + "/admin/submissions/zz-acme-1/delete", mia.root + on, nil}).send(mia); a.to != mia.root+on {
+			t.Errorf("ORG-AC12 refused on %s, it leads to %s", on, a.to)
+		}
 	}
-	if err != nil {
-		t.Fatal(err)
-	}
-	h.joins(h.mia, one.ID, h.jon)
-	mia := h.as(h.mia, one.ID)
-	opened, sent := mia.get(mia.root+"/admin/rules"), follows(mia, mia.post(mia.root+"/admin/rules", url.Values{"kind": {"block"}}))
-	if opened.status != http.StatusForbidden || !strings.Contains(mainOf(opened).words, "You are a member of "+name+": you read") {
-		t.Errorf("ORG-AC12 the page, %d, says %q", opened.status, mainOf(opened).words)
-	}
-	if !strings.Contains(sent.words, "You are a member of "+name+" now, and only") {
-		t.Errorf("ORG-AC12 what was sent is answered with %d %q", sent.status, mainOf(sent).words)
+}
+
+// TestANameStandsApartFromTheSentence, in both answers: it is shown as it was typed, and
+// turns nothing around it.
+func TestANameStandsApartFromTheSentence(t *testing.T) { // ORG-AC12
+	t.Parallel()
+	for typed, shown := range map[string]string{
+		`Smith & <b>Sons</b> "Ltd"`: `Smith & <b>Sons</b> "Ltd"`,
+		"\u05e2\u05e5 3":            "\u05e2\u05e5 3",
+		"Sons\u202e & Smith\u2069":  "Sons & Smith", // the signs in it would reach the rest of the sentence
+	} {
+		h := theService(t, nil)
+		one, err := h.main.CreateOrganization(typed, h.jon.ID)
+		if err == nil {
+			err = h.orgs.Make(one.ID)
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		h.joins(h.mia, one.ID, h.jon)
+		mia := h.as(h.mia, one.ID)
+		opened, sent := mia.get(mia.root+"/admin/rules"), follows(mia, mia.post(mia.root+"/admin/rules", url.Values{"kind": {"block"}}))
+		if want := "You are a member of " + apart(shown) + ": you read"; opened.status != http.StatusForbidden || !strings.Contains(mainOf(opened).words, want) {
+			t.Errorf("ORG-AC12 the page, %d, says %q, want %q", opened.status, mainOf(opened).words, want)
+		}
+		if want := "You are a member of " + apart(shown) + " now, and only"; !strings.Contains(notices(sent), want) {
+			t.Errorf("ORG-AC12 what was sent is answered with %d %q, want %q", sent.status, notices(sent), want)
+		}
 	}
 }
 

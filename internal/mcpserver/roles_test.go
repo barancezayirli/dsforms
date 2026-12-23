@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"regexp"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/barancezayirli/formward/internal/dbfail"
@@ -110,5 +111,64 @@ func TestARoleGivesNoScope(t *testing.T) { // ORG-R9
 	}
 	if _, err := h.store.GetSubmission("s2"); err != nil {
 		t.Errorf("ORG-R9 the message is gone: %v", err)
+	}
+}
+
+// TestAToolThatIsNotThereIsNotThereForAnyone: an agent is told that there is no such tool,
+// as one of an install is, and never who could use it. So it is with one that is there and
+// that nobody said a role for.
+func TestAToolThatIsNotThereIsNotThereForAnyone(t *testing.T) { // ORG-AC12
+	t.Parallel()
+	const forgotten = "zz_forgotten"
+	said := func(session *mcp.ClientSession, tool string) string {
+		res, err := session.CallTool(context.Background(), &mcp.CallToolParams{Name: tool})
+		if err == nil {
+			return "an answer: " + resultText(res)
+		}
+		return err.Error()
+	}
+	install := newHarness(t, "read", "write", "delete").connect(t)
+	for what, who := range map[string]any{"an owner": roles.As(roles.Owner), "an admin": roles.As(roles.Admin), "a member": roles.As(roles.Member), "nobody": nil} {
+		t.Run(what, func(t *testing.T) {
+			t.Parallel()
+			h := newHarnessFor(t, who, "read", "write", "delete")
+			for _, srv := range h.server.byScope {
+				mcp.AddTool(srv, &mcp.Tool{Name: forgotten}, func(context.Context, *mcp.CallToolRequest, struct{}) (*mcp.CallToolResult, any, error) {
+					t.Errorf("ORG-AC12 %s reaches a tool that nobody said a role for", what)
+					return &mcp.CallToolResult{}, nil, nil
+				})
+			}
+			session := h.connect(t)
+			if names := toolNames(t, session); slices.Contains(names, forgotten) {
+				t.Errorf("ORG-AC12 %s is told of the tool that nobody said a role for", what)
+			}
+			for _, tool := range []string{"no_such_tool", "Delete_Submission", forgotten} {
+				if got, want := said(session, tool), said(install, tool); got != want || !strings.Contains(got, "unknown tool") {
+					t.Errorf("ORG-AC12 %s asks for %q and is told %q, an install's agent %q", what, tool, got, want)
+				}
+			}
+		})
+	}
+}
+
+// TestAListOfToolsThatARoleDecidesIsForItsCallerAlone: something between that keeps answers
+// must not give one person's to another. An install's is the same for everybody.
+func TestAListOfToolsThatARoleDecidesIsForItsCallerAlone(t *testing.T) { // ORG-AC12, ORG-AC29
+	t.Parallel()
+	scope := func(h *harness) string {
+		t.Helper()
+		list, err := h.connect(t).ListTools(context.Background(), nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return list.CacheScope
+	}
+	for what, who := range map[string]any{"an owner": roles.As(roles.Owner), "an admin": roles.As(roles.Admin), "a member": roles.As(roles.Member), "nobody": nil} {
+		if got := scope(newHarnessFor(t, who, "read", "write", "delete")); got != "private" {
+			t.Errorf("ORG-AC12 the list for %s may be kept for %q, want private", what, got)
+		}
+	}
+	if got := scope(newHarness(t, "read", "write", "delete")); got != "public" {
+		t.Errorf("ORG-AC29 the list of an install may be kept for %q, want public, as ever", got)
 	}
 }

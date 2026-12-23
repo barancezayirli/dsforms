@@ -30,3 +30,8 @@ Green at once: `TestTheAgentOfWhoeverIsRemovedLearnsNothing`, `TestEveryActionSt
 - A new route or tool is in these tests by itself, once a page of an owner leads to it; one that asks for a new action is added to `internal/roles` and its test's table. A route of T7's door says why it asks nothing.
 - `h.becomes(who, id, role)`, `h.joins`, `h.acmeKept()`, `offersOf`; in the browser `hosted.becomes(email, 'Acme', 'member')`.
 - The actions of T9, T11, T12 and T14 stand in the table already; no page of theirs is tested.
+
+## After the review
+
+- R1, R2 `internal/mcpserver/roles_test.go`; R3, R4 `roles_pages_test.go`, `e2e/roles.spec.ts` (`apart(name)`: the two signs `isolate` puts around a name). Red until the build.
+- R5 is green, each seen to fail in a copy: `internal/handler/refusal_test.go`, `TestARefusalLeadsBackToWhereSomebodyWas`, `TestWhoeverIsRemovedWhileTheyAskIsNobody`, `TestWhoCanHelpIsReadOrIsAnError`.
