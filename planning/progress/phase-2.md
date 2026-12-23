@@ -26,3 +26,4 @@
 - 2026-12-23 00:24 T1's last test changes accepted, gate 6 of 6 at b2b63df; merged
 - 2026-12-23 00:26 T3 claimed by phase-2/t3-main
 - 2026-12-23 00:33 T1 done: gates passed at d2f92c0
+- 2026-12-23 00:34 fix/e2e-port merged (gate 6 of 6 on its branch). Left, with a reason: another copy of the app that gets the same port in the same moment could answer a test's first question; never seen, and only in the tests
