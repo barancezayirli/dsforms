@@ -51,7 +51,7 @@ Produces: `internal/dbconn` (opening a database, its queue of writers, the copy 
 - [x] ORG-AC29 (the move changed nothing): `T1-same.go` gives 0 on 55d7509, run again by the lead; phase 1's tests with other names of packages; an install made by the 1.3.0 program opened by the lead
 
 ### T2 · Links: a page knows where it lives
-Status: todo
+Status: done
 Covers: ORG-AC10 (part), ORG-AC29 (part)
 Depends on: none
 Touches: templates, static/app.js, internal/handler, internal/mail, internal/auth, internal/flash
@@ -79,8 +79,8 @@ Produces: `Base.Root` (string; empty on a self-hosted install, `/o/<org>` on hos
 - ORG-AC10: `/o/<org>` is opened without the rest → its Overview (default)
 
 #### Criteria
-- [ ] ORG-AC10 (the links)
-- [ ] ORG-AC29 (no page of an install changed)
+- [x] ORG-AC10 (the links): `root_test.go`, `root_guard_test.go`, `leads_test.go`, `internal/urlsafe`; with two organizations in a browser: T5
+- [x] ORG-AC29 (no page of an install changed): `T2-same.go` on 479bdf5 and e1f9d32, run by the lead: 1,477 of 1,489 answers the same; the 12 others are "bulk delete" on a form that is not there, now a 404, and the pages read after it
 
 ### T3 · Data: the main database, and the commands for plans
 Status: todo
