@@ -2,6 +2,9 @@ package dbfail
 
 import (
 	"database/sql"
+	"errors"
+	"fmt"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -148,5 +151,120 @@ func TestADatabaseGoesBackToWhatItWas(t *testing.T) {
 				t.Errorf("after %s it goes back to %s, want %s; still changed:\n%s", tt.do, now, kept, still)
 			}
 		}
+	}
+}
+
+// noted is a test that only notes what is wrong.
+type noted struct {
+	testing.TB
+	said []string
+}
+
+func (n *noted) Errorf(format string, args ...any) {
+	n.said = append(n.said, fmt.Sprintf(format, args...))
+}
+
+// asker has methods that do well, and some that hide trouble.
+type asker struct{ db *sql.DB }
+
+func (a *asker) Count() error {
+	var n int
+	return a.db.QueryRow("SELECT count(*) FROM a").Scan(&n)
+}
+
+func (a *asker) Swallows() error { _ = a.Count(); return nil }
+
+func (a *asker) FindsNothing() error {
+	if err := a.Count(); err != nil {
+		return errors.Join(err, sql.ErrNoRows)
+	}
+	return nil
+}
+
+func (a *asker) Add() error {
+	tx, err := a.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	_, one := tx.Exec("INSERT INTO a VALUES (2)")
+	_, two := tx.Exec("INSERT INTO b VALUES (2)")
+	if err := errors.Join(one, two); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+func (a *asker) AddInTwo() error {
+	if _, err := a.db.Exec("INSERT INTO a VALUES (2)"); err != nil {
+		return err
+	}
+	_, err := a.db.Exec("INSERT INTO b VALUES (2)")
+	return err
+}
+
+func (a *asker) Read() error {
+	var n int
+	return a.db.QueryRow("SELECT n FROM a").Scan(&n)
+}
+
+func (a *asker) LeavesOut() error { _ = a.Read(); return nil }
+
+// TestASweepNamesEachMethodThatHidesTrouble, and none of the others.
+func TestASweepNamesEachMethodThatHidesTrouble(t *testing.T) { // T15-AC2
+	t.Parallel()
+	refused, half, unreadable := "refused", "half", "unreadable"
+	for what, tc := range map[string]struct {
+		sweep string
+		it    Method[*asker]
+		says  string // in what is wrong, "" when nothing is
+	}{
+		"a read":                            {refused, Method[*asker]{Ask: (*asker).Count}, ""},
+		"a write":                           {refused, Method[*asker]{Ask: (*asker).Add, Writes: true}, ""},
+		"an error that is swallowed":        {refused, Method[*asker]{Ask: (*asker).Swallows}, "want an error with the reason"},
+		"an error that says it isn't there": {refused, Method[*asker]{Ask: (*asker).FindsNothing}, "want an error with the reason"},
+		"a write in two steps":              {refused, Method[*asker]{Ask: (*asker).AddInTwo, Writes: true}, "changes this"},
+		"a write on the list of reads":      {refused, Method[*asker]{Ask: (*asker).Add}, "on the wrong list"},
+		"a read on the list of writes":      {refused, Method[*asker]{Ask: (*asker).Count, Writes: true}, "on the wrong list"},
+		"an answer that is another":         {refused, Method[*asker]{Ask: (*asker).Count, Says: errors.New("no")}, "tests something else"},
+		"a write, half done":                {half, Method[*asker]{Ask: (*asker).Add, Writes: true}, ""},
+		"a write in two steps, half done":   {half, Method[*asker]{Ask: (*asker).AddInTwo, Writes: true}, "keeps this"},
+		"a value it can't read":             {unreadable, Method[*asker]{Ask: (*asker).Read}, ""},
+		"a value that is left out":          {unreadable, Method[*asker]{Ask: (*asker).LeavesOut}, "want an error that is no"},
+	} {
+		db, err := sql.Open("sqlite", NewFile(t))
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { db.Close() })
+		if _, err := db.Exec("CREATE TABLE a (n INTEGER); CREATE TABLE b (n INTEGER); INSERT INTO a VALUES (1)"); err != nil {
+			t.Fatal(err)
+		}
+		n, a, all := &noted{TB: t}, &asker{db}, map[string]Method[*asker]{"it": tc.it}
+		switch tc.sweep {
+		case refused:
+			Refused(n, db, a, all)
+		case half:
+			if tables := Half(n, db, a, all); tables != 1 {
+				t.Errorf("%s has %d second tables, want 1", what, tables)
+			}
+		case unreadable:
+			Unreadable(n, db, a, all, map[string][]string{"UPDATE a SET n = 'zz'": {"it"}})
+		}
+		if said := strings.Join(n.said, "\n"); (tc.says == "") != (said == "") || !strings.Contains(said, tc.says) {
+			t.Errorf("T15-AC2 of %s it says %q, want %q", what, said, tc.says)
+		}
+	}
+}
+
+func TestAListOfMethodsIsWhole(t *testing.T) { // T15-AC2
+	t.Parallel()
+	all := map[string]Method[*asker]{"Count": {}, "Count, again": {}, "Read": {}, "Gone": {}}
+	got := Whole(reflect.TypeFor[*asker](), all, map[string]string{
+		"Add": "elsewhere", "AddInTwo": "elsewhere", "FindsNothing": "elsewhere", "LeavesOut": "elsewhere", "Read": "twice",
+	})
+	want := []string{"Read is asked, and elsewhere: twice", "Swallows is not asked", "Gone is asked, and there is none"}
+	if !slices.Equal(got, want) {
+		t.Errorf("T15-AC2 it says %q, want %q", got, want)
 	}
 }

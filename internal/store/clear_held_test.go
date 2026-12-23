@@ -11,7 +11,7 @@ import (
 	"time"
 
 	"github.com/barancezayirli/formward/internal/access"
-	sqlite "modernc.org/sqlite"
+	"github.com/barancezayirli/formward/internal/dbconn"
 )
 
 // clearFixture seeds two forms with held spam of two ages, an accepted
@@ -277,7 +277,7 @@ func TestClearHeldIsAtomicUnderConcurrentWrites(t *testing.T) {
 					before = looks.Load()
 				}
 				err := s.CreateHeldSubmission(heldFixture(fmt.Sprintf("w%d-%d", w, i), "f1", 8, now), 8, 6, nil)
-				if isBusy(err) {
+				if dbconn.Busy(err) {
 					// Not written: the same row is tried again.
 					busied.Add(1)
 					continue
@@ -353,7 +353,7 @@ func TestClearHeldIsAtomicUnderConcurrentWrites(t *testing.T) {
 						overtaken.Add(1)
 					}
 					refused.Add(1)
-				case isBusy(err):
+				case dbconn.Busy(err):
 					// The clear never began; nothing was counted or deleted.
 					if n != 0 {
 						t.Errorf("a clear that could not get the lock reported %d deleted", n)
@@ -404,12 +404,4 @@ func TestClearHeldIsAtomicUnderConcurrentWrites(t *testing.T) {
 	t.Logf("%d rows written, %d clears succeeded, %d refused (%d for a writer in between), "+
 		"%d calls waited out the lock and were retried",
 		written.Load(), succeeded.Load(), refused.Load(), overtaken.Load(), busied.Load())
-}
-
-// isBusy reports SQLITE_BUSY: the write lock was not free within busy_timeout.
-// By the driver's error type and code rather than its text, through whatever
-// wrapping the store added.
-func isBusy(err error) bool {
-	var se *sqlite.Error
-	return errors.As(err, &se) && se.Code()&0xff == 5 // SQLITE_BUSY
 }

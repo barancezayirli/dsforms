@@ -3,30 +3,87 @@ package access
 import (
 	"database/sql"
 	"errors"
+	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/barancezayirli/formward/internal/dbconn"
+	"github.com/barancezayirli/formward/internal/sqlfile"
+	"github.com/barancezayirli/formward/internal/underway"
 	"golang.org/x/crypto/bcrypt"
-	"modernc.org/sqlite"
 )
 
 // New opens the data file at path as far as people need it, making it when it is not
-// there.
+// there. path can be an address with options.
 func New(path string) (*Accounts, error) {
-	if err := dbconn.Create(path); err != nil {
+	name, _, _ := sqlfile.Parse(path)
+	if err := dbconn.Create(name); err != nil {
 		return nil, err
 	}
 	db, _, err := dbconn.OpenFile(path)
 	if err != nil {
 		return nil, err
 	}
-	if err := Migrate(db); err != nil {
-		return nil, err
-	}
-	if err := FirstAdmin(db); err != nil {
-		return nil, err
+	if err := errors.Join(Migrate(db), FirstAdmin(db)); err != nil {
+		return nil, errors.Join(err, db.Close())
 	}
 	return In(db), nil
+}
+
+// onFile are people in a real file, as production has them: WAL and a pool of
+// connections. In memory everything stands in line for one connection, so that
+// cannot show what concurrent requests do to each other.
+func onFile(t *testing.T) *Accounts {
+	t.Helper()
+	s, err := New(filepath.Join(t.TempDir(), "people.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { s.Close() })
+	return s
+}
+
+// besideAnother are people in a file, and the turn to write to it, which another program has.
+func besideAnother(t *testing.T) (s *Accounts, takes func() *sql.Tx) {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "beside.db")
+	var both [2]*Accounts
+	for i := range both {
+		one, err := New(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		one.Work = &underway.Work{}
+		t.Cleanup(func() {
+			one.Close()
+			until(t, "the connections are closed", func() (any, bool) { n := one.db.Stats().OpenConnections; return n, n == 0 })
+		})
+		both[i] = one
+	}
+	return both[0], func() *sql.Tx {
+		t.Helper()
+		turn, err := both[1].db.Begin()
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = turn.Rollback() }) // after Commit it does nothing
+		return turn
+	}
+}
+
+// until waits for what has to come, and says what it saw last when it does not.
+func until(t *testing.T, what string, is func() (saw any, ok bool)) {
+	t.Helper()
+	const patience = 20 * time.Second // a write waits for longer
+	for deadline := time.Now().Add(patience); ; time.Sleep(time.Millisecond) {
+		saw, ok := is()
+		if ok {
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("after %s it is not so that %s: %v", patience, what, saw)
+		}
+	}
 }
 
 func mustNew(t *testing.T) *Accounts {
@@ -70,10 +127,17 @@ func TestDefaultUserNotReseeded(t *testing.T) {
 	}
 }
 
-// isBusy reports SQLITE_BUSY: the write lock was not free within busy_timeout.
-// By the driver's error type and code rather than its text, through whatever
-// wrapping the store added.
-func isBusy(err error) bool {
-	var se *sqlite.Error
-	return errors.As(err, &se) && se.Code()&0xff == 5 // SQLITE_BUSY
+func TestDefaultUserSeeded(t *testing.T) {
+	t.Parallel()
+	s := mustNew(t)
+	u, err := s.GetUserByUsername("admin")
+	if err != nil {
+		t.Fatalf("GetUserByUsername(admin) error = %v", err)
+	}
+	if u.Username != "admin" {
+		t.Errorf("Username = %q, want %q", u.Username, "admin")
+	}
+	if !u.IsDefaultPassword {
+		t.Error("IsDefaultPassword = false, want true")
+	}
 }
