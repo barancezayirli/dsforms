@@ -318,3 +318,26 @@ func TestAPackageWithoutTestsCountsAsNothing(t *testing.T) { // T15-AC1
 		t.Errorf("T15-AC1 a failing test passes the check, or it does not say which\n%s", said)
 	}
 }
+
+// TestSomePackagesAreHeldToTheirMinimum: a check of a task runs the packages it touches,
+// and those alone are judged, by the same numbers.
+func TestSomePackagesAreHeldToTheirMinimum(t *testing.T) { // T15-AC1
+	t.Parallel()
+	for _, tc := range []struct{ name, saved, short string }{
+		{"one, at its limit", measured("/internal/vault", "90.0"), ""},
+		{"one, a tenth under it", measured("/internal/lamp", "80.0") + measured("/internal/vault", "89.9"), "internal/vault"},
+		{"none of them has a statement", "ok  \tshop.example/app/internal/lamp\t0.01s\tcoverage: [no statements]\n", ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			dir := coverProject(t, coverConf, map[string]string{"saved.txt": tc.saved})
+			said, ok := cover(t, dir, "--only", filepath.Join(dir, "saved.txt"))
+			if ok != (tc.short == "") || tc.short != "" && !names(said, tc.short) || strings.Contains(said, "no figure") {
+				t.Errorf("passes %v and says %q, want %q as the one that is short", ok, said, tc.short)
+			}
+		})
+	}
+	if said, ok := cover(t, coverProject(t, coverConf, nil), "--only"); ok {
+		t.Errorf("without a file it passes: %q", said)
+	}
+}
