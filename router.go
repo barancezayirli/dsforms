@@ -148,7 +148,7 @@ func newRouter(healthy healthCheck, templates map[string]*template.Template, roo
 	//
 	// The tradeoff is accepted deliberately: a transient database problem fails
 	// the healthcheck and an orchestrator may restart the container.
-	r.Get("/healthz", func(w http.ResponseWriter, r *http.Request) {
+	handler.Open(r, "a program that asks whether this one answers").Get("/healthz", func(w http.ResponseWriter, r *http.Request) {
 		ctx, cancel := context.WithTimeout(r.Context(), 2*time.Second)
 		defer cancel()
 

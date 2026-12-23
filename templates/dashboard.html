@@ -1,9 +1,11 @@
 {{template "base" .}}
 
 {{define "header-actions"}}
+{{if .Can "forms"}}
 <a class="btn btn-primary" href="{{$.Root}}/admin/forms/new">
   <svg class="i"><use href="#ph-plus"/></svg>New form
 </a>
+{{end}}
 {{end}}
 
 {{define "content"}}
@@ -15,13 +17,15 @@
   <div class="card card-form">
     <div class="card-head">
       <span class="card-kicker">form</span>
+      {{if $.Can "forms"}}
       <a class="btn btn-quiet btn-icon sm" href="{{$.Root}}/admin/forms/{{.ID}}/edit" title="Settings" aria-label="Form settings">
         <svg class="i"><use href="#ph-dots-three"/></svg>
       </a>
+      {{end}}
     </div>
 
     <a class="card-name" href="{{$.Root}}/admin/forms/{{.ID}}" dir="auto"><span class="list-name" title="{{.Name}}">{{.Name}}</span></a>
-    <div class="muted truncate">{{if .EmailTo}}&rarr; {{.EmailTo}}{{else}}no notification address{{end}}</div>
+    {{if $.Can "forms"}}<div class="muted truncate">{{if .EmailTo}}&rarr; {{.EmailTo}}{{else}}no notification address{{end}}</div>{{end}}
 
     <div class="card-nums">
       <div>
@@ -52,23 +56,31 @@
       <a class="btn btn-secondary" href="{{$.Root}}/admin/forms/{{.ID}}">
         <svg class="i"><use href="#ph-tray"/></svg>Submissions
       </a>
+      {{if $.Can "forms"}}
       <a class="btn btn-secondary btn-icon" href="{{$.Root}}/admin/forms/{{.ID}}/edit" title="Settings" aria-label="Form settings">
         <svg class="i"><use href="#ph-gear-six"/></svg>
       </a>
+      {{end}}
     </div>
   </div>
   {{end}}
 
+  {{if .Can "forms"}}
   <a class="tile-new" href="{{$.Root}}/admin/forms/new">
     <svg class="i"><use href="#ph-plus"/></svg>
     <span>New form</span>
     <span class="muted">Name it, pick a notify address, paste the snippet</span>
   </a>
+  {{end}}
 </div>
 
 {{else}}
 <div class="card">
+  {{if .Can "forms"}}
   {{template "empty" (dict "Icon" "tray" "Title" "No forms yet" "Text" "A form is a name, a notify address and an endpoint. Takes about twenty seconds." "Link" (print $.Root "/admin/forms/new") "LinkText" "Create your first form")}}
+  {{else}}
+  {{template "empty" (dict "Icon" "tray" "Title" "No forms yet" "Text" "When a form is set up, its messages show here.")}}
+  {{end}}
 </div>
 {{end}}
 {{end}}

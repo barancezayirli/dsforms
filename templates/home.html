@@ -1,9 +1,11 @@
 {{template "base" .}}
 
 {{define "header-actions"}}
+{{if .Can "forms"}}
 <a class="btn btn-primary" href="{{$.Root}}/admin/forms/new">
   <svg class="i"><use href="#ph-plus"/></svg>New form
 </a>
+{{end}}
 {{end}}
 
 {{define "content"}}
@@ -16,7 +18,11 @@
   {{end}}
 </div>
 
-{{if .FirstDay}}
+{{if and .FirstDay (not (.Can "forms"))}}
+<div class="card">
+  {{template "empty" (dict "Under" true "Icon" "tray" "Title" "No messages yet" "Text" "When a form is set up, its messages show here.")}}
+</div>
+{{else if .FirstDay}}
 <div class="card">
   <ol class="steps">
     <li class="step">

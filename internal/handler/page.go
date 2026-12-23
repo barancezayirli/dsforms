@@ -69,6 +69,10 @@ type Base struct {
 	// account and the database.
 	Hosted bool
 
+	// Team is who else is in the organization, for the words of a refusal. An install has
+	// none.
+	Team Team
+
 	// Everyone is what everybody who signs in may do, whatever their role:
 	// roles.Everything() on a self-hosted install. On the hosted service it is left out, and
 	// the role that the front door read for the request decides.
@@ -77,7 +81,15 @@ type Base struct {
 
 // Can says whether whoever sent this request may do this. Every route and every button
 // asks it.
-func (b *Base) Can(r *http.Request, a roles.Action) bool { panic("todo") }
+func (b *Base) Can(r *http.Request, a roles.Action) bool { return b.who(r).Can(a) }
+
+// who is whoever sent this request.
+func (b *Base) who(r *http.Request) roles.Who {
+	if b.Everyone == (roles.Who{}) {
+		return roles.From(r.Context())
+	}
+	return b.Everyone
+}
 
 // DBStatus fills the sidebar's database card.
 type DBStatus struct {
@@ -130,7 +142,7 @@ type PageData struct {
 }
 
 // Can is Base.Can for a template: {{if .Can "delete"}}.
-func (p PageData) Can(a roles.Action) bool { panic("todo") }
+func (p PageData) Can(a roles.Action) bool { return p.Who.Can(a) }
 
 // navGroups maps a sidebar item to the group heading above it. The header
 // breadcrumb shows that group over the page title, so deriving it here keeps the
@@ -183,6 +195,7 @@ func (b *Base) Shell(w http.ResponseWriter, r *http.Request, title, active strin
 		DB:          b.dbStatus(),
 		Root:        b.Root,
 		Hosted:      b.Hosted,
+		Who:         b.who(r),
 	}
 
 	if isNil(b.Nav) {
@@ -305,6 +318,14 @@ func humanBytes(n int64) string {
 		exp++
 	}
 	return fmt.Sprintf("%.1f %cB", float64(n)/float64(div), suffixes[exp])
+}
+
+// Icon is the mark of a notice that has another one than its kind gives.
+func (f *FlashData) Icon() string {
+	if f.Type == refusedNotice {
+		return "warning"
+	}
+	return ""
 }
 
 // Kind is the kind of notice a message is shown as.

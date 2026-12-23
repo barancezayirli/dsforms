@@ -25,7 +25,7 @@
      it is the reason of; Focus, on the one that says what an action did */}}
 {{define "notice"}}
 <div class="notice notice-{{.Kind}}" {{with .ID}}id="{{.}}"{{end}} {{if eq .Kind "error"}}role="alert"{{else}}role="status"{{end}} {{if .Focus}}tabindex="-1" autofocus{{end}}>
-  <svg class="i" aria-hidden="true"><use href="#ph-{{if eq .Kind "info"}}check-circle{{else if eq .Kind "warning"}}shield-warning{{else}}warning{{end}}"/></svg>
+  <svg class="i" aria-hidden="true"><use href="#ph-{{if .Icon}}{{.Icon}}{{else if eq .Kind "info"}}check-circle{{else if eq .Kind "warning"}}shield-warning{{else}}warning{{end}}"/></svg>
   <span>{{.Text}}</span>
   {{if .Link}}<a class="notice-link" href="{{.Link}}">{{.LinkText}}</a>{{end}}
 </div>
@@ -33,13 +33,14 @@
 
 {{/* empty: Icon, Title, Text, Link and LinkText; Under, on a page that has a
      main heading of its own; Quiet, for a second button; Wide, Key and After,
-     one sentence about a key, which a narrow screen leaves out */}}
+     one sentence about a key, which a narrow screen leaves out; Names, people in
+     bold after Text (each a Before and a Name), and Then, what follows them */}}
 {{define "empty"}}
 <div class="empty">
   {{with .Icon}}<span class="empty-icon" aria-hidden="true"><svg class="i"><use href="#ph-{{.}}"/></svg></span>{{end}}
   {{if .Under}}<h2>{{.Title}}</h2>{{else}}<h1>{{.Title}}</h1>{{end}}
   {{if .Wide}}<p class="empty-wide" data-js hidden>{{.Wide}} <span class="kbd">{{.Key}}</span> {{.After}}</p>{{end}}
-  <p>{{.Text}}</p>
+  <p>{{.Text}}{{if .Names}} {{range .Names}}{{.Before}}<strong dir="auto">{{.Name}}</strong>{{end}} {{.Then}}{{end}}</p>
   {{if .Link}}<a class="btn {{if .Quiet}}btn-secondary{{else}}btn-primary{{end}}" href="{{.Link}}">{{.LinkText}}</a>{{end}}
 </div>
 {{end}}

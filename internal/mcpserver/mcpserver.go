@@ -120,7 +120,10 @@ const RoleKey = "formward.role"
 
 // ActionOf is what a tool asks for before it does anything. It is false for one that is not
 // there.
-func ActionOf(tool string) (roles.Action, bool) { panic("todo") }
+func ActionOf(tool string) (roles.Action, bool) {
+	action, ok := toolActions[tool]
+	return action, ok
+}
 
 // Server builds the per-scope MCP servers and the HTTP handler in front of them.
 type Server struct {
@@ -227,6 +230,7 @@ func (s *Server) build(scopes Scopes, formBound bool) *mcp.Server {
 			"act on it.",
 	})
 	s.registerTools(srv, scopes, formBound)
+	srv.AddReceivingMiddleware(s.byRole)
 	return srv
 }
 

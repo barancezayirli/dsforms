@@ -17,6 +17,7 @@ import (
 	"github.com/barancezayirli/formward/internal/mcpserver"
 	"github.com/barancezayirli/formward/internal/orgs"
 	"github.com/barancezayirli/formward/internal/ratelimit"
+	"github.com/barancezayirli/formward/internal/roles"
 	"github.com/barancezayirli/formward/internal/screen"
 	"github.com/barancezayirli/formward/internal/service"
 	"github.com/barancezayirli/formward/internal/store"
@@ -146,16 +147,16 @@ func newDoor(d hostedDeps) *door {
 		var ok int
 		return d.main.DB().QueryRowContext(ctx, "SELECT 1").Scan(&ok)
 	}, d.templates, root)
-	r.HandleFunc("/f/{formID}", h.visitors.NotAPost)
-	r.HandleFunc("/w/{waitlistID}", h.visitors.NotAPost)
-	r.Post("/f/{formID}", h.visitor("formID", false))
-	r.Post("/w/{waitlistID}", h.visitor("waitlistID", true))
-	r.Handle("/static/*", staticHandler())
+	handler.Open(r, forVisitors).Handle("/f/{formID}", http.HandlerFunc(h.visitors.NotAPost))
+	handler.Open(r, forVisitors).Handle("/w/{waitlistID}", http.HandlerFunc(h.visitors.NotAPost))
+	handler.Open(r, forVisitors).Post("/f/{formID}", h.visitor("formID", false))
+	handler.Open(r, forVisitors).Post("/w/{waitlistID}", h.visitor("waitlistID", true))
+	handler.Open(r, publicFile).Handle("/static/*", staticHandler())
 	var success handler.AdminHandler
 	success.Base = base
-	r.Get("/success", success.Success)
+	handler.Open(r, forVisitors).Get("/success", success.Success)
 	if d.cfg.MCPEnabled {
-		r.Handle("/mcp", h.agents())
+		handler.Open(r, agentsAsk).Handle("/mcp", h.agents())
 	}
 	// The sign-in pages, and whatever somebody who is not signed in is answered: at the
 	// addresses of old links, and below an organization, where members are handed on.
@@ -188,13 +189,46 @@ func (h *hosting) ready(o *orgs.Org) error {
 	cfg := h.cfg
 	cfg.MCPOAuth = false // no app can sign in to one yet
 	d := serverDeps{store: o.Store, people: h.main.For(o.ID), cfg: cfg, templates: h.templates, webhook: h.webhook, work: o.Work, root: root,
-		screener: h.senders.For(o.ID)}
+		screener: h.senders.For(o.ID), member: inOrganization{h.main, o.ID}}
 	if m := newMailer(cfg, h.sending, root); m != nil {
 		d.mailer, d.sendMailer = m, m
 	}
 	d.worker = startWorker(cfg, o.Store, o.Work, d.sendMailer)
 	o.Serves = routes(d)
 	return nil
+}
+
+// inOrganization is what the main database says of one organization and its people, read
+// each time it is asked.
+type inOrganization struct {
+	main *service.Main
+	id   string
+}
+
+func (o inOrganization) Who(userID string) (roles.Who, error) {
+	role, err := o.main.Role(o.id, userID)
+	if err != nil {
+		return roles.Who{}, err
+	}
+	return roles.As(roles.Role(role)), nil
+}
+
+func (o inOrganization) Organization() (string, []string, error) {
+	organization, err := o.main.Organization(o.id)
+	if err != nil {
+		return "", nil, err
+	}
+	members, err := o.main.Members(o.id)
+	if err != nil {
+		return "", nil, err
+	}
+	var helpers []string
+	for _, one := range members {
+		if roles.As(roles.Role(one.Role)).Can(roles.People) {
+			helpers = append(helpers, one.Email)
+		}
+	}
+	return organization.Name, helpers, nil
 }
 
 // handOn gives a request to another router, which reads its address from the start.
@@ -279,8 +313,9 @@ func (h *hosting) members(next http.Handler) http.Handler {
 			next.ServeHTTP(inOneOrder{w}, r)
 			return
 		}
+		var who roles.Who
 		if err == nil {
-			_, err = h.main.Role(id, userID)
+			who, err = inOrganization{h.main, id}.Who(userID)
 			if errors.Is(err, service.ErrNotFound) {
 				h.notThere(w, r)
 				return
@@ -293,7 +328,7 @@ func (h *hosting) members(next http.Handler) http.Handler {
 		}
 		// Where an old link leads. It lets nobody in, so a failure keeps nobody out.
 		h.main.SetLastUsedLater(id, userID)
-		h.serve(w, r, id, func() { h.trouble(w) })
+		h.serve(w, r.WithContext(roles.With(r.Context(), who)), id, func() { h.trouble(w) })
 	})
 }
 
@@ -317,6 +352,7 @@ func (h *hosting) gate(beyond http.HandlerFunc) signInGate {
 	}
 	logout := func(w http.ResponseWriter, r *http.Request) { at(r).Logout(w, r) }
 	return signInGate{
+		base: h.signIns.Base,
 		home: func(w http.ResponseWriter, r *http.Request) {
 			http.Redirect(w, r, at(r).Root+"/admin", http.StatusFound)
 		},

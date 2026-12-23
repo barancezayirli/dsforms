@@ -3,7 +3,10 @@
 // tools of an agent ask it; it asks nothing itself.
 package roles
 
-import "context"
+import (
+	"context"
+	"slices"
+)
 
 // Role is what somebody is in one organization.
 type Role string
@@ -57,6 +60,27 @@ const (
 var Actions = []Action{Read, Mark, Delete, Export, Forms, Waitlists, Rules, Send, People, Owners, Name, SeePlan, ChangePlan,
 	OwnTokens, MembersTokens, AnyTokens}
 
+// may is the table: who of the roles may do each action. An action that is not in it is
+// nobody's.
+var may = map[Action][]Role{
+	Read:          {Owner, Admin, Member},
+	Mark:          {Owner, Admin, Member},
+	Delete:        {Owner, Admin},
+	Export:        {Owner, Admin},
+	Forms:         {Owner, Admin},
+	Waitlists:     {Owner, Admin},
+	Rules:         {Owner, Admin},
+	Send:          {Owner, Admin},
+	People:        {Owner, Admin},
+	Owners:        {Owner},
+	Name:          {Owner, Admin},
+	SeePlan:       {Owner, Admin},
+	ChangePlan:    {Owner},
+	OwnTokens:     {Owner, Admin, Member},
+	MembersTokens: {Owner, Admin},
+	AnyTokens:     {Owner},
+}
+
 // Who is what somebody may do now. The zero value may do nothing.
 type Who struct {
 	role       Role
@@ -71,10 +95,15 @@ func As(role Role) Who { return Who{role: role} }
 func Everything() Who { return Who{everything: true} }
 
 // Can says whether they may do this.
-func (w Who) Can(a Action) bool { panic("todo") }
+func (w Who) Can(a Action) bool { return w.everything || slices.Contains(may[a], w.role) }
+
+type key struct{}
 
 // With gives a request on with whoever asks.
-func With(ctx context.Context, w Who) context.Context { panic("todo") }
+func With(ctx context.Context, w Who) context.Context { return context.WithValue(ctx, key{}, w) }
 
 // From is whoever asks, and somebody who may do nothing where nobody said who it is.
-func From(ctx context.Context) Who { panic("todo") }
+func From(ctx context.Context) Who {
+	w, _ := ctx.Value(key{}).(Who)
+	return w
+}

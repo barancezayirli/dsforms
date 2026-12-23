@@ -1,7 +1,7 @@
 {{template "base" .}}
 
 {{define "header-actions"}}
-{{if .Waitlists}}
+{{if and .Waitlists (.Can "waitlists")}}
 <a class="btn btn-primary" href="{{$.Root}}/admin/waitlists/new">
   <svg class="i" aria-hidden="true"><use href="#ph-plus"/></svg>New waitlist
 </a>
@@ -29,22 +29,30 @@
       <a class="btn btn-secondary" href="{{$.Root}}/admin/waitlists/{{.ID}}">
         <svg class="i" aria-hidden="true"><use href="#ph-list-numbers"/></svg>Signups
       </a>
+      {{if $.Can "waitlists"}}
       <a class="btn btn-quiet" href="{{$.Root}}/admin/waitlists/{{.ID}}/edit">
         <svg class="i" aria-hidden="true"><use href="#ph-gear-six"/></svg>Settings
       </a>
+      {{end}}
     </div>
   </div>
   {{end}}
 
+  {{if .Can "waitlists"}}
   <a class="tile-new" href="{{$.Root}}/admin/waitlists/new">
     <svg class="i" aria-hidden="true"><use href="#ph-plus"/></svg>
     <span>New waitlist</span>
   </a>
+  {{end}}
 </div>
 
 {{else}}
 <div class="card">
+  {{if .Can "waitlists"}}
   {{template "empty" (dict "Icon" "users-three" "Title" "No waitlists yet" "Text" "Collect email addresses before you launch. Each person gets a position, and you can write to all of them." "Link" (print $.Root "/admin/waitlists/new") "LinkText" "Create a waitlist")}}
+  {{else}}
+  {{template "empty" (dict "Icon" "users-three" "Title" "No waitlists yet" "Text" "When a waitlist is set up, the people on it show here.")}}
+  {{end}}
 </div>
 {{end}}
 {{end}}

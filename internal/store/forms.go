@@ -23,6 +23,13 @@ type Form struct {
 	SpamThreshold int
 }
 
+// WithoutAddresses is the form as somebody sees it who may not change it: the addresses
+// of its chat and of its notifications work like passwords.
+func (f Form) WithoutAddresses() Form {
+	f.EmailTo, f.WebhookURL = "", ""
+	return f
+}
+
 // SentAs is the format a notice to the form's webhook goes out in: "slack",
 // "discord" or "generic", which is what every other stored value means.
 func (f Form) SentAs() string {

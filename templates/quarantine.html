@@ -1,9 +1,11 @@
 {{template "base" .}}
 
 {{define "header-actions"}}
+{{if .Can "rules"}}
 <a class="btn btn-secondary" href="{{$.Root}}/admin/rules">
   <svg class="i" aria-hidden="true"><use href="#ph-sliders-horizontal"/></svg>Tune filter
 </a>
+{{end}}
 {{end}}
 
 <!-- The hidden fields of the panel's forms: the page of the list to come back to. -->
@@ -76,6 +78,7 @@
         <svg class="i" aria-hidden="true"><use href="#ph-arrow-u-up-left"/></svg>Not spam
       </button>
     </form>
+    {{if $.Can "delete"}}
     <form method="POST" action="{{$.Root}}/admin/quarantine/delete{{$.ListPlace}}"
           data-confirm="Delete this submission permanently?">
       <input type="hidden" name="ids" value="{{.ID}}">
@@ -83,7 +86,9 @@
         <svg class="i" aria-hidden="true"><use href="#ph-trash"/></svg>Delete
       </button>
     </form>
+    {{end}}
 
+    {{if $.Can "rules"}}
     {{$id := .ID}}
     {{with .Sender}}
     {{template "rule-button" (dict "Root" $.Root "Page" $ "Held" $id "Kind" "block" "Type" "email" "Value" . "Note" "blocked from quarantine" "Icon" "user-minus" "Label" "Block this sender")}}
@@ -93,6 +98,7 @@
     {{end}}
     {{with .Sender}}
     {{template "rule-button" (dict "Root" $.Root "Page" $ "Held" $id "Kind" "allow" "Type" "email" "Value" . "Note" "allowlisted from quarantine" "Icon" "user-check" "Label" "Always allow this sender")}}
+    {{end}}
     {{end}}
 
     <form method="POST" action="{{$.Root}}/admin/quarantine/{{.ID}}/report">
@@ -122,7 +128,7 @@
 <div class="split inbox-head">
   {{$count := ""}}{{if .HeldTotal}}{{$count = print (count .HeldTotal) " held"}}{{end}}
   {{template "page-head" (dict "Title" "Quarantine" "Count" $count "Text" (print "Auto-deleted after " .RetentionDays " days · threshold " .Threshold))}}
-  {{if .HeldTotal}}
+  {{if and .HeldTotal (.Can "delete")}}
   <form method="POST" action="{{$.Root}}/admin/quarantine/empty" data-confirm="{{.EmptyQuestion}}">
     <input type="hidden" name="shown" value="{{.Newest.Count}}">
     <input type="hidden" name="newest_since" value="{{.Newest.Since}}">
@@ -157,12 +163,14 @@
           <button class="btn btn-secondary" type="submit" form="held-bulk" name="do" value="restore" data-bulk-action>
             <svg class="i" aria-hidden="true"><use href="#ph-arrow-u-up-left"/></svg>Not spam
           </button>
+          {{if .Can "delete"}}
           <button class="btn btn-danger" type="submit" form="held-bulk" name="do" value="delete" data-bulk-action
                   data-confirm="Delete the ticked submissions? This cannot be undone."
                   data-confirm-one="Delete 1 held submission? This cannot be undone."
                   data-confirm-many="Delete {n} held submissions? This cannot be undone.">
             <svg class="i" aria-hidden="true"><use href="#ph-trash"/></svg>Delete
           </button>
+          {{end}}
         </div>
       </div>
 
@@ -220,7 +228,11 @@
 </div>
 {{end}}
 <div class="card">
+  {{if .Can "rules"}}
   {{template "empty" (dict "Under" true "Icon" "shield-check" "Title" "Quarantine is clear" "Text" (print "Nothing has crossed the threshold. Held submissions appear here with the score breakdown that put them there, and are deleted after " .RetentionDays " days.") "Link" (print $.Root "/admin/rules") "LinkText" "Tune the filter")}}
+  {{else}}
+  {{template "empty" (dict "Under" true "Icon" "shield-check" "Title" "Quarantine is clear" "Text" (print "Nothing has crossed the threshold. Held submissions appear here with the score breakdown that put them there, and are deleted after " .RetentionDays " days."))}}
+  {{end}}
 </div>
 {{end}}
 {{end}}
