@@ -89,6 +89,8 @@ type OAuthGrant struct {
 	FormIDs     []string
 	CreatedAt   time.Time
 	LastUsedAt  time.Time
+	// UserID is who let it in.
+	UserID string
 }
 
 // Scope is the set of forms this grant reaches, read the same way as a token's.
@@ -109,6 +111,15 @@ type TokenPair struct {
 // which is safe only because every URI has passed oauth.ValidateRedirectURI:
 // url.Parse refuses control characters, so none can contain a newline.
 func (s *Accounts) CreateOAuthClient(name string, redirectURIs, grantTypes []string) (OAuthClient, error) {
+	c, err := insertOAuthClient(s.conn(), name, redirectURIs, grantTypes)
+	if err != nil {
+		return OAuthClient{}, fmt.Errorf("create oauth client: %w", err)
+	}
+	return c, nil
+}
+
+// insertOAuthClient is the one way an oauth_clients row is written.
+func insertOAuthClient(q dbconn.ExecQuerier, name string, redirectURIs, grantTypes []string) (OAuthClient, error) {
 	c := OAuthClient{
 		ID:           uuid.New().String(),
 		Name:         name,
@@ -116,12 +127,12 @@ func (s *Accounts) CreateOAuthClient(name string, redirectURIs, grantTypes []str
 		GrantTypes:   grantTypes,
 		CreatedAt:    time.Now().UTC().Truncate(time.Second),
 	}
-	_, err := s.conn().Exec(
+	_, err := q.Exec(
 		"INSERT INTO oauth_clients (id, name, redirect_uris, grant_types, created_at) VALUES (?, ?, ?, ?, ?)",
 		c.ID, c.Name, strings.Join(redirectURIs, "\n"), joinScopes(grantTypes), dbconn.Timestamp(c.CreatedAt),
 	)
 	if err != nil {
-		return OAuthClient{}, fmt.Errorf("create oauth client: %w", err)
+		return OAuthClient{}, err
 	}
 	return c, nil
 }
@@ -432,6 +443,10 @@ func replaceGrants(tx *sql.Tx, clientID, userID string, of stamp) error {
 	return nil
 }
 
+// EndGrant removes a connected app's grant and everything it issued, within the write
+// that has asked whether it may.
+func EndGrant(q dbconn.ExecQuerier, grantID string) error { return revokeGrant(q, grantID) }
+
 // revokeGrant removes a grant and everything it issued. Its refresh tokens go
 // by the foreign key; its access tokens are deleted explicitly, because
 // api_tokens.grant_id was added by ALTER with an empty-string default, and
@@ -447,11 +462,23 @@ func revokeGrant(q dbconn.ExecQuerier, grantID string) error {
 // ListOAuthGrants returns one user's connected clients, newest first.
 func (s *Accounts) ListOAuthGrants(userID string) ([]OAuthGrant, error) {
 	mine, of := s.mine("g.organization_id")
+	return s.grants("g.user_id = ?"+mine, append([]any{userID}, of...)...)
+}
+
+// EveryGrant is everybody's connected apps in the organization that asks a shared
+// database, newest first, each with who let it in. Who may see which is the caller's to say.
+func EveryGrant(s *Accounts) ([]OAuthGrant, error) {
+	mine, of := s.mine("g.organization_id")
+	return s.grants("1 = 1"+mine, of...)
+}
+
+// grants lists the connected apps that where finds.
+func (s *Accounts) grants(where string, args ...any) ([]OAuthGrant, error) {
 	rows, err := s.conn().Query(
-		"SELECT g.id, g.client_id, c.name, g.redirect_uri, g.scopes, g.form_ids, g.created_at, g.last_used_at "+
+		"SELECT g.id, g.client_id, c.name, g.redirect_uri, g.scopes, g.form_ids, g.created_at, g.last_used_at, g.user_id "+
 			"FROM oauth_grants g JOIN oauth_clients c ON c.id = g.client_id "+
-			"WHERE g.user_id = ?"+mine+" ORDER BY g.created_at DESC, g.id",
-		append([]any{userID}, of...)...,
+			"WHERE "+where+" ORDER BY g.created_at DESC, g.id",
+		args...,
 	)
 	if err != nil {
 		return nil, fmt.Errorf("list oauth grants: %w", err)
@@ -463,7 +490,7 @@ func (s *Accounts) ListOAuthGrants(userID string) ([]OAuthGrant, error) {
 		var g OAuthGrant
 		var scopes, formIDs string
 		var lastUsed any
-		if err := rows.Scan(&g.ID, &g.ClientID, &g.ClientName, &g.RedirectURI, &scopes, &formIDs, &g.CreatedAt, &lastUsed); err != nil {
+		if err := rows.Scan(&g.ID, &g.ClientID, &g.ClientName, &g.RedirectURI, &scopes, &formIDs, &g.CreatedAt, &lastUsed, &g.UserID); err != nil {
 			return nil, fmt.Errorf("list oauth grants: %w", err)
 		}
 		g.Scopes = splitScopes(scopes)
@@ -520,6 +547,12 @@ func (s *Accounts) RevokeOAuthGrant(userID, id string) (bool, error) {
 func (s *Accounts) CleanExpiredOAuth() error {
 	codeCutoff := dbconn.Timestamp(time.Now().Add(-SpentCodeRetention))
 	clientCutoff := dbconn.Timestamp(time.Now().Add(-UnusedClientTTL))
+	// In a shared database an app stays as long as somebody may still let it in, and
+	// from its code to its access.
+	clients := "DELETE FROM oauth_clients WHERE created_at < ? AND id NOT IN (SELECT client_id FROM oauth_grants)"
+	if s.shared {
+		clients = "DELETE FROM oauth_clients WHERE created_at < ? AND " + waitsToBeLetIn + " AND " + notLookedAt
+	}
 	stmts := []struct {
 		query string
 		args  []any
@@ -527,7 +560,7 @@ func (s *Accounts) CleanExpiredOAuth() error {
 		{"DELETE FROM oauth_auth_codes WHERE expires_at <= ?", []any{codeCutoff}},
 		{"DELETE FROM oauth_refresh_tokens WHERE expires_at <= datetime('now')", nil},
 		{"DELETE FROM api_tokens WHERE grant_id != '' AND expires_at != '' AND expires_at <= datetime('now')", nil},
-		{"DELETE FROM oauth_clients WHERE created_at < ? AND id NOT IN (SELECT client_id FROM oauth_grants)", []any{clientCutoff}},
+		{clients, []any{clientCutoff}},
 	}
 	var errs []error
 	for _, st := range stmts {

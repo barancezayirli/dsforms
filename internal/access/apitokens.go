@@ -224,9 +224,21 @@ const liveToken = "token_hash = ? AND (expires_at = '' OR expires_at > datetime(
 // grant is listed instead, by ListOAuthGrants.
 func (s *Accounts) ListAPITokens(userID string) ([]APIToken, error) {
 	mine, of := s.mine("organization_id")
+	return s.handMade("user_id = ?"+mine, append([]any{userID}, of...)...)
+}
+
+// EveryToken is ListAPITokens for everybody's in the organization that asks a shared
+// database. Who may see which is the caller's to say.
+func EveryToken(s *Accounts) ([]APIToken, error) {
+	mine, of := s.mine("organization_id")
+	return s.handMade("1 = 1"+mine, of...)
+}
+
+// handMade lists the hand-made tokens that where finds, newest first.
+func (s *Accounts) handMade(where string, args ...any) ([]APIToken, error) {
 	rows, err := s.conn().Query(
-		"SELECT "+apiTokenColumns+" FROM api_tokens WHERE user_id = ? AND grant_id = ''"+mine+" ORDER BY created_at DESC, id",
-		append([]any{userID}, of...)...,
+		"SELECT "+apiTokenColumns+" FROM api_tokens WHERE "+where+" AND grant_id = '' ORDER BY created_at DESC, id",
+		args...,
 	)
 	if err != nil {
 		return nil, fmt.Errorf("list api tokens: %w", err)

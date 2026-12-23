@@ -97,6 +97,12 @@ func Everything() Who { return Who{everything: true} }
 // Can says whether they may do this.
 func (w Who) Can(a Action) bool { return w.everything || slices.Contains(may[a], w.role) }
 
+// MayEnd says whether they may end a token or a connected app, and so see it: their own,
+// where own says so, or that of somebody whose role is theirs.
+func (w Who) MayEnd(own bool, theirs Role) bool {
+	return w.Can(AnyTokens) || own && w.Can(OwnTokens) || theirs == Member && w.Can(MembersTokens)
+}
+
 type key struct{}
 
 // With gives a request on with whoever asks.
