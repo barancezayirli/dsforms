@@ -53,18 +53,17 @@
      direction. Strength, the least number of letters of a new password, draws
      how strong it is under the field. */}}
 {{define "field"}}
-<div class="field">
+<div class="{{if eq (print .Type) "tick"}}field-picks{{else}}field{{end}}">
   {{if ne (print .Type) "tick"}}<label for="{{.Name}}">{{.Label}}</label>{{end}}
   {{if eq (print .Type) "textarea"}}
   <textarea id="{{.Name}}" name="{{.Name}}" dir="auto" {{if .Required}}required{{end}} {{if .Autofocus}}autofocus{{end}} {{with .Placeholder}}placeholder="{{.}}"{{end}}
             {{if .Error}}aria-invalid="true" aria-describedby="{{.Name}}-error"{{end}}>{{.Value}}</textarea>
   {{else if eq (print .Type) "tick"}}
-  <div><label class="field-tick">
+  <label class="field-pick">
     <input id="{{.Name}}" name="{{.Name}}" type="checkbox" value="on" {{if .Value}}checked{{end}} {{if .Required}}required{{end}} {{if .Autofocus}}autofocus{{end}}
            {{if .Error}}aria-invalid="true" aria-describedby="{{.Name}}-error"{{end}}>
-    <span class="field-tick-box"></span>
-    <span>{{range .Words}}{{if .Href}}<a class="link" href="{{.Href}}">{{.Text}}</a>{{else}}{{.Text}}{{end}}{{end}}</span>
-  </label></div>
+    <span><strong>{{range .Words}}{{if .Href}}<a class="link" href="{{.Href}}"><u>{{.Text}}</u></a>{{else}}{{.Text}}{{end}}{{end}}</strong></span>
+  </label>
   {{else if eq (print .Type) "select"}}
   <select id="{{.Name}}" name="{{.Name}}" {{if .Error}}aria-invalid="true" aria-describedby="{{.Name}}-error"{{end}}>
     {{range .Options}}<option value="{{.Value}}" {{if .Picked}}selected{{end}}>{{.Label}}</option>{{end}}
