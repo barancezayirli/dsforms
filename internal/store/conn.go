@@ -160,7 +160,7 @@ func (t guardedTx) Rollback() error {
 // know whom they reached since.
 func (s *Store) CopyFrom(path string) error {
 	if err := endWaitingEmails(path); err != nil {
-		return fmt.Errorf("end the emails that wait in the copy: %w", err)
+		return fmt.Errorf("%w: ending the emails that wait in it: %w", sqlfile.ErrNotMadeReady, err)
 	}
 	conn, err := s.db.Conn(context.Background())
 	if err != nil {
