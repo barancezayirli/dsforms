@@ -62,6 +62,11 @@ type Base struct {
 	// a self-hosted install, and what urlsafe.Root made of an organization on
 	// hosted. Never anything a request brought.
 	Root string
+
+	// Hosted says that these are the pages of one organization of the hosted service,
+	// which have nothing of what belongs to an install's owner: Users, Backups, the
+	// account and the database.
+	Hosted bool
 }
 
 // DBStatus fills the sidebar's database card.
@@ -107,7 +112,8 @@ type PageData struct {
 	FocusElsewhere bool
 
 	// Root is Base.Root, for the links of the page.
-	Root string
+	Root   string
+	Hosted bool // as Base.Hosted
 }
 
 // navGroups maps a sidebar item to the group heading above it. The header
@@ -160,6 +166,7 @@ func (b *Base) Shell(w http.ResponseWriter, r *http.Request, title, active strin
 		Flash:       newFlash(flashType, flashMsg),
 		DB:          b.dbStatus(),
 		Root:        b.Root,
+		Hosted:      b.Hosted,
 	}
 
 	if isNil(b.Nav) {

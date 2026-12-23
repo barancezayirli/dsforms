@@ -78,26 +78,40 @@
 
         <div class="nav-group">
           <div class="nav-group-title">System</div>
+          {{- if not .Hosted}}
           <a class="nav-item {{if eq .Active "users"}}on{{end}}" href="{{$.Root}}/admin/users" title="Users">
             <svg class="i"><use href="#ph-user-circle"/></svg><span class="label">Users</span>
           </a>
+          {{- end}}
           <a class="nav-item {{if eq .Active "tokens"}}on{{end}}" href="{{$.Root}}/admin/tokens" title="API tokens">
             <svg class="i"><use href="#ph-lock-key"/></svg><span class="label">API tokens</span>
           </a>
+          {{- if not .Hosted}}
           <a class="nav-item {{if eq .Active "backups"}}on{{end}}" href="{{$.Root}}/admin/backups" title="Backups">
             <svg class="i"><use href="#ph-database"/></svg><span class="label">Backups</span>
           </a>
+          {{- end}}
         </div>
       </nav>
 
       <div class="sidebar-foot stack">
+        {{- if not .Hosted}}
         <div class="db-card">
           <div class="db-card-row">
             <svg class="i"><use href="#ph-hard-drives"/></svg><span>{{.DB.Name}}</span>
           </div>
           <div class="db-card-sub">{{.DB.Size}}{{if and .DB.Size .DB.Journal}} · {{end}}{{.DB.Journal}}</div>
         </div>
+        {{- end}}
         <div class="user-row">
+          {{- if .Hosted}}
+          <span title="{{.CurrentUser.Username}}">
+            <span class="person-face">{{.CurrentUser.Initials}}</span>
+            <span class="user-text">
+              <span class="truncate" dir="auto">{{.CurrentUser.Username}}</span>
+            </span>
+          </span>
+          {{- else}}
           <!-- One link: the initials are what is left of it in a narrow menu. -->
           <a href="{{$.Root}}/admin/account" title="{{.CurrentUser.Username}}" aria-label="{{.CurrentUser.Initials}}, {{.CurrentUser.Username}}, owner">
             <span class="person-face">{{.CurrentUser.Initials}}</span>
@@ -106,6 +120,7 @@
               <span class="dim">owner</span>
             </span>
           </a>
+          {{- end}}
           <form method="POST" action="{{$.Root}}/admin/logout">
             <button class="btn btn-quiet btn-icon" title="Log out" aria-label="Log out">
               <svg class="i"><use href="#ph-sign-out"/></svg>

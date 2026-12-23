@@ -8,6 +8,7 @@ package underway
 import (
 	"context"
 	"maps"
+	"slices"
 	"sync"
 	"time"
 
@@ -24,6 +25,37 @@ type Work struct {
 	ended map[string]int   // by kind, what a stop cut off
 	owed  map[*owed]bool   // what a stop has to do
 	clock func() time.Time // what At reads; nil for the computer's
+	of    *Work            // what this is a part of, see Part
+	parts map[*Work]bool   // that have not been stopped
+}
+
+// Part is a share of this work that can be stopped by itself. What is begun or cut off
+// there counts here too, and a stop here stops it, with all that it owes. Its own stop
+// and its own Wait leave the rest alone.
+func (w *Work) Part() *Work {
+	if w == nil {
+		return new(Work)
+	}
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	part := &Work{of: w, clock: w.clock}
+	if w.stops {
+		part.stops = true
+		close(part.stopping())
+		return part
+	}
+	if w.parts == nil {
+		w.parts = map[*Work]bool{}
+	}
+	w.parts[part] = true
+	return part
+}
+
+// Idle says whether nothing is under way.
+func (w *Work) Idle() bool {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return len(w.left) == 0
 }
 
 func (w *Work) now() time.Time {
@@ -63,13 +95,16 @@ func (w *Work) Round(kind string) (done func(), ok bool) {
 	return w.begin(kind), true
 }
 
-// begin is Begin with the lock held.
+// begin is Begin with the lock held. A part takes the lock of what it is a part of while
+// it holds its own, so the whole never takes a part's lock while it holds its own.
 func (w *Work) begin(kind string) (done func()) {
+	whole := w.of.Begin(kind)
 	if w.left == nil {
 		w.left = map[string]int{}
 	}
 	w.left[kind]++
 	return func() {
+		defer whole() // after its own count, so that a part is never busier than the whole
 		w.mu.Lock()
 		defer w.mu.Unlock()
 		if w.left[kind]--; w.left[kind] == 0 {
@@ -88,6 +123,7 @@ func (w *Work) GiveUp(kind string) {
 	if w == nil {
 		return
 	}
+	w.of.GiveUp(kind)
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	if w.ended == nil {
@@ -266,7 +302,7 @@ func (w *Work) Stopped() bool {
 // Stop begins a stop. Again is the same as once.
 func (w *Work) Stop() {
 	w.mu.Lock()
-	defer w.mu.Unlock()
+	var parts []*Work
 	if !w.stops {
 		w.stops = true
 		close(w.stopping())
@@ -274,6 +310,18 @@ func (w *Work) Stop() {
 			w.pay(one)
 		}
 		w.owed = nil
+		parts = slices.Collect(maps.Keys(w.parts))
+		w.parts = nil
+	}
+	w.mu.Unlock()
+	// Each is counted here before this returns, so that no Wait after a stop misses it.
+	for _, part := range parts {
+		part.Stop()
+	}
+	if w.of != nil {
+		w.of.mu.Lock()
+		defer w.of.mu.Unlock()
+		delete(w.of.parts, w)
 	}
 }
 

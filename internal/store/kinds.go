@@ -29,6 +29,9 @@ var (
 	install = kind{admits: asInstall, prepare: prepare, create: dbconn.Create}
 	// An organization's is on a computer of the hosted service, for its owner alone.
 	work = kind{admits: asWork, prepare: prepareWork, create: dbconn.CreatePrivate}
+	// One that was made before, and so carries its number: an empty file in its place is
+	// not one.
+	madeWork = kind{admits: asMadeWork, prepare: prepareWork}
 )
 
 func asInstall(id int32, _ bool) error {
@@ -51,6 +54,13 @@ func asWork(id int32, people bool) error {
 		return errors.New("this is the database of an install, not of an organization")
 	}
 	return nil
+}
+
+func asMadeWork(id int32, _ bool) error {
+	if id == workID {
+		return nil
+	}
+	return fmt.Errorf("this is not the database of an organization: its application_id is %d", id)
 }
 
 // look asks the file at path what it is, before anything is written into it.

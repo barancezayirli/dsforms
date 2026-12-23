@@ -158,6 +158,40 @@ func (p VisitorPages) unread(w http.ResponseWriter, r *http.Request, sent string
 	p.refuse(w, r, sent, what)
 }
 
+// The front door of the hosted service answers for a form or a waitlist before the handler
+// of either is there: at an address that nobody has, and when it can't be told or opened
+// whose it is. waitlist says which of the two was posted to.
+
+// unavailable is notStored for a post that may well be taken a moment later.
+var unavailable = turnedAway{status: http.StatusServiceUnavailable, icon: notStored.icon, title: notStored.title,
+	advice: notStored.advice, error: notStored.error}
+
+// Gone answers as the handler does for one that is not there.
+func (p VisitorPages) Gone(w http.ResponseWriter, r *http.Request, waitlist bool) {
+	if waitlist {
+		p.refuse(w, r, aSignup, waitlistGone)
+		return
+	}
+	p.refuse(w, r, aMessage, formGone)
+}
+
+// Unavailable answers a post that nothing could be done with: it was not taken.
+func (p VisitorPages) Unavailable(w http.ResponseWriter, r *http.Request, waitlist bool) {
+	p.refuse(w, r, sentTo(waitlist), unavailable)
+}
+
+// TooManyPosts is TooMany for an address that no handler answers.
+func (p VisitorPages) TooManyPosts(w http.ResponseWriter, r *http.Request, waitlist bool) {
+	p.refuse(w, r, sentTo(waitlist), tooMany)
+}
+
+func sentTo(waitlist bool) string {
+	if waitlist {
+		return aSignup
+	}
+	return aMessage
+}
+
 // TooMany answers a visitor who posts to a form too often.
 func (h *SubmitHandler) TooMany(w http.ResponseWriter, r *http.Request) {
 	h.Pages.refuse(w, r, aMessage, tooMany)

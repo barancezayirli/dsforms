@@ -176,7 +176,9 @@ main.go        config, store, start — no logic; routes.go builds the handlers
   │            and the route table, router.go what stands before them
   │            all, mcp.go /mcp, pages.go the embedded files. main.go also
   │            constructs mail, webhook and broadcaster, and routes.go wires
-  │            them into handler through the interfaces handler declares
+  │            them into handler through the interfaces handler declares.
+  │            hosted.go is the hosted service's front door: it asks service
+  │            who may, and has orgs open that organization's routes()
   └── handler  HTTP: request → store/domain calls → template
         ├── auth                        sessions, on top of access
         ├── backup                      imports sqlfile alone
@@ -206,9 +208,10 @@ Verified with `go list -f '{{join .Imports "\n"}}'`, not from memory:
 
 - `handler` → access, auth, backup, dbconn, flash, letter, mcpserver, oauth, ratelimit, redact, safe, screen, sender, sqlfile, store, underway, urlsafe
 - `cli` → access, backup, config, mcpserver, plan, sender, service, store
+- `orgs` (opens, keeps and closes the databases of organizations; no page, no HTTP) → store, underway, urlsafe
 - `service` (the main database of the hosted service) → access, dbconn, plan, sender, sqlfile
 - `store` → access, dbconn, screen, sender, sqlfile · `access` → dbconn, sender, underway · `dbconn` → sqlfile
-- `screen` → sender · `config` → screen, sqlfile · `broadcaster` → letter, safe, store, underway
+- `screen` → sender · `config` → screen, sqlfile, urlsafe · `broadcaster` → letter, safe, store, underway
 - `mcpserver` → access, redact, screen, store
 - `auth` → access, store · `webhook` → sender, store · `mail` → letter, sender, store · `ratelimit` → underway · `underway` → safe
 - `backup` → sqlfile
@@ -270,19 +273,21 @@ diagram claimed `mail` for two rounds because nobody did, and it claimed
   statement on any of them. Handlers never touch `db.Query`. A handler that needs
   data needs a method.
 - **What only the hosted service has stands apart** (decision 0006). An install
-  runs nothing of `internal/service`; `cli` imports it for the commands that are
-  there when `HOSTED_DIR` is set. Its rules are kept by the database (constraints
+  runs nothing of `internal/service` or `internal/orgs`; `cli` imports the first
+  for the commands that are there when `HOSTED_DIR` is set, and of the rest only
+  `hosted.go` imports either. Its rules are kept by the database (constraints
   and triggers in `service/schema.go`), and the sentence a person reads is made
   from the refusal, not from a look before the write.
   Its triggers are dropped and made again at every start, so a corrected one is
   corrected where it stands.
 - **An install's file holds both; an organization's database has no people.**
-  `store.New` and `store.Open` are an install's, `store.OpenWork` an
-  organization's. `access` and `dbconn` import nothing of forms and messages.
+  `store.New` and `store.Open` are an install's, `store.OpenWork` and
+  `store.OpenWorkThere`, which makes no file, an organization's; `orgs` alone
+  calls these. `access` and `dbconn` import nothing of forms and messages.
 - **Interfaces are declared by the consumer**, never by the implementer.
   `handler` declares an interface for each service capability it consumes;
   `auth` declares `SessionStore`; `broadcaster` declares its own `Store` and
-  `Mailer`. Satisfaction is checked by the compiler where `routes.go` wires the
+  `Mailer`. What only the hosted service wires is pinned in `hosted.go`. Satisfaction is checked by the compiler where `routes.go` wires the
   concrete type in, and pinned explicitly in the `var _` block at the top of
   `main.go` — a new consumer interface belongs there too. `broadcaster` pins its
   own with `var _ Store = (*store.Store)(nil)`.
@@ -318,6 +323,11 @@ Check first whether the logic belongs in an existing leaf. A package earns its
 place when it has its own vocabulary and is testable alone — `internal/screen`
 qualified (the whole hold/accept decision, no database); one helper function
 usually would not.
+
+**The front door** (`hosted.go`) asks for the session and the membership at each
+request, before anything of an organization is opened, and an error there is
+never "yes" and never "not there". A page that only an install has is left out of
+`appRoutes` and, by `Base.Hosted`, out of the menu.
 
 `internal/safe` is the deliberate exception and worth stating so nobody deletes
 it on that rule: it is a single function, but it is needed from `main`,
@@ -709,6 +719,7 @@ on a console error or a file that does not load.
 main.go routes.go        wiring only: the start, the route table,
 router.go mcp.go         what stands before every route, /mcp,
 pages.go stop.go         the embedded files and the stop
+hosted.go                the front door of the hosted service
 internal/
   config/                env → Config, and where the data file is
   cli/                   the user, token and backup commands; plan and org of the
@@ -719,6 +730,7 @@ internal/
   store/                 forms, messages, waitlists: their SQL; a data file whole
   service/               the hosted service's main database: organizations, members,
                          invites, plans: their SQL
+  orgs/                  the databases of the organizations: opened, kept, closed
   plan/                  what a plan of the hosted service allows
   auth/ flash/           sessions, one-time messages
   screen/                the hold/accept decision; implementation sealed

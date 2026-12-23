@@ -7,11 +7,18 @@ package orgs
 import (
 	"context"
 	"errors"
+	"fmt"
+	"log"
 	"net/http"
+	"os"
+	"path/filepath"
+	"slices"
+	"sync"
 	"time"
 
 	"github.com/barancezayirli/formward/internal/store"
 	"github.com/barancezayirli/formward/internal/underway"
+	"github.com/barancezayirli/formward/internal/urlsafe"
 )
 
 // ErrClosed is the answer to whoever asks after Close.
@@ -56,30 +63,313 @@ type Options struct {
 }
 
 // Orgs is the databases of all organizations.
-type Orgs struct{}
+type Orgs struct {
+	o   Options
+	own *underway.Work // the closing from time to time, which ends with Close
+
+	mu     sync.Mutex // never held while a database is opened, used or closed
+	held   map[string]*held
+	opened int
+	closed bool
+}
+
+// held is one organization that is being opened, is open, or is being closed.
+type held struct {
+	ready   chan struct{} // closed when the opening has ended
+	org     *Org          // nil until it is open
+	err     error         // why it could not be opened; set before ready is closed
+	users   int
+	used    time.Time     // when the last had done with it
+	closing chan struct{} // nil until it is being closed; closed when that is done
+}
 
 // New opens nothing yet. From then on what nobody uses is closed by itself.
-func New(o Options) *Orgs { panic("todo") }
+func New(o Options) *Orgs {
+	if o.Now == nil {
+		o.Now = time.Now
+	}
+	a := &Orgs{o: o, own: o.Work.Part(), held: map[string]*held{}}
+	// Counted under no name: a stop waits for a round, and has nothing to say of it.
+	a.own.Every("", max(min(o.Limits.Idle, time.Minute), time.Millisecond), a.CloseIdle)
+	return a
+}
+
+// path is where the database of an organization is. An id that is not one plain part of
+// an address could lead out of the folder, and is nobody's.
+func (a *Orgs) path(id string) (string, error) {
+	if _, ok := urlsafe.Root(id); !ok {
+		return "", fmt.Errorf("organization %q: no organization has such an id", id)
+	}
+	return filepath.Join(a.o.Dir, "orgs", id+".db"), nil
+}
 
 // Make makes the database of a new organization. One that is there stays as it is.
-func (a *Orgs) Make(id string) error { panic("todo") }
+func (a *Orgs) Make(id string) error {
+	path, err := a.path(id)
+	if err != nil {
+		return err
+	}
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		return fmt.Errorf("organization %s: %w", id, err)
+	}
+	s, err := store.OpenWork(path)
+	if err == nil {
+		err = s.Close()
+	}
+	if err != nil {
+		return fmt.Errorf("organization %s: %w", id, err)
+	}
+	return nil
+}
 
 // Use does something with an organization's database, which is open until do has returned.
 // It is the only way to one. The error is do's own, or why the database can't be opened: it
 // names the organization. A database that is not there is an error, and none is made. When
 // ctx ends first nobody waits for a database that is still being opened.
-func (a *Orgs) Use(ctx context.Context, id string, do func(*Org) error) error { panic("todo") }
+func (a *Orgs) Use(ctx context.Context, id string, do func(*Org) error) error {
+	path, err := a.path(id)
+	if err != nil {
+		return err
+	}
+	h, err := a.take(ctx, id, path)
+	if err != nil {
+		return fmt.Errorf("organization %s: %w", id, err)
+	}
+	defer a.letGo(h)
+	select {
+	case <-h.ready:
+	default:
+		select {
+		case <-h.ready:
+		case <-ctx.Done():
+			return fmt.Errorf("organization %s: %w", id, ctx.Err())
+		}
+	}
+	if h.err != nil {
+		return fmt.Errorf("organization %s: %w", id, h.err)
+	}
+	return do(h.org)
+}
+
+// take counts one more who uses an organization, and has it opened when it is not. One
+// that is being closed is waited for, and opened afresh.
+func (a *Orgs) take(ctx context.Context, id, path string) (*held, error) {
+	for {
+		a.mu.Lock()
+		if a.closed {
+			a.mu.Unlock()
+			return nil, ErrClosed
+		}
+		h := a.held[id]
+		if h != nil && h.closing != nil {
+			a.mu.Unlock()
+			select {
+			case <-h.closing:
+				continue
+			case <-ctx.Done():
+				return nil, ctx.Err()
+			}
+		}
+		if h == nil {
+			h = &held{ready: make(chan struct{})}
+			a.held[id] = h
+			// In the background, so that whoever goes away need not wait for it.
+			a.o.Work.Go("", func() { a.open(id, path, h) })
+		}
+		h.users++
+		a.mu.Unlock()
+		return h, nil
+	}
+}
+
+func (a *Orgs) letGo(h *held) {
+	now := a.o.Now()
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	h.users--
+	h.used = now
+}
+
+// open makes room, opens one, and tells whoever waits for it.
+func (a *Orgs) open(id, path string, h *held) {
+	err := errors.New("the database could not be opened") // for an opening that breaks
+	var org *Org
+	defer func() {
+		now := a.o.Now()
+		a.mu.Lock()
+		if err == nil && a.closed {
+			err = errors.Join(ErrClosed, org.shut())
+		}
+		if err == nil {
+			h.org, h.used = org, now
+			a.opened++
+		} else {
+			h.err = err
+			delete(a.held, id) // the next to ask tries again
+		}
+		a.mu.Unlock()
+		close(h.ready)
+	}()
+	a.CloseIdle()
+	org, err = a.ready(id, path)
+}
+
+// ready is an organization whose database is open and up to date.
+func (a *Orgs) ready(id, path string) (_ *Org, err error) {
+	s, err := store.OpenWorkThere(path)
+	if err != nil {
+		return nil, err
+	}
+	s.DB().SetMaxOpenConns(a.o.Limits.Connections)
+	org := &Org{ID: id, Store: s, Work: a.o.Work.Part()}
+	s.Work = org.Work
+	ready := false
+	defer func() {
+		if !ready { // also when Ready breaks
+			err = errors.Join(err, org.shut())
+		}
+	}()
+	if a.o.Ready != nil {
+		if err := a.o.Ready(org); err != nil {
+			return nil, err
+		}
+	}
+	ready = true
+	return org, nil
+}
+
+// shut ends what goes on in the background of one, and closes its database.
+func (o *Org) shut() error {
+	o.Work.Stop()
+	o.Work.Wait(context.Background())
+	return o.Store.Close()
+}
 
 // Each does something with every organization, one after another. One that fails keeps it
 // from no other; the error names every one that did. It goes no further once ctx has ended.
-func (a *Orgs) Each(ctx context.Context, do func(*Org) error) error { panic("todo") }
+func (a *Orgs) Each(ctx context.Context, do func(*Org) error) error {
+	ids, err := a.o.IDs()
+	if err != nil {
+		return fmt.Errorf("list the organizations: %w", err)
+	}
+	var failed []error
+	for _, id := range ids {
+		if err := ctx.Err(); err != nil {
+			return errors.Join(append(failed, err)...)
+		}
+		asked := false
+		err := a.Use(ctx, id, func(o *Org) error {
+			asked = true
+			return do(o)
+		})
+		if err != nil && asked { // Use names it in an error of its own
+			err = fmt.Errorf("organization %s: %w", id, err)
+		}
+		failed = append(failed, err)
+	}
+	return errors.Join(failed...)
+}
 
 // CloseIdle closes what nobody has used for as long as Limits says, and of what is open
 // beyond their number what nobody uses now. New has it done from time to time.
-func (a *Orgs) CloseIdle() { panic("todo") }
+func (a *Orgs) CloseIdle() {
+	for id, h := range a.unused() {
+		if err := h.org.shut(); err != nil {
+			log.Printf("organization %s: closing its database: %v", id, err)
+		}
+		a.gone(id, h)
+	}
+}
+
+// unused picks those that CloseIdle is to close, and marks them as being closed: with one
+// that has work under way nothing is done.
+func (a *Orgs) unused() map[string]*held {
+	now := a.o.Now()
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	var free []string
+	over := -a.o.Limits.Open
+	for id, h := range a.held {
+		if h.closing != nil {
+			continue
+		}
+		over++
+		if h.org != nil && h.users == 0 && h.org.Work.Idle() {
+			free = append(free, id)
+		}
+	}
+	slices.SortFunc(free, func(x, y string) int { return a.held[x].used.Compare(a.held[y].used) })
+	picked := map[string]*held{}
+	for i, id := range free {
+		h := a.held[id]
+		if i < over || now.Sub(h.used) >= a.o.Limits.Idle {
+			h.closing = make(chan struct{})
+			picked[id] = h
+		}
+	}
+	return picked
+}
+
+// gone lets whoever waits for one that was closed open it again.
+func (a *Orgs) gone(id string, h *held) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	delete(a.held, id)
+	close(h.closing)
+}
+
+// atTheEnd is how long Close waits for what still goes on in the organizations. A stop has
+// waited for it by then; the program must not wait a second time for what it gave up.
+const atTheEnd = time.Second
 
 // Close closes every database, at the end of the program.
-func (a *Orgs) Close() error { panic("todo") }
+func (a *Orgs) Close() error {
+	a.own.Stop()
+	a.mu.Lock()
+	a.closed = true
+	open := map[string]*held{}
+	var closing []chan struct{}
+	for id, h := range a.held {
+		switch {
+		case h.closing != nil:
+			closing = append(closing, h.closing)
+		case h.org != nil:
+			h.closing = make(chan struct{})
+			open[id] = h
+		}
+	}
+	a.mu.Unlock()
+
+	ctx, done := context.WithTimeout(context.Background(), atTheEnd)
+	defer done()
+	for _, h := range open {
+		h.org.Work.Stop()
+	}
+	var failed []error
+	for id, h := range open {
+		h.org.Work.Wait(ctx)
+		if err := h.org.Store.Close(); err != nil {
+			failed = append(failed, fmt.Errorf("organization %s: %w", id, err))
+		}
+		a.gone(id, h)
+	}
+	for _, one := range closing {
+		select {
+		case <-one:
+		case <-ctx.Done():
+		}
+	}
+	return errors.Join(failed...)
+}
 
 // Count is how many databases are open now, and how many times one was opened.
-func (a *Orgs) Count() (open, opened int) { panic("todo") }
+func (a *Orgs) Count() (open, opened int) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	for _, h := range a.held {
+		if h.org != nil {
+			open++
+		}
+	}
+	return open, a.opened
+}

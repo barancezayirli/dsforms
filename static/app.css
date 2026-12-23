@@ -167,7 +167,7 @@ a.link:hover { text-decoration: underline; }
 .db-card-sub { font-size: 12.5px; margin-top: 3px; }
 .user-row { display: flex; flex-direction: var(--side-row, row); align-items: center; gap: 9px; padding: 7px 8px; border-radius: var(--radius-pill); }
 .user-row:hover { background: var(--wash); }
-.user-row > a { display: flex; flex: 1; align-items: center; justify-content: var(--side-justify, flex-start); gap: 9px; min-width: 0; }
+.user-row > :first-child { display: flex; flex: 1; align-items: center; justify-content: var(--side-justify, flex-start); gap: 9px; min-width: 0; }
 .user-row .person-face { background: var(--edge); font-size: 11px; }
 .user-row .btn { width: 30px; min-height: 30px; }
 .user-row .btn .i { font-size: 15px; }
@@ -235,7 +235,7 @@ a.link:hover { text-decoration: underline; }
   .sidebar:target, body.nav-open .sidebar { transform: none; visibility: visible; box-shadow: var(--shadow-lg); transition: transform .22s ease; }
   .sidebar:target ~ .nav-backdrop, body.nav-open .nav-backdrop { display: block; position: fixed; inset: 0; z-index: 75; background: var(--veil); }
   .nav-item, .menu-button, .menu-close { min-height: 44px; min-width: 44px; }
-  .sidebar-top .brand, .user-row > a { min-height: 44px; }
+  .sidebar-top .brand, .user-row > :first-child { min-height: 44px; }
   .user-row .btn { width: 44px; min-height: 44px; }
   .header { padding: 12px 14px; }
   .content { padding: 8px 14px 48px; }
