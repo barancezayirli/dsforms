@@ -3,9 +3,11 @@
   <h1>Forgot your password?</h1>
   {{$email := ""}}{{with .Mistakes}}{{$email = .At "email"}}{{end}}
   {{with .Error}}{{template "notice" (dict "Kind" "error" "Text" .)}}{{end}}
-  <p class="muted">Type your email and we send a link to choose a new one.</p>
-  <div>
-    {{template "field" (dict "Name" "email" "Label" "Email" "Type" "email" "Value" .Email "Required" true "Autofocus" true "Autocomplete" "email" "Error" $email)}}
+  <div class="stack">
+    <p class="muted">Type your email and we send a link to choose a new one.</p>
+    <div>
+      {{template "field" (dict "Name" "email" "Label" "Email" "Type" "email" "Value" .Email "Required" true "Autofocus" true "Autocomplete" "email" "Error" $email)}}
+    </div>
   </div>
   <button class="btn btn-primary btn-block" type="submit">Send the link</button>
 </form>

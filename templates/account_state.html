@@ -4,7 +4,8 @@
 <div class="card">
   {{with .Notice}}{{template "notice" (dict "Kind" "info" "Text" .)}}{{end}}
   {{with .Error}}{{template "notice" (dict "Kind" "error" "Text" .)}}{{end}}
-  {{template "empty" (dict "Icon" .Icon "Title" .Title "Words" .Words "Link" .Link "LinkText" .LinkText "Quiet" .Secondary "Block" true)}}
+  {{template "empty" (dict "Icon" .Icon "Title" .Title "Words" .Words)}}
+  {{if .Link}}<div><a class="btn {{if .Secondary}}btn-secondary{{else}}btn-primary{{end}} btn-block" href="{{.Link}}">{{.LinkText}}</a></div>{{end}}
   {{if .Button}}
   {{if eq .Do "again"}}<form method="POST" action="/verify/again">
   {{else if eq .Do "verify"}}<form method="POST" action="/verify/{{.Secret}}">
