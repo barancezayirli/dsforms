@@ -5,6 +5,7 @@
 # figure, or with "[no statements]". Run before a release.
 #   scripts/cover.sh            runs every package's tests with coverage
 #   scripts/cover.sh <file>     judges a saved `go test -cover` output instead
+#   scripts/cover.sh --only <file>   the same for the packages it has, and asks for no other
 cd "$(dirname "$0")/.." || exit 1
 module=$(go list -m) || exit 1
 sensitive=$(.claude/workflow/scripts/wf sensitive-dirs) || exit 1
@@ -12,6 +13,11 @@ sensitive=$(.claude/workflow/scripts/wf sensitive-dirs) || exit 1
 sensitive=${sensitive//$'\n'/ }
 tooling=$(sed -n 's/^tooling=//p' .claude/workflow.conf)
 packages=$(go list ./...) || exit 1
+if [ "$1" = --only ]; then
+  shift
+  [ $# -eq 1 ] || { echo "cover: --only needs a file"; exit 1; }
+  packages=
+fi
 out=${1:-work/cover.txt}
 if [ $# -eq 0 ]; then
   mkdir -p work
@@ -39,11 +45,11 @@ TOOLING=$tooling PACKAGES=$packages awk -v module="$module" -v sensitive="$sensi
   }
   END {
     if (failed) { print "cover: the output holds a failure"; exit 1 }
-    n = split(ENVIRON["PACKAGES"], all, "\n")
+    n = ENVIRON["PACKAGES"] == "" ? 0 : split(ENVIRON["PACKAGES"], all, "\n")
     for (i = 1; i <= n; i++) {
       dir = folder(all[i])
       if (!(dir in measured) && !tool(dir)) { printf "under  %-32s no figure in the output\n", dir; bad = 1 }
     }
-    if (!seen) { print "cover: no package reported coverage"; exit 1 }
+    if (!seen && n) { print "cover: no package reported coverage"; exit 1 }
     exit bad
   }' "$out"

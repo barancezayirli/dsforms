@@ -187,18 +187,23 @@ func TestWhateverIsAskedWhileOthersAreClosedIsWritten(t *testing.T) { // ORG-AC3
 		}
 	})
 	errs := make([]error, visitors)
-	var all sync.WaitGroup
-	n := w.opened(func() {
-		for v := range visitors {
-			all.Go(func() {
-				for i := range each {
-					id := w.ids[(v+i)%len(w.ids)]
-					errs[v] = errors.Join(errs[v], w.use(id, func(o *orgs.Org) error { return mark(o, fmt.Sprintf("%s-%d-%d", id, v, i)) }))
-				}
-			})
-		}
-		all.Wait()
-	})
+	n, rounds := 0, 0
+	// Another round, until one was closed meanwhile: on a busy computer all can be in use
+	// whenever one is looked for to close.
+	for until := time.Now().Add(soon); rounds == 0 || n <= len(w.ids) && time.Now().Before(until); rounds++ {
+		n += w.opened(func() {
+			var all sync.WaitGroup
+			for v := range visitors {
+				all.Go(func() {
+					for i := range each {
+						id := w.ids[(v+i)%len(w.ids)]
+						errs[v] = errors.Join(errs[v], w.use(id, func(o *orgs.Org) error { return mark(o, fmt.Sprintf("%s-%d-%d-%d", id, rounds, v, i)) }))
+					}
+				})
+			}
+			all.Wait()
+		})
+	}
 	close(asked)
 	w.must(ends(t, "the last round of closing", closer))
 	if err := errors.Join(errs...); err != nil {
@@ -213,8 +218,8 @@ func TestWhateverIsAskedWhileOthersAreClosedIsWritten(t *testing.T) { // ORG-AC3
 			}
 		}
 	}
-	if there != visitors*each {
-		t.Errorf("ORG-AC30 %d of %d are there", there, visitors*each)
+	if want := rounds * visitors * each; there != want {
+		t.Errorf("ORG-AC30 %d of %d are there", there, want)
 	}
 	if n <= len(w.ids) {
 		t.Errorf("only %d were opened, so none was closed meanwhile and this tests nothing", n)
