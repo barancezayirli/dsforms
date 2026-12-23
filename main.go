@@ -101,7 +101,7 @@ func journalMode(db *sql.DB) string {
 // quarantineRetention is how long a held submission stays reviewable before it
 // is deleted. It is passed to the handlers as RetentionDays, so the figure the
 // UI states tracks this constant automatically.
-const quarantineRetention = 30 * 24 * time.Hour
+const quarantineRetention = store.HeldWithoutDays
 
 // version is stamped at build time with -ldflags "-X main.version=…" and shown
 // in the sidebar. It stays "dev" for a plain `go build`.
@@ -290,9 +290,16 @@ func newMailer(cfg config.Config, until context.Context, root string) *mail.Mail
 	}
 }
 
-// startWorker sends the emails to the waitlists of one database. Without a mailer it
-// marks them failed.
+// startWorker is newWorker, started.
 func startWorker(cfg config.Config, s broadcaster.Store, work *underway.Work, mailer *mail.Mailer) *broadcaster.Worker {
+	worker := newWorker(cfg, s, work, mailer)
+	worker.Start()
+	return worker
+}
+
+// newWorker sends the emails to the waitlists of one database. Without a mailer it
+// marks them failed.
+func newWorker(cfg config.Config, s broadcaster.Store, work *underway.Work, mailer *mail.Mailer) *broadcaster.Worker {
 	worker := &broadcaster.Worker{
 		Store:       s,
 		Work:        work,
@@ -303,6 +310,5 @@ func startWorker(cfg config.Config, s broadcaster.Store, work *underway.Work, ma
 	if mailer != nil {
 		worker.Mailer = mailer
 	}
-	worker.Start()
 	return worker
 }

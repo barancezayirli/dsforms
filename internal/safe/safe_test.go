@@ -1,6 +1,7 @@
 package safe
 
 import (
+	"errors"
 	"fmt"
 	"strings"
 	"sync"
@@ -96,5 +97,16 @@ func TestDoPropagatesRuntimeErrors(t *testing.T) {
 
 	if !strings.Contains(got, "nil map") {
 		t.Errorf("log %q does not describe the runtime error", got)
+	}
+}
+
+func TestErrorGivesAPanicAsOne(t *testing.T) { // ORG-AC23
+	t.Parallel()
+	said := errors.New("zz-said")
+	if err := Error(func() error { return said }); err != said {
+		t.Errorf("it gives %v, want the error of what was called", err)
+	}
+	if err := Error(func() error { panic("zz-broke") }); err == nil || !strings.Contains(err.Error(), "zz-broke") {
+		t.Errorf("a panic is given as %v", err)
 	}
 }

@@ -211,8 +211,10 @@ Verified with `go list -f '{{join .Imports "\n"}}'`, not from memory:
 - `cli` → access, backup, config, mcpserver, plan, sender, service, store
 - `orgs` (opens, keeps and closes the databases of organizations; no page, no HTTP) → store, underway, urlsafe
 - `service` (the main database of the hosted service) → access, dbconn, plan, roles, sender, sqlfile, underway
-- `hosted` (the hosted service's own pages, and an organization's limits between its two
-  databases) → access, auth, flash, handler, letter, plan, ratelimit, service, store, underway
+- `hosted` (the hosted service's own pages, an organization's limits between its two
+  databases, and what goes on when nobody asks: the nightly round and the emails of
+  organizations nobody opens) → access, auth, broadcaster, flash, handler, letter, orgs, plan,
+  ratelimit, roles, safe, sender, service, store, underway
 - `store` → access, dbconn, plan, screen, sender, sqlfile · `access` → dbconn, sender, underway · `dbconn` → sqlfile
 - `screen` → sender · `config` → screen, sender, sqlfile, urlsafe · `broadcaster` → letter, safe, store, underway
 - `mcpserver` → access, plan, redact, roles, screen, store

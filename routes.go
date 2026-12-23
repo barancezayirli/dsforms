@@ -41,7 +41,10 @@ type serverDeps struct {
 	sendMailer *mail.Mailer     // nil when SMTP is unconfigured
 	webhook    handler.WebhookSender
 	worker     handler.BroadcastNotifier
-	work       *underway.Work // nil in a test that stops nothing
+	// waitlists is what the pages of the waitlists use, where that is not store: on the
+	// hosted service an email that is written is noted in the main database first.
+	waitlists handler.WaitlistStore
+	work      *underway.Work // nil in a test that stops nothing
 	// root stands before /admin in the address of every page: empty on a
 	// self-hosted install, and what urlsafe.Root made of an organization on hosted.
 	root string
@@ -239,7 +242,11 @@ func routes(d serverDeps) *chi.Mux {
 		waitlistSubmitHandler.Mailer = d.sendMailer
 	}
 
-	waitlistHandler := &handler.WaitlistHandler{Base: base, Store: d.store, Limits: d.limits, Broadcaster: d.worker, Tries: broadcaster.Tries(d.cfg.BroadcastMaxAttempts), NoMail: d.sendMailer == nil}
+	var waitlists handler.WaitlistStore = d.store
+	if d.waitlists != nil {
+		waitlists = d.waitlists
+	}
+	waitlistHandler := &handler.WaitlistHandler{Base: base, Store: waitlists, Limits: d.limits, Broadcaster: d.worker, Tries: broadcaster.Tries(d.cfg.BroadcastMaxAttempts), NoMail: d.sendMailer == nil}
 
 	// Daily quarantine digest. Opt-in via DIGEST_TO, and silently inert without
 	// SMTP — the only background timer this redesign adds.

@@ -11,6 +11,7 @@
 package safe
 
 import (
+	"fmt"
 	"log"
 	"runtime/debug"
 )
@@ -26,6 +27,17 @@ import (
 //	}
 func Do(context string, fn func()) {
 	report(context, fn, log.Printf)
+}
+
+// Error calls fn and gives its error, or a panic of it as one. It logs nothing: whoever
+// asks says it, with what it was doing.
+func Error(fn func() error) (err error) {
+	defer func() {
+		if rec := recover(); rec != nil {
+			err = fmt.Errorf("panic: %v", rec)
+		}
+	}()
+	return fn()
 }
 
 // report is Do with the logger passed in. Keeping the seam a parameter rather

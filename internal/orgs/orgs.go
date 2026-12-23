@@ -374,6 +374,9 @@ func (a *Orgs) Close() error {
 	return errors.Join(failed...)
 }
 
+// Limit is how many databases are open at most, but for those that are all in use.
+func (a *Orgs) Limit() int { return a.o.Limits.Open }
+
 // Count is how many databases are open now, and how many times one was opened.
 func (a *Orgs) Count() (open, opened int) {
 	a.mu.Lock()

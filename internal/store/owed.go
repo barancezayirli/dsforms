@@ -25,8 +25,8 @@ const (
 	// sendingFor is how long one is held by whoever sends it, far above what a mail
 	// server and a chat are waited for.
 	sendingFor = 10 * time.Minute
-	// sendTries is after how many failed attempts a notice is given up.
-	sendTries = 3
+	// SendTries is after how many failed attempts a notice is given up.
+	SendTries = 3
 )
 
 // messageOwed and entryOwed are true of what still has something to be told.
@@ -94,7 +94,7 @@ func (s *Store) SendFailed(id string) (givenUp int, err error) {
 		var tries int
 		sub, err := scanHeldExtra(tx.QueryRow("UPDATE submissions SET send_tries = send_tries + 1 WHERE id = ? AND sending_until <> '' AND "+
 			messageOwed+" RETURNING "+heldColumns+", send_tries", id), &tries)
-		if errors.Is(err, ErrNotFound) || err == nil && tries < sendTries {
+		if errors.Is(err, ErrNotFound) || err == nil && tries < SendTries {
 			return nil
 		}
 		if err != nil {
@@ -174,7 +174,7 @@ func (s *Store) EntryFailed(id string) (givenUp int, err error) {
 		var owed int
 		err := tx.QueryRow("UPDATE waitlist_entries SET send_tries = send_tries + 1, "+
 			"confirm_owed = CASE WHEN send_tries + 1 < ? THEN 1 ELSE 0 END WHERE id = ? AND confirm_owed = 1 RETURNING confirm_owed",
-			sendTries, id).Scan(&owed)
+			SendTries, id).Scan(&owed)
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil
 		}

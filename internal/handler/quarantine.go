@@ -38,7 +38,7 @@ type QuarantineStore interface {
 	ListFilterRules() ([]screen.Rule, error)
 	ListForms(forms access.FormScope) ([]store.FormSummary, error)
 	NewestHeld() (store.HeldMark, error)
-	MarkNotified(id string) error
+	Notes
 	ReleaseHeld(ids []string, a store.Allowance) (store.Released, error)
 	SubmissionSignals(submissionID string) ([]store.SpamSignal, error)
 }
@@ -460,13 +460,14 @@ func (h *QuarantineHandler) Page(w http.ResponseWriter, r *http.Request) {
 		if selected.HeldThreshold != 0 {
 			data.Applied = selected.HeldThreshold
 		}
-		if !selected.Notified {
+		if !selected.Notified || selected.ChatOwed {
 			form, err := h.Store.GetForm(selected.FormID)
 			if err != nil {
 				log.Printf("quarantine: form of %s: %v", selected.ID, err)
 				data.Degraded = true
 			}
-			selected.Sends = err == nil && delivers(h.Notifier, h.Webhook, form)
+			email, chat := owes(h.Notifier, h.Webhook, form, selected.Submission)
+			selected.Sends = err == nil && (email || chat)
 		}
 		// The meter never reads as full at the threshold itself: a submission
 		// that scraped in at exactly the threshold looks very different from

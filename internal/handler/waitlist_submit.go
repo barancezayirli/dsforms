@@ -162,9 +162,7 @@ func respondJoined(w http.ResponseWriter, r *http.Request, redirectURL string, p
 // sendConfirmation sends the confirmation email, recovering from any panic.
 func (h *WaitlistSubmitHandler) sendConfirmation(wl store.Waitlist, email, name string, position int) {
 	safe.Do("waitlist submit: confirmation for "+email, func() {
-		subject, l := letter.ForWaitlist(wl.Name, wl.ConfirmSubject, wl.ConfirmBody,
-			letter.Person{Name: name, Email: email, Position: position})
-		if err := h.Mailer.SendLetter(email, subject, l); err != nil {
+		if err := Confirm(h.Mailer, wl, email, name, position); err != nil {
 			logUnsent(h.Work, "email", err, "waitlist submit: confirmation email to %s failed: %v", email, err)
 		}
 	})

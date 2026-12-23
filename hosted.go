@@ -93,6 +93,7 @@ func serveHosted(cfg config.Config) {
 			log.Printf("closing the databases: %v", err)
 		}
 	}()
+	d.behind.Start()
 	listenAndServe(cfg.ListenAddr, d, work, stopping, cutSending)
 }
 
@@ -163,6 +164,8 @@ type hosting struct {
 	made *handler.MadeTokens
 	// webhook is the one sender of every organization, behind the guard.
 	webhook handler.WebhookSender
+	// behind is what the service does when nobody asks.
+	behind *ofservice.Background
 }
 
 // noCounts fills the sidebar of a page that has none.
@@ -207,6 +210,14 @@ func newDoor(d hostedDeps) *door {
 		webhook:    webhook.NewGuardedSender(d.guard),
 	}
 	h.orgs = orgs.New(orgs.Options{Dir: d.cfg.Hosted.Dir, Limits: d.limits, Now: d.now, Work: d.work, IDs: h.ids, Ready: h.ready})
+	h.behind = ofservice.NewBackground(ofservice.BackgroundOptions{Main: d.main, Orgs: h.orgs, Work: d.work, Now: d.now,
+		Webhook: h.webhook, Emails: func(organization string) ofservice.Emails {
+			root, ok := urlsafe.Root(organization)
+			if m := newMailer(d.cfg, d.sending, root); ok && m != nil {
+				return m
+			}
+			return nil
+		}})
 
 	r := newRouter(func(ctx context.Context) error {
 		if d.work.Stopped() {
@@ -237,7 +248,7 @@ func newDoor(d hostedDeps) *door {
 		r.Use(h.members)
 		appRoutes(r, h.gate(h.notThere), pageHandlers{}, true)
 	})
-	return &door{Handler: r, orgs: h.orgs}
+	return &door{Handler: r, orgs: h.orgs, behind: h.behind}
 }
 
 func (h *hosting) ids() ([]string, error) {
@@ -270,7 +281,9 @@ func (h *hosting) ready(o *orgs.Org) error {
 	if m := newMailer(cfg, h.sending, root); m != nil {
 		d.mailer, d.sendMailer = m, m
 	}
-	d.worker = startWorker(cfg, o.Store, o.Work, d.sendMailer)
+	worker := newWorker(cfg, o.Store, o.Work, d.sendMailer)
+	h.behind.StartSender(o, worker)
+	d.worker, d.waitlists = worker, h.behind.Waitlists(o.ID, o.Store)
 	o.Serves = routes(d)
 	return nil
 }
