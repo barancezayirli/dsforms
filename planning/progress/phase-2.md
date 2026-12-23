@@ -51,3 +51,4 @@
 - 2026-12-23 02:58 T10, first half: tests 1bf170e (37 red); its six picks taken; build started
 - 2026-12-23 03:07 T5 tests d3d1dd6, note cf56acf; its seven picks taken; build started
 - 2026-12-23 03:12 out of T7: a domain in its two spellings (its own letters, xn--) as one account. It would need a sixth dependency and keep nobody from a second mailbox (lead, default)
+- 2026-12-23 03:32 T10's first half built (19b1d41, gate 6 of 6) and reviewed: 0 critical, 1 important (a hidden held message counts on no filter rule), 3 minor; all taken. By the lead: an install answers all 1,481 alike; 60 random runs of spam and back never read more than the plan has
