@@ -30,7 +30,7 @@ const lookAgain = 20 * time.Millisecond
 
 // Limits is how many databases are open, and how long.
 type Limits struct {
-	Open        int           // at most, being opened and being closed counted; see Use
+	Open        int           // at most, but for those that are all in use; see Use
 	Idle        time.Duration // how long one stays open that nobody uses
 	Connections int           // to each
 }
@@ -133,14 +133,16 @@ func (a *Orgs) Make(id string) error {
 // names the organization. A database that is not there is an error, and none is made. When
 // ctx ends first nobody waits for a database that is still being opened.
 //
-// No more are open than Limits.Open, those that are being opened or closed counted: one
-// more waits until a place is free. Where every one that is open is in use, one more than
-// that is opened, so that whoever visits is not held up by what goes on in the others.
+// No more are open than Limits.Open, those that are being opened or closed counted, as long
+// as one can be closed that nobody uses: that is done first, and its place waited for. Where
+// every one that is open is in use, whoever visits gets theirs at once, however many come
+// so: a few slow visitors must not keep out all others. What is over the number is closed as
+// soon as nobody uses it.
 func (a *Orgs) Use(ctx context.Context, id string, do func(*Org) error) error {
 	return a.use(ctx, id, false, do)
 }
 
-// UseBehind is Use for what nobody waits for: it never opens one more than may be.
+// UseBehind is Use for what nobody waits for: it never opens more than may be.
 func (a *Orgs) UseBehind(ctx context.Context, id string, do func(*Org) error) error {
 	return a.use(ctx, id, true, do)
 }
@@ -220,7 +222,7 @@ func (a *Orgs) take(ctx context.Context, id, path string, behind bool) (*held, e
 	}
 }
 
-// place says whether one more may be opened now. Where not, and none is being closed, it
+// place says whether one more may be opened now. Where not, and no closing is waited for, it
 // names the one that nobody uses for the longest, to be closed. mu is held.
 func (a *Orgs) place(behind bool) (room bool, shut string) {
 	if len(a.held) < a.o.Limits.Open {
@@ -228,13 +230,16 @@ func (a *Orgs) place(behind bool) (room bool, shut string) {
 	}
 	for id, h := range a.held {
 		if h.closing != nil {
-			return false, "" // its place is free when it is closed, and not before
+			if len(a.held) <= a.o.Limits.Open {
+				return false, "" // its place is free when it is closed, and not before
+			}
+			continue
 		}
 		if h.org != nil && h.users == 0 && h.org.Work.Idle() && (shut == "" || h.used.Before(a.held[shut].used)) {
 			shut = id
 		}
 	}
-	return shut == "" && !behind && len(a.held) == a.o.Limits.Open, shut
+	return shut == "" && !behind, shut
 }
 
 // free tells whoever waits for a place to look again. mu is held.
@@ -246,11 +251,16 @@ func (a *Orgs) free() {
 func (a *Orgs) letGo(h *held) {
 	now := a.o.Now()
 	a.mu.Lock()
-	defer a.mu.Unlock()
 	h.users--
 	h.used = now
+	over := false
 	if h.users == 0 {
 		a.free()
+		over = !a.closed && len(a.held) > a.o.Limits.Open
+	}
+	a.mu.Unlock()
+	if over {
+		a.closeUnused()
 	}
 }
 
