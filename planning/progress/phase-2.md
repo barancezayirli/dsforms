@@ -25,3 +25,4 @@
 - 2026-12-23 00:17 T2 reviewed: 0 critical, 1 important (an action on a form that is not there must answer "not found"), 3 minor; all taken
 - 2026-12-23 00:24 T1's last test changes accepted, gate 6 of 6 at b2b63df; merged
 - 2026-12-23 00:26 T3 claimed by phase-2/t3-main
+- 2026-12-23 00:33 T1 done: gates passed at d2f92c0
