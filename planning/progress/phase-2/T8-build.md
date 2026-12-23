@@ -10,7 +10,8 @@ action or why it needs none; a button asks the same action as its route.
   `appRoutes`: `base.Asking(r, action, before)`. `handler.Routes` is what both give.
 - A tool: add it to `toolActions` in `internal/mcpserver/role.go`. One that is missing there is
   refused to every role.
-- A template: `{{if .Can "delete"}}`, `$.Can` inside a `range`.
+- A template: `{{if .Can "delete"}}`, `$.Can` inside a `range`. Trim the added lines (`{{- if`) so that
+  an install gets the same bytes: `go run planning/progress/phase-2/T2-same.go <before> <after>`.
 - A new action: the table in `internal/roles`, the table of its test, and, where "changed" and "do
   that" are not the words, `refusals` in `internal/handler/admin_roles.go`.
 - The words of a refusal say "owners and admins". A route that only an owner may use needs words of
