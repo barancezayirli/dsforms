@@ -81,6 +81,10 @@ type Submission struct {
 	// QuarantinedSince, which owns the fallback.
 	HeldAt time.Time
 
+	// Hidden is a held one above the allowance for spam: its text, its fields and its
+	// address were left out as it was read.
+	Hidden bool
+
 	// RuleID names the filter rule that decided how this is stored, "" for none.
 	// The two writers count it on the rule in the same turn as the message, so
 	// the count and the messages agree and a visitor waits once. It is not a

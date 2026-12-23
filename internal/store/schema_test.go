@@ -14,9 +14,8 @@ import (
 	"github.com/barancezayirli/formward/internal/sqlfile"
 )
 
-// What a data file is made of. testdata/schema-new.txt and schema-v1.3.0.txt are a new
-// file, and the one of testdata/upgrade after its first start, as SQLite's own command
-// told them, of files that the program made before people got a package of their own:
+// What a data file is made of. testdata/schema-new.txt is a new file, and the others are
+// those of testdata/upgrade after their first start, as SQLite's own command told them:
 //
 //	sqlite3 data.db "SELECT type||' '||name||' ON '||tbl_name||char(10)||
 //	  coalesce(sql,'(made by SQLite)')||char(10) FROM sqlite_master ORDER BY type, name"
@@ -120,13 +119,13 @@ func TestTheComparisonOfTwoSchemasSeesEachDifference(t *testing.T) { // ORG-AC29
 
 // TestAnInstallsFileIsMadeOfWhatItAlwaysWas: every table with every column, its type and
 // its default, every index and every trigger. The file of 1.1.0 has tokens from before
-// apps could have them, so it needs the most done, and is a new one afterwards.
+// apps could have them, so it needs the most done.
 func TestAnInstallsFileIsMadeOfWhatItAlwaysWas(t *testing.T) { // ORG-AC29
 	t.Parallel()
 	for name, tc := range map[string]struct{ file, told string }{
 		"a new file":        {"", "schema-new.txt"},
 		"the file of 1.3.0": {"v1.3.0.db", "schema-v1.3.0.txt"},
-		"the file of 1.1.0": {"v1.1.0.db", "schema-new.txt"},
+		"the file of 1.1.0": {"v1.1.0.db", "schema-v1.1.0.txt"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -160,5 +159,63 @@ func TestAnInstallsFileIsMadeOfWhatItAlwaysWas(t *testing.T) { // ORG-AC29
 				}
 			}
 		})
+	}
+}
+
+// columnsOf are the columns of every table in a file, each as "table.column", but for those
+// that SQLite keeps for itself.
+func columnsOf(t *testing.T, path string) (all []string) {
+	t.Helper()
+	db, err := sql.Open("sqlite", sqlfile.Address(path, "mode=rw"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	rows, err := db.Query(`SELECT t.name || '.' || c.name FROM sqlite_master t, pragma_table_info(t.name) c
+		WHERE t.type = 'table' AND t.name NOT LIKE 'sqlite!_%' ESCAPE '!' ORDER BY 1`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var one string
+		if err := rows.Scan(&one); err != nil {
+			t.Fatal(err)
+		}
+		all = append(all, one)
+	}
+	if err := rows.Err(); err != nil {
+		t.Fatal(err)
+	}
+	return all
+}
+
+// TestAnInstallGainsOnlyWhatTheDesignNames: the columns that a limit needs, and one table.
+func TestAnInstallGainsOnlyWhatTheDesignNames(t *testing.T) { // ORG-AC29, ORG-R18
+	t.Parallel()
+	content, err := os.ReadFile("../../testdata/upgrade/v1.3.0.db")
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(t.TempDir(), "data.db")
+	if err := os.WriteFile(path, content, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	before := columnsOf(t, path)
+	s, err := New(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Close(); err != nil {
+		t.Fatal(err)
+	}
+	after := columnsOf(t, path)
+	gained := slices.DeleteFunc(slices.Clone(after), func(c string) bool { return slices.Contains(before, c) })
+	want := []string{
+		"submissions.held_until", "submissions.unread_text", "submissions.waits_until",
+		"tally.accepted", "tally.held", "tally.month", "waitlist_entries.waits_until",
+	}
+	if !slices.Equal(gained, want) || len(after) != len(before)+len(want) {
+		t.Errorf("ORG-AC29 it gains %q, want %q, and loses nothing: it had %d columns and has %d", gained, want, len(before), len(after))
 	}
 }
