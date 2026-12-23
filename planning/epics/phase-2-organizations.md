@@ -266,7 +266,7 @@ Produces: signing in on hosted; the emails verify, reset, change of email and "y
 - [ ] ORG-AC34
 
 ### T8 · Roles: what each person may do
-Status: todo
+Status: building
 Covers: ORG-AC12, ORG-AC14, ORG-AC29 (part)
 Depends on: T5
 Touches: internal/handler, internal/mcpserver, templates
@@ -285,7 +285,7 @@ Produces: `Base.Can(action)`; one list of actions, with the roles that may do ea
 #### Cases
 - ORG-AC12: every line of the table, for each role, on its page and with its tool → exactly as the table says (ORG §5a)
 - ORG-AC12: a route or tool is added and nobody said who may use it → the build fails and names it (default)
-- ORG-AC12: a member sends what a button they don't see would send → "You can't do this here. An owner or an admin can.", and nothing changed (default)
+- ORG-AC12: a member sends what a button they don't see would send → role.no as drawn, and nothing changed; an agent is told that owners and admins could (screens role.no)
 - ORG-AC12: a member opens a form's settings by address → refused, and no chat address or notification address is shown: they work like passwords (default)
 - ORG-AC12: a member reviews the quarantine → "Not spam" works; Delete, Empty, and "Block this sender" are not offered and are refused; with several picked, only the deleting is refused (ORG §5a)
 - ORG-AC12: an admin's agent may delete, then the admin is made a member → its next delete is refused, reading still works; made an admin again, it may delete again (ORG-R9)
