@@ -99,6 +99,42 @@ test('ORG-AC15: somebody in one organization is told which, and a member is offe
   await expect(may(member, 'Delete')).toHaveCount(0);
 });
 
+/** How far each part of the question stands below the one above it. A part that nobody sees is none. */
+const gaps = (page: Page) =>
+  main(page)
+    .locator('form')
+    .evaluate((form) => {
+      const at = (el: Element) => el.getBoundingClientRect();
+      const field = form.querySelector('select')!.closest('.field')!;
+      const parts: [name: string, top: number, bottom: number][] = [];
+      const add = (name: string, el: Element | null | undefined) => {
+        if (el && at(el).height > 0) parts.push([name, at(el).top, at(el).bottom]);
+      };
+      const [address, asked] = form.querySelectorAll('p.field-hint');
+      add('the address', address);
+      add('Organization', field);
+      add('Show its forms', [...form.querySelectorAll('button')].find((b) => b.textContent === 'Show its forms'));
+      add('what it asked for', asked);
+      for (const group of form.querySelectorAll('[role=group]')) add(group.getAttribute('aria-label')!, group);
+      return Object.fromEntries(parts.slice(1).map(([name, top], n) => [`${parts[n]![0]} / ${name}`, Math.round(top - parts[n]![2])]));
+    });
+
+for (const javaScriptEnabled of [true, false]) {
+  test(`settings.approve.org: the parts of the question stand apart alike, ${javaScriptEnabled ? 'with' : 'without'} JavaScript`, async ({ browserOf, hosted }) => {
+    const page = await (await browserOf(mia, { javaScriptEnabled })).newPage();
+    await page.goto(hosted.at('Boxworks'));
+    await asked(page, hosted.url);
+    for (const width of [320, 1280]) {
+      await page.setViewportSize({ width, height: 900 });
+      const between = await gaps(page);
+      const others = ['what it asked for / What it may do', 'What it may do / Which forms'].map((name) => between[name]!);
+      const own = ['the address / Organization', `${javaScriptEnabled ? 'Organization' : 'Show its forms'} / what it asked for`];
+      const wrong = own.filter((name) => !(between[name]! >= Math.min(...others) && between[name]! <= Math.max(...others)));
+      expect(wrong, `${width} px wide: not as far apart as the other parts: ${JSON.stringify(between)}`).toEqual([]);
+    }
+  });
+}
+
 test.describe('with long names', () => {
   const long = `Aachen ${'Verpackungsmaschinenbau'.repeat(3)}`;
   test.use({ holds: { organizations: [long, 'مكتب الشحن'].map((name, n) => ({ name, members: [{ email: mia, role: 'owner' as const }], forms: [{ id: `long-${n}`, name: `${'Rahmenangebot'.repeat(6)} ${n}` }] })) } });
@@ -115,13 +151,26 @@ test.describe('with long names', () => {
 test.describe('with a plan that has no agents', () => {
   test.use({ holds: { ...two, limits: { agents: false } } });
 
-  test('ORG-AC26, settings.tokens.plan: the page says so and whom to ask', async ({ browserOf, hosted }) => {
-    const page = await (await browserOf(mia)).newPage();
-    await page.goto(hosted.at('Acme', '/admin/tokens'));
+  /** Whom each is told to ask: an owner the address of the service, and anybody else the owner, with nothing to press. */
+  const asksForMore = async (page: Page, owns: boolean) => {
     await expect(main(page)).toContainText('Agents are not in your plan');
-    await expect(main(page).getByRole('link', { name: 'Ask us for more' })).toHaveAttribute('href', /^mailto:hello@forms\.example/);
-    await expect(page.getByRole('link', { name: 'New token' })).toHaveCount(0);
-    await looksRight(page, 'settings.tokens.plan');
+    await expect(main(page)).toContainText(owns ? 'Upgrade to let an agent' : 'Ask ada@example.com, the owner, to upgrade to let an agent');
+    const link = main(page).getByRole('link', { name: 'Ask us for more' });
+    if (owns) await expect(link).toHaveAttribute('href', /^mailto:hello@forms\.example/);
+    else {
+      await expect(link).toHaveCount(0);
+      expect(await page.content(), 'the address for an owner').not.toContain('hello@forms.example');
+    }
+  };
+
+  test('ORG-AC26, settings.tokens.plan: the page says so and whom to ask', async ({ browserOf, hosted }) => {
+    for (const [email, owns] of [['ada@example.com', true], [mia, false]] as const) {
+      const page = await (await browserOf(email)).newPage();
+      await page.goto(hosted.at('Acme', '/admin/tokens'));
+      await asksForMore(page, owns);
+      await expect(page.getByRole('link', { name: 'New token' })).toHaveCount(0);
+      await looksRight(page, `settings.tokens.plan, ${email}`, { atLeast: owns ? 1 : 0 });
+    }
   });
 
   test('ORG-AC26: no app can be allowed, and the page says why', async ({ browserOf, hosted }) => {
@@ -129,7 +178,8 @@ test.describe('with a plan that has no agents', () => {
     await page.goto(hosted.at('Acme'));
     await asked(page, hosted.url);
     await expect(chosen(page)).toHaveText('Acme');
-    await expect(main(page)).toContainText('Agents are not in your plan');
+    await asksForMore(page, false);
+    await expect(page.locator('body')).not.toContainText('disconnect it at any time');
     await expect(allow(page)).toHaveCount(0);
     await expect(main(page).getByRole('checkbox')).toHaveCount(0);
     await expect(main(page).getByRole('button', { name: "Don't allow", exact: true })).toBeVisible();
