@@ -6,6 +6,7 @@ import (
 	"html/template"
 	"log"
 	"net/http"
+	"net/url"
 	"slices"
 	"strings"
 	"time"
@@ -71,6 +72,37 @@ func serveHosted(cfg config.Config) {
 		log.Print("MCP_OAUTH is left out: the hosted service signs no app in yet")
 	}
 	listenAndServe(cfg.ListenAddr, d, work, stopping, cutSending)
+}
+
+// sentByOthers says whether another site's page, or a program, sends to an address. Every
+// other one takes a form from the service's own pages alone, so that a later one does too.
+func sentByOthers(path string) bool {
+	return strings.HasPrefix(path, "/f/") || // the form on a visitor's own site
+		strings.HasPrefix(path, "/w/") || // and their waitlist
+		path == "/mcp" // a program, which shows a token and no cookie
+}
+
+// fromItsOwnPages refuses what a browser says another site's page sent: a POST made there
+// would act here with whatever this browser keeps, or leave it something to keep. One that
+// says nothing of where it comes from is let through. base is trusted by name, for a proxy
+// that rewrites the host.
+func fromItsOwnPages(base string) func(http.Handler) http.Handler {
+	protection := http.NewCrossOriginProtection()
+	if at, err := url.Parse(base); err == nil && at.Host != "" {
+		if err := protection.AddTrustedOrigin(at.Scheme + "://" + at.Host); err != nil {
+			log.Printf("BASE_URL is trusted as no origin: %v", err)
+		}
+	}
+	return func(next http.Handler) http.Handler {
+		protected := protection.Handler(next)
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if sentByOthers(r.URL.Path) {
+				next.ServeHTTP(w, r)
+				return
+			}
+			protected.ServeHTTP(w, r)
+		})
+	}
 }
 
 // hostedDeps is what the front door is made of.
@@ -155,7 +187,7 @@ func newDoor(d hostedDeps) *door {
 		}
 		var ok int
 		return d.main.DB().QueryRowContext(ctx, "SELECT 1").Scan(&ok)
-	}, d.templates, root)
+	}, d.templates, root, fromItsOwnPages(d.cfg.BaseURL))
 	handler.Open(r, forVisitors).Handle("/f/{formID}", http.HandlerFunc(h.visitors.NotAPost))
 	handler.Open(r, forVisitors).Handle("/w/{waitlistID}", http.HandlerFunc(h.visitors.NotAPost))
 	handler.Open(r, forVisitors).Post("/f/{formID}", h.visitor("formID", false))

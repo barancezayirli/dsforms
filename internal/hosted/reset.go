@@ -9,7 +9,6 @@ import (
 	"github.com/barancezayirli/formward/internal/access"
 	"github.com/barancezayirli/formward/internal/handler"
 	"github.com/barancezayirli/formward/internal/service"
-	"github.com/go-chi/chi/v5"
 )
 
 const resetFor = time.Hour
@@ -124,13 +123,6 @@ func (a *Accounts) usedAgain(w http.ResponseWriter, r *http.Request, u usedLink)
 }
 
 func (a *Accounts) reset(w http.ResponseWriter, r *http.Request) {
-	secret := chi.URLParam(r, "secret")
-	if u, used := a.usedBefore(secret); used {
-		if _, err := a.Store.LookAtLink(secret, service.ResetPassword); errors.Is(err, service.ErrNotFound) {
-			a.usedAgain(w, r, u)
-			return
-		}
-	}
 	l, ok := a.find(w, r, service.ResetPassword)
 	if !ok {
 		return
