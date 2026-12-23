@@ -1,6 +1,9 @@
 package sender
 
-import "fmt"
+import (
+	"fmt"
+	"strconv"
+)
 
 // MoreFields says how many fields of a submission a notice leaves out, in an
 // email and in a chat alike.
@@ -9,9 +12,19 @@ func MoreFields(n int) string {
 	if n == 1 {
 		s = ""
 	}
-	return fmt.Sprintf("And %d more field%s.", n, s)
+	return fmt.Sprintf("And %s more field%s.", Count(n), s)
 }
 
 // Count writes a count for a person, on a page, in a notice and in an email:
 // with a comma between the thousands, "4,812".
-func Count(n int) string { panic("todo") }
+func Count(n int) string {
+	s := strconv.Itoa(n)
+	sign := 0
+	if n < 0 {
+		sign = 1
+	}
+	for at := len(s) - 3; at > sign; at -= 3 {
+		s = s[:at] + "," + s[at:]
+	}
+	return s
+}

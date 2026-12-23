@@ -201,7 +201,7 @@ func (d broadcastDetailData) State() string {
 	case d.Broadcast.IsSending():
 		return "sending"
 	case d.Broadcast.Failed > 0:
-		return fmt.Sprintf("%d failed", d.Broadcast.Failed)
+		return sender.Count(d.Broadcast.Failed) + " failed"
 	}
 	return "sent"
 }

@@ -17,7 +17,7 @@
       <div class="card-head">
         <svg class="i i-accent" aria-hidden="true"><use href="#ph-prohibit"/></svg>
         <span class="card-title">Blocklist</span>
-        <span class="tag tag-sm">{{len .Block}} rule{{if ne (len .Block) 1}}s{{end}}</span>
+        <span class="tag tag-sm">{{count (len .Block)}} rule{{if ne (len .Block) 1}}s{{end}}</span>
       </div>
       <p class="card-body">
         Anything matching a rule here is held on arrival, whatever it scores.
@@ -36,7 +36,7 @@
           <label class="field-choice-opt"><input type="radio" name="type" value="cidr" {{if eq $typed.Type "cidr"}}checked{{end}}><span>CIDR</span></label>
         </div>
         <input class="rule-wide" name="value" value="{{$typed.Value}}" dir="auto" {{if .Wrong "block"}}aria-invalid="true" aria-describedby="rule-error" autofocus{{end}}
-               placeholder="spammer@example.com, example.ru, or 45.155.204.0/24"
+               placeholder="example.ru or 10.0.0.1"
                aria-label="Rule to block" required>
         <button class="btn btn-primary" type="submit">Block</button>
       </form>
@@ -52,7 +52,7 @@
             <tr>
               <td class="mono rule-value"><bdi>{{breakable .Value}}</bdi></td>
               <td><span class="tag tag-sm">{{.Type}}</span></td>
-              <td class="muted" data-label="Blocked">{{.Hits}}</td>
+              <td class="muted" data-label="Blocked">{{count .Hits}}</td>
               <td class="dim nowrap" data-label="Added">{{.CreatedAt.Format "Jan 2"}}</td>
               <td class="list-end">
                 <form method="POST" action="/admin/rules/{{.ID}}/delete">
@@ -75,7 +75,7 @@
       <div class="card-head">
         <svg class="i i-accent" aria-hidden="true"><use href="#ph-text-aa"/></svg>
         <span class="card-title">Custom keywords</span>
-        <span class="tag tag-sm">{{len .Keywords}}</span>
+        <span class="tag tag-sm">{{count (len .Keywords)}}</span>
       </div>
       <p class="card-body">
         Added to the built-in list. Each hit scores +5 — below the threshold on
@@ -131,7 +131,7 @@
       <div class="card-head">
         <svg class="i i-accent" aria-hidden="true"><use href="#ph-user-check"/></svg>
         <span class="card-title">Allowlist</span>
-        <span class="tag tag-sm">{{len .Allow}}</span>
+        <span class="tag tag-sm">{{count (len .Allow)}}</span>
       </div>
       <p class="card-body">
         Never held, whatever the score, and scoring is skipped entirely. Use it
@@ -151,10 +151,10 @@
       <form class="rule-form" method="POST" action="/admin/rules">
         <input type="hidden" name="kind" value="allow">
         <input type="hidden" name="type" value="email">
-        <input class="rule-wide" name="value" value="{{$typed.Value}}" {{if .Wrong "allow"}}aria-invalid="true" aria-describedby="rule-error" autofocus{{end}} placeholder="real.customer@example.com" aria-label="Address to allow" required>
+        <input class="rule-wide" name="value" value="{{$typed.Value}}" {{if .Wrong "allow"}}aria-invalid="true" aria-describedby="rule-error" autofocus{{end}} placeholder="ada@example.com" aria-label="Address to allow" required>
         <!-- Allowlisting skips every check, and six months on the note is all
              that says why. -->
-        <input class="rule-note" name="note" value="{{$typed.Note}}" placeholder="why (optional)" aria-label="Why this address is allowed">
+        <input class="rule-note" name="note" value="{{$typed.Note}}" placeholder="reason" aria-label="Why this address is allowed">
         <button class="btn btn-secondary" type="submit">Allow</button>
       </form>
 

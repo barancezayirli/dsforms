@@ -4,7 +4,15 @@
 .page-head { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
 .page-head .actions { margin-left: auto; }
 .page-head > div { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; min-width: 0; }
-.page-head h1 { min-width: 0; font-size: 20px; overflow-wrap: anywhere; }
+.page-head h1 { min-width: 0; font-size: 20px; }
+
+/* — a name somebody chose, however long: two lines in a list and three as a
+   heading, then "…". Its title has all of it. — */
+.list-name, .page-head h1 {
+  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2;
+  min-width: 0; overflow: hidden; overflow-wrap: anywhere;
+}
+.page-head h1 { -webkit-line-clamp: 3; }
 .page-head p { min-width: 0; font-size: 14px; overflow-wrap: anywhere; }
 .page-head .tag { max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
 @media (max-width: 640px) {
@@ -311,6 +319,7 @@
 .bare .field { margin-bottom: 22px; }
 .bare .field:last-child { margin-bottom: 0; }
 .bare .card > .btn { margin-top: 22px; }
+.bare .card > h1 { margin-bottom: 14px; }
 .bare .card > .bare-note { margin-top: 18px; }
 @media (min-width: 641px) {
   .bare .btn { min-height: 42px; }

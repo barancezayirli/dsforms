@@ -4,7 +4,6 @@
 package letter
 
 import (
-	"strconv"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -66,7 +65,7 @@ type Person struct {
 func fill(text string, p Person) []Span {
 	position := ""
 	if p.Position > 0 {
-		position = strconv.Itoa(p.Position)
+		position = sender.Count(p.Position)
 	}
 	blanks := []struct{ mark, value string }{{"{{name}}", p.Name}, {"{{email}}", p.Email}, {"{{position}}", position}}
 	var out []Span

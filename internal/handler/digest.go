@@ -96,7 +96,7 @@ func (d *Digest) letter(held []store.Submission, total int) letter.Letter {
 		Foot:   "You get this once a day, only when something was held.",
 	}
 	if total > len(held) {
-		l.MoreItems = fmt.Sprintf("And %d more", total-len(held))
+		l.MoreItems = "And " + sender.Count(total-len(held)) + " more"
 	}
 	forms := map[string]string{}
 	for _, sub := range held {

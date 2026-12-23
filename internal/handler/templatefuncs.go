@@ -57,6 +57,7 @@ func TemplateFuncs() template.FuncMap {
 		"emailUnder":  sender.EmailUnder,
 		"replyTo":     sender.ReplyTo,
 		"preview":     sender.Preview,
+		"count":       sender.Count,
 		"minPassword": func() int { return store.MinPasswordLength },
 	}
 }

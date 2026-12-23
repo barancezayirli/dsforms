@@ -38,7 +38,7 @@
         {{range .People}}
         <tr>
           <td>{{template "person" (dict "Name" .Name "Email" .Under)}}</td>
-          <td data-label="Position"><strong>#{{.Position}}</strong></td>
+          <td data-label="Position"><strong>#{{count .Position}}</strong></td>
           <td class="nowrap" data-label="Joined">{{.Joined}}</td>
           <td class="list-end">
             <form method="POST" action="/admin/waitlists/{{$.Waitlist.ID}}/entries/{{.ID}}/delete?page={{$page}}"

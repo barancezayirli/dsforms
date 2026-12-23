@@ -15,7 +15,7 @@
     <a class="recent-row rule-b" data-live="row-{{.ID}}" href="/admin/forms/{{.FormID}}/submissions/{{.ID}}" data-drawer>
       <span class="recent-top">
         {{template "person" (dict "Row" true "Initial" .Initial "Name" .Name "Unread" (not .Read))}}
-        <span dir="auto" class="tag tag-sm truncate result-form">{{.FormName}}</span>
+        <span dir="auto" class="tag tag-sm truncate result-form" title="{{.FormName}}">{{.FormName}}</span>
         <span class="dim nowrap">{{.Age}}</span>
       </span>
       {{if .Preview}}<span dir="auto" class="muted truncate recent-line">{{.Preview}}</span>{{end}}
