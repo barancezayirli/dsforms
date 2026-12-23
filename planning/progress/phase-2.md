@@ -73,3 +73,4 @@
 - 2026-12-23 10:26 T10 done: the same gates, at the same commit (2d23cb2)
 - 2026-12-23 10:52 GitHub on fd1ba7e: every test green, "cover" red: internal/hosted at 87.5% by its own tests, 90 is its minimum. 30 tests more, 100% now, no fault found; the gates measure the coverage of what they test from here on (6eb0590). And a browser test that failed once: the page still scrolled while a colour was measured; the check waits until nothing moves
 - 2026-12-23 11:12 the whole gate at 264e3bb: 6 of 6. A second look at the new check of coverage found that a package without a figure passed; refused now, with its cases (ffa77f1, 264e3bb)
+- 2026-12-23 11:24 GitHub on dd63508: all five jobs green, coverage too
