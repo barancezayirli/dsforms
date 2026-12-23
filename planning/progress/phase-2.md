@@ -18,3 +18,4 @@
 - 2026-12-22 23:35 T1 reviewed: 0 critical, 1 important (nothing tests that the wait for a new file ends), 5 minor; all taken. The two kinds of file refuse each other from now on
 - 2026-12-22 23:36 T1 tried by the lead on an install made by the 1.3.0 program: password, token, messages and one file kept; 600 requests at once, none refused; 60 first openings, ten at once, none refused, one admin each
 - 2026-12-22 23:41 GitHub: feature/phase-2 32959f8 had one browser test red, a port taken between choosing and starting (test support, not the program); 6c0d199 after it is green. To be mended for good before the next merge
+- 2026-12-22 23:53 T2 tests 479bdf5 (20 red); an id of an organization is letters, digits, - and _, 64 at most; build started
