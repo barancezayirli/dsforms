@@ -4,12 +4,14 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"regexp"
 	"strings"
 	"sync"
 	"testing"
 	"testing/synctest"
 	"time"
 
+	"github.com/barancezayirli/formward/internal/ownprocess"
 	"github.com/barancezayirli/formward/internal/plan"
 	"github.com/barancezayirli/formward/internal/service"
 	"github.com/barancezayirli/formward/internal/store"
@@ -317,7 +319,9 @@ func TestEachWayOfSendingIsNotedOnItsOwn(t *testing.T) { // ORG-AC20, ORG-R13
 
 // TestANoticeThatNeverArrivesIsGivenUp: it is tried again, and not every night for good.
 func TestANoticeThatNeverArrivesIsGivenUp(t *testing.T) { // ORG-AC20
-	t.Parallel()
+	if !ownprocess.Is(t) { // it reads the log
+		return
+	}
 	f := waiting(t, "m1", "s1")
 	var mu sync.Mutex
 	tries := map[string]int{}
@@ -327,30 +331,37 @@ func TestANoticeThatNeverArrivesIsGivenUp(t *testing.T) { // ORG-AC20
 		tries[line]++
 		return errors.New("no such address")
 	})
+	// Each of the three, the email, the chat and the confirmation, was tried so many times.
+	tried := func(when string, want int) {
+		t.Helper()
+		mu.Lock()
+		defer mu.Unlock()
+		ways := 0
+		for line, n := range tries {
+			ways++
+			if n != want {
+				t.Errorf("ORG-AC20 %s %q was tried %d times, want %d", when, line, n, want)
+			}
+		}
+		if ways != 3 {
+			t.Errorf("ORG-AC20 %s these were tried: %v; want an email, a chat and a confirmation", when, tries)
+		}
+	}
 	f.allows(0, 5)
 	r := f.starts(setup{})
 	r.looks()
-	nights := func(n int) string {
-		for range n {
-			f.later(f.now().Add(day))
-			r.round()
-		}
-		mu.Lock()
-		defer mu.Unlock()
-		return fmt.Sprint(tries)
+	tried("at once", 1)
+	three, when := regexp.MustCompile(`\b3\b`), regexp.MustCompile(`\d+/\d+/\d+ \d+:\d+:\d+`)
+	var said []string // by the log of each night, without the time
+	for n, want := range []int{2, 3, 3, 3} {
+		f.later(f.now().Add(day))
+		said = append(said, when.ReplaceAllString(ownprocess.Logged(r.round), ""))
+		tried(fmt.Sprint("after round ", n+1), want)
 	}
-	first := nights(1)
-	tenth := nights(9)
-	for line, n := range tries {
-		if n < 2 {
-			t.Errorf("ORG-AC20 %q was tried %d times in ten nights (%s after the first), want it tried again", line, n, first)
-		}
-	}
-	if len(tries) != 3 {
-		t.Errorf("ORG-AC20 these were tried: %v; want an email, a chat and a confirmation", tries)
-	}
-	if last := nights(3); last != tenth {
-		t.Errorf("ORG-AC20 after ten nights it had tried %s, and after thirteen %s; want an end", tenth, last)
+	// The three are counted in the night that gives them up, in other words than those that
+	// are tried again, and in no later one.
+	if !three.MatchString(said[1]) || said[1] == said[0] || three.MatchString(said[2]+said[3]) {
+		t.Errorf("ORG-AC20 the log of four nights is %q, want the three that are given up counted in the second", said)
 	}
 }
 

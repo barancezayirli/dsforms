@@ -312,6 +312,24 @@ func (s *Server) toSubmission(sub store.Submission, formName string) submissionO
 	}
 }
 
+// reasons are why a message was held or marked, as whoever made the calling token may read
+// it. It is the one way the tools read them.
+func (s *Server) reasons(req *mcp.CallToolRequest, id string) ([]store.SpamSignal, error) {
+	signals, err := s.store.SubmissionSignals(id)
+	if err != nil || s.opts.Marks == nil {
+		return signals, err
+	}
+	var userID string
+	if req != nil && req.Extra != nil && req.Extra.TokenInfo != nil {
+		userID = req.Extra.TokenInfo.UserID
+	}
+	of, err := s.opts.Marks(userID)
+	if err != nil {
+		return nil, err
+	}
+	return store.MarksFor(signals, of), nil
+}
+
 // toSignals renders a submission's spam breakdown, redacting the matched text.
 //
 // Match is a slice of the field that tripped the check — CheckURLInName records
@@ -736,7 +754,7 @@ func (s *Server) registerReadTools(srv *mcp.Server) {
 		if err != nil {
 			return nil, getSubmissionOut{}, err
 		}
-		signals, err := s.store.SubmissionSignals(sub.ID)
+		signals, err := s.reasons(req, sub.ID)
 		if err != nil {
 			return nil, getSubmissionOut{}, fmt.Errorf("reading the spam breakdown: %w", err)
 		}
@@ -1276,7 +1294,7 @@ func addListQuarantine[T any](s *Server, srv *mcp.Server, said func(store.Submis
 
 		out := quarantineOut[T]{Total: total, Submissions: make([]T, 0, len(subs))}
 		for _, sub := range subs {
-			signals, err := s.store.SubmissionSignals(sub.ID)
+			signals, err := s.reasons(req, sub.ID)
 			if err != nil {
 				// Reported rather than logged and skipped: a breakdown that
 				// silently comes back empty is indistinguishable from a

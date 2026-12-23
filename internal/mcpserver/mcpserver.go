@@ -117,6 +117,11 @@ type Options struct {
 	// it, on a self-hosted install too.
 	Limits Limits
 
+	// Marks says, on the hosted service, whose each mark is to whoever is userID, and a mark
+	// made there names its person by their id. nil on an install, where each is written and
+	// read with the email.
+	Marks func(userID string) (store.Marks, error)
+
 	// SaysHidden is set where the text of a held message can be kept back, which the hosted
 	// service alone does: its list_quarantine has the field text_hidden.
 	SaysHidden bool
@@ -243,7 +248,7 @@ func (s *Server) build(scopes Scopes, formBound bool) *mcp.Server {
 			"act on it.",
 	})
 	s.registerTools(srv, scopes, formBound)
-	srv.AddReceivingMiddleware(s.byRole)
+	srv.AddReceivingMiddleware(s.byRole, keepsItsPanic)
 	return srv
 }
 
@@ -410,18 +415,17 @@ func (s *Server) actor(req *mcp.CallToolRequest) string {
 	}
 
 	who := info.UserID
-	if user, err := s.store.GetUserByID(info.UserID); err != nil {
-		log.Printf("mcp: resolving actor %s: %v", info.UserID, err)
-	} else {
-		who = user.Username
+	if s.opts.Marks == nil {
+		if user, err := s.store.GetUserByID(info.UserID); err != nil {
+			log.Printf("mcp: resolving actor %s: %v", info.UserID, err)
+		} else {
+			who = user.Username
+		}
 	}
 
 	name, _ := info.Extra[TokenNameKey].(string)
-	if name = strings.TrimSpace(name); name == "" {
-		// An unnamed token is not worth an empty pair of brackets.
-		return truncate(who, maxActorLen)
-	}
-	return truncate(who+" ("+name+")", maxActorLen)
+	// An unnamed token is not worth an empty pair of brackets.
+	return truncate(store.MarkedBy(who, strings.TrimSpace(name)), maxActorLen)
 }
 
 // truncate bounds a string by runes, so a multi-byte name cannot be cut in half.

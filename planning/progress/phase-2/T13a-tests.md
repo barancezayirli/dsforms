@@ -25,9 +25,9 @@ Red: `tdd.sh red -- go test <package> -run '^Name$'`, each of the 53 alone. A ro
 - The first round opens everyone, so what an organization had left to send before goes out then.
 - `AGENTS.md` §3: `hosted` gets `orgs` and `broadcaster`. T9 and T14 add their work as one `Nightly`.
 
-## Questions, with my pick
+## Questions, with my pick: all taken
 
-1. A notice that fails is tried by later rounds, and given up. Pick: 3 times, as emails to a waitlist. The tests want at least 2, and an end.
+1. A notice that fails is tried at once and at the next two rounds, then given up and counted in the log of that night. Decided.
 2. More room by `plan set` lets in for everyone on that plan. Pick: yes.
 3. A confirmation goes by the plan's waitlist emails, a notice by its notices; what a plan without them left out is not sent later. Pick: yes.
 4. The chat is told once on an install too, for there is one way through the code. Pick: yes.

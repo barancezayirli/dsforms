@@ -1,10 +1,12 @@
 package handler
 
 import (
+	"errors"
 	"html"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"os"
 	"regexp"
 	"slices"
 	"strings"
@@ -307,5 +309,80 @@ func TestConsentSaysWhenFormsCannotBeLoaded(t *testing.T) {
 	// The claim it must not make when it simply does not know.
 	if strings.Contains(body, "No forms yet") {
 		t.Error("the page claims there are no forms")
+	}
+}
+
+// looking notes who looks at which app, in an organization whose plan has agents.
+type looking struct {
+	planned
+	at     map[string]time.Time // until when, by the app and the person
+	let    []string             // which they let go
+	broken error
+}
+
+func (l *looking) LookedAt(clientID, userID string, until time.Time) error {
+	l.at[clientID+" "+userID] = until
+	return l.broken
+}
+
+func (l *looking) LetGo(clientID, userID string) error {
+	l.let = append(l.let, clientID+" "+userID)
+	return l.broken
+}
+
+// TestAnAppIsLookedAtAsLongAsItsPageCanBeAnswered, by whoever has it open, and no longer once
+// they have answered no. An answer that can't be noted goes back to the app all the same.
+func TestAnAppIsLookedAtAsLongAsItsPageCanBeAnswered(t *testing.T) { // ORG-AC15, E16
+	t.Parallel()
+	of := &looking{planned: planned{in: true}, at: map[string]time.Time{}}
+	e := setupOAuthOf(t, func(s *store.Store) OAuthStore { return s }, of)
+	who, err := e.s.GetUserByUsername("admin")
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := e.cookie(t, "admin")
+	for _, broken := range []error{nil, errors.New("the disk is gone")} {
+		client := e.client(t)
+		before := time.Now()
+		form := e.consentForm(t, c, authorizeQuery(client))
+		until := of.at[client+" "+who.ID]
+		if until.Before(before.Add(oauth.ConsentTTL)) || until.After(time.Now().Add(oauth.ConsentTTL)) || len(of.at) != 1 || len(of.let) != 0 {
+			t.Fatalf("E16 of the app %s that %s looks at it is noted: %v, and let go is %q; want it for %s", client, who.ID, of.at, of.let, oauth.ConsentTTL)
+		}
+		form.Set("action", "deny")
+		of.broken = broken
+		w := e.postConsent(t, c, form)
+		if to := w.Header().Get("Location"); w.Code != http.StatusFound || !strings.Contains(to, "error=access_denied") {
+			t.Errorf("E16 with %v of noting it, no is answered %d, to %q", broken, w.Code, to)
+		}
+		if len(of.let) != 1 || of.let[0] != client+" "+who.ID {
+			t.Errorf("E16 she has answered no, and let go is %q", of.let)
+		}
+		of.at, of.let, of.broken = map[string]time.Time{}, nil, nil
+	}
+}
+
+// TestAnInstallsQuestionIsAsItWas: testdata/consent.html is the page of before there were
+// organizations, without its head and its icons, and with a word for what is another at each
+// question.
+func TestAnInstallsQuestionIsAsItWas(t *testing.T) { // ORG-R18
+	t.Parallel()
+	e := setupOAuth(t)
+	client := e.client(t)
+	req := httptest.NewRequest("GET", oauth.PathAuthorize+"?"+authorizeQuery(client).Encode(), nil)
+	req.AddCookie(e.cookie(t, "admin"))
+	page := e.do(t, req).Body.String()
+	from, to := strings.Index(page, "<main"), strings.Index(page, "</main>")
+	if from < 0 || to < from {
+		t.Fatalf("ORG-R18 the page has no main part: %.300s", page)
+	}
+	got := strings.ReplaceAll(page[from:to], client, "THE-APP")
+	got = regexp.MustCompile(`name="consent" value="[^"]+"`).ReplaceAllString(got, `name="consent" value="SIGNED"`)
+	want, err := os.ReadFile("testdata/consent.html")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got != string(want) {
+		t.Errorf("ORG-R18 the page of an install is not as it was, which is testdata/consent.html:\n%s", got)
 	}
 }

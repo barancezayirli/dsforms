@@ -1,5 +1,6 @@
-import { createHash, randomBytes } from 'node:crypto';
+import { randomBytes } from 'node:crypto';
 import type { App } from './app.ts';
+import { appThatAsks, callback, type Asks } from './asks.ts';
 
 export interface Seeded {
   /** A form that holds `message` and `held`. */
@@ -18,8 +19,7 @@ export interface Seeded {
   rule: { value: string };
   token: { name: string };
   user: { username: string; password: string };
-  /** An app that asks for access: its name, the address of the page that asks the person, and its proof that it asked. */
-  consent: { client: string; path: string; verifier: string };
+  consent: Asks;
 }
 
 /** The held messages that a page of the quarantine links to, whatever else its addresses say. */
@@ -42,7 +42,7 @@ export interface Typed {
   redirect: string;
 }
 // The redirect is never visited: nobody answers the question.
-const plainly: Typed = { text: (plain) => plain, host: 'example.com', redirect: 'http://127.0.0.1:9/callback' };
+const plainly: Typed = { text: (plain) => plain, host: 'example.com', redirect: callback };
 
 /** Fills the app through its own pages and addresses. Each call makes a new set, with names of its own. */
 export async function seed(app: App, { text: typed, host, redirect } = plainly): Promise<Seeded> {
@@ -122,21 +122,7 @@ export async function seed(app: App, { text: typed, host, redirect } = plainly):
   const user = { username: typed(`person-${tag}`), password: `password-${tag}` };
   await post('/admin/users/new', { ...user, confirm_password: user.password });
 
-  const client = typed(`Assistant ${tag}`, 100);
-  const registered = await call('/oauth/register', 201, {
-    method: 'POST',
-    headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ client_name: client, redirect_uris: [redirect] }),
-  });
-  const verifier = randomBytes(32).toString('base64url');
-  const query = new URLSearchParams({
-    response_type: 'code',
-    client_id: (JSON.parse(registered.body) as { client_id: string }).client_id,
-    redirect_uri: redirect,
-    state: tag,
-    code_challenge: createHash('sha256').update(verifier).digest('base64url'),
-    code_challenge_method: 'S256',
-  });
+  const consent = await appThatAsks(app.url, typed(`Assistant ${tag}`, 100), { redirect, state: tag });
 
   return {
     form,
@@ -149,6 +135,6 @@ export async function seed(app: App, { text: typed, host, redirect } = plainly):
     rule,
     token,
     user,
-    consent: { client, path: `/oauth/authorize?${query}`, verifier },
+    consent,
   };
 }

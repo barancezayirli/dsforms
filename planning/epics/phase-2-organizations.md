@@ -382,7 +382,7 @@ Produces: `Limits`, the interface `handler` declares, with `NoLimits` for self-h
 - [x] ORG-AC23 (held messages; the round that deletes them on the service is T13's)
 
 ### T11 · Agents: one organization each
-Status: todo
+Status: done
 Covers: ORG-AC15, ORG-AC26, ORG-AC29 (part)
 Depends on: T8
 Touches: internal/handler (tokens, oauth), internal/mcpserver, mcp.go
@@ -414,8 +414,8 @@ Produces: a token and a grant name one organization; `/mcp` finds it by the toke
 - ORG-AC15: something breaks inside one call of a tool → that call is answered with an error, as a page answers 500, and every other organization goes on; the same for each kind of work in the background (test author of T10, default)
 
 #### Criteria
-- [ ] ORG-AC15
-- [ ] ORG-AC26
+- [x] ORG-AC15
+- [x] ORG-AC26
 
 ### T12 · Plan and limits: what people see
 Status: todo

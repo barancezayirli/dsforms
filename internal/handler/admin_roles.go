@@ -103,6 +103,9 @@ var refusals = map[roles.Action]refusal{
 	roles.Send:      {"Nothing was sent.", "send to a waitlist"},
 }
 
+// onlySome says who may do something that a member may not.
+func onlySome(what string) string { return "only owners and admins " + what + "." }
+
 // notRemoved is for deleting on a waitlist, where what would go is a person.
 var notRemoved = refusal{"Nobody was removed.", "remove people from a waitlist"}
 
@@ -145,7 +148,7 @@ func (b *Base) turnAway(w http.ResponseWriter, r *http.Request, a roles.Action) 
 	}
 	words := said.notDone
 	if name != "" {
-		words += " You are a member of " + isolate(name) + " now, and only owners and admins " + said.what + "."
+		words += " You are a member of " + isolate(name) + " now, and " + onlySome(said.what)
 	}
 	b.tell(w, refusedNotice, words)
 	http.Redirect(w, r, b.cameFrom(r), http.StatusSeeOther)
@@ -169,18 +172,8 @@ func (b *Base) turnAwayFromPage(w http.ResponseWriter, r *http.Request, name str
 	if name != "" {
 		data.Text = "You are a member of " + isolate(name) + ": you read messages and mark them."
 	}
-	for i, one := range helpers {
-		before := " "
-		switch {
-		case i == 0:
-		case i == len(helpers)-1:
-			before = " and "
-		default:
-			before = ", "
-		}
-		data.Words = append(data.Words, Piece{Text: before}, Piece{Text: one, Strong: true})
-	}
 	if len(helpers) > 0 {
+		data.Words = append([]Piece{{Text: " "}}, named(helpers, " and ")...)
 		data.Words = append(data.Words, Piece{Text: " can change your role."})
 	}
 	b.send(w, "role_no.html", "base", http.StatusForbidden, data)

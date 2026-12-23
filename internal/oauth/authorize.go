@@ -31,6 +31,9 @@ type AuthorizeRequest struct {
 	CodeChallenge string
 	Scopes        []string // as requested; the caller intersects with known scopes
 	Resource      string   // always this server's resource once parsed
+	// Organization is the one the consent page was of, on the hosted service: "" on an
+	// install.
+	Organization string
 }
 
 // ParseAuthorizeRequest validates the protocol fields of an authorization
@@ -150,6 +153,7 @@ func (s ConsentSigner) VerifyForm(form url.Values, userID string) (AuthorizeRequ
 		State:         form.Get("state"),
 		CodeChallenge: form.Get("code_challenge"),
 		Resource:      form.Get("resource"),
+		Organization:  form.Get("shown"),
 	}
 	if !s.Verify(form.Get("consent"), userID, req) {
 		return AuthorizeRequest{}, false
@@ -164,7 +168,11 @@ func (s ConsentSigner) mac(exp int64, userID string, req AuthorizeRequest) []byt
 	var buf [8]byte
 	binary.BigEndian.PutUint64(buf[:], uint64(exp))
 	mac.Write(buf[:])
-	for _, f := range []string{userID, req.ClientID, req.RedirectURI, req.State, req.CodeChallenge, req.Resource} {
+	fields := []string{userID, req.ClientID, req.RedirectURI, req.State, req.CodeChallenge, req.Resource}
+	if req.Organization != "" {
+		fields = append(fields, req.Organization)
+	}
+	for _, f := range fields {
 		binary.BigEndian.PutUint64(buf[:], uint64(len(f)))
 		mac.Write(buf[:])
 		mac.Write([]byte(f))
