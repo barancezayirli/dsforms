@@ -46,9 +46,9 @@ one that may have arrived.
 
 With `DIGEST_TO` set, an email with the messages that wait in the quarantine goes
 out every day at 8:00 in the server's time zone. A container uses UTC; for another
-one, set `TZ`, for example `TZ=Europe/Berlin`. On a day when nothing waits, or
-when the server is off at 8:00, there is no email. The next one has all that
-still waits.
+one, set `TZ`, for example `TZ=Europe/Berlin`. The log says at the start which
+one is used. On a day when nothing waits, or when the server is off at 8:00,
+there is no email. The next one has all that still waits.
 
 ## Where your data is
 
