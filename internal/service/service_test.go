@@ -200,14 +200,13 @@ func columnWith(t testing.TB, db *sql.DB, table, value, id string) string {
 	return columnWhere(t, db, table, "instr(replace(%s, '"+id+"', ''), ?) > 0", value)
 }
 
-func columnWhere(t testing.TB, db *sql.DB, table, test, value string) string {
+func columns(t testing.TB, db *sql.DB, table string) (names []string) {
 	t.Helper()
 	rows, err := db.Query("SELECT name FROM pragma_table_info(?)", table)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer rows.Close()
-	var names []string
 	for rows.Next() {
 		var name string
 		if err := rows.Scan(&name); err != nil {
@@ -218,6 +217,12 @@ func columnWhere(t testing.TB, db *sql.DB, table, test, value string) string {
 	if err := rows.Err(); err != nil {
 		t.Fatal(err)
 	}
+	return names
+}
+
+func columnWhere(t testing.TB, db *sql.DB, table, test, value string) string {
+	t.Helper()
+	names := columns(t, db, table)
 	for _, name := range names {
 		var is bool
 		if err := db.QueryRow(fmt.Sprintf("SELECT EXISTS (SELECT 1 FROM %s WHERE "+test+")", table, name), value).Scan(&is); err != nil {

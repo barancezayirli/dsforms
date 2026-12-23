@@ -12,7 +12,10 @@ type Organization struct {
 }
 
 // CreateOrganization makes one on the first plan, with whoever makes it as its owner. That is
-// ErrNotOpen without such a plan, and ErrOneOnFirstPlan for whoever has made one there.
+// ErrNotOpen without such a plan, and ErrOneOnFirstPlan for whoever has a free one already:
+// one they made that is on the first plan, or that was made there and got no other plan since,
+// also when another plan is the first one by now. It counts for whoever made it, not for who
+// owns it, and also after they left it.
 func (m *Main) CreateOrganization(name, userID string) (Organization, error) { panic("todo") }
 
 // Organization is one by its id.
@@ -24,5 +27,6 @@ func (m *Main) Organizations() ([]Organization, error) { panic("todo") }
 // RenameOrganization gives one another name. Two can have the same.
 func (m *Main) RenameOrganization(id, name string) error { panic("todo") }
 
-// PutOnPlan gives an organization another plan. Its exception stays.
+// PutOnPlan gives an organization another plan. Its exception stays. Putting it on the first
+// one is ErrOneOnFirstPlan when whoever made it has another free one.
 func (m *Main) PutOnPlan(organization, plan string) error { panic("todo") }

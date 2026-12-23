@@ -12,6 +12,7 @@ import (
 	"time"
 	"unicode"
 
+	"github.com/barancezayirli/formward/internal/config"
 	"github.com/barancezayirli/formward/internal/dirstate"
 	"github.com/barancezayirli/formward/internal/service"
 )
@@ -373,6 +374,44 @@ func TestACommandForPlansWithoutItsDatabase(t *testing.T) { // ORG-AC29, E15
 		}
 		if after := dirstate.Of(t, folder); after != before {
 			t.Errorf("E15 with %s the folder changed.\nbefore:\n%s\nafter:\n%s", what, before, after)
+		}
+	}
+}
+
+// TestTheCommandsOfAnInstallOnTheHostedService refuse in one sentence: people, tokens and
+// copies are not in an install's file there, and opening that would make one, with a first
+// admin whose password everybody knows. T11 and T13 give them what they do there.
+func TestTheCommandsOfAnInstallOnTheHostedService(t *testing.T) { // ORG-AC29
+	in := newInstall(t)
+	real := resolve
+	t.Cleanup(func() { resolve = real })
+	resolve = func() (config.DataFile, error) {
+		t.Error("ORG-AC29 it looks for an install's data file")
+		return real()
+	}
+	h := newHosted(t)
+	backups := filepath.Join(filepath.Dir(in.path), "backups")
+	t.Setenv("BACKUP_LOCAL_DIR", backups)
+	h.must(h.Close()) // the service is stopped, so its files change only by a command
+	for what, path := range map[string]string{"an install is there": in.path, "none is there": filepath.Join(filepath.Dir(in.path), "new.db"), "no path is set": ""} {
+		t.Setenv("DB_PATH", path)
+		before := dirstate.Of(t, filepath.Dir(in.path)) + dirstate.Of(t, h.dir)
+		for _, args := range [][]string{
+			{"user"}, {"user", "list"}, {"user", "add", "eve", passphrase}, {"user", "set-password", "ada", passphrase}, {"user", "delete", "ada"}, {"user", "lst"},
+			{"token"}, {"token", "list", "ada"}, {"token", "create", "ada", "laptop", "read"}, {"token", "revoke", "ada", "1"},
+			{"backup"}, {"backup", "create"},
+		} {
+			out, errOut, code := run(args...)
+			if code != 1 || out != "" {
+				t.Errorf("ORG-AC29 %s: %q ended with %d and %q, want 1 and nothing", what, args, code, out)
+			}
+			if !strings.HasPrefix(errOut, "Error: ") || !strings.HasSuffix(errOut, ".\n") || strings.Count(errOut, "\n") != 1 ||
+				!strings.Contains(errOut, "formward "+args[0]) || !strings.Contains(errOut, "hosted service") {
+				t.Errorf("ORG-AC29 %s: %q says %q, want one sentence with the command and the hosted service in it", what, args, errOut)
+			}
+		}
+		if after := dirstate.Of(t, filepath.Dir(in.path)) + dirstate.Of(t, h.dir); after != before {
+			t.Errorf("ORG-AC29 %s: the folders changed.\nbefore:\n%s\nafter:\n%s", what, before, after)
 		}
 	}
 }

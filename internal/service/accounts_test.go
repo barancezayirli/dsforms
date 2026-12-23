@@ -6,6 +6,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -159,11 +160,54 @@ func TestTheDatabaseItselfKeepsTheRules(t *testing.T) { // ORG-AC13, ORG-AC2, OR
 // new id and that of the row.
 func anotherRow(t *testing.T, db *sql.DB, table, id string) string {
 	t.Helper()
-	var into, from string
-	if err := db.QueryRow("SELECT group_concat(name), group_concat(CASE name WHEN ?1 THEN '?' ELSE name END) FROM pragma_table_info(?2)", id, table).Scan(&into, &from); err != nil {
-		t.Fatal(err)
+	all := columnsBut(t, db, table, id)
+	return "INSERT INTO " + table + " (" + id + all + ") SELECT ?" + all + " FROM " + table + " WHERE " + id + " = ?"
+}
+
+// columnsBut is the columns of a table without some, each after a comma.
+func columnsBut(t *testing.T, db *sql.DB, table string, not ...string) (all string) {
+	t.Helper()
+	for _, name := range columns(t, db, table) {
+		if !slices.Contains(not, name) {
+			all += ", " + name
+		}
 	}
-	return "INSERT INTO " + table + " (" + into + ") SELECT " + from + " FROM " + table + " WHERE " + id + " = ?"
+	return all
+}
+
+// TestOnlyOnePlanCanBeTheFirst, whoever writes to the database.
+func TestOnlyOnePlanCanBeTheFirst(t *testing.T) { // ORG-AC16
+	t.Parallel()
+	w := newWorld(t)
+	name := "The " + small + " one"
+	_, err := w.SetPlan("twin", service.PlanChange{Name: &name, Change: settings(3, 4, 5, 14, true, true, true)})
+	w.must(err)
+	if _, err := w.DB().Exec(anotherRow(t, w.DB(), "plans", "id"), "copy", "twin"); err != nil {
+		t.Fatalf("a copy of a plan that isn't the first one is refused, so the next one says nothing: %v", err)
+	}
+	if _, err := w.DB().Exec(anotherRow(t, w.DB(), "plans", "id"), "second", small); err == nil {
+		t.Error("ORG-AC16 the database takes a second first plan")
+	}
+	// All that is not the same in twin and in the first plan is that one of them is it.
+	marks := 0
+	for _, column := range columns(t, w.DB(), "plans") {
+		of := func(id string) string { return "(SELECT " + column + " FROM plans WHERE id = '" + id + "')" }
+		var differs bool
+		w.must(w.DB().QueryRow("SELECT " + of(small) + " IS NOT " + of("twin")).Scan(&differs))
+		if column == "id" || !differs {
+			continue
+		}
+		marks++
+		if _, err := w.DB().Exec("UPDATE plans SET " + column + " = " + of(small) + " WHERE id = 'twin'"); err == nil {
+			t.Errorf("ORG-AC16 the database marks a second plan as the first one, by %s", column)
+		}
+	}
+	same(t, "the columns that mark the first plan", marks, 1)
+	plans, err := w.Plans()
+	w.must(err)
+	for _, p := range plans {
+		same(t, "ORG-AC16 "+p.ID+" is the first one", p.First, p.ID == small)
+	}
 }
 
 // TestAnAccountThatGoes takes nobody's organization with it, and leaves none without an owner.

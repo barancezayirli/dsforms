@@ -172,6 +172,12 @@ func TestTwoOrganizationsAreMadeAtTheSameMoment(t *testing.T) { // ORG-AC35
 	same(t, "ORG-AC35 the organizations", len(all), 1)
 	one := all[0].ID
 
+	got := w.atOnce(makes, func(m *service.Main) error { _, err := m.SetPlan(big, service.PlanChange{First: true}); return err })
+	is(t, "ORG-AC35 as another plan becomes the first one", got[0], service.ErrOneOnFirstPlan)
+	is(t, "ORG-AC35 another plan becomes the first one", got[1], nil)
+	_, err = w.SetPlan(small, service.PlanChange{First: true})
+	w.must(err)
+
 	w.must(w.PutOnPlan(one, big))
 	oneOf(t, "ORG-AC35 as the first one is put back", w.atOnce(makes, func(m *service.Main) error { return m.PutOnPlan(one, small) }), service.ErrOneOnFirstPlan)
 }

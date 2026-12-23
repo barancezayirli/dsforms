@@ -2,9 +2,11 @@ package service_test
 
 import (
 	"regexp"
+	"slices"
 	"testing"
 	"time"
 
+	"github.com/barancezayirli/formward/internal/access"
 	"github.com/barancezayirli/formward/internal/service"
 )
 
@@ -132,6 +134,61 @@ func TestOneOrganizationOnTheFirstPlan(t *testing.T) { // ORG-AC35
 	if o, err := w.Organization(one); err != nil || o.Plan != big {
 		t.Errorf("ORG-AC35 after the refusal it is %+v, %v", o, err)
 	}
+}
+
+// TestANewFirstPlanGivesNobodyASecondFreeOrganization: one that was made on the first plan
+// counts for whoever made it until it gets another plan, whichever is the first one by then.
+func TestANewFirstPlanGivesNobodyASecondFreeOrganization(t *testing.T) { // ORG-AC35, ORG-D11
+	t.Parallel()
+	w := newWorld(t)
+	w.plan("mid", settings(6, 6, 6, 14, true, true, true))
+	ada, omar, mia := w.account("ada"), w.account("omar"), w.account("mia")
+	paid := w.organization("Paid", ada)
+	w.must(w.PutOnPlan(paid, "mid"))
+	free := w.organization("Free", ada)
+	handed := w.organization("Handed on", omar)
+	w.joins(handed, omar, mia, service.Owner)
+	w.must(w.RemoveMember(handed, omar.ID))
+	makes := func(what string, who access.User, want error) {
+		t.Helper()
+		_, err := w.CreateOrganization("Another", who.ID)
+		is(t, "ORG-AC35 "+what, err, want)
+	}
+
+	first := func(id string) { _, err := w.SetPlan(id, service.PlanChange{First: true}); w.must(err) }
+	first(big)
+	makes("with one on the old first plan", ada, service.ErrOneOnFirstPlan)
+	makes("with one on the old first plan that was handed on", omar, service.ErrOneOnFirstPlan)
+	is(t, "ORG-AC35 another one of hers is put on the new first plan", w.PutOnPlan(paid, big), service.ErrOneOnFirstPlan)
+
+	// The database itself, whoever writes to it.
+	onPlan := columnOf(t, w.DB(), "organizations", "mid")
+	if _, err := w.DB().Exec("UPDATE organizations SET "+onPlan+" = ? WHERE id = ?", big, paid); err == nil {
+		t.Error("ORG-AC35 the database puts a second one on the new first plan")
+	}
+	rest := columnsBut(t, w.DB(), "organizations", "id", onPlan)
+	if _, err := w.DB().Exec("INSERT INTO organizations (id, "+onPlan+rest+") SELECT 'another', ?"+rest+" FROM organizations WHERE id = ?", big, free); err == nil {
+		t.Error("ORG-AC35 the database takes a second one, made on the new first plan")
+	}
+	all, err := w.Organizations()
+	w.must(err)
+	var got []string
+	for _, o := range all {
+		got = append(got, o.Name+" "+o.Plan)
+	}
+	slices.Sort(got)
+	same(t, "ORG-AC35 after the refusals there are", got, []string{"Free small", "Handed on small", "Paid mid"})
+
+	makes("whoever it was handed to makes a first one", mia, nil)
+	w.must(w.PutOnPlan(free, small)) // the plan it has: no other one
+	makes("after it was put on the plan it has", ada, service.ErrOneOnFirstPlan)
+	w.must(w.PutOnPlan(free, "mid"))
+	w.must(w.PutOnPlan(handed, "mid"))
+	first("mid") // now both of ada's stand on the first plan, and stay there (ORG-D10)
+	makes("when a plan she was given becomes the first one", ada, service.ErrOneOnFirstPlan)
+	first(big)
+	makes("after both got another plan", ada, nil)
+	makes("after the one handed on got another plan", omar, nil)
 }
 
 func TestAnotherPlanIsOnlyForTheOneItIsGivenTo(t *testing.T) { // ORG-AC16

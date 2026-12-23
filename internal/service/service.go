@@ -3,8 +3,8 @@
 // message, nor a word, a sender or an address of a visitor (decision record 0004).
 //
 // What must never break is kept by the database itself, whoever writes to it: an
-// organization has an owner, a link works once, an email has one account, and whoever
-// made an organization on the first plan has no second one there.
+// organization has an owner, a link works once, an email has one account, one plan at most
+// is the first one, and a person has one free organization (CreateOrganization).
 package service
 
 import (
@@ -23,7 +23,7 @@ var (
 	ErrNoTerms         = errors.New("no version of the terms was accepted")
 	ErrEmailTaken      = errors.New("there is an account with this email")
 	ErrNotOpen         = errors.New("there is no plan for new organizations yet")
-	ErrOneOnFirstPlan  = errors.New("whoever made this organization has another one on the first plan")
+	ErrOneOnFirstPlan  = errors.New("whoever made this organization has another free one, from the first plan")
 	ErrLastOwner       = errors.New("an organization always has an owner")
 	ErrMayNotInvite    = errors.New("this person may not invite somebody with this role")
 	ErrAlreadyMember   = errors.New("this person is a member already")
