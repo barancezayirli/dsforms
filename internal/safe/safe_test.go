@@ -110,3 +110,16 @@ func TestErrorGivesAPanicAsOne(t *testing.T) { // ORG-AC23
 		t.Errorf("a panic is given as %v", err)
 	}
 }
+
+func whereItBroke() { panic("zz-broke") }
+
+func TestAPanicSaysWhereItWas(t *testing.T) { // ORG-AC23, E14
+	t.Parallel()
+	var p *Panic
+	if err := Error(func() error { whereItBroke(); return nil }); !errors.As(err, &p) {
+		t.Fatalf("a panic is given as %v, want a *Panic", err)
+	}
+	if p.Value != "zz-broke" || !strings.Contains(string(p.Stack), "whereItBroke") {
+		t.Errorf("it says %v, at:\n%s", p.Value, p.Stack)
+	}
+}

@@ -29,15 +29,32 @@ func Do(context string, fn func()) {
 	report(context, fn, log.Printf)
 }
 
-// Error calls fn and gives its error, or a panic of it as one. It logs nothing: whoever
-// asks says it, with what it was doing.
+// Error calls fn and gives its error, or a panic of it as a *Panic. It logs nothing:
+// whoever asks says it, with what it was doing.
 func Error(fn func() error) (err error) {
 	defer func() {
 		if rec := recover(); rec != nil {
-			err = fmt.Errorf("panic: %v", rec)
+			err = &Panic{rec, debug.Stack()}
 		}
 	}()
 	return fn()
+}
+
+// Panic is a panic as an error: what was said of it, and where it was.
+type Panic struct {
+	Value any
+	Stack []byte
+}
+
+func (p *Panic) Error() string { return fmt.Sprintf("panic: %v", p.Value) }
+
+// Words is what a log says was said: with hidden only its type, where the words can be
+// what somebody typed.
+func (p *Panic) Words(hidden bool) string {
+	if hidden {
+		return fmt.Sprintf("%T", p.Value)
+	}
+	return fmt.Sprint(p.Value)
 }
 
 // report is Do with the logger passed in. Keeping the seam a parameter rather
