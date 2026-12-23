@@ -342,6 +342,16 @@ test('GRD-R11, ORG-AC34: every page, form and sentence that only the service has
   await page.goto(older);
   await state();
 
+  // Two tabs that sign up: the older one is not the sign-up that this browser waits for.
+  const twice = await browser.newContext({ baseURL: hosted.url });
+  const [first, second] = [await twice.newPage(), await twice.newPage()];
+  await signsUp(first, 'first@example.com');
+  await signsUp(second, 'second@example.com');
+  await button(first, 'Send it again').click();
+  await expect(main(first)).toContainText('Another sign-up was started in this browser meanwhile.');
+  await look('account_state.html', first);
+  await twice.close();
+
   await page.context().clearCookies();
   await page.goto('/admin/login');
   await look('login.html');
@@ -389,6 +399,24 @@ test('GRD-R11, ORG-AC34: every page, form and sentence that only the service has
   await state();
   await page.goto(address);
   await state();
+
+  // Two invites in one browser, and the page of the one that it keeps no longer.
+  for (const email of ['one@example.com', 'two@example.com']) {
+    await page.goto(hosted.at('Acme', '/admin/members/invite'));
+    await field(page, 'Email').fill(email);
+    await button(page, 'Send invite').click();
+    await expect(main(page)).toContainText('Invite sent to');
+  }
+  const invited = await browser.newContext({ baseURL: hosted.url });
+  const [before, after] = [await invited.newPage(), await invited.newPage()];
+  await before.goto(await linkIn(mail, hosted, 'one@example.com'));
+  await invited.clearCookies();
+  await after.goto(await linkIn(mail, hosted, 'two@example.com'));
+  await sentAsItIs(before);
+  await button(before, 'Create account and join').click();
+  await expect(main(before)).toContainText('Another invite was opened in this browser meanwhile.');
+  await look('invite.html', before);
+  await invited.close();
 
   await untilTooMany(page, '/forgot', { email: ada });
   await page.goto('/forgot');

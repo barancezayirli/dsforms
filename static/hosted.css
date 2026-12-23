@@ -34,6 +34,7 @@
 /* The email has the room that the others leave, and is cut in it. */
 @media (min-width: 641px) {
   .members td:first-child { width: 100%; max-width: 0; }
+  .members th, .members td { padding-inline: 3px; }
 }
 @media (max-width: 640px) {
   .role-choice { flex-wrap: wrap; }

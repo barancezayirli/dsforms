@@ -702,10 +702,16 @@ const unseen: Record<string, string> = Object.fromEntries(Object.entries({
 
 // An install shows none of this, so its lists leave it out (pages.spec.ts, no-script.spec.ts): this comes to all of it.
 test.describe('the whole way through', () => {
+  // Forms that write to one person, so that their notices name the first three and count the rest.
+  const writesTo = (email: string, many: number, from: string) =>
+    Array.from({ length: many }, (_, i) => ({ id: `${from}-${i + 1}`, name: `${from} ${i + 1}`, tells: [email] }));
   test.use({
     holds: {
       ...team, alone: [jon, ivy], limits: { users: 4 },
-      organizations: team.organizations.map((o) => (o.name === 'Acme' ? { ...o, forms: [{ id: 'acme-form', name: 'Acme quotes', tells: [mia] }] } : o)),
+      organizations: team.organizations.map((o) => (o.name !== 'Acme' ? o : {
+        ...o,
+        forms: [{ id: 'acme-form', name: 'Acme quotes', tells: [mia] }, ...writesTo(mia, 3, 'mias'), ...writesTo('eve@example.com', 5, 'eves')],
+      })),
     },
   });
 
@@ -750,6 +756,10 @@ test.describe('the whole way through', () => {
     await button(owner, 'Send again').click();
     await look(owner, `Invite sent to ${ivy}.`);
 
+    // What an owner is invited to, in the words of the invite's page.
+    await page.goto(await linkTo(mail, hosted, ivy, 2));
+    await look(page, 'You can do everything, the plan too.');
+
     // An admin on a page from before: what is an owner's stays.
     const admin = await as(mia);
     hosted.becomes(mia, 'Acme', 'owner');
@@ -757,6 +767,14 @@ test.describe('the whole way through', () => {
     hosted.becomes(mia, 'Acme', 'admin');
     await button(admin, 'Take back').click();
     await look(admin, 'Only an owner can do this. Ask');
+    await button(owner, 'Take back').click();
+    await look(owner, 'was taken back.');
+
+    // And what an admin is.
+    await invites(owner, hosted, 'kim@example.com', 'Admin');
+    await look(owner, 'Invite sent to kim@example.com.');
+    await page.goto(await linkTo(mail, hosted, 'kim@example.com'));
+    await look(page, 'You can change its forms, waitlists, people and settings.');
     await button(owner, 'Take back').click();
     await look(owner, 'was taken back.');
 
@@ -782,10 +800,18 @@ test.describe('the whole way through', () => {
 
     // Mia goes, and with her the address that a form writes to.
     await owner.goto(members);
+    const before = await browser.newPage();
+    await before.goto(members);
     await rowOf(owner, mia).getByRole('button', { name: /remove/i }).click();
     await look(owner, 'Their address is taken off');
     await saysYes(owner, /^Remove/);
     await look(owner, 'Their address was taken off');
+    await look(owner, 'and 1 other');
+    // The same from a page of before: it is done, and nobody is left to name.
+    await rowOf(before, mia).getByRole('button', { name: /remove/i }).click();
+    await saysYes(before, /^Remove/);
+    await look(before, 'The member was removed.');
+    await before.close();
 
     // Eve is new: she makes an account, and leaves.
     await page.goto(await linkTo(mail, hosted, 'eve@example.com', 3));
