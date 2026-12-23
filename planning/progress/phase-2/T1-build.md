@@ -34,3 +34,7 @@ Commits: `55d7509` the move; `34b867f` `store.OpenWork`; the next one, two at on
 - Two at once: `dbconn.ping` asks again only on busy, up to `turnWait` (30 s) from the first try. A file that is
   there opens with one ping as before. `turnWait` is now a duration, the same 30 s.
 - `handler/oauth_token_test.go` imports access as `accounts`: it has a variable called `access`.
+## Left
+
+- The gate stops at `test-check`: it lists every changed test file for the test author; the later gates were run by hand.
+- Coverage: store 90.6, access 75.7, dbconn 18.3 (their queue and connection tests are the store's).
