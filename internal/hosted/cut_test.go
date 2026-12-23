@@ -20,7 +20,17 @@ import (
 // and started a minute later. One that was cut off was not tried, however often that happens.
 func TestWhatAStopCutOffGoesOutAfterTheStart(t *testing.T) { // ORG-AC20, ORG-R13, E4, E13
 	t.Parallel()
-	for _, who := range []string{look, round, byHand} {
+	cutOff(t, look)
+}
+
+// TestWhatAStopCutOffOfTheNightOrAPage: what a person had sent goes out with the next night.
+func TestWhatAStopCutOffOfTheNightOrAPage(t *testing.T) { // ORG-AC20, ORG-R13, E4, E13
+	t.Parallel()
+	cutOff(t, round, byHand)
+}
+
+func cutOff(t *testing.T, all ...string) {
+	for _, who := range all {
 		for _, way := range []string{"email 0@", "chat", "email s"} {
 			if who == byHand && way == "email s" {
 				continue // of a sign-up nothing is done by hand

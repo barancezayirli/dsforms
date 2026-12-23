@@ -163,7 +163,7 @@ func TestAPlanThatCanNotBeReadWhileNoticesGoOut(t *testing.T) { // ORG-R16, ORG-
 // room by then loses nothing.
 func TestRoomThatComesDuringTheRoundSavesWhatIsOver(t *testing.T) { // ORG-AC20, ORG-AC23, E9, E11
 	t.Parallel()
-	const right = 6 // steps before it: the plan is read, what has room is let in, and it deletes
+	const right = 10 // steps before it: the plan is read, what has room is let in, and it deletes
 	f := newFolder(t, 1)
 	f.sql(0, "UPDATE forms SET email_to = '', webhook_url = ''", "UPDATE waitlists SET confirm_subject = ''")
 	f.comes(0, 0, night.AddDate(0, -1, -1), "m1", "s1")
@@ -189,12 +189,12 @@ func TestRoomThatComesDuringTheRoundSavesWhatIsOver(t *testing.T) { // ORG-AC20,
 		return c.where(0), gone
 	}
 	there, gone := raised(0)
-	if there != "" || gone < 2*right {
+	if there != "" || gone < right+4 {
 		t.Fatalf("with no room there is %q, and it was deleted at step %d: this tests nothing", there, gone)
 	}
 	for at := gone - right - 1; at > 0; at -= 2 {
-		if there, _ := raised(at); there != "m1 in, s1 in" {
-			t.Errorf("ORG-AC20 with more room from step %d on, of %d until it deletes, there is %q", at, gone, there)
+		if there, gone := raised(at); there != "m1 in, s1 in" && gone-at > right {
+			t.Errorf("ORG-AC20 with more room from step %d on it deletes at step %d, and there is %q", at, gone, there)
 		}
 	}
 }

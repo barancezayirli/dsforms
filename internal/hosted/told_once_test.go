@@ -40,6 +40,7 @@ func (r *running) givesBack(n int, install bool, ids ...string) {
 	r.must(r.orgs.Use(context.Background(), r.ids[n], func(o *orgs.Org) error {
 		h := &handler.QuarantineHandler{Store: o.Store, Notifier: emails{r.outside}, Webhook: chats{r.outside}, Work: o.Work,
 			Limits: hosted.NewLimits(r.base, o.ID, o.Store, o.Work, r.now)}
+		h.Hosted = !install
 		if install {
 			h.Limits = handler.NoLimits{}
 		}

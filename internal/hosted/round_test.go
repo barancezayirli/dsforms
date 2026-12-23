@@ -306,8 +306,9 @@ func TestWhatElseIsDoneAtNight(t *testing.T) { // ORG-AC20, the place of T9 and 
 }
 
 // TestTheLogOfANight: one line, and one for each organization that failed, with its id and
-// what failed. No other keeps it from its round, it comes again the next night, and nothing
-// of a customer or a visitor is in it.
+// what failed: of a panic its type, with the place it came from below it. No other keeps it
+// from its round, it comes again the next night, and nothing of a customer or a visitor is in
+// it.
 func TestTheLogOfANight(t *testing.T) { // ORG-AC23, ORG-AC27, E14
 	if !ownprocess.Is(t) { // it reads the log
 		return
@@ -345,7 +346,14 @@ func TestTheLogOfANight(t *testing.T) { // ORG-AC23, ORG-AC27, E14
 	}
 	private := func(said string) {
 		t.Helper()
-		for _, word := range []string{"@", "example", "zz-name", "zz-word", "zz-form", "zz-list", "zz-ada"} {
+		var own strings.Builder
+		for line := range strings.Lines(said) {
+			if !strings.Contains(line, ".go:") { // the place of a panic, which can have an @ in it
+				own.WriteString(line)
+			}
+		}
+		said = own.String()
+		for _, word := range []string{"@", "example", "zz-name", "zz-word", "zz-form", "zz-list", "zz-ada", "zz-panic"} {
 			if strings.Contains(said, word) {
 				t.Errorf("the log has %q in it:\n%s", word, said)
 			}
@@ -361,10 +369,13 @@ func TestTheLogOfANight(t *testing.T) { // ORG-AC23, ORG-AC27, E14
 		}
 		return found
 	}
-	for n, reason := range map[int]string{1: "", 2: "zz-panic", 3: "zz-reason"} {
+	for n, reason := range map[int]string{1: "", 2: "string", 3: "zz-reason"} {
 		if got := about(n); len(got) != 1 || !strings.Contains(got[0], reason) || n > 1 && !strings.Contains(got[0], "zz-task") {
 			t.Errorf("E14 of organization %d, which failed, it says %q; want one line with what failed (%s)", n, got, reason)
 		}
+	}
+	if !strings.Contains(said, "round_test.go") {
+		t.Errorf("E14 of a panic it doesn't say where that was:\n%s", said)
 	}
 	if got := about(0); len(got) != 0 {
 		t.Errorf("E14 of an organization with nothing wrong it says %q", got)
