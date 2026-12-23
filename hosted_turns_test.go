@@ -161,7 +161,8 @@ func TestWhoeverWaitsToWriteLeavesAConnectionToReaders(t *testing.T) { // ORG-AC
 				if n%2 == 0 {
 					return s.CreateForm(store.Form{ID: fmt.Sprint("new-", n), Name: "New"})
 				}
-				return s.CreateHeldSubmission(store.Submission{ID: fmt.Sprint("new-", n), FormID: "f1", RawData: `{}`}, 8, 6, nil)
+				_, err := s.TakeHeldSubmission(store.Submission{ID: fmt.Sprint("new-", n), FormID: "f1", RawData: `{}`}, 8, 6, nil, store.NoLimit())
+				return err
 			}
 		},
 		"the main database": func(t *testing.T, path string) (*sql.DB, func(n int) error) {

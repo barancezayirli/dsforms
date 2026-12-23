@@ -48,7 +48,10 @@ func (w *world) someWait(t *testing.T) {
 }
 
 // tellsOfWaiting are the reads that may answer otherwise when something waits.
-var tellsOfWaiting = map[string]string{"Waiting": "it is what tells how many"}
+var tellsOfWaiting = map[string]string{
+	"Waiting":      "it is what tells how many",
+	"NextPosition": "a position counts all who signed up before (ORG-D3)",
+}
 
 // tellsOfHidden are those that may when a hidden one is held: that it is there, its score,
 // and the kinds of its reasons.
@@ -319,7 +322,7 @@ func TestWhatWaitsCanNotBeReachedByItsID(t *testing.T) { // ORG-AC19, design E1
 // its address and the words that matched are given out by nothing, until it is let in.
 func TestAHiddenOneIsToldByNoMethod(t *testing.T) { // ORG-AC21, design E8
 	t.Parallel()
-	letsIn := map[string]string{"RestoreSubmission": "", "ReleaseHeld": ""}
+	letsIn := map[string]string{"ReleaseHeld": ""}
 	w := aWorld(t)
 	b := &box{Store: w.Store, t: t, now: time.Now().UTC().Truncate(time.Second)}
 	before := w.answers(t)
@@ -401,7 +404,7 @@ func TestWhatCanNotBeReadCouldBeAnything(t *testing.T) { // ORG-AC19, ORG-AC21, 
 		"a hidden one": {
 			func() error { return second(w.TakeHeldSubmission(one, 9, 6, why("message", "price"), none)) },
 			func() error { return second(w.TakeHeldSubmission(two, 9, 6, why("more", "again"), none)) },
-			map[string]bool{"RestoreSubmission": true, "ReleaseHeld": true},
+			map[string]bool{"ReleaseHeld": true},
 		},
 		"a message that waits": {
 			func() error { return second(w.TakeSubmission(one, none)) },

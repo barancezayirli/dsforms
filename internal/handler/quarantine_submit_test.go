@@ -49,6 +49,7 @@ func quarantineHandler(t *testing.T) (*SubmitHandler, *store.Store, *mail.MockMa
 	}
 	m := mail.NewMockMailer()
 	h := &SubmitHandler{
+		Limits:           NoLimits{},
 		Store:            s,
 		Notifier:         m,
 		BaseURL:          "https://example.com",
@@ -561,6 +562,7 @@ func TestAcceptedSubmissionsStoreTheirVerdict(t *testing.T) {
 func shownHeld(t *testing.T, s *store.Store, id string) string {
 	t.Helper()
 	q := &QuarantineHandler{
+		Limits:        NoLimits{},
 		Store:         s,
 		Base:          Base{Nav: s, Everyone: roles.Everything(), SecretKey: testSecretKey, BaseURL: "https://example.com", Templates: allTemplates(t)},
 		RetentionDays: 30, DefaultThreshold: screen.DefaultThreshold,
@@ -604,12 +606,12 @@ func TestAMessageHeldBeforeKeepsItsReasons(t *testing.T) { // GRD-R23
 		{Check: screen.CheckGibberish, Field: "company", Match: "Schwarz", Weight: 3},
 		{Check: screen.CheckGibberish, Field: "name", Match: "Schmidt", Weight: 3},
 	}
-	if err := s.CreateHeldSubmission(store.Submission{
+	if _, err := s.TakeHeldSubmission(store.Submission{
 		ID: "old", FormID: "f1", IP: "203.0.113.5", CreatedAt: time.Now().UTC().Add(-48 * time.Hour),
 		Data:    map[string]string{"name": "Schmidt", "company": "Schwarz"},
 		RawData: `{"name":"Schmidt","company":"Schwarz"}`,
-	}, 6, 6, before); err != nil {
-		t.Fatalf("CreateHeldSubmission: %v", err)
+	}, 6, 6, before, store.NoLimit()); err != nil {
+		t.Fatalf("TakeHeldSubmission: %v", err)
 	}
 	shown := shownHeld(t, s, "old")
 	for _, want := range []string{"score 6 / 6", "Gibberish token +3 field company · matched Schwarz", "Gibberish token +3 field name · matched Schmidt"} {

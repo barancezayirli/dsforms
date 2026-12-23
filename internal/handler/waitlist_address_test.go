@@ -45,7 +45,7 @@ func onTheList(t *testing.T, typed ...string) (shown []string) {
 	t.Helper()
 	s, id := aList(t, store.Waitlist{Name: "Places"})
 	r := chi.NewRouter()
-	r.Post("/w/{waitlistID}", (&WaitlistSubmitHandler{Store: s, BaseURL: "https://forms.example.com"}).Handle)
+	r.Post("/w/{waitlistID}", (&WaitlistSubmitHandler{Limits: NoLimits{}, Store: s, BaseURL: "https://forms.example.com"}).Handle)
 	taken := 0
 	for _, address := range typed {
 		switch w := postWaitlist(r, id, url.Values{"email": {address}}, "application/json"); w.Code {

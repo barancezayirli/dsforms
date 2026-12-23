@@ -19,7 +19,7 @@ func TestADeleteSaysHowManyWereDeleted(t *testing.T) { // GRD-AC49, GRD-AC20
 		}
 	}
 	for id, form := range map[string]string{"a": "f1", "b": "f1", "c": "f1", "d": "f1", "other": "f2"} {
-		if err := s.CreateSubmission(Submission{ID: id, FormID: form, RawData: `{}`}); err != nil {
+		if _, err := s.TakeSubmission(Submission{ID: id, FormID: form, RawData: `{}`}, NoLimit()); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -55,7 +55,7 @@ func TestDeletingAMessageThatIsGoneSaysSo(t *testing.T) { // GRD-AC21, GRD-AC49
 	if err := s.CreateForm(Form{ID: "f1", Name: "Contact"}); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.CreateSubmission(Submission{ID: "a", FormID: "f1", RawData: `{}`}); err != nil {
+	if _, err := s.TakeSubmission(Submission{ID: "a", FormID: "f1", RawData: `{}`}, NoLimit()); err != nil {
 		t.Fatal(err)
 	}
 	if err := s.DeleteSubmission("a"); err != nil {
@@ -81,8 +81,8 @@ func TestSearchGivesTheNewestAndNotTheClosestMatch(t *testing.T) { // GRD-D24
 		{"newest", "We would like to hear what a hundred printed boxes with a small window cost, and how long it takes", 1},
 		{"middle", "Do you have boxes in stock at the moment?", 30},
 	} {
-		if err := s.CreateSubmission(Submission{ID: m.id, FormID: "f1", RawData: `{"message":"` + m.text + `"}`,
-			CreatedAt: now.AddDate(0, 0, -m.daysAgo)}); err != nil {
+		if _, err := s.TakeSubmission(Submission{ID: m.id, FormID: "f1", RawData: `{"message":"` + m.text + `"}`,
+			CreatedAt: now.AddDate(0, 0, -m.daysAgo)}, NoLimit()); err != nil {
 			t.Fatal(err)
 		}
 	}

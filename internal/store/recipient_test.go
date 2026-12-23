@@ -29,7 +29,7 @@ func TestTheRecipientOfADelivery(t *testing.T) {
 		{ID: "a5", WaitlistID: "a", Email: "gone@example.com", RawData: `{"name":"Gone"}`},
 		{ID: "a6", WaitlistID: "a", Email: "last@example.com", RawData: `{"name":"Last"}`},
 	} {
-		if _, _, err := s.CreateEntry(e); err != nil {
+		if _, err := s.TakeEntry(e, NoLimit()); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -91,7 +91,7 @@ func TestTheRecipientIsNamedAsTheListNamesThem(t *testing.T) { // M4, GRD-D23
 	} {
 		email := fmt.Sprint("p", i, "@example.com")
 		want[email] = one.name
-		if _, _, err := s.CreateEntry(WaitlistEntry{ID: email, WaitlistID: "wl", Email: email, RawData: one.data}); err != nil {
+		if _, err := s.TakeEntry(WaitlistEntry{ID: email, WaitlistID: "wl", Email: email, RawData: one.data}, NoLimit()); err != nil {
 			t.Fatal(err)
 		}
 	}

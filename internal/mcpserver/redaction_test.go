@@ -51,15 +51,15 @@ func (h *harness) seedRedaction(t *testing.T) {
 			CreatedAt: base, SpamScore: 1, HeldThreshold: 6},
 	}
 	for _, sub := range subs {
-		if err := h.store.CreateSubmission(sub); err != nil {
-			t.Fatalf("CreateSubmission(%s): %v", sub.ID, err)
+		if _, err := h.store.TakeSubmission(sub, store.NoLimit()); err != nil {
+			t.Fatalf("TakeSubmission(%s): %v", sub.ID, err)
 		}
 	}
-	if err := h.store.CreateHeldSubmission(
+	if _, err := h.store.TakeHeldSubmission(
 		store.Submission{ID: "dirtyheld", FormID: "contact", RawData: string(raw), CreatedAt: base},
-		9, 6, []store.SpamSignal{{Check: "markup", Field: "message", Match: "x", Weight: 9}},
+		9, 6, []store.SpamSignal{{Check: "markup", Field: "message", Match: "x", Weight: 9}}, store.NoLimit(),
 	); err != nil {
-		t.Fatalf("CreateHeldSubmission: %v", err)
+		t.Fatalf("TakeHeldSubmission: %v", err)
 	}
 }
 
@@ -231,10 +231,10 @@ func TestInvisibleTextIsStrippedWithoutLosingTheLine(t *testing.T) {
 	if err != nil {
 		t.Fatalf("marshalling: %v", err)
 	}
-	if err := h.store.CreateSubmission(store.Submission{
+	if _, err := h.store.TakeSubmission(store.Submission{
 		ID: "hidden", FormID: "contact", RawData: string(raw), CreatedAt: time.Now().UTC(),
-	}); err != nil {
-		t.Fatalf("CreateSubmission: %v", err)
+	}, store.NoLimit()); err != nil {
+		t.Fatalf("TakeSubmission: %v", err)
 	}
 
 	session := h.connect(t)
@@ -298,18 +298,18 @@ func (h *harness) seedBoundary(t *testing.T) {
 	}
 	now := time.Now().UTC()
 	for _, id := range []string{"clean", "dirty", "spamvictim", "delvictim"} {
-		if err := h.store.CreateSubmission(store.Submission{
+		if _, err := h.store.TakeSubmission(store.Submission{
 			ID: id, FormID: "contact", RawData: string(raw), CreatedAt: now,
-		}); err != nil {
-			t.Fatalf("CreateSubmission(%s): %v", id, err)
+		}, store.NoLimit()); err != nil {
+			t.Fatalf("TakeSubmission(%s): %v", id, err)
 		}
 	}
 	for _, id := range []string{"dirtyheld", "heldvictim"} {
-		if err := h.store.CreateHeldSubmission(
+		if _, err := h.store.TakeHeldSubmission(
 			store.Submission{ID: id, FormID: "contact", RawData: string(raw), CreatedAt: now},
-			9, 6, []store.SpamSignal{{Check: "markup", Field: "message", Match: "x", Weight: 9}},
+			9, 6, []store.SpamSignal{{Check: "markup", Field: "message", Match: "x", Weight: 9}}, store.NoLimit(),
 		); err != nil {
-			t.Fatalf("CreateHeldSubmission(%s): %v", id, err)
+			t.Fatalf("TakeHeldSubmission(%s): %v", id, err)
 		}
 	}
 }
@@ -468,14 +468,14 @@ func TestSignalMatchesAreRedactedToo(t *testing.T) {
 	if err != nil {
 		t.Fatalf("marshalling: %v", err)
 	}
-	if err := h.store.CreateHeldSubmission(
+	if _, err := h.store.TakeHeldSubmission(
 		store.Submission{ID: "held", FormID: "contact", RawData: string(raw), CreatedAt: time.Now().UTC()},
 		9, 6,
 		// Field as well as Match: score/detail.go sets Field to the submitted
 		// key, which the submit handler takes straight from the form.
-		[]store.SpamSignal{{Check: "url_in_name", Field: payloadOpener + " name", Match: payloadText, Weight: 9}},
+		[]store.SpamSignal{{Check: "url_in_name", Field: payloadOpener + " name", Match: payloadText, Weight: 9}}, store.NoLimit(),
 	); err != nil {
-		t.Fatalf("CreateHeldSubmission: %v", err)
+		t.Fatalf("TakeHeldSubmission: %v", err)
 	}
 
 	session := h.connect(t)
@@ -515,10 +515,10 @@ func TestAHostileFieldNameNeverReachesAClient(t *testing.T) {
 	if err != nil {
 		t.Fatalf("marshalling: %v", err)
 	}
-	if err := h.store.CreateSubmission(store.Submission{
+	if _, err := h.store.TakeSubmission(store.Submission{
 		ID: "named", FormID: "contact", RawData: string(raw), CreatedAt: time.Now().UTC(),
-	}); err != nil {
-		t.Fatalf("CreateSubmission: %v", err)
+	}, store.NoLimit()); err != nil {
+		t.Fatalf("TakeSubmission: %v", err)
 	}
 
 	session := h.connect(t)
@@ -561,12 +561,12 @@ func TestASignalIsNeverReattributedToAnInnocentField(t *testing.T) {
 	if err != nil {
 		t.Fatalf("marshalling: %v", err)
 	}
-	if err := h.store.CreateHeldSubmission(
+	if _, err := h.store.TakeHeldSubmission(
 		store.Submission{ID: "held", FormID: "contact", RawData: string(raw), CreatedAt: time.Now().UTC()},
 		9, 6,
-		[]store.SpamSignal{{Check: "markup", Field: hostileKey, Match: "<a href=", Weight: 9}},
+		[]store.SpamSignal{{Check: "markup", Field: hostileKey, Match: "<a href=", Weight: 9}}, store.NoLimit(),
 	); err != nil {
-		t.Fatalf("CreateHeldSubmission: %v", err)
+		t.Fatalf("TakeHeldSubmission: %v", err)
 	}
 
 	session := h.connect(t)

@@ -43,6 +43,7 @@ type AdminStore interface {
 type AdminHandler struct {
 	Base
 	Store   AdminStore
+	Limits  Limits
 	Webhook WebhookSender
 }
 

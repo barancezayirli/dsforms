@@ -18,6 +18,7 @@ import (
 
 	"github.com/barancezayirli/formward/internal/access"
 	"github.com/barancezayirli/formward/internal/config"
+	"github.com/barancezayirli/formward/internal/handler"
 	"github.com/barancezayirli/formward/internal/leadsto"
 	"github.com/barancezayirli/formward/internal/mail"
 	"github.com/barancezayirli/formward/internal/postbox"
@@ -43,7 +44,7 @@ func organizations(t *testing.T, change func(*serverDeps)) (front http.Handler, 
 	s, path := firstInstall(t)
 	made := func(root string) *chi.Mux {
 		d := serverDeps{
-			store: s, templates: shippedTemplates(t), webhook: &chat{}, everyone: roles.Everything(),
+			store: s, templates: shippedTemplates(t), webhook: &chat{}, everyone: roles.Everything(), limits: handler.NoLimits{},
 			cfg: config.Config{DBPath: path, BaseURL: site, SecretKey: strings.Repeat("a", 32),
 				RateBurst: 1000, RatePerMinute: 6000, MCPEnabled: true, MCPOAuth: true},
 		}

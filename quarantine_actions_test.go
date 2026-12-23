@@ -283,7 +283,7 @@ func TestOnlyTheButtonsThatCanDoSomethingAreThere(t *testing.T) { // GRD-D8, GRD
 	} {
 		sub := written(t, "f1", "a", time.Hour, tt.fields)
 		sub.IP = tt.ip
-		if err := s.CreateHeldSubmission(sub, 8, 6, markup); err != nil {
+		if _, err := s.TakeHeldSubmission(sub, 8, 6, markup, store.NoLimit()); err != nil {
 			t.Fatal(err)
 		}
 		heldBothWays(t, v, "/admin/quarantine?sel=a", func(where string, a answer) {

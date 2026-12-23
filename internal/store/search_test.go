@@ -17,13 +17,13 @@ func seedForSearch(t *testing.T, s *Store) {
 		{"s3", "Carol Jones", "carol@example.com", "Static hosting question, following up"},
 	}
 	for _, r := range rows {
-		if err := s.CreateSubmission(Submission{
+		if _, err := s.TakeSubmission(Submission{
 			ID: r.id, FormID: "f1",
 			Data:      map[string]string{"name": r.name, "email": r.email, "message": r.msg},
 			RawData:   `{"name":"` + r.name + `","email":"` + r.email + `","message":"` + r.msg + `"}`,
 			CreatedAt: now,
-		}); err != nil {
-			t.Fatalf("CreateSubmission(%s): %v", r.id, err)
+		}, NoLimit()); err != nil {
+			t.Fatalf("TakeSubmission(%s): %v", r.id, err)
 		}
 	}
 }
@@ -99,17 +99,17 @@ func TestSearchExcludesHeld(t *testing.T) {
 	seedForm(t, s, "f1")
 
 	now := time.Now().UTC()
-	if err := s.CreateSubmission(Submission{
+	if _, err := s.TakeSubmission(Submission{
 		ID: "clean", FormID: "f1", Data: map[string]string{"message": "unicorn sighting"},
 		RawData: `{"message":"unicorn sighting"}`, CreatedAt: now,
-	}); err != nil {
-		t.Fatalf("CreateSubmission: %v", err)
+	}, NoLimit()); err != nil {
+		t.Fatalf("TakeSubmission: %v", err)
 	}
-	if err := s.CreateHeldSubmission(Submission{
+	if _, err := s.TakeHeldSubmission(Submission{
 		ID: "held", FormID: "f1", Data: map[string]string{"message": "unicorn casino"},
 		RawData: `{"message":"unicorn casino"}`, CreatedAt: now,
-	}, 8, 6, nil); err != nil {
-		t.Fatalf("CreateHeldSubmission: %v", err)
+	}, 8, 6, nil, NoLimit()); err != nil {
+		t.Fatalf("TakeHeldSubmission: %v", err)
 	}
 
 	got, err := s.SearchSubmissions("unicorn", access.AllForms(), 25)
@@ -219,11 +219,11 @@ func TestSearchFindsPunctuatedTerms(t *testing.T) {
 		{"s2", "Reference order_id 88213 for the invoice"},
 	}
 	for _, r := range rows {
-		if err := s.CreateSubmission(Submission{
+		if _, err := s.TakeSubmission(Submission{
 			ID: r.id, FormID: "f1", Data: map[string]string{"message": r.msg},
 			RawData: `{"message":"` + r.msg + `"}`, CreatedAt: now,
-		}); err != nil {
-			t.Fatalf("CreateSubmission(%s): %v", r.id, err)
+		}, NoLimit()); err != nil {
+			t.Fatalf("TakeSubmission(%s): %v", r.id, err)
 		}
 	}
 

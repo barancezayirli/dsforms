@@ -52,6 +52,10 @@ type serverDeps struct {
 	// everyone is what everybody who signs in may do, and their agents: roles.Everything()
 	// on an install. The hosted service leaves it out, and says it at each request.
 	everyone roles.Who
+	// limits is what may come in and be made, asked at each request: handler.NoLimits on an
+	// install, and what the plan of the organization says on hosted. Whoever makes the program
+	// says which: without it nothing may be let in as if there were no limit.
+	limits handler.Limits
 	// member says of an organization of the hosted service what its pages and its agents
 	// ask: who the organization is, and what a person may do in it now. nil on an install.
 	member organizationMember

@@ -49,7 +49,8 @@ type QuarantineStore interface {
 // confirm it was right.
 type QuarantineHandler struct {
 	Base
-	Store QuarantineStore
+	Store  QuarantineStore
+	Limits Limits
 
 	// Notifier and Webhook send what was withheld while a submission sat in
 	// quarantine. The hold path withholds *both*, so restoring must make good on

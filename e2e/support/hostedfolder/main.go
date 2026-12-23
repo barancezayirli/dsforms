@@ -150,7 +150,7 @@ func (f *folder) fill(want asked) error {
 					return err
 				}
 				for n, email := range list.People {
-					if _, _, err := at.Store.CreateEntry(store.WaitlistEntry{ID: fmt.Sprint(list.ID, "-", n+1), WaitlistID: list.ID, Email: email, RawData: "{}"}); err != nil {
+					if _, err := at.Store.TakeEntry(store.WaitlistEntry{ID: fmt.Sprint(list.ID, "-", n+1), WaitlistID: list.ID, Email: email, RawData: "{}"}, store.NoLimit()); err != nil {
 						return err
 					}
 				}
@@ -203,7 +203,7 @@ func fillForm(s *store.Store, id, name string, messages, held []string) error {
 	for n, text := range messages {
 		sub, err := message(fmt.Sprint(id, "-", n+1), id, text, n+1)
 		if err == nil {
-			err = s.CreateSubmission(sub)
+			_, err = s.TakeSubmission(sub, store.NoLimit())
 		}
 		if err != nil {
 			return err
@@ -212,7 +212,7 @@ func fillForm(s *store.Store, id, name string, messages, held []string) error {
 	for n, text := range held {
 		sub, err := message(fmt.Sprint(id, "-held-", n+1), id, text, n+1)
 		if err == nil {
-			err = s.CreateHeldSubmission(sub, 8, screen.DefaultThreshold, []store.SpamSignal{{Check: screen.CheckMarkup, Field: "message", Match: "[url=", Weight: 8}})
+			_, err = s.TakeHeldSubmission(sub, 8, screen.DefaultThreshold, []store.SpamSignal{{Check: screen.CheckMarkup, Field: "message", Match: "[url=", Weight: 8}}, store.NoLimit())
 		}
 		if err != nil {
 			return err

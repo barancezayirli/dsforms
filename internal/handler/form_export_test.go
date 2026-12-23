@@ -27,8 +27,8 @@ func TestExportCSVHeaders(t *testing.T) {
 	t.Parallel()
 	s, r := setupAdmin(t)
 	_ = s.CreateForm(store.Form{ID: "f1", Name: "C", EmailTo: "a@b.com"})
-	_ = s.CreateSubmission(store.Submission{ID: "s1", FormID: "f1", RawData: `{"name":"Alice","email":"a@b.com"}`})
-	_ = s.CreateSubmission(store.Submission{ID: "s2", FormID: "f1", RawData: `{"name":"Bob","phone":"123"}`})
+	_, _ = s.TakeSubmission(store.Submission{ID: "s1", FormID: "f1", RawData: `{"name":"Alice","email":"a@b.com"}`}, store.NoLimit())
+	_, _ = s.TakeSubmission(store.Submission{ID: "s2", FormID: "f1", RawData: `{"name":"Bob","phone":"123"}`}, store.NoLimit())
 	w := doAdminRequest(t, s, r, "GET", "/admin/forms/f1/export", "")
 	body := w.Body.String()
 	// Header should contain union of keys: email, name, phone (sorted)
@@ -46,8 +46,8 @@ func TestExportCSVValues(t *testing.T) {
 	t.Parallel()
 	s, r := setupAdmin(t)
 	_ = s.CreateForm(store.Form{ID: "f1", Name: "C", EmailTo: "a@b.com"})
-	_ = s.CreateSubmission(store.Submission{ID: "s1", FormID: "f1", RawData: `{"name":"Alice","email":"a@b.com"}`})
-	_ = s.CreateSubmission(store.Submission{ID: "s2", FormID: "f1", RawData: `{"name":"Bob","phone":"123"}`})
+	_, _ = s.TakeSubmission(store.Submission{ID: "s1", FormID: "f1", RawData: `{"name":"Alice","email":"a@b.com"}`}, store.NoLimit())
+	_, _ = s.TakeSubmission(store.Submission{ID: "s2", FormID: "f1", RawData: `{"name":"Bob","phone":"123"}`}, store.NoLimit())
 	w := doAdminRequest(t, s, r, "GET", "/admin/forms/f1/export", "")
 	body := w.Body.String()
 	// Row for s1 should have email=a@b.com but phone="" (missing)
@@ -64,7 +64,7 @@ func TestExportCSVSanitizesFormulas(t *testing.T) {
 	s, r := setupAdmin(t)
 	_ = s.CreateForm(store.Form{ID: "f1", Name: "C", EmailTo: "a@b.com"})
 	// Malicious field value starting with '=' (formula trigger).
-	_ = s.CreateSubmission(store.Submission{ID: "s1", FormID: "f1", RawData: `{"message":"=cmd|'/c calc'!A1"}`})
+	_, _ = s.TakeSubmission(store.Submission{ID: "s1", FormID: "f1", RawData: `{"message":"=cmd|'/c calc'!A1"}`}, store.NoLimit())
 	w := doAdminRequest(t, s, r, "GET", "/admin/forms/f1/export", "")
 	body := w.Body.String()
 	// The dangerous value must be neutralized with a leading apostrophe.
@@ -84,7 +84,7 @@ func TestTheFormExportWritesAFieldNameAsText(t *testing.T) {
 		{ID: "s2", IP: "2001:db8::1", CreatedAt: at.Add(time.Minute), RawData: `{"name":"Ada","age":"36"}`},
 	} {
 		sub.FormID = "f1"
-		if err := s.CreateSubmission(sub); err != nil {
+		if _, err := s.TakeSubmission(sub, store.NoLimit()); err != nil {
 			t.Fatal(err)
 		}
 	}

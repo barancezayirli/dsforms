@@ -47,13 +47,13 @@ func installs(t *testing.T) (logged, journaled, both, another, old install) {
 		if err := s.CreateForm(store.Form{ID: mark, Name: mark}); err != nil {
 			t.Fatal(err)
 		}
-		if err := s.CreateSubmission(store.Submission{ID: mark + "-early", FormID: mark, RawData: "{}"}); err != nil {
+		if _, err := s.TakeSubmission(store.Submission{ID: mark + "-early", FormID: mark, RawData: "{}"}, store.NoLimit()); err != nil {
 			t.Fatal(err)
 		}
 		if _, err := s.DB().Exec("PRAGMA wal_checkpoint(TRUNCATE)"); err != nil {
 			t.Fatal(err)
 		}
-		if err := s.CreateSubmission(store.Submission{ID: mark + "-late", FormID: mark, RawData: "{}"}); err != nil {
+		if _, err := s.TakeSubmission(store.Submission{ID: mark + "-late", FormID: mark, RawData: "{}"}, store.NoLimit()); err != nil {
 			t.Fatal(err)
 		}
 		return s, path

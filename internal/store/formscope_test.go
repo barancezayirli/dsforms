@@ -26,19 +26,19 @@ func seedTwoForms(t *testing.T, s *Store) {
 		{"m1", "mine", "quarklight"},
 		{"t1", "theirs", "zephyrine"},
 	} {
-		if err := s.CreateSubmission(Submission{
+		if _, err := s.TakeSubmission(Submission{
 			ID: spec.id, FormID: spec.form,
 			RawData:   `{"message":"about ` + spec.word + `"}`,
 			CreatedAt: base.Add(-time.Duration(i) * time.Hour),
-		}); err != nil {
-			t.Fatalf("CreateSubmission(%s): %v", spec.id, err)
+		}, NoLimit()); err != nil {
+			t.Fatalf("TakeSubmission(%s): %v", spec.id, err)
 		}
-		if err := s.CreateHeldSubmission(
+		if _, err := s.TakeHeldSubmission(
 			Submission{ID: spec.id + "h", FormID: spec.form,
 				RawData: `{"message":"held ` + spec.word + `"}`, CreatedAt: base},
-			9, 6, []SpamSignal{{Check: "markup", Field: "message", Match: "x", Weight: 9}},
+			9, 6, []SpamSignal{{Check: "markup", Field: "message", Match: "x", Weight: 9}}, NoLimit(),
 		); err != nil {
-			t.Fatalf("CreateHeldSubmission(%sh): %v", spec.id, err)
+			t.Fatalf("TakeHeldSubmission(%sh): %v", spec.id, err)
 		}
 	}
 
@@ -49,10 +49,10 @@ func seedTwoForms(t *testing.T, s *Store) {
 	if err := s.CreateWaitlist(Waitlist{ID: "w1", Name: "Beta"}); err != nil {
 		t.Fatalf("CreateWaitlist: %v", err)
 	}
-	if _, _, err := s.CreateEntry(WaitlistEntry{
+	if _, err := s.TakeEntry(WaitlistEntry{
 		ID: "e1", WaitlistID: "w1", Email: "a@example.com",
-	}); err != nil {
-		t.Fatalf("CreateEntry: %v", err)
+	}, NoLimit()); err != nil {
+		t.Fatalf("TakeEntry: %v", err)
 	}
 }
 
@@ -235,11 +235,11 @@ func TestAScopedListingFiltersInSQLNotAfterPaging(t *testing.T) {
 	// post-filtered first page would contain nothing of mine at all.
 	base := time.Now().UTC().Truncate(time.Second)
 	for i := 0; i < 30; i++ {
-		if err := s.CreateSubmission(Submission{
+		if _, err := s.TakeSubmission(Submission{
 			ID: "pad" + strconv.Itoa(i), FormID: "theirs",
 			RawData: `{"message":"padding"}`, CreatedAt: base.Add(time.Duration(i+1) * time.Hour),
-		}); err != nil {
-			t.Fatalf("CreateSubmission: %v", err)
+		}, NoLimit()); err != nil {
+			t.Fatalf("TakeSubmission: %v", err)
 		}
 	}
 

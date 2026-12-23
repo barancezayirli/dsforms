@@ -99,6 +99,7 @@ type SubmitStore interface {
 // SubmitHandler handles form submissions via POST /f/{formID}.
 type SubmitHandler struct {
 	Store    SubmitStore
+	Limits   Limits
 	Notifier Notifier
 	Webhook  WebhookSender
 	BaseURL  string

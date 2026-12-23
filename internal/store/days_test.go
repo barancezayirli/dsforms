@@ -91,7 +91,7 @@ func countAround(t *testing.T, begins time.Time, days int) counted {
 		for range held {
 			n++
 			signals := []SpamSignal{{Check: screen.CheckMarkup, Field: "message", Match: "[url=", Weight: 6}}
-			if err := s.CreateHeldSubmission(heldFixture(fmt.Sprint("h", n), "f1", 6, at), 6, 6, signals); err != nil {
+			if _, err := s.TakeHeldSubmission(heldFixture(fmt.Sprint("h", n), "f1", 6, at), 6, 6, signals, NoLimit()); err != nil {
 				t.Fatal(err)
 			}
 		}

@@ -1,6 +1,8 @@
 package service_test
 
 import (
+	"errors"
+	"fmt"
 	"math/rand/v2"
 	"strings"
 	"testing"
@@ -425,4 +427,57 @@ func TestTheAddressesOfAnOrganization(t *testing.T) { // ORG-R6
 	w.must(w.AddressGone(id, "z1"))
 	has("without one that is gone", id, service.Address{ID: "f1", Of: service.AForm, Since: later}, service.Address{ID: "f2", Of: service.AForm, Since: later})
 	has("of the other", other, service.Address{ID: "f3", Of: service.AForm, Since: later})
+}
+
+// TestAnOrganizationHasNoMoreFormsThanItsPlan: what holds is read in the write that adds the
+// address, so that no page and no tool has to ask first.
+func TestAnOrganizationHasNoMoreFormsThanItsPlan(t *testing.T) { // ORG-AC18, ORG-R10, ORG-D15, E10
+	t.Parallel()
+	w := newWorld(t)
+	id := w.organization("Boxworks", w.account("ada"))
+	n := 0
+	adds := func(when string, used, of int) {
+		t.Helper()
+		n++
+		form := fmt.Sprint("f", n)
+		err := w.AddAddress(id, service.AForm, form)
+		uses, err2 := w.Usage(id)
+		w.must(err2)
+		if of == 0 { // there is room
+			if err != nil || uses.Forms != used+1 {
+				t.Errorf("ORG-AC18 %s a form is refused with %v, and there are %d", when, err, uses.Forms)
+			}
+			return
+		}
+		var full *plan.FullError
+		if !errors.As(err, &full) || full.Room != (plan.Room{Limit: plan.Forms, Used: used, Of: of}) || uses.Forms != used {
+			t.Errorf("ORG-AC18 %s a form gets %v, and there are %d; want that %d of %d are used", when, err, uses.Forms, used, of)
+		}
+		if at, err := w.OrganizationAt(form); err == nil {
+			t.Errorf("ORG-AC18 %s the refused one leads to %q", when, at)
+		}
+	}
+	forms := func(n int) {
+		t.Helper()
+		_, err := w.SetPlan(small, service.PlanChange{Change: planForms(n)})
+		w.must(err)
+	}
+	const room = 0
+	forms(2)
+	adds("with none of two", 0, room)
+	adds("with one of two", 1, room)
+	adds("with two of two", 2, 2)
+	w.must(w.AddAddress(id, service.AWaitlist, "w1"))
+	forms(1)
+	adds("with a smaller plan", 2, 1)
+	w.except(id, planForms(3), noon, "x")
+	adds("with an exception", 2, room)
+	adds("with the exception used", 3, 3)
+	w.must(w.EndException(id))
+	w.must(w.AddressGone(id, "w1"))
+	adds("after a waitlist was deleted", 3, 1)
+	forms(3)
+	w.must(w.AddressGone(id, "f1"))
+	adds("after a form was deleted", 2, room)
+	is(t, "ORG-R6 an id that is there, with the plan full", w.AddAddress(id, service.AWaitlist, "f2"), service.ErrAddressTaken)
 }

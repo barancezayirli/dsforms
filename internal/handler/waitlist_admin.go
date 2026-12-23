@@ -48,6 +48,7 @@ type WaitlistStore interface {
 type WaitlistHandler struct {
 	Base
 	Store       WaitlistStore
+	Limits      Limits
 	Broadcaster BroadcastNotifier
 	// Tries is after how many of them the worker gives an email up.
 	Tries int

@@ -375,7 +375,7 @@ func TestWhatOnlyReadsDoesNotWaitForAWriter(t *testing.T) {
 	path := t.TempDir() + "/own.db"
 	r, s := routerWith(t, serverDeps{cfg: config.Config{DBPath: path}})
 	all := posts(t, s)
-	if err := s.CreateSubmission(store.Submission{ID: "read", FormID: "contact", RawData: `{"message":"kept"}`}); err != nil {
+	if _, err := s.TakeSubmission(store.Submission{ID: "read", FormID: "contact", RawData: `{"message":"kept"}`}, store.NoLimit()); err != nil {
 		t.Fatal(err)
 	}
 	if err := s.MarkRead("read"); err != nil {

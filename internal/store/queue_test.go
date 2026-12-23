@@ -48,7 +48,9 @@ func TestPeopleAndMessagesStandInOneQueue(t *testing.T) { // ORG-AC29
 		what  string
 		write func() error
 	}{
-		{"a message", func() error { return s.CreateSubmission(Submission{ID: "m", FormID: "f", RawData: `{}`}) }},
+		{"a message", func() error {
+			return second(s.TakeSubmission(Submission{ID: "m", FormID: "f", RawData: `{}`}, NoLimit()))
+		}},
 		{"a sign-in", func() error { return second(s.CreateSession(u, time.Hour)) }},
 		{"a token", func() error { return third(s.CreateAPIToken(u.ID, "phone", []string{"read"}, nil, 0)) }},
 		{"an app", func() error {
@@ -98,7 +100,7 @@ func TestPeopleAndMessagesStandInOneQueue(t *testing.T) { // ORG-AC29
 func TestAMessageIsRestoredInItsTurn(t *testing.T) {
 	t.Parallel()
 	s := aRushedStore(t)
-	if err := s.CreateHeldSubmission(Submission{ID: "held", FormID: "f", RawData: `{}`}, 8, 6, nil); err != nil {
+	if _, err := s.TakeHeldSubmission(Submission{ID: "held", FormID: "f", RawData: `{}`}, 8, 6, nil, NoLimit()); err != nil {
 		t.Fatal(err)
 	}
 	first, err := s.DB().Begin()
@@ -106,20 +108,23 @@ func TestAMessageIsRestoredInItsTurn(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer first.Rollback() //nolint:errcheck // it is rolled back below
-	if _, err := s.RestoreSubmission("held"); !stoodInLine(err) {
+	if _, err := s.ReleaseHeld([]string{"held"}, NoLimit()); !stoodInLine(err) {
 		t.Errorf("F3 while another write has the turn it answers %v; want that it stood in the queue", err)
 	}
 	if err := first.Rollback(); err != nil {
 		t.Fatal(err)
 	}
-	got, err := s.RestoreSubmission("held")
+	got, err := s.ReleaseHeld([]string{"held"}, NoLimit())
 	if err != nil {
 		t.Fatalf("F3 when it is its turn: %v", err)
 	}
-	if got.ID != "held" || got.FormID != "f" || got.IsHeld {
+	if len(got.In) != 1 || got.In[0].ID != "held" || got.In[0].FormID != "f" || got.In[0].IsHeld {
 		t.Errorf("F3 it gives back %+v", got)
 	}
-	if _, err := s.RestoreSubmission("held"); !errors.Is(err, ErrNotFound) || errors.Is(err, ErrSubmissionGone) {
-		t.Errorf("F3 restored a second time it says %v", err)
+	if again, err := s.ReleaseHeld([]string{"held"}, NoLimit()); err != nil || len(again.In) != 0 {
+		t.Errorf("F3 restored a second time it gives back %+v, %v; want nothing", again, err)
+	}
+	if _, err := s.GetHeldSubmission("held"); !errors.Is(err, ErrNotFound) || errors.Is(err, ErrSubmissionGone) {
+		t.Errorf("F3 asked for as a held one it says %v", err)
 	}
 }

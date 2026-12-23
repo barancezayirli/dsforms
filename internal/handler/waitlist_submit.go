@@ -37,6 +37,7 @@ type WaitlistSubmitStore interface {
 // WaitlistSubmitHandler handles public waitlist signups via POST /w/{waitlistID}.
 type WaitlistSubmitHandler struct {
 	Store   WaitlistSubmitStore
+	Limits  Limits
 	Mailer  ConfirmationMailer
 	BaseURL string
 	Pages   VisitorPages

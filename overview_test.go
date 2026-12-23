@@ -15,6 +15,7 @@ import (
 	"github.com/go-chi/chi/v5"
 
 	"github.com/barancezayirli/formward/internal/config"
+	"github.com/barancezayirli/formward/internal/handler"
 	"github.com/barancezayirli/formward/internal/roles"
 	"github.com/barancezayirli/formward/internal/screen"
 	"github.com/barancezayirli/formward/internal/store"
@@ -76,8 +77,9 @@ func fillAmounts(t *testing.T, s *store.Store) amounts {
 		for range accepted {
 			n++
 			id := fmt.Sprintf("message-%d", n)
-			ok(s.CreateSubmission(store.Submission{ID: id, FormID: form, CreatedAt: at,
-				RawData: `{"name":"Jane Doe","email":"jane@example.com","message":"A question"}`}))
+			_, err := s.TakeSubmission(store.Submission{ID: id, FormID: form, CreatedAt: at,
+				RawData: `{"name":"Jane Doe","email":"jane@example.com","message":"A question"}`}, store.NoLimit())
+			ok(err)
 			if unread[form] > 0 {
 				unread[form]--
 			} else {
@@ -86,9 +88,10 @@ func fillAmounts(t *testing.T, s *store.Store) amounts {
 		}
 		for range held {
 			n++
-			ok(s.CreateHeldSubmission(store.Submission{ID: fmt.Sprintf("message-%d", n), FormID: form, CreatedAt: at,
+			_, err := s.TakeHeldSubmission(store.Submission{ID: fmt.Sprintf("message-%d", n), FormID: form, CreatedAt: at,
 				RawData: `{"name":"A seller","message":"[url=http://example.com]"}`}, 6, 6,
-				[]store.SpamSignal{{Check: screen.CheckMarkup, Field: "message", Match: "[url=", Weight: 6}}))
+				[]store.SpamSignal{{Check: screen.CheckMarkup, Field: "message", Match: "[url=", Weight: 6}}, store.NoLimit())
+			ok(err)
 		}
 	}
 	for _, g := range groups {
@@ -98,8 +101,8 @@ func fillAmounts(t *testing.T, s *store.Store) amounts {
 	}
 	ok(s.CreateWaitlist(store.Waitlist{ID: "list", Name: "Launch"}))
 	for i := range 5 {
-		_, _, err := s.CreateEntry(store.WaitlistEntry{ID: fmt.Sprintf("signup-%d", i), WaitlistID: "list",
-			Email: fmt.Sprintf("signup-%d@example.com", i), CreatedAt: time.Now()})
+		_, err := s.TakeEntry(store.WaitlistEntry{ID: fmt.Sprintf("signup-%d", i), WaitlistID: "list",
+			Email: fmt.Sprintf("signup-%d@example.com", i), CreatedAt: time.Now()}, store.NoLimit())
 		ok(err)
 	}
 	return made
@@ -418,7 +421,7 @@ func TestAWaitlistWithoutAFormHasItsHome(t *testing.T) { // GRD-AC18, home.overv
 			t.Fatal(err)
 		}
 		for i := range signups {
-			if _, _, err := s.CreateEntry(store.WaitlistEntry{ID: fmt.Sprint("e", i), WaitlistID: "w1", Email: fmt.Sprintf("jane%d@example.com", i)}); err != nil {
+			if _, err := s.TakeEntry(store.WaitlistEntry{ID: fmt.Sprint("e", i), WaitlistID: "w1", Email: fmt.Sprintf("jane%d@example.com", i)}, store.NoLimit()); err != nil {
 				t.Fatal(err)
 			}
 		}
@@ -590,7 +593,7 @@ func routerWith(t *testing.T, d serverDeps) (*chi.Mux, *store.Store) {
 	}
 	s := installAt(t, data)
 	t.Cleanup(func() { closeAll(t, s) })
-	d.store, d.everyone = s, roles.Everything()
+	d.store, d.everyone, d.limits = s, roles.Everything(), handler.NoLimits{}
 	return routes(d), s
 }
 

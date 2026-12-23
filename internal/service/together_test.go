@@ -268,3 +268,41 @@ func TestTwoOrganizationsTakeOneAddress(t *testing.T) { // ORG-R6
 		t.Errorf("ORG-R6 it leads to %q, %v; want %q", at, err, want)
 	}
 }
+
+// TestTheLastFormAtTheSameMoment: two pages, or a page and an agent, or two programs, make a
+// form when the plan has room for one more.
+func TestTheLastFormAtTheSameMoment(t *testing.T) { // ORG-AC18, E5
+	t.Parallel()
+	w := newWorld(t)
+	id, other := w.organization("Boxworks", w.account("ada")), w.organization("Other", w.account("omar"))
+	_, err := w.SetPlan(small, service.PlanChange{Change: planForms(2)})
+	w.must(err)
+	w.must(w.AddAddress(id, service.AForm, "f1"))
+	var all []func(m *service.Main) error
+	for _, form := range []string{"f2", "f3", "f4", "f5"} {
+		all = append(all, func(m *service.Main) error { return m.AddAddress(id, service.AForm, form) })
+	}
+	all = append(all, func(m *service.Main) error { return m.AddAddress(id, service.AWaitlist, "w1") },
+		func(m *service.Main) error { return m.AddAddress(other, service.AForm, "f6") })
+	got := w.atOnce(all...)
+	done := 0
+	for n, err := range got[:4] {
+		var full *plan.FullError
+		switch {
+		case err == nil:
+			done++
+		case !errors.As(err, &full):
+			t.Errorf("E5 number %d is refused with %v, want that the plan is full", n, err)
+		default:
+			same(t, "E5 what it is told of", full.Room, plan.Room{Limit: plan.Forms, Used: 2, Of: 2})
+		}
+	}
+	uses, err := w.Usage(id)
+	w.must(err)
+	if done != 1 || uses.Forms != 2 {
+		t.Errorf("E5 of four for the last place %d were made, and there are %d forms; want 1 and 2", done, uses.Forms)
+	}
+	if got[4] != nil || got[5] != nil {
+		t.Errorf("ORG-AC18 a waitlist beside them gets %v, and a form of another organization %v", got[4], got[5])
+	}
+}

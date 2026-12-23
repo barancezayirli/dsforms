@@ -142,6 +142,10 @@ func (s *Store) CountEntries(waitlistID string) (int, error) {
 	return n, nil
 }
 
+// NextPosition is the position that the next one to sign up gets: after all who signed up,
+// those who wait among them (ORG-D3).
+func (s *Store) NextPosition(waitlistID string) (int, error) { panic("todo") }
+
 // scanEntries reads entry rows (with a trailing position column) into structs.
 func scanEntries(rows *sql.Rows) ([]WaitlistEntry, error) {
 	var out []WaitlistEntry

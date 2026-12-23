@@ -86,7 +86,8 @@ func setupAdmin(t *testing.T) (*store.Store, *chi.Mux) {
 	}
 
 	ah := &AdminHandler{
-		Store: s,
+		Limits: NoLimits{},
+		Store:  s,
 		Base: Base{
 			Nav:       s,
 			Everyone:  roles.Everything(),
@@ -197,8 +198,8 @@ func TestDashboardUnreadCounts(t *testing.T) {
 	t.Parallel()
 	s, r := setupAdmin(t)
 	_ = s.CreateForm(store.Form{ID: "f1", Name: "Contact", EmailTo: "a@b.com"})
-	_ = s.CreateSubmission(store.Submission{ID: "s1", FormID: "f1", RawData: `{"a":"b"}`})
-	_ = s.CreateSubmission(store.Submission{ID: "s2", FormID: "f1", RawData: `{"a":"b"}`})
+	_, _ = s.TakeSubmission(store.Submission{ID: "s1", FormID: "f1", RawData: `{"a":"b"}`}, store.NoLimit())
+	_, _ = s.TakeSubmission(store.Submission{ID: "s2", FormID: "f1", RawData: `{"a":"b"}`}, store.NoLimit())
 	_ = s.MarkRead("s1")
 	w := doAdminRequest(t, s, r, "GET", "/admin/forms", "")
 	// Unread count should be 1
@@ -211,8 +212,8 @@ func TestDashboardStatStrip(t *testing.T) {
 	t.Parallel()
 	s, r := setupAdmin(t)
 	_ = s.CreateForm(store.Form{ID: "f1", Name: "Contact", EmailTo: "a@b.com"})
-	_ = s.CreateSubmission(store.Submission{ID: "s1", FormID: "f1", RawData: `{}`})
-	_ = s.CreateSubmission(store.Submission{ID: "s2", FormID: "f1", RawData: `{}`})
+	_, _ = s.TakeSubmission(store.Submission{ID: "s1", FormID: "f1", RawData: `{}`}, store.NoLimit())
+	_, _ = s.TakeSubmission(store.Submission{ID: "s2", FormID: "f1", RawData: `{}`}, store.NoLimit())
 	w := doAdminRequest(t, s, r, "GET", "/admin/forms", "")
 	body := w.Body.String()
 	if !strings.Contains(body, ">1<") {
@@ -250,7 +251,7 @@ func TestFormDetailReturns200(t *testing.T) {
 	t.Parallel()
 	s, r := setupAdmin(t)
 	_ = s.CreateForm(store.Form{ID: "f1", Name: "Contact", EmailTo: "a@b.com"})
-	_ = s.CreateSubmission(store.Submission{ID: "s1", FormID: "f1", RawData: `{"name":"Alice"}`})
+	_, _ = s.TakeSubmission(store.Submission{ID: "s1", FormID: "f1", RawData: `{"name":"Alice"}`}, store.NoLimit())
 	w := doAdminRequest(t, s, r, "GET", "/admin/forms/f1", "")
 	if w.Code != http.StatusOK {
 		t.Errorf("status = %d, want 200", w.Code)
@@ -274,11 +275,11 @@ func TestFormDetailPagination(t *testing.T) {
 	// More than one page. The default page size is 25 (the design's Rows
 	// selector offers 25/50/100), so 30 rows spill onto a second page.
 	for i := 1; i <= 30; i++ {
-		_ = s.CreateSubmission(store.Submission{
+		_, _ = s.TakeSubmission(store.Submission{
 			ID:      fmt.Sprintf("s%02d", i),
 			FormID:  "f1",
 			RawData: `{"name":"Test"}`,
-		})
+		}, store.NoLimit())
 	}
 	// Page 1 should show has-next but not has-prev
 	w := doAdminRequest(t, s, r, "GET", "/admin/forms/f1", "")
@@ -305,7 +306,7 @@ func TestSubmissionDetailReturns200(t *testing.T) {
 	t.Parallel()
 	s, r := setupAdmin(t)
 	_ = s.CreateForm(store.Form{ID: "f1", Name: "Contact", EmailTo: "a@b.com"})
-	_ = s.CreateSubmission(store.Submission{ID: "s1", FormID: "f1", RawData: `{"name":"Alice"}`})
+	_, _ = s.TakeSubmission(store.Submission{ID: "s1", FormID: "f1", RawData: `{"name":"Alice"}`}, store.NoLimit())
 	w := doAdminRequest(t, s, r, "GET", "/admin/forms/f1/submissions/s1", "")
 	if w.Code != http.StatusOK {
 		t.Errorf("status = %d, want 200", w.Code)
@@ -320,7 +321,7 @@ func TestSubmissionDetailAutoMarksRead(t *testing.T) {
 	t.Parallel()
 	s, r := setupAdmin(t)
 	_ = s.CreateForm(store.Form{ID: "f1", Name: "C", EmailTo: "a@b.com"})
-	_ = s.CreateSubmission(store.Submission{ID: "s1", FormID: "f1", RawData: `{"name":"Alice"}`})
+	_, _ = s.TakeSubmission(store.Submission{ID: "s1", FormID: "f1", RawData: `{"name":"Alice"}`}, store.NoLimit())
 	// Before viewing, s1 is unread
 	sub, _ := s.GetSubmission("s1")
 	if sub.Read {
@@ -349,8 +350,8 @@ func TestMarkAllReadPost(t *testing.T) {
 	t.Parallel()
 	s, r := setupAdmin(t)
 	_ = s.CreateForm(store.Form{ID: "f1", Name: "C", EmailTo: "a@b.com"})
-	_ = s.CreateSubmission(store.Submission{ID: "s1", FormID: "f1", RawData: `{}`})
-	_ = s.CreateSubmission(store.Submission{ID: "s2", FormID: "f1", RawData: `{}`})
+	_, _ = s.TakeSubmission(store.Submission{ID: "s1", FormID: "f1", RawData: `{}`}, store.NoLimit())
+	_, _ = s.TakeSubmission(store.Submission{ID: "s2", FormID: "f1", RawData: `{}`}, store.NoLimit())
 	w := doAdminRequest(t, s, r, "POST", "/admin/forms/f1/read-all", "")
 	if w.Code != http.StatusFound {
 		t.Errorf("status = %d, want 302", w.Code)
@@ -365,7 +366,7 @@ func TestDeleteSubmissionPost(t *testing.T) {
 	t.Parallel()
 	s, r := setupAdmin(t)
 	_ = s.CreateForm(store.Form{ID: "f1", Name: "C", EmailTo: "a@b.com"})
-	_ = s.CreateSubmission(store.Submission{ID: "s1", FormID: "f1", RawData: `{}`})
+	_, _ = s.TakeSubmission(store.Submission{ID: "s1", FormID: "f1", RawData: `{}`}, store.NoLimit())
 	w := doAdminRequest(t, s, r, "POST", "/admin/submissions/s1/delete", "")
 	if w.Code != http.StatusFound {
 		t.Errorf("status = %d, want 302", w.Code)
@@ -380,9 +381,9 @@ func TestBulkDeleteSubmissionsPost(t *testing.T) {
 	t.Parallel()
 	s, r := setupAdmin(t)
 	_ = s.CreateForm(store.Form{ID: "f1", Name: "C", EmailTo: "a@b.com"})
-	_ = s.CreateSubmission(store.Submission{ID: "s1", FormID: "f1", RawData: `{}`})
-	_ = s.CreateSubmission(store.Submission{ID: "s2", FormID: "f1", RawData: `{}`})
-	_ = s.CreateSubmission(store.Submission{ID: "s3", FormID: "f1", RawData: `{}`})
+	_, _ = s.TakeSubmission(store.Submission{ID: "s1", FormID: "f1", RawData: `{}`}, store.NoLimit())
+	_, _ = s.TakeSubmission(store.Submission{ID: "s2", FormID: "f1", RawData: `{}`}, store.NoLimit())
+	_, _ = s.TakeSubmission(store.Submission{ID: "s3", FormID: "f1", RawData: `{}`}, store.NoLimit())
 	w := doAdminRequest(t, s, r, "POST", "/admin/forms/f1/submissions/bulk-delete", "ids=s1&ids=s3")
 	if w.Code != http.StatusFound {
 		t.Errorf("status = %d, want 302", w.Code)
@@ -398,8 +399,8 @@ func TestBulkDeleteSubmissionsScopedToForm(t *testing.T) {
 	s, r := setupAdmin(t)
 	_ = s.CreateForm(store.Form{ID: "f1", Name: "C", EmailTo: "a@b.com"})
 	_ = s.CreateForm(store.Form{ID: "f2", Name: "D", EmailTo: "a@b.com"})
-	_ = s.CreateSubmission(store.Submission{ID: "s1", FormID: "f1", RawData: `{}`})
-	_ = s.CreateSubmission(store.Submission{ID: "s2", FormID: "f2", RawData: `{}`})
+	_, _ = s.TakeSubmission(store.Submission{ID: "s1", FormID: "f1", RawData: `{}`}, store.NoLimit())
+	_, _ = s.TakeSubmission(store.Submission{ID: "s2", FormID: "f2", RawData: `{}`}, store.NoLimit())
 	w := doAdminRequest(t, s, r, "POST", "/admin/forms/f1/submissions/bulk-delete", "ids=s1&ids=s2")
 	if w.Code != http.StatusFound {
 		t.Errorf("status = %d, want 302", w.Code)
@@ -414,7 +415,7 @@ func TestBulkDeleteSubmissionsNoIDs(t *testing.T) {
 	t.Parallel()
 	s, r := setupAdmin(t)
 	_ = s.CreateForm(store.Form{ID: "f1", Name: "C", EmailTo: "a@b.com"})
-	_ = s.CreateSubmission(store.Submission{ID: "s1", FormID: "f1", RawData: `{}`})
+	_, _ = s.TakeSubmission(store.Submission{ID: "s1", FormID: "f1", RawData: `{}`}, store.NoLimit())
 	w := doAdminRequest(t, s, r, "POST", "/admin/forms/f1/submissions/bulk-delete", "")
 	if w.Code != http.StatusFound {
 		t.Errorf("status = %d, want 302", w.Code)

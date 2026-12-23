@@ -17,6 +17,7 @@ import (
 
 	"github.com/barancezayirli/formward/internal/auth"
 	"github.com/barancezayirli/formward/internal/config"
+	"github.com/barancezayirli/formward/internal/handler"
 	"github.com/barancezayirli/formward/internal/roles"
 	"github.com/barancezayirli/formward/internal/store"
 	"github.com/go-chi/chi/v5"
@@ -43,6 +44,7 @@ func oauthRouterWith(t *testing.T, base string, oauthOn bool, templates map[stri
 		},
 		templates: templates,
 		everyone:  roles.Everything(),
+		limits:    handler.NoLimits{},
 	})
 	return r, s
 }

@@ -164,13 +164,13 @@ func TestARuleCountsEachMessageOnceWhenManyArriveAtOnce(t *testing.T) { // T15-A
 			accepted := Submission{ID: fmt.Sprint(program, "-accepted-", i), FormID: "f1", RawData: "{}", RuleID: ids["accepted.example"]}
 			ended.Go(func() {
 				<-start
-				if err := s.CreateHeldSubmission(held, 9, 5, nil); err != nil {
+				if _, err := s.TakeHeldSubmission(held, 9, 5, nil, NoLimit()); err != nil {
 					t.Error(err)
 				}
 			})
 			ended.Go(func() {
 				<-start
-				if err := s.CreateSubmission(accepted); err != nil {
+				if _, err := s.TakeSubmission(accepted, NoLimit()); err != nil {
 					t.Error(err)
 				}
 			})

@@ -2,6 +2,7 @@ package store
 
 import (
 	"database/sql"
+	"errors"
 	"fmt"
 	"reflect"
 	"testing"
@@ -41,8 +42,8 @@ func TestCreateHeldSubmissionStoresScoreAndSignals(t *testing.T) {
 		{Check: "markup", Field: "message", Match: "[url=", Weight: 6},
 		{Check: "extra_links", Field: "", Match: "", Weight: 2},
 	}
-	if err := s.CreateHeldSubmission(heldFixture("s1", "f1", 8, now), 8, 6, signals); err != nil {
-		t.Fatalf("CreateHeldSubmission: %v", err)
+	if _, err := s.TakeHeldSubmission(heldFixture("s1", "f1", 8, now), 8, 6, signals, NoLimit()); err != nil {
+		t.Fatalf("TakeHeldSubmission: %v", err)
 	}
 
 	held, err := s.HeldSubmissions(access.AllForms(), 10, 0)
@@ -82,14 +83,14 @@ func TestHeldSubmissionsAreHiddenFromTheInbox(t *testing.T) {
 	seedForm(t, s, "f1")
 
 	now := time.Now().UTC()
-	if err := s.CreateSubmission(Submission{
+	if _, err := s.TakeSubmission(Submission{
 		ID: "clean", FormID: "f1", Data: map[string]string{"name": "Jane"},
 		RawData: `{"name":"Jane"}`, CreatedAt: now,
-	}); err != nil {
-		t.Fatalf("CreateSubmission: %v", err)
+	}, NoLimit()); err != nil {
+		t.Fatalf("TakeSubmission: %v", err)
 	}
-	if err := s.CreateHeldSubmission(heldFixture("spam", "f1", 8, now), 8, 6, nil); err != nil {
-		t.Fatalf("CreateHeldSubmission: %v", err)
+	if _, err := s.TakeHeldSubmission(heldFixture("spam", "f1", 8, now), 8, 6, nil, NoLimit()); err != nil {
+		t.Fatalf("TakeHeldSubmission: %v", err)
 	}
 
 	subs, err := s.ListSubmissions("f1")
@@ -124,14 +125,15 @@ func TestRestoreSubmission(t *testing.T) {
 
 	now := time.Now().UTC()
 	signals := []SpamSignal{{Check: "keyword", Field: "message", Match: "casino", Weight: 5}}
-	if err := s.CreateHeldSubmission(heldFixture("s1", "f1", 8, now), 8, 6, signals); err != nil {
-		t.Fatalf("CreateHeldSubmission: %v", err)
+	if _, err := s.TakeHeldSubmission(heldFixture("s1", "f1", 8, now), 8, 6, signals, NoLimit()); err != nil {
+		t.Fatalf("TakeHeldSubmission: %v", err)
 	}
 
-	restored, err := s.RestoreSubmission("s1")
-	if err != nil {
-		t.Fatalf("RestoreSubmission: %v", err)
+	back, err := s.ReleaseHeld([]string{"s1"}, NoLimit())
+	if err != nil || len(back.In) != 1 {
+		t.Fatalf("ReleaseHeld: %+v, %v", back, err)
 	}
+	restored := back.In[0]
 	if restored.ID != "s1" {
 		t.Errorf("returned submission ID = %q, want s1", restored.ID)
 	}
@@ -166,11 +168,14 @@ func TestRestoreSubmission(t *testing.T) {
 	}
 }
 
-func TestRestoreSubmissionUnknownID(t *testing.T) {
+func TestGivingBackAnUnknownIDGivesNothingBack(t *testing.T) {
 	t.Parallel()
 	s := mustNew(t)
-	if _, err := s.RestoreSubmission("nope"); err == nil {
-		t.Error("RestoreSubmission on an unknown id should error, got nil")
+	if back, err := s.ReleaseHeld([]string{"nope"}, NoLimit()); err != nil || len(back.In) != 0 || back.Waiting != 0 {
+		t.Errorf("ReleaseHeld on an unknown id gives %+v, %v; want nothing", back, err)
+	}
+	if _, err := s.GetHeldSubmission("nope"); !errors.Is(err, ErrSubmissionGone) {
+		t.Errorf("GetHeldSubmission on an unknown id says %v, want ErrSubmissionGone", err)
 	}
 }
 
@@ -181,9 +186,9 @@ func TestDeleteHeldCascadesSignals(t *testing.T) {
 
 	now := time.Now().UTC()
 	for _, id := range []string{"a", "b", "c"} {
-		if err := s.CreateHeldSubmission(heldFixture(id, "f1", 8, now), 8, 6,
-			[]SpamSignal{{Check: "markup", Field: "message", Match: "[url=", Weight: 6}}); err != nil {
-			t.Fatalf("CreateHeldSubmission(%s): %v", id, err)
+		if _, err := s.TakeHeldSubmission(heldFixture(id, "f1", 8, now), 8, 6,
+			[]SpamSignal{{Check: "markup", Field: "message", Match: "[url=", Weight: 6}}, NoLimit()); err != nil {
+			t.Fatalf("TakeHeldSubmission(%s): %v", id, err)
 		}
 	}
 
@@ -220,11 +225,11 @@ func TestDeleteHeldIgnoresAcceptedSubmissions(t *testing.T) {
 	s := mustNew(t)
 	seedForm(t, s, "f1")
 
-	if err := s.CreateSubmission(Submission{
+	if _, err := s.TakeSubmission(Submission{
 		ID: "clean", FormID: "f1", Data: map[string]string{"name": "Jane"},
 		RawData: `{"name":"Jane"}`, CreatedAt: time.Now().UTC(),
-	}); err != nil {
-		t.Fatalf("CreateSubmission: %v", err)
+	}, NoLimit()); err != nil {
+		t.Fatalf("TakeSubmission: %v", err)
 	}
 	// The reported count is now the direct evidence the is_held guard held: an
 	// accepted submission's id matches nothing, so nothing is deleted and
@@ -264,8 +269,8 @@ func TestHeldCount(t *testing.T) {
 
 	now := time.Now().UTC()
 	for _, id := range []string{"a", "b"} {
-		if err := s.CreateHeldSubmission(heldFixture(id, "f1", 8, now), 8, 6, nil); err != nil {
-			t.Fatalf("CreateHeldSubmission: %v", err)
+		if _, err := s.TakeHeldSubmission(heldFixture(id, "f1", 8, now), 8, 6, nil, NoLimit()); err != nil {
+			t.Fatalf("TakeHeldSubmission: %v", err)
 		}
 	}
 	n, err := s.HeldCount()
@@ -328,9 +333,9 @@ func TestUpgradeFromPreQuarantineSchema(t *testing.T) {
 	}
 
 	// And the new machinery must work against the upgraded file.
-	if err := s.CreateHeldSubmission(heldFixture("new1", "f1", 8, time.Now().UTC()), 8, 6,
-		[]SpamSignal{{Check: "markup", Field: "message", Match: "[url=", Weight: 6}}); err != nil {
-		t.Fatalf("CreateHeldSubmission after upgrade: %v", err)
+	if _, err := s.TakeHeldSubmission(heldFixture("new1", "f1", 8, time.Now().UTC()), 8, 6,
+		[]SpamSignal{{Check: "markup", Field: "message", Match: "[url=", Weight: 6}}, NoLimit()); err != nil {
+		t.Fatalf("TakeHeldSubmission after upgrade: %v", err)
 	}
 	held, err := s.HeldSubmissions(access.AllForms(), 10, 0)
 	if err != nil {
@@ -343,11 +348,11 @@ func TestUpgradeFromPreQuarantineSchema(t *testing.T) {
 	// from five columns to seven, and the columns it gained come from the ALTER
 	// pass on an existing database rather than from the CREATE — which is exactly
 	// the difference this test exists to cover, and the path it did not exercise.
-	if err := s.CreateSubmission(Submission{
+	if _, err := s.TakeSubmission(Submission{
 		ID: "upgraded-accepted", FormID: "f1", RawData: `{"name":"Ana"}`,
 		SpamScore: 3, HeldThreshold: 6,
-	}); err != nil {
-		t.Fatalf("CreateSubmission on an upgraded database: %v", err)
+	}, NoLimit()); err != nil {
+		t.Fatalf("TakeSubmission on an upgraded database: %v", err)
 	}
 	if got, err := s.GetSubmission("upgraded-accepted"); err != nil {
 		t.Fatalf("GetSubmission: %v", err)
@@ -375,8 +380,8 @@ func TestDeleteHeldExceedsSQLiteVariableLimit(t *testing.T) {
 	now := time.Now().UTC()
 	real := []string{"a", "b", "c"}
 	for _, id := range real {
-		if err := s.CreateHeldSubmission(heldFixture(id, "f1", 6, now), 6, 6, nil); err != nil {
-			t.Fatalf("CreateHeldSubmission(%s): %v", id, err)
+		if _, err := s.TakeHeldSubmission(heldFixture(id, "f1", 6, now), 6, 6, nil, NoLimit()); err != nil {
+			t.Fatalf("TakeHeldSubmission(%s): %v", id, err)
 		}
 	}
 
@@ -406,8 +411,8 @@ func TestDeleteHeldExceedsSQLiteVariableLimit(t *testing.T) {
 // TestMarkNotifiedRecordsDelivery covers the column directly.
 //
 // It was reachable only through the restore handler, and not really even there:
-// RestoreSubmission carries AND is_held = 1, so a second restore returns
-// ErrNoRows and the handler bails before the !sub.Notified guard. The
+// a message is given back while it is held alone, so a second restore finds
+// none and the handler bails before the !sub.Notified guard. The
 // idempotency test therefore proved the is_held guard, not the notified column,
 // and would have passed identically with MarkNotified as a no-op.
 //
@@ -421,8 +426,8 @@ func TestMarkNotifiedRecordsDelivery(t *testing.T) {
 	}
 
 	now := time.Now().UTC()
-	if err := s.CreateHeldSubmission(heldFixture("h1", "f1", 8, now), 8, 6, nil); err != nil {
-		t.Fatalf("CreateHeldSubmission: %v", err)
+	if _, err := s.TakeHeldSubmission(heldFixture("h1", "f1", 8, now), 8, 6, nil, NoLimit()); err != nil {
+		t.Fatalf("TakeHeldSubmission: %v", err)
 	}
 
 	// A held submission has notified = 0: that is the whole point of holding it.
@@ -434,8 +439,8 @@ func TestMarkNotifiedRecordsDelivery(t *testing.T) {
 		t.Fatal("a held submission must not be marked notified")
 	}
 
-	if _, err := s.RestoreSubmission("h1"); err != nil {
-		t.Fatalf("RestoreSubmission: %v", err)
+	if _, err := s.ReleaseHeld([]string{"h1"}, NoLimit()); err != nil {
+		t.Fatalf("ReleaseHeld: %v", err)
 	}
 	if err := s.MarkNotified("h1"); err != nil {
 		t.Fatalf("MarkNotified: %v", err)
@@ -461,8 +466,8 @@ func TestHeldCountForForm(t *testing.T) {
 	}
 	now := time.Now().UTC()
 	for _, id := range []string{"a", "b"} {
-		if err := s.CreateHeldSubmission(heldFixture(id, "f1", 8, now), 8, 6, nil); err != nil {
-			t.Fatalf("CreateHeldSubmission: %v", err)
+		if _, err := s.TakeHeldSubmission(heldFixture(id, "f1", 8, now), 8, 6, nil, NoLimit()); err != nil {
+			t.Fatalf("TakeHeldSubmission: %v", err)
 		}
 	}
 

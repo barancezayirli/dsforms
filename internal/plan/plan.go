@@ -207,6 +207,13 @@ func (r Room) Near() bool {
 	return !r.unlimited && r.Of > 0 && r.Used >= r.Of-r.Of/5
 }
 
+// FullError is why one more can't be made: there is no room for it.
+type FullError struct{ Room Room }
+
+func (e *FullError) Error() string {
+	return fmt.Sprintf("the limit of %s is reached: %d of %d", e.Room.Limit, e.Room.Used, e.Room.Of)
+}
+
 // Fits is how many of n more there is room for.
 func (r Room) Fits(n int) int {
 	switch {
