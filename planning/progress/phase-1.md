@@ -186,3 +186,7 @@
 - 2026-12-22 18:28 T16 done: gates passed at 0e09473
 - 2026-12-22 19:55 end of the phase, round 2 merged at 5e23633, gate 6 of 6; tried by the lead: a backup from the middle of a waitlist email restored, nobody twice; chat notices show what was typed
 - 2026-12-22 20:14 end of the phase, round 1: no Critical, no Important in the review; three small points, being built and joined with round 2. The pictures in docs/screenshots are new
+- 2026-12-22 21:44 end of the phase, round 3 (what testing by hand and the pictures showed): reviewed, 1 important (a place in a link got a comma), 5 minor, all mended with tests first
+- 2026-12-22 22:15 the pages in Firefox: 626 of 685 browser tests, one difference in the app (a marked row's corners), mended; the first cause the lead named was wrong and was found by trying it there
+- 2026-12-22 22:42 full gate on f93d201: 6 of 6
+- 2026-12-22 22:42 the report is written: planning/reports/phase-1-groundwork.md
