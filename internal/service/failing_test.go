@@ -1,0 +1,209 @@
+package service_test
+
+import (
+	"errors"
+	"maps"
+	"reflect"
+	"testing"
+	"time"
+
+	"github.com/barancezayirli/formward/internal/access"
+	"github.com/barancezayirli/formward/internal/dbfail"
+	"github.com/barancezayirli/formward/internal/ownprocess"
+	"github.com/barancezayirli/formward/internal/plan"
+	"github.com/barancezayirli/formward/internal/service"
+)
+
+// What the main database can't give is an error, never "not found", an empty list or a zero:
+// nobody comes in, or is told they are no member, by a rule that could not be read (E15). A
+// write that fails is not there at all, so what the program does in one go is there whole or
+// not, whenever it dies. That is asked of every method, a new one too.
+
+// filled is a main database with something in every table, and what is needed to ask for it.
+type filled struct {
+	*world
+	ada, omar, mia          access.User
+	id                      string // the organization of ada, omar, who is an admin with everything, and nobody else
+	token, link, invite     string
+	inviteID, code, toShare string
+	client                  string
+}
+
+func aFilledOne(t *testing.T) *filled {
+	t.Helper()
+	w := newWorld(t)
+	f := &filled{world: w, ada: w.account("ada"), omar: w.account("omar"), mia: w.account("mia")}
+	f.id = w.organization("Boxworks", f.ada)
+	w.must(w.PutOnPlan(f.id, big))
+	w.joins(f.id, f.ada, f.omar, service.Admin)
+	f.token = w.token(f.id, f.omar)
+	f.client, _ = w.app(f.id, f.omar)
+	f.code = w.code(f.id, f.omar, f.client)
+	f.link = w.link(f.ada.ID, service.VerifyEmail, time.Hour)
+	f.toShare = w.invites(f.id, f.omar, f.mia.Username, service.Member)
+	_, invite, err := w.CreateInvite(service.Invite{Organization: f.id, Email: "eve@x.example", Role: service.Member, By: f.ada.ID, Until: noon.Add(time.Hour)})
+	w.must(err)
+	f.inviteID = invite.ID
+	w.must(w.AddAddress(f.id, service.AForm, "f1"))
+	w.except(f.id, planForms(9), noon, "a friend")
+	w.must(w.CopyTally(f.id, "2027-03", service.Tally{Accepted: 1, Held: 1}))
+	return f
+}
+
+func second[T any](_ T, err error) error        { return err }
+func third[T, U any](_ T, _ U, err error) error { return err }
+
+func methods() map[string]dbfail.Method[*filled] {
+	all := reading()
+	maps.Copy(all, writing())
+	return all
+}
+
+func reading() map[string]dbfail.Method[*filled] {
+	reads := map[string]func(f *filled) error{
+		"AcceptedTerms":       func(f *filled) error { return second(f.AcceptedTerms(f.ada.ID)) },
+		"OrganizationOfToken": func(f *filled) error { return third(f.OrganizationOfToken(f.token)) },
+		"LookAtLink":          func(f *filled) error { return second(f.LookAtLink(f.link, service.VerifyEmail)) },
+		"Organization":        func(f *filled) error { return second(f.Organization(f.id)) },
+		"Organizations":       func(f *filled) error { return second(f.Organizations()) },
+		"Role":                func(f *filled) error { return second(f.Role(f.id, f.ada.ID)) },
+		"Members":             func(f *filled) error { return second(f.Members(f.id)) },
+		"MembershipsOf":       func(f *filled) error { return second(f.MembershipsOf(f.ada.ID)) },
+		"Invites":             func(f *filled) error { return second(f.Invites(f.id)) },
+		"LookAtInvite":        func(f *filled) error { return second(f.LookAtInvite(f.toShare)) },
+		"OrganizationAt":      func(f *filled) error { return second(f.OrganizationAt("f1")) },
+		"Plans":               func(f *filled) error { return second(f.Plans()) },
+		"FirstPlan":           func(f *filled) error { return second(f.FirstPlan()) },
+		"Over":                func(f *filled) error { return second(f.Over(big)) },
+		"Exceptions":          func(f *filled) error { return second(f.Exceptions()) },
+		"InForce":             func(f *filled) error { return second(f.InForce(f.id)) },
+		"Tally":               func(f *filled) error { return second(f.Tally(f.id, "2027-03")) },
+		"Usage":               func(f *filled) error { return second(f.Usage(f.id)) },
+		"Addresses":           func(f *filled) error { return second(f.Addresses(f.id)) },
+		// Of access, and asked here for what the service does with an email.
+		"GetUserByUsername": func(f *filled) error { return second(f.GetUserByUsername("Ada <ada@x.example>")) },
+		"CheckPassword":     func(f *filled) error { return second(f.CheckPassword("Ada <ada@x.example>", passphrase)) },
+	}
+	out := map[string]dbfail.Method[*filled]{}
+	for name, ask := range reads {
+		out[name] = dbfail.Method[*filled]{Ask: ask}
+	}
+	return out
+}
+
+func writing() map[string]dbfail.Method[*filled] {
+	writes := map[string]func(f *filled) error{
+		"CreateAccount": func(f *filled) error { return second(f.CreateAccount("jon@x.example", passphrase, "2027-01")) },
+		"CreateLink": func(f *filled) error {
+			return second(f.CreateLink(service.Link{UserID: f.ada.ID, For: service.VerifyEmail, Email: "ada@x.example", Until: noon.Add(time.Hour)}))
+		},
+		"UseLink":            func(f *filled) error { return second(f.UseLink(f.link, service.VerifyEmail)) },
+		"CreateOrganization": func(f *filled) error { return second(f.CreateOrganization("New", f.ada.ID)) },
+		"RenameOrganization": func(f *filled) error { return f.RenameOrganization(f.id, "Another") },
+		"PutOnPlan":          func(f *filled) error { return f.PutOnPlan(f.id, small) },
+		"SetRole":            func(f *filled) error { return f.SetRole(f.id, f.omar.ID, service.Member) },
+		"RemoveMember":       func(f *filled) error { return f.RemoveMember(f.id, f.omar.ID) },
+		"CreateInvite": func(f *filled) error {
+			return third(f.CreateInvite(service.Invite{Organization: f.id, Email: "new@x.example", Role: service.Admin, By: f.omar.ID, Until: noon.Add(time.Hour)}))
+		},
+		"TakeBackInvite": func(f *filled) error { return second(f.TakeBackInvite(f.id, f.inviteID, f.ada.ID)) },
+		"Join":           func(f *filled) error { return second(f.Join(f.toShare, f.mia.ID)) },
+		"AddAddress":     func(f *filled) error { return f.AddAddress(f.id, service.AForm, "f2") },
+		"AddressGone":    func(f *filled) error { return f.AddressGone(f.id, "f1") },
+		"SetPlan": func(f *filled) error {
+			return second(f.SetPlan(big, service.PlanChange{Change: plan.Change{Forms: ptr(8)}, First: true}))
+		},
+		"SetPlan, a new one": func(f *filled) error {
+			return second(f.SetPlan("new", service.PlanChange{Name: ptr("New"), Change: settings(1, 1, 1, 1, true, true, true), First: true}))
+		},
+		"SetException": func(f *filled) error {
+			return f.SetException(service.Exception{Organization: f.id, Exception: plan.Exception{Change: planForms(5), LastDay: noon}, Why: "x"})
+		},
+		"DeleteUser":   func(f *filled) error { return f.DeleteUser(f.omar.ID) },
+		"EndException": func(f *filled) error { return f.EndException(f.id) },
+		"CopyTally":    func(f *filled) error { return f.CopyTally(f.id, "2027-03", service.Tally{Accepted: 9, Held: 9}) },
+		// What For gives, which writes the organization too.
+		"For, a token": func(f *filled) error { return third(f.For(f.id).CreateAPIToken(f.omar.ID, "Phone", nil, nil, 0)) },
+		"For, a code": func(f *filled) error {
+			return second(f.For(f.id).CreateAuthCode(access.AuthCode{ClientID: f.client, UserID: f.omar.ID}))
+		},
+		"For, an app": func(f *filled) error { return second(f.For(f.id).ExchangeAuthCode(f.code, acceptAll)) },
+	}
+	out := map[string]dbfail.Method[*filled]{}
+	for name, ask := range writes {
+		out[name] = dbfail.Method[*filled]{Ask: ask, Writes: true}
+	}
+	return out
+}
+
+func TestEveryMethodOfTheMainDatabaseIsAskedWhatItSaysInTrouble(t *testing.T) { // E15
+	t.Parallel()
+	elsewhere := map[string]string{"Close": "of the tests", "DB": "of a backup"}
+	accounts := reflect.TypeFor[*access.Accounts]()
+	for i := range accounts.NumMethod() {
+		elsewhere[accounts.Method(i).Name] = "in access"
+	}
+	for _, both := range []string{"GetUserByUsername", "CheckPassword", "DeleteUser"} {
+		delete(elsewhere, both)
+	}
+	for _, problem := range dbfail.Whole(reflect.TypeFor[*service.Main](), methods(), elsewhere) {
+		t.Errorf("E15 %s", problem)
+	}
+}
+
+func TestWhatTheMainDatabaseCanNotGiveIsAnError(t *testing.T) { // E15, ORG-AC13
+	t.Parallel()
+	if !ownprocess.Is(t) {
+		return
+	}
+	f := aFilledOne(t)
+	dbfail.Refused(t, f.DB(), f, reading())
+}
+
+func TestAWriteThatTheMainDatabaseRefusesChangesNothing(t *testing.T) { // E15, ORG-AC13
+	t.Parallel()
+	if !ownprocess.Is(t) {
+		return
+	}
+	f := aFilledOne(t)
+	dbfail.Refused(t, f.DB(), f, writing())
+}
+
+// TestAWriteOfTheMainDatabaseIsThereWholeOrNotAtAll: an organization with its owner, an
+// account with its terms, a removal with all that ends by it.
+func TestAWriteOfTheMainDatabaseIsThereWholeOrNotAtAll(t *testing.T) { // ORG-AC13, ORG-AC14, ORG-AC2
+	t.Parallel()
+	if !ownprocess.Is(t) {
+		return
+	}
+	f := aFilledOne(t)
+	// CreateAccount, CreateOrganization and Join write two tables, SetRole too, a removal six.
+	if half := dbfail.Half(t, f.DB(), f, writing()); half < 9 {
+		t.Errorf("there are %d second tables, so this tests little of it", half)
+	}
+}
+
+// TestAStartThatCanNotReadTheMainDatabaseIsNone: whichever query of a start is refused, that
+// is an error with the reason, and no new service.
+func TestAStartThatCanNotReadTheMainDatabaseIsNone(t *testing.T) { // E15
+	t.Parallel()
+	if !ownprocess.Is(t) {
+		return
+	}
+	f := aFilledOne(t)
+	q := dbfail.Watch(t, f.DB())
+	var err error
+	q.Each(t, func() {
+		var m *service.Main
+		if m, err = service.Open(f.dir); err == nil {
+			err = second(m.Plans())
+			err = errors.Join(err, m.Close())
+		}
+	}, func(refused string) {
+		if err == nil || errors.Is(err, service.ErrNotFound) {
+			t.Errorf("E15 a start %s says %v", refused, err)
+		}
+	})
+	is(t, "a start when all is well", err, nil)
+	q.Unwatched(func() { same(t, "E15 the people", f.people(f.id), "ada=owner omar=admin") })
+}

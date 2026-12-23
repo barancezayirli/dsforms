@@ -54,7 +54,7 @@ func openersIn(f *ast.File) (out []string) {
 func TestNothingOpensTheDataFileBesideSQLite(t *testing.T) {
 	t.Parallel()
 	allowed := map[string]string{
-		"internal/dbconn/open.go Create":     "makes the file, and only where there is none",
+		"internal/dbconn/open.go create":     "makes the file, and only where there is none",
 		"internal/handler/backup.go Export":  "a finished snapshot, in the temporary folder",
 		"internal/handler/backup.go Import":  "the upload as it arrives, closed before SQLite opens it",
 		"internal/cli/backup.go copyWhole":   "a finished snapshot, and the copy made of it",

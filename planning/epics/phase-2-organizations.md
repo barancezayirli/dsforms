@@ -83,7 +83,7 @@ Produces: `Base.Root` (string; empty on a self-hosted install, `/o/<org>` on hos
 - [x] ORG-AC29 (no page of an install changed): `T2-same.go` on 479bdf5 and e1f9d32, run by the lead: 1,477 of 1,489 answers the same; the 12 others are "bulk delete" on a form that is not there, now a 404, and the pages read after it
 
 ### T3 · Data: the main database, and the commands for plans
-Status: todo
+Status: done
 Covers: ORG-AC2, ORG-AC16, ORG-AC17 (part), ORG-AC13, ORG-AC14 (part), ORG-AC29 (part)
 Depends on: T1, T4
 Touches: internal/service (new), internal/cli
@@ -125,10 +125,10 @@ Produces: `service.Main` with accounts, organizations, members, invites, email l
 - ORG-AC29: the help is asked for, or a plan command is run, on a self-hosted install → the help names no plan and no organization; the command is unknown as today (ORG-R18)
 
 #### Criteria
-- [ ] ORG-AC16
-- [ ] ORG-AC2
-- [ ] ORG-AC13 (the rule in the data)
-- [ ] ORG-AC14 (what ends with a person)
+- [x] ORG-AC16: `internal/service/plans_test.go`, `internal/cli/hosted_test.go`, `hosted_commands_test.go`; tried in the built program by the lead
+- [x] ORG-AC2: `internal/service/accounts_test.go`, `emails_test.go`; its pages: T7
+- [x] ORG-AC13 (the rule in the data): `internal/service/members_test.go`, `rules_test.go`, `together_test.go`; two owners at the same moment, 40 times, by the lead
+- [x] ORG-AC14 (what ends with a person): `internal/service/members_test.go`, `rules_test.go`
 
 ### T4 · Plans: what a plan allows
 Status: done
@@ -237,6 +237,8 @@ Consumes: `service.Main` (T3), `internal/access` (T1), the sending of a `letter.
 Produces: signing in on hosted; the emails verify, reset, change of email and "you have an account already" (T14 checks them with the others)
 
 #### Cases
+- ORG-AC2: an email has signs before its "@" that a mail program reads as more than one address, unquoted (a comma, a bracket) → refused as no email address (tests of T3; default)
+- ORG-AC2: an email's domain is written with its own letters by one sign-up and in its xn-- form by another → one account (tests of T3; default)
 - ORG-AC10: a notice is due on a page of the service itself, outside every organization → shown there once, and on no organization's page (review of T2: with an empty root its cookie would go to all of them)
 - ORG-AC34: QA: auth.signup.1 to 3 → as drawn, but the third no longer says "There is an account with this email": every address gets "Check your email", and the letter to a used one says there is an account already (default)
 - ORG-AC1: the right password is typed before the link was opened → "Check your email" with "Send it again", and no page of the app (ORG-R2)

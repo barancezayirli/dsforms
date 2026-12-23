@@ -34,3 +34,11 @@
 - 2026-12-23 01:21 T3 built (73ddd81), gate 6 of 6 on the first run; tried by the lead in the built program, three small additions for its fix round; its strict review started
 - 2026-12-23 01:26 T3 reviewed: 0 critical, 1 important (one reading of an email address, in the data, not in each caller), 5 minor; all taken; two cases more in T9 and T13
 - 2026-12-23 01:35 T2 merged (gate 6 of 6 at adf99db); the slow test is 2 s now, with the same 299 addresses
+- 2026-12-23 01:43 the merged gate stopped at one browser test of 728: its small server listens on all addresses, and on macOS another test was given the same port on 127.0.0.1. Not the app, not T2; GitHub green on 8580a1d. fix/e2e-both mends it, then the gate runs again for T2
+- 2026-12-23 01:45 T3 fix round: tests c3cb20f (20 red); build started
+- 2026-12-23 01:47 T6 tests 0360ca3 (18 red); fix/e2e-both begins, T6's build after it
+- 2026-12-23 01:58 fix/e2e-both merged (gate 6 of 6 at ff894e8, start.spec.ts on macOS and Linux); T6's build started. Three tests of start.spec.ts that use a port again just after it was freed: mended with T5's tests
+- 2026-12-23 02:08 T2 done: gates passed at a58206a
+- 2026-12-23 02:08 T3 fix round built (454c879); tried by the lead on the real code: one mailbox is one account, a link works once, an owner is always left, who may take an invite back, files for their owner alone. One changed test is with the test author, then the gate
+- 2026-12-23 02:12 T6 built (418926f, gate 6 of 6) and reviewed: 0 critical, 1 important (connections are not kept), 2 minor; the lead tried 47 ways to write an address and every range of IANA's lists; two additions of the lead's (the computer's own addresses, ranges); all taken, its tests begin
+- 2026-12-23 02:18 T3's test change accepted, gate 6 of 6 at f6b66b8; merged. T5 claimed by phase-2/t5-door

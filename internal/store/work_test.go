@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -291,5 +292,51 @@ func TestTwoCanOpenADatabaseForTheFirstTime(t *testing.T) { // ORG-AC29
 				t.Errorf("ORG-AC29 %d of %d were refused: %s", times, rounds*atOnce, why)
 			}
 		})
+	}
+}
+
+// TestWhoReadsANewDataFile: an organization's is for its owner alone, with what stands beside
+// it, whatever the computer makes other files as. An install's is as it always was, and one
+// that is there keeps the rights somebody gave it.
+func TestWhoReadsANewDataFile(t *testing.T) { // ORG-AC29, L1
+	t.Parallel()
+	if !ownprocess.Is(t) { // the mask is one for the whole process
+		return
+	}
+	for _, mask := range []os.FileMode{0, 0o022, 0o077} {
+		before := syscall.Umask(int(mask))
+		t.Cleanup(func() { syscall.Umask(before) })
+		for what, tc := range map[string]struct {
+			open   func(string) (*Store, error)
+			before os.FileMode // of an empty file that is there, 0 for none
+			want   os.FileMode
+		}{
+			"a new one of an organization":  {OpenWork, 0, 0o600},
+			"one that is there with 0640":   {OpenWork, 0o640, 0o640},
+			"a new one of an install":       {New, 0, 0o644 &^ mask},
+			"an install's, there with 0640": {New, 0o640, 0o640},
+		} {
+			path := filepath.Join(t.TempDir(), "data.db")
+			if tc.before != 0 {
+				if err := errors.Join(os.WriteFile(path, nil, tc.before), os.Chmod(path, tc.before)); err != nil {
+					t.Fatal(err)
+				}
+			}
+			s, err := tc.open(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := s.CreateForm(Form{ID: "f", Name: "Contact"}); err != nil {
+				t.Fatal(err)
+			}
+			for _, beside := range []string{"", "-wal", "-shm"} {
+				if info, err := os.Stat(path + beside); err != nil || info.Mode().Perm() != tc.want {
+					t.Errorf("L1 with the mask %03o %s, data.db%s: %v, %v; want %v", mask, what, beside, info.Mode().Perm(), err, tc.want)
+				}
+			}
+			if err := s.Close(); err != nil {
+				t.Fatal(err)
+			}
+		}
 	}
 }

@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/barancezayirli/formward/internal/dbconn"
 	"github.com/google/uuid"
 	"golang.org/x/crypto/bcrypt"
 )
@@ -26,7 +27,7 @@ func (s *Accounts) GetUserByUsername(username string) (User, error) {
 	var u User
 	var isDefault int
 	err := s.conn().QueryRow(
-		"SELECT id, username, password, is_default_password, created_at FROM users WHERE username = ?",
+		"SELECT id, username, password, is_default_password, created_at FROM users WHERE username = ?"+s.sameName(),
 		username,
 	).Scan(&u.ID, &u.Username, &u.passwordHash, &isDefault, &u.CreatedAt)
 	if errors.Is(err, sql.ErrNoRows) {
@@ -167,19 +168,42 @@ func unknownUserHash() []byte {
 
 // CreateUser creates a new user with a bcrypt-hashed password.
 func (s *Accounts) CreateUser(username, password string) error {
+	_, err := CreateUserWith(s, username, password, time.Now(), nil)
+	return err
+}
+
+// CreateUserWith makes a user as CreateUser does, and writes with also what has to be
+// there whenever the user is: all of it or nothing. at is when the user is made. It gives
+// the user as CheckPassword would.
+//
+// A function, as what else there is here for a shared database: every method of Accounts
+// is asked by the tests of an install what it says in trouble.
+func CreateUserWith(s *Accounts, username, password string, at time.Time, also func(tx *sql.Tx, id string) error) (User, error) {
 	hash, err := hashNewPassword(password)
 	if err != nil {
-		return err
+		return User{}, err
 	}
-	id := uuid.New().String()
-	_, err = s.conn().Exec(
-		"INSERT INTO users (id, username, password, is_default_password) VALUES (?, ?, ?, 0)",
-		id, username, hash,
-	)
+	u := User{ID: uuid.New().String(), Username: username, CreatedAt: at.UTC().Truncate(time.Second), passwordHash: hash}
+	tx, err := s.conn().Begin()
 	if err != nil {
-		return fmt.Errorf("create user: %w", err)
+		return User{}, fmt.Errorf("create user: %w", err)
 	}
-	return nil
+	defer tx.Rollback() //nolint:errcheck // no-op once Commit succeeds
+	if also != nil {
+		if err := also(tx, u.ID); err != nil {
+			return User{}, fmt.Errorf("create user: %w", err)
+		}
+	}
+	if _, err := tx.Exec(
+		"INSERT INTO users (id, username, password, is_default_password, created_at) VALUES (?, ?, ?, 0, ?)",
+		u.ID, u.Username, hash, dbconn.Timestamp(u.CreatedAt),
+	); err != nil {
+		return User{}, fmt.Errorf("create user: %w", err)
+	}
+	if err := tx.Commit(); err != nil {
+		return User{}, fmt.Errorf("create user: %w", err)
+	}
+	return u, nil
 }
 
 // UpdatePassword stores a user's new password whatever the stored one is, for

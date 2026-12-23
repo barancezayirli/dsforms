@@ -1,10 +1,10 @@
 // What the tests of the harness itself use: they start programs and commands, and look at what is left afterwards.
 import { execFileSync, spawn } from 'node:child_process';
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
-import { createServer } from 'node:http';
-import type { AddressInfo } from 'node:net';
+import { createServer, type Server } from 'node:http';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
+import { freePort, listen, onAPort, PortTaken } from './app.ts';
 import { test as base } from './test.ts';
 
 export { expect } from './test.ts';
@@ -45,19 +45,42 @@ export async function until<T>(what: string, look: () => T | undefined, deadline
   }
 }
 
-/** Another program of this computer, listening the way a real copy of the app does. It answers everything with 200. */
-export async function otherCopy(): Promise<{ port: number; requests: string[]; stop(): Promise<void> }> {
+/**
+ * Where the other copy listens: on every address, as a real one does. Linux then gives nobody its port. macOS lets
+ * another program have that port on 127.0.0.1, and sends it the requests, so there the copy has that one as well.
+ * Linux refuses the second to the copy itself too.
+ */
+const OTHER_COPY_ON = process.platform === 'linux' ? [undefined] : [undefined, '127.0.0.1'];
+
+/**
+ * Another program of this computer, listening the way a real copy of the app does. It answers everything with 200, and
+ * nobody else can be given its port while it runs. `pickPort` is that of `startApp`.
+ */
+export async function otherCopy(pickPort = freePort): Promise<{ port: number; requests: string[]; stop(): Promise<void> }> {
   const requests: string[] = [];
-  const server = createServer((req, res) => {
-    requests.push(`${req.method} ${req.url}`);
-    res.end('ok');
-  });
-  await new Promise<void>((ready) => server.listen(0, ready));
-  return {
-    port: (server.address() as AddressInfo).port,
-    requests,
-    stop: () => new Promise((done) => { server.closeAllConnections(); server.close(() => done()); }),
+  const servers: Server[] = [];
+  const stop = async () => {
+    await Promise.all(servers.splice(0).map((server) => new Promise((done) => {
+      server.close(done);
+      server.closeAllConnections();
+    })));
   };
+  return onAPort(pickPort, async (port) => {
+    try {
+      for (const host of OTHER_COPY_ON) {
+        const server = createServer((req, res) => {
+          requests.push(`${req.method} ${req.url}`);
+          res.end('ok');
+        });
+        servers.push(server);
+        await listen(server, port, host);
+      }
+    } catch (err) {
+      await stop();
+      throw (err as NodeJS.ErrnoException).code === 'EADDRINUSE' ? new PortTaken((err as Error).message) : err;
+    }
+    return { port, requests, stop };
+  });
 }
 
 export interface Ended {

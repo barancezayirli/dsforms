@@ -9,6 +9,7 @@ package plan
 import (
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 )
 
@@ -66,8 +67,8 @@ func (c Change) settings() []setting {
 	}
 }
 
-// over is p with what c says in place of what p has.
-func (c Change) over(p Plan) Plan {
+// Over is p with what c says in place of what p has.
+func (c Change) Over(p Plan) Plan {
 	take(&p.Forms, c.Forms)
 	take(&p.Users, c.Users)
 	take(&p.Messages, c.Messages)
@@ -85,17 +86,21 @@ func take[T any](to, from *T) {
 }
 
 // New makes a plan of a change that says everything. What is left out, or what
-// Check refuses, is refused by name.
+// Check refuses, is refused by name, all that is left out at once.
 func New(name string, c Change) (Plan, error) {
 	if err := c.Check(); err != nil {
 		return Plan{}, err
 	}
+	var left []string
 	for _, s := range c.settings() {
 		if !s.said {
-			return Plan{}, fmt.Errorf("%s: left out", s.name)
+			left = append(left, s.name)
 		}
 	}
-	return c.over(Plan{Name: name}), nil
+	if len(left) > 0 {
+		return Plan{}, fmt.Errorf("%s: left out", strings.Join(left, ", "))
+	}
+	return c.Over(Plan{Name: name}), nil
 }
 
 // Exception is what one organization has instead of its plan's settings, up to
@@ -129,7 +134,7 @@ func Effective(p Plan, e Exception, now time.Time) InForce {
 	if e.LastDay.IsZero() || !now.Before(over) {
 		return InForce{p}
 	}
-	return InForce{e.over(p)}
+	return InForce{e.Over(p)}
 }
 
 // Month is the calendar month in UTC that now is in, as "2027-01": what counts

@@ -9,6 +9,7 @@ import (
 
 	"github.com/barancezayirli/formward/internal/access"
 	"github.com/barancezayirli/formward/internal/mcpserver"
+	"github.com/barancezayirli/formward/internal/sender"
 	"github.com/barancezayirli/formward/internal/store"
 )
 
@@ -70,6 +71,11 @@ func (c command) token(args []string) int {
 		u, ok := c.findUser(s, args[1])
 		if !ok {
 			return 1
+		}
+
+		// As the page does: a token without a name can't be told from another one.
+		if sender.TrimBlank(args[2]) == "" {
+			return c.fail("Error: a token needs a name")
 		}
 
 		// The expiry is an argument rather than MCP_TOKEN_TTL_DAYS, because that
