@@ -16,7 +16,7 @@ import (
 // **The zero value matches nothing.** Not every form — nothing. A read path
 // added later that forgets to pass a scope returns an empty page and is
 // noticed; the alternative failure is silent and hands over every form's data.
-// ReadFilter.clause sets the same precedent one file over, for the same reason.
+// The store's ReadFilter.clause sets the same precedent, for the same reason.
 type FormScope struct {
 	all bool
 	ids []string

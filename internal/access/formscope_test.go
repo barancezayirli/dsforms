@@ -178,6 +178,7 @@ func TestUpgradeFromAnUnscopedTokenTable(t *testing.T) {
 		CREATE TABLE users (
 			id TEXT PRIMARY KEY, username TEXT NOT NULL UNIQUE,
 			password_hash TEXT NOT NULL DEFAULT '',
+			is_default_password INTEGER NOT NULL DEFAULT 0,
 			created_at DATETIME NOT NULL DEFAULT (datetime('now'))
 		);
 		CREATE TABLE api_tokens (

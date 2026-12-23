@@ -185,7 +185,7 @@
      Four segments. Advisory only; the server enforces the real minimum.
 
      The length thresholds come from the field's data-strength-min, which the
-     template renders from store.MinPasswordLength — they used to be the literal
+     template renders from access.MinPasswordLength — they used to be the literal
      12, written to match the note beside the field. That note is now generated
      from the constant, so a hardcoded 12 here would be the third copy of a
      number this page has already been wrong about once: the markup claimed a

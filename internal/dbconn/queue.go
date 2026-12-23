@@ -73,8 +73,8 @@ func (t *turns) leave() {
 
 // writes says whether a statement that stands alone asks for the turn to write,
 // by its first word. A write that begins with WITH, or gives rows back, is made in
-// a transaction: TestNoWriteAsksForItsRowOutsideATransaction holds the store to
-// that. What begins and ends a transaction by hand is left to SQLite.
+// a transaction: TestNoWriteAsksForItsRowOutsideATransaction holds whoever writes to a
+// data file to that. What begins and ends a transaction by hand is left to SQLite.
 func writes(query string) bool {
 	for {
 		query = strings.TrimSpace(query)
@@ -94,15 +94,4 @@ func writes(query string) bool {
 		}
 		_, query, _ = strings.Cut(query, end)
 	}
-}
-
-// InLine is how many writes have a place in the queue of this pool, the first included.
-func (c *Connector) InLine() int {
-	turns := &c.turns
-	turns.mu.Lock()
-	defer turns.mu.Unlock()
-	if turns.taken {
-		return len(turns.line) + 1
-	}
-	return len(turns.line)
 }

@@ -26,7 +26,7 @@ type driverConn interface {
 	NewRestore(address string) (*sqlite.Backup, error)
 }
 
-// guarded is one connection of a pool. A write on it stands in the pool's queue.
+// Guarded is one connection of a pool. A write on it stands in the pool's queue.
 type Guarded struct {
 	driverConn
 	pool  *Connector

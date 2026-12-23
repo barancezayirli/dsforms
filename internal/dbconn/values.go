@@ -39,7 +39,7 @@ func Timestamp(t time.Time) string {
 // TimeValue reads a timestamp column that may be unset.
 //
 // Anything it cannot make sense of is the zero time. That is the safe direction
-// for both fields it serves: an unreadable expiry must not become a real
+// for both fields of a token it serves: an unreadable expiry must not become a real
 // instant, since a wrong one is either a permanently dead token or — far worse —
 // a permanently live one.
 func TimeValue(v any) time.Time {

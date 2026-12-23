@@ -282,3 +282,22 @@ func TestAnOrganizationsFileThatWasLeftHalfMadeIsFinished(t *testing.T) { // ORG
 		finished(t, "a table was lost", path)
 	})
 }
+
+// TestNoBackupTakesAnInstallAnotherNumber: a restore copies the number too, and the next
+// start would refuse the file that is in service by then.
+func TestNoBackupTakesAnInstallAnotherNumber(t *testing.T) { // ORG-AC29
+	t.Parallel()
+	install := mustNew(t)
+	_, ours := aWorkFile(t)
+	for _, id := range []int32{ours, 1} {
+		path := filepath.Join(t.TempDir(), "upload.db")
+		dataFile(t, path, "theirs")
+		if err := install.Usable(path); err != nil {
+			t.Fatalf("ORG-AC29 without a number it is refused: %v", err)
+		}
+		raw(t, path, setID(id))
+		if err := install.Usable(path); err == nil || !strings.Contains(err.Error(), "application_id") {
+			t.Errorf("ORG-AC29 with the number %d it is taken: %v", id, err)
+		}
+	}
+}

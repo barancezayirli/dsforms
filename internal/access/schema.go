@@ -37,7 +37,7 @@ CREATE INDEX IF NOT EXISTS idx_sessions_expires_at ON sessions(expires_at);
 -- statement; an instance-wide token would outlive its owner with nobody to
 -- answer for what it did.
 --
--- expires_at is '' for a token that never expires, matching held_at above rather
+-- expires_at is '' for a token that never expires, matching submissions.held_at rather
 -- than introducing the schema's first nullable column. Read the warning on
 -- GetAPIToken before writing any comparison against it.
 CREATE TABLE IF NOT EXISTS api_tokens (

@@ -82,7 +82,7 @@ func (s *Accounts) ListUsers() ([]User, error) {
 
 // MinPasswordLength is the shortest password this instance will store.
 //
-// Enforced on write, in the store, because that is where all four *operator*
+// Enforced on write, in this package, because that is where all four *operator*
 // ways of setting a password converge: the admin form, the account page,
 // `formward user add` and `formward user set-password`. There was no check on any
 // of them, so an account could be created with an EMPTY password and would then
@@ -106,7 +106,7 @@ func (s *Accounts) ListUsers() ([]User, error) {
 // Deliberately not enforced on login. Existing accounts may hold shorter
 // passwords, and rejecting them at the door would lock people out of their own
 // data to fix a problem they cannot then log in to fix. Note this is not only
-// an upgrade concern: the seed in New writes a 5-character password, so a fresh
+// an upgrade concern: the seed in FirstAdmin writes a 5-character password, so a fresh
 // install starts with one too.
 const MinPasswordLength = 12
 

@@ -100,17 +100,45 @@ func openedWith(name, options string) string {
 	return sqlfile.Address(name, all)
 }
 
-// OpenFile makes the pool for a data file that is there. path is a file's name,
-// or a file: address whose options are kept.
-func OpenFile(path string) (*sql.DB, *Connector, error) {
-	name, options, _ := sqlfile.Parse(path)
-	name, err := sqlfile.Clean(name)
+// there is path's file under its clean name, when it is there.
+func there(path string) (name, options string, err error) {
+	name, options, _ = sqlfile.Parse(path)
+	name, err = sqlfile.Clean(name)
 	if err != nil {
-		return nil, nil, fmt.Errorf("open database: %w", err)
+		return "", "", fmt.Errorf("open database: %w", err)
 	}
 	// SQLite would refuse it too, and not say which file.
 	if _, err := os.Stat(name); err != nil {
-		return nil, nil, fmt.Errorf("open database: %w", err)
+		return "", "", fmt.Errorf("open database: %w", err)
+	}
+	return name, options, nil
+}
+
+// OpenToLook opens a data file that is there, to ask what it is before it is opened
+// for use: nothing about it is set, so it is left in the journal mode it has.
+func OpenToLook(path string) (*sql.DB, error) {
+	name, _, err := there(path)
+	if err != nil {
+		return nil, err
+	}
+	// Not mode=ro, which could not roll back what a killed write left behind.
+	db, err := sql.Open("sqlite", sqlfile.Address(name,
+		"mode=rw&_pragma=busy_timeout("+strconv.FormatInt(turnWait.Milliseconds(), 10)+")"))
+	if err != nil {
+		return nil, fmt.Errorf("open database: %w", err)
+	}
+	if err := ping(db, turnWait); err != nil {
+		return nil, errors.Join(fmt.Errorf("open database: %w", err), db.Close())
+	}
+	return db, nil
+}
+
+// OpenFile makes the pool for a data file that is there. path is a file's name,
+// or a file: address whose options are kept.
+func OpenFile(path string) (*sql.DB, *Connector, error) {
+	name, options, err := there(path)
+	if err != nil {
+		return nil, nil, err
 	}
 	pool := &Connector{address: openedWith(name, options)}
 	db := sql.OpenDB(pool)
@@ -123,10 +151,10 @@ func OpenFile(path string) (*sql.DB, *Connector, error) {
 
 // ping opens the first connection of a pool. A file that is not in WAL mode yet is
 // made one by it, and of two that do that at once SQLite refuses one straight away,
-// whatever its busy_timeout. That one asks again, for as long as a write waits for
-// its turn; after that the refusal is the answer.
-func ping(db *sql.DB, _ time.Duration) error { // todo (T1, A1): the wait is what it is given
-	over := time.Now().Add(turnWait)
+// whatever its busy_timeout. That one asks again, for as long as wait says; after
+// that the refusal is the answer.
+func ping(db *sql.DB, wait time.Duration) error {
+	over := time.Now().Add(wait)
 	for pause := time.Millisecond; ; pause = min(2*pause, 100*time.Millisecond) {
 		err := db.Ping()
 		if err == nil || !Busy(err) || time.Now().After(over) {
