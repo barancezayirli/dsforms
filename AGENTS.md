@@ -210,7 +210,7 @@ Verified with `go list -f '{{join .Imports "\n"}}'`, not from memory:
 - `handler` → access, auth, backup, dbconn, flash, letter, mcpserver, oauth, ratelimit, redact, roles, safe, screen, sender, sqlfile, store, underway, urlsafe
 - `cli` → access, backup, config, mcpserver, plan, sender, service, store
 - `orgs` (opens, keeps and closes the databases of organizations; no page, no HTTP) → store, underway, urlsafe
-- `service` (the main database of the hosted service) → access, dbconn, plan, sender, sqlfile
+- `service` (the main database of the hosted service) → access, dbconn, plan, roles, sender, sqlfile
 - `store` → access, dbconn, plan, screen, sender, sqlfile · `access` → dbconn, sender, underway · `dbconn` → sqlfile
 - `screen` → sender · `config` → screen, sqlfile, urlsafe · `broadcaster` → letter, safe, store, underway
 - `mcpserver` → access, redact, roles, screen, store

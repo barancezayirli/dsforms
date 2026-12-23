@@ -97,7 +97,6 @@ type refusal struct{ notDone, what string }
 
 var refusals = map[roles.Action]refusal{
 	roles.Delete:    {"Nothing was deleted.", "delete messages"},
-	roles.Export:    {"Nothing was exported.", "export"},
 	roles.Forms:     {"Nothing was changed.", "change forms"},
 	roles.Waitlists: {"Nothing was changed.", "change waitlists"},
 	roles.Rules:     {"Nothing was changed.", "change filter rules"},

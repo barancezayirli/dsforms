@@ -256,7 +256,7 @@ func (o inOrganization) Who(userID string) (roles.Who, error) {
 	if err != nil {
 		return roles.Who{}, err
 	}
-	return roles.As(roles.Role(role)), nil
+	return roles.As(role), nil
 }
 
 func (o inOrganization) Organization() (string, []string, error) {
@@ -270,7 +270,7 @@ func (o inOrganization) Organization() (string, []string, error) {
 	}
 	var helpers []string
 	for _, one := range members {
-		if roles.As(roles.Role(one.Role)).Can(roles.People) {
+		if roles.As(one.Role).Can(roles.People) {
 			helpers = append(helpers, one.Email)
 		}
 	}

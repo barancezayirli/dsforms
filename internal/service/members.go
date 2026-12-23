@@ -5,15 +5,16 @@ import (
 	"time"
 
 	"github.com/barancezayirli/formward/internal/dbconn"
+	"github.com/barancezayirli/formward/internal/roles"
 )
 
 // Role is what somebody is in one organization.
-type Role string
+type Role = roles.Role
 
 const (
-	Owner  Role = "owner"
-	Admin  Role = "admin"
-	Member Role = "member"
+	Owner  = roles.Owner
+	Admin  = roles.Admin
+	Member = roles.Member
 )
 
 // Membership is one person in one organization.
