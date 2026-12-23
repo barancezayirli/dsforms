@@ -556,12 +556,19 @@ func (h *hosting) apps(r chi.Router) {
 	log.Printf("MCP OAuth enabled: clients sign in at %s%s", h.cfg.BaseURL, oauth.PathAuthorize)
 }
 
-// keepingTheQuestion notes the question of an app that somebody signed out was asked, who may
-// have to make an account first.
+// keepingTheQuestion notes the question of an app that somebody signed out was asked, or with
+// a session that has ended, who may have to make an account first. Whoever is signed in is
+// not noted: they would be led to it a second time.
 func (h *hosting) keepingTheQuestion(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if _, signedIn := auth.GetSessionToken(r); !signedIn && r.Method == http.MethodGet {
-			h.accounts.KeepQuestion(w, r.URL.RequestURI())
+		if r.Method == http.MethodGet {
+			err := service.ErrNotFound
+			if token, ok := auth.GetSessionToken(r); ok {
+				_, err = h.main.GetSession(token)
+			}
+			if errors.Is(err, service.ErrNotFound) {
+				h.accounts.KeepQuestion(w, r.URL.RequestURI())
+			}
 		}
 		next.ServeHTTP(w, r)
 	})

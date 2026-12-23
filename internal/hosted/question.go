@@ -33,9 +33,9 @@ func (a *Accounts) ForgetQuestion(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// onward is where somebody goes who has just come to an organization: to the question that
-// was kept, where there is one, and else to home.
-func (a *Accounts) onward(w http.ResponseWriter, r *http.Request, home string) string {
+// Onward is where somebody goes who has just come to an organization, or signed in: to the
+// question that was kept, where there is one, and else to home.
+func (a *Accounts) Onward(w http.ResponseWriter, r *http.Request, home string) string {
 	kept, ok := a.fromCookie(r, questionCookie, 1)
 	if !ok {
 		return home

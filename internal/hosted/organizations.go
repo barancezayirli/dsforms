@@ -348,7 +348,7 @@ func (a *Accounts) NoOrganization(w http.ResponseWriter, r *http.Request) {
 
 // CreateFirst makes the organization that whoever is in none has named.
 func (a *Accounts) CreateFirst(w http.ResponseWriter, r *http.Request) {
-	a.create(w, r, a.namePage, a.onward)
+	a.create(w, r, a.namePage, a.Onward)
 }
 
 func (a *Accounts) namePage(w http.ResponseWriter, r *http.Request, full bool, typed string, wrong handler.Mistakes) {
