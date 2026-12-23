@@ -142,7 +142,7 @@ In a container the command is now `./formward`. `./dsforms` still works.
 - The daily summary was `dsforms: 3 submissions held for review`. It is now `Formward: 3 messages are waiting`.
 
 **The sender's name.** If your settings say `SMTP_FROM=DSForms <you@example.com>`,
-your emails keep that name as their sender. Write another name there to change it.
+your emails keep that name as their sender until you have changed it there.
 
 **Long messages.** The email about a new message shows the first 1,000
 characters and 10 fields. It says when there is more, and the page has all of
