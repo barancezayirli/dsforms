@@ -3,6 +3,8 @@ package store
 import (
 	"slices"
 	"testing"
+
+	"github.com/barancezayirli/formward/internal/access"
 )
 
 func TestFormsMadeInTheSameSecondKeepOneOrder(t *testing.T) { // GRD-AC19 (lead, 2026-12-21)
@@ -22,15 +24,15 @@ func TestFormsMadeInTheSameSecondKeepOneOrder(t *testing.T) { // GRD-AC19 (lead,
 			WHEN 'older' THEN '2026-12-20 10:00:00' WHEN 'newer' THEN '2026-12-22 10:00:00' ELSE '2026-12-21 10:00:00' END`); err != nil {
 			t.Fatal(err)
 		}
-		plain, err := s.Forms(AllForms())
+		plain, err := s.Forms(access.AllForms())
 		if err != nil {
 			t.Fatal(err)
 		}
-		counted, err := s.ListForms(AllForms())
+		counted, err := s.ListForms(access.AllForms())
 		if err != nil {
 			t.Fatal(err)
 		}
-		stats, err := s.PerFormStats(AllForms()) // all have 0 messages, so they are alike here too
+		stats, err := s.PerFormStats(access.AllForms()) // all have 0 messages, so they are alike here too
 		if err != nil {
 			t.Fatal(err)
 		}

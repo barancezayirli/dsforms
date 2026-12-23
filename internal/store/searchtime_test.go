@@ -5,6 +5,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/barancezayirli/formward/internal/access"
 )
 
 // TestSlow_ALongSearchIsAnsweredAsFastAsAShortOne compares searches of the same
@@ -27,7 +29,7 @@ func TestSlow_ALongSearchIsAnsweredAsFastAsAShortOne(t *testing.T) { // GRD-AC22
 	}
 	took := func(query string) time.Duration {
 		from := time.Now()
-		if _, err := s.SearchSubmissions(query, AllForms(), 51); err != nil {
+		if _, err := s.SearchSubmissions(query, access.AllForms(), 51); err != nil {
 			t.Errorf("GRD-AC22 %.40q…: %v", query, err)
 		}
 		return time.Since(from)

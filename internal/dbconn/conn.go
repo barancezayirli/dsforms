@@ -1,4 +1,4 @@
-package store
+package dbconn
 
 import (
 	"context"
@@ -27,15 +27,15 @@ type driverConn interface {
 }
 
 // guarded is one connection of a pool. A write on it stands in the pool's queue.
-type guarded struct {
+type Guarded struct {
 	driverConn
-	pool  *connector
+	pool  *Connector
 	limit time.Duration // the longest a write waits for its turn: its busy_timeout
 	inTx  bool
 }
 
 // guard wraps a connection that was just opened.
-func (c *connector) guard(ctx context.Context, conn driver.Conn) (driver.Conn, error) {
+func (c *Connector) guard(ctx context.Context, conn driver.Conn) (driver.Conn, error) {
 	all, ok := conn.(driverConn)
 	if !ok {
 		return nil, errors.New("the SQLite driver lacks something the store needs")
@@ -44,17 +44,17 @@ func (c *connector) guard(ctx context.Context, conn driver.Conn) (driver.Conn, e
 	if err != nil {
 		return nil, err
 	}
-	return &guarded{driverConn: all, pool: c, limit: time.Duration(limit) * time.Millisecond}, nil
+	return &Guarded{driverConn: all, pool: c, limit: time.Duration(limit) * time.Millisecond}, nil
 }
 
 // waits is how long SQLite waits for others on this connection from now on.
-func (g *guarded) waits(limit time.Duration) error {
+func (g *Guarded) waits(limit time.Duration) error {
 	_, err := g.driverConn.ExecContext(context.Background(), fmt.Sprint("PRAGMA busy_timeout = ", max(limit, 0).Milliseconds()), nil)
 	return err
 }
 
 // waitsAsAlways is after a statement that was given another wait.
-func (g *guarded) waitsAsAlways() {
+func (g *Guarded) waitsAsAlways() {
 	if err := g.waits(g.limit); err != nil {
 		log.Printf("a connection could not be given its wait again: %v", err)
 	}
@@ -62,7 +62,7 @@ func (g *guarded) waitsAsAlways() {
 
 // enter waits in the queue for a statement outside a transaction, or for a
 // transaction, and gives SQLite what is left of the limit. leave ends the write.
-func (g *guarded) enter(ctx context.Context) (leave func(), err error) {
+func (g *Guarded) enter(ctx context.Context) (leave func(), err error) {
 	from := time.Now()
 	if err := g.pool.turns.join(ctx, g.limit); err != nil {
 		return nil, err
@@ -97,7 +97,7 @@ func why(err error) error {
 	return err
 }
 
-func (g *guarded) ExecContext(ctx context.Context, query string, args []driver.NamedValue) (driver.Result, error) {
+func (g *Guarded) ExecContext(ctx context.Context, query string, args []driver.NamedValue) (driver.Result, error) {
 	if !g.inTx && writes(query) {
 		leave, err := g.enter(ctx)
 		if err != nil {
@@ -109,7 +109,7 @@ func (g *guarded) ExecContext(ctx context.Context, query string, args []driver.N
 	return result, why(err)
 }
 
-func (g *guarded) BeginTx(ctx context.Context, opts driver.TxOptions) (driver.Tx, error) {
+func (g *Guarded) BeginTx(ctx context.Context, opts driver.TxOptions) (driver.Tx, error) {
 	leave, err := g.enter(ctx)
 	if err != nil {
 		return nil, err
@@ -125,7 +125,7 @@ func (g *guarded) BeginTx(ctx context.Context, opts driver.TxOptions) (driver.Tx
 
 type guardedTx struct {
 	driver.Tx
-	conn  *guarded
+	conn  *Guarded
 	leave func()
 }
 
@@ -150,37 +150,7 @@ func (t guardedTx) Rollback() error {
 	return t.Tx.Rollback()
 }
 
-// CopyFrom puts the database at path in the place of everything in this one. It is one
-// write, with its turn like any other: it happens whole or not at all, and every
-// connection and program that has this database open goes on in the new one. The two
-// have pages of the same size.
-//
-// Nothing that is copied in is sent by itself: the emails to waitlists that are
-// under way in the file at path are ended there first, because a copy does not
-// know whom they reached since.
-func (s *Store) CopyFrom(path string) error {
-	if err := endWaitingEmails(path); err != nil {
-		return fmt.Errorf("%w: ending the emails that wait in it: %w", sqlfile.ErrNotMadeReady, err)
-	}
-	conn, err := s.db.Conn(context.Background())
-	if err != nil {
-		return fmt.Errorf("copy into the database: %w", err)
-	}
-	defer conn.Close()
-	err = conn.Raw(func(c any) error {
-		g, ok := c.(*guarded)
-		if !ok {
-			return errors.New("it has no file")
-		}
-		return g.copyFrom(path)
-	})
-	if err != nil {
-		return fmt.Errorf("copy into the database: %w", err)
-	}
-	return nil
-}
-
-func (g *guarded) copyFrom(path string) error {
+func (g *Guarded) CopyOver(path string) error {
 	leave, err := g.enter(context.Background())
 	if err != nil {
 		return err
@@ -209,7 +179,7 @@ func (g *guarded) copyFrom(path string) error {
 // emptyLog writes the log, which holds the whole database after a copy, into the file
 // and gives its room back. That needs a moment without readers, for which it does not
 // wait: nobody could write meanwhile. SQLite uses the log again when it stays.
-func (g *guarded) emptyLog() {
+func (g *Guarded) emptyLog() {
 	defer g.waitsAsAlways()
 	err := g.waits(0)
 	if err == nil {

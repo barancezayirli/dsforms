@@ -4,6 +4,8 @@ import (
 	"errors"
 	"testing"
 	"time"
+
+	"github.com/barancezayirli/formward/internal/access"
 )
 
 // acceptedFixture is a submission that passed screening: notified, with a real
@@ -49,7 +51,7 @@ func TestMarkSpamMovesAnAcceptedSubmissionIntoQuarantine(t *testing.T) {
 	if len(inbox) != 0 {
 		t.Errorf("inbox still holds %d submissions, want 0", len(inbox))
 	}
-	held, err := s.HeldSubmissions(AllForms(), 10, 0)
+	held, err := s.HeldSubmissions(access.AllForms(), 10, 0)
 	if err != nil {
 		t.Fatalf("HeldSubmissions: %v", err)
 	}

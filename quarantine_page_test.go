@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/barancezayirli/formward/internal/access"
 	"github.com/barancezayirli/formward/internal/screen"
 	"github.com/barancezayirli/formward/internal/store"
 )
@@ -344,7 +345,7 @@ func TestAMessageThatIsNoLongerHeldSaysSo(t *testing.T) { // GRD-R18, spam.quara
 	}
 	accepted(t, s, "f1", "never held", time.Hour, map[string]string{"name": "Ada", "message": "zz text in the inbox"})
 	v := admin(t, r)
-	if n, err := s.DeleteHeld([]string{"deleted"}, store.AllForms()); n != 1 || err != nil {
+	if n, err := s.DeleteHeld([]string{"deleted"}, access.AllForms()); n != 1 || err != nil {
 		t.Fatal(n, err)
 	}
 	if _, err := s.RestoreSubmission("released"); err != nil {
@@ -373,7 +374,7 @@ func TestAMessageThatIsNoLongerHeldSaysSo(t *testing.T) { // GRD-R18, spam.quara
 	if a := must(t, v.get("/admin/quarantine"), 200); noLongerHeld.MatchString(a.words) || sender(heldPanel(t, a)) != "Name of stays" {
 		t.Errorf("GRD-R18 without an address of its own the first message is open: %.300q", mainOf(a).words)
 	}
-	if _, err := s.ClearHeld(store.HeldFilter{Forms: store.AllForms()}, 1); err != nil {
+	if _, err := s.ClearHeld(store.HeldFilter{Forms: access.AllForms()}, 1); err != nil {
 		t.Fatal(err)
 	}
 	look("nothing is held", 0)

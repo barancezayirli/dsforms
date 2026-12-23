@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/barancezayirli/formward/internal/access"
 	"github.com/barancezayirli/formward/internal/config"
 	"github.com/barancezayirli/formward/internal/mcpserver"
 	"github.com/barancezayirli/formward/internal/store"
@@ -29,10 +30,10 @@ const (
 )
 
 // aToken is the pattern of a token's value.
-var aToken = regexp.MustCompile(store.APITokenPrefix + `[A-Za-z0-9_-]{16,}`)
+var aToken = regexp.MustCompile(access.APITokenPrefix + `[A-Za-z0-9_-]{16,}`)
 
 // theAdmin is the first person of the install.
-func theAdmin(t *testing.T, s *store.Store) store.User {
+func theAdmin(t *testing.T, s *store.Store) access.User {
 	t.Helper()
 	u, err := s.GetUserByUsername("admin")
 	if err != nil {

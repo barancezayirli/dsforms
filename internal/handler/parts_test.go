@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/barancezayirli/formward/internal/access"
 	"github.com/barancezayirli/formward/internal/store"
 )
 
@@ -41,7 +42,7 @@ func (in *inside) stored(form string) map[string]string {
 	if err != nil {
 		in.t.Fatal(err)
 	}
-	held, err := in.s.HeldSubmissionsWhere(store.HeldFilter{Forms: store.OnlyForms([]string{form})}, 10, 0)
+	held, err := in.s.HeldSubmissionsWhere(store.HeldFilter{Forms: access.OnlyForms([]string{form})}, 10, 0)
 	if err != nil {
 		in.t.Fatal(err)
 	}

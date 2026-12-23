@@ -8,6 +8,7 @@ import (
 	"log"
 	"time"
 
+	"github.com/barancezayirli/formward/internal/dbconn"
 	"github.com/barancezayirli/formward/internal/sender"
 	"github.com/google/uuid"
 )
@@ -402,7 +403,7 @@ func (s *Store) SettleDeliveries() error {
 // service, every email to a waitlist that is under way. Who was not sent one by
 // then is marked as given up.
 func endWaitingEmails(path string) (err error) {
-	db, _, err := openFile(path)
+	db, _, err := dbconn.OpenFile(path)
 	if err != nil {
 		return err
 	}

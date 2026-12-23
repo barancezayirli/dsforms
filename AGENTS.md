@@ -178,9 +178,11 @@ main.go        config, store, start — no logic; routes.go builds the handlers
   │            constructs mail, webhook and broadcaster, and routes.go wires
   │            them into handler through the interfaces handler declares
   └── handler  HTTP: request → store/domain calls → template
-        ├── auth                        wraps store (sessions)
+        ├── auth                        sessions, on top of access
         ├── backup                      imports sqlfile alone
-        ├── store                       every SQL statement in the project
+        ├── store                       forms, messages, waitlists: their SQL; a data file whole
+        │     ├── access                people, sessions, tokens, connected apps: their SQL
+        │     └── dbconn                opening a database, its queue of writers
         ├── screen                      the hold/accept decision, sealed
         ├── mcpserver                   the MCP surface; owns the token scopes
         ├── redact                      what a stranger wrote that is not language
@@ -202,11 +204,12 @@ Nothing else crosses that edge, and `mcpserver` imports no handler.
 
 Verified with `go list -f '{{join .Imports "\n"}}'`, not from memory:
 
-- `handler` → auth, backup, flash, letter, mcpserver, oauth, ratelimit, redact, safe, screen, sender, sqlfile, store, underway, urlsafe
-- `cli` → backup, config, mcpserver, store
-- `store` → screen, sender, sqlfile, underway · `screen` → sender · `config` → screen, sqlfile · `broadcaster` → letter, safe, store, underway
-- `mcpserver` → redact, screen, store
-- `auth` → store · `webhook` → sender, store · `mail` → letter, sender, store · `ratelimit` → underway · `underway` → safe
+- `handler` → access, auth, backup, dbconn, flash, letter, mcpserver, oauth, ratelimit, redact, safe, screen, sender, sqlfile, store, underway, urlsafe
+- `cli` → access, backup, config, mcpserver, store
+- `store` → access, dbconn, screen, sender, sqlfile · `access` → dbconn, sender, underway · `dbconn` → sqlfile
+- `screen` → sender · `config` → screen, sqlfile · `broadcaster` → letter, safe, store, underway
+- `mcpserver` → access, redact, screen, store
+- `auth` → access, store · `webhook` → sender, store · `mail` → letter, sender, store · `ratelimit` → underway · `underway` → safe
 - `backup` → sqlfile
 - `letter` → sender
 - `flash`, `oauth`, `plan` (what a plan of the hosted service allows), `redact`, `safe`, `sender`, `sqlfile` and `urlsafe` import nothing from `internal/`
@@ -258,8 +261,14 @@ diagram claimed `mail` for two rounds because nobody did, and it claimed
   bypass was found in the seam between two of them in three consecutive review
   rounds. `store` and `config` import `screen` for the types they persist and the
   threshold bounds; nothing can reach past it.
-- **All SQL lives in `internal/store`.** Handlers never touch `db.Query`. A
-  handler that needs data needs a store method.
+- **All SQL lives in `store` or `access`**, by what it is about: forms, messages
+  and waitlists in `internal/store`; people, sessions, tokens and connected apps
+  in `internal/access` (decision 0004). `store.go` alone asks both: it makes an
+  install's file and judges a backup. `dbconn` holds no statement on either.
+  Handlers never touch `db.Query`. A handler that needs data needs a method.
+- **An install's file holds both; an organization's database has no people.**
+  `store.New` and `store.Open` are an install's, `store.OpenWork` an
+  organization's. `access` and `dbconn` import nothing of forms and messages.
 - **Interfaces are declared by the consumer**, never by the implementer.
   `handler` declares an interface for each service capability it consumes;
   `auth` declares `SessionStore`; `broadcaster` declares its own `Store` and
@@ -276,7 +285,7 @@ diagram claimed `mail` for two rounds because nobody did, and it claimed
   `DataFile`. Unless it is `New`, it is opened with `store.Open`, which makes no
   file; `store.New` makes one. The file can be gone between the look and the open,
   and an empty one in its place looks like the owner's data.
-- **Writers wait in one queue** (`internal/store/queue.go`), in the order they
+- **Writers wait in one queue** (`internal/dbconn/queue.go`), in the order they
   came; readers never do. SQLite by itself hands the turn to write to whoever
   asks at the right moment.
 - **A restore is one write** (`backup.Restore`, `Store.CopyFrom`). All that can fail
@@ -445,9 +454,10 @@ and `go build` was perfectly happy.
 
 ## 5. Data and SQLite
 
-**Schema.** `CREATE TABLE IF NOT EXISTS` in the `schema` constant; column
-additions in `runAlterMigrations`, which swallows only `"duplicate column"`. **A
-new column goes in both** — the CREATE TABLE for fresh databases, the ALTER for
+**Schema.** `CREATE TABLE IF NOT EXISTS` in the `schema` constant of `store`, or
+`peopleSchema` of `access`; column additions in `runAlterMigrations` or
+`access.Migrate`, both through `dbconn.Alter`, which swallows only
+`"duplicate column"`. **A new column goes in both** — the CREATE TABLE for fresh databases, the ALTER for
 existing ones. An index over a newly-ALTERed column must run *after* the ALTER
 pass, not in `schema`.
 
@@ -460,7 +470,7 @@ batch, or be rewritten as a set-based statement. "Empty quarantine" enumerated
 every id and therefore failed on exactly the queue large enough to need
 emptying — see `ClearShownHeld`.
 
-**Timestamps.** Always `sqliteTimestamp(t)`. Handing a `time.Time` to the driver
+**Timestamps.** Always `dbconn.Timestamp(t)`. Handing a `time.Time` to the driver
 stringifies it with an offset (`"2026-09-09T17:22:49-07:00"`, or `"… +0000 UTC"`
 depending on the value), which `date()` cannot parse; and since these columns are
 TEXT, a range comparison against a differently-formatted value is a string
@@ -678,7 +688,9 @@ internal/
   config/                env → Config, and where the data file is
   cli/                   the user, token and backup commands
   sqlfile/               a database's files, their names and SQLite addresses
-  store/                 all SQLite
+  dbconn/                opening a database, its queue of writers, a restore's copy
+  access/                people, sessions, tokens, connected apps: their SQL
+  store/                 forms, messages, waitlists: their SQL; a data file whole
   auth/ flash/           sessions, one-time messages
   screen/                the hold/accept decision; implementation sealed
                          under screen/internal/{addr,rules,score,repeat}

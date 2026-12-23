@@ -1,10 +1,12 @@
-package store
+package access
 
 import (
 	"fmt"
 	"log"
 	"strings"
 	"time"
+
+	"github.com/barancezayirli/formward/internal/dbconn"
 
 	"github.com/barancezayirli/formward/internal/sender"
 	"github.com/google/uuid"
@@ -91,7 +93,7 @@ const apiTokenColumns = `id, user_id, name, scopes, form_ids, created_at, last_u
 // Pinned by TestTheDriverReturnsTimeOrStringFromADatetimeColumn, because this is
 // the driver's behaviour rather than ours, and it is the kind of thing that
 // changes under a dependency bump without any of our own code moving.
-func scanAPIToken(sc rowScanner) (APIToken, error) {
+func scanAPIToken(sc dbconn.RowScanner) (APIToken, error) {
 	var t APIToken
 	var scopes, formIDs string
 	var lastUsed, expires any
@@ -100,39 +102,9 @@ func scanAPIToken(sc rowScanner) (APIToken, error) {
 	}
 	t.Scopes = splitScopes(scopes)
 	t.FormIDs = splitScopes(formIDs)
-	t.LastUsedAt = sqliteTimeValue(lastUsed)
-	t.ExpiresAt = sqliteTimeValue(expires)
+	t.LastUsedAt = dbconn.TimeValue(lastUsed)
+	t.ExpiresAt = dbconn.TimeValue(expires)
 	return t, nil
-}
-
-// sqliteTimeValue reads a timestamp column that may be unset.
-//
-// Anything it cannot make sense of is the zero time. That is the safe direction
-// for both fields it serves: an unreadable expiry must not become a real
-// instant, since a wrong one is either a permanently dead token or — far worse —
-// a permanently live one.
-func sqliteTimeValue(v any) time.Time {
-	switch v := v.(type) {
-	case time.Time:
-		return v.UTC()
-	case string:
-		if t, err := time.Parse(sqliteTime, v); err == nil {
-			return t.UTC()
-		}
-		return time.Time{}
-	case []byte:
-		if t, err := time.Parse(sqliteTime, string(v)); err == nil {
-			return t.UTC()
-		}
-		return time.Time{}
-	case nil:
-		return time.Time{}
-	default:
-		// Named rather than left to fall through a type switch's silent end:
-		// a new driver type arriving here is a fact worth knowing, and the zero
-		// time is the safe answer while we do not know it.
-		return time.Time{}
-	}
 }
 
 // splitScopes decodes the scopes column. Blank entries are dropped so that "",
@@ -163,7 +135,7 @@ func joinScopes(scopes []string) string {
 // the tests use instead of sleeping.
 // formIDs bounds the token to those forms; nil or empty means every form, and
 // the admin form sends nil when the operator leaves it at "All forms".
-func (s *Store) CreateAPIToken(userID, name string, scopes, formIDs []string, expiry time.Duration) (string, APIToken, error) {
+func (s *Accounts) CreateAPIToken(userID, name string, scopes, formIDs []string, expiry time.Duration) (string, APIToken, error) {
 	raw, tok, err := insertAPIToken(s.conn(), userID, name, scopes, formIDs, expiry, "")
 	if err != nil {
 		return "", APIToken{}, fmt.Errorf("create api token: %w", err)
@@ -175,7 +147,7 @@ func (s *Store) CreateAPIToken(userID, name string, scopes, formIDs []string, ex
 // OAuth grant, so a token from either path is the same thing to everything
 // that reads it. q is the database or a transaction. grantID is "" for a token
 // minted by hand.
-func insertAPIToken(q execQuerier, userID, name string, scopes, formIDs []string, expiry time.Duration, grantID string) (string, APIToken, error) {
+func insertAPIToken(q dbconn.ExecQuerier, userID, name string, scopes, formIDs []string, expiry time.Duration, grantID string) (string, APIToken, error) {
 	if userID == "" {
 		// The foreign key would not catch this: '' is a value, not a missing
 		// one, and no users row has it — but neither does anything else, so the
@@ -201,14 +173,14 @@ func insertAPIToken(q execQuerier, userID, name string, scopes, formIDs []string
 	expiresAt := ""
 	if expiry != 0 {
 		tok.ExpiresAt = tok.CreatedAt.Add(expiry)
-		expiresAt = sqliteTimestamp(tok.ExpiresAt)
+		expiresAt = dbconn.Timestamp(tok.ExpiresAt)
 	}
 
 	_, err = q.Exec(
 		"INSERT INTO api_tokens (id, user_id, name, token_hash, scopes, form_ids, created_at, expires_at, grant_id) "+
 			"VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
 		tok.ID, tok.UserID, tok.Name, hashToken(raw), joinScopes(scopes), joinScopes(formIDs),
-		sqliteTimestamp(tok.CreatedAt), expiresAt, grantID,
+		dbconn.Timestamp(tok.CreatedAt), expiresAt, grantID,
 	)
 	if err != nil {
 		return "", APIToken{}, err
@@ -226,7 +198,7 @@ func insertAPIToken(q execQuerier, userID, name string, scopes, formIDs []string
 // guard written with that clause alone rejects exactly the tokens that never
 // expire. The sessions table gets away with the single clause because every
 // session has a real expiry.
-func (s *Store) GetAPIToken(raw string) (APIToken, error) {
+func (s *Accounts) GetAPIToken(raw string) (APIToken, error) {
 	if raw == "" {
 		return APIToken{}, fmt.Errorf("get api token: %w", ErrNotFound)
 	}
@@ -247,7 +219,7 @@ func (s *Store) GetAPIToken(raw string) (APIToken, error) {
 // Access tokens issued through OAuth are left out: one is minted every hour a
 // connected client refreshes, and they would bury the operator's own. Their
 // grant is listed instead, by ListOAuthGrants.
-func (s *Store) ListAPITokens(userID string) ([]APIToken, error) {
+func (s *Accounts) ListAPITokens(userID string) ([]APIToken, error) {
 	rows, err := s.conn().Query(
 		"SELECT "+apiTokenColumns+" FROM api_tokens WHERE user_id = ? AND grant_id = '' ORDER BY created_at DESC, id",
 		userID,
@@ -278,7 +250,7 @@ func (s *Store) ListAPITokens(userID string) ([]APIToken, error) {
 // post, and an id-only DELETE would revoke another user's credential and report
 // success. Deleting nothing is not an error — a double-submitted revoke is the
 // ordinary way to reach it.
-func (s *Store) DeleteAPIToken(userID, id string) (bool, error) {
+func (s *Accounts) DeleteAPIToken(userID, id string) (bool, error) {
 	res, err := s.conn().Exec("DELETE FROM api_tokens WHERE user_id = ? AND id = ?", userID, id)
 	if err != nil {
 		return false, fmt.Errorf("delete api token: %w", err)
@@ -296,13 +268,13 @@ func (s *Store) DeleteAPIToken(userID, id string) (bool, error) {
 // An OAuth access token also stamps its grant. The token itself rotates out
 // within the hour, taking its own last_used_at with it; the grant is what the
 // operator looks at to tell a connection in use from a forgotten one.
-func (s *Store) recordUse(id string, at func() time.Time) error {
+func (s *Accounts) recordUse(id string, at func() time.Time) error {
 	tx, err := s.conn().Begin()
 	if err != nil {
 		return fmt.Errorf("touch api token: begin: %w", err)
 	}
 	defer tx.Rollback() //nolint:errcheck // no-op once Commit succeeds
-	now := sqliteTimestamp(at())
+	now := dbconn.Timestamp(at())
 	if _, err := tx.Exec("UPDATE api_tokens SET last_used_at = ? WHERE id = ? AND last_used_at < ?", now, id, now); err != nil {
 		return fmt.Errorf("touch api token: %w", err)
 	}
@@ -323,7 +295,7 @@ func (s *Store) recordUse(id string, at func() time.Time) error {
 // request: it was already authenticated, so a failure is a log line. At most one
 // such write waits for each token, and it records the last use there was when its
 // turn comes. A stop waits for it.
-func (s *Store) TouchAPITokenLater(id string) {
+func (s *Accounts) TouchAPITokenLater(id string) {
 	s.touchMu.Lock()
 	defer s.touchMu.Unlock()
 	_, waits := s.touching[id]

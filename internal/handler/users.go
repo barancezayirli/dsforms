@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/barancezayirli/formward/internal/access"
 	"github.com/barancezayirli/formward/internal/auth"
 	"github.com/barancezayirli/formward/internal/flash"
 	"github.com/barancezayirli/formward/internal/sender"
@@ -22,14 +23,14 @@ import (
 // really do share those two operations. It can change a password only for one
 // that was checked.
 type UsersStore interface {
-	ChangePassword(u store.User, newPassword string) (store.User, error)
-	CheckPassword(username, password string) (store.User, error)
-	CreateSession(u store.User, expiry time.Duration) (string, error)
+	ChangePassword(u access.User, newPassword string) (access.User, error)
+	CheckPassword(username, password string) (access.User, error)
+	CreateSession(u access.User, expiry time.Duration) (string, error)
 	CreateUser(username, password string) error
 	DeleteUser(id string) error
-	GetUserByID(id string) (store.User, error)
-	GetUserByUsername(username string) (store.User, error)
-	ListUsers() ([]store.User, error)
+	GetUserByID(id string) (access.User, error)
+	GetUserByUsername(username string) (access.User, error)
+	ListUsers() ([]access.User, error)
 }
 
 // UsersHandler handles user management pages.
@@ -38,9 +39,9 @@ type UsersHandler struct {
 	Store UsersStore
 }
 
-// UserWithYou embeds store.User and adds an IsYou flag for list display.
+// UserWithYou embeds access.User and adds an IsYou flag for list display.
 type UserWithYou struct {
-	store.User
+	access.User
 	IsYou bool
 }
 
@@ -160,10 +161,10 @@ const passwordsDiffer = "Passwords do not match."
 // passwordProblem is what a page says about a new password the store will not
 // take, and "" about one it will.
 func passwordProblem(password string) string {
-	switch err := store.CheckNewPassword(password); {
-	case errors.Is(err, store.ErrPasswordTooShort):
-		return fmt.Sprintf("Too short. Use at least %d characters.", store.MinPasswordLength)
-	case errors.Is(err, store.ErrPasswordTooLong):
+	switch err := access.CheckNewPassword(password); {
+	case errors.Is(err, access.ErrPasswordTooShort):
+		return fmt.Sprintf("Too short. Use at least %d characters.", access.MinPasswordLength)
+	case errors.Is(err, access.ErrPasswordTooLong):
 		return "Password is too long. Use at most 72 characters; accented letters and emoji count as more than one."
 	}
 	return ""
@@ -237,10 +238,10 @@ func (h *UsersHandler) UpdatePassword(w http.ResponseWriter, r *http.Request) {
 	user, err := h.Store.CheckPassword(currentUser.Username, currentPassword)
 	// The session names the person, and the name alone may be another's by now.
 	if err == nil && user.ID != currentUser.ID {
-		err = store.ErrWrongPassword
+		err = access.ErrWrongPassword
 	}
 	switch {
-	case errors.Is(err, store.ErrWrongPassword):
+	case errors.Is(err, access.ErrWrongPassword):
 		wrong = append(wrong, notCurrent)
 	case err != nil:
 		notStored(err)
@@ -255,7 +256,7 @@ func (h *UsersHandler) UpdatePassword(w http.ResponseWriter, r *http.Request) {
 	if len(wrong) == 0 {
 		user, err = h.Store.ChangePassword(user, newPassword)
 		switch {
-		case errors.Is(err, store.ErrWrongPassword):
+		case errors.Is(err, access.ErrWrongPassword):
 			wrong = append(wrong, notCurrent)
 		case err != nil:
 			notStored(err)

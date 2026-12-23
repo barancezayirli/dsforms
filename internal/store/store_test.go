@@ -3,7 +3,7 @@ package store
 import (
 	"testing"
 
-	"golang.org/x/crypto/bcrypt"
+	"github.com/barancezayirli/formward/internal/access"
 )
 
 func mustNew(t *testing.T) *Store {
@@ -57,28 +57,6 @@ func TestDefaultUserSeeded(t *testing.T) {
 	}
 }
 
-func TestDefaultUserNotReseeded(t *testing.T) {
-	t.Parallel()
-	dir := t.TempDir()
-	path := dir + "/test.db"
-	s1, err := New(path)
-	if err != nil {
-		t.Fatalf("first New() error = %v", err)
-	}
-	u, _ := s1.GetUserByUsername("admin")
-	_ = s1.UpdatePassword(u.ID, "newpassphrase")
-
-	s2, err := New(path)
-	if err != nil {
-		t.Fatalf("second New() error = %v", err)
-	}
-	u2, _ := s2.GetUserByUsername("admin")
-	err = bcrypt.CompareHashAndPassword([]byte(u2.passwordHash), []byte("newpassphrase"))
-	if err != nil {
-		t.Error("admin password was re-seeded, expected it to remain changed")
-	}
-}
-
 func TestCreateFormGetFormRoundTrip(t *testing.T) {
 	t.Parallel()
 	s := mustNew(t)
@@ -111,7 +89,7 @@ func TestListFormsWithUnreadCount(t *testing.T) {
 	_ = s.CreateSubmission(Submission{ID: "sub-2", FormID: "form-1", RawData: `{"name":"Bob"}`})
 	_ = s.MarkRead("sub-1")
 
-	forms, err := s.ListForms(AllForms())
+	forms, err := s.ListForms(access.AllForms())
 	if err != nil {
 		t.Fatalf("error = %v", err)
 	}

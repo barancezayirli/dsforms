@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/barancezayirli/formward/internal/access"
 	"github.com/barancezayirli/formward/internal/dbfail"
 	"github.com/barancezayirli/formward/internal/letter"
 	"github.com/barancezayirli/formward/internal/store"
@@ -112,11 +113,11 @@ func TestAThresholdOfItsOwnIsOneOfTheChoices(t *testing.T) { // T15-AC2
 // else took it, and that a user can still be deleted who has become the last.
 type takenMeanwhile struct{ *store.Store }
 
-func (takenMeanwhile) GetUserByUsername(string) (store.User, error) {
-	return store.User{}, store.ErrNotFound
+func (takenMeanwhile) GetUserByUsername(string) (access.User, error) {
+	return access.User{}, store.ErrNotFound
 }
 
-func (takenMeanwhile) GetUserByID(id string) (store.User, error) { return store.User{ID: id}, nil }
+func (takenMeanwhile) GetUserByID(id string) (access.User, error) { return access.User{ID: id}, nil }
 
 // Two admins at the same time: the slower one is told what happened, and nothing
 // is made twice or lost.

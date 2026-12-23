@@ -5,6 +5,8 @@ import (
 	"path/filepath"
 	"sync"
 	"testing"
+
+	"github.com/barancezayirli/formward/internal/access"
 )
 
 // fileStore is a store on a real file, as production runs: WAL and a pool of
@@ -21,10 +23,10 @@ func fileStore(t *testing.T) *Store {
 }
 
 // race runs fn n times at once and returns what each returned.
-func race(n int, fn func() (TokenPair, error)) ([]TokenPair, []error) {
+func race(n int, fn func() (access.TokenPair, error)) ([]access.TokenPair, []error) {
 	var wg sync.WaitGroup
 	var mu sync.Mutex
-	var pairs []TokenPair
+	var pairs []access.TokenPair
 	var errs []error
 	start := make(chan struct{})
 	for i := 0; i < n; i++ {
@@ -60,12 +62,12 @@ func TestConcurrentExchangesOfOneCode(t *testing.T) {
 	raw := newCode(t, s, c, u.ID, nil)
 
 	const n = 8
-	pairs, errs := race(n, func() (TokenPair, error) { return s.ExchangeAuthCode(raw, acceptAll) })
+	pairs, errs := race(n, func() (access.TokenPair, error) { return s.ExchangeAuthCode(raw, acceptAll) })
 	if len(pairs) != 1 {
 		t.Fatalf("%d exchanges succeeded, want exactly 1 (errors: %v)", len(pairs), errs)
 	}
 	for _, err := range errs {
-		if !errors.Is(err, ErrCodeReused) || errors.Is(err, ErrRevokeFailed) {
+		if !errors.Is(err, access.ErrCodeReused) || errors.Is(err, access.ErrRevokeFailed) {
 			t.Errorf("a losing exchange returned %v, want a clean ErrCodeReused", err)
 		}
 	}
@@ -84,7 +86,7 @@ func TestConcurrentRefreshesOfOneToken(t *testing.T) {
 	u := admin(t, s)
 	first := issue(t, s, c, u.ID)
 
-	pairs, errs := race(8, func() (TokenPair, error) { return s.RefreshGrant(first.Refresh, c.ID) })
+	pairs, errs := race(8, func() (access.TokenPair, error) { return s.RefreshGrant(first.Refresh, c.ID) })
 	if len(pairs) != 1 {
 		t.Fatalf("%d refreshes succeeded, want exactly 1 (errors: %v)", len(pairs), errs)
 	}
@@ -94,9 +96,9 @@ func TestConcurrentRefreshesOfOneToken(t *testing.T) {
 	var reused int
 	for _, err := range errs {
 		switch {
-		case errors.Is(err, ErrRevokeFailed):
+		case errors.Is(err, access.ErrRevokeFailed):
 			t.Errorf("a losing refresh failed to revoke: %v", err)
-		case errors.Is(err, ErrRefreshReused):
+		case errors.Is(err, access.ErrRefreshReused):
 			reused++
 		case errors.Is(err, ErrNotFound):
 		default:

@@ -11,6 +11,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/barancezayirli/formward/internal/access"
 	"github.com/barancezayirli/formward/internal/auth"
 	"github.com/barancezayirli/formward/internal/flash"
 	"github.com/barancezayirli/formward/internal/mcpserver"
@@ -25,19 +26,19 @@ import (
 // unscoped variant to reach for: a token is a personal credential, and its name
 // and scopes describe what someone else's automation is allowed to do.
 type TokensStore interface {
-	CreateAPIToken(userID, name string, scopes, formIDs []string, expiry time.Duration) (string, store.APIToken, error)
+	CreateAPIToken(userID, name string, scopes, formIDs []string, expiry time.Duration) (string, access.APIToken, error)
 	DeleteAPIToken(userID, id string) (bool, error)
-	ListAPITokens(userID string) ([]store.APIToken, error)
+	ListAPITokens(userID string) ([]access.APIToken, error)
 
 	// The OAuth clients this user approved, and disconnecting one. Owner-scoped
 	// for the same reason the token methods are.
-	ListOAuthGrants(userID string) ([]store.OAuthGrant, error)
+	ListOAuthGrants(userID string) ([]access.OAuthGrant, error)
 	RevokeOAuthGrant(userID, id string) (bool, error)
 
 	// ListForms is the exception to the scoping above, and it reads no personal
 	// data: the picker has to offer the forms that exist, and the list has to
 	// name the ones a token reaches rather than printing ids at the operator.
-	ListForms(forms store.FormScope) ([]store.FormSummary, error)
+	ListForms(forms access.FormScope) ([]store.FormSummary, error)
 }
 
 // TokensHandler serves the API token screen, where an operator mints and revokes
@@ -89,7 +90,7 @@ func (d tokenFormData) NameFocus() bool { return d.FirstOrNone("name") }
 
 // tokenRow is one token as the page renders it.
 type tokenRow struct {
-	store.APIToken
+	access.APIToken
 
 	// ScopeList and LastUsed are precomputed rather than left to the template.
 	// html/template cannot join a slice or branch on a zero time.Time without a
@@ -245,7 +246,7 @@ func readAccessChoice(r *http.Request) accessChoice {
 
 // formLister is the one store capability validating a choice needs.
 type formLister interface {
-	ListForms(forms store.FormScope) ([]store.FormSummary, error)
+	ListForms(forms access.FormScope) ([]store.FormSummary, error)
 }
 
 // validate turns a choice into the scopes and form ids to store. formIDs is
@@ -347,7 +348,7 @@ func (h *TokensHandler) renderForm(w http.ResponseWriter, r *http.Request, faile
 
 	// A failure here loses the picker, not the page: the operator can still
 	// mint an all-forms token, which is what they could do before this existed.
-	forms, err := h.Store.ListForms(store.AllForms())
+	forms, err := h.Store.ListForms(access.AllForms())
 	if err != nil {
 		log.Printf("tokens: listing forms for the picker: %v", err)
 		data.Degraded = true
@@ -402,7 +403,7 @@ func (h *TokensHandler) render(w http.ResponseWriter, r *http.Request, made made
 	// Form names for the Forms column. A failure degrades that one column to
 	// ids rather than the page, since an id is still an answer.
 	names := map[string]string{}
-	if forms, err := h.Store.ListForms(store.AllForms()); err != nil {
+	if forms, err := h.Store.ListForms(access.AllForms()); err != nil {
 		log.Printf("tokens: naming the forms tokens reach: %v", err)
 		data.Degraded = true
 	} else {
@@ -520,7 +521,7 @@ func (h *TokensHandler) Create(w http.ResponseWriter, r *http.Request) {
 // A form that has since been deleted keeps its id here rather than vanishing:
 // the credential still names it, and a reach that silently shortened would tell
 // an operator it is narrower than it is.
-func describeReach(scope store.FormScope, formIDs []string, names map[string]string) []string {
+func describeReach(scope access.FormScope, formIDs []string, names map[string]string) []string {
 	if scope.All() {
 		return []string{"All forms"}
 	}
@@ -545,7 +546,7 @@ var errFormsUnread = errors.New("the list of forms could not be read, so access 
 // to less than they asked for — or, if all of them go, nothing at all, which
 // would look like the feature is broken rather than like a typo.
 func validateForms(fl formLister, ids []string) ([]string, error) {
-	forms, err := fl.ListForms(store.AllForms())
+	forms, err := fl.ListForms(access.AllForms())
 	if err != nil {
 		log.Printf("access: listing forms to validate a choice: %v", err)
 		return nil, errFormsUnread

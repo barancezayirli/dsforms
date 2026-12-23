@@ -1,4 +1,4 @@
-package store
+package access
 
 import (
 	"strings"
@@ -76,7 +76,7 @@ func (f FormScope) Allows(formID string) bool {
 	return false
 }
 
-// clause returns the SQL this scope adds to a WHERE, and its arguments.
+// Clause returns the SQL this scope adds to a WHERE, and its arguments.
 //
 // col is qualified by the caller ("form_id", "s.form_id"), because these
 // queries join and an unqualified column would be ambiguous in half of them.
@@ -85,7 +85,7 @@ func (f FormScope) Allows(formID string) bool {
 // clause at all. That is the difference between "filter to nothing" and "do not
 // filter", and returning the empty string for both is exactly how a zero value
 // would come to mean everything.
-func (f FormScope) clause(col string) (string, []any) {
+func (f FormScope) Clause(col string) (string, []any) {
 	if f.all {
 		return "", nil
 	}

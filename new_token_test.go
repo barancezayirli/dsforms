@@ -11,6 +11,7 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/barancezayirli/formward/internal/access"
 	"github.com/barancezayirli/formward/internal/config"
 	"github.com/barancezayirli/formward/internal/ownprocess"
 	"github.com/barancezayirli/formward/internal/store"
@@ -166,7 +167,7 @@ func TestANewTokenIsWrittenNowhereButOnItsPage(t *testing.T) { // GRD-AC28: no c
 	rows := allText(t, s)
 	token := onlyToken(t, must(t, v.get(to), 200))
 	v.get(to)
-	secret := strings.TrimPrefix(token, store.APITokenPrefix)
+	secret := strings.TrimPrefix(token, access.APITokenPrefix)
 	for what, text := range map[string]string{"a cookie": strings.Join(kept, "\n"), "the address": to, "the data file": rows + allText(t, s), "the log": logged.String()} {
 		if strings.Contains(text, secret) {
 			t.Errorf("GRD-AC28 the token is in %s", what)

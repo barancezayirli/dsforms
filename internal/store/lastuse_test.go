@@ -3,6 +3,8 @@ package store
 import (
 	"testing"
 	"time"
+
+	"github.com/barancezayirli/formward/internal/dbconn"
 )
 
 // lastUses are when the token and the app of an agent were last used.
@@ -16,7 +18,7 @@ func lastUses(t *testing.T, s *Store, user, token string) (byToken, byApp time.T
 	if err := s.DB().QueryRow("SELECT last_used_at FROM api_tokens WHERE id = ?", token).Scan(&at); err != nil {
 		t.Fatal(err)
 	}
-	return sqliteTimeValue(at), grants[0].LastUsedAt
+	return dbconn.TimeValue(at), grants[0].LastUsedAt
 }
 
 // touched records a use of a token, and returns when that is written.
@@ -28,7 +30,7 @@ func touched(t *testing.T, s *Store, id string) {
 		if err := s.DB().QueryRow("SELECT last_used_at FROM api_tokens WHERE id = ?", id).Scan(&at); err != nil {
 			t.Fatal(err)
 		}
-		if !sqliteTimeValue(at).IsZero() {
+		if !dbconn.TimeValue(at).IsZero() {
 			return
 		}
 		if time.Now().After(deadline) {
@@ -69,7 +71,7 @@ func TestAnOlderLastUseNeverReplacesANewerOne(t *testing.T) {
 			q.waits(1)
 			there := before.Add(later)
 			for _, table := range []string{"api_tokens", "oauth_grants"} {
-				if _, err := turn.Exec("UPDATE "+table+" SET last_used_at = ?", sqliteTimestamp(there)); err != nil {
+				if _, err := turn.Exec("UPDATE "+table+" SET last_used_at = ?", dbconn.Timestamp(there)); err != nil {
 					t.Fatal(err)
 				}
 			}
@@ -104,5 +106,47 @@ func TestClosingDoesNotWaitForALastUse(t *testing.T) {
 	q.waits(1)
 	if err := q.ends("closing the store, while another writes,", q.now(q.s.Close)); err != nil {
 		t.Errorf("F3 the store did not close: %v", err)
+	}
+}
+
+// TestTouchAPITokenRecordsLastUse. last_used_at is what lets an operator spot a
+// token they forgot about, so "never used" and "used" have to be distinguishable.
+func TestTouchAPITokenRecordsLastUse(t *testing.T) {
+	t.Parallel()
+	s := mustNew(t)
+	u := admin(t, s)
+
+	raw, tok, err := s.CreateAPIToken(u.ID, "laptop", []string{"read"}, nil, 0)
+	if err != nil {
+		t.Fatalf("CreateAPIToken error = %v", err)
+	}
+	if !tok.LastUsedAt.IsZero() {
+		t.Errorf("LastUsedAt = %v on a fresh token, want the zero time", tok.LastUsedAt)
+	}
+
+	touched(t, s, tok.ID)
+
+	got, err := s.GetAPIToken(raw)
+	if err != nil {
+		t.Fatalf("GetAPIToken error = %v", err)
+	}
+	if got.LastUsedAt.IsZero() {
+		t.Error("LastUsedAt is still zero after the token was used")
+	}
+}
+
+func TestTouchAPITokenRecordsGrantUse(t *testing.T) {
+	t.Parallel()
+	s := mustNew(t)
+	u := admin(t, s)
+	pair := issue(t, s, newClient(t, s), u.ID)
+	tok := mustBeLive(t, s, pair.Access, "access token")
+
+	touched(t, s, tok.ID)
+	// Access tokens rotate hourly, so their own last_used_at is lost with them;
+	// the grant is what the operator sees in Connected apps.
+	grants, _ := s.ListOAuthGrants(u.ID)
+	if len(grants) != 1 || grants[0].LastUsedAt.IsZero() {
+		t.Errorf("grant last used = %+v, want set", grants)
 	}
 }

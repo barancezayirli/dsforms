@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"reflect"
 
+	"github.com/barancezayirli/formward/internal/access"
 	"github.com/barancezayirli/formward/internal/auth"
 	"github.com/barancezayirli/formward/internal/flash"
 	"github.com/barancezayirli/formward/internal/sqlfile"
@@ -24,7 +25,7 @@ import (
 // handler, so a *store.Store here was a second, wider route to the database from
 // handlers that had already declared the narrow one they use.
 type NavCounter interface {
-	NavCounts(forms store.FormScope) (store.NavCounts, error)
+	NavCounts(forms access.FormScope) (store.NavCounts, error)
 }
 
 // Base is the state every admin handler needs, and every admin handler embeds
@@ -74,7 +75,7 @@ type PageData struct {
 	Query       string // current search term, so the header input keeps it
 	Version     string
 	AssetVer    string
-	CurrentUser store.User
+	CurrentUser access.User
 	Flash       *FlashData
 	Nav         store.NavCounts
 	DB          DBStatus
@@ -161,7 +162,7 @@ func (b *Base) Shell(w http.ResponseWriter, r *http.Request, title, active strin
 		data.Degraded = true
 		return data
 	}
-	counts, err := b.Nav.NavCounts(store.AllForms())
+	counts, err := b.Nav.NavCounts(access.AllForms())
 	if err != nil {
 		// A zeroed badge is indistinguishable from an empty queue, so the
 		// failure is recorded rather than only logged.

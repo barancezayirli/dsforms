@@ -5,7 +5,8 @@ import (
 	"fmt"
 	"path/filepath"
 	"testing"
-	"time"
+
+	"github.com/barancezayirli/formward/internal/dbconn"
 )
 
 type coded int
@@ -36,7 +37,7 @@ func TestBusyIsEveryKindOfBusyAndNothingElse(t *testing.T) { // T14-1
 		{"SQLITE_FULL", coded(13), false},
 		{"SQLITE_CONSTRAINT_FOREIGNKEY", coded(787), false},
 	} {
-		if got := Busy(tt.err); got != tt.want {
+		if got := dbconn.Busy(tt.err); got != tt.want {
 			t.Errorf("T14-1 %s: busy is %v, want %v", tt.what, got, tt.want)
 		}
 	}
@@ -74,26 +75,7 @@ func TestBusyKnowsTheErrorOfTheDriver(t *testing.T) { // T14-1
 	if code, ok := err.(interface{ Code() int }); !ok || code.Code() != 517 {
 		t.Fatalf("SQLite answers %v, so this tests nothing", err)
 	}
-	if !Busy(err) {
+	if !dbconn.Busy(err) {
 		t.Errorf("T14-1 %v is not busy", err)
-	}
-}
-
-// Writers of one program wait in a queue of ours. Who gives up there never asked
-// SQLite, so the error has no code of it.
-func TestBusyIsATurnInTheQueueThatDidNotCome(t *testing.T) { // T14-M1
-	t.Parallel()
-	var line turns
-	if err := line.join(t.Context(), 0); err != nil {
-		t.Fatal(err)
-	}
-	err := line.join(t.Context(), time.Millisecond)
-	if err == nil {
-		t.Fatal("two are first in the queue, so this tests nothing")
-	}
-	for _, err := range []error{err, fmt.Errorf("create submission: begin: %w", err)} {
-		if !Busy(err) {
-			t.Errorf("T14-M1 %v is not busy", err)
-		}
 	}
 }

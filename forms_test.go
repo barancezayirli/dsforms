@@ -12,6 +12,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/barancezayirli/formward/internal/access"
 	"github.com/barancezayirli/formward/internal/store"
 )
 
@@ -238,7 +239,7 @@ func sameFields(t *testing.T, where string, got, want url.Values) {
 // onlyForm is the one form there is.
 func onlyForm(t *testing.T, s *store.Store) store.Form {
 	t.Helper()
-	forms, err := s.ListForms(store.AllForms())
+	forms, err := s.ListForms(access.AllForms())
 	if err != nil || len(forms) != 1 {
 		t.Fatalf("there are %d forms, want 1 (%v)", len(forms), err)
 	}
@@ -392,7 +393,7 @@ func TestAFormThatCantBeMadeKeepsWhatWasTyped(t *testing.T) { // GRD-AC26
 			}
 			saysWhy(t, "GRD-AC26 "+tt.name, a, map[string]string{tt.field: tt.says})
 			sameFields(t, "GRD-AC26 still on the page", filled(t, a, "/admin/forms/new"), kept(sent))
-			if forms, err := s.ListForms(store.AllForms()); err != nil || len(forms) != 0 {
+			if forms, err := s.ListForms(access.AllForms()); err != nil || len(forms) != 0 {
 				t.Errorf("GRD-AC26 %d forms were made, want none (%v)", len(forms), err)
 			}
 		})
@@ -609,7 +610,7 @@ func TestAFormThatIsGoneSaysSo(t *testing.T) { // GRD-AC26
 			inTheLook(t, id+" "+what, a, 404, "Page not found")
 		}
 	}
-	forms, err := s.ListForms(store.AllForms())
+	forms, err := s.ListForms(access.AllForms())
 	if err != nil || len(forms) != 2 {
 		t.Errorf("GRD-AC26 %d forms are left, want the 2 others (%v)", len(forms), err)
 	}
@@ -673,7 +674,7 @@ func TestAChatAddressIsTriedWithoutAScript(t *testing.T) { // GRD-R13, GRD-AC26
 			if again := must(t, v.get("/admin/forms/f1/edit"), 200); strings.Contains(again.words, tt.says) || len(service.sent) != 1 {
 				t.Errorf("GRD-R13 opened again, the settings still say how it went, or it was sent again (%d)", len(service.sent))
 			}
-			if n, err := s.CountAllSubmissions(store.AllForms()); err != nil || n != 0 {
+			if n, err := s.CountAllSubmissions(access.AllForms()); err != nil || n != 0 {
 				t.Errorf("GRD-R13 trying it left %d messages in the inbox (%v)", n, err)
 			}
 		})

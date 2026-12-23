@@ -8,8 +8,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/barancezayirli/formward/internal/access"
 	"github.com/barancezayirli/formward/internal/ownprocess"
-	"github.com/barancezayirli/formward/internal/store"
 )
 
 // The page of the backups (T13). What a restore does to the data file is in
@@ -192,7 +192,7 @@ func TestAfterARestoreThePageToSignInSaysSo(t *testing.T) { // GRD-AC28, setting
 			t.Errorf("GRD-AC28 signed in again, %s says %q: it was said before", path, says)
 		}
 	}
-	forms, err := s.ListForms(store.AllForms())
+	forms, err := s.ListForms(access.AllForms())
 	if err != nil || len(forms) != 1 || forms[0].ID != "f1" {
 		t.Errorf("GRD-AC28 there are the forms %v, want the one of the copy (%v)", forms, err)
 	}

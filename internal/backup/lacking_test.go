@@ -163,6 +163,30 @@ func TestAnUploadWithoutAColumnOfOurs(t *testing.T) {
 	})
 }
 
+// TestAnOrganizationsDatabaseIsNoBackupOfAnInstall: that one has no people is as it should
+// be on the hosted service, and changes nothing here: nobody could sign in to it.
+func TestAnOrganizationsDatabaseIsNoBackupOfAnInstall(t *testing.T) { // ORG-AC29
+	t.Parallel()
+	before := made{word: old, messages: 5}
+	live, path, uploaded := data(t, before, made{word: restored, messages: 5})
+	if err := os.Remove(uploaded); err != nil {
+		t.Fatal(err)
+	}
+	theirs, err := store.OpenWork(uploaded)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := errors.Join(theirs.CreateForm(store.Form{ID: "f1", Name: "Theirs"}), theirs.Close()); err != nil {
+		t.Fatal(err)
+	}
+	err = Restore(live, uploaded)
+	blamesTheUpload(t, err)
+	if !strings.Contains(err.Error(), "users") {
+		t.Errorf("ORG-AC29 the reason does not say that nobody is in it: %v", err)
+	}
+	before.serves(t, live, path, filepath.Base(uploaded))
+}
+
 // TestAnUploadThatNobodyCouldUse is F6: all columns are there, and still nobody could
 // sign in, or something could not be stored or found. It is refused, the reason names
 // the table, and nothing has changed.

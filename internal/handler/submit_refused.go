@@ -8,7 +8,7 @@ import (
 	"net/http"
 	"strings"
 
-	"github.com/barancezayirli/formward/internal/store"
+	"github.com/barancezayirli/formward/internal/dbconn"
 )
 
 // What somebody is told who filled in a form on a website of an owner. They have
@@ -142,7 +142,7 @@ func (p VisitorPages) NotAPost(w http.ResponseWriter, r *http.Request) {
 // failed answers a post that the store did not take.
 func (p VisitorPages) failed(w http.ResponseWriter, r *http.Request, sent string, err error) {
 	what := notStored
-	if store.Busy(err) {
+	if dbconn.Busy(err) {
 		what = storeBusy
 	}
 	p.refuse(w, r, sent, what)

@@ -21,7 +21,8 @@ import (
 
 const maxFileLines = 750
 
-var subjectDirs = []string{"internal/store", "internal/handler"}
+// What stands on the data comes first: the two were cut out of the store.
+var subjectDirs = []string{"internal/access", "internal/dbconn", "internal/store", "internal/handler"}
 
 // sourceFiles gives the length of every Go file in base/dir and the folders
 // under it, by its path from base. Tests and testdata folders are left out.
@@ -156,6 +157,125 @@ func TestTheImportCheckFindsEachFileThatIsNoTest(t *testing.T) { // GRD-R2
 	}
 }
 
+const ownModule = "github.com/barancezayirli/formward/"
+
+// ourImports are the packages of ours that the program's files in base/dir and the
+// folders under it import, under whatever name.
+func ourImports(t *testing.T, base, dir string) []string {
+	t.Helper()
+	var out []string
+	for path := range sourceFiles(t, base, dir) {
+		f, err := parser.ParseFile(token.NewFileSet(), filepath.Join(base, path), nil, parser.ImportsOnly)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, imp := range f.Imports {
+			if ours, ok := strings.CutPrefix(strings.Trim(imp.Path.Value, "`\""), ownModule); ok {
+				out = append(out, ours)
+			}
+		}
+	}
+	slices.Sort(out)
+	return slices.Compact(out)
+}
+
+// AGENTS.md §3. People and the opening of a database serve an install's file and the
+// main database of the hosted service alike, so they know nothing of forms and messages.
+func TestAccountsAndConnectionsStandBelowTheStore(t *testing.T) { // ORG-AC29
+	t.Parallel()
+	for dir, may := range map[string][]string{
+		"internal/dbconn": {"internal/sqlfile"},
+		"internal/access": {"internal/dbconn", "internal/sender", "internal/underway"},
+	} {
+		t.Run(dir, func(t *testing.T) {
+			t.Parallel()
+			for _, dep := range ourImports(t, ".", dir) {
+				if !slices.Contains(may, dep) {
+					t.Errorf("ORG-AC29 %s imports %s, and may import only %q", dir, dep, may)
+				}
+			}
+		})
+	}
+	uses := ourImports(t, ".", "internal/store")
+	for _, dep := range []string{"internal/dbconn", "internal/access"} {
+		if !slices.Contains(uses, dep) {
+			t.Errorf("ORG-AC29 the store does not import %s, so it has code of its own for that", dep)
+		}
+	}
+}
+
+func TestTheImportsOfAFolderAreFoundUnderAnyName(t *testing.T) { // ORG-AC29
+	t.Parallel()
+	base := writeTree(t, map[string]string{
+		"p/a.go":          "package p\n\nimport (\n\t\"fmt\"\n\n\tx \"" + ownModule + "internal/store\"\n)\n",
+		"p/b.go":          "package p\n\nimport _ `" + ownModule + "internal/safe`\n\n// \"" + ownModule + "internal/mail\"\n",
+		"p/deep/c.go":     "package deep\n\nimport \"" + ownModule + "internal/handler\"\n",
+		"p/a_test.go":     "package p_test\n\nimport \"" + ownModule + "internal/astcheck\"\n",
+		"p/other/d.go":    "package other\n\nimport \"example.com/internal/cli\"\n",
+		"p/testdata/e.go": "package e\n\nimport \"" + ownModule + "internal/cli\"\n",
+	})
+	if got, want := ourImports(t, base, "p"), []string{"internal/handler", "internal/safe", "internal/store"}; !slices.Equal(got, want) {
+		t.Errorf("got %q, want %q", got, want)
+	}
+}
+
+// namesTable finds a statement, or a part of one, on one of some tables.
+func namesTable(tables string) func(f *ast.File) bool {
+	on := regexp.MustCompile(`(?i)\b(from|into|update|join|table|exists|on|references)\s+(theirs\.)?(` + tables + `)\b`)
+	return func(f *ast.File) bool { return slices.ContainsFunc(astcheck.Strings(f), on.MatchString) }
+}
+
+// Decision record 0004: a statement on people stands in access, one on forms and
+// messages in the store. store.go alone asks both: it opens an install's file, makes
+// the first admin, and judges a backup.
+func TestPeopleAndWorkHaveTheirStatementsApart(t *testing.T) { // ORG-AC29
+	t.Parallel()
+	people := astcheck.Detector{
+		Name:  "a statement on people",
+		Match: namesTable(`users|sessions|api_tokens|oauth_[a-z_]+`),
+		Positive: map[string]string{
+			"a read":           "package p\nvar q = \"SELECT id FROM users WHERE id = ?\"",
+			"a write":          "package p\nfunc f() { db.Exec(`\n\tupdate  sessions SET a = 1`) }",
+			"a join":           "package p\nvar q = \"SELECT 1 FROM forms f JOIN oauth_grants g ON g.id = f.id\"",
+			"its table":        "package p\nconst schema = `CREATE TABLE IF NOT EXISTS api_tokens (id TEXT)`",
+			"a part of one":    "package p\nvar q = \"SELECT \" + columns + \" FROM api_tokens \" + where",
+			"in another's own": "package p\nvar q = \"SELECT 1 FROM theirs.users\"",
+		},
+		Negative: map[string]string{
+			"a word in a sentence": "package p\nvar e = \"list users: it failed\"",
+			"another table":        "package p\nvar q = \"SELECT id FROM forms\"",
+			"a longer name":        "package p\nvar q = \"SELECT id FROM users_seen\"",
+			"a comment":            "package p\n// SELECT id FROM users\nvar q = 1",
+		},
+	}
+	work := astcheck.Detector{
+		Name:  "a statement on forms, messages or waitlists",
+		Match: namesTable(`forms|submissions[a-z_]*|spam_signals|filter_rules|waitlists|waitlist_entries|broadcasts|deliveries`),
+		Positive: map[string]string{
+			"a read":     "package p\nvar q = \"SELECT id FROM forms\"",
+			"the search": "package p\nvar q = \"SELECT rowid FROM submissions_fts\"",
+			"a delete":   "package p\nvar q = \"DELETE FROM waitlist_entries WHERE id = ?\"",
+		},
+		Negative: map[string]string{
+			"a column of a token": "package p\nvar q = \"SELECT form_ids FROM api_tokens\"",
+			"what a scope says":   "package p\nvar s = \"no forms\"",
+		},
+	}
+	people.Verify(t)
+	work.Verify(t)
+	for dir, not := range map[string]astcheck.Detector{"internal/store": people, "internal/access": work, "internal/dbconn": work} {
+		t.Run(dir, func(t *testing.T) {
+			t.Parallel()
+			_, files := astcheck.Package(t, dir)
+			for path, f := range files {
+				if filepath.ToSlash(path) != "internal/store/store.go" && not.Match(f) {
+					t.Errorf("ORG-AC29 %s holds %s: that belongs in the other package", path, not.Name)
+				}
+			}
+		})
+	}
+}
+
 // writeTree makes a folder that holds the given files, by path.
 func writeTree(t *testing.T, files map[string]string) string {
 	t.Helper()
@@ -259,10 +379,13 @@ func TestEveryFileOfTheStoreAndTheHandlersKeepsItsStrictReview(t *testing.T) { /
 		t.Fatal("no sensitive= line in .claude/workflow.conf")
 	}
 
-	// What store.go and admin.go are cut into (design §3a), then what is there.
+	// What store.go and admin.go are cut into (design §3a, and §3 of phase 2), then
+	// what is there.
 	paths := []string{
-		"internal/store/store.go", "internal/store/schema.go", "internal/store/users.go",
-		"internal/store/sessions.go", "internal/store/forms.go", "internal/store/submissions.go",
+		"internal/store/store.go", "internal/store/schema.go", "internal/access/users.go",
+		"internal/access/sessions.go", "internal/access/apitokens.go", "internal/access/oauth.go",
+		"internal/dbconn/conn.go", "internal/dbconn/queue.go", "internal/dbconn/open.go",
+		"internal/store/forms.go", "internal/store/submissions.go",
 		"internal/store/waitlists.go", "internal/store/broadcasts.go",
 		"internal/handler/forms.go", "internal/handler/submissions.go",
 	}

@@ -5,6 +5,8 @@ import (
 	"slices"
 	"testing"
 	"time"
+
+	"github.com/barancezayirli/formward/internal/access"
 )
 
 func TestCreateSubmissionListSubmissions(t *testing.T) {
@@ -221,7 +223,7 @@ func TestCountAllSubmissions(t *testing.T) {
 	_ = s.CreateForm(Form{ID: "f1", Name: "C", EmailTo: "a@b.com"})
 	_ = s.CreateSubmission(Submission{ID: "s1", FormID: "f1", RawData: `{}`})
 	_ = s.CreateSubmission(Submission{ID: "s2", FormID: "f1", RawData: `{}`})
-	count, err := s.CountAllSubmissions(AllForms())
+	count, err := s.CountAllSubmissions(access.AllForms())
 	if err != nil {
 		t.Fatalf("error = %v", err)
 	}
@@ -514,7 +516,7 @@ func TestListSubmissionsFiltered(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			got, err := s.ListSubmissionsFiltered(tt.formID, tt.read, AllForms(), tt.limit, tt.offset)
+			got, err := s.ListSubmissionsFiltered(tt.formID, tt.read, access.AllForms(), tt.limit, tt.offset)
 			if err != nil {
 				t.Fatalf("ListSubmissionsFiltered: %v", err)
 			}
@@ -548,7 +550,7 @@ func TestListSubmissionsFilteredPopulatesTheWholeStruct(t *testing.T) {
 		t.Fatalf("CreateSubmission: %v", err)
 	}
 
-	got, err := s.ListSubmissionsFiltered("f1", ReadAny, AllForms(), 10, 0)
+	got, err := s.ListSubmissionsFiltered("f1", ReadAny, access.AllForms(), 10, 0)
 	if err != nil {
 		t.Fatalf("ListSubmissionsFiltered: %v", err)
 	}
@@ -603,7 +605,7 @@ func TestListSubmissionsFilteredAppliesReadInSQL(t *testing.T) {
 	}
 
 	// The default page size, which is what a client actually asks for.
-	got, err := s.ListSubmissionsFiltered("f1", ReadRead, AllForms(), 25, 0)
+	got, err := s.ListSubmissionsFiltered("f1", ReadRead, access.AllForms(), 25, 0)
 	if err != nil {
 		t.Fatalf("ListSubmissionsFiltered: %v", err)
 	}
@@ -615,7 +617,7 @@ func TestListSubmissionsFilteredAppliesReadInSQL(t *testing.T) {
 	}
 
 	// And the complement still holds: the unread listing is unaffected by it.
-	unread, err := s.ListSubmissionsFiltered("f1", ReadUnread, AllForms(), 25, 0)
+	unread, err := s.ListSubmissionsFiltered("f1", ReadUnread, access.AllForms(), 25, 0)
 	if err != nil {
 		t.Fatalf("ListSubmissionsFiltered: %v", err)
 	}
@@ -643,7 +645,7 @@ func TestListSubmissionsFilteredRefusesAnUnknownFilter(t *testing.T) {
 	}
 
 	for _, bad := range []ReadFilter{"", "READ", "unread ", "anything"} {
-		got, err := s.ListSubmissionsFiltered("f1", bad, AllForms(), 10, 0)
+		got, err := s.ListSubmissionsFiltered("f1", bad, access.AllForms(), 10, 0)
 		if err == nil {
 			t.Errorf("ReadFilter(%q) was accepted and returned %d rows", bad, len(got))
 		}

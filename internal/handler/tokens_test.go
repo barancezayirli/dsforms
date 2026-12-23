@@ -14,6 +14,7 @@ import (
 
 	"github.com/go-chi/chi/v5"
 
+	"github.com/barancezayirli/formward/internal/access"
 	"github.com/barancezayirli/formward/internal/auth"
 	"github.com/barancezayirli/formward/internal/mcpserver"
 	"github.com/barancezayirli/formward/internal/store"
@@ -137,7 +138,7 @@ func TestCreateTokenRejectsBadInput(t *testing.T) {
 			if !strings.Contains(body, tt.wantErr) {
 				t.Errorf("the error does not mention %q: %.300q", tt.wantErr, body)
 			}
-			if strings.Contains(body, store.APITokenPrefix) {
+			if strings.Contains(body, access.APITokenPrefix) {
 				t.Error("a token was created despite the error")
 			}
 
@@ -281,7 +282,7 @@ func TestTokenListReportsUseAndScopes(t *testing.T) {
 	s.TouchAPITokenLater(used.ID)
 	if err := support.Until("the use of the token to be recorded", func() (bool, string, error) {
 		tokens, err := s.ListAPITokens(admin.ID)
-		i := slices.IndexFunc(tokens, func(tok store.APIToken) bool { return tok.ID == used.ID })
+		i := slices.IndexFunc(tokens, func(tok access.APIToken) bool { return tok.ID == used.ID })
 		if err != nil || i < 0 {
 			return false, "", fmt.Errorf("%d tokens, %w", len(tokens), err)
 		}

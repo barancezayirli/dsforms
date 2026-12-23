@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/barancezayirli/formward/internal/access"
 	sqlite "modernc.org/sqlite"
 )
 
@@ -68,13 +69,13 @@ func TestClearHeld(t *testing.T) {
 		filter  HeldFilter
 		deleted []string
 	}{
-		{"every form", HeldFilter{Forms: AllForms()}, []string{"f1-new", "f1-old", "f2-new", "f2-old"}},
+		{"every form", HeldFilter{Forms: access.AllForms()}, []string{"f1-new", "f1-old", "f2-new", "f2-old"}},
 		// A form-bound token clears its own forms and nothing else.
-		{"one form", HeldFilter{Forms: OnlyForms([]string{"f1"})}, []string{"f1-new", "f1-old"}},
-		{"older than a cutoff", HeldFilter{Forms: AllForms(), HeldBefore: cutoff}, []string{"f1-old", "f2-old"}},
-		{"one form and older", HeldFilter{Forms: OnlyForms([]string{"f2"}), HeldBefore: cutoff}, []string{"f2-old"}},
+		{"one form", HeldFilter{Forms: access.OnlyForms([]string{"f1"})}, []string{"f1-new", "f1-old"}},
+		{"older than a cutoff", HeldFilter{Forms: access.AllForms(), HeldBefore: cutoff}, []string{"f1-old", "f2-old"}},
+		{"one form and older", HeldFilter{Forms: access.OnlyForms([]string{"f2"}), HeldBefore: cutoff}, []string{"f2-old"}},
 		// A scope naming no forms reaches nothing — never everything.
-		{"no forms", HeldFilter{Forms: OnlyForms(nil)}, nil},
+		{"no forms", HeldFilter{Forms: access.OnlyForms(nil)}, nil},
 		{"zero scope", HeldFilter{}, nil},
 	}
 	for _, tc := range cases {
@@ -124,7 +125,7 @@ func TestClearHeldRefusesAMismatchedCount(t *testing.T) {
 	s := clearFixture(t)
 
 	for _, expected := range []int{3, 5, 0} {
-		n, err := s.ClearHeld(HeldFilter{Forms: AllForms()}, expected)
+		n, err := s.ClearHeld(HeldFilter{Forms: access.AllForms()}, expected)
 		var mm *CountMismatchError
 		if !errors.As(err, &mm) {
 			t.Fatalf("expected %d: err = %v, want CountMismatchError", expected, err)
@@ -141,7 +142,7 @@ func TestClearHeldRefusesAMismatchedCount(t *testing.T) {
 func TestClearHeldTakesTheSignalsWithIt(t *testing.T) {
 	t.Parallel()
 	s := clearFixture(t)
-	if _, err := s.ClearHeld(HeldFilter{Forms: AllForms()}, 4); err != nil {
+	if _, err := s.ClearHeld(HeldFilter{Forms: access.AllForms()}, 4); err != nil {
 		t.Fatal(err)
 	}
 	var n int
@@ -159,10 +160,10 @@ func TestHeldSubmissionsWhereAndCountHeldMatchTheClear(t *testing.T) {
 	t.Parallel()
 	cutoff := time.Now().UTC().Add(-30 * 24 * time.Hour)
 	for _, f := range []HeldFilter{
-		{Forms: AllForms()},
-		{Forms: OnlyForms([]string{"f1"})},
-		{Forms: AllForms(), HeldBefore: cutoff},
-		{Forms: OnlyForms([]string{"f2"}), HeldBefore: cutoff},
+		{Forms: access.AllForms()},
+		{Forms: access.OnlyForms([]string{"f1"})},
+		{Forms: access.AllForms(), HeldBefore: cutoff},
+		{Forms: access.OnlyForms([]string{"f2"}), HeldBefore: cutoff},
 		{},
 	} {
 		s := clearFixture(t)
@@ -229,7 +230,7 @@ func TestClearHeldIsAtomicUnderConcurrentWrites(t *testing.T) {
 	s := fileStore(t)
 	seedForm(t, s, "f1")
 	now := time.Now().UTC()
-	all := HeldFilter{Forms: AllForms()}
+	all := HeldFilter{Forms: access.AllForms()}
 
 	// Writers left to themselves either starve the clearers of the write lock or,
 	// on a computer busy with other work, are through all their rows before a

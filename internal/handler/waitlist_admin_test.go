@@ -10,6 +10,7 @@ import (
 
 	"github.com/go-chi/chi/v5"
 
+	"github.com/barancezayirli/formward/internal/access"
 	"github.com/barancezayirli/formward/internal/auth"
 	"github.com/barancezayirli/formward/internal/store"
 )
@@ -39,7 +40,7 @@ func setupWaitlistAdmin(t *testing.T) (*store.Store, *WaitlistHandler) {
 
 // withUser injects an authenticated user into the request context.
 func withUser(req *http.Request) *http.Request {
-	ctx := auth.WithUser(req.Context(), store.User{ID: "u1", Username: "admin"})
+	ctx := auth.WithUser(req.Context(), access.User{ID: "u1", Username: "admin"})
 	return req.WithContext(ctx)
 }
 

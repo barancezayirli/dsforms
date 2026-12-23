@@ -12,6 +12,7 @@ import (
 
 	"github.com/go-chi/chi/v5"
 
+	"github.com/barancezayirli/formward/internal/access"
 	"github.com/barancezayirli/formward/internal/auth"
 	"github.com/barancezayirli/formward/internal/store"
 )
@@ -60,7 +61,7 @@ func TestANewTokenWaitsAMinuteToBeShown(t *testing.T) { // GRD-AC28, decided for
 				}
 				time.Sleep(wait)
 				page := send(httptest.NewRequest("GET", made.Header().Get("Location"), nil))
-				if page.Code != http.StatusOK || strings.Contains(page.Body.String(), store.APITokenPrefix) != shown {
+				if page.Code != http.StatusOK || strings.Contains(page.Body.String(), access.APITokenPrefix) != shown {
 					t.Errorf("GRD-AC28 %v after it was made the page answers %d, and shows the token: %v, want %v", wait, page.Code, !shown, shown)
 				}
 			})

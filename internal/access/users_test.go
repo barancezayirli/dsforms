@@ -1,4 +1,4 @@
-package store
+package access
 
 import (
 	"errors"
@@ -140,9 +140,9 @@ func TestAPasswordChangedOnThePageIsNoLongerTheDefault(t *testing.T) {
 
 // passwordChanges are the two ways a password is changed: by command, whatever
 // the stored one is, and on the page, for the one that was checked.
-var passwordChanges = map[string]func(s *Store, u User, password string) error{
-	"by command": func(s *Store, u User, password string) error { return s.UpdatePassword(u.ID, password) },
-	"on the page": func(s *Store, u User, password string) error {
+var passwordChanges = map[string]func(s *Accounts, u User, password string) error{
+	"by command": func(s *Accounts, u User, password string) error { return s.UpdatePassword(u.ID, password) },
+	"on the page": func(s *Accounts, u User, password string) error {
 		_, err := s.ChangePassword(u, password)
 		return err
 	},
@@ -159,7 +159,7 @@ func TestANewPasswordEndsEverySessionOfThatPerson(t *testing.T) {
 	}
 }
 
-func newPasswordEndsSessions(t *testing.T, change func(s *Store, u User, password string) error) {
+func newPasswordEndsSessions(t *testing.T, change func(s *Accounts, u User, password string) error) {
 	t.Helper()
 	s := mustNew(t)
 	if err := s.CreateUser("alice", "longenoughpassphrase"); err != nil {
@@ -207,7 +207,7 @@ func TestAPasswordThatCannotBeStoredChangesNothing(t *testing.T) {
 	}
 }
 
-func refusedPasswordChangesNothing(t *testing.T, change func(s *Store, u User, password string) error) {
+func refusedPasswordChangesNothing(t *testing.T, change func(s *Accounts, u User, password string) error) {
 	t.Helper()
 	for _, tc := range []struct {
 		name     string
@@ -264,7 +264,7 @@ func refusedPasswordChangesNothing(t *testing.T, change func(s *Store, u User, p
 	}
 }
 
-func newSession(t *testing.T, s *Store, u User) string {
+func newSession(t *testing.T, s *Accounts, u User) string {
 	t.Helper()
 	token, err := s.CreateSession(u, time.Hour)
 	if err != nil {
@@ -569,8 +569,8 @@ func TestCreateSessionStoresQueryableExpiry(t *testing.T) {
 func TestPasswordsHaveAMaximumLength(t *testing.T) {
 	t.Parallel()
 	const old = "the first passphrase"
-	add := func(s *Store, u User, password string) error { return s.CreateUser("new", password) }
-	stores := map[string]func(s *Store, u User, password string) error{"a new user": add}
+	add := func(s *Accounts, u User, password string) error { return s.CreateUser("new", password) }
+	stores := map[string]func(s *Accounts, u User, password string) error{"a new user": add}
 	for way, change := range passwordChanges {
 		stores["changed "+way] = change
 	}

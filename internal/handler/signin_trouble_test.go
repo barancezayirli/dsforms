@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/barancezayirli/formward/internal/access"
 	"github.com/barancezayirli/formward/internal/ownprocess"
 	"github.com/barancezayirli/formward/internal/store"
 )
@@ -25,7 +26,7 @@ type steps struct {
 	changed func()
 }
 
-func (s *steps) CheckPassword(username, password string) (store.User, error) {
+func (s *steps) CheckPassword(username, password string) (access.User, error) {
 	if s.before != nil {
 		next := s.before
 		s.before = nil
@@ -40,7 +41,7 @@ func (s *steps) CheckPassword(username, password string) (store.User, error) {
 	return u, err
 }
 
-func (s *steps) ChangePassword(u store.User, newPassword string) (store.User, error) {
+func (s *steps) ChangePassword(u access.User, newPassword string) (access.User, error) {
 	changed, err := s.Store.ChangePassword(u, newPassword)
 	if err == nil && s.changed != nil {
 		next := s.changed

@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/barancezayirli/formward/internal/access"
 	"github.com/barancezayirli/formward/internal/auth"
 	"github.com/barancezayirli/formward/internal/mcpserver"
 	"github.com/barancezayirli/formward/internal/oauth"
@@ -19,15 +20,15 @@ import (
 
 // OAuthStore is what the authorization server needs from storage.
 type OAuthStore interface {
-	CreateOAuthClient(name string, redirectURIs, grantTypes []string) (store.OAuthClient, error)
-	GetOAuthClient(id string) (store.OAuthClient, error)
-	CreateAuthCode(c store.AuthCode) (string, error)
-	ExchangeAuthCode(raw string, accept func(store.AuthCode) bool) (store.TokenPair, error)
-	RefreshGrant(raw, clientID string) (store.TokenPair, error)
+	CreateOAuthClient(name string, redirectURIs, grantTypes []string) (access.OAuthClient, error)
+	GetOAuthClient(id string) (access.OAuthClient, error)
+	CreateAuthCode(c access.AuthCode) (string, error)
+	ExchangeAuthCode(raw string, accept func(access.AuthCode) bool) (access.TokenPair, error)
+	RefreshGrant(raw, clientID string) (access.TokenPair, error)
 	MakeRoomForOAuthClient(max int) (int64, error)
 
 	// ListForms is for the consent page's form picker, as on the token form.
-	ListForms(forms store.FormScope) ([]store.FormSummary, error)
+	ListForms(forms access.FormScope) ([]store.FormSummary, error)
 }
 
 // OAuthHandler is the authorization server MCP clients sign in through when
@@ -255,7 +256,7 @@ func (h *OAuthHandler) AuthorizeSubmit(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	code, err := h.Store.CreateAuthCode(store.AuthCode{
+	code, err := h.Store.CreateAuthCode(access.AuthCode{
 		ClientID:      client.ID,
 		UserID:        user.ID,
 		RedirectURI:   req.RedirectURI,
@@ -270,7 +271,7 @@ func (h *OAuthHandler) AuthorizeSubmit(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	log.Printf("oauth: %s approved client %s (%q) with scopes %s, %s",
-		user.Username, client.ID, client.Name, scopes, store.ParseFormScope(strings.Join(formIDs, ",")))
+		user.Username, client.ID, client.Name, scopes, access.ParseFormScope(strings.Join(formIDs, ",")))
 
 	h.redirect(w, r, req.RedirectURI, url.Values{
 		"code":  {code},
@@ -281,20 +282,20 @@ func (h *OAuthHandler) AuthorizeSubmit(w http.ResponseWriter, r *http.Request) {
 
 // trustedClient looks up a client and checks the redirect URI is one it
 // registered, rendering a page — never a redirect — when either fails.
-func (h *OAuthHandler) trustedClient(w http.ResponseWriter, clientID, redirectURI string) (store.OAuthClient, bool) {
+func (h *OAuthHandler) trustedClient(w http.ResponseWriter, clientID, redirectURI string) (access.OAuthClient, bool) {
 	client, err := h.Store.GetOAuthClient(clientID)
 	if errors.Is(err, store.ErrNotFound) {
 		h.renderFatal(w, "This client is not registered with this Formward.")
-		return store.OAuthClient{}, false
+		return access.OAuthClient{}, false
 	}
 	if err != nil {
 		log.Printf("oauth: looking up client %q: %v", clientID, err)
 		h.renderStopped(w, http.StatusInternalServerError, "This request could not be checked right now. Try again in a moment.")
-		return store.OAuthClient{}, false
+		return access.OAuthClient{}, false
 	}
 	if !oauth.MatchRedirectURI(client.RedirectURIs, redirectURI) {
 		h.renderFatal(w, "This request names a return address the client did not register.")
-		return store.OAuthClient{}, false
+		return access.OAuthClient{}, false
 	}
 	return client, true
 }
@@ -325,9 +326,9 @@ func (h *OAuthHandler) redirect(w http.ResponseWriter, r *http.Request, redirect
 	http.Redirect(w, r, to, http.StatusFound)
 }
 
-func (h *OAuthHandler) renderConsent(w http.ResponseWriter, r *http.Request, client store.OAuthClient, req oauth.AuthorizeRequest, choice accessChoice, askedFor string, wrong mistakes, status int) {
+func (h *OAuthHandler) renderConsent(w http.ResponseWriter, r *http.Request, client access.OAuthClient, req oauth.AuthorizeRequest, choice accessChoice, askedFor string, wrong mistakes, status int) {
 	user, _ := auth.UserFromContext(r.Context())
-	forms, err := h.Store.ListForms(store.AllForms())
+	forms, err := h.Store.ListForms(access.AllForms())
 	formsUnavailable := err != nil
 	if err != nil {
 		log.Printf("oauth: listing forms for the consent page: %v", err)
@@ -432,12 +433,12 @@ func (h *OAuthHandler) Token(w http.ResponseWriter, r *http.Request) {
 // that still works.
 var serverError = &oauth.Error{Code: oauth.CodeServerError, Status: http.StatusInternalServerError}
 
-func (h *OAuthHandler) exchangeCode(w http.ResponseWriter, r *http.Request, client store.OAuthClient) {
+func (h *OAuthHandler) exchangeCode(w http.ResponseWriter, r *http.Request, client access.OAuthClient) {
 	resource := r.PostForm.Get("resource")
 	// Checked inside the exchange's transaction, after the code is spent: a
 	// failed check spends it too, so an intercepted code is worth one guess at
 	// the verifier. The grant is written from the stored code, not from this.
-	accept := func(code store.AuthCode) bool {
+	accept := func(code access.AuthCode) bool {
 		return code.ClientID == client.ID &&
 			code.RedirectURI == r.PostForm.Get("redirect_uri") &&
 			oauth.VerifyPKCE(r.PostForm.Get("code_verifier"), code.CodeChallenge) &&
@@ -445,20 +446,20 @@ func (h *OAuthHandler) exchangeCode(w http.ResponseWriter, r *http.Request, clie
 	}
 	pair, err := h.Store.ExchangeAuthCode(r.PostForm.Get("code"), accept)
 	if err != nil {
-		h.grantError(w, client, "an authorization code", err, store.ErrCodeReused)
+		h.grantError(w, client, "an authorization code", err, access.ErrCodeReused)
 		return
 	}
 	h.writeTokens(w, client, pair)
 }
 
-func (h *OAuthHandler) refresh(w http.ResponseWriter, r *http.Request, client store.OAuthClient) {
+func (h *OAuthHandler) refresh(w http.ResponseWriter, r *http.Request, client access.OAuthClient) {
 	if !slices.Contains(client.GrantTypes, oauth.GrantRefreshToken) {
 		oauth.WriteError(w, &oauth.Error{Code: oauth.CodeUnauthorizedClient})
 		return
 	}
 	pair, err := h.Store.RefreshGrant(r.PostForm.Get("refresh_token"), client.ID)
 	if err != nil {
-		h.grantError(w, client, "a refresh token", err, store.ErrRefreshReused)
+		h.grantError(w, client, "a refresh token", err, access.ErrRefreshReused)
 		return
 	}
 	h.writeTokens(w, client, pair)
@@ -472,16 +473,16 @@ func (h *OAuthHandler) refresh(w http.ResponseWriter, r *http.Request, client st
 // tokens it meant to kill may be live, so it is logged as exactly that and
 // answered 500. Anything else is a transient failure: server_error, so the
 // client retries with a credential that still works.
-func (h *OAuthHandler) grantError(w http.ResponseWriter, client store.OAuthClient, what string, err, replay error) {
+func (h *OAuthHandler) grantError(w http.ResponseWriter, client access.OAuthClient, what string, err, replay error) {
 	switch {
-	case errors.Is(err, store.ErrRevokeFailed):
+	case errors.Is(err, access.ErrRevokeFailed):
 		log.Printf("oauth: SECURITY: client %s presented %s that was already used, and revoking what it issued FAILED; "+
 			"those tokens may still be live — revoke the connection in the admin: %v", client.ID, what, err)
 		oauth.WriteError(w, serverError)
 	case errors.Is(err, replay):
 		log.Printf("oauth: client %s presented %s that was already used; anything it issued is revoked", client.ID, what)
 		oauth.WriteError(w, &oauth.Error{Code: oauth.CodeInvalidGrant})
-	case errors.Is(err, store.ErrNotFound), errors.Is(err, store.ErrCodeRejected):
+	case errors.Is(err, store.ErrNotFound), errors.Is(err, access.ErrCodeRejected):
 		oauth.WriteError(w, &oauth.Error{Code: oauth.CodeInvalidGrant})
 	default:
 		log.Printf("oauth: client %s presenting %s: %v", client.ID, what, err)
@@ -491,7 +492,7 @@ func (h *OAuthHandler) grantError(w http.ResponseWriter, client store.OAuthClien
 
 // writeTokens answers a successful grant. A client that did not register for
 // refresh is not given a refresh token, though the grant holds one.
-func (h *OAuthHandler) writeTokens(w http.ResponseWriter, client store.OAuthClient, pair store.TokenPair) {
+func (h *OAuthHandler) writeTokens(w http.ResponseWriter, client access.OAuthClient, pair access.TokenPair) {
 	resp := tokenResponse{
 		AccessToken: pair.Access,
 		TokenType:   "Bearer",

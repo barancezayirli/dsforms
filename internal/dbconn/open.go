@@ -1,4 +1,4 @@
-package store
+package dbconn
 
 import (
 	"context"
@@ -7,8 +7,11 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
+	"strconv"
 	"strings"
+	"time"
 
 	"github.com/barancezayirli/formward/internal/sqlfile"
 	_ "modernc.org/sqlite"
@@ -28,10 +31,10 @@ import (
 // after another, is all stored.
 //
 // mode=rw is what keeps SQLite from making a file that is not there.
-const (
-	turnWait   = "30000" // milliseconds
-	ourOptions = "mode=rw&_pragma=foreign_keys(1)&_pragma=journal_mode(WAL)&_pragma=busy_timeout(" + turnWait + ")&_txlock=immediate"
-)
+const turnWait = 30 * time.Second
+
+var ourOptions = "mode=rw&_pragma=foreign_keys(1)&_pragma=journal_mode(WAL)&_pragma=busy_timeout(" +
+	strconv.FormatInt(turnWait.Milliseconds(), 10) + ")&_txlock=immediate"
 
 // idleConnections is how many connections a pool keeps for the next to ask. SQLite
 // looks at the log as it opens one, and on a slow disk that waits for seconds behind a
@@ -39,13 +42,13 @@ const (
 // once it has read much of a large database.
 const idleConnections = 16
 
-// connector opens every connection of one pool.
-type connector struct {
+// Connector opens every connection of one pool.
+type Connector struct {
 	address string
 	turns   turns
 }
 
-func (c *connector) Driver() driver.Driver { return registered }
+func (c *Connector) Driver() driver.Driver { return registered }
 
 // registered is the "sqlite" driver itself, not another of its kind: what is
 // hooked onto it then holds for these connections too.
@@ -59,7 +62,7 @@ var registered = func() driver.Driver {
 }()
 
 // Connect opens one connection.
-func (c *connector) Connect(ctx context.Context) (driver.Conn, error) {
+func (c *Connector) Connect(ctx context.Context) (driver.Conn, error) {
 	conn, err := c.Driver().Open(c.address)
 	if err != nil {
 		return nil, err
@@ -97,9 +100,9 @@ func openedWith(name, options string) string {
 	return sqlfile.Address(name, all)
 }
 
-// openFile makes the pool for a data file that is there. path is a file's name,
+// OpenFile makes the pool for a data file that is there. path is a file's name,
 // or a file: address whose options are kept.
-func openFile(path string) (*sql.DB, *connector, error) {
+func OpenFile(path string) (*sql.DB, *Connector, error) {
 	name, options, _ := sqlfile.Parse(path)
 	name, err := sqlfile.Clean(name)
 	if err != nil {
@@ -109,11 +112,42 @@ func openFile(path string) (*sql.DB, *connector, error) {
 	if _, err := os.Stat(name); err != nil {
 		return nil, nil, fmt.Errorf("open database: %w", err)
 	}
-	pool := &connector{address: openedWith(name, options)}
+	pool := &Connector{address: openedWith(name, options)}
 	db := sql.OpenDB(pool)
 	db.SetMaxIdleConns(idleConnections)
-	if err := db.Ping(); err != nil {
+	if err := ping(db); err != nil {
 		return nil, nil, errors.Join(fmt.Errorf("open database: %w", err), db.Close())
 	}
 	return db, pool, nil
+}
+
+// ping opens the first connection of a pool. A file that is not in WAL mode yet is
+// made one by it, and of two that do that at once SQLite refuses one straight away,
+// whatever its busy_timeout. That one asks again, for as long as a write waits for
+// its turn; after that the refusal is the answer.
+func ping(db *sql.DB) error {
+	over := time.Now().Add(turnWait)
+	for pause := time.Millisecond; ; pause = min(2*pause, 100*time.Millisecond) {
+		err := db.Ping()
+		if err == nil || !Busy(err) || time.Now().After(over) {
+			return err
+		}
+		time.Sleep(pause)
+	}
+}
+
+// Create makes the file at name, which is a plain path, when nothing has that name.
+func Create(name string) error {
+	// Made here and nowhere else, and only if nothing has the name: the pool
+	// itself never makes a file.
+	f, err := os.OpenFile(name, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o644)
+	switch {
+	case err == nil:
+		if err := f.Close(); err != nil {
+			return fmt.Errorf("create database: %w", err)
+		}
+	case !errors.Is(err, fs.ErrExist):
+		return fmt.Errorf("create database: %w", err)
+	}
+	return nil
 }

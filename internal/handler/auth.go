@@ -7,10 +7,10 @@ import (
 	"net/url"
 	"time"
 
+	"github.com/barancezayirli/formward/internal/access"
 	"github.com/barancezayirli/formward/internal/auth"
 	"github.com/barancezayirli/formward/internal/flash"
 	"github.com/barancezayirli/formward/internal/ratelimit"
-	"github.com/barancezayirli/formward/internal/store"
 	"github.com/barancezayirli/formward/internal/urlsafe"
 )
 
@@ -20,8 +20,8 @@ import (
 // handler holding CreateUser is how a login page grows a registration path
 // nobody asked for.
 type AuthStore interface {
-	CheckPassword(username, password string) (store.User, error)
-	CreateSession(u store.User, expiry time.Duration) (string, error)
+	CheckPassword(username, password string) (access.User, error)
+	CreateSession(u access.User, expiry time.Duration) (string, error)
 	DeleteSession(token string) error
 }
 
@@ -129,7 +129,7 @@ func (h *AuthHandler) LoginSubmit(w http.ResponseWriter, r *http.Request) {
 	if err == nil {
 		token, err = h.Store.CreateSession(user, 30*24*time.Hour)
 	}
-	if errors.Is(err, store.ErrWrongPassword) {
+	if errors.Is(err, access.ErrWrongPassword) {
 		h.LoginGuard.RecordFailure(ip)
 		// A failed attempt keeps next, so a mistyped password does not lose the
 		// authorization the operator was in the middle of.

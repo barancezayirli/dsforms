@@ -13,6 +13,7 @@ import (
 
 	"github.com/go-chi/chi/v5"
 
+	"github.com/barancezayirli/formward/internal/access"
 	"github.com/barancezayirli/formward/internal/auth"
 	"github.com/barancezayirli/formward/internal/dbfail"
 	"github.com/barancezayirli/formward/internal/flash"
@@ -30,7 +31,7 @@ type inside struct {
 	s *store.Store
 	r *chi.Mux
 	// me is who asks, as the database has them.
-	me         store.User
+	me         access.User
 	limiter    *ratelimit.Limiter
 	submit     *SubmitHandler
 	quarantine *QuarantineHandler
