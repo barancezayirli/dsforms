@@ -164,8 +164,9 @@ A wrong address is still refused.
 names and words alone, so less waits in the quarantine for that reason.
 
 **Waitlists.** Someone who signs up again with other capitals in their address
-keeps their first place. Lists you have stay as they are. `{{name}}` in an email is
-now also filled when your form calls the field `Name` or `full_name`.
+keeps their first place. If a list has both spellings from before, both stay.
+`{{name}}` in an email is now also filled when your form calls the field `Name`
+or `full_name`.
 
 **The daily summary** goes out at 8:00 in the server's time zone, which is UTC in a
 container unless you [set another](operations.md#the-daily-summary). Before, it
