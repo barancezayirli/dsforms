@@ -431,3 +431,20 @@ func FuzzTheRootOfAnOrganization(f *testing.F) { // ORG-AC10
 		}
 	})
 }
+
+// TestWithin: where signing in may lead to in an organization.
+func TestWithin(t *testing.T) { // ORG-AC10
+	t.Parallel()
+	const dir = "/o/acme/admin"
+	for raw, want := range map[string]bool{
+		dir: true, dir + "/": true, dir + "/forms/f1?page=2#x": true, dir + "?next=/o/b": true,
+		"": false, "/admin": false, "/o/acme": false, "/o/acme/adminx": false, "/o/acme-2/admin": false,
+		dir + "/../../acme-2/admin": false, dir + "/%2e%2e/%2E%2E/acme-2/admin": false, dir + "/..%2f..%2facme-2": false,
+		dir + "/./forms": false, dir + "//forms": false, "//evil.example" + dir: false, "https://evil.example" + dir: false,
+		"javascript:alert(1)//o/acme/admin": false, dir + "/\t../x": false,
+	} {
+		if got := Within(raw, dir); got != want {
+			t.Errorf("ORG-AC10 Within(%q, %q) = %v, want %v", raw, dir, got, want)
+		}
+	}
+}

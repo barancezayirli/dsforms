@@ -7,7 +7,6 @@ import (
 	"net/http"
 	"slices"
 
-	"github.com/barancezayirli/formward/internal/flash"
 	"github.com/barancezayirli/formward/internal/screen"
 	"github.com/barancezayirli/formward/internal/store"
 	"github.com/go-chi/chi/v5"
@@ -167,12 +166,12 @@ func (h *QuarantineHandler) AddRule(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	flash.Set(w, h.SecretKey, kind, msg)
+	h.tell(w, kind, msg)
 	if held != "" {
-		backToMessage(w, r, held)
+		h.backToMessage(w, r, held)
 		return
 	}
-	http.Redirect(w, r, "/admin/rules", http.StatusSeeOther)
+	http.Redirect(w, r, h.Root+"/admin/rules", http.StatusSeeOther)
 }
 
 // DeleteRule removes a rule.
@@ -182,14 +181,14 @@ func (h *QuarantineHandler) DeleteRule(w http.ResponseWriter, r *http.Request) {
 	switch {
 	case err != nil:
 		log.Printf("rules: delete %s: %v", id, err)
-		flash.Set(w, h.SecretKey, "error", "That rule could not be removed.")
+		h.tell(w, "error", "That rule could not be removed.")
 	case !removed:
 		// Confirming a removal that did not happen leaves the operator believing
 		// the filter is configured differently than it is.
 		log.Printf("rules: delete %s: no such rule", id)
-		flash.Set(w, h.SecretKey, "error", "That rule no longer exists.")
+		h.tell(w, "error", "That rule no longer exists.")
 	default:
-		flash.Set(w, h.SecretKey, "success", "Rule removed.")
+		h.tell(w, "success", "Rule removed.")
 	}
-	http.Redirect(w, r, "/admin/rules", http.StatusSeeOther)
+	http.Redirect(w, r, h.Root+"/admin/rules", http.StatusSeeOther)
 }

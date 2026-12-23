@@ -26,10 +26,12 @@ type healthCheck func(context.Context) error
 var errStopping = errors.New("the program is stopping")
 
 // readsItsOwnBody names the addresses that set their own limit on what is sent
-// and read it themselves.
-func readsItsOwnBody(path string) bool {
-	return path == "/admin/backups/import" || path == "/mcp" ||
-		strings.HasPrefix(path, "/f/") || strings.HasPrefix(path, "/w/")
+// and read it themselves, among the pages at root.
+func readsItsOwnBody(root string) func(string) bool {
+	return func(path string) bool {
+		return path == root+"/admin/backups/import" || path == "/mcp" ||
+			strings.HasPrefix(path, "/f/") || strings.HasPrefix(path, "/w/")
+	}
 }
 
 // emptiesBrowserCache has the browser drop what it kept of this site, so that
@@ -44,8 +46,8 @@ func emptiesBrowserCache(next http.Handler) http.Handler {
 // requireSignIn lets in who is signed in. When that can't be checked, a browser
 // gets the page for a failure.
 func requireSignIn(s auth.SessionStore, base handler.Base) func(http.Handler) http.Handler {
-	return auth.RequireAuth(s, auth.TryLater(func(w http.ResponseWriter) {
-		handler.ErrorPage(w, base.Templates, "500.html", http.StatusServiceUnavailable, "database unavailable", base.AssetVer)
+	return auth.RequireAuth(s, base.Root, auth.TryLater(func(w http.ResponseWriter) {
+		handler.ErrorPage(w, base.Templates, "500.html", http.StatusServiceUnavailable, "database unavailable", base.AssetVer, base.Root)
 	}))
 }
 
@@ -58,12 +60,14 @@ func requireSignIn(s auth.SessionStore, base handler.Base) func(http.Handler) ht
 // package-level variable assigned later instead, which every router in the
 // process shared. Production builds one router, so only tests saw another
 // router's page, and they raced on the variable.
-func newRouter(healthy healthCheck, templates map[string]*template.Template) *chi.Mux {
+//
+// root is that of the pages mounted on it, for the links of the error pages.
+func newRouter(healthy healthCheck, templates map[string]*template.Template, root string) *chi.Mux {
 	r := chi.NewRouter()
 
 	assetVer := assetVersion()
 	render := func(w http.ResponseWriter, name string, status int, fallback string) {
-		handler.ErrorPage(w, templates, name, status, fallback, assetVer)
+		handler.ErrorPage(w, templates, name, status, fallback, assetVer, root)
 	}
 
 	// Recovery middleware — must be first so it wraps all other middleware
@@ -116,9 +120,10 @@ func newRouter(healthy healthCheck, templates map[string]*template.Template) *ch
 	// has exactly one owner rather than two that disagree, with the smaller
 	// silently winning and the larger one reading as a setting that does
 	// something.
+	ownBody := readsItsOwnBody(root)
 	r.Use(func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			if readsItsOwnBody(r.URL.Path) {
+			if ownBody(r.URL.Path) {
 				next.ServeHTTP(w, r)
 				return
 			}

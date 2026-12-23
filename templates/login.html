@@ -1,5 +1,5 @@
 {{template "bare-start" (dict "Title" "Login — Formward" "AssetVer" .AssetVer "Brand" true)}}
-<form class="card stack" method="POST" action="/admin/login">
+<form class="card stack" method="POST" action="{{$.Root}}/admin/login">
   {{if .Next}}<input type="hidden" name="next" value="{{.Next}}">{{end}}
   <h1>Sign in</h1>
   {{if .Locked}}{{template "notice" (dict "Kind" "error" "Text" "Too many failed attempts. Try again in 15 minutes.")}}{{end}}

@@ -2,7 +2,7 @@
 
 {{define "header-actions"}}
 {{if .Waitlists}}
-<a class="btn btn-primary" href="/admin/waitlists/new">
+<a class="btn btn-primary" href="{{$.Root}}/admin/waitlists/new">
   <svg class="i" aria-hidden="true"><use href="#ph-plus"/></svg>New waitlist
 </a>
 {{end}}
@@ -15,7 +15,7 @@
 <div class="grid grid-cards">
   {{range .Waitlists}}
   <div class="card card-form">
-    <a class="card-name" href="/admin/waitlists/{{.ID}}" dir="auto"><span class="list-name" title="{{.Name}}">{{.Name}}</span></a>
+    <a class="card-name" href="{{$.Root}}/admin/waitlists/{{.ID}}" dir="auto"><span class="list-name" title="{{.Name}}">{{.Name}}</span></a>
     <div class="muted mono truncate">/w/{{.ID}}</div>
 
     <div class="card-nums">
@@ -26,17 +26,17 @@
     </div>
 
     <div class="card-actions">
-      <a class="btn btn-secondary" href="/admin/waitlists/{{.ID}}">
+      <a class="btn btn-secondary" href="{{$.Root}}/admin/waitlists/{{.ID}}">
         <svg class="i" aria-hidden="true"><use href="#ph-list-numbers"/></svg>Signups
       </a>
-      <a class="btn btn-quiet" href="/admin/waitlists/{{.ID}}/edit">
+      <a class="btn btn-quiet" href="{{$.Root}}/admin/waitlists/{{.ID}}/edit">
         <svg class="i" aria-hidden="true"><use href="#ph-gear-six"/></svg>Settings
       </a>
     </div>
   </div>
   {{end}}
 
-  <a class="tile-new" href="/admin/waitlists/new">
+  <a class="tile-new" href="{{$.Root}}/admin/waitlists/new">
     <svg class="i" aria-hidden="true"><use href="#ph-plus"/></svg>
     <span>New waitlist</span>
   </a>
@@ -44,7 +44,7 @@
 
 {{else}}
 <div class="card">
-  {{template "empty" (dict "Icon" "users-three" "Title" "No waitlists yet" "Text" "Collect email addresses before you launch. Each person gets a position, and you can write to all of them." "Link" "/admin/waitlists/new" "LinkText" "Create a waitlist")}}
+  {{template "empty" (dict "Icon" "users-three" "Title" "No waitlists yet" "Text" "Collect email addresses before you launch. Each person gets a position, and you can write to all of them." "Link" (print $.Root "/admin/waitlists/new") "LinkText" "Create a waitlist")}}
 </div>
 {{end}}
 {{end}}

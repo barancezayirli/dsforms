@@ -41,7 +41,7 @@ func TestHealthzReportsAnUnusableDatabase(t *testing.T) {
 
 	r := newRouter(func(context.Context) error {
 		return errors.New("sql: database is closed")
-	}, nil)
+	}, nil, "")
 
 	req := httptest.NewRequest("GET", "/healthz", nil)
 	w := httptest.NewRecorder()
@@ -61,7 +61,7 @@ func TestHealthzReportsAnUnusableDatabase(t *testing.T) {
 func TestHealthz(t *testing.T) {
 	t.Parallel()
 
-	r := newRouter(alwaysHealthy, nil)
+	r := newRouter(alwaysHealthy, nil, "")
 
 	req := httptest.NewRequest("GET", "/healthz", nil)
 	w := httptest.NewRecorder()
@@ -77,7 +77,7 @@ func TestHealthz(t *testing.T) {
 
 func TestSecurityHeaders(t *testing.T) {
 	t.Parallel()
-	r := newRouter(alwaysHealthy, nil)
+	r := newRouter(alwaysHealthy, nil, "")
 	req := httptest.NewRequest("GET", "/healthz", nil)
 	w := httptest.NewRecorder()
 	r.ServeHTTP(w, req)
@@ -105,7 +105,7 @@ func TestSecurityHeaders(t *testing.T) {
 
 func TestMaxBytesReader(t *testing.T) {
 	t.Parallel()
-	r := newRouter(alwaysHealthy, nil)
+	r := newRouter(alwaysHealthy, nil, "")
 	// Add a test route that reads the body
 	r.Post("/test-body", func(w http.ResponseWriter, r *http.Request) {
 		_, err := io.ReadAll(r.Body)
@@ -157,7 +157,7 @@ func TestRateLimitMiddleware(t *testing.T) {
 
 func TestNotFoundHandler(t *testing.T) {
 	t.Parallel()
-	r := newRouter(alwaysHealthy, nil)
+	r := newRouter(alwaysHealthy, nil, "")
 	req := httptest.NewRequest("GET", "/nonexistent-route", nil)
 	w := httptest.NewRecorder()
 	r.ServeHTTP(w, req)
@@ -171,7 +171,7 @@ func TestNotFoundHandler(t *testing.T) {
 
 func TestRecoveryMiddleware(t *testing.T) {
 	t.Parallel()
-	r := newRouter(alwaysHealthy, nil)
+	r := newRouter(alwaysHealthy, nil, "")
 	r.Get("/panic-test", func(w http.ResponseWriter, r *http.Request) {
 		panic("test panic")
 	})
@@ -415,7 +415,7 @@ func TestErrorPagesRenderStyled404(t *testing.T) {
 	if err != nil {
 		t.Fatalf("parseTemplates: %v", err)
 	}
-	r := newRouter(alwaysHealthy, templates)
+	r := newRouter(alwaysHealthy, templates, "")
 
 	req := httptest.NewRequest("GET", "/nonexistent-route", nil)
 	w := httptest.NewRecorder()
@@ -498,7 +498,7 @@ func TestRecoveryRendersStyled500(t *testing.T) {
 	if err != nil {
 		t.Fatalf("parseTemplates: %v", err)
 	}
-	r := newRouter(alwaysHealthy, templates)
+	r := newRouter(alwaysHealthy, templates, "")
 
 	r.Get("/boom", func(w http.ResponseWriter, r *http.Request) { panic("boom") })
 
@@ -534,8 +534,8 @@ func TestRoutersDoNotShareErrorPages(t *testing.T) {
 	// Build order doesn't matter: with a shared page, whichever router did not
 	// set it last fails its row. The 404 was always per router; its rows are
 	// there to keep it that way.
-	plain := newRouter(alwaysHealthy, nil)
-	styled := newRouter(alwaysHealthy, templates)
+	plain := newRouter(alwaysHealthy, nil, "")
+	styled := newRouter(alwaysHealthy, templates, "")
 
 	for _, r := range []*chi.Mux{plain, styled} {
 		r.Get("/boom", func(w http.ResponseWriter, r *http.Request) { panic("boom") })
@@ -627,7 +627,7 @@ func TestErrorPagesFallBackPerTemplate(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			r := newRouter(alwaysHealthy, tt.templates)
+			r := newRouter(alwaysHealthy, tt.templates, "")
 			r.Get("/boom", func(w http.ResponseWriter, r *http.Request) { panic("boom") })
 			w := httptest.NewRecorder()
 			r.ServeHTTP(w, httptest.NewRequest("GET", tt.path, nil))

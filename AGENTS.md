@@ -506,6 +506,15 @@ both directions — over-sanitising silently breaks search for `O'Brien` and
 `Shell(w, r, title, active)` — on a path that renders, since it consumes the
 flash cookie — and render with `Render`.
 
+**Every address of the app is written behind the root of its organization.**
+`Root` is empty on a self-hosted install and `/o/<org>` on hosted, made by
+`urlsafe.Root` alone and never from anything a request brought. In a template it is
+`{{$.Root}}/admin/…`, or `(print $.Root "/admin/…")` for a part, and a part given a
+`dict` is given `Root` in it; in Go, `x.Root + "/admin/…"`. A script writes no
+address: it takes one from the page. A notice is left with `Base.tell`, so that it
+shows in its own organization. `root_guard_test.go` finds an address written any
+other way; the patterns in `routes.go` and lines of the log are free.
+
 **Mutations are POST-only**, inside the `auth.RequireAuth` group. There is no
 CSRF token; the session cookie is `SameSite=Lax` and that is the whole defence.
 The one exception is the OAuth consent form, which hands a credential to a third

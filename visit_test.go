@@ -134,7 +134,7 @@ func (v *visitor) holdFromBefore(s *store.Store) string {
 	}
 	v.hold(auth.OldCookieName, session)
 	sent := httptest.NewRecorder()
-	flash.Set(sent, strings.Repeat("a", 32), "success", "From before the upgrade.")
+	flash.Set(sent, strings.Repeat("a", 32), "", "success", "From before the upgrade.")
 	v.hold(flash.OldCookieName, sent.Result().Cookies()[0].Value)
 	return session
 }

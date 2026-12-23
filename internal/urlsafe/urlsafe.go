@@ -21,6 +21,7 @@ package urlsafe
 import (
 	"net/url"
 	"path"
+	"regexp"
 	"strings"
 )
 
@@ -111,7 +112,28 @@ func RelativePath(raw string) bool {
 
 // Root is what stands before /admin in the addresses of one organization,
 // "/o/<id>", and false for an id that is not one plain part of an address.
-func Root(id string) (root string, ok bool) { panic("todo") }
+func Root(id string) (root string, ok bool) {
+	if !plainID.MatchString(id) {
+		return "", false
+	}
+	return "/o/" + id, true
+}
+
+// plainID is what stands in an address, a page and a cookie as it is.
+var plainID = regexp.MustCompile(`^[A-Za-z0-9_-]{1,64}$`)
+
+// Within says whether a browser sent to raw stays at dir or below it. Ask
+// RelativePath too: this looks at the path alone. A path with "." or "..", an
+// encoded one included, or a second slash, is within nothing: a browser goes up
+// where the text does not seem to.
+func Within(raw, dir string) bool {
+	u, err := url.Parse(raw)
+	if err != nil || u.Host != "" || u.Scheme != "" {
+		return false
+	}
+	at := strings.TrimSuffix(u.Path, "/")
+	return path.Clean(u.Path) == at && (at == dir || strings.HasPrefix(at, dir+"/"))
+}
 
 // SameOrigin reports whether raw and anchor are absolute http(s) URLs sharing a
 // scheme, host and effective port.

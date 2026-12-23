@@ -1,7 +1,7 @@
 {{template "base" .}}
 
 {{define "header-actions"}}
-<a class="btn btn-secondary" href="/admin/forms/{{.Form.ID}}">
+<a class="btn btn-secondary" href="{{$.Root}}/admin/forms/{{.Form.ID}}">
   <svg class="i"><use href="#ph-tray"/></svg>Submissions
 </a>
 {{end}}
@@ -13,7 +13,7 @@
 
 <div class="row">
   <div class="col-main">
-    <form class="stack" method="POST" action="/admin/forms/{{.Form.ID}}/edit">
+    <form class="stack" method="POST" action="{{$.Root}}/admin/forms/{{.Form.ID}}/edit">
       <div class="card">
         <span class="card-title">Form</span>
         {{template "field" (dict "Name" "name" "Label" "Name" "Value" .Form.Name "Required" true "Autofocus" (.First "name") "Error" (.At "name"))}}
@@ -28,7 +28,7 @@
         <p class="card-body">
           Submissions scoring at or above this form's threshold are held for
           review rather than delivered. They stay recoverable in
-          <a class="link" href="/admin/quarantine">Quarantine</a>.
+          <a class="link" href="{{$.Root}}/admin/quarantine">Quarantine</a>.
         </p>
 
         <div class="field-choice field-choice-grid" role="group" aria-label="Spam sensitivity">
@@ -51,7 +51,7 @@
         <button class="btn btn-primary" type="submit">
           <svg class="i"><use href="#ph-check"/></svg>Save changes
         </button>
-        <a class="btn btn-secondary" href="/admin/forms">Cancel</a>
+        <a class="btn btn-secondary" href="{{$.Root}}/admin/forms">Cancel</a>
       </div>
     </form>
   </div>
@@ -72,7 +72,7 @@
       <!-- Tries the address that is saved, so the button goes while the field
            shows another. A script reports the result here; without one the
            answer is a page. -->
-      <form class="cluster" method="POST" action="/admin/forms/{{.Form.ID}}/test-webhook" data-test-webhook>
+      <form class="cluster" method="POST" action="{{$.Root}}/admin/forms/{{.Form.ID}}/test-webhook" data-test-webhook>
         <button class="btn btn-secondary" type="submit">
           <svg class="i"><use href="#ph-webhooks-logo"/></svg>Test webhook
         </button>
@@ -89,10 +89,10 @@
         the endpoint stops accepting new ones.
       </p>
       <div class="cluster">
-        <a class="btn btn-secondary" href="/admin/forms/{{.Form.ID}}/export">
+        <a class="btn btn-secondary" href="{{$.Root}}/admin/forms/{{.Form.ID}}/export">
           <svg class="i"><use href="#ph-file-csv"/></svg>Export CSV
         </a>
-        <form method="POST" action="/admin/forms/{{.Form.ID}}/delete"
+        <form method="POST" action="{{$.Root}}/admin/forms/{{.Form.ID}}/delete"
               data-confirm-title="{{.DeleteTitle}}" data-confirm="{{.DeleteQuestion}}">
           <button class="btn btn-danger" type="submit">
             <svg class="i"><use href="#ph-trash"/></svg>Delete form

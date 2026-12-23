@@ -123,7 +123,7 @@ func flashOf(t *testing.T, w *httptest.ResponseRecorder) (string, string) {
 	for _, c := range w.Result().Cookies() {
 		req.AddCookie(c)
 	}
-	return flash.Get(req, httptest.NewRecorder(), testSecretKey)
+	return flash.Get(req, httptest.NewRecorder(), testSecretKey, "")
 }
 
 type failingTokensStore struct {
@@ -177,7 +177,7 @@ func TestTokenPageDegradesWhenConnectedAppsCannotBeRead(t *testing.T) {
 		Base:         Base{Nav: s, SecretKey: testSecretKey, Templates: allTemplates(t)},
 	}
 	r := chi.NewRouter()
-	r.With(auth.RequireAuth(s, nil)).Get("/admin/tokens", th.Page)
+	r.With(auth.RequireAuth(s, "", nil)).Get("/admin/tokens", th.Page)
 
 	body := doAdminRequest(t, s, r, "GET", "/admin/tokens", "").Body.String()
 	if !strings.Contains(body, "Some data could not be loaded") {

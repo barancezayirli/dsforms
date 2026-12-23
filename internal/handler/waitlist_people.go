@@ -7,7 +7,6 @@ import (
 	"net/http"
 	"strconv"
 
-	"github.com/barancezayirli/formward/internal/flash"
 	"github.com/barancezayirli/formward/internal/sender"
 	"github.com/barancezayirli/formward/internal/store"
 	"github.com/go-chi/chi/v5"
@@ -133,8 +132,8 @@ func (h *WaitlistHandler) DeleteEntry(w http.ResponseWriter, r *http.Request) {
 	case err != nil:
 		h.broke(w, fmt.Errorf("waitlist delete entry %s/%s: %w", id, entryID, err))
 	default:
-		flash.Set(w, h.SecretKey, "success", "Person removed.")
-		to := "/admin/waitlists/" + id
+		h.tell(w, "success", "Person removed.")
+		to := h.Root + "/admin/waitlists/" + id
 		if page := pageAsked(r); page > 1 {
 			to += "?page=" + strconv.Itoa(page)
 		}

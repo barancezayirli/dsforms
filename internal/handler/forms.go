@@ -12,7 +12,6 @@ import (
 	"time"
 
 	"github.com/barancezayirli/formward/internal/access"
-	"github.com/barancezayirli/formward/internal/flash"
 	"github.com/barancezayirli/formward/internal/screen"
 	"github.com/barancezayirli/formward/internal/sender"
 	"github.com/barancezayirli/formward/internal/store"
@@ -293,8 +292,8 @@ func (h *AdminHandler) CreateForm(w http.ResponseWriter, r *http.Request) {
 		h.broke(w, fmt.Errorf("create form: %w", err))
 		return
 	}
-	flash.Set(w, h.SecretKey, "success", "Form created.")
-	http.Redirect(w, r, "/admin/forms/"+f.ID+"/edit", http.StatusFound)
+	h.tell(w, "success", "Form created.")
+	http.Redirect(w, r, h.Root+"/admin/forms/"+f.ID+"/edit", http.StatusFound)
 }
 
 // EditFormPage renders the form edit page.
@@ -369,8 +368,8 @@ func (h *AdminHandler) EditForm(w http.ResponseWriter, r *http.Request) {
 		log.Printf("edit form: update %s: %v", id, err)
 		h.refuse(w, r, typed, nil, notSaved)
 	default:
-		flash.Set(w, h.SecretKey, "success", "Saved.")
-		http.Redirect(w, r, "/admin/forms/"+id+"/edit", http.StatusFound)
+		h.tell(w, "success", "Saved.")
+		http.Redirect(w, r, h.Root+"/admin/forms/"+id+"/edit", http.StatusFound)
 	}
 }
 
@@ -383,8 +382,8 @@ func (h *AdminHandler) DeleteForm(w http.ResponseWriter, r *http.Request) {
 	case err != nil:
 		h.broke(w, fmt.Errorf("delete form %s: %w", id, err))
 	default:
-		flash.Set(w, h.SecretKey, "success", "Form deleted.")
-		http.Redirect(w, r, "/admin/forms", http.StatusFound)
+		h.tell(w, "success", "Form deleted.")
+		http.Redirect(w, r, h.Root+"/admin/forms", http.StatusFound)
 	}
 }
 
@@ -442,8 +441,8 @@ func (h *AdminHandler) TestWebhook(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		kind = "error"
 	}
-	flash.Set(w, h.SecretKey, kind, message)
-	http.Redirect(w, r, "/admin/forms/"+form.ID+"/edit", http.StatusSeeOther)
+	h.tell(w, kind, message)
+	http.Redirect(w, r, h.Root+"/admin/forms/"+form.ID+"/edit", http.StatusSeeOther)
 }
 
 // trier is a sender that also says when a delivery is uncertain.

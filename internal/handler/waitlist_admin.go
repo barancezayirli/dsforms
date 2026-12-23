@@ -6,7 +6,6 @@ import (
 	"log"
 	"net/http"
 
-	"github.com/barancezayirli/formward/internal/flash"
 	"github.com/barancezayirli/formward/internal/sender"
 	"github.com/barancezayirli/formward/internal/store"
 	"github.com/barancezayirli/formward/internal/urlsafe"
@@ -197,8 +196,8 @@ func (h *WaitlistHandler) Create(w http.ResponseWriter, r *http.Request) {
 		h.send(w, "waitlist_new.html", "base", http.StatusInternalServerError, data)
 		return
 	}
-	flash.Set(w, h.SecretKey, "success", "Waitlist created.")
-	http.Redirect(w, r, "/admin/waitlists/"+wl.ID+"/edit", http.StatusFound)
+	h.tell(w, "success", "Waitlist created.")
+	http.Redirect(w, r, h.Root+"/admin/waitlists/"+wl.ID+"/edit", http.StatusFound)
 }
 
 // getWaitlistOr404 fetches a waitlist, or answers that it is gone or can't be read.
@@ -256,8 +255,8 @@ func (h *WaitlistHandler) Edit(w http.ResponseWriter, r *http.Request) {
 		log.Printf("waitlist edit %s: %v", id, err)
 		h.refuse(w, r, wl, nil, notSaved)
 	default:
-		flash.Set(w, h.SecretKey, "success", "Saved.")
-		http.Redirect(w, r, "/admin/waitlists/"+id+"/edit", http.StatusFound)
+		h.tell(w, "success", "Saved.")
+		http.Redirect(w, r, h.Root+"/admin/waitlists/"+id+"/edit", http.StatusFound)
 	}
 }
 
@@ -282,7 +281,7 @@ func (h *WaitlistHandler) Delete(w http.ResponseWriter, r *http.Request) {
 	case err != nil:
 		h.broke(w, fmt.Errorf("waitlist delete %s: %w", id, err))
 	default:
-		flash.Set(w, h.SecretKey, "success", "Waitlist deleted.")
-		http.Redirect(w, r, "/admin/waitlists", http.StatusFound)
+		h.tell(w, "success", "Waitlist deleted.")
+		http.Redirect(w, r, h.Root+"/admin/waitlists", http.StatusFound)
 	}
 }

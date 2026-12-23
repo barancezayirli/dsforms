@@ -12,7 +12,7 @@
 <div class="card">
   <div>
     {{range .Rows}}
-    <a class="recent-row rule-b" data-live="row-{{.ID}}" href="/admin/forms/{{.FormID}}/submissions/{{.ID}}" data-drawer>
+    <a class="recent-row rule-b" data-live="row-{{.ID}}" href="{{$.Root}}/admin/forms/{{.FormID}}/submissions/{{.ID}}" data-drawer>
       <span class="recent-top">
         {{template "person" (dict "Row" true "Initial" .Initial "Name" .Name "Unread" (not .Read))}}
         <span dir="auto" class="tag tag-sm truncate result-form" title="{{.FormName}}">{{.FormName}}</span>
@@ -27,7 +27,7 @@
 
 {{else}}
 <div class="card">
-  {{template "empty" (dict "Under" true "Icon" "selection-slash" "Title" "Nothing matched" "Text" "No accepted submission contains all of those words. Held submissions are not searched — they have their own screen." "Link" "/admin/quarantine" "LinkText" "Check quarantine" "Quiet" true)}}
+  {{template "empty" (dict "Under" true "Icon" "selection-slash" "Title" "Nothing matched" "Text" "No accepted submission contains all of those words. Held submissions are not searched — they have their own screen." "Link" (print $.Root "/admin/quarantine") "LinkText" "Check quarantine" "Quiet" true)}}
 </div>
 {{end}}
 {{end}}

@@ -1,7 +1,7 @@
 {{template "base" .}}
 
 {{define "header-actions"}}
-<a class="btn btn-secondary" href="/admin/rules">
+<a class="btn btn-secondary" href="{{$.Root}}/admin/rules">
   <svg class="i" aria-hidden="true"><use href="#ph-sliders-horizontal"/></svg>Tune filter
 </a>
 {{end}}
@@ -15,7 +15,7 @@
 <!-- A button that makes a rule about the open message: Page, Held (its id),
      Kind, Type, Value, Note, Label and Icon. -->
 {{define "rule-button"}}
-<form method="POST" action="/admin/rules">
+<form method="POST" action="{{$.Root}}/admin/rules">
   <input type="hidden" name="kind" value="{{.Kind}}">
   <input type="hidden" name="type" value="{{.Type}}">
   <input type="hidden" name="value" value="{{.Value}}">
@@ -69,14 +69,14 @@
   <hr class="hr">
 
   <div class="held-actions">
-    <form method="POST" action="/admin/quarantine/{{.ID}}/restore">
+    <form method="POST" action="{{$.Root}}/admin/quarantine/{{.ID}}/restore">
       {{template "held-fields" $}}
       <input type="hidden" name="focus" value="{{$.Next}}">
       <button class="btn btn-primary btn-block" type="submit">
         <svg class="i" aria-hidden="true"><use href="#ph-arrow-u-up-left"/></svg>Not spam
       </button>
     </form>
-    <form method="POST" action="/admin/quarantine/delete{{$.ListPlace}}"
+    <form method="POST" action="{{$.Root}}/admin/quarantine/delete{{$.ListPlace}}"
           data-confirm="Delete this submission permanently?">
       <input type="hidden" name="ids" value="{{.ID}}">
       <button class="btn btn-danger btn-block" type="submit">
@@ -86,16 +86,16 @@
 
     {{$id := .ID}}
     {{with .Sender}}
-    {{template "rule-button" (dict "Page" $ "Held" $id "Kind" "block" "Type" "email" "Value" . "Note" "blocked from quarantine" "Icon" "user-minus" "Label" "Block this sender")}}
+    {{template "rule-button" (dict "Root" $.Root "Page" $ "Held" $id "Kind" "block" "Type" "email" "Value" . "Note" "blocked from quarantine" "Icon" "user-minus" "Label" "Block this sender")}}
     {{end}}
     {{if .IP}}
-    {{template "rule-button" (dict "Page" $ "Held" $id "Kind" "block" "Type" "ip" "Value" .IP "Note" "blocked from quarantine" "Icon" "prohibit" "Label" "Block this IP address")}}
+    {{template "rule-button" (dict "Root" $.Root "Page" $ "Held" $id "Kind" "block" "Type" "ip" "Value" .IP "Note" "blocked from quarantine" "Icon" "prohibit" "Label" "Block this IP address")}}
     {{end}}
     {{with .Sender}}
-    {{template "rule-button" (dict "Page" $ "Held" $id "Kind" "allow" "Type" "email" "Value" . "Note" "allowlisted from quarantine" "Icon" "user-check" "Label" "Always allow this sender")}}
+    {{template "rule-button" (dict "Root" $.Root "Page" $ "Held" $id "Kind" "allow" "Type" "email" "Value" . "Note" "allowlisted from quarantine" "Icon" "user-check" "Label" "Always allow this sender")}}
     {{end}}
 
-    <form method="POST" action="/admin/quarantine/{{.ID}}/report">
+    <form method="POST" action="{{$.Root}}/admin/quarantine/{{.ID}}/report">
       {{template "held-fields" $}}
       <button class="btn btn-quiet btn-block" type="submit">
         <svg class="i" aria-hidden="true"><use href="#ph-flag"/></svg>Report a mistake
@@ -123,7 +123,7 @@
   {{$count := ""}}{{if .HeldTotal}}{{$count = print (count .HeldTotal) " held"}}{{end}}
   {{template "page-head" (dict "Title" "Quarantine" "Count" $count "Text" (print "Auto-deleted after " .RetentionDays " days · threshold " .Threshold))}}
   {{if .HeldTotal}}
-  <form method="POST" action="/admin/quarantine/empty" data-confirm="{{.EmptyQuestion}}">
+  <form method="POST" action="{{$.Root}}/admin/quarantine/empty" data-confirm="{{.EmptyQuestion}}">
     <input type="hidden" name="shown" value="{{.Newest.Count}}">
     <input type="hidden" name="newest_since" value="{{.Newest.Since}}">
     <input type="hidden" name="newest_id" value="{{.Newest.ID}}">
@@ -143,7 +143,7 @@
 
 <!-- A form of its own, which the bar's buttons and each row's tick box name
      with form="". -->
-<form id="held-bulk" method="POST" action="/admin/quarantine/picked" hidden><button type="submit" formmethod="dialog" hidden></button>
+<form id="held-bulk" method="POST" action="{{$.Root}}/admin/quarantine/picked" hidden><button type="submit" formmethod="dialog" hidden></button>
   <input type="hidden" name="page" value="{{.Pager.Page}}">
   <input type="hidden" name="size" value="{{.Pager.PageSize}}">
 </form>
@@ -204,7 +204,7 @@
         </table>
       </div>
 
-      {{template "pager" (dict "Pager" .Pager "URL" .PagesURL "Rows" "/admin/quarantine")}}
+      {{template "pager" (dict "Pager" .Pager "URL" .PagesURL "Rows" (print $.Root "/admin/quarantine"))}}
     </div>
   </div>
 
@@ -220,7 +220,7 @@
 </div>
 {{end}}
 <div class="card">
-  {{template "empty" (dict "Under" true "Icon" "shield-check" "Title" "Quarantine is clear" "Text" (print "Nothing has crossed the threshold. Held submissions appear here with the score breakdown that put them there, and are deleted after " .RetentionDays " days.") "Link" "/admin/rules" "LinkText" "Tune the filter")}}
+  {{template "empty" (dict "Under" true "Icon" "shield-check" "Title" "Quarantine is clear" "Text" (print "Nothing has crossed the threshold. Held submissions appear here with the score breakdown that put them there, and are deleted after " .RetentionDays " days.") "Link" (print $.Root "/admin/rules") "LinkText" "Tune the filter")}}
 </div>
 {{end}}
 {{end}}

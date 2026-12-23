@@ -3,7 +3,7 @@
 {{define "content"}}
 {{template "page-head" (dict "Title" "New form" "Text" "A name and a notify address is all it needs.")}}
 
-<form class="stack narrow" method="POST" action="/admin/forms/new">
+<form class="stack narrow" method="POST" action="{{$.Root}}/admin/forms/new">
   <div class="card">
     {{template "field" (dict "Name" "name" "Label" "Name" "Value" .Form.Name "Required" true "Autofocus" .NameFocus "Placeholder" "Contact form" "Error" (.At "name"))}}
     {{template "field" (dict "Name" "email_to" "Label" "Notify address" "Type" "email" "Value" .Form.EmailTo "Placeholder" "you@example.com" "Hint" "Leave empty to store submissions without emailing anyone.")}}
@@ -16,7 +16,7 @@
     <button class="btn btn-primary" type="submit">
       <svg class="i"><use href="#ph-plus"/></svg>Create form
     </button>
-    <a class="btn btn-secondary" href="/admin/forms">Cancel</a>
+    <a class="btn btn-secondary" href="{{$.Root}}/admin/forms">Cancel</a>
   </div>
 </form>
 {{end}}

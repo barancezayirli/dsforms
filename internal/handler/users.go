@@ -10,7 +10,6 @@ import (
 
 	"github.com/barancezayirli/formward/internal/access"
 	"github.com/barancezayirli/formward/internal/auth"
-	"github.com/barancezayirli/formward/internal/flash"
 	"github.com/barancezayirli/formward/internal/sender"
 	"github.com/barancezayirli/formward/internal/store"
 	"github.com/go-chi/chi/v5"
@@ -143,8 +142,8 @@ func (h *UsersHandler) CreateUser(w http.ResponseWriter, r *http.Request) {
 
 	switch err := h.Store.CreateUser(username, password); {
 	case err == nil:
-		flash.Set(w, h.SecretKey, "success", "User added.")
-		http.Redirect(w, r, "/admin/users", http.StatusFound)
+		h.tell(w, "success", "User added.")
+		http.Redirect(w, r, h.Root+"/admin/users", http.StatusFound)
 	// Taken since it was asked for.
 	case strings.Contains(err.Error(), "UNIQUE constraint"):
 		h.Render(w, "users_new.html", page(mistakes{nameTaken}))
@@ -187,23 +186,23 @@ func (h *UsersHandler) DeleteUser(w http.ResponseWriter, r *http.Request) {
 
 	// Prevent self-deletion
 	if id == currentUser.ID {
-		flash.Set(w, h.SecretKey, "error", "You cannot delete your own account.")
-		http.Redirect(w, r, "/admin/users", http.StatusFound)
+		h.tell(w, "error", "You cannot delete your own account.")
+		http.Redirect(w, r, h.Root+"/admin/users", http.StatusFound)
 		return
 	}
 
 	if err := h.Store.DeleteUser(id); err != nil {
 		if strings.Contains(err.Error(), "cannot delete the last user") {
-			flash.Set(w, h.SecretKey, "error", "Cannot delete the last user.")
-			http.Redirect(w, r, "/admin/users", http.StatusFound)
+			h.tell(w, "error", "Cannot delete the last user.")
+			http.Redirect(w, r, h.Root+"/admin/users", http.StatusFound)
 			return
 		}
 		h.broke(w, fmt.Errorf("delete user %s: %w", id, err))
 		return
 	}
 
-	flash.Set(w, h.SecretKey, "success", "User deleted.")
-	http.Redirect(w, r, "/admin/users", http.StatusFound)
+	h.tell(w, "success", "User deleted.")
+	http.Redirect(w, r, h.Root+"/admin/users", http.StatusFound)
 }
 
 // AccountPage renders the current user's account/password page.
@@ -276,13 +275,13 @@ func (h *UsersHandler) UpdatePassword(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		// The password is stored, so this is not shown as a failed change.
 		log.Printf("create session after password change for %s error: %v", currentUser.ID, err)
-		http.Redirect(w, r, "/admin/login?password=changed", http.StatusFound)
+		http.Redirect(w, r, h.Root+"/admin/login?password=changed", http.StatusFound)
 		return
 	}
 
 	cookie := auth.CreateSessionCookie(newToken, h.BaseURL)
 	http.SetCookie(w, cookie)
 
-	flash.Set(w, h.SecretKey, "success", "Password updated.")
-	http.Redirect(w, r, "/admin/account", http.StatusFound)
+	h.tell(w, "success", "Password updated.")
+	http.Redirect(w, r, h.Root+"/admin/account", http.StatusFound)
 }
