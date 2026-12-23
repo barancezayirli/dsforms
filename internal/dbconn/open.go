@@ -9,7 +9,9 @@ import (
 	"io"
 	"io/fs"
 	"os"
+	"strconv"
 	"strings"
+	"time"
 
 	"github.com/barancezayirli/formward/internal/sqlfile"
 	_ "modernc.org/sqlite"
@@ -29,10 +31,10 @@ import (
 // after another, is all stored.
 //
 // mode=rw is what keeps SQLite from making a file that is not there.
-const (
-	turnWait   = "30000" // milliseconds
-	ourOptions = "mode=rw&_pragma=foreign_keys(1)&_pragma=journal_mode(WAL)&_pragma=busy_timeout(" + turnWait + ")&_txlock=immediate"
-)
+const turnWait = 30 * time.Second
+
+var ourOptions = "mode=rw&_pragma=foreign_keys(1)&_pragma=journal_mode(WAL)&_pragma=busy_timeout(" +
+	strconv.FormatInt(turnWait.Milliseconds(), 10) + ")&_txlock=immediate"
 
 // idleConnections is how many connections a pool keeps for the next to ask. SQLite
 // looks at the log as it opens one, and on a slow disk that waits for seconds behind a
@@ -113,10 +115,25 @@ func OpenFile(path string) (*sql.DB, *Connector, error) {
 	pool := &Connector{address: openedWith(name, options)}
 	db := sql.OpenDB(pool)
 	db.SetMaxIdleConns(idleConnections)
-	if err := db.Ping(); err != nil {
+	if err := ping(db); err != nil {
 		return nil, nil, errors.Join(fmt.Errorf("open database: %w", err), db.Close())
 	}
 	return db, pool, nil
+}
+
+// ping opens the first connection of a pool. A file that is not in WAL mode yet is
+// made one by it, and of two that do that at once SQLite refuses one straight away,
+// whatever its busy_timeout. That one asks again, for as long as a write waits for
+// its turn; after that the refusal is the answer.
+func ping(db *sql.DB) error {
+	over := time.Now().Add(turnWait)
+	for pause := time.Millisecond; ; pause = min(2*pause, 100*time.Millisecond) {
+		err := db.Ping()
+		if err == nil || !Busy(err) || time.Now().After(over) {
+			return err
+		}
+		time.Sleep(pause)
+	}
 }
 
 // Create makes the file at name, which is a plain path, when nothing has that name.

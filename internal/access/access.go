@@ -50,8 +50,10 @@ func FirstAdmin(db *sql.DB) error {
 			return fmt.Errorf("hash default password: %w", err)
 		}
 		id := uuid.New().String()
+		// Another may have made one since the count: the server and a command beside it.
 		_, err = db.Exec(
-			"INSERT INTO users (id, username, password, is_default_password) VALUES (?, ?, ?, 1)",
+			"INSERT INTO users (id, username, password, is_default_password) "+
+				"SELECT ?, ?, ?, 1 WHERE NOT EXISTS (SELECT 1 FROM users)",
 			id, "admin", string(hash),
 		)
 		if err != nil {
