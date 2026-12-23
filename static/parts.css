@@ -50,17 +50,20 @@
 
 /* — list: a table on a wide screen, stacked rows on a phone — */
 .list-wrap { overflow-x: auto; margin: 0 -26px; padding: 0 26px; }
-/* Separate, with no room between: a cell in collapsed borders has no round
-   corners, and a marked row has its round ends from its outer cells. */
-.list { width: 100%; border-collapse: separate; border-spacing: 0; font-size: 14px; }
+.list { width: 100%; border-collapse: collapse; font-size: 14px; }
 .list th { text-align: left; font-size: 13px; font-weight: 500; color: var(--quiet); padding: 7px 6px; white-space: nowrap; }
 .list td { padding: 11px 6px; vertical-align: middle; }
 /* With two columns each has its half: a long text in one does not squeeze the
    words of the other. */
 .list th:first-child:nth-last-child(2) { width: 50%; }
 .list thead tr, .list tbody tr { background: linear-gradient(var(--line), var(--line)) no-repeat bottom / 100% 1px; }
-.list tbody tr:hover { background: var(--wash-2); }
-.list tbody tr.on { background: var(--blue-row); }
+/* A marked row of a table has its tint on its cells, which have the round ends:
+   Firefox never cuts a row's background by the radius of its cells. A stacked
+   row has the tint itself, since its cells leave gaps between them. */
+.list tbody tr:hover { background: none; }
+.list tbody tr:hover > td { background: var(--wash-2); }
+.list tbody tr.on { background: none; }
+.list tbody tr.on > td { background: var(--blue-row); }
 .list tbody tr.on .tag { background: var(--sheet); }
 .list tbody tr:hover td:first-child, .list tbody tr.on td:first-child { border-radius: var(--radius-md) 0 0 var(--radius-md); }
 .list tbody tr:hover td:last-child, .list tbody tr.on td:last-child { border-radius: 0 var(--radius-md) var(--radius-md) 0; }
@@ -76,6 +79,10 @@
   .list:not(.list-rows), .list:not(.list-rows) :is(tbody, tr, td) { display: block; }
   .list:not(.list-rows) thead { display: none; }
   .list:not(.list-rows) tbody tr { padding: 10px 0; }
+  .list:not(.list-rows) tbody tr:hover { background: var(--wash-2); }
+  .list:not(.list-rows) tbody tr:hover > td { background: none; }
+  .list:not(.list-rows) tbody tr.on { background: var(--blue-row); }
+  .list:not(.list-rows) tbody tr.on > td { background: none; }
   .list:not(.list-rows) td { padding: 3px 0; overflow-wrap: anywhere; }
   .list:not(.list-rows) td:empty { display: none; }
   .list:not(.list-rows) .nowrap, .list:not(.list-rows) .truncate { white-space: normal; }
@@ -119,6 +126,10 @@
   .list-rows .cell-signals { grid-area: signals; }
   /* Its box to tick keeps its own place for a finger. */
   .list-rows .field-tick { min-width: 44px; min-height: 44px; z-index: 1; }
+  .list-rows tbody tr:hover { background: var(--wash-2); }
+  .list-rows tbody tr:hover > td { background: none; }
+  .list-rows tbody tr.on { background: var(--blue-row); }
+  .list-rows tbody tr.on > td { background: none; }
   /* A tinted row, the open one, keeps what it holds off its edges. */
   .list-rows tbody tr:hover, .list-rows tbody tr.on { margin-inline: -8px; padding-inline: 8px; border-radius: var(--radius-md); }
 }
