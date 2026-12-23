@@ -211,6 +211,18 @@ func TestAnAddressWithoutAFormIsTakenBack(t *testing.T) { // ORG-AC19, ORG-AC18,
 	f.is("ORG-AC19 with waitlists that can't be read", f.list(-1, "SELECT id FROM addresses WHERE organization_id = ? AND kind = 'waitlist' AND gone = 0 ORDER BY id", f.ids[0]), "w0, zz-w-new")
 }
 
+// TestTheAddressesOfWhatIsThereStay, however old they are.
+func TestTheAddressesOfWhatIsThereStay(t *testing.T) { // ORG-AC19, ORG-AC18
+	t.Parallel()
+	f := newFolder(t, 1)
+	r := f.starts(setup{})
+	for _, after := range []time.Duration{2 * time.Hour, day, 300 * day} {
+		f.later(night.Add(after))
+		r.round()
+		f.is(fmt.Sprintf("ORG-AC19 after %v these are there", after), f.list(-1, "SELECT kind || ' ' || id FROM addresses WHERE gone = 0 ORDER BY id"), "form f0, waitlist w0")
+	}
+}
+
 // TestAPlanThatCanNotBeReadLosesNothing: nothing is let in or deleted there, and the others
 // have their round.
 func TestAPlanThatCanNotBeReadLosesNothing(t *testing.T) { // ORG-AC23, ORG-AC20, E15
@@ -382,6 +394,9 @@ func TestTheLogOfANight(t *testing.T) { // ORG-AC23, ORG-AC27, E14
 	}
 	for _, n := range []int{0, 2, 3, 4} {
 		f.is(fmt.Sprintf("E14 organization %d has", n), f.where(n), "m1 in, s1 in")
+	}
+	if !strings.Contains(said, "organizations 5, failed 3,") {
+		t.Errorf("E14 of five one can't be opened and two fail, and the log says:\n%s", said)
 	}
 	f.roundWas("E14 with some that failed", night)
 

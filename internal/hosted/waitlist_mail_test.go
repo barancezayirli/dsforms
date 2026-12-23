@@ -181,6 +181,40 @@ func TestManyWithEmailsStayUnderTheNumberThatMayBeOpen(t *testing.T) { // ORG-AC
 	r.forgets("ORG-AC30 after them", "")
 }
 
+// TestEmailsLeaveHalfTheRoomToVisitors: many have emails to send, and the mail server answers
+// none of them for a while. However often it looks, no more than half of those that may be
+// open are opened for that.
+func TestEmailsLeaveHalfTheRoomToVisitors(t *testing.T) { // ORG-AC30, E12
+	t.Parallel()
+	const many, open = 9, 6
+	f := newFolder(t, many)
+	var all []int
+	for n := range many {
+		f.writes(n, 1)
+		all = append(all, n)
+	}
+	f.due(night, all...)
+	r := f.starts(setup{open: open, polls: day})
+	answers := make(chan struct{})
+	f.answers(func(string) error { <-answers; return nil })
+	ctx, done := context.WithTimeout(context.Background(), 10*time.Second) // for one that waits for a place
+	defer done()
+	for look := range 3 {
+		r.SendMail(ctx)
+		if got := len(strings.Fields(r.opened())); got > open/2 || got == 0 {
+			t.Errorf("E12 after look %d of the emails %d were opened, want %d of %d at most", look+1, got, open/2, open)
+		}
+	}
+	close(answers)
+	if err := support.Until("each to have its email", func() (bool, string, error) {
+		r.SendMail(context.Background())
+		got := len(f.asTold())
+		return got >= many, fmt.Sprint(got), nil
+	}); err != nil {
+		t.Error(err)
+	}
+}
+
 // TestAnEmailIsNotedBeforeItIsQueued: where it can't be noted it is not queued, and whoever
 // writes it is told.
 func TestAnEmailIsNotedBeforeItIsQueued(t *testing.T) { // ORG-AC30, E4

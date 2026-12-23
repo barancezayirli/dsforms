@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -242,7 +243,7 @@ func TestAfterAStopNothingMoreIsDeleted(t *testing.T) { // E13, ORG-AC23, ORG-AC
 	f.holds(0, old, store.Allow(old, 9, 9, theirDays), "h-old")
 	f.holds(0, old, store.Allowance{}, "u-old")
 	f.allows(0, 0)
-	stopped := func(at int) (steps, writes, tasks int, c *folder) {
+	stopped := func(at int) (steps, writes, tasks int, early bool, c *folder) { // early: before its task began
 		c = f.copied(t)
 		r := c.starts(setup{ends: -1, nightly: []hosted.Nightly{{Name: "zz", Do: func(context.Context, *orgs.Org) error { tasks++; return nil }}}})
 		gone := func() (n int) {
@@ -252,27 +253,94 @@ func TestAfterAStopNothingMoreIsDeleted(t *testing.T) { // E13, ORG-AC23, ORG-AC
 		before := -1 // until the stop
 		r.life.each = func() {
 			if r.life.at == at {
-				before = gone()
+				before, early = gone(), tasks == 0
 				r.work.Stop()
 			}
 		}
 		steps = r.lives(func() { r.Round(context.Background()) })
 		if at > steps { // it was done sooner this time
-			return steps, 0, tasks, c
+			return steps, 0, tasks, false, c
 		}
-		return steps, gone() - max(before, 0), tasks, c
+		return steps, gone() - max(before, 0), tasks, early, c
 	}
-	steps, all, tasks, _ := stopped(0)
+	steps, all, tasks, _, _ := stopped(0)
 	if all != 3 || tasks != 1 || steps < 10 {
 		t.Fatalf("with no stop %d are deleted in %d steps, and %d tasks are done; want 3 and 1", all, steps, tasks)
 	}
 	for at := steps; at > 0; at -= 2 {
-		_, gone, tasks, c := stopped(at)
+		_, gone, tasks, early, c := stopped(at)
 		if gone > 1 {
 			t.Errorf("E13 stopped at step %d of %d it still deletes %d times, want once at most", at, steps, gone)
 		}
-		if !c.lastRound().IsZero() && at < steps-3 {
-			t.Errorf("ORG-AC27 stopped at step %d of %d it is a whole round, with %d tasks done", at, steps, tasks)
+		if early && (tasks > 0 || !c.lastRound().IsZero()) {
+			t.Errorf("ORG-AC27 stopped at step %d of %d, before its task, the round was whole at %v, and %d tasks were done; want none", at, steps, c.lastRound(), tasks)
 		}
 	}
+}
+
+// TestAfterAStopNothingElseBegins: a notice is under way as the stop comes, or a task of the
+// night. It is done to its end, no other message or task is begun, and the next start does the rest.
+func TestAfterAStopNothingElseBegins(t *testing.T) { // E13, ORG-AC20
+	t.Parallel()
+	for _, who := range []string{look, round} {
+		t.Run("a notice of "+who, func(t *testing.T) {
+			t.Parallel()
+			f := waiting(t, "m1", "m2", "m3", "s1", "s2")
+			f.allows(0, 9)
+			var r *running
+			f.answers(func(string) error { r.work.Stop(); return nil })
+			r = f.starts(setup{})
+			r.sendsBy(who)
+			if got := f.asTold(); len(got) == 0 || slices.ContainsFunc(got, func(line string) bool { return !strings.HasSuffix(line, " m1") }) {
+				t.Errorf("E13 stopped with the first notice of m1 under way, these went out: %q, want none of another", got)
+			}
+			r.stops()
+			f.answers(nil)
+			f.later(night.Add(time.Minute))
+			r = f.starts(setup{})
+			r.looks()
+			r.round()
+			f.hasTold("ORG-AC20 after the next start", append(both(0, "m1", "m2", "m3"), welcomed("s1", "s2")...)...)
+		})
+	}
+	t.Run("a task", func(t *testing.T) {
+		t.Parallel()
+		f := newFolder(t, 2)
+		done := 0
+		var r *running
+		task := hosted.Nightly{Name: "zz", Do: func(context.Context, *orgs.Org) error { done++; r.work.Stop(); return nil }}
+		r = f.starts(setup{nightly: []hosted.Nightly{task, task}})
+		r.round()
+		if done != 1 {
+			t.Errorf("E13 stopped with the first task under way, %d were done, want it alone", done)
+		}
+		f.roundWas("ORG-AC27 one that was cut short is none:", time.Time{})
+	})
+}
+
+// TestTheLogSaysOnceWhatALookCanNotDo: it looks each minute, and would say it each minute.
+// Once that has gone well, the next time is news again.
+func TestTheLogSaysOnceWhatALookCanNotDo(t *testing.T) { // E14, E15
+	if !ownprocess.Is(t) { // it reads the log
+		return
+	}
+	f := waiting(t, "m1")
+	f.allows(0, 5)
+	r := f.starts(setup{})
+	const breaks, ends = "ALTER TABLE tally RENAME TO zz_tally; CREATE VIEW tally AS SELECT * FROM zz_none", "DROP VIEW tally; ALTER TABLE zz_tally RENAME TO tally"
+	says := func(when string, want int) {
+		t.Helper()
+		said := ownprocess.Logged(func() { r.looks(); r.looks(); r.looks() })
+		if got := strings.Count(said, f.ids[0]); got != want {
+			t.Errorf("E14 %s three looks say of the organization %d times what they can't do, want %d:\n%s", when, got, want, said)
+		}
+	}
+	f.sql(0, breaks)
+	says("with a database that can't be written", 1)
+	f.sql(0, ends)
+	says("with all well", 0)
+	f.comes(0, 0, night.Add(-day), "m2")
+	f.sql(0, breaks)
+	f.allows(0, 6)
+	says("when it can't be written again", 1)
 }
