@@ -40,6 +40,9 @@ type OAuthHandler struct {
 	Consent oauth.ConsentSigner
 }
 
+// forApps is why the addresses an app calls ask nothing of a role.
+const forApps = "an app, before anybody has signed in for it"
+
 // Mount registers the OAuth routes. One function for main.go and the tests, so
 // the routes under test are the routes that ship. requireAuth guards the
 // consent page; limit rate-limits the endpoints anyone on the internet can call.
@@ -52,23 +55,24 @@ func (h *OAuthHandler) Mount(r chi.Router, requireAuth, limit func(http.Handler)
 	// clients that do not follow resource_metadata; it describes the same
 	// resource, which a client that insists the root document name the origin
 	// will reject — such a client still finds the suffixed one first.
-	r.Handle(oauth.PathResourceMetadata, prm)
-	r.Handle(oauth.PathResourceMetadata+oauth.PathMCP, prm)
+	Open(r, forApps).Handle(oauth.PathResourceMetadata, prm)
+	Open(r, forApps).Handle(oauth.PathResourceMetadata+oauth.PathMCP, prm)
 
 	r.Group(func(r chi.Router) {
 		r.Use(cors)
-		r.Get(oauth.PathServerMetadata, h.ServerMetadata)
-		r.With(limit).Post(oauth.PathRegister, h.Register)
-		r.With(limit).Post(oauth.PathToken, h.Token)
+		Open(r, forApps).Get(oauth.PathServerMetadata, h.ServerMetadata)
+		Open(r.With(limit), forApps).Post(oauth.PathRegister, h.Register)
+		Open(r.With(limit), forApps).Post(oauth.PathToken, h.Token)
 		for _, p := range []string{oauth.PathServerMetadata, oauth.PathRegister, oauth.PathToken} {
-			r.Options(p, func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(http.StatusNoContent) })
+			Open(r, forApps).Options(p, func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(http.StatusNoContent) })
 		}
 	})
 
 	r.Group(func(r chi.Router) {
 		r.Use(requireAuth)
-		r.Get(oauth.PathAuthorize, h.AuthorizePage)
-		r.Post(oauth.PathAuthorize, h.AuthorizeSubmit)
+		connecting := Open(r, "approving an app of one's own, which every role may")
+		connecting.Get(oauth.PathAuthorize, h.AuthorizePage)
+		connecting.Post(oauth.PathAuthorize, h.AuthorizeSubmit)
 	})
 }
 

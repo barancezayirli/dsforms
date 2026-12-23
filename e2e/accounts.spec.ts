@@ -1,12 +1,10 @@
 import type { BrowserContext, Page } from '@playwright/test';
-import { tooPale } from './support/drawn.ts';
-import { expectAccessible, expectFitForAFinger, expectNoSidewaysScroll, narrow, wide } from './support/expect.ts';
 import { expect, onlyOnTheService, passphrase, test as ofTheService, type Hosted } from './support/hosted.ts';
-import { byKeyboard } from './support/keyboard.ts';
 import { keptMail, silentMail, type KeptMail } from './support/mailserver.ts';
 import { main } from './support/parts.ts';
 import { canBeWrong, wordsOf, wordsOfTheService, wordsOn } from './support/program.ts';
-import { tabTo, themeOf } from './support/read.ts';
+import { tabTo } from './support/read.ts';
+import { looksRight } from './support/state.ts';
 
 // The accounts of the hosted service in a browser (ORG-R1 to R4): each state as it is drawn (auth.signup, auth.verify,
 // auth.forgot, auth.reset, confirm.link, auth.login and settings.account), and the ways through them without a script
@@ -28,24 +26,6 @@ const test = ofTheService.extend<{ mail: KeptMail; signedIn: Page }>({
 
 const [ada, newOne, moved] = ['ada@example.com', 'new@example.com', 'moved@example.com'];
 const chosen = 'a passphrase of hers';
-
-/** Fails on what is wrong with the state that is open, light and dark, in the narrowest window and in a wide one. */
-async function looksRight(page: Page, state: string) {
-  for (const size of [narrow, wide]) {
-    await page.setViewportSize(size);
-    for (const colorScheme of ['light', 'dark'] as const) {
-      await page.emulateMedia({ colorScheme });
-      await test.step(`${state}, ${size.width} px, ${colorScheme}`, async () => {
-        expect(await themeOf(page)).toBe(colorScheme);
-        await expectNoSidewaysScroll(page);
-        await expectAccessible(page, { contrast: false });
-        expect(await tooPale(page), 'too pale').toEqual([]);
-      });
-    }
-    if (size === narrow) await expectFitForAFinger(main(page), { atLeast: 1 });
-    else expect(await byKeyboard(page, 'main'), `${state}, by keyboard`).toEqual([]);
-  }
-}
 
 const heading = (page: Page, name: string) => expect(main(page).getByRole('heading', { name, exact: true })).toBeVisible();
 const button = (page: Page, name: string) => main(page).getByRole('button', { name, exact: true });

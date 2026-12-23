@@ -32,6 +32,7 @@ var Pages = []Page{
 	{File: "tokens.html"},
 	{File: "token_new.html"},
 	{File: "backups.html"},
+	{File: "role_no.html"},
 	{File: "login.html", Bare: true},
 	{File: "oauth_consent.html", Bare: true},
 	{File: "success.html", Bare: true},

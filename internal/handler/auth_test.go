@@ -16,6 +16,7 @@ import (
 	"github.com/barancezayirli/formward/internal/access"
 	"github.com/barancezayirli/formward/internal/auth"
 	"github.com/barancezayirli/formward/internal/ratelimit"
+	"github.com/barancezayirli/formward/internal/roles"
 	"github.com/barancezayirli/formward/internal/store"
 	"github.com/barancezayirli/formward/testdata/upgrade/support"
 )
@@ -47,6 +48,7 @@ func setupAuthWith(t *testing.T, now *time.Time, seen func(*store.Store) AuthSto
 		Store: seen(s),
 		Base: Base{
 			Nav:       s,
+			Everyone:  roles.Everything(),
 			SecretKey: testSecretKey,
 			BaseURL:   "https://example.com",
 			Templates: allTemplates(t),

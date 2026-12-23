@@ -119,35 +119,41 @@ func (a *Accounts) sweep() {
 	}
 }
 
+// signedInToNothing is why no page here asks anything of a role: it is for somebody who is
+// not signed in yet, and about their own account.
+const signedInToNothing = "one's own account, before signing in"
+
 // Routes registers the pages. readable refuses a form that can't be read.
 func (a *Accounts) Routes(r chi.Router, readable func(http.Handler) http.Handler) {
 	r.Group(func(r chi.Router) {
 		r.Use(readable)
-		r.Get("/signup", a.signUpPage)
-		r.Post("/signup", a.createAccount)
-		r.Get("/forgot", a.forgotPage)
-		r.Post("/forgot", a.forgot)
-		r.Get("/verify", a.waitingPage)
-		r.Post("/verify/again", a.sendAgain)
+		open := handler.Open(r, signedInToNothing)
+		open.Get("/signup", a.signUpPage)
+		open.Post("/signup", a.createAccount)
+		open.Get("/forgot", a.forgotPage)
+		open.Post("/forgot", a.forgot)
+		open.Get("/verify", a.waitingPage)
+		open.Post("/verify/again", a.sendAgain)
 	})
 	// What holds the secret of a link, or follows from one, is kept by no browser and
 	// named to nobody.
 	r.Group(func(r chi.Router) {
 		r.Use(unkept)
-		r.Get("/verify/done", a.verifiedPage)
-		r.Get("/reset/done", a.resetDonePage)
-		r.Get("/address/done", a.changedPage)
+		open, sent := handler.Open(r, signedInToNothing), handler.Open(r.With(readable), signedInToNothing)
+		open.Get("/verify/done", a.verifiedPage)
+		open.Get("/reset/done", a.resetDonePage)
+		open.Get("/address/done", a.changedPage)
 		for _, at := range []string{"/verify/", "/verify/{secret}"} {
-			r.Get(at, a.confirmPage(service.VerifyEmail))
-			r.With(readable).Post(at, a.confirm(service.VerifyEmail))
+			open.Get(at, a.confirmPage(service.VerifyEmail))
+			sent.Post(at, a.confirm(service.VerifyEmail))
 		}
 		for _, at := range []string{"/address/", "/address/{secret}"} {
-			r.Get(at, a.confirmPage(service.ChangeEmail))
-			r.With(readable).Post(at, a.confirm(service.ChangeEmail))
+			open.Get(at, a.confirmPage(service.ChangeEmail))
+			sent.Post(at, a.confirm(service.ChangeEmail))
 		}
 		for _, at := range []string{"/reset/", "/reset/{secret}"} {
-			r.Get(at, a.resetPage)
-			r.With(readable).Post(at, a.reset)
+			open.Get(at, a.resetPage)
+			sent.Post(at, a.reset)
 		}
 	})
 }

@@ -9,6 +9,7 @@ import (
 
 	"github.com/barancezayirli/formward/internal/auth"
 	"github.com/barancezayirli/formward/internal/ratelimit"
+	"github.com/barancezayirli/formward/internal/roles"
 	"github.com/barancezayirli/formward/internal/store"
 	"github.com/go-chi/chi/v5"
 )
@@ -44,6 +45,7 @@ func overviewRouter(t *testing.T, s *store.Store) *chi.Mux {
 		Store: s,
 		Base: Base{
 			Nav:       s,
+			Everyone:  roles.Everything(),
 			SecretKey: testSecretKey,
 			BaseURL:   "https://example.com",
 			Templates: map[string]*template.Template{"home.html": page},

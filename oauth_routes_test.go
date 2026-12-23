@@ -17,6 +17,7 @@ import (
 
 	"github.com/barancezayirli/formward/internal/auth"
 	"github.com/barancezayirli/formward/internal/config"
+	"github.com/barancezayirli/formward/internal/roles"
 	"github.com/barancezayirli/formward/internal/store"
 	"github.com/go-chi/chi/v5"
 	mcpauth "github.com/modelcontextprotocol/go-sdk/auth"
@@ -41,6 +42,7 @@ func oauthRouterWith(t *testing.T, base string, oauthOn bool, templates map[stri
 			MCPEnabled: true, MCPOAuth: oauthOn,
 		},
 		templates: templates,
+		everyone:  roles.Everything(),
 	})
 	return r, s
 }

@@ -11,6 +11,7 @@ import (
 
 	"github.com/barancezayirli/formward/internal/access"
 	"github.com/barancezayirli/formward/internal/auth"
+	"github.com/barancezayirli/formward/internal/roles"
 	"github.com/barancezayirli/formward/internal/store"
 )
 
@@ -31,6 +32,7 @@ func setupUsersWith(t *testing.T, seen func(*store.Store) UsersStore) (*store.St
 		Store: seen(s),
 		Base: Base{
 			Nav:       s,
+			Everyone:  roles.Everything(),
 			SecretKey: "test-secret-key-32-chars-long!!",
 			BaseURL:   "https://example.com",
 			Templates: allTemplates(t),

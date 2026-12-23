@@ -19,6 +19,7 @@ import (
 	"github.com/barancezayirli/formward/internal/config"
 	"github.com/barancezayirli/formward/internal/handler"
 	"github.com/barancezayirli/formward/internal/mail"
+	"github.com/barancezayirli/formward/internal/roles"
 	"github.com/barancezayirli/formward/internal/safe"
 	"github.com/barancezayirli/formward/internal/screen"
 	"github.com/barancezayirli/formward/internal/store"
@@ -234,6 +235,7 @@ func main() {
 		worker:     worker,
 		work:       work,
 		root:       root,
+		everyone:   roles.Everything(),
 	})
 
 	listenAndServe(cfg.ListenAddr, r, work, stopping, cutSending)

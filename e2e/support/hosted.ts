@@ -2,6 +2,7 @@
 import { execFileSync } from 'node:child_process';
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 import type { BrowserContext, BrowserContextOptions } from '@playwright/test';
 import { startApp, type App, type StartOptions } from './app.ts';
 import { test as base } from './test.ts';
@@ -39,6 +40,8 @@ export interface Hosted extends App {
   at(organization: string, path?: string): string;
   /** The session of somebody, by email, as the cookie of a browser that is signed in. */
   session(email: string): string;
+  /** Gives somebody another role in an organization while the service runs, which nobody tells it. */
+  becomes(email: string, organization: string, role: Role): void;
 }
 
 /** Fills an empty folder, and says what is in it. */
@@ -79,6 +82,15 @@ export async function startHosted(holds: Holds, { env, ...options }: Omit<StartO
     id,
     at: (organization: string, path = '/admin') => `/o/${id(organization)}${path}`,
     session: (email: string) => found(made.sessions, email, 'person'),
+    becomes: (email: string, organization: string, role: Role) => {
+      const db = new DatabaseSync(join(app.folder, 'hosted', 'service.db'), { timeout: 5_000 });
+      try {
+        const { changes } = db.prepare('UPDATE members SET role = ? WHERE organization_id = ? AND user_id = (SELECT id FROM users WHERE username = ?)').run(role, id(organization), email);
+        if (changes !== 1) throw new Error(`${email} is not in ${organization}`);
+      } finally {
+        db.close();
+      }
+    },
   });
 }
 
@@ -123,6 +135,25 @@ export const onlyOnTheService: {
     'account.html': { says: ['Email', 'We send a link to the new address first.', 'Change email'], wrong: ['email', 'email_password'] },
   },
 };
+
+/** Mia is a member of an organization with nothing in it, and of one with a form and a waitlist that nobody has written to. */
+export const nothingYet: Holds = {
+  organizations: [{ name: 'Cargo' }, { name: 'Dockside', forms: [{ id: 'dock-form', name: 'Berths' }], waitlists: [{ id: 'dock-list', name: 'Moorings' }] }].map((o) => ({
+    ...o, members: [{ email: 'ada@example.com', role: 'owner' as const }, { email: 'mia@example.com', role: 'member' as const }],
+  })),
+};
+
+/**
+ * What a template says to a member where there is nothing yet, and where in `nothingYet`. An install has no member, so
+ * pages.spec.ts leaves these words out, for that template alone, and roles.spec.ts looks for each on the service.
+ */
+export const emptyForAMember = [
+  { template: 'home.html', in: 'Cargo', path: '/admin', says: ['No messages yet', 'When a form is set up, its messages show here.'] },
+  { template: 'dashboard.html', in: 'Cargo', path: '/admin/forms', says: ['When a form is set up, its messages show here.'] },
+  { template: 'waitlists.html', in: 'Cargo', path: '/admin/waitlists', says: ['When a waitlist is set up, the people on it show here.'] },
+  { template: 'form_detail.html', in: 'Dockside', path: '/admin/forms/dock-form', says: ['They show here as they arrive.'] },
+  { template: 'waitlist_detail.html', in: 'Dockside', path: '/admin/waitlists/dock-list', says: ['People show here from number 1 as they join.'] },
+];
 
 /** What a spec of the hosted service imports. Every page is watched, as in support/test.ts. */
 export const test = base.extend<OfTheService>({

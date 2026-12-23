@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/barancezayirli/formward/internal/access"
+	"github.com/barancezayirli/formward/internal/roles"
 	"github.com/barancezayirli/formward/internal/sender"
 	"github.com/barancezayirli/formward/internal/store"
 	"github.com/barancezayirli/formward/internal/underway"
@@ -143,6 +144,11 @@ func (h *QuarantineHandler) Restore(w http.ResponseWriter, r *http.Request) {
 func (h *QuarantineHandler) Picked(w http.ResponseWriter, r *http.Request) {
 	do := r.PostFormValue("do")
 	ids := r.PostForm["ids"]
+	// The route asks for marking; which button was pressed says whether this deletes.
+	if do == "delete" && !h.Can(r, roles.Delete) {
+		h.turnAway(w, r, roles.Delete)
+		return
+	}
 	switch {
 	case len(ids) == 0:
 		h.tell(w, "error", nothingTicked)

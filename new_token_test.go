@@ -14,6 +14,7 @@ import (
 	"github.com/barancezayirli/formward/internal/access"
 	"github.com/barancezayirli/formward/internal/config"
 	"github.com/barancezayirli/formward/internal/ownprocess"
+	"github.com/barancezayirli/formward/internal/roles"
 	"github.com/barancezayirli/formward/internal/store"
 )
 
@@ -180,7 +181,7 @@ func TestANewTokenIsWrittenNowhereButOnItsPage(t *testing.T) { // GRD-AC28: no c
 	// Kept in memory alone: started again, it can't be shown.
 	to = makesToken(t, v, "Second")
 	templates := shippedTemplates(t)
-	v.r = routes(serverDeps{store: s, templates: templates, cfg: config.Config{BaseURL: site, SecretKey: strings.Repeat("a", 32), RateBurst: 100, RatePerMinute: 600, MCPEnabled: true, MCPOAuth: true}})
+	v.r = routes(serverDeps{store: s, templates: templates, everyone: roles.Everything(), cfg: config.Config{BaseURL: site, SecretKey: strings.Repeat("a", 32), RateBurst: 100, RatePerMinute: 600, MCPEnabled: true, MCPOAuth: true}})
 	saysItIsOver(t, "started again", v.get(to))
 }
 

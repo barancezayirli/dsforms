@@ -1,6 +1,6 @@
 import type { Browser, Page } from '@playwright/test';
 import type { App } from './support/app.ts';
-import { onlyOnTheService } from './support/hosted.ts';
+import { emptyForAMember, onlyOnTheService } from './support/hosted.ts';
 import { openState } from './support/open.ts';
 import { everything, pages, templates, type State } from './support/pages.ts';
 import { canBeWrong, registered, templateFiles, wordsOf, wordsOn } from './support/program.ts';
@@ -29,6 +29,8 @@ const shared: Record<string, string[]> = {
   'parts.html': ['quarantine, the worst one', 'form settings, a question with a title', 'waitlist settings', 'form, a page in the middle', 'message, over its list', 'message, hidden instructions'],
   'access_fields.html': ['new token', 'new token, with mistakes', 'new token, the forms can not be read'],
   'waitlist_fields.html': ['new waitlist'],
+  // Only the hosted service has somebody whose role is too small: roles.spec.ts.
+  'role_no.html': [],
 };
 /** Words that no state of an app can show here, each with why. */
 const unseen: Record<string, string> = {
@@ -61,7 +63,7 @@ test.describe('GRD-R11: every state a template can be in is on the list', () => 
       let seen = '';
       for (const state of looks) seen += await wordsIn(browser, await at(state), state, allowStatus);
       const there = onlyOnTheService.partsOf[file];
-      const missing = wordsOf(file).filter((words) => !seen.includes(words) && !(words in unseen) && !there?.says.includes(words));
+      const missing = wordsOf(file).filter((words) => !seen.includes(words) && !(words in unseen) && !there?.says.includes(words) && !emptyForAMember.some((e) => e.template === file && e.says.includes(words)));
       expect(missing, `words of templates/${file} that no state on the list shows: add the state to support/pages.ts`).toEqual([]);
       const wrong = canBeWrong(file).filter((name) => !seen.includes(`${name}-error`) && !there?.wrong?.includes(name));
       expect(wrong, 'fields that can be wrong, and are in no state on the list').toEqual([]);

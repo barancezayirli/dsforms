@@ -17,6 +17,7 @@ import (
 	"github.com/barancezayirli/formward/internal/access"
 	"github.com/barancezayirli/formward/internal/auth"
 	"github.com/barancezayirli/formward/internal/mcpserver"
+	"github.com/barancezayirli/formward/internal/roles"
 	"github.com/barancezayirli/formward/internal/store"
 	"github.com/barancezayirli/formward/testdata/upgrade/support"
 )
@@ -62,6 +63,7 @@ func setupTokensWith(t *testing.T, wrap func(*store.Store) TokensStore) (*store.
 		TTLDays: 0,
 		Base: Base{
 			Nav:       s,
+			Everyone:  roles.Everything(),
 			SecretKey: testSecretKey,
 			BaseURL:   "https://example.com",
 			Templates: templates,
@@ -92,7 +94,7 @@ func setupTokensRealForm(t *testing.T) (*store.Store, *chi.Mux) {
 	th := &TokensHandler{
 		Store: s2, TTLDays: 0,
 		Base: Base{
-			Nav: s2, SecretKey: testSecretKey, BaseURL: "https://example.com",
+			Nav: s2, Everyone: roles.Everything(), SecretKey: testSecretKey, BaseURL: "https://example.com",
 			Templates: map[string]*template.Template{
 				"tokens.html":    allTemplates(t)["tokens.html"],
 				"token_new.html": allTemplates(t)["token_new.html"],
@@ -240,7 +242,7 @@ func TestTokenFormOffersEveryScope(t *testing.T) {
 	}
 
 	data := tokenFormData{
-		PageData:     PageData{Title: "New API token", Active: "tokens"},
+		PageData:     PageData{Title: "New API token", Active: "tokens", Who: roles.Everything()},
 		accessFields: newAccessFields(accessChoice{Scopes: []string{}}, nil),
 	}
 
@@ -482,7 +484,7 @@ func TestTokenFormStatesWhatEachScopeRisks(t *testing.T) {
 
 	tmpl := allTemplates(t)["token_new.html"]
 	data := tokenFormData{
-		PageData:     PageData{Title: "New API token", Active: "tokens"},
+		PageData:     PageData{Title: "New API token", Active: "tokens", Who: roles.Everything()},
 		accessFields: newAccessFields(accessChoice{Scopes: []string{"read"}}, nil),
 	}
 

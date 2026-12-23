@@ -33,6 +33,7 @@ What else holds since the strict review, in `hosted_day_test.go` where nothing e
 | How long an email may be (AC2) | `notOne` and `longest` in the service |
 | Every post comes from the service's own pages, but for `fromAnywhere` (AC34) | TestEveryPostOfTheServiceComesFromItsOwnPages walks the route table: the door's handler stays a `chi.Router` |
 | Cookies, rounds, the log, a password of another account | `internal/hosted`: from TestThePasswordOfAnotherAccountIsNoneHere on; TestNoSecretIsInTheLog |
+| With roles (T8) | the door's routes say why they ask for no role, one's own account is every role's (`roles_routes_test.go`, TestEveryRoleHasAnAccountOfItsOwn); `looksRight` of `e2e/support/state.ts` looks at a state whole, for both specs |
 | One width and one gap for the button of every state | `accounts.spec.ts`, the way through all of them |
 
 A rough build in a throwaway copy turned all green, three times with `-race`; none takes 8 s. 51 lines broken there one by one were each noticed.

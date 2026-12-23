@@ -14,6 +14,7 @@ import (
 	"github.com/barancezayirli/formward/internal/config"
 	"github.com/barancezayirli/formward/internal/mail"
 	"github.com/barancezayirli/formward/internal/postbox"
+	"github.com/barancezayirli/formward/internal/roles"
 	"github.com/barancezayirli/formward/internal/store"
 	"github.com/barancezayirli/formward/testdata/upgrade/support"
 	"github.com/go-chi/chi/v5"
@@ -33,7 +34,7 @@ func mailRouter(t *testing.T, as ...*postbox.Box) (*chi.Mux, *store.Store, *post
 	m := &mail.Mailer{Host: box.Host, Port: box.Port, From: "Boxworks <hello@boxworks.example>", BaseURL: site}
 	worker := &broadcaster.Worker{Store: s, Mailer: m, BatchSize: 10, MaxAttempts: 3}
 	return routes(serverDeps{
-		store: s, templates: templates, mailer: m, sendMailer: m, worker: worker,
+		store: s, templates: templates, mailer: m, sendMailer: m, worker: worker, everyone: roles.Everything(),
 		cfg: config.Config{BaseURL: site, SecretKey: strings.Repeat("a", 32), RateBurst: 100, RatePerMinute: 600},
 	}), s, box, worker
 }

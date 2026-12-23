@@ -25,7 +25,7 @@
      it is the reason of; Focus, on the one that says what an action did */}}
 {{define "notice"}}
 <div class="notice notice-{{.Kind}}" {{with .ID}}id="{{.}}"{{end}} {{if eq .Kind "error"}}role="alert"{{else}}role="status"{{end}} {{if .Focus}}tabindex="-1" autofocus{{end}}>
-  <svg class="i" aria-hidden="true"><use href="#ph-{{if eq .Kind "info"}}check-circle{{else if eq .Kind "warning"}}shield-warning{{else}}warning{{end}}"/></svg>
+  <svg class="i" aria-hidden="true"><use href="#ph-{{if .Icon}}{{.Icon}}{{else if eq .Kind "info"}}check-circle{{else if eq .Kind "warning"}}shield-warning{{else}}warning{{end}}"/></svg>
   <span>{{.Text}}</span>
   {{if .Link}}<a class="notice-link" href="{{.Link}}">{{.LinkText}}</a>{{end}}
 </div>
@@ -33,7 +33,8 @@
 
 {{/* empty: Block (the link as wide as the sheet); Words, a sentence after Text, parts of it set apart (Strong); Icon, Title, Text, Link and LinkText; Under, on a page that has a
      main heading of its own; Quiet, for a second button; Wide, Key and After,
-     one sentence about a key, which a narrow screen leaves out */}}
+     one sentence about a key, which a narrow screen leaves out; Names, people in
+     bold after Text (each a Before and a Name), and Then, what follows them */}}
 {{define "empty"}}
 <div class="empty">
   {{with .Icon}}<span class="empty-icon" aria-hidden="true"><svg class="i"><use href="#ph-{{.}}"/></svg></span>{{end}}

@@ -22,6 +22,7 @@ import (
 	"github.com/barancezayirli/formward/internal/flash"
 	"github.com/barancezayirli/formward/internal/handler"
 	"github.com/barancezayirli/formward/internal/ownprocess"
+	"github.com/barancezayirli/formward/internal/roles"
 	accounts "github.com/barancezayirli/formward/internal/service"
 	"github.com/barancezayirli/formward/internal/store"
 )
@@ -509,6 +510,9 @@ func TestEveryPageThatBreaksSaysSomethingWentWrong(t *testing.T) {
 	r, s := oauthRouterWith(t, site, true, templates)
 	v := admin(t, r)
 	fill(t, v, s)
+	// Nobody said what who signs in here may do, so a page that asks is not theirs.
+	nothing, _ := testRouterWith(t, func(d *serverDeps) { d.templates, d.everyone = templates, roles.Who{} })
+	keptOut := admin(t, nothing)
 	find := func(path, pattern string) string {
 		t.Helper()
 		m := regexp.MustCompile(pattern).FindString(must(t, v.get(path), 200).body)
@@ -538,6 +542,7 @@ func TestEveryPageThatBreaksSaysSomethingWentWrong(t *testing.T) {
 		path  string
 		form  url.Values // sent, when there is one: the page comes back with what is wrong in it
 		piece bool       // for the side panel
+		by    *visitor   // who asks, when not v
 	}
 	page := func(path string) ask { return ask{path: path} }
 	piece := func(path string) ask { return ask{path: path, piece: true} }
@@ -564,6 +569,7 @@ func TestEveryPageThatBreaksSaysSomethingWentWrong(t *testing.T) {
 		"tokens.html":            {page("/admin/tokens")},
 		"token_new.html":         {page("/admin/tokens/new"), piece("/admin/tokens/new"), sent("/admin/tokens", url.Values{"name": {""}})},
 		"backups.html":           {page("/admin/backups")},
+		"role_no.html":           {{path: "/admin/rules", by: keptOut}},
 		"login.html":             {page("/admin/login")},
 		"oauth_consent.html":     {page(askForAccess(t, v)), page("/oauth/authorize?client_id=unknown")},
 		"success.html":           {page("/success")},
@@ -609,7 +615,7 @@ func TestEveryPageThatBreaksSaysSomethingWentWrong(t *testing.T) {
 			if one.form != nil {
 				method, body = "POST", one.form.Encode()
 			}
-			by, path := v, one.path
+			by, path := cmp.Or(one.by, v), one.path
 			if rest, there := strings.CutPrefix(path, service); there {
 				by, path = stranger, rest
 			}
