@@ -99,6 +99,9 @@
     }
     if (e.key === 'Escape') {
       if ($('#drawer-root .drawer')) { closeDrawer(false); return; }
+      // The menu of organizations, before the whole menu: it stands in it.
+      var switcher = $('details[data-switch][open]');
+      if (switcher) { switcher.open = false; $('summary', switcher).focus(); return; }
       if (menuOpen()) setMenu(false);
       return;
     }

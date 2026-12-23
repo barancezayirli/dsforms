@@ -1,0 +1,365 @@
+package hosted
+
+// The pages of an organization (its settings, and leaving it), making one, and the menu
+// that changes between them.
+
+import (
+	"errors"
+	"fmt"
+	"log"
+	"net/http"
+	"slices"
+	"strings"
+
+	"github.com/barancezayirli/formward/internal/auth"
+	"github.com/barancezayirli/formward/internal/flash"
+	"github.com/barancezayirli/formward/internal/handler"
+	"github.com/barancezayirli/formward/internal/roles"
+	"github.com/barancezayirli/formward/internal/service"
+	"github.com/barancezayirli/formward/internal/sqlfile"
+	"github.com/barancezayirli/formward/internal/store"
+	"github.com/barancezayirli/formward/internal/urlsafe"
+)
+
+// Organization answers the pages of one organization and of its people. A request reaches
+// it with a member of the organization, in the role that the front door read for it.
+type Organization struct {
+	handler.Base
+	ID       string
+	Accounts *Accounts
+	Main     *service.Main
+	Store    *store.Store // the organization's own database
+}
+
+// The words of a role.
+type roleSays struct{ title, one, can string }
+
+var saysOf = map[service.Role]roleSays{
+	service.Owner:  {"Owner", "an owner", "Everything, the plan too"},
+	service.Admin:  {"Admin", "an admin", "Forms, waitlists, people and settings"},
+	service.Member: {"Member", "a member", "Read and mark messages"},
+}
+
+const (
+	onlyOwner = "You are the only owner. To leave, make someone else an owner first."
+	freeOne   = "You have a free organization already."
+)
+
+// whyNot is what to change in a name that was refused, or "".
+func whyNot(err error) string {
+	switch {
+	case errors.Is(err, service.ErrNoName):
+		return "Type a name to go on."
+	case errors.Is(err, service.ErrLongName):
+		return "A name has at most 60 letters."
+	case errors.Is(err, service.ErrNameIsALink):
+		return "A name can't be a web address. Leave the dot out."
+	case errors.Is(err, service.ErrNameIsHidden):
+		return "A name has no line breaks and no hidden signs."
+	}
+	return ""
+}
+
+func (o *Organization) broke(w http.ResponseWriter, err error) {
+	log.Print(err)
+	handler.ErrorPage(w, o.Templates, "500.html", http.StatusInternalServerError, "Something went wrong", o.AssetVer, o.Root)
+}
+
+// tell leaves a notice for the next page below root.
+func (o *Organization) tell(w http.ResponseWriter, root, kind, words string) {
+	flash.Set(w, o.SecretKey, root, kind, words)
+}
+
+// back leads to a page of the organization, with a notice.
+func (o *Organization) back(w http.ResponseWriter, r *http.Request, to, kind, words string) {
+	o.tell(w, o.Root, kind, words)
+	http.Redirect(w, r, to, http.StatusSeeOther)
+}
+
+// people is everybody in the organization, and whoever sent the request among them.
+func (o *Organization) people(r *http.Request) (all []service.Membership, me service.Membership, owners []string, err error) {
+	user, _ := auth.UserFromContext(r.Context())
+	if all, err = o.Main.Members(o.ID); err != nil {
+		return nil, me, nil, err
+	}
+	for _, one := range all {
+		if one.UserID == user.ID {
+			me = one
+		}
+		if one.Role == service.Owner {
+			owners = append(owners, one.Email)
+		}
+	}
+	if me.UserID == "" {
+		return nil, me, nil, fmt.Errorf("organization %s: %w", o.ID, service.ErrNotFound)
+	}
+	return all, me, owners, nil
+}
+
+// telling names the forms whose new messages go to an address, or nothing.
+func (o *Organization) telling(email string) (names string, several bool, err error) {
+	forms, err := o.Store.FormsTelling(email)
+	if err != nil {
+		return "", false, err
+	}
+	all := make([]string, len(forms))
+	for i, f := range forms {
+		all[i] = handler.Isolate(f.Name)
+	}
+	return sqlfile.List(all), len(all) > 1, nil
+}
+
+// willStop is what a question says of the forms that write to whoever is about to be out.
+func willStop(whose, names string, several bool) string {
+	switch {
+	case names == "":
+		return ""
+	case several:
+		return " " + whose + " address is taken off " + names + ", which then send no email."
+	}
+	return " " + whose + " address is taken off " + names + ", which then sends no email."
+}
+
+// settle takes the addresses of who is out off the forms, and says what became of the
+// forms named. kind is that of the notice.
+func (o *Organization) settle(whose, names string, several bool) (kind, words string) {
+	err := SettleLeavers(o.Main, o.ID, o.Store)
+	if err != nil {
+		log.Print(err) // the night's round tries again
+	}
+	switch {
+	case names == "":
+		return "success", ""
+	case err != nil:
+		return "error", " " + whose + " address could not be taken off " + names + " yet. Change it on each form."
+	case several:
+		return "success", " " + whose + " address was taken off " + names + ", which send no email now."
+	}
+	return "success", " " + whose + " address was taken off " + names + ", which sends no email now."
+}
+
+// Settings shows the organization: to owners and admins with what they may change.
+func (o *Organization) Settings(w http.ResponseWriter, r *http.Request) {
+	o.settings(w, r, nil, nil, "")
+}
+
+// settings is that page. typed is what stands in the field where it is not the name.
+func (o *Organization) settings(w http.ResponseWriter, r *http.Request, typed *string, wrong handler.Mistakes, failed string) {
+	organization, err := o.Main.Organization(o.ID)
+	if err != nil {
+		o.broke(w, err)
+		return
+	}
+	_, me, owners, err := o.people(r)
+	if err != nil {
+		o.broke(w, err)
+		return
+	}
+	names, several, err := o.telling(me.Email)
+	if err != nil {
+		o.broke(w, err)
+		return
+	}
+	d := handler.OrganizationData{PageData: o.Shell(w, r, "Organization", "organization"), Name: organization.Name,
+		Typed: organization.Name, Edits: o.Can(r, roles.Name), Owners: owners, Mistakes: wrong, Error: failed,
+		Role:  saysOf[me.Role].title + ": read and mark messages",
+		Alone: me.Role == service.Owner && len(owners) == 1,
+		Ask: "You lose access at once, and your tokens and connected apps for it end. Invites you sent that still wait end too. Its forms and messages stay." +
+			willStop("Your", names, several)}
+	if typed != nil {
+		d.Typed = *typed
+	}
+	d.You = "You are " + saysOf[me.Role].one + "."
+	if d.Alone {
+		d.You = "You are the owner."
+	}
+	o.Render(w, "organization.html", d)
+}
+
+// Rename gives the organization another name.
+func (o *Organization) Rename(w http.ResponseWriter, r *http.Request) {
+	typed := r.PostFormValue("name")
+	err := o.Main.RenameOrganization(o.ID, typed)
+	switch why := whyNot(err); {
+	case why != "":
+		o.settings(w, r, &typed, handler.Mistakes{{Field: "name", Text: why}}, "")
+	case err != nil:
+		log.Print(err)
+		o.settings(w, r, &typed, nil, "Your changes were not saved. Try again.")
+	default:
+		o.back(w, r, o.Root+"/admin/organization", "success", "Saved.")
+	}
+}
+
+// Leave takes whoever asks out of the organization, and leads to another of theirs.
+func (o *Organization) Leave(w http.ResponseWriter, r *http.Request) {
+	user, _ := auth.UserFromContext(r.Context())
+	organization, err := o.Main.Organization(o.ID)
+	if err != nil {
+		o.broke(w, err)
+		return
+	}
+	names, several, err := o.telling(user.Username)
+	if err != nil {
+		o.broke(w, err)
+		return
+	}
+	switch err := o.Main.RemoveMember(o.ID, user.ID, user.ID); {
+	case errors.Is(err, service.ErrLastOwner):
+		o.back(w, r, o.Root+"/admin/organization", "error", onlyOwner)
+		return
+	case errors.Is(err, service.ErrNotFound):
+		o.NotFound(w, r)
+		return
+	case err != nil:
+		o.broke(w, err)
+		return
+	}
+	kind, said := o.settle("Your", names, several)
+	// Out already: whatever fails from here, the next page says so.
+	root := ""
+	next, err := o.Main.LastUsed(user.ID)
+	if err == nil {
+		root, _ = urlsafe.Root(next)
+	} else if !errors.Is(err, service.ErrNotFound) {
+		log.Print(err)
+	}
+	o.tell(w, root, kind, "You left "+handler.Isolate(organization.Name)+"."+said)
+	http.Redirect(w, r, root+"/admin", http.StatusSeeOther)
+}
+
+// NewPage asks for the name of a further organization.
+func (o *Organization) NewPage(w http.ResponseWriter, r *http.Request) {
+	user, _ := auth.UserFromContext(r.Context())
+	has, err := o.Main.HasFreeOne(user.ID)
+	if err != nil {
+		o.broke(w, err)
+		return
+	}
+	o.newPage(w, r, has, "", nil)
+}
+
+func (o *Organization) newPage(w http.ResponseWriter, r *http.Request, full bool, typed string, wrong handler.Mistakes) {
+	d := handler.NewOrganizationData{PageData: o.Shell(w, r, "New organization", "organization"), Typed: typed, Mistakes: wrong}
+	if full {
+		d.Box = o.Accounts.noSecondOne()
+	}
+	o.Render(w, "organization_new.html", d)
+}
+
+// Create makes a further organization and leads there.
+func (o *Organization) Create(w http.ResponseWriter, r *http.Request) {
+	o.Accounts.create(w, r, o.newPage)
+}
+
+func (a *Accounts) noSecondOne() map[string]any {
+	return handler.MoreBox("buildings", "", freeOne, a.Contact)
+}
+
+// create makes an organization of the name that was typed, and leads to it. again answers
+// with the page that was sent from, where none is made.
+func (a *Accounts) create(w http.ResponseWriter, r *http.Request, again func(w http.ResponseWriter, r *http.Request, full bool, typed string, wrong handler.Mistakes)) {
+	user, _ := auth.UserFromContext(r.Context())
+	typed := r.PostFormValue("name")
+	made, err := a.Store.CreateOrganization(typed, user.ID)
+	if why := whyNot(err); why != "" {
+		again(w, r, false, typed, handler.Mistakes{{Field: "name", Text: why}})
+		return
+	}
+	if errors.Is(err, service.ErrOneOnFirstPlan) {
+		again(w, r, true, typed, nil)
+		return
+	}
+	if err == nil {
+		err = a.Make(made.ID) // one that is left out is made at the next opening
+	}
+	root, ok := urlsafe.Root(made.ID)
+	if err == nil && !ok {
+		err = errors.New("a new organization has no address")
+	}
+	if err != nil {
+		a.broke(w, err)
+		return
+	}
+	http.Redirect(w, r, root+"/admin", http.StatusSeeOther)
+}
+
+// NoOrganization answers whoever is signed in and is in none: they name their first.
+func (a *Accounts) NoOrganization(w http.ResponseWriter, r *http.Request) {
+	full := false
+	if user, ok := auth.UserFromContext(r.Context()); ok {
+		var err error
+		if full, err = a.Store.HasFreeOne(user.ID); err != nil {
+			a.broke(w, err)
+			return
+		}
+	}
+	a.namePage(w, r, full, "", nil)
+}
+
+// CreateFirst makes the organization that whoever is in none has named.
+func (a *Accounts) CreateFirst(w http.ResponseWriter, r *http.Request) {
+	a.create(w, r, a.namePage)
+}
+
+func (a *Accounts) namePage(w http.ResponseWriter, r *http.Request, full bool, typed string, wrong handler.Mistakes) {
+	_, notice := flash.Get(r, w, a.SecretKey, a.root)
+	d := handler.NameData{AssetVer: a.AssetVer, Root: a.root, Notice: notice, Typed: typed, Mistakes: wrong}
+	if full {
+		d.Box = a.noSecondOne()
+	}
+	a.page(w, "organization_name.html", http.StatusOK, d)
+}
+
+// Places is the menu that changes between organizations, of one person as they look at one:
+// theirs by name, and the invites that wait for their email.
+func Places(main *service.Main, open, userID string) ([]handler.MenuPlace, error) {
+	mine, err := main.MembershipsOf(userID)
+	if err != nil {
+		return nil, err
+	}
+	invites, err := main.InvitesTo(userID)
+	if err != nil {
+		return nil, err
+	}
+	var places []handler.MenuPlace
+	add := func(organization string, invite string) error {
+		o, err := main.Organization(organization)
+		if err != nil {
+			return err
+		}
+		root, ok := urlsafe.Root(o.ID)
+		if !ok {
+			return fmt.Errorf("organization %q has no address", o.ID)
+		}
+		place := handler.MenuPlace{Name: o.Name, Href: root + "/admin", Open: invite == "" && o.ID == open}
+		if invite != "" {
+			place.Href, place.Invite = "/invite?id="+invite, true
+		}
+		places = append(places, place)
+		return nil
+	}
+	for _, one := range mine {
+		if err := add(one.Organization, ""); err != nil {
+			return nil, err
+		}
+	}
+	for _, one := range invites {
+		if slices.ContainsFunc(mine, func(m service.Membership) bool { return m.Organization == one.Organization }) {
+			continue
+		}
+		if err := add(one.Organization, one.ID); err != nil {
+			return nil, err
+		}
+	}
+	slices.SortStableFunc(places, func(a, b handler.MenuPlace) int {
+		if a.Invite != b.Invite {
+			if a.Invite {
+				return 1
+			}
+			return -1
+		}
+		return strings.Compare(strings.ToLower(a.Name), strings.ToLower(b.Name))
+	})
+	return places, nil
+}

@@ -44,6 +44,25 @@
         {{if .Version}}<span class="nav-badge">{{.Version}}</span>{{end}}
         <a class="btn btn-quiet btn-icon menu-close" href="#" data-menu-close aria-label="Close menu"><svg class="i"><use href="#ph-x"/></svg></a>
       </div>
+      {{- if .Places}}
+
+      <!-- Where else there is to go. It opens without the script; the script closes it with Escape. -->
+      <details class="nav-group" data-switch>
+        <summary class="nav-item on" title="{{.OpenPlace.Name}}">
+          <span class="person-face" aria-hidden="true">{{initial .OpenPlace.Name}}</span><span class="label truncate" dir="auto">{{.OpenPlace.Name}}</span><span class="nav-badge"><svg class="i" aria-hidden="true"><use href="#ph-caret-down"/></svg></span>
+        </summary>
+        {{- range .Places}}
+        <a class="nav-item" href="{{.Href}}" title="{{.Name}}" {{if .Open}}aria-current="true"{{end}}>
+          <svg class="i" aria-hidden="true"><use href="#ph-buildings"/></svg><span class="label truncate" dir="auto">{{.Name}}</span>
+          {{- if .Invite}} <span class="tag tag-blue tag-sm">invite</span>{{end}}
+          {{- if .Open}} <svg class="i" aria-hidden="true"><use href="#ph-check"/></svg>{{end}}
+        </a>
+        {{- end}}
+        <a class="nav-item" href="{{$.Root}}/admin/organizations/new" title="New organization">
+          <svg class="i" aria-hidden="true"><use href="#ph-plus"/></svg><span class="label">New organization</span>
+        </a>
+      </details>
+      {{- end}}
 
       <nav data-live="menu">
         <div class="nav-group">
@@ -84,6 +103,16 @@
           <a class="nav-item {{if eq .Active "users"}}on{{end}}" href="{{$.Root}}/admin/users" title="Users">
             <svg class="i"><use href="#ph-user-circle"/></svg><span class="label">Users</span>
           </a>
+          {{- end}}
+          {{- if .Hosted}}
+          <a class="nav-item {{if eq .Active "organization"}}on{{end}}" href="{{$.Root}}/admin/organization" title="Organization">
+            <svg class="i"><use href="#ph-buildings"/></svg><span class="label">Organization</span>
+          </a>
+          {{- if .Can "people"}}
+          <a class="nav-item {{if eq .Active "members"}}on{{end}}" href="{{$.Root}}/admin/members" title="Members">
+            <svg class="i"><use href="#ph-users"/></svg><span class="label">Members</span>
+          </a>
+          {{- end}}
           {{- end}}
           <a class="nav-item {{if eq .Active "tokens"}}on{{end}}" href="{{$.Root}}/admin/tokens" title="API tokens">
             <svg class="i"><use href="#ph-lock-key"/></svg><span class="label">API tokens</span>

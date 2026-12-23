@@ -389,7 +389,7 @@ func TestAskingForAnotherEmail(t *testing.T) {
 	ask := func(address, password string) url.Values {
 		return url.Values{"email": {address}, "email_password": {password}}
 	}
-	p.says("GET", "/none", nil, 200, "No organization yet")
+	p.says("GET", "/none", nil, 200, "Name your organization")
 	p.says("POST", to, ask("moved", password), 200, "This is not an email address.")
 	n := len(p.mail.all)
 	p.says("POST", to, ask("moved@people.example", password), 302, "")

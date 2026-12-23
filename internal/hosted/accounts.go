@@ -44,6 +44,18 @@ type Store interface {
 	CheckPassword(email, password string) (access.User, error)
 	CreateSession(u access.User, expiry time.Duration) (string, error)
 	GetSession(token string) (string, error)
+	DeleteSession(token string) error
+
+	Organization(id string) (service.Organization, error)
+	HasFreeOne(userID string) (bool, error)
+	CreateOrganization(name, userID string) (service.Organization, error)
+
+	LookAtInvite(secret string) (service.Invite, error)
+	InvitesTo(userID string) ([]service.Invite, error)
+	Join(secret, userID string) (service.Membership, error)
+	JoinInvited(id, userID string) (service.Membership, error)
+	JoinAnew(secret, password, terms string) (access.User, service.Membership, error)
+	DeclineInvite(id, userID string) error
 }
 
 // Mailer sends an email.
@@ -63,6 +75,9 @@ type Options struct {
 
 	TermsURL, PrivacyURL string
 	Terms                string // which version of both somebody accepts
+
+	Contact string                // whom to ask for more than a plan has
+	Make    func(id string) error // makes the database of a new organization
 
 	Now func() time.Time // the clock of every count, cookie and link; nil is time.Now
 }
@@ -87,6 +102,9 @@ type Accounts struct {
 	mu      sync.Mutex
 	signUps map[string]*signUp  // by the token of the browser that waits
 	used    map[string]usedLink // by the hash of the link
+	// unsent is the invites whose email could not be sent, by organization and address,
+	// and until when that is said.
+	unsent map[string]time.Time
 }
 
 // New makes the pages and starts what is done for them in the background.
@@ -101,6 +119,7 @@ func New(o Options) *Accounts {
 		fromPlace: ratelimit.NewLimiter(emailsFromPlace, 1, o.Now),
 		signUps:   map[string]*signUp{},
 		used:      map[string]usedLink{},
+		unsent:    map[string]time.Time{},
 	}
 	for _, g := range []*ratelimit.LoginGuard{a.emails, a.places} {
 		g.StartCleanup(o.Work, 30*time.Minute, 30*time.Minute)
@@ -128,6 +147,11 @@ func (a *Accounts) sweep() {
 	for token, s := range a.signUps {
 		if now.After(s.until) {
 			delete(a.signUps, token)
+		}
+	}
+	for key, until := range a.unsent {
+		if now.After(until) {
+			delete(a.unsent, key)
 		}
 	}
 	for hash, u := range a.used {
@@ -158,6 +182,9 @@ func (a *Accounts) Routes(r chi.Router, readable func(http.Handler) http.Handler
 	r.Group(func(r chi.Router) {
 		r.Use(unkept)
 		open, sent := handler.Open(r, signedInToNothing), handler.Open(r.With(readable), signedInToNothing)
+		open.Get("/invite/{secret}", a.keepInvite)
+		open.Get("/invite", a.invitePage)
+		sent.Post("/invite", a.answerInvite)
 		open.Get("/verify/done", a.verifiedPage)
 		open.Get("/reset/done", a.resetDonePage)
 		open.Get("/address/done", a.changedPage)
@@ -203,13 +230,6 @@ func (a *Accounts) broke(w http.ResponseWriter, err error) {
 func (a *Accounts) state(w http.ResponseWriter, status int, d handler.StateData) {
 	d.AssetVer = a.AssetVer
 	a.page(w, "account_state.html", status, d)
-}
-
-// NoOrganization answers whoever is signed in and is in none.
-func (a *Accounts) NoOrganization(w http.ResponseWriter, r *http.Request) {
-	a.state(w, http.StatusOK, handler.StateData{Root: a.root, Tab: "No organization", Icon: "users-three", Title: "No organization yet",
-		Words: []handler.Piece{{Text: "You are not in an organization."}},
-		Do:    "logout", Button: "Sign out", Secondary: true})
 }
 
 // cookie keeps fields in the browser for as long as given, signed, so that they come back

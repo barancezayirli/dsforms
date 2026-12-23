@@ -335,7 +335,10 @@ func TestANewPlanSaysEverySettingThatIsLeftOut(t *testing.T) { // ORG-AC16, L2
 func TestAStrangersWordsStayOnTheirLine(t *testing.T) { // ORG-AC16
 	h := newHosted(t)
 	works(t, smallPlan...)
-	forged := h.organization("Box\r\nforged  big\x1b[2J\x07\u202eevil\u2028x", "ada@x.example")
+	// A name with a line break can't be made any more, so it is written past the check.
+	forged := h.organization("Box", "ada@x.example")
+	_, err := h.DB().Exec("UPDATE organizations SET name = ? WHERE id = ?", "Box\r\nforged  big\x1b[2J\x07\u202eevil\u2028x", forged)
+	h.must(err)
 	plain := h.organization("Ünïted Bäkers 日本", "omar@x.example")
 	list := works(t, "org", "list")
 	if got := strings.Count(list, "\n"); got != 3 || !strings.HasSuffix(list, "\n") {

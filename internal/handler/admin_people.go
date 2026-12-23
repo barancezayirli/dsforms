@@ -1,0 +1,130 @@
+package handler
+
+// What the pages of an organization and of its people are given (internal/hosted makes
+// it), and the pages of an invite. It is here for the same reason as auth_pages.go.
+
+// MenuPlace is one line of the menu that changes between organizations: one the person is in,
+// or one they are invited to.
+type MenuPlace struct {
+	Name, Href string
+	Open       bool // the one whose page this is
+	Invite     bool
+}
+
+// MoreBox is what the part "notice" of parts.html is given for what is not in a plan: a
+// title, a sentence and whom to ask for more, with one button. Without a contact there is
+// no button.
+func MoreBox(icon, title, text, contact string) map[string]any {
+	box := map[string]any{"Kind": "info", "Icon": icon, "Title": title, "Text": text}
+	if contact != "" {
+		box["Link"], box["LinkText"], box["Button"] = "mailto:"+contact, "Ask us for more", true
+	}
+	return box
+}
+
+// OrganizationData is organization.html: the settings of an organization, or what a member
+// reads of it, and leaving.
+type OrganizationData struct {
+	PageData
+	Name   string
+	Typed  string // in the field
+	You    string // "You are an admin."
+	Edits  bool   // whoever looks may change the name
+	Owners []string
+	Role   string // what a member may do, in words
+	Alone  bool   // the only owner, who can't leave
+	Ask    string // what the question before leaving says
+	Mistakes
+	Error string
+}
+
+// PersonRow is one member on members.html.
+type PersonRow struct {
+	ID, Email string
+	You       bool
+	Says      string // the role, where it can't be changed here
+	Roles     []Option
+	Joined    string
+	Remove    bool
+	Ask       string // what the question before removing says
+}
+
+// Option is one choice of a select or of radio buttons.
+type Option struct {
+	Value, Label, Says string
+	Picked             bool
+}
+
+// InviteRow is one invite that waits.
+type InviteRow struct {
+	ID, Email, Says string
+	Forms           bool // whoever looks may send it again and take it back
+}
+
+// RoleFact is one line of "What each role can do".
+type RoleFact struct{ Role, Can string }
+
+// MembersData is members.html.
+type MembersData struct {
+	PageData
+	Name    string // of the organization
+	Box     map[string]any
+	Full    bool // there is no place for another
+	Rows    []PersonRow
+	Waiting []InviteRow
+	Facts   []RoleFact
+	Alone   bool   // nobody else is in it, and nobody is asked
+	Resend  string // an invite whose email could not be sent, to send again
+	Failed  string
+}
+
+// InviteFormData is members_invite.html.
+type InviteFormData struct {
+	PageData
+	Box   map[string]any
+	Full  bool
+	Email string
+	Roles []Option
+	Error string // over the form
+	Mistakes
+}
+
+// NewOrganizationData is organization_new.html, a further one.
+type NewOrganizationData struct {
+	PageData
+	Box   map[string]any // in place of the form
+	Typed string
+	Mistakes
+}
+
+// NameData is organization_name.html, the first organization of whoever is in none.
+type NameData struct {
+	AssetVer string
+	Root     string
+	Notice   string // what an action just did
+	Box      map[string]any
+	Typed    string
+	Mistakes
+}
+
+// InviteData is invite.html: an invite that somebody can act on.
+type InviteData struct {
+	AssetVer string
+	Root     string
+	// State is "join" for who is signed in with its address, "other" for who is signed in
+	// with another, "sign-in" for an address that has an account, and "new" for one that
+	// has none.
+	State        string
+	ID           string // of an invite asked for by its id; "" for the letter's
+	Organization string
+	Title        string
+	Icon         string
+	Words        []Piece // who invites to what, and what to do
+	By           string  // who invites
+	Email        string  // the invited address
+	SignedInAs   string
+	SignIn       string // where to sign in and come back
+	Terms        []Piece
+	Ticked       bool
+	Mistakes
+}

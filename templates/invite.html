@@ -1,0 +1,40 @@
+{{template "bare-start" (dict "Title" "Invite — Formward" "AssetVer" .AssetVer "Brand" true)}}
+<div class="card">
+  {{template "empty" (dict "Icon" .Icon "Title" .Title "Words" .Words)}}
+
+  {{if eq .State "other"}}
+  <form class="stack" method="POST" action="/invite">
+    <input type="hidden" name="do" value="signout">
+    <button class="btn btn-primary btn-block" type="submit">Sign out and use the other account</button>
+  </form>
+  {{else if eq .State "join"}}
+  <form method="POST" action="/invite">
+    <input type="hidden" name="do" value="join">
+    {{with .ID}}<input type="hidden" name="id" value="{{.}}">{{end}}
+    <button class="btn btn-primary btn-block" type="submit">Join</button>
+  </form>
+  <form method="POST" action="/invite">
+    <input type="hidden" name="do" value="no">
+    {{with .ID}}<input type="hidden" name="id" value="{{.}}">{{end}}
+    <button class="btn btn-secondary btn-block" type="submit">No, thanks</button>
+  </form>
+  {{else if eq .State "sign-in"}}
+  <a class="btn btn-primary btn-block" href="{{.SignIn}}">Sign in</a>
+  {{else}}
+  <form class="stack" method="POST" action="/invite">
+    <input type="hidden" name="do" value="join">
+    <div>
+      {{template "field" (dict "Name" "email" "Label" "Email" "Type" "email" "Value" .Email "Readonly" true "Autocomplete" "username")}}
+      {{$password := ""}}{{$terms := ""}}{{$atPassword := true}}{{$atTerms := false}}
+      {{with .Mistakes}}{{$password = .At "password"}}{{$terms = .At "terms"}}{{$atPassword = .FirstOrNone "password"}}{{$atTerms = .First "terms"}}{{end}}
+      {{$hint := print "At least " minPassword " characters."}}{{if $password}}{{$hint = ""}}{{end}}
+      {{template "field" (dict "Name" "password" "Label" "Password" "Type" "password" "Required" true "Autofocus" $atPassword "Autocomplete" "new-password" "Hint" $hint "Error" $password)}}
+      {{template "field" (dict "Name" "terms" "Type" "tick" "Words" .Terms "Value" .Ticked "Required" true "Autofocus" $atTerms "Error" $terms)}}
+    </div>
+    <button class="btn btn-primary btn-block" type="submit">Create account and join</button>
+  </form>
+  {{end}}
+</div>
+{{if eq .State "join"}}<p class="card-body bare-foot">You are signed in as <bdi>{{.SignedInAs}}</bdi>.</p>{{end}}
+{{template "icons-hosted"}}
+{{template "bare-end"}}

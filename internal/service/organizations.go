@@ -64,6 +64,16 @@ func (m *Main) CreateOrganization(name, userID string) (Organization, error) {
 	return o, nil
 }
 
+// HasFreeOne says whether somebody has a free organization, so that another is refused with
+// ErrOneOnFirstPlan.
+func (m *Main) HasFreeOne(userID string) (has bool, err error) {
+	err = m.db.QueryRow("SELECT EXISTS (SELECT 1 FROM organizations WHERE made_by = ? AND "+counts+")", userID).Scan(&has)
+	if err != nil {
+		return false, failed("whether somebody has a free organization", err)
+	}
+	return has, nil
+}
+
 // DatabaseMadeLater notes that the database of an organization was opened, without holding up
 // whoever opened it for the turn to write. A failure is a log line, and the next opening
 // tries again. A stop waits for it.

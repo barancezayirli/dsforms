@@ -287,6 +287,12 @@ func TestIconSpriteCoversTemplateReferences(t *testing.T) {
 	if err != nil {
 		t.Fatalf("read templates dir: %v", err)
 	}
+	// The hosted service's own icons are a second sprite, and these pages alone may name them.
+	ofTheService, err := templateFS.ReadFile("templates/icons_hosted.html")
+	if err != nil {
+		t.Fatalf("read the hosted icon sprite: %v", err)
+	}
+	mayBeOfTheService := map[string]bool{"base.html": true, "members.html": true}
 	used := regexp.MustCompile(`href="#(ph-[a-z0-9-]+)"`)
 	for _, e := range entries {
 		if e.IsDir() || e.Name() == "icons.html" {
@@ -297,7 +303,7 @@ func TestIconSpriteCoversTemplateReferences(t *testing.T) {
 			t.Fatalf("read %s: %v", e.Name(), err)
 		}
 		for _, m := range used.FindAllStringSubmatch(string(body), -1) {
-			if !have[m[1]] {
+			if !have[m[1]] && !(mayBeOfTheService[e.Name()] && bytes.Contains(ofTheService, []byte(`id="`+m[1]+`"`))) {
 				t.Errorf("templates/%s references %q, which the sprite does not define", e.Name(), m[1])
 			}
 		}

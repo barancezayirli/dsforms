@@ -4,7 +4,9 @@ import (
 	"errors"
 	"strings"
 
+	"github.com/barancezayirli/formward/internal/handler"
 	"github.com/barancezayirli/formward/internal/letter"
+	"github.com/barancezayirli/formward/internal/service"
 )
 
 // The emails of an account (planning/design/batch-2 and batch-7).
@@ -58,6 +60,18 @@ func (a *Accounts) newAddress(to, link string) email {
 	return written("Confirm your new address", "Confirm your new address",
 		"You asked to sign in to Formward with "+to+". The link works for 24 hours.", "Confirm this address", a.at("/address/"+link),
 		"You did not ask for this? Then do nothing, and nothing changes.")
+}
+
+// inviteLetter asks somebody to join. Nothing anybody typed is in it but the email of who
+// invites and the name of the organization.
+func inviteLetter(by, organization string, role service.Role, url string) email {
+	name := handler.Isolate(organization)
+	says := saysOf[role]
+	title := by + " invites you to " + name
+	e := written(title, title, "You join as "+says.one+": "+says.can+". The invite works for 7 days.", "Join "+name, url,
+		"You don't know "+by+"? Then ignore this email.")
+	e.By = by
+	return e
 }
 
 func (a *Accounts) addressChanged(now, before string) email {

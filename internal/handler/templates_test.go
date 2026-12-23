@@ -186,6 +186,12 @@ func populatedPageDataAt(root string) map[string]any {
 		From: "Jane Doe", Age: "2d"}
 
 	return map[string]any{
+		"organization.html":     OrganizationData{PageData: shell, Name: "Acme", You: "You are a member.", Owners: []string{"ben@example.com"}, Role: "r"},
+		"organization_new.html": NewOrganizationData{PageData: shell, Typed: "t"},
+		"members.html": MembersData{PageData: shell, Name: "Acme", Facts: []RoleFact{{Role: "Owner", Can: "c"}},
+			Rows:    []PersonRow{{ID: "u1", Email: "ben@example.com", Roles: []Option{{Value: "admin", Label: "Admin", Picked: true}}, Remove: true}},
+			Waiting: []InviteRow{{ID: "i1", Email: "eve@example.com", Says: "s", Forms: true}}},
+		"members_invite.html": InviteFormData{PageData: shell, Roles: []Option{{Value: "member", Label: "Member", Picked: true}}},
 		"dashboard.html": dashboardData{PageData: shell, TotalForms: 1, TotalUnread: 3, TotalAll: 9,
 			Cards: []formCard{{Form: form, Total: 9, Unread: 3, Held: 1,
 				Spark: Sparkline([]int{1, 4, 2}, sparkWidth, formSparkHeight, 3)}}},
@@ -286,6 +292,9 @@ func TestEveryPartOfAPageKeepsTheRoot(t *testing.T) { // ORG-AC10
 		text := page.String()
 		all, inside := strings.Count(text, "/admin"), strings.Count(text, root+"/admin")
 		visitors := file == "success.html" || file == "form_gone.html" || file == "oauth_consent.html" || file == "reset.html"
+		if file == "invite.html" && all == 0 { // the letter's page is below no organization, and may have none
+			visitors = true
+		}
 		if all != inside || (all == 0) != visitors || strings.Count(text, "/o/") != inside {
 			t.Errorf("ORG-AC10 %s, %s: %d addresses of the app, %d of them in the organization", file, part, all, inside)
 		}
@@ -322,6 +331,10 @@ var pageMarkers = map[string][]string{
 	"quarantine.html":        {"/admin/quarantine/s1/restore", "Link markup"},
 	"dashboard.html":         {"/admin/forms/f1"},
 	"role_no.html":           {"ben@example.com"},
+	"organization.html":      {"ben@example.com"},
+	"organization_new.html":  {"New organization"},
+	"members.html":           {"eve@example.com", "Invites waiting"},
+	"members_invite.html":    {"name@example.com"},
 	"form_detail.html":       {"/admin/forms/f1/submissions/s1", "Contains hidden instructions"},
 	"home.html":              {"203.0.113.5", "Contact", "Jane"},
 	"rules.html":             {"spam.example", "can never match"},

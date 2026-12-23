@@ -91,6 +91,9 @@ func breakable(typed string) template.HTML {
 // Signs of direction in the text are dropped, so that none reaches past it.
 func isolate(typed string) string { return "\u2068" + turns.ReplaceAllString(typed, "") + "\u2069" }
 
+// Isolate is isolate for a sentence that is made in Go.
+func Isolate(typed string) string { return isolate(typed) }
+
 // turns are the characters that change the direction of what comes after them.
 var turns = regexp.MustCompile("[\u061C\u200E\u200F\u202A-\u202E\u2066-\u2069]")
 

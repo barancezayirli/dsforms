@@ -162,7 +162,9 @@ func newDoor(d hostedDeps) *door {
 
 	options := ofservice.Options{Store: d.main, Work: d.work, Templates: d.templates, AssetVer: base.AssetVer,
 		SecretKey: d.cfg.SecretKey, BaseURL: d.cfg.BaseURL, TermsURL: d.cfg.Hosted.TermsURL, PrivacyURL: d.cfg.Hosted.PrivacyURL,
-		Terms: d.cfg.Hosted.Terms, Now: d.now}
+		Terms: d.cfg.Hosted.Terms, Now: d.now, Contact: d.cfg.Hosted.Contact}
+	var h *hosting
+	options.Make = func(id string) error { return h.orgs.Make(id) }
 	if m := newMailer(d.cfg, d.sending, ""); m != nil {
 		options.Mailer = m
 	}
@@ -170,7 +172,7 @@ func newDoor(d hostedDeps) *door {
 	// address leads to the same accounts.
 	accounts := ofservice.New(options)
 
-	h := &hosting{
+	h = &hosting{
 		hostedDeps: d,
 		visitors:   handler.VisitorPages{Templates: d.templates, AssetVer: base.AssetVer},
 		unknown:    limit(d.cfg.RateBurst, d.cfg.RatePerMinute),
@@ -247,6 +249,12 @@ func (h *hosting) ready(o *orgs.Org) error {
 			page := &handler.UsersHandler{Base: base, Store: h.main, Tries: h.accounts}
 			return accountPages{page: page.AccountPage, password: page.UpdatePassword, email: h.accounts.ChangeEmail(page)}
 		},
+		organization: func(base handler.Base) organizationPages {
+			page := &ofservice.Organization{Base: base, ID: o.ID, Accounts: h.accounts, Main: h.main, Store: o.Store}
+			return organizationPages{settings: page.Settings, rename: page.Rename, leave: page.Leave, newPage: page.NewPage, create: page.Create,
+				members: page.Members, invitePage: page.InvitePage, invite: page.SendInvite, role: page.SetRole, remove: page.Remove,
+				again: page.InviteAgain, takeBack: page.InviteBack}
+		},
 		limits: ofservice.NewLimits(h.main, o.ID, o.Store, o.Work, h.now)}
 	if m := newMailer(cfg, h.sending, root); m != nil {
 		d.mailer, d.sendMailer = m, m
@@ -287,6 +295,11 @@ func (o inOrganization) Organization() (string, []string, error) {
 		}
 	}
 	return organization.Name, helpers, nil
+}
+
+// Places is the menu that changes between organizations, as somebody sees it here.
+func (o inOrganization) Places(userID string) ([]handler.MenuPlace, error) {
+	return ofservice.Places(o.main, o.id, userID)
 }
 
 // handOn gives a request to another router, which reads its address from the start.
@@ -434,6 +447,11 @@ func (h *hosting) gate(beyond http.HandlerFunc) signInGate {
 // last. Nothing is done at one: which organization it would be done in is a guess.
 func (h *hosting) leadOn(w http.ResponseWriter, r *http.Request) {
 	user, ok := auth.UserFromContext(r.Context())
+	// The one thing that is done outside an organization: naming one.
+	if ok && r.Method == http.MethodPost && r.URL.Path == h.signIns.Root+"/admin/organizations/new" {
+		handler.ReadableForm(h.templates, h.signIns.AssetVer, "", readsItsOwnBody(""))(http.HandlerFunc(h.accounts.CreateFirst)).ServeHTTP(w, r)
+		return
+	}
 	if !ok || r.Method != http.MethodGet && r.Method != http.MethodHead {
 		h.notThere(w, r)
 		return

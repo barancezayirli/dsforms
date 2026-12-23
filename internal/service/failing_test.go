@@ -99,6 +99,7 @@ func reading() map[string]dbfail.Method[*filled] {
 		"Tally":               func(f *filled) error { return second(f.Tally(f.id, "2027-03")) },
 		"Usage":               func(f *filled) error { return second(f.Usage(f.id)) },
 		"Addresses":           func(f *filled) error { return second(f.Addresses(f.id)) },
+		"HasFreeOne":          func(f *filled) error { return second(f.HasFreeOne(f.ada.ID)) },
 		// Of access, and asked here for what the service does with an email.
 		"GetUserByUsername": func(f *filled) error { return second(f.GetUserByUsername("Ada <ada@x.example>")) },
 		"CheckPassword":     func(f *filled) error { return second(f.CheckPassword("Ada <ada@x.example>", passphrase)) },
