@@ -8,6 +8,7 @@ import (
 	"strings"
 	"unicode"
 
+	"github.com/barancezayirli/formward/internal/sender"
 	"github.com/barancezayirli/formward/internal/urlsafe"
 )
 
@@ -17,6 +18,7 @@ type Hosted struct {
 	TermsURL   string         // TERMS_URL
 	PrivacyURL string         // PRIVACY_URL
 	Own        []netip.Prefix // OWN_ADDRESSES, the service's own network: no webhook goes there
+	Contact    string         // CONTACT_EMAIL, where an owner asks for more
 }
 
 // loadHosted reads what the hosted service needs besides the settings of an install; without
@@ -52,6 +54,13 @@ func loadHosted() Hosted {
 			refuse("%s has to be an address that starts with http:// or https://, got %q", one.name, one.value)
 		}
 	}
+	if typed := os.Getenv("CONTACT_EMAIL"); typed == "" {
+		refuse("CONTACT_EMAIL is not set: the address an owner writes to for more than their plan has")
+	} else if address, ok := oneAddress(typed); ok {
+		h.Contact = address
+	} else {
+		refuse("CONTACT_EMAIL has to be one email address, got %q", typed)
+	}
 	own := strings.FieldsFunc(os.Getenv("OWN_ADDRESSES"), func(r rune) bool { return r == ',' || unicode.IsSpace(r) })
 	if len(own) == 0 {
 		refuse("OWN_ADDRESSES is not set: the addresses of the service itself, which no webhook may reach")
@@ -70,6 +79,13 @@ func loadHosted() Hosted {
 		log.Printf("config: DIGEST_TO is left out: it would send what every organization holds to one address")
 	}
 	return h
+}
+
+// oneAddress is the email address a setting holds, with something on both sides of its "@".
+func oneAddress(typed string) (string, bool) {
+	_, address, err := sender.ReadAddress(typed)
+	at := strings.LastIndex(address, "@")
+	return address, err == nil && at > 0 && at < len(address)-1 && sender.ReadsAsItself(address)
 }
 
 // wrapped are the addresses of the new style that carry an old one inside.
