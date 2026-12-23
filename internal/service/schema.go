@@ -124,6 +124,26 @@ CREATE TABLE IF NOT EXISTS usage (
     held            INTEGER NOT NULL,
     PRIMARY KEY (organization_id, month)
 );
+
+-- When the last nightly round that reached every organization was done.
+CREATE TABLE IF NOT EXISTS rounds (
+    id      INTEGER PRIMARY KEY CHECK (id = 1),
+    done_at DATETIME NOT NULL
+);
+
+-- Whose plan or exception was changed, until the service has looked at what waits there.
+CREATE TABLE IF NOT EXISTS to_look_at (
+    organization_id TEXT PRIMARY KEY REFERENCES organizations(id) ON DELETE CASCADE,
+    since           INTEGER NOT NULL, -- the lowest was noted first
+    change          INTEGER NOT NULL
+);
+
+-- Who has an email to a waitlist to send, and from when.
+CREATE TABLE IF NOT EXISTS mail_due (
+    organization_id TEXT PRIMARY KEY REFERENCES organizations(id) ON DELETE CASCADE,
+    due             DATETIME NOT NULL,
+    note            INTEGER NOT NULL
+);
 `
 
 // ownersInvite says whether an invite i is an owner's: one whose sender is an owner now,
@@ -152,6 +172,18 @@ func emailTriggers() (all []string) {
 	return all
 }
 
+// noted makes a trigger that notes, in the write that changes what an organization may do,
+// that it is to be looked at: whoever writes it. of selects those it concerns. One that
+// is noted already keeps its place.
+func noted(name, when, of string) string {
+	return "CREATE TRIGGER " + name + " AFTER " + when + `
+BEGIN
+    INSERT INTO to_look_at (organization_id, since, change)
+        SELECT id, (SELECT COALESCE(MAX(since), 0) + 1 FROM to_look_at), random() FROM organizations WHERE ` + of + `
+        ON CONFLICT (organization_id) DO UPDATE SET change = excluded.change;
+END`
+}
+
 // indexes are those that keep a rule.
 var indexes = map[string]string{
 	"idx_users_email": "CREATE UNIQUE INDEX idx_users_email ON users(username COLLATE NOCASE)",
@@ -160,7 +192,12 @@ var indexes = map[string]string{
 
 // triggers are the rules, each made anew at every start, so that a corrected one reaches a
 // database that is there.
-var triggers = append(emailTriggers(),
+var triggers = append(append(emailTriggers(),
+	noted("organizations_to_look_at", "UPDATE OF plan ON organizations", "id = NEW.id"),
+	noted("exceptions_to_look_at", "INSERT ON exceptions", "id = NEW.organization_id"),
+	noted("exceptions_changed_to_look_at", "UPDATE ON exceptions", "id = NEW.organization_id"),
+	noted("exceptions_ended_to_look_at", "DELETE ON exceptions", "id = OLD.organization_id"),
+	noted("plans_to_look_at", "UPDATE OF forms, users, messages, held_days, notices, waitlist_mail, agents ON plans", "plan = NEW.id")),
 	`CREATE TRIGGER users_accept_terms BEFORE INSERT ON users
 WHEN NOT EXISTS (SELECT 1 FROM terms_accepted WHERE user_id = NEW.id)
 BEGIN SELECT RAISE(ABORT, '`+saysNoTerms+`'); END`,

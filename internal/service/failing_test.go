@@ -111,6 +111,7 @@ func reading() map[string]dbfail.Method[*filled] {
 		"LastRound":           func(f *filled) error { return second(f.LastRound()) },
 		"ToLookAt":            func(f *filled) error { return second(f.ToLookAt()) },
 		"MailToSend":          func(f *filled) error { return second(f.MailToSend()) },
+		"MailNote":            func(f *filled) error { return third(f.MailNote(f.id)) },
 		// Of access, and asked here for what the service does with an email.
 		"GetUserByUsername": func(f *filled) error { return second(f.GetUserByUsername("Ada <ada@x.example>")) },
 		"CheckPassword":     func(f *filled) error { return second(f.CheckPassword("Ada <ada@x.example>", passphrase)) },
