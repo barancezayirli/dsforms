@@ -27,32 +27,35 @@ func TestSigningInLeadsOnlyToAPlainAddressOfTheApp(t *testing.T) { // ORG-AC10, 
 	t.Parallel()
 	front, plain, _ := organizations(t, nil)
 	refused := slices.Concat(leadsto.Elsewhere, leadsto.Unplain)
-	for _, app := range []struct {
+	for what, app := range map[string]struct {
 		at               http.Handler
 		root             string
 		refused, allowed []string
 	}{
-		{plain, "", refused, leadsto.Onsite},
-		{front, acme, slices.Concat(refused, leadsto.Outside), leadsto.Inside},
+		"an install":      {plain, "", refused, leadsto.Onsite},
+		"an organization": {front, acme, slices.Concat(refused, leadsto.Outside), leadsto.Inside},
 	} {
-		in := func(next string) (page, straight string) {
-			v := newVisitor(t, app.at)
-			v.root = app.root
-			page = v.signIn(must(t, v.get(app.root+"/admin/login?next="+url.QueryEscape(next)), 200), "admin", "admin").to
-			return page, v.post(app.root+"/admin/login", url.Values{"username": {"admin"}, "password": {"admin"}, "next": {next}}).to
-		}
-		for _, next := range app.refused {
-			page, straight := in(next)
-			if want := app.root + "/admin/forms"; page != want || straight != want {
-				t.Errorf("ORG-AC10 next=%q at %q leads to %q from the page and to %q without it, want %q", next, app.root, page, straight, want)
+		t.Run(what, func(t *testing.T) {
+			t.Parallel()
+			in := func(next string) (page, straight string) {
+				v := newVisitor(t, app.at)
+				v.root = app.root
+				page = v.signIn(must(t, v.get(app.root+"/admin/login?next="+url.QueryEscape(next)), 200), "admin", "admin").to
+				return page, v.post(app.root+"/admin/login", url.Values{"username": {"admin"}, "password": {"admin"}, "next": {next}}).to
 			}
-		}
-		for _, next := range app.allowed {
-			page, straight := in(next)
-			if want := leadsto.Header(next); page != want || straight != want {
-				t.Errorf("ORG-AC10 next=%q at %q leads to %q from the page and to %q without it, want %q", next, app.root, page, straight, want)
+			for _, next := range app.refused {
+				page, straight := in(next)
+				if want := app.root + "/admin/forms"; page != want || straight != want {
+					t.Errorf("ORG-AC10 next=%q at %q leads to %q from the page and to %q without it, want %q", next, app.root, page, straight, want)
+				}
 			}
-		}
+			for _, next := range app.allowed {
+				page, straight := in(next)
+				if want := leadsto.Header(next); page != want || straight != want {
+					t.Errorf("ORG-AC10 next=%q at %q leads to %q from the page and to %q without it, want %q", next, app.root, page, straight, want)
+				}
+			}
+		})
 	}
 }
 

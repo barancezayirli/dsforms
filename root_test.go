@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"fmt"
 	"html/template"
 	"maps"
@@ -10,6 +11,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/go-chi/chi/v5"
@@ -60,15 +62,33 @@ func organizations(t *testing.T, change func(*serverDeps)) (front http.Handler, 
 	}), made(""), s
 }
 
-// adminAddress is an address of the app in a text, with the organization before it when
-// there is one.
-var adminAddress = regexp.MustCompile(`(?:/o/[^/"'\s<>&]*)?/admin\b`)
+// adminAddresses are the addresses of the app in a text, each with where it begins and
+// ends, and with the organization before it when there is one. It is asked for every page
+// there is, so it searches for the words and is no regular expression.
+func adminAddresses(text string) (out [][2]int) {
+	const app = "/admin"
+	for end := 0; ; {
+		at := strings.Index(text[end:], app)
+		if at < 0 {
+			return out
+		}
+		at += end
+		end = at + len(app)
+		if end < len(text) && (text[end] == '_' || '0' <= text[end] && text[end] <= '9' || 'a' <= text[end]|0x20 && text[end]|0x20 <= 'z') {
+			continue // "/administrator"
+		}
+		if id := strings.LastIndexAny(text[:at], "/\"' \t\n\f\r<>&"); strings.HasSuffix(text[:id+1], "/o/") {
+			at = id - len("/o")
+		}
+		out = append(out, [2]int{at, end})
+	}
+}
 
 // strays are the addresses in a text that lead out of the organization at root: one of
 // the app without it, one of another, and its root before anything but the app.
 func strays(text, root string) (out []string) {
 	inside := 0
-	for _, at := range adminAddress.FindAllStringIndex(text, -1) {
+	for _, at := range adminAddresses(text) {
 		if text[at[0]:at[1]] == root+"/admin" {
 			inside++
 			continue
@@ -98,6 +118,11 @@ func TestAStrayAddressIsSeen(t *testing.T) { // ORG-AC10
 		`<code>https://example.com/o/acme/f/f1</code>`:           true,
 		`<a href="/o/acme">`:                                     true,
 		`<link href="/o/acme/static/app.css"> /o/acme/admin/new`: true,
+		`/o/acme/administrator`:                                  true,
+		`the "/administrator" and /admins of /o/acme/admin`:      false,
+		`/o/a b/admin`:                                           true,
+		`/o/acme/admin`:                                          false,
+		`/admin`:                                                 true,
 	} {
 		if got := strays(text, acme); (len(got) > 0) != stray {
 			t.Errorf("ORG-AC10 %s: strays %q, want some: %v", text, got, stray)
@@ -187,39 +212,125 @@ func fillWell(t *testing.T, plain http.Handler, s *store.Store) (rule, token, gr
 	return blocked.ID, made.ID, grant, jonas.ID
 }
 
+// The parts of the walk below. Most addresses are the messages of one inbox, once for each
+// page of the list they are opened from, and those in the quarantine.
+const (
+	everyOther   = "every other page"
+	inbox        = "the inbox, page "
+	quarantine   = "the quarantine"
+	oddlyHeld    = "the quarantine, odd messages"
+	pagesOfInbox = 3
+)
+
+// walkPart says which part looks at an address. A message links to the ones beside it,
+// opened from the same page, so those stay together.
+func walkPart(address string) string {
+	path, query, _ := strings.Cut(address, "?")
+	asked, err := url.ParseQuery(query)
+	switch {
+	case err != nil:
+		return everyOther
+	case strings.HasPrefix(path, acme+"/admin/quarantine"):
+		if sel := asked.Get("sel"); sel != "" && strings.Contains("13579", sel[len(sel)-1:]) {
+			return oddlyHeld
+		}
+		return quarantine
+	case strings.Contains(path, "/submissions/"):
+		return inbox + cmp.Or(asked.Get("from"), "1")
+	}
+	return everyOther
+}
+
+// leadsToParts are the other pages that a part opens for their links alone: those that
+// lead to messages.
+var leadsToParts = regexp.MustCompile(`^` + acme + `/admin(?:/forms/f1|/quarantine)?(?:\?[^/]*)?$`)
+
 // TestEveryAddressOnEveryPageKeepsTheOrganization follows every link from the first page
-// of an organization, and reads every page as a page and as a piece for the side panel.
+// of an organization, and reads every page as a page and as a piece for the side panel. Its
+// parts run beside each other, each on data of its own; at the end every address that one
+// of them saw has to be one that its part looked at.
 func TestEveryAddressOnEveryPageKeepsTheOrganization(t *testing.T) { // ORG-AC10
 	t.Parallel()
-	front, plain, s := organizations(t, nil)
-	fillWell(t, plain, s)
-	v := adminAt(t, front, acme)
-
-	seen := map[string]bool{} // the routes that were opened
-	pages := eachPage(t, v, func(path, from string, a answer) {
-		if strings.HasPrefix(path, "/static/") {
-			return
-		}
-		staysIn(t, path+", linked from "+from+",", acme, a)
-		below, isApp := strings.CutPrefix(path, acme)
-		if !isApp {
-			return
-		}
-		seen[routeOf(plain, "GET", below)] = true
-		if a.elements != nil {
-			asPiece := opened(v, path)
-			staysIn(t, asPiece.path, acme, asPiece)
-		}
-	})
-	if err := chi.Walk(plain, func(method, route string, _ http.Handler, _ ...func(http.Handler) http.Handler) error {
-		if method == "GET" && strings.HasPrefix(route, "/admin") && !seen[route] {
-			t.Errorf("ORG-AC10 no link of the organization leads to %s, so it was not looked at", route)
-		}
-		return nil
-	}); err != nil {
-		t.Fatal(err)
+	parts := []string{everyOther, quarantine, oddlyHeld}
+	for page := range pagesOfInbox {
+		parts = append(parts, inbox+fmt.Sprint(page+1))
 	}
-	t.Logf("opened %d addresses", pages)
+	type walk struct {
+		looked, linked, routes []string
+		pieces                 int
+	}
+	var mu sync.Mutex
+	walks := map[string]walk{}
+	var routes chi.Routes
+	for _, part := range parts {
+		t.Run(part, func(t *testing.T) {
+			t.Parallel()
+			front, plain, s := organizations(t, nil)
+			fillWell(t, plain, s)
+			var w walk
+			v := adminAt(t, front, acme)
+			mine := func(path string) bool {
+				return walkPart(path) == part || leadsToParts.MatchString(path) && !strings.Contains(path, "sel=")
+			}
+			_, w.linked = eachPageOf(t, v, mine, func(path, from string, a answer) {
+				if walkPart(path) != part {
+					return
+				}
+				w.looked = append(w.looked, path)
+				if strings.HasPrefix(path, "/static/") {
+					return
+				}
+				staysIn(t, path+", linked from "+from+",", acme, a)
+				below, isApp := strings.CutPrefix(path, acme)
+				if !isApp {
+					return
+				}
+				w.routes = append(w.routes, routeOf(plain, "GET", below))
+				if a.elements != nil {
+					w.pieces++
+					asPiece := opened(v, path)
+					staysIn(t, asPiece.path, acme, asPiece)
+				}
+			})
+			mu.Lock()
+			defer mu.Unlock()
+			walks[part], routes = w, plain
+		})
+	}
+	t.Cleanup(func() {
+		if len(walks) < len(parts) {
+			t.Logf("ran %d of %d parts, so whether an address is left out was not looked at", len(walks), len(parts))
+			return
+		}
+		// Each part has data of its own, and so its own ids for what the program names.
+		own := regexp.MustCompile(`[0-9a-f]{8}-[0-9a-f-]{27}`)
+		looked, seen, pages, pieces := map[string]bool{}, map[string]bool{}, 0, 0
+		for _, w := range walks {
+			pages, pieces = pages+len(w.looked), pieces+w.pieces
+			for _, path := range w.looked {
+				looked[own.ReplaceAllString(path, "*")] = true
+			}
+			for _, route := range w.routes {
+				seen[route] = true
+			}
+		}
+		for part, w := range walks {
+			for _, path := range w.linked {
+				if !looked[own.ReplaceAllString(path, "*")] {
+					t.Errorf("ORG-AC10 %s has a link to %s, which %s did not look at", part, path, walkPart(path))
+				}
+			}
+		}
+		if err := chi.Walk(routes, func(method, route string, _ http.Handler, _ ...func(http.Handler) http.Handler) error {
+			if method == "GET" && strings.HasPrefix(route, "/admin") && !seen[route] {
+				t.Errorf("ORG-AC10 no link of the organization leads to %s, so it was not looked at", route)
+			}
+			return nil
+		}); err != nil {
+			t.Error(err)
+		}
+		t.Logf("looked at %d addresses, %d of them as a piece too", pages, pieces)
+	})
 }
 
 // TestEveryActionLeadsBackIntoItsOrganization presses every button there is, without a

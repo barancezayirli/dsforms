@@ -244,10 +244,17 @@ func menu(a answer) (places []string, counts map[string]string) {
 // linked to it. It returns how many it opened.
 func eachPage(t *testing.T, v *visitor, look func(path, linkedFrom string, a answer)) int {
 	t.Helper()
+	pages, _ := eachPageOf(t, v, func(string) bool { return true }, look)
+	return pages
+}
+
+// eachPageOf is eachPage for the addresses that open wants. linked are all that some page
+// it opened links to, opened or not.
+func eachPageOf(t *testing.T, v *visitor, open func(path string) bool, look func(path, linkedFrom string, a answer)) (pages int, linked []string) {
+	t.Helper()
 	from := map[string]string{v.root + "/admin": "the start", v.root + "/admin/login": "the start", "/success": "the start"}
 	next := slices.Sorted(maps.Keys(from))
 	const most = 500
-	var pages int
 	for ; len(next) > 0; pages++ {
 		if pages == most {
 			t.Fatalf("%d addresses opened and there are more: %v", most, next[:min(5, len(next))])
@@ -277,7 +284,9 @@ func eachPage(t *testing.T, v *visitor, look func(path, linkedFrom string, a ans
 			u.Fragment = ""
 			if _, seen := from[u.String()]; !seen {
 				from[u.String()] = path
-				next = append(next, u.String())
+				if open(u.String()) {
+					next = append(next, u.String())
+				}
 			}
 		}
 		if a.to != "" {
@@ -295,7 +304,7 @@ func eachPage(t *testing.T, v *visitor, look func(path, linkedFrom string, a ans
 			}
 		}
 	}
-	return pages
+	return pages, slices.Sorted(maps.Keys(from))
 }
 
 // routeOf is the route that answers an address, or "" when none does.
