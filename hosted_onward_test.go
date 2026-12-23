@@ -213,6 +213,40 @@ func TestAQuestionThatNeverCameUpIsNotLedToAgain(t *testing.T) { // ORG-AC15
 	home(t, "after he was led to it", jon.joinsBy(jon.opens(h.linkInto(h.acme, h.jon.Username))))
 }
 
+// TestAQuestionIsKeptOverAForgottenPassword: the first sign-in with the new one leads to it,
+// and no later one does, whether it came up or not.
+func TestAQuestionIsKeptOverAForgottenPassword(t *testing.T) { // ORG-AC15, ORG-AC10
+	t.Parallel()
+	for what, shown := range map[string]bool{"and it is shown": true, "and it never comes up": false} {
+		t.Run(what, func(t *testing.T) {
+			t.Parallel()
+			h, box := withMail(t)
+			a, v := h.app("Assistant"), h.browser()
+			signsIn := func(page answer) answer {
+				return v.press(page, "Log in", typing{"Email": h.ben.Username, "Password": hers})
+			}
+			page := must(t, v.lands(v.get(a.question)), http.StatusOK)
+			page = must(t, v.get(page.link(t, "Forgot your password?")), http.StatusOK)
+			v.lands(v.press(page, "Send the link", typing{"Email": h.ben.Username}))
+			done := v.resets(linkIn(t, mailTo(t, box, h.ben.Username, 1)), hers)
+			page = must(t, v.get(done.link(t, "Sign in")), http.StatusOK)
+			page = v.lands(v.press(page, "Log in", typing{"Email": h.ben.Username, "Password": theirPassphrase})) // the old one loses nothing
+			a.led(t, "signed in with the new password", signsIn(page))
+			if shown {
+				h.sees(t, "let in after that", a.fetches(a.lets(v, h.box)).Access, h.box)
+			}
+
+			other := h.browser() // that no app asked
+			plain := other.signsIn(h.ben.Username, hers)
+			v.lands(v.press(v.lands(v.get("/admin")), "Log out", nil))
+			if again := signsIn(must(t, v.get("/admin/login"), http.StatusOK)); again.to != plain.to {
+				t.Errorf("ORG-AC15 the next sign-in leads to %q, want %q as in any browser", again.to, plain.to)
+			}
+			home(t, "joining another after that", v.joinsBy(v.opens(h.linkInto(h.acme, h.ben.Username))))
+		})
+	}
+}
+
 // TestAnAppIsOfferedWhereSomebodyIsNow: what they joined or made is there at once, what they
 // are out of never is, and the page that was open before is held to that too.
 func TestAnAppIsOfferedWhereSomebodyIsNow(t *testing.T) { // ORG-AC15, ORG-AC14, E2
