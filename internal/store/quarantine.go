@@ -125,7 +125,7 @@ func scanHeldExtra(sc dbconn.RowScanner, extra ...any) (Submission, error) {
 		heldInt  int
 		notified int
 	)
-	// held_at is scanned into any for the reason scanAPIToken gives: the driver
+	// held_at is scanned into any for the reason access's scanAPIToken gives: the driver
 	// hands back a time.Time for a real value and a plain string for the ''
 	// that means "not held".
 	var heldAt any

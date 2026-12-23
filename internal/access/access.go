@@ -36,6 +36,12 @@ func In(db *sql.DB) *Accounts { return &Accounts{db: db} }
 // conn is what the queries of this package go through.
 func (s *Accounts) conn() *sql.DB { return s.db }
 
+// Tables are the tables that Migrate makes, and so those of a file that has people.
+var Tables = []string{
+	"users", "sessions", "api_tokens",
+	"oauth_clients", "oauth_auth_codes", "oauth_grants", "oauth_refresh_tokens",
+}
+
 // FirstAdmin gives a database without a person its first admin, and warns while
 // anybody has the default password.
 func FirstAdmin(db *sql.DB) error {
@@ -62,7 +68,10 @@ func FirstAdmin(db *sql.DB) error {
 	}
 
 	var hasDefault int
-	if err := db.QueryRow("SELECT COUNT(*) FROM users WHERE is_default_password = 1").Scan(&hasDefault); err == nil && hasDefault > 0 {
+	if err := db.QueryRow("SELECT COUNT(*) FROM users WHERE is_default_password = 1").Scan(&hasDefault); err != nil {
+		return fmt.Errorf("look for the default password: %w", err)
+	}
+	if hasDefault > 0 {
 		log.Println("⚠  WARNING: Default admin credentials are active (admin/admin). Change your password immediately at /admin/users.")
 	}
 

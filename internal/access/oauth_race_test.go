@@ -1,32 +1,16 @@
-package store
+package access
 
 import (
 	"errors"
-	"path/filepath"
 	"sync"
 	"testing"
-
-	"github.com/barancezayirli/formward/internal/access"
 )
 
-// fileStore is a store on a real file, as production runs: WAL and a pool of
-// connections. The in-memory store serialises everything on one connection, so
-// it cannot show what concurrent requests do to each other.
-func fileStore(t *testing.T) *Store {
-	t.Helper()
-	s, err := New(filepath.Join(t.TempDir(), "concurrent.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { s.Close() })
-	return s
-}
-
 // race runs fn n times at once and returns what each returned.
-func race(n int, fn func() (access.TokenPair, error)) ([]access.TokenPair, []error) {
+func race(n int, fn func() (TokenPair, error)) ([]TokenPair, []error) {
 	var wg sync.WaitGroup
 	var mu sync.Mutex
-	var pairs []access.TokenPair
+	var pairs []TokenPair
 	var errs []error
 	start := make(chan struct{})
 	for i := 0; i < n; i++ {
@@ -56,18 +40,18 @@ func race(n int, fn func() (access.TokenPair, error)) ([]access.TokenPair, []err
 // SQLITE_BUSY instead, revoked nothing, and raised false security alarms.
 func TestConcurrentExchangesOfOneCode(t *testing.T) {
 	t.Parallel()
-	s := fileStore(t)
+	s := onFile(t)
 	c := newClient(t, s)
 	u := admin(t, s)
 	raw := newCode(t, s, c, u.ID, nil)
 
 	const n = 8
-	pairs, errs := race(n, func() (access.TokenPair, error) { return s.ExchangeAuthCode(raw, acceptAll) })
+	pairs, errs := race(n, func() (TokenPair, error) { return s.ExchangeAuthCode(raw, acceptAll) })
 	if len(pairs) != 1 {
 		t.Fatalf("%d exchanges succeeded, want exactly 1 (errors: %v)", len(pairs), errs)
 	}
 	for _, err := range errs {
-		if !errors.Is(err, access.ErrCodeReused) || errors.Is(err, access.ErrRevokeFailed) {
+		if !errors.Is(err, ErrCodeReused) || errors.Is(err, ErrRevokeFailed) {
 			t.Errorf("a losing exchange returned %v, want a clean ErrCodeReused", err)
 		}
 	}
@@ -81,12 +65,12 @@ func TestConcurrentExchangesOfOneCode(t *testing.T) {
 // rest are reuse, and the whole grant goes.
 func TestConcurrentRefreshesOfOneToken(t *testing.T) {
 	t.Parallel()
-	s := fileStore(t)
+	s := onFile(t)
 	c := newClient(t, s)
 	u := admin(t, s)
 	first := issue(t, s, c, u.ID)
 
-	pairs, errs := race(8, func() (access.TokenPair, error) { return s.RefreshGrant(first.Refresh, c.ID) })
+	pairs, errs := race(8, func() (TokenPair, error) { return s.RefreshGrant(first.Refresh, c.ID) })
 	if len(pairs) != 1 {
 		t.Fatalf("%d refreshes succeeded, want exactly 1 (errors: %v)", len(pairs), errs)
 	}
@@ -96,9 +80,9 @@ func TestConcurrentRefreshesOfOneToken(t *testing.T) {
 	var reused int
 	for _, err := range errs {
 		switch {
-		case errors.Is(err, access.ErrRevokeFailed):
+		case errors.Is(err, ErrRevokeFailed):
 			t.Errorf("a losing refresh failed to revoke: %v", err)
-		case errors.Is(err, access.ErrRefreshReused):
+		case errors.Is(err, ErrRefreshReused):
 			reused++
 		case errors.Is(err, ErrNotFound):
 		default:

@@ -32,31 +32,27 @@ type Store struct {
 	// Accounts is the people, sessions, tokens and connected apps in the same file.
 	*access.Accounts
 
-	db   *sql.DB
-	pool *dbconn.Connector // of db, nil with no file
+	db *sql.DB
 }
 
 // New opens a data file, making it when it is not there, and runs migrations.
-func New(path string) (*Store, error) { return start(path, prepare) }
+func New(path string) (*Store, error) { return start(path, install) }
 
 // Open opens a data file that is there, which New would also do, and never makes
 // one. path is a file's name, whatever characters are in it, or a file: address,
 // whose options are kept.
-func Open(path string) (*Store, error) { return open(path, prepare) }
+func Open(path string) (*Store, error) { return open(path, install) }
 
 // OpenWork opens the database of an organization, making it when it is not there. It
 // holds forms, messages and waitlists as an install's does, and nothing about people:
-// whatever is asked of its Accounts is an error.
-func OpenWork(path string) (*Store, error) { return start(path, prepareWork) }
-
-// preparation brings a database that was just opened to where a Store of it starts.
-type preparation func(*sql.DB) (*Store, error)
+// what its Accounts are asked of their tables fails, as it has none.
+func OpenWork(path string) (*Store, error) { return start(path, work) }
 
 // start opens the database at path, making its file when it is not there.
-func start(path string, prepare preparation) (*Store, error) {
+func start(path string, as kind) (*Store, error) {
 	name, _, memory := sqlfile.Parse(path)
 	if memory {
-		return inMemory(path, prepare)
+		return inMemory(path, as)
 	}
 	name, err := sqlfile.Clean(name)
 	if err != nil {
@@ -65,25 +61,28 @@ func start(path string, prepare preparation) (*Store, error) {
 	if err := dbconn.Create(name); err != nil {
 		return nil, err
 	}
-	return open(path, prepare)
+	return open(path, as)
 }
 
-// open opens the data file at path, which is there.
-func open(path string, prepare preparation) (*Store, error) {
-	db, pool, err := dbconn.OpenFile(path)
+// open opens the data file at path, which is there, when it is of the kind asked for.
+// Another's is left as it was.
+func open(path string, as kind) (*Store, error) {
+	if err := look(path, as); err != nil {
+		return nil, err
+	}
+	db, _, err := dbconn.OpenFile(path)
 	if err != nil {
 		return nil, err
 	}
-	s, err := prepare(db)
+	s, err := as.prepare(db)
 	if err != nil {
 		return nil, errors.Join(err, db.Close())
 	}
-	s.pool = pool
 	return s, nil
 }
 
 // inMemory is a database with no file, which the tests use.
-func inMemory(path string, prepare preparation) (*Store, error) {
+func inMemory(path string, as kind) (*Store, error) {
 	dsn := path + "&_pragma=foreign_keys(1)"
 	switch {
 	case path == ":memory:":
@@ -102,7 +101,7 @@ func inMemory(path string, prepare preparation) (*Store, error) {
 	// submissions" from a perfectly valid query. Capping the pool at one
 	// keeps every caller on the same database.
 	db.SetMaxOpenConns(1)
-	s, err := prepare(db)
+	s, err := as.prepare(db)
 	if err != nil {
 		return nil, errors.Join(err, db.Close())
 	}
@@ -126,14 +125,6 @@ func migrateWork(db *sql.DB) error {
 		return err
 	}
 	return runSearchMigrations(db)
-}
-
-// prepareWork migrates a database of an organization that was just opened.
-func prepareWork(db *sql.DB) (*Store, error) {
-	if err := migrateWork(db); err != nil {
-		return nil, err
-	}
-	return &Store{Accounts: access.In(db), db: db}, nil
 }
 
 // prepare migrates a database that was just opened, and gives one without a
@@ -188,6 +179,11 @@ func (s *Store) Usable(path string) (err error) {
 	if _, err := ours.Exec("ATTACH ? AS theirs", sqlfile.Address(path, "mode=rw")); err != nil {
 		return fmt.Errorf("comparing its tables with ours: %w", err)
 	}
+	// A restore copies the number too, and Open would refuse the file it is then in.
+	var id int32
+	if err := ours.QueryRow("PRAGMA theirs.application_id").Scan(&id); err != nil {
+		return fmt.Errorf("comparing its tables with ours: %w", err)
+	}
 	var lacks sql.NullString
 	if err := ours.QueryRow(`
 		WITH ours AS (SELECT name, wr FROM pragma_table_list
@@ -204,6 +200,9 @@ func (s *Store) Usable(path string) (err error) {
 	}
 	if lacks.Valid {
 		return fmt.Errorf("it does not have %s", lacks.String)
+	}
+	if err := asInstall(id, false); err != nil {
+		return fmt.Errorf("its application_id is %d: %w", id, err)
 	}
 	return nil
 }

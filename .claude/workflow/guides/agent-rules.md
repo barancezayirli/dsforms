@@ -35,7 +35,7 @@ The full text is `AGENTS.md` §3–§7. The ones broken most:
 - **Self-hosted gets every feature, with no limits.** Organizations, sign-up, plans and billing exist only in the hosted version. A feature never needs one of them to work, and a self-hoster never sees them.
 - **An existing install keeps working.** It upgrades in place, with its data, its form addresses and its settings.
 - **No AI in the app.** AI features are MCP tools and skills; the customer's own agent does the thinking.
-- **All SQL is in `internal/store`.** Handlers decide nothing about the product.
+- **SQL stands only in the packages AGENTS.md §5 names.** Handlers decide nothing about the product.
 - **Never write what exists.** Before any helper, query, template part or fixture, search for its shape (what it does, not its name). If it exists, use it. If it exists twice, put it in one shared place first.
 - **If you cannot store it, do not report success.** No error is swallowed: returned or shown with its reason, never logged and dropped; no retry without an end.
 - **Everything a stranger submits is hostile**, field names included.

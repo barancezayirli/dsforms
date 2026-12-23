@@ -20,7 +20,7 @@ No real plan number stands here or in a test. Where a case needs one, the test m
 - W9: T16      (looks at every page, so it comes last)
 
 ### T1 · Code: accounts and work are two things
-Status: todo
+Status: done
 Covers: ORG-AC29 (part)
 Depends on: none
 Touches: internal/store, internal/dbconn (new), internal/access (new)
@@ -48,7 +48,7 @@ Produces: `internal/dbconn` (opening a database, its queue of writers, the copy 
 - ORG-AC29: a rush of messages is written while someone signs in and a token is used → one queue for the file as today; nothing is refused as "busy" (default)
 
 #### Criteria
-- [ ] ORG-AC29 (the move changed nothing)
+- [x] ORG-AC29 (the move changed nothing): `T1-same.go` gives 0 on 55d7509, run again by the lead; phase 1's tests with other names of packages; an install made by the 1.3.0 program opened by the lead
 
 ### T2 · Links: a page knows where it lives
 Status: todo
@@ -237,6 +237,7 @@ Consumes: `service.Main` (T3), `internal/access` (T1), the sending of a `letter.
 Produces: signing in on hosted; the emails verify, reset, change of email and "you have an account already" (T14 checks them with the others)
 
 #### Cases
+- ORG-AC10: a notice is due on a page of the service itself, outside every organization → shown there once, and on no organization's page (review of T2: with an empty root its cookie would go to all of them)
 - ORG-AC34: QA: auth.signup.1 to 3 → as drawn, but the third no longer says "There is an account with this email": every address gets "Check your email", and the letter to a used one says there is an account already (default)
 - ORG-AC1: the right password is typed before the link was opened → "Check your email" with "Send it again", and no page of the app (ORG-R2)
 - ORG-AC1: a stranger signs up with someone's address, then the real person does → the newest sign-up holds: the stranger's password and link are dead. One never verified is gone after its link ends (default)

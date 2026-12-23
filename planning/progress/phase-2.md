@@ -13,3 +13,15 @@
 - 2026-12-22 23:10 T4 fix round built 9ef027e, gate 6 of 6; tried by the lead: the exception's last second in UTC, from New York too, the fourth of three messages, a setting left out, self-hosted without limits
 - 2026-12-22 23:14 T4 done: gates passed at e3b5ea5
 - 2026-12-22 23:14 the states of D18 are drawn (planning/design/batch-7) and sent to the owner; built like this from T7 on, unless they say otherwise
+- 2026-12-22 23:26 T1 built 19452c9; the lead ran the proof of the move again: 0; browser tests 726 passed; the tests' check and its missing coverage (access, dbconn) with the test author, review started
+- 2026-12-22 23:31 T2 claimed by phase-2/t2-root, which has T1 as built in it
+- 2026-12-22 23:35 T1 reviewed: 0 critical, 1 important (nothing tests that the wait for a new file ends), 5 minor; all taken. The two kinds of file refuse each other from now on
+- 2026-12-22 23:36 T1 tried by the lead on an install made by the 1.3.0 program: password, token, messages and one file kept; 600 requests at once, none refused; 60 first openings, ten at once, none refused, one admin each
+- 2026-12-22 23:41 GitHub: feature/phase-2 32959f8 had one browser test red, a port taken between choosing and starting (test support, not the program); 6c0d199 after it is green. To be mended for good before the next merge
+- 2026-12-22 23:53 T2 tests 479bdf5 (20 red); an id of an organization is letters, digits, - and _, 64 at most; build started
+- 2026-12-22 23:58 T1's tests checked, nothing weaker or lost; access 92.7%, dbconn over 90 once the build removes what only a test used; tests of A1 to A5 written (b2acb40); an older fault added (a failed look for the default password was not said); fixes being built
+- 2026-12-23 00:10 T1 fix round built d857ecb; the lead tried it again: the upgrade from 1.3.0 as before, and each kind of file refuses the other and leaves it untouched; the last test changes are being accepted
+- 2026-12-23 00:11 T2 built 77b5cc9; 1,493 answers of an install the same as before, 726 browser tests passed; review started
+- 2026-12-23 00:17 T2 reviewed: 0 critical, 1 important (an action on a form that is not there must answer "not found"), 3 minor; all taken
+- 2026-12-23 00:24 T1's last test changes accepted, gate 6 of 6 at b2b63df; merged
+- 2026-12-23 00:26 T3 claimed by phase-2/t3-main

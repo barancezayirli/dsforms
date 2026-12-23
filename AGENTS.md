@@ -461,6 +461,11 @@ and `go build` was perfectly happy.
 existing ones. An index over a newly-ALTERed column must run *after* the ALTER
 pass, not in `schema`.
 
+**Two kinds of file.** An organization's database carries a number in `PRAGMA
+application_id`, set before its first table, and an install's never gets one:
+`store.OpenWork` refuses an install's file, and `store.New`, `store.Open` and a
+restore refuse one with a number.
+
 **Placeholders.** `?` always; never build SQL by concatenation. Scope an
 `IN (?,?,?)` by owner (`WHERE form_id = ? AND id IN (…)`) so a foreign id cannot
 reach another form's rows.

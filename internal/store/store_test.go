@@ -1,6 +1,7 @@
 package store
 
 import (
+	"path/filepath"
 	"testing"
 
 	"github.com/barancezayirli/formward/internal/access"
@@ -40,21 +41,6 @@ func TestMigrationsIdempotent(t *testing.T) {
 		t.Fatalf("second New() error = %v", err)
 	}
 	_ = s2
-}
-
-func TestDefaultUserSeeded(t *testing.T) {
-	t.Parallel()
-	s := mustNew(t)
-	u, err := s.GetUserByUsername("admin")
-	if err != nil {
-		t.Fatalf("GetUserByUsername(admin) error = %v", err)
-	}
-	if u.Username != "admin" {
-		t.Errorf("Username = %q, want %q", u.Username, "admin")
-	}
-	if !u.IsDefaultPassword {
-		t.Error("IsDefaultPassword = false, want true")
-	}
 }
 
 func TestCreateFormGetFormRoundTrip(t *testing.T) {
@@ -238,4 +224,17 @@ func TestInMemoryStoreIsOneDatabase(t *testing.T) {
 			t.Fatalf("concurrent read hit a different database: %v", err)
 		}
 	}
+}
+
+// fileStore is a store on a real file, as production runs: WAL and a pool of
+// connections. The in-memory store serialises everything on one connection, so
+// it cannot show what concurrent requests do to each other.
+func fileStore(t *testing.T) *Store {
+	t.Helper()
+	s, err := New(filepath.Join(t.TempDir(), "concurrent.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { s.Close() })
+	return s
 }

@@ -215,6 +215,7 @@ func TestAnOrganizationsDatabaseThatCanNotBeOpenedIsAnError(t *testing.T) { // O
 func TestTwoCanOpenADatabaseForTheFirstTime(t *testing.T) { // ORG-AC29
 	t.Parallel()
 	const rounds, atOnce = 40, 3
+	_, id := aWorkFile(t) // the number of an organization's
 	for name, tc := range map[string]struct {
 		open   func(string) (*Store, error)
 		before func(t *testing.T, path string)
@@ -232,7 +233,8 @@ func TestTwoCanOpenADatabaseForTheFirstTime(t *testing.T) { // ORG-AC29
 				t.Fatal(err)
 			}
 		}, []string{"admin"}},
-		"an organization": {OpenWork, func(*testing.T, string) {}, nil},
+		"an organization":                {OpenWork, func(*testing.T, string) {}, nil},
+		"an organization left half made": {OpenWork, func(t *testing.T, path string) { raw(t, path, setID(id)) }, nil},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -280,6 +282,9 @@ func TestTwoCanOpenADatabaseForTheFirstTime(t *testing.T) { // ORG-AC29
 				}
 				for _, s := range stores {
 					s.Close()
+				}
+				if got := idOf(t, path); tc.people == nil && (got != id || got == 0) || tc.people != nil && got != 0 {
+					t.Errorf("ORG-AC29 it has the number %d; an organization's has %d, which is not 0, and an install's none", got, id)
 				}
 			}
 			for why, times := range refused {

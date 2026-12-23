@@ -9,6 +9,8 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/barancezayirli/formward/internal/dbconn"
 )
 
 // sessionsOf counts a person's sessions, whether or not the person is there.
@@ -322,13 +324,13 @@ func TestTheOtherChangeStandsBesideThePage(t *testing.T) {
 					all.Go(func() {
 						<-start
 						changed, err := server.ChangePassword(checked, fmt.Sprintf("the passphrase of browser %d", n))
-						for isBusy(err) && time.Now().Before(deadline) {
+						for dbconn.Busy(err) && time.Now().Before(deadline) {
 							changed, err = server.ChangePassword(checked, fmt.Sprintf("the passphrase of browser %d", n))
 						}
 						if err == nil {
 							stored.Add(1)
 							_, err = server.CreateSession(changed, time.Hour)
-							for isBusy(err) && time.Now().Before(deadline) {
+							for dbconn.Busy(err) && time.Now().Before(deadline) {
 								_, err = server.CreateSession(changed, time.Hour)
 							}
 						}
@@ -340,7 +342,7 @@ func TestTheOtherChangeStandsBesideThePage(t *testing.T) {
 				all.Go(func() {
 					<-start
 					err := tc.other(command, checked.ID)
-					for isBusy(err) && time.Now().Before(deadline) {
+					for dbconn.Busy(err) && time.Now().Before(deadline) {
 						err = tc.other(command, checked.ID)
 					}
 					if err != nil {
@@ -412,7 +414,7 @@ func TestNoSessionOutlivesAChangeBesideIt(t *testing.T) {
 							last := changed.Load()
 							_, err := server.CreateSession(checked, time.Hour)
 							switch {
-							case isBusy(err): // It never began, so it is tried again.
+							case dbconn.Busy(err): // It never began, so it is tried again.
 								last = false
 							case err == nil && last:
 								t.Error("a session was made after the change was stored")
@@ -441,7 +443,7 @@ func TestNoSessionOutlivesAChangeBesideIt(t *testing.T) {
 						return
 					}
 					err := tc.change(command, checked.ID)
-					for isBusy(err) && time.Now().Before(deadline) {
+					for dbconn.Busy(err) && time.Now().Before(deadline) {
 						err = tc.change(command, checked.ID)
 					}
 					if err != nil {
