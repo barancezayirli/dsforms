@@ -22,6 +22,16 @@ type Form struct {
 	SpamThreshold int
 }
 
+// SentAs is the format a notice to the form's webhook goes out in: "slack",
+// "discord" or "generic", which is what every other stored value means.
+func (f Form) SentAs() string {
+	switch f.WebhookFormat {
+	case "slack", "discord":
+		return f.WebhookFormat
+	}
+	return "generic"
+}
+
 // FormSummary is a Form with its unread submission count.
 type FormSummary struct {
 	Form

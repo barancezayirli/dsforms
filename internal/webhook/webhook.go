@@ -92,7 +92,8 @@ func (s *Sender) Try(form store.Form, sub store.Submission) (sentOn bool, err er
 	}
 
 	var payload []byte
-	switch form.WebhookFormat {
+	as := form.SentAs()
+	switch as {
 	case "slack":
 		payload, err = buildSlack(form, sub)
 	case "discord":
@@ -106,7 +107,7 @@ func (s *Sender) Try(form store.Form, sub store.Submission) (sentOn bool, err er
 
 	// A copy, so that what is followed can differ from one form to the next.
 	client := *s.Client
-	client.CheckRedirect = follow(form.WebhookFormat == "slack" || form.WebhookFormat == "discord", &sentOn)
+	client.CheckRedirect = follow(as != "generic", &sentOn)
 	resp, err := client.Post(form.WebhookURL, "application/json", bytes.NewReader(payload))
 	if err != nil {
 		return false, fmt.Errorf("send webhook: %s", reason(err))
