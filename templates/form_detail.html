@@ -1,17 +1,17 @@
 {{template "base" .}}
 
 {{define "header-actions"}}
-{{if .Can "export"}}
+{{- if .Can "export"}}
 <a class="btn btn-secondary" href="{{$.Root}}/admin/forms/{{.Form.ID}}/export">
   <svg class="i" aria-hidden="true"><use href="#ph-file-csv"/></svg>Export CSV
 </a>
-{{end}}
-{{if .Can "forms"}}
+{{- end}}
+{{- if .Can "forms"}}
 <a class="btn btn-primary" href="{{$.Root}}/admin/forms/{{.Form.ID}}/edit">
   <svg class="i" aria-hidden="true"><use href="#ph-gear-six"/></svg>Settings
 </a>
 {{end}}
-{{end}}
+{{- end}}
 
 {{define "content"}}
 <div class="split inbox-head">
@@ -28,15 +28,15 @@
 </div>
 
 {{if or .Submissions .TotalUnknown}}
-{{if .Can "delete"}}
+{{- if .Can "delete"}}
 <!-- A form of its own, which the bar's button and each row's tick box name with
      form="": it can't stand around the list, whose rows have forms. -->
 <!-- Its first button sends nothing: it is what Enter on a tick box presses. -->
 <form id="bulk-form" method="POST" action="{{$.Root}}/admin/forms/{{.Form.ID}}/submissions/bulk-delete{{.Place}}" hidden><button type="submit" formmethod="dialog" hidden></button></form>
+{{- end}}
 
-{{end}}
 <div class="card card-list" data-bulk>
-  {{if .Can "delete"}}
+  {{- if .Can "delete"}}
   <!-- Picking all and counting are the script's: without it they are not shown. -->
   <div class="bar">
     {{template "field-tick" (dict "All" true "Label" "Select all submissions on this page")}}
@@ -49,7 +49,7 @@
       </button>
     </div>
   </div>
-  {{end}}
+  {{- end}}
 
   <div class="list-wrap">
     <table class="list list-rows list-inbox">
@@ -67,11 +67,11 @@
         {{range .Submissions}}
         {{$who := sender .Data}}
         <tr class="row-link {{if not .Read}}unread{{end}}" data-row-open data-live="row-{{.ID}}">
-          {{if $.Can "delete"}}
+          {{- if $.Can "delete"}}
           <td class="cell-tick">
             {{template "field-tick" (dict "Value" .ID "Form" "bulk-form" "Label" (print "Select this submission from " $who))}}
           </td>
-          {{end}}
+          {{- end}}
           <td class="cell-from">
             {{template "person" (dict "Name" $who "Email" (emailUnder .Data) "Dot" true "Href" (print $.Root "/admin/forms/" $.Form.ID "/submissions/" .ID $.LinkPlace))}}
           </td>
@@ -79,7 +79,7 @@
           <!-- "new" says what the dot and the weight only show. -->
           <td class="cell-signals"><div class="cluster">{{if not .Read}}<span class="tag tag-blue tag-sm">new</span>{{end}}{{if hasHidden .Data}}<span class="tag tag-sm" title="Carries hidden instructions, removed before any MCP client sees it">Contains hidden instructions</span>{{end}}</div></td>
           <td class="cell-when dim nowrap">{{.CreatedAt.Format "Jan 2, 15:04"}}</td>
-          {{if $.Can "delete"}}
+          {{- if $.Can "delete"}}
           <td class="cell-delete">
             <form method="POST" action="{{$.Root}}/admin/submissions/{{.ID}}/delete{{$.Place}}"
                   data-confirm="Delete this submission? This cannot be undone.">
@@ -88,7 +88,7 @@
               </button>
             </form>
           </td>
-          {{end}}
+          {{- end}}
         </tr>
         {{end}}
       </tbody>
@@ -100,11 +100,11 @@
 
 {{else}}
 <div class="card">
-  {{if .Can "forms"}}
+  {{- if .Can "forms"}}
   {{template "empty" (dict "Under" true "Icon" "tray" "Title" "No submissions yet" "Text" "Paste the snippet into your site." "Link" (print $.Root "/admin/forms/" .Form.ID "/edit") "LinkText" "Get the snippet")}}
-  {{else}}
+  {{- else}}
   {{template "empty" (dict "Under" true "Icon" "tray" "Title" "No submissions yet" "Text" "They show here as they arrive.")}}
-  {{end}}
+  {{- end}}
 </div>
 {{end}}
 {{end}}

@@ -1,12 +1,12 @@
 {{template "base" .}}
 
 {{define "header-actions"}}
-{{if .Can "forms"}}
+{{- if .Can "forms"}}
 <a class="btn btn-primary" href="{{$.Root}}/admin/forms/new">
   <svg class="i"><use href="#ph-plus"/></svg>New form
 </a>
 {{end}}
-{{end}}
+{{- end}}
 
 {{define "content"}}
 <div class="split overview-head">

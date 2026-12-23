@@ -1,26 +1,26 @@
 {{template "base" .}}
 
 {{define "header-actions"}}
-{{if .Can "export"}}
+{{- if .Can "export"}}
 <a class="btn btn-secondary" href="{{$.Root}}/admin/waitlists/{{.Waitlist.ID}}/export">
   <svg class="i" aria-hidden="true"><use href="#ph-file-csv"/></svg>Export CSV
 </a>
-{{end}}
-{{if .Can "send"}}
+{{- end}}
+{{- if .Can "send"}}
 <a class="btn btn-primary" href="{{$.Root}}/admin/waitlists/{{.Waitlist.ID}}/broadcast">
   <svg class="i" aria-hidden="true"><use href="#ph-megaphone"/></svg>Write to everyone
 </a>
 {{end}}
-{{end}}
+{{- end}}
 
 {{define "content"}}
 <div class="split inbox-head">
   {{template "page-head" (dict "Title" .Waitlist.Name "Tag" (print "/w/" .Waitlist.ID))}}
-  {{if .Can "waitlists"}}
+  {{- if .Can "waitlists"}}
   <a class="btn btn-secondary" href="{{$.Root}}/admin/waitlists/{{.Waitlist.ID}}/edit">
     <svg class="i" aria-hidden="true"><use href="#ph-gear-six"/></svg>Settings
   </a>
-  {{end}}
+  {{- end}}
 </div>
 
 {{if .Entries}}
@@ -46,7 +46,7 @@
           <td>{{template "person" (dict "Name" .Name "Email" .Under)}}</td>
           <td data-label="Position"><strong>#{{count .Position}}</strong></td>
           <td class="nowrap" data-label="Joined">{{.Joined}}</td>
-          {{if $.Can "delete"}}
+          {{- if $.Can "delete"}}
           <td class="list-end">
             <form method="POST" action="{{$.Root}}/admin/waitlists/{{$.Waitlist.ID}}/entries/{{.ID}}/delete?page={{$page}}"
                   data-confirm-title="Remove {{.Asked}}?" data-confirm="{{isolate .Email}} is taken off this waitlist, and those after them move up one position. This can't be undone.">
@@ -55,7 +55,7 @@
               </button>
             </form>
           </td>
-          {{end}}
+          {{- end}}
         </tr>
         {{end}}
       </tbody>
@@ -67,11 +67,11 @@
 
 {{else}}
 <div class="card">
-  {{if .Can "waitlists"}}
+  {{- if .Can "waitlists"}}
   {{template "empty" (dict "Under" true "Icon" "list-numbers" "Title" "Nobody yet" "Text" "Put the form on your site, and people show here from number 1." "Link" (print $.Root "/admin/waitlists/" .Waitlist.ID "/edit") "LinkText" "Get the form")}}
-  {{else}}
+  {{- else}}
   {{template "empty" (dict "Under" true "Icon" "list-numbers" "Title" "Nobody yet" "Text" "People show here from number 1 as they join.")}}
-  {{end}}
+  {{- end}}
 </div>
 {{end}}
 {{end}}

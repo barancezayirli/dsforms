@@ -40,14 +40,14 @@
   </div>
 
   <div class="actions">
-    {{if .Can "delete"}}
+    {{- if .Can "delete"}}
     <form method="POST" action="{{$.Root}}/admin/submissions/{{.Submission.ID}}/delete{{.Place}}"
           data-confirm="Delete this submission? This cannot be undone.">
       <button class="btn btn-secondary btn-icon" type="submit" title="Delete" aria-label="Delete submission">
         <svg class="i" aria-hidden="true"><use href="#ph-trash"/></svg>
       </button>
     </form>
-    {{end}}
+    {{- end}}
     {{with replyTo .Submission.Data}}
     <a class="btn btn-primary" href="{{.}}">
       <svg class="i" aria-hidden="true"><use href="#ph-arrow-bend-up-left"/></svg>Reply
