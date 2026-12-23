@@ -13,15 +13,21 @@ The tests of `f5cff9b` are green, none edited. T2-same `4bc36a6`..HEAD: 1487 ans
 ## Decisions
 
 - The refusal of one form too many is the new-form page again, what was typed kept, with the sentence as a notice.
-- The count is copied per month and whole, in the background of the organization; a failed copy comes with the next one.
+- The count is copied per month and whole, in the background of the organization; a failed copy comes with the next one of that month.
 - Where the plan's days can't be read the quarantine names no number and says that something is missing.
 - `internal/hosted` is new, so that `hosted.go` changes by little (T7 changes it too).
-
-## Gate
-
-Steps 1 to 5 pass. Step 6 (the browser tests): 747 pass, 1 fails, `watch.spec.ts` "nothing in e2e/ goes round the watching": `e2e/support/well-made.ts:1`, from `f5cff9b`, takes `expect` from `@playwright/test`. Not edited: a test is its author's. Proposed: `import { expect } from './test.ts';` and `import type { Page } from '@playwright/test';`.
 
 ## Left
 
 - T13: the night's release and sweeps, and addresses a crash or a failed write left without a form. Such an address counts toward the plan's forms until then.
 - `text_hidden` is in `list_quarantine` alone; `get_submission` shows a hidden one with empty fields.
+
+## Fix round, after the review (`dc61cbb`)
+
+- How many wait has no reason and has the clock; a waitlist says it too. The panel promises "Not spam" only while `store.GoesIn` says it is so.
+- "Not spam" says until when what waits is kept. The questions before a delete name who waits. A refused form says how many there are: the addresses that are not gone, so a half-done one counts.
+- The number of held ones is of the plan's days; an install's is of 30 as before.
+- `mcpserver.Options.SaysHidden`: the service alone has `text_hidden`. The sentence is `plan.HiddenWhy`, the same on the page.
+- `icons_hosted.html` and `build-icons.sh` are from the accounts branch, with `ph-clock` added; `base.html` includes it on the service.
+- `idx_addresses_live`, service only. T2-same `4bc36a6`..HEAD: 1505 answers, 0 not the same.
+- Lists changed (`Tests: T10`): `failing_test.go`, and for the second sprite `look_test.go` and `e2e/pages.spec.ts`.
