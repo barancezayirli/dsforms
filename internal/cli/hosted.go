@@ -1,0 +1,347 @@
+package cli
+
+import (
+	"errors"
+	"fmt"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/barancezayirli/formward/internal/plan"
+	"github.com/barancezayirli/formward/internal/sender"
+	"github.com/barancezayirli/formward/internal/service"
+)
+
+// The commands of the hosted service, which is where HOSTED_DIR is set: its plans and
+// its organizations. An install knows nothing of them.
+
+const hostedUsage = `
+Usage:
+  formward                      start the server
+  formward plan <cmd> [args]    list, set
+  formward org <cmd> [args]     list, plan, extra
+`
+
+const (
+	planSetUsage = "Usage: formward plan set <plan> <setting=value>...\n" +
+		"  settings: name forms users messages held-days notices waitlist-mail agents, and first=yes\n" +
+		"  notices, waitlist-mail and agents are yes or no. A new plan needs every setting but first."
+	orgExtraUsage = "Usage: formward org extra <organization> <setting=value>... until=<last day> why=<reason>\n" +
+		"       formward org extra <organization> none\n" +
+		"  settings: forms users messages held-days notices waitlist-mail agents; a last day is as 2030-12-31"
+)
+
+// hosted runs a command where the hosted service is, in dir.
+func (c command) hosted(dir, name string, args []string) int {
+	switch name {
+	case "plan":
+		return c.plans(dir, args)
+	case "org":
+		return c.organizations(dir, args)
+	case "user", "token", "backup":
+		// Their data is not in an install's file here, and opening one would make it.
+		return c.fail("Error: formward %s does not work on the hosted service yet.", name)
+	default:
+		return c.unknown(name, hostedUsage)
+	}
+}
+
+// onMain runs what needs the main database.
+func (c command) onMain(dir string, run func(m *service.Main) int) int {
+	m, err := service.Open(dir)
+	if err != nil {
+		return c.fail("Error opening the main database: %v", err)
+	}
+	defer m.Close()
+	return run(m)
+}
+
+// refused says why something was not done, with a setting named as it is typed.
+func (c command) refused(err error) int {
+	return c.fail("Error: %s", strings.NewReplacer("held days", "held-days", "waitlist mail", "waitlist-mail").Replace(err.Error()))
+}
+
+func (c command) plans(dir string, args []string) int {
+	switch {
+	case len(args) == 0:
+		return c.fail("Usage: formward plan <list|set>")
+	case args[0] == "list":
+		return c.onMain(dir, c.listPlans)
+	case args[0] != "set":
+		return c.fail("Unknown command: plan %s", args[0])
+	case len(args) < 3:
+		return c.fail(planSetUsage)
+	}
+	id := args[1]
+	var change service.PlanChange
+	settings, err := readSettings(args[2:], map[string]func(string) error{
+		"name": func(v string) error { change.Name = &v; return nil },
+		"first": func(v string) error {
+			if v != "yes" {
+				return errors.New("first can only be yes: mark another plan as the first one")
+			}
+			change.First = true
+			return nil
+		},
+	})
+	if err != nil {
+		return c.refused(err)
+	}
+	change.Change = settings
+	return c.onMain(dir, func(m *service.Main) int {
+		if _, err := m.SetPlan(id, change); err != nil {
+			return c.refused(err)
+		}
+		fmt.Fprintf(c.out, "Plan %q saved.\n", id)
+		over, err := m.Over(id)
+		switch {
+		case err != nil:
+			return c.fail("Error: the plan is saved, and who is over it could not be counted: %v", err)
+		case over == 1:
+			fmt.Fprintln(c.out, "1 organization is over it now. Nothing of theirs is deleted.")
+		case over > 1:
+			fmt.Fprintf(c.out, "%d organizations are over it now. Nothing of theirs is deleted.\n", over)
+		}
+		return 0
+	})
+}
+
+func (c command) listPlans(m *service.Main) int {
+	plans, err := m.Plans()
+	if err != nil {
+		return c.fail("Error: %v", err)
+	}
+	if len(plans) == 0 {
+		fmt.Fprintln(c.out, "There is no plan yet.")
+		return 0
+	}
+	organizations, err := m.Organizations()
+	if err != nil {
+		return c.fail("Error: %v", err)
+	}
+	on := map[string]int{}
+	for _, o := range organizations {
+		on[o.Plan]++
+	}
+	const line = "%-12s %-6v %-6v %-9v %-9v %-8v %-14v %-7v %-6v %-13v %s\n"
+	fmt.Fprintf(c.out, line, "ID", "FORMS", "USERS", "MESSAGES", "HELD-DAYS", "NOTICES", "WAITLIST-MAIL", "AGENTS", "FIRST", "ORGANIZATIONS", "NAME")
+	for _, p := range plans {
+		fmt.Fprintf(c.out, line, p.ID, p.Forms, p.Users, p.Messages, p.HeldDays, yes(p.Notices), yes(p.WaitlistMail), yes(p.Agents), yes(p.First), on[p.ID], p.Name)
+	}
+	return 0
+}
+
+func yes(on bool) string {
+	if on {
+		return "yes"
+	}
+	return "no"
+}
+
+func (c command) organizations(dir string, args []string) int {
+	switch {
+	case len(args) == 0:
+		return c.fail("Usage: formward org <list|plan|extra>")
+	case args[0] == "list":
+		return c.onMain(dir, c.listOrganizations)
+	case args[0] == "plan":
+		if len(args) != 3 {
+			return c.fail("Usage: formward org plan <organization> <plan>")
+		}
+		return c.onMain(dir, func(m *service.Main) int {
+			if err := m.PutOnPlan(args[1], args[2]); err != nil {
+				return c.refused(err)
+			}
+			fmt.Fprintf(c.out, "Organization %q is on the plan %q now.\n", args[1], args[2])
+			return 0
+		})
+	case args[0] == "extra":
+		return c.extra(dir, args[1:])
+	default:
+		return c.fail("Unknown command: org %s", args[0])
+	}
+}
+
+// listOrganizations shows one on each line. A name is typed by anybody, so it and a reason
+// stand in quotes, where a sign that a terminal would obey is written out.
+func (c command) listOrganizations(m *service.Main) int {
+	organizations, err := m.Organizations()
+	if err != nil {
+		return c.fail("Error: %v", err)
+	}
+	exceptions, err := m.Exceptions()
+	if err != nil {
+		return c.fail("Error: %v", err)
+	}
+	extra := map[string]string{}
+	for _, e := range exceptions {
+		extra[e.Organization] = fmt.Sprintf("  %s until %s, because %q",
+			strings.Join(said(e.Change), " "), e.LastDay.UTC().Format(time.DateOnly), e.Why)
+	}
+	fmt.Fprintf(c.out, "%-36s %-12s %s\n", "ID", "PLAN", "NAME, AND ITS EXCEPTION")
+	for _, o := range organizations {
+		fmt.Fprintf(c.out, "%-36s %-12s %q%s\n", o.ID, o.Plan, o.Name, extra[o.ID])
+	}
+	return 0
+}
+
+func (c command) extra(dir string, args []string) int {
+	if len(args) < 2 {
+		return c.fail(orgExtraUsage)
+	}
+	id := args[0]
+	if slices.Equal(args[1:], []string{"none"}) {
+		return c.onMain(dir, func(m *service.Main) int {
+			if _, err := m.Organization(id); errors.Is(err, service.ErrNotFound) {
+				return c.fail("Error: there is no organization %q", id)
+			}
+			if err := m.EndException(id); err != nil {
+				return c.refused(err)
+			}
+			fmt.Fprintf(c.out, "Organization %q has no exception now.\n", id)
+			return 0
+		})
+	}
+	e := service.Exception{Organization: id}
+	change, err := readSettings(args[1:], map[string]func(string) error{
+		"until": func(v string) error {
+			day, err := time.Parse(time.DateOnly, v)
+			if err != nil {
+				return fmt.Errorf("%q: not a day like 2030-12-31", "until="+v)
+			}
+			if !day.AddDate(0, 0, 1).After(time.Now()) {
+				return fmt.Errorf("%q: that day is over, so it would never hold", "until="+v)
+			}
+			e.LastDay = day
+			return nil
+		},
+		"why": func(v string) error { e.Why = v; return nil },
+	})
+	switch {
+	case err != nil:
+		return c.refused(err)
+	case change == (plan.Change{}):
+		return c.fail("Error: name at least one setting of the plan")
+	case e.LastDay.IsZero():
+		return c.fail("Error: until=<last day> is left out")
+	case sender.TrimBlank(e.Why) == "":
+		return c.fail("Error: why=<reason> is left out")
+	}
+	e.Change = change
+	return c.onMain(dir, func(m *service.Main) int {
+		if err := m.SetException(e); err != nil {
+			return c.refused(err)
+		}
+		fmt.Fprintf(c.out, "Organization %q has this exception now.\n", id)
+		return 0
+	})
+}
+
+// setting is one of a plan, as it is typed.
+type setting struct {
+	name string
+	// read puts a value into a change. said is its value there, "" when it says none.
+	read func(c *plan.Change, value string) error
+	said func(c plan.Change) string
+}
+
+var errNotANumber = errors.New("not a whole number")
+
+var errNotYesOrNo = errors.New("yes or no")
+
+func number(name string, field func(*plan.Change) **int) setting {
+	return setting{name,
+		func(c *plan.Change, value string) error {
+			n, err := strconv.Atoi(value)
+			if err != nil {
+				return errNotANumber
+			}
+			*field(c) = &n
+			return nil
+		},
+		func(c plan.Change) string {
+			if n := *field(&c); n != nil {
+				return strconv.Itoa(*n)
+			}
+			return ""
+		}}
+}
+
+func onOrOff(name string, field func(*plan.Change) **bool) setting {
+	return setting{name,
+		func(c *plan.Change, value string) error {
+			if value != "yes" && value != "no" {
+				return errNotYesOrNo
+			}
+			on := value == "yes"
+			*field(c) = &on
+			return nil
+		},
+		func(c plan.Change) string {
+			if on := *field(&c); on != nil {
+				return yes(*on)
+			}
+			return ""
+		}}
+}
+
+var planSettings = []setting{
+	number("forms", func(c *plan.Change) **int { return &c.Forms }),
+	number("users", func(c *plan.Change) **int { return &c.Users }),
+	number("messages", func(c *plan.Change) **int { return &c.Messages }),
+	number("held-days", func(c *plan.Change) **int { return &c.HeldDays }),
+	onOrOff("notices", func(c *plan.Change) **bool { return &c.Notices }),
+	onOrOff("waitlist-mail", func(c *plan.Change) **bool { return &c.WaitlistMail }),
+	onOrOff("agents", func(c *plan.Change) **bool { return &c.Agents }),
+}
+
+// said is the settings a change names, as setting=value.
+func said(c plan.Change) (words []string) {
+	for _, s := range planSettings {
+		if value := s.said(c); value != "" {
+			words = append(words, s.name+"="+value)
+		}
+	}
+	return words
+}
+
+// readSettings reads words of the form setting=value, each setting once: those of a plan,
+// and those of other, which the caller takes.
+func readSettings(words []string, other map[string]func(value string) error) (plan.Change, error) {
+	var all plan.Change
+	seen := map[string]bool{}
+	for _, word := range words {
+		name, value, ok := strings.Cut(word, "=")
+		if !ok {
+			return plan.Change{}, fmt.Errorf("%q is not setting=value", word)
+		}
+		if seen[name] {
+			return plan.Change{}, fmt.Errorf("%s is said twice", name)
+		}
+		seen[name] = true
+		if take, ok := other[name]; ok {
+			if err := take(value); err != nil {
+				return plan.Change{}, err
+			}
+			continue
+		}
+		i := slices.IndexFunc(planSettings, func(s setting) bool { return s.name == name })
+		if i < 0 {
+			return plan.Change{}, fmt.Errorf("there is no setting %q", name)
+		}
+		// Checked by itself, so that what is wrong is said with the word that is.
+		var one plan.Change
+		err := planSettings[i].read(&one, value)
+		if err == nil {
+			err = one.Check()
+		}
+		if err != nil {
+			return plan.Change{}, fmt.Errorf("%q: %w", word, err)
+		}
+		if err := planSettings[i].read(&all, value); err != nil {
+			return plan.Change{}, fmt.Errorf("%q: %w", word, err)
+		}
+	}
+	return all, nil
+}

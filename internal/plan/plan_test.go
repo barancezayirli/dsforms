@@ -60,11 +60,11 @@ func inEachZone(t *testing.T, check func(*testing.T)) {
 	}
 }
 
-// refusesOnly checks that err names one setting and no other, however it writes it.
-func refusesOnly(t *testing.T, err error, name string) {
+// refusesOnly checks that err names these settings and no other, however it writes them.
+func refusesOnly(t *testing.T, err error, names ...string) {
 	t.Helper()
 	if err == nil {
-		t.Fatalf("it was taken, want a refusal that names %s", name)
+		t.Fatalf("it was taken, want a refusal that names %s", names)
 	}
 	said := strings.NewReplacer(" ", "", "-", "", "_", "").Replace(strings.ToLower(err.Error()))
 	var named []string
@@ -73,8 +73,8 @@ func refusesOnly(t *testing.T, err error, name string) {
 			named = append(named, n.Name)
 		}
 	}
-	if !slices.Equal(named, []string{name}) {
-		t.Errorf("the refusal %q names %v, want only %s", err, named, name)
+	if !slices.Equal(named, names) {
+		t.Errorf("the refusal %q names %v, want only %s", err, named, names)
 	}
 }
 
@@ -112,6 +112,28 @@ func TestAPlanWithASettingLeftOutIsNoPlan(t *testing.T) { // ORG-AC17
 				t.Errorf("a refused plan came back as %+v", got)
 			}
 		})
+	}
+}
+
+// TestAPlanSaysEverySettingThatIsLeftOut in one go, or whoever makes one is told of them one
+// by one.
+func TestAPlanSaysEverySettingThatIsLeftOut(t *testing.T) { // ORG-AC16, L2
+	t.Parallel()
+	every := settings()
+	for which := range 1 << len(every) { // each bit is a setting that is left out
+		var left []string
+		c := all(large)
+		for i, f := range every {
+			if which&(1<<i) != 0 {
+				left = append(left, f.Name)
+				c = says(c, f.Name, nil)
+			}
+		}
+		if len(left) == 0 {
+			continue
+		}
+		_, err := plan.New("Big", c)
+		refusesOnly(t, err, left...)
 	}
 }
 

@@ -594,13 +594,16 @@ var makesWithoutAsking = astcheck.Detector{
 
 // TestOnlyANewDataFileIsMade is GRD-AC10 for the server, whose moment between
 // looking and opening no test can reach from outside: nothing that ships makes a
-// data file without asking whether one was found.
+// data file without asking whether one was found. The store makes them, and service.Open the
+// main database of the hosted service, which is made only where nothing says that one was
+// there: internal/service/open_test.go.
 func TestOnlyANewDataFileIsMade(t *testing.T) {
 	t.Parallel()
+	makers := []string{filepath.Join("internal", "store"), filepath.Join("internal", "service")}
 	makesWithoutAsking.Verify(t)
 	users := 0
 	err := filepath.WalkDir(".", func(path string, d fs.DirEntry, err error) error {
-		if err != nil || !d.IsDir() || path == filepath.Join("internal", "store") {
+		if err != nil || !d.IsDir() || slices.Contains(makers, path) {
 			return err
 		}
 		if name := d.Name(); path != "." && (strings.HasPrefix(name, ".") || name == "planning" || name == "testdata") {

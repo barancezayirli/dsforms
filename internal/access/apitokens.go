@@ -136,7 +136,7 @@ func joinScopes(scopes []string) string {
 // formIDs bounds the token to those forms; nil or empty means every form, and
 // the admin form sends nil when the operator leaves it at "All forms".
 func (s *Accounts) CreateAPIToken(userID, name string, scopes, formIDs []string, expiry time.Duration) (string, APIToken, error) {
-	raw, tok, err := insertAPIToken(s.conn(), userID, name, scopes, formIDs, expiry, "")
+	raw, tok, err := insertAPIToken(s.conn(), userID, name, scopes, formIDs, expiry, "", s.stamp(s.asking()))
 	if err != nil {
 		return "", APIToken{}, fmt.Errorf("create api token: %w", err)
 	}
@@ -146,8 +146,8 @@ func (s *Accounts) CreateAPIToken(userID, name string, scopes, formIDs []string,
 // insertAPIToken is the one way an api_tokens row is written, by hand or by an
 // OAuth grant, so a token from either path is the same thing to everything
 // that reads it. q is the database or a transaction. grantID is "" for a token
-// minted by hand.
-func insertAPIToken(q dbconn.ExecQuerier, userID, name string, scopes, formIDs []string, expiry time.Duration, grantID string) (string, APIToken, error) {
+// minted by hand. of says whose it is where that is asked.
+func insertAPIToken(q dbconn.ExecQuerier, userID, name string, scopes, formIDs []string, expiry time.Duration, grantID string, of stamp) (string, APIToken, error) {
 	if userID == "" {
 		// The foreign key would not catch this: '' is a value, not a missing
 		// one, and no users row has it — but neither does anything else, so the
@@ -177,10 +177,10 @@ func insertAPIToken(q dbconn.ExecQuerier, userID, name string, scopes, formIDs [
 	}
 
 	_, err = q.Exec(
-		"INSERT INTO api_tokens (id, user_id, name, token_hash, scopes, form_ids, created_at, expires_at, grant_id) "+
-			"VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
-		tok.ID, tok.UserID, tok.Name, hashToken(raw), joinScopes(scopes), joinScopes(formIDs),
-		dbconn.Timestamp(tok.CreatedAt), expiresAt, grantID,
+		"INSERT INTO api_tokens (id, user_id, name, token_hash, scopes, form_ids, created_at, expires_at, grant_id"+of.column+") "+
+			"VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?"+of.mark+")",
+		append([]any{tok.ID, tok.UserID, tok.Name, hashToken(raw), joinScopes(scopes), joinScopes(formIDs),
+			dbconn.Timestamp(tok.CreatedAt), expiresAt, grantID}, of.args...)...,
 	)
 	if err != nil {
 		return "", APIToken{}, err
@@ -202,16 +202,19 @@ func (s *Accounts) GetAPIToken(raw string) (APIToken, error) {
 	if raw == "" {
 		return APIToken{}, fmt.Errorf("get api token: %w", ErrNotFound)
 	}
+	mine, of := s.mine("organization_id")
 	tok, err := scanAPIToken(s.conn().QueryRow(
-		"SELECT "+apiTokenColumns+" FROM api_tokens "+
-			"WHERE token_hash = ? AND (expires_at = '' OR expires_at > datetime('now'))",
-		hashToken(raw),
+		"SELECT "+apiTokenColumns+" FROM api_tokens WHERE "+liveToken+mine,
+		append([]any{hashToken(raw)}, of...)...,
 	))
 	if err != nil {
 		return APIToken{}, fmt.Errorf("get api token: %w", err)
 	}
 	return tok, nil
 }
+
+// liveToken is what finds a token by the hash of its raw value, while it has not expired.
+const liveToken = "token_hash = ? AND (expires_at = '' OR expires_at > datetime('now'))"
 
 // ListAPITokens returns one user's hand-made tokens, newest first. It cannot
 // return another user's, and there is no unscoped variant on purpose.
@@ -220,9 +223,10 @@ func (s *Accounts) GetAPIToken(raw string) (APIToken, error) {
 // connected client refreshes, and they would bury the operator's own. Their
 // grant is listed instead, by ListOAuthGrants.
 func (s *Accounts) ListAPITokens(userID string) ([]APIToken, error) {
+	mine, of := s.mine("organization_id")
 	rows, err := s.conn().Query(
-		"SELECT "+apiTokenColumns+" FROM api_tokens WHERE user_id = ? AND grant_id = '' ORDER BY created_at DESC, id",
-		userID,
+		"SELECT "+apiTokenColumns+" FROM api_tokens WHERE user_id = ? AND grant_id = ''"+mine+" ORDER BY created_at DESC, id",
+		append([]any{userID}, of...)...,
 	)
 	if err != nil {
 		return nil, fmt.Errorf("list api tokens: %w", err)
@@ -251,7 +255,8 @@ func (s *Accounts) ListAPITokens(userID string) ([]APIToken, error) {
 // success. Deleting nothing is not an error — a double-submitted revoke is the
 // ordinary way to reach it.
 func (s *Accounts) DeleteAPIToken(userID, id string) (bool, error) {
-	res, err := s.conn().Exec("DELETE FROM api_tokens WHERE user_id = ? AND id = ?", userID, id)
+	mine, of := s.mine("organization_id")
+	res, err := s.conn().Exec("DELETE FROM api_tokens WHERE user_id = ? AND id = ?"+mine, append([]any{userID, id}, of...)...)
 	if err != nil {
 		return false, fmt.Errorf("delete api token: %w", err)
 	}
@@ -296,23 +301,24 @@ func (s *Accounts) recordUse(id string, at func() time.Time) error {
 // such write waits for each token, and it records the last use there was when its
 // turn comes. A stop waits for it.
 func (s *Accounts) TouchAPITokenLater(id string) {
-	s.touchMu.Lock()
-	defer s.touchMu.Unlock()
-	_, waits := s.touching[id]
-	if s.touching == nil {
-		s.touching = make(map[string]time.Time)
+	uses := s.uses
+	uses.mu.Lock()
+	defer uses.mu.Unlock()
+	_, waits := uses.waiting[id]
+	if uses.waiting == nil {
+		uses.waiting = make(map[string]time.Time)
 	}
-	s.touching[id] = time.Now()
+	uses.waiting[id] = time.Now()
 	if waits {
 		return
 	}
 	s.Work.Go("token use", func() {
 		taken := false
 		take := func() time.Time {
-			s.touchMu.Lock()
-			defer s.touchMu.Unlock()
-			at := s.touching[id]
-			delete(s.touching, id)
+			uses.mu.Lock()
+			defer uses.mu.Unlock()
+			at := uses.waiting[id]
+			delete(uses.waiting, id)
 			taken = true
 			return at
 		}

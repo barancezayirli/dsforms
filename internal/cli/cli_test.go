@@ -163,6 +163,9 @@ func TestACommandThatCannotWork(t *testing.T) {
 		{"token|list|bob", "Error: no user \"bob\"\n"},
 		{"token|create|ada|laptop", tokenHelp},
 		{"token|create|bob|laptop|read", "Error: no user \"bob\"\n"},
+		// As the page does: a token without a name can't be told from another one.
+		{"token|create|ada||read", "Error: a token needs a name\n"},
+		{"token|create|ada| \t\uFEFF|read", "Error: a token needs a name\n"},
 		{"token|create|ada|laptop|raed", "Error: unknown scope \"raed\" (valid scopes are read,write,delete)\n"},
 		{"token|create|ada|laptop|read|ninety", "Error: days must be a whole number of days, got \"ninety\"\n"},
 		{"token|create|ada|laptop|read|1.5", "Error: days must be a whole number of days, got \"1.5\"\n"},
