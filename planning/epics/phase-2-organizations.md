@@ -342,7 +342,7 @@ Produces: the pages of an organization and its members; the email invite (T14 ch
 - [ ] ORG-AC35
 
 ### T10 · Limits: counting, and messages that wait
-Status: first half merged (the store); the second half is next
+Status: done
 Covers: ORG-AC18 (part), ORG-AC19, ORG-AC21, ORG-AC22, ORG-AC23 (part), ORG-AC29 (part)
 Depends on: T4, T5
 Touches: internal/store, internal/handler (submit, waitlist submit, quarantine), internal/service
@@ -373,11 +373,11 @@ Produces: `Limits`, the interface `handler` declares, with `NoLimits` for self-h
 - ORG-AC23: the plan gets fewer days for held messages → those held already keep the days they had, only new ones get fewer (design E10)
 
 #### Criteria
-- [ ] ORG-AC18 (the refusal)
-- [ ] ORG-AC19
-- [ ] ORG-AC21
-- [ ] ORG-AC22
-- [ ] ORG-AC23 (held messages)
+- [x] ORG-AC18 (the refusal)
+- [x] ORG-AC19
+- [x] ORG-AC21
+- [x] ORG-AC22
+- [x] ORG-AC23 (held messages; the round that deletes them on the service is T13's)
 
 ### T11 · Agents: one organization each
 Status: todo
