@@ -14,6 +14,7 @@ import (
 	"github.com/go-chi/chi/v5"
 
 	"github.com/barancezayirli/formward/internal/config"
+	"github.com/barancezayirli/formward/internal/handler"
 	"github.com/barancezayirli/formward/internal/leadsto"
 	"github.com/barancezayirli/formward/internal/roles"
 )
@@ -242,7 +243,7 @@ func TestWhatGoesWrongAtAPublicAddressNamesNoOrganization(t *testing.T) { // ORG
 	aWaitlist(t, s, "w1", "Launch", 1)
 	public := []string{"/success/zz", "/f/f1/zz", "/w/w1/zz", "/static/zz", "/oauth/zz", "/mcp/zz", "/healthz/zz", "/zz", "/o", "/o/zz/admin", "/o/acmee/admin"}
 	made := func(root string) *chi.Mux {
-		r := routes(serverDeps{store: s, templates: templates, webhook: &chat{}, root: root, everyone: roles.Everything(),
+		r := routes(serverDeps{store: s, templates: templates, webhook: &chat{}, root: root, everyone: roles.Everything(), limits: handler.NoLimits{},
 			cfg: config.Config{DBPath: path, BaseURL: site, SecretKey: strings.Repeat("a", 32), RateBurst: 1000, RatePerMinute: 6000, MCPEnabled: true, MCPOAuth: true}})
 		for _, at := range append(slices.Clone(public), root+"/admin/zz", root+"/zz") {
 			if !strings.HasSuffix(at, "/zz") {

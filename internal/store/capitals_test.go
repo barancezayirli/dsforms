@@ -62,15 +62,15 @@ func TestWhoIsOnAWaitlistAlreadyInOtherCapitals(t *testing.T) { // L2
 			if tt.same {
 				wantAt, there = 2, there[:3] // as it was typed first
 			}
-			at, already, err := s.CreateEntry(WaitlistEntry{ID: "again", WaitlistID: "wl", Email: pair[1], RawData: `{"name":"Again"}`})
-			if err != nil || at != wantAt || already != tt.same {
-				t.Errorf("L2 %s: %q joins after %q and is told position %d, there already: %v (%v); want %d, %v", tt.what, pair[1], pair[0], at, already, err, wantAt, tt.same)
+			j, err := s.TakeEntry(WaitlistEntry{ID: "again", WaitlistID: "wl", Email: pair[1], RawData: `{"name":"Again"}`}, NoLimit())
+			if err != nil || j.Position != wantAt || j.Already != tt.same {
+				t.Errorf("L2 %s: %q joins after %q and is told position %d, there already: %v (%v); want %d, %v", tt.what, pair[1], pair[0], j.Position, j.Already, err, wantAt, tt.same)
 			}
 			if got := spelled(t, s, "wl"); !slices.Equal(got, there) {
 				t.Errorf("L2 %s: %q joins after %q and the list has %q, want %q", tt.what, pair[1], pair[0], got, there)
 			}
-			if at, already, err := s.CreateEntry(WaitlistEntry{ID: "elsewhere", WaitlistID: "other", Email: pair[1]}); err != nil || at != 1 || already {
-				t.Errorf("L2 %q joins another waitlist and is told position %d, there already: %v (%v); want 1, false", pair[1], at, already, err)
+			if j, err := s.TakeEntry(WaitlistEntry{ID: "elsewhere", WaitlistID: "other", Email: pair[1]}, NoLimit()); err != nil || j.Position != 1 || j.Already {
+				t.Errorf("L2 %q joins another waitlist and is told position %d, there already: %v (%v); want 1, false", pair[1], j.Position, j.Already, err)
 			}
 		}
 	}
@@ -102,13 +102,13 @@ func TestTwoWhoJoinAtOnceInOtherCapitalsAreOnePerson(t *testing.T) { // L2
 	for i, email := range spellings {
 		all.Go(func() {
 			<-start
-			at, already, err := s.CreateEntry(WaitlistEntry{ID: fmt.Sprint("e", i), WaitlistID: "wl", Email: email})
+			j, err := s.TakeEntry(WaitlistEntry{ID: fmt.Sprint("e", i), WaitlistID: "wl", Email: email}, NoLimit())
 			mu.Lock()
 			defer mu.Unlock()
-			if err != nil || at != 2 {
-				t.Errorf("L2 %s is told position %d (%v), want 2", email, at, err)
+			if err != nil || j.Position != 2 {
+				t.Errorf("L2 %s is told position %d (%v), want 2", email, j.Position, err)
 			}
-			if !already {
+			if !j.Already {
 				joined++
 			}
 		})
@@ -162,9 +162,9 @@ func TestAListWithBothSpellingsStaysAsItIs(t *testing.T) { // L2
 				t.Fatalf("L2 start %d with %q: %v", start+1, people, err)
 			}
 			for _, again := range []string{"ann@example.com", "Ann@example.com", "ANN@example.com", "aNn@Example.COM"} {
-				at, already, err := s.CreateEntry(WaitlistEntry{ID: fmt.Sprint(start, again), WaitlistID: "wl", Email: again})
-				if err != nil || at != 2 || !already {
-					t.Errorf("L2 %q joins %q again and is told position %d, there already: %v (%v); want that of the oldest, 2, true", again, people, at, already, err)
+				j, err := s.TakeEntry(WaitlistEntry{ID: fmt.Sprint(start, again), WaitlistID: "wl", Email: again}, NoLimit())
+				if err != nil || j.Position != 2 || !j.Already {
+					t.Errorf("L2 %q joins %q again and is told position %d, there already: %v (%v); want that of the oldest, 2, true", again, people, j.Position, j.Already, err)
 				}
 			}
 			if got := spelled(t, s, "wl"); !slices.Equal(got, people) {
@@ -185,8 +185,8 @@ func TestAListWithBothSpellingsStaysAsItIs(t *testing.T) { // L2
 		if got, left := spelled(t, s, "wl"), slices.Delete(slices.Clone(people), 1, 2); !slices.Equal(got, left) {
 			t.Errorf("L2 with the oldest removed the list has %q, want %q", got, left)
 		}
-		if at, already, err := s.CreateEntry(WaitlistEntry{ID: "again", WaitlistID: "wl", Email: people[1]}); err != nil || at != 3 || !already {
-			t.Errorf("L2 with the oldest removed %q is told position %d, there already: %v (%v); want that of the next, 3, true", people[1], at, already, err)
+		if j, err := s.TakeEntry(WaitlistEntry{ID: "again", WaitlistID: "wl", Email: people[1]}, NoLimit()); err != nil || j.Position != 3 || !j.Already {
+			t.Errorf("L2 with the oldest removed %q is told position %d, there already: %v (%v); want that of the next, 3, true", people[1], j.Position, j.Already, err)
 		}
 	}
 }
@@ -233,7 +233,7 @@ func TestSlow_JoiningALongListReadsNoneOfIt(t *testing.T) { // L2
 			count = min(count, took(func() error { _, err := s.CountEntries("wl"); return err }))
 			joins++
 			join = min(join, took(func() error {
-				_, _, err := s.CreateEntry(WaitlistEntry{ID: fmt.Sprint("new", joins), WaitlistID: "wl", Email: email(i)})
+				_, err := s.TakeEntry(WaitlistEntry{ID: fmt.Sprint("new", joins), WaitlistID: "wl", Email: email(i)}, NoLimit())
 				return err
 			}))
 			if i >= 9 && join <= most*count {

@@ -100,6 +100,8 @@ CREATE TABLE IF NOT EXISTS addresses (
     gone            INTEGER NOT NULL DEFAULT 0
 );
 CREATE INDEX IF NOT EXISTS idx_addresses_organization ON addresses(organization_id);
+-- What is gone stays for good, and is not read to count or list what is there.
+CREATE INDEX IF NOT EXISTS idx_addresses_live ON addresses(organization_id, kind) WHERE gone = 0;
 
 -- A setting that is NULL is the plan's. last_day is a date in UTC, "2030-12-31".
 CREATE TABLE IF NOT EXISTS exceptions (

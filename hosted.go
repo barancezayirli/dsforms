@@ -15,7 +15,7 @@ import (
 	"github.com/barancezayirli/formward/internal/auth"
 	"github.com/barancezayirli/formward/internal/config"
 	"github.com/barancezayirli/formward/internal/handler"
-	signup "github.com/barancezayirli/formward/internal/hosted"
+	ofservice "github.com/barancezayirli/formward/internal/hosted"
 	"github.com/barancezayirli/formward/internal/mcpserver"
 	"github.com/barancezayirli/formward/internal/orgs"
 	"github.com/barancezayirli/formward/internal/ratelimit"
@@ -41,6 +41,7 @@ var (
 	_ auth.SessionStore   = (*access.Accounts)(nil)
 	_ handler.TokensStore = organizationStore{}
 	_ mcpserver.Store     = organizationStore{}
+	_ handler.Limits      = (*ofservice.Limits)(nil)
 )
 
 // serveHosted is main for the hosted service: with HOSTED_DIR set, there is no data file
@@ -132,7 +133,7 @@ type hosting struct {
 	// tokens that nobody has. Every other limit is an organization's own.
 	unknown, refused *ratelimit.Limiter
 	signIns          handler.AuthHandler // of the whole service, given the root of each request
-	accounts         *signup.Accounts    // the pages of the service's own, and its count of wrong passwords
+	accounts         *ofservice.Accounts // the pages of the service's own, and its count of wrong passwords
 	// senders is kept here, so that it stays while a database is closed.
 	senders *screen.Repeats
 	// webhook is the one sender of every organization, behind the guard.
@@ -159,7 +160,7 @@ func newDoor(d hostedDeps) *door {
 	// Whoever signs up chooses the address a webhook calls.
 	d.guard.Own = d.cfg.Hosted.Own
 
-	options := signup.Options{Store: d.main, Work: d.work, Templates: d.templates, AssetVer: base.AssetVer,
+	options := ofservice.Options{Store: d.main, Work: d.work, Templates: d.templates, AssetVer: base.AssetVer,
 		SecretKey: d.cfg.SecretKey, BaseURL: d.cfg.BaseURL, TermsURL: d.cfg.Hosted.TermsURL, PrivacyURL: d.cfg.Hosted.PrivacyURL,
 		Terms: d.cfg.Hosted.Terms, Now: d.now}
 	if m := newMailer(d.cfg, d.sending, ""); m != nil {
@@ -167,7 +168,7 @@ func newDoor(d hostedDeps) *door {
 	}
 	// Wrong passwords are counted once for the whole service: every organization's
 	// address leads to the same accounts.
-	accounts := signup.New(options)
+	accounts := ofservice.New(options)
 
 	h := &hosting{
 		hostedDeps: d,
@@ -235,7 +236,8 @@ func (h *hosting) ready(o *orgs.Org) error {
 		account: func(base handler.Base) accountPages {
 			page := &handler.UsersHandler{Base: base, Store: h.main, Tries: h.accounts}
 			return accountPages{page: page.AccountPage, password: page.UpdatePassword, email: h.accounts.ChangeEmail(page)}
-		}}
+		},
+		limits: ofservice.NewLimits(h.main, o.ID, o.Store, o.Work, h.now)}
 	if m := newMailer(cfg, h.sending, root); m != nil {
 		d.mailer, d.sendMailer = m, m
 	}

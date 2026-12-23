@@ -216,7 +216,7 @@ func TestAHeldMessageShowsTheSameAsAfterNotSpam(t *testing.T) { // GRD-AC43, GRD
 				t.Errorf("GRD-AC43 %s, %s: a box for the text: %v", kind, where, box)
 			}
 		})
-		if _, err := s.RestoreSubmission("a"); err != nil {
+		if _, err := s.ReleaseHeld([]string{"a"}, store.NoLimit()); err != nil {
 			t.Fatal(err)
 		}
 		bothWays(t, v, "/admin/forms/f1/submissions/a", func(where string, a answer) {
@@ -270,7 +270,7 @@ func TestTheReasonsOfAHeldMessage(t *testing.T) { // GRD-AC23, spam.quarantine.4
 	aForm(t, s, "f1", "Contact")
 	put := func(id string, ago time.Duration, score int, signals ...store.SpamSignal) {
 		t.Helper()
-		if err := s.CreateHeldSubmission(written(t, "f1", id, ago, map[string]string{"name": "Ada", "message": "Hello"}), score, 6, signals); err != nil {
+		if _, err := s.TakeHeldSubmission(written(t, "f1", id, ago, map[string]string{"name": "Ada", "message": "Hello"}), score, 6, signals, store.NoLimit()); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -278,7 +278,7 @@ func TestTheReasonsOfAHeldMessage(t *testing.T) { // GRD-AC23, spam.quarantine.4
 	put("far", time.Hour, 21, store.SpamSignal{Check: screen.CheckMarkup, Field: "message", Match: "[url=", Weight: 6},
 		store.SpamSignal{Check: screen.CheckMarkup, Field: "Not spam", Match: `<b onclick="alert(1)">`, Weight: 15})
 	accepted(t, s, "f1", "by hand", 40*24*time.Hour, map[string]string{"name": "Ada", "message": "Hello"})
-	if _, err := s.MarkSpam("by hand", "admin"); err != nil {
+	if _, err := s.HoldByHand("by hand", "admin", store.NoLimit()); err != nil {
 		t.Fatal(err)
 	}
 	v := newVisitor(t, r)
@@ -348,7 +348,7 @@ func TestAMessageThatIsNoLongerHeldSaysSo(t *testing.T) { // GRD-R18, spam.quara
 	if n, err := s.DeleteHeld([]string{"deleted"}, access.AllForms()); n != 1 || err != nil {
 		t.Fatal(n, err)
 	}
-	if _, err := s.RestoreSubmission("released"); err != nil {
+	if _, err := s.ReleaseHeld([]string{"released"}, store.NoLimit()); err != nil {
 		t.Fatal(err)
 	}
 	look := func(when string, rows int) {

@@ -1,11 +1,15 @@
 package service_test
 
 import (
+	"errors"
+	"fmt"
 	"math/rand/v2"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/barancezayirli/formward/internal/astcheck"
 	"github.com/barancezayirli/formward/internal/plan"
 	"github.com/barancezayirli/formward/internal/service"
 )
@@ -425,4 +429,104 @@ func TestTheAddressesOfAnOrganization(t *testing.T) { // ORG-R6
 	w.must(w.AddressGone(id, "z1"))
 	has("without one that is gone", id, service.Address{ID: "f1", Of: service.AForm, Since: later}, service.Address{ID: "f2", Of: service.AForm, Since: later})
 	has("of the other", other, service.Address{ID: "f3", Of: service.AForm, Since: later})
+}
+
+// TestAnOrganizationHasNoMoreFormsThanItsPlan: what holds is read in the write that adds the
+// address, so that no page and no tool has to ask first.
+func TestAnOrganizationHasNoMoreFormsThanItsPlan(t *testing.T) { // ORG-AC18, ORG-R10, ORG-D15, E10
+	t.Parallel()
+	w := newWorld(t)
+	id := w.organization("Boxworks", w.account("ada"))
+	n := 0
+	adds := func(when string, used, of int) {
+		t.Helper()
+		n++
+		form := fmt.Sprint("f", n)
+		err := w.AddAddress(id, service.AForm, form)
+		uses, err2 := w.Usage(id)
+		w.must(err2)
+		if of == 0 { // there is room
+			if err != nil || uses.Forms != used+1 {
+				t.Errorf("ORG-AC18 %s a form is refused with %v, and there are %d", when, err, uses.Forms)
+			}
+			return
+		}
+		var full *plan.FullError
+		if !errors.As(err, &full) || full.Room != (plan.Room{Limit: plan.Forms, Used: used, Of: of}) || uses.Forms != used {
+			t.Errorf("ORG-AC18 %s a form gets %v, and there are %d; want that %d of %d are used", when, err, uses.Forms, used, of)
+		}
+		if at, err := w.OrganizationAt(form); err == nil {
+			t.Errorf("ORG-AC18 %s the refused one leads to %q", when, at)
+		}
+	}
+	forms := func(n int) {
+		t.Helper()
+		_, err := w.SetPlan(small, service.PlanChange{Change: planForms(n)})
+		w.must(err)
+	}
+	const room = 0
+	forms(2)
+	adds("with none of two", 0, room)
+	adds("with one of two", 1, room)
+	adds("with two of two", 2, 2)
+	w.must(w.AddAddress(id, service.AWaitlist, "w1"))
+	forms(1)
+	adds("with a smaller plan", 2, 1)
+	w.except(id, planForms(3), noon, "x")
+	adds("with an exception", 2, room)
+	adds("with the exception used", 3, 3)
+	w.must(w.EndException(id))
+	w.must(w.AddressGone(id, "w1"))
+	adds("after a waitlist was deleted", 3, 1)
+	forms(3)
+	w.must(w.AddressGone(id, "f1"))
+	adds("after a form was deleted", 2, room)
+	is(t, "ORG-R6 an id that is there, with the plan full", w.AddAddress(id, service.AWaitlist, "f2"), service.ErrAddressTaken)
+}
+
+// TestWhatIsGoneIsNotReadToCountWhatIsThere: an address that is gone stays for good, so an
+// organization has ever more of them, and making a form must not take longer for it. Every
+// question about those that are there is asked of an index that has no other.
+func TestWhatIsGoneIsNotReadToCountWhatIsThere(t *testing.T) { // ORG-AC18, ORG-R12
+	t.Parallel()
+	w := newWorld(t)
+	_, files := astcheck.Package(t, ".")
+	asked := 0
+	for path, f := range files {
+		for _, query := range astcheck.Strings(f) {
+			if !regexp.MustCompile(`(?s)^\s*SELECT\b.*\bFROM addresses\b.*\bgone = 0`).MatchString(query) {
+				continue
+			}
+			asked++
+			rows, err := w.DB().Query("EXPLAIN QUERY PLAN "+query, make([]any, strings.Count(query, "?"))...)
+			w.must(err)
+			reads := 0
+			for rows.Next() {
+				var id, parent, unused int
+				var step string
+				w.must(rows.Scan(&id, &parent, &unused, &step))
+				if !strings.Contains(step, " addresses") {
+					continue
+				}
+				reads++
+				var index string
+				if m := regexp.MustCompile(`INDEX (\w+)`).FindStringSubmatch(step); m != nil {
+					if err := w.DB().QueryRow("SELECT coalesce(max(sql), '') FROM sqlite_master WHERE type = 'index' AND name = ?", m[1]).Scan(&index); err != nil {
+						t.Fatal(err)
+					}
+				}
+				if !strings.HasPrefix(step, "SEARCH") || !regexp.MustCompile(`(?i)\bWHERE\s+gone\s*=\s*0\b`).MatchString(index) {
+					t.Errorf("ORG-AC18 in %s this reads the addresses that are gone too (%s, %q): %s", path, step, index, query)
+				}
+			}
+			w.must(rows.Err())
+			rows.Close()
+			if reads == 0 {
+				t.Errorf("the plan of this names no addresses, so this tests nothing: %s", query)
+			}
+		}
+	}
+	if asked < 3 {
+		t.Errorf("%d questions about the addresses that are there were found, want the count of a new form, the use of a plan and the list", asked)
+	}
 }

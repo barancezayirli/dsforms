@@ -147,7 +147,7 @@ func atWork(t *testing.T, people int) (*Worker, *troubled, *post) {
 		t.Fatal(err)
 	}
 	for i := range people {
-		if _, _, err := made.CreateEntry(store.WaitlistEntry{ID: fmt.Sprint("e", i), WaitlistID: "wl", Email: fmt.Sprintf("p%d@example.com", i+1), RawData: "{}"}); err != nil {
+		if _, err := made.TakeEntry(store.WaitlistEntry{ID: fmt.Sprint("e", i), WaitlistID: "wl", Email: fmt.Sprintf("p%d@example.com", i+1), RawData: "{}"}, store.NoLimit()); err != nil {
 			t.Fatal(err)
 		}
 	}

@@ -90,15 +90,16 @@ func logUnsent(work *underway.Work, kind string, err error, format string, args 
 // With that row a matched rule's hit counter goes up: the one thing besides the
 // message that public traffic can change, without authentication.
 type SubmitStore interface {
-	CreateHeldSubmission(sub store.Submission, score, threshold int, signals []store.SpamSignal) error
-	CreateSubmission(sub store.Submission) error
 	GetForm(id string) (store.Form, error)
 	ListFilterRules() ([]screen.Rule, error)
+	TakeHeldSubmission(sub store.Submission, score, threshold int, signals []store.SpamSignal, a store.Allowance) (store.Outcome, error)
+	TakeSubmission(sub store.Submission, a store.Allowance) (store.Outcome, error)
 }
 
 // SubmitHandler handles form submissions via POST /f/{formID}.
 type SubmitHandler struct {
 	Store    SubmitStore
+	Limits   Limits
 	Notifier Notifier
 	Webhook  WebhookSender
 	BaseURL  string
@@ -158,8 +159,9 @@ var internalFields = map[string]bool{
 //  8. Filter rules: allow → accept and skip scoring; block → hold on arrival
 //  9. Otherwise score, plus repeat-IP; at or above the effective threshold → hold
 //  10. Held submissions are stored with their breakdown and notify nobody
-//  11. Otherwise save, send email and webhook notifications async
-//  12. Respond (JSON or redirect) — identical whether held or accepted
+//  11. Otherwise save. Over the limit of its month it waits, and nothing is sent of it.
+//     Else send email and webhook notifications async
+//  12. Respond (JSON or redirect) — identical whether held, waiting or accepted
 //
 // The honeypot is checked after what a post is checked for, so that it changes no
 // answer, and before the filter rules, not after as the design
@@ -286,7 +288,7 @@ func (h *SubmitHandler) Handle(w http.ResponseWriter, r *http.Request) {
 				Check: sig.Check, Field: sig.Field, Match: sig.Match, Weight: sig.Weight,
 			})
 		}
-		if err := h.Store.CreateHeldSubmission(sub, score, threshold, storeSignals); err != nil {
+		if _, err := h.Store.TakeHeldSubmission(sub, score, threshold, storeSignals, h.Limits.Allowance()); err != nil {
 			// Never report success for a submission we failed to store. Logging
 			// and returning 302 would destroy it — reintroducing precisely the
 			// silent loss this quarantine exists to end, one branch away from
@@ -299,6 +301,7 @@ func (h *SubmitHandler) Handle(w http.ResponseWriter, r *http.Request) {
 			h.Pages.failed(w, r, aMessage, err)
 			return
 		}
+		h.Limits.Counted()
 		respondSuccess(w, r, redirectURL)
 		return
 	}
@@ -331,14 +334,19 @@ func (h *SubmitHandler) Handle(w http.ResponseWriter, r *http.Request) {
 		CreatedAt:     time.Now().UTC().Truncate(time.Second),
 		RuleID:        ruleID,
 	}
-	if err := h.Store.CreateSubmission(sub); err != nil {
+	where, err := h.Store.TakeSubmission(sub, h.Limits.Allowance())
+	if err != nil {
 		log.Printf("submit: failed to save submission: %v", err)
 		h.Pages.failed(w, r, aMessage, err)
 		return
 	}
+	h.Limits.Counted()
 
-	for _, out := range deliveries(h.Work, "submit: form "+formID, h.Notifier, h.Webhook, form, sub, nil) {
-		h.Work.Go(out.kind, out.send)
+	// One that waits sends nothing: not sent is not lost, it is sent when it is let in.
+	if where == store.InInbox {
+		for _, out := range deliveries(h.Work, "submit: form "+formID, h.Notifier, h.Webhook, form, sub, nil) {
+			h.Work.Go(out.kind, out.send)
+		}
 	}
 
 	respondSuccess(w, r, redirectURL)

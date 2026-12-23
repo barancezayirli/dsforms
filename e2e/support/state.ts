@@ -24,6 +24,6 @@ export async function looksRight(page: Page, state: string, { atLeast = 1 } = {}
       });
     }
     if (size === narrow) await expectFitForAFinger(main(page), { atLeast });
-    else expect(await byKeyboard(page, 'main'), `${state}, by keyboard`).toEqual([]);
+    expect(await byKeyboard(page, 'main'), `${state}, ${size.width} px, by keyboard`).toEqual([]);
   }
 }

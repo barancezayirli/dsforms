@@ -40,10 +40,10 @@ type Submission struct {
 	// whichever function returned the value. Guarded by
 	// TestEverySubmissionReadUsesTheSharedColumnList rather than by this comment.
 	//
-	// Write paths carry them too, now. CreateSubmission writes SpamScore and
+	// Write paths carry them too, now. TakeSubmission writes SpamScore and
 	// HeldThreshold straight from the struct — an accepted submission has a real
 	// score, and printing zero for it was the UI stating a number the submission
-	// never had. CreateHeldSubmission still takes them as parameters because it
+	// never had. TakeHeldSubmission still takes them as parameters because it
 	// also writes the signal rows. A fixture that leaves them zero is saying the
 	// message scored nothing, which for a fixture is true.
 	//
@@ -55,7 +55,7 @@ type Submission struct {
 	//
 	// That is deliberate, and it is the alternative to splitting this into
 	// separate held and accepted types. The two are one row and one lifecycle —
-	// RestoreSubmission turns one into the other with a single UPDATE — so a
+	// ReleaseHeld turns one into the other with a single UPDATE — so a
 	// split would need a conversion, and a conversion is where fields get
 	// dropped. Populating every column removes the invalid state instead of
 	// renaming it.
@@ -90,19 +90,6 @@ type Submission struct {
 	// hidden, is counted on no rule, also once it can be read: the count would
 	// tell whose it is. It is not a column: a read leaves it empty.
 	RuleID string
-}
-
-// CreateSubmission stores a message in the inbox, whatever there is of it
-// already: it knows no limit (TakeSubmission does). created_at is written
-// explicitly so the caller's Submission carries the same timestamp as the stored
-// row — the notification email formats its Date header from the in-memory struct,
-// which left to the column default would be a zero time.Time.
-//
-// SpamScore and HeldThreshold are written from the struct, which is the opposite
-// of CreateHeldSubmission: that one takes them as parameters.
-func (s *Store) CreateSubmission(sub Submission) error {
-	_, err := s.TakeSubmission(sub, NoLimit())
-	return err
 }
 
 // ListSubmissions returns all submissions for a form.

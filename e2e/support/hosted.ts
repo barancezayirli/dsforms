@@ -68,6 +68,7 @@ export async function startHosted(holds: Holds, { env, ...options }: Omit<StartO
       HOSTED_DIR: 'hosted', // below its own folder, where it is started
       DB_PATH: undefined, BACKUP_LOCAL_DIR: undefined, MCP_OAUTH: undefined,
       TERMS_URL: 'https://example.com/terms', PRIVACY_URL: 'https://example.com/privacy', TERMS_VERSION: '2027-04', OWN_ADDRESSES: '203.0.113.7',
+      CONTACT_EMAIL: 'hello@forms.example',
       // Nobody listens there: an email that is due is not sent, and holds up no page.
       ...(!options.mail && { SMTP_HOST: '127.0.0.1', SMTP_PORT: '9', SMTP_FROM: 'forms@example.com' }),
       ...env,

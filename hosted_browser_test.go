@@ -27,6 +27,11 @@ const (
 	theirs = "a passphrase of a stranger"
 )
 
+// sendsTo has the service send its emails to the test's mail server.
+func (d *hostedDeps) sendsTo(box *postbox.Box) {
+	d.cfg.SMTPHost, d.cfg.SMTPPort, d.cfg.SMTPFrom = box.Host, box.Port, "Formward <hello@forms.example>"
+}
+
 // withMail is the service with a mail server of the test's, which says what as says.
 func withMail(t *testing.T, as ...*postbox.Box) (*hosted, *postbox.Box) {
 	t.Helper()
@@ -39,7 +44,7 @@ func withMailAt(t *testing.T, base string, as ...*postbox.Box) (*hosted, *postbo
 	box := postbox.Open(t, as...)
 	sending, stop := context.WithCancel(context.Background())
 	h := theService(t, func(d *hostedDeps) {
-		d.cfg.SMTPHost, d.cfg.SMTPPort, d.cfg.SMTPFrom = box.Host, box.Port, "Formward <hello@forms.example>"
+		d.sendsTo(box)
 		d.cfg.BaseURL, d.sending = base, sending
 	})
 	t.Cleanup(stop) // before the service waits for what is under way
@@ -235,12 +240,12 @@ func lettersTo(box *postbox.Box, who string) (all []postbox.Mail) {
 	return all
 }
 
-// lettersOfAccounts are the emails to anybody but the people of the waitlists. Each
-// organization still owes its waitlist one (fillTwo), which goes out some time after the first
-// page of it is opened, in rounds that settled doesn't wait for.
-func lettersOfAccounts(box *postbox.Box) (all []postbox.Mail) {
+// newLetters are the emails until now, but for the letter that each organization of the folder
+// still owes its waitlist (fillTwo): it goes out some time after the first page of the
+// organization is opened, in rounds that settled doesn't wait for.
+func newLetters(box *postbox.Box) (all []postbox.Mail) {
 	for _, m := range box.Got() {
-		if !slices.ContainsFunc(m.To, func(to string) bool { return strings.HasSuffix(to, "@example.com") }) {
+		if !strings.Contains(m.Raw, "News zz-") {
 			all = append(all, m)
 		}
 	}

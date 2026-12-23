@@ -322,8 +322,11 @@ func humanBytes(n int64) string {
 
 // Icon is the mark of a notice that has another one than its kind gives.
 func (f *FlashData) Icon() string {
-	if f.Type == refusedNotice {
+	switch f.Type {
+	case refusedNotice:
 		return "warning"
+	case waitingNotice:
+		return clockIcon
 	}
 	return ""
 }

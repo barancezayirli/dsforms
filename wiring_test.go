@@ -56,6 +56,10 @@ func TestEveryStorageFieldIsWired(t *testing.T) {
 			len(storeBacked))
 	}
 
+	// What may be let in and made is no less than a store (ORG-AC29): a handler that nobody
+	// told the limits must not come to be one without any.
+	storeBacked["Limits"] = true
+
 	required := requiredFields(t, fset, storeBacked)
 	if len(required) < 10 {
 		t.Fatalf("found storage fields on only %d handler types; the scan is no longer "+

@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/barancezayirli/formward/internal/access"
+	"github.com/barancezayirli/formward/internal/plan"
 	"github.com/barancezayirli/formward/internal/screen"
 	"github.com/barancezayirli/formward/internal/sender"
 	"github.com/barancezayirli/formward/internal/store"
@@ -87,8 +88,10 @@ type formEditData struct {
 	Formats    []option
 	Strictness []option
 	unsaved
-	// Count is how many submissions the form has, held ones too.
-	Count figure
+	// Count is how many submissions the form has, held ones too, and Waiting how many
+	// more wait for room in the plan.
+	Count   figure
+	Waiting int
 }
 
 // Kept is the form as stored. The heading, the address and the code to copy
@@ -113,8 +116,27 @@ func (d formEditData) DeleteTitle() string { return deleteTitle(d.Kept().Name, "
 // DeleteQuestion says what goes with the form.
 func (d formEditData) DeleteQuestion() string {
 	const stops = " and the address stops working. This cannot be undone."
+	if d.Waiting > 0 && d.Count != unknownFigure {
+		return d.goesWithWaiting() + ". The address stops working. This cannot be undone."
+	}
 	return whatGoes(d.Count, "The address stops working. This cannot be undone.", "Its submissions go with it,"+stops,
 		"Its 1 submission goes with it,"+stops, "Its %s submissions go with it,"+stops)
+}
+
+// goesWithWaiting names what is read and what waits, which both go with the form.
+func (d formEditData) goesWithWaiting() string {
+	waits := " that wait"
+	if d.Waiting == 1 {
+		waits = " that waits"
+	}
+	if d.Count == 0 {
+		goes := " go with it"
+		if d.Waiting == 1 {
+			goes = " goes with it"
+		}
+		return "Its " + counted(d.Waiting, "submission", "submissions") + waits + goes
+	}
+	return "Its " + counted(int(d.Count), "submission", "submissions") + ", and " + sender.Count(d.Waiting) + waits + ", go with it"
 }
 
 // The question before something with a name is deleted, and what goes with it.
@@ -198,12 +220,16 @@ func (h *AdminHandler) NewFormPage(w http.ResponseWriter, r *http.Request) {
 
 // newForm renders the creation page with what was typed.
 func (h *AdminHandler) newForm(w http.ResponseWriter, r *http.Request, f store.Form, wrong mistakes) {
-	h.Render(w, "form_new.html", formNewData{
+	h.Render(w, "form_new.html", h.formNew(w, r, f, wrong))
+}
+
+func (h *AdminHandler) formNew(w http.ResponseWriter, r *http.Request, f store.Form, wrong mistakes) formNewData {
+	return formNewData{
 		PageData: h.Shell(w, r, "New form", "forms"),
 		Form:     f,
 		Formats:  formats(f.WebhookFormat),
 		mistakes: wrong,
-	})
+	}
 }
 
 // webhookFormats are the formats of a chat address, as the settings name them.
@@ -288,7 +314,16 @@ func (h *AdminHandler) CreateForm(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	f.ID = uuid.New().String()
-	if err := h.Store.CreateForm(f); err != nil {
+	var full *plan.FullError
+	switch err := h.Limits.Make(false, f.ID, func() error { return h.Store.CreateForm(f) }); {
+	case errors.As(err, &full):
+		// What was typed stays on the page.
+		data := h.formNew(w, r, typed, nil)
+		data.Flash = newFlash("error", "Nothing was made. Your plan has "+plural(full.Room.Of, "form")+
+			", and you have "+sender.Count(full.Room.Used)+".")
+		h.Render(w, "form_new.html", data)
+		return
+	case err != nil:
 		h.broke(w, fmt.Errorf("create form: %w", err))
 		return
 	}
@@ -327,6 +362,13 @@ func (h *AdminHandler) settings(w http.ResponseWriter, r *http.Request, typed st
 	case len(stats) == 1:
 		data.Count = figure(stats[0].Received + stats[0].Held)
 	}
+	days, err := h.Store.Waiting(access.OnlyForms([]string{typed.ID}))
+	if err != nil {
+		// No number stands there without those that wait.
+		log.Printf("form settings: waiting for %s: %v", typed.ID, err)
+		data.Count, data.Degraded = unknownFigure, true
+	}
+	data.Waiting = waitingOf(days, typed.ID, "")
 	return data
 }
 
@@ -376,7 +418,7 @@ func (h *AdminHandler) EditForm(w http.ResponseWriter, r *http.Request) {
 // DeleteForm handles POST to delete a form and its submissions.
 func (h *AdminHandler) DeleteForm(w http.ResponseWriter, r *http.Request) {
 	id := chi.URLParam(r, "id")
-	switch err := h.Store.DeleteForm(id); {
+	switch err := h.Limits.Delete(id, func() error { return h.Store.DeleteForm(id) }); {
 	case errors.Is(err, store.ErrNotFound):
 		h.NotFound(w, r)
 	case err != nil:

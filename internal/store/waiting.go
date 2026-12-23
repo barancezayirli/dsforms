@@ -58,6 +58,9 @@ type Allowance struct {
 	unlimited                bool
 }
 
+// Unread says that what is allowed could not be read: this is the zero Allowance.
+func (a Allowance) Unread() bool { return a == Allowance{} }
+
 // NoLimit is the Allowance of an install: nothing waits, nothing is hidden, nothing is
 // counted, and a held message has no last day of its own.
 func NoLimit() Allowance { return Allowance{unlimited: true} }
@@ -88,6 +91,15 @@ func (a Allowance) heldUntil(heldAt time.Time) string {
 // thing that decides by an Allowance whether there is room. q is the write that stores
 // what is counted, so that nobody else takes the place between the two.
 func (a Allowance) admit(q dbconn.ExecQuerier, month string, one Tally) (bool, error) {
+	ok, err := a.room(q, month, one)
+	if err != nil || !ok || a.unlimited {
+		return ok, err
+	}
+	return true, count(q, month, one)
+}
+
+// room says whether month has a place for one, and takes none.
+func (a Allowance) room(q dbconn.ExecQuerier, month string, one Tally) (bool, error) {
 	if a.unlimited {
 		return true, nil
 	}
@@ -95,10 +107,8 @@ func (a Allowance) admit(q dbconn.ExecQuerier, month string, one Tally) (bool, e
 	if err != nil {
 		return false, err
 	}
-	if (one.Accepted > 0 && used.Accepted >= a.messages) || (one.Held > 0 && used.Held >= a.held) {
-		return false, nil
-	}
-	return true, count(q, month, one)
+	full := (one.Accepted > 0 && used.Accepted >= a.messages) || (one.Held > 0 && used.Held >= a.held)
+	return !full, nil
 }
 
 // count adds to the tally of a month. Nothing takes from it.
@@ -173,7 +183,11 @@ func (s *Store) Tally(month string) (Tally, error) {
 }
 
 // TakeSubmission stores a message that passed the filter, in the inbox or among those that
-// wait, and counts it in the same write.
+// wait, and counts it in the same write. created_at is written explicitly, so that the
+// caller's Submission carries the same timestamp as the row: the notification email makes
+// its Date header from the value in memory. SpamScore and HeldThreshold are written from
+// the struct, which is the opposite of TakeHeldSubmission: that one takes them as
+// parameters.
 func (s *Store) TakeSubmission(sub Submission, a Allowance) (Outcome, error) {
 	createdAt := orNow(sub.CreatedAt)
 	var out Outcome
@@ -207,8 +221,10 @@ func (s *Store) TakeSubmission(sub Submission, a Allowance) (Outcome, error) {
 	return out, nil
 }
 
-// TakeHeldSubmission stores a message that the filter holds, as CreateHeldSubmission does,
-// and until when it is kept. Above the allowance it is hidden, whatever is deleted later.
+// TakeHeldSubmission stores a message that the filter holds, together with the breakdown
+// that put it there, and until when it is kept. Above the allowance it is hidden, whatever
+// is deleted later. score and threshold come from the parameters, and sub.SpamScore and
+// sub.HeldThreshold are ignored.
 func (s *Store) TakeHeldSubmission(sub Submission, score, threshold int, signals []SpamSignal, a Allowance) (Outcome, error) {
 	raw := sub.RawData
 	if raw == "" {
@@ -267,8 +283,10 @@ type Joined struct {
 	Waits    bool
 }
 
-// TakeEntry puts a sign-up on a waitlist as CreateEntry does. It counts like a message, and
-// over the limit it has its position and waits.
+// TakeEntry puts a sign-up on a waitlist, unless its address is there already. Addresses
+// that differ only in A to Z and a to z are one person's, and the one that was typed first
+// is kept. It gives the position of that person, the oldest where the list has both
+// spellings. It counts like a message, and over the limit it has its position and waits.
 func (s *Store) TakeEntry(e WaitlistEntry, a Allowance) (Joined, error) {
 	if e.Email == "" {
 		return Joined{}, fmt.Errorf("take entry: email must not be empty")
@@ -327,8 +345,42 @@ func (s *Store) TakeEntry(e WaitlistEntry, a Allowance) (Joined, error) {
 	return j, nil
 }
 
-// HoldByHand is MarkSpam with the days it is kept. One that somebody could read stays
-// readable, takes nothing of the allowance, and stays counted.
+// NextPosition is the position that the next one to sign up gets: after all who signed up,
+// those who wait among them (ORG-D3).
+func (s *Store) NextPosition(waitlistID string) (int, error) {
+	var n int
+	err := s.conn().QueryRow("SELECT COUNT(*) + 1 FROM waitlist_entries WHERE waitlist_id = ?", waitlistID).Scan(&n)
+	if err != nil {
+		return 0, fmt.Errorf("next position: %w", err)
+	}
+	return n, nil
+}
+
+// HoldByHand moves an accepted message into quarantine because somebody said it is spam,
+// and returns it. One that somebody could read stays readable, takes nothing of the
+// allowance, and stays counted.
+//
+// It is the inverse of ReleaseHeld: one UPDATE … RETURNING rather than update-then-read, so
+// there is no window in which the row is held but the caller is told it failed; and an
+// "AND is_held = 0" guard, which is what makes a double-clicked mark affect no rows instead
+// of writing a second signal.
+//
+// Three columns are deliberately left alone, and each has a failure behind it:
+//
+//   - notified. This message was accepted, so its email and webhook already went. Whoever
+//     releases it sends what a hold withheld, gated on notified, so clearing it here would
+//     make every later release deliver a second copy.
+//
+//   - spam_score and held_threshold. They record what the filter actually thought and what
+//     bar it applied. A message held by hand therefore shows a score below its threshold,
+//     which is the truth: no check fired, a person decided.
+//
+// read is set to 0 on purpose: what was pulled out for review has not been read by anyone,
+// and a release returns it to the inbox as unread.
+//
+// The signal row keeps this from being an unexplained hold: a held row with none reads as
+// held for no recorded reason. Its weight is zero, or the breakdown would sum to more than
+// the score beside it.
 func (s *Store) HoldByHand(id, actor string, a Allowance) (Submission, error) {
 	var sub Submission
 	err := s.write("mark spam", func(tx *sql.Tx) (err error) {
@@ -364,11 +416,41 @@ func (s *Store) HoldByHand(id, actor string, a Allowance) (Submission, error) {
 type Released struct {
 	In      []Submission // in the inbox, the oldest first; one with Notified has nothing left to send
 	Waiting int
+	Until   time.Time // until when those that wait are kept
+}
+
+// heldByHand says that a person put this one among the held: it was in the inbox before,
+// so it is counted already.
+func heldByHand(q dbconn.ExecQuerier, id string) (bool, error) {
+	var n int
+	err := q.QueryRow("SELECT COUNT(*) FROM spam_signals WHERE submission_id = ? AND rule = ?",
+		id, string(screen.CheckManual)).Scan(&n)
+	return n > 0, err
+}
+
+// GoesIn says whether ReleaseHeld would put this held message in the inbox now, and changes
+// nothing. Where what is allowed could not be read it says no.
+func (s *Store) GoesIn(id string, a Allowance) (bool, error) {
+	switch {
+	case a.unlimited:
+		return true, nil
+	case a.Unread():
+		return false, nil
+	}
+	in, err := heldByHand(s.conn(), id)
+	if err == nil && !in {
+		in, err = a.room(s.conn(), plan.Month(orNow(a.now)), Tally{Accepted: 1})
+	}
+	if err != nil {
+		return false, fmt.Errorf("would submission %s go in: %w", id, err)
+	}
+	return in, nil
 }
 
 // ReleaseHeld gives these held messages back in one write, the oldest first. One that was
 // never counted counts now, or waits from now on when the month is full. An id that is not
-// held is passed over.
+// held is passed over, so a second release sends nothing again. The spam_signals rows are
+// kept: they are the evidence of a false positive.
 func (s *Store) ReleaseHeld(ids []string, a Allowance) (Released, error) {
 	picked, err := json.Marshal(ids)
 	if err != nil {
@@ -385,27 +467,25 @@ func (s *Store) ReleaseHeld(ids []string, a Allowance) (Released, error) {
 		}
 		now := orNow(a.now)
 		for _, h := range held {
-			// One that was held by hand was in the inbox before, so it is counted
-			// already: the reason "manual" says so.
-			var byHand int
-			if err := tx.QueryRow("SELECT COUNT(*) FROM spam_signals WHERE submission_id = ? AND rule = ?",
-				h.ID, string(screen.CheckManual)).Scan(&byHand); err != nil {
+			in, err := heldByHand(tx, h.ID)
+			if err != nil {
 				return err
 			}
-			in := byHand > 0
 			if !in {
 				if in, err = a.admit(tx, plan.Month(now), Tally{Accepted: 1}); err != nil {
 					return err
 				}
 			}
 			if !in {
+				until := monthAfter(now)
 				if _, err := tx.Exec(
 					"UPDATE submissions SET is_held = ?, waits_until = ?, read = 0, held_at = '', held_until = '', unread_text = 0 WHERE id = ?",
-					stateWaits, dbconn.Timestamp(monthAfter(now)), h.ID,
+					stateWaits, dbconn.Timestamp(until), h.ID,
 				); err != nil {
 					return err
 				}
 				out.Waiting++
+				out.Until = until
 				continue
 			}
 			sub, err := toInbox(tx, h.ID, stateHeld)

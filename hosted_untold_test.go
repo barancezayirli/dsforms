@@ -29,12 +29,12 @@ import (
 
 // The addresses that are compared are of one length: with an account, never verified, without.
 const (
-	known   = "ada@people.example"
-	waiting = "wen@people.example"
-	unknown = "nob@people.example"
+	known      = "ada@people.example"
+	unverified = "wen@people.example"
+	unknown    = "nob@people.example"
 )
 
-var threeKinds = []string{known, waiting, unknown}
+var threeKinds = []string{known, unverified, unknown}
 
 // told is an answer with X in the place of an address, and of each cookie what anybody can
 // see of it without its secret: its name, how long it is and what it is kept for.
@@ -123,7 +123,7 @@ func TestNobodyIsToldWhoHasAnAccount(t *testing.T) { // ORG-AC34, ORG-AC4, ORG-A
 			t.Parallel()
 			t.Run("all is well", func(t *testing.T) {
 				h, box := withMail(t)
-				h.waiting(box, waiting, hers)
+				h.waiting(box, unverified, hers)
 				h.later(2 * time.Minute)
 				alike(t, "ORG-AC34", h, ask)
 			})
@@ -141,7 +141,7 @@ func TestNobodyIsToldWhoHasAnAccount(t *testing.T) { // ORG-AC34, ORG-AC4, ORG-A
 					}
 					return ""
 				}})
-				h.waiting(box, waiting, hers)
+				h.waiting(box, unverified, hers)
 				h.later(2 * time.Minute)
 				slow.Store(true)
 				got := map[string]chan []answer{}
@@ -159,7 +159,7 @@ func TestNobodyIsToldWhoHasAnAccount(t *testing.T) { // ORG-AC34, ORG-AC4, ORG-A
 			}
 			t.Run("nothing can be read", func(t *testing.T) {
 				h, box := withMail(t)
-				h.waiting(box, waiting, hers)
+				h.waiting(box, unverified, hers)
 				h.later(2 * time.Minute)
 				h.settled()
 				q := dbfail.Watch(t, h.main.DB())
@@ -222,7 +222,7 @@ func TestEveryAddressTakesTheSameWork(t *testing.T) { // ORG-AC34, ORG-AC5
 			t.Fatal(err)
 		}
 	}
-	signs(browser(1), waiting)
+	signs(browser(1), unverified)
 	made := bcryptWork(t, work)
 	if !slices.Contains(made, "generate at 12") {
 		t.Fatalf("a sign-up keeps its password with %q", made)

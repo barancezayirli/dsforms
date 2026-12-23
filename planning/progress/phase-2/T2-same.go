@@ -8,7 +8,8 @@
 // install of testdata/upgrade, brought up to date by the first, with messages added
 // that are held. Both are then asked the same, in the same order: every link of every
 // page, as a page and as a piece for the side panel; every button, with what its form
-// holds; what goes wrong; what a visitor sends. Status, headers, cookies and the whole
+// holds; what goes wrong; what a visitor sends; and what an agent is told of the program,
+// of its tools and of the quarantine, for each token of the old install. Status, headers, cookies and the whole
 // answer have to be the same, byte for byte, and so do the emails. Every address of the
 // route table has to be among what was asked.
 //
@@ -25,6 +26,7 @@ import (
 	"archive/tar"
 	"bytes"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -110,6 +112,7 @@ func main() {
 		}
 	}
 	c.settle()
+	c.agents()
 	c.run()
 	c.emails()
 	for _, route := range routesOf(os.Args[1]) {
@@ -196,6 +199,7 @@ func prepare(work, program string) string {
 	for _, q := range []string{
 		"UPDATE forms SET webhook_url = 'http://127.0.0.1:9/chat' WHERE webhook_url <> ''",
 		"UPDATE submissions SET created_at = datetime(created_at, '-90 minutes') WHERE created_at > datetime('now', '-1 hour')",
+		"UPDATE api_tokens SET expires_at = ''", // the old install is from a day long ago
 	} {
 		_, err := db.Exec(q)
 		stop(err)
@@ -574,6 +578,32 @@ func (c *checker) run() {
 	c.post("/admin/logout", nil)
 	for range 6 {
 		c.post("/admin/login", url.Values{"username": {"admin"}, "password": {"wrong"}}) // until it is locked
+	}
+}
+
+// agents asks as the agent of each token of the old install. An install has agents on, and
+// what they are told is as much its own as a page is.
+func (c *checker) agents() {
+	content, err := os.ReadFile(folder + "/made-up.json")
+	stop(err)
+	var old support.MadeUp
+	stop(json.Unmarshal(content, &old))
+	told := 0
+	for _, name := range slices.Sorted(maps.Keys(old.Token)) {
+		for _, body := range []string{
+			`{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"same","version":"1"}}}`,
+			`{"jsonrpc":"2.0","id":2,"method":"tools/list","params":{}}`,
+			`{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"list_quarantine","arguments":{}}}`,
+		} {
+			bodies, _ := c.both(request{method: "POST", path: twice("/mcp"), body: body, head: map[string]string{"Authorization": "Bearer " + old.Token[name],
+				"Content-Type": "application/json", "Accept": "application/json, text/event-stream", "MCP-Protocol-Version": "2025-06-18"}})
+			if strings.Contains(bodies[0], `"serverInfo"`) || strings.Contains(bodies[0], `"inputSchema"`) || strings.Contains(bodies[0], `"structuredContent"`) {
+				told++
+			}
+		}
+	}
+	if told < 9 { // three tokens at the least that read
+		stop(fmt.Errorf("the agents of the old install were told %d things, so this compares little", told))
 	}
 }
 

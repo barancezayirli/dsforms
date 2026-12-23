@@ -413,6 +413,7 @@ var ofTheService = map[string]string{
 	"PRIVACY_URL":   "as TERMS_URL",
 	"TERMS_VERSION": "as TERMS_URL",
 	"OWN_ADDRESSES": "whoever runs an install makes its webhooks",
+	"CONTACT_EMAIL": "an install has no plan to ask more of",
 }
 
 var (

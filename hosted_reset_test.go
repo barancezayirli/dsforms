@@ -87,7 +87,7 @@ func TestANewPasswordIsChosenThroughAnEmail(t *testing.T) { // ORG-AC4, ORG-D16
 	box := postbox.Open(t)
 	h := theService(t, func(d *hostedDeps) {
 		d.cfg.MCPEnabled = true
-		d.cfg.SMTPHost, d.cfg.SMTPPort, d.cfg.SMTPFrom = box.Host, box.Port, "Formward <hello@forms.example>"
+		d.sendsTo(box)
 	})
 	const newOne = "twelve chars"
 	laptop, phone, ben := h.as(h.ada, h.acme), h.as(h.ada, h.acme), h.as(h.ben, h.box)

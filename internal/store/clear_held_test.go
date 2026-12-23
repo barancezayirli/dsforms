@@ -31,12 +31,12 @@ func clearFixture(t *testing.T) *Store {
 	}{
 		{"f1-new", "f1", now}, {"f1-old", "f1", old}, {"f2-new", "f2", now}, {"f2-old", "f2", old},
 	} {
-		if err := s.CreateHeldSubmission(heldFixture(h.id, h.form, 8, h.at), 8, 6, sig); err != nil {
+		if _, err := s.TakeHeldSubmission(heldFixture(h.id, h.form, 8, h.at), 8, 6, sig, NoLimit()); err != nil {
 			t.Fatal(err)
 		}
 	}
 	// An accepted submission in the same form: the inbox is never in reach.
-	if err := s.CreateSubmission(Submission{ID: "inbox", FormID: "f1", RawData: `{"m":"hi"}`, CreatedAt: now}); err != nil {
+	if _, err := s.TakeSubmission(Submission{ID: "inbox", FormID: "f1", RawData: `{"m":"hi"}`, CreatedAt: now}, NoLimit()); err != nil {
 		t.Fatal(err)
 	}
 	return s
@@ -276,14 +276,14 @@ func TestClearHeldIsAtomicUnderConcurrentWrites(t *testing.T) {
 					}
 					before = looks.Load()
 				}
-				err := s.CreateHeldSubmission(heldFixture(fmt.Sprintf("w%d-%d", w, i), "f1", 8, now), 8, 6, nil)
+				_, err := s.TakeHeldSubmission(heldFixture(fmt.Sprintf("w%d-%d", w, i), "f1", 8, now), 8, 6, nil, NoLimit())
 				if dbconn.Busy(err) {
 					// Not written: the same row is tried again.
 					busied.Add(1)
 					continue
 				}
 				if err != nil {
-					t.Errorf("CreateHeldSubmission: %v", err)
+					t.Errorf("TakeHeldSubmission: %v", err)
 					return
 				}
 				written.Add(1)

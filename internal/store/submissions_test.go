@@ -14,7 +14,7 @@ func TestCreateSubmissionListSubmissions(t *testing.T) {
 	s := mustNew(t)
 	_ = s.CreateForm(Form{ID: "f1", Name: "C", EmailTo: "m@e.com"})
 	sub := Submission{ID: "s1", FormID: "f1", RawData: `{"name":"Alice","email":"a@b.com"}`, IP: "1.2.3.4"}
-	if err := s.CreateSubmission(sub); err != nil {
+	if _, err := s.TakeSubmission(sub, NoLimit()); err != nil {
 		t.Fatalf("error = %v", err)
 	}
 	subs, err := s.ListSubmissions("f1")
@@ -43,7 +43,7 @@ func TestCreateSubmissionPersistsCreatedAt(t *testing.T) {
 	s := mustNew(t)
 	_ = s.CreateForm(Form{ID: "f1", Name: "C", EmailTo: "m@e.com"})
 	want := time.Date(2025, 1, 15, 10, 30, 0, 0, time.UTC)
-	if err := s.CreateSubmission(Submission{ID: "s1", FormID: "f1", RawData: `{}`, CreatedAt: want}); err != nil {
+	if _, err := s.TakeSubmission(Submission{ID: "s1", FormID: "f1", RawData: `{}`, CreatedAt: want}, NoLimit()); err != nil {
 		t.Fatalf("error = %v", err)
 	}
 	sub, err := s.GetSubmission("s1")
@@ -62,7 +62,7 @@ func TestCreateSubmissionZeroCreatedAtDefaultsToNow(t *testing.T) {
 	s := mustNew(t)
 	_ = s.CreateForm(Form{ID: "f1", Name: "C", EmailTo: "m@e.com"})
 	before := time.Now().UTC().Add(-2 * time.Second)
-	if err := s.CreateSubmission(Submission{ID: "s1", FormID: "f1", RawData: `{}`}); err != nil {
+	if _, err := s.TakeSubmission(Submission{ID: "s1", FormID: "f1", RawData: `{}`}, NoLimit()); err != nil {
 		t.Fatalf("error = %v", err)
 	}
 	sub, err := s.GetSubmission("s1")
@@ -78,7 +78,7 @@ func TestMarkRead(t *testing.T) {
 	t.Parallel()
 	s := mustNew(t)
 	_ = s.CreateForm(Form{ID: "f1", Name: "C", EmailTo: "m@e.com"})
-	_ = s.CreateSubmission(Submission{ID: "s1", FormID: "f1", RawData: `{}`})
+	_, _ = s.TakeSubmission(Submission{ID: "s1", FormID: "f1", RawData: `{}`}, NoLimit())
 	if err := s.MarkRead("s1"); err != nil {
 		t.Fatalf("error = %v", err)
 	}
@@ -92,8 +92,8 @@ func TestMarkAllRead(t *testing.T) {
 	t.Parallel()
 	s := mustNew(t)
 	_ = s.CreateForm(Form{ID: "f1", Name: "C", EmailTo: "m@e.com"})
-	_ = s.CreateSubmission(Submission{ID: "s1", FormID: "f1", RawData: `{}`})
-	_ = s.CreateSubmission(Submission{ID: "s2", FormID: "f1", RawData: `{}`})
+	_, _ = s.TakeSubmission(Submission{ID: "s1", FormID: "f1", RawData: `{}`}, NoLimit())
+	_, _ = s.TakeSubmission(Submission{ID: "s2", FormID: "f1", RawData: `{}`}, NoLimit())
 	if err := s.MarkAllRead("f1"); err != nil {
 		t.Fatalf("error = %v", err)
 	}
@@ -109,7 +109,7 @@ func TestDeleteSubmission(t *testing.T) {
 	t.Parallel()
 	s := mustNew(t)
 	_ = s.CreateForm(Form{ID: "f1", Name: "C", EmailTo: "m@e.com"})
-	_ = s.CreateSubmission(Submission{ID: "s1", FormID: "f1", RawData: `{}`})
+	_, _ = s.TakeSubmission(Submission{ID: "s1", FormID: "f1", RawData: `{}`}, NoLimit())
 	if err := s.DeleteSubmission("s1"); err != nil {
 		t.Fatalf("error = %v", err)
 	}
@@ -123,9 +123,9 @@ func TestDeleteSubmissions(t *testing.T) {
 	t.Parallel()
 	s := mustNew(t)
 	_ = s.CreateForm(Form{ID: "f1", Name: "C", EmailTo: "m@e.com"})
-	_ = s.CreateSubmission(Submission{ID: "s1", FormID: "f1", RawData: `{}`})
-	_ = s.CreateSubmission(Submission{ID: "s2", FormID: "f1", RawData: `{}`})
-	_ = s.CreateSubmission(Submission{ID: "s3", FormID: "f1", RawData: `{}`})
+	_, _ = s.TakeSubmission(Submission{ID: "s1", FormID: "f1", RawData: `{}`}, NoLimit())
+	_, _ = s.TakeSubmission(Submission{ID: "s2", FormID: "f1", RawData: `{}`}, NoLimit())
+	_, _ = s.TakeSubmission(Submission{ID: "s3", FormID: "f1", RawData: `{}`}, NoLimit())
 	if _, err := s.DeleteSubmissions("f1", []string{"s1", "s3"}); err != nil {
 		t.Fatalf("error = %v", err)
 	}
@@ -140,8 +140,8 @@ func TestDeleteSubmissionsScopedToForm(t *testing.T) {
 	s := mustNew(t)
 	_ = s.CreateForm(Form{ID: "f1", Name: "C", EmailTo: "m@e.com"})
 	_ = s.CreateForm(Form{ID: "f2", Name: "D", EmailTo: "m@e.com"})
-	_ = s.CreateSubmission(Submission{ID: "s1", FormID: "f1", RawData: `{}`})
-	_ = s.CreateSubmission(Submission{ID: "s2", FormID: "f2", RawData: `{}`})
+	_, _ = s.TakeSubmission(Submission{ID: "s1", FormID: "f1", RawData: `{}`}, NoLimit())
+	_, _ = s.TakeSubmission(Submission{ID: "s2", FormID: "f2", RawData: `{}`}, NoLimit())
 	// Requesting s2's ID under f1's scope must not delete it.
 	if _, err := s.DeleteSubmissions("f1", []string{"s1", "s2"}); err != nil {
 		t.Fatalf("error = %v", err)
@@ -156,7 +156,7 @@ func TestDeleteSubmissionsEmpty(t *testing.T) {
 	t.Parallel()
 	s := mustNew(t)
 	_ = s.CreateForm(Form{ID: "f1", Name: "C", EmailTo: "m@e.com"})
-	_ = s.CreateSubmission(Submission{ID: "s1", FormID: "f1", RawData: `{}`})
+	_, _ = s.TakeSubmission(Submission{ID: "s1", FormID: "f1", RawData: `{}`}, NoLimit())
 	if _, err := s.DeleteSubmissions("f1", nil); err != nil {
 		t.Fatalf("error = %v", err)
 	}
@@ -170,9 +170,9 @@ func TestUnreadCount(t *testing.T) {
 	t.Parallel()
 	s := mustNew(t)
 	_ = s.CreateForm(Form{ID: "f1", Name: "C", EmailTo: "m@e.com"})
-	_ = s.CreateSubmission(Submission{ID: "s1", FormID: "f1", RawData: `{}`})
-	_ = s.CreateSubmission(Submission{ID: "s2", FormID: "f1", RawData: `{}`})
-	_ = s.CreateSubmission(Submission{ID: "s3", FormID: "f1", RawData: `{}`})
+	_, _ = s.TakeSubmission(Submission{ID: "s1", FormID: "f1", RawData: `{}`}, NoLimit())
+	_, _ = s.TakeSubmission(Submission{ID: "s2", FormID: "f1", RawData: `{}`}, NoLimit())
+	_, _ = s.TakeSubmission(Submission{ID: "s3", FormID: "f1", RawData: `{}`}, NoLimit())
 
 	count, err := s.UnreadCount("f1")
 	if err != nil {
@@ -211,7 +211,7 @@ func TestListSubmissionsEmpty(t *testing.T) {
 func TestCreateSubmissionInvalidFormID(t *testing.T) {
 	t.Parallel()
 	s := mustNew(t)
-	err := s.CreateSubmission(Submission{ID: "s1", FormID: "nonexistent", RawData: `{}`})
+	_, err := s.TakeSubmission(Submission{ID: "s1", FormID: "nonexistent", RawData: `{}`}, NoLimit())
 	if err == nil {
 		t.Fatal("expected foreign key error for nonexistent form_id, got nil")
 	}
@@ -221,8 +221,8 @@ func TestCountAllSubmissions(t *testing.T) {
 	t.Parallel()
 	s := mustNew(t)
 	_ = s.CreateForm(Form{ID: "f1", Name: "C", EmailTo: "a@b.com"})
-	_ = s.CreateSubmission(Submission{ID: "s1", FormID: "f1", RawData: `{}`})
-	_ = s.CreateSubmission(Submission{ID: "s2", FormID: "f1", RawData: `{}`})
+	_, _ = s.TakeSubmission(Submission{ID: "s1", FormID: "f1", RawData: `{}`}, NoLimit())
+	_, _ = s.TakeSubmission(Submission{ID: "s2", FormID: "f1", RawData: `{}`}, NoLimit())
 	count, err := s.CountAllSubmissions(access.AllForms())
 	if err != nil {
 		t.Fatalf("error = %v", err)
@@ -236,7 +236,7 @@ func TestGetSubmission(t *testing.T) {
 	t.Parallel()
 	s := mustNew(t)
 	_ = s.CreateForm(Form{ID: "f1", Name: "C", EmailTo: "a@b.com"})
-	_ = s.CreateSubmission(Submission{ID: "s1", FormID: "f1", RawData: `{"name":"Alice"}`, IP: "1.2.3.4"})
+	_, _ = s.TakeSubmission(Submission{ID: "s1", FormID: "f1", RawData: `{"name":"Alice"}`, IP: "1.2.3.4"}, NoLimit())
 	sub, err := s.GetSubmission("s1")
 	if err != nil {
 		t.Fatalf("error = %v", err)
@@ -263,11 +263,11 @@ func TestListSubmissionsPaged(t *testing.T) {
 	s := mustNew(t)
 	_ = s.CreateForm(Form{ID: "f1", Name: "C", EmailTo: "m@e.com"})
 	for i := 1; i <= 5; i++ {
-		_ = s.CreateSubmission(Submission{
+		_, _ = s.TakeSubmission(Submission{
 			ID:      fmt.Sprintf("s%d", i),
 			FormID:  "f1",
 			RawData: fmt.Sprintf(`{"n":"%d"}`, i),
-		})
+		}, NoLimit())
 	}
 
 	tests := []struct {
@@ -322,9 +322,9 @@ func TestCountSubmissions(t *testing.T) {
 		t.Errorf("count = %d, want 0", count)
 	}
 
-	_ = s.CreateSubmission(Submission{ID: "s1", FormID: "f1", RawData: `{}`})
-	_ = s.CreateSubmission(Submission{ID: "s2", FormID: "f1", RawData: `{}`})
-	_ = s.CreateSubmission(Submission{ID: "s3", FormID: "f1", RawData: `{}`})
+	_, _ = s.TakeSubmission(Submission{ID: "s1", FormID: "f1", RawData: `{}`}, NoLimit())
+	_, _ = s.TakeSubmission(Submission{ID: "s2", FormID: "f1", RawData: `{}`}, NoLimit())
+	_, _ = s.TakeSubmission(Submission{ID: "s3", FormID: "f1", RawData: `{}`}, NoLimit())
 
 	count, err = s.CountSubmissions("f1")
 	if err != nil {
@@ -336,11 +336,11 @@ func TestCountSubmissions(t *testing.T) {
 }
 
 // TestCreateSubmissionStoresTheScoreOnEveryReadPath covers the two columns
-// CreateSubmission started writing, beside the code that writes them.
+// TakeSubmission started writing, beside the code that writes them.
 //
 // Until this branch, spam_score and held_threshold were written only by
-// CreateHeldSubmission, and every read-path test builds its row with
-// CreateHeldSubmission + RestoreSubmission. So the accepted-path write was
+// TakeHeldSubmission, and every read-path test builds its row with
+// TakeHeldSubmission + ReleaseHeld. So the accepted-path write was
 // guarded only from internal/handler, two layers up — a refactor there would
 // have taken the guard with it.
 //
@@ -359,11 +359,11 @@ func TestCreateSubmissionStoresTheScoreOnEveryReadPath(t *testing.T) {
 		wantScore     = 3
 		wantThreshold = 6
 	)
-	if err := s.CreateSubmission(Submission{
+	if _, err := s.TakeSubmission(Submission{
 		ID: "s1", FormID: "f1", RawData: `{"name":"Ana"}`,
 		SpamScore: wantScore, HeldThreshold: wantThreshold,
-	}); err != nil {
-		t.Fatalf("CreateSubmission: %v", err)
+	}, NoLimit()); err != nil {
+		t.Fatalf("TakeSubmission: %v", err)
 	}
 
 	check := func(t *testing.T, where string, got Submission) {
@@ -435,8 +435,8 @@ func TestMarkUnreadIsTheInverseOfMarkRead(t *testing.T) {
 	if err := s.CreateForm(Form{ID: "f1", Name: "Contact"}); err != nil {
 		t.Fatalf("CreateForm: %v", err)
 	}
-	if err := s.CreateSubmission(subFixture("s1", "f1", time.Now())); err != nil {
-		t.Fatalf("CreateSubmission: %v", err)
+	if _, err := s.TakeSubmission(subFixture("s1", "f1", time.Now()), NoLimit()); err != nil {
+		t.Fatalf("TakeSubmission: %v", err)
 	}
 	if err := s.MarkRead("s1"); err != nil {
 		t.Fatalf("MarkRead: %v", err)
@@ -481,18 +481,18 @@ func TestListSubmissionsFiltered(t *testing.T) {
 		subFixture("b", "f1", base.Add(-1*time.Hour)),
 		subFixture("c", "f2", base.Add(-2*time.Hour)),
 	} {
-		if err := s.CreateSubmission(sub); err != nil {
-			t.Fatalf("CreateSubmission #%d: %v", i, err)
+		if _, err := s.TakeSubmission(sub, NoLimit()); err != nil {
+			t.Fatalf("TakeSubmission #%d: %v", i, err)
 		}
 	}
 	if err := s.MarkRead("b"); err != nil {
 		t.Fatalf("MarkRead: %v", err)
 	}
 	// A held submission must never appear: quarantine is not the inbox.
-	if err := s.CreateHeldSubmission(
-		Submission{ID: "held", FormID: "f1", RawData: `{}`, CreatedAt: base}, 9, 6, nil,
+	if _, err := s.TakeHeldSubmission(
+		Submission{ID: "held", FormID: "f1", RawData: `{}`, CreatedAt: base}, 9, 6, nil, NoLimit(),
 	); err != nil {
-		t.Fatalf("CreateHeldSubmission: %v", err)
+		t.Fatalf("TakeHeldSubmission: %v", err)
 	}
 
 	tests := []struct {
@@ -546,8 +546,8 @@ func TestListSubmissionsFilteredPopulatesTheWholeStruct(t *testing.T) {
 	sub.IP = "203.0.113.9"
 	sub.SpamScore = 4
 	sub.HeldThreshold = 6
-	if err := s.CreateSubmission(sub); err != nil {
-		t.Fatalf("CreateSubmission: %v", err)
+	if _, err := s.TakeSubmission(sub, NoLimit()); err != nil {
+		t.Fatalf("TakeSubmission: %v", err)
 	}
 
 	got, err := s.ListSubmissionsFiltered("f1", ReadAny, access.AllForms(), 10, 0)
@@ -591,16 +591,16 @@ func TestListSubmissionsFilteredAppliesReadInSQL(t *testing.T) {
 
 	base := time.Now().UTC().Truncate(time.Second)
 	// One old read submission, then thirty newer unread ones on top of it.
-	if err := s.CreateSubmission(subFixture("old-read", "f1", base.Add(-100*time.Hour))); err != nil {
-		t.Fatalf("CreateSubmission: %v", err)
+	if _, err := s.TakeSubmission(subFixture("old-read", "f1", base.Add(-100*time.Hour)), NoLimit()); err != nil {
+		t.Fatalf("TakeSubmission: %v", err)
 	}
 	if err := s.MarkRead("old-read"); err != nil {
 		t.Fatalf("MarkRead: %v", err)
 	}
 	for i := range 30 {
 		id := fmt.Sprintf("unread-%02d", i)
-		if err := s.CreateSubmission(subFixture(id, "f1", base.Add(-time.Duration(i)*time.Minute))); err != nil {
-			t.Fatalf("CreateSubmission(%s): %v", id, err)
+		if _, err := s.TakeSubmission(subFixture(id, "f1", base.Add(-time.Duration(i)*time.Minute)), NoLimit()); err != nil {
+			t.Fatalf("TakeSubmission(%s): %v", id, err)
 		}
 	}
 
@@ -640,8 +640,8 @@ func TestListSubmissionsFilteredRefusesAnUnknownFilter(t *testing.T) {
 	if err := s.CreateForm(Form{ID: "f1", Name: "Contact"}); err != nil {
 		t.Fatalf("CreateForm: %v", err)
 	}
-	if err := s.CreateSubmission(subFixture("s1", "f1", time.Now())); err != nil {
-		t.Fatalf("CreateSubmission: %v", err)
+	if _, err := s.TakeSubmission(subFixture("s1", "f1", time.Now()), NoLimit()); err != nil {
+		t.Fatalf("TakeSubmission: %v", err)
 	}
 
 	for _, bad := range []ReadFilter{"", "READ", "unread ", "anything"} {

@@ -1,6 +1,8 @@
-// Package hosted is the pages that only the hosted service has and that stand outside any
-// organization: sign up, verify, choose a new password, confirm another email, and what the
-// sign-in and the page of the account have there. An install runs nothing of it.
+// Package hosted is what only the service for many organizations has: the pages that stand
+// outside any organization (sign up, verify, choose a new password, confirm another email,
+// and what the sign-in and the page of the account have there), and what it does between its
+// main database and the database of one organization (its limits). An install runs nothing
+// of it.
 //
 // What a page answers never depends on whether there is an account. What does depend on
 // that is done after the answer, in the background.

@@ -61,7 +61,7 @@ func TestSubmitDefaultRedirect(t *testing.T) {
 	t.Parallel()
 	s, m, _ := setupSubmit(t)
 	_ = s.CreateForm(store.Form{ID: "no-redir", Name: "NoRedir", EmailTo: "t@t.com"})
-	h := &SubmitHandler{Store: s, Notifier: m, BaseURL: "https://example.com", Screener: screen.New(1000)}
+	h := &SubmitHandler{Limits: NoLimits{}, Store: s, Notifier: m, BaseURL: "https://example.com", Screener: screen.New(1000)}
 	r := chi.NewRouter()
 	r.Post("/f/{formID}", h.Handle)
 	form := url.Values{"name": {"Alice"}}
@@ -180,7 +180,7 @@ func TestSubmitRedirectWithNoAnchorsFallsBackToSuccess(t *testing.T) {
 	t.Parallel()
 	s, m, _ := setupSubmit(t)
 	_ = s.CreateForm(store.Form{ID: "bare", Name: "Bare", EmailTo: "t@example.com"})
-	h := &SubmitHandler{Store: s, Notifier: m, BaseURL: "", Screener: screen.New(1000)}
+	h := &SubmitHandler{Limits: NoLimits{}, Store: s, Notifier: m, BaseURL: "", Screener: screen.New(1000)}
 	r := chi.NewRouter()
 	r.Post("/f/{formID}", h.Handle)
 
@@ -203,7 +203,7 @@ func TestSubmitRedirectAllowedBySameOriginBaseURL(t *testing.T) {
 	t.Parallel()
 	s, m, _ := setupSubmit(t)
 	_ = s.CreateForm(store.Form{ID: "bare", Name: "Bare", EmailTo: "t@example.com"})
-	h := &SubmitHandler{Store: s, Notifier: m, BaseURL: "https://forms.example.com", Screener: screen.New(1000)}
+	h := &SubmitHandler{Limits: NoLimits{}, Store: s, Notifier: m, BaseURL: "https://forms.example.com", Screener: screen.New(1000)}
 	r := chi.NewRouter()
 	r.Post("/f/{formID}", h.Handle)
 

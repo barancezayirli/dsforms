@@ -226,11 +226,11 @@ func TestAnAgentGetsAPageHoweverManyRowsItAsksFor(t *testing.T) { // T15-AC2
 	at := time.Date(2026, 5, 1, 12, 0, 0, 0, time.UTC)
 	for i := range rows {
 		sub := store.Submission{ID: fmt.Sprintf("s%03d", i), FormID: "contact", RawData: `{"message":"pricing"}`, CreatedAt: at.Add(-time.Duration(i) * time.Minute)}
-		if err := h.store.CreateSubmission(sub); err != nil {
+		if _, err := h.store.TakeSubmission(sub, store.NoLimit()); err != nil {
 			t.Fatal(err)
 		}
 		sub.ID = fmt.Sprintf("h%03d", i)
-		if err := h.store.CreateHeldSubmission(sub, 9, 6, nil); err != nil {
+		if _, err := h.store.TakeHeldSubmission(sub, 9, 6, nil, store.NoLimit()); err != nil {
 			t.Fatal(err)
 		}
 	}

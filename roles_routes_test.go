@@ -125,17 +125,24 @@ func withForms(t *testing.T) *hosted {
 			t.Fatal(err)
 		}
 	})
-	h.in(h.acme, func(s *store.Store) { // what goes out is written down until it has gone
+	h.letterIsOver()
+	h.token(h.mia, h.acme)
+	connects(t, h.main.For(h.acme), h.mia.ID)
+	return h
+}
+
+// letterIsOver waits until the email to Acme's waitlist, which the folder has, is sent or given
+// up: until then what becomes of it is written down.
+func (h *hosted) letterIsOver() {
+	h.t.Helper()
+	h.in(h.acme, func(s *store.Store) {
 		if err := support.Until("the email to Acme's waitlist to be over", func() (bool, string, error) {
 			b, err := s.GetBroadcast("zz-acme-b")
 			return b.Status == "done", b.Status, err
 		}); err != nil {
-			t.Fatal(err)
+			h.t.Fatal(err)
 		}
 	})
-	h.token(h.mia, h.acme)
-	connects(t, h.main.For(h.acme), h.mia.ID)
-	return h
 }
 
 // connects gives somebody a connected app, as its sign-in does.

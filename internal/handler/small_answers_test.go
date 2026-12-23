@@ -66,7 +66,7 @@ func TestASearchSaysWhenThereIsMore(t *testing.T) { // T15-AC2
 	}
 	fill := func(from, to int) {
 		for i := from; i < to; i++ {
-			if err := in.s.CreateSubmission(store.Submission{ID: fmt.Sprint("m", i), FormID: "f", RawData: `{"message":"apples"}`}); err != nil {
+			if _, err := in.s.TakeSubmission(store.Submission{ID: fmt.Sprint("m", i), FormID: "f", RawData: `{"message":"apples"}`}, store.NoLimit()); err != nil {
 				t.Fatal(err)
 			}
 		}

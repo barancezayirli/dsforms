@@ -207,16 +207,17 @@ Nothing else crosses that edge, and `mcpserver` imports no handler.
 
 Verified with `go list -f '{{join .Imports "\n"}}'`, not from memory:
 
-- `handler` → access, auth, backup, dbconn, flash, letter, mcpserver, oauth, ratelimit, redact, roles, safe, screen, sender, sqlfile, store, underway, urlsafe
+- `handler` → access, auth, backup, dbconn, flash, letter, mcpserver, oauth, plan, ratelimit, redact, roles, safe, screen, sender, sqlfile, store, underway, urlsafe
 - `cli` → access, backup, config, mcpserver, plan, sender, service, store
 - `orgs` (opens, keeps and closes the databases of organizations; no page, no HTTP) → store, underway, urlsafe
-- `service` (the main database of the hosted service) → access, dbconn, plan, roles, sender, sqlfile
+- `service` (the main database of the hosted service) → access, dbconn, plan, roles, sender, sqlfile, underway
+- `hosted` (the hosted service's own pages, and an organization's limits between its two
+  databases) → access, auth, flash, handler, letter, plan, ratelimit, service, store, underway
 - `store` → access, dbconn, plan, screen, sender, sqlfile · `access` → dbconn, sender, underway · `dbconn` → sqlfile
-- `screen` → sender · `config` → screen, sqlfile, urlsafe · `broadcaster` → letter, safe, store, underway
-- `mcpserver` → access, redact, roles, screen, store
+- `screen` → sender · `config` → screen, sender, sqlfile, urlsafe · `broadcaster` → letter, safe, store, underway
+- `mcpserver` → access, plan, redact, roles, screen, store
 - `auth` → access, store · `webhook` → sender, store · `mail` → letter, sender, store · `ratelimit` → underway · `underway` → safe
 - `backup` → sqlfile
-- `hosted` → access, auth, flash, handler, letter, ratelimit, service, underway
 - `letter` → sender
 - `flash`, `oauth`, `plan` (what a plan of the hosted service allows), `redact`, `roles`, `safe`, `sender`, `sqlfile` and `urlsafe` import nothing from `internal/`
 
@@ -757,8 +758,8 @@ internal/
   service/               the hosted service's main database: organizations, members,
                          invites, plans: their SQL
   orgs/                  the databases of the organizations: opened, kept, closed
-  hosted/                the hosted service's own pages: sign up, verify, reset,
-                         another email, and their letters
+  hosted/                the hosted service's own pages (sign up, verify, reset, another
+                         email, their letters) and an organization's limits
   plan/                  what a plan of the hosted service allows
   roles/                 what each role may do in an organization
   auth/ flash/           sessions, one-time messages

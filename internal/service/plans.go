@@ -269,10 +269,15 @@ func (m *Main) Exceptions() ([]Exception, error) {
 // InForce is what an organization may use now: its plan with its exception. One that is
 // broken in the data is an error.
 func (m *Main) InForce(organization string) (plan.InForce, error) {
+	return m.inForce(m.db.QueryRow, organization)
+}
+
+// inForce is InForce as row reads it.
+func (m *Main) inForce(row func(string, ...any) *sql.Row, organization string) (plan.InForce, error) {
 	var p Plan
 	var kept keptException
 	var excepted bool
-	err := m.db.QueryRow("SELECT "+planColumns+", e.organization_id IS NOT NULL, "+exceptionColumns+
+	err := row("SELECT "+planColumns+", e.organization_id IS NOT NULL, "+exceptionColumns+
 		" FROM organizations o JOIN plans p ON p.id = o.plan LEFT JOIN exceptions e ON e.organization_id = o.id WHERE o.id = ?",
 		organization).Scan(append(append(p.into(), &excepted), kept.into()...)...)
 	if err != nil {

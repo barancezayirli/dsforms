@@ -38,6 +38,7 @@ type inside struct {
 	quarantine *QuarantineHandler
 	forms      *AdminHandler
 	signup     *WaitlistSubmitHandler
+	waitlists  *WaitlistHandler
 }
 
 func newInside(t *testing.T) *inside {
@@ -90,17 +91,17 @@ func insideOf(t *testing.T, address string) *inside {
 	in := &inside{t: t, s: s, r: chi.NewRouter(), me: me, limiter: ratelimit.NewLimiter(1000, 1000, time.Now)}
 
 	base := Base{Nav: s, Everyone: roles.Everything(), SecretKey: testSecretKey, BaseURL: "https://forms.example", Templates: allTemplates(t)}
-	forms := &AdminHandler{Base: base, Store: s, Webhook: &noopWebhookSender{}}
+	forms := &AdminHandler{Limits: NoLimits{}, Base: base, Store: s, Webhook: &noopWebhookSender{}}
 	overview := &OverviewHandler{Base: base, Store: s, Limiter: in.limiter, RateBurst: 5, RatePerMinute: 6}
-	quarantine := &QuarantineHandler{Base: base, Store: s, RetentionDays: 30, DefaultThreshold: 6}
+	quarantine := &QuarantineHandler{Limits: NoLimits{}, Base: base, Store: s, RetentionDays: 30, DefaultThreshold: 6}
 	users := &UsersHandler{Base: base, Store: s}
 	tokens := &TokensHandler{Base: base, Store: s, MCPEnabled: true, OAuthEnabled: true, TTLDays: 90}
-	waitlists := &WaitlistHandler{Base: base, Store: s, Broadcaster: nopNotifier{}, Tries: 3}
+	waitlists := &WaitlistHandler{Limits: NoLimits{}, Base: base, Store: s, Broadcaster: nopNotifier{}, Tries: 3}
 	visitors := VisitorPages{Templates: base.Templates}
-	submit := &SubmitHandler{Store: s, BaseURL: base.BaseURL, Screener: screen.New(100), DefaultThreshold: 6, Pages: visitors}
-	signup := &WaitlistSubmitHandler{Store: s, BaseURL: base.BaseURL, Pages: visitors}
+	submit := &SubmitHandler{Limits: NoLimits{}, Store: s, BaseURL: base.BaseURL, Screener: screen.New(100), DefaultThreshold: 6, Pages: visitors}
+	signup := &WaitlistSubmitHandler{Limits: NoLimits{}, Store: s, BaseURL: base.BaseURL, Pages: visitors}
 
-	in.submit, in.signup, in.quarantine, in.forms = submit, signup, quarantine, forms
+	in.submit, in.signup, in.quarantine, in.forms, in.waitlists = submit, signup, quarantine, forms, waitlists
 
 	in.r.HandleFunc("/f/{formID}", visitors.NotAPost)
 	in.r.Post("/f/{formID}", submit.Handle)
@@ -216,22 +217,26 @@ func (in *inside) fill() ids {
 			t.Fatal(err)
 		}
 	}
+	stored := func(_ store.Outcome, err error) {
+		t.Helper()
+		must(err)
+	}
 	must(s.CreateForm(store.Form{ID: "f1", Name: "Contact", WebhookURL: "https://hooks.example/a", WebhookFormat: "slack"}))
 	must(s.CreateForm(store.Form{ID: "f2", Name: "Orders"}))
 	// Half past an hour, so that "3 hours ago" stays so while a test runs.
 	ago := func(hours int) time.Time {
 		return time.Now().UTC().Add(-time.Duration(hours)*time.Hour - 30*time.Minute)
 	}
-	must(s.CreateSubmission(store.Submission{ID: "s1", FormID: "f1", RawData: `{"name":"Ada","email":"ada@example.com","message":"The price list, please."}`, CreatedAt: ago(3)}))
-	must(s.CreateSubmission(store.Submission{ID: "s2", FormID: "f1", RawData: `{"name":"Kenji","message":"About the price list."}`, CreatedAt: ago(2)}))
-	must(s.CreateSubmission(store.Submission{ID: "s3", FormID: "f1", RawData: `{"name":"Zoe","message":"Thank you."}`, CreatedAt: ago(1)}))
+	stored(s.TakeSubmission(store.Submission{ID: "s1", FormID: "f1", RawData: `{"name":"Ada","email":"ada@example.com","message":"The price list, please."}`, CreatedAt: ago(3)}, store.NoLimit()))
+	stored(s.TakeSubmission(store.Submission{ID: "s2", FormID: "f1", RawData: `{"name":"Kenji","message":"About the price list."}`, CreatedAt: ago(2)}, store.NoLimit()))
+	stored(s.TakeSubmission(store.Submission{ID: "s3", FormID: "f1", RawData: `{"name":"Zoe","message":"Thank you."}`, CreatedAt: ago(1)}, store.NoLimit()))
 	signals := []store.SpamSignal{{Check: "markup", Field: "message", Match: "[url=", Weight: 9}}
 	for i, id := range []string{"h1", "h2", "h3"} {
-		must(s.CreateHeldSubmission(store.Submission{ID: id, FormID: "f2", RawData: `{"name":"Held ` + id + `","message":"[url=x]buy[/url]"}`, CreatedAt: ago(4 + i)}, 9, 6, signals))
+		stored(s.TakeHeldSubmission(store.Submission{ID: id, FormID: "f2", RawData: `{"name":"Held ` + id + `","message":"[url=x]buy[/url]"}`, CreatedAt: ago(4 + i)}, 9, 6, signals, store.NoLimit()))
 	}
 	// It was held and is back, so it has the reasons too.
-	must(s.CreateHeldSubmission(store.Submission{ID: "was", FormID: "f1", RawData: `{"name":"Restored","message":"[url=x]"}`, CreatedAt: ago(200)}, 9, 6, signals))
-	_, err := s.RestoreSubmission("was")
+	stored(s.TakeHeldSubmission(store.Submission{ID: "was", FormID: "f1", RawData: `{"name":"Restored","message":"[url=x]"}`, CreatedAt: ago(200)}, 9, 6, signals, store.NoLimit()))
+	_, err := s.ReleaseHeld([]string{"was"}, store.NoLimit())
 	must(err)
 	must(s.MarkRead("s1"))
 
@@ -245,7 +250,7 @@ func (in *inside) fill() ids {
 	must(s.CreateWaitlist(store.Waitlist{ID: "w1", Name: "Launch"}))
 	must(s.CreateWaitlist(store.Waitlist{ID: "w2", Name: "Later"}))
 	for _, name := range []string{"amir", "bea", "chen"} {
-		_, _, err := s.CreateEntry(store.WaitlistEntry{ID: name, WaitlistID: "w1", Email: name + "@example.com", RawData: `{"name":"` + name + `"}`})
+		_, err := s.TakeEntry(store.WaitlistEntry{ID: name, WaitlistID: "w1", Email: name + "@example.com", RawData: `{"name":"` + name + `"}`}, store.NoLimit())
 		must(err)
 	}
 	_, err = s.BroadcastToWaitlist(store.Broadcast{ID: "b1", WaitlistID: "w1", Subject: "News", Body: "We open soon."}, nil)

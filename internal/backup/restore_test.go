@@ -197,7 +197,7 @@ func (m made) serves(t *testing.T, live *store.Store, path string, beside ...str
 	}
 	for i, s := range []*store.Store{live, other} {
 		id := fmt.Sprint("write", i)
-		if err := s.CreateSubmission(store.Submission{ID: id, FormID: m.word, RawData: `{"message":"later"}`}); err != nil {
+		if _, err := s.TakeSubmission(store.Submission{ID: id, FormID: m.word, RawData: `{"message":"later"}`}, store.NoLimit()); err != nil {
 			t.Errorf("F6 store %d cannot write: %v", i, err)
 		}
 		if found, err := s.SearchSubmissions("later", access.AllForms(), 9); err != nil || len(found) != 1 {

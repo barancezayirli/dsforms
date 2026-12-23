@@ -173,7 +173,7 @@ func TestTheListOfPeopleKeepsItsPlace(t *testing.T) { // T15-AC2
 		}
 	}
 	for i := range peoplePerPage + 1 {
-		if _, _, err := in.s.CreateEntry(store.WaitlistEntry{ID: fmt.Sprint("p", i), WaitlistID: "w2", Email: fmt.Sprintf("p%d@example.com", i), RawData: "{}"}); err != nil {
+		if _, err := in.s.TakeEntry(store.WaitlistEntry{ID: fmt.Sprint("p", i), WaitlistID: "w2", Email: fmt.Sprintf("p%d@example.com", i), RawData: "{}"}, store.NoLimit()); err != nil {
 			t.Fatal(err)
 		}
 	}

@@ -64,7 +64,7 @@ type Store interface {
 	AddFilterRule(kind, ruleType, value, note string) (screen.Rule, error)
 	MarkAllRead(formID string) error
 	MarkRead(submissionID string) error
-	MarkSpam(id, actor string) (store.Submission, error)
+	HoldByHand(id, actor string, a store.Allowance) (store.Submission, error)
 	MarkUnread(submissionID string) error
 
 	// Destructive.
@@ -112,6 +112,19 @@ type Options struct {
 	// token: roles.Everything() on a self-hosted install, and left out on the hosted service,
 	// where RoleKey decides at each call.
 	Everyone roles.Who
+
+	// Limits is what holds for a message that is marked as spam: whoever makes the server says
+	// it, on a self-hosted install too.
+	Limits Limits
+
+	// SaysHidden is set where the text of a held message can be kept back, which the hosted
+	// service alone does: its list_quarantine has the field text_hidden.
+	SaysHidden bool
+}
+
+// Limits is what an organization may do now, asked at each call.
+type Limits interface {
+	Allowance() store.Allowance
 }
 
 // RoleKey is where the verifier puts what whoever made the token may do now, a roles.Who, in

@@ -41,6 +41,7 @@ var (
 	_ broadcaster.Mailer         = (*mail.Mailer)(nil)
 
 	_ handler.WebhookSender     = (*webhook.Sender)(nil)
+	_ handler.Limits            = handler.NoLimits{}
 	_ handler.BroadcastNotifier = (*broadcaster.Worker)(nil)
 	_ auth.SessionStore         = (*store.Store)(nil)
 
@@ -236,6 +237,7 @@ func main() {
 		work:       work,
 		root:       root,
 		everyone:   roles.Everything(),
+		limits:     handler.NoLimits{},
 	})
 
 	listenAndServe(cfg.ListenAddr, r, work, stopping, cutSending)

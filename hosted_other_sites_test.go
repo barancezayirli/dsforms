@@ -177,7 +177,7 @@ func TestThePostsOfTheServiceComeFromItsOwnPages(t *testing.T) { // ORG-AC34
 			v, page, button, what := sets(h, box)
 			to, form := v.fills(must(t, page, http.StatusOK), button, what)
 			h.settled()
-			kept, came := h.kept(), len(lettersOfAccounts(box))
+			kept, came := h.kept(), len(newLetters(box))
 			for from, says := range fromElsewhere {
 				a := v.postSaying(says, to, form)
 				if a.status != http.StatusForbidden || a.to != "" {
@@ -187,8 +187,8 @@ func TestThePostsOfTheServiceComeFromItsOwnPages(t *testing.T) { // ORG-AC34
 					t.Errorf("ORG-AC34 a post from %s gives the browser %v", from, a.cookies)
 				}
 				h.settled()
-				if now := h.kept(); now != kept || len(lettersOfAccounts(box)) != came {
-					t.Fatalf("ORG-AC34 a post from %s sent %d emails, and changed\n%s\nto\n%s", from, len(lettersOfAccounts(box))-came, kept, now)
+				if now := h.kept(); now != kept || len(newLetters(box)) != came {
+					t.Fatalf("ORG-AC34 a post from %s sent %d emails, and changed\n%s\nto\n%s", from, len(newLetters(box))-came, kept, now)
 				}
 			}
 			// Another site may lead somebody here all the same: an email that is read in a browser does.

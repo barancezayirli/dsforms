@@ -79,7 +79,7 @@ func seedWaitlist(t *testing.T, s *Store, people ...string) {
 		t.Fatalf("seed waitlist: %v", err)
 	}
 	for _, email := range people {
-		if _, _, err := s.CreateEntry(WaitlistEntry{ID: "of-" + email, WaitlistID: "wl", Email: email, RawData: `{}`}); err != nil {
+		if _, err := s.TakeEntry(WaitlistEntry{ID: "of-" + email, WaitlistID: "wl", Email: email, RawData: `{}`}, NoLimit()); err != nil {
 			t.Fatalf("seed %s: %v", email, err)
 		}
 	}
@@ -90,35 +90,35 @@ func TestCreateEntryDedupAndPosition(t *testing.T) {
 	s := mustNew(t)
 	seedWaitlist(t, s)
 
-	pos, already, err := s.CreateEntry(WaitlistEntry{
+	first, err := s.TakeEntry(WaitlistEntry{
 		ID: "e1", WaitlistID: "wl", Email: "a@x.com", RawData: `{"name":"Al"}`, IP: "1.1.1.1",
-	})
+	}, NoLimit())
 	if err != nil {
-		t.Fatalf("CreateEntry e1 error = %v", err)
+		t.Fatalf("TakeEntry e1 error = %v", err)
 	}
-	if pos != 1 || already {
-		t.Errorf("first entry: pos=%d already=%v, want 1/false", pos, already)
+	if first.Position != 1 || first.Already {
+		t.Errorf("first entry: pos=%d already=%v, want 1/false", first.Position, first.Already)
 	}
 
-	pos2, already2, err := s.CreateEntry(WaitlistEntry{
+	second, err := s.TakeEntry(WaitlistEntry{
 		ID: "e2", WaitlistID: "wl", Email: "b@x.com", RawData: `{}`,
-	})
+	}, NoLimit())
 	if err != nil {
-		t.Fatalf("CreateEntry e2 error = %v", err)
+		t.Fatalf("TakeEntry e2 error = %v", err)
 	}
-	if pos2 != 2 || already2 {
-		t.Errorf("second entry: pos=%d already=%v, want 2/false", pos2, already2)
+	if second.Position != 2 || second.Already {
+		t.Errorf("second entry: pos=%d already=%v, want 2/false", second.Position, second.Already)
 	}
 
 	// Duplicate email → no new row, alreadyJoined true, original position returned.
-	posDup, alreadyDup, err := s.CreateEntry(WaitlistEntry{
+	dup, err := s.TakeEntry(WaitlistEntry{
 		ID: "e3", WaitlistID: "wl", Email: "a@x.com", RawData: `{"name":"changed"}`,
-	})
+	}, NoLimit())
 	if err != nil {
-		t.Fatalf("CreateEntry dup error = %v", err)
+		t.Fatalf("TakeEntry dup error = %v", err)
 	}
-	if posDup != 1 || !alreadyDup {
-		t.Errorf("dup entry: pos=%d already=%v, want 1/true", posDup, alreadyDup)
+	if dup.Position != 1 || !dup.Already {
+		t.Errorf("dup entry: pos=%d already=%v, want 1/true", dup.Position, dup.Already)
 	}
 
 	n, err := s.CountEntries("wl")
@@ -135,9 +135,9 @@ func TestListEntriesPagedWithPosition(t *testing.T) {
 	s := mustNew(t)
 	seedWaitlist(t, s)
 	for i, email := range []string{"a@x.com", "b@x.com", "c@x.com"} {
-		if _, _, err := s.CreateEntry(WaitlistEntry{
+		if _, err := s.TakeEntry(WaitlistEntry{
 			ID: fmt.Sprintf("e%d", i), WaitlistID: "wl", Email: email, RawData: `{}`,
-		}); err != nil {
+		}, NoLimit()); err != nil {
 			t.Fatalf("seed entry %s: %v", email, err)
 		}
 	}
@@ -162,7 +162,7 @@ func TestDeleteEntry(t *testing.T) {
 	t.Parallel()
 	s := mustNew(t)
 	seedWaitlist(t, s)
-	if _, _, err := s.CreateEntry(WaitlistEntry{ID: "e1", WaitlistID: "wl", Email: "a@x.com", RawData: `{}`}); err != nil {
+	if _, err := s.TakeEntry(WaitlistEntry{ID: "e1", WaitlistID: "wl", Email: "a@x.com", RawData: `{}`}, NoLimit()); err != nil {
 		t.Fatalf("seed entry: %v", err)
 	}
 	if err := s.DeleteEntry("wl", "e1"); err != nil {
@@ -178,7 +178,7 @@ func TestDeleteEntryWrongWaitlist(t *testing.T) {
 	t.Parallel()
 	s := mustNew(t)
 	seedWaitlist(t, s)
-	if _, _, err := s.CreateEntry(WaitlistEntry{ID: "e1", WaitlistID: "wl", Email: "a@x.com", RawData: `{}`}); err != nil {
+	if _, err := s.TakeEntry(WaitlistEntry{ID: "e1", WaitlistID: "wl", Email: "a@x.com", RawData: `{}`}, NoLimit()); err != nil {
 		t.Fatalf("seed: %v", err)
 	}
 	// Deleting under the wrong waitlist must not delete and must report ErrNoRows.
@@ -195,9 +195,9 @@ func TestListEntriesAll(t *testing.T) {
 	s := mustNew(t)
 	seedWaitlist(t, s)
 	for i, email := range []string{"a@x.com", "b@x.com"} {
-		if _, _, err := s.CreateEntry(WaitlistEntry{
+		if _, err := s.TakeEntry(WaitlistEntry{
 			ID: fmt.Sprintf("le%d", i), WaitlistID: "wl", Email: email, RawData: `{}`,
-		}); err != nil {
+		}, NoLimit()); err != nil {
 			t.Fatalf("seed entry %s: %v", email, err)
 		}
 	}
@@ -298,9 +298,9 @@ func TestCreateEntryRejectsEmptyEmail(t *testing.T) {
 	t.Parallel()
 	s := mustNew(t)
 	seedWaitlist(t, s)
-	_, _, err := s.CreateEntry(WaitlistEntry{ID: "e1", WaitlistID: "wl", Email: "", RawData: `{}`})
+	_, err := s.TakeEntry(WaitlistEntry{ID: "e1", WaitlistID: "wl", Email: "", RawData: `{}`}, NoLimit())
 	if err == nil {
-		t.Error("CreateEntry with empty email: want error, got nil")
+		t.Error("TakeEntry with empty email: want error, got nil")
 	}
 }
 
@@ -309,7 +309,7 @@ func TestListWaitlistsCountsEntries(t *testing.T) {
 	s := mustNew(t)
 	seedWaitlist(t, s)
 	for i, e := range []string{"a@x.com", "b@x.com"} {
-		if _, _, err := s.CreateEntry(WaitlistEntry{ID: fmt.Sprintf("e%d", i), WaitlistID: "wl", Email: e, RawData: `{}`}); err != nil {
+		if _, err := s.TakeEntry(WaitlistEntry{ID: fmt.Sprintf("e%d", i), WaitlistID: "wl", Email: e, RawData: `{}`}, NoLimit()); err != nil {
 			t.Fatalf("seed %s: %v", e, err)
 		}
 	}
@@ -326,7 +326,7 @@ func TestDeleteWaitlistCascades(t *testing.T) {
 	t.Parallel()
 	s := mustNew(t)
 	seedWaitlist(t, s)
-	if _, _, err := s.CreateEntry(WaitlistEntry{ID: "e1", WaitlistID: "wl", Email: "a@x.com", RawData: `{}`}); err != nil {
+	if _, err := s.TakeEntry(WaitlistEntry{ID: "e1", WaitlistID: "wl", Email: "a@x.com", RawData: `{}`}, NoLimit()); err != nil {
 		t.Fatalf("seed entry: %v", err)
 	}
 	if _, err := s.BroadcastToWaitlist(Broadcast{ID: "b1", WaitlistID: "wl", Subject: "S", Body: "B"}, nil); err != nil {

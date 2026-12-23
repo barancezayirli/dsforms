@@ -40,7 +40,7 @@ What else holds since the strict review, in `hosted_day_test.go` where nothing e
 | With roles (T8) | the door's routes say why they ask for no role, one's own account is every role's (`roles_routes_test.go`, TestEveryRoleHasAnAccountOfItsOwn); `looksRight` of `e2e/support/state.ts` looks at a state whole, for both specs |
 | One width and one gap for the button of every state | `accounts.spec.ts`, the way through all of them |
 
-A test that counts emails calls `settled` before it asks for the next one of the same address, and counts with `lettersTo` or `lettersOfAccounts`: a waitlist's email goes out some time after its organization is opened.
+A test that counts emails calls `settled` before it asks for the next one of the same address, and counts with `lettersTo` or `newLetters`: the letter of a waitlist goes out some time after its organization is opened.
 
 A rough build in a throwaway copy turned all green, three times with `-race`; none takes 8 s. 51 lines broken there one by one were each noticed.
 

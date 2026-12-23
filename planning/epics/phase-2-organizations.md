@@ -344,7 +344,7 @@ Produces: the pages of an organization and its members; the email invite (T14 ch
 - [ ] ORG-AC35
 
 ### T10 · Limits: counting, and messages that wait
-Status: first half merged (the store); the second half is next
+Status: done
 Covers: ORG-AC18 (part), ORG-AC19, ORG-AC21, ORG-AC22, ORG-AC23 (part), ORG-AC29 (part)
 Depends on: T4, T5
 Touches: internal/store, internal/handler (submit, waitlist submit, quarantine), internal/service
@@ -375,11 +375,11 @@ Produces: `Limits`, the interface `handler` declares, with `NoLimits` for self-h
 - ORG-AC23: the plan gets fewer days for held messages → those held already keep the days they had, only new ones get fewer (design E10)
 
 #### Criteria
-- [ ] ORG-AC18 (the refusal)
-- [ ] ORG-AC19
-- [ ] ORG-AC21
-- [ ] ORG-AC22
-- [ ] ORG-AC23 (held messages)
+- [x] ORG-AC18 (the refusal)
+- [x] ORG-AC19
+- [x] ORG-AC21
+- [x] ORG-AC22
+- [x] ORG-AC23 (held messages; the round that deletes them on the service is T13's)
 
 ### T11 · Agents: one organization each
 Status: todo
@@ -411,6 +411,7 @@ Produces: a token and a grant name one organization; `/mcp` finds it by the toke
 - ORG-AC29: self-hosted: the approval page has no choice of an organization, and tokens and tools are as today (ORG-R18)
 - ORG-AC15: an app is approved for an organization → asks the action of one's own tokens there, by the role of now (review of T8)
 - ORG-AC12: a message was marked by a colleague's agent → a member reads that an agent of that colleague did it, and not the name of the token (review of T8, default)
+- ORG-AC15: something breaks inside one call of a tool → that call is answered with an error, as a page answers 500, and every other organization goes on; the same for each kind of work in the background (test author of T10, default)
 
 #### Criteria
 - [ ] ORG-AC15
@@ -484,6 +485,8 @@ Produces: the nightly round; the release after more room; one sender of waitlist
 - ORG-AC31: the copy put back is an old one, or another organization's → old: waiting ones still wait, ended tokens stay ended, waitlist emails are not sent again. Another's: refused (default)
 - ORG-AC20: one organization writes to thousands of people → another's waitlist email goes out in the same minutes; after a restart only those with something to send are opened (design §3)
 - ORG-AC29: self-hosted: `backup create` makes the same one file as today, and the daily clean-up and the digest are as before (ORG-R18)
+- ORG-AC20: a message of a form with a chat address alone is given back, marked as spam and given back again → the chat is told once: what was sent is noted for each way of sending, not for emails alone (review of T10)
+- ORG-AC19: the last copy of a month was missed → the nightly round copies last month's tally too (review of T10)
 
 #### Criteria
 - [ ] ORG-AC20 (letting in)
