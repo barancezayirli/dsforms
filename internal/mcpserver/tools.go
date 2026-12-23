@@ -463,16 +463,19 @@ type listFormsOut struct {
 }
 
 type formOut struct {
-	ID          string `json:"id"`
-	Name        string `json:"name"`
-	Unread      int    `json:"unread"`
-	Received    int    `json:"received"`
-	Held        int    `json:"held"`
-	SubmitURL   string `json:"submit_path" jsonschema:"the path a website posts this form to"`
-	EmailTo     string `json:"email_to,omitempty"`
-	WebhookURL  string `json:"webhook_url,omitempty"`
-	CreatedAt   string `json:"created_at"`
-	ThresholdOv int    `json:"spam_threshold_override,omitempty" jsonschema:"0 means this form inherits the instance-wide threshold"`
+	ID        string `json:"id"`
+	Name      string `json:"name"`
+	Unread    int    `json:"unread"`
+	Received  int    `json:"received"`
+	Held      int    `json:"held"`
+	SubmitURL string `json:"submit_path" jsonschema:"the path a website posts this form to"`
+	EmailTo   string `json:"email_to,omitempty"`
+	// Who has a webhook's address can post to its chat, so an agent is told
+	// that there is one and never where it goes.
+	WebhookSet    bool   `json:"webhook_set"`
+	WebhookFormat string `json:"webhook_format,omitempty"`
+	CreatedAt     string `json:"created_at"`
+	ThresholdOv   int    `json:"spam_threshold_override,omitempty" jsonschema:"0 means this form inherits the instance-wide threshold"`
 }
 
 type listSubmissionsIn struct {
@@ -617,7 +620,7 @@ func (s *Server) registerReadTools(srv *mcp.Server) {
 		out := listFormsOut{Forms: make([]formOut, 0, len(forms))}
 		for _, f := range forms {
 			st := byID[f.ID]
-			out.Forms = append(out.Forms, formOut{
+			one := formOut{
 				ID:          f.ID,
 				Name:        f.Name,
 				Unread:      f.UnreadCount,
@@ -625,10 +628,13 @@ func (s *Server) registerReadTools(srv *mcp.Server) {
 				Held:        st.Held,
 				SubmitURL:   "/f/" + f.ID,
 				EmailTo:     f.EmailTo,
-				WebhookURL:  f.WebhookURL,
 				CreatedAt:   rfc3339(f.CreatedAt),
 				ThresholdOv: f.SpamThreshold,
-			})
+			}
+			if f.WebhookURL != "" {
+				one.WebhookSet, one.WebhookFormat = true, f.SentAs()
+			}
+			out.Forms = append(out.Forms, one)
 		}
 		return nil, out, nil
 	})

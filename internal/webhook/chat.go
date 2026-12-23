@@ -4,7 +4,6 @@ import (
 	"maps"
 	"slices"
 	"sort"
-	"strings"
 	"unicode/utf16"
 	"unicode/utf8"
 
@@ -66,10 +65,10 @@ func filled(data map[string]string) []sender.Field {
 	var fields []sender.Field
 	for _, name := range slices.Sorted(maps.Keys(data)) {
 		value := data[name]
-		if strings.TrimSpace(value) == "" {
+		if sender.Blank(value) {
 			continue
 		}
-		if strings.TrimSpace(name) == "" {
+		if sender.Blank(name) {
 			name = noName
 		}
 		fields = append(fields, sender.Field{Key: name, Value: value})

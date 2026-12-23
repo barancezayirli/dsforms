@@ -61,14 +61,18 @@ type Person struct {
 // owner's own. A blank that stays empty still has a span, so that Render knows
 // that one was there. A position of 0 is someone who is no longer on the list.
 //
+// A position inside a web address is left as the address takes it, with no
+// comma.
+//
 // An empty name takes the blank before it along: "Hi {{name}}," gives "Hi,". A
 // line break stays.
 func fill(text string, p Person) []Span {
-	position := ""
+	position, bare := "", ""
 	if p.Position > 0 {
-		position = strconv.Itoa(p.Position)
+		position, bare = sender.Count(p.Position), strconv.Itoa(p.Position)
 	}
 	blanks := []struct{ mark, value string }{{"{{name}}", p.Name}, {"{{email}}", p.Email}, {"{{position}}", position}}
+	whole := text
 	var out []Span
 	own := func(s string) {
 		if s != "" {
@@ -87,6 +91,10 @@ func fill(text string, p Person) []Span {
 			return out
 		}
 		before, after := text[:at], text[at+len(blanks[first].mark):]
+		value := blanks[first].value
+		if blanks[first].mark == "{{position}}" && inAddress(whole[:len(whole)-len(text)+at]) {
+			value = bare
+		}
 		if blanks[first].mark == "{{name}}" && p.Name == "" {
 			trimmed := strings.TrimRightFunc(before, blankInLine)
 			// A blank that was the space before it, with blanks of earlier names.
@@ -111,10 +119,17 @@ func fill(text string, p Person) []Span {
 			}
 		} else {
 			own(before)
-			out = append(out, Span{Text: blanks[first].value})
+			out = append(out, Span{Text: value})
 		}
 		text = after
 	}
+}
+
+// inAddress says that what follows before, with no blank in between, is part of
+// a web address.
+func inAddress(before string) bool {
+	word := strings.ToLower(before[strings.LastIndexFunc(before, unicode.IsSpace)+1:])
+	return strings.Contains(word, "http://") || strings.Contains(word, "https://")
 }
 
 // blankInLine is a blank that is not a line break.

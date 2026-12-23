@@ -225,6 +225,15 @@ func NameField(data map[string]string) (key string, ok bool) {
 	return filledIn(data, senderKinds[:nameKinds]...)
 }
 
+// NameTyped is the name that was filled in, or "" when none was. A list and an
+// email name a person by it.
+func NameTyped(data map[string]string) string {
+	if key, ok := NameField(data); ok {
+		return data[key]
+	}
+	return ""
+}
+
 // EmailField is the field that holds the sender's address, when one was filled
 // in.
 func EmailField(data map[string]string) (key string, ok bool) {

@@ -182,7 +182,7 @@ func (d quarantineData) EmptyQuestion() string {
 	if d.HeldTotal == 1 {
 		return "Delete 1 held submission? This cannot be undone."
 	}
-	return "Delete all " + strconv.Itoa(d.HeldTotal) + " held submissions? This cannot be undone."
+	return "Delete all " + sender.Count(d.HeldTotal) + " held submissions? This cannot be undone."
 }
 
 // PanelName is what a screen reader calls the open message.

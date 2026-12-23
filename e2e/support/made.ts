@@ -5,11 +5,12 @@ import { heldIn } from './seed.ts';
 /** What sends requests as the person who is signed in: a page, or a set of requests without one. */
 export type Asking = Pick<Page, 'request'>;
 
-/** A form made through its page, signed in: its id. */
+/** A form made through its page, signed in: its id. The page it leads to is asked for, which says that it was made: the one a test opens first doesn't. */
 export async function newForm(page: Asking, fields: Record<string, string>): Promise<string> {
   const made = await page.request.post('/admin/forms/new', { form: fields, maxRedirects: 0 });
   const id = /^\/admin\/forms\/([^/]+)\/edit$/.exec(made.headers()['location'] ?? '')?.[1];
   if (!id) throw new Error(`the form was not made: ${made.status()} ${await made.text()}`);
+  await page.request.get(`/admin/forms/${id}/edit`);
   return id;
 }
 

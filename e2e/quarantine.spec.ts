@@ -2,7 +2,7 @@ import type { Page, Route } from '@playwright/test';
 import { expectNoSidewaysScroll, phone, pushedSideways, tablet, wide } from './support/expect.ts';
 import { newForm, write } from './support/made.ts';
 import { afterOneMore, open } from './support/open.ts';
-import { pages } from './support/pages.ts';
+import { pageOf, pages } from './support/pages.ts';
 import { bar, main, rows, senders } from './support/parts.ts';
 import { focused, tabTo } from './support/read.ts';
 import { signIn } from './support/signin.ts';
@@ -73,13 +73,14 @@ async function atTheRow(page: Page, name: string, when: string): Promise<void> {
   await expect.poll(() => focused(page), `${when}: the focus is on the row`).toMatchObject({ where: 'a row', row: name });
 }
 
-/** The rows that are marked as the open one, by their colour and for a screen reader. */
+/** The rows that are marked as the open one, for a screen reader and by a colour: that of a cell in a table, and of the row where it is stacked. */
 async function marked(page: Page): Promise<{ colour: string[]; said: string[] }> {
   await page.mouse.move(0, 0); // a row under the pointer has a colour too
   return rows(page).evaluateAll((all) => {
     const names = (some: Element[]) => some.map((row) => row.querySelector('.person-name')!.textContent!.trim());
+    const tinted = (el: Element) => getComputedStyle(el).backgroundColor !== 'rgba(0, 0, 0, 0)';
     return {
-      colour: names(all.filter((row) => getComputedStyle(row).backgroundColor !== 'rgba(0, 0, 0, 0)')),
+      colour: names(all.filter((row) => [row, ...row.children].some(tinted))),
       said: names(all.filter((row) => row.querySelector('[aria-current]:not([aria-current="false"])'))),
     };
   });
@@ -500,4 +501,29 @@ test.describe('in an app of its own', () => {
       expect((await senders(page)).toSorted(), 'given back').toEqual([names[1], names[3]].toSorted());
     });
   });
+});
+
+test('U7: at 1280 the words of each button under a held message are on one line', async ({ page, allowStatus, seeded }) => {
+  await open(page, allowStatus, pageOf('quarantine'), seeded);
+  await page.setViewportSize(wide);
+  const all = await page.locator('.held-actions').getByRole('button').evaluateAll((buttons) => buttons.map((el) => {
+    const words = document.createRange();
+    words.selectNodeContents(el);
+    const said = [...words.getClientRects()].filter((r) => r.width > 1);
+    const middles = said.map((r) => (r.top + r.bottom) / 2);
+    const { left, right, top, bottom } = el.getBoundingClientRect();
+    const [before, after] = [parseFloat(getComputedStyle(el).paddingLeft), parseFloat(getComputedStyle(el).paddingRight)];
+    return {
+      name: el.textContent!.trim(), left, right, top, bottom,
+      lines: middles.filter((y, i) => !middles.slice(0, i).some((other) => Math.abs(other - y) < 8)).length,
+      inside: said.every((r) => r.left >= left + before - 1 && r.right <= right - after + 1),
+    };
+  }));
+  expect(all.map((b) => b.name)).toEqual(['Not spam', 'Delete', 'Block this sender', 'Block this IP address', 'Always allow this sender', 'Report a mistake']);
+  for (const [i, b] of all.entries()) {
+    expect.soft(b.lines, `"${b.name}": lines`).toBe(1);
+    expect.soft(b.inside, `"${b.name}": it has its room at both ends`).toBe(true);
+    const on = all.slice(i + 1).filter((o) => o.left < b.right && b.left < o.right && o.top < b.bottom && b.top < o.bottom);
+    expect.soft(on.map((o) => o.name), `lies on "${b.name}"`).toEqual([]);
+  }
 });

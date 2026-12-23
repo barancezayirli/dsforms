@@ -1,4 +1,6 @@
-import { phone, wide } from './support/expect.ts';
+import type { Locator } from '@playwright/test';
+import { expectNoSidewaysScroll, phone, wide } from './support/expect.ts';
+import { newForm, write } from './support/made.ts';
 import { open } from './support/open.ts';
 import { pageOf, pages } from './support/pages.ts';
 import { bar, main, rows } from './support/parts.ts';
@@ -104,4 +106,83 @@ test('T11 U18: the example in a field of the filter rules can be read whole', as
     expect(fields.length).toBeGreaterThanOrEqual(3);
     for (const f of fields) expect.soft(f.has, `"${f.text}" at ${size.width}: ${Math.round(f.needs)} px of words`).toBeGreaterThanOrEqual(f.needs - 0.5);
   }
+});
+
+test('U1: the parts of a rule stand in one row on a wide screen, and below each other on a phone', async ({ page, allowStatus, seeded }) => {
+  await open(page, allowStatus, pageOf('rules'), seeded);
+  const parts = (field: string) => main(page).locator('form').filter({ has: page.getByLabel(field) }).evaluate((form) =>
+    [...form.children].filter((el) => el.checkVisibility()).map((el) => {
+      const { left, right, top, bottom } = el.getBoundingClientRect();
+      return { left, right, top, bottom, middle: (top + bottom) / 2, edge: form.getBoundingClientRect().right };
+    }));
+  for (const [field, name] of [['Rule to block', 'kind, field and "Block"'], ['Address to allow', 'address, reason and "Allow"']] as const) {
+    for (const width of [1280, 1440, 390]) {
+      await page.setViewportSize({ width, height: 800 });
+      const all = await parts(field);
+      expect(all, name).toHaveLength(3);
+      for (const [i, next] of all.slice(1).entries()) {
+        const before = all[i]!;
+        if (width === 390) expect.soft(next.top, `${name} at ${width}: part ${i + 2} is below part ${i + 1}`).toBeGreaterThanOrEqual(before.bottom);
+        else {
+          expect.soft(Math.abs(next.middle - before.middle), `${name} at ${width}: part ${i + 2} is in the row of part ${i + 1}`).toBeLessThanOrEqual(2);
+          expect.soft(next.left, `${name} at ${width}: and after it`).toBeGreaterThanOrEqual(before.right);
+        }
+        expect.soft(next.right, `${name} at ${width}: part ${i + 2} is inside the card`).toBeLessThanOrEqual(next.edge + 1);
+      }
+    }
+  }
+});
+
+/** Each place in `part` that says all of `name`: its lines in sight, and what is wrong when that isn't all of them. */
+const written = (part: Locator, name: string) =>
+  part.evaluate((el, name) => {
+    const says = (e: Element) => e.textContent!.trim() === name;
+    return [...el.querySelectorAll('*')].filter((e) => says(e) && ![...e.children].some(says) && e.checkVisibility()).map((e) => {
+      let box: Element | null = e;
+      while (box && getComputedStyle(box).overflowY === 'visible') box = box.parentElement;
+      const edge = box?.getBoundingClientRect(); // none: nothing can cut it
+      const words = document.createRange();
+      words.selectNodeContents(e);
+      const middles = [...words.getClientRects()].filter((r) => r.width > 1).map((r) => (r.top + r.bottom) / 2);
+      const seen = middles.filter((y) => !edge || (y > edge.top && y < edge.bottom));
+      const cut = box && (seen.length < middles.length || box.scrollWidth > box.clientWidth + 1 || box.scrollHeight > box.clientHeight + 1);
+      const style = getComputedStyle(box ?? e);
+      const wrong = [];
+      if (cut && style.textOverflow !== 'ellipsis' && ['', 'none'].includes(style.webkitLineClamp)) wrong.push('cut without "…"');
+      if (cut && e.closest('[title]')?.getAttribute('title') !== name) wrong.push('cut, and its title is not the whole name');
+      return { lines: seen.filter((y, i) => !seen.slice(0, i).some((other) => Math.abs(other - y) < 6)).length, wrong };
+    });
+  }, name);
+
+test.describe('names of 200 letters', () => {
+  test.use(inOwnApp);
+  test('U2: a name takes two lines at most in a list and three as a heading, and all of it can be read', async ({ page }) => {
+    await signIn(page);
+    for (const name of ['w'.repeat(200), 'Spring open day '.repeat(13).slice(0, 200).trim()]) {
+      const form = await newForm(page, { name });
+      await write(page, form, [{ name: 'Ada', message: 'A question' }, { name: 'Kenji', message: 'Look <a href="http://example.com/x">here</a>' }]);
+      const made = await page.request.post('/admin/waitlists/new', { form: { name }, maxRedirects: 0 });
+      const waitlist = made.headers()['location']!.replace('/edit', '');
+      const places: [path: string, part: string, most: number][] = [
+        ['/admin', 'main table', 2], ['/admin/forms', 'main', 2], ['/admin/waitlists', 'main', 2],
+        ['/admin/quarantine', 'main table', 2], ['/admin/search?q=question', 'main', 2],
+        [`/admin/forms/${form}`, '.page-head', 3], [`/admin/forms/${form}/edit`, '.page-head', 3],
+        [waitlist, '.page-head', 3], [`${waitlist}/edit`, '.page-head', 3],
+      ];
+      for (const size of [wide, phone]) {
+        await page.setViewportSize(size);
+        for (const [path, part, most] of places) {
+          await page.goto(path);
+          const where = `${name.slice(0, 6)}… on ${path} at ${size.width}`;
+          const found = await written(page.locator(part).first(), name);
+          expect.soft(found.length, `${where}: it is there`).toBeGreaterThan(0);
+          for (const one of found) {
+            expect.soft(one.lines, `${where}: lines`).toBeLessThanOrEqual(most);
+            expect.soft(one.wrong, where).toEqual([]);
+          }
+          await expectNoSidewaysScroll(page);
+        }
+      }
+    }
+  });
 });

@@ -8,6 +8,7 @@ import (
 	"log"
 	"time"
 
+	"github.com/barancezayirli/formward/internal/sender"
 	"github.com/google/uuid"
 )
 
@@ -317,7 +318,7 @@ func (s *Store) DeliveryRecipient(deliveryID string) (Recipient, error) {
 		log.Printf("warning: failed to unmarshal the entry of delivery %s: %v", deliveryID, err)
 		return r, nil
 	}
-	r.Name = fields["name"]
+	r.Name = sender.NameTyped(fields)
 	return r, nil
 }
 

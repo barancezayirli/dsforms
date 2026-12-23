@@ -119,28 +119,28 @@ func TestDigestSummarisesHeldSubmissions(t *testing.T) {
 func TestDigestListsTheFiftyNewestAndCountsTheRest(t *testing.T) {
 	t.Parallel()
 	s, _, d := digestFixture(t)
-	for held, more := range map[int]string{50: "", 51: "And 1 more", 128: "And 78 more"} {
+	for held, tt := range map[int]struct{ all, more string }{50: {"50", ""}, 51: {"51", "And 1 more"}, 128: {"128", "And 78 more"}, 1128: {"1,128", "And 1,078 more"}} { // U3
 		box := d.anew(t, s)
 		first := time.Now().UTC().Add(-time.Duration(held) * time.Hour)
 		for i := 1; i <= held; i++ {
 			hold(t, s, fmt.Sprintf("h%03d", i), map[string]string{"name": fmt.Sprintf("Sender %03d.", i)}, 6, first.Add(time.Duration(i)*time.Hour), "markup")
 		}
 		e := digested(t, d, box)
-		if want := fmt.Sprintf("Formward: %d messages are waiting", held); e.Subject != want {
+		if want := "Formward: " + tt.all + " messages are waiting"; e.Subject != want {
 			t.Errorf("GRD-AC36 the subject is %q, want %q", e.Subject, want)
 		}
 		var newest []string
 		for i := held; i > held-50; i-- {
 			newest = append(newest, fmt.Sprintf("Sender %03d.", i))
 		}
-		e.Says(t, slices.Concat([]string{fmt.Sprintf("%d messages", held), "waiting"}, newest)...)
+		e.Says(t, slices.Concat([]string{tt.all + " messages", "waiting"}, newest)...)
 		// T10-S6: the subject says what the title does.
 		if h := e.Page.All("h1"); len(h) != 1 || e.Subject != "Formward: "+strings.TrimSpace(h[0].Text()) {
 			t.Errorf("T10-S6 the subject is %q, over another title:\n%.200s", e.Subject, e.Text)
 		}
 		if held > 50 {
 			// T10-S3: right after the last row, and before the button.
-			e.Says(t, newest[49]+" Contact: Link markup score 6 "+more+" Open quarantine")
+			e.Says(t, newest[49]+" Contact: Link markup score 6 "+tt.more+" Open quarantine")
 			e.NeverSays(t, fmt.Sprintf("Sender %03d.", held-50), "Sender 001.")
 		} else {
 			e.NeverSays(t, "more")
@@ -539,15 +539,15 @@ func TestTheDigestGoesEveryDayUntilAStop(t *testing.T) { // T15-AC2, GRD-R20
 		}}
 		d.Mailer = box
 		start := time.Now()
-		d.Start(24 * time.Hour)
+		d.Start(time.UTC)
 		time.Sleep(10 * 24 * time.Hour)
 		synctest.Wait()
-		var days []float64
+		var hours []float64
 		for _, at := range box.at {
-			days = append(days, at.Sub(start).Hours()/24)
+			hours = append(hours, at.Sub(start).Hours())
 		}
-		if want := []float64{1, 2, 3, 4}; !slices.Equal(days, want) {
-			t.Errorf("T15-AC2 the digest was sent after %v days, want %v, and none after the stop", days, want)
+		if want := []float64{8, 24 + 8, 48 + 8, 72 + 8}; !slices.Equal(hours, want) { // it begins at midnight
+			t.Errorf("T15-AC2, M6 the digest was sent after %v hours, want %v, and none after the stop", hours, want)
 		}
 		if got := d.Work.GivenUp(); len(got) != 1 || got["email"] != 1 {
 			t.Errorf("F7 the stop cut the last one off, and it says %v, want 1 email", got)
@@ -561,5 +561,73 @@ func TestTheDigestGoesEveryDayUntilAStop(t *testing.T) { // T15-AC2, GRD-R20
 	}
 	if strings.Contains(said, "canceled") {
 		t.Errorf("F7 the log explains what the stop cut off:\n%s", said)
+	}
+}
+
+// Restarts neither skip a day nor give one two emails, and neither does a change of summer
+// time: it goes at eight by the clock of the server.
+func TestTheDigestGoesAtEightByTheClockOfTheServer(t *testing.T) { // M6
+	t.Parallel()
+	const layout = "2006-01-02 15:04:05"
+	for what, tt := range map[string]struct {
+		zone  string
+		runs  []string // when the program starts, each time after a stop
+		until string
+		want  []string // by the same clock, and how far it is from UTC
+	}{
+		"started before eight": {"UTC", []string{"2026-03-10 07:59:59"}, "2026-03-12 12:00:00",
+			[]string{"2026-03-10 08:00:00 +0000", "2026-03-11 08:00:00 +0000", "2026-03-12 08:00:00 +0000"}},
+		"started after eight": {"Asia/Kolkata", []string{"2026-03-10 08:00:01"}, "2026-03-12 12:00:00",
+			[]string{"2026-03-11 08:00:00 +0530", "2026-03-12 08:00:00 +0530"}},
+		"started again and again": {"Europe/Berlin",
+			[]string{"2026-03-10 07:00:00", "2026-03-10 08:00:01", "2026-03-10 08:30:00", "2026-03-10 23:59:59", "2026-03-11 00:00:01", "2026-03-11 07:59:59", "2026-03-11 20:00:00", "2026-03-12 07:30:00"},
+			"2026-03-12 23:00:00", []string{"2026-03-10 08:00:00 +0100", "2026-03-11 08:00:00 +0100", "2026-03-12 08:00:00 +0100"}},
+		"summer time begins": {"Europe/Berlin", []string{"2026-03-28 07:00:00"}, "2026-03-30 23:00:00",
+			[]string{"2026-03-28 08:00:00 +0100", "2026-03-29 08:00:00 +0200", "2026-03-30 08:00:00 +0200"}},
+		"summer time ends": {"Europe/Berlin", []string{"2026-10-24 07:00:00"}, "2026-10-26 23:00:00",
+			[]string{"2026-10-24 08:00:00 +0200", "2026-10-25 08:00:00 +0100", "2026-10-26 08:00:00 +0100"}},
+		"started in the night of the change": {"America/New_York", []string{"2026-11-01 00:30:00", "2026-11-01 04:00:00"}, "2026-11-02 23:00:00",
+			[]string{"2026-11-01 08:00:00 -0500", "2026-11-02 08:00:00 -0500"}},
+		"the clock changes by half an hour": {"Australia/Lord_Howe", []string{"2026-04-04 09:00:00"}, "2026-04-06 23:00:00",
+			[]string{"2026-04-05 08:00:00 +1030", "2026-04-06 08:00:00 +1030"}},
+	} {
+		t.Run(what, func(t *testing.T) {
+			t.Parallel()
+			zone, err := time.LoadLocation(tt.zone)
+			if err != nil {
+				t.Fatal(err)
+			}
+			at := func(clock string) time.Time {
+				when, err := time.ParseInLocation(layout, clock, zone)
+				if err != nil {
+					t.Fatal(err)
+				}
+				return when
+			}
+			s, _, d := digestFixture(t)
+			hold(t, s, "m1", map[string]string{"message": "buy"}, 9, time.Now())
+			synctest.Test(t, func(t *testing.T) {
+				box := &mailedAt{says: func(int) error { return nil }}
+				run := *d
+				run.Mailer, run.Work = box, new(underway.Work)
+				for _, start := range tt.runs {
+					time.Sleep(time.Until(at(start)))
+					run.Work.Stop()
+					run.Work = new(underway.Work)
+					again := run
+					again.Start(zone)
+				}
+				time.Sleep(time.Until(at(tt.until)))
+				run.Work.Stop()
+				synctest.Wait()
+				var got []string
+				for _, sent := range box.at {
+					got = append(got, sent.In(zone).Format(layout+" -0700"))
+				}
+				if !slices.Equal(got, tt.want) {
+					t.Errorf("M6 it is sent at %q, want %q", got, tt.want)
+				}
+			})
+		})
 	}
 }

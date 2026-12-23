@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/barancezayirli/formward/internal/flash"
+	"github.com/barancezayirli/formward/internal/sender"
 	"github.com/barancezayirli/formward/internal/store"
 	"github.com/barancezayirli/formward/internal/underway"
 	"github.com/go-chi/chi/v5"
@@ -270,7 +271,7 @@ func (h *QuarantineHandler) Empty(w http.ResponseWriter, r *http.Request) {
 		case left == 1:
 			said += " 1 that arrived meanwhile is still held."
 		case left > 1:
-			said += " " + itoa(left) + " that arrived meanwhile are still held."
+			said += " " + sender.Count(left) + " that arrived meanwhile are still held."
 		}
 		flash.Set(w, h.SecretKey, "success", said)
 	}
@@ -326,5 +327,5 @@ func counted(n int, one, many string) string {
 	if n == 1 {
 		return "1 " + one
 	}
-	return itoa(n) + " " + many
+	return sender.Count(n) + " " + many
 }

@@ -2,6 +2,7 @@ package store
 
 import (
 	"errors"
+	"fmt"
 	"testing"
 )
 
@@ -69,5 +70,41 @@ func TestTheRecipientOfADelivery(t *testing.T) {
 	}
 	if _, err := s.DeliveryRecipient("no such delivery"); !errors.Is(err, ErrNotFound) {
 		t.Errorf("an unknown delivery gave %v, want ErrNotFound", err)
+	}
+}
+
+// The emails to a waitlist name a person by the rule of the list (internal/sender).
+func TestTheRecipientIsNamedAsTheListNamesThem(t *testing.T) { // M4, GRD-D23
+	t.Parallel()
+	s := mustNew(t)
+	seedWaitlist(t, s)
+	want := map[string]string{}
+	for i, one := range []struct{ data, name string }{
+		{`{"Name":"Hannah"}`, "Hannah"},
+		{`{"NAME":"Hannah"}`, "Hannah"},
+		{`{"full_name":"Hannah Meyer"}`, "Hannah Meyer"},
+		{`{"Full Name":"Hannah Meyer"}`, "Hannah Meyer"},
+		{`{"fullName":"Hannah Meyer","company":"Boxworks"}`, "Hannah Meyer"},
+		{`{"name":"Hannah","full_name":"Hannah Meyer"}`, "Hannah"},
+		{`{"name":" ","full_name":"Hannah Meyer"}`, "Hannah Meyer"},
+		{`{"username":"hm","company name":"Boxworks","from":"Berlin","subject":"Places"}`, ""},
+	} {
+		email := fmt.Sprint("p", i, "@example.com")
+		want[email] = one.name
+		if _, _, err := s.CreateEntry(WaitlistEntry{ID: email, WaitlistID: "wl", Email: email, RawData: one.data}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := s.BroadcastToWaitlist(Broadcast{ID: "b", WaitlistID: "wl", Subject: "s", Body: "b"}, nil); err != nil {
+		t.Fatal(err)
+	}
+	waiting, err := s.NextPendingDeliveries(100)
+	if err != nil || len(waiting) != len(want) {
+		t.Fatalf("%d emails wait, want %d (%v)", len(waiting), len(want), err)
+	}
+	for _, d := range waiting {
+		if r, err := s.DeliveryRecipient(d.ID); err != nil || r.Name != want[d.Email] {
+			t.Errorf("M4 %s is named %q (%v), want %q", d.Email, r.Name, err, want[d.Email])
+		}
 	}
 }

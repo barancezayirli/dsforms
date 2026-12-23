@@ -13,9 +13,9 @@
 {{end}}
 
 <!-- A button that makes a rule about the open message: Page, Held (its id),
-     Kind, Type, Value, Note, Label, Icon and Wide. -->
+     Kind, Type, Value, Note, Label and Icon. -->
 {{define "rule-button"}}
-<form {{if .Wide}}class="held-wide"{{end}} method="POST" action="/admin/rules">
+<form method="POST" action="/admin/rules">
   <input type="hidden" name="kind" value="{{.Kind}}">
   <input type="hidden" name="type" value="{{.Type}}">
   <input type="hidden" name="value" value="{{.Value}}">
@@ -45,7 +45,7 @@
   </div>
   <div>
     {{template "person" (dict "Name" .FromWhole "Head" "h2" "Plain" true)}}
-    <div class="held-meta dim mono">{{if .IP}}{{.IP}} · {{end}}<bdi>{{.FormName}}</bdi> · {{.Age}}</div>
+    <div class="held-meta dim mono">{{if .IP}}{{.IP}} · {{end}}<bdi title="{{.FormName}}">{{.FormName}}</bdi> · {{.Age}}</div>
   </div>
 
   <div class="card-kicker">what they wrote</div>
@@ -92,10 +92,10 @@
     {{template "rule-button" (dict "Page" $ "Held" $id "Kind" "block" "Type" "ip" "Value" .IP "Note" "blocked from quarantine" "Icon" "prohibit" "Label" "Block this IP address")}}
     {{end}}
     {{with .Sender}}
-    {{template "rule-button" (dict "Page" $ "Held" $id "Kind" "allow" "Type" "email" "Value" . "Note" "allowlisted from quarantine" "Icon" "user-check" "Label" "Always allow this sender" "Wide" true)}}
+    {{template "rule-button" (dict "Page" $ "Held" $id "Kind" "allow" "Type" "email" "Value" . "Note" "allowlisted from quarantine" "Icon" "user-check" "Label" "Always allow this sender")}}
     {{end}}
 
-    <form class="held-wide" method="POST" action="/admin/quarantine/{{.ID}}/report">
+    <form method="POST" action="/admin/quarantine/{{.ID}}/report">
       {{template "held-fields" $}}
       <button class="btn btn-quiet btn-block" type="submit">
         <svg class="i" aria-hidden="true"><use href="#ph-flag"/></svg>Report a mistake
@@ -120,7 +120,7 @@
 
 {{define "content"}}
 <div class="split inbox-head">
-  {{$count := ""}}{{if .HeldTotal}}{{$count = print .HeldTotal " held"}}{{end}}
+  {{$count := ""}}{{if .HeldTotal}}{{$count = print (count .HeldTotal) " held"}}{{end}}
   {{template "page-head" (dict "Title" "Quarantine" "Count" $count "Text" (print "Auto-deleted after " .RetentionDays " days · threshold " .Threshold))}}
   {{if .HeldTotal}}
   <form method="POST" action="/admin/quarantine/empty" data-confirm="{{.EmptyQuestion}}">
@@ -137,7 +137,7 @@
 {{if .Rows}}
 <div class="number-strip number-strip-3">
   {{template "number" (dict "Label" "Held (30d)" "Value" .Recent "Sub" .Share)}}
-  {{template "number" (dict "Label" "Awaiting review" "Value" .AwaitingCount "Sub" (or (and .Oldest (print "oldest " .Oldest)) "") "Accent" true)}}
+  {{template "number" (dict "Label" "Awaiting review" "Value" (count .AwaitingCount) "Sub" (or (and .Oldest (print "oldest " .Oldest)) "") "Accent" true)}}
   {{template "number" (dict "Label" "Retention" "Value" (print .RetentionDays "d") "Sub" "then deleted automatically")}}
 </div>
 
@@ -195,7 +195,7 @@
               </td>
               <td class="cell-score" data-label="Score"><span class="tag">{{.SpamScore}}</span></td>
               <td class="cell-form">
-                <div class="muted" dir="auto">{{.FormName}}</div>
+                <div class="muted list-name" dir="auto" title="{{.FormName}}">{{.FormName}}</div>
                 <div class="dim">{{.Age}}</div>
               </td>
             </tr>

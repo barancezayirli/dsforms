@@ -210,6 +210,9 @@ CREATE TABLE IF NOT EXISTS waitlist_entries (
     UNIQUE(waitlist_id, email)
 );
 CREATE INDEX IF NOT EXISTS idx_waitlist_entries_waitlist_id ON waitlist_entries(waitlist_id);
+-- Who is there already, in other capitals too. Not unique: a list can hold both
+-- spellings.
+CREATE INDEX IF NOT EXISTS idx_waitlist_entries_email ON waitlist_entries(waitlist_id, email COLLATE NOCASE);
 
 CREATE TABLE IF NOT EXISTS broadcasts (
     id          TEXT PRIMARY KEY,

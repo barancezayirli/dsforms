@@ -68,6 +68,29 @@ func (d DataFile) ParkedCopies() []string {
 	return f.copies()
 }
 
+// DataBeside are the files with data that lie, by one of the app's two names,
+// beside a path that was set and has no data file yet, with what a restore set
+// aside there. The start goes on, for the path was chosen: this is only to say.
+func (d DataFile) DataBeside() []string {
+	if _, _, memory := sqlfile.Parse(d.Path); memory || !d.New {
+		return nil
+	}
+	own := filepath.Clean(d.Name())
+	var found []string
+	for _, name := range []string{oldDataFile, newDataFile} {
+		f, err := lookAt(filepath.Join(filepath.Dir(own), name))
+		if err != nil {
+			// The path was chosen; a look that fails now warns of nothing.
+			continue
+		}
+		if f.path != own && f.kind == filled {
+			found = append(found, f.path)
+		}
+		found = append(found, f.copies()...)
+	}
+	return found
+}
+
 // UnusedLogs says of each log and journal beside a link to the data file that
 // SQLite does not read it. ResolveDBPath has refused where a start would make
 // one of no use: what is left here can only be kept.

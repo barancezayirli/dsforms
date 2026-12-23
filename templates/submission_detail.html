@@ -36,7 +36,7 @@
     </span>
     {{end}}
     <!-- Nothing rather than "0 of 0" when the position can't be read. -->
-    {{if .PositionKnown}}<span class="dim nowrap">{{.Position}} of {{.Total}}</span>{{end}}
+    {{if .PositionKnown}}<span class="dim nowrap">{{count .Position}} of {{count .Total}}</span>{{end}}
   </div>
 
   <div class="actions">

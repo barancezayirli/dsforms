@@ -152,6 +152,7 @@ func DetailFields(data, files map[string]string, extraKeywords []string) (int, [
 	score := 0
 	links := 0
 	var signals []Signal
+	counted := map[string]bool{} // words taken for random letters
 
 	for _, key := range keys {
 		value := data[key]
@@ -202,8 +203,12 @@ func DetailFields(data, files map[string]string, extraKeywords []string) (int, [
 
 		// Gibberish/synthetic-looking field value. Deliberately checked against
 		// the original-case value, not lower — the check reads the capitals.
-		_, isFile := files[key]
-		if token, ok := gibberishToken(value); ok && !isFile {
+		// A word is one reason, however many fields hold it: who writes an odd
+		// name as theirs and as their company's has one odd name.
+		if _, isFile := files[key]; isFile {
+			continue
+		}
+		if token, ok := gibberishToken(value, counted); ok {
 			score += gibberishWeight
 			signals = append(signals, Signal{
 				Check: CheckGibberish, Field: key, Match: truncateMatch(token), Weight: gibberishWeight,

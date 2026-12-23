@@ -50,7 +50,7 @@ async function deletesOnTheSecondPage(page: Page, scripts: boolean): Promise<voi
   const reader = scripts ? panel(page) : main(page);
   const isLeft = async (how: string, names: string[]) => {
     await expect(rows(page).locator('.person-name'), `${how}: the messages of the page`).toHaveText(names);
-    await expect(page.getByText('1 submission deleted.'), how).toBeVisible();
+    await expect(page.getByText('Submission deleted.', { exact: true }), how).toBeVisible();
     expect(new URL(page.url()).pathname, how).toBe(path);
     await expect(main(page).getByLabel('Rows'), how).toHaveValue('50');
     left = names;
@@ -180,7 +180,7 @@ test.describe('in an app of its own', () => {
     await expect(question).toBeVisible();
     expect(await tabTo(page, /^Delete/), 'the yes').toMatchObject({ where: 'the question', shown: true });
     await page.keyboard.press('Enter');
-    await expect(page.getByText('1 submission deleted.')).toBeVisible();
+    await expect(page.getByText('Submission deleted.', { exact: true })).toBeVisible();
     expect(new URL(page.url()).pathname).toBe(path);
     expect(await senders(page)).toEqual([names[0], names[2]]);
   });
@@ -570,7 +570,7 @@ test.describe('in an app of its own', () => {
       await expect(main(page).getByText('2 of 2')).toBeVisible();
       expect((await readPage(page)).controls.filter((c) => /^Close/.test(c)), 'nothing to close').toEqual([]);
       await main(page).getByRole('button', { name: 'Delete submission' }).click();
-      await expect(page.getByText('1 submission deleted.')).toBeVisible();
+      await expect(page.getByText('Submission deleted.', { exact: true })).toBeVisible();
       expect(new URL(page.url()).pathname).toBe(path);
       expect(await senders(page)).toEqual([names[0]]);
     });

@@ -46,23 +46,32 @@ func TestAPersonIsPutIntoTheOwnersText(t *testing.T) {
 	t.Parallel()
 	ada := letter.Person{Name: "Ada", Email: "ada@example.com", Position: 42}
 	nobody := letter.Person{Email: "ada@example.com", Position: 1}
+	far := letter.Person{Name: "Ada", Email: "ada@example.com", Position: 4812}
 	for name, tc := range map[string]struct {
 		text   string
 		person letter.Person
 		want   string
 		owners string // what is left of the owner's own words
 	}{
-		"the name":              {"Hi {{name}}", ada, "Hi Ada", "Hi "},
-		"the email and place":   {"{{email}} is #{{position}}", ada, "ada@example.com is #42", " is #"},
-		"nothing to fill in":    {"no blanks here", ada, "no blanks here", "no blanks here"},
-		"no text":               {"", ada, "", ""},
-		"a blank nobody knows":  {"{{unknown}} stays", ada, "{{unknown}} stays", "{{unknown}} stays"},
-		"the same one twice":    {"{{name}} and {{name}}", ada, "Ada and Ada", " and "},
-		"one after the other":   {"{{name}}{{position}}", ada, "Ada42", ""},
-		"no longer on the list": {"Hi {{name}}, #{{position}} ", letter.Person{Email: "ada@example.com"}, "Hi, # ", "Hi, # "},
-		"a name that is one":    {"Hi {{name}}, {{email}}", letter.Person{Name: "{{email}}", Email: "ada@example.com", Position: 1}, "Hi {{email}}, ada@example.com", "Hi , "},
-		"a name around a blank": {"{{name}}name}}", letter.Person{Name: "{{", Email: "ada@example.com", Position: 1}, "{{name}}", "name}}"},
-		"text on many lines":    {"Hi {{name}},\n\n{{position}}\n", ada, "Hi Ada,\n\n42\n", "Hi ,\n\n\n"},
+		"the name":            {"Hi {{name}}", ada, "Hi Ada", "Hi "},
+		"the email and place": {"{{email}} is #{{position}}", ada, "ada@example.com is #42", " is #"},
+		"a place past 999":    {"#{{position}}", far, "#4,812", "#"}, // U3
+		// C1: an address leads where it did, and the words around it have the comma.
+		"a place at the end of an address": {"See https://boxworks.example/?place={{position}}", far, "See https://boxworks.example/?place=4812", "See https://boxworks.example/?place="},
+		"a place inside an address":        {"(https://boxworks.example/{{position}}/me).", far, "(https://boxworks.example/4812/me).", "(https://boxworks.example//me)."},
+		"a place right after an address":   {"https://boxworks.example/in {{position}}", far, "https://boxworks.example/in 4,812", "https://boxworks.example/in "},
+		"a place on the line after one":    {"https://boxworks.example/in\n{{position}}", far, "https://boxworks.example/in\n4,812", "https://boxworks.example/in\n"},
+		"a place in words and an address":  {"Number {{position}}: http://boxworks.example/{{position}}, not {{position}}", far, "Number 4,812: http://boxworks.example/4812, not 4,812", "Number : http://boxworks.example/, not "},
+		"an address with two blanks":       {"https://boxworks.example/?who={{email}}&place={{position}}", far, "https://boxworks.example/?who=ada@example.com&place=4812", "https://boxworks.example/?who=&place="},
+		"nothing to fill in":               {"no blanks here", ada, "no blanks here", "no blanks here"},
+		"no text":                          {"", ada, "", ""},
+		"a blank nobody knows":             {"{{unknown}} stays", ada, "{{unknown}} stays", "{{unknown}} stays"},
+		"the same one twice":               {"{{name}} and {{name}}", ada, "Ada and Ada", " and "},
+		"one after the other":              {"{{name}}{{position}}", ada, "Ada42", ""},
+		"no longer on the list":            {"Hi {{name}}, #{{position}} ", letter.Person{Email: "ada@example.com"}, "Hi, # ", "Hi, # "},
+		"a name that is one":               {"Hi {{name}}, {{email}}", letter.Person{Name: "{{email}}", Email: "ada@example.com", Position: 1}, "Hi {{email}}, ada@example.com", "Hi , "},
+		"a name around a blank":            {"{{name}}name}}", letter.Person{Name: "{{", Email: "ada@example.com", Position: 1}, "{{name}}", "name}}"},
+		"text on many lines":               {"Hi {{name}},\n\n{{position}}\n", ada, "Hi Ada,\n\n42\n", "Hi ,\n\n\n"},
 
 		"no name, and a sign":            {"Hi {{name}}!", nobody, "Hi!", "Hi!"},
 		"no name, and a comma":           {"Hi {{name}},\n\nyou are number {{position}}.", nobody, "Hi,\n\nyou are number 1.", "Hi,\n\nyou are number ."},

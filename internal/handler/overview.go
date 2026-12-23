@@ -54,7 +54,7 @@ func (f figure) String() string {
 	if f == unknownFigure {
 		return dash
 	}
-	return itoa(int(f))
+	return sender.Count(int(f))
 }
 
 // shown is n as a page shows it, or the dash when it was not read.
@@ -62,7 +62,7 @@ func shown(n int, read bool) string {
 	if !read {
 		return dash
 	}
-	return itoa(n)
+	return sender.Count(n)
 }
 
 // kpi is one of the four headline numbers, as the number part takes it.
@@ -280,7 +280,7 @@ func (h *OverviewHandler) Page(w http.ResponseWriter, r *http.Request) {
 	if h.Limiter != nil {
 		data.Activity = h.Limiter.Snapshot(5)
 	}
-	data.RateLabel = itoa(h.RateBurst) + " burst · " + itoa(h.RatePerMinute) + " / min"
+	data.RateLabel = sender.Count(h.RateBurst) + " burst · " + sender.Count(h.RatePerMinute) + " / min"
 
 	data.Summary = plural(len(data.Forms), "form")
 	if !data.FormsRead {
@@ -331,7 +331,7 @@ func deltaLabel(now, prev int) string {
 	case by == 0:
 		return "<1%"
 	default:
-		return sign + itoa(by) + "%"
+		return sign + sender.Count(by) + "%"
 	}
 }
 

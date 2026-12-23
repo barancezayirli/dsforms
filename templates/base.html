@@ -57,11 +57,11 @@
           <div class="nav-group-title">Collect</div>
           <a class="nav-item {{if eq .Active "forms"}}on{{end}}" href="/admin/forms" title="Forms">
             <svg class="i"><use href="#ph-tray"/></svg><span class="label">Forms</span>
-            {{if .Nav.Unread}}<span class="nav-badge">{{.Nav.Unread}}</span>{{end}}
+            {{if .Nav.Unread}}<span class="nav-badge">{{count .Nav.Unread}}</span>{{end}}
           </a>
           <a class="nav-item {{if eq .Active "waitlists"}}on{{end}}" href="/admin/waitlists" title="Waitlists">
             <svg class="i"><use href="#ph-users-three"/></svg><span class="label">Waitlists</span>
-            {{if .Nav.Waitlist}}<span class="nav-badge">{{.Nav.Waitlist}}</span>{{end}}
+            {{if .Nav.Waitlist}}<span class="nav-badge">{{count .Nav.Waitlist}}</span>{{end}}
           </a>
         </div>
 
@@ -69,7 +69,7 @@
           <div class="nav-group-title">Moderate</div>
           <a class="nav-item {{if eq .Active "quarantine"}}on{{end}}" href="/admin/quarantine" title="Quarantine">
             <svg class="i"><use href="#ph-shield-warning"/></svg><span class="label">Quarantine</span>
-            {{if .Nav.Held}}<span class="nav-badge">{{.Nav.Held}}</span>{{end}}
+            {{if .Nav.Held}}<span class="nav-badge">{{count .Nav.Held}}</span>{{end}}
           </a>
           <a class="nav-item {{if eq .Active "rules"}}on{{end}}" href="/admin/rules" title="Filter rules">
             <svg class="i"><use href="#ph-funnel"/></svg><span class="label">Filter rules</span>

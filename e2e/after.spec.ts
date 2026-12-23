@@ -102,7 +102,7 @@ test.describe('in an app of its own', () => {
     await rows(page).first().getByRole('link').click();
     await page.locator('#drawer-root').getByRole('button', { name: 'Delete submission' }).click();
     await page.locator('dialog').getByRole('button', { name: 'Delete submission' }).click();
-    await expect(page.getByText('1 submission deleted.')).toBeVisible();
+    await expect(page.getByText('Submission deleted.', { exact: true })).toBeVisible();
     await page.goBack();
     await expect(page.getByRole('heading', { name: 'Page not found' }).or(rows(page).first())).toBeVisible();
     await expect(page.locator('link[rel="stylesheet"]'), 'the inbox: a page with its look').not.toHaveCount(0);
@@ -148,7 +148,7 @@ test.describe('in an app of its own', () => {
       await asks(1, 'one ticked after "Back"');
       await bar(page).getByRole('button', { name: 'Delete', exact: true }).click();
       await page.getByRole('dialog').getByRole('button', { name: 'Delete', exact: true }).click();
-      await expect(page.getByText('1 submission deleted.')).toBeVisible();
+      await expect(page.getByText(path === inbox ? 'Submission deleted.' : '1 submission deleted.', { exact: true })).toBeVisible();
       await expect(rows(page), `${path}: as many as it said`).toHaveCount(3);
     }
   });
@@ -180,7 +180,7 @@ test.describe('in an app of its own', () => {
           [quarantine, 'Report a mistake', open('Report a mistake'), /false positive/],
           [quarantine, 'Not spam, ticked', picked('Not spam', false), /^1 submission\b.*\bunread/],
           [quarantine, 'Delete, ticked', picked('Delete', true), /^1 submission deleted\./],
-          [inbox, 'Delete, ticked', picked('Delete', true), /^1 submission deleted\./],
+          [inbox, 'Delete, ticked', picked('Delete', true), /^Submission deleted\./],
           ['/admin/rules', 'a rule is added', rule('spam.example@example.com'), /^Rule added\./],
           ['/admin/rules', 'a rule is removed', async () => main(page).getByRole('button', { name: naming('Remove rule ', 'spam.example@example.com') }).click(), /^Rule removed\./],
           [`${inbox}/edit`, 'settings are saved', async () => main(page).getByRole('button', { name: 'Save changes' }).click(), /saved/i],
