@@ -181,6 +181,9 @@ a.link:hover { text-decoration: underline; }
 .crumb { font-size: 12.5px; color: var(--quiet); }
 .crumb-title { font-size: 19px; font-weight: 650; letter-spacing: -.02em; }
 .header-actions { flex: 1 1 auto; justify-content: flex-end; flex-wrap: wrap; }
+/* A page's buttons take another row together, or none. */
+.header-actions > .cluster { flex: none; max-width: 100%; justify-content: flex-end; }
+.header-actions > .cluster:not(:has(*)) { display: none; }
 /* The head stays in sight only as one row, so that nothing that gets the focus
    is under it: a long name is cut, and stands whole on the page. Where one row
    does not hold the menu button, a name and the widest set of buttons, the head
@@ -205,8 +208,8 @@ a.link:hover { text-decoration: underline; }
 /* The narrow menu: chosen by the person (body.rail, set before first paint), or
    by the width of a small laptop until they choose. Only the variables differ. */
 @media (min-width: 641px) {
-  /* What is scrolled to stops under the fixed head. */
-  html { scroll-padding-top: 82px; }
+  /* What is scrolled to stops under the head, with room for its focus ring. */
+  html { scroll-padding-top: 88px; }
   .header .btn { min-height: 38px; }
   .sidebar .menu-close { display: none; }
   body:not(.js) .header .menu-button { display: none; }
@@ -238,6 +241,7 @@ a.link:hover { text-decoration: underline; }
   .main:has(.page-head h1, .page-head h4) .crumb-block, .kbd { display: none; }
   .header-actions { flex: 1 0 100%; order: 3; flex-wrap: wrap; }
   .header-actions .search { flex: 1 0 100%; height: 44px; }
+  .header-actions > .cluster { flex: 1 0 100%; }
   .header-actions .btn { flex: 1; }
   .header-actions form { display: flex; flex: 1; }
 }
