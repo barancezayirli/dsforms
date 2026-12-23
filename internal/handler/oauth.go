@@ -11,6 +11,7 @@ import (
 	"github.com/barancezayirli/formward/internal/auth"
 	"github.com/barancezayirli/formward/internal/mcpserver"
 	"github.com/barancezayirli/formward/internal/oauth"
+	"github.com/barancezayirli/formward/internal/sender"
 	"github.com/barancezayirli/formward/internal/store"
 	"github.com/go-chi/chi/v5"
 	mcpauth "github.com/modelcontextprotocol/go-sdk/auth"
@@ -135,6 +136,10 @@ func (h *OAuthHandler) Register(w http.ResponseWriter, r *http.Request) {
 		}
 		oauth.WriteError(w, oe)
 		return
+	}
+	// oauth imports nothing of ours, so a name that nobody can see is cleared here.
+	if reg.Name = sender.TrimBlank(reg.Name); reg.Name == "" {
+		reg.Name = oauth.DefaultClientName
 	}
 	c, err := h.Store.CreateOAuthClient(reg.Name, reg.RedirectURIs, reg.GrantTypes)
 	if err != nil {

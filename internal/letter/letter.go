@@ -152,7 +152,7 @@ func ForWaitlist(waitlist, subject, body string, p Person) (string, Letter) {
 		title.WriteString(s.Text)
 	}
 	said := title.String()
-	if strings.TrimSpace(said) == "" {
+	if sender.Blank(said) {
 		said = waitlist
 	}
 	return said, Letter{

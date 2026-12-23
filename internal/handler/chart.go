@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/barancezayirli/formward/internal/screen"
+	"github.com/barancezayirli/formward/internal/sender"
 )
 
 // Charts are hand-built inline SVG rendered from aggregate rows. A charting
@@ -253,7 +254,7 @@ func RuleLabel(rule screen.Check) string {
 // Falls back to "?" so the circle is never empty — an empty circle reads as a
 // rendering bug rather than as a person without a name.
 func Initial(s string) string {
-	for _, r := range strings.TrimSpace(s) {
+	for _, r := range sender.TrimBlank(s) {
 		return strings.ToUpper(string(r))
 	}
 	return "?"

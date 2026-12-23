@@ -43,7 +43,7 @@ func senderOf(from, user string) (head, told string, err error) {
 	switch {
 	case found:
 		told = quoted(address)
-		head = fromHead(paired(name), told)
+		head = fromHead(paired(sender.TrimBlank(name)), told)
 	case login != "":
 		head = fromHead(paired(typed), login)
 	case user != "":
