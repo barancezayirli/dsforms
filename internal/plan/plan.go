@@ -66,8 +66,8 @@ func (c Change) settings() []setting {
 	}
 }
 
-// over is p with what c says in place of what p has.
-func (c Change) over(p Plan) Plan {
+// Over is p with what c says in place of what p has.
+func (c Change) Over(p Plan) Plan {
 	take(&p.Forms, c.Forms)
 	take(&p.Users, c.Users)
 	take(&p.Messages, c.Messages)
@@ -95,7 +95,7 @@ func New(name string, c Change) (Plan, error) {
 			return Plan{}, fmt.Errorf("%s: left out", s.name)
 		}
 	}
-	return c.over(Plan{Name: name}), nil
+	return c.Over(Plan{Name: name}), nil
 }
 
 // Exception is what one organization has instead of its plan's settings, up to
@@ -129,7 +129,7 @@ func Effective(p Plan, e Exception, now time.Time) InForce {
 	if e.LastDay.IsZero() || !now.Before(over) {
 		return InForce{p}
 	}
-	return InForce{e.over(p)}
+	return InForce{e.Over(p)}
 }
 
 // Month is the calendar month in UTC that now is in, as "2027-01": what counts

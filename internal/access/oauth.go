@@ -172,11 +172,12 @@ func (s *Accounts) CreateAuthCode(c AuthCode) (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("create auth code: %w", err)
 	}
+	of := s.stamp(s.asking())
 	_, err = s.conn().Exec(
-		"INSERT INTO oauth_auth_codes (code_hash, client_id, user_id, redirect_uri, code_challenge, resource, scopes, form_ids, expires_at) "+
-			"VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
-		hashToken(raw), c.ClientID, c.UserID, c.RedirectURI, c.CodeChallenge, c.Resource,
-		joinScopes(c.Scopes), joinScopes(c.FormIDs), dbconn.Timestamp(time.Now().Add(AuthCodeTTL)),
+		"INSERT INTO oauth_auth_codes (code_hash, client_id, user_id, redirect_uri, code_challenge, resource, scopes, form_ids, expires_at"+of.column+") "+
+			"VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?"+of.mark+")",
+		append([]any{hashToken(raw), c.ClientID, c.UserID, c.RedirectURI, c.CodeChallenge, c.Resource,
+			joinScopes(c.Scopes), joinScopes(c.FormIDs), dbconn.Timestamp(time.Now().Add(AuthCodeTTL))}, of.args...)...,
 	)
 	if err != nil {
 		return "", fmt.Errorf("create auth code: %w", err)
@@ -219,10 +220,11 @@ func (s *Accounts) ExchangeAuthCode(raw string, accept func(AuthCode) bool) (Tok
 	var used, live bool
 	// used is decided by whether the column is set, never by whether it parses:
 	// an unparseable timestamp must not read as "unused" and let a replay in.
+	only, asking := s.onlyWhenAsked("organization_id")
 	err = tx.QueryRow(
 		"SELECT client_id, user_id, redirect_uri, code_challenge, resource, scopes, form_ids, grant_id, "+
-			"used_at != '', expires_at > datetime('now') FROM oauth_auth_codes WHERE code_hash = ?",
-		hash,
+			"used_at != '', expires_at > datetime('now') FROM oauth_auth_codes WHERE code_hash = ?"+only,
+		append([]any{hash}, asking...)...,
 	).Scan(&c.ClientID, &c.UserID, &c.RedirectURI, &c.CodeChallenge, &c.Resource, &scopes, &formIDs, &grantID, &used, &live)
 	if err != nil {
 		return TokenPair{}, fmt.Errorf("exchange auth code: %w", err)
@@ -255,20 +257,26 @@ func (s *Accounts) ExchangeAuthCode(raw string, accept func(AuthCode) bool) (Tok
 		return TokenPair{}, ErrCodeRejected
 	}
 
-	if err := replaceGrants(tx, c.ClientID, c.UserID); err != nil {
+	// The grant is of the organization the code was allowed in, whoever exchanges it.
+	organization, err := s.organizationOf(tx, "SELECT organization_id FROM oauth_auth_codes WHERE code_hash = ?", hash)
+	if err != nil {
+		return TokenPair{}, fmt.Errorf("exchange auth code: %w", err)
+	}
+	of := s.stamp(organization)
+	if err := replaceGrants(tx, c.ClientID, c.UserID, of); err != nil {
 		return TokenPair{}, fmt.Errorf("exchange auth code: replacing the earlier grant: %w", err)
 	}
 	grantID = uuid.New().String()
 	if _, err := tx.Exec(
-		"INSERT INTO oauth_grants (id, client_id, user_id, redirect_uri, scopes, form_ids, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
-		grantID, c.ClientID, c.UserID, c.RedirectURI, scopes, formIDs, dbconn.Timestamp(time.Now()),
+		"INSERT INTO oauth_grants (id, client_id, user_id, redirect_uri, scopes, form_ids, created_at"+of.column+") VALUES (?, ?, ?, ?, ?, ?, ?"+of.mark+")",
+		append([]any{grantID, c.ClientID, c.UserID, c.RedirectURI, scopes, formIDs, dbconn.Timestamp(time.Now())}, of.args...)...,
 	); err != nil {
 		return TokenPair{}, fmt.Errorf("exchange auth code: %w", err)
 	}
 	if _, err := tx.Exec("UPDATE oauth_auth_codes SET grant_id = ? WHERE code_hash = ?", grantID, hash); err != nil {
 		return TokenPair{}, fmt.Errorf("exchange auth code: %w", err)
 	}
-	pair, err := mintTokens(tx, grantID)
+	pair, err := s.mintTokens(tx, grantID)
 	if err != nil {
 		return TokenPair{}, fmt.Errorf("exchange auth code: %w", err)
 	}
@@ -318,11 +326,12 @@ func (s *Accounts) RefreshGrant(raw, clientID string) (TokenPair, error) {
 	var grantID, grantClient string
 	var used bool
 	// used by whether it is set, never by whether it parses; see ExchangeAuthCode.
+	only, asking := s.onlyWhenAsked("g.organization_id")
 	err = tx.QueryRow(
 		"SELECT r.grant_id, g.client_id, r.used_at != '' FROM oauth_refresh_tokens r "+
 			"JOIN oauth_grants g ON g.id = r.grant_id "+
-			"WHERE r.token_hash = ? AND r.expires_at > datetime('now')",
-		hash,
+			"WHERE r.token_hash = ? AND r.expires_at > datetime('now')"+only,
+		append([]any{hash}, asking...)...,
 	).Scan(&grantID, &grantClient, &used)
 	if err != nil {
 		return TokenPair{}, fmt.Errorf("refresh grant: %w", err)
@@ -343,7 +352,7 @@ func (s *Accounts) RefreshGrant(raw, clientID string) (TokenPair, error) {
 	if n, err := res.RowsAffected(); err != nil || n != 1 {
 		return TokenPair{}, fmt.Errorf("refresh grant: %w", ErrRefreshReused)
 	}
-	pair, err := mintTokens(tx, grantID)
+	pair, err := s.mintTokens(tx, grantID)
 	if err != nil {
 		return TokenPair{}, fmt.Errorf("refresh grant: %w", err)
 	}
@@ -356,7 +365,7 @@ func (s *Accounts) RefreshGrant(raw, clientID string) (TokenPair, error) {
 // mintTokens issues an access token and a refresh token for a grant, reading
 // the scopes, forms and client name from the grant itself so a refresh can
 // never widen what was consented to.
-func mintTokens(tx *sql.Tx, grantID string) (TokenPair, error) {
+func (s *Accounts) mintTokens(tx *sql.Tx, grantID string) (TokenPair, error) {
 	var userID, scopes, formIDs, clientName string
 	err := tx.QueryRow(
 		"SELECT g.user_id, g.scopes, g.form_ids, c.name FROM oauth_grants g "+
@@ -367,7 +376,11 @@ func mintTokens(tx *sql.Tx, grantID string) (TokenPair, error) {
 		return TokenPair{}, err
 	}
 
-	access, _, err := insertAPIToken(tx, userID, clientName, splitScopes(scopes), splitScopes(formIDs), AccessTokenTTL, grantID)
+	organization, err := s.organizationOf(tx, "SELECT organization_id FROM oauth_grants WHERE id = ?", grantID)
+	if err != nil {
+		return TokenPair{}, err
+	}
+	access, _, err := insertAPIToken(tx, userID, clientName, splitScopes(scopes), splitScopes(formIDs), AccessTokenTTL, grantID, s.stamp(organization))
 	if err != nil {
 		return TokenPair{}, err
 	}
@@ -390,9 +403,10 @@ func mintTokens(tx *sql.Tx, grantID string) (TokenPair, error) {
 	}, nil
 }
 
-// replaceGrants revokes every grant one user gave one client.
-func replaceGrants(tx *sql.Tx, clientID, userID string) error {
-	rows, err := tx.Query("SELECT id FROM oauth_grants WHERE client_id = ? AND user_id = ?", clientID, userID)
+// replaceGrants revokes every grant one user gave one client, in one organization
+// where there are many.
+func replaceGrants(tx *sql.Tx, clientID, userID string, of stamp) error {
+	rows, err := tx.Query("SELECT id FROM oauth_grants WHERE client_id = ? AND user_id = ?"+of.same, append([]any{clientID, userID}, of.args...)...)
 	if err != nil {
 		return err
 	}
@@ -432,11 +446,12 @@ func revokeGrant(q dbconn.ExecQuerier, grantID string) error {
 
 // ListOAuthGrants returns one user's connected clients, newest first.
 func (s *Accounts) ListOAuthGrants(userID string) ([]OAuthGrant, error) {
+	mine, of := s.mine("g.organization_id")
 	rows, err := s.conn().Query(
 		"SELECT g.id, g.client_id, c.name, g.redirect_uri, g.scopes, g.form_ids, g.created_at, g.last_used_at "+
 			"FROM oauth_grants g JOIN oauth_clients c ON c.id = g.client_id "+
-			"WHERE g.user_id = ? ORDER BY g.created_at DESC, g.id",
-		userID,
+			"WHERE g.user_id = ?"+mine+" ORDER BY g.created_at DESC, g.id",
+		append([]any{userID}, of...)...,
 	)
 	if err != nil {
 		return nil, fmt.Errorf("list oauth grants: %w", err)
@@ -473,7 +488,8 @@ func (s *Accounts) RevokeOAuthGrant(userID, id string) (bool, error) {
 	defer tx.Rollback()
 
 	var found string
-	err = tx.QueryRow("SELECT id FROM oauth_grants WHERE id = ? AND user_id = ?", id, userID).Scan(&found)
+	mine, of := s.mine("organization_id")
+	err = tx.QueryRow("SELECT id FROM oauth_grants WHERE id = ? AND user_id = ?"+mine, append([]any{id, userID}, of...)...).Scan(&found)
 	if errors.Is(err, sql.ErrNoRows) {
 		return false, nil
 	}

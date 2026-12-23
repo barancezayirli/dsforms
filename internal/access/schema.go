@@ -1,7 +1,6 @@
 package access
 
 import (
-	"database/sql"
 	"fmt"
 
 	"github.com/barancezayirli/formward/internal/dbconn"
@@ -119,7 +118,7 @@ CREATE INDEX IF NOT EXISTS idx_oauth_refresh_tokens_grant ON oauth_refresh_token
 
 // Migrate brings the tables of people, sessions, tokens and connected apps up to date.
 // Safe to call on an existing DB (idempotent).
-func Migrate(db *sql.DB) error {
+func Migrate(db dbconn.ExecQuerier) error {
 	if _, err := db.Exec(peopleSchema); err != nil {
 		return fmt.Errorf("run migrations: %w", err)
 	}

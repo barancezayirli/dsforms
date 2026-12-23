@@ -51,39 +51,26 @@ func asWork(id int32, people bool) error {
 }
 
 // look asks the file at path what it is, before anything is written into it.
-func look(path string, as kind) (err error) {
-	db, err := dbconn.OpenToLook(path)
-	if err != nil {
-		return err
-	}
-	defer func() { err = errors.Join(err, db.Close()) }()
-	var id int32
-	if err := db.QueryRow("PRAGMA application_id").Scan(&id); err != nil {
-		return fmt.Errorf("open database: %w", err)
-	}
-	args := make([]any, len(access.Tables))
-	for i, table := range access.Tables {
-		args[i] = table
-	}
-	var people bool
-	if err := db.QueryRow("SELECT EXISTS (SELECT 1 FROM sqlite_master WHERE type = 'table' AND name IN (?"+
-		strings.Repeat(",?", len(args)-1)+"))", args...).Scan(&people); err != nil {
-		return fmt.Errorf("open database: %w", err)
-	}
-	return as.admits(id, people)
+func look(path string, as kind) error {
+	return dbconn.Look(path, func(db *sql.DB, id int32) error {
+		args := make([]any, len(access.Tables))
+		for i, table := range access.Tables {
+			args[i] = table
+		}
+		var people bool
+		if err := db.QueryRow("SELECT EXISTS (SELECT 1 FROM sqlite_master WHERE type = 'table' AND name IN (?"+
+			strings.Repeat(",?", len(args)-1)+"))", args...).Scan(&people); err != nil {
+			return fmt.Errorf("open database: %w", err)
+		}
+		return as.admits(id, people)
+	})
 }
 
 // prepareWork migrates a database of an organization that was just opened. Its number
 // comes first, so that one a start left half made is known for what it is.
 func prepareWork(db *sql.DB) (*Store, error) {
-	var id int32
-	if err := db.QueryRow("PRAGMA application_id").Scan(&id); err != nil {
-		return nil, fmt.Errorf("mark the database: %w", err)
-	}
-	if id != workID {
-		if _, err := db.Exec(fmt.Sprint("PRAGMA application_id = ", workID)); err != nil {
-			return nil, fmt.Errorf("mark the database: %w", err)
-		}
+	if err := dbconn.Mark(db, workID); err != nil {
+		return nil, err
 	}
 	if err := migrateWork(db); err != nil {
 		return nil, err

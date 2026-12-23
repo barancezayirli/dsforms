@@ -205,7 +205,8 @@ Nothing else crosses that edge, and `mcpserver` imports no handler.
 Verified with `go list -f '{{join .Imports "\n"}}'`, not from memory:
 
 - `handler` → access, auth, backup, dbconn, flash, letter, mcpserver, oauth, ratelimit, redact, safe, screen, sender, sqlfile, store, underway, urlsafe
-- `cli` → access, backup, config, mcpserver, store
+- `cli` → access, backup, config, mcpserver, plan, sender, service, store
+- `service` (the main database of the hosted service) → access, dbconn, plan, sender, sqlfile
 - `store` → access, dbconn, screen, sender, sqlfile · `access` → dbconn, sender, underway · `dbconn` → sqlfile
 - `screen` → sender · `config` → screen, sqlfile · `broadcaster` → letter, safe, store, underway
 - `mcpserver` → access, redact, screen, store
@@ -261,11 +262,18 @@ diagram claimed `mail` for two rounds because nobody did, and it claimed
   bypass was found in the seam between two of them in three consecutive review
   rounds. `store` and `config` import `screen` for the types they persist and the
   threshold bounds; nothing can reach past it.
-- **All SQL lives in `store` or `access`**, by what it is about: forms, messages
-  and waitlists in `internal/store`; people, sessions, tokens and connected apps
-  in `internal/access` (decision 0004). `store.go` alone asks both: it makes an
-  install's file and judges a backup. `dbconn` holds no statement on either.
-  Handlers never touch `db.Query`. A handler that needs data needs a method.
+- **All SQL lives in `store`, `access` or `service`**, by what it is about: forms,
+  messages and waitlists in `internal/store`; people, sessions, tokens and
+  connected apps in `internal/access`; organizations, plans and billing in
+  `internal/service` (decisions 0004, 0005). `store.go` alone asks `store` and
+  `access`: it makes an install's file and judges a backup. `dbconn` holds no
+  statement on any of them. Handlers never touch `db.Query`. A handler that needs
+  data needs a method.
+- **What only the hosted service has stands apart** (decision 0006). An install
+  runs nothing of `internal/service`; `cli` imports it for the commands that are
+  there when `HOSTED_DIR` is set. Its rules are kept by the database (constraints
+  and triggers in `service/schema.go`), and the sentence a person reads is made
+  from the refusal, not from a look before the write.
 - **An install's file holds both; an organization's database has no people.**
   `store.New` and `store.Open` are an install's, `store.OpenWork` an
   organization's. `access` and `dbconn` import nothing of forms and messages.
@@ -456,7 +464,8 @@ and `go build` was perfectly happy.
 
 **Schema.** `CREATE TABLE IF NOT EXISTS` in the `schema` constant of `store`, or
 `peopleSchema` of `access`; column additions in `runAlterMigrations` or
-`access.Migrate`, both through `dbconn.Alter`, which swallows only
+`access.Migrate`, the main database's in `internal/service/schema.go` or, for its
+people, `access.MigrateShared`, all through `dbconn.Alter`, which swallows only
 `"duplicate column"`. **A new column goes in both** — the CREATE TABLE for fresh databases, the ALTER for
 existing ones. An index over a newly-ALTERed column must run *after* the ALTER
 pass, not in `schema`.
@@ -691,11 +700,15 @@ router.go mcp.go         what stands before every route, /mcp,
 pages.go stop.go         the embedded files and the stop
 internal/
   config/                env → Config, and where the data file is
-  cli/                   the user, token and backup commands
+  cli/                   the user, token and backup commands; plan and org of the
+                         hosted service
   sqlfile/               a database's files, their names and SQLite addresses
   dbconn/                opening a database, its queue of writers, a restore's copy
   access/                people, sessions, tokens, connected apps: their SQL
   store/                 forms, messages, waitlists: their SQL; a data file whole
+  service/               the hosted service's main database: organizations, members,
+                         invites, plans: their SQL
+  plan/                  what a plan of the hosted service allows
   auth/ flash/           sessions, one-time messages
   screen/                the hold/accept decision; implementation sealed
                          under screen/internal/{addr,rules,score,repeat}

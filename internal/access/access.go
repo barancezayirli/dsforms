@@ -25,13 +25,22 @@ type Accounts struct {
 
 	db *sql.DB
 
-	// The last use of each token that has one waiting to be written.
-	touchMu  sync.Mutex
-	touching map[string]time.Time
+	// shared says that the people of many organizations are here (see Shared), and
+	// organization which of them is asking; nil is none.
+	shared       bool
+	organization *string
+
+	uses *waitingUses
+}
+
+// waitingUses is the last use of each token that has one waiting to be written.
+type waitingUses struct {
+	mu      sync.Mutex
+	waiting map[string]time.Time
 }
 
 // In is the people of a database that Migrate has brought up to date.
-func In(db *sql.DB) *Accounts { return &Accounts{db: db} }
+func In(db *sql.DB) *Accounts { return &Accounts{db: db, uses: &waitingUses{}} }
 
 // conn is what the queries of this package go through.
 func (s *Accounts) conn() *sql.DB { return s.db }

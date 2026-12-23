@@ -1,9 +1,13 @@
 package service
 
 import (
+	"database/sql"
+	"fmt"
 	"time"
 
 	"github.com/barancezayirli/formward/internal/access"
+	"github.com/barancezayirli/formward/internal/dbconn"
+	"github.com/barancezayirli/formward/internal/sender"
 )
 
 // Terms is what somebody accepted.
@@ -14,17 +18,38 @@ type Terms struct {
 
 // CreateAccount makes an account with the version of the terms that was accepted, all of it
 // or nothing. No other way makes one.
-func (m *Main) CreateAccount(email, password, terms string) (access.User, error) { panic("todo") }
+func (m *Main) CreateAccount(email, password, terms string) (access.User, error) {
+	if sender.TrimBlank(terms) == "" {
+		return access.User{}, ErrNoTerms
+	}
+	now := m.now()
+	u, err := access.CreateUserWith(m.Accounts, email, password, now, func(tx *sql.Tx, id string) error {
+		_, err := tx.Exec("INSERT INTO terms_accepted (user_id, version, accepted_at) VALUES (?, ?, ?)", id, terms, dbconn.Timestamp(now))
+		return err
+	})
+	if err != nil {
+		return access.User{}, failed("create account", err)
+	}
+	return u, nil
+}
 
 // AcceptedTerms is what an account accepted when it was made.
-func (m *Main) AcceptedTerms(userID string) (Terms, error) { panic("todo") }
+func (m *Main) AcceptedTerms(userID string) (Terms, error) {
+	var t Terms
+	if err := m.db.QueryRow("SELECT version, accepted_at FROM terms_accepted WHERE user_id = ?", userID).Scan(&t.Version, &t.At); err != nil {
+		return Terms{}, fmt.Errorf("accepted terms: %w", err)
+	}
+	return t, nil
+}
 
 // For is the accounts as the pages and agents of one organization ask them. A token, a code
 // and a connected app made there belong to it, and only its own are found, listed or ended.
 // Only a member can have one, and it ends as they stop being one.
-func (m *Main) For(organization string) *access.Accounts { panic("todo") }
+func (m *Main) For(organization string) *access.Accounts {
+	return access.Of(m.Accounts, organization)
+}
 
 // OrganizationOfToken is the token for a raw value, as GetAPIToken gives it, and whose it is.
 func (m *Main) OrganizationOfToken(raw string) (organization string, token access.APIToken, err error) {
-	panic("todo")
+	return access.TokenAndOrganization(m.Accounts, raw)
 }
