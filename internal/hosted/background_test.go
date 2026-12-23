@@ -152,14 +152,26 @@ func (l *life) step(what string) bool {
 // folder is what a program finds and leaves: the databases of the service, and the world
 // outside. Organization n has the form fn, the waitlist wn and the owner n@people.example.
 type folder struct {
-	t     testing.TB
-	dir   string
-	ids   []string
-	clock *atomic.Int64
+	t      testing.TB
+	dir    string
+	ids    []string
+	goesOn bool // the clock, see from
+	clock  *atomic.Int64
 	*outside
 }
 
-func (f *folder) now() time.Time { return time.Unix(0, f.clock.Load()).UTC() }
+func (f *folder) now() time.Time {
+	if f.goesOn {
+		return time.Now().UTC()
+	}
+	return time.Unix(0, f.clock.Load()).UTC()
+}
+
+// from has the folder's clock go on by itself from a moment, which is synctest's.
+func (f *folder) from(at time.Time) {
+	time.Sleep(time.Until(at))
+	f.goesOn = true
+}
 
 // later moves the clock to a moment.
 func (f *folder) later(to time.Time) { f.clock.Store(to.UnixNano()) }
@@ -450,6 +462,7 @@ type setup struct {
 	ends    int // the step at which it is killed, -1 for one that counts them alone
 	letters broadcaster.Mailer
 	clock   func() time.Time // nil is the folder's
+	polls   time.Duration    // how often a sender asks its queue by itself, 0 is as usual
 }
 
 // starts is a start of the program. Nothing goes on by itself until the test says Start.
@@ -499,7 +512,7 @@ func (f *folder) starts(s setup) *running {
 				r.own[o.ID] = o.Store.DB()
 				r.mu.Unlock()
 			}
-			w := &broadcaster.Worker{Store: o.Store, Mailer: s.letters, Work: o.Work, BatchSize: 50, MaxAttempts: 3}
+			w := &broadcaster.Worker{Store: o.Store, Mailer: s.letters, Work: o.Work, BatchSize: 50, MaxAttempts: 3, Idle: s.polls}
 			if s.letters == nil {
 				w.Mailer = emails{f.outside}
 			}
