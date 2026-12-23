@@ -103,7 +103,7 @@ type Accounts struct {
 	mu      sync.Mutex
 	signUps map[string]*signUp // by the token of the browser that waits
 	used    map[string]done    // what was done once, by its key (pressed.go)
-	turns   [32]sync.Mutex     // one of them for each key at a time
+	turns   map[string]*turn   // by the key that is in somebody's turn
 	// sent is what became of the last email of each invite, by organization and address,
 	// until the invite's time is over.
 	sent map[string]*inviteSent
@@ -121,6 +121,7 @@ func New(o Options) *Accounts {
 		fromPlace: ratelimit.NewLimiter(emailsFromPlace, 1, o.Now),
 		signUps:   map[string]*signUp{},
 		used:      map[string]done{},
+		turns:     map[string]*turn{},
 		sent:      map[string]*inviteSent{},
 	}
 	for _, g := range []*ratelimit.LoginGuard{a.emails, a.places} {

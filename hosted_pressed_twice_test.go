@@ -5,10 +5,14 @@ import (
 	"net/url"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
+	"github.com/google/uuid"
+
 	"github.com/barancezayirli/formward/internal/access"
+	"github.com/barancezayirli/formward/testdata/upgrade/support"
 )
 
 // A button of an invite and of a new organization that is pressed twice does what one press
@@ -330,4 +334,83 @@ func TestTheSameNameIsAskedForAgain(t *testing.T) { // M6, ORG-AC35, ORG-D11
 	if a := names(jon, "Hers"); a.to != "" {
 		t.Errorf("M6 the name that somebody else has just used leads to %q", a.to)
 	}
+}
+
+// unread is a way to the service whose answers nobody reads until read is closed: each says
+// that it has begun to answer, and waits there.
+type unread struct {
+	to        http.Handler
+	answering chan<- struct{}
+	read      <-chan struct{}
+}
+
+func (u unread) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	u.to.ServeHTTP(&unheard{ResponseWriter: w, u: u}, r)
+}
+
+type unheard struct {
+	http.ResponseWriter
+	u     unread
+	begun bool
+}
+
+func (h *unheard) WriteHeader(status int) {
+	if !h.begun {
+		h.begun = true
+		h.u.answering <- struct{}{}
+		<-h.u.read
+	}
+	h.ResponseWriter.WriteHeader(status)
+}
+
+func (h *unheard) Write(b []byte) (int, error) {
+	if !h.begun {
+		h.WriteHeader(http.StatusOK)
+	}
+	return h.ResponseWriter.Write(b)
+}
+
+// TestAPressThatNobodyReadsHoldsUpNobody: not another press of the same button, not one of
+// another invite, and not when what was sent is no invite at all.
+func TestAPressThatNobodyReadsHoldsUpNobody(t *testing.T) { // M6
+	t.Parallel()
+	h := theService(t, withContact)
+	jon, ben := h.as(h.jon, h.acme), h.as(h.ben, h.box)
+	jonsAt, jons := jon.fills(jon.opens(h.linkInto(h.acme, h.jon.Username)), "Join", nil)
+	bensAt, bens := ben.fills(ben.opens(h.linkInto(h.acme, h.ben.Username)), "Join", nil)
+
+	const nobodys = 100 // more than any small number of turns that ids could share
+	answering, read := make(chan struct{}, nobodys+1), make(chan struct{})
+	var sent sync.WaitGroup
+	t.Cleanup(sent.Wait)
+	t.Cleanup(func() { close(read) }) // before the wait: the last cleanup runs first
+	leave := func(v *visitor, path string, form url.Values) {
+		slow := v.twin()
+		slow.r = unread{v.r, answering, read}
+		sent.Go(func() { slow.post(path, form) })
+	}
+	begun := func(what string) {
+		t.Helper()
+		support.Within(t, answersSoon, answering, what)
+	}
+	soon := func(what string, v *visitor, path string, form url.Values) {
+		t.Helper()
+		got := make(chan answer, 1)
+		sent.Go(func() { got <- v.post(path, form) })
+		if a := support.Within(t, answersSoon, got, what); a.to != homeOfAcme(h) {
+			t.Errorf("M6 %s leads to %q (%d): %.200q", what, a.to, a.status, a.reads())
+		}
+	}
+
+	for range nobodys {
+		leave(h.browser(), "/invite", url.Values{"do": {"join"}, "id": {uuid.NewString()}})
+	}
+	for range nobodys {
+		begun("the answers about no invite, while none is read")
+	}
+	early := jon.twin()
+	leave(jon, jonsAt, jons)
+	begun("the answer to a Join that nobody reads")
+	soon("the same button pressed again", early, jonsAt, jons)
+	soon("the Join of another invite", ben, bensAt, bens)
 }

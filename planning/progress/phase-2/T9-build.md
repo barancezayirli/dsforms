@@ -102,7 +102,9 @@ name, "Saved.", and the notices naming the forms an address was taken off.
   session asks, and by the naming page for somebody in none. `Accounts.Onward` leads to it once: after a first
   organization, after joining, and after a sign-in that names no page. It is forgotten when it is shown.
 - A button pressed twice (M6): `internal/hosted/pressed.go` keeps what was done once (account links, invites, a
-  newly named organization), in memory, and `inTurn` has presses at the same moment wait.
+  newly named organization), in memory. A link or an invite notes its use before the write and looks for the note
+  only once it is found gone, with no lock: no request of one person waits on another's. Only naming an
+  organization waits its turn (`inTurn`, a lock of that person's own key, over the database's work alone).
 - One of each: `handler.MoreBox` (with `agentsBox` on it), `hosted.ownersOf`, `handler.NamedInWords`.
 
 ## For T12, T13 and T14

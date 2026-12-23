@@ -6,10 +6,11 @@ package hosted
 
 import (
 	"errors"
-	"hash/fnv"
 	"log"
 	"net/http"
 	"slices"
+	"strings"
+	"sync"
 	"time"
 
 	"github.com/barancezayirli/formward/internal/access"
@@ -52,14 +53,52 @@ func (a *Accounts) doneBefore(key string) (done, bool) {
 	return d, ok && a.Now().Before(d.until)
 }
 
+// turn is whose it is to name an organization, for one key.
+type turn struct {
+	sync.Mutex
+	wanted int // by how many, who hold it or wait for it; under Accounts.mu
+}
+
 // inTurn has whoever presses the same thing at the same moment wait, so that the second
-// finds what the first did. done gives the turn to the next.
+// finds what the first did. It is for a signed-in person's own key, and held over the
+// database's work alone. finished gives the turn to the next.
 func (a *Accounts) inTurn(key string) (finished func()) {
-	h := fnv.New32a()
-	_, _ = h.Write([]byte(key)) // a hash takes whatever it is given
-	turn := &a.turns[h.Sum32()%uint32(len(a.turns))]
-	turn.Lock()
-	return turn.Unlock
+	a.mu.Lock()
+	t := a.turns[key]
+	if t == nil {
+		t = &turn{}
+		a.turns[key] = t
+	}
+	t.wanted++
+	a.mu.Unlock()
+	t.Lock()
+	return func() {
+		t.Unlock()
+		a.mu.Lock()
+		defer a.mu.Unlock()
+		if t.wanted--; t.wanted == 0 {
+			delete(a.turns, key)
+		}
+	}
+}
+
+// keepAnswered notes what a button of an invite is about to do, before it is written, so that
+// whoever finds the invite gone finds that too. takeBack is for a write that failed, and
+// takes only this note.
+func (a *Accounts) keepAnswered(o opened, answer string) (takeBack func()) {
+	d := done{userID: o.who.ID, email: o.invite.Email, answer: answer, organization: o.invite.Organization, until: a.Now().Add(invitePressed)}
+	if o.secret != "" {
+		d.link = access.LinkHash(o.secret)
+	}
+	key := inviteKey(o.invite.ID)
+	a.keepDone(key, d)
+	return func() {
+		a.mu.Lock()
+		defer a.mu.Unlock()
+		if a.used[key] == d {
+			delete(a.used, key)
+		}
+	}
 }
 
 // in says whether somebody is a member of an organization now.
@@ -68,14 +107,15 @@ func (a *Accounts) in(userID, organization string) (bool, error) {
 	return slices.ContainsFunc(mine, func(m service.Membership) bool { return m.Organization == organization }), err
 }
 
-// answeredBefore answers a button of an invite that this person pressed before, and says
-// whether it has. Whoever is signed in as them is led on. A browser that is signed in as
+// answeredBefore answers a button of an invite that is gone because this person pressed it
+// before, and says whether it has. It is asked only once the invite is found gone. Whoever is signed in as them is led on. A browser that is signed in as
 // nobody has to keep the link and, for an account made by it, to give the password, which is
 // a try like any other; without it the answer is the sign-in. Anybody else is not answered
 // here.
-func (a *Accounts) answeredBefore(w http.ResponseWriter, r *http.Request, id, answer string) bool {
+func (a *Accounts) answeredBefore(w http.ResponseWriter, r *http.Request) bool {
+	id, answer := r.PostFormValue("id"), r.PostFormValue("do")
 	d, ok := a.doneBefore(inviteKey(id))
-	if !ok || d.answer != answer {
+	if r.Method != http.MethodPost || !ok || d.answer != answer {
 		return false
 	}
 	who, err := a.visiting(r)
@@ -84,14 +124,16 @@ func (a *Accounts) answeredBefore(w http.ResponseWriter, r *http.Request, id, an
 		return true
 	}
 	switch {
-	case who.ID == d.userID:
+	case who.ID != "" && (who.ID == d.userID || d.userID == "" && strings.EqualFold(who.Username, d.email)):
+		d.userID = who.ID
 	case who.ID != "" || d.link == "" || !slices.ContainsFunc(a.keptIn(r), func(one keptInvite) bool {
 		return one.id == id && access.LinkHash(one.secret) == d.link
 	}):
 		return false
 	default:
 		proven, handled := a.provesInvited(w, r, d)
-		if !proven {
+		d.userID = proven
+		if proven == "" {
 			if !handled {
 				http.Redirect(w, r, a.root+"/admin/login", http.StatusSeeOther)
 			}
@@ -116,31 +158,31 @@ func (a *Accounts) answeredBefore(w http.ResponseWriter, r *http.Request, id, an
 	return true
 }
 
-// provesInvited signs in whoever sends the password of the account that an invite made.
-// handled says that the request was answered.
-func (a *Accounts) provesInvited(w http.ResponseWriter, r *http.Request, d done) (proven, handled bool) {
+// provesInvited signs in whoever sends the password of the account that an invite made, and
+// gives its id. handled says that the request was answered.
+func (a *Accounts) provesInvited(w http.ResponseWriter, r *http.Request, d done) (userID string, handled bool) {
 	password := r.PostFormValue("password")
 	back, ok := a.Try(r, d.email)
 	if !ok {
-		return false, false
+		return "", false
 	}
 	// Nothing typed is nothing tried.
 	if password == "" {
 		back()
-		return false, false
+		return "", false
 	}
 	who, err := a.Store.CheckPassword(d.email, password)
 	switch {
-	case err == nil && who.ID == d.userID:
+	case err == nil && (d.userID == "" || who.ID == d.userID):
 		back()
 		a.signIn(w, r, who, who)
-		return true, false
+		return who.ID, false
 	case err == nil || errors.Is(err, access.ErrWrongPassword) || errors.Is(err, service.ErrNotVerified):
-		return false, false
+		return "", false
 	}
 	back()
 	a.broke(w, err)
-	return false, true
+	return "", true
 }
 
 // makeOnce is CreateOrganization, but for the same name by the same person a moment later:

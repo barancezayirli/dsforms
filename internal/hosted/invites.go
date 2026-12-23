@@ -146,7 +146,7 @@ func (a *Accounts) open(w http.ResponseWriter, r *http.Request, id string) (o op
 	o.invite, err = a.Store.LookAtInvite(o.secret)
 	switch {
 	case errors.Is(err, service.ErrNotFound):
-		a.noMore(w)
+		a.gone(w, r)
 	case err != nil:
 		a.broke(w, err)
 	// The invite of the secret is asked what it is: what a browser kept is not taken for it.
@@ -252,17 +252,14 @@ func (a *Accounts) invitePage(w http.ResponseWriter, r *http.Request) {
 // answerInvite is what the buttons of that page send.
 func (a *Accounts) answerInvite(w http.ResponseWriter, r *http.Request) {
 	do, id := r.PostFormValue("do"), r.PostFormValue("id")
-	if do == "join" || do == "no" {
-		defer a.inTurn(inviteKey(id))()
-		if a.answeredBefore(w, r, id, do) {
-			return
-		}
-	}
 	o, found, ok := a.open(w, r, id)
 	if !ok {
 		return
 	}
 	if !found || id == "" {
+		if a.answeredBefore(w, r) {
+			return
+		}
 		a.notTheSame(w, r)
 		return
 	}
@@ -276,38 +273,61 @@ func (a *Accounts) answerInvite(w http.ResponseWriter, r *http.Request) {
 	case o.who.ID == "":
 		a.joinAnew(w, r, o)
 	case do == "no":
+		takeBack := func() {}
+		if theirs(o) {
+			takeBack = a.keepAnswered(o, "no")
+		}
 		err := a.Store.DeclineInvite(o.invite.ID, o.who.ID)
 		if errors.Is(err, service.ErrNotFound) {
-			a.showInvite(w, r, o, false, nil) // it was sent to another address
+			if !a.answeredBefore(w, r) {
+				a.showInvite(w, r, o, false, nil) // it was sent to another address
+			}
 			return
 		}
 		if err != nil {
+			takeBack()
 			a.broke(w, err)
 			return
 		}
-		a.answered(o, "no", o.who)
 		a.forgetInvite(w, r, o.invite.ID)
 		http.Redirect(w, r, a.root+"/admin", http.StatusSeeOther)
 	case do == "join":
+		takeBack := func() {}
+		if theirs(o) {
+			takeBack = a.keepAnswered(o, "join")
+		}
 		var err error
 		if o.secret == "" {
 			_, err = a.Store.JoinInvited(o.invite.ID, o.who.ID)
 		} else {
 			_, err = a.Store.Join(o.secret, o.who.ID)
 		}
-		a.joined(w, r, o, err)
+		a.joined(w, r, o, takeBack, err)
 	default:
 		a.showInvite(w, r, o, false, nil)
 	}
 }
 
-// answered keeps what was done with an invite, for a button that is pressed again.
-func (a *Accounts) answered(o opened, answer string, who access.User) {
-	d := done{userID: who.ID, email: who.Username, answer: answer, organization: o.invite.Organization, until: a.Now().Add(invitePressed)}
-	if o.secret != "" {
-		d.link = access.LinkHash(o.secret)
+// theirs says whether an invite was sent to whoever is signed in.
+func theirs(o opened) bool { return strings.EqualFold(o.who.Username, o.invite.Email) }
+
+// gone answers a request whose invite is no more.
+func (a *Accounts) gone(w http.ResponseWriter, r *http.Request) {
+	if !a.answeredBefore(w, r) {
+		a.noMore(w)
 	}
-	a.keepDone(inviteKey(o.invite.ID), d)
+}
+
+// signInFirst leads to the invite, for one whose address has an account, unless the invite
+// went as this same button made it.
+func (a *Accounts) signInFirst(w http.ResponseWriter, r *http.Request, o opened) {
+	if o.secret != "" {
+		_, err := a.Store.LookAtInvite(o.secret)
+		if errors.Is(err, service.ErrNotFound) && a.answeredBefore(w, r) {
+			return
+		}
+	}
+	http.Redirect(w, r, a.inviteAt(o.invite.ID), http.StatusSeeOther)
 }
 
 // joinAnew makes the account of an address that has none, and joins it.
@@ -318,7 +338,7 @@ func (a *Accounts) joinAnew(w http.ResponseWriter, r *http.Request, o opened) {
 		return
 	}
 	if has || o.secret == "" { // one who has an account signs in first
-		http.Redirect(w, r, a.inviteAt(o.invite.ID), http.StatusSeeOther)
+		a.signInFirst(w, r, o)
 		return
 	}
 	password, ticked := r.PostFormValue("password"), r.PostFormValue("terms") != ""
@@ -333,25 +353,32 @@ func (a *Accounts) joinAnew(w http.ResponseWriter, r *http.Request, o opened) {
 		a.showInvite(w, r, o, ticked, wrong)
 		return
 	}
+	takeBack := a.keepAnswered(o, "join")
 	u, _, err := a.Store.JoinAnew(o.secret, password, a.Terms)
 	switch {
 	case errors.Is(err, service.ErrEmailTaken):
-		http.Redirect(w, r, a.inviteAt(o.invite.ID), http.StatusSeeOther)
+		takeBack()
+		a.signInFirst(w, r, o)
 		return
 	case err == nil:
 		a.signIn(w, r, u, u)
 		o.who = u
 	}
-	a.joined(w, r, o, err)
+	a.joined(w, r, o, takeBack, err)
 }
 
-// joined answers a try to join, by what internal/service made of it.
-func (a *Accounts) joined(w http.ResponseWriter, r *http.Request, o opened, err error) {
+// joined answers a try to join, by what internal/service made of it. takeBack withdraws the
+// note of this press where nothing was written.
+func (a *Accounts) joined(w http.ResponseWriter, r *http.Request, o opened, takeBack func(), err error) {
+	// ErrNotFound is left noted: the invite went to another press. ErrAlreadyMember is written.
+	if err != nil && !errors.Is(err, service.ErrNotFound) && !errors.Is(err, service.ErrAlreadyMember) {
+		takeBack()
+	}
 	root, ok := urlsafe.Root(o.invite.Organization)
 	var full *plan.FullError
 	switch {
 	case errors.Is(err, service.ErrNotFound):
-		a.noMore(w)
+		a.gone(w, r)
 	case errors.Is(err, service.ErrForSomebodyElse), errors.Is(err, service.ErrNotVerified):
 		a.showInvite(w, r, o, false, nil)
 	case errors.As(err, &full), errors.Is(err, service.ErrAlreadyMember):
@@ -375,7 +402,7 @@ func (a *Accounts) joined(w http.ResponseWriter, r *http.Request, o opened, err 
 	case !ok:
 		a.broke(w, errors.New("the organization of an invite has no address"))
 	default:
-		a.answered(o, "join", o.who)
+		a.keepAnswered(o, "join") // once more: another press that failed may have taken it
 		a.forgetInvite(w, r, o.invite.ID)
 		http.Redirect(w, r, a.Onward(w, r, root+"/admin"), http.StatusSeeOther)
 	}
