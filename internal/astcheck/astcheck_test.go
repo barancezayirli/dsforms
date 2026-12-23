@@ -1,6 +1,9 @@
 package astcheck
 
 import (
+	"maps"
+	"os"
+	"path/filepath"
 	"slices"
 	"testing"
 )
@@ -95,5 +98,37 @@ func TestFoldersAndStrings(t *testing.T) {
 	got := Strings(File(t, "package x; import \"fmt\"; var a, b = \"one\", fmt.Sprint(`two`, '3', 4)"))
 	if !slices.Equal(got, []string{"one", "two"}) {
 		t.Errorf("the strings are %q", got)
+	}
+}
+
+func TestConstantsAreThoseOfOneType(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	for name, src := range map[string]string{
+		"a.go": `package p
+import "example.com/unknown"
+type Kind string
+type Other string
+const Alone Kind = "alone"
+const (
+	First Kind = "first"
+	Second, Third Kind = "second", "third"
+	Turned = Kind("turned")
+	Plain = "plain"
+	Else Other = "else"
+)
+var All = []Kind{Alone}
+var _ = unknown.Thing
+`,
+		"b.go":      "package p\nconst There Kind = `there`\n",
+		"a_test.go": "package p\nconst Tested Kind = \"tested\"\n",
+	} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(src), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	want := map[string]string{"Alone": "alone", "First": "first", "Second": "second", "Third": "third", "Turned": "turned", "There": "there"}
+	if got := Constants(t, dir, "Kind"); !maps.Equal(got, want) {
+		t.Errorf("got %v, want %v", got, want)
 	}
 }

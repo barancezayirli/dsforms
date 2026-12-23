@@ -25,10 +25,12 @@ package astcheck
 
 import (
 	"go/ast"
+	"go/constant"
 	"go/parser"
 	"go/token"
 	"go/types"
 	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -66,6 +68,29 @@ func Types(fset *token.FileSet, files ...*ast.File) types.Info {
 	found := types.Info{Types: map[ast.Expr]types.TypeAndValue{}}
 	_, _ = (&types.Config{Error: func(error) {}}).Check("checked", fset, files, &found)
 	return found
+}
+
+// Constants are the constants of a type the package in dir declares, tests aside:
+// name to value. The type is asked of the compiler's own check, so it finds one in a
+// block, one beside others and one written as a conversion alike.
+func Constants(t *testing.T, dir, typ string) map[string]string {
+	t.Helper()
+	fset, files := Package(t, dir)
+	checked, _ := (&types.Config{Error: func(error) {}}).Check("checked", fset, slices.Collect(maps.Values(files)), nil)
+	out := map[string]string{}
+	for _, name := range checked.Scope().Names() {
+		c, ok := checked.Scope().Lookup(name).(*types.Const)
+		if !ok || c.Val().Kind() != constant.String {
+			continue
+		}
+		if named, ok := c.Type().(*types.Named); ok && named.Obj().Name() == typ {
+			out[name] = constant.StringVal(c.Val())
+		}
+	}
+	if len(out) == 0 {
+		t.Fatalf("astcheck: %s declares no text constant of the type %s", dir, typ)
+	}
+	return out
 }
 
 // Folders is every folder below root with code of the program in it: tests, what
