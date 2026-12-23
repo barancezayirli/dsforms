@@ -8,3 +8,5 @@
 - 2026-12-22 22:57 GitHub on release/formward 7c99854: every test green, the job "cover" red (internal/config 89.0% of 90%). The lead had merged before that run was finished; phase-end.md asks for it now. Tests are being added on fix/config-tests
 - 2026-12-22 22:59 T4 reviewed: 0 critical, 0 important, 6 minor, all taken; one changes the interface (`InForce`, so that the stored plan can't be asked past an exception)
 - 2026-12-22 23:03 fix/config-tests merged into release/formward and here (internal/config 96.8%, every package over its minimum); T4 fix round started
+- 2026-12-22 23:05 T4 fix round: tests ab5b497; build started
+- 2026-12-22 23:07 T1 tests 9082cd6; build started. Found on the way: several that open a new data file at once refuse each other; mended in T1 as a commit of its own
