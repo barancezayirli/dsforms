@@ -126,6 +126,29 @@ test.describe('tooPale', () => {
     }
   });
 
+  // An icon in a field with a ring, 12 px above it: moved by that much, the ring is where the icon was.
+  const search = (colour: string) => `<label style="display:flex;align-items:center;width:200px;height:38px;padding:0 14px;box-sizing:border-box;background:#fff;box-shadow:0 0 0 2px #798e99;color:${colour}"><svg class="i" width="16" height="16"><path d="M2 2 14 14" stroke="currentColor"/></svg></label><div style="height:3000px"></div>`;
+  // Each moves once, at the worst moment: before the places are read, and between that and the picture.
+  const moves = {
+    'scrolls after it was brought to its top': `(function (to, once) {
+      document.documentElement.scrollTo = (o) => { to(o); if (once) { once = false; setTimeout(() => to({ top: 12, behavior: 'instant' })); } };
+    })(document.documentElement.scrollTo.bind(document.documentElement), true);`,
+    'moves while it is looked at': `(function look() { document.adoptedStyleSheets.length ? (document.body.style.marginTop = '32px') : requestAnimationFrame(look); })();`,
+  };
+  for (const [what, script] of Object.entries(moves)) {
+    test(`GRD-AC33: a page that ${what} is measured where it stands then`, async ({ page }) => {
+      for (const [colour, wrong] of [['#5a707c', []], ['#bbb', [expect.stringMatching(/^the icon of <label>/)]]] as const) {
+        await page.setContent(doc(`${search(colour)}<script>${script}</script>`));
+        expect(await tooPale(page), colour).toEqual(wrong);
+      }
+    });
+  }
+
+  test('GRD-AC33: a page that never stands still is not said to be right', async ({ page }) => {
+    await page.setContent(doc(`${search('#5a707c')}<script>let n = 0; setInterval(() => { document.body.style.marginTop = 20 + n++ + 'px'; }, 5)</script>`));
+    await expect(tooPale(page)).rejects.toThrow('does not stand still');
+  });
+
   test('GRD-AC33: what can not be used may be pale', async ({ page }) => {
     await page.setContent(doc('<button disabled style="color:#ccc;background:#fff">Save</button>'));
     expect(await tooPale(page)).toEqual([]);
