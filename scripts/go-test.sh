@@ -19,7 +19,7 @@ jq -rs '
   (.[] | select(.Test == null and (.Action == "pass" or .Action == "fail")) | "\(.Action)\t\(.Package)\t\(.Elapsed)s")
 ' work/test/go.jsonl || exit 1
 [ $status -eq 0 ] || exit $status
-# The one line of a package that names it beside its figure.
-jq -r '.Package as $p | select(.Action == "output" and .Test == null) | .Output | select(contains($p) and contains("coverage: "))' \
+# The closing line of every package, also of one that says no figure: cover.sh refuses that one.
+jq -r '.Package as $p | select(.Action == "output" and .Test == null) | .Output | select(test("^(ok  |[?]   )?\t") and contains($p))' \
   work/test/go.jsonl > work/test/cover.txt || exit 1
 scripts/cover.sh --only work/test/cover.txt
