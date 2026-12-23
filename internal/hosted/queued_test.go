@@ -8,7 +8,6 @@ import (
 	"github.com/barancezayirli/formward/internal/broadcaster"
 	"github.com/barancezayirli/formward/internal/orgs"
 	"github.com/barancezayirli/formward/internal/store"
-	"github.com/barancezayirli/formward/internal/underway"
 )
 
 // asked is the store of a sender, with something done while its queue is asked.
@@ -31,16 +30,14 @@ func (a asked) NextPendingDeliveries(limit int) ([]store.Delivery, error) {
 func TestTheNoteOfAnEmailThatIsBeingQueuedStays(t *testing.T) { // ORG-AC30, E4
 	t.Parallel()
 	f := newFolder(t, 1)
-	r := f.starts(setup{})
-	stopped := new(underway.Work) // the sender does not run by itself
-	stopped.Stop()
+	r := f.starts(setup{still: true}) // or the organization's own sender would take the note at times
 	r.must(r.orgs.Use(context.Background(), f.ids[0], func(o *orgs.Org) error {
 		var meanwhile func()
 		w := &broadcaster.Worker{Store: asked{o.Store, func() {
 			if meanwhile != nil {
 				meanwhile()
 			}
-		}}, Work: stopped}
+		}}, Work: stopped()}
 		r.StartSender(o, w)
 		asks := func() {
 			_, err := w.Store.NextPendingDeliveries(1)
@@ -81,9 +78,7 @@ func TestASenderThatIsBeingClosedTakesNoPlace(t *testing.T) { // ORG-AC30, E12
 			o.Work.Stop()
 			r.settled()
 			f.writes(n, 1)
-			stopped := new(underway.Work)
-			stopped.Stop()
-			w := &broadcaster.Worker{Store: o.Store, Work: stopped}
+			w := &broadcaster.Worker{Store: o.Store, Work: stopped()}
 			r.StartSender(o, w)
 			r.settled()
 			all, err := w.Store.NextPendingDeliveries(1)

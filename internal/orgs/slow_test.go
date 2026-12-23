@@ -1,16 +1,21 @@
 package orgs_test
 
 import (
+	"context"
 	"errors"
+	"fmt"
 	"io/fs"
 	"os"
+	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/barancezayirli/formward/internal/orgs"
 )
 
-// One organization that is slow to close holds up nobody but whoever asks for that one.
+// One organization that is slow to close holds up nobody but whoever asks for that one, or
+// for a place while that one still has the last.
 // Here what is kept for its end holds it up, until the test lets it go.
 
 // slowToClose opens an organization whose closing gets to the gate and no further.
@@ -30,14 +35,21 @@ func (g *gate) letGo() {
 	}
 }
 
+// madeReady is how many times a database was opened and made ready.
+func (w *world) madeReady(id string) int {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return w.ready[id]
+}
+
 // becomes waits until so many are open.
 func (w *world) becomes(what string, want int) {
 	w.t.Helper()
 	w.untilOpen(what, want, want)
 }
 
-// comesDownTo waits until no more than so many are open: whoever has one opened begins to
-// close another, and does not wait for that, so for a moment there is one more.
+// comesDownTo waits until no more than so many are open, as after more were in use than may
+// be open.
 func (w *world) comesDownTo(what string, most int) {
 	w.t.Helper()
 	w.untilOpen(what, 0, most)
@@ -56,28 +68,115 @@ func (w *world) untilOpen(what string, least, most int) {
 	}
 }
 
-// TestOneThatIsSlowToCloseHoldsUpNoOpening: room is made for the one that is opened, and
-// it is there before that is done.
-func TestOneThatIsSlowToCloseHoldsUpNoOpening(t *testing.T) { // ORG-AC30, E12
+// TestOneThatIsBeingClosedKeepsItsPlace: the next is opened once it is closed, and not
+// before. What is open answers meanwhile, and whoever waits goes when their time is over.
+func TestOneThatIsBeingClosedKeepsItsPlace(t *testing.T) { // ORG-AC30, E12
 	t.Parallel()
-	w := newWorld(t, func(o *orgs.Options) { o.Limits.Open = 1 }, "acme", "boxworks", "cargo")
+	w := newWorld(t, func(o *orgs.Options) { o.Limits.Open = 2 }, "acme", "boxworks", "cargo")
 	g := w.slowToClose("acme")
 	defer g.letGo()
-	for _, id := range []string{"boxworks", "cargo"} {
-		if err := ends(t, id+", while another is slow to close", begin(func() error {
-			return w.use(id, func(o *orgs.Org) error { return mark(o, id) })
-		})); err != nil {
-			t.Errorf("ORG-AC30 %s: %v", id, err)
-		}
-	}
+	w.later(time.Second)
+	w.marks("boxworks", "b1")
+	stays := begin(func() error { return w.use("cargo", func(o *orgs.Org) error { return mark(o, "stayed") }) })
 	happens(t, "the closing to begin", g.came)
-	again := begin(func() error { return w.use("acme", func(o *orgs.Org) error { return mark(o, "again") }) })
+	ctx, done := context.WithTimeout(context.Background(), 300*time.Millisecond)
+	defer done()
+	early := begin(func() error { return w.Use(ctx, "cargo", func(o *orgs.Org) error { return mark(o, "early") }) })
+	if err := ends(t, "one that is open, while another is being closed", begin(func() error {
+		return w.use("boxworks", func(o *orgs.Org) error { return mark(o, "b2") })
+	})); err != nil {
+		t.Errorf("ORG-AC30 one that is open, while another is being closed: %v", err)
+	}
+	if err := ends(t, "whoever has little time", early); !errors.Is(err, context.DeadlineExceeded) {
+		t.Errorf("E12 with two open, one of them being closed, a third gives %v, want that its time was over", err)
+	}
+	if n := w.madeReady("cargo"); n != 0 {
+		t.Errorf("E12 a third was opened %d times while the place was taken", n)
+	}
 	g.letGo()
-	if err := ends(t, "the one that was slow to close", again); err != nil {
+	if err := ends(t, "whoever waited for the place", stays); err != nil {
+		t.Errorf("ORG-AC30 with the place free: %v", err)
+	}
+	if got := w.has("cargo"); got != "stayed" {
+		t.Errorf("ORG-AC30 it holds %q, want what was written once there was a place", got)
+	}
+	if err := w.use("acme", func(o *orgs.Org) error { return mark(o, "again") }); err != nil {
 		t.Errorf("ORG-AC30 the one that was slow to close, asked for again: %v", err)
 	}
-	w.CloseIdle()
-	w.becomes("when it is closed", 1)
+	w.comesDownTo("after all of it", 2)
+}
+
+// TestWhoeverWaitsForAPlaceAtTheEnd is told that it is over, and nothing is opened any more.
+func TestWhoeverWaitsForAPlaceAtTheEnd(t *testing.T) { // ORG-AC30, E13
+	t.Parallel()
+	w := newWorld(t, func(o *orgs.Options) { o.Limits.Open = 1 }, "acme", "boxworks")
+	g := w.slowToClose("acme")
+	defer g.letGo()
+	waits := begin(func() error { return w.use("boxworks", func(o *orgs.Org) error { return mark(o, "late") }) })
+	happens(t, "the closing to begin", g.came)
+	w.must(ends(t, "the end of the service, with one slow to close", begin(w.Close)))
+	g.letGo()
+	if err := ends(t, "whoever waited for the place", waits); !errors.Is(err, orgs.ErrClosed) {
+		t.Errorf("E13 whoever waited for a place at the end is told %v, want that it is over", err)
+	}
+	if n := w.madeReady("boxworks"); n != 0 {
+		t.Errorf("E13 it was opened %d times after the end", n)
+	}
+}
+
+// TestNoMoreAreOpenThanMayBe: fewer visitors than places, so that there is always one to be
+// closed, ask for many organizations, each of which takes a second to close (the clock is
+// synctest's). One that is being opened counts, and one that is being closed.
+func TestNoMoreAreOpenThanMayBe(t *testing.T) { // ORG-AC30, E12
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		const open, each = 4, 15
+		var ids []string
+		for n := range 3 * open {
+			ids = append(ids, fmt.Sprint("org", n))
+		}
+		var mu sync.Mutex
+		there, most, counted := 0, 0, 0
+		w := newWorld(t, func(o *orgs.Options) {
+			o.Limits.Open = open
+			o.Ready = func(one *orgs.Org) error {
+				mu.Lock()
+				defer mu.Unlock()
+				there++
+				most = max(most, there)
+				one.Work.AtStop("", func() {
+					time.Sleep(time.Second)
+					mu.Lock()
+					defer mu.Unlock()
+					there--
+				})
+				return nil
+			}
+		}, ids...)
+		errs := make([]error, open-1)
+		var all sync.WaitGroup
+		for v := range errs {
+			all.Go(func() {
+				for i := range each {
+					errs[v] = errors.Join(errs[v], w.use(ids[(5*v+i*(v+1))%len(ids)], func(o *orgs.Org) error {
+						now, _ := w.Count()
+						mu.Lock()
+						counted = max(counted, now)
+						mu.Unlock()
+						return mark(o, fmt.Sprintf("v%d-%d", v, i))
+					}))
+				}
+			})
+		}
+		all.Wait()
+		w.must(errors.Join(errs...))
+		if most > open || counted > open {
+			t.Errorf("E12 %d were open at one moment, and %d by the count, want at most %d", most, counted, open)
+		}
+		if _, n := w.Count(); n <= len(ids) {
+			t.Errorf("none was closed to make room, so this tests nothing: %d were opened", n)
+		}
+	})
 }
 
 // TestTheyAreClosedSideBySide, and whoever asked for it is told when all of them are.
@@ -140,9 +239,12 @@ func TestTheRoundsGoOnPastOneThatIsSlowToClose(t *testing.T) { // ORG-AC30, E12
 // TestTheEndDoesNotWaitForOneThatIsSlowToClose for longer than its second.
 func TestTheEndDoesNotWaitForOneThatIsSlowToClose(t *testing.T) { // ORG-AC30, E13
 	t.Parallel()
-	w := newWorld(t, func(o *orgs.Options) { o.Limits.Open = 1 }, "acme", "boxworks", "cargo")
+	w := newWorld(t, func(o *orgs.Options) { o.Limits.Open = 2 }, "acme", "boxworks", "cargo")
 	g := w.slowToClose("acme")
 	defer g.letGo()
+	w.later(idle + time.Second)
+	begin(func() error { w.CloseIdle(); return nil })
+	happens(t, "the closing to begin", g.came)
 	if err := ends(t, "another organization", begin(func() error {
 		return w.use("boxworks", func(o *orgs.Org) error { return mark(o, "b1") })
 	})); err != nil {

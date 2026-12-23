@@ -172,8 +172,8 @@ func TestManyWithEmailsStayUnderTheNumberThatMayBeOpen(t *testing.T) { // ORG-AC
 	}
 	r.settled()
 	f.hasTold("ORG-AC30 of all", want...)
-	if got := most.Load(); got == 0 || got > open+atOnce { // some open while others are being closed
-		t.Errorf("E12 %d were open at one moment, want about %d", got, open)
+	if got := most.Load(); got == 0 || got > open {
+		t.Errorf("E12 %d were open at one moment, want at most %d", got, open)
 	}
 	if got := f.most["email"]; got > atOnce {
 		t.Errorf("ORG-AC20 %d emails were under way at one moment, want at most %d", got, atOnce)

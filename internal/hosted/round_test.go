@@ -47,7 +47,7 @@ func TestTheRoundReachesWhoeverNobodyOpened(t *testing.T) { // ORG-AC23, ORG-AC3
 		f.is(fmt.Sprintf("ORG-AC23 organization %d after months has", n), f.where(n), "m-in in")
 		f.is("E14 its table from before", f.list(n, "SELECT count(*) FROM filter_rules"), "0")
 	}
-	if got := most.Load(); got == 0 || got > open+1 { // one opens while another is being closed
+	if got := most.Load(); got == 0 || got > open {
 		t.Errorf("E12 %d were open at one moment, want at most %d", got, open)
 	}
 	f.roundWas("after it", night)

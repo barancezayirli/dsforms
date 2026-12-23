@@ -463,6 +463,7 @@ type setup struct {
 	letters broadcaster.Mailer
 	clock   func() time.Time // nil is the folder's
 	polls   time.Duration    // how often a sender asks its queue by itself, 0 is as usual
+	still   bool             // no sender asks its queue by itself, not even at first
 }
 
 // starts is a start of the program. Nothing goes on by itself until the test says Start.
@@ -516,6 +517,9 @@ func (f *folder) starts(s setup) *running {
 			if s.letters == nil {
 				w.Mailer = emails{f.outside}
 			}
+			if s.still {
+				w.Work = stopped()
+			}
 			r.StartSender(o, w)
 			return nil
 		}})
@@ -532,6 +536,13 @@ func (f *folder) starts(s setup) *running {
 		}})
 	f.t.Cleanup(r.stops)
 	return r
+}
+
+// stopped is the work of what does nothing by itself.
+func stopped() *underway.Work {
+	w := new(underway.Work)
+	w.Stop()
+	return w
 }
 
 // settled waits until what was begun is done.
