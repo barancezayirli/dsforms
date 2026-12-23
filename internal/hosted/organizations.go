@@ -15,6 +15,7 @@ import (
 	"github.com/barancezayirli/formward/internal/flash"
 	"github.com/barancezayirli/formward/internal/handler"
 	"github.com/barancezayirli/formward/internal/roles"
+	"github.com/barancezayirli/formward/internal/sender"
 	"github.com/barancezayirli/formward/internal/service"
 	"github.com/barancezayirli/formward/internal/sqlfile"
 	"github.com/barancezayirli/formward/internal/store"
@@ -96,51 +97,80 @@ func (o *Organization) people(r *http.Request) (all []service.Membership, me ser
 	return all, me, owners, nil
 }
 
-// telling names the forms whose new messages go to a member, at any address they had here,
-// or nothing.
-func (o *Organization) telling(userID string) (names string, several bool, err error) {
+// telling names the forms whose new messages go to a member, at any address they had here.
+func (o *Organization) telling(userID string) (names []string, err error) {
 	emails, err := o.Main.AddressesOf(o.ID, userID)
 	if err != nil {
-		return "", false, err
+		return nil, err
 	}
 	forms, err := o.Store.FormsTellingAny(emails)
 	if err != nil {
-		return "", false, err
+		return nil, err
 	}
-	all := make([]string, len(forms))
-	for i, f := range forms {
-		all[i] = handler.Isolate(f.Name)
+	for _, f := range forms {
+		names = append(names, f.Name)
 	}
-	return sqlfile.List(all), len(all) > 1, nil
+	return names, nil
+}
+
+// A notice travels in a cookie, which holds little: it names a few forms, each no longer
+// than a name may be, and counts the rest.
+const namedInANotice, nameInANotice = 3, 60
+
+// list is the names of forms in a sentence, each set apart: all of them.
+func list(names []string) string {
+	apart := make([]string, len(names))
+	for i, name := range names {
+		apart[i] = handler.Isolate(name)
+	}
+	return sqlfile.List(apart)
+}
+
+// fewOf is that as a notice has it: the first by name, and the number of the others.
+func fewOf(names []string) string {
+	names = slices.SortedStableFunc(slices.Values(names), func(a, b string) int {
+		return strings.Compare(strings.ToLower(a), strings.ToLower(b))
+	})
+	few := make([]string, 0, namedInANotice+1)
+	for _, name := range names[:min(len(names), namedInANotice)] {
+		few = append(few, handler.Isolate(sender.Cut(name, nameInANotice)))
+	}
+	switch others := len(names) - len(few); {
+	case others == 1:
+		return strings.Join(few, ", ") + " and 1 other"
+	case others > 1:
+		return strings.Join(few, ", ") + " and " + sender.Count(others) + " others"
+	}
+	return sqlfile.List(few)
 }
 
 // willStop is what a question says of the forms that write to whoever is about to be out.
-func willStop(whose, names string, several bool) string {
+func willStop(whose string, names []string) string {
 	switch {
-	case names == "":
+	case len(names) == 0:
 		return ""
-	case several:
-		return " " + whose + " address is taken off " + names + ", which then send no email."
+	case len(names) > 1:
+		return " " + whose + " address is taken off " + list(names) + ", which then send no email."
 	}
-	return " " + whose + " address is taken off " + names + ", which then sends no email."
+	return " " + whose + " address is taken off " + list(names) + ", which then sends no email."
 }
 
 // settle takes the addresses of who is out off the forms, and says what became of the
 // forms named. kind is that of the notice.
-func (o *Organization) settle(whose, names string, several bool) (kind, words string) {
+func (o *Organization) settle(whose string, names []string) (kind, words string) {
 	err := SettleLeavers(o.Main, o.ID, o.Store)
 	if err != nil {
 		log.Print(err) // the night's round tries again
 	}
 	switch {
-	case names == "":
+	case len(names) == 0:
 		return "success", ""
 	case err != nil:
-		return "error", " " + whose + " address could not be taken off " + names + " yet. Change it on each form."
-	case several:
-		return "success", " " + whose + " address was taken off " + names + ", which send no email now."
+		return "error", " " + whose + " address could not be taken off " + fewOf(names) + " yet. Change it on each form."
+	case len(names) > 1:
+		return "success", " " + whose + " address was taken off " + fewOf(names) + ", which send no email now."
 	}
-	return "success", " " + whose + " address was taken off " + names + ", which sends no email now."
+	return "success", " " + whose + " address was taken off " + fewOf(names) + ", which sends no email now."
 }
 
 // Settings shows the organization: to owners and admins with what they may change.
@@ -160,7 +190,7 @@ func (o *Organization) settings(w http.ResponseWriter, r *http.Request, typed *s
 		o.broke(w, err)
 		return
 	}
-	names, several, err := o.telling(me.UserID)
+	names, err := o.telling(me.UserID)
 	if err != nil {
 		o.broke(w, err)
 		return
@@ -170,7 +200,7 @@ func (o *Organization) settings(w http.ResponseWriter, r *http.Request, typed *s
 		Role:  saysOf[me.Role].title + ": read and mark messages",
 		Alone: me.Role == service.Owner && len(owners) == 1,
 		Ask: "You lose access at once, and your tokens and connected apps for it end. Invites you sent that still wait end too. Its forms and messages stay." +
-			willStop("Your", names, several)}
+			willStop("Your", names)}
 	if typed != nil {
 		d.Typed = *typed
 	}
@@ -204,7 +234,7 @@ func (o *Organization) Leave(w http.ResponseWriter, r *http.Request) {
 		o.broke(w, err)
 		return
 	}
-	names, several, err := o.telling(user.ID)
+	names, err := o.telling(user.ID)
 	if err != nil {
 		o.broke(w, err)
 		return
@@ -213,14 +243,13 @@ func (o *Organization) Leave(w http.ResponseWriter, r *http.Request) {
 	case errors.Is(err, service.ErrLastOwner):
 		o.back(w, r, o.Root+"/admin/organization", "error", onlyOwner)
 		return
-	case errors.Is(err, service.ErrNotFound):
-		o.NotFound(w, r)
-		return
+	// Out already, by the same button a moment ago or by somebody else: led on the same way.
+	case errors.Is(err, service.ErrMayNot):
 	case err != nil:
 		o.broke(w, err)
 		return
 	}
-	kind, said := o.settle("Your", names, several)
+	kind, said := o.settle("Your", names)
 	// Out already: whatever fails from here, the next page says so.
 	root := ""
 	next, err := o.Main.LastUsed(user.ID)

@@ -102,9 +102,9 @@ type Accounts struct {
 	mu      sync.Mutex
 	signUps map[string]*signUp  // by the token of the browser that waits
 	used    map[string]usedLink // by the hash of the link
-	// unsent is the invites whose email could not be sent, by organization and address,
-	// and until when that is said.
-	unsent map[string]time.Time
+	// sent is what became of the last email of each invite, by organization and address,
+	// until the invite's time is over.
+	sent map[string]*inviteSent
 }
 
 // New makes the pages and starts what is done for them in the background.
@@ -119,7 +119,7 @@ func New(o Options) *Accounts {
 		fromPlace: ratelimit.NewLimiter(emailsFromPlace, 1, o.Now),
 		signUps:   map[string]*signUp{},
 		used:      map[string]usedLink{},
-		unsent:    map[string]time.Time{},
+		sent:      map[string]*inviteSent{},
 	}
 	for _, g := range []*ratelimit.LoginGuard{a.emails, a.places} {
 		g.StartCleanup(o.Work, 30*time.Minute, 30*time.Minute)
@@ -149,9 +149,9 @@ func (a *Accounts) sweep() {
 			delete(a.signUps, token)
 		}
 	}
-	for key, until := range a.unsent {
-		if now.After(until) {
-			delete(a.unsent, key)
+	for key, one := range a.sent {
+		if now.After(one.until) {
+			delete(a.sent, key)
 		}
 	}
 	for hash, u := range a.used {

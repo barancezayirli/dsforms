@@ -10,6 +10,7 @@ import (
 	"net/url"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/barancezayirli/formward/internal/access"
 	"github.com/barancezayirli/formward/internal/auth"
@@ -29,19 +30,26 @@ func (a *Accounts) noMore(w http.ResponseWriter) {
 		Words: []handler.Piece{{Text: "An invite works once and for 7 days. Ask whoever invited you for a new one."}}})
 }
 
+// inviteSent is the last sending of an invite to an address.
+type inviteSent struct {
+	failed bool
+	until  time.Time // of the invite it was for
+}
+
 // sendInvite sends the email of an invite after the answer, and keeps for the page of the
 // members whether it went out.
 func (a *Accounts) sendInvite(organization, to string, e email) {
 	key := organization + "\x00" + countedAs(to)
+	mine := &inviteSent{until: a.Now().Add(inviteLife)}
 	a.mu.Lock()
-	delete(a.unsent, key)
+	a.sent[key] = mine // a later one takes its place, and what becomes of this is told no more
 	a.mu.Unlock()
 	a.Work.Go("email", func() {
 		if err := a.mail(to, e); err != nil {
 			log.Printf("the email of an invite was not sent: %v", err)
 			a.mu.Lock()
 			defer a.mu.Unlock()
-			a.unsent[key] = a.Now().Add(inviteLife)
+			mine.failed = true
 		}
 	})
 }
@@ -49,8 +57,8 @@ func (a *Accounts) sendInvite(organization, to string, e email) {
 func (a *Accounts) inviteFailed(organization, to string) bool {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	_, failed := a.unsent[organization+"\x00"+countedAs(to)]
-	return failed
+	one := a.sent[organization+"\x00"+countedAs(to)]
+	return one != nil && one.failed
 }
 
 // keepInvite takes the secret of a link out of its address. It looks nothing up, so that

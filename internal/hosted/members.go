@@ -96,7 +96,7 @@ func (o *Organization) Members(w http.ResponseWriter, r *http.Request) {
 		row := handler.PersonRow{ID: one.UserID, Email: one.Email, You: one.UserID == me.UserID, Says: saysOf[one.Role].title,
 			Joined: one.Since.Format("Jan 2, 2006")}
 		if !row.You && (owner || one.Role != service.Owner) {
-			names, several, err := o.telling(one.UserID)
+			names, err := o.telling(one.UserID)
 			if err != nil {
 				o.broke(w, err)
 				return
@@ -104,7 +104,7 @@ func (o *Organization) Members(w http.ResponseWriter, r *http.Request) {
 			row.Remove = true
 			row.Roles = choices(owner, one.Role)
 			row.Ask = "They lose access to " + handler.Isolate(organization.Name) + " at once, and their tokens and connected apps for it end. Its forms and messages stay." +
-				willStop("Their", names, several)
+				willStop("Their", names)
 		}
 		d.Rows = append(d.Rows, row)
 	}
@@ -234,8 +234,8 @@ func (o *Organization) SendInvite(w http.ResponseWriter, r *http.Request) {
 }
 
 // waitingInvite is the invite that an address names, and answers where it is none or is not
-// the asker's to touch.
-func (o *Organization) waitingInvite(w http.ResponseWriter, r *http.Request) (service.Invite, []string, bool) {
+// the asker's to touch: none answers for one that is not there.
+func (o *Organization) waitingInvite(w http.ResponseWriter, r *http.Request, none http.HandlerFunc) (service.Invite, []string, bool) {
 	all, _, owners, err := o.people(r)
 	var invites []service.Invite
 	if err == nil {
@@ -247,7 +247,7 @@ func (o *Organization) waitingInvite(w http.ResponseWriter, r *http.Request) (se
 	}
 	i := slices.IndexFunc(invites, func(one service.Invite) bool { return one.ID == chi.URLParam(r, "id") })
 	if i < 0 {
-		o.NotFound(w, r)
+		none(w, r)
 		return service.Invite{}, nil, false
 	}
 	if ownersSent(all, invites[i]) && !o.Can(r, roles.Owners) {
@@ -259,7 +259,7 @@ func (o *Organization) waitingInvite(w http.ResponseWriter, r *http.Request) (se
 
 // InviteAgain sends a new link in place of the one that waits.
 func (o *Organization) InviteAgain(w http.ResponseWriter, r *http.Request) {
-	one, owners, ok := o.waitingInvite(w, r)
+	one, owners, ok := o.waitingInvite(w, r, o.NotFound)
 	if !ok {
 		return
 	}
@@ -278,28 +278,31 @@ func (o *Organization) InviteAgain(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// InviteBack takes an invite back, so that its link ends.
+// takenBack leads on from an invite that is taken back, whoever did it.
+func (o *Organization) takenBack(w http.ResponseWriter, r *http.Request, which string) {
+	o.back(w, r, o.Root+"/admin/members", "success", "The invite"+which+" was taken back.")
+}
+
+// InviteBack takes an invite back, so that its link ends. One that is not there is done.
 func (o *Organization) InviteBack(w http.ResponseWriter, r *http.Request) {
-	one, owners, ok := o.waitingInvite(w, r)
+	one, owners, ok := o.waitingInvite(w, r, func(w http.ResponseWriter, r *http.Request) { o.takenBack(w, r, "") })
 	if !ok {
 		return
 	}
 	user, _ := auth.UserFromContext(r.Context())
-	found, err := o.Main.TakeBackInvite(o.ID, one.ID, user.ID)
+	_, err := o.Main.TakeBackInvite(o.ID, one.ID, user.ID)
 	switch {
 	case errors.Is(err, service.ErrOwnersInvite):
 		o.back(w, r, o.Root+"/admin/members", "error", ownersOnly(owners))
 	case err != nil:
 		o.broke(w, err)
-	case !found:
-		o.NotFound(w, r)
 	default:
-		o.back(w, r, o.Root+"/admin/members", "success", "The invite to "+one.Email+" was taken back.")
+		o.takenBack(w, r, " to "+one.Email)
 	}
 }
 
-// member is the one that an address names, and answers where there is none.
-func (o *Organization) member(w http.ResponseWriter, r *http.Request) (one service.Membership, owners []string, ok bool) {
+// member is the one that an address names: none answers where there is no such member.
+func (o *Organization) member(w http.ResponseWriter, r *http.Request, none http.HandlerFunc) (one service.Membership, owners []string, ok bool) {
 	all, _, owners, err := o.people(r)
 	if err != nil {
 		o.broke(w, err)
@@ -307,7 +310,7 @@ func (o *Organization) member(w http.ResponseWriter, r *http.Request) (one servi
 	}
 	i := slices.IndexFunc(all, func(m service.Membership) bool { return m.UserID == chi.URLParam(r, "id") })
 	if i < 0 {
-		o.NotFound(w, r)
+		none(w, r)
 		return one, nil, false
 	}
 	return all[i], owners, true
@@ -331,7 +334,7 @@ func (o *Organization) refusedChange(w http.ResponseWriter, r *http.Request, own
 
 // SetRole gives a member another role.
 func (o *Organization) SetRole(w http.ResponseWriter, r *http.Request) {
-	one, owners, ok := o.member(w, r)
+	one, owners, ok := o.member(w, r, o.NotFound)
 	if !ok {
 		return
 	}
@@ -349,13 +352,21 @@ func (o *Organization) SetRole(w http.ResponseWriter, r *http.Request) {
 	o.back(w, r, o.Root+"/admin/members", "success", one.Email+" is now "+says.one+".")
 }
 
-// Remove takes a member out.
+// removed leads on from somebody who is out, whoever took them out. What their going left
+// to do on the forms is done where the one who did it got no further.
+func (o *Organization) removed(w http.ResponseWriter, r *http.Request, who string, names []string) {
+	kind, said := o.settle("Their", names)
+	o.back(w, r, o.Root+"/admin/members", kind, who+" was removed."+said)
+}
+
+// Remove takes a member out. One who is no member is done.
 func (o *Organization) Remove(w http.ResponseWriter, r *http.Request) {
-	one, owners, ok := o.member(w, r)
+	gone := func(w http.ResponseWriter, r *http.Request) { o.removed(w, r, "The member", nil) }
+	one, owners, ok := o.member(w, r, gone)
 	if !ok {
 		return
 	}
-	names, several, err := o.telling(one.UserID)
+	names, err := o.telling(one.UserID)
 	if err != nil {
 		o.broke(w, err)
 		return
@@ -365,10 +376,12 @@ func (o *Organization) Remove(w http.ResponseWriter, r *http.Request) {
 		o.Leave(w, r) // one's own removal is leaving
 		return
 	}
-	if err := o.Main.RemoveMember(o.ID, one.UserID, user.ID); err != nil {
+	switch err := o.Main.RemoveMember(o.ID, one.UserID, user.ID); {
+	case errors.Is(err, service.ErrNotFound): // taken out a moment ago
+		gone(w, r)
+	case err != nil:
 		o.refusedChange(w, r, owners, err)
-		return
+	default:
+		o.removed(w, r, one.Email, names)
 	}
-	kind, said := o.settle("Their", names, several)
-	o.back(w, r, o.Root+"/admin/members", kind, one.Email+" was removed."+said)
 }
