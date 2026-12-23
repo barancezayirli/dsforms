@@ -139,6 +139,8 @@ func asksInTrouble(t *testing.T, h *hosted) map[string]inTrouble {
 	const page = "/admin/forms/zz-box-f"
 	must(t, ben.get(ben.root+page), http.StatusOK)
 	must(t, mia.get(ben.root+page), http.StatusOK)
+	h.usedLast(h.ben, h.box) // or an old link leads elsewhere
+	h.usedLast(h.mia, h.box)
 	login := must(t, newVisitor(t, h).get(ben.root+"/admin/login"), http.StatusOK)
 	return map[string]inTrouble{
 		"a member": {3, func() answer { return ben.get(ben.root + page) },
@@ -171,8 +173,10 @@ func TestNobodyGetsInByARuleThatCouldNotBeRead(t *testing.T) { // ORG-AC19, E15
 			h := theService(t, nil)
 			ask := asksInTrouble(t, h)[who]
 			var a answer
+			// What an answer leaves to be written belongs to it, and not to the next one.
+			do := func() { a = ask.do(); h.settled() }
 			q := dbfail.Watch(t, h.main.DB())
-			if n := q.Each(t, func() { a = ask.do() }, func(refused string) {
+			if n := q.Each(t, do, func(refused string) {
 				if a.status < 500 && !ask.well(a) {
 					t.Errorf("E15 %s, %s gets %d to %q: %.200q", refused, who, a.status, a.to, a.words)
 				}
@@ -185,7 +189,7 @@ func TestNobodyGetsInByARuleThatCouldNotBeRead(t *testing.T) { // ORG-AC19, E15
 			if !ask.well(a) {
 				t.Errorf("E15 when it can be read again %s gets %d to %q", who, a.status, a.to)
 			}
-			q.During(func(int) bool { return true }, func() { a = ask.do() })
+			q.During(func(int) bool { return true }, do)
 			if a.status < 500 {
 				t.Errorf("E15 with nothing of it %s gets %d to %q", who, a.status, a.to)
 			}

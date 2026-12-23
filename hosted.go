@@ -58,7 +58,7 @@ func serveHosted(cfg config.Config) {
 
 	sending, cutSending := context.WithCancel(context.Background())
 	defer cutSending()
-	d := newDoor(hostedDeps{cfg: cfg, main: db, templates: templates, webhook: webhook.NewSender(), work: work, sending: sending, limits: orgs.Usual})
+	d := newDoor(hostedDeps{cfg: cfg, main: db, templates: templates, work: work, sending: sending, limits: orgs.Usual})
 	// Each closing writes a log into its data file.
 	defer func() {
 		if err := errors.Join(d.orgs.Close(), db.Close()); err != nil {
@@ -76,7 +76,7 @@ type hostedDeps struct {
 	cfg       config.Config
 	main      *service.Main
 	templates map[string]*template.Template
-	webhook   handler.WebhookSender
+	guard     webhook.Guard // how a webhook finds and reaches its address; nil parts are the system's
 	work      *underway.Work
 	sending   context.Context // ends the emails that a stop can't wait for; nil is none
 	limits    orgs.Limits
@@ -100,6 +100,8 @@ type hosting struct {
 	signIns          handler.AuthHandler // of the whole service, given the root of each request
 	// senders is kept here, so that it stays while a database is closed.
 	senders *screen.Repeats
+	// webhook is the one sender of every organization, behind the guard.
+	webhook handler.WebhookSender
 }
 
 // noCounts fills the sidebar of a page that has none.
@@ -123,6 +125,9 @@ func newDoor(d hostedDeps) *door {
 	base := handler.Base{Nav: noCounts{}, SecretKey: d.cfg.SecretKey, BaseURL: d.cfg.BaseURL, Version: version,
 		AssetVer: assetVersion(), Templates: d.templates, Root: root, Hosted: true}
 
+	// Whoever signs up chooses the address a webhook calls.
+	d.guard.Own = d.cfg.Hosted.Own
+
 	h := &hosting{
 		hostedDeps: d,
 		visitors:   handler.VisitorPages{Templates: d.templates, AssetVer: base.AssetVer},
@@ -130,6 +135,7 @@ func newDoor(d hostedDeps) *door {
 		refused:    limit(mcpRateBurst, mcpRatePerMinute),
 		signIns:    handler.AuthHandler{Base: base, Store: d.main, LoginGuard: guard},
 		senders:    screen.NewRepeats(sendersKnown, d.now),
+		webhook:    webhook.NewGuardedSender(d.guard),
 	}
 	h.orgs = orgs.New(orgs.Options{Dir: d.cfg.Hosted.Dir, Limits: d.limits, Now: d.now, Work: d.work, IDs: h.ids, Ready: h.ready})
 
