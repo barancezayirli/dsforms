@@ -97,14 +97,23 @@ type Exception struct {
 	LastDay time.Time
 }
 
+// NewException makes one of a change that Check takes and of a last day; without
+// either it is refused by name. What is read from where it is kept comes through
+// here too, so a broken one is an error and never a silent one.
+func NewException(c Change, lastDay time.Time) (Exception, error) { panic("todo") }
+
+// InForce is what an organization has now: its plan with its exception. Only it
+// answers, so nobody can ask the plan and forget the exception.
+type InForce struct{ Plan }
+
 // Effective is what holds at the time now. The zero Exception changes nothing.
-func Effective(p Plan, e Exception, now time.Time) Plan {
+func Effective(p Plan, e Exception, now time.Time) InForce {
 	year, month, day := e.LastDay.UTC().Date()
 	over := time.Date(year, month, day+1, 0, 0, 0, 0, time.UTC)
 	if e.LastDay.IsZero() || !now.Before(over) {
-		return p
+		return InForce{p}
 	}
-	return e.over(p)
+	return InForce{e.over(p)}
 }
 
 // Month is the calendar month in UTC that now is in, as "2027-01": what counts
@@ -127,6 +136,9 @@ const (
 	Held     Limit = "held" // held messages that can be read: as many as the plan has messages
 )
 
+// AllLimits is every Limit there is.
+var AllLimits []Limit // todo
+
 // Usage is what an organization uses: forms and people now, messages in one month.
 type Usage struct {
 	Forms    int
@@ -140,8 +152,11 @@ type Usage struct {
 type Room struct {
 	Limit     Limit
 	Used, Of  int
-	Unlimited bool // no limit at all; Of says nothing then
+	unlimited bool // only NoLimits sets it
 }
+
+// Unlimited says that there is no limit at all. Of says nothing then.
+func (r Room) Unlimited() bool { panic("todo") }
 
 // Room is the answer for one limit. A limit it does not know has no room.
 func (p Plan) Room(l Limit, u Usage) Room {
@@ -161,12 +176,12 @@ func (p Plan) Room(l Limit, u Usage) Room {
 
 // Full says that nothing more fits: no other form or person may be added, the
 // next message waits, the next held one can't be read.
-func (r Room) Full() bool { return !r.Unlimited && r.Used >= r.Of }
+func (r Room) Full() bool { return !r.unlimited && r.Used >= r.Of }
 
 // Near says that four fifths or more are used. A limit of 0 is never near.
 func (r Room) Near() bool {
 	// Of-Of/5 is four fifths of Of, rounded up, and no number is too big for it.
-	return !r.Unlimited && r.Of > 0 && r.Used >= r.Of-r.Of/5
+	return !r.unlimited && r.Of > 0 && r.Used >= r.Of-r.Of/5
 }
 
 // Fits is how many of n more there is room for.
@@ -174,7 +189,7 @@ func (r Room) Fits(n int) int {
 	switch {
 	case n <= 0:
 		return 0
-	case r.Unlimited:
+	case r.unlimited:
 		return n
 	case r.Full():
 		return 0
@@ -187,5 +202,5 @@ type NoLimits struct{}
 
 // Room has no limit, whatever is used.
 func (NoLimits) Room(l Limit, u Usage) Room {
-	return Room{Limit: l, Used: Plan{}.Room(l, u).Used, Unlimited: true}
+	return Room{Limit: l, Used: Plan{}.Room(l, u).Used, unlimited: true}
 }

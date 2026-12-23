@@ -1,7 +1,7 @@
 package mcpserver
 
 import (
-	"go/ast"
+	"maps"
 	"slices"
 	"strings"
 	"testing"
@@ -153,84 +153,15 @@ func TestEveryScopeIsDescribed(t *testing.T) {
 func TestAllScopesIsComplete(t *testing.T) {
 	t.Parallel()
 
-	_, files := astcheck.Package(t, ".")
-	declared := map[string]bool{}
-	for _, f := range files {
-		for _, decl := range f.Decls {
-			gen, ok := decl.(*ast.GenDecl)
-			if !ok {
-				continue
-			}
-			for _, spec := range gen.Specs {
-				vs, ok := spec.(*ast.ValueSpec)
-				if !ok {
-					continue
-				}
-				// Only constants whose declared type is Scope.
-				ident, ok := vs.Type.(*ast.Ident)
-				if !ok || ident.Name != "Scope" {
-					continue
-				}
-				for _, name := range vs.Names {
-					declared[name.Name] = true
-				}
-			}
-		}
+	declared := slices.Sorted(maps.Values(astcheck.Constants(t, ".", "Scope")))
+	var listed []string
+	for _, s := range AllScopes {
+		listed = append(listed, string(s))
 	}
-
-	if len(declared) == 0 {
-		t.Fatal("the scan found no `X Scope = \"...\"` constants; it has stopped matching and this test now requires nothing")
+	slices.Sort(listed)
+	if !slices.Equal(listed, declared) {
+		t.Errorf("the source declares the scopes %v but AllScopes lists %v", declared, listed)
 	}
-	if len(declared) != len(AllScopes) {
-		t.Errorf("the source declares %d Scope constants (%v) but AllScopes lists %d (%v)",
-			len(declared), keys(declared), len(AllScopes), AllScopes)
-	}
-}
-
-// TestAllScopesIsCompleteDetectorFires is the positive control for the scan
-// above. A structural test passes in two different worlds — the property holds,
-// or the matcher has quietly died — and only a fixture that must trip it tells
-// them apart.
-func TestAllScopesIsCompleteDetectorFires(t *testing.T) {
-	t.Parallel()
-
-	hasScopeConst := func(f *ast.File) bool {
-		found := false
-		ast.Inspect(f, func(n ast.Node) bool {
-			vs, ok := n.(*ast.ValueSpec)
-			if !ok {
-				return true
-			}
-			if ident, ok := vs.Type.(*ast.Ident); ok && ident.Name == "Scope" {
-				found = true
-			}
-			return true
-		})
-		return found
-	}
-
-	astcheck.Detector{
-		Name:  "a constant declared with type Scope",
-		Match: hasScopeConst,
-		Positive: map[string]string{
-			"a scope constant":     "package p\nconst ScopeRead Scope = \"read\"\n",
-			"inside a const block": "package p\nconst (\n\tScopeRead Scope = \"read\"\n)\n",
-		},
-		Negative: map[string]string{
-			"an untyped constant": "package p\nconst ScopeRead = \"read\"\n",
-			"a different type":    "package p\nconst CheckMarkup Check = \"markup\"\n",
-			"a variable":          "package p\nvar AllScopes = []Scope{ScopeRead}\n",
-		},
-	}.Verify(t)
-}
-
-func keys(m map[string]bool) []string {
-	out := make([]string, 0, len(m))
-	for k := range m {
-		out = append(out, k)
-	}
-	slices.Sort(out)
-	return out
 }
 
 // TestEveryScopeStatesItsRisk. Describe says what a scope lets a client do;

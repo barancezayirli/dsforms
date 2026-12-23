@@ -2,13 +2,16 @@ package plan_test
 
 import (
 	"fmt"
+	"maps"
 	"math"
 	"math/big"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/barancezayirli/formward/internal/astcheck"
 	"github.com/barancezayirli/formward/internal/plan"
 )
 
@@ -20,25 +23,41 @@ var (
 
 func set[T any](v T) *T { return &v }
 
-// all is a change that says everything p has.
-func all(p plan.Plan) plan.Change {
-	return plan.Change{
-		Forms: set(p.Forms), Users: set(p.Users), Messages: set(p.Messages), HeldDays: set(p.HeldDays),
-		Notices: set(p.Notices), WaitlistMail: set(p.WaitlistMail), Agents: set(p.Agents),
+// settings is every setting of a Change, by the name of its field. The tests ask
+// the type, so a setting that is added later is in each of them.
+func settings() []reflect.StructField { return reflect.VisibleFields(reflect.TypeFor[plan.Change]()) }
+
+// says is c with one setting said: v, or left out when v is nil.
+func says(c plan.Change, field string, v any) plan.Change {
+	f := reflect.ValueOf(&c).Elem().FieldByName(field)
+	f.SetZero()
+	if v != nil {
+		f.Set(reflect.New(f.Type().Elem()))
+		f.Elem().Set(reflect.ValueOf(v))
 	}
+	return c
 }
 
-var numbers = map[string]func(*plan.Change) **int{
-	"forms":    func(c *plan.Change) **int { return &c.Forms },
-	"users":    func(c *plan.Change) **int { return &c.Users },
-	"messages": func(c *plan.Change) **int { return &c.Messages },
-	"helddays": func(c *plan.Change) **int { return &c.HeldDays },
+// all is a change that says everything p has.
+func all(p plan.Plan) (c plan.Change) {
+	for _, f := range settings() {
+		c = says(c, f.Name, reflect.ValueOf(p).FieldByName(f.Name).Interface())
+	}
+	return c
 }
 
-var switches = map[string]func(*plan.Change) **bool{
-	"notices":      func(c *plan.Change) **bool { return &c.Notices },
-	"waitlistmail": func(c *plan.Change) **bool { return &c.WaitlistMail },
-	"agents":       func(c *plan.Change) **bool { return &c.Agents },
+func isNumber(f reflect.StructField) bool { return f.Type == reflect.TypeFor[*int]() }
+
+// inEachZone runs a check on a computer that stands on UTC, east and west of it. The
+// zone is one for the whole program, so such a test is not parallel: Go runs it
+// before those that are.
+func inEachZone(t *testing.T, check func(*testing.T)) {
+	before := time.Local
+	t.Cleanup(func() { time.Local = before })
+	for _, zone := range []*time.Location{time.UTC, time.FixedZone("east", 14*3600), time.FixedZone("west", -11*3600)} {
+		time.Local = zone
+		t.Run(zone.String(), check)
+	}
 }
 
 // refusesOnly checks that err names one setting and no other, however it writes it.
@@ -49,14 +68,9 @@ func refusesOnly(t *testing.T, err error, name string) {
 	}
 	said := strings.NewReplacer(" ", "", "-", "", "_", "").Replace(strings.ToLower(err.Error()))
 	var named []string
-	for n := range numbers {
-		if strings.Contains(said, n) {
-			named = append(named, n)
-		}
-	}
-	for n := range switches {
-		if strings.Contains(said, n) {
-			named = append(named, n)
+	for _, n := range append(settings(), reflect.StructField{Name: "LastDay"}) {
+		if strings.Contains(said, strings.ToLower(n.Name)) {
+			named = append(named, n.Name)
 		}
 	}
 	if !slices.Equal(named, []string{name}) {
@@ -90,52 +104,115 @@ func TestAPlanIsWhatWasSet(t *testing.T) { // ORG-AC17, ORG-R10
 
 func TestAPlanWithASettingLeftOutIsNoPlan(t *testing.T) { // ORG-AC17
 	t.Parallel()
-	refused := func(name string, c plan.Change) {
-		t.Run(name, func(t *testing.T) {
-			got, err := plan.New("Big", c)
-			refusesOnly(t, err, name)
+	for _, f := range settings() {
+		t.Run(f.Name, func(t *testing.T) {
+			got, err := plan.New("Big", says(all(large), f.Name, nil))
+			refusesOnly(t, err, f.Name)
 			if got != (plan.Plan{}) {
 				t.Errorf("a refused plan came back as %+v", got)
 			}
 		})
 	}
-	for name, field := range numbers {
-		c := all(large)
-		*field(&c) = nil
-		refused(name, c)
-	}
-	for name, field := range switches {
-		c := all(large)
-		*field(&c) = nil
-		refused(name, c)
-	}
 }
 
-func TestANumberBelowZeroIsRefused(t *testing.T) { // ORG-AC17
+func TestANumberOutOfBoundsIsRefused(t *testing.T) { // ORG-AC17, ORG-R14
 	t.Parallel()
-	for name, field := range numbers {
-		for _, n := range []int{-1, math.MinInt} {
-			t.Run(fmt.Sprint(name, n), func(t *testing.T) {
-				c := all(large)
-				*field(&c) = &n
-				got, err := plan.New("Big", c)
-				refusesOnly(t, err, name)
+	day := at(t, "2027-03-10T12:00:00Z")
+	numbers := 0
+	for _, f := range settings() {
+		if !isNumber(f) {
+			continue
+		}
+		numbers++
+		refused, taken := []int{-1, math.MinInt}, []int{0, 1, 3650}
+		if f.Name == "HeldDays" {
+			refused = append(refused, 3651, math.MaxInt)
+		} else {
+			taken = append(taken, 3651, math.MaxInt)
+		}
+		for _, n := range refused {
+			t.Run(fmt.Sprint(f.Name, n), func(t *testing.T) {
+				got, err := plan.New("Big", says(all(large), f.Name, n))
+				refusesOnly(t, err, f.Name)
 				if got != (plan.Plan{}) {
 					t.Errorf("a refused plan came back as %+v", got)
 				}
-				var one plan.Change
-				*field(&one) = &n
-				refusesOnly(t, one.Check(), name)
+				one := says(plan.Change{}, f.Name, n)
+				refusesOnly(t, one.Check(), f.Name)
+				e, err := plan.NewException(one, day)
+				refusesOnly(t, err, f.Name)
+				if e != (plan.Exception{}) {
+					t.Errorf("a refused exception came back as %+v", e)
+				}
 			})
 		}
-		var none plan.Change
-		*field(&none) = set(0)
-		if err := none.Check(); err != nil {
-			t.Errorf("0 for %s was refused: %v", name, err)
+		for _, n := range taken {
+			if err := says(plan.Change{}, f.Name, n).Check(); err != nil {
+				t.Errorf("%d for %s was refused: %v", n, f.Name, err)
+			}
+			if _, err := plan.New("Big", says(all(large), f.Name, n)); err != nil {
+				t.Errorf("a plan with %d for %s was refused: %v", n, f.Name, err)
+			}
 		}
+	}
+	if numbers == 0 {
+		t.Fatal("no number was found among the settings")
 	}
 	if err := (plan.Change{}).Check(); err != nil {
 		t.Errorf("a change that leaves everything as it is was refused: %v", err)
+	}
+}
+
+func TestAnExceptionNeedsALastDay(t *testing.T) { // ORG-AC17
+	t.Parallel()
+	more := plan.Change{Forms: set(9)}
+	e, err := plan.NewException(more, time.Time{})
+	refusesOnly(t, err, "LastDay")
+	if e != (plan.Exception{}) {
+		t.Errorf("a refused exception came back as %+v", e)
+	}
+	e, err = plan.NewException(more, at(t, "2027-01-31T09:00:00Z"))
+	if err != nil {
+		t.Fatalf("an exception with a last day was refused: %v", err)
+	}
+	with := small
+	with.Forms = 9
+	for now, want := range map[string]plan.Plan{"2027-01-31T23:59:59Z": with, "2027-02-01T00:00:00Z": small} {
+		if got := plan.Effective(small, e, at(t, now)).Plan; got != want {
+			t.Errorf("at %s: %+v, want %+v", now, got, want)
+		}
+	}
+}
+
+// Each setting of a Plan can be said by a Change, and is where a Change says it, so
+// that no setting added later is forgotten in one of the two.
+func TestEverySettingIsKnownEverywhere(t *testing.T) { // ORG-AC17, ORG-R10
+	t.Parallel()
+	inPlan := map[string]reflect.Type{}
+	for _, f := range reflect.VisibleFields(reflect.TypeFor[plan.Plan]()) {
+		if f.Name != "Name" {
+			inPlan[f.Name] = reflect.PointerTo(f.Type)
+		}
+	}
+	inChange := map[string]reflect.Type{}
+	for _, f := range settings() {
+		inChange[f.Name] = f.Type
+	}
+	if len(inPlan) == 0 || !maps.Equal(inPlan, inChange) {
+		t.Fatalf("a Plan has the settings %v, a Change says %v", inPlan, inChange)
+	}
+	day := at(t, "2027-03-10T12:00:00Z")
+	for _, f := range settings() {
+		var v any = true
+		if isNumber(f) {
+			v = 9
+		}
+		var want plan.Plan
+		reflect.ValueOf(&want).Elem().FieldByName(f.Name).Set(reflect.ValueOf(v))
+		e := plan.Exception{Change: says(plan.Change{}, f.Name, v), LastDay: day}
+		if got := plan.Effective(plan.Plan{}, e, day).Plan; got != want {
+			t.Errorf("an exception for %s alone gives %+v, want %+v", f.Name, got, want)
+		}
 	}
 }
 
@@ -162,11 +239,11 @@ func TestAnExceptionChangesOnlyWhatItNames(t *testing.T) { // ORG-AC17, ORG-R10
 	} {
 		want := small
 		tt.want(&want)
-		if got := plan.Effective(small, plan.Exception{Change: tt.change, LastDay: day}, day); got != want {
+		if got := plan.Effective(small, plan.Exception{Change: tt.change, LastDay: day}, day).Plan; got != want {
 			t.Errorf("%s: %+v, want %+v", tt.name, got, want)
 		}
 	}
-	if got := plan.Effective(small, plan.Exception{}, day); got != small {
+	if got := plan.Effective(small, plan.Exception{}, day).Plan; got != small {
 		t.Errorf("without an exception: %+v, want the plan %+v", got, small)
 	}
 }
@@ -183,14 +260,17 @@ func TestAnExceptionIsForOneOrganizationAlone(t *testing.T) { // ORG-AC17
 	}{{"first", plan.Exception{}, 2}, {"second", extra, 9}, {"third", plan.Exception{}, 2}, {"first again", plan.Exception{}, 2}} {
 		want := small
 		want.Forms = tt.forms
-		if got := plan.Effective(shared, tt.exception, now); got != want {
+		if got := plan.Effective(shared, tt.exception, now).Plan; got != want {
 			t.Errorf("the %s organization has %+v, want %+v", tt.org, got, want)
 		}
 	}
 }
 
-func TestAnExceptionHoldsThroughItsLastDayInUTC(t *testing.T) { // ORG-AC17
-	t.Parallel()
+func TestAnExceptionHoldsThroughItsLastDayInUTC(t *testing.T) {
+	inEachZone(t, anExceptionHoldsThroughItsLastDayInUTC)
+} // ORG-AC17
+
+func anExceptionHoldsThroughItsLastDayInUTC(t *testing.T) {
 	for _, tt := range []struct {
 		name, lastDay, now string
 		holds              bool
@@ -217,19 +297,22 @@ func TestAnExceptionHoldsThroughItsLastDayInUTC(t *testing.T) { // ORG-AC17
 			want.Forms, want.Agents = 9, false
 		}
 		e := plan.Exception{Change: plan.Change{Forms: set(9), Agents: set(false)}, LastDay: at(t, tt.lastDay)}
-		if got := plan.Effective(small, e, at(t, tt.now)); got != want {
+		if got := plan.Effective(small, e, at(t, tt.now)).Plan; got != want {
 			t.Errorf("%s: last day %s, now %s: %+v, want %+v", tt.name, tt.lastDay, tt.now, got, want)
 		}
 	}
 	forgotten := plan.Exception{Change: plan.Change{Forms: set(9)}}
-	if got := plan.Effective(small, forgotten, at(t, "2027-01-31T00:00:00Z")); got != small {
+	if got := plan.Effective(small, forgotten, at(t, "2027-01-31T00:00:00Z")).Plan; got != small {
 		t.Errorf("an exception without a last day holds: %+v, want the plan", got)
 	}
 }
 
 // Design E10: what is there stays, and nothing new fits until it is under the plan again.
-func TestWhenAnExceptionIsOverTheRoomIsThatOfASmallerPlan(t *testing.T) { // ORG-AC17
-	t.Parallel()
+func TestWhenAnExceptionIsOverTheRoomIsThatOfASmallerPlan(t *testing.T) {
+	inEachZone(t, whenAnExceptionIsOverTheRoomIsThatOfASmallerPlan)
+} // ORG-AC17
+
+func whenAnExceptionIsOverTheRoomIsThatOfASmallerPlan(t *testing.T) {
 	e := plan.Exception{Change: plan.Change{Forms: set(9)}, LastDay: at(t, "2027-01-31T00:00:00Z")}
 	used := plan.Usage{Forms: 7}
 	before := plan.Effective(small, e, at(t, "2027-01-31T23:59:59Z")).Room(plan.Forms, used)
@@ -242,8 +325,11 @@ func TestWhenAnExceptionIsOverTheRoomIsThatOfASmallerPlan(t *testing.T) { // ORG
 	}
 }
 
-func TestTheMonthIsTheCalendarMonthInUTC(t *testing.T) { // ORG-R12, ORG-AC17
-	t.Parallel()
+func TestTheMonthIsTheCalendarMonthInUTC(t *testing.T) {
+	inEachZone(t, theMonthIsTheCalendarMonthInUTC)
+} // ORG-R12, ORG-AC17
+
+func theMonthIsTheCalendarMonthInUTC(t *testing.T) {
 	for _, tt := range []struct{ now, month, next string }{
 		{"2026-12-31T23:59:59.999999999Z", "2026-12", "2027-01-01T00:00:00Z"},
 		{"2027-01-01T00:00:00Z", "2027-01", "2027-02-01T00:00:00Z"},
@@ -271,7 +357,7 @@ func TestEachAnswerNamesItsLimitAndHasItsNumber(t *testing.T) { // ORG-AC17, ORG
 		{Limit: plan.Messages, Used: 5, Of: 6},
 		{Limit: plan.Held, Used: 7, Of: 6}, // as many as the plan has messages, never the days
 	} {
-		if got := small.Room(want.Limit, used); got != want {
+		if got := (plan.InForce{Plan: small}).Room(want.Limit, used); got != want {
 			t.Errorf("%s: %+v, want %+v", want.Limit, got, want)
 		}
 	}
@@ -310,7 +396,7 @@ func TestTheEdgesOfALimit(t *testing.T) { // ORG-AC17, ORG-AC18, ORG-AC24
 		{70, 70, true, true},
 		{70, 900, true, true},
 	} {
-		p := plan.Plan{Name: "Big", Forms: tt.of, Users: tt.of, Messages: tt.of}
+		p := plan.InForce{Plan: plan.Plan{Name: "Big", Forms: tt.of, Users: tt.of, Messages: tt.of}}
 		used := plan.Usage{Forms: tt.used, Users: tt.used, Messages: tt.used, Held: tt.used}
 		for _, l := range []plan.Limit{plan.Forms, plan.Users, plan.Messages, plan.Held} {
 			r := p.Room(l, used)
@@ -342,7 +428,7 @@ func TestAsManyAsFitAndNoMore(t *testing.T) { // ORG-AC17, ORG-AC18, ORG-AC19, O
 		{"fewer than none asked for", 70, 0, -3, 0},
 		{"fewer than none when it is over", 6, 9, -1, 0},
 	} {
-		r := plan.Plan{Name: "Big", Messages: tt.of}.Room(plan.Messages, plan.Usage{Messages: tt.used})
+		r := plan.InForce{Plan: plan.Plan{Name: "Big", Messages: tt.of}}.Room(plan.Messages, plan.Usage{Messages: tt.used})
 		if got := r.Fits(tt.n); got != tt.want {
 			t.Errorf("%s: %d of %d used, %d of %d fit, want %d", tt.name, tt.used, tt.of, got, tt.n, tt.want)
 		}
@@ -351,7 +437,7 @@ func TestAsManyAsFitAndNoMore(t *testing.T) { // ORG-AC17, ORG-AC18, ORG-AC19, O
 
 func TestAPlanOfThreeMessages(t *testing.T) { // ORG-AC17, ORG-AC24
 	t.Parallel()
-	p := plan.Plan{Name: "Small", Messages: 3}
+	p := plan.InForce{Plan: plan.Plan{Name: "Small", Messages: 3}}
 	accepted := 0
 	for i, want := range []struct{ waits, nearAfter bool }{{false, false}, {false, false}, {false, true}, {true, true}, {true, true}} {
 		waits := p.Room(plan.Messages, plan.Usage{Messages: accepted}).Full()
@@ -373,7 +459,7 @@ func TestAPlanOfThreeMessages(t *testing.T) { // ORG-AC17, ORG-AC24
 func TestTheAnswersHoldForEveryNumber(t *testing.T) { // ORG-AC17
 	t.Parallel()
 	check := func(of, used, n int) {
-		r := plan.Plan{Name: "Big", Messages: of}.Room(plan.Messages, plan.Usage{Messages: used})
+		r := plan.InForce{Plan: plan.Plan{Name: "Big", Messages: of}}.Room(plan.Messages, plan.Usage{Messages: used})
 		b := func(v int) *big.Int { return big.NewInt(int64(v)) }
 		left := new(big.Int).Sub(b(of), b(used))
 		full := left.Sign() <= 0
@@ -412,7 +498,7 @@ func TestSelfHostedHasNoLimits(t *testing.T) { // ORG-AC17, ORG-R18
 	for _, n := range []int{0, 1, 1000000, math.MaxInt} {
 		for _, l := range []plan.Limit{plan.Forms, plan.Users, plan.Messages, plan.Held} {
 			r := plan.NoLimits{}.Room(l, plan.Usage{Forms: n, Users: n, Messages: n, Held: n})
-			if !r.Unlimited || r.Limit != l || r.Used != n {
+			if !r.Unlimited() || r.Limit != l || r.Used != n {
 				t.Errorf("%s with %d used: %+v, want no limit", l, n, r)
 			}
 			if r.Full() || r.Near() {
@@ -427,13 +513,13 @@ func TestSelfHostedHasNoLimits(t *testing.T) { // ORG-AC17, ORG-R18
 
 func TestABigNumberIsStillALimit(t *testing.T) { // ORG-AC17
 	t.Parallel()
-	p := plan.Plan{Name: "Big", Forms: math.MaxInt, Users: math.MaxInt, Messages: math.MaxInt}
+	p := plan.InForce{Plan: plan.Plan{Name: "Big", Forms: math.MaxInt, Users: math.MaxInt, Messages: math.MaxInt}}
 	for _, l := range []plan.Limit{plan.Forms, plan.Users, plan.Messages, plan.Held} {
-		if r := p.Room(l, plan.Usage{}); r.Unlimited || r.Of != math.MaxInt || r.Full() {
+		if r := p.Room(l, plan.Usage{}); r.Unlimited() || r.Of != math.MaxInt || r.Full() {
 			t.Errorf("%s: %+v, full %v; want a limit with room", l, r, r.Full())
 		}
 		r := p.Room(l, plan.Usage{Forms: math.MaxInt, Users: math.MaxInt, Messages: math.MaxInt, Held: math.MaxInt})
-		if r.Unlimited || !r.Full() || r.Fits(1) != 0 {
+		if r.Unlimited() || !r.Full() || r.Fits(1) != 0 {
 			t.Errorf("%s, all used: %+v, full %v, %d of 1 fits; want full", l, r, r.Full(), r.Fits(1))
 		}
 	}
@@ -443,12 +529,82 @@ func TestNothingIsOpenByAccident(t *testing.T) { // ORG-AC17
 	t.Parallel()
 	for name, r := range map[string]plan.Room{
 		"a Room nobody filled in":     {},
-		"a plan nobody filled in":     plan.Plan{}.Room(plan.Forms, plan.Usage{}),
-		"a limit the plan can't know": large.Room("rooms", plan.Usage{}),
-		"no limit named":              large.Room("", plan.Usage{}),
+		"a plan nobody filled in":     plan.InForce{}.Room(plan.Forms, plan.Usage{}),
+		"a limit the plan can't know": plan.InForce{Plan: large}.Room("rooms", plan.Usage{}),
+		"no limit named":              plan.InForce{Plan: large}.Room("", plan.Usage{}),
 	} {
-		if r.Unlimited || !r.Full() || r.Near() || r.Fits(1) != 0 {
+		if r.Unlimited() || !r.Full() || r.Near() || r.Fits(1) != 0 {
 			t.Errorf("%s: %+v, full %v, near %v, %d of 1 fits; want full", name, r, r.Full(), r.Near(), r.Fits(1))
+		}
+	}
+}
+
+// The stored plan has no answer: what is asked is the plan with its exception.
+func TestOnlyWhatIsInForceAnswers(t *testing.T) { // ORG-AC17, ORG-R10
+	t.Parallel()
+	for of, want := range map[reflect.Type]bool{
+		reflect.TypeFor[*plan.Plan]():    false, // a pointer has the methods of both
+		reflect.TypeFor[plan.InForce]():  true,
+		reflect.TypeFor[plan.NoLimits](): true,
+	} {
+		if _, has := of.MethodByName("Room"); has != want {
+			t.Errorf("%v has a method Room: %v, want %v", of, has, want)
+		}
+	}
+}
+
+func TestARoomCantBeGivenNoLimitFromOutside(t *testing.T) { // ORG-AC17, ORG-R18
+	t.Parallel()
+	var open []string
+	for _, f := range reflect.VisibleFields(reflect.TypeFor[plan.Room]()) {
+		if f.IsExported() {
+			open = append(open, f.Name)
+		}
+	}
+	if want := []string{"Limit", "Used", "Of"}; !slices.Equal(open, want) {
+		t.Errorf("a Room can be given %v, want only %v", open, want)
+	}
+}
+
+func TestAllLimitsAreAllThereAre(t *testing.T) { // ORG-AC17, ORG-R15
+	t.Parallel()
+	declared := slices.Sorted(maps.Values(astcheck.Constants(t, ".", "Limit")))
+	var listed []string
+	for _, l := range plan.AllLimits {
+		listed = append(listed, string(l))
+	}
+	slices.Sort(listed)
+	if !slices.Equal(listed, declared) {
+		t.Errorf("AllLimits has %v, the source declares %v", listed, declared)
+	}
+}
+
+// Every use has a number of its own here, so a limit that is measured by another's
+// use, or that no answer knows, is seen.
+func TestEachLimitIsAnsweredByItsOwnUse(t *testing.T) { // ORG-AC17, ORG-R15
+	t.Parallel()
+	var used plan.Usage
+	var want []int
+	fields := reflect.ValueOf(&used).Elem()
+	for i := range fields.NumField() {
+		fields.Field(i).SetInt(int64(i + 1))
+		want = append(want, i+1)
+	}
+	for name, room := range map[string]func(plan.Limit, plan.Usage) plan.Room{
+		"a plan":    plan.InForce{Plan: large}.Room,
+		"no limits": plan.NoLimits{}.Room,
+	} {
+		var got []int
+		for _, l := range plan.AllLimits {
+			r := room(l, used)
+			if r.Limit != l || r.Full() {
+				t.Errorf("%s: %s is answered with %+v, full %v", name, l, r, r.Full())
+			}
+			got = append(got, r.Used)
+		}
+		slices.Sort(got)
+		if !slices.Equal(got, want) {
+			t.Errorf("%s: the limits are measured by the uses %v, want each once: %v", name, got, want)
 		}
 	}
 }

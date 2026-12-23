@@ -17,7 +17,8 @@ var reaches = astcheck.Detector{
 		for _, imp := range f.Imports {
 			path := strings.Trim(imp.Path.Value, "`\"")
 			first, _, _ := strings.Cut(path, "/")
-			if strings.Contains(first, ".") || slices.Contains([]string{"database", "io", "net", "os", "syscall"}, first) {
+			if strings.Contains(first, ".") || slices.Contains([]string{"database", "io", "net", "os", "syscall"}, first) ||
+				path == "time" && imp.Name != nil && imp.Name.Name == "." { // then nothing below shows where a name is from
 				return true
 			}
 		}
@@ -25,7 +26,8 @@ var reaches = astcheck.Detector{
 		found := false
 		ast.Inspect(f, func(n ast.Node) bool {
 			sel, ok := n.(*ast.SelectorExpr)
-			if !ok || !slices.Contains([]string{"Now", "Since", "Until", "After", "AfterFunc", "NewTimer", "NewTicker", "Tick", "Sleep", "Local"}, sel.Sel.Name) {
+			if !ok || !slices.Contains([]string{"Now", "Since", "Until", "After", "AfterFunc", "NewTimer", "NewTicker", "Tick", "Sleep", "LoadLocation"}, sel.Sel.Name) {
+				found = found || ok && sel.Sel.Name == "Local" // time.Local, and the method of a time
 				return true
 			}
 			if pkg, ok := sel.X.(*ast.Ident); ok && clock[pkg.Name] {
@@ -42,6 +44,9 @@ var reaches = astcheck.Detector{
 		"the clock":                `package x; import "time"; var now = time.Now()`,
 		"the clock by another way": `package x; import t "time"; func f(d t.Time) t.Duration { return t.Since(d) }`,
 		"the computer's zone":      `package x; import "time"; func f(d time.Time) time.Time { return d.In(time.Local) }`,
+		"its zone, by a method":    `package x; import "time"; func f(d time.Time) time.Time { return d.UTC().Local() }`,
+		"a zone from its files":    `package x; import "time"; var there, _ = time.LoadLocation("Europe/Berlin")`,
+		"the clock without a name": `package x; import . "time"; var now = Now()`,
 	},
 	Negative: map[string]string{
 		"a time it is given": `package x; import "time"; func f(a, b time.Time) bool { return a.UTC().After(b) }`,
