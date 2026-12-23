@@ -188,6 +188,7 @@ func (a *Accounts) inviteData(o opened) (d handler.InviteData, err error) {
 		SignIn: a.root + "/admin/login?next=" + url.QueryEscape(a.inviteAt(o.invite.ID)),
 		Words: []handler.Piece{{Text: by.Username, Strong: true}, {Text: " invites you to "}, {Text: organization.Name, Strong: true},
 			{Text: " as " + says.one + ". " + says.sentence}}}
+	d.NoticeKind, d.NoticeIcon = handler.ShownAs(handler.Refused) // the one notice of this page: nothing was done
 	switch {
 	case o.who.ID != "" && strings.EqualFold(o.who.Username, o.invite.Email):
 		d.State = "join"

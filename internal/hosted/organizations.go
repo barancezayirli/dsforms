@@ -341,8 +341,9 @@ func (a *Accounts) CreateFirst(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *Accounts) namePage(w http.ResponseWriter, r *http.Request, full bool, typed string, wrong handler.Mistakes) {
-	_, notice := flash.Get(r, w, a.SecretKey, a.root)
+	kind, notice := flash.Get(r, w, a.SecretKey, a.root)
 	d := handler.NameData{AssetVer: a.AssetVer, Root: a.root, Notice: notice, Typed: typed, Mistakes: wrong}
+	d.NoticeKind, d.NoticeIcon = handler.ShownAs(kind)
 	if full {
 		d.Box = a.noSecondOne()
 	}

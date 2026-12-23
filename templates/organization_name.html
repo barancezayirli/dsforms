@@ -1,5 +1,5 @@
 {{template "bare-start" (dict "Title" "Name your organization — Formward" "AssetVer" .AssetVer "Brand" true "Hosted" true)}}
-{{with .Notice}}{{template "notice" (dict "Kind" "info" "Text" . "Focus" true)}}{{end}}
+{{with .Notice}}{{template "notice" (dict "Kind" $.NoticeKind "Icon" $.NoticeIcon "Text" . "Focus" true)}}{{end}}
 <div class="card">
   <h1>Name your organization</h1>
   {{if .Box}}

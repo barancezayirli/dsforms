@@ -22,6 +22,17 @@ func MoreBox(icon, title, text, contact string) map[string]any {
 	return box
 }
 
+// Refused is the kind of a notice that says nothing was done.
+const Refused = refusedNotice
+
+// ShownAs is how a notice of a kind is shown: the part's kind, and its mark where that is
+// another one than the kind gives. A page without the menu asks here what base.html asks
+// of its notice, so that one that says something didn't work is shown as one on each.
+func ShownAs(kind string) (shown, icon string) {
+	f := FlashData{Type: kind}
+	return f.Kind(), f.Icon()
+}
+
 // OrganizationData is organization.html: the settings of an organization, or what a member
 // reads of it, and leaving.
 type OrganizationData struct {
@@ -101,8 +112,10 @@ type NameData struct {
 	AssetVer string
 	Root     string
 	Notice   string // what an action just did
-	Box      map[string]any
-	Typed    string
+	// NoticeKind and NoticeIcon are how it is shown, as ShownAs gave them.
+	NoticeKind, NoticeIcon string
+	Box                    map[string]any
+	Typed                  string
 	Mistakes
 }
 
@@ -113,18 +126,20 @@ type InviteData struct {
 	// State is "join" for who is signed in with its address, "other" for who is signed in
 	// with another, "sign-in" for an address that has an account, and "new" for one that
 	// has none.
-	State        string
-	ID           string // of the invite that the forms of the page are about
-	Notice       string // what is not as the page before had it
-	Organization string
-	Title        string
-	Icon         string
-	Words        []Piece // who invites to what, and what to do
-	By           string  // who invites
-	Email        string  // the invited address
-	SignedInAs   string
-	SignIn       string // where to sign in and come back
-	Terms        []Piece
-	Ticked       bool
+	State  string
+	ID     string // of the invite that the forms of the page are about
+	Notice string // what is not as the page before had it
+	// NoticeKind and NoticeIcon are how that is shown, as ShownAs gave them.
+	NoticeKind, NoticeIcon string
+	Organization           string
+	Title                  string
+	Icon                   string
+	Words                  []Piece // who invites to what, and what to do
+	By                     string  // who invites
+	Email                  string  // the invited address
+	SignedInAs             string
+	SignIn                 string // where to sign in and come back
+	Terms                  []Piece
+	Ticked                 bool
 	Mistakes
 }
