@@ -66,6 +66,29 @@ func TestCreateAPITokenStoresOnlyTheHash(t *testing.T) {
 	}
 }
 
+// TestNewTokensStartWithTheNewPrefixes is GRD-D6 for every token there is: one
+// made by hand, and the two an app gets.
+func TestNewTokensStartWithTheNewPrefixes(t *testing.T) {
+	t.Parallel()
+	s := mustNew(t)
+	u := admin(t, s)
+
+	made, _, err := s.CreateAPIToken(u.ID, "laptop", []string{"read"}, nil, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pair := issue(t, s, newClient(t, s), u.ID)
+	for _, tc := range []struct{ what, token, prefix string }{
+		{"a token made by hand", made, "fwd_"},
+		{"an app's access token", pair.Access, "fwd_"},
+		{"an app's refresh token", pair.Refresh, "fwr_"},
+	} {
+		if !strings.HasPrefix(tc.token, tc.prefix) {
+			t.Errorf("GRD-D6: %s starts with %q, want %q", tc.what, tc.token[:4], tc.prefix)
+		}
+	}
+}
+
 // TestGetAPITokenAcceptsANeverExpiringToken is the regression test for the
 // column-type trap.
 //
@@ -298,16 +321,14 @@ func TestTouchAPITokenRecordsLastUse(t *testing.T) {
 		t.Errorf("LastUsedAt = %v on a fresh token, want the zero time", tok.LastUsedAt)
 	}
 
-	if err := s.TouchAPIToken(tok.ID); err != nil {
-		t.Fatalf("TouchAPIToken error = %v", err)
-	}
+	touched(t, s, tok.ID)
 
 	got, err := s.GetAPIToken(raw)
 	if err != nil {
 		t.Fatalf("GetAPIToken error = %v", err)
 	}
 	if got.LastUsedAt.IsZero() {
-		t.Error("LastUsedAt is still zero after TouchAPIToken")
+		t.Error("LastUsedAt is still zero after the token was used")
 	}
 }
 

@@ -1,4 +1,4 @@
-// Package oauth holds the protocol rules of dsforms' OAuth 2.1 authorization
+// Package oauth holds the protocol rules of Formward's OAuth 2.1 authorization
 // server for MCP clients: PKCE, redirect-URI rules, client registration, the
 // consent signature, error encoding and discovery metadata.
 //

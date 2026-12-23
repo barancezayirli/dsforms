@@ -1,7 +1,6 @@
 package handler
 
 import (
-	"bytes"
 	"errors"
 	"log"
 	"net/http"
@@ -9,10 +8,11 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/barancezayirli/dsforms/internal/auth"
-	"github.com/barancezayirli/dsforms/internal/mcpserver"
-	"github.com/barancezayirli/dsforms/internal/oauth"
-	"github.com/barancezayirli/dsforms/internal/store"
+	"github.com/barancezayirli/formward/internal/auth"
+	"github.com/barancezayirli/formward/internal/mcpserver"
+	"github.com/barancezayirli/formward/internal/oauth"
+	"github.com/barancezayirli/formward/internal/sender"
+	"github.com/barancezayirli/formward/internal/store"
 	"github.com/go-chi/chi/v5"
 	mcpauth "github.com/modelcontextprotocol/go-sdk/auth"
 )
@@ -137,6 +137,10 @@ func (h *OAuthHandler) Register(w http.ResponseWriter, r *http.Request) {
 		oauth.WriteError(w, oe)
 		return
 	}
+	// oauth imports nothing of ours, so a name that nobody can see is cleared here.
+	if reg.Name = sender.TrimBlank(reg.Name); reg.Name == "" {
+		reg.Name = oauth.DefaultClientName
+	}
 	c, err := h.Store.CreateOAuthClient(reg.Name, reg.RedirectURIs, reg.GrantTypes)
 	if err != nil {
 		log.Printf("oauth: registering a client: %v", err)
@@ -163,10 +167,7 @@ type consentData struct {
 
 	// Fatal replaces the form: the request cannot be trusted enough to send the
 	// browser back to the client, so the page says so and goes nowhere.
-	Fatal string
-	// Error is a fixable problem with what was chosen.
-	Error string
-
+	Fatal        string
 	Username     string
 	ClientName   string
 	RedirectHost string
@@ -215,7 +216,7 @@ func (h *OAuthHandler) AuthorizePage(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	h.renderConsent(w, r, client, req, accessChoice{Scopes: []string{string(mcpserver.ScopeRead)}, AllForms: true},
-		strings.Join(asked, ", "), "", http.StatusOK)
+		strings.Join(asked, ", "), nil, http.StatusOK)
 }
 
 // AuthorizeSubmit records the operator's decision.
@@ -248,9 +249,9 @@ func (h *OAuthHandler) AuthorizeSubmit(w http.ResponseWriter, r *http.Request) {
 	}
 
 	choice := readAccessChoice(r)
-	scopes, formIDs, err := choice.validate(h.Store)
-	if err != nil {
-		h.renderConsent(w, r, client, req, choice, "", capitalise(err.Error())+".", http.StatusOK)
+	scopes, formIDs, wrong, _ := choice.validate(h.Store)
+	if len(wrong) > 0 {
+		h.renderConsent(w, r, client, req, choice, "", wrong, http.StatusOK)
 		return
 	}
 
@@ -283,12 +284,12 @@ func (h *OAuthHandler) AuthorizeSubmit(w http.ResponseWriter, r *http.Request) {
 func (h *OAuthHandler) trustedClient(w http.ResponseWriter, clientID, redirectURI string) (store.OAuthClient, bool) {
 	client, err := h.Store.GetOAuthClient(clientID)
 	if errors.Is(err, store.ErrNotFound) {
-		h.renderFatal(w, "This client is not registered with this dsforms.")
+		h.renderFatal(w, "This client is not registered with this Formward.")
 		return store.OAuthClient{}, false
 	}
 	if err != nil {
 		log.Printf("oauth: looking up client %q: %v", clientID, err)
-		h.renderFatal(w, "This request could not be checked right now. Try again in a moment.")
+		h.renderStopped(w, http.StatusInternalServerError, "This request could not be checked right now. Try again in a moment.")
 		return store.OAuthClient{}, false
 	}
 	if !oauth.MatchRedirectURI(client.RedirectURIs, redirectURI) {
@@ -324,7 +325,7 @@ func (h *OAuthHandler) redirect(w http.ResponseWriter, r *http.Request, redirect
 	http.Redirect(w, r, to, http.StatusFound)
 }
 
-func (h *OAuthHandler) renderConsent(w http.ResponseWriter, r *http.Request, client store.OAuthClient, req oauth.AuthorizeRequest, choice accessChoice, askedFor, errMsg string, status int) {
+func (h *OAuthHandler) renderConsent(w http.ResponseWriter, r *http.Request, client store.OAuthClient, req oauth.AuthorizeRequest, choice accessChoice, askedFor string, wrong mistakes, status int) {
 	user, _ := auth.UserFromContext(r.Context())
 	forms, err := h.Store.ListForms(store.AllForms())
 	formsUnavailable := err != nil
@@ -339,11 +340,11 @@ func (h *OAuthHandler) renderConsent(w http.ResponseWriter, r *http.Request, cli
 	// Without the list, the page must not say there are no forms: on a consent
 	// screen that reads as "this reaches everything you will ever create".
 	fields.FormsUnavailable = formsUnavailable
+	fields.say(wrong)
 	h.renderPage(w, status, consentData{
 		accessFields:  fields,
 		AssetVer:      h.AssetVer,
 		Version:       h.Version,
-		Error:         errMsg,
 		AskedFor:      askedFor,
 		Username:      user.Username,
 		ClientName:    client.Name,
@@ -358,29 +359,20 @@ func (h *OAuthHandler) renderConsent(w http.ResponseWriter, r *http.Request, cli
 }
 
 func (h *OAuthHandler) renderFatal(w http.ResponseWriter, msg string) {
-	h.renderPage(w, http.StatusBadRequest, consentData{AssetVer: h.AssetVer, Version: h.Version, Fatal: msg})
+	h.renderStopped(w, http.StatusBadRequest, msg)
 }
 
-// renderPage renders into a buffer first, so a template failure is a 500 and
-// never half a consent form under a success status.
+// renderStopped is the page with no way on: nothing is approved and the browser
+// goes nowhere.
+func (h *OAuthHandler) renderStopped(w http.ResponseWriter, status int, msg string) {
+	h.renderPage(w, status, consentData{AssetVer: h.AssetVer, Version: h.Version, Fatal: msg})
+}
+
+// renderPage sends the consent page. It carries a signed approval, so it must
+// not be served from a cache.
 func (h *OAuthHandler) renderPage(w http.ResponseWriter, status int, data consentData) {
-	tmpl := h.Templates["oauth_consent.html"]
-	if tmpl == nil {
-		log.Printf("oauth: the consent template is not registered")
-		http.Error(w, "internal error", http.StatusInternalServerError)
-		return
-	}
-	var buf bytes.Buffer
-	if err := tmpl.Execute(&buf, data); err != nil {
-		log.Printf("oauth: consent template: %v", err)
-		http.Error(w, "internal error", http.StatusInternalServerError)
-		return
-	}
-	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	// The page carries a signed approval; it must not be served from a cache.
 	w.Header().Set("Cache-Control", "no-store")
-	w.WriteHeader(status)
-	_, _ = buf.WriteTo(w)
+	h.show(w, "oauth_consent.html", status, data)
 }
 
 // tokenResponse is RFC 6749 §5.1.
@@ -411,7 +403,7 @@ func (h *OAuthHandler) Token(w http.ResponseWriter, r *http.Request) {
 		// RFC 6749 §5.2: a client that authenticated with the Authorization
 		// header is told which scheme failed.
 		if usedBasic {
-			w.Header().Set("WWW-Authenticate", `Basic realm="dsforms"`)
+			w.Header().Set("WWW-Authenticate", `Basic realm="formward"`)
 		}
 		oauth.WriteError(w, &oauth.Error{Code: oauth.CodeInvalidClient, Status: http.StatusUnauthorized})
 		return

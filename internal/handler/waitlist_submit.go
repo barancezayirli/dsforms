@@ -10,24 +10,28 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/barancezayirli/dsforms/internal/safe"
-	"github.com/barancezayirli/dsforms/internal/store"
+	"github.com/barancezayirli/formward/internal/letter"
+	"github.com/barancezayirli/formward/internal/safe"
+	"github.com/barancezayirli/formward/internal/sender"
+	"github.com/barancezayirli/formward/internal/store"
+	"github.com/barancezayirli/formward/internal/underway"
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
 )
 
 // ConfirmationMailer sends a single confirmation email. Implemented by *mail.Mailer.
 type ConfirmationMailer interface {
-	SendMail(to, subject, body string) error
+	SendLetter(to, subject string, l letter.Letter) error
 }
 
 // WaitlistSubmitStore is what the public waitlist endpoint needs from storage.
 //
-// Both methods are scoped to one waitlist by id. Like SubmitStore this is
+// Every method is scoped to one waitlist by id. Like SubmitStore this is
 // unauthenticated-request surface.
 type WaitlistSubmitStore interface {
 	CreateEntry(e store.WaitlistEntry) (position int, alreadyJoined bool, err error)
 	GetWaitlist(id string) (store.Waitlist, error)
+	CountEntries(waitlistID string) (int, error)
 }
 
 // WaitlistSubmitHandler handles public waitlist signups via POST /w/{waitlistID}.
@@ -35,59 +39,38 @@ type WaitlistSubmitHandler struct {
 	Store   WaitlistSubmitStore
 	Mailer  ConfirmationMailer
 	BaseURL string
+	Pages   VisitorPages
+	Work    *underway.Work // counts what goes out
 }
 
 // Handle processes a waitlist signup.
-// Flow: lookup waitlist → honeypot → validate email → dedup upsert → position →
+// Flow: lookup waitlist → validate email → honeypot → dedup upsert → position →
 // async confirmation (if ConfirmSubject is set, the signup is new, and a Mailer is configured) → JSON or redirect.
 func (h *WaitlistSubmitHandler) Handle(w http.ResponseWriter, r *http.Request) {
 	waitlistID := chi.URLParam(r, "waitlistID")
 	wl, err := h.Store.GetWaitlist(waitlistID)
 	if err != nil {
 		if errors.Is(err, store.ErrNotFound) {
-			http.Error(w, "waitlist not found", http.StatusNotFound)
+			h.Pages.refuse(w, r, aSignup, waitlistGone)
 			return
 		}
 		log.Printf("waitlist submit: get %s: %v", waitlistID, err)
-		http.Error(w, "internal error", http.StatusInternalServerError)
+		h.Pages.failed(w, r, aSignup, err)
 		return
 	}
 
-	if err := r.ParseForm(); err != nil {
+	files, err := readPost(w, r)
+	if err != nil {
 		log.Printf("waitlist submit: parse %s: %v", waitlistID, err)
-		http.Error(w, "bad request", http.StatusBadRequest)
+		h.Pages.unread(w, r, aSignup, err)
 		return
 	}
-
-	wantsJSON := strings.Contains(r.Header.Get("Accept"), "application/json")
 
 	// Resolved once, above the honeypot branch, for the same reason as in
-	// submit.go: both ways out of this handler send the browser somewhere, and
-	// the honeypot one is the branch a per-call-site fix forgets.
+	// submit.go: both ways out of this handler send the browser somewhere.
 	redirectURL := redirectTarget(r, "waitlist submit: "+waitlistID, wl.Redirect, h.BaseURL, ExtractIP(r))
 
-	// Honeypot — silently succeed without storing.
-	if r.FormValue("_honeypot") != "" {
-		if wantsJSON {
-			writeJSON(w, http.StatusOK, map[string]bool{"success": true})
-			return
-		}
-		http.Redirect(w, r, redirectURL, http.StatusFound)
-		return
-	}
-
 	email := strings.TrimSpace(r.FormValue("email"))
-	if email == "" {
-		http.Error(w, "email is required", http.StatusBadRequest)
-		return
-	}
-	addr, err := netmail.ParseAddress(email)
-	if err != nil {
-		http.Error(w, "invalid email", http.StatusBadRequest)
-		return
-	}
-	email = addr.Address
-
 	// Extra fields → JSON data (exclude email + internal fields).
 	data := make(map[string]string)
 	for key, values := range r.PostForm {
@@ -96,10 +79,42 @@ func (h *WaitlistSubmitHandler) Handle(w http.ResponseWriter, r *http.Request) {
 		}
 		data[key] = values[0]
 	}
+	if email == "" {
+		what := noAddress
+		if len(data) == 0 && !r.PostForm.Has("email") {
+			what = noFields
+			// A program is told what it always was.
+			what.bare = noAddress.bare
+		}
+		h.Pages.refuse(w, r, aSignup, what)
+		return
+	}
+	_, isFile := files["email"]
+	addr, err := netmail.ParseAddress(sender.WithoutDot(email))
+	// The list shows the address that gets the email, or it isn't taken.
+	if err != nil || !sender.ReadsAsItself(addr.Address) || isFile {
+		h.Pages.refuse(w, r, aSignup, badAddress)
+		return
+	}
+	email = addr.Address
+
+	// Somebody caught is told what a new sign-up would be. The address is never
+	// looked up, or this would say who is on the list, and leave no trace.
+	if trapped(r, "waitlist submit: dropped sign-up for "+waitlistID) {
+		count, err := h.Store.CountEntries(waitlistID)
+		if err != nil {
+			log.Printf("waitlist submit: count %s: %v", waitlistID, err)
+			h.Pages.failed(w, r, aSignup, err)
+			return
+		}
+		respondJoined(w, r, redirectURL, count+1, false)
+		return
+	}
+
 	rawData, err := json.Marshal(data)
 	if err != nil {
 		log.Printf("waitlist submit: marshal data: %v", err)
-		http.Error(w, "internal error", http.StatusInternalServerError)
+		h.Pages.failed(w, r, aSignup, err)
 		return
 	}
 
@@ -113,15 +128,20 @@ func (h *WaitlistSubmitHandler) Handle(w http.ResponseWriter, r *http.Request) {
 	position, alreadyJoined, err := h.Store.CreateEntry(entry)
 	if err != nil {
 		log.Printf("waitlist submit: create entry: %v", err)
-		http.Error(w, "internal error", http.StatusInternalServerError)
+		h.Pages.failed(w, r, aSignup, err)
 		return
 	}
 
 	if !alreadyJoined && wl.ConfirmSubject != "" && h.Mailer != nil {
-		go h.sendConfirmation(wl, email, data["name"], position)
+		h.Work.Go("email", func() { h.sendConfirmation(wl, email, sender.NameTyped(data), position) })
 	}
 
-	if wantsJSON {
+	respondJoined(w, r, redirectURL, position, alreadyJoined)
+}
+
+// respondJoined answers a sign-up that is taken, and one that only looks it.
+func respondJoined(w http.ResponseWriter, r *http.Request, redirectURL string, position int, alreadyJoined bool) {
+	if wantsJSON(r) {
 		writeJSON(w, http.StatusOK, map[string]any{
 			"success":        true,
 			"position":       position,
@@ -137,28 +157,12 @@ func (h *WaitlistSubmitHandler) Handle(w http.ResponseWriter, r *http.Request) {
 // sendConfirmation sends the confirmation email, recovering from any panic.
 func (h *WaitlistSubmitHandler) sendConfirmation(wl store.Waitlist, email, name string, position int) {
 	safe.Do("waitlist submit: confirmation for "+email, func() {
-		vars := map[string]string{
-			"email":    email,
-			"name":     name,
-			"position": strconv.Itoa(position),
-		}
-		subject := substituteVars(wl.ConfirmSubject, vars)
-		body := substituteVars(wl.ConfirmBody, vars)
-		if err := h.Mailer.SendMail(email, subject, body); err != nil {
-			log.Printf("waitlist submit: confirmation email to %s failed: %v", email, err)
+		subject, l := letter.ForWaitlist(wl.Name, wl.ConfirmSubject, wl.ConfirmBody,
+			letter.Person{Name: name, Email: email, Position: position})
+		if err := h.Mailer.SendLetter(email, subject, l); err != nil {
+			logUnsent(h.Work, "email", err, "waitlist submit: confirmation email to %s failed: %v", email, err)
 		}
 	})
-}
-
-// substituteVars replaces {{key}} tokens with literal values via strings.NewReplacer.
-// Using literal replacement (not text/template execution) means signup-supplied
-// values cannot inject template directives.
-func substituteVars(s string, vars map[string]string) string {
-	pairs := make([]string, 0, len(vars)*2)
-	for k, v := range vars {
-		pairs = append(pairs, "{{"+k+"}}", v)
-	}
-	return strings.NewReplacer(pairs...).Replace(s)
 }
 
 // appendPosition adds a position query param to a redirect URL.
@@ -171,13 +175,4 @@ func appendPosition(redirectURL string, position int) string {
 	q.Set("position", strconv.Itoa(position))
 	u.RawQuery = q.Encode()
 	return u.String()
-}
-
-// writeJSON writes a JSON response with the given status code.
-func writeJSON(w http.ResponseWriter, status int, v any) {
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(status)
-	if err := json.NewEncoder(w).Encode(v); err != nil {
-		log.Printf("waitlist submit: write JSON: %v", err)
-	}
 }

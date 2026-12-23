@@ -1,47 +1,18 @@
 package handler
 
 import (
-	"bytes"
 	"context"
-	"errors"
-	"fmt"
-	"html/template"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
 	"strings"
 	"testing"
 
-	"github.com/barancezayirli/dsforms/internal/auth"
-	"github.com/barancezayirli/dsforms/internal/store"
 	"github.com/go-chi/chi/v5"
-)
 
-// testTemplates parses the real templates the same way main.go does.
-func testTemplates(t *testing.T) map[string]*template.Template {
-	t.Helper()
-	funcMap := TemplateFuncs()
-	// The real base.html, not a stub — these tests are the only ones that
-	// exercise the actual shell. It renders the icon sprite, so icons.html
-	// has to come with it, exactly as parseTemplates() pairs them in main.go.
-	base, err := template.New("base").Funcs(funcMap).ParseFiles(
-		"../../templates/base.html", "../../templates/icons.html")
-	if err != nil {
-		t.Fatalf("parse base: %v", err)
-	}
-	tmpls := map[string]*template.Template{}
-	for _, name := range []string{"waitlists.html", "waitlist_new.html", "waitlist_edit.html", "waitlist_detail.html", "broadcast_new.html", "broadcast_detail.html"} {
-		c, err := base.Clone()
-		if err != nil {
-			t.Fatalf("clone: %v", err)
-		}
-		if _, err := c.ParseFiles("../../templates/" + name); err != nil {
-			t.Fatalf("parse %s: %v", name, err)
-		}
-		tmpls[name] = c
-	}
-	return tmpls
-}
+	"github.com/barancezayirli/formward/internal/auth"
+	"github.com/barancezayirli/formward/internal/store"
+)
 
 type nopNotifier struct{}
 
@@ -59,7 +30,7 @@ func setupWaitlistAdmin(t *testing.T) (*store.Store, *WaitlistHandler) {
 			Nav:       s,
 			SecretKey: "test-secret",
 			BaseURL:   "https://example.com",
-			Templates: testTemplates(t),
+			Templates: allTemplates(t),
 		},
 		Broadcaster: nopNotifier{},
 	}
@@ -128,7 +99,7 @@ func TestWaitlistCreateRequiresName(t *testing.T) {
 	if w.Code != http.StatusOK { // re-renders form with error
 		t.Errorf("status = %d, want 200 (re-render)", w.Code)
 	}
-	if !strings.Contains(w.Body.String(), "name is required") {
+	if !strings.Contains(w.Body.String(), "Type a name.") {
 		t.Error("expected validation error in body")
 	}
 }
@@ -234,68 +205,6 @@ func TestWaitlistEntryDelete(t *testing.T) {
 	}
 }
 
-func TestWaitlistExportCSV(t *testing.T) {
-	t.Parallel()
-	s, h := setupWaitlistAdmin(t)
-	_ = s.CreateWaitlist(store.Waitlist{ID: "wl", Name: "Launch"})
-	_, _, _ = s.CreateEntry(store.WaitlistEntry{ID: "e1", WaitlistID: "wl", Email: "a@x.com", RawData: `{"name":"Al"}`})
-
-	req := withUser(httptest.NewRequest("GET", "/admin/waitlists/wl/export", nil))
-	req = withURLParam(req, "id", "wl")
-	w := httptest.NewRecorder()
-	h.ExportCSV(w, req)
-
-	if w.Code != http.StatusOK {
-		t.Fatalf("status = %d, want 200", w.Code)
-	}
-	body := w.Body.String()
-	if !strings.Contains(body, "email") || !strings.Contains(body, "a@x.com") {
-		t.Errorf("CSV missing expected content: %q", body)
-	}
-}
-
-func TestWaitlistExportCSVSanitizesFormulas(t *testing.T) {
-	t.Parallel()
-	s, h := setupWaitlistAdmin(t)
-	_ = s.CreateWaitlist(store.Waitlist{ID: "wl", Name: "Launch"})
-	// Malicious extra field value starting with '=' (formula trigger).
-	_, _, _ = s.CreateEntry(store.WaitlistEntry{ID: "e1", WaitlistID: "wl", Email: "a@x.com", RawData: `{"note":"=cmd|'/c calc'!A1"}`})
-
-	req := withUser(httptest.NewRequest("GET", "/admin/waitlists/wl/export", nil))
-	req = withURLParam(req, "id", "wl")
-	w := httptest.NewRecorder()
-	h.ExportCSV(w, req)
-
-	if w.Code != http.StatusOK {
-		t.Fatalf("status = %d, want 200", w.Code)
-	}
-	body := w.Body.String()
-	// The dangerous value must be neutralized with a leading apostrophe.
-	if !strings.Contains(body, "'=cmd") {
-		t.Errorf("formula not sanitized; CSV body = %q", body)
-	}
-}
-
-func TestCSVSafe(t *testing.T) {
-	t.Parallel()
-	cases := map[string]string{
-		"=danger":  "'=danger",
-		"+danger":  "'+danger",
-		"-danger":  "'-danger",
-		"@danger":  "'@danger",
-		"safe":     "safe",
-		"":         "",
-		"a=b":      "a=b",
-		"\tdanger": "'\tdanger",
-		"\rdanger": "'\rdanger",
-	}
-	for in, want := range cases {
-		if got := csvSafe(in); got != want {
-			t.Errorf("csvSafe(%q) = %q, want %q", in, got, want)
-		}
-	}
-}
-
 // recordingNotifier counts Notify calls.
 type recordingNotifier struct{ calls int }
 
@@ -310,7 +219,13 @@ func TestBroadcastCreateEnqueuesAndNotifies(t *testing.T) {
 	_, _, _ = s.CreateEntry(store.WaitlistEntry{ID: "e1", WaitlistID: "wl", Email: "a@x.com", RawData: `{}`})
 	_, _, _ = s.CreateEntry(store.WaitlistEntry{ID: "e2", WaitlistID: "wl", Email: "b@x.com", RawData: `{}`})
 
+	// With the number of people that the page showed, as a browser sends it.
 	form := url.Values{"subject": {"We launched"}, "body": {"Come back"}}
+	given := httptest.NewRecorder()
+	h.BroadcastPage(given, withURLParam(withUser(httptest.NewRequest("GET", "/admin/waitlists/wl/broadcast", nil)), "id", "wl"))
+	for _, m := range hiddenField.FindAllStringSubmatch(given.Body.String(), -1) {
+		form.Set(m[1], m[2])
+	}
 	req := withUser(httptest.NewRequest("POST", "/admin/waitlists/wl/broadcast", strings.NewReader(form.Encode())))
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	req = withURLParam(req, "id", "wl")
@@ -355,7 +270,12 @@ func TestBroadcastDetailShowsCounts(t *testing.T) {
 	t.Parallel()
 	s, h := setupWaitlistAdmin(t)
 	_ = s.CreateWaitlist(store.Waitlist{ID: "wl", Name: "Launch"})
-	_ = s.CreateBroadcast(store.Broadcast{ID: "b1", WaitlistID: "wl", Subject: "S", Body: "B"}, []string{"a@x.com"})
+	if _, _, err := s.CreateEntry(store.WaitlistEntry{ID: "e1", WaitlistID: "wl", Email: "a@x.com"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.BroadcastToWaitlist(store.Broadcast{ID: "b1", WaitlistID: "wl", Subject: "S", Body: "B"}, nil); err != nil {
+		t.Fatal(err)
+	}
 
 	req := withUser(httptest.NewRequest("GET", "/admin/waitlists/wl/broadcasts/b1", nil))
 	req = withURLParam(req, "id", "wl")
@@ -366,7 +286,7 @@ func TestBroadcastDetailShowsCounts(t *testing.T) {
 	if w.Code != http.StatusOK {
 		t.Fatalf("status = %d, want 200", w.Code)
 	}
-	if !strings.Contains(w.Body.String(), "Pending") {
+	if !strings.Contains(w.Body.String(), "Waiting") {
 		t.Error("body should show delivery status counts")
 	}
 }
@@ -398,7 +318,10 @@ func TestBroadcastDetailWrongWaitlistReturns404(t *testing.T) {
 		t.Fatalf("seed B: %v", err)
 	}
 	// Broadcast belongs to wlB.
-	if err := s.CreateBroadcast(store.Broadcast{ID: "bB", WaitlistID: "wlB", Subject: "S", Body: "B"}, []string{"a@x.com"}); err != nil {
+	if _, _, err := s.CreateEntry(store.WaitlistEntry{ID: "e1", WaitlistID: "wlB", Email: "a@x.com"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.BroadcastToWaitlist(store.Broadcast{ID: "bB", WaitlistID: "wlB", Subject: "S", Body: "B"}, nil); err != nil {
 		t.Fatalf("seed broadcast: %v", err)
 	}
 	// Request it under wlA's URL → must 404.
@@ -421,7 +344,7 @@ func TestWaitlistNewPage(t *testing.T) {
 	if w.Code != http.StatusOK {
 		t.Fatalf("status = %d, want 200", w.Code)
 	}
-	if !strings.Contains(w.Body.String(), "New Waitlist") {
+	if !strings.Contains(w.Body.String(), "New waitlist") {
 		t.Error("body should contain the new-waitlist form heading")
 	}
 }
@@ -438,8 +361,8 @@ func TestBroadcastPageRenders(t *testing.T) {
 	if w.Code != http.StatusOK {
 		t.Fatalf("status = %d, want 200", w.Code)
 	}
-	if !strings.Contains(w.Body.String(), "Broadcast") {
-		t.Error("body should render the broadcast compose page")
+	if !strings.Contains(w.Body.String(), "Write to everyone") {
+		t.Error("body should render the page to write to the waitlist")
 	}
 }
 
@@ -455,7 +378,7 @@ func TestWaitlistEditRequiresName(t *testing.T) {
 	if w.Code != http.StatusOK {
 		t.Errorf("status = %d, want 200 (re-render)", w.Code)
 	}
-	if !strings.Contains(w.Body.String(), "name is required") {
+	if !strings.Contains(w.Body.String(), "Type a name.") {
 		t.Error("expected validation error in body")
 	}
 	got, _ := s.GetWaitlist("wl")
@@ -533,97 +456,6 @@ func TestWaitlistEntryDeleteWrongWaitlist(t *testing.T) {
 	if n, _ := s.CountEntries("wlB"); n != 1 {
 		t.Errorf("wlB entry should survive; count = %d, want 1", n)
 	}
-}
-
-// failAfter is an io.Writer that accepts n bytes and then refuses, standing in
-// for a client that disconnects or a socket that errors mid-download.
-type failAfter struct {
-	n     int
-	wrote int
-}
-
-func (f *failAfter) Write(p []byte) (int, error) {
-	if f.wrote >= f.n {
-		return 0, errors.New("connection reset by peer")
-	}
-	f.wrote += len(p)
-	return len(p), nil
-}
-
-// TestWriteCSVReportsATruncatedDownload covers the error path that used to be
-// unreachable.
-//
-// csv.Writer buffers, so a failed write surfaces on a later Write or not until
-// Flush. The forms export called Flush and never asked whether it worked, so a
-// truncated CSV went out as a clean 200 and the operator got a short file with
-// nothing saying it was short. The waitlist export checked; nothing kept the two
-// in step.
-//
-// The response cannot be recovered — status and part of the body are already
-// gone — so the whole value of the error is that it gets logged and correlated.
-// That only happens if it is returned at all.
-func TestWriteCSVReportsATruncatedDownload(t *testing.T) {
-	t.Parallel()
-
-	header := []string{"id", "email"}
-	rows := make([][]string, 200)
-	for i := range rows {
-		rows[i] = []string{fmt.Sprintf("id-%d", i), "someone@example.com"}
-	}
-
-	t.Run("a writer that fails partway is reported", func(t *testing.T) {
-		t.Parallel()
-		err := writeCSV(&failAfter{n: 64}, header, rows)
-		if err == nil {
-			t.Fatal("writeCSV reported success for a download that was cut short.\n" +
-				"The client keeps a truncated file and the server logs nothing, which " +
-				"is exactly the state this returns an error to prevent.")
-		}
-		// The message has to be diagnosable — how far it got, out of how many.
-		// Which of the two failure points reports it depends on buffering:
-		// csv.Writer holds ~4KB, so a small export fails at Flush and a large one
-		// on a Write. Both carry the count; the assertion is on that, not on
-		// which path ran.
-		if !strings.Contains(err.Error(), "200") {
-			t.Errorf("error %q does not say how many rows were involved, so a short "+
-				"file cannot be correlated with anything", err)
-		}
-	})
-
-	t.Run("a writer that fails immediately is reported", func(t *testing.T) {
-		t.Parallel()
-		if err := writeCSV(&failAfter{n: 0}, header, rows); err == nil {
-			t.Error("writeCSV reported success having written nothing at all")
-		}
-	})
-
-	t.Run("a failure past the buffer names the row", func(t *testing.T) {
-		t.Parallel()
-		// Enough data to force real writes through, so the mid-loop Write error
-		// path runs rather than only the final Flush.
-		big := make([][]string, 4000)
-		for i := range big {
-			big[i] = []string{fmt.Sprintf("id-%d", i), strings.Repeat("x", 64)}
-		}
-		err := writeCSV(&failAfter{n: 4096}, header, big)
-		if err == nil {
-			t.Fatal("writeCSV reported success for a download cut short mid-stream")
-		}
-		if !strings.Contains(err.Error(), "of 4000") {
-			t.Errorf("error %q does not name the row it stopped at", err)
-		}
-	})
-
-	t.Run("a healthy writer succeeds and writes every row", func(t *testing.T) {
-		t.Parallel()
-		var buf bytes.Buffer
-		if err := writeCSV(&buf, header, rows); err != nil {
-			t.Fatalf("writeCSV: %v", err)
-		}
-		if got := strings.Count(strings.TrimSpace(buf.String()), "\n") + 1; got != len(rows)+1 {
-			t.Errorf("wrote %d lines, want %d (header + %d rows)", got, len(rows)+1, len(rows))
-		}
-	})
 }
 
 // The waitlist admin paths had no validation of any kind before this — not on

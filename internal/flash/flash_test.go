@@ -1,6 +1,7 @@
 package flash
 
 import (
+	"net/http"
 	"net/http/httptest"
 	"testing"
 )
@@ -23,6 +24,22 @@ func TestSetWritesCookie(t *testing.T) {
 	}
 	if !found {
 		t.Fatal("flash cookie not set")
+	}
+}
+
+// TestTheFlashCookieHasTheNewName is GRD-D5.
+func TestTheFlashCookieHasTheNewName(t *testing.T) {
+	t.Parallel()
+	w := httptest.NewRecorder()
+	Set(w, testSecret, "success", "Done!")
+	set := w.Result().Cookies()[0]
+	if set.Name != "formward_flash" {
+		t.Errorf("GRD-D5 the cookie is named %q, want formward_flash", set.Name)
+	}
+	req := httptest.NewRequest("GET", "/", nil)
+	req.AddCookie(&http.Cookie{Name: OldCookieName, Value: set.Value})
+	if _, message := Get(req, httptest.NewRecorder(), testSecret); message != "" {
+		t.Errorf("GRD-D5 the old cookie still shows %q", message)
 	}
 }
 
@@ -112,5 +129,43 @@ func TestFlashRoundTripTypes(t *testing.T) {
 				t.Errorf("message = %q, want %q", gotMsg, tt.message)
 			}
 		})
+	}
+}
+
+// The page to sign in shows one message, that a restore is done. Any other was put
+// there for the page behind it, so it has to be there still.
+func TestTakeLeavesAMessageForThePageItIsMeantFor(t *testing.T) { // T15-AC2
+	t.Parallel()
+	carrying := func(msgType, message, secret string) *http.Request {
+		w := httptest.NewRecorder()
+		Set(w, secret, msgType, message)
+		r := httptest.NewRequest("GET", "/admin/login", nil)
+		for _, c := range w.Result().Cookies() {
+			r.AddCookie(c)
+		}
+		return r
+	}
+	for _, tt := range []struct {
+		name string
+		r    *http.Request
+		took bool
+	}{
+		{"the one that is asked for", carrying("restored", "yes", testSecret), true},
+		{"another one", carrying("success", "Form saved.", testSecret), false},
+		{"one that only says the word", carrying("success", "restored:yes", testSecret), false},
+		{"one that this program did not sign", carrying("restored", "yes", "another-secret"), false},
+		{"none", httptest.NewRequest("GET", "/admin/login", nil), false},
+	} {
+		w := httptest.NewRecorder()
+		if took := Take(tt.r, w, testSecret, "restored"); took != tt.took {
+			t.Errorf("T15-AC2 %s: taken %v, want %v", tt.name, took, tt.took)
+		}
+		var cleared bool
+		for _, c := range w.Result().Cookies() {
+			cleared = cleared || c.Name == CookieName && c.MaxAge < 0
+		}
+		if cleared != tt.took {
+			t.Errorf("T15-AC2 %s: the browser is told to drop the message: %v, want %v", tt.name, cleared, tt.took)
+		}
 	}
 }

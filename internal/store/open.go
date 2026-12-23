@@ -1,0 +1,119 @@
+package store
+
+import (
+	"context"
+	"database/sql"
+	"database/sql/driver"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"strings"
+
+	"github.com/barancezayirli/formward/internal/sqlfile"
+	_ "modernc.org/sqlite"
+)
+
+// ourOptions are what every connection to a data file is opened with.
+//
+// busy_timeout and _txlock=immediate are what make concurrent writers queue
+// instead of failing. In WAL mode with a pool, two deferred transactions can
+// both read, and the second to write then gets SQLITE_BUSY at once — no wait,
+// no retry. An OAuth code presented twice at once turned that into a replay
+// that revoked nothing, and a form submission arriving mid-exchange into a 500.
+// Immediate transactions take the write lock at BEGIN, and the timeout makes
+// a waiting writer wait rather than fail.
+//
+// The wait is turnWait, long enough that a rush of visitors, who are written one
+// after another, is all stored.
+//
+// mode=rw is what keeps SQLite from making a file that is not there.
+const (
+	turnWait   = "30000" // milliseconds
+	ourOptions = "mode=rw&_pragma=foreign_keys(1)&_pragma=journal_mode(WAL)&_pragma=busy_timeout(" + turnWait + ")&_txlock=immediate"
+)
+
+// idleConnections is how many connections a pool keeps for the next to ask. SQLite
+// looks at the log as it opens one, and on a slow disk that waits for seconds behind a
+// restore; who has a connection reads on. Measured, each takes 0.2 MB, and up to 5 MB
+// once it has read much of a large database.
+const idleConnections = 16
+
+// connector opens every connection of one pool.
+type connector struct {
+	address string
+	turns   turns
+}
+
+func (c *connector) Driver() driver.Driver { return registered }
+
+// registered is the "sqlite" driver itself, not another of its kind: what is
+// hooked onto it then holds for these connections too.
+var registered = func() driver.Driver {
+	db, err := sql.Open("sqlite", "")
+	if err != nil {
+		panic(err) // the import below registers it
+	}
+	defer db.Close()
+	return db.Driver()
+}()
+
+// Connect opens one connection.
+func (c *connector) Connect(ctx context.Context) (driver.Conn, error) {
+	conn, err := c.Driver().Open(c.address)
+	if err != nil {
+		return nil, err
+	}
+	g, err := c.guard(ctx, conn)
+	if err != nil {
+		return nil, errors.Join(err, conn.Close())
+	}
+	return g, nil
+}
+
+// oneNumber is the answer of a statement that gives one number, or none.
+func oneNumber(ctx context.Context, conn driver.QueryerContext, query string) (n int64, err error) {
+	rows, err := conn.QueryContext(ctx, query, nil)
+	if err != nil {
+		return 0, err
+	}
+	defer func() { err = errors.Join(err, rows.Close()) }()
+	row := make([]driver.Value, 1)
+	if err := rows.Next(row); err != nil && !errors.Is(err, io.EOF) {
+		return 0, err
+	}
+	n, _ = row[0].(int64)
+	return n, nil
+}
+
+// openedWith is what a connection to the data file at name is opened with.
+func openedWith(name, options string) string {
+	all := ourOptions
+	for _, option := range strings.Split(options, "&") {
+		if option != "" && !strings.HasPrefix(option, "mode=") {
+			all += "&" + option
+		}
+	}
+	return sqlfile.Address(name, all)
+}
+
+// openFile makes the pool for a data file that is there. path is a file's name,
+// or a file: address whose options are kept.
+func openFile(path string) (*sql.DB, *connector, error) {
+	name, options, _ := sqlfile.Parse(path)
+	name, err := sqlfile.Clean(name)
+	if err != nil {
+		return nil, nil, fmt.Errorf("open database: %w", err)
+	}
+	// SQLite would refuse it too, and not say which file.
+	if _, err := os.Stat(name); err != nil {
+		return nil, nil, fmt.Errorf("open database: %w", err)
+	}
+	pool := &connector{address: openedWith(name, options)}
+	db := sql.OpenDB(pool)
+	db.SetMaxIdleConns(idleConnections)
+	if err := db.Ping(); err != nil {
+		return nil, nil, errors.Join(fmt.Errorf("open database: %w", err), db.Close())
+	}
+	return db, pool, nil
+}

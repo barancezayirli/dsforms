@@ -1,17 +1,22 @@
 package handler
 
 import (
+	"fmt"
+	"html"
 	"html/template"
+	"regexp"
+	"strings"
 
-	"github.com/barancezayirli/dsforms/internal/redact"
-	"github.com/barancezayirli/dsforms/internal/store"
+	"github.com/barancezayirli/formward/internal/redact"
+	"github.com/barancezayirli/formward/internal/sender"
+	"github.com/barancezayirli/formward/internal/store"
 )
 
 // TemplatePartials are the shared template files every page is parsed with,
-// beside its own: the icon sprite, and the access-fields block the API token
-// form and the OAuth consent page both render. One list, read by main.go and
+// beside its own: the icon sprite, the access-fields block the API token form
+// and the OAuth consent page both render, and the shared parts. One list, read by main.go and
 // by the test harness, for the reason TemplateFuncs is one map.
-var TemplatePartials = []string{"icons.html", "access_fields.html"}
+var TemplatePartials = []string{"icons.html", "access_fields.html", "waitlist_fields.html", "parts.html"}
 
 // TemplateFuncs is the function map every template set is parsed with.
 //
@@ -31,19 +36,68 @@ var TemplatePartials = []string{"icons.html", "access_fields.html"}
 // rule stated in two places is a rule that will disagree with itself.
 func TemplateFuncs() template.FuncMap {
 	return template.FuncMap{
-		"add":              func(a, b int) int { return a + b },
-		"sub":              func(a, b int) int { return a - b },
-		"pct":              Percent,
-		"SparkViewBox":     SparkViewBox,
+		"dict": dict,
+		"pct":  Percent,
+		// inPasted escapes a value for an attribute of code that is shown to be
+		// copied. The page escapes the whole again, so pasting gives the value.
+		"inPasted":         html.EscapeString,
 		"FormSparkViewBox": FormSparkViewBox,
 		"ChartViewBox":     ChartViewBox,
 		"BarWidth":         BarWidth,
 		"ruleIcon":         RuleIcon,
 		"ruleLabel":        RuleLabel,
 		"initial":          Initial,
+		"isolate":          isolate,
+		"breakable":        breakable,
 		// A listing row asks only whether to show a badge, so it gets the
 		// cheap answer from the same package that gives the detailed one.
-		"hasHidden":   redact.Any,
+		"hasHidden": redact.Any,
+		// Who sent a message, and how to answer them: one rule for every page.
+		"sender":      sender.Label,
+		"emailUnder":  sender.EmailUnder,
+		"replyTo":     sender.ReplyTo,
+		"preview":     sender.Preview,
+		"count":       sender.Count,
 		"minPassword": func() int { return store.MinPasswordLength },
 	}
+}
+
+// dict makes the values a shared part is given: names and values in turn.
+func dict(pairs ...any) (map[string]any, error) {
+	if len(pairs)%2 != 0 {
+		return nil, fmt.Errorf("dict: %d values, want names and values in turn", len(pairs))
+	}
+	out := make(map[string]any, len(pairs)/2)
+	for i := 0; i < len(pairs); i += 2 {
+		name, ok := pairs[i].(string)
+		if !ok {
+			return nil, fmt.Errorf("dict: a name is a %T, want text", pairs[i])
+		}
+		out[name] = pairs[i+1]
+	}
+	return out, nil
+}
+
+// breakable is a text for a page on which an address in it may go on to the next
+// line after its "@". <wbr> is not copied with the text.
+func breakable(typed string) template.HTML {
+	// Escaped here, and only then given the one element of ours.
+	return template.HTML(strings.ReplaceAll(template.HTMLEscapeString(typed), "@", "@<wbr>"))
+}
+
+// isolate sets a text that a person typed apart from the sentence around it, so
+// that each keeps its own direction. It is for where no <bdi> can stand: an
+// attribute, such as the words of a question.
+// Signs of direction in the text are dropped, so that none reaches past it.
+func isolate(typed string) string { return "\u2068" + turns.ReplaceAllString(typed, "") + "\u2069" }
+
+// turns are the characters that change the direction of what comes after them.
+var turns = regexp.MustCompile("[\u061C\u200E\u200F\u202A-\u202E\u2066-\u2069]")
+
+// deleteTitle heads the question before the noun called name is deleted.
+func deleteTitle(name, noun string) string {
+	if name == "" {
+		return "Delete this " + noun + "?"
+	}
+	return "Delete " + isolate(name) + "?"
 }

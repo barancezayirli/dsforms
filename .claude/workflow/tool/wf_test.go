@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 	"sync"
@@ -113,6 +114,30 @@ func TestTestCheckListsAChangedTestWithItsReason(t *testing.T) {
 
 	r.remove("internal/a/a_test.go")
 	r.want(1, "a_test.go changed since", "test-check", "--base", base)
+}
+
+// What a merge of the base brings into a test file is no change of the builder's; what the builder changed there still is.
+func TestTestCheckLeavesOutWhatTheBaseBroughtIn(t *testing.T) {
+	for _, theirs := range []string{"Test b", "Test b\n\nTests: T2"} {
+		r := newRepo(t)
+		r.write("a_test.go", "package a\n\n// one\n\n// mid\n\n// last\n")
+		r.commit("Test a")
+		r.git("switch", "-qc", "task")
+		r.write("a_test.go", "package a\n\n// ONE\n\n// mid\n\n// last\n")
+		r.commit("Test a red\n\nTests: T1")
+		r.git("switch", "-q", "main")
+		r.write("a_test.go", "package a\n\n// one\n\n// mid\n\n// last\n\n// new\n")
+		r.git("add", "-A")
+		r.git("-c", "user.name=t", "commit", "-q", "--date=2099-01-01T00:00:00Z", "-m", theirs)
+		r.git("switch", "-q", "task")
+		r.git("merge", "-q", "--no-ff", "-m", "Merge main", "main")
+		r.want(0, "test check: ok", "test-check", "--base", "main")
+
+		r.write("a_test.go", "package a\n\n// ONE\n\n// mid\n\n// last\n\n// newer\n")
+		r.want(1, "a_test.go changed since", "test-check", "--base", "main")
+		r.write("a_test.go", "package a\n\n// one\n\n// mid\n\n// last\n\n// new\n")
+		r.want(1, "a_test.go changed since", "test-check", "--base", "main")
+	}
 }
 
 // An accept line with a reason after its path named no file, so the test stayed listed with no word why.
@@ -305,6 +330,10 @@ func TestJunit(t *testing.T) {
 		!strings.Contains(out, "TestUndo took 14.6s") || strings.Contains(out, "TestMerge took") || !strings.Contains(out, "light › opens took 11.0s") {
 		t.Errorf("slow: exit %d\n%s", code, out)
 	}
+	out, code = callJunit(t, "slow", "--limit", "14", "--with-report", dir+"/*")
+	if want := dir + "/go.jsonl\tapp/internal/people TestUndo\t14.6\n"; code != 1 || !strings.Contains(out, want) || strings.Contains(out, "slow:") {
+		t.Errorf("slow with report: exit %d %q", code, out)
+	}
 	if out, code = callJunit(t, "slow", "--limit", "60", dir+"/*"); code != 0 || out != "" {
 		t.Errorf("none slow: exit %d %q", code, out)
 	}
@@ -365,6 +394,11 @@ func TestAloneGoSaysWhetherATestRan(t *testing.T) {
 		lines, _, err := alone("go", name)
 		if err != nil || lines[len(lines)-1] != want {
 			t.Errorf("%s: %v %v", name, lines, err)
+		}
+		// Its own time, which run-gates.sh holds to slow_limit=, without the time to build it.
+		took := len(lines) > 1 && regexp.MustCompile(`^took [0-9.]+s$`).MatchString(lines[len(lines)-2])
+		if took != (want == "1 test passed") {
+			t.Errorf("%s: its own time is missing, or given for no run: %v", name, lines)
 		}
 	}
 	if _, _, err := alone("go", "TestX"); err == nil {

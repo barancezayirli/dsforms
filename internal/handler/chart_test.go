@@ -10,7 +10,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/barancezayirli/dsforms/internal/screen"
+	"github.com/barancezayirli/formward/internal/screen"
 )
 
 // coords pulls the numeric pairs out of an SVG path so tests can assert on
@@ -73,7 +73,7 @@ func TestSparklineFlatSeries(t *testing.T) {
 	t.Parallel()
 	for _, vals := range [][]int{{0, 0, 0}, {7, 7, 7}} {
 		spark := Sparkline(vals, 220, 40, 4)
-		if strings.Contains(spark.Line, "NaN") || strings.Contains(spark.Fill, "NaN") {
+		if strings.Contains(spark.Line, "NaN") {
 			t.Fatalf("flat series %v produced NaN: %q", vals, spark.Line)
 		}
 		pts := coords(t, spark.Line)
@@ -90,26 +90,13 @@ func TestSparklineFlatSeries(t *testing.T) {
 
 func TestSparklineDegenerateInput(t *testing.T) {
 	t.Parallel()
-	if got := Sparkline(nil, 220, 40, 4); got.Line != "" || got.Fill != "" {
+	if got := Sparkline(nil, 220, 40, 4); got.Line != "" {
 		t.Errorf("Sparkline(nil) = %+v, want empty paths", got)
 	}
 	// One point cannot make a line; it must not divide by (len-1) == 0.
 	got := Sparkline([]int{5}, 220, 40, 4)
 	if strings.Contains(got.Line, "NaN") || strings.Contains(got.Line, "Inf") {
 		t.Errorf("single-point sparkline = %q, want no NaN/Inf", got.Line)
-	}
-}
-
-// The fill is the line closed down to the baseline, so it must start and end on
-// it — otherwise the area renders as a floating wedge.
-func TestSparklineFillIsClosedToBaseline(t *testing.T) {
-	t.Parallel()
-	spark := Sparkline([]int{1, 9, 3}, 220, 40, 4)
-	if !strings.HasPrefix(spark.Fill, "M0 40") {
-		t.Errorf("fill starts %q, want it to start on the baseline at M0 40", spark.Fill[:min(20, len(spark.Fill))])
-	}
-	if !strings.HasSuffix(spark.Fill, "L220 40 Z") {
-		t.Errorf("fill ends %q, want it closed along the baseline", spark.Fill[max(0, len(spark.Fill)-20):])
 	}
 }
 
@@ -367,10 +354,6 @@ func TestViewBoxesContainWhatIsDrawnInThem(t *testing.T) {
 	}
 
 	for _, vals := range series {
-		sp := Sparkline(vals, sparkWidth, sparkHeight, 4)
-		inBox(t, "Sparkline.Line", SparkViewBox(), sp.Line)
-		inBox(t, "Sparkline.Fill", SparkViewBox(), sp.Fill)
-
 		fs := Sparkline(vals, sparkWidth, formSparkHeight, 4)
 		inBox(t, "FormSparkline.Line", FormSparkViewBox(), fs.Line)
 	}

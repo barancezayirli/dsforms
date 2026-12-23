@@ -2,895 +2,585 @@ package backup
 
 import (
 	"context"
+	"crypto/sha256"
 	"database/sql"
+	"encoding/binary"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
-	"github.com/barancezayirli/dsforms/internal/store"
 	_ "modernc.org/sqlite"
+
+	"github.com/barancezayirli/formward/internal/dirstate"
+	"github.com/barancezayirli/formward/internal/sqlfile"
+	"github.com/barancezayirli/formward/internal/store"
+	"github.com/barancezayirli/formward/testdata/upgrade/support"
 )
 
-// flakyStore fails Reopen a set number of times, then behaves normally.
-//
-// Import's failure paths were unreachable from a test while it took
-// *store.Store: there was no way to make a real store fail to reopen without
-// breaking the filesystem underneath it. Store is two methods, so a fake is
-// four lines — the narrowing paying for itself.
-type flakyStore struct {
-	inner       *store.Store
-	failReopens int
-	reopens     int
+// F6: what a restore promises, seen from outside: a store, its file, and other
+// programs. Nothing here knows how it is done.
+
+// made is a database made of one word: a form with that id, and messages that each
+// hold the word. Two of them can be told apart, and one that is not whole is seen.
+type made struct {
+	word     string
+	messages int
+	setup    string // run on the empty file, before anything is in it
+	reserved byte   // bytes at the end of each page that are left free
 }
 
-func (f *flakyStore) DB() *sql.DB { return f.inner.DB() }
+const old, restored = "original", "restored"
 
-func (f *flakyStore) Reopen(path string) error {
-	f.reopens++
-	if f.reopens <= f.failReopens {
-		return errors.New("simulated reopen failure")
+// utf16 makes a database of texts of another kind than ours.
+const utf16 = "PRAGMA encoding = 'UTF-16'; CREATE TABLE t (a); DROP TABLE t"
+
+// at makes the database at path, and leaves it closed. Every test has a copy: to make
+// one waits for the disk many times.
+func (m made) at(t *testing.T, path string) {
+	t.Helper()
+	if err := os.WriteFile(path, m.once(t), 0o600); err != nil {
+		t.Fatal(err)
 	}
-	return f.inner.Reopen(path)
 }
 
-// vanishingUploadStore removes a file the first time DB() is called.
-//
-// The only seams into Import are DB() and Reopen(), and both DB() calls happen
-// before the park — so deleting the upload there makes the *swap* rename fail
-// with the original already parked. That is the one branch that actually renames
-// the previous database back, and nothing else reaches it: making the rename
-// fail through the filesystem breaks Validate first, because integrity_check
-// needs to write.
-type vanishingUploadStore struct {
-	inner  *store.Store
-	remove string
-	calls  int
+// madeFolder names the folder with those that were made. A test that has a process of
+// its own finds there what was made before it was started.
+const madeFolder = "BACKUP_TEST_MADE"
+
+var copies sync.Map // made → its content
+
+// once is the content of m, which is made the first time that somebody asks.
+func (m made) once(t *testing.T) []byte {
+	t.Helper()
+	first, _ := copies.LoadOrStore(m, sync.OnceValues(func() ([]byte, error) {
+		file := filepath.Join(os.Getenv(madeFolder), fmt.Sprintf("made-%x", sha256.Sum256([]byte(fmt.Sprint(m)))))
+		content, err := os.ReadFile(file)
+		if !errors.Is(err, fs.ErrNotExist) {
+			return content, err
+		}
+		if content, err = m.content(); err != nil {
+			return nil, err
+		}
+		unfinished := fmt.Sprint(file, "-", os.Getpid()) // another process may read it
+		return content, errors.Join(os.WriteFile(unfinished, content, 0o600), os.Rename(unfinished, file))
+	}))
+	content, err := first.(func() ([]byte, error))()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return content
 }
 
-func (v *vanishingUploadStore) DB() *sql.DB {
-	v.calls++
-	if v.calls == 1 && v.remove != "" {
-		if err := os.Remove(v.remove); err != nil {
-			panic("vanishingUploadStore: " + err.Error())
+func (m made) content() ([]byte, error) {
+	dir, err := os.MkdirTemp("", "made-")
+	if err != nil {
+		return nil, err
+	}
+	defer os.RemoveAll(dir)
+	path := filepath.Join(dir, "made.db")
+	empty, err := sql.Open("sqlite", path)
+	if err != nil {
+		return nil, err
+	}
+	_, err = empty.Exec(m.setup + "; PRAGMA user_version = 1")
+	if err := errors.Join(err, empty.Close()); err != nil {
+		return nil, err
+	}
+	if m.reserved > 0 { // SQLite has no words for it, only the 20th byte of a file
+		content, err := os.ReadFile(path)
+		if err != nil {
+			return nil, err
+		}
+		content[20] = m.reserved
+		binary.BigEndian.PutUint16(content[105:], uint16(len(content)-int(m.reserved)))
+		if err := os.WriteFile(path, content, 0o600); err != nil {
+			return nil, err
 		}
 	}
-	return v.inner.DB()
-}
-
-func (v *vanishingUploadStore) Reopen(path string) error { return v.inner.Reopen(path) }
-
-// sabotagingStore fails Reopen and, on the way, removes the parked database.
-//
-// In the Reopen-failure path the order is swap, Reopen, then rename-back — so
-// failing Reopen is the one seam that can reach in before the rename-back and
-// take the parked file away. That branch is where the operator is told their
-// database could not be restored to its place, and it is otherwise unreachable
-// without a filesystem fault injector.
-type sabotagingStore struct {
-	inner    *store.Store
-	parkPath string
-}
-
-func (b *sabotagingStore) DB() *sql.DB { return b.inner.DB() }
-
-func (b *sabotagingStore) Reopen(string) error {
-	_ = os.Remove(b.parkPath)
-	return errors.New("simulated reopen failure")
-}
-
-// slowReopenStore holds the first Reopen open until released.
-//
-// Reopen is the last step of a swap and the only slow one, so pausing there
-// parks a restore with the previous database already renamed to .rollback and
-// the replacement already in place at dbPath. A second restore entering during
-// that window is exactly the interleaving the mutex exists to prevent, and
-// nothing else in Import is slow enough to produce it reliably — two plain
-// concurrent calls simply finish one after the other, which is why the first
-// version of this test passed with the mutex removed.
-type slowReopenStore struct {
-	inner   *store.Store
-	entered chan struct{}
-	release chan struct{}
-	once    sync.Once
-}
-
-func (b *slowReopenStore) DB() *sql.DB { return b.inner.DB() }
-
-func (b *slowReopenStore) Reopen(path string) error {
-	b.once.Do(func() {
-		close(b.entered)
-		<-b.release
-	})
-	return b.inner.Reopen(path)
-}
-
-// restoreFixture builds a live store holding one form, plus a valid backup file
-// holding a different one, so a successful restore is visibly distinguishable
-// from a rolled-back one.
-func restoreFixture(t *testing.T) (live *store.Store, dbPath, uploadPath string) {
-	t.Helper()
-
-	dir := t.TempDir()
-	dbPath = filepath.Join(dir, "live.db")
-	live, err := store.New(dbPath)
+	s, err := store.Open(path)
 	if err != nil {
-		t.Fatalf("store.New: %v", err)
+		return nil, err
 	}
-	if err := live.CreateForm(store.Form{ID: "f1", Name: "Original", EmailTo: "a@b.com"}); err != nil {
-		t.Fatalf("seeding live store: %v", err)
+	if err := errors.Join(m.fill(s, 0), s.Close()); err != nil {
+		return nil, err
 	}
-
-	otherDir := t.TempDir()
-	otherPath := filepath.Join(otherDir, "other.db")
-	other, err := store.New(otherPath)
-	if err != nil {
-		t.Fatalf("store.New for backup: %v", err)
-	}
-	if err := other.CreateForm(store.Form{ID: "f2", Name: "Restored", EmailTo: "b@c.com"}); err != nil {
-		t.Fatalf("seeding backup store: %v", err)
-	}
-	other.Close()
-
-	// The upload lands beside the live database, which is what the handler now
-	// does and what keeps the swap a same-filesystem rename.
-	uploadPath = filepath.Join(dir, "upload.db")
-	data, err := os.ReadFile(otherPath)
-	if err != nil {
-		t.Fatalf("reading backup file: %v", err)
-	}
-	if err := os.WriteFile(uploadPath, data, 0o644); err != nil {
-		t.Fatalf("writing upload: %v", err)
-	}
-	return live, dbPath, uploadPath
+	return os.ReadFile(path)
 }
 
-// seedBackupFile writes a valid dsforms database, holding a distinguishable
-// form, to path.
-func seedBackupFile(t *testing.T, path string, formName ...string) {
+// fill writes the form, and as many messages as m says after the first from. Some
+// numbers of rows are left out, as in any database that something was removed from.
+func (m made) fill(s *store.Store, from int) error {
+	if err := s.CreateForm(store.Form{ID: m.word, Name: m.word}); from == 0 && err != nil {
+		return err
+	}
+	_, err := s.DB().Exec(`WITH RECURSIVE n(i) AS (SELECT ?2 + 1 WHERE ?2 < ?3 UNION ALL SELECT i + 1 FROM n WHERE i < ?3)
+		INSERT INTO submissions (rowid, id, form_id, data)
+		SELECT 3 * i, ?1 || i, ?1, '{"message":"' || ?1 || ' ' || hex(randomblob(400)) || '"}' FROM n`, m.word, from, m.messages)
+	return err
+}
+
+// data makes both databases and opens the first. The upload lies beside it, where the
+// Backups page puts it.
+func data(t *testing.T, before, upload made) (live *store.Store, path, uploaded string) {
 	t.Helper()
 	dir := t.TempDir()
-	src := filepath.Join(dir, "seed.db")
-	s, err := store.New(src)
+	path, uploaded = filepath.Join(dir, "live.db"), filepath.Join(dir, "upload.db")
+	before.at(t, path)
+	upload.at(t, uploaded)
+	live, err := store.Open(path)
 	if err != nil {
-		t.Fatalf("store.New for backup: %v", err)
+		t.Fatal(err)
 	}
-	name := "Restored"
-	if len(formName) > 0 {
-		name = formName[0]
-	}
-	if err := s.CreateForm(store.Form{ID: "f2", Name: name, EmailTo: "b@c.com"}); err != nil {
-		t.Fatalf("seeding backup store: %v", err)
-	}
-	s.Close()
-	data, err := os.ReadFile(src)
-	if err != nil {
-		t.Fatalf("reading backup file: %v", err)
-	}
-	if err := os.WriteFile(path, data, 0o644); err != nil {
-		t.Fatalf("writing backup file: %v", err)
-	}
+	t.Cleanup(func() { live.Close() })
+	return live, path, uploaded
 }
 
-// formNames is the assertion both outcomes turn on: which database is actually
-// being served after Import returns.
-func formNames(t *testing.T, s *store.Store) []string {
+// holds fails unless s has the data m, whole and with nothing of another, and is found
+// to be in order. It returns the ids of the forms that were written since.
+func (m made) holds(t *testing.T, when string, s *store.Store) (since map[string]bool) {
 	t.Helper()
+	since = map[string]bool{}
 	forms, err := s.ListForms(store.AllForms())
 	if err != nil {
-		t.Fatalf("the store is not serving after Import returned: %v", err)
+		t.Fatalf("F6 %s: %v", when, err)
 	}
-	var out []string
 	for _, f := range forms {
-		out = append(out, f.Name)
+		since[f.ID] = true
 	}
-	return out
+	var all, mine int
+	var state string
+	if err := errors.Join(
+		s.DB().QueryRow("SELECT count(*), count(*) FILTER (WHERE id LIKE ? || '%') FROM submissions", m.word).Scan(&all, &mine),
+		s.DB().QueryRow("PRAGMA integrity_check").Scan(&state),
+	); err != nil {
+		t.Fatalf("F6 %s: %v", when, err)
+	}
+	if !since[m.word] || all != m.messages || mine != m.messages || state != "ok" {
+		t.Errorf("F6 %s it has %d messages, %d of them with %q, want %d; its form is there: %v; it is %.300q", when, all, mine, m.word, m.messages, since[m.word], state)
+	}
+	for _, other := range []string{old, restored} {
+		if other != m.word && since[other] {
+			t.Errorf("F6 %s there is something of %q in it", when, other)
+		}
+	}
+	found, err := s.SearchSubmissions(m.word, store.AllForms(), m.messages+1)
+	if err != nil || len(found) != m.messages {
+		t.Errorf("F6 %s the search finds %d of %d messages, %v", when, len(found), m.messages, err)
+	}
+	for _, f := range found {
+		if !strings.Contains(f.RawData, m.word) {
+			t.Errorf("F6 %s the search for %q finds %.60q", when, m.word, f.RawData)
+			break
+		}
+	}
+	delete(since, m.word)
+	return since
 }
 
-func assertNoRollbackFile(t *testing.T, dbPath string) {
+// serves is holds for the store in use, another program that is started now, and the
+// next start, and a write to each. Nothing else is beside the data file.
+func (m made) serves(t *testing.T, live *store.Store, path string, beside ...string) {
 	t.Helper()
-	if _, err := os.Stat(dbPath + rollbackSuffix); !os.IsNotExist(err) {
-		t.Errorf("%s%s still exists; a half-finished restore left the previous "+
-			"database lying beside the live one", dbPath, rollbackSuffix)
-	}
-}
-
-// TestImportRollsBackWhenReopenFails is the headline case, and the one that was
-// data loss rather than downtime.
-//
-// By the time Reopen is called the rename has already overwritten the live
-// database, so a failure here used to leave the process holding a closed handle
-// AND no original to go back to. Every route 500s until a restart, while
-// /healthz reports ok and the operator is told their file was corrupt.
-func TestImportRollsBackWhenReopenFails(t *testing.T) {
-	t.Parallel()
-	live, dbPath, uploadPath := restoreFixture(t)
-	s := &flakyStore{inner: live, failReopens: 1}
-
-	err := Import(s, uploadPath, dbPath)
-	if !errors.Is(err, ErrRolledBack) {
-		t.Fatalf("Import returned %v, want ErrRolledBack", err)
-	}
-
-	// The point of the whole change: the process is still serving, and serving
-	// the database it had before the operator tried to replace it.
-	if got := formNames(t, live); len(got) != 1 || got[0] != "Original" {
-		t.Errorf("after a rolled-back restore the live store holds %v, want [Original]", got)
-	}
-	assertNoRollbackFile(t, dbPath)
-}
-
-// TestImportRefusesALeftoverParkedDatabase guards the worst sequence this
-// mechanism can produce.
-//
-// The park is a rename, and rename overwrites its destination. A process killed
-// between the park and the swap leaves the real database at .rollback and
-// nothing at dbPath; the container restarts, store.New creates an empty database
-// and re-seeds the default admin, and the operator — seeing an empty instance —
-// restores a backup. Without this check that restore renames the empty database
-// over the last copy of their data, silently and with no error.
-//
-// Verified against the code before the check existed: Import returned nil and
-// the leftover file was simply gone.
-func TestImportRefusesALeftoverParkedDatabase(t *testing.T) {
-	t.Parallel()
-	live, dbPath, uploadPath := restoreFixture(t)
-
-	// A plain file, which is what a crashed restore actually leaves. An earlier
-	// version of this test used a directory — which fails the rename for
-	// unrelated reasons, and so hid that a file succeeds and is destroyed.
-	if err := os.WriteFile(dbPath+rollbackSuffix, []byte("the operator's only database"), 0o644); err != nil {
-		t.Fatalf("writing leftover: %v", err)
-	}
-
-	err := Import(live, uploadPath, dbPath)
-	if !errors.Is(err, ErrRejected) {
-		t.Fatalf("Import returned %v, want ErrRejected", err)
-	}
-	got, readErr := os.ReadFile(dbPath + rollbackSuffix)
-	if readErr != nil {
-		t.Fatalf("the leftover parked database was destroyed: %v", readErr)
-	}
-	if string(got) != "the operator's only database" {
-		t.Errorf("the leftover parked database was overwritten: %q", got)
-	}
-	if got := formNames(t, live); len(got) != 1 || got[0] != "Original" {
-		t.Errorf("live store holds %v, want [Original]", got)
-	}
-}
-
-// TestImportRollsBackWhenTheOriginalCannotBeParked covers a failure before
-// anything has moved, so nothing needs putting back.
-func TestImportRollsBackWhenTheOriginalCannotBeParked(t *testing.T) {
-	t.Parallel()
-	live, dbPath, uploadPath := restoreFixture(t)
-
-	// A directory at the park path: os.Stat sees it, so the preflight refuses.
-	if err := os.Mkdir(dbPath+rollbackSuffix, 0o755); err != nil {
-		t.Fatalf("blocking the park path: %v", err)
-	}
-
-	err := Import(live, uploadPath, dbPath)
-	if !errors.Is(err, ErrRejected) {
-		t.Fatalf("Import returned %v, want ErrRejected", err)
-	}
-	if got := formNames(t, live); len(got) != 1 || got[0] != "Original" {
-		t.Errorf("live store holds %v, want [Original]", got)
-	}
-}
-
-// TestImportRollsBackWhenTheSwapFails exercises the branch that actually puts the
-// previous database back, which nothing covered before.
-//
-// The earlier test of this name did not test the swap at all: it blocked the
-// park path, so the failure happened one step earlier and took the
-// nothing-has-moved branch. The swap's own failure — the one where the original
-// is already parked and must be renamed back — was reachable only by reverting
-// the fix, which the whole suite then still passed.
-//
-// The upload is staged in its own directory, made read-only after validation, so
-// the rename cannot unlink it. That is the same class of refusal as the EXDEV
-// failure this staging location was changed to avoid.
-func TestImportRollsBackWhenTheSwapFails(t *testing.T) {
-	t.Parallel()
-	live, dbPath, uploadPath := restoreFixture(t)
-	s := &vanishingUploadStore{inner: live, remove: uploadPath}
-
-	err := Import(s, uploadPath, dbPath)
-	if !errors.Is(err, ErrRolledBack) {
-		t.Fatalf("Import returned %v, want ErrRolledBack", err)
-	}
-	if got := formNames(t, live); len(got) != 1 || got[0] != "Original" {
-		t.Errorf("after the swap failed the live store holds %v, want [Original] — "+
-			"the previous database was not put back", got)
-	}
-	assertNoRollbackFile(t, dbPath)
-}
-
-// TestImportReportsUnavailableWhenTheDatabaseIsGone pins the case where Reopen
-// would otherwise invent a replacement.
-//
-// SQLite creates the file if it is missing, so store.Reopen on an absent dbPath
-// opens a brand-new empty database and returns nil. Import used to treat that as
-// proof the previous database was back, and reported ErrRolledBack — telling the
-// operator "your existing database is unchanged and still in use" while serving
-// zero forms and zero users, so nobody could even log in to discover it.
-func TestImportReportsUnavailableWhenTheDatabaseIsGone(t *testing.T) {
-	t.Parallel()
-	live, dbPath, uploadPath := restoreFixture(t)
-
-	// Flush and remove the main file, leaving the handle open.
-	if _, err := live.DB().Exec("PRAGMA wal_checkpoint(TRUNCATE)"); err != nil {
-		t.Fatalf("checkpoint: %v", err)
-	}
-	if err := os.Remove(dbPath); err != nil {
-		t.Fatalf("removing the database: %v", err)
-	}
-
-	err := Import(live, uploadPath, dbPath)
-	if !errors.Is(err, ErrUnavailable) {
-		t.Fatalf("Import returned %v, want ErrUnavailable.\nReopen will happily create "+
-			"an empty database, so openability is not evidence that anything was "+
-			"rolled back.", err)
-	}
-	if errors.Is(err, ErrRolledBack) {
-		t.Error("this must not report as a rollback — nothing was rolled back")
-	}
-}
-
-// TestImportReportsUnavailableWhenRollbackAlsoFails pins the one genuinely
-// unrecoverable state, so it is reported as itself rather than inferred from a
-// generic failure. It is the only outcome where the operator must restart.
-func TestImportReportsUnavailableWhenRollbackAlsoFails(t *testing.T) {
-	t.Parallel()
-	live, dbPath, uploadPath := restoreFixture(t)
-	s := &flakyStore{inner: live, failReopens: 2}
-
-	err := Import(s, uploadPath, dbPath)
-	if !errors.Is(err, ErrUnavailable) {
-		t.Fatalf("Import returned %v, want ErrUnavailable", err)
-	}
-	if errors.Is(err, ErrRolledBack) {
-		t.Error("ErrUnavailable must not also satisfy ErrRolledBack — they call for " +
-			"opposite operator responses")
-	}
-}
-
-// TestImportRejectsWithoutTouchingTheDatabase covers everything that fails
-// before the live handle is closed. Nothing has changed, so the operator should
-// be told exactly that rather than that a restore failed.
-func TestImportRejectsWithoutTouchingTheDatabase(t *testing.T) {
-	t.Parallel()
-	live, dbPath, _ := restoreFixture(t)
-
-	bad := filepath.Join(t.TempDir(), "bad.db")
-	if err := os.WriteFile(bad, []byte("not a database"), 0o644); err != nil {
-		t.Fatalf("writing bad file: %v", err)
-	}
-
-	err := Import(live, bad, dbPath)
-	if !errors.Is(err, ErrRejected) {
-		t.Fatalf("Import returned %v, want ErrRejected", err)
-	}
-	if got := formNames(t, live); len(got) != 1 || got[0] != "Original" {
-		t.Errorf("live store holds %v, want [Original]", got)
-	}
-	assertNoRollbackFile(t, dbPath)
-}
-
-// TestImportSucceedsAndCleansUp is the success path, asserted for the thing that
-// is easy to leave behind: a full copy of the previous database sitting next to
-// the live one, silently doubling disk use on every restore.
-func TestImportSucceedsAndCleansUp(t *testing.T) {
-	t.Parallel()
-	live, dbPath, uploadPath := restoreFixture(t)
-
-	if err := Import(live, uploadPath, dbPath); err != nil {
-		t.Fatalf("Import: %v", err)
-	}
-	if got := formNames(t, live); len(got) != 1 || got[0] != "Restored" {
-		t.Errorf("after a successful restore the live store holds %v, want [Restored]", got)
-	}
-	assertNoRollbackFile(t, dbPath)
-}
-
-// TestImportRefusesWhenTheWALCannotBeFullyFlushed is the case the first version
-// of this guard missed entirely.
-//
-// Import removes the write-ahead log before swapping, because SQLite would
-// otherwise replay the old database's frames over the restored one. That is only
-// safe if every frame has first been checkpointed into the main file.
-//
-// `PRAGMA wal_checkpoint(TRUNCATE)` does NOT report contention as an error. It
-// returns a row — (busy, log, checkpointed) — and a reader holding a snapshot
-// produces `busy=1, log=53, checkpointed=52` with a nil error. Checking only the
-// Exec error therefore passed in exactly the situation where frames are left
-// behind, which is the situation the check exists for. A concurrent admin
-// request is enough to cause it.
-func TestImportRefusesWhenTheWALCannotBeFullyFlushed(t *testing.T) {
-	t.Parallel()
-	live, dbPath, uploadPath := restoreFixture(t)
-
-	// A second connection holding a read snapshot pins the WAL, so the
-	// checkpoint cannot copy the newest frames into the main database.
-	reader, err := sql.Open("sqlite", dbPath+"?_pragma=journal_mode(WAL)")
+	m.holds(t, "in service", live)
+	other, err := store.Open(path)
 	if err != nil {
-		t.Fatalf("opening reader: %v", err)
+		t.Fatalf("F6 another program cannot open it: %v", err)
 	}
-	defer reader.Close()
-	tx, err := reader.Begin()
-	if err != nil {
-		t.Fatalf("begin read tx: %v", err)
-	}
-	var id string
-	if err := tx.QueryRow("SELECT id FROM forms LIMIT 1").Scan(&id); err != nil {
-		t.Fatalf("read in tx: %v", err)
-	}
-	defer tx.Rollback()
-
-	// Write after the snapshot, so there is a frame the checkpoint cannot flush.
-	for i := 0; i < 50; i++ {
-		if err := live.CreateForm(store.Form{
-			ID: "pending-" + string(rune('a'+i%26)) + string(rune('a'+i/26)), Name: "Pending", EmailTo: "p@q.com",
-		}); err != nil {
-			t.Fatalf("seeding pending writes: %v", err)
+	for i, s := range []*store.Store{live, other} {
+		id := fmt.Sprint("write", i)
+		if err := s.CreateSubmission(store.Submission{ID: id, FormID: m.word, RawData: `{"message":"later"}`}); err != nil {
+			t.Errorf("F6 store %d cannot write: %v", i, err)
+		}
+		if found, err := s.SearchSubmissions("later", store.AllForms(), 9); err != nil || len(found) != 1 {
+			t.Errorf("F6 store %d finds its new message %d times, %v", i, len(found), err)
+		}
+		if err := s.DeleteSubmission(id); err != nil {
+			t.Errorf("F6 store %d cannot remove a message: %v", i, err)
 		}
 	}
-
-	err = Import(live, uploadPath, dbPath)
-	if !errors.Is(err, ErrRejected) {
-		t.Fatalf("Import returned %v, want ErrRejected.\nThe write-ahead log still "+
-			"holds frames that are not in the main database. Removing it — which the "+
-			"swap does next — discards them, and rolling back would restore a database "+
-			"missing its own most recent writes.", err)
+	if err := errors.Join(other.Close(), live.Close()); err != nil {
+		t.Error(err)
 	}
-	if got := formNames(t, live); len(got) == 0 {
-		t.Error("the live store is not serving after a refused restore")
+	again, err := store.Open(path)
+	if err != nil {
+		t.Fatalf("F6 the next start: %v", err)
 	}
+	m.holds(t, "after the next start", again)
+	if err := again.Close(); err != nil {
+		t.Error(err)
+	}
+	only(t, path, beside...)
 }
 
-// TestImportSaysWhereTheDatabaseIsWhenItCannotBePutBack covers the worst state
-// the function can reach, and the message is the point of the test.
-//
-// The replacement failed, and the previous database could not be renamed back.
-// Telling the operator only "restart the service" is actively harmful here:
-// starting with no database at dbPath makes store.New create an empty one and
-// re-seed the default admin login, on a public URL, while their real data sits
-// under a suffix nothing else in the codebase mentions.
-func TestImportSaysWhereTheDatabaseIsWhenItCannotBePutBack(t *testing.T) {
-	t.Parallel()
-	live, dbPath, uploadPath := restoreFixture(t)
-	s := &sabotagingStore{inner: live, parkPath: dbPath + rollbackSuffix}
-
-	err := Import(s, uploadPath, dbPath)
-	if !errors.Is(err, ErrUnavailable) {
-		t.Fatalf("Import returned %v, want ErrUnavailable", err)
+// only fails if the folder of path has more in it than the data file, what SQLite keeps
+// beside one, and what was beside it before.
+func only(t *testing.T, path string, beside ...string) {
+	t.Helper()
+	entries, err := os.ReadDir(filepath.Dir(path))
+	if err != nil {
+		t.Fatal(err)
 	}
-	if errors.Is(err, ErrRolledBack) {
-		t.Fatal("nothing was rolled back; reporting this as a rollback tells the " +
-			"operator their database is still in use when it is not")
-	}
-	for _, want := range []string{rollbackSuffix, "default admin"} {
-		if !strings.Contains(err.Error(), want) {
-			t.Errorf("the error does not mention %q, so the operator is not told where "+
-				"their database is or why restarting is dangerous:\n  %v", want, err)
+	for _, e := range entries {
+		name := e.Name()
+		if part, ok := strings.CutPrefix(name, filepath.Base(path)); ok && slices.Contains([]string{"", sqlfile.Log, sqlfile.Shared}, part) {
+			continue
+		}
+		if !slices.Contains(beside, name) {
+			t.Errorf("F6 %s is beside the data file", name)
 		}
 	}
 }
 
-// TestImportDoesNotRaceWithReaders is the regression test for a data race this
-// line of work made continuous.
-//
-// store.Reopen replaces Store.db while the server is serving, and every store
-// method reads that field. Before the health check it was a coincidence — a race
-// only when a request happened to overlap a restore. /healthz reads it every few
-// seconds forever, and a restore is precisely when the write lands.
-//
-// Verified failing before the lock: -race reported a write at store.go:470
-// against a read at store.go:435.
-func TestImportDoesNotRaceWithReaders(t *testing.T) {
-	t.Parallel()
-	live, dbPath, uploadPath := restoreFixture(t)
-
-	stop := make(chan struct{})
-	var wg sync.WaitGroup
-	wg.Add(1)
-	go func() {
-		defer wg.Done()
-		for {
-			select {
-			case <-stop:
-				return
-			default:
-				// Exactly what the health check does on every probe.
-				_ = live.DB()
-			}
-		}
-	}()
-
-	err := Import(live, uploadPath, dbPath)
-	close(stop)
-	wg.Wait()
-
+// opened is a store whose writes wait this long for their turn.
+func opened(t *testing.T, path string, wait time.Duration) *store.Store {
+	t.Helper()
+	// The driver sorts these: with "main." before it, it comes after the store's own.
+	s, err := store.Open(sqlfile.Address(path, fmt.Sprintf("_pragma=main.busy_timeout(%d)", wait.Milliseconds())))
 	if err != nil {
-		t.Fatalf("Import: %v", err)
+		t.Fatal(err)
 	}
+	t.Cleanup(func() { s.Close() })
+	var got int64
+	if err := s.DB().QueryRow("PRAGMA busy_timeout").Scan(&got); err != nil || got != wait.Milliseconds() {
+		t.Fatalf("it waits for %d ms, %v; want %s", got, err, wait)
+	}
+	return s
 }
 
-// TestSweepStagedUploadsRemovesOnlyAbandonedUploads covers the cleanup for a
-// file the restore path now deliberately leaves on the data volume.
-//
-// Staging beside the database is what makes the final rename same-filesystem, so
-// it fixed EXDEV — at the cost that a process killed between staging and the
-// swap leaves the upload there, up to the 100 MB limit, with nothing to remove
-// it. Several interrupted restores fill the disk the database needs.
-//
-// The discrimination matters as much as the removal: a sweep that took the
-// database, its WAL, or an operator's own backup file with it would be a far
-// worse bug than the litter.
-func TestSweepStagedUploadsRemovesOnlyAbandonedUploads(t *testing.T) {
-	t.Parallel()
-	dir := t.TempDir()
-
-	stale := []string{"dsforms-import-123.db", "dsforms-import-abc.db"}
-	keep := []string{
-		"dsforms.db", "dsforms.db-wal", "dsforms.db-shm",
-		"dsforms.db.rollback",      // a parked database: the last copy of real data
-		"my-backup.db",             // an operator's own file
-		"dsforms-import-notes.txt", // right prefix, wrong kind
-	}
-	for _, n := range append(append([]string{}, stale...), keep...) {
-		if err := os.WriteFile(filepath.Join(dir, n), []byte("x"), 0o644); err != nil {
-			t.Fatalf("seeding %s: %v", n, err)
-		}
-	}
-
-	removed, err := SweepStagedUploads(dir)
-	if err != nil {
-		t.Fatalf("SweepStagedUploads: %v", err)
-	}
-	if removed != len(stale) {
-		t.Errorf("removed %d files, want %d", removed, len(stale))
-	}
-
-	for _, n := range stale {
-		if _, err := os.Stat(filepath.Join(dir, n)); !os.IsNotExist(err) {
-			t.Errorf("%s survived the sweep", n)
-		}
-	}
-	for _, n := range keep {
-		if _, err := os.Stat(filepath.Join(dir, n)); err != nil {
-			t.Errorf("the sweep removed %s, which it must never touch: %v", n, err)
-		}
-	}
+// writer writes one form after another, and notes what it is told of each.
+type writer struct {
+	who     string
+	write   func(id string) error
+	told    []string // is stored
+	refused []string
+	since   string // the first that it began after the last restore
 }
 
-// TestImportSerializesConcurrentRestores pins that two restores cannot interleave.
-//
-// Both close the live handle and then contend for one fixed park path: the
-// second can rename the first's parked database away, or swap its upload into
-// place between the first's swap and its reopen. Every interleaving is some
-// combination of two half-finished swaps over one file, and the loser is the
-// only copy of the operator's data.
-func TestImportSerializesConcurrentRestores(t *testing.T) {
-	t.Parallel()
-	live, dbPath, uploadPath := restoreFixture(t)
-
-	// A distinguishable payload. The first version of this test seeded both
-	// uploads with the same form name, so it could not tell which restore won —
-	// and removing the mutex left it passing, which is the exact shape of guard
-	// this repo keeps having to fix.
-	second := filepath.Join(filepath.Dir(dbPath), "upload2.db")
-	seedBackupFile(t, second, "SecondRestore")
-
-	s := &slowReopenStore{
-		inner:   live,
-		entered: make(chan struct{}),
-		release: make(chan struct{}),
+func (w *writer) next() {
+	id := fmt.Sprintf("%s-%d", w.who, len(w.told)+len(w.refused))
+	if err := w.write(id); err != nil {
+		w.refused = append(w.refused, id)
+		return
 	}
-
-	firstDone := make(chan error, 1)
-	go func() { firstDone <- Import(s, uploadPath, dbPath) }()
-
-	// Wait until the first restore is parked inside Reopen: its previous database
-	// is at .rollback and its replacement is already at dbPath.
-	<-s.entered
-
-	secondDone := make(chan error, 1)
-	go func() { secondDone <- Import(s, second, dbPath) }()
-
-	// With the mutex, the second restore is still blocked at the top of Import
-	// and cannot have touched anything. Without it, it has had a clear run at the
-	// same three files.
-	select {
-	case err := <-secondDone:
-		t.Fatalf("a second restore ran to completion (%v) while the first was "+
-			"mid-swap.\nBoth close the live handle and contend for one park path, so "+
-			"whatever is on disk now is some interleaving of two half-finished "+
-			"swaps.", err)
-	case <-time.After(250 * time.Millisecond):
-		// Correctly blocked.
-	}
-
-	close(s.release)
-	if err := <-firstDone; err != nil {
-		t.Fatalf("first restore: %v", err)
-	}
-	if err := <-secondDone; err != nil {
-		t.Fatalf("second restore: %v", err)
-	}
-
-	// Whatever order they ran in, the process must be serving exactly one of the
-	// two uploads — never a mixture, never the original, never nothing.
-	got := formNames(t, live)
-	if len(got) != 1 || (got[0] != "Restored" && got[0] != "SecondRestore") {
-		t.Errorf("after two restores the live store holds %v, want exactly one of "+
-			"[Restored] or [SecondRestore]", got)
-	}
-	assertNoRollbackFile(t, dbPath)
+	w.told = append(w.told, id)
 }
 
-// TestARefusalAfterValidateIsNotTheFilesFault pins the boundary the two
-// sentinels draw.
-//
-// Once the upload has been validated and stripped, nothing Import can still
-// refuse for is about the file — a leftover parked database, a write-ahead log
-// another request is pinning on the live side. Reported as a plain rejection
-// they all told the operator their file was bad, and the obvious next step,
-// re-export and re-upload, redoes the one thing that was already fine.
-//
-// The two steps that touch the upload, Validate and stripCredentials, go either
-// way, and are sorted by the result code SQLite puts on the failure. A refusal
-// carrying no code — a failed integrity check, a missing table, a journal mode
-// that did not change — is the file's, along with every code machineFault does
-// not recognise. Its table is TestMachineFaultClaimsNothingItDoesNotKnow; the
-// tests below cover the two steps themselves.
-//
-// Both sentinels, deliberately: nothing was touched is still true, and a caller
-// that only wants to know whether its data survived must not have to learn a
-// second name for it.
-func TestARefusalAfterValidateIsNotTheFilesFault(t *testing.T) {
-	t.Parallel()
-	live, dbPath, uploadPath := restoreFixture(t)
-
-	if err := os.WriteFile(dbPath+rollbackSuffix, []byte("the operator's only database"), 0o644); err != nil {
-		t.Fatalf("writing leftover: %v", err)
-	}
-
-	err := Import(live, uploadPath, dbPath)
-	if !errors.Is(err, ErrNotAttempted) {
-		t.Errorf("Import returned %v, want it to carry ErrNotAttempted: the "+
-			"uploaded file passed Validate, so it is not what stopped the restore", err)
-	}
-	if !errors.Is(err, ErrRejected) {
-		t.Errorf("Import returned %v, want it to carry ErrRejected too: nothing "+
-			"was touched, and that is what a caller asks first", err)
-	}
-}
-
-// And the other side of the boundary: a file that cannot be validated is the
-// file's fault, and must not claim otherwise.
-func TestARefusedFileIsTheFilesFault(t *testing.T) {
-	t.Parallel()
-	live, dbPath, _ := restoreFixture(t)
-
-	bad := filepath.Join(t.TempDir(), "not-a-database.db")
-	if err := os.WriteFile(bad, []byte("this is not a database"), 0o644); err != nil {
-		t.Fatalf("writing the bad upload: %v", err)
-	}
-
-	err := Import(live, bad, dbPath)
-	if !errors.Is(err, ErrRejected) {
-		t.Fatalf("Import returned %v, want ErrRejected", err)
-	}
-	if errors.Is(err, ErrNotAttempted) {
-		t.Errorf("Import returned %v, but this one really is the uploaded file — "+
-			"telling the operator otherwise sends them looking at the wrong thing", err)
-	}
-}
-
-// TestStrippingFailuresStayTheFilesFault is where the boundary between the two
-// sentinels actually lies, which is one step earlier than it first looks.
-//
-// stripCredentials runs after Validate has passed, so it seems to belong with
-// the refusals that are about this instance. It does not: it is the last step
-// that still operates on the uploaded file, and the file can be what stops it —
-// a trigger on api_tokens, a schema that will not come out of WAL mode.
-// ErrNotAttempted asserts something positive, that the operator's file is fine,
-// so it may only be used where that has been established. Here it has not, and
-// claiming it sends them looking for a server-side obstacle that is not there.
-func TestStrippingFailuresStayTheFilesFault(t *testing.T) {
-	t.Parallel()
-	live, dbPath, uploadPath := restoreFixture(t)
-
-	// A database that passes Validate and then refuses to be stripped.
-	upload, err := sql.Open("sqlite", uploadPath)
-	if err != nil {
-		t.Fatalf("opening the upload: %v", err)
-	}
-	if _, err := upload.Exec(
-		`CREATE TRIGGER no_delete BEFORE DELETE ON api_tokens
-		 BEGIN SELECT RAISE(ABORT, 'nope'); END`,
-	); err != nil {
-		t.Fatalf("arming the upload: %v", err)
-	}
-	if _, err := upload.Exec(
-		`INSERT INTO api_tokens (id, user_id, name, token_hash, scopes, created_at)
-		 VALUES ('t1', 'u1', 'laptop', 'deadbeef', 'read', CURRENT_TIMESTAMP)`,
-	); err != nil {
-		t.Fatalf("seeding a token to strip: %v", err)
-	}
-	if err := upload.Close(); err != nil {
-		t.Fatalf("closing the upload: %v", err)
-	}
-
-	// It really does get past Validate, or this proves nothing about the step
-	// after it.
-	if err := Validate(uploadPath); err != nil {
-		t.Fatalf("the fixture does not reach stripCredentials: %v", err)
-	}
-
-	err = Import(live, uploadPath, dbPath)
-	if !errors.Is(err, ErrRejected) {
-		t.Fatalf("Import returned %v, want ErrRejected", err)
-	}
-	if errors.Is(err, ErrNotAttempted) {
-		t.Errorf("Import returned %v, but the uploaded file is exactly what "+
-			"stopped the restore — telling the operator to go looking at the "+
-			"server sends them after an obstacle that is not there", err)
-	}
-	if got := formNames(t, live); len(got) != 1 || got[0] != "Original" {
-		t.Errorf("after a refused restore the live store holds %v, want [Original]", got)
-	}
-}
-
-// TestStrippingFailuresAreSortedByWhoseFaultTheyAre is the other half of
-// TestStrippingFailuresStayTheFilesFault.
-//
-// stripCredentials is the one step that can fail either way, so it is the one
-// step that asks. Its VACUUM writes a second copy of the whole database, which
-// is where a full disk lands, and reporting that as "that file was rejected"
-// sends the operator to re-upload a file that was never the problem — while
-// reporting a trigger in their schema as a server obstacle sends them looking
-// for something that does not exist.
-func TestStrippingFailuresAreSortedByWhoseFaultTheyAre(t *testing.T) {
-	t.Parallel()
-	live, dbPath, uploadPath := restoreFixture(t)
-
-	// Something else holding the staged file. Not the file's contents, so the
-	// operator's copy is fine and re-uploading it cannot help.
-	holder, err := sql.Open("sqlite", uploadPath)
-	if err != nil {
-		t.Fatalf("opening a second connection: %v", err)
-	}
-	defer holder.Close()
-	tx, err := holder.Begin()
-	if err != nil {
-		t.Fatalf("begin: %v", err)
-	}
-	if _, err := tx.Exec(
-		`INSERT INTO forms (id, name, email_to) VALUES ('pin', 'Pin', 'p@q.com')`,
-	); err != nil {
-		t.Fatalf("taking the write lock: %v", err)
-	}
-	defer tx.Rollback()
-
-	err = Import(live, uploadPath, dbPath)
-	if !errors.Is(err, ErrRejected) {
-		t.Fatalf("Import returned %v, want ErrRejected", err)
-	}
-	if !errors.Is(err, ErrNotAttempted) {
-		t.Errorf("Import returned %v, want it to carry ErrNotAttempted: the file "+
-			"is locked, not malformed, so re-exporting and re-uploading it is the "+
-			"one thing that cannot help", err)
-	}
-}
-
-// machineFault decides a claim, so what it does with an answer it does not
-// recognise is the whole of it.
-func TestMachineFaultClaimsNothingItDoesNotKnow(t *testing.T) {
-	t.Parallel()
-
-	coded := func(code int) error {
-		return fmt.Errorf("wrapped: %w", &codedError{code: code})
-	}
-
-	cases := []struct {
-		name string
-		err  error
-		want bool
-	}{
-		{"busy is the machine", coded(5), true},
-		{"disk full is the machine", coded(13), true},
-		{"io error is the machine", coded(10), true},
-		// The extended codes SQLite actually returns, not the bare primaries.
-		{"an extended io error is still the machine", coded(10 | 12<<8), true},
-		{"an extended full is still the machine", coded(13 | 2<<8), true},
-		{"a constraint is the file", coded(19), false},
-		{"corruption is the file", coded(11), false},
-		{"not a database is the file", coded(26), false},
-		{"a code nobody listed is the file", coded(99), false},
-		{"an error with no code at all is the file", errors.New("something"), false},
-		{"and nil claims nothing", nil, false},
-	}
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
+// TestWhoeverIsToldThatItIsStoredFindsIt is F6, for writers in the server, in a program
+// that has the data open and in one that opens it for each write, before, during and
+// after a restore. A restore that works replaces what was there before its turn, so of
+// what one writer was told is stored the end is there, without a gap: from some write
+// on every one, and each that was begun after it. After one that doesn't work,
+// everything is there. What was refused is in neither.
+func TestWhoeverIsToldThatItIsStoredFindsIt(t *testing.T) {
+	const works, refused, noTurn = "it works", "the upload is refused", "it has no turn"
+	for _, end := range []string{works, refused, noTurn} {
+		t.Run("F6 "+end, func(t *testing.T) {
 			t.Parallel()
-			if got := machineFault(tc.err); got != tc.want {
-				t.Errorf("machineFault(%v) = %v, want %v", tc.err, got, tc.want)
+			before, upload := made{word: old, messages: 50}, made{word: restored, messages: 200}
+			if end == refused {
+				upload.setup = utf16
+			}
+			live, path, uploaded := data(t, before, upload)
+			by := live
+			if end == noTurn { // it gives up soon, where it would take half a minute
+				by = opened(t, path, 50*time.Millisecond)
+			}
+			content, err := os.ReadFile(uploaded)
+			if err != nil {
+				t.Fatal(err)
+			}
+			open, opens, holder := startProgram(t, path), startProgram(t, path), startProgram(t, path)
+			inServer := func(id string) error { return writeForm(live, id) }
+			writers := []*writer{
+				{who: "server-a", write: inServer}, {who: "server-b", write: inServer},
+				{who: "command", write: func(id string) error { return open.does("write " + id) }},
+				{who: "new-command", write: func(id string) error { return opens.does("open-and-write " + id) }},
+			}
+
+			var ready, ended sync.WaitGroup
+			over := make(chan struct{})
+			for _, w := range writers {
+				ready.Add(1)
+				ended.Go(func() {
+					for range 2 {
+						w.next()
+					}
+					ready.Done()
+					for {
+						select {
+						case <-over:
+							w.since = fmt.Sprintf("%s-%d", w.who, len(w.told)+len(w.refused))
+							w.next()
+							w.next()
+							return
+						case <-time.After(5 * time.Millisecond): // or nobody else would have a turn
+							w.next()
+						}
+					}
+				})
+			}
+			var torn atomic.Value // what somebody saw who only looks
+			ended.Go(func() {
+				for {
+					select {
+					case <-over:
+						return
+					default:
+					}
+					var was, now int
+					if err := live.DB().QueryRow("SELECT count(*) FILTER (WHERE id LIKE ? || '%'), count(*) FILTER (WHERE id LIKE ? || '%') FROM submissions", old, restored).Scan(&was, &now); err != nil {
+						torn.Store(err.Error())
+					} else if !(was == before.messages && now == 0) && !(was == 0 && now == upload.messages) {
+						torn.Store(fmt.Sprintf("%d messages of the old data and %d of the new", was, now))
+					}
+				}
+			})
+			ready.Wait()
+			if end == noTurn {
+				if err := holder.does("begin holder-0"); err != nil {
+					t.Fatal(err)
+				}
+			}
+			for range 2 { // the second at once after the first
+				if err := os.WriteFile(uploaded, content, 0o600); err != nil {
+					t.Fatal(err)
+				}
+				if err := Restore(by, uploaded); (err == nil) != (end == works) || errors.Is(err, ErrNotAttempted) != (end == noTurn) {
+					t.Errorf("F6 the restore ended with %v", err)
+				}
+			}
+			if end == noTurn {
+				if err := holder.does("commit"); err != nil {
+					t.Errorf("F6 a write that was under way when a restore gave up: %v", err)
+				}
+				writers = append(writers, &writer{who: "holder", told: []string{"holder-0"}})
+			}
+			close(over)
+			ended.Wait()
+
+			if saw := torn.Load(); saw != nil {
+				t.Errorf("F6 somebody who looks at the data meanwhile sees %v", saw)
+			}
+			want := before
+			if end == works {
+				want = upload
+			}
+			kept := want.holds(t, "after the restore", live)
+			for _, w := range writers {
+				first := 0
+				if end == works {
+					first = max(slices.IndexFunc(w.told, func(id string) bool { return kept[id] || id == w.since }), 0)
+				}
+				if w.since != "" && !slices.Contains(w.told, w.since) {
+					t.Errorf("F6 %s is refused after the restore", w.who)
+				}
+				if lost := slices.DeleteFunc(slices.Clone(w.told[first:]), func(id string) bool { return kept[id] }); len(lost) > 0 {
+					t.Errorf("F6 %s was told %d times that a write is stored which is nowhere, first of %s", w.who, len(lost), lost[0])
+				}
+				if both := slices.DeleteFunc(slices.Clone(w.refused), func(id string) bool { return !kept[id] }); len(both) > 0 {
+					t.Errorf("F6 %s was told %d times that a write is not stored which is there, first of %s", w.who, len(both), both[0])
+				}
+			}
+			want.serves(t, live, path, filepath.Base(uploaded))
+		})
+	}
+}
+
+// TestALongLookHoldsNobodyUp is F6: a backup of a big file reads for a long time. A
+// restore meanwhile is done, everybody can write, and who began to read goes on in
+// the data that was there then. The store here waits ten minutes for what it has to.
+func TestALongLookHoldsNobodyUp(t *testing.T) {
+	t.Parallel()
+	before, upload := made{word: old, messages: 5}, made{word: restored, messages: 5}
+	_, path, uploaded := data(t, before, upload)
+	live := opened(t, path, 10*time.Minute)
+	other, err := store.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer other.Close()
+	ctx := context.Background()
+	looks, err := other.DB().Conn(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sees := func() (form string) {
+		t.Helper()
+		if err := looks.QueryRowContext(ctx, "SELECT min(id) FROM forms").Scan(&form); err != nil {
+			t.Fatal(err)
+		}
+		return form
+	}
+	if _, err := looks.ExecContext(ctx, "BEGIN DEFERRED"); err != nil {
+		t.Fatal(err)
+	}
+	sees()
+	ended := make(chan error, 1)
+	go func() { ended <- Restore(live, uploaded) }()
+	if err := support.Within(t, time.Minute, ended, "a restore while somebody reads"); err != nil {
+		t.Fatal(err)
+	}
+	go func() {
+		ended <- errors.Join(writeForm(live, "z1"), writeForm(other, "z2"), live.DeleteForm("z1"), other.DeleteForm("z2"))
+	}()
+	if err := support.Within(t, time.Minute, ended, "a write after it"); err != nil {
+		t.Error(err)
+	}
+	if got := sees(); got != old {
+		t.Errorf("F6 who began to read before the restore sees %q now", got)
+	}
+	if _, err := looks.ExecContext(ctx, "ROLLBACK"); err != nil {
+		t.Fatal(err)
+	}
+	if got := sees(); got != restored {
+		t.Errorf("F6 who reads after the restore sees %q", got)
+	}
+	if err := errors.Join(looks.Close(), other.Close()); err != nil {
+		t.Fatal(err)
+	}
+	upload.serves(t, live, path, filepath.Base(uploaded))
+}
+
+// TestARestoreWaitsForItsTurn is F6: while somebody writes, in the server or in another
+// program, a restore waits as any other write does, and is done afterwards. What was
+// written before its turn is replaced.
+func TestARestoreWaitsForItsTurn(t *testing.T) {
+	t.Parallel()
+	for _, who := range []string{"the server", "another program"} {
+		t.Run("F6 "+who, func(t *testing.T) {
+			t.Parallel()
+			upload := made{word: restored, messages: 5}
+			live, path, uploaded := data(t, made{word: old, messages: 5}, upload)
+			var finish func() error
+			if who == "the server" {
+				tx, err := live.DB().Begin()
+				if err != nil {
+					t.Fatal(err)
+				}
+				_, err = tx.Exec("INSERT INTO forms (id, name) VALUES ('early', 'early')")
+				if err != nil {
+					t.Fatal(err)
+				}
+				finish = tx.Commit
+			} else {
+				p := startProgram(t, path)
+				if err := p.does("begin early"); err != nil {
+					t.Fatal(err)
+				}
+				finish = func() error { return p.does("commit") }
+			}
+			ended := make(chan error, 1)
+			go func() { ended <- Restore(live, uploaded) }()
+			select {
+			case err := <-ended:
+				t.Fatalf("F6 while %s writes, a restore ended with %v", who, err)
+			case <-time.After(300 * time.Millisecond): // it can also begin later, and is right too
+			}
+			if err := finish(); err != nil {
+				t.Errorf("F6 the write that was under way: %v", err)
+			}
+			if err := support.Within(t, time.Minute, ended, "the restore"); err != nil {
+				t.Errorf("F6 a restore that had to wait: %v", err)
+			}
+			if since := upload.holds(t, "after it", live); len(since) != 0 {
+				t.Errorf("F6 beside the restored data there is %v", since)
 			}
 		})
 	}
 }
 
-// codedError carries a SQLite result code the way the driver's own error does.
-type codedError struct{ code int }
-
-func (e *codedError) Error() string { return fmt.Sprintf("sqlite error (%d)", e.code) }
-func (e *codedError) Code() int     { return e.code }
-
-// TestValidationFailuresAreSortedToo closes the mechanism rather than the
-// instance.
-//
-// Validate reads the same staged file stripCredentials does — integrity_check
-// walks every page of it — so it fails for the same two kinds of reason, and
-// sorting one step while leaving the other to blame the upload leaves the same
-// wrong answer one line higher.
-func TestValidationFailuresAreSortedToo(t *testing.T) {
+// TestTwoRestoresAtOnce is F6: both are done, and one of the two is what there is.
+func TestTwoRestoresAtOnce(t *testing.T) {
 	t.Parallel()
-	live, dbPath, uploadPath := restoreFixture(t)
+	first, second := made{word: restored, messages: 30}, made{word: "another", messages: 50}
+	live, path, uploaded := data(t, made{word: old, messages: 5}, first)
+	beside := filepath.Join(filepath.Dir(path), "upload2.db")
+	second.at(t, beside)
+	ended := make(chan error, 2)
+	for _, upload := range []string{uploaded, beside} {
+		go func() { ended <- Restore(live, upload) }()
+	}
+	if err := errors.Join(support.Within(t, time.Minute, ended, "two restores at once"), support.Within(t, time.Minute, ended, "two restores at once")); err != nil {
+		t.Fatal(err)
+	}
+	now := first
+	if _, err := live.GetForm(second.word); err == nil {
+		now = second
+	}
+	now.serves(t, live, path, filepath.Base(uploaded), filepath.Base(beside))
+}
 
-	// Out of WAL mode, so a writer blocks the reader integrity_check is. In WAL
-	// mode it would read the snapshot happily and this would prove nothing.
-	prep, err := sql.Open("sqlite", uploadPath)
+// TestWhatAnOlderVersionSetAsideStays is F6 and GRD-AC10: a restore of an older version
+// that was interrupted can have left the only copy of messages beside the data file. A
+// restore now goes through beside it and does not touch it, whether it works or not.
+func TestWhatAnOlderVersionSetAsideStays(t *testing.T) {
+	t.Parallel()
+	for _, works := range []bool{true, false} {
+		t.Run(fmt.Sprint("F6 it works: ", works), func(t *testing.T) {
+			t.Parallel()
+			now := made{word: restored, messages: 5}
+			live, path, uploaded := data(t, made{word: old, messages: 5}, now)
+			if !works {
+				now = made{word: old, messages: 5}
+				if err := os.WriteFile(uploaded, []byte("not a database"), 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			var aside []string
+			for _, part := range sqlfile.Files() {
+				name := path + sqlfile.Aside + part
+				if err := os.WriteFile(name, []byte("messages of the owner"+part), 0o640); err != nil {
+					t.Fatal(err)
+				}
+				aside = append(aside, filepath.Base(name))
+			}
+			set := func() (lines []string) {
+				for line := range strings.Lines(dirstate.Of(t, filepath.Dir(path))) {
+					if strings.Contains(line, sqlfile.Aside) {
+						lines = append(lines, line)
+					}
+				}
+				return lines
+			}
+			before := set()
+			if err := Restore(live, uploaded); (err == nil) != works {
+				t.Errorf("F6 the restore ended with %v", err)
+			}
+			now.serves(t, live, path, append(aside, filepath.Base(uploaded))...)
+			if after := set(); len(after) != len(aside) || !slices.Equal(after, before) {
+				t.Errorf("F6 what was set aside was %q and is %q", before, after)
+			}
+		})
+	}
+}
+
+// TestTheRoomOfARestoreIsGivenBack is F6: a restore writes everything once more, and
+// the disk it needs for that is free again when it is over.
+func TestTheRoomOfARestoreIsGivenBack(t *testing.T) {
+	t.Parallel()
+	upload := made{word: restored, messages: 200}
+	live, path, uploaded := data(t, made{word: old, messages: 5}, upload)
+	if err := Restore(live, uploaded); err != nil {
+		t.Fatal(err)
+	}
+	file, err := os.Stat(path)
 	if err != nil {
-		t.Fatalf("opening the upload: %v", err)
+		t.Fatal(err)
 	}
-	var mode string
-	if err := prep.QueryRow("PRAGMA journal_mode=DELETE").Scan(&mode); err != nil {
-		t.Fatalf("switching journal mode: %v", err)
+	log, err := os.Stat(path + sqlfile.Log)
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		t.Fatal(err)
 	}
-	if !strings.EqualFold(mode, "delete") {
-		t.Fatalf("upload is in %q mode, want delete", mode)
+	if err == nil && log.Size() > file.Size()/4 {
+		t.Errorf("F6 beside a data file of %d bytes its log has %d", file.Size(), log.Size())
 	}
-	if err := prep.Close(); err != nil {
-		t.Fatalf("closing: %v", err)
-	}
-
-	// EXCLUSIVE, not the RESERVED a plain write takes: a reserved lock still lets
-	// readers in, and integrity_check is a reader. An earlier version of this
-	// test used a plain transaction and Validate sailed straight through it.
-	holder, err := sql.Open("sqlite", uploadPath)
-	if err != nil {
-		t.Fatalf("opening a second connection: %v", err)
-	}
-	defer holder.Close()
-	conn, err := holder.Conn(context.Background())
-	if err != nil {
-		t.Fatalf("taking a connection: %v", err)
-	}
-	defer conn.Close()
-	if _, err := conn.ExecContext(context.Background(), "BEGIN EXCLUSIVE"); err != nil {
-		t.Fatalf("taking the exclusive lock: %v", err)
-	}
-	defer conn.ExecContext(context.Background(), "ROLLBACK")
-
-	// It really is Validate that refuses, not a later step.
-	if err := Validate(uploadPath); err == nil {
-		t.Fatal("the fixture does not make Validate fail, so it proves nothing")
-	}
-
-	err = Import(live, uploadPath, dbPath)
-	if !errors.Is(err, ErrRejected) {
-		t.Fatalf("Import returned %v, want ErrRejected", err)
-	}
-	if !errors.Is(err, ErrNotAttempted) {
-		t.Errorf("Import returned %v, want it to carry ErrNotAttempted: the file "+
-			"could not be read, which is not the same as it being a bad file, and "+
-			"re-uploading the same bytes hits the same wall", err)
-	}
+	upload.serves(t, live, path, filepath.Base(uploaded))
 }

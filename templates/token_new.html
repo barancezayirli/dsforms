@@ -8,33 +8,19 @@
                  drift into offering different scopes. -->
 
 {{define "token-form"}}
-<form method="POST" action="/admin/tokens">
-  {{if .Error}}
-  <div class="notice"><svg class="i"><use href="#ph-warning"/></svg><span>{{.Error}}</span></div>
-  {{end}}
+<form class="stack" method="POST" action="/admin/tokens">
+  {{with .Error}}{{template "notice" (dict "Kind" "error" "Text" .)}}{{end}}
+  {{if not .Enabled}}{{template "notice" (dict "Kind" "warning" "Text" "Agents are switched off on this server, so these tokens do nothing. Set MCP_ENABLED=true to turn them on.")}}{{end}}
 
-  {{if not .Enabled}}
-  <div class="notice"><svg class="i"><use href="#ph-warning"/></svg><span>
-    The MCP endpoint is switched off, so this token will be refused until
-    <code>MCP_ENABLED=true</code> is set.
-  </span></div>
-  {{end}}
+  <div class="card">
+    {{template "field" (dict "Name" "name" "Label" "Name" "Value" .Name "Required" true "Max" 64 "Autofocus" .NameFocus "Placeholder" "Morning summary" "Hint" "So you know which one to revoke." "Error" (.At "name"))}}
+    {{template "access-fields" .}}
+    <span class="field-hint">{{if .TTLDays}}Expires after {{.TTLDays}} days.{{else}}Does not expire — revoke it from the list when it is no longer needed.{{end}}</span>
+  </div>
 
-  <label class="field">
-    <span>Name</span>
-    <input class="input" type="text" name="name" required maxlength="64" autofocus
-           value="{{.Name}}" placeholder="laptop, ci, desktop client">
-    <span class="form-hint">So you can tell it apart from your other tokens later.</span>
-  </label>
-
-  {{template "access-fields" .}}
-  <span class="form-hint" style="display:block;margin-top:-6px;margin-bottom:6px">
-    {{if .TTLDays}}Expires after {{.TTLDays}} days.{{else}}Does not expire — revoke it from the list when it is no longer needed.{{end}}
-  </span>
-
-  <div style="display:flex;gap:8px;margin-top:16px">
+  <div class="cluster">
     <button class="btn btn-primary" type="submit">
-      <svg class="i" style="font-size:15px"><use href="#ph-plus"/></svg>Create token
+      <svg class="i" aria-hidden="true"><use href="#ph-plus"/></svg>Make the token
     </button>
     <a class="btn btn-secondary" data-drawer-close href="/admin/tokens">Cancel</a>
   </div>
@@ -43,19 +29,16 @@
 
 {{define "drawer"}}
 <div class="backdrop" data-drawer-close></div>
-<div class="drawer" role="dialog" aria-modal="true" aria-label="New API token" tabindex="-1">
+<div class="drawer" role="dialog" aria-modal="true" aria-label="New token" tabindex="-1">
   <div class="drawer-scroll">
-    <div class="drawer-toolbar rule-b">
+    <div class="drawer-toolbar">
       <a class="btn btn-secondary btn-icon" data-drawer-close href="/admin/tokens"
          title="Close" aria-label="Close">
-        <svg class="i" style="font-size:15px"><use href="#ph-x"/></svg>
+        <svg class="i" aria-hidden="true"><use href="#ph-x"/></svg>
       </a>
-      <span style="font-size:13.5px;font-weight:500">New API token</span>
+      <strong>New token</strong>
     </div>
-    <!-- Capped rather than filling the 640px drawer: a name field and three
-         checkboxes stretched to full width read as a form with something
-         missing from the right of it. -->
-    <div class="drawer-body" style="max-width:440px">
+    <div class="drawer-body">
       {{template "token-form" .}}
     </div>
   </div>
@@ -63,12 +46,6 @@
 {{end}}
 
 {{define "content"}}
-<div class="page-head">
-  <h4>New API token</h4>
-  <span class="muted" style="font-size:13px">A credential for one MCP client.</span>
-</div>
-
-<div class="card elev-sm" style="max-width:480px">
-  {{template "token-form" .}}
-</div>
+{{template "page-head" (dict "Title" "New token" "Text" "Give it only what it needs.")}}
+<div class="narrow">{{template "token-form" .}}</div>
 {{end}}

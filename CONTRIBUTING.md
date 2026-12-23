@@ -6,20 +6,21 @@ discovered in review.
 
 ## Before writing code
 
-**Open an issue first for anything beyond a bug fix.** dsforms is deliberately
+**Open an issue first for anything beyond a bug fix.** Formward is deliberately
 narrow — a form backend that stays a single binary with a single SQLite file.
 Features that widen that surface are more likely to be declined than a bad
 patch is, and it is nobody's idea of fun to hear that after the work is done.
 
-**Where a pull request goes.** dsforms is becoming **Formward**, and the next
-version is built on the `release/formward` branch.
+**Where a pull request goes.** The next version of Formward is built on the
+`release/formward` branch.
 
 - A bug fix goes to `main`. It ships as soon as it is merged.
 - A feature starts as an issue, and its pull request goes to
   `release/formward`. It ships when that version is released.
 
 You need none of the agent tooling in `.claude/` to contribute: `make test`,
-`make lint` and `make fmt` are enough.
+`make lint` and `make fmt` are enough. A change to a page also wants
+`make e2e`, the browser tests, which need Node.
 
 Good first contributions: a bug with a reproduction, a documentation gap you
 hit while deploying, a test for a path that has none.
@@ -72,6 +73,6 @@ argue about.
 
 ## Licence
 
-dsforms is licensed under the **GNU AGPL-3.0**. By contributing you agree that
+Formward is licensed under the **GNU AGPL-3.0**. By contributing you agree that
 your contribution is licensed under the same terms. If you have a reason that
 does not work for you, raise it in an issue before you start.

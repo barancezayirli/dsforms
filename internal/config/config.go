@@ -7,14 +7,15 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/barancezayirli/dsforms/internal/screen"
+	"github.com/barancezayirli/formward/internal/screen"
 )
 
 // Config holds all application configuration loaded from environment variables.
 type Config struct {
 	ListenAddr string
 	BaseURL    string
-	DBPath     string
+	DBPath     string   // the data file's name
+	Data       DataFile // how to open it
 	SecretKey  string
 
 	SMTPHost string
@@ -72,9 +73,19 @@ type Config struct {
 	MCPOAuth bool
 }
 
+// dataDir is the folder that holds the data file when no path is set. It is a
+// variable only for the tests: this package's change it, and the ones that run
+// the built program set it when they link it (-X), so none reads a real /data.
+var dataDir = "/data"
+
 // Load reads configuration from environment variables.
-// It panics on missing required values so the app fails fast at startup.
+// It panics on missing required values, and on a data folder it cannot take a
+// data file from, so the app fails fast at startup.
 func Load() Config {
+	file, err := ResolveDBPath()
+	if err != nil {
+		panic(err)
+	}
 	baseURL := os.Getenv("BASE_URL")
 	mcpEnabled := envOrBool("MCP_ENABLED", false)
 	mcpAllowInsecure := envOrBool("MCP_ALLOW_INSECURE", false)
@@ -91,15 +102,16 @@ func Load() Config {
 	return Config{
 		ListenAddr:           envOr("LISTEN_ADDR", ":8080"),
 		BaseURL:              baseURL,
-		DBPath:               envOr("DB_PATH", "/data/dsforms.db"),
+		DBPath:               file.Name(),
+		Data:                 file,
 		SecretKey:            requireEnv("SECRET_KEY"),
 		SMTPHost:             os.Getenv("SMTP_HOST"),
 		SMTPPort:             envOrInt("SMTP_PORT", 587),
 		SMTPUser:             os.Getenv("SMTP_USER"),
 		SMTPPass:             os.Getenv("SMTP_PASS"),
 		SMTPFrom:             os.Getenv("SMTP_FROM"),
-		RateBurst:            envOrInt("RATE_BURST", 5),
-		RatePerMinute:        envOrInt("RATE_PER_MINUTE", 6),
+		RateBurst:            envAtLeastOne("RATE_BURST", 5),
+		RatePerMinute:        envAtLeastOne("RATE_PER_MINUTE", 6),
 		BroadcastThrottleMs:  envOrInt("BROADCAST_THROTTLE_MS", 200),
 		BroadcastMaxAttempts: envOrInt("BROADCAST_MAX_ATTEMPTS", 3),
 		BackupLocalDir:       os.Getenv("BACKUP_LOCAL_DIR"),
@@ -124,7 +136,7 @@ func Load() Config {
 // requireMCPTransportSecurity refuses to start an instance that would hand out
 // API tokens over cleartext.
 //
-// dsforms never terminates TLS — it is designed to sit behind a proxy that
+// Formward never terminates TLS — it is designed to sit behind a proxy that
 // does, which is why CreateSessionCookie derives the Secure flag from BASE_URL
 // rather than from the connection. BASE_URL is therefore the only statement
 // available about how clients actually reach this instance, and an MCP token
@@ -204,17 +216,6 @@ func spamThreshold() int {
 	return clamped
 }
 
-// clampInt bounds v to [lo, hi].
-func clampInt(v, lo, hi int) int {
-	if v < lo {
-		return lo
-	}
-	if v > hi {
-		return hi
-	}
-	return v
-}
-
 func requireEnv(key string) string {
 	v := os.Getenv(key)
 	if v == "" {
@@ -238,6 +239,15 @@ func envOrInt(key string, fallback int) int {
 	n, err := strconv.Atoi(v)
 	if err != nil {
 		panic(fmt.Sprintf("environment variable %s must be an integer, got %q", key, v))
+	}
+	return n
+}
+
+// envAtLeastOne is envOrInt for a number that means nothing below 1.
+func envAtLeastOne(key string, fallback int) int {
+	n := envOrInt(key, fallback)
+	if n < 1 {
+		panic(fmt.Sprintf("environment variable %s must be 1 or more, got %d", key, n))
 	}
 	return n
 }

@@ -1,7 +1,7 @@
 name: Tests
 
-# Runs the suite on every push to main and to the release branch, and on every pull
-# request against either.
+# Runs the suite, the Go tests and the browser tests side by side, on every push to
+# main, to the release branch and to a phase branch, and on every pull request.
 #
 # Until now nothing ran the tests automatically: .github/workflows/ held only
 # auto-tag and docker-publish, so every guard in this repo — the wiring checks,
@@ -10,16 +10,15 @@ name: Tests
 # the same as no guard, which is the rule AGENTS.md §7 states about tests and
 # applies just as well to the running of them.
 #
-# Free: dsforms is a public repository and this uses a standard GitHub-hosted
+# Free: Formward is a public repository and this uses a standard GitHub-hosted
 # runner, which GitHub does not bill or meter. Do not switch runs-on to a larger
 # runner (ubuntu-latest-4-core and friends) — those are charged even on public
 # repositories.
 
 on:
   push:
-    branches: [main, release/formward]
+    branches: [main, release/formward, 'feature/**']
   pull_request:
-    branches: [main, release/formward]
 
 # This workflow only reads the code. auto-tag.yml needs contents:write to push a
 # tag; there is no reason for this one to be able to write anything.
@@ -33,8 +32,15 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # In two parts beside each other, each with about half of the tests of every
+  # package: one takes the names that the other leaves, so together they are all
+  # of them, a new one too. What is checked once stands in the first part.
   test:
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        tests: ['-run=^Test[A-E]', '-skip=^Test[A-E]']
 
     steps:
       - uses: actions/checkout@v7
@@ -48,6 +54,7 @@ jobs:
           cache: true
 
       - name: gofmt
+        if: strategy.job-index == 0
         # Only tracked files. The working tree can hold untracked scratch
         # directories, and a formatting check that fails on those is a check
         # people learn to ignore.
@@ -60,34 +67,83 @@ jobs:
           fi
 
       - name: go vet
-        run: go vet ./...
+        if: strategy.job-index == 0
+        run: make lint
 
       - name: go build
         run: go build ./...
 
       - name: workflow self-test
+        if: strategy.job-index == 0
         # The hooks and gate scripts in .claude/workflow. They are written on
         # macOS, so this is the only place they meet Linux's bash, sed and awk.
         run: .claude/workflow/scripts/self-test.sh
 
       - name: go test -race
-        # -race because AGENTS.md §7 requires it, and because the store's db
-        # pointer is swapped under live traffic during a restore — the one data
-        # race this repo has had was found this way and is now guarded.
+        # -race because AGENTS.md §7 requires it: posts, emails, webhooks and a
+        # restore all run beside each other.
         #
         # -count=1 defeats the test cache: a cached pass tells you the code was
         # green at some point, not that it is green now.
         #
-        # -timeout because Go's default is 10 minutes per package and
-        # internal/handler now sits just under it: the MCP branch merged at
-        # 600.077s and failed on main having passed on the pull request minutes
-        # earlier, the same tree either side. The cost is bcrypt, not a hang —
-        # store.New seeds the default admin at cost 12, every handler fixture
-        # builds a store, and -race makes each hash several times slower, so an
-        # ordinary auth test costs six seconds before it asserts anything.
+        # -timeout is per package: a hung test fails here with its stack long
+        # before the job's own limit would end it.
         #
-        # Raising the ceiling is not the fix for that, it is what stops a real
-        # failure being reported as a timeout while the fix is decided. The fix
-        # is fewer hashes, and it needs a decision about how tests get a cheaper
-        # cost without production gaining a knob that can weaken one.
-        run: go test -race -count=1 -timeout 25m ./...
+        # -cover and the folder: what this part ran, for the job "cover".
+        run: |
+          mkdir -p "$RUNNER_TEMP/counts"
+          go test -race -cover -count=1 -timeout 5m "${{ matrix.tests }}" ./... -args -test.gocoverdir="$RUNNER_TEMP/counts"
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: counts-${{ strategy.job-index }}
+          path: ${{ runner.temp }}/counts
+          if-no-files-found: error
+          retention-days: 1
+
+  # Every package against its minimum (scripts/cover.sh), from what both parts ran.
+  cover:
+    needs: test
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: counts-*
+          path: ${{ runner.temp }}/counts
+
+      - name: coverage of every package
+        run: |
+          go tool covdata percent -i="$RUNNER_TEMP/counts/counts-0,$RUNNER_TEMP/counts/counts-1" > "$RUNNER_TEMP/percent.txt"
+          scripts/cover.sh "$RUNNER_TEMP/percent.txt"
+
+  # The built program in a real browser (e2e/). Beside the Go tests, not after them.
+  browser:
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: e2e/package-lock.json
+
+      - name: install the test tools and the browser
+        run: cd e2e && npm ci && npx playwright install --with-deps chromium
+
+      - name: browser tests
+        run: make e2e

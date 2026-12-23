@@ -13,7 +13,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/barancezayirli/dsforms/internal/screen/internal/addr"
+	"github.com/barancezayirli/formward/internal/screen/internal/addr"
+	"github.com/barancezayirli/formward/internal/sender"
 )
 
 // Rule kinds and types. These strings are also the CHECK constraint values on
@@ -67,6 +68,7 @@ func Validate(ruleType, value string) (string, error) {
 		// domain half of a submission address is folded the same way, so folding
 		// the rule differently would let a Unicode spelling match it.
 		d := addr.ASCIILower(strings.TrimPrefix(strings.TrimPrefix(v, "@"), "."))
+		d = strings.TrimPrefix(sender.WithoutDot("@"+d), "@")
 		if !isHostname(d) {
 			return "", fmt.Errorf("not a valid domain: %s", v)
 		}
@@ -136,19 +138,19 @@ func isHostname(s string) bool {
 func Match(rules []Rule, data map[string]string, ip string) (Rule, bool) {
 	// Which addresses a rule may consider depends on its kind: an allow rule sees
 	// only the sender field, a block rule sees every field. See senderAddresses.
-	senderOnly := senderAddresses(data)
-	anyField := allAddresses(data)
+	senderOnly := senderValues(data)
+	anyField := allValues(data)
 
 	for _, kind := range []string{KindAllow, KindBlock} {
-		addrs := anyField
+		values := anyField
 		if kind == KindAllow {
-			addrs = senderOnly
+			values = senderOnly
 		}
 		for _, r := range rules {
 			if r.Kind != kind || r.Type == TypeKeyword {
 				continue
 			}
-			if matches(r, addrs, ip) {
+			if matches(r, values, ip) {
 				return r, true
 			}
 		}
@@ -156,26 +158,21 @@ func Match(rules []Rule, data map[string]string, ip string) (Rule, bool) {
 	return Rule{}, false
 }
 
-func matches(r Rule, addrs []string, ip string) bool {
+// matches says whether a rule applies to a message with these field values and
+// this address of a client.
+func matches(r Rule, values []string, ip string) bool {
 	switch r.Type {
 	case TypeEmail:
-		for _, addr := range addrs {
-			if addr == r.Value {
+		for _, v := range values {
+			if a, ok := addr.Canonical(v); ok && a == addr.Dotless(r.Value) {
 				return true
 			}
 		}
 		return false
 
 	case TypeDomain:
-		for _, addr := range addrs {
-			at := strings.LastIndex(addr, "@")
-			if at < 0 {
-				continue
-			}
-			host := addr[at+1:]
-			// Anchored on a dot so "example.ru" does not also match
-			// "notexample.ru", which is a different organisation.
-			if host == r.Value || strings.HasSuffix(host, "."+r.Value) {
+		for _, v := range values {
+			if addr.InDomain(v, r.Value) {
 				return true
 			}
 		}
@@ -197,14 +194,10 @@ func matches(r Rule, addrs []string, ip string) bool {
 		}
 		_, network, err := net.ParseCIDR(r.Value)
 		return err == nil && network.Contains(parsed)
-
-	case TypeKeyword:
-		// Keyword rules feed the scorer instead of matching here; Match filters
-		// them out before this is reached.
-		return false
 	}
 
-	// Unreachable while the filter_rules CHECK constraint holds. It is called out
+	// Keyword rules feed the scorer instead: Match filters them out before this.
+	// Unreachable for any other type while the filter_rules CHECK constraint holds. It is called out
 	// rather than left as a bare fallthrough because returning false here is
 	// fail-open for a *block* rule: a rule the operator believes is protecting
 	// them would silently match nothing.
@@ -218,40 +211,34 @@ func matches(r Rule, addrs []string, ip string) bool {
 	return false
 }
 
-// allAddresses collects every email-shaped value anywhere in a submission.
+// allValues are every field's value.
 //
 // Used for *block* rules only. Looking at all fields rather than one named
 // "email" is right there: forms in the wild call it contact_address, reply_to,
 // your-email and worse, and a spammer will not helpfully put their address in
 // the field we happen to check.
-func allAddresses(data map[string]string) []string {
-	var out []string
+func allValues(data map[string]string) []string {
+	out := make([]string, 0, len(data))
 	for _, v := range data {
-		if addr, ok := addr.Canonical(v); ok {
-			out = append(out, addr)
-		}
+		out = append(out, v)
 	}
 	return out
 }
 
-// senderAddresses returns the sender's address for *allow* rule matching, or
-// nothing when the sender is absent or ambiguous.
+// senderValues is the sender's field for *allow* rule matching, or nothing when
+// the sender is absent or ambiguous.
 //
-// The asymmetry with allAddresses is the whole point. Submitters choose their
-// own field names, so scanning every field for an allow rule turns any mention
-// of an allowlisted address into a skeleton key: appending one junk field
-// bypasses the block list and all content scoring at once. The allowlisted
-// address is usually the operator's own or a known customer's — guessable, not
-// secret.
-func senderAddresses(data map[string]string) []string {
+// The asymmetry with allValues is the whole point. Submitters choose their own
+// field names, so scanning every field for an allow rule turns any mention of an
+// allowlisted address into a skeleton key: appending one junk field bypasses the
+// block list and all content scoring at once. The allowlisted address is usually
+// the operator's own or a known customer's — guessable, not secret.
+func senderValues(data map[string]string) []string {
 	raw, state := addr.SenderAddress(data)
 	if state != addr.SenderOne {
 		return nil
 	}
-	if addr, ok := addr.Canonical(raw); ok {
-		return []string{addr}
-	}
-	return nil
+	return []string{raw}
 }
 
 // Keywords returns the custom blocking keywords, for the scorer to add to its

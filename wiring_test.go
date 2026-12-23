@@ -8,11 +8,11 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/barancezayirli/dsforms/internal/astcheck"
+	"github.com/barancezayirli/formward/internal/astcheck"
 )
 
 // handlerPkg is the import path whose composite literals this file checks.
-const handlerPkg = "github.com/barancezayirli/dsforms/internal/handler"
+const handlerPkg = "github.com/barancezayirli/formward/internal/handler"
 
 // TestEveryStorageFieldIsWired catches the failure this branch introduced, and
 // it is not hypothetical — it happened while making the change.

@@ -20,12 +20,15 @@
 package screen
 
 import (
-	"strconv"
+	"errors"
+	"fmt"
+	"maps"
+	"strings"
 
-	"github.com/barancezayirli/dsforms/internal/screen/internal/addr"
-	"github.com/barancezayirli/dsforms/internal/screen/internal/repeat"
-	"github.com/barancezayirli/dsforms/internal/screen/internal/rules"
-	"github.com/barancezayirli/dsforms/internal/screen/internal/score"
+	"github.com/barancezayirli/formward/internal/screen/internal/addr"
+	"github.com/barancezayirli/formward/internal/screen/internal/repeat"
+	"github.com/barancezayirli/formward/internal/screen/internal/rules"
+	"github.com/barancezayirli/formward/internal/screen/internal/score"
 )
 
 // DefaultThreshold is the score at or above which a submission is held when
@@ -101,8 +104,72 @@ var AllChecks = score.AllChecks
 // exactly the form a submission is reduced to. Those being two different
 // definitions is what made "Bot <bot@example.com>" invisible to a block rule for
 // the address it contains.
+//
+// What it returns can match some message: a value that could not is refused too.
 func ValidateRule(ruleType, value string) (string, error) {
-	return rules.Validate(ruleType, value)
+	normal, err := rules.Validate(ruleType, value)
+	if err == nil && !rules.CanMatch(Rule{Type: ruleType, Value: normal}) {
+		err = fmt.Errorf("no message can match the %s rule for %q", ruleType, normal)
+	}
+	if err != nil {
+		return "", err
+	}
+	return normal, nil
+}
+
+// NewRule gives the value to store for a rule that somebody adds. A rule that
+// would do nothing is refused, and the error is the sentence for that person,
+// the same wherever the rule was added.
+func NewRule(kind, ruleType, value string) (string, error) {
+	typed := strings.Join(strings.Fields(value), " ")
+	const noSuchKind = "That kind of rule does not exist."
+	switch {
+	case typed == "":
+		return "", errors.New("Type what the rule is for.")
+	case kind != KindBlock && kind != KindAllow:
+		return "", errors.New(noSuchKind)
+	case kind == KindAllow && ruleType == TypeKeyword:
+		return "", errors.New(holdsOnly + ".")
+	}
+	normal, err := ValidateRule(ruleType, value)
+	if err == nil {
+		return normal, nil
+	}
+	var what string
+	switch ruleType {
+	case TypeEmail:
+		what = "it is not an email address"
+	case TypeDomain:
+		what = "it is not a domain such as example.com"
+	case TypeIP:
+		what = "it is not an IP address"
+	case TypeCIDR:
+		what = "it is not an address range such as 45.155.204.0/24"
+	case TypeKeyword:
+		what = "a keyword needs at least two characters"
+	default:
+		return "", errors.New(noSuchKind)
+	}
+	return "", errors.New("A rule can't be made of " + typed + ", because " + what + ".")
+}
+
+// holdsOnly is why there is no allow rule for a keyword.
+const holdsOnly = "A keyword can only hold a message, never let one through"
+
+// SenderAddress is the address that a rule about the sender of a message with
+// these fields is made from: the one field "email", in any capitals. There is
+// none when no field or several are called so, or when it holds no address, and
+// none for which a rule would be named as dead.
+func SenderAddress(fields map[string]string) (string, bool) {
+	raw, state := addr.SenderAddress(fields)
+	if state != addr.SenderOne {
+		return "", false
+	}
+	address, ok := addr.Canonical(raw)
+	if !ok || !rules.CanMatch(Rule{Type: TypeEmail, Value: address}) {
+		return "", false
+	}
+	return address, true
 }
 
 // RuleProblem is a stored rule that can never fire.
@@ -110,67 +177,63 @@ type RuleProblem struct {
 	RuleID string
 	Value  string
 	Reason string
+	// MatchesText says that the rule still matches a field with exactly its
+	// text, so it is not true that it matches nothing.
+	MatchesText bool
 }
 
-// CheckRules reports stored rules that can never match anything.
-//
-// Matching compares a submission's reduced value against a rule's stored value,
-// so a rule stored in a form this binary cannot produce is inert — and inert in
-// the worst direction, because a *block* rule that matches nothing fails open
-// while the operator sees it listed and believes they are protected.
-//
-// That is reachable in practice. A rule stored before the address definition was
-// unified could hold "bot@localhost", which the old validator accepted and the
-// current one rejects outright, or a value folded by strings.ToLower rather than
-// ASCII-only. Neither can ever come out of the matcher.
-//
-// The test is a round trip: a healthy rule's stored value is exactly what
-// ValidateRule produces from it. Anything else — including an unrecognised Kind,
-// which Match skips silently — cannot fire. This detects any *future*
-// normalisation change too, which a one-off migration would not.
+// CheckRules reports stored rules that no message of a person can match. It matters
+// most for a block rule, which would otherwise be listed as if it protected.
+// Such a rule may have been saved by an older version, or typed into one that
+// took it. Each reason is for the person who reads the rules page: what is
+// wrong, and what to do.
 func CheckRules(rs []Rule) []RuleProblem {
 	var out []RuleProblem
 	for _, r := range rs {
-		switch r.Kind {
-		case KindAllow, KindBlock:
-		default:
-			out = append(out, RuleProblem{r.ID, r.Value,
-				"unrecognised kind " + strconv.Quote(r.Kind) + "; this rule is never consulted"})
-			continue
-		}
-
-		// An allow-kind keyword is inert in both directions: Match skips every
-		// keyword rule, and Keywords() feeds only block-kind ones to the scorer.
-		// Both fields are individually valid, so the round trip below passes it —
-		// and renderRules files it under "Custom keywords" beside working ones,
-		// under copy promising it scores. Not reachable through the shipped forms
-		// (they hardcode the kind), but AddRule reads kind and type from the POST
-		// independently and both satisfy the DB constraints.
-		if r.Kind == KindAllow && r.Type == TypeKeyword {
-			out = append(out, RuleProblem{r.ID, r.Value,
-				"an allow keyword is never consulted; keyword rules only ever add to the score"})
-			continue
-		}
-
-		norm, err := ValidateRule(r.Type, r.Value)
-		if err != nil {
-			out = append(out, RuleProblem{r.ID, r.Value,
-				"no longer a valid " + r.Type + " value: " + err.Error()})
-			continue
-		}
-		if norm != r.Value {
-			out = append(out, RuleProblem{r.ID, r.Value,
-				"stored as " + strconv.Quote(r.Value) + " but matching produces " +
-					strconv.Quote(norm) + "; this rule can never match"})
+		if reason := deadReason(r); reason != "" {
+			matches := (r.Kind == KindAllow || r.Kind == KindBlock) && rules.MatchesText(r)
+			out = append(out, RuleProblem{r.ID, r.Value, reason, matches})
 		}
 	}
 	return out
 }
 
+// deadReason is "" for a rule that works.
+func deadReason(r Rule) string {
+	switch {
+	case r.Kind != KindAllow && r.Kind != KindBlock:
+		return "This is neither a block rule nor an allow rule, so no message is checked against it. Remove it and add it again."
+	case r.Kind == KindAllow && r.Type == TypeKeyword:
+		return holdsOnly + ", so this rule does nothing. Remove it."
+	case rules.CanMatch(r):
+		return ""
+	case rules.MatchesText(r):
+		return "This is not an email address that anyone can write from, so the rule catches no sender. Remove it and add the address on its own, in small letters."
+	}
+	switch r.Type {
+	case TypeEmail:
+		return "This is not an email address as a message is checked against it, so the rule matches nothing. Remove it and add the address on its own, in small letters."
+	case TypeDomain:
+		return "This is not a domain that a message can come from, so the rule matches nothing. Remove it and add the domain on its own, in small letters."
+	case TypeIP:
+		return "This is not an IP address in its short form, so the rule matches nothing. Remove it and add the address again."
+	case TypeCIDR:
+		return "This is not an address range such as 192.0.2.0/24, so the rule matches nothing. Remove it and add the range again."
+	case TypeKeyword:
+		return "This keyword is blank, so it matches nothing. Remove it."
+	}
+	return "This is a kind of rule that does not exist, so it matches nothing. Remove it and add it again."
+}
+
 // Input is everything the decision needs.
 type Input struct {
-	FormID    string
-	Fields    map[string]string
+	FormID string
+	Fields map[string]string
+	// Files has the fields whose value stands for a chosen file, each with the
+	// file's name. The name is judged in place of the value, whose other words
+	// are not the sender's, as typed text is but for the letters that are no
+	// word: a camera's names are none.
+	Files     map[string]string
 	IP        string
 	Rules     []Rule
 	Threshold int
@@ -228,11 +291,23 @@ func New(maxTrackedIPs int) *Screener {
 //
 // Exposed so the handler can reject a malformed submission without owning the
 // definition of a sender — that ownership is the thing this package exists to
-// hold. Absent is fine (not every form has an email field); ambiguous is not,
+// hold. Absent is fine (not every form has an email field), and so is a field
+// left empty; ambiguous is not,
 // because two fields claiming to be the sender means the submitter chooses which
-// value is read.
-func (s *Screener) SenderOK(fields map[string]string) bool {
+// value is read. A file is no address, whatever it is called.
+func (s *Screener) SenderOK(fields, files map[string]string) bool {
+	if _, state := addr.SenderAddress(files); state != addr.SenderNone {
+		return false
+	}
 	return addr.SenderValid(fields)
+}
+
+// DropEmptyAddress takes an "email" field that was sent empty out of the fields:
+// it counts as no address. Ask SenderOK first, which refuses two such fields.
+// posted is every value sent under each name; it says false for an empty field
+// that was sent twice under one name, which is to be refused like any two.
+func (s *Screener) DropEmptyAddress(fields map[string]string, posted map[string][]string) bool {
+	return addr.DropEmptySender(fields, posted)
 }
 
 // Decide screens one submission.
@@ -279,7 +354,14 @@ func ClampThreshold(t int) int {
 // without the tracker's state.
 func decide(in Input, repeated bool) Verdict {
 	in.Threshold = ClampThreshold(in.Threshold)
-	matched, ruleHit := rules.Match(in.Rules, in.Fields, in.IP)
+	fields := maps.Clone(in.Fields)
+	for field, name := range in.Files {
+		// A field that is not the message's, one of the program's own, stays out.
+		if _, ok := fields[field]; ok {
+			fields[field] = name
+		}
+	}
+	matched, ruleHit := rules.Match(in.Rules, fields, in.IP)
 
 	switch {
 	case ruleHit && matched.Kind == rules.KindAllow:
@@ -304,7 +386,7 @@ func decide(in Input, repeated bool) Verdict {
 		}
 
 	default:
-		sc, signals := score.DetailWith(in.Fields, rules.Keywords(in.Rules))
+		sc, signals := score.DetailFields(fields, in.Files, rules.Keywords(in.Rules))
 		if repeated {
 			// Repeat-IP is stateful and lives outside the scorer, so it is
 			// stamped here. Weighted at the threshold so it holds on its own —

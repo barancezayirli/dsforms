@@ -1,0 +1,483 @@
+package handler
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"log"
+	"net/http"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/barancezayirli/formward/internal/flash"
+	"github.com/barancezayirli/formward/internal/screen"
+	"github.com/barancezayirli/formward/internal/sender"
+	"github.com/barancezayirli/formward/internal/store"
+	"github.com/barancezayirli/formward/internal/urlsafe"
+	"github.com/go-chi/chi/v5"
+	"github.com/google/uuid"
+)
+
+// formCard is one tile in the forms grid: the form itself, its counts, and the
+// 30-day sparkline drawn on it.
+type formCard struct {
+	store.Form
+	Total  figure
+	Unread figure
+	Held   figure
+	Spark  Spark
+}
+
+// dashboardData holds the data passed to dashboard.html.
+type dashboardData struct {
+	PageData
+	Cards       []formCard
+	TotalForms  int
+	TotalUnread figure
+	TotalAll    figure
+}
+
+// Line is what stands beside the title of the forms.
+func (d dashboardData) Line() string {
+	all := plural(int(d.TotalAll), "submission")
+	if d.TotalAll == unknownFigure {
+		all = dash + " submissions"
+	}
+	return plural(d.TotalForms, "form") + " · " + all
+}
+
+// UnreadLine is the end of that line, when something is unread or may be.
+func (d dashboardData) UnreadLine() string {
+	if d.TotalUnread == 0 {
+		return ""
+	}
+	return d.TotalUnread.String() + " unread"
+}
+
+// option is one choice of a form's settings.
+type option struct {
+	Value, Label string
+	Picked       bool
+}
+
+// formNewData holds the data passed to form_new.html.
+type formNewData struct {
+	PageData
+	mistakes
+	Form    store.Form
+	Formats []option
+}
+
+// NameFocus says whether the focus starts on the name: on a new page, and when
+// the name is the first mistake.
+func (d formNewData) NameFocus() bool { return d.FirstOrNone("name") }
+
+// formEditData holds the data passed to form_edit.html.
+type formEditData struct {
+	PageData
+	mistakes
+	// Form is what the fields show.
+	Form store.Form
+	// Saved is the form as it is stored, when the fields show something else:
+	// after a mistake, or a save that failed.
+	Saved      *store.Form
+	BaseURL    string
+	Formats    []option
+	Strictness []option
+	unsaved
+	// Count is how many submissions the form has, held ones too.
+	Count figure
+}
+
+// Kept is the form as stored. The heading, the address and the code to copy
+// come from it, never from what was typed and not saved.
+func (d formEditData) Kept() store.Form {
+	if d.Saved != nil {
+		return *d.Saved
+	}
+	return d.Form
+}
+
+// Address is the line that says where the form posts to.
+func (d formEditData) Address() string { return "POST " + d.BaseURL + "/f/" + d.Kept().ID }
+
+// CanTest says whether "Test webhook" is offered: it tries the saved address, so
+// only while the page shows that one.
+func (d formEditData) CanTest() bool { return d.Saved == nil && d.Form.WebhookURL != "" }
+
+// DeleteTitle heads the question before the form is deleted.
+func (d formEditData) DeleteTitle() string { return deleteTitle(d.Kept().Name, "form") }
+
+// DeleteQuestion says what goes with the form.
+func (d formEditData) DeleteQuestion() string {
+	const stops = " and the address stops working. This cannot be undone."
+	return whatGoes(d.Count, "The address stops working. This cannot be undone.", "Its submissions go with it,"+stops,
+		"Its 1 submission goes with it,"+stops, "Its %s submissions go with it,"+stops)
+}
+
+// The question before something with a name is deleted, and what goes with it.
+
+// whatGoes picks the sentence about what a delete takes with it, by how many
+// there are: none, a number that is unknown, one, or many, where %s is the number.
+func whatGoes(n figure, none, unknown, one, many string) string {
+	switch n {
+	case 0:
+		return none
+	case unknownFigure:
+		return unknown
+	case 1:
+		return one
+	}
+	return strings.Replace(many, "%s", n.String(), 1)
+}
+
+// Dashboard renders the admin dashboard with form list and stats.
+func (h *AdminHandler) Dashboard(w http.ResponseWriter, r *http.Request) {
+	// The list counts nothing, so the forms can be shown when the counts can't.
+	forms, err := h.Store.Forms(store.AllForms())
+	if err != nil {
+		h.broke(w, fmt.Errorf("dashboard: %w", err))
+		return
+	}
+
+	data := dashboardData{
+		PageData:   h.Shell(w, r, "Forms", "forms"),
+		TotalForms: len(forms),
+	}
+	failed := func(what string, err error) bool {
+		if err == nil {
+			return false
+		}
+		log.Printf("dashboard: %s: %v", what, err)
+		data.Degraded = true
+		return true
+	}
+
+	total, err := h.Store.CountAllSubmissions(store.AllForms())
+	data.TotalAll = figure(total)
+	if failed("count submissions", err) {
+		data.TotalAll = unknownFigure
+	}
+
+	// Counts and sparklines come from two grouped queries rather than a pair
+	// per form: an instance with fifty forms would otherwise issue a hundred
+	// queries to draw one page.
+	stats, err := h.Store.PerFormStats(store.AllForms())
+	statsRead := !failed("per-form stats", err)
+	byForm := make(map[string]store.FormStats, len(stats))
+	for _, st := range stats {
+		byForm[st.FormID] = st
+	}
+	series, err := h.Store.SubmissionsPerFormPerDay(sparkDays)
+	seriesRead := !failed("per-form series", err)
+
+	for _, f := range forms {
+		card := formCard{Form: f, Total: unknownFigure, Unread: unknownFigure, Held: unknownFigure}
+		if statsRead {
+			st := byForm[f.ID]
+			card.Total, card.Unread, card.Held = figure(st.Received), figure(st.Unread), figure(st.Held)
+			data.TotalUnread += figure(st.Unread)
+		}
+		if seriesRead {
+			card.Spark = Sparkline(series[f.ID], sparkWidth, formSparkHeight, 3)
+		}
+		data.Cards = append(data.Cards, card)
+	}
+	if !statsRead {
+		data.TotalUnread = unknownFigure
+	}
+	h.Render(w, "dashboard.html", data)
+}
+
+// NewFormPage renders the new form creation page.
+func (h *AdminHandler) NewFormPage(w http.ResponseWriter, r *http.Request) {
+	h.newForm(w, r, store.Form{}, nil)
+}
+
+// newForm renders the creation page with what was typed.
+func (h *AdminHandler) newForm(w http.ResponseWriter, r *http.Request, f store.Form, wrong mistakes) {
+	h.Render(w, "form_new.html", formNewData{
+		PageData: h.Shell(w, r, "New form", "forms"),
+		Form:     f,
+		Formats:  formats(f.WebhookFormat),
+		mistakes: wrong,
+	})
+}
+
+// webhookFormats are the formats of a chat address, as the settings name them.
+var webhookFormats = []option{
+	{Value: "", Label: "None"},
+	{Value: "generic", Label: "Generic JSON"},
+	{Value: "slack", Label: "Slack"},
+	{Value: "discord", Label: "Discord"},
+}
+
+func formats(picked string) []option {
+	out := slices.Clone(webhookFormats)
+	for i := range out {
+		out[i].Picked = out[i].Value == picked
+	}
+	return out
+}
+
+// strictness are the choices of a form's spam threshold. A form with one of its
+// own gets one choice more, so that saving keeps it.
+func strictness(picked int) []option {
+	levels := []struct {
+		score int
+		label string
+	}{{0, "Instance default"}, {9, "Lenient · 9"}, {6, "Balanced · 6"}, {4, "Strict · 4"}}
+	var out []option
+	known := false
+	for _, l := range levels {
+		known = known || l.score == picked
+		out = append(out, option{Value: itoa(l.score), Label: l.label, Picked: l.score == picked})
+	}
+	if !known {
+		out = append(out, option{Value: itoa(picked), Label: "Custom · " + itoa(picked), Picked: true})
+	}
+	return out
+}
+
+// typedForm is the form as a person filled it in.
+func typedForm(r *http.Request) store.Form {
+	return store.Form{
+		Name:          r.FormValue("name"),
+		EmailTo:       r.FormValue("email_to"),
+		Redirect:      r.FormValue("redirect"),
+		WebhookURL:    r.FormValue("webhook_url"),
+		WebhookFormat: r.FormValue("webhook_format"),
+	}
+}
+
+// checkForm gives the form as it is stored, and everything that stops it from
+// being saved.
+func checkForm(f store.Form) (store.Form, mistakes) {
+	var wrong mistakes
+	if sender.Blank(f.Name) {
+		wrong = append(wrong, mistake{"name", "Form name is required."})
+	}
+	// A stored redirect is also the allowlist for _redirect on this form, so a
+	// typo here fails twice and silently: the redirect stops working, and every
+	// _redirect that named that origin starts falling back with no visible
+	// cause. Which origin the operator picks is their business; whether it can
+	// be a destination at all is not.
+	if !urlsafe.ConfiguredRedirect(f.Redirect) {
+		wrong = append(wrong, mistake{"redirect", "Redirect must be a full http(s) URL or a path starting with /."})
+	}
+	if f.WebhookURL != "" && !urlsafe.HTTPScheme(f.WebhookURL) {
+		wrong = append(wrong, mistake{"webhook_url", "Webhook URL must use http or https."})
+	}
+	switch {
+	case f.WebhookURL == "":
+		f.WebhookFormat = ""
+	case f.WebhookFormat != "generic" && f.WebhookFormat != "slack" && f.WebhookFormat != "discord":
+		f.WebhookFormat = "generic"
+	}
+	return f, wrong
+}
+
+// CreateForm handles POST to create a new form.
+func (h *AdminHandler) CreateForm(w http.ResponseWriter, r *http.Request) {
+	typed := typedForm(r)
+	f, wrong := checkForm(typed)
+	if len(wrong) > 0 {
+		h.newForm(w, r, typed, wrong)
+		return
+	}
+	f.ID = uuid.New().String()
+	if err := h.Store.CreateForm(f); err != nil {
+		h.broke(w, fmt.Errorf("create form: %w", err))
+		return
+	}
+	flash.Set(w, h.SecretKey, "success", "Form created.")
+	http.Redirect(w, r, "/admin/forms/"+f.ID+"/edit", http.StatusFound)
+}
+
+// EditFormPage renders the form edit page.
+func (h *AdminHandler) EditFormPage(w http.ResponseWriter, r *http.Request) {
+	if f, ok := h.readForm(w, r, chi.URLParam(r, "id")); ok {
+		h.Render(w, "form_edit.html", h.settings(w, r, f, nil))
+	}
+}
+
+// settings is what a form's settings show: typed in the fields, under the
+// heading and beside the code of saved. A nil saved means they are the same.
+func (h *AdminHandler) settings(w http.ResponseWriter, r *http.Request, typed store.Form, saved *store.Form) formEditData {
+	data := formEditData{
+		Form:       typed,
+		Saved:      saved,
+		BaseURL:    h.BaseURL,
+		Formats:    formats(typed.WebhookFormat),
+		Strictness: strictness(typed.SpamThreshold),
+		Count:      unknownFigure,
+	}
+	title := data.Kept().Name
+	if title == "" {
+		title = "Form settings"
+	}
+	data.PageData = h.Shell(w, r, title, "forms")
+	stats, err := h.Store.PerFormStats(store.OnlyForms([]string{typed.ID}))
+	switch {
+	case err != nil:
+		log.Printf("form settings: count %s: %v", typed.ID, err)
+		data.Degraded = true
+	case len(stats) == 1:
+		data.Count = figure(stats[0].Received + stats[0].Held)
+	}
+	return data
+}
+
+// refuse answers a save of a form that was refused or failed.
+func (h *AdminHandler) refuse(w http.ResponseWriter, r *http.Request, typed store.Form, wrong mistakes, failed string) {
+	refused(&h.Base, w, r, "form_edit.html", failed,
+		func() (store.Form, error) { return h.Store.GetForm(typed.ID) }, store.Form{ID: typed.ID},
+		func(saved store.Form, not unsaved) any {
+			data := h.settings(w, r, typed, &saved)
+			data.mistakes, data.unsaved = wrong, not
+			data.Degraded = data.Degraded || not.Unread
+			return data
+		})
+}
+
+// EditForm handles POST to update a form.
+func (h *AdminHandler) EditForm(w http.ResponseWriter, r *http.Request) {
+	id := chi.URLParam(r, "id")
+	typed := typedForm(r)
+	typed.ID = id
+	// 0 means "inherit the instance default", which is also what an unparseable
+	// or out-of-range value falls back to — never a literal threshold of zero,
+	// which would hold every submission the form ever received.
+	if v, err := strconv.Atoi(r.FormValue("spam_threshold")); err == nil && v >= screen.MinThreshold && v <= screen.MaxThreshold {
+		typed.SpamThreshold = v
+	}
+
+	f, wrong := checkForm(typed)
+	if len(wrong) > 0 {
+		h.refuse(w, r, typed, wrong, "")
+		return
+	}
+
+	switch err := h.Store.UpdateForm(f); {
+	case errors.Is(err, store.ErrNotFound):
+		h.NotFound(w, r)
+	case err != nil:
+		// Nothing was stored, and what was typed stays on the page.
+		log.Printf("edit form: update %s: %v", id, err)
+		h.refuse(w, r, typed, nil, notSaved)
+	default:
+		flash.Set(w, h.SecretKey, "success", "Saved.")
+		http.Redirect(w, r, "/admin/forms/"+id+"/edit", http.StatusFound)
+	}
+}
+
+// DeleteForm handles POST to delete a form and its submissions.
+func (h *AdminHandler) DeleteForm(w http.ResponseWriter, r *http.Request) {
+	id := chi.URLParam(r, "id")
+	switch err := h.Store.DeleteForm(id); {
+	case errors.Is(err, store.ErrNotFound):
+		h.NotFound(w, r)
+	case err != nil:
+		h.broke(w, fmt.Errorf("delete form %s: %w", id, err))
+	default:
+		flash.Set(w, h.SecretKey, "success", "Form deleted.")
+		http.Redirect(w, r, "/admin/forms", http.StatusFound)
+	}
+}
+
+// TestWebhook handles POST to try a form's chat address. A browser, which asks
+// for a page, is sent back to the settings with how it went; a script gets JSON.
+func (h *AdminHandler) TestWebhook(w http.ResponseWriter, r *http.Request) {
+	id := chi.URLParam(r, "id")
+	page := strings.Contains(r.Header.Get("Accept"), "text/html")
+	answer := func(status int, ok bool, message string) {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(status)
+		body := map[string]any{"success": ok, "message": message}
+		if !ok {
+			body = map[string]any{"success": false, "error": message}
+		}
+		if err := json.NewEncoder(w).Encode(body); err != nil {
+			log.Printf("test webhook: answer: %v", err) // the browser has gone
+		}
+	}
+
+	form, err := h.Store.GetForm(id)
+	switch {
+	case errors.Is(err, store.ErrNotFound) && page:
+		h.NotFound(w, r)
+		return
+	case errors.Is(err, store.ErrNotFound):
+		answer(http.StatusNotFound, false, "form not found")
+		return
+	case err != nil && page:
+		h.broke(w, fmt.Errorf("test webhook: %w", err))
+		return
+	case err != nil:
+		log.Printf("test webhook: get form %s: %v", id, err)
+		answer(http.StatusInternalServerError, false, "internal error")
+		return
+	}
+
+	reason, sentOn := h.tryWebhook(form)
+	ok := reason == ""
+	message := "Failed: " + reason
+	switch {
+	case ok && sentOn:
+		message = "Delivered. The address answered by sending us on, so check that the message arrived."
+	case ok:
+		message = "Delivered."
+	}
+	if !page {
+		if !ok {
+			message = reason
+		}
+		answer(http.StatusOK, ok, message)
+		return
+	}
+	kind := "success"
+	if !ok {
+		kind = "error"
+	}
+	flash.Set(w, h.SecretKey, kind, message)
+	http.Redirect(w, r, "/admin/forms/"+form.ID+"/edit", http.StatusSeeOther)
+}
+
+// trier is a sender that also says when a delivery is uncertain.
+type trier interface {
+	Try(form store.Form, sub store.Submission) (sentOn bool, err error)
+}
+
+// tryWebhook sends a test message to a form's chat address. It says why it did
+// not arrive, or nothing when it did, and whether the address sent us on.
+func (h *AdminHandler) tryWebhook(form store.Form) (reason string, sentOn bool) {
+	if form.WebhookURL == "" {
+		return "No webhook configured", false
+	}
+	if h.Webhook == nil {
+		return "webhook sender not configured", false
+	}
+	sub := store.Submission{
+		ID:        "test",
+		FormID:    form.ID,
+		CreatedAt: time.Now().UTC(),
+		Data: map[string]string{
+			"name":    "Test User",
+			"email":   "test@example.com",
+			"message": "This is a test from Formward",
+		},
+		IP: "127.0.0.1",
+	}
+	var err error
+	if t, ok := h.Webhook.(trier); ok {
+		sentOn, err = t.Try(form, sub)
+	} else {
+		err = h.Webhook.Send(form, sub)
+	}
+	if err != nil {
+		return err.Error(), false
+	}
+	return "", sentOn
+}

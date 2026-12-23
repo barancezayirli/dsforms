@@ -5,8 +5,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
-	"go/ast"
 	"html/template"
 	"io"
 	"maps"
@@ -14,15 +12,12 @@ import (
 	"net/http/httptest"
 	"os"
 	"regexp"
-	"slices"
-	"sort"
-	"strconv"
 	"strings"
 	"testing"
 	"time"
 
-	"github.com/barancezayirli/dsforms/internal/astcheck"
-	"github.com/barancezayirli/dsforms/internal/ratelimit"
+	"github.com/barancezayirli/formward/internal/handler"
+	"github.com/barancezayirli/formward/internal/ratelimit"
 	"github.com/go-chi/chi/v5"
 )
 
@@ -231,9 +226,9 @@ func TestTemplatesParse(t *testing.T) {
 		t.Fatalf("parseTemplates() failed: %v", err)
 	}
 
-	for _, name := range append(append([]string{}, basePages...), standalonePages...) {
-		if templates[name] == nil {
-			t.Errorf("template %q was not registered", name)
+	for _, p := range handler.Pages {
+		if templates[p.File] == nil {
+			t.Errorf("template %q was not registered", p.File)
 		}
 	}
 }
@@ -249,8 +244,11 @@ func TestBasePagesDefineContent(t *testing.T) {
 		t.Fatalf("parseTemplates() failed: %v", err)
 	}
 
-	for _, name := range basePages {
-		tmpl := templates[name]
+	for _, p := range handler.Pages {
+		if p.Bare {
+			continue
+		}
+		name, tmpl := p.File, templates[p.File]
 		if tmpl == nil {
 			t.Errorf("template %q was not registered", name)
 			continue
@@ -318,39 +316,37 @@ func TestIconSpriteCoversTemplateReferences(t *testing.T) {
 func TestStylesheetCommentsBalance(t *testing.T) {
 	t.Parallel()
 
-	css, err := staticFS.ReadFile("static/app.css")
-	if err != nil {
-		t.Fatalf("read stylesheet: %v", err)
-	}
-
-	depth := 0
-	for _, m := range regexp.MustCompile(`/\*|\*/`).FindAllStringIndex(string(css), -1) {
-		if string(css[m[0]:m[1]]) == "/*" {
-			depth++
-			continue
+	for _, name := range stylesheets(t) {
+		css, err := staticFS.ReadFile(name)
+		if err != nil {
+			t.Fatalf("read stylesheet: %v", err)
 		}
-		depth--
-		if depth < 0 {
-			ctx := string(css[max(0, m[0]-70):m[1]])
-			t.Fatalf("stray */ at byte %d closes a comment that was never opened — "+
-				"the rule after it will be silently dropped.\ncontext: %q", m[0], ctx)
+		depth := 0
+		for _, m := range regexp.MustCompile(`/\*|\*/`).FindAllStringIndex(string(css), -1) {
+			if string(css[m[0]:m[1]]) == "/*" {
+				depth++
+				continue
+			}
+			depth--
+			if depth < 0 {
+				ctx := string(css[max(0, m[0]-70):m[1]])
+				t.Fatalf("%s: stray */ at byte %d closes a comment that was never opened — "+
+					"the rule after it will be silently dropped.\ncontext: %q", name, m[0], ctx)
+			}
 		}
-	}
-	if depth != 0 {
-		t.Errorf("unterminated CSS comment: %d block(s) left open", depth)
+		if depth != 0 {
+			t.Errorf("%s: unterminated CSS comment: %d block(s) left open", name, depth)
+		}
 	}
 }
 
 // TestFontPreloadMatchesFontFace keeps the preload hint in base.html and the
-// @font-face src in app.css pointing at the same file. If they drift, the
+// @font-face src in the stylesheet pointing at the same file. If they drift, the
 // browser downloads the font twice — or preloads one it never uses.
 func TestFontPreloadMatchesFontFace(t *testing.T) {
 	t.Parallel()
 
-	css, err := staticFS.ReadFile("static/app.css")
-	if err != nil {
-		t.Fatalf("read stylesheet: %v", err)
-	}
+	css := []byte(allCSS(t))
 	base, err := templateFS.ReadFile("templates/base.html")
 	if err != nil {
 		t.Fatalf("read base template: %v", err)
@@ -358,7 +354,7 @@ func TestFontPreloadMatchesFontFace(t *testing.T) {
 
 	face := regexp.MustCompile(`@font-face\s*\{[^}]*src:\s*url\('([^']+)'\)`).FindSubmatch(css)
 	if face == nil {
-		t.Fatal("app.css declares no @font-face with a quoted src url")
+		t.Fatal("no stylesheet declares an @font-face with a quoted src url")
 	}
 	preload := regexp.MustCompile(`rel="preload"\s+href="([^"]+)"`).FindSubmatch(base)
 	if preload == nil {
@@ -386,8 +382,11 @@ func TestStandalonePagesExecute(t *testing.T) {
 		t.Fatalf("parseTemplates() failed: %v", err)
 	}
 
-	for _, name := range standalonePages {
-		tmpl := templates[name]
+	for _, p := range handler.Pages {
+		if !p.Bare {
+			continue
+		}
+		name, tmpl := p.File, templates[p.File]
 		if tmpl == nil {
 			t.Errorf("template %q was not registered", name)
 			continue
@@ -426,7 +425,7 @@ func TestErrorPagesRenderStyled404(t *testing.T) {
 		t.Errorf("status = %d, want 404", w.Code)
 	}
 	body := w.Body.String()
-	if !strings.Contains(body, "Nothing here") {
+	if !strings.Contains(body, "Page not found") {
 		t.Errorf("styled 404 not rendered; got %.200q", body)
 	}
 	if !strings.Contains(body, "/static/app.css") {
@@ -552,8 +551,8 @@ func TestRoutersDoNotShareErrorPages(t *testing.T) {
 	}{
 		{"plain 500", plain, "/boom", http.StatusInternalServerError, "Internal Server Error", "Something went wrong"},
 		{"styled 500", styled, "/boom", http.StatusInternalServerError, "Something went wrong", ""},
-		{"plain 404", plain, "/nowhere", http.StatusNotFound, "Page not found", "Nothing here"},
-		{"styled 404", styled, "/nowhere", http.StatusNotFound, "Nothing here", ""},
+		{"plain 404", plain, "/nowhere", http.StatusNotFound, "Page not found", "app.css"},
+		{"styled 404", styled, "/nowhere", http.StatusNotFound, "/static/app.css", ""},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -618,7 +617,7 @@ func TestErrorPagesFallBackPerTemplate(t *testing.T) {
 		{"no 404.html: plain 404", without("404.html"), "/nowhere", http.StatusNotFound, "Page not found"},
 		{"no 404.html: styled 500 unaffected", without("404.html"), "/boom", http.StatusInternalServerError, "Something went wrong"},
 		{"no 500.html: plain 500", without("500.html"), "/boom", http.StatusInternalServerError, "Internal Server Error"},
-		{"no 500.html: styled 404 unaffected", without("500.html"), "/nowhere", http.StatusNotFound, "Nothing here"},
+		{"no 500.html: styled 404 unaffected", without("500.html"), "/nowhere", http.StatusNotFound, "/static/app.css"},
 		{"404.html fails to execute: status survives", with("404.html", broken("404.html")), "/nowhere", http.StatusNotFound, ""},
 		{"500.html fails to execute: status survives", with("500.html", broken("500.html")), "/boom", http.StatusInternalServerError, ""},
 		// The one input that reaches the nested recover: without it this
@@ -638,705 +637,6 @@ func TestErrorPagesFallBackPerTemplate(t *testing.T) {
 			}
 			if tt.want != "" && !strings.Contains(w.Body.String(), tt.want) {
 				t.Errorf("GET %s body lacks %q; got %.160q", tt.path, tt.want, w.Body.String())
-			}
-		})
-	}
-}
-
-// TestUploadFormsReachTheirHandler checks the whole seam an upload crosses, not
-// the one link of it that broke last time.
-//
-// templates/backups.html posted its file as name="backup" while
-// BackupHandler.Import read r.FormFile("file"), so database restore failed on
-// every use from the Nocturne port (664bfbc) until it was fixed: the operator
-// picked a .db, confirmed a prompt saying the change could not be undone, and
-// got "No file uploaded."
-//
-// The handler suite stayed green throughout, because it builds its own multipart
-// body and posts "file" — it encoded the handler's half of the contract and
-// never the template's, leaving the seam between them owned by nobody.
-//
-// The first version of this test checked only that a file input's name appeared
-// in SOME handler's FormFile call. That closes the reported instance and not the
-// mechanism: it goes green again the moment any second upload field exists
-// anywhere, and it is blind to the two other ways this same form breaks with the
-// same symptom — a missing enctype (the browser posts only the filename) and an
-// action pointing at a route that does not accept the post. So each upload form
-// is now followed all the way through: enctype, then action to route, then route
-// to handler method, then the field name that method actually reads.
-func TestUploadFormsReachTheirHandler(t *testing.T) {
-	t.Parallel()
-
-	routes := postRoutes(t)
-	reads := formFileNamesByMethod(t)
-
-	forms := uploadForms(t)
-	if len(forms) == 0 {
-		t.Fatal("no upload forms found in templates; the scan is no longer matching them")
-	}
-
-	for _, f := range forms {
-		where := fmt.Sprintf("templates/%s (form action=%q)", f.file, f.action)
-
-		if !strings.Contains(f.enctype, "multipart/form-data") {
-			t.Errorf("%s carries a file input but enctype is %q.\nWithout "+
-				"multipart/form-data the browser posts the file NAME as an ordinary "+
-				"field and no bytes at all, so FormFile returns ErrMissingFile and the "+
-				"operator is told no file was uploaded.", where, f.enctype)
-			continue
-		}
-		if f.field == "" {
-			t.Errorf("%s has a file input with no name attribute, so it posts nothing", where)
-			continue
-		}
-
-		method, ok := routes[normalizePath(f.action)]
-		if !ok {
-			t.Errorf("%s posts to a path with no POST route in main.go.\nThe request "+
-				"is answered by the router, not the handler — a 405, after the operator "+
-				"confirmed the action.", where)
-			continue
-		}
-		if !reads[method][f.field] {
-			t.Errorf("%s posts its upload as name=%q, but %s reads %v.\nThe upload "+
-				"arrives empty and the operator is told the file is missing.",
-				where, f.field, method, slices.Sorted(maps.Keys(reads[method])))
-		}
-	}
-	t.Logf("checked %d upload form(s) against %d POST route(s)", len(forms), len(routes))
-}
-
-// uploadForm is one <form> in a template that contains a file input.
-type uploadForm struct {
-	file, action, enctype, field string
-}
-
-func uploadForms(t *testing.T) []uploadForm {
-	t.Helper()
-	entries, err := templateFS.ReadDir("templates")
-	if err != nil {
-		t.Fatalf("read templates dir: %v", err)
-	}
-	formRe := regexp.MustCompile(`(?s)<form\b[^>]*>.*?</form>`)
-	fileRe := regexp.MustCompile(`<input[^>]*type="file"[^>]*>`)
-	attr := func(tag, name string) string {
-		m := regexp.MustCompile(name + `="([^"]*)"`).FindStringSubmatch(tag)
-		if m == nil {
-			return ""
-		}
-		return m[1]
-	}
-
-	var out []uploadForm
-	for _, e := range entries {
-		if e.IsDir() {
-			continue
-		}
-		body, err := templateFS.ReadFile("templates/" + e.Name())
-		if err != nil {
-			t.Fatalf("read %s: %v", e.Name(), err)
-		}
-		for _, form := range formRe.FindAllString(string(body), -1) {
-			input := fileRe.FindString(form)
-			if input == "" {
-				continue
-			}
-			openTag := form[:strings.Index(form, ">")+1]
-			out = append(out, uploadForm{
-				file:    e.Name(),
-				action:  attr(openTag, "action"),
-				enctype: attr(openTag, "enctype"),
-				field:   attr(input, "name"),
-			})
-		}
-	}
-	return out
-}
-
-// postRoutes maps each POST route pattern in main.go to the handler method bound
-// to it, as "TypeName.MethodName".
-func postRoutes(t *testing.T) map[string]string {
-	t.Helper()
-	_, files := astcheck.Package(t, ".")
-
-	// Handler variable -> type name, from `x := &handler.XHandler{...}`.
-	varType := map[string]string{}
-	for _, f := range files {
-		local := astcheck.ImportedAs(f, handlerPkg)
-		if len(local) == 0 {
-			continue
-		}
-		ast.Inspect(f, func(n ast.Node) bool {
-			as, ok := n.(*ast.AssignStmt)
-			if !ok || len(as.Lhs) != 1 || len(as.Rhs) != 1 {
-				return true
-			}
-			name, ok := as.Lhs[0].(*ast.Ident)
-			if !ok {
-				return true
-			}
-			rhs := as.Rhs[0]
-			if u, ok := rhs.(*ast.UnaryExpr); ok {
-				rhs = u.X
-			}
-			lit, ok := rhs.(*ast.CompositeLit)
-			if !ok {
-				return true
-			}
-			if sel, ok := lit.Type.(*ast.SelectorExpr); ok {
-				if id, ok := sel.X.(*ast.Ident); ok && local[id.Name] {
-					varType[name.Name] = sel.Sel.Name
-				}
-			}
-			return true
-		})
-	}
-
-	out := map[string]string{}
-	for _, f := range files {
-		ast.Inspect(f, func(n ast.Node) bool {
-			call, ok := n.(*ast.CallExpr)
-			if !ok || len(call.Args) != 2 {
-				return true
-			}
-			sel, ok := call.Fun.(*ast.SelectorExpr)
-			if !ok || sel.Sel.Name != "Post" {
-				return true
-			}
-			pat, ok := call.Args[0].(*ast.BasicLit)
-			if !ok {
-				return true
-			}
-			path, err := strconv.Unquote(pat.Value)
-			if err != nil {
-				return true
-			}
-			h, ok := call.Args[1].(*ast.SelectorExpr)
-			if !ok {
-				return true
-			}
-			recv, ok := h.X.(*ast.Ident)
-			if !ok {
-				return true
-			}
-			if typ, ok := varType[recv.Name]; ok {
-				out[normalizePath(path)] = typ + "." + h.Sel.Name
-			}
-			return true
-		})
-	}
-	if len(out) == 0 {
-		t.Fatal("found no POST routes in main.go; the scan is no longer matching them")
-	}
-	return out
-}
-
-// formFileNamesByMethod maps "TypeName.MethodName" to the FormFile names that
-// method reads.
-func formFileNamesByMethod(t *testing.T) map[string]map[string]bool {
-	t.Helper()
-	_, files := astcheck.Package(t, "internal/handler")
-
-	out := map[string]map[string]bool{}
-	for _, f := range files {
-		for _, decl := range f.Decls {
-			fn, ok := decl.(*ast.FuncDecl)
-			if !ok || fn.Recv == nil || len(fn.Recv.List) != 1 || fn.Body == nil {
-				continue
-			}
-			typ := fn.Recv.List[0].Type
-			if star, ok := typ.(*ast.StarExpr); ok {
-				typ = star.X
-			}
-			id, ok := typ.(*ast.Ident)
-			if !ok {
-				continue
-			}
-			key := id.Name + "." + fn.Name.Name
-			ast.Inspect(fn.Body, func(n ast.Node) bool {
-				call, ok := n.(*ast.CallExpr)
-				if !ok || len(call.Args) != 1 {
-					return true
-				}
-				sel, ok := call.Fun.(*ast.SelectorExpr)
-				if !ok || sel.Sel.Name != "FormFile" {
-					return true
-				}
-				lit, ok := call.Args[0].(*ast.BasicLit)
-				if !ok {
-					return true
-				}
-				name, err := strconv.Unquote(lit.Value)
-				if err != nil {
-					return true
-				}
-				if out[key] == nil {
-					out[key] = map[string]bool{}
-				}
-				out[key][name] = true
-				return true
-			})
-		}
-	}
-	if len(out) == 0 {
-		t.Fatal("found no FormFile call sites in internal/handler; the scan is no longer matching them")
-	}
-	return out
-}
-
-// normalizePath reduces a template action and a chi route pattern to a common
-// form, so `/admin/forms/{{.Form.ID}}/x` and `/admin/forms/{id}/x` compare equal.
-func normalizePath(p string) string {
-	p = regexp.MustCompile(`\{\{[^}]*\}\}`).ReplaceAllString(p, "{}")
-	p = regexp.MustCompile(`\{[^{}]+\}`).ReplaceAllString(p, "{}")
-	return strings.TrimSuffix(p, "/")
-}
-
-// TestUnknownSubcommandDoesNotStartTheServer pins a dispatch that used to fall
-// through.
-//
-// The switch over os.Args[1] had no default, so anything it did not recognise
-// carried on into normal startup: `dsforms --help` began serving, and so did
-// `dsforms backupp create` or any typo in a deploy script. Starting a server is
-// the least safe response available to "I do not understand this command" — the
-// operator believes one thing happened while another did.
-//
-// AGENTS.md §4: in a switch over a closed value set the safe outcome is never the
-// fall-through; name every case and let the default deny.
-func TestUnknownSubcommandDoesNotStartTheServer(t *testing.T) {
-	t.Parallel()
-	fset, files := astcheck.Package(t, ".")
-
-	var found, hasDefault bool
-	for _, f := range files {
-		ast.Inspect(f, func(n ast.Node) bool {
-			sw, ok := n.(*ast.SwitchStmt)
-			if !ok {
-				return true
-			}
-			// The dispatch is the switch over os.Args[1].
-			idx, ok := sw.Tag.(*ast.IndexExpr)
-			if !ok {
-				return true
-			}
-			sel, ok := idx.X.(*ast.SelectorExpr)
-			if !ok || sel.Sel.Name != "Args" {
-				return true
-			}
-			found = true
-			for _, c := range sw.Body.List {
-				if cc, ok := c.(*ast.CaseClause); ok && cc.List == nil {
-					hasDefault = true
-				}
-			}
-			if !hasDefault {
-				t.Errorf("main.go:%d switches on os.Args with no default clause.\n"+
-					"An unrecognised subcommand then falls through and starts the "+
-					"server, so a typo silently serves instead of reporting the typo.",
-					fset.Position(sw.Pos()).Line)
-			}
-			return true
-		})
-	}
-	if !found {
-		t.Fatal("no switch over os.Args found; the scan is not reading the dispatch")
-	}
-}
-
-// TestResponsiveRulesTargetClassesThatExist guards a failure mode with no
-// symptom.
-//
-// The mobile header bug this was written for had two halves: an auto margin
-// that was never reset, and a title block that CSS could not address at all
-// because its <div> carried no class. The second half is the dangerous one — a
-// rule written against a class nothing carries does not warn, does not disturb
-// the desktop layout, and simply does nothing, so the fix ships and the bug
-// stays. Width-gating makes it worse: the only place the dead rule would have
-// been visible is the narrow viewport nobody rechecks.
-//
-// Scoped to @media blocks for that reason. Membership is checked against the
-// exact class tokens templates and app.js apply, not against the file text: a
-// substring test passes on prose, on href path segments and on hyphenated
-// siblings, so `.nav` would be satisfied by class="nav-backdrop" and `.export`
-// by href="/admin/backups/export".
-func TestResponsiveRulesTargetClassesThatExist(t *testing.T) {
-	t.Parallel()
-
-	css, err := staticFS.ReadFile("static/app.css")
-	if err != nil {
-		t.Fatalf("read stylesheet: %v", err)
-	}
-	carried, err := carriedClasses()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(carried) == 0 {
-		t.Fatal("no class attributes found in any template — the extractor stopped " +
-			"matching and this guard is checking nothing")
-	}
-
-	blocks := mediaBlocks(string(css))
-	if len(blocks) == 0 {
-		t.Fatal("app.css declares no @media blocks — either the stylesheet stopped " +
-			"being responsive or the extractor stopped matching")
-	}
-	checked := 0
-	for _, block := range blocks {
-		for _, class := range cssClassSelectors(block.body) {
-			checked++
-			if !carries(carried, class) {
-				t.Errorf("app.css %s styles .%s, but no template or app.js ever applies "+
-					"that class — the rule is dead and whatever it was meant to fix is "+
-					"still broken at that width", block.cond, class)
-			}
-		}
-	}
-	if checked < 10 {
-		t.Fatalf("only %d class selectors found across %d @media blocks — the "+
-			"selector extractor has stopped matching", checked, len(blocks))
-	}
-}
-
-// carriedClasses returns every class token the templates and app.js apply.
-//
-// A template class attribute can be partly computed —
-// class="flash-{{.Flash.Type}}" — so a token containing an action is kept as
-// the literal prefix before it and matched as a prefix. That is deliberately
-// permissive: this guard exists to catch a class nothing carries, not to police
-// how one is spelled.
-func carriedClasses() (map[string]bool, error) {
-	out := map[string]bool{}
-
-	entries, err := templateFS.ReadDir("templates")
-	if err != nil {
-		return nil, fmt.Errorf("read templates dir: %w", err)
-	}
-	attr := regexp.MustCompile(`class="([^"]*)"`)
-	for _, e := range entries {
-		if e.IsDir() {
-			continue
-		}
-		body, err := templateFS.ReadFile("templates/" + e.Name())
-		if err != nil {
-			return nil, fmt.Errorf("read %s: %w", e.Name(), err)
-		}
-		for _, m := range attr.FindAllStringSubmatch(string(body), -1) {
-			for _, tok := range strings.Fields(m[1]) {
-				out[tok] = true
-			}
-		}
-	}
-
-	// app.js applies classes the templates never spell — body.nav-open and
-	// body.rail among them — and it applies them only through classList. Reading
-	// every quoted identifier instead would harvest tag names, event names and
-	// selectors: querySelector('form') would make a dead `.form` rule look live.
-	js, err := staticFS.ReadFile("static/app.js")
-	if err != nil {
-		return nil, fmt.Errorf("read app.js: %w", err)
-	}
-	applied := regexp.MustCompile(`classList\.(?:add|remove|toggle|replace)\(\s*['"]([A-Za-z_][\w-]*)['"]`)
-	for _, m := range applied.FindAllStringSubmatch(string(js), -1) {
-		out[m[1]] = true
-	}
-	return out, nil
-}
-
-// carries reports whether class is applied somewhere, allowing a token that was
-// truncated at a template action to match as a prefix.
-//
-// A token that is *entirely* an action — class="{{.Kind}}" — has no literal
-// prefix, and treating an empty prefix as a wildcard would accept every class
-// name ever written. Those tokens are skipped: a class only ever produced by a
-// computed value cannot be verified from the template text either way, and a
-// guard that accepts everything is the failure this whole test exists to catch.
-func carries(carried map[string]bool, class string) bool {
-	if carried[class] {
-		return true
-	}
-	for tok := range carried {
-		prefix := literalPrefix(tok)
-		if prefix != tok && prefix != "" && strings.HasPrefix(class, prefix) {
-			return true
-		}
-	}
-	return false
-}
-
-func literalPrefix(token string) string {
-	if i := strings.Index(token, "{{"); i >= 0 {
-		return token[:i]
-	}
-	return token
-}
-
-type mediaBlock struct {
-	cond string // the @media condition, for the failure message
-	body string
-}
-
-// mediaBlocks returns each @media block's body. The at-rule is matched
-// case-insensitively because CSS treats it that way, so a stylesheet written
-// @MEDIA would otherwise be skipped in full without the count floor noticing —
-// three of this file's four blocks would still clear it.
-//
-// It counts braces rather than matching a regexp because the blocks nest rules
-// inside them, and it strips comments and quoted strings first: a brace inside url("a}b.png") or inside a
-// prose comment would otherwise end the block early and silently drop every
-// rule after it from the scan.
-func mediaBlocks(css string) []mediaBlock {
-	css = blankNonCode(css)
-	var out []mediaBlock
-	for _, at := range regexp.MustCompile(`(?i)@media[^{]*\{`).FindAllStringIndex(css, -1) {
-		depth, end := 1, -1
-		for i := at[1]; i < len(css) && depth > 0; i++ {
-			switch css[i] {
-			case '{':
-				depth++
-			case '}':
-				depth--
-				end = i
-			}
-		}
-		if end < 0 {
-			continue
-		}
-		out = append(out, mediaBlock{
-			cond: strings.TrimSpace(strings.TrimSuffix(strings.TrimSpace(css[at[0]:at[1]]), "{")),
-			body: css[at[1]:end],
-		})
-	}
-	return out
-}
-
-// blankNonCode replaces the contents of comments and quoted strings with
-// spaces, preserving every byte offset so the result can be scanned as if it
-// were the original. Braces and dots inside them stop counting: a comment
-// mentioning "e.g." would otherwise be read as a selector naming .g.
-func blankNonCode(css string) string {
-	b := []byte(css)
-	for i := 0; i < len(b); {
-		switch {
-		case b[i] == '/' && i+1 < len(b) && b[i+1] == '*':
-			j := i + 2
-			for ; j+1 < len(b) && !(b[j] == '*' && b[j+1] == '/'); j++ {
-				b[j] = ' '
-			}
-			i = j + 2
-		case b[i] == '"' || b[i] == '\'':
-			quote := b[i]
-			j := i + 1
-			for ; j < len(b) && b[j] != quote; j++ {
-				if b[j] == '\\' && j+1 < len(b) {
-					b[j] = ' '
-					j++
-				}
-				b[j] = ' '
-			}
-			i = j + 1
-		default:
-			i++
-		}
-	}
-	return string(b)
-}
-
-// cssClassSelectors returns the class names named in a block's selectors. It
-// reads only the text before each rule's opening brace, so declarations — where
-// a value like `1 1 100%` carries no dot anyway — are ignored.
-func cssClassSelectors(block string) []string {
-	var out []string
-	seen := map[string]bool{}
-	for _, rule := range strings.Split(block, "}") {
-		selector, _, ok := strings.Cut(rule, "{")
-		if !ok {
-			continue
-		}
-		for _, m := range regexp.MustCompile(`\.([A-Za-z_][\w-]*)`).FindAllStringSubmatch(selector, -1) {
-			if !seen[m[1]] {
-				seen[m[1]] = true
-				out = append(out, m[1])
-			}
-		}
-	}
-	return out
-}
-
-// TestMediaBlockExtractorsHandleTheCasesThatWouldSilenceThem exercises the two
-// extractors against input that must trip them and input that must not.
-//
-// Both failures they guard against are silent by construction: a brace inside a
-// url() truncates a block and every rule after it goes unscanned, while a dot
-// inside a comment invents a class and fails the build with a nonsense message.
-// Neither shows up as a failing assertion in the guard itself — the guard just
-// quietly checks less, or checks the wrong thing.
-func TestMediaBlockExtractorsHandleTheCasesThatWouldSilenceThem(t *testing.T) {
-	t.Parallel()
-
-	t.Run("blocks", func(t *testing.T) {
-		t.Parallel()
-		for _, tc := range []struct {
-			name string
-			css  string
-			want []string // classes found across every block
-		}{
-			{
-				name: "plain block",
-				css:  `@media (max-width: 640px) { .a { z: 1 } .b { z: 2 } }`,
-				want: []string{"a", "b"},
-			},
-			{
-				name: "brace inside url() must not end the block",
-				css:  `@media print { .a { background: url("a}b.png") } .after { z: 1 } }`,
-				want: []string{"a", "after"},
-			},
-			{
-				name: "brace inside a content string must not end the block",
-				css:  `@media print { .a::after { content: "}" } .after { z: 1 } }`,
-				want: []string{"a", "after"},
-			},
-			{
-				name: "nested media keeps the inner rules",
-				css:  `@media print { @media (min-width: 10px) { .inner { z: 1 } } .outer { z: 2 } }`,
-				want: []string{"inner", "outer"},
-			},
-			{
-				name: "rules outside any media block are not scanned",
-				css:  `.desktop { z: 1 } @media print { .mobile { z: 2 } }`,
-				want: []string{"mobile"},
-			},
-			{
-				// CSS at-rules are case-insensitive. A case-sensitive extractor
-				// skips the block silently, and a count floor does not catch it
-				// while the file's other blocks still clear the floor.
-				name: "at-rule casing does not hide a block",
-				css:  `@MEDIA print { .shouty { z: 1 } }`,
-				want: []string{"shouty"},
-			},
-		} {
-			t.Run(tc.name, func(t *testing.T) {
-				t.Parallel()
-				var got []string
-				seen := map[string]bool{}
-				for _, b := range mediaBlocks(tc.css) {
-					for _, c := range cssClassSelectors(b.body) {
-						if !seen[c] {
-							seen[c] = true
-							got = append(got, c)
-						}
-					}
-				}
-				sort.Strings(got)
-				want := append([]string(nil), tc.want...)
-				sort.Strings(want)
-				if !slices.Equal(got, want) {
-					t.Errorf("classes = %v, want %v", got, want)
-				}
-			})
-		}
-	})
-
-	t.Run("comments invent no classes", func(t *testing.T) {
-		t.Parallel()
-		css := `@media print { /* see fig.4, e.g. app.css and .not-a-rule */ .real { z: 1 } }`
-		var got []string
-		for _, b := range mediaBlocks(css) {
-			got = append(got, cssClassSelectors(b.body)...)
-		}
-		if !slices.Equal(got, []string{"real"}) {
-			t.Errorf("classes = %v, want [real] — prose in a comment was read as a selector", got)
-		}
-	})
-
-	t.Run("condition is reported", func(t *testing.T) {
-		t.Parallel()
-		blocks := mediaBlocks(`@media (max-width: 640px) { .a { z: 1 } }`)
-		if len(blocks) != 1 {
-			t.Fatalf("found %d blocks, want 1", len(blocks))
-		}
-		if blocks[0].cond != "@media (max-width: 640px)" {
-			t.Errorf("cond = %q — the failure message would not say which breakpoint", blocks[0].cond)
-		}
-	})
-}
-
-// TestCarriedClassesDistinguishesAppliedFromMentioned pins the predicate that
-// decides whether a class exists.
-//
-// The version this replaces matched each class name as a word against the
-// concatenated text of every template, which passes on any prose, href segment
-// or hyphenated sibling that happens to contain it: `.nav` was satisfied by
-// class="nav-backdrop", `.export` by href="/admin/backups/export", `.title` by
-// a <title> element. Those are the rows that must now fail.
-func TestCarriedClassesDistinguishesAppliedFromMentioned(t *testing.T) {
-	t.Parallel()
-
-	carried, err := carriedClasses()
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	// Applied by a real template or by app.js.
-	for _, class := range []string{"crumb-block", "header-actions", "search", "nav-backdrop", "nav-open", "rail"} {
-		if !carries(carried, class) {
-			t.Errorf(".%s is applied in this tree but the guard says it is not — "+
-				"live rules would be reported as dead", class)
-		}
-	}
-
-	// Present in the text, never applied as a class. Each was a false pass
-	// under the substring predicate.
-	for _, class := range []string{"nav", "export", "rules", "admin", "new", "title", "form", "user", "waitlist"} {
-		if carries(carried, class) {
-			t.Errorf(".%s is never applied as a class, but the guard accepts it — "+
-				"a dead rule named .%s would pass unnoticed", class, class)
-		}
-	}
-}
-
-// TestParseTokenExpiry pins the CLI's expiry argument.
-//
-// The argument exists because MCP_TOKEN_TTL_DAYS is read by the server from the
-// environment, and the CLI deliberately does not load config — doing so would
-// demand SECRET_KEY and make the command useless on a fresh install, which is
-// exactly when it is wanted. Left open, that meant a CLI token could never
-// expire. Now it takes the days itself.
-func TestParseTokenExpiry(t *testing.T) {
-	t.Parallel()
-
-	tests := []struct {
-		name    string
-		in      string
-		want    time.Duration
-		wantErr bool
-	}{
-		{"omitted means no expiry", "", 0, false},
-		{"an explicit zero means no expiry", "0", 0, false},
-		{"ninety days", "90", 90 * 24 * time.Hour, false},
-		{"one day", "1", 24 * time.Hour, false},
-		// Refused rather than clamped: a negative expiry would mint a token that
-		// is already dead, and silently turning it into "never expires" grants
-		// more than was asked for.
-		{"negative is refused", "-1", 0, true},
-		{"not a number is refused", "ninety", 0, true},
-		{"a float is refused", "1.5", 0, true},
-		{"whitespace is refused", " 90", 0, true},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-			got, err := parseTokenExpiry(tt.in)
-			if tt.wantErr {
-				if err == nil {
-					t.Fatalf("parseTokenExpiry(%q) = %v, want an error", tt.in, got)
-				}
-				return
-			}
-			if err != nil {
-				t.Fatalf("parseTokenExpiry(%q) error = %v", tt.in, err)
-			}
-			if got != tt.want {
-				t.Errorf("parseTokenExpiry(%q) = %v, want %v", tt.in, got, tt.want)
 			}
 		})
 	}

@@ -1,8 +1,11 @@
 package astcheck
 
-import "testing"
+import (
+	"slices"
+	"testing"
+)
 
-const storePkg = "github.com/barancezayirli/dsforms/internal/store"
+const storePkg = "github.com/barancezayirli/formward/internal/store"
 
 // TestImportedAsReturnsEveryLocalName is the regression test for the bug that
 // caused this package to exist.
@@ -80,4 +83,17 @@ func keys(m map[string]bool) []string {
 		out = append(out, k)
 	}
 	return out
+}
+
+func TestFoldersAndStrings(t *testing.T) {
+	folders := Folders(t, "../..")
+	for folder, want := range map[string]bool{"../..": true, "../../internal/screen/internal/addr": true, "../../internal": false, "../../testdata/upgrade": false} {
+		if got := slices.Contains(folders, folder); got != want {
+			t.Errorf("%s is among the folders: %v, want %v", folder, got, want)
+		}
+	}
+	got := Strings(File(t, "package x; import \"fmt\"; var a, b = \"one\", fmt.Sprint(`two`, '3', 4)"))
+	if !slices.Equal(got, []string{"one", "two"}) {
+		t.Errorf("the strings are %q", got)
+	}
 }

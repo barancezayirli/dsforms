@@ -1,0 +1,169 @@
+import { execFileSync } from 'node:child_process';
+import type { Page } from '@playwright/test';
+import { expectNoSidewaysScroll } from './support/expect.ts';
+import { expect, test } from './support/test.ts';
+
+// The emails as a browser draws them. What they say, and what they never load, is checked in Go (internal/letter,
+// internal/mail).
+
+interface Link { Text: string; URL: string }
+/** letter.Letter, as much of it as is used here. */
+interface Letter {
+  Brand: string; Mark?: boolean; Title: string; Intro?: string; Quoted?: boolean;
+  Facts?: { Name: string; Value: string }[];
+  Body?: { Text: string; Own?: boolean }[];
+  Items?: { Title: string; Note: string; Value: string }[];
+  Button?: Link; After?: string; Foot: string; FootLink?: Link;
+}
+
+const site = 'https://forms.example.com/admin';
+
+/** What a person typed, and the app's words around it, in every part there is. */
+const message = (typed: string): Letter => ({
+  Brand: 'Formward', Mark: true, Title: typed, Intro: typed, Quoted: true,
+  Facts: [{ Name: 'city', Value: typed }, { Name: 'phone', Value: '030' }],
+  Body: [{ Text: typed }],
+  Items: [{ Title: typed, Note: 'Contact: Link markup', Value: 'score 6' }, { Title: 'Bot', Note: 'Contact', Value: 'score 7' }],
+  Button: { Text: 'Read and answer', URL: `${site}/forms/f1/submissions/s1` },
+  After: 'Received on Jan 15, 2025 at 10:30 UTC from 1.2.3.4.',
+  Foot: 'You get this because you asked for an email for each new message in Contact.',
+  FootLink: { Text: 'Change it', URL: `${site}/forms/f1/edit` },
+});
+
+const long = 'w'.repeat(100) + '…';
+const daily = (names: string[]): Letter => ({
+  Brand: 'Formward', Mark: true, Title: '128 messages are waiting', Intro: 'Look for a real one before they are deleted. Each waits 30 days.',
+  Items: names.map((Title, i) => ({ Title, Note: i % 2 ? 'Quote request: Link markup, Too many links, Blocked word' : `${long}: Link markup`, Value: `score ${i ? 6 : 128}` })),
+  Button: { Text: 'Open quarantine', URL: `${site}/quarantine` },
+  Foot: 'You get this once a day, only when something was held.',
+});
+
+const letters = {
+  arabic: message('مرحبا يا آدا.'),
+  hebrew: message('שלום, עדה!'),
+  english: message('Hello, Ada.'),
+  daily: daily(['Ada', 'Mehmet Yılmaz', long, 'مرحبا '.repeat(16).trim(), 'mehmet.yilmaz.with.a.long.address@example.net']),
+  long: message(long.repeat(5)),
+  waitlist: { Brand: long, Title: `You are number 3, ${long}`, Body: [{ Text: `Hi ${long}, see https://boxworks.example/${long}`, Own: true }], Foot: `You get this because you joined ${long}` },
+} satisfies Record<string, Letter>;
+
+let pages: Record<keyof typeof letters, string>;
+test.beforeAll(() => {
+  const out = execFileSync('go', ['run', './testdata/letter'], { cwd: new URL('..', import.meta.url), input: JSON.stringify(Object.values(letters)) });
+  const written = JSON.parse(out.toString()) as string[];
+  pages = Object.fromEntries(Object.keys(letters).map((name, i) => [name, written[i]])) as typeof pages;
+});
+
+interface Place { first: { left: number; right: number }; last: { left: number; right: number }; top: number; box: { left: number; right: number } }
+
+/** Where each text of the email that is these words is drawn: its first and last character, and the room it has. */
+const places = (page: Page, words: string) =>
+  page.evaluate((words): Place[] => {
+    const found: Place[] = [];
+    const texts = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+    while (texts.nextNode()) {
+      const text = texts.currentNode as Text;
+      const at = text.data.indexOf(words);
+      if (at < 0 || text.data.trim() !== words) continue;
+      const side = (from: number) => {
+        const range = document.createRange();
+        range.setStart(text, from);
+        range.setEnd(text, from + 1);
+        const { left, right, top } = range.getBoundingClientRect();
+        return { left, right, top };
+      };
+      let around = text.parentElement!;
+      while (getComputedStyle(around).display === 'inline') around = around.parentElement!;
+      const style = getComputedStyle(around);
+      const outer = around.getBoundingClientRect();
+      const first = side(at);
+      found.push({
+        first, last: side(at + words.length - 1), top: first.top,
+        box: { left: outer.left + parseFloat(style.paddingLeft), right: outer.right - parseFloat(style.paddingRight) },
+      });
+    }
+    return found;
+  }, words);
+
+const parts = ['title', 'intro', 'value', 'text', 'name in the list'];
+const ours = ['city', 'Contact: Link markup', 'score 6', 'Read and answer', 'Received on Jan 15, 2025 at 10:30 UTC from 1.2.3.4.', 'Change it'];
+
+for (const width of [390, 1280]) {
+  for (const name of ['arabic', 'hebrew'] as const) {
+    test(`T10-S1: at ${width} ${name} text begins on the right and ends on the left, and the app's words stay`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 900 });
+      await page.setContent(pages.english);
+      const stood = [];
+      for (const words of ours) stood.push((await places(page, words))[0].first.left);
+
+      await page.setContent(pages[name]);
+      const typed = await places(page, letters[name].Title);
+      expect(typed.length, 'parts that a person typed').toBe(parts.length);
+      typed.forEach(({ first, last, box }, i) => {
+        expect.soft(last.right, `the ${parts[i]} ends left of where it begins`).toBeLessThan(first.left);
+        // A name in the list stands above the app's words, in their column.
+        if (parts[i] !== 'name in the list') expect.soft(box.right - first.right, `the ${parts[i]} begins this far from the right`).toBeLessThan(3);
+      });
+      for (const [i, words] of ours.entries()) {
+        expect.soft(Math.abs((await places(page, words))[0].first.left - stood[i]), `"${words}" moved by`).toBeLessThan(1);
+      }
+    });
+  }
+
+  test(`T10-S1: at ${width} English text begins on the left`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 });
+    await page.setContent(pages.english);
+    const typed = await places(page, letters.english.Title);
+    expect(typed.length).toBe(parts.length);
+    typed.forEach(({ first, last, box }, i) => {
+      expect.soft(first.left - box.left, `the ${parts[i]} begins this far from the left`).toBeLessThan(3);
+      expect.soft(last.left, `the ${parts[i]} ends right of where it begins`).toBeGreaterThan(first.right);
+    });
+  });
+}
+
+// 195 is a phone of 390 at 200 %.
+for (const width of [195, 320, 390, 1280]) {
+  for (const name of ['daily', 'long', 'waitlist', 'arabic'] as const) {
+    test(`T10-S2: at ${width} the ${name} email has no sideways scroll`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 900 });
+      await page.setContent(pages[name]);
+      await expectNoSidewaysScroll(page);
+    });
+  }
+}
+
+for (const width of [195, 320, 390, 1280]) {
+  test(`T10-S2: at ${width} the score of a held message can be read, ${width > 500 ? 'beside' : 'beside or under'} the name`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 });
+    await page.setContent(pages.daily);
+    const rows = await page.evaluate((rows) => {
+      const all = [...document.querySelectorAll('body *')].flatMap((el) => [...el.childNodes].filter((n): n is Text => n.nodeType === Node.TEXT_NODE && !!n.data.trim()));
+      const drawn = (words: string, from: number) => {
+        const at = all.findIndex((t, i) => i >= from && t.data.trim() === words);
+        const range = document.createRange();
+        range.selectNodeContents(all[at]);
+        return { at, lines: [...range.getClientRects()].map(({ left, right, top, bottom }) => ({ left, right, top, bottom })) };
+      };
+      let from = 0;
+      return rows.map(({ Title, Value }) => {
+        const name = drawn(Title, from);
+        const score = drawn(Value, name.at);
+        from = score.at;
+        return { name: name.lines, score: score.lines };
+      });
+    }, letters.daily.Items!);
+    expect(rows.length).toBe(5);
+    for (const [i, { name, score }] of rows.entries()) {
+      const [drawn] = score;
+      expect.soft(score.length, `lines of score ${i}`).toBe(1);
+      expect.soft(drawn.left >= 0 && drawn.right <= width, `score ${i} is in the window: ${drawn.left} to ${drawn.right}`).toBe(true);
+      const over = name.some((l) => l.left < drawn.right - 1 && drawn.left < l.right - 1 && l.top < drawn.bottom - 1 && drawn.top < l.bottom - 1);
+      expect.soft(over, `score ${i} is drawn over the name`).toBe(false);
+      if (width > 500) {
+        expect.soft(drawn.left, `score ${i} is right of the name`).toBeGreaterThanOrEqual(Math.max(...name.map((l) => l.right)));
+        expect.soft(Math.abs(drawn.top - name[0].top), `score ${i} is on the name's first line`).toBeLessThan(8);
+      }
+    }
+  });
+}

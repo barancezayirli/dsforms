@@ -1,0 +1,192 @@
+# Phase 1 — record
+- 2026-12-21 18:38 plan approved (owner)
+- 2026-12-21 18:38 T1 claimed by phase-1/t1-fast-tests
+- 2026-12-21 18:38 T2 claimed by phase-1/t2-browser-tests
+- 2026-12-21 18:57 T2 tests de5377d
+- 2026-12-21 19:03 T1 tests 28271e6
+- 2026-12-21 19:06 T2 built 91219b6
+- 2026-12-21 19:07 T1 built a8694cb
+- 2026-12-21 19:11 T1 checked (real program: strength 12 on two paths, with BCRYPT_COST=4 set)
+- 2026-12-21 19:11 T1 reviewed (Opus, no findings)
+- 2026-12-21 19:12 T1 done: gates passed at 34c0458
+- 2026-12-21 19:13 T3 claimed by phase-1/t3-name (tests now, the build after T2 merges)
+- 2026-12-21 19:13 T2 reviewed (Sonnet, 1 critical, 6 others); fix round 1, tests 1d2158e
+- 2026-12-21 19:20 T2 done: gates passed at 0ffeb7c
+- 2026-12-21 19:23 T1, T2: GitHub run 50953031931 passed, Go job 2 min 31 s, browser job 2 min 37 s
+- 2026-12-21 19:24 T3 tests 559569f (13 red commands); build started
+- 2026-12-21 19:29 T3 built 791b465 (0f9b926 the module path, 791b465 the words); review and test check started
+- 2026-12-21 19:30 T3 checked for real on 791b465: 1.3.0's data file opened by the renamed program (old token works, new ones start with fwd_, 7 agent tools, sign-in, home and not-found pages without the old name), then opened by 1.3.0 again (both tokens work)
+- 2026-12-21 19:33 T3 tests accepted c4e1b7d, gates passed on it; reviewed (Opus, 2 suggestions, both taken)
+- 2026-12-21 19:41 T3 done: gates passed at e87d279
+- 2026-12-21 19:41 the slow-test gate judged a busy computer, not the test (15.7 s beside the others, 1.8 s alone): it now runs a suspect alone first (e87d279)
+- 2026-12-21 19:41 T4 claimed by phase-1/t4-split; T5 claimed by phase-1/t5-parts
+- 2026-12-21 19:46 T4 tests 3ae26a0 (2 red); build started
+- 2026-12-21 19:48 an automatic review of the moved code: nothing new from the move; three older points on the maintainer's board, two to be fixed after T4 merges, one belongs to phase 2
+- 2026-12-21 19:51 T4 built 9f4e33f; the proof run by the lead: 625 pieces, 0 differ; gate passed
+- 2026-12-21 19:51 T4 reviewed (Opus, 1 important, 1 suggestion); fix round 1
+- 2026-12-21 19:53 T4 done: gates passed at 2253d0a
+- 2026-12-21 20:00 T5 tests dd1c239; build started from afebf54
+- 2026-12-21 20:24 F1 done: gates passed at e72781a
+- 2026-12-21 20:30 T5 reviewed (Opus): every finding accepted, for this task's fix round
+- 2026-12-21 20:32 T5 screens checked: what belongs to T5 goes in its fix round; the rest became cases of T7, T9 and T13
+- 2026-12-21 20:33 T6 claimed: branch phase-1/t6-upgrade, slot 1
+- 2026-12-21 20:46 T5 tests for the findings af88485; fix round 1 started
+- 2026-12-21 20:53 T6 tests ff074a7; questions decided
+- 2026-12-21 20:55 T6 log-file rule tested fa99e5e; build started
+- 2026-12-21 21:05 T5 second look: every point closed but three small ones; screens match the design at 4236a8a
+- 2026-12-21 21:05 T6 built at 2bb798e; a real 1.3.0 upgraded in Docker by the lead, every check passed; review started
+- 2026-12-21 21:11 T6 reviewed (Opus): one critical, all seven findings accepted
+- 2026-12-21 21:16 T5 done: gates passed at 8f8ebc1
+- 2026-12-21 21:16 T7 claimed: branch phase-1/t7-forms, slot 2
+- 2026-12-21 21:29 T6 tests for the findings e01ee55; fix round 1 started
+- 2026-12-21 21:34 T7 tests 60fc7cb; questions decided
+- 2026-12-21 21:39 T7 tests complete 87f104a; build started
+- 2026-12-21 21:44 T6 fix round 1 at 8434357 (100 of 100 restores beside commands, ten times); five more tests asked for
+- 2026-12-21 22:07 T7 built at a388119, gates passed; review and screen check started. F2 (signing in) claimed
+- 2026-12-21 22:12 T7 reviewed (Opus): no critical, all findings accepted; the rule for redirects corrected
+- 2026-12-21 22:12 T6 tests for a restore cut off after any step 19994f1, 6ef6213; fix round 2 started
+- 2026-12-21 22:13 T7 screens checked: 12 points, decided
+- 2026-12-21 22:18 F2 tests written; T7's tests for the findings started
+- 2026-12-21 22:26 T6 fix round 2 at eef6811, one slow test to change; second look started
+- 2026-12-21 22:34 T7 tests for the findings cff63a5; fix round 1 started
+- 2026-12-21 22:35 T6 second look: the first findings closed, seven new ones accepted (one critical)
+- 2026-12-21 22:38 F2 built, gates 6/6; strict review started. T6 gates 6/6 at c8a94bc, tests for the second look's points started
+- 2026-12-21 22:41 F2 reviewed (Opus): no critical, five findings accepted; tests for them started
+- 2026-12-21 22:47 F2 tests for the findings 57e9465; two more points added
+- 2026-12-21 22:49 T7 fix round 1 c67f5a6, gates 6/6, 276 browser tests; second look at code and screens started. F2 fix round 1 started
+- 2026-12-21 22:52 T7 second look at the code: no critical, all points accepted; tests started
+- 2026-12-21 22:52 T7 second look at the screens: the earlier points closed, four small ones accepted
+- 2026-12-21 22:54 F2 fix round 1 built, gates 6/6, 246 browser tests; tried by hand in the built program: 15 of 15 checks; second look started
+- 2026-12-21 22:55 T6 tests for the second look ddd2e3b, 9556b74; fix round 3 started
+- 2026-12-21 22:57 F2 done: gates passed at 09a790c
+- 2026-12-21 23:03 T7 tests for points 24 to 35 e2faa1f; one more asked, and the merge of F2
+- 2026-12-21 23:06 T7 tests complete at 2e491e8, F2 merged in; fix round 2 started
+- 2026-12-21 23:10 T6 fix round 3 acea53c, gates 6/6; T6-docker.sh run by the lead: every check passed; third look started, one test to make quicker
+- 2026-12-21 23:13 T7 fix round 2 b37279b, gates 6/6, 294 browser tests; third look and evidence check started. T6 third look: nothing critical, four points accepted
+- 2026-12-21 23:14 T7 tried by hand in the built program at b37279b: 17 of 17 checks; evidence complete (gate ran on b37279b). T6 quicker kill test a18fc39
+- 2026-12-21 23:16 T7 done: gates passed at d2f9749
+- 2026-12-21 23:16 T9 claimed by phase-1/t9-inbox; tests started
+- 2026-12-21 23:24 T6 tests for the last points 01776de, feature/phase-1 merged in; fix round 4 started
+- 2026-12-21 23:33 T6 fix round 4 cee52a2, ef46124; last narrow look and three small test changes started
+- 2026-12-21 23:35 T6 last look (1,120 mixes tried): nothing critical, three rare points accepted
+- 2026-12-21 23:42 T6 tests for the last three points 4fd27ed; one changed from a warning to a refusal
+- 2026-12-21 23:44 T6 tests complete at 23a4c2f; fix round 5, the last, started
+- 2026-12-21 23:49 T9 tests d9fe0b3; two more asked
+- 2026-12-21 23:52 T9 tests complete at eed16dd; build started
+- 2026-12-22 00:01 T6 done: gates passed at a8063c0
+- 2026-12-22 00:02 T8 claimed by phase-1/t8-upgrade-proof; data and tests started
+- 2026-12-22 00:20 T9 built (27831a1); feature/phase-1 merged in at db15586; review, screen check and test check started
+- 2026-12-22 00:23 T9 test check accepted at 81804c9, gates 6/6
+- 2026-12-22 00:26 T9 screen check: 6 spacing and size differences, no failure; waiting for the code review
+- 2026-12-22 00:27 T8 data and tests at 127b38a, all green, no app code needed; gates 6/6; review and evidence check started
+- 2026-12-22 00:28 T10 claimed by phase-1/t10-emails; tests started
+- 2026-12-22 00:34 T9 review: 4 important, 4 suggestions, none critical; all decided; tests for them started. T8 evidence ok for AC3 to AC6 and AC14
+- 2026-12-22 00:42 T8 review: the 1.3.0 proof holds (about 35 breaks); 1.1.0 is only counted: to be compared like 1.3.0 (T8-add)
+- 2026-12-22 00:44 T9 failing tests at 22042cb (local); fix round started
+- 2026-12-22 00:53 T10 tests written (local, not pushed); decided; the build waits for T9. T8: 1.1.0 comparison started
+- 2026-12-22 00:56 T9 fix round at 8b250d5, gates 6/6, 327 browser tests; tried by hand 21/21; second look and evidence check started
+- 2026-12-22 01:03 T9 evidence ok; second look: three findings not closed in general, one new; tests, then escalation
+- 2026-12-22 01:06 T8 done: gates passed at d3cfb69
+- 2026-12-22 01:06 T12 claimed by phase-1/t12-guide; tests started
+- 2026-12-22 01:21 T9 tests for the second look at c236d89 (local); escalated fix started
+- 2026-12-22 01:26 T12 tests at 3a961ad; build started; merges after T11
+- 2026-12-22 01:34 T9 escalated fix at c5649ec: B1 to B7 closed, 328 browser tests, tried by hand 26/26; two tests of ours are made quicker, then the gate. T12 built at 8931d68, in review
+- 2026-12-22 01:38 T12 review: 2 critical (the guide could lose data with --rm, and on the way back), 7 important; turned round; tests started
+- 2026-12-22 01:50 T9 done: gates passed at 449a70b
+- 2026-12-22 01:51 T11 claimed by phase-1/t11-quarantine; T10's follow-up tests start
+- 2026-12-22 02:02 T12 failing tests at 27a2f84 (tried on real containers, 340 script checks on a draft); its build waits for a free place; T10's follow-up tests started
+- 2026-12-22 02:09 T11 tests at c966992; decided; three more tests asked, then the build
+- 2026-12-22 02:11 T10 tests complete at 40d3fd0 (local); build started
+- 2026-12-22 02:18 T11 tests complete at 7911d03; build started. Seen once under load: POST /f answered 500; lead looks into it
+- 2026-12-22 02:21 F3 (found by T11's tests, reproduced by the lead): in a rush of 1,000 posts at once 6 in 100 were answered with an error after 5 seconds of waiting; with 30 seconds none. Fix task, starts when a place is free
+- 2026-12-22 02:28 T10 built (fbc373f), gates 6/6; review and screen check started. F3 claimed by phase-1/f3-rush; tests started
+- 2026-12-22 02:34 T10 reviewed at fbc373f: 1 Critical, 3 Important, 3 Suggestions, all to be fixed; the screen check runs, then the tests for the fixes
+- 2026-12-22 02:37 F3 tests at 43dbd32; they found that a message sent during a restore can be answered as stored and be missing (in 1.3.0 too): fixed in F3. Decided; more tests asked
+- 2026-12-22 02:39 T10 screen check done: 6 small points decided; tests for all findings are next. T13 also gets: the direction of typed text on the pages
+- 2026-12-22 02:45 T11 built (e5cc74f), 352 browser tests pass; strict review, screen check and test check started. T10: tests for the findings started
+- 2026-12-22 02:46 F3 tests complete at c1679c6; build started
+- 2026-12-22 02:49 T11 test check: accepted and made stricter (423fd8a). No extra test for a typed GET: the route test covers it
+- 2026-12-22 02:52 T11 screen check done: 3 serious points (one also in the inbox), the rest small; decided. The code review runs
+- 2026-12-22 02:53 T11 code review done: 2 Critical, 4 Important, 6 Suggestions; all decided. Tests for them start when a place is free
+- 2026-12-22 03:20 T10 tests for the findings at 35028cd (local); two more points decided, tests asked, then the fixes
+- 2026-12-22 03:22 F3 built (768616a): 3,000 of 3,000 stored in a rush. Two small ways to lose a write in a restore are said to be left; not accepted, the strict review looks for a way to close them. T11: tests for the findings started
+- 2026-12-22 03:26 T10 tests complete at 7d8545b (local); fixes started
+- 2026-12-22 03:45 F3 reviewed: 2 Critical, 2 Important, 3 Suggestions. The earlier 3,000 of 3,000 was partly luck: a queue makes it sure. One design closes both gaps of a restore. Tests next when a place is free
+- 2026-12-22 03:45 For T14: a visitor whose message can't be stored sees a page, not "internal error". To look at after F3: what is still to be sent when the program is stopped (notifications)
+- 2026-12-22 03:51 T10 fixes in (b644b8e), gates 6/6, 354 browser tests. A last small round: names, the address shown is the address used, an empty subject, a server that only knows HELO
+- 2026-12-22 03:59 T11 tests for the findings at 12ef224 (local); two more points decided (Back on a phone, domain rules), tests asked, then the fixes. T15 also: split internal/store/quarantine_test.go
+- 2026-12-22 04:05 T11 tests complete at 67408b1 (local); fixes started
+- 2026-12-22 04:07 T10 last tests at b9bc0b4 (local); last fixes started
+- 2026-12-22 04:23 T10 tried by hand at 0327fda: 44 checks, 16 emails, all right, twice. One fix left (a login always comes first), test at 9ce1e76 (local)
+- 2026-12-22 04:35 T11 fixes in (d6a972e), gates 6/6, 390 browser tests; second look at the Criticals started. Still to do: DeleteAllHeld goes, a sentence for a dead rule. F3: tests for the findings started
+- 2026-12-22 04:40 T10 complete at 9ee81ae, gates 6/6; second look, evidence check and trial. T12: fix round started
+- 2026-12-22 04:43 T10 second look: the sender's address is still read wrong in one spelling (it came back: tests, then the escalation agent), 4 smaller points; the rest is closed. Waits for a free place
+- 2026-12-22 04:44 T11 second look: the Criticals are closed; 2 smaller points from the fixes, 4 of the lead's. Tests when a place is free; T11 merges after T10 (its time limits for mail servers)
+- 2026-12-22 04:46 T12 fixes in (2617313), its 340 docker checks pass; only the test of the quarantine's buttons is red, until T11 is merged. Second look at the Criticals started. T10: tests for the finding that came back started
+- 2026-12-22 04:50 T12 second look: both Criticals closed on real containers; 5 smaller places where a reader could get stuck, decided; tests when a place is free
+- 2026-12-22 04:54 T10 tests for the sender rule at 530ecec (local): 302 spellings compared with 1.3.0, 166 differ today; four points decided
+- 2026-12-22 05:01 T10 tests complete at 03d6b0d (local), 341 spellings; escalation started
+- 2026-12-22 05:32 T10 sender rule rewritten (e90e165), gates 6/6; last look at it and trial. T11: tests for the last points started
+- 2026-12-22 05:50 T10 done: gates passed at 437a76f
+- 2026-12-22 05:50 T10 tried by hand at e90e165: 44 checks, 16 emails, all right. F4 (small): a receiver's address with a dot at the end, quotes that aren't a pair
+- 2026-12-22 06:30 T11 done: gates passed at 0ddb327
+- 2026-12-22 06:30 T11 tried by hand at 23aa8de: 22 checks, all right, also with a mail server that never answers. For T15: TestAnActionOfTheQuarantineLeadsNowhereElse is heavy (4 s with -race), make it lighter
+- 2026-12-22 06:36 F3 second round built at a931317 (queue of writers, a restore keeps its turn, a lock on the data folder); second look started. Connections cut in a rush of 1,000 are this computer's (a bare server loses 61 of 36,000 too). F4 (three small leftovers) started
+- 2026-12-22 06:44 F3 second look at a931317: no Critical, no Important, A1 to A7 closed; a simpler lock taken, tests for it started. F4 tests at 5ada3bf, build started. T12 tests committed, last run on containers
+- 2026-12-22 06:51 T12 tests at 9315569, last build round started. T13 claimed, tests started
+- 2026-12-22 07:12 F4 built at 86e1c52, review started. For T15: also make TestTheQuarantineIsNeverFalseWhicheverQueryFails lighter (7 s with -race)
+- 2026-12-22 07:33 T13 tests at 9934254, build started. T12 guide built at 4b2b7c9 (388 container checks), read by the lead; one of its tests is being made lighter. F4 review: 2 Important, being fixed
+- 2026-12-22 07:53 T12 done: gates passed at db6d00f
+- 2026-12-22 07:53 T12 followed on real containers by the lead at 8310302: 388 checks, all right. After the release: both image names at one version have the same fingerprint
+- 2026-12-22 07:53 T14 claimed, tests started
+- 2026-12-22 08:14 T13 built, strict review at 60cbc61: 2 Critical, 4 Important, 5 Suggestions, all taken. T14 tests at 6a73937, build started. F3 simpler restore at 025b568, last look started. For T15: main.go has 926 lines, split it by subject
+- 2026-12-22 08:25 F4 done: gates passed at 4e84983
+- 2026-12-22 08:38 T17 added at the owner's word: forms sent as multipart, text fields only. It starts when T14 is merged, before T16
+- 2026-12-22 09:40 F3 done: gates passed at 29286dd
+- 2026-12-22 09:40 F3 tried by the lead with the build of d131914: 11 restores under 40 writers on macOS and Linux, nothing answered ok was lost after one; 500 posts at once on Linux all stored. To do in T14: posts in flight during a restore answer 503 with the visitor's page
+- 2026-12-22 09:42 F5 claimed by feature/phase-1-f5: the runs on GitHub are red since e350cf1 (a browser test over 30 s, the root package over 5 min, two tests that failed once); the lead had not looked. run-epic says now to look at each merge
+- 2026-12-22 10:02 F6 claimed by phase-1/f6-restore: a restore becomes one write into the running database, instead of moving files (F6-decisions.md). It replaces that part of F3; the queue for writes stays
+- 2026-12-22 10:02 T14 goes on in phase-1/t14-visitors-2, from the same commits; what a visitor sees during a restore is F6's
+- 2026-12-22 10:02 T13 last round: tests at 647389b, being built
+- 2026-12-22 10:27 T14 done: gates passed at fce8aca
+- 2026-12-22 10:27 T17 claimed by phase-1/t17-multipart
+- 2026-12-22 10:27 T13 last round built at 8e6fc04, not merged: a test sets a value while the program reads it; the test is being mended
+- 2026-12-22 11:07 T13 done: gates passed at 19dcf6c
+- 2026-12-22 11:07 T17 built and reviewed (no Critical, no Important), being joined with T13
+- 2026-12-22 11:07 F5: two green runs on GitHub in a row at 294c189, being joined with T13 and T14
+- 2026-12-22 11:07 F7 added: a server that is stopped finishes what is under way first, and how long a connection may take is set; after F5
+- 2026-12-22 11:34 T17 done: gates passed at 4ff23fc
+- 2026-12-22 11:34 F5: three green runs on GitHub in a row (51128635846, 51129658252, 51133776900); two more tests get lighter, in review
+- 2026-12-22 11:34 F7 claimed by phase-1/f7-stop, tests being written
+- 2026-12-22 12:12 F6 built at 1f96d81, in strict review; tried by the lead: 10 restores under 40 writers, 39,470 posts, none refused, none lost
+- 2026-12-22 12:12 F5: a run was red because this computer has Go 1.27 and GitHub 1.25: the Makefile uses the project's version now
+- 2026-12-22 12:12 T15 claimed by phase-1/t15-coverage: first part written (handler, auth, mcpserver, sender, flash, screen); the rest after F5, F6 and F7
+- 2026-12-22 12:19 the owner decided: an empty email field is accepted (D27), the waitlist's "already joined" stays (D28), the check for random letters gets less strict in this phase (D29, new task T18)
+- 2026-12-22 12:19 F5 merged at a730eb6; GitHub's run 51145548415 of its branch is green
+- 2026-12-22 12:29 F5 done: gates passed at a730eb6
+- 2026-12-22 12:29 T18 claimed by phase-1/t18-letters, tests being written; T15's first part being built
+- 2026-12-22 12:45 F7 built at c31e9b1, in strict review; tried by the lead with docker stop under 20 writers: every post told stored is there, every email went out once at 0.2 s and 3 s a mail, 68 counted in the log with a mail server that is stuck
+- 2026-12-22 12:45 F6: the review's four findings being built; T18 being built
+- 2026-12-22 13:00 F6 merged at 5ada3b2: five restores under 40 writers and eight uploads tried by the lead on the final build, none lost, six refused with the reason in the log; the full gate is running
+- 2026-12-22 13:00 F7: no Critical in the strict review; its findings go to the test author. T15 first part: no Critical; its findings go to the test author
+- 2026-12-22 13:04 F6 done: the gate passed 6 of 6 on the merge 5ada3b2
+- 2026-12-22 13:08 T18 built at 9de02ad, gate 6 of 6; tried by the lead beside the old filter: robots held 60 of 60 (47), people 2 of 16 (5), but names from languages outside Europe are flagged too often: the table learns more languages, and the tests get a limit for each language
+- 2026-12-22 13:08 F7: tests for the review's findings at a64dfc2, being built
+- 2026-12-22 13:30 T18: tests for 32 more languages and the review's findings at 89d8931, being built; the hidden half was used to choose the settings, so the lead checks the final build with lists of their own
+- 2026-12-22 13:30 T15 first part: the review's findings built at 9442419, tried by the lead with an unreadable database (13 of 13); the test author checks 11 changed test files
+- 2026-12-22 13:37 T15, first part, merged at e567333: gate 6 of 6 on a433ab7, which differs from the merge in this file only; the second part begins with backup, sqlfile, digest and ratelimit, the rest after F7
+- 2026-12-22 13:51 T18: second build at 20b812f, gate 6 of 6; the lead's own check, unseen by the builder: 10 of 318 names and words flagged, people held 0 of 16, robots 60 of 60; four small rules from the second look being built (tests 46a625c)
+- 2026-12-22 13:51 F7: the review's findings built at 17c609b; in a second look, and the cause of a test that fails about once in 11 runs on Linux is looked for
+- 2026-12-22 13:56 F7 at c7a5685, tried by the lead: docker stop under 20 writers with three mail servers, all 484 posts told stored are there, no email twice, under 8 s; 42 cuts in the middle of a waitlist email to 60 people, nobody twice, all who aren't sure named on the page. Two findings of the second look go to the test author
+- 2026-12-22 13:56 T15, second part: backup, sqlfile, ratelimit and handler are over their minimum, 21 long test files split, two small faults in backup mended at cc0f2eb; store, broadcaster, main.go and GitHub's step after F7
+- 2026-12-22 14:14 T18 done: gates passed at 471ae56
+- 2026-12-22 14:35 F7 done: merged at 9558512, the gate passed 6 of 6 on the merge; its last small finding is in T15's last part
+- 2026-12-22 14:35 workflow.conf: stop.go and internal/underway count as sensitive, as the design says for what is split from main.go
+- 2026-12-22 15:59 T15 done: gates passed at 6082180
+- 2026-12-22 18:28 T16 done: gates passed at 0e09473
+- 2026-12-22 19:55 end of the phase, round 2 merged at 5e23633, gate 6 of 6; tried by the lead: a backup from the middle of a waitlist email restored, nobody twice; chat notices show what was typed
+- 2026-12-22 20:14 end of the phase, round 1: no Critical, no Important in the review; three small points, being built and joined with round 2. The pictures in docs/screenshots are new
+- 2026-12-22 21:44 end of the phase, round 3 (what testing by hand and the pictures showed): reviewed, 1 important (a place in a link got a comma), 5 minor, all mended with tests first
+- 2026-12-22 22:15 the pages in Firefox: 626 of 685 browser tests, one difference in the app (a marked row's corners), mended; the first cause the lead named was wrong and was found by trying it there
+- 2026-12-22 22:42 full gate on f93d201: 6 of 6
+- 2026-12-22 22:42 the report is written: planning/reports/phase-1-groundwork.md

@@ -68,7 +68,7 @@ Ready tasks in one wave run at most two at once, one worktree each: `git worktre
 7. **Fix round**, one package or concern each: a behaviour finding gets its failing test first (`test-author`, `Mode: add`), then the builder. A finding that comes back: `test-author` (`Mode: add`), then `escalation`. Re-review only a Critical's fix, at most twice. Still open: stop for the owner.
 8. **Check it for real:** a screen by `ui-checker`; anything else run in the built binary, or through its MCP tool, with what was seen recorded.
 9. **Evidence:** `evidence-checker` on each criterion. Anything but `ok` goes back.
-10. **Merge**, on `feature/phase-N`: `git merge --no-ff phase-N/t<n>-<slug>`, never a squash; then `run-gates.sh --wait --done planning/progress/phase-N.md T<n>`, tick the criteria in the epic file with their evidence, commit the record, and push. Remove the worktree. Go straight on to the next ready task.
+10. **Merge**, on `feature/phase-N`: `git merge --no-ff phase-N/t<n>-<slug>`, never a squash; then `run-gates.sh --wait --done planning/progress/phase-N.md T<n>`, tick the criteria in the epic file with their evidence, commit the record, and push. Remove the worktree. Read GitHub's last finished run of the branch (`gh run list --branch feature/phase-N`): a red one is a task of its own, before the next is claimed; green here says nothing about the slower computers there. Go straight on to the next ready task.
 
 When a wave's last task merges: `git merge release/formward`, and the gates. When every wave has: `phase-end.md`.
 

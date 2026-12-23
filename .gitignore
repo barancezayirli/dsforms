@@ -1,10 +1,11 @@
 # Binaries
-dsforms
+formward
 *.exe
 
 # Data
 /data/
 *.db
+!/testdata/upgrade/*.db
 
 # Environment
 .env
@@ -38,3 +39,8 @@ testdata/fuzz/
 
 # What the gates write
 /work/
+
+# Browser tests
+/e2e/node_modules/
+/e2e/test-results/
+/e2e/playwright-report/

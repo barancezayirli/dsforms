@@ -14,7 +14,7 @@ my $input = eval { decode_json($raw) } or exit 0;
 my $text  = $input->{tool_input}{command} // '';
 my @data;
 $ShellCommands::on_data  = sub { push @data, $_[0] };
-$ShellCommands::too_deep = sub { die "nested too deep to read\n" };
+$ShellCommands::unreadable = sub { die "can't be read\n" };
 # What can't be read keeps every line, so all of it is judged.
 @data = () unless eval { ShellCommands::each_command($text, sub { }); 1 };
 # A body is taken out only where it stands under a `<<` line (past the end words of others on that line), once for each

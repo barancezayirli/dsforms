@@ -1,20 +1,20 @@
 <div align="center">
 
-# dsforms
+# Formward
 
 **A self-hosted form backend for static sites. One binary, one SQLite file, your data.**
 
-[![Tests](https://github.com/barancezayirli/dsforms/actions/workflows/test.yml/badge.svg)](https://github.com/barancezayirli/dsforms/actions/workflows/test.yml)
-[![Release](https://img.shields.io/github/v/release/barancezayirli/dsforms?color=7c6cf0)](https://github.com/barancezayirli/dsforms/releases)
+[![Tests](https://github.com/barancezayirli/formward/actions/workflows/test.yml/badge.svg)](https://github.com/barancezayirli/formward/actions/workflows/test.yml)
+[![Release](https://img.shields.io/github/v/release/barancezayirli/formward?color=7c6cf0)](https://github.com/barancezayirli/formward/releases)
 [![Licence: AGPL v3](https://img.shields.io/badge/licence-AGPL--3.0-7c6cf0)](LICENSE)
-[![Go](https://img.shields.io/github/go-mod/go-version/barancezayirli/dsforms)](go.mod)
-[![Image](https://img.shields.io/badge/ghcr.io-dsforms-7c6cf0)](https://github.com/barancezayirli/dsforms/pkgs/container/dsforms)
+[![Go](https://img.shields.io/github/go-mod/go-version/barancezayirli/formward)](go.mod)
+[![Image](https://img.shields.io/badge/ghcr.io-formward-7c6cf0)](https://github.com/barancezayirli/formward/pkgs/container/formward)
 
-[Quick start](#quick-start) · [Documentation](docs/) · [Website](https://barancezayirli.github.io/dsforms/)
+[Quick start](#quick-start) · [Documentation](docs/) · [Website](https://barancezayirli.github.io/formward/)
 
 </div>
 
-![The dsforms dashboard](docs/screenshots/dashboard.png)
+![The Formward dashboard](docs/screenshots/dashboard.png)
 
 ## Why
 
@@ -23,7 +23,7 @@ You have a static site — Hugo, Astro, Jekyll, hand-written HTML — and a
 submissions live on someone else's server, priced per submission, and you find
 out about the pricing change with everyone else.
 
-dsforms is the boring alternative you run yourself. Point your form at it and
+Formward is the boring alternative you run yourself. Point your form at it and
 every submission lands in a SQLite file on a $5 VPS that you can copy, query or
 delete. No per-submission fee, no vendor, no Redis, no Postgres.
 
@@ -41,7 +41,7 @@ delete. No per-submission fee, no vendor, no Redis, no Postgres.
   a restart-safe broadcast when you launch.
 - **Admin UI** with search, bulk actions, CSV export and a reading drawer.
 - **Backups that fail safely** — download or restore a snapshot from the UI; a
-  failed restore puts the original back rather than leaving you with nothing.
+  restore that fails changes nothing.
 - **Honeypot, rate limiting and login lockout** built in. No CAPTCHA.
 - **MCP endpoint** (optional) — point an MCP client at your instance to list
   unread messages, read one, mark it as spam, or ask what is in the database.
@@ -55,11 +55,13 @@ delete. No per-submission fee, no vendor, no Redis, no Postgres.
 ## Quick start
 
 ```bash
-docker run -d --name dsforms -p 8080:8080 \
+docker run -d --name formward -p 8080:8080 \
   -e SECRET_KEY="$(openssl rand -base64 32)" \
   -v dsforms_data:/data \
-  ghcr.io/barancezayirli/dsforms:latest
+  ghcr.io/barancezayirli/formward:latest
 ```
+
+Coming from DSForms? Read **[Upgrading to Formward](docs/upgrading.md)**.
 
 Open <http://localhost:8080>, log in with **`admin` / `admin`**, and change the
 password when it tells you to.
@@ -82,6 +84,15 @@ Create a form in the admin, then paste the snippet it gives you:
 ```
 
 That is the whole integration.
+
+**With files, or from a script.** A form may also be sent as
+`multipart/form-data`, as one with a file field or a script's `FormData` is. Its
+text fields are read. A file is not kept: the message shows its name with
+"(file not kept)", so that you know to ask for it. The text of a post may be
+64 KB at most, file names included, and a post with its files 10 MB.
+
+A script on another website sends it with `fetch` and `mode: "no-cors"`. The
+script can't read the answer, so it can't tell whether the message was taken.
 
 ## HTML form options
 
@@ -115,12 +126,17 @@ curl -X POST https://your-server.com/f/FORM_ID \
 # {"success": true}
 ```
 
+**When a message is not taken**, the visitor gets a short page that says so and
+what to do; that page may stand in a frame of your website. A program that asks for JSON gets the status, with `{"error": "…"}`
+for 404, 429, 500 and 503, and a line of plain text for 400.
+
 ## Documentation
 
 | | |
 |---|---|
 | **[Configuration](docs/configuration.md)** | Every environment variable, SMTP providers, spam filtering |
 | **[Deployment](docs/deployment.md)** | Docker, reverse proxy, TLS, health checks |
+| **[Upgrading](docs/upgrading.md)** | From DSForms to Formward, and the way back |
 | **[Operations](docs/operations.md)** | Users, backups, and what happens when a restore fails |
 | **[Waitlists](docs/waitlists.md)** | Signups, positions, confirmations, broadcasts |
 | **[Development](docs/development.md)** | Building, testing, project layout |
@@ -130,18 +146,19 @@ curl -X POST https://your-server.com/f/FORM_ID \
 
 - Session tokens stored as SHA-256 hashes — a leaked cookie does not expose the session
 - Changing a password invalidates every session on every device
-- bcrypt at cost 12, minimum 12 characters, enforced in the store so it covers the UI and both CLI commands
+- bcrypt at cost 12, 12 characters to 72 bytes, enforced in the store so it covers the UI and both CLI commands
 - HMAC-SHA256 signed flash cookies; `HttpOnly`, `SameSite=Lax`, conditional `Secure`
 - Per-IP rate limiting on submissions, and a 5-attempt / 15-minute login lockout
 - `X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy` and a CSP
-- 64KB request body limit (100MB for backup import, 1MB for MCP)
+- 64KB request body limit (10MB for a form or sign-up with files, which are read
+  past and never stored; 100MB for backup import, 1MB for MCP)
 - API tokens stored as SHA-256 hashes, shown once, scoped and individually
   revocable; deleting a user revokes theirs in the same statement
 - API tokens and sessions are stripped from a snapshot on the way out *and* on
   the way in, so a restore through the admin walks no revoked token or ended
   session back in. Nothing else is removed, so a snapshot is as sensitive as the
   database it copies, and a restore returns everything else to that point
-- dsforms refuses to start with the MCP endpoint enabled over plain http, since
+- Formward refuses to start with the MCP endpoint enabled over plain http, since
   a bearer token would cross the network in the clear on every request
 - Chat-template control tokens and invisible Unicode are removed from submission
   content before an MCP client sees it, and reported to the client. The
@@ -164,7 +181,7 @@ reading before a first patch.
 ## Licence
 
 **[AGPL-3.0](LICENSE).** You can run it, modify it and self-host it freely. If
-you modify dsforms and offer it to others as a network service, you have to
+you modify Formward and offer it to others as a network service, you have to
 publish your changes under the same licence.
 
 For the overwhelmingly common case — running it for yourself or your clients —
@@ -174,6 +191,6 @@ applies from the next release onward.
 
 ## Support
 
-Built by [Baran Cezayirli](https://barancezayirli.com). If dsforms saves you a
+Built by [Baran Cezayirli](https://barancezayirli.com). If Formward saves you a
 subscription, a [coffee](https://buymeacoffee.com/barancezayirli) is very
 welcome — and a ⭐ helps other people find it.

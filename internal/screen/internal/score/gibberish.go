@@ -1,123 +1,155 @@
-// Package spam — this file adds gibberish/synthetic-string detection, folded into
-// Score by spam.go. Kept in its own file because it's a pure, self-contained
-// predicate with no dependency on the rest of the scoring logic.
+// This file is the check for random letters, which DetailFields folds into the score.
+// It is a pure predicate: a token in, yes or no out.
 package score
 
 import (
 	"strings"
 	"unicode"
-	"unicode/utf8"
 )
 
-// gibberishTokenMinLen is the shortest token length (in runes, not bytes) the
-// heuristic runs on. Below this, short real words and abbreviations (LLC, IBM,
-// NASA) are statistically indistinguishable from noise, so they are left alone
-// entirely. Counted in runes because a 5-letter accented word like "Şükrü" is 8
-// bytes in UTF-8 — a byte-based gate would let exactly the short non-English
-// words this exemption exists to protect fall through into scoring.
-const gibberishTokenMinLen = 6
+// gibberishMinLetters is the fewest letters the check judges. Short words and
+// abbreviations (LLC, IBM, NASA) cannot be told from noise, so they are left
+// alone. Only letters the check can read count, one each however many bytes:
+// "Şükrü" is 5, and "三菱UFJ銀行" is 3.
+const gibberishMinLetters = 6
 
-// latinVowels are the vowel runes recognized by the vowel-ratio heuristic,
-// lowercase only (callers lowercase with unicode.ToLower first). Accented Latin
-// vowels must be listed: isTokenTooNonLatin deliberately classifies accented
-// letters as Latin, so they are *not* exempted from this check, and the letter
-// denominator in isGibberishToken counts every cased letter including them.
-// Recognizing only ASCII aeiou would therefore push the ratio down for ordinary
-// Polish, Turkish, Czech, Hungarian, and Vietnamese words — the exact opposite
-// of correct. Coverage: Latin-1 Supplement, Latin Extended-A, and the Vietnamese
-// range of Latin Extended Additional.
-//
-// Undiacriticked ASCII "y" is deliberately NOT a vowel here (unchanged from the
-// original set): it is frequently consonantal, and treating it as a vowel would
-// unflag genuinely synthetic tokens such as "Viqymx". Diacritic-marked y (ý, ỳ,
-// ỹ) only ever appears as a syllable nucleus in Czech/Slovak/Vietnamese, so
-// those do count.
-const latinVowels = "aeiou" +
-	"áàâäãåāăąạảấầẩẫậắằẳẵặæ" +
-	"éèêëēĕėęěẹẻẽếềểễệ" +
-	"íìîïīĭįıịỉĩ" +
-	"óòôöõøōŏőơọỏốồổỗộớờởỡợœ" +
-	"úùûüūŭůűųưụủứừửữựũ" +
-	"ýÿȳỳỷỹỵ"
+// gibberishMaxInNumber is how many letters are too many for a number: digits
+// around that many random letters don't hide them.
+const gibberishMaxInNumber = 8
 
-// latinVowelSet is latinVowels indexed for O(1) lookup — isVowel runs once per
-// letter of every token of every field, so the linear scan is worth avoiding.
-var latinVowelSet = buildVowelSet(latinVowels)
+// A word is random letters when what the table of triples.go gives it, less
+// gibberishPerLetter for each letter, falls under gibberishLimit. Each capital
+// inside after the first costs gibberishPerCapital: "McDonald" is a name and
+// "xKqZjWmB" is not. A stretched word ("Sooooo", "hahahaha") is read squeezed.
+const (
+	gibberishLimit      = -3.4
+	gibberishPerLetter  = 0.2
+	gibberishPerCapital = 1.0
+)
 
-func buildVowelSet(vowels string) map[rune]bool {
-	set := make(map[rune]bool, utf8.RuneCountInString(vowels))
-	for _, r := range vowels {
-		set[r] = true
-	}
-	return set
-}
+// Parts too short to be judged alone are judged together when they have
+// gibberishMinInParts letters or more in all: what each gets is added up, and
+// the sum has to fall gibberishLessInParts under the limit, because every part
+// ends as a word does not.
+const (
+	gibberishMinInParts  = 8
+	gibberishLessInParts = 4.0
+)
 
-// isVowel reports whether r is a Latin vowel, accented or not, in either case.
-func isVowel(r rune) bool {
-	return latinVowelSet[unicode.ToLower(r)]
-}
-
-// gibberishVowelRatioMax is the vowel-ratio floor below which a token is treated
-// as synthetic. Chosen specifically below the ratio of known vowel-light real
-// brand names (Dropbox 29%, Flickr/Tumblr ~17% — the latter still flag, which is
-// why this signal stays low-weight and pile-up-only; see spam.go).
-const gibberishVowelRatioMax = 0.20
-
-// gibberishCaseTransitionsMin is the minimum number of letter-case flips (after
-// the first character) that marks a token as synthetic. Real words/names are
-// lowercase, Title Case, or ALLCAPS — they don't alternate case letter-by-letter
-// the way generated IDs do (e.g. "AvAJQuWVbv...").
-const gibberishCaseTransitionsMin = 3
-
-// isGibberishToken reports whether a single whitespace-delimited token looks like
-// a randomly generated string rather than real text. Must be called with the
-// token's original casing preserved — lowercasing first would destroy the
-// case-transition signal.
+// isGibberishToken reports whether a whitespace-delimited token holds random
+// letters. It must be given the token as it was typed, for the capitals. What
+// stands between other signs ("Smith-Jones", "GmbH&Co") is judged by itself,
+// and the short parts also together; signs nobody sees are passed over, and so
+// are digits, so "xq7zkv" is one word. A number is not judged.
 func isGibberishToken(token string) bool {
-	if utf8.RuneCountInString(token) < gibberishTokenMinLen {
-		return false
-	}
-
-	letters := 0
-	vowels := 0
-	transitions := 0
-	prevWasUpper := false
-	hasPrev := false
-
-	for _, r := range token {
-		isUpper := unicode.IsUpper(r)
-		isLower := unicode.IsLower(r)
-		if !isUpper && !isLower {
-			continue // digits/punctuation don't count toward letter stats
+	together, inShort := 0.0, 0
+	for _, part := range strings.FieldsFunc(token, func(r rune) bool {
+		return !unicode.IsLetter(r) && !unicode.IsDigit(r) && !IsPassedOver(r)
+	}) {
+		p := readPart(part)
+		switch {
+		case p.isNumber():
+		case p.letters < gibberishMinLetters:
+			// Capitals only (HTML/CSS) and numbered parts (web2/web10) are
+			// short for a reason. One digit hides nothing.
+			if p.small && p.digits < 2 {
+				together += reading(p.word)
+				inShort += p.letters
+			}
+		case p.isRandom():
+			return true
 		}
-		letters++
-		if isVowel(r) {
-			vowels++
-		}
-		if hasPrev && isUpper != prevWasUpper {
-			transitions++
-		}
-		prevWasUpper = isUpper
-		hasPrev = true
 	}
-
-	if letters == 0 {
-		return false
-	}
-	if transitions >= gibberishCaseTransitionsMin {
-		return true
-	}
-	return float64(vowels)/float64(letters) < gibberishVowelRatioMax
+	return inShort >= gibberishMinInParts && together < gibberishLimit-gibberishLessInParts
 }
 
-// fieldHasGibberish reports whether value contains at least one gibberish token.
+// part is what the check reads in a part of a token.
+type part struct {
+	word     []byte // its letters, as the table knows them
+	letters  int    // how many letters were read
+	digits   int
+	capitals int  // capitals that follow a small letter
+	small    bool // whether it has a letter that is no capital
+	base16   bool // whether it holds nothing but 0 to 9 and a to f
+}
+
+func readPart(text string) part {
+	p := part{base16: true}
+	afterSmall := false
+	for _, r := range text {
+		if !IsPassedOver(r) && !strings.ContainsRune("0123456789abcdefABCDEF", r) {
+			p.base16 = false
+		}
+		if unicode.IsDigit(r) {
+			p.digits++
+		}
+		before := len(p.word)
+		if p.word = AppendLetters(p.word, r); len(p.word) == before {
+			continue
+		}
+		p.letters++
+		upper := unicode.IsUpper(r)
+		if upper && afterSmall {
+			p.capitals++
+		}
+		p.small = p.small || !upper
+		afterSmall = unicode.IsLower(r)
+	}
+	return p
+}
+
+// isNumber reports whether a part is a number and no word: one in base 16 (a
+// UUID, a checksum, a colour), or one with few letters and two digits or more
+// to each, as an account or a parcel has.
+func (p part) isNumber() bool {
+	return p.base16 || p.letters < gibberishMaxInNumber && p.digits >= 2*p.letters
+}
+
+// isRandom judges a part by itself.
+func (p part) isRandom() bool {
+	// The letters a stretch repeats are not read, so they don't count: a run
+	// of "aqaqaq…" is a word of four.
+	if p.letters-(len(p.word)-len(squeeze(p.word))) < gibberishMinLetters {
+		return false
+	}
+	return reading(p.word)-gibberishPerCapital*float64(max(0, p.capitals-1)) < gibberishLimit
+}
+
+// reading is what a word gets, less what its letters cost.
+func reading(word []byte) float64 {
+	w := squeeze(word)
+	return letterScore(w) - gibberishPerLetter*float64(len(w))
+}
+
+// squeeze keeps two of a letter or a pair of letters that stands three times or
+// more in a row: a stretched or repeated word is not random letters.
+func squeeze(word []byte) []byte {
+	out := make([]byte, 0, len(word))
+	for _, c := range word {
+		out = append(out, c)
+		for _, u := range []int{1, 2} {
+			if n := len(out); n >= 3*u && string(out[n-u:]) == string(out[n-2*u:n-u]) && string(out[n-u:]) == string(out[n-3*u:n-2*u]) {
+				out = out[:n-u]
+			}
+		}
+	}
+	return out
+}
+
+// gibberishToken returns the first token in value that trips the check and
+// whose word is not in counted yet, adds that word, and says whether there was
+// one. So the quarantine breakdown can show a reviewer the exact text that held
+// their submission. The token is returned with its original casing: the check
+// reads the capitals, and lowering it here would misreport what matched. A word
+// is the same in other capitals and with other signs around it.
+//
 // Three kinds of token are skipped before scoring:
 //
-//   - URL-shaped tokens (contain "http" or "www."): domains naturally have low
-//     vowel ratios and are not synthetic text.
-//   - Email-shaped tokens: structurally low-vowel for the same reason (a local
+//   - URL-shaped tokens (contain "http" or "www."): domains are not put
+//     together as words are, and are not synthetic text.
+//   - Email-shaped tokens: not words for the same reason (a local
 //     part glued to a domain), and — more importantly — correlated with the
-//     other fields. Score adds gibberishWeight per *field*, and a person's email
+//     other fields. gibberishWeight is added per *field*, and a person's email
 //     usually contains their surname while a company's domain usually contains
 //     the company name, so scoring "Sobczyk" once in `name` and again in
 //     "m.sobczyk@sobczyk.pl" turns one signal into the two independent ones the
@@ -126,21 +158,9 @@ func isGibberishToken(token string) bool {
 //     whose *only* gibberish sits in the email address scores gibberishWeight
 //     less; in every captured sample such bots fill name/message with gibberish
 //     too (see TestRealSpamSamples), and losing a real customer is the worse error.
-//   - Tokens with very few Latin characters: the vowel-ratio heuristic only
-//     works for Latin-based text and would flag Cyrillic, Arabic, CJK, etc.
-func fieldHasGibberish(value string) bool {
-	_, ok := gibberishToken(value)
-	return ok
-}
-
-// gibberishToken returns the first token in value that trips the heuristic,
-// alongside whether one was found. It exists so Detail can report *which* token
-// fired: fieldHasGibberish found that token already and threw it away, and the
-// quarantine breakdown has to show a reviewer the exact text that held their
-// submission. The token is returned with its original casing — the heuristic is
-// deliberately run against the uncased value (see the note above), so lowering
-// it here would misreport what matched.
-func gibberishToken(value string) (string, bool) {
+//   - Tokens with very few Latin characters: the table knows only the letters
+//     a to z, so it can say nothing about Cyrillic, Arabic, CJK, etc.
+func gibberishToken(value string, counted map[string]bool) (string, bool) {
 	for _, token := range strings.Fields(value) {
 		if isURLShapedToken(token) || isEmailShapedToken(token) {
 			continue
@@ -148,7 +168,12 @@ func gibberishToken(value string) (string, bool) {
 		if isTokenTooNonLatin(token) {
 			continue
 		}
-		if isGibberishToken(token) {
+		if !isGibberishToken(token) {
+			continue
+		}
+		word := strings.ToLower(strings.TrimFunc(token, func(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsNumber(r) }))
+		if !counted[word] {
+			counted[word] = true
 			return token, true
 		}
 	}
@@ -156,11 +181,8 @@ func gibberishToken(value string) (string, bool) {
 }
 
 // isTokenTooNonLatin reports whether a token contains too few Latin letters
-// to be reliably evaluated by the Latin-based gibberish heuristic. This prevents
-// false positives when evaluating tokens in Cyrillic, CJK, Arabic, or other
-// non-Latin scripts, where the vowel-ratio check only recognizes Latin vowels
-// (see latinVowels) and would incorrectly flag all-Cyrillic tokens as gibberish
-// (0 vowels).
+// for the check for random letters to judge it: in a token that is mostly
+// Cyrillic, CJK, Arabic or another script, the few Latin letters say nothing.
 // The 33% Latin threshold is chosen to protect primarily non-Latin text while
 // allowing mixed-script tokens to still be evaluated if they contain other signals.
 func isTokenTooNonLatin(token string) bool {

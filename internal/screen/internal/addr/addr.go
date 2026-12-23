@@ -14,8 +14,10 @@ package addr
 
 import (
 	"net/mail"
-	"strconv"
 	"strings"
+	"unicode"
+
+	"github.com/barancezayirli/formward/internal/sender"
 )
 
 // SenderState describes how well a submission identifies who sent it.
@@ -29,20 +31,6 @@ const (
 	// SenderAmbiguous means two or more fields claim to be the sender.
 	SenderAmbiguous
 )
-
-// String names the state, so a log line or a failed assertion reads
-// "SenderAmbiguous" rather than "2".
-func (s SenderState) String() string {
-	switch s {
-	case SenderNone:
-		return "SenderNone"
-	case SenderOne:
-		return "SenderOne"
-	case SenderAmbiguous:
-		return "SenderAmbiguous"
-	}
-	return "SenderState(" + strconv.Itoa(int(s)) + ")"
-}
 
 // SenderAddress resolves the single field that identifies the submitter,
 // returning its raw value.
@@ -115,14 +103,79 @@ func SenderAddress(data map[string]string) (string, SenderState) {
 // submission. The shape test remains as a fallback so unifying on the parser
 // cannot lose block coverage the old test had for values the parser rejects.
 func Canonical(v string) (string, bool) {
-	v = strings.TrimSpace(v)
+	c, ok := reduce(v)
+	if !ok {
+		return "", false
+	}
+	// An address has one normal form, the same however often it is made. A value
+	// whose form reads as another address, such as a name in two pairs of
+	// quotes, has none: a rule made of it would be for somebody else.
+	if again, ok := reduce(c); !ok || again != c {
+		return "", false
+	}
+	return c, true
+}
+
+// reduce reads a value once: as a mail program does, and as it stands when that
+// can't be read.
+func reduce(v string) (string, bool) {
+	v = Dotless(strings.TrimSpace(v))
 	if addr, err := mail.ParseAddress(v); err == nil {
-		if a, ok := shaped(ASCIILower(addr.Address)); ok {
-			return a, true
-		}
+		return shaped(ASCIILower(addr.Address))
 	}
 	return shaped(ASCIILower(v))
 }
+
+// Dotless is a value without the dot at the end of a whole domain name, so that
+// an address is compared alike with it and without. It stays where the domain
+// would be left without any, which 1.3.0 took for an address with it.
+func Dotless(v string) string {
+	d := sender.WithoutDot(v)
+	if strings.Contains(d[strings.LastIndex(d, "@")+1:], ".") {
+		return d
+	}
+	return v
+}
+
+// InDomain says whether a value holds an address of a domain, or of one below
+// it. It takes what version 1.3.0 took, which refused only a space, a tab and a
+// new line, and every address a mail program reads with a blank or an "@" in
+// quotes before the "@". It only compares, so it is wider than Canonical, which
+// says what may become a rule.
+func InDomain(v, domain string) bool {
+	v = strings.TrimSpace(v)
+	if d := Dotless(v); d != v && inDomain(d, domain) {
+		return true
+	}
+	return inDomain(v, domain)
+}
+
+// inDomain is InDomain for a value as it stands.
+func inDomain(v, domain string) bool {
+	if a, err := mail.ParseAddress(v); err == nil {
+		v = a.Address
+		at := strings.LastIndex(v, "@")
+		if strings.ContainsAny(v[:max(at, 0)], " \t@") && below(ASCIILower(v[at+1:]), domain) {
+			return true
+		}
+	}
+	// Prose that mentions an address, or a list of them, is no address.
+	v = ASCIILower(v)
+	if strings.Count(v, "@") != 1 || strings.ContainsAny(v, " \t\n") {
+		return false
+	}
+	host := v[strings.Index(v, "@")+1:]
+	return strings.Contains(host, ".") && below(host, domain)
+}
+
+// below says whether a host is the domain or one below it. It is anchored on a
+// dot, so that "example.ru" does not take "notexample.ru" with it.
+func below(host, domain string) bool {
+	return host == domain || strings.HasSuffix(host, "."+domain)
+}
+
+// blank is a blank or a control character, of any script.
+func blank(r rune) bool { return unicode.IsSpace(r) || unicode.IsControl(r) }
 
 // shaped is the conservative "is this an address at all" test. The dot
 // requirement matters because allAddresses runs this over every field value of
@@ -130,7 +183,7 @@ func Canonical(v string) (string, bool) {
 // counting as addresses.
 func shaped(v string) (string, bool) {
 	ok := strings.Count(v, "@") == 1 &&
-		!strings.ContainsAny(v, " \t\n") &&
+		!strings.ContainsFunc(v, blank) &&
 		strings.Contains(v[strings.LastIndex(v, "@")+1:], ".")
 	if !ok {
 		return "", false
@@ -155,9 +208,32 @@ func ASCIILower(s string) string {
 	return string(b)
 }
 
+// DropEmptySender takes away the sender's field when it was sent empty: that is
+// no address at all, so the message is as one without the field. Ask SenderValid
+// first, which refuses fields under two names, such as "email" and "Email".
+// posted is every value that was sent under each name, of which fields holds the
+// first. Under one name the first counts: an address followed by an empty one is
+// taken, while an empty one followed by anything says false, and takes nothing.
+func DropEmptySender(fields map[string]string, posted map[string][]string) bool {
+	if value, state := SenderAddress(fields); state != SenderOne || strings.TrimSpace(value) != "" {
+		return true
+	}
+	for k := range fields {
+		if !strings.EqualFold(k, "email") {
+			continue
+		}
+		if len(posted[k]) > 1 {
+			return false
+		}
+		delete(fields, k)
+	}
+	return true
+}
+
 // SenderValid reports whether a submission names exactly one well-formed sender.
 //
-// Absent is valid — not every form has an email field. Ambiguous is not: two
+// Absent is valid — not every form has an email field — and so is a field left
+// empty (GRD-D27). Ambiguous is not: two
 // fields both claiming to be the sender means the submitter picks which value is
 // read, and every tie-break has a side they can land on.
 //
@@ -172,6 +248,9 @@ func SenderValid(fields map[string]string) bool {
 	case SenderNone:
 		return true
 	case SenderOne:
+		if strings.TrimSpace(value) == "" {
+			return true
+		}
 		_, err := mail.ParseAddress(value)
 		return err == nil
 	default:

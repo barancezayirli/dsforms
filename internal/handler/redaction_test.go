@@ -10,9 +10,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/barancezayirli/dsforms/internal/auth"
-	"github.com/barancezayirli/dsforms/internal/store"
 	"github.com/go-chi/chi/v5"
+
+	"github.com/barancezayirli/formward/internal/auth"
+	"github.com/barancezayirli/formward/internal/store"
 )
 
 // The admin is the one audience that must see exactly what a stranger sent.
@@ -42,7 +43,7 @@ func setupRedaction(t *testing.T) (*store.Store, *chi.Mux) {
 		t.Fatalf("store.New: %v", err)
 	}
 
-	real := realTemplates(t)
+	real := allTemplates(t)
 	templates := map[string]*template.Template{
 		"form_detail.html":       real["form_detail.html"],
 		"submission_detail.html": real["submission_detail.html"],
@@ -59,7 +60,7 @@ func setupRedaction(t *testing.T) (*store.Store, *chi.Mux) {
 
 	r := chi.NewRouter()
 	r.Group(func(r chi.Router) {
-		r.Use(auth.RequireAuth(s))
+		r.Use(auth.RequireAuth(s, nil))
 		r.Get("/admin/forms/{id}", ah.FormDetail)
 		r.Get("/admin/forms/{formID}/submissions/{subID}", ah.SubmissionDetail)
 	})
@@ -173,7 +174,7 @@ func TestTheListMarksAFlaggedRow(t *testing.T) {
 	seedForRedaction(t, s)
 
 	body := fetch(t, s, r, "/admin/forms/f1")
-	if n := strings.Count(body, "hidden text"); n != 1 {
+	if n := strings.Count(shownText(body), "Contains hidden instructions"); n != 1 {
 		t.Errorf("the flag appears on %d rows, want exactly 1 (two submissions, one flagged)", n)
 	}
 }
@@ -255,7 +256,7 @@ func TestAHostileFieldNameIsReportedAsOne(t *testing.T) {
 func TestAFieldWithNoNameIsDescribedAsOne(t *testing.T) {
 	t.Parallel()
 
-	tmpl := realTemplates(t)["submission_detail.html"]
+	tmpl := allTemplates(t)["submission_detail.html"]
 	base, ok := populatedPageData()["submission_detail.html"].(submissionDetailData)
 	if !ok {
 		t.Fatal("fixture is not submissionDetailData")

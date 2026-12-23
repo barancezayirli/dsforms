@@ -10,10 +10,22 @@ import (
 	"testing"
 )
 
+// asks is DetailFields for a message without files, with these keywords beside the
+// built-in ones, as the screener asks it.
+func asks(data map[string]string, keywords ...string) (int, []Signal) {
+	return DetailFields(data, nil, keywords)
+}
+
+// holds says whether a message is held where nobody has set another threshold.
+func holds(data map[string]string) bool {
+	score, _ := asks(data)
+	return score >= DefaultThreshold
+}
+
 // TestDetailSignals asserts the exact []Signal for each rule in isolation, plus
 // the multi-signal ordering contract. Order is part of the API: the quarantine
-// breakdown renders signals top-to-bottom in the order Detail returns them, and
-// Go map iteration is randomized, so Detail must sort field keys itself.
+// breakdown renders signals top-to-bottom in the order they are returned, and
+// Go map iteration is randomized, so the scorer must sort field keys itself.
 func TestDetailSignals(t *testing.T) {
 	t.Parallel()
 	tests := []struct {
@@ -90,12 +102,12 @@ func TestDetailSignals(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			score, signals := Detail(tt.data)
+			score, signals := asks(tt.data)
 			if score != tt.wantScore {
-				t.Errorf("Detail() score = %d, want %d", score, tt.wantScore)
+				t.Errorf("asks() score = %d, want %d", score, tt.wantScore)
 			}
 			if !reflect.DeepEqual(signals, tt.wantSignals) {
-				t.Errorf("Detail() signals =\n  %+v\nwant\n  %+v", signals, tt.wantSignals)
+				t.Errorf("asks() signals =\n  %+v\nwant\n  %+v", signals, tt.wantSignals)
 			}
 		})
 	}
@@ -107,7 +119,7 @@ func TestDetailSignals(t *testing.T) {
 // the case-transition signal), so the captured token must keep its casing.
 func TestDetailGibberishCapturesOriginalCaseToken(t *testing.T) {
 	t.Parallel()
-	score, signals := Detail(map[string]string{"message": "hello xKqZjWmB world"})
+	score, signals := asks(map[string]string{"message": "hello xKqZjWmB world"})
 	if score != gibberishWeight {
 		t.Fatalf("score = %d, want %d", score, gibberishWeight)
 	}
@@ -123,7 +135,7 @@ func TestDetailGibberishCapturesOriginalCaseToken(t *testing.T) {
 }
 
 // TestDetailFieldOrderIsDeterministic is the regression guard for D9. Go
-// randomizes map iteration, so a Detail that ranged over data directly would
+// randomizes map iteration, so a scorer that ranged over data directly would
 // pass this only intermittently. Run with -count to shake it out.
 func TestDetailFieldOrderIsDeterministic(t *testing.T) {
 	t.Parallel()
@@ -133,11 +145,11 @@ func TestDetailFieldOrderIsDeterministic(t *testing.T) {
 		"message": "union select 1",
 	}
 
-	_, first := Detail(data)
+	_, first := asks(data)
 	for i := 0; i < 50; i++ {
-		_, again := Detail(data)
+		_, again := asks(data)
 		if !reflect.DeepEqual(first, again) {
-			t.Fatalf("Detail() is not deterministic across calls:\n  %+v\n  %+v", first, again)
+			t.Fatalf("asks() is not deterministic across calls:\n  %+v\n  %+v", first, again)
 		}
 	}
 
@@ -152,11 +164,11 @@ func TestDetailFieldOrderIsDeterministic(t *testing.T) {
 }
 
 // TestDetailRuleOrderWithinField pins the within-field emission order, which
-// mirrors the order Score has always evaluated rules in.
+// mirrors the order in which the scorer has always evaluated rules.
 func TestDetailRuleOrderWithinField(t *testing.T) {
 	t.Parallel()
 	// A single name field that trips markup, sql, keyword and url_in_name at once.
-	_, signals := Detail(map[string]string{
+	_, signals := asks(map[string]string{
 		"name": "<a href=http://x.com>casino</a> union select xKqZjWmB",
 	})
 
@@ -174,7 +186,7 @@ func TestDetailRuleOrderWithinField(t *testing.T) {
 // after every per-field signal, whatever the field names sort to.
 func TestDetailExtraLinksSortsLast(t *testing.T) {
 	t.Parallel()
-	_, signals := Detail(map[string]string{
+	_, signals := asks(map[string]string{
 		"aaa": "https://a.com https://b.com",
 		"zzz": "buy backlinks",
 	})
@@ -203,13 +215,13 @@ func TestDetailWeightsSumToScore(t *testing.T) {
 		{"a": "<a href=1>", "b": "<a href=2>", "c": "-- -"},
 	}
 	for _, data := range cases {
-		score, signals := Detail(data)
+		score, signals := asks(data)
 		sum := 0
 		for _, s := range signals {
 			sum += s.Weight
 		}
 		if sum != score {
-			t.Errorf("Detail(%v): weights sum to %d but score is %d (signals %+v)", data, sum, score, signals)
+			t.Errorf("asks(%v): weights sum to %d but score is %d (signals %+v)", data, sum, score, signals)
 		}
 	}
 }
@@ -219,7 +231,7 @@ func TestDetailWeightsSumToScore(t *testing.T) {
 func TestDetailTruncatesMatch(t *testing.T) {
 	t.Parallel()
 	long := strings.Repeat("x", 500)
-	_, signals := Detail(map[string]string{"name": "https://x.example/" + long})
+	_, signals := asks(map[string]string{"name": "https://x.example/" + long})
 	if len(signals) == 0 {
 		t.Fatal("want a url_in_name signal, got none")
 	}
@@ -230,45 +242,22 @@ func TestDetailTruncatesMatch(t *testing.T) {
 	}
 }
 
-// TestScoreMatchesDetail is the wrapper contract: reducing Score to a Detail
-// wrapper must not move any existing score. spam_test.go covers the values
-// themselves; this covers the two staying in step.
-func TestScoreMatchesDetail(t *testing.T) {
-	t.Parallel()
-	cases := []map[string]string{
-		{"name": "Jane Doe", "message": "Hello, I loved your work."},
-		{"message": "See https://example.com for details"},
-		{"message": "https://a.com and https://b.com"},
-		{"message": "[url=http://x.com]click[/url]"},
-		{"message": "buy backlinks now"},
-		{"name": "http://spam.example", "message": "casino unsubscribe"},
-		{"message": "admin' or '1'='1 -- -"},
-	}
-	for _, data := range cases {
-		want, _ := Detail(data)
-		if got := Score(data); got != want {
-			t.Errorf("Score(%v) = %d, Detail score = %d", data, got, want)
-		}
-	}
-}
-
-// TestIsSpamUsesDefaultThreshold guards the exported constant replacing the old
-// private one — IsSpam must keep comparing against 6.
-func TestIsSpamUsesDefaultThreshold(t *testing.T) {
+// TestTheDefaultThresholdHoldsALinkAndNotAKeyword guards the documented default.
+func TestTheDefaultThresholdHoldsALinkAndNotAKeyword(t *testing.T) {
 	t.Parallel()
 	if DefaultThreshold != 6 {
 		t.Errorf("DefaultThreshold = %d, want 6 (the documented default)", DefaultThreshold)
 	}
-	if !IsSpam(map[string]string{"message": "[url=http://x.com]x[/url]"}) {
+	if !holds(map[string]string{"message": "[url=http://x.com]x[/url]"}) {
 		t.Error("a markup link scores DefaultThreshold and must still be spam")
 	}
-	if IsSpam(map[string]string{"message": "buy backlinks now"}) {
+	if holds(map[string]string{"message": "buy backlinks now"}) {
 		t.Error("a lone keyword scores below DefaultThreshold and must not be spam")
 	}
 }
 
 // TestDetailWithCustomKeywords covers the operator-supplied keyword list from
-// internal/filter. Custom keywords score exactly like built-in ones — the point
+// the rules. Custom keywords score exactly like built-in ones — the point
 // of feeding them through the scorer rather than short-circuiting is that a
 // single keyword still never holds a submission on its own.
 func TestDetailWithCustomKeywords(t *testing.T) {
@@ -276,11 +265,11 @@ func TestDetailWithCustomKeywords(t *testing.T) {
 
 	data := map[string]string{"message": "join our telegram pump group today"}
 
-	if score, signals := Detail(data); score != 0 || signals != nil {
-		t.Fatalf("baseline: Detail() = %d, %+v; want a clean submission", score, signals)
+	if score, signals := asks(data); score != 0 || signals != nil {
+		t.Fatalf("baseline: asks() = %d, %+v; want a clean submission", score, signals)
 	}
 
-	score, signals := DetailWith(data, []string{"telegram pump"})
+	score, signals := asks(data, "telegram pump")
 	if score != keywordWeight {
 		t.Errorf("score = %d, want %d", score, keywordWeight)
 	}
@@ -299,23 +288,12 @@ func TestDetailWithCustomKeywords(t *testing.T) {
 // A custom keyword duplicating a built-in one must not score twice.
 func TestDetailWithCustomKeywordsDeduplicates(t *testing.T) {
 	t.Parallel()
-	score, signals := DetailWith(map[string]string{"message": "buy backlinks"}, []string{"backlinks", "backlinks"})
+	score, signals := asks(map[string]string{"message": "buy backlinks"}, "backlinks", "backlinks")
 	if score != keywordWeight {
 		t.Errorf("score = %d, want %d (one hit, not three)", score, keywordWeight)
 	}
 	if len(signals) != 1 {
 		t.Errorf("got %d signals, want 1: %+v", len(signals), signals)
-	}
-}
-
-func TestDetailWithNilKeywordsMatchesDetail(t *testing.T) {
-	t.Parallel()
-	data := map[string]string{"name": "http://x.example", "message": "casino [url=http://y]z[/url]"}
-	wantScore, wantSignals := Detail(data)
-	gotScore, gotSignals := DetailWith(data, nil)
-	if gotScore != wantScore || !reflect.DeepEqual(gotSignals, wantSignals) {
-		t.Errorf("DetailWith(data, nil) disagrees with Detail(data):\n  %d %+v\n  %d %+v",
-			gotScore, gotSignals, wantScore, wantSignals)
 	}
 }
 
@@ -425,7 +403,7 @@ func TestDetailEmitsOnlyDeclaredRules(t *testing.T) {
 		{"name": "http://spam.example"},
 		{"comment": "xkcdqwrtplm zzzxqjvbn"},
 	} {
-		_, signals := Detail(data)
+		_, signals := asks(data)
 		for _, sig := range signals {
 			emitted[sig.Check] = true
 		}
@@ -435,7 +413,7 @@ func TestDetailEmitsOnlyDeclaredRules(t *testing.T) {
 	}
 	for rule := range emitted {
 		if !listed[rule] {
-			t.Errorf("Detail emits %q but AllChecks does not list it", rule)
+			t.Errorf("the scorer emits %q but AllChecks does not list it", rule)
 		}
 	}
 }

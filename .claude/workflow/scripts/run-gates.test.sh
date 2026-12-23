@@ -158,6 +158,41 @@ want 1 "a_test.go changed since" "a changed test fails the gates" "$gates"
 # Slow and failed tests.
 fresh 'gate=mkdir -p w && printf "%s\n" "{\"Action\":\"pass\",\"Package\":\"p\",\"Test\":\"TestA\",\"Elapsed\":30}" > w/r.jsonl' 'slow_limit=10' 'slow_mark=^TestSlow_' 'junit=w/*.jsonl'
 want 1 "a test over slow_limit" "an unmarked slow test fails" "$gates"
+# Over the limit in a full run says little on a busy computer: the test's own time, run alone, decides.
+slow_report='gate=mkdir -p w && printf "%s\n" "{\"Action\":\"pass\",\"Package\":\"p\",\"Test\":\"TestA\",\"Elapsed\":30}" "{\"Action\":\"pass\",\"Package\":\"p\",\"Test\":\"TestB\",\"Elapsed\":31}" > w/r.jsonl'
+fresh "$slow_report" 'gate=echo later >> ran.log' 'slow_limit=10' 'junit=w/*.jsonl' 'alone.*.jsonl=echo {test} >> ran.log; echo took 1.5s; echo 1 test passed'
+want 0 "p TestA took 30.0s among the others and 1.5s alone" "a test that is quick alone passes, and is named" "$gates"
+[ "$(tr '\n' ' ' < ran.log)" = "p TestA p TestB later " ] || { echo "FAIL quick alone: ran $(tr '\n' ' ' < ran.log)"; fail=1; }
+# On a very busy computer many are over the limit: each is run alone, up to 60 of them.
+many() { printf 'gate=mkdir -p w && for n in $(seq %s); do printf "{\\"Action\\":\\"pass\\",\\"Package\\":\\"p\\",\\"Test\\":\\"Test%%s\\",\\"Elapsed\\":30}\\n" "$n"; done > w/r.jsonl' "$1"; }
+fresh "$(many 60)" 'slow_limit=10' 'junit=w/*.jsonl' 'alone.*.jsonl=echo took 1s; echo 1 test passed'
+want 0 "p Test60 took 30.0s among the others and 1s alone" "60 tests that are quick alone pass" "$gates"
+fresh "$(many 61)" 'slow_limit=10' 'junit=w/*.jsonl' 'alone.*.jsonl=echo took 1s; echo 1 test passed'
+want 1 "a test over slow_limit" "more than 60 slow tests fail the gate" "$gates"
+# The computer's slowness during the gate is taken out before a test counts as over the limit. A wf that says "4 times
+# slower" stands in for a busy computer.
+mkdir -p "$tmp/busy/scripts"; cp "$gates" "$tmp/busy/scripts/"; ln -s "$here/../tool" "$tmp/busy/tool"; ln -s "$here/wf" "$tmp/busy/scripts/realwf"
+printf '#!/bin/bash\n[ "$1" != slowdown ] || { echo 4; exit; }\nexec "%s/wf" "$@"\n' "$here" > "$tmp/busy/scripts/wf"; chmod +x "$tmp/busy/scripts/wf"
+took() { printf 'gate=sleep %s; mkdir -p w && echo "{\\"Action\\":\\"pass\\",\\"Package\\":\\"p\\",\\"Test\\":\\"TestA\\",\\"Elapsed\\":%s}" > w/r.jsonl' "$1" "$2"; }
+fresh "$(took 2 3.9)" 'slow_limit=1' 'junit=w/*.jsonl' 'alone.*.jsonl=echo ran >> ran.log; echo took 9s; echo 1 test passed'
+want 0 "all 1 passed" "3.9 s on a computer 4 times slower is under a limit of 1 s" "$tmp/busy/scripts/run-gates.sh"
+[ ! -e ran.log ] || { echo "FAIL it was run alone all the same"; fail=1; }
+fresh "$(took 2 4.1)" 'slow_limit=1' 'junit=w/*.jsonl' 'alone.*.jsonl=echo took 9s; echo 1 test passed'
+want 1 "p TestA took 4.1s, 9s alone" "4.1 s there is over it, and is judged alone" "$tmp/busy/scripts/run-gates.sh"
+fresh "$slow_report" 'slow_limit=10' 'junit=w/*.jsonl' 'alone.*.jsonl=case {test} in *TestB) echo took 10.1s ;; *) echo took 2s ;; esac; echo 1 test passed'
+want 1 "slow: p TestB took 31.0s, 10.1s alone at best" "a test that is slow alone too fails" "$gates"
+# One bad moment says nothing: the best of up to three runs alone counts.
+fresh "$slow_report" 'slow_limit=10' 'junit=w/*.jsonl' 'alone.*.jsonl=echo x >> tries.log; [ $(grep -c x tries.log) -lt 3 ] && echo took 12s || echo took 5s; echo 1 test passed'
+want 0 "p TestA took 30.0s among the others and 5s alone" "a test within the limit on its third run alone passes" "$gates"
+[ "$(grep -c x tries.log)" = 4 ] || { echo "FAIL ran alone $(grep -c x tries.log) times, want 3 for the first test and 1 for the second"; fail=1; }
+fresh "$slow_report" 'slow_limit=10' 'junit=w/*.jsonl' 'alone.*.jsonl=echo x >> tries.log; echo took $((10 + $(grep -c x tries.log)))s; echo 1 test passed'
+want 1 "slow: p TestA took 30.0s, 11s alone at best" "a test over the limit three times alone fails, by its best time" "$gates"
+fresh "$slow_report" 'slow_limit=10' 'junit=w/*.jsonl' 'alone.*.jsonl=echo took 1s; echo 1 test failed; false'
+want 1 "a test over slow_limit" "a slow test that fails alone fails the gate" "$gates"
+fresh "$slow_report" 'slow_limit=10' 'junit=w/*.jsonl' 'alone.*.jsonl=echo no tests to run'
+want 1 "a test over slow_limit" "a slow test that can't be run alone fails the gate" "$gates"
+fresh "$slow_report" 'slow_limit=1' 'junit=w/*.jsonl' 'alone.*.jsonl=sleep 2; echo 1 test passed'
+want 1 "a test over slow_limit" "a runner that doesn't say how long a test took is timed" "$gates"
 fresh 'gate=mkdir -p w && printf "%s\n" "{\"Action\":\"fail\",\"Package\":\"p\",\"Test\":\"TestA\",\"Elapsed\":1}" > w/r.jsonl; false' 'slow_limit=10' 'junit=w/*.jsonl' 'alone.*.jsonl=echo 1 test passed {test}'
 want 1 "flaky: p TestA" "a test that passes alone is named flaky, and the gate stays failed" "$gates"
 

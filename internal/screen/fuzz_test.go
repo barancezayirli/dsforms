@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/barancezayirli/dsforms/internal/screen/internal/addr"
+	"github.com/barancezayirli/formward/internal/screen/internal/addr"
 )
 
 // senderCanonical is the canonical form of a submission's sender, for asserting

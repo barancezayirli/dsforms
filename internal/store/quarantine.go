@@ -7,7 +7,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/barancezayirli/dsforms/internal/screen"
+	"github.com/barancezayirli/formward/internal/screen"
 )
 
 // SpamSignal is one stored reason a submission was held: which rule fired, on
@@ -229,6 +229,10 @@ func (s *Store) CreateHeldSubmission(sub Submission, score, threshold int, signa
 		}
 	}
 
+	if err := countRuleHit(tx, sub.RuleID); err != nil {
+		return fmt.Errorf("create held submission: %w", err)
+	}
+
 	if err := tx.Commit(); err != nil {
 		return fmt.Errorf("create held submission: commit: %w", err)
 	}
@@ -343,16 +347,29 @@ func (s *Store) RestoreSubmission(id string) (Submission, error) {
 	// The AND is_held = 1 guard is what makes this idempotent: a double-click or
 	// a resubmitted POST affects no rows and returns ErrNotFound rather than
 	// restoring twice and sending the withheld notification twice.
-	sub, err := scanHeld(s.conn().QueryRow(
+	tx, err := s.conn().Begin()
+	if err != nil {
+		return Submission{}, fmt.Errorf("restore submission: begin: %w", err)
+	}
+	defer tx.Rollback() //nolint:errcheck // no-op once Commit succeeds
+
+	sub, err := scanHeld(tx.QueryRow(
 		"UPDATE submissions SET is_held = 0, read = 0, held_at = '' WHERE id = ? AND is_held = 1 "+
 			"RETURNING "+heldColumns, id))
 	if err != nil {
 		if errors.Is(err, ErrNotFound) {
 			// The AND is_held = 1 guard makes a second restore affect no rows.
 			// Same question as above: already restored, or gone entirely?
+			// The turn goes back first: an in-memory store has one connection.
+			if err := tx.Rollback(); err != nil {
+				return Submission{}, fmt.Errorf("restore submission: %w", err)
+			}
 			return Submission{}, s.classifyMissingHeld(id)
 		}
 		return Submission{}, fmt.Errorf("restore submission: %w", err)
+	}
+	if err := tx.Commit(); err != nil {
+		return Submission{}, fmt.Errorf("restore submission: commit: %w", err)
 	}
 	return sub, nil
 }
@@ -478,7 +495,7 @@ func (s *Store) DeleteHeld(ids []string, forms FormScope) (int, error) {
 	// variables" — which is how "Empty quarantine" used to break on exactly the
 	// large queue that needed emptying. Callers here are bounded by a page of
 	// checkboxes, but the limit is a property of the statement, not the caller.
-	// To clear the whole queue use DeleteAllHeld, which binds nothing.
+	// To clear the whole queue use ClearShownHeld, which binds no ids.
 	const batch = 500
 
 	total := 0
@@ -516,110 +533,6 @@ func (s *Store) DeleteHeld(ids []string, forms FormScope) (int, error) {
 		total += int(affected)
 	}
 	return total, nil
-}
-
-// HeldFilter selects quarantined submissions for a set-based delete. The zero
-// value selects nothing: Forms is a FormScope, whose zero value matches no form,
-// so a filter built without a scope can never mean "all of them".
-type HeldFilter struct {
-	Forms FormScope
-	// HeldBefore, when set, keeps only spam that entered quarantine strictly
-	// before it, by quarantinedSinceExpr: when the message was held, on arrival or by
-	// someone marking it as spam, and not when it was submitted.
-	HeldBefore time.Time
-}
-
-// where is the one place a set-based held query's WHERE clause is built, so the
-// admin's empty-quarantine, the retention sweep, the MCP clear and the listing
-// a client reads before clearing cannot drift apart on what "held" or "older
-// than" means. (DeleteHeld, which deletes by id, builds its own.)
-func (f HeldFilter) where() (string, []any) {
-	clause, args := f.Forms.clause("form_id")
-	clause = " WHERE is_held = 1" + clause
-	if !f.HeldBefore.IsZero() {
-		clause += " AND " + quarantinedSinceExpr + " < ?"
-		args = append(args, sqliteTimestamp(f.HeldBefore))
-	}
-	return clause, args
-}
-
-// deleteHeldWhere deletes everything f selects on q and reports how many went.
-func deleteHeldWhere(q execQuerier, f HeldFilter) (int, error) {
-	where, args := f.where()
-	res, err := q.Exec("DELETE FROM submissions"+where, args...)
-	if err != nil {
-		return 0, err
-	}
-	n, err := res.RowsAffected()
-	if err != nil {
-		return 0, err
-	}
-	return int(n), nil
-}
-
-// CountMismatchError is ClearHeld refusing: the quarantine does not hold the
-// number of submissions the caller expected, so nothing was deleted.
-type CountMismatchError struct {
-	Expected, Actual int
-}
-
-func (e *CountMismatchError) Error() string {
-	return fmt.Sprintf("quarantine holds %d matching submissions, not %d; nothing was deleted", e.Actual, e.Expected)
-}
-
-// ClearHeld deletes every held submission f selects, but only if there are
-// exactly expected of them, and reports how many went.
-//
-// The count and the delete share one transaction, which is the point of the
-// guard: if spam was held, restored or deleted after the caller counted, the
-// number it brings no longer matches and nothing goes. It is a check on the
-// count, not on identity — one restore and one arrival in between leave the
-// number unchanged — so it narrows the window; it does not prove the caller
-// saw every row. Quarantine can hold false positives, which is why a caller
-// should list with the same filter before clearing.
-func (s *Store) ClearHeld(f HeldFilter, expected int) (int, error) {
-	tx, err := s.conn().Begin()
-	if err != nil {
-		return 0, fmt.Errorf("clear held: begin: %w", err)
-	}
-	defer tx.Rollback() //nolint:errcheck // no-op once Commit succeeds
-
-	actual, err := countHeldWhere(tx, f)
-	if err != nil {
-		return 0, fmt.Errorf("clear held: count: %w", err)
-	}
-	if actual != expected {
-		return 0, &CountMismatchError{Expected: expected, Actual: actual}
-	}
-	n, err := deleteHeldWhere(tx, f)
-	if err != nil {
-		return 0, fmt.Errorf("clear held: delete: %w", err)
-	}
-	// The transaction holds the write lock from BEGIN, so these cannot differ.
-	// That rests on one DSN flag (_txlock=immediate); if it is ever lost, this
-	// refuses and rolls back rather than deleting a number nobody agreed to.
-	if n != actual {
-		return 0, fmt.Errorf("clear held: counted %d but deleted %d; nothing was committed", actual, n)
-	}
-	if err := tx.Commit(); err != nil {
-		return 0, fmt.Errorf("clear held: commit: %w", err)
-	}
-	return n, nil
-}
-
-// DeleteAllHeld empties the quarantine in one statement and reports how many
-// rows went.
-//
-// Enumerating ids to delete them all is both slower and bounded by SQLite's
-// parameter limit; a set-based DELETE has neither problem. The returned count is
-// what the operator is shown, so it must be the real RowsAffected rather than
-// the length of a list we happened to fetch first.
-func (s *Store) DeleteAllHeld() (int, error) {
-	n, err := deleteHeldWhere(s.conn(), HeldFilter{Forms: AllForms()})
-	if err != nil {
-		return 0, fmt.Errorf("delete all held: %w", err)
-	}
-	return n, nil
 }
 
 // PurgeHeldOlderThan deletes held submissions that entered quarantine before

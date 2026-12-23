@@ -1,0 +1,214 @@
+package main
+
+import (
+	"fmt"
+	"maps"
+	"slices"
+	"strings"
+	"testing"
+)
+
+// needNoQuestion are the addresses a form may send to without asking first,
+// each with why. "*" stands for what the page works out. A button that sends a
+// name and a value stands here with them, so that it excuses no other button of
+// its form. Whatever is not here asks, with data-confirm on the form or on every
+// button that sends it.
+var needNoQuestion = map[string]string{
+	"/admin/login":                        "signing in changes nothing",
+	"/admin/logout":                       "signing in again undoes it",
+	"/oauth/authorize action=approve":     "the page is the question: allow or deny",
+	"/oauth/authorize action=deny":        "the page is the question: allow or deny",
+	"/admin/forms/new":                    "adds a form, which can be deleted",
+	"/admin/forms/*/edit":                 "saves what was typed, which can be typed again",
+	"/admin/forms/*/test-webhook":         "sends a test message to the chat address, and changes nothing here",
+	"/admin/forms/*/read-all":             "marks messages as read, and loses none",
+	"/admin/waitlists/new":                "adds a waitlist, which can be deleted",
+	"/admin/waitlists/*/edit":             "saves what was typed, which can be typed again",
+	"/admin/waitlists/*/broadcast":        "with nobody on the waitlist it sends nothing; else it asks (TestItIsOnlyAskedWhatWillHappen)",
+	"/admin/quarantine/*/restore":         "moves a message to its inbox, and loses nothing",
+	"/admin/quarantine/*/report":          "moves a message to its inbox, and loses nothing",
+	"/admin/quarantine/picked do=restore": "moves messages to their inboxes, and loses nothing",
+	"/admin/rules":                        "adds a rule, which can be removed",
+	"/admin/rules/*/delete":               "removes a rule, which can be added again as it was",
+	"/admin/users/new":                    "adds a person, who can be removed",
+	"/admin/tokens":                       "adds a token, which can be revoked",
+	"/admin/account/password":             "asks for the password of today and the new one twice",
+}
+
+// unasked says which forms that change something could be sent without a
+// question, and what in noQuestion is there for no form. Every branch of every
+// template is read, the pieces for the side panel too.
+func unasked(templates, noQuestion map[string]string) []string {
+	var out []string
+	add := func(format string, args ...any) { out = append(out, fmt.Sprintf(format, args...)) }
+	excused := map[string]bool{}
+
+	type reading struct {
+		where    string
+		elements []element
+	}
+	var pages []reading
+	for _, file := range slices.Sorted(maps.Keys(templates)) {
+		defined, err := readTemplate(file, templates[file])
+		if err != nil {
+			add("%s: %v", file, err)
+			continue
+		}
+		for _, name := range slices.Sorted(maps.Keys(defined)) {
+			pages = append(pages, reading{file, defined[name]})
+		}
+	}
+
+	asks := func(el element) bool { return strings.TrimSpace(el.attr("data-confirm")) != "" }
+	sends := func(el element) bool {
+		if strings.EqualFold(el.attr("formmethod"), "dialog") && el.attr("formaction") == "" {
+			// It sends nothing. As the first of a form it keeps Enter on a tick box from
+			// sending it (T11's A10): a browser passes a disabled one over.
+			return false
+		}
+		kind := strings.ToLower(strings.TrimSpace(el.attr("type")))
+		return el.name == "button" && kind != "button" && kind != "reset" || el.name == "input" && (kind == "submit" || kind == "image")
+	}
+	for _, page := range pages {
+		joined := map[string][]element{} // the buttons that stand outside their form, by its id
+		ids := map[string]bool{}
+		for _, el := range page.elements {
+			if el.name == "form" {
+				ids[el.attr("id")] = true
+			}
+			if !sends(el) {
+				continue
+			}
+			for _, name := range []string{"formmethod", "formaction"} {
+				if el.attr(name) != "" {
+					add("%s: a button has %s: give it a form of its own, so that it can be read", page.where, name)
+				}
+			}
+			if id := el.attr("form"); id != "" {
+				joined[id] = append(joined[id], el)
+			} else if el.form == 0 {
+				add("%s: a button that sends a form stands in none: put it in the form, or name it with form=", page.where)
+			}
+		}
+		for id := range joined {
+			if !ids[id] {
+				add("%s: a button sends the form %q, which is not in the same piece", page.where, id)
+			}
+		}
+		for i, el := range page.elements {
+			method := strings.ToLower(strings.TrimSpace(el.attr("method")))
+			if el.name != "form" || method == "" || method == "get" || method == "dialog" {
+				continue
+			}
+			if asks(el) {
+				continue
+			}
+			buttons := slices.Clone(joined[el.attr("id")])
+			if el.attr("id") == "" {
+				buttons = nil
+			}
+			for _, in := range page.elements[i+1:] {
+				if in.form != el.form || in.name == "form" {
+					break
+				}
+				if sends(in) && in.attr("form") == "" {
+					buttons = append(buttons, in)
+				}
+			}
+			if len(buttons) == 0 {
+				buttons = []element{{}} // sent by Enter, or by a script
+			}
+			for _, b := range buttons {
+				if asks(b) {
+					continue
+				}
+				to := el.attr("action")
+				if name := b.attr("name"); name != "" {
+					to += " " + name + "=" + b.attr("value")
+				}
+				to = strings.ReplaceAll(to, workedOutMark, "*")
+				if _, ok := noQuestion[to]; ok {
+					excused[to] = true
+					continue
+				}
+				add("%s: the form that sends to %q asks nothing: put data-confirm on it, or say in needNoQuestion why it needs none", page.where, to)
+			}
+		}
+	}
+	for to, why := range noQuestion {
+		if !excused[to] {
+			add("needNoQuestion has %q, and no form without a question sends there: take it out", to)
+		}
+		if why == "" {
+			add("needNoQuestion has %q without a reason", to)
+		}
+	}
+	slices.Sort(out)
+	return slices.Compact(out)
+}
+
+// TestEveryFormThatChangesSomethingAsksFirst is T5-AC2, closed by default: a
+// new form asks, or stands in the list with its reason.
+func TestEveryFormThatChangesSomethingAsksFirst(t *testing.T) {
+	t.Parallel()
+	for _, problem := range unasked(shipped(t).templates, needNoQuestion) {
+		t.Errorf("T5-AC2 %s", problem)
+	}
+}
+
+func TestTheCheckOfTheQuestions(t *testing.T) { // T5-AC2
+	t.Parallel()
+	const asks = ` data-confirm="Sure?"`
+	for _, tc := range []struct {
+		name, page string
+		want       []string
+	}{
+		{"on the form", `<form method="POST" action="/x"` + asks + `><button>Go</button></form>`, nil},
+		{"on its only button", `<form method="POST" action="/x"><input name="a"><button` + asks + `>Go</button></form>`, nil},
+		{"on a button outside", `<form id="f" method="POST" action="/x"></form><button form="f"` + asks + `>Go</button>`, nil},
+		{"in the list", `<form method="POST" action="/free/{{.ID}}"><button>Go</button></form>`, nil},
+		{"a search, and a box that closes", `<form action="/s"><button>Go</button></form><form method="dialog"><button>No</button></form>`, nil},
+		{"nowhere", `<form method="POST" action="/x/{{.ID}}/delete"><button>Go</button></form>`, []string{`"/x/*/delete" asks nothing`}},
+		{"nowhere, in small letters and single quotes", `<FORM METHOD='post' ACTION='/x'><BUTTON>Go</BUTTON></FORM>`, []string{`"/x" asks nothing`}},
+		{"nowhere, and it sends to its own page", `<form method="POST"><button>Go</button></form>`, []string{`"" asks nothing`}},
+		{"empty", `<form method="POST" action="/x" data-confirm=" "><button>Go</button></form>`, []string{`"/x" asks nothing`}},
+		{"on one button of two", `<form method="POST" action="/x"><button` + asks + `>Go</button><input type="submit"></form>`, []string{`"/x" asks nothing`}},
+		{"on neither of two buttons, and the list has the address alone", `<form method="POST" action="/free/{{.ID}}"><button>Go</button><button name="do" value="delete">Delete</button></form>`, []string{`"/free/* do=delete" asks nothing`}},
+		{"on the button inside, not on the one outside", `<form id="f" method="POST" action="/x"><button` + asks + `>Go</button></form><button form="f">Go</button>`, []string{`"/x" asks nothing`}},
+		{"on a button that sends nothing", `<form method="POST" action="/x"><button type="button"` + asks + `>Go</button></form>`, []string{`"/x" asks nothing`}},
+		{"on every button but one that sends nothing", `<form id="f" method="POST" action="/x"><button formmethod="dialog" hidden></button></form><button form="f"` + asks + `>Go</button>`, nil},
+		{"on no button, and one sends nothing", `<form method="POST" action="/x"><button formmethod="dialog"></button><button>Go</button></form>`, []string{`"/x" asks nothing`}},
+		{"on every button but one that is disabled", `<form method="POST" action="/x"><button disabled>Go</button><button` + asks + `>Go</button></form>`, []string{`"/x" asks nothing`}},
+		{"a button that sends nothing at times", `<form method="POST" action="/x"` + asks + `><button formmethod="{{.M}}">Go</button></form>`, []string{"has formmethod"}},
+		{"a button that sends nothing, elsewhere", `<form method="POST" action="/x"` + asks + `><button formmethod="dialog" formaction="/y">Go</button></form>`, []string{"has formmethod", "has formaction"}},
+		{"on the next form", `<form method="POST" action="/x"><button>Go</button></form><form method="POST" action="/y"` + asks + `><button` + asks + `>Go</button></form>`, []string{`"/x" asks nothing`}},
+		{"in one branch", `<form method="POST" action="/x"{{if .A}}` + asks + `{{end}}><button>Go</button></form>`, []string{`"/x" asks nothing`}},
+		{"in a branch hardly ever taken", `{{if .A}}{{else if .B}}{{else}}<form method="POST" action="/x"><button>Go</button></form>{{end}}`, []string{`"/x" asks nothing`}},
+		{"in a piece", `{{define "drawer"}}<form method="POST" action="/x"><button>Go</button></form>{{end}}`, []string{`"/x" asks nothing`}},
+		{"a method worked out", `<form method="{{.M}}" action="/x"><button>Go</button></form>`, []string{`"/x" asks nothing`}},
+		{"a button that changes where it goes", `<form action="/s"><button formmethod="post" formaction="/x">Go</button></form>`, []string{"has formmethod", "has formaction"}},
+		{"a button in no form", `<button>Go</button>`, []string{"stands in none"}},
+		{"a button of a form that is elsewhere", `<button form="f"` + asks + `>Go</button>`, []string{`sends the form "f"`}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			got := unasked(map[string]string{"a.html": tc.page, "free.html": `<form method="POST" action="/free/{{.ID}}"><button>Go</button></form>`},
+				map[string]string{"/free/*": "it is free"})
+			for _, want := range tc.want {
+				if !slices.ContainsFunc(got, func(p string) bool { return strings.HasPrefix(p, "a.html: ") && strings.Contains(p, want) }) {
+					t.Errorf("T5-AC2 no problem says %q", want)
+				}
+			}
+			if len(got) != len(tc.want) {
+				t.Errorf("T5-AC2 %d problems, want %d:\n%s", len(got), len(tc.want), strings.Join(got, "\n"))
+			}
+		})
+	}
+	t.Run("an entry of the list no form needs, and one without a reason", func(t *testing.T) {
+		t.Parallel()
+		got := unasked(map[string]string{"a.html": `<form method="POST" action="/a"><button>Go</button></form>`}, map[string]string{"/a": "", "/gone": "it was free"})
+		if len(got) != 2 || !strings.Contains(got[0], `"/a" without a reason`) || !strings.Contains(got[1], `"/gone", and no form`) {
+			t.Errorf("T5-AC2 got %q", got)
+		}
+	})
+}

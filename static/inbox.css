@@ -1,0 +1,130 @@
+/* A form's inbox, one message, and search: the Pages section goes on. */
+
+/* A form's inbox */
+.inbox-head { flex-wrap: nowrap; }
+.inbox-head .page-head { min-width: 0; }
+@media (max-width: 640px) {
+  /* The title and the button share a line; the address stands under them. */
+  .inbox-head { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px 10px; }
+  .inbox-head .page-head, .inbox-head .page-head > div { display: contents; }
+  .inbox-head h1 { grid-row: 1; grid-column: 1; align-self: center; }
+  .inbox-head form { grid-row: 1; grid-column: 2; }
+  .inbox-head .tag { grid-column: 1 / -1; justify-self: start; }
+}
+.number-strip-3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.number-strip-3 :is(.number-value, .number-sub) { overflow-wrap: anywhere; hyphens: auto; }
+.unread-dot { width: 7px; height: 7px; flex: none; border-radius: 50%; }
+.card-list { container-type: inline-size; }
+.card .bar .btn-danger { background: none; }
+/* The two lists with a bar over them, an inbox and the quarantine. */
+.list-rows { table-layout: fixed; }
+.list-rows th.cell-tick { width: 34px; }
+.list-rows .person-text { flex: 1; }
+.list-inbox th.cell-from { width: 27%; }
+.list-inbox th.cell-signals { width: 118px; }
+.list-inbox th.cell-when { width: 106px; }
+.list-inbox th.cell-delete { width: 44px; }
+.list-inbox .cell-preview { color: var(--quiet); }
+.list-inbox .cell-when { font-size: 13px; }
+.list-inbox .cell-signals .cluster { gap: 6px; }
+.list-inbox .cell-signals .tag { white-space: normal; }
+/* Rows of one height, also for one without an address. */
+.list-inbox .person { min-height: 42px; }
+/* The tags get what they need on one line, and the preview the rest. */
+@container (min-width: 680px) {
+  .list-inbox th.cell-from { width: 22%; }
+  .list-inbox th.cell-signals { width: 196px; }
+  .list-inbox .cell-signals .tag { white-space: nowrap; }
+}
+/* A wide card: the columns of the picture. */
+@container (min-width: 1040px) {
+  .list-inbox th.cell-from { width: 20%; }
+  .list-inbox th.cell-signals { width: 25%; }
+  .list-inbox th.cell-when { width: 12%; }
+}
+@media (max-width: 640px) {
+  .number-strip-3 > .card { padding: 16px 12px 16px 16px; }
+  /* A finger's width, with the count 10px from the box: the box lies over it. */
+  .card-list .field-tick { min-width: 44px; }
+  .card-list .bar .field-tick { margin-right: -26px; position: relative; z-index: 1; }
+}
+/* Stacked (parts.css), a message reads from top to bottom. */
+@container main (width <= 640px) {
+  .list-inbox tbody tr { grid-template-areas: "tick from when" "tick preview preview" "tick signals bin"; padding: 12px 0; }
+  .list-inbox td { padding: 2px 0; }
+  /* The box stands at the card's edge and keeps a finger's width. */
+  .list-inbox .cell-tick .field-tick { margin-right: -18px; }
+  .list-inbox .person { gap: 7px; min-height: 0; }
+  /* In line with the name and the address, which stand beside the dot. */
+  .list-inbox .cell-preview { grid-area: preview; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; margin-left: 14px; white-space: normal; overflow-wrap: anywhere; }
+  .list-inbox .cell-signals { margin-left: 14px; }
+  .list-inbox .cell-signals .tag { white-space: nowrap; }
+  .list-inbox .cell-when { grid-area: when; }
+  /* A mouse keeps its bin beside a narrow column; a phone has none (below). */
+  .list-inbox td.cell-delete { grid-area: bin; justify-self: end; }
+  .list-inbox .cell-delete .btn { width: 44px; min-height: 44px; }
+  /* The address is cut; a name is said whole, as in the quarantine, so that the
+     ring of its link stands around all of it. */
+  .list-inbox .person-email.truncate { white-space: nowrap; }
+}
+/* No bin on a phone's row: a message is deleted by ticking it, or where it is
+   read. After the block above, which it overrides. */
+@media (max-width: 640px) {
+  .list-inbox tbody tr { grid-template-areas: "tick from when" "tick preview preview" "tick signals signals"; }
+  .list-inbox td.cell-delete { display: none; }
+}
+
+/* One message */
+.card-message { max-width: 720px; }
+/* A card that holds a message runs to its own edges, with room under the last box. */
+.card:has(> .drawer-body) { padding: 0 0 22px; gap: 0; }
+.btn-back { max-width: 100%; }
+.drawer-scroll { flex: 1; min-height: 0; overflow-y: auto; padding-bottom: 22px; scroll-padding-top: 80px; }
+.drawer-toolbar { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; padding: 14px 18px; position: sticky; top: 0; z-index: 2; background: var(--sheet); border-radius: inherit; }
+.drawer-steps { gap: 4px; }
+@media (min-width: 641px) {
+  /* As in the picture: round buttons, the two steps a size smaller. */
+  .drawer-toolbar .btn-icon { min-height: 38px; }
+  .drawer-toolbar .btn-icon.sm { width: 32px; min-height: 32px; }
+}
+.drawer-steps .dim { font-size: 13px; margin-left: 4px; }
+.drawer-body { padding: 26px 28px 10px; }
+.drawer-body > .hr { margin: 18px 0; }
+.message-head { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 8px 14px; }
+.message-head .person { flex: 1 1 240px; align-items: flex-start; }
+.message-head h1.person-name, .message-head h2.person-name { font-size: 18px; font-weight: 550; letter-spacing: -.02em; color: var(--ink); }
+.message-head .person-email { font-size: 13.5px; }
+.message-when { text-align: right; font-size: 13px; }
+.message-when .mono { font-size: 12.5px; }
+.message-fields .field-grid + .message-label { margin-top: 18px; }
+.message-label { margin-bottom: 7px; }
+.message-fields .panel-box { margin-bottom: 18px; }
+.message-fields .code, .message-check .code, .held-card .code { white-space: pre-wrap; overflow-wrap: anywhere; }
+.message-check { margin: 12px 22px 0; }
+.panel-box .rule-box, .panel-box .notice { margin-top: 10px; }
+.panel-box .rule-head > .tag { margin-left: auto; }
+.rule-box .code-row { margin-top: 5px; }
+.field-grid { display: grid; grid-template-columns: minmax(0, 130px) minmax(0, 1fr); gap: 10px 18px; }
+.field-key { font-size: 13px; color: var(--quiet); padding-top: 2px; overflow-wrap: anywhere; }
+.field-val { font-size: 15px; white-space: pre-wrap; overflow-wrap: anywhere; }
+/* On a phone, a value that does not fit beside its label starts on a line of its
+   own, and is broken only if it is longer than that. */
+@media (max-width: 640px) {
+  .field-grid { display: flex; flex-wrap: wrap; row-gap: 8px; }
+  .field-grid > .field-key { flex: 0 0 130px; }
+  .field-grid > .field-val { flex: 1 0 auto; min-width: calc(100% - 148px); max-width: 100%; }
+}
+.locked { overflow: hidden; }
+@media (max-width: 640px) {
+  .drawer-toolbar { gap: 6px; }
+  /* Under the name, and in line with it. */
+  .message-when { text-align: left; padding-left: 51px; }
+}
+
+/* Search */
+.result-form { display: block; flex: 0 1 auto; max-width: 40%; }
+.empty-wide:not([hidden]) { display: block; }
+@media (max-width: 640px) {
+  .empty .empty-wide { display: none; }
+  .recent-row { min-height: 44px; }
+}

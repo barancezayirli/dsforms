@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/barancezayirli/dsforms/internal/screen/internal/addr"
+	"github.com/barancezayirli/formward/internal/screen/internal/addr"
 	"time"
 )
 

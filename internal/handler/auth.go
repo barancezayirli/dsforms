@@ -1,15 +1,17 @@
 package handler
 
 import (
+	"errors"
 	"log"
 	"net/http"
 	"net/url"
 	"time"
 
-	"github.com/barancezayirli/dsforms/internal/auth"
-	"github.com/barancezayirli/dsforms/internal/ratelimit"
-	"github.com/barancezayirli/dsforms/internal/store"
-	"github.com/barancezayirli/dsforms/internal/urlsafe"
+	"github.com/barancezayirli/formward/internal/auth"
+	"github.com/barancezayirli/formward/internal/flash"
+	"github.com/barancezayirli/formward/internal/ratelimit"
+	"github.com/barancezayirli/formward/internal/store"
+	"github.com/barancezayirli/formward/internal/urlsafe"
 )
 
 // AuthStore is what login and logout need from storage.
@@ -19,7 +21,7 @@ import (
 // nobody asked for.
 type AuthStore interface {
 	CheckPassword(username, password string) (store.User, error)
-	CreateSession(userID string, expiry time.Duration) (string, error)
+	CreateSession(u store.User, expiry time.Duration) (string, error)
 	DeleteSession(token string) error
 }
 
@@ -37,12 +39,23 @@ type AuthHandler struct {
 // cached for a year and go stale on the next upgrade.
 type LoginData struct {
 	LoginError bool
+	// Failed means the sign-in could not be finished, whatever was typed.
+	Failed bool
+	// Locked means too many wrong tries came from this address.
+	Locked bool
 	// LogoutIncomplete means the last logout could not delete the session
 	// server-side, so the token it issued is still accepted until it expires.
 	LogoutIncomplete bool
-	AssetVer         string
-	Version          string
-	Host             string
+	// PasswordChanged means the password page sent the person here to sign in
+	// with the new password.
+	PasswordChanged bool
+	// Restored means that this browser restored a copy, which signed it out.
+	Restored bool
+	// Username is the name still typed in.
+	Username string
+	AssetVer string
+	Version  string
+	Host     string
 	// Next is where to go after signing in, already checked to be a path on
 	// this server. Empty means the default landing page.
 	Next string
@@ -63,23 +76,26 @@ func loginNext(raw string) string {
 
 // LoginPage renders the login form.
 //
-// It reads ?error=1 and ?logout=incomplete from the query string. Both are
-// signals from a redirect rather than state, which is why they are parameters
-// and not a flash: the login page is reached while logged out, and the flash
-// cookie is read by the shell that this page deliberately does not render.
+// ?error=1, ?logout=incomplete and ?password=changed are signals from a
+// redirect rather than state, which is why they are parameters and not a
+// flash: the login page is reached while logged out, and the flash cookie is
+// read by the shell that this page deliberately does not render. Each picks a
+// fixed notice; no text from the address is shown.
 func (h *AuthHandler) LoginPage(w http.ResponseWriter, r *http.Request) {
-	data := LoginData{
-		LoginError:       r.URL.Query().Get("error") == "1",
-		LogoutIncomplete: r.URL.Query().Get("logout") == "incomplete",
-		AssetVer:         h.AssetVer,
-		Version:          h.Version,
-		Host:             r.Host,
-		Next:             loginNext(r.URL.Query().Get("next")),
-	}
-	if err := h.Templates["login.html"].Execute(w, data); err != nil {
-		log.Printf("login template error: %v", err)
-		http.Error(w, "internal error", http.StatusInternalServerError)
-	}
+	data := h.loginData(r)
+	q := r.URL.Query()
+	data.LoginError = q.Get("error") == "1"
+	data.LogoutIncomplete = q.Get("logout") == "incomplete"
+	data.PasswordChanged = q.Get("password") == "changed"
+	// Said once: reading it removes it.
+	// Any other message waits for someone to be signed in.
+	data.Restored = flash.Take(r, w, h.SecretKey, restored)
+	h.show(w, "login.html", http.StatusOK, data)
+}
+
+// loginData is what the sign-in page shows in every state.
+func (h *AuthHandler) loginData(r *http.Request) LoginData {
+	return LoginData{AssetVer: h.AssetVer, Version: h.Version, Host: r.Host, Next: loginNext(r.FormValue("next"))}
 }
 
 // LoginSubmit processes a login form submission.
@@ -87,51 +103,82 @@ func (h *AuthHandler) LoginPage(w http.ResponseWriter, r *http.Request) {
 //  1. Extract IP via ExtractIP(r)
 //  2. If LoginGuard.IsLocked(ip) → 429
 //  3. Parse form: username, password
-//  4. Call store.CheckPassword(username, password)
-//  5. On failure: guard.RecordFailure(ip), redirect to /admin/login?error=1
-//  6. On success: guard.RecordSuccess(ip), create session cookie, redirect to
+//  4. Call store.CheckPassword, then store.CreateSession
+//  5. ErrWrongPassword from either: guard.RecordFailure(ip), redirect to
+//     /admin/login?error=1
+//  6. Any other error from either: the page says that something went wrong,
+//     status 500, and the guard is left as it was
+//  7. On success: guard.RecordSuccess(ip), set the session cookie, redirect to
 //     next if it is a local path, else /admin/forms
 func (h *AuthHandler) LoginSubmit(w http.ResponseWriter, r *http.Request) {
 	ip := ExtractIP(r)
 	next := loginNext(r.FormValue("next"))
-	// A failed attempt keeps next, so a mistyped password does not lose the
-	// authorization the operator was in the middle of.
-	failed := "/admin/login?error=1"
-	if next != "" {
-		failed += "&next=" + url.QueryEscape(next)
-	}
 
 	if h.LoginGuard.IsLocked(ip) {
-		http.Error(w, "Too many failed attempts. Try again in 15 minutes.", http.StatusTooManyRequests)
+		data := h.loginData(r)
+		data.Locked = true
+		h.show(w, "login.html", http.StatusTooManyRequests, data)
 		return
 	}
 
 	username := r.FormValue("username")
 	password := r.FormValue("password")
 
+	var token string
 	user, err := h.Store.CheckPassword(username, password)
-	if err != nil {
+	if err == nil {
+		token, err = h.Store.CreateSession(user, 30*24*time.Hour)
+	}
+	if errors.Is(err, store.ErrWrongPassword) {
 		h.LoginGuard.RecordFailure(ip)
+		// A failed attempt keeps next, so a mistyped password does not lose the
+		// authorization the operator was in the middle of.
+		failed := "/admin/login?error=1"
+		if next != "" {
+			failed += "&next=" + url.QueryEscape(next)
+		}
 		http.Redirect(w, r, failed, http.StatusFound)
+		return
+	}
+	if err != nil {
+		// Neither the name nor the password goes to the log.
+		log.Printf("login: could not sign in: %v", err)
+		data := h.loginData(r)
+		data.Failed, data.Username = true, username
+		h.show(w, "login.html", http.StatusInternalServerError, data)
 		return
 	}
 
 	h.LoginGuard.RecordSuccess(ip)
-	token, err := h.Store.CreateSession(user.ID, 30*24*time.Hour)
-	if err != nil {
-		log.Printf("login: failed to create session: %v", err)
-		http.Redirect(w, r, failed, http.StatusFound)
-		return
-	}
 	cookie := auth.CreateSessionCookie(token, h.BaseURL)
 	http.SetCookie(w, cookie)
+	// The new session stands whether or not the old one could be ended.
+	if err := h.endFromBefore(w, r); err != nil {
+		log.Printf("login: the session from before the new name was not ended: %v", err)
+	}
 	if next == "" {
 		next = "/admin/forms"
 	}
 	http.Redirect(w, r, next, http.StatusFound)
 }
 
-// Logout clears the session cookie and redirects to the login page.
+// endFromBefore expires the cookies a browser still has from before the new
+// name, and ends the session in one of them, which nothing else would.
+func (h *AuthHandler) endFromBefore(w http.ResponseWriter, r *http.Request) error {
+	var err error
+	for _, name := range []string{auth.OldCookieName, flash.OldCookieName} {
+		c, missing := r.Cookie(name)
+		if missing != nil {
+			continue
+		}
+		http.SetCookie(w, &http.Cookie{Name: name, Path: "/", MaxAge: -1})
+		if name == auth.OldCookieName && c.Value != "" {
+			err = h.Store.DeleteSession(c.Value)
+		}
+	}
+	return err
+}
+
 // Logout ends the session, and says so plainly when it cannot.
 //
 // The delete used to be called bare, with the error dropped. The cookie was
@@ -146,15 +193,12 @@ func (h *AuthHandler) LoginSubmit(w http.ResponseWriter, r *http.Request) {
 func (h *AuthHandler) Logout(w http.ResponseWriter, r *http.Request) {
 	http.SetCookie(w, auth.ClearSessionCookie())
 
-	token, _ := auth.GetSessionToken(r)
-	if token == "" {
-		// No token to invalidate: nothing was claimed, so nothing is unmet.
-		http.Redirect(w, r, "/admin/login", http.StatusFound)
-		return
+	err := h.endFromBefore(w, r)
+	if token, _ := auth.GetSessionToken(r); token != "" {
+		err = errors.Join(err, h.Store.DeleteSession(token))
 	}
-
-	if err := h.Store.DeleteSession(token); err != nil {
-		// The token is still valid on the server and only the operator can act
+	if err != nil {
+		// A token is still valid on the server and only the operator can act
 		// on that — changing their password revokes every session they have.
 		// Telling them costs one query parameter; not telling them costs a live
 		// credential nobody knows about.

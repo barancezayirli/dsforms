@@ -1,16 +1,21 @@
 package handler
 
 import (
+	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
-	"github.com/barancezayirli/dsforms/internal/mail"
-	"github.com/barancezayirli/dsforms/internal/store"
+	"github.com/barancezayirli/formward/internal/letter"
+	"github.com/barancezayirli/formward/internal/mail"
+	"github.com/barancezayirli/formward/internal/store"
+	"github.com/barancezayirli/formward/internal/underway"
 	"github.com/go-chi/chi/v5"
 )
 
@@ -29,6 +34,15 @@ func setupWaitlistSubmit(t *testing.T) (*store.Store, *mail.MockMailer, *chi.Mux
 		ConfirmSubject: "You're in", ConfirmBody: "Hi {{email}}, #{{position}}",
 	})
 	return s, m, r
+}
+
+// typedOut is the body of a letter, its pieces put together.
+func typedOut(l letter.Letter) string {
+	var b strings.Builder
+	for _, s := range l.Body {
+		b.WriteString(s.Text)
+	}
+	return b.String()
 }
 
 func postWaitlist(r *chi.Mux, id string, form url.Values, accept string) *httptest.ResponseRecorder {
@@ -94,7 +108,7 @@ func TestWaitlistSubmitJSONSuccess(t *testing.T) {
 	if !m.Wait(time.Second) || m.SendMailCount() != 1 {
 		t.Errorf("expected one confirmation email, got %d", m.SendMailCount())
 	}
-	if m.SentMails[0].To != "a@x.com" || !strings.Contains(m.SentMails[0].Body, "#1") {
+	if m.SentMails[0].To != "a@x.com" || !strings.Contains(typedOut(m.SentMails[0].Letter), "#1") {
 		t.Errorf("confirmation mail = %+v, want To a@x.com body with #1", m.SentMails[0])
 	}
 }
@@ -115,6 +129,43 @@ func TestWaitlistSubmitDuplicateNoSecondEmail(t *testing.T) {
 	}
 	if m.SendMailCount() != 1 {
 		t.Errorf("SendMailCount = %d, want 1 (no email on duplicate)", m.SendMailCount())
+	}
+}
+
+// Whoever joins again in other capitals is answered as if they had typed the address as it
+// is there, and gets no second email.
+func TestJoiningAgainInOtherCapitalsIsJoiningAgain(t *testing.T) { // L2
+	t.Parallel()
+	answers := map[string]string{}
+	for _, again := range []string{"Ann@Example.com", "ann@example.com", "ANN@EXAMPLE.COM", "Ann <ann@example.COM>"} {
+		s, m, _ := setupWaitlistSubmit(t)
+		work := new(underway.Work)
+		h := &WaitlistSubmitHandler{Store: s, Mailer: m, BaseURL: "https://example.com", Work: work}
+		r := chi.NewRouter()
+		r.Post("/w/{waitlistID}", h.Handle)
+		post := func(email, accept string) string {
+			w := postWaitlist(r, "wl", url.Values{"email": {email}, "name": {"Ann"}}, accept)
+			return fmt.Sprint(w.Code, " ", w.Header().Get("Location"), " ", w.Body)
+		}
+		post("zoe@example.com", "")
+		post("Ann@Example.com", "")
+		answers[again] = post(again, "application/json") + post(again, "")
+		if said := answers[again]; said != answers["Ann@Example.com"] || !strings.Contains(said, `"already_joined":true`) {
+			t.Errorf("L2 %s is answered\n%s\nand the address as it is there\n%s", again, said, answers["Ann@Example.com"])
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+		defer cancel()
+		if left := work.Wait(ctx); left != nil {
+			t.Fatalf("still sending after a minute: %v", left)
+		}
+		var to []string
+		for _, sent := range m.SentMails {
+			to = append(to, sent.To)
+		}
+		slices.Sort(to)
+		if want := []string{"Ann@Example.com", "zoe@example.com"}; !slices.Equal(to, want) {
+			t.Errorf("L2 with %s joining again the confirmations go to %q, want %q", again, to, want)
+		}
 	}
 }
 
@@ -164,33 +215,6 @@ func TestWaitlistSubmitNormalizesEmail(t *testing.T) {
 	}
 }
 
-func TestSubstituteVars(t *testing.T) {
-	t.Parallel()
-	vars := map[string]string{"email": "a@x.com", "name": "Al", "position": "42"}
-	cases := map[string]string{
-		"Hi {{name}}":                "Hi Al",
-		"{{email}} is #{{position}}": "a@x.com is #42",
-		"no tokens here":             "no tokens here",
-		"{{unknown}} stays":          "{{unknown}} stays",
-		"{{name}} and {{name}}":      "Al and Al",
-	}
-	for in, want := range cases {
-		if got := substituteVars(in, vars); got != want {
-			t.Errorf("substituteVars(%q) = %q, want %q", in, got, want)
-		}
-	}
-}
-
-func TestSubstituteVarsNoTemplateInjection(t *testing.T) {
-	t.Parallel()
-	// A signup-supplied name containing template-like text must NOT be re-evaluated.
-	vars := map[string]string{"email": "a@x.com", "name": "{{email}}", "position": "1"}
-	got := substituteVars("Hi {{name}}", vars)
-	if got != "Hi {{email}}" {
-		t.Errorf("substituteVars should not recursively expand injected tokens; got %q", got)
-	}
-}
-
 // The waitlist honours _redirect and had no test for it at all, in either
 // branch. Both exits are covered here because both call http.Redirect directly
 // rather than going through submit.go's respondSuccess.
@@ -221,8 +245,8 @@ func TestWaitlistSubmitHoneypotRedirectOffOriginRefused(t *testing.T) {
 		"_redirect": {"https://evil.example.net/phish"},
 	}
 	w := postWaitlist(r, "wl", form, "")
-	if loc := w.Header().Get("Location"); loc != "https://example.com/joined" {
-		t.Errorf("Location = %q, want the configured redirect — the honeypot branch "+
+	if loc := w.Header().Get("Location"); loc != "https://example.com/joined?position=1" {
+		t.Errorf("Location = %q, want the configured redirect, with the place it would have had — the honeypot branch "+
 			"calls http.Redirect on its own and needs the same rule", loc)
 	}
 }

@@ -1,12 +1,15 @@
 package auth
 
 import (
+	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
-	"github.com/barancezayirli/dsforms/internal/store"
+	"github.com/barancezayirli/formward/internal/store"
 )
 
 func TestCreateSessionCookieAttributes(t *testing.T) {
@@ -40,6 +43,25 @@ func TestCreateSessionCookieSecureFalseHTTP(t *testing.T) {
 	c := CreateSessionCookie("token", "http://localhost")
 	if c.Secure {
 		t.Error("Secure = true for http")
+	}
+}
+
+// TestTheSessionCookieHasTheNewName is GRD-D5: the old one is not read.
+func TestTheSessionCookieHasTheNewName(t *testing.T) {
+	t.Parallel()
+	for _, c := range []*http.Cookie{CreateSessionCookie("token", "https://example.com"), ClearSessionCookie()} {
+		if c.Name != "formward_session" {
+			t.Errorf("GRD-D5 the cookie is named %q, want formward_session", c.Name)
+		}
+	}
+	req := httptest.NewRequest("GET", "/", nil)
+	req.AddCookie(&http.Cookie{Name: OldCookieName, Value: "old"})
+	if token, ok := GetSessionToken(req); ok {
+		t.Errorf("GRD-D5 the old cookie alone gives the token %q", token)
+	}
+	req.AddCookie(&http.Cookie{Name: "formward_session", Value: "new"})
+	if token, _ := GetSessionToken(req); token != "new" {
+		t.Errorf("GRD-D5 beside the old cookie the token is %q, want new", token)
 	}
 }
 
@@ -90,9 +112,9 @@ func TestRequireAuthValidSession(t *testing.T) {
 	t.Parallel()
 	s, _ := store.New(":memory:")
 	admin, _ := s.GetUserByUsername("admin")
-	token, _ := s.CreateSession(admin.ID, 30*24*time.Hour)
+	token, _ := s.CreateSession(admin, 30*24*time.Hour)
 
-	handler := RequireAuth(s)(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	handler := RequireAuth(s, nil)(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		u, ok := UserFromContext(r.Context())
 		if !ok {
 			t.Fatal("no user in context")
@@ -115,7 +137,7 @@ func TestRequireAuthValidSession(t *testing.T) {
 func TestRequireAuthInvalidToken(t *testing.T) {
 	t.Parallel()
 	s, _ := store.New(":memory:")
-	handler := RequireAuth(s)(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	handler := RequireAuth(s, nil)(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusOK)
 	}))
 	req := httptest.NewRequest("GET", "/admin/forms", nil)
@@ -137,7 +159,7 @@ func TestRequireAuthInvalidToken(t *testing.T) {
 func TestRequireAuthNoCookie(t *testing.T) {
 	t.Parallel()
 	s, _ := store.New(":memory:")
-	handler := RequireAuth(s)(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	handler := RequireAuth(s, nil)(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusOK)
 	}))
 	req := httptest.NewRequest("GET", "/admin/forms", nil)
@@ -152,8 +174,8 @@ func TestRequireAuthExpiredSession(t *testing.T) {
 	t.Parallel()
 	s, _ := store.New(":memory:")
 	admin, _ := s.GetUserByUsername("admin")
-	token, _ := s.CreateSession(admin.ID, -1*time.Hour) // already expired
-	handler := RequireAuth(s)(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	token, _ := s.CreateSession(admin, -1*time.Hour) // already expired
+	handler := RequireAuth(s, nil)(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusOK)
 	}))
 	req := httptest.NewRequest("GET", "/admin/forms", nil)
@@ -169,9 +191,9 @@ func TestRequireAuthDeletedSession(t *testing.T) {
 	t.Parallel()
 	s, _ := store.New(":memory:")
 	admin, _ := s.GetUserByUsername("admin")
-	token, _ := s.CreateSession(admin.ID, 30*24*time.Hour)
+	token, _ := s.CreateSession(admin, 30*24*time.Hour)
 	s.DeleteSession(token) // simulate logout
-	handler := RequireAuth(s)(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	handler := RequireAuth(s, nil)(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusOK)
 	}))
 	req := httptest.NewRequest("GET", "/admin/forms", nil)
@@ -196,7 +218,7 @@ func TestRequireAuthAnswers401ToFragmentRequests(t *testing.T) {
 		t.Fatalf("store.New: %v", err)
 	}
 
-	handler := RequireAuth(s)(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	handler := RequireAuth(s, nil)(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusOK)
 	}))
 
@@ -258,7 +280,7 @@ func TestRequireAuthRemembersWhereAGetWasGoing(t *testing.T) {
 	if err != nil {
 		t.Fatalf("store.New: %v", err)
 	}
-	handler := RequireAuth(s)(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	handler := RequireAuth(s, nil)(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusOK)
 	}))
 
@@ -278,5 +300,64 @@ func TestRequireAuthRemembersWhereAGetWasGoing(t *testing.T) {
 				t.Errorf("Location = %q, want %q", loc, tc.want)
 			}
 		})
+	}
+}
+
+// failingSessions is a store that answers for each session with one error, and
+// for who it is of with another.
+type failingSessions struct{ session, err error }
+
+func (f failingSessions) GetSession(string) (string, error)      { return "u1", f.session }
+func (f failingSessions) GetUserByID(string) (store.User, error) { return store.User{ID: "u1"}, f.err }
+
+// A session alone lets nobody in: the account behind it has to be there. What is
+// gone signs the browser out; what can't be read now leaves it signed in.
+func TestASessionWhoseUserCantBeReadLetsNobodyIn(t *testing.T) { // T15-AC2
+	t.Parallel()
+	down := fmt.Errorf("get session: %w", errors.New("zz-disk is gone"))
+	gone := fmt.Errorf("get session: %w", store.ErrNotFound)
+	for _, tt := range []struct {
+		name, fragment string
+		session, user  error
+		code           int
+		inside, kept   bool // the page was reached; the cookie stays
+	}{
+		{"the user is there", "", nil, nil, http.StatusOK, true, true},
+		{"the session is gone", "", gone, nil, http.StatusFound, false, false},
+		{"the user is gone", "", nil, gone, http.StatusFound, false, false},
+		{"the session can't be read", "", down, nil, http.StatusServiceUnavailable, false, true},
+		{"the user can't be read", "", nil, down, http.StatusServiceUnavailable, false, true},
+		{"a part of a page, and the session is gone", "1", gone, nil, http.StatusUnauthorized, false, false},
+		{"a part of a page, and the user is gone", "1", nil, gone, http.StatusUnauthorized, false, false},
+		{"a part of a page, and the session can't be read", "1", down, nil, http.StatusServiceUnavailable, false, true},
+		{"a part of a page, and the user can't be read", "1", nil, down, http.StatusServiceUnavailable, false, true},
+	} {
+		inside := false
+		page := RequireAuth(failingSessions{tt.session, tt.user}, nil)(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			inside = true
+		}))
+		r := httptest.NewRequest("GET", "/admin/forms", nil)
+		r.AddCookie(&http.Cookie{Name: CookieName, Value: "token"})
+		if tt.fragment != "" {
+			r.Header.Set("X-Fragment", tt.fragment)
+		}
+		w := httptest.NewRecorder()
+		page.ServeHTTP(w, r)
+		if inside != tt.inside || w.Code != tt.code {
+			t.Errorf("T15-AC2 %s: the page was reached: %v (%d), want %v (%d)", tt.name, inside, w.Code, tt.inside, tt.code)
+		}
+		want := ""
+		if tt.code == http.StatusFound {
+			want = "/admin/login?next=%2Fadmin%2Fforms"
+		}
+		if to := w.Header().Get("Location"); to != want {
+			t.Errorf("T15-AC2 %s: sent to %q, want %q", tt.name, to, want)
+		}
+		if kept := len(w.Result().Cookies()) == 0; kept != tt.kept {
+			t.Errorf("T15-AC2 %s: the browser keeps its session: %v, want %v", tt.name, kept, tt.kept)
+		}
+		if said := w.Body.String(); strings.Contains(said, "zz-disk") || tt.code >= 400 && strings.TrimSpace(said) == "" {
+			t.Errorf("T15-AC2 %s: it says %q, want words, and not the database's own", tt.name, said)
+		}
 	}
 }

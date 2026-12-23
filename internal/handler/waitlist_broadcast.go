@@ -1,0 +1,325 @@
+package handler
+
+import (
+	"errors"
+	"fmt"
+	"log"
+	"net/http"
+	"regexp"
+	"strconv"
+	"strings"
+
+	"github.com/barancezayirli/formward/internal/sender"
+	"github.com/barancezayirli/formward/internal/store"
+	"github.com/go-chi/chi/v5"
+	"github.com/google/uuid"
+)
+
+// Writing to the people of a waitlist, and how it went.
+
+type broadcastNewData struct {
+	PageData
+	Waitlist   store.Waitlist
+	EntryCount figure
+	Broadcasts []store.BroadcastSummary
+	// BroadcastsUnread says that what was sent before can't be read.
+	BroadcastsUnread bool
+	Subject          string
+	Body             string
+	// Error is why nothing was sent, when no field is the reason.
+	Error string
+
+	// RecipientCountKnown suppresses the count rather than rendering 0 into a
+	// confirmation dialog that says the send cannot be recalled.
+	RecipientCountKnown bool
+	// NoMail says that no mail server is set up.
+	NoMail bool
+	mistakes
+}
+
+// Counted is what the form carries of the number of people that the page shows,
+// so that a send to another number is stopped.
+func (d broadcastNewData) Counted() string {
+	if !d.RecipientCountKnown {
+		return everyone
+	}
+	return strconv.Itoa(int(d.EntryCount))
+}
+
+// everyone is what the form carries when the number can't be read.
+const everyone = "everyone"
+
+// Whom is who a send goes to, as the button and the question say it. A
+// waitlist without people has no number to say.
+func (d broadcastNewData) Whom() string {
+	if !d.RecipientCountKnown || d.Nobody() {
+		return "everyone"
+	}
+	return counted(int(d.EntryCount), "person", "people")
+}
+
+// Nobody says that there is nobody to send to.
+func (d broadcastNewData) Nobody() bool { return d.RecipientCountKnown && d.EntryCount == 0 }
+
+// SubjectFocus says whether the focus belongs on the subject.
+func (d broadcastNewData) SubjectFocus() bool { return d.FirstOrNone("subject") }
+
+// compose is the page to write to a waitlist, with what was typed. A part of it
+// that can't be read is said to be that, never to be nothing.
+func (h *WaitlistHandler) compose(w http.ResponseWriter, r *http.Request, wl store.Waitlist, subject, body string) broadcastNewData {
+	data := broadcastNewData{
+		PageData: h.Shell(w, r, "Write to everyone", "waitlists"),
+		Waitlist: wl, Subject: subject, Body: body,
+		EntryCount: h.people(wl.ID),
+		NoMail:     h.NoMail,
+	}
+	data.RecipientCountKnown = data.EntryCount != unknownFigure
+	past, err := h.Store.ListBroadcasts(wl.ID)
+	if err != nil {
+		log.Printf("broadcast page: list broadcasts %s: %v", wl.ID, err)
+	}
+	data.Broadcasts, data.BroadcastsUnread = past, err != nil
+	data.Degraded = data.Degraded || err != nil || !data.RecipientCountKnown
+	return data
+}
+
+// BroadcastPage renders the compose form plus past broadcasts.
+func (h *WaitlistHandler) BroadcastPage(w http.ResponseWriter, r *http.Request) {
+	if wl, ok := h.getWaitlistOr404(w, r, chi.URLParam(r, "id")); ok {
+		h.Render(w, "broadcast_new.html", h.compose(w, r, wl, "", ""))
+	}
+}
+
+// CreateBroadcast validates input, has the store queue it for those on the list, and wakes the worker.
+func (h *WaitlistHandler) CreateBroadcast(w http.ResponseWriter, r *http.Request) {
+	id := chi.URLParam(r, "id")
+	wl, ok := h.getWaitlistOr404(w, r, id)
+	if !ok {
+		return
+	}
+	subject, body := r.FormValue("subject"), r.FormValue("body")
+
+	var wrong mistakes
+	if sender.Blank(subject) {
+		wrong = append(wrong, mistake{"subject", "Type a subject."})
+	}
+	if sender.Blank(body) {
+		wrong = append(wrong, mistake{"body", "Type a text."})
+	}
+	if len(wrong) > 0 {
+		data := h.compose(w, r, wl, subject, body)
+		data.mistakes = wrong
+		h.Render(w, "broadcast_new.html", data)
+		return
+	}
+
+	// Nobody gets it whom the question did not count.
+	var shown *int
+	if said := r.FormValue("people"); said != everyone {
+		n, err := strconv.Atoi(said)
+		if err != nil {
+			n = -1 // no number of people: it matches none
+		}
+		shown = &n
+	}
+	b := store.Broadcast{ID: uuid.New().String(), WaitlistID: id, Subject: subject, Body: body}
+	n, err := h.Store.BroadcastToWaitlist(b, shown)
+	switch {
+	case errors.Is(err, store.ErrNobody):
+		data := h.compose(w, r, wl, subject, body)
+		data.Error = "This waitlist has no signups to send to."
+		h.Render(w, "broadcast_new.html", data)
+		return
+	case errors.Is(err, store.ErrCountChanged):
+		data := h.compose(w, r, wl, subject, body)
+		data.EntryCount, data.RecipientCountKnown = figure(n), true
+		data.Error = "Nothing was sent: the number of people has changed. It would go to " + counted(n, "person", "people") + " now."
+		h.Render(w, "broadcast_new.html", data)
+		return
+	case err != nil:
+		h.notSent(w, r, wl, subject, body, fmt.Errorf("broadcast create %s: %w", id, err))
+		return
+	}
+
+	if h.Broadcaster != nil {
+		h.Broadcaster.Notify()
+	}
+	http.Redirect(w, r, "/admin/waitlists/"+id+"/broadcasts/"+b.ID, http.StatusFound)
+}
+
+// notSent answers a send that failed, with what was typed.
+func (h *WaitlistHandler) notSent(w http.ResponseWriter, r *http.Request, wl store.Waitlist, subject, body string, err error) {
+	log.Print(err)
+	data := h.compose(w, r, wl, subject, body)
+	data.Error = "Nothing was sent. Try again."
+	h.send(w, "broadcast_new.html", "base", http.StatusInternalServerError, data)
+}
+
+// The page of an email lists the first of those it did not reach, and of each
+// reason its start: a mail server may say as much as it likes.
+const (
+	notReachedShown = 100
+	reasonShown     = 200
+)
+
+type broadcastDetailData struct {
+	PageData
+	Waitlist  store.Waitlist
+	Broadcast store.BroadcastSummary
+	// Tries is after how many of them an email is given up.
+	Tries int
+	// FailedAfter is the number of tries that is true of each who failed, or 0.
+	// TriesUnread says that it can't be read.
+	FailedAfter int
+	TriesUnread bool
+	NotSent     []store.Delivery
+	// NotSentUnread says that who it did not reach can't be read.
+	NotSentUnread bool
+}
+
+// GivenUp says after how many tries an email counts as failed, and no more than
+// is known: with someone failed, only a number that is true of every one of them.
+func (d broadcastDetailData) GivenUp() string {
+	n := d.Tries
+	if d.Broadcast.Failed > 0 {
+		switch {
+		case d.TriesUnread:
+			return ""
+		case d.FailedAfter == 0:
+			return "see why below"
+		}
+		n = d.FailedAfter
+	}
+	return "after " + counted(n, "try", "tries")
+}
+
+// State is the word beside the subject.
+func (d broadcastDetailData) State() string {
+	switch {
+	case d.Broadcast.Total == 0:
+		return "" // everyone it was for has left: nothing was or will be sent
+	case d.Broadcast.IsSending():
+		return "sending"
+	case d.Broadcast.Failed > 0:
+		return sender.Count(d.Broadcast.Failed) + " failed"
+	}
+	return "sent"
+}
+
+// StateIcon marks the word, so that it is not told by colour alone.
+func (d broadcastDetailData) StateIcon() string {
+	switch {
+	case d.Broadcast.IsSending(), d.Broadcast.Total == 0:
+		return ""
+	case d.Broadcast.Failed > 0:
+		return "warning"
+	}
+	return "check"
+}
+
+// Full is how full the bar is: all the way once nobody waits, whatever failed,
+// which the page says in figures.
+func (d broadcastDetailData) Full() int {
+	if d.Broadcast.Pending == 0 {
+		return 100
+	}
+	return d.Percent()
+}
+
+// Percent is how much of it has gone, for the bar.
+func (d broadcastDetailData) Percent() int { return Percent(d.Broadcast.Sent, d.Broadcast.Total) }
+
+// More is how many more were not reached than are listed.
+func (d broadcastDetailData) More() int {
+	if d.NotSentUnread {
+		return 0
+	}
+	return max(d.Broadcast.Failed-len(d.NotSent), 0)
+}
+
+// serverSaid is the reason of a send that the mail server itself answered: the
+// program's own words for the step it was at, and then the server's reply. The
+// plain form is how 1.3.0 wrote it down.
+var serverSaid = regexp.MustCompile(`(?s)^send mail: (?:(?:greeting|hello|start TLS|MAIL|RCPT|data|text|end of text|log in|the mail server refused the (?:email|login)): )?([0-9]{3}) (.*)$`)
+
+// whyNot is a kept reason as a person reads it. What is kept is the program's own
+// error, which stays as it is in the data file.
+func whyNot(kept string, tries int) string {
+	if m := serverSaid.FindStringSubmatch(kept); m != nil {
+		said := m[2]
+		// Some replies are kept in quotation marks, and a long one is cut.
+		if strings.HasPrefix(said, `"`) {
+			if plain, err := strconv.Unquote(said); err == nil {
+				said = plain
+			} else {
+				said = said[1:]
+			}
+		}
+		return "The mail server said: " + m[1] + " " + said
+	}
+	switch {
+	case kept == store.ReasonNoMailer:
+		return "Email sending isn't set up. Set SMTP_HOST to send email."
+	case strings.HasPrefix(kept, store.ReasonSentUnsaved):
+		if tries > 1 {
+			return "It was sent, but that could not be saved. It may have arrived more than once."
+		}
+		return "It was sent, but that could not be saved."
+	case strings.HasPrefix(kept, "send mail: reach the mail server"), strings.HasPrefix(kept, "send mail: dial "):
+		return "The mail server could not be reached."
+	case strings.HasPrefix(kept, "send mail: the address it goes to"):
+		return "An email can't be sent to this address."
+	case strings.HasSuffix(kept, "may have arrived."), kept == store.ReasonRestored:
+		return kept
+	}
+	return "The email could not be sent."
+}
+
+// startOf is the start of a reason, cut between letters.
+func startOf(reason string) string {
+	letters := []rune(reason)
+	if len(letters) <= reasonShown {
+		return reason
+	}
+	return string(letters[:reasonShown]) + "…"
+}
+
+// BroadcastDetail renders a single broadcast's progress.
+func (h *WaitlistHandler) BroadcastDetail(w http.ResponseWriter, r *http.Request) {
+	id := chi.URLParam(r, "id")
+	bid := chi.URLParam(r, "bid")
+	wl, ok := h.getWaitlistOr404(w, r, id)
+	if !ok {
+		return
+	}
+	sum, err := h.Store.GetBroadcastSummary(bid)
+	switch {
+	case errors.Is(err, store.ErrNotFound), err == nil && sum.WaitlistID != id:
+		h.NotFound(w, r)
+		return
+	case err != nil:
+		h.broke(w, fmt.Errorf("broadcast detail %s: %w", bid, err))
+		return
+	}
+
+	data := broadcastDetailData{
+		PageData: h.Shell(w, r, wl.Name, "waitlists"),
+		Waitlist: wl, Broadcast: sum, Tries: h.Tries,
+	}
+	if sum.Failed > 0 {
+		if data.FailedAfter, err = h.Store.FailedTries(bid); err != nil {
+			log.Printf("broadcast detail %s: tries: %v", bid, err)
+			data.TriesUnread, data.Degraded = true, true
+		}
+		list, err := h.Store.ListFailedDeliveries(bid, notReachedShown)
+		if err != nil {
+			log.Printf("broadcast detail %s: not reached: %v", bid, err)
+			data.NotSentUnread, data.Degraded = true, true
+		}
+		for i := range list {
+			list[i].Error = startOf(whyNot(list[i].Error, list[i].Attempts))
+		}
+		data.NotSent = list
+	}
+	h.Render(w, "broadcast_detail.html", data)
+}

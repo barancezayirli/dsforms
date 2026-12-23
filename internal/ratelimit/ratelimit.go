@@ -5,7 +5,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/barancezayirli/dsforms/internal/safe"
+	"github.com/barancezayirli/formward/internal/underway"
 )
 
 type bucket struct {
@@ -137,17 +137,9 @@ func (l *Limiter) cleanup(maxAge time.Duration) {
 	}
 }
 
-// StartCleanup runs a background goroutine that removes stale entries.
-//
-// Guarded per tick: an unrecovered panic in a goroutine takes the whole process
-// down, and the rate limiter dying should not take the HTTP server with it.
-func (l *Limiter) StartCleanup(interval, maxAge time.Duration) {
-	go func() {
-		ticker := time.NewTicker(interval)
-		for range ticker.C {
-			safe.Do("ratelimit: limiter cleanup", func() { l.cleanup(maxAge) })
-		}
-	}()
+// StartCleanup removes stale entries every interval, in the background.
+func (l *Limiter) StartCleanup(work *underway.Work, interval, maxAge time.Duration) {
+	work.Every("sweep", interval, func() { l.cleanup(maxAge) })
 }
 
 type loginState struct {
@@ -231,13 +223,7 @@ func (g *LoginGuard) cleanup(maxAge time.Duration) {
 	}
 }
 
-// StartCleanup runs a background goroutine that removes stale entries. Guarded
-// per tick, for the same reason as Limiter.StartCleanup.
-func (g *LoginGuard) StartCleanup(interval, maxAge time.Duration) {
-	go func() {
-		ticker := time.NewTicker(interval)
-		for range ticker.C {
-			safe.Do("ratelimit: login guard cleanup", func() { g.cleanup(maxAge) })
-		}
-	}()
+// StartCleanup removes stale entries every interval, in the background.
+func (g *LoginGuard) StartCleanup(work *underway.Work, interval, maxAge time.Duration) {
+	work.Every("sweep", interval, func() { g.cleanup(maxAge) })
 }

@@ -27,7 +27,11 @@ import (
 	"go/ast"
 	"go/parser"
 	"go/token"
+	"go/types"
 	"io/fs"
+	"os"
+	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -53,6 +57,56 @@ func Package(t *testing.T, dir string) (*token.FileSet, map[string]*ast.File) {
 		t.Fatalf("astcheck: parsed no source files in %s", dir)
 	}
 	return fset, files
+}
+
+// Types is what the files of one package say of its expressions: the value of a
+// constant, and the type of whatever the package itself declares. What is imported is
+// not looked up, so anything that comes from there has no type here.
+func Types(fset *token.FileSet, files ...*ast.File) types.Info {
+	found := types.Info{Types: map[ast.Expr]types.TypeAndValue{}}
+	_, _ = (&types.Config{Error: func(error) {}}).Check("checked", fset, files, &found)
+	return found
+}
+
+// Folders is every folder below root with code of the program in it: tests, what
+// they read, and what is hidden aside.
+func Folders(t *testing.T, root string) (out []string) {
+	t.Helper()
+	err := filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
+		if err != nil || !d.IsDir() {
+			return err
+		}
+		if name := d.Name(); path != root && (strings.HasPrefix(name, ".") || slices.Contains([]string{"node_modules", "testdata", "planning", "work", "e2e"}, name)) {
+			return fs.SkipDir
+		}
+		entries, err := os.ReadDir(path)
+		if slices.ContainsFunc(entries, func(e fs.DirEntry) bool {
+			return strings.HasSuffix(e.Name(), ".go") && !strings.HasSuffix(e.Name(), "_test.go")
+		}) {
+			out = append(out, path)
+		}
+		return err
+	})
+	if err != nil {
+		t.Fatalf("astcheck: %v", err)
+	}
+	return out
+}
+
+// Strings are the strings written out in a piece of code, imports aside.
+func Strings(n ast.Node) (out []string) {
+	ast.Inspect(n, func(n ast.Node) bool {
+		if _, ok := n.(*ast.ImportSpec); ok {
+			return false
+		}
+		if lit, ok := n.(*ast.BasicLit); ok && lit.Kind == token.STRING {
+			if text, err := strconv.Unquote(lit.Value); err == nil {
+				out = append(out, text)
+			}
+		}
+		return true
+	})
+	return out
 }
 
 // File parses one source string, for fixtures.

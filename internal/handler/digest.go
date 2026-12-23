@@ -6,15 +6,17 @@ import (
 	"strings"
 	"time"
 
-	"github.com/barancezayirli/dsforms/internal/safe"
-	"github.com/barancezayirli/dsforms/internal/store"
+	"github.com/barancezayirli/formward/internal/letter"
+	"github.com/barancezayirli/formward/internal/sender"
+	"github.com/barancezayirli/formward/internal/store"
+	"github.com/barancezayirli/formward/internal/underway"
 )
 
-// DigestMailer sends the daily quarantine digest. It is the SendMail half of
+// DigestMailer sends the daily quarantine digest. It is the SendLetter half of
 // mail.Mailer, kept narrow so main.go can wire a nil and get no digest rather
 // than a crash.
 type DigestMailer interface {
-	SendMail(to, subject, body string) error
+	SendLetter(to, subject string, l letter.Letter) error
 }
 
 // DigestStore is what the quarantine digest needs from storage.
@@ -26,6 +28,7 @@ type DigestStore interface {
 	HeldCount() (int, error)
 	HeldSubmissions(forms store.FormScope, limit, offset int) ([]store.Submission, error)
 	SubmissionSignals(submissionID string) ([]store.SpamSignal, error)
+	GetForm(id string) (store.Form, error)
 }
 
 // Digest emails an operator once a day about what quarantine is holding.
@@ -40,6 +43,7 @@ type Digest struct {
 	To        string
 	BaseURL   string
 	Retention int
+	Work      *underway.Work // counts the digest, and ends it at a stop
 }
 
 // Run sends one digest if there is anything to report.
@@ -66,57 +70,97 @@ func (d *Digest) Run() (bool, error) {
 		return false, fmt.Errorf("digest: count held: %w", err)
 	}
 
-	var b strings.Builder
-	fmt.Fprintf(&b, "%s awaiting review in quarantine.\n\n", plural(total, "submission"))
-	for _, sub := range held {
-		signals, err := d.Store.SubmissionSignals(sub.ID)
-		if err != nil {
-			log.Printf("digest: signals for %s: %v", sub.ID, err)
-		}
-		rules := make([]string, 0, len(signals))
-		for _, sig := range signals {
-			rules = append(rules, RuleLabel(sig.Check))
-		}
-		// The sender and the reasons, never the submission body: this email
-		// leaves the server, and forwarding spam payloads by mail is how a
-		// quarantine digest becomes a delivery mechanism.
-		fmt.Fprintf(&b, "  · %s — score %d", senderLabel(sub.Data), sub.SpamScore)
-		if len(rules) > 0 {
-			fmt.Fprintf(&b, " (%s)", strings.Join(rules, ", "))
-		}
-		b.WriteString("\n")
-	}
-	if total > len(held) {
-		fmt.Fprintf(&b, "  … and %d more\n", total-len(held))
-	}
-	fmt.Fprintf(&b, "\nReview them: %s/admin/quarantine\n", strings.TrimRight(d.BaseURL, "/"))
-	fmt.Fprintf(&b, "Held submissions are deleted automatically after %d days.\n", d.Retention)
-
-	subject := fmt.Sprintf("dsforms: %s held for review", plural(total, "submission"))
-	if err := d.Mailer.SendMail(d.To, subject, b.String()); err != nil {
+	l := d.letter(held, total)
+	// The subject says what the title does.
+	if err := d.Mailer.SendLetter(sender.Setting(d.To), "Formward: "+l.Title, l); err != nil {
 		return false, fmt.Errorf("digest: send: %w", err)
 	}
 	return true, nil
 }
 
-// Start runs the digest once a day until the process exits.
-func (d *Digest) Start(interval time.Duration) {
-	go func() {
-		ticker := time.NewTicker(interval)
-		for range ticker.C {
-			// Per tick: a malformed submission should cost one digest, not the
-			// process. Run reads every held row, so it is the loop here most
-			// exposed to bad data.
-			safe.Do("quarantine digest", func() {
-				sent, err := d.Run()
-				if err != nil {
-					log.Printf("quarantine digest: %v", err)
-					return
-				}
-				if sent {
-					log.Printf("quarantine digest sent to %s", d.To)
-				}
-			})
+// letter is the daily list: who wrote each of the newest held messages, through
+// which form, why it is held and its score. Never the text of a message: this
+// email leaves the server, and forwarding spam by mail is how a quarantine
+// digest becomes a delivery mechanism.
+func (d *Digest) letter(held []store.Submission, total int) letter.Letter {
+	waiting := " are waiting"
+	if total == 1 {
+		waiting = " is waiting"
+	}
+	l := letter.Letter{
+		Brand:  "Formward",
+		Mark:   true,
+		Title:  plural(total, "message") + waiting,
+		Intro:  "Look for a real one before they are deleted. Each waits " + plural(d.Retention, "day") + ".",
+		Button: &letter.Link{Text: "Open quarantine", URL: strings.TrimRight(d.BaseURL, "/") + "/admin/quarantine"},
+		Foot:   "You get this once a day, only when something was held.",
+	}
+	if total > len(held) {
+		l.MoreItems = "And " + sender.Count(total-len(held)) + " more"
+	}
+	forms := map[string]string{}
+	for _, sub := range held {
+		form, known := forms[sub.FormID]
+		if !known {
+			f, err := d.Store.GetForm(sub.FormID)
+			if err != nil {
+				log.Printf("digest: form %s: %v", sub.FormID, err)
+				// An opaque id beats a blank, as on the quarantine page.
+				f.Name = sub.FormID
+			}
+			form, forms[sub.FormID] = f.Name, f.Name
 		}
-	}()
+		signals, err := d.Store.SubmissionSignals(sub.ID)
+		reasons := strings.Join(heldRow{Signals: signals}.Rules(), ", ")
+		if err != nil {
+			log.Printf("digest: signals for %s: %v", sub.ID, err)
+			reasons = "reason unavailable"
+		}
+		note := form
+		if reasons != "" {
+			note += ": " + reasons
+		}
+		// Who wrote is asked without the text, so that it never names them.
+		fields, _ := sender.Split(sub.Data)
+		others := make(map[string]string, len(fields))
+		for _, f := range fields {
+			others[f.Key] = f.Value
+		}
+		l.Items = append(l.Items, letter.Item{
+			Title: sender.Label(others),
+			Note:  note,
+			Value: fmt.Sprintf("score %d", sub.SpamScore),
+		})
+	}
+	return l
+}
+
+// The digest goes at this hour by the clock of the server, so that a restart
+// neither skips a day nor gives one two.
+const digestHour = 8
+
+func digestAfter(t time.Time, zone *time.Location) time.Time {
+	year, month, day := t.In(zone).Date()
+	at := time.Date(year, month, day, digestHour, 0, 0, 0, zone)
+	if !at.After(t) {
+		at = time.Date(year, month, day+1, digestHour, 0, 0, 0, zone)
+	}
+	return at
+}
+
+// Start runs the digest once a day until a stop begins. zone is the server's.
+func (d *Digest) Start(zone *time.Location) {
+	// Each in its own round: a malformed submission should cost one digest, not
+	// the process. Run reads every held row, so it is the one here most exposed
+	// to bad data.
+	d.Work.At("digest", func(after time.Time) time.Time { return digestAfter(after, zone) }, func() {
+		sent, err := d.Run()
+		if err != nil {
+			logUnsent(d.Work, "email", err, "quarantine digest: %v", err)
+			return
+		}
+		if sent {
+			log.Printf("quarantine digest sent to %s", d.To)
+		}
+	})
 }

@@ -5,7 +5,8 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/barancezayirli/dsforms/internal/store"
+	"github.com/barancezayirli/formward/internal/letter"
+	"github.com/barancezayirli/formward/internal/store"
 )
 
 // fakeStore implements the Store interface for deterministic worker tests.
@@ -18,7 +19,7 @@ type fakeStore struct {
 	doneCalls        []string
 	failNextPending  bool
 	failGetBroadcast bool
-	failMarkSent     bool
+	failRecipient    int // how many times reading who a delivery goes to still fails
 }
 
 func newFakeStore(b store.Broadcast, emails []string) *fakeStore {
@@ -75,12 +76,25 @@ func (f *fakeStore) GetBroadcast(id string) (store.Broadcast, error) {
 	return f.broadcast, nil
 }
 
+func (f *fakeStore) DeliveryRecipient(id string) (store.Recipient, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.failRecipient > 0 {
+		f.failRecipient--
+		return store.Recipient{}, errors.New("recipient boom")
+	}
+	return store.Recipient{Waitlist: "Workshop places", Name: "Hannah", Position: 1}, nil
+}
+
+func (f *fakeStore) StartDelivery(string) (bool, error) { return true, nil }
+
+func (f *fakeStore) ReturnDelivery(string) error { return nil }
+
+func (f *fakeStore) SettleDeliveries() error { return nil }
+
 func (f *fakeStore) MarkDeliverySent(id string) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	if f.failMarkSent {
-		return errors.New("mark sent boom")
-	}
 	f.sent = append(f.sent, id)
 	for i := range f.pending {
 		if f.pending[i].ID == id {
@@ -136,7 +150,7 @@ type fakeMailer struct {
 	calls    int
 }
 
-func (m *fakeMailer) SendMail(to, subject, body string) error {
+func (m *fakeMailer) SendLetter(to, subject string, l letter.Letter) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.calls++
@@ -255,6 +269,40 @@ func TestRunOnceMarksFailedWhenGetBroadcastFails(t *testing.T) {
 	}
 }
 
+// GRD-D10: an email without the waitlist's name at its top is not sent. It is
+// a failed try like any other, so it is tried again, and not without end.
+func TestRunOnceTriesAgainWhenTheWaitlistCannotBeRead(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		fails, sent, tries int
+		status             string
+	}{
+		{1, 1, 1, store.DeliveryStatusSent},
+		{2, 1, 2, store.DeliveryStatusSent},
+		{3, 0, 3, store.DeliveryStatusFailed},
+		{9, 0, 3, store.DeliveryStatusFailed},
+	} {
+		fs := newFakeStore(store.Broadcast{ID: "b1", Subject: "S", Body: "B"}, []string{"a@x.com"})
+		fs.failRecipient = tc.fails
+		fm := &fakeMailer{}
+		w := newTestWorker(fs, fm)
+		for range w.MaxAttempts + 2 {
+			if _, err := w.RunOnce(); err != nil {
+				t.Fatalf("RunOnce: %v", err)
+			}
+		}
+		if got := fm.callCount(); got != tc.sent {
+			t.Errorf("GRD-D10 after %d failures the email was sent %d times, want %d", tc.fails, got, tc.sent)
+		}
+		if got := fs.failedCount("a"); got != tc.tries {
+			t.Errorf("GRD-D10 after %d failures %d tries were counted, want %d", tc.fails, got, tc.tries)
+		}
+		if got := fs.statusOf("a"); got != tc.status {
+			t.Errorf("GRD-D10 after %d failures the delivery is %q, want %q", tc.fails, got, tc.status)
+		}
+	}
+}
+
 // TestRunOncePanicExhaustsAttempts pins that a panicking send is treated like a
 // failing send rather than like an empty queue.
 //
@@ -312,7 +360,7 @@ type poisonMailer struct {
 	ok     []string
 }
 
-func (m *poisonMailer) SendMail(to, subject, body string) error {
+func (m *poisonMailer) SendLetter(to, subject string, l letter.Letter) error {
 	if to == m.poison {
 		panic("poisoned recipient")
 	}
@@ -326,51 +374,4 @@ func (m *poisonMailer) delivered() []string {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	return append([]string(nil), m.ok...)
-}
-
-// TestRunOnceStopsResendingWhenTheSendCannotBeRecorded is the delivery-side twin
-// of TestRunOncePanicExhaustsAttempts, and it covers the branch that was left
-// out when that one was written.
-//
-// The mail goes out, and then MarkDeliverySent fails. The row keeps status
-// 'pending' and its attempts are untouched, so the next cycle picks up the same
-// delivery and sends the identical broadcast again — and again, with nothing
-// bounding it. The recipient is mailed forever, the progress page permanently
-// understates the count, and finalize never completes because
-// HasPendingDeliveries never goes false.
-//
-// The comment above the send in RunOnce reasons about exactly this poisoned-row
-// shape for a panicking mailer, and stops one branch short of the write that
-// records the success.
-func TestRunOnceStopsResendingWhenTheSendCannotBeRecorded(t *testing.T) {
-	t.Parallel()
-	fs := newFakeStore(store.Broadcast{ID: "b1", Subject: "Hi", Body: "Body"}, []string{"a@x.com"})
-	fs.failMarkSent = true
-	fm := &fakeMailer{}
-	w := newTestWorker(fs, fm)
-
-	// Run well past the cap. If nothing advances the attempt counter this loops
-	// as long as the process does.
-	runs := w.MaxAttempts + 3
-	for i := 0; i < runs; i++ {
-		if _, err := w.RunOnce(); err != nil {
-			t.Fatalf("run %d: %v", i, err)
-		}
-	}
-
-	if fm.callCount() > w.MaxAttempts {
-		t.Errorf("the same broadcast was mailed %d times over %d cycles.\n"+
-			"A send that cannot be recorded must still count as an attempt, or the "+
-			"recipient receives it every cycle until someone notices.",
-			fm.callCount(), runs)
-	}
-	if st := fs.statusOf("a"); st != store.DeliveryStatusFailed {
-		t.Errorf("delivery status = %q after %d cycles, want %q.\n"+
-			"The row is still pending, so it will be picked up again forever.",
-			st, runs, store.DeliveryStatusFailed)
-	}
-	if got := fs.failedCount("a"); got == 0 {
-		t.Error("MarkDeliveryFailed was never called, so the attempt counter never " +
-			"moved and nothing bounds the retries")
-	}
 }

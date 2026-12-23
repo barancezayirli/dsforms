@@ -1,9 +1,9 @@
 # Formward — Agent Guide
 
 A form backend for websites: open source, self-hosted or hosted. Go + SQLite +
-Docker, one binary, no runtime dependencies. Formward is the new name of
-**dsforms**; the module, the binary and the image keep the old name until the
-rename task changes them.
+Docker, one binary, no runtime dependencies. Formward is a new name: the image
+and the program inside it keep the earlier one until the tasks that rename them,
+and `internal/oldname/kept.go` lists every place where it still stands, with why.
 
 This is the working agreement for anyone — human or agent — changing this repo.
 `CLAUDE.md` points here; keep the detail in this file only, because two copies of
@@ -172,18 +172,22 @@ Dependencies point one way. Nothing below imports anything above it, and there
 are no cycles.
 
 ```
-main.go        config, store, handler construction, routes, CLI — no logic
-  │            also constructs mail, webhook, broadcaster and mcpserver, and
-  │            wires the first three into handler through the interfaces
-  │            handler declares
+main.go        config, store, start — no logic; routes.go builds the handlers
+  │            and the route table, router.go what stands before them
+  │            all, mcp.go /mcp, pages.go the embedded files. main.go also
+  │            constructs mail, webhook and broadcaster, and routes.go wires
+  │            them into handler through the interfaces handler declares
   └── handler  HTTP: request → store/domain calls → template
         ├── auth                        wraps store (sessions)
-        ├── backup                      imports nothing from internal/
+        ├── backup                      imports sqlfile alone
         ├── store                       every SQL statement in the project
         ├── screen                      the hold/accept decision, sealed
         ├── mcpserver                   the MCP surface; owns the token scopes
         ├── redact                      what a stranger wrote that is not language
+        ├── letter                      the one layout of an email, and its blanks
+        ├── sender                      who wrote, the text, the cut for a list, reading an address
         ├── urlsafe                     which URLs we hand out or call
+        ├── underway                    what goes on in the background, for a stop to wait for
         ├── oauth                       the OAuth protocol rules: PKCE, redirects,
         │                               registration, consent signature, metadata
         └── ratelimit · flash · safe
@@ -198,17 +202,19 @@ Nothing else crosses that edge, and `mcpserver` imports no handler.
 
 Verified with `go list -f '{{join .Imports "\n"}}'`, not from memory:
 
-- `handler` → auth, backup, flash, mcpserver, oauth, ratelimit, redact, safe, screen, store, urlsafe
-- `store` → screen · `config` → screen · `broadcaster` → safe, store
+- `handler` → auth, backup, flash, letter, mcpserver, oauth, ratelimit, redact, safe, screen, sender, sqlfile, store, underway, urlsafe
+- `cli` → backup, config, mcpserver, store
+- `store` → screen, sender, sqlfile, underway · `screen` → sender · `config` → screen, sqlfile · `broadcaster` → letter, safe, store, underway
 - `mcpserver` → redact, screen, store
-- `auth`, `mail`, `webhook` → store · `ratelimit` → safe
-- `backup`, `flash`, `oauth`, `redact`, `safe` and `urlsafe` import nothing from `internal/`
+- `auth` → store · `webhook` → sender, store · `mail` → letter, sender, store · `ratelimit` → underway · `underway` → safe
+- `backup` → sqlfile
+- `letter` → sender
+- `flash`, `oauth`, `redact`, `safe`, `sender`, `sqlfile` and `urlsafe` import nothing from `internal/`
 
-`backup` used to import `store`, for one parameter: `Import(s *store.Store, …)`,
-which called two methods on it. Naming those two in an interface `backup`
-declares itself dropped the import entirely. That is the rule below applied to a
-package that was already written — the dependency was never real, only spelled
-that way.
+`backup` used to import `store`, for the one parameter of a restore, which called
+methods on it. Naming those in an interface `backup` declares itself dropped the
+import entirely. That is the rule below applied to a package that was already
+written — the dependency was never real, only spelled that way.
 
 Note what `handler` does *not* import: **`mail`, `webhook` and `broadcaster`**.
 It reaches all three only through interfaces it declares itself, which is the
@@ -218,9 +224,17 @@ diagram claimed `mail` for two rounds because nobody did, and it claimed
 
 **Rules that follow:**
 
+- **An email is a `letter.Letter`, and only `mail` sends it.** `letter` makes both
+  versions; `mail` writes the head, in one function. `letter` asks `sender`, to
+  cut a person's name as a list does, and nothing else of ours. A colour of the look stands
+  in `internal/letter/letter.html` too, because an email can't use `app.css`.
+  Which field names the sender, which is the text and how a list cuts it are
+  `sender`'s, for pages and emails alike. So is reading an email address: who takes
+  one and who sends to it ask `sender.ReadAddress`.
+
 - **Leaves stay leaves.** `flash` and `safe` import nothing from `internal/` at
-  all; `ratelimit` imports only `safe`. That is what makes them testable without
-  a database.
+  all; `ratelimit` imports only `underway`, which imports only `safe`. That is
+  what makes them testable without a database.
 
   `safe` is the one permitted exception to a leaf importing anything, because it
   has no dependencies of its own and every layer needs it: a goroutine anywhere
@@ -249,10 +263,34 @@ diagram claimed `mail` for two rounds because nobody did, and it claimed
 - **Interfaces are declared by the consumer**, never by the implementer.
   `handler` declares an interface for each service capability it consumes;
   `auth` declares `SessionStore`; `broadcaster` declares its own `Store` and
-  `Mailer`. Satisfaction is checked by the compiler where `main.go` wires the
+  `Mailer`. Satisfaction is checked by the compiler where `routes.go` wires the
   concrete type in, and pinned explicitly in the `var _` block at the top of
   `main.go` — a new consumer interface belongs there too. `broadcaster` pins its
   own with `var _ Store = (*store.Store)(nil)`.
+- **`config.ResolveDBPath` is the only place that knows where the data is.** It
+  looks and never creates, moves or removes. `DB_PATH` wins; unset, it is
+  `/data/formward.db`, or the file an earlier install has under the old name, and it
+  refuses where opening a file could show an empty install beside data. Every
+  command and the server take the path from it.
+- **A data file that was found is never made again.** `ResolveDBPath` returns a
+  `DataFile`. Unless it is `New`, it is opened with `store.Open`, which makes no
+  file; `store.New` makes one. The file can be gone between the look and the open,
+  and an empty one in its place looks like the owner's data.
+- **Writers wait in one queue** (`internal/store/queue.go`), in the order they
+  came; readers never do. SQLite by itself hands the turn to write to whoever
+  asks at the right moment.
+- **A restore is one write** (`backup.Restore`, `Store.CopyFrom`). All that can fail
+  for a reason of the upload is done on the staged copy; then SQLite copies it into
+  the database in service, with its turn in the queue. No file is moved, no
+  connection closed, nothing undone. Do not bring back a swap: each of its steps
+  needed a rule of its own, and three times one was missing.
+- **Nothing opens the data file beside SQLite.** Closing such a handle drops
+  every lock the program has on the file (`own_file_test.go` lists who may open a
+  file).
+- **A database's address is made by `internal/sqlfile`**, never by adding `?` to a
+  name: a name can hold `?`, `#` and `%`.
+- **`cli` runs the commands** and only `main.go` imports it. It never calls
+  `os.Exit` and never loads the server's settings.
 - **`main.go` holds no business logic**, and there is no global state outside it.
 
 ### Adding a package
@@ -264,7 +302,7 @@ usually would not.
 
 `internal/safe` is the deliberate exception and worth stating so nobody deletes
 it on that rule: it is a single function, but it is needed from `main`,
-`handler`, `broadcaster` and `ratelimit`, and every other home would invert the
+`handler`, `broadcaster` and `underway`, and every other home would invert the
 dependency direction.
 
 ### Modularity: check before you write
@@ -340,8 +378,9 @@ refusal to start, not a fallback), and in the leaf constructors
 programmer-error argument. Never during a request. `screen.New` is the reachable
 one — it panics via the tracker it constructs, which is itself sealed.
 
-**Goroutines.** Run anything outliving a request through `safe.Do`, which
-recovers and logs — a `recover()` only catches panics in its *own* goroutine, so
+**Goroutines.** Begin anything outliving a request through `underway.Work`, so
+that a stop waits for it (`TestEverythingInTheBackgroundIsCounted`). It runs it
+through `safe.Do`, which recovers and logs — a `recover()` only catches panics in its *own* goroutine, so
 an unguarded worker takes the whole process down with it. Wrap a background
 *loop* per iteration rather than per goroutine, so one bad tick costs one tick.
 
@@ -419,7 +458,7 @@ reach another form's rows.
 **Bound parameters cap at 32766.** An `IN (…)` built from an unbounded list must
 batch, or be rewritten as a set-based statement. "Empty quarantine" enumerated
 every id and therefore failed on exactly the queue large enough to need
-emptying — see `DeleteAllHeld`.
+emptying — see `ClearShownHeld`.
 
 **Timestamps.** Always `sqliteTimestamp(t)`. Handing a `time.Time` to the driver
 stringifies it with an offset (`"2026-09-09T17:22:49-07:00"`, or `"… +0000 UTC"`
@@ -462,7 +501,7 @@ CSRF token; the session cookie is `SameSite=Lax` and that is the whole defence.
 The one exception is the OAuth consent form, which hands a credential to a third
 party: it carries a signature over the request it approves and the operator it
 was shown to (`oauth.ConsentSigner`), so a forged or replayed post approves
-nothing. A new form that grants access to something outside dsforms gets the
+nothing. A new form that grants access to something outside Formward gets the
 same treatment.
 
 **A permissive rule matches a canonical field; a restrictive rule may scan
@@ -489,7 +528,7 @@ passed against code that was still wide open.
 
 **Treat `X-Forwarded-For` as attacker-controlled unless a proxy you control
 overwrites it.** `ExtractIP` trusts it unconditionally, which is correct only
-behind such a proxy — and dsforms is designed to sit behind one. Fine for
+behind such a proxy — and Formward is designed to sit behind one. Fine for
 rate-limiting and logging either way.
 
 The consequence to hold onto: an IP or CIDR **allow** rule turns that trust into
@@ -498,8 +537,10 @@ That is a recorded accepted risk (see `SECURITY.md`), not an oversight —
 but do not add a *new* decision that reads this header, and prefer email or
 domain allow rules, which match the validated sender field instead.
 
-**Limits and headers.** `http.MaxBytesReader` 64KB, with the 100MB
-backup-import exception. The CSP is
+**Limits and headers.** `http.MaxBytesReader` 64KB, but for the addresses in
+`readsItsOwnBody`: backup import (100MB), `/mcp` (1MB), and a form or waitlist,
+where a post with files may be 10MB (the files are read past, never kept) and
+its text 64KB (`readPost`). The CSP is
 `default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'`
 — note there is no `font-src`, so it falls back to `default-src 'self'` and
 **anything fetched from a CDN is blocked by our own header.** Vendor it.
@@ -509,20 +550,47 @@ whatever a path withholds, the path that reverses it must deliver *all* of —
 restoring a held submission sends the email *and* the webhook.
 
 **Templates.** `base.html` is parsed once and cloned per page; each page defines
-`{{define "content"}}`. A new page joins **three** lists: `basePages` in `main.go`, and both
-`basePageNames` and `populatedPageData` in
-`internal/handler/templates_test.go` — `basePageNames` mirrors `basePages` by
-hand because a test cannot import `main`. `TestRealTemplatesCoverEveryPage`
-walks the directory and catches a missing mirror entry; the execution test
-catches a missing fixture. Icons come from the
-`{{template "icons"}}` sprite — regenerate with `scripts/build-icons.sh`, never
-hand-write an inline `<svg>` path.
+`{{define "content"}}`. A bare page (sign-in, thank-you, 404, 500, approving an
+app) is a document of its own between `{{template "bare-start" …}}` and
+`{{template "bare-end"}}`. A new page joins **two** lists: `handler.Pages`
+(`internal/handler/pages.go`, read by `pages.go` and by the tests) and the test
+data in `internal/handler` (`populatedPageData`, or `standalonePageData` for a
+bare page). `TestRealTemplatesCoverEveryPage` walks the directory and catches a
+page missing from the list; the execution test catches a missing fixture. A
+missing thing is answered with `Base.NotFound`. Every page and every piece for
+the side panel is run in one place (`internal/handler/page.go`: `Base.Render`,
+`show` for a bare page, `send` for a piece), into a buffer first, so a broken
+one gives the "Something went wrong" page. Icons come from the `{{template "icons"}}` sprite — regenerate with
+`scripts/build-icons.sh`, never hand-write an inline `<svg>` path.
+
+**Shared parts.** A screen is built from the parts in `templates/parts.html`
+(`page-head`, `notice`, `empty`, `field`, `person`, `number`, `code`, `pager`,
+`message-fields`, `reasons`, `field-tick`, `question`, `styles`, `bare-start`/`bare-end`; `dict` passes them their values), the part
+classes (`card`, `list`, `btn`, `tag`, `message`, `side-panel`, `bar`, `tabs`)
+and the layout classes `stack`, `cluster` and `split`. When two things could be
+one part, they are one. A screen that needs a part that is not there is a design
+question, not a new class.
+
+`static/app.css` has four sections, in this order: **Tokens** (the only place a
+colour is written; light and dark follow `prefers-color-scheme`), **Layout**,
+**Parts** (each rule starts with a part class) and **Pages** (only what a page
+not yet on the parts still needs; it shrinks as pages move, and no rule stays
+that nothing uses). `look_test.go` checks all of this, and holds the list of
+pages not yet moved, each with the task that moves it.
+
+**No fixed inline styles** in a moved template or a part: `style=` is only for a
+value the server worked out, such as a bar's width. Pages not yet moved still
+carry inline layout until their task. A script writes no style beyond such a
+value; it sets a class.
+
+**One question box.** A form or button with `data-confirm` is asked through
+`question`, and through the browser's own box where that cannot be shown, or
+where a script can't send the form again.
 
 **CSS and JS** are embedded under `//go:embed static/*` and served from
 `/static/` with a content hash, so they can be cached hard. **No `<style>` block
 in any template** — tokens living in two places is how `login.html` drifted from
-the admin. (Inline `style=` attributes are used freely for one-off layout; the
-rule is about the token layer.) `static/app.js` is plain delegated vanilla JS
+the admin. `static/app.js` is plain delegated vanilla JS
 with no build step, and everything in it is an *enhancement*: every feature is a
 real link or form post that works server-rendered.
 
@@ -584,28 +652,49 @@ step turned out hollow; every one that did it caught a real regression later.
 an assumption about SQLite or the filesystem is worth as much as one that pins
 our own behaviour, because the sealed packages are exactly the ones whose
 correctness rests entirely outside them. `PRAGMA wal_checkpoint` reports
-contention as a *row value* with a nil error; `os.Rename` overwrites its
-destination; opening a missing SQLite file creates it. Each of those was assumed
+contention as a *row value* with a nil error; a `DELETE` leaves the bytes in the
+file; opening a missing SQLite file creates it. Each of those was assumed
 wrongly here, in reviewed and committed code, and each is four lines to pin —
-see `internal/backup/contracts_test.go`. Isolation bounds what can be wrong
+see `internal/backup/stripping_test.go`. Isolation bounds what can be wrong
 *together*; it does nothing about what you have to get right *alone*.
+
+**Pages are checked in a real browser.** `make e2e` builds the program, starts it
+on an empty folder of its own and runs `e2e/` in Chromium; it needs Node, which
+the product never does. `make e2e-changed BASE=<ref>` runs what a branch needs,
+and `E2E_ARGS` goes to Playwright (`make e2e E2E_ARGS=pages.spec.ts`). A new
+page or state goes in the list in `e2e/support/pages.ts`, with `seed` making
+whatever it shows. A spec takes `test` from `e2e/support/test.ts`, which fails it
+on a console error or a file that does not load.
 
 ---
 
 ## 8. Project layout
 
 ```
-main.go                  wiring only
+main.go routes.go        wiring only: the start, the route table,
+router.go mcp.go         what stands before every route, /mcp,
+pages.go stop.go         the embedded files and the stop
 internal/
-  config/                env → Config
+  config/                env → Config, and where the data file is
+  cli/                   the user, token and backup commands
+  sqlfile/               a database's files, their names and SQLite addresses
   store/                 all SQLite
   auth/ flash/           sessions, one-time messages
   screen/                the hold/accept decision; implementation sealed
                          under screen/internal/{addr,rules,score,repeat}
   ratelimit/             per-IP token bucket, in-process
   mail/ webhook/ backup/ broadcaster/
+  letter/                the layout of every email, styled and as plain text
+  sender/                who wrote a submission, its text, and the cut for a list
   safe/                  run a func without letting a panic escape
+  underway/              what goes on in the background, counted for a stop
+  astcheck/ oldname/     tooling, used by tests only: the harness for the
+  dirstate/ postbox/     structural guards, the search for the old name, what a
+  dbfail/                folder holds, a mail server that keeps what it gets,
+                         and a database that refuses queries
+  ownprocess/            tooling, used by tests only: a test in a process of its own
   handler/               HTTP
+testdata/upgrade/        what 1.3.0 and 1.1.0 left behind, and the script that made it
 templates/               html/template, embedded
 static/                  app.css, app.js, fonts — embedded
 docs/                    index.html (GitHub Pages), design/specs/, screenshots/

@@ -5,12 +5,13 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log"
 	"net/netip"
 	"strings"
 
-	"github.com/barancezayirli/dsforms/internal/redact"
-	"github.com/barancezayirli/dsforms/internal/screen"
-	"github.com/barancezayirli/dsforms/internal/store"
+	"github.com/barancezayirli/formward/internal/redact"
+	"github.com/barancezayirli/formward/internal/screen"
+	"github.com/barancezayirli/formward/internal/store"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
@@ -426,11 +427,7 @@ func (s *Server) formNames(scope store.FormScope) (map[string]string, error) {
 	if err != nil {
 		return nil, fmt.Errorf("reading forms: %w", err)
 	}
-	names := make(map[string]string, len(forms))
-	for _, f := range forms {
-		names[f.ID] = f.Name
-	}
-	return names, nil
+	return store.FormNames(forms), nil
 }
 
 // ---------------------------------------------------------------------------
@@ -466,16 +463,19 @@ type listFormsOut struct {
 }
 
 type formOut struct {
-	ID          string `json:"id"`
-	Name        string `json:"name"`
-	Unread      int    `json:"unread"`
-	Received    int    `json:"received"`
-	Held        int    `json:"held"`
-	SubmitURL   string `json:"submit_path" jsonschema:"the path a website posts this form to"`
-	EmailTo     string `json:"email_to,omitempty"`
-	WebhookURL  string `json:"webhook_url,omitempty"`
-	CreatedAt   string `json:"created_at"`
-	ThresholdOv int    `json:"spam_threshold_override,omitempty" jsonschema:"0 means this form inherits the instance-wide threshold"`
+	ID        string `json:"id"`
+	Name      string `json:"name"`
+	Unread    int    `json:"unread"`
+	Received  int    `json:"received"`
+	Held      int    `json:"held"`
+	SubmitURL string `json:"submit_path" jsonschema:"the path a website posts this form to"`
+	EmailTo   string `json:"email_to,omitempty"`
+	// Who has a webhook's address can post to its chat, so an agent is told
+	// that there is one and never where it goes.
+	WebhookSet    bool   `json:"webhook_set"`
+	WebhookFormat string `json:"webhook_format,omitempty"`
+	CreatedAt     string `json:"created_at"`
+	ThresholdOv   int    `json:"spam_threshold_override,omitempty" jsonschema:"0 means this form inherits the instance-wide threshold"`
 }
 
 type listSubmissionsIn struct {
@@ -620,7 +620,7 @@ func (s *Server) registerReadTools(srv *mcp.Server) {
 		out := listFormsOut{Forms: make([]formOut, 0, len(forms))}
 		for _, f := range forms {
 			st := byID[f.ID]
-			out.Forms = append(out.Forms, formOut{
+			one := formOut{
 				ID:          f.ID,
 				Name:        f.Name,
 				Unread:      f.UnreadCount,
@@ -628,10 +628,13 @@ func (s *Server) registerReadTools(srv *mcp.Server) {
 				Held:        st.Held,
 				SubmitURL:   "/f/" + f.ID,
 				EmailTo:     f.EmailTo,
-				WebhookURL:  f.WebhookURL,
 				CreatedAt:   rfc3339(f.CreatedAt),
 				ThresholdOv: f.SpamThreshold,
-			})
+			}
+			if f.WebhookURL != "" {
+				one.WebhookSet, one.WebhookFormat = true, f.SentAs()
+			}
+			out.Forms = append(out.Forms, one)
 		}
 		return nil, out, nil
 	})
@@ -719,7 +722,7 @@ func (s *Server) registerReadTools(srv *mcp.Server) {
 		Name:  "search_submissions",
 		Title: "Search submissions",
 		Description: "Full-text search across submission content. " +
-			"Searches accepted submissions only, not quarantine." + untrustedNote,
+			"Searches accepted submissions only, not quarantine. Newest first." + untrustedNote,
 		Annotations: readOnly(),
 	}, func(_ context.Context, req *mcp.CallToolRequest, in searchIn) (*mcp.CallToolResult, listSubmissionsOut, error) {
 		if err := requireScope(req, ScopeRead); err != nil {
@@ -792,7 +795,7 @@ func (s *Server) registerReadTools(srv *mcp.Server) {
 	mcp.AddTool(srv, &mcp.Tool{
 		Name:  "get_stats",
 		Title: "Database statistics",
-		Description: "Overall counts for this dsforms instance: unread, quarantined, " +
+		Description: "Overall counts for this Formward instance: unread, quarantined, " +
 			"waitlist entries, totals, per-form and per-day breakdowns, and which spam " +
 			"checks are firing most.",
 		Annotations: readOnly(),
@@ -918,8 +921,7 @@ func (s *Server) registerWriteTools(srv *mcp.Server) {
 		// different statements and a bare bool cannot tell them apart.
 		read := in.Read == nil || *in.Read
 
-		// Read first, so "no such submission" is a clear answer rather than an
-		// UPDATE that matches nothing and reports success.
+		// Read first: a token changes only what it reaches.
 		if _, err := s.inScope(req, in.SubmissionID); err != nil {
 			return nil, okOut{}, err
 		}
@@ -930,6 +932,9 @@ func (s *Server) registerWriteTools(srv *mcp.Server) {
 			verb, err = "read", s.store.MarkRead(in.SubmissionID)
 		} else {
 			err = s.store.MarkUnread(in.SubmissionID)
+		}
+		if errors.Is(err, store.ErrNotFound) { // gone since it was read
+			return nil, okOut{}, noSuchSubmission(in.SubmissionID)
 		}
 		if err != nil {
 			return nil, okOut{}, fmt.Errorf("marking %s: %w", verb, err)
@@ -969,7 +974,7 @@ func (s *Server) registerWriteTools(srv *mcp.Server) {
 		Name:  "mark_spam",
 		Title: "Mark as spam",
 		Description: "Move an accepted submission into spam quarantine. " +
-			"It is not deleted: it can be restored from the dsforms admin, which " +
+			"It is not deleted: it can be restored from the Formward admin, which " +
 			"is also the only place that can restore it. The submission keeps the " +
 			"spam score it was originally given, and a record is kept of who marked it." +
 			untrustedNote,
@@ -995,13 +1000,15 @@ func (s *Server) registerWriteTools(srv *mcp.Server) {
 			return nil, markSpamOut{}, fmt.Errorf("marking as spam: %w", err)
 		}
 
+		// The message has moved: from here on nothing may say that it failed.
+		// Without the names the answer goes without one.
 		names, err := s.formNames(tokenForms(req))
 		if err != nil {
-			return nil, markSpamOut{}, err
+			log.Printf("mcp: mark_spam: %v", err)
 		}
 		return guarded(markSpamOut{
 			OK:         true,
-			Message:    "Moved to quarantine. Restore it from the dsforms admin if this was wrong.",
+			Message:    "Moved to quarantine. Restore it from the Formward admin if this was wrong.",
 			Submission: s.toSubmission(sub, names[sub.FormID]),
 		})
 	})
@@ -1050,13 +1057,15 @@ func (s *Server) registerDeleteTools(srv *mcp.Server) {
 		if err := requireScope(req, ScopeDelete); err != nil {
 			return nil, okOut{}, err
 		}
-		// Read first so a delete that matched nothing is reported as "no such
-		// submission" rather than as a success. DeleteSubmission reports no
-		// count, so without this the caller cannot tell the two apart.
+		// Read first: a token deletes only what it reaches. What is gone by
+		// the time of the delete is reported the same way, never as a success.
 		if _, err := s.inScope(req, in.SubmissionID); err != nil {
 			return nil, okOut{}, err
 		}
 		if err := s.store.DeleteSubmission(in.SubmissionID); err != nil {
+			if errors.Is(err, store.ErrNotFound) {
+				return nil, okOut{}, noSuchSubmission(in.SubmissionID)
+			}
 			return nil, okOut{}, fmt.Errorf("deleting submission: %w", err)
 		}
 		return nil, okOut{OK: true, Message: "Submission " + in.SubmissionID + " deleted permanently."}, nil
@@ -1231,9 +1240,12 @@ func (s *Server) registerInstanceWideTools(srv *mcp.Server, scopes Scopes) {
 			// reachable and validated.
 			rule, err := s.store.AddFilterRule(screen.KindBlock, strings.TrimSpace(in.Type), in.Value, in.Note)
 			if err != nil {
-				// Validation messages from the store name the actual problem (an
-				// unknown type, a malformed CIDR, a duplicate), which is exactly
-				// what a client needs to correct itself.
+				// A rule that can't be one is refused in the sentence of the rules
+				// page. Any other error, such as a duplicate, names itself too.
+				var invalid store.InvalidRuleError
+				if errors.As(err, &invalid) {
+					return nil, addBlockRuleOut{}, invalid
+				}
 				return nil, addBlockRuleOut{}, err
 			}
 			return nil, addBlockRuleOut{

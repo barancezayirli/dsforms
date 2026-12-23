@@ -1,0 +1,203 @@
+import { contrast, tooPale } from './support/drawn.ts';
+import { brokenWords, expectAccessible, expectFitForAFinger, expectNoSidewaysScroll } from './support/expect.ts';
+import { byKeyboard } from './support/keyboard.ts';
+import { noApp } from './support/harness.ts';
+import { seed } from './support/seed.ts';
+import { signIn } from './support/signin.ts';
+import { expect, inOwnApp, test } from './support/test.ts';
+
+// What the other specs lean on (T2, Produces). They are switched on for every page in T16.
+
+test.describe('signIn', () => {
+  test('T2-AC1: signs in, and pages that need it open', async ({ page }) => {
+    await signIn(page);
+    await page.goto('/admin/account');
+    expect(new URL(page.url()).pathname).toBe('/admin/account');
+  });
+
+  test('T2-AC1: signs in as the person it is given', async ({ page, seeded }) => {
+    await signIn(page, seeded.user);
+    await page.goto('/admin/account');
+    expect(await page.content()).toContain(seeded.user.username);
+  });
+
+  test('T2-AC1: a refused sign-in is an error, never a test that goes on signed out', async ({ page }) => {
+    await expect(signIn(page, { username: 'nobody-here', password: 'wrong' })).rejects.toThrow(/nobody-here/);
+  });
+});
+
+test.describe('seed', () => {
+  test.use(inOwnApp);
+  test('T2-AC1: seed can be called again, and makes a second set beside the first', async ({ page, ownApp }) => {
+    const one = await seed(ownApp);
+    const two = await seed(ownApp);
+    expect(two.form.id).not.toBe(one.form.id);
+    await signIn(page);
+    await page.goto('/admin/forms');
+    const html = await page.content();
+    for (const form of [one.form, one.emptyForm, two.form, two.emptyForm]) expect(html).toContain(form.id);
+  });
+});
+
+test.describe('expectNoSidewaysScroll', () => {
+  const wide = (width: number) =>
+    `<!doctype html><title>t</title><body style="margin:0"><div id="banner" style="width:${width}px;height:10px"></div>`;
+  test.use({ baseURL: noApp, viewport: { width: 390, height: 800 } });
+
+  test('T2-AC1: a page exactly as wide as the window passes', async ({ page }) => {
+    await page.setContent(wide(390));
+    await expectNoSidewaysScroll(page);
+  });
+
+  test('T2-AC1: one pixel wider fails, and says how wide and what sticks out', async ({ page }) => {
+    await page.setContent(wide(391));
+    await expect(expectNoSidewaysScroll(page)).rejects.toThrow(/391[^]*390|390[^]*391/);
+    await expect(expectNoSidewaysScroll(page)).rejects.toThrow(/banner/);
+  });
+
+  test('T2-AC1: a wide table that scrolls inside its own box passes', async ({ page }) => {
+    await page.setContent(
+      '<!doctype html><title>t</title><body style="margin:0"><div style="overflow-x:auto"><div style="width:900px">x</div></div>',
+    );
+    await expectNoSidewaysScroll(page);
+  });
+});
+
+test.describe('expectAccessible', () => {
+  const doc = (body: string) =>
+    `<!doctype html><html lang="en"><head><title>t</title></head><body style="background:#fff;color:#111"><main><h1>Forms</h1>${body}</main></body></html>`;
+  test.use({ baseURL: noApp });
+
+  test('T2-AC1: a page with nothing wrong passes', async ({ page }) => {
+    await page.setContent(doc('<label>Name <input></label>'));
+    await expectAccessible(page);
+  });
+
+  for (const [what, body, rule] of [
+    ['a field with no label', '<input id="lonely">', /label[^]*lonely|lonely[^]*label/],
+    ['words too pale to read', '<p id="pale" style="color:#ddd">Hello</p>', /color-contrast[^]*pale|pale[^]*color-contrast/],
+  ] as const) {
+    test(`T2-AC1: ${what} fails, and names the rule and the element`, async ({ page }) => {
+      await page.setContent(doc(body));
+      await expect(expectAccessible(page)).rejects.toThrow(rule);
+    });
+  }
+});
+
+test.describe('tooPale', () => {
+  const doc = (body: string) =>
+    `<!doctype html><html lang="en"><head><title>t</title></head><body style="margin:20px;background:#fff;color:#111;font:16px sans-serif"><main>${body}</main></body></html>`;
+  test.use({ baseURL: noApp });
+
+  test('GRD-AC33: the contrast of two colours is counted as WCAG does it', () => {
+    expect(contrast([0, 0, 0], [255, 255, 255])).toBeCloseTo(21, 5);
+    // #767676 is known as the palest grey that can be read on white, and #949494 as the palest for a border.
+    expect(contrast([118, 118, 118], [255, 255, 255])).toBeCloseTo(4.54, 2);
+    expect(contrast([255, 255, 255], [148, 148, 148])).toBeCloseTo(3.03, 2);
+  });
+
+  const field = (edge: string, hint = '#111') => `<style>input { appearance: none; border: 1px solid ${edge}; background: #fff; padding: 9px 12px; width: 200px } ::placeholder { color: ${hint}; opacity: 1 }</style><input aria-label="Mail" placeholder="you@example.com">`;
+  const icon = (colour: string) => `<button aria-label="Close" style="border:0;background:#fff;padding:12px;color:${colour}"><svg class="i" width="20" height="20"><path d="M2 2 18 18" stroke="currentColor"/></svg></button>`;
+  const over = (colour: string) => `<p style="background:linear-gradient(90deg, #fff, #ccc);color:${colour}">Over a picture</p>`;
+  const large = (colour: string) => `<h1 style="font-size:40px;color:${colour}">Forms</h1>`;
+  // Each with the palest that is enough, or near it, and one that is not: by hand, on white.
+  for (const [what, make, enough, pale, says] of [
+    ['large words', large, '#767676', '#949494', /contrast of 3\.03/],
+    ['words over a gradient', over, '#555', '#767676', /text of <p>/],
+    ['the edge of a field', field, '#949494', '#bbb', /the edge of <input>/],
+    ['the hint in a field', (c: string) => field('#111', c), '#767676', '#949494', /the hint of <input>/],
+    ['an icon without a word', icon, '#949494', '#bbb', /the icon of <button>/],
+  ] as const) {
+    test(`GRD-AC33: ${what}: enough passes, and too pale fails and names it`, async ({ page }) => {
+      await page.setContent(doc(make(enough)));
+      expect(await tooPale(page)).toEqual([]);
+      await page.setContent(doc(make(pale)));
+      const wrong = await tooPale(page);
+      expect(wrong).toHaveLength(1);
+      expect(wrong[0]).toMatch(says);
+    });
+  }
+
+  test('GRD-AC33: a ring that is too pale fails, and one that can be seen passes', async ({ page }) => {
+    for (const [colour, wrong] of [['#767676', 0], ['#ddd', 1]] as const) {
+      await page.setContent(doc(`<style>button:focus { outline: 2px solid ${colour}; outline-offset: 2px }</style><button>Save</button>`));
+      await page.locator('button').focus();
+      expect(await tooPale(page), colour).toHaveLength(wrong);
+    }
+  });
+
+  test('GRD-AC33: what can not be used may be pale', async ({ page }) => {
+    await page.setContent(doc('<button disabled style="color:#ccc;background:#fff">Save</button>'));
+    expect(await tooPale(page)).toEqual([]);
+  });
+});
+
+test.describe('brokenWords', () => {
+  const row = (name: string, style = '') =>
+    `<!doctype html><title>t</title><style>* { overflow-wrap: anywhere } td { width: 300px; display: flex; gap: 8px; font: 14px sans-serif } ${style}</style><main><table><tr><td><span>${name}</span><span class="when">just now</span></td></tr></table></main>`;
+  test.use({ baseURL: noApp, viewport: { width: 390, height: 800 } });
+  for (const [what, page, words] of [
+    ['a short word beside a short name', row('Contact'), []],
+    ['a short word that a long name has pressed to nothing', row('w'.repeat(200)), ['just', 'now']],
+    ['the same where it keeps its width, and the name, which has to break', row('w'.repeat(200), '.when { white-space: nowrap }'), []],
+    ['an address that breaks after its "@"', row(`${'a'.repeat(25)}@${'b'.repeat(20)}.example`, '.when { display: none } .part { display: inline-block }').replace(/a+@/, '<span class="part">$&</span>'), []],
+    ['an address that breaks within the part that has room', row(`ada@${'b'.repeat(30)}.example`, '.when { display: none }'), [`${'b'.repeat(30)}.example`]],
+    ['an address in a cell that the next one has pressed', row('ada@example.org', 'table { width: 380px; table-layout: fixed } td { display: table-cell; width: auto } td:first-child { width: 40px } .when { display: none }').replace('</tr>', '<td></td></tr>'), ['ada@example.org']],
+    ['an address in a narrow box of a cell with room', row('ada@example.org', 'span { max-width: 60px } .when { display: none }'), ['ada@example.org']],
+    ['a line that ends after a hyphen', row(`${'a'.repeat(25)}-${'b'.repeat(25)}`, '.when { display: none }'), []],
+  ] as const) {
+    test(`GRD-AC32: ${what}: ${words.length ? 'named' : 'nothing is wrong'}`, async ({ page: at }) => {
+      await at.setContent(page);
+      const found = await brokenWords(at.locator('main'));
+      expect(found.map((f) => /"(.*?)"/.exec(f)![1])).toEqual(words);
+    });
+  }
+  test('GRD-AC27: a name that breaks at its hyphen though it has room is named where names are looked at', async ({ page: at }) => {
+    await at.setContent(row('Anna-Maria', 'span { max-width: 60px } .when { display: none }'));
+    expect(await brokenWords(at.locator('main'))).toEqual([]);
+    expect((await brokenWords(at.locator('main'), { whole: true })).map((f) => /"(.*?)"/.exec(f)![1])).toEqual(['Anna-Maria']);
+  });
+});
+
+test.describe('expectFitForAFinger', () => {
+  const doc = (body: string) => `<!doctype html><title>t</title><style>body { margin: 20px; font: 16px/20px sans-serif } button { border: 0; padding: 0 } a { display: block; width: 120px } p { margin: 0 }</style><main>${body}</main>`;
+  test.use({ baseURL: noApp, viewport: { width: 390, height: 800 } });
+  for (const [what, body, wrong] of [
+    ['a round button of 44 px', '<button style="width:44px;height:44px;border-radius:50%">x</button>', null],
+    ['one of 40 px', '<button style="width:40px;height:44px">Narrow</button>', /Narrow.*40 by 44/],
+    ['a name with room around it', '<a href="#a" style="padding:12px 0">Name</a>', null],
+    ['the same with a line over a part of that room', '<a href="#a" style="padding:12px 0">Name</a><p style="position:relative;margin-top:-12px">name@example.com</p>', /Name.*120 by 44, and in its middle a press hits 3\d/],
+    ['the same where the line lets a press through', '<a href="#a" style="padding:12px 0">Name</a><p style="position:relative;margin-top:-12px;pointer-events:none">name@example.com</p>', null],
+    ['one far down the page', '<p style="height:3000px"></p><button style="width:60px;height:44px">Far</button>', null],
+  ] as const) {
+    test(`GRD-AC32: ${what} ${wrong ? 'is too small, by what a press hits' : 'fits'}`, async ({ page }) => {
+      await page.setContent(doc(body));
+      const check = expectFitForAFinger(page.locator('main'), { atLeast: 1 });
+      if (wrong) await expect(check).rejects.toThrow(wrong);
+      else await check;
+    });
+  }
+});
+
+test.describe('byKeyboard', () => {
+  const doc = (body: string, style = '') => `<!doctype html><title>t</title><style>body { margin: 0; font: 16px/20px sans-serif } :focus-visible { outline: 2px solid #06c; outline-offset: 2px } button { display: block; margin: 20px } .header { position: sticky; top: 0; height: 60px; background: #eee } ${style}</style><div><header class="header">Head</header><main>${body}</main></div>`;
+  const many = Array.from({ length: 30 }, (_, i) => `<button>Number ${i}</button>`).join('');
+  test.use({ baseURL: noApp, viewport: { width: 800, height: 400 } });
+  for (const [what, page, wrong] of [
+    ['room for the head and the ring', doc(many, 'html { scroll-padding-top: 64px }'), null],
+    ['room for the head alone', doc(many, 'html { scroll-padding-top: 60px }'), /^Shift\+Tab: "Number \d+" is under the head, with its ring, by 4 px$/],
+    ['no room for the head', doc(many), /^Shift\+Tab: "Number \d+" /],
+    ['a ring beside the words around it', doc('<button>Save</button><p>Saved today</p>'), null],
+    ['a ring through the words beside it', doc('<button style="margin-bottom:-6px">Save</button><p style="margin:0 20px">Saved today</p>'), /^(Shift\+)?Tab: "Save" has a ring through "Saved today"$/],
+    ['one that shows no ring', doc('<button style="outline:0">Save</button>'), /^(Shift\+)?Tab: "Save" has the focus, and that can not be seen$/],
+    ['one that Tab passes by', doc('<div inert><button>Lost</button></div><button>Save</button>'), /^"Lost" is never reached$/],
+  ] as const) {
+    test(`GRD-R12: ${what}: ${wrong ? 'named' : 'nothing is wrong'}`, async ({ page: at }) => {
+      await at.setContent(page);
+      const found = await byKeyboard(at, 'main');
+      if (!wrong) expect(found).toEqual([]);
+      else expect(found.length).toBeGreaterThan(0);
+      for (const one of found) expect(one).toMatch(wrong!);
+    });
+  }
+});

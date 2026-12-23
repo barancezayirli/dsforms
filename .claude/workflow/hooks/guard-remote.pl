@@ -39,7 +39,7 @@ exit 0 unless $tool eq 'Bash';
 
 my $switched = 0;  # an earlier command changed the branch
 my %tagged; # names this call tagged before its push
-$ShellCommands::too_deep = sub { refuse("the command is nested too deep to read") };
+$ShellCommands::unreadable = sub { refuse("the command can't be read; write it more simply") };
 ShellCommands::each_command($args->{command} // '', sub {
   my ($c) = @_;
   gh(@{ $c->{args} })   if $c->{name} eq 'gh';

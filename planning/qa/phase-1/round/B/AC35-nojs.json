@@ -1,0 +1,282 @@
+[
+ {
+  "n": 1,
+  "name": "make a form",
+  "ok": true,
+  "at": "/admin/forms/0c39bc36-5982-49b4-b4db-245de510c04f/edit",
+  "note": ""
+ },
+ {
+  "n": 2,
+  "name": "change a form's settings",
+  "ok": true,
+  "at": "/admin/forms/1e7c964a-abae-48b3-b125-600ec940d7a5/edit",
+  "note": "Saved."
+ },
+ {
+  "n": 3,
+  "name": "try the chat address of a form",
+  "ok": true,
+  "at": "/admin/forms/46b21d3d-de33-400e-b632-18389a7323d8/edit",
+  "note": "Failed: send webhook: connection refused"
+ },
+ {
+  "n": 4,
+  "name": "copy the address of a form",
+  "ok": true,
+  "at": "/admin/forms/f02b34a0-ef2d-4927-9318-4bddb96e0c22/edit",
+  "note": ""
+ },
+ {
+  "n": 5,
+  "name": "mark every message of a form as read",
+  "ok": true,
+  "at": "/admin/forms/d71506c7-cc7b-48fd-850d-3194400b4f3a",
+  "note": ""
+ },
+ {
+  "n": 6,
+  "name": "open a message, which reads it",
+  "ok": true,
+  "at": "/admin/forms/969b4ac6-ecb5-4c1b-9d18-97fdd97a4342",
+  "note": ""
+ },
+ {
+  "n": 7,
+  "name": "delete a message where it is read",
+  "ok": true,
+  "at": "/admin/forms/6d0acbd0-3cc2-4463-93f3-31082a3def86",
+  "note": "1 submission deleted."
+ },
+ {
+  "n": 8,
+  "name": "delete two messages together",
+  "ok": true,
+  "at": "/admin/forms/60262920-012b-499d-80a0-c7754846ea1d",
+  "note": ""
+ },
+ {
+  "n": 9,
+  "name": "choose 50 rows a page",
+  "ok": true,
+  "at": "/admin/forms/72064b88-2f2d-4a6a-9e32-a5562887d237?size=50",
+  "note": ""
+ },
+ {
+  "n": 10,
+  "name": "take the messages of a form along",
+  "ok": true,
+  "at": "/admin/forms/da0a8b62-48e5-4152-b012-22b1851e0c60",
+  "note": ""
+ },
+ {
+  "n": 11,
+  "name": "choose 90 days on Overview",
+  "ok": true,
+  "at": "/admin?range=90",
+  "note": ""
+ },
+ {
+  "n": 12,
+  "name": "search",
+  "ok": true,
+  "at": "/admin/search?q=Please+call+me+about+order+n41348472",
+  "note": ""
+ },
+ {
+  "n": 13,
+  "name": "delete a form",
+  "ok": true,
+  "at": "/admin/forms",
+  "note": ""
+ },
+ {
+  "n": 14,
+  "name": "send a message as a visitor",
+  "ok": true,
+  "at": "/admin/forms/21ad356a-043d-47f9-b6dd-9d71f2f5ee68",
+  "note": ""
+ },
+ {
+  "n": 15,
+  "name": "open a held message",
+  "ok": true,
+  "at": "/admin/quarantine?sel=f2781bce-d425-4986-99e8-e59b11f86770#held-panel",
+  "note": ""
+ },
+ {
+  "n": 16,
+  "name": "give a held message back",
+  "ok": true,
+  "at": "/admin/forms/2d075e95-970f-4865-a05d-01ba560e6cda",
+  "note": ""
+ },
+ {
+  "n": 17,
+  "name": "report a mistake",
+  "ok": true,
+  "at": "/admin/quarantine?sel=2442b1f0-b67a-479d-9f7f-5311554c8c6e",
+  "note": "Logged as a false positive. Restore it too if you have not already."
+ },
+ {
+  "n": 18,
+  "name": "delete the open held message",
+  "ok": true,
+  "at": "/admin/quarantine?size=100",
+  "note": ""
+ },
+ {
+  "n": 19,
+  "name": "delete two held messages together",
+  "ok": true,
+  "at": "/admin/quarantine?size=100",
+  "note": ""
+ },
+ {
+  "n": 20,
+  "name": "make a rule from a held message",
+  "ok": true,
+  "at": "/admin/rules",
+  "note": ""
+ },
+ {
+  "n": 21,
+  "name": "remove a rule",
+  "ok": true,
+  "at": "/admin/rules",
+  "note": "Rule removed."
+ },
+ {
+  "n": 22,
+  "name": "empty the quarantine",
+  "ok": true,
+  "at": "/admin/quarantine",
+  "note": "18 submissions deleted."
+ },
+ {
+  "n": 23,
+  "name": "make a waitlist",
+  "ok": true,
+  "at": "/admin/waitlists/fc9890e6-d378-4669-9ac9-91e3ca0a3830/edit",
+  "note": "Waitlist created."
+ },
+ {
+  "n": 24,
+  "name": "change a waitlist's settings",
+  "ok": true,
+  "at": "/admin/waitlists/b14e3c0a-c348-4288-8f9c-dc424014e7ea/edit",
+  "note": "Saved."
+ },
+ {
+  "n": 25,
+  "name": "join a waitlist as a visitor",
+  "ok": true,
+  "at": "/admin/waitlists/be9ac2f5-2fb7-4bd2-bbd6-3b293b897c7d",
+  "note": ""
+ },
+ {
+  "n": 26,
+  "name": "take the people of a waitlist along",
+  "ok": true,
+  "at": "/admin/waitlists/851140a7-5712-49ff-9c64-d4fd336e3b76",
+  "note": ""
+ },
+ {
+  "n": 27,
+  "name": "write to everyone on a waitlist",
+  "ok": true,
+  "at": "/admin/waitlists/0edb8559-1e84-4bc7-b28f-32f71ee0476a/broadcasts/73ed4c4e-d864-4a1d-8ec7-354b4049a0a2",
+  "note": ""
+ },
+ {
+  "n": 28,
+  "name": "remove a person from a waitlist",
+  "ok": true,
+  "at": "/admin/waitlists/acd5afff-8a8c-4be7-bde8-9703856e89dd",
+  "note": "Person removed."
+ },
+ {
+  "n": 29,
+  "name": "delete a waitlist",
+  "ok": true,
+  "at": "/admin/waitlists",
+  "note": "Waitlist deleted."
+ },
+ {
+  "n": 30,
+  "name": "open every place of the menu",
+  "ok": true,
+  "at": "/admin/users",
+  "note": ""
+ },
+ {
+  "n": 31,
+  "name": "add a user",
+  "ok": true,
+  "at": "/admin/users",
+  "note": "User added."
+ },
+ {
+  "n": 32,
+  "name": "remove a user",
+  "ok": true,
+  "at": "/admin/users",
+  "note": "User deleted."
+ },
+ {
+  "n": 33,
+  "name": "make a token",
+  "ok": true,
+  "at": "/admin/tokens?made=434cac07-6e8b-4956-8a8b-7e57627a8a5d",
+  "note": "Token made. Copy it now, it is shown only once."
+ },
+ {
+  "n": 34,
+  "name": "revoke a token",
+  "ok": true,
+  "at": "/admin/tokens",
+  "note": "Token revoked. Any client using it is refused from now on."
+ },
+ {
+  "n": 35,
+  "name": "let an app in",
+  "ok": true,
+  "at": "/success?code=be746db939f2e684b61dec12f45c116a454c1ecef2b8ff62260e555dd02e60f4&iss=http%3A%2F%2Flocalhost%3A18322&state=4ed76184",
+  "note": ""
+ },
+ {
+  "n": 36,
+  "name": "disconnect an app",
+  "ok": true,
+  "at": "/admin/tokens",
+  "note": "App disconnected. It is refused from now on and has to be approved again to reconnect."
+ },
+ {
+  "n": 37,
+  "name": "sign out",
+  "ok": true,
+  "at": "/admin/login?next=%2Fadmin%2Fforms",
+  "note": ""
+ },
+ {
+  "n": 38,
+  "name": "sign in",
+  "ok": true,
+  "at": "/admin",
+  "note": ""
+ },
+ {
+  "n": 39,
+  "name": "take a copy, and restore it",
+  "ok": true,
+  "at": "/admin/forms",
+  "note": ""
+ },
+ {
+  "n": 40,
+  "name": "change the password",
+  "ok": true,
+  "at": "/admin/forms",
+  "note": ""
+ }
+]

@@ -16,7 +16,7 @@ sub say_dir {
   my $d = !defined $dir || $dir =~ /\n/ ? '?' : $dir eq '' ? '.' : $dir;
   print "$d\n" unless $seen{$d}++;
 }
-$ShellCommands::too_deep = sub { say_dir(undef); exit 0 };
+$ShellCommands::unreadable = sub { say_dir(undef); exit 0 };
 
 my $raw   = do { local $/; <STDIN> } // '';
 my $input = eval { decode_json($raw) };

@@ -19,7 +19,7 @@ sub refuse {
     . "To try code without touching this checkout, use a git worktree of your own.\n";
   exit 2;
 }
-$ShellCommands::too_deep = sub { refuse("a command nested too deep to read") };
+$ShellCommands::unreadable = sub { refuse("a command that can't be read; write it more simply") };
 
 my $raw   = do { local $/; <STDIN> } // '';
 my $input = eval { decode_json($raw) } or refuse("the tool call couldn't be read");

@@ -10,18 +10,16 @@ import (
 	"path/filepath"
 	"time"
 
-	"github.com/barancezayirli/dsforms/internal/backup"
-	"github.com/barancezayirli/dsforms/internal/flash"
+	"github.com/barancezayirli/formward/internal/auth"
+	"github.com/barancezayirli/formward/internal/backup"
+	"github.com/barancezayirli/formward/internal/flash"
 )
 
+// restored is the kind of the message that the page to sign in reads.
+const restored = "restored"
+
 // BackupStore is what the backup screen needs from storage: the handle to snapshot
-// from, and the way to reopen after the file underneath has been replaced.
-//
-// An alias rather than a second declaration. backup.Import needs the identical
-// pair, and this handler's only reason to hold them is to hand them to it — so
-// writing the methods out again here produced two copies of one contract that
-// happened to typecheck only while they stayed byte-identical. The alias makes
-// them the same type, which is what they always were.
+// from, and what a restore asks for.
 //
 // DB() is a real hole in the narrowing, not a clean seam: whoever holds it has
 // unrestricted SQL, so this constrains who may reach the database rather than
@@ -31,53 +29,33 @@ type BackupStore = backup.Store
 // BackupHandler handles backup export and import.
 type BackupHandler struct {
 	Base
-	Store BackupStore
-}
-
-// backupPageData holds the data passed to backups.html.
-type backupPageData struct {
-	PageData
-}
-
-// Page renders the backups management page.
-func (h *BackupHandler) Page(w http.ResponseWriter, r *http.Request) {
-
-	data := backupPageData{
-		PageData: h.Shell(w, r, "Backups", "backups"),
-	}
-
-	if err := h.Templates["backups.html"].ExecuteTemplate(w, "base", data); err != nil {
-		log.Printf("backups template error: %v", err)
-		http.Error(w, "internal error", http.StatusInternalServerError)
-	}
+	Store  BackupStore
+	Counts ContentsCounter
 }
 
 // Export streams the database as a downloadable backup file.
 func (h *BackupHandler) Export(w http.ResponseWriter, r *http.Request) {
 	tmpPath, err := backup.Export(h.Store.DB())
 	if err != nil {
-		log.Printf("backup export error: %v", err)
-		http.Error(w, "internal error", http.StatusInternalServerError)
+		h.broke(w, fmt.Errorf("backup export: %w", err))
 		return
 	}
-	defer os.Remove(tmpPath)
+	defer backup.Discard(tmpPath)
 
 	f, err := os.Open(tmpPath)
 	if err != nil {
-		log.Printf("backup export: open temp file: %v", err)
-		http.Error(w, "internal error", http.StatusInternalServerError)
+		h.broke(w, fmt.Errorf("backup export: open temp file: %w", err))
 		return
 	}
 	defer f.Close()
 
 	fi, err := f.Stat()
 	if err != nil {
-		log.Printf("backup export: stat error: %v", err)
-		http.Error(w, "internal error", http.StatusInternalServerError)
+		h.broke(w, fmt.Errorf("backup export: stat: %w", err))
 		return
 	}
 
-	filename := fmt.Sprintf("dsforms-backup-%s.db", time.Now().UTC().Format("2006-01-02"))
+	filename := fmt.Sprintf("formward-backup-%s.db", time.Now().UTC().Format("2006-01-02"))
 	w.Header().Set("Content-Type", "application/octet-stream")
 	w.Header().Set("Content-Disposition", fmt.Sprintf(`attachment; filename="%s"`, filename))
 	w.Header().Set("Content-Length", fmt.Sprintf("%d", fi.Size()))
@@ -107,17 +85,10 @@ func (h *BackupHandler) Import(w http.ResponseWriter, r *http.Request) {
 	}
 	defer file.Close()
 
-	// The upload is staged BESIDE the live database, not in the system temp
-	// directory.
-	//
-	// backup.Import finishes with os.Rename, which cannot cross filesystems. The
-	// old os.CreateTemp("", …) put the file in /tmp while DB_PATH defaults to
-	// /data/dsforms.db — different mounts in any container, so the rename failed
-	// with EXDEV on every restore. That was not an edge case, it was the default
-	// deployment, and it was live: at the feature's first commit the form field
-	// name still matched, so restores reached the rename and failed there. The
-	// later field-name mismatch only hid it for the last stretch.
-	tmp, err := os.CreateTemp(filepath.Dir(h.DBPath), "dsforms-import-*.db")
+	// The upload is staged beside the live database, not in the system temp
+	// directory, which can be small or in memory: this is where there is room for
+	// all of the data, and where a start looks for what a killed restore left.
+	tmp, err := os.CreateTemp(filepath.Dir(h.DBPath), backup.StagedUploadPattern)
 	if err != nil {
 		log.Printf("backup import: create temp file beside %s: %v", h.DBPath, err)
 		flash.Set(w, h.SecretKey, "error",
@@ -137,29 +108,16 @@ func (h *BackupHandler) Import(w http.ResponseWriter, r *http.Request) {
 	}
 	tmp.Close()
 
-	if err := backup.Import(h.Store, tmpPath, h.DBPath); err != nil {
-		// Three outcomes needing three different responses. One message for all
-		// of them told an operator whose database was fine that their file was
-		// corrupt, and an operator whose service was down the same thing — so the
-		// obvious next step, re-export and re-upload, was aimed at a process that
-		// could no longer answer.
+	if err := backup.Restore(h.Store, tmpPath); err != nil {
+		// Whose fault it was decides what is said: one message for all told an
+		// operator whose file was fine that it was corrupt.
 		log.Printf("backup import error: %v", err)
 		switch {
-		case errors.Is(err, backup.ErrUnavailable):
-			flash.Set(w, h.SecretKey, "error",
-				"Restore failed and the database could not be reopened. "+
-					"The service needs to be restarted.")
-		case errors.Is(err, backup.ErrRolledBack):
-			flash.Set(w, h.SecretKey, "error",
-				"Restore failed. Your existing database is unchanged and still in use.")
 		case errors.Is(err, backup.ErrNotAttempted):
-			// Before ErrRejected, which this also is: nothing was touched. But
-			// the obstacle is on this side — the live database's own state, a
-			// parked database from a restore that did not finish or a
-			// write-ahead log that will not flush, or else a failure reading or
-			// rewriting the upload that SQLite attributed to the machine. So
-			// "that file was rejected" would send the operator to re-export and
-			// re-upload the one thing that was not the problem.
+			// Before ErrRejected, which this also is. The obstacle is on this side —
+			// another write that did not end, or a failure of the machine. So "that
+			// file was rejected" would send the operator to re-export and re-upload
+			// the one thing that was not the problem.
 			flash.Set(w, h.SecretKey, "error",
 				"The restore could not be started, and not because of the file you "+
 					"uploaded. Your database is unchanged. Check the server log for "+
@@ -169,7 +127,7 @@ func (h *BackupHandler) Import(w http.ResponseWriter, r *http.Request) {
 				"That file was rejected. Your database is unchanged.")
 		default:
 			// Never the reassuring message. AGENTS.md §4: in a switch over a closed
-			// set the safe outcome is not default. Every return from Import carries
+			// set the safe outcome is not default. Every return from Restore carries
 			// a sentinel today, so this is unreachable — which is exactly when the
 			// next unsentinelled return starts telling an operator their database
 			// is fine while nobody has established that.
@@ -181,6 +139,9 @@ func (h *BackupHandler) Import(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	flash.Set(w, h.SecretKey, "success", "Database restored successfully.")
-	http.Redirect(w, r, "/admin/backups", http.StatusFound)
+	// Everyone is signed out. The browser that did it is told so on the page to
+	// sign in, and no other: a mark of its own says which one it is.
+	http.SetCookie(w, auth.ClearSessionCookie())
+	flash.Set(w, h.SecretKey, restored, "")
+	http.Redirect(w, r, "/admin/login", http.StatusFound)
 }

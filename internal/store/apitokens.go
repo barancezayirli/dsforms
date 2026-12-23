@@ -2,19 +2,21 @@ package store
 
 import (
 	"fmt"
+	"log"
 	"strings"
 	"time"
 
+	"github.com/barancezayirli/formward/internal/sender"
 	"github.com/google/uuid"
 )
 
-// APITokenPrefix marks a dsforms API token on sight.
+// APITokenPrefix marks a Formward API token on sight.
 //
 // It is not a security control — the entropy is entirely in the part after it.
 // It exists so a token pasted into a config file, a log, or a commit is
 // recognisable as a credential by a human and by a secret scanner, which is how
 // a leaked one gets revoked before it is used.
-const APITokenPrefix = "dsf_"
+const APITokenPrefix = "fwd_"
 
 // APIToken is one API credential, as read back. It deliberately has no field for
 // the token itself: the raw value exists only in the return of CreateAPIToken
@@ -189,7 +191,7 @@ func insertAPIToken(q execQuerier, userID, name string, scopes, formIDs []string
 	tok := APIToken{
 		ID:        uuid.New().String(),
 		UserID:    userID,
-		Name:      name,
+		Name:      sender.TrimBlank(name),
 		Scopes:    splitScopes(joinScopes(scopes)),
 		FormIDs:   splitScopes(joinScopes(formIDs)),
 		CreatedAt: time.Now().UTC().Truncate(time.Second),
@@ -288,25 +290,68 @@ func (s *Store) DeleteAPIToken(userID, id string) (bool, error) {
 	return n > 0, nil
 }
 
-// TouchAPIToken records that a token was just used.
-//
-// Callers treat a failure here as a log line, never as a failed request: the
-// request was already authenticated, and refusing it because a bookkeeping
-// column would not write turns a cosmetic problem into an outage.
+// recordUse writes down a use of a token. at is asked for its time once the turn
+// to write is there. A newer use that is already written down stays.
 //
 // An OAuth access token also stamps its grant. The token itself rotates out
 // within the hour, taking its own last_used_at with it; the grant is what the
 // operator looks at to tell a connection in use from a forgotten one.
-func (s *Store) TouchAPIToken(id string) error {
-	now := sqliteTimestamp(time.Now())
-	if _, err := s.conn().Exec("UPDATE api_tokens SET last_used_at = ? WHERE id = ?", now, id); err != nil {
+func (s *Store) recordUse(id string, at func() time.Time) error {
+	tx, err := s.conn().Begin()
+	if err != nil {
+		return fmt.Errorf("touch api token: begin: %w", err)
+	}
+	defer tx.Rollback() //nolint:errcheck // no-op once Commit succeeds
+	now := sqliteTimestamp(at())
+	if _, err := tx.Exec("UPDATE api_tokens SET last_used_at = ? WHERE id = ? AND last_used_at < ?", now, id, now); err != nil {
 		return fmt.Errorf("touch api token: %w", err)
 	}
-	if _, err := s.conn().Exec(
-		"UPDATE oauth_grants SET last_used_at = ? WHERE id = (SELECT grant_id FROM api_tokens WHERE id = ? AND grant_id != '')",
-		now, id,
+	if _, err := tx.Exec(
+		"UPDATE oauth_grants SET last_used_at = ? WHERE id = (SELECT grant_id FROM api_tokens WHERE id = ? AND grant_id != '') "+
+			"AND last_used_at < ?",
+		now, id, now,
 	); err != nil {
 		return fmt.Errorf("touch api token grant: %w", err)
 	}
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("touch api token: commit: %w", err)
+	}
 	return nil
+}
+
+// TouchAPITokenLater records that a token was just used, without holding up the
+// request: it was already authenticated, so a failure is a log line. At most one
+// such write waits for each token, and it records the last use there was when its
+// turn comes. A stop waits for it.
+func (s *Store) TouchAPITokenLater(id string) {
+	s.touchMu.Lock()
+	defer s.touchMu.Unlock()
+	_, waits := s.touching[id]
+	if s.touching == nil {
+		s.touching = make(map[string]time.Time)
+	}
+	s.touching[id] = time.Now()
+	if waits {
+		return
+	}
+	s.Work.Go("token use", func() {
+		taken := false
+		take := func() time.Time {
+			s.touchMu.Lock()
+			defer s.touchMu.Unlock()
+			at := s.touching[id]
+			delete(s.touching, id)
+			taken = true
+			return at
+		}
+		// Also when the write breaks: else no later use is recorded.
+		defer func() {
+			if !taken {
+				take()
+			}
+		}()
+		if err := s.recordUse(id, take); err != nil {
+			log.Printf("recording the last use of token %s: %v", id, err)
+		}
+	})
 }

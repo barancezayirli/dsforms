@@ -2,74 +2,43 @@ package handler
 
 import (
 	"fmt"
-	"html/template"
 	"net/http"
-	"net/http/httptest"
 	"net/url"
 	"strings"
 	"testing"
-	"time"
 
-	"github.com/barancezayirli/dsforms/internal/auth"
-	"github.com/barancezayirli/dsforms/internal/store"
 	"github.com/go-chi/chi/v5"
+
+	"github.com/barancezayirli/formward/internal/auth"
+	"github.com/barancezayirli/formward/internal/store"
 )
 
 func setupUsers(t *testing.T) (*store.Store, *chi.Mux) {
+	t.Helper()
+	return setupUsersWith(t, func(s *store.Store) UsersStore { return s })
+}
+
+// setupUsersWith is setupUsers with what the pages see of the store.
+func setupUsersWith(t *testing.T, seen func(*store.Store) UsersStore) (*store.Store, *chi.Mux) {
 	t.Helper()
 	s, err := store.New(":memory:")
 	if err != nil {
 		t.Fatalf("store.New error: %v", err)
 	}
 
-	// Inline test templates
-	funcMap := TemplateFuncs()
-
-	templates := make(map[string]*template.Template)
-
-	// users.html
-	baseTmpl := template.Must(template.New("base").Funcs(funcMap).Parse(`{{define "base"}}{{template "content" .}}{{end}}`))
-	usersTmpl, _ := baseTmpl.Clone()
-	template.Must(usersTmpl.New("content").Parse(
-		`{{range .Users}}<span class="user">{{.Username}}</span>{{if .IsYou}}<span class="you">(you)</span>{{end}}{{end}}` +
-			`{{if .Error}}<p class="error">{{.Error}}</p>{{end}}`))
-	templates["users.html"] = usersTmpl
-
-	// users_new.html
-	newTmpl, _ := baseTmpl.Clone()
-	template.Must(newTmpl.New("content").Parse(
-		`{{if .Error}}<p class="error">{{.Error}}</p>{{end}}<form>new user</form>`))
-	templates["users_new.html"] = newTmpl
-
-	// account.html
-	acctTmpl, _ := baseTmpl.Clone()
-	template.Must(acctTmpl.New("content").Parse(
-		`{{if .Error}}<p class="error">{{.Error}}</p>{{end}}` +
-			`<span class="username">{{.CurrentUser.Username}}</span>` +
-			`{{if .CurrentUser.IsDefaultPassword}}<span class="default-pw">default</span>{{end}}`))
-	templates["account.html"] = acctTmpl
-
-	// For warning banner tests, we need a template that renders the base with the banner
-	// The real base.html checks .CurrentUser.IsDefaultPassword
-	// For tests, create a special dashboard-like template that shows the banner
-	dashTmpl, _ := baseTmpl.Clone()
-	template.Must(dashTmpl.New("content").Parse(
-		`{{if .CurrentUser.IsDefaultPassword}}<div class="warn-banner">Default password</div>{{end}}<p>dashboard</p>`))
-	templates["dashboard.html"] = dashTmpl
-
 	uh := &UsersHandler{
-		Store: s,
+		Store: seen(s),
 		Base: Base{
 			Nav:       s,
 			SecretKey: "test-secret-key-32-chars-long!!",
 			BaseURL:   "https://example.com",
-			Templates: templates,
+			Templates: allTemplates(t),
 		},
 	}
 
 	r := chi.NewRouter()
 	r.Group(func(r chi.Router) {
-		r.Use(auth.RequireAuth(s))
+		r.Use(auth.RequireAuth(s, nil))
 		r.Get("/admin/users", uh.ListUsers)
 		r.Get("/admin/users/new", uh.NewUserPage)
 		r.Post("/admin/users/new", uh.CreateUser)
@@ -81,28 +50,10 @@ func setupUsers(t *testing.T) (*store.Store, *chi.Mux) {
 	return s, r
 }
 
-func doUserRequest(t *testing.T, s *store.Store, r *chi.Mux, method, path, body string) *httptest.ResponseRecorder {
-	t.Helper()
-	admin, _ := s.GetUserByUsername("admin")
-	token, _ := s.CreateSession(admin.ID, 30*24*time.Hour)
-	cookie := auth.CreateSessionCookie(token, "https://example.com")
-	var req *http.Request
-	if body != "" {
-		req = httptest.NewRequest(method, path, strings.NewReader(body))
-		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	} else {
-		req = httptest.NewRequest(method, path, nil)
-	}
-	req.AddCookie(cookie)
-	w := httptest.NewRecorder()
-	r.ServeHTTP(w, req)
-	return w
-}
-
 func TestListUsersReturns200(t *testing.T) {
 	t.Parallel()
 	s, r := setupUsers(t)
-	w := doUserRequest(t, s, r, "GET", "/admin/users", "")
+	w := doAdminRequest(t, s, r, "GET", "/admin/users", "")
 	if w.Code != http.StatusOK {
 		t.Errorf("status = %d, want 200", w.Code)
 	}
@@ -114,8 +65,8 @@ func TestListUsersReturns200(t *testing.T) {
 func TestListUsersCurrentUserTag(t *testing.T) {
 	t.Parallel()
 	s, r := setupUsers(t)
-	w := doUserRequest(t, s, r, "GET", "/admin/users", "")
-	if !strings.Contains(w.Body.String(), "(you)") {
+	w := doAdminRequest(t, s, r, "GET", "/admin/users", "")
+	if !strings.Contains(w.Body.String(), ">you<") {
 		t.Error("(you) tag not shown")
 	}
 }
@@ -123,7 +74,7 @@ func TestListUsersCurrentUserTag(t *testing.T) {
 func TestNewUserPage(t *testing.T) {
 	t.Parallel()
 	s, r := setupUsers(t)
-	w := doUserRequest(t, s, r, "GET", "/admin/users/new", "")
+	w := doAdminRequest(t, s, r, "GET", "/admin/users/new", "")
 	if w.Code != http.StatusOK {
 		t.Errorf("status = %d, want 200", w.Code)
 	}
@@ -133,7 +84,7 @@ func TestCreateUserValid(t *testing.T) {
 	t.Parallel()
 	s, r := setupUsers(t)
 	form := url.Values{"username": {"alice"}, "password": {"longenoughsecret"}, "confirm_password": {"longenoughsecret"}}
-	w := doUserRequest(t, s, r, "POST", "/admin/users/new", form.Encode())
+	w := doAdminRequest(t, s, r, "POST", "/admin/users/new", form.Encode())
 	if w.Code != http.StatusFound {
 		t.Errorf("status = %d, want 302", w.Code)
 	}
@@ -151,7 +102,7 @@ func TestCreateUserDuplicate(t *testing.T) {
 	// never exercising the duplicate path it is named for.
 	pw := strings.Repeat("a", store.MinPasswordLength)
 	form := url.Values{"username": {"admin"}, "password": {pw}, "confirm_password": {pw}}
-	w := doUserRequest(t, s, r, "POST", "/admin/users/new", form.Encode())
+	w := doAdminRequest(t, s, r, "POST", "/admin/users/new", form.Encode())
 	if w.Code != http.StatusOK {
 		t.Errorf("status = %d, want 200 (re-render)", w.Code)
 	}
@@ -159,7 +110,7 @@ func TestCreateUserDuplicate(t *testing.T) {
 	// class="error" for every failure, so matching that proved only that
 	// something went wrong — a mismatched-password error would have satisfied it
 	// just as well as the duplicate this test is named for.
-	if body := w.Body.String(); !strings.Contains(body, "Username already exists") {
+	if body := w.Body.String(); !strings.Contains(body, "There is already a user with this name.") {
 		t.Errorf("page did not report a duplicate username; got:\n%s", body)
 	}
 }
@@ -173,7 +124,7 @@ func TestCreateUserMismatchedPasswords(t *testing.T) {
 	// branch — the defect that made two other tests here hollow.
 	pw := strings.Repeat("a", store.MinPasswordLength)
 	form := url.Values{"username": {"alice"}, "password": {pw + "1"}, "confirm_password": {pw + "2"}}
-	w := doUserRequest(t, s, r, "POST", "/admin/users/new", form.Encode())
+	w := doAdminRequest(t, s, r, "POST", "/admin/users/new", form.Encode())
 	if w.Code != http.StatusOK {
 		t.Errorf("status = %d, want 200", w.Code)
 	}
@@ -188,7 +139,7 @@ func TestCreateUserEmptyUsername(t *testing.T) {
 	// Valid length, so the empty-username branch is what is being exercised.
 	pw := strings.Repeat("a", store.MinPasswordLength)
 	form := url.Values{"username": {""}, "password": {pw}, "confirm_password": {pw}}
-	w := doUserRequest(t, s, r, "POST", "/admin/users/new", form.Encode())
+	w := doAdminRequest(t, s, r, "POST", "/admin/users/new", form.Encode())
 	if w.Code != http.StatusOK {
 		t.Errorf("status = %d, want 200", w.Code)
 	}
@@ -199,7 +150,7 @@ func TestDeleteUser(t *testing.T) {
 	s, r := setupUsers(t)
 	_ = s.CreateUser("alice", "longenoughpassphrase")
 	alice, _ := s.GetUserByUsername("alice")
-	w := doUserRequest(t, s, r, "POST", "/admin/users/"+alice.ID+"/delete", "")
+	w := doAdminRequest(t, s, r, "POST", "/admin/users/"+alice.ID+"/delete", "")
 	if w.Code != http.StatusFound {
 		t.Errorf("status = %d, want 302", w.Code)
 	}
@@ -213,7 +164,7 @@ func TestDeleteUserSelf(t *testing.T) {
 	t.Parallel()
 	s, r := setupUsers(t)
 	admin, _ := s.GetUserByUsername("admin")
-	w := doUserRequest(t, s, r, "POST", "/admin/users/"+admin.ID+"/delete", "")
+	w := doAdminRequest(t, s, r, "POST", "/admin/users/"+admin.ID+"/delete", "")
 	// Should redirect with error, user still exists
 	if w.Code != http.StatusFound {
 		t.Errorf("status = %d, want 302", w.Code)
@@ -235,7 +186,7 @@ func TestDeleteUserLast(t *testing.T) {
 	_ = s.CreateUser("alice", "longenoughpassphrase")
 	// Delete alice first
 	alice, _ := s.GetUserByUsername("alice")
-	doUserRequest(t, s, r, "POST", "/admin/users/"+alice.ID+"/delete", "")
+	doAdminRequest(t, s, r, "POST", "/admin/users/"+alice.ID+"/delete", "")
 	// Now try to delete admin (only user left) — self-check catches it first
 	// This test is tricky. Let's just verify the store-level guard works
 	err := s.DeleteUser(admin.ID)
@@ -247,106 +198,21 @@ func TestDeleteUserLast(t *testing.T) {
 func TestDeleteUserNotFound(t *testing.T) {
 	t.Parallel()
 	s, r := setupUsers(t)
-	w := doUserRequest(t, s, r, "POST", "/admin/users/nonexistent/delete", "")
+	w := doAdminRequest(t, s, r, "POST", "/admin/users/nonexistent/delete", "")
 	if w.Code != http.StatusNotFound {
 		t.Errorf("status = %d, want 404", w.Code)
 	}
 }
 
-func TestAccountPage(t *testing.T) {
-	t.Parallel()
-	s, r := setupUsers(t)
-	w := doUserRequest(t, s, r, "GET", "/admin/account", "")
-	if w.Code != http.StatusOK {
-		t.Errorf("status = %d, want 200", w.Code)
-	}
-	if !strings.Contains(w.Body.String(), "admin") {
-		t.Error("username not shown")
-	}
-}
-
-func TestUpdatePasswordValid(t *testing.T) {
-	t.Parallel()
-	s, r := setupUsers(t)
-	form := url.Values{"current_password": {"admin"}, "new_password": {"newpassphrase"}, "confirm_password": {"newpassphrase"}}
-	w := doUserRequest(t, s, r, "POST", "/admin/account/password", form.Encode())
-	if w.Code != http.StatusFound {
-		t.Errorf("status = %d, want 302", w.Code)
-	}
-	// Verify new password works
-	_, err := s.CheckPassword("admin", "newpassphrase")
-	if err != nil {
-		t.Errorf("new password doesn't work: %v", err)
-	}
-}
-
-func TestUpdatePasswordWrongCurrent(t *testing.T) {
-	t.Parallel()
-	s, r := setupUsers(t)
-	form := url.Values{"current_password": {"wrong"}, "new_password": {"newpassphrase"}, "confirm_password": {"newpassphrase"}}
-	w := doUserRequest(t, s, r, "POST", "/admin/account/password", form.Encode())
-	if w.Code != http.StatusOK {
-		t.Errorf("status = %d, want 200", w.Code)
-	}
-	if !strings.Contains(w.Body.String(), "error") {
-		t.Error("error not shown")
-	}
-}
-
-func TestUpdatePasswordMismatch(t *testing.T) {
-	t.Parallel()
-	s, r := setupUsers(t)
-	// Long enough that the length guard is not what rejects these.
-	pw := strings.Repeat("a", store.MinPasswordLength)
-	form := url.Values{"current_password": {"admin"}, "new_password": {pw + "1"}, "confirm_password": {pw + "2"}}
-	w := doUserRequest(t, s, r, "POST", "/admin/account/password", form.Encode())
-	if w.Code != http.StatusOK {
-		t.Errorf("status = %d, want 200", w.Code)
-	}
-	if body := w.Body.String(); !strings.Contains(body, "do not match") {
-		t.Errorf("page did not report mismatched passwords; got:\n%s", body)
-	}
-}
-
-func TestUpdatePasswordClearsDefault(t *testing.T) {
-	t.Parallel()
-	s, r := setupUsers(t)
-	// Admin has IsDefaultPassword=true initially
-	admin, _ := s.GetUserByUsername("admin")
-	has, _ := s.HasDefaultPassword(admin.ID)
-	if !has {
-		t.Fatal("admin should have default password initially")
-	}
-	form := url.Values{"current_password": {"admin"}, "new_password": {"newpassphrase"}, "confirm_password": {"newpassphrase"}}
-	doUserRequest(t, s, r, "POST", "/admin/account/password", form.Encode())
-	has, _ = s.HasDefaultPassword(admin.ID)
-	if has {
-		t.Error("IsDefaultPassword still true after update")
-	}
-}
-
-func TestUpdatePasswordInvalidatesSessions(t *testing.T) {
-	t.Parallel()
-	s, r := setupUsers(t)
-	admin, _ := s.GetUserByUsername("admin")
-	// Create a session (simulating another device)
-	otherToken, _ := s.CreateSession(admin.ID, 30*24*time.Hour)
-	// Change password
-	form := url.Values{"current_password": {"admin"}, "new_password": {"newpassphrase"}, "confirm_password": {"newpassphrase"}}
-	doUserRequest(t, s, r, "POST", "/admin/account/password", form.Encode())
-	// Other session should be invalid
-	_, err := s.GetSession(otherToken)
-	if err == nil {
-		t.Error("other session still valid after password change")
-	}
-}
+// defaultInUse is the warning on every page while the first password is unchanged.
+const defaultInUse = "The default password is still in use."
 
 func TestWarnBannerVisibleWhenDefault(t *testing.T) {
 	t.Parallel()
 	s, r := setupUsers(t)
 	// Admin has default password — banner should show
-	w := doUserRequest(t, s, r, "GET", "/admin/account", "")
-	if !strings.Contains(w.Body.String(), "default") {
+	w := doAdminRequest(t, s, r, "GET", "/admin/account", "")
+	if !strings.Contains(w.Body.String(), defaultInUse) {
 		t.Error("warning banner not visible with default password")
 	}
 }
@@ -356,17 +222,11 @@ func TestWarnBannerAbsentAfterUpdate(t *testing.T) {
 	s, r := setupUsers(t)
 	// Change password first
 	form := url.Values{"current_password": {"admin"}, "new_password": {"newpassphrase"}, "confirm_password": {"newpassphrase"}}
-	doUserRequest(t, s, r, "POST", "/admin/account/password", form.Encode())
+	doAdminRequest(t, s, r, "POST", "/admin/account/password", form.Encode())
 	// Now re-login with new password and check account page
-	admin, _ := s.GetUserByUsername("admin")
-	token, _ := s.CreateSession(admin.ID, 30*24*time.Hour)
-	cookie := auth.CreateSessionCookie(token, "https://example.com")
-	req := httptest.NewRequest("GET", "/admin/account", nil)
-	req.AddCookie(cookie)
-	w := httptest.NewRecorder()
-	r.ServeHTTP(w, req)
+	w := doAdminRequest(t, s, r, "GET", "/admin/account", "")
 	body := w.Body.String()
-	if strings.Contains(body, "default-pw") {
+	if strings.Contains(body, defaultInUse) {
 		t.Error("warning banner still visible after password change")
 	}
 }
@@ -386,37 +246,16 @@ func TestCreateUserRejectsShortPassword(t *testing.T) {
 	s, r := setupUsers(t)
 	short := strings.Repeat("a", store.MinPasswordLength-1)
 	form := url.Values{"username": {"alice"}, "password": {short}, "confirm_password": {short}}
-	w := doUserRequest(t, s, r, "POST", "/admin/users/new", form.Encode())
+	w := doAdminRequest(t, s, r, "POST", "/admin/users/new", form.Encode())
 
 	if w.Code != http.StatusOK {
 		t.Errorf("status = %d, want 200 (re-render with the reason, not a 500)", w.Code)
 	}
-	want := fmt.Sprintf("at least %d characters", store.MinPasswordLength)
+	want := fmt.Sprintf("Too short. Use at least %d characters.", store.MinPasswordLength)
 	if body := w.Body.String(); !strings.Contains(body, want) {
 		t.Errorf("page did not state the minimum; want %q, got:\n%s", want, body)
 	}
 	if users, _ := s.ListUsers(); len(users) != 1 {
 		t.Errorf("users = %d, want 1 — the account must not have been created", len(users))
-	}
-}
-
-func TestUpdatePasswordRejectsShortPassword(t *testing.T) {
-	t.Parallel()
-	s, r := setupUsers(t)
-	short := strings.Repeat("a", store.MinPasswordLength-1)
-	form := url.Values{"current_password": {"admin"}, "new_password": {short}, "confirm_password": {short}}
-	w := doUserRequest(t, s, r, "POST", "/admin/account/password", form.Encode())
-
-	if w.Code != http.StatusOK {
-		t.Errorf("status = %d, want 200 (re-render with the reason, not a 500)", w.Code)
-	}
-	want := fmt.Sprintf("at least %d characters", store.MinPasswordLength)
-	if body := w.Body.String(); !strings.Contains(body, want) {
-		t.Errorf("page did not state the minimum; want %q, got:\n%s", want, body)
-	}
-	// The old password must still work: a rejected change that quietly took
-	// effect would be worse than the 500 this guards against.
-	if _, err := s.CheckPassword("admin", "admin"); err != nil {
-		t.Errorf("original password stopped working after a rejected change: %v", err)
 	}
 }

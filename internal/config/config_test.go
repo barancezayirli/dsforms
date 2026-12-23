@@ -1,9 +1,10 @@
 package config
 
 import (
-	"github.com/barancezayirli/dsforms/internal/screen"
+	"github.com/barancezayirli/formward/internal/screen"
 
 	"os"
+	"path/filepath"
 	"regexp"
 	"strings"
 	"testing"
@@ -30,7 +31,7 @@ func TestLoad(t *testing.T) {
 				t.Setenv("SMTP_HOST", "smtp.example.com")
 				t.Setenv("SMTP_USER", "user@example.com")
 				t.Setenv("SMTP_PASS", "password123")
-				t.Setenv("SMTP_FROM", "DSForms <noreply@example.com>")
+				t.Setenv("SMTP_FROM", "Formward <noreply@example.com>")
 			},
 			check: func(t *testing.T, cfg Config) {
 				if cfg.SecretKey != "test-secret-key-32-chars-long!!" {
@@ -58,8 +59,8 @@ func TestLoad(t *testing.T) {
 				if cfg.ListenAddr != ":8080" {
 					t.Errorf("ListenAddr = %q, want %q", cfg.ListenAddr, ":8080")
 				}
-				if cfg.DBPath != "/data/dsforms.db" {
-					t.Errorf("DBPath = %q, want %q", cfg.DBPath, "/data/dsforms.db")
+				if want := filepath.Join(dataDir, "formward.db"); cfg.DBPath != want {
+					t.Errorf("GRD-AC8 DBPath = %q, want %q", cfg.DBPath, want)
 				}
 				if cfg.SMTPPort != 587 {
 					t.Errorf("SMTPPort = %d, want %d", cfg.SMTPPort, 587)
@@ -215,7 +216,9 @@ func TestSpamThreshold(t *testing.T) {
 		{name: "unset falls back to the default", set: "", want: 6},
 		{name: "zero is treated as unset, not as a threshold", set: "0", want: 6},
 		{name: "in range is taken as given", set: "4", want: 4},
+		{name: "lower bound is allowed", set: "1", want: 1},
 		{name: "upper bound is allowed", set: "20", want: 20},
+		{name: "one above range clamps down", set: "21", want: 20},
 		{name: "above range clamps down", set: "500", want: 20},
 		{name: "negative falls back to the default, not the floor", set: "-3", want: screen.DefaultThreshold},
 	}
@@ -233,26 +236,10 @@ func TestSpamThreshold(t *testing.T) {
 	}
 }
 
-func TestClampInt(t *testing.T) {
-	t.Parallel()
-	tests := []struct{ v, lo, hi, want int }{
-		{5, 1, 20, 5},
-		{0, 1, 20, 1},
-		{99, 1, 20, 20},
-		{1, 1, 20, 1},
-		{20, 1, 20, 20},
-	}
-	for _, tt := range tests {
-		if got := clampInt(tt.v, tt.lo, tt.hi); got != tt.want {
-			t.Errorf("clampInt(%d, %d, %d) = %d, want %d", tt.v, tt.lo, tt.hi, got, tt.want)
-		}
-	}
-}
-
 // TestMCPRefusesToRunInCleartext is the security decision of the whole MCP
 // feature, and it lives here because config is the only place that can refuse.
 //
-// dsforms never sees TLS — it is built to sit behind a proxy that terminates it,
+// Formward never sees TLS — it is built to sit behind a proxy that terminates it,
 // which is why the session cookie's Secure flag is derived from BASE_URL rather
 // than from the connection. So BASE_URL is the only signal available, and a
 // long-lived bearer token in an Authorization header over plain http is

@@ -10,15 +10,15 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/barancezayirli/dsforms/internal/astcheck"
-	"github.com/barancezayirli/dsforms/internal/store"
+	"github.com/barancezayirli/formward/internal/astcheck"
+	"github.com/barancezayirli/formward/internal/store"
 )
 
-// templatePackages are the source files that may build a template function map:
-// main.go, which parses the production template set, and this package, whose
+// funcMapScanRoots are the folders that may build a template function map: the
+// root, which parses the production template set, and this package, whose
 // tests parse their own. Anywhere else is out of scope for this guard and would
 // need its own — noted because the scan is only as wide as this list.
-var funcMapScanRoots = []string{"../../main.go", "."}
+var funcMapScanRoots = []string{"../..", "."}
 
 // funcMapDetector reports whether a file builds a template.FuncMap anywhere
 // outside TemplateFuncs.
@@ -254,7 +254,7 @@ func goFilesUnder(t *testing.T, roots []string) []string {
 // The obvious one — compare the map against a hand-written list of the same
 // names — is a mirror of the literal it checks, kept in the same file, and it
 // cannot know what the templates actually call: "add" is registered and no
-// template uses it. Meanwhile realTemplates parses every real page with this
+// template uses it. Meanwhile allTemplates parses every real page with this
 // map on every run, so a missing entry already fails loudly and by name with
 // "function not defined". A second, hand-maintained copy of the key list is the
 // duplication this file exists to remove.
@@ -376,7 +376,7 @@ func TestPasswordMinimumPatternCatchesTheWordingsPeopleUse(t *testing.T) {
 // because it checks the value rather than the prose.
 func TestRenderedPasswordHintStatesTheEnforcedMinimum(t *testing.T) {
 	t.Parallel()
-	templates := realTemplates(t)
+	templates := allTemplates(t)
 	fixtures := populatedPageData()
 
 	for _, name := range []string{"account.html", "users_new.html"} {
@@ -396,7 +396,7 @@ func TestRenderedPasswordHintStatesTheEnforcedMinimum(t *testing.T) {
 			// phrase rather than a bare digit keeps this from passing on the
 			// unrelated "bcrypt cost 12" beside it — which would otherwise make
 			// the test green for any minimum that happened to equal the cost.
-			hint := "minimum " + want + " characters"
+			hint := "At least " + want + " characters"
 			if !strings.Contains(body, hint) {
 				t.Errorf("%s does not render %q.\nThe page states a password minimum "+
 					"that is not store.MinPasswordLength (%s), which is the exact "+
@@ -413,5 +413,19 @@ func TestRenderedPasswordHintStatesTheEnforcedMinimum(t *testing.T) {
 					"bars would light at a threshold the server does not use.", name, attr)
 			}
 		})
+	}
+}
+
+// A part given half a pair or a name that is not text must fail the page, not
+// render with a value missing.
+func TestDictRefusesWhatIsNotNamesAndValues(t *testing.T) {
+	got, err := dict("Name", "email", "Required", true)
+	if err != nil || got["Name"] != "email" || got["Required"] != true {
+		t.Fatalf("dict = %v, %v", got, err)
+	}
+	for _, pairs := range [][]any{{"Name"}, {1, "email"}} {
+		if _, err := dict(pairs...); err == nil {
+			t.Errorf("dict(%v) gave no error", pairs)
+		}
 	}
 }

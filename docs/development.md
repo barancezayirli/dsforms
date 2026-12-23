@@ -17,11 +17,15 @@ changing anything; it is written for whoever does the work next.
 ## Project structure
 
 ```
-dsforms/
-├── main.go                    # CLI dispatch + server wiring, no logic
+formward/
+├── main.go                    # The start of the server, no logic
+├── routes.go, router.go       # The route table, and what stands before every route
+├── mcp.go, pages.go, stop.go  # /mcp, the embedded files, the stop
 ├── internal/
-│   ├── config/                # Environment loading
+│   ├── cli/                   # The user, token and backup commands
+│   ├── config/                # Environment loading, and where the data is
 │   ├── store/                 # Every SQL statement in the project
+│   ├── sqlfile/               # A database's files, their names and SQLite addresses
 │   ├── screen/                # The spam hold/accept decision, sealed
 │   ├── urlsafe/               # Which URLs we hand out or call
 │   ├── auth/                  # Session tokens + RequireAuth
@@ -29,8 +33,13 @@ dsforms/
 │   ├── mail/                  # SMTP notifications
 │   ├── webhook/               # Slack / Discord / generic JSON
 │   ├── ratelimit/             # Token bucket + login guard
-│   ├── backup/                # Export (VACUUM INTO) + import (atomic swap)
+│   ├── backup/                # Export (VACUUM INTO) + restore (one write)
 │   ├── astcheck/              # Shared harness for the structural guards
+│   ├── dirstate/              # What a folder holds and what a message says to do with it, for tests
+│   ├── oldname/               # The search for the old name, and what keeps it
+│   ├── postbox/               # A mail server that keeps what it gets, for tests
+│   ├── dbfail/                # A database that refuses queries, for tests
+│   ├── ownprocess/            # A test as a process of its own
 │   └── handler/               # HTTP handlers
 ├── templates/                 # Go html/template
 ├── static/                    # One vanilla JS file, no framework

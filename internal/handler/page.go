@@ -1,6 +1,8 @@
 package handler
 
 import (
+	"bytes"
+	"errors"
 	"fmt"
 	"html/template"
 	"log"
@@ -9,9 +11,10 @@ import (
 	"path/filepath"
 	"reflect"
 
-	"github.com/barancezayirli/dsforms/internal/auth"
-	"github.com/barancezayirli/dsforms/internal/flash"
-	"github.com/barancezayirli/dsforms/internal/store"
+	"github.com/barancezayirli/formward/internal/auth"
+	"github.com/barancezayirli/formward/internal/flash"
+	"github.com/barancezayirli/formward/internal/sqlfile"
+	"github.com/barancezayirli/formward/internal/store"
 )
 
 // NavCounter supplies the sidebar badge counts, and is the only thing the shell
@@ -92,6 +95,10 @@ type PageData struct {
 	// Fragment responses do not go through base.html, so they render the
 	// "degraded-notice" define directly.
 	Degraded bool
+
+	// FocusElsewhere is set by a page that puts the focus on something of its
+	// own after an action. Without it the notice of what happened takes it.
+	FocusElsewhere bool
 }
 
 // navGroups maps a sidebar item to the group heading above it. The header
@@ -187,7 +194,7 @@ func isNil(v any) bool {
 
 // dbStatus describes the database file for the sidebar card.
 func (b *Base) dbStatus() DBStatus {
-	status := DBStatus{Name: "dsforms.db", Journal: b.Journal}
+	status := DBStatus{Name: "formward.db", Journal: b.Journal}
 	if b.DBPath == "" {
 		return status
 	}
@@ -200,7 +207,7 @@ func (b *Base) dbStatus() DBStatus {
 		return status
 	}
 
-	// The write-ahead log counts. In WAL mode a commit lands in dsforms.db-wal
+	// The write-ahead log counts. In WAL mode a commit lands in <database>-wal
 	// and stays there until a checkpoint folds it into the main file, so on a
 	// young database the main file is not the database. Measured on a running
 	// instance after 40 submissions: main file 4,096 bytes, WAL 2,084,752. This
@@ -232,7 +239,7 @@ func (b *Base) dbStatus() DBStatus {
 	// would need. Its fixed ~32 KB would also read as 36 KB for an empty
 	// database.
 	total := info.Size()
-	if wal, err := os.Stat(b.DBPath + "-wal"); err == nil {
+	if wal, err := os.Stat(b.DBPath + sqlfile.Log); err == nil {
 		total += wal.Size()
 	}
 
@@ -262,17 +269,145 @@ func humanBytes(n int64) string {
 	return fmt.Sprintf("%.1f %cB", float64(n)/float64(div), suffixes[exp])
 }
 
-// Render executes a page template through the shell and handles the error in
-// the one way every handler already handled it.
-func (b *Base) Render(w http.ResponseWriter, name string, data any) {
-	tmpl, ok := b.Templates[name]
-	if !ok {
-		log.Printf("render: no template %q", name)
-		http.Error(w, "internal error", http.StatusInternalServerError)
-		return
+// Kind is the kind of notice a message is shown as.
+func (f *FlashData) Kind() string {
+	if f.Type == "error" {
+		return "error"
 	}
-	if err := tmpl.ExecuteTemplate(w, "base", data); err != nil {
-		log.Printf("%s template error: %v", name, err)
-		http.Error(w, "internal error", http.StatusInternalServerError)
+	return "info"
+}
+
+// WritePage makes a page whole before any of it is sent, so that one that breaks
+// half way never goes out half made. It writes nothing when it returns an error.
+func WritePage(w http.ResponseWriter, tmpl *template.Template, name string, status int, data any) error {
+	return writePage(w, tmpl, name, status, data, func() {})
+}
+
+// writePage is WritePage, which calls made once the page is, before it is sent.
+func writePage(w http.ResponseWriter, tmpl *template.Template, name string, status int, data any, made func()) error {
+	if tmpl == nil {
+		return fmt.Errorf("no template %q", name)
+	}
+	var page bytes.Buffer
+	if err := tmpl.ExecuteTemplate(&page, name, data); err != nil {
+		return fmt.Errorf("make page %s: %w", name, err)
+	}
+	made()
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.WriteHeader(status)
+	if _, err := w.Write(page.Bytes()); err != nil {
+		log.Printf("write page %s: %v", name, err) // the browser has gone
+	}
+	return nil
+}
+
+// ErrorPage answers with one of the pages for what went wrong (404.html,
+// 500.html), and with a few plain words when that page can't be made either.
+func ErrorPage(w http.ResponseWriter, templates map[string]*template.Template, name string, status int, words, assetVer string) {
+	if err := WritePage(w, templates[name], name, status, map[string]any{"AssetVer": assetVer}); err != nil {
+		log.Printf("error page: %v", err)
+		http.Error(w, words, status)
 	}
 }
+
+// found hands on the record that was read for an address, and answers when it is
+// gone or can't be read. what names the record, for the log.
+func found[T any](b *Base, w http.ResponseWriter, r *http.Request, what string, record T, err error) (T, bool) {
+	switch {
+	case errors.Is(err, store.ErrNotFound):
+		b.NotFound(w, r)
+	case err != nil:
+		b.broke(w, fmt.Errorf("get %s: %w", what, err))
+	default:
+		return record, true
+	}
+	var none T
+	return none, false
+}
+
+// NotFound answers a request for something that is not there, or no longer is.
+func (b *Base) NotFound(w http.ResponseWriter, r *http.Request) {
+	ErrorPage(w, b.Templates, "404.html", http.StatusNotFound, "Page not found", b.AssetVer)
+}
+
+// broke answers when a page can't be made. The reason is logged, not shown.
+func (b *Base) broke(w http.ResponseWriter, err error) {
+	log.Print(err)
+	ErrorPage(w, b.Templates, "500.html", http.StatusInternalServerError, "internal error", b.AssetVer)
+}
+
+// send makes one template of a page's file and sends it, whole or not at all.
+// Every page and every piece for the side panel goes through here.
+func (b *Base) send(w http.ResponseWriter, file, name string, status int, data any) {
+	if err := WritePage(w, b.Templates[file], name, status, data); err != nil {
+		b.broke(w, fmt.Errorf("%s: %w", file, err))
+	}
+}
+
+// show sends one page without the menu.
+func (b *Base) show(w http.ResponseWriter, file string, status int, data any) {
+	b.send(w, file, file, status, data)
+}
+
+// Render sends a page with the menu around it.
+func (b *Base) Render(w http.ResponseWriter, file string, data any) {
+	b.send(w, file, "base", http.StatusOK, data)
+}
+
+// mistake is what stops something from being saved, and the field it is about.
+type mistake struct{ Field, Text string }
+
+// mistakes are all of them, in the order the fields stand on the page. A page
+// shows each at its field with the field part, and puts the focus on the first.
+type mistakes []mistake
+
+// At is the mistake to show at a field, or nothing.
+func (m mistakes) At(field string) string {
+	for _, one := range m {
+		if one.Field == field {
+			return one.Text
+		}
+	}
+	return ""
+}
+
+// First says whether the focus belongs on a field.
+func (m mistakes) First(field string) bool { return len(m) > 0 && m[0].Field == field }
+
+// FirstOrNone says whether the focus belongs on a field: nothing is wrong, or
+// the first mistake is there.
+func (m mistakes) FirstOrNone(field string) bool { return len(m) == 0 || m.First(field) }
+
+// unsaved is what settings say of a change that was not made.
+type unsaved struct {
+	// NotSaved says that the save itself failed.
+	NotSaved string
+	// Unread says that what is stored can't be read now.
+	Unread bool
+}
+
+// refused answers a change of settings that was refused, or that failed: the
+// page with everything typed, around what is stored. get reads that; when it
+// can't, fallback stands for it and the page is told. A save that failed, which
+// notSaved says, answers 500. What is gone answers 404.
+func refused[T any](b *Base, w http.ResponseWriter, r *http.Request, file, notSaved string,
+	get func() (T, error), fallback T, page func(saved T, not unsaved) any) {
+	saved, err := get()
+	not := unsaved{NotSaved: notSaved}
+	switch {
+	case errors.Is(err, store.ErrNotFound):
+		b.NotFound(w, r)
+		return
+	case err != nil:
+		log.Printf("settings: read what is saved: %v", err)
+		saved, not.Unread = fallback, true
+	}
+	status := http.StatusOK
+	if notSaved != "" {
+		status = http.StatusInternalServerError
+	}
+	b.send(w, file, "base", status, page(saved, not))
+}
+
+// notSaved is what a page says when the save itself failed.
+const notSaved = "Your changes were not saved. Try again."

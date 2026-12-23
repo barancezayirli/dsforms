@@ -52,11 +52,10 @@ const extraLinkWeight = 2
 
 // gibberishWeight is the score for a field whose value contains a token that
 // looks synthetically generated rather than real text. Kept at half the
-// threshold — pile-up only, never an instant hold — because the underlying
-// vowel-ratio/case-transition heuristic is biased toward English/Romance-
-// language phonotactics and can flag real names from consonant-heavy
-// languages (e.g. "Sobczyk"). A single flagged field must never lose a real
-// submission; two independently-flagged fields reliably means a bot.
+// threshold — pile-up only, never an instant hold — because the check goes by
+// how ordinary text is put together, and a real name can still be unlike it. A
+// single flagged field must never lose a real submission; two
+// independently-flagged fields reliably means a bot.
 const gibberishWeight = 3
 
 // spamKeywords are high-confidence content-spam tokens, lowercased. Kept short
@@ -110,27 +109,6 @@ var nameFieldKeys = map[string]bool{
 	"firstname": true,
 	"lastname":  true,
 	"full_name": true,
-}
-
-// Score returns a non-negative weighted spam score for a submission's field
-// values. Higher is spammier. All matching is case-insensitive.
-//
-// It is a wrapper over Detail, which carries the scoring rules themselves. Use
-// Detail wherever the reason matters — holding a submission, rendering the
-// quarantine breakdown — and Score only where a bare number is genuinely enough.
-func Score(data map[string]string) int {
-	score, _ := Detail(data)
-	return score
-}
-
-// IsSpam reports whether data scores at or above DefaultThreshold.
-//
-// It ignores per-instance and per-form threshold overrides, so it is not on the
-// submission hot path any more: the submit handler resolves the effective
-// threshold and compares Detail's score against that. IsSpam remains for callers
-// that genuinely want the default.
-func IsSpam(data map[string]string) bool {
-	return Score(data) >= DefaultThreshold
 }
 
 // containsLink reports whether an already-lowercased value contains a URL.

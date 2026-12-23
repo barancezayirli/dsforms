@@ -111,8 +111,13 @@ func TestScore(t *testing.T) {
 		},
 		{
 			name: "single gibberish field alone kept (pile-up only)",
-			data: map[string]string{"company": "Sobczyk Consulting"},
+			data: map[string]string{"company": "Gfngfxr Consulting"},
 			want: 3,
+		},
+		{
+			name: "surname hard to say is no gibberish",
+			data: map[string]string{"company": "Sobczyk Consulting"},
+			want: 0,
 		},
 		{
 			name: "two gibberish fields pile up to drop threshold",
@@ -139,14 +144,14 @@ func TestScore(t *testing.T) {
 		tt := tt
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			if got := Score(tt.data); got != tt.want {
-				t.Errorf("Score() = %d, want %d", got, tt.want)
+			if got, _ := asks(tt.data); got != tt.want {
+				t.Errorf("the score is %d, want %d", got, tt.want)
 			}
 		})
 	}
 }
 
-func TestIsSpam(t *testing.T) {
+func TestWhatIsHeldAtTheDefaultThreshold(t *testing.T) {
 	t.Parallel()
 	tests := []struct {
 		name string
@@ -190,7 +195,7 @@ func TestIsSpam(t *testing.T) {
 		},
 		{
 			name: "single gibberish field alone kept",
-			data: map[string]string{"company": "Sobczyk Consulting"},
+			data: map[string]string{"company": "Gfngfxr Consulting"},
 			want: false,
 		},
 		{
@@ -203,8 +208,8 @@ func TestIsSpam(t *testing.T) {
 		tt := tt
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			if got := IsSpam(tt.data); got != tt.want {
-				t.Errorf("IsSpam() = %v, want %v", got, tt.want)
+			if got := holds(tt.data); got != tt.want {
+				t.Errorf("held: %v, want %v", got, tt.want)
 			}
 		})
 	}
@@ -230,10 +235,7 @@ func TestRealFalsePositiveSubmissions(t *testing.T) {
 				"name":    "Wojciech Szczęsny",
 				"message": "Dzień dobry, proszę o wycenę.",
 			},
-			// "Szczęsny" is genuinely vowel-starved (1 vowel in 8 letters) and
-			// still flags the name field — but alone that stays a pile-up-only
-			// signal, which is exactly the design intent.
-			wantScore: gibberishWeight,
+			wantScore: 0,
 		},
 		{
 			name: "turkish enquiry with dotless i and umlauts",
@@ -259,14 +261,14 @@ func TestRealFalsePositiveSubmissions(t *testing.T) {
 				"email":   "m.sobczyk@sobczyk.pl",
 				"message": "Hi, I'd like a quote.",
 			},
-			wantScore: gibberishWeight,
+			wantScore: 0,
 		},
 		{
-			name: "company-derived email must not double-count the company name",
+			name: "company-derived email must not double-count a company name without vowels",
 			data: map[string]string{
 				"name":    "Jan Novak",
-				"company": "Bkstrm",
-				"email":   "hr@bkstrm.co",
+				"company": "Gfngfxr",
+				"email":   "hr@gfngfxr.co",
 			},
 			wantScore: gibberishWeight,
 		},
@@ -275,11 +277,11 @@ func TestRealFalsePositiveSubmissions(t *testing.T) {
 		tt := tt
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			if got := Score(tt.data); got != tt.wantScore {
-				t.Errorf("Score() = %d, want %d", got, tt.wantScore)
+			if got, _ := asks(tt.data); got != tt.wantScore {
+				t.Errorf("the score is %d, want %d", got, tt.wantScore)
 			}
-			if IsSpam(tt.data) {
-				t.Errorf("IsSpam() = true, want false (real submission must be kept)")
+			if holds(tt.data) {
+				t.Errorf("it is held (real submission must be kept)")
 			}
 		})
 	}
@@ -289,27 +291,33 @@ func TestRealFalsePositiveSubmissions(t *testing.T) {
 // production. Each must be dropped; these are the regression guard for the
 // 2026-06-25 retune (see the design doc revision). The originals scored
 // 7/4/5 on the pre-retune filter — two of three slipped through.
+//
+// wantScore is the least a sample scores. Two of them hold a random string that
+// the check for random letters once missed ("gzlrm…", "Ecthogb"): finding it is
+// right and adds its points, so those points alone may be more. The points of
+// every other check are exact.
 func TestRealSpamSamples(t *testing.T) {
 	t.Parallel()
 	tests := []struct {
-		name      string
-		data      map[string]string
-		wantScore int
+		name       string
+		data       map[string]string
+		wantScore  int
+		wantOthers int
 	}{
 		{
 			name:      "automisto24 html anchor plus repeated url",
 			data:      map[string]string{"message": "Here to explore discussions, exchange ideas, and gain fresh perspectives throughout the journey. I like learning from different perspectives and contributing whenever I can. Here is my site-<a href=\"https://automisto24.com.ua/\">AutoMisto24</a> https://automisto24.com.ua/ sample"},
-			wantScore: 8,
+			wantScore: 8, wantOthers: 8,
 		},
 		{
 			name:      "jayrn marketersmentor three links plus unsubscribe",
 			data:      map[string]string{"message": "Hi, it’s Jayrn. Watch it here: https://marketersmentor.com/referral-system.php?refer=openapps.pro To multiplying your leverage, Jayrn My Blog: https://www.jayrn.com Unsubscribe: https://marketersmentor.com/unsubscribe.php?d=openapps.pro gzlrmkmdswesheytngrwediuoipqzm"},
-			wantScore: 9,
+			wantScore: 9, wantOthers: 9,
 		},
 		{
 			name:      "russian proctology single html anchor punycode",
 			data:      map[string]string{"message": "Проктологическое заболевание — это повсеместная патология. <a href=\"https://xn----etbhrcdtbbfidklik5p.xn--p1ai/service/hemorrhoid/\">удаление геморроя цена в москве</a> Ранняя помощь даёт возможность."},
-			wantScore: 6,
+			wantScore: 6, wantOthers: 6,
 		},
 		{
 			name: "gibberish-fill bot: random name/message, plausible-looking company/email",
@@ -328,11 +336,21 @@ func TestRealSpamSamples(t *testing.T) {
 		tt := tt
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			if got := Score(tt.data); got != tt.wantScore {
-				t.Errorf("Score() = %d, want %d", got, tt.wantScore)
+			got, signals := asks(tt.data)
+			if got < tt.wantScore {
+				t.Errorf("the score is %d, want at least %d", got, tt.wantScore)
 			}
-			if !IsSpam(tt.data) {
-				t.Errorf("IsSpam() = false, want true (real spam must be dropped)")
+			others := 0
+			for _, s := range signals {
+				if s.Check != CheckGibberish {
+					others += s.Weight
+				}
+			}
+			if others != tt.wantOthers {
+				t.Errorf("the checks other than gibberish give %d, want %d: %+v", others, tt.wantOthers, signals)
+			}
+			if !holds(tt.data) {
+				t.Errorf("it is not held (real spam must be dropped)")
 			}
 		})
 	}
@@ -367,8 +385,8 @@ func TestSQLInjectionProbesDropped(t *testing.T) {
 		tt := tt
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			if !IsSpam(tt.data) {
-				t.Errorf("IsSpam() = false, want true (SQL injection probe must be dropped)")
+			if !holds(tt.data) {
+				t.Errorf("it is not held (SQL injection probe must be dropped)")
 			}
 		})
 	}

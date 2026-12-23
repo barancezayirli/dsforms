@@ -1,49 +1,50 @@
 {{template "base" .}}
 
 {{define "header-actions"}}
-<a class="btn btn-secondary btn-34" href="/admin/waitlists/{{.Waitlist.ID}}/export">
-  <svg class="i" style="font-size:15px"><use href="#ph-file-csv"/></svg>Export CSV
+<a class="btn btn-secondary" href="/admin/waitlists/{{.Waitlist.ID}}/export">
+  <svg class="i" aria-hidden="true"><use href="#ph-file-csv"/></svg>Export CSV
 </a>
-<a class="btn btn-primary btn-34" href="/admin/waitlists/{{.Waitlist.ID}}/broadcast">
-  <svg class="i" style="font-size:15px"><use href="#ph-megaphone"/></svg>Broadcast
+<a class="btn btn-primary" href="/admin/waitlists/{{.Waitlist.ID}}/broadcast">
+  <svg class="i" aria-hidden="true"><use href="#ph-megaphone"/></svg>Write to everyone
 </a>
 {{end}}
 
 {{define "content"}}
-<div class="page-head">
-  <h4>{{.Waitlist.Name}}</h4>
-  <span class="tag tag-neutral mono">/w/{{.Waitlist.ID}}</span>
-  <div class="actions">
-    <a class="btn btn-secondary" href="/admin/waitlists/{{.Waitlist.ID}}/edit">
-      <svg class="i" style="font-size:15px"><use href="#ph-gear-six"/></svg>Settings
-    </a>
-  </div>
-</div>
-
-<div class="row">
-  <div class="card elev-sm stat">
-    <div class="stat-value">{{.TotalCount}}</div>
-    <div class="stat-label">Signups</div>
-    <div class="stat-sub">deduplicated by email</div>
-  </div>
+<div class="split inbox-head">
+  {{template "page-head" (dict "Title" .Waitlist.Name "Tag" (print "/w/" .Waitlist.ID))}}
+  <a class="btn btn-secondary" href="/admin/waitlists/{{.Waitlist.ID}}/edit">
+    <svg class="i" aria-hidden="true"><use href="#ph-gear-six"/></svg>Settings
+  </a>
 </div>
 
 {{if .Entries}}
-<div class="card elev-sm">
-  <div class="table-wrap">
-    <table class="table" style="min-width:460px">
-      <thead><tr><th style="width:70px">#</th><th>Email</th><th>Joined</th><th style="width:40px"></th></tr></thead>
-      <tbody>
-        {{range .Entries}}
+<div class="number-strip">
+  {{template "number" (dict "Label" "Signups" "Value" .TotalCount "Sub" "in all")}}
+</div>
+
+<div class="card">
+  <div class="list-wrap">
+    <table class="list list-people">
+      <thead>
         <tr>
-          <td class="mono dim">#{{.Position}}</td>
-          <td class="truncate">{{.Email}}</td>
-          <td class="dim nowrap" style="font-size:12px">{{.CreatedAt.Format "Jan 2, 15:04"}}</td>
-          <td>
-            <form method="POST" action="/admin/waitlists/{{$.Waitlist.ID}}/entries/{{.ID}}/delete"
-                  data-confirm="Remove this signup? Positions below it shift up.">
-              <button class="btn btn-quiet btn-icon sm" type="submit" title="Remove" aria-label="Remove signup">
-                <svg class="i" style="font-size:14px"><use href="#ph-x"/></svg>
+          <th class="cell-who">Person</th>
+          <th class="cell-place">Position</th>
+          <th class="cell-when">Joined</th>
+          <th class="cell-remove"><span class="unseen">Remove</span></th>
+        </tr>
+      </thead>
+      <tbody>
+        {{$page := .Pager.Page}}
+        {{range .People}}
+        <tr>
+          <td>{{template "person" (dict "Name" .Name "Email" .Under)}}</td>
+          <td data-label="Position"><strong>#{{count .Position}}</strong></td>
+          <td class="nowrap" data-label="Joined">{{.Joined}}</td>
+          <td class="list-end">
+            <form method="POST" action="/admin/waitlists/{{$.Waitlist.ID}}/entries/{{.ID}}/delete?page={{$page}}"
+                  data-confirm-title="Remove {{.Asked}}?" data-confirm="{{isolate .Email}} is taken off this waitlist, and those after them move up one position. This can't be undone.">
+              <button class="btn btn-quiet btn-icon sm" type="submit" title="Remove" aria-label="Remove {{.Asked}}">
+                <svg class="i" aria-hidden="true"><use href="#ph-x"/></svg>
               </button>
             </form>
           </td>
@@ -53,34 +54,12 @@
     </table>
   </div>
 
-  {{if or .HasPrev .HasNext}}
-  <div class="pager rule-b" style="background-position:top">
-    <span class="muted" style="font-size:12px">Page {{.Page}}</span>
-    <nav class="pages" aria-label="Pagination">
-      {{if .HasPrev}}
-      <a class="btn btn-secondary" href="/admin/waitlists/{{.Waitlist.ID}}?page={{.PrevPage}}">
-        <svg class="i" style="font-size:13px"><use href="#ph-caret-left"/></svg>
-      </a>
-      {{end}}
-      {{if .HasNext}}
-      <a class="btn btn-secondary" href="/admin/waitlists/{{.Waitlist.ID}}?page={{.NextPage}}">
-        <svg class="i" style="font-size:13px"><use href="#ph-caret-right"/></svg>
-      </a>
-      {{end}}
-    </nav>
-  </div>
-  {{end}}
+  {{template "pager" (dict "Pager" .Pager "URL" (print "/admin/waitlists/" .Waitlist.ID "?page="))}}
 </div>
 
 {{else}}
-<div class="card elev-sm empty">
-  <span class="empty-icon"><svg class="i"><use href="#ph-list-numbers"/></svg></span>
-  <h3>No signups yet</h3>
-  <p>Paste the waitlist snippet on your landing page and positions start filling
-     in from #1.</p>
-  <a class="btn btn-primary" href="/admin/waitlists/{{.Waitlist.ID}}/edit">
-    <svg class="i" style="font-size:15px"><use href="#ph-clipboard-text"/></svg>Get the snippet
-  </a>
+<div class="card">
+  {{template "empty" (dict "Under" true "Icon" "list-numbers" "Title" "Nobody yet" "Text" "Put the form on your site, and people show here from number 1." "Link" (print "/admin/waitlists/" .Waitlist.ID "/edit") "LinkText" "Get the form")}}
 </div>
 {{end}}
 {{end}}

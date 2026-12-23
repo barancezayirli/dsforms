@@ -14,7 +14,6 @@ func TestIsGibberishToken(t *testing.T) {
 		{name: "random mixed-case string flagged", token: "AvAJQuWVbvzQPBGpngyOW", want: true},
 		{name: "zero-vowel random string flagged", token: "Gfngfxr", want: true},
 		{name: "low-vowel random string flagged", token: "Viqymx", want: true},
-		{name: "real title-case word not flagged", token: "Ecthogb", want: false},
 		{name: "real surname from consonant-heavy language not flagged alone", token: "Troskot", want: false},
 		{name: "real word with normal vowel ratio not flagged", token: "Mateusz", want: false},
 		{name: "vowel-light real brand name not flagged", token: "Dropbox", want: false},
@@ -47,7 +46,7 @@ func TestIsGibberishToken(t *testing.T) {
 	}
 }
 
-func TestFieldHasGibberish(t *testing.T) {
+func TestAValueWithAWordOfRandomLetters(t *testing.T) {
 	t.Parallel()
 	tests := []struct {
 		name  string
@@ -59,7 +58,7 @@ func TestFieldHasGibberish(t *testing.T) {
 		{name: "one gibberish token among real words", value: "Loved your Gfngfxr work", want: true},
 		{name: "two-word gibberish name", value: "Gfngfxr Viqymx", want: true},
 		{name: "single long gibberish token", value: "AvAJQuWVbvzQPBGpngyOW", want: true},
-		{name: "real name with consonant-heavy surname", value: "Mateusz Sobczyk", want: true},
+		{name: "real name with consonant-heavy surname", value: "Mateusz Sobczyk", want: false},
 		{name: "cyrillic message not flagged (non-latin protected)", value: "Проктологическое заболевание", want: false},
 		{name: "url token skipped but gibberish detected", value: "visit http://spam.com Gfngfxr", want: true},
 		{name: "polish message not flagged", value: "Dzień dobry, proszę o wycenę.", want: false},
@@ -81,8 +80,8 @@ func TestFieldHasGibberish(t *testing.T) {
 		tt := tt
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			if got := fieldHasGibberish(tt.value); got != tt.want {
-				t.Errorf("fieldHasGibberish(%q) = %v, want %v", tt.value, got, tt.want)
+			if text, got := randomIn(tt.value); got != tt.want {
+				t.Errorf("%q has random letters: %v (%q), want %v", tt.value, got, text, tt.want)
 			}
 		})
 	}

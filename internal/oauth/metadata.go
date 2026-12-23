@@ -76,6 +76,6 @@ func NewResourceMetadata(baseURL string, scopes []string) *oauthex.ProtectedReso
 		AuthorizationServers:   []string{Issuer(baseURL)},
 		ScopesSupported:        scopes,
 		BearerMethodsSupported: []string{"header"},
-		ResourceName:           "dsforms",
+		ResourceName:           "Formward",
 	}
 }

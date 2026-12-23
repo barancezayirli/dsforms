@@ -1,15 +1,17 @@
 package handler
 
 import (
+	"errors"
 	"fmt"
 	"log"
 	"net/http"
 	"strings"
 	"time"
 
-	"github.com/barancezayirli/dsforms/internal/auth"
-	"github.com/barancezayirli/dsforms/internal/flash"
-	"github.com/barancezayirli/dsforms/internal/store"
+	"github.com/barancezayirli/formward/internal/auth"
+	"github.com/barancezayirli/formward/internal/flash"
+	"github.com/barancezayirli/formward/internal/sender"
+	"github.com/barancezayirli/formward/internal/store"
 	"github.com/go-chi/chi/v5"
 )
 
@@ -17,16 +19,17 @@ import (
 //
 // It overlaps AuthStore on CheckPassword and CreateSession, deliberately:
 // changing your own password reauthenticates and reissues a session, so the two
-// really do share those two operations.
+// really do share those two operations. It can change a password only for one
+// that was checked.
 type UsersStore interface {
+	ChangePassword(u store.User, newPassword string) (store.User, error)
 	CheckPassword(username, password string) (store.User, error)
-	CreateSession(userID string, expiry time.Duration) (string, error)
+	CreateSession(u store.User, expiry time.Duration) (string, error)
 	CreateUser(username, password string) error
 	DeleteUser(id string) error
-	DeleteUserSessions(userID string) error
 	GetUserByID(id string) (store.User, error)
+	GetUserByUsername(username string) (store.User, error)
 	ListUsers() ([]store.User, error)
-	UpdatePassword(userID, newPassword string) error
 }
 
 // UsersHandler handles user management pages.
@@ -44,18 +47,23 @@ type UserWithYou struct {
 type usersListData struct {
 	PageData
 	Users []UserWithYou
-	Error string
 }
 
 type usersNewData struct {
 	PageData
 	Error        string
 	FormUsername string
+	mistakes
 }
+
+// NameFocus says whether the focus belongs on the user name: when the page is
+// opened, and after a mistake there.
+func (d usersNewData) NameFocus() bool { return d.FirstOrNone("username") }
 
 type accountData struct {
 	PageData
 	Error string
+	mistakes
 }
 
 // ListUsers renders the user list page.
@@ -64,8 +72,7 @@ func (h *UsersHandler) ListUsers(w http.ResponseWriter, r *http.Request) {
 
 	users, err := h.Store.ListUsers()
 	if err != nil {
-		log.Printf("list users error: %v", err)
-		http.Error(w, "internal error", http.StatusInternalServerError)
+		h.broke(w, fmt.Errorf("list users: %w", err))
 		return
 	}
 
@@ -82,73 +89,84 @@ func (h *UsersHandler) ListUsers(w http.ResponseWriter, r *http.Request) {
 		Users:    usersWithYou,
 	}
 
-	if err := h.Templates["users.html"].ExecuteTemplate(w, "base", data); err != nil {
-		log.Printf("users template error: %v", err)
-		http.Error(w, "internal error", http.StatusInternalServerError)
-	}
+	h.Render(w, "users.html", data)
 }
 
 // NewUserPage renders the new user form page.
 func (h *UsersHandler) NewUserPage(w http.ResponseWriter, r *http.Request) {
 
 	data := usersNewData{
-		PageData: h.Shell(w, r, "New User", "users"),
+		PageData: h.Shell(w, r, "Add a user", "users"),
 	}
 
-	if err := h.Templates["users_new.html"].ExecuteTemplate(w, "base", data); err != nil {
-		log.Printf("users_new template error: %v", err)
-		http.Error(w, "internal error", http.StatusInternalServerError)
-	}
+	h.Render(w, "users_new.html", data)
 }
+
+// nameTaken is what stops a user from being added under a name that is in use.
+var nameTaken = mistake{"username", "There is already a user with this name."}
 
 // CreateUser handles POST to create a new user.
 func (h *UsersHandler) CreateUser(w http.ResponseWriter, r *http.Request) {
-
-	username := strings.TrimSpace(r.FormValue("username"))
+	username := sender.TrimBlank(r.FormValue("username"))
 	password := r.FormValue("password")
-	confirmPassword := r.FormValue("confirm_password")
 
-	renderError := func(errMsg string) {
-		data := usersNewData{
-			PageData:     h.Shell(w, r, "New User", "users"),
-			Error:        errMsg,
-			FormUsername: username,
-		}
-		if err := h.Templates["users_new.html"].ExecuteTemplate(w, "base", data); err != nil {
-			log.Printf("users_new template error: %v", err)
-			http.Error(w, "internal error", http.StatusInternalServerError)
-		}
+	page := func(wrong mistakes) usersNewData {
+		return usersNewData{PageData: h.Shell(w, r, "Add a user", "users"), FormUsername: username, mistakes: wrong}
 	}
 
+	var wrong mistakes
 	if username == "" {
-		renderError("Username is required.")
-		return
+		wrong = append(wrong, mistake{"username", "Type a user name."})
+	} else {
+		// Asked first, so that it is said beside the other mistakes. When it
+		// can't be asked, the store still takes no name twice.
+		switch _, err := h.Store.GetUserByUsername(username); {
+		case err == nil:
+			wrong = append(wrong, nameTaken)
+		case !errors.Is(err, store.ErrNotFound):
+			log.Printf("create user: is the name taken: %v", err)
+		}
 	}
-
-	if password != confirmPassword {
-		renderError("Passwords do not match.")
-		return
-	}
-
 	// The store enforces this too, and that is the guarantee — this exists so the
 	// operator gets a specific sentence rather than a generic failure.
-	if len(password) < store.MinPasswordLength {
-		renderError(fmt.Sprintf("Password must be at least %d characters.", store.MinPasswordLength))
+	if problem := passwordProblem(password); problem != "" {
+		wrong = append(wrong, mistake{"password", problem})
+	}
+	if password != r.FormValue("confirm_password") {
+		wrong = append(wrong, mistake{"confirm_password", passwordsDiffer})
+	}
+	if len(wrong) > 0 {
+		h.Render(w, "users_new.html", page(wrong))
 		return
 	}
 
-	if err := h.Store.CreateUser(username, password); err != nil {
-		// Detect UNIQUE constraint violation as a duplicate username
-		if strings.Contains(err.Error(), "UNIQUE constraint") || strings.Contains(err.Error(), "duplicate") {
-			renderError("Username already exists.")
-			return
-		}
-		log.Printf("create user error: %v", err)
-		http.Error(w, "internal error", http.StatusInternalServerError)
-		return
+	switch err := h.Store.CreateUser(username, password); {
+	case err == nil:
+		flash.Set(w, h.SecretKey, "success", "User added.")
+		http.Redirect(w, r, "/admin/users", http.StatusFound)
+	// Taken since it was asked for.
+	case strings.Contains(err.Error(), "UNIQUE constraint"):
+		h.Render(w, "users_new.html", page(mistakes{nameTaken}))
+	default:
+		log.Printf("create user: %v", err)
+		data := page(nil)
+		data.Error = "The user was not added. Try again."
+		h.send(w, "users_new.html", "base", http.StatusInternalServerError, data)
 	}
+}
 
-	http.Redirect(w, r, "/admin/users", http.StatusFound)
+const passwordsDiffer = "Passwords do not match."
+
+// passwordProblem is what a page says about a new password the store will not
+// take, and "" about one it will.
+func passwordProblem(password string) string {
+	switch err := store.CheckNewPassword(password); {
+	case errors.Is(err, store.ErrPasswordTooShort):
+		return fmt.Sprintf("Too short. Use at least %d characters.", store.MinPasswordLength)
+	case errors.Is(err, store.ErrPasswordTooLong):
+		return "Password is too long. Use at most 72 characters; accented letters and emoji count as more than one."
+	}
+	return ""
 }
 
 // DeleteUser handles POST to delete a user by ID.
@@ -157,8 +175,12 @@ func (h *UsersHandler) DeleteUser(w http.ResponseWriter, r *http.Request) {
 	id := chi.URLParam(r, "id")
 
 	// Check the user exists first
-	if _, err := h.Store.GetUserByID(id); err != nil {
-		http.Error(w, "user not found", http.StatusNotFound)
+	switch _, err := h.Store.GetUserByID(id); {
+	case errors.Is(err, store.ErrNotFound):
+		h.NotFound(w, r)
+		return
+	case err != nil:
+		h.broke(w, fmt.Errorf("delete user %s: %w", id, err))
 		return
 	}
 
@@ -170,14 +192,12 @@ func (h *UsersHandler) DeleteUser(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if err := h.Store.DeleteUser(id); err != nil {
-		errStr := err.Error()
-		if strings.Contains(errStr, "cannot delete the last user") {
+		if strings.Contains(err.Error(), "cannot delete the last user") {
 			flash.Set(w, h.SecretKey, "error", "Cannot delete the last user.")
 			http.Redirect(w, r, "/admin/users", http.StatusFound)
 			return
 		}
-		log.Printf("delete user %s error: %v", id, err)
-		http.Error(w, "internal error", http.StatusInternalServerError)
+		h.broke(w, fmt.Errorf("delete user %s: %w", id, err))
 		return
 	}
 
@@ -189,13 +209,10 @@ func (h *UsersHandler) DeleteUser(w http.ResponseWriter, r *http.Request) {
 func (h *UsersHandler) AccountPage(w http.ResponseWriter, r *http.Request) {
 
 	data := accountData{
-		PageData: h.Shell(w, r, "Account", "account"),
+		PageData: h.Shell(w, r, "Your account", "account"),
 	}
 
-	if err := h.Templates["account.html"].ExecuteTemplate(w, "base", data); err != nil {
-		log.Printf("account template error: %v", err)
-		http.Error(w, "internal error", http.StatusInternalServerError)
-	}
+	h.Render(w, "account.html", data)
 }
 
 // UpdatePassword handles POST to change the current user's password.
@@ -204,52 +221,61 @@ func (h *UsersHandler) UpdatePassword(w http.ResponseWriter, r *http.Request) {
 
 	currentPassword := r.FormValue("current_password")
 	newPassword := r.FormValue("new_password")
-	confirmPassword := r.FormValue("confirm_password")
 
-	renderError := func(errMsg string) {
-		data := accountData{
-			PageData: h.Shell(w, r, "Account", "account"),
-			Error:    errMsg,
+	page := func() accountData {
+		return accountData{PageData: h.Shell(w, r, "Your account", "account")}
+	}
+	notStored := func(err error) {
+		log.Printf("password of user %s not changed: %v", currentUser.ID, err)
+		data := page()
+		data.Error = "Something went wrong and your password was not changed. Try again; if it keeps happening, check the server log."
+		h.send(w, "account.html", "base", http.StatusInternalServerError, data)
+	}
+	notCurrent := mistake{"current_password", "This is not your current password."}
+
+	var wrong mistakes
+	user, err := h.Store.CheckPassword(currentUser.Username, currentPassword)
+	// The session names the person, and the name alone may be another's by now.
+	if err == nil && user.ID != currentUser.ID {
+		err = store.ErrWrongPassword
+	}
+	switch {
+	case errors.Is(err, store.ErrWrongPassword):
+		wrong = append(wrong, notCurrent)
+	case err != nil:
+		notStored(err)
+		return
+	}
+	if problem := passwordProblem(newPassword); problem != "" {
+		wrong = append(wrong, mistake{"new_password", problem})
+	}
+	if newPassword != r.FormValue("confirm_password") {
+		wrong = append(wrong, mistake{"confirm_password", passwordsDiffer})
+	}
+	if len(wrong) == 0 {
+		user, err = h.Store.ChangePassword(user, newPassword)
+		switch {
+		case errors.Is(err, store.ErrWrongPassword):
+			wrong = append(wrong, notCurrent)
+		case err != nil:
+			notStored(err)
+			return
 		}
-		if err := h.Templates["account.html"].ExecuteTemplate(w, "base", data); err != nil {
-			log.Printf("account template error: %v", err)
-			http.Error(w, "internal error", http.StatusInternalServerError)
-		}
 	}
-
-	if newPassword != confirmPassword {
-		renderError("Passwords do not match.")
+	if len(wrong) > 0 {
+		data := page()
+		data.mistakes = wrong
+		h.Render(w, "account.html", data)
 		return
 	}
 
-	if len(newPassword) < store.MinPasswordLength {
-		renderError(fmt.Sprintf("New password must be at least %d characters.", store.MinPasswordLength))
-		return
-	}
-
-	if _, err := h.Store.CheckPassword(currentUser.Username, currentPassword); err != nil {
-		renderError("Current password is incorrect.")
-		return
-	}
-
-	if err := h.Store.UpdatePassword(currentUser.ID, newPassword); err != nil {
-		log.Printf("update password for user %s error: %v", currentUser.ID, err)
-		http.Error(w, "internal error", http.StatusInternalServerError)
-		return
-	}
-
-	// Invalidate all existing sessions
-	if err := h.Store.DeleteUserSessions(currentUser.ID); err != nil {
-		log.Printf("delete user sessions for %s error: %v", currentUser.ID, err)
-		http.Error(w, "internal error", http.StatusInternalServerError)
-		return
-	}
-
-	// Create a new session for this browser
-	newToken, err := h.Store.CreateSession(currentUser.ID, 30*24*time.Hour)
+	// The change ended every session of this user, so this browser gets a new
+	// one.
+	newToken, err := h.Store.CreateSession(user, 30*24*time.Hour)
 	if err != nil {
+		// The password is stored, so this is not shown as a failed change.
 		log.Printf("create session after password change for %s error: %v", currentUser.ID, err)
-		http.Error(w, "internal error", http.StatusInternalServerError)
+		http.Redirect(w, r, "/admin/login?password=changed", http.StatusFound)
 		return
 	}
 

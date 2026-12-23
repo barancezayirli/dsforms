@@ -1,15 +1,17 @@
 package main
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"net/http"
 	"net/http/httptest"
-	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
-	"github.com/barancezayirli/dsforms/internal/config"
-	"github.com/barancezayirli/dsforms/internal/store"
+	"github.com/barancezayirli/formward/internal/config"
+	"github.com/barancezayirli/formward/internal/store"
 	"github.com/go-chi/chi/v5"
 )
 
@@ -19,24 +21,22 @@ import (
 // the routes must not depend on them being present.
 func testRouter(t *testing.T) (*chi.Mux, *store.Store) {
 	t.Helper()
+	return testRouterWith(t, func(*serverDeps) {})
+}
 
-	dbPath := filepath.Join(t.TempDir(), "routes.db")
-	s, err := store.New(dbPath)
-	if err != nil {
-		t.Fatalf("store.New: %v", err)
-	}
-	t.Cleanup(func() { s.Close() })
+// testRouterWith is testRouter with something else in it: a mailer, a setting.
+func testRouterWith(t *testing.T, change func(*serverDeps)) (*chi.Mux, *store.Store) {
+	t.Helper()
 
-	templates, err := parseTemplates()
-	if err != nil {
-		t.Fatalf("parseTemplates: %v", err)
-	}
+	s, dbPath := firstInstall(t)
 
-	return routes(serverDeps{
+	deps := serverDeps{
 		store:     s,
 		cfg:       config.Config{DBPath: dbPath, BaseURL: "https://example.com", SecretKey: strings.Repeat("a", 32), RateBurst: 100, RatePerMinute: 600},
-		templates: templates,
-	}), s
+		templates: shippedTemplates(t),
+	}
+	change(&deps)
+	return routes(deps), s
 }
 
 // TestRoutesServeTheStyledErrorPages pins the production wiring of the error
@@ -56,7 +56,7 @@ func TestRoutesServeTheStyledErrorPages(t *testing.T) {
 		wantStatus int
 		want       string
 	}{
-		{"404", "/definitely-not-a-route", http.StatusNotFound, "Nothing here"},
+		{"404", "/definitely-not-a-route", http.StatusNotFound, "/static/app.css"},
 		{"500", "/boom", http.StatusInternalServerError, "Something went wrong"},
 	}
 	for _, tt := range tests {
@@ -172,17 +172,7 @@ func TestPublicRoutesAreReachableWithoutASession(t *testing.T) {
 func mcpRouter(t *testing.T, scopes ...string) (*chi.Mux, *store.Store, string) {
 	t.Helper()
 
-	dbPath := filepath.Join(t.TempDir(), "mcp.db")
-	s, err := store.New(dbPath)
-	if err != nil {
-		t.Fatalf("store.New: %v", err)
-	}
-	t.Cleanup(func() { s.Close() })
-
-	templates, err := parseTemplates()
-	if err != nil {
-		t.Fatalf("parseTemplates: %v", err)
-	}
+	s, dbPath := firstInstall(t)
 
 	admin, err := s.GetUserByUsername("admin")
 	if err != nil {
@@ -200,7 +190,7 @@ func mcpRouter(t *testing.T, scopes ...string) (*chi.Mux, *store.Store, string) 
 			SecretKey: strings.Repeat("a", 32), RateBurst: 100, RatePerMinute: 600,
 			MCPEnabled: true,
 		},
-		templates: templates,
+		templates: shippedTemplates(t),
 	})
 	return r, s, raw
 }
@@ -281,7 +271,7 @@ func TestMCPRefusesEveryUnauthenticatedShape(t *testing.T) {
 		t.Fatalf("a valid token was refused with %d; the refusals above prove nothing.\nBody: %.300q",
 			w.Code, w.Body.String())
 	}
-	if !strings.Contains(w.Body.String(), "dsforms") {
+	if !strings.Contains(w.Body.String(), "Formward") {
 		t.Errorf("the initialize response does not name the server: %.300q", w.Body.String())
 	}
 }
@@ -292,16 +282,7 @@ func TestMCPRefusesEveryUnauthenticatedShape(t *testing.T) {
 func TestMCPRouteIsAbsentWhenDisabled(t *testing.T) {
 	t.Parallel()
 
-	dbPath := filepath.Join(t.TempDir(), "off.db")
-	s, err := store.New(dbPath)
-	if err != nil {
-		t.Fatalf("store.New: %v", err)
-	}
-	t.Cleanup(func() { s.Close() })
-	templates, err := parseTemplates()
-	if err != nil {
-		t.Fatalf("parseTemplates: %v", err)
-	}
+	s, dbPath := firstInstall(t)
 
 	r := routes(serverDeps{
 		store: s,
@@ -310,12 +291,12 @@ func TestMCPRouteIsAbsentWhenDisabled(t *testing.T) {
 			SecretKey: strings.Repeat("a", 32), RateBurst: 100, RatePerMinute: 600,
 			// MCPEnabled deliberately left false.
 		},
-		templates: templates,
+		templates: shippedTemplates(t),
 	})
 
 	// Asserted on the route table, not just on a response: a 404 could equally
 	// come from a registered route that happens to reject this request.
-	err = chi.Walk(r, func(method, route string, _ http.Handler, _ ...func(http.Handler) http.Handler) error {
+	err := chi.Walk(r, func(method, route string, _ http.Handler, _ ...func(http.Handler) http.Handler) error {
 		if strings.HasPrefix(route, "/mcp") {
 			t.Errorf("%s %s is registered although MCP_ENABLED is unset", method, route)
 		}
@@ -411,7 +392,7 @@ func TestMCPIsExemptFromTheGlobalBodyLimit(t *testing.T) {
 // WWW-Authenticate header.
 //
 // RFC 6750 §3 asks a bearer-protected resource to say so on a 401. The SDK
-// emits one only when it has OAuth resource metadata to point at, and dsforms
+// emits one only when it has OAuth resource metadata to point at, and Formward
 // has none: these are static tokens an operator mints, with no authorization
 // server behind them. Serving RFC 9728 metadata anyway would advertise a
 // discovery flow that goes nowhere, so the plain challenge is what ships — and
@@ -438,7 +419,7 @@ func TestMCPSendsABearerChallenge(t *testing.T) {
 			if !strings.HasPrefix(got, "Bearer") {
 				t.Errorf("WWW-Authenticate = %q, want a Bearer challenge", got)
 			}
-			if !strings.Contains(got, `realm="dsforms"`) {
+			if !strings.Contains(got, `realm="formward"`) {
 				t.Errorf("WWW-Authenticate = %q, want it to name the realm", got)
 			}
 		})
@@ -518,5 +499,105 @@ func TestMCPRecordsTheActingTokenInTheAuditTrail(t *testing.T) {
 		t.Errorf("the recorded actor is %q, want it to name the token as well as "+
 			"the account — with several tokens on one account, the username alone "+
 			"cannot say which client acted", signals[0].Match)
+	}
+}
+
+// storedBefore turns a token just made into one made before the product's new
+// name: it started with "dsf_", and the database holds the SHA-256 of all of it.
+func storedBefore(t *testing.T, s *store.Store, raw, id string) string {
+	t.Helper()
+	_, secret, _ := strings.Cut(raw, "_")
+	old := "dsf_" + secret
+	sum := sha256.Sum256([]byte(old))
+	res, err := s.DB().Exec("UPDATE api_tokens SET token_hash = ? WHERE id = ?", hex.EncodeToString(sum[:]), id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n, err := res.RowsAffected(); n != 1 || err != nil {
+		t.Fatalf("storing the old token changed %d rows, %v", n, err)
+	}
+	return old
+}
+
+// TestATokenMadeBeforeTheNewNameWorksAsItDid is GRD-D6, through the check every
+// agent's request passes.
+func TestATokenMadeBeforeTheNewNameWorksAsItDid(t *testing.T) {
+	t.Parallel()
+	r, s, _ := mcpRouter(t, "read")
+	admin, err := s.GetUserByUsername("admin")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.CreateForm(store.Form{ID: "careers", Name: "Careers"}); err != nil {
+		t.Fatal(err)
+	}
+	before := func(name string, scopes, forms []string, expiry time.Duration) (string, store.APIToken) {
+		raw, tok, err := s.CreateAPIToken(admin.ID, name, scopes, forms, expiry)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return storedBefore(t, s, raw, tok.ID), tok
+	}
+	ask := func(token, body string) *httptest.ResponseRecorder {
+		req := mcpRequest(body, token)
+		req.Header.Set("MCP-Protocol-Version", "2025-06-18")
+		w := httptest.NewRecorder()
+		r.ServeHTTP(w, req)
+		return w
+	}
+
+	bounded, made := before("bounded", []string{"read"}, []string{"careers"}, 30*24*time.Hour)
+	unbounded, _ := before("unbounded", []string{"read", "write", "delete"}, nil, 0)
+
+	t.Run("GRD-D6 the same rights", func(t *testing.T) {
+		for _, tc := range []struct {
+			token         string
+			writes, stats bool // stats are for a token that reaches every form
+		}{{bounded, false, false}, {unbounded, true, true}} {
+			w := ask(tc.token, `{"jsonrpc":"2.0","id":2,"method":"tools/list","params":{}}`)
+			if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"list_submissions"`) {
+				t.Fatalf("an old token was answered %d: %.300q", w.Code, w.Body.String())
+			}
+			if got := strings.Contains(w.Body.String(), `"delete_submission"`); got != tc.writes {
+				t.Errorf("offered to delete: %v, want %v", got, tc.writes)
+			}
+			if got := strings.Contains(w.Body.String(), `"list_filter_rules"`); got != tc.stats {
+				t.Errorf("offered what needs every form: %v, want %v", got, tc.stats)
+			}
+		}
+	})
+	t.Run("GRD-D6 the same forms and end date", func(t *testing.T) {
+		got, err := s.GetAPIToken(bounded)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !got.ExpiresAt.Equal(made.ExpiresAt) || got.ExpiresAt.IsZero() {
+			t.Errorf("ends at %v, want %v", got.ExpiresAt, made.ExpiresAt)
+		}
+		if !slices.Equal(got.FormIDs, []string{"careers"}) {
+			t.Errorf("reaches %v, want careers alone", got.FormIDs)
+		}
+		if never, err := s.GetAPIToken(unbounded); err != nil || !never.ExpiresAt.IsZero() {
+			t.Errorf("a token without an end now ends at %v, %v", never.ExpiresAt, err)
+		}
+	})
+
+	revoked, tok := before("revoked", []string{"read"}, nil, 0)
+	if gone, err := s.DeleteAPIToken(admin.ID, tok.ID); err != nil || !gone {
+		t.Fatalf("revoking: %v, %v", gone, err)
+	}
+	expired, _ := before("expired", []string{"read"}, nil, -time.Hour)
+	for name, token := range map[string]string{
+		"GRD-D6 revoked":                           revoked,
+		"GRD-D6 expired":                           expired,
+		"GRD-D6 only its prefix changed":           "fwd_" + strings.TrimPrefix(unbounded, "dsf_"),
+		"GRD-D6 the prefix cut off":                strings.TrimPrefix(unbounded, "dsf_"),
+		"GRD-D6 the new prefix put before the old": "fwd_" + unbounded,
+	} {
+		t.Run(name, func(t *testing.T) {
+			if w := ask(token, initialize); w.Code != http.StatusUnauthorized {
+				t.Errorf("answered %d, want 401: %.200q", w.Code, w.Body.String())
+			}
+		})
 	}
 }

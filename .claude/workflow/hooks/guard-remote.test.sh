@@ -218,6 +218,81 @@ judge 2 "$work" "a substitution split over two lines of a heredoc" "$(sh_call 'c
 $\
 (gh pr merge 4)
 EOF')"
+# Backslashes at the end of a heredoc's line: an odd number joins the next line to it, an even one doesn't.
+judge 2 "$work" "a substitution after two backslashes" "$(sh_call 'cat <<EOF
+x \\
+$(gh pr merge 4)
+EOF')"
+judge 2 "$work" "a substitution split after three backslashes" "$(sh_call 'cat <<EOF
+x \\$\
+(gh pr merge 4)
+EOF')"
+judge 2 "$work" "a backquote after two backslashes" "$(sh_call 'cat <<EOF
+x \\
+`gh pr merge 4`
+EOF')"
+judge 2 "$work" "an end mark joined to the line before it ends no heredoc" "$(sh_call "cat <<EOF
+x \\
+EOF
+cat <<'X'
+EOF
+gh pr merge 4
+X")"
+judge 0 "$work" "an end mark after two backslashes ends it" "$(sh_call "cat <<EOF
+x \\\\
+EOF
+cat <<'X'
+EOF
+gh pr merge 4
+X")"
+judge 2 "$work" "an end mark after a line of one backslash" "$(sh_call "cat <<EOF
+a
+\\
+EOF
+gh pr merge 4
+EOF")"
+judge 2 "$work" "an end mark split over two lines" "$(sh_call "cat <<EOF
+a
+EO\\
+F
+gh pr merge 4
+EOF")"
+judge 2 "$work" "an end mark split over two lines, after a tab" "$(sh_call "cat <<-EOF
+a
+	EO\\
+F
+gh pr merge 4
+EOF")"
+judge 0 "$work" "a split end mark in a quoted heredoc is text" "$(sh_call "cat <<'EOF'
+EO\\
+F
+gh pr merge 4
+EOF")"
+for c in "source /dev/stdin <<<'gh pr merge 4'" ". /dev/stdin <<'EOF'
+gh pr merge 4
+EOF"; do
+  judge 2 "$work" "$c" "$(sh_call "$c")"
+done
+judge 0 "$work" "a dot that is a folder" "$(sh_call "grep x . <<'EOF'
+gh pr merge 4
+EOF")"
+# Git settings in front of whatever runs the push.
+gitenv='GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=remote.origin.push GIT_CONFIG_VALUE_0=x:main'
+for c in "$gitenv eval 'git push origin feature/x'" "$gitenv eval git push origin feature/x" "$gitenv bash <<<'git push origin feature/x'" \
+         "$gitenv bash <<'EOF'
+git push origin feature/x
+EOF" "cat <<'EOF' | $gitenv bash
+git push origin feature/x
+EOF" "$gitenv source /dev/stdin <<<'git push origin feature/x'" "eval 'export GIT_DIR=/x'; git push origin feature/x" \
+         "$gitenv eval \"GIT_CONFIG_COUNT=0 eval true; git push origin feature/x\"" "cat <<'EOF' |
+git push origin feature/x
+EOF
+$gitenv bash"; do
+  judge 2 "$work" "$c" "$(sh_call "$c")"
+done
+for c in "$gitenv eval 'true'; git push origin feature/x" "$gitenv true; git push origin feature/x"; do
+  judge 0 "$work" "$c" "$(sh_call "$c")"
+done
 for c in 'gh pr create -d=true' 'gh api "repos/$X/pulls/4"' 'gh api -X POST "repos/{owner}/{repo}/issues/5/comments" -f body=x' 'GIT_CONFIG_COUNT=0 git status'; do
   judge 0 "$work" "$c" "$(sh_call "$c")"
 done

@@ -41,7 +41,7 @@ Then the QA round (`AGENTS.md` §2) on that upgraded install, and once on the ho
 
 ## 4. What users read
 
-`README.md`, `docs/` and `SECURITY.md` say what the release does, and what an upgrader must know is in the pull request's text.
+`README.md`, `docs/` and `SECURITY.md` say what the release does, and what an upgrader must know is in the pull request's text. The pictures in `docs/screenshots/` are taken again, 1280 by 800, from the release with its version set and made-up data.
 
 ## 5. The pull request
 
@@ -51,4 +51,12 @@ Report to the owner: the checks and their results, what could not be checked, th
 
 ## 6. After the merge
 
-Check that the tag, the changelog and the image exist, tick the build plan, and move the board. Deploying the hosted version is the owner's.
+Check that the tag, the changelog and the image exist. The package `formward` is new and may start private: the owner makes it public in the package's settings on GitHub. Only then check both names the way a stranger does, signed out. The image has two names, and both must show the same digest:
+
+```bash
+docker logout ghcr.io
+docker buildx imagetools inspect ghcr.io/barancezayirli/formward:<version> --format '{{.Manifest.Digest}}'
+docker buildx imagetools inspect ghcr.io/barancezayirli/dsforms:<version> --format '{{.Manifest.Digest}}'
+```
+
+If the image workflow did not start by itself, start it by hand **on the newest tag**: an older one would move `latest` back, and on a branch it stops at once. Then tick the build plan, and move the board. Deploying the hosted version is the owner's.

@@ -1,4 +1,4 @@
-module github.com/barancezayirli/dsforms
+module github.com/barancezayirli/formward
 
 go 1.25.4
 

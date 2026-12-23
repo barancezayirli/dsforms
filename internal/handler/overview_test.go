@@ -7,9 +7,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/barancezayirli/dsforms/internal/auth"
-	"github.com/barancezayirli/dsforms/internal/ratelimit"
-	"github.com/barancezayirli/dsforms/internal/store"
+	"github.com/barancezayirli/formward/internal/auth"
+	"github.com/barancezayirli/formward/internal/ratelimit"
+	"github.com/barancezayirli/formward/internal/store"
 	"github.com/go-chi/chi/v5"
 )
 
@@ -51,12 +51,11 @@ func overviewRouter(t *testing.T, s *store.Store) *chi.Mux {
 		Limiter:       ratelimit.NewLimiter(5, 5, time.Now),
 		RateBurst:     5,
 		RatePerMinute: 5,
-		RetentionDays: 30,
 	}
 
 	r := chi.NewRouter()
 	r.Group(func(r chi.Router) {
-		r.Use(auth.RequireAuth(s))
+		r.Use(auth.RequireAuth(s, nil))
 		r.Get("/admin", h.Page)
 	})
 	return r

@@ -2,66 +2,100 @@ package handler
 
 import (
 	"bytes"
+	"html"
 	"html/template"
+	"maps"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"regexp"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
-	"github.com/barancezayirli/dsforms/internal/ratelimit"
-	"github.com/barancezayirli/dsforms/internal/screen"
-	"github.com/barancezayirli/dsforms/internal/store"
+	"github.com/barancezayirli/formward/internal/ratelimit"
+	"github.com/barancezayirli/formward/internal/screen"
+	"github.com/barancezayirli/formward/internal/sender"
+	"github.com/barancezayirli/formward/internal/store"
 )
 
 // templateDir is the real templates/ directory. Read from disk rather than
-// embedded because go:embed cannot reach outside its own package directory —
-// the same reason waitlist_admin_test.go uses ParseFiles.
+// embedded because go:embed cannot reach outside its own package directory.
 const templateDir = "../../templates"
 
-// realTemplates parses templates/ exactly as main.go does, including the
-// funcmap. Kept in step with parseTemplates by TestRealTemplatesCoverEveryPage
-// below, which fails if a page is added to one list and not the other.
-func realTemplates(t *testing.T) map[string]*template.Template {
+// allTemplates is every page, parsed as main.go does and with its functions.
+// They are parsed once for all tests: a test may change its own map, never a page
+// in it. TestRealTemplatesCoverEveryPage below fails on a file that is not in Pages.
+func allTemplates(t *testing.T) map[string]*template.Template {
 	t.Helper()
-
-	funcMap := TemplateFuncs()
-
-	files := []string{filepath.Join(templateDir, "base.html")}
-	for _, p := range TemplatePartials {
-		files = append(files, filepath.Join(templateDir, p))
-	}
-	base, err := template.New("base").Funcs(funcMap).ParseFiles(files...)
-	if err != nil {
-		t.Fatalf("parse base: %v", err)
-	}
-
-	out := map[string]*template.Template{}
-	for _, name := range basePageNames {
-		clone, err := base.Clone()
-		if err != nil {
-			t.Fatalf("clone for %s: %v", name, err)
+	parsed.Do(func() {
+		parse := func(name string, files ...string) *template.Template {
+			tmpl := template.New(name).Funcs(TemplateFuncs())
+			for _, file := range append(files, TemplatePartials...) {
+				if _, err := tmpl.ParseFiles(filepath.Join(templateDir, file)); err != nil {
+					t.Fatalf("parse %s: %v", file, err)
+				}
+			}
+			return tmpl
 		}
-		if _, err := clone.ParseFiles(filepath.Join(templateDir, name)); err != nil {
-			t.Fatalf("parse %s: %v", name, err)
+		all := map[string]*template.Template{}
+		for _, p := range Pages {
+			if p.Bare {
+				all[p.File] = parse(p.File, p.File)
+			} else {
+				all[p.File] = parse("base", "base.html", p.File)
+			}
 		}
-		out[name] = clone
+		parsed.all = all
+	})
+	if parsed.all == nil {
+		t.Fatal("the pages could not be parsed")
 	}
-	return out
+	return maps.Clone(parsed.all)
 }
 
-// basePageNames mirrors main.go's basePages. It cannot import it (main is not
-// importable), so TestRealTemplatesCoverEveryPage guards the duplication by
-// walking the templates directory.
-var basePageNames = []string{
-	"dashboard.html", "form_new.html", "form_edit.html", "form_detail.html",
-	"submission_detail.html", "users.html", "users_new.html", "account.html",
-	"backups.html", "waitlists.html", "waitlist_new.html", "waitlist_edit.html",
-	"waitlist_detail.html", "broadcast_new.html", "broadcast_detail.html",
-	"quarantine.html", "rules.html", "home.html", "search.html", "tokens.html", "token_new.html",
+var parsed struct {
+	sync.Once
+	all map[string]*template.Template
 }
+
+// shownText is the words of a page, one space between them: without its tags and
+// comments, and without what a script, a style, a title or a picture holds. It
+// looks for the next "<" and no expression, since the sweeps read hundreds of pages.
+func shownText(page string) string {
+	var words strings.Builder
+	for {
+		text, rest, tag := strings.Cut(page, "<")
+		words.WriteString(text)
+		if !tag {
+			break
+		}
+		words.WriteByte(' ')
+		end := ">"
+		if strings.HasPrefix(rest, "!--") {
+			end = "-->"
+		}
+		for _, name := range []string{"script", "style", "title", "svg"} {
+			if after, is := strings.CutPrefix(rest, name); is && strings.ContainsAny(after[:min(1, len(after))], " >\n") {
+				end = "</" + name + ">"
+			}
+		}
+		_, page, _ = strings.Cut(rest, end)
+	}
+	return strings.Join(strings.Fields(html.UnescapeString(words.String())), " ")
+}
+
+// basePageNames are the pages with the menu, out of the one list main.go reads.
+var basePageNames = func() []string {
+	var names []string
+	for _, p := range Pages {
+		if !p.Bare {
+			names = append(names, p.File)
+		}
+	}
+	return names
+}()
 
 // TestBasePagesExecuteWithTheirRealData is the coverage the parse tests cannot
 // give. html/template resolves struct fields at *execution*, so a template
@@ -75,7 +109,7 @@ var basePageNames = []string{
 // quarantine breakdown panel, which is where the interesting fields live.
 func TestBasePagesExecuteWithTheirRealData(t *testing.T) {
 	t.Parallel()
-	templates := realTemplates(t)
+	templates := allTemplates(t)
 
 	for _, name := range basePageNames {
 		data, ok := populatedPageData()[name]
@@ -140,7 +174,7 @@ func populatedPageData() map[string]any {
 		Flash: &FlashData{Type: "success", Message: "done"}, Version: "v1", Degraded: true,
 		Query: "jane",
 		Nav:   store.NavCounts{Unread: 3, Held: 12, Waitlist: 2},
-		DB:    DBStatus{Name: "dsforms.db", Size: "1.2 MB", Journal: "wal"}}
+		DB:    DBStatus{Name: "data.db", Size: "1.2 MB", Journal: "wal"}}
 	pager := NewPagination(2, 25, 612)
 
 	held := heldRow{Submission: sub, FormName: "Contact", Signals: signals,
@@ -150,18 +184,18 @@ func populatedPageData() map[string]any {
 		"dashboard.html": dashboardData{PageData: shell, TotalForms: 1, TotalUnread: 3, TotalAll: 9,
 			Cards: []formCard{{Form: form, Total: 9, Unread: 3, Held: 1,
 				Spark: Sparkline([]int{1, 4, 2}, sparkWidth, formSparkHeight, 3)}}},
-		"form_new.html":  formNewData{PageData: shell, Form: form, Error: "bad"},
-		"form_edit.html": formEditData{PageData: shell, Form: form, BaseURL: "https://x.example", Error: "bad"},
+		"form_new.html":  formNewData{PageData: shell, Form: form},
+		"form_edit.html": formEditData{PageData: shell, Form: form, BaseURL: "https://x.example"},
 		"form_detail.html": formDetailData{PageData: shell, Form: form,
 			Submissions: []store.Submission{sub, hiddenSub}, TotalCount: 612, UnreadCount: 3,
 			HeldCount: 1, HeldUnknown: false, Pager: pager},
 		"submission_detail.html": submissionDetailData{PageData: shell, Form: form, Submission: sub,
-			Fields:  []Field{{Key: "email", Value: "jane@example.com"}},
+			Fields:  []sender.Field{{Key: "email", Value: "jane@example.com"}},
 			Message: "Hello", Signals: signals,
 			Hidden:  hiddenBlocks(hiddenSub.Data),
 			NewerID: "s0", OlderID: "s2", Position: 2, Total: 612,
 			PositionKnown: true},
-		"users.html": usersListData{PageData: shell, Error: "bad",
+		"users.html": usersListData{PageData: shell,
 			Users: []UserWithYou{{User: store.User{ID: "u1", Username: "admin"}, IsYou: true}}},
 		"users_new.html": usersNewData{PageData: shell, Error: "bad", FormUsername: "new"},
 		"account.html":   accountData{PageData: shell, Error: "bad"},
@@ -173,12 +207,12 @@ func populatedPageData() map[string]any {
 			BaseURL: "https://x.example",
 			Tokens: []tokenRow{{
 				APIToken:  store.APIToken{ID: "t1", Name: "laptop", Scopes: []string{"read", "write"}},
-				ScopeList: "read, write", Reach: "All forms", LastUsed: "Never", Expires: "Never"}, {
+				ScopeList: "read, write", Forms: []string{"All forms"}, LastUsed: "Never", Expires: "Never"}, {
 				APIToken:  store.APIToken{ID: "t2", Name: "careers bot", Scopes: []string{"read"}, FormIDs: []string{"f1"}},
-				ScopeList: "read", Reach: "Contact", LastUsed: "Never", Expires: "Never"}},
+				ScopeList: "read", Forms: []string{"Contact"}, LastUsed: "Never", Expires: "Never"}},
 			OAuthEnabled: true,
 			Grants: []grantRow{{ID: "g1", ClientName: "Claude Desktop", RedirectHost: "claude.example",
-				ScopeList: "read", Reach: "All forms", Connected: "Oct 2, 2026 12:00", LastUsed: "Never"}}},
+				ScopeList: "read", Forms: []string{"All forms"}, Connected: "Oct 2, 2026 12:00", LastUsed: "Never"}}},
 		// The create form, which is its own page now. Error, a ticked scope and a
 		// ticked form are all behind {{if}}s, so all three are set — and
 		// AllForms is left false so the form picker renders rather than the
@@ -191,8 +225,8 @@ func populatedPageData() map[string]any {
 		"backups.html": backupPageData{PageData: shell},
 		"waitlists.html": waitlistListData{PageData: shell,
 			Waitlists: []store.WaitlistSummary{{Waitlist: wl, EntryCount: 42}}},
-		"waitlist_new.html":  waitlistFormData{PageData: shell, Waitlist: wl, BaseURL: "https://x.example", Error: "bad"},
-		"waitlist_edit.html": waitlistFormData{PageData: shell, Waitlist: wl, BaseURL: "https://x.example", Error: "bad"},
+		"waitlist_new.html":  waitlistFormData{PageData: shell, Waitlist: wl, BaseURL: "https://x.example"},
+		"waitlist_edit.html": waitlistFormData{PageData: shell, Waitlist: wl, BaseURL: "https://x.example"},
 		"waitlist_detail.html": waitlistDetailData{PageData: shell, Waitlist: wl, TotalCount: 42,
 			Entries: []store.WaitlistEntry{{ID: "e1", Email: "a@example.com", Position: 1, CreatedAt: time.Now()}},
 			Page:    1, HasPrev: true, HasNext: true, PrevPage: 1, NextPage: 2},
@@ -215,14 +249,14 @@ func populatedPageData() map[string]any {
 			Keywords: []screen.Rule{{ID: "r3", Kind: screen.KindBlock, Type: screen.TypeKeyword, Value: "crypto pump", CreatedAt: time.Now()}}},
 		"home.html": overviewData{PageData: shell, Greeting: "Good afternoon, admin",
 			Summary: "1 form", Range: 30, BarWidth: BarWidth(),
-			KPIs: []kpi{{Icon: "tray", Label: "Submissions", Value: "784", Delta: "+12%", Sub: "vs 700", Spark: Sparkline([]int{1, 3, 2}, sparkWidth, sparkHeight, 4)}},
+			KPIs: []kpi{{Label: "Submissions", Value: "784", Delta: "+12%", Sub: "vs 700"}},
 			Bars: StackedBars([]int{3, 1}, []int{0, 2}, ChartWidth, ChartHeight),
 			Grid: GridLines(9), TickLabels: []string{"Feb 4", "Mar 4"},
-			Signals:   []signalBar{{Label: "Link markup", Icon: "link", Hits: 3, Weight: 6, Percent: 80, Hot: true}},
-			Forms:     []formRow{{FormStats: store.FormStats{FormID: "f1", Name: "Contact", Received: 9, Held: 1, Unread: 3, Read: 6}, ReadRate: 66, HeldHot: true}},
+			Signals:   []signalBar{{Label: "Link markup", Icon: "link", Hits: 3, Weight: 6, Percent: 80}},
+			Forms:     []formRow{{FormStats: store.FormStats{FormID: "f1", Name: "Contact", Received: 9, Held: 1, Unread: 3, Read: 6}, ReadRate: 66}},
 			Recent:    []recentRow{{RecentSubmission: store.RecentSubmission{Submission: sub, FormName: "Contact"}, Name: "Jane", Initial: "J", Preview: "Hello", Age: "2h"}},
 			Activity:  []ratelimit.Activity{{IP: "203.0.113.5", Requests: 6, Throttled: 3, State: "throttled"}},
-			RateLabel: "5 burst · 6 / min", TotalHeld: 12, RetentionDays: 30},
+			RateLabel: "5 burst · 6 / min"},
 		"search.html": searchData{PageData: shell,
 			Rows: []searchRow{{SearchResult: store.SearchResult{Submission: sub, FormName: "Contact"},
 				Name: "Jane", Initial: "J", Preview: "Hello", Age: "2h"}}},
@@ -244,17 +278,17 @@ var pageMarkers = map[string][]string{
 	"search.html":            {"/admin/forms/f1/submissions/s1", "jane"},
 	"quarantine.html":        {"/admin/quarantine/s1/restore", "Link markup"},
 	"dashboard.html":         {"/admin/forms/f1"},
-	"form_detail.html":       {"/admin/forms/f1/submissions/s1", "hidden text"},
+	"form_detail.html":       {"/admin/forms/f1/submissions/s1", "Contains hidden instructions"},
 	"home.html":              {"203.0.113.5", "Contact", "Jane"},
 	"rules.html":             {"spam.example", "can never match"},
 	"waitlists.html":         {"/admin/waitlists/w1"},
 	"submission_detail.html": {"Link markup", "backlinks", "2 of 612", "Hidden instructions", "forged chat turn"},
 	"waitlist_detail.html":   {"a@example.com"},
 	"broadcast_detail.html":  {"Hi"},
-	"broadcast_new.html":     {"42 recipient"},
+	"broadcast_new.html":     {"42 people"},
 	"users.html":             {"admin"},
 	"tokens.html":            {"dsf_shown_once", "laptop", "read, write", "https://x.example/mcp", "All forms", "careers bot", "Claude Desktop", "claude.example", "/admin/tokens/grants/g1/delete"},
-	"token_new.html":         {"laptop", "Create token", "All forms", "Only the forms I choose", "Contact"},
+	"token_new.html":         {"laptop", "Make the token", "All forms", "Only the ones I choose", "Contact"},
 
 	// No populated/empty split: these render the same shape whatever the data,
 	// so a marker would pin nothing. Stated rather than omitted, so the next
@@ -302,7 +336,7 @@ func TestPageMarkersCoverEveryBasePage(t *testing.T) {
 // "base".
 func TestQuarantinePanelFragmentExecutes(t *testing.T) {
 	t.Parallel()
-	templates := realTemplates(t)
+	templates := allTemplates(t)
 
 	var buf bytes.Buffer
 	if err := templates["quarantine.html"].ExecuteTemplate(&buf, "held-panel", populatedPageData()["quarantine.html"]); err != nil {
@@ -313,10 +347,53 @@ func TestQuarantinePanelFragmentExecutes(t *testing.T) {
 	}
 }
 
+// TestAPieceForTheSidePanelSaysWhenSomethingIsMissing is GRD-R10 (design E9,
+// E10): the piece a page is asked for is that part alone, and a part of it that
+// could not be loaded is said in it, since the frame around it is not there.
+func TestAPieceForTheSidePanelSaysWhenSomethingIsMissing(t *testing.T) {
+	t.Parallel()
+	const warning = "Some data could not be loaded, so counts here may be wrong or missing."
+	templates := allTemplates(t)
+	message := populatedPageData()["submission_detail.html"].(submissionDetailData)
+	held := populatedPageData()["quarantine.html"].(quarantineData)
+	for _, missing := range []bool{true, false} {
+		message.Degraded, held.Degraded = missing, missing
+		piece := held
+		piece.Fragment = true
+		for _, tc := range []struct {
+			page, piece string
+			data        any
+			has         []string
+		}{
+			{"submission_detail.html", "drawer", message, []string{"Hello", "jane@example.com", "Hidden instructions"}},
+			{"quarantine.html", "held-panel", piece, []string{"Jane Doe", "Link markup", "Not spam"}},
+			{"submission_detail.html", "base", message, []string{"Hello", "Hidden instructions"}},
+			{"quarantine.html", "base", held, []string{"Jane Doe", "Not spam"}},
+		} {
+			var buf bytes.Buffer
+			if err := templates[tc.page].ExecuteTemplate(&buf, tc.piece, tc.data); err != nil {
+				t.Fatalf("%s of %s: %v", tc.piece, tc.page, err)
+			}
+			words := shownText(buf.String())
+			for _, want := range tc.has {
+				if !strings.Contains(words, want) {
+					t.Errorf("GRD-R10 the %s of %s does not show %q", tc.piece, tc.page, want)
+				}
+			}
+			if got := strings.Contains(words, warning); got != missing {
+				t.Errorf("GRD-R10 the %s of %s warns %v, with something missing %v", tc.piece, tc.page, got, missing)
+			}
+			if whole := strings.Contains(buf.String(), "<html"); whole != (tc.piece == "base") {
+				t.Errorf("GRD-R10 the %s of %s is a whole page: %v", tc.piece, tc.page, whole)
+			}
+		}
+	}
+}
+
 // The reader drawer is likewise executed directly as a fragment.
 func TestSubmissionDrawerFragmentExecutes(t *testing.T) {
 	t.Parallel()
-	templates := realTemplates(t)
+	templates := allTemplates(t)
 
 	var buf bytes.Buffer
 	if err := templates["submission_detail.html"].ExecuteTemplate(&buf, "drawer", populatedPageData()["submission_detail.html"]); err != nil {
@@ -327,8 +404,8 @@ func TestSubmissionDrawerFragmentExecutes(t *testing.T) {
 	}
 }
 
-// TestRealTemplatesCoverEveryPage guards the list above against drift: a new
-// page added to templates/ and to main.go but not here would otherwise go
+// TestRealTemplatesCoverEveryPage guards the list of pages against drift: a new
+// page added to templates/ but not to Pages would otherwise go unserved and
 // untested silently.
 func TestRealTemplatesCoverEveryPage(t *testing.T) {
 	t.Parallel()
@@ -337,21 +414,18 @@ func TestRealTemplatesCoverEveryPage(t *testing.T) {
 	if err != nil {
 		t.Fatalf("read templates: %v", err)
 	}
-	known := map[string]bool{
-		// Not base pages: the shell, the sprite, and the standalone documents
-		// main_test.go covers.
-		"base.html": true, "access_fields.html": true, "icons.html": true,
-		"login.html": true, "success.html": true, "404.html": true, "500.html": true,
-		"oauth_consent.html": true,
-	}
-	for _, name := range basePageNames {
+	known := map[string]bool{"base.html": true}
+	for _, name := range TemplatePartials {
 		known[name] = true
+	}
+	for _, p := range Pages {
+		known[p.File] = true
 	}
 	for _, e := range entries {
 		if e.IsDir() || known[e.Name()] {
 			continue
 		}
-		t.Errorf("templates/%s is not covered by basePageNames — add it with its data struct", e.Name())
+		t.Errorf("templates/%s is not in Pages — add it there, with its data in populatedPageData", e.Name())
 	}
 }
 
@@ -369,45 +443,38 @@ func TestRealTemplatesCoverEveryPage(t *testing.T) {
 func TestEmbedSnippetsCarryTheHoneypot(t *testing.T) {
 	t.Parallel()
 
-	entries, err := os.ReadDir(templateDir)
-	if err != nil {
-		t.Fatalf("read templates dir: %v", err)
-	}
+	// A snippet is a <pre> on a page as it is shown, with an escaped <form> in
+	// it that posts to a public endpoint of this instance: something an operator
+	// pastes into their own site.
+	snippet := regexp.MustCompile(`(?s)<pre[^>]*>(.*?)</pre>`)
+	postsToUs := regexp.MustCompile(`<form method="POST" action="https://x\.example/([fw])/`)
 
-	// A snippet is a <pre> block containing an escaped <form> posting to a public
-	// endpoint on this instance — that is, something an operator pastes into
-	// their own site.
-	snippet := regexp.MustCompile(`(?s)<pre[^>]*>.*?</pre>`)
-	postsToUs := regexp.MustCompile(`&lt;form method="POST" action="\{\{\.BaseURL\}\}`)
-
-	checked := 0
-	for _, e := range entries {
-		if e.IsDir() || !strings.HasSuffix(e.Name(), ".html") {
-			continue
+	templates := allTemplates(t)
+	found := map[string]bool{}
+	for name, data := range populatedPageData() {
+		var page bytes.Buffer
+		if err := templates[name].ExecuteTemplate(&page, "base", data); err != nil {
+			t.Fatalf("%s: %v", name, err)
 		}
-		body, err := os.ReadFile(filepath.Join(templateDir, e.Name()))
-		if err != nil {
-			t.Fatalf("read %s: %v", e.Name(), err)
-		}
-		for _, block := range snippet.FindAllString(string(body), -1) {
-			if !postsToUs.MatchString(block) {
+		for _, block := range snippet.FindAllStringSubmatch(page.String(), -1) {
+			code := html.UnescapeString(block[1])
+			to := postsToUs.FindStringSubmatch(code)
+			if to == nil {
 				continue
 			}
-			checked++
-			if !strings.Contains(block, "_honeypot") {
-				t.Errorf("templates/%s offers an embeddable form snippet with no "+
+			found[to[1]] = true
+			if !strings.Contains(code, `name="_honeypot"`) {
+				t.Errorf("%s offers an embeddable form snippet with no "+
 					"_honeypot field.\nThe endpoint reads one, so every operator who "+
 					"copies this ships a form with the spam trap missing — and on the "+
-					"waitlist route the honeypot is the only filter there is.", e.Name())
+					"waitlist route the honeypot is the only filter there is.", name)
 			}
 		}
 	}
-
-	if checked < 2 {
-		t.Fatalf("found %d embeddable snippets; expected the form and waitlist ones, "+
-			"so the scan is no longer matching them", checked)
+	if !found["f"] || !found["w"] {
+		t.Fatalf("found snippets for %v; expected the form's (f) and the waitlist's (w), "+
+			"so the scan is no longer matching them", found)
 	}
-	t.Logf("checked %d embeddable snippet(s)", checked)
 }
 
 // TestSidebarDoesNotInventAJournalMode guards a claim the page used to make up.
@@ -501,7 +568,7 @@ func TestEmbedSnippetsRedirectToTheConfiguredOrigin(t *testing.T) {
 	}
 
 	snippet := regexp.MustCompile(`(?s)<pre[^>]*>.*?</pre>`)
-	postsToUs := regexp.MustCompile(`&lt;form method="POST" action="\{\{\.BaseURL\}\}`)
+	postsToUs := regexp.MustCompile(`&lt;form method="POST" action="\{\{(?:inPasted )?\.BaseURL\}\}`)
 	redirectInput := regexp.MustCompile(`name="_redirect" value="([^"]*)"`)
 
 	checked := 0
@@ -529,9 +596,10 @@ func TestEmbedSnippetsRedirectToTheConfiguredOrigin(t *testing.T) {
 		}
 	}
 
-	// The denominator, matching the honeypot guard beside it: two snippets exist.
-	if checked < 2 {
-		t.Fatalf("inspected %d snippets, want at least 2; the snippet regex has "+
-			"stopped matching and this guard is checking nothing", checked)
+	// The denominator. The settings of a form and of a waitlist share one snippet,
+	// the part "code"; paste_test.go reads what it gives, on both pages and alone.
+	if checked < 1 {
+		t.Fatal("inspected no snippet; the snippet regex has " +
+			"stopped matching and this guard is checking nothing")
 	}
 }

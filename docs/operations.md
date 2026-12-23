@@ -6,28 +6,64 @@ From the admin UI: **Users** to add or remove people, **Account** to change your
 own password. Changing a password signs out every session on every device,
 including the current one.
 
-Passwords are bcrypt at cost 12, minimum 12 characters, enforced in the store so
+Passwords are bcrypt at cost 12, 12 characters to 72 bytes, enforced in the store so
 it applies to every path that sets one.
 
 From the command line — useful when you are locked out:
 
 ```bash
 # List users
-docker compose exec dsforms ./dsforms user list
+docker compose exec dsforms ./formward user list
 
 # Add a user
-docker compose exec dsforms ./dsforms user add alice secretpassword
+docker compose exec dsforms ./formward user add alice secretpassword
 
 # Reset a password
-docker compose exec dsforms ./dsforms user set-password admin a-new-passphrase
+docker compose exec dsforms ./formward user set-password admin a-new-passphrase
 
 # Delete a user
-docker compose exec dsforms ./dsforms user delete alice
+docker compose exec dsforms ./formward user delete alice
 ```
 
 The seeded `admin` / `admin` account is written directly rather than through the
 normal path, which is why it is shorter than the minimum and why the first run
 warns you to change it.
+
+## Stopping and restarting
+
+On SIGTERM or Ctrl-C the server takes no new visitor, finishes the requests,
+emails and webhooks under way, and ends within 8 seconds, inside the 10 that
+Docker waits; a second signal ends it at once. On a very busy computer those 10
+may cut a stop short, so give it more (`stop_grace_period: 20s`, as
+`docker-compose.yml` does, or `docker stop -t 20`). What it could not finish is
+counted in one log line (`stopped before these were done: 2 emails, 1 webhook`):
+a message's email or webhook named there is not sent again, and a waitlist email
+goes on after the next start. A waitlist email that was with the mail server
+when the program ended, however it ended, is not sent again: the page lists it as
+one that may have arrived.
+
+## The daily summary
+
+With `DIGEST_TO` set, an email with the messages that wait in the quarantine goes
+out every day at 8:00 in the server's time zone. A container uses UTC; for another
+one, set `TZ`, for example `TZ=Europe/Berlin`. The log says at the start which
+one is used. On a day when nothing waits, or when the server is off at 8:00,
+there is no email. The next one has all that still waits.
+
+## Where your data is
+
+Inside the container the data file is in `/data`. With our `docker-compose.yml`
+that is the `data` folder beside the compose file on your computer. With the
+`docker run` command of the README it is a Docker volume;
+`docker volume inspect` shows where that is.
+
+To choose another data file, set `DB_PATH` in `.env`, with the path as the
+container sees it, for example `DB_PATH=/data/formward.db`, then run
+`docker compose up -d`.
+
+Stop the service before you move, rename or replace the data file, or a file
+beside it. A running server keeps the file open that it started with: it would go
+on in the one you moved away, and what it stores there is missing in the new one.
 
 ## Backups
 
@@ -37,7 +73,7 @@ From the command line:
 
 ```bash
 # Set BACKUP_LOCAL_DIR in .env first
-docker compose exec dsforms ./dsforms backup create
+docker compose exec dsforms ./formward backup create
 ```
 
 The snapshot is a standard SQLite file taken with `VACUUM INTO`, so it is safe
@@ -45,29 +81,38 @@ to take while the server is running and it is compacted — expect it to be
 smaller than the figure the Backups page reports, which is the on-disk footprint
 including the write-ahead log.
 
+Other accounts of the same machine can read the files that `backup create`
+writes. To keep them private, run the command with `umask 077`, or close the
+folder with `chmod 700`. A script that copies the files from another account
+stops working then.
+
+```bash
+docker compose exec dsforms sh -c 'umask 077 && ./formward backup create'
+```
+
 You can open it with any SQLite client, or drop it in as a direct replacement
 for the live database. Stop the server, then move the old database **and its
 `-wal` and `-shm` files** aside before putting the new one in place: SQLite
 replays a leftover `-wal` over whatever file it finds, which would write the old
 database's last transactions into your replacement. Move rather than delete —
-that `-wal` may hold writes the old database never checkpointed, and dsforms
-installs no signal handler, so a container stop leaves them there.
+that `-wal` may hold writes the old database never checkpointed: a stop writes
+them into the file, but a server that was killed, or stopped in the middle of a
+long write, leaves them there.
 
 Move all three into a directory together, keeping their names. SQLite finds a
-log only at `<database>-wal`, so renaming them apart — `dsforms.db.old` beside
-`dsforms.db-wal.old` — detaches the log and the writes in it stop being visible.
+log only at `<database>-wal`, so renaming them apart — `formward.db.old` beside
+`formward.db-wal.old` — detaches the log and the writes in it stop being visible.
 They are still in the file: name it for the database it belongs to, here
-`dsforms.db.old-wal`, and it is found again, as long as nothing has opened that
-database for writing in the meantime. Not `dsforms.db-wal` — that name now
+`formward.db.old-wal`, and it is found again, as long as nothing has opened that
+database for writing in the meantime. Not `formward.db-wal` — that name now
 belongs to the database you restored, and SQLite would replay these frames over
 it.
+An install made before the rename has `dsforms.db`, and the same holds for it.
 
 Restoring through the Backups page is the safer route and does none of this by
-hand: it checkpoints the running database first and refuses outright if the log
-cannot be flushed, then parks the old file until the replacement has opened.
-That park is not an undo — it is deleted once the new database answers, so a
-restore that succeeds on the wrong snapshot has nothing to go back to. Take
-your own copy first.
+hand: the server goes on running, and what is not finished changes nothing. A
+restore that works on the wrong snapshot cannot be undone, though. Take your own
+copy first.
 
 **API tokens, login sessions and OAuth connections are not in a snapshot.**
 They are cleared from
@@ -80,7 +125,7 @@ back and worked again.
 
 They are stripped on the way in as well as on the way out, so restoring through
 the Backups page cleans a snapshot taken by an older build, or a raw copy of a
-database file, before anything is swapped.
+database file, before anything is replaced.
 
 **Whether a file is cleaned depends on how it gets there.** The stripping lives
 in export and restore; starting the server on a database file does not clean it.
@@ -100,11 +145,11 @@ That is the dangerous outcome, because nothing downstream can tell. The read is
 not atomic either, so the copy can come out torn instead — usually the louder
 failure, since a torn file tends to refuse to open or fail the integrity check,
 though one torn mid-checkpoint can be structurally valid and pass. Use the
-Backups page, `dsforms backup create`, or `VACUUM INTO` against the live
+Backups page, `formward backup create`, or `VACUUM INTO` against the live
 database itself.
 
-**A snapshot is still sensitive.** Nothing but those two tables is stripped, so
-the file holds every submission, every waitlist entry with its email and IP,
+**A snapshot is still sensitive.** Nothing but the API tokens, the login
+sessions and the OAuth connections is stripped, so the file holds every submission, every waitlist entry with its email and IP,
 every user's bcrypt password hash, and every form's webhook URL — which is
 itself a credential for the Slack or Discord channel it posts to. Treat a
 snapshot as you would the live database, not as something safe to pass around.
@@ -112,8 +157,8 @@ snapshot as you would the live database, not as something safe to pass around.
 **And a restore is a whole-database replacement.** Everything the stripping does
 not remove comes back as the snapshot had it: an account you deleted since
 returns with its password hash, and a password you changed reverts to the old
-one. Clearing tokens and sessions keeps those two out; it does not make a
-restore safe to run without looking at what the snapshot predates.
+one. Clearing tokens, sessions and connections keeps only those out; it does not
+make a restore safe to run without looking at what the snapshot predates.
 
 The cost is the other side of that. **After restoring, your API tokens are gone
 and everyone is signed out, including you.** MCP clients stop working until you
@@ -123,31 +168,66 @@ better failure than a revoked credential quietly working again — and the
 operator performing a restore was always signed out by it anyway, since their
 own session postdates the snapshot.
 
+**An email to a waitlist that was still going out when the snapshot was made
+does not go on after a restore.** The snapshot can't know who got it since, and
+sending the rest would reach some people twice. Everyone it had not reached by
+then is on the email's page, marked as not sent, with that reason. Whoever
+should still get it needs a new email. This too is done by the Backups page: a
+file put at `DB_PATH` by hand is used as it is, and an email that waits in it
+goes out at the start.
+
 ## What happens if a restore fails
 
-A restore replaces the live database, so it is written to fail safely:
+Your data stays as it was. A restore copies the backup into the running database
+in one step, which happens whole or not at all, also when the server is stopped
+or the power fails in the middle of it.
 
-- The uploaded file is checked before anything is touched. A file that is not a
-  valid dsforms database is refused and nothing changes.
-- The existing database is set aside, not overwritten, until the replacement has
-  actually opened. If it does not, the original is put back and stays in service.
-- You are told which of those happened. *"That file was rejected"* means your
-  database is untouched; *"your existing database is unchanged and still in
-  use"* means the swap failed and was undone.
-- A restore can also be refused because this instance was not in a state to
-  accept it — a parked database from a restore that did not finish, a
-  write-ahead log another request is holding open, a disk with no room. Your
-  database is untouched here too, and the message says the file is not the
-  problem, because the obvious next step otherwise is to re-export and re-upload
+- The uploaded file is checked and made ready before that. A file that is not a
+  valid Formward database is refused: *"That file was rejected. Your database is
+  unchanged."*
+- What acts by itself in the uploaded file, its triggers and views, is taken out
+  first, and Formward makes its own again.
+- A restore can also be refused because of this instance: another write that does
+  not end, or a disk with no room. For a short time a restore needs room for
+  several copies of the backup. The message then says that it is not because of
+  the file, because the obvious next step otherwise is to re-export and re-upload
   the one thing that was already fine. The server log names the obstacle.
   Where a failure could be either — the disk filling up while the upload is
-  being read or cleaned, say — dsforms goes by the reason SQLite gives. When
+  being read or cleaned, say — Formward goes by the reason SQLite gives. When
   that reason does not say, it reports the file as rejected rather than guess:
   so if re-uploading fails the same way, the server log is the place to look.
-- In the one case where neither works, the message names the file your data is
-  in (`<DB_PATH>.rollback`) and says not to restart before moving it back —
-  starting with no database there creates an empty one.
+- Whoever sends a message meanwhile waits a moment, and it is stored in the
+  restored data. If it takes too long, they are told that it is busy, and that
+  nothing was stored. What was stored before the restore is replaced, like all
+  other data.
 
-If a restore is interrupted by the process dying, dsforms refuses to start
-another one while `<DB_PATH>.rollback` exists, because that file may be your
-only remaining copy.
+## If a restore of an older version was interrupted
+
+Up to version 1.3.0 a restore moved the data file aside, with what SQLite keeps
+beside it (`-journal`, `-wal` and `-shm`), to names with `.rollback` in them. If it
+was interrupted, your messages may be in those files. A restore today does not
+touch them, and a restart is safe: if something is missing, the start stops and
+says what to do.
+
+The server and every command refuse to start where opening the data file would
+leave messages behind: the data file is missing while its `.rollback` copy, a
+log or a journal is there, or a `.rollback-wal` or `.rollback-journal` is still
+there beside a data file that is back. The message names every file. To do what
+it says:
+
+- *Move `FILE.rollback` back to `FILE`* (and each file it names with it, to the
+  name it gives). *Leave `FILE-wal` where it is* when it says so.
+- *Put `FILE` back* from wherever you have it, *or move* the log or journal *to
+  another folder* if you do not need what is in it.
+- A log or journal that is still set aside beside a data file: *if you moved
+  `FILE.rollback` back to `FILE`, move `FILE.rollback-wal` to `FILE-wal`. If not,
+  move `FILE.rollback-wal` to another folder.*
+
+**The data file behind a link.** To move it to another disk and leave a link in
+its place, stop the app and move the file *and its `-wal`* (and `-journal`, when
+there is one): SQLite reads them beside the file the link leads to, not beside
+the link. A `LINK-wal` that was left behind stops the start, or is warned of,
+with what to do.
+
+Never copy a log or journal beside a data file it does not belong to: SQLite
+plays it into whatever file has the name.

@@ -1,0 +1,359 @@
+package main
+
+import (
+	"fmt"
+	"go/ast"
+	"go/parser"
+	"go/token"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"regexp"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/barancezayirli/formward/internal/astcheck"
+)
+
+// Where the code of the store and the handlers stands: one file per subject,
+// none too long, and none that slips out of the strict review by being new.
+
+const maxFileLines = 750
+
+var subjectDirs = []string{"internal/store", "internal/handler"}
+
+// sourceFiles gives the length of every Go file in base/dir and the folders
+// under it, by its path from base. Tests and testdata folders are left out.
+func sourceFiles(t *testing.T, base, dir string) map[string]int {
+	t.Helper()
+	folders := map[string]bool{}
+	err := filepath.WalkDir(filepath.Join(base, dir), func(path string, d fs.DirEntry, err error) error {
+		switch {
+		case err != nil:
+			return err
+		case d.IsDir() && d.Name() == "testdata":
+			return filepath.SkipDir
+		case !d.IsDir() && strings.HasSuffix(path, ".go") && !strings.HasSuffix(path, "_test.go"):
+			folders[filepath.Dir(path)] = true
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	lines := map[string]int{}
+	for folder := range folders {
+		fset, files := astcheck.Package(t, folder)
+		for path, f := range files {
+			rel, err := filepath.Rel(base, path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			lines[filepath.ToSlash(rel)] = fset.File(f.Pos()).LineCount()
+		}
+	}
+	if len(lines) == 0 {
+		t.Fatalf("no Go file found in %s", dir)
+	}
+	return lines
+}
+
+// longFiles says which files of base/dir are over the limit.
+func longFiles(t *testing.T, base, dir string) []string {
+	t.Helper()
+	var long []string
+	for path, n := range sourceFiles(t, base, dir) {
+		if n > maxFileLines {
+			long = append(long, fmt.Sprintf("%s has %d lines", path, n))
+		}
+	}
+	slices.Sort(long)
+	return long
+}
+
+// forTests are the packages that must never be linked into the program.
+var forTests = []string{"internal/astcheck", "internal/dbfail", "internal/dirstate", "internal/oldname", "internal/ownprocess", "internal/postbox"}
+
+// importsForTests names each Go file under base that is no test and imports a
+// package of forTests, under whatever name.
+func importsForTests(t *testing.T, base string) []string {
+	t.Helper()
+	var out []string
+	read := 0
+	err := filepath.WalkDir(base, func(path string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		name := d.Name()
+		if d.IsDir() {
+			if path != base && (strings.HasPrefix(name, ".") || name == "node_modules" || name == "testdata") {
+				return filepath.SkipDir
+			}
+			return nil
+		}
+		if !strings.HasSuffix(name, ".go") || strings.HasSuffix(name, "_test.go") {
+			return nil
+		}
+		f, err := parser.ParseFile(token.NewFileSet(), path, nil, parser.ImportsOnly)
+		if err != nil {
+			return err
+		}
+		read++
+		rel, err := filepath.Rel(base, path)
+		if err != nil {
+			return err
+		}
+		for _, imp := range f.Imports {
+			for _, pkg := range forTests {
+				if strings.HasSuffix(strings.Trim(imp.Path.Value, "`\""), "/"+pkg) {
+					out = append(out, filepath.ToSlash(rel)+" imports "+pkg)
+				}
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if read == 0 {
+		t.Fatalf("no Go file found in %s", base)
+	}
+	slices.Sort(out)
+	return out
+}
+
+func TestOnlyTestsImportWhatIsMadeForTests(t *testing.T) { // GRD-R2
+	t.Parallel()
+	for _, problem := range importsForTests(t, ".") {
+		t.Errorf("GRD-R2 %s, which is for tests alone and never part of the program", problem)
+	}
+}
+
+func TestTheImportCheckFindsEachFileThatIsNoTest(t *testing.T) { // GRD-R2
+	t.Parallel()
+	const old = "\"example.com/x/internal/oldname\""
+	files := map[string]string{
+		"main.go":                     "package main\n\nimport " + old + "\n",
+		"main_test.go":                "package main\n\nimport " + old + "\n",
+		"internal/a/a.go":             "package a\n\nimport (\n\t\"fmt\"\n\n\tn " + old + "\n)\n",
+		"internal/b/b.go":             "package b\n\nimport _ `example.com/x/internal/astcheck`\n",
+		"internal/c/c.go":             "package c\n\nimport \"example.com/x/internal/oldnames\"\n\n// " + old + "\n",
+		"internal/oldname/oldname.go": "package oldname\n\nimport \"fmt\"\n",
+		".claude/tool/tool.go":        "package main\n\nimport " + old + "\n",
+		"internal/c/testdata/data.go": "package data\n\nimport " + old + "\n",
+	}
+	want := []string{"internal/a/a.go imports internal/oldname", "internal/b/b.go imports internal/astcheck", "main.go imports internal/oldname"}
+	// T15-V4: each of them, written out here so that the list can't lose one.
+	for _, pkg := range []string{"astcheck", "dbfail", "dirstate", "oldname", "ownprocess", "postbox"} {
+		files["internal/z/"+pkg+".go"] = "package z\n\nimport \"example.com/x/internal/" + pkg + "\"\n"
+		want = append(want, "internal/z/"+pkg+".go imports internal/"+pkg)
+	}
+	slices.Sort(want)
+	got := importsForTests(t, writeTree(t, files))
+	if !slices.Equal(got, want) {
+		t.Errorf("got %q, want %q", got, want)
+	}
+}
+
+// writeTree makes a folder that holds the given files, by path.
+func writeTree(t *testing.T, files map[string]string) string {
+	t.Helper()
+	base := t.TempDir()
+	for name, src := range files {
+		path := filepath.Join(base, name)
+		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(src), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return base
+}
+
+func TestNoFileOfTheStoreOrTheHandlersIsTooLong(t *testing.T) { // T4-AC2
+	t.Parallel()
+	for _, dir := range subjectDirs {
+		for _, long := range longFiles(t, ".", dir) {
+			t.Errorf("%s, and %d is the most: move a subject into a file of its own", long, maxFileLines)
+		}
+	}
+}
+
+func TestTheLengthCheckNamesEachFileThatIsTooLong(t *testing.T) { // T4-AC2
+	t.Parallel()
+
+	comments := func(lines int) string { return "package p\n" + strings.Repeat("// a\n", lines-1) }
+	// Half of store.go was one string, the schema: its lines count too.
+	schema := func(lines int) string { return "package p\nconst s = `\n" + strings.Repeat("a\n", lines-3) + "`\n" }
+
+	for _, tc := range []struct {
+		name  string
+		files map[string]string
+		want  []string
+	}{
+		{"T4-AC2 750 lines pass", map[string]string{"a.go": comments(750), "b.go": schema(750)}, nil},
+		{"T4-AC2 751 lines fail", map[string]string{"a.go": comments(751)}, []string{"a.go has 751 lines"}},
+		{"T4-AC2 751 lines fail when most are one string", map[string]string{"a.go": schema(751)}, []string{"a.go has 751 lines"}},
+		{"T4-AC2 a last line without its end counts", map[string]string{"a.go": comments(750) + "// a"}, []string{"a.go has 751 lines"}},
+		{"T4-AC2 a long test file passes", map[string]string{"a.go": comments(2), "a_test.go": comments(2000)}, nil},
+		{"T4-AC2 every long file is named, whatever it is called",
+			map[string]string{"a.go": comments(2), "new.go": comments(900), "test.go": comments(800)},
+			[]string{"new.go has 900 lines", "test.go has 800 lines"}},
+		{"T4-AC2 a long file in a subfolder is named, one in testdata is not",
+			map[string]string{"a.go": comments(2), "orgs/admin.go": comments(751), "orgs/deep/a.go": comments(760),
+				"testdata/a.go": comments(900), "orgs/testdata/a.go": comments(900), "only/a_test.go": comments(900)},
+			[]string{"orgs/admin.go has 751 lines", "orgs/deep/a.go has 760 lines"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			if got := longFiles(t, writeTree(t, tc.files), "."); !slices.Equal(got, tc.want) {
+				t.Errorf("got %q, want %q", got, tc.want)
+			}
+		})
+	}
+}
+
+// normallyReviewed are the handlers' files with nothing sensitive in them: they
+// work out or show what the page's template then escapes, and send nothing out.
+// A file that is neither here nor in sensitive= fails the test below, so one
+// made out of a sensitive file can't lose its strict review unnoticed.
+var normallyReviewed = []string{
+	"internal/handler/chart.go",
+	"internal/handler/overview.go",
+	"internal/handler/page.go",
+	"internal/handler/pages.go",
+	"internal/handler/pagination.go",
+	"internal/handler/search.go",
+	"internal/handler/templatefuncs.go",
+}
+
+// unreviewed returns the paths that sensitive= misses and nobody listed as normal.
+func unreviewed(sensitive *regexp.Regexp, paths, normal []string) []string {
+	var out []string
+	for _, p := range paths {
+		if !sensitive.MatchString(p) && !slices.Contains(normal, p) {
+			out = append(out, p)
+		}
+	}
+	slices.Sort(out)
+	return slices.Compact(out)
+}
+
+func TestEveryFileOfTheStoreAndTheHandlersKeepsItsStrictReview(t *testing.T) { // T4-AC1
+	t.Parallel()
+
+	conf, err := os.ReadFile(".claude/workflow.conf")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var sensitive *regexp.Regexp
+	for line := range strings.Lines(string(conf)) {
+		if v, ok := strings.CutPrefix(line, "sensitive="); ok {
+			sensitive = regexp.MustCompile(strings.TrimSpace(v))
+			break
+		}
+	}
+	if sensitive == nil {
+		t.Fatal("no sensitive= line in .claude/workflow.conf")
+	}
+
+	// What store.go and admin.go are cut into (design §3a), then what is there.
+	paths := []string{
+		"internal/store/store.go", "internal/store/schema.go", "internal/store/users.go",
+		"internal/store/sessions.go", "internal/store/forms.go", "internal/store/submissions.go",
+		"internal/store/waitlists.go", "internal/store/broadcasts.go",
+		"internal/handler/forms.go", "internal/handler/submissions.go",
+	}
+	for _, dir := range subjectDirs {
+		for path := range sourceFiles(t, ".", dir) {
+			paths = append(paths, path)
+		}
+	}
+	for _, p := range unreviewed(sensitive, paths, normallyReviewed) {
+		t.Errorf("a change to %s gets no strict review: add it to sensitive= in .claude/workflow.conf, "+
+			"or to normallyReviewed when nothing in it is sensitive", p)
+	}
+	for _, p := range normallyReviewed {
+		if !slices.Contains(paths, p) {
+			t.Errorf("normallyReviewed names %s, which is gone: take it out", p)
+		}
+	}
+}
+
+func TestTheReviewCheckFindsAFileMadeOutOfASensitiveOne(t *testing.T) { // T4-AC1
+	t.Parallel()
+
+	sensitive := regexp.MustCompile(`^internal/store/|^internal/handler/(admin|users)[a-z_]*\.go$`)
+	got := unreviewed(sensitive, []string{
+		"internal/store/anything.go",
+		"internal/handler/admin.go",
+		"internal/handler/users_edit.go",
+		"internal/handler/chart.go",
+		"internal/handler/forms.go",
+		"internal/handler/forms.go",
+		"internal/handler/chart_admin.go",
+	}, []string{"internal/handler/chart.go"})
+	want := []string{"internal/handler/chart_admin.go", "internal/handler/forms.go"}
+	if !slices.Equal(got, want) {
+		t.Errorf("got %q, want %q", got, want)
+	}
+}
+
+func TestTheReviewCheckReadsTheFoldersInside(t *testing.T) { // T4-AC1
+	t.Parallel()
+
+	base := writeTree(t, map[string]string{
+		"internal/handler/admin.go":           "package handler\n",
+		"internal/handler/orgs/admin.go":      "package orgs\n",
+		"internal/handler/orgs/admin_test.go": "package orgs\n",
+		"internal/handler/testdata/sample.go": "package sample\n",
+	})
+	var paths []string
+	for path := range sourceFiles(t, base, "internal/handler") {
+		paths = append(paths, path)
+	}
+	got := unreviewed(regexp.MustCompile(`^internal/handler/(admin|users)[a-z_]*\.go$`), paths, nil)
+	if want := []string{"internal/handler/orgs/admin.go"}; !slices.Equal(got, want) {
+		t.Errorf("got %q, want %q", got, want)
+	}
+}
+
+// pageMakers names, by file and line, each place in base/dir that runs a
+// template, called there or handed on.
+func pageMakers(t *testing.T, base, dir string) []string {
+	t.Helper()
+	fset, files := astcheck.Package(t, filepath.Join(base, dir))
+	var out []string
+	for path, f := range files {
+		ast.Inspect(f, func(n ast.Node) bool {
+			if sel, ok := n.(*ast.SelectorExpr); ok && (sel.Sel.Name == "ExecuteTemplate" || sel.Sel.Name == "Execute") {
+				out = append(out, fmt.Sprintf("%s:%d", filepath.Base(path), fset.Position(sel.Sel.Pos()).Line))
+			}
+			return true
+		})
+	}
+	slices.Sort(out)
+	return out
+}
+
+// A page made in one place breaks in one way: whole error page, or none of it.
+func TestOnePlaceOfTheHandlersMakesThePages(t *testing.T) { // GRD-AC25
+	t.Parallel()
+	if got := pageMakers(t, ".", "internal/handler"); len(got) != 1 || !strings.HasPrefix(got[0], "page.go:") {
+		t.Errorf("GRD-AC25 templates are run at %q, want one place, in page.go: use Render or show", got)
+	}
+}
+
+func TestThePageCheckFindsEveryPlaceThatRunsATemplate(t *testing.T) { // GRD-AC25
+	t.Parallel()
+	base := writeTree(t, map[string]string{
+		"p/a.go":      "package p\n\nfunc a() {\n\tt.Execute(w, 1)\n\th.Templates[\"x\"].\n\t\tExecuteTemplate(w, \"base\", 1)\n}\n",
+		"p/b.go":      "package p\n\n// t.Execute(w, 1)\nvar s = \"t.Execute(w, 1)\"\n\nvar run = t.ExecuteTemplate\n",
+		"p/a_test.go": "package p\n\nfunc b() { t.Execute(w, 1) }\n",
+	})
+	if got, want := pageMakers(t, base, "p"), []string{"a.go:4", "a.go:6", "b.go:6"}; !slices.Equal(got, want) {
+		t.Errorf("got %q, want %q", got, want)
+	}
+}

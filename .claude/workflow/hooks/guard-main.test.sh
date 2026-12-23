@@ -83,6 +83,9 @@ block "moved elsewhere, then to a folder that can't be read" "$(bash_call "cd $o
 block "moved elsewhere and back by path" "$(bash_call "cd $other && cd $repo && rm internal/x.go")"
 block "a write in a guarded repository" "$(bash_call "cd $guarded && rm internal/x.go")"
 expect 2 phase-2/x "a write in a guarded repository on main, from a branch" "$(bash_call "true; cd $guarded && rm internal/x.go")"
+expect 2 phase-2/x "git settings in front of a removal in a checkout on main" "$(bash_call "GIT_CONFIG_COUNT=0 git -C $guarded rm internal/x.go")"
+expect 2 phase-2/x "another git folder named for a removal in a checkout on main" "$(bash_call "GIT_DIR=$guarded/.git git -C $guarded rm internal/x.go")"
+expect 2 phase-2/x "an option that names the git folder of a checkout on main" "$(bash_call "git -C $guarded --git-dir=$guarded/.git rm internal/x.go")"
 expect 0 phase-2/x "a write elsewhere, after git in a guarded repository" "$(bash_call "git -C $guarded status; cd $other && rm x.go")"
 # What only redirects, or moves and redirects, is judged where it stands.
 block "a redirect with no command" "$(bash_call '> internal/x.go')"

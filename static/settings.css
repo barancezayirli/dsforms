@@ -1,0 +1,19 @@
+/* Users, the account, tokens and backups: the Pages section goes on. */
+
+/* — restoring a backup — */
+.dropzone { position: relative; display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 26px 20px; border: 1px dashed var(--field); border-radius: 20px; text-align: center; cursor: pointer; }
+.dropzone:hover, .dropzone.over { border-color: var(--blue); background: var(--wash-2); }
+.dropzone:focus-within { outline: 2px solid var(--blue); outline-offset: 2px; }
+.dropzone .i { font-size: 22px; color: var(--blue); }
+.dropzone strong { overflow-wrap: anywhere; }
+.dropzone input { max-width: 100%; }
+/* With the script the zone says what was chosen, and the field lies over all of it, unseen. */
+.dropzone-live input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
+/* The people of a waitlist: the columns stand still from page to page. */
+.list-people { table-layout: fixed; }
+.list-people .cell-who { width: 46%; }
+.list-people .cell-place { width: 18%; }
+.list-people .cell-when { width: 26%; }
+.list-people .cell-remove { width: 10%; }
+/* A date may take two lines in a narrow column, rather than stand over the button. */
+.list-people td.nowrap { white-space: normal; }

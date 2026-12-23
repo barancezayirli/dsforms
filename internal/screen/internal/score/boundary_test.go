@@ -54,18 +54,15 @@ func isValidUTF8(s string) bool {
 
 func TestGibberishAloneNeverHolds(t *testing.T) {
 	t.Parallel()
-	// The heuristic is knowingly imprecise: it flags "Sobczyk", a real surname,
-	// because the vowel-ratio and case-transition rules are biased toward
-	// English/Romance phonotactics. spam.go documents that and compensates by
-	// weighting the signal at half the threshold.
+	// The check is wrong about a real name now and then: up to 2 in 100 (GRD-AC52).
+	// spam.go compensates by weighting the signal at half the threshold.
 	//
-	// So the invariant worth pinning is not "Sobczyk is not gibberish" — the
-	// scorer says it is, deliberately — but that being wrong about one name
-	// cannot cost a real submission. A mutation to the weight, or to the
-	// boundary that decides how many fields flag, has to fail here.
-	score, signals := Detail(map[string]string{"name": "Sobczyk"})
-	if len(signals) == 0 {
-		t.Skip("the heuristic no longer flags this token; the invariant below is moot")
+	// So the invariant worth pinning is that being wrong about one name cannot
+	// cost a real submission. A mutation to the weight, or to the boundary that
+	// decides how many fields flag, has to fail here.
+	score, signals := asks(map[string]string{"name": "Gfngfxr"})
+	if len(signals) != 1 || signals[0].Check != CheckGibberish {
+		t.Fatalf("the signals of a random name are %+v, want one, gibberish", signals)
 	}
 	if score >= DefaultThreshold {
 		t.Errorf("a single gibberish hit scored %d, at or above the threshold of %d — "+
@@ -75,7 +72,7 @@ func TestGibberishAloneNeverHolds(t *testing.T) {
 
 	// Two independently-flagged fields is the case the weighting does intend to
 	// hold, so the compensation must not be so generous that nothing ever does.
-	twoScore, _ := Detail(map[string]string{"name": "xkcdqwrtplm", "note": "zzzxqjvbn"})
+	twoScore, _ := asks(map[string]string{"name": "xkcdqwrtplm", "note": "zzzxqjvbn"})
 	if twoScore <= score {
 		t.Errorf("two gibberish fields scored %d, not more than one field's %d", twoScore, score)
 	}
@@ -90,7 +87,7 @@ func TestGibberishSkipsNonLatinScripts(t *testing.T) {
 		"田中太郎",
 		"محمد عبدالله",
 	} {
-		if fieldHasGibberish(s) {
+		if _, random := randomIn(s); random {
 			t.Errorf("%q was flagged as gibberish — a real name in a non-Latin script", s)
 		}
 	}

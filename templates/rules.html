@@ -1,86 +1,63 @@
 {{template "base" .}}
 
 {{define "content"}}
-<div class="page-head">
-  <h4>Filter rules</h4>
-  <span class="muted" style="font-size:12px">
-    Explicit overrides of the scoring filter. Allow always beats block.
-  </span>
-</div>
-
-{{if .Error}}
-<div class="notice">
-  <svg class="i"><use href="#ph-warning"/></svg>
-  <span>{{.Error}}</span>
-</div>
-{{end}}
+{{template "page-head" (dict "Title" "Filter rules" "Text" "Explicit overrides of the scoring filter. Allow always beats block.")}}
 
 <!-- A rule stored in a form the matcher can no longer produce is inert. For a
-     block rule that is fail-open: it is listed here, looks active, and protects
-     nothing. Naming it is the whole point — the operator cannot see this from
-     the row itself. -->
+     block rule that is fail-open: it is listed, looks active, and protects
+     nothing, which the row itself can't show. -->
 {{if .Problems}}
-<div class="notice" style="align-items:flex-start">
-  <svg class="i"><use href="#ph-warning"/></svg>
-  <div>
-    <div><strong>{{len .Problems}} rule{{if ne (len .Problems) 1}}s{{end}} can never match.</strong>
-      They were saved in a form this version no longer produces, so they are not
-      filtering anything. Remove and re-add each one.</div>
-    <ul style="margin:6px 0 0;padding-left:18px">
-      {{range .Problems}}
-      <li class="dim" style="font-size:12px"><code class="mono">{{.Value}}</code> — {{.Reason}}</li>
-      {{end}}
-    </ul>
-  </div>
-</div>
+{{template "notice" (dict "Kind" "warning" "Text" .Dead)}}
+{{range .Problems}}{{template "notice" (dict "Kind" "warning" "Text" (print .Value " — " .Reason))}}{{end}}
 {{end}}
 
-<div class="row">
-  <div class="col-main">
-    <div class="card elev-sm">
+<div class="row row-rules">
+  <div class="col-main stack">
+    <div class="card">
       <div class="card-head">
-        <svg class="i i-accent" style="font-size:16px"><use href="#ph-prohibit"/></svg>
+        <svg class="i i-accent" aria-hidden="true"><use href="#ph-prohibit"/></svg>
         <span class="card-title">Blocklist</span>
-        <span class="tag tag-accent tag-sm">{{len .Block}} rule{{if ne (len .Block) 1}}s{{end}}</span>
+        <span class="tag tag-sm">{{count (len .Block)}} rule{{if ne (len .Block) 1}}s{{end}}</span>
       </div>
-      <p class="card-body" style="flex:none">
+      <p class="card-body">
         Anything matching a rule here is held on arrival, whatever it scores.
         Email and domain rules are checked against every field; IP and CIDR
         rules use the client address.
       </p>
 
-      <form method="POST" action="/admin/rules" style="display:flex;flex-wrap:wrap;gap:8px;align-items:center">
+      {{if .Wrong "block"}}{{template "notice" (dict "Kind" "error" "ID" "rule-error" "Text" .Error)}}{{end}}
+      {{$typed := .BlockTyped}}
+      <form class="rule-form" method="POST" action="/admin/rules">
         <input type="hidden" name="kind" value="block">
-        <div class="seg">
-          <label class="seg-opt"><input type="radio" name="type" value="email" checked><span>Email</span></label>
-          <label class="seg-opt"><input type="radio" name="type" value="domain"><span>Domain</span></label>
-          <label class="seg-opt"><input type="radio" name="type" value="ip"><span>IP</span></label>
-          <label class="seg-opt"><input type="radio" name="type" value="cidr"><span>CIDR</span></label>
+        <div class="field-choice">
+          <label class="field-choice-opt"><input type="radio" name="type" value="email" {{if eq $typed.Type "email"}}checked{{end}}><span>Email</span></label>
+          <label class="field-choice-opt"><input type="radio" name="type" value="domain" {{if eq $typed.Type "domain"}}checked{{end}}><span>Domain</span></label>
+          <label class="field-choice-opt"><input type="radio" name="type" value="ip" {{if eq $typed.Type "ip"}}checked{{end}}><span>IP</span></label>
+          <label class="field-choice-opt"><input type="radio" name="type" value="cidr" {{if eq $typed.Type "cidr"}}checked{{end}}><span>CIDR</span></label>
         </div>
-        <input class="input" name="value" style="flex:1 1 220px;min-width:0"
-               placeholder="spammer@example.com, example.ru, or 45.155.204.0/24"
+        <input class="rule-wide" name="value" value="{{$typed.Value}}" dir="auto" {{if .Wrong "block"}}aria-invalid="true" aria-describedby="rule-error" autofocus{{end}}
+               placeholder="spam@example.com"
                aria-label="Rule to block" required>
         <button class="btn btn-primary" type="submit">Block</button>
       </form>
 
       {{if .Block}}
-      <div class="table-wrap" style="margin-top:6px">
-        <table class="table" style="min-width:460px">
+      <div class="list-wrap">
+        <table class="list">
           <thead>
-            <tr><th>Rule</th><th>Type</th><th>Blocked</th><th>Added</th><th style="width:36px"></th></tr>
+            <tr><th>Rule</th><th>Type</th><th>Blocked</th><th>Added</th><th><span class="unseen">Remove</span></th></tr>
           </thead>
           <tbody>
             {{range .Block}}
             <tr>
-              <td class="mono" style="font-size:12.5px">{{.Value}}</td>
-              <td><span class="tag tag-neutral tag-sm">{{.Type}}</span></td>
-              <td class="muted">{{.Hits}}</td>
-              <td class="dim nowrap" style="font-size:12px">{{.CreatedAt.Format "Jan 2"}}</td>
-              <td>
+              <td class="mono rule-value"><bdi>{{breakable .Value}}</bdi></td>
+              <td><span class="tag tag-sm">{{.Type}}</span></td>
+              <td class="muted" data-label="Blocked">{{count .Hits}}</td>
+              <td class="dim nowrap" data-label="Added">{{.CreatedAt.Format "Jan 2"}}</td>
+              <td class="list-end">
                 <form method="POST" action="/admin/rules/{{.ID}}/delete">
-                  <button class="btn btn-quiet btn-icon sm" type="submit"
-                          title="Remove rule" aria-label="Remove rule {{.Value}}">
-                    <svg class="i" style="font-size:14px"><use href="#ph-x"/></svg>
+                  <button class="btn btn-quiet btn-icon sm" type="submit" title="Remove rule" aria-label="Remove rule {{isolate .Value}}">
+                    <svg class="i" aria-hidden="true"><use href="#ph-x"/></svg>
                   </button>
                 </form>
               </td>
@@ -90,30 +67,29 @@
         </table>
       </div>
       {{else}}
-      <p class="dim" style="font-size:12px">No block rules yet.</p>
+      <p class="muted">No block rules yet.</p>
       {{end}}
     </div>
 
-    <div class="card elev-sm" style="margin-top:12px">
+    <div class="card">
       <div class="card-head">
-        <svg class="i i-accent" style="font-size:16px"><use href="#ph-text-aa"/></svg>
+        <svg class="i i-accent" aria-hidden="true"><use href="#ph-text-aa"/></svg>
         <span class="card-title">Custom keywords</span>
-        <span class="tag tag-neutral tag-sm">{{len .Keywords}}</span>
+        <span class="tag tag-sm">{{count (len .Keywords)}}</span>
       </div>
-      <p class="card-body" style="flex:none">
+      <p class="card-body">
         Added to the built-in list. Each hit scores +5 — below the threshold on
         purpose, so a single keyword never holds a submission on its own.
       </p>
 
       {{if .Keywords}}
-      <div style="display:flex;flex-wrap:wrap;gap:6px">
+      <div class="cluster">
         {{range .Keywords}}
-        <span class="tag tag-neutral">
-          {{.Value}}
-          <form method="POST" action="/admin/rules/{{.ID}}/delete" style="display:inline-flex">
-            <button class="btn btn-quiet" type="submit" style="padding:0 0 0 4px;min-height:0"
-                    title="Remove keyword" aria-label="Remove keyword {{.Value}}">
-              <svg class="i" style="font-size:12px"><use href="#ph-x"/></svg>
+        <span class="tag rule-word">
+          <bdi>{{.Value}}</bdi>
+          <form method="POST" action="/admin/rules/{{.ID}}/delete">
+            <button class="btn btn-quiet btn-icon sm" type="submit" title="Remove keyword" aria-label="Remove keyword {{isolate .Value}}">
+              <svg class="i" aria-hidden="true"><use href="#ph-x"/></svg>
             </button>
           </form>
         </span>
@@ -121,90 +97,81 @@
       </div>
       {{end}}
 
-      <form method="POST" action="/admin/rules" style="display:flex;gap:8px;margin-top:8px">
+      {{if .Wrong "keyword"}}{{template "notice" (dict "Kind" "error" "ID" "rule-error" "Text" .Error)}}{{end}}
+      <form class="rule-form" method="POST" action="/admin/rules">
         <input type="hidden" name="kind" value="block">
         <input type="hidden" name="type" value="keyword">
-        <input class="input" name="value" placeholder="crypto pump" aria-label="Keyword to add" required>
+        <input name="value" value="{{.KeywordTyped}}" {{if .Wrong "keyword"}}aria-invalid="true" aria-describedby="rule-error" autofocus{{end}} placeholder="crypto pump" aria-label="Keyword to add" required>
         <button class="btn btn-secondary" type="submit">Add</button>
       </form>
     </div>
   </div>
 
-  <div class="col-side">
-    <div class="card elev-sm">
+  <div class="col-side stack">
+    <div class="card">
       <div class="card-head">
-        <svg class="i i-accent" style="font-size:16px"><use href="#ph-gauge"/></svg>
+        <svg class="i i-accent" aria-hidden="true"><use href="#ph-gauge"/></svg>
         <span class="card-title">Score threshold</span>
       </div>
-      <p class="card-body" style="flex:none">
+      <p class="card-body">
         Submissions scoring at or above this are held. The instance default is
         <strong>{{.Threshold}}</strong>, set with <code>SPAM_THRESHOLD</code>;
         each form can override it in its own settings.
       </p>
-      <!-- The weights are absolute, so moving the threshold changes which
-           single signals are enough on their own. Saying so here is the
-           tradeoff the operator is actually making. -->
-      <div class="panel-box" style="font-size:11.5px;line-height:1.6">
+      <!-- The weights are absolute, so the threshold decides which single
+           signals are enough on their own. -->
+      <div class="panel-box rule-levels">
         <div><strong>Lenient · 9</strong> <span class="dim">— a lone link-markup hit (+6) no longer holds.</span></div>
-        <div style="margin-top:5px"><strong>Balanced · 6</strong> <span class="dim">— the default. One markup link holds; one keyword never does.</span></div>
-        <div style="margin-top:5px"><strong>Strict · 4</strong> <span class="dim">— a lone keyword hit (+5) now holds on its own.</span></div>
+        <div><strong>Balanced · 6</strong> <span class="dim">— the default. One markup link holds; one keyword never does.</span></div>
+        <div><strong>Strict · 4</strong> <span class="dim">— a lone keyword hit (+5) now holds on its own.</span></div>
       </div>
     </div>
 
-    <div class="card elev-sm" style="margin-top:12px">
+    <div class="card">
       <div class="card-head">
-        <svg class="i i-accent" style="font-size:16px"><use href="#ph-user-check"/></svg>
+        <svg class="i i-accent" aria-hidden="true"><use href="#ph-user-check"/></svg>
         <span class="card-title">Allowlist</span>
-        <span class="tag tag-neutral tag-sm">{{len .Allow}}</span>
+        <span class="tag tag-sm">{{count (len .Allow)}}</span>
       </div>
-      <p class="card-body" style="flex:none">
+      <p class="card-body">
         Never held, whatever the score, and scoring is skipped entirely. Use it
         after a false positive.
       </p>
-      <!-- Allow rules deliberately match only the sender's own email field.
-           Matching any field would let anyone bypass the filter by mentioning an
-           allowlisted address in a junk field. Field names are case-sensitive
-           over HTTP, so a submission carrying both "email" and "Email" has no
-           single sender — filter.SenderAddress calls that ambiguous and no allow
-           rule matches, rather than picking a winner the submitter chose. -->
-      <p class="dim" style="font-size:11px;margin-top:-2px">
+      <!-- Allow rules match only the sender's own email field. Matching any
+           field would let anyone past the filter by mentioning an allowed
+           address in a junk field. -->
+      <p class="rule-field">
         Matched against the submission's <code>email</code> field only — not any
         field that happens to contain the address. A form sending two different
         <code>email</code> fields is rejected outright.
       </p>
 
-      <form method="POST" action="/admin/rules" style="display:flex;gap:8px">
+      {{if .Wrong "allow"}}{{template "notice" (dict "Kind" "error" "ID" "rule-error" "Text" .Error)}}{{end}}
+      {{$typed := .AllowTyped}}
+      <form class="rule-form" method="POST" action="/admin/rules">
         <input type="hidden" name="kind" value="allow">
         <input type="hidden" name="type" value="email">
-        <input class="input" name="value" placeholder="real.customer@example.com"
-               aria-label="Address to allow" required>
-        <!-- Optional, and the only rule list that renders a note. Allowlisting
-             is the entry that most needs a reason attached: it silently skips
-             every check, and six months on nobody remembers why. -->
-        <input class="input" name="note" placeholder="why (optional)"
-               aria-label="Why this address is allowed" style="flex:0 1 180px;min-width:0">
+        <input class="rule-wide" name="value" value="{{$typed.Value}}" {{if .Wrong "allow"}}aria-invalid="true" aria-describedby="rule-error" autofocus{{end}} placeholder="ada@example.com" aria-label="Address to allow" required>
+        <!-- Allowlisting skips every check, and six months on the note is all
+             that says why. -->
+        <input class="rule-note" name="note" value="{{$typed.Note}}" placeholder="reason" aria-label="Why this address is allowed, if any">
         <button class="btn btn-secondary" type="submit">Allow</button>
       </form>
 
-      {{if .Allow}}
-      <div style="display:flex;flex-direction:column;gap:6px;margin-top:8px">
-        {{range .Allow}}
-        <div style="display:flex;align-items:center;gap:8px">
-          <div style="min-width:0;flex:1">
-            <div class="mono truncate" style="font-size:12.5px">{{.Value}}</div>
-            {{if .Note}}<div class="dim" style="font-size:11px">{{.Note}}</div>{{end}}
-          </div>
-          <form method="POST" action="/admin/rules/{{.ID}}/delete">
-            <button class="btn btn-quiet btn-icon sm" type="submit"
-                    title="Remove rule" aria-label="Remove allow rule {{.Value}}">
-              <svg class="i" style="font-size:14px"><use href="#ph-x"/></svg>
-            </button>
-          </form>
+      {{range .Allow}}
+      <div class="rule-allowed">
+        <div>
+          <div class="mono rule-value" dir="auto">{{.Value}}</div>
+          {{if .Note}}<div class="dim" dir="auto">{{.Note}}</div>{{end}}
         </div>
-        {{end}}
+        <form method="POST" action="/admin/rules/{{.ID}}/delete">
+          <button class="btn btn-quiet btn-icon sm" type="submit" title="Remove rule" aria-label="Remove allow rule {{isolate .Value}}">
+            <svg class="i" aria-hidden="true"><use href="#ph-x"/></svg>
+          </button>
+        </form>
       </div>
       {{else}}
-      <p class="dim" style="font-size:12px;margin-top:6px">No allow rules yet.</p>
+      <p class="muted">No allow rules yet.</p>
       {{end}}
     </div>
   </div>
