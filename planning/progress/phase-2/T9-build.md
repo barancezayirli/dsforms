@@ -101,6 +101,8 @@ name, "Saved.", and the notices naming the forms an address was taken off.
 - The question is kept in a sealed cookie (`internal/hosted/question.go`) when somebody signed out or with an ended
   session asks, and by the naming page for somebody in none. `Accounts.Onward` leads to it once: after a first
   organization, after joining, and after a sign-in that names no page. It is forgotten when it is shown.
+- A button pressed twice (M6): `internal/hosted/pressed.go` keeps what was done once (account links, invites, a
+  newly named organization), in memory, and `inTurn` has presses at the same moment wait.
 - One of each: `handler.MoreBox` (with `agentsBox` on it), `hosted.ownersOf`, `handler.NamedInWords`.
 
 ## For T12, T13 and T14

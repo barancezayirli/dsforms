@@ -308,7 +308,7 @@ func (a *Accounts) create(w http.ResponseWriter, r *http.Request, again func(w h
 	then func(w http.ResponseWriter, r *http.Request, home string) string) {
 	user, _ := auth.UserFromContext(r.Context())
 	typed := r.PostFormValue("name")
-	made, err := a.Store.CreateOrganization(typed, user.ID)
+	made, err := a.makeOnce(typed, user.ID)
 	if why := whyNot(err); why != "" {
 		again(w, r, false, typed, handler.Mistakes{{Field: "name", Text: why}})
 		return

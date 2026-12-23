@@ -252,6 +252,12 @@ func (a *Accounts) invitePage(w http.ResponseWriter, r *http.Request) {
 // answerInvite is what the buttons of that page send.
 func (a *Accounts) answerInvite(w http.ResponseWriter, r *http.Request) {
 	do, id := r.PostFormValue("do"), r.PostFormValue("id")
+	if do == "join" || do == "no" {
+		defer a.inTurn(inviteKey(id))()
+		if a.answeredBefore(w, r, id, do) {
+			return
+		}
+	}
 	o, found, ok := a.open(w, r, id)
 	if !ok {
 		return
@@ -279,6 +285,7 @@ func (a *Accounts) answerInvite(w http.ResponseWriter, r *http.Request) {
 			a.broke(w, err)
 			return
 		}
+		a.answered(o, "no", o.who)
 		a.forgetInvite(w, r, o.invite.ID)
 		http.Redirect(w, r, a.root+"/admin", http.StatusSeeOther)
 	case do == "join":
@@ -292,6 +299,15 @@ func (a *Accounts) answerInvite(w http.ResponseWriter, r *http.Request) {
 	default:
 		a.showInvite(w, r, o, false, nil)
 	}
+}
+
+// answered keeps what was done with an invite, for a button that is pressed again.
+func (a *Accounts) answered(o opened, answer string, who access.User) {
+	d := done{userID: who.ID, email: who.Username, answer: answer, organization: o.invite.Organization, until: a.Now().Add(invitePressed)}
+	if o.secret != "" {
+		d.link = access.LinkHash(o.secret)
+	}
+	a.keepDone(inviteKey(o.invite.ID), d)
 }
 
 // joinAnew makes the account of an address that has none, and joins it.
@@ -324,6 +340,7 @@ func (a *Accounts) joinAnew(w http.ResponseWriter, r *http.Request, o opened) {
 		return
 	case err == nil:
 		a.signIn(w, r, u, u)
+		o.who = u
 	}
 	a.joined(w, r, o, err)
 }
@@ -358,6 +375,7 @@ func (a *Accounts) joined(w http.ResponseWriter, r *http.Request, o opened, err 
 	case !ok:
 		a.broke(w, errors.New("the organization of an invite has no address"))
 	default:
+		a.answered(o, "join", o.who)
 		a.forgetInvite(w, r, o.invite.ID)
 		http.Redirect(w, r, a.Onward(w, r, root+"/admin"), http.StatusSeeOther)
 	}

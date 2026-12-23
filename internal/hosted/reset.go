@@ -72,30 +72,10 @@ func (a *Accounts) resetPage(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// usedLink is what is kept of a link to choose a password that somebody sent: whose it is,
-// until its hour is over. It is gone after a restart, and the link is then too old.
-type usedLink struct {
-	userID, email string
-	until         time.Time
-}
-
-func (a *Accounts) keepUsed(secret string, l service.Link) {
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	a.used[access.LinkHash(secret)] = usedLink{l.UserID, l.Email, l.Until}
-}
-
-func (a *Accounts) usedBefore(secret string) (usedLink, bool) {
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	u, ok := a.used[access.LinkHash(secret)]
-	return u, ok && a.Now().Before(u.until)
-}
-
 // usedAgain answers a form of a link that was just used, as "Save password" pressed twice
 // sends it. With the password that is the account's now it is done, as the first time was;
 // the password is a try like any other.
-func (a *Accounts) usedAgain(w http.ResponseWriter, r *http.Request, u usedLink) {
+func (a *Accounts) usedAgain(w http.ResponseWriter, r *http.Request, u done) {
 	password := r.PostFormValue("new_password")
 	back, ok := a.Try(r, u.email)
 	if !ok {
@@ -145,11 +125,11 @@ func (a *Accounts) reset(w http.ResponseWriter, r *http.Request) {
 		a.showReset(w, l.secret, wrong)
 		return
 	}
-	a.keepUsed(l.secret, l.Link) // before the write, for whoever sends the same at once
+	a.keepDone(access.LinkHash(l.secret), done{userID: l.UserID, email: l.Email, until: l.Until}) // before the write, for whoever sends the same at once
 	u, err := a.Store.SetPasswordByLink(l.secret, password)
 	switch {
 	case errors.Is(err, service.ErrNotFound):
-		used, _ := a.usedBefore(l.secret)
+		used, _ := a.doneBefore(access.LinkHash(l.secret))
 		a.usedAgain(w, r, used)
 	case err != nil:
 		a.broke(w, err)

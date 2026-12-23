@@ -56,6 +56,7 @@ type Store interface {
 	JoinInvited(id, userID string) (service.Membership, error)
 	JoinAnew(secret, password, terms string) (access.User, service.Membership, error)
 	DeclineInvite(id, userID string) error
+	MembershipsOf(userID string) ([]service.Membership, error)
 }
 
 // Mailer sends an email.
@@ -100,8 +101,9 @@ type Accounts struct {
 	invitesOf, invitesBy, invitesTo *ratelimit.Limiter
 
 	mu      sync.Mutex
-	signUps map[string]*signUp  // by the token of the browser that waits
-	used    map[string]usedLink // by the hash of the link
+	signUps map[string]*signUp // by the token of the browser that waits
+	used    map[string]done    // what was done once, by its key (pressed.go)
+	turns   [32]sync.Mutex     // one of them for each key at a time
 	// sent is what became of the last email of each invite, by organization and address,
 	// until the invite's time is over.
 	sent map[string]*inviteSent
@@ -118,7 +120,7 @@ func New(o Options) *Accounts {
 		toAddress: map[string]*ratelimit.Limiter{},
 		fromPlace: ratelimit.NewLimiter(emailsFromPlace, 1, o.Now),
 		signUps:   map[string]*signUp{},
-		used:      map[string]usedLink{},
+		used:      map[string]done{},
 		sent:      map[string]*inviteSent{},
 	}
 	for _, g := range []*ratelimit.LoginGuard{a.emails, a.places} {
@@ -136,7 +138,7 @@ func New(o Options) *Accounts {
 }
 
 // sweep drops the accounts that were never verified, and what was kept of browsers that
-// waited and of links that were used.
+// waited and of what was done once.
 func (a *Accounts) sweep() {
 	if err := a.Store.DropUnverified(); err != nil {
 		log.Printf("sweep: %v", err)
@@ -154,9 +156,9 @@ func (a *Accounts) sweep() {
 			delete(a.sent, key)
 		}
 	}
-	for hash, u := range a.used {
-		if now.After(u.until) {
-			delete(a.used, hash)
+	for key, d := range a.used {
+		if now.After(d.until) {
+			delete(a.used, key)
 		}
 	}
 }
