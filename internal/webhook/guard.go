@@ -2,8 +2,13 @@ package webhook
 
 import (
 	"context"
+	"errors"
 	"net"
+	"net/http"
 	"net/netip"
+	"slices"
+	"syscall"
+	"time"
 )
 
 // Guard keeps a sender away from the network it runs in, where a stranger chooses the
@@ -20,4 +25,139 @@ type Guard struct {
 
 // NewGuardedSender creates a Sender that connects only to what g lets through. It gives
 // one sentence for whatever went wrong, and writes to the log what it was.
-func NewGuardedSender(g Guard) *Sender { panic("todo") }
+func NewGuardedSender(g Guard) *Sender {
+	if g.Lookup == nil {
+		g.Lookup = func(ctx context.Context, name string) ([]netip.Addr, error) {
+			return net.DefaultResolver.LookupNetIP(ctx, "ip", name)
+		}
+	}
+	if g.Connect == nil {
+		g.Connect = (*net.Dialer).DialContext
+	}
+	transport := http.DefaultTransport.(*http.Transport).Clone()
+	// Through a proxy, only the proxy's address would be judged.
+	transport.Proxy = nil
+	transport.DialContext = g.dial
+
+	s := NewSender()
+	s.Client.Transport = transport
+	s.guarded = true
+	return s
+}
+
+var (
+	errRefused = errors.New("the address is not a public one")
+	// errUntold is all that the guarded sender says of a failure.
+	errUntold = errors.New("the message could not be delivered to this address")
+)
+
+// dial connects to the server of address, "name:port". The name is asked for once,
+// every address it has is judged, and what is connected is one of those addresses,
+// never the name again. It is called for each new connection, a redirect's too.
+func (g Guard) dial(ctx context.Context, network, address string) (net.Conn, error) {
+	// net/http hands a dial no deadline of the request.
+	ctx, done := context.WithTimeout(ctx, limit)
+	defer done()
+
+	host, port, err := net.SplitHostPort(address)
+	if err != nil {
+		return nil, err
+	}
+	var all []netip.Addr
+	if a, err := netip.ParseAddr(host); err == nil {
+		all = []netip.Addr{a}
+	} else if all, err = g.Lookup(ctx, host); err != nil {
+		return nil, err
+	}
+	if len(all) == 0 {
+		return nil, &net.DNSError{Err: "no address", Name: host, IsNotFound: true}
+	}
+	if slices.ContainsFunc(all, func(a netip.Addr) bool { return !g.allows(a) }) {
+		return nil, errRefused
+	}
+
+	end, _ := ctx.Deadline()
+	var first error
+	for i, a := range all {
+		// The time that is left, shared by the addresses that are left, so that a
+		// dead one does not cost the others their turn.
+		d := &net.Dialer{Timeout: time.Until(end) / time.Duration(len(all)-i), Control: g.control}
+		conn, err := g.Connect(d, ctx, network, net.JoinHostPort(a.String(), port))
+		if err == nil {
+			return conn, nil
+		}
+		if first == nil {
+			first = err
+		}
+	}
+	return nil, first
+}
+
+// control judges what the dialer is about to connect to, at the moment it does.
+func (g Guard) control(_, address string, _ syscall.RawConn) error {
+	to, err := netip.ParseAddrPort(address)
+	if err != nil || !g.allows(to.Addr()) {
+		return errRefused
+	}
+	return nil
+}
+
+// allows says whether a is a public unicast address that is not the service's own.
+func (g Guard) allows(a netip.Addr) bool {
+	a = a.Unmap() // an address of the old style, written in the new one
+	holds := func(p netip.Prefix) bool { return p.Contains(a) }
+	switch {
+	case slices.ContainsFunc(g.Own, func(own netip.Addr) bool { return own.Unmap() == a }):
+		return false
+	case a.Is4():
+		return !slices.ContainsFunc(closed4, holds)
+	default:
+		// Contains is false for an address with a zone, so none with one is let through.
+		return public6.Contains(a) && !slices.ContainsFunc(closed6, holds)
+	}
+}
+
+// Of the old style, what is not in closed4 is public.
+var closed4 = prefixes(
+	// https://www.iana.org/assignments/iana-ipv4-special-registry
+	"0.0.0.0/8",       // this host
+	"10.0.0.0/8",      // private
+	"100.64.0.0/10",   // shared by a provider
+	"127.0.0.0/8",     // loopback
+	"169.254.0.0/16",  // link-local, the metadata of a machine among them
+	"172.16.0.0/12",   // private
+	"192.0.0.0/24",    // protocol assignments
+	"192.0.2.0/24",    // documentation
+	"192.88.99.0/24",  // the old 6to4 relays
+	"192.168.0.0/16",  // private
+	"198.18.0.0/15",   // benchmarks
+	"198.51.100.0/24", // documentation
+	"203.0.113.0/24",  // documentation
+	"240.0.0.0/4",     // reserved, and broadcast
+	// https://www.iana.org/assignments/multicast-addresses
+	"224.0.0.0/4", // multicast
+	// https://learn.microsoft.com/azure/virtual-network/what-is-ip-address-168-63-129-16
+	"168.63.129.16/32", // a public number that leads inside at that provider
+)
+
+// Of the new style, only global unicast is public, and not all of it. Outside it are
+// loopback, the private, link-local and multicast ones, and those that wrap an address
+// of the old style (NAT64 and the like).
+// https://www.iana.org/assignments/ipv6-address-space
+var public6 = netip.MustParsePrefix("2000::/3")
+
+var closed6 = prefixes(
+	// https://www.iana.org/assignments/iana-ipv6-special-registry
+	"2001::/23",     // protocol assignments, Teredo among them
+	"2001:db8::/32", // documentation
+	"2002::/16",     // 6to4, which wraps an address of the old style
+	"3fff::/20",     // documentation
+)
+
+func prefixes(all ...string) []netip.Prefix {
+	out := make([]netip.Prefix, len(all))
+	for i, p := range all {
+		out[i] = netip.MustParsePrefix(p)
+	}
+	return out
+}
