@@ -3,7 +3,6 @@ package main
 import (
 	"go/ast"
 	"go/constant"
-	"go/types"
 	"regexp"
 	"strconv"
 	"strings"
@@ -37,9 +36,7 @@ func largestBody(t *testing.T) (most int64) {
 		if len(limits) == 0 {
 			continue
 		}
-		// Only the constants are asked for, so what is imported need not be found.
-		found := types.Info{Types: map[ast.Expr]types.TypeAndValue{}}
-		_, _ = (&types.Config{Error: func(error) {}}).Check(folder, fset, all, &found)
+		found := astcheck.Types(fset, all...)
 		for limit := range limits {
 			value := found.Types[limit].Value
 			if value == nil {

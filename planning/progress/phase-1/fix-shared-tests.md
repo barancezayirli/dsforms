@@ -18,3 +18,6 @@ Findings P1 to P15 are of the audit at the phase's end. Counts: Go 1,724 tests a
 | S4 | TestNginxLetsThroughWhatTheAppTakes, against the largest `MaxBytesReader` of the program |
 | S5 | TestTheGuideNamesWhatFormsAndProxiesDoDifferently, one paragraph of "What looks different" for each |
 | P1, P6, P8 | TestWhatHasOnePlaceIsNotWrittenAgain (repeats_test.go): it names 4, 7 and 4 places; P6 has one more than the audit, in maketable |
+
+After the review of the build: P6 holds for the keys of a map that go into an empty list alone. It misses a map whose type another package declares, and a list made outside the loop's block; it still names all 7 places of before.
+S3 has a table of every other name that is shown: TestANameOfBlanksIsNoNameWhereverOneIsShown (blank_test.go), 6 places, red.
