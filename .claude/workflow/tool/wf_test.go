@@ -140,6 +140,96 @@ func TestTestCheckLeavesOutWhatTheBaseBroughtIn(t *testing.T) {
 	}
 }
 
+// Two tasks of a feature branch, each with a change of its own to one test file. The merge of both is nobody's change
+// as long as it is what git makes of the two, and each of the two is a test author's.
+func TestTestCheckTakesAMergeOfTwoTasks(t *testing.T) {
+	const before, first, second, both = "// one\n\n// mid\n\n// last\n", "// ONE\n\n// mid\n\n// last\n", "// one\n\n// mid\n\n// LAST\n", "// ONE\n\n// mid\n\n// LAST\n"
+	tests := []struct {
+		name          string
+		first, second string // what the message of each task's commit says
+		later         string // an empty commit of the second task
+		firstMore     string // a change of the first task after its tests, by nobody named
+		byHand        string // the file as the merge is made to leave it, or as git does
+		want          int
+	}{
+		{name: "both by a test author", first: "Tests: T1", second: "Tests: T2"},
+		{name: "one accepted later", first: "Tests: T1", second: "Test change: a_test.go: x", later: "Tests: T2\nTest accepted: a_test.go"},
+		{name: "one never accepted", first: "Test change: a_test.go: x", second: "Tests: T2", want: 1},
+		{name: "one changed after its tests", first: "Tests: T1", second: "Tests: T2", firstMore: "// ONE!\n\n// mid\n\n// last\n", want: 1},
+		{name: "a line changed in the merge", first: "Tests: T1", second: "Tests: T2", byHand: "// ONE\n\n// MID\n\n// LAST\n", want: 1},
+		{name: "the merge drops the first", first: "Tests: T1", second: "Tests: T2", byHand: second, want: 1},
+		{name: "the merge drops the second", first: "Tests: T1", second: "Tests: T2", byHand: first, want: 1},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			r := newRepo(t)
+			r.write("a_test.go", before)
+			r.commit("Test a\n\nTests: T0")
+			r.git("switch", "-qc", "feature")
+			r.git("switch", "-qc", "t1")
+			r.write("a_test.go", first)
+			r.commit("T1\n\n" + tt.first)
+			if tt.firstMore != "" {
+				r.write("a_test.go", tt.firstMore)
+				r.commit("Build T1")
+			}
+			r.git("switch", "-q", "feature")
+			r.git("switch", "-qc", "t2")
+			r.write("a_test.go", second)
+			r.commit("T2\n\n" + tt.second)
+			if tt.later != "" {
+				r.commit("T2, looked at\n\n" + tt.later)
+			}
+			r.git("switch", "-q", "feature")
+			r.git("merge", "-q", "--no-ff", "-m", "Merge t1", "t1")
+			r.git("merge", "-q", "--no-ff", "--no-commit", "t2")
+			if tt.byHand != "" {
+				r.write("a_test.go", tt.byHand)
+			}
+			r.commit("Merge t2")
+			has := "test check: ok"
+			if tt.want != 0 {
+				has = "a_test.go changed since"
+			}
+			r.want(tt.want, has, "test-check", "--base", "main")
+			if tt.want == 0 {
+				// The other way round too: a task takes in the feature branch, with the other task in it.
+				r.git("switch", "-q", "t2")
+				r.git("merge", "-q", "--no-ff", "-m", "Merge feature", "t1")
+				r.want(0, has, "test-check", "--base", "main")
+				r.write("a_test.go", both+"// more\n")
+				r.want(1, "a_test.go changed since", "test-check", "--base", "main")
+			}
+		})
+	}
+}
+
+// A merge of a branch that never touched the file leaves it as the test author wrote it, from either side.
+func TestTestCheckTakesAMergeOfABranchWithoutTheTest(t *testing.T) {
+	r := newRepo(t)
+	r.write("a_test.go", "// one\n")
+	r.commit("Test a\n\nTests: T0")
+	r.git("switch", "-qc", "docs")
+	r.write("docs.md", "x\n")
+	r.commit("Write docs")
+	r.git("switch", "-qc", "task", "main")
+	r.write("a_test.go", "// ONE\n")
+	r.commit("Test a red\n\nTests: T1")
+	r.git("merge", "-q", "--no-ff", "-m", "Merge docs", "docs")
+	r.want(0, "test check: ok", "test-check", "--base", "main")
+	r.git("switch", "-q", "docs")
+	r.git("merge", "-q", "--no-ff", "-m", "Merge task", "task")
+	r.write("docs.md", "y\n")
+	r.commit("Write more")
+	r.git("switch", "-q", "task")
+	r.write("more.md", "y\n")
+	r.commit("Write beside it")
+	r.git("merge", "-q", "--no-ff", "-m", "Merge docs again", "docs")
+	r.want(0, "test check: ok", "test-check", "--base", "main")
+	r.write("a_test.go", "// one\n")
+	r.want(1, "a_test.go changed since", "test-check", "--base", "main")
+}
+
 // An accept line with a reason after its path named no file, so the test stayed listed with no word why.
 func TestTestCheckRefusesAnAcceptLineWithMoreThanThePath(t *testing.T) {
 	r := newRepo(t)
