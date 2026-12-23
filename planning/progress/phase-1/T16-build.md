@@ -26,3 +26,9 @@ Left
 - A long name in the inbox on a phone now wraps, as in the quarantine: a cut name has its ring through the cut words. The name is already shortened by the server.
 - W3: scroll-padding 88px, and 80px under the bar of a panel. W4: the age does not shrink. W5: `.field-grid` wraps on a phone. W6: the head's buttons are one group. W7: hint and sentence are `data-js`.
 - Signups: a date may take two lines in a narrow column, so that it does not stand over "Remove".
+
+## W10
+- The inbox and the quarantine are stacked by `@container main (width < 640px)`; `.main` is named, since `.card-list` is a container too. Other lists keep the window's rules (`.list:not(.list-rows)`).
+- A window of 640 has a main column of exactly 640: it gets .02px of padding, so that one query covers it.
+- Beside a narrow column a stacked inbox row keeps its bin (messages.spec asks for it); a phone has none.
+- Quarantine's name column 34%. A tinted stacked row keeps its content 8px off its edges.

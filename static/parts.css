@@ -63,17 +63,17 @@
 .list:not(.list-rows, .list-held) .person-name { font-weight: 600; }
 @media (max-width: 640px) {
   .list-wrap { margin: 0 -20px; padding: 0 20px; }
-  .list, .list tbody, .list tr, .list td { display: block; }
-  .list thead { display: none; }
-  .list tbody tr { padding: 10px 0; }
-  .list td { padding: 3px 0; overflow-wrap: anywhere; }
-  .list td:empty { display: none; }
-  .list .nowrap, .list .truncate { white-space: normal; }
-  .list td[data-label]::before { content: attr(data-label) ": "; font-size: 13px; color: var(--quiet); }
+  .list:not(.list-rows), .list:not(.list-rows) :is(tbody, tr, td) { display: block; }
+  .list:not(.list-rows) thead { display: none; }
+  .list:not(.list-rows) tbody tr { padding: 10px 0; }
+  .list:not(.list-rows) td { padding: 3px 0; overflow-wrap: anywhere; }
+  .list:not(.list-rows) td:empty { display: none; }
+  .list:not(.list-rows) .nowrap, .list:not(.list-rows) .truncate { white-space: normal; }
+  .list:not(.list-rows) td[data-label]::before { content: attr(data-label) ": "; font-size: 13px; color: var(--quiet); }
   .list td > a { display: inline-flex; align-items: center; min-width: 44px; min-height: 44px; }
   /* A row is a card: what can be done with it at the top right, and each value
      on the right of its label. A value of several lines keeps clear of the
-     label. The inbox and the quarantine lay out their own rows. */
+     label. */
   .list:not(.list-rows, .list-held) tbody tr { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 10px; }
   .list:not(.list-rows, .list-held) td { grid-column: 1 / -1; }
   .list:not(.list-rows, .list-held) td:first-child { grid-column: 1; grid-row: 1; }
@@ -92,18 +92,36 @@
 .person-name { display: block; font-size: 14.5px; color: var(--ink-2); overflow-wrap: anywhere; }
 .person-email { display: block; font-size: 12.5px; color: var(--quieter); overflow-wrap: anywhere; }
 
-/* A link of one line in a row, on a phone, has room around it for a finger. The
-   room lies over what stands next to it, so that a press there is the link's,
-   and the focus ring is drawn inside it, so that it crosses no words. */
-@media (max-width: 640px) {
-  .list-rows a.person-name, .number-sub a { position: relative; min-width: 44px; padding: 12px; margin: -12px; outline-offset: -12px; }
-  .number-sub a { display: inline-block; }
-  /* Wide enough for a finger beside the box to tick. */
-  .list-rows a.person-name { width: fit-content; min-width: 72px; max-width: calc(100% + 24px); }
+/* An inbox and the quarantine are stacked, one entry under the other, while the
+   main column is narrower than 640 px, whatever the window: beside the menu a
+   table has no room there. What belongs to a stacked entry is here and in the
+   blocks of the same query in inbox.css and held.css. */
+@container main (width < 640px) {
+  .list-rows, .list-rows :is(tbody, tr, td) { display: block; }
+  .list-rows thead { display: none; }
+  .list-rows tbody tr { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: start; padding: 10px 0; }
+  .list-rows td { min-width: 0; padding: 3px 0; overflow-wrap: anywhere; }
+  .list-rows td:empty { display: none; }
+  .list-rows .nowrap, .list-rows .truncate { white-space: normal; }
+  .list-rows td[data-label]::before { content: attr(data-label) ": "; font-size: 13px; color: var(--quiet); }
+  .list-rows .cell-tick { grid-area: tick; }
+  .list-rows .cell-from { grid-area: from; padding-right: 4px; } /* the ring of a long name stops short */
+  .list-rows .cell-signals { grid-area: signals; }
   /* Its box to tick keeps its own place for a finger. */
-  .list-rows .field-tick { z-index: 1; }
-  /* The ring of a long name stops short of what stands beside it. */
-  .list-rows .cell-from { padding-right: 4px; }
+  .list-rows .field-tick { min-width: 44px; min-height: 44px; z-index: 1; }
+  /* A tinted row, the open one, keeps what it holds off its edges. */
+  .list-rows tbody tr:hover, .list-rows tbody tr.on { margin-inline: -8px; padding-inline: 8px; border-radius: var(--radius-md); }
+}
+
+/* A link of one line in a row has room around it for a finger. The room lies
+   over what stands next to it, so that a press there is the link's, and the
+   focus ring is drawn inside it, so that it crosses no words. */
+@media (max-width: 640px) {
+  .number-sub a { display: inline-block; position: relative; min-width: 44px; padding: 12px; margin: -12px; outline-offset: -12px; }
+}
+@container main (width < 640px) {
+  /* Wide enough for a finger beside the box to tick. */
+  .list-rows a.person-name { position: relative; width: fit-content; min-width: 72px; max-width: calc(100% + 24px); padding: 12px; margin: -12px; outline-offset: -12px; }
 }
 
 /* — button: main, second, quiet, danger; normal and small — */

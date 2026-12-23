@@ -42,34 +42,36 @@
   .list-inbox th.cell-signals { width: 25%; }
   .list-inbox th.cell-when { width: 12%; }
 }
-/* On a phone a message reads from top to bottom. */
 @media (max-width: 640px) {
   .number-strip-3 > .card { padding: 16px 12px 16px 16px; }
   /* A finger's width, with the count 10px from the box: the box lies over it. */
   .card-list .field-tick { min-width: 44px; }
   .card-list .bar .field-tick { margin-right: -26px; position: relative; z-index: 1; }
-  .list-rows, .list-rows tbody { display: block; }
-  .list-rows tbody tr { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: start; }
-  .list-rows td { display: block; min-width: 0; }
-  .list-rows .cell-tick { grid-area: tick; }
-  .list-rows .cell-from { grid-area: from; }
-  .list-rows .cell-signals { grid-area: signals; }
-  .list-inbox tbody tr { grid-template-areas: "tick from when" "tick preview preview" "tick signals signals"; padding: 12px 0; }
+}
+/* Stacked (parts.css), a message reads from top to bottom. */
+@container main (width < 640px) {
+  .list-inbox tbody tr { grid-template-areas: "tick from when" "tick preview preview" "tick signals bin"; padding: 12px 0; }
   .list-inbox td { padding: 2px 0; }
   /* The box stands at the card's edge and keeps a finger's width. */
   .list-inbox .cell-tick .field-tick { margin-right: -18px; }
-  .list-inbox .person { gap: 7px; }
+  .list-inbox .person { gap: 7px; min-height: 0; }
   /* In line with the name and the address, which stand beside the dot. */
   .list-inbox .cell-preview { grid-area: preview; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; margin-left: 14px; white-space: normal; overflow-wrap: anywhere; }
   .list-inbox .cell-signals { margin-left: 14px; }
   .list-inbox .cell-signals .tag { white-space: nowrap; }
   .list-inbox .cell-when { grid-area: when; }
-  /* No bin on a row: a message is deleted by ticking it, or where it is read. */
-  .list-inbox td.cell-delete { display: none; }
+  /* A mouse keeps its bin beside a narrow column; a phone has none (below). */
+  .list-inbox td.cell-delete { grid-area: bin; justify-self: end; }
+  .list-inbox .cell-delete .btn { width: 44px; min-height: 44px; }
   /* The address is cut; a name is said whole, as in the quarantine, so that the
      ring of its link stands around all of it. */
   .list-inbox .person-email.truncate { white-space: nowrap; }
-  .list-inbox .person { min-height: 0; }
+}
+/* No bin on a phone's row: a message is deleted by ticking it, or where it is
+   read. After the block above, which it overrides. */
+@media (max-width: 640px) {
+  .list-inbox tbody tr { grid-template-areas: "tick from when" "tick preview preview" "tick signals signals"; }
+  .list-inbox td.cell-delete { display: none; }
 }
 
 /* One message */
