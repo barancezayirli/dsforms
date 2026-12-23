@@ -105,12 +105,13 @@
         {{- end}}
         <div class="user-row">
           {{- if .Hosted}}
-          <span title="{{.CurrentUser.Username}}">
+          <!-- No page of an account yet, so this leads nowhere. -->
+          <a title="{{.CurrentUser.Username}}">
             <span class="person-face">{{.CurrentUser.Initials}}</span>
             <span class="user-text">
               <span class="truncate" dir="auto">{{.CurrentUser.Username}}</span>
             </span>
-          </span>
+          </a>
           {{- else}}
           <!-- One link: the initials are what is left of it in a narrow menu. -->
           <a href="{{$.Root}}/admin/account" title="{{.CurrentUser.Username}}" aria-label="{{.CurrentUser.Initials}}, {{.CurrentUser.Username}}, owner">
