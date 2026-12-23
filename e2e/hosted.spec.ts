@@ -1,4 +1,4 @@
-import type { Page } from '@playwright/test';
+import type { BrowserContext, Page } from '@playwright/test';
 import { expect, test } from './support/hosted.ts';
 import { main, rows } from './support/parts.ts';
 
@@ -6,13 +6,19 @@ import { main, rows } from './support/parts.ts';
 // the address and is remembered nowhere, so what a page does it does in its own.
 
 const mia = 'mia@example.com';
+/** Waits until an old link leads to this address: which organization was used last is written a moment after its page. Before
+ *  that it leads to either of the two, so it is asked after each page. */
+const usedLast = (browser: BrowserContext, address: string) =>
+  expect.poll(async () => (await browser.request.get('/admin', { maxRedirects: 0 })).headers().location, 'the organization used last').toBe(address);
 const notices = (page: Page) => main(page).locator('.notice').allInnerTexts();
 
 test('ORG-AC10: "Empty quarantine" in one tab leaves the other organization alone', async ({ browserOf, hosted }) => {
   const browser = await browserOf(mia);
   const [acme, box] = [await browser.newPage(), await browser.newPage()];
   await acme.goto(hosted.at('Acme', '/admin/quarantine'));
-  await box.goto(hosted.at('Boxworks', '/admin/quarantine')); // the one used last
+  await usedLast(browser, hosted.at('Acme'));
+  await box.goto(hosted.at('Boxworks', '/admin/quarantine'));
+  await usedLast(browser, hosted.at('Boxworks'));
   await expect(rows(acme)).toHaveCount(2);
 
   await main(acme).getByRole('button', { name: 'Empty quarantine' }).click();
@@ -30,7 +36,9 @@ test('ORG-AC10: a form that was opened before the other tab is saved in its own 
   const browser = await browserOf(mia);
   const [acme, box] = [await browser.newPage(), await browser.newPage()];
   await acme.goto(hosted.at('Acme', '/admin/forms/acme-form/edit'));
+  await usedLast(browser, hosted.at('Acme'));
   await box.goto(hosted.at('Boxworks', '/admin/forms/box-form'));
+  await usedLast(browser, hosted.at('Boxworks'));
 
   await main(acme).getByLabel('Name', { exact: true }).fill('Renamed in the first tab');
   await main(acme).getByRole('button', { name: 'Save changes' }).click();

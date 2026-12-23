@@ -354,7 +354,7 @@ func TestAMessageInTheMomentOfClosing(t *testing.T) { // ORG-AC30, E12
 		now, looks := d.now, new(atomic.Int64)
 		d.now = func() time.Time { return now().Add(time.Duration(looks.Add(1)) * time.Hour) }
 	})
-	const visitors, each = 4, 15
+	const visitors, each, enough = 4, 5, 5
 	stop, closed := make(chan struct{}), make(chan struct{})
 	go func() {
 		defer close(closed)
@@ -367,8 +367,11 @@ func TestAMessageInTheMomentOfClosing(t *testing.T) { // ORG-AC30, E12
 			}
 		}
 	}()
-	bad := make(chan string, visitors*each)
-	n := h.opens(func() {
+	var said sync.Map // what a visitor was told who was not thanked
+	sent, opened := 0, 0
+	// Another round, until some were closed: on a busy computer two that are open can both be
+	// in use whenever somebody looks for one to close.
+	for until := time.Now().Add(time.Minute); sent < 3*visitors*each || opened < enough && time.Now().Before(until); sent += visitors * each {
 		var all sync.WaitGroup
 		for v := range visitors {
 			all.Go(func() {
@@ -379,24 +382,24 @@ func TestAMessageInTheMomentOfClosing(t *testing.T) { // ORG-AC30, E12
 					h.ServeHTTP(w, req)
 					if w.Code != http.StatusFound {
 						body, _ := io.ReadAll(w.Result().Body)
-						bad <- fmt.Sprintf("%d %.200q", w.Code, body)
+						said.Store(fmt.Sprintf("%d %.200q", w.Code, body), true)
 					}
 				}
 			})
 		}
 		all.Wait()
-	})
+		_, opened = h.orgs.Count()
+	}
 	close(stop)
 	<-closed
-	close(bad)
-	for one := range bad {
+	for one := range said.Range {
 		t.Errorf("ORG-AC30 in the moment of closing a visitor gets %s", one)
 	}
-	if got := h.has(h.acme, "submissions", "zz-closing") + h.has(h.box, "submissions", "zz-closing"); got != visitors*each {
-		t.Errorf("ORG-AC30 %d of %d are stored", got, visitors*each)
+	if got := h.has(h.acme, "submissions", "zz-closing") + h.has(h.box, "submissions", "zz-closing"); got != sent {
+		t.Errorf("ORG-AC30 %d of %d are stored", got, sent)
 	}
-	if n < 5 {
-		t.Errorf("only %d were opened, so none was closed meanwhile and this tests nothing", n)
+	if opened < enough {
+		t.Errorf("only %d were opened, so none was closed meanwhile and this tests nothing", opened)
 	}
 }
 

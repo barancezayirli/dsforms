@@ -481,7 +481,7 @@ func TestOldLinksLeadToTheOrganizationUsedLast(t *testing.T) { // ORG-R2, ORG-AC
 	mia := h.as(h.mia, "")
 	for _, id := range []string{h.box, h.acme, h.box} {
 		must(t, mia.get(rootOf(id)+"/admin/forms"), http.StatusOK)
-		h.settled() // it is noted after the page is answered
+		h.usedLast(h.mia, id)
 		leads("after she looked at it", mia, id)
 	}
 	leads("in another browser", h.as(h.mia, ""), h.box)
@@ -531,6 +531,7 @@ func TestNothingIsDoneAtAnOldAddress(t *testing.T) { // ORG-AC10
 	h := theService(t, nil)
 	mia := h.as(h.mia, "")
 	must(t, mia.get(rootOf(h.box)+"/admin/quarantine"), http.StatusOK)
+	h.usedLast(h.mia, h.box) // whose ids are asked for below
 	box, acme := h.holds(h.box), h.holds(h.acme)
 	everyAddress(t, func(method, route string) {
 		if method != "POST" || route == "/admin/login" || route == "/admin/logout" {
@@ -554,6 +555,7 @@ func TestLookingAgainWritesNothing(t *testing.T) { // ORG-R2, E15
 	h := theService(t, nil)
 	mia := h.as(h.mia, h.box)
 	must(t, mia.get(mia.root+"/admin/forms"), http.StatusOK)
+	h.usedLast(h.mia, h.box)
 	beside := openShared(t, h.dir+"/service.db")
 	version := func() (n int) {
 		t.Helper()
@@ -567,10 +569,12 @@ func TestLookingAgainWritesNothing(t *testing.T) { // ORG-R2, E15
 		must(t, mia.get(mia.root+"/admin/forms"), http.StatusOK)
 		must(t, opened(mia, mia.root+"/admin/forms/zz-box-f/submissions/zz-box-1"), http.StatusOK)
 	}
+	h.settled()
 	if after := version(); after != before {
 		t.Error("ORG-R2 a page of the same organization, looked at again, writes to the main database")
 	}
 	must(t, mia.get(rootOf(h.acme)+"/admin/forms"), http.StatusOK)
+	h.usedLast(h.mia, h.acme)
 	if after := version(); after == before {
 		t.Error("the version stays the same through a write, so this tests nothing")
 	}

@@ -12,6 +12,9 @@
 - The computer's own addresses are read at each connection and count as `Own`; unread, nothing is sent.
 - A mapped range of `Own` of length 96 or more holds the old addresses it wraps; bits behind a length count for nothing.
 
+The last step is built (tests of 7769210 green, none edited): `newDoor` makes the one guarded sender with `cfg.Hosted.Own`, and every organization's routes get it; an install keeps `webhook.NewSender()`.
+Of what follows, only the settings of the hosted server are still to be kept (`OWN_ADDRESSES`, and a resolver without DNS64).
+
 ## Left: after T5, a commit of its own
 
 - In `hosted.go`: `webhook.NewGuardedSender(webhook.Guard{Own: own})` in place of `webhook.NewSender()` (`main.go:226`). `Lookup` and `Connect` stay nil. Every organization's routes get this sender, so that submit, restore and "Test webhook" all go through it.
