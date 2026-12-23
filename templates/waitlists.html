@@ -15,13 +15,13 @@
 <div class="grid grid-cards">
   {{range .Waitlists}}
   <div class="card card-form">
-    <a class="card-name" href="/admin/waitlists/{{.ID}}" dir="auto">{{.Name}}</a>
+    <a class="card-name" href="/admin/waitlists/{{.ID}}" dir="auto"><span class="list-name" title="{{.Name}}">{{.Name}}</span></a>
     <div class="muted mono truncate">/w/{{.ID}}</div>
 
     <div class="card-nums">
       <div>
         <div class="number-label">signups</div>
-        <div class="number-value sm">{{.EntryCount}}</div>
+        <div class="number-value sm">{{count .EntryCount}}</div>
       </div>
     </div>
 

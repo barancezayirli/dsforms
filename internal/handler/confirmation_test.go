@@ -169,3 +169,41 @@ func TestTheConfirmationGoesToThePersonWhoJoinedAlone(t *testing.T) {
 		t.Errorf("T10-AC1 the confirmation says it is to %q", e.To.Address)
 	}
 }
+
+// One rule says who somebody is, for the list and for the emails (internal/sender).
+func TestTheConfirmationNamesAPersonAsTheListDoes(t *testing.T) { // M4, GRD-D23
+	t.Parallel()
+	for _, tt := range []struct {
+		fields url.Values
+		greets string
+	}{
+		{url.Values{"Name": {"Hannah"}}, "Hi Hannah,"},
+		{url.Values{"NAME": {"Hannah"}}, "Hi Hannah,"},
+		{url.Values{"full_name": {"Hannah Meyer"}}, "Hi Hannah Meyer,"},
+		{url.Values{"Full Name": {"Hannah Meyer"}}, "Hi Hannah Meyer,"},
+		{url.Values{"fullName": {"Hannah Meyer"}}, "Hi Hannah Meyer,"},
+		{url.Values{"name": {"Hannah"}, "full_name": {"Hannah Meyer"}}, "Hi Hannah,"},
+		{url.Values{"name": {" "}, "full_name": {"Hannah Meyer"}}, "Hi Hannah Meyer,"},
+		{url.Values{"name": {"\uFEFF"}, "Full-Name": {"Hannah Meyer"}}, "Hi Hannah Meyer,"},
+		// None of these is a person's name.
+		{url.Values{"username": {"hm"}, "company name": {"Boxworks"}, "from": {"Berlin"}, "subject": {"Places"}}, "Hi,"},
+		// What an email leaves out of a name stays out, whatever the field is called.
+		{url.Values{"full_name": {"www.example.org"}}, "Hi,"},
+		{url.Values{"Name": {"https://example.org"}}, "Hi,"},
+	} {
+		e := confirmed(t, workshop, tt.fields)
+		if !strings.Contains(e.Text, tt.greets) {
+			t.Errorf("M4 with %v the email does not say %q:\n%s", tt.fields, tt.greets, e.Text)
+		}
+		e.NeverSays(t, "example.org", "Boxworks,")
+		data := map[string]string{}
+		for name, typed := range tt.fields {
+			if name != "email" {
+				data[name] = typed[0]
+			}
+		}
+		if listed, under, _ := namePerson(store.WaitlistEntry{Email: "hannah@example.com", Data: data}); under != "" && tt.greets != "Hi," && tt.greets != "Hi "+listed+"," {
+			t.Errorf("M4 with %v the list says %q, and this test wants %q in the email", tt.fields, listed, tt.greets)
+		}
+	}
+}

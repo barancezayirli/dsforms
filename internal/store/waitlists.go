@@ -123,8 +123,10 @@ func (s *Store) DeleteWaitlist(id string) error {
 	return nil
 }
 
-// CreateEntry inserts a waitlist entry, deduping by (waitlist_id, email).
-// Returns the entry's signup position and whether the email was already present.
+// CreateEntry puts a sign-up on a waitlist, unless its address is there already.
+// Addresses that differ only in A to Z and a to z are one person's, and the one
+// that was typed first is kept. It returns the position of that person, the
+// oldest where the list has both spellings, and whether they were there.
 func (s *Store) CreateEntry(e WaitlistEntry) (position int, alreadyJoined bool, err error) {
 	if e.Email == "" {
 		return 0, false, fmt.Errorf("create entry: email must not be empty")
@@ -133,8 +135,10 @@ func (s *Store) CreateEntry(e WaitlistEntry) (position int, alreadyJoined bool, 
 	if rawData == "" {
 		rawData = "{}"
 	}
-	// One transaction: a sign-up is not kept when its place can't be told, or the
-	// visitor would hear that it was not taken and never get the confirmation.
+	// One transaction, which has the turn to write from its start: of two who
+	// join at once, the second finds the first. And a sign-up is not kept when
+	// its place can't be told, or the visitor would hear that it was not taken
+	// and never get the confirmation.
 	tx, err := s.conn().Begin()
 	if err != nil {
 		return 0, false, fmt.Errorf("create entry: %w", err)
@@ -144,48 +148,38 @@ func (s *Store) CreateEntry(e WaitlistEntry) (position int, alreadyJoined bool, 
 			log.Printf("create entry: rollback: %v", undo)
 		}
 	}()
-	res, err := tx.Exec(
-		`INSERT INTO waitlist_entries (id, waitlist_id, email, data, ip)
-		 VALUES (?, ?, ?, ?, ?)
-		 ON CONFLICT(waitlist_id, email) DO NOTHING`,
-		e.ID, e.WaitlistID, e.Email, rawData, e.IP,
-	)
-	if err != nil {
-		return 0, false, fmt.Errorf("create entry: %w", err)
+	// NOCASE folds A to Z alone, and not LIKE: _ and % are letters of an address.
+	var row int64
+	err = tx.QueryRow(`SELECT rowid FROM waitlist_entries
+		WHERE waitlist_id = ? AND email = ? COLLATE NOCASE ORDER BY rowid LIMIT 1`,
+		e.WaitlistID, e.Email).Scan(&row)
+	switch {
+	case err == nil:
+		alreadyJoined = true
+	case errors.Is(err, sql.ErrNoRows):
+		res, err := tx.Exec(
+			"INSERT INTO waitlist_entries (id, waitlist_id, email, data, ip) VALUES (?, ?, ?, ?, ?)",
+			e.ID, e.WaitlistID, e.Email, rawData, e.IP,
+		)
+		if err != nil {
+			return 0, false, fmt.Errorf("create entry: %w", err)
+		}
+		if row, err = res.LastInsertId(); err != nil {
+			return 0, false, fmt.Errorf("create entry: its row: %w", err)
+		}
+	default:
+		return 0, false, fmt.Errorf("create entry: look for the address: %w", err)
 	}
-	// Not discarded. This is the one RowsAffected in this file whose zero value
-	// is a *claim* rather than an error: n == 0 means the ON CONFLICT fired, and
-	// the caller turns that into "you are already on the list". A swallowed
-	// error would tell a first-time signup they had already joined, which is
-	// both wrong and unarguable from their side.
-	n, err := res.RowsAffected()
-	if err != nil {
-		return 0, false, fmt.Errorf("create entry: rows affected: %w", err)
-	}
-	alreadyJoined = n == 0
 
-	position, err = entryPosition(tx, e.WaitlistID, e.Email)
+	err = tx.QueryRow("SELECT COUNT(*) FROM waitlist_entries WHERE waitlist_id = ? AND rowid <= ?",
+		e.WaitlistID, row).Scan(&position)
 	if err != nil {
-		return 0, alreadyJoined, fmt.Errorf("create entry: %w", err)
+		return 0, alreadyJoined, fmt.Errorf("create entry: position: %w", err)
 	}
 	if err := tx.Commit(); err != nil {
 		return 0, alreadyJoined, fmt.Errorf("create entry: commit: %w", err)
 	}
 	return position, alreadyJoined, nil
-}
-
-// entryPosition returns the signup rank (1-based) of an email within a waitlist.
-func entryPosition(tx *sql.Tx, waitlistID, email string) (int, error) {
-	var pos int
-	err := tx.QueryRow(`
-		SELECT COUNT(*) FROM waitlist_entries
-		WHERE waitlist_id = ?
-		  AND rowid <= (SELECT rowid FROM waitlist_entries WHERE waitlist_id = ? AND email = ?)
-	`, waitlistID, waitlistID, email).Scan(&pos)
-	if err != nil {
-		return 0, fmt.Errorf("entry position: %w", err)
-	}
-	return pos, nil
 }
 
 // CountEntries returns the number of entries on a waitlist.

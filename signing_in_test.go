@@ -190,3 +190,39 @@ func TestAPasswordChangedWithoutANewSession(t *testing.T) {
 		t.Errorf("F2-R3 %s, after signing in, still says that the password was changed", in.to)
 	}
 }
+
+// TestEachPageBeforeTheAppHasAHeading is U6: who hears a page finds what it is for by
+// its first heading.
+func TestEachPageBeforeTheAppHasAHeading(t *testing.T) {
+	t.Parallel()
+	r, _ := oauthRouter(t, site, true)
+	v := newVisitor(t, r)
+	asks := askForAccess(t, v)
+	pages := map[string]answer{
+		"after a wrong password": v.get("/admin/login?error=1"),
+		"after signing out":      v.get("/admin/login?logout=incomplete"),
+		"with a new password":    v.get("/admin/login?password=changed"),
+		"sign in":                v.get("/admin/login"),
+		"sign in, for an app":    v.get(must(t, v.get(asks), 302).to),
+	}
+	must(t, v.signIn(pages["sign in"], "admin", "admin"), 302)
+	pages["an app is approved"] = v.get(asks)
+	pages["an app is refused"] = v.get("/oauth/authorize?client_id=nobody")
+	for range 6 {
+		pages["too many tries"] = newVisitor(t, r).post("/admin/login", url.Values{"username": {"admin"}, "password": {"wrong"}})
+	}
+	for what, a := range pages {
+		first := ""
+		for _, el := range a.elements {
+			if first == "" && regexp.MustCompile(`^h[1-6]$`).MatchString(el.name) {
+				first = el.name
+			}
+		}
+		if first != "h1" || mainHeadings(a) != 1 || !regexp.MustCompile(`(?s)<h1[^>]*>.*?\p{L}.*?</h1>`).MatchString(a.body) {
+			t.Errorf("U6 %s (%d): the first heading is %q, and %d are main ones, want one main heading, first", what, a.status, first, mainHeadings(a))
+		}
+	}
+	if a := pages["too many tries"]; a.status != http.StatusTooManyRequests {
+		t.Errorf("the last wrong try answered %d", a.status)
+	}
+}

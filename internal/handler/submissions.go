@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/barancezayirli/formward/internal/flash"
+	"github.com/barancezayirli/formward/internal/sender"
 	"github.com/barancezayirli/formward/internal/store"
 	"github.com/go-chi/chi/v5"
 )
@@ -99,7 +100,7 @@ func numberOr(n int, unknown bool) string {
 	if unknown {
 		return dash
 	}
-	return strconv.Itoa(n)
+	return sender.Count(n)
 }
 
 // nothingTicked is what a bar says that was sent with no row ticked.
@@ -268,7 +269,11 @@ func (h *AdminHandler) BulkDeleteSubmissions(w http.ResponseWriter, r *http.Requ
 // deleted says how many were deleted, on the page of the list it leads back to.
 func (h *AdminHandler) deleted(w http.ResponseWriter, r *http.Request, formID string, n int) {
 	if n > 0 {
-		flash.Set(w, h.SecretKey, "success", plural(n, "submission")+" deleted.")
+		said := "Submission deleted."
+		if n > 1 {
+			said = plural(n, "submission") + " deleted."
+		}
+		flash.Set(w, h.SecretKey, "success", said)
 	}
 	http.Redirect(w, r, "/admin/forms/"+formID+placeOf(r, "page").Query("page"), http.StatusFound)
 }

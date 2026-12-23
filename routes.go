@@ -5,6 +5,8 @@ import (
 	"html/template"
 	"log"
 	"net/http"
+	"os"
+	"strings"
 	"time"
 
 	"github.com/barancezayirli/formward/internal/auth"
@@ -142,8 +144,12 @@ func routes(d serverDeps) *chi.Mux {
 			Retention: int(quarantineRetention / (24 * time.Hour)),
 			Work:      d.work,
 		}
-		digest.Start(24 * time.Hour)
-		log.Printf("quarantine digest enabled (daily to %s)", d.cfg.DigestTo)
+		digest.Start(time.Local)
+		zone, refused := zoneInForce(time.Local)
+		if refused != "" {
+			log.Printf("TZ is %q, which can't be loaded: %s is used in its place", refused, zone)
+		}
+		log.Printf("quarantine digest enabled to %s (daily at 08:00, %s)", d.cfg.DigestTo, zone)
 	} else if d.cfg.DigestTo != "" {
 		// Otherwise an operator who sets DIGEST_TO waits days for a mail that
 		// was never going to arrive, with nothing in the log to explain it.
@@ -249,4 +255,17 @@ func routes(d serverDeps) *chi.Mux {
 		r.With(noHurry).Post("/admin/backups/import", backupHandler.Import)
 	})
 	return r
+}
+
+// zoneInForce says which time zone local is, by its name or, where it has none,
+// by how far from UTC it is now. refused is what TZ asks for and was not loaded:
+// Go then takes UTC and says nothing.
+func zoneInForce(local *time.Location) (zone, refused string) {
+	if zone = local.String(); zone == "Local" {
+		zone = "UTC" + time.Now().In(local).Format("-07:00")
+	}
+	if tz := strings.TrimPrefix(os.Getenv("TZ"), ":"); zone == "UTC" && tz != "" && tz != "UTC" {
+		refused = tz
+	}
+	return zone, refused
 }

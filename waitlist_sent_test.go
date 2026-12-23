@@ -8,6 +8,7 @@ import (
 	"net/url"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -233,12 +234,21 @@ func TestWithoutAMailServerThePageAfterAnEmailSaysWhatToDo(t *testing.T) { // GR
 // bar is how far an email is, as a strip.
 var bar = regexp.MustCompile(`class="(?:[^"]* )?meter\b|role="progressbar"|aria-label="Progress`)
 
-func TestHowFarAnEmailIsIsDrawnOnlyWhileSomeoneWaits(t *testing.T) { // GRD-AC27, decided for T13: L2
+var (
+	barWidth = regexp.MustCompile(`class="(?:[^"]* )?meter\b[^>]*><i style="width: ?(\d+)%;?"`)
+	barSays  = regexp.MustCompile(`(\d+)% sent`)
+)
+
+func TestHowFarAnEmailIsIsDrawnInEveryState(t *testing.T) { // GRD-AC27, M2
 	t.Parallel()
 	r, s := testRouter(t)
 	aWaitlist(t, s, "w1", "Launch", 3)
 	v := admin(t, r)
-	for i, tt := range []struct{ sent, failed, waiting int }{{0, 0, 3}, {2, 0, 1}, {2, 1, 1}, {3, 0, 0}, {0, 1, 0}, {2, 1, 0}} {
+	for i, tt := range []struct{ sent, failed, waiting, least, most int }{
+		{0, 0, 3, 0, 0}, {2, 0, 1, 66, 66}, {1, 0, 299, 0, 0}, {299, 0, 1, 99, 99},
+		{2, 1, 1, 50, 75}, // of those who wait no more, or of those it reached
+		{3, 0, 0, 100, 100}, {0, 1, 0, 100, 100}, {2, 1, 0, 100, 100}, {38, 2, 0, 100, 100},
+	} {
 		for _, done := range []bool{true, false} { // the worker says that it is done a moment after the last one
 			id := fmt.Sprintf("b%d%v", i, done)
 			sentTo(t, s, id, "News", tt.sent, tt.failed, tt.waiting)
@@ -247,9 +257,22 @@ func TestHowFarAnEmailIsIsDrawnOnlyWhileSomeoneWaits(t *testing.T) { // GRD-AC27
 					t.Fatal(err)
 				}
 			}
-			a := must(t, v.get("/admin/waitlists/w1/broadcasts/"+id), 200)
-			if drawn := bar.MatchString(mainOf(a).body); drawn != (tt.waiting > 0) {
-				t.Errorf("GRD-AC27 with %+v the strip is drawn: %v, want it only while someone waits", tt, drawn)
+			page := mainOf(must(t, v.get("/admin/waitlists/w1/broadcasts/"+id), 200))
+			drawn := barWidth.FindAllStringSubmatch(page.body, -1)
+			if len(drawn) != 1 {
+				t.Errorf("GRD-AC27 with %+v there are %d strips, want one", tt, len(drawn))
+				continue
+			}
+			if width, _ := strconv.Atoi(drawn[0][1]); width < tt.least || width > tt.most {
+				t.Errorf("GRD-AC27 with %+v the strip is %d%% full, want %d to %d", tt, width, tt.least, tt.most)
+			}
+			// Who can't see it is not told that all of it arrived.
+			reached := tt.sent * 100 / (tt.sent + tt.failed + tt.waiting)
+			if says := barSays.FindStringSubmatch(page.body); says != nil && says[1] != strconv.Itoa(reached) {
+				t.Errorf("GRD-AC27 with %+v it says %s%% sent, want %d", tt, says[1], reached)
+			}
+			if got := readSent(t, page); got["failed"] != strconv.Itoa(tt.failed) {
+				t.Errorf("GRD-AC27 with %+v the page says %v", tt, got)
 			}
 		}
 	}

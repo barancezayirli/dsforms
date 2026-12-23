@@ -288,3 +288,44 @@ func TestAStopTakesNoNewRound(t *testing.T) { // F7, decided 1
 		t.Errorf("F7 it is done, and it says %v is left", left)
 	}
 }
+
+// A clock that is set back while something is done gives it no second time that day, and
+// the days go on by the clock as it is then.
+func TestAClockSetBackMeanwhileGivesNoSecondOneThatDay(t *testing.T) { // M6, C4
+	t.Parallel()
+	atEight := func(after time.Time) time.Time {
+		at := time.Date(after.Year(), after.Month(), after.Day(), 8, 0, 0, 0, time.UTC)
+		if !at.After(after) {
+			at = at.AddDate(0, 0, 1)
+		}
+		return at
+	}
+	for what, tt := range map[string]struct {
+		back time.Duration // during the first one, on the 10th
+		want []string
+	}{
+		"by a second":        {time.Second, []string{"10 08:00", "11 08:00", "12 08:00"}},
+		"by an hour":         {time.Hour, []string{"10 08:00", "11 08:00", "12 08:00"}},
+		"by a week and more": {7*24*time.Hour + time.Hour, []string{"10 08:00", "03 08:00", "04 08:00", "05 08:00"}},
+	} {
+		t.Run(what, func(t *testing.T) {
+			t.Parallel()
+			synctest.Test(t, func(t *testing.T) {
+				time.Sleep(time.Until(time.Date(2000, 1, 10, 7, 0, 0, 0, time.UTC)))
+				var back time.Duration
+				var did []string
+				w := &Work{clock: func() time.Time { return time.Now().UTC().Add(-back) }}
+				w.At("email", atEight, func() {
+					did = append(did, w.now().Format("02 15:04"))
+					back = tt.back
+				})
+				time.Sleep(58 * time.Hour) // to 17:00 on the 12th, less what it was set back
+				w.Stop()
+				synctest.Wait()
+				if !slices.Equal(did, tt.want) {
+					t.Errorf("C4 it is done at %q, want %q", did, tt.want)
+				}
+			})
+		})
+	}
+}

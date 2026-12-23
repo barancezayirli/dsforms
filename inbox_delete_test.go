@@ -86,12 +86,12 @@ func TestDeletedMessagesAreGoneAndCounted(t *testing.T) { // GRD-AC20, GRD-AC49,
 
 	must(t, v.post("/admin/submissions/f1-1/delete", nil), 302) // by another window
 	v.get("/admin/forms/f1")
-	once("two, one of them gone", said(t, v, remove("f1", "f1-1", "f1-2")), "1 submission deleted.")
-	once("one of another form beside its own", said(t, v, remove("f1", "f1-3", "f2-1", "never-was", "f1-3")), "1 submission deleted.")
+	once("two, one of them gone", said(t, v, remove("f1", "f1-1", "f1-2")), "Submission deleted.")
+	once("one of another form beside its own", said(t, v, remove("f1", "f1-3", "f2-1", "never-was", "f1-3")), "Submission deleted.")
 	if left := ids(t, s, "f2"); len(left) != 3 {
 		t.Errorf("GRD-AC20 the other form has %v left, want its 3", left)
 	}
-	once("from its row or its panel", said(t, v, v.post("/admin/submissions/f1-4/delete", nil)), "1 submission deleted.")
+	once("from its row or its panel", said(t, v, v.post("/admin/submissions/f1-4/delete", nil)), "Submission deleted.")
 
 	left := ids(t, s, "f1")
 	for what, picked := range map[string][]string{"nothing picked": nil, "all gone already": {"f1-1", "f1-2"}, "only another form's": {"f2-1"}} {
@@ -175,7 +175,7 @@ func TestTwoWindowsThatDeleteTheSameMessageCountItOnce(t *testing.T) { // GRD-AC
 				}
 				return
 			}
-			if page := said(t, v, a); !strings.Contains(page.words, "1 submission deleted.") {
+			if page := said(t, v, a); !strings.Contains(page.words, "Submission deleted.") {
 				t.Errorf("GRD-AC49 %s: deleted here, and it says %q", where, deletedLine.FindString(page.words))
 			}
 		})
@@ -185,7 +185,7 @@ func TestTwoWindowsThatDeleteTheSameMessageCountItOnce(t *testing.T) { // GRD-AC
 		want := "2 submissions deleted."
 		if byOther {
 			first++
-			want = "1 submission deleted."
+			want = "Submission deleted."
 		}
 		if page := said(t, v, a); !strings.Contains(page.words, want) {
 			t.Errorf("GRD-AC49 %s: it says %q, want %q", where, deletedLine.FindString(page.words), want)

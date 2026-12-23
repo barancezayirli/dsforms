@@ -403,6 +403,28 @@ func TestTheSearchComparisonSeesALoss(t *testing.T) { // GRD-AC3
 	}
 }
 
+// lostInForms is lost for an answer of list_forms. The old versions gave the address of a
+// webhook; now an agent is told only that there is one, on purpose (L1).
+func lostInForms(where string, was, now any) []string {
+	var out []string
+	forms := func(answer any) []any {
+		all, _ := answer.(map[string]any)
+		list, _ := all["forms"].([]any)
+		return list
+	}
+	for _, f := range forms(was) { // a copy of the test's own
+		form := f.(map[string]any)
+		form["webhook_set"] = form["webhook_url"] != nil
+		delete(form, "webhook_url")
+	}
+	for i, f := range forms(now) {
+		if form, ok := f.(map[string]any); !ok || form["webhook_url"] != nil {
+			out = append(out, fmt.Sprintf("%s.forms[%d] has the address of its webhook: %v", where, i, f))
+		}
+	}
+	return append(out, lost(where, was, now)...)
+}
+
 // answersAsBefore asks an install everything an agent asked the old version.
 func (old *oldInstall) answersAsBefore(t *testing.T, do func(*http.Request) (*http.Response, error), token string) {
 	t.Helper()
@@ -412,7 +434,10 @@ func (old *oldInstall) answersAsBefore(t *testing.T, do func(*http.Request) (*ht
 	for _, q := range old.Told {
 		where := fmt.Sprintf("%s %v", q.Tool, q.Args)
 		compare := lost
-		if q.Tool == "search_submissions" {
+		switch q.Tool {
+		case "list_forms":
+			compare = lostInForms
+		case "search_submissions":
 			compare = lostInSearch
 			if n, limit := q.Answer["count"].(float64), q.Args["limit"].(float64); n >= limit {
 				t.Fatalf("%s: the old version's answer was cut at %v, so which messages it left out is not known", where, limit)

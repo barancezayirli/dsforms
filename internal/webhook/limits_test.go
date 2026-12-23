@@ -515,7 +515,7 @@ func TestAChatNoticeHasNoFieldWithoutAValue(t *testing.T) { // GRD-AC26, fix-end
 	t.Parallel()
 	form := store.Form{ID: "f1", Name: "Contact"}
 	for format := range chats {
-		for _, blank := range []string{"", " ", "\r\n\t", "\u00a0\u3000"} {
+		for _, blank := range []string{"", " ", "\r\n\t", "\u00a0\u3000", "\uFEFF", " \uFEFF\n"} { // blank as in sender.Blank, L3
 			shows := notice(t, format, form, store.Submission{Data: map[string]string{"name": "Ann", "phone": blank, "message": "Hello"}})
 			if strings.Contains(shows, "phone") || !strings.Contains(shows, "Ann") || !strings.Contains(shows, "Hello") {
 				t.Errorf("%s with %q for a phone: %q", format, blank, shows)
@@ -538,15 +538,15 @@ func TestAChatNoticeNamesAFieldWithoutAName(t *testing.T) { // GRD-AC26, fix-end
 	noName := regexp.MustCompile(`(?i)\bno name\b`)
 	for format := range chats {
 		for _, long := range []int{1, 300} { // a chat may show them in different ways
-			data := map[string]string{"": strings.Repeat("first ", long), "  ": strings.Repeat("other ", long), "name": "Ann"}
+			data := map[string]string{"": strings.Repeat("first ", long), "  ": strings.Repeat("other ", long), "\uFEFF ": strings.Repeat("third ", long), "name": "Ann"}
 			shows := notice(t, format, store.Form{ID: "f1", Name: "Contact"}, store.Submission{Data: data})
-			for _, want := range []string{"first", "other", "Ann"} {
+			for _, want := range []string{"first", "other", "third", "Ann"} {
 				if !strings.Contains(shows, want) {
 					t.Errorf("%s does not show %q: %.300q", format, want, shows)
 				}
 			}
-			if n := len(noName.FindAllString(shows, -1)); n != 2 {
-				t.Errorf("%s says %d times that a field has no name, want 2: %.300q", format, n, shows)
+			if n := len(noName.FindAllString(shows, -1)); n != 3 {
+				t.Errorf("%s says %d times that a field has no name, want 3: %.300q", format, n, shows)
 			}
 		}
 	}

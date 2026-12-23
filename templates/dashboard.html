@@ -20,7 +20,7 @@
       </a>
     </div>
 
-    <a class="card-name" href="/admin/forms/{{.ID}}" dir="auto">{{.Name}}</a>
+    <a class="card-name" href="/admin/forms/{{.ID}}" dir="auto"><span class="list-name" title="{{.Name}}">{{.Name}}</span></a>
     <div class="muted truncate">{{if .EmailTo}}&rarr; {{.EmailTo}}{{else}}no notification address{{end}}</div>
 
     <div class="card-nums">

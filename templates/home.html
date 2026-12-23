@@ -61,7 +61,7 @@
       <div class="chart">
         {{range .Grid}}
         <div class="gridline" style="top:{{.Top}}%">
-          <span dir="auto">{{.Value}}</span><span></span>
+          <span dir="auto">{{count .Value}}</span><span></span>
         </div>
         {{end}}
         <svg viewBox="{{ChartViewBox}}" preserveAspectRatio="none" role="img"
@@ -95,7 +95,7 @@
           <div class="signal-head">
             <svg class="i i-accent"><use href="#ph-{{.Icon}}"/></svg>
             <span class="signal-name truncate">{{.Label}}</span>
-            <span class="muted nowrap">{{.Hits}} · w{{.Weight}}</span>
+            <span class="muted nowrap">{{count .Hits}} · w{{.Weight}}</span>
           </div>
           <div class="meter"><i style="width:{{.Percent}}%"></i></div>
         </div>
@@ -122,7 +122,7 @@
         {{range .Activity}}
         <div class="rate-row rule-b">
           <span class="rate-ip mono truncate">{{.IP}}</span>
-          <span class="muted nowrap">{{.Requests}}</span>
+          <span class="muted nowrap">{{count .Requests}}</span>
           <span class="tag tag-sm">{{.State}}</span>
         </div>
         {{end}}
@@ -148,10 +148,10 @@
           <tbody>
             {{range .Forms}}
             <tr data-live="form-{{.FormID}}">
-              <td><a href="/admin/forms/{{.FormID}}"><bdi>{{breakable .Name}}</bdi></a></td>
-              <td class="muted" data-label="Received">{{.Received}}</td>
-              <td data-label="Held">{{if .Held}}<span class="tag">{{.Held}}</span>{{else}}<span class="dim">{{.Held}}</span>{{end}}</td>
-              <td data-label="Unread" class="{{if .Unread}}number-accent{{else}}dim{{end}}">{{.Unread}}</td>
+              <td><a href="/admin/forms/{{.FormID}}"><bdi dir="auto" class="list-name" title="{{.Name}}">{{breakable .Name}}</bdi></a></td>
+              <td class="muted" data-label="Received">{{count .Received}}</td>
+              <td data-label="Held">{{if .Held}}<span class="tag">{{count .Held}}</span>{{else}}<span class="dim">{{count .Held}}</span>{{end}}</td>
+              <td data-label="Unread" class="{{if .Unread}}number-accent{{else}}dim{{end}}">{{count .Unread}}</td>
               <td data-label="Read rate">
                 <div class="cluster">
                   <div class="meter meter-inline"><i style="width:{{.ReadRate}}%"></i></div>
@@ -183,7 +183,7 @@
             <span class="dim nowrap">{{.Age}}</span>
           </span>
           {{if .Preview}}<span dir="auto" class="muted truncate recent-line">{{.Preview}}</span>{{end}}
-          <span dir="auto" class="dim recent-line">{{.FormName}}</span>
+          <span dir="auto" class="dim recent-line"><span class="list-name" title="{{.FormName}}">{{.FormName}}</span></span>
         </a>
         {{end}}
       </div>

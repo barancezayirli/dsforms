@@ -18,8 +18,8 @@
           {{range .Users}}
           <tr>
             <td>
-              {{if .IsYou}}{{template "person" (dict "Name" .Username "Email" "Can do everything" "Unread" true "Tag" "you")}}
-              {{else}}{{template "person" (dict "Name" .Username "Email" "Can do everything")}}{{end}}
+              {{if .IsYou}}{{template "person" (dict "Name" .Username "Email" "Owner" "Unread" true "Tag" "you")}}
+              {{else}}{{template "person" (dict "Name" .Username "Email" "Owner")}}{{end}}
             </td>
             <td class="nowrap" data-label="Added">{{.CreatedAt.Format "Jan 2, 2006"}}</td>
             <td class="list-end">

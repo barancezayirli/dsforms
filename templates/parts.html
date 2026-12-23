@@ -13,7 +13,7 @@
 <div class="page-head">
   {{with .Back}}<a class="btn btn-quiet btn-icon" href="{{.}}" aria-label="Back"><svg class="i"><use href="#ph-caret-left"/></svg></a>{{end}}
   <div>
-    <h1 dir="auto">{{.Title}}</h1>
+    <h1 dir="auto" title="{{.Title}}">{{.Title}}</h1>
     {{with .Tag}}<span class="tag mono">{{.}}</span>{{end}}
     {{if .Count}}<span class="tag {{if .CountBlue}}tag-blue{{end}}">{{with .CountIcon}}<svg class="i" aria-hidden="true"><use href="#ph-{{.}}"/></svg>{{end}}{{.Count}}</span>{{end}}
     {{if .Text}}<p class="muted" dir="auto">{{.Text}}{{with .Name}} {{if $.Plain}}<bdi>{{.}}</bdi>{{else}}<strong dir="auto">{{.}}</strong>{{end}}{{end}}{{with .Accent}} · <strong class="number-accent">{{.}}</strong>{{end}}</p>{{end}}
@@ -146,7 +146,7 @@
     <button class="btn btn-secondary sm" type="submit" data-no-js>Show</button>
   </form>
   {{end}}
-  {{if .Pager.Total}}<span class="muted">{{.Pager.From}}–{{.Pager.To}} of {{.Pager.Total}}{{if gt .Pager.TotalPages 1}} · Page {{.Pager.Page}} of {{.Pager.TotalPages}}{{end}}</span>{{end}}
+  {{if .Pager.Total}}<span class="muted">{{count .Pager.From}}–{{count .Pager.To}} of {{count .Pager.Total}}{{if gt .Pager.TotalPages 1}} · Page {{count .Pager.Page}} of {{count .Pager.TotalPages}}{{end}}</span>{{end}}
   {{if or .Pager.HasPrev .Pager.HasNext}}
   {{$url := .URL}}{{$cur := .Pager.Page}}
   <nav class="pages" aria-label="Pagination">

@@ -201,7 +201,7 @@ func (d broadcastDetailData) State() string {
 	case d.Broadcast.IsSending():
 		return "sending"
 	case d.Broadcast.Failed > 0:
-		return fmt.Sprintf("%d failed", d.Broadcast.Failed)
+		return sender.Count(d.Broadcast.Failed) + " failed"
 	}
 	return "sent"
 }
@@ -215,6 +215,15 @@ func (d broadcastDetailData) StateIcon() string {
 		return "warning"
 	}
 	return "check"
+}
+
+// Full is how full the bar is: all the way once nobody waits, whatever failed,
+// which the page says in figures.
+func (d broadcastDetailData) Full() int {
+	if d.Broadcast.Pending == 0 {
+		return 100
+	}
+	return d.Percent()
 }
 
 // Percent is how much of it has gone, for the bar.
