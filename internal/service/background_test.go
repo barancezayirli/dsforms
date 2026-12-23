@@ -37,6 +37,30 @@ func TestWhenTheLastRoundWas(t *testing.T) { // ORG-AC27
 	was("after a start", noon.Add(24*time.Hour))
 }
 
+// TestALastRoundInTheFutureIsPutRight: a clock that was ahead left it. Kept, no round would
+// be known for as long as it was ahead.
+func TestALastRoundInTheFutureIsPutRight(t *testing.T) { // ORG-AC27, E11
+	t.Parallel()
+	w := newWorld(t)
+	now := noon
+	w.Now = func() time.Time { return now }
+	for _, ahead := range []time.Duration{time.Second, 24 * time.Hour, 365 * 24 * time.Hour} {
+		now = noon.Add(ahead)
+		w.must(w.RoundDone(now))
+		now = noon
+		w.must(w.RoundDone(noon.Add(-time.Minute))) // it takes its time, and notes when it began
+		got, err := w.LastRound()
+		w.must(err)
+		if !got.Equal(noon.Add(-time.Minute)) {
+			t.Errorf("E11 with the last round noted %v ahead, the next leaves it at %v, want its own", ahead, got)
+		}
+	}
+	w.must(w.RoundDone(noon.Add(-time.Hour)))
+	if got, err := w.LastRound(); err != nil || !got.Equal(noon.Add(-time.Minute)) {
+		t.Errorf("ORG-AC27 one that came late leaves it at %v, %v; want the later one", got, err)
+	}
+}
+
 // several is a service with three organizations, the first two on the plan big.
 func several(t *testing.T) (w *world, ids []string) {
 	t.Helper()
