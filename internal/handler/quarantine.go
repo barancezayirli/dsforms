@@ -99,6 +99,9 @@ func (r heldRow) FromWhole() string {
 // hiddenSender stands where a sender who can't be read would.
 const hiddenSender = "Hidden sender"
 
+// HiddenTitle heads what is said in place of a held message over the allowance.
+func (r heldRow) HiddenTitle() string { return "Text and sender are hidden" }
+
 // HiddenText is said in place of what a held message over the allowance says.
 func (r heldRow) HiddenText() string { return plan.HiddenWhy }
 

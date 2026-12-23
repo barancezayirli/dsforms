@@ -51,7 +51,7 @@
   </div>
 
   {{if .Hidden -}}
-  <div class="card-kicker">Text and sender are hidden</div>
+  <div class="card-kicker">{{.HiddenTitle}}</div>
   {{template "notice" (dict "Kind" "info" "Icon" "lock-key" "Text" .HiddenText)}}
   {{- else -}}
   <div class="card-kicker">what they wrote</div>
