@@ -230,3 +230,30 @@ func TestWhoeverStoppedWaitingIsGivenNoTurn(t *testing.T) { // ORG-AC20, E13
 		oneLeft(t, turns, "after one that stopped waiting")
 	})
 }
+
+// TestWhoeverIsStoppedWhileWaitingGivesNoTurnBack: they never had one. The organization of one
+// is closed while it waits, and the others still go one at a time.
+func TestWhoeverIsStoppedWhileWaitingGivesNoTurnBack(t *testing.T) { // ORG-AC20, E13
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		box, turns := &slowPost{}, NewTurns(1)
+		box.takes(nil)
+		sending, closed := sharing(t, turns, box, "a", 5), sharing(t, turns, box, "b", 5)
+		sending.Start()
+		time.Sleep(time.Second / 4)
+		closed.Start()
+		time.Sleep(time.Second / 4)
+		closed.Work.Stop()
+		synctest.Wait()
+		for _, name := range []string{"c", "d"} {
+			sharing(t, turns, box, name, 5).Start()
+		}
+		time.Sleep(time.Minute)
+		if got := len(box.got()); got != 15 {
+			t.Errorf("ORG-AC20 %d emails went out, want the 15 of the three that go on", got)
+		}
+		if box.most != 1 {
+			t.Errorf("ORG-AC20 after one was stopped as it waited, %d went out at once, want one", box.most)
+		}
+	})
+}
