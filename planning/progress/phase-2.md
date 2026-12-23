@@ -3,3 +3,4 @@
 - 2026-12-22 22:44 phase 1 is merged into release/formward and from there into feature/phase-2; the phase begins
 - 2026-12-22 22:44 T1 claimed by phase-2/t1-access
 - 2026-12-22 22:44 T4 claimed by phase-2/t4-plan
+- 2026-12-22 22:49 T4 tests d327ae5 (16 red); build started
