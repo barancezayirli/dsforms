@@ -51,12 +51,20 @@ func posted(t *testing.T, format string, form store.Form, sub store.Submission) 
 // emoji: as one or as the two halves of UTF-16. So the larger number has to fit.
 func size(s string) int { return len(utf16.Encode([]rune(s))) }
 
-// taken are the texts of one post, and what the service would refuse in it. Blanks at
-// the ends are dropped by Discord, so a text of blanks alone is an empty one.
-type taken struct{ texts, refused []string }
+// taken are the texts of one post as a reader sees them, and what is wrong with it:
+// what the service would refuse, or read as a sign of its own. Blanks at the ends are
+// dropped by Discord, so a text of blanks alone is an empty one.
+type taken struct {
+	reads          func(string) (shown, own string)
+	texts, refused []string
+}
 
 func (k *taken) text(what, s string, most int) int {
-	k.texts = append(k.texts, s)
+	shown, own := k.reads(s)
+	k.texts = append(k.texts, shown)
+	if own != "" {
+		k.refused = append(k.refused, fmt.Sprintf("%s has %s: %.80q", what, own, s))
+	}
 	if n := size(s); strings.TrimSpace(s) == "" || n > most {
 		k.refused = append(k.refused, fmt.Sprintf("%s has %d characters, want 1 to %d", what, n, most))
 	}
@@ -69,11 +77,54 @@ func (k *taken) number(what string, n, least, most int) {
 	}
 }
 
+var entities = strings.NewReplacer("&amp;", "&", "&lt;", "<", "&gt;", ">")
+
+// slackReads is a text as Slack shows it: these three signs are its own in every text
+// object, and written as entities they are what was typed (formatting message text).
+func slackReads(s string) (shown, own string) {
+	rest := strings.NewReplacer("&amp;", "", "&lt;", "", "&gt;", "").Replace(s)
+	if strings.ContainsAny(rest, "&<>") {
+		own = "a &, < or > that isn't an entity"
+	}
+	return entities.Replace(s), own
+}
+
+// discordReads is a text as Discord shows it: a backslash before a sign makes it what
+// was typed, and else [words](address) is a link that shows the words alone. A blank of
+// no width between the two parts, which nobody sees, keeps them apart as well.
+func discordReads(s string) (shown, own string) {
+	var out strings.Builder
+	r := []rune(s)
+	opened, closed := false, false // a "[" before here, and a "]" right before
+	for i := 0; i < len(r); i++ {
+		c, plain := r[i], false
+		if c == '\\' && i+1 < len(r) && r[i+1] <= unicode.MaxASCII && (unicode.IsPunct(r[i+1]) || unicode.IsSymbol(r[i+1])) {
+			i++
+			c, plain = r[i], true
+		}
+		if c == '\u200b' && closed {
+			closed = false
+			continue
+		}
+		if c == '(' && !plain && opened && closed {
+			own = "a link with other words"
+		}
+		opened = opened || c == '[' && !plain
+		closed = c == ']' && !plain
+		out.WriteRune(c)
+	}
+	return out.String(), own
+}
+
 // bySlack is docs.slack.dev: a text has 1 to 3000 characters, one in a header 150; a
 // message has 50 blocks, a section 10 fields of 2000, a context 10 elements.
 func bySlack(t *testing.T, payload []byte) (k taken) {
 	t.Helper()
-	type text struct{ Type, Text string }
+	k.reads = slackReads
+	type text struct {
+		Type, Text string
+		Verbatim   bool
+	}
 	var p struct {
 		Text   string
 		Blocks []struct {
@@ -87,6 +138,12 @@ func bySlack(t *testing.T, payload []byte) (k taken) {
 	}
 	k.text("the text beside the blocks", p.Text, 3000)
 	k.number("blocks", len(p.Blocks), 1, 50)
+	// Else "@here", as it is typed, becomes a mention (automatic parsing).
+	asWritten := func(what string, x text) {
+		if x.Type != "plain_text" && !x.Verbatim {
+			k.refused = append(k.refused, what+" is neither plain_text nor verbatim")
+		}
+	}
 	for _, b := range p.Blocks {
 		most := 3000
 		switch b.Type {
@@ -105,9 +162,11 @@ func bySlack(t *testing.T, payload []byte) (k taken) {
 		}
 		if b.Text != nil {
 			k.text("the text of a "+b.Type, b.Text.Text, most)
+			asWritten("the text of a "+b.Type, *b.Text)
 		}
 		for _, f := range b.Fields {
 			k.text("a field", f.Text, 2000)
+			asWritten("a field", f)
 		}
 		for _, e := range b.Elements {
 			k.text("an element", e.Text, 3000)
@@ -117,12 +176,18 @@ func bySlack(t *testing.T, payload []byte) (k taken) {
 }
 
 // byDiscord is docs.discord.com: a title and a field's name have 256 characters, a
-// value 1024, a description 4096, a footer 2048; 25 fields, and 6000 in all.
+// value 1024, a description 4096, a footer 2048; 25 fields, and 6000 in all. An empty
+// list of what to parse is a message that mentions nobody.
 func byDiscord(t *testing.T, payload []byte) (k taken) {
 	t.Helper()
+	k.reads = discordReads
 	var p struct {
-		Content string
-		Embeds  []struct {
+		Content  string
+		Mentions struct {
+			Parse        *[]string
+			Users, Roles []string
+		} `json:"allowed_mentions"`
+		Embeds []struct {
 			Title, Description string
 			Footer             struct{ Text string }
 			Fields             []struct{ Name, Value string }
@@ -130,6 +195,9 @@ func byDiscord(t *testing.T, payload []byte) (k taken) {
 	}
 	if err := json.Unmarshal(payload, &p); err != nil {
 		t.Fatal(err)
+	}
+	if m := p.Mentions; m.Parse == nil || len(*m.Parse)+len(m.Users)+len(m.Roles) > 0 {
+		k.refused = append(k.refused, "allowed_mentions has no empty parse, or names somebody")
 	}
 	if p.Content != "" {
 		k.text("the content", p.Content, 2000)
@@ -155,14 +223,15 @@ func byDiscord(t *testing.T, payload []byte) (k taken) {
 
 var chats = map[string]func(*testing.T, []byte) taken{"slack": bySlack, "discord": byDiscord}
 
-// notice is all that a chat shows of a message. It fails for what the chat refuses.
+// notice is all that a chat shows of a message, as a reader sees it. It fails for what
+// the chat refuses or reads as a sign of its own.
 func notice(t *testing.T, format string, form store.Form, sub store.Submission) string {
 	t.Helper()
 	var texts []string
 	for _, payload := range posted(t, format, form, sub) {
 		k := chats[format](t, payload)
 		if len(k.refused) > 0 {
-			t.Errorf("%s refuses it: %q", format, k.refused[:min(5, len(k.refused))])
+			t.Errorf("%s does not take it as it is meant: %q", format, k.refused[:min(5, len(k.refused))])
 		}
 		texts = append(texts, k.texts...)
 	}
@@ -221,12 +290,16 @@ func (f filled) fits(t *testing.T, format string) {
 	if said != missing || missing > 0 && (plural == "s") != (missing > 1) {
 		t.Errorf("%s leaves out %d of %d fields, and says %q", format, missing, f.fields, moreFields.FindString(shows))
 	}
+	longer := 1
+	if strings.ContainsAny(f.letter, own) {
+		longer = len("&amp;") // the longest way to write a sign as it was typed
+	}
 	switch {
 	case f.form > 0: // the form is named more than once, so its letters say nothing
 		if !strings.Contains(shows, named) && !strings.Contains(shows, "…") {
 			t.Errorf("%s cuts the form's name, and does not say so", format)
 		}
-	case f.names > 100:
+	case f.names*longer > 100:
 		if seen < letters && !strings.Contains(shows, "…") {
 			t.Errorf("%s shows %d of %d letters, and nothing says that something is cut", format, seen, letters)
 		}
@@ -243,20 +316,24 @@ func (f filled) fits(t *testing.T, format string) {
 	if shown := f.fields - missing; shown < least {
 		t.Errorf("%s shows %d of %d fields, want at least %d", format, shown, f.fields, least)
 	}
-	if f.fields == 1 && seen*size(f.letter) < min(f.texts-4, 900)-size(f.letter) {
+	long := size(f.letter) * longer
+	if f.fields == 1 && seen*long < min(f.texts-4, 900)-long {
 		t.Errorf("%s shows %d letters of a text of %d", format, seen, f.texts)
 	}
 	rest := strings.ReplaceAll(shows, f.letter, "")
-	for _, part := range f.letter + "\uFFFD" {
-		if part > unicode.MaxASCII && strings.ContainsRune(rest, part) {
+	for _, part := range f.letter + "\uFFFD\\" {
+		if (part > unicode.MaxASCII || part == '\\') && strings.ContainsRune(rest, part) {
 			t.Fatalf("%s: a letter is cut in two: %U is left of %q", format, part, f.letter)
 		}
 	}
 }
 
+// own are the signs that one of the chats reads as its own.
+const own = `&<>[]()\`
+
 // letters are what a text is made of: of one byte and of up to four, two that are one
-// for a reader, a flag, and a family.
-var letters = []string{"Z", "ü", "漢", "😀", "Z\u0301", "-🇩🇪", "👨\u200d👩\u200d👧"}
+// for a reader, a flag, a family, and signs that take more room than they show.
+var letters = []string{"Z", "ü", "漢", "😀", "Z\u0301", "-🇩🇪", "👨\u200d👩\u200d👧", "&", "<", "[", `\`}
 
 // TestAChatTakesEveryNotice is for each limit of either service: at it, one below and
 // one above, and far above.
@@ -303,6 +380,35 @@ func TestAChatTakesEveryNotice(t *testing.T) { // GRD-AC26, fix-end R2
 					}
 				}
 			})
+		}
+	}
+}
+
+// TestWhatAVisitorTypedAndAFormsNameShowInAChatNoticeAsTheyWereTyped, wherever it
+// stands: in a value, short or long, in the name of a field, and in the form's name.
+func TestWhatAVisitorTypedAndAFormsNameShowInAChatNoticeAsTheyWereTyped(t *testing.T) { // GRD-AC26, fix-end R9
+	t.Parallel()
+	for _, typed := range []string{
+		"a < b && c > d", "&amp; &lt;b&gt; &", "<!channel> <!here>", "@here @everyone @channel", "<@U123> <#C123> <@&5>",
+		"<https://a.example|other words>", "https://a.example/?a=1&b=2",
+		"[other words](https://a.example)", "[a](b) [c](d)", "[[a]](b)", "[a [b](c)](d)", "x](y) [z", "[a](<https://a.example>)",
+		`\[a](b)`, `\\[a](b)`, `[a\](b)`, `[a]\(b)`, `C:\new\`, `\`,
+	} {
+		for format := range chats {
+			for where, m := range map[string]struct {
+				form string
+				data map[string]string
+			}{
+				"a value":             {"Contact", map[string]string{"message": typed}},
+				"a long value":        {"Contact", map[string]string{"message": strings.Repeat("words ", 50) + typed}},
+				"the name of a field": {"Contact", map[string]string{typed: "Hello"}},
+				"the name of a form":  {typed, map[string]string{"message": "Hello"}},
+				"a long value's name": {"Contact", map[string]string{typed: strings.Repeat("words ", 50)}},
+			} {
+				if shows := notice(t, format, store.Form{ID: "f1", Name: m.form}, store.Submission{Data: m.data}); !strings.Contains(shows, typed) {
+					t.Errorf("%s: %q as %s shows as %.300q", format, typed, where, shows)
+				}
+			}
 		}
 	}
 }
@@ -354,14 +460,21 @@ func TestAChatNoticeNamesAFieldWithoutAName(t *testing.T) { // GRD-AC26, fix-end
 // none of the limits of a chat.
 func TestAPlainNotificationHasEveryFieldWhole(t *testing.T) { // GRD-R1, fix-end R2
 	t.Parallel()
-	want := map[string]string{"": "nameless", "phone": "", "notes": " \n", "message": strings.Repeat("漢😀", 9000), strings.Repeat("n", 3000): "x"}
+	const signs = "<!here> &amp; <a|b> [a](b) \\"
+	want := map[string]string{signs: signs, "": "nameless", "phone": "", "notes": " \n", "message": strings.Repeat("漢😀", 9000), strings.Repeat("n", 3000): "x"}
 	for i := range 300 {
 		want[fmt.Sprint("f", i)] = "v"
 	}
-	for _, payload := range posted(t, "generic", store.Form{ID: "f1", Name: "Contact"}, store.Submission{Data: want}) {
-		var got struct{ Fields map[string]string }
+	for _, payload := range posted(t, "generic", store.Form{ID: "f1", Name: signs}, store.Submission{Data: want}) {
+		var got struct {
+			Form   string `json:"form_name"`
+			Fields map[string]string
+		}
 		if err := json.Unmarshal(payload, &got); err != nil {
 			t.Fatal(err)
+		}
+		if got.Form != signs {
+			t.Errorf("it names the form %q, want %q", got.Form, signs)
 		}
 		if !maps.Equal(got.Fields, want) {
 			t.Errorf("it has %d fields, want all %d as they were sent", len(got.Fields), len(want))
