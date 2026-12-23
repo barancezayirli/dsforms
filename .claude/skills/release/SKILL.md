@@ -41,7 +41,7 @@ Then the QA round (`AGENTS.md` §2) on that upgraded install, and once on the ho
 
 ## 4. What users read
 
-`README.md`, `docs/` and `SECURITY.md` say what the release does, and what an upgrader must know is in the pull request's text.
+`README.md`, `docs/` and `SECURITY.md` say what the release does, and what an upgrader must know is in the pull request's text. The pictures in `docs/screenshots/` are taken again, 1280 by 800, from the release with its version set and made-up data.
 
 ## 5. The pull request
 

@@ -184,3 +184,5 @@
 - 2026-12-22 14:35 workflow.conf: stop.go and internal/underway count as sensitive, as the design says for what is split from main.go
 - 2026-12-22 15:59 T15 done: gates passed at 6082180
 - 2026-12-22 18:28 T16 done: gates passed at 0e09473
+- 2026-12-22 19:55 end of the phase, round 2 merged at 5e23633, gate 6 of 6; tried by the lead: a backup from the middle of a waitlist email restored, nobody twice; chat notices show what was typed
+- 2026-12-22 20:14 end of the phase, round 1: no Critical, no Important in the review; three small points, being built and joined with round 2. The pictures in docs/screenshots are new
