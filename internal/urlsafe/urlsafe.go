@@ -23,6 +23,7 @@ import (
 	"path"
 	"regexp"
 	"strings"
+	"unicode"
 )
 
 // DefaultRedirect is where a submission goes when nothing else is available:
@@ -63,51 +64,45 @@ func Redirect(requested, configured, base string) (string, bool) {
 	return fallback, true
 }
 
-// RelativePath reports whether raw is a path on this server.
+// RelativePath reports whether raw is a path on this server, judged as it is sent
+// (see sent).
 //
 // The rejections matter more than the acceptances. "//evil.example.net" parses
 // with an empty Scheme and a Host, so a check asking only "is this absolute?"
-// calls it relative and sends the browser to another origin — the most common
-// way this class of guard is bypassed. And browsers normalise a backslash in the
-// authority position to a slash while Go does not, so "/\evil.example.net" is a
-// path to strings.HasPrefix and another origin to Chrome.
-//
-// The subtle one, and the reason this checks the *cleaned* form: net/http runs
-// path.Clean over a relative Location before writing it, and path.Clean can
-// manufacture a hostile prefix out of an innocent-looking one. "/../\evil.example.net"
-// has no leading "/\" and passed the first version of this function; it reaches
-// the browser as "/\evil.example.net", which is another origin. Checking the
-// string that was submitted rather than the string that will be sent is how a
-// guard like this gets bypassed, so both are checked here, and any backslash
-// anywhere is refused — a path this service hands out has no business containing
-// one.
+// calls it relative and sends the browser to another origin. Browsers also read a
+// backslash as a slash, which Go does not, and drop a tab or a line break from
+// an address, so "/\evil.example.net" and "/<tab>/evil.example.net" are paths to
+// strings.HasPrefix and another origin to them.
 func RelativePath(raw string) bool {
-	if !strings.HasPrefix(raw, "/") {
-		return false
-	}
-	// Protocol-relative, and the ///-and-more variants of it.
-	if strings.HasPrefix(raw, "//") {
-		return false
+	_, ok := sent(raw)
+	return ok
+}
+
+// sent is the path net/http.Redirect puts in the Location header for raw, and
+// false for what is no plain path on this server.
+//
+// Redirect cuts the text at the first "?", a "#" or no, cleans all that stands
+// before it as it was typed (dot segments, encoded ones not among them), and
+// puts a slash at the end back. So a dot segment behind a "#" moves the path, and
+// what is judged has to be what that leaves. No control character is taken
+// anywhere, and no backslash before the "?", written out or as "%5c".
+func sent(raw string) (string, bool) {
+	if !strings.HasPrefix(raw, "/") || strings.HasPrefix(raw, "//") || strings.ContainsFunc(raw, unicode.IsControl) {
+		return "", false
 	}
 	u, err := url.Parse(raw)
 	if err != nil || u.Scheme != "" || u.Host != "" || u.User != nil {
-		return false
+		return "", false
 	}
-	// A backslash at any position, because path.Clean can move one to the front
-	// and browsers read it as a slash. Checked on the DECODED path: "%5c" is not
-	// a backslash to strings.Contains, but url.Parse turns it into one, and
-	// "/%5c%5cevil.example.net" is emitted as "/\evil.example.net" — another
-	// origin. Testing the raw string here looks equivalent and is not.
-	if strings.Contains(u.Path, `\`) {
-		return false
+	typed, _, _ := strings.Cut(raw, "?")
+	if strings.Contains(typed, `\`) || strings.Contains(strings.ToLower(typed), "%5c") {
+		return "", false
 	}
-	// What net/http will actually put in the header. Measured, not assumed:
-	// http.Redirect cleans u.Path, the *unescaped* form. EscapedPath() renders a
-	// backslash as %5C, so a check built on it never sees the character that
-	// causes the problem — which is how the first attempt at this check, and the
-	// review comment suggesting it, both missed.
-	cleaned := path.Clean(u.Path)
-	return strings.HasPrefix(cleaned, "/") && !strings.HasPrefix(cleaned, "//")
+	to := path.Clean(typed) // it begins with one slash, as typed does
+	if strings.HasSuffix(typed, "/") && !strings.HasSuffix(to, "/") {
+		to += "/"
+	}
+	return to, true
 }
 
 // Root is what stands before /admin in the addresses of one organization,
@@ -122,17 +117,33 @@ func Root(id string) (root string, ok bool) {
 // plainID is what stands in an address, a page and a cookie as it is.
 var plainID = regexp.MustCompile(`^[A-Za-z0-9_-]{1,64}$`)
 
-// Within says whether a browser sent to raw stays at dir or below it. Ask
-// RelativePath too: this looks at the path alone. A path with "." or "..", an
-// encoded one included, or a second slash, is within nothing: a browser goes up
-// where the text does not seem to.
+// Within says whether a browser sent to raw stays at dir or below it, on this
+// server. A path with "." or "..", an encoded one included, or a second slash, is
+// within nothing: a browser goes up where the text does not seem to. That holds
+// for the path as it was typed, and for the one that is sent, what stands behind
+// a "#" included (see sent).
 func Within(raw, dir string) bool {
-	u, err := url.Parse(raw)
-	if err != nil || u.Host != "" || u.Scheme != "" {
+	to, ok := sent(raw)
+	// A browser drops a space at the end of an address, so "/.. " goes up.
+	if !ok || strings.HasSuffix(raw, " ") {
 		return false
 	}
-	at := strings.TrimSuffix(u.Path, "/")
-	return path.Clean(u.Path) == at && (at == dir || strings.HasPrefix(at, dir+"/"))
+	u, err := url.Parse(raw)
+	if err != nil || path.Clean(u.Path) != strings.TrimSuffix(u.Path, "/") {
+		return false
+	}
+	decoded, err := url.PathUnescape(to)
+	if err != nil {
+		return false
+	}
+	// A "#" ends the path for a browser, so it ends a part of it here too.
+	for _, part := range strings.FieldsFunc(decoded, func(r rune) bool { return r == '/' || r == '#' }) {
+		if part == "." || part == ".." {
+			return false
+		}
+	}
+	at, _, _ := strings.Cut(to, "#") // where the browser's path ends
+	return at == dir || strings.HasPrefix(at, dir+"/")
 }
 
 // SameOrigin reports whether raw and anchor are absolute http(s) URLs sharing a

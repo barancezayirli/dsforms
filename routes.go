@@ -91,6 +91,11 @@ func routes(d serverDeps) *chi.Mux {
 		Root:      d.root,
 	}
 
+	// public is base for what answers outside the pages of the app, whose error
+	// pages name no organization.
+	public := base
+	public.Root = ""
+
 	authHandler := &handler.AuthHandler{Base: base, Store: d.store, LoginGuard: loginGuard}
 	overviewHandler := &handler.OverviewHandler{
 		Base:          base,
@@ -184,13 +189,15 @@ func routes(d serverDeps) *chi.Mux {
 	r.With(limited(limiter, submitHandler.TooMany)).Post("/f/{formID}", submitHandler.Handle)
 	r.With(limited(limiter, waitlistSubmitHandler.TooMany)).Post("/w/{waitlistID}", waitlistSubmitHandler.Handle)
 
-	mountMCP(r, d, base)
+	mountMCP(r, d, public)
 
 	// Embedded CSS, JS and the Inter woff2. Public and unauthenticated: the
 	// login page needs the stylesheet before anyone has a session.
 	r.Handle("/static/*", staticHandler())
 
-	r.Get("/success", adminHandler.Success)
+	success := *adminHandler
+	success.Base = public
+	r.Get("/success", success.Success)
 
 	// The pages of the app, whose addresses start at /admin on an install and
 	// below the root of their organization on hosted. What is above stands
@@ -211,7 +218,7 @@ func routes(d serverDeps) *chi.Mux {
 		r.With(emptiesBrowserCache, leaving, readable).Post("/admin/logout", authHandler.Logout)
 
 		r.Group(func(r chi.Router) {
-			r.Use(requireSignIn(d.store, base))
+			r.Use(requireSignIn(d.store, d.root, base))
 			r.Use(readable)
 			r.Get("/admin", overviewHandler.Page)
 			r.Get("/admin/forms", adminHandler.Dashboard)

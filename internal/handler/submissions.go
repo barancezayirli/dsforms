@@ -224,6 +224,9 @@ func (h *AdminHandler) FormDetail(w http.ResponseWriter, r *http.Request) {
 // MarkAllRead handles POST to mark all submissions for a form as read.
 func (h *AdminHandler) MarkAllRead(w http.ResponseWriter, r *http.Request) {
 	id := chi.URLParam(r, "id")
+	if _, ok := h.readForm(w, r, id); !ok {
+		return
+	}
 	if err := h.Store.MarkAllRead(id); err != nil {
 		h.broke(w, fmt.Errorf("mark all read, form %s: %w", id, err))
 		return
@@ -253,6 +256,9 @@ func (h *AdminHandler) DeleteSubmission(w http.ResponseWriter, r *http.Request) 
 // form at once. Missing/empty "ids" deletes nothing.
 func (h *AdminHandler) BulkDeleteSubmissions(w http.ResponseWriter, r *http.Request) {
 	formID := chi.URLParam(r, "id")
+	if _, ok := h.readForm(w, r, formID); !ok {
+		return
+	}
 	ids := r.PostFormValue("ids")
 	if ids == "" {
 		h.tell(w, "error", nothingTicked)

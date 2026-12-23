@@ -113,11 +113,11 @@ func (h *AuthHandler) loginData(r *http.Request) LoginData {
 //  3. Parse form: username, password
 //  4. Call store.CheckPassword, then store.CreateSession
 //  5. ErrWrongPassword from either: guard.RecordFailure(ip), redirect to
-//     /admin/login?error=1
+//     Root+"/admin/login?error=1", keeping next
 //  6. Any other error from either: the page says that something went wrong,
 //     status 500, and the guard is left as it was
 //  7. On success: guard.RecordSuccess(ip), set the session cookie, redirect to
-//     next if it is a local path, else /admin/forms
+//     next where loginNext takes it, else Root+"/admin/forms"
 func (h *AuthHandler) LoginSubmit(w http.ResponseWriter, r *http.Request) {
 	ip := ExtractIP(r)
 	next := h.loginNext(r.FormValue("next"))

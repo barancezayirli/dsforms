@@ -34,6 +34,15 @@ func readsItsOwnBody(root string) func(string) bool {
 	}
 }
 
+// rootAt is root for a path at or below it, and none for any other: what answers
+// at a public address names no organization.
+func rootAt(root, path string) string {
+	if path == root || strings.HasPrefix(path, root+"/") {
+		return root
+	}
+	return ""
+}
+
 // emptiesBrowserCache has the browser drop what it kept of this site, so that
 // "Back" shows no private page after signing out.
 func emptiesBrowserCache(next http.Handler) http.Handler {
@@ -43,10 +52,11 @@ func emptiesBrowserCache(next http.Handler) http.Handler {
 	})
 }
 
-// requireSignIn lets in who is signed in. When that can't be checked, a browser
-// gets the page for a failure.
-func requireSignIn(s auth.SessionStore, base handler.Base) func(http.Handler) http.Handler {
-	return auth.RequireAuth(s, base.Root, auth.TryLater(func(w http.ResponseWriter) {
+// requireSignIn lets in who is signed in, and sends everybody else to the
+// sign-in page at root. When that can't be checked, a browser gets the page for a
+// failure, with the links of base.
+func requireSignIn(s auth.SessionStore, root string, base handler.Base) func(http.Handler) http.Handler {
+	return auth.RequireAuth(s, root, auth.TryLater(func(w http.ResponseWriter) {
 		handler.ErrorPage(w, base.Templates, "500.html", http.StatusServiceUnavailable, "database unavailable", base.AssetVer, base.Root)
 	}))
 }
@@ -61,13 +71,14 @@ func requireSignIn(s auth.SessionStore, base handler.Base) func(http.Handler) ht
 // process shared. Production builds one router, so only tests saw another
 // router's page, and they raced on the variable.
 //
-// root is that of the pages mounted on it, for the links of the error pages.
+// root is that of the pages mounted on it, for the links of the error pages at or
+// below it.
 func newRouter(healthy healthCheck, templates map[string]*template.Template, root string) *chi.Mux {
 	r := chi.NewRouter()
 
 	assetVer := assetVersion()
-	render := func(w http.ResponseWriter, name string, status int, fallback string) {
-		handler.ErrorPage(w, templates, name, status, fallback, assetVer, root)
+	render := func(w http.ResponseWriter, r *http.Request, name string, status int, fallback string) {
+		handler.ErrorPage(w, templates, name, status, fallback, assetVer, rootAt(root, r.URL.Path))
 	}
 
 	// Recovery middleware — must be first so it wraps all other middleware
@@ -90,7 +101,7 @@ func newRouter(healthy healthCheck, templates map[string]*template.Template, roo
 						http.Error(w, "Internal Server Error", http.StatusInternalServerError)
 					}
 				}()
-				render(w, "500.html", http.StatusInternalServerError, "Internal Server Error")
+				render(w, r, "500.html", http.StatusInternalServerError, "Internal Server Error")
 			}()
 			next.ServeHTTP(w, r)
 		})
@@ -155,7 +166,7 @@ func newRouter(healthy healthCheck, templates map[string]*template.Template, roo
 	})
 
 	r.NotFound(func(w http.ResponseWriter, r *http.Request) {
-		render(w, "404.html", http.StatusNotFound, "Page not found")
+		render(w, r, "404.html", http.StatusNotFound, "Page not found")
 	})
 
 	return r
