@@ -11,3 +11,4 @@
 - 2026-12-22 23:05 T4 fix round: tests ab5b497; build started
 - 2026-12-22 23:07 T1 tests 9082cd6; build started. Found on the way: several that open a new data file at once refuse each other; mended in T1 as a commit of its own
 - 2026-12-22 23:10 T4 fix round built 9ef027e, gate 6 of 6; tried by the lead: the exception's last second in UTC, from New York too, the fourth of three messages, a setting left out, self-hosted without limits
+- 2026-12-22 23:14 T4 done: gates passed at e3b5ea5
