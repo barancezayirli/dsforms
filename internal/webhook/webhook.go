@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log"
 	"net"
 	"net/http"
 	"syscall"
@@ -16,14 +17,26 @@ import (
 
 // Sender sends webhook notifications via HTTP POST.
 type Sender struct {
-	Client *http.Client
+	Client  *http.Client
+	guarded bool // see NewGuardedSender
 }
+
+// limit is how long one webhook has, from the lookup of its name to the answer.
+const limit = 5 * time.Second
 
 // NewSender creates a Sender with a 5-second timeout.
 func NewSender() *Sender {
 	return &Sender{
-		Client: &http.Client{Timeout: 5 * time.Second},
+		Client: &http.Client{Timeout: limit, Transport: transport()},
 	}
+}
+
+// transport is a copy of the default one that keeps no connection: on a kept one,
+// net/http writes what the other side sends unasked to the log, in its words.
+func transport() *http.Transport {
+	t := http.DefaultTransport.(*http.Transport).Clone()
+	t.DisableKeepAlives = true
+	return t
 }
 
 var errCircles = errors.New("it was passed on to another address too many times")
@@ -62,6 +75,10 @@ func reason(err error) string {
 	var cert *tls.CertificateVerificationError
 	var timed interface{ Timeout() bool }
 	switch {
+	case errors.Is(err, errRefused):
+		return errRefused.Error()
+	case errors.Is(err, errUnread):
+		return errUnread.Error()
 	case errors.Is(err, errCircles):
 		return errCircles.Error()
 	case errors.As(err, &timed) && timed.Timeout():
@@ -87,6 +104,16 @@ func (s *Sender) Send(form store.Form, sub store.Submission) error {
 // address that answered by sending us on with 302 or 303, so that nobody can
 // tell for sure that the message was taken.
 func (s *Sender) Try(form store.Form, sub store.Submission) (sentOn bool, err error) {
+	sentOn, err = s.try(form, sub)
+	if err != nil && s.guarded {
+		// Whoever chose the address would learn from the reason what stands there.
+		log.Printf("webhook of form %s: %v", form.ID, err)
+		return false, errUntold
+	}
+	return sentOn, err
+}
+
+func (s *Sender) try(form store.Form, sub store.Submission) (sentOn bool, err error) {
 	if form.WebhookURL == "" {
 		return false, nil
 	}

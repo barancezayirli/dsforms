@@ -435,6 +435,7 @@ func TestEverythingInTheBackgroundIsCounted(t *testing.T) { // F7, decided 6
 		"stop.go":                         "it does the stopping",
 		"internal/underway/underway.go":   "it does the counting",
 		"internal/postbox/postbox.go":     "it is for tests alone",
+		"internal/ownnet/resolver.go":     "it is for tests alone",
 		"internal/handler/tokens_made.go": "it only forgets a token that is in memory",
 	}
 	for _, folder := range astcheck.Folders(t, ".") {
