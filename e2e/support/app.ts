@@ -85,8 +85,25 @@ const settings = (folder: string, port: number, mail: StartOptions['mail']): Rec
   }),
 });
 
-/** The program ended because something else had its port. */
-class PortTaken extends Error {}
+/** Something else has the port. */
+export class PortTaken extends Error {}
+
+/** Does `start` on a port that `pickPort` proposes, and on another when that one was taken, five at most. */
+export async function onAPort<T>(pickPort: () => Promise<number>, start: (port: number) => Promise<T>): Promise<T> {
+  const tried: number[] = [];
+  let last = '';
+  while (tried.length < PORT_TRIES) {
+    const port = await pickPort();
+    tried.push(port);
+    try {
+      return await start(port);
+    } catch (err) {
+      if (!(err instanceof PortTaken)) throw err;
+      last = err.message;
+    }
+  }
+  throw new Error(`every port tried was taken: ${tried.join(', ')}. The last time: ${last}`);
+}
 
 /**
  * Starts the program and resolves once it answers. When it can't, nothing of it is left, and the error holds the
@@ -95,24 +112,11 @@ class PortTaken extends Error {}
  * A port that was free can be taken before the program listens on it, by any outgoing connection. Then the program is
  * started anew on another. However else it ends, it is not tried again.
  */
-export async function startApp({ pickPort = freePort, ...options }: StartOptions): Promise<App> {
-  const tried: number[] = [];
-  let last = '';
-  while (tried.length < PORT_TRIES) {
-    const port = await pickPort();
-    tried.push(port);
-    if (await taken(port)) {
-      last = 'something already answers there';
-      continue;
-    }
-    try {
-      return await startOn(port, options);
-    } catch (err) {
-      if (!(err instanceof PortTaken)) throw err;
-      last = err.message;
-    }
-  }
-  throw new Error(`every port tried was taken: ${tried.join(', ')}. The last time: ${last}`);
+export function startApp({ pickPort = freePort, ...options }: StartOptions): Promise<App> {
+  return onAPort(pickPort, async (port) => {
+    if (await taken(port)) throw new PortTaken('something already answers there');
+    return startOn(port, options);
+  });
 }
 
 async function startOn(port: number, { binary, deadlineMs = 30_000, mail, env }: Omit<StartOptions, 'pickPort'>): Promise<App> {
