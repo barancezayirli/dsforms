@@ -18,7 +18,7 @@ func needed() map[string]string {
 		"SECRET_KEY": "test-secret-key-32-chars-long!!", "BASE_URL": "https://forms.example",
 		"SMTP_HOST": "smtp.example.com", "SMTP_FROM": "Formward <noreply@forms.example>",
 		"TERMS_URL": "https://example.com/terms", "PRIVACY_URL": "https://example.com/privacy",
-		"OWN_ADDRESSES": "203.0.113.7",
+		"OWN_ADDRESSES": "203.0.113.7", "CONTACT_EMAIL": "hello@forms.example",
 	}
 }
 
@@ -120,6 +120,18 @@ func TestAnAddressOfTheTermsIsOneABrowserOpens(t *testing.T) { // ORG-D9
 				t.Errorf("ORG-D9 %s=%q is not refused by name: %q", name, value, refused)
 			}
 		}
+	}
+}
+
+func TestTheContactAddressIsOne(t *testing.T) { // ORG-D6
+	for _, value := range []string{"nobody", "one@forms.example two@forms.example", "@forms.example", "hello@"} {
+		if _, _, refused := hostedWith(t, map[string]string{"CONTACT_EMAIL": value}); !strings.Contains(refused, "CONTACT_EMAIL") {
+			t.Errorf("ORG-D6 CONTACT_EMAIL=%q is not refused by name: %q", value, refused)
+		}
+	}
+	cfg, _, refused := hostedWith(t, map[string]string{"CONTACT_EMAIL": " Formward <hello@forms.example> "})
+	if refused != "" || cfg.Hosted.Contact != "hello@forms.example" {
+		t.Errorf("ORG-D6 the address is %q, %q", cfg.Hosted.Contact, refused)
 	}
 }
 

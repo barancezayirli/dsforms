@@ -412,6 +412,7 @@ var ofTheService = map[string]string{
 	"TERMS_URL":     "an install has no sign-up, so nobody accepts anything there",
 	"PRIVACY_URL":   "as TERMS_URL",
 	"OWN_ADDRESSES": "whoever runs an install makes its webhooks",
+	"CONTACT_EMAIL": "an install has no plan to ask more of",
 }
 
 var (
