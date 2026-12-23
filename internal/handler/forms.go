@@ -6,15 +6,14 @@ import (
 	"fmt"
 	"log"
 	"net/http"
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
 	"time"
-	"unicode"
 
 	"github.com/barancezayirli/formward/internal/flash"
 	"github.com/barancezayirli/formward/internal/screen"
+	"github.com/barancezayirli/formward/internal/sender"
 	"github.com/barancezayirli/formward/internal/store"
 	"github.com/barancezayirli/formward/internal/urlsafe"
 	"github.com/go-chi/chi/v5"
@@ -73,7 +72,7 @@ type formNewData struct {
 
 // NameFocus says whether the focus starts on the name: on a new page, and when
 // the name is the first mistake.
-func (d formNewData) NameFocus() bool { return len(d.mistakes) == 0 || d.First("name") }
+func (d formNewData) NameFocus() bool { return d.FirstOrNone("name") }
 
 // formEditData holds the data passed to form_edit.html.
 type formEditData struct {
@@ -119,31 +118,6 @@ func (d formEditData) DeleteQuestion() string {
 }
 
 // The question before something with a name is deleted, and what goes with it.
-
-// isolate sets a text that a person typed apart from the sentence around it, so
-// that each keeps its own direction. It is for where no <bdi> can stand: an
-// attribute, such as the words of a question.
-// Signs of direction in the text are dropped, so that none reaches past it.
-func isolate(typed string) string { return "\u2068" + turns.ReplaceAllString(typed, "") + "\u2069" }
-
-// turns are the characters that change the direction of what comes after them.
-var turns = regexp.MustCompile("[\u061C\u200E\u200F\u202A-\u202E\u2066-\u2069]")
-
-// isBlank is what counts as nothing where something is needed. The script has
-// the same list, in static/question.js.
-func isBlank(r rune) bool { return unicode.IsSpace(r) || r == '\uFEFF' }
-
-func trimBlank(s string) string { return strings.TrimFunc(s, isBlank) }
-
-func blank(s string) bool { return trimBlank(s) == "" }
-
-// deleteTitle heads the question before the noun called name is deleted.
-func deleteTitle(name, noun string) string {
-	if name == "" {
-		return "Delete this " + noun + "?"
-	}
-	return "Delete " + isolate(name) + "?"
-}
 
 // whatGoes picks the sentence about what a delete takes with it, by how many
 // there are: none, a number that is unknown, one, or many, where %s is the number.
@@ -282,7 +256,7 @@ func typedForm(r *http.Request) store.Form {
 // being saved.
 func checkForm(f store.Form) (store.Form, mistakes) {
 	var wrong mistakes
-	if blank(f.Name) {
+	if sender.Blank(f.Name) {
 		wrong = append(wrong, mistake{"name", "Form name is required."})
 	}
 	// A stored redirect is also the allowlist for _redirect on this form, so a
@@ -321,23 +295,9 @@ func (h *AdminHandler) CreateForm(w http.ResponseWriter, r *http.Request) {
 	http.Redirect(w, r, "/admin/forms/"+f.ID+"/edit", http.StatusFound)
 }
 
-// storedForm reads the form of the address, and answers when it can't.
-func (h *AdminHandler) storedForm(w http.ResponseWriter, r *http.Request) (store.Form, bool) {
-	f, err := h.Store.GetForm(chi.URLParam(r, "id"))
-	switch {
-	case errors.Is(err, store.ErrNotFound):
-		h.NotFound(w, r)
-	case err != nil:
-		h.broke(w, fmt.Errorf("form settings: %w", err))
-	default:
-		return f, true
-	}
-	return store.Form{}, false
-}
-
 // EditFormPage renders the form edit page.
 func (h *AdminHandler) EditFormPage(w http.ResponseWriter, r *http.Request) {
-	if f, ok := h.storedForm(w, r); ok {
+	if f, ok := h.readForm(w, r, chi.URLParam(r, "id")); ok {
 		h.Render(w, "form_edit.html", h.settings(w, r, f, nil))
 	}
 }

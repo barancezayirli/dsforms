@@ -122,7 +122,7 @@ var inQuotes = regexp.MustCompile(`^"(?:[^"\\]|\\.)*"$`)
 
 // NameBefore is the name in s before the address at i, without quotes around it.
 func NameBefore(s string, i int) string {
-	name := strings.TrimSpace(s[:i])
+	name := TrimBlank(s[:i])
 	if !inQuotes.MatchString(name) {
 		return name
 	}

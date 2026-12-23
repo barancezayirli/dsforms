@@ -84,6 +84,34 @@ func TestTheButtonOfAnEmailOpensThatMessage(t *testing.T) {
 	t.Error("no email is about the first message")
 }
 
+// A name of nothing but a byte order mark, which nobody can see, is no name: not in
+// the email about a message, not for the reply, and not on a waitlist.
+func TestANameThatNobodyCanSeeIsNoName(t *testing.T) { // S3
+	t.Parallel()
+	r, s, box, _ := mailRouter(t)
+	if err := errors.Join(s.CreateForm(store.Form{ID: "f1", Name: "Contact", EmailTo: "me@example.com"}), s.CreateWaitlist(store.Waitlist{ID: "wl", Name: "Places"})); err != nil {
+		t.Fatal(err)
+	}
+	typed := url.Values{"name": {"\uFEFF"}, "email": {"ada@example.com"}, "message": {"The one I mean"}}
+	must(t, newVisitor(t, r).post("/f/f1", typed), http.StatusFound)
+	must(t, newVisitor(t, r).post("/w/wl", typed), http.StatusFound)
+	e := box.Wait(t, 1)[0].Open(t)
+	if !strings.Contains(e.Text, "A new message in Contact") || strings.Contains(e.Text, "wrote to you") {
+		t.Errorf("S3 the email names somebody without a name: %.300q", e.Text)
+	}
+	page := mainOf(pressed(t, r, e, 0))
+	if got := sender(page); got != "ada@example.com" {
+		t.Errorf("S3 the message is from %q, want ada@example.com", got)
+	}
+	if to := hrefs(page, "Reply"); !slices.Equal(to, []string{"mailto:ada@example.com"}) {
+		t.Errorf("S3 the way to reply is %q, and the page is %.600q", to, page.words)
+	}
+	people := mainOf(must(t, admin(t, r).get("/admin/waitlists/wl"), http.StatusOK))
+	if got := sender(people); got != "ada@example.com" {
+		t.Errorf("S3 the person on the waitlist is %q, want ada@example.com", got)
+	}
+}
+
 // GRD-AC36: a message that was held first is told about when it is let through.
 func TestTheButtonOpensAMessageThatWasHeld(t *testing.T) {
 	t.Parallel()

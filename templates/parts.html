@@ -75,8 +75,14 @@
      panel), Dot (the mark of a row, in place of the initial), Head ("h1" or
      "h2": the name heads what follows) and Large; Plain (the name without a
      mark or an initial). With Href: InPlace (app.js puts it beside the list,
-     not over it), Current (it is the one that is open) and Focus */}}
+     not over it), Current (it is the one that is open) and Focus.
+     Row: the initial (Initial) and the name alone, cut to one line, for the
+     first line of a row that is one link; Unread marks both */}}
 {{define "person"}}
+{{if .Row}}
+<span class="person-face {{if .Unread}}person-unread{{end}}" aria-hidden="true">{{.Initial}}</span>
+<span dir="auto" class="person-name truncate {{if .Unread}}recent-unread{{end}}">{{.Name}}</span>
+{{else}}
 <div class="person">
   {{if .Plain}}{{else if .Dot}}<span class="unread-dot" aria-hidden="true"></span>{{else}}<span class="person-face {{if .Large}}person-face-lg{{end}} {{if .Unread}}person-unread{{end}}" aria-hidden="true">{{initial .Name}}</span>{{end}}
   <div class="person-text">
@@ -87,6 +93,7 @@
     {{with .Email}}<span dir="auto" class="person-email {{if $.Href}}truncate{{end}}">{{breakable .}}</span>{{end}}
   </div>
 </div>
+{{end}}
 {{end}}
 
 {{/* number: Label, Value, Delta (the change beside it), Sub, Accent, Link (where

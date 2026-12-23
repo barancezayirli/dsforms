@@ -2,7 +2,6 @@ package handler
 
 import (
 	"errors"
-	"fmt"
 	"log"
 	"net/http"
 	"strings"
@@ -116,15 +115,7 @@ type submissionDetailData struct {
 // readSubmission reads one message, and answers when there is none.
 func (h *AdminHandler) readSubmission(w http.ResponseWriter, r *http.Request, id string) (store.Submission, bool) {
 	sub, err := h.Store.GetSubmission(id)
-	switch {
-	case errors.Is(err, store.ErrNotFound):
-		h.NotFound(w, r)
-		return store.Submission{}, false
-	case err != nil:
-		h.broke(w, fmt.Errorf("get submission %s: %w", id, err))
-		return store.Submission{}, false
-	}
-	return sub, true
+	return found(&h.Base, w, r, "submission "+id, sub, err)
 }
 
 // SubmissionDetail renders a single submission detail page and auto-marks it read.

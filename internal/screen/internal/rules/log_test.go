@@ -1,27 +1,14 @@
 package rules
 
 import (
-	"bytes"
-	"log"
 	"strings"
 	"testing"
+
+	"github.com/barancezayirli/formward/internal/ownprocess"
 )
 
-// captureLog redirects the standard logger for the duration of fn.
-//
-// Not parallel: it swaps a package-global in the log package. That is the reason
-// this file has no t.Parallel() anywhere, and why it is a separate file — so the
-// constraint is visible rather than something a future test in rules_test.go
-// trips over.
-func captureLog(t *testing.T, fn func()) string {
-	t.Helper()
-	var buf bytes.Buffer
-	old := log.Writer()
-	log.SetOutput(&buf)
-	t.Cleanup(func() { log.SetOutput(old) })
-	fn()
-	return buf.String()
-}
+// The tests of this file read the log, which the program has one of. So none of
+// them is in parallel, and they have a file of their own.
 
 // TestMatchLogsOnlyForAGenuinelyUnknownType pins the sentinel at the bottom of
 // matches().
@@ -39,7 +26,7 @@ func TestMatchLogsOnlyForAGenuinelyUnknownType(t *testing.T) {
 	data := map[string]string{"email": "jane@real.com"}
 
 	t.Run("a valid email rule that does not match is silent", func(t *testing.T) {
-		out := captureLog(t, func() {
+		out := ownprocess.Logged(func() {
 			Match([]Rule{{ID: "R1", Kind: KindBlock, Type: TypeEmail, Value: "bot@spam.example"}}, data, "1.2.3.4")
 		})
 		if out != "" {
@@ -48,7 +35,7 @@ func TestMatchLogsOnlyForAGenuinelyUnknownType(t *testing.T) {
 	})
 
 	t.Run("a valid domain rule that does not match is silent", func(t *testing.T) {
-		out := captureLog(t, func() {
+		out := ownprocess.Logged(func() {
 			Match([]Rule{{ID: "R2", Kind: KindBlock, Type: TypeDomain, Value: "spam.example"}}, data, "1.2.3.4")
 		})
 		if out != "" {
@@ -57,7 +44,7 @@ func TestMatchLogsOnlyForAGenuinelyUnknownType(t *testing.T) {
 	})
 
 	t.Run("valid ip and cidr rules that do not match are silent", func(t *testing.T) {
-		out := captureLog(t, func() {
+		out := ownprocess.Logged(func() {
 			Match([]Rule{
 				{ID: "R3", Kind: KindBlock, Type: TypeIP, Value: "203.0.113.9"},
 				{ID: "R4", Kind: KindBlock, Type: TypeCIDR, Value: "198.51.100.0/24"},
@@ -69,7 +56,7 @@ func TestMatchLogsOnlyForAGenuinelyUnknownType(t *testing.T) {
 	})
 
 	t.Run("an unknown type still logs", func(t *testing.T) {
-		out := captureLog(t, func() {
+		out := ownprocess.Logged(func() {
 			Match([]Rule{{ID: "R5", Kind: KindBlock, Type: "nonsense", Value: "x"}}, data, "1.2.3.4")
 		})
 		if !strings.Contains(out, "R5") || !strings.Contains(out, "nonsense") {

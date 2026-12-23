@@ -11,13 +11,13 @@ import (
 	"slices"
 	"strings"
 	"testing"
-	"time"
+
+	"github.com/go-chi/chi/v5"
 
 	"github.com/barancezayirli/formward/internal/auth"
 	"github.com/barancezayirli/formward/internal/mcpserver"
 	"github.com/barancezayirli/formward/internal/store"
 	"github.com/barancezayirli/formward/testdata/upgrade/support"
-	"github.com/go-chi/chi/v5"
 )
 
 func setupTokens(t *testing.T) (*store.Store, *chi.Mux) {
@@ -93,8 +93,8 @@ func setupTokensRealForm(t *testing.T) (*store.Store, *chi.Mux) {
 		Base: Base{
 			Nav: s2, SecretKey: testSecretKey, BaseURL: "https://example.com",
 			Templates: map[string]*template.Template{
-				"tokens.html":    realTemplates(t)["tokens.html"],
-				"token_new.html": realTemplates(t)["token_new.html"],
+				"tokens.html":    allTemplates(t)["tokens.html"],
+				"token_new.html": allTemplates(t)["token_new.html"],
 			},
 		},
 	}
@@ -106,35 +106,6 @@ func setupTokensRealForm(t *testing.T) (*store.Store, *chi.Mux) {
 		rt.Post("/admin/tokens", th.Create)
 	})
 	return s2, mux
-}
-
-func doTokenRequest(t *testing.T, s *store.Store, r *chi.Mux, method, path, body string) *httptest.ResponseRecorder {
-	t.Helper()
-	return doTokenRequestAs(t, s, r, "admin", method, path, body)
-}
-
-func doTokenRequestAs(t *testing.T, s *store.Store, r *chi.Mux, username, method, path, body string) *httptest.ResponseRecorder {
-	t.Helper()
-	u, err := s.GetUserByUsername(username)
-	if err != nil {
-		t.Fatalf("GetUserByUsername(%s): %v", username, err)
-	}
-	token, err := s.CreateSession(u, 30*24*time.Hour)
-	if err != nil {
-		t.Fatalf("CreateSession: %v", err)
-	}
-
-	var req *http.Request
-	if body != "" {
-		req = httptest.NewRequest(method, path, strings.NewReader(body))
-		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	} else {
-		req = httptest.NewRequest(method, path, nil)
-	}
-	req.AddCookie(auth.CreateSessionCookie(token, "https://example.com"))
-	w := httptest.NewRecorder()
-	r.ServeHTTP(w, req)
-	return w
 }
 
 // TestCreateTokenRejectsBadInput. Every refusal re-renders the page with a
@@ -157,7 +128,7 @@ func TestCreateTokenRejectsBadInput(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			s, r := setupTokensRealForm(t)
-			w := doTokenRequest(t, s, r, "POST", "/admin/tokens", tt.form.Encode())
+			w := doAdminRequest(t, s, r, "POST", "/admin/tokens", tt.form.Encode())
 
 			if w.Code != http.StatusOK {
 				t.Fatalf("status = %d, want 200 with an error on the page", w.Code)
@@ -195,9 +166,9 @@ func TestTokenPageOnlyListsYourOwnTokens(t *testing.T) {
 	if _, _, err := s.CreateAPIToken(colleague.ID, "their-laptop", []string{"read"}, nil, 0); err != nil {
 		t.Fatalf("CreateAPIToken: %v", err)
 	}
-	doTokenRequest(t, s, r, "POST", "/admin/tokens", url.Values{"name": {"my-laptop"}, "scopes": {"read"}}.Encode())
+	doAdminRequest(t, s, r, "POST", "/admin/tokens", url.Values{"name": {"my-laptop"}, "scopes": {"read"}}.Encode())
 
-	w := doTokenRequest(t, s, r, "GET", "/admin/tokens", "")
+	w := doAdminRequest(t, s, r, "GET", "/admin/tokens", "")
 	body := w.Body.String()
 	if !strings.Contains(body, "my-laptop") {
 		t.Error("your own token is not listed")
@@ -220,7 +191,7 @@ func TestDeleteTokenRevokesYourOwn(t *testing.T) {
 		t.Fatalf("CreateAPIToken: %v", err)
 	}
 
-	w := doTokenRequest(t, s, r, "POST", "/admin/tokens/"+tok.ID+"/delete", "")
+	w := doAdminRequest(t, s, r, "POST", "/admin/tokens/"+tok.ID+"/delete", "")
 	if w.Code != http.StatusSeeOther && w.Code != http.StatusFound {
 		t.Fatalf("status = %d, want a redirect back to the page", w.Code)
 	}
@@ -243,7 +214,7 @@ func TestDeleteTokenCannotRevokeAnothersToken(t *testing.T) {
 	}
 
 	// admin is signed in and posts the victim's token id.
-	doTokenRequest(t, s, r, "POST", "/admin/tokens/"+tok.ID+"/delete", "")
+	doAdminRequest(t, s, r, "POST", "/admin/tokens/"+tok.ID+"/delete", "")
 
 	if _, err := s.GetAPIToken(raw); err != nil {
 		t.Errorf("another user's token was revoked through the admin page: %v", err)
@@ -262,7 +233,7 @@ func TestDeleteTokenCannotRevokeAnothersToken(t *testing.T) {
 func TestTokenFormOffersEveryScope(t *testing.T) {
 	t.Parallel()
 
-	tmpl, ok := realTemplates(t)["token_new.html"]
+	tmpl, ok := allTemplates(t)["token_new.html"]
 	if !ok {
 		t.Fatal("token_new.html is not in Pages")
 	}
@@ -319,7 +290,7 @@ func TestTokenListReportsUseAndScopes(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	body := doTokenRequest(t, s, r, "GET", "/admin/tokens", "").Body.String()
+	body := doAdminRequest(t, s, r, "GET", "/admin/tokens", "").Body.String()
 
 	if !strings.Contains(body, "unused:read:Never") {
 		t.Errorf("an unused token does not say so: %.400q", body)
@@ -346,7 +317,7 @@ func TestNewTokenPageServesBothPresentations(t *testing.T) {
 	s, r := setupTokens(t)
 
 	t.Run("full page without the header", func(t *testing.T) {
-		w := doTokenRequest(t, s, r, "GET", "/admin/tokens/new", "")
+		w := doAdminRequest(t, s, r, "GET", "/admin/tokens/new", "")
 		if w.Code != http.StatusOK {
 			t.Fatalf("status = %d, want 200", w.Code)
 		}
@@ -360,10 +331,8 @@ func TestNewTokenPageServesBothPresentations(t *testing.T) {
 	})
 
 	t.Run("fragment with X-Fragment", func(t *testing.T) {
-		admin, _ := s.GetUserByUsername("admin")
-		token, _ := s.CreateSession(admin, 30*24*time.Hour)
 		req := httptest.NewRequest("GET", "/admin/tokens/new", nil)
-		req.AddCookie(auth.CreateSessionCookie(token, "https://example.com"))
+		req.AddCookie(loginCookie(t, s))
 		req.Header.Set("X-Fragment", "1")
 		w := httptest.NewRecorder()
 		r.ServeHTTP(w, req)
@@ -384,7 +353,7 @@ func TestNewTokenPageServesBothPresentations(t *testing.T) {
 		// The two presentations share one scope list, so neither can quietly
 		// offer fewer powers than the other.
 		for _, scope := range mcpserver.AllScopes {
-			page := doTokenRequest(t, s, r, "GET", "/admin/tokens/new", "").Body.String()
+			page := doAdminRequest(t, s, r, "GET", "/admin/tokens/new", "").Body.String()
 			if !strings.Contains(page, string(scope)) {
 				t.Errorf("the page form does not offer %q", scope)
 			}
@@ -416,7 +385,7 @@ func TestRefusedCreationComesBackOnTheForm(t *testing.T) {
 	s, r := setupTokensRealForm(t)
 
 	form := url.Values{"name": {"laptop"}, "scopes": {"wirte"}}
-	w := doTokenRequest(t, s, r, "POST", "/admin/tokens", form.Encode())
+	w := doAdminRequest(t, s, r, "POST", "/admin/tokens", form.Encode())
 	if w.Code != http.StatusOK {
 		t.Fatalf("status = %d, want 200", w.Code)
 	}
@@ -510,7 +479,7 @@ func tickedScopes(t *testing.T, body string) map[string]bool {
 func TestTokenFormStatesWhatEachScopeRisks(t *testing.T) {
 	t.Parallel()
 
-	tmpl := realTemplates(t)["token_new.html"]
+	tmpl := allTemplates(t)["token_new.html"]
 	data := tokenFormData{
 		PageData:     PageData{Title: "New API token", Active: "tokens"},
 		accessFields: newAccessFields(accessChoice{Scopes: []string{"read"}}, nil),

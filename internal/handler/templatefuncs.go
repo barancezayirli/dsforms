@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"html"
 	"html/template"
+	"regexp"
 	"strings"
 
 	"github.com/barancezayirli/formward/internal/redact"
@@ -81,4 +82,21 @@ func dict(pairs ...any) (map[string]any, error) {
 func breakable(typed string) template.HTML {
 	// Escaped here, and only then given the one element of ours.
 	return template.HTML(strings.ReplaceAll(template.HTMLEscapeString(typed), "@", "@<wbr>"))
+}
+
+// isolate sets a text that a person typed apart from the sentence around it, so
+// that each keeps its own direction. It is for where no <bdi> can stand: an
+// attribute, such as the words of a question.
+// Signs of direction in the text are dropped, so that none reaches past it.
+func isolate(typed string) string { return "\u2068" + turns.ReplaceAllString(typed, "") + "\u2069" }
+
+// turns are the characters that change the direction of what comes after them.
+var turns = regexp.MustCompile("[\u061C\u200E\u200F\u202A-\u202E\u2066-\u2069]")
+
+// deleteTitle heads the question before the noun called name is deleted.
+func deleteTitle(name, noun string) string {
+	if name == "" {
+		return "Delete this " + noun + "?"
+	}
+	return "Delete " + isolate(name) + "?"
 }

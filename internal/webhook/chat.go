@@ -1,6 +1,8 @@
 package webhook
 
 import (
+	"maps"
+	"slices"
 	"sort"
 	"strings"
 	"unicode/utf16"
@@ -62,7 +64,7 @@ func fit(typed string, most int, write func(string) string, end string) string {
 // without a value is not shown, and either service refuses it.
 func filled(data map[string]string) []sender.Field {
 	var fields []sender.Field
-	for _, name := range sortedKeys(data) {
+	for _, name := range slices.Sorted(maps.Keys(data)) {
 		value := data[name]
 		if strings.TrimSpace(value) == "" {
 			continue

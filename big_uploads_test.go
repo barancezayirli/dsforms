@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"fmt"
 	"io"
-	"log"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -14,6 +13,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/barancezayirli/formward/internal/ownprocess"
 )
 
 func TestAPostWithFilesMayBeTenMegabytes(t *testing.T) { // GRD-AC51, T17-2, T17-5
@@ -93,9 +94,7 @@ func TestNothingOfAPostStays(t *testing.T) { // GRD-AC51, GRD-AC50, T17-2, T17-4
 	if os.TempDir() != temp {
 		t.Fatal("the temporary folder is not named by TMPDIR here, so this tests nothing")
 	}
-	logged, before := &logBuffer{}, log.Writer()
-	log.SetOutput(logged)
-	t.Cleanup(func() { log.SetOutput(before) })
+	logged := ownprocess.LogOf(t)
 	r, s, places := public(t, nil)
 	var data string
 	if err := s.DB().QueryRow("SELECT file FROM pragma_database_list WHERE name = 'main'").Scan(&data); err != nil {

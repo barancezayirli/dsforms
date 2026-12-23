@@ -138,6 +138,7 @@
   <div class="col-main">
     <div class="card">
       <span class="card-title">By form</span>
+      <p class="card-meta">All time</p>
       {{if .Forms}}
       <div class="list-wrap">
         <table class="list">
@@ -178,8 +179,7 @@
         {{range .Recent}}
         <a class="recent-row rule-b" data-live="row-{{.ID}}" href="/admin/forms/{{.FormID}}/submissions/{{.ID}}" data-drawer>
           <span class="recent-top">
-            <span class="person-face {{if not .Read}}person-unread{{end}}" aria-hidden="true">{{.Initial}}</span>
-            <span dir="auto" class="person-name truncate {{if not .Read}}recent-unread{{end}}">{{.Name}}</span>
+            {{template "person" (dict "Row" true "Initial" .Initial "Name" .Name "Unread" (not .Read))}}
             <span class="dim nowrap">{{.Age}}</span>
           </span>
           {{if .Preview}}<span dir="auto" class="muted truncate recent-line">{{.Preview}}</span>{{end}}

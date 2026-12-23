@@ -419,9 +419,5 @@ func (h *QuarantineHandler) formNames() (map[string]string, bool) {
 		log.Printf("quarantine: list forms: %v", err)
 		return nil, true
 	}
-	names := make(map[string]string, len(forms))
-	for _, f := range forms {
-		names[f.ID] = f.Name
-	}
-	return names, false
+	return store.FormNames(forms), false
 }

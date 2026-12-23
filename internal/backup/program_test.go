@@ -11,7 +11,6 @@ import (
 	"os/exec"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/barancezayirli/formward/internal/store"
 )
@@ -124,15 +123,4 @@ func (p *program) does(what string) error {
 // writeForm is one write, which can be found again by its id.
 func writeForm(s *store.Store, id string) error {
 	return s.CreateForm(store.Form{ID: id, Name: id})
-}
-
-// within is what comes in a minute, far more than any of this takes.
-func within[T any](t *testing.T, from <-chan T, what string) (got T) {
-	t.Helper()
-	select {
-	case got = <-from:
-	case <-time.After(time.Minute):
-		t.Fatalf("F6 after a minute there is no end of %s", what)
-	}
-	return got
 }

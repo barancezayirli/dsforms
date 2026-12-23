@@ -140,6 +140,10 @@ test.describe('brokenWords', () => {
     ['a short word beside a short name', row('Contact'), []],
     ['a short word that a long name has pressed to nothing', row('w'.repeat(200)), ['just', 'now']],
     ['the same where it keeps its width, and the name, which has to break', row('w'.repeat(200), '.when { white-space: nowrap }'), []],
+    ['an address that breaks after its "@"', row(`${'a'.repeat(25)}@${'b'.repeat(20)}.example`, '.when { display: none } .part { display: inline-block }').replace(/a+@/, '<span class="part">$&</span>'), []],
+    ['an address that breaks within the part that has room', row(`ada@${'b'.repeat(30)}.example`, '.when { display: none }'), [`${'b'.repeat(30)}.example`]],
+    ['an address in a cell that the next one has pressed', row('ada@example.org', 'table { width: 380px; table-layout: fixed } td { display: table-cell; width: auto } td:first-child { width: 40px } .when { display: none }').replace('</tr>', '<td></td></tr>'), ['ada@example.org']],
+    ['an address in a narrow box of a cell with room', row('ada@example.org', 'span { max-width: 60px } .when { display: none }'), ['ada@example.org']],
     ['a line that ends after a hyphen', row(`${'a'.repeat(25)}-${'b'.repeat(25)}`, '.when { display: none }'), []],
   ] as const) {
     test(`GRD-AC32: ${what}: ${words.length ? 'named' : 'nothing is wrong'}`, async ({ page: at }) => {
@@ -148,6 +152,11 @@ test.describe('brokenWords', () => {
       expect(found.map((f) => /"(.*?)"/.exec(f)![1])).toEqual(words);
     });
   }
+  test('GRD-AC27: a name that breaks at its hyphen though it has room is named where names are looked at', async ({ page: at }) => {
+    await at.setContent(row('Anna-Maria', 'span { max-width: 60px } .when { display: none }'));
+    expect(await brokenWords(at.locator('main'))).toEqual([]);
+    expect((await brokenWords(at.locator('main'), { whole: true })).map((f) => /"(.*?)"/.exec(f)![1])).toEqual(['Anna-Maria']);
+  });
 });
 
 test.describe('expectFitForAFinger', () => {

@@ -1,9 +1,20 @@
 package main
 
 import (
+	"bytes"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
 	"net/url"
 	"strings"
 	"testing"
+	"time"
+
+	"github.com/barancezayirli/formward/internal/handler"
+	"github.com/barancezayirli/formward/internal/letter"
+	"github.com/barancezayirli/formward/internal/mail"
+	"github.com/barancezayirli/formward/internal/postbox"
+	"github.com/barancezayirli/formward/testdata/upgrade/support"
 )
 
 func TestBlankIsTheSameWhereverSomethingIsNeeded(t *testing.T) { // GRD-AC27, GRD-AC28, decided for T13: N4
@@ -37,5 +48,78 @@ func TestBlankIsTheSameWhereverSomethingIsNeeded(t *testing.T) { // GRD-AC27, GR
 	}
 	if all := broadcastsOf(t, s); len(all) != 0 {
 		t.Errorf("GRD-AC27 %d emails were sent", len(all))
+	}
+}
+
+// A name of nothing that anybody can see is no name wherever a person reads one, and
+// what stands there without a name stands there then too.
+func TestANameOfBlanksIsNoNameWhereverOneIsShown(t *testing.T) { // S3
+	t.Parallel()
+	for what, shown := range map[string]struct {
+		of   func(t *testing.T, blank string) string
+		want string
+	}{
+		"an app that registers": {func(t *testing.T, blank string) string {
+			r, _ := oauthRouter(t, site, true)
+			sent, err := json.Marshal(map[string]any{"client_name": blank, "redirect_uris": []string{"http://127.0.0.1:9/callback"}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			a := must(t, newVisitor(t, r).send(httptest.NewRequest("POST", site+"/oauth/register", bytes.NewReader(sent))), http.StatusCreated)
+			var app struct {
+				Name string `json:"client_name"`
+			}
+			if err := json.Unmarshal([]byte(a.body), &app); err != nil {
+				t.Fatal(err)
+			}
+			return app.Name
+		}, "Unnamed client"},
+		"the token of who marked a message as spam": {func(t *testing.T, blank string) string {
+			r, s, _ := mcpRouter(t)
+			aForm(t, s, "f1", "Contact")
+			accepted(t, s, "f1", "m1", time.Hour, map[string]string{"message": "hello"})
+			owner, err := s.GetUserByUsername("admin")
+			if err != nil {
+				t.Fatal(err)
+			}
+			token, _, err := s.CreateAPIToken(owner.ID, blank, []string{"read", "write"}, nil, 0)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if status, _, err := support.Ask(through(r), site, token, "mark_spam", map[string]any{"submission_id": "m1"}); err != nil || status != http.StatusOK {
+				t.Fatalf("mark_spam is answered %d, %v", status, err)
+			}
+			signals, err := s.SubmissionSignals("m1")
+			if err != nil || len(signals) != 1 {
+				t.Fatalf("there are %d reasons (%v), want 1", len(signals), err)
+			}
+			return signals[0].Match
+		}, "admin"},
+		"the letter in the circle beside a name":            {func(_ *testing.T, blank string) string { return handler.Initial(blank) }, "?"},
+		"the letter in the circle, of a name behind blanks": {func(_ *testing.T, blank string) string { return handler.Initial(blank + "ada") }, "A"},
+		"the sender of an email, from SMTP_FROM": {func(t *testing.T, blank string) string {
+			box := postbox.Open(t)
+			m := &mail.Mailer{Host: box.Host, Port: box.Port, From: blank + " <hello@boxworks.example>", BaseURL: site}
+			if err := m.SendLetter("me@example.com", "Hello", letter.Letter{Title: "Hello"}); err != nil {
+				t.Fatal(err)
+			}
+			from := box.Wait(t, 1)[0].Open(t).From
+			if from.Address != "hello@boxworks.example" {
+				t.Errorf("S3 with the name %+q the email is from %q", blank, from.Address)
+			}
+			return from.Name
+		}, ""},
+		"the title of an email to a waitlist": {func(_ *testing.T, blank string) string {
+			subject, _ := letter.ForWaitlist("Places", blank+"{{name}}", "Hello", letter.Person{Email: "ada@example.com"})
+			return subject
+		}, "Places"},
+	} {
+		t.Run(what, func(t *testing.T) {
+			for _, blank := range []string{" ", "\uFEFF", " \uFEFF\t"} {
+				if got := shown.of(t, blank); got != shown.want {
+					t.Errorf("S3 with the name %+q there stands %+q, want %q", blank, got, shown.want)
+				}
+			}
+		})
 	}
 }

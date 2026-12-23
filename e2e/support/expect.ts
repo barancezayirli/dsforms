@@ -134,11 +134,14 @@ export const stickOut = (part: Locator) =>
 
 /**
  * The words of a part of the page that are broken inside, though they would fit on a line. A line is as wide as the box
- * they stand in, and for a plain word at least half of its entry in a list or its card: a cell that its neighbour has
- * pressed to a few pixels is no reason to break "now". What is longer has to break, as an address of 200 letters does.
+ * they stand in, or as the rest of the cell in a list, which has at least its fair share of the row. For a plain word it is
+ * at least half of its entry or its card: a cell that its neighbour has pressed to a few pixels is no reason to break
+ * "now". What is longer has to break: an address after its "@", and within a part only when that part is too long.
+ * A line may end after a hyphen or a slash, unless `whole` asks for a name in a list to stay on one line
+ * where it has the room.
  */
-export const brokenWords = (part: Locator) =>
-  part.evaluate((el) => {
+export const brokenWords = (part: Locator, { whole: kept = false } = {}) =>
+  part.evaluate((el, kept) => {
     const out: string[] = [];
     const walk = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
     for (let node = walk.nextNode(); node; node = walk.nextNode()) {
@@ -152,6 +155,15 @@ export const brokenWords = (part: Locator) =>
       const around = entry ?? block.closest('.card, .drawer') ?? el;
       const pads = (el: Element) => parseFloat(getComputedStyle(el).paddingLeft) + parseFloat(getComputedStyle(el).paddingRight);
       const half = around.getBoundingClientRect().width / 2;
+      // In a cell of a list it may go on to the end of the cell, or of the cell's fair share of the row.
+      const cell = block.closest('td');
+      let inCell = 0;
+      if (cell) {
+        const [box, inner, row] = [cell.getBoundingClientRect(), getComputedStyle(cell), cell.parentElement!];
+        const left = Math.max(box.left + parseFloat(inner.paddingLeft), block.getBoundingClientRect().left);
+        const share = inner.display === 'table-cell' ? box.left + row.getBoundingClientRect().width / row.children.length : 0;
+        inCell = Math.max(box.right, share) - parseFloat(inner.paddingRight) - left;
+      }
       // What stands beside its label may go to a line of its own, under it.
       const pair = block.closest('.field-grid');
       const wholeLine = !entry && pair ? pair.clientWidth - pads(pair) : own;
@@ -164,10 +176,13 @@ export const brokenWords = (part: Locator) =>
       const long = (all: DOMRect[]) => all.reduce((sum, r) => sum + r.width, 0);
       for (const { 0: whole, index } of text.matchAll(/\S+/g)) {
         const plain = /^[\p{L}\p{M}\p{N}'\u2019.,;:!?()\u201c\u201d]+$/u.test(whole) && !/[.:]\S/.test(whole);
-        if (long(pieces(index, whole.length)) > Math.max(own, plain ? half : 0, wholeLine)) continue;
-        // A line may end after a hyphen or a slash.
-        for (const { 0: word, index: at } of whole.matchAll(/[^\-\/?\u2010-\u2014]+/g)) {
-          const seen = pieces(index + at, word.length);
+        const room = Math.max(own, inCell, plain ? half : 0, wholeLine);
+        const fits = (from: number, length: number) => long(pieces(index + from, length)) <= room;
+        // An address that needs two lines breaks after its "@".
+        const name = whole.indexOf('@') + 1;
+        const parts = fits(0, whole.length) ? [[0, whole.length]] : [[0, name], [name, whole.length - name]].filter(([from, length]) => name && length && fits(from, length));
+        for (const [from, length] of parts) for (const { 0: word, index: at } of whole.slice(from, from + length).matchAll(kept && cell ? /.+/g : /[^\-\/?\u2010-\u2014]+/g)) {
+          const seen = pieces(index + from + at, word.length);
           const lines = new Set(seen.map((r) => Math.round(r.top))).size;
           // Or once in a word, with a hyphen that the browser puts there by the rules of the language.
           if (lines > (style.hyphens === 'auto' ? 2 : 1)) out.push(`"${word.slice(0, 40)}" of "${block.textContent!.replace(/\s+/g, ' ').trim().slice(0, 40)}", ${Math.round(long(seen))} px long, in a box of ${Math.round(own)} px`);
@@ -175,7 +190,7 @@ export const brokenWords = (part: Locator) =>
       }
     }
     return out;
-  });
+  }, kept);
 
 /** The heads of the tables in a part of the page that lie on each other, or leave the column they stand over. */
 export const crowdedHeads = (part: Locator) =>

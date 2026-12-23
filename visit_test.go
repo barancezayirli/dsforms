@@ -1,11 +1,9 @@
 package main
 
 import (
-	"bytes"
 	"encoding/json"
 	"fmt"
 	"html/template"
-	"log"
 	"maps"
 	"net/http"
 	"net/http/cookiejar"
@@ -17,11 +15,13 @@ import (
 	"testing"
 	"time"
 
+	"github.com/go-chi/chi/v5"
+
 	"github.com/barancezayirli/formward/internal/auth"
 	"github.com/barancezayirli/formward/internal/flash"
 	"github.com/barancezayirli/formward/internal/handler"
+	"github.com/barancezayirli/formward/internal/ownprocess"
 	"github.com/barancezayirli/formward/internal/store"
-	"github.com/go-chi/chi/v5"
 )
 
 // site is where the visits happen: https, so that a browser sends the cookies.
@@ -543,10 +543,7 @@ func TestEveryPageThatBreaksSaysSomethingWentWrong(t *testing.T) {
 		"500.html":               {page("/admin")}, // with home.html broken too
 	}
 
-	var logged bytes.Buffer
-	before := log.Writer()
-	log.SetOutput(&logged)
-	t.Cleanup(func() { log.SetOutput(before) })
+	logged := ownprocess.LogOf(t)
 	const half = `<!DOCTYPE html><p>half a page</p>{{index .ZzReason 9}}`
 	broken := func(name string) *template.Template {
 		return template.Must(template.New(name).Parse(

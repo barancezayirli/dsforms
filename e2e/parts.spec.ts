@@ -1,7 +1,7 @@
 import type { Page } from '@playwright/test';
 import { pixels } from './support/drawn.ts';
 import { open } from './support/open.ts';
-import { pages } from './support/pages.ts';
+import { pageOf } from './support/pages.ts';
 import { signIn } from './support/signin.ts';
 import { expect, inOwnApp, test } from './support/test.ts';
 
@@ -9,7 +9,6 @@ import { expect, inOwnApp, test } from './support/test.ts';
 
 const phone = { width: 390, height: 844 };
 const wide = { width: 1280, height: 800 };
-const pageOf = (name: string) => pages.find((p) => p.name === name)!;
 
 /** How high each button of the page is drawn, links that look like one too. */
 async function buttons(page: Page): Promise<{ name: string; height: number }[]> {

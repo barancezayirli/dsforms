@@ -28,6 +28,9 @@ import (
 // write at a time, and one that has waited too long for its turn gives up, which
 // the visitor sees as an error. So a writer waits for up to 30 seconds.
 
+// answersSoon is how long an answer may take here: less than a writer waits.
+const answersSoon = 20 * time.Second
+
 // watchedFile is where a data file is going to be. Each connection to it is noted
 // and, if wait is not 0, waits that many milliseconds for its turn.
 func watchedFile(t *testing.T, wait int) (path string, q *queries) {
@@ -486,7 +489,7 @@ func TestWhatOnlyReadsDoesNotWaitForAWriter(t *testing.T) {
 	}
 	letGo()
 	for range 2 {
-		if a := within(t, waiters, "a post after the writer let go"); !saysStored(a) {
+		if a := support.Within(t, answersSoon, waiters, "a post after the writer let go"); !saysStored(a) {
 			t.Errorf("F3 a post that waited was answered %d", a.status)
 		}
 	}
@@ -576,7 +579,7 @@ func TestARuleThatIsGoneDoesNotLoseTheMessage(t *testing.T) {
 			if err := turn.Commit(); err != nil {
 				t.Fatal(err)
 			}
-			if a := within(t, answers, "the post"); a.status != http.StatusFound {
+			if a := support.Within(t, answersSoon, answers, "the post"); a.status != http.StatusFound {
 				t.Errorf("F3 %s was answered %d when its rule was gone, want 302", p.name, a.status)
 			}
 			if _, decided := decidedBy(t, s, kind); decided != 1 {
@@ -584,17 +587,6 @@ func TestARuleThatIsGoneDoesNotLoseTheMessage(t *testing.T) {
 			}
 		})
 	}
-}
-
-// within is what comes in 20 seconds, which is less than a writer waits.
-func within[T any](t *testing.T, from <-chan T, what string) (got T) {
-	t.Helper()
-	select {
-	case got = <-from:
-	case <-time.After(20 * time.Second):
-		t.Fatalf("F3 %s has no answer after 20 seconds", what)
-	}
-	return got
 }
 
 // TestAnAgentDoesNotWaitForAWriter is F3: when its token was last used is recorded
@@ -643,7 +635,7 @@ func TestAnAgentDoesNotWaitForAWriter(t *testing.T) {
 			}
 			statuses <- status
 		}()
-		return within(t, statuses, "an agent's request, while another writes,")
+		return support.Within(t, answersSoon, statuses, "an agent's request, while another writes,")
 	}
 	before := s.DB().Stats().InUse
 	for range 25 {
@@ -705,7 +697,7 @@ func TestSlow_AnAgentsLastUseIsWhenItAsked(t *testing.T) {
 			}
 			statuses <- status
 		}()
-		if status := within(t, statuses, "an agent's request, while another writes,"); status != http.StatusOK {
+		if status := support.Within(t, answersSoon, statuses, "an agent's request, while another writes,"); status != http.StatusOK {
 			t.Fatalf("an agent's request was answered %d", status)
 		}
 		after = second()

@@ -14,6 +14,7 @@ import (
 	"github.com/barancezayirli/formward/internal/auth"
 	"github.com/barancezayirli/formward/internal/flash"
 	"github.com/barancezayirli/formward/internal/mcpserver"
+	"github.com/barancezayirli/formward/internal/sender"
 	"github.com/barancezayirli/formward/internal/store"
 	"github.com/go-chi/chi/v5"
 )
@@ -84,7 +85,7 @@ const noEnd = "No end"
 
 // NameFocus says whether the focus belongs on the name: when the form is
 // opened, and after a mistake there.
-func (d tokenFormData) NameFocus() bool { return len(d.mistakes) == 0 || d.First("name") }
+func (d tokenFormData) NameFocus() bool { return d.FirstOrNone("name") }
 
 // tokenRow is one token as the page renders it.
 type tokenRow struct {
@@ -405,9 +406,7 @@ func (h *TokensHandler) render(w http.ResponseWriter, r *http.Request, made made
 		log.Printf("tokens: naming the forms tokens reach: %v", err)
 		data.Degraded = true
 	} else {
-		for _, f := range forms {
-			names[f.ID] = f.Name
-		}
+		names = store.FormNames(forms)
 	}
 
 	for _, t := range tokens {
@@ -477,7 +476,7 @@ func (h *TokensHandler) Create(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "bad request", http.StatusBadRequest)
 		return
 	}
-	name := trimBlank(r.FormValue("name"))
+	name := sender.TrimBlank(r.FormValue("name"))
 	choice := readAccessChoice(r)
 
 	var wrong mistakes

@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"log"
 	"net/http"
-	"sort"
 	"strconv"
 
 	"github.com/barancezayirli/formward/internal/flash"
@@ -157,33 +156,10 @@ func (h *WaitlistHandler) ExportCSV(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Union of all extra-field keys.
-	keySet := map[string]struct{}{}
-	for _, e := range entries {
-		for k := range e.Data {
-			keySet[k] = struct{}{}
-		}
-	}
-	keys := make([]string, 0, len(keySet))
-	for k := range keySet {
-		keys = append(keys, k)
-	}
-	sort.Strings(keys)
-
-	w.Header().Set("Content-Type", "text/csv; charset=utf-8")
-	w.Header().Set("Content-Disposition", fmt.Sprintf(`attachment; filename="%s-waitlist.csv"`, wl.ID))
-
-	header := append([]string{"position", "email", "joined_at"}, keys...)
-	rows := make([][]string, 0, len(entries))
-	for _, e := range entries {
-		row := []string{strconv.Itoa(e.Position), e.Email, e.CreatedAt.Format("2006-01-02T15:04:05Z")}
-		for _, k := range keys {
-			row = append(row, e.Data[k])
-		}
-		rows = append(rows, row)
-	}
-
-	if err := writeCSV(w, header, rows); err != nil {
+	err = sendCSV(w, wl.ID+"-waitlist.csv", []string{"position", "email", "joined_at"}, entries, func(e store.WaitlistEntry) ([]string, map[string]string) {
+		return []string{strconv.Itoa(e.Position), e.Email, e.CreatedAt.Format("2006-01-02T15:04:05Z")}, e.Data
+	})
+	if err != nil {
 		log.Printf("waitlist export: waitlist %s download is truncated: %v", id, err)
 	}
 }

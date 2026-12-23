@@ -51,6 +51,8 @@ server {
     ssl_certificate     /etc/letsencrypt/live/forms.example.com/fullchain.pem;
     ssl_certificate_key /etc/letsencrypt/live/forms.example.com/privkey.pem;
 
+    client_max_body_size 100m;
+
     location / {
         proxy_pass http://127.0.0.1:8080;
         proxy_set_header Host $host;
@@ -68,6 +70,10 @@ server {
     }
 }
 ```
+
+`client_max_body_size` is needed: without it nginx refuses everything over 1 MB,
+so a backup can't be restored from its page, and a form that is sent with files
+does not arrive. Formward has its own limits, and none is higher.
 
 **Caddy**
 

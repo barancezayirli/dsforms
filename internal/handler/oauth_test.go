@@ -8,16 +8,16 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
-	"path/filepath"
 	"regexp"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/go-chi/chi/v5"
+
 	"github.com/barancezayirli/formward/internal/auth"
 	"github.com/barancezayirli/formward/internal/oauth"
 	"github.com/barancezayirli/formward/internal/store"
-	"github.com/go-chi/chi/v5"
 )
 
 const (
@@ -33,27 +33,6 @@ type oauthEnv struct {
 	r http.Handler
 	// now is the consent signer's clock; tests move it to expire a page.
 	now *time.Time
-}
-
-// consentTemplate parses the real consent page with the real partials, so the
-// hidden fields these tests read back are the ones that ship.
-func consentTemplate(t *testing.T) *template.Template {
-	t.Helper()
-	return standaloneTemplate(t, "oauth_consent.html")
-}
-
-// standaloneTemplate parses a page that does not use the shell, as main.go does.
-func standaloneTemplate(t *testing.T, name string) *template.Template {
-	t.Helper()
-	files := []string{filepath.Join(templateDir, name)}
-	for _, p := range TemplatePartials {
-		files = append(files, filepath.Join(templateDir, p))
-	}
-	tmpl, err := template.New(name).Funcs(TemplateFuncs()).ParseFiles(files...)
-	if err != nil {
-		t.Fatalf("parse %s: %v", name, err)
-	}
-	return tmpl
 }
 
 func setupOAuth(t *testing.T) oauthEnv {
@@ -73,7 +52,7 @@ func setupOAuthWith(t *testing.T, wrap func(*store.Store) OAuthStore) oauthEnv {
 		Base: Base{
 			BaseURL:   oauthBase,
 			SecretKey: testSecretKey,
-			Templates: map[string]*template.Template{"oauth_consent.html": consentTemplate(t)},
+			Templates: map[string]*template.Template{"oauth_consent.html": allTemplates(t)["oauth_consent.html"]},
 		},
 		Store:   wrap(s),
 		Consent: oauth.NewConsentSigner(testSecretKey, func() time.Time { return now }),

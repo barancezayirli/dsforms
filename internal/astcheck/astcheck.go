@@ -27,6 +27,7 @@ import (
 	"go/ast"
 	"go/parser"
 	"go/token"
+	"go/types"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -56,6 +57,15 @@ func Package(t *testing.T, dir string) (*token.FileSet, map[string]*ast.File) {
 		t.Fatalf("astcheck: parsed no source files in %s", dir)
 	}
 	return fset, files
+}
+
+// Types is what the files of one package say of its expressions: the value of a
+// constant, and the type of whatever the package itself declares. What is imported is
+// not looked up, so anything that comes from there has no type here.
+func Types(fset *token.FileSet, files ...*ast.File) types.Info {
+	found := types.Info{Types: map[ast.Expr]types.TypeAndValue{}}
+	_, _ = (&types.Config{Error: func(error) {}}).Check("checked", fset, files, &found)
+	return found
 }
 
 // Folders is every folder below root with code of the program in it: tests, what

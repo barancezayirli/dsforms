@@ -1,7 +1,8 @@
 package score
 
 import (
-	"sort"
+	"maps"
+	"slices"
 	"strings"
 )
 
@@ -146,11 +147,7 @@ func DetailFields(data, files map[string]string, extraKeywords []string) (int, [
 		}
 	}
 
-	keys := make([]string, 0, len(data))
-	for key := range data {
-		keys = append(keys, key)
-	}
-	sort.Strings(keys)
+	keys := slices.Sorted(maps.Keys(data))
 
 	score := 0
 	links := 0

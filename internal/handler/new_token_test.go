@@ -10,9 +10,10 @@ import (
 	"testing/synctest"
 	"time"
 
+	"github.com/go-chi/chi/v5"
+
 	"github.com/barancezayirli/formward/internal/auth"
 	"github.com/barancezayirli/formward/internal/store"
-	"github.com/go-chi/chi/v5"
 )
 
 // A new token waits a minute to be shown, and no longer. The time in here is not
@@ -21,7 +22,7 @@ func TestANewTokenWaitsAMinuteToBeShown(t *testing.T) { // GRD-AC28, decided for
 	for wait, shown := range map[time.Duration]bool{0: true, 55 * time.Second: true, 61 * time.Second: false, 48 * time.Hour: false} {
 		t.Run(wait.String(), func(t *testing.T) {
 			t.Parallel()
-			templates := map[string]*template.Template{"tokens.html": realTemplates(t)["tokens.html"], "token_new.html": realTemplates(t)["token_new.html"]}
+			templates := map[string]*template.Template{"tokens.html": allTemplates(t)["tokens.html"], "token_new.html": allTemplates(t)["token_new.html"]}
 			synctest.Test(t, func(t *testing.T) {
 				s, err := store.New(":memory:")
 				if err != nil {

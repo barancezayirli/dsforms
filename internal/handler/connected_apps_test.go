@@ -9,10 +9,11 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/go-chi/chi/v5"
+
 	"github.com/barancezayirli/formward/internal/auth"
 	"github.com/barancezayirli/formward/internal/flash"
 	"github.com/barancezayirli/formward/internal/store"
-	"github.com/go-chi/chi/v5"
 )
 
 // connect walks one OAuth client through to a grant for a user, the way the
@@ -56,7 +57,7 @@ func TestTokenPageListsYourConnectedApps(t *testing.T) {
 	connect(t, s, admin.ID, "Claude", []string{"f1"})
 	connect(t, s, other.ID, "Someone else's client", nil)
 
-	body := doTokenRequest(t, s, r, "GET", "/admin/tokens", "").Body.String()
+	body := doAdminRequest(t, s, r, "GET", "/admin/tokens", "").Body.String()
 	// Reach in form names, as for tokens; the client's own name, as registered.
 	if !regexp.MustCompile(`Claude:read, write:\[Careers\]:Never`).MatchString(body) {
 		t.Errorf("connected app not listed as expected: %s", body)
@@ -76,7 +77,7 @@ func TestRevokeGrantDisconnectsYourApp(t *testing.T) {
 	admin, _ := s.GetUserByUsername("admin")
 	pair := connect(t, s, admin.ID, "Claude", nil)
 
-	w := doTokenRequest(t, s, r, "POST", "/admin/tokens/grants/"+pair.GrantID+"/delete", "")
+	w := doAdminRequest(t, s, r, "POST", "/admin/tokens/grants/"+pair.GrantID+"/delete", "")
 	if w.Code != http.StatusSeeOther {
 		t.Fatalf("status = %d, want 303 back to the page", w.Code)
 	}
@@ -101,7 +102,7 @@ func TestRevokeGrantCannotDisconnectAnothersApp(t *testing.T) {
 	pair := connect(t, s, victim.ID, "Theirs", nil)
 
 	// admin is signed in and posts the victim's grant id.
-	w := doTokenRequest(t, s, r, "POST", "/admin/tokens/grants/"+pair.GrantID+"/delete", "")
+	w := doAdminRequest(t, s, r, "POST", "/admin/tokens/grants/"+pair.GrantID+"/delete", "")
 	if _, err := s.GetAPIToken(pair.Access); err != nil {
 		t.Errorf("another user's app was disconnected through the admin page: %v", err)
 	}
@@ -151,7 +152,7 @@ func TestRevokeGrantSaysWhenItFails(t *testing.T) {
 	admin, _ := s.GetUserByUsername("admin")
 	pair := connect(t, s, admin.ID, "Claude", nil)
 
-	w := doTokenRequest(t, s, r, "POST", "/admin/tokens/grants/"+pair.GrantID+"/delete", "")
+	w := doAdminRequest(t, s, r, "POST", "/admin/tokens/grants/"+pair.GrantID+"/delete", "")
 	if typ, msg := flashOf(t, w); typ != "error" || !strings.Contains(msg, "could not be disconnected") {
 		t.Errorf("flash = %s %q, want the failure named", typ, msg)
 	}
@@ -172,12 +173,12 @@ func TestTokenPageDegradesWhenConnectedAppsCannotBeRead(t *testing.T) {
 	th := &TokensHandler{
 		Store:        failingTokensStore{Store: s, listGrants: errors.New("database is locked")},
 		OAuthEnabled: true,
-		Base:         Base{Nav: s, SecretKey: testSecretKey, Templates: realTemplates(t)},
+		Base:         Base{Nav: s, SecretKey: testSecretKey, Templates: allTemplates(t)},
 	}
 	r := chi.NewRouter()
 	r.With(auth.RequireAuth(s, nil)).Get("/admin/tokens", th.Page)
 
-	body := doTokenRequest(t, s, r, "GET", "/admin/tokens", "").Body.String()
+	body := doAdminRequest(t, s, r, "GET", "/admin/tokens", "").Body.String()
 	if !strings.Contains(body, "Some data could not be loaded") {
 		t.Error("the page does not say connected apps could not be read")
 	}
@@ -202,7 +203,7 @@ func TestConnectedAppsShowTheApprovedAddress(t *testing.T) {
 
 func TestConnectedAppsEmptyStateWhileOAuthIsOn(t *testing.T) {
 	t.Parallel()
-	tmpl := realTemplates(t)["tokens.html"]
+	tmpl := allTemplates(t)["tokens.html"]
 	for _, on := range []bool{true, false} {
 		var buf bytes.Buffer
 		if err := tmpl.ExecuteTemplate(&buf, "base", tokensData{PageData: PageData{Title: "API tokens"}, OAuthEnabled: on, BaseURL: "https://x.example"}); err != nil {

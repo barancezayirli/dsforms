@@ -15,6 +15,7 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"maps"
 	"math"
 	"net/http"
 	"os"
@@ -164,11 +165,7 @@ const (
 // words', each word counted 1 + ln(times it stands there), so that "the" does
 // not outweigh the rest. Every language weighs the same, a small text less.
 func (sum *triples) add(words map[string]int) {
-	sorted := make([]string, 0, len(words))
-	for w := range words {
-		sorted = append(sorted, w)
-	}
-	slices.Sort(sorted)
+	sorted := slices.Sorted(maps.Keys(words))
 
 	var counts triples
 	total := 0.0

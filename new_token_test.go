@@ -1,10 +1,8 @@
 package main
 
 import (
-	"bytes"
 	"encoding/base64"
 	"fmt"
-	"log"
 	"net/http"
 	"net/url"
 	"regexp"
@@ -14,6 +12,7 @@ import (
 	"testing"
 
 	"github.com/barancezayirli/formward/internal/config"
+	"github.com/barancezayirli/formward/internal/ownprocess"
 	"github.com/barancezayirli/formward/internal/store"
 )
 
@@ -149,10 +148,7 @@ func TestOfManyRequestsAtOnceOneShowsTheNewToken(t *testing.T) { // GRD-AC28
 
 // Not in parallel: it reads the log, which there is one of.
 func TestANewTokenIsWrittenNowhereButOnItsPage(t *testing.T) { // GRD-AC28: no cookie, address, log or data file
-	var logged bytes.Buffer
-	before := log.Writer()
-	log.SetOutput(&logged)
-	t.Cleanup(func() { log.SetOutput(before) })
+	logged := ownprocess.LogOf(t)
 	r, s := oauthRouter(t, site, true)
 	v := admin(t, r)
 	to := makesToken(t, v, "Script")

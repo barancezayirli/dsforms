@@ -88,7 +88,7 @@
 
 {{else}}
 <div class="card">
-  {{template "empty" (dict "Under" true "Icon" "tray" "Title" "No submissions yet" "Text" "Paste the endpoint snippet into your form and submissions land here, with an email notification for each one." "Link" (print "/admin/forms/" .Form.ID "/edit") "LinkText" "Get the snippet")}}
+  {{template "empty" (dict "Under" true "Icon" "tray" "Title" "No submissions yet" "Text" "Paste the snippet into your site." "Link" (print "/admin/forms/" .Form.ID "/edit") "LinkText" "Get the snippet")}}
 </div>
 {{end}}
 {{end}}

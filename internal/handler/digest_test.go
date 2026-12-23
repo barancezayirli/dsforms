@@ -15,6 +15,7 @@ import (
 	"github.com/barancezayirli/formward/internal/letter"
 	"github.com/barancezayirli/formward/internal/mail"
 	"github.com/barancezayirli/formward/internal/oldname"
+	"github.com/barancezayirli/formward/internal/ownprocess"
 	"github.com/barancezayirli/formward/internal/postbox"
 	"github.com/barancezayirli/formward/internal/screen"
 	"github.com/barancezayirli/formward/internal/store"
@@ -521,7 +522,7 @@ func (m *mailedAt) SendLetter(string, string, letter.Letter) error {
 func TestTheDigestGoesEveryDayUntilAStop(t *testing.T) { // T15-AC2, GRD-R20
 	s, _, d := digestFixture(t)
 	hold(t, s, "m1", map[string]string{"message": "buy"}, 9, time.Now())
-	logged := logOf(t)
+	logged := ownprocess.LogOf(t)
 	synctest.Test(t, func(t *testing.T) {
 		d.Work = new(underway.Work)
 		box := &mailedAt{says: func(n int) error {

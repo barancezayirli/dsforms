@@ -6,6 +6,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/barancezayirli/formward/internal/sender"
 	"github.com/google/uuid"
 )
 
@@ -190,7 +191,7 @@ func insertAPIToken(q execQuerier, userID, name string, scopes, formIDs []string
 	tok := APIToken{
 		ID:        uuid.New().String(),
 		UserID:    userID,
-		Name:      name,
+		Name:      sender.TrimBlank(name),
 		Scopes:    splitScopes(joinScopes(scopes)),
 		FormIDs:   splitScopes(joinScopes(formIDs)),
 		CreatedAt: time.Now().UTC().Truncate(time.Second),

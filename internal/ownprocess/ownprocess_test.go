@@ -121,3 +121,26 @@ func TestTheLogIsReadAndGivenBack(t *testing.T) { // T15-AC2
 		t.Errorf("T15-AC2 the log itself has %q, want what was said before and after", got)
 	}
 }
+
+// The log is read while the program still writes to it, and given back when the
+// test ends.
+func TestTheLogIsReadUntilTheTestEnds(t *testing.T) { // T15-AC2
+	outside := LogOf(t)
+	var inside *Said
+	t.Run("a test that reads it", func(t *testing.T) {
+		inside = LogOf(t)
+		log.Print("zz-first")
+		inside.Reset()
+		done := make(chan struct{})
+		go func() { defer close(done); log.Print("zz-inside") }()
+		_ = inside.String()
+		<-done
+	})
+	log.Print("zz-after")
+	if got := inside.String(); !strings.Contains(got, "zz-inside") || strings.Contains(got, "zz-first") || strings.Contains(got, "zz-after") {
+		t.Errorf("T15-AC2 it read %q, want zz-inside alone", got)
+	}
+	if got := outside.String(); !strings.Contains(got, "zz-after") || strings.Contains(got, "zz-inside") {
+		t.Errorf("T15-AC2 the log itself has %q, want what was said after the test alone", got)
+	}
+}

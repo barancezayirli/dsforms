@@ -3,6 +3,7 @@ import { expectNoSidewaysScroll, phone, pushedSideways, tablet, wide } from './s
 import { newForm, write } from './support/made.ts';
 import { afterOneMore, open } from './support/open.ts';
 import { pages } from './support/pages.ts';
+import { bar, main, rows, senders } from './support/parts.ts';
 import { focused, tabTo } from './support/read.ts';
 import { signIn } from './support/signin.ts';
 import { expect, inOwnApp, test } from './support/test.ts';
@@ -11,12 +12,8 @@ import { expect, inOwnApp, test } from './support/test.ts';
 // quarantine_page_test.go, quarantine_actions_test.go and rules_page_test.go, that nothing of a page is gone in
 // look.spec.ts, and the questions before a delete in question.spec.ts.
 
-const main = (page: Page) => page.getByRole('main');
-const rows = (page: Page) => main(page).locator('tbody tr');
 const panel = (page: Page) => page.locator('#held-panel');
-const bar = (page: Page) => main(page).locator('.bar');
 const link = (page: Page, name: string) => rows(page).getByRole('link', { name, exact: true });
-const senders = (page: Page) => rows(page).locator('.person-name').allInnerTexts();
 const wrote = (name: string) => `Look at this, from ${name}`;
 
 /** Signs in and opens the quarantine with a held message of each of these people: the form, and them as the list has them. */

@@ -7,6 +7,7 @@ import (
 	"net/http"
 
 	"github.com/barancezayirli/formward/internal/flash"
+	"github.com/barancezayirli/formward/internal/sender"
 	"github.com/barancezayirli/formward/internal/store"
 	"github.com/barancezayirli/formward/internal/urlsafe"
 	"github.com/go-chi/chi/v5"
@@ -160,7 +161,7 @@ func (h *WaitlistHandler) newWaitlist(w http.ResponseWriter, r *http.Request, ty
 // the allowlist for _redirect on this waitlist, so a typo disables it silently.
 func checkWaitlist(wl store.Waitlist) mistakes {
 	var wrong mistakes
-	if blank(wl.Name) {
+	if sender.Blank(wl.Name) {
 		wrong = append(wrong, mistake{"name", "Type a name."})
 	}
 	if !urlsafe.ConfiguredRedirect(wl.Redirect) {
@@ -203,15 +204,7 @@ func (h *WaitlistHandler) Create(w http.ResponseWriter, r *http.Request) {
 // getWaitlistOr404 fetches a waitlist, or answers that it is gone or can't be read.
 func (h *WaitlistHandler) getWaitlistOr404(w http.ResponseWriter, r *http.Request, id string) (store.Waitlist, bool) {
 	wl, err := h.Store.GetWaitlist(id)
-	switch {
-	case errors.Is(err, store.ErrNotFound):
-		h.NotFound(w, r)
-	case err != nil:
-		h.broke(w, fmt.Errorf("waitlist get %s: %w", id, err))
-	default:
-		return wl, true
-	}
-	return store.Waitlist{}, false
+	return found(&h.Base, w, r, "waitlist "+id, wl, err)
 }
 
 // EditPage renders the edit form for a waitlist.

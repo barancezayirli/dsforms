@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"net"
 	"net/http"
-	"sort"
 	"syscall"
 	"time"
 
@@ -123,16 +122,6 @@ func (s *Sender) Try(form store.Form, sub store.Submission) (sentOn bool, err er
 		return false, fmt.Errorf("send webhook: status %d", resp.StatusCode)
 	}
 	return sentOn, nil
-}
-
-// sortedKeys returns the map keys in sorted order.
-func sortedKeys(m map[string]string) []string {
-	keys := make([]string, 0, len(m))
-	for k := range m {
-		keys = append(keys, k)
-	}
-	sort.Strings(keys)
-	return keys
 }
 
 // --- Generic payload ---

@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/barancezayirli/formward/internal/ownprocess"
 	"github.com/barancezayirli/formward/internal/store"
 )
 
@@ -169,7 +170,7 @@ func TestASignInTheDatabaseFailsSaysSo(t *testing.T) {
 					t.Fatal(err)
 				}
 				exec(t, s, tc.breaks)
-				logged := logOf(t)
+				logged := ownprocess.LogOf(t)
 
 				w := sendSignIn(t, r, url.Values{"username": {username}, "password": {password}, "next": {on.next}})
 

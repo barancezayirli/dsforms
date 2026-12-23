@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/barancezayirli/formward/internal/sender"
 	"github.com/barancezayirli/formward/internal/store"
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
@@ -61,7 +62,7 @@ func (d broadcastNewData) Whom() string {
 func (d broadcastNewData) Nobody() bool { return d.RecipientCountKnown && d.EntryCount == 0 }
 
 // SubjectFocus says whether the focus belongs on the subject.
-func (d broadcastNewData) SubjectFocus() bool { return len(d.mistakes) == 0 || d.First("subject") }
+func (d broadcastNewData) SubjectFocus() bool { return d.FirstOrNone("subject") }
 
 // compose is the page to write to a waitlist, with what was typed. A part of it
 // that can't be read is said to be that, never to be nothing.
@@ -99,10 +100,10 @@ func (h *WaitlistHandler) CreateBroadcast(w http.ResponseWriter, r *http.Request
 	subject, body := r.FormValue("subject"), r.FormValue("body")
 
 	var wrong mistakes
-	if blank(subject) {
+	if sender.Blank(subject) {
 		wrong = append(wrong, mistake{"subject", "Type a subject."})
 	}
-	if blank(body) {
+	if sender.Blank(body) {
 		wrong = append(wrong, mistake{"body", "Type a text."})
 	}
 	if len(wrong) > 0 {

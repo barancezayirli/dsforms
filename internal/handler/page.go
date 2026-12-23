@@ -310,6 +310,21 @@ func ErrorPage(w http.ResponseWriter, templates map[string]*template.Template, n
 	}
 }
 
+// found hands on the record that was read for an address, and answers when it is
+// gone or can't be read. what names the record, for the log.
+func found[T any](b *Base, w http.ResponseWriter, r *http.Request, what string, record T, err error) (T, bool) {
+	switch {
+	case errors.Is(err, store.ErrNotFound):
+		b.NotFound(w, r)
+	case err != nil:
+		b.broke(w, fmt.Errorf("get %s: %w", what, err))
+	default:
+		return record, true
+	}
+	var none T
+	return none, false
+}
+
 // NotFound answers a request for something that is not there, or no longer is.
 func (b *Base) NotFound(w http.ResponseWriter, r *http.Request) {
 	ErrorPage(w, b.Templates, "404.html", http.StatusNotFound, "Page not found", b.AssetVer)
@@ -358,6 +373,10 @@ func (m mistakes) At(field string) string {
 
 // First says whether the focus belongs on a field.
 func (m mistakes) First(field string) bool { return len(m) > 0 && m[0].Field == field }
+
+// FirstOrNone says whether the focus belongs on a field: nothing is wrong, or
+// the first mistake is there.
+func (m mistakes) FirstOrNone(field string) bool { return len(m) == 0 || m.First(field) }
 
 // unsaved is what settings say of a change that was not made.
 type unsaved struct {

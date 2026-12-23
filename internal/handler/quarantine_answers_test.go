@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/barancezayirli/formward/internal/dbfail"
+	"github.com/barancezayirli/formward/internal/ownprocess"
 	"github.com/barancezayirli/formward/internal/screen"
 	"github.com/barancezayirli/formward/internal/store"
 )
@@ -294,7 +295,7 @@ func TestTheQuarantineOpensTheMessageThatIsAskedFor(t *testing.T) { // T15-AC2
 // without anything a visitor typed.
 func TestAReportedMistakeIsLoggedWithoutWhatWasTyped(t *testing.T) { // T15-AC2
 	in, _ := newFilled(t) // the log is the whole program's: not in parallel
-	log := logOf(t)
+	log := ownprocess.LogOf(t)
 	a := in.post("/admin/quarantine/h1/report", nil)
 	logged := log.String()
 	for _, want := range []string{"FALSE POSITIVE", "h1", "f2", "score 9", "threshold 6", "[markup]"} {

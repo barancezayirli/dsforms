@@ -141,6 +141,9 @@ In a container the command is now `./formward`. `./dsforms` still works.
 - A new message was `[DSForms] New submission: Contact`. It is now `[Formward] New submission: Contact`.
 - The daily summary was `dsforms: 3 submissions held for review`. It is now `Formward: 3 messages are waiting`.
 
+**The sender's name.** If your settings say `SMTP_FROM=DSForms <you@example.com>`,
+your emails keep that name as their sender until you have changed it there.
+
 **Long messages.** The email about a new message shows the first 1,000
 characters and 10 fields. It says when there is more, and the page has all of
 it. Before, the email held everything.
@@ -149,6 +152,23 @@ it. Before, the email held everything.
 "Delete" was Confirm spam. "Block this sender" was Block sender. "Block this IP
 address" was Block this IP. "Always allow this sender" was Allowlist sender.
 "Report a mistake" was Report as a false positive.
+
+**Forms that send files.** A form with a file in it is now taken, with
+everything that was typed. The file itself is not kept: the message shows its
+name and "(file not kept)".
+
+**An email field left empty.** The message is now taken. Before, it was refused.
+A wrong address is still refused.
+
+**Fewer names held as spam.** The check for random letters now leaves ordinary
+names and words alone, so less waits in the quarantine for that reason.
+
+**The address of a form you deleted.** A visitor who uses it now sees a page that
+says the form is no longer here and that nothing was sent.
+
+**Behind nginx.** Add the line `client_max_body_size 100m;` to its settings, as
+in the [proxy settings](deployment.md#reverse-proxy). Without it nginx refuses a
+backup or a form with files over 1 MB.
 
 **Access tokens.** New tokens start with `fwd_`. Your old tokens keep working.
 

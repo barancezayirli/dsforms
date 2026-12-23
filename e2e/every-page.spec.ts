@@ -7,6 +7,7 @@ import { byKeyboard } from './support/keyboard.ts';
 import { menuButton } from './support/menu.ts';
 import { open, openState } from './support/open.ts';
 import { everything, pages, type At, type State } from './support/pages.ts';
+import { main } from './support/parts.ts';
 import { themeOf } from './support/read.ts';
 import { seed } from './support/seed.ts';
 import { signIn } from './support/signin.ts';
@@ -119,7 +120,6 @@ for (const [data, { is, use }] of Object.entries(apps)) {
   }
 }
 
-const main = (page: Page) => page.getByRole('main');
 /** Where something is, whole. */
 const boxOf = async (what: Locator) => (await what.boundingBox())!;
 

@@ -1,8 +1,6 @@
 package handler
 
 import (
-	"bytes"
-	"log"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -13,6 +11,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/go-chi/chi/v5"
+
 	"github.com/barancezayirli/formward/internal/auth"
 	"github.com/barancezayirli/formward/internal/dbfail"
 	"github.com/barancezayirli/formward/internal/flash"
@@ -20,7 +20,6 @@ import (
 	"github.com/barancezayirli/formward/internal/screen"
 	"github.com/barancezayirli/formward/internal/sqlfile"
 	"github.com/barancezayirli/formward/internal/store"
-	"github.com/go-chi/chi/v5"
 )
 
 // inside is the program behind the sign-in, without the backups: the shipped
@@ -267,13 +266,4 @@ func (in *inside) fill() ids {
 	must(err)
 	pair := connect(t, s, in.me.ID, "Assistant", []string{"f1"})
 	return ids{omar: omar.ID, token: token.ID, app: pair.GrantID, rule: rule.ID}
-}
-
-// logOf is what the program logs from now on, until the test ends. The log is the
-// whole program's, so a test that reads it can't run beside others.
-func logOf(t *testing.T) *bytes.Buffer {
-	var logged bytes.Buffer
-	log.SetOutput(&logged)
-	t.Cleanup(func() { log.SetOutput(os.Stderr) })
-	return &logged
 }

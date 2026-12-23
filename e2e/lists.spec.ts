@@ -1,17 +1,12 @@
-import type { Page } from '@playwright/test';
 import { phone, wide } from './support/expect.ts';
 import { open } from './support/open.ts';
-import { pages } from './support/pages.ts';
+import { pageOf, pages } from './support/pages.ts';
+import { bar, main, rows } from './support/parts.ts';
 import { seed } from './support/seed.ts';
 import { signIn } from './support/signin.ts';
 import { expect, inOwnApp, test } from './support/test.ts';
 
 // What every list has, measured as a browser draws it (T11): the quarantine, an inbox and the filter rules are one look.
-
-const main = (page: Page) => page.getByRole('main');
-const rows = (page: Page) => main(page).locator('tbody tr');
-const bar = (page: Page) => main(page).locator('.bar');
-const pageOf = (name: string) => pages.find((p) => p.name === name)!;
 
 for (const scripts of [true, false]) {
   test.describe(`JavaScript ${scripts ? 'on' : 'off'}`, () => {
