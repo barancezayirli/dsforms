@@ -16,6 +16,8 @@ const (
 	verifyFor = 24 * time.Hour
 	// A browser can ask for the email again this long after it last did.
 	againAfter = time.Minute
+	// The page to wait on waits this long to say what became of the email.
+	waitFor = 5 * time.Second
 	// waitCookie is kept by a browser that waits for a link: its token, the account it
 	// signed up, and the email.
 	waitCookie = "formward_signup"
@@ -28,6 +30,8 @@ type signUp struct {
 	again    time.Time // when it was last asked for again
 	failed   bool      // the last email could not be sent
 	justSent bool      // to be said once
+	// sending is closed once it is known what became of the last email.
+	sending <-chan struct{}
 }
 
 // waiting is a browser that waits, as its cookie says.
@@ -128,7 +132,10 @@ func (a *Accounts) createAccount(w http.ResponseWriter, r *http.Request) {
 // send sends an email after the answer, and keeps for the page of the browser that waits
 // whether it went out.
 func (a *Accounts) send(token string, email func() error) {
+	done := make(chan struct{})
+	a.about(token, func(s *signUp) { s.sending = done })
 	a.Work.Go("email", func() {
+		defer close(done)
 		if err := email(); err != nil {
 			log.Printf("an email of an account was not sent: %v", err)
 			a.about(token, func(s *signUp) { s.failed, s.justSent, s.again = true, false, time.Time{} })
@@ -142,7 +149,40 @@ func (a *Accounts) waitingPage(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, "/signup", http.StatusFound)
 		return
 	}
+	a.awaitEmail(r, b.token)
 	a.showWaiting(w, http.StatusOK, b, "")
+}
+
+// awaitEmail waits a while for what becomes of the last email, so that the page says it
+// without being opened again: it has no script and doesn't reload itself.
+func (a *Accounts) awaitEmail(r *http.Request, token string) {
+	var done <-chan struct{}
+	a.about(token, func(s *signUp) { done = s.sending })
+	if done == nil {
+		return
+	}
+	// The time of the request, not a.Now: this is how long a browser is kept.
+	timer := time.NewTimer(waitFor)
+	defer timer.Stop()
+	select {
+	case <-done:
+	case <-timer.C:
+	case <-a.Work.Stopping():
+	case <-r.Context().Done():
+	}
+}
+
+// onItsWay says whether it isn't known yet what became of the last email.
+func (s signUp) onItsWay() bool {
+	if s.sending == nil {
+		return false
+	}
+	select {
+	case <-s.sending:
+		return false
+	default:
+		return true
+	}
 }
 
 func (a *Accounts) showWaiting(w http.ResponseWriter, status int, b waiting, problem string) {
@@ -161,7 +201,11 @@ func (a *Accounts) showWaiting(w http.ResponseWriter, status int, b waiting, pro
 		a.state(w, status, d)
 		return
 	}
-	d.Words = []handler.Piece{{Text: "We sent a link to "}, address, {Text: ". Open it to start. It works for 24 hours."}}
+	sent := "We sent a link to "
+	if s.onItsWay() {
+		sent = "We are sending a link to "
+	}
+	d.Words = []handler.Piece{{Text: sent}, address, {Text: ". Open it to start. It works for 24 hours."}}
 	cooling := !s.again.IsZero() && a.Now().Before(s.again.Add(againAfter))
 	if s.justSent {
 		d.Notice = "Sent again. It can take a minute."
@@ -182,7 +226,6 @@ func (a *Accounts) sendAgain(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, "/signup", http.StatusFound)
 		return
 	}
-	a.keep(w, b)
 	var cooling bool
 	a.about(b.token, func(s *signUp) {
 		cooling = !s.failed && !s.again.IsZero() && a.Now().Before(s.again.Add(againAfter))
@@ -195,6 +238,8 @@ func (a *Accounts) sendAgain(w http.ResponseWriter, r *http.Request) {
 		a.showWaiting(w, http.StatusTooManyRequests, b, refusal)
 		return
 	}
+	// Renewed only when an email goes out, so that it never outlasts the link in it.
+	a.keep(w, b)
 	a.about(b.token, func(s *signUp) { s.again, s.justSent, s.failed = a.Now(), true, false })
 	a.send(b.token, func() error { return a.emailAgain(b.email) })
 	http.Redirect(w, r, "/verify", http.StatusFound)
