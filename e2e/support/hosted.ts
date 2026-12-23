@@ -2,6 +2,7 @@
 import { execFileSync } from 'node:child_process';
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 import type { BrowserContext, BrowserContextOptions } from '@playwright/test';
 import { startApp, type App, type StartOptions } from './app.ts';
 import { test as base } from './test.ts';
@@ -39,6 +40,8 @@ export interface Hosted extends App {
   at(organization: string, path?: string): string;
   /** The session of somebody, by email, as the cookie of a browser that is signed in. */
   session(email: string): string;
+  /** Gives somebody another role in an organization while the service runs, which nobody tells it. */
+  becomes(email: string, organization: string, role: Role): void;
 }
 
 /** Fills an empty folder, and says what is in it. */
@@ -79,6 +82,15 @@ export async function startHosted(holds: Holds, { env, ...options }: Omit<StartO
     id,
     at: (organization: string, path = '/admin') => `/o/${id(organization)}${path}`,
     session: (email: string) => found(made.sessions, email, 'person'),
+    becomes: (email: string, organization: string, role: Role) => {
+      const db = new DatabaseSync(join(app.folder, 'hosted', 'service.db'), { timeout: 5_000 });
+      try {
+        const { changes } = db.prepare('UPDATE members SET role = ? WHERE organization_id = ? AND user_id = (SELECT id FROM users WHERE username = ?)').run(role, id(organization), email);
+        if (changes !== 1) throw new Error(`${email} is not in ${organization}`);
+      } finally {
+        db.close();
+      }
+    },
   });
 }
 

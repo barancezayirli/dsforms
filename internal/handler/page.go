@@ -14,6 +14,7 @@ import (
 	"github.com/barancezayirli/formward/internal/access"
 	"github.com/barancezayirli/formward/internal/auth"
 	"github.com/barancezayirli/formward/internal/flash"
+	"github.com/barancezayirli/formward/internal/roles"
 	"github.com/barancezayirli/formward/internal/sqlfile"
 	"github.com/barancezayirli/formward/internal/store"
 )
@@ -67,7 +68,16 @@ type Base struct {
 	// which have nothing of what belongs to an install's owner: Users, Backups, the
 	// account and the database.
 	Hosted bool
+
+	// Everyone is what everybody who signs in may do, whatever their role:
+	// roles.Everything() on a self-hosted install. On the hosted service it is left out, and
+	// the role that the front door read for the request decides.
+	Everyone roles.Who
 }
+
+// Can says whether whoever sent this request may do this. Every route and every button
+// asks it.
+func (b *Base) Can(r *http.Request, a roles.Action) bool { panic("todo") }
 
 // DBStatus fills the sidebar's database card.
 type DBStatus struct {
@@ -114,7 +124,13 @@ type PageData struct {
 	// Root is Base.Root, for the links of the page.
 	Root   string
 	Hosted bool // as Base.Hosted
+
+	// Who is whoever looks at the page.
+	Who roles.Who
 }
+
+// Can is Base.Can for a template: {{if .Can "delete"}}.
+func (p PageData) Can(a roles.Action) bool { panic("todo") }
 
 // navGroups maps a sidebar item to the group heading above it. The header
 // breadcrumb shows that group over the page title, so deriving it here keeps the

@@ -16,6 +16,7 @@ import (
 	"github.com/barancezayirli/formward/internal/handler"
 	"github.com/barancezayirli/formward/internal/mail"
 	"github.com/barancezayirli/formward/internal/ratelimit"
+	"github.com/barancezayirli/formward/internal/roles"
 	"github.com/barancezayirli/formward/internal/screen"
 	"github.com/barancezayirli/formward/internal/store"
 	"github.com/barancezayirli/formward/internal/underway"
@@ -48,6 +49,9 @@ type serverDeps struct {
 	// hosted service the main database, as one organization asks it. It says that this
 	// is the table of one organization of the service, and is nil on an install.
 	people *access.Accounts
+	// everyone is what everybody who signs in may do, and their agents: roles.Everything()
+	// on an install. The hosted service leaves it out, and says it at each request.
+	everyone roles.Who
 	// screener is given where what it remembers is to outlive these routes; nil makes
 	// one here.
 	screener *screen.Screener
@@ -271,6 +275,11 @@ func routes(d serverDeps) *chi.Mux {
 	}
 	return r
 }
+
+// actionOf is what the table says of a route, asked with its handler: the action somebody has
+// to be allowed, or why there is none to ask for, such as a public page or one's own account.
+// It is false for a handler whose route says neither.
+func actionOf(h http.Handler) (action roles.Action, none string, ok bool) { panic("todo") }
 
 // signInGate is how somebody gets to the pages of the app: the sign-in, the sign-out, and what
 // stands before every other page.

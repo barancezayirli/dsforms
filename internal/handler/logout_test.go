@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/barancezayirli/formward/internal/auth"
+	"github.com/barancezayirli/formward/internal/roles"
 )
 
 func TestLogout(t *testing.T) {
@@ -66,7 +67,7 @@ func TestLogoutSaysSoWhenTheSessionSurvives(t *testing.T) {
 
 	ah := &AuthHandler{
 		Store: failingSessionStore{AuthStore: s, err: errors.New("database is unavailable")},
-		Base:  Base{Nav: s, SecretKey: testSecretKey, BaseURL: "https://example.com"},
+		Base:  Base{Nav: s, Everyone: roles.Everything(), SecretKey: testSecretKey, BaseURL: "https://example.com"},
 	}
 
 	req := httptest.NewRequest("POST", "/admin/logout", nil)
@@ -122,7 +123,7 @@ func TestLogoutWithACookieFromBeforeSaysSoWhenEitherSessionSurvives(t *testing.T
 			}
 			ah := &AuthHandler{
 				Store: failingSessionStore{AuthStore: s, err: errors.New("database is unavailable"), only: tokens[survives]},
-				Base:  Base{Nav: s, SecretKey: testSecretKey, BaseURL: "https://example.com"},
+				Base:  Base{Nav: s, Everyone: roles.Everything(), SecretKey: testSecretKey, BaseURL: "https://example.com"},
 			}
 			w := httptest.NewRecorder()
 			ah.Logout(w, req)
@@ -149,7 +150,7 @@ func TestLogoutSucceedsQuietly(t *testing.T) {
 	s, _ := setupAuth(t)
 	ah := &AuthHandler{
 		Store: s,
-		Base:  Base{Nav: s, SecretKey: testSecretKey, BaseURL: "https://example.com"},
+		Base:  Base{Nav: s, Everyone: roles.Everything(), SecretKey: testSecretKey, BaseURL: "https://example.com"},
 	}
 
 	admin, _ := s.GetUserByUsername("admin")

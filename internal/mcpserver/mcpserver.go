@@ -29,6 +29,7 @@ import (
 	"time"
 
 	"github.com/barancezayirli/formward/internal/access"
+	"github.com/barancezayirli/formward/internal/roles"
 	"github.com/barancezayirli/formward/internal/screen"
 	"github.com/barancezayirli/formward/internal/store"
 	"github.com/modelcontextprotocol/go-sdk/auth"
@@ -106,7 +107,20 @@ type Options struct {
 	// the time (an age cutoff). Nil means time.Now. It is here so that
 	// behaviour can be tested without waiting for it.
 	Now func() time.Time
+
+	// Everyone is what the agents of everybody may do, whatever the role of who made their
+	// token: roles.Everything() on a self-hosted install, and left out on the hosted service,
+	// where RoleKey decides at each call.
+	Everyone roles.Who
 }
+
+// RoleKey is where the verifier puts what whoever made the token may do now, a roles.Who, in
+// auth.TokenInfo.Extra. A token without one may do nothing but what Options.Everyone may.
+const RoleKey = "formward.role"
+
+// ActionOf is what a tool asks for before it does anything. It is false for one that is not
+// there.
+func ActionOf(tool string) (roles.Action, bool) { panic("todo") }
 
 // Server builds the per-scope MCP servers and the HTTP handler in front of them.
 type Server struct {

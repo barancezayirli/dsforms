@@ -14,6 +14,7 @@ import (
 
 	"github.com/barancezayirli/formward/internal/access"
 	"github.com/barancezayirli/formward/internal/auth"
+	"github.com/barancezayirli/formward/internal/roles"
 	"github.com/barancezayirli/formward/internal/store"
 )
 
@@ -30,7 +31,7 @@ func TestANewTokenWaitsAMinuteToBeShown(t *testing.T) { // GRD-AC28, decided for
 					t.Fatal(err)
 				}
 				defer s.Close()
-				h := &TokensHandler{Store: s, Base: Base{Nav: s, SecretKey: testSecretKey, BaseURL: "https://example.com", Templates: templates}}
+				h := &TokensHandler{Store: s, Base: Base{Nav: s, Everyone: roles.Everything(), SecretKey: testSecretKey, BaseURL: "https://example.com", Templates: templates}}
 				r := chi.NewRouter()
 				r.Group(func(r chi.Router) {
 					r.Use(auth.RequireAuth(s, "", nil))

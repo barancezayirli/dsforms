@@ -18,6 +18,7 @@ import (
 	"github.com/barancezayirli/formward/internal/dbfail"
 	"github.com/barancezayirli/formward/internal/flash"
 	"github.com/barancezayirli/formward/internal/ratelimit"
+	"github.com/barancezayirli/formward/internal/roles"
 	"github.com/barancezayirli/formward/internal/screen"
 	"github.com/barancezayirli/formward/internal/sqlfile"
 	"github.com/barancezayirli/formward/internal/store"
@@ -88,7 +89,7 @@ func insideOf(t *testing.T, address string) *inside {
 	}
 	in := &inside{t: t, s: s, r: chi.NewRouter(), me: me, limiter: ratelimit.NewLimiter(1000, 1000, time.Now)}
 
-	base := Base{Nav: s, SecretKey: testSecretKey, BaseURL: "https://forms.example", Templates: allTemplates(t)}
+	base := Base{Nav: s, Everyone: roles.Everything(), SecretKey: testSecretKey, BaseURL: "https://forms.example", Templates: allTemplates(t)}
 	forms := &AdminHandler{Base: base, Store: s, Webhook: &noopWebhookSender{}}
 	overview := &OverviewHandler{Base: base, Store: s, Limiter: in.limiter, RateBurst: 5, RatePerMinute: 6}
 	quarantine := &QuarantineHandler{Base: base, Store: s, RetentionDays: 30, DefaultThreshold: 6}

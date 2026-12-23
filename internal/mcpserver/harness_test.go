@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/barancezayirli/formward/internal/dbfail"
+	"github.com/barancezayirli/formward/internal/roles"
 	"github.com/barancezayirli/formward/internal/store"
 	"github.com/modelcontextprotocol/go-sdk/auth"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -70,6 +71,24 @@ func newHarnessOpts(t *testing.T, opts Options, tokenName string, scopes ...stri
 
 func newHarnessFull(t *testing.T, opts Options, tokenName string, forms FormAccess, scopes ...string) *harness {
 	t.Helper()
+	opts.Everyone = roles.Everything()
+	return serve(t, opts, map[string]any{TokenNameKey: tokenName, FormsKey: forms}, scopes...)
+}
+
+// newHarnessFor stands the endpoint up as the hosted service does, for a token of somebody
+// who may do this: a roles.Who, or whatever else stands in its place. nil is nothing at all.
+func newHarnessFor(t *testing.T, who any, scopes ...string) *harness {
+	t.Helper()
+	extra := map[string]any{TokenNameKey: "test-token", FormsKey: FormAccess{All: true}}
+	if who != nil {
+		extra[RoleKey] = who
+	}
+	return serve(t, Options{}, extra, scopes...)
+}
+
+// serve is the endpoint with a token that carries extra.
+func serve(t *testing.T, opts Options, extra map[string]any, scopes ...string) *harness {
+	t.Helper()
 
 	st, err := store.New(dbfail.NewFile(t))
 	if err != nil {
@@ -87,8 +106,7 @@ func newHarnessFull(t *testing.T, opts Options, tokenName string, forms FormAcce
 			return nil, auth.ErrInvalidToken
 		}
 		return &auth.TokenInfo{
-			Scopes: scopes, UserID: admin.ID,
-			Extra: map[string]any{TokenNameKey: tokenName, FormsKey: forms},
+			Scopes: scopes, UserID: admin.ID, Extra: extra,
 		}, nil
 	}
 	// AllowMissingExpiration mirrors the production wiring: Formward tokens may

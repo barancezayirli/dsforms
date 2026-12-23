@@ -14,6 +14,7 @@ import (
 	"github.com/barancezayirli/formward/internal/auth"
 	"github.com/barancezayirli/formward/internal/flash"
 	"github.com/barancezayirli/formward/internal/mail"
+	"github.com/barancezayirli/formward/internal/roles"
 	"github.com/barancezayirli/formward/internal/screen"
 	"github.com/barancezayirli/formward/internal/store"
 	"github.com/go-chi/chi/v5"
@@ -73,6 +74,7 @@ func setupQuarantineWithMailer(t *testing.T, m Notifier) (*store.Store, *mockWeb
 		Store: s,
 		Base: Base{
 			Nav:       s,
+			Everyone:  roles.Everything(),
 			SecretKey: testSecretKey,
 			BaseURL:   "https://example.com",
 			Templates: map[string]*template.Template{"quarantine.html": page, "rules.html": rules},
@@ -248,7 +250,7 @@ func TestSubmissionReaderRejectsHeldSubmissions(t *testing.T) {
 	ah := &AdminHandler{
 		Store: s,
 		Base: Base{
-			Nav: s, SecretKey: testSecretKey, BaseURL: "https://example.com",
+			Nav: s, Everyone: roles.Everything(), SecretKey: testSecretKey, BaseURL: "https://example.com",
 			Templates: map[string]*template.Template{"submission_detail.html": page},
 		}}
 	r := chi.NewRouter()

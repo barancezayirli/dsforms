@@ -12,6 +12,7 @@ import (
 
 	"github.com/barancezayirli/formward/internal/access"
 	"github.com/barancezayirli/formward/internal/config"
+	"github.com/barancezayirli/formward/internal/roles"
 	"github.com/barancezayirli/formward/internal/store"
 	"github.com/go-chi/chi/v5"
 )
@@ -35,6 +36,7 @@ func testRouterWith(t *testing.T, change func(*serverDeps)) (*chi.Mux, *store.St
 		store:     s,
 		cfg:       config.Config{DBPath: dbPath, BaseURL: "https://example.com", SecretKey: strings.Repeat("a", 32), RateBurst: 100, RatePerMinute: 600},
 		templates: shippedTemplates(t),
+		everyone:  roles.Everything(),
 	}
 	change(&deps)
 	return routes(deps), s
@@ -192,6 +194,7 @@ func mcpRouter(t *testing.T, scopes ...string) (*chi.Mux, *store.Store, string) 
 			MCPEnabled: true,
 		},
 		templates: shippedTemplates(t),
+		everyone:  roles.Everything(),
 	})
 	return r, s, raw
 }
@@ -293,6 +296,7 @@ func TestMCPRouteIsAbsentWhenDisabled(t *testing.T) {
 			// MCPEnabled deliberately left false.
 		},
 		templates: shippedTemplates(t),
+		everyone:  roles.Everything(),
 	})
 
 	// Asserted on the route table, not just on a response: a 404 could equally

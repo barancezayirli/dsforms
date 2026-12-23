@@ -12,6 +12,7 @@ import (
 
 	"github.com/barancezayirli/formward/internal/access"
 	"github.com/barancezayirli/formward/internal/auth"
+	"github.com/barancezayirli/formward/internal/roles"
 	"github.com/barancezayirli/formward/internal/store"
 )
 
@@ -29,6 +30,7 @@ func setupWaitlistAdmin(t *testing.T) (*store.Store, *WaitlistHandler) {
 		Store: s,
 		Base: Base{
 			Nav:       s,
+			Everyone:  roles.Everything(),
 			SecretKey: "test-secret",
 			BaseURL:   "https://example.com",
 			Templates: allTemplates(t),
