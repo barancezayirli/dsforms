@@ -5,9 +5,10 @@
 package sender
 
 import (
+	"maps"
 	"net/mail"
 	"net/url"
-	"sort"
+	"slices"
 	"strings"
 	"unicode"
 )
@@ -38,29 +39,28 @@ func isKind(key, kind string) bool {
 	return strings.EqualFold(key, kind)
 }
 
-func blank(s string) bool { return strings.TrimSpace(s) == "" }
+// IsBlank is what counts as nothing where something is needed: space, and the
+// byte order mark, which nobody can see. static/question.js has the same list.
+func IsBlank(r rune) bool { return unicode.IsSpace(r) || r == '\uFEFF' }
+
+// TrimBlank is s without what counts as nothing at its ends.
+func TrimBlank(s string) string { return strings.TrimFunc(s, IsBlank) }
+
+// Blank says whether nothing was filled in.
+func Blank(s string) bool { return TrimBlank(s) == "" }
 
 // filledIn is the field of the best of these kinds that was filled in. ok says
 // whether there is one: a field can have no name, so "" is no answer to that.
 func filledIn(data map[string]string, kinds ...string) (key string, ok bool) {
-	keys := sortedKeys(data)
+	keys := slices.Sorted(maps.Keys(data))
 	for _, kind := range kinds {
 		for _, k := range keys {
-			if isKind(k, kind) && !blank(data[k]) {
+			if isKind(k, kind) && !Blank(data[k]) {
 				return k, true
 			}
 		}
 	}
 	return "", false
-}
-
-func sortedKeys(data map[string]string) []string {
-	keys := make([]string, 0, len(data))
-	for k := range data {
-		keys = append(keys, k)
-	}
-	sort.Strings(keys)
-	return keys
 }
 
 // What a list shows of a stranger's text, in characters.
@@ -130,8 +130,8 @@ func Name(data map[string]string) string {
 	if k, ok := filledIn(data, senderKinds...); ok {
 		return data[k]
 	}
-	for _, k := range sortedKeys(data) {
-		if !blank(data[k]) {
+	for _, k := range slices.Sorted(maps.Keys(data)) {
+		if !Blank(data[k]) {
 			return data[k]
 		}
 	}
@@ -171,7 +171,7 @@ func EmailUnder(data map[string]string) string {
 // needs. All but the "@" before the domain is escaped, so that nothing in it is
 // read as a second recipient, a subject or a body.
 func ReplyTo(data map[string]string) string {
-	for _, k := range sortedKeys(data) {
+	for _, k := range slices.Sorted(maps.Keys(data)) {
 		if !isKind(k, "email") {
 			continue
 		}
@@ -190,7 +190,7 @@ func inLink(s string) string { return strings.ReplaceAll(url.QueryEscape(s), "+"
 // which are returned in a stable order. Every page that shows either asks here.
 func Split(data map[string]string) (fields []Field, text string) {
 	textKey, ok := filledIn(data, messageKinds...)
-	for _, k := range sortedKeys(data) {
+	for _, k := range slices.Sorted(maps.Keys(data)) {
 		if ok && k == textKey {
 			text = data[k]
 		} else {
@@ -212,7 +212,7 @@ func Preview(data map[string]string) string {
 	email, mailed := filledIn(data, "email")
 	var parts []string
 	for _, f := range fields {
-		if named && f.Key == name || mailed && f.Key == email || blank(f.Value) {
+		if named && f.Key == name || mailed && f.Key == email || Blank(f.Value) {
 			continue
 		}
 		parts = append(parts, f.Key+" "+f.Value)

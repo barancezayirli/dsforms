@@ -6,9 +6,10 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"net"
 	"net/http"
-	"sort"
+	"slices"
 	"syscall"
 	"time"
 
@@ -125,16 +126,6 @@ func (s *Sender) Try(form store.Form, sub store.Submission) (sentOn bool, err er
 	return sentOn, nil
 }
 
-// sortedKeys returns the map keys in sorted order.
-func sortedKeys(m map[string]string) []string {
-	keys := make([]string, 0, len(m))
-	for k := range m {
-		keys = append(keys, k)
-	}
-	sort.Strings(keys)
-	return keys
-}
-
 // --- Generic payload ---
 
 type genericPayload struct {
@@ -191,7 +182,7 @@ func buildSlack(form store.Form, sub store.Submission) ([]byte, error) {
 	}
 
 	// Separate short (<=128) and long (>128) fields.
-	keys := sortedKeys(sub.Data)
+	keys := slices.Sorted(maps.Keys(sub.Data))
 	var shortPairs []slackText // pairs: label then value
 	for _, k := range keys {
 		v := sub.Data[k]
@@ -263,7 +254,7 @@ type discordField struct {
 }
 
 func buildDiscord(form store.Form, sub store.Submission) ([]byte, error) {
-	keys := sortedKeys(sub.Data)
+	keys := slices.Sorted(maps.Keys(sub.Data))
 	if len(keys) > 25 {
 		keys = keys[:25]
 	}

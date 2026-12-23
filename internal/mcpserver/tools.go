@@ -427,11 +427,7 @@ func (s *Server) formNames(scope store.FormScope) (map[string]string, error) {
 	if err != nil {
 		return nil, fmt.Errorf("reading forms: %w", err)
 	}
-	names := make(map[string]string, len(forms))
-	for _, f := range forms {
-		names[f.ID] = f.Name
-	}
-	return names, nil
+	return store.FormNames(forms), nil
 }
 
 // ---------------------------------------------------------------------------

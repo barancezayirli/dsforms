@@ -32,6 +32,7 @@ package redact
 
 import (
 	"fmt"
+	"maps"
 	"regexp"
 	"slices"
 	"strings"
@@ -155,11 +156,7 @@ const maxHitsPerField = 16
 // submission is a report nobody can diff.
 func Fields(data map[string]string) (map[string]string, []Hit) {
 	out := make(map[string]string, len(data))
-	keys := make([]string, 0, len(data))
-	for k := range data {
-		keys = append(keys, k)
-	}
-	slices.Sort(keys)
+	keys := slices.Sorted(maps.Keys(data))
 
 	var hits []Hit
 	for _, k := range keys {

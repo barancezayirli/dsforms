@@ -53,6 +53,16 @@ func (s *Store) GetForm(id string) (Form, error) {
 	return f, nil
 }
 
+// FormNames is the name of each of these forms, by its id, for a list that spans
+// forms. Only the forms of a scope that ListForms was asked for are in it.
+func FormNames(forms []FormSummary) map[string]string {
+	names := make(map[string]string, len(forms))
+	for _, f := range forms {
+		names[f.ID] = f.Name
+	}
+	return names
+}
+
 // ListForms returns the forms in scope, with unread counts.
 //
 // The scope filters forms themselves, not just their submissions: a token

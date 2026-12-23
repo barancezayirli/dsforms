@@ -6,7 +6,6 @@ import (
 	"log"
 	"net/http"
 	"net/url"
-	"sort"
 	"strconv"
 	"strings"
 
@@ -164,15 +163,7 @@ func pageWithoutTotal(r *http.Request) Pagination {
 // readForm reads the form of an address, and answers when there is none.
 func (h *AdminHandler) readForm(w http.ResponseWriter, r *http.Request, id string) (store.Form, bool) {
 	form, err := h.Store.GetForm(id)
-	switch {
-	case errors.Is(err, store.ErrNotFound):
-		h.NotFound(w, r)
-		return store.Form{}, false
-	case err != nil:
-		h.broke(w, fmt.Errorf("get form %s: %w", id, err))
-		return store.Form{}, false
-	}
-	return form, true
+	return found(&h.Base, w, r, "form "+id, form, err)
 }
 
 // FormDetail renders the paginated list of a form's messages.
@@ -300,38 +291,10 @@ func (h *AdminHandler) ExportCSV(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Collect union of all data keys
-	keySet := make(map[string]struct{})
-	for _, s := range subs {
-		for k := range s.Data {
-			keySet[k] = struct{}{}
-		}
-	}
-	keys := make([]string, 0, len(keySet))
-	for k := range keySet {
-		keys = append(keys, k)
-	}
-	sort.Strings(keys)
-
-	filename := fmt.Sprintf("%s-submissions.csv", f.ID)
-	w.Header().Set("Content-Type", "text/csv; charset=utf-8")
-	w.Header().Set("Content-Disposition", fmt.Sprintf(`attachment; filename="%s"`, filename))
-
-	header := append([]string{"id", "submitted_at", "ip", "read"}, keys...)
-	rows := make([][]string, 0, len(subs))
-	for _, s := range subs {
-		readVal := "false"
-		if s.Read {
-			readVal = "true"
-		}
-		row := []string{s.ID, s.CreatedAt.Format("2006-01-02T15:04:05Z"), s.IP, readVal}
-		for _, k := range keys {
-			row = append(row, s.Data[k])
-		}
-		rows = append(rows, row)
-	}
-
-	if err := writeCSV(w, header, rows); err != nil {
+	err = sendCSV(w, f.ID+"-submissions.csv", []string{"id", "submitted_at", "ip", "read"}, subs, func(s store.Submission) ([]string, map[string]string) {
+		return []string{s.ID, s.CreatedAt.Format("2006-01-02T15:04:05Z"), s.IP, strconv.FormatBool(s.Read)}, s.Data
+	})
+	if err != nil {
 		// Nothing can be done for this response — a 200 and part of the body have
 		// already gone out. Logged with the form and the counts so a short file
 		// is diagnosable instead of a mystery. It used to be neither.

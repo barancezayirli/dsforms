@@ -4,6 +4,9 @@ import (
 	"encoding/csv"
 	"fmt"
 	"io"
+	"maps"
+	"net/http"
+	"slices"
 	"strings"
 	"unicode/utf8"
 )
@@ -36,6 +39,34 @@ func writeCSV(w io.Writer, header []string, rows [][]string) error {
 		return fmt.Errorf("flushing after %d rows: %w", len(rows), err)
 	}
 	return nil
+}
+
+// sendCSV sends records as a download: the fixed columns of each, then one for
+// every field that any of them has, in the order of their names. line says what
+// one record has in the fixed columns, and its fields. A download that is cut
+// short is said as writeCSV says it.
+func sendCSV[T any](w http.ResponseWriter, file string, fixed []string, records []T, line func(T) ([]string, map[string]string)) error {
+	names := map[string]bool{}
+	for _, record := range records {
+		_, data := line(record)
+		for name := range data {
+			names[name] = true
+		}
+	}
+	keys := slices.Sorted(maps.Keys(names))
+
+	rows := make([][]string, 0, len(records))
+	for _, record := range records {
+		row, data := line(record)
+		for _, k := range keys {
+			row = append(row, data[k])
+		}
+		rows = append(rows, row)
+	}
+
+	w.Header().Set("Content-Type", "text/csv; charset=utf-8")
+	w.Header().Set("Content-Disposition", fmt.Sprintf(`attachment; filename="%s"`, file))
+	return writeCSV(w, append(fixed, keys...), rows)
 }
 
 // csvSafeAll returns a copy of one line with every field written as text.

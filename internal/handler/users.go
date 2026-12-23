@@ -10,6 +10,7 @@ import (
 
 	"github.com/barancezayirli/formward/internal/auth"
 	"github.com/barancezayirli/formward/internal/flash"
+	"github.com/barancezayirli/formward/internal/sender"
 	"github.com/barancezayirli/formward/internal/store"
 	"github.com/go-chi/chi/v5"
 )
@@ -57,7 +58,7 @@ type usersNewData struct {
 
 // NameFocus says whether the focus belongs on the user name: when the page is
 // opened, and after a mistake there.
-func (d usersNewData) NameFocus() bool { return len(d.mistakes) == 0 || d.First("username") }
+func (d usersNewData) NameFocus() bool { return d.FirstOrNone("username") }
 
 type accountData struct {
 	PageData
@@ -106,7 +107,7 @@ var nameTaken = mistake{"username", "There is already a user with this name."}
 
 // CreateUser handles POST to create a new user.
 func (h *UsersHandler) CreateUser(w http.ResponseWriter, r *http.Request) {
-	username := trimBlank(r.FormValue("username"))
+	username := sender.TrimBlank(r.FormValue("username"))
 	password := r.FormValue("password")
 
 	page := func(wrong mistakes) usersNewData {

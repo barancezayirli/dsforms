@@ -11,7 +11,7 @@
   var answered = null; // the form the person has said yes to, while it is sent
 
   // What counts as nothing where something is needed: the program's own list
-  // (isBlank in internal/handler/forms.go).
+  // (IsBlank in internal/sender).
   var BLANK = /^[\t-\r \u0085\u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000\ufeff]*$/;
   // The characters that change the direction of what comes after them.
   var TURNS = /[\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]/g;
