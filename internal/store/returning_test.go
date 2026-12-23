@@ -80,10 +80,12 @@ var rowsOutsideATransaction = astcheck.Detector{
 func TestNoWriteAsksForItsRowOutsideATransaction(t *testing.T) {
 	t.Parallel()
 	rowsOutsideATransaction.Verify(t)
-	_, files := astcheck.Package(t, ".")
-	for name, f := range files {
-		if rowsOutsideATransaction.Match(f) {
-			t.Errorf("F3 %s: %s", name, rowsOutsideATransaction.Name)
+	for _, dir := range []string{".", "../access", "../dbconn"} { // who writes to a data file
+		_, files := astcheck.Package(t, dir)
+		for name, f := range files {
+			if rowsOutsideATransaction.Match(f) {
+				t.Errorf("F3 %s: %s", name, rowsOutsideATransaction.Name)
+			}
 		}
 	}
 }

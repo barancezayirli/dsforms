@@ -44,8 +44,9 @@ type queue struct {
 	letGo func()
 }
 
-// newQueue makes them. With a limit other than 0 a write waits only so long.
-func newQueue(t *testing.T, limit time.Duration) *queue {
+// newQueue makes them. With a limit other than 0 a write waits only so long. What
+// before does is done when nobody has the turn yet.
+func newQueue(t *testing.T, limit time.Duration, before ...func(s *Store)) *queue {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), strings.NewReplacer("/", "-", " ", "-").Replace(t.Name())+".db")
 	other, err := New(path)
@@ -68,6 +69,9 @@ func newQueue(t *testing.T, limit time.Duration) *queue {
 		if _, err := other.DB().Exec(do); err != nil {
 			t.Fatal(err)
 		}
+	}
+	for _, do := range before {
+		do(other)
 	}
 	if limit != 0 {
 		limits.Store(filepath.Base(path), limit.Milliseconds())
@@ -212,6 +216,77 @@ func TestWritersHaveTheirTurnInTheOrderTheyCame(t *testing.T) {
 	}
 	if got := q.turns(); !slices.Equal(got, want) {
 		t.Errorf("F3 the turns were\n%q, want\n%q", got, want)
+	}
+}
+
+// TestPeopleAndMessagesStandInOneQueue: a file has one queue of writers, whoever writes.
+// With one for people beside it, a sign-in in a rush of messages would ask SQLite at the
+// same moment as a message, and luck would say who is refused.
+func TestPeopleAndMessagesStandInOneQueue(t *testing.T) { // ORG-AC29
+	t.Parallel()
+	var laptop string
+	q := newQueue(t, 0, func(s *Store) {
+		u, err := s.GetUserByUsername("admin")
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, token, err := s.CreateAPIToken(u.ID, "laptop", []string{"read"}, nil, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		laptop = token.ID
+		for _, do := range []string{
+			"CREATE TRIGGER p1 AFTER INSERT ON sessions BEGIN INSERT INTO turns (id) VALUES ('a sign-in'); END",
+			"CREATE TRIGGER p2 AFTER UPDATE OF last_used_at ON api_tokens BEGIN INSERT INTO turns (id) VALUES ('a use of ' || NEW.name); END",
+			"CREATE TRIGGER p3 AFTER INSERT ON api_tokens BEGIN INSERT INTO turns (id) VALUES ('a token for ' || NEW.name); END",
+			"CREATE TRIGGER p4 AFTER INSERT ON oauth_clients BEGIN INSERT INTO turns (id) VALUES ('the app ' || NEW.name); END",
+			"CREATE TRIGGER p5 AFTER INSERT ON users BEGIN INSERT INTO turns (id) VALUES ('the person ' || NEW.username); END",
+			"CREATE TRIGGER p6 AFTER UPDATE OF password ON users BEGIN INSERT INTO turns (id) VALUES ('a new password'); END",
+		} {
+			if _, err := s.DB().Exec(do); err != nil {
+				t.Fatal(err)
+			}
+		}
+	})
+	u, err := q.s.CheckPassword("admin", "admin") // it only reads, so it doesn't wait
+	if err != nil {
+		t.Fatal(err)
+	}
+	var want []string
+	var ended []<-chan error
+	for _, w := range []struct {
+		note  string
+		write func() error
+	}{
+		{"a sign-in", func() error { return second(q.s.CreateSession(u, time.Hour)) }},
+		{"a use of laptop", func() error { q.s.TouchAPITokenLater(laptop); return nil }},
+		{"a token for phone", func() error { return third(q.s.CreateAPIToken(u.ID, "phone", []string{"read"}, nil, 0)) }},
+		{"the app Assistant", func() error {
+			return second(q.s.CreateOAuthClient("Assistant", []string{"https://app.example/back"}, []string{"authorization_code"}))
+		}},
+		{"the person ada", func() error { return q.s.CreateUser("ada", "a long password") }},
+		{"a new password", func() error { return q.s.UpdatePassword(u.ID, "a long password") }},
+	} {
+		message := fmt.Sprint("message ", len(want))
+		for _, one := range []struct {
+			note  string
+			write func() error
+		}{{w.note, w.write}, {message, func() error {
+			return q.s.CreateSubmission(Submission{ID: message, FormID: "f", RawData: `{}`})
+		}}} {
+			want = append(want, one.note)
+			ended = append(ended, q.joins(one.write))
+		}
+	}
+	q.letGo()
+	for i, e := range ended {
+		if err := q.ends(want[i], e); err != nil {
+			t.Errorf("ORG-AC29 %s was refused: %v", want[i], err)
+		}
+	}
+	// The last is a message, so whatever came before it is over too.
+	if got := q.turns(); !slices.Equal(got, want) {
+		t.Errorf("ORG-AC29 the turns were\n%q, want\n%q", got, want)
 	}
 }
 

@@ -1,0 +1,161 @@
+package store
+
+import (
+	"database/sql"
+	"fmt"
+	"maps"
+	"os"
+	"path/filepath"
+	"regexp"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/barancezayirli/formward/internal/sqlfile"
+)
+
+// What a data file is made of. testdata/schema-new.txt and schema-v1.3.0.txt are a new
+// file, and the one of testdata/upgrade after its first start, as SQLite's own command
+// told them, of files that the program made before people got a package of their own:
+//
+//	sqlite3 data.db "SELECT type||' '||name||' ON '||tbl_name||char(10)||
+//	  coalesce(sql,'(made by SQLite)')||char(10) FROM sqlite_master ORDER BY type, name"
+//
+// A version that changes the tables on purpose writes them again in this way, and the
+// difference shows what every install gains.
+
+var objectHead = regexp.MustCompile(`(?m)^(?:table|index|trigger|view) \S+ ON \S+$`)
+
+// objects are the statements of a schema, each by what it makes.
+func objects(schema string) map[string]string {
+	out := map[string]string{}
+	at := objectHead.FindAllStringIndex(schema, -1)
+	for i, head := range at {
+		end := len(schema)
+		if i+1 < len(at) {
+			end = at[i+1][0]
+		}
+		out[schema[head[0]:head[1]]] = strings.TrimSpace(schema[head[1]:end])
+	}
+	return out
+}
+
+// toldSchema is one of the schemas in testdata.
+func toldSchema(t *testing.T, name string) map[string]string {
+	t.Helper()
+	text, err := os.ReadFile(filepath.Join("testdata", name))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return objects(string(text))
+}
+
+// schemaOf is the schema of the file at path, asked past the store.
+func schemaOf(t *testing.T, path string) map[string]string {
+	t.Helper()
+	db, err := sql.Open("sqlite", sqlfile.Address(path, "mode=rw"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	rows, err := db.Query("SELECT type, name, tbl_name, coalesce(sql, '(made by SQLite)') FROM sqlite_master")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rows.Close()
+	out := map[string]string{}
+	for rows.Next() {
+		var kind, name, table, statement string
+		if err := rows.Scan(&kind, &name, &table, &statement); err != nil {
+			t.Fatal(err)
+		}
+		out[fmt.Sprintf("%s %s ON %s", kind, name, table)] = strings.TrimSpace(statement)
+	}
+	if err := rows.Err(); err != nil {
+		t.Fatal(err)
+	}
+	return out
+}
+
+// schemaDiffers names each table, index and trigger that one of two schemas lacks, or
+// that is made by another statement.
+func schemaDiffers(got, want map[string]string) (all []string) {
+	for name, statement := range want {
+		if now, there := got[name]; !there {
+			all = append(all, name+" is missing")
+		} else if now != statement {
+			all = append(all, fmt.Sprintf("%s is made by\n%s\nwant\n%s", name, now, statement))
+		}
+	}
+	for name := range got {
+		if _, there := want[name]; !there {
+			all = append(all, name+" is new")
+		}
+	}
+	slices.Sort(all)
+	return all
+}
+
+func TestTheComparisonOfTwoSchemasSeesEachDifference(t *testing.T) { // ORG-AC29
+	t.Parallel()
+	was := objects("table a ON a\nCREATE TABLE a (\n    -- why\n    n TEXT\n)\n\nindex i ON a\nCREATE INDEX i ON a(n)\n")
+	if len(was) != 2 || was["table a ON a"] != "CREATE TABLE a (\n    -- why\n    n TEXT\n)" {
+		t.Fatalf("a schema is read as %q", was)
+	}
+	for what, tc := range map[string]struct {
+		now  string
+		want []string
+	}{
+		"nothing":         {"index i ON a\nCREATE INDEX i ON a(n)\n\ntable a ON a\nCREATE TABLE a (\n    -- why\n    n TEXT\n)", nil},
+		"an index less":   {"table a ON a\nCREATE TABLE a (\n    -- why\n    n TEXT\n)", []string{"index i ON a is missing"}},
+		"a table more":    {"index i ON a\nCREATE INDEX i ON a(n)\ntable a ON a\nCREATE TABLE a (\n    -- why\n    n TEXT\n)\ntable b ON b\nCREATE TABLE b (n)", []string{"table b ON b is new"}},
+		"another default": {"index i ON a\nCREATE INDEX i ON a(n)\ntable a ON a\nCREATE TABLE a (\n    -- why\n    n TEXT DEFAULT ''\n)", []string{"table a ON a is made by"}},
+	} {
+		got := schemaDiffers(objects(tc.now), was)
+		if len(got) != len(tc.want) || len(got) > 0 && !strings.HasPrefix(got[0], tc.want[0]) {
+			t.Errorf("of %s it says %q, want %q", what, got, tc.want)
+		}
+	}
+}
+
+// TestAnInstallsFileIsMadeOfWhatItAlwaysWas: every table with every column, its type and
+// its default, every index and every trigger. The file of 1.1.0 has tokens from before
+// apps could have them, so it needs the most done, and is a new one afterwards.
+func TestAnInstallsFileIsMadeOfWhatItAlwaysWas(t *testing.T) { // ORG-AC29
+	t.Parallel()
+	for name, tc := range map[string]struct{ file, told string }{
+		"a new file":        {"", "schema-new.txt"},
+		"the file of 1.3.0": {"v1.3.0.db", "schema-v1.3.0.txt"},
+		"the file of 1.1.0": {"v1.1.0.db", "schema-new.txt"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			path := filepath.Join(t.TempDir(), "data.db")
+			if tc.file != "" {
+				content, err := os.ReadFile(filepath.Join("../../testdata/upgrade", tc.file))
+				if err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(path, content, 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			want := toldSchema(t, tc.told)
+			if len(want) < 50 {
+				t.Fatalf("%s tells of %d things, so this compares little: %q", tc.told, len(want), slices.Sorted(maps.Keys(want)))
+			}
+			for _, start := range []string{"first", "second"} {
+				s, err := New(path)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if err := s.Close(); err != nil {
+					t.Fatal(err)
+				}
+				for _, one := range schemaDiffers(schemaOf(t, path), want) {
+					t.Errorf("ORG-AC29 after the %s start %s", start, one)
+				}
+			}
+		})
+	}
+}

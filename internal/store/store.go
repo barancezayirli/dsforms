@@ -87,6 +87,10 @@ func Open(path string) (*Store, error) {
 	return s, nil
 }
 
+// OpenWork opens the database of an organization, making it when it is not there. It
+// holds forms, messages and waitlists as an install's does, and nothing about people.
+func OpenWork(path string) (*Store, error) { panic("todo") }
+
 // inMemory is a database with no file, which the tests use.
 func inMemory(path string) (*Store, error) {
 	dsn := path + "&_pragma=foreign_keys(1)"

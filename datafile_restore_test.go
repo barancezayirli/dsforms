@@ -546,14 +546,18 @@ func TestRestoresBesideCommands(t *testing.T) {
 	}
 }
 
-const storePackage = "github.com/barancezayirli/formward/internal/store"
+const (
+	storePackage  = "github.com/barancezayirli/formward/internal/store"
+	dbconnPackage = "github.com/barancezayirli/formward/internal/dbconn"
+)
 
 // makesWithoutAsking: a function calls store.New, which makes a file that is not
-// there, and does not choose between it and store.Open by whether the file is New.
+// there, and does not choose between it and store.Open by whether the file is New. Or
+// it calls what store.New makes one with.
 var makesWithoutAsking = astcheck.Detector{
 	Name: "a data file made without asking whether it is new",
 	Match: func(f *ast.File) bool {
-		names, found := astcheck.ImportedAs(f, storePackage), false
+		names, below, found := astcheck.ImportedAs(f, storePackage), astcheck.ImportedAs(f, dbconnPackage), false
 		for _, decl := range f.Decls {
 			var makes, opens, asks bool
 			ast.Inspect(decl, func(n ast.Node) bool {
@@ -566,6 +570,7 @@ var makesWithoutAsking = astcheck.Detector{
 				makes = makes || ofStore && sel.Sel.Name == "New"
 				opens = opens || ofStore && sel.Sel.Name == "Open"
 				asks = asks || !ofStore && sel.Sel.Name == "New"
+				found = found || ok && below[id.Name] && sel.Sel.Name == "Create"
 				return true
 			})
 			found = found || makes && !(opens && asks)
@@ -576,11 +581,13 @@ var makesWithoutAsking = astcheck.Detector{
 		"a plain call":        `package p; import "` + storePackage + `"; func f() { store.New("x") }`,
 		"another name":        `package p; import s "` + storePackage + `"; func f() { s.New("x") }`,
 		"as a value":          `package p; import "` + storePackage + `"; var open = store.New`,
+		"past the store":      `package p; import "` + dbconnPackage + `"; func f() { dbconn.Create("x") }`,
 		"both, and no asking": `package p; import "` + storePackage + `"; func f() { store.Open("x"); store.New("x") }`,
 	},
 	Negative: map[string]string{
 		"it asks":        `package p; import "` + storePackage + `"; func f(d D) { open := store.Open; if d.New { open = store.New }; open(d.Path) }`,
 		"it only opens":  `package p; import "` + storePackage + `"; func f() { store.Open("x") }`,
+		"it connects":    `package p; import "` + dbconnPackage + `"; func f(err error) { dbconn.Busy(err) }`,
 		"something else": `package p; import "errors"; func f() { errors.New("x") }`,
 	},
 }
