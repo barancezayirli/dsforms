@@ -8,6 +8,7 @@ import (
 	"log"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 
 	"github.com/barancezayirli/formward/internal/access"
@@ -19,7 +20,7 @@ import (
 	"github.com/go-chi/chi/v5"
 )
 
-// inviteCookie keeps the secret of a link, which then leaves the address.
+// inviteCookie keeps the secrets of links, which then leave the address.
 const inviteCookie = "formward_invite"
 
 // noMore answers with one page for whatever works no more, the same for every reason.
@@ -55,12 +56,13 @@ func (a *Accounts) inviteFailed(organization, to string) bool {
 // keepInvite takes the secret of a link out of its address. It looks nothing up, so that
 // what it answers says nothing of the invite.
 func (a *Accounts) keepInvite(w http.ResponseWriter, r *http.Request) {
-	a.cookie(w, inviteCookie, inviteLife, chi.URLParam(r, "secret"))
+	a.openedByLink(w, r, chi.URLParam(r, "secret"))
 	http.Redirect(w, r, "/invite", http.StatusFound)
 }
 
-func (a *Accounts) forgetInvite(w http.ResponseWriter) {
-	http.SetCookie(w, &http.Cookie{Name: inviteCookie, Path: "/", MaxAge: -1})
+// inviteAt is the address of the page of one invite.
+func (a *Accounts) inviteAt(id string) string {
+	return a.root + "/invite?id=" + url.QueryEscape(id)
 }
 
 // visiting is who is signed in in this browser, or "" for nobody.
@@ -83,47 +85,51 @@ func (a *Accounts) visiting(r *http.Request) (access.User, error) {
 	return u, err
 }
 
-// opened is an invite as a browser asks about it: by the secret it keeps, or by the id of
-// one that waits for whoever is signed in.
+// opened is an invite as a browser asks about it: by a secret it keeps, or by the id of
+// one that waits for whoever is signed in, with no secret.
 type opened struct {
 	invite service.Invite
-	id     string // of one asked for by its id
 	secret string
 	who    access.User
+	notice string
 }
 
-// open reads which invite a request is about, and answers where there is none. id is ""
-// for that of the letter's link.
-func (a *Accounts) open(w http.ResponseWriter, r *http.Request, id string) (o opened, ok bool) {
+// open reads which invite a request is about, and answers where there is none to read. id is
+// "" for that of the link opened last. found is false, with nothing answered, where id is
+// that of no invite this browser can act on.
+func (a *Accounts) open(w http.ResponseWriter, r *http.Request, id string) (o opened, found, ok bool) {
 	who, err := a.visiting(r)
 	if err != nil {
 		a.broke(w, err)
-		return o, false
+		return o, false, false
 	}
-	o = opened{who: who, id: id}
+	o = opened{who: who}
+	kept := a.keptIn(r)
+	at := 0
 	if id != "" {
-		var mine []service.Invite
-		if who.ID != "" {
-			if mine, err = a.Store.InvitesTo(who.ID); err != nil {
-				a.broke(w, err)
-				return o, false
-			}
-		}
-		for _, one := range mine {
-			if one.ID == id {
-				o.invite = one
-				return o, true
-			}
-		}
-		a.notThere(w)
-		return o, false
+		at = slices.IndexFunc(kept, func(one keptInvite) bool { return one.id == id })
 	}
-	kept, has := a.fromCookie(r, inviteCookie, 1)
-	if !has {
+	if id != "" && at < 0 {
+		if who.ID == "" {
+			return o, false, true
+		}
+		mine, err := a.Store.InvitesTo(who.ID)
+		if err != nil {
+			a.broke(w, err)
+			return o, false, false
+		}
+		i := slices.IndexFunc(mine, func(one service.Invite) bool { return one.ID == id })
+		if i < 0 {
+			return o, false, true
+		}
+		o.invite = mine[i]
+		return o, true, true
+	}
+	if len(kept) == 0 {
 		a.noMore(w)
-		return o, false
+		return o, false, false
 	}
-	o.secret = kept[0]
+	o.secret = kept[at].secret
 	o.invite, err = a.Store.LookAtInvite(o.secret)
 	switch {
 	case errors.Is(err, service.ErrNotFound):
@@ -131,13 +137,22 @@ func (a *Accounts) open(w http.ResponseWriter, r *http.Request, id string) (o op
 	case err != nil:
 		a.broke(w, err)
 	default:
-		return o, true
+		return o, true, true
 	}
-	return o, false
+	return o, false, false
 }
 
 func (a *Accounts) notThere(w http.ResponseWriter) {
 	handler.ErrorPage(w, a.Templates, "404.html", http.StatusNotFound, "Page not found", a.AssetVer, a.root)
+}
+
+// notTheSame answers a form whose invite this browser can act on no more: nothing is done,
+// and the page shows the one that was opened last, where there is one.
+func (a *Accounts) notTheSame(w http.ResponseWriter, r *http.Request) {
+	if o, _, ok := a.open(w, r, ""); ok {
+		o.notice = openedMeanwhile
+		a.showInvite(w, r, o, false, nil)
+	}
 }
 
 // inviteData is what invite.html shows of an invite, in a state.
@@ -151,10 +166,10 @@ func (a *Accounts) inviteData(o opened) (d handler.InviteData, err error) {
 		return d, err
 	}
 	says := saysOf[o.invite.Role]
-	d = handler.InviteData{AssetVer: a.AssetVer, Root: a.root, ID: o.id, Organization: organization.Name,
+	d = handler.InviteData{AssetVer: a.AssetVer, Root: a.root, ID: o.invite.ID, Notice: o.notice, Organization: organization.Name,
 		Title: "Join " + handler.Isolate(organization.Name), Icon: "envelope-open", By: by.Username,
 		Email: o.invite.Email, SignedInAs: o.who.Username, Terms: a.signUpData().Terms,
-		SignIn: a.root + "/admin/login?next=" + url.QueryEscape("/invite"),
+		SignIn: a.root + "/admin/login?next=" + url.QueryEscape(a.inviteAt(o.invite.ID)),
 		Words: []handler.Piece{{Text: by.Username, Strong: true}, {Text: " invites you to "}, {Text: organization.Name, Strong: true},
 			{Text: " as " + says.one + ". " + says.can + "."}}}
 	switch {
@@ -194,26 +209,43 @@ func (a *Accounts) hasAccount(email string) (bool, error) {
 	return !waits && err == nil, err
 }
 
-func (a *Accounts) showInvite(w http.ResponseWriter, o opened, typed bool, wrong handler.Mistakes) {
+func (a *Accounts) showInvite(w http.ResponseWriter, r *http.Request, o opened, typed bool, wrong handler.Mistakes) {
 	d, err := a.inviteData(o)
 	if err != nil {
 		a.broke(w, err)
 		return
 	}
 	d.Ticked, d.Mistakes = typed, wrong
+	if o.secret != "" {
+		a.shownInvite(w, r, o.secret, o.invite.ID)
+	}
 	a.page(w, "invite.html", http.StatusOK, d)
 }
 
 func (a *Accounts) invitePage(w http.ResponseWriter, r *http.Request) {
-	if o, ok := a.open(w, r, r.URL.Query().Get("id")); ok {
-		a.showInvite(w, o, false, nil)
+	o, found, ok := a.open(w, r, r.URL.Query().Get("id"))
+	switch {
+	case !ok:
+	case !found:
+		a.notThere(w)
+	default:
+		a.showInvite(w, r, o, false, nil)
 	}
 }
 
 // answerInvite is what the buttons of that page send.
 func (a *Accounts) answerInvite(w http.ResponseWriter, r *http.Request) {
-	do := r.PostFormValue("do")
-	if do == "signout" {
+	do, id := r.PostFormValue("do"), r.PostFormValue("id")
+	o, found, ok := a.open(w, r, id)
+	if !ok {
+		return
+	}
+	if !found || id == "" {
+		a.notTheSame(w, r)
+		return
+	}
+	switch {
+	case do == "signout":
 		if token, ok := auth.GetSessionToken(r); ok {
 			if err := a.Store.DeleteSession(token); err != nil {
 				a.broke(w, err)
@@ -221,38 +253,31 @@ func (a *Accounts) answerInvite(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		http.SetCookie(w, auth.ClearSessionCookie())
-		http.Redirect(w, r, "/invite", http.StatusSeeOther)
-		return
-	}
-	o, ok := a.open(w, r, r.PostFormValue("id"))
-	if !ok {
-		return
-	}
-	switch {
+		http.Redirect(w, r, a.inviteAt(id), http.StatusSeeOther)
 	case o.who.ID == "":
 		a.joinAnew(w, r, o)
 	case do == "no":
 		err := a.Store.DeclineInvite(o.invite.ID, o.who.ID)
 		if errors.Is(err, service.ErrNotFound) {
-			a.showInvite(w, o, false, nil) // it was sent to another address
+			a.showInvite(w, r, o, false, nil) // it was sent to another address
 			return
 		}
 		if err != nil {
 			a.broke(w, err)
 			return
 		}
-		a.forgetInvite(w)
+		a.forgetInvite(w, r, o.invite.ID)
 		http.Redirect(w, r, a.root+"/admin", http.StatusSeeOther)
 	case do == "join":
 		var err error
-		if o.id != "" {
-			_, err = a.Store.JoinInvited(o.id, o.who.ID)
+		if o.secret == "" {
+			_, err = a.Store.JoinInvited(o.invite.ID, o.who.ID)
 		} else {
 			_, err = a.Store.Join(o.secret, o.who.ID)
 		}
 		a.joined(w, r, o, err)
 	default:
-		a.showInvite(w, o, false, nil)
+		a.showInvite(w, r, o, false, nil)
 	}
 }
 
@@ -264,7 +289,7 @@ func (a *Accounts) joinAnew(w http.ResponseWriter, r *http.Request, o opened) {
 		return
 	}
 	if has || o.secret == "" { // one who has an account signs in first
-		http.Redirect(w, r, "/invite", http.StatusSeeOther)
+		http.Redirect(w, r, a.inviteAt(o.invite.ID), http.StatusSeeOther)
 		return
 	}
 	password, ticked := r.PostFormValue("password"), r.PostFormValue("terms") != ""
@@ -276,13 +301,13 @@ func (a *Accounts) joinAnew(w http.ResponseWriter, r *http.Request, o opened) {
 		wrong = append(wrong, handler.Mistake{Field: "terms", Text: "Accept the terms to go on."})
 	}
 	if len(wrong) > 0 {
-		a.showInvite(w, o, ticked, wrong)
+		a.showInvite(w, r, o, ticked, wrong)
 		return
 	}
 	u, _, err := a.Store.JoinAnew(o.secret, password, a.Terms)
 	switch {
 	case errors.Is(err, service.ErrEmailTaken):
-		http.Redirect(w, r, "/invite", http.StatusSeeOther)
+		http.Redirect(w, r, a.inviteAt(o.invite.ID), http.StatusSeeOther)
 		return
 	case err == nil:
 		a.signIn(w, r, u, u)
@@ -298,7 +323,7 @@ func (a *Accounts) joined(w http.ResponseWriter, r *http.Request, o opened, err 
 	case errors.Is(err, service.ErrNotFound):
 		a.noMore(w)
 	case errors.Is(err, service.ErrForSomebodyElse), errors.Is(err, service.ErrNotVerified):
-		a.showInvite(w, o, false, nil)
+		a.showInvite(w, r, o, false, nil)
 	case errors.As(err, &full), errors.Is(err, service.ErrAlreadyMember):
 		d, readErr := a.inviteData(o)
 		if readErr != nil {
@@ -311,7 +336,7 @@ func (a *Accounts) joined(w http.ResponseWriter, r *http.Request, o opened, err 
 			state.Words = []handler.Piece{{Text: "All its places for people are taken. Ask "}, {Text: d.By, Strong: true},
 				{Text: ", who invited you. Your invite works until " + o.invite.Until.Format("January 2") + ", so you can come back to this link."}}
 		} else {
-			a.forgetInvite(w)
+			a.forgetInvite(w, r, o.invite.ID)
 			state.Title, state.Link, state.LinkText = "You are in "+handler.Isolate(d.Organization)+" already", root+"/admin", "Go to Home"
 		}
 		a.state(w, http.StatusOK, state)
@@ -320,7 +345,7 @@ func (a *Accounts) joined(w http.ResponseWriter, r *http.Request, o opened, err 
 	case !ok:
 		a.broke(w, errors.New("the organization of an invite has no address"))
 	default:
-		a.forgetInvite(w)
+		a.forgetInvite(w, r, o.invite.ID)
 		http.Redirect(w, r, root+"/admin", http.StatusSeeOther)
 	}
 }

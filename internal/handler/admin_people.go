@@ -115,7 +115,8 @@ type InviteData struct {
 	// with another, "sign-in" for an address that has an account, and "new" for one that
 	// has none.
 	State        string
-	ID           string // of an invite asked for by its id; "" for the letter's
+	ID           string // of the invite that the forms of the page are about
+	Notice       string // what is not as the page before had it
 	Organization string
 	Title        string
 	Icon         string

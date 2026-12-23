@@ -241,8 +241,14 @@ func (a *Accounts) cookie(w http.ResponseWriter, name string, life time.Duration
 		HttpOnly: true, SameSite: http.SameSiteLaxMode, Secure: strings.HasPrefix(a.BaseURL, "https")})
 }
 
-// fromCookie is what cookie kept, while its time lasts.
+// fromCookie is what cookie kept, while its time lasts, where that is so many fields.
 func (a *Accounts) fromCookie(r *http.Request, name string, fields int) ([]string, bool) {
+	kept, ok := a.sealed(r, name)
+	return kept, ok && len(kept) == fields
+}
+
+// sealed is what cookie kept, however many fields, while its time lasts.
+func (a *Accounts) sealed(r *http.Request, name string) ([]string, bool) {
 	c, err := r.Cookie(name)
 	if err != nil {
 		return nil, false
@@ -252,7 +258,7 @@ func (a *Accounts) fromCookie(r *http.Request, name string, fields int) ([]strin
 		return nil, false
 	}
 	all := strings.Split(text, "\x00")
-	if len(all) != fields+2 || all[0] != name {
+	if len(all) < 2 || all[0] != name {
 		return nil, false
 	}
 	until, err := time.Parse(time.RFC3339, all[1])

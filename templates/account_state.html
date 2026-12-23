@@ -7,7 +7,7 @@
   {{template "empty" (dict "Icon" .Icon "Title" .Title "Words" .Words)}}
   {{if .Link}}<div><a class="btn {{if .Secondary}}btn-secondary{{else}}btn-primary{{end}} btn-block" href="{{.Link}}">{{.LinkText}}</a></div>{{end}}
   {{if .Button}}
-  {{if eq .Do "again"}}<form method="POST" action="/verify/again">
+  {{if eq .Do "again"}}<form method="POST" action="/verify/again">{{with .To}}<input type="hidden" name="email" value="{{.}}">{{end}}
   {{else if eq .Do "verify"}}<form method="POST" action="/verify/{{.Secret}}">
   {{else if eq .Do "address"}}<form method="POST" action="/address/{{.Secret}}">
   {{else}}<form method="POST" action="{{$.Root}}/admin/logout">{{end}}

@@ -193,7 +193,7 @@ func (a *Accounts) showWaiting(w http.ResponseWriter, status int, b waiting, pro
 	})
 	address := handler.Piece{Text: b.email, Strong: true}
 	d := handler.StateData{Root: a.root, Tab: "Check your email", Icon: "envelope-simple", Title: "Check your email", Error: problem,
-		Do: "again", Button: "Send it again", Secondary: true,
+		Do: "again", To: b.email, Button: "Send it again", Secondary: true,
 		Foot: "Wrong address?", FootLink: "/signup", FootLinkText: "Start again"}
 	if s.failed {
 		d.Tab, d.Title = "Email not sent", "The email was not sent"
@@ -219,11 +219,19 @@ func (a *Accounts) showWaiting(w http.ResponseWriter, status int, b waiting, pro
 	a.state(w, status, d)
 }
 
+// anotherSignUp is said to a page whose sign-up is not the one this browser waits for.
+const anotherSignUp = "Another sign-up was started in this browser meanwhile. Nothing was sent."
+
 // sendAgain sends what a sign-up with this email is answered with by now.
 func (a *Accounts) sendAgain(w http.ResponseWriter, r *http.Request) {
 	b, ok := a.waitingIn(r)
 	if !ok {
 		http.Redirect(w, r, "/signup", http.StatusFound)
+		return
+	}
+	// The page names an address: the cookie can be that of another sign-up by now.
+	if named := r.PostFormValue("email"); named != "" && named != b.email {
+		a.showWaiting(w, http.StatusOK, b, anotherSignUp)
 		return
 	}
 	var cooling bool

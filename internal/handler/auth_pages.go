@@ -56,6 +56,7 @@ type StateData struct {
 	// A button, or a link. Do says where the button sends: "again" for the email, "verify"
 	// or "address" with the Secret of a link, "logout".
 	Do, Secret, Button string
+	To                 string // the address that "again" sends to, as the page names it
 	Disabled           bool
 	Secondary          bool // the button or the link is not the page's main one
 	Link, LinkText     string
