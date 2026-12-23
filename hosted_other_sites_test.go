@@ -4,6 +4,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -14,9 +15,9 @@ import (
 	"github.com/barancezayirli/formward/internal/service"
 )
 
-// The service's own pages, its sign-in and its sign-out take a post from themselves alone, as
-// the browser says where it comes from (http.CrossOriginProtection). What is made to be posted
-// to from anywhere, and an install, take one as before.
+// The service takes a post from its own pages alone, as the browser says where it comes from
+// (http.CrossOriginProtection): one rule at the door, for every post there is. Open are only
+// those of fromAnywhere, each with why; and an install takes one as before.
 
 // What a browser says of where a post comes from.
 var (
@@ -25,14 +26,28 @@ var (
 		"another address of the same site":   {"Sec-Fetch-Site": "same-site", "Origin": "https://shop.example.com"},
 		"another site, in an older browser":  {"Origin": "https://shop.example"},
 		"a page that hides where it is from": {"Origin": "null"},
+		"another site, through a proxy":      {"Origin": "https://shop.example", "Host": behind},
+		"the host behind the proxy":          {"Origin": "http://" + behind, "Host": "forms.example"},
 	}
 	fromHere = map[string]map[string]string{
 		"its own page":                      {"Sec-Fetch-Site": "same-origin", "Origin": site},
 		"its own page, in an older browser": {"Origin": site},
 		"the address bar":                   {"Sec-Fetch-Site": "none"},
 		"a browser that says nothing":       {},
+		// A proxy may name another host than the browser did: the address in the settings counts.
+		"its own page, through a proxy": {"Origin": site, "Host": behind},
 	}
 )
+
+// behind is what a proxy calls the program.
+const behind = "10.0.0.5:8080"
+
+// fromAnywhere are the posts that are made to come from other sites or from programs.
+var fromAnywhere = map[string]string{
+	"/f/{formID}":     "the forms of other websites",
+	"/w/{waitlistID}": "the waitlists of other websites",
+	"/mcp":            "agents, which have a token and no cookie",
+}
 
 // postSaying is a post with these headers.
 func (v *visitor) postSaying(says map[string]string, path string, form url.Values) answer {
@@ -40,6 +55,10 @@ func (v *visitor) postSaying(says map[string]string, path string, form url.Value
 	req := asBrowser("POST", path)
 	req.Body = httptest.NewRequest("POST", site, strings.NewReader(form.Encode())).Body
 	for name, value := range says {
+		if name == "Host" {
+			req.Host = value
+			continue
+		}
 		req.Header.Set(name, value)
 	}
 	return v.send(req)
@@ -92,32 +111,65 @@ func signingInAt(h *hosted, root string) (*visitor, answer, string, typing) {
 	return v, v.get(root + "/admin/login"), "Log in", typing{"Email": known, "Password": theirPassphrase}
 }
 
+var inAPath = regexp.MustCompile(`\{[^}]*\}`)
+
+// TestEveryPostOfTheServiceComesFromItsOwnPages: every route of the door that takes one, so a
+// new one is among them by itself, with somebody signed in who may do everything.
+func TestEveryPostOfTheServiceComesFromItsOwnPages(t *testing.T) { // ORG-AC34, ORG-AC29
+	t.Parallel()
+	h := theService(t, withAgents)
+	var routes []string
+	open, pages := 0, 0
+	if err := chi.Walk(h.Handler.(chi.Router), func(method, route string, _ http.Handler, _ ...func(http.Handler) http.Handler) error {
+		switch {
+		case method != http.MethodPost, route == "/static/*": // whose files take none
+		case fromAnywhere[route] != "":
+			open++
+		default:
+			routes = append(routes, route)
+			if ownPosts[route] != nil {
+				pages++
+			}
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if open != len(fromAnywhere) || pages != len(ownPosts) || len(routes) < len(ownPosts)+20 {
+		t.Fatalf("among the routes are %d of the %d posts from anywhere, %d of the %d of the accounts, and %d in all", open, len(fromAnywhere), pages, len(ownPosts), len(routes))
+	}
+	at := func(route string) string {
+		return inAPath.ReplaceAllString(strings.ReplaceAll(route, "{org}", h.acme), "zz-none")
+	}
+	ada, nobody := h.as(h.ada, h.acme), h.browser()
+	kept, holds := h.kept(), h.holds(h.acme)
+	for _, route := range routes {
+		for who, v := range map[string]*visitor{"somebody signed in": ada, "nobody": nobody} {
+			for from, says := range fromElsewhere {
+				if a := v.postSaying(says, at(route), url.Values{"name": {"planted"}}); a.status != http.StatusForbidden || a.to != "" || len(a.cookies) > 0 {
+					t.Errorf("ORG-AC34 a post to %s by %s, from %s, is answered %d, to %q, with %v; want 403", route, who, from, a.status, a.to, a.cookies)
+				}
+			}
+		}
+	}
+	h.settled()
+	if h.kept() != kept || h.holds(h.acme) != holds || !reachesApp(ada) {
+		t.Error("ORG-AC34 a post from another site did something")
+	}
+	for _, route := range routes {
+		for from, says := range fromHere {
+			// What it asks for may be refused for what it is, but not for where it is from.
+			if a := h.as(h.ada, h.acme).postSaying(says, at(route), url.Values{}); a.status == http.StatusForbidden || a.status >= 500 {
+				t.Errorf("ORG-AC34 a post to %s from %s is answered %d", route, from, a.status)
+			}
+		}
+	}
+}
+
+// TestThePostsOfTheServiceComeFromItsOwnPages: with each of them somebody on another site could
+// do something for whoever opens a page there.
 func TestThePostsOfTheServiceComeFromItsOwnPages(t *testing.T) { // ORG-AC34
 	t.Parallel()
-	t.Run("each of them is here", func(t *testing.T) {
-		t.Parallel()
-		found := 0
-		if err := chi.Walk(theService(t, withAgents).Handler.(chi.Router), func(method, route string, _ http.Handler, _ ...func(http.Handler) http.Handler) error {
-			_, here := ownPosts[route]
-			_, whole := ownPosts[route+"{secret}"] // the same without its end
-			below := strings.TrimPrefix(route, "/o/{org}")
-			switch {
-			case method != http.MethodPost:
-			case here:
-				found++
-			case whole, strings.HasPrefix(below, "/admin/"), route == "/f/{formID}", route == "/w/{waitlistID}", route == "/mcp", route == "/static/*":
-				// The door lets nobody past its sign-in to the pages of an organization.
-			default:
-				t.Errorf("ORG-AC34 nothing says from where %s takes a post", route)
-			}
-			return nil
-		}); err != nil {
-			t.Fatal(err)
-		}
-		if found != len(ownPosts) {
-			t.Errorf("%d of the %d posts of the service are among its routes", found, len(ownPosts))
-		}
-	})
 	for route, sets := range ownPosts {
 		t.Run(route, func(t *testing.T) {
 			t.Parallel()
@@ -146,8 +198,8 @@ func TestThePostsOfTheServiceComeFromItsOwnPages(t *testing.T) { // ORG-AC34
 				t.Errorf("ORG-AC34 a link of another site to %s is answered %d", route, a.status)
 			}
 			for from, says := range fromHere {
-				// By then it may be done already, which its page says.
-				if a := v.postSaying(says, to, form); a.status >= 400 {
+				// By then it may be done already, or asked for too often, which its page says.
+				if a := v.postSaying(says, to, form); a.status >= 400 && a.status != http.StatusTooManyRequests {
 					t.Errorf("ORG-AC34 a post from %s is answered %d", from, a.status)
 				}
 			}

@@ -290,7 +290,7 @@ func reachesApp(v *visitor) bool {
 const (
 	checkMail = "Check your email"
 	// What a sign-in that lets nobody in is answered with, for every address alike.
-	wrongOne, justSignedUp = "Invalid username or password.", "Just signed up? Open the link in our email first."
+	wrongOne, justSignedUp = "Invalid email or password.", "Just signed up? Open the link in our email first."
 )
 
 // asksForReset asks for a link to choose a new password, and gives the page after it.

@@ -232,7 +232,7 @@ func TestSigningInTakesNothingOffTheCount(t *testing.T) { // ORG-AC8, E16
 			t.Fatalf("four wrong ones, and the right one of another account leads to %q", a.to)
 		}
 		must(t, v.signIn(page, theirs, "wrong"), http.StatusFound)
-		return v.signIn(page, own, ownPassphrase)
+		return v.signIn(page, theirs, ownPassphrase)
 	}
 	h := theService(t, nil)
 	for n, id := range []string{rootOf(h.box), "", rootOf(neverWas)} {
@@ -242,8 +242,8 @@ func TestSigningInTakesNothingOffTheCount(t *testing.T) { // ORG-AC8, E16
 		}
 	}
 	install, _ := testRouter(t)
-	if a := guess(newVisitor(t, install), "", "ada", "admin", "admin"); a.status != http.StatusFound || strings.Contains(a.to, "/login") {
-		t.Errorf("ORG-AC29 on an install, one wrong after a right one: %d to %q", a.status, a.to)
+	if a := guess(newVisitor(t, install), "", "ada", "admin", "admin"); a.status != http.StatusFound {
+		t.Errorf("ORG-AC29 on an install, two wrong ones after a right one: %d to %q", a.status, a.to)
 	}
 }
 

@@ -131,6 +131,9 @@ func TestNobodyIsToldWhoHasAnAccount(t *testing.T) { // ORG-AC34, ORG-AC4, ORG-A
 				return // that waits for the first email, and begins with something that is read
 			}
 			t.Run("the mail server is slow", func(t *testing.T) {
+				if strings.HasPrefix(what, "signing up, and signing in") {
+					return // TestSigningInBeforeTheLinkWasOpened has these: each page to wait on takes its five seconds here
+				}
 				var slow atomic.Bool
 				h, box := withMail(t, &postbox.Box{Answer: func(postbox.Mail) string {
 					if slow.Load() {
@@ -141,10 +144,14 @@ func TestNobodyIsToldWhoHasAnAccount(t *testing.T) { // ORG-AC34, ORG-AC4, ORG-A
 				h.waiting(box, waiting, hers)
 				h.later(2 * time.Minute)
 				slow.Store(true)
-				alike(t, "ORG-AC34", h, func(h *hosted, email string) (all []answer) {
-					got := make(chan []answer, 1)
-					go func() { got <- ask(h, email) }()
-					return support.Within(t, answersSoon, got, "an answer, while the mail server says nothing")
+				got := map[string]chan []answer{}
+				for _, email := range threeKinds { // at once, as each waits a while for the server
+					one := make(chan []answer, 1)
+					got[email] = one
+					go func() { one <- ask(h, email) }()
+				}
+				alike(t, "ORG-AC34", h, func(_ *hosted, email string) []answer {
+					return support.Within(t, answersSoon, got[email], "an answer, while the mail server says nothing")
 				})
 			})
 			if what == "another email" {
@@ -346,7 +353,7 @@ func TestNothingIsPromisedThatWasNotDone(t *testing.T) { // ORG-AC7, ORG-AC34
 		var first answer
 		had := 0
 		do := func() {
-			h.later(time.Hour) // or it is one address too often
+			h.later(4 * time.Hour) // or it is one address too often
 			had, v = len(lettersTo(box, email)), h.browser()
 			first = v.press(form, "Create account", typing{"Email": email, "Password": theirs, terms: "on"})
 			h.settled()
@@ -440,6 +447,7 @@ func TestNoSecretIsInTheLog(t *testing.T) { // ORG-AC34
 				does = typing{"New password": hers, "The same password again": hers}
 			}
 			h.settled()
+			v.post(link, url.Values{"password": {strings.Repeat("a", 3<<20)}}) // more than is read
 			q.During(func(int) bool { return true }, func() {
 				v.get(link)
 				v.press(page, buttonFor[what], does)
@@ -455,7 +463,7 @@ func TestNoSecretIsInTheLog(t *testing.T) { // ORG-AC34
 		}
 		h.settled()
 	})
-	if !strings.Contains(said, dbfail.Word) {
+	if !strings.Contains(said, dbfail.Word) || strings.Count(said, "read form of") != 3 {
 		t.Fatalf("the trouble is not in the log, so this reads another one: %.300q", said)
 	}
 	for _, secret := range append(secrets, hers, theirs, theirPassphrase, url.QueryEscape(hers), url.QueryEscape(theirPassphrase)) {

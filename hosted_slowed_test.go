@@ -219,7 +219,7 @@ func TestAPasswordIsNotTriedOnOtherPages(t *testing.T) { // ORG-AC7, ORG-AC34
 // the last email works.
 func TestNobodysMailboxIsFilled(t *testing.T) { // ORG-AC7, ORG-AC34
 	t.Parallel()
-	const atMost = 10
+	const atMost = 3 // at one moment
 	for what, tc := range map[string]struct {
 		emails []string
 		ask    func(h *hosted, email string) answer

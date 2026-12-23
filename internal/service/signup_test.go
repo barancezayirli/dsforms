@@ -266,7 +266,7 @@ func TestANewPasswordByALink(t *testing.T) { // ORG-AC4, ORG-D16
 		}
 		return n
 	}
-	verify, change := w.link(ada.ID, service.VerifyEmail, time.Hour), w.link(ada.ID, service.ChangeEmail, time.Hour)
+	change := w.link(ada.ID, service.ChangeEmail, time.Hour)
 	his := w.link(omar.ID, service.ChangeEmail, time.Hour)
 	reset := w.link(ada.ID, service.ResetPassword, time.Hour)
 
@@ -284,7 +284,7 @@ func TestANewPasswordByALink(t *testing.T) { // ORG-AC4, ORG-D16
 	same(t, "ORG-AC4 whose it is", u.ID, ada.ID)
 	same(t, "ORG-AC4 signing in", []string{w.tries("ada@x.example", "twelve chars"), w.tries("ada@x.example", passphrase)}, []string{"in", "wrong"})
 	same(t, "ORG-AC4 both of her sessions, and his", open(), []bool{false, false, true})
-	for what, raw := range map[service.LinkFor]string{service.VerifyEmail: verify, service.ChangeEmail: change, service.ResetPassword: reset} {
+	for what, raw := range map[service.LinkFor]string{service.ChangeEmail: change, service.ResetPassword: reset} {
 		_, err := w.LookAtLink(raw, what)
 		is(t, "ORG-AC4 her link to "+string(what), err, service.ErrNotFound)
 	}

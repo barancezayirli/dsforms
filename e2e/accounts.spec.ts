@@ -3,7 +3,7 @@ import { tooPale } from './support/drawn.ts';
 import { expectAccessible, expectFitForAFinger, expectNoSidewaysScroll, narrow, wide } from './support/expect.ts';
 import { expect, onlyOnTheService, passphrase, test as ofTheService, type Hosted } from './support/hosted.ts';
 import { byKeyboard } from './support/keyboard.ts';
-import { keptMail, type KeptMail } from './support/mailserver.ts';
+import { keptMail, silentMail, type KeptMail } from './support/mailserver.ts';
 import { main } from './support/parts.ts';
 import { canBeWrong, wordsOf, wordsOfTheService, wordsOn } from './support/program.ts';
 import { tabTo, themeOf } from './support/read.ts';
@@ -72,6 +72,16 @@ async function signsUp(page: Page, email = newOne) {
   await sendsTheSignUp(page, email);
   await heading(page, 'Check your email');
 }
+
+/** Where the button of a state stands: how much narrower than its card's text, and how far below the text. Null where a field is between. */
+const buttonOfTheState = (page: Page) =>
+  main(page).evaluate((el) => {
+    const [card, title, text, button] = ['.card', 'h1', '.card p', '.card .btn'].map((s) => [...el.querySelectorAll<HTMLElement>(s)].at(-1));
+    if (!card || !title || !text || !button || card.querySelector('.field input')) return null;
+    const { paddingLeft, paddingRight } = getComputedStyle(card);
+    const [inside, at] = [card.clientWidth - parseFloat(paddingLeft) - parseFloat(paddingRight), button.getBoundingClientRect()];
+    return { title: title.innerText, narrower: Math.round(inside - at.width), below: Math.round(at.top - text.getBoundingClientRect().bottom) };
+  });
 
 /** Lets a form be sent with what a browser would stop by itself, so that the service answers it. */
 const sentAsItIs = (page: Page) =>
@@ -218,7 +228,7 @@ test('ORG-AC5: a wrong password, as whoever signs in sees it', async ({ page }) 
   await field(page, 'Email').fill(ada);
   await field(page, 'Password').fill('a passphrase that is wrong');
   await button(page, 'Log in').click();
-  for (const words of ['Invalid username or password.', 'Just signed up? Open the link in our email first.']) await expect(main(page)).toContainText(words);
+  for (const words of ['Invalid email or password.', 'Just signed up? Open the link in our email first.']) await expect(main(page)).toContainText(words);
   await looksRight(page, 'auth.login on the service, with a wrong password');
 });
 
@@ -269,7 +279,7 @@ test('ORG-AC7: a sign-up and a new password asked for too often, as whoever wait
   allowStatus(429);
   await untilTooMany(page, '/signup', { email: newOne, password: chosen, terms: 'on' });
   await sendsTheSignUp(page);
-  await expect(main(page)).toContainText('Too many tries. Try again in a few minutes.');
+  await expect(main(page)).toContainText('Too many emails were asked for. The newest one still works.');
   await expect(field(page, 'Email')).toHaveValue(newOne);
   await expect(main(page).getByRole('checkbox')).toBeChecked();
   await looksRight(page, 'auth.signup, slowed down');
@@ -278,7 +288,7 @@ test('ORG-AC7: a sign-up and a new password asked for too often, as whoever wait
   await page.goto('/forgot');
   await field(page, 'Email').fill(ada);
   await button(page, 'Send the link').click();
-  await expect(main(page)).toContainText('Too many tries. Try again in a few minutes.');
+  await expect(main(page)).toContainText('Too many emails were asked for. If there is an account, the newest one still works.');
   await expect(field(page, 'Email')).toHaveValue(ada);
   await looksRight(page, 'auth.forgot, slowed down');
 });
@@ -297,11 +307,7 @@ test('ORG-AC1: the email that could not be sent, and a wrong password on the pag
 
   await mail.stop();
   await sendsTheSignUp(page, moved);
-  // It goes out after the answer, so the page may be there before it failed.
-  await expect(async () => {
-    await page.reload();
-    await expect(main(page).getByRole('heading', { name: 'The email was not sent' })).toBeVisible({ timeout: 1 });
-  }).toPass({ timeout: 15_000 });
+  await heading(page, 'The email was not sent'); // the page waited for that, and nobody opens it again
   await expect(main(page)).toContainText(`The email to ${moved} could not be sent. Try again in a moment.`);
   await expect(button(page, 'Send it again')).toBeEnabled();
   await looksRight(page, 'auth.verify, the email was not sent');
@@ -311,6 +317,7 @@ test('ORG-AC1: the email that could not be sent, and a wrong password on the pag
 const unseen: Record<string, string> = {
   'Something went wrong': 'the data has to fail; hosted_untold_test.go and TestWhatCanNotBeReadIsNoOldLink make it fail',
   'Something went wrong and your email was not changed. Try again.': 'as the one before',
+  'We are sending a link to':'the mail server has to be slow; the test after this one has one that is',
 };
 
 // An install shows none of this, so its lists leave it out (pages.spec.ts, no-script.spec.ts): this comes to all of it.
@@ -325,7 +332,12 @@ test('GRD-R11, ORG-AC34: every page, form and sentence that only the service has
   watched(page.context());
   /** Keeps what the page says, which is this template. */
   const look = async (template: string, on = page) => (seen[template] = (seen[template] ?? '') + (await wordsOn(on)));
-  const state = (on = page) => look('account_state.html', on);
+  const buttons: { title: string; narrower: number; below: number }[] = [];
+  const state = async (on = page) => {
+    await look('account_state.html', on);
+    const one = await buttonOfTheState(on);
+    if (one) buttons.push(one);
+  };
 
   await page.goto('/signup');
   await look('signup.html');
@@ -410,11 +422,18 @@ test('GRD-R11, ORG-AC34: every page, form and sentence that only the service has
   await look('forgot.html');
   await mail.stop();
   await sendsTheSignUp(page, 'another@example.com');
-  await expect(async () => {
-    await page.reload();
-    expect(await wordsOn(page)).toContain('The email was not sent');
-  }).toPass({ timeout: 15_000 });
+  await heading(page, 'The email was not sent');
   await state();
+
+  // One address too often, and then one computer.
+  await untilTooMany(page, '/signup', { email: newOne, password: chosen, terms: 'on' });
+  await sendsTheSignUp(page);
+  await look('signup.html');
+  for (let n = 0; (await page.request.post('/forgot', { form: { email: `eve${n}@example.com` } })).status() !== 429; n++) expect(n, 'addresses that one computer asks for').toBeLessThan(50);
+  await page.goto('/forgot');
+  await field(page, 'Email').fill('eve@example.com');
+  await button(page, 'Send the link').click();
+  await look('forgot.html');
 
   // A link that lost its end: no page leads there, and no form is sent there.
   for (const cut of ['/verify/', '/reset/', '/address/']) {
@@ -424,6 +443,9 @@ test('GRD-R11, ORG-AC34: every page, form and sentence that only the service has
     expect(await answer.text(), cut).toContain('This link is too old');
     asked.push({ method: 'POST', path: cut });
   }
+
+  expect(buttons.filter((b) => b.narrower), 'buttons that are not as wide as the text of their card').toEqual([]);
+  expect(new Set(buttons.map((b) => b.below)).size, `one gap above the button of every state: ${JSON.stringify(buttons)}`).toBe(1);
 
   const here = (route: string, path: string) => new RegExp(`^${route.replace(/\{\w+\}/g, '[^/]+')}$`).test(path.replace(/^\/o\/[^/]+/, ''));
   const all = onlyOnTheService;
@@ -441,6 +463,23 @@ test('GRD-R11, ORG-AC34: every page, form and sentence that only the service has
   for (const [file, { says, wrong = [] }] of Object.entries(all.partsOf)) saysAll(file, says, wrong);
   const everything = Object.values(seen).join(' ');
   expect(wordsOfTheService().filter((words) => !everything.includes(words) && !(words in unseen)), 'sentences of internal/hosted that were not seen').toEqual([]);
+});
+
+ofTheService.describe('with a mail server that says nothing', () => {
+  const slow = ofTheService.extend({
+    hostedOptions: async ({}, use) => {
+      const mail = await silentMail();
+      await use({ mail });
+      await mail.stop();
+    },
+  });
+
+  slow('ORG-AC7: the page to wait on, while the email is on its way', async ({ page }) => {
+    slow.slow();
+    await signsUp(page);
+    await expect(main(page)).toContainText(`We are sending a link to ${newOne}. Open it to start. It works for 24 hours.`);
+    await looksRight(page, 'auth.verify, on its way');
+  });
 });
 
 test.describe('without a script', () => {

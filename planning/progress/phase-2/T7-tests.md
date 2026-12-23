@@ -17,7 +17,23 @@ Red: `tdd.sh red -- go test . -run '^<name>$'`, `./internal/service`, `./interna
 | ORG-AC29 an install | TestAnInstallHasNothingOfTheService: green now, and has to stay |
 | each drawn state, no script, keyboard | `e2e/accounts.spec.ts` |
 
-After the review: a post from another site is refused by the service's own pages, its sign-in and its sign-out (`hosted_other_sites_test.go`; a new post of the door needs a line in `ownPosts`), and signing in after a sign-up is answered alike for every address (TestSigningInBeforeTheLinkWasOpened, TestSigningInMakesNoOtherSignUpOnesOwn, TestATryBeforeTheLinkWasOpenedIsAWrongOne, TestNobodyIsToldWhoHasAnAccount). What only the service has stands in `onlyOnTheService` (`e2e/support/hosted.ts`): a new page, form or sentence there joins the way through all of them in `accounts.spec.ts`.
+After the review: a post from another site is refused by the service (`hosted_other_sites_test.go`), and signing in after a sign-up is answered alike for every address (TestSigningInBeforeTheLinkWasOpened, TestSigningInMakesNoOtherSignUpOnesOwn, TestATryBeforeTheLinkWasOpenedIsAWrongOne, TestNobodyIsToldWhoHasAnAccount). What only the service has stands in `onlyOnTheService` (`e2e/support/hosted.ts`): a new page, form or sentence there joins the way through all of them in `accounts.spec.ts`.
+
+What else holds since the strict review, in `hosted_day_test.go` where nothing else is named:
+
+| What holds | Tests |
+|---|---|
+| Nothing that is left after asking with an address says whose it is (AC34): links, the page to wait on, what may be asked next, over two days | TestWhatIsLeftAfterAskingIsTheSame (every way of `asksOfAnAddress`: a new one is in it by itself), TestTheDayOfASignUpIsTheSame; service: TestALinkToAChangeThatIsRefusedEndsTheOneBefore, TestARefusalIsAWriteToo (a write that changes nothing is none to SQLite) |
+| Emails to one address by kind: 3 at once, then one every 30 minutes (reset) or 4 hours (sign-up, change); the newest link works (AC7) | TestSheGetsInWhileSomebodyAsksForHerAddressAllDay, TestADayOfSignUpsFillsNoMailbox; `internal/hosted`: TestWhatIsAskedTooOften, TestACountIsKeptForAsLongAsItLasts (a round of the sweep drops no count that still runs) |
+| Her browser has a count of its own, and a lock that has ended begins anew (AC7) | TestSheGetsInWhileSomebodyTriesAllTheTime, TestOneWrongTryDoesNotShutOutForLonger, TestThePageOfTheAccountWorksWhileSomebodyTries; `internal/ratelimit` |
+| A try is counted before it is compared, and taken back when it was no wrong one (AC7, AC29) | TestATryIsCountedBeforeItIsCompared (an install in `internal/handler`, each page in `internal/hosted`), TestWhatIsNoWrongTryIsTakenBack; `support.Gate` holds the comparisons up |
+| A link is for the email there is (AC4, AC6) | service: TestALinkIsMadeForTheEmailThereIs, TestALinkIsAskedForAsTheEmailChanges |
+| The page to wait on says what became of the email (AC7) | `internal/hosted`: TestThePageToWaitOnSaysWhatBecameOfTheEmail (5 seconds of a clock that a test turns, so wait with a timer), TestAnEmailThatIsRefusedIsToldAtOnce |
+| "Save password" pressed twice (AC4) | TestSavePasswordIsPressedTwice |
+| How long an email may be (AC2) | `notOne` and `longest` in the service |
+| Every post comes from the service's own pages, but for `fromAnywhere` (AC34) | TestEveryPostOfTheServiceComesFromItsOwnPages walks the route table: the door's handler stays a `chi.Router` |
+| Cookies, rounds, the log, a password of another account | `internal/hosted`: from TestThePasswordOfAnotherAccountIsNoneHere on; TestNoSecretIsInTheLog |
+| One width and one gap for the button of every state | `accounts.spec.ts`, the way through all of them |
 
 A rough build in a throwaway copy turned all green, three times with `-race`; none takes 8 s. 51 lines broken there one by one were each noticed.
 

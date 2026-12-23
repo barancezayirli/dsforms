@@ -6,14 +6,22 @@ import (
 	"time"
 
 	"github.com/barancezayirli/formward/internal/access"
+	"github.com/barancezayirli/formward/internal/dbfail"
 	"github.com/barancezayirli/formward/internal/service"
 )
 
 var everyLink = []service.LinkFor{service.VerifyEmail, service.ResetPassword, service.ChangeEmail}
 
+// link is one that was sent: to the email of the account, but for a change of it.
 func (w *world) link(userID string, what service.LinkFor, life time.Duration) string {
 	w.t.Helper()
-	raw, err := w.CreateLink(service.Link{UserID: userID, For: what, Email: "sent@x.example", Until: w.now.Add(life)})
+	to := "sent@x.example"
+	if what != service.ChangeEmail {
+		u, err := w.GetUserByID(userID)
+		w.must(err)
+		to = u.Username
+	}
+	raw, err := w.CreateLink(service.Link{UserID: userID, For: what, Email: to, Until: w.now.Add(life)})
 	w.must(err)
 	return raw
 }
@@ -38,9 +46,13 @@ func TestALinkWorksOnce(t *testing.T) { // ORG-AC29, ORG-AC34
 		t.Run(string(what), func(t *testing.T) {
 			t.Parallel()
 			w := newWorld(t)
-			ada := w.account("ada")
+			ada, _ := w.waits("ada@x.example", passphrase, time.Hour)
+			if what != service.VerifyEmail {
+				ada = w.account("ada") // in the place of who waits
+			}
 			raw := w.link(ada.ID, what, time.Hour)
-			want := service.Link{UserID: ada.ID, For: what, Email: "sent@x.example", Until: noon.Add(time.Hour)}
+			email := map[service.LinkFor]string{service.VerifyEmail: ada.Username, service.ResetPassword: ada.Username, service.ChangeEmail: "sent@x.example"}[what]
+			want := service.Link{UserID: ada.ID, For: what, Email: email, Until: noon.Add(time.Hour)}
 			check := func(how string, got service.Link, err error) {
 				t.Helper()
 				if err != nil || !got.Until.Equal(want.Until) || got.UserID != want.UserID || got.For != want.For || got.Email != want.Email {
@@ -58,7 +70,6 @@ func TestALinkWorksOnce(t *testing.T) { // ORG-AC29, ORG-AC34
 					is(t, "ORG-AC29 used to "+string(other), err, service.ErrNotFound)
 				}
 			}
-			email := map[service.LinkFor]string{service.VerifyEmail: ada.Username, service.ResetPassword: ada.Username, service.ChangeEmail: "sent@x.example"}[what]
 			id, now, err := use(w.Main, raw, what)
 			if err != nil || id != ada.ID || now != email {
 				t.Errorf("ORG-AC29 the first use is for %q with %q, %v; want %q with %q", id, now, err, ada.ID, email)
@@ -74,7 +85,8 @@ func TestALinkWorksOnce(t *testing.T) { // ORG-AC29, ORG-AC34
 func TestALinkEndsInTimeAndWithANewerOne(t *testing.T) { // ORG-AC29
 	t.Parallel()
 	w := newWorld(t)
-	ada, omar := w.account("ada"), w.account("omar")
+	ada, _ := w.waits("ada@x.example", passphrase, time.Hour)
+	omar, _ := w.waits("omar@x.example", passphrase, time.Hour)
 	works := func(raw string, what service.LinkFor) bool {
 		t.Helper()
 		_, err := w.LookAtLink(raw, what)
@@ -295,5 +307,115 @@ func TestAnAdminNeitherReplacesNorTakesBackAnOwnersInvite(t *testing.T) { // ORG
 			_, _, err = invites(omar, "eve@x.example", service.Member)
 			is(t, "M2 an admin replaces one of somebody who is an admin by now", err, nil)
 		})
+	}
+}
+
+// TestALinkToAChangeThatIsRefusedEndsTheOneBefore, as one that is made does: whoever asks for
+// two addresses learns nothing of the second from the link to the first.
+func TestALinkToAChangeThatIsRefusedEndsTheOneBefore(t *testing.T) { // ORG-AC6, ORG-AC34
+	t.Parallel()
+	for what, email := range map[string]string{"free": "new@x.example", "somebody else's": "omar@x.example", "somebody else's, in capitals": "OMAR@X.example"} {
+		w := newWorld(t)
+		ada, omar := w.account("ada"), w.account("omar")
+		mine, his, reset := w.link(ada.ID, service.ChangeEmail, time.Hour), w.link(omar.ID, service.ChangeEmail, time.Hour), w.link(ada.ID, service.ResetPassword, time.Hour)
+		_, err := w.CreateLink(service.Link{UserID: ada.ID, For: service.ChangeEmail, Email: email, Until: noon.Add(time.Hour)})
+		if what != "free" {
+			is(t, "ORG-AC6 an address that is "+what, err, service.ErrEmailTaken)
+		}
+		_, err = w.LookAtLink(mine, service.ChangeEmail)
+		is(t, "ORG-AC34 when the next address is "+what+", the link to the one before", err, service.ErrNotFound)
+		_, err = w.LookAtLink(reset, service.ResetPassword)
+		is(t, "ORG-AC34 when the next address is "+what+", a link for something else", err, nil)
+		_, err = w.LookAtLink(his, service.ChangeEmail)
+		is(t, "ORG-AC34 when the next address is "+what+", his link", err, nil)
+	}
+}
+
+// TestALinkIsMadeForTheEmailThereIs: one to verify or to choose a password goes to the email
+// of the account at that moment, and works for as long as it is that; and only who waits is
+// verified.
+func TestALinkIsMadeForTheEmailThereIs(t *testing.T) { // ORG-AC4, ORG-AC6
+	t.Parallel()
+	for _, what := range []service.LinkFor{service.VerifyEmail, service.ResetPassword} {
+		t.Run(string(what), func(t *testing.T) {
+			t.Parallel()
+			w := newWorld(t)
+			ada, _ := w.waits("ada@x.example", passphrase, time.Hour)
+			made := func(email string) (string, error) {
+				return w.CreateLink(service.Link{UserID: ada.ID, For: what, Email: email, Until: noon.Add(time.Hour)})
+			}
+			raw, err := made("ADA@X.example")
+			is(t, "ORG-AC4 for the email there is", err, nil)
+			for _, other := range []string{"before@x.example", "ada@y.example"} {
+				_, err := made(other)
+				is(t, "ORG-AC6 for "+other, err, service.ErrNotFound)
+				_, err = w.LookAtLink(raw, what)
+				is(t, "ORG-AC6 the link there was, after "+other, err, nil)
+			}
+			k := dbfail.Keep(t, w.DB())
+			if _, err := w.DB().Exec("UPDATE users SET username = 'moved@x.example' WHERE id = ?", ada.ID); err != nil {
+				t.Fatal(err)
+			}
+			_, _, err = use(w.Main, raw, what)
+			is(t, "ORG-AC6 a link that went to the email before", err, service.ErrNotFound)
+			k.Back()
+			_, _, err = use(w.Main, raw, what)
+			is(t, "ORG-AC4 the link", err, nil)
+			if what == service.VerifyEmail {
+				_, err := made("ada@x.example")
+				is(t, "ORG-AC1 a link to verify what is verified", err, service.ErrNotFound)
+			}
+		})
+	}
+}
+
+// TestALinkIsAskedForAsTheEmailChanges: whichever comes first, no link that works has gone to
+// the address before.
+func TestALinkIsAskedForAsTheEmailChanges(t *testing.T) { // ORG-AC4, ORG-AC6
+	t.Parallel()
+	for range 10 {
+		w := newWorld(t)
+		ada := w.account("ada")
+		change := w.link(ada.ID, service.ChangeEmail, time.Hour)
+		var raw string
+		got := w.atOnce(func(m *service.Main) error { return third(m.SetEmailByLink(change)) }, func(m *service.Main) (err error) {
+			raw, err = m.CreateLink(service.Link{UserID: ada.ID, For: service.ResetPassword, Email: ada.Username, Until: noon.Add(time.Hour)})
+			return err
+		})
+		is(t, "ORG-AC6 the change", got[0], nil)
+		if got[1] != nil {
+			is(t, "ORG-AC6 a link to the email before", got[1], service.ErrNotFound)
+		}
+		_, err := w.SetPasswordByLink(raw, theirs)
+		is(t, "ORG-AC6 a link that went to the email before", err, service.ErrNotFound)
+	}
+}
+
+// TestARefusalIsAWriteToo: what is refused because an address has an account is written as what
+// is done for a free one, so that neither is answered sooner.
+func TestARefusalIsAWriteToo(t *testing.T) { // ORG-AC34
+	t.Parallel()
+	for what, asks := range map[string]func(w *world, userID, email string) error{
+		"signing up": func(w *world, _, email string) error { return third(w.SignUp(email, theirs, "2027-01", noon.Add(day))) },
+		"a change of email": func(w *world, userID, email string) error {
+			return second(w.CreateLink(service.Link{UserID: userID, For: service.ChangeEmail, Email: email, Until: noon.Add(day)}))
+		},
+	} {
+		w := newWorld(t)
+		ada, omar := w.account("ada"), w.account("omar")
+		beside, err := w.opened().DB().Conn(t.Context()) // one connection: it counts what others have committed
+		w.must(err)
+		defer beside.Close()
+		commits := func() (n int) {
+			w.must(beside.QueryRowContext(t.Context(), "PRAGMA data_version").Scan(&n))
+			return n
+		}
+		for email, want := range map[string]error{"new@x.example": nil, omar.Username: service.ErrEmailTaken} {
+			before := commits()
+			is(t, "ORG-AC34 "+what+" with "+email, asks(w, ada.ID, email), want)
+			if commits() == before {
+				t.Errorf("ORG-AC34 %s with %s commits nothing", what, email)
+			}
+		}
 	}
 }
