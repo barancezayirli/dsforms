@@ -47,3 +47,4 @@
 - 2026-12-23 02:33 T6 merged but for its last case (after T5); tried again by the lead with nothing named in the setting: none of 47 ways reaches the server
 - 2026-12-23 02:40 T3 done: gates passed at a172104
 - 2026-12-23 02:35 T10 begins with its first half, the organization's own database (phase-2/t10-store); its second half after T5
+- 2026-12-23 02:50 GitHub on 4bc36a6: browser and one half of the Go tests green, the other half ended at its limit of 5 minutes, nothing failed or hung; the root package has grown to it. fix/ci-three will make three parts of two
