@@ -1,0 +1,387 @@
+package main
+
+import (
+	"fmt"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"slices"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/barancezayirli/formward/internal/postbox"
+	"github.com/barancezayirli/formward/internal/service"
+	"github.com/barancezayirli/formward/internal/store"
+	"github.com/barancezayirli/formward/testdata/upgrade/support"
+)
+
+// What a visitor of a customer's website meets (design §3 "The way in", E3): the same as on
+// an install, whichever organization the form is in.
+
+// addsForm puts a form in an organization, as its page will: the address first.
+func (h *hosted) addsForm(id string, f store.Form) {
+	h.t.Helper()
+	if err := h.main.AddAddress(id, service.AForm, f.ID); err != nil {
+		h.t.Fatal(err)
+	}
+	h.in(id, func(s *store.Store) {
+		if err := s.CreateForm(f); err != nil {
+			h.t.Fatal(err)
+		}
+	})
+}
+
+func (h *hosted) addsWaitlist(id string, w store.Waitlist) {
+	h.t.Helper()
+	if err := h.main.AddAddress(id, service.AWaitlist, w.ID); err != nil {
+		h.t.Fatal(err)
+	}
+	h.in(id, func(s *store.Store) {
+		if err := s.CreateWaitlist(w); err != nil {
+			h.t.Fatal(err)
+		}
+	})
+}
+
+// has is how many messages or sign-ups of an organization have this in them.
+func (h *hosted) has(id, table, mark string) (n int) {
+	h.t.Helper()
+	h.in(id, func(s *store.Store) {
+		if err := s.DB().QueryRow("SELECT count(*) FROM "+table+" WHERE instr(data, ?) > 0", mark).Scan(&n); err != nil {
+			h.t.Fatal(err)
+		}
+	})
+	return n
+}
+
+// aFileIn is a post with a file of so many bytes.
+func aFileIn(bytes int) (kind, body string) {
+	return "multipart/form-data; boundary=zz", "--zz\r\nContent-Disposition: form-data; name=\"message\"\r\n\r\nzz-with-a-file\r\n" +
+		"--zz\r\nContent-Disposition: form-data; name=\"cv\"; filename=\"cv.pdf\"\r\nContent-Type: application/pdf\r\n\r\n" + strings.Repeat("x", bytes) + "\r\n--zz--\r\n"
+}
+
+// TestAVisitorIsAnsweredAsOnAnInstall: every answer is that of an install with the same form
+// and the same waitlist, here each in another organization.
+func TestAVisitorIsAnsweredAsOnAnInstall(t *testing.T) { // ORG-AC19, ORG-AC29
+	t.Parallel()
+	install, itsStore, _ := public(t, nil)
+	h := theService(t, nil)
+	h.addsForm(h.acme, store.Form{ID: "f1", Name: "Contact"})
+	h.addsWaitlist(h.box, store.Waitlist{ID: "w1", Name: "Launch"})
+	// Two that were deleted: their addresses are kept.
+	h.addsForm(h.acme, store.Form{ID: "f0", Name: "Gone zz-acme"})
+	h.addsWaitlist(h.box, store.Waitlist{ID: "w0", Name: "Gone zz-box"})
+	h.in(h.acme, func(s *store.Store) {
+		if err := s.DeleteForm("f0"); err != nil {
+			t.Fatal(err)
+		}
+	})
+	h.in(h.box, func(s *store.Store) {
+		if err := s.DeleteWaitlist("w0"); err != nil {
+			t.Fatal(err)
+		}
+	})
+	h.closesAll()
+
+	small, withFile := aFileIn(200 << 10)
+	_, tooMuch := aFileIn(40 << 20)
+	posts := map[string][2]string{
+		"filled in":           {urlencoded, "email=zz-one@example.org&message=zz-hello"},
+		"again":               {urlencoded, "email=zz-one@example.org&message=zz-hello"},
+		"to a page of theirs": {urlencoded, "email=zz-two@example.org&message=zz-hello&_redirect=/thanks"},
+		"to a page elsewhere": {urlencoded, "email=zz-three@example.org&message=zz-hello&_redirect=https://evil.example/"},
+		"by a robot":          {urlencoded, "email=zz-robot@example.org&_honeypot=x"},
+		"empty":               {urlencoded, ""},
+		"unreadable":          {urlencoded, "message=%zz"},
+		"with an odd address": {urlencoded, "email=nobody"},
+		"too long":            {urlencoded, "message=" + strings.Repeat("a", 70<<10)},
+		"with a file":         {small, withFile},
+		"with a huge file":    {small, tooMuch},
+	}
+	order := []string{"filled in", "again", "to a page of theirs", "to a page elsewhere", "by a robot", "empty", "unreadable", "with an odd address", "too long", "with a file", "with a huge file"}
+	for _, path := range []string{"/f/f1", "/w/w1", "/f/f0", "/w/w0", "/f/never", "/w/never", "/f/w1", "/w/f1", "/f/zz-%3Cscript%3E", "/f/" + strings.Repeat("a", 3000), "/f/a%2fb", "/f/%ff%00"} {
+		for _, what := range order {
+			for _, accept := range []string{chrome, asJSON} {
+				if what == "with a huge file" && (accept == asJSON || path != "/f/f1" && path != "/f/never") {
+					continue
+				}
+				where := fmt.Sprintf("%.40s, %s, for %.20s", path, what, accept)
+				got := newVisitor(t, h).sends(path, accept, posts[what][0], posts[what][1])
+				want := newVisitor(t, install).sends(path, accept, posts[what][0], posts[what][1])
+				if is := sameAnswer(got, want); is != "" {
+					t.Errorf("ORG-AC19 %s: on the service and on an install: %s", where, is)
+				}
+				for _, secret := range []string{h.acme, h.box, "zz-acme", "zz-box", "Acme", "Boxworks"} {
+					if strings.Contains(got.body+fmt.Sprint(got.header), secret) {
+						t.Errorf("ORG-AC19 %s: the visitor is shown %q", where, secret)
+					}
+				}
+			}
+		}
+		for _, method := range []string{"GET", "HEAD", "PUT", "OPTIONS"} {
+			if is := sameAnswer(newVisitor(t, h).send(asBrowser(method, path)), newVisitor(t, install).send(asBrowser(method, path))); is != "" {
+				t.Errorf("ORG-AC19 %s %.40s: on the service and on an install: %s", method, path, is)
+			}
+		}
+	}
+	// What was stored is what an install stored, each in its own organization.
+	for _, tc := range []struct{ id, other, table string }{{h.acme, h.box, "submissions"}, {h.box, h.acme, "waitlist_entries"}} {
+		var want int
+		if err := itsStore.DB().QueryRow("SELECT count(*) FROM " + tc.table + " WHERE instr(data, 'zz-') > 0").Scan(&want); err != nil {
+			t.Fatal(err)
+		}
+		if tc.table == "submissions" {
+			want += 6 // those that were there
+		}
+		if got := h.has(tc.id, tc.table, "zz-"); got != want {
+			t.Errorf("ORG-AC19 its organization has %d in %s, want %d", got, tc.table, want)
+		}
+	}
+	for _, mark := range []string{"zz-hello", "zz-with-a-file"} {
+		if n := h.has(h.box, "submissions", mark); n != 0 {
+			t.Errorf("ORG-AC19 %d messages to one organization are in another", n)
+		}
+	}
+}
+
+// TestAFormThatNeverWasOpensNothing: a stranger who tries ids has no database opened.
+func TestAFormThatNeverWasOpensNothing(t *testing.T) { // ORG-AC19, E12
+	t.Parallel()
+	h := theService(t, nil)
+	if n := h.opens(func() {
+		for _, path := range []string{"/f/never", "/w/never", "/f/" + h.box, "/f/..", "/f/"} {
+			if a := newVisitor(t, h).sends(path, chrome, urlencoded, "message=hello"); a.status != http.StatusNotFound {
+				t.Errorf("ORG-AC19 %s answers %d", path, a.status)
+			}
+			newVisitor(t, h).get(path)
+		}
+		newVisitor(t, h).get("/f/zz-box-f") // the address of one that is there says nothing of it
+	}); n != 0 {
+		t.Errorf("E12 for forms that never were %d databases were opened", n)
+	}
+}
+
+// TestThePublicPagesAreThoseOfAnInstall: what stands before every organization.
+func TestThePublicPagesAreThoseOfAnInstall(t *testing.T) { // ORG-AC29
+	t.Parallel()
+	h := theService(t, nil)
+	install, _ := testRouter(t)
+	for _, path := range []string{"/success", "/success?position=3", "/success?already=1", "/static/app.css", "/static/app.js", "/static/", "/static/nothing.css",
+		"/healthz", "/nothing", "/robots.txt", "/oauth/authorize", "/.well-known/oauth-authorization-server", "/mcp", "/f", "/o"} {
+		for _, method := range []string{"GET", "HEAD", "POST"} {
+			if is := sameAnswer(newVisitor(t, h).send(asBrowser(method, path)), newVisitor(t, install).send(asBrowser(method, path))); is != "" {
+				t.Errorf("ORG-AC29 %s %s: on the service and on an install: %s", method, path, is)
+			}
+		}
+	}
+	if open, _ := h.orgs.Count(); open != 0 {
+		t.Errorf("E12 the public pages opened %d databases", open)
+	}
+}
+
+// TestManyVisitorsOfManyFormsAtOnce, just after a start, when nothing is open.
+func TestManyVisitorsOfManyFormsAtOnce(t *testing.T) { // ORG-AC19, ORG-AC30
+	t.Parallel()
+	h := theService(t, func(d *hostedDeps) { d.limits.Open = 1 })
+	const each = 12
+	var all sync.WaitGroup
+	refused := make(chan string, 4*each)
+	for n := range each {
+		for _, to := range []string{"/f/zz-acme-f", "/f/zz-box-f", "/w/zz-acme-w", "/w/zz-box-w"} {
+			all.Go(func() {
+				mark := fmt.Sprintf("zz%s-%d@example.org", strings.ReplaceAll(to, "/", "-"), n)
+				req := httptest.NewRequest("POST", site+to, strings.NewReader(url.Values{"email": {mark}, "message": {mark}}.Encode()))
+				req.Header.Set("Content-Type", urlencoded)
+				req.Header.Set("Accept", asJSON)
+				w := httptest.NewRecorder()
+				h.ServeHTTP(w, req)
+				if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"success":true`) {
+					refused <- fmt.Sprint(to, " ", w.Code, " ", w.Body.String())
+				}
+			})
+		}
+	}
+	all.Wait()
+	close(refused)
+	for one := range refused {
+		t.Errorf("ORG-AC30 with nothing in the way a visitor is refused: %s", one)
+	}
+	for id, mark := range map[string]string{h.acme: "zz-acme", h.box: "zz-box"} {
+		for table, form := range map[string]string{"submissions": "zz-f-" + mark + "-f-", "waitlist_entries": "zz-w-" + mark + "-w-"} {
+			if n := h.has(id, table, form); n != each {
+				t.Errorf("ORG-AC19 %s has %d of %d in %s", mark, n, each, table)
+			}
+		}
+	}
+}
+
+// emailTo waits for the email to somebody, whatever else is sent meanwhile.
+func emailTo(t *testing.T, box *postbox.Box, who string) postbox.Email {
+	t.Helper()
+	var found postbox.Mail
+	if err := support.Until("the email to "+who, func() (bool, string, error) {
+		got := box.Got()
+		at := slices.IndexFunc(got, func(m postbox.Mail) bool { return slices.Contains(m.To, who) })
+		if at >= 0 {
+			found = got[at]
+		}
+		return at >= 0, fmt.Sprintf("%d emails to others", len(got)), nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	return found.Open(t)
+}
+
+// TestAnEmailLeadsToItsOwnOrganization: the notice of a message has a link, and whoever
+// presses it signs in and reads that message, whatever they looked at before.
+func TestAnEmailLeadsToItsOwnOrganization(t *testing.T) { // ORG-AC10, ORG-AC19
+	t.Parallel()
+	box := postbox.Open(t)
+	h := theService(t, func(d *hostedDeps) {
+		d.cfg.SMTPHost, d.cfg.SMTPPort, d.cfg.SMTPFrom = box.Host, box.Port, "Formward <hello@forms.example>"
+	})
+	h.addsForm(h.acme, store.Form{ID: "f1", Name: "Contact", EmailTo: "one@people.example"})
+	h.addsForm(h.box, store.Form{ID: "f2", Name: "Orders", EmailTo: "two@people.example"})
+	h.addsWaitlist(h.box, store.Waitlist{ID: "w2", Name: "Spring", ConfirmSubject: "You are in", ConfirmBody: "Thank you."})
+	for form, text := range map[string]string{"/f/f1": "zz-to-the-first", "/f/f2": "zz-to-the-second"} {
+		must(t, newVisitor(t, h).post(form, url.Values{"message": {text}}), http.StatusFound)
+	}
+	for who, of := range map[string][2]string{"one@people.example": {h.acme, "zz-to-the-first"}, "two@people.example": {h.box, "zz-to-the-second"}} {
+		id, text := of[0], of[1]
+		e := emailTo(t, box, who)
+		if !strings.Contains(e.Text, text) {
+			t.Errorf("ORG-AC19 the email to %s is %q, want the message with %q", who, e.Text, text)
+		}
+		links := e.Page.Links()
+		if len(links) == 0 {
+			t.Fatalf("ORG-AC10 the email has no link: %q", e.Text)
+		}
+		for _, link := range links {
+			if !strings.HasPrefix(link, site+rootOf(id)+"/admin") {
+				t.Errorf("ORG-AC10 the email about %q leads to %q, want its own organization", text, link)
+			}
+		}
+		v := newVisitor(t, h)
+		v.root = rootOf(id)
+		asked := must(t, v.get(strings.TrimPrefix(links[0], site)), http.StatusFound)
+		in := must(t, v.signIn(must(t, v.get(asked.to), 200), h.mia.Username, theirPassphrase), http.StatusFound)
+		if page := must(t, v.get(in.to), 200); !strings.Contains(page.words, text) {
+			t.Errorf("ORG-AC10 the button of the email about %q leads to %.200q", text, page.words)
+		}
+	}
+	// A sign-up is thanked by the waitlist's own email, also in the background.
+	must(t, newVisitor(t, h).post("/w/w2", url.Values{"email": {"zz-new@example.org"}}), http.StatusFound)
+	if e := emailTo(t, box, "zz-new@example.org"); !strings.Contains(e.Text, "Thank you.") {
+		t.Errorf("ORG-AC19 the sign-up gets %q", e.Text)
+	}
+}
+
+// TestAMessageInTheMomentOfClosing: what arrives while its database is closed for lack of
+// use is stored, and its visitor thanked.
+func TestAMessageInTheMomentOfClosing(t *testing.T) { // ORG-AC30, E12
+	t.Parallel()
+	h := theService(t, func(d *hostedDeps) { // each look at the clock is an hour after the last
+		now, looks := d.now, new(atomic.Int64)
+		d.now = func() time.Time { return now().Add(time.Duration(looks.Add(1)) * time.Hour) }
+	})
+	const visitors, each = 4, 15
+	stop, closed := make(chan struct{}), make(chan struct{})
+	go func() {
+		defer close(closed)
+		for {
+			select {
+			case <-stop:
+				return
+			default:
+				h.orgs.CloseIdle()
+			}
+		}
+	}()
+	bad := make(chan string, visitors*each)
+	n := h.opens(func() {
+		var all sync.WaitGroup
+		for v := range visitors {
+			all.Go(func() {
+				for i := range each {
+					req := httptest.NewRequest("POST", site+"/f/"+[]string{"zz-acme-f", "zz-box-f"}[(v+i)%2], strings.NewReader("message=zz-closing"))
+					req.Header.Set("Content-Type", urlencoded)
+					w := httptest.NewRecorder()
+					h.ServeHTTP(w, req)
+					if w.Code != http.StatusFound {
+						body, _ := io.ReadAll(w.Result().Body)
+						bad <- fmt.Sprintf("%d %.200q", w.Code, body)
+					}
+				}
+			})
+		}
+		all.Wait()
+	})
+	close(stop)
+	<-closed
+	close(bad)
+	for one := range bad {
+		t.Errorf("ORG-AC30 in the moment of closing a visitor gets %s", one)
+	}
+	if got := h.has(h.acme, "submissions", "zz-closing") + h.has(h.box, "submissions", "zz-closing"); got != visitors*each {
+		t.Errorf("ORG-AC30 %d of %d are stored", got, visitors*each)
+	}
+	if n < 5 {
+		t.Errorf("only %d were opened, so none was closed meanwhile and this tests nothing", n)
+	}
+}
+
+// TestAnEmailToAWaitlistReachesEverybody, also when nobody looks at a page meanwhile: with
+// some of its emails still to go its organization is in use, between two of them too.
+func TestAnEmailToAWaitlistReachesEverybody(t *testing.T) { // ORG-AC30, E12
+	t.Parallel()
+	const people = 6
+	box, mails := slowToGreet(t)
+	h := theService(t, func(d *hostedDeps) {
+		d.cfg.SMTPHost, d.cfg.SMTPPort, d.cfg.SMTPFrom = box.Host, box.Port, "Formward <hello@forms.example>"
+		d.cfg.BroadcastMaxAttempts, d.cfg.BroadcastThrottleMs = 3, 5
+	})
+	h.addsWaitlist(h.box, store.Waitlist{ID: "w2", Name: "Spring"})
+	for n := range people {
+		must(t, newVisitor(t, h).post("/w/w2", url.Values{"email": {fmt.Sprintf("zz-%d@example.org", n)}}), http.StatusFound)
+	}
+	ben := h.as(h.ben, h.box)
+	must(t, sendsLetter(t, ben, ben.get(ben.root+"/admin/waitlists/w2/broadcast"), url.Values{"subject": {"News"}, "body": {"We open soon."}}), http.StatusFound)
+	until := func(what string, now func() int, want int) {
+		t.Helper()
+		if err := support.Until(what, func() (bool, string, error) { return now() >= want, fmt.Sprint(now()), nil }); err != nil {
+			t.Fatalf("E12 %v", err)
+		}
+	}
+	until("the first email to be under way", func() int { return int(mails.came.Load()) }, 1)
+	// From here on it is long ago that somebody asked, at each look.
+	stop, closed := make(chan struct{}), make(chan struct{})
+	go func() {
+		defer close(closed)
+		for {
+			select {
+			case <-stop:
+				return
+			default:
+				h.clock.Add(int64(time.Hour))
+				h.orgs.CloseIdle()
+			}
+		}
+	}()
+	t.Cleanup(sync.OnceFunc(func() { mails.letGo(); close(stop); <-closed }))
+	if open, _ := h.orgs.Count(); open != 1 {
+		t.Errorf("E12 with an email under way %d are open, want its own", open)
+	}
+	mails.letGo()
+	until("the emails to arrive, of which there are 6,", func() int { return len(box.Got()) }, people)
+	// Once all have theirs it is closed as any other.
+	until("its database to be closed", func() int { open, _ := h.orgs.Count(); return 1 - open }, 1)
+	h.in(h.box, func(s *store.Store) {
+		if n := value(t, s.DB(), "SELECT count(*) FROM deliveries d JOIN broadcasts b ON b.id = d.broadcast_id WHERE b.waitlist_id = 'w2' AND d.status = 'sent'"); n != fmt.Sprint(people) {
+			t.Errorf("E12 %s of %d emails are written down as sent", n, people)
+		}
+	})
+}

@@ -71,6 +71,10 @@ type Config struct {
 	// and an instance whose clients all take a token has no use for one. It
 	// requires MCPEnabled, and so inherits the https rule above.
 	MCPOAuth bool
+
+	// Hosted is what the service for many organizations needs besides. An install has none
+	// of it (decision record 0006).
+	Hosted Hosted
 }
 
 // dataDir is the folder that holds the data file when no path is set. It is a

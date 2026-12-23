@@ -26,8 +26,10 @@ export interface StartOptions {
   pickPort?: () => Promise<number>;
   /** The mail server it sends to. Without one, email is not set up. */
   mail?: { host: string; port: number };
-  /** Settings of its own, over those of every test. */
-  env?: Record<string, string>;
+  /** Settings of its own, over those of every test. One that is undefined is not set. */
+  env?: Record<string, string | undefined>;
+  /** Puts something into its folder before it starts there. */
+  prepare?: (folder: string) => void;
 }
 
 const HOST = '127.0.0.1';
@@ -119,9 +121,15 @@ export function startApp({ pickPort = freePort, ...options }: StartOptions): Pro
   });
 }
 
-async function startOn(port: number, { binary, deadlineMs = 30_000, mail, env }: Omit<StartOptions, 'pickPort'>): Promise<App> {
+async function startOn(port: number, { binary, deadlineMs = 30_000, mail, env, prepare }: Omit<StartOptions, 'pickPort'>): Promise<App> {
   const url = `http://${HOST}:${port}`;
   const folder = mkdtempSync(join(tmpdir(), 'formward-e2e-'));
+  try {
+    prepare?.(folder);
+  } catch (err) {
+    rmSync(folder, { recursive: true, force: true });
+    throw err;
+  }
   const child = spawn(binary, [], { cwd: folder, env: { ...settings(folder, port, mail), ...env }, stdio: ['ignore', 'pipe', 'pipe'] });
 
   let output = '';

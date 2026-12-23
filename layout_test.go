@@ -22,7 +22,7 @@ import (
 const maxFileLines = 750
 
 // What stands on the data comes first: the two were cut out of the store.
-var subjectDirs = []string{"internal/access", "internal/dbconn", "internal/service", "internal/store", "internal/handler"}
+var subjectDirs = []string{"internal/access", "internal/dbconn", "internal/service", "internal/orgs", "internal/store", "internal/handler"}
 
 // sourceFiles gives the length of every Go file in base/dir and the folders
 // under it, by its path from base. Tests and testdata folders are left out.
@@ -218,7 +218,8 @@ func TestTheHostedServiceStandsApart(t *testing.T) { // ORG-AC29
 	t.Parallel()
 	ofTheService := []string{"internal/service", "internal/orgs", "internal/hosted"}
 	may := func(file string) bool {
-		return file == "hosted.go" || strings.HasPrefix(file, "internal/cli/") ||
+		// The helper of the browser tests makes the folder they run on, and is in no program.
+		return file == "hosted.go" || strings.HasPrefix(file, "internal/cli/") || strings.HasPrefix(file, "e2e/support/") ||
 			slices.ContainsFunc(ofTheService, func(dir string) bool { return strings.HasPrefix(file, dir+"/") })
 	}
 	commands := false
@@ -232,7 +233,7 @@ func TestTheHostedServiceStandsApart(t *testing.T) { // ORG-AC29
 	if !commands {
 		t.Error("ORG-AC16 no command imports internal/service, so there is none for plans")
 	}
-	for _, not := range []string{"main.go", "routes.go", "internal/handler/base.go", "internal/serviced/a.go"} {
+	for _, not := range []string{"main.go", "routes.go", "internal/handler/base.go", "internal/serviced/a.go", "e2e/a.go"} {
 		if may(not) {
 			t.Errorf("this lets %s import it", not)
 		}
@@ -242,6 +243,58 @@ func TestTheHostedServiceStandsApart(t *testing.T) { // ORG-AC29
 		if !slices.Contains(known, dep) {
 			t.Errorf("ORG-AC29 internal/service imports %s, and may import only %q: it knows of no message", dep, known)
 		}
+	}
+	// What opens and closes the databases knows nothing of pages, nor of who may see them.
+	known = []string{"internal/store", "internal/underway", "internal/urlsafe", "internal/safe"}
+	for _, dep := range ourImports(t, ".", "internal/orgs") {
+		if !slices.Contains(known, dep) {
+			t.Errorf("ORG-AC30 internal/orgs imports %s, and may import only %q", dep, known)
+		}
+	}
+}
+
+// TestOnePlaceOpensTheDatabaseOfAnOrganization: whatever else did would go around the check
+// of who is a member, or leave one open beside those that are counted.
+func TestOnePlaceOpensTheDatabaseOfAnOrganization(t *testing.T) { // ORG-AC9, ORG-AC30
+	t.Parallel()
+	opens := astcheck.Detector{
+		Name: "a use of store.OpenWork",
+		Match: func(f *ast.File) bool {
+			found := false
+			ast.Inspect(f, func(n ast.Node) bool {
+				if sel, ok := n.(*ast.SelectorExpr); ok {
+					pkg, isName := sel.X.(*ast.Ident)
+					found = found || isName && pkg.Name == "store" && strings.HasPrefix(sel.Sel.Name, "OpenWork")
+				}
+				return true
+			})
+			return found
+		},
+		Positive: map[string]string{
+			"a call":     "package p\nfunc a() { s, err := store.OpenWork(path) }",
+			"as a value": "package p\nvar open = store.OpenWork",
+		},
+		Negative: map[string]string{
+			"the file of an install": "package p\nfunc a() { s, err := store.Open(path) }",
+			"the main database":      "package p\n// not store.OpenWork\nvar a = service.Open",
+		},
+	}
+	opens.Verify(t)
+	there := false
+	for _, folder := range astcheck.Folders(t, ".") {
+		_, files := astcheck.Package(t, folder)
+		for path, f := range files {
+			switch at := opens.Match(f); {
+			case !at:
+			case filepath.ToSlash(folder) == "internal/orgs":
+				there = true
+			default:
+				t.Errorf("ORG-AC9 %s opens the database of an organization, and only internal/orgs may", path)
+			}
+		}
+	}
+	if !there {
+		t.Error("ORG-AC30 internal/orgs opens no database, so this looks for the wrong thing")
 	}
 }
 

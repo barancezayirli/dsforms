@@ -1,0 +1,222 @@
+// Command hostedfolder fills an empty folder with what the hosted service keeps, for the
+// browser tests: people, organizations with their members, forms and messages. It reads
+// what to make as JSON and writes what it made as JSON. support/hosted.ts calls it, before
+// the program starts on the folder. It is in no program.
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"time"
+
+	"github.com/barancezayirli/formward/internal/access"
+	"github.com/barancezayirli/formward/internal/orgs"
+	"github.com/barancezayirli/formward/internal/plan"
+	"github.com/barancezayirli/formward/internal/screen"
+	"github.com/barancezayirli/formward/internal/service"
+	"github.com/barancezayirli/formward/internal/store"
+	"github.com/barancezayirli/formward/internal/underway"
+)
+
+// asked is the folder that a test wants. support/hosted.ts says what each part is.
+type asked struct {
+	Passphrase    string
+	Limits        limits
+	Organizations []struct {
+		Name    string
+		Members []struct{ Email, Role string }
+		Forms   []struct {
+			ID, Name       string
+			Messages, Held []string
+		}
+		Waitlists []struct {
+			ID, Name string
+			People   []string
+		}
+	}
+	Alone []string // people who are in none
+}
+
+// limits are those of the one plan there is.
+type limits struct {
+	Forms, Users, Messages, HeldDays int
+	Notices, WaitlistMail, Agents    bool
+}
+
+// made is what a test needs to know of it.
+type made struct {
+	Organizations map[string]string `json:"organizations"` // id by name
+	Sessions      map[string]string `json:"sessions"`      // of a browser that is signed in, by email
+}
+
+func main() {
+	if err := run(os.Args[1:]); err != nil {
+		fmt.Fprintln(os.Stderr, "hostedfolder:", err)
+		os.Exit(1)
+	}
+}
+
+func run(args []string) (err error) {
+	if len(args) != 1 {
+		return errors.New("usage: hostedfolder <folder>, with what to make as JSON on the standard input")
+	}
+	var want asked
+	in := json.NewDecoder(os.Stdin)
+	in.DisallowUnknownFields()
+	if err := in.Decode(&want); err != nil {
+		return fmt.Errorf("what to make: %w", err)
+	}
+	main, err := service.Open(args[0])
+	if err != nil {
+		return err
+	}
+	all := orgs.New(orgs.Options{Dir: args[0], Limits: orgs.Usual, Work: new(underway.Work)})
+	defer func() { err = errors.Join(err, all.Close(), main.Close()) }()
+	f := folder{main, all, want.Passphrase, made{map[string]string{}, map[string]string{}}, map[string]access.User{}}
+	if err := f.fill(want); err != nil {
+		return err
+	}
+	return json.NewEncoder(os.Stdout).Encode(f.made)
+}
+
+type folder struct {
+	main       *service.Main
+	orgs       *orgs.Orgs
+	passphrase string
+	made       made
+	people     map[string]access.User
+}
+
+// The plans: a new organization is on the first, of which one person has one, and is moved
+// to the other, which allows the same.
+const first, other = "first", "other"
+
+func (f *folder) fill(want asked) error {
+	for _, id := range []string{first, other} {
+		l, name := want.Limits, "The "+id+" plan"
+		if _, err := f.main.SetPlan(id, service.PlanChange{Name: &name, First: id == first, Change: plan.Change{Forms: &l.Forms, Users: &l.Users,
+			Messages: &l.Messages, HeldDays: &l.HeldDays, Notices: &l.Notices, WaitlistMail: &l.WaitlistMail, Agents: &l.Agents}}); err != nil {
+			return err
+		}
+	}
+	for _, email := range want.Alone {
+		if _, err := f.person(email); err != nil {
+			return err
+		}
+	}
+	for _, o := range want.Organizations {
+		if len(o.Members) == 0 || o.Members[0].Role != string(service.Owner) {
+			return fmt.Errorf("%s: the first member has to be an owner", o.Name)
+		}
+		owner, err := f.person(o.Members[0].Email)
+		if err != nil {
+			return err
+		}
+		one, err := f.main.CreateOrganization(o.Name, owner.ID)
+		if err != nil {
+			return err
+		}
+		if err := errors.Join(f.main.PutOnPlan(one.ID, other), f.orgs.Make(one.ID)); err != nil {
+			return err
+		}
+		f.made.Organizations[o.Name] = one.ID
+		for _, m := range o.Members[1:] {
+			if err := f.joins(one.ID, owner, m.Email, service.Role(m.Role)); err != nil {
+				return err
+			}
+		}
+		// The address goes first, as in the program: a form without one is found by nobody.
+		for _, form := range o.Forms {
+			if err := f.main.AddAddress(one.ID, service.AForm, form.ID); err != nil {
+				return err
+			}
+		}
+		for _, list := range o.Waitlists {
+			if err := f.main.AddAddress(one.ID, service.AWaitlist, list.ID); err != nil {
+				return err
+			}
+		}
+		if err := f.orgs.Use(context.Background(), one.ID, func(at *orgs.Org) error {
+			for _, form := range o.Forms {
+				if err := fillForm(at.Store, form.ID, form.Name, form.Messages, form.Held); err != nil {
+					return err
+				}
+			}
+			for _, list := range o.Waitlists {
+				if err := at.Store.CreateWaitlist(store.Waitlist{ID: list.ID, Name: list.Name}); err != nil {
+					return err
+				}
+				for n, email := range list.People {
+					if _, _, err := at.Store.CreateEntry(store.WaitlistEntry{ID: fmt.Sprint(list.ID, "-", n+1), WaitlistID: list.ID, Email: email, RawData: "{}"}); err != nil {
+						return err
+					}
+				}
+			}
+			return nil
+		}); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// person is the account with this email, made when there is none yet.
+func (f *folder) person(email string) (access.User, error) {
+	if u, ok := f.people[email]; ok {
+		return u, nil
+	}
+	u, err := f.main.CreateAccount(email, f.passphrase, "2027-01")
+	if err != nil {
+		return u, err
+	}
+	f.people[email] = u
+	f.made.Sessions[email], err = f.main.CreateSession(u, 24*time.Hour)
+	return u, err
+}
+
+func (f *folder) joins(organization string, owner access.User, email string, role service.Role) error {
+	who, err := f.person(email)
+	if err != nil {
+		return err
+	}
+	link, _, err := f.main.CreateInvite(service.Invite{Organization: organization, Email: email, Role: role, By: owner.ID, Until: time.Now().Add(time.Hour)})
+	if err != nil {
+		return err
+	}
+	_, err = f.main.Join(link, who.ID)
+	return err
+}
+
+// fillForm makes a form with its messages, the first of which is the newest.
+func fillForm(s *store.Store, id, name string, messages, held []string) error {
+	if err := s.CreateForm(store.Form{ID: id, Name: name}); err != nil {
+		return err
+	}
+	message := func(id, form, text string, ago int) (store.Submission, error) {
+		data, err := json.Marshal(map[string]string{"name": "Jane Doe", "message": text})
+		return store.Submission{ID: id, FormID: form, RawData: string(data), IP: "203.0.113.5",
+			CreatedAt: time.Now().UTC().Add(-time.Duration(ago) * time.Minute), HeldThreshold: screen.DefaultThreshold}, err
+	}
+	for n, text := range messages {
+		sub, err := message(fmt.Sprint(id, "-", n+1), id, text, n+1)
+		if err == nil {
+			err = s.CreateSubmission(sub)
+		}
+		if err != nil {
+			return err
+		}
+	}
+	for n, text := range held {
+		sub, err := message(fmt.Sprint(id, "-held-", n+1), id, text, n+1)
+		if err == nil {
+			err = s.CreateHeldSubmission(sub, 8, screen.DefaultThreshold, []store.SpamSignal{{Check: screen.CheckMarkup, Field: "message", Match: "[url=", Weight: 8}})
+		}
+		if err != nil {
+			return err
+		}
+	}
+	return nil
+}

@@ -115,7 +115,7 @@ func TestAStopFinishesWhatBelongsToStoredMessages(t *testing.T) { // F7, decided
 	if want := []string{"kept@example.com", "kept@example.com", "kept@example.com", "mail@example.com", "new@example.com"}; !slices.Equal(slices.Sorted(slices.Values(to)), want) {
 		t.Errorf("F7 emails went to %q, want %q", to, want)
 	}
-	for who, at := range map[string]*service{"hook": hook, "chat": chat} {
+	for who, at := range map[string]*receiver{"hook": hook, "chat": chat} {
 		if got := at.arrived(); len(got) != 1 || !strings.Contains(got[0], "to "+who) {
 			t.Errorf("F7 the %s got %q, want its message", who, got)
 		}

@@ -249,10 +249,10 @@ func slowToGreet(t *testing.T) (*postbox.Box, *gate) {
 	}}), g
 }
 
-// service is somebody's own, which a form sends its messages to. When it is let go
+// receiver is somebody's own, which a form sends its messages to. When it is let go
 // it answers that the address is another one now, and there it takes them. So a
 // message of a program that has ended by then doesn't arrive.
-type service struct {
+type receiver struct {
 	*gate
 	url string
 
@@ -260,9 +260,9 @@ type service struct {
 	got []string
 }
 
-func newService(t *testing.T) *service {
+func newService(t *testing.T) *receiver {
 	t.Helper()
-	s := &service{}
+	s := &receiver{}
 	mux := http.NewServeMux()
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
 		if _, err := io.Copy(io.Discard, r.Body); err != nil {
@@ -284,7 +284,7 @@ func newService(t *testing.T) *service {
 	return s
 }
 
-func (s *service) arrived() []string {
+func (s *receiver) arrived() []string {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return append([]string(nil), s.got...)
