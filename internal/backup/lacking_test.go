@@ -187,6 +187,37 @@ func TestAnOrganizationsDatabaseIsNoBackupOfAnInstall(t *testing.T) { // ORG-AC2
 	before.serves(t, live, path, filepath.Base(uploaded))
 }
 
+// TestACopyOfAnOrganizationsDatabaseIsStillOne: the number that says whose it is goes with it.
+func TestACopyOfAnOrganizationsDatabaseIsStillOne(t *testing.T) { // ORG-AC29
+	t.Parallel()
+	path := filepath.Join(t.TempDir(), "work.db")
+	s, err := store.OpenWork(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	if err := s.CreateForm(store.Form{ID: "f1", Name: "Theirs"}); err != nil {
+		t.Fatal(err)
+	}
+	copied, err := Export(s.DB())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer Discard(copied)
+	const number = "PRAGMA application_id"
+	if its, theirs := asked(t, copied, number), asked(t, path, number); !slices.Equal(its, theirs) || slices.Equal(its, []string{"0"}) {
+		t.Errorf("ORG-AC29 the copy has the number %q, and the database %q; want the same, and not 0", its, theirs)
+	}
+	again, err := store.OpenWork(copied)
+	if err != nil {
+		t.Fatalf("ORG-AC29 the copy can't be opened: %v", err)
+	}
+	defer again.Close()
+	if f, err := again.GetForm("f1"); err != nil || f.Name != "Theirs" {
+		t.Errorf("ORG-AC29 the copy has the form %+v, %v", f, err)
+	}
+}
+
 // TestAnUploadThatNobodyCouldUse is F6: all columns are there, and still nobody could
 // sign in, or something could not be stored or found. It is refused, the reason names
 // the table, and nothing has changed.

@@ -155,6 +155,9 @@ func TestAnInstallsFileIsMadeOfWhatItAlwaysWas(t *testing.T) { // ORG-AC29
 				for _, one := range schemaDiffers(schemaOf(t, path), want) {
 					t.Errorf("ORG-AC29 after the %s start %s", start, one)
 				}
+				if id := idOf(t, path); id != 0 {
+					t.Errorf("ORG-AC29 after the %s start it has the number %d, want none: that is an organization's", start, id)
+				}
 			}
 		})
 	}

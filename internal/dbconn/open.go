@@ -115,7 +115,7 @@ func OpenFile(path string) (*sql.DB, *Connector, error) {
 	pool := &Connector{address: openedWith(name, options)}
 	db := sql.OpenDB(pool)
 	db.SetMaxIdleConns(idleConnections)
-	if err := ping(db); err != nil {
+	if err := ping(db, turnWait); err != nil {
 		return nil, nil, errors.Join(fmt.Errorf("open database: %w", err), db.Close())
 	}
 	return db, pool, nil
@@ -125,7 +125,7 @@ func OpenFile(path string) (*sql.DB, *Connector, error) {
 // made one by it, and of two that do that at once SQLite refuses one straight away,
 // whatever its busy_timeout. That one asks again, for as long as a write waits for
 // its turn; after that the refusal is the answer.
-func ping(db *sql.DB) error {
+func ping(db *sql.DB, _ time.Duration) error { // todo (T1, A1): the wait is what it is given
 	over := time.Now().Add(turnWait)
 	for pause := time.Millisecond; ; pause = min(2*pause, 100*time.Millisecond) {
 		err := db.Ping()

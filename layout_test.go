@@ -263,16 +263,127 @@ func TestPeopleAndWorkHaveTheirStatementsApart(t *testing.T) { // ORG-AC29
 	}
 	people.Verify(t)
 	work.Verify(t)
-	for dir, not := range map[string]astcheck.Detector{"internal/store": people, "internal/access": work, "internal/dbconn": work} {
+	for dir, nots := range map[string][]astcheck.Detector{"internal/store": {people}, "internal/access": {work}, "internal/dbconn": {people, work}} {
 		t.Run(dir, func(t *testing.T) {
 			t.Parallel()
 			_, files := astcheck.Package(t, dir)
 			for path, f := range files {
-				if filepath.ToSlash(path) != "internal/store/store.go" && not.Match(f) {
-					t.Errorf("ORG-AC29 %s holds %s: that belongs in the other package", path, not.Name)
+				for _, not := range nots {
+					if filepath.ToSlash(path) != "internal/store/store.go" && not.Match(f) {
+						t.Errorf("ORG-AC29 %s holds %s: that belongs in another package", path, not.Name)
+					}
 				}
 			}
 		})
+	}
+}
+
+// fromTheData is what a page may use of the two packages below the store: whether to ask
+// again, and people, tokens, apps and scopes as they are shown and checked. What takes a
+// database, gives one or makes a piece of SQL is not here.
+var fromTheData = map[string][]string{
+	"internal/dbconn": {"Busy"},
+	"internal/access": {
+		"AllForms", "FormScope", "OnlyForms", "ParseFormScope",
+		"APIToken", "AuthCode", "OAuthClient", "OAuthGrant", "TokenPair", "User",
+		"CheckNewPassword", "MinPasswordLength",
+		"ErrCodeRejected", "ErrCodeReused", "ErrPasswordTooLong", "ErrPasswordTooShort",
+		"ErrRefreshReused", "ErrRevokeFailed", "ErrWrongPassword",
+	},
+}
+
+// askedOfAScope is what a page may ask of one of those: their methods, by name.
+var askedOfAScope = []string{"All", "Allows", "Expired", "IDs", "Initials", "Scope", "String"}
+
+// methodsOfValues are the methods of the types of a folder, but for those of its one that
+// holds the database: a page has that by the store.
+func methodsOfValues(t *testing.T, dir, holds string) (names []string) {
+	t.Helper()
+	_, files := astcheck.Package(t, dir)
+	for _, f := range files {
+		for _, decl := range f.Decls {
+			fn, ok := decl.(*ast.FuncDecl)
+			if !ok || fn.Recv == nil || !fn.Name.IsExported() {
+				continue
+			}
+			of := fn.Recv.List[0].Type
+			if star, ok := of.(*ast.StarExpr); ok {
+				of = star.X
+			}
+			if id, ok := of.(*ast.Ident); ok && id.Name != holds {
+				names = append(names, fn.Name.Name)
+			}
+		}
+	}
+	return names
+}
+
+// moreOfTheData names what a file uses of the two packages and may not. methods are those
+// that the values of access have.
+func moreOfTheData(f *ast.File, methods []string) (out []string) {
+	for dir, may := range fromTheData {
+		names := astcheck.ImportedAs(f, ownModule+dir)
+		if names["."] {
+			out = append(out, dir+" under no name")
+		}
+		ast.Inspect(f, func(n ast.Node) bool {
+			if sel, ok := n.(*ast.SelectorExpr); ok {
+				if id, ok := sel.X.(*ast.Ident); ok && names[id.Name] && !slices.Contains(may, sel.Sel.Name) {
+					out = append(out, dir+": "+sel.Sel.Name)
+				}
+			}
+			return true
+		})
+	}
+	ast.Inspect(f, func(n ast.Node) bool {
+		if sel, ok := n.(*ast.SelectorExpr); ok && slices.Contains(methods, sel.Sel.Name) && !slices.Contains(askedOfAScope, sel.Sel.Name) {
+			out = append(out, "a value of internal/access: "+sel.Sel.Name)
+		}
+		return true
+	})
+	return out
+}
+
+// AGENTS.md §3: a page that needs data asks the store for it. It never opens a database, and
+// never holds a piece of SQL.
+func TestAPageTakesNoDatabaseFromBelowTheStore(t *testing.T) { // ORG-AC29
+	t.Parallel()
+	methods := methodsOfValues(t, "internal/access", "Accounts")
+	src := func(imports, body string) string { return "package p\n" + imports + "\nfunc f() { " + body + " }\n" }
+	access, dbconn := `import "`+ownModule+`internal/access"`, `import "`+ownModule+`internal/dbconn"`
+	guard := astcheck.Detector{
+		Name:  "a use of what takes or gives a database",
+		Match: func(f *ast.File) bool { return len(moreOfTheData(f, methods)) > 0 },
+		Positive: map[string]string{
+			"people of a database":   src(access, `access.In(db)`),
+			"its tables":             src(access, `access.Migrate(db)`),
+			"its first admin":        src(access, `access.FirstAdmin(db)`),
+			"the holder of one":      src(access, `var a *access.Accounts`),
+			"a piece of SQL":         src(access, `q, args := scope.Clause("form_id")`),
+			"a piece, as a value":    src("", `make := scope.Clause`),
+			"what is new there":      src(access, `access.SomethingNew()`),
+			"another name":           src(`import people "`+ownModule+`internal/access"`, `people.In(db)`),
+			"no name":                src(`import . "`+ownModule+`internal/access"`, `In(db)`),
+			"a second name":          src(access+"\nimport b \""+ownModule+"internal/access\"", `access.AllForms(); b.In(db)`),
+			"a pool":                 src(dbconn, `dbconn.OpenFile("x")`),
+			"a time as SQL has it":   src(dbconn, `dbconn.Timestamp(now)`),
+			"a connection by a type": src(dbconn, `c.(*dbconn.Guarded)`),
+		},
+		Negative: map[string]string{
+			"whether to ask again":   src(dbconn, `if dbconn.Busy(err) {}`),
+			"a scope":                src(access, `s := access.AllForms(); s.Allows("f1")`),
+			"a person":               src(access, `var u access.User; u.Initials()`),
+			"a wrong password":       src(access, `errors.Is(err, access.ErrWrongPassword)`),
+			"another package's":      src(`import "example.com/internal/access"`, `access.In(db)`),
+			"a variable of the name": src("", `access.In(1)`),
+		},
+	}
+	guard.Verify(t)
+	_, files := astcheck.Package(t, "internal/handler")
+	for path, f := range files {
+		for _, one := range moreOfTheData(f, methods) {
+			t.Errorf("ORG-AC29 %s uses %s; ask the store for it, or add it to the list if it has nothing to do with a database", path, one)
+		}
 	}
 }
 
