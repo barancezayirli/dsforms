@@ -69,7 +69,7 @@ func inviteLetter(by, organization string, role service.Role, url string) email 
 	name, by := handler.Isolate(organization), handler.Isolate(by)
 	says := saysOf[role]
 	title := "invites you to " + name
-	e := written(by+" "+title, title, "You join as "+says.one+": "+says.can+". The invite works for 7 days.", "Join "+name, url,
+	e := written(by+" "+title, title, "You join as "+says.one+". "+says.sentence+" The invite works for 7 days.", "Join "+name, url,
 		"You don't know "+by+"? Then ignore this email.")
 	e.By = by // the letter sets it before the title, in its own direction
 	return e

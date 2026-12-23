@@ -53,7 +53,7 @@
       <h2 class="card-title">Invites waiting</h2>
       {{range .Waiting}}
       <div class="split">
-        {{template "person" (dict "Name" .Email "Email" .Says "Plain" true)}}
+        {{template "person" (dict "Name" .Email "Email" .Says)}}
         {{if .Forms}}
         <div class="cluster">
           <form method="POST" action="{{$.Root}}/admin/members/invites/{{.ID}}/again">

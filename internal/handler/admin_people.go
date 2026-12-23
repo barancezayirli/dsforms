@@ -73,8 +73,7 @@ type MembersData struct {
 	Rows    []PersonRow
 	Waiting []InviteRow
 	Facts   []RoleFact
-	Alone   bool   // nobody else is in it, and nobody is asked
-	Resend  string // an invite whose email could not be sent, to send again
+	Alone   bool // nobody else is in it, and nobody is asked
 	Failed  string
 }
 

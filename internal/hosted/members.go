@@ -26,7 +26,24 @@ const chooseARole = "Choose a role."
 
 // ownersOnly is what an admin is told who asks for what only an owner does.
 func ownersOnly(owners []string) string {
-	return "Only an owner can do this. Ask " + strings.Join(owners, " or ") + "."
+	apart := make([]string, len(owners))
+	for i, one := range owners {
+		apart[i] = handler.Isolate(one)
+	}
+	return "Only an owner can do this. Ask " + strings.Join(apart, " or ") + "."
+}
+
+// inOrder is the people as the page lists them: owners first, then by the day they joined,
+// then by email.
+func inOrder(a, b service.Membership) int {
+	rank := func(m service.Membership) string {
+		first := "1"
+		if m.Role == service.Owner {
+			first = "0"
+		}
+		return first + m.Since.Format(time.DateOnly) + strings.ToLower(m.Email)
+	}
+	return strings.Compare(rank(a), rank(b))
 }
 
 // noPlace is the box that stands in place of an invite, or nil where there is one.
@@ -81,6 +98,7 @@ func (o *Organization) Members(w http.ResponseWriter, r *http.Request) {
 		o.broke(w, err)
 		return
 	}
+	slices.SortStableFunc(all, inOrder)
 	box, err := o.noPlace()
 	if err != nil {
 		o.broke(w, err)
@@ -114,18 +132,18 @@ func (o *Organization) Members(w http.ResponseWriter, r *http.Request) {
 			Says:  saysOf[one.Role].title + ", " + invitedAgo(one.SentAt, o.Accounts.Now()),
 			Forms: owner || !ownersSent(all, one)})
 		if o.Accounts.inviteFailed(o.ID, one.Email) {
-			failed = append(failed, "The email to "+one.Email+" could not be sent.")
+			failed = append(failed, "The email to "+handler.Isolate(one.Email)+" could not be sent.")
 		}
 	}
 	d.Failed = strings.Join(failed, " ")
 	o.Render(w, "members.html", d)
 }
 
-// choices is the roles that somebody may give, the lowest last as on the page of an invite.
+// choices is the roles that somebody may give, in the order of "What each role can do".
 func choices(owner bool, picked service.Role) []handler.Option {
-	offered := []service.Role{service.Admin, service.Member}
-	if owner {
-		offered = append(offered, service.Owner)
+	offered := []service.Role{service.Owner, service.Admin, service.Member}
+	if !owner {
+		offered = offered[1:]
 	}
 	out := make([]handler.Option, len(offered))
 	for i, role := range offered {
@@ -218,7 +236,7 @@ func (o *Organization) SendInvite(w http.ResponseWriter, r *http.Request) {
 	refused, full, err := o.invite(r, address, f.role, owners)
 	switch {
 	case errors.Is(err, service.ErrAlreadyMember):
-		f.wrong = handler.Mistakes{{Field: "email", Text: f.typed + " is a member already."}}
+		f.wrong = handler.Mistakes{{Field: "email", Text: handler.Isolate(f.typed) + " is a member already."}}
 		o.invitePage(w, r, f)
 	case errors.Is(err, service.ErrNotAnEmail):
 		f.wrong = handler.Mistakes{{Field: "email", Text: notAnEmail}}
@@ -229,7 +247,7 @@ func (o *Organization) SendInvite(w http.ResponseWriter, r *http.Request) {
 		f.refused = refused
 		o.invitePage(w, r, f)
 	default:
-		o.back(w, r, o.Root+"/admin/members", "success", "Invite sent to "+f.typed+".")
+		o.back(w, r, o.Root+"/admin/members", "success", "Invite sent to "+handler.Isolate(f.typed)+".")
 	}
 }
 
@@ -266,7 +284,7 @@ func (o *Organization) InviteAgain(w http.ResponseWriter, r *http.Request) {
 	refused, full, err := o.invite(r, one.Email, one.Role, owners)
 	switch {
 	case errors.Is(err, service.ErrAlreadyMember):
-		o.back(w, r, o.Root+"/admin/members", "error", one.Email+" is a member already.")
+		o.back(w, r, o.Root+"/admin/members", "error", handler.Isolate(one.Email)+" is a member already.")
 	case err != nil:
 		o.broke(w, err)
 	case refused != "":
@@ -274,7 +292,7 @@ func (o *Organization) InviteAgain(w http.ResponseWriter, r *http.Request) {
 	case full:
 		o.back(w, r, o.Root+"/admin/members", "error", "No place is free for another one.")
 	default:
-		o.back(w, r, o.Root+"/admin/members", "success", "Invite sent to "+one.Email+".")
+		o.back(w, r, o.Root+"/admin/members", "success", "Invite sent to "+handler.Isolate(one.Email)+".")
 	}
 }
 
@@ -297,7 +315,7 @@ func (o *Organization) InviteBack(w http.ResponseWriter, r *http.Request) {
 	case err != nil:
 		o.broke(w, err)
 	default:
-		o.takenBack(w, r, " to "+one.Email)
+		o.takenBack(w, r, " to "+handler.Isolate(one.Email))
 	}
 }
 
@@ -349,7 +367,7 @@ func (o *Organization) SetRole(w http.ResponseWriter, r *http.Request) {
 		o.refusedChange(w, r, owners, err)
 		return
 	}
-	o.back(w, r, o.Root+"/admin/members", "success", one.Email+" is now "+says.one+".")
+	o.back(w, r, o.Root+"/admin/members", "success", handler.Isolate(one.Email)+" is now "+says.one+".")
 }
 
 // removed leads on from somebody who is out, whoever took them out. What their going left
@@ -382,6 +400,6 @@ func (o *Organization) Remove(w http.ResponseWriter, r *http.Request) {
 	case err != nil:
 		o.refusedChange(w, r, owners, err)
 	default:
-		o.removed(w, r, one.Email, names)
+		o.removed(w, r, handler.Isolate(one.Email), names)
 	}
 }

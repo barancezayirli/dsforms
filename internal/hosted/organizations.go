@@ -32,13 +32,15 @@ type Organization struct {
 	Store    *store.Store // the organization's own database
 }
 
-// The words of a role.
-type roleSays struct{ title, one, can string }
+// The words of a role. can is what it may do where the roles stand side by side, and
+// sentence the same said to the one who is invited.
+type roleSays struct{ title, one, can, sentence string }
 
 var saysOf = map[service.Role]roleSays{
-	service.Owner:  {"Owner", "an owner", "Everything, the plan too"},
-	service.Admin:  {"Admin", "an admin", "Forms, waitlists, people and settings"},
-	service.Member: {"Member", "a member", "Read and mark messages"},
+	service.Owner: {"Owner", "an owner", "Everything, the plan too", "You can do everything, the plan too."},
+	service.Admin: {"Admin", "an admin", "Forms, waitlists, people and settings",
+		"You can change its forms, waitlists, people and settings."},
+	service.Member: {"Member", "a member", "Read and mark messages", "You can read and mark its messages."},
 }
 
 const (

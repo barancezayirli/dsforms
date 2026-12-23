@@ -187,7 +187,7 @@ func (a *Accounts) inviteData(o opened) (d handler.InviteData, err error) {
 		Email: o.invite.Email, SignedInAs: o.who.Username, Terms: a.signUpData().Terms,
 		SignIn: a.root + "/admin/login?next=" + url.QueryEscape(a.inviteAt(o.invite.ID)),
 		Words: []handler.Piece{{Text: by.Username, Strong: true}, {Text: " invites you to "}, {Text: organization.Name, Strong: true},
-			{Text: " as " + says.one + ". " + says.can + "."}}}
+			{Text: " as " + says.one + ". " + says.sentence}}}
 	switch {
 	case o.who.ID != "" && strings.EqualFold(o.who.Username, o.invite.Email):
 		d.State = "join"
