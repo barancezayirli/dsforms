@@ -14,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/barancezayirli/formward/internal/access"
 	"github.com/barancezayirli/formward/internal/astcheck"
 	"github.com/barancezayirli/formward/internal/dbfail"
 	"github.com/barancezayirli/formward/internal/service"
@@ -36,6 +37,19 @@ func (h *hosted) settled() {
 	defer done()
 	if left := h.work.Wait(ctx); len(left) > 0 {
 		h.t.Fatalf("after 20 seconds these are under way: %v", left)
+	}
+}
+
+// usedLast waits until the main database keeps an organization as the one somebody used last.
+// That is written a moment after a page of it is answered, and an old link asks for it. Whoever
+// has used none yet is led to one of theirs all the same, so that LastUsed names one is no sign.
+func (h *hosted) usedLast(who access.User, id string) {
+	h.t.Helper()
+	if err := support.Until("the organization used last to be "+id, func() (ok bool, last string, err error) {
+		err = h.main.DB().QueryRow("SELECT coalesce((SELECT organization_id FROM members WHERE user_id = ? AND used > 0 ORDER BY used DESC LIMIT 1), 'none')", who.ID).Scan(&last)
+		return last == id, last, err
+	}); err != nil {
+		h.t.Fatal(err)
 	}
 }
 
@@ -288,7 +302,7 @@ func TestNoPageWaitsForTheWriterOfTheMainDatabase(t *testing.T) { // ORG-R2, E15
 			ids := map[string]string{"acme": h.acme, "box": h.box}
 			mia, ada := h.as(h.mia, h.box), h.as(h.ada, h.acme)
 			must(t, mia.get(rootOf(h.box)+"/admin/forms"), http.StatusOK)
-			h.settled()
+			h.usedLast(h.mia, h.box)
 			letGo := dbfail.HoldTurn(t, filepath.Join(h.dir, "service.db"))
 			for _, name := range uses {
 				page := rootOf(ids[name]) + "/admin/forms"
