@@ -87,6 +87,15 @@ type LoginData struct {
 	Hosted bool // as Base.Hosted: an email signs in
 }
 
+// Refusal is what the page says of a sign-in that let nobody in. The hosted service says
+// one thing whether or not there is an account, or one that waits for its link.
+func (d LoginData) Refusal() string {
+	if d.Hosted {
+		return "Invalid email or password. Just signed up? Open the link in our email first."
+	}
+	return "Invalid username or password."
+}
+
 // loginNext returns raw if it is a path on this server, of this organization
 // where the pages are of one, and "" otherwise.
 //
