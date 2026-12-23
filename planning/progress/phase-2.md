@@ -59,3 +59,4 @@
 - 2026-12-23 05:17 T5 done: gates passed at 3e8a5ef
 - 2026-12-23 05:18 T5's fix round tried by the lead in the built program: the main database held, pages open at once while the organization changes; ten posts wait and that organization's pages open, each post stored once; five wrong passwords and then refused, whatever sign-in of one's own comes between
 - 2026-12-23 05:45 T6's last step merged: every door makes the one guarded sender. By the lead, in the started hosted program: nine addresses that are not public, nine attempts, no connection, all messages stored, no address in the log. Two tests that could fail by chance are mended (2e8327d, b0b262f)
+- 2026-12-23 05:54 T6 done: gates passed at 69d1263
