@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/barancezayirli/formward/internal/access"
+	"github.com/barancezayirli/formward/internal/plan"
 	"github.com/barancezayirli/formward/internal/screen"
 	"github.com/barancezayirli/formward/internal/sender"
 	"github.com/barancezayirli/formward/internal/store"
@@ -198,12 +199,16 @@ func (h *AdminHandler) NewFormPage(w http.ResponseWriter, r *http.Request) {
 
 // newForm renders the creation page with what was typed.
 func (h *AdminHandler) newForm(w http.ResponseWriter, r *http.Request, f store.Form, wrong mistakes) {
-	h.Render(w, "form_new.html", formNewData{
+	h.Render(w, "form_new.html", h.formNew(w, r, f, wrong))
+}
+
+func (h *AdminHandler) formNew(w http.ResponseWriter, r *http.Request, f store.Form, wrong mistakes) formNewData {
+	return formNewData{
 		PageData: h.Shell(w, r, "New form", "forms"),
 		Form:     f,
 		Formats:  formats(f.WebhookFormat),
 		mistakes: wrong,
-	})
+	}
 }
 
 // webhookFormats are the formats of a chat address, as the settings name them.
@@ -288,7 +293,15 @@ func (h *AdminHandler) CreateForm(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	f.ID = uuid.New().String()
-	if err := h.Store.CreateForm(f); err != nil {
+	var full *plan.FullError
+	switch err := h.Limits.Make(false, f.ID, func() error { return h.Store.CreateForm(f) }); {
+	case errors.As(err, &full):
+		// What was typed stays on the page.
+		data := h.formNew(w, r, typed, nil)
+		data.Flash = newFlash("error", "Your plan has "+plural(full.Room.Of, "form")+".")
+		h.Render(w, "form_new.html", data)
+		return
+	case err != nil:
 		h.broke(w, fmt.Errorf("create form: %w", err))
 		return
 	}
@@ -376,7 +389,7 @@ func (h *AdminHandler) EditForm(w http.ResponseWriter, r *http.Request) {
 // DeleteForm handles POST to delete a form and its submissions.
 func (h *AdminHandler) DeleteForm(w http.ResponseWriter, r *http.Request) {
 	id := chi.URLParam(r, "id")
-	switch err := h.Store.DeleteForm(id); {
+	switch err := h.Limits.Delete(id, func() error { return h.Store.DeleteForm(id) }); {
 	case errors.Is(err, store.ErrNotFound):
 		h.NotFound(w, r)
 	case err != nil:

@@ -25,7 +25,9 @@
   {{template "number" (dict "Label" "Total" "Value" .Total "Sub" "all time")}}
   {{template "number" (dict "Label" "Unread" "Value" .Unread "Sub" .UnreadLine "Accent" (and .UnreadCount (not .UnreadUnknown)))}}
   {{template "number" (dict "Label" "Held" "Value" .Held "Sub" .HeldLine "Link" .HeldLink)}}
-</div>
+</div>{{with .WaitingLine}}
+
+{{template "notice" (dict "Kind" "info" "Text" .)}}{{end}}
 
 {{if or .Submissions .TotalUnknown}}
 {{- if .Can "delete"}}

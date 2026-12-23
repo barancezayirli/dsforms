@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/barancezayirli/formward/internal/access"
 	"github.com/barancezayirli/formward/internal/sender"
 	"github.com/barancezayirli/formward/internal/store"
 	"github.com/go-chi/chi/v5"
@@ -29,6 +30,21 @@ type formDetailData struct {
 	HeldCount     int
 	HeldUnknown   bool
 	Pager         Pagination
+	// Waiting is how many of the form's wait for room in a month. Nothing else is said
+	// of them.
+	Waiting int
+}
+
+// WaitingLine says how many wait, or "" when none do.
+func (d formDetailData) WaitingLine() string {
+	switch d.Waiting {
+	case 0:
+		return ""
+	case 1:
+		return "1 message waits: it came when the month of your plan was full."
+	default:
+		return plural(d.Waiting, "message") + " wait: they came when the month of your plan was full."
+	}
 }
 
 // Total is what stands as the number of messages.
@@ -205,6 +221,15 @@ func (h *AdminHandler) FormDetail(w http.ResponseWriter, r *http.Request) {
 		log.Printf("admin: held count for %s: %v", formID, heldErr)
 	}
 
+	days, waitingErr := h.Store.Waiting(access.OnlyForms([]string{formID}))
+	if waitingErr != nil {
+		log.Printf("admin: waiting for %s: %v", formID, waitingErr)
+	}
+	var waiting int
+	for _, day := range days {
+		waiting += day.Count
+	}
+
 	data := formDetailData{
 		PageData:      h.Shell(w, r, form.Name, "forms"),
 		Form:          form,
@@ -216,8 +241,9 @@ func (h *AdminHandler) FormDetail(w http.ResponseWriter, r *http.Request) {
 		HeldCount:     held,
 		HeldUnknown:   heldErr != nil,
 		Pager:         pager,
+		Waiting:       waiting,
 	}
-	data.Degraded = data.Degraded || totalErr != nil || unreadErr != nil || heldErr != nil
+	data.Degraded = data.Degraded || totalErr != nil || unreadErr != nil || heldErr != nil || waitingErr != nil
 	h.Render(w, "form_detail.html", data)
 }
 

@@ -122,16 +122,6 @@ func (s *Store) DeleteWaitlist(id string) error {
 	return nil
 }
 
-// CreateEntry puts a sign-up on a waitlist, unless its address is there already.
-// Addresses that differ only in A to Z and a to z are one person's, and the one
-// that was typed first is kept. It returns the position of that person, the
-// oldest where the list has both spellings, and whether they were there. It knows
-// no limit (TakeEntry does).
-func (s *Store) CreateEntry(e WaitlistEntry) (position int, alreadyJoined bool, err error) {
-	j, err := s.TakeEntry(e, NoLimit())
-	return j.Position, j.Already, err
-}
-
 // CountEntries returns the number of entries on a waitlist.
 func (s *Store) CountEntries(waitlistID string) (int, error) {
 	var n int
@@ -141,10 +131,6 @@ func (s *Store) CountEntries(waitlistID string) (int, error) {
 	}
 	return n, nil
 }
-
-// NextPosition is the position that the next one to sign up gets: after all who signed up,
-// those who wait among them (ORG-D3).
-func (s *Store) NextPosition(waitlistID string) (int, error) { panic("todo") }
 
 // scanEntries reads entry rows (with a trailing position column) into structs.
 func scanEntries(rows *sql.Rows) ([]WaitlistEntry, error) {

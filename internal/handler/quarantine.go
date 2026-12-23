@@ -37,7 +37,7 @@ type QuarantineStore interface {
 	ListForms(forms access.FormScope) ([]store.FormSummary, error)
 	NewestHeld() (store.HeldMark, error)
 	MarkNotified(id string) error
-	RestoreSubmission(id string) (store.Submission, error)
+	ReleaseHeld(ids []string, a store.Allowance) (store.Released, error)
 	SubmissionSignals(submissionID string) ([]store.SpamSignal, error)
 }
 
@@ -60,8 +60,9 @@ type QuarantineHandler struct {
 	Webhook  WebhookSender
 	Work     *underway.Work // counts what goes out
 
-	// RetentionDays is how long held submissions are kept, for the UI copy. It
-	// is derived from quarantineRetention in main.go, so the two cannot drift.
+	// RetentionDays is how long an install keeps held submissions, for the UI copy. It
+	// is derived from quarantineRetention in main.go, so the two cannot drift. Where a
+	// plan says how long, Limits.HeldDays does.
 	RetentionDays int
 
 	// DefaultThreshold is the instance-wide threshold, shown as the meter's
@@ -86,7 +87,20 @@ type heldRow struct {
 }
 
 // FromWhole is the sender's name for the panel of the one that is open.
-func (r heldRow) FromWhole() string { return sender.Name(r.Data) }
+func (r heldRow) FromWhole() string {
+	if r.Hidden {
+		return hiddenSender
+	}
+	return sender.Name(r.Data)
+}
+
+// hiddenSender stands where a sender who can't be read would.
+const hiddenSender = "Hidden sender"
+
+// HiddenText is said in place of what a held message over the allowance says.
+func (r heldRow) HiddenText() string {
+	return "What was written is hidden: this one came over what your plan holds in a month. Press \"Not spam\" to read it."
+}
 
 // Written is what the person sent, for the part that also shows an accepted
 // message.
@@ -151,7 +165,10 @@ type quarantineData struct {
 	// Oldest is how long the oldest held message of all has waited, or "".
 	Oldest        string
 	RetentionDays int
-	Pager         Pagination
+	// RetentionUnknown is set when how long they are kept can't be read: no number
+	// stands for it then.
+	RetentionUnknown bool
+	Pager            Pagination
 
 	// Next is the row that takes the focus when the open message leaves the
 	// list: the one after it, or before it when it is the last. Focus is the row
@@ -165,6 +182,48 @@ type quarantineData struct {
 	// page, so the panel knows to carry the degraded notice the shell would
 	// otherwise provide.
 	Fragment bool
+}
+
+// days is how long held messages are kept, in words, or "" when that can't be read.
+func (d quarantineData) days() string {
+	if d.RetentionUnknown {
+		return ""
+	}
+	return counted(d.RetentionDays, "day", "days")
+}
+
+// Subtitle stands under the heading.
+func (d quarantineData) Subtitle() string {
+	threshold := "threshold " + strconv.Itoa(d.Threshold)
+	if days := d.days(); days != "" {
+		return "Auto-deleted after " + days + " · " + threshold
+	}
+	return threshold
+}
+
+// Retention is the number of days a held message is kept, as it stands among the numbers.
+func (d quarantineData) Retention() string {
+	if d.RetentionUnknown {
+		return dash
+	}
+	return strconv.Itoa(d.RetentionDays) + "d"
+}
+
+// RetentionLine stands under it.
+func (d quarantineData) RetentionLine() string {
+	if d.RetentionUnknown {
+		return "could not be read"
+	}
+	return "then deleted automatically"
+}
+
+// ClearText is what is said where nothing is held.
+func (d quarantineData) ClearText() string {
+	text := "Nothing has crossed the threshold. Held submissions appear here with the score breakdown that put them there"
+	if days := d.days(); days != "" {
+		return text + ", and are deleted after " + days + "."
+	}
+	return text + "."
 }
 
 // Recent is what stands as the number of messages held in 30 days, and Share
@@ -329,6 +388,8 @@ func (h *QuarantineHandler) Page(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
+	retention, retentionKnown := h.Limits.HeldDays(h.RetentionDays)
+
 	data := quarantineData{
 		PageData:          h.Shell(w, r, "Quarantine", "quarantine"),
 		Rows:              rows,
@@ -340,7 +401,8 @@ func (h *QuarantineHandler) Page(w http.ResponseWriter, r *http.Request) {
 		TrafficRecent:     trafficRecent,
 		HeldRecentUnknown: sinceErr != nil,
 		Oldest:            oldest,
-		RetentionDays:     h.RetentionDays,
+		RetentionDays:     retention,
+		RetentionUnknown:  !retentionKnown,
 		Threshold:         h.DefaultThreshold,
 		Applied:           h.DefaultThreshold,
 		Pager:             pager,
@@ -355,7 +417,7 @@ func (h *QuarantineHandler) Page(w http.ResponseWriter, r *http.Request) {
 	// Per-row degradation is right for a single unreadable breakdown, but the
 	// page still owes an aggregate signal — a queue where every Form column has
 	// fallen back to a raw id is the "reads like a fresh install" shape.
-	data.Degraded = data.Degraded || sinceErr != nil || oldestErr != nil || signalsFailed || namesFailed
+	data.Degraded = data.Degraded || sinceErr != nil || oldestErr != nil || signalsFailed || namesFailed || !retentionKnown
 	if selected != nil {
 		data.Back = quarantinePath(h.Root) + at.Query("page") + "#held-" + selected.ID
 		if selected.HeldThreshold != 0 {
@@ -393,6 +455,10 @@ func (h *QuarantineHandler) row(sub store.Submission, names map[string]string) h
 		// so an unreadable breakdown says so instead of showing nothing.
 		log.Printf("quarantine: signals for %s: %v", sub.ID, err)
 	}
+	from := sender.Label(sub.Data)
+	if sub.Hidden {
+		from = hiddenSender
+	}
 	name := names[sub.FormID]
 	if name == "" {
 		// An opaque id beats a blank cell.
@@ -402,7 +468,7 @@ func (h *QuarantineHandler) row(sub store.Submission, names map[string]string) h
 		Submission: sub,
 		FormName:   name,
 		Signals:    signals,
-		From:       sender.Label(sub.Data),
+		From:       from,
 		// Time in quarantine, not time since it was submitted: this is read
 		// against "Auto-deleted after N days", and it is the age the retention
 		// sweep counts.

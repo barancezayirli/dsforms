@@ -518,6 +518,20 @@ type heldOut struct {
 	submissionOut
 	HeldAt  string      `json:"held_at" jsonschema:"RFC 3339; when it entered quarantine, which is what older_than_days and the retention sweep count from"`
 	Signals []signalOut `json:"signals"`
+	// TextHidden is said of one whose text is kept back, and why. A self-hosted
+	// install keeps none back, so its answers have no such field.
+	TextHidden string `json:"text_hidden,omitempty" jsonschema:"set when the fields, the sender and the matched words are kept back, and why"`
+}
+
+// hiddenText is why the text of a held message is kept back.
+const hiddenText = "it came over what the plan holds in a month; restoring it from the admin makes it readable"
+
+// hiddenWhy is what is said of a message that was listed.
+func hiddenWhy(sub store.Submission) string {
+	if sub.Hidden {
+		return hiddenText
+	}
+	return ""
 }
 
 type listQuarantineOut struct {
@@ -794,6 +808,7 @@ func (s *Server) registerReadTools(srv *mcp.Server) {
 				submissionOut: s.toSubmission(sub, names[sub.FormID]),
 				HeldAt:        rfc3339(sub.QuarantinedSince()),
 				Signals:       s.toSignals(signals),
+				TextHidden:    hiddenWhy(sub),
 			})
 		}
 		return guarded(out)
@@ -995,7 +1010,7 @@ func (s *Server) registerWriteTools(srv *mcp.Server) {
 		if _, err := s.inScope(req, in.SubmissionID); err != nil {
 			return nil, markSpamOut{}, err
 		}
-		sub, err := s.store.MarkSpam(in.SubmissionID, s.actor(req))
+		sub, err := s.store.HoldByHand(in.SubmissionID, s.actor(req), s.opts.Limits.Allowance())
 		switch {
 		case errors.Is(err, store.ErrSubmissionGone):
 			return nil, markSpamOut{}, noSuchSubmission(in.SubmissionID)

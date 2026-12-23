@@ -236,6 +236,7 @@ func main() {
 		work:       work,
 		root:       root,
 		everyone:   roles.Everything(),
+		limits:     handler.NoLimits{},
 	})
 
 	listenAndServe(cfg.ListenAddr, r, work, stopping, cutSending)

@@ -14,6 +14,7 @@ import (
 	"github.com/barancezayirli/formward/internal/auth"
 	"github.com/barancezayirli/formward/internal/config"
 	"github.com/barancezayirli/formward/internal/handler"
+	ofservice "github.com/barancezayirli/formward/internal/hosted"
 	"github.com/barancezayirli/formward/internal/mcpserver"
 	"github.com/barancezayirli/formward/internal/orgs"
 	"github.com/barancezayirli/formward/internal/ratelimit"
@@ -189,7 +190,8 @@ func (h *hosting) ready(o *orgs.Org) error {
 	cfg := h.cfg
 	cfg.MCPOAuth = false // no app can sign in to one yet
 	d := serverDeps{store: o.Store, people: h.main.For(o.ID), cfg: cfg, templates: h.templates, webhook: h.webhook, work: o.Work, root: root,
-		screener: h.senders.For(o.ID), member: inOrganization{h.main, o.ID}}
+		screener: h.senders.For(o.ID), member: inOrganization{h.main, o.ID},
+		limits: ofservice.NewLimits(h.main, o.ID, o.Store, o.Work, h.now)}
 	if m := newMailer(cfg, h.sending, root); m != nil {
 		d.mailer, d.sendMailer = m, m
 	}

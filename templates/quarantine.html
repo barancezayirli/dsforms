@@ -50,8 +50,12 @@
     <div class="held-meta dim mono">{{if .IP}}{{.IP}} · {{end}}<bdi title="{{.FormName}}">{{.FormName}}</bdi> · {{.Age}}</div>
   </div>
 
+  {{if .Hidden -}}
+  {{template "notice" (dict "Kind" "info" "Text" .HiddenText)}}
+  {{- else -}}
   <div class="card-kicker">what they wrote</div>
   {{template "message-fields" .Written}}
+  {{- end}}
 
   <!-- The scale is max(12, score) rather than the threshold, so that a message
        that only just reached it looks unlike one that tripled it. -->
@@ -126,7 +130,7 @@
 {{define "content"}}
 <div class="split inbox-head">
   {{$count := ""}}{{if .HeldTotal}}{{$count = print (count .HeldTotal) " held"}}{{end}}
-  {{template "page-head" (dict "Title" "Quarantine" "Count" $count "Text" (print "Auto-deleted after " .RetentionDays " days · threshold " .Threshold))}}
+  {{template "page-head" (dict "Title" "Quarantine" "Count" $count "Text" .Subtitle)}}
   {{if and .HeldTotal (.Can "delete")}}
   <form method="POST" action="{{$.Root}}/admin/quarantine/empty" data-confirm="{{.EmptyQuestion}}">
     <input type="hidden" name="shown" value="{{.Newest.Count}}">
@@ -143,7 +147,7 @@
 <div class="number-strip number-strip-3">
   {{template "number" (dict "Label" "Held (30d)" "Value" .Recent "Sub" .Share)}}
   {{template "number" (dict "Label" "Awaiting review" "Value" (count .AwaitingCount) "Sub" (or (and .Oldest (print "oldest " .Oldest)) "") "Accent" true)}}
-  {{template "number" (dict "Label" "Retention" "Value" (print .RetentionDays "d") "Sub" "then deleted automatically")}}
+  {{template "number" (dict "Label" "Retention" "Value" .Retention "Sub" .RetentionLine)}}
 </div>
 
 <!-- A form of its own, which the bar's buttons and each row's tick box name
@@ -228,9 +232,9 @@
 {{end}}
 <div class="card">
   {{- if .Can "rules"}}
-  {{template "empty" (dict "Under" true "Icon" "shield-check" "Title" "Quarantine is clear" "Text" (print "Nothing has crossed the threshold. Held submissions appear here with the score breakdown that put them there, and are deleted after " .RetentionDays " days.") "Link" (print $.Root "/admin/rules") "LinkText" "Tune the filter")}}
+  {{template "empty" (dict "Under" true "Icon" "shield-check" "Title" "Quarantine is clear" "Text" .ClearText "Link" (print $.Root "/admin/rules") "LinkText" "Tune the filter")}}
   {{- else}}
-  {{template "empty" (dict "Under" true "Icon" "shield-check" "Title" "Quarantine is clear" "Text" (print "Nothing has crossed the threshold. Held submissions appear here with the score breakdown that put them there, and are deleted after " .RetentionDays " days."))}}
+  {{template "empty" (dict "Under" true "Icon" "shield-check" "Title" "Quarantine is clear" "Text" .ClearText)}}
   {{- end}}
 </div>
 {{end}}

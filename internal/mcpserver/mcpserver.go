@@ -64,7 +64,7 @@ type Store interface {
 	AddFilterRule(kind, ruleType, value, note string) (screen.Rule, error)
 	MarkAllRead(formID string) error
 	MarkRead(submissionID string) error
-	MarkSpam(id, actor string) (store.Submission, error)
+	HoldByHand(id, actor string, a store.Allowance) (store.Submission, error)
 	MarkUnread(submissionID string) error
 
 	// Destructive.

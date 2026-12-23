@@ -29,9 +29,9 @@ type ConfirmationMailer interface {
 // Every method is scoped to one waitlist by id. Like SubmitStore this is
 // unauthenticated-request surface.
 type WaitlistSubmitStore interface {
-	CreateEntry(e store.WaitlistEntry) (position int, alreadyJoined bool, err error)
 	GetWaitlist(id string) (store.Waitlist, error)
-	CountEntries(waitlistID string) (int, error)
+	NextPosition(waitlistID string) (int, error)
+	TakeEntry(e store.WaitlistEntry, a store.Allowance) (store.Joined, error)
 }
 
 // WaitlistSubmitHandler handles public waitlist signups via POST /w/{waitlistID}.
@@ -46,7 +46,8 @@ type WaitlistSubmitHandler struct {
 
 // Handle processes a waitlist signup.
 // Flow: lookup waitlist → validate email → honeypot → dedup upsert → position →
-// async confirmation (if ConfirmSubject is set, the signup is new, and a Mailer is configured) → JSON or redirect.
+// async confirmation (if ConfirmSubject is set, the signup is new and does not wait, and a
+// Mailer is configured) → JSON or redirect.
 func (h *WaitlistSubmitHandler) Handle(w http.ResponseWriter, r *http.Request) {
 	waitlistID := chi.URLParam(r, "waitlistID")
 	wl, err := h.Store.GetWaitlist(waitlistID)
@@ -102,13 +103,13 @@ func (h *WaitlistSubmitHandler) Handle(w http.ResponseWriter, r *http.Request) {
 	// Somebody caught is told what a new sign-up would be. The address is never
 	// looked up, or this would say who is on the list, and leave no trace.
 	if trapped(r, "waitlist submit: dropped sign-up for "+waitlistID) {
-		count, err := h.Store.CountEntries(waitlistID)
+		next, err := h.Store.NextPosition(waitlistID)
 		if err != nil {
-			log.Printf("waitlist submit: count %s: %v", waitlistID, err)
+			log.Printf("waitlist submit: next position of %s: %v", waitlistID, err)
 			h.Pages.failed(w, r, aSignup, err)
 			return
 		}
-		respondJoined(w, r, redirectURL, count+1, false)
+		respondJoined(w, r, redirectURL, next, false)
 		return
 	}
 
@@ -126,18 +127,21 @@ func (h *WaitlistSubmitHandler) Handle(w http.ResponseWriter, r *http.Request) {
 		RawData:    string(rawData),
 		IP:         ExtractIP(r),
 	}
-	position, alreadyJoined, err := h.Store.CreateEntry(entry)
+	joined, err := h.Store.TakeEntry(entry, h.Limits.Allowance())
 	if err != nil {
 		log.Printf("waitlist submit: create entry: %v", err)
 		h.Pages.failed(w, r, aSignup, err)
 		return
 	}
 
-	if !alreadyJoined && wl.ConfirmSubject != "" && h.Mailer != nil {
-		h.Work.Go("email", func() { h.sendConfirmation(wl, email, sender.NameTyped(data), position) })
+	h.Limits.Counted()
+
+	// One who waits gets the confirmation when they are let in.
+	if !joined.Already && !joined.Waits && wl.ConfirmSubject != "" && h.Mailer != nil {
+		h.Work.Go("email", func() { h.sendConfirmation(wl, email, sender.NameTyped(data), joined.Position) })
 	}
 
-	respondJoined(w, r, redirectURL, position, alreadyJoined)
+	respondJoined(w, r, redirectURL, joined.Position, joined.Already)
 }
 
 // respondJoined answers a sign-up that is taken, and one that only looks it.

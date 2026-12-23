@@ -36,64 +36,82 @@ func (h *QuarantineHandler) backToMessage(w http.ResponseWriter, r *http.Request
 type outcome int
 
 const (
-	released outcome = iota
+	releasable outcome = iota
 	releasedBefore
 	releaseGone
 	releaseFailed
 	releaseWithoutForm
 )
 
-// release puts a held submission back into its form as unread. send is what was
-// withheld while it sat in the queue; the caller has it sent.
-func (h *QuarantineHandler) release(id string) (result outcome, form store.Form, send []outbound) {
-	failed := func(result outcome, logLine string) (outcome, store.Form, []outbound) {
+// heldWith reads one held message and the form it goes back into, before anything is
+// changed: restoring and then finding the form unreadable left the row out of the queue,
+// its notification unsent, and a notice reading "Restored to  as unread."
+func (h *QuarantineHandler) heldWith(id string, forms map[string]store.Form) outcome {
+	failed := func(result outcome, logLine string) outcome {
 		log.Printf("quarantine: restore %s: %s", id, logLine)
-		return result, store.Form{}, nil
+		return result
 	}
+	sub, err := h.Store.GetHeldSubmission(id)
+	switch {
 	// A row that is no longer held is the ordinary result of a double-click or a
-	// resubmitted POST, not a failure — the first request restored it. A row
-	// that is gone was deleted or swept, and never reached the inbox.
-	missed := func(err error) (outcome, store.Form, []outbound) {
-		switch {
-		case errors.Is(err, store.ErrSubmissionGone):
-			return failed(releaseGone, "gone")
-		case errors.Is(err, store.ErrNotFound):
-			return failed(releasedBefore, "already restored")
-		}
+	// resubmitted POST, not a failure — the first request restored it. A row that is
+	// gone was deleted or swept, and never reached the inbox.
+	case errors.Is(err, store.ErrSubmissionGone):
+		return failed(releaseGone, "gone")
+	case errors.Is(err, store.ErrNotFound):
+		return failed(releasedBefore, "already restored")
+	case err != nil:
 		return failed(releaseFailed, err.Error())
 	}
-
-	// The held submission is read first so the form can be resolved *before*
-	// anything is mutated. Restoring and then discovering the form is
-	// unreadable left the row out of the queue, its notification unsent, and
-	// the operator looking at a green flash reading "Restored to  as unread."
-	sub, err := h.Store.GetHeldSubmission(id)
-	if err != nil {
-		return missed(err)
-	}
-	form, err = h.Store.GetForm(sub.FormID)
-	if err != nil {
-		return failed(releaseWithoutForm, fmt.Sprintf("get form %s: %v", sub.FormID, err))
-	}
-	// Same races, one step later: another request restored or deleted it
-	// between the read above and this UPDATE.
-	sub, err = h.Store.RestoreSubmission(id)
-	if err != nil {
-		return missed(err)
-	}
-
-	if sub.Notified || !delivers(h.Notifier, h.Webhook, form) {
-		return released, form, nil
-	}
-	// The same pair the hold withheld, from the same function as on the submit
-	// path. notified records delivery, not intent, so it is set only when the
-	// email actually went; nothing currently re-drives a notified = 0 row, so a
-	// failed send is not retried.
-	return released, form, deliveries(h.Work, "quarantine: restore", h.Notifier, h.Webhook, form, sub, func() {
-		if err := h.Store.MarkNotified(sub.ID); err != nil {
-			log.Printf("quarantine: mark notified %s: %v", sub.ID, err)
+	if _, read := forms[sub.FormID]; !read {
+		form, err := h.Store.GetForm(sub.FormID)
+		if err != nil {
+			return failed(releaseWithoutForm, fmt.Sprintf("get form %s: %v", sub.FormID, err))
 		}
-	})
+		forms[sub.FormID] = form
+	}
+	return releasable
+}
+
+// errUnreadPlan is why nothing is given back where what is allowed can't be read: it
+// stays held, and nothing is let in past a limit.
+var errUnreadPlan = errors.New("what the plan allows can't be read")
+
+// planUnread is what a person is told then.
+const planUnread = "What your plan allows could not be read, so nothing was moved. Try again."
+
+// release gives back these held messages in one write, the oldest first, as far as the
+// month has room, and returns what was withheld while they sat in the queue; the caller
+// has it sent.
+func (h *QuarantineHandler) release(ids []string, forms map[string]store.Form) (out store.Released, send []outbound, err error) {
+	if len(ids) == 0 {
+		return out, nil, nil
+	}
+	allowed := h.Limits.Allowance()
+	if allowed.Unread() {
+		return out, nil, errUnreadPlan
+	}
+	if out, err = h.Store.ReleaseHeld(ids, allowed); err != nil {
+		log.Printf("quarantine: restore: %v", err)
+		return out, nil, err
+	}
+	h.Limits.Counted()
+	for _, sub := range out.In {
+		form, ok := forms[sub.FormID]
+		if !ok || sub.Notified || !delivers(h.Notifier, h.Webhook, form) {
+			continue
+		}
+		// The same pair the hold withheld, from the same function as on the submit
+		// path. notified records delivery, not intent, so it is set only when the
+		// email actually went; nothing currently re-drives a notified = 0 row, so a
+		// failed send is not retried.
+		send = append(send, deliveries(h.Work, "quarantine: restore", h.Notifier, h.Webhook, form, sub, func() {
+			if err := h.Store.MarkNotified(sub.ID); err != nil {
+				log.Printf("quarantine: mark notified %s: %v", sub.ID, err)
+			}
+		})...)
+	}
+	return out, send, nil
 }
 
 // sendLater sends what was given back: the emails one after another, and beside
@@ -111,31 +129,50 @@ func sendLater(work *underway.Work, sends []outbound) {
 // Restore gives one held message back.
 func (h *QuarantineHandler) Restore(w http.ResponseWriter, r *http.Request) {
 	id := chi.URLParam(r, "id")
-	result, form, send := h.release(id)
-	kind, msg := "error", ""
-	switch result {
-	case released:
-		kind, msg = "success", "Restored to "+form.Name+" as unread."
+	forms := map[string]store.Form{}
+	result := h.heldWith(id, forms)
+	var out store.Released
+	var send []outbound
+	var err error
+	if result == releasable {
+		out, send, err = h.release([]string{id}, forms)
+		// Nothing was held by then: another request restored or deleted it between
+		// the read and the write. Which of the two, it says when asked again.
+		if err == nil && len(out.In)+out.Waiting == 0 {
+			if result = h.heldWith(id, forms); result == releasable {
+				result = releaseFailed
+			}
+		}
+	}
+	switch {
+	case result == releasedBefore:
+		h.tell(w, "success", "Already restored — it is in the inbox.")
+	case result == releaseGone:
+		h.tell(w, "error", "That submission no longer exists — it was deleted or aged out of quarantine.")
+	case result == releaseWithoutForm:
+		// Names the actual cause. A generic message here would point the
+		// operator at the submission, which is fine, rather than at the form,
+		// which is not.
+		h.tell(w, "error", "That submission could not be restored — its form could not be read.")
+		h.backToMessage(w, r, id)
+		return
+	case result == releaseFailed, err != nil && !errors.Is(err, errUnreadPlan):
+		h.tell(w, "error", "That submission could not be restored.")
+		h.backToMessage(w, r, id)
+		return
+	case err != nil:
+		h.tell(w, "error", planUnread)
+		h.backToMessage(w, r, id)
+		return
+	case out.Waiting > 0:
+		h.tell(w, "success", "It is no spam, and it waits: the month of your plan is full.")
+	default:
+		msg := "Restored to " + forms[out.In[0].FormID].Name + " as unread."
 		if len(send) > 0 {
 			msg += " The notification is on its way."
 			sendLater(h.Work, send)
 		}
-	case releasedBefore:
-		kind, msg = "success", "Already restored — it is in the inbox."
-	case releaseGone:
-		msg = "That submission no longer exists — it was deleted or aged out of quarantine."
-	case releaseWithoutForm:
-		// Names the actual cause. A generic message here would point the
-		// operator at the submission, which is fine, rather than at the form,
-		// which is not.
-		msg = "That submission could not be restored — its form could not be read."
-	case releaseFailed:
-		msg = "That submission could not be restored."
-	}
-	h.tell(w, kind, msg)
-	if result == releaseFailed || result == releaseWithoutForm {
-		h.backToMessage(w, r, id)
-		return
+		h.tell(w, "success", msg)
 	}
 	h.backToList(w, r, fromPage)
 }
@@ -160,23 +197,32 @@ func (h *QuarantineHandler) Picked(w http.ResponseWriter, r *http.Request) {
 	h.backToList(w, r, "page")
 }
 
-// restoreAll gives back each of these and says how many went.
+// restoreAll gives back each of these and says how many did what.
 func (h *QuarantineHandler) restoreAll(w http.ResponseWriter, ids []string) {
-	var done, failed int
-	var sends []outbound
+	forms := map[string]store.Form{}
+	var ready []string
+	var failed int
 	for _, id := range ids {
-		switch result, _, send := h.release(id); result {
-		case released:
-			done++
-			sends = append(sends, send...)
+		switch h.heldWith(id, forms) {
+		case releasable:
+			ready = append(ready, id)
 		case releaseFailed, releaseWithoutForm:
 			failed++
 		case releasedBefore, releaseGone:
 		}
 	}
+	out, sends, err := h.release(ready, forms)
+	switch {
+	case errors.Is(err, errUnreadPlan):
+		h.tell(w, "error", planUnread)
+		return
+	case err != nil:
+		failed += len(ready)
+	}
 	sendLater(h.Work, sends)
 
 	var said []string
+	done := len(out.In)
 	if done == 1 {
 		said = append(said, "1 submission is back in its form, unread.")
 		if len(sends) > 0 {
@@ -188,6 +234,9 @@ func (h *QuarantineHandler) restoreAll(w http.ResponseWriter, ids []string) {
 			said = append(said, "Notifications that were held back are on their way.")
 		}
 	}
+	if out.Waiting > 0 {
+		said = append(said, waitingAfter(out.Waiting, done > 0))
+	}
 	kind := "success"
 	if failed > 0 {
 		kind = "error"
@@ -197,6 +246,18 @@ func (h *QuarantineHandler) restoreAll(w http.ResponseWriter, ids []string) {
 		kind, said = "error", []string{noneHeld(len(ids))}
 	}
 	h.tell(w, kind, strings.Join(said, " "))
+}
+
+// waitingAfter says how many of those given back wait, beside others that went in or not.
+func waitingAfter(n int, others bool) string {
+	of := counted(n, "submission", "submissions")
+	if others {
+		of = counted(n, "other", "others")
+	}
+	if n == 1 {
+		return of + " waits: the month of your plan is full."
+	}
+	return of + " wait: the month of your plan is full."
 }
 
 // noneHeld says that none of the messages asked about is held any more.

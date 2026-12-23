@@ -190,7 +190,7 @@ func (h *WaitlistHandler) Create(w http.ResponseWriter, r *http.Request) {
 	}
 
 	wl.ID = uuid.New().String()
-	if err := h.Store.CreateWaitlist(wl); err != nil {
+	if err := h.Limits.Make(true, wl.ID, func() error { return h.Store.CreateWaitlist(wl) }); err != nil {
 		log.Printf("waitlist create: %v", err)
 		data := h.newWaitlist(w, r, wl)
 		data.NotSaved = "The waitlist was not created. Try again."
@@ -276,7 +276,7 @@ func (h *WaitlistHandler) refuse(w http.ResponseWriter, r *http.Request, typed s
 // Delete handles POST to delete a waitlist and its entries/broadcasts.
 func (h *WaitlistHandler) Delete(w http.ResponseWriter, r *http.Request) {
 	id := chi.URLParam(r, "id")
-	switch err := h.Store.DeleteWaitlist(id); {
+	switch err := h.Limits.Delete(id, func() error { return h.Store.DeleteWaitlist(id) }); {
 	case errors.Is(err, store.ErrNotFound):
 		h.NotFound(w, r)
 	case err != nil:
