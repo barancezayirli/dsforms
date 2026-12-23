@@ -7,6 +7,9 @@ import (
 	"log"
 	"strings"
 	"time"
+
+	"github.com/barancezayirli/formward/internal/access"
+	"github.com/barancezayirli/formward/internal/dbconn"
 )
 
 // QuarantinedSince is when this submission's time in quarantine started: HeldAt, or
@@ -115,7 +118,7 @@ func (s *Store) CreateSubmission(sub Submission) error {
 	if _, err := tx.Exec(
 		"INSERT INTO submissions (id, form_id, data, ip, created_at, spam_score, held_threshold) "+
 			"VALUES (?, ?, ?, ?, ?, ?, ?)",
-		sub.ID, sub.FormID, sub.RawData, sub.IP, sqliteTimestamp(createdAt),
+		sub.ID, sub.FormID, sub.RawData, sub.IP, dbconn.Timestamp(createdAt),
 		sub.SpamScore, sub.HeldThreshold,
 	); err != nil {
 		return fmt.Errorf("create submission: %w", err)
@@ -237,7 +240,7 @@ func (f ReadFilter) clause() (string, bool) {
 // The query is built by appending fixed clause strings and binding every value,
 // never by interpolating one: the only input that reaches the SQL text is a
 // constant chosen by the switch above.
-func (s *Store) ListSubmissionsFiltered(formID string, read ReadFilter, forms FormScope, limit, offset int) ([]Submission, error) {
+func (s *Store) ListSubmissionsFiltered(formID string, read ReadFilter, forms access.FormScope, limit, offset int) ([]Submission, error) {
 	readClause, ok := read.clause()
 	if !ok {
 		return nil, fmt.Errorf("list submissions filtered: unknown read filter %q", read)
@@ -253,7 +256,7 @@ func (s *Store) ListSubmissionsFiltered(formID string, read ReadFilter, forms Fo
 	// LIMIT and OFFSET have already chosen is the bug this method's own comment
 	// above records for the read filter, and here it would read as "the form you
 	// are scoped to is empty" — the most convincing wrong answer available.
-	scopeClause, scopeArgs := forms.clause("form_id")
+	scopeClause, scopeArgs := forms.Clause("form_id")
 	query += scopeClause
 	args = append(args, scopeArgs...)
 	query += readClause
@@ -266,8 +269,8 @@ func (s *Store) ListSubmissionsFiltered(formID string, read ReadFilter, forms Fo
 }
 
 // CountAllSubmissions returns the total count of accepted submissions in scope.
-func (s *Store) CountAllSubmissions(forms FormScope) (int, error) {
-	scopeClause, scopeArgs := forms.clause("form_id")
+func (s *Store) CountAllSubmissions(forms access.FormScope) (int, error) {
+	scopeClause, scopeArgs := forms.Clause("form_id")
 	var count int
 	err := s.conn().QueryRow(
 		"SELECT COUNT(*) FROM submissions WHERE is_held = 0"+scopeClause, scopeArgs...).Scan(&count)

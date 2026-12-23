@@ -1,4 +1,4 @@
-package store
+package access
 
 import (
 	"errors"
@@ -12,7 +12,7 @@ import (
 )
 
 // sessionsOf counts a person's sessions, whether or not the person is there.
-func sessionsOf(t *testing.T, s *Store, userID string) int {
+func sessionsOf(t *testing.T, s *Accounts, userID string) int {
 	t.Helper()
 	var n int
 	if err := s.DB().QueryRow("SELECT COUNT(*) FROM sessions WHERE user_id = ?", userID).Scan(&n); err != nil {
@@ -28,30 +28,30 @@ const firstPassword, secondPassword, thirdPassword = "the first passphrase", "th
 // and works the password that signs ada in afterwards, if one does.
 var overtaken = []struct {
 	name   string
-	happen func(t *testing.T, s *Store, ada User)
+	happen func(t *testing.T, s *Accounts, ada User)
 	stands bool
 	works  string
 }{
-	{"nothing happens", func(*testing.T, *Store, User) {}, true, firstPassword},
-	{"another person's password is changed", func(t *testing.T, s *Store, _ User) {
+	{"nothing happens", func(*testing.T, *Accounts, User) {}, true, firstPassword},
+	{"another person's password is changed", func(t *testing.T, s *Accounts, _ User) {
 		setPassword(t, s, adminOf(t, s), secondPassword)
 	}, true, firstPassword},
-	{"another person is deleted", func(t *testing.T, s *Store, _ User) {
+	{"another person is deleted", func(t *testing.T, s *Accounts, _ User) {
 		remove(t, s, adminOf(t, s))
 	}, true, firstPassword},
-	{"the password is changed", func(t *testing.T, s *Store, ada User) {
+	{"the password is changed", func(t *testing.T, s *Accounts, ada User) {
 		setPassword(t, s, ada, secondPassword)
 	}, false, secondPassword},
-	{"the password is changed twice", func(t *testing.T, s *Store, ada User) {
+	{"the password is changed twice", func(t *testing.T, s *Accounts, ada User) {
 		setPassword(t, s, ada, secondPassword)
 		setPassword(t, s, ada, thirdPassword)
 	}, false, thirdPassword},
-	{"the password is changed, and changed back", func(t *testing.T, s *Store, ada User) {
+	{"the password is changed, and changed back", func(t *testing.T, s *Accounts, ada User) {
 		setPassword(t, s, ada, secondPassword)
 		setPassword(t, s, ada, firstPassword)
 	}, false, firstPassword},
-	{"the person is deleted", func(t *testing.T, s *Store, ada User) { remove(t, s, ada) }, false, ""},
-	{"the person is deleted, and another gets the name and the password", func(t *testing.T, s *Store, ada User) {
+	{"the person is deleted", func(t *testing.T, s *Accounts, ada User) { remove(t, s, ada) }, false, ""},
+	{"the person is deleted, and another gets the name and the password", func(t *testing.T, s *Accounts, ada User) {
 		remove(t, s, ada)
 		if err := s.CreateUser("ada", firstPassword); err != nil {
 			t.Fatal(err)
@@ -59,7 +59,7 @@ var overtaken = []struct {
 	}, false, firstPassword},
 }
 
-func adminOf(t *testing.T, s *Store) User {
+func adminOf(t *testing.T, s *Accounts) User {
 	t.Helper()
 	admin, err := s.GetUserByUsername("admin")
 	if err != nil {
@@ -68,14 +68,14 @@ func adminOf(t *testing.T, s *Store) User {
 	return admin
 }
 
-func setPassword(t *testing.T, s *Store, u User, password string) {
+func setPassword(t *testing.T, s *Accounts, u User, password string) {
 	t.Helper()
 	if err := s.UpdatePassword(u.ID, password); err != nil {
 		t.Fatal(err)
 	}
 }
 
-func remove(t *testing.T, s *Store, u User) {
+func remove(t *testing.T, s *Accounts, u User) {
 	t.Helper()
 	if err := s.DeleteUser(u.ID); err != nil {
 		t.Fatal(err)
@@ -83,7 +83,7 @@ func remove(t *testing.T, s *Store, u User) {
 }
 
 // mustCheck is the user a right password gives.
-func mustCheck(t *testing.T, s *Store, username, password string) User {
+func mustCheck(t *testing.T, s *Accounts, username, password string) User {
 	t.Helper()
 	u, err := s.CheckPassword(username, password)
 	if err != nil {
@@ -244,13 +244,13 @@ func TestASessionThatCannotBeStoredIsNoWrongPassword(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
 		name, reason string
-		fail         func(s *Store) error
+		fail         func(s *Accounts) error
 	}{
-		{"the row is refused", "no room", func(s *Store) error {
+		{"the row is refused", "no room", func(s *Accounts) error {
 			_, err := s.DB().Exec("CREATE TRIGGER refuse BEFORE INSERT ON sessions BEGIN SELECT RAISE(ABORT, 'no room'); END")
 			return err
 		}},
-		{"the database is closed", "database is closed", (*Store).Close},
+		{"the database is closed", "database is closed", (*Accounts).Close},
 	} {
 		t.Run("F2-R2 "+tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -271,10 +271,10 @@ func TestASessionThatCannotBeStoredIsNoWrongPassword(t *testing.T) {
 }
 
 // twoConnections are the server and a command, on one database file.
-func twoConnections(t *testing.T) (server, command *Store) {
+func twoConnections(t *testing.T) (server, command *Accounts) {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "beside.db")
-	var stores [2]*Store
+	var stores [2]*Accounts
 	for i := range stores {
 		s, err := New(path)
 		if err != nil {
@@ -298,11 +298,11 @@ func TestTheOtherChangeStandsBesideThePage(t *testing.T) {
 	const theirs = "the passphrase of the command"
 	for _, tc := range []struct {
 		name  string
-		other func(s *Store, userID string) error
+		other func(s *Accounts, userID string) error
 		works bool
 	}{
-		{"the command sets a password", func(s *Store, userID string) error { return s.UpdatePassword(userID, theirs) }, true},
-		{"the command deletes the person", (*Store).DeleteUser, false},
+		{"the command sets a password", func(s *Accounts, userID string) error { return s.UpdatePassword(userID, theirs) }, true},
+		{"the command deletes the person", (*Accounts).DeleteUser, false},
 	} {
 		t.Run("F2-R1 "+tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -381,10 +381,10 @@ func TestNoSessionOutlivesAChangeBesideIt(t *testing.T) {
 	const limit = time.Minute
 	for _, tc := range []struct {
 		name   string
-		change func(s *Store, userID string) error
+		change func(s *Accounts, userID string) error
 	}{
-		{"the password is changed", func(s *Store, userID string) error { return s.UpdatePassword(userID, "the second passphrase") }},
-		{"the person is deleted", (*Store).DeleteUser},
+		{"the password is changed", func(s *Accounts, userID string) error { return s.UpdatePassword(userID, "the second passphrase") }},
+		{"the person is deleted", (*Accounts).DeleteUser},
 	} {
 		t.Run("F2-R1 "+tc.name, func(t *testing.T) {
 			t.Parallel()

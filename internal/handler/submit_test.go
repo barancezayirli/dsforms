@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/barancezayirli/formward/internal/access"
 	"github.com/barancezayirli/formward/internal/mail"
 	"github.com/barancezayirli/formward/internal/screen"
 	"github.com/barancezayirli/formward/internal/store"
@@ -111,7 +112,7 @@ func TestSubmitHoneypotIgnored(t *testing.T) {
 	// only an empty inbox would pass just as happily if it started quarantining
 	// instead — which would bury the review queue under the highest-volume bot
 	// traffic on the instance.
-	held, err := s.HeldSubmissions(store.AllForms(), 10, 0)
+	held, err := s.HeldSubmissions(access.AllForms(), 10, 0)
 	if err != nil {
 		t.Fatalf("HeldSubmissions: %v", err)
 	}

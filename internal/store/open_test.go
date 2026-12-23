@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/barancezayirli/formward/internal/access"
 	"github.com/barancezayirli/formward/internal/dirstate"
 )
 
@@ -44,7 +45,7 @@ func dataFile(t *testing.T, path, mark string) {
 
 func formsIn(t *testing.T, s *Store) []string {
 	t.Helper()
-	forms, err := s.ListForms(AllForms())
+	forms, err := s.ListForms(access.AllForms())
 	if err != nil {
 		t.Fatal(err)
 	}

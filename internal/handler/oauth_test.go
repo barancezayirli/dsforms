@@ -15,6 +15,7 @@ import (
 
 	"github.com/go-chi/chi/v5"
 
+	"github.com/barancezayirli/formward/internal/access"
 	"github.com/barancezayirli/formward/internal/auth"
 	"github.com/barancezayirli/formward/internal/oauth"
 	"github.com/barancezayirli/formward/internal/store"
@@ -81,28 +82,28 @@ type failingStore struct {
 
 var errDatabase = errors.New("database is locked")
 
-func (f failingStore) GetOAuthClient(id string) (store.OAuthClient, error) {
+func (f failingStore) GetOAuthClient(id string) (access.OAuthClient, error) {
 	if f.getClient != nil {
-		return store.OAuthClient{}, f.getClient
+		return access.OAuthClient{}, f.getClient
 	}
 	return f.Store.GetOAuthClient(id)
 }
 
-func (f failingStore) ExchangeAuthCode(raw string, accept func(store.AuthCode) bool) (store.TokenPair, error) {
+func (f failingStore) ExchangeAuthCode(raw string, accept func(access.AuthCode) bool) (access.TokenPair, error) {
 	if f.exchange != nil {
-		return store.TokenPair{}, f.exchange
+		return access.TokenPair{}, f.exchange
 	}
 	return f.Store.ExchangeAuthCode(raw, accept)
 }
 
-func (f failingStore) RefreshGrant(raw, clientID string) (store.TokenPair, error) {
+func (f failingStore) RefreshGrant(raw, clientID string) (access.TokenPair, error) {
 	if f.refresh != nil {
-		return store.TokenPair{}, f.refresh
+		return access.TokenPair{}, f.refresh
 	}
 	return f.Store.RefreshGrant(raw, clientID)
 }
 
-func (f failingStore) ListForms(scope store.FormScope) ([]store.FormSummary, error) {
+func (f failingStore) ListForms(scope access.FormScope) ([]store.FormSummary, error) {
 	if f.listForms != nil {
 		return nil, f.listForms
 	}

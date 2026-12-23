@@ -1,4 +1,4 @@
-package store
+package access
 
 import (
 	"database/sql"
@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"strings"
 	"time"
+
+	"github.com/barancezayirli/formward/internal/dbconn"
 
 	"github.com/google/uuid"
 )
@@ -106,7 +108,7 @@ type TokenPair struct {
 // CreateOAuthClient registers a client. redirect_uris is stored newline-joined,
 // which is safe only because every URI has passed oauth.ValidateRedirectURI:
 // url.Parse refuses control characters, so none can contain a newline.
-func (s *Store) CreateOAuthClient(name string, redirectURIs, grantTypes []string) (OAuthClient, error) {
+func (s *Accounts) CreateOAuthClient(name string, redirectURIs, grantTypes []string) (OAuthClient, error) {
 	c := OAuthClient{
 		ID:           uuid.New().String(),
 		Name:         name,
@@ -116,7 +118,7 @@ func (s *Store) CreateOAuthClient(name string, redirectURIs, grantTypes []string
 	}
 	_, err := s.conn().Exec(
 		"INSERT INTO oauth_clients (id, name, redirect_uris, grant_types, created_at) VALUES (?, ?, ?, ?, ?)",
-		c.ID, c.Name, strings.Join(redirectURIs, "\n"), joinScopes(grantTypes), sqliteTimestamp(c.CreatedAt),
+		c.ID, c.Name, strings.Join(redirectURIs, "\n"), joinScopes(grantTypes), dbconn.Timestamp(c.CreatedAt),
 	)
 	if err != nil {
 		return OAuthClient{}, fmt.Errorf("create oauth client: %w", err)
@@ -125,7 +127,7 @@ func (s *Store) CreateOAuthClient(name string, redirectURIs, grantTypes []string
 }
 
 // GetOAuthClient returns a registered client, or ErrNotFound.
-func (s *Store) GetOAuthClient(id string) (OAuthClient, error) {
+func (s *Accounts) GetOAuthClient(id string) (OAuthClient, error) {
 	var c OAuthClient
 	var uris, grants string
 	err := s.conn().QueryRow(
@@ -146,7 +148,7 @@ func (s *Store) GetOAuthClient(id string) (OAuthClient, error) {
 // than refusing new registrations means a flood cannot lock legitimate clients
 // out: a real client registers and is approved within a minute, so it is never
 // the oldest for long. A client with a grant is never evicted.
-func (s *Store) MakeRoomForOAuthClient(max int) (int64, error) {
+func (s *Accounts) MakeRoomForOAuthClient(max int) (int64, error) {
 	res, err := s.conn().Exec(
 		"DELETE FROM oauth_clients WHERE id IN ("+
 			"SELECT id FROM oauth_clients WHERE id NOT IN (SELECT client_id FROM oauth_grants) "+
@@ -165,7 +167,7 @@ func (s *Store) MakeRoomForOAuthClient(max int) (int64, error) {
 
 // CreateAuthCode records an approved authorization request and returns the
 // code, which is the only time it exists outside the client.
-func (s *Store) CreateAuthCode(c AuthCode) (string, error) {
+func (s *Accounts) CreateAuthCode(c AuthCode) (string, error) {
 	raw, err := newSecret("")
 	if err != nil {
 		return "", fmt.Errorf("create auth code: %w", err)
@@ -174,7 +176,7 @@ func (s *Store) CreateAuthCode(c AuthCode) (string, error) {
 		"INSERT INTO oauth_auth_codes (code_hash, client_id, user_id, redirect_uri, code_challenge, resource, scopes, form_ids, expires_at) "+
 			"VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
 		hashToken(raw), c.ClientID, c.UserID, c.RedirectURI, c.CodeChallenge, c.Resource,
-		joinScopes(c.Scopes), joinScopes(c.FormIDs), sqliteTimestamp(time.Now().Add(AuthCodeTTL)),
+		joinScopes(c.Scopes), joinScopes(c.FormIDs), dbconn.Timestamp(time.Now().Add(AuthCodeTTL)),
 	)
 	if err != nil {
 		return "", fmt.Errorf("create auth code: %w", err)
@@ -201,7 +203,7 @@ func (s *Store) CreateAuthCode(c AuthCode) (string, error) {
 // already gave the same client: a client that reconnects would otherwise leave
 // its old grant's tokens live behind the new one. Another user's grant for the
 // same client is theirs and is left alone.
-func (s *Store) ExchangeAuthCode(raw string, accept func(AuthCode) bool) (TokenPair, error) {
+func (s *Accounts) ExchangeAuthCode(raw string, accept func(AuthCode) bool) (TokenPair, error) {
 	if raw == "" {
 		return TokenPair{}, fmt.Errorf("exchange auth code: %w", ErrNotFound)
 	}
@@ -238,7 +240,7 @@ func (s *Store) ExchangeAuthCode(raw string, accept func(AuthCode) bool) (TokenP
 	// Single use rests on the row, not on lock timing: only the request whose
 	// UPDATE changes it may go on.
 	res, err := tx.Exec("UPDATE oauth_auth_codes SET used_at = ? WHERE code_hash = ? AND used_at = ''",
-		sqliteTimestamp(time.Now()), hash)
+		dbconn.Timestamp(time.Now()), hash)
 	if err != nil {
 		return TokenPair{}, fmt.Errorf("exchange auth code: %w", err)
 	}
@@ -259,7 +261,7 @@ func (s *Store) ExchangeAuthCode(raw string, accept func(AuthCode) bool) (TokenP
 	grantID = uuid.New().String()
 	if _, err := tx.Exec(
 		"INSERT INTO oauth_grants (id, client_id, user_id, redirect_uri, scopes, form_ids, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
-		grantID, c.ClientID, c.UserID, c.RedirectURI, scopes, formIDs, sqliteTimestamp(time.Now()),
+		grantID, c.ClientID, c.UserID, c.RedirectURI, scopes, formIDs, dbconn.Timestamp(time.Now()),
 	); err != nil {
 		return TokenPair{}, fmt.Errorf("exchange auth code: %w", err)
 	}
@@ -302,7 +304,7 @@ func replayed(tx *sql.Tx, grantID string, sentinel error) error {
 //
 // The previous access token is left to run out its hour. Deleting it would fail
 // a request the client had in flight while it refreshed.
-func (s *Store) RefreshGrant(raw, clientID string) (TokenPair, error) {
+func (s *Accounts) RefreshGrant(raw, clientID string) (TokenPair, error) {
 	if raw == "" {
 		return TokenPair{}, fmt.Errorf("refresh grant: %w", ErrNotFound)
 	}
@@ -334,7 +336,7 @@ func (s *Store) RefreshGrant(raw, clientID string) (TokenPair, error) {
 	}
 
 	res, err := tx.Exec("UPDATE oauth_refresh_tokens SET used_at = ? WHERE token_hash = ? AND used_at = ''",
-		sqliteTimestamp(time.Now()), hash)
+		dbconn.Timestamp(time.Now()), hash)
 	if err != nil {
 		return TokenPair{}, fmt.Errorf("refresh grant: %w", err)
 	}
@@ -375,7 +377,7 @@ func mintTokens(tx *sql.Tx, grantID string) (TokenPair, error) {
 	}
 	if _, err := tx.Exec(
 		"INSERT INTO oauth_refresh_tokens (token_hash, grant_id, expires_at) VALUES (?, ?, ?)",
-		hashToken(refresh), grantID, sqliteTimestamp(time.Now().Add(RefreshTokenTTL)),
+		hashToken(refresh), grantID, dbconn.Timestamp(time.Now().Add(RefreshTokenTTL)),
 	); err != nil {
 		return TokenPair{}, err
 	}
@@ -420,7 +422,7 @@ func replaceGrants(tx *sql.Tx, clientID, userID string) error {
 // by the foreign key; its access tokens are deleted explicitly, because
 // api_tokens.grant_id was added by ALTER with an empty-string default, and
 // SQLite only allows an ALTER-added foreign key whose default is NULL.
-func revokeGrant(q execQuerier, grantID string) error {
+func revokeGrant(q dbconn.ExecQuerier, grantID string) error {
 	if _, err := q.Exec("DELETE FROM api_tokens WHERE grant_id = ?", grantID); err != nil {
 		return err
 	}
@@ -429,7 +431,7 @@ func revokeGrant(q execQuerier, grantID string) error {
 }
 
 // ListOAuthGrants returns one user's connected clients, newest first.
-func (s *Store) ListOAuthGrants(userID string) ([]OAuthGrant, error) {
+func (s *Accounts) ListOAuthGrants(userID string) ([]OAuthGrant, error) {
 	rows, err := s.conn().Query(
 		"SELECT g.id, g.client_id, c.name, g.redirect_uri, g.scopes, g.form_ids, g.created_at, g.last_used_at "+
 			"FROM oauth_grants g JOIN oauth_clients c ON c.id = g.client_id "+
@@ -451,7 +453,7 @@ func (s *Store) ListOAuthGrants(userID string) ([]OAuthGrant, error) {
 		}
 		g.Scopes = splitScopes(scopes)
 		g.FormIDs = splitScopes(formIDs)
-		g.LastUsedAt = sqliteTimeValue(lastUsed)
+		g.LastUsedAt = dbconn.TimeValue(lastUsed)
 		out = append(out, g)
 	}
 	if err := rows.Err(); err != nil {
@@ -463,7 +465,7 @@ func (s *Store) ListOAuthGrants(userID string) ([]OAuthGrant, error) {
 // RevokeOAuthGrant disconnects one of a user's clients and reports whether a
 // grant went. Scoped by owner, like DeleteAPIToken: the id arrives from a form
 // post.
-func (s *Store) RevokeOAuthGrant(userID, id string) (bool, error) {
+func (s *Accounts) RevokeOAuthGrant(userID, id string) (bool, error) {
 	tx, err := s.conn().Begin()
 	if err != nil {
 		return false, fmt.Errorf("revoke oauth grant: %w", err)
@@ -499,9 +501,9 @@ func (s *Store) RevokeOAuthGrant(userID, id string) (bool, error) {
 //
 // Every statement runs even if an earlier one fails, so one bad table cannot
 // stop the client pruning that keeps registration open.
-func (s *Store) CleanExpiredOAuth() error {
-	codeCutoff := sqliteTimestamp(time.Now().Add(-SpentCodeRetention))
-	clientCutoff := sqliteTimestamp(time.Now().Add(-UnusedClientTTL))
+func (s *Accounts) CleanExpiredOAuth() error {
+	codeCutoff := dbconn.Timestamp(time.Now().Add(-SpentCodeRetention))
+	clientCutoff := dbconn.Timestamp(time.Now().Add(-UnusedClientTTL))
 	stmts := []struct {
 		query string
 		args  []any

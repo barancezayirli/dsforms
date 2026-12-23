@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/barancezayirli/formward/internal/access"
 	"github.com/barancezayirli/formward/internal/store"
 )
 
@@ -34,7 +35,7 @@ func emptyForm(page answer) (action string, fields url.Values) {
 // theHeld are the messages in the quarantine, in no order.
 func theHeld(t *testing.T, s *store.Store) []string {
 	t.Helper()
-	held, err := s.HeldSubmissions(store.AllForms(), 1000, 0)
+	held, err := s.HeldSubmissions(access.AllForms(), 1000, 0)
 	if err != nil {
 		t.Fatal(err)
 	}

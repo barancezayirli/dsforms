@@ -485,7 +485,7 @@ func TestHandlersDoNotDependOnDatabaseSQL(t *testing.T) {
 				"which is the opposite of why they exist. Use store.ErrNotFound.", path)
 		}
 		if names := astcheck.ImportedAs(f, "golang.org/x/crypto/bcrypt"); len(names) > 0 {
-			t.Errorf("F1-R3 %s imports bcrypt. How a password is checked is the store's; use store.ErrWrongPassword.", path)
+			t.Errorf("F1-R3 %s imports bcrypt. How a password is checked is the store's; use access.ErrWrongPassword.", path)
 		}
 	}
 	if checked < 10 {

@@ -6,6 +6,8 @@ import (
 	"reflect"
 	"testing"
 	"time"
+
+	"github.com/barancezayirli/formward/internal/access"
 )
 
 func TestNavCounts(t *testing.T) {
@@ -30,7 +32,7 @@ func TestNavCounts(t *testing.T) {
 		t.Fatalf("CreateEntry: %v", err)
 	}
 
-	nav, err := s.NavCounts(AllForms())
+	nav, err := s.NavCounts(access.AllForms())
 	if err != nil {
 		t.Fatalf("NavCounts: %v", err)
 	}
@@ -331,7 +333,7 @@ func TestAcceptedReadsCarryEveryColumn(t *testing.T) {
 	})
 
 	t.Run("SearchSubmissions", func(t *testing.T) {
-		hits, err := s.SearchSubmissions("Bot", AllForms(), 25)
+		hits, err := s.SearchSubmissions("Bot", access.AllForms(), 25)
 		if err != nil {
 			t.Fatalf("SearchSubmissions: %v", err)
 		}
@@ -390,7 +392,7 @@ func TestGetHeldSubmission(t *testing.T) {
 		// Scoped to this subtest's own row. Clearing the quarantine would take h1 with it
 		// and break the sibling below — these subtests share one store, so a
 		// global mutation here is a landmine for whoever adds the next one.
-		if _, err := s.DeleteHeld([]string{"purged"}, AllForms()); err != nil {
+		if _, err := s.DeleteHeld([]string{"purged"}, access.AllForms()); err != nil {
 			t.Fatalf("DeleteHeld: %v", err)
 		}
 		if _, err := s.GetHeldSubmission("purged"); !errors.Is(err, ErrSubmissionGone) {

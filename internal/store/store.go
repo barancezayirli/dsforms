@@ -4,17 +4,11 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
-	"io/fs"
-	"log"
-	"os"
 	"strings"
-	"sync"
-	"time"
 
+	"github.com/barancezayirli/formward/internal/access"
+	"github.com/barancezayirli/formward/internal/dbconn"
 	"github.com/barancezayirli/formward/internal/sqlfile"
-	"github.com/barancezayirli/formward/internal/underway"
-	"github.com/google/uuid"
-	"golang.org/x/crypto/bcrypt"
 )
 
 // ErrNotFound is what every lookup here returns when the row does not exist.
@@ -35,16 +29,11 @@ var ErrNotFound = sql.ErrNoRows
 
 // Store wraps the SQLite database connection.
 type Store struct {
-	// Work counts what the store does in the background. Set it before use; nil
-	// counts nothing.
-	Work *underway.Work
+	// Accounts is the people, sessions, tokens and connected apps in the same file.
+	*access.Accounts
 
 	db   *sql.DB
-	pool *connector // of db, nil with no file
-
-	// The last use of each token that has one waiting to be written.
-	touchMu  sync.Mutex
-	touching map[string]time.Time
+	pool *dbconn.Connector // of db, nil with no file
 }
 
 // New opens a data file, making it when it is not there, and runs migrations.
@@ -57,16 +46,8 @@ func New(path string) (*Store, error) {
 	if err != nil {
 		return nil, fmt.Errorf("open database: %w", err)
 	}
-	// Made here and nowhere else, and only if nothing has the name: the pool
-	// itself never makes a file.
-	f, err := os.OpenFile(name, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o644)
-	switch {
-	case err == nil:
-		if err := f.Close(); err != nil {
-			return nil, fmt.Errorf("create database: %w", err)
-		}
-	case !errors.Is(err, fs.ErrExist):
-		return nil, fmt.Errorf("create database: %w", err)
+	if err := dbconn.Create(name); err != nil {
+		return nil, err
 	}
 	return Open(path)
 }
@@ -75,7 +56,7 @@ func New(path string) (*Store, error) {
 // one. path is a file's name, whatever characters are in it, or a file: address,
 // whose options are kept.
 func Open(path string) (*Store, error) {
-	db, pool, err := openFile(path)
+	db, pool, err := dbconn.OpenFile(path)
 	if err != nil {
 		return nil, err
 	}
@@ -120,6 +101,9 @@ func inMemory(path string) (*Store, error) {
 
 // migrate brings the schema of an open database up to date.
 func migrate(db *sql.DB) error {
+	if err := access.Migrate(db); err != nil {
+		return err
+	}
 	if err := runMigrations(db); err != nil {
 		return err
 	}
@@ -135,32 +119,11 @@ func prepare(db *sql.DB) (*Store, error) {
 	if err := migrate(db); err != nil {
 		return nil, err
 	}
-	var count int
-	if err := db.QueryRow("SELECT COUNT(*) FROM users").Scan(&count); err != nil {
-		return nil, fmt.Errorf("count users: %w", err)
+	if err := access.FirstAdmin(db); err != nil {
+		return nil, err
 	}
 
-	if count == 0 {
-		hash, err := bcrypt.GenerateFromPassword([]byte("admin"), passwordCost())
-		if err != nil {
-			return nil, fmt.Errorf("hash default password: %w", err)
-		}
-		id := uuid.New().String()
-		_, err = db.Exec(
-			"INSERT INTO users (id, username, password, is_default_password) VALUES (?, ?, ?, 1)",
-			id, "admin", string(hash),
-		)
-		if err != nil {
-			return nil, fmt.Errorf("seed default user: %w", err)
-		}
-	}
-
-	var hasDefault int
-	if err := db.QueryRow("SELECT COUNT(*) FROM users WHERE is_default_password = 1").Scan(&hasDefault); err == nil && hasDefault > 0 {
-		log.Println("⚠  WARNING: Default admin credentials are active (admin/admin). Change your password immediately at /admin/users.")
-	}
-
-	return &Store{db: db}, nil
+	return &Store{Accounts: access.In(db), db: db}, nil
 }
 
 // Close closes the underlying database connection.
@@ -175,7 +138,7 @@ func (s *Store) conn() *sql.DB { return s.db }
 // BringUpToDate gives the database at path, which is not the one in service, all
 // that a start of this version gives one.
 func (s *Store) BringUpToDate(path string) error {
-	db, _, err := openFile(path)
+	db, _, err := dbconn.OpenFile(path)
 	if err != nil {
 		return err
 	}
@@ -220,26 +183,4 @@ func (s *Store) Usable(path string) (err error) {
 		return fmt.Errorf("it does not have %s", lacks.String)
 	}
 	return nil
-}
-
-// sqliteTime is the text layout SQLite's own datetime('now') produces. Times
-// written from Go must use it: created_at columns are TEXT, so ORDER BY compares
-// them as strings and a different layout (RFC3339's "T" separator, say) would
-// sort inconsistently against rows written by the column default.
-const sqliteTime = "2006-01-02 15:04:05"
-
-// sqliteTimestamp renders t in the layout SQLite's own datetime('now') produces.
-//
-// Every timestamp written from Go goes through this. Handing the driver a
-// time.Time instead stringifies it with an offset ("2026-09-09T17:22:49.9-07:00"
-// or "… +0000 UTC" depending on the value), which date() and datetime() cannot
-// parse — and since these columns are TEXT, a range comparison against a
-// differently-formatted value is a string comparison that is silently
-// meaningless. That has been the cause of three separate bugs here.
-//
-// The .UTC() is unconditional rather than left to the caller. Several call sites
-// were correct only because the value could be traced back to a time.Now().UTC()
-// a few lines up, which is not a property anyone should have to re-derive.
-func sqliteTimestamp(t time.Time) string {
-	return t.UTC().Format(sqliteTime)
 }

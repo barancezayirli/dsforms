@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/barancezayirli/formward/internal/access"
 	"github.com/barancezayirli/formward/internal/sender"
 )
 
@@ -78,8 +79,8 @@ func FormNames(forms []FormSummary) map[string]string {
 // The scope filters forms themselves, not just their submissions: a token
 // bounded to one form has no business learning that the others exist, and their
 // names are often the customer's.
-func (s *Store) ListForms(scope FormScope) ([]FormSummary, error) {
-	scopeClause, scopeArgs := scope.clause("f.id")
+func (s *Store) ListForms(scope access.FormScope) ([]FormSummary, error) {
+	scopeClause, scopeArgs := scope.Clause("f.id")
 	rows, err := s.conn().Query(`
 		SELECT `+formColumns+`,
 		       (SELECT COUNT(*) FROM submissions WHERE form_id = f.id AND read = 0 AND is_held = 0)
@@ -106,8 +107,8 @@ func (s *Store) ListForms(scope FormScope) ([]FormSummary, error) {
 
 // Forms returns the forms in scope, newest first, without counting their
 // messages: the list a page can still show when the counts can't be read.
-func (s *Store) Forms(scope FormScope) ([]Form, error) {
-	clause, args := scope.clause("id")
+func (s *Store) Forms(scope access.FormScope) ([]Form, error) {
+	clause, args := scope.Clause("id")
 	rows, err := s.conn().Query("SELECT "+formColumns+" FROM forms f WHERE 1 = 1"+clause+newestFirst, args...)
 	if err != nil {
 		return nil, fmt.Errorf("forms: %w", err)

@@ -9,6 +9,7 @@ import (
 
 	"github.com/go-chi/chi/v5"
 
+	"github.com/barancezayirli/formward/internal/access"
 	"github.com/barancezayirli/formward/internal/auth"
 	"github.com/barancezayirli/formward/internal/store"
 )
@@ -100,7 +101,7 @@ func TestCreateUserDuplicate(t *testing.T) {
 	// Long enough to reach the duplicate check. With a 4-character password the
 	// length guard fired first, so this test asserted "an error appeared" while
 	// never exercising the duplicate path it is named for.
-	pw := strings.Repeat("a", store.MinPasswordLength)
+	pw := strings.Repeat("a", access.MinPasswordLength)
 	form := url.Values{"username": {"admin"}, "password": {pw}, "confirm_password": {pw}}
 	w := doAdminRequest(t, s, r, "POST", "/admin/users/new", form.Encode())
 	if w.Code != http.StatusOK {
@@ -122,7 +123,7 @@ func TestCreateUserMismatchedPasswords(t *testing.T) {
 	// passed only because the mismatch check happens to sit above the length
 	// check; reorder them and it would have gone green while testing the wrong
 	// branch — the defect that made two other tests here hollow.
-	pw := strings.Repeat("a", store.MinPasswordLength)
+	pw := strings.Repeat("a", access.MinPasswordLength)
 	form := url.Values{"username": {"alice"}, "password": {pw + "1"}, "confirm_password": {pw + "2"}}
 	w := doAdminRequest(t, s, r, "POST", "/admin/users/new", form.Encode())
 	if w.Code != http.StatusOK {
@@ -137,7 +138,7 @@ func TestCreateUserEmptyUsername(t *testing.T) {
 	t.Parallel()
 	s, r := setupUsers(t)
 	// Valid length, so the empty-username branch is what is being exercised.
-	pw := strings.Repeat("a", store.MinPasswordLength)
+	pw := strings.Repeat("a", access.MinPasswordLength)
 	form := url.Values{"username": {""}, "password": {pw}, "confirm_password": {pw}}
 	w := doAdminRequest(t, s, r, "POST", "/admin/users/new", form.Encode())
 	if w.Code != http.StatusOK {
@@ -244,14 +245,14 @@ func TestWarnBannerAbsentAfterUpdate(t *testing.T) {
 func TestCreateUserRejectsShortPassword(t *testing.T) {
 	t.Parallel()
 	s, r := setupUsers(t)
-	short := strings.Repeat("a", store.MinPasswordLength-1)
+	short := strings.Repeat("a", access.MinPasswordLength-1)
 	form := url.Values{"username": {"alice"}, "password": {short}, "confirm_password": {short}}
 	w := doAdminRequest(t, s, r, "POST", "/admin/users/new", form.Encode())
 
 	if w.Code != http.StatusOK {
 		t.Errorf("status = %d, want 200 (re-render with the reason, not a 500)", w.Code)
 	}
-	want := fmt.Sprintf("Too short. Use at least %d characters.", store.MinPasswordLength)
+	want := fmt.Sprintf("Too short. Use at least %d characters.", access.MinPasswordLength)
 	if body := w.Body.String(); !strings.Contains(body, want) {
 		t.Errorf("page did not state the minimum; want %q, got:\n%s", want, body)
 	}

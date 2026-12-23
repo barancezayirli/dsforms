@@ -10,6 +10,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/barancezayirli/formward/internal/access"
+	"github.com/barancezayirli/formward/internal/dbconn"
 	"github.com/barancezayirli/formward/internal/ownprocess"
 )
 
@@ -143,7 +145,7 @@ func TestAnOrganizationsDatabaseDoesTheWorkOfAnInstall(t *testing.T) { // ORG-AC
 	}
 	must(s.Close())
 
-	older, _, err := openFile(path)
+	older, _, err := dbconn.OpenFile(path)
 	must(err)
 	_, err = older.Exec("ALTER TABLE forms DROP COLUMN webhook_format; DROP TABLE filter_rules")
 	must(errors.Join(err, older.Close()))
@@ -155,10 +157,10 @@ func TestAnOrganizationsDatabaseDoesTheWorkOfAnInstall(t *testing.T) { // ORG-AC
 	if rules, err := s.ListFilterRules(); err != nil || len(rules) != 0 {
 		t.Errorf("ORG-AC29 opened again the rules are %+v, %v; want none", rules, err)
 	}
-	if found, err := s.SearchSubmissions("price", AllForms(), 9); err != nil || len(found) != 1 || found[0].ID != "s1" {
+	if found, err := s.SearchSubmissions("price", access.AllForms(), 9); err != nil || len(found) != 1 || found[0].ID != "s1" {
 		t.Errorf("ORG-AC29 a search finds %+v, %v; want the message", found, err)
 	}
-	if held, err := s.HeldSubmissions(AllForms(), 9, 0); err != nil || len(held) != 1 || held[0].ID != "h1" {
+	if held, err := s.HeldSubmissions(access.AllForms(), 9, 0); err != nil || len(held) != 1 || held[0].ID != "h1" {
 		t.Errorf("ORG-AC29 held are %+v, %v; want the one", held, err)
 	}
 	if waiting, err := s.NextPendingDeliveries(9); err != nil || len(waiting) != 1 || waiting[0].Email != "amir@example.com" {
@@ -221,7 +223,7 @@ func TestTwoCanOpenADatabaseForTheFirstTime(t *testing.T) { // ORG-AC29
 		"a new install": {New, func(*testing.T, string) {}, []string{"admin"}},
 		"an install with nobody in it": {Open, func(t *testing.T, path string) {
 			dataFile(t, path, "mine")
-			db, _, err := openFile(path)
+			db, _, err := dbconn.OpenFile(path)
 			if err == nil {
 				_, err = db.Exec("DELETE FROM users")
 				err = errors.Join(err, db.Close())

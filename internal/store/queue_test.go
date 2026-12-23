@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/barancezayirli/formward/internal/access"
 	"github.com/barancezayirli/formward/internal/sqlfile"
 	"modernc.org/sqlite"
 )
@@ -104,13 +105,7 @@ func newQueue(t *testing.T, limit time.Duration, before ...func(s *Store)) *queu
 // inLine is how many writes have a place in the queue, the first included. While
 // another writer has the turn, all of them wait.
 func (q *queue) inLine() int {
-	turns := &q.s.pool.turns
-	turns.mu.Lock()
-	defer turns.mu.Unlock()
-	if turns.taken {
-		return len(turns.line) + 1
-	}
-	return len(turns.line)
+	return q.s.pool.InLine()
 }
 
 // waits returns when so many writes are in the queue.
@@ -589,12 +584,12 @@ func TestReadersDoNotStandInTheQueue(t *testing.T) {
 		ended = append(ended, q.joins(q.form(fmt.Sprint("write-", i))))
 	}
 	for what, read := range map[string]func() error{
-		"a list": func() error { _, err := q.s.ListForms(AllForms()); return err },
+		"a list": func() error { _, err := q.s.ListForms(access.AllForms()); return err },
 		"a page of held messages": func() error {
-			_, err := q.s.HeldSubmissions(AllForms(), 10, 0)
+			_, err := q.s.HeldSubmissions(access.AllForms(), 10, 0)
 			return err
 		},
-		"a search":   func() error { _, err := q.s.SearchSubmissions("word", AllForms(), 10); return err },
+		"a search":   func() error { _, err := q.s.SearchSubmissions("word", access.AllForms(), 10); return err },
 		"one person": func() error { _, err := q.s.GetUserByUsername("admin"); return err },
 		"a WITH": func() error {
 			var n int

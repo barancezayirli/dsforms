@@ -5,6 +5,9 @@ import (
 	"log"
 	"strings"
 	"unicode"
+
+	"github.com/barancezayirli/formward/internal/access"
+	"github.com/barancezayirli/formward/internal/dbconn"
 )
 
 // Full-text search over submission payloads.
@@ -55,7 +58,7 @@ type SearchResult struct {
 // number whether the index holds every document or none, and a staleness check
 // built on it could never fire. docsize holds one row per actually-indexed
 // document and reads 0 on an empty index.
-func syncSearchIndex(db execQuerier) error {
+func syncSearchIndex(db dbconn.ExecQuerier) error {
 	var rows int
 	if err := db.QueryRow("SELECT COUNT(*) FROM submissions").Scan(&rows); err != nil {
 		return fmt.Errorf("search index: count submissions: %w", err)
@@ -90,7 +93,7 @@ func syncSearchIndex(db execQuerier) error {
 // SearchSubmissions returns accepted submissions matching a query, newest first.
 // forms bounds the search. The FTS table carries no form_id, so the scope
 // reaches it through the join back to submissions, which the query already has.
-func (s *Store) SearchSubmissions(query string, forms FormScope, limit int) ([]SearchResult, error) {
+func (s *Store) SearchSubmissions(query string, forms access.FormScope, limit int) ([]SearchResult, error) {
 	match := ftsQuery(query)
 	if match == "" {
 		return nil, nil
@@ -99,7 +102,7 @@ func (s *Store) SearchSubmissions(query string, forms FormScope, limit int) ([]S
 		limit = 25
 	}
 
-	scopeClause, scopeArgs := forms.clause("s.form_id")
+	scopeClause, scopeArgs := forms.Clause("s.form_id")
 	args := append([]any{match}, scopeArgs...)
 	args = append(args, limit)
 	// The ids are picked first, so that only the rows that are shown are read

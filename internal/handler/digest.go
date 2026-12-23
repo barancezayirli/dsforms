@@ -6,6 +6,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/barancezayirli/formward/internal/access"
 	"github.com/barancezayirli/formward/internal/letter"
 	"github.com/barancezayirli/formward/internal/sender"
 	"github.com/barancezayirli/formward/internal/store"
@@ -26,7 +27,7 @@ type DigestMailer interface {
 // to look.
 type DigestStore interface {
 	HeldCount() (int, error)
-	HeldSubmissions(forms store.FormScope, limit, offset int) ([]store.Submission, error)
+	HeldSubmissions(forms access.FormScope, limit, offset int) ([]store.Submission, error)
 	SubmissionSignals(submissionID string) ([]store.SpamSignal, error)
 	GetForm(id string) (store.Form, error)
 }
@@ -56,7 +57,7 @@ func (d *Digest) Run() (bool, error) {
 		return false, nil
 	}
 
-	held, err := d.Store.HeldSubmissions(store.AllForms(), 50, 0)
+	held, err := d.Store.HeldSubmissions(access.AllForms(), 50, 0)
 	if err != nil {
 		return false, fmt.Errorf("digest: list held: %w", err)
 	}

@@ -14,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/barancezayirli/formward/internal/access"
 	"github.com/barancezayirli/formward/internal/ratelimit"
 	"github.com/barancezayirli/formward/internal/screen"
 	"github.com/barancezayirli/formward/internal/sender"
@@ -170,7 +171,7 @@ func populatedPageData() map[string]any {
 	// silently skips a {{if}} in base.html, which is the failure this whole test
 	// exists to catch: Query unset meant search.html rendered its empty state and
 	// the entire results branch never executed.
-	shell := PageData{Title: "T", Active: "forms", CurrentUser: store.User{Username: "admin"},
+	shell := PageData{Title: "T", Active: "forms", CurrentUser: access.User{Username: "admin"},
 		Flash: &FlashData{Type: "success", Message: "done"}, Version: "v1", Degraded: true,
 		Query: "jane",
 		Nav:   store.NavCounts{Unread: 3, Held: 12, Waitlist: 2},
@@ -196,7 +197,7 @@ func populatedPageData() map[string]any {
 			NewerID: "s0", OlderID: "s2", Position: 2, Total: 612,
 			PositionKnown: true},
 		"users.html": usersListData{PageData: shell,
-			Users: []UserWithYou{{User: store.User{ID: "u1", Username: "admin"}, IsYou: true}}},
+			Users: []UserWithYou{{User: access.User{ID: "u1", Username: "admin"}, IsYou: true}}},
 		"users_new.html": usersNewData{PageData: shell, Error: "bad", FormUsername: "new"},
 		"account.html":   accountData{PageData: shell, Error: "bad"},
 		// Populated enough to take every branch: the one-time reveal card, the
@@ -206,9 +207,9 @@ func populatedPageData() map[string]any {
 			NewToken: "dsf_shown_once", Enabled: false,
 			BaseURL: "https://x.example",
 			Tokens: []tokenRow{{
-				APIToken:  store.APIToken{ID: "t1", Name: "laptop", Scopes: []string{"read", "write"}},
+				APIToken:  access.APIToken{ID: "t1", Name: "laptop", Scopes: []string{"read", "write"}},
 				ScopeList: "read, write", Forms: []string{"All forms"}, LastUsed: "Never", Expires: "Never"}, {
-				APIToken:  store.APIToken{ID: "t2", Name: "careers bot", Scopes: []string{"read"}, FormIDs: []string{"f1"}},
+				APIToken:  access.APIToken{ID: "t2", Name: "careers bot", Scopes: []string{"read"}, FormIDs: []string{"f1"}},
 				ScopeList: "read", Forms: []string{"Contact"}, LastUsed: "Never", Expires: "Never"}},
 			OAuthEnabled: true,
 			Grants: []grantRow{{ID: "g1", ClientName: "Claude Desktop", RedirectHost: "claude.example",
@@ -544,7 +545,7 @@ func TestShellDegradesOnATypedNilNavCounter(t *testing.T) {
 // nilNavCounter exists only to be a typed nil.
 type nilNavCounter struct{}
 
-func (n *nilNavCounter) NavCounts(store.FormScope) (store.NavCounts, error) {
+func (n *nilNavCounter) NavCounts(access.FormScope) (store.NavCounts, error) {
 	return store.NavCounts{}, nil
 }
 

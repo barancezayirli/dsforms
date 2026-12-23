@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"net/http"
 
+	"github.com/barancezayirli/formward/internal/access"
 	"github.com/barancezayirli/formward/internal/store"
 )
 
@@ -16,13 +17,13 @@ import (
 // only GetForm. Splitting it is a separate change; naming the surface is the
 // precondition for seeing that it wants splitting.
 type AdminStore interface {
-	CountAllSubmissions(forms store.FormScope) (int, error)
+	CountAllSubmissions(forms access.FormScope) (int, error)
 	CountSubmissions(formID string) (int, error)
 	CreateForm(f store.Form) error
 	DeleteForm(id string) error
 	DeleteSubmission(id string) error
 	DeleteSubmissions(formID string, ids []string) (int, error)
-	Forms(forms store.FormScope) ([]store.Form, error)
+	Forms(forms access.FormScope) ([]store.Form, error)
 	GetForm(id string) (store.Form, error)
 	GetSubmission(id string) (store.Submission, error)
 	HeldCountForForm(formID string) (int, error)
@@ -31,7 +32,7 @@ type AdminStore interface {
 	MarkAllRead(formID string) error
 	MarkRead(submissionID string) error
 	Neighbours(formID, subID string) (newerID, olderID string, position, total int, err error)
-	PerFormStats(forms store.FormScope) ([]store.FormStats, error)
+	PerFormStats(forms access.FormScope) ([]store.FormStats, error)
 	SubmissionSignals(submissionID string) ([]store.SpamSignal, error)
 	SubmissionsPerFormPerDay(days int) (map[string][]int, error)
 	UnreadCount(formID string) (int, error)

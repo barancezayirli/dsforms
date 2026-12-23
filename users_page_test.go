@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/barancezayirli/formward/internal/store"
+	"github.com/barancezayirli/formward/internal/access"
 )
 
 // Who can sign in, and changing one's own password (T13).
@@ -287,8 +287,8 @@ func TestAPasswordThatCantBeChangedSaysAllThatIsWrong(t *testing.T) { // GRD-AC2
 
 func TestTheNumberOfCharactersOnThePageIsTheOneThatCounts(t *testing.T) { // GRD-AC28
 	t.Parallel()
-	if store.MinPasswordLength != 12 {
-		t.Fatalf("at least %d characters: the sentences here say 12", store.MinPasswordLength)
+	if access.MinPasswordLength != 12 {
+		t.Fatalf("at least %d characters: the sentences here say 12", access.MinPasswordLength)
 	}
 	r, _ := testRouter(t)
 	v := admin(t, r)

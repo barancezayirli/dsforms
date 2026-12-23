@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/barancezayirli/formward/internal/access"
 	"github.com/barancezayirli/formward/internal/dbfail"
 	"github.com/barancezayirli/formward/internal/ownprocess"
 	"github.com/barancezayirli/formward/internal/screen"
@@ -113,7 +114,7 @@ func TestTheQuarantineSaysWhatBecameOfEachMessage(t *testing.T) { // T15-AC2
 // heldNow is what is held, by name.
 func (in *inside) heldNow() string {
 	in.t.Helper()
-	subs, err := in.s.HeldSubmissions(store.AllForms(), 100, 0)
+	subs, err := in.s.HeldSubmissions(access.AllForms(), 100, 0)
 	if err != nil {
 		in.t.Fatal(err)
 	}

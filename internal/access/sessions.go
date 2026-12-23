@@ -1,4 +1,4 @@
-package store
+package access
 
 import (
 	"crypto/rand"
@@ -6,6 +6,8 @@ import (
 	"encoding/hex"
 	"fmt"
 	"time"
+
+	"github.com/barancezayirli/formward/internal/dbconn"
 )
 
 // hashToken returns the hex-encoded SHA-256 hash of the given token.
@@ -33,7 +35,7 @@ func newSecret(prefix string) (string, error) {
 // returns the raw token. The session is made only while the password that was
 // checked is still the stored one; otherwise, and when the user is gone, the
 // answer is ErrWrongPassword.
-func (s *Store) CreateSession(u User, expiry time.Duration) (string, error) {
+func (s *Accounts) CreateSession(u User, expiry time.Duration) (string, error) {
 	token, err := newSecret("")
 	if err != nil {
 		return "", fmt.Errorf("create session: %w", err)
@@ -43,7 +45,7 @@ func (s *Store) CreateSession(u User, expiry time.Duration) (string, error) {
 	// offset ("2026-09-09T17:22:21.69-07:00"), which datetime('now') — UTC, no
 	// offset — neither parses nor compares against correctly, so expires_at is
 	// read as a plain string that sorts by the wrong digits.
-	expiresAt := sqliteTimestamp(time.Now().Add(expiry))
+	expiresAt := dbconn.Timestamp(time.Now().Add(expiry))
 	// One statement, so no change of the password or removal of the user fits
 	// between the comparison and the row.
 	res, err := s.conn().Exec(
@@ -64,7 +66,7 @@ func (s *Store) CreateSession(u User, expiry time.Duration) (string, error) {
 }
 
 // GetSession returns the userID for the given raw token if it exists and is not expired.
-func (s *Store) GetSession(token string) (string, error) {
+func (s *Accounts) GetSession(token string) (string, error) {
 	tokenHash := hashToken(token)
 	var userID string
 	err := s.conn().QueryRow(
@@ -78,7 +80,7 @@ func (s *Store) GetSession(token string) (string, error) {
 }
 
 // DeleteSession removes the session with the given raw token.
-func (s *Store) DeleteSession(token string) error {
+func (s *Accounts) DeleteSession(token string) error {
 	tokenHash := hashToken(token)
 	_, err := s.conn().Exec("DELETE FROM sessions WHERE token_hash = ?", tokenHash)
 	if err != nil {
@@ -88,7 +90,7 @@ func (s *Store) DeleteSession(token string) error {
 }
 
 // CleanExpiredSessions removes all expired sessions from the database.
-func (s *Store) CleanExpiredSessions() error {
+func (s *Accounts) CleanExpiredSessions() error {
 	_, err := s.conn().Exec("DELETE FROM sessions WHERE expires_at <= datetime('now')")
 	if err != nil {
 		return fmt.Errorf("clean expired sessions: %w", err)

@@ -4,6 +4,9 @@ import (
 	"reflect"
 	"testing"
 	"time"
+
+	"github.com/barancezayirli/formward/internal/access"
+	"github.com/barancezayirli/formward/internal/dbconn"
 )
 
 // Time is injected rather than slept on (TDD rule 9).
@@ -31,7 +34,7 @@ func TestPurgeHeldOlderThan(t *testing.T) {
 		t.Errorf("purged %d, want 1", n)
 	}
 
-	held, err := s.HeldSubmissions(AllForms(), 10, 0)
+	held, err := s.HeldSubmissions(access.AllForms(), 10, 0)
 	if err != nil {
 		t.Fatalf("HeldSubmissions: %v", err)
 	}
@@ -103,7 +106,7 @@ func TestHeldAgeIsCountedFromEnteringQuarantine(t *testing.T) {
 			t.Fatal(err)
 		}
 		if !held.IsZero() {
-			if _, err := s.conn().Exec("UPDATE submissions SET held_at = ? WHERE id = 'm'", sqliteTimestamp(held)); err != nil {
+			if _, err := s.conn().Exec("UPDATE submissions SET held_at = ? WHERE id = 'm'", dbconn.Timestamp(held)); err != nil {
 				t.Fatal(err)
 			}
 		}
@@ -133,7 +136,7 @@ func TestHeldAgeIsCountedFromEnteringQuarantine(t *testing.T) {
 				t.Errorf("the sweep deleted %d (%v), want %d", n, err, want)
 			}
 			clear := seed(t, tc.submitted, tc.held)
-			if n, err := clear.ClearHeld(HeldFilter{Forms: AllForms(), HeldBefore: cutoff}, want); err != nil || n != want {
+			if n, err := clear.ClearHeld(HeldFilter{Forms: access.AllForms(), HeldBefore: cutoff}, want); err != nil || n != want {
 				t.Errorf("ClearHeld deleted %d (%v), want %d", n, err, want)
 			}
 		})
@@ -166,7 +169,7 @@ func TestHeldAgeFallsBackToSubmissionWhenHeldAtIsMissing(t *testing.T) {
 			if _, err := s.conn().Exec("UPDATE submissions SET held_at = '' WHERE id = 'h'"); err != nil {
 				t.Fatal(err)
 			}
-			if n, err := s.CountHeld(HeldFilter{Forms: AllForms(), HeldBefore: cutoff}); err != nil || n != tc.swept {
+			if n, err := s.CountHeld(HeldFilter{Forms: access.AllForms(), HeldBefore: cutoff}); err != nil || n != tc.swept {
 				t.Errorf("the filter counts %d (%v), want %d", n, err, tc.swept)
 			}
 			if n, err := s.PurgeHeldOlderThan(cutoff); err != nil || n != tc.swept {
@@ -280,7 +283,7 @@ func TestHeldSubmissionsAreOrderedByTimeInQuarantine(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	held, err := s.HeldSubmissions(AllForms(), 10, 0)
+	held, err := s.HeldSubmissions(access.AllForms(), 10, 0)
 	if err != nil {
 		t.Fatal(err)
 	}

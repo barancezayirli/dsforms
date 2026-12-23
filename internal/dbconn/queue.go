@@ -1,4 +1,4 @@
-package store
+package dbconn
 
 import (
 	"context"
@@ -94,4 +94,15 @@ func writes(query string) bool {
 		}
 		_, query, _ = strings.Cut(query, end)
 	}
+}
+
+// InLine is how many writes have a place in the queue of this pool, the first included.
+func (c *Connector) InLine() int {
+	turns := &c.turns
+	turns.mu.Lock()
+	defer turns.mu.Unlock()
+	if turns.taken {
+		return len(turns.line) + 1
+	}
+	return len(turns.line)
 }

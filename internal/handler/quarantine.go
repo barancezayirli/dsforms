@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"strconv"
 
+	"github.com/barancezayirli/formward/internal/access"
 	"github.com/barancezayirli/formward/internal/screen"
 	"github.com/barancezayirli/formward/internal/sender"
 	"github.com/barancezayirli/formward/internal/store"
@@ -27,13 +28,13 @@ type QuarantineStore interface {
 	AddFilterRule(kind, ruleType, value, note string) (screen.Rule, error)
 	ClearShownHeld(m store.HeldMark) (deleted, left int, err error)
 	DeleteFilterRule(id string) (bool, error)
-	DeleteHeld(ids []string, forms store.FormScope) (int, error)
+	DeleteHeld(ids []string, forms access.FormScope) (int, error)
 	GetForm(id string) (store.Form, error)
 	GetHeldSubmission(id string) (store.Submission, error)
-	HeldSince(days int, forms store.FormScope) (held, total int, err error)
-	HeldSubmissions(forms store.FormScope, limit, offset int) ([]store.Submission, error)
+	HeldSince(days int, forms access.FormScope) (held, total int, err error)
+	HeldSubmissions(forms access.FormScope, limit, offset int) ([]store.Submission, error)
 	ListFilterRules() ([]screen.Rule, error)
-	ListForms(forms store.FormScope) ([]store.FormSummary, error)
+	ListForms(forms access.FormScope) ([]store.FormSummary, error)
 	NewestHeld() (store.HeldMark, error)
 	MarkNotified(id string) error
 	RestoreSubmission(id string) (store.Submission, error)
@@ -238,7 +239,7 @@ func (h *QuarantineHandler) Page(w http.ResponseWriter, r *http.Request) {
 	at := placeOf(r, named)
 	pager := NewPagination(at.Page, at.Size, total)
 
-	held, err := h.Store.HeldSubmissions(store.AllForms(), pager.PageSize, pager.Offset())
+	held, err := h.Store.HeldSubmissions(access.AllForms(), pager.PageSize, pager.Offset())
 	if err != nil {
 		h.broke(w, fmt.Errorf("quarantine: list: %w", err))
 		return
@@ -280,7 +281,7 @@ func (h *QuarantineHandler) Page(w http.ResponseWriter, r *http.Request) {
 			next = rows[open-1].ID
 		case pager.Page > 1:
 			// The only row of the last page: what comes before it is on the page before.
-			before, err := h.Store.HeldSubmissions(store.AllForms(), 1, pager.Offset()-1)
+			before, err := h.Store.HeldSubmissions(access.AllForms(), 1, pager.Offset()-1)
 			if err != nil {
 				log.Printf("quarantine: the row before: %v", err)
 			} else if len(before) > 0 {
@@ -310,7 +311,7 @@ func (h *QuarantineHandler) Page(w http.ResponseWriter, r *http.Request) {
 
 	// On the screen dedicated to spam volume, a failed query rendering "0 held ·
 	// 0% of traffic" reads as "the filter caught nothing in 30 days".
-	heldRecent, trafficRecent, sinceErr := h.Store.HeldSince(30, store.AllForms())
+	heldRecent, trafficRecent, sinceErr := h.Store.HeldSince(30, access.AllForms())
 	if sinceErr != nil {
 		log.Printf("quarantine: held since: %v", sinceErr)
 	}
@@ -319,7 +320,7 @@ func (h *QuarantineHandler) Page(w http.ResponseWriter, r *http.Request) {
 	var oldestErr error
 	if total > 0 {
 		var last []store.Submission
-		if last, oldestErr = h.Store.HeldSubmissions(store.AllForms(), 1, total-1); oldestErr != nil {
+		if last, oldestErr = h.Store.HeldSubmissions(access.AllForms(), 1, total-1); oldestErr != nil {
 			log.Printf("quarantine: oldest: %v", oldestErr)
 		} else if len(last) > 0 {
 			oldest = Age(last[0].QuarantinedSince())
@@ -414,7 +415,7 @@ func (h *QuarantineHandler) row(sub store.Submission, names map[string]string) h
 // the raw form id: every row's Form column degrades at once, which is the
 // "page reads like a fresh install" shape the Degraded banner exists for.
 func (h *QuarantineHandler) formNames() (map[string]string, bool) {
-	forms, err := h.Store.ListForms(store.AllForms())
+	forms, err := h.Store.ListForms(access.AllForms())
 	if err != nil {
 		log.Printf("quarantine: list forms: %v", err)
 		return nil, true

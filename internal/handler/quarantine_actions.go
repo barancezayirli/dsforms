@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/barancezayirli/formward/internal/access"
 	"github.com/barancezayirli/formward/internal/flash"
 	"github.com/barancezayirli/formward/internal/sender"
 	"github.com/barancezayirli/formward/internal/store"
@@ -222,7 +223,7 @@ func (h *QuarantineHandler) remove(w http.ResponseWriter, ids []string) bool {
 	// retention sweep already purged or another admin already deleted; those
 	// match nothing, and counting the request instead of the result overstates
 	// it — the same defect Empty was rewritten to fix.
-	n, err := h.Store.DeleteHeld(ids, store.AllForms())
+	n, err := h.Store.DeleteHeld(ids, access.AllForms())
 	switch {
 	case err != nil && n > 0:
 		// A partial delete is not a failure to report as "nothing happened":

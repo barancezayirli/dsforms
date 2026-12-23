@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/barancezayirli/formward/internal/access"
+	"github.com/barancezayirli/formward/internal/dbconn"
 	"github.com/barancezayirli/formward/internal/screen"
 )
 
@@ -33,14 +35,14 @@ func firstDay(days int, now time.Time) time.Time {
 // The zero-filling is the point: the chart's x axis is time, so a quiet day has
 // to occupy its slot. Letting SQL return only non-empty days would silently
 // compress the timeline and make a sparse week look busy.
-func (s *Store) SubmissionsPerDay(days int, forms FormScope) ([]DayCounts, error) {
+func (s *Store) SubmissionsPerDay(days int, forms access.FormScope) ([]DayCounts, error) {
 	if days < 1 {
 		days = 1
 	}
 	start := firstDay(days, time.Now())
 
-	scopeClause, scopeArgs := forms.clause("form_id")
-	args := append([]any{sqliteTimestamp(start)}, scopeArgs...)
+	scopeClause, scopeArgs := forms.Clause("form_id")
+	args := append([]any{dbconn.Timestamp(start)}, scopeArgs...)
 	rows, err := s.conn().Query(`
 		SELECT date(created_at) AS day,
 		       COUNT(CASE WHEN is_held = 0 THEN 1 END),
@@ -91,7 +93,7 @@ func (s *Store) SubmissionsPerFormPerDay(days int) (map[string][]int, error) {
 		SELECT form_id, date(created_at) AS day, COUNT(*)
 		FROM submissions
 		WHERE created_at >= ? AND is_held = 0
-		GROUP BY form_id, day`, sqliteTimestamp(start))
+		GROUP BY form_id, day`, dbconn.Timestamp(start))
 	if err != nil {
 		return nil, fmt.Errorf("submissions per form per day: %w", err)
 	}
@@ -135,11 +137,11 @@ type FormStats struct {
 }
 
 // PerFormStats returns per-form totals for the overview table.
-func (s *Store) PerFormStats(forms FormScope) ([]FormStats, error) {
+func (s *Store) PerFormStats(forms access.FormScope) ([]FormStats, error) {
 	// Scoped on the form rather than on the join, so an out-of-scope form is
 	// absent entirely rather than present with zeroes — which would disclose
 	// both that it exists and what it is called.
-	scopeClause, scopeArgs := forms.clause("f.id")
+	scopeClause, scopeArgs := forms.Clause("f.id")
 	rows, err := s.conn().Query(`
 		SELECT f.id, f.name,
 		       COUNT(CASE WHEN s.is_held = 0 THEN 1 END),
@@ -217,12 +219,12 @@ type SignalTally struct {
 // It reads the stored spam_signals rows rather than re-scoring anything: the
 // weights in internal/screen can be retuned and the threshold is configurable, so
 // re-scoring old submissions would report reasons that were never applied.
-func (s *Store) TopSpamSignals(days int, forms FormScope) ([]SignalTally, error) {
+func (s *Store) TopSpamSignals(days int, forms access.FormScope) ([]SignalTally, error) {
 	start := firstDay(days, time.Now())
 	// Through the join: spam_signals has no form_id of its own, so the scope
 	// has to reach it by way of the submission it belongs to.
-	scopeClause, scopeArgs := forms.clause("s.form_id")
-	args := append([]any{sqliteTimestamp(start)}, scopeArgs...)
+	scopeClause, scopeArgs := forms.Clause("s.form_id")
+	args := append([]any{dbconn.Timestamp(start)}, scopeArgs...)
 	rows, err := s.conn().Query(`
 		SELECT g.rule, COUNT(*), MAX(g.weight)
 		FROM spam_signals g
@@ -251,10 +253,10 @@ func (s *Store) TopSpamSignals(days int, forms FormScope) ([]SignalTally, error)
 
 // HeldSince counts submissions held in the last n days, for the "15.7% of
 // traffic" style stats.
-func (s *Store) HeldSince(days int, forms FormScope) (held, total int, err error) {
+func (s *Store) HeldSince(days int, forms access.FormScope) (held, total int, err error) {
 	start := firstDay(days, time.Now())
-	scopeClause, scopeArgs := forms.clause("form_id")
-	args := append([]any{sqliteTimestamp(start)}, scopeArgs...)
+	scopeClause, scopeArgs := forms.Clause("form_id")
+	args := append([]any{dbconn.Timestamp(start)}, scopeArgs...)
 	row := s.conn().QueryRow(`
 		SELECT COUNT(CASE WHEN is_held = 1 THEN 1 END), COUNT(*)
 		FROM submissions WHERE created_at >= ?`+scopeClause, args...)

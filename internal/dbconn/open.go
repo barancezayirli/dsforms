@@ -1,4 +1,4 @@
-package store
+package dbconn
 
 import (
 	"context"
@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"strings"
 
@@ -39,13 +40,13 @@ const (
 // once it has read much of a large database.
 const idleConnections = 16
 
-// connector opens every connection of one pool.
-type connector struct {
+// Connector opens every connection of one pool.
+type Connector struct {
 	address string
 	turns   turns
 }
 
-func (c *connector) Driver() driver.Driver { return registered }
+func (c *Connector) Driver() driver.Driver { return registered }
 
 // registered is the "sqlite" driver itself, not another of its kind: what is
 // hooked onto it then holds for these connections too.
@@ -59,7 +60,7 @@ var registered = func() driver.Driver {
 }()
 
 // Connect opens one connection.
-func (c *connector) Connect(ctx context.Context) (driver.Conn, error) {
+func (c *Connector) Connect(ctx context.Context) (driver.Conn, error) {
 	conn, err := c.Driver().Open(c.address)
 	if err != nil {
 		return nil, err
@@ -97,9 +98,9 @@ func openedWith(name, options string) string {
 	return sqlfile.Address(name, all)
 }
 
-// openFile makes the pool for a data file that is there. path is a file's name,
+// OpenFile makes the pool for a data file that is there. path is a file's name,
 // or a file: address whose options are kept.
-func openFile(path string) (*sql.DB, *connector, error) {
+func OpenFile(path string) (*sql.DB, *Connector, error) {
 	name, options, _ := sqlfile.Parse(path)
 	name, err := sqlfile.Clean(name)
 	if err != nil {
@@ -109,11 +110,27 @@ func openFile(path string) (*sql.DB, *connector, error) {
 	if _, err := os.Stat(name); err != nil {
 		return nil, nil, fmt.Errorf("open database: %w", err)
 	}
-	pool := &connector{address: openedWith(name, options)}
+	pool := &Connector{address: openedWith(name, options)}
 	db := sql.OpenDB(pool)
 	db.SetMaxIdleConns(idleConnections)
 	if err := db.Ping(); err != nil {
 		return nil, nil, errors.Join(fmt.Errorf("open database: %w", err), db.Close())
 	}
 	return db, pool, nil
+}
+
+// Create makes the file at name, which is a plain path, when nothing has that name.
+func Create(name string) error {
+	// Made here and nowhere else, and only if nothing has the name: the pool
+	// itself never makes a file.
+	f, err := os.OpenFile(name, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o644)
+	switch {
+	case err == nil:
+		if err := f.Close(); err != nil {
+			return fmt.Errorf("create database: %w", err)
+		}
+	case !errors.Is(err, fs.ErrExist):
+		return fmt.Errorf("create database: %w", err)
+	}
+	return nil
 }

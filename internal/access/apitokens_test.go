@@ -1,4 +1,4 @@
-package store
+package access
 
 import (
 	"errors"
@@ -10,7 +10,7 @@ import (
 
 // newUser creates a second user, so the owner-scoping tests have someone to be
 // scoped away from.
-func newUser(t *testing.T, s *Store, username string) User {
+func newUser(t *testing.T, s *Accounts, username string) User {
 	t.Helper()
 	if err := s.CreateUser(username, "hunter2hunter2"); err != nil {
 		t.Fatalf("CreateUser(%q) error = %v", username, err)
@@ -23,7 +23,7 @@ func newUser(t *testing.T, s *Store, username string) User {
 }
 
 // admin returns the seeded default user.
-func admin(t *testing.T, s *Store) User {
+func admin(t *testing.T, s *Accounts) User {
 	t.Helper()
 	u, err := s.GetUserByUsername("admin")
 	if err != nil {
@@ -303,32 +303,6 @@ func TestDeletingAUserRevokesTheirTokens(t *testing.T) {
 	}
 	if _, err := s.GetAPIToken(raw); !errors.Is(err, ErrNotFound) {
 		t.Errorf("a departed user's token still verifies: err = %v, want ErrNotFound", err)
-	}
-}
-
-// TestTouchAPITokenRecordsLastUse. last_used_at is what lets an operator spot a
-// token they forgot about, so "never used" and "used" have to be distinguishable.
-func TestTouchAPITokenRecordsLastUse(t *testing.T) {
-	t.Parallel()
-	s := mustNew(t)
-	u := admin(t, s)
-
-	raw, tok, err := s.CreateAPIToken(u.ID, "laptop", []string{"read"}, nil, 0)
-	if err != nil {
-		t.Fatalf("CreateAPIToken error = %v", err)
-	}
-	if !tok.LastUsedAt.IsZero() {
-		t.Errorf("LastUsedAt = %v on a fresh token, want the zero time", tok.LastUsedAt)
-	}
-
-	touched(t, s, tok.ID)
-
-	got, err := s.GetAPIToken(raw)
-	if err != nil {
-		t.Fatalf("GetAPIToken error = %v", err)
-	}
-	if got.LastUsedAt.IsZero() {
-		t.Error("LastUsedAt is still zero after the token was used")
 	}
 }
 

@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/barancezayirli/formward/internal/access"
 	"github.com/barancezayirli/formward/internal/dbfail"
 	"github.com/barancezayirli/formward/internal/ownprocess"
 	"github.com/barancezayirli/formward/internal/screen"
@@ -22,7 +23,7 @@ import (
 // world is a store with something in every table, and what is needed to ask for it.
 type world struct {
 	*Store
-	ada, omar               User
+	ada, omar               access.User
 	session, token, tokenID string
 	rule                    string
 	delivery, failed, begun string // one waits, one was given up, one is under way
@@ -98,10 +99,10 @@ func aWorld(t *testing.T) *world {
 	w.client = client.ID
 	_, err = s.CreateOAuthClient("Never used", []string{"https://other.example/back"}, []string{"authorization_code"})
 	must(err)
-	consent := AuthCode{ClientID: client.ID, UserID: w.ada.ID, RedirectURI: "https://app.example/back", CodeChallenge: "c", Resource: "r", Scopes: []string{"read"}, FormIDs: []string{"f1"}}
+	consent := access.AuthCode{ClientID: client.ID, UserID: w.ada.ID, RedirectURI: "https://app.example/back", CodeChallenge: "c", Resource: "r", Scopes: []string{"read"}, FormIDs: []string{"f1"}}
 	w.spent, err = s.CreateAuthCode(consent)
 	must(err)
-	pair, err := s.ExchangeAuthCode(w.spent, func(AuthCode) bool { return true })
+	pair, err := s.ExchangeAuthCode(w.spent, func(access.AuthCode) bool { return true })
 	must(err)
 	w.grant, w.rotated = pair.GrantID, pair.Refresh
 	pair, err = s.RefreshGrant(w.rotated, client.ID)
@@ -135,8 +136,8 @@ func second[T any](_ T, err error) error        { return err }
 func third[T, U any](_ T, _ U, err error) error { return err }
 
 func methods() map[string]method {
-	all := AllForms()
-	yes := func(AuthCode) bool { return true }
+	all := access.AllForms()
+	yes := func(access.AuthCode) bool { return true }
 	reads := map[string]func(w *world) error{
 		"SubmissionsPerDay":        func(w *world) error { return second(w.SubmissionsPerDay(7, all)) },
 		"SubmissionsPerFormPerDay": func(w *world) error { return second(w.SubmissionsPerFormPerDay(7)) },
@@ -214,7 +215,9 @@ func methods() map[string]method {
 		"CreateOAuthClient": func(w *world) error {
 			return second(w.CreateOAuthClient("New", []string{"https://new.example/"}, []string{"authorization_code"}))
 		},
-		"CreateAuthCode":    func(w *world) error { return second(w.CreateAuthCode(AuthCode{ClientID: w.client, UserID: w.omar.ID})) },
+		"CreateAuthCode": func(w *world) error {
+			return second(w.CreateAuthCode(access.AuthCode{ClientID: w.client, UserID: w.omar.ID}))
+		},
 		"ExchangeAuthCode":  func(w *world) error { return second(w.ExchangeAuthCode(w.code, yes)) },
 		"RefreshGrant":      func(w *world) error { return second(w.RefreshGrant(w.refresh, w.client)) },
 		"RevokeOAuthGrant":  func(w *world) error { return second(w.RevokeOAuthGrant(w.ada.ID, w.grant)) },
@@ -258,11 +261,11 @@ func methods() map[string]method {
 		"RestoreSubmission, of one that is not held": {func(w *world) error { return second(w.RestoreSubmission("s1")) }, true, ErrNotFound},
 		"RestoreSubmission, of one that is gone":     {func(w *world) error { return second(w.RestoreSubmission("gone")) }, true, ErrSubmissionGone},
 		"MarkSpam, of one that is held":              {func(w *world) error { return second(w.MarkSpam("h1", "ada")) }, true, ErrNotFound},
-		"ExchangeAuthCode, seen before":              {func(w *world) error { return second(w.ExchangeAuthCode(w.spent, yes)) }, true, ErrCodeReused},
-		"RefreshGrant, seen before":                  {func(w *world) error { return second(w.RefreshGrant(w.rotated, w.client)) }, true, ErrRefreshReused},
+		"ExchangeAuthCode, seen before":              {func(w *world) error { return second(w.ExchangeAuthCode(w.spent, yes)) }, true, access.ErrCodeReused},
+		"RefreshGrant, seen before":                  {func(w *world) error { return second(w.RefreshGrant(w.rotated, w.client)) }, true, access.ErrRefreshReused},
 		"ExchangeAuthCode, not accepted": {func(w *world) error {
-			return second(w.ExchangeAuthCode(w.code, func(AuthCode) bool { return false }))
-		}, true, ErrCodeRejected},
+			return second(w.ExchangeAuthCode(w.code, func(access.AuthCode) bool { return false }))
+		}, true, access.ErrCodeRejected},
 		// Room for one, so that the client that was never used goes.
 		"MakeRoomForOAuthClient": {func(w *world) error { return second(w.MakeRoomForOAuthClient(1)) }, true, nil},
 	}

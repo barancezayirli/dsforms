@@ -9,6 +9,7 @@ import (
 	"net/netip"
 	"strings"
 
+	"github.com/barancezayirli/formward/internal/access"
 	"github.com/barancezayirli/formward/internal/redact"
 	"github.com/barancezayirli/formward/internal/screen"
 	"github.com/barancezayirli/formward/internal/store"
@@ -422,7 +423,7 @@ func (s *Server) inScope(req *mcp.CallToolRequest, id string) (store.Submission,
 // different database rather than as a failed lookup.
 // It takes the scope rather than reading every form, so a listing cannot name a
 // form the caller is not allowed to know exists.
-func (s *Server) formNames(scope store.FormScope) (map[string]string, error) {
+func (s *Server) formNames(scope access.FormScope) (map[string]string, error) {
 	forms, err := s.store.ListForms(scope)
 	if err != nil {
 		return nil, fmt.Errorf("reading forms: %w", err)
@@ -1175,7 +1176,7 @@ func (s *Server) heldFilter(req *mcp.CallToolRequest, formID string, olderThanDa
 		if !ok {
 			return store.HeldFilter{}, "", fmt.Errorf("no form with id %q", formID)
 		}
-		filter.Forms = store.OnlyForms([]string{formID})
+		filter.Forms = access.OnlyForms([]string{formID})
 		scope = name
 	}
 	if olderThanDays > 0 {

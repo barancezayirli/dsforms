@@ -9,8 +9,8 @@ import (
 	"testing"
 	"unicode"
 
+	"github.com/barancezayirli/formward/internal/access"
 	"github.com/barancezayirli/formward/internal/postbox"
-	"github.com/barancezayirli/formward/internal/store"
 )
 
 // rtl begins everything that a person typed in the test below: words that are
@@ -151,11 +151,11 @@ func TestWhatPeopleTypedHasItsOwnDirectionOnEveryAdminPage(t *testing.T) { // GR
 	if err != nil {
 		t.Fatal(err)
 	}
-	code, err := s.CreateAuthCode(store.AuthCode{ClientID: app.ID, UserID: theAdmin(t, s).ID, RedirectURI: "http://127.0.0.1:9/callback", CodeChallenge: "x", Scopes: []string{"read"}, FormIDs: []string{form, second}})
+	code, err := s.CreateAuthCode(access.AuthCode{ClientID: app.ID, UserID: theAdmin(t, s).ID, RedirectURI: "http://127.0.0.1:9/callback", CodeChallenge: "x", Scopes: []string{"read"}, FormIDs: []string{form, second}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.ExchangeAuthCode(code, func(store.AuthCode) bool { return true }); err != nil {
+	if _, err := s.ExchangeAuthCode(code, func(access.AuthCode) bool { return true }); err != nil {
 		t.Fatal(err)
 	}
 
@@ -287,11 +287,11 @@ func TestNoTypedNameBreaksOutOfTheSentenceItIsIn(t *testing.T) { // GRD-AC27, GR
 	if err != nil {
 		t.Fatal(err)
 	}
-	code, err := s.CreateAuthCode(store.AuthCode{ClientID: app.ID, UserID: theAdmin(t, s).ID, RedirectURI: "http://127.0.0.1:9/callback", CodeChallenge: "x", Scopes: []string{"read"}})
+	code, err := s.CreateAuthCode(access.AuthCode{ClientID: app.ID, UserID: theAdmin(t, s).ID, RedirectURI: "http://127.0.0.1:9/callback", CodeChallenge: "x", Scopes: []string{"read"}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.ExchangeAuthCode(code, func(store.AuthCode) bool { return true }); err != nil {
+	if _, err := s.ExchangeAuthCode(code, func(access.AuthCode) bool { return true }); err != nil {
 		t.Fatal(err)
 	}
 	asked := map[string]bool{}
