@@ -783,7 +783,7 @@ Produces: nothing
 - [x] GRD-AC52: gibberish_names_test.go, gibberish_letters_test.go, spam_test.go, quarantine_submit_test.go; tried on the built program beside the old filter
 
 ### T16 · Look: every page, every width, no mouse, no script
-Status: todo
+Status: done
 Covers: GRD-R11, GRD-R13, GRD-AC31, GRD-AC32, GRD-AC33, GRD-AC35, GRD-D1, T16-AC1
 Depends on: T7, T9, T11, T13, T14, T17, T18
 Touches: e2e, static/app.css, templates
@@ -817,8 +817,8 @@ Produces: nothing
 - T16-AC1: the list of pages not yet moved is read → it is empty, and a new page made without the shared parts fails the test (default)
 
 #### Criteria
-- [ ] GRD-AC31
-- [ ] GRD-AC32
-- [ ] GRD-AC33
-- [ ] GRD-AC35
-- [ ] T16-AC1 The list of pages not yet built from the shared parts is empty.
+- [x] GRD-AC31: e2e/every-page.spec.ts (111 pages and states at four widths; the sign-in name at 11), e2e/names.spec.ts; tried on the built program in three browsers
+- [x] GRD-AC32: e2e/every-page.spec.ts (15 lists; what a press hits); tried on the built program in three browsers
+- [x] GRD-AC33: e2e/every-page.spec.ts (axe and measured pixels, both looks), e2e/helpers.spec.ts; tried on the built program in three browsers
+- [x] GRD-AC35: e2e/no-script.spec.ts (40 actions, with a script and without)
+- [x] T16-AC1 The list of pages not yet built from the shared parts is empty. (moved_test.go)
