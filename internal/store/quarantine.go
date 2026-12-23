@@ -269,26 +269,23 @@ func (s *Store) HeldCount() (int, error) {
 	return n, nil
 }
 
+// reasonsOf is why one message was held. One that waits has none to give, and a hidden
+// one gives the rules and their points alone, as the words that matched, and the field
+// they were in, are the sender's text. One statement, so that no release comes between
+// the look and the reading. It reads no Submission.
+const reasonsOf = `SELECT g.rule,
+	CASE WHEN s.unread_text = 1 AND s.is_held = 1 THEN '' ELSE g.field END,
+	CASE WHEN s.unread_text = 1 AND s.is_held = 1 THEN '' ELSE g.match_text END,
+	g.weight
+	FROM spam_signals g JOIN submissions s ON s.id = g.submission_id
+	WHERE g.submission_id = ? AND s.` + arrived + `
+	ORDER BY g.id`
+
 // SubmissionSignals returns the stored breakdown for a submission, in insertion
 // order — which is the order internal/screen emitted them, and the order the
 // quarantine panel renders them.
 func (s *Store) SubmissionSignals(submissionID string) ([]SpamSignal, error) {
-	// Asked first: one that waits has no reasons to give, and a hidden one gives the
-	// rules and their points alone, as the words that matched, and the field they
-	// were in, are the sender's text.
-	var held, unread int
-	err := s.conn().QueryRow("SELECT is_held, unread_text FROM submissions WHERE id = ? AND "+arrived, submissionID).
-		Scan(&held, &unread)
-	if errors.Is(err, ErrNotFound) {
-		return nil, nil
-	}
-	if err != nil {
-		return nil, fmt.Errorf("submission signals: %w", err)
-	}
-	rows, err := s.conn().Query(
-		"SELECT rule, field, match_text, weight FROM spam_signals WHERE submission_id = ? ORDER BY id",
-		submissionID,
-	)
+	rows, err := s.conn().Query(reasonsOf, submissionID)
 	if err != nil {
 		return nil, fmt.Errorf("submission signals: %w", err)
 	}
@@ -299,9 +296,6 @@ func (s *Store) SubmissionSignals(submissionID string) ([]SpamSignal, error) {
 		var sig SpamSignal
 		if err := rows.Scan(&sig.Check, &sig.Field, &sig.Match, &sig.Weight); err != nil {
 			return nil, fmt.Errorf("submission signals: %w", err)
-		}
-		if held == stateHeld && unread == 1 {
-			sig.Field, sig.Match = "", ""
 		}
 		out = append(out, sig)
 	}
