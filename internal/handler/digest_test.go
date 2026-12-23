@@ -115,6 +115,18 @@ func TestDigestSummarisesHeldSubmissions(t *testing.T) {
 	e.NeverSays(t, "buy cheap pills", "evil.example")
 }
 
+func TestTheDigestLeadsIntoItsOrganization(t *testing.T) { // ORG-AC10
+	t.Parallel()
+	const in = "https://forms.example.com/o/acme/admin/quarantine"
+	s, box, d := digestFixture(t)
+	d.Root = "/o/acme"
+	hold(t, s, "h1", map[string]string{"name": "Bot"}, 6, time.Now().UTC(), "markup")
+	e := digested(t, d, box)
+	if !slices.Equal(e.Page.Links(), []string{in}) || !strings.Contains(e.Text, in) {
+		t.Errorf("ORG-AC10 the button leads to %q, want %q; plain:\n%s", e.Page.Links(), in, e.Text)
+	}
+}
+
 // GRD-AC36, GRD-D16: email.digest, many
 func TestDigestListsTheFiftyNewestAndCountsTheRest(t *testing.T) {
 	t.Parallel()

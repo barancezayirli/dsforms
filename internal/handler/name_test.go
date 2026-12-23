@@ -23,10 +23,14 @@ import (
 
 // standalonePageData is populatedPageData for the pages that do not use the
 // shell, each with every state it has.
-func standalonePageData() map[string][]any {
+func standalonePageData() map[string][]any { return standalonePageDataAt("") }
+
+// standalonePageDataAt is that for the pages of the organization at root.
+func standalonePageDataAt(root string) map[string][]any {
+	wrong := map[string]any{"AssetVer": "a", "Root": root}
 	return map[string][]any{
 		"login.html": {LoginData{LoginError: true, Failed: true, LogoutIncomplete: true, PasswordChanged: true, Username: "admin", Version: "v1", AssetVer: "a",
-			Host: "forms.example.com", Next: "/admin/tokens"}},
+			Host: "forms.example.com", Next: root + "/admin/tokens", Root: root}},
 		"oauth_consent.html": {
 			consentData{Version: "v1", AssetVer: "a", Username: "admin", ClientName: "Claude",
 				RedirectHost: "client.example.com", RedirectURI: oauthRedirect, AskedFor: "read, write",
@@ -34,7 +38,7 @@ func standalonePageData() map[string][]any {
 					[]store.FormSummary{{Form: store.Form{ID: "f1", Name: "Contact"}}})},
 			consentData{Version: "v1", AssetVer: "a", Fatal: "bad"},
 		},
-		"404.html": {nil}, "500.html": {nil}, "success.html": {nil},
+		"404.html": {nil, wrong}, "500.html": {nil, wrong}, "success.html": {nil},
 		"form_gone.html": {map[string]any{"AssetVer": "a", "Title": "This form is no longer here", "Text": "Your message was not sent."}},
 	}
 }

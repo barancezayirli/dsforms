@@ -88,7 +88,7 @@ func importsForTests(t *testing.T, base string) []string {
 		}
 		name := d.Name()
 		if d.IsDir() {
-			if path != base && (strings.HasPrefix(name, ".") || name == "node_modules" || name == "testdata") {
+			if path != base && (strings.HasPrefix(name, ".") || name == "node_modules" || name == "testdata" || name == "planning") {
 				return filepath.SkipDir
 			}
 			return nil
@@ -143,6 +143,7 @@ func TestTheImportCheckFindsEachFileThatIsNoTest(t *testing.T) { // GRD-R2
 		"internal/oldname/oldname.go": "package oldname\n\nimport \"fmt\"\n",
 		".claude/tool/tool.go":        "package main\n\nimport " + old + "\n",
 		"internal/c/testdata/data.go": "package data\n\nimport " + old + "\n",
+		"planning/progress/same.go":   "package main\n\nimport " + old + "\n",
 	}
 	want := []string{"internal/a/a.go imports internal/oldname", "internal/b/b.go imports internal/astcheck", "main.go imports internal/oldname"}
 	// T15-V4: each of them, written out here so that the list can't lose one.

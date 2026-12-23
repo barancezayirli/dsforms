@@ -59,6 +59,8 @@ type LoginData struct {
 	// Next is where to go after signing in, already checked to be a path on
 	// this server. Empty means the default landing page.
 	Next string
+	// Root is Base.Root, for the links of the page.
+	Root string
 }
 
 // loginNext returns raw if it is a path on this server and "" otherwise.

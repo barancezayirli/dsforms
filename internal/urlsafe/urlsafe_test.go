@@ -1,6 +1,7 @@
 package urlsafe
 
 import (
+	"html"
 	"net/url"
 	"path"
 	"strings"
@@ -383,4 +384,50 @@ func TestPathCleanStillMovesBackslashesForward(t *testing.T) {
 			"the front. If that is no longer true, revisit the rule rather than "+
 			"assuming it is still load-bearing.", got)
 	}
+}
+
+// TestTheRootOfAnOrganizationIsMadeOfItsIDAlone is ORG-AC10: whatever stands in place of
+// an id is no root, so that it reaches no link.
+func TestTheRootOfAnOrganizationIsMadeOfItsIDAlone(t *testing.T) { // ORG-AC10
+	t.Parallel()
+	for id, want := range map[string]string{
+		"acme":                                 "/o/acme",
+		"acme-2":                               "/o/acme-2",
+		"a_B9":                                 "/o/a_B9",
+		"0f8fad5b-d9cb-469f-a165-70867728950e": "/o/0f8fad5b-d9cb-469f-a165-70867728950e",
+		strings.Repeat("a", 64):                "/o/" + strings.Repeat("a", 64),
+
+		"": "", ".": "", "..": "", "a.b": "", "/": "", "a/b": "", "/acme": "", "acme/": "", "../acme": "", "acme/../b": "",
+		"/evil.example": "", "//evil.example": "", `a\b`: "", `\evil.example`: "", "%2e%2e": "", "a%2fb": "",
+		"<script>alert(1)</script>": "", `"onclick="alert(1)`: "", "'": "", "a b": "", " acme": "", "acme ": "", "acme\n": "", "\nacme": "", "a\x00b": "",
+		"a?b": "", "a#b": "", "a&b": "", "a;b": "", "a:b": "", "a@b": "", "{{.ID}}": "", "caf\u00e9": "", "\u0430cme": "", "a\u202eb": "", "\xff": "",
+		strings.Repeat("a", 65): "",
+	} {
+		if got, ok := Root(id); got != want || ok != (want != "") {
+			t.Errorf("ORG-AC10 Root(%q) = %q, %v, want %q, %v", id, got, ok, want, want != "")
+		}
+	}
+}
+
+// FuzzTheRootOfAnOrganization: whatever the id, a root is two plain parts of an address,
+// which a browser, a page and a cookie take as they are, or there is none.
+func FuzzTheRootOfAnOrganization(f *testing.F) { // ORG-AC10
+	for _, id := range []string{"acme", "..", "a/b", "<b>", "%2e", "a\n", "\xff"} {
+		f.Add(id)
+	}
+	f.Fuzz(func(t *testing.T, id string) {
+		root, ok := Root(id)
+		if !ok {
+			if root != "" {
+				t.Errorf("ORG-AC10 Root(%q) is none, and %q", id, root)
+			}
+			return
+		}
+		to := root + "/admin"
+		u, err := url.Parse(to)
+		if err != nil || u.Path != to || u.EscapedPath() != to || path.Clean(to) != to || !RelativePath(to) ||
+			html.EscapeString(to) != to || root != "/o/"+id || strings.Count(root, "/") != 2 {
+			t.Errorf("ORG-AC10 Root(%q) = %q, which is not one plain part of an address", id, root)
+		}
+	})
 }

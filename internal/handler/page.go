@@ -57,6 +57,11 @@ type Base struct {
 	// unknown rather than as a guess.
 	Journal   string
 	Templates map[string]*template.Template
+
+	// Root is what stands before /admin in every address of these pages: empty on
+	// a self-hosted install, and what urlsafe.Root made of an organization on
+	// hosted. Never anything a request brought.
+	Root string
 }
 
 // DBStatus fills the sidebar's database card.
@@ -100,6 +105,9 @@ type PageData struct {
 	// FocusElsewhere is set by a page that puts the focus on something of its
 	// own after an action. Without it the notice of what happened takes it.
 	FocusElsewhere bool
+
+	// Root is Base.Root, for the links of the page.
+	Root string
 }
 
 // navGroups maps a sidebar item to the group heading above it. The header

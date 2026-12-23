@@ -40,6 +40,9 @@ type serverDeps struct {
 	webhook    handler.WebhookSender
 	worker     handler.BroadcastNotifier
 	work       *underway.Work // nil in a test that stops nothing
+	// root stands before /admin in the address of every page: empty on a
+	// self-hosted install, and what urlsafe.Root made of an organization on hosted.
+	root string
 }
 
 // routes builds the handlers and the full route table.

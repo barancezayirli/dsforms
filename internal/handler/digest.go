@@ -45,6 +45,7 @@ type Digest struct {
 	BaseURL   string
 	Retention int
 	Work      *underway.Work // counts the digest, and ends it at a stop
+	Root      string         // stands before /admin in a link, as in Base
 }
 
 // Run sends one digest if there is anything to report.

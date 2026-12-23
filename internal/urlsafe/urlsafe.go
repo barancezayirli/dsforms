@@ -109,6 +109,10 @@ func RelativePath(raw string) bool {
 	return strings.HasPrefix(cleaned, "/") && !strings.HasPrefix(cleaned, "//")
 }
 
+// Root is what stands before /admin in the addresses of one organization,
+// "/o/<id>", and false for an id that is not one plain part of an address.
+func Root(id string) (root string, ok bool) { panic("todo") }
+
 // SameOrigin reports whether raw and anchor are absolute http(s) URLs sharing a
 // scheme, host and effective port.
 //
