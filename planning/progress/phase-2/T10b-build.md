@@ -17,6 +17,10 @@ The tests of `f5cff9b` are green, none edited. T2-same `4bc36a6`..HEAD: 1487 ans
 - Where the plan's days can't be read the quarantine names no number and says that something is missing.
 - `internal/hosted` is new, so that `hosted.go` changes by little (T7 changes it too).
 
+## Gate
+
+Steps 1 to 5 pass. Step 6 (the browser tests): 747 pass, 1 fails, `watch.spec.ts` "nothing in e2e/ goes round the watching": `e2e/support/well-made.ts:1`, from `f5cff9b`, takes `expect` from `@playwright/test`. Not edited: a test is its author's. Proposed: `import { expect } from './test.ts';` and `import type { Page } from '@playwright/test';`.
+
 ## Left
 
 - T13: the night's release and sweeps, and addresses a crash or a failed write left without a form. Such an address counts toward the plan's forms until then.
