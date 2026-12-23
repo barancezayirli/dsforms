@@ -177,8 +177,8 @@ func TestUpgradeFromAnUnscopedTokenTable(t *testing.T) {
 	if _, err := legacy.Exec(`
 		CREATE TABLE users (
 			id TEXT PRIMARY KEY, username TEXT NOT NULL UNIQUE,
-			password_hash TEXT NOT NULL DEFAULT '',
-			is_default_password INTEGER NOT NULL DEFAULT 0,
+			password TEXT NOT NULL,
+			is_default_password INTEGER NOT NULL DEFAULT 1,
 			created_at DATETIME NOT NULL DEFAULT (datetime('now'))
 		);
 		CREATE TABLE api_tokens (
@@ -191,7 +191,7 @@ func TestUpgradeFromAnUnscopedTokenTable(t *testing.T) {
 			last_used_at DATETIME NOT NULL DEFAULT '',
 			expires_at DATETIME NOT NULL DEFAULT ''
 		);
-		INSERT INTO users (id, username) VALUES ('u1', 'olduser');
+		INSERT INTO users (id, username, password, is_default_password) VALUES ('u1', 'olduser', 'x', 0);
 		INSERT INTO api_tokens (id, user_id, name, token_hash, scopes)
 			VALUES ('t1', 'u1', 'laptop', 'somehash', 'read,write');
 	`); err != nil {
