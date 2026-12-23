@@ -289,6 +289,51 @@ func TestNamesOnTheListOfTokensAreText(t *testing.T) { // ORG-AC15
 	}
 }
 
+// TestATokenIsOfferedWhatARoleMayDo: deleting is for owners and admins, by the role of now, as
+// for an app.
+func TestATokenIsOfferedWhatARoleMayDo(t *testing.T) { // ORG-AC15, ORG-R9
+	t.Parallel()
+	h := theService(t, withApps)
+	mia := h.as(h.mia, h.acme)
+	at := mia.root + "/admin/tokens"
+	pages := func(want ...string) (form answer) {
+		t.Helper()
+		form = must(t, mia.get(at+"/new"), http.StatusOK)
+		for _, a := range []answer{form, must(t, opened(mia, at+"/new"), http.StatusOK)} {
+			if got := scopesOn(a); !slices.Equal(got, want) {
+				t.Errorf("ORG-R9 %s offers %q for a token, want %q", a.path, got, want)
+			}
+		}
+		return form
+	}
+	h.becomes(h.mia, h.acme, roles.Admin)
+	form := filled(t, pages("read", "write", "delete"), at)
+	form.Set("name", "Tidy up")
+	// Sent as a member: from a page of when she was an admin, or written by hand.
+	h.becomes(h.mia, h.acme, roles.Member)
+	pages("read", "write")
+	before := h.granted()
+	for _, scopes := range [][]string{{"delete"}, {"read", "delete"}, {"read", "write", "delete"}} {
+		form["scopes"] = scopes
+		got := mia.post(at, form)
+		if got.status != http.StatusOK || got.to != "" || aToken.MatchString(got.body) || h.granted() != before {
+			t.Fatalf("ORG-R9 a member asks for a token that may %q, and is answered %d, to %q", scopes, got.status, got.to)
+		}
+		if again := filled(t, got, at); again.Get("name") != "Tidy up" || slices.Contains(scopesOn(got), "delete") || !couldDo.MatchString(got.reads()) {
+			t.Errorf("ORG-R9 a member asks for a token that may %q, and the page says %.700s; want who may, and what she typed", scopes, got.reads())
+		}
+	}
+	form["scopes"] = []string{"read", "write"}
+	h.sees(t, "with a token of a member", onlyToken(t, must(t, mia.get(mia.post(at, form).to), http.StatusOK)), h.acme)
+	// An admin again, she gets one that deletes.
+	h.becomes(h.mia, h.acme, roles.Admin)
+	form["scopes"] = []string{"read", "write", "delete"}
+	raw := onlyToken(t, must(t, mia.get(mia.post(at, form).to), http.StatusOK))
+	if h.asks(raw, "delete_submission", map[string]any{"submission_id": "zz-acme-1"}); h.has(h.acme, "submissions", "About zz-acme") != 2 {
+		t.Error("ORG-R9 the token of an admin can't delete")
+	}
+}
+
 // ---- a token just made ----
 
 // makesTokenAt is makesToken in the organization where somebody is.
@@ -371,6 +416,9 @@ func TestTheTokensOfAnInstallAreAsBefore(t *testing.T) { // ORG-AC29, ORG-R18
 		t.Fatal(err)
 	}
 	v := admin(t, r)
+	if got := scopesOn(must(t, v.get(newToken), http.StatusOK)); !slices.Equal(got, []string{"read", "write", "delete"}) {
+		t.Errorf("ORG-R18 on an install a token may %q", got)
+	}
 	if got := credentialsOn(must(t, v.get(addToken), http.StatusOK)); !slices.Equal(got, []string{"laptop-admin"}) {
 		t.Errorf("ORG-R18 on an install the admin sees %q, want their own", got)
 	}

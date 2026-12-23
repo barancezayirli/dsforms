@@ -132,6 +132,7 @@ test.describe('with a plan that has no agents', () => {
     await expect(main(page)).toContainText('Agents are not in your plan');
     await expect(allow(page)).toHaveCount(0);
     await expect(main(page).getByRole('checkbox')).toHaveCount(0);
+    await expect(main(page).getByRole('button', { name: "Don't allow", exact: true })).toBeVisible();
     await looksRight(page, 'approving without agents in the plan');
   });
 });

@@ -3,6 +3,7 @@ package main
 import (
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"slices"
 	"strings"
 	"testing"
@@ -205,6 +206,12 @@ func TestNoAppIsLetIntoAnOrganizationWithoutAgents(t *testing.T) { // ORG-AC26, 
 		t.Errorf("ORG-AC26 without agents in the plan an app is let in: %d, to %q", got.status, got.to)
 	}
 	got.saysAll(t, "ORG-AC26", notInPlan)
+	// The way back to the app is there, and tells it so.
+	no := mia.answers(page, "Don't allow", nil)
+	to, err := url.Parse(no.to)
+	if err != nil || !strings.HasPrefix(no.to, callback+"?") || to.Query().Get("error") != "access_denied" || to.Query().Get("state") != itsState || to.Query().Get("code") != "" || h.granted() != before {
+		t.Errorf("ORG-AC26 without agents in the plan the app is turned away, and the browser goes to %q (%d)", no.to, no.status)
+	}
 
 	other := mia.shows(page, "Boxworks zz-box")
 	other.saysNone(t, "ORG-AC26", notInPlan)

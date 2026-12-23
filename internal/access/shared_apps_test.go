@@ -73,22 +73,59 @@ func TestAPlaceKeepsSoManyAppsThatNobodyLetIn(t *testing.T) { // ORG-AC15, E16
 	}
 	issue(t, Of(a.Accounts, "one"), client("let in"), ada.ID)
 	code := newCode(t, Of(a.Accounts, "one"), client("half"), ada.ID, nil)
-	if err := LookedAt(a.Accounts, a.ids["open"]); err != nil {
+	if err := LookedAt(a.Accounts, a.ids["open"], time.Now().Add(time.Minute)); err != nil {
 		t.Fatal(err)
 	}
 
 	a.registers(crowd, "new-1", most)
-	a.are("with one more than a place keeps", "elsewhere", "half", "let in", "new-1", "old-2", "old-3", "open")
+	a.are("with one more than a place keeps", "elsewhere", "half", "let in", "new-1", "old-3", "open")
 	for n := range 20 {
 		a.registers(crowd, fmt.Sprintf("new-%d", n+2), most)
 	}
-	a.are("after twenty more", "elsewhere", "half", "let in", "new-19", "new-20", "new-21", "open")
+	a.are("after twenty more", "elsewhere", "half", "let in", "new-20", "new-21", "open")
 	if _, err := a.ExchangeAuthCode(code, acceptAll); err != nil {
 		t.Errorf("E16 an app whose code was on its way fetches its access: %v", err)
 	}
-	if err := LookedAt(a.Accounts, "zz-never"); err != nil && !errors.Is(err, ErrNotFound) {
+	if err := LookedAt(a.Accounts, "zz-never", time.Now().Add(time.Minute)); err != nil && !errors.Is(err, ErrNotFound) {
 		t.Errorf("an app that never was is looked at: %v", err)
 	}
+}
+
+// TestAPlaceWhoseAppsAreAllLookedAtTakesNoMore: until the time for an answer is over. No other
+// app goes for the next one, of that place or of another.
+func TestAPlaceWhoseAppsAreAllLookedAtTakesNoMore(t *testing.T) { // ORG-AC15, E16
+	t.Parallel()
+	a := apps{sharedDB(t), t, map[string]string{}}
+	const crowd, most = "203.0.113.9", 3
+	a.registers("198.51.100.1", "elsewhere", most)
+	for _, name := range []string{"one", "two", "three"} {
+		a.registers(crowd, name, most)
+	}
+	looks := func(name string, until time.Duration) {
+		t.Helper()
+		if err := LookedAt(a.Accounts, a.ids[name], time.Now().Add(until)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, name := range []string{"one", "two", "three"} {
+		looks(name, time.Minute)
+	}
+	for range 2 {
+		if c, err := RegisterFrom(a.Accounts, crowd, "next", []string{"https://claude.example/cb"}, nil, most); !errors.Is(err, ErrPlaceFull) || c.ID != "" {
+			t.Errorf("E16 each app of the place is being looked at, and the next is %+v, %v", c, err)
+		}
+	}
+	a.are("with each of them looked at", "elsewhere", "one", "three", "two")
+	var n int
+	if err := a.DB().QueryRow("SELECT count(*) FROM oauth_clients").Scan(&n); err != nil || n != 4 {
+		t.Errorf("E16 the one that was refused is kept: there are %d, %v", n, err)
+	}
+	a.registers("198.51.100.1", "another place", most)
+
+	// The time to answer is over for one: it goes, and no older one that is still looked at.
+	looks("two", -time.Minute)
+	a.registers(crowd, "next", most)
+	a.are("after the time of one", "another place", "elsewhere", "next", "one", "three")
 }
 
 // TestManyAppsRegisterFromOnePlaceAtTheSameMoment: the number holds then too.
@@ -118,14 +155,17 @@ func TestTheRoundKeepsAnAppThatIsBeingLetIn(t *testing.T) { // ORG-AC15, E16
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, name := range []string{"forgotten", "half", "open"} {
+	for _, name := range []string{"forgotten", "half", "open", "looked at before"} {
 		a.registers("203.0.113.9", name, 100)
 	}
 	if _, err := a.conn().Exec("UPDATE oauth_clients SET created_at = ?", "2020-01-01 00:00:00"); err != nil {
 		t.Fatal(err)
 	}
 	newCode(t, Of(a.Accounts, "one"), OAuthClient{ID: a.ids["half"], RedirectURIs: []string{"https://claude.example/cb"}}, ada.ID, nil)
-	if err := LookedAt(a.Accounts, a.ids["open"]); err != nil {
+	if err := LookedAt(a.Accounts, a.ids["open"], time.Now().Add(time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+	if err := LookedAt(a.Accounts, a.ids["looked at before"], time.Now().Add(-time.Minute)); err != nil {
 		t.Fatal(err)
 	}
 	a.registers("203.0.113.9", "new", 100)
@@ -150,7 +190,7 @@ func TestAnAppThatCanNotBeKeptIsNone(t *testing.T) { // E15
 			_, err := RegisterFrom(a.Accounts, "203.0.113.9", "new", []string{"https://claude.example/cb"}, nil, 3)
 			return err
 		},
-		"looking at it": func() error { return LookedAt(a.Accounts, a.ids["old-2"]) },
+		"looking at it": func() error { return LookedAt(a.Accounts, a.ids["old-2"], time.Now().Add(time.Minute)) },
 	} {
 		var err error
 		if n := q.Each(t, func() { err = do() }, func(refused string) {
