@@ -40,6 +40,8 @@ var (
 	ErrNoMember        = errors.New("this person is not a member of the organization")
 	ErrAlreadyMember   = errors.New("this person is a member already")
 	ErrForSomebodyElse = errors.New("this invite was sent to another address")
+	ErrMayNot          = errors.New("this person may not do this in the organization")
+	ErrOwnersOnly      = errors.New("only an owner may do this")
 	ErrAddressTaken    = errors.New("this address belongs to a form or a waitlist already")
 )
 

@@ -62,8 +62,9 @@ func (m *Main) MembershipsOf(userID string) ([]Membership, error) {
 }
 
 // SetRole gives a member another role. The invites they sent and could not send with the new
-// one end. The last owner stays one: ErrLastOwner. Who may do this is asked elsewhere.
-func (m *Main) SetRole(organization, userID string, role Role) error {
+// one end. The last owner stays one: ErrLastOwner. by is the account that asks: an owner, or an
+// admin for whom is none and does not become one (ErrOwnersOnly). For anybody else it is ErrMayNot.
+func (m *Main) SetRole(organization, userID string, role Role, by string) error {
 	switch role {
 	case Owner, Admin, Member:
 	default:
@@ -81,7 +82,8 @@ func (m *Main) SetRole(organization, userID string, role Role) error {
 
 // RemoveMember takes somebody out of an organization, themselves or another. Their tokens,
 // connected apps and invites there end in the same write. The last owner stays: ErrLastOwner.
-func (m *Main) RemoveMember(organization, userID string) error {
+// by is the account that asks, as with SetRole, or whoever leaves.
+func (m *Main) RemoveMember(organization, userID, by string) error {
 	res, err := m.db.Exec("DELETE FROM members WHERE organization_id = ? AND user_id = ?", organization, userID)
 	if err != nil {
 		return failed("remove member", err)

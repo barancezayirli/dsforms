@@ -24,8 +24,9 @@ type filled struct {
 	*world
 	ada, omar, mia          access.User
 	id                      string // the organization of ada, omar, who is an admin with everything, and nobody else
-	token, invite           string
+	token, forNew           string // forNew invites eve, who has no account
 	inviteID, code, toShare string
+	toMia                   string // the id of toShare
 	client                  string
 	reset, change, waiting  string // links of ada, and of somebody who is not verified
 }
@@ -48,10 +49,16 @@ func aFilledOne(t *testing.T) *filled {
 	_, _, err = w.SignUp("gone@x.example", passphrase, "2027-01", noon.Add(time.Second))
 	w.must(err)
 	w.now = noon.Add(time.Second)
+	lea := w.account("lea")
+	w.joins(f.id, f.ada, lea, service.Member)
+	w.must(w.RemoveMember(f.id, lea.ID, lea.ID))
 	f.toShare = w.invites(f.id, f.omar, f.mia.Username, service.Member)
-	_, invite, err := w.CreateInvite(service.Invite{Organization: f.id, Email: "eve@x.example", Role: service.Member, By: f.ada.ID, Until: noon.Add(time.Hour)})
+	shared, err := w.LookAtInvite(f.toShare)
 	w.must(err)
-	f.inviteID = invite.ID
+	f.toMia = shared.ID
+	raw, invite, err := w.CreateInvite(service.Invite{Organization: f.id, Email: "eve@x.example", Role: service.Member, By: f.ada.ID, Until: noon.Add(time.Hour)})
+	w.must(err)
+	f.forNew, f.inviteID = raw, invite.ID
 	w.must(w.AddAddress(f.id, service.AForm, "f1"))
 	w.except(f.id, planForms(9), noon, "a friend")
 	w.must(w.CopyTally(f.id, "2027-03", service.Tally{Accepted: 1, Held: 1}))
@@ -80,6 +87,8 @@ func reading() map[string]dbfail.Method[*filled] {
 		"MembershipsOf":       func(f *filled) error { return second(f.MembershipsOf(f.ada.ID)) },
 		"LastUsed":            func(f *filled) error { return second(f.LastUsed(f.ada.ID)) },
 		"Invites":             func(f *filled) error { return second(f.Invites(f.id)) },
+		"InvitesTo":           func(f *filled) error { return second(f.InvitesTo(f.mia.ID)) },
+		"Leavers":             func(f *filled) error { return second(f.Leavers(f.id)) },
 		"LookAtInvite":        func(f *filled) error { return second(f.LookAtInvite(f.toShare)) },
 		"OrganizationAt":      func(f *filled) error { return second(f.OrganizationAt("f1")) },
 		"Plans":               func(f *filled) error { return second(f.Plans()) },
@@ -120,14 +129,18 @@ func writing() map[string]dbfail.Method[*filled] {
 		"CreateOrganization": func(f *filled) error { return second(f.CreateOrganization("New", f.ada.ID)) },
 		"RenameOrganization": func(f *filled) error { return f.RenameOrganization(f.id, "Another") },
 		"PutOnPlan":          func(f *filled) error { return f.PutOnPlan(f.id, small) },
-		"SetRole":            func(f *filled) error { return f.SetRole(f.id, f.omar.ID, service.Member) },
-		"RemoveMember":       func(f *filled) error { return f.RemoveMember(f.id, f.omar.ID) },
+		"SetRole":            func(f *filled) error { return f.SetRole(f.id, f.omar.ID, service.Member, f.ada.ID) },
+		"RemoveMember":       func(f *filled) error { return f.RemoveMember(f.id, f.omar.ID, f.ada.ID) },
 		"SetLastUsed":        func(f *filled) error { return f.SetLastUsed(f.id, f.omar.ID) },
 		"CreateInvite": func(f *filled) error {
 			return third(f.CreateInvite(service.Invite{Organization: f.id, Email: "new@x.example", Role: service.Admin, By: f.omar.ID, Until: noon.Add(time.Hour)}))
 		},
 		"TakeBackInvite": func(f *filled) error { return second(f.TakeBackInvite(f.id, f.inviteID, f.ada.ID)) },
 		"Join":           func(f *filled) error { return second(f.Join(f.toShare, f.mia.ID)) },
+		"JoinInvited":    func(f *filled) error { return second(f.JoinInvited(f.toMia, f.mia.ID)) },
+		"DeclineInvite":  func(f *filled) error { return f.DeclineInvite(f.toMia, f.mia.ID) },
+		"JoinAnew":       func(f *filled) error { return third(f.JoinAnew(f.forNew, "another passphrase", "2027-02")) },
+		"LeaverDone":     func(f *filled) error { return f.LeaverDone(f.id, "lea@x.example") },
 		"AddAddress":     func(f *filled) error { return f.AddAddress(f.id, service.AForm, "f2") },
 		"AddressGone":    func(f *filled) error { return f.AddressGone(f.id, "f1") },
 		"SetPlan": func(f *filled) error {

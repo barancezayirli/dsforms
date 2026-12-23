@@ -42,6 +42,8 @@ export interface Hosted extends App {
   session(email: string): string;
   /** Gives somebody another role in an organization while the service runs, which nobody tells it. */
   becomes(email: string, organization: string, role: Role): void;
+  /** Puts somebody who has an account into an organization while the service runs, as if they had just joined. */
+  fills(organization: string, email: string): void;
 }
 
 /** Fills an empty folder, and says what is in it. */
@@ -83,16 +85,21 @@ export async function startHosted(holds: Holds, { env, ...options }: Omit<StartO
     id,
     at: (organization: string, path = '/admin') => `/o/${id(organization)}${path}`,
     session: (email: string) => found(made.sessions, email, 'person'),
-    becomes: (email: string, organization: string, role: Role) => {
-      const db = new DatabaseSync(join(app.folder, 'hosted', 'service.db'), { timeout: 5_000 });
-      try {
-        const { changes } = db.prepare('UPDATE members SET role = ? WHERE organization_id = ? AND user_id = (SELECT id FROM users WHERE username = ?)').run(role, id(organization), email);
-        if (changes !== 1) throw new Error(`${email} is not in ${organization}`);
-      } finally {
-        db.close();
-      }
-    },
+    becomes: (email: string, organization: string, role: Role) =>
+      changesOne(app, `${email} is not in ${organization}`, 'UPDATE members SET role = ? WHERE organization_id = ? AND user_id = (SELECT id FROM users WHERE username = ?)', role, id(organization), email),
+    fills: (organization: string, email: string) =>
+      changesOne(app, `there is nobody ${email}`, "INSERT INTO members (organization_id, user_id, role, since) SELECT ?, id, 'member', datetime('now') FROM users WHERE username = ?", id(organization), email),
   });
+}
+
+/** Changes one row of the main database beside the service, which nobody tells it. */
+function changesOne(app: App, otherwise: string, change: string, ...values: string[]) {
+  const db = new DatabaseSync(join(app.folder, 'hosted', 'service.db'), { timeout: 5_000 });
+  try {
+    if (db.prepare(change).run(...values).changes !== 1) throw new Error(otherwise);
+  } finally {
+    db.close();
+  }
 }
 
 interface OfTheService {
@@ -117,17 +124,18 @@ export const two: Holds = {
   alone: ['jon@example.com'],
 };
 
-/**
- * What only the hosted service has. The lists of an install leave these out (pages.spec.ts and no-script.spec.ts), and
- * accounts.spec.ts comes to each of them on the service, so what is added here is looked for there.
- */
-export const onlyOnTheService: {
+interface OnlyThere {
   pages: string[];
   posts: string[];
   templates: string[];
   /** What a template that both have says there alone, and which of its fields can be wrong there alone. */
   partsOf: Record<string, { says: string[]; wrong?: string[] }>;
-} = {
+  /** Files of internal/hosted whose sentences the spec looks for. */
+  sentences: (file: string) => boolean;
+}
+
+/** Of the accounts: accounts.spec.ts comes to each of them. */
+export const ofAccounts: OnlyThere = {
   pages: ['/signup', '/forgot', '/verify', '/verify/done', '/reset/done', '/address/done', '/verify/', '/verify/{secret}', '/reset/', '/reset/{secret}', '/address/', '/address/{secret}'],
   posts: ['/signup', '/forgot', '/verify/again', '/admin/account/email', '/verify/', '/verify/{secret}', '/reset/', '/reset/{secret}', '/address/', '/address/{secret}'],
   templates: ['signup.html', 'forgot.html', 'reset.html', 'account_state.html', 'icons_hosted.html'],
@@ -135,7 +143,45 @@ export const onlyOnTheService: {
     'login.html': { says: ['Email', 'Forgot your password?', 'Create an account', 'Just signed up? Open the link in our email first.'] },
     'account.html': { says: ['Email', 'We send a link to the new address first.', 'Change email'], wrong: ['email', 'email_password'] },
   },
+  sentences: (file) => !ofOrganizations.sentences(file),
 };
+
+/** Of the organizations and their people: organizations.spec.ts comes to each. What is built for them is added here. */
+export const ofOrganizations: OnlyThere = {
+  pages: ['/admin/organization', '/admin/organizations/new', '/admin/members', '/admin/members/invite', '/invite', '/invite/{secret}'],
+  posts: [
+    '/admin/organization', '/admin/organization/leave', '/admin/organizations/new', '/admin/members/invite', '/admin/members/{id}/role', '/admin/members/{id}/remove',
+    '/admin/members/invites/{id}/again', '/admin/members/invites/{id}/back', '/invite',
+  ],
+  templates: [],
+  partsOf: { 'base.html': { says: ['Organization', 'Members'] } },
+  sentences: (file) => /(people|invite|organization|member)s?\.go$/.test(file),
+};
+
+/** What only the hosted service has. The lists of an install leave these out (pages.spec.ts and no-script.spec.ts). */
+export const onlyOnTheService: Omit<OnlyThere, 'sentences'> = {
+  pages: [...ofAccounts.pages, ...ofOrganizations.pages],
+  posts: [...ofAccounts.posts, ...ofOrganizations.posts],
+  templates: [...ofAccounts.templates, ...ofOrganizations.templates],
+  partsOf: { ...ofAccounts.partsOf, ...ofOrganizations.partsOf },
+};
+
+/** Which of the addresses on a list were not among what a browser asked for: `/verify/done` is no secret. */
+export function notAsked(list: string[], paths: string[]): string[] {
+  const here = (route: string, path: string) => new RegExp(`^${route.replace(/\{\w+\}/g, '[^/]+')}$`).test(path.replace(/^\/o\/[^/]+/, ''));
+  const is = (path: string) => list.find((route) => route === path.replace(/^\/o\/[^/]+/, '')) ?? list.find((route) => here(route, path));
+  const came = new Set(paths.map(is));
+  return list.filter((route) => !came.has(route));
+}
+
+/** Each address that a browser leads somebody to, and each form that it sends. */
+export function navigations(context: BrowserContext): { method: string; path: string }[] {
+  const asked: { method: string; path: string }[] = [];
+  context.on('request', (r) => {
+    if (r.isNavigationRequest()) asked.push({ method: r.method(), path: new URL(r.url()).pathname });
+  });
+  return asked;
+}
 
 /** Mia is a member of an organization with nothing in it, and of one with a form and a waitlist that nobody has written to. */
 export const nothingYet: Holds = {

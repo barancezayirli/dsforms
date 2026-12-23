@@ -101,7 +101,7 @@ func TestAUseThatCanNotBeKeptIsLogged(t *testing.T) { // ORG-R2, E15
 	w.usedLast("with room again", mia, second)
 
 	// Who is no member any more when the turn comes changes nothing.
-	w.must(w.RemoveMember(second, mia))
+	w.must(w.RemoveMember(second, mia, mia))
 	for _, who := range []string{mia, jon.ID, "nobody"} {
 		w.SetLastUsedLater(second, who)
 	}

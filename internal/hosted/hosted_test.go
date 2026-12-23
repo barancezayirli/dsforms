@@ -666,14 +666,15 @@ func TestWhatIsKeptOfSomebodyEnds(t *testing.T) { // ORG-AC7
 			p.ask("POST", "/admin/account/email", url.Values{"email": {"moved@people.example"}, "email_password": {password}})
 		}
 		p.says("POST", "/forgot", url.Values{"email": {"nobody@people.example"}}, 200, "Check your email")
+		p.invited("an invite", "org", "person", "ivy@people.example", true)
 		filled := 0
 		for _, n := range p.counts() {
 			if n > 0 {
 				filled++
 			}
 		}
-		if filled < 5 { // two of wrong passwords, two of emails, and the browsers that wait
-			t.Fatalf("something is kept in %d places, want 5 or more: %v", filled, p.counts())
+		if filled < 8 { // two of wrong passwords, two of emails, the browsers that wait, and three of invites
+			t.Fatalf("something is kept in %d places, want 8 or more: %v", filled, p.counts())
 		}
 		const days = 3 * 24 * time.Hour
 		p.later(days)

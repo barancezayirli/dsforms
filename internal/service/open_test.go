@@ -105,6 +105,7 @@ func TestWhatTheMainDatabaseHoldsIsThereAfterANewStart(t *testing.T) { // ORG-AC
 
 // TestTheMainDatabaseHasNoTableForMessages: its tables are those of the design (§2). A new
 // one is judged here first: nothing in it may be a word, a sender or an address of a visitor.
+// leavers holds the address of who was a member, until the forms no longer write to it.
 func TestTheMainDatabaseHasNoTableForMessages(t *testing.T) { // ORG-AC29
 	t.Parallel()
 	w := bare(t)
@@ -119,7 +120,7 @@ func TestTheMainDatabaseHasNoTableForMessages(t *testing.T) { // ORG-AC29
 	}
 	w.must(rows.Err())
 	want := append([]string{"email_links", "terms_accepted", "organizations", "members", "invites",
-		"addresses", "plans", "exceptions", "usage"}, access.Tables...)
+		"addresses", "plans", "exceptions", "usage", "leavers"}, access.Tables...)
 	slices.Sort(want)
 	if !slices.Equal(got, want) {
 		t.Errorf("ORG-AC29 the main database has the tables %q, want %q", got, want)
@@ -422,7 +423,7 @@ func TestACorrectedRuleReachesADatabaseThatIsThere(t *testing.T) { // ORG-AC13, 
 					<-begin
 					m, err := service.Open(w.dir)
 					if err == nil {
-						if err = m.RemoveMember(id, ada.ID); errors.Is(err, service.ErrLastOwner) {
+						if err = m.RemoveMember(id, ada.ID, ada.ID); errors.Is(err, service.ErrLastOwner) {
 							err = nil
 						} else {
 							err = fmt.Errorf("after a start the last owner is removed: %v", err)

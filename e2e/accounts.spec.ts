@@ -1,9 +1,9 @@
-import type { BrowserContext, Page } from '@playwright/test';
-import { expect, onlyOnTheService, passphrase, test as ofTheService, type Hosted } from './support/hosted.ts';
+import type { Page } from '@playwright/test';
+import { expect, navigations, notAsked, ofAccounts, passphrase, test as ofTheService, type Hosted } from './support/hosted.ts';
 import { keptMail, silentMail, type KeptMail } from './support/mailserver.ts';
 import { main } from './support/parts.ts';
 import { canBeWrong, wordsOf, wordsOfTheService, wordsOn } from './support/program.ts';
-import { tabTo } from './support/read.ts';
+import { tabInto, tabTo } from './support/read.ts';
 import { looksRight } from './support/state.ts';
 
 // The accounts of the hosted service in a browser (ORG-R1 to R4): each state as it is drawn (auth.signup, auth.verify,
@@ -304,12 +304,7 @@ const unseen: Record<string, string> = {
 test('GRD-R11, ORG-AC34: every page, form and sentence that only the service has is come to', async ({ page, browser, hosted, mail, allowStatus }) => {
   test.slow();
   allowStatus(429);
-  const [asked, seen]: [{ method: string; path: string }[], Record<string, string>] = [[], {}];
-  const watched = (context: BrowserContext) =>
-    context.on('request', (r) => {
-      if (r.isNavigationRequest()) asked.push({ method: r.method(), path: new URL(r.url()).pathname });
-    });
-  watched(page.context());
+  const [asked, seen] = [navigations(page.context()), {} as Record<string, string>];
   /** Keeps what the page says, which is this template. */
   const look = async (template: string, on = page) => (seen[template] = (seen[template] ?? '') + (await wordsOn(on)));
   const buttons: { title: string; narrower: number; below: number }[] = [];
@@ -427,22 +422,18 @@ test('GRD-R11, ORG-AC34: every page, form and sentence that only the service has
   expect(buttons.filter((b) => b.narrower), 'buttons that are not as wide as the text of their card').toEqual([]);
   expect(new Set(buttons.map((b) => b.below)).size, `one gap above the button of every state: ${JSON.stringify(buttons)}`).toBe(1);
 
-  const here = (route: string, path: string) => new RegExp(`^${route.replace(/\{\w+\}/g, '[^/]+')}$`).test(path.replace(/^\/o\/[^/]+/, ''));
-  const all = onlyOnTheService;
-  /** The first address on the list that a path is: `/verify/done` is no secret. */
-  const is = (list: string[], path: string) => list.find((route) => route === path) ?? list.find((route) => here(route, path));
   const [opened, sent] = ['GET', 'POST'].map((method) => asked.filter((a) => a.method === method).map((a) => a.path));
-  expect(all.pages.filter((route) => !opened!.some((path) => is(all.pages, path) === route)), 'pages that nobody opened').toEqual([]);
-  expect(all.posts.filter((route) => !sent!.some((path) => is(all.posts, path) === route)), 'forms that nobody sent').toEqual([]);
+  expect(notAsked(ofAccounts.pages, opened!), 'pages that nobody opened').toEqual([]);
+  expect(notAsked(ofAccounts.posts, sent!), 'forms that nobody sent').toEqual([]);
 
   const saysAll = (file: string, words: string[], wrong: string[]) => {
     expect(words.filter((w) => !(seen[file] ?? '').includes(w)), `words of templates/${file} that were not seen`).toEqual([]);
     expect(wrong.filter((name) => !(seen[file] ?? '').includes(`${name}-error`)), `fields of templates/${file} that were never wrong`).toEqual([]);
   };
-  for (const file of all.templates.filter((f) => f !== 'icons_hosted.html')) saysAll(file, wordsOf(file), canBeWrong(file));
-  for (const [file, { says, wrong = [] }] of Object.entries(all.partsOf)) saysAll(file, says, wrong);
+  for (const file of ofAccounts.templates.filter((f) => f !== 'icons_hosted.html')) saysAll(file, wordsOf(file), canBeWrong(file));
+  for (const [file, { says, wrong = [] }] of Object.entries(ofAccounts.partsOf)) saysAll(file, says, wrong);
   const everything = Object.values(seen).join(' ');
-  expect(wordsOfTheService().filter((words) => !everything.includes(words) && !(words in unseen)), 'sentences of internal/hosted that were not seen').toEqual([]);
+  expect(wordsOfTheService(ofAccounts.sentences).filter((words) => !everything.includes(words) && !(words in unseen)), 'sentences of internal/hosted that were not seen').toEqual([]);
 });
 
 ofTheService.describe('with a mail server that says nothing', () => {
@@ -492,8 +483,7 @@ test('ORG-AC1: somebody signs up with the keyboard alone', async ({ page }) => {
   await page.keyboard.type(chosen);
   await page.keyboard.press('Tab');
   const box = main(page).getByRole('checkbox');
-  for (let n = 0; n < 5 && !(await box.evaluate((el) => el === document.activeElement)); n++) await page.keyboard.press('Tab');
-  await expect(box).toBeFocused();
+  await tabInto(page, box);
   await page.keyboard.press('Space');
   await expect(box).toBeChecked();
   await tabTo(page, /^Create account$/);

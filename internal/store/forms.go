@@ -195,3 +195,11 @@ func (s *Store) DeleteForm(id string) error {
 	}
 	return nil
 }
+
+// FormsTelling is the forms whose new messages go to a mailbox, however its address is typed
+// there, in the order of Forms.
+func (s *Store) FormsTelling(email string) ([]Form, error) { panic("todo") }
+
+// StopTelling takes an address off every form whose new messages go to it, and gives those
+// forms, as FormsTelling did. They send no email from then on.
+func (s *Store) StopTelling(email string) ([]Form, error) { panic("todo") }

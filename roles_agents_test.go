@@ -225,7 +225,7 @@ func TestTheAgentOfWhoeverIsRemovedLearnsNothing(t *testing.T) { // ORG-AC14, E2
 	if said := h.asks(token, "list_forms", nil); !strings.Contains(said, "zz-acme-f") {
 		t.Fatalf("while she is an admin her agent is told %.300s", said)
 	}
-	if err := h.main.RemoveMember(h.acme, h.mia.ID); err != nil {
+	if err := h.main.RemoveMember(h.acme, h.mia.ID, h.ada.ID); err != nil {
 		t.Fatal(err)
 	}
 	kept := h.acmeKept()
@@ -252,7 +252,7 @@ func TestWhoeverIsRemovedWhileTheyAskIsNobody(t *testing.T) { // ORG-AC14, E2
 	people, asked := h.main.For(h.acme), 0
 	verify := verifyMCPToken(people, ratelimit.NewLoginGuard(5, time.Minute, time.Now), func(userID string) (roles.Who, error) {
 		if asked++; asked == 1 {
-			if err := h.main.RemoveMember(h.acme, userID); err != nil {
+			if err := h.main.RemoveMember(h.acme, userID, h.ada.ID); err != nil {
 				t.Fatal(err)
 			}
 		}

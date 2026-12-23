@@ -184,7 +184,7 @@ func TestATokenThatIsNoneOfTheirs(t *testing.T) { // ORG-AC9, ORG-AC14, E2
 		}
 	}
 	must(http.StatusOK, "while its person is a member")
-	if err := h.main.RemoveMember(h.box, h.mia.ID); err != nil {
+	if err := h.main.RemoveMember(h.box, h.mia.ID, h.ben.ID); err != nil {
 		t.Fatal(err)
 	}
 	must(http.StatusUnauthorized, "after its person was removed")

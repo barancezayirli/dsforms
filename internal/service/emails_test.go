@@ -116,7 +116,7 @@ func TestAnInviteReachesTheMailboxHoweverItIsTyped(t *testing.T) { // ORG-AC14, 
 				is(t, fmt.Sprintf("L3 %q joins by an invite for %q", signedUp[0], typed[0]), err, nil)
 				_, _, err = invited(typed[0])
 				is(t, fmt.Sprintf("L3 the member %q is invited as %q", signedUp[0], typed[0]), err, service.ErrAlreadyMember)
-				if err := w.RemoveMember(id, who.ID); err != nil {
+				if err := w.RemoveMember(id, who.ID, who.ID); err != nil {
 					t.Errorf("L3 %v", err)
 				}
 			}

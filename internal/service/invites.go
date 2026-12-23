@@ -139,3 +139,20 @@ func (m *Main) Join(raw, userID string) (Membership, error) {
 	}
 	return joined, nil
 }
+
+// InvitesTo is those that wait for somebody's verified email, the oldest first.
+func (m *Main) InvitesTo(userID string) ([]Invite, error) { panic("todo") }
+
+// JoinInvited is Join for an invite that is asked for by its id: ErrNotFound for whoever it
+// was not sent to, as for one that never was.
+func (m *Main) JoinInvited(id, userID string) (Membership, error) { panic("todo") }
+
+// DeclineInvite ends an invite that was sent to somebody, who says no.
+func (m *Main) DeclineInvite(id, userID string) error { panic("todo") }
+
+// JoinAnew makes an account for the address an invite was sent to, verified as the link
+// shows whose mailbox it is, and a member, in one write. An account that waits there makes
+// room; one that is verified stays as it is: ErrEmailTaken.
+func (m *Main) JoinAnew(raw, password, terms string) (access.User, Membership, error) {
+	panic("todo")
+}

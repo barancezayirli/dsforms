@@ -39,7 +39,7 @@ func aWorld(t *testing.T) *world {
 		}
 	}
 
-	must(s.CreateForm(Form{ID: "f1", Name: "Contact"}))
+	must(s.CreateForm(Form{ID: "f1", Name: "Contact", EmailTo: "ada@example.com"}))
 	must(s.CreateForm(Form{ID: "f2", Name: "Orders"}))
 	seen := time.Now().Add(-3 * time.Hour)
 	for i := range 3 {
@@ -107,6 +107,7 @@ func reads() map[string]func(w *world) (any, error) {
 		"ListFilterRules":          func(w *world) (any, error) { return w.ListFilterRules() },
 		"GetForm":                  func(w *world) (any, error) { return w.GetForm("f1") },
 		"ListForms":                func(w *world) (any, error) { return w.ListForms(all) },
+		"FormsTelling":             func(w *world) (any, error) { return w.FormsTelling("ada@example.com") },
 		"Forms":                    func(w *world) (any, error) { return w.Forms(all) },
 		"NewestHeld":               func(w *world) (any, error) { return w.NewestHeld() },
 		"HeldSubmissions":          func(w *world) (any, error) { return w.HeldSubmissions(all, 9, 0) },
@@ -159,6 +160,7 @@ func methods() map[string]dbfail.Method[*world] {
 		"DeleteFilterRule":   func(w *world) error { return second(w.DeleteFilterRule(w.rule)) },
 		"CreateForm":         func(w *world) error { return w.CreateForm(Form{ID: "f3", Name: "New"}) },
 		"UpdateForm":         func(w *world) error { return w.UpdateForm(Form{ID: "f1", Name: "Renamed"}) },
+		"StopTelling":        func(w *world) error { return second(w.StopTelling("ada@example.com")) },
 		"DeleteForm":         func(w *world) error { return w.DeleteForm("f1") },
 		"ClearShownHeld":     func(w *world) error { return third(w.ClearShownHeld(w.mark)) },
 		"ClearHeld":          func(w *world) error { return second(w.ClearHeld(HeldFilter{Forms: all}, 3)) },

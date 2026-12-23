@@ -65,9 +65,9 @@ func TestTheOneUsedLastIsOneTheyAreStillIn(t *testing.T) { // ORG-AC14, ORG-AC9
 	w, mia, first, second, third := inBoth(t)
 	w.must(w.SetLastUsed(third, mia))
 	w.must(w.SetLastUsed(second, mia))
-	w.must(w.RemoveMember(second, mia))
+	w.must(w.RemoveMember(second, mia, mia))
 	w.usedLast("removed from the one used last", mia, third)
-	w.must(w.RemoveMember(third, mia))
+	w.must(w.RemoveMember(third, mia, mia))
 	w.usedLast("removed from both", mia, first)
 }
 
@@ -93,7 +93,7 @@ func TestOnlyAMemberUsesAnOrganization(t *testing.T) { // ORG-AC9, ORG-AC14
 	w, mia, first, second, _ := inBoth(t)
 	jon := w.account("jon")
 	w.must(w.SetLastUsed(first, mia))
-	w.must(w.RemoveMember(second, mia))
+	w.must(w.RemoveMember(second, mia, mia))
 	for what, tc := range map[string][2]string{
 		"who was removed":       {second, mia},
 		"who never was in it":   {first, jon.ID},
