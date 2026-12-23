@@ -1,4 +1,5 @@
 import type { Page } from '@playwright/test';
+import { pixels } from './support/drawn.ts';
 import { open } from './support/open.ts';
 import { pages } from './support/pages.ts';
 import { signIn } from './support/signin.ts';
@@ -32,22 +33,6 @@ test.describe('a page without a menu', () => {
   }
 });
 
-/** What the window shows, as the colour of each pixel of some rows of them: `at` gives the left end, the height and the width of each. */
-async function pixels(page: Page, at: { x: number; y: number; width: number }[]): Promise<number[][][]> {
-  const picture = (await page.screenshot()).toString('base64');
-  return page.evaluate(async ({ picture, at }) => {
-    const drawn = await createImageBitmap(new Blob([Uint8Array.from(atob(picture), (c) => c.charCodeAt(0))], { type: 'image/png' }));
-    const canvas = document.createElement('canvas');
-    [canvas.width, canvas.height] = [drawn.width, drawn.height];
-    const look = canvas.getContext('2d', { willReadFrequently: true })!;
-    look.drawImage(drawn, 0, 0);
-    return at.map(({ x, y, width }) => {
-      const { data } = look.getImageData(x, y, width, 1);
-      return Array.from({ length: width }, (_, i) => [...data.subarray(i * 4, i * 4 + 3)]);
-    });
-  }, { picture, at });
-}
-
 const differ = (a: number[], b: number[]) => a.reduce((sum, one, i) => sum + Math.abs(one - b[i]), 0) > 12;
 
 /** The rows of a table, the head first, each with where the line under it is drawn: how far from the left side of the row it begins and ends. */
@@ -60,7 +45,7 @@ async function lines(page: Page, which: number) {
     }));
   const out = [];
   for (const { x, width, foot, ...row } of rows) {
-    const [ground, ...feet] = await pixels(page, [foot - 5, foot - 2, foot - 1, foot].map((y) => ({ x, y, width })));
+    const [ground, ...feet] = await pixels(page, [foot - 5, foot - 2, foot - 1, foot].map((y) => ({ x, y, width, height: 1 })));
     const found = feet.map((pixel) => ({ start: pixel.findIndex((c, i) => differ(c, ground[i])), end: pixel.findLastIndex((c, i) => differ(c, ground[i])) }));
     out.push({ ...row, width, ...found.reduce((a, b) => (b.end - b.start > a.end - a.start ? b : a)) });
   }
@@ -92,7 +77,7 @@ test('T7: a row that is pointed at or picked has round corners', async ({ page, 
     const row = page.getByRole('main').locator('tbody tr').filter({ has: page.locator(`a${link}`) });
     if (path === '/admin') await row.hover();
     const box = (await row.boundingBox())!;
-    const [edge] = await pixels(page, [{ x: Math.ceil(box.x), y: Math.ceil(box.y), width: 40 }]);
+    const [edge] = await pixels(page, [{ x: Math.ceil(box.x), y: Math.ceil(box.y), width: 40, height: 1 }]);
     expect(edge[30].join(), `${path}: the row is marked, and its corner is not`).not.toBe(edge[0].join());
   }
 });

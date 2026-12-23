@@ -1,6 +1,7 @@
 import { DatabaseSync } from 'node:sqlite';
 import { join } from 'node:path';
 import { test as base, type Browser, type BrowserContext, type Page, type Request } from '@playwright/test';
+import { fill, type Full } from './full.ts';
 import { startApp, type App, type StartOptions } from './app.ts';
 import { silentMail } from './mailserver.ts';
 import { seed, type Seeded } from './seed.ts';
@@ -10,6 +11,7 @@ export { expect } from '@playwright/test';
 export interface Apps {
   /**
    * The built program, one per worker, for the tests that only read. One that adds to it fails: it uses `ownApp`.
+   * It is filled by `seed` before the first of them, so that none finds more or less in it than another.
    * It alone has a mail server, which never answers, so the email that `seed` sends is on its way in every test.
    */
   app: App;
@@ -17,11 +19,17 @@ export interface Apps {
   emptyApp: App;
   /** What `seed` made in `app`, once per worker. */
   seeded: Seeded;
+  /** One that `fill` has filled, and what is in it. It has no mail server. */
+  full: { app: App; d: Full };
 }
 
 export interface Own {
   /** A new install for this test alone, which may change it. `test.use(inOwnApp)` opens the pages there. */
   ownApp: App;
+  /** Settings of `ownApp`, for `test.use`. */
+  ownEnv: StartOptions['env'];
+  /** Starts one more of those, with other settings if need be. */
+  startOwn(env?: StartOptions['env']): Promise<App>;
 }
 
 export interface Allows {
@@ -33,33 +41,56 @@ export interface Allows {
   allowStatus(status: number): void;
 }
 
-async function run(use: (app: App) => Promise<void>, mail?: StartOptions['mail']): Promise<void> {
+function built(): string {
   const binary = process.env.E2E_BINARY;
   if (!binary) throw new Error('no built program: playwright.config.ts builds it before the run (support/build.ts)');
-  const app = await startApp({ binary, mail });
+  return binary;
+}
+
+async function run(use: (app: App) => Promise<void>, mail?: StartOptions['mail']): Promise<void> {
+  const app = await startApp({ binary: built(), mail });
   await use(app);
   await app.stop();
 }
 
+/** What is in each table: how many rows, and all that is written in them. */
+type Contents = Record<string, { rows: number; all: string }>;
+
 /**
- * How many rows each table has, which signing in and reading must not change. So sessions are left out, and the search
- * index's own tables, which are written again when a message is marked as read.
+ * What an app holds, which signing in and reading must not change. So sessions are left out, and the search index's own
+ * tables. Of the emails on their way only the number counts: the program itself writes down how each one goes.
  */
-function rows(app: App): Record<string, number> {
+function contents(app: App): Contents {
   const db = new DatabaseSync(join(app.folder, 'app.db'), { readOnly: true });
   try {
     const tables = db.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' AND name <> 'sessions' AND name NOT LIKE '%_fts%'").all();
-    return Object.fromEntries(tables.map(({ name }) => [name, Number(db.prepare(`SELECT count(*) AS n FROM "${name}"`).get()!.n)]));
+    return Object.fromEntries(tables.map(({ name }) => {
+      const all = db.prepare(`SELECT * FROM "${name}"`).all();
+      return [name, { rows: all.length, all: name === 'deliveries' ? '' : JSON.stringify(all) }];
+    }));
   } finally {
     db.close();
   }
 }
 
-/** The apps that a worker's tests share, each with the rows it should have. */
-type Shared = Map<App, Record<string, number>>;
+/**
+ * Keeps every message of an app that tests share as new or as read as it was made. Opening one is reading, which any of
+ * them may do, and it would be read for the next test: the program marks it, and the mark is dropped.
+ */
+function keepUnread(app: App): void {
+  const db = new DatabaseSync(join(app.folder, 'app.db'), { timeout: 5_000 });
+  try {
+    db.exec('CREATE TRIGGER shared_by_tests BEFORE UPDATE OF read ON submissions BEGIN SELECT RAISE(IGNORE); END');
+  } finally {
+    db.close();
+  }
+}
+
+/** The apps that a worker's tests share, each with what it should hold. */
+type Shared = Map<App, Contents>;
 
 async function share(app: App, shared: Shared, use: (app: App) => Promise<void>): Promise<void> {
-  shared.set(app, rows(app));
+  shared.set(app, contents(app));
   await use(app);
   shared.delete(app);
 }
@@ -135,27 +166,47 @@ function watch(browser: Browser): Watching {
  *
  * What went wrong before a test counts against that test, the first to end after it.
  *
- * A test that adds to or removes from an app that others share fails too, whichever way it did.
+ * A test that changes what is in an app that others share fails too, whichever way it did. Opening a message is no change
+ * there: it stays new.
  *
  * `page.goto('/admin')` goes to `app`.
  */
-export const test = base.extend<{ watched: void; unchanged: void; allowed: Set<number> } & Allows & Own, Apps & { watching: Watching; shared: Shared }>({
+export const test = base.extend<{ watched: void; unchanged: void; allowed: Set<number> } & Allows & Own, Apps & { watching: Watching; shared: Shared; appAndSeed: { app: App; d: Seeded } }>({
   shared: [async ({}, use) => use(new Map()), { scope: 'worker' }],
-  app: [async ({ shared }, use) => {
+  appAndSeed: [async ({ shared }, use) => {
     const mail = await silentMail();
     try {
-      await run((app) => share(app, shared, use), mail);
+      await run(async (app) => {
+        const d = await seed(app);
+        keepUnread(app);
+        await share(app, shared, () => use({ app, d }));
+      }, mail);
     } finally {
       await mail.stop();
     }
   }, { scope: 'worker' }],
+  app: [async ({ appAndSeed }, use) => use(appAndSeed.app), { scope: 'worker' }],
   emptyApp: [async ({ shared }, use) => run((app) => share(app, shared, use)), { scope: 'worker' }],
-  seeded: [async ({ app, shared }, use) => {
-    const made = await seed(app);
-    shared.set(app, rows(app));
-    await use(made);
-  }, { scope: 'worker' }],
-  ownApp: async ({}, use) => run(use),
+  seeded: [async ({ appAndSeed }, use) => use(appAndSeed.d), { scope: 'worker' }],
+  full: [async ({ shared, playwright }, use) => run(async (app) => {
+    const request = await playwright.request.newContext({ baseURL: app.url });
+    await request.post('/admin/login', { form: { username: 'admin', password: 'admin' }, maxRedirects: 0 });
+    const d = await fill(app, { request });
+    await request.dispose();
+    keepUnread(app);
+    await share(app, shared, () => use({ app, d }));
+  }), { scope: 'worker' }],
+  startOwn: async ({}, use) => {
+    const started: App[] = [];
+    await use(async (env) => {
+      const app = await startApp({ binary: built(), env });
+      started.push(app);
+      return app;
+    });
+    await Promise.all(started.map((app) => app.stop()));
+  },
+  ownEnv: [undefined, { option: true }],
+  ownApp: async ({ startOwn, ownEnv }, use) => use(await startOwn(ownEnv)),
   baseURL: async ({ app }, use) => use(app.url),
   allowed: async ({}, use) => use(new Set<number>()),
   allowStatus: async ({ allowed }, use) => use((status) => void allowed.add(status)),
@@ -169,9 +220,12 @@ export const test = base.extend<{ watched: void; unchanged: void; allowed: Set<n
     await use();
     const changed: string[] = [];
     for (const [app, had] of shared) {
-      const has = rows(app);
+      const has = contents(app);
       shared.set(app, has); // The next test is not blamed for it.
-      for (const table of Object.keys(has)) if (has[table] !== had[table]) changed.push(`${table}: ${had[table]} rows, now ${has[table]}`);
+      for (const [table, now] of Object.entries(has)) {
+        if (now.rows !== had[table]?.rows) changed.push(`${table}: ${had[table]?.rows} rows, now ${now.rows}`);
+        else if (now.all !== had[table].all) changed.push(`${table}: other contents`);
+      }
     }
     if (changed.length) throw new Error(`this test changed the app that other tests share, so it needs ownApp:\n${changed.join('\n')}`);
   }, { auto: true }],

@@ -88,6 +88,13 @@ test('T2-AC1: a test that adds to the app other tests share fails, and says what
   expect(says).toContain('ownApp');
 });
 
+test('T2-AC1: a test that changes what is in the app other tests share fails, though no row is added', () => {
+  const { status, says } = result('changes what is in the shared app');
+  expect(status).toBe('failed');
+  expect(says).toMatch(/forms: other contents/);
+  expect(says).toContain('ownApp');
+});
+
 for (const [title, why] of [
   ['opens /fine', 'nothing is wrong with it'],
   ['opens /console-warning', 'a warning is not an error'],
@@ -97,6 +104,7 @@ for (const [title, why] of [
   ['opens /piece and allows 500', 'the 500 is a piece of the page that its script asked for, and the test says so'],
   ['moves on from /slow', 'the picture was dropped by moving on'],
   ['signs in to the shared app and reads what seed made', 'another test sees no difference'],
+  ['finds a message new that was opened before in the shared app', 'what the tests share stays unread'],
   ['adds to an app of its own', 'no other test uses it'],
 ] as const) {
   test(`T2-AC3: a test that ${title} passes: ${why}`, () => {

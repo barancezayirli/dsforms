@@ -102,14 +102,17 @@ export const focused = (page: Page) =>
   page.evaluate(() => {
     const el = document.activeElement as HTMLElement;
     const name = (el.getAttribute('aria-label') || el.innerText || el.getAttribute('name') || el.tagName).replace(/\s+/g, ' ').trim();
-    // A tick box is drawn by what stands beside it.
+    // A tick box is drawn by what stands beside it, and the search field by the box around it, whose ring is a shadow.
     const drawn = [el, ...(el.matches('input[type=checkbox]') ? [...(el.closest('label')?.querySelectorAll('*') ?? [])] : [])];
+    const search = el.closest<HTMLElement>('.search:focus-within');
     const outlined = drawn.find((d) => {
       const s = getComputedStyle(d);
       return s.outlineStyle !== 'none' && parseFloat(s.outlineWidth) >= 1;
-    });
+    }) ?? (search && / 0px 0px 0px 2px/.test(getComputedStyle(search).boxShadow) ? search : undefined);
     const box = (outlined ?? el).getBoundingClientRect();
-    const at = document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2);
+    // The window follows the caret of a high field, and not the whole of it.
+    const [top, bottom] = el.matches('textarea') ? [Math.max(0, box.top), Math.min(innerHeight, box.bottom)] : [box.top, box.bottom];
+    const at = document.elementFromPoint(box.x + box.width / 2, (top + bottom) / 2);
     const inSight = !!at && (el.contains(at) || at.contains(el) || !!el.closest('label')?.contains(at));
     return {
       name,

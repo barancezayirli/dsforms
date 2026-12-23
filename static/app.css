@@ -27,7 +27,7 @@
 :root {
   color-scheme: light;
   --paper: #f2f4f4; --well: #e6ecef; --sheet: #fff; --wash: #edf2f5; --wash-2: #f3f7f9;
-  --line: #e3e9ec; --edge: #dce4e8; --field: #7f949f;
+  --line: #e3e9ec; --edge: #dce4e8; --field: #798e99;
   --ink: #102a3b; --ink-2: #2c4a5c; --quiet: #526a77; --quieter: #5a707c;
   --blue: #0c72b8; --blue-ink: #075f9c; --blue-wash: #def0fc; --blue-row: #e6f4fd; --dot: #2f9be0;
   --button: #12374f; --button-hover: #1c4d6d; --button-press: #0a2434; --on-button: #fff;
@@ -175,15 +175,29 @@ a.link:hover { text-decoration: underline; }
 .user-text span { display: block; }
 .user-text .dim { font-size: 12.5px; }
 
-.main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
-.header { display: flex; align-items: center; flex-wrap: wrap; gap: 14px 12px; padding: 18px 22px 14px; position: sticky; top: 0; z-index: 20; background: var(--paper); }
-.crumb-block { min-width: 0; }
+/* The main column is asked by name, "main", for its room: by the head below, and
+   by the two lists that a bar stands over (parts.css, inbox.css, held.css),
+   which are in cards that are containers of their own. */
+.main { flex: 1; min-width: 0; display: flex; flex-direction: column; container: main / inline-size; }
+.header { display: flex; align-items: center; flex-wrap: wrap; gap: 14px 12px; padding: 18px 22px 14px; background: var(--paper); }
+.crumb-block { flex: 1000 1 8rem; min-width: 0; }
 .crumb { font-size: 12.5px; color: var(--quiet); }
 .crumb-title { font-size: 19px; font-weight: 650; letter-spacing: -.02em; }
-.header-actions { flex: 1 1 auto; justify-content: flex-end; flex-wrap: nowrap; }
+.header-actions { flex: 1 1 auto; justify-content: flex-end; flex-wrap: wrap; }
+/* A page's buttons take another row together, or none. */
+.header-actions > .cluster { flex: none; max-width: 100%; justify-content: flex-end; }
+.header-actions > .cluster:not(:has(*)) { display: none; }
+/* The head stays in sight only as one row, so that nothing that gets the focus
+   is under it: a long name is cut, and stands whole on the page. Where one row
+   does not hold the menu button, a name and the widest set of buttons, the head
+   takes what rows it needs and scrolls away with the page. */
+@container main (min-width: 700px) {
+  .header { position: sticky; top: 0; z-index: 20; flex-wrap: nowrap; }
+  .header-actions { flex-wrap: nowrap; }
+}
 .search {
   display: flex; align-items: center; flex: 0 1 230px; min-width: 150px; height: 38px;
-  background: var(--sheet); border-radius: var(--radius-pill); box-shadow: 0 0 0 1px var(--edge);
+  background: var(--sheet); border-radius: var(--radius-pill); box-shadow: 0 0 0 1px var(--field);
 }
 .search:focus-within { box-shadow: 0 0 0 2px var(--blue); }
 .search label { display: flex; flex: 1; align-self: stretch; align-items: center; gap: 7px; min-width: 0; padding: 0 14px; border-radius: inherit; cursor: text; }
@@ -197,15 +211,15 @@ a.link:hover { text-decoration: underline; }
 /* The narrow menu: chosen by the person (body.rail, set before first paint), or
    by the width of a small laptop until they choose. Only the variables differ. */
 @media (min-width: 641px) {
-  /* What is scrolled to stops under the fixed head. */
-  html { scroll-padding-top: 82px; }
+  /* What is scrolled to stops under the head, with room for its focus ring. */
+  html { scroll-padding-top: 88px; }
   .header .btn { min-height: 38px; }
   .sidebar .menu-close { display: none; }
   body:not(.js) .header .menu-button { display: none; }
   body.rail { --side-w: var(--rail-w); --side-text: none; --side-justify: center; --side-row: column; }
 }
 @media (min-width: 641px) and (max-width: 860px) {
-  body:not(.rail-manual) { --side-w: var(--rail-w); --side-text: none; --side-justify: center; --side-row: column; }
+  body:not(.rail-manual) .app { --side-w: var(--rail-w); --side-text: none; --side-justify: center; --side-row: column; }
 }
 
 /* On a phone the menu lies over the page and is out of reach until it is asked
@@ -223,13 +237,14 @@ a.link:hover { text-decoration: underline; }
   .nav-item, .menu-button, .menu-close { min-height: 44px; min-width: 44px; }
   .sidebar-top .brand, .user-row > a { min-height: 44px; }
   .user-row .btn { width: 44px; min-height: 44px; }
-  .header { position: static; padding: 12px 14px; }
+  .header { padding: 12px 14px; }
   .content { padding: 8px 14px 48px; }
   .brand-mobile { display: block; }
   .crumb-block { flex: 1 0 100%; order: 2; }
   .main:has(.page-head h1, .page-head h4) .crumb-block, .kbd { display: none; }
   .header-actions { flex: 1 0 100%; order: 3; flex-wrap: wrap; }
   .header-actions .search { flex: 1 0 100%; height: 44px; }
+  .header-actions > .cluster { flex: 1 0 100%; }
   .header-actions .btn { flex: 1; }
   .header-actions form { display: flex; flex: 1; }
 }

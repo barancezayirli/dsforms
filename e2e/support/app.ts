@@ -26,6 +26,8 @@ export interface StartOptions {
   pickPort?: () => Promise<number>;
   /** The mail server it sends to. Without one, email is not set up. */
   mail?: { host: string; port: number };
+  /** Settings of its own, over those of every test. */
+  env?: Record<string, string>;
 }
 
 const HOST = '127.0.0.1';
@@ -92,11 +94,11 @@ const settings = (folder: string, port: number, mail: StartOptions['mail']): Rec
  * Starts the program and resolves once it answers. When it can't, nothing of it is left, and the error holds the
  * program's own words. Nothing from the person's shell reaches it.
  */
-export async function startApp({ binary, deadlineMs = 30_000, pickPort = freePort, mail }: StartOptions): Promise<App> {
+export async function startApp({ binary, deadlineMs = 30_000, pickPort = freePort, mail, env }: StartOptions): Promise<App> {
   const port = await choosePort(pickPort);
   const url = `http://${HOST}:${port}`;
   const folder = mkdtempSync(join(tmpdir(), 'formward-e2e-'));
-  const child = spawn(binary, [], { cwd: folder, env: settings(folder, port, mail), stdio: ['ignore', 'pipe', 'pipe'] });
+  const child = spawn(binary, [], { cwd: folder, env: { ...settings(folder, port, mail), ...env }, stdio: ['ignore', 'pipe', 'pipe'] });
 
   let output = '';
   child.stdout.on('data', (b) => (output += b));

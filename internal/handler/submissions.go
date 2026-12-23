@@ -233,19 +233,6 @@ func (h *AdminHandler) FormDetail(w http.ResponseWriter, r *http.Request) {
 	h.Render(w, "form_detail.html", data)
 }
 
-// MarkRead handles POST to mark a single submission as read.
-func (h *AdminHandler) MarkRead(w http.ResponseWriter, r *http.Request) {
-	sub, ok := h.readSubmission(w, r, chi.URLParam(r, "id"))
-	if !ok {
-		return
-	}
-	if err := h.Store.MarkRead(sub.ID); err != nil {
-		h.broke(w, fmt.Errorf("mark read %s: %w", sub.ID, err))
-		return
-	}
-	http.Redirect(w, r, "/admin/forms/"+sub.FormID, http.StatusFound)
-}
-
 // MarkAllRead handles POST to mark all submissions for a form as read.
 func (h *AdminHandler) MarkAllRead(w http.ResponseWriter, r *http.Request) {
 	id := chi.URLParam(r, "id")

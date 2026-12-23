@@ -135,10 +135,10 @@
             <svg class="i"><use href="#ph-magnifying-glass"/></svg>
             <input type="search" name="q" value="{{.Query}}" dir="auto" placeholder="Search submissions"
                    aria-label="Search submissions" data-search>
-            <span class="kbd" aria-hidden="true">⌘K</span>
+            <span class="kbd" aria-hidden="true" data-js hidden>⌘K</span>
             </label>
           </form>
-          {{block "header-actions" .}}{{end}}
+          <div class="cluster">{{block "header-actions" .}}{{end}}</div>
         </div>
       </header>
 

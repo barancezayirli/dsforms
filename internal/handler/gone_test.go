@@ -27,7 +27,6 @@ func TestWhatIsGoneIsNotFound(t *testing.T) { // T15-AC2
 		"/admin/forms/never/edit":              {"name": {"Contact"}},
 		"/admin/forms/never/edit?":             {"name": {""}}, // refused, and gone too
 		"/admin/forms/never/delete":            nil,
-		"/admin/submissions/never/read":        nil,
 		"/admin/submissions/never/delete":      nil,
 		"/admin/users/never/delete":            nil,
 		"/admin/waitlists/never/delete":        nil,

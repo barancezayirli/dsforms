@@ -56,73 +56,28 @@ test.describe('GRD-AC30: a page follows the device, also while it is open, with 
     expect(await themeOf(page), 'the device switched to light, no reload').toBe('light');
     await page.emulateMedia({ colorScheme: 'dark' });
     expect(await themeOf(page), 'and back to dark').toBe('dark');
+    // Nothing listens to a key of ours without the script, so no page names one (T16).
+    expect(await page.locator('body').innerText(), 'a key that does nothing').not.toMatch(/⌘|Ctrl/);
   });
 });
 
-test.describe('the pages without a menu, in both themes', () => {
-  /** What the browser is told to do before the page is looked at. */
-  const bare: [name: string, item: string, goto: (page: Page) => Promise<unknown>, status?: number][] = [
-    ['sign in', 'GRD-AC17', (page) => page.goto('/admin/login')],
-    ['sign in, refused', 'GRD-AC17', (page) => page.goto('/admin/login?error=1')],
-    ['sign in, after a sign-out that did not finish', 'GRD-AC17', (page) => page.goto('/admin/login?logout=incomplete')],
-    ['sign in, after a password change', 'F2-R3', (page) => page.goto('/admin/login?password=changed')],
-    ['sign in, too many wrong tries', 'GRD-AC17', async (page) => {
-      // From an address of its own, so that nobody else is locked out.
-      const headers = { 'x-forwarded-for': `2001:db8::${randomBytes(2).toString('hex')}` };
-      await page.setExtraHTTPHeaders(headers);
-      for (let i = 0; i < 5; i++) {
-        await page.request.post('/admin/login', { headers, form: { username: 'admin', password: 'wrong' }, maxRedirects: 0 });
-      }
-      await page.goto('/admin/login');
-      await page.getByLabel('Username').fill('admin');
-      await page.getByLabel('Password').fill('admin');
-      await page.getByRole('button', { name: 'Log in' }).click();
-      await expect(page.getByText(/15 minutes/).first()).toBeVisible();
-    }, 429],
-    ['thank you', 'GRD-AC29', (page) => page.goto('/success')],
-    ['not found', 'GRD-AC25', (page) => page.goto('/no-such-page'), 404],
-    ['a form that is gone', 'GRD-AC41', async (page) => {
-      await page.goto('/success');
-      await page.evaluate(() => {
-        document.body.innerHTML = '<form method="post" action="/f/gone"><input name="message" value="Hello"></form>';
-        document.forms[0]!.submit();
-      });
-      await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
-      await expect(page.getByText('not sent')).toBeVisible();
-      expect(new URL(page.url()).pathname).toBe('/f/gone');
-    }, 404],
-    ['the address of a form, opened', 'GRD-D20', async (page) => {
-      await page.goto('/f/gone');
-      await expect(page.getByRole('heading', { level: 1, name: 'This address only takes forms' })).toBeVisible();
-    }, 405],
-  ];
-  for (const [name, item, goto, status] of bare) {
-    test(`${item}: ${name}: can be read, and fits`, async ({ page, allowStatus }) => {
-      if (status) allowStatus(status);
-      await goto(page);
-      for (const size of [phone, tablet, wide]) {
-        await page.setViewportSize(size);
-        await expectNoSidewaysScroll(page);
-        for (const colorScheme of ['dark', 'light'] as const) {
-          await page.emulateMedia({ colorScheme });
-          expect(await themeOf(page)).toBe(colorScheme);
-          if (size !== tablet) await expectAccessible(page);
-        }
-      }
-    });
-  }
+test('GRD-AC17: a wrong password is said above the fields, and the keyboard goes name, password, button', async ({ page }) => {
+  await page.goto('/admin/login?error=1');
+  const said = await page.getByText('Invalid username or password.').boundingBox();
+  const field = await page.getByLabel('Username').boundingBox();
+  expect(said!.y).toBeLessThan(field!.y);
+  await page.getByLabel('Username').focus();
+  await page.keyboard.press('Tab');
+  await expect(page.getByLabel('Password')).toBeFocused();
+  await page.keyboard.press('Tab');
+  await expect(page.getByRole('button', { name: 'Log in' })).toBeFocused();
+});
 
-  test('GRD-AC17: a wrong password is said above the fields, and the keyboard goes name, password, button', async ({ page }) => {
-    await page.goto('/admin/login?error=1');
-    const said = await page.getByText('Invalid username or password.').boundingBox();
-    const field = await page.getByLabel('Username').boundingBox();
-    expect(said!.y).toBeLessThan(field!.y);
-    await page.getByLabel('Username').focus();
-    await page.keyboard.press('Tab');
-    await expect(page.getByLabel('Password')).toBeFocused();
-    await page.keyboard.press('Tab');
-    await expect(page.getByRole('button', { name: 'Log in' })).toBeFocused();
-  });
+test('T16: with the script the search field names the key that goes to it, and the key does', async ({ page }) => {
+  await signIn(page);
+  await expect(page.getByText('⌘K')).toBeVisible();
+  await page.keyboard.press('ControlOrMeta+k');
+  await expect(page.getByRole('searchbox')).toBeFocused();
 });
 
 test.describe('the frame around every page', () => {

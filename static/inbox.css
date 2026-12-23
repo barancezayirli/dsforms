@@ -42,34 +42,36 @@
   .list-inbox th.cell-signals { width: 25%; }
   .list-inbox th.cell-when { width: 12%; }
 }
-/* On a phone a message reads from top to bottom. */
 @media (max-width: 640px) {
   .number-strip-3 > .card { padding: 16px 12px 16px 16px; }
-  .number-sub a { display: inline-flex; align-items: center; min-height: 44px; margin-block: -10px; }
   /* A finger's width, with the count 10px from the box: the box lies over it. */
   .card-list .field-tick { min-width: 44px; }
   .card-list .bar .field-tick { margin-right: -26px; position: relative; z-index: 1; }
-  .list-rows, .list-rows tbody { display: block; }
-  .list-rows tbody tr { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: start; }
-  .list-rows td { display: block; min-width: 0; }
-  .list-rows .cell-tick { grid-area: tick; }
-  .list-rows .cell-from { grid-area: from; }
-  .list-rows .cell-signals { grid-area: signals; }
-  .list-inbox tbody tr { grid-template-areas: "tick from when" "tick preview preview" "tick signals signals"; padding: 12px 0; }
+}
+/* Stacked (parts.css), a message reads from top to bottom. */
+@container main (width <= 640px) {
+  .list-inbox tbody tr { grid-template-areas: "tick from when" "tick preview preview" "tick signals bin"; padding: 12px 0; }
   .list-inbox td { padding: 2px 0; }
   /* The box stands at the card's edge and keeps a finger's width. */
   .list-inbox .cell-tick .field-tick { margin-right: -18px; }
-  .list-inbox .person { gap: 7px; }
+  .list-inbox .person { gap: 7px; min-height: 0; }
   /* In line with the name and the address, which stand beside the dot. */
   .list-inbox .cell-preview { grid-area: preview; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; margin-left: 14px; white-space: normal; overflow-wrap: anywhere; }
   .list-inbox .cell-signals { margin-left: 14px; }
   .list-inbox .cell-signals .tag { white-space: nowrap; }
   .list-inbox .cell-when { grid-area: when; }
-  /* No bin on a row: a message is deleted by ticking it, or where it is read. */
+  /* A mouse keeps its bin beside a narrow column; a phone has none (below). */
+  .list-inbox td.cell-delete { grid-area: bin; justify-self: end; }
+  .list-inbox .cell-delete .btn { width: 44px; min-height: 44px; }
+  /* The address is cut; a name is said whole, as in the quarantine, so that the
+     ring of its link stands around all of it. */
+  .list-inbox .person-email.truncate { white-space: nowrap; }
+}
+/* No bin on a phone's row: a message is deleted by ticking it, or where it is
+   read. After the block above, which it overrides. */
+@media (max-width: 640px) {
+  .list-inbox tbody tr { grid-template-areas: "tick from when" "tick preview preview" "tick signals signals"; }
   .list-inbox td.cell-delete { display: none; }
-  .list-inbox .truncate:not(.cell-preview) { white-space: nowrap; }
-  .list-inbox a.person-name { padding-block: 11px; margin-block: -11px; }
-  .list-inbox .person { min-height: 0; }
 }
 
 /* One message */
@@ -77,7 +79,7 @@
 /* A card that holds a message runs to its own edges, with room under the last box. */
 .card:has(> .drawer-body) { padding: 0 0 22px; gap: 0; }
 .btn-back { max-width: 100%; }
-.drawer-scroll { flex: 1; min-height: 0; overflow-y: auto; padding-bottom: 22px; }
+.drawer-scroll { flex: 1; min-height: 0; overflow-y: auto; padding-bottom: 22px; scroll-padding-top: 80px; }
 .drawer-toolbar { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; padding: 14px 18px; position: sticky; top: 0; z-index: 2; background: var(--sheet); border-radius: inherit; }
 .drawer-steps { gap: 4px; }
 @media (min-width: 641px) {
@@ -105,6 +107,13 @@
 .field-grid { display: grid; grid-template-columns: minmax(0, 130px) minmax(0, 1fr); gap: 10px 18px; }
 .field-key { font-size: 13px; color: var(--quiet); padding-top: 2px; overflow-wrap: anywhere; }
 .field-val { font-size: 15px; white-space: pre-wrap; overflow-wrap: anywhere; }
+/* On a phone, a value that does not fit beside its label starts on a line of its
+   own, and is broken only if it is longer than that. */
+@media (max-width: 640px) {
+  .field-grid { display: flex; flex-wrap: wrap; row-gap: 8px; }
+  .field-grid > .field-key { flex: 0 0 130px; }
+  .field-grid > .field-val { flex: 1 0 auto; min-width: calc(100% - 148px); max-width: 100%; }
+}
 .locked { overflow: hidden; }
 @media (max-width: 640px) {
   .drawer-toolbar { gap: 6px; }
@@ -114,7 +123,7 @@
 
 /* Search */
 .result-form { display: block; flex: 0 1 auto; max-width: 40%; }
-.empty-wide { display: block; }
+.empty-wide:not([hidden]) { display: block; }
 @media (max-width: 640px) {
   .empty .empty-wide { display: none; }
   .recent-row { min-height: 44px; }

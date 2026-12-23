@@ -210,7 +210,6 @@ func routes(d serverDeps) *chi.Mux {
 		r.Post("/admin/forms/{id}/test-webhook", adminHandler.TestWebhook)
 		r.Get("/admin/forms/{id}/export", adminHandler.ExportCSV)
 		r.Get("/admin/forms/{formID}/submissions/{subID}", adminHandler.SubmissionDetail)
-		r.Post("/admin/submissions/{id}/read", adminHandler.MarkRead)
 		r.Post("/admin/submissions/{id}/delete", adminHandler.DeleteSubmission)
 		r.Get("/admin/search", searchHandler.Page)
 		r.Get("/admin/quarantine", quarantineHandler.Page)

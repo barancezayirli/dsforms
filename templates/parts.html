@@ -38,7 +38,7 @@
 <div class="empty">
   {{with .Icon}}<span class="empty-icon" aria-hidden="true"><svg class="i"><use href="#ph-{{.}}"/></svg></span>{{end}}
   {{if .Under}}<h2>{{.Title}}</h2>{{else}}<h1>{{.Title}}</h1>{{end}}
-  {{if .Wide}}<p class="empty-wide">{{.Wide}} <span class="kbd">{{.Key}}</span> {{.After}}</p>{{end}}
+  {{if .Wide}}<p class="empty-wide" data-js hidden>{{.Wide}} <span class="kbd">{{.Key}}</span> {{.After}}</p>{{end}}
   <p>{{.Text}}</p>
   {{if .Link}}<a class="btn {{if .Quiet}}btn-secondary{{else}}btn-primary{{end}}" href="{{.Link}}">{{.LinkText}}</a>{{end}}
 </div>
@@ -118,7 +118,7 @@
 {{end}}
   &lt;button type="submit"&gt;{{if .Signup}}Join{{else}}Send{{end}}&lt;/button&gt;
 &lt;/form&gt;{{else}}{{.Text}}{{end}}</pre>
-  {{if .Copy}}<button class="btn btn-quiet" type="button" data-copy="#{{.ID}}">
+  {{if .Copy}}<button class="btn btn-quiet" type="button" data-copy="#{{.ID}}" data-js hidden>
     <svg class="i" aria-hidden="true"><use href="#ph-copy"/></svg><span data-copy-label>{{.Copy}}</span>
   </button>{{end}}
 </div>

@@ -127,7 +127,6 @@ func insideOf(t *testing.T, address string) *inside {
 		r.Post("/admin/forms/{id}/test-webhook", forms.TestWebhook)
 		r.Get("/admin/forms/{id}/export", forms.ExportCSV)
 		r.Get("/admin/forms/{formID}/submissions/{subID}", forms.SubmissionDetail)
-		r.Post("/admin/submissions/{id}/read", forms.MarkRead)
 		r.Post("/admin/submissions/{id}/delete", forms.DeleteSubmission)
 
 		r.Get("/admin/quarantine", quarantine.Page)

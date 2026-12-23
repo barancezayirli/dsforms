@@ -1,4 +1,12 @@
+import { randomBytes } from 'node:crypto';
+import { join } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
+import type { Page } from '@playwright/test';
+import type { App } from './app.ts';
+import { everywhere, type Full } from './full.ts';
+import { menuButton, openMenu, place } from './menu.ts';
 import type { Seeded } from './seed.ts';
+import { expect, type Allows } from './test.ts';
 
 export interface PageEntry {
   /** The page and its state, as a test's title says it. */
@@ -64,4 +72,281 @@ export const pages: PageEntry[] = [
   { name: 'users', route: '/admin/users', path: '/admin/users', shows: (d) => d.user.username, ...seeded },
   { name: 'tokens', route: '/admin/tokens', path: '/admin/tokens', shows: (d) => d.token.name, ...seeded },
   { name: 'consent', route: '/oauth/authorize', path: (d) => d.consent.path, shows: (d) => d.consent.client, ...seeded },
+];
+
+/** Which template draws the page at an address. */
+export const templates: Record<string, string> = {
+  '/admin/login': 'login.html', '/success': 'success.html', '404': '404.html', '/oauth/authorize': 'oauth_consent.html',
+  '/admin': 'home.html', '/admin/search': 'search.html', '/admin/quarantine': 'quarantine.html', '/admin/rules': 'rules.html',
+  '/admin/forms': 'dashboard.html', '/admin/forms/new': 'form_new.html', '/admin/forms/{id}': 'form_detail.html', '/admin/forms/{id}/edit': 'form_edit.html',
+  '/admin/forms/{formID}/submissions/{subID}': 'submission_detail.html',
+  '/admin/waitlists': 'waitlists.html', '/admin/waitlists/new': 'waitlist_new.html', '/admin/waitlists/{id}': 'waitlist_detail.html', '/admin/waitlists/{id}/edit': 'waitlist_edit.html',
+  '/admin/waitlists/{id}/broadcast': 'broadcast_new.html', '/admin/waitlists/{id}/broadcasts/{bid}': 'broadcast_detail.html',
+  '/admin/users': 'users.html', '/admin/users/new': 'users_new.html', '/admin/tokens': 'tokens.html', '/admin/tokens/new': 'token_new.html',
+  '/admin/account': 'account.html', '/admin/backups': 'backups.html',
+};
+
+/** What a state has to work with. `d` is what `fill` made, or in an app of its own what `seed` did. */
+export interface At extends Allows {
+  page: Page;
+  app: App;
+  d: Full;
+}
+
+/** A page after something was done on it, or with more in it than `pages` has. */
+export interface State {
+  /** The page and its state, as a test's title says it. */
+  name: string;
+  /** The template that draws it. */
+  template: string;
+  path: string | ((d: Full) => string);
+  /**
+   * As in `pages`, or `full` opens it on an app that `fill` has filled, which a worker's tests share, so it adds nothing
+   * there; `own` on one of its own, filled by `seed`; `new` on one of its own with nothing in it.
+   */
+  data: PageEntry['data'] | 'full' | 'own' | 'new';
+  /** Settings of an app of its own. */
+  env?: Record<string, string>;
+  signedOut?: true;
+  status?: number;
+  /** As in `pages`. */
+  shows?: (d: Seeded) => string;
+  /** What is done there, and that it worked. */
+  act?: (at: At) => Promise<unknown>;
+  /** The widths that have this state, when not all do. */
+  widths?: number[];
+  /** The menu and the head of the page are looked at too, and not only what is inside them. */
+  frame?: true;
+  /** Another width ends what `act` did, so it is done again there. */
+  again?: true;
+}
+
+const main = (page: Page) => page.getByRole('main');
+const row = (page: Page, n = 0) => main(page).locator('tbody tr').nth(n);
+const inbox = (d: Full) => `/admin/forms/${d.busy.id}`;
+const letter = (id: keyof Full['letters']) => (d: Full) => `/admin/forms/${d.busy.id}/submissions/${d.letters[id]}`;
+const said = (page: Page, words: string | RegExp) => expect(page.getByText(words).filter({ visible: true }).first()).toBeVisible();
+
+/** Fills in fields by their label, presses a button, and waits for words that only its answer has. */
+const send = (fields: Record<string, string>, button: string, words: string | RegExp) => async ({ page }: At) => {
+  for (const [label, value] of Object.entries(fields)) await main(page).getByLabel(label, { exact: true }).fill(value);
+  await main(page).getByRole('button', { name: button, exact: true }).click();
+  await said(page, words);
+};
+/** Presses something that is asked about first, and leaves the question open. */
+const asks = (button: string | RegExp) => async ({ page }: At) => {
+  await main(page).getByRole('button', { name: button }).first().click();
+  await expect(page.getByRole('dialog').getByRole('button', { name: 'Cancel' })).toBeVisible();
+};
+/** Sends a form from a page of this site, as a visitor's browser does. */
+const submits = (path: string, fields: Record<string, string>, status: number) => async ({ page, allowStatus }: At) => {
+  allowStatus(status);
+  await page.evaluate(({ path, fields }) => {
+    document.body.innerHTML = `<form method="post" action="${path}">${Object.entries(fields).map(([name, value]) => `<input name="${name}" value="${value}">`).join('')}</form>`;
+    document.forms[0]!.submit();
+  }, { path, fields });
+  await page.waitForURL(`**${path}`);
+  await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
+};
+/** Takes a table away from under the app, as a data file does that is damaged. */
+const breaks = (table: string, status = 200) => async ({ page, app, allowStatus }: At) => {
+  if (status >= 400) allowStatus(status);
+  const db = new DatabaseSync(join(app.folder, 'app.db'), { timeout: 5_000 });
+  db.exec(`PRAGMA foreign_keys = OFF; PRAGMA legacy_alter_table = ON; ALTER TABLE ${table} RENAME TO ${table}_away`);
+  db.close();
+  expect((await page.reload())?.status()).toBe(status);
+};
+
+/**
+ * The states of the pages that `pages` does not have. A new branch of a template, a new field that can be wrong and a
+ * new route go in here or there, or every-page.spec.ts fails.
+ */
+export const states: State[] = [
+  // The pages without a menu.
+  { name: 'sign in, too many wrong tries', template: 'login.html', path: '/admin/login', data: 'full', signedOut: true, act: async (at) => {
+    // From an address of its own, so that nobody else is locked out.
+    const headers = { 'x-forwarded-for': `2001:db8::${randomBytes(2).toString('hex')}` };
+    await at.page.setExtraHTTPHeaders(headers);
+    for (let i = 0; i < 5; i++) await at.page.request.post('/admin/login', { headers, form: { username: 'admin', password: 'wrong' }, maxRedirects: 0 });
+    at.allowStatus(429);
+    await at.page.getByLabel('Username').fill('admin');
+    await at.page.getByLabel('Password').fill('admin');
+    await at.page.getByRole('button', { name: 'Log in' }).click();
+    await said(at.page, 'Try again in 15 minutes.');
+  } },
+  { name: 'sign in, the data can not be read', template: 'login.html', path: '/admin/login', data: 'own', signedOut: true, act: async (at) => {
+    await breaks('sessions')(at);
+    at.allowStatus(500);
+    await at.page.getByLabel('Username').fill('admin');
+    await at.page.getByLabel('Password').fill('admin');
+    await at.page.getByRole('button', { name: 'Log in' }).click();
+    await said(at.page, 'Something went wrong. Try again.');
+  } },
+  { name: 'sign in, after a restore', template: 'login.html', path: '/admin/backups', data: 'new', act: async ({ page }) => {
+    const copy = await (await page.request.get('/admin/backups/export')).body();
+    await main(page).locator('input[type=file]').setInputFiles({ name: 'copy.db', mimeType: 'application/octet-stream', buffer: copy });
+    await main(page).getByRole('button', { name: 'Restore this copy' }).click();
+    await page.getByRole('dialog').getByRole('button', { name: 'Restore this copy' }).click();
+    await said(page, 'Everything is back as it was when the copy was made.');
+  } },
+  { name: 'a form that is gone', template: 'form_gone.html', path: '/success', data: 'full', signedOut: true, act: submits('/f/gone', { message: 'Hello' }, 404) },
+  { name: 'a waitlist that does not take an address', template: 'form_gone.html', path: '/success', data: 'full', signedOut: true, act: async (at) => submits(`/w/${at.d.crowd.id}`, { email: 'nobody' }, 400)(at) },
+  { name: 'the address of a form, opened', template: 'form_gone.html', path: '/f/gone', data: 'full', signedOut: true, status: 405 },
+  { name: 'something went wrong', template: '500.html', path: '/admin/rules', data: 'own', act: breaks('filter_rules', 500) },
+
+  // The frame.
+  { name: 'the frame', template: 'base.html', path: '/admin/users', data: 'full', frame: true },
+  { name: 'the menu, open on a phone', template: 'base.html', path: '/admin/users', data: 'full', widths: [390, 320], again: true, act: async ({ page }) => {
+    await openMenu(page);
+    await expect(place(page, 'Home'), 'the menu has come in').toBeInViewport({ ratio: 1 });
+  } },
+  { name: 'the menu, narrow', template: 'base.html', path: '/admin/users', data: 'full', widths: [1280, 768], frame: true, act: async ({ page }) => {
+    const menu = page.getByRole('navigation').first();
+    await menuButton(page).click();
+    await expect.poll(async () => (await menu.boundingBox())!.width).toBeLessThan(100);
+  } },
+
+  // Overview and the forms.
+  { name: 'home, a busy app', template: 'home.html', path: '/admin?range=90', data: 'full' },
+  { name: 'home, a row pointed at', template: 'home.html', path: '/admin', data: 'full', again: true, act: ({ page }) => row(page).hover() },
+  { name: 'home, some of it can not be read', template: 'home.html', path: '/admin', data: 'own', act: async (at) => {
+    await breaks('submissions')(at);
+    await said(at.page, 'Some data could not be loaded');
+  } },
+  { name: 'home, a waitlist and no form', template: 'home.html', path: '/admin', data: 'new', act: async ({ page }) => {
+    await page.request.post('/admin/waitlists/new', { form: { name: 'Launch' }, maxRedirects: 0 });
+    await page.reload();
+    await said(page, 'No forms yet.');
+  } },
+  { name: 'forms, a busy one', template: 'dashboard.html', path: '/admin/forms', data: 'full' },
+  { name: 'new form, with mistakes', template: 'form_new.html', path: '/admin/forms/new', data: 'full', act: send({ Name: '   ', 'Redirect after submit': 'shop.example/thanks', 'Webhook URL': 'ftp://hooks.example/x' }, 'Create form', 'Form name is required.') },
+  { name: 'form settings, with mistakes', template: 'form_edit.html', path: (d) => `${inbox(d)}/edit`, data: 'full', act: send({ Name: '   ', 'Redirect after submit': 'shop.example/thanks', 'Webhook URL': 'ftp://hooks.example/x' }, 'Save changes', 'Form name is required.') },
+  { name: 'form settings, a chat address that was tried', template: 'form_edit.html', path: (d) => `${inbox(d)}/edit`, data: 'full', act: async ({ page }) => {
+    await main(page).getByRole('button', { name: 'Test webhook' }).click();
+    await said(page, /^Failed: /);
+  } },
+  { name: 'form settings, a question with a title', template: 'form_edit.html', path: (d) => `${inbox(d)}/edit`, data: 'full', act: asks('Delete form') },
+
+  // Messages.
+  { name: 'form, the first page of many', template: 'form_detail.html', path: inbox, data: 'full' },
+  { name: 'form, a page in the middle', template: 'form_detail.html', path: (d) => `${inbox(d)}?page=2`, data: 'full' },
+  { name: 'form, two rows picked', template: 'form_detail.html', path: inbox, data: 'full', act: async ({ page }) => {
+    for (const n of [0, 1]) await row(page, n).locator('label').click();
+    await said(page, '2 selected');
+  } },
+  { name: 'form, a row pointed at', template: 'form_detail.html', path: inbox, data: 'full', again: true, act: ({ page }) => row(page).hover() },
+  { name: 'form, the focus in a row', template: 'form_detail.html', path: inbox, data: 'full', act: async ({ page }) => {
+    await row(page).locator('.person-name').focus();
+    await page.keyboard.press('Tab');
+    await page.keyboard.press('Shift+Tab'); // so that the ring is shown, as for who uses the keyboard
+    await expect(row(page).locator('.person-name')).toBeFocused();
+  } },
+  { name: 'form, a question without a title', template: 'form_detail.html', path: inbox, data: 'full', act: async (at) => {
+    await row(at.page).locator('label').click();
+    await asks('Delete')(at);
+  } },
+  { name: 'message, over its list', template: 'submission_detail.html', path: inbox, data: 'full', act: async ({ page }) => {
+    await row(page, 1).locator('.person-name').click();
+    await expect(page.getByRole('dialog', { name: 'Submission' })).toBeVisible();
+  } },
+  { name: 'message, everything in it long', template: 'submission_detail.html', path: letter('long'), data: 'full' },
+  { name: 'message, hidden instructions', template: 'submission_detail.html', path: letter('hidden'), data: 'full' },
+  { name: 'message, given back', template: 'submission_detail.html', path: letter('restored'), data: 'full' },
+  { name: 'message, scored too little', template: 'submission_detail.html', path: letter('scored'), data: 'full' },
+  { name: 'message, from before scores were kept', template: 'submission_detail.html', path: letter('old'), data: 'full' },
+  { name: 'message, why it was held can not be read', template: 'submission_detail.html', path: (d) => `/admin/forms/${d.form.id}/submissions/${d.message.id}`, data: 'own', act: async (at) => {
+    await breaks('spam_signals')(at);
+    await said(at.page, 'The reason this was held could not be read.');
+  } },
+  { name: 'message, from nobody', template: 'submission_detail.html', path: letter('nobody'), data: 'full' },
+  { name: 'search, more than it shows', template: 'search.html', path: `/admin/search?q=${everywhere}`, data: 'full' },
+  { name: 'search, 200 letters', template: 'search.html', path: `/admin/search?q=${'m'.repeat(200)}`, data: 'full' },
+
+  // The quarantine and the rules.
+  { name: 'quarantine, the first page of many', template: 'quarantine.html', path: '/admin/quarantine', data: 'full' },
+  { name: 'quarantine, two rows picked', template: 'quarantine.html', path: '/admin/quarantine', data: 'full', act: async ({ page }) => {
+    for (const n of [1, 2]) await row(page, n).locator('label').click();
+    await said(page, '2 selected');
+  } },
+  { name: 'quarantine, a row pointed at', template: 'quarantine.html', path: '/admin/quarantine', data: 'full', again: true, act: ({ page }) => row(page, 2).hover() },
+  { name: 'quarantine, the worst one', template: 'quarantine.html', path: (d) => `/admin/quarantine?sel=${d.worst}`, data: 'full' },
+  { name: 'quarantine, one that is no longer held', template: 'quarantine.html', path: (d) => `/admin/quarantine?sel=${d.letters.restored}`, data: 'full' },
+  { name: 'quarantine, why it was held can not be read', template: 'quarantine.html', path: '/admin/quarantine', data: 'own', act: async (at) => {
+    await breaks('spam_signals')(at);
+    await said(at.page, 'reason unavailable');
+  } },
+  { name: 'rules, of every kind', template: 'rules.html', path: '/admin/rules', data: 'full' },
+  { name: 'rules, a wrong address to block', template: 'rules.html', path: '/admin/rules', data: 'full', act: send({ 'Rule to block': 'nobody' }, 'Block', /not an? |valid/i) },
+  { name: 'rules, a keyword that is too short', template: 'rules.html', path: '/admin/rules', data: 'full', act: send({ 'Keyword to add': 'a' }, 'Add', /at least|short/i) },
+  { name: 'rules, a wrong address to allow', template: 'rules.html', path: '/admin/rules', data: 'full', act: send({ 'Address to allow': 'nobody' }, 'Allow', /not an? |valid/i) },
+  { name: 'rules, one was added', template: 'rules.html', path: '/admin/rules', data: 'own', act: send({ 'Keyword to add': 'crypto pump' }, 'Add', 'Rule added.') },
+
+  // The waitlists.
+  { name: 'waitlists, a busy one', template: 'waitlists.html', path: '/admin/waitlists', data: 'full' },
+  { name: 'waitlist, a page in the middle', template: 'waitlist_detail.html', path: (d) => `/admin/waitlists/${d.crowd.id}?page=2`, data: 'full' },
+  { name: 'new waitlist, with mistakes', template: 'waitlist_new.html', path: '/admin/waitlists/new', data: 'full', act: send({ Name: '   ', 'Page after joining': 'shop.example/joined' }, 'Create waitlist', 'Type a name.') },
+  { name: 'waitlist settings, with mistakes', template: 'waitlist_edit.html', path: (d) => `/admin/waitlists/${d.crowd.id}/edit`, data: 'full', act: send({ Name: '   ', 'Page after joining': 'shop.example/joined' }, 'Save changes', 'Type a name.') },
+  { name: 'new email, with mistakes, after others', template: 'broadcast_new.html', path: (d) => `/admin/waitlists/${d.crowd.id}/broadcast`, data: 'full', act: send({ Subject: '   ', Text: '   ' }, 'Send to 54 people', 'Type a text.') },
+  { name: 'new email, nobody to get it', template: 'broadcast_new.html', path: (d) => `/admin/waitlists/${d.emptyWaitlist.id}/broadcast`, data: 'full' },
+  { name: 'new email, the people can not be counted', template: 'broadcast_new.html', path: (d) => `/admin/waitlists/${d.waitlist.id}/broadcast`, data: 'own', act: async (at) => {
+    await breaks('waitlist_entries')(at);
+    await said(at.page, 'The number of people is unknown.');
+  } },
+  { name: 'new email, what was sent before can not be read', template: 'broadcast_new.html', path: (d) => `/admin/waitlists/${d.waitlist.id}/broadcast`, data: 'own', act: async (at) => {
+    await breaks('broadcasts')(at);
+    await said(at.page, "What was sent before can't be read right now.");
+  } },
+  { name: 'email to a waitlist, not to everyone', template: 'broadcast_detail.html', path: (d) => `/admin/waitlists/${d.crowd.id}/broadcasts/${d.sent.failed}`, data: 'full' },
+  { name: 'email to a waitlist, everyone removed', template: 'broadcast_detail.html', path: (d) => `/admin/waitlists/${d.crowd.id}/broadcasts/${d.sent.nobody}`, data: 'full' },
+
+  // Users, tokens, the account and backups.
+  { name: 'new user, with mistakes', template: 'users_new.html', path: '/admin/users/new', data: 'full', act: send({ 'User name': 'admin', Password: 'short', 'The same password again': 'other' }, 'Add user', 'Too short.') },
+  { name: 'new user, a strong password', template: 'users_new.html', path: '/admin/users/new', data: 'full', act: ({ page }) => main(page).getByLabel('Password', { exact: true }).fill('A long Password, 16+') },
+  { name: 'account, with mistakes', template: 'account.html', path: '/admin/account', data: 'full', act: send({ 'Current password': 'wrong', 'New password': 'short', 'The same password again': 'other' }, 'Save password', 'Passwords do not match.') },
+  { name: 'tokens, an ended one and an app', template: 'tokens.html', path: '/admin/tokens', data: 'full' },
+  { name: 'tokens, none of it can be read', template: 'tokens.html', path: '/admin/tokens', data: 'own', act: async (at) => {
+    await breaks('api_tokens')(at);
+    await breaks('oauth_grants')(at);
+    await said(at.page, "The connected apps can't be read right now.");
+  } },
+  { name: 'tokens, one was made', template: 'tokens.html', path: '/admin/tokens/new', data: 'own', act: send({ Name: 'Script' }, 'Make the token', 'Token made. Copy it now, it is shown only once.') },
+  { name: 'tokens, one was made and is not shown any more', template: 'tokens.html', path: '/admin/tokens/new', data: 'own', act: async (at) => {
+    await send({ Name: 'Script' }, 'Make the token', 'Token made. Copy it now, it is shown only once.')(at);
+    await at.page.reload();
+    await said(at.page, "The new token can't be shown any more.");
+  } },
+  { name: 'tokens, agents switched off', template: 'tokens.html', path: '/admin/tokens', data: 'new', env: { MCP_ENABLED: 'false', MCP_OAUTH: 'false' } },
+  { name: 'new token, agents switched off', template: 'token_new.html', path: '/admin/tokens/new', data: 'new', env: { MCP_ENABLED: 'false', MCP_OAUTH: 'false', MCP_TOKEN_TTL_DAYS: '30' } },
+  { name: 'new token, the forms can not be read', template: 'token_new.html', path: '/admin/tokens/new', data: 'own', act: async (at) => {
+    await breaks('forms')(at);
+    await said(at.page, 'The list of forms could not be loaded');
+  } },
+  { name: 'new token, over the list', template: 'token_new.html', path: '/admin/tokens', data: 'full', act: async ({ page }) => {
+    await page.getByRole('link', { name: 'New token' }).first().click();
+    const panel = page.getByRole('dialog', { name: 'New token' });
+    await panel.getByText('Only the ones I choose').click();
+    await panel.getByText('Quiet').first().click();
+  } },
+  { name: 'new token, with mistakes', template: 'token_new.html', path: '/admin/tokens/new', data: 'full', act: async (at) => {
+    await main(at.page).getByRole('checkbox', { name: /^Read / }).uncheck();
+    await main(at.page).getByText('Only the ones I choose').click();
+    await send({ Name: '   ' }, 'Make the token', /Type a name|name/i)(at);
+  } },
+  { name: 'consent, an app that asks for all of it', template: 'oauth_consent.html', path: (d) => `${d.consent.path}&scope=read+write+delete`, data: 'full' },
+  { name: 'consent, with mistakes', template: 'oauth_consent.html', path: (d) => d.consent.path, data: 'full', act: async ({ page }) => {
+    await page.getByRole('checkbox', { name: /^Read / }).uncheck();
+    await page.getByText('Only the ones I choose').click();
+    await page.getByRole('button', { name: 'Allow', exact: true }).click();
+    await expect(page.locator('.field-error').first()).toBeVisible();
+  } },
+  { name: 'backups, a file chosen', template: 'backups.html', path: '/admin/backups', data: 'full', act: async ({ page }) => {
+    await main(page).locator('input[type=file]').setInputFiles({ name: `${'copy'.repeat(50)}.db`, mimeType: 'application/octet-stream', buffer: Buffer.from('x') });
+    await expect(main(page).getByRole('button', { name: 'Restore this copy' })).toBeEnabled();
+  } },
+];
+
+/** Everything the app can show: the pages, then their other states. */
+export const everything: State[] = [
+  ...pages.map(({ route, signedIn, shows, path, ...p }): State => ({ ...p, path, template: templates[route]!, ...(!signedIn && { signedOut: true as const }), ...(shows && { shows }) })),
+  ...states,
 ];
