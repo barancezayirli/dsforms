@@ -238,7 +238,6 @@ Produces: signing in on hosted; the emails verify, reset, change of email and "y
 
 #### Cases
 - ORG-AC2: an email has signs before its "@" that a mail program reads as more than one address, unquoted (a comma, a bracket) → refused as no email address (tests of T3; default)
-- ORG-AC2: an email's domain is written with its own letters by one sign-up and in its xn-- form by another → one account (tests of T3; default)
 - ORG-AC10: a notice is due on a page of the service itself, outside every organization → shown there once, and on no organization's page (review of T2: with an empty root its cookie would go to all of them)
 - ORG-AC34: QA: auth.signup.1 to 3 → as drawn, but the third no longer says "There is an account with this email": every address gets "Check your email", and the letter to a used one says there is an account already (default)
 - ORG-AC1: the right password is typed before the link was opened → "Check your email" with "Send it again", and no page of the app (ORG-R2)
