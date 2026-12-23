@@ -1,8 +1,12 @@
 package service
 
 import (
+	"database/sql"
 	"errors"
 	"fmt"
+	"log"
+
+	"github.com/barancezayirli/formward/internal/dbconn"
 )
 
 // LastUsed is the organization somebody used last, of those they are still in; when they
@@ -19,16 +23,25 @@ func (m *Main) LastUsed(userID string) (organization string, err error) {
 // who is no member, and then nothing changes. It writes only when this is another one than
 // before, so that looking at a page again does not wait for its turn to write.
 func (m *Main) SetLastUsed(organization, userID string) error {
-	var last bool
+	last, err := isLastUsed(m.db.QueryRow, organization, userID)
+	if err != nil || last {
+		return err
+	}
+	return setLastUsed(m.db, organization, userID)
+}
+
+// isLastUsed says whether an organization is the one a member used last, as row reads it.
+func isLastUsed(row func(string, ...any) *sql.Row, organization, userID string) (last bool, err error) {
 	// A count of members' own, and not a time: two in one second are still told apart.
-	if err := m.db.QueryRow(`SELECT used > 0 AND used = (SELECT MAX(used) FROM members WHERE user_id = ?)
+	if err := row(`SELECT used > 0 AND used = (SELECT MAX(used) FROM members WHERE user_id = ?)
 		FROM members WHERE organization_id = ? AND user_id = ?`, userID, organization, userID).Scan(&last); err != nil {
-		return fmt.Errorf("set the organization used last: %w", noMember(err))
+		return false, fmt.Errorf("set the organization used last: %w", noMember(err))
 	}
-	if last {
-		return nil
-	}
-	res, err := m.db.Exec(`UPDATE members SET used = (SELECT MAX(used) FROM members WHERE user_id = ?) + 1
+	return last, nil
+}
+
+func setLastUsed(to dbconn.ExecQuerier, organization, userID string) error {
+	res, err := to.Exec(`UPDATE members SET used = (SELECT MAX(used) FROM members WHERE user_id = ?) + 1
 		WHERE organization_id = ? AND user_id = ?`, userID, organization, userID)
 	if err := changed(res, err, ErrNoMember); err != nil {
 		return fmt.Errorf("set the organization used last: %w", err)
@@ -39,7 +52,25 @@ func (m *Main) SetLastUsed(organization, userID string) error {
 // SetLastUsedLater is SetLastUsed without holding up the request: it lets nobody in, so a
 // failure is a log line. At most one such write waits for each person, and it keeps the
 // organization that was the last when its turn comes. A stop waits for it.
-func (m *Main) SetLastUsedLater(organization, userID string) { panic("todo") }
+func (m *Main) SetLastUsedLater(organization, userID string) {
+	already := func() bool {
+		last, err := isLastUsed(m.db.QueryRow, organization, userID)
+		return err == nil && last // what can't be read is told by the write
+	}
+	m.lastUses.Later(m.Work, "organization used last", userID, organization, already, func(newest func() string) {
+		err := m.write(func(tx *sql.Tx) error {
+			organization := newest() // read here, with the turn to write
+			last, err := isLastUsed(tx.QueryRow, organization, userID)
+			if err != nil || last {
+				return err
+			}
+			return setLastUsed(tx, organization, userID)
+		})
+		if err != nil {
+			log.Printf("keeping the organization that user %s used last: %v", userID, err)
+		}
+	})
+}
 
 // noMember names the error of a member that is not there.
 func noMember(err error) error {

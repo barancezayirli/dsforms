@@ -17,6 +17,7 @@ import (
 	"github.com/barancezayirli/formward/internal/mcpserver"
 	"github.com/barancezayirli/formward/internal/orgs"
 	"github.com/barancezayirli/formward/internal/ratelimit"
+	"github.com/barancezayirli/formward/internal/screen"
 	"github.com/barancezayirli/formward/internal/service"
 	"github.com/barancezayirli/formward/internal/store"
 	"github.com/barancezayirli/formward/internal/underway"
@@ -97,6 +98,8 @@ type hosting struct {
 	// tokens that nobody has. Every other limit is an organization's own.
 	unknown, refused *ratelimit.Limiter
 	signIns          handler.AuthHandler // of the whole service, given the root of each request
+	// senders is kept here, so that it stays while a database is closed.
+	senders *screen.Repeats
 }
 
 // noCounts fills the sidebar of a page that has none.
@@ -126,6 +129,7 @@ func newDoor(d hostedDeps) *door {
 		unknown:    limit(d.cfg.RateBurst, d.cfg.RatePerMinute),
 		refused:    limit(mcpRateBurst, mcpRatePerMinute),
 		signIns:    handler.AuthHandler{Base: base, Store: d.main, LoginGuard: guard},
+		senders:    screen.NewRepeats(sendersKnown, d.now),
 	}
 	h.orgs = orgs.New(orgs.Options{Dir: d.cfg.Hosted.Dir, Limits: d.limits, Now: d.now, Work: d.work, IDs: h.ids, Ready: h.ready})
 
@@ -177,7 +181,8 @@ func (h *hosting) ready(o *orgs.Org) error {
 	}
 	cfg := h.cfg
 	cfg.MCPOAuth = false // no app can sign in to one yet
-	d := serverDeps{store: o.Store, people: h.main.For(o.ID), cfg: cfg, templates: h.templates, webhook: h.webhook, work: o.Work, root: root}
+	d := serverDeps{store: o.Store, people: h.main.For(o.ID), cfg: cfg, templates: h.templates, webhook: h.webhook, work: o.Work, root: root,
+		screener: h.senders.For(o.ID)}
 	if m := newMailer(cfg, h.sending, root); m != nil {
 		d.mailer, d.sendMailer = m, m
 	}
@@ -281,9 +286,7 @@ func (h *hosting) members(next http.Handler) http.Handler {
 			return
 		}
 		// Where an old link leads. It lets nobody in, so a failure keeps nobody out.
-		if err := h.main.SetLastUsed(id, userID); err != nil {
-			log.Printf("front door: %v", err)
-		}
+		h.main.SetLastUsedLater(id, userID)
 		h.serve(w, r, id, func() { h.trouble(w) })
 	})
 }

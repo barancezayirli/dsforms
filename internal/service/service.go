@@ -20,6 +20,7 @@ import (
 	"github.com/barancezayirli/formward/internal/access"
 	"github.com/barancezayirli/formward/internal/dbconn"
 	"github.com/barancezayirli/formward/internal/sqlfile"
+	"github.com/barancezayirli/formward/internal/underway"
 )
 
 // ErrNotFound is the answer to an id, a link or an invite that is not there, and to one
@@ -51,7 +52,9 @@ type Main struct {
 	// Now is the clock. Set it before use; nil is time.Now.
 	Now func() time.Time
 
-	db *sql.DB
+	db *dbconn.DB
+
+	lastUses underway.Latest[string] // the organization of each person, waiting to be written
 }
 
 // mainID is what the main database carries in PRAGMA application_id. An install's file
@@ -89,7 +92,7 @@ func Open(dir string) (*Main, error) {
 	if err := prepare(db); err != nil {
 		return nil, errors.Join(fmt.Errorf("open the main database %s: %w", name, err), db.Close())
 	}
-	return &Main{Accounts: access.Shared(db), db: db}, nil
+	return &Main{Accounts: access.Shared(db), db: dbconn.Queued(db)}, nil
 }
 
 // isMade says whether the main database is there with its tables. A file of another kind
@@ -154,7 +157,7 @@ func prepare(db *sql.DB) error {
 func (m *Main) Close() error { return m.db.Close() }
 
 // DB is for a backup of it.
-func (m *Main) DB() *sql.DB { return m.db }
+func (m *Main) DB() *sql.DB { return m.db.DB }
 
 // now is the clock's time, to the second, as it is stored.
 func (m *Main) now() time.Time {
@@ -237,7 +240,9 @@ func failed(doing string, err error) error {
 }
 
 // all reads every row of a query.
-func all[T any](db *sql.DB, scan func(dbconn.RowScanner) (T, error), query string, args ...any) (out []T, err error) {
+func all[T any](db interface {
+	Query(string, ...any) (*sql.Rows, error)
+}, scan func(dbconn.RowScanner) (T, error), query string, args ...any) (out []T, err error) {
 	rows, err := db.Query(query, args...)
 	if err != nil {
 		return nil, err

@@ -1,11 +1,8 @@
 package store
 
 import (
-	"context"
-	"errors"
 	"fmt"
 
-	"github.com/barancezayirli/formward/internal/dbconn"
 	"github.com/barancezayirli/formward/internal/sqlfile"
 )
 
@@ -21,19 +18,7 @@ func (s *Store) CopyFrom(path string) error {
 	if err := endWaitingEmails(path); err != nil {
 		return fmt.Errorf("%w: ending the emails that wait in it: %w", sqlfile.ErrNotMadeReady, err)
 	}
-	conn, err := s.db.Conn(context.Background())
-	if err != nil {
-		return fmt.Errorf("copy into the database: %w", err)
-	}
-	defer conn.Close()
-	err = conn.Raw(func(c any) error {
-		g, ok := c.(*dbconn.Guarded)
-		if !ok {
-			return errors.New("it has no file")
-		}
-		return g.CopyOver(path)
-	})
-	if err != nil {
+	if err := s.conn().CopyOver(path); err != nil {
 		return fmt.Errorf("copy into the database: %w", err)
 	}
 	return nil

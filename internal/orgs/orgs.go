@@ -90,7 +90,7 @@ func New(o Options) *Orgs {
 	}
 	a := &Orgs{o: o, own: o.Work.Part(), held: map[string]*held{}}
 	// Counted under no name: a stop waits for a round, and has nothing to say of it.
-	a.own.Every("", max(min(o.Limits.Idle, time.Minute), time.Millisecond), a.CloseIdle)
+	a.own.Every("", max(min(o.Limits.Idle, time.Minute), time.Millisecond), func() { a.closeUnused() })
 	return a
 }
 
@@ -197,8 +197,10 @@ func (a *Orgs) open(id, path string, h *held) {
 	defer func() {
 		now := a.o.Now()
 		a.mu.Lock()
-		if err == nil && a.closed {
-			err = errors.Join(ErrClosed, org.shut())
+		if err == nil && a.closed { // it stays so
+			a.mu.Unlock()
+			err = errors.Join(ErrClosed, org.shut()) // which holds up nobody else
+			a.mu.Lock()
 		}
 		if err == nil {
 			h.org, h.used = org, now
@@ -210,7 +212,7 @@ func (a *Orgs) open(id, path string, h *held) {
 		a.mu.Unlock()
 		close(h.ready)
 	}()
-	a.CloseIdle()
+	a.closeUnused() // and this one is not kept waiting for that
 	org, err = a.ready(id, path)
 }
 
@@ -272,13 +274,23 @@ func (a *Orgs) Each(ctx context.Context, do func(*Org) error) error {
 
 // CloseIdle closes what nobody has used for as long as Limits says, and of what is open
 // beyond their number what nobody uses now. New has it done from time to time.
-func (a *Orgs) CloseIdle() {
+func (a *Orgs) CloseIdle() { a.closeUnused().Wait() }
+
+// closeUnused begins to close those, side by side: one that is slow holds up nobody but
+// whoever asks for it. What it gives waits until they are closed.
+func (a *Orgs) closeUnused() *sync.WaitGroup {
+	all := new(sync.WaitGroup)
 	for id, h := range a.unused() {
-		if err := h.org.shut(); err != nil {
-			log.Printf("organization %s: closing its database: %v", id, err)
-		}
-		a.gone(id, h)
+		all.Add(1)
+		a.o.Work.Go("", func() {
+			defer all.Done()
+			defer a.gone(id, h)
+			if err := h.org.shut(); err != nil {
+				log.Printf("organization %s: closing its database: %v", id, err)
+			}
+		})
 	}
+	return all
 }
 
 // unused picks those that CloseIdle is to close, and marks them as being closed: with one

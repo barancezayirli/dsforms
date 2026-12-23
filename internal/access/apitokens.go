@@ -301,34 +301,8 @@ func (s *Accounts) recordUse(id string, at func() time.Time) error {
 // such write waits for each token, and it records the last use there was when its
 // turn comes. A stop waits for it.
 func (s *Accounts) TouchAPITokenLater(id string) {
-	uses := s.uses
-	uses.mu.Lock()
-	defer uses.mu.Unlock()
-	_, waits := uses.waiting[id]
-	if uses.waiting == nil {
-		uses.waiting = make(map[string]time.Time)
-	}
-	uses.waiting[id] = time.Now()
-	if waits {
-		return
-	}
-	s.Work.Go("token use", func() {
-		taken := false
-		take := func() time.Time {
-			uses.mu.Lock()
-			defer uses.mu.Unlock()
-			at := uses.waiting[id]
-			delete(uses.waiting, id)
-			taken = true
-			return at
-		}
-		// Also when the write breaks: else no later use is recorded.
-		defer func() {
-			if !taken {
-				take()
-			}
-		}()
-		if err := s.recordUse(id, take); err != nil {
+	s.uses.Later(s.Work, "token use", id, time.Now(), nil, func(at func() time.Time) {
+		if err := s.recordUse(id, at); err != nil {
 			log.Printf("recording the last use of token %s: %v", id, err)
 		}
 	})

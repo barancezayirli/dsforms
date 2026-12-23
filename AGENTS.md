@@ -302,7 +302,8 @@ diagram claimed `mail` for two rounds because nobody did, and it claimed
   and an empty one in its place looks like the owner's data.
 - **Writers wait in one queue** (`internal/dbconn/queue.go`), in the order they
   came; readers never do. SQLite by itself hands the turn to write to whoever
-  asks at the right moment.
+  asks at the right moment. A write waits for its turn before it takes a
+  connection: write through `conn()` or `dbconn.Queued`, never the pool as it is.
 - **A restore is one write** (`backup.Restore`, `Store.CopyFrom`). All that can fail
   for a reason of the upload is done on the staged copy; then SQLite copies it into
   the database in service, with its turn in the queue. No file is moved, no

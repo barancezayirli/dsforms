@@ -48,7 +48,14 @@ type serverDeps struct {
 	// hosted service the main database, as one organization asks it. It says that this
 	// is the table of one organization of the service, and is nil on an install.
 	people *access.Accounts
+	// screener is given where what it remembers is to outlive these routes; nil makes
+	// one here.
+	screener *screen.Screener
 }
+
+// sendersKnown is how many pairs of a form and an IP are remembered, for an install and
+// for each organization.
+const sendersKnown = 10000
 
 // organizationStore is what an organization of the hosted service asks where both are
 // needed: the people and what lets them in from the main database, everything else from
@@ -79,9 +86,12 @@ func routes(d serverDeps) *chi.Mux {
 		journal = journalMode(d.store.DB())
 	}
 
-	// One screener for the process: it carries the repeat-IP tally, which is the
-	// only state the hold/accept decision keeps.
-	screener := screen.New(10000)
+	// One screener for an install, or for an organization: it carries the repeat-IP
+	// tally, which is the only state the hold/accept decision keeps.
+	screener := d.screener
+	if screener == nil {
+		screener = screen.New(sendersKnown)
+	}
 
 	submitHandler := &handler.SubmitHandler{
 		Store:            d.store,

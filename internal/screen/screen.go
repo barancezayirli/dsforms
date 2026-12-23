@@ -277,7 +277,9 @@ type Verdict struct {
 // Screener makes the decision. It holds the only mutable state involved — the
 // repeat-IP tally — so Decide is otherwise a function of its arguments.
 type Screener struct {
-	repeats *repeat.Tracker
+	repeats interface {
+		Seen(formID, ip string) bool
+	}
 }
 
 // New returns a Screener tracking at most maxTrackedIPs distinct (form, IP)
