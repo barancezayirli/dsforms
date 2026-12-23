@@ -72,6 +72,7 @@ func reading() map[string]dbfail.Method[*filled] {
 	reads := map[string]func(f *filled) error{
 		"AcceptedTerms":       func(f *filled) error { return second(f.AcceptedTerms(f.ada.ID)) },
 		"OrganizationOfToken": func(f *filled) error { return third(f.OrganizationOfToken(f.token)) },
+		"Waits":               func(f *filled) error { return second(f.Waits(f.ada.ID)) },
 		"LookAtLink":          func(f *filled) error { return second(f.LookAtLink(f.link, service.VerifyEmail)) },
 		"Organization":        func(f *filled) error { return second(f.Organization(f.id)) },
 		"Organizations":       func(f *filled) error { return second(f.Organizations()) },

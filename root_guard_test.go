@@ -34,7 +34,7 @@ var (
 	goComment   = regexp.MustCompile(`(?s)\{\{-?\s*/\*.*?\*/\s*-?\}\}|<!--.*?-->`)
 	jsComment   = regexp.MustCompile(`(?s)/\*.*?\*/|(?m:(?:^|\s)//.*$)`)
 	ownAttr     = regexp.MustCompile(`[\w-]+=(?:"/|'/)[^"'\s>]*`)
-	publicPlace = regexp.MustCompile(`^[\w-]+=["']/(?:static|oauth|f|w)/`)
+	publicPlace = regexp.MustCompile(`^[\w-]+=["']/(?:(?:static|oauth|f|w)/|(?:signup|forgot|verify|reset|address)\b)`)
 	inScript    = regexp.MustCompile("[\"'`]/[A-Za-z][^\"'`]*")
 )
 

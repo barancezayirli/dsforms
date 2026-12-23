@@ -31,6 +31,23 @@ type AuthHandler struct {
 	Base
 	Store      AuthStore
 	LoginGuard *ratelimit.LoginGuard
+	// Service is what signing in to the hosted service adds; nil on an install.
+	Service SignInRules
+}
+
+// PasswordTries counts the wrong passwords typed for one name, wherever they are typed.
+type PasswordTries interface {
+	Locked(r *http.Request, name string) bool
+	Wrong(r *http.Request, name string)
+}
+
+// SignInRules is the sign-in of the hosted service, where the name is an email: its own
+// count of wrong passwords, and the accounts that can't sign in yet.
+type SignInRules interface {
+	PasswordTries
+	// Answer answers what CheckPassword or CreateSession gave, other than a wrong
+	// password, for an account that can't sign in yet, and says whether it did.
+	Answer(w http.ResponseWriter, r *http.Request, u access.User, err error) bool
 }
 
 // LoginData holds data passed to the login template.
@@ -61,7 +78,8 @@ type LoginData struct {
 	// this server. Empty means the default landing page.
 	Next string
 	// Root is Base.Root, for the links of the page.
-	Root string
+	Root   string
+	Hosted bool // as Base.Hosted: an email signs in
 }
 
 // loginNext returns raw if it is a path on this server, of this organization
@@ -103,13 +121,13 @@ func (h *AuthHandler) LoginPage(w http.ResponseWriter, r *http.Request) {
 
 // loginData is what the sign-in page shows in every state.
 func (h *AuthHandler) loginData(r *http.Request) LoginData {
-	return LoginData{AssetVer: h.AssetVer, Version: h.Version, Host: r.Host, Next: h.loginNext(r.FormValue("next")), Root: h.Root}
+	return LoginData{AssetVer: h.AssetVer, Version: h.Version, Host: r.Host, Next: h.loginNext(r.FormValue("next")), Root: h.Root, Hosted: h.Hosted}
 }
 
 // LoginSubmit processes a login form submission.
 // Flow:
 //  1. Extract IP via ExtractIP(r)
-//  2. If LoginGuard.IsLocked(ip) → 429
+//  2. If LoginGuard.IsLocked(ip), or on the hosted service Service.Locked → 429
 //  3. Parse form: username, password
 //  4. Call store.CheckPassword, then store.CreateSession
 //  5. ErrWrongPassword from either: guard.RecordFailure(ip), redirect to
@@ -122,15 +140,21 @@ func (h *AuthHandler) LoginSubmit(w http.ResponseWriter, r *http.Request) {
 	ip := ExtractIP(r)
 	next := h.loginNext(r.FormValue("next"))
 
-	if h.LoginGuard.IsLocked(ip) {
+	username := r.FormValue("username")
+	password := r.FormValue("password")
+
+	locked := false
+	if h.Service != nil {
+		locked = h.Service.Locked(r, username)
+	} else {
+		locked = h.LoginGuard.IsLocked(ip)
+	}
+	if locked {
 		data := h.loginData(r)
 		data.Locked = true
 		h.show(w, "login.html", http.StatusTooManyRequests, data)
 		return
 	}
-
-	username := r.FormValue("username")
-	password := r.FormValue("password")
 
 	var token string
 	user, err := h.Store.CheckPassword(username, password)
@@ -138,7 +162,14 @@ func (h *AuthHandler) LoginSubmit(w http.ResponseWriter, r *http.Request) {
 		token, err = h.Store.CreateSession(user, 30*24*time.Hour)
 	}
 	if errors.Is(err, access.ErrWrongPassword) {
-		h.LoginGuard.RecordFailure(ip)
+		if h.Service != nil {
+			// Nothing typed is nothing tried.
+			if password != "" {
+				h.Service.Wrong(r, username)
+			}
+		} else {
+			h.LoginGuard.RecordFailure(ip)
+		}
 		// A failed attempt keeps next, so a mistyped password does not lose the
 		// authorization the operator was in the middle of.
 		failed := h.Root + "/admin/login?error=1"
@@ -146,6 +177,9 @@ func (h *AuthHandler) LoginSubmit(w http.ResponseWriter, r *http.Request) {
 			failed += "&next=" + url.QueryEscape(next)
 		}
 		http.Redirect(w, r, failed, http.StatusFound)
+		return
+	}
+	if err != nil && h.Service != nil && h.Service.Answer(w, r, user, err) {
 		return
 	}
 	if err != nil {

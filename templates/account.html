@@ -4,6 +4,19 @@
 {{with .Error}}{{template "notice" (dict "Kind" "error" "Text" .)}}{{end}}
 
 {{template "page-head" (dict "Title" "Your account" "Text" "Signed in as" "Name" .CurrentUser.Username)}}
+{{- if .Hosted}}
+
+<form class="stack narrow" method="POST" action="{{$.Root}}/admin/account/email">
+  <div class="card">
+    <span class="card-title">Email</span>
+    {{template "field" (dict "Name" "email" "Label" "Email" "Type" "email" "Value" .Email "Required" true "Autofocus" (.First "email") "Autocomplete" "email" "Hint" "We send a link to the new address first." "Error" (.At "email"))}}
+    {{template "field" (dict "Name" "email_password" "Label" "Current password" "Type" "password" "Required" true "Autofocus" (.First "email_password") "Autocomplete" "current-password" "Error" (.At "email_password"))}}
+    <div class="cluster">
+      <button class="btn btn-primary" type="submit">Change email</button>
+    </div>
+  </div>
+</form>
+{{- end}}
 
 <form class="stack narrow" method="POST" action="{{$.Root}}/admin/account/password">
   <div class="card">

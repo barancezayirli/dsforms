@@ -215,6 +215,7 @@ Verified with `go list -f '{{join .Imports "\n"}}'`, not from memory:
 - `mcpserver` → access, redact, screen, store
 - `auth` → access, store · `webhook` → sender, store · `mail` → letter, sender, store · `ratelimit` → underway · `underway` → safe
 - `backup` → sqlfile
+- `hosted` → access, auth, flash, handler, letter, ratelimit, service, underway
 - `letter` → sender
 - `flash`, `oauth`, `plan` (what a plan of the hosted service allows), `redact`, `safe`, `sender`, `sqlfile` and `urlsafe` import nothing from `internal/`
 
@@ -273,9 +274,9 @@ diagram claimed `mail` for two rounds because nobody did, and it claimed
   statement on any of them. Handlers never touch `db.Query`. A handler that needs
   data needs a method.
 - **What only the hosted service has stands apart** (decision 0006). An install
-  runs nothing of `internal/service` or `internal/orgs`; `cli` imports the first
-  for the commands that are there when `HOSTED_DIR` is set, and of the rest only
-  `hosted.go` imports either. Its rules are kept by the database (constraints
+  runs nothing of `internal/service`, `internal/orgs` or `internal/hosted`; `cli`
+  imports the first for the commands that are there when `HOSTED_DIR` is set, and
+  of the rest only `hosted.go` and `internal/hosted` import them. Its rules are kept by the database (constraints
   and triggers in `service/schema.go`), and the sentence a person reads is made
   from the refusal, not from a look before the write.
   Its triggers are dropped and made again at every start, so a corrected one is
@@ -743,6 +744,8 @@ internal/
   service/               the hosted service's main database: organizations, members,
                          invites, plans: their SQL
   orgs/                  the databases of the organizations: opened, kept, closed
+  hosted/                the hosted service's own pages: sign up, verify, reset,
+                         another email, and their letters
   plan/                  what a plan of the hosted service allows
   auth/ flash/           sessions, one-time messages
   screen/                the hold/accept decision; implementation sealed

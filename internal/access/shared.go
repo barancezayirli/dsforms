@@ -27,6 +27,8 @@ func MigrateShared(db dbconn.ExecQuerier) error {
 		return err
 	}
 	return dbconn.Alter(db, []string{
+		// 1 for an account that waits for its email to be verified (service.SignUp).
+		"ALTER TABLE users ADD COLUMN waits INTEGER NOT NULL DEFAULT 0",
 		"ALTER TABLE api_tokens ADD COLUMN organization_id TEXT NOT NULL DEFAULT ''",
 		"ALTER TABLE oauth_auth_codes ADD COLUMN organization_id TEXT NOT NULL DEFAULT ''",
 		"ALTER TABLE oauth_grants ADD COLUMN organization_id TEXT NOT NULL DEFAULT ''",

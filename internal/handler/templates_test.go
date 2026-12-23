@@ -282,7 +282,7 @@ func TestEveryPartOfAPageKeepsTheRoot(t *testing.T) { // ORG-AC10
 		}
 		text := page.String()
 		all, inside := strings.Count(text, "/admin"), strings.Count(text, root+"/admin")
-		visitors := file == "success.html" || file == "form_gone.html" || file == "oauth_consent.html"
+		visitors := file == "success.html" || file == "form_gone.html" || file == "oauth_consent.html" || file == "reset.html"
 		if all != inside || (all == 0) != visitors || strings.Count(text, "/o/") != inside {
 			t.Errorf("ORG-AC10 %s, %s: %d addresses of the app, %d of them in the organization", file, part, all, inside)
 		}

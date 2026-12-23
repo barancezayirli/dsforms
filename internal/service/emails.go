@@ -7,6 +7,10 @@ import (
 	"github.com/barancezayirli/formward/internal/sender"
 )
 
+// ReadEmail is the one mailbox a text names, as it is kept, and ErrNotAnEmail for what is
+// none. A page asks it, so that it takes what the database takes.
+func ReadEmail(typed string) (string, error) { return readEmail(typed) }
+
 // readEmail is the one mailbox a text names, as it is kept: the address alone, with its
 // domain in small letters. Everything that takes an email reads it here, so that one
 // mailbox is one account however it is typed. Capitals before the "@" stay, and A to Z
@@ -18,7 +22,8 @@ func readEmail(typed string) (string, error) {
 	}
 	local, domain, _ := strings.Cut(address, "@")
 	// sender takes some of these as they stand, for a mail server to judge.
-	if local == "" || domain == "" || strings.ContainsAny(domain, `@<>()[],;:"\`) ||
+	// A domain has a dot: a name of one word is an address inside one network at most.
+	if local == "" || !strings.Contains(domain, ".") || strings.ContainsAny(local, `,;:<>()[]\`) || strings.ContainsAny(domain, `@<>()[],;:"\`) ||
 		strings.HasPrefix(domain, ".") || strings.HasSuffix(domain, ".") || strings.Contains(domain, "..") ||
 		strings.ContainsFunc(address, func(r rune) bool { return unicode.IsSpace(r) || unicode.IsControl(r) || r == '\uFEFF' }) {
 		return "", ErrNotAnEmail

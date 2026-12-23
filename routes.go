@@ -51,7 +51,14 @@ type serverDeps struct {
 	// screener is given where what it remembers is to outlive these routes; nil makes
 	// one here.
 	screener *screen.Screener
+	// account is the hosted service's page of whoever is signed in; nil on an install,
+	// whose own is the users handler's.
+	account func(handler.Base) accountPages
 }
+
+// accountPages is what answers the page of one's own account on the hosted service. The
+// front door, which never passes its gate to them, leaves them nil.
+type accountPages struct{ page, password, email http.HandlerFunc }
 
 // sendersKnown is how many pairs of a form and an IP are remembered, for an install and
 // for each organization.
@@ -155,6 +162,10 @@ func routes(d serverDeps) *chi.Mux {
 	}
 	adminHandler := &handler.AdminHandler{Base: base, Store: d.store, Webhook: d.webhook}
 	usersHandler := &handler.UsersHandler{Base: base, Store: d.store}
+	var account accountPages
+	if d.account != nil {
+		account = d.account(base)
+	}
 	// Reachable whether or not MCP is switched on: an operator should be able to
 	// prepare a token before turning the endpoint on, and to revoke one after
 	// turning it off. The page says which it is.
@@ -262,6 +273,7 @@ func routes(d serverDeps) *chi.Mux {
 			users:      usersHandler,
 			tokens:     tokensHandler,
 			backup:     backupHandler,
+			account:    account,
 		}, hosted)
 	}
 	if d.root == "" {
@@ -290,6 +302,7 @@ type pageHandlers struct {
 	users      *handler.UsersHandler
 	tokens     *handler.TokensHandler
 	backup     *handler.BackupHandler
+	account    accountPages
 }
 
 // appRoutes is the table of the app. The hosted service has no page of what belongs to
@@ -355,6 +368,9 @@ func appRoutes(r chi.Router, g signInGate, p pageHandlers, hosted bool) {
 		r.Post("/admin/tokens/{id}/delete", tokensHandler.Delete)
 		r.Post("/admin/tokens/grants/{id}/delete", tokensHandler.RevokeGrant)
 		if hosted {
+			r.Get("/admin/account", p.account.page)
+			r.Post("/admin/account/password", p.account.password)
+			r.Post("/admin/account/email", p.account.email)
 			return
 		}
 		r.Get("/admin/users", usersHandler.ListUsers)

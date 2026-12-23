@@ -411,6 +411,7 @@ var ofTheService = map[string]string{
 	"HOSTED_DIR":    "with it the program is the hosted service, and no install",
 	"TERMS_URL":     "an install has no sign-up, so nobody accepts anything there",
 	"PRIVACY_URL":   "as TERMS_URL",
+	"TERMS_VERSION": "as TERMS_URL",
 	"OWN_ADDRESSES": "whoever runs an install makes its webhooks",
 }
 

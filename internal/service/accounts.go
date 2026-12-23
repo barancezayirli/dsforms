@@ -30,6 +30,9 @@ func (m *Main) CreateAccount(email, password, terms string) (access.User, error)
 	}
 	now := m.now()
 	u, err := access.CreateUserWith(m.Accounts, email, password, now, func(tx *sql.Tx, id string) error {
+		if err := makesRoom(tx, email, id); err != nil {
+			return err
+		}
 		_, err := tx.Exec("INSERT INTO terms_accepted (user_id, version, accepted_at) VALUES (?, ?, ?)", id, terms, dbconn.Timestamp(now))
 		return err
 	})
@@ -39,18 +42,43 @@ func (m *Main) CreateAccount(email, password, terms string) (access.User, error)
 	return u, nil
 }
 
-// GetUserByUsername is the account of the mailbox that an email names.
+// GetUserByUsername is the account of the mailbox that an email names. One that waits and
+// is gone is not there.
 func (m *Main) GetUserByUsername(email string) (access.User, error) {
 	// What is no email is read as "", which no account has.
 	address, _ := readEmail(email)
-	return m.Accounts.GetUserByUsername(address)
+	u, err := m.Accounts.GetUserByUsername(address)
+	if err != nil {
+		return access.User{}, err
+	}
+	_, gone, err := m.waiting(u.ID)
+	if err != nil {
+		return access.User{}, err
+	}
+	if gone {
+		return access.User{}, fmt.Errorf("user not found: %w", ErrNotFound)
+	}
+	return u, nil
 }
 
 // CheckPassword is who signs in with this email and password. For the right password of an
 // account that waits it gives the account too, beside ErrNotVerified.
 func (m *Main) CheckPassword(email, password string) (access.User, error) {
 	address, _ := readEmail(email) // as above: the answer, and its cost, of an unknown one
-	return m.Accounts.CheckPassword(address, password)
+	u, err := m.Accounts.CheckPassword(address, password)
+	if err != nil {
+		return access.User{}, err
+	}
+	waits, gone, err := m.waiting(u.ID)
+	switch {
+	case err != nil:
+		return access.User{}, err
+	case gone:
+		return access.User{}, fmt.Errorf("check password: %w", access.ErrWrongPassword)
+	case waits:
+		return u, fmt.Errorf("check password: %w", ErrNotVerified)
+	}
+	return u, nil
 }
 
 // DeleteUser deletes an account, with all that is its alone. The last owner of an

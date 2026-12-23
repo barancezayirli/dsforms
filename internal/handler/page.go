@@ -379,6 +379,12 @@ func (b *Base) Render(w http.ResponseWriter, file string, data any) {
 // mistake is what stops something from being saved, and the field it is about.
 type mistake struct{ Field, Text string }
 
+// Mistake and Mistakes are those two for the pages of the hosted service.
+type (
+	Mistake  = mistake
+	Mistakes = mistakes
+)
+
 // mistakes are all of them, in the order the fields stand on the page. A page
 // shows each at its field with the field part, and puts the focus on the first.
 type mistakes []mistake

@@ -28,7 +28,8 @@ type Link struct {
 }
 
 // CreateLink makes a link and gives its secret part, of which only the hash is kept. It ends
-// the earlier ones of this account for the same thing.
+// the earlier ones of this account for the same thing. A link to change to an email that a
+// verified account has is not made: ErrEmailTaken.
 func (m *Main) CreateLink(l Link) (raw string, err error) {
 	if l.Until.IsZero() {
 		return "", errors.New("create link: it has no end")
@@ -37,15 +38,39 @@ func (m *Main) CreateLink(l Link) (raw string, err error) {
 	if err != nil {
 		return "", fmt.Errorf("create link: %w", err)
 	}
-	raw, hash, err := access.NewLink()
-	if err != nil {
-		return "", fmt.Errorf("create link: %w", err)
-	}
-	_, err = m.db.Exec("INSERT INTO email_links (link_hash, user_id, purpose, email, until) VALUES (?, ?, ?, ?, ?) "+
-		"ON CONFLICT (user_id, purpose) DO UPDATE SET link_hash = excluded.link_hash, email = excluded.email, until = excluded.until",
-		hash, l.UserID, l.For, email, dbconn.Timestamp(l.Until))
+	l.Email = email
+	err = m.write(func(tx *sql.Tx) error {
+		// A link to an address that is another's by now would be of no use.
+		if l.For == ChangeEmail {
+			var taken bool
+			if err := tx.QueryRow("SELECT EXISTS (SELECT 1 FROM users WHERE username = ? COLLATE NOCASE AND id <> ? AND waits = 0)",
+				l.Email, l.UserID).Scan(&taken); err != nil {
+				return err
+			}
+			if taken {
+				return ErrEmailTaken
+			}
+		}
+		raw, err = storeLink(tx.Exec, l)
+		return err
+	})
 	if err != nil {
 		return "", failed("create link", err)
+	}
+	return raw, nil
+}
+
+// storeLink keeps a link with a new secret part, which it gives, in place of an earlier one
+// of the account for the same thing.
+func storeLink(exec func(query string, args ...any) (sql.Result, error), l Link) (raw string, err error) {
+	raw, hash, err := access.NewLink()
+	if err != nil {
+		return "", err
+	}
+	if _, err := exec("INSERT INTO email_links (link_hash, user_id, purpose, email, until) VALUES (?, ?, ?, ?, ?) "+
+		"ON CONFLICT (user_id, purpose) DO UPDATE SET link_hash = excluded.link_hash, email = excluded.email, until = excluded.until",
+		hash, l.UserID, l.For, l.Email, dbconn.Timestamp(l.Until)); err != nil {
+		return "", err
 	}
 	return raw, nil
 }

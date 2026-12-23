@@ -14,6 +14,7 @@ import (
 	"github.com/barancezayirli/formward/internal/auth"
 	"github.com/barancezayirli/formward/internal/config"
 	"github.com/barancezayirli/formward/internal/handler"
+	signup "github.com/barancezayirli/formward/internal/hosted"
 	"github.com/barancezayirli/formward/internal/mcpserver"
 	"github.com/barancezayirli/formward/internal/orgs"
 	"github.com/barancezayirli/formward/internal/ratelimit"
@@ -98,6 +99,7 @@ type hosting struct {
 	// tokens that nobody has. Every other limit is an organization's own.
 	unknown, refused *ratelimit.Limiter
 	signIns          handler.AuthHandler // of the whole service, given the root of each request
+	accounts         *signup.Accounts    // the pages of the service's own, and its count of wrong passwords
 	// senders is kept here, so that it stays while a database is closed.
 	senders *screen.Repeats
 	// webhook is the one sender of every organization, behind the guard.
@@ -117,10 +119,6 @@ func newDoor(d hostedDeps) *door {
 		l.StartCleanup(d.work, 10*time.Minute, 30*time.Minute)
 		return l
 	}
-	// Wrong passwords are counted once for the whole service: every organization's
-	// address leads to the same accounts.
-	guard := ratelimit.NewLoginGuard(5, 15*time.Minute, time.Now)
-	guard.StartCleanup(d.work, 30*time.Minute, 30*time.Minute)
 	var root string // the pages of the whole service are below no organization's
 	base := handler.Base{Nav: noCounts{}, SecretKey: d.cfg.SecretKey, BaseURL: d.cfg.BaseURL, Version: version,
 		AssetVer: assetVersion(), Templates: d.templates, Root: root, Hosted: true}
@@ -128,12 +126,23 @@ func newDoor(d hostedDeps) *door {
 	// Whoever signs up chooses the address a webhook calls.
 	d.guard.Own = d.cfg.Hosted.Own
 
+	options := signup.Options{Store: d.main, Work: d.work, Templates: d.templates, AssetVer: base.AssetVer,
+		SecretKey: d.cfg.SecretKey, BaseURL: d.cfg.BaseURL, TermsURL: d.cfg.Hosted.TermsURL, PrivacyURL: d.cfg.Hosted.PrivacyURL,
+		Terms: d.cfg.Hosted.Terms, Now: d.now}
+	if m := newMailer(d.cfg, d.sending, ""); m != nil {
+		options.Mailer = m
+	}
+	// Wrong passwords are counted once for the whole service: every organization's
+	// address leads to the same accounts.
+	accounts := signup.New(options)
+
 	h := &hosting{
 		hostedDeps: d,
 		visitors:   handler.VisitorPages{Templates: d.templates, AssetVer: base.AssetVer},
 		unknown:    limit(d.cfg.RateBurst, d.cfg.RatePerMinute),
 		refused:    limit(mcpRateBurst, mcpRatePerMinute),
-		signIns:    handler.AuthHandler{Base: base, Store: d.main, LoginGuard: guard},
+		signIns:    handler.AuthHandler{Base: base, Store: d.main, Service: accounts},
+		accounts:   accounts,
 		senders:    screen.NewRepeats(sendersKnown, d.now),
 		webhook:    webhook.NewGuardedSender(d.guard),
 	}
@@ -154,6 +163,7 @@ func newDoor(d hostedDeps) *door {
 	var success handler.AdminHandler
 	success.Base = base
 	r.Get("/success", success.Success)
+	accounts.Routes(r, handler.ReadableForm(d.templates, base.AssetVer, root, readsItsOwnBody(root)))
 	if d.cfg.MCPEnabled {
 		r.Handle("/mcp", h.agents())
 	}
@@ -188,7 +198,11 @@ func (h *hosting) ready(o *orgs.Org) error {
 	cfg := h.cfg
 	cfg.MCPOAuth = false // no app can sign in to one yet
 	d := serverDeps{store: o.Store, people: h.main.For(o.ID), cfg: cfg, templates: h.templates, webhook: h.webhook, work: o.Work, root: root,
-		screener: h.senders.For(o.ID)}
+		screener: h.senders.For(o.ID),
+		account: func(base handler.Base) accountPages {
+			page := &handler.UsersHandler{Base: base, Store: h.main, Tries: h.accounts}
+			return accountPages{page: page.AccountPage, password: page.UpdatePassword, email: h.accounts.ChangeEmail(page)}
+		}}
 	if m := newMailer(cfg, h.sending, root); m != nil {
 		d.mailer, d.sendMailer = m, m
 	}
@@ -346,7 +360,7 @@ func (h *hosting) leadOn(w http.ResponseWriter, r *http.Request) {
 	}
 	id, err := h.main.LastUsed(user.ID)
 	if errors.Is(err, service.ErrNotFound) {
-		h.notThere(w, r)
+		h.accounts.NoOrganization(w, r)
 		return
 	}
 	if err != nil {

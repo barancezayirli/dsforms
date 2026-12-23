@@ -28,7 +28,8 @@ func loadHosted() Hosted {
 	if dir == "" {
 		return Hosted{}
 	}
-	h := Hosted{Dir: dir, TermsURL: os.Getenv("TERMS_URL"), PrivacyURL: os.Getenv("PRIVACY_URL")}
+	h := Hosted{Dir: dir, TermsURL: os.Getenv("TERMS_URL"), PrivacyURL: os.Getenv("PRIVACY_URL"),
+		Terms: strings.TrimSpace(os.Getenv("TERMS_VERSION"))}
 	var wrong []string
 	refuse := func(format string, args ...any) { wrong = append(wrong, fmt.Sprintf(format, args...)) }
 
@@ -52,6 +53,9 @@ func loadHosted() Hosted {
 		case urlsafe.RelativePath(one.value) || !urlsafe.ConfiguredRedirect(one.value):
 			refuse("%s has to be an address that starts with http:// or https://, got %q", one.name, one.value)
 		}
+	}
+	if h.Terms == "" {
+		refuse("TERMS_VERSION is not set: which version of both somebody accepts, kept with their account")
 	}
 	own := strings.FieldsFunc(os.Getenv("OWN_ADDRESSES"), func(r rune) bool { return r == ',' || unicode.IsSpace(r) })
 	if len(own) == 0 {

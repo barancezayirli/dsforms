@@ -36,6 +36,9 @@ type UsersStore interface {
 type UsersHandler struct {
 	Base
 	Store UsersStore
+	// Tries counts the wrong passwords typed here; nil on an install, which counts them
+	// at sign-in alone.
+	Tries PasswordTries
 }
 
 // UserWithYou embeds access.User and adds an IsYou flag for list display.
@@ -64,6 +67,15 @@ type accountData struct {
 	PageData
 	Error string
 	mistakes
+	// Email is what the field of the hosted service's card holds, to change it.
+	Email string
+}
+
+// AccountState is what the page of the account says beyond its forms.
+type AccountState struct {
+	Email string // what is typed in the field of the email; "" is the one there is
+	Error string // what failed, over the page
+	Wrong Mistakes
 }
 
 // ListUsers renders the user list page.
@@ -157,6 +169,12 @@ func (h *UsersHandler) CreateUser(w http.ResponseWriter, r *http.Request) {
 
 const passwordsDiffer = "Passwords do not match."
 
+// TooManyTries is what a page of the account says when the passwords typed for it are used up.
+const TooManyTries = "Too many failed attempts. Try again in 15 minutes."
+
+// PasswordProblem is passwordProblem, for the pages of the hosted service.
+func PasswordProblem(password string) string { return passwordProblem(password) }
+
 // passwordProblem is what a page says about a new password the store will not
 // take, and "" about one it will.
 func passwordProblem(password string) string {
@@ -207,12 +225,16 @@ func (h *UsersHandler) DeleteUser(w http.ResponseWriter, r *http.Request) {
 
 // AccountPage renders the current user's account/password page.
 func (h *UsersHandler) AccountPage(w http.ResponseWriter, r *http.Request) {
+	h.ShowAccount(w, r, http.StatusOK, AccountState{})
+}
 
-	data := accountData{
-		PageData: h.Shell(w, r, "Your account", "account"),
+// ShowAccount renders that page in a state.
+func (h *UsersHandler) ShowAccount(w http.ResponseWriter, r *http.Request, status int, s AccountState) {
+	data := accountData{PageData: h.Shell(w, r, "Your account", "account"), Error: s.Error, mistakes: s.Wrong, Email: s.Email}
+	if data.Email == "" {
+		data.Email = data.CurrentUser.Username
 	}
-
-	h.Render(w, "account.html", data)
+	h.send(w, "account.html", "base", status, data)
 }
 
 // UpdatePassword handles POST to change the current user's password.
@@ -222,14 +244,14 @@ func (h *UsersHandler) UpdatePassword(w http.ResponseWriter, r *http.Request) {
 	currentPassword := r.FormValue("current_password")
 	newPassword := r.FormValue("new_password")
 
-	page := func() accountData {
-		return accountData{PageData: h.Shell(w, r, "Your account", "account")}
+	if h.Tries != nil && h.Tries.Locked(r, currentUser.Username) {
+		h.ShowAccount(w, r, http.StatusTooManyRequests, AccountState{Error: TooManyTries})
+		return
 	}
 	notStored := func(err error) {
 		log.Printf("password of user %s not changed: %v", currentUser.ID, err)
-		data := page()
-		data.Error = "Something went wrong and your password was not changed. Try again; if it keeps happening, check the server log."
-		h.send(w, "account.html", "base", http.StatusInternalServerError, data)
+		h.ShowAccount(w, r, http.StatusInternalServerError, AccountState{
+			Error: "Something went wrong and your password was not changed. Try again; if it keeps happening, check the server log."})
 	}
 	notCurrent := mistake{"current_password", "This is not your current password."}
 
@@ -242,6 +264,9 @@ func (h *UsersHandler) UpdatePassword(w http.ResponseWriter, r *http.Request) {
 	switch {
 	case errors.Is(err, access.ErrWrongPassword):
 		wrong = append(wrong, notCurrent)
+		if h.Tries != nil && currentPassword != "" {
+			h.Tries.Wrong(r, currentUser.Username)
+		}
 	case err != nil:
 		notStored(err)
 		return
@@ -263,9 +288,7 @@ func (h *UsersHandler) UpdatePassword(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if len(wrong) > 0 {
-		data := page()
-		data.mistakes = wrong
-		h.Render(w, "account.html", data)
+		h.ShowAccount(w, r, http.StatusOK, AccountState{Wrong: wrong})
 		return
 	}
 

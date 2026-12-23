@@ -1,0 +1,220 @@
+package hosted
+
+import (
+	"errors"
+	"log"
+	"net/http"
+	"time"
+
+	"github.com/barancezayirli/formward/internal/access"
+	"github.com/barancezayirli/formward/internal/handler"
+	"github.com/barancezayirli/formward/internal/service"
+	"github.com/google/uuid"
+)
+
+const (
+	verifyFor = 24 * time.Hour
+	// A browser can ask for the email again this long after it last did.
+	againAfter = time.Minute
+	// waitCookie is kept by a browser that waits for a link: its token, the account it
+	// signed up, and the email.
+	waitCookie = "formward_signup"
+)
+
+// signUp is what is known of a browser that waits, beside its cookie. It is gone after a
+// restart, and the page then says that the email is on its way.
+type signUp struct {
+	until    time.Time
+	again    time.Time // when it was last asked for again
+	failed   bool      // the last email could not be sent
+	justSent bool      // to be said once
+}
+
+// waiting is a browser that waits, as its cookie says.
+type waiting struct{ token, userID, email string }
+
+func (a *Accounts) waitingIn(r *http.Request) (waiting, bool) {
+	f, ok := a.fromCookie(r, waitCookie, 3)
+	if !ok {
+		return waiting{}, false
+	}
+	return waiting{f[0], f[1], f[2]}, true
+}
+
+// waits has the browser wait for a link, and gives the token it is known by. userID is the
+// account it signed up; where it signed up none, a made up id stands for it, which looks
+// the same.
+func (a *Accounts) waits(w http.ResponseWriter, userID, email string) (token string) {
+	token = uuid.NewString()
+	a.keep(w, waiting{token, userID, email})
+	return token
+}
+
+func (a *Accounts) keep(w http.ResponseWriter, b waiting) {
+	a.cookie(w, waitCookie, verifyFor, b.token, b.userID, b.email)
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.signUps[b.token] == nil {
+		a.signUps[b.token] = &signUp{}
+	}
+	a.signUps[b.token].until = a.Now().Add(verifyFor)
+}
+
+// about changes what is known of a browser that waits.
+func (a *Accounts) about(token string, change func(*signUp)) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if s := a.signUps[token]; s != nil {
+		change(s)
+	}
+}
+
+func (a *Accounts) signUpData() handler.SignUpData {
+	return handler.SignUpData{AssetVer: a.AssetVer, Root: a.root, Terms: []handler.Piece{
+		{Text: "I accept the "}, {Text: "terms", Href: a.TermsURL}, {Text: " and the "}, {Text: "privacy policy", Href: a.PrivacyURL}}}
+}
+
+func (a *Accounts) signUpPage(w http.ResponseWriter, r *http.Request) {
+	a.page(w, "signup.html", http.StatusOK, a.signUpData())
+}
+
+const notAnEmail = "This is not an email address."
+
+func (a *Accounts) createAccount(w http.ResponseWriter, r *http.Request) {
+	typed, password := r.PostFormValue("email"), r.PostFormValue("password")
+	data := a.signUpData()
+	data.Email, data.Ticked = typed, r.PostFormValue("terms") != ""
+
+	email, err := service.ReadEmail(typed)
+	if err != nil {
+		data.Mistakes = append(data.Mistakes, handler.Mistake{Field: "email", Text: notAnEmail})
+	}
+	if problem := handler.PasswordProblem(password); problem != "" {
+		data.Mistakes = append(data.Mistakes, handler.Mistake{Field: "password", Text: problem})
+	}
+	if !data.Ticked {
+		data.Mistakes = append(data.Mistakes, handler.Mistake{Field: "terms", Text: "Accept the terms to go on."})
+	}
+	if len(data.Mistakes) > 0 {
+		a.page(w, "signup.html", http.StatusOK, data)
+		return
+	}
+	if !a.mayAsk(r, "signup", email) {
+		data.Error = tooManyAsked
+		a.page(w, "signup.html", http.StatusTooManyRequests, data)
+		return
+	}
+
+	u, link, err := a.Store.SignUp(email, password, a.Terms, a.Now().Add(verifyFor))
+	taken := errors.Is(err, service.ErrEmailTaken)
+	switch {
+	case taken:
+		u = access.User{ID: uuid.NewString(), Username: email}
+	case err != nil:
+		a.broke(w, err)
+		return
+	}
+	token := a.waits(w, u.ID, email)
+	a.send(token, func() error {
+		if taken {
+			// To the address as it was kept, not as it was typed.
+			return a.emailAgain(email)
+		}
+		return a.mail(email, a.verifyEmail(link))
+	})
+	http.Redirect(w, r, "/verify", http.StatusFound)
+}
+
+// send sends an email after the answer, and keeps for the page of the browser that waits
+// whether it went out.
+func (a *Accounts) send(token string, email func() error) {
+	a.Work.Go("email", func() {
+		if err := email(); err != nil {
+			log.Printf("an email of an account was not sent: %v", err)
+			a.about(token, func(s *signUp) { s.failed, s.justSent, s.again = true, false, time.Time{} })
+		}
+	})
+}
+
+func (a *Accounts) waitingPage(w http.ResponseWriter, r *http.Request) {
+	b, ok := a.waitingIn(r)
+	if !ok {
+		http.Redirect(w, r, "/signup", http.StatusFound)
+		return
+	}
+	a.showWaiting(w, http.StatusOK, b, "")
+}
+
+func (a *Accounts) showWaiting(w http.ResponseWriter, status int, b waiting, problem string) {
+	var s signUp
+	a.about(b.token, func(kept *signUp) {
+		s = *kept
+		kept.justSent = false
+	})
+	address := handler.Piece{Text: b.email, Strong: true}
+	d := handler.StateData{Root: a.root, Tab: "Check your email", Icon: "envelope-simple", Title: "Check your email", Error: problem,
+		Do: "again", Button: "Send it again", Secondary: true,
+		Foot: "Wrong address?", FootLink: "/signup", FootLinkText: "Start again"}
+	if s.failed {
+		d.Tab, d.Title = "Email not sent", "The email was not sent"
+		d.Words = []handler.Piece{{Text: "The email to "}, address, {Text: " could not be sent. Try again in a moment."}}
+		a.state(w, status, d)
+		return
+	}
+	d.Words = []handler.Piece{{Text: "We sent a link to "}, address, {Text: ". Open it to start. It works for 24 hours."}}
+	cooling := !s.again.IsZero() && a.Now().Before(s.again.Add(againAfter))
+	if s.justSent {
+		d.Notice = "Sent again. It can take a minute."
+	}
+	if s.justSent || cooling {
+		d.Words = append(d.Words, handler.Piece{Text: " Look in spam too."})
+	}
+	if cooling {
+		d.Button, d.Disabled = "Send it again in 1 minute", true
+	}
+	a.state(w, status, d)
+}
+
+// sendAgain sends what a sign-up with this email is answered with by now.
+func (a *Accounts) sendAgain(w http.ResponseWriter, r *http.Request) {
+	b, ok := a.waitingIn(r)
+	if !ok {
+		http.Redirect(w, r, "/signup", http.StatusFound)
+		return
+	}
+	a.keep(w, b)
+	var cooling bool
+	a.about(b.token, func(s *signUp) {
+		cooling = !s.failed && !s.again.IsZero() && a.Now().Before(s.again.Add(againAfter))
+	})
+	if cooling {
+		http.Redirect(w, r, "/verify", http.StatusFound)
+		return
+	}
+	if !a.mayAsk(r, "signup", b.email) {
+		a.showWaiting(w, http.StatusTooManyRequests, b, tooManyAsked)
+		return
+	}
+	a.about(b.token, func(s *signUp) { s.again, s.justSent, s.failed = a.Now(), true, false })
+	a.send(b.token, func() error { return a.emailAgain(b.email) })
+	http.Redirect(w, r, "/verify", http.StatusFound)
+}
+
+func (a *Accounts) emailAgain(email string) error {
+	u, err := a.Store.GetUserByUsername(email)
+	if err != nil {
+		return err
+	}
+	waits, err := a.Store.Waits(u.ID)
+	if err != nil {
+		return err
+	}
+	if !waits {
+		return a.mail(u.Username, a.accountAlready(u.Username))
+	}
+	link, err := a.Store.CreateLink(service.Link{UserID: u.ID, For: service.VerifyEmail, Email: u.Username, Until: a.Now().Add(verifyFor)})
+	if err != nil {
+		return err
+	}
+	return a.mail(u.Username, a.verifyEmail(link))
+}

@@ -568,6 +568,7 @@ var inAFrame = map[string]bool{
 	"waitlist_new.html": false, "waitlist_edit.html": false, "waitlist_detail.html": false, "broadcast_new.html": false,
 	"broadcast_detail.html": false, "users.html": false, "users_new.html": false, "account.html": false, "tokens.html": false,
 	"token_new.html": false, "backups.html": false, "login.html": false, "oauth_consent.html": false, "404.html": false, "500.html": false,
+	"signup.html": false, "forgot.html": false, "reset.html": false, "account_state.html": false,
 }
 
 // TestOnlyThePagesForVisitorsMayBeFramed: the list by page is held by

@@ -38,4 +38,9 @@ var Pages = []Page{
 	{File: "form_gone.html", Bare: true},
 	{File: "404.html", Bare: true},
 	{File: "500.html", Bare: true},
+	// The hosted service's own, which an install never shows.
+	{File: "signup.html", Bare: true},
+	{File: "forgot.html", Bare: true},
+	{File: "reset.html", Bare: true},
+	{File: "account_state.html", Bare: true},
 }

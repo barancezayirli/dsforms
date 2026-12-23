@@ -1,0 +1,82 @@
+package hosted
+
+import (
+	"errors"
+	"fmt"
+	"log"
+	"net/http"
+
+	"github.com/barancezayirli/formward/internal/access"
+	"github.com/barancezayirli/formward/internal/auth"
+	"github.com/barancezayirli/formward/internal/flash"
+	"github.com/barancezayirli/formward/internal/handler"
+	"github.com/barancezayirli/formward/internal/service"
+)
+
+// ChangeEmail takes the other email that was typed on the page of the account, which page
+// shows. The one there is counts until the link sent to the new one is used.
+func (a *Accounts) ChangeEmail(page *handler.UsersHandler) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		me, _ := auth.UserFromContext(r.Context())
+		typed, password := r.PostFormValue("email"), r.PostFormValue("email_password")
+		refuse := func(status int, s handler.AccountState) {
+			s.Email = typed
+			page.ShowAccount(w, r, status, s)
+		}
+		notDone := func(err error) {
+			log.Printf("email of user %s not changed: %v", me.ID, err)
+			refuse(http.StatusInternalServerError, handler.AccountState{Error: "Something went wrong and your email was not changed. Try again."})
+		}
+		if a.Locked(r, me.Username) {
+			refuse(http.StatusTooManyRequests, handler.AccountState{Error: handler.TooManyTries})
+			return
+		}
+		var wrong handler.Mistakes
+		email, err := service.ReadEmail(typed)
+		if err != nil {
+			wrong = append(wrong, handler.Mistake{Field: "email", Text: notAnEmail})
+		}
+		who, err := a.Store.CheckPassword(me.Username, password)
+		// The session names the person, and the name alone may be another's by now.
+		if err == nil && who.ID != me.ID {
+			err = access.ErrWrongPassword
+		}
+		switch {
+		case errors.Is(err, access.ErrWrongPassword):
+			wrong = append(wrong, handler.Mistake{Field: "email_password", Text: "This is not your current password."})
+			if password != "" {
+				a.Wrong(r, me.Username)
+			}
+		case err != nil:
+			notDone(err)
+			return
+		}
+		if len(wrong) > 0 {
+			refuse(http.StatusOK, handler.AccountState{Wrong: wrong})
+			return
+		}
+		if !a.mayAsk(r, "change", email) {
+			refuse(http.StatusTooManyRequests, handler.AccountState{Error: tooManyAsked})
+			return
+		}
+		a.Work.Go("email", func() {
+			if err := a.emailChange(me.ID, email); err != nil {
+				log.Printf("user %s was not sent a link to their new email: %v", me.ID, err)
+			}
+		})
+		flash.Set(w, a.SecretKey, page.Root, "success", fmt.Sprintf("Open the link we sent to %s to finish.", email))
+		http.Redirect(w, r, page.Root+"/admin/account", http.StatusFound)
+	}
+}
+
+// emailChange sends the link to the new address, unless a verified account has that one.
+func (a *Accounts) emailChange(userID, email string) error {
+	link, err := a.Store.CreateLink(service.Link{UserID: userID, For: service.ChangeEmail, Email: email, Until: a.Now().Add(verifyFor)})
+	if errors.Is(err, service.ErrEmailTaken) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	return a.mail(email, a.newAddress(email, link))
+}

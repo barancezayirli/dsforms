@@ -1,0 +1,19 @@
+{{template "bare-start" (dict "Title" "Create your account — Formward" "AssetVer" .AssetVer "Brand" true)}}
+<form class="card" method="POST" action="/signup">
+  <h1>Create your account</h1>
+  {{$email := ""}}{{$password := ""}}{{$terms := ""}}{{$first := ""}}
+  {{with .Mistakes}}{{$email = .At "email"}}{{$password = .At "password"}}{{$terms = .At "terms"}}
+    {{if .First "password"}}{{$first = "password"}}{{else if .First "terms"}}{{$first = "terms"}}{{else}}{{$first = "email"}}{{end}}
+  {{end}}
+  {{if not $first}}{{$first = "email"}}{{end}}
+  {{with .Error}}{{template "notice" (dict "Kind" "error" "Text" .)}}{{end}}
+  <div>
+    {{template "field" (dict "Name" "email" "Label" "Email" "Type" "email" "Value" .Email "Required" true "Autofocus" (eq $first "email") "Autocomplete" "email" "Error" $email)}}
+    {{$hint := print "At least " minPassword " characters."}}{{if $password}}{{$hint = ""}}{{end}}
+    {{template "field" (dict "Name" "password" "Label" "Password" "Type" "password" "Required" true "Autofocus" (eq $first "password") "Autocomplete" "new-password" "Hint" $hint "Error" $password)}}
+    {{template "field" (dict "Name" "terms" "Type" "tick" "Words" .Terms "Value" .Ticked "Required" true "Autofocus" (eq $first "terms") "Error" $terms)}}
+  </div>
+  <button class="btn btn-primary btn-block" type="submit">Create account</button>
+</form>
+<p class="bare-foot">Have an account? <a class="link" href="{{$.Root}}/admin/login">Sign in</a></p>
+{{template "bare-end"}}
