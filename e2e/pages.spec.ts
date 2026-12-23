@@ -34,6 +34,7 @@ const files = execFileSync('git', ['ls-files', '-co', '--exclude-standard', '*.h
 /** What a file has only for others, with the pages on which to look for its words: enough of them to have all. */
 const shared: Record<string, string[]> = {
   'icons.html': [],
+  'icons_hosted.html': [],
   'base.html': ['the frame', 'home, some of it can not be read'],
   'parts.html': ['quarantine, the worst one', 'form settings, a question with a title', 'waitlist settings', 'form, a page in the middle', 'message, over its list', 'message, hidden instructions'],
   'access_fields.html': ['new token', 'new token, with mistakes', 'new token, the forms can not be read'],
