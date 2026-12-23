@@ -156,7 +156,7 @@ Produces: `plan.Plan{Name string; Forms, Users, Messages, HeldDays int; Notices,
 - [x] ORG-AC17 (the numbers in force): `go test ./internal/plan`, 23 tests; tried by the lead at 9ef027e
 
 ### T5 · Service: the front door
-Status: todo
+Status: done
 Covers: ORG-AC9 (part), ORG-AC19 (part), ORG-AC29 (part), ORG-AC30
 Depends on: T1, T2, T3
 Touches: internal/orgs (new), main.go, hosted.go (new), routes.go, router.go, mcp.go
@@ -186,9 +186,9 @@ Produces: `orgs.Use(ctx, id, func(*Org) error)`, `orgs.Each(ctx, func(*Org) erro
 - ORG-AC29: hosted: the pages Backups and Users of an install are opened by address, by an owner → not there: a copy of the database would hold every waiting message, and one put back would undo the limits (default)
 
 #### Criteria
-- [ ] ORG-AC9 (the way in)
-- [ ] ORG-AC19 (stored where it belongs)
-- [ ] ORG-AC30 (opening and closing)
+- [x] ORG-AC9 (the way in)
+- [x] ORG-AC19 (stored where it belongs)
+- [x] ORG-AC30 (opening and closing)
 
 ### T6 · Webhooks: never into the service's own network
 Status: merged but for its last case: the line in `hosted.go`, after T5
@@ -341,7 +341,7 @@ Produces: the pages of an organization and its members; the email invite (T14 ch
 - [ ] ORG-AC35
 
 ### T10 · Limits: counting, and messages that wait
-Status: todo
+Status: first half merged (the store); the second half is next
 Covers: ORG-AC18 (part), ORG-AC19, ORG-AC21, ORG-AC22, ORG-AC23 (part), ORG-AC29 (part)
 Depends on: T4, T5
 Touches: internal/store, internal/handler (submit, waitlist submit, quarantine), internal/service
