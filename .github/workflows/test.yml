@@ -36,8 +36,8 @@ jobs:
   # env has all names of the one before it, and a part takes what its pattern has
   # and the one before has not, so a new test is in exactly one of them; the last
   # part has every name that no pattern knows. What is checked once stands in the
-  # first part. No package may come near the five minutes in any part: then the
-  # patterns are cut anew.
+  # first part. When a package comes near its time limit in a part, the
+  # patterns are cut anew. One runner can take nearly twice as long as another.
   test:
     runs-on: ubuntu-latest
     strategy:
@@ -100,7 +100,7 @@ jobs:
         # -cover and the folder: what this part ran, for the job "cover".
         run: |
           mkdir -p "$RUNNER_TEMP/counts"
-          go test -race -cover -count=1 -timeout 5m ${{ matrix.tests }} ./... -args -test.gocoverdir="$RUNNER_TEMP/counts"
+          go test -race -cover -count=1 -timeout 10m ${{ matrix.tests }} ./... -args -test.gocoverdir="$RUNNER_TEMP/counts"
 
       - uses: actions/upload-artifact@v7
         with:
@@ -129,7 +129,7 @@ jobs:
 
       - name: coverage of every package
         run: |
-          go tool covdata percent -i="$(printf '%s\n' "$RUNNER_TEMP"/counts/counts-* | paste -sd, -)" > "$RUNNER_TEMP/percent.txt"
+          go tool covdata percent -i="$RUNNER_TEMP/counts/counts-0,$RUNNER_TEMP/counts/counts-1,$RUNNER_TEMP/counts/counts-2,$RUNNER_TEMP/counts/counts-3,$RUNNER_TEMP/counts/counts-4" > "$RUNNER_TEMP/percent.txt"
           scripts/cover.sh "$RUNNER_TEMP/percent.txt"
 
   # The built program in a real browser (e2e/). Beside the Go tests, not after them.

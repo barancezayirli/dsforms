@@ -78,3 +78,4 @@
 - 2026-12-23 13:20 T11's merged gate stopped at 5 of 6: no test failed, the root package ran over its five minutes at load 110 (202 s alone). Ten minutes here from now on, five for each part at GitHub as before
 - 2026-12-23 13:22 T11 done: gates passed at a4f7f1f
 - 2026-12-23 13:40 GitHub on a235f78: all green. The third of its three parts was at 262 of 300 seconds, so the tests run in five parts from now on, each test in exactly one
+- 2026-12-23 13:55 GitHub on aae8612: every Go part and coverage green, two browser tests red: they watch the split and still said three parts; the lead had pushed it without running them. They say five now, and the job names each part again, so a missing one is an error. One part with the same tests took 156 s and then 265 s on another runner: ten minutes for a package there too
