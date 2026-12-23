@@ -378,11 +378,6 @@ export const actions: Record<string, Action[]> = {
 export const notFromAPage: Record<string, string> = {
   '/oauth/token': 'an app asks for its token there',
   '/oauth/register': 'an app says there what it is called',
-  // Only the hosted service has these: plain forms, which accounts.spec.ts sends.
-  '/signup': 'only the hosted service has it',
-  '/forgot': 'only the hosted service has it',
-  '/verify/again': 'only the hosted service has it',
-  '/admin/account/email': 'only the hosted service has it',
 };
 
 /**

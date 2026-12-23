@@ -1,10 +1,11 @@
-import type { Page } from '@playwright/test';
+import type { BrowserContext, Page } from '@playwright/test';
 import { tooPale } from './support/drawn.ts';
 import { expectAccessible, expectFitForAFinger, expectNoSidewaysScroll, narrow, wide } from './support/expect.ts';
-import { expect, passphrase, test as ofTheService, type Hosted } from './support/hosted.ts';
+import { expect, onlyOnTheService, passphrase, test as ofTheService, type Hosted } from './support/hosted.ts';
 import { byKeyboard } from './support/keyboard.ts';
 import { keptMail, type KeptMail } from './support/mailserver.ts';
 import { main } from './support/parts.ts';
+import { canBeWrong, wordsOf, wordsOfTheService, wordsOn } from './support/program.ts';
 import { tabTo, themeOf } from './support/read.ts';
 
 // The accounts of the hosted service in a browser (ORG-R1 to R4): each state as it is drawn (auth.signup, auth.verify,
@@ -58,14 +59,40 @@ async function linkIn(mail: KeptMail, hosted: Hosted, to: string, n = 1): Promis
   return link;
 }
 
-async function signsUp(page: Page, email = newOne) {
+async function sendsTheSignUp(page: Page, email = newOne) {
   await page.goto('/signup');
   await field(page, 'Email').fill(email);
   await field(page, 'Password').fill(chosen);
   await main(page).getByText('I accept the').click({ position: { x: 4, y: 6 } }); // on its words, before the links in them
   await expect(main(page).getByRole('checkbox')).toBeChecked();
   await button(page, 'Create account').click();
+}
+
+async function signsUp(page: Page, email = newOne) {
+  await sendsTheSignUp(page, email);
   await heading(page, 'Check your email');
+}
+
+/** Lets a form be sent with what a browser would stop by itself, so that the service answers it. */
+const sentAsItIs = (page: Page) =>
+  main(page).evaluate((el) => {
+    for (const form of el.querySelectorAll('form')) form.noValidate = true;
+  });
+
+/** Sends a form of the service until it is asked too often. */
+async function untilTooMany(page: Page, to: string, form: Record<string, string>) {
+  for (let n = 0; n < 50; n++) {
+    if ((await page.request.post(to, { form, maxRedirects: 0 })).status() === 429) return;
+  }
+  throw new Error(`${to} was sent 50 times, and never too often`);
+}
+
+/** The card for another email on the page of the account: types both, and sends them. */
+async function asksForAnotherEmail(page: Page, email: string, password: string) {
+  const card = main(page).locator('form').filter({ has: page.getByRole('button', { name: 'Change email' }) });
+  await card.getByLabel('Email', { exact: true }).fill(email);
+  await card.getByLabel('Current password', { exact: true }).fill(password);
+  await button(page, 'Change email').click();
 }
 
 test('ORG-AC1, ORG-AC34: signing up, each state of it as it is drawn', async ({ page, browser, hosted, mail }) => {
@@ -75,7 +102,7 @@ test('ORG-AC1, ORG-AC34: signing up, each state of it as it is drawn', async ({ 
   await looksRight(page, 'auth.signup.1');
 
   // A browser stops an empty field by itself, so the mistakes are ones that it lets through.
-  await main(page).locator('form').evaluate((form: HTMLFormElement) => (form.noValidate = true));
+  await sentAsItIs(page);
   await field(page, 'Email').fill('ada@boxworks');
   await field(page, 'Password').fill('short');
   await button(page, 'Create account').click();
@@ -135,7 +162,7 @@ test('ORG-AC4: a new password, each state of it as it is drawn', async ({ page, 
   await page.goto(link);
   await heading(page, 'Choose a new password');
   await looksRight(page, 'auth.reset.1');
-  await main(page).locator('form').evaluate((form: HTMLFormElement) => (form.noValidate = true));
+  await sentAsItIs(page);
   await field(page, 'New password').fill(chosen);
   await field(page, 'The same password again').fill('another one entirely');
   await button(page, 'Save password').click();
@@ -167,10 +194,7 @@ test('ORG-AC6: another email, each state of it as it is drawn', async ({ signedI
   await page.getByRole('link', { name: ada }).click();
   await expect(page).toHaveURL(new RegExp(`${hosted.at('Acme', '/admin/account')}$`));
 
-  const card = main(page).locator('form').filter({ has: page.getByRole('button', { name: 'Change email' }) });
-  await card.getByLabel('Email', { exact: true }).fill(moved);
-  await card.getByLabel('Current password', { exact: true }).fill(passphrase);
-  await button(page, 'Change email').click();
+  await asksForAnotherEmail(page, moved, passphrase);
   await expect(main(page)).toContainText(`Open the link we sent to ${moved} to finish.`);
   await looksRight(page, 'settings.account, when the link is on its way');
 
@@ -178,8 +202,14 @@ test('ORG-AC6: another email, each state of it as it is drawn', async ({ signedI
   await heading(page, 'Use this address from now on?');
   await expect(main(page)).toContainText(`You sign in with ${moved} instead of ${ada}. Your password stays the same.`);
   await looksRight(page, 'confirm.link.address');
+  const link = page.url();
   await button(page, 'Use the new address').click();
-  await expect(main(page)).toContainText(moved);
+  await heading(page, 'Your address was changed');
+  await expect(main(page)).toContainText(`You sign in with ${moved} from now on.`);
+  await looksRight(page, 'the address was changed');
+  await page.goto(link);
+  await heading(page, 'This link is too old');
+  await looksRight(page, 'a link to an address, used before');
   expect((await mail.letter(ada)).subject).toBe('Your address was changed');
 });
 
@@ -196,6 +226,208 @@ test('ORG-AC7: too many tries, as whoever waits sees it', async ({ page, allowSt
   await expect(main(page).getByRole('link', { name: 'Forgot your password?' })).toBeVisible();
   await expect(main(page).locator('.notice')).toBeVisible();
   await looksRight(page, 'auth.login, slowed down');
+});
+
+test('ORG-AC6, ORG-AC7: what the page of the account refuses, as it is seen', async ({ signedIn: page, allowStatus }) => {
+  test.slow();
+  allowStatus(429);
+  await sentAsItIs(page);
+  await asksForAnotherEmail(page, 'moved@boxworks', 'a passphrase that is wrong');
+  for (const wrong of ['This is not an email address.', 'This is not your current password.']) await expect(main(page)).toContainText(wrong);
+  await expect(field(page, 'Email')).toHaveValue('moved@boxworks');
+  await expect(field(page, 'Email')).toBeFocused();
+  await looksRight(page, 'settings.account, with both of its email card wrong');
+
+  const passwords = main(page).locator('form').filter({ has: page.getByRole('button', { name: 'Save password' }) });
+  await sentAsItIs(page);
+  await passwords.getByLabel('Current password', { exact: true }).fill('a passphrase that is wrong');
+  await passwords.getByLabel('New password', { exact: true }).fill('short');
+  await passwords.getByLabel('The same password again', { exact: true }).fill('another');
+  await button(page, 'Save password').click();
+  await expect(passwords.locator('[aria-invalid="true"]').first()).toBeFocused();
+  await expect(field(page, 'Email'), 'the other card has the email there is').toHaveValue(ada);
+  await looksRight(page, 'settings.account, with its password card wrong');
+
+  const tooMany = main(page).getByText('Too many failed attempts. Try again in 15 minutes.');
+  for (let n = 0; n < 50 && !(await tooMany.isVisible()); n++) await asksForAnotherEmail(page, moved, 'a passphrase that is wrong');
+  await expect(tooMany).toBeVisible();
+  await expect(field(page, 'Email')).toHaveValue(moved);
+  await looksRight(page, 'settings.account, slowed down');
+});
+
+test('ORG-AC7: a sign-up and a new password asked for too often, as whoever waits sees it', async ({ page, allowStatus }) => {
+  test.slow();
+  allowStatus(429);
+  await untilTooMany(page, '/signup', { email: newOne, password: chosen, terms: 'on' });
+  await sendsTheSignUp(page);
+  await expect(main(page)).toContainText('Too many tries. Try again in a few minutes.');
+  await expect(field(page, 'Email')).toHaveValue(newOne);
+  await expect(main(page).getByRole('checkbox')).toBeChecked();
+  await looksRight(page, 'auth.signup, slowed down');
+
+  await untilTooMany(page, '/forgot', { email: ada });
+  await page.goto('/forgot');
+  await field(page, 'Email').fill(ada);
+  await button(page, 'Send the link').click();
+  await expect(main(page)).toContainText('Too many tries. Try again in a few minutes.');
+  await expect(field(page, 'Email')).toHaveValue(ada);
+  await looksRight(page, 'auth.forgot, slowed down');
+});
+
+test('ORG-AC1: the email that could not be sent, and a wrong password on the page of a link, as they are seen', async ({ page, browser, hosted, mail }) => {
+  test.slow();
+  await signsUp(page);
+  const link = await linkIn(mail, hosted, newOne);
+  const elsewhere = await (await browser.newContext({ baseURL: hosted.url })).newPage();
+  await elsewhere.goto(link);
+  await field(elsewhere, 'Password').fill('a passphrase that is wrong');
+  await button(elsewhere, 'Confirm').click();
+  await expect(main(elsewhere)).toContainText('This is not the password.');
+  await looksRight(elsewhere, 'confirm.link.signup, with the wrong password');
+  await elsewhere.context().close();
+
+  await mail.stop();
+  await sendsTheSignUp(page, moved);
+  // It goes out after the answer, so the page may be there before it failed.
+  await expect(async () => {
+    await page.reload();
+    await expect(main(page).getByRole('heading', { name: 'The email was not sent' })).toBeVisible({ timeout: 1 });
+  }).toPass({ timeout: 15_000 });
+  await expect(main(page)).toContainText(`The email to ${moved} could not be sent. Try again in a moment.`);
+  await expect(button(page, 'Send it again')).toBeEnabled();
+  await looksRight(page, 'auth.verify, the email was not sent');
+});
+
+/** Sentences of the service's own pages that no browser comes to, each with why. */
+const unseen: Record<string, string> = {
+  'Something went wrong': 'the data has to fail; hosted_untold_test.go and TestWhatCanNotBeReadIsNoOldLink make it fail',
+  'Something went wrong and your email was not changed. Try again.': 'as the one before',
+};
+
+// An install shows none of this, so its lists leave it out (pages.spec.ts, no-script.spec.ts): this comes to all of it.
+test('GRD-R11, ORG-AC34: every page, form and sentence that only the service has is come to', async ({ page, browser, hosted, mail, allowStatus }) => {
+  test.slow();
+  allowStatus(429);
+  const [asked, seen]: [{ method: string; path: string }[], Record<string, string>] = [[], {}];
+  const watched = (context: BrowserContext) =>
+    context.on('request', (r) => {
+      if (r.isNavigationRequest()) asked.push({ method: r.method(), path: new URL(r.url()).pathname });
+    });
+  watched(page.context());
+  /** Keeps what the page says, which is this template. */
+  const look = async (template: string, on = page) => (seen[template] = (seen[template] ?? '') + (await wordsOn(on)));
+  const state = (on = page) => look('account_state.html', on);
+
+  await page.goto('/signup');
+  await look('signup.html');
+  await sentAsItIs(page);
+  await button(page, 'Create account').click();
+  await look('signup.html');
+  await signsUp(page);
+  await state();
+  const older = await linkIn(mail, hosted, newOne);
+  await button(page, 'Send it again').click();
+  await state();
+  const link = await linkIn(mail, hosted, newOne, 2);
+
+  const elsewhere = await (await browser.newContext({ baseURL: hosted.url })).newPage();
+  await elsewhere.goto(link);
+  await sentAsItIs(elsewhere);
+  await button(elsewhere, 'Confirm').click();
+  await state(elsewhere);
+  await elsewhere.context().close();
+  await page.goto(link);
+  await state();
+  await button(page, 'Confirm').click();
+  await heading(page, 'Your email is verified');
+  await state();
+  await main(page).getByRole('link', { name: 'Go on' }).click();
+  await state();
+  await page.goto(older);
+  await state();
+
+  await page.context().clearCookies();
+  await page.goto('/admin/login');
+  await look('login.html');
+  await page.goto('/forgot');
+  await look('forgot.html');
+  await sentAsItIs(page);
+  await button(page, 'Send the link').click();
+  await look('forgot.html');
+  await field(page, 'Email').fill(ada);
+  await button(page, 'Send the link').click();
+  await state();
+  const reset = await linkIn(mail, hosted, ada);
+  await page.goto(reset);
+  await look('reset.html');
+  await sentAsItIs(page);
+  await field(page, 'The same password again').fill(chosen);
+  await button(page, 'Save password').click();
+  await look('reset.html');
+  await field(page, 'New password').fill(chosen);
+  await field(page, 'The same password again').fill(chosen);
+  await button(page, 'Save password').click();
+  await state();
+  await page.goto(reset);
+  await state();
+
+  await page.goto('/admin/login');
+  await field(page, 'Email').fill(ada);
+  await field(page, 'Password').fill(chosen);
+  await button(page, 'Log in').click();
+  await page.goto(hosted.at('Acme', '/admin/account'));
+  await look('account.html');
+  await sentAsItIs(page);
+  await asksForAnotherEmail(page, 'moved@boxworks', 'a passphrase that is wrong');
+  await look('account.html');
+  await asksForAnotherEmail(page, moved, chosen);
+  await look('account.html');
+  const address = await linkIn(mail, hosted, moved);
+  await page.goto(address);
+  await state();
+  await button(page, 'Use the new address').click();
+  await state();
+  await page.goto(address);
+  await state();
+
+  await untilTooMany(page, '/forgot', { email: ada });
+  await page.goto('/forgot');
+  await field(page, 'Email').fill(ada);
+  await button(page, 'Send the link').click();
+  await look('forgot.html');
+  await mail.stop();
+  await sendsTheSignUp(page, 'another@example.com');
+  await expect(async () => {
+    await page.reload();
+    expect(await wordsOn(page)).toContain('The email was not sent');
+  }).toPass({ timeout: 15_000 });
+  await state();
+
+  // A link that lost its end: no page leads there, and no form is sent there.
+  for (const cut of ['/verify/', '/reset/', '/address/']) {
+    await page.goto(cut);
+    await heading(page, 'This link is too old');
+    const answer = await page.request.post(cut);
+    expect(await answer.text(), cut).toContain('This link is too old');
+    asked.push({ method: 'POST', path: cut });
+  }
+
+  const here = (route: string, path: string) => new RegExp(`^${route.replace(/\{\w+\}/g, '[^/]+')}$`).test(path.replace(/^\/o\/[^/]+/, ''));
+  const all = onlyOnTheService;
+  /** The first address on the list that a path is: `/verify/done` is no secret. */
+  const is = (list: string[], path: string) => list.find((route) => route === path) ?? list.find((route) => here(route, path));
+  const [opened, sent] = ['GET', 'POST'].map((method) => asked.filter((a) => a.method === method).map((a) => a.path));
+  expect(all.pages.filter((route) => !opened!.some((path) => is(all.pages, path) === route)), 'pages that nobody opened').toEqual([]);
+  expect(all.posts.filter((route) => !sent!.some((path) => is(all.posts, path) === route)), 'forms that nobody sent').toEqual([]);
+
+  const saysAll = (file: string, words: string[], wrong: string[]) => {
+    expect(words.filter((w) => !(seen[file] ?? '').includes(w)), `words of templates/${file} that were not seen`).toEqual([]);
+    expect(wrong.filter((name) => !(seen[file] ?? '').includes(`${name}-error`)), `fields of templates/${file} that were never wrong`).toEqual([]);
+  };
+  for (const file of all.templates.filter((f) => f !== 'icons_hosted.html')) saysAll(file, wordsOf(file), canBeWrong(file));
+  for (const [file, { says, wrong = [] }] of Object.entries(all.partsOf)) saysAll(file, says, wrong);
+  const everything = Object.values(seen).join(' ');
+  expect(wordsOfTheService().filter((words) => !everything.includes(words) && !(words in unseen)), 'sentences of internal/hosted that were not seen').toEqual([]);
 });
 
 test.describe('without a script', () => {

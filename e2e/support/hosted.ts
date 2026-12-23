@@ -104,6 +104,26 @@ export const two: Holds = {
   alone: ['jon@example.com'],
 };
 
+/**
+ * What only the hosted service has. The lists of an install leave these out (pages.spec.ts and no-script.spec.ts), and
+ * accounts.spec.ts comes to each of them on the service, so what is added here is looked for there.
+ */
+export const onlyOnTheService: {
+  pages: string[];
+  posts: string[];
+  templates: string[];
+  /** What a template that both have says there alone, and which of its fields can be wrong there alone. */
+  partsOf: Record<string, { says: string[]; wrong?: string[] }>;
+} = {
+  pages: ['/signup', '/forgot', '/verify', '/verify/done', '/reset/done', '/address/done', '/verify/', '/verify/{secret}', '/reset/', '/reset/{secret}', '/address/', '/address/{secret}'],
+  posts: ['/signup', '/forgot', '/verify/again', '/admin/account/email', '/verify/', '/verify/{secret}', '/reset/', '/reset/{secret}', '/address/', '/address/{secret}'],
+  templates: ['signup.html', 'forgot.html', 'reset.html', 'account_state.html', 'icons_hosted.html'],
+  partsOf: {
+    'login.html': { says: ['Email', 'Forgot your password?', 'Create an account'] },
+    'account.html': { says: ['Email', 'We send a link to the new address first.', 'Change email'], wrong: ['email', 'email_password'] },
+  },
+};
+
 /** What a spec of the hosted service imports. Every page is watched, as in support/test.ts. */
 export const test = base.extend<OfTheService>({
   holds: [two, { option: true }],
