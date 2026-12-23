@@ -313,6 +313,7 @@ Consumes: `service.Main` (T3), `Base.Can` (T8), signing in (T7)
 Produces: the pages of an organization and its members; the email invite (T14 checks it with the others)
 
 #### Cases
+- ORG-AC13: an admin invites an address an owner's invite waits for, or takes that invite back → refused, the owner's stays (review of T3)
 - ORG-AC8: QA: org.create, org.switch, org.settings for each role → as drawn, without the tabs and the delete of later phases; a person is shown by their email, since nobody is asked for a name (default)
 - ORG-AC8: a name of blanks, of 200 letters, with HTML code, with a web address in it → blanks and web addresses are refused, since our emails carry the name; the rest is shown as typed (default)
 - ORG-AC35: someone who has an organization on the first plan makes another → refused with the limit box: one on the first plan for each person, or every new one is a new free allowance (default)
@@ -457,6 +458,7 @@ Consumes: `orgs.Each` (T5), `store.ReleaseWaiting`, `store.DropWaiting` (T10)
 Produces: the nightly round; the release after more room; one sender of waitlist emails for each open organization; `backup create` for the whole service, and the command `org restore`, which puts one organization back
 
 #### Cases
+- ORG-AC19: the program died between keeping a form's address and making the form → the nightly round takes the address back, and it no longer counts toward the limit; a form being made in that moment keeps its own (review of T3)
 - ORG-AC20: the plan gets bigger, but not for all that wait → the oldest go in up to the new number, forms and waitlists together; the others go on waiting (design E9)
 - ORG-AC20: new messages arrive while waiting ones go in → together never more than the limit (default)
 - ORG-AC20: the program dies halfway, or two rounds run at once → it goes on after the start; no message is lost or let in twice, no notice sent twice (ORG-AC20)
