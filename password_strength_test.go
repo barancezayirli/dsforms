@@ -5,7 +5,6 @@ import (
 	"database/sql"
 	"fmt"
 	"io"
-	"net"
 	"net/http"
 	"net/http/cookiejar"
 	"net/url"
@@ -19,6 +18,8 @@ import (
 	"time"
 
 	"golang.org/x/crypto/bcrypt"
+
+	"github.com/barancezayirli/formward/testdata/upgrade/support"
 )
 
 // Passwords are cheap to hash inside a Go test, so no test that calls the
@@ -171,25 +172,15 @@ func (p *program) command(t *testing.T, args ...string) {
 // start starts the server and returns its address once it answers.
 func (p *program) start(t *testing.T) string {
 	t.Helper()
-	// The program cannot be asked which port it was given, so one is found for
-	// it. Something else can take that port first: then the program says so and
-	// ends, and it gets another.
-	for range 5 {
-		if site, ok := p.tryStart(t); ok {
-			return site
-		}
+	var site string
+	said := support.AgainIfTaken(func() (said string) {
+		site, said, _ = p.launch(t)
+		return said
+	})
+	if site == "" {
+		t.Fatalf("the program ended instead of serving:\n%s", said)
 	}
-	t.Fatal("five free ports in a row were taken before the program could listen on them")
-	return ""
-}
-
-func (p *program) tryStart(t *testing.T) (site string, ok bool) {
-	t.Helper()
-	site, output, _ := p.launch(t)
-	if site == "" && !strings.Contains(output, "address already in use") {
-		t.Fatalf("the program ended instead of serving:\n%s", output)
-	}
-	return site, site != ""
+	return site
 }
 
 // launch runs the program with the settings of a server until it serves or ends.
@@ -236,12 +227,10 @@ func (p *program) launch(t *testing.T, args ...string) (site, said string, code 
 // What it printed can be read once it has ended.
 func (p *program) runs(t *testing.T, args ...string) (site string, printed *bytes.Buffer, ended chan struct{}) {
 	t.Helper()
-	free, err := net.Listen("tcp", "127.0.0.1:0")
+	addr, err := support.FreeAddr()
 	if err != nil {
 		t.Fatal(err)
 	}
-	addr := free.Addr().String()
-	free.Close()
 	site = "http://" + addr
 
 	var output bytes.Buffer // read only after ended is closed

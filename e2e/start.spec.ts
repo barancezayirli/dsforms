@@ -5,16 +5,22 @@ import { alive, expect, otherCopy, program, test } from './support/harness.ts';
 
 // The start and stop of one program. These start a small one in its place, so nothing is built here.
 
-/** Answers like the app, and leaves a note of what it was given. */
-const answering = (note: string) => `#!${process.execPath}
+/**
+ * Answers like the app, and leaves a note of what it was given. Where `taken` holds, of its `port`, that one is really
+ * taken before it can listen there.
+ */
+const answering = (note: string, taken = 'false') => `#!${process.execPath}
 const { readdirSync, writeFileSync } = require('node:fs');
 const { dirname } = require('node:path');
 const folder = dirname(process.env.DB_PATH);
 writeFileSync(${JSON.stringify(note)}, JSON.stringify({ env: process.env, folder, found: readdirSync(folder) }));
 const at = process.env.LISTEN_ADDR.lastIndexOf(':');
+const host = process.env.LISTEN_ADDR.slice(0, at) || undefined;
+const port = Number(process.env.LISTEN_ADDR.slice(at + 1));
 console.log('ready to serve');
-require('node:http').createServer((req, res) => res.end('ok'))
-  .listen(Number(process.env.LISTEN_ADDR.slice(at + 1)), process.env.LISTEN_ADDR.slice(0, at) || undefined);
+const serve = () => require('node:http').createServer((req, res) => res.end('ok')).listen(port, host);
+if (${taken}) require('node:net').createServer((socket) => socket.destroy()).listen(port, host, serve);
+else serve();
 `;
 
 const read = (file: string) =>
@@ -121,12 +127,50 @@ test('T2-AC1: when every port it tries is taken, it gives up and says so', async
   }
 });
 
-test("T2-AC1: a program that stops while starting is an error at once, with the program's own words", async ({ scratch }) => {
+test('T2-AC1: when something took its port in between, the program is started anew on another', async ({ scratch }) => {
+  const [one, two] = await Promise.all([otherCopy(), otherCopy()]);
+  await Promise.all([one.stop(), two.stop()]);
+  const note = join(scratch, 'note.json');
+  let first: ReturnType<typeof read> | undefined;
+  const app = await start({
+    binary: program(scratch, 'app', answering(note, `port === ${one.port}`)),
+    pickPort: async () => {
+      if (!existsSync(note)) return one.port;
+      first = read(note);
+      return two.port;
+    },
+  });
+  expect(first?.env.LISTEN_ADDR, 'where it was started first').toBe(`127.0.0.1:${one.port}`);
+  expect(existsSync(first!.folder), 'the folder of the first start is still there').toBe(false);
+  const second = read(note);
+  expect(app.url).toBe(`http://127.0.0.1:${two.port}`);
+  expect(second.env.LISTEN_ADDR).toBe(`127.0.0.1:${two.port}`);
+  expect(second.env.BASE_URL).toBe(app.url);
+  expect(second.folder).toBe(app.folder);
+  expect(second.found, 'what was in its folder when it started again').toEqual([]);
+  expect(await (await fetch(`${app.url}/healthz`)).text()).toBe('ok');
+});
+
+test("T2-AC1: when every port was taken in between, it gives up after five, with the program's own words", async ({ scratch }) => {
+  const free = await otherCopy();
+  await free.stop();
+  let picked = 0;
+  const starting = start({
+    binary: program(scratch, 'app', answering(join(scratch, 'note.json'), 'true')),
+    pickPort: async () => (picked++, free.port),
+  });
+  await expect(starting).rejects.toThrow(/address already in use/);
+  expect(picked).toBe(5);
+});
+
+test("T2-AC1: a program that stops while starting is an error at once and is not started again, with the program's own words", async ({ scratch }) => {
   const note = join(scratch, 'folder');
-  const binary = program(scratch, 'app', `#!/bin/sh\nprintf %s "$DB_PATH" > '${note}'\necho 'the data file is from a newer version' >&2\nexit 3\n`);
+  const binary = program(scratch, 'app', `#!/bin/sh\nprintf '%s\\n' "$DB_PATH" >> '${note}'\necho 'the data file is from a newer version' >&2\nexit 3\n`);
   // The test ends long before this deadline, so an error here did not wait for it.
   await expect(start({ binary, deadlineMs: 600_000 })).rejects.toThrow(/the data file is from a newer version/);
-  expect(existsSync(join(readFileSync(note, 'utf8'), '..')), 'its folder is still there').toBe(false);
+  const starts = readFileSync(note, 'utf8').trim().split('\n');
+  expect(starts, 'the starts').toHaveLength(1);
+  expect(existsSync(join(starts[0], '..')), 'its folder is still there').toBe(false);
 });
 
 test('T2-AC1: a program that never answers is stopped at the deadline, and the error says what was waited for', async ({ scratch }) => {

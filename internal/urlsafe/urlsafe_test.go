@@ -1,10 +1,14 @@
 package urlsafe
 
 import (
+	"html"
 	"net/url"
 	"path"
+	"slices"
 	"strings"
 	"testing"
+
+	"github.com/barancezayirli/formward/internal/leadsto"
 )
 
 // The rows here are chosen for the implementations they kill, not for coverage.
@@ -318,56 +322,67 @@ func TestOriginNeverLeaksThePath(t *testing.T) {
 	}
 }
 
-// TestAcceptedPathsSurvivePathClean is the regression for a bypass that the
-// per-input table could not have caught, because the hostile value is not the
-// one submitted.
-//
-// net/http runs path.Clean over a relative Location before writing the header.
-// "/../\evil.example.net" contains no leading "/\", passed RelativePath, and
-// arrived at the browser as "/\evil.example.net" — another origin. The first
-// version of this guard checked the string that was submitted rather than the
-// string that would be sent.
-//
-// So this is stated as a property over the output rather than as a list of
-// inputs: whatever RelativePath accepts, the form net/http will emit must still
-// be a path on this server. That closes the shape, including the members of it
-// nobody has thought of yet.
-func TestAcceptedPathsSurvivePathClean(t *testing.T) {
+// TestAnAddressIsJudgedAsItIsSent holds each rule to the Location header that net/http
+// makes of an address, and to where a browser goes with it: never to the text alone, and
+// never to an idea of this package of what will be sent.
+func TestAnAddressIsJudgedAsItIsSent(t *testing.T) { // ORG-AC10
 	t.Parallel()
-
-	candidates := []string{
-		"/", "/success", "/thanks?ref=a#top", "/a/b/c", "/a/../b", "/./thanks",
-		"/..", "/../..", "/..//evil.example.net", "/a/../../b",
-		`/../\evil.example.net`, `/a/../\evil.example.net`, `/./\evil.example.net`,
-		`/\evil.example.net`, `/../\\evil.example.net`, `/../\evil.example.net?q=1`,
-		"//evil.example.net", "///evil.example.net", "////evil.example.net",
-		"/%2f%2fevil.example.net", "/%5c%5cevil.example.net", "/⁄⁄evil",
-	}
-
-	for _, in := range candidates {
-		if !RelativePath(in) {
-			continue
+	const configured, base = "https://customer.example/thanks", "https://" + leadsto.Host
+	for _, to := range slices.Concat(leadsto.Elsewhere, leadsto.Unplain) {
+		if RelativePath(to) {
+			t.Errorf("ORG-AC10 RelativePath takes %q, which is sent as %q", to, leadsto.Header(to))
 		}
-		// Exactly what http.Redirect does to a relative target before writing it:
-		// path.Clean over the UNESCAPED path. Using EscapedPath here instead
-		// renders a backslash as %5C and the check silently stops working — the
-		// first version of this test did that and passed against the bug.
-		u, err := url.Parse(in)
-		if err != nil {
-			t.Errorf("RelativePath accepted %q, which does not parse", in)
-			continue
+		if Within(to, leadsto.Dir) {
+			t.Errorf("ORG-AC10 Within takes %q, which is sent as %q", to, leadsto.Header(to))
 		}
-		emitted := path.Clean(u.Path)
-		if !strings.HasPrefix(emitted, "/") {
-			t.Errorf("RelativePath accepted %q, which net/http emits as %q — not a path",
-				in, emitted)
+		if to == "https://evil.example/" {
+			continue // an owner may have a page on any site
 		}
-		if strings.HasPrefix(emitted, "//") || strings.HasPrefix(emitted, `/\`) {
-			t.Errorf("RelativePath accepted %q, which net/http emits as %q.\n"+
-				"A browser reads that as another origin — this is the open redirect, "+
-				"reached through the cleaned form rather than the submitted one.", in, emitted)
+		if target, refused := Redirect(to, configured, base); !refused || target != configured {
+			t.Errorf("ORG-AC10 Redirect(%q) = %q, %v, want the page of the form", to, target, refused)
+		}
+		if ConfiguredRedirect(to) {
+			t.Errorf("ORG-AC10 ConfiguredRedirect takes %q", to)
+		}
+		if target, _ := Redirect("", to, base); target != DefaultRedirect {
+			t.Errorf("ORG-AC10 a form that has %q leads to %q, want %q", to, target, DefaultRedirect)
 		}
 	}
+	for _, to := range leadsto.Outside {
+		if Within(to, leadsto.Dir) || Within(to, "/oauth/authorize") {
+			t.Errorf("ORG-AC10 Within takes %q, which is sent as %q", to, leadsto.Header(to))
+		}
+	}
+	for _, to := range slices.Concat(leadsto.Onsite, leadsto.Inside) {
+		if !RelativePath(to) {
+			t.Errorf("ORG-AC10 RelativePath refuses %q", to)
+		}
+	}
+	for _, to := range leadsto.Inside {
+		if !Within(to, leadsto.Dir) {
+			t.Errorf("ORG-AC10 Within refuses %q", to)
+		}
+	}
+}
+
+func FuzzAnAddressIsJudgedAsItIsSent(f *testing.F) { // ORG-AC10
+	for _, to := range slices.Concat(leadsto.Elsewhere, leadsto.Unplain, leadsto.Outside, leadsto.Onsite, leadsto.Inside, []string{
+		"/a/b/c", "/a/../b", "/./thanks", "/..", "/../..", "/..//evil.example.net", "/a/../../b", `/../\\evil.example.net`,
+		"/%2f%2fevil.example.net", "/⁄⁄evil",
+	}) {
+		f.Add(to)
+	}
+	f.Fuzz(func(t *testing.T, to string) {
+		host, path := leadsto.Place(leadsto.Header(to))
+		if RelativePath(to) && host != leadsto.Host {
+			t.Errorf("ORG-AC10 RelativePath takes %q, which leads to %q", to, host)
+		}
+		for _, dir := range []string{leadsto.Dir, "/oauth/authorize"} {
+			if Within(to, dir) && !leadsto.Within(to, dir) {
+				t.Errorf("ORG-AC10 Within takes %q for %s, and it leads to %q%s", to, dir, host, path)
+			}
+		}
+	})
 }
 
 // TestPathCleanStillMovesBackslashesForward characterises the standard-library
@@ -382,5 +397,68 @@ func TestPathCleanStillMovesBackslashesForward(t *testing.T) {
 			"RelativePath refuses backslashes because path.Clean could promote one to "+
 			"the front. If that is no longer true, revisit the rule rather than "+
 			"assuming it is still load-bearing.", got)
+	}
+}
+
+// TestTheRootOfAnOrganizationIsMadeOfItsIDAlone is ORG-AC10: whatever stands in place of
+// an id is no root, so that it reaches no link.
+func TestTheRootOfAnOrganizationIsMadeOfItsIDAlone(t *testing.T) { // ORG-AC10
+	t.Parallel()
+	for id, want := range map[string]string{
+		"acme":                                 "/o/acme",
+		"acme-2":                               "/o/acme-2",
+		"a_B9":                                 "/o/a_B9",
+		"0f8fad5b-d9cb-469f-a165-70867728950e": "/o/0f8fad5b-d9cb-469f-a165-70867728950e",
+		strings.Repeat("a", 64):                "/o/" + strings.Repeat("a", 64),
+
+		"": "", ".": "", "..": "", "a.b": "", "/": "", "a/b": "", "/acme": "", "acme/": "", "../acme": "", "acme/../b": "",
+		"/evil.example": "", "//evil.example": "", `a\b`: "", `\evil.example`: "", "%2e%2e": "", "a%2fb": "",
+		"<script>alert(1)</script>": "", `"onclick="alert(1)`: "", "'": "", "a b": "", " acme": "", "acme ": "", "acme\n": "", "\nacme": "", "a\x00b": "",
+		"a?b": "", "a#b": "", "a&b": "", "a;b": "", "a:b": "", "a@b": "", "{{.ID}}": "", "caf\u00e9": "", "\u0430cme": "", "a\u202eb": "", "\xff": "",
+		strings.Repeat("a", 65): "",
+	} {
+		if got, ok := Root(id); got != want || ok != (want != "") {
+			t.Errorf("ORG-AC10 Root(%q) = %q, %v, want %q, %v", id, got, ok, want, want != "")
+		}
+	}
+}
+
+// FuzzTheRootOfAnOrganization: whatever the id, a root is two plain parts of an address,
+// which a browser, a page and a cookie take as they are, or there is none.
+func FuzzTheRootOfAnOrganization(f *testing.F) { // ORG-AC10
+	for _, id := range []string{"acme", "..", "a/b", "<b>", "%2e", "a\n", "\xff"} {
+		f.Add(id)
+	}
+	f.Fuzz(func(t *testing.T, id string) {
+		root, ok := Root(id)
+		if !ok {
+			if root != "" {
+				t.Errorf("ORG-AC10 Root(%q) is none, and %q", id, root)
+			}
+			return
+		}
+		to := root + "/admin"
+		u, err := url.Parse(to)
+		if err != nil || u.Path != to || u.EscapedPath() != to || path.Clean(to) != to || !RelativePath(to) ||
+			html.EscapeString(to) != to || root != "/o/"+id || strings.Count(root, "/") != 2 {
+			t.Errorf("ORG-AC10 Root(%q) = %q, which is not one plain part of an address", id, root)
+		}
+	})
+}
+
+// TestWithin: where signing in may lead to in an organization.
+func TestWithin(t *testing.T) { // ORG-AC10
+	t.Parallel()
+	const dir = "/o/acme/admin"
+	for raw, want := range map[string]bool{
+		dir: true, dir + "/": true, dir + "/forms/f1?page=2#x": true, dir + "?next=/o/b": true,
+		"": false, "/admin": false, "/o/acme": false, "/o/acme/adminx": false, "/o/acme-2/admin": false,
+		dir + "/../../acme-2/admin": false, dir + "/%2e%2e/%2E%2E/acme-2/admin": false, dir + "/..%2f..%2facme-2": false,
+		dir + "/./forms": false, dir + "//forms": false, "//evil.example" + dir: false, "https://evil.example" + dir: false,
+		"javascript:alert(1)//o/acme/admin": false, dir + "/\t../x": false,
+	} {
+		if got := Within(raw, dir); got != want {
+			t.Errorf("ORG-AC10 Within(%q, %q) = %v, want %v", raw, dir, got, want)
+		}
 	}
 }

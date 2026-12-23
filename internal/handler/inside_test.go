@@ -110,7 +110,7 @@ func insideOf(t *testing.T, address string) *inside {
 				next.ServeHTTP(w, r.WithContext(auth.WithUser(r.Context(), in.me)))
 			})
 		})
-		r.Use(ReadableForm(base.Templates, "", func(string) bool { return false }))
+		r.Use(ReadableForm(base.Templates, "", "", func(string) bool { return false }))
 		r.Get("/success", forms.Success)
 		r.Get("/admin", overview.Page)
 		r.Get("/admin/search", (&SearchHandler{Base: base, Store: s}).Page)
@@ -186,7 +186,7 @@ func (in *inside) do(r *http.Request) answered {
 	for _, c := range w.Result().Cookies() {
 		next.AddCookie(c)
 	}
-	a.kind, a.told = flash.Get(next, httptest.NewRecorder(), testSecretKey)
+	a.kind, a.told = flash.Get(next, httptest.NewRecorder(), testSecretKey, "")
 	return a
 }
 

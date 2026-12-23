@@ -2,7 +2,7 @@
 
 {{define "header-actions"}}
 {{if .Enabled}}
-<a class="btn btn-primary" data-drawer href="/admin/tokens/new">
+<a class="btn btn-primary" data-drawer href="{{$.Root}}/admin/tokens/new">
   <svg class="i" aria-hidden="true"><use href="#ph-plus"/></svg>New token
 </a>
 {{end}}
@@ -41,7 +41,7 @@
           <td class="nowrap" data-label="Last used">{{.LastUsed}}</td>
           <td class="nowrap" data-label="Until">{{if .Ended}}<span class="tag">ended</span>{{else}}{{.Expires}}{{end}}</td>
           <td class="list-end">
-            <form method="POST" action="/admin/tokens/{{.ID}}/delete"
+            <form method="POST" action="{{$.Root}}/admin/tokens/{{.ID}}/delete"
                   data-confirm-title="Revoke {{isolate .Name}}?" data-confirm="Any client using it stops working at once.">
               <button class="btn btn-quiet" type="submit" aria-label="Revoke {{isolate .Name}}">Revoke</button>
             </form>
@@ -57,9 +57,9 @@
 {{else if and (not .Grants) (not .GrantsUnread)}}
 <div class="card">
   {{if .OAuthEnabled}}
-  {{template "empty" (dict "Under" true "Icon" "lock-key" "Title" "No agent has access" "Text" "Make a token, or connect an app to /mcp and approve it here." "Link" (or (and .Enabled "/admin/tokens/new") "") "LinkText" "New token")}}
+  {{template "empty" (dict "Under" true "Icon" "lock-key" "Title" "No agent has access" "Text" "Make a token, or connect an app to /mcp and approve it here." "Link" (or (and .Enabled (print $.Root "/admin/tokens/new")) "") "LinkText" "New token")}}
   {{else}}
-  {{template "empty" (dict "Under" true "Icon" "lock-key" "Title" "No agent has access" "Text" "Make a token, and give it to an agent that connects to /mcp." "Link" (or (and .Enabled "/admin/tokens/new") "") "LinkText" "New token")}}
+  {{template "empty" (dict "Under" true "Icon" "lock-key" "Title" "No agent has access" "Text" "Make a token, and give it to an agent that connects to /mcp." "Link" (or (and .Enabled (print $.Root "/admin/tokens/new")) "") "LinkText" "New token")}}
   {{end}}
 </div>
 {{end}}
@@ -83,7 +83,7 @@
           <td class="nowrap" data-label="Connected">{{.Connected}}</td>
           <td class="nowrap" data-label="Last used">{{.LastUsed}}</td>
           <td class="list-end">
-            <form method="POST" action="/admin/tokens/grants/{{.ID}}/delete"
+            <form method="POST" action="{{$.Root}}/admin/tokens/grants/{{.ID}}/delete"
                   data-confirm-title="Disconnect {{isolate .ClientName}}?" data-confirm="It stops working at once, and has to be approved again to come back.">
               <button class="btn btn-quiet" type="submit" aria-label="Disconnect {{isolate .ClientName}}">Disconnect</button>
             </form>

@@ -60,7 +60,7 @@ func mountMCP(r *chi.Mux, d serverDeps, base handler.Base) {
 			Store:   d.store,
 			Consent: oauth.NewConsentSigner(d.cfg.SecretKey, time.Now),
 		}
-		oh.Mount(r, requireSignIn(d.store, base), rateLimitMiddleware(limiter))
+		oh.Mount(r, requireSignIn(d.store, d.root, base), rateLimitMiddleware(limiter))
 		log.Printf("MCP OAuth enabled: clients sign in at %s%s", d.cfg.BaseURL, oauth.PathAuthorize)
 	}
 

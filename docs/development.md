@@ -40,6 +40,7 @@ formward/
 │   ├── postbox/               # A mail server that keeps what it gets, for tests
 │   ├── dbfail/                # A database that refuses queries, for tests
 │   ├── ownprocess/            # A test as a process of its own
+│   ├── leadsto/               # Where a browser goes that is sent on, for tests
 │   └── handler/               # HTTP handlers
 ├── templates/                 # Go html/template
 ├── static/                    # One vanilla JS file, no framework

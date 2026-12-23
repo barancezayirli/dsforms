@@ -85,7 +85,7 @@ func setupQuarantineWithMailer(t *testing.T, m Notifier) (*store.Store, *mockWeb
 
 	r := chi.NewRouter()
 	r.Group(func(r chi.Router) {
-		r.Use(auth.RequireAuth(s, nil))
+		r.Use(auth.RequireAuth(s, "", nil))
 		r.Get("/admin/quarantine", h.Page)
 		r.Post("/admin/quarantine/{id}/restore", h.Restore)
 		r.Post("/admin/quarantine/{id}/report", h.Report)
@@ -110,7 +110,7 @@ func flashFrom(t *testing.T, w *httptest.ResponseRecorder) (msgType, message str
 		}
 		req := httptest.NewRequest("GET", "/", nil)
 		req.AddCookie(c)
-		return flash.Get(req, httptest.NewRecorder(), testSecretKey)
+		return flash.Get(req, httptest.NewRecorder(), testSecretKey, "")
 	}
 	return "", ""
 }
@@ -253,7 +253,7 @@ func TestSubmissionReaderRejectsHeldSubmissions(t *testing.T) {
 		}}
 	r := chi.NewRouter()
 	r.Group(func(r chi.Router) {
-		r.Use(auth.RequireAuth(s, nil))
+		r.Use(auth.RequireAuth(s, "", nil))
 		r.Get("/admin/forms/{formID}/submissions/{subID}", ah.SubmissionDetail)
 	})
 

@@ -565,7 +565,7 @@ func shownHeld(t *testing.T, s *store.Store, id string) string {
 		RetentionDays: 30, DefaultThreshold: screen.DefaultThreshold,
 	}
 	r := chi.NewRouter()
-	r.With(auth.RequireAuth(s, nil)).Get("/admin/quarantine", q.Page)
+	r.With(auth.RequireAuth(s, "", nil)).Get("/admin/quarantine", q.Page)
 	w := doAdminRequest(t, s, r, "GET", "/admin/quarantine?sel="+id, "")
 	if w.Code != http.StatusOK {
 		t.Fatalf("the quarantine page answers %d, want 200", w.Code)

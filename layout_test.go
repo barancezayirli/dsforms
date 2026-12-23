@@ -74,7 +74,7 @@ func longFiles(t *testing.T, base, dir string) []string {
 }
 
 // forTests are the packages that must never be linked into the program.
-var forTests = []string{"internal/astcheck", "internal/dbfail", "internal/dirstate", "internal/oldname", "internal/ownprocess", "internal/postbox"}
+var forTests = []string{"internal/astcheck", "internal/dbfail", "internal/dirstate", "internal/leadsto", "internal/oldname", "internal/ownprocess", "internal/postbox"}
 
 // importsForTests names each Go file under base that is no test and imports a
 // package of forTests, under whatever name.
@@ -95,7 +95,7 @@ func whoImports(t *testing.T, base string, pkgs []string) []string {
 		}
 		name := d.Name()
 		if d.IsDir() {
-			if path != base && (strings.HasPrefix(name, ".") || name == "node_modules" || name == "testdata") {
+			if path != base && (strings.HasPrefix(name, ".") || name == "node_modules" || name == "testdata" || name == "planning") {
 				return filepath.SkipDir
 			}
 			return nil
@@ -150,10 +150,11 @@ func TestTheImportCheckFindsEachFileThatIsNoTest(t *testing.T) { // GRD-R2
 		"internal/oldname/oldname.go": "package oldname\n\nimport \"fmt\"\n",
 		".claude/tool/tool.go":        "package main\n\nimport " + old + "\n",
 		"internal/c/testdata/data.go": "package data\n\nimport " + old + "\n",
+		"planning/progress/same.go":   "package main\n\nimport " + old + "\n",
 	}
 	want := []string{"internal/a/a.go imports internal/oldname", "internal/b/b.go imports internal/astcheck", "main.go imports internal/oldname"}
 	// T15-V4: each of them, written out here so that the list can't lose one.
-	for _, pkg := range []string{"astcheck", "dbfail", "dirstate", "oldname", "ownprocess", "postbox"} {
+	for _, pkg := range []string{"astcheck", "dbfail", "dirstate", "leadsto", "oldname", "ownprocess", "postbox"} {
 		files["internal/z/"+pkg+".go"] = "package z\n\nimport \"example.com/x/internal/" + pkg + "\"\n"
 		want = append(want, "internal/z/"+pkg+".go imports internal/"+pkg)
 	}

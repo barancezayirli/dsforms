@@ -1,7 +1,7 @@
 {{template "base" .}}
 
 {{define "header-actions"}}
-<a class="btn btn-secondary" href="/admin/waitlists/{{.Waitlist.ID}}/broadcast">
+<a class="btn btn-secondary" href="{{$.Root}}/admin/waitlists/{{.Waitlist.ID}}/broadcast">
   <svg class="i" aria-hidden="true"><use href="#ph-caret-left"/></svg>Back
 </a>
 {{end}}

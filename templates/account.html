@@ -5,7 +5,7 @@
 
 {{template "page-head" (dict "Title" "Your account" "Text" "Signed in as" "Name" .CurrentUser.Username)}}
 
-<form class="stack narrow" method="POST" action="/admin/account/password">
+<form class="stack narrow" method="POST" action="{{$.Root}}/admin/account/password">
   <div class="card">
     <span class="card-title">Password</span>
     <p class="card-body">A new password signs you out on every other device. This one stays signed in.</p>

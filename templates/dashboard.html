@@ -1,7 +1,7 @@
 {{template "base" .}}
 
 {{define "header-actions"}}
-<a class="btn btn-primary" href="/admin/forms/new">
+<a class="btn btn-primary" href="{{$.Root}}/admin/forms/new">
   <svg class="i"><use href="#ph-plus"/></svg>New form
 </a>
 {{end}}
@@ -15,12 +15,12 @@
   <div class="card card-form">
     <div class="card-head">
       <span class="card-kicker">form</span>
-      <a class="btn btn-quiet btn-icon sm" href="/admin/forms/{{.ID}}/edit" title="Settings" aria-label="Form settings">
+      <a class="btn btn-quiet btn-icon sm" href="{{$.Root}}/admin/forms/{{.ID}}/edit" title="Settings" aria-label="Form settings">
         <svg class="i"><use href="#ph-dots-three"/></svg>
       </a>
     </div>
 
-    <a class="card-name" href="/admin/forms/{{.ID}}" dir="auto"><span class="list-name" title="{{.Name}}">{{.Name}}</span></a>
+    <a class="card-name" href="{{$.Root}}/admin/forms/{{.ID}}" dir="auto"><span class="list-name" title="{{.Name}}">{{.Name}}</span></a>
     <div class="muted truncate">{{if .EmailTo}}&rarr; {{.EmailTo}}{{else}}no notification address{{end}}</div>
 
     <div class="card-nums">
@@ -49,17 +49,17 @@
     {{end}}
 
     <div class="card-actions">
-      <a class="btn btn-secondary" href="/admin/forms/{{.ID}}">
+      <a class="btn btn-secondary" href="{{$.Root}}/admin/forms/{{.ID}}">
         <svg class="i"><use href="#ph-tray"/></svg>Submissions
       </a>
-      <a class="btn btn-secondary btn-icon" href="/admin/forms/{{.ID}}/edit" title="Settings" aria-label="Form settings">
+      <a class="btn btn-secondary btn-icon" href="{{$.Root}}/admin/forms/{{.ID}}/edit" title="Settings" aria-label="Form settings">
         <svg class="i"><use href="#ph-gear-six"/></svg>
       </a>
     </div>
   </div>
   {{end}}
 
-  <a class="tile-new" href="/admin/forms/new">
+  <a class="tile-new" href="{{$.Root}}/admin/forms/new">
     <svg class="i"><use href="#ph-plus"/></svg>
     <span>New form</span>
     <span class="muted">Name it, pick a notify address, paste the snippet</span>
@@ -68,7 +68,7 @@
 
 {{else}}
 <div class="card">
-  {{template "empty" (dict "Icon" "tray" "Title" "No forms yet" "Text" "A form is a name, a notify address and an endpoint. Takes about twenty seconds." "Link" "/admin/forms/new" "LinkText" "Create your first form")}}
+  {{template "empty" (dict "Icon" "tray" "Title" "No forms yet" "Text" "A form is a name, a notify address and an endpoint. Takes about twenty seconds." "Link" (print $.Root "/admin/forms/new") "LinkText" "Create your first form")}}
 </div>
 {{end}}
 {{end}}

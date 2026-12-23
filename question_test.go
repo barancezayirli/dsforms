@@ -126,6 +126,9 @@ func unasked(templates, noQuestion map[string]string) []string {
 				if name := b.attr("name"); name != "" {
 					to += " " + name + "=" + b.attr("value")
 				}
+				if below := strings.TrimPrefix(to, workedOutMark); strings.HasPrefix(below, "/admin") {
+					to = below // what is worked out before it is the root (root_guard_test.go)
+				}
 				to = strings.ReplaceAll(to, workedOutMark, "*")
 				if _, ok := noQuestion[to]; ok {
 					excused[to] = true

@@ -51,7 +51,7 @@ Produces: `internal/dbconn` (opening a database, its queue of writers, the copy 
 - [x] ORG-AC29 (the move changed nothing): `T1-same.go` gives 0 on 55d7509, run again by the lead; phase 1's tests with other names of packages; an install made by the 1.3.0 program opened by the lead
 
 ### T2 · Links: a page knows where it lives
-Status: todo
+Status: done
 Covers: ORG-AC10 (part), ORG-AC29 (part)
 Depends on: none
 Touches: templates, static/app.js, internal/handler, internal/mail, internal/auth, internal/flash
@@ -79,8 +79,8 @@ Produces: `Base.Root` (string; empty on a self-hosted install, `/o/<org>` on hos
 - ORG-AC10: `/o/<org>` is opened without the rest → its Overview (default)
 
 #### Criteria
-- [ ] ORG-AC10 (the links)
-- [ ] ORG-AC29 (no page of an install changed)
+- [x] ORG-AC10 (the links): `root_test.go`, `root_guard_test.go`, `leads_test.go`, `internal/urlsafe`; with two organizations in a browser: T5
+- [x] ORG-AC29 (no page of an install changed): `T2-same.go` on 479bdf5 and e1f9d32, run by the lead: 1,477 of 1,489 answers the same; the 12 others are "bulk delete" on a form that is not there, now a 404, and the pages read after it
 
 ### T3 · Data: the main database, and the commands for plans
 Status: todo
@@ -237,6 +237,7 @@ Consumes: `service.Main` (T3), `internal/access` (T1), the sending of a `letter.
 Produces: signing in on hosted; the emails verify, reset, change of email and "you have an account already" (T14 checks them with the others)
 
 #### Cases
+- ORG-AC2: an email's domain is written with its own letters by one sign-up and in its xn-- form by another → one account (tests of T3; default)
 - ORG-AC10: a notice is due on a page of the service itself, outside every organization → shown there once, and on no organization's page (review of T2: with an empty root its cookie would go to all of them)
 - ORG-AC34: QA: auth.signup.1 to 3 → as drawn, but the third no longer says "There is an account with this email": every address gets "Check your email", and the letter to a used one says there is an account already (default)
 - ORG-AC1: the right password is typed before the link was opened → "Check your email" with "Send it again", and no page of the app (ORG-R2)
@@ -313,6 +314,7 @@ Consumes: `service.Main` (T3), `Base.Can` (T8), signing in (T7)
 Produces: the pages of an organization and its members; the email invite (T14 checks it with the others)
 
 #### Cases
+- ORG-AC13: an admin invites an address an owner's invite waits for, or takes that invite back → refused, the owner's stays (review of T3)
 - ORG-AC8: QA: org.create, org.switch, org.settings for each role → as drawn, without the tabs and the delete of later phases; a person is shown by their email, since nobody is asked for a name (default)
 - ORG-AC8: a name of blanks, of 200 letters, with HTML code, with a web address in it → blanks and web addresses are refused, since our emails carry the name; the rest is shown as typed (default)
 - ORG-AC35: someone who has an organization on the first plan makes another → refused with the limit box: one on the first plan for each person, or every new one is a new free allowance (default)
@@ -457,6 +459,7 @@ Consumes: `orgs.Each` (T5), `store.ReleaseWaiting`, `store.DropWaiting` (T10)
 Produces: the nightly round; the release after more room; one sender of waitlist emails for each open organization; `backup create` for the whole service, and the command `org restore`, which puts one organization back
 
 #### Cases
+- ORG-AC19: the program died between keeping a form's address and making the form → the nightly round takes the address back, and it no longer counts toward the limit; a form being made in that moment keeps its own (review of T3)
 - ORG-AC20: the plan gets bigger, but not for all that wait → the oldest go in up to the new number, forms and waitlists together; the others go on waiting (design E9)
 - ORG-AC20: new messages arrive while waiting ones go in → together never more than the limit (default)
 - ORG-AC20: the program dies halfway, or two rounds run at once → it goes on after the start; no message is lost or let in twice, no notice sent twice (ORG-AC20)

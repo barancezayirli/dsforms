@@ -1,7 +1,7 @@
 {{template "base" .}}
 
 {{define "header-actions"}}
-<a class="btn btn-secondary" href="/admin/waitlists/{{.Waitlist.ID}}">
+<a class="btn btn-secondary" href="{{$.Root}}/admin/waitlists/{{.Waitlist.ID}}">
   <svg class="i" aria-hidden="true"><use href="#ph-caret-left"/></svg>Back
 </a>
 {{end}}
@@ -15,7 +15,7 @@
 
 <div class="row">
   <div class="col-main">
-    <form class="stack" method="POST" action="/admin/waitlists/{{.Waitlist.ID}}/broadcast">
+    <form class="stack" method="POST" action="{{$.Root}}/admin/waitlists/{{.Waitlist.ID}}/broadcast">
       <input type="hidden" name="people" value="{{.Counted}}">
       <div class="card">
         {{template "field" (dict "Name" "subject" "Label" "Subject" "Value" .Subject "Required" true "Autofocus" .SubjectFocus "Error" (.At "subject"))}}
@@ -56,7 +56,7 @@
           <strong class="person-name" dir="auto">{{.Subject}}</strong>
           <span class="step-how">{{.CreatedAt.Format "Jan 2"}}, {{if .Total}}{{count .Sent}} of {{count .Total}} sent{{if .IsSending}} · sending{{end}}{{if .Failed}} · {{count .Failed}} failed{{end}}{{else}}everyone was removed from the waitlist{{end}}</span>
         </div>
-        <a class="btn btn-quiet sm" href="/admin/waitlists/{{$.Waitlist.ID}}/broadcasts/{{.ID}}" aria-label="Open {{isolate .Subject}}">Open</a>
+        <a class="btn btn-quiet sm" href="{{$.Root}}/admin/waitlists/{{$.Waitlist.ID}}/broadcasts/{{.ID}}" aria-label="Open {{isolate .Subject}}">Open</a>
       </div>
       {{end}}
     </div>

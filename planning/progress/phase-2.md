@@ -25,3 +25,14 @@
 - 2026-12-23 00:17 T2 reviewed: 0 critical, 1 important (an action on a form that is not there must answer "not found"), 3 minor; all taken
 - 2026-12-23 00:24 T1's last test changes accepted, gate 6 of 6 at b2b63df; merged
 - 2026-12-23 00:26 T3 claimed by phase-2/t3-main
+- 2026-12-23 00:33 T1 done: gates passed at d2f92c0
+- 2026-12-23 00:34 fix/e2e-port merged (gate 6 of 6 on its branch). Left, with a reason: another copy of the app that gets the same port in the same moment could answer a test's first question; never seen, and only in the tests
+- 2026-12-23 00:43 T2 fix round: tests f468c09 (9 red); build started
+- 2026-12-23 00:52 T3 tests ac5298e (58 red); three additions asked for before the build: the old commands refuse on hosted, a new first plan is no way to a second free organization, one first plan at most
+- 2026-12-23 00:56 T3's additions b36fa01, red; build started
+- 2026-12-23 01:15 T2 fix round built (63c2b23, note 59d872d); against 479bdf5 an install differs only where an action names a form that is not there (404). Tried by the lead in the built program: signing in leads to the page asked for. The gate stopped at `slow_limit` for one test of 16 s: it is being made faster, not marked slow
+- 2026-12-23 01:21 T3 built (73ddd81), gate 6 of 6 on the first run; tried by the lead in the built program, three small additions for its fix round; its strict review started
+- 2026-12-23 01:26 T3 reviewed: 0 critical, 1 important (one reading of an email address, in the data, not in each caller), 5 minor; all taken; two cases more in T9 and T13
+- 2026-12-23 01:35 T2 merged (gate 6 of 6 at adf99db); the slow test is 2 s now, with the same 299 addresses
+- 2026-12-23 01:43 the merged gate stopped at one browser test of 728: its small server listens on all addresses, and on macOS another test was given the same port on 127.0.0.1. Not the app, not T2; GitHub green on 8580a1d. fix/e2e-both mends it, then the gate runs again for T2
+- 2026-12-23 01:45 T3 fix round: tests c3cb20f (20 red); build started

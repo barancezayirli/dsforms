@@ -70,7 +70,7 @@ func setupTokensWith(t *testing.T, wrap func(*store.Store) TokensStore) (*store.
 
 	r := chi.NewRouter()
 	r.Group(func(r chi.Router) {
-		r.Use(auth.RequireAuth(s, nil))
+		r.Use(auth.RequireAuth(s, "", nil))
 		r.Get("/admin/tokens", th.Page)
 		r.Get("/admin/tokens/new", th.NewPage)
 		r.Post("/admin/tokens", th.Create)
@@ -101,7 +101,7 @@ func setupTokensRealForm(t *testing.T) (*store.Store, *chi.Mux) {
 	}
 	mux := chi.NewRouter()
 	mux.Group(func(rt chi.Router) {
-		rt.Use(auth.RequireAuth(s2, nil))
+		rt.Use(auth.RequireAuth(s2, "", nil))
 		rt.Get("/admin/tokens", th.Page)
 		rt.Get("/admin/tokens/new", th.NewPage)
 		rt.Post("/admin/tokens", th.Create)

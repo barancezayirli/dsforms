@@ -13,7 +13,6 @@ import (
 
 	"github.com/barancezayirli/formward/internal/access"
 	"github.com/barancezayirli/formward/internal/auth"
-	"github.com/barancezayirli/formward/internal/flash"
 	"github.com/barancezayirli/formward/internal/mcpserver"
 	"github.com/barancezayirli/formward/internal/sender"
 	"github.com/barancezayirli/formward/internal/store"
@@ -513,7 +512,7 @@ func (h *TokensHandler) Create(w http.ResponseWriter, r *http.Request) {
 
 	session, _ := auth.GetSessionToken(r)
 	id := h.made.keep(session, raw, name)
-	http.Redirect(w, r, "/admin/tokens?"+madeParam+"="+id, http.StatusSeeOther)
+	http.Redirect(w, r, h.Root+"/admin/tokens?"+madeParam+"="+id, http.StatusSeeOther)
 }
 
 // describeReach says what a token or a connected app can see, in form names.
@@ -591,17 +590,17 @@ func (h *TokensHandler) Delete(w http.ResponseWriter, r *http.Request) {
 	switch {
 	case err != nil:
 		log.Printf("tokens: delete %s for %s: %v", id, user.ID, err)
-		flash.Set(w, h.SecretKey, "error", "That token could not be revoked.")
+		h.tell(w, "error", "That token could not be revoked.")
 	case !removed:
 		// Not an error. A double-submitted form, or a token another session
 		// already revoked, both land here — and saying "could not be revoked"
 		// about a token that is already gone sends an operator looking for it.
-		flash.Set(w, h.SecretKey, "success", "That token is already gone.")
+		h.tell(w, "success", "That token is already gone.")
 	default:
 		log.Printf("tokens: revoked %s for user %s", id, user.Username)
-		flash.Set(w, h.SecretKey, "success", "Token revoked. Any client using it is refused from now on.")
+		h.tell(w, "success", "Token revoked. Any client using it is refused from now on.")
 	}
-	http.Redirect(w, r, "/admin/tokens", http.StatusSeeOther)
+	http.Redirect(w, r, h.Root+"/admin/tokens", http.StatusSeeOther)
 }
 
 // RevokeGrant disconnects one of the signed-in user's OAuth clients: its grant,
@@ -615,14 +614,14 @@ func (h *TokensHandler) RevokeGrant(w http.ResponseWriter, r *http.Request) {
 	switch {
 	case err != nil:
 		log.Printf("tokens: disconnecting grant %s for %s: %v", id, user.ID, err)
-		flash.Set(w, h.SecretKey, "error", "That app could not be disconnected.")
+		h.tell(w, "error", "That app could not be disconnected.")
 	case !removed:
-		flash.Set(w, h.SecretKey, "success", "That app is already disconnected.")
+		h.tell(w, "success", "That app is already disconnected.")
 	default:
 		log.Printf("tokens: disconnected grant %s for user %s", id, user.Username)
-		flash.Set(w, h.SecretKey, "success", "App disconnected. It is refused from now on and has to be approved again to reconnect.")
+		h.tell(w, "success", "App disconnected. It is refused from now on and has to be approved again to reconnect.")
 	}
-	http.Redirect(w, r, "/admin/tokens", http.StatusSeeOther)
+	http.Redirect(w, r, h.Root+"/admin/tokens", http.StatusSeeOther)
 }
 
 // capitalise uppercases the first letter, so an error written for a log reads as

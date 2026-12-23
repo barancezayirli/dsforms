@@ -37,7 +37,7 @@
   <div class="app">
     <aside class="sidebar" id="menu">
       <div class="sidebar-top">
-        <a class="brand" href="/admin" aria-label="Formward">
+        <a class="brand" href="{{$.Root}}/admin" aria-label="Formward">
           <span class="brand-mark" aria-hidden="true"><svg class="i"><use href="#ph-tray-arrow-down"/></svg></span>
           <span class="brand-word">Formward</span>
         </a>
@@ -48,18 +48,18 @@
       <nav data-live="menu">
         <div class="nav-group">
           <div class="nav-group-title">Overview</div>
-          <a class="nav-item {{if eq .Active "home"}}on{{end}}" href="/admin" title="Home">
+          <a class="nav-item {{if eq .Active "home"}}on{{end}}" href="{{$.Root}}/admin" title="Home">
             <svg class="i"><use href="#ph-chart-line-up"/></svg><span class="label">Home</span>
           </a>
         </div>
 
         <div class="nav-group">
           <div class="nav-group-title">Collect</div>
-          <a class="nav-item {{if eq .Active "forms"}}on{{end}}" href="/admin/forms" title="Forms">
+          <a class="nav-item {{if eq .Active "forms"}}on{{end}}" href="{{$.Root}}/admin/forms" title="Forms">
             <svg class="i"><use href="#ph-tray"/></svg><span class="label">Forms</span>
             {{if .Nav.Unread}}<span class="nav-badge">{{count .Nav.Unread}}</span>{{end}}
           </a>
-          <a class="nav-item {{if eq .Active "waitlists"}}on{{end}}" href="/admin/waitlists" title="Waitlists">
+          <a class="nav-item {{if eq .Active "waitlists"}}on{{end}}" href="{{$.Root}}/admin/waitlists" title="Waitlists">
             <svg class="i"><use href="#ph-users-three"/></svg><span class="label">Waitlists</span>
             {{if .Nav.Waitlist}}<span class="nav-badge">{{count .Nav.Waitlist}}</span>{{end}}
           </a>
@@ -67,24 +67,24 @@
 
         <div class="nav-group">
           <div class="nav-group-title">Moderate</div>
-          <a class="nav-item {{if eq .Active "quarantine"}}on{{end}}" href="/admin/quarantine" title="Quarantine">
+          <a class="nav-item {{if eq .Active "quarantine"}}on{{end}}" href="{{$.Root}}/admin/quarantine" title="Quarantine">
             <svg class="i"><use href="#ph-shield-warning"/></svg><span class="label">Quarantine</span>
             {{if .Nav.Held}}<span class="nav-badge">{{count .Nav.Held}}</span>{{end}}
           </a>
-          <a class="nav-item {{if eq .Active "rules"}}on{{end}}" href="/admin/rules" title="Filter rules">
+          <a class="nav-item {{if eq .Active "rules"}}on{{end}}" href="{{$.Root}}/admin/rules" title="Filter rules">
             <svg class="i"><use href="#ph-funnel"/></svg><span class="label">Filter rules</span>
           </a>
         </div>
 
         <div class="nav-group">
           <div class="nav-group-title">System</div>
-          <a class="nav-item {{if eq .Active "users"}}on{{end}}" href="/admin/users" title="Users">
+          <a class="nav-item {{if eq .Active "users"}}on{{end}}" href="{{$.Root}}/admin/users" title="Users">
             <svg class="i"><use href="#ph-user-circle"/></svg><span class="label">Users</span>
           </a>
-          <a class="nav-item {{if eq .Active "tokens"}}on{{end}}" href="/admin/tokens" title="API tokens">
+          <a class="nav-item {{if eq .Active "tokens"}}on{{end}}" href="{{$.Root}}/admin/tokens" title="API tokens">
             <svg class="i"><use href="#ph-lock-key"/></svg><span class="label">API tokens</span>
           </a>
-          <a class="nav-item {{if eq .Active "backups"}}on{{end}}" href="/admin/backups" title="Backups">
+          <a class="nav-item {{if eq .Active "backups"}}on{{end}}" href="{{$.Root}}/admin/backups" title="Backups">
             <svg class="i"><use href="#ph-database"/></svg><span class="label">Backups</span>
           </a>
         </div>
@@ -99,14 +99,14 @@
         </div>
         <div class="user-row">
           <!-- One link: the initials are what is left of it in a narrow menu. -->
-          <a href="/admin/account" title="{{.CurrentUser.Username}}" aria-label="{{.CurrentUser.Initials}}, {{.CurrentUser.Username}}, owner">
+          <a href="{{$.Root}}/admin/account" title="{{.CurrentUser.Username}}" aria-label="{{.CurrentUser.Initials}}, {{.CurrentUser.Username}}, owner">
             <span class="person-face">{{.CurrentUser.Initials}}</span>
             <span class="user-text">
               <span class="truncate" dir="auto">{{.CurrentUser.Username}}</span>
               <span class="dim">owner</span>
             </span>
           </a>
-          <form method="POST" action="/admin/logout">
+          <form method="POST" action="{{$.Root}}/admin/logout">
             <button class="btn btn-quiet btn-icon" title="Log out" aria-label="Log out">
               <svg class="i"><use href="#ph-sign-out"/></svg>
             </button>
@@ -129,7 +129,7 @@
         </div>
 
         <div class="header-actions cluster">
-          <form class="search" method="GET" action="/admin/search" role="search">
+          <form class="search" method="GET" action="{{$.Root}}/admin/search" role="search">
             <!-- The whole pill is the field's label: a press anywhere in it types. -->
             <label>
             <svg class="i"><use href="#ph-magnifying-glass"/></svg>
@@ -144,7 +144,7 @@
 
       <main class="content stack">
         {{if .CurrentUser.IsDefaultPassword}}
-        {{template "notice" (dict "Kind" "warning" "Text" "The default password is still in use." "Link" "/admin/account" "LinkText" "Change it now")}}
+        {{template "notice" (dict "Kind" "warning" "Text" "The default password is still in use." "Link" (print $.Root "/admin/account") "LinkText" "Change it now")}}
         {{end}}
 
         <!-- Some of this page's data could not be read. Without this, a broken

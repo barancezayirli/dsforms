@@ -192,6 +192,9 @@ func main() {
 	sending, cutSending := context.WithCancel(context.Background())
 	defer cutSending()
 
+	// root stands before /admin in the links of the pages and of the emails: an
+	// install has none.
+	var root string
 	var mailer handler.Notifier
 	var sendMailer *mail.Mailer
 	if cfg.SMTPHost != "" && cfg.SMTPFrom != "" {
@@ -202,6 +205,7 @@ func main() {
 			Pass:    cfg.SMTPPass,
 			From:    cfg.SMTPFrom,
 			BaseURL: cfg.BaseURL,
+			Root:    root,
 			Until:   sending,
 		}
 		mailer = sendMailer
@@ -258,6 +262,7 @@ func main() {
 		webhook:    webhookSender,
 		worker:     worker,
 		work:       work,
+		root:       root,
 	})
 
 	server := newServer(countRequests(work, r))
