@@ -20,3 +20,5 @@
 - 2026-12-22 23:41 GitHub: feature/phase-2 32959f8 had one browser test red, a port taken between choosing and starting (test support, not the program); 6c0d199 after it is green. To be mended for good before the next merge
 - 2026-12-22 23:53 T2 tests 479bdf5 (20 red); an id of an organization is letters, digits, - and _, 64 at most; build started
 - 2026-12-22 23:58 T1's tests checked, nothing weaker or lost; access 92.7%, dbconn over 90 once the build removes what only a test used; tests of A1 to A5 written (b2acb40); an older fault added (a failed look for the default password was not said); fixes being built
+- 2026-12-23 00:10 T1 fix round built d857ecb; the lead tried it again: the upgrade from 1.3.0 as before, and each kind of file refuses the other and leaves it untouched; the last test changes are being accepted
+- 2026-12-23 00:11 T2 built 77b5cc9; 1,493 answers of an install the same as before, 726 browser tests passed; review started
