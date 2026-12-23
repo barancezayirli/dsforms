@@ -299,6 +299,89 @@ func TestOnePlaceOpensTheDatabaseOfAnOrganization(t *testing.T) { // ORG-AC9, OR
 	}
 }
 
+// TestWhatIsCountedIsSwept: whoever makes a limit has its old counts dropped again, or the
+// memory holds everybody who ever came. The pages of the accounts, which keep theirs in
+// fields, are asked while they run: TestWhatIsKeptOfSomebodyEnds in internal/hosted.
+func TestWhatIsCountedIsSwept(t *testing.T) { // ORG-AC7
+	t.Parallel()
+	made := 0
+	forgotten := astcheck.Detector{
+		Name: "a limit that is made and not swept",
+		Match: func(f *ast.File) bool {
+			from, found := astcheck.ImportedAs(f, "github.com/barancezayirli/formward/internal/ratelimit"), false
+			for _, d := range f.Decls {
+				limits, kept, swept := 0, map[string]bool{}, map[string]bool{}
+				isLimit := func(n ast.Node) bool {
+					call, ok := n.(*ast.CallExpr)
+					if !ok {
+						return false
+					}
+					sel, ok := call.Fun.(*ast.SelectorExpr)
+					if !ok {
+						return false
+					}
+					pkg, ok := sel.X.(*ast.Ident)
+					return ok && from[pkg.Name] && strings.HasPrefix(sel.Sel.Name, "New")
+				}
+				ast.Inspect(d, func(n ast.Node) bool {
+					if n != nil && isLimit(n) {
+						limits++
+					}
+					switch n := n.(type) {
+					case *ast.AssignStmt:
+						for i, right := range n.Rhs {
+							if name, ok := n.Lhs[i].(*ast.Ident); ok && isLimit(right) {
+								kept[name.Name] = true
+							}
+						}
+					case *ast.SelectorExpr:
+						if name, ok := n.X.(*ast.Ident); ok && n.Sel.Name == "StartCleanup" {
+							swept[name.Name] = true
+						}
+					}
+					return true
+				})
+				made += limits
+				found = found || limits != len(kept)
+				for name := range kept {
+					found = found || !swept[name]
+				}
+			}
+			return found
+		},
+		Positive: map[string]string{
+			"one that is left":     limitsMade + "func f() { l := ratelimit.NewLimiter(1, 1, now); use(l) }",
+			"one of two":           limitsMade + "func f() { l := ratelimit.NewLimiter(1, 1, now); g := ratelimit.NewLoginGuard(1, d, now); l.StartCleanup(w, d, d) }",
+			"one with no name":     limitsMade + "func f() { use(ratelimit.NewLoginGuard(1, d, now)) }",
+			"one for the package":  limitsMade + "var l = ratelimit.NewLimiter(1, 1, now)",
+			"one swept by another": limitsMade + "func f() { l := ratelimit.NewLimiter(1, 1, now) }\nfunc g() { l.StartCleanup(w, d, d) }",
+		},
+		Negative: map[string]string{
+			"one that is swept": limitsMade + "func f() { l := ratelimit.NewLimiter(1, 1, now); l.StartCleanup(w, d, d) }",
+			"one within a func": limitsMade + "func f() { limit := func() any { l := ratelimit.NewLimiter(1, 1, now); l.StartCleanup(w, d, d); return l } }",
+			"none":              limitsMade + "func f(l *ratelimit.Limiter) { l.Allow(ip) }",
+		},
+	}
+	forgotten.Verify(t)
+	made = 0
+	for _, folder := range astcheck.Folders(t, ".") {
+		if filepath.ToSlash(folder) == "internal/hosted" {
+			continue
+		}
+		_, files := astcheck.Package(t, folder)
+		for name, f := range files {
+			if forgotten.Match(f) {
+				t.Errorf("ORG-AC7 %s: %s", name, forgotten.Name)
+			}
+		}
+	}
+	if made < 5 {
+		t.Errorf("only %d limits were found, so this looks for the wrong thing", made)
+	}
+}
+
+const limitsMade = "package p\nimport \"github.com/barancezayirli/formward/internal/ratelimit\"\n"
+
 // The reason typed with an exception is for whoever runs the service, never for the customer.
 func TestTheReasonOfAnExceptionIsReadByTheCommandsAlone(t *testing.T) { // ORG-AC17
 	t.Parallel()

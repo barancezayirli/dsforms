@@ -32,6 +32,8 @@ What else holds since the strict review, in `hosted_day_test.go` where nothing e
 | "Save password" pressed twice (AC4) | TestSavePasswordIsPressedTwice |
 | How long an email may be (AC2) | `notOne` and `longest` in the service |
 | Every post comes from the service's own pages, but for `fromAnywhere` (AC34) | TestEveryPostOfTheServiceComesFromItsOwnPages walks the route table: the door's handler stays a `chi.Router` |
+| What is counted ends: every map of `Accounts` and of its limits is empty three days later, a new one too; elsewhere whoever makes a limit sweeps it | `internal/hosted`: TestWhatIsKeptOfSomebodyEnds; `layout_test.go`: TestWhatIsCountedIsSwept |
+| Nothing typed is nothing tried; every spelling of an address is one | `internal/hosted`: TestNothingTypedIsNothingTried, TestEverySpellingOfAnAddressIsCountedAsOne |
 | Cookies, rounds, the log, a password of another account | `internal/hosted`: from TestThePasswordOfAnotherAccountIsNoneHere on; TestNoSecretIsInTheLog |
 | With roles (T8) | the door's routes say why they ask for no role, one's own account is every role's (`roles_routes_test.go`, TestEveryRoleHasAnAccountOfItsOwn); `looksRight` of `e2e/support/state.ts` looks at a state whole, for both specs |
 | One width and one gap for the button of every state | `accounts.spec.ts`, the way through all of them |

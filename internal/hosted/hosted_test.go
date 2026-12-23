@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"reflect"
 	"regexp"
 	"strings"
 	"sync"
@@ -536,7 +537,127 @@ func TestNamesThatAreTooLongAreCountedAsOne(t *testing.T) { // ORG-AC7
 	}
 }
 
+// TestNothingTypedIsNothingTried, wherever a password is asked for.
+func TestNothingTypedIsNothingTried(t *testing.T) { // ORG-AC7
+	t.Parallel()
+	for what, way := range inPages {
+		p := open(t)
+		p.verified()
+		p.account()
+		to := way.path(p)
+		for n := range way.limit + 5 {
+			if w := p.sends(way.place(n), "POST", to, way.form("")); w.Code == http.StatusTooManyRequests {
+				t.Errorf("ORG-AC7 %s, after %d times without a password it is slowed down", what, n)
+				break
+			}
+		}
+	}
+}
+
+// TestEverySpellingOfAnAddressIsCountedAsOne: whatever kind of email is asked for.
+func TestEverySpellingOfAnAddressIsCountedAsOne(t *testing.T) { // ORG-AC7
+	t.Parallel()
+	for path, form := range map[string]url.Values{
+		"/signup":              {"password": {password}, "terms": {"on"}},
+		"/forgot":              {},
+		"/admin/account/email": {"email_password": {password}},
+	} {
+		p := open(t)
+		p.verified()
+		p.account()
+		asks := func(n int, email string) int {
+			form.Set("email", email)
+			return p.sends(manyPlaces(n), "POST", path, form).Code
+		}
+		const most = 50
+		n := 0
+		for n < most && asks(n, "new@people.example") != http.StatusTooManyRequests {
+			n++
+		}
+		if n == most {
+			t.Fatalf("ORG-AC7 %s is not slowed down in %d times", path, most)
+		}
+		for _, same := range []string{"NEW@people.example", "New@People.Example", " new@people.example "} {
+			if got := asks(n+1, same); got != http.StatusTooManyRequests {
+				t.Errorf("ORG-AC7 %s, asked too often for an address, answers %d for %q", path, got, same)
+			}
+		}
+	}
+}
+
 // ---- what is kept of browsers ----
+
+// isALimit says so of what counts and is swept.
+func isALimit(t reflect.Type) bool {
+	_, swept := t.MethodByName("StartCleanup")
+	return swept
+}
+
+// counts is how much is kept of whoever came, by where it is kept: every map of the pages
+// themselves and of each limit they have, so that a new one is among them by itself.
+func (p *pages) counts() map[string]int {
+	all := map[string]int{}
+	var look func(name string, v reflect.Value)
+	look = func(name string, v reflect.Value) {
+		switch v.Kind() {
+		case reflect.Map:
+			if isALimit(v.Type().Elem()) { // one for each kind
+				for _, key := range v.MapKeys() {
+					look(fmt.Sprintf("%s[%v]", name, key), v.MapIndex(key))
+				}
+				return
+			}
+			all[name] = v.Len()
+		case reflect.Pointer:
+			if isALimit(v.Type()) && !v.IsNil() {
+				look(name, v.Elem())
+			}
+		case reflect.Struct:
+			for i := range v.NumField() {
+				if f := v.Type().Field(i); !f.Anonymous { // Options is what the pages are given
+					look(name+"."+f.Name, v.Field(i))
+				}
+			}
+		}
+	}
+	look("", reflect.ValueOf(p.a).Elem())
+	return all
+}
+
+// TestWhatIsKeptOfSomebodyEnds: a count that is over is dropped by a round of the sweep, so
+// that nobody fills the memory by coming from many places.
+func TestWhatIsKeptOfSomebodyEnds(t *testing.T) { // ORG-AC7
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		p := open(t)
+		p.verified()
+		p.account()
+		for n := range 3 {
+			p.sends(manyPlaces(n), "POST", "/admin/login", signingIn("not hers at all"))
+			p.ask("POST", "/forgot", url.Values{"email": {theirEmail}})
+			p.ask("POST", "/admin/account/email", url.Values{"email": {"moved@people.example"}, "email_password": {password}})
+		}
+		p.says("POST", "/forgot", url.Values{"email": {"nobody@people.example"}}, 200, "Check your email")
+		filled := 0
+		for _, n := range p.counts() {
+			if n > 0 {
+				filled++
+			}
+		}
+		if filled < 5 { // two of wrong passwords, two of emails, and the browsers that wait
+			t.Fatalf("something is kept in %d places, want 5 or more: %v", filled, p.counts())
+		}
+		const days = 3 * 24 * time.Hour
+		p.later(days)
+		time.Sleep(days)
+		synctest.Wait()
+		for where, n := range p.counts() {
+			if n > 0 {
+				t.Errorf("ORG-AC7 three days later %d are still kept in %s", n, where)
+			}
+		}
+	})
+}
 
 // TestNoScriptAndNoOtherSiteGetsACookie, and none goes over a connection that others can read
 // where the service has a better one.
