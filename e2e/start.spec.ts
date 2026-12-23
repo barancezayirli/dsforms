@@ -1,4 +1,4 @@
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { join } from 'node:path';
 import { freePort, listen, startApp, type App } from './support/app.ts';
@@ -7,8 +7,8 @@ import { alive, expect, otherCopy, program, test } from './support/harness.ts';
 // The start and stop of one program. These start a small one in its place, so nothing is built here.
 
 /**
- * Answers like the app, and leaves a note of what it was given. Where `taken` holds, of its `port`, that one is really
- * taken before it can listen there.
+ * Answers like the app, and leaves a note of what it was given. Where `taken` holds, its port is really taken before it
+ * can listen there.
  */
 const answering = (note: string, taken = 'false') => `#!${process.execPath}
 const { readdirSync, writeFileSync } = require('node:fs');
@@ -23,6 +23,23 @@ const serve = () => require('node:http').createServer((req, res) => res.end('ok'
 if (${taken}) require('node:net').createServer((socket) => socket.destroy()).listen(port, host, serve);
 else serve();
 `;
+
+/**
+ * Ports that are free, each another one, and which they were. One that a test had and let go of is not free: anything on
+ * this computer can be given it.
+ */
+function freePorts() {
+  const picked: number[] = [];
+  return {
+    picked,
+    async pick(): Promise<number> {
+      let port: number;
+      do port = await freePort(); while (picked.includes(port));
+      picked.push(port);
+      return port;
+    },
+  };
+}
 
 const read = (file: string) =>
   JSON.parse(readFileSync(file, 'utf8')) as { env: Record<string, string>; folder: string; found: string[] };
@@ -99,19 +116,19 @@ test("T2-AC1: nothing set in the person's shell reaches the program, not even a 
 test('T2-AC1: a port another copy of the app answers on is left alone, and another one is taken', async ({ scratch }) => {
   const other = await otherCopy();
   try {
-    const free = await otherCopy();
-    await free.stop();
-    const ports = [other.port, free.port];
+    const free = freePorts();
+    let asked = 0;
     const note = join(scratch, 'note.json');
     const app = await start({
       binary: program(scratch, 'app', answering(note)),
       pickPort: async () => {
+        if (asked++ === 0) return other.port;
         // On macOS a program can listen beside a copy that has all addresses, so being refused there is not enough.
-        expect(existsSync(note), 'it was started on the port of the other copy').toBe(false);
-        return ports.shift()!;
+        if (asked === 2) expect(existsSync(note), 'it was started on the port of the other copy').toBe(false);
+        return free.pick();
       },
     });
-    expect(app.url).toBe(`http://127.0.0.1:${free.port}`);
+    expect(app.url).toBe(`http://127.0.0.1:${free.picked.at(-1)}`);
     expect(other.requests, 'what the tests asked the other copy').toEqual([]);
     expect(await (await fetch(`http://127.0.0.1:${other.port}/`)).text(), 'the other copy still answers').toBe('ok');
   } finally {
@@ -136,23 +153,29 @@ test('T2-AC1: when every port it tries is taken, it gives up and says so', async
 });
 
 test('T2-AC1: when something took its port in between, the program is started anew on another', async ({ scratch }) => {
-  const [one, two] = await Promise.all([otherCopy(), otherCopy()]);
-  await Promise.all([one.stop(), two.stop()]);
+  const free = freePorts();
   const note = join(scratch, 'note.json');
+  const before = join(scratch, 'started-before');
   let first: ReturnType<typeof read> | undefined;
+  let firstOn: number | undefined;
   const app = await start({
-    binary: program(scratch, 'app', answering(note, `port === ${one.port}`)),
+    // The first time it is started its port is taken, and not again.
+    binary: program(scratch, 'app', answering(note, `!require('node:fs').existsSync(${JSON.stringify(before)})`)),
     pickPort: async () => {
-      if (!existsSync(note)) return one.port;
-      first = read(note);
-      return two.port;
+      if (!first && existsSync(note)) {
+        first = read(note);
+        firstOn = free.picked.at(-1);
+        writeFileSync(before, '');
+      }
+      return free.pick();
     },
   });
-  expect(first?.env.LISTEN_ADDR, 'where it was started first').toBe(`127.0.0.1:${one.port}`);
+  expect(first?.env.LISTEN_ADDR, 'where it was started first').toBe(`127.0.0.1:${firstOn}`);
   expect(existsSync(first!.folder), 'the folder of the first start is still there').toBe(false);
   const second = read(note);
-  expect(app.url).toBe(`http://127.0.0.1:${two.port}`);
-  expect(second.env.LISTEN_ADDR).toBe(`127.0.0.1:${two.port}`);
+  expect(app.url).toBe(`http://127.0.0.1:${free.picked.at(-1)}`);
+  expect(app.url).not.toBe(`http://127.0.0.1:${firstOn}`);
+  expect(second.env.LISTEN_ADDR).toBe(new URL(app.url).host);
   expect(second.env.BASE_URL).toBe(app.url);
   expect(second.folder).toBe(app.folder);
   expect(second.found, 'what was in its folder when it started again').toEqual([]);
@@ -160,15 +183,13 @@ test('T2-AC1: when something took its port in between, the program is started an
 });
 
 test("T2-AC1: when every port was taken in between, it gives up after five, with the program's own words", async ({ scratch }) => {
-  const free = await otherCopy();
-  await free.stop();
-  let picked = 0;
+  const free = freePorts();
   const starting = start({
     binary: program(scratch, 'app', answering(join(scratch, 'note.json'), 'true')),
-    pickPort: async () => (picked++, free.port),
+    pickPort: free.pick,
   });
   await expect(starting).rejects.toThrow(/address already in use/);
-  expect(picked).toBe(5);
+  expect(free.picked).toHaveLength(5);
 });
 
 test("T2-AC1: a program that stops while starting is an error at once and is not started again, with the program's own words", async ({ scratch }) => {
