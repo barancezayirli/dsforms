@@ -1,10 +1,13 @@
 package handler
 
 import (
+	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -12,6 +15,7 @@ import (
 	"github.com/barancezayirli/formward/internal/letter"
 	"github.com/barancezayirli/formward/internal/mail"
 	"github.com/barancezayirli/formward/internal/store"
+	"github.com/barancezayirli/formward/internal/underway"
 	"github.com/go-chi/chi/v5"
 )
 
@@ -125,6 +129,43 @@ func TestWaitlistSubmitDuplicateNoSecondEmail(t *testing.T) {
 	}
 	if m.SendMailCount() != 1 {
 		t.Errorf("SendMailCount = %d, want 1 (no email on duplicate)", m.SendMailCount())
+	}
+}
+
+// Whoever joins again in other capitals is answered as if they had typed the address as it
+// is there, and gets no second email.
+func TestJoiningAgainInOtherCapitalsIsJoiningAgain(t *testing.T) { // L2
+	t.Parallel()
+	answers := map[string]string{}
+	for _, again := range []string{"Ann@Example.com", "ann@example.com", "ANN@EXAMPLE.COM", "Ann <ann@example.COM>"} {
+		s, m, _ := setupWaitlistSubmit(t)
+		work := new(underway.Work)
+		h := &WaitlistSubmitHandler{Store: s, Mailer: m, BaseURL: "https://example.com", Work: work}
+		r := chi.NewRouter()
+		r.Post("/w/{waitlistID}", h.Handle)
+		post := func(email, accept string) string {
+			w := postWaitlist(r, "wl", url.Values{"email": {email}, "name": {"Ann"}}, accept)
+			return fmt.Sprint(w.Code, " ", w.Header().Get("Location"), " ", w.Body)
+		}
+		post("zoe@example.com", "")
+		post("Ann@Example.com", "")
+		answers[again] = post(again, "application/json") + post(again, "")
+		if said := answers[again]; said != answers["Ann@Example.com"] || !strings.Contains(said, `"already_joined":true`) {
+			t.Errorf("L2 %s is answered\n%s\nand the address as it is there\n%s", again, said, answers["Ann@Example.com"])
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+		defer cancel()
+		if left := work.Wait(ctx); left != nil {
+			t.Fatalf("still sending after a minute: %v", left)
+		}
+		var to []string
+		for _, sent := range m.SentMails {
+			to = append(to, sent.To)
+		}
+		slices.Sort(to)
+		if want := []string{"Ann@Example.com", "zoe@example.com"}; !slices.Equal(to, want) {
+			t.Errorf("L2 with %s joining again the confirmations go to %q, want %q", again, to, want)
+		}
 	}
 }
 
