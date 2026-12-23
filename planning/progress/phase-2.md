@@ -40,3 +40,4 @@
 - 2026-12-23 01:58 fix/e2e-both merged (gate 6 of 6 at ff894e8, start.spec.ts on macOS and Linux); T6's build started. Three tests of start.spec.ts that use a port again just after it was freed: mended with T5's tests
 - 2026-12-23 02:08 T2 done: gates passed at a58206a
 - 2026-12-23 02:08 T3 fix round built (454c879); tried by the lead on the real code: one mailbox is one account, a link works once, an owner is always left, who may take an invite back, files for their owner alone. One changed test is with the test author, then the gate
+- 2026-12-23 02:12 T6 built (418926f, gate 6 of 6) and reviewed: 0 critical, 1 important (connections are not kept), 2 minor; the lead tried 47 ways to write an address and every range of IANA's lists; two additions of the lead's (the computer's own addresses, ranges); all taken, its tests begin
