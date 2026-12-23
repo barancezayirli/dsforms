@@ -16,8 +16,7 @@ One commit with `Tests: T9`. Driver: `hosted_people_test.go` on T5's `hosted` an
 | ORG-AC29 an install | TestAnInstallHasNoOrganizations (green now, and has to stay), `T2-same.go` |
 | each drawn state, no script, keyboard, names of many kinds | `e2e/organizations.spec.ts` |
 
-A rough build in a throwaway copy turned these green, but for the looks of its pages, which it did not draw. Each of 57 lines broken there was noticed in the end, some only after a test was made to ask for more.
-Green now, and only of use once the addresses are there: TestEachRoleAtEveryAddress, TestAPageOffersWhatARoleMayDo. TestEveryRouteSaysWhoMayUseIt is the red one that asks for them.
+A rough build in a throwaway copy turned these green, but for the looks of its pages; each of 57 lines broken there was noticed.
 
 ## For later tasks
 T11: only that the sign-in keeps an app's question is asked. T12: a place of an invite that was taken back is free at once. T13: the nightly round calls `SettleLeavers`. T14: the letter. T16: every state is in one spec.
@@ -33,9 +32,9 @@ The five picks of the first round were taken. No stubs. Red: `go test` of `./int
 | L6, I1, M3 | `letters_test.go`, service `emails_test.go`; `then` of the hosted driver finds an email in a sentence that is not set apart |
 | C2 | hosted `kept_test.go`: every cookie's fields, every link's shape, the invite that a form named |
 | C1 | hosted `tabs_test.go` (`keptInvites`, and `meanwhile`, how its sentence begins) |
+| L7, L8 | `e2e/organizations.spec.ts`, measured: `drawnMembers` (lines, room, gaps, columns before and after a pick), `shadowOfTheList` (a step from one pixel to the next). At 1100 px as at 1280 only the long email may be cut |
+| Q6 | TestANoticeLooksAsWhatItSays in handler, the same after an action in hosted |
 | I2, M5 | TestWhateverEndsASessionEmptiesTheBrowser; handler `given_test.go` |
 | R | green now, and seen to fail with their line broken: TestARefusedInviteUsesUpNothing, TestAFullOrganizationUsesUpNoInvite, TestNoInviteLeadsToWhereOneIsAlready, TestTheBrowserForgetsAnInviteThatWasAnswered, TestAnInviteIsSentAgainOverThePlan; red: TestAnInviteThatEndsWhileTheAccountIsMade |
 
-- The new table joins the list of TestTheMainDatabaseHasNoTableForMessages, and a new method that of `failing_test.go`.
-- In the menu an entry has a `.person-face` with its initial; the list is in a box of its own beside `summary`.
 - Remove and Take back of whoever or whatever is not there lead to the members' page as done, for any id; "Send again" and a role stay 404, and so does Leave for whoever is out before the request comes.

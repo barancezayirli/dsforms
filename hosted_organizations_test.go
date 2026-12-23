@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -392,12 +393,16 @@ func switcher(t *testing.T, a answer) answer {
 	return answer{}
 }
 
-// places are the links of a piece of a page: where each leads, by its words.
+// notHeard is what a page shows beside its words, such as the initial of a name: nobody hears it.
+var notHeard = regexp.MustCompile(`(?s)<span[^>]* aria-hidden="true"[^>]*>.*?</span>`)
+
+// places are the links of a piece of a page: where each leads, by the words it is read as.
 func (a answer) places() map[string]string {
 	all := map[string]string{}
 	for _, one := range strings.Split(a.body, "<a ")[1:] {
 		one, _, _ = strings.Cut("<a "+one, "</a>")
-		els, says := readHTML(one)
+		els, _ := readHTML(one)
+		_, says := readHTML(notHeard.ReplaceAllString(one, ""))
 		all[strings.TrimSpace(says)] = els[0].attr("href")
 	}
 	return all

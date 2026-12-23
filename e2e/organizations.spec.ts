@@ -1,7 +1,7 @@
 import type { Locator, Page } from '@playwright/test';
-import { tooPale } from './support/drawn.ts';
+import { pixels, tooPale } from './support/drawn.ts';
 import { expect, navigations, notAsked, ofOrganizations, passphrase, test as ofTheService, type Holds, type Hosted } from './support/hosted.ts';
-import { expectAccessible, expectFitForAFinger, expectNoSidewaysScroll, narrow, phone, pushedSideways, stickOut, wide } from './support/expect.ts';
+import { expectAccessible, expectFitForAFinger, expectNoSidewaysScroll, narrow, phone, pushedSideways, stickOut, tablet, wide } from './support/expect.ts';
 import { keptMail, type KeptMail } from './support/mailserver.ts';
 import { menuButton } from './support/menu.ts';
 import { withoutMarks } from './support/naming.ts';
@@ -242,6 +242,45 @@ async function opensTheMenu(page: Page) {
   expect.soft(await below(), 'the menu below it stays where it is').toEqual(before);
 }
 
+/**
+ * The shadow of the list, seen on a page that is white all over: how dark it gets, and where it goes from one pixel to the
+ * next by more than a shadow that fades out does. 4 px around the list itself are left out.
+ */
+async function shadowOfTheList(page: Page): Promise<{ strongest: number; cuts: string[] }> {
+  const { card } = await drawnMenu(page);
+  await page.evaluate(() => {
+    const list = document.querySelector('details[open] a[href$="/admin/organizations/new"]')!.parentElement!;
+    for (const el of document.querySelectorAll<HTMLElement | SVGElement>('body, body *')) {
+      const s = getComputedStyle(el);
+      const holds = el === list || el.contains(list);
+      if (el.localName === 'svg' || el.localName === 'img') el.style.setProperty('visibility', 'hidden', 'important');
+      if (s.backgroundColor !== 'rgba(0, 0, 0, 0)' || s.backgroundImage !== 'none') el.style.setProperty('background', '#fff', 'important');
+      for (const own of ['color', 'border-color', 'outline-color']) el.style.setProperty(own, 'transparent', 'important');
+      if (el !== list && !(holds && s.boxShadow === 'none')) el.style.setProperty('box-shadow', 'none', 'important');
+    }
+    document.documentElement.style.setProperty('background', '#fff', 'important');
+  });
+  const { width, height } = page.viewportSize()!;
+  const [x, y] = [Math.max(0, Math.floor(card.left) - 90), Math.max(0, Math.floor(card.top) - 90)];
+  const box = { x, y, width: Math.min(width, Math.ceil(card.right) + 90) - x, height: Math.min(height, Math.ceil(card.bottom) + 90) - y };
+  const [seen] = await pixels(page, [box]);
+  const dark = (px: number, py: number) => 255 - seen![(py - y) * box.width + px - x]![1]!;
+  const near = (px: number, py: number) => px >= card.left - 5 && px <= card.right + 4 && py >= card.top - 5 && py <= card.bottom + 4;
+  let strongest = 0;
+  const cuts = new Map<string, number>();
+  for (let py = y; py < y + box.height - 1; py++) {
+    for (let px = x; px < x + box.width - 1; px++) {
+      if (near(px, py)) continue;
+      strongest = Math.max(strongest, dark(px, py));
+      for (const [is, qx, qy] of [[`at x = ${px + 1}`, px + 1, py], [`at y = ${py + 1}`, px, py + 1]] as const) {
+        const step = Math.abs(dark(px, py) - dark(qx, qy));
+        if (!near(qx, qy) && step > 2) cuts.set(is, Math.max(cuts.get(is) ?? 0, step));
+      }
+    }
+  }
+  return { strongest, cuts: [...cuts].map(([is, step]) => `${is}, by ${step} of 255`) };
+}
+
 test.describe('the menu as it is drawn', () => {
   test.use({
     holds: {
@@ -320,6 +359,23 @@ test.describe('the menu as it is drawn', () => {
     }
   });
 
+  for (const [name, size, small] of [['the wide menu', wide, false], ['the narrow menu', wide, true], ['the narrow menu of a tablet', tablet, false], ['a phone', phone, false], ['a small phone', narrow, false]] as const) {
+    test(`ORG-AC10, org.switch.several: the shadow of the list ends softly, in ${name}`, async ({ as, hosted }) => {
+      const page = await as(mia);
+      await page.setViewportSize(size);
+      for (const colorScheme of ['light', 'dark'] as const) {
+        await page.emulateMedia({ colorScheme });
+        await page.goto(hosted.at('Boxworks', '/admin/forms'));
+        if (small && colorScheme === 'light') await menuButton(page).click(); // it stays so
+        if (small) await expect(page.locator('body')).toHaveClass(/\brail\b/);
+        await opensTheMenu(page);
+        const { strongest, cuts } = await shadowOfTheList(page);
+        expect.soft(strongest, `the list has a shadow, ${colorScheme}`).toBeGreaterThanOrEqual(4);
+        expect.soft(cuts, `where it ends at once, ${colorScheme}`).toEqual([]);
+      }
+    });
+  }
+
   test.describe('without a script', () => {
     test.use({ javaScriptEnabled: false });
     test('ORG-AC10, org.switch: its name opens the list over the menu, and closes it', async ({ as, hosted }) => {
@@ -335,69 +391,148 @@ test.describe('the menu as it is drawn', () => {
   });
 });
 
+/** The table of the members as it stands: its people, what each of its columns takes, and the choices of a role. */
+const drawnMembers = (page: Page) =>
+  main(page).locator('table').evaluate((table) => {
+    interface Edges { left: number; right: number; top: number; bottom: number }
+    const edges = (el: Element): Edges => { const { left, right, top, bottom } = el.getBoundingClientRect(); return { left, right, top, bottom }; };
+    const seen = (el: Element) => el.checkVisibility({ visibilityProperty: true });
+    /** The box inside the padding of a cell. */
+    const inside = (cell: Element): Edges => {
+      const [at, s] = [edges(cell), getComputedStyle(cell)];
+      return { ...at, left: at.left + parseFloat(s.paddingLeft), right: at.right - parseFloat(s.paddingRight) };
+    };
+    /** The lines of what is written in an element, each as far as it is seen. */
+    const linesOf = (el: Element) => {
+      const lines: (Edges & { says: string })[] = [];
+      const [walk, one] = [document.createTreeWalker(el, NodeFilter.SHOW_TEXT), document.createRange()];
+      for (let node = walk.nextNode(); node; node = walk.nextNode()) {
+        const holder = node.parentElement!;
+        if (!seen(holder) || holder.closest('.unseen, select, button')) continue;
+        let [from, to] = [-Infinity, Infinity];
+        for (let at: Element | null = holder; at && at !== table; at = at.parentElement) if (getComputedStyle(at).overflowX !== 'visible') [from, to] = [Math.max(from, edges(at).left), Math.min(to, edges(at).right)];
+        for (let i = 0; i < node.textContent!.length; i++) {
+          one.setStart(node, i);
+          one.setEnd(node, i + 1);
+          const { left, right, top, bottom } = one.getBoundingClientRect();
+          if (right - left < 0.5) continue;
+          let line = lines.find((l) => (top + bottom) / 2 > l.top && (top + bottom) / 2 < l.bottom);
+          if (!line) lines.push((line = { left: Infinity, right: -Infinity, top, bottom, says: '' }));
+          line.says += node.textContent![i];
+          if (right > from && left < to) [line.left, line.right] = [Math.min(line.left, Math.max(left, from)), Math.max(line.right, Math.min(right, to))];
+        }
+      }
+      return lines.sort((a, b) => a.top - b.top);
+    };
+    const people = [...table.querySelectorAll('tbody .person')].map((person) => {
+      const name = person.querySelector<HTMLElement>('.person-name')!;
+      const says = name.textContent!.replace(/[\s\u2068\u2069]/g, '');
+      const room = inside(person.closest('td')!);
+      const lines = linesOf(name);
+      const font = getComputedStyle(name);
+      const wide = (words: string) => {
+        const probe = document.body.appendChild(document.createElement('span'));
+        probe.textContent = words;
+        Object.assign(probe.style, { position: 'absolute', whiteSpace: 'nowrap', font: font.font, letterSpacing: font.letterSpacing });
+        const is = probe.getBoundingClientRect().width;
+        probe.remove();
+        return is;
+      };
+      const tag = person.querySelector('.tag');
+      return {
+        says, lines: lines.map((l) => l.says.replace(/[\s\u2068\u2069]/g, '')),
+        room: room.right - lines[0]!.left, whole: wide(says), halves: [says.slice(0, says.indexOf('@')), says.slice(says.indexOf('@'))].map(wide),
+        cut: [name, ...name.querySelectorAll('*')].some((el) => el.scrollWidth > el.clientWidth + 1 && getComputedStyle(el).overflowX !== 'visible'),
+        title: [name, ...name.querySelectorAll<HTMLElement>('*')].map((el) => el.title).find(Boolean)?.replace(/[\s\u2068\u2069]/g, '') ?? '',
+        over: Math.max(...lines.map((l) => l.right)) - room.right,
+        you: tag && { ...edges(tag), wide: edges(tag).right - edges(tag).left, over: edges(tag).right - room.right,
+          beside: lines.findIndex((l) => edges(tag).top < l.bottom - 2 && edges(tag).bottom > l.top + 2),
+          on: lines.some((l) => edges(tag).top < l.bottom - 2 && edges(tag).bottom > l.top + 2 && edges(tag).left < l.right) },
+      };
+    });
+    const [heads, rows] = [[...table.querySelectorAll('thead th')], [...table.querySelectorAll('tr')]];
+    /** From where to where something stands in each column, over all rows. */
+    const columns = heads.map((_, n) => {
+      const all = rows.flatMap((row) => {
+        const cell = row.children[n]!;
+        return [...linesOf(cell), ...[...cell.querySelectorAll('select, button, .tag, .person-face')].filter(seen).map(edges)];
+      });
+      return { from: Math.min(...all.map((r) => r.left)), to: Math.max(...all.map((r) => r.right)) };
+    });
+    const choices = [...table.querySelectorAll('select')].map((select) => {
+      const [choice, form, save] = [edges(select), select.closest('form')!, select.closest('form')!.querySelector('button')!];
+      const [cell, first] = [inside(select.closest('td')!), edges(select.closest('tr')!.querySelector('td')!)];
+      return {
+        choice, save: seen(save) ? edges(save) : null, cell, empty: edges(form).bottom - edges(form).top - (choice.bottom - choice.top),
+        off: Math.abs((choice.top + choice.bottom) / 2 - (first.top + first.bottom) / 2),
+      };
+    });
+    return { people, choices, gaps: columns.slice(1).map((c, n) => c.from - columns[n]!.to), columns: heads.map((th) => [edges(th).left, edges(th).right].map(Math.round)) };
+  });
+
 test.describe('with emails of every length', () => {
   const wordy = 'konstantinopoulou.fitzgerald.architects.partners@offices.example.com';
-  test.use({ holds: { organizations: [{ name: 'Acme', members: [{ email: ada, role: 'owner' }, { email: mia, role: 'member' }, { email: wordy, role: 'admin' }] }] } });
+  const middling = 'leonora.wyer@example.com';
+  test.use({ holds: { organizations: [{ name: 'Acme', members: [{ email: ada, role: 'owner' }, { email: mia, role: 'member' }, { email: middling, role: 'member' }, { email: wordy, role: 'admin' }] }] } });
 
-  test('ORG-AC11, org.members.several: each stands in one line, with "you" beside it and the choice of a role in line', async ({ as, hosted }) => {
+  test('ORG-AC11, org.members.several: an email is read whole where each half of it fits, "you" and "Save" move nothing, and the columns stand apart', async ({ as, hosted }) => {
     test.slow();
     await invites(await as(ada), hosted, `invited.${wordy}`);
     for (const who of [ada, wordy]) {
       if (who === wordy) hosted.becomes(wordy, 'Acme', 'owner');
       const page = await as(who);
-      for (const size of [wide, narrow]) {
+      for (const size of [wide, { width: 1100, height: 800 }, narrow]) {
         await page.setViewportSize(size);
         await page.goto(hosted.at('Acme', '/admin/members'));
-        const at = `${who.slice(0, 12)}, ${size.width} px`;
-        const people = await main(page).locator('.person').evaluateAll((all) => all.map((person) => {
-          const email = person.querySelector<HTMLElement>('.person-name')!;
-          const walk = document.createTreeWalker(email, NodeFilter.SHOW_TEXT);
-          const words = document.createRange();
-          for (let node = walk.nextNode(); node; node = walk.nextNode()) if (node.textContent!.includes('@')) words.selectNodeContents(node);
-          const around: HTMLElement[] = [];
-          for (let el: HTMLElement | null = words.startContainer.parentElement; el && el !== person.parentElement; el = el.parentElement) around.push(el);
-          const cut = around.some((el) => el.scrollWidth > el.clientWidth + 1 && getComputedStyle(el).display !== 'inline');
-          const [line, you] = [words.getBoundingClientRect(), person.querySelector('.tag')?.getBoundingClientRect()];
-          return {
-            is: words.toString().trim(), lines: new Set([...words.getClientRects()].map((r) => Math.round(r.top))).size, cut,
-            whole: around.map((el) => el.title).find(Boolean) ?? '',
-            you: you ? (you.top < line.bottom && you.bottom > line.top && you.left > person.getBoundingClientRect().left + 40 ? 'beside it' : 'under it') : '',
-            inside: !you || you.right <= person.closest('td, .card')!.getBoundingClientRect().right,
-          };
-        }));
-        expect(people.length, at).toBe(4);
-        const plain = (words: string) => withoutMarks(words);
-        for (const one of people) {
-          expect.soft(one.lines, `lines of ${one.is}, ${at}`).toBe(1);
-          if (one.cut) expect.soft(plain(one.whole), `the whole of an email that is cut, ${at}`).toBe(plain(one.is));
-          expect.soft(one.inside, `"you" is inside its place, ${at}`).toBe(true);
-        }
-        expect.soft(people.filter((one) => one.you).map((one) => [plain(one.is), one.you]), at).toEqual([[who, 'beside it']]);
+        const before = await drawnMembers(page);
+        for (const saves of [false, true]) {
+          if (saves) for (const select of await rows(page).getByRole('combobox').all()) await select.selectOption(await select.inputValue() === 'admin' ? 'member' : 'admin');
+          if (saves) await expect(rowOf(page, mia).getByRole('button', { name: /^Save/ })).toBeVisible();
+          for (const colorScheme of ['light', 'dark'] as const) {
+            await page.emulateMedia({ colorScheme });
+            const { people, choices, gaps, columns } = await drawnMembers(page);
+            const at = `${who.slice(0, 12)}, ${size.width} px, ${colorScheme}, ${saves ? 'with' : 'without'} "Save"`;
+            expect(people.map((one) => one.says).sort(), at).toEqual([ada, mia, middling, wordy].sort());
+            for (const one of people) {
+              const [local, host] = [one.says.slice(0, one.says.indexOf('@')), one.says.slice(one.says.indexOf('@'))];
+              if (one.whole <= one.room - 1) expect.soft(one.lines, `an email that fits in one line, ${at}`).toEqual([one.says]);
+              else if (size !== narrow || one.lines.length > 1) expect.soft(one.lines, `an email that does not fit in one line breaks before its "@", ${at}`).toEqual([local, host]);
+              if (size !== narrow) expect.soft(one.cut && one.says !== wordy, `${one.says} is cut in ${Math.round(one.room)} px, ${at}`).toBe(false);
+              if (one.cut) {
+                // "you" may take some of the second line.
+                const room = one.room - (one.you && one.lines.length > 1 ? one.you.wide + 12 : 0);
+                if (size !== narrow || one.lines.length > 1) expect.soft(Math.max(...one.halves), `${one.says} is cut in ${Math.round(room)} px, ${at}`).toBeGreaterThan(room - 1);
+                expect.soft(one.title, `the whole of an email that is cut, ${at}`).toBe(one.says);
+              }
+              expect.soft(one.over, `px that ${one.says} is over the edge of its column, ${at}`).toBeLessThanOrEqual(0.5);
+            }
+            expect.soft(people.filter((one) => one.you).map((one) => one.says), `whom "you" stands with, ${at}`).toEqual([who]);
+            const { you, whole, room, lines } = people.find((one) => one.you)!;
+            expect.soft(you!.on, `"you" lies on the email, ${at}`).toBe(false);
+            expect.soft(you!.over, `px that "you" is over the edge of its column, ${at}`).toBeLessThanOrEqual(0.5);
+            if (whole + 12 + you!.wide <= room) expect.soft(you!.beside, `"you" fits beside the email, ${at}`).toBe(0);
+            if (lines.length > 1 && size !== narrow) expect.soft(you!.beside, `"you" makes no third line, ${at}`).toBeGreaterThanOrEqual(0);
 
-        const roles = await rows(page).evaluateAll((all) => all.map((row) => {
-          const select = row.querySelector('select');
-          if (!select) return null;
-          const middle = (el: Element) => { const r = el.getBoundingClientRect(); return (r.top + r.bottom) / 2; };
-          const save = row.querySelector('form button')!;
-          return {
-            off: Math.round(Math.abs(middle(select) - middle(row.querySelector('td')!))),
-            saved: save.checkVisibility({ visibilityProperty: true }),
-            empty: Math.round(select.closest('form')!.getBoundingClientRect().height - select.getBoundingClientRect().height),
-          };
-        }).filter((one) => !!one));
-        expect(roles.length, `choices of a role, ${at}`).toBe(2);
-        for (const one of roles) {
-          expect.soft(one.saved, `there is nothing to save yet, ${at}`).toBe(false);
-          expect.soft(one.empty, `px that wait for "Save" over or under the choice, ${at}`).toBeLessThanOrEqual(2);
-          if (size === wide) expect.soft(one.off, `px between the middle of the row and that of the choice, ${at}`).toBeLessThanOrEqual(3);
+            expect(choices.length, `choices of a role, ${at}`).toBe(3);
+            for (const { choice, save, cell, empty, off } of choices) {
+              expect.soft(!!save, `there is something to save, ${at}`).toBe(saves);
+              if (!saves) {
+                expect.soft(empty, `px that wait for "Save" over or under the choice, ${at}`).toBeLessThanOrEqual(2);
+                if (size !== narrow) expect.soft(off, `px between the middle of the row and that of the choice, ${at}`).toBeLessThanOrEqual(3);
+              } else if (size !== narrow && save) {
+                expect.soft(save.top, `"Save" stands under the choice, ${at}`).toBeGreaterThanOrEqual(choice.bottom);
+                expect.soft([save.left - cell.left, cell.right - save.right].map((px) => px >= -0.5), `"Save" is inside its column, ${at}`).toEqual([true, true]);
+              }
+            }
+            if (size === narrow) continue; // there each row is a card
+            expect.soft(columns, `the columns, ${at}`).toEqual(before.columns);
+            expect.soft(choices.map((one) => Math.round(one.choice.left)), `where the choices begin, ${at}`).toEqual(before.choices.map((one) => Math.round(one.choice.left)));
+            expect.soft(Math.min(...gaps), `px between two columns, ${at}: ${gaps.map(Math.round).join(', ')}`).toBeGreaterThanOrEqual(12);
+          }
+          expect.soft(await stickOut(rows(page).first()), `${who}, ${size.width} px`).toEqual([]);
+          await expectNoSidewaysScroll(page);
+          expect.soft(await pushedSideways(main(page)), `scrolls by itself, ${who}, ${size.width} px`).toEqual([]);
         }
-        // Once it is there it can be pressed, and hides nothing.
-        const row = rowOf(page, mia);
-        await row.getByRole('combobox').selectOption({ label: 'Admin' });
-        await expect(row.getByRole('button', { name: /^Save/ })).toBeVisible();
-        expect.soft(await stickOut(rows(page).first()), at).toEqual([]);
-        await expectNoSidewaysScroll(page);
-        expect.soft(await pushedSideways(main(page)), `scrolls by itself, ${at}`).toEqual([]);
       }
     }
   });

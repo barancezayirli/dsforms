@@ -464,6 +464,14 @@ func withoutIDs(a answer) answer {
 	return a
 }
 
+// withoutInitial is a page without the one letter that stands beside an address, which is
+// that of the address and says no more than it.
+func withoutInitial(a answer, email string) answer {
+	own := regexp.MustCompile(`(<span class="person-face[^>]*>)` + strings.ToUpper(email[:1]) + `</span>`)
+	a.body = own.ReplaceAllString(a.body, "${1}X</span>")
+	return a
+}
+
 // TestAnInviteSaysNothingOfAnAccount: not in its answer, not on the page after it, and not in
 // what is asked of the database, which makes the time it takes.
 func TestAnInviteSaysNothingOfAnAccount(t *testing.T) { // ORG-AC34, ORG-AC11
@@ -485,7 +493,7 @@ func TestAnInviteSaysNothingOfAnAccount(t *testing.T) { // ORG-AC34, ORG-AC11
 		first := ben.post(ben.root+"/admin/members/invite", url.Values{"email": {email}, "role": {"member"}})
 		h.settled()
 		asked[email] = q.Asked() - before
-		all := []answer{first, withoutIDs(ben.lands(first)), withoutIDs(ben.at("/members"))}
+		all := []answer{first, withoutInitial(withoutIDs(ben.lands(first)), email), withoutInitial(withoutIDs(ben.at("/members")), email)}
 		// The next address finds the organization as this one did.
 		if _, err := h.main.TakeBackInvite(h.box, h.inviteOf(h.box, email).ID, h.ben.ID); err != nil {
 			t.Error(err)
