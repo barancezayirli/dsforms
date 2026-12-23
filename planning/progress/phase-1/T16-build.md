@@ -20,3 +20,9 @@ Left
 - Quarantine at 390: beside a very long form name, "just now" breaks into one letter a line (`.list-held .cell-form`, static/held.css). Seen before this change's scope; not in the brief.
 - Gate: stops at step 1 on the six `Test change:` files of item 6; the other steps were run by hand and pass.
 - look.spec.ts "an app in use › form" failed once: it wants "new", which is gone when another test of the same worker opened that message first. Passed alone and on the next full run (661 passed).
+
+## Fix round (W1 to W8)
+- W1, W2: one rule in parts.css for a link of one line in a row (names, "review them"; pages.css has the same for a first step): room of 12px over its neighbours, ring inside it, the tick box above it.
+- A long name in the inbox on a phone now wraps, as in the quarantine: a cut name has its ring through the cut words. The name is already shortened by the server.
+- W3: scroll-padding 88px, and 80px under the bar of a panel. W4: the age does not shrink. W5: `.field-grid` wraps on a phone. W6: the head's buttons are one group. W7: hint and sentence are `data-js`.
+- Signups: a date may take two lines in a narrow column, so that it does not stand over "Remove".
