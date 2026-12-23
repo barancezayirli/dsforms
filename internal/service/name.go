@@ -25,6 +25,10 @@ const (
 	signsInALetter = 8
 )
 
+// breaksOrTurns says that a character ends a line, or changes the direction of what comes
+// after it: no name has one, and no email.
+func breaksOrTurns(r rune) bool { return sender.Breaks(r) || unicode.Is(unicode.Bidi_Control, r) }
+
 // link is what a mail program makes a link of in a name: an address with a scheme, one
 // that begins with "www.", an "@" between letters, or a domain, which ends in two letters
 // or more. "Dr. Smith", "A.B. Tools" and "Studio 2.5" are none of these.
@@ -44,9 +48,8 @@ func ReadName(typed string) (string, error) {
 		}
 		return r
 	}, name)
-	turns := func(r rune) bool { return sender.Breaks(r) || unicode.Is(unicode.Bidi_Control, r) }
 	switch {
-	case !utf8.ValidString(name) || strings.ContainsFunc(name, turns):
+	case !utf8.ValidString(name) || strings.ContainsFunc(name, breaksOrTurns):
 		return "", ErrNameIsHidden
 	case sender.Blank(seen):
 		return "", ErrNoName

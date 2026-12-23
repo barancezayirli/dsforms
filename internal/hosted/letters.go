@@ -63,9 +63,10 @@ func (a *Accounts) newAddress(to, link string) email {
 }
 
 // inviteLetter asks somebody to join. Nothing anybody typed is in it but the email of who
-// invites and the name of the organization.
+// invites and the name of the organization, each set apart: an email from before can have a
+// sign of direction in it.
 func inviteLetter(by, organization string, role service.Role, url string) email {
-	name := handler.Isolate(organization)
+	name, by := handler.Isolate(organization), handler.Isolate(by)
 	says := saysOf[role]
 	title := "invites you to " + name
 	e := written(by+" "+title, title, "You join as "+says.one+": "+says.can+". The invite works for 7 days.", "Join "+name, url,

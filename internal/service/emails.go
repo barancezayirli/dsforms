@@ -27,7 +27,7 @@ func readEmail(typed string) (string, error) {
 	// A domain has a dot: a name of one word is an address inside one network at most.
 	if local == "" || len(local) > longestLocal || len(address) > longest || !strings.Contains(domain, ".") || strings.ContainsAny(local, `,;:<>()[]\`) || strings.ContainsAny(domain, `@<>()[],;:"\`) ||
 		strings.HasPrefix(domain, ".") || strings.HasSuffix(domain, ".") || strings.Contains(domain, "..") ||
-		strings.ContainsFunc(address, func(r rune) bool { return unicode.IsSpace(r) || unicode.IsControl(r) || r == '\uFEFF' }) {
+		strings.ContainsFunc(address, func(r rune) bool { return breaksOrTurns(r) || unicode.IsSpace(r) || sender.Hidden(r) }) {
 		return "", ErrNotAnEmail
 	}
 	address = local + "@" + strings.ToLower(domain)
