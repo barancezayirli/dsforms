@@ -1,7 +1,7 @@
 import type { Page } from '@playwright/test';
 import { tooPale } from './support/drawn.ts';
 import { expectAccessible, expectNoSidewaysScroll, narrow, wide } from './support/expect.ts';
-import { expect, test } from './support/hosted.ts';
+import { emptyForAMember, expect, nothingYet, test } from './support/hosted.ts';
 import { byKeyboard } from './support/keyboard.ts';
 import { bar, main, rows } from './support/parts.ts';
 
@@ -89,4 +89,22 @@ test('ORG-AC12: the button that tries a chat address says to who became a member
   await expect(main(page)).toContainText(/This page is for owners and admins|only owners and admins/);
   await expect(page.locator('body')).not.toContainText('Failed');
   await expect(page.locator('body')).not.toContainText('of-acme');
+});
+
+test.describe('where there is nothing yet', () => {
+  test.use({ holds: nothingYet });
+  test('ORG-AC12: a member reads what will show there, and is not led to make it; an owner is', async ({ browserOf, hosted }) => {
+    test.slow(); // five pages, each in both looks and at both widths
+    const [page, owners] = [await (await browserOf(mia)).newPage(), await (await browserOf('ada@example.com')).newPage()];
+    for (const empty of emptyForAMember) {
+      await page.goto(hosted.at(empty.in, empty.path));
+      for (const words of empty.says) await expect(main(page).getByText(words, { exact: true }), empty.template).toBeVisible();
+      const toMake = (of: Page) => main(of).getByRole('link', { name: /new|create|snippet|settings/i });
+      await expect(toMake(page), `${empty.template}, for a member`).toHaveCount(0);
+      await wellMade(page);
+      await owners.goto(hosted.at(empty.in, empty.path));
+      await expect(main(owners).getByText(empty.says.at(-1)!, { exact: true }), `${empty.template}, for an owner`).toHaveCount(0);
+      await expect(toMake(owners).first(), `${empty.template}, for an owner`).toBeVisible();
+    }
+  });
 });

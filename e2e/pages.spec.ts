@@ -2,6 +2,7 @@ import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import type { Browser, Page } from '@playwright/test';
 import type { App } from './support/app.ts';
+import { emptyForAMember } from './support/hosted.ts';
 import { openState } from './support/open.ts';
 import { everything, pages, templates, type State } from './support/pages.ts';
 import { seed } from './support/seed.ts';
@@ -40,19 +41,12 @@ const shared: Record<string, string[]> = {
   // Only the hosted service has somebody whose role is too small: roles.spec.ts.
   'role_no.html': [],
 };
-/** Why an install can't show the words of an empty page for somebody who may not make what is missing. */
-const aMember = 'only a member of an organization of the hosted service reads it';
 /** Words that no state of an app can show here, each with why. */
 const unseen: Record<string, string> = {
   "Who it did not reach can't be read right now.": 'the data has to fail between two questions of one page; the same line as in "new email, what was sent before can not be read"',
   "The code can't be shown right now.": 'the data has to fail between a form that was not saved and its page; a line like the one before',
   'Recent activity per IP address': 'only the hosted service says it; TestTheOverviewSaysNothingOfARestart asks for it there',
   'No recent form submissions.': 'as the one before: an install says "since the last restart"',
-  'No messages yet': aMember,
-  'When a form is set up, its messages show here.': aMember,
-  'They show here as they arrive.': aMember,
-  'When a waitlist is set up, the people on it show here.': aMember,
-  'People show here from number 1 as they join.': aMember,
 };
 
 const tidy = (s: string) => s.replace(/&(\w+|#x?[0-9a-f]+);/gi, (all, name: string) => ({ amp: '&', lt: '<', gt: '>', quot: '"', rarr: '→', middot: '·', ndash: '–' })[name] ?? all).replace(/\s+/g, ' ').trim();
@@ -94,7 +88,7 @@ test.describe('GRD-R11: every state a template can be in is on the list', () => 
       };
       let seen = '';
       for (const state of looks) seen += await wordsIn(browser, await at(state), state, allowStatus);
-      const missing = wordsOf(read(file)).filter((words) => !seen.includes(words) && !(words in unseen));
+      const missing = wordsOf(read(file)).filter((words) => !seen.includes(words) && !(words in unseen) && !emptyForAMember.some((e) => e.template === file && e.says.includes(words)));
       expect(missing, `words of templates/${file} that no state on the list shows: add the state to support/pages.ts`).toEqual([]);
       const wrong = [...read(file).matchAll(/\(\.At "(\w+)"\)/g)].map((m) => `${m[1]}-error`);
       expect(wrong.filter((id) => !seen.includes(id)), 'fields that can be wrong, and are in no state on the list').toEqual([]);

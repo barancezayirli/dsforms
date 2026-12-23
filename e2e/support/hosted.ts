@@ -116,6 +116,25 @@ export const two: Holds = {
   alone: ['jon@example.com'],
 };
 
+/** Mia is a member of an organization with nothing in it, and of one with a form and a waitlist that nobody has written to. */
+export const nothingYet: Holds = {
+  organizations: [{ name: 'Cargo' }, { name: 'Dockside', forms: [{ id: 'dock-form', name: 'Berths' }], waitlists: [{ id: 'dock-list', name: 'Moorings' }] }].map((o) => ({
+    ...o, members: [{ email: 'ada@example.com', role: 'owner' as const }, { email: 'mia@example.com', role: 'member' as const }],
+  })),
+};
+
+/**
+ * What a template says to a member where there is nothing yet, and where in `nothingYet`. An install has no member, so
+ * pages.spec.ts leaves these words out, for that template alone, and roles.spec.ts looks for each on the service.
+ */
+export const emptyForAMember = [
+  { template: 'home.html', in: 'Cargo', path: '/admin', says: ['No messages yet', 'When a form is set up, its messages show here.'] },
+  { template: 'dashboard.html', in: 'Cargo', path: '/admin/forms', says: ['When a form is set up, its messages show here.'] },
+  { template: 'waitlists.html', in: 'Cargo', path: '/admin/waitlists', says: ['When a waitlist is set up, the people on it show here.'] },
+  { template: 'form_detail.html', in: 'Dockside', path: '/admin/forms/dock-form', says: ['They show here as they arrive.'] },
+  { template: 'waitlist_detail.html', in: 'Dockside', path: '/admin/waitlists/dock-list', says: ['People show here from number 1 as they join.'] },
+];
+
 /** What a spec of the hosted service imports. Every page is watched, as in support/test.ts. */
 export const test = base.extend<OfTheService>({
   holds: [two, { option: true }],
