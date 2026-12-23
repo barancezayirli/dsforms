@@ -67,10 +67,10 @@ func (a *Accounts) newAddress(to, link string) email {
 func inviteLetter(by, organization string, role service.Role, url string) email {
 	name := handler.Isolate(organization)
 	says := saysOf[role]
-	title := by + " invites you to " + name
-	e := written(title, title, "You join as "+says.one+": "+says.can+". The invite works for 7 days.", "Join "+name, url,
+	title := "invites you to " + name
+	e := written(by+" "+title, title, "You join as "+says.one+": "+says.can+". The invite works for 7 days.", "Join "+name, url,
 		"You don't know "+by+"? Then ignore this email.")
-	e.By = by
+	e.By = by // the letter sets it before the title, in its own direction
 	return e
 }
 
