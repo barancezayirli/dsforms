@@ -1,8 +1,6 @@
 # T3 · tests stage
 
 The commit with `Tests: T3`. New: `internal/service` (types whole, functions are stubs), its 9 test files, `internal/cli/hosted_test.go`, `hosted_commands_test.go`.
-Red: `tdd.sh red -- go test ./internal/service`, the same for `./internal/cli`; each test alone with `-run 'Name$'` (the first panic stops the rest).
-A rough build in a throwaway copy passed all of it, 9 runs with `-race`; about 90 lines of it broken on purpose were each seen, but for five that change nothing.
 
 | Item | Tests (`internal/service` unless named) |
 |---|---|
@@ -15,24 +13,11 @@ A rough build in a throwaway copy passed all of it, 9 runs with `-race`; about 9
 | AC35, D11 | `TestOneOrganizationOnTheFirstPlan`, `TestANewFirstPlanGivesNobodyASecond…`, `TestTwoOrganizationsAreMade…` |
 | E15 | `failing_test.go`: every method, a new one too, is asked with each query refused |
 
-Green from the start: the list of methods is whole, the reason is read by commands alone, an install's half of the command tests. Each was seen red with a break.
-
-## What holds
-
-- "The database's own" is tested by statements through `DB()`: triggers and unique indexes, not code. The one on free organizations has to hold for a row made and for a plan changed.
 - One free organization a person (D11): it counts if it is on the first plan, or was made there and got no other plan since, whichever is first now. The row has to keep that. It counts for whoever made it, also after they handed it on and left, never for the new owner. The plan it has already is no other plan. Once organizations can be deleted (phase 3), a deleted one counts no more.
 
 ## The fix round (`Tests: T3`, after the build)
 
-| Item | Tests |
-|---|---|
-| L1 | `open_test.go` `TestOnlyItsOwnerReads…`, `store/work_test.go` `TestWhoReadsANewDataFile`, the built program |
-| L2 | `plan_test.go` and `cli/hosted_test.go`: `…SaysEverySettingThatIsLeftOut` |
-| L3, I1 | `emails_test.go`: accounts, invites, links, the lookups, raw SQL for each place an email is kept |
-| M1, M2 | `TestNobodyComesBackBy…`; `TestAnAdminNeither…`, `TestAnOwnerAndAnAdminInvite…`, the random steps |
-| M3 | `TestACorrectedRule…` (also three at once), `TestAStartThatCanNotPutTheRulesRight…` |
-| M4, M5 | `rules_test.go` goes through the triggers there are; `named_test.go` lends it `failed` |
-
+- Tests: L1 `TestOnlyItsOwnerReads…`, `TestWhoReadsANewDataFile` (store), the built program; L2 `…SaysEverySettingThatIsLeftOut` (plan, cli); L3, I1 `emails_test.go`; M1 `TestNobodyComesBackBy…`; M2 `TestAnAdminNeither…`, `TestAnOwnerAndAnAdminInvite…`, the random steps; M3 `TestACorrectedRule…`, `TestAStartThatCanNotPut…`; M4, M5 `rules_test.go`, which goes through the triggers there are.
 - An owner's invite is one whose sender is an owner now. Once its time is over (`until`, against the new `sent_at`) it is none.
 - What is no email is `ErrNotAnEmail` to who makes something with it, `ErrNotFound` to a lookup, `ErrWrongPassword` to a sign-in: `Main` needs its own `GetUserByUsername`, `CheckPassword` and `DeleteUser`. `For(org)` still has those of `access`: sign in on `m`.
 - A mailbox with a blank before the "@", in quotes or not, is refused: the database takes none.
