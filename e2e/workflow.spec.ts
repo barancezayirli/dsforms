@@ -82,7 +82,7 @@ function testProgram(dir: string, names: string[]): string {
   });
   writeFileSync(join(dir, 'go.mod'), 'module names\n\ngo 1.25\n');
   writeFileSync(join(dir, 'names_test.go'), ['package names', 'import "testing"', 'func none(*testing.T) {}', ...code].join('\n\n'));
-  execFileSync('go', ['test', '-c', '-o', 'names.test', '.'], { cwd: dir, stdio: 'pipe' });
+  execFileSync('go', ['test', '-c', '-vet=off', '-o', 'names.test', '.'], { cwd: dir, stdio: 'pipe' });
   return join(dir, 'names.test');
 }
 
