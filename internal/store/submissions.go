@@ -156,7 +156,8 @@ func (s *Store) MarkUnread(submissionID string) error {
 	return nil
 }
 
-// setRead says ErrNotFound when there is no such submission.
+// setRead says ErrNotFound when there is no such submission. That no row changed
+// does not say so: the database can have been told to leave a row as it is.
 func (s *Store) setRead(submissionID string, read bool) error {
 	res, err := s.conn().Exec("UPDATE submissions SET read = ? WHERE id = ?", read, submissionID)
 	if err != nil {
@@ -166,7 +167,14 @@ func (s *Store) setRead(submissionID string, read bool) error {
 	if err != nil {
 		return err
 	}
-	if n == 0 {
+	if n > 0 {
+		return nil
+	}
+	var there int
+	if err := s.conn().QueryRow("SELECT COUNT(*) FROM submissions WHERE id = ?", submissionID).Scan(&there); err != nil {
+		return err
+	}
+	if there == 0 {
 		return ErrNotFound
 	}
 	return nil
