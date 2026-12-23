@@ -142,7 +142,7 @@ What an organization gets must change without a release, and for one customer al
 
 #### Interfaces
 Consumes: nothing
-Produces: `plan.Plan{Name string; Forms, Users, Messages, HeldDays int; Notices, WaitlistMail, Agents bool}`, `plan.Effective(plan, exception)`, `plan.Usage`, and the answers: may this be made, does this message wait, is a limit near
+Produces: `plan.Plan{Name string; Forms, Users, Messages, HeldDays int; Notices, WaitlistMail, Agents bool}`, `plan.NewException`, `plan.Effective(plan, exception, now)`, which gives `plan.InForce`, `plan.Usage`, `plan.AllLimits`, and the answers, of `InForce` alone and never of the stored plan: may this be made, does this message wait, is a limit near
 
 #### Cases
 - ORG-AC17: an exception gives one organization more forms → that number alone comes from the exception, everything else from the plan (ORG-R10)
