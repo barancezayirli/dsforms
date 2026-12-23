@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"net"
-	"net/http"
 	"net/netip"
 	"slices"
 	"syscall"
@@ -29,11 +28,10 @@ type Guard struct {
 }
 
 // withSystem is g with what the system has for each part that is nil.
-func (g Guard) withSystem() Guard { panic("todo") }
-
-// NewGuardedSender creates a Sender that connects only to what g lets through. It gives
-// one sentence for whatever went wrong, and writes to the log what it was.
-func NewGuardedSender(g Guard) *Sender {
+func (g Guard) withSystem() Guard {
+	if g.Here == nil {
+		g.Here = net.InterfaceAddrs
+	}
 	if g.Lookup == nil {
 		g.Lookup = func(ctx context.Context, name string) ([]netip.Addr, error) {
 			return net.DefaultResolver.LookupNetIP(ctx, "ip", name)
@@ -42,19 +40,27 @@ func NewGuardedSender(g Guard) *Sender {
 	if g.Connect == nil {
 		g.Connect = (*net.Dialer).DialContext
 	}
-	transport := http.DefaultTransport.(*http.Transport).Clone()
+	return g
+}
+
+// NewGuardedSender creates a Sender that connects only to what g lets through. It gives
+// one sentence for whatever went wrong, and writes to the log what it was.
+func NewGuardedSender(g Guard) *Sender {
+	g = g.withSystem()
+	t := transport()
 	// Through a proxy, only the proxy's address would be judged.
-	transport.Proxy = nil
-	transport.DialContext = g.dial
+	t.Proxy = nil
+	t.DialContext = g.dial
 
 	s := NewSender()
-	s.Client.Transport = transport
+	s.Client.Transport = t
 	s.guarded = true
 	return s
 }
 
 var (
 	errRefused = errors.New("the address is not a public one")
+	errUnread  = errors.New("this computer's own addresses could not be read")
 	// errUntold is all that the guarded sender says of a failure.
 	errUntold = errors.New("the message could not be delivered to this address")
 )
@@ -71,6 +77,12 @@ func (g Guard) dial(ctx context.Context, network, address string) (net.Conn, err
 	if err != nil {
 		return nil, err
 	}
+	here, err := g.here()
+	if err != nil {
+		return nil, err
+	}
+	// g is a copy: what is the service's own for this connection alone.
+	g.Own = append(slices.Clip(g.Own), here...)
 	var all []netip.Addr
 	if a, err := netip.ParseAddr(host); err == nil {
 		all = []netip.Addr{a}
@@ -101,6 +113,29 @@ func (g Guard) dial(ctx context.Context, network, address string) (net.Conn, err
 	return nil, first
 }
 
+// here are the addresses of this computer, each as a range of one. Whatever can't be
+// understood leaves unknown which are its own.
+func (g Guard) here() ([]netip.Prefix, error) {
+	all, err := g.Here()
+	if err != nil {
+		return nil, errUnread
+	}
+	out := make([]netip.Prefix, len(all))
+	for i, a := range all {
+		n, ok := a.(*net.IPNet)
+		if !ok {
+			return nil, errUnread
+		}
+		ip, ok := netip.AddrFromSlice(n.IP)
+		if !ok {
+			return nil, errUnread
+		}
+		// The address alone: its neighbours in the network are other people's.
+		out[i] = netip.PrefixFrom(ip.Unmap(), ip.Unmap().BitLen())
+	}
+	return out, nil
+}
+
 // control judges what the dialer is about to connect to, at the moment it does.
 func (g Guard) control(_, address string, _ syscall.RawConn) error {
 	to, err := netip.ParseAddrPort(address)
@@ -114,8 +149,15 @@ func (g Guard) control(_, address string, _ syscall.RawConn) error {
 func (g Guard) allows(a netip.Addr) bool {
 	a = a.Unmap() // an address of the old style, written in the new one
 	holds := func(p netip.Prefix) bool { return p.Contains(a) }
+	own := func(p netip.Prefix) bool {
+		// A range of the old style, written in the new one, holds old addresses.
+		if p.Addr().Is4In6() && p.Bits() >= 96 {
+			p = netip.PrefixFrom(p.Addr().Unmap(), p.Bits()-96)
+		}
+		return p.Contains(a)
+	}
 	switch {
-	case slices.ContainsFunc(g.Own, holds):
+	case slices.ContainsFunc(g.Own, own):
 		return false
 	case a.Is4():
 		return !slices.ContainsFunc(closed4, holds)

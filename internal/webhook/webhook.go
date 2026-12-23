@@ -27,8 +27,16 @@ const limit = 5 * time.Second
 // NewSender creates a Sender with a 5-second timeout.
 func NewSender() *Sender {
 	return &Sender{
-		Client: &http.Client{Timeout: limit},
+		Client: &http.Client{Timeout: limit, Transport: transport()},
 	}
+}
+
+// transport is a copy of the default one that keeps no connection: on a kept one,
+// net/http writes what the other side sends unasked to the log, in its words.
+func transport() *http.Transport {
+	t := http.DefaultTransport.(*http.Transport).Clone()
+	t.DisableKeepAlives = true
+	return t
 }
 
 var errCircles = errors.New("it was passed on to another address too many times")
@@ -69,6 +77,8 @@ func reason(err error) string {
 	switch {
 	case errors.Is(err, errRefused):
 		return errRefused.Error()
+	case errors.Is(err, errUnread):
+		return errUnread.Error()
 	case errors.Is(err, errCircles):
 		return errCircles.Error()
 	case errors.As(err, &timed) && timed.Timeout():
