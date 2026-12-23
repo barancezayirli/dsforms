@@ -147,8 +147,12 @@ func TestNoPageHasAnythingOfWhatIsKeptBack(t *testing.T) { // ORG-AC19, ORG-AC21
 			h.puts()
 			h.hides()
 			mia, pages, hidden := h.as(h.mia, h.acme), 0, false
+			ofAccounts := map[string]bool{mia.root + "/admin/account": false, "/signup": false, "/forgot": false}
 			look := func(path string, a answer) {
 				pages++
+				if _, one := ofAccounts[path]; one {
+					ofAccounts[path] = true
+				}
 				hidden = hidden || strings.Contains(path, "sel=dim-1")
 				if found := keptBack.FindString(a.body + fmt.Sprint(a.header)); found != "" {
 					t.Errorf("ORG-AC19 %s shows %s %q", path, role, found)
@@ -162,6 +166,11 @@ func TestNoPageHasAnythingOfWhatIsKeptBack(t *testing.T) { // ORG-AC19, ORG-AC21
 			})
 			if pages < 25 || !hidden {
 				t.Errorf("%d pages were opened, a hidden one among them: %v; so this looks at little", pages, hidden)
+			}
+			for path, seen := range ofAccounts {
+				if !seen {
+					t.Errorf("%s was not opened", path)
+				}
 			}
 		})
 	}
@@ -207,7 +216,7 @@ func TestAnIDOfWhatWaitsIsNone(t *testing.T) { // ORG-AC19, E7
 			}
 			a := ask()
 			// Where it leads has the id in it as ID.
-			end := asIfAt(follows(ada, answer{to: at(strings.ReplaceAll(a.to, "ID", id)), status: a.status, body: a.body, words: a.words}), id)
+			end := asIfAt(ada.lands(answer{to: at(strings.ReplaceAll(a.to, "ID", id)), status: a.status, body: a.body, words: a.words}), id)
 			return fmt.Sprint(method, " ", a.status, " to ", a.to, "; ", end.status, " ", end.words)
 		}
 	}

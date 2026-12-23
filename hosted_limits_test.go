@@ -455,7 +455,7 @@ func goesOut(t *testing.T, messages int) (h *hosted, box *postbox.Box, said func
 		return words.String()
 	}
 	h = theService(t, func(d *hostedDeps) {
-		d.cfg.SMTPHost, d.cfg.SMTPPort, d.cfg.SMTPFrom = box.Host, box.Port, "Formward <hello@forms.example>"
+		d.sendsTo(box)
 		d.guard.Lookup, d.guard.Connect = chat.Lookup, chat.Connect
 		d.guard.Here = func() ([]net.Addr, error) { return nil, nil }
 	})
@@ -465,11 +465,10 @@ func goesOut(t *testing.T, messages int) (h *hosted, box *postbox.Box, said func
 	return h, box, said
 }
 
-// emailed is how many emails there are to somebody, or with a word in them, but for the
-// letter to Acme's waitlist that the folder has.
+// emailed is how many new emails there are to somebody, or with a word in them.
 func emailed(box *postbox.Box, word string) (n int) {
-	for _, m := range box.Got() {
-		if !strings.Contains(m.Raw, "News zz-acme") && strings.Contains(fmt.Sprint(m.To, m.Raw), word) {
+	for _, m := range newLetters(box) {
+		if strings.Contains(fmt.Sprint(m.To, m.Raw), word) {
 			n++
 		}
 	}

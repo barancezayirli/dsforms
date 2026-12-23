@@ -210,9 +210,9 @@ Verified with `go list -f '{{join .Imports "\n"}}'`, not from memory:
 - `handler` → access, auth, backup, dbconn, flash, letter, mcpserver, oauth, plan, ratelimit, redact, roles, safe, screen, sender, sqlfile, store, underway, urlsafe
 - `cli` → access, backup, config, mcpserver, plan, sender, service, store
 - `orgs` (opens, keeps and closes the databases of organizations; no page, no HTTP) → store, underway, urlsafe
-- `service` (the main database of the hosted service) → access, dbconn, plan, sender, sqlfile
-- `hosted` (what the hosted service does between its two databases: an organization's limits)
-  → plan, service, store, underway
+- `service` (the main database of the hosted service) → access, dbconn, plan, roles, sender, sqlfile, underway
+- `hosted` (the hosted service's own pages, and an organization's limits between its two
+  databases) → access, auth, flash, handler, letter, plan, ratelimit, service, store, underway
 - `store` → access, dbconn, plan, screen, sender, sqlfile · `access` → dbconn, sender, underway · `dbconn` → sqlfile
 - `screen` → sender · `config` → screen, sender, sqlfile, urlsafe · `broadcaster` → letter, safe, store, underway
 - `mcpserver` → access, plan, redact, roles, screen, store
@@ -282,9 +282,9 @@ diagram claimed `mail` for two rounds because nobody did, and it claimed
   statement on any of them. Handlers never touch `db.Query`. A handler that needs
   data needs a method.
 - **What only the hosted service has stands apart** (decision 0006). An install
-  runs nothing of `internal/service`, `internal/orgs` or `internal/hosted`; `cli` imports the first
-  for the commands that are there when `HOSTED_DIR` is set, and of the rest only
-  `hosted.go` imports either. Its rules are kept by the database (constraints
+  runs nothing of `internal/service`, `internal/orgs` or `internal/hosted`; `cli`
+  imports the first for the commands that are there when `HOSTED_DIR` is set, and
+  of the rest only `hosted.go` and `internal/hosted` import them. Its rules are kept by the database (constraints
   and triggers in `service/schema.go`), and the sentence a person reads is made
   from the refusal, not from a look before the write.
   Its triggers are dropped and made again at every start, so a corrected one is
@@ -563,7 +563,13 @@ shows in its own organization. `root_guard_test.go` finds an address written any
 other way; the patterns in `routes.go` and lines of the log are free.
 
 **Mutations are POST-only**, inside the `auth.RequireAuth` group. There is no
-CSRF token; the session cookie is `SameSite=Lax` and that is the whole defence.
+CSRF token. On an install the session cookie is `SameSite=Lax` and that is the
+whole defence. The hosted service also refuses every POST that a browser says
+another site's page sent (`fromItsOwnPages` in `hosted.go`); a new address that
+other sites or programs post to is named in `sentByOthers`.
+
+**A password is counted before it is compared** (`LoginGuard.Try`,
+`handler.PasswordTries`), and the try is taken back when it was not wrong.
 The one exception is the OAuth consent form, which hands a credential to a third
 party: it carries a signature over the request it approves and the operator it
 was shown to (`oauth.ConsentSigner`), so a forged or replayed post approves
@@ -752,7 +758,8 @@ internal/
   service/               the hosted service's main database: organizations, members,
                          invites, plans: their SQL
   orgs/                  the databases of the organizations: opened, kept, closed
-  hosted/                an organization's limits, between the two databases
+  hosted/                the hosted service's own pages (sign up, verify, reset, another
+                         email, their letters) and an organization's limits
   plan/                  what a plan of the hosted service allows
   roles/                 what each role may do in an organization
   auth/ flash/           sessions, one-time messages

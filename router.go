@@ -73,7 +73,8 @@ func requireSignIn(s auth.SessionStore, root string, base handler.Base) func(htt
 //
 // root is that of the pages mounted on it, for the links of the error pages at or
 // below it.
-func newRouter(healthy healthCheck, templates map[string]*template.Template, root string) *chi.Mux {
+// first are what every request passes before anything is read of it.
+func newRouter(healthy healthCheck, templates map[string]*template.Template, root string, first ...func(http.Handler) http.Handler) *chi.Mux {
 	r := chi.NewRouter()
 
 	assetVer := assetVersion()
@@ -117,6 +118,10 @@ func newRouter(healthy healthCheck, templates map[string]*template.Template, roo
 			next.ServeHTTP(w, r)
 		})
 	})
+
+	for _, one := range first {
+		r.Use(one)
+	}
 
 	// Request body size limit (64KB), with exemptions.
 	//

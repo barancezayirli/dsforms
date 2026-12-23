@@ -28,5 +28,5 @@ Green at once: TestNothingShowsWhatWaits, TestNoPageHasAnything…, TestAnIDOfWh
 
 ## For later tasks
 
-- `h.allows(plan.Change{…})`, `h.except`, `h.fate(id, word)`, `h.joined`, `h.counts`, `h.puts()`, `h.hides()`, `writes(t, r, n, …)` (each visitor from an address of their own), `wellMade` in `e2e/support/well-made.ts`.
+- `h.allows(plan.Change{…})`, `h.except`, `h.fate(id, word)`, `h.joined`, `h.counts`, `h.puts()`, `h.hides()`, `writes(t, r, n, …)` (each visitor from an address of their own), `looksRight` in `e2e/support/state.ts`.
 - T12: `howMany` and `aboutLimits` say what is read as "so many wait"; the numbers of Home and the lists are compared with those before anything waited.

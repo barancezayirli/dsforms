@@ -6,6 +6,7 @@ import (
 	"html/template"
 	"log"
 	"net/http"
+	"net/url"
 	"slices"
 	"strings"
 	"time"
@@ -74,6 +75,37 @@ func serveHosted(cfg config.Config) {
 	listenAndServe(cfg.ListenAddr, d, work, stopping, cutSending)
 }
 
+// sentByOthers says whether another site's page, or a program, sends to an address. Every
+// other one takes a form from the service's own pages alone, so that a later one does too.
+func sentByOthers(path string) bool {
+	return strings.HasPrefix(path, "/f/") || // the form on a visitor's own site
+		strings.HasPrefix(path, "/w/") || // and their waitlist
+		path == "/mcp" // a program, which shows a token and no cookie
+}
+
+// fromItsOwnPages refuses what a browser says another site's page sent: a POST made there
+// would act here with whatever this browser keeps, or leave it something to keep. One that
+// says nothing of where it comes from is let through. base is trusted by name, for a proxy
+// that rewrites the host.
+func fromItsOwnPages(base string) func(http.Handler) http.Handler {
+	protection := http.NewCrossOriginProtection()
+	if at, err := url.Parse(base); err == nil && at.Host != "" {
+		if err := protection.AddTrustedOrigin(at.Scheme + "://" + at.Host); err != nil {
+			log.Printf("BASE_URL is trusted as no origin: %v", err)
+		}
+	}
+	return func(next http.Handler) http.Handler {
+		protected := protection.Handler(next)
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if sentByOthers(r.URL.Path) {
+				next.ServeHTTP(w, r)
+				return
+			}
+			protected.ServeHTTP(w, r)
+		})
+	}
+}
+
 // hostedDeps is what the front door is made of.
 type hostedDeps struct {
 	cfg       config.Config
@@ -101,6 +133,7 @@ type hosting struct {
 	// tokens that nobody has. Every other limit is an organization's own.
 	unknown, refused *ratelimit.Limiter
 	signIns          handler.AuthHandler // of the whole service, given the root of each request
+	accounts         *ofservice.Accounts // the pages of the service's own, and its count of wrong passwords
 	// senders is kept here, so that it stays while a database is closed.
 	senders *screen.Repeats
 	// webhook is the one sender of every organization, behind the guard.
@@ -120,10 +153,6 @@ func newDoor(d hostedDeps) *door {
 		l.StartCleanup(d.work, 10*time.Minute, 30*time.Minute)
 		return l
 	}
-	// Wrong passwords are counted once for the whole service: every organization's
-	// address leads to the same accounts.
-	guard := ratelimit.NewLoginGuard(5, 15*time.Minute, time.Now)
-	guard.StartCleanup(d.work, 30*time.Minute, 30*time.Minute)
 	var root string // the pages of the whole service are below no organization's
 	base := handler.Base{Nav: noCounts{}, SecretKey: d.cfg.SecretKey, BaseURL: d.cfg.BaseURL, Version: version,
 		AssetVer: assetVersion(), Templates: d.templates, Root: root, Hosted: true}
@@ -131,12 +160,23 @@ func newDoor(d hostedDeps) *door {
 	// Whoever signs up chooses the address a webhook calls.
 	d.guard.Own = d.cfg.Hosted.Own
 
+	options := ofservice.Options{Store: d.main, Work: d.work, Templates: d.templates, AssetVer: base.AssetVer,
+		SecretKey: d.cfg.SecretKey, BaseURL: d.cfg.BaseURL, TermsURL: d.cfg.Hosted.TermsURL, PrivacyURL: d.cfg.Hosted.PrivacyURL,
+		Terms: d.cfg.Hosted.Terms, Now: d.now}
+	if m := newMailer(d.cfg, d.sending, ""); m != nil {
+		options.Mailer = m
+	}
+	// Wrong passwords are counted once for the whole service: every organization's
+	// address leads to the same accounts.
+	accounts := ofservice.New(options)
+
 	h := &hosting{
 		hostedDeps: d,
 		visitors:   handler.VisitorPages{Templates: d.templates, AssetVer: base.AssetVer},
 		unknown:    limit(d.cfg.RateBurst, d.cfg.RatePerMinute),
 		refused:    limit(mcpRateBurst, mcpRatePerMinute),
-		signIns:    handler.AuthHandler{Base: base, Store: d.main, LoginGuard: guard},
+		signIns:    handler.AuthHandler{Base: base, Store: d.main, Service: accounts},
+		accounts:   accounts,
 		senders:    screen.NewRepeats(sendersKnown, d.now),
 		webhook:    webhook.NewGuardedSender(d.guard),
 	}
@@ -148,7 +188,7 @@ func newDoor(d hostedDeps) *door {
 		}
 		var ok int
 		return d.main.DB().QueryRowContext(ctx, "SELECT 1").Scan(&ok)
-	}, d.templates, root)
+	}, d.templates, root, fromItsOwnPages(d.cfg.BaseURL))
 	handler.Open(r, forVisitors).Handle("/f/{formID}", http.HandlerFunc(h.visitors.NotAPost))
 	handler.Open(r, forVisitors).Handle("/w/{waitlistID}", http.HandlerFunc(h.visitors.NotAPost))
 	handler.Open(r, forVisitors).Post("/f/{formID}", h.visitor("formID", false))
@@ -157,6 +197,7 @@ func newDoor(d hostedDeps) *door {
 	var success handler.AdminHandler
 	success.Base = base
 	handler.Open(r, forVisitors).Get("/success", success.Success)
+	accounts.Routes(r, handler.ReadableForm(d.templates, base.AssetVer, root, readsItsOwnBody(root)))
 	if d.cfg.MCPEnabled {
 		handler.Open(r, agentsAsk).Handle("/mcp", h.agents())
 	}
@@ -192,6 +233,10 @@ func (h *hosting) ready(o *orgs.Org) error {
 	cfg.MCPOAuth = false // no app can sign in to one yet
 	d := serverDeps{store: o.Store, people: h.main.For(o.ID), cfg: cfg, templates: h.templates, webhook: h.webhook, work: o.Work, root: root,
 		screener: h.senders.For(o.ID), member: inOrganization{h.main, o.ID},
+		account: func(base handler.Base) accountPages {
+			page := &handler.UsersHandler{Base: base, Store: h.main, Tries: h.accounts}
+			return accountPages{page: page.AccountPage, password: page.UpdatePassword, email: h.accounts.ChangeEmail(page)}
+		},
 		limits: ofservice.NewLimits(h.main, o.ID, o.Store, o.Work, h.now)}
 	if m := newMailer(cfg, h.sending, root); m != nil {
 		d.mailer, d.sendMailer = m, m
@@ -213,7 +258,7 @@ func (o inOrganization) Who(userID string) (roles.Who, error) {
 	if err != nil {
 		return roles.Who{}, err
 	}
-	return roles.As(roles.Role(role)), nil
+	return roles.As(role), nil
 }
 
 func (o inOrganization) Organization() (string, []string, error) {
@@ -227,7 +272,7 @@ func (o inOrganization) Organization() (string, []string, error) {
 	}
 	var helpers []string
 	for _, one := range members {
-		if roles.As(roles.Role(one.Role)).Can(roles.People) {
+		if roles.As(one.Role).Can(roles.People) {
 			helpers = append(helpers, one.Email)
 		}
 	}
@@ -385,7 +430,7 @@ func (h *hosting) leadOn(w http.ResponseWriter, r *http.Request) {
 	}
 	id, err := h.main.LastUsed(user.ID)
 	if errors.Is(err, service.ErrNotFound) {
-		h.notThere(w, r)
+		h.accounts.NoOrganization(w, r)
 		return
 	}
 	if err != nil {

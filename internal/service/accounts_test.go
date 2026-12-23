@@ -249,7 +249,8 @@ func TestAThiefOfTheMainDatabaseGetsOnlyHashes(t *testing.T) { // ORG-AC29
 		"an app's token": app.Access, "an app's second token": app.Refresh, "a code": w.code(id, ada, client.ID),
 		"an invite": w.invites(id, ada, "mia@x.example", service.Member),
 	}
-	for _, what := range []service.LinkFor{service.VerifyEmail, service.ResetPassword, service.ChangeEmail} {
+	_, secrets["a link to verify"] = w.waits("wen@x.example", theirs, time.Hour)
+	for _, what := range []service.LinkFor{service.ResetPassword, service.ChangeEmail} {
 		secrets["a link to "+string(what)], err = w.CreateLink(service.Link{UserID: omar.ID, For: what, Email: "omar@x.example", Until: w.now.Add(time.Hour)})
 		w.must(err)
 	}

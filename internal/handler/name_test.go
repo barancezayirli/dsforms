@@ -38,6 +38,15 @@ func standalonePageDataAt(root string) map[string][]any {
 					[]store.FormSummary{{Form: store.Form{ID: "f1", Name: "Contact"}}})},
 			consentData{Version: "v1", AssetVer: "a", Fatal: "bad"},
 		},
+		"signup.html": {SignUpData{AssetVer: "a", Root: root, Terms: []Piece{{Text: "I accept the "}, {Text: "terms", Href: "https://x.example/t"}},
+			Error: "bad", Mistakes: Mistakes{{Field: "email", Text: "bad"}}}},
+		"forgot.html": {ForgotData{AssetVer: "a", Root: root, Email: "a@x.example", Error: "bad"}},
+		"reset.html":  {ResetData{AssetVer: "a", Root: root, Secret: "s", Mistakes: Mistakes{{Field: "new_password", Text: "bad"}}}},
+		"account_state.html": {
+			StateData{AssetVer: "a", Root: root, Tab: "T", Title: "T", Icon: "check-circle", Do: "logout", Button: "Sign out", Foot: "f"},
+			StateData{AssetVer: "a", Root: root, Tab: "T", Title: "T", Icon: "envelope-open", Words: []Piece{{Text: "a@x.example", Strong: true}},
+				Link: root + "/admin", LinkText: "Go on", AskPassword: true, Do: "again", Button: "B"},
+		},
 		"404.html": {nil, wrong}, "500.html": {nil, wrong}, "success.html": {nil},
 		"form_gone.html": {map[string]any{"AssetVer": "a", "Title": "This form is no longer here", "Text": "Your message was not sent."}},
 	}

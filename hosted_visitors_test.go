@@ -6,7 +6,6 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
-	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -285,30 +284,13 @@ func TestWhoSendsAgainIsForgottenADayAfterTheLastMessageToTheOrganization(t *tes
 	}
 }
 
-// emailTo waits for the email to somebody, whatever else is sent meanwhile.
-func emailTo(t *testing.T, box *postbox.Box, who string) postbox.Email {
-	t.Helper()
-	var found postbox.Mail
-	if err := support.Until("the email to "+who, func() (bool, string, error) {
-		got := box.Got()
-		at := slices.IndexFunc(got, func(m postbox.Mail) bool { return slices.Contains(m.To, who) })
-		if at >= 0 {
-			found = got[at]
-		}
-		return at >= 0, fmt.Sprintf("%d emails to others", len(got)), nil
-	}); err != nil {
-		t.Fatal(err)
-	}
-	return found.Open(t)
-}
-
 // TestAnEmailLeadsToItsOwnOrganization: the notice of a message has a link, and whoever
 // presses it signs in and reads that message, whatever they looked at before.
 func TestAnEmailLeadsToItsOwnOrganization(t *testing.T) { // ORG-AC10, ORG-AC19
 	t.Parallel()
 	box := postbox.Open(t)
 	h := theService(t, func(d *hostedDeps) {
-		d.cfg.SMTPHost, d.cfg.SMTPPort, d.cfg.SMTPFrom = box.Host, box.Port, "Formward <hello@forms.example>"
+		d.sendsTo(box)
 	})
 	h.addsForm(h.acme, store.Form{ID: "f1", Name: "Contact", EmailTo: "one@people.example"})
 	h.addsForm(h.box, store.Form{ID: "f2", Name: "Orders", EmailTo: "two@people.example"})
@@ -318,7 +300,7 @@ func TestAnEmailLeadsToItsOwnOrganization(t *testing.T) { // ORG-AC10, ORG-AC19
 	}
 	for who, of := range map[string][2]string{"one@people.example": {h.acme, "zz-to-the-first"}, "two@people.example": {h.box, "zz-to-the-second"}} {
 		id, text := of[0], of[1]
-		e := emailTo(t, box, who)
+		e := mailTo(t, box, who, 1)
 		if !strings.Contains(e.Text, text) {
 			t.Errorf("ORG-AC19 the email to %s is %q, want the message with %q", who, e.Text, text)
 		}
@@ -341,7 +323,7 @@ func TestAnEmailLeadsToItsOwnOrganization(t *testing.T) { // ORG-AC10, ORG-AC19
 	}
 	// A sign-up is thanked by the waitlist's own email, also in the background.
 	must(t, newVisitor(t, h).post("/w/w2", url.Values{"email": {"zz-new@example.org"}}), http.StatusFound)
-	if e := emailTo(t, box, "zz-new@example.org"); !strings.Contains(e.Text, "Thank you.") {
+	if e := mailTo(t, box, "zz-new@example.org", 1); !strings.Contains(e.Text, "Thank you.") {
 		t.Errorf("ORG-AC19 the sign-up gets %q", e.Text)
 	}
 }
@@ -410,7 +392,7 @@ func TestAnEmailToAWaitlistReachesEverybody(t *testing.T) { // ORG-AC30, E12
 	const people = 6
 	box, mails := slowToGreet(t)
 	h := theService(t, func(d *hostedDeps) {
-		d.cfg.SMTPHost, d.cfg.SMTPPort, d.cfg.SMTPFrom = box.Host, box.Port, "Formward <hello@forms.example>"
+		d.sendsTo(box)
 		d.cfg.BroadcastMaxAttempts, d.cfg.BroadcastThrottleMs = 3, 5
 	})
 	h.addsWaitlist(h.box, store.Waitlist{ID: "w2", Name: "Spring"})

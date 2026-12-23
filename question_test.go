@@ -33,6 +33,13 @@ var needNoQuestion = map[string]string{
 	"/admin/users/new":                    "adds a person, who can be removed",
 	"/admin/tokens":                       "adds a token, which can be revoked",
 	"/admin/account/password":             "asks for the password of today and the new one twice",
+	"/admin/account/email":                "asks for the password of today, and changes nothing until the link is used",
+	"/signup":                             "makes an account, which goes away unless its email is verified",
+	"/forgot":                             "sends an email, and changes nothing",
+	"/reset/*":                            "the page asks for the new password twice",
+	"/verify/again":                       "sends an email again",
+	"/verify/*":                           "the page is the question: confirm, or close it",
+	"/address/*":                          "the page is the question: use the new address, or close it",
 }
 
 // unasked says which forms that change something could be sent without a

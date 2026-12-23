@@ -1,0 +1,21 @@
+<!-- A page of the hosted service that says how something stands: a link on its way, an
+     address to confirm, a link that no longer works. At most one thing to do. -->
+{{template "bare-start" (dict "Title" (print .Tab " — Formward") "AssetVer" .AssetVer "Brand" true)}}
+<div class="card">
+  {{with .Notice}}{{template "notice" (dict "Kind" "info" "Text" .)}}{{end}}
+  {{with .Error}}{{template "notice" (dict "Kind" "error" "Text" .)}}{{end}}
+  {{template "empty" (dict "Icon" .Icon "Title" .Title "Words" .Words)}}
+  {{if .Link}}<div><a class="btn {{if .Secondary}}btn-secondary{{else}}btn-primary{{end}} btn-block" href="{{.Link}}">{{.LinkText}}</a></div>{{end}}
+  {{if .Button}}
+  {{if eq .Do "again"}}<form method="POST" action="/verify/again">
+  {{else if eq .Do "verify"}}<form method="POST" action="/verify/{{.Secret}}">
+  {{else if eq .Do "address"}}<form method="POST" action="/address/{{.Secret}}">
+  {{else}}<form method="POST" action="{{$.Root}}/admin/logout">{{end}}
+    {{if .AskPassword}}{{template "field" (dict "Name" "password" "Label" "Password" "Type" "password" "Required" true "Autofocus" true "Autocomplete" "current-password" "Error" (.At "password"))}}{{end}}
+    <button class="btn {{if .Secondary}}btn-secondary{{else}}btn-primary{{end}} btn-block" type="submit" {{if .Disabled}}disabled{{end}}>{{.Button}}</button>
+  </form>
+  {{end}}
+</div>
+{{if .Foot}}<p class="card-body bare-foot">{{.Foot}}{{if .FootLink}} <a class="link" href="{{.FootLink}}">{{.FootLinkText}}</a>{{end}}</p>{{end}}
+{{template "icons-hosted"}}
+{{template "bare-end"}}

@@ -5,6 +5,9 @@ import (
 	"html/template"
 	"log"
 	"net/http"
+	"strings"
+
+	"github.com/go-chi/chi/v5"
 )
 
 // What every address does alike with a request.
@@ -37,7 +40,7 @@ func ReadableForm(templates map[string]*template.Template, assetVer, root string
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			if r.Method == http.MethodPost && !ownBody(r.URL.Path) {
 				if err := readForm(r); err != nil {
-					log.Printf("read form of %s: %v", r.URL.Path, err)
+					log.Printf("read form of %s: %v", loggedAs(r), err)
 					status := http.StatusBadRequest
 					var large *http.MaxBytesError
 					if errors.As(err, &large) {
@@ -50,6 +53,15 @@ func ReadableForm(templates map[string]*template.Template, assetVer, root string
 			next.ServeHTTP(w, r)
 		})
 	}
+}
+
+// loggedAs is how the log names the address of a request: by its path, but for one that
+// holds the secret of a link from an email, which is named by its route.
+func loggedAs(r *http.Request) string {
+	if route := chi.RouteContext(r.Context()); route != nil && strings.Contains(route.RoutePattern(), "{secret}") {
+		return route.RoutePattern()
+	}
+	return r.URL.Path
 }
 
 // readForm reads a form however it was sent, as r.FormValue would, and says

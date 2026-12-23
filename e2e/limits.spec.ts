@@ -1,7 +1,7 @@
 import type { Page } from '@playwright/test';
 import { expect, test, two } from './support/hosted.ts';
-import { wellMade } from './support/well-made.ts';
 import { bar, main, rows } from './support/parts.ts';
+import { looksRight } from './support/state.ts';
 
 // What an owner reads where the plan of Acme has one message a month and one form, in a browser (T10 of phase 2). What is
 // stored, sent and refused is tested in hosted_limits_test.go and the files beside it. The numbers are made up.
@@ -27,7 +27,7 @@ test('ORG-AC19: the page of a form says how many wait, and shows none of them', 
   await expect(notices(page)).toHaveText('1 message waits for room in your plan.');
   await expect(mark(page)).toHaveAttribute('href', '#ph-clock');
   await expect(page.locator('body')).not.toContainText('One that waits');
-  await wellMade(page);
+  await looksRight(page, 'one message waits');
 });
 
 for (const javaScriptEnabled of [true, false]) {
@@ -40,7 +40,7 @@ for (const javaScriptEnabled of [true, false]) {
     await expect(rows(page)).toHaveCount(0);
     await expect(notices(page)).toHaveText([/^\s*1 submission is back in its form, unread\.[\s\S]* 1 other waits for room in your plan and is kept until [A-Z][a-z]+ \d+\.\s*$/]);
     await expect(mark(page)).toHaveAttribute('href', '#ph-clock');
-    if (javaScriptEnabled) await wellMade(page);
+    if (javaScriptEnabled) await looksRight(page, 'one is back and one waits');
   });
 }
 
@@ -60,7 +60,7 @@ test('ORG-AC21: a held message over the allowance shows why it was held, and not
   await expect(panel).toContainText('Link markup');
   await expect(page.locator('body')).not.toContainText('is hidden from them');
   await expect(panel.getByRole('button', { name: /sender|address/i })).toHaveCount(0);
-  await wellMade(page);
+  await looksRight(page, 'a hidden message');
 });
 
 test('ORG-AC18: one form too many is refused, with what the plan has', async ({ browserOf, hosted }) => {
@@ -70,7 +70,7 @@ test('ORG-AC18: one form too many is refused, with what the plan has', async ({ 
   await main(page).getByRole('button', { name: /create/i }).click();
   await expect(notices(page)).toHaveText('Nothing was made. Your plan has 1 form, and you have 1.');
   await expect(mark(page)).toHaveAttribute('href', /^#ph-warning/);
-  await wellMade(page);
+  await looksRight(page, 'one form too many');
   await page.goto(hosted.at('Acme', '/admin/forms'));
   await expect(main(page)).not.toContainText('One too many');
 });

@@ -17,6 +17,7 @@ type Hosted struct {
 	Dir        string         // HOSTED_DIR, the folder with every database
 	TermsURL   string         // TERMS_URL
 	PrivacyURL string         // PRIVACY_URL
+	Terms      string         // TERMS_VERSION, which version of both: kept with each account
 	Own        []netip.Prefix // OWN_ADDRESSES, the service's own network: no webhook goes there
 	Contact    string         // CONTACT_EMAIL, where an owner asks for more
 }
@@ -29,7 +30,8 @@ func loadHosted() Hosted {
 	if dir == "" {
 		return Hosted{}
 	}
-	h := Hosted{Dir: dir, TermsURL: os.Getenv("TERMS_URL"), PrivacyURL: os.Getenv("PRIVACY_URL")}
+	h := Hosted{Dir: dir, TermsURL: os.Getenv("TERMS_URL"), PrivacyURL: os.Getenv("PRIVACY_URL"),
+		Terms: strings.TrimSpace(os.Getenv("TERMS_VERSION"))}
 	var wrong []string
 	refuse := func(format string, args ...any) { wrong = append(wrong, fmt.Sprintf(format, args...)) }
 
@@ -53,6 +55,9 @@ func loadHosted() Hosted {
 		case urlsafe.RelativePath(one.value) || !urlsafe.ConfiguredRedirect(one.value):
 			refuse("%s has to be an address that starts with http:// or https://, got %q", one.name, one.value)
 		}
+	}
+	if h.Terms == "" {
+		refuse("TERMS_VERSION is not set: which version of both somebody accepts, kept with their account")
 	}
 	if typed := os.Getenv("CONTACT_EMAIL"); typed == "" {
 		refuse("CONTACT_EMAIL is not set: the address an owner writes to for more than their plan has")

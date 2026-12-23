@@ -1,0 +1,66 @@
+package handler
+
+// What the templates of the hosted service's own pages are given (internal/hosted makes
+// it). It is here beside the templates' other data, so that the tests that run every
+// template run them with their real types. Root is empty for these pages, which are below
+// no organization.
+
+// Piece is a part of a sentence: plain, a name set apart, or a link.
+type Piece struct {
+	Text   string
+	Strong bool
+	Href   string
+}
+
+// SignUpData is signup.html.
+type SignUpData struct {
+	AssetVer string
+	Root     string
+	Email    string
+	Ticked   bool
+	Terms    []Piece // the words beside the box, with their links
+	Error    string  // over the form
+	Mistakes
+}
+
+// ForgotData is forgot.html.
+type ForgotData struct {
+	AssetVer string
+	Root     string
+	Email    string
+	Error    string
+	Mistakes
+}
+
+// ResetData is reset.html.
+type ResetData struct {
+	AssetVer string
+	Root     string
+	Secret   string // of the link that was opened
+	Error    string
+	Mistakes
+}
+
+// StateData is account_state.html: a page that says how something stands, with at most
+// one thing to do about it.
+type StateData struct {
+	AssetVer string
+	Root     string
+	Tab      string // the title of the tab, without the product
+	Notice   string // what an action just did
+	Error    string
+	Icon     string
+	Title    string
+	Words    []Piece
+
+	// A button, or a link. Do says where the button sends: "again" for the email, "verify"
+	// or "address" with the Secret of a link, "logout".
+	Do, Secret, Button string
+	Disabled           bool
+	Secondary          bool // the button or the link is not the page's main one
+	Link, LinkText     string
+	AskPassword        bool // the form asks for the password
+	Mistakes
+
+	Foot, FootLink, FootLinkText string
+}

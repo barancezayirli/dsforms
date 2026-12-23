@@ -86,7 +86,7 @@ func TestEverySignInTryDoesTheSameWork(t *testing.T) {
 	dir := t.TempDir()
 	work := filepath.Join(dir, "work.log")
 	p := &program{
-		path: buildAsReleased(t, "GOFLAGS="+strings.TrimSpace(os.Getenv("GOFLAGS")+" -modfile="+withWatchedBcrypt(t))),
+		path: watchedBuild(t),
 		dir:  dir, db: filepath.Join(dir, "data.db"), env: []string{"WATCH_BCRYPT=" + work},
 	}
 	site := p.start(t)
@@ -190,6 +190,15 @@ func CompareHashAndPassword(hashedPassword, password []byte) error {
 	return err
 }
 `
+
+// watched is the program with its own bcrypt, built once for the tests that need it. It
+// looks for its data as the one of forAnyFolder does.
+var watched = &build{name: "watched-bcrypt", watched: true}
+
+func watchedBuild(t *testing.T) string {
+	t.Helper()
+	return watched.path(t)
+}
 
 // withWatchedBcrypt returns a go.mod that builds the program with its own
 // bcrypt, watched. The program's code is the released code: what it asks of the

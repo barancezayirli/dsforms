@@ -1,5 +1,3 @@
-// Package hosted is what the service for many organizations does between its main database
-// and the database of one organization. An install runs none of it.
 package hosted
 
 import (

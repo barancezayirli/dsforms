@@ -251,15 +251,6 @@ var (
 // direction of the one out of the other.
 func apart(name string) string { return "\u2068" + name + "\u2069" }
 
-// follows is the page somebody sees in the end: the answer, or the page it leads to.
-func follows(v *visitor, a answer) answer {
-	v.t.Helper()
-	if a.to == "" {
-		return a
-	}
-	return v.get(a.to)
-}
-
 // isRefusal says in what an answer is not the one to a member of Acme whose role is too
 // small for what they asked, or "".
 func isRefusal(v *visitor, method string, a answer) string {
@@ -274,7 +265,7 @@ func isRefusal(v *visitor, method string, a answer) string {
 	case a.header.Get("Content-Disposition") != "":
 		return "it is a file: " + a.header.Get("Content-Disposition")
 	}
-	page, says := follows(v, a), notThisPage
+	page, says := v.lands(a), notThisPage
 	if method == "POST" {
 		says = notThisDeed
 	}
@@ -324,12 +315,19 @@ func TestEveryRouteSaysWhoMayUseIt(t *testing.T) { // ORG-AC12
 				}
 			}
 		}
-		// Whoever is signed in is asked everywhere, but for signing in and out.
+		if tc.what != "an organization" {
+			continue
+		}
+		// Whoever is signed in is asked everywhere, but for signing in and out and one's own account.
+		var none []string
 		for name, asks := range all {
-			if asks.none != "" && tc.what == "an organization" && strings.Contains(name, " /admin") &&
-				!strings.HasSuffix(name, "/admin/login") && !strings.HasSuffix(name, "/admin/logout") {
-				t.Errorf("ORG-AC12 %s: %s asks nobody, since %q", tc.what, name, asks.none)
+			if asks.none != "" && strings.Contains(name, " /admin") {
+				none = append(none, name)
 			}
+		}
+		slices.Sort(none)
+		if want := []string{"GET /admin/account", "GET /admin/login", "POST /admin/account/email", "POST /admin/account/password", "POST /admin/login", "POST /admin/logout"}; !slices.Equal(none, want) {
+			t.Errorf("ORG-AC12 of an organization these ask for no role: %q, want %q", none, want)
 		}
 	}
 }
@@ -374,7 +372,7 @@ func TestEachRoleAtEveryAddress(t *testing.T) { // ORG-AC12, ORG-R7
 				h.settled()
 				changed := work.Changed() + people.Changed()
 				if roles.As(role).Can(asks.action) {
-					if a.status >= 400 || notThisDeed.MatchString(follows(mia, a).words) {
+					if a.status >= 400 || notThisDeed.MatchString(mia.lands(a).words) {
 						t.Errorf("ORG-AC12 %s of %s may %s, and gets %d: %.300q", name, role, asks.action, a.status, a.words)
 					}
 					if o.method == "POST" && changed == "" {
@@ -396,7 +394,7 @@ func TestEachRoleAtEveryAddress(t *testing.T) { // ORG-AC12, ORG-R7
 					}
 				}
 				if role == roles.Member {
-					if found := append(secrets(a), secrets(follows(mia, a))...); len(found) > 0 {
+					if found := append(secrets(a), secrets(mia.lands(a))...); len(found) > 0 {
 						t.Errorf("ORG-AC12 %s shows a member %q", name, found)
 					}
 				}

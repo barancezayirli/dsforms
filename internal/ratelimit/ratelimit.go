@@ -41,11 +41,26 @@ type Limiter struct {
 
 // NewLimiter creates a rate limiter with the given burst size and refill rate.
 func NewLimiter(burst, perMinute int, now func() time.Time) *Limiter {
-	if burst <= 0 {
-		panic("ratelimit: burst must be > 0")
-	}
 	if perMinute <= 0 {
 		panic("ratelimit: perMinute must be > 0")
+	}
+	return limiter(burst, float64(perMinute)/60.0, now)
+}
+
+// NewSlowLimiter creates one that refills one token each time every has passed.
+func NewSlowLimiter(burst int, every time.Duration, now func() time.Time) *Limiter {
+	if every <= 0 {
+		panic("ratelimit: every must be > 0")
+	}
+	return limiter(burst, 1/every.Seconds(), now)
+}
+
+// whole is one token, short of what adding up fractions of it loses.
+const whole = 1 - 1e-9
+
+func limiter(burst int, perSecond float64, now func() time.Time) *Limiter {
+	if burst <= 0 {
+		panic("ratelimit: burst must be > 0")
 	}
 	if now == nil {
 		panic("ratelimit: now function must not be nil")
@@ -53,7 +68,7 @@ func NewLimiter(burst, perMinute int, now func() time.Time) *Limiter {
 	return &Limiter{
 		buckets: make(map[string]*bucket),
 		burst:   burst,
-		rate:    float64(perMinute) / 60.0,
+		rate:    perSecond,
 		now:     now,
 	}
 }
@@ -79,7 +94,7 @@ func (l *Limiter) Allow(ip string) bool {
 
 	b.requests++
 
-	if b.tokens >= 1 {
+	if b.tokens >= whole {
 		b.tokens--
 		return true
 	}
@@ -148,7 +163,8 @@ type loginState struct {
 	lastSeen    time.Time
 }
 
-// LoginGuard tracks failed login attempts and locks out IPs.
+// LoginGuard tracks failed login attempts and locks out IPs. A lock that has ended leaves
+// no count: there are as many tries after it as at first.
 type LoginGuard struct {
 	mu       sync.Mutex
 	attempts map[string]*loginState
@@ -178,9 +194,14 @@ func (g *LoginGuard) RecordFailure(ip string) {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 
-	t := g.now()
+	g.failed(ip, g.now())
+}
+
+// failed adds one failure to the count of ip, which it gives. Its caller holds the lock.
+func (g *LoginGuard) failed(ip string, t time.Time) *loginState {
 	s, ok := g.attempts[ip]
-	if !ok {
+	// A count whose lock has ended is left to whoever still holds it.
+	if !ok || !s.lockedUntil.IsZero() && !t.Before(s.lockedUntil) {
 		s = &loginState{}
 		g.attempts[ip] = s
 	}
@@ -189,6 +210,32 @@ func (g *LoginGuard) RecordFailure(ip string) {
 	if s.failures >= g.maxFails {
 		s.lockedUntil = t.Add(g.lockout)
 	}
+	return s
+}
+
+// Try counts an attempt as failed before it is known whether it is, in one step with asking
+// whether it may be made: of many at once, no more are made than may fail. back takes it
+// off again, for one that turned out not to have failed. A key that is locked is not ok, and
+// nothing is counted.
+func (g *LoginGuard) Try(ip string) (back func(), ok bool) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+
+	t := g.now()
+	if s, found := g.attempts[ip]; found && t.Before(s.lockedUntil) {
+		return nil, false
+	}
+	s := g.failed(ip, t)
+	return func() {
+		g.mu.Lock()
+		defer g.mu.Unlock()
+		if g.attempts[ip] != s { // ended, or cleared by a success
+			return
+		}
+		if s.failures--; s.failures < g.maxFails {
+			s.lockedUntil = time.Time{}
+		}
+	}, true
 }
 
 // RecordSuccess records a successful login, resetting the failure counter.

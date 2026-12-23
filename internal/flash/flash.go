@@ -20,14 +20,9 @@ const OldCookieName = "dsforms_flash"
 // pages the notice is for, empty on a self-hosted install: the browser sends the
 // cookie to those pages alone, so each organization has its own.
 func Set(w http.ResponseWriter, secretKey, root, msgType, message string) {
-	payload := base64.URLEncoding.EncodeToString([]byte(msgType + ":" + message))
-	mac := hmac.New(sha256.New, []byte(secretKey))
-	mac.Write([]byte(payload))
-	sig := hex.EncodeToString(mac.Sum(nil))
-
 	http.SetCookie(w, &http.Cookie{
 		Name:     CookieName,
-		Value:    payload + "." + sig,
+		Value:    Seal(secretKey, msgType+":"+message),
 		Path:     path(root),
 		HttpOnly: true,
 		SameSite: http.SameSiteLaxMode,
@@ -74,32 +69,48 @@ func read(r *http.Request, secretKey string) (msgType, message string, ok bool) 
 		return "", "", false
 	}
 
-	// Split value into payload.signature
-	parts := strings.SplitN(c.Value, ".", 2)
-	if len(parts) != 2 {
-		return "", "", false
-	}
-	payload, sig := parts[0], parts[1]
-
-	// Verify HMAC
-	mac := hmac.New(sha256.New, []byte(secretKey))
-	mac.Write([]byte(payload))
-	expectedSig := hex.EncodeToString(mac.Sum(nil))
-	if !hmac.Equal([]byte(sig), []byte(expectedSig)) {
-		return "", "", false
-	}
-
-	// Decode payload
-	decoded, err := base64.URLEncoding.DecodeString(payload)
-	if err != nil {
+	text, ok := Unseal(secretKey, c.Value)
+	if !ok {
 		return "", "", false
 	}
 
 	// Split on first ":" for msgType:message
-	idx := strings.Index(string(decoded), ":")
+	idx := strings.Index(text, ":")
 	if idx < 0 {
 		return "", "", false
 	}
 
-	return string(decoded[:idx]), string(decoded[idx+1:]), true
+	return text[:idx], text[idx+1:], true
+}
+
+// Seal is a text as a cookie carries it, with this program's signature: whoever holds it can
+// read it, and can't change it. What a cookie is for belongs in the text, so that one can't
+// stand for another.
+func Seal(secretKey, text string) string {
+	payload := base64.URLEncoding.EncodeToString([]byte(text))
+	return payload + "." + sign(secretKey, payload)
+}
+
+// Unseal is the text of what Seal made with this key.
+func Unseal(secretKey, sealed string) (string, bool) {
+	payload, sig, found := strings.Cut(sealed, ".")
+	if !found || !hmac.Equal([]byte(sig), []byte(sign(secretKey, payload))) {
+		return "", false
+	}
+	text, err := base64.URLEncoding.DecodeString(payload)
+	if err != nil {
+		return "", false
+	}
+	return string(text), true
+}
+
+// Mark is what text is under this key, from which the text can't be read: who holds a mark
+// learns only, by being asked again, whether it is still the same. It seals nothing, as what
+// is sealed has no byte of this prefix.
+func Mark(secretKey, text string) string { return sign(secretKey, "mark\x00"+text) }
+
+func sign(secretKey, payload string) string {
+	mac := hmac.New(sha256.New, []byte(secretKey))
+	mac.Write([]byte(payload))
+	return hex.EncodeToString(mac.Sum(nil))
 }

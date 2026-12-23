@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
+	"time"
 
 	"github.com/barancezayirli/formward/internal/access"
 	"github.com/barancezayirli/formward/internal/store"
@@ -30,13 +31,16 @@ type SessionStore interface {
 	GetUserByID(id string) (access.User, error)
 }
 
+// SessionLife is how long a sign-in lasts: the session and its cookie.
+const SessionLife = 30 * 24 * time.Hour
+
 // CreateSessionCookie wraps a session token in an HTTP cookie.
 func CreateSessionCookie(token, baseURL string) *http.Cookie {
 	return &http.Cookie{
 		Name:     CookieName,
 		Value:    token,
 		Path:     "/",
-		MaxAge:   30 * 24 * 60 * 60,
+		MaxAge:   int(SessionLife.Seconds()),
 		HttpOnly: true,
 		SameSite: http.SameSiteLaxMode,
 		Secure:   strings.HasPrefix(baseURL, "https"),

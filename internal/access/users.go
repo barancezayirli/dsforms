@@ -22,6 +22,13 @@ type User struct {
 	passwordHash      string
 }
 
+// Marked gives sign what tells an account and the password it has now: its id and what is
+// stored of the password, which leaves this package no other way. The same password chosen
+// anew is another one. sign must be one that nobody can undo or repeat without its key.
+func (u User) Marked(sign func(text string) string) string {
+	return sign(u.ID + "\x00" + u.passwordHash)
+}
+
 // GetUserByUsername looks up a user by username.
 func (s *Accounts) GetUserByUsername(username string) (User, error) {
 	var u User
@@ -42,17 +49,20 @@ func (s *Accounts) GetUserByUsername(username string) (User, error) {
 
 // GetUserByID looks up a user by ID.
 func (s *Accounts) GetUserByID(id string) (User, error) {
-	var u User
-	var isDefault int
-	err := s.conn().QueryRow(
-		"SELECT id, username, password, is_default_password, created_at FROM users WHERE id = ?",
-		id,
-	).Scan(&u.ID, &u.Username, &u.passwordHash, &isDefault, &u.CreatedAt)
+	u, err := scanUser(s.conn().QueryRow(userByID, id))
 	if err != nil {
 		return User{}, fmt.Errorf("get user by id: %w", err)
 	}
-	u.IsDefaultPassword = isDefault == 1
 	return u, nil
+}
+
+const userByID = "SELECT id, username, password, is_default_password, created_at FROM users WHERE id = ?"
+
+func scanUser(row dbconn.RowScanner) (u User, err error) {
+	var isDefault int
+	err = row.Scan(&u.ID, &u.Username, &u.passwordHash, &isDefault, &u.CreatedAt)
+	u.IsDefaultPassword = isDefault == 1
+	return u, err
 }
 
 // ListUsers returns all users.
@@ -137,9 +147,9 @@ func CheckNewPassword(password string) error {
 	return nil
 }
 
-// hashNewPassword is the hash to store for a new password, or CheckNewPassword's
+// HashPassword is the hash to store for a new password, or CheckNewPassword's
 // answer, unwrapped.
-func hashNewPassword(password string) (string, error) {
+func HashPassword(password string) (string, error) {
 	if err := CheckNewPassword(password); err != nil {
 		return "", err
 	}
@@ -179,11 +189,10 @@ func (s *Accounts) CreateUser(username, password string) error {
 // A function, as what else there is here for a shared database: every method of Accounts
 // is asked by the tests of an install what it says in trouble.
 func CreateUserWith(s *Accounts, username, password string, at time.Time, also func(tx *sql.Tx, id string) error) (User, error) {
-	hash, err := hashNewPassword(password)
+	u, err := NewUser(username, password, at)
 	if err != nil {
 		return User{}, err
 	}
-	u := User{ID: uuid.New().String(), Username: username, CreatedAt: at.UTC().Truncate(time.Second), passwordHash: hash}
 	tx, err := s.conn().Begin()
 	if err != nil {
 		return User{}, fmt.Errorf("create user: %w", err)
@@ -194,10 +203,7 @@ func CreateUserWith(s *Accounts, username, password string, at time.Time, also f
 			return User{}, fmt.Errorf("create user: %w", err)
 		}
 	}
-	if _, err := tx.Exec(
-		"INSERT INTO users (id, username, password, is_default_password, created_at) VALUES (?, ?, ?, 0, ?)",
-		u.ID, u.Username, hash, dbconn.Timestamp(u.CreatedAt),
-	); err != nil {
+	if err := InsertUser(tx, u); err != nil {
 		return User{}, fmt.Errorf("create user: %w", err)
 	}
 	if err := tx.Commit(); err != nil {
@@ -206,10 +212,39 @@ func CreateUserWith(s *Accounts, username, password string, at time.Time, also f
 	return u, nil
 }
 
+// NewUser is a user that is not stored yet, with the password hashed, for a write that
+// InsertUser is a part of. A password that can't be stored is refused as CheckNewPassword
+// says.
+func NewUser(username, password string, at time.Time) (User, error) {
+	hash, err := HashPassword(password)
+	if err != nil {
+		return User{}, err
+	}
+	return User{ID: uuid.New().String(), Username: username, CreatedAt: at.UTC().Truncate(time.Second), passwordHash: hash}, nil
+}
+
+// InsertUser stores a user that NewUser made.
+func InsertUser(tx *sql.Tx, u User) error {
+	_, err := tx.Exec(
+		"INSERT INTO users (id, username, password, is_default_password, created_at) VALUES (?, ?, ?, 0, ?)",
+		u.ID, u.Username, u.passwordHash, dbconn.Timestamp(u.CreatedAt),
+	)
+	return err
+}
+
+// UserIn reads a user in a write, as it leaves them: with it they can sign in.
+func UserIn(tx *sql.Tx, id string) (User, error) {
+	u, err := scanUser(tx.QueryRow(userByID, id))
+	if err != nil {
+		return User{}, fmt.Errorf("get user by id: %w", err)
+	}
+	return u, nil
+}
+
 // UpdatePassword stores a user's new password whatever the stored one is, for
 // the command that sets one. A page uses ChangePassword.
 func (s *Accounts) UpdatePassword(userID, newPassword string) error {
-	hash, err := hashNewPassword(newPassword)
+	hash, err := HashPassword(newPassword)
 	if err != nil {
 		return err
 	}
@@ -227,7 +262,7 @@ func (s *Accounts) UpdatePassword(userID, newPassword string) error {
 // the password that was checked is still the stored one, and ends every session
 // of that user. It returns the user with the new password.
 func (s *Accounts) ChangePassword(u User, newPassword string) (User, error) {
-	hash, err := hashNewPassword(newPassword)
+	hash, err := HashPassword(newPassword)
 	if err != nil {
 		return User{}, err
 	}
@@ -253,6 +288,17 @@ func (s *Accounts) storePassword(userID, hash string, checked *string) (bool, er
 	}
 	defer tx.Rollback()
 
+	stored, err := StorePasswordIn(tx, userID, hash, checked)
+	if err != nil || !stored {
+		return false, err
+	}
+	return true, tx.Commit()
+}
+
+// StorePasswordIn stores a hash that HashPassword made, clears IsDefaultPassword and ends
+// every session of the user, as a part of a write. With checked, it does so only while that
+// is the stored hash. It answers false when there is no such row.
+func StorePasswordIn(tx *sql.Tx, userID, hash string, checked *string) (bool, error) {
 	query, args := "UPDATE users SET password = ?, is_default_password = 0 WHERE id = ?", []any{hash, userID}
 	if checked != nil {
 		query, args = query+" AND password = ?", append(args, *checked)
@@ -268,7 +314,7 @@ func (s *Accounts) storePassword(userID, hash string, checked *string) (bool, er
 	if _, err := tx.Exec("DELETE FROM sessions WHERE user_id = ?", userID); err != nil {
 		return false, fmt.Errorf("end sessions: %w", err)
 	}
-	return true, tx.Commit()
+	return true, nil
 }
 
 // DeleteUser deletes a user. Fails if it's the last remaining user.

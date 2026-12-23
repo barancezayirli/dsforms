@@ -35,8 +35,24 @@ func (h *hosted) joins(who access.User, id string, by access.User) {
 	}
 }
 
-// pressed what a member never finds on a button or a link, outside the pages of their own tokens.
+// notOffered is what a member never finds on a button or a link of an organization's pages.
 var notOffered = regexp.MustCompile(`(?i)\b(delete|empty|export|block|allow|settings|new (form|waitlist)|create|make|edit|rules?|tune|snippet|send|email|sent)\b`)
+
+// tooMuch is what a page offers a member and should not. The service's own pages are nobody's
+// work in an organization, and one's own tokens and account are for every role.
+func tooMuch(root, path string, a answer) (found []string) {
+	below, in := strings.CutPrefix(path, root)
+	if root == "" || !in || strings.HasPrefix(below, "/admin/tokens") {
+		return nil
+	}
+	own := map[string]string{"/admin/login": "Create an account", "/admin/account": "Change email"}
+	for _, button := range pressables(a) {
+		if notOffered.MatchString(button) && (own[below] == "" || strings.TrimSpace(button) != own[below]) {
+			found = append(found, button)
+		}
+	}
+	return found
+}
 
 // TestAPageOffersWhatARoleMayDo: everything on every page leads to a route the role may use,
 // and nothing a role may do is missing. Nobody lists the buttons: an owner's pages do.
@@ -75,13 +91,8 @@ func TestAPageOffersWhatARoleMayDo(t *testing.T) { // ORG-AC12
 					t.Errorf("ORG-AC12 %s: for a member a <%s> belongs to the form %q, which is not on the page", path, el.name, of)
 				}
 			}
-			if strings.HasPrefix(path, mia.root+"/admin/tokens") {
-				return
-			}
-			for _, button := range pressables(a) {
-				if notOffered.MatchString(button) {
-					t.Errorf("ORG-AC12 %s offers a member %q", path, button)
-				}
+			for _, button := range tooMuch(mia.root, path, a) {
+				t.Errorf("ORG-AC12 %s offers a member %q", path, button)
 			}
 		})
 		if role != roles.Member && !slices.Contains(saw, notifies) {
@@ -135,12 +146,11 @@ func TestAnOrganizationWithNothingInItOffersAMemberNothingToMake(t *testing.T) {
 	table := h.table(one.ID)
 	all := asksOf(t, table, rootOf(one.ID))
 	pages := 0
-	offers := offersOf(t, h.as(h.mia, one.ID), table, func(path string, a answer) {
+	mia := h.as(h.mia, one.ID)
+	offers := offersOf(t, mia, table, func(path string, a answer) {
 		pages++
-		for _, button := range pressables(a) {
-			if notOffered.MatchString(button) && !strings.Contains(path, "/admin/tokens") {
-				t.Errorf("ORG-AC12 %s, with nothing in the organization, offers a member %q", path, button)
-			}
+		for _, button := range tooMuch(mia.root, path, a) {
+			t.Errorf("ORG-AC12 %s, with nothing in the organization, offers a member %q", path, button)
 		}
 	})
 	for name, o := range offers {
@@ -150,6 +160,23 @@ func TestAnOrganizationWithNothingInItOffersAMemberNothingToMake(t *testing.T) {
 	}
 	if pages < 7 {
 		t.Errorf("only %d pages were looked at", pages)
+	}
+}
+
+// TestEveryRoleHasAnAccountOfItsOwn: its page, its password and its email ask for no role.
+func TestEveryRoleHasAnAccountOfItsOwn(t *testing.T) { // ORG-AC12, ORG-AC5, ORG-AC6
+	t.Parallel()
+	for _, role := range []roles.Role{roles.Owner, roles.Admin, roles.Member} {
+		h, box := withMail(t)
+		h.becomes(h.mia, h.acme, role)
+		mia := h.as(h.mia, h.acme)
+		mia.asksForEmail(hersNext, theirPassphrase).saysAll(t, "ORG-AC6 as "+string(role), "Open the link we sent to "+hersNext+" to finish.")
+		mailTo(t, box, hersNext, 1)
+		page := must(t, mia.get(mia.root+"/admin/account"), http.StatusOK)
+		mia.lands(mia.press(page, "Save password", typing{"Current password": theirPassphrase, "New password": hers, "The same password again": hers}))
+		if !h.getsIn(h.mia.Username, hers) {
+			t.Errorf("ORG-AC5 %s can't change their password", role)
+		}
 	}
 }
 
@@ -233,7 +260,7 @@ func TestWhatIsRefusedIsSaidWhereItWasPressed(t *testing.T) { // ORG-AC12, role.
 	} {
 		where := "ORG-AC12 " + tc.to + ", pressed on " + tc.on
 		a := offer{"POST", mia.root + tc.to, mia.root + tc.on, url.Values{"ids": {"zz-acme-1", "zz-acme-h1"}, "kind": {"block"}, "type": {"keyword"}, "value": {"zz-new"}}}.send(mia)
-		page := follows(mia, a)
+		page := mia.lands(a)
 		if said := notices(page); page.status != http.StatusOK || !notThisDeed.MatchString(said) || !strings.Contains(said, tc.says) {
 			t.Errorf("%s: the page after it, %d, says %q, want %q", where, page.status, said, tc.says)
 		}
@@ -292,7 +319,7 @@ func TestANameStandsApartFromTheSentence(t *testing.T) { // ORG-AC12
 		}
 		h.joins(h.mia, one.ID, h.jon)
 		mia := h.as(h.mia, one.ID)
-		opened, sent := mia.get(mia.root+"/admin/rules"), follows(mia, mia.post(mia.root+"/admin/rules", url.Values{"kind": {"block"}}))
+		opened, sent := mia.get(mia.root+"/admin/rules"), mia.lands(mia.post(mia.root+"/admin/rules", url.Values{"kind": {"block"}}))
 		if want := "You are a member of " + apart(shown) + ": you read"; opened.status != http.StatusForbidden || !strings.Contains(mainOf(opened).words, want) {
 			t.Errorf("ORG-AC12 the page, %d, says %q, want %q", opened.status, mainOf(opened).words, want)
 		}
@@ -339,7 +366,7 @@ func TestOfSeveralPickedOnlyTheDeletingIsRefused(t *testing.T) { // ORG-AC12
 			kept.Back()
 		}
 	}
-	page := follows(mia, picked("", "do=restore&ids=zz-acme-h1&ids=zz-acme-h2"))
+	page := mia.lands(picked("", "do=restore&ids=zz-acme-h1&ids=zz-acme-h2"))
 	h.settled()
 	if said := notices(page); !strings.HasPrefix(said, "2 submissions are back in their forms, unread.") {
 		t.Errorf(`ORG-AC12 "Not spam" for two that a member picked says %q`, said)

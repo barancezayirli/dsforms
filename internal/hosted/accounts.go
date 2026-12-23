@@ -1,0 +1,267 @@
+// Package hosted is what only the service for many organizations has: the pages that stand
+// outside any organization (sign up, verify, choose a new password, confirm another email,
+// and what the sign-in and the page of the account have there), and what it does between its
+// main database and the database of one organization (its limits). An install runs nothing
+// of it.
+//
+// What a page answers never depends on whether there is an account. What does depend on
+// that is done after the answer, in the background.
+package hosted
+
+import (
+	"errors"
+	"html/template"
+	"log"
+	"net/http"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/barancezayirli/formward/internal/access"
+	"github.com/barancezayirli/formward/internal/auth"
+	"github.com/barancezayirli/formward/internal/flash"
+	"github.com/barancezayirli/formward/internal/handler"
+	"github.com/barancezayirli/formward/internal/letter"
+	"github.com/barancezayirli/formward/internal/ratelimit"
+	"github.com/barancezayirli/formward/internal/service"
+	"github.com/barancezayirli/formward/internal/underway"
+	"github.com/go-chi/chi/v5"
+)
+
+// Store is what these pages need of the main database.
+type Store interface {
+	SignUp(email, password, terms string, until time.Time) (access.User, string, error)
+	Verify(link string) (access.User, error)
+	SetPasswordByLink(link, password string) (access.User, error)
+	SetEmailByLink(link string) (access.User, string, error)
+	CreateLink(l service.Link) (string, error)
+	LookAtLink(raw string, what service.LinkFor) (service.Link, error)
+	Waits(userID string) (bool, error)
+	DropUnverified() error
+
+	GetUserByUsername(email string) (access.User, error)
+	GetUserByID(id string) (access.User, error)
+	CheckPassword(email, password string) (access.User, error)
+	CreateSession(u access.User, expiry time.Duration) (string, error)
+	GetSession(token string) (string, error)
+}
+
+// Mailer sends an email.
+type Mailer interface {
+	SendLetter(to, subject string, l letter.Letter) error
+}
+
+// Options is what the pages are made of.
+type Options struct {
+	Store     Store
+	Mailer    Mailer // nil where there is none: every email then fails
+	Work      *underway.Work
+	Templates map[string]*template.Template
+	AssetVer  string
+	SecretKey string
+	BaseURL   string // the address every link is made of
+
+	TermsURL, PrivacyURL string
+	Terms                string // which version of both somebody accepts
+
+	Now func() time.Time // the clock of every count, cookie and link; nil is time.Now
+}
+
+// Accounts answers the pages.
+type Accounts struct {
+	Options
+	// root is what stands before /admin in the addresses these pages lead to: they are
+	// below no organization.
+	root string
+
+	// emails and places count wrong passwords.
+	emails, places *ratelimit.LoginGuard
+	// toAddress counts the emails that are asked for one address, of each kind, and
+	// fromPlace those that one place asks for.
+	toAddress map[string]*ratelimit.Limiter
+	fromPlace *ratelimit.Limiter
+
+	mu      sync.Mutex
+	signUps map[string]*signUp  // by the token of the browser that waits
+	used    map[string]usedLink // by the hash of the link
+}
+
+// New makes the pages and starts what is done for them in the background.
+func New(o Options) *Accounts {
+	if o.Now == nil {
+		o.Now = time.Now
+	}
+	a := &Accounts{Options: o,
+		emails:    ratelimit.NewLoginGuard(wrongForEmail, lockout, o.Now),
+		places:    ratelimit.NewLoginGuard(wrongFromPlace, lockout, o.Now),
+		toAddress: map[string]*ratelimit.Limiter{},
+		fromPlace: ratelimit.NewLimiter(emailsFromPlace, 1, o.Now),
+		signUps:   map[string]*signUp{},
+		used:      map[string]usedLink{},
+	}
+	for _, g := range []*ratelimit.LoginGuard{a.emails, a.places} {
+		g.StartCleanup(o.Work, 30*time.Minute, 30*time.Minute)
+	}
+	for kind, every := range moreAfter {
+		a.toAddress[kind] = ratelimit.NewSlowLimiter(emailsAtOnce, every, o.Now)
+		// Kept until it is full again, so that no count begins anew too soon.
+		a.toAddress[kind].StartCleanup(o.Work, 10*time.Minute, emailsAtOnce*every)
+	}
+	a.fromPlace.StartCleanup(o.Work, 10*time.Minute, time.Hour)
+	o.Work.Every("sweep", time.Hour, a.sweep)
+	return a
+}
+
+// sweep drops the accounts that were never verified, and what was kept of browsers that
+// waited and of links that were used.
+func (a *Accounts) sweep() {
+	if err := a.Store.DropUnverified(); err != nil {
+		log.Printf("sweep: %v", err)
+	}
+	now := a.Now()
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	for token, s := range a.signUps {
+		if now.After(s.until) {
+			delete(a.signUps, token)
+		}
+	}
+	for hash, u := range a.used {
+		if now.After(u.until) {
+			delete(a.used, hash)
+		}
+	}
+}
+
+// signedInToNothing is why no page here asks anything of a role: it is for somebody who is
+// not signed in yet, and about their own account.
+const signedInToNothing = "one's own account, before signing in"
+
+// Routes registers the pages. readable refuses a form that can't be read.
+func (a *Accounts) Routes(r chi.Router, readable func(http.Handler) http.Handler) {
+	r.Group(func(r chi.Router) {
+		r.Use(readable)
+		open := handler.Open(r, signedInToNothing)
+		open.Get("/signup", a.signUpPage)
+		open.Post("/signup", a.createAccount)
+		open.Get("/forgot", a.forgotPage)
+		open.Post("/forgot", a.forgot)
+		open.Get("/verify", a.waitingPage)
+		open.Post("/verify/again", a.sendAgain)
+	})
+	// What holds the secret of a link, or follows from one, is kept by no browser, and its
+	// address is named to nobody.
+	r.Group(func(r chi.Router) {
+		r.Use(unkept)
+		open, sent := handler.Open(r, signedInToNothing), handler.Open(r.With(readable), signedInToNothing)
+		open.Get("/verify/done", a.verifiedPage)
+		open.Get("/reset/done", a.resetDonePage)
+		open.Get("/address/done", a.changedPage)
+		for _, at := range []string{"/verify/", "/verify/{secret}"} {
+			open.Get(at, a.confirmPage(service.VerifyEmail))
+			sent.Post(at, a.confirm(service.VerifyEmail))
+		}
+		for _, at := range []string{"/address/", "/address/{secret}"} {
+			open.Get(at, a.confirmPage(service.ChangeEmail))
+			sent.Post(at, a.confirm(service.ChangeEmail))
+		}
+		for _, at := range []string{"/reset/", "/reset/{secret}"} {
+			open.Get(at, a.resetPage)
+			sent.Post(at, a.reset)
+		}
+	})
+}
+
+func unkept(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		// The address of the service and never the path, so that the form of the page says
+		// where it is from in every browser.
+		w.Header().Set("Referrer-Policy", "strict-origin")
+		w.Header().Set("Cache-Control", "no-store")
+		next.ServeHTTP(w, r)
+	})
+}
+
+// page sends one of the pages, whole or not at all.
+func (a *Accounts) page(w http.ResponseWriter, file string, status int, data any) {
+	if err := handler.WritePage(w, a.Templates[file], file, status, data); err != nil {
+		a.broke(w, err)
+	}
+}
+
+// broke answers when a page can't be made or what it needs can't be read. The reason is
+// logged, not shown; no caller puts the secret of a link in it.
+func (a *Accounts) broke(w http.ResponseWriter, err error) {
+	log.Print(err)
+	handler.ErrorPage(w, a.Templates, "500.html", http.StatusInternalServerError, "Something went wrong", a.AssetVer, a.root)
+}
+
+func (a *Accounts) state(w http.ResponseWriter, status int, d handler.StateData) {
+	d.AssetVer = a.AssetVer
+	a.page(w, "account_state.html", status, d)
+}
+
+// NoOrganization answers whoever is signed in and is in none.
+func (a *Accounts) NoOrganization(w http.ResponseWriter, r *http.Request) {
+	a.state(w, http.StatusOK, handler.StateData{Root: a.root, Tab: "No organization", Icon: "users-three", Title: "No organization yet",
+		Words: []handler.Piece{{Text: "You are not in an organization."}},
+		Do:    "logout", Button: "Sign out", Secondary: true})
+}
+
+// cookie keeps fields in the browser for as long as given, signed, so that they come back
+// as they were. The browser can read them.
+func (a *Accounts) cookie(w http.ResponseWriter, name string, life time.Duration, fields ...string) {
+	until := a.Now().Add(life)
+	text := strings.Join(append([]string{name, stamp(until)}, fields...), "\x00")
+	http.SetCookie(w, &http.Cookie{Name: name, Value: flash.Seal(a.SecretKey, text), Path: "/", MaxAge: int(life.Seconds()),
+		HttpOnly: true, SameSite: http.SameSiteLaxMode, Secure: strings.HasPrefix(a.BaseURL, "https")})
+}
+
+// fromCookie is what cookie kept, while its time lasts.
+func (a *Accounts) fromCookie(r *http.Request, name string, fields int) ([]string, bool) {
+	c, err := r.Cookie(name)
+	if err != nil {
+		return nil, false
+	}
+	text, ok := flash.Unseal(a.SecretKey, c.Value)
+	if !ok {
+		return nil, false
+	}
+	all := strings.Split(text, "\x00")
+	if len(all) != fields+2 || all[0] != name {
+		return nil, false
+	}
+	until, err := time.Parse(time.RFC3339, all[1])
+	if err != nil || !a.Now().Before(until) {
+		return nil, false
+	}
+	return all[2:], true
+}
+
+func stamp(t time.Time) string { return t.UTC().Format(time.RFC3339) }
+
+// signIn gives the browser a session of u, and its own count of tries at it, which is for
+// the password of checked: the account as it was when that was compared or written. What was done stands when none can be made: the
+// person signs in by hand then.
+func (a *Accounts) signIn(w http.ResponseWriter, r *http.Request, u, checked access.User) {
+	token, err := a.Store.CreateSession(u, auth.SessionLife)
+	if err != nil {
+		log.Printf("sign in user %s after their link: %v", u.ID, err)
+		return
+	}
+	http.SetCookie(w, auth.CreateSessionCookie(token, a.BaseURL))
+	a.SignedIn(w, r, checked)
+}
+
+// signedInAs says whether the browser is signed in to the account.
+func (a *Accounts) signedInAs(r *http.Request, userID string) (bool, error) {
+	token, ok := auth.GetSessionToken(r)
+	if !ok {
+		return false, nil
+	}
+	who, err := a.Store.GetSession(token)
+	if errors.Is(err, service.ErrNotFound) {
+		return false, nil
+	}
+	return err == nil && who == userID, err
+}

@@ -51,10 +51,12 @@ type hosted struct {
 	two
 	t     *testing.T
 	dir   string // HOSTED_DIR
+	site  string // BASE_URL
 	main  *service.Main
 	work  *underway.Work
 	clock atomic.Int64
 	asked atomic.Int64 // how often an agent has
+	came  atomic.Int64 // how many browsers have (hosted_browser_test.go)
 }
 
 // markOf is the word in everything an organization holds.
@@ -86,9 +88,14 @@ func theService(t *testing.T, change func(*hostedDeps)) *hosted {
 	}
 	t.Cleanup(func() { h.main.Close() })
 	h.clock.Store(time.Now().UnixNano())
+	h.main.Now = h.now
 	h.starts(change)
 	return h
 }
+
+// now is the test's clock. It is that of whatever is open, of the main database, and of what is
+// counted of the tries at an account.
+func (h *hosted) now() time.Time { return time.Unix(0, h.clock.Load()) }
 
 // aFolderOfTwo puts into an empty folder what the service keeps for the two.
 func aFolderOfTwo(t *testing.T, dir string) two {
@@ -113,15 +120,16 @@ func aFolderOfTwo(t *testing.T, dir string) two {
 func (h *hosted) starts(change func(*hostedDeps)) {
 	h.t.Helper()
 	d := hostedDeps{
-		cfg: config.Config{Hosted: config.Hosted{Dir: h.dir, TermsURL: "https://example.com/terms", PrivacyURL: "https://example.com/privacy"},
+		cfg: config.Config{Hosted: config.Hosted{Dir: h.dir, TermsURL: "https://example.com/terms", PrivacyURL: "https://example.com/privacy", Terms: "2027-04"},
 			BaseURL: site, SecretKey: strings.Repeat("a", 32), RateBurst: 1000, RatePerMinute: 6000},
 		main: h.main, templates: shippedTemplates(h.t), work: h.work,
 		limits: orgs.Limits{Open: 10, Idle: 10 * time.Minute, Connections: 2},
-		now:    func() time.Time { return time.Unix(0, h.clock.Load()) },
+		now:    h.now,
 	}
 	if change != nil {
 		change(&d)
 	}
+	h.site = d.cfg.BaseURL
 	h.door = newDoor(d)
 	h.t.Cleanup(func() {
 		h.work.Stop()

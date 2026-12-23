@@ -49,8 +49,8 @@ func TestNoPageOfAnOrganizationLeadsToTheAccounts(t *testing.T) { // ORG-AC9, OR
 			"password": {"another long passphrase"}, "new_password": {"another long passphrase"}, "confirm_password": {"another long passphrase"},
 			"current_password": {theirPassphrase}, "role": {"owner"}}
 		everyAddress(t, func(method, route string) {
-			if strings.HasSuffix(route, "/logout") {
-				return
+			if strings.HasSuffix(route, "/logout") || strings.HasPrefix(route, "/admin/account") {
+				return // it ends his own session, or changes his own account: see hosted_reset_test.go
 			}
 			ben := h.as(h.ben, h.box)
 			for _, id := range []string{other.ID, other.Username} {
@@ -90,7 +90,7 @@ func TestWhatBelongsToAnInstallIsNotThere(t *testing.T) { // ORG-AC29
 	before := h.holds(h.box)
 	seen := map[string]int{}
 	everyAddress(t, func(method, route string) {
-		for _, of := range []string{"/admin/backups", "/admin/users", "/admin/account"} {
+		for _, of := range []string{"/admin/backups", "/admin/users"} {
 			if route != of && !strings.HasPrefix(route, of+"/") {
 				continue
 			}
@@ -101,7 +101,7 @@ func TestWhatBelongsToAnInstallIsNotThere(t *testing.T) { // ORG-AC29
 			}
 		}
 	})
-	if len(seen) != 3 {
+	if len(seen) != 2 {
 		t.Errorf("an install has the addresses %v, so this looks for the wrong ones", seen)
 	}
 	// A copy that somebody has, sent back.
@@ -155,16 +155,28 @@ func TestTheOverviewSaysNothingOfARestart(t *testing.T) { // ORG-AC29, E12
 	}
 }
 
-// TestAnInstallHasNothingOfTheService: no address with an organization, and no page to make
-// an account.
+// TestAnInstallHasNothingOfTheService: no address with an organization, no page to make an
+// account or to ask for a new password, and people sign in with a user name.
 func TestAnInstallHasNothingOfTheService(t *testing.T) { // ORG-AC29
 	t.Parallel()
 	r, _ := testRouter(t)
 	v := admin(t, r)
 	nothing := must(t, v.get("/nothing"), http.StatusNotFound)
-	for _, path := range []string{"/o", "/o/", "/o/acme", "/o/acme/admin", "/o/acme/admin/login", "/signup", "/sign-up", "/forgot", "/verify", "/admin/organizations", "/admin/members", "/admin/plan"} {
+	for _, path := range []string{"/o", "/o/", "/o/acme", "/o/acme/admin", "/o/acme/admin/login", "/signup", "/sign-up", "/forgot", "/reset", "/reset/abc", "/verify", "/verify/abc", "/address", "/address/abc",
+		"/admin/signup", "/admin/forgot", "/admin/account/email", "/admin/organizations", "/admin/members", "/admin/plan"} {
 		if is := sameAnswer(v.get(path), nothing); is != "" {
 			t.Errorf("ORG-AC29 an install answers %s otherwise than for what is not there: %s", path, is)
 		}
+		if a := v.post(path, url.Values{"email": {"new@people.example"}, "password": {theirPassphrase}, "terms": {"on"}}); a.status != http.StatusNotFound || len(a.cookies) > 0 {
+			t.Errorf("ORG-AC29 an install answers %d to what is sent to %s, with the cookies %v", a.status, path, a.cookies)
+		}
 	}
+	login := must(t, newVisitor(t, r).get("/admin/login"), http.StatusOK)
+	login.saysAll(t, "ORG-AC29", "Username", "self-hosted")
+	login.saysNone(t, "ORG-AC29", "Forgot your password?", "Create an account", "Email")
+	typo := newVisitor(t, r)
+	refused := typo.lands(typo.signIn(login, "admin", "not the password"))
+	refused.saysAll(t, "ORG-AC29", "Invalid username or password.")
+	refused.saysNone(t, "ORG-AC29", "signed up", "email")
+	must(t, v.get("/admin/account"), http.StatusOK).saysNone(t, "ORG-AC29", "Change email", "Email")
 }

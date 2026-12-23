@@ -252,7 +252,7 @@ func TestAPlanHasSoManyForms(t *testing.T) { // ORG-AC18, ORG-AC29, ORG-D15, E10
 		_, there := h.both(h.acme, "forms", service.AForm)
 		says := fmt.Sprintf("Nothing was made. Your plan has %s, and you have %d.", plan, there)
 		a := makes(ada, "form", "One too many")
-		page := follows(ada, a)
+		page := ada.lands(a)
 		if one := notice(t, page, says); strings.Contains(one.body, "#ph-check") || !strings.Contains(one.body, "#ph-warning") {
 			t.Errorf("limit.reached %s the notice has another mark than the warning: %.300q", when, one.body)
 		}
@@ -326,7 +326,7 @@ func TestAPlanHasSoManyForms(t *testing.T) { // ORG-AC18, ORG-AC29, ORG-D15, E10
 	if is := isRefusal(mia, "POST", a); is != "" {
 		t.Errorf("ORG-AC12 with no form left a member's new one is no refusal: %s", is)
 	}
-	if words := follows(mia, a).words; strings.Contains(words, "Your plan") {
+	if words := mia.lands(a).words; strings.Contains(words, "Your plan") {
 		t.Errorf("ORG-AC12 a member who may make no form is told of the plan: %q", words)
 	}
 }
@@ -362,7 +362,7 @@ func TestTheLastPlaceOnTwoPages(t *testing.T) { // ORG-AC18, E5
 			done++
 			continue
 		}
-		if page := follows(who[n], a); a.status >= 500 || !strings.Contains(page.words, "Nothing was made. Your plan has 2 forms, and you have 2.") {
+		if page := who[n].lands(a); a.status >= 500 || !strings.Contains(page.words, "Nothing was made. Your plan has 2 forms, and you have 2.") {
 			t.Errorf("E5 the one that came second is answered %d, to %q, and the page says %q", a.status, a.to, mainOf(page).words)
 		}
 	}

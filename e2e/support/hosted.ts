@@ -67,7 +67,7 @@ export async function startHosted(holds: Holds, { env, ...options }: Omit<StartO
     env: {
       HOSTED_DIR: 'hosted', // below its own folder, where it is started
       DB_PATH: undefined, BACKUP_LOCAL_DIR: undefined, MCP_OAUTH: undefined,
-      TERMS_URL: 'https://example.com/terms', PRIVACY_URL: 'https://example.com/privacy', OWN_ADDRESSES: '203.0.113.7',
+      TERMS_URL: 'https://example.com/terms', PRIVACY_URL: 'https://example.com/privacy', TERMS_VERSION: '2027-04', OWN_ADDRESSES: '203.0.113.7',
       CONTACT_EMAIL: 'hello@forms.example',
       // Nobody listens there: an email that is due is not sent, and holds up no page.
       ...(!options.mail && { SMTP_HOST: '127.0.0.1', SMTP_PORT: '9', SMTP_FROM: 'forms@example.com' }),
@@ -115,6 +115,26 @@ export const two: Holds = {
     waitlists: [{ id: `${id}-list`, name: `${name} launch`, people: [`one@${id}.example`, `two@${id}.example`] }],
   })),
   alone: ['jon@example.com'],
+};
+
+/**
+ * What only the hosted service has. The lists of an install leave these out (pages.spec.ts and no-script.spec.ts), and
+ * accounts.spec.ts comes to each of them on the service, so what is added here is looked for there.
+ */
+export const onlyOnTheService: {
+  pages: string[];
+  posts: string[];
+  templates: string[];
+  /** What a template that both have says there alone, and which of its fields can be wrong there alone. */
+  partsOf: Record<string, { says: string[]; wrong?: string[] }>;
+} = {
+  pages: ['/signup', '/forgot', '/verify', '/verify/done', '/reset/done', '/address/done', '/verify/', '/verify/{secret}', '/reset/', '/reset/{secret}', '/address/', '/address/{secret}'],
+  posts: ['/signup', '/forgot', '/verify/again', '/admin/account/email', '/verify/', '/verify/{secret}', '/reset/', '/reset/{secret}', '/address/', '/address/{secret}'],
+  templates: ['signup.html', 'forgot.html', 'reset.html', 'account_state.html', 'icons_hosted.html'],
+  partsOf: {
+    'login.html': { says: ['Email', 'Forgot your password?', 'Create an account', 'Just signed up? Open the link in our email first.'] },
+    'account.html': { says: ['Email', 'We send a link to the new address first.', 'Change email'], wrong: ['email', 'email_password'] },
+  },
 };
 
 /** Mia is a member of an organization with nothing in it, and of one with a form and a waitlist that nobody has written to. */

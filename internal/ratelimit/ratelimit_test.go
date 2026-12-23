@@ -145,6 +145,26 @@ func TestLoginGuardLockoutExpires(t *testing.T) {
 	}
 }
 
+// TestALockThatHasEndedBeginsAnew: after it there may be as many wrong tries as at first.
+func TestALockThatHasEndedBeginsAnew(t *testing.T) { // ORG-AC7
+	t.Parallel()
+	now := time.Now()
+	g := NewLoginGuard(5, 15*time.Minute, func() time.Time { return now })
+	for round := range 3 {
+		for n := range 5 {
+			if g.IsLocked("1.2.3.4") {
+				t.Fatalf("ORG-AC7 round %d is locked after %d wrong tries, want 5", round, n)
+			}
+			g.RecordFailure("1.2.3.4")
+		}
+		now = now.Add(15*time.Minute - time.Second)
+		if !g.IsLocked("1.2.3.4") {
+			t.Fatalf("ORG-AC7 round %d is open before its time is over", round)
+		}
+		now = now.Add(time.Second)
+	}
+}
+
 func TestLoginGuardSuccessResets(t *testing.T) {
 	t.Parallel()
 	now := time.Now()

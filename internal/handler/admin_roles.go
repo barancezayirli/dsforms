@@ -97,7 +97,6 @@ type refusal struct{ notDone, what string }
 
 var refusals = map[roles.Action]refusal{
 	roles.Delete:    {"Nothing was deleted.", "delete messages"},
-	roles.Export:    {"Nothing was exported.", "export"},
 	roles.Forms:     {"Nothing was changed.", "change forms"},
 	roles.Waitlists: {"Nothing was changed.", "change waitlists"},
 	roles.Rules:     {"Nothing was changed.", "change filter rules"},
@@ -116,13 +115,10 @@ func (b *Base) section(r *http.Request) string {
 // refusedPage is the page for whoever may not see one.
 type refusedPage struct {
 	PageData
-	Text  string
-	Names []refusedName
-	Then  string
+	Text string
+	// Words goes on after Text: those who can help, each name set apart.
+	Words []Piece
 }
-
-// refusedName is one who can help, and what stands before the name in the sentence.
-type refusedName struct{ Before, Name string }
 
 // turnAway answers whoever may not do this: a page that was asked for says who can help, and
 // what was sent is answered above the page it was sent from.
@@ -174,7 +170,7 @@ func (b *Base) turnAwayFromPage(w http.ResponseWriter, r *http.Request, name str
 		data.Text = "You are a member of " + isolate(name) + ": you read messages and mark them."
 	}
 	for i, one := range helpers {
-		before := ""
+		before := " "
 		switch {
 		case i == 0:
 		case i == len(helpers)-1:
@@ -182,8 +178,10 @@ func (b *Base) turnAwayFromPage(w http.ResponseWriter, r *http.Request, name str
 		default:
 			before = ", "
 		}
-		data.Names = append(data.Names, refusedName{before, one})
-		data.Then = "can change your role."
+		data.Words = append(data.Words, Piece{Text: before}, Piece{Text: one, Strong: true})
+	}
+	if len(helpers) > 0 {
+		data.Words = append(data.Words, Piece{Text: " can change your role."})
 	}
 	b.send(w, "role_no.html", "base", http.StatusForbidden, data)
 }

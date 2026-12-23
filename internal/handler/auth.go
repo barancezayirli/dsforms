@@ -31,6 +31,29 @@ type AuthHandler struct {
 	Base
 	Store      AuthStore
 	LoginGuard *ratelimit.LoginGuard
+	// Service is what signing in to the hosted service adds; nil on an install.
+	Service SignInRules
+}
+
+// PasswordTries counts the passwords typed for one name, wherever they are typed. A try is
+// counted as a wrong one before it is compared, so that of many at once no more are
+// compared than may be wrong.
+type PasswordTries interface {
+	// Try counts one. back takes it off again, for one that was not wrong. Not ok: none is
+	// left, and nothing is to be compared.
+	Try(r *http.Request, name string) (back func(), ok bool)
+	// SignedIn is told of whoever signed in to the browser, or chose a new password in it.
+	// u is the account whose password was compared or written, as it was then.
+	SignedIn(w http.ResponseWriter, r *http.Request, u access.User)
+}
+
+// SignInRules is the sign-in of the hosted service, where the name is an email: its own
+// count of wrong passwords, and the accounts that can't sign in yet.
+type SignInRules interface {
+	PasswordTries
+	// Refused says whether err, of CheckPassword or CreateSession, lets nobody in, and
+	// where such a try is led; "" is the page of a wrong password.
+	Refused(r *http.Request, name string, err error) (refused bool, to string)
 }
 
 // LoginData holds data passed to the login template.
@@ -61,7 +84,17 @@ type LoginData struct {
 	// this server. Empty means the default landing page.
 	Next string
 	// Root is Base.Root, for the links of the page.
-	Root string
+	Root   string
+	Hosted bool // as Base.Hosted: an email signs in
+}
+
+// Refusal is what the page says of a sign-in that let nobody in. The hosted service says
+// one thing whether or not there is an account, or one that waits for its link.
+func (d LoginData) Refusal() string {
+	if d.Hosted {
+		return "Invalid email or password. Just signed up? Open the link in our email first."
+	}
+	return "Invalid username or password."
 }
 
 // loginNext returns raw if it is a path on this server, of this organization
@@ -103,52 +136,66 @@ func (h *AuthHandler) LoginPage(w http.ResponseWriter, r *http.Request) {
 
 // loginData is what the sign-in page shows in every state.
 func (h *AuthHandler) loginData(r *http.Request) LoginData {
-	return LoginData{AssetVer: h.AssetVer, Version: h.Version, Host: r.Host, Next: h.loginNext(r.FormValue("next")), Root: h.Root}
+	return LoginData{AssetVer: h.AssetVer, Version: h.Version, Host: r.Host, Next: h.loginNext(r.FormValue("next")), Root: h.Root, Hosted: h.Hosted}
 }
 
 // LoginSubmit processes a login form submission.
 // Flow:
 //  1. Extract IP via ExtractIP(r)
-//  2. If LoginGuard.IsLocked(ip) → 429
-//  3. Parse form: username, password
+//  2. Parse form: username, password
+//  3. Count the try, before anything is compared: LoginGuard.Try(ip), or on the hosted
+//     service Service.Try. None left → 429
 //  4. Call store.CheckPassword, then store.CreateSession
-//  5. ErrWrongPassword from either: guard.RecordFailure(ip), redirect to
-//     Root+"/admin/login?error=1", keeping next
-//  6. Any other error from either: the page says that something went wrong,
-//     status 500, and the guard is left as it was
-//  7. On success: guard.RecordSuccess(ip), set the session cookie, redirect to
-//     next where loginNext takes it, else Root+"/admin/forms"
+//  5. ErrWrongPassword from either: the try stays counted, redirect to
+//     Root+"/admin/login?error=1", keeping next. The hosted service says in
+//     Service.Refused what else lets nobody in, and where such a try is led
+//  6. Any other error from either: the try is taken back, and the page says that
+//     something went wrong, status 500
+//  7. On success: guard.RecordSuccess(ip), or the try is taken back and Service is told;
+//     set the session cookie, redirect to next where loginNext takes it, else
+//     Root+"/admin/forms"
 func (h *AuthHandler) LoginSubmit(w http.ResponseWriter, r *http.Request) {
 	ip := ExtractIP(r)
 	next := h.loginNext(r.FormValue("next"))
 
-	if h.LoginGuard.IsLocked(ip) {
+	username := r.FormValue("username")
+	password := r.FormValue("password")
+
+	back, ok := h.try(r, ip, username)
+	if !ok {
 		data := h.loginData(r)
 		data.Locked = true
 		h.show(w, "login.html", http.StatusTooManyRequests, data)
 		return
 	}
 
-	username := r.FormValue("username")
-	password := r.FormValue("password")
-
 	var token string
 	user, err := h.Store.CheckPassword(username, password)
 	if err == nil {
-		token, err = h.Store.CreateSession(user, 30*24*time.Hour)
+		token, err = h.Store.CreateSession(user, auth.SessionLife)
 	}
-	if errors.Is(err, access.ErrWrongPassword) {
-		h.LoginGuard.RecordFailure(ip)
-		// A failed attempt keeps next, so a mistyped password does not lose the
-		// authorization the operator was in the middle of.
-		failed := h.Root + "/admin/login?error=1"
-		if next != "" {
-			failed += "&next=" + url.QueryEscape(next)
+	refused, to := errors.Is(err, access.ErrWrongPassword), ""
+	if h.Service != nil {
+		refused, to = h.Service.Refused(r, username, err)
+	}
+	if refused {
+		// On the hosted service, nothing typed is nothing tried.
+		if h.Service != nil && password == "" {
+			back()
 		}
-		http.Redirect(w, r, failed, http.StatusFound)
+		if to == "" {
+			// A failed attempt keeps next, so a mistyped password does not lose the
+			// authorization the operator was in the middle of.
+			to = h.Root + "/admin/login?error=1"
+			if next != "" {
+				to += "&next=" + url.QueryEscape(next)
+			}
+		}
+		http.Redirect(w, r, to, http.StatusFound)
 		return
 	}
 	if err != nil {
+		back()
 		// Neither the name nor the password goes to the log.
 		log.Printf("login: could not sign in: %v", err)
 		data := h.loginData(r)
@@ -158,8 +205,11 @@ func (h *AuthHandler) LoginSubmit(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// On the hosted service any stranger can have an account, and could sign in to it
-	// between tries at another's: there a success takes nothing off the count.
-	if !h.Hosted {
+	// between tries at another's: there a success takes off its own try alone.
+	if h.Service != nil {
+		back()
+		h.Service.SignedIn(w, r, user)
+	} else {
 		h.LoginGuard.RecordSuccess(ip)
 	}
 	cookie := auth.CreateSessionCookie(token, h.BaseURL)
@@ -172,6 +222,15 @@ func (h *AuthHandler) LoginSubmit(w http.ResponseWriter, r *http.Request) {
 		next = h.Root + "/admin/forms"
 	}
 	http.Redirect(w, r, next, http.StatusFound)
+}
+
+// try counts a sign-in before its password is compared: by the place it comes from, or on
+// the hosted service as its pages count.
+func (h *AuthHandler) try(r *http.Request, ip, name string) (back func(), ok bool) {
+	if h.Service != nil {
+		return h.Service.Try(r, name)
+	}
+	return h.LoginGuard.Try(ip)
 }
 
 // endFromBefore expires the cookies a browser still has from before the new

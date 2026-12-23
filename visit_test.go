@@ -23,6 +23,7 @@ import (
 	"github.com/barancezayirli/formward/internal/handler"
 	"github.com/barancezayirli/formward/internal/ownprocess"
 	"github.com/barancezayirli/formward/internal/roles"
+	accounts "github.com/barancezayirli/formward/internal/service"
 	"github.com/barancezayirli/formward/internal/store"
 )
 
@@ -527,6 +528,16 @@ func TestEveryPageThatBreaksSaysSomethingWentWrong(t *testing.T) {
 	list := find("/admin/waitlists", `/admin/waitlists/`+id)
 	email := find(list+"/broadcast", list+`/broadcasts/`+id)
 
+	// The pages that only the hosted service has are asked of one, by somebody there.
+	const service = "hosted:"
+	theirs := theService(t, func(d *hostedDeps) { d.templates = templates })
+	stranger := theirs.browser()
+	link, err := theirs.main.CreateLink(accounts.Link{UserID: theirs.ada.ID, For: accounts.ResetPassword, Email: theirs.ada.Username, Until: theirs.now().Add(time.Hour)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	reset := "/reset/" + link
+
 	type ask struct {
 		path  string
 		form  url.Values // sent, when there is one: the page comes back with what is wrong in it
@@ -563,6 +574,10 @@ func TestEveryPageThatBreaksSaysSomethingWentWrong(t *testing.T) {
 		"oauth_consent.html":     {page(askForAccess(t, v)), page("/oauth/authorize?client_id=unknown")},
 		"success.html":           {page("/success")},
 		"form_gone.html":         {sent("/f/gone", url.Values{"message": {"hello"}}), sent("/w/gone", url.Values{"email": {"ada@example.com"}})},
+		"signup.html":            {page(service + "/signup")},
+		"forgot.html":            {page(service + "/forgot")},
+		"reset.html":             {page(service + reset)},
+		"account_state.html":     {sent(service+"/forgot", url.Values{"email": {"ada@people.example"}})},
 		"404.html":               {page("/no-such-page")},
 		"500.html":               {page("/admin")}, // with home.html broken too
 	}
@@ -600,13 +615,17 @@ func TestEveryPageThatBreaksSaysSomethingWentWrong(t *testing.T) {
 			if one.form != nil {
 				method, body = "POST", one.form.Encode()
 			}
+			by, path := cmp.Or(one.by, v), one.path
+			if rest, there := strings.CutPrefix(path, service); there {
+				by, path = stranger, rest
+			}
 			ask := func() answer {
-				req := httptest.NewRequest(method, site+one.path, strings.NewReader(body))
+				req := httptest.NewRequest(method, site+path, strings.NewReader(body))
 				req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 				if one.piece {
 					req.Header.Set("X-Fragment", "1")
 				}
-				return cmp.Or(one.by, v).send(req)
+				return by.send(req)
 			}
 			a := ask()
 			maps.Copy(templates, whole)

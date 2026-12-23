@@ -1,7 +1,7 @@
 import type { Page } from '@playwright/test';
 import { emptyForAMember, expect, nothingYet, test } from './support/hosted.ts';
-import { wellMade } from './support/well-made.ts';
 import { bar, main, rows } from './support/parts.ts';
+import { looksRight } from './support/state.ts';
 
 // What somebody sees whose role is too small (planning/design/batch-7: role.no.page, role.no.action). Mia is an admin of
 // Acme, until a test makes her a member. Its name stands apart from the sentence, between two signs that show nothing.
@@ -21,7 +21,7 @@ for (const javaScriptEnabled of [true, false]) {
       await expect(main(page).getByRole('heading', { name: notForYou })).toBeVisible();
       await expect(main(page)).toContainText('You are a member of \u2068Acme\u2069: you read messages and mark them. ada@example.com can change your role.');
       await expect(main(page).getByRole('textbox')).toHaveCount(0);
-      if (javaScriptEnabled) await wellMade(page);
+      if (javaScriptEnabled) await looksRight(page, 'role.no.page');
       await main(page).getByRole('link', { name: 'Back to Home' }).click();
       await expect(page).toHaveURL(hosted.url + hosted.at('Acme'));
     });
@@ -39,7 +39,7 @@ for (const javaScriptEnabled of [true, false]) {
       await expect(page).toHaveURL(hosted.url + inbox);
       await expect(rows(page), 'both messages are there').toHaveCount(2);
       await expect(remove(), 'and are not offered for deleting').toHaveCount(0);
-      if (javaScriptEnabled) await wellMade(page);
+      if (javaScriptEnabled) await looksRight(page, 'role.no.action');
       await page.reload();
       await expect(notices(page), 'it is said once').toHaveCount(0);
     });
@@ -52,7 +52,7 @@ test('ORG-AC12: a member marks what is held as not spam, one and several, and is
   await page.goto(hosted.at('Acme', '/admin/quarantine'));
   await expect(rows(page)).toHaveCount(2);
   await expect(page.getByRole('button', { name: /delete|empty|block/i })).toHaveCount(0);
-  await wellMade(page);
+  await looksRight(page, 'the quarantine of a member');
   await rows(page).first().locator('label').click();
   await expect(page.getByRole('button', { name: /delete|empty|block/i }), 'with one picked').toHaveCount(0);
   await bar(page).getByRole('button', { name: 'Not spam', exact: true }).click();
@@ -84,7 +84,7 @@ test.describe('where there is nothing yet', () => {
       for (const words of empty.says) await expect(main(page).getByText(words, { exact: true }), empty.template).toBeVisible();
       const toMake = (of: Page) => main(of).getByRole('link', { name: /new|create|snippet|settings/i });
       await expect(toMake(page), `${empty.template}, for a member`).toHaveCount(0);
-      await wellMade(page);
+      await looksRight(page, `${empty.template}, with nothing in it`, { atLeast: 0 });
       await owners.goto(hosted.at(empty.in, empty.path));
       await expect(main(owners).getByText(empty.says.at(-1)!, { exact: true }), `${empty.template}, for an owner`).toHaveCount(0);
       await expect(toMake(owners).first(), `${empty.template}, for an owner`).toBeVisible();

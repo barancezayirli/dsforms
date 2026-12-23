@@ -229,7 +229,7 @@ func populatedPageDataAt(root string) map[string]any {
 				[]store.FormSummary{{Form: form}})},
 		"backups.html": backupPageData{PageData: shell},
 		"role_no.html": refusedPage{PageData: shell, Text: "You are a member of Acme: you read messages and mark them.",
-			Names: []refusedName{{Name: "ada@example.com"}, {Before: " and ", Name: "ben@example.com"}}, Then: "can change your role."},
+			Words: []Piece{{Text: " "}, {Text: "ada@example.com", Strong: true}, {Text: " and "}, {Text: "ben@example.com", Strong: true}, {Text: " can change your role."}}},
 		"waitlists.html": waitlistListData{PageData: shell,
 			Waitlists: []store.WaitlistSummary{{Waitlist: wl, EntryCount: 42}}},
 		"waitlist_new.html":  waitlistFormData{PageData: shell, Waitlist: wl, BaseURL: "https://x.example"},
@@ -285,7 +285,7 @@ func TestEveryPartOfAPageKeepsTheRoot(t *testing.T) { // ORG-AC10
 		}
 		text := page.String()
 		all, inside := strings.Count(text, "/admin"), strings.Count(text, root+"/admin")
-		visitors := file == "success.html" || file == "form_gone.html" || file == "oauth_consent.html"
+		visitors := file == "success.html" || file == "form_gone.html" || file == "oauth_consent.html" || file == "reset.html"
 		if all != inside || (all == 0) != visitors || strings.Count(text, "/o/") != inside {
 			t.Errorf("ORG-AC10 %s, %s: %d addresses of the app, %d of them in the organization", file, part, all, inside)
 		}

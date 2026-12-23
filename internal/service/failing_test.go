@@ -24,9 +24,10 @@ type filled struct {
 	*world
 	ada, omar, mia          access.User
 	id                      string // the organization of ada, omar, who is an admin with everything, and nobody else
-	token, link, invite     string
+	token, invite           string
 	inviteID, code, toShare string
 	client                  string
+	reset, change, waiting  string // links of ada, and of somebody who is not verified
 }
 
 func aFilledOne(t *testing.T) *filled {
@@ -39,7 +40,14 @@ func aFilledOne(t *testing.T) *filled {
 	f.token = w.token(f.id, f.omar)
 	f.client, _ = w.app(f.id, f.omar)
 	f.code = w.code(f.id, f.omar, f.client)
-	f.link = w.link(f.ada.ID, service.VerifyEmail, time.Hour)
+	f.reset, f.change = w.link(f.ada.ID, service.ResetPassword, time.Hour), w.link(f.ada.ID, service.ChangeEmail, time.Hour)
+	_, err := w.CreateSession(f.ada, time.Hour)
+	w.must(err)
+	_, f.waiting, err = w.SignUp("wen@x.example", passphrase, "2027-01", noon.Add(time.Hour))
+	w.must(err)
+	_, _, err = w.SignUp("gone@x.example", passphrase, "2027-01", noon.Add(time.Second))
+	w.must(err)
+	w.now = noon.Add(time.Second)
 	f.toShare = w.invites(f.id, f.omar, f.mia.Username, service.Member)
 	_, invite, err := w.CreateInvite(service.Invite{Organization: f.id, Email: "eve@x.example", Role: service.Member, By: f.ada.ID, Until: noon.Add(time.Hour)})
 	w.must(err)
@@ -63,7 +71,8 @@ func reading() map[string]dbfail.Method[*filled] {
 	reads := map[string]func(f *filled) error{
 		"AcceptedTerms":       func(f *filled) error { return second(f.AcceptedTerms(f.ada.ID)) },
 		"OrganizationOfToken": func(f *filled) error { return third(f.OrganizationOfToken(f.token)) },
-		"LookAtLink":          func(f *filled) error { return second(f.LookAtLink(f.link, service.VerifyEmail)) },
+		"Waits":               func(f *filled) error { return second(f.Waits(f.ada.ID)) },
+		"LookAtLink":          func(f *filled) error { return second(f.LookAtLink(f.waiting, service.VerifyEmail)) },
 		"Organization":        func(f *filled) error { return second(f.Organization(f.id)) },
 		"Organizations":       func(f *filled) error { return second(f.Organizations()) },
 		"Role":                func(f *filled) error { return second(f.Role(f.id, f.ada.ID)) },
@@ -96,9 +105,18 @@ func writing() map[string]dbfail.Method[*filled] {
 	writes := map[string]func(f *filled) error{
 		"CreateAccount": func(f *filled) error { return second(f.CreateAccount("jon@x.example", passphrase, "2027-01")) },
 		"CreateLink": func(f *filled) error {
-			return second(f.CreateLink(service.Link{UserID: f.ada.ID, For: service.VerifyEmail, Email: "ada@x.example", Until: noon.Add(time.Hour)}))
+			return second(f.CreateLink(service.Link{UserID: f.ada.ID, For: service.ResetPassword, Email: "ada@x.example", Until: noon.Add(time.Hour)}))
 		},
-		"UseLink":            func(f *filled) error { return second(f.UseLink(f.link, service.VerifyEmail)) },
+		"SignUp": func(f *filled) error {
+			return third(f.SignUp("jon@x.example", passphrase, "2027-01", noon.Add(time.Hour)))
+		},
+		"SignUp, once more": func(f *filled) error {
+			return third(f.SignUp("wen@x.example", "another passphrase", "2027-02", noon.Add(time.Hour)))
+		},
+		"Verify":             func(f *filled) error { return second(f.Verify(f.waiting)) },
+		"SetPasswordByLink":  func(f *filled) error { return second(f.SetPasswordByLink(f.reset, "another passphrase")) },
+		"SetEmailByLink":     func(f *filled) error { return third(f.SetEmailByLink(f.change)) },
+		"DropUnverified":     func(f *filled) error { return f.DropUnverified() },
 		"CreateOrganization": func(f *filled) error { return second(f.CreateOrganization("New", f.ada.ID)) },
 		"RenameOrganization": func(f *filled) error { return f.RenameOrganization(f.id, "Another") },
 		"PutOnPlan":          func(f *filled) error { return f.PutOnPlan(f.id, small) },

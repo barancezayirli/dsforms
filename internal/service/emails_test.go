@@ -3,6 +3,7 @@ package service_test
 import (
 	"database/sql"
 	"fmt"
+	"strings"
 	"testing"
 	"time"
 
@@ -38,7 +39,14 @@ var mailboxes = [][][2]string{
 // notOne is what names no mailbox, or more than one, or one that no email reaches.
 var notOne = []string{"", " ", "no address", "new", "new@", "@x.example", "new@x example", "new@x..example",
 	"new@x.example, eve@x.example", "Ada <new@x.example> eve", "new@eve@x.example", "new@x.example\r\nBcc: eve@x.example",
-	"new one@x.example", `"new one"@x.example`, "new\u00a0one@x.example", "new\x00one@x.example", "\"new\"@x.example\xff"}
+	"new,eve@x.example", "new;eve@x.example", "new:eve@x.example", "new<eve@x.example", "new>eve@x.example", "new(eve@x.example", "new[eve@x.example",
+	`new\eve@x.example`, "new\reve@x.example", "new\neve@x.example", "new@boxworks", // the last as auth.signup is drawn
+	"new one@x.example", `"new one"@x.example`, "new\u00a0one@x.example", "new\x00one@x.example", "\"new\"@x.example\xff",
+	// More bytes than a mail server takes: 64 before the "@", 254 in all.
+	strings.Repeat("n", 65) + "@x.example", strings.Repeat("é", 33) + "@x.example", "new@" + strings.Repeat("x.", 122) + "example", strings.Repeat("n", 3500) + "@x.example"}
+
+// longest are as long as an email can be.
+var longest = []string{strings.Repeat("n", 64) + "@x.example", strings.Repeat("é", 32) + "@x.example", "new@" + strings.Repeat("x.", 121) + "example" + "e"}
 
 // against is what the way at n is compared with: the first way with each, and each with the first.
 func against(group [][2]string, n int) [][2]string {
@@ -124,9 +132,12 @@ func TestALinkGoesToTheMailbox(t *testing.T) { // ORG-AC29, L3
 		for _, typed := range group {
 			raw, err := w.CreateLink(service.Link{UserID: ada.ID, For: service.ChangeEmail, Email: typed[0], Until: noon.Add(time.Hour)})
 			w.must(err)
-			l, err := w.UseLink(raw, service.ChangeEmail)
+			l, err := w.LookAtLink(raw, service.ChangeEmail)
 			w.must(err)
 			same(t, fmt.Sprintf("L3 a link for %q goes to", typed[0]), l.Email, typed[1])
+			u, _, err := w.SetEmailByLink(raw)
+			w.must(err)
+			same(t, fmt.Sprintf("L3 with the link for %q the account is", typed[0]), u.Username, typed[1])
 		}
 	}
 }
@@ -139,7 +150,7 @@ func TestWhatIsNoEmailIsRefused(t *testing.T) { // ORG-AC2, L3
 	ada := w.account("ada")
 	id := w.organization("Boxworks", ada)
 	for _, email := range notOne {
-		what := fmt.Sprintf("L3 with %q ", email)
+		what := fmt.Sprintf("L3 with %.80q ", email)
 		_, err := w.signsUp(email)
 		is(t, what+"somebody signs up", err, service.ErrNotAnEmail)
 		_, _, err = w.CreateInvite(service.Invite{Organization: id, Email: email, Role: service.Member, By: ada.ID, Until: noon.Add(time.Hour)})
@@ -154,6 +165,11 @@ func TestWhatIsNoEmailIsRefused(t *testing.T) { // ORG-AC2, L3
 	people, err := w.ListUsers()
 	w.must(err)
 	same(t, "L3 the accounts", len(people), 1)
+	for _, email := range longest {
+		u, err := w.signsUp(email)
+		is(t, fmt.Sprintf("L3 with the %d bytes %q somebody signs up", len(email), email), err, nil)
+		same(t, "L3 the email", u.Username, email)
+	}
 	same(t, "L3 the invites", w.waiting(id), []string{})
 }
 

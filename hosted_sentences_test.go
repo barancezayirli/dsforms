@@ -103,7 +103,7 @@ func TestHowManyWaitIsSaidWithoutAReasonThatMayNotBeSo(t *testing.T) { // ORG-AC
 		},
 		"given back": func(t *testing.T, h *hosted, ada *visitor) {
 			h.allows(plan.Change{Messages: number(0)})
-			follows(ada, must(t, ada.post(ada.root+"/admin/quarantine/zz-acme-h1/restore", nil), http.StatusSeeOther)) // what is said of it is said once
+			ada.lands(must(t, ada.post(ada.root+"/admin/quarantine/zz-acme-h1/restore", nil), http.StatusSeeOther)) // what is said of it is said once
 			thanked(t, "a sign-up", writes(t, h, 1, "/w/zz-acme-w", chrome, "email=zz-one@example.org"))
 		},
 	} {
@@ -266,7 +266,7 @@ func TestNotSpamSaysHowManyWaitAndUntilWhen(t *testing.T) { // ORG-AC21, ORG-AC2
 			ada := h.as(h.ada, h.acme)
 			look := func(how string, a answer) {
 				t.Helper()
-				page := follows(ada, must(t, a, http.StatusSeeOther))
+				page := ada.lands(must(t, a, http.StatusSeeOther))
 				if words := notices(page); !regexp.MustCompile(strings.ReplaceAll(tc.says, "UNTIL", h.keptUntil())).MatchString(words) {
 					t.Errorf("ORG-AC21 %s: the page says %q, and the first is kept until %s; want %s", how, words, h.keptUntil(), tc.says)
 				}
@@ -294,7 +294,7 @@ func TestAskedAgainItSaysOnlyThatItIsNotHeld(t *testing.T) { // ORG-AC19, ORG-AC
 	ada := h.as(h.ada, h.acme)
 	press := func(id string) string {
 		t.Helper()
-		return notices(follows(ada, must(t, ada.post(ada.root+"/admin/quarantine/"+id+"/restore", nil), http.StatusSeeOther)))
+		return notices(ada.lands(must(t, ada.post(ada.root+"/admin/quarantine/"+id+"/restore", nil), http.StatusSeeOther)))
 	}
 	press(leads[0])
 	press(leads[1])
@@ -307,7 +307,7 @@ func TestAskedAgainItSaysOnlyThatItIsNotHeld(t *testing.T) { // ORG-AC19, ORG-AC
 			t.Errorf("ORG-AC21 \"Not spam\" on one that is: %s, says %q; want %q", want, words, notHeld)
 		}
 		for _, do := range []string{"restore", "delete"} {
-			if words := notices(follows(ada, ada.post(ada.root+"/admin/quarantine/picked", url.Values{"do": {do}, "ids": {id}}))); words != notHeld {
+			if words := notices(ada.lands(ada.post(ada.root+"/admin/quarantine/picked", url.Values{"do": {do}, "ids": {id}}))); words != notHeld {
 				t.Errorf("ORG-AC21 %s, ticked, on one that is: %s, says %q; want %q", do, want, words, notHeld)
 			}
 		}

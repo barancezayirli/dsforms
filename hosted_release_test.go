@@ -76,7 +76,7 @@ func TestNotSpamOnFortyWithThreePlaces(t *testing.T) { // ORG-AC21, ORG-R14, lim
 	slices.Reverse(picked["ids"]) // as the page has them, the newest first
 	ada := h.as(h.ada, h.acme)
 	from := time.Now()
-	page := follows(ada, must(t, ada.post(ada.root+"/admin/quarantine/picked", picked), http.StatusSeeOther))
+	page := ada.lands(must(t, ada.post(ada.root+"/admin/quarantine/picked", picked), http.StatusSeeOther))
 
 	in, wait := 0, 0
 	for i, id := range leads {
@@ -105,7 +105,7 @@ func TestNotSpamOnFortyWithThreePlaces(t *testing.T) { // ORG-AC21, ORG-R14, lim
 	sentOf(t, h, emails, said, leads[:3])
 
 	// Sent again, as a browser does that is taken back: nothing is held, and nothing is sent.
-	again := follows(ada, ada.post(ada.root+"/admin/quarantine/picked", picked))
+	again := ada.lands(ada.post(ada.root+"/admin/quarantine/picked", picked))
 	h.settled()
 	if words := notices(again); regexp.MustCompile(`\b(3|37|40) `).MatchString(words) {
 		t.Errorf("ORG-AC21 pressed again it says %q", words)
@@ -128,7 +128,7 @@ func TestNotSpamOnOne(t *testing.T) { // ORG-AC21, ORG-R14, limit.release.one
 	gives := func(id string) string {
 		t.Helper()
 		// The first notice is of what was done; the message that is open next may have one too.
-		done, _, _ := strings.Cut(notices(follows(ada, must(t, ada.post(ada.root+"/admin/quarantine/"+id+"/restore", nil), http.StatusSeeOther))), " | ")
+		done, _, _ := strings.Cut(notices(ada.lands(must(t, ada.post(ada.root+"/admin/quarantine/"+id+"/restore", nil), http.StatusSeeOther))), " | ")
 		return done
 	}
 	words := gives(leads[0])
@@ -186,7 +186,7 @@ func TestNotSpamWithAPlanThatCanNotBeRead(t *testing.T) { // ORG-AC21, E15
 				// The sign-in and the role are asked before it, and then nothing is said of the message.
 				if strings.HasPrefix(a.to, ada.root+"/admin/quarantine") {
 					ada.hold("formward_session", session)
-					words := notices(follows(ada, a))
+					words := notices(ada.lands(a))
 					switch {
 					case are["waits"] == many: // the plan was read, and the month is full
 						if !regexp.MustCompile(`(?i)\bwaits?\b`).MatchString(words) {

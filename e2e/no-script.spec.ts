@@ -1,7 +1,8 @@
-import { execFileSync } from 'node:child_process';
 import { readdirSync, readFileSync } from 'node:fs';
 import { actions, hooks, notFromAPage } from './support/actions.ts';
 import { phone } from './support/expect.ts';
+import { onlyOnTheService } from './support/hosted.ts';
+import { registered } from './support/program.ts';
 import { seed } from './support/seed.ts';
 import { signIn } from './support/signin.ts';
 import { expect, inOwnApp, test } from './support/test.ts';
@@ -13,19 +14,11 @@ const root = new URL('..', import.meta.url).pathname;
 const all = Object.values(actions).flat();
 
 test('GRD-AC35: every address that takes something is on the written list of actions', () => {
-  const go = execFileSync('git', ['ls-files', '-co', '--exclude-standard', '*.go'], { cwd: root, encoding: 'utf8' })
-    .split('\n')
-    .filter((f) => f && !f.endsWith('_test.go') && !f.startsWith('.claude/'))
-    .map((f) => readFileSync(`${root}${f}`, 'utf8'));
-  const constants = Object.fromEntries(go.flatMap((text) => [...text.matchAll(/^\s*(Path\w+)\s*=\s*"([^"]+)"/gm)].map((m) => [m[1]!, m[2]!])));
-  const registered = go.flatMap((text) => [
-    ...[...text.matchAll(/\.Post\("(\/[^"]*)"/g)].map((m) => m[1]!),
-    ...[...text.matchAll(/\.Post\(oauth\.(Path\w+)/g)].map((m) => constants[m[1]!] ?? `the unknown address ${m[1]}`),
-  ]);
-  expect(registered.length, 'the search finds the routes').toBeGreaterThan(25);
-  const listed = [...all.flatMap((a) => a.post ?? []), ...Object.keys(notFromAPage)];
-  expect(registered.filter((path) => !listed.includes(path)), 'not in support/actions.ts').toEqual([]);
-  expect(listed.filter((path) => !registered.includes(path)), 'in support/actions.ts, and the program has no such address').toEqual([]);
+  const taking = registered('Post');
+  expect(taking.length, 'the search finds the routes').toBeGreaterThan(25);
+  const listed = [...all.flatMap((a) => a.post ?? []), ...Object.keys(notFromAPage), ...onlyOnTheService.posts];
+  expect(taking.filter((path) => !listed.includes(path)), 'not in support/actions.ts').toEqual([]);
+  expect(listed.filter((path) => !taking.includes(path)), 'in support/actions.ts, and the program has no such address').toEqual([]);
 });
 
 test('GRD-AC35: all that a script does to a page is on the list, with how it is done without the script', () => {

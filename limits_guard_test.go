@@ -200,7 +200,7 @@ func TestOnlyWhoeverMakesTheProgramSaysTheLimits(t *testing.T) { // ORG-AC17, OR
 				}
 				says[path] = true
 			}
-			if strings.HasPrefix(path, "internal/handler/") || strings.HasPrefix(path, "internal/mcpserver/") {
+			if strings.HasPrefix(path, "internal/handler/") || strings.HasPrefix(path, "internal/mcpserver/") || strings.HasPrefix(path, "internal/hosted/") {
 				made++
 				if roundLimits.Match(f) {
 					t.Errorf("ORG-AC17 %s makes or deletes a form or waitlist beside Limits.Make and Limits.Delete", path)

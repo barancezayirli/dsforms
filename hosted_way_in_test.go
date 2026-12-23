@@ -232,7 +232,7 @@ func TestSigningInTakesNothingOffTheCount(t *testing.T) { // ORG-AC8, E16
 			t.Fatalf("four wrong ones, and the right one of another account leads to %q", a.to)
 		}
 		must(t, v.signIn(page, theirs, "wrong"), http.StatusFound)
-		return v.signIn(page, own, ownPassphrase)
+		return v.signIn(page, theirs, ownPassphrase)
 	}
 	h := theService(t, nil)
 	for n, id := range []string{rootOf(h.box), "", rootOf(neverWas)} {
@@ -242,8 +242,8 @@ func TestSigningInTakesNothingOffTheCount(t *testing.T) { // ORG-AC8, E16
 		}
 	}
 	install, _ := testRouter(t)
-	if a := guess(newVisitor(t, install), "", "ada", "admin", "admin"); a.status != http.StatusFound || strings.Contains(a.to, "/login") {
-		t.Errorf("ORG-AC29 on an install, one wrong after a right one: %d to %q", a.status, a.to)
+	if a := guess(newVisitor(t, install), "", "ada", "admin", "admin"); a.status != http.StatusFound {
+		t.Errorf("ORG-AC29 on an install, two wrong ones after a right one: %d to %q", a.status, a.to)
 	}
 }
 
@@ -494,22 +494,33 @@ func TestOldLinksLeadToTheOrganizationUsedLast(t *testing.T) { // ORG-R2, ORG-AC
 	leads("removed from it", mia, h.acme)
 	leads("who has looked at none yet", h.as(h.ben, ""), h.box)
 
-	// Of nobody's address there is no page.
+	// Whoever is in none is told that, whichever address they come by, and of nobody's.
 	jon := h.as(h.jon, "")
-	for _, path := range []string{"/admin", "/admin/forms", "/admin/forms/zz-box-f"} {
-		if a := jon.get(path); a.status != http.StatusNotFound || strings.Contains(a.body, h.box) || strings.Contains(a.body, h.acme) {
-			t.Errorf("ORG-AC9 who is in none gets %d to %q at %s", a.status, a.to, path)
+	for _, path := range []string{"/", "/admin", "/admin/forms", "/admin/forms/zz-box-f"} {
+		a := jon.lands(jon.get(path))
+		inNone(t, "ORG-R2", a)
+		if strings.Contains(a.body, h.box) || strings.Contains(a.body, h.acme) || strings.Contains(a.body, "zz-") {
+			t.Errorf("ORG-AC9 who is in none is told of another's at %s: %.300s", path, a.body)
 		}
 	}
+	page := jon.lands(jon.get("/admin"))
+	out := "Sign out"
+	if page.buttonOf(out) == nil {
+		out = "Log out"
+	}
+	jon.press(page, out, nil)
+	if a := jon.get("/admin"); !strings.HasPrefix(a.to, "/admin/login") {
+		t.Errorf("ORG-R2 who is in none and signs out gets %d to %q", a.status, a.to)
+	}
 	// Signed out, they are asked to sign in, and then led on.
-	out := newVisitor(t, h)
-	asked := must(t, out.get("/admin/forms/zz-acme-f"), http.StatusFound)
-	in := must(t, out.signIn(must(t, out.get(asked.to), http.StatusOK), h.mia.Username, theirPassphrase), http.StatusFound)
+	signedOut := newVisitor(t, h)
+	asked := must(t, signedOut.get("/admin/forms/zz-acme-f"), http.StatusFound)
+	in := must(t, signedOut.signIn(must(t, signedOut.get(asked.to), http.StatusOK), h.mia.Username, theirPassphrase), http.StatusFound)
 	for n := 0; in.to != rootOf(h.acme)+"/admin/forms/zz-acme-f"; n++ {
 		if n == 3 {
 			t.Fatalf("ORG-R2 after signing in on the way to an old link the browser ends at %q", in.to)
 		}
-		in = must(t, out.get(in.to), http.StatusFound)
+		in = must(t, signedOut.get(in.to), http.StatusFound)
 	}
 }
 
@@ -604,12 +615,12 @@ func TestEveryPageStaysInItsOrganization(t *testing.T) { // ORG-AC10, ORG-AC29
 	for id, who := range map[string]access.User{h.acme: h.ada, h.box: h.ben} {
 		other := map[string]string{h.acme: "zz-box", h.box: "zz-acme"}[id]
 		v := h.as(who, id)
-		pages, _ := eachPageOf(t, v, func(string) bool { return true }, func(path, from string, a answer) {
-			if strings.HasPrefix(path, "/static/") {
-				return
-			}
+		pages, _ := eachPageOf(t, v, func(path string) bool {
+			// The sign-in leads to the pages of the service itself, which are in none.
+			return strings.HasPrefix(path, v.root+"/")
+		}, func(path, from string, a answer) {
 			staysIn(t, path+", linked from "+from+",", v.root, a)
-			for _, what := range []string{other, h.dir, "/admin/users", "/admin/backups", "/admin/account"} {
+			for _, what := range []string{other, h.dir, "/admin/users", "/admin/backups"} {
 				if strings.Contains(a.body, what) {
 					t.Errorf("ORG-AC29 %s shows %q", path, what)
 				}
