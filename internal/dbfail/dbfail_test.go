@@ -154,6 +154,44 @@ func TestADatabaseGoesBackToWhatItWas(t *testing.T) {
 	}
 }
 
+// TestADatabaseGoesBackPastItsOwnRules: a trigger that refuses an empty table, or writes to
+// another one, neither stops it nor changes what is put back, and is there after it.
+func TestADatabaseGoesBackPastItsOwnRules(t *testing.T) { // ORG-AC13
+	t.Parallel()
+	db, err := sql.Open("sqlite", NewFile(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { db.Close() })
+	for _, query := range []string{
+		"CREATE TABLE owners (id TEXT PRIMARY KEY)", "CREATE TABLE seen (id TEXT)",
+		"INSERT INTO owners VALUES ('ada'), ('omar')",
+		"CREATE TRIGGER one_stays BEFORE DELETE ON owners WHEN (SELECT COUNT(*) FROM owners) = 1 BEGIN SELECT RAISE(ABORT, 'the last one'); END",
+		"CREATE TRIGGER noted AFTER INSERT ON owners BEGIN INSERT INTO seen VALUES (new.id); END",
+	} {
+		if _, err := db.Exec(query); err != nil {
+			t.Fatalf("%s: %v", query, err)
+		}
+	}
+	k := Keep(t, db)
+	if _, err := db.Exec("DELETE FROM owners WHERE id = 'ada'"); err != nil {
+		t.Fatal(err)
+	}
+	k.Back()
+	if still := k.Changed(); still != "" {
+		t.Errorf("gone back, it is still changed:\n%s", still)
+	}
+	if _, err := db.Exec("DELETE FROM owners"); err == nil || !strings.Contains(err.Error(), "the last one") {
+		t.Errorf("the rule is gone: %v", err)
+	}
+	if _, err := db.Exec("INSERT INTO owners VALUES ('mia')"); err != nil {
+		t.Fatal(err)
+	}
+	if now := k.Changed(); !strings.Contains(now, "+ seen mia") {
+		t.Errorf("the other rule is gone, it changed only:\n%s", now)
+	}
+}
+
 // noted is a test that only notes what is wrong.
 type noted struct {
 	testing.TB

@@ -12,7 +12,9 @@ import (
 	"database/sql/driver"
 	"errors"
 	"fmt"
+	"maps"
 	"path/filepath"
+	"slices"
 	"sync"
 	"testing"
 
@@ -288,15 +290,48 @@ func (k *Kept) Back() {
 		return
 	}
 	defer func() { k.as = k.version() }()
+	// A rule that the database keeps by a trigger would refuse a table without its rows,
+	// or change what is put back. Those that keep a search are needed for it.
+	rules := k.rules()
 	k.do(func(exec func(string)) {
 		exec("PRAGMA defer_foreign_keys = ON")
+		for name := range rules {
+			exec("DROP TRIGGER " + name)
+		}
 		for _, name := range k.tables {
 			exec("DELETE FROM " + name)
 		}
 		for _, name := range k.tables {
 			exec(fmt.Sprintf("INSERT INTO %s SELECT * FROM %s%s", name, copied, name))
 		}
+		for _, name := range slices.Sorted(maps.Keys(rules)) {
+			exec(rules[name])
+		}
 	})
+}
+
+// rules is the triggers that don't write to a table SQLite keeps for a search, and what
+// makes each.
+func (k *Kept) rules() map[string]string {
+	k.t.Helper()
+	rows, err := k.db.Query(`SELECT name, sql FROM sqlite_master t WHERE type = 'trigger'
+		AND NOT EXISTS (SELECT 1 FROM sqlite_master v WHERE v.sql LIKE 'CREATE VIRTUAL%' AND instr(t.sql, v.name) > 0)`)
+	if err != nil {
+		k.t.Fatal(err)
+	}
+	defer rows.Close()
+	out := map[string]string{}
+	for rows.Next() {
+		var name, makes string
+		if err := rows.Scan(&name, &makes); err != nil {
+			k.t.Fatal(err)
+		}
+		out[name] = makes
+	}
+	if err := rows.Err(); err != nil {
+		k.t.Fatal(err)
+	}
+	return out
 }
 
 func (k *Kept) do(steps func(exec func(string))) {
@@ -337,9 +372,10 @@ func (k *Kept) Changed() string {
 	return out
 }
 
+// rows asks the connection aside: watched, each of these queries would open another one.
 func (k *Kept) rows(query string) (out []string) {
 	k.t.Helper()
-	rows, err := k.db.Query(query)
+	rows, err := k.aside.QueryContext(context.Background(), query)
 	if err != nil {
 		k.t.Fatalf("%s: %v", query, err)
 	}

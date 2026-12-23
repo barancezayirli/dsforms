@@ -22,7 +22,7 @@ import (
 const maxFileLines = 750
 
 // What stands on the data comes first: the two were cut out of the store.
-var subjectDirs = []string{"internal/access", "internal/dbconn", "internal/store", "internal/handler"}
+var subjectDirs = []string{"internal/access", "internal/dbconn", "internal/service", "internal/store", "internal/handler"}
 
 // sourceFiles gives the length of every Go file in base/dir and the folders
 // under it, by its path from base. Tests and testdata folders are left out.
@@ -80,6 +80,13 @@ var forTests = []string{"internal/astcheck", "internal/dbfail", "internal/dirsta
 // package of forTests, under whatever name.
 func importsForTests(t *testing.T, base string) []string {
 	t.Helper()
+	return whoImports(t, base, forTests)
+}
+
+// whoImports names each Go file under base that is no test and imports one of some
+// packages, under whatever name: "main.go imports internal/oldname".
+func whoImports(t *testing.T, base string, pkgs []string) []string {
+	t.Helper()
 	var out []string
 	read := 0
 	err := filepath.WalkDir(base, func(path string, d fs.DirEntry, err error) error {
@@ -106,7 +113,7 @@ func importsForTests(t *testing.T, base string) []string {
 			return err
 		}
 		for _, imp := range f.Imports {
-			for _, pkg := range forTests {
+			for _, pkg := range pkgs {
 				if strings.HasSuffix(strings.Trim(imp.Path.Value, "`\""), "/"+pkg) {
 					out = append(out, filepath.ToSlash(rel)+" imports "+pkg)
 				}
@@ -204,6 +211,73 @@ func TestAccountsAndConnectionsStandBelowTheStore(t *testing.T) { // ORG-AC29
 	}
 }
 
+// Decision record 0006: what only the hosted service has stands apart, and nothing that an
+// install runs imports it. The commands do, which say nothing of it on an install.
+func TestTheHostedServiceStandsApart(t *testing.T) { // ORG-AC29
+	t.Parallel()
+	ofTheService := []string{"internal/service", "internal/orgs", "internal/hosted"}
+	may := func(file string) bool {
+		return file == "hosted.go" || strings.HasPrefix(file, "internal/cli/") ||
+			slices.ContainsFunc(ofTheService, func(dir string) bool { return strings.HasPrefix(file, dir+"/") })
+	}
+	commands := false
+	for _, found := range whoImports(t, ".", ofTheService) {
+		file, _, _ := strings.Cut(found, " ")
+		commands = commands || strings.HasPrefix(file, "internal/cli/")
+		if !may(file) {
+			t.Errorf("ORG-AC29 %s, which only the hosted service has", found)
+		}
+	}
+	if !commands {
+		t.Error("ORG-AC16 no command imports internal/service, so there is none for plans")
+	}
+	for _, not := range []string{"main.go", "routes.go", "internal/handler/base.go", "internal/serviced/a.go"} {
+		if may(not) {
+			t.Errorf("this lets %s import it", not)
+		}
+	}
+	known := []string{"internal/access", "internal/dbconn", "internal/plan", "internal/sender", "internal/sqlfile", "internal/underway", "internal/urlsafe"}
+	for _, dep := range ourImports(t, ".", "internal/service") {
+		if !slices.Contains(known, dep) {
+			t.Errorf("ORG-AC29 internal/service imports %s, and may import only %q: it knows of no message", dep, known)
+		}
+	}
+}
+
+// The reason typed with an exception is for whoever runs the service, never for the customer.
+func TestTheReasonOfAnExceptionIsReadByTheCommandsAlone(t *testing.T) { // ORG-AC17
+	t.Parallel()
+	reads := astcheck.Detector{
+		Name: "a use of the reason of an exception",
+		Match: func(f *ast.File) bool {
+			found := false
+			ast.Inspect(f, func(n ast.Node) bool {
+				sel, ok := n.(*ast.SelectorExpr)
+				found = found || ok && (sel.Sel.Name == "Why" || sel.Sel.Name == "Exceptions")
+				return true
+			})
+			return found
+		},
+		Positive: map[string]string{
+			"the reason":        `package p; func f() { show(e.Why) }`,
+			"every one of them": `package p; func f() { all, err := m.Exceptions() }`,
+		},
+		Negative: map[string]string{"what is in force": `package p; func f() { p, err := m.InForce(id) }`},
+	}
+	reads.Verify(t)
+	for _, folder := range astcheck.Folders(t, ".") {
+		if dir := filepath.ToSlash(folder); dir == "internal/service" || dir == "internal/cli" {
+			continue
+		}
+		_, files := astcheck.Package(t, folder)
+		for name, f := range files {
+			if reads.Match(f) {
+				t.Errorf("ORG-AC17 %s: %s", name, reads.Name)
+			}
+		}
+	}
+}
+
 func TestTheImportsOfAFolderAreFoundUnderAnyName(t *testing.T) { // ORG-AC29
 	t.Parallel()
 	base := writeTree(t, map[string]string{
@@ -226,7 +300,8 @@ func namesTable(tables string) func(f *ast.File) bool {
 }
 
 // Decision record 0004: a statement on people stands in access, one on forms and
-// messages in the store. store.go alone asks both: it opens an install's file, makes
+// messages in the store, one on the main database of the hosted service in service, which
+// holds people too and may name their tables, and no message. store.go alone asks both: it opens an install's file, makes
 // the first admin, and judges a backup.
 func TestPeopleAndWorkHaveTheirStatementsApart(t *testing.T) { // ORG-AC29
 	t.Parallel()
@@ -261,9 +336,20 @@ func TestPeopleAndWorkHaveTheirStatementsApart(t *testing.T) { // ORG-AC29
 			"what a scope says":   "package p\nvar s = \"no forms\"",
 		},
 	}
+	main := astcheck.Detector{
+		Name:  "a statement on the main database of the hosted service",
+		Match: namesTable(`organizations|members|invites|email_links|terms_accepted|addresses|plans|exceptions|usage`),
+		Positive: map[string]string{
+			"a read":   "package p\nvar q = \"SELECT role FROM members WHERE user_id = ?\"",
+			"a delete": "package p\nvar q = \"DELETE FROM invites\"",
+		},
+		Negative: map[string]string{"a column of a token": "package p\nvar q = \"SELECT organization FROM api_tokens\""},
+	}
 	people.Verify(t)
 	work.Verify(t)
-	for dir, nots := range map[string][]astcheck.Detector{"internal/store": {people}, "internal/access": {work}, "internal/dbconn": {people, work}} {
+	main.Verify(t)
+	for dir, nots := range map[string][]astcheck.Detector{"internal/store": {people, main}, "internal/access": {work, main},
+		"internal/dbconn": {people, work, main}, "internal/service": {work}} {
 		t.Run(dir, func(t *testing.T) {
 			t.Parallel()
 			_, files := astcheck.Package(t, dir)
@@ -495,6 +581,7 @@ func TestEveryFileOfTheStoreAndTheHandlersKeepsItsStrictReview(t *testing.T) { /
 	paths := []string{
 		"internal/store/store.go", "internal/store/schema.go", "internal/access/users.go",
 		"internal/access/sessions.go", "internal/access/apitokens.go", "internal/access/oauth.go",
+		"internal/service/service.go", "internal/service/members.go", "internal/service/plans.go",
 		"internal/dbconn/conn.go", "internal/dbconn/queue.go", "internal/dbconn/open.go",
 		"internal/store/forms.go", "internal/store/submissions.go",
 		"internal/store/waitlists.go", "internal/store/broadcasts.go",
