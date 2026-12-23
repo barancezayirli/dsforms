@@ -1,15 +1,17 @@
-import { readFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { parse } from 'yaml';
-import { expect, root, test } from './support/harness.ts';
+import { expect, root, run, test } from './support/harness.ts';
 
 // GitHub can't be run here, so this reads what it would be told.
 
-interface Step { run?: string; uses?: string; with?: Record<string, unknown>; shell?: string; if?: string; 'continue-on-error'?: unknown }
-interface Job { defaults?: unknown; strategy?: { matrix: Record<string, string[]>; 'fail-fast'?: boolean }; needs?: unknown; if?: string; 'continue-on-error'?: unknown; steps: Step[] }
+interface Step { env?: Record<string, string>; run?: string; uses?: string; with?: Record<string, unknown>; shell?: string; if?: string; 'continue-on-error'?: unknown }
+interface Job { env?: Record<string, string>; defaults?: unknown; strategy?: { matrix: Record<string, string[]>; 'fail-fast'?: boolean }; needs?: unknown; if?: string; 'continue-on-error'?: unknown; steps: Step[] }
 interface Trigger { branches?: string[]; 'branches-ignore'?: string[]; paths?: string[]; 'paths-ignore'?: string[] }
 const file = parse(readFileSync(join(root, '.github/workflows/test.yml'), 'utf8')) as {
   defaults?: unknown;
+  env?: Record<string, string>;
   on: { push: Trigger; pull_request?: Trigger | null };
   jobs: Record<string, Job>;
 };
@@ -64,24 +66,76 @@ test('T2-AC2: either of the two failing fails the run', () => {
   }
 });
 
-test('T2-AC2, F5: the Go tests run in two parts beside each other, which together are all of them', () => {
+/** Names a Go test can have: "Test" and two letters in every pair, and what is no test but runs with them. */
+function madeUpNames(): string[] {
+  const letters = [...'ABCDEFGHIJKLMNOPQRSTUVWXYZ'];
+  const pairs = letters.flatMap((first) => ['', ...letters, 'a', 'z', '1', '_'].map((second) => `Test${first}${second}`));
+  return ['Test', 'Test1', 'Test_', 'TestÉ', ...pairs, 'FuzzA', 'FuzzTestAA', 'FuzzZ', 'ExampleA', 'ExampleTestAA', 'ExampleZ'];
+}
+
+/** A Go test program with these names in it. Each test has two of its own, named like tests of other parts. */
+function testProgram(dir: string, names: string[]): string {
+  const code = names.map((name) => {
+    if (name.startsWith('Example')) return `func ${name}() {\n\t// Output:\n}`;
+    if (name.startsWith('Fuzz')) return `func ${name}(f *testing.F) { f.Fuzz(func(*testing.T, int) {}) }`;
+    return `func ${name}(t *testing.T) { t.Run("TestAA", none); t.Run("TestZZ", none) }`;
+  });
+  writeFileSync(join(dir, 'go.mod'), 'module names\n\ngo 1.25\n');
+  writeFileSync(join(dir, 'names_test.go'), ['package names', 'import "testing"', 'func none(*testing.T) {}', ...code].join('\n\n'));
+  execFileSync('go', ['test', '-c', '-vet=off', '-o', 'names.test', '.'], { cwd: dir, stdio: 'pipe' });
+  return join(dir, 'names.test');
+}
+
+test('T2-AC2, F5: the Go tests run in three parts beside each other, and every test is in exactly one', async ({ scratch }) => {
   const [name] = jobsThatRun(/\bgo test\b/);
-  const { strategy, steps } = file.jobs[name];
-  const commands = steps.map((s) => s.run ?? '').filter((run) => /\bgo test\b/.test(run));
-  expect(commands.map(linesOf)).toEqual([[
+  const job = file.jobs[name];
+  const steps = job.steps.filter((s) => /\bgo test\b/.test(s.run ?? ''));
+  expect(steps.map((s) => linesOf(s.run!))).toEqual([[
     'mkdir -p "$RUNNER_TEMP/counts"',
-    'go test -race -cover -count=1 -timeout 5m "${{ matrix.tests }}" ./... -args -test.gocoverdir="$RUNNER_TEMP/counts"',
+    'go test -race -cover -count=1 -timeout 5m ${{ matrix.tests }} ./... -args -test.gocoverdir="$RUNNER_TEMP/counts"',
   ]]);
-  const { tests, ...others } = strategy!.matrix;
+  const { tests, ...others } = job.strategy!.matrix;
   expect(others, 'nothing else makes parts').toEqual({});
-  // What one part takes, the other leaves: the same pattern, so a new test is always in one of them.
-  expect(tests).toHaveLength(2);
-  expect(tests[0]).toMatch(/^-run=\^Test\[\S+\]$/);
-  expect(tests[1]).toBe(tests[0].replace('-run=', '-skip='));
-  expect(strategy!['fail-fast'], 'a part that fails does not stop the other').toBe(false);
+  expect(tests).toHaveLength(3);
+  expect(job.strategy!['fail-fast'], 'a part that fails does not stop the others').toBe(false);
+
+  // Each part's command, run by the shell as GitHub does. This `go` only says what it was asked for.
+  mkdirSync(join(scratch, 'bin'));
+  writeFileSync(join(scratch, 'bin/go'), '#!/bin/sh\nprintf \'%s\\n\' "$@"\n', { mode: 0o755 });
+  const env = { ...file.env, ...job.env, ...steps[0].env, RUNNER_TEMP: scratch, PATH: `${scratch}/bin:${process.env.PATH}` };
+  const names = madeUpNames();
+  const program = testProgram(scratch, names);
+  const ran: string[] = [];
+  for (const part of tests) {
+    const asked = await run('bash', ['-e', '-c', steps[0].run!.replace('${{ matrix.tests }}', () => part)], { cwd: scratch, env }).ended;
+    expect(asked.code, asked.output).toBe(0);
+    const args = asked.output.trim().split('\n');
+    const chosen = args.slice(args.indexOf('5m') + 1, args.indexOf('./...'));
+    for (const arg of chosen) expect(arg, 'a part only chooses tests').toMatch(/^-(run|skip)=./);
+
+    // Go itself says which of the names that is.
+    const result = await run(program, ['-test.v', ...chosen.map((arg) => arg.replace(/^-/, '-test.'))], { cwd: scratch }).ended;
+    expect(result.code, result.output).toBe(0);
+    const here = [...result.output.matchAll(/^=== RUN +(\S+)$/gm)].map((m) => m[1]);
+    expect(here, `${part} runs something`).not.toEqual([]);
+    ran.push(...here);
+  }
+  const all = names.flatMap((n) => (n.startsWith('Test') ? [n, `${n}/TestAA`, `${n}/TestZZ`] : [n]));
+  expect(ran.filter((n, i) => ran.indexOf(n) !== i), 'in two parts').toEqual([]);
+  expect(all.filter((n) => !ran.includes(n)), 'in no part').toEqual([]);
 });
 
-test('T15-AC1: GitHub holds every package to its minimum, by what both parts ran', () => {
+test('F5: what is checked once stands in the first part alone', () => {
+  const [name] = jobsThatRun(/\bgo test\b/);
+  const { steps } = file.jobs[name];
+  for (const once of [/\bgofmt\b/, /\bmake lint\b/, /\bself-test\.sh\b/]) {
+    expect(jobsThatRun(once), `${once}`).toEqual([name]);
+    expect(steps.filter((s) => once.test(s.run ?? '')).map((s) => s.if), `${once}`).toEqual(['strategy.job-index == 0']);
+  }
+  expect(steps.filter((s) => s.if), 'and nothing else is left out of a part').toHaveLength(3);
+});
+
+test('T15-AC1: GitHub holds every package to its minimum, by what the three parts ran', () => {
   const [tests] = jobsThatRun(/\bgo test\b/);
   const names = jobsThatRun(/\bcover\.sh\b|\bmake cover\b/);
   expect(names, 'one job judges').toHaveLength(1);
@@ -92,7 +146,7 @@ test('T15-AC1: GitHub holds every package to its minimum, by what both parts ran
     return found[0];
   };
 
-  // It waits for both parts, which are one job, and nothing leaves it out.
+  // It waits for every part, which are one job, and nothing leaves it out.
   expect([job.needs].flat()).toEqual([tests]);
   expect(job.strategy).toBeUndefined();
 
@@ -105,7 +159,7 @@ test('T15-AC1: GitHub holds every package to its minimum, by what both parts ran
   const read = step(job, 'download-artifact');
   expect(read.with).toEqual({ pattern: 'counts-*', path: '${{ runner.temp }}/counts' });
   const folders = parts.strategy!.matrix.tests.map((_, part) => `$RUNNER_TEMP/counts/counts-${part}`);
-  expect(folders).toHaveLength(2);
+  expect(folders).toHaveLength(3);
   const judge = job.steps.filter((s) => s.run);
   expect(judge.map((s) => linesOf(s.run!))).toEqual([[
     `go tool covdata percent -i="${folders.join(',')}" > "$RUNNER_TEMP/percent.txt"`,
