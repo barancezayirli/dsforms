@@ -13,9 +13,9 @@
 {{end}}
 
 <!-- A button that makes a rule about the open message: Page, Held (its id),
-     Kind, Type, Value, Note, Label, Icon and Wide. -->
+     Kind, Type, Value, Note, Label and Icon. -->
 {{define "rule-button"}}
-<form {{if .Wide}}class="held-wide"{{end}} method="POST" action="/admin/rules">
+<form method="POST" action="/admin/rules">
   <input type="hidden" name="kind" value="{{.Kind}}">
   <input type="hidden" name="type" value="{{.Type}}">
   <input type="hidden" name="value" value="{{.Value}}">
@@ -92,10 +92,10 @@
     {{template "rule-button" (dict "Page" $ "Held" $id "Kind" "block" "Type" "ip" "Value" .IP "Note" "blocked from quarantine" "Icon" "prohibit" "Label" "Block this IP address")}}
     {{end}}
     {{with .Sender}}
-    {{template "rule-button" (dict "Page" $ "Held" $id "Kind" "allow" "Type" "email" "Value" . "Note" "allowlisted from quarantine" "Icon" "user-check" "Label" "Always allow this sender" "Wide" true)}}
+    {{template "rule-button" (dict "Page" $ "Held" $id "Kind" "allow" "Type" "email" "Value" . "Note" "allowlisted from quarantine" "Icon" "user-check" "Label" "Always allow this sender")}}
     {{end}}
 
-    <form class="held-wide" method="POST" action="/admin/quarantine/{{.ID}}/report">
+    <form method="POST" action="/admin/quarantine/{{.ID}}/report">
       {{template "held-fields" $}}
       <button class="btn btn-quiet btn-block" type="submit">
         <svg class="i" aria-hidden="true"><use href="#ph-flag"/></svg>Report a mistake

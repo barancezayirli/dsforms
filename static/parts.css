@@ -50,7 +50,9 @@
 
 /* — list: a table on a wide screen, stacked rows on a phone — */
 .list-wrap { overflow-x: auto; margin: 0 -26px; padding: 0 26px; }
-.list { width: 100%; border-collapse: collapse; font-size: 14px; }
+/* Separate, with no room between: a cell in collapsed borders has no round
+   corners, and a marked row has its round ends from its outer cells. */
+.list { width: 100%; border-collapse: separate; border-spacing: 0; font-size: 14px; }
 .list th { text-align: left; font-size: 13px; font-weight: 500; color: var(--quiet); padding: 7px 6px; white-space: nowrap; }
 .list td { padding: 11px 6px; vertical-align: middle; }
 /* With two columns each has its half: a long text in one does not squeeze the

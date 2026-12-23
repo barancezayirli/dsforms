@@ -36,7 +36,7 @@
           <label class="field-choice-opt"><input type="radio" name="type" value="cidr" {{if eq $typed.Type "cidr"}}checked{{end}}><span>CIDR</span></label>
         </div>
         <input class="rule-wide" name="value" value="{{$typed.Value}}" dir="auto" {{if .Wrong "block"}}aria-invalid="true" aria-describedby="rule-error" autofocus{{end}}
-               placeholder="example.ru or 10.0.0.1"
+               placeholder="spam@example.com"
                aria-label="Rule to block" required>
         <button class="btn btn-primary" type="submit">Block</button>
       </form>
@@ -154,7 +154,7 @@
         <input class="rule-wide" name="value" value="{{$typed.Value}}" {{if .Wrong "allow"}}aria-invalid="true" aria-describedby="rule-error" autofocus{{end}} placeholder="ada@example.com" aria-label="Address to allow" required>
         <!-- Allowlisting skips every check, and six months on the note is all
              that says why. -->
-        <input class="rule-note" name="note" value="{{$typed.Note}}" placeholder="reason" aria-label="Why this address is allowed">
+        <input class="rule-note" name="note" value="{{$typed.Note}}" placeholder="reason" aria-label="Why this address is allowed, if any">
         <button class="btn btn-secondary" type="submit">Allow</button>
       </form>
 

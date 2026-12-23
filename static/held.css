@@ -37,7 +37,6 @@
    stand below each other. */
 .held-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .held-actions > form { flex: 1 1 auto; }
-.held-wide { grid-column: 1 / -1; }
 .held-note { font-size: 12px; overflow-wrap: anywhere; }
 .held-back { align-self: flex-start; }
 @media (min-width: 641px) { .held-back { display: none; } }
