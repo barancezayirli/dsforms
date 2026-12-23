@@ -77,6 +77,7 @@ type hostedDeps struct {
 	main      *service.Main
 	templates map[string]*template.Template
 	webhook   handler.WebhookSender
+	guard     webhook.Guard // how a webhook finds and reaches its address; nil parts are the system's
 	work      *underway.Work
 	sending   context.Context // ends the emails that a stop can't wait for; nil is none
 	limits    orgs.Limits
