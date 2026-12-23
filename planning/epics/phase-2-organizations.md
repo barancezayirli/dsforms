@@ -222,7 +222,7 @@ Produces: `webhook.Guard`, given to the sender on hosted only
 - [x] ORG-AC28
 
 ### T7 · Accounts: sign up, verify, sign in, reset
-Status: todo
+Status: building
 Covers: ORG-AC1, ORG-AC3, ORG-AC4, ORG-AC5, ORG-AC6, ORG-AC7, ORG-AC29 (part), ORG-AC34
 Depends on: T3, T5
 Touches: internal/hosted (new), templates
