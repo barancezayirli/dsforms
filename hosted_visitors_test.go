@@ -256,6 +256,35 @@ func TestWhoSendsAgainAndAgainIsKnownAfterTheDatabaseWasClosed(t *testing.T) { /
 	}
 }
 
+// TestWhoSendsAgainIsForgottenADayAfterTheLastMessageToTheOrganization, whoever sent that:
+// where somebody writes within the day, all who wrote before are still known.
+func TestWhoSendsAgainIsForgottenADayAfterTheLastMessageToTheOrganization(t *testing.T) { // ORG-AC19, E12
+	t.Parallel()
+	h := theService(t, nil)
+	send := func(ip, form, message string) {
+		t.Helper()
+		must(t, newVisitor(t, h).sendsFrom(ip, "/f/"+form, chrome, urlencoded, strings.NewReader("message="+message)), http.StatusFound)
+	}
+	for range 2 {
+		send("198.51.100.23", "zz-box-f", "zz-first")
+		send("198.51.100.23", "zz-acme-f", "zz-first")
+	}
+	h.clock.Add(int64(13 * time.Hour))
+	send("198.51.100.77", "zz-box-f", "zz-between")
+	h.clock.Add(int64(12 * time.Hour))
+	h.closesAll()
+	for id, tc := range map[string]struct{ form, want string }{h.box: {"zz-box-f", "1"}, h.acme: {"zz-acme-f", "0"}} {
+		send("198.51.100.23", tc.form, "zz-third")
+		var held string
+		h.in(id, func(s *store.Store) {
+			held = value(t, s.DB(), "SELECT count(*) FROM submissions WHERE is_held = 1 AND instr(data, 'zz-third') > 0")
+		})
+		if held != tc.want {
+			t.Errorf("ORG-AC19 the third message from one place to %s, 26 hours after its first two: %s are held, want %s", tc.form, held, tc.want)
+		}
+	}
+}
+
 // emailTo waits for the email to somebody, whatever else is sent meanwhile.
 func emailTo(t *testing.T, box *postbox.Box, who string) postbox.Email {
 	t.Helper()
