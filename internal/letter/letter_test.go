@@ -296,15 +296,14 @@ func TestLineBreaksAccentsAndEmojiAreKept(t *testing.T) {
 }
 
 // AGENTS.md §3. A name in a waitlist email is cut by the rule a list has (T10-N1),
-// so a letter may ask the sender package, and the one that writes a count (U3).
-func TestTheLetterAsksOnlySenderAndNumberAndThoseAskNone(t *testing.T) {
+// so a letter may ask the sender package, and no other.
+func TestTheLetterAsksTheSenderPackageAloneAndThatAsksNone(t *testing.T) {
 	t.Parallel()
-	const ours = "github.com/barancezayirli/formward/internal/"
-	for dir, may := range map[string][]string{".": {ours + "sender", ours + "number"}, "../sender": nil, "../number": nil} {
+	for dir, may := range map[string]string{".": "github.com/barancezayirli/formward/internal/sender", "../sender": ""} {
 		_, files := astcheck.Package(t, dir)
 		for path, f := range files {
 			for _, dep := range imports(f) {
-				if strings.HasPrefix(dep, "github.com/") && !slices.Contains(may, dep) {
+				if strings.HasPrefix(dep, "github.com/") && dep != may {
 					t.Errorf("%s imports %s, and may import only the standard library and %q", path, dep, may)
 				}
 			}
