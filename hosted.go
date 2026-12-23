@@ -40,6 +40,7 @@ var (
 	_ auth.SessionStore   = (*access.Accounts)(nil)
 	_ handler.TokensStore = organizationStore{}
 	_ mcpserver.Store     = organizationStore{}
+	_ handler.Limits      = (*ofservice.Limits)(nil)
 )
 
 // serveHosted is main for the hosted service: with HOSTED_DIR set, there is no data file

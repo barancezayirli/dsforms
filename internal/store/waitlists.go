@@ -33,7 +33,7 @@ type WaitlistEntry struct {
 	Data       map[string]string
 	RawData    string // raw JSON stored in the DB; Data is its decoded form
 	IP         string
-	Position   int // computed signup rank; set only by ListEntries/ListEntriesPaged. CreateEntry returns position separately, not via this field.
+	Position   int // computed signup rank; set only by ListEntries/ListEntriesPaged. TakeEntry returns position separately, not via this field.
 	CreatedAt  time.Time
 }
 
