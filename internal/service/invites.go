@@ -266,10 +266,11 @@ func (m *Main) JoinAnew(raw, password, terms string) (access.User, Membership, e
 	}
 	joined := Membership{UserID: u.ID, Since: now}
 	err = m.write(func(tx *sql.Tx) error {
-		// As it is now: it can have been used or taken back meanwhile.
+		// As it is now: it can have been used or taken back meanwhile, or its time can have
+		// ended while the password was hashed.
 		var id string
 		if err := tx.QueryRow("SELECT id, organization_id, email, role FROM invites WHERE link_hash = ? AND until > ?",
-			access.LinkHash(raw), dbconn.Timestamp(now)).Scan(&id, &joined.Organization, &joined.Email, &joined.Role); err != nil {
+			access.LinkHash(raw), dbconn.Timestamp(m.now())).Scan(&id, &joined.Organization, &joined.Email, &joined.Role); err != nil {
 			return err
 		}
 		if err := makesRoom(tx, joined.Email, ""); err != nil {
