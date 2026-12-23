@@ -86,7 +86,7 @@ func TestALinkUsedTwiceAtTheSameMoment(t *testing.T) { // ORG-AC29
 	id := w.organization("Boxworks", ada)
 
 	raw := w.link(ada.ID, service.ResetPassword, time.Hour)
-	use := func(m *service.Main) error { _, err := m.UseLink(raw, service.ResetPassword); return err }
+	use := func(m *service.Main) error { _, err := m.SetPasswordByLink(raw, "another passphrase"); return err }
 	oneOf(t, "ORG-AC29 a link in four tabs", w.atOnce(use, use, use, use), service.ErrNotFound)
 
 	invite := w.invites(id, ada, "mia@x.example", service.Admin)

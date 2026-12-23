@@ -18,6 +18,20 @@ func (w *world) link(userID string, what service.LinkFor, life time.Duration) st
 	return raw
 }
 
+// use does what a link is for, and gives whose it was and the email of the account then.
+func use(m *service.Main, raw string, what service.LinkFor) (id, email string, err error) {
+	var u access.User
+	switch what {
+	case service.VerifyEmail:
+		u, err = m.Verify(raw)
+	case service.ResetPassword:
+		u, err = m.SetPasswordByLink(raw, "a passphrase that is new")
+	case service.ChangeEmail:
+		u, _, err = m.SetEmailByLink(raw)
+	}
+	return u.ID, u.Username, err
+}
+
 func TestALinkWorksOnce(t *testing.T) { // ORG-AC29, ORG-AC34
 	t.Parallel()
 	for _, what := range everyLink {
@@ -40,13 +54,16 @@ func TestALinkWorksOnce(t *testing.T) { // ORG-AC29, ORG-AC34
 			}
 			for _, other := range everyLink {
 				if other != what {
-					_, err := w.UseLink(raw, other)
+					_, _, err := use(w.Main, raw, other)
 					is(t, "ORG-AC29 used to "+string(other), err, service.ErrNotFound)
 				}
 			}
-			got, err := w.UseLink(raw, what)
-			check("ORG-AC29 the first use", got, err)
-			_, err = w.UseLink(raw, what)
+			email := map[service.LinkFor]string{service.VerifyEmail: ada.Username, service.ResetPassword: ada.Username, service.ChangeEmail: "sent@x.example"}[what]
+			id, now, err := use(w.Main, raw, what)
+			if err != nil || id != ada.ID || now != email {
+				t.Errorf("ORG-AC29 the first use is for %q with %q, %v; want %q with %q", id, now, err, ada.ID, email)
+			}
+			_, _, err = use(w.Main, raw, what)
 			is(t, "ORG-AC29 a second use", err, service.ErrNotFound)
 			_, err = w.LookAtLink(raw, what)
 			is(t, "ORG-AC29 a look after its use", err, service.ErrNotFound)
@@ -77,7 +94,7 @@ func TestALinkEndsInTimeAndWithANewerOne(t *testing.T) { // ORG-AC29
 	same(t, "ORG-AC29 a second before its end", works(newer, service.VerifyEmail), true)
 	w.now = noon.Add(time.Hour)
 	same(t, "ORG-AC29 at its end", works(newer, service.VerifyEmail), false)
-	_, err := w.UseLink(newer, service.VerifyEmail)
+	_, err := w.Verify(newer)
 	is(t, "ORG-AC29 used at its end", err, service.ErrNotFound)
 	same(t, "ORG-AC29 one that has another hour", works(reset, service.ResetPassword), true)
 

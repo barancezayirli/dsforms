@@ -16,6 +16,7 @@ type Hosted struct {
 	Dir        string         // HOSTED_DIR, the folder with every database
 	TermsURL   string         // TERMS_URL
 	PrivacyURL string         // PRIVACY_URL
+	Terms      string         // TERMS_VERSION, which version of both: kept with each account
 	Own        []netip.Prefix // OWN_ADDRESSES, the service's own network: no webhook goes there
 }
 

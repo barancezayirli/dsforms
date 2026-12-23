@@ -65,19 +65,3 @@ func (m *Main) LookAtLink(raw string, what LinkFor) (Link, error) {
 	}
 	return l, nil
 }
-
-// UseLink gives a link that still works, once.
-func (m *Main) UseLink(raw string, what LinkFor) (Link, error) {
-	var l Link
-	err := m.write(func(tx *sql.Tx) (err error) {
-		if l, err = m.liveLink(tx.QueryRow, raw, what); err != nil {
-			return err
-		}
-		_, err = tx.Exec("DELETE FROM email_links WHERE link_hash = ?", access.LinkHash(raw))
-		return err
-	})
-	if err != nil {
-		return Link{}, fmt.Errorf("use link: %w", err)
-	}
-	return l, nil
-}

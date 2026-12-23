@@ -18,7 +18,7 @@ func needed() map[string]string {
 		"SECRET_KEY": "test-secret-key-32-chars-long!!", "BASE_URL": "https://forms.example",
 		"SMTP_HOST": "smtp.example.com", "SMTP_FROM": "Formward <noreply@forms.example>",
 		"TERMS_URL": "https://example.com/terms", "PRIVACY_URL": "https://example.com/privacy",
-		"OWN_ADDRESSES": "203.0.113.7",
+		"TERMS_VERSION": "2027-04", "OWN_ADDRESSES": "203.0.113.7",
 	}
 }
 
@@ -48,7 +48,7 @@ func TestTheHostedServiceHasItsSettings(t *testing.T) { // ORG-AC29, ORG-D9
 	if refused != "" {
 		t.Fatalf("ORG-AC29 with all that is needed it does not start: %s", refused)
 	}
-	if cfg.Hosted.Dir != dir || cfg.Hosted.TermsURL != "https://example.com/terms" || cfg.Hosted.PrivacyURL != "https://example.com/privacy" {
+	if cfg.Hosted.Dir != dir || cfg.Hosted.TermsURL != "https://example.com/terms" || cfg.Hosted.PrivacyURL != "https://example.com/privacy" || cfg.Hosted.Terms != "2027-04" {
 		t.Errorf("ORG-D9 it has %+v, want what was set", cfg.Hosted)
 	}
 	if cfg.DBPath != "" {
@@ -69,7 +69,7 @@ func TestWithoutAFolderItIsAnInstall(t *testing.T) { // ORG-AC29
 	t.Setenv("DB_PATH", "mine.db")
 	t.Setenv("OWN_ADDRESSES", "nonsense")
 	cfg := Load()
-	if cfg.Hosted.Dir != "" || cfg.Hosted.TermsURL != "" || cfg.Hosted.PrivacyURL != "" || cfg.Hosted.Own != nil {
+	if cfg.Hosted.Dir != "" || cfg.Hosted.TermsURL != "" || cfg.Hosted.PrivacyURL != "" || cfg.Hosted.Terms != "" || cfg.Hosted.Own != nil {
 		t.Errorf("ORG-AC29 an install has %+v of the service", cfg.Hosted)
 	}
 	if cfg.DBPath != "mine.db" || cfg.DigestTo != "me@example.com" {
@@ -109,6 +109,15 @@ func TestADataFileOfAnInstallIsNoneOfTheService(t *testing.T) { // ORG-AC29
 	for _, name := range []string{"HOSTED_DIR", "DB_PATH", "TERMS_URL"} {
 		if !strings.Contains(refused, name) {
 			t.Errorf("ORG-AC29 with both, and without the terms, it does not name %s: %q", name, refused)
+		}
+	}
+}
+
+// TestTheTermsHaveAVersion: it is kept with each account, and blanks say nothing.
+func TestTheTermsHaveAVersion(t *testing.T) { // ORG-D9, ORG-AC2
+	for _, value := range []string{" ", "\t\u00a0"} {
+		if _, _, refused := hostedWith(t, map[string]string{"TERMS_VERSION": value}); !strings.Contains(refused, "TERMS_VERSION") {
+			t.Errorf("ORG-D9 TERMS_VERSION=%q is not refused by name: %q", value, refused)
 		}
 	}
 }

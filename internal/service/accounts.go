@@ -17,7 +17,9 @@ type Terms struct {
 }
 
 // CreateAccount makes an account with the version of the terms that was accepted, all of it
-// or nothing. No other way makes one. Its user name is the email as readEmail gives it.
+// or nothing. Its user name is the email as readEmail gives it, which has to be known to be
+// theirs, as by an invite that was sent there: it counts as verified. Whoever only says so
+// goes through SignUp.
 func (m *Main) CreateAccount(email, password, terms string) (access.User, error) {
 	if sender.TrimBlank(terms) == "" {
 		return access.User{}, ErrNoTerms
@@ -44,7 +46,8 @@ func (m *Main) GetUserByUsername(email string) (access.User, error) {
 	return m.Accounts.GetUserByUsername(address)
 }
 
-// CheckPassword is who signs in with this email and password.
+// CheckPassword is who signs in with this email and password. For the right password of an
+// account that waits it gives the account too, beside ErrNotVerified.
 func (m *Main) CheckPassword(email, password string) (access.User, error) {
 	address, _ := readEmail(email) // as above: the answer, and its cost, of an unknown one
 	return m.Accounts.CheckPassword(address, password)

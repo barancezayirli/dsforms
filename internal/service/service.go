@@ -30,6 +30,7 @@ var ErrNotFound = access.ErrNotFound
 var (
 	ErrNoTerms         = errors.New("no version of the terms was accepted")
 	ErrEmailTaken      = errors.New("there is an account with this email")
+	ErrNotVerified     = errors.New("the email of this account is not verified yet")
 	ErrNotAnEmail      = errors.New("this is not an email address")
 	ErrNotOpen         = errors.New("there is no plan for new organizations yet")
 	ErrOneOnFirstPlan  = errors.New("whoever made this organization has another free one, from the first plan")

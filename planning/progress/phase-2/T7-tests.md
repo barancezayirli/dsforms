@@ -1,0 +1,37 @@
+# T7 · tests stage
+
+One commit with `Tests: T7`. Driver: `hosted_browser_test.go` on T5's `hosted`: a browser that finds fields by their label and buttons by their words, and a mailbox. Addresses, parts and code are the builder's, but for the picks below.
+Red: `tdd.sh red -- go test . -run '^<name>$'`, `./internal/service`, `./internal/config`, `make e2e E2E_ARGS=accounts.spec.ts`. In `internal/service` one at a time until the stubs are gone.
+
+| Criterion | Tests |
+|---|---|
+| ORG-AC1, AC2 sign-up, the newest holds, never verified, twice at once | service: `signup_test.go`; pages: `hosted_signup_test.go`, TestCreateAccountIsPressedTwice |
+| ORG-AC2 signs before the "@" | service: TestWhatIsNoEmailIsRefused (`notOne`) |
+| ORG-AC3 an old, used or older link | TestALinkToVerifyThatNoLongerWorks, TestANewLinkFromThePageOfAnOldOne, TestALinkThatIsNoLongerTheNewest, TestALinkJustBeforeItsEnd |
+| ORG-AC4, D16 a new password, two tabs | `hosted_reset_test.go`; service: TestANewPasswordByALink, TestTwoTabsWithOneResetLink |
+| ORG-AC5 signing in, the password on the account's page | TestSigningInWithAnEmail, TestTheSignInPageOfTheService, TestThePasswordIsChangedOnThePageOfTheAccount |
+| ORG-AC6 another email | `hosted_address_test.go`; service: TestANewEmail… (2), TestTwoPeopleTakeOneNewEmailAtTheSameMoment |
+| ORG-AC7 slowed down; an email that can't be sent | `hosted_slowed_test.go`; TestAnEmailThatCanNotBeSent, TestNothingIsPromisedThatWasNotDone |
+| ORG-AC34 nobody is told; a link opened alone; no secret kept | `hosted_untold_test.go`; TestALinkDoesNothingByBeingOpened, TestInAnotherBrowserTheLinkAsksForThePassword |
+| ORG-AC10 notices | TestANoticeOfTheServicesOwnPagesStaysThere |
+| ORG-AC29 an install | TestAnInstallHasNothingOfTheService: green now, and has to stay |
+| each drawn state, no script, keyboard | `e2e/accounts.spec.ts` |
+
+A rough build in a throwaway copy turned all green, three times with `-race`; none takes 8 s. 51 lines broken there one by one were each noticed.
+
+## For the builder
+
+- Stubs, `internal/service/signup.go`: `SignUp`, `Verify`, `SetPasswordByLink`, `SetEmailByLink`, `DropUnverified`; `ErrNotVerified`; `config.Hosted.Terms` (TERMS_VERSION). `UseLink` is gone: each link does its thing in the write that uses it. What a method answers with is read in that write too, not after it.
+- `CreateSession` refuses who waits. `DropUnverified` belongs in the hourly sweep.
+- `hostedDeps.now` is the clock of every count, cookie and link here. Links are made of BASE_URL, never of the request's host.
+- Whose sign-up it is has to be known before its email goes out: somebody may press "Send it again" as it arrives.
+- These guards ask for a line of yours (`Test change:`): question_test (`needNoQuestion`), look_test, visit_test, wiring_test, root_guard_test, layout_test with `sensitive=`, and in `internal/handler` name_test and templates_test; `docs/configuration.md` for TERMS_VERSION.
+
+## Questions, with my pick
+
+1. Which version of the terms is kept? Pick: a required setting, TERMS_VERSION.
+2. After a reset, who gets in while the email or the place is slowed down? Pick: the browser of the reset, for that account alone.
+3. An email that can't be sent is told on the page that waits, once the server has refused it. For "forgot" and another email the page can't say so: it would tell who has an account. Pick: the log alone there.
+4. The card for another email has a field "Current password", which is not drawn. Pick: yes, the epic asks for it.
+5. A link for another email opened where that account isn't signed in asks for the password. Pick: yes, as when signing up.
+6. An email needs a domain with a dot, as auth.signup.2 is drawn. Pick: everywhere an email is read.
