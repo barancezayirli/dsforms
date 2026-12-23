@@ -90,6 +90,14 @@ CREATE TABLE IF NOT EXISTS invites (
     until           DATETIME NOT NULL,
     UNIQUE (organization_id, email)
 );
+CREATE INDEX IF NOT EXISTS idx_invites_email ON invites(email);
+
+-- Who is out of an organization and whose address its forms may still write to.
+CREATE TABLE IF NOT EXISTS leavers (
+    organization_id TEXT NOT NULL REFERENCES organizations(id) ON DELETE CASCADE,
+    email           TEXT NOT NULL COLLATE NOCASE,
+    PRIMARY KEY (organization_id, email)
+);
 
 -- Whose a form or a waitlist is or was.
 CREATE TABLE IF NOT EXISTS addresses (
@@ -202,6 +210,15 @@ BEGIN
     DELETE FROM oauth_grants WHERE organization_id = OLD.organization_id AND user_id = OLD.user_id;
     DELETE FROM invites WHERE organization_id = OLD.organization_id AND (invited_by = OLD.user_id
         OR email = (SELECT username FROM users WHERE id = OLD.user_id));
+    INSERT OR IGNORE INTO leavers (organization_id, email)
+        SELECT OLD.organization_id, username FROM users WHERE id = OLD.user_id
+        AND EXISTS (SELECT 1 FROM organizations WHERE id = OLD.organization_id);
+END`,
+	// Whoever is back gets the messages again.
+	`CREATE TRIGGER members_back AFTER INSERT ON members
+BEGIN
+    DELETE FROM leavers WHERE organization_id = NEW.organization_id
+        AND email = (SELECT username FROM users WHERE id = NEW.user_id);
 END`,
 	`CREATE TRIGGER members_another_role AFTER UPDATE OF role ON members
 BEGIN

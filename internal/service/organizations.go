@@ -31,9 +31,14 @@ func scanOrganization(sc dbconn.RowScanner) (o Organization, err error) {
 // one they made that is on the first plan, or that was made there and got no other plan since,
 // also when another plan is the first one by now. It counts for whoever made it, not for who
 // owns it, and also after they left it.
+// The name is as ReadName gives it, or refused as it says.
 func (m *Main) CreateOrganization(name, userID string) (Organization, error) {
+	name, err := ReadName(name)
+	if err != nil {
+		return Organization{}, fmt.Errorf("create organization: %w", err)
+	}
 	o := Organization{ID: uuid.New().String(), Name: name, MadeBy: userID, MadeAt: m.now()}
-	err := m.write(func(tx *sql.Tx) error {
+	err = m.write(func(tx *sql.Tx) error {
 		err := tx.QueryRow("SELECT id FROM plans WHERE first = 1").Scan(&o.Plan)
 		if errors.Is(err, sql.ErrNoRows) {
 			return ErrNotOpen
@@ -73,8 +78,12 @@ func (m *Main) Organizations() ([]Organization, error) {
 	return out, nil
 }
 
-// RenameOrganization gives one another name. Two can have the same.
+// RenameOrganization gives one another name, as ReadName reads it. Two can have the same.
 func (m *Main) RenameOrganization(id, name string) error {
+	name, err := ReadName(name)
+	if err != nil {
+		return fmt.Errorf("rename organization: %w", err)
+	}
 	res, err := m.db.Exec("UPDATE organizations SET name = ? WHERE id = ?", name, id)
 	if err := changed(res, err, noOrganization(id)); err != nil {
 		return fmt.Errorf("rename organization: %w", err)
