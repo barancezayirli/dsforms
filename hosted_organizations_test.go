@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/barancezayirli/formward/internal/access"
 	"github.com/barancezayirli/formward/internal/plan"
@@ -195,6 +196,7 @@ func TestPressedTwiceItIsMadeOnce(t *testing.T) { // ORG-AC35, ORG-AC8
 			t.Errorf("ORG-AC35 it is answered %d", a.status)
 		}
 	}
+	h.later(11 * time.Second) // until then it is the button pressed twice (hosted_pressed_twice_test.go)
 	jon.lands(jon.post("/admin/organizations/new", name)).saysAll(t, "ORG-AC35 once more", freeOne)
 	areNow(t, "ORG-AC35 what he is in", h.organizationsOf(h.jon), []string{"Twice"})
 	must(t, jon.lands(jon.get("/admin/forms")), http.StatusOK).saysAll(t, "ORG-AC8", "Twice")

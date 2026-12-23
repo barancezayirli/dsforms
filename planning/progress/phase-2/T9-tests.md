@@ -34,7 +34,7 @@ The five picks of the first round were taken. No stubs. Red: `go test` of `./int
 | L7, L8 | `e2e/organizations.spec.ts`, measured: `drawnMembers` (lines, room, gaps, columns before and after a pick), `shadowOfTheList` (a step from one pixel to the next). At 1100 px as at 1280 only the long email may be cut |
 | agents beside organizations | `hosted_onward_test.go`: an app's question on each way to an organization, two tabs, who is out, a plan without agents, 50 apps; `internal/hosted/question_test.go`: which address is kept; `kept_test.go`: every cookie through one encoding; `e2e/accounts.spec.ts` |
 | Q6 | TestANoticeLooksAsWhatItSays in handler, the same after an action in hosted |
-| I2, M5 | TestWhateverEndsASessionEmptiesTheBrowser; handler `given_test.go` |
+| I2, M5; M6 | TestWhateverEndsASessionEmptiesTheBrowser; handler `given_test.go`; hosted_pressed_twice_test.go |
 | R | green now, and seen to fail with their line broken: TestARefusedInviteUsesUpNothing, TestAFullOrganizationUsesUpNoInvite, TestNoInviteLeadsToWhereOneIsAlready, TestTheBrowserForgetsAnInviteThatWasAnswered, TestAnInviteIsSentAgainOverThePlan; red: TestAnInviteThatEndsWhileTheAccountIsMade |
 
 - Remove and Take back of whoever or whatever is not there lead to the members' page as done, for any id; "Send again" and a role stay 404, and so does Leave for whoever is out before the request comes.

@@ -351,7 +351,7 @@ func TestJoinPressedTwice(t *testing.T) { // ORG-AC11
 		go joins()
 	}
 	for range 2 {
-		if a := support.Within(t, answersSoon, got, "the answer to a Join"); a.status != http.StatusOK || !isIn(rootOf(h.acme), a.path) && !strings.Contains(a.words, "already") && !strings.Contains(a.words, noMore) {
+		if a := support.Within(t, answersSoon, got, "the answer to a Join"); a.status != http.StatusOK || !isIn(rootOf(h.acme), a.path) {
 			t.Errorf("ORG-AC11 pressed twice, one ends at %s with %d: %.200q", a.path, a.status, a.words)
 		}
 	}
