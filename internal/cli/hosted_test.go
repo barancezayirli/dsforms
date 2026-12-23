@@ -411,8 +411,8 @@ func TestACommandForPlansWithoutItsDatabase(t *testing.T) { // ORG-AC29, E15
 
 // TestTheCommandsOfAnInstallOnTheHostedService refuse in one sentence: people, tokens and
 // copies are not in an install's file there, and opening that would make one, with a first
-// admin whose password everybody knows. T11 and T13 give them what they do there.
-func TestTheCommandsOfAnInstallOnTheHostedService(t *testing.T) { // ORG-AC29
+// admin whose password everybody knows. T13 gives "backup" what it does there.
+func TestTheCommandsOfAnInstallOnTheHostedService(t *testing.T) { // ORG-AC29, ORG-AC15
 	in := newInstall(t)
 	real := resolve
 	t.Cleanup(func() { resolve = real })
@@ -439,6 +439,10 @@ func TestTheCommandsOfAnInstallOnTheHostedService(t *testing.T) { // ORG-AC29
 			if !strings.HasPrefix(errOut, "Error: ") || !strings.HasSuffix(errOut, ".\n") || strings.Count(errOut, "\n") != 1 ||
 				!strings.Contains(errOut, "formward "+args[0]) || !strings.Contains(errOut, "hosted service") {
 				t.Errorf("ORG-AC29 %s: %q says %q, want one sentence with the command and the hosted service in it", what, args, errOut)
+			}
+			// A token is of one organization, and made by whoever it is of.
+			if args[0] == "token" && (!strings.Contains(errOut, "API tokens") || !strings.Contains(errOut, "organization")) {
+				t.Errorf("ORG-AC15 %q says %q, want that a token is made on the page API tokens of an organization", args, errOut)
 			}
 		}
 		if after := dirstate.Of(t, filepath.Dir(in.path)) + dirstate.Of(t, h.dir); after != before {
