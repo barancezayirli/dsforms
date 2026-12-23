@@ -11,6 +11,7 @@ export { expect } from '@playwright/test';
 export interface Apps {
   /**
    * The built program, one per worker, for the tests that only read. One that adds to it fails: it uses `ownApp`.
+   * It is filled by `seed` before the first of them, so that none finds more or less in it than another.
    * It alone has a mail server, which never answers, so the email that `seed` sends is on its way in every test.
    */
   app: App;
@@ -170,23 +171,23 @@ function watch(browser: Browser): Watching {
  *
  * `page.goto('/admin')` goes to `app`.
  */
-export const test = base.extend<{ watched: void; unchanged: void; allowed: Set<number> } & Allows & Own, Apps & { watching: Watching; shared: Shared }>({
+export const test = base.extend<{ watched: void; unchanged: void; allowed: Set<number> } & Allows & Own, Apps & { watching: Watching; shared: Shared; appAndSeed: { app: App; d: Seeded } }>({
   shared: [async ({}, use) => use(new Map()), { scope: 'worker' }],
-  app: [async ({ shared }, use) => {
+  appAndSeed: [async ({ shared }, use) => {
     const mail = await silentMail();
     try {
-      await run((app) => share(app, shared, use), mail);
+      await run(async (app) => {
+        const d = await seed(app);
+        keepUnread(app);
+        await share(app, shared, () => use({ app, d }));
+      }, mail);
     } finally {
       await mail.stop();
     }
   }, { scope: 'worker' }],
+  app: [async ({ appAndSeed }, use) => use(appAndSeed.app), { scope: 'worker' }],
   emptyApp: [async ({ shared }, use) => run((app) => share(app, shared, use)), { scope: 'worker' }],
-  seeded: [async ({ app, shared }, use) => {
-    const made = await seed(app);
-    keepUnread(app);
-    shared.set(app, contents(app));
-    await use(made);
-  }, { scope: 'worker' }],
+  seeded: [async ({ appAndSeed }, use) => use(appAndSeed.d), { scope: 'worker' }],
   full: [async ({ shared, playwright }, use) => run(async (app) => {
     const request = await playwright.request.newContext({ baseURL: app.url });
     await request.post('/admin/login', { form: { username: 'admin', password: 'admin' }, maxRedirects: 0 });

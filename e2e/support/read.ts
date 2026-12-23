@@ -110,7 +110,9 @@ export const focused = (page: Page) =>
       return s.outlineStyle !== 'none' && parseFloat(s.outlineWidth) >= 1;
     }) ?? (search && / 0px 0px 0px 2px/.test(getComputedStyle(search).boxShadow) ? search : undefined);
     const box = (outlined ?? el).getBoundingClientRect();
-    const at = document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2);
+    // The window follows the caret of a high field, and not the whole of it.
+    const [top, bottom] = el.matches('textarea') ? [Math.max(0, box.top), Math.min(innerHeight, box.bottom)] : [box.top, box.bottom];
+    const at = document.elementFromPoint(box.x + box.width / 2, (top + bottom) / 2);
     const inSight = !!at && (el.contains(at) || at.contains(el) || !!el.closest('label')?.contains(at));
     return {
       name,

@@ -1,12 +1,13 @@
 import type { Locator, Page } from '@playwright/test';
 import type { App } from './support/app.ts';
 import { inFront, tooPale } from './support/drawn.ts';
-import { brokenWords, expectAccessible, expectFitForAFinger, expectNoSidewaysScroll, narrow, phone, pushedSideways, stickOut, tablet, wide } from './support/expect.ts';
+import { brokenWords, expectAccessible, expectFitForAFinger, expectNoSidewaysScroll, headApart, narrow, phone, pushedSideways, stickOut, tablet, wide } from './support/expect.ts';
 import { everywhere, type Full } from './support/full.ts';
+import { byKeyboard } from './support/keyboard.ts';
 import { menuButton } from './support/menu.ts';
 import { open, openState } from './support/open.ts';
 import { everything, pages, type At, type State } from './support/pages.ts';
-import { focused, themeOf } from './support/read.ts';
+import { themeOf } from './support/read.ts';
 import { seed } from './support/seed.ts';
 import { signIn } from './support/signin.ts';
 import { expect, inOwnApp, test } from './support/test.ts';
@@ -49,41 +50,6 @@ const tables = (page: Page, part: string) =>
   page.locator(part).first().evaluate((el) =>
     [...el.querySelectorAll('table')].filter((t) => t.checkVisibility() && (t.tHead?.checkVisibility() || [...t.tBodies[0]!.rows].some((r) => getComputedStyle(r).display === 'table-row'))).map((t) => t.className));
 
-/**
- * Goes through a part of the page with Tab, and says what had the focus and did not show it, and what never had it. A
- * long list is left after 60 stops: its rows are alike.
- */
-async function byKeyboard(page: Page, part: string): Promise<string[]> {
-  const from = page.locator(part).first();
-  await page.emulateMedia({ reducedMotion: 'reduce' }); // The window follows the focus at once.
-  await from.evaluate((el: HTMLElement) => {
-    el.tabIndex = -1;
-    el.focus();
-  });
-  const wrong: string[] = [];
-  let stops = 0;
-  for (; stops < 60; stops++) {
-    await page.keyboard.press('Tab');
-    const goesOn = await from.evaluate((el) => {
-      const at = document.activeElement!;
-      if (!el.contains(at) || at === el || at.hasAttribute('data-passed')) return false;
-      at.setAttribute('data-passed', '');
-      return true;
-    });
-    if (!goesOn) break;
-    const at = await focused(page);
-    if (!at.shown) wrong.push(`"${at.name.slice(0, 60)}" has the focus, and that can not be seen`);
-  }
-  if (stops < 60) {
-    wrong.push(...(await from.evaluate((el) =>
-      [...el.querySelectorAll<HTMLInputElement>('a[href], button, select, textarea, input, summary')]
-        // One of a set of choices has the focus for all, and the arrows go to the others.
-        .filter((c) => c.checkVisibility({ visibilityProperty: true }) && c.tabIndex >= 0 && !c.matches(':disabled, [data-passed]') && !(c.type === 'radio' && el.querySelector(`[data-passed][name="${c.name}"]`)))
-        .map((c) => `"${(c.getAttribute('aria-label') || c.textContent || c.name).trim().slice(0, 60)}" is never reached`))));
-  }
-  return wrong;
-}
-
 /** Looks at an open state in every way, and says all that is wrong with it, each with the width and the look. */
 async function look(at: At, state: State): Promise<string[]> {
   const { page } = at;
@@ -100,6 +66,7 @@ async function look(at: At, state: State): Promise<string[]> {
     const holds = async (what: string, check: Promise<void>) => check.catch((e: Error) => note(what, [e.message]));
 
     await holds('GRD-AC31, wider than the window', expectNoSidewaysScroll(page));
+    note('GRD-R12, the buttons of the head are apart', await headApart(page));
     note('GRD-AC31, cut or scrolled by itself', await pushedSideways(page.locator(part)));
     if (width <= phone.width) {
       note('GRD-AC31, words out of their place', await stickOut(page.locator(part)));
@@ -118,11 +85,13 @@ async function look(at: At, state: State): Promise<string[]> {
     }
     await holds('GRD-R12, not accessible', expectAccessible(page, { contrast: false }));
   }
-  // Last, since it moves the focus.
-  const width = state.widths?.[0] ?? wide.width;
-  await page.setViewportSize({ width, height: 1600 });
-  if (state.again) await openState(at, state);
-  wrong.push(...(await byKeyboard(page, state.frame ? 'body' : await inFront(page))).map((one) => `${width} px, GRD-R12, with the keyboard: ${one}`));
+  // Last, since it moves the focus. In a low window, so that the page has to follow it, down and up.
+  for (const size of [{ ...wide, height: 600 }, phone]) {
+    if (state.widths && !state.widths.includes(size.width)) continue;
+    await page.setViewportSize(size);
+    if (state.again) await openState(at, state);
+    wrong.push(...(await byKeyboard(page, state.frame ? 'body' : await inFront(page))).map((one) => `${size.width} px, GRD-R12, with the keyboard: ${one}`));
+  }
   return wrong;
 }
 
@@ -200,6 +169,18 @@ test.describe('in a busy app, on a phone', () => {
       }), parts);
       expect(wrong).toEqual([]);
     });
+
+    test(`GRD-AC32, GRD-R12: ${name}: at 390 and 320 a finger has 44 px for each action of an entry, no word is broken inside, and the ring of the focus runs through no words`, async ({ page, full }) => {
+      await signIn(page);
+      await page.goto(path(full.d));
+      const wrong: string[] = [];
+      for (const size of [phone, narrow]) {
+        await page.setViewportSize(size);
+        await expectFitForAFinger(main(page), { more: ['select'], atLeast: 1 }).catch((e: Error) => wrong.push(`${size.width} px, a finger: ${e.message}`));
+        for (const [what, found] of [['a word', await brokenWords(main(page))], ['the keyboard', await byKeyboard(page, 'main')]] as const) wrong.push(...found.map((one) => `${size.width} px, ${what}: ${one}`));
+      }
+      expect(wrong).toEqual([]);
+    });
   }
 
   test('GRD-R11: a message opened over its list fits, and its close, reply and delete buttons are in view, from its top to its end', async ({ page, full: { d } }) => {
@@ -272,20 +253,23 @@ test.describe('GRD-R12: the head of the page and the focus', () => {
 
   for (const [name, path] of Object.entries(heads)) {
     for (const menu of ['narrow', 'wide'] as const) {
-      test(`${name}, with the ${menu} menu: at ${room} px and wider the head is one row that stays, below that it scrolls away, and it never covers what has the focus`, async ({ page, full: { d } }) => {
+      test(`${name}, with the ${menu} menu: at ${room} px and wider the head is one row that stays, below that it scrolls away, its buttons stay together, and it never covers what has the focus`, async ({ page, full: { d } }) => {
         await page.emulateMedia({ reducedMotion: 'reduce' });
         await page.setViewportSize({ ...wide, height: 500 });
         await signIn(page);
         await page.goto(path(d));
         const column = () => page.locator('.main').evaluate((el) => el.getBoundingClientRect().width);
         const beside = async () => page.viewportSize()!.width - (await column());
-        const isNarrow = (await beside()) < 150;
-        if (isNarrow !== (menu === 'narrow')) await menuButton(page).click();
-        await expect.poll(async () => (await beside()) < 150, { message: `the menu is ${menu}` }).toBe(menu === 'narrow');
+        // Chosen by hand either way, so that the menu keeps its width at every width of the window.
+        for (const want of menu === 'narrow' ? ['narrow'] : ['narrow', 'wide']) {
+          await menuButton(page).click();
+          await expect.poll(async () => (await beside()) < 150, { message: `the menu is ${want}` }).toBe(want === 'narrow');
+        }
         const menuWidth = await beside();
 
         const wrong: string[] = [];
-        for (const wanted of [room - 1, room, 860, 1028]) {
+        for (const wanted of [448, 560, room - 1, room, 860, 1028]) {
+          if (wanted + menuWidth <= 640) continue; // a phone, which has no menu beside the page
           await page.setViewportSize({ width: Math.round(wanted + menuWidth), height: 500 });
           expect(Math.round(await column()), 'the main column is as wide as the test wants it').toBe(wanted);
           const say = (what: string) => wrong.push(`main column of ${wanted} px: ${what}`);
@@ -293,27 +277,11 @@ test.describe('GRD-R12: the head of the page and the focus', () => {
           const middles = await head(page).evaluate((el) =>
             [...el.querySelectorAll('a, button, input')].filter((c) => c.checkVisibility()).map((c) => c.getBoundingClientRect()).map((r) => (r.top + r.bottom) / 2));
           expect(middles.length, 'buttons in the head').toBeGreaterThan(1);
+          for (const one of await headApart(page)) say(`the buttons of the head are apart: ${one}`);
           if (wanted >= room && Math.max(...middles) - Math.min(...middles) > 4) say(`the head has more than one row: ${middles.map(Math.round)}`);
 
           // Down with Tab, and up again, where what comes into sight comes from under the head.
-          for (const key of ['Tab', 'Shift+Tab']) {
-            await page.locator('.content').evaluate((el, last) => {
-              const all = [...el.querySelectorAll<HTMLElement>('a[href], button, input, select')].filter((c) => c.checkVisibility() && !c.matches(':disabled'));
-              (last ? all.at(-1)! : all[0]!).focus();
-            }, key === 'Shift+Tab');
-            for (let i = 0; i < 45; i++) {
-              await page.keyboard.press(key);
-              const covered = await page.evaluate(() => {
-                const at = document.activeElement!;
-                const over = document.querySelector('header.header')!;
-                if (over.contains(at) || !over.parentElement!.contains(at)) return null;
-                const [a, h] = [(at.closest('.field-tick') ?? at).getBoundingClientRect(), over.getBoundingClientRect()];
-                return a.top < h.bottom - 1 && a.bottom > h.top && h.bottom > 0 ? `"${(at.getAttribute('aria-label') || at.textContent || '').trim().slice(0, 40)}" at ${Math.round(a.top)}, the head ends at ${Math.round(h.bottom)}` : '';
-              });
-              if (covered === null) break;
-              if (covered) say(`with ${key}, under the head: ${covered}`);
-            }
-          }
+          for (const one of await byKeyboard(page, 'main')) say(one);
           await page.evaluate(() => scrollTo({ top: document.documentElement.scrollHeight, behavior: 'instant' }));
           const { top, bottom } = await head(page).evaluate((el) => el.getBoundingClientRect());
           if (wanted >= room ? Math.round(top) !== 0 : bottom > 0) say(`scrolled down, the head stands from ${Math.round(top)} to ${Math.round(bottom)}`);

@@ -1,5 +1,6 @@
 import { contrast, tooPale } from './support/drawn.ts';
-import { brokenWords, expectAccessible, expectNoSidewaysScroll } from './support/expect.ts';
+import { brokenWords, expectAccessible, expectFitForAFinger, expectNoSidewaysScroll } from './support/expect.ts';
+import { byKeyboard } from './support/keyboard.ts';
 import { noApp } from './support/harness.ts';
 import { seed } from './support/seed.ts';
 import { signIn } from './support/signin.ts';
@@ -145,6 +146,49 @@ test.describe('brokenWords', () => {
       await at.setContent(page);
       const found = await brokenWords(at.locator('main'));
       expect(found.map((f) => /"(.*?)"/.exec(f)![1])).toEqual(words);
+    });
+  }
+});
+
+test.describe('expectFitForAFinger', () => {
+  const doc = (body: string) => `<!doctype html><title>t</title><style>body { margin: 20px; font: 16px/20px sans-serif } button { border: 0; padding: 0 } a { display: block; width: 120px } p { margin: 0 }</style><main>${body}</main>`;
+  test.use({ baseURL: noApp, viewport: { width: 390, height: 800 } });
+  for (const [what, body, wrong] of [
+    ['a round button of 44 px', '<button style="width:44px;height:44px;border-radius:50%">x</button>', null],
+    ['one of 40 px', '<button style="width:40px;height:44px">Narrow</button>', /Narrow.*40 by 44/],
+    ['a name with room around it', '<a href="#a" style="padding:12px 0">Name</a>', null],
+    ['the same with a line over a part of that room', '<a href="#a" style="padding:12px 0">Name</a><p style="position:relative;margin-top:-12px">name@example.com</p>', /Name.*120 by 44, and in its middle a press hits 3\d/],
+    ['the same where the line lets a press through', '<a href="#a" style="padding:12px 0">Name</a><p style="position:relative;margin-top:-12px;pointer-events:none">name@example.com</p>', null],
+    ['one far down the page', '<p style="height:3000px"></p><button style="width:60px;height:44px">Far</button>', null],
+  ] as const) {
+    test(`GRD-AC32: ${what} ${wrong ? 'is too small, by what a press hits' : 'fits'}`, async ({ page }) => {
+      await page.setContent(doc(body));
+      const check = expectFitForAFinger(page.locator('main'), { atLeast: 1 });
+      if (wrong) await expect(check).rejects.toThrow(wrong);
+      else await check;
+    });
+  }
+});
+
+test.describe('byKeyboard', () => {
+  const doc = (body: string, style = '') => `<!doctype html><title>t</title><style>body { margin: 0; font: 16px/20px sans-serif } :focus-visible { outline: 2px solid #06c; outline-offset: 2px } button { display: block; margin: 20px } .header { position: sticky; top: 0; height: 60px; background: #eee } ${style}</style><div><header class="header">Head</header><main>${body}</main></div>`;
+  const many = Array.from({ length: 30 }, (_, i) => `<button>Number ${i}</button>`).join('');
+  test.use({ baseURL: noApp, viewport: { width: 800, height: 400 } });
+  for (const [what, page, wrong] of [
+    ['room for the head and the ring', doc(many, 'html { scroll-padding-top: 64px }'), null],
+    ['room for the head alone', doc(many, 'html { scroll-padding-top: 60px }'), /^Shift\+Tab: "Number \d+" is under the head, with its ring, by 4 px$/],
+    ['no room for the head', doc(many), /^Shift\+Tab: "Number \d+" /],
+    ['a ring beside the words around it', doc('<button>Save</button><p>Saved today</p>'), null],
+    ['a ring through the words beside it', doc('<button style="margin-bottom:-6px">Save</button><p style="margin:0 20px">Saved today</p>'), /^(Shift\+)?Tab: "Save" has a ring through "Saved today"$/],
+    ['one that shows no ring', doc('<button style="outline:0">Save</button>'), /^(Shift\+)?Tab: "Save" has the focus, and that can not be seen$/],
+    ['one that Tab passes by', doc('<div inert><button>Lost</button></div><button>Save</button>'), /^"Lost" is never reached$/],
+  ] as const) {
+    test(`GRD-R12: ${what}: ${wrong ? 'named' : 'nothing is wrong'}`, async ({ page: at }) => {
+      await at.setContent(page);
+      const found = await byKeyboard(at, 'main');
+      if (!wrong) expect(found).toEqual([]);
+      else expect(found.length).toBeGreaterThan(0);
+      for (const one of found) expect(one).toMatch(wrong!);
     });
   }
 });

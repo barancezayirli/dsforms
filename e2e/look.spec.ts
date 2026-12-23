@@ -56,6 +56,8 @@ test.describe('GRD-AC30: a page follows the device, also while it is open, with 
     expect(await themeOf(page), 'the device switched to light, no reload').toBe('light');
     await page.emulateMedia({ colorScheme: 'dark' });
     expect(await themeOf(page), 'and back to dark').toBe('dark');
+    // Nothing listens to a key of ours without the script, so no page names one (T16).
+    expect(await page.locator('body').innerText(), 'a key that does nothing').not.toMatch(/⌘|Ctrl/);
   });
 });
 
@@ -69,6 +71,13 @@ test('GRD-AC17: a wrong password is said above the fields, and the keyboard goes
   await expect(page.getByLabel('Password')).toBeFocused();
   await page.keyboard.press('Tab');
   await expect(page.getByRole('button', { name: 'Log in' })).toBeFocused();
+});
+
+test('T16: with the script the search field names the key that goes to it, and the key does', async ({ page }) => {
+  await signIn(page);
+  await expect(page.getByText('⌘K')).toBeVisible();
+  await page.keyboard.press('ControlOrMeta+k');
+  await expect(page.getByRole('searchbox')).toBeFocused();
 });
 
 test.describe('the frame around every page', () => {

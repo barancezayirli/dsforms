@@ -76,6 +76,13 @@ export async function fill(app: App, asking: Asking): Promise<Full> {
     // One that scored less than it takes, and one from before scores were kept.
     db.prepare('UPDATE submissions SET spam_score = 5 WHERE id = ?').run(find("data LIKE '%person1@example.com%'"));
     db.prepare('UPDATE submissions SET spam_score = 0, held_threshold = 0 WHERE id = ?').run(find("data LIKE '%person2@example.com%'"));
+    // Each at a time of its own, so that it is always the same ones that stand first. The held ones are up to 3 hours old.
+    const at = db.prepare("UPDATE submissions SET created_at = datetime('now', ?), held_at = CASE WHEN is_held THEN datetime('now', ?) ELSE held_at END WHERE form_id = ? AND data LIKE ?");
+    const came = (minutes: number, words: string) => at.run(`-${minutes} minutes`, `-${minutes} minutes`, busy, `%${words}%`);
+    for (const words of ['hidden@example.com', 'from nobody', 'restored@example.com']) came(1, words);
+    for (let i = 0; i < 52; i++) came(i + 2, `person${i}@example.com`);
+    came(1, 'worst@example.com');
+    for (let i = 0; i < 26; i++) came(7 * i + 5, `seller${i}@example.com`);
     return {
       ...d,
       busy: { id: busy },

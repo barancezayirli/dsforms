@@ -48,19 +48,55 @@ export async function expectAccessible(page: Page, { except, contrast = true }: 
   }
 }
 
-/** Every link, button and choice in a part of the page, and what `more` selects, is 44 px high and wide, as a finger needs. */
+/**
+ * Every link, button and choice in a part of the page, and what `more` selects, has a place for a finger: a press
+ * anywhere in some circle of 44 px hits it. So what stands over a part of it, as the line under a name, counts.
+ */
 export async function expectFitForAFinger(part: Locator, { more = [], atLeast = 6 }: { more?: string[]; atLeast?: number } = {}): Promise<void> {
   const { small, looked } = await part.evaluate((el, more) => {
     // A choice is pressed on its label, which is drawn in its place. A link within a sentence is as high as its line.
     const inSentence = (el: HTMLElement) => el.tagName === 'A' && getComputedStyle(el).display === 'inline' && el.parentElement!.textContent!.trim() !== el.textContent!.trim();
-    const all = [...el.querySelectorAll<HTMLElement>(['a[href]', 'button', 'summary', 'label:has(input)', ...more].join())].filter((el) => el.checkVisibility() && !inSentence(el));
-    const boxes = all.map((el) => ({ name: (el.getAttribute('aria-label') || el.textContent || '').replace(/\s+/g, ' ').trim(), box: el.getBoundingClientRect() }));
-    const few = boxes.filter(({ box }) => box.width < 43.5 || box.height < 43.5);
-    return { looked: all.length, small: few.map(({ name, box }) => `"${name}": ${Math.round(box.width)} by ${Math.round(box.height)}`) };
+    const all = [...el.querySelectorAll<HTMLElement>(['a[href]', 'button', 'summary', 'label:has(input)', ...more].join())].filter((el) => el.checkVisibility({ visibilityProperty: true }) && !inSentence(el));
+    const small: string[] = [];
+    const around = Array.from({ length: 16 }, (_, i) => [21.5 * Math.cos((i * Math.PI) / 8), 21.5 * Math.sin((i * Math.PI) / 8)] as const);
+    for (const what of all) {
+      let box = what.getBoundingClientRect();
+      const scrolled = [...function* () { for (let p = what.parentElement; p; p = p.parentElement) yield [p, p.scrollTop] as const; }()];
+      if (box.top < 0 || box.bottom > innerHeight) {
+        what.scrollIntoView({ block: 'center', behavior: 'instant' });
+        box = what.getBoundingClientRect();
+      }
+      const hits = (x: number, y: number) => {
+        const at = document.elementFromPoint(x, y);
+        return !!at && (what.contains(at) || (at as HTMLElement).closest('label') === what);
+      };
+      const middle = { x: (box.left + box.right) / 2, y: (box.top + box.bottom) / 2 };
+      const holds = (x: number, y: number) => hits(x, y) && around.every(([dx, dy]) => hits(x + dx, y + dy));
+      let fits = box.width > 43 && box.height > 43 && holds(middle.x, middle.y);
+      for (let y = box.top + 21.5; !fits && y <= box.bottom - 21.5; y += 1) for (let x = box.left + 21.5; !fits && x <= box.right - 21.5; x += 4) fits = holds(x, y);
+      if (!fits) {
+        let [up, down] = [0, 0];
+        for (let y = box.top; y < box.bottom; y += 1) if (hits(middle.x, y + 0.5)) [up, down] = [up || y, y + 1];
+        small.push(`"${(what.getAttribute('aria-label') || what.textContent || '').replace(/\s+/g, ' ').trim().slice(0, 60)}": ${Math.round(box.width)} by ${Math.round(box.height)}, and in its middle a press hits ${Math.round(down - up)} of the height`);
+      }
+      for (const [p, top] of scrolled) if (p.scrollTop !== top) p.scrollTo({ top, behavior: 'instant' });
+    }
+    return { looked: all.length, small };
   }, more);
   expect(looked, 'links and buttons found').toBeGreaterThanOrEqual(atLeast);
   expect(small).toEqual([]);
 }
+
+/** The buttons in the head of a page that stand on more than one row, though there is room for all of them on one. */
+export const headApart = (page: Page) =>
+  page.locator('.header-actions').evaluateAll((all) =>
+    all.flatMap((actions) => {
+      const buttons = [...actions.querySelectorAll<HTMLElement>('.btn')].filter((b) => b.checkVisibility()).map((b) => ({ name: b.textContent!.trim() || b.getAttribute('aria-label'), box: b.getBoundingClientRect() }));
+      const gap = parseFloat(getComputedStyle(actions).columnGap) || 0;
+      const needs = buttons.reduce((sum, { box }) => sum + box.width + gap, -gap);
+      const rows = new Set(buttons.map(({ box }) => Math.round((box.top + box.bottom) / 2)));
+      return rows.size > 1 && needs <= actions.clientWidth ? [`${buttons.map(({ name, box }) => `"${name}" at ${Math.round(box.top)}`).join(', ')}: ${Math.round(needs)} px of ${actions.clientWidth}`] : [];
+    }));
 
 /** What scrolls sideways inside a part of the page, or is cut at its edge without "…". A field moves its own text along. */
 export const pushedSideways = (part: Locator) =>
@@ -112,7 +148,13 @@ export const brokenWords = (part: Locator) =>
       while (['inline', 'contents'].includes(getComputedStyle(block).display)) block = block.parentElement!;
       const style = getComputedStyle(block);
       const own = block.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
-      const half = (block.closest('tr, .card-form, .recent-row, .rule-allowed, .card') ?? el).getBoundingClientRect().width / 2;
+      const entry = block.closest('tr, .card-form, .recent-row, .rule-allowed');
+      const around = entry ?? block.closest('.card, .drawer') ?? el;
+      const pads = (el: Element) => parseFloat(getComputedStyle(el).paddingLeft) + parseFloat(getComputedStyle(el).paddingRight);
+      const half = around.getBoundingClientRect().width / 2;
+      // What stands beside its label may go to a line of its own, under it.
+      const pair = block.closest('.field-grid');
+      const wholeLine = !entry && pair ? pair.clientWidth - pads(pair) : own;
       const pieces = (from: number, length: number) => {
         const range = document.createRange();
         range.setStart(node!, from);
@@ -122,7 +164,7 @@ export const brokenWords = (part: Locator) =>
       const long = (all: DOMRect[]) => all.reduce((sum, r) => sum + r.width, 0);
       for (const { 0: whole, index } of text.matchAll(/\S+/g)) {
         const plain = /^[\p{L}\p{M}\p{N}'\u2019.,;:!?()\u201c\u201d]+$/u.test(whole) && !/[.:]\S/.test(whole);
-        if (long(pieces(index, whole.length)) > (plain ? Math.max(own, half) : own)) continue;
+        if (long(pieces(index, whole.length)) > Math.max(own, plain ? half : 0, wholeLine)) continue;
         // A line may end after a hyphen or a slash.
         for (const { 0: word, index: at } of whole.matchAll(/[^\-\/?\u2010-\u2014]+/g)) {
           const seen = pieces(index + at, word.length);

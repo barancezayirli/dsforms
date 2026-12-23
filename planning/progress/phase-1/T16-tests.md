@@ -14,23 +14,21 @@ No stub. Every red is on the program as it is; each green case went red on a bro
 | AC33 | e2e/helpers.spec.ts, `tooPale` (support/drawn.ts) on pages made by hand | green |
 | T16-AC1 | moved_test.go | green |
 
-R13, the menu without a script: e2e/look.spec.ts has it already (green).
+## For the builder (built since)
+1. The search field's edge, 1.17 and 1.74 to 1. 2. The ring of a name in the inbox at 390, through the date. 3. "Change it now" under the head beside a long form name.
+4. No "Formward" on the pages without a menu from 641 to 860. 5. "Copy" without a script.
 
-## For the builder
-1. AC33: the edge of the search field in the header is 1.17 to 1 in light and 1.74 in dark; 3 is needed. `--field` instead of `--edge`; on paper it is 2.87 in light, so
-   the box needs the sheet inside and a slightly darker edge. "the frame" and "the menu, narrow".
-2. AC33, focused row: at 390 the ring of a name in the inbox runs through the address and the date (`.list-inbox a.person-name` in static/inbox.css is made bigger for a
-   finger by padding, and the ring goes around that). Keep the 44 px, and draw the ring around the words. "form, the focus in a row".
-3. R12, keyboard: with a form name of 200 letters the header is two rows high and covers "Change it now" when it gets the focus at 1280 (`scroll-padding-top: 82px`).
-   Five states of "form, …".
-4. AC31: from 641 to 860 wide the pages without a menu lose the word Formward: `body:not(.rail-manual)` sets `--side-text: none`, meant for the menu.
-5. AC35: without a script "Copy" and "Copy snippet" are there and do nothing. Hidden without it, as `data-js` does; the address can be selected.
-
-## Second round, after the build
-- Red, AC32: no word is broken inside on a phone where it would fit (`brokenWords`, asked of every page and state at 390 and 320). Two: "just now" beside a long form name
-  in the quarantine (`.list-held .cell-form`), and "Authorization:" at 320 beside "Send it as", once a token is made.
-- Green, each red on four breaks: the head at a main column of 699, 700, 860 and 1028 px, with both menus: one row that stays, or it scrolls away; never over the focus.
-- What tests share is read-only: a message opened there stays new (a trigger in the app's data), and a test that changes anything in it fails (support/test.ts).
+## Second round, after the build and its review (W1 to W7)
+Asked of every page and state in every-page.spec.ts, and of all 15 lists at 390 and 320. All red but the last two:
+- W1 `expectFitForAFinger`: a circle of 44 px that a press hits (elementFromPoint). Names in the inbox 33 to 35 high, in the quarantine 37, "Create a form" 33.
+- W2 `byKeyboard` (support/keyboard.ts): no ring through words: a long name and its date, "review them" and the number over it, "Create a form", and "Remove" of the
+  signups and the date at a main column of 448.
+- W3 the same walk, back with Shift+Tab: nothing with the focus, its ring too, is under the head: 1 to 3 px in Chromium. And in the panel "New token" the choices go under
+  its bar at 390.
+- W4, W5 `brokenWords`: "just now", "12m" and "1h" in the quarantine; an address beside its label that would fit on a line of its own (messages, a held one, a new token).
+- W6 `headApart`: "Settings" and "Write to everyone" stand alone at a main column of 448 and 560. W7: look.spec.ts, no page names a key without the script.
+- Green, red on four breaks: at a main column of 700 px and wider the head is one row that stays, below that it scrolls away.
+- What tests share is filled before the first of them and read-only: a message opened there stays new, and a test that changes anything in it fails (support/test.ts).
 
 ## For who adds a page, a state or an action
 - A page: `pages` (its route), with its template in `templates`. A state: `states`, with `data` for the app it needs: `full` is a busy app (support/full.ts), read only.
