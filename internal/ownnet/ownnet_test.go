@@ -8,6 +8,7 @@ import (
 	"net"
 	"net/http"
 	"slices"
+	"strings"
 	"syscall"
 	"testing"
 	"time"
@@ -105,5 +106,23 @@ func TestANetworkOfOnesOwn(t *testing.T) { // ORG-AC28
 		if _, err := n.Connect(d, ctx, "tcp", "9.9.9.9:80"); !errors.Is(err, context.DeadlineExceeded) {
 			t.Errorf("a lost connection with a %s ends in %v", how, err)
 		}
+	}
+}
+
+// TestTheSystemsResolverKnowsTheseNames: each style alone, both, and none.
+func TestTheSystemsResolverKnowsTheseNames(t *testing.T) { // ORG-AC28
+	t.Parallel()
+	n := New(t)
+	for name, addresses := range map[string]string{"old.example": "8.8.8.8", "new.example": "2606:4700:4700::1111", "both.example": "1.1.1.1 ::1"} {
+		n.Name(name, addresses)
+		got, err := n.Resolver().LookupHost(context.Background(), name)
+		slices.Sort(got)
+		if err != nil || strings.Join(got, " ") != addresses {
+			t.Errorf("%s has %q, %v, want %s", name, got, err, addresses)
+		}
+	}
+	var unknown *net.DNSError
+	if _, err := n.Resolver().LookupHost(context.Background(), "nobody.example"); !errors.As(err, &unknown) || !unknown.IsNotFound {
+		t.Errorf("an unknown name gives %v", err)
 	}
 }

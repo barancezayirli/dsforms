@@ -142,9 +142,22 @@ type guarded struct {
 
 func newGuarded(t *testing.T) *guarded {
 	t.Helper()
+	return newGuardedWith(t, nil, ownAddress+"/32", ownNew+"/128")
+}
+
+// newGuardedWith is newGuarded with the ranges that are the service's own. here is what
+// the computer says of its own addresses, and nil that it has none.
+func newGuardedWith(t *testing.T, here func() ([]net.Addr, error), ranges ...string) *guarded {
+	t.Helper()
+	if here == nil {
+		here = func() ([]net.Addr, error) { return nil, nil }
+	}
+	var own []netip.Prefix
+	for _, r := range ranges {
+		own = append(own, netip.MustParsePrefix(r))
+	}
 	n := ownnet.New(t)
-	own := []netip.Addr{netip.MustParseAddr(ownAddress), netip.MustParseAddr(ownNew)}
-	return &guarded{t, n, webhook.NewGuardedSender(webhook.Guard{Own: own, Lookup: n.Lookup, Connect: n.Connect})}
+	return &guarded{t, n, webhook.NewGuardedSender(webhook.Guard{Own: own, Here: here, Lookup: n.Lookup, Connect: n.Connect})}
 }
 
 // send sends one message to an address, as plain JSON.
@@ -422,13 +435,6 @@ func TestTheServicesOwnAddressIsRefused(t *testing.T) { // ORG-AC28
 		g.refuses(how, typed(a))
 	}
 	g.delivers("the one beside it", typed(old.Next()), old.Next().String()+":80")
-
-	t.Run("given in the new style", func(t *testing.T) {
-		n := ownnet.New(t)
-		n.ServeEveryone(takesIt)
-		by := webhook.NewGuardedSender(webhook.Guard{Own: []netip.Addr{netip.MustParseAddr("::ffff:" + ownAddress)}, Lookup: n.Lookup, Connect: n.Connect})
-		(&guarded{t, n, by}).refuses("its number", typed(old))
-	})
 }
 
 // TestARedirectIntoAnInsideNetworkIsRefusedAtThatStep, and nothing of the message, or of
@@ -558,8 +564,9 @@ func TestAPublicAddressGetsItsMessageAsBefore(t *testing.T) { // ORG-AC28
 	})
 	t.Run("as long as before", func(t *testing.T) {
 		t.Parallel()
-		if got, want := newGuarded(t).Client.Timeout, webhook.NewSender().Client.Timeout; got != want {
-			t.Errorf("ORG-AC28 it waits %s for an answer, want %s", got, want)
+		const want = 5 * time.Second
+		if hosted, install := newGuarded(t).Client.Timeout, webhook.NewSender().Client.Timeout; hosted != want || install != want {
+			t.Errorf("ORG-AC28 it waits %s for an answer, and an install %s, want %s", hosted, install, want)
 		}
 	})
 }

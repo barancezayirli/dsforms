@@ -39,7 +39,7 @@ func hostedSender(t *testing.T) (*webhook.Sender, *ownnet.Net) {
 		}
 	})
 	t.Cleanup(func() { close(stop) }) // before the servers close, which wait for it
-	return webhook.NewGuardedSender(webhook.Guard{Own: []netip.Addr{netip.MustParseAddr(own)}, Lookup: n.Lookup, Connect: n.Connect}), n
+	return webhook.NewGuardedSender(webhook.Guard{Own: []netip.Prefix{netip.MustParsePrefix(own + "/32")}, Lookup: n.Lookup, Connect: n.Connect}), n
 }
 
 // TestAHostedWebhookTestSaysOneSentenceForEveryFailure: whoever can press the button

@@ -14,14 +14,22 @@ import (
 // Guard keeps a sender away from the network it runs in, where a stranger chooses the
 // address it calls. An install has none: its webhook may lead into the home network.
 type Guard struct {
-	// Own are the service's own public addresses.
-	Own []netip.Addr
+	// Own are the service's own public addresses, and those of machines that let only
+	// this service in. One address is a range of one.
+	Own []netip.Prefix
+
+	// Here are the addresses of this computer, asked for at each connection, since they
+	// change. Nil is net.InterfaceAddrs.
+	Here func() ([]net.Addr, error)
 
 	// Lookup asks for the addresses of a name, and Connect has the dialer connect to
 	// one. Nil is the system's resolver, and (*net.Dialer).DialContext.
 	Lookup  func(ctx context.Context, name string) ([]netip.Addr, error)
 	Connect func(d *net.Dialer, ctx context.Context, network, address string) (net.Conn, error)
 }
+
+// withSystem is g with what the system has for each part that is nil.
+func (g Guard) withSystem() Guard { panic("todo") }
 
 // NewGuardedSender creates a Sender that connects only to what g lets through. It gives
 // one sentence for whatever went wrong, and writes to the log what it was.
@@ -107,7 +115,7 @@ func (g Guard) allows(a netip.Addr) bool {
 	a = a.Unmap() // an address of the old style, written in the new one
 	holds := func(p netip.Prefix) bool { return p.Contains(a) }
 	switch {
-	case slices.ContainsFunc(g.Own, func(own netip.Addr) bool { return own.Unmap() == a }):
+	case slices.ContainsFunc(g.Own, holds):
 		return false
 	case a.Is4():
 		return !slices.ContainsFunc(closed4, holds)
