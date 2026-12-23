@@ -115,6 +115,20 @@ All new, and all hosted.
 | `web.legal` | One layout: terms, privacy, acceptable use, who is responsible for the data | each page | website | new | F52 |
 | `web.cookies` | A cookie notice, only if one is needed | shown, answered | website | new | F52 |
 
+## Batch 7: the small states of organizations and limits
+
+What batch 2 left out (spec organizations, D18). Until there are payments, a limit says "Ask us for more".
+
+| Screen | For what, and what is on it | States | Where | Now | Features |
+|---|---|---|---|---|---|
+| `role.no` | What your role does not open or do | a page, an action after the role changed | hosted | new | F30 |
+| `confirm.link` | A link from an email does nothing until its button is clicked | a new account, a new address | hosted | new | F28 |
+| `org.accept.full` | An invite to an organization with no free place | one | hosted | new | F30, F32 |
+| `org.leave` | Leave an organization | the question, as the only owner, done | hosted | new | F30 |
+| `limit.waiting.waitlist` | Sign-ups over the limit | some waiting | hosted | new | F32 |
+| `limit.release` | "Not spam" when the month is full, and a held message over the allowance | one, many, hidden | hosted | new | F32 |
+| `email.new` | A new address, and "you have an account already" | confirm it, to the old address, exists | hosted | new | F28 |
+
 ## Without a design for now
 
 - **Nothing to draw:** F4, F21, F22 and F23. F54 is used from an agent; what a customer sees of it is `org.suspended`.
