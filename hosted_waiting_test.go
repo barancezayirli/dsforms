@@ -270,11 +270,6 @@ func TestAnIDOfWhatWaitsIsNone(t *testing.T) { // ORG-AC19, E7
 	}
 }
 
-// howMany is how the page of a form says that so many wait, whichever stands first.
-func howMany(n int) *regexp.Regexp {
-	return regexp.MustCompile(fmt.Sprintf(`(?i)\b%d (?:[a-z]+ ){0,3}wait(?:s|ing)?\b|\bwaiting:? %d\b`, n, n))
-}
-
 // TestTheFormSaysHowManyWait, and nothing else of them; a form for which none do says nothing.
 func TestTheFormSaysHowManyWait(t *testing.T) { // ORG-AC19, ORG-R13, E7
 	t.Parallel()
@@ -299,7 +294,7 @@ func TestTheFormSaysHowManyWait(t *testing.T) { // ORG-AC19, ORG-R13, E7
 	for _, role := range []roles.Role{roles.Owner, roles.Admin, roles.Member} {
 		h.becomes(h.mia, h.acme, role)
 		for form, n := range map[string]int{"zz-acme-f": 2, "zz-fresh": 1} {
-			if words := page(form); !howMany(n).MatchString(words) || keptBack.MatchString(words) {
+			if words := page(form); !strings.Contains(words, waitFor(n, "message")) || keptBack.MatchString(words) {
 				t.Errorf("ORG-AC19 %d wait for %s, and its page tells %s: %q", n, form, role, words)
 			}
 		}
@@ -315,7 +310,7 @@ func TestTheFormSaysHowManyWait(t *testing.T) { // ORG-AC19, ORG-R13, E7
 		looked := 0
 		dbfail.Watch(t, s.DB()).Each(t, func() { a = mia.get(mia.root + "/admin/forms/zz-acme-f") }, func(refused string) {
 			looked++
-			if a.status == http.StatusOK && !howMany(2).MatchString(withoutUnread(a)) && !strings.Contains(a.words, notAll) {
+			if a.status == http.StatusOK && !strings.Contains(a.words, waitFor(2, "message")) && !strings.Contains(a.words, notAll) {
 				t.Errorf("ORG-AC19 %s the page of the form says nothing of those that wait, nor that something is missing: %q", refused, mainOf(a).words)
 			}
 		})
@@ -359,6 +354,15 @@ func TestAHiddenOneShowsWhyItWasHeldAndNothingElse(t *testing.T) { // ORG-AC21, 
 		t.Fatal("the quarantine has no open message")
 	}
 	why("the page", side.words)
+	list, rows := heldRows(must(t, mia.get(mia.root+"/admin/quarantine"), http.StatusOK))
+	for _, id := range []string{"dim-1", "dim-2"} {
+		if !strings.Contains(rows[id].words, "Hidden sender") {
+			t.Errorf("E8 in the list %v the row of %s does not say that its sender is hidden: %q", list, id, rows[id].words)
+		}
+	}
+	if head, _ := block(panel, "the heading", regexp.MustCompile(`<h2\b`)); head.words != "Hidden sender" {
+		t.Errorf("E8 the panel is headed %q, want that its sender is hidden", head.words)
+	}
 	// A rule about its sender would be made of what is hidden.
 	if buttons := buttonsOf(panel); slices.ContainsFunc(buttons, func(b string) bool { return strings.Contains(b, "sender") || strings.Contains(b, "address") }) {
 		t.Errorf("E8 the panel offers %q, want nothing about a sender who is hidden", buttons)
@@ -381,6 +385,9 @@ func TestAHiddenOneShowsWhyItWasHeldAndNothingElse(t *testing.T) { // ORG-AC21, 
 		}
 		if one.Name != "list_quarantine" {
 			continue
+		}
+		if n := strings.Count(said, hiddenWhy+` \"Not spam\" moves it to the inbox if a place is left this month. If not, it waits.`); n != 2 || strings.Count(said, `"text_hidden"`) != 2 || !strings.Contains(said, `"id":"zz-acme-h1"`) {
+			t.Errorf("E8 an agent is told %d times why a text is hidden and what \"Not spam\" does, want it of the two and of no other: %.900s", n, said)
 		}
 		for _, want := range []string{`"id":"dim-1"`, `"weight":4`, `"weight":5`, `"check":"` + string(screen.CheckExtraLinks) + `"`, `:9`} {
 			if !strings.Contains(said, want) {

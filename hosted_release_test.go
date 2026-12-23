@@ -12,6 +12,7 @@ import (
 
 	"github.com/barancezayirli/formward/internal/dbconn"
 	"github.com/barancezayirli/formward/internal/dbfail"
+	"github.com/barancezayirli/formward/internal/handler"
 	"github.com/barancezayirli/formward/internal/plan"
 	"github.com/barancezayirli/formward/internal/service"
 	"github.com/barancezayirli/formward/internal/store"
@@ -45,14 +46,6 @@ func (h *hosted) at(id string) (is string) {
 		is = value(h.t, s.DB(), `SELECT coalesce(max(CASE is_held WHEN 0 THEN 'in' WHEN 1 THEN 'held' ELSE 'waits' END), 'gone') FROM submissions WHERE id = ?`, id)
 	})
 	return is
-}
-
-// movedIn and stillWait are how a page says how many did which.
-func movedIn(n int) *regexp.Regexp {
-	return regexp.MustCompile(fmt.Sprintf(`(?i)\b%d (?:messages?|submissions?)\b`, n))
-}
-func stillWait(n int) *regexp.Regexp {
-	return regexp.MustCompile(fmt.Sprintf(`(?i)\b%d (?:(?:messages?|submissions?|others?|more|of them|are) ){0,3}wait(?:s|ing)?\b`, n))
 }
 
 // sentOf waits until the owner has had an email of each of these, and says how many came of
@@ -96,8 +89,9 @@ func TestNotSpamOnFortyWithThreePlaces(t *testing.T) { // ORG-AC21, ORG-R14, lim
 		}
 		in, wait = in+strings.Count(is, "in"), wait+strings.Count(is, "waits")
 	}
-	if words := notices(page); in != 3 || wait != 37 || !movedIn(3).MatchString(words) || !stillWait(37).MatchString(words) {
-		t.Errorf("ORG-AC21 %d went in and %d wait, and the page says %q; want 3 and 37", in, wait, notices(page))
+	says := "37 others wait for room in your plan and are kept until " + h.keptUntil() + "."
+	if words := notices(page); in != 3 || wait != 37 || !strings.HasPrefix(words, "3 submissions are back in their forms, unread. ") || !strings.HasSuffix(words, says) {
+		t.Errorf("ORG-AC21 %d went in and %d wait, and the page says %q; want 3 and 37", in, wait, words)
 	}
 	h.in(h.acme, func(s *store.Store) {
 		// A month, whichever it is, is 28 to 31 days.
@@ -133,7 +127,9 @@ func TestNotSpamOnOne(t *testing.T) { // ORG-AC21, ORG-R14, limit.release.one
 	ada := h.as(h.ada, h.acme)
 	gives := func(id string) string {
 		t.Helper()
-		return notices(follows(ada, must(t, ada.post(ada.root+"/admin/quarantine/"+id+"/restore", nil), http.StatusSeeOther)))
+		// The first notice is of what was done; the message that is open next may have one too.
+		done, _, _ := strings.Cut(notices(follows(ada, must(t, ada.post(ada.root+"/admin/quarantine/"+id+"/restore", nil), http.StatusSeeOther))), " | ")
+		return done
 	}
 	words := gives(leads[0])
 	h.settled()
@@ -257,39 +253,66 @@ func TestAHeldOneIsKeptForTheDaysOfThePlan(t *testing.T) { // ORG-AC23, ORG-AC29
 		}
 	}
 
-	says := func(when string) {
-		t.Helper()
-		words := mainOf(must(t, ada.get(ada.root+"/admin/quarantine"), http.StatusOK)).words
-		if !regexp.MustCompile(`(?i)deleted after 9 days\b`).MatchString(words) || strings.Contains(words, "30 days") || strings.Contains(words, "14 days") || strings.Contains(words, " 30d ") {
-			t.Errorf("ORG-AC23 %s the page tells %q, want the nine days of the plan", when, words)
+	// One came before the days that the page speaks of, and is held still.
+	var held, came int
+	h.in(h.acme, func(s *store.Store) {
+		if _, err := s.DB().Exec("UPDATE submissions SET created_at = datetime(created_at, '-12 days'), held_at = datetime(held_at, '-12 days') WHERE instr(data, 'zz-of-fourteen') > 0"); err != nil {
+			t.Fatal(err)
 		}
-	}
-	says("with some held")
-	ada.post(ada.root+"/admin/quarantine/delete", url.Values{"ids": h.idsHeld()})
-	says("with none held")
-
-	// Where they can't be read, no other number stands in for them.
-	h.settled()
-	session, looked := ada.cookie("formward_session"), 0
-	var a answer
-	dbfail.Watch(t, h.main.DB()).Each(t, func() {
-		ada.hold("formward_session", session)
-		a = ada.get(ada.root + "/admin/quarantine")
-		h.settled()
-	}, func(refused string) {
-		if a.status != http.StatusOK {
-			return
-		}
-		looked++
-		for _, told := range daysTold.FindAllString(mainOf(a).words, -1) {
-			if told != "9 days" && told != "9d" && told != "9 d" {
-				t.Errorf("ORG-AC23 %s the quarantine speaks of %q", refused, told)
-			}
+		if err := s.DB().QueryRow("SELECT count(*) FILTER (WHERE is_held = 1), count(*) FROM submissions WHERE instr(data, 'zz-of-fourteen') = 0").Scan(&held, &came); err != nil {
+			t.Fatal(err)
 		}
 	})
-	if looked == 0 {
-		t.Error("ORG-AC23 the page is not shown when the days alone can't be read")
+	says := func(when, numbers string) {
+		t.Helper()
+		words := mainOf(must(t, ada.get(ada.root+"/admin/quarantine"), http.StatusOK)).words
+		if !regexp.MustCompile(`(?i)deleted after 9 days\b`).MatchString(words) || !strings.Contains(words, numbers) {
+			t.Errorf("ORG-AC23 %s the page tells %q, want the nine days of the plan, and %q", when, words, numbers)
+		}
+		for _, told := range daysTold.FindAllString(regexp.MustCompile(`oldest \d+d`).ReplaceAllString(strings.Split(words, "Select From")[0], ""), -1) {
+			if told != "9 days" && told != "9d" {
+				t.Errorf("ORG-AC23 %s the page speaks of %q, want the nine days of the plan alone", when, told)
+			}
+		}
 	}
+	says("with some held", fmt.Sprintf("Held (9d) %d %d%% of traffic", held, handler.Percent(held, came)))
+	// Where they can't be read, no other number stands in for them, and the page says that
+	// something is missing.
+	inTrouble := func(when string) {
+		t.Helper()
+		h.settled()
+		session, untold := ada.cookie("formward_session"), 0
+		var a answer
+		dbfail.Watch(t, h.main.DB()).Each(t, func() {
+			ada.hold("formward_session", session)
+			a = ada.get(ada.root + "/admin/quarantine")
+			h.settled()
+		}, func(refused string) {
+			if a.status != http.StatusOK {
+				return
+			}
+			words, _, _ := strings.Cut(mainOf(a).words, "Select From") // the rows have ages
+			for _, told := range daysTold.FindAllString(regexp.MustCompile(`oldest \d+d`).ReplaceAllString(words, ""), -1) {
+				if told != "9 days" && told != "9d" {
+					t.Errorf("ORG-AC23 %s, %s, the quarantine speaks of %q", when, refused, told)
+				}
+			}
+			if !strings.Contains(words, "9 days") {
+				untold++
+				if !strings.Contains(a.words, notAll) {
+					t.Errorf("ORG-AC23 %s, %s, the quarantine says neither for how long they are kept nor that something is missing", when, refused)
+				}
+			}
+		})
+		if untold == 0 {
+			t.Errorf("ORG-AC23 %s the page is never shown when the days alone can't be read, so this tests nothing", when)
+		}
+		ada.hold("formward_session", session)
+	}
+	inTrouble("with some held")
+	ada.post(ada.root+"/admin/quarantine/delete", url.Values{"ids": h.idsHeld()})
+	says("with none held", "Quarantine is clear")
+	inTrouble("with none held")
 }
 
 // idsHeld are the ids of all that Acme holds.

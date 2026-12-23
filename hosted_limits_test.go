@@ -566,21 +566,20 @@ func TestAnInstallHasNoLimit(t *testing.T) { // ORG-AC29, ORG-R18
 }
 
 // TestAProgramThatWasToldNoLimitsLetsNothingIn: whoever makes it and forgets to say them has
-// made something that is broken, and never an install.
+// made something that does not start, and never an install.
 func TestAProgramThatWasToldNoLimitsLetsNothingIn(t *testing.T) { // ORG-AC29
 	t.Parallel()
-	var s *store.Store
+	why := ""
 	func() {
-		defer func() { _ = recover() }() // not to start is an answer too
-		var r http.Handler
-		r, s, _ = public(t, func(d *serverDeps) { d.limits = nil })
-		writes(t, r, 0, "/f/f1", chrome, "message=zz-stray")
+		defer func() {
+			if r := recover(); r != nil {
+				why = fmt.Sprint(r)
+			}
+		}()
+		public(t, func(d *serverDeps) { d.limits = nil })
 	}()
-	if s == nil {
-		return
-	}
-	if n := value(t, s.DB(), "SELECT count(*) FROM submissions WHERE is_held = 0 AND instr(data, 'zz-stray') > 0"); n != "0" {
-		t.Error("ORG-AC29 made without limits it takes a message in as an install does")
+	if !strings.Contains(why, "limits") {
+		t.Errorf("ORG-AC29 made without limits it starts, or does not say what it lacks: %q", why)
 	}
 }
 

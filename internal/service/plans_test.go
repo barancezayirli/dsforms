@@ -4,10 +4,12 @@ import (
 	"errors"
 	"fmt"
 	"math/rand/v2"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/barancezayirli/formward/internal/astcheck"
 	"github.com/barancezayirli/formward/internal/plan"
 	"github.com/barancezayirli/formward/internal/service"
 )
@@ -480,4 +482,51 @@ func TestAnOrganizationHasNoMoreFormsThanItsPlan(t *testing.T) { // ORG-AC18, OR
 	w.must(w.AddressGone(id, "f1"))
 	adds("after a form was deleted", 2, room)
 	is(t, "ORG-R6 an id that is there, with the plan full", w.AddAddress(id, service.AWaitlist, "f2"), service.ErrAddressTaken)
+}
+
+// TestWhatIsGoneIsNotReadToCountWhatIsThere: an address that is gone stays for good, so an
+// organization has ever more of them, and making a form must not take longer for it. Every
+// question about those that are there is asked of an index that has no other.
+func TestWhatIsGoneIsNotReadToCountWhatIsThere(t *testing.T) { // ORG-AC18, ORG-R12
+	t.Parallel()
+	w := newWorld(t)
+	_, files := astcheck.Package(t, ".")
+	asked := 0
+	for path, f := range files {
+		for _, query := range astcheck.Strings(f) {
+			if !regexp.MustCompile(`(?s)^\s*SELECT\b.*\bFROM addresses\b.*\bgone = 0`).MatchString(query) {
+				continue
+			}
+			asked++
+			rows, err := w.DB().Query("EXPLAIN QUERY PLAN "+query, make([]any, strings.Count(query, "?"))...)
+			w.must(err)
+			reads := 0
+			for rows.Next() {
+				var id, parent, unused int
+				var step string
+				w.must(rows.Scan(&id, &parent, &unused, &step))
+				if !strings.Contains(step, " addresses") {
+					continue
+				}
+				reads++
+				var index string
+				if m := regexp.MustCompile(`INDEX (\w+)`).FindStringSubmatch(step); m != nil {
+					if err := w.DB().QueryRow("SELECT coalesce(max(sql), '') FROM sqlite_master WHERE type = 'index' AND name = ?", m[1]).Scan(&index); err != nil {
+						t.Fatal(err)
+					}
+				}
+				if !strings.HasPrefix(step, "SEARCH") || !regexp.MustCompile(`(?i)\bWHERE\s+gone\s*=\s*0\b`).MatchString(index) {
+					t.Errorf("ORG-AC18 in %s this reads the addresses that are gone too (%s, %q): %s", path, step, index, query)
+				}
+			}
+			w.must(rows.Err())
+			rows.Close()
+			if reads == 0 {
+				t.Errorf("the plan of this names no addresses, so this tests nothing: %s", query)
+			}
+		}
+	}
+	if asked < 3 {
+		t.Errorf("%d questions about the addresses that are there were found, want the count of a new form, the use of a plan and the list", asked)
+	}
 }

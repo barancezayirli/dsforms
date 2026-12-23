@@ -116,7 +116,7 @@ func mainOf(a answer) answer {
 
 var (
 	messageLink = regexp.MustCompile(`/submissions/([^/"?]+)(?:\?[^"]*)?"`)
-	heldLink    = regexp.MustCompile(`"/admin/quarantine\?(?:[^"]*[&;])?sel=([^&"#]+)`)
+	heldLink    = regexp.MustCompile(`"(?:/o/[^/"]+)?/admin/quarantine\?(?:[^"]*[&;])?sel=([^&"#]+)`)
 )
 
 // inboxRows are the messages of a list, from top to bottom, each by its id, and
