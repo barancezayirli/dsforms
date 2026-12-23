@@ -238,9 +238,6 @@ a.link:hover { text-decoration: underline; }
   .sidebar-top .brand, .user-row > a { min-height: 44px; }
   .user-row .btn { width: 44px; min-height: 44px; }
   .header { padding: 12px 14px; }
-  /* A window of 640 has no menu beside the page, and its lists are stacked: a
-     hair less of room, so that they count the column as narrower than that. */
-  .main { padding-inline-end: .02px; }
   .content { padding: 8px 14px 48px; }
   .brand-mobile { display: block; }
   .crumb-block { flex: 1 0 100%; order: 2; }

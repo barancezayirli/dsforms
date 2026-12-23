@@ -93,10 +93,10 @@
 .person-email { display: block; font-size: 12.5px; color: var(--quieter); overflow-wrap: anywhere; }
 
 /* An inbox and the quarantine are stacked, one entry under the other, while the
-   main column is narrower than 640 px, whatever the window: beside the menu a
+   main column is 640 px wide or narrower, whatever the window: beside the menu a
    table has no room there. What belongs to a stacked entry is here and in the
    blocks of the same query in inbox.css and held.css. */
-@container main (width < 640px) {
+@container main (width <= 640px) {
   .list-rows, .list-rows :is(tbody, tr, td) { display: block; }
   .list-rows thead { display: none; }
   .list-rows tbody tr { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: start; padding: 10px 0; }
@@ -119,7 +119,7 @@
 @media (max-width: 640px) {
   .number-sub a { display: inline-block; position: relative; min-width: 44px; padding: 12px; margin: -12px; outline-offset: -12px; }
 }
-@container main (width < 640px) {
+@container main (width <= 640px) {
   /* Wide enough for a finger beside the box to tick. */
   .list-rows a.person-name { position: relative; width: fit-content; min-width: 72px; max-width: calc(100% + 24px); padding: 12px; margin: -12px; outline-offset: -12px; }
 }

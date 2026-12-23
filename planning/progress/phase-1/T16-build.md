@@ -28,7 +28,6 @@ Left
 - Signups: a date may take two lines in a narrow column, so that it does not stand over "Remove".
 
 ## W10
-- The inbox and the quarantine are stacked by `@container main (width < 640px)`; `.main` is named, since `.card-list` is a container too. Other lists keep the window's rules (`.list:not(.list-rows)`).
-- A window of 640 has a main column of exactly 640: it gets .02px of padding, so that one query covers it.
+- The inbox and the quarantine are stacked by `@container main (width <= 640px)`; `.main` is named, since `.card-list` is a container too. Other lists keep the window's rules (`.list:not(.list-rows)`).
 - Beside a narrow column a stacked inbox row keeps its bin (messages.spec asks for it); a phone has none.
 - Quarantine's name column 34%. A tinted stacked row keeps its content 8px off its edges.

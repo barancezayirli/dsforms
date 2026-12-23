@@ -49,7 +49,7 @@
   .card-list .bar .field-tick { margin-right: -26px; position: relative; z-index: 1; }
 }
 /* Stacked (parts.css), a message reads from top to bottom. */
-@container main (width < 640px) {
+@container main (width <= 640px) {
   .list-inbox tbody tr { grid-template-areas: "tick from when" "tick preview preview" "tick signals bin"; padding: 12px 0; }
   .list-inbox td { padding: 2px 0; }
   /* The box stands at the card's edge and keeps a finger's width. */
