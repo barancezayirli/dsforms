@@ -60,6 +60,24 @@ type people struct {
 	at   *support.Gate // nil lets each go on
 	says error         // in place of a comparison
 	who  string        // whose id a right password gives, when it is not whom it was asked for
+	// after is what somebody else does right after a call, by its name.
+	after map[string]func()
+}
+
+func (p *people) then(call string) {
+	if do := p.after[call]; do != nil {
+		do()
+	}
+}
+
+func (p *people) CreateSession(u access.User, life time.Duration) (string, error) {
+	defer p.then("CreateSession")
+	return p.Main.CreateSession(u, life)
+}
+
+func (p *people) SetPasswordByLink(link, password string) (access.User, error) {
+	defer p.then("SetPasswordByLink")
+	return p.Main.SetPasswordByLink(link, password)
 }
 
 func (p *people) CheckPassword(email, password string) (access.User, error) {
@@ -69,6 +87,7 @@ func (p *people) CheckPassword(email, password string) (access.User, error) {
 	if p.says != nil {
 		return access.User{}, p.says
 	}
+	defer p.then("CheckPassword")
 	u, err := p.Main.CheckPassword(email, password)
 	if p.who != "" {
 		u.ID = p.who
@@ -478,7 +497,7 @@ func TestWhatIsNoWrongTryIsTakenBack(t *testing.T) { // ORG-AC7
 						t.Fatalf("ORG-AC7 %s, the right one is answered %d to %q the %dth time", when, w.Code, w.Header().Get("Location"), n+1)
 					}
 					for _, c := range w.Result().Cookies() {
-						if c.Name == auth.CookieName {
+						if c.Name == auth.CookieName || what == "another password" {
 							p.jar[c.Name] = c.Value
 						}
 					}
@@ -497,7 +516,16 @@ func TestWhatIsNoWrongTryIsTakenBack(t *testing.T) { // ORG-AC7
 			p.main.says = nil
 			right("after trouble", 1)
 			// A right one takes nothing off either: the next wrong one is the last there may be.
-			p.sends(way.place(0), "POST", to, way.form("not hers at all"))
+			// But with a new password the browser that chose it has a new count.
+			left := 1
+			if what == "another password" {
+				left = way.limit
+			}
+			for n := range left {
+				if w := p.sends(way.place(0), "POST", to, way.form("not hers at all")); w.Code == http.StatusTooManyRequests {
+					t.Errorf("ORG-AC7 after %d of the %d wrong ones there may be the next is answered 429", n, left)
+				}
+			}
 			if w := p.sends(way.place(0), "POST", to, way.form("not hers at all")); w.Code != http.StatusTooManyRequests && what != "signing in from many" {
 				t.Errorf("ORG-AC7 after the last wrong one there may be the next is answered %d", w.Code)
 			}

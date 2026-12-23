@@ -51,6 +51,7 @@ type hosted struct {
 	two
 	t     *testing.T
 	dir   string // HOSTED_DIR
+	site  string // BASE_URL
 	main  *service.Main
 	work  *underway.Work
 	clock atomic.Int64
@@ -128,6 +129,7 @@ func (h *hosted) starts(change func(*hostedDeps)) {
 	if change != nil {
 		change(&d)
 	}
+	h.site = d.cfg.BaseURL
 	h.door = newDoor(d)
 	h.t.Cleanup(func() {
 		h.work.Stop()

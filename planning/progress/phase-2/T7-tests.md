@@ -26,17 +26,21 @@ What else holds since the strict review, in `hosted_day_test.go` where nothing e
 | Nothing that is left after asking with an address says whose it is (AC34): links, the page to wait on, what may be asked next, over two days | TestWhatIsLeftAfterAskingIsTheSame (every way of `asksOfAnAddress`: a new one is in it by itself), TestTheDayOfASignUpIsTheSame; service: TestALinkToAChangeThatIsRefusedEndsTheOneBefore, TestARefusalIsAWriteToo (a write that changes nothing is none to SQLite) |
 | Emails to one address by kind: 3 at once, then one every 30 minutes (reset) or 4 hours (sign-up, change); the newest link works (AC7) | TestSheGetsInWhileSomebodyAsksForHerAddressAllDay, TestADayOfSignUpsFillsNoMailbox; `internal/hosted`: TestWhatIsAskedTooOften, TestACountIsKeptForAsLongAsItLasts (a round of the sweep drops no count that still runs) |
 | Her browser has a count of its own, and a lock that has ended begins anew (AC7) | TestSheGetsInWhileSomebodyTriesAllTheTime, TestOneWrongTryDoesNotShutOutForLonger, TestThePageOfTheAccountWorksWhileSomebodyTries; `internal/ratelimit` |
+| That count is of one account with the password it was given for, and signing in again keeps it (AC7) | `hosted_own_count_test.go`; `internal/hosted/own_count_test.go`: a cookie that is cut, changed or another account's, a password changed in the moment before the answer, nothing of the password to be read in it |
 | A try is counted before it is compared, and taken back when it was no wrong one (AC7, AC29) | TestATryIsCountedBeforeItIsCompared (an install in `internal/handler`, each page in `internal/hosted`), TestWhatIsNoWrongTryIsTakenBack; `support.Gate` holds the comparisons up |
 | A link is for the email there is (AC4, AC6) | service: TestALinkIsMadeForTheEmailThereIs, TestALinkIsAskedForAsTheEmailChanges |
 | The page to wait on says what became of the email (AC7) | `internal/hosted`: TestThePageToWaitOnSaysWhatBecameOfTheEmail (5 seconds of a clock that a test turns, so wait with a timer), TestAnEmailThatIsRefusedIsToldAtOnce |
 | "Save password" pressed twice (AC4) | TestSavePasswordIsPressedTwice |
 | How long an email may be (AC2) | `notOne` and `longest` in the service |
+| The pages of a link name the address of the service alone, and every browser can send their forms (AC34) | `hosted_link_form_test.go`: each way to such a form is in `formsOfLinks` |
 | Every post comes from the service's own pages, but for `fromAnywhere` (AC34) | TestEveryPostOfTheServiceComesFromItsOwnPages walks the route table: the door's handler stays a `chi.Router` |
 | What is counted ends: every map of `Accounts` and of its limits is empty three days later, a new one too; elsewhere whoever makes a limit sweeps it | `internal/hosted`: TestWhatIsKeptOfSomebodyEnds; `layout_test.go`: TestWhatIsCountedIsSwept |
 | Nothing typed is nothing tried; every spelling of an address is one | `internal/hosted`: TestNothingTypedIsNothingTried, TestEverySpellingOfAnAddressIsCountedAsOne |
 | Cookies, rounds, the log, a password of another account | `internal/hosted`: from TestThePasswordOfAnotherAccountIsNoneHere on; TestNoSecretIsInTheLog |
 | With roles (T8) | the door's routes say why they ask for no role, one's own account is every role's (`roles_routes_test.go`, TestEveryRoleHasAnAccountOfItsOwn); `looksRight` of `e2e/support/state.ts` looks at a state whole, for both specs |
 | One width and one gap for the button of every state | `accounts.spec.ts`, the way through all of them |
+
+A test that counts emails calls `settled` before it asks for the next one of the same address, and counts with `lettersTo` or `lettersOfAccounts`: a waitlist's email goes out some time after its organization is opened.
 
 A rough build in a throwaway copy turned all green, three times with `-race`; none takes 8 s. 51 lines broken there one by one were each noticed.
 

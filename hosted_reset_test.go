@@ -214,12 +214,12 @@ func (h *hosted) aLink(box *postbox.Box, what service.LinkFor) (v *visitor, link
 		v = h.browser()
 		n := len(lettersTo(box, h.ada.Username))
 		v.asksForReset(h.ada.Username)
-		return v, linkIn(h.t, mailTo(h.t, box, h.ada.Username, n+1))
+		return v, linkAt(h.t, h.site, mailTo(h.t, box, h.ada.Username, n+1))
 	default:
 		v = h.as(h.ada, h.acme)
 		n := len(lettersTo(box, hersNext))
 		v.asksForEmail(hersNext, theirPassphrase)
-		return v, linkIn(h.t, mailTo(h.t, box, hersNext, n+1))
+		return v, linkAt(h.t, h.site, mailTo(h.t, box, hersNext, n+1))
 	}
 }
 
@@ -259,7 +259,7 @@ func TestALinkDoesNothingByBeingOpened(t *testing.T) { // ORG-AC34, ORG-AC3, ORG
 				if a.buttonOf(button) == nil {
 					t.Errorf("ORG-AC34 the page of the link has no button %q: %.300s", button, a.reads())
 				}
-				if a.header.Get("Referrer-Policy") != "no-referrer" {
+				if a.header.Get("Referrer-Policy") != addressAlone {
 					t.Errorf("ORG-AC34 what the page leads to is told %q of its address", a.header.Get("Referrer-Policy"))
 				}
 				if !strings.Contains(a.header.Get("Cache-Control"), "no-store") {

@@ -264,7 +264,8 @@ func TestADayOfSignUpsFillsNoMailbox(t *testing.T) { // ORG-AC7, ORG-AC34
 			if n := len(lettersTo(box, email)); n > atMost || n < atMost-2 {
 				t.Errorf("ORG-AC7 in a day %s got %d emails, want %d", email, n, atMost)
 			}
-			ask() // the day is over, and one more may be asked for
+			ask()       // the day is over, and one more may be asked for
+			h.settled() // its email is there before that of the new password
 			v := h.browser()
 			refused := v.signsUp(email, hers)
 			if refused.status != http.StatusTooManyRequests {

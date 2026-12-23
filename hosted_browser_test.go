@@ -30,11 +30,17 @@ const (
 // withMail is the service with a mail server of the test's, which says what as says.
 func withMail(t *testing.T, as ...*postbox.Box) (*hosted, *postbox.Box) {
 	t.Helper()
+	return withMailAt(t, site, as...)
+}
+
+// withMailAt is withMail for a service at another address.
+func withMailAt(t *testing.T, base string, as ...*postbox.Box) (*hosted, *postbox.Box) {
+	t.Helper()
 	box := postbox.Open(t, as...)
 	sending, stop := context.WithCancel(context.Background())
 	h := theService(t, func(d *hostedDeps) {
 		d.cfg.SMTPHost, d.cfg.SMTPPort, d.cfg.SMTPFrom = box.Host, box.Port, "Formward <hello@forms.example>"
-		d.sending = sending
+		d.cfg.BaseURL, d.sending = base, sending
 	})
 	t.Cleanup(stop) // before the service waits for what is under way
 	return h, box
@@ -229,8 +235,23 @@ func lettersTo(box *postbox.Box, who string) (all []postbox.Mail) {
 	return all
 }
 
+// lettersOfAccounts are the emails to anybody but the people of the waitlists. Each
+// organization still owes its waitlist one (fillTwo), which goes out some time after the first
+// page of it is opened, in rounds that settled doesn't wait for.
+func lettersOfAccounts(box *postbox.Box) (all []postbox.Mail) {
+	for _, m := range box.Got() {
+		if !slices.ContainsFunc(m.To, func(to string) bool { return strings.HasSuffix(to, "@example.com") }) {
+			all = append(all, m)
+		}
+	}
+	return all
+}
+
 // linkIn is the address, on this site, of the button of an email.
-func linkIn(t *testing.T, e postbox.Email) string {
+func linkIn(t *testing.T, e postbox.Email) string { return linkAt(t, site, e) }
+
+// linkAt is linkIn for a service at another address.
+func linkAt(t *testing.T, site string, e postbox.Email) string {
 	t.Helper()
 	links := e.Page.Links()
 	if len(links) == 0 || !strings.HasPrefix(links[0], site+"/") {
@@ -318,7 +339,7 @@ func (h *hosted) waiting(box *postbox.Box, email, password string) (v *visitor, 
 	v = h.browser()
 	n := len(lettersTo(box, email))
 	v.signsUp(email, password).saysAll(h.t, "ORG-AC1", checkMail)
-	return v, linkIn(h.t, mailTo(h.t, box, email, n+1))
+	return v, linkAt(h.t, h.site, mailTo(h.t, box, email, n+1))
 }
 
 // confirms presses the button of a link, with the password where the page asks for it.
