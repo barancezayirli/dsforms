@@ -51,6 +51,12 @@ var everyColumn = []struct{ table, columns, may string }{
 // of it in every row that version wrote.
 var columnsSince = map[string]string{
 	"api_tokens.grant_id": "grant_id = ''", // since 1.2.0: the token was made by a person, for no app
+	// What a plan's limits need, and an install has none: no message waits, a held one has the
+	// days it had, and its text can be read.
+	"submissions.waits_until":      "waits_until = ''",
+	"submissions.held_until":       "held_until = ''",
+	"submissions.unread_text":      "unread_text = 0",
+	"waitlist_entries.waits_until": "waits_until = ''",
 }
 
 func inPlace(old *oldInstall, condition string) string {
@@ -98,9 +104,15 @@ func rowsOf(t *testing.T, db *sql.DB, table string, columns []string, but string
 // allRows returns every row of every table but the search's own.
 func allRows(t *testing.T, path string) map[string][]string {
 	t.Helper()
+	return rowsWith(t, path, tables(t, openRead(t, path)))
+}
+
+// rowsWith is every row of these tables, with these columns of each.
+func rowsWith(t *testing.T, path string, all map[string][]string) map[string][]string {
+	t.Helper()
 	db := openRead(t, path)
 	out := map[string][]string{}
-	for table, columns := range tables(t, db) {
+	for table, columns := range all {
 		if !strings.HasPrefix(table, "submissions_fts") {
 			out[table] = rowsOf(t, db, table, columns, "")
 		}

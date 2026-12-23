@@ -14,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/barancezayirli/formward/internal/dbfail"
 	"github.com/barancezayirli/formward/internal/postbox"
 	"github.com/barancezayirli/formward/internal/store"
 	"github.com/barancezayirli/formward/internal/underway"
@@ -452,7 +453,7 @@ func TestAStopEndsWhileTheDataIsBusy(t *testing.T) { // F7, decided 1
 	site := p.start(t)
 	kind, body := asAlways(text("message", "waits for its turn"))
 	visitor := begins(t, site, "/f/ada", kind, body)
-	letGo := aWriter(t, p.data(newData))
+	letGo := dbfail.HoldTurn(t, p.data(newData))
 	if status, _, err := support.Ask(aNewConnection.Do, site, token, "list_forms", nil); status != http.StatusOK || err != nil {
 		t.Fatalf("an agent is answered %d, %v", status, err) // its last use waits now
 	}

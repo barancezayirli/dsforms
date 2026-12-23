@@ -35,7 +35,16 @@ CREATE TABLE IF NOT EXISTS submissions (
     spam_score     INTEGER NOT NULL DEFAULT 0,
     held_threshold INTEGER NOT NULL DEFAULT 0,
     held_at        DATETIME NOT NULL DEFAULT '',
-    notified       INTEGER NOT NULL DEFAULT 1
+    notified       INTEGER NOT NULL DEFAULT 1,
+    -- What an organization's plan needs. On an install they stay empty.
+    -- waits_until is until when a message over the limit of its month is kept.
+    -- is_held is 2 then, so that no question for accepted or for held messages
+    -- finds it. held_until is the end of a held one that has days of its own.
+    -- unread_text is 1 for a held one above the allowance for spam: its text is
+    -- told to nobody.
+    waits_until    DATETIME NOT NULL DEFAULT '',
+    held_until     DATETIME NOT NULL DEFAULT '',
+    unread_text    INTEGER NOT NULL DEFAULT 0
 );
 
 CREATE INDEX IF NOT EXISTS idx_submissions_form_id ON submissions(form_id);
@@ -94,6 +103,9 @@ CREATE TABLE IF NOT EXISTS waitlist_entries (
     data        TEXT NOT NULL DEFAULT '{}',
     ip          TEXT NOT NULL DEFAULT '',
     created_at  DATETIME NOT NULL DEFAULT (datetime('now')),
+    -- Until when a sign-up over the limit of its month is kept, empty for one
+    -- that is on the list.
+    waits_until DATETIME NOT NULL DEFAULT '',
     UNIQUE(waitlist_id, email)
 );
 CREATE INDEX IF NOT EXISTS idx_waitlist_entries_waitlist_id ON waitlist_entries(waitlist_id);
@@ -122,6 +134,12 @@ CREATE TABLE IF NOT EXISTS deliveries (
 );
 CREATE INDEX IF NOT EXISTS idx_deliveries_status ON deliveries(status);
 CREATE INDEX IF NOT EXISTS idx_deliveries_broadcast_id ON deliveries(broadcast_id);
+
+CREATE TABLE IF NOT EXISTS tally (
+    month    TEXT PRIMARY KEY,
+    accepted INTEGER NOT NULL DEFAULT 0,
+    held     INTEGER NOT NULL DEFAULT 0
+);
 `
 
 // runMigrations applies the schema to db. Safe to call on an existing DB (idempotent).
@@ -153,6 +171,10 @@ func runAlterMigrations(db *sql.DB) error {
 		"ALTER TABLE submissions ADD COLUMN held_threshold INTEGER NOT NULL DEFAULT 0",
 		"ALTER TABLE submissions ADD COLUMN held_at DATETIME NOT NULL DEFAULT ''",
 		"ALTER TABLE submissions ADD COLUMN notified INTEGER NOT NULL DEFAULT 1",
+		"ALTER TABLE submissions ADD COLUMN waits_until DATETIME NOT NULL DEFAULT ''",
+		"ALTER TABLE submissions ADD COLUMN held_until DATETIME NOT NULL DEFAULT ''",
+		"ALTER TABLE submissions ADD COLUMN unread_text INTEGER NOT NULL DEFAULT 0",
+		"ALTER TABLE waitlist_entries ADD COLUMN waits_until DATETIME NOT NULL DEFAULT ''",
 	}
 	// Indexes over columns the ALTERs above may have just introduced. They
 	// cannot live in the schema constant: that runs before this function, so on

@@ -238,7 +238,6 @@ Produces: signing in on hosted; the emails verify, reset, change of email and "y
 
 #### Cases
 - ORG-AC2: an email has signs before its "@" that a mail program reads as more than one address, unquoted (a comma, a bracket) → refused as no email address (tests of T3; default)
-- ORG-AC2: an email's domain is written with its own letters by one sign-up and in its xn-- form by another → one account (tests of T3; default)
 - ORG-AC10: a notice is due on a page of the service itself, outside every organization → shown there once, and on no organization's page (review of T2: with an empty root its cookie would go to all of them)
 - ORG-AC34: QA: auth.signup.1 to 3 → as drawn, but the third no longer says "There is an account with this email": every address gets "Check your email", and the letter to a used one says there is an account already (default)
 - ORG-AC1: the right password is typed before the link was opened → "Check your email" with "Send it again", and no page of the app (ORG-R2)
@@ -252,6 +251,7 @@ Produces: signing in on hosted; the emails verify, reset, change of email and "y
 - ORG-AC6: a new email is asked for, with the current password → the old one signs in until the link sent to the new one is opened; then the old address is told, and links sent to it end (ORG-AC6)
 - ORG-AC6: the new address belongs to an account already, or gets one before the link is opened → the page says nothing else than always, the old email stays, and nobody else's account is touched (default)
 - ORG-AC7: too many tries for one email from many places, or for many emails from one place → slowed down, the same for an email that has no account. Whoever is signed in stays in, and a reset by email still works, so nobody can lock another one out (default)
+- ORG-AC7: somebody signs in to an account of their own between tries at another one → nothing is taken off the counts, neither of the email nor of the place (review of T5)
 - ORG-AC7: an email can't be sent → the page says so, and "Send it again" works; never "Check your email" for one that was refused at once (default)
 - ORG-AC29: self-hosted → user name and password as today; no sign-up, no "Forgot your password?", and their addresses are not there (ORG-R18)
 - ORG-AC1: QA: auth.signup.1 and 2 → as drawn; the terms and the privacy policy open from there (ORG-D9)

@@ -73,7 +73,14 @@ func TestAnOldBackupIsRestored(t *testing.T) { // GRD-AC14, GRD-R8
 			p.holds(t, newData)
 			p.stop()
 
-			now := allRows(t, p.data(newData))
+			// What the version of the backup did not have is there too, and says nothing.
+			now := rowsWith(t, p.data(newData), tables(t, openRead(t, backup)))
+			for column, want := range columnsSince {
+				table, _, _ := strings.Cut(column, ".")
+				if n := value(t, openRead(t, p.data(newData)), "SELECT count(*) FROM "+table+" WHERE NOT ("+want+")"); n != "0" && !slices.Contains(credentials, table) {
+					t.Errorf("GRD-AC14 %s: %s restored rows do not have %s", column, n, want)
+				}
+			}
 			for table, rows := range was {
 				if slices.Contains(credentials, table) {
 					if len(rows) != 0 {

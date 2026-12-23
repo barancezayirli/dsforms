@@ -15,38 +15,11 @@ import (
 	"time"
 
 	"github.com/barancezayirli/formward/internal/astcheck"
+	"github.com/barancezayirli/formward/internal/dbfail"
 	"github.com/barancezayirli/formward/internal/service"
 	"github.com/barancezayirli/formward/internal/store"
 	"github.com/barancezayirli/formward/testdata/upgrade/support"
 )
-
-// Who writes to a database waits for the one turn there is. Whoever reads never does, also
-// where a database has few connections, and nor does a page that only has something to note.
-
-// holdsTheFile keeps the turn to write to a data file, as another program does, until it is
-// told to let go. Its file can be of any kind.
-func holdsTheFile(t *testing.T, path string) (letGo func()) {
-	t.Helper()
-	other, err := openShared(t, path).Conn(context.Background())
-	if err == nil {
-		_, err = other.ExecContext(context.Background(), "BEGIN IMMEDIATE")
-	}
-	if err != nil {
-		t.Fatal(err)
-	}
-	held := true
-	letGo = func() {
-		if !held {
-			return
-		}
-		held = false
-		if _, err := other.ExecContext(context.Background(), "ROLLBACK"); err != nil {
-			t.Error(err)
-		}
-	}
-	t.Cleanup(letGo)
-	return letGo
-}
 
 // soonAnswered is the answer to something that must not wait for a writer.
 func soonAnswered(t *testing.T, what string, ask func() answer) answer {
@@ -74,7 +47,7 @@ func TestPagesAreShownWhileManyWaitToWrite(t *testing.T) { // ORG-AC30, E3, F3
 	ben := h.as(h.ben, h.box)
 	must(t, ben.get(ben.root+"/admin/forms"), http.StatusOK)
 	h.settled()
-	letGo := holdsTheFile(t, h.file(h.box))
+	letGo := dbfail.HoldTurn(t, h.file(h.box))
 
 	const many = 10
 	type sent struct {
@@ -207,7 +180,7 @@ func TestWhoeverWaitsToWriteLeavesAConnectionToReaders(t *testing.T) { // ORG-AC
 			path := filepath.Join(t.TempDir(), "service.db")
 			db, write := open(t, path)
 			db.SetMaxOpenConns(2)
-			letGo := holdsTheFile(t, path)
+			letGo := dbfail.HoldTurn(t, path)
 			written := make(chan error, many)
 			for n := range many {
 				go func() { written <- write(n) }()
@@ -316,7 +289,7 @@ func TestNoPageWaitsForTheWriterOfTheMainDatabase(t *testing.T) { // ORG-R2, E15
 			mia, ada := h.as(h.mia, h.box), h.as(h.ada, h.acme)
 			must(t, mia.get(rootOf(h.box)+"/admin/forms"), http.StatusOK)
 			h.settled()
-			letGo := holdsTheFile(t, filepath.Join(h.dir, "service.db"))
+			letGo := dbfail.HoldTurn(t, filepath.Join(h.dir, "service.db"))
 			for _, name := range uses {
 				page := rootOf(ids[name]) + "/admin/forms"
 				a := soonAnswered(t, "a page, while another program writes to the main database", func() answer { return mia.get(page) })

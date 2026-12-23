@@ -50,3 +50,9 @@
 - 2026-12-23 02:50 GitHub on 4bc36a6: browser and one half of the Go tests green, the other half ended at its limit of 5 minutes, nothing failed or hung; the root package has grown to it. fix/ci-three will make three parts of two
 - 2026-12-23 02:58 T10, first half: tests 1bf170e (37 red); its six picks taken; build started
 - 2026-12-23 03:07 T5 tests d3d1dd6, note cf56acf; its seven picks taken; build started
+- 2026-12-23 03:12 out of T7: a domain in its two spellings (its own letters, xn--) as one account. It would need a sixth dependency and keep nobody from a second mailbox (lead, default)
+- 2026-12-23 03:32 T10's first half built (19b1d41, gate 6 of 6) and reviewed: 0 critical, 1 important (a hidden held message counts on no filter rule), 3 minor; all taken. By the lead: an install answers all 1,481 alike; 60 random runs of spam and back never read more than the plan has
+- 2026-12-23 03:38 fix/ci-three merged (gate 6 of 6 at 1fbe5b6): each test runs in exactly one of three parts, held by a real test binary with made-up names
+- 2026-12-23 03:45 T5 built (3b40219, gate 6 of 6), its review is running. By the lead, with the built program and 40 organizations: 1,200 messages at once all in the right one; what is not mine answers 404 like what never was; stopped in the middle of traffic, 5,631 thanked and none lost; one broken and one missing file answer 503 and the others go on, none is made anew; no visitor's text or email in the main database; files 0600. An install answers all 1,487 alike
+- 2026-12-23 03:55 T5 reviewed: 0 critical, 4 important, 4 minor, no way from one organization into another; all taken, the fix round begins
+- 2026-12-23 04:05 T10's first half merged (cca2261) with its fix round (a9a8b43), gate 6 of 6 on the merge; the second half begins once T5 is in

@@ -48,7 +48,13 @@ func aWorld(t *testing.T) *world {
 	must(s.MarkRead("s0"))
 	signals := []SpamSignal{{Check: "markup", Field: "message", Match: "[url=", Weight: 9}}
 	for i := range 3 {
-		must(s.CreateHeldSubmission(Submission{ID: fmt.Sprint("h", i), FormID: "f1", RawData: `{"message":"buy"}`, CreatedAt: seen.Add(time.Duration(i) * time.Minute)}, 9, 6, signals))
+		held := Submission{ID: fmt.Sprint("h", i), FormID: "f1", RawData: `{"message":"buy"}`, CreatedAt: seen.Add(time.Duration(i) * time.Minute)}
+		if i < 2 {
+			must(s.CreateHeldSubmission(held, 9, 6, signals))
+			continue
+		}
+		_, err := s.TakeHeldSubmission(held, 9, 6, signals, roomy()) // it has a last day of its own
+		must(err)
 	}
 	w.mark, err = s.NewestHeld()
 	must(err)
@@ -72,56 +78,69 @@ func aWorld(t *testing.T) *world {
 	return w
 }
 
+// roomy is an Allowance with room for all of a test.
+func roomy() Allowance { return Allow(time.Now(), 1000, 1000, 14) }
+
 func second[T any](_ T, err error) error        { return err }
 func third[T, U any](_ T, _ U, err error) error { return err }
 
+// reads is every method that only reads, and what it answers.
+func reads() map[string]func(w *world) (any, error) {
+	all := access.AllForms()
+	return map[string]func(w *world) (any, error){
+		"SubmissionsPerDay":        func(w *world) (any, error) { return w.SubmissionsPerDay(7, all) },
+		"SubmissionsPerFormPerDay": func(w *world) (any, error) { return w.SubmissionsPerFormPerDay(7) },
+		"PerFormStats":             func(w *world) (any, error) { return w.PerFormStats(all) },
+		"RecentSubmissions":        func(w *world) (any, error) { return w.RecentSubmissions(5) },
+		"TopSpamSignals":           func(w *world) (any, error) { return w.TopSpamSignals(7, all) },
+		"HeldSince":                func(w *world) (any, error) { held, total, err := w.HeldSince(7, all); return []int{held, total}, err },
+		"GetBroadcast":             func(w *world) (any, error) { return w.GetBroadcast("b1") },
+		"GetBroadcastSummary":      func(w *world) (any, error) { return w.GetBroadcastSummary("b1") },
+		"ListBroadcasts":           func(w *world) (any, error) { return w.ListBroadcasts("w1") },
+		"FailedTries":              func(w *world) (any, error) { return w.FailedTries("b1") },
+		"ListFailedDeliveries":     func(w *world) (any, error) { return w.ListFailedDeliveries("b1", 9) },
+		"NextPendingDeliveries":    func(w *world) (any, error) { return w.NextPendingDeliveries(9) },
+		"DeliveryRecipient":        func(w *world) (any, error) { return w.DeliveryRecipient(w.delivery) },
+		"HasPendingDeliveries":     func(w *world) (any, error) { return w.HasPendingDeliveries("b1") },
+		"ListSendingBroadcasts":    func(w *world) (any, error) { return w.ListSendingBroadcasts() },
+		"Contents":                 func(w *world) (any, error) { return w.Contents() },
+		"ListFilterRules":          func(w *world) (any, error) { return w.ListFilterRules() },
+		"GetForm":                  func(w *world) (any, error) { return w.GetForm("f1") },
+		"ListForms":                func(w *world) (any, error) { return w.ListForms(all) },
+		"Forms":                    func(w *world) (any, error) { return w.Forms(all) },
+		"NewestHeld":               func(w *world) (any, error) { return w.NewestHeld() },
+		"HeldSubmissions":          func(w *world) (any, error) { return w.HeldSubmissions(all, 9, 0) },
+		"HeldSubmissionsWhere":     func(w *world) (any, error) { return w.HeldSubmissionsWhere(HeldFilter{Forms: all}, 9, 0) },
+		"CountHeld":                func(w *world) (any, error) { return w.CountHeld(HeldFilter{Forms: all}) },
+		"GetHeldSubmission":        func(w *world) (any, error) { return w.GetHeldSubmission("h1") },
+		"HeldCount":                func(w *world) (any, error) { return w.HeldCount() },
+		"SubmissionSignals":        func(w *world) (any, error) { return w.SubmissionSignals("h1") },
+		"NavCounts":                func(w *world) (any, error) { return w.NavCounts(all) },
+		"HeldCountForForm":         func(w *world) (any, error) { return w.HeldCountForForm("f1") },
+		"Neighbours": func(w *world) (any, error) {
+			newer, older, at, of, err := w.Neighbours("f1", "s1")
+			return []any{newer, older, at, of}, err
+		},
+		"SearchSubmissions":       func(w *world) (any, error) { return w.SearchSubmissions("price", all, 9) },
+		"ListSubmissions":         func(w *world) (any, error) { return w.ListSubmissions("f1") },
+		"ListSubmissionsFiltered": func(w *world) (any, error) { return w.ListSubmissionsFiltered("f1", ReadAny, all, 9, 0) },
+		"CountAllSubmissions":     func(w *world) (any, error) { return w.CountAllSubmissions(all) },
+		"GetSubmission":           func(w *world) (any, error) { return w.GetSubmission("s1") },
+		"ListSubmissionsPaged":    func(w *world) (any, error) { return w.ListSubmissionsPaged("f1", 9, 0) },
+		"CountSubmissions":        func(w *world) (any, error) { return w.CountSubmissions("f1") },
+		"UnreadCount":             func(w *world) (any, error) { return w.UnreadCount("f1") },
+		"GetWaitlist":             func(w *world) (any, error) { return w.GetWaitlist("w1") },
+		"ListWaitlists":           func(w *world) (any, error) { return w.ListWaitlists() },
+		"CountEntries":            func(w *world) (any, error) { return w.CountEntries("w1") },
+		"ListEntriesPaged":        func(w *world) (any, error) { return w.ListEntriesPaged("w1", 9, 0) },
+		"ListEntries":             func(w *world) (any, error) { return w.ListEntries("w1") },
+		"Tally":                   func(w *world) (any, error) { return w.Tally(time.Now().UTC().Format("2006-01")) },
+		"Waiting":                 func(w *world) (any, error) { return w.Waiting(all) },
+	}
+}
+
 func methods() map[string]dbfail.Method[*world] {
 	all := access.AllForms()
-	reads := map[string]func(w *world) error{
-		"SubmissionsPerDay":        func(w *world) error { return second(w.SubmissionsPerDay(7, all)) },
-		"SubmissionsPerFormPerDay": func(w *world) error { return second(w.SubmissionsPerFormPerDay(7)) },
-		"PerFormStats":             func(w *world) error { return second(w.PerFormStats(all)) },
-		"RecentSubmissions":        func(w *world) error { return second(w.RecentSubmissions(5)) },
-		"TopSpamSignals":           func(w *world) error { return second(w.TopSpamSignals(7, all)) },
-		"HeldSince":                func(w *world) error { return third(w.HeldSince(7, all)) },
-		"GetBroadcast":             func(w *world) error { return second(w.GetBroadcast("b1")) },
-		"GetBroadcastSummary":      func(w *world) error { return second(w.GetBroadcastSummary("b1")) },
-		"ListBroadcasts":           func(w *world) error { return second(w.ListBroadcasts("w1")) },
-		"FailedTries":              func(w *world) error { return second(w.FailedTries("b1")) },
-		"ListFailedDeliveries":     func(w *world) error { return second(w.ListFailedDeliveries("b1", 9)) },
-		"NextPendingDeliveries":    func(w *world) error { return second(w.NextPendingDeliveries(9)) },
-		"DeliveryRecipient":        func(w *world) error { return second(w.DeliveryRecipient(w.delivery)) },
-		"HasPendingDeliveries":     func(w *world) error { return second(w.HasPendingDeliveries("b1")) },
-		"ListSendingBroadcasts":    func(w *world) error { return second(w.ListSendingBroadcasts()) },
-		"Contents":                 func(w *world) error { return second(w.Contents()) },
-		"ListFilterRules":          func(w *world) error { return second(w.ListFilterRules()) },
-		"GetForm":                  func(w *world) error { return second(w.GetForm("f1")) },
-		"ListForms":                func(w *world) error { return second(w.ListForms(all)) },
-		"Forms":                    func(w *world) error { return second(w.Forms(all)) },
-		"NewestHeld":               func(w *world) error { return second(w.NewestHeld()) },
-		"HeldSubmissions":          func(w *world) error { return second(w.HeldSubmissions(all, 9, 0)) },
-		"HeldSubmissionsWhere":     func(w *world) error { return second(w.HeldSubmissionsWhere(HeldFilter{Forms: all}, 9, 0)) },
-		"CountHeld":                func(w *world) error { return second(w.CountHeld(HeldFilter{Forms: all})) },
-		"GetHeldSubmission":        func(w *world) error { return second(w.GetHeldSubmission("h1")) },
-		"HeldCount":                func(w *world) error { return second(w.HeldCount()) },
-		"SubmissionSignals":        func(w *world) error { return second(w.SubmissionSignals("h1")) },
-		"NavCounts":                func(w *world) error { return second(w.NavCounts(all)) },
-		"HeldCountForForm":         func(w *world) error { return second(w.HeldCountForForm("f1")) },
-		"Neighbours":               func(w *world) error { _, _, _, _, err := w.Neighbours("f1", "s1"); return err },
-		"SearchSubmissions":        func(w *world) error { return second(w.SearchSubmissions("price", all, 9)) },
-		"ListSubmissions":          func(w *world) error { return second(w.ListSubmissions("f1")) },
-		"ListSubmissionsFiltered":  func(w *world) error { return second(w.ListSubmissionsFiltered("f1", ReadAny, all, 9, 0)) },
-		"CountAllSubmissions":      func(w *world) error { return second(w.CountAllSubmissions(all)) },
-		"GetSubmission":            func(w *world) error { return second(w.GetSubmission("s1")) },
-		"ListSubmissionsPaged":     func(w *world) error { return second(w.ListSubmissionsPaged("f1", 9, 0)) },
-		"CountSubmissions":         func(w *world) error { return second(w.CountSubmissions("f1")) },
-		"UnreadCount":              func(w *world) error { return second(w.UnreadCount("f1")) },
-		"GetWaitlist":              func(w *world) error { return second(w.GetWaitlist("w1")) },
-		"ListWaitlists":            func(w *world) error { return second(w.ListWaitlists()) },
-		"CountEntries":             func(w *world) error { return second(w.CountEntries("w1")) },
-		"ListEntriesPaged":         func(w *world) error { return second(w.ListEntriesPaged("w1", 9, 0)) },
-		"ListEntries":              func(w *world) error { return second(w.ListEntries("w1")) },
-	}
 	writes := map[string]func(w *world) error{
 		"BroadcastToWaitlist": func(w *world) error {
 			return second(w.BroadcastToWaitlist(Broadcast{ID: "b2", WaitlistID: "w1", Subject: "More"}, nil))
@@ -165,15 +184,35 @@ func methods() map[string]dbfail.Method[*world] {
 			return third(w.CreateEntry(WaitlistEntry{ID: "new", WaitlistID: "w1", Email: "new@example.com"}))
 		},
 		"DeleteEntry": func(w *world) error { return w.DeleteEntry("w1", "chen") },
+		"TakeSubmission": func(w *world) error {
+			return second(w.TakeSubmission(Submission{ID: "new", FormID: "f1", RawData: "{}", RuleID: w.rule}, roomy()))
+		},
+		"TakeSubmission, of one that waits": func(w *world) error {
+			return second(w.TakeSubmission(Submission{ID: "new", FormID: "f1", RawData: "{}"}, Allow(time.Now(), 0, 0, 14)))
+		},
+		"TakeHeldSubmission": func(w *world) error {
+			return second(w.TakeHeldSubmission(Submission{ID: "new", FormID: "f1", RawData: "{}", RuleID: w.rule}, 9, 6,
+				[]SpamSignal{{Check: "markup", Field: "a", Match: "x", Weight: 4}, {Check: "repeat", Field: "b", Match: "y", Weight: 5}}, roomy()))
+		},
+		"TakeEntry": func(w *world) error {
+			return second(w.TakeEntry(WaitlistEntry{ID: "new", WaitlistID: "w1", Email: "new@example.com"}, roomy()))
+		},
+		"HoldByHand":     func(w *world) error { return second(w.HoldByHand("s1", "ada", roomy())) },
+		"ReleaseHeld":    func(w *world) error { return second(w.ReleaseHeld([]string{"h0", "h1", "h2"}, roomy())) },
+		"ReleaseWaiting": func(w *world) error { return second(w.ReleaseWaiting(roomy())) },
+		"DropWaiting":    func(w *world) error { return second(w.DropWaiting(time.Now().AddDate(0, 2, 0))) },
+		"DropHeld":       func(w *world) error { return second(w.DropHeld(time.Now().AddDate(0, 0, 15))) },
 	}
 	out := map[string]dbfail.Method[*world]{
 		// Asked again: there is nothing to do, or something was seen before.
 		"RestoreSubmission, of one that is not held": {Ask: func(w *world) error { return second(w.RestoreSubmission("s1")) }, Writes: true, Says: ErrNotFound},
 		"RestoreSubmission, of one that is gone":     {Ask: func(w *world) error { return second(w.RestoreSubmission("gone")) }, Writes: true, Says: ErrSubmissionGone},
 		"MarkSpam, of one that is held":              {Ask: func(w *world) error { return second(w.MarkSpam("h1", "ada")) }, Writes: true, Says: ErrNotFound},
+		"HoldByHand, of one that is held":            {Ask: func(w *world) error { return second(w.HoldByHand("h1", "ada", roomy())) }, Writes: true, Says: ErrNotFound},
+		"HoldByHand, of one that is gone":            {Ask: func(w *world) error { return second(w.HoldByHand("gone", "ada", roomy())) }, Writes: true, Says: ErrSubmissionGone},
 	}
-	for name, ask := range reads {
-		out[name] = dbfail.Method[*world]{Ask: ask}
+	for name, ask := range reads() {
+		out[name] = dbfail.Method[*world]{Ask: func(w *world) error { return second(ask(w)) }}
 	}
 	for name, ask := range writes {
 		out[name] = dbfail.Method[*world]{Ask: ask, Writes: true}
@@ -205,6 +244,7 @@ func TestWhatTheDataCanNotGiveIsAnError(t *testing.T) { // T15-AC2
 		return
 	}
 	w := aWorld(t)
+	w.someWait(t)
 	dbfail.Refused(t, w.DB(), w, methods())
 }
 
@@ -217,7 +257,8 @@ func TestAWriteThatFailsHalfWayKeepsNothing(t *testing.T) { // T15-AC2
 		return
 	}
 	w := aWorld(t)
-	if half := dbfail.Half(t, w.DB(), w, methods()); half < 12 {
+	w.someWait(t)
+	if half := dbfail.Half(t, w.DB(), w, methods()); half < 25 {
 		t.Errorf("there are %d second tables, so this tests little of it", half)
 	}
 }

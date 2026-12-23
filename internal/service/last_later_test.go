@@ -2,10 +2,12 @@ package service_test
 
 import (
 	"context"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/barancezayirli/formward/internal/dbfail"
 	"github.com/barancezayirli/formward/internal/ownprocess"
 	"github.com/barancezayirli/formward/internal/service"
 	"github.com/barancezayirli/formward/internal/underway"
@@ -47,7 +49,7 @@ func TestTheNewestUseWinsHoweverLongTheFirstWaited(t *testing.T) { // ORG-R2, E1
 			omar, err := w.GetUserByUsername("omar@x.example")
 			w.must(err)
 
-			letGo := w.holdsTheTurn()
+			letGo := dbfail.HoldTurn(t, filepath.Join(w.dir, "service.db"))
 			for i, n := range uses {
 				w.SetLastUsedLater(ids[n], mia)
 				for deadline := time.Now().Add(20 * time.Second); i == 0 && n != 0 && w.DB().Stats().InUse == 0; time.Sleep(time.Millisecond) {

@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/barancezayirli/formward/internal/config"
+	"github.com/barancezayirli/formward/internal/dbfail"
 	"github.com/barancezayirli/formward/internal/ownprocess"
 	"github.com/barancezayirli/formward/internal/store"
 )
@@ -188,7 +189,7 @@ func TestARestoreThatHasNoTurn(t *testing.T) {
 		t.Fatal(err)
 	}
 	v := admin(t, r)
-	letGo := aWriter(t, path)
+	letGo := dbfail.HoldTurn(t, path)
 	if a := v.restore(content); a.status != http.StatusFound || a.to != "/admin/backups" {
 		t.Errorf("F6 the restore is answered %d, to %q", a.status, a.to)
 	}
@@ -239,7 +240,7 @@ func TestWhoReadsDuringARestoreNeedsNoNewConnection(t *testing.T) {
 	path, q := watchedFile(t, 0)
 	r, s := routerWith(t, serverDeps{cfg: config.Config{DBPath: path}})
 	v, content := admin(t, r), backupOf(t, s)
-	letGo := aWriter(t, path) // the restore waits for its turn, and is not over before we are
+	letGo := dbfail.HoldTurn(t, path) // the restore waits for its turn, and is not over before we are
 
 	read := func(readers int) {
 		t.Helper()

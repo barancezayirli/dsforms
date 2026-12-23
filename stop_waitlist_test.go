@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"github.com/barancezayirli/formward/internal/broadcaster"
+	"github.com/barancezayirli/formward/internal/dbfail"
 	"github.com/barancezayirli/formward/internal/postbox"
 	"github.com/barancezayirli/formward/internal/store"
 	"github.com/barancezayirli/formward/testdata/upgrade/support"
@@ -88,7 +89,7 @@ func TestNobodyGetsAnEmailTwiceHoweverTheProgramEnds(t *testing.T) { // F7, S1
 	ends := map[string]func(t *testing.T, p *program, site string){
 		"killed": func(_ *testing.T, p *program, _ string) { p.stop() },
 		"stopped while the data is busy": func(t *testing.T, p *program, site string) {
-			letGo := aWriter(t, p.data(newData))
+			letGo := dbfail.HoldTurn(t, p.data(newData))
 			defer letGo()
 			p.stops(t, site, syscall.SIGTERM)
 			if code, err := p.ended(20 * time.Second); err != nil || code != 0 { // a writer waits 30
@@ -342,7 +343,7 @@ func TestSlow_AnEmailTakenWhileTheDataIsBusyForLongIsSentOnce(t *testing.T) { //
 	p.last = append(mailingBy(box), "BROADCAST_THROTTLE_MS=1")
 	site := p.start(t)
 	p.asked(t, g, 1, "mail server")
-	letGo := aWriter(t, p.data(newData))
+	letGo := dbfail.HoldTurn(t, p.data(newData))
 	g.letGo()
 	p.until(t, "the first email to be taken", func() (bool, string) { return len(box.Got()) == 1, "not yet" })
 	for range 2 { // the second time so that settling it was refused too

@@ -16,6 +16,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/barancezayirli/formward/internal/dbfail"
 	"github.com/barancezayirli/formward/internal/orgs"
 	"github.com/barancezayirli/formward/internal/plan"
 	"github.com/barancezayirli/formward/internal/postbox"
@@ -196,7 +197,7 @@ func TestAStopWhileAnOrganizationIsBusy(t *testing.T) { // ORG-AC30, E13
 	}
 	kind, body := asAlways(text("message", "zz-waits"))
 	visitor := begins(t, site, "/f/form-0", kind, body)
-	letGo := holdsTheFile(t, p.data("orgs", ids[0]+".db"))
+	letGo := dbfail.HoldTurn(t, p.data("orgs", ids[0]+".db"))
 	visitor.sendsTheRest(t)
 	p.stops(t, site, syscall.SIGTERM)
 	if code, err := p.ended(20 * time.Second); err != nil || code != 0 { // a writer waits 30

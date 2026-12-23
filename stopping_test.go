@@ -124,7 +124,7 @@ func (p *program) stops(t *testing.T, site string, how os.Signal) {
 	})
 }
 
-// holdsTheTurn keeps the one turn there is to write from the program, as aWriter does,
+// holdsTheTurn keeps the one turn there is to write from the program, as dbfail.HoldTurn does,
 // with no connection of its own. SQLite removes its two files when the last connection
 // closes, and when two close in the same instant each takes the other for one that
 // stays: then both files are left, with all the data in them. So a test that lets go

@@ -19,6 +19,7 @@ import (
 	"github.com/go-chi/chi/v5"
 
 	"github.com/barancezayirli/formward/internal/astcheck"
+	"github.com/barancezayirli/formward/internal/dbfail"
 	"github.com/barancezayirli/formward/internal/ownprocess"
 	"github.com/barancezayirli/formward/testdata/upgrade/support"
 )
@@ -222,7 +223,7 @@ func TestWhatMayTakeLongIsNotCutOff(t *testing.T) { // F7, decided 4
 	question := begins(t, site, "/mcp", "application/json", initialize, "Authorization: Bearer "+token)
 	kind, body := uploadOf(t, content)
 	upload := begins(t, site, "/admin/backups/import", kind, body.String(), signIn(t, site, "ada", passphrase).cookies(t))
-	letGo := aWriter(t, p.data(newData))
+	letGo := dbfail.HoldTurn(t, p.data(newData))
 	urlencoded, message := asAlways(text("message", "waits for its turn"))
 	waits := begins(t, site, "/f/ada", urlencoded, message)
 	waits.sendsTheRest(t)
@@ -436,6 +437,7 @@ func TestEverythingInTheBackgroundIsCounted(t *testing.T) { // F7, decided 6
 		"internal/underway/underway.go":   "it does the counting",
 		"internal/postbox/postbox.go":     "it is for tests alone",
 		"internal/ownnet/resolver.go":     "it is for tests alone",
+		"internal/dbfail/together.go":     "it is for tests alone",
 		"internal/handler/tokens_made.go": "it only forgets a token that is in memory",
 	}
 	for _, folder := range astcheck.Folders(t, ".") {

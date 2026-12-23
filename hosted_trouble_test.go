@@ -301,7 +301,7 @@ func TestAnOlderOrganizationIsBroughtUpToDate(t *testing.T) { // ORG-AC30, E14
 func TestNoOrganizationHoldsUpAnother(t *testing.T) { // ORG-AC19, E3
 	t.Parallel()
 	h := theService(t, nil)
-	letGo := holdsTheFile(t, h.file(h.box))
+	letGo := dbfail.HoldTurn(t, h.file(h.box))
 	waits := make(chan int, 1)
 	go func() { waits <- newVisitor(t, h).post("/f/zz-box-f", url.Values{"message": {"zz-waits"}}).status }()
 	ada := h.as(h.ada, h.acme)

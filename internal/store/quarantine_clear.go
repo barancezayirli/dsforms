@@ -24,6 +24,9 @@ type HeldFilter struct {
 	// Shown, when set, keeps only what stands at the mark or after it in the
 	// list's order: nothing that came since the mark was taken.
 	Shown *HeldMark
+	// undated keeps only what has no last day of its own: what the sweep by age
+	// is for.
+	undated bool
 }
 
 // where is the one place a set-based held query's WHERE clause is built, so the
@@ -33,6 +36,9 @@ type HeldFilter struct {
 func (f HeldFilter) where() (string, []any) {
 	clause, args := f.Forms.Clause("form_id")
 	clause = " WHERE is_held = 1" + clause
+	if f.undated {
+		clause += " AND held_until = ''"
+	}
 	if !f.HeldBefore.IsZero() {
 		clause += " AND " + quarantinedSinceExpr + " < ?"
 		args = append(args, dbconn.Timestamp(f.HeldBefore))
