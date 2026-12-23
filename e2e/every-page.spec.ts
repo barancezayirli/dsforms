@@ -260,12 +260,12 @@ for (const name of ['sign in', 'consent']) {
 
 test.describe('GRD-AC31, GRD-AC32: a list beside the menu', () => {
   test.use(apps.full.use);
-  /** These two are stacked as on a phone while the main column is narrower than this. */
-  const [stacking, room] = [['an inbox', 'the quarantine'], 640];
+  /** These two are stacked as on a phone while the main column is at most this wide. */
+  const [stacking, most] = [['an inbox', 'the quarantine'], 640];
 
   for (const [name, [path, row, ...parts]] of Object.entries(lists)) {
     const stacks = stacking.includes(name);
-    test(`${name}: from 641 to 960 px, with the narrow and the wide menu, each head has its column, and a short name is whole${stacks ? `; under ${room} px of main column each entry reads from top to bottom, as on a phone` : ''}`, async ({ page, full: { d } }) => {
+    test(`${name}: from 641 to 960 px, with the narrow and the wide menu, each head has its column, and a short name is whole${stacks ? `; up to ${most} px of main column each entry reads from top to bottom, as on a phone` : ''}`, async ({ page, full: { d } }) => {
       await page.emulateMedia({ reducedMotion: 'reduce' });
       await page.setViewportSize(wide);
       await signIn(page);
@@ -276,9 +276,8 @@ test.describe('GRD-AC31, GRD-AC32: a list beside the menu', () => {
       for (const menu of ['narrow', 'wide'] as const) {
         await page.setViewportSize(wide);
         const menuWidth = await chooseMenu(page, menu);
-        const [under, from] = [room - 1 + menuWidth, room + menuWidth];
-        // At 640 the window is a phone's, which has no menu beside the list, and the list is stacked there as before.
-        for (const width of [...(stacks ? [640, under, from] : []), 641, 700, 800, 861, 960]) {
+        const [last, first] = [most + menuWidth, most + 1 + menuWidth];
+        for (const width of [...(stacks ? [640, last, first] : []), 641, 700, 800, 861, 960]) {
           await page.setViewportSize({ width, height: 800 });
           const inMain = Math.round(await column(page));
           const say = (all: string[]) => wrong.push(...all.map((one) => `${width} px, main column of ${inMain}: ${one}`));
@@ -286,14 +285,14 @@ test.describe('GRD-AC31, GRD-AC32: a list beside the menu', () => {
           say(await cutNames(rows.locator(parts[0]!)));
           if (!stacks) continue;
           const table = (await tables(page, 'main')).length > 0;
-          const stacked = width <= 640 || inMain < room;
+          const stacked = inMain <= most;
           if (table === stacked) say([table ? 'the list is a table still' : 'the list is no table']);
           if (table || !stacked) continue;
           say(await notInOrder(rows, parts));
           say(await brokenWords(main(page).locator(list)));
           await expectFitForAFinger(main(page).locator(list), { atLeast: 1 }).catch((e: Error) => say([`a finger: ${e.message}`]));
           // The narrowest and the widest that is stacked: the walk with the keyboard takes the longest.
-          if (width === 641 || width === under) say((await byKeyboard(page, list)).map((one) => `the keyboard: ${one}`));
+          if (width === 641 || width === last) say((await byKeyboard(page, list)).map((one) => `the keyboard: ${one}`));
         }
       }
       expect(wrong).toEqual([]);
