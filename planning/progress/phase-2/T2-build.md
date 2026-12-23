@@ -23,3 +23,10 @@ It does not compare: ids, tokens, sessions and times the program makes up; the s
 ## Gate
 
 `run-gates.sh` stops at `test-check`, which lists the changed tests for their author (T1's, and this task's calls). By hand on `77b5cc9`, base `7cad40b`: self-test, fmt-check, lint, test-changed and docs passed; `make e2e`, all 726 passed.
+
+## Fix round (`63c2b23`)
+
+- `urlsafe` has one function, `sent`, that gives an address as it is sent; `RelativePath` and `Within` ask it. The fuzz test found two more cases for `Within` (a space at the end, dots before a "#"); both are kept in `testdata/fuzz`.
+- Success and the OAuth pages are given a `Base` with no root; `newRouter` uses `rootAt`.
+- The install proof, `479bdf5` to `63c2b23`: 12 differences, all from four "bulk delete" posts to a form the tool had deleted before: 404 in place of 302, and the two reads that follow each. The forms: `35cd2424`, `37299459`, `3cec006d`, `501cb6a1`.
+- Gate: stopped twice by `slow_limit` alone (`TestEveryAddressOnEveryPageKeepsTheOrganization`, 16 s alone on a busy computer). By hand: `make e2e-changed`, 726 passed; the docs check passed.
