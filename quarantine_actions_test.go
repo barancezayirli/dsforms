@@ -473,11 +473,7 @@ func TestTwoPeopleWithTheSameHeldMessage(t *testing.T) { // GRD-R20, GRD-AC23
 	}
 
 	// And while the answer is made.
-	other, err := s.DB().Conn(t.Context())
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer other.Close()
+	other := anotherWindow(t, s)
 	q := watchQueries(t, s)
 	for i, did := range []string{release, remove} {
 		id := func(n int) string { return fmt.Sprintf("at-%d-%d", i, n) }

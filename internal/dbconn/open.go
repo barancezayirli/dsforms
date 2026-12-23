@@ -11,6 +11,7 @@ import (
 	"os"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/barancezayirli/formward/internal/sqlfile"
@@ -46,9 +47,10 @@ const idleConnections = 16
 type Connector struct {
 	address string
 	turns   turns
+	limit   atomic.Int64 // how long a write of this pool waits, as its connections say
 }
 
-func (c *Connector) Driver() driver.Driver { return registered }
+func (c *Connector) Driver() driver.Driver { return driverOf{registered, c} }
 
 // registered is the "sqlite" driver itself, not another of its kind: what is
 // hooked onto it then holds for these connections too.
@@ -63,7 +65,7 @@ var registered = func() driver.Driver {
 
 // Connect opens one connection.
 func (c *Connector) Connect(ctx context.Context) (driver.Conn, error) {
-	conn, err := c.Driver().Open(c.address)
+	conn, err := registered.Open(c.address)
 	if err != nil {
 		return nil, err
 	}

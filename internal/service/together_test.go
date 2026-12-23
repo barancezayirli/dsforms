@@ -12,11 +12,11 @@ import (
 	"github.com/barancezayirli/formward/internal/service"
 )
 
-// atOnce has things done at the same moment, every second one by another program, such as a
-// command beside the server. What they answer comes in the order of the things.
+// atOnce has things done at the same moment, each by a program of its own, such as the
+// server and the commands beside it. What they answer comes in the order of the things.
 func (w *world) atOnce(things ...func(m *service.Main) error) []error {
 	w.t.Helper()
-	return dbfail.Together(w.t, w.opened(), []*service.Main{w.Main, w.opened()}, things...)
+	return dbfail.Together(w.t, w.Main, w.opened, things...)
 }
 
 // oneOf fails unless one of them was done and each other one was refused with refusal.

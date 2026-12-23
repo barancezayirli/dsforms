@@ -48,6 +48,10 @@ func Open(path string) (*Store, error) { return open(path, install) }
 // what its Accounts are asked of their tables fails, as it has none.
 func OpenWork(path string) (*Store, error) { return start(path, work) }
 
+// OpenWorkThere is OpenWork for a database that was made before. It makes no file, and
+// puts no table into an empty one.
+func OpenWorkThere(path string) (*Store, error) { return open(path, madeWork) }
+
 // start opens the database at path, making its file when it is not there.
 func start(path string, as kind) (*Store, error) {
 	name, _, memory := sqlfile.Parse(path)
@@ -147,7 +151,7 @@ func (s *Store) Close() error { return s.db.Close() }
 func (s *Store) DB() *sql.DB { return s.db }
 
 // conn is what the queries of this package go through.
-func (s *Store) conn() *sql.DB { return s.db }
+func (s *Store) conn() *dbconn.DB { return dbconn.Queued(s.db) }
 
 // BringUpToDate gives the database at path, which is not the one in service, all
 // that a start of this version gives one.

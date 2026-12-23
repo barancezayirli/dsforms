@@ -176,11 +176,7 @@ func TestANameTakenMeanwhileIsAMistakeAndNoFailure(t *testing.T) { // GRD-AC28: 
 	t.Parallel()
 	r, s := testRouter(t)
 	v := admin(t, r)
-	other, err := s.DB().Conn(t.Context()) // open before the watching begins
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer other.Close()
+	other := anotherWindow(t, s) // open before the watching begins
 	const good = "a long password"
 	taken := 0
 	watchQueries(t, s).eachTime(t, func(n int) answer {

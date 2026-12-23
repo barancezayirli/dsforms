@@ -32,8 +32,8 @@ func (b *build) ofTheseTests(t *testing.T, path string) {
 	script := strings.Join([]string{"#!/bin/sh",
 		"export " + programSet + "=" + quoted(strings.Join(set, " ")),
 		"export " + programCounts + "=" + quoted(flag.Lookup("test.gocoverdir").Value.String()),
-		"export GORACE=atexit_sleep_ms=0", // or the race detector keeps it for a second as it ends
-		`export DB_PATH="${DB_PATH:-data/` + newData + `}"`,
+		"export GORACE=atexit_sleep_ms=0",                                           // or the race detector keeps it for a second as it ends
+		`[ -n "$HOSTED_DIR" ] || export DB_PATH="${DB_PATH:-data/` + newData + `}"`, // the service has none
 		"exec " + quoted(itself) + ` "$@"`, ""}, "\n")
 	if err := os.WriteFile(path, []byte(script), 0o755); err != nil {
 		t.Fatal(err)

@@ -116,7 +116,7 @@
       <!-- The limiter is in-process and resets on restart. Saying so is the
            difference between a useful panel and one that implies a history it
            does not keep. -->
-      <p class="card-meta">Per-IP activity since the last restart</p>
+      <p class="card-meta">{{if .Hosted}}Recent activity per IP address{{else}}Per-IP activity since the last restart{{end}}</p>
       {{if .Activity}}
       <div>
         {{range .Activity}}
@@ -128,7 +128,7 @@
         {{end}}
       </div>
       {{else}}
-      <p class="muted">No form submissions since the last restart.</p>
+      <p class="muted">{{if .Hosted}}No recent form submissions.{{else}}No form submissions since the last restart.{{end}}</p>
       {{end}}
     </div>
   </div>

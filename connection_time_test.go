@@ -19,6 +19,7 @@ import (
 	"github.com/go-chi/chi/v5"
 
 	"github.com/barancezayirli/formward/internal/astcheck"
+	"github.com/barancezayirli/formward/internal/dbfail"
 	"github.com/barancezayirli/formward/internal/ownprocess"
 	"github.com/barancezayirli/formward/testdata/upgrade/support"
 )
@@ -222,7 +223,7 @@ func TestWhatMayTakeLongIsNotCutOff(t *testing.T) { // F7, decided 4
 	question := begins(t, site, "/mcp", "application/json", initialize, "Authorization: Bearer "+token)
 	kind, body := uploadOf(t, content)
 	upload := begins(t, site, "/admin/backups/import", kind, body.String(), signIn(t, site, "ada", passphrase).cookies(t))
-	letGo := aWriter(t, p.data(newData))
+	letGo := dbfail.HoldTurn(t, p.data(newData))
 	urlencoded, message := asAlways(text("message", "waits for its turn"))
 	waits := begins(t, site, "/f/ada", urlencoded, message)
 	waits.sendsTheRest(t)

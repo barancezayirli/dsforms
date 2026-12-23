@@ -1,0 +1,380 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"html/template"
+	"log"
+	"net/http"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/barancezayirli/formward/internal/access"
+	"github.com/barancezayirli/formward/internal/auth"
+	"github.com/barancezayirli/formward/internal/config"
+	"github.com/barancezayirli/formward/internal/handler"
+	"github.com/barancezayirli/formward/internal/mcpserver"
+	"github.com/barancezayirli/formward/internal/orgs"
+	"github.com/barancezayirli/formward/internal/ratelimit"
+	"github.com/barancezayirli/formward/internal/screen"
+	"github.com/barancezayirli/formward/internal/service"
+	"github.com/barancezayirli/formward/internal/store"
+	"github.com/barancezayirli/formward/internal/underway"
+	"github.com/barancezayirli/formward/internal/urlsafe"
+	"github.com/barancezayirli/formward/internal/webhook"
+	"github.com/go-chi/chi/v5"
+	mcpauth "github.com/modelcontextprotocol/go-sdk/auth"
+)
+
+// The front door of the hosted service: one address for many organizations, each with
+// routes() and a database of its own (design of phase 2, §3). Who is asking, and whether
+// they are a member, is read at each request, before anything of an organization is
+// opened. An error there is never "yes", and never "not there".
+
+// What the main database is to the handlers and the route tables.
+var (
+	_ handler.AuthStore   = (*service.Main)(nil)
+	_ auth.SessionStore   = (*access.Accounts)(nil)
+	_ handler.TokensStore = organizationStore{}
+	_ mcpserver.Store     = organizationStore{}
+)
+
+// serveHosted is main for the hosted service: with HOSTED_DIR set, there is no data file
+// of an install, and nothing of one.
+func serveHosted(cfg config.Config) {
+	db, err := service.Open(cfg.Hosted.Dir)
+	if err != nil {
+		log.Fatalf("failed to open database: %v", err)
+	}
+	work := new(underway.Work)
+	db.Work = work
+	stopping := listenForStop(work)
+	templates, err := parseTemplates()
+	if err != nil {
+		log.Fatalf("failed to parse templates: %v", err)
+	}
+	sweepSignIns(work, db.Accounts)
+
+	sending, cutSending := context.WithCancel(context.Background())
+	defer cutSending()
+	d := newDoor(hostedDeps{cfg: cfg, main: db, templates: templates, webhook: webhook.NewSender(), work: work, sending: sending, limits: orgs.Usual})
+	// Each closing writes a log into its data file.
+	defer func() {
+		if err := errors.Join(d.orgs.Close(), db.Close()); err != nil {
+			log.Printf("closing the databases: %v", err)
+		}
+	}()
+	if cfg.MCPOAuth {
+		log.Print("MCP_OAUTH is left out: the hosted service signs no app in yet")
+	}
+	listenAndServe(cfg.ListenAddr, d, work, stopping, cutSending)
+}
+
+// hostedDeps is what the front door is made of.
+type hostedDeps struct {
+	cfg       config.Config
+	main      *service.Main
+	templates map[string]*template.Template
+	webhook   handler.WebhookSender
+	work      *underway.Work
+	sending   context.Context // ends the emails that a stop can't wait for; nil is none
+	limits    orgs.Limits
+	now       func() time.Time // for what is open; nil is time.Now
+}
+
+// door answers for the whole service.
+type door struct {
+	http.Handler
+	orgs *orgs.Orgs
+}
+
+// hosting is what the door answers with.
+type hosting struct {
+	hostedDeps
+	orgs     *orgs.Orgs
+	visitors handler.VisitorPages
+	// unknown limits who sends to addresses that nobody has, and refused who presents
+	// tokens that nobody has. Every other limit is an organization's own.
+	unknown, refused *ratelimit.Limiter
+	signIns          handler.AuthHandler // of the whole service, given the root of each request
+	// senders is kept here, so that it stays while a database is closed.
+	senders *screen.Repeats
+}
+
+// noCounts fills the sidebar of a page that has none.
+type noCounts struct{}
+
+func (noCounts) NavCounts(access.FormScope) (store.NavCounts, error) { return store.NavCounts{}, nil }
+
+// newDoor opens no organization yet, and doesn't listen.
+func newDoor(d hostedDeps) *door {
+	d.main.Work = d.work
+	limit := func(burst, perMinute int) *ratelimit.Limiter {
+		l := ratelimit.NewLimiter(burst, perMinute, time.Now)
+		l.StartCleanup(d.work, 10*time.Minute, 30*time.Minute)
+		return l
+	}
+	// Wrong passwords are counted once for the whole service: every organization's
+	// address leads to the same accounts.
+	guard := ratelimit.NewLoginGuard(5, 15*time.Minute, time.Now)
+	guard.StartCleanup(d.work, 30*time.Minute, 30*time.Minute)
+	var root string // the pages of the whole service are below no organization's
+	base := handler.Base{Nav: noCounts{}, SecretKey: d.cfg.SecretKey, BaseURL: d.cfg.BaseURL, Version: version,
+		AssetVer: assetVersion(), Templates: d.templates, Root: root, Hosted: true}
+
+	h := &hosting{
+		hostedDeps: d,
+		visitors:   handler.VisitorPages{Templates: d.templates, AssetVer: base.AssetVer},
+		unknown:    limit(d.cfg.RateBurst, d.cfg.RatePerMinute),
+		refused:    limit(mcpRateBurst, mcpRatePerMinute),
+		signIns:    handler.AuthHandler{Base: base, Store: d.main, LoginGuard: guard},
+		senders:    screen.NewRepeats(sendersKnown, d.now),
+	}
+	h.orgs = orgs.New(orgs.Options{Dir: d.cfg.Hosted.Dir, Limits: d.limits, Now: d.now, Work: d.work, IDs: h.ids, Ready: h.ready})
+
+	r := newRouter(func(ctx context.Context) error {
+		if d.work.Stopped() {
+			return errStopping
+		}
+		var ok int
+		return d.main.DB().QueryRowContext(ctx, "SELECT 1").Scan(&ok)
+	}, d.templates, root)
+	r.HandleFunc("/f/{formID}", h.visitors.NotAPost)
+	r.HandleFunc("/w/{waitlistID}", h.visitors.NotAPost)
+	r.Post("/f/{formID}", h.visitor("formID", false))
+	r.Post("/w/{waitlistID}", h.visitor("waitlistID", true))
+	r.Handle("/static/*", staticHandler())
+	var success handler.AdminHandler
+	success.Base = base
+	r.Get("/success", success.Success)
+	if d.cfg.MCPEnabled {
+		r.Handle("/mcp", h.agents())
+	}
+	// The sign-in pages, and whatever somebody who is not signed in is answered: at the
+	// addresses of old links, and below an organization, where members are handed on.
+	r.Group(func(r chi.Router) { appRoutes(r, h.gate(h.leadOn), pageHandlers{}, true) })
+	r.Route("/o/{org}", func(r chi.Router) {
+		r.Use(h.members)
+		appRoutes(r, h.gate(h.notThere), pageHandlers{}, true)
+	})
+	return &door{Handler: r, orgs: h.orgs}
+}
+
+func (h *hosting) ids() ([]string, error) {
+	all, err := h.main.Organizations()
+	if err != nil {
+		return nil, err
+	}
+	ids := make([]string, len(all))
+	for i, one := range all {
+		ids[i] = one.ID
+	}
+	return ids, nil
+}
+
+// ready makes what answers for an organization whose database was just opened.
+func (h *hosting) ready(o *orgs.Org) error {
+	root, ok := urlsafe.Root(o.ID)
+	if !ok {
+		return errors.New("no organization has such an id")
+	}
+	cfg := h.cfg
+	cfg.MCPOAuth = false // no app can sign in to one yet
+	d := serverDeps{store: o.Store, people: h.main.For(o.ID), cfg: cfg, templates: h.templates, webhook: h.webhook, work: o.Work, root: root,
+		screener: h.senders.For(o.ID)}
+	if m := newMailer(cfg, h.sending, root); m != nil {
+		d.mailer, d.sendMailer = m, m
+	}
+	d.worker = startWorker(cfg, o.Store, o.Work, d.sendMailer)
+	o.Serves = routes(d)
+	return nil
+}
+
+// handOn gives a request to another router, which reads its address from the start.
+func handOn(to http.Handler, w http.ResponseWriter, r *http.Request) {
+	to.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), chi.RouteCtxKey, (*chi.Context)(nil))))
+}
+
+// serve has an organization answer. When its database can't be opened, the log names it
+// and failed answers instead.
+func (h *hosting) serve(w http.ResponseWriter, r *http.Request, id string, failed func()) {
+	if err := h.orgs.Use(r.Context(), id, func(o *orgs.Org) error {
+		handOn(o.Serves, w, r)
+		return nil
+	}); err != nil {
+		log.Print(err)
+		failed()
+	}
+}
+
+// visitor hands a post to the organization whose form or waitlist it is for.
+func (h *hosting) visitor(param string, waitlist bool) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		id, err := h.main.OrganizationAt(chi.URLParam(r, param))
+		switch {
+		case errors.Is(err, service.ErrNotFound):
+			if !h.unknown.Allow(handler.ExtractIP(r)) {
+				h.visitors.TooManyPosts(w, r, waitlist)
+				return
+			}
+			h.visitors.Gone(w, r, waitlist)
+		case err != nil:
+			log.Printf("front door: %v", err)
+			h.visitors.Unavailable(w, r, waitlist)
+		default:
+			h.serve(w, r, id, func() { h.visitors.Unavailable(w, r, waitlist) })
+		}
+	}
+}
+
+// notThere is the answer to whoever asks for what is not theirs: the same as for what
+// never was, and naming no organization.
+func (h *hosting) notThere(w http.ResponseWriter, r *http.Request) {
+	h.signIns.NotFound(w, r)
+}
+
+// trouble is the answer when it can't be told who is asking, or the organization can't
+// be opened.
+func (h *hosting) trouble(w http.ResponseWriter) {
+	w.Header().Set("Retry-After", "30")
+	handler.ErrorPage(w, h.templates, "500.html", http.StatusServiceUnavailable, "Something went wrong", h.signIns.AssetVer, "")
+}
+
+// inOneOrder writes the methods of a "405" in one order. The router takes them from a
+// map, so that what is answered for two organizations would differ by chance.
+type inOneOrder struct{ http.ResponseWriter }
+
+func (o inOneOrder) WriteHeader(status int) {
+	slices.Sort(o.Header()["Allow"])
+	o.ResponseWriter.WriteHeader(status)
+}
+
+// Unwrap lets the limit on a body reach the connection.
+func (o inOneOrder) Unwrap() http.ResponseWriter { return o.ResponseWriter }
+
+// members hands the request of a member on to their organization. Whoever is signed out
+// goes on to the gate, and so does everybody who signs in or out.
+func (h *hosting) members(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		id := chi.URLParam(r, "org")
+		root, ok := urlsafe.Root(id)
+		if !ok {
+			h.notThere(w, r)
+			return
+		}
+		token, signedIn := auth.GetSessionToken(r)
+		if !signedIn || r.URL.Path == root+"/admin/login" || r.URL.Path == root+"/admin/logout" {
+			next.ServeHTTP(inOneOrder{w}, r)
+			return
+		}
+		userID, err := h.main.GetSession(token)
+		if errors.Is(err, service.ErrNotFound) {
+			next.ServeHTTP(inOneOrder{w}, r)
+			return
+		}
+		if err == nil {
+			_, err = h.main.Role(id, userID)
+			if errors.Is(err, service.ErrNotFound) {
+				h.notThere(w, r)
+				return
+			}
+		}
+		if err != nil {
+			log.Printf("front door: can't check who is asking: %v", err)
+			h.trouble(w)
+			return
+		}
+		// Where an old link leads. It lets nobody in, so a failure keeps nobody out.
+		h.main.SetLastUsedLater(id, userID)
+		h.serve(w, r, id, func() { h.trouble(w) })
+	})
+}
+
+// gate is the sign-in of the whole service, at the root that the request names: "" at an
+// address from before there were organizations. Past it stands beyond alone.
+func (h *hosting) gate(beyond http.HandlerFunc) signInGate {
+	rootOf := func(r *http.Request) string {
+		root, _ := urlsafe.Root(chi.URLParam(r, "org")) // "" for an old link
+		return root
+	}
+	at := func(r *http.Request) *handler.AuthHandler {
+		a := h.signIns
+		a.Root = rootOf(r)
+		return &a
+	}
+	// each makes a middleware for the root of the request it serves.
+	each := func(make func(r *http.Request, next http.Handler) http.Handler) func(http.Handler) http.Handler {
+		return func(next http.Handler) http.Handler {
+			return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { make(r, next).ServeHTTP(w, r) })
+		}
+	}
+	logout := func(w http.ResponseWriter, r *http.Request) { at(r).Logout(w, r) }
+	return signInGate{
+		home: func(w http.ResponseWriter, r *http.Request) {
+			http.Redirect(w, r, at(r).Root+"/admin", http.StatusFound)
+		},
+		loginPage:   func(w http.ResponseWriter, r *http.Request) { at(r).LoginPage(w, r) },
+		loginSubmit: func(w http.ResponseWriter, r *http.Request) { at(r).LoginSubmit(w, r) },
+		logout:      logout,
+		readable: each(func(r *http.Request, next http.Handler) http.Handler {
+			root := rootOf(r)
+			return handler.ReadableForm(h.templates, h.signIns.AssetVer, root, readsItsOwnBody(root))(next)
+		}),
+		leaving: each(func(r *http.Request, next http.Handler) http.Handler {
+			return auth.RequireAuth(h.main, rootOf(r), http.HandlerFunc(logout))(next)
+		}),
+		signedIn: each(func(r *http.Request, _ http.Handler) http.Handler {
+			return requireSignIn(h.main, rootOf(r), at(r).Base)(beyond)
+		}),
+	}
+}
+
+// leadOn sends an old link, from a bookmark or an email, on to the organization used
+// last. Nothing is done at one: which organization it would be done in is a guess.
+func (h *hosting) leadOn(w http.ResponseWriter, r *http.Request) {
+	user, ok := auth.UserFromContext(r.Context())
+	if !ok || r.Method != http.MethodGet && r.Method != http.MethodHead {
+		h.notThere(w, r)
+		return
+	}
+	id, err := h.main.LastUsed(user.ID)
+	if errors.Is(err, service.ErrNotFound) {
+		h.notThere(w, r)
+		return
+	}
+	if err != nil {
+		log.Printf("front door: %v", err)
+		h.trouble(w)
+		return
+	}
+	root, ok := urlsafe.Root(id)
+	if !ok {
+		h.notThere(w, r)
+		return
+	}
+	http.Redirect(w, r, root+r.URL.RequestURI(), http.StatusFound)
+}
+
+// agents answers /mcp: the token says which organization it is in. Whoever has none that
+// is known is answered as an install answers them, and opens nothing.
+func (h *hosting) agents() http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		why := mcpauth.ErrInvalidToken
+		if f := strings.Fields(r.Header.Get("Authorization")); len(f) == 2 && strings.EqualFold(f[0], "bearer") {
+			id, _, err := h.main.OrganizationOfToken(f[1])
+			switch {
+			case err == nil:
+				h.serve(w, r, id, func() { http.Error(w, errTokensUnread.Error(), http.StatusInternalServerError) })
+				return
+			case !errors.Is(err, service.ErrNotFound):
+				log.Printf("mcp: verifying a token: %v", err)
+				why = errTokensUnread
+			}
+		}
+		// The organization checks the token again, for itself. This refuses alone.
+		refuse := func(context.Context, string, *http.Request) (*mcpauth.TokenInfo, error) { return nil, why }
+		chain := append(chi.Middlewares{rateLimitMiddleware(h.refused)}, bearerOnly("", refuse)...)
+		chain.Handler(http.NotFoundHandler()).ServeHTTP(w, r)
+	}
+}

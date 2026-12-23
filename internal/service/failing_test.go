@@ -69,6 +69,7 @@ func reading() map[string]dbfail.Method[*filled] {
 		"Role":                func(f *filled) error { return second(f.Role(f.id, f.ada.ID)) },
 		"Members":             func(f *filled) error { return second(f.Members(f.id)) },
 		"MembershipsOf":       func(f *filled) error { return second(f.MembershipsOf(f.ada.ID)) },
+		"LastUsed":            func(f *filled) error { return second(f.LastUsed(f.ada.ID)) },
 		"Invites":             func(f *filled) error { return second(f.Invites(f.id)) },
 		"LookAtInvite":        func(f *filled) error { return second(f.LookAtInvite(f.toShare)) },
 		"OrganizationAt":      func(f *filled) error { return second(f.OrganizationAt("f1")) },
@@ -103,6 +104,7 @@ func writing() map[string]dbfail.Method[*filled] {
 		"PutOnPlan":          func(f *filled) error { return f.PutOnPlan(f.id, small) },
 		"SetRole":            func(f *filled) error { return f.SetRole(f.id, f.omar.ID, service.Member) },
 		"RemoveMember":       func(f *filled) error { return f.RemoveMember(f.id, f.omar.ID) },
+		"SetLastUsed":        func(f *filled) error { return f.SetLastUsed(f.id, f.omar.ID) },
 		"CreateInvite": func(f *filled) error {
 			return third(f.CreateInvite(service.Invite{Organization: f.id, Email: "new@x.example", Role: service.Admin, By: f.omar.ID, Until: noon.Add(time.Hour)}))
 		},
@@ -138,7 +140,7 @@ func writing() map[string]dbfail.Method[*filled] {
 
 func TestEveryMethodOfTheMainDatabaseIsAskedWhatItSaysInTrouble(t *testing.T) { // E15
 	t.Parallel()
-	elsewhere := map[string]string{"Close": "of the tests", "DB": "of a backup"}
+	elsewhere := map[string]string{"Close": "of the tests", "DB": "of a backup", "SetLastUsedLater": "says nothing; last_later_test.go"}
 	accounts := reflect.TypeFor[*access.Accounts]()
 	for i := range accounts.NumMethod() {
 		elsewhere[accounts.Method(i).Name] = "in access"

@@ -71,6 +71,10 @@ type Config struct {
 	// and an instance whose clients all take a token has no use for one. It
 	// requires MCPEnabled, and so inherits the https rule above.
 	MCPOAuth bool
+
+	// Hosted is what the service for many organizations needs besides. An install has none
+	// of it (decision record 0006).
+	Hosted Hosted
 }
 
 // dataDir is the folder that holds the data file when no path is set. It is a
@@ -81,10 +85,21 @@ var dataDir = "/data"
 // Load reads configuration from environment variables.
 // It panics on missing required values, and on a data folder it cannot take a
 // data file from, so the app fails fast at startup.
+//
+// With HOSTED_DIR set it is the settings of the hosted service, which has no data file of
+// an install and none of its digest (see loadHosted).
 func Load() Config {
-	file, err := ResolveDBPath()
-	if err != nil {
-		panic(err)
+	var file DataFile
+	hosted := loadHosted()
+	secretKey, digestTo := os.Getenv("SECRET_KEY"), os.Getenv("DIGEST_TO")
+	if hosted.Dir != "" {
+		digestTo = ""
+	} else {
+		var err error
+		if file, err = ResolveDBPath(); err != nil {
+			panic(err)
+		}
+		secretKey = requireEnv("SECRET_KEY")
 	}
 	baseURL := os.Getenv("BASE_URL")
 	mcpEnabled := envOrBool("MCP_ENABLED", false)
@@ -104,7 +119,7 @@ func Load() Config {
 		BaseURL:              baseURL,
 		DBPath:               file.Name(),
 		Data:                 file,
-		SecretKey:            requireEnv("SECRET_KEY"),
+		SecretKey:            secretKey,
 		SMTPHost:             os.Getenv("SMTP_HOST"),
 		SMTPPort:             envOrInt("SMTP_PORT", 587),
 		SMTPUser:             os.Getenv("SMTP_USER"),
@@ -120,7 +135,8 @@ func Load() Config {
 		// hold every submission ever received. Clamped because the other end
 		// is just as bad: a very high value silently disables the filter.
 		SpamThreshold: spamThreshold(),
-		DigestTo:      os.Getenv("DIGEST_TO"),
+		DigestTo:      digestTo,
+		Hosted:        hosted,
 
 		MCPEnabled:       mcpEnabled,
 		MCPAllowInsecure: mcpAllowInsecure,

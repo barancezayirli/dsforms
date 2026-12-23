@@ -6,9 +6,9 @@ import (
 	"database/sql"
 	"fmt"
 	"log"
-	"sync"
 	"time"
 
+	"github.com/barancezayirli/formward/internal/dbconn"
 	"github.com/barancezayirli/formward/internal/underway"
 	"github.com/google/uuid"
 	"golang.org/x/crypto/bcrypt"
@@ -30,20 +30,14 @@ type Accounts struct {
 	shared       bool
 	organization *string
 
-	uses *waitingUses
-}
-
-// waitingUses is the last use of each token that has one waiting to be written.
-type waitingUses struct {
-	mu      sync.Mutex
-	waiting map[string]time.Time
+	uses *underway.Latest[time.Time] // of each token, waiting to be written
 }
 
 // In is the people of a database that Migrate has brought up to date.
-func In(db *sql.DB) *Accounts { return &Accounts{db: db, uses: &waitingUses{}} }
+func In(db *sql.DB) *Accounts { return &Accounts{db: db, uses: &underway.Latest[time.Time]{}} }
 
 // conn is what the queries of this package go through.
-func (s *Accounts) conn() *sql.DB { return s.db }
+func (s *Accounts) conn() *dbconn.DB { return dbconn.Queued(s.db) }
 
 // Tables are the tables that Migrate makes, and so those of a file that has people.
 var Tables = []string{

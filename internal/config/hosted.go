@@ -1,0 +1,108 @@
+package config
+
+import (
+	"fmt"
+	"log"
+	"net/netip"
+	"os"
+	"strings"
+	"unicode"
+
+	"github.com/barancezayirli/formward/internal/urlsafe"
+)
+
+// Hosted is the settings of the hosted service. Its Dir is empty for an install.
+type Hosted struct {
+	Dir        string         // HOSTED_DIR, the folder with every database
+	TermsURL   string         // TERMS_URL
+	PrivacyURL string         // PRIVACY_URL
+	Own        []netip.Prefix // OWN_ADDRESSES, the service's own network: no webhook goes there
+}
+
+// loadHosted reads what the hosted service needs besides the settings of an install; without
+// HOSTED_DIR it reads nothing more. It panics with everything that is missing or wrong at once, so that
+// nobody has to start it again and again to learn what it asks for.
+func loadHosted() Hosted {
+	dir := os.Getenv("HOSTED_DIR")
+	if dir == "" {
+		return Hosted{}
+	}
+	h := Hosted{Dir: dir, TermsURL: os.Getenv("TERMS_URL"), PrivacyURL: os.Getenv("PRIVACY_URL")}
+	var wrong []string
+	refuse := func(format string, args ...any) { wrong = append(wrong, fmt.Sprintf(format, args...)) }
+
+	if os.Getenv("DB_PATH") != "" {
+		refuse("DB_PATH is set beside HOSTED_DIR: the first is the data file of an install, the second the folder of the service")
+	}
+	for _, one := range []struct{ name, what string }{
+		{"SECRET_KEY", "it signs what a browser is given back"},
+		{"BASE_URL", "the address people reach the service at"},
+		{"SMTP_HOST", "the service sends email"},
+		{"SMTP_FROM", "the sender of its emails"},
+	} {
+		if os.Getenv(one.name) == "" {
+			refuse("%s is not set: %s", one.name, one.what)
+		}
+	}
+	for _, one := range []struct{ name, value string }{{"TERMS_URL", h.TermsURL}, {"PRIVACY_URL", h.PrivacyURL}} {
+		switch {
+		case one.value == "":
+			refuse("%s is not set: the page that somebody accepts at sign-up", one.name)
+		case urlsafe.RelativePath(one.value) || !urlsafe.ConfiguredRedirect(one.value):
+			refuse("%s has to be an address that starts with http:// or https://, got %q", one.name, one.value)
+		}
+	}
+	own := strings.FieldsFunc(os.Getenv("OWN_ADDRESSES"), func(r rune) bool { return r == ',' || unicode.IsSpace(r) })
+	if len(own) == 0 {
+		refuse("OWN_ADDRESSES is not set: the addresses of the service itself, which no webhook may reach")
+	}
+	for _, one := range own {
+		p, err := ownRange(one)
+		if err != nil {
+			refuse("OWN_ADDRESSES has %q, %v", one, err)
+		}
+		h.Own = append(h.Own, p)
+	}
+	if len(wrong) > 0 {
+		panic("the hosted service (HOSTED_DIR) does not start:\n  " + strings.Join(wrong, "\n  "))
+	}
+	if os.Getenv("DIGEST_TO") != "" {
+		log.Printf("config: DIGEST_TO is left out: it would send what every organization holds to one address")
+	}
+	return h
+}
+
+// wrapped are the addresses of the new style that carry an old one inside.
+var wrapped = []netip.Prefix{netip.MustParsePrefix("64:ff9b::/96"), netip.MustParsePrefix("64:ff9b:1::/48"), netip.MustParsePrefix("2002::/16")}
+
+// ownRange reads one address or range. What would be left out without a word is refused:
+// it would leave a way in.
+func ownRange(text string) (netip.Prefix, error) {
+	var none netip.Prefix
+	var p netip.Prefix
+	if strings.Contains(text, "/") {
+		parsed, err := netip.ParsePrefix(text)
+		if err != nil {
+			return none, fmt.Errorf("which is no range of addresses: %w", err)
+		}
+		p = parsed
+	} else {
+		a, err := netip.ParseAddr(text)
+		if err != nil || a.Zone() != "" {
+			return none, fmt.Errorf("which is no address")
+		}
+		p = netip.PrefixFrom(a, a.BitLen())
+	}
+	if a := p.Addr(); a.Is4In6() { // an old address, written the new way
+		if p.Bits() < 96 {
+			return none, fmt.Errorf("which is wider than the old addresses it wraps")
+		}
+		p = netip.PrefixFrom(a.Unmap(), p.Bits()-96)
+	}
+	for _, w := range wrapped {
+		if p.Bits() >= w.Bits() && w.Contains(p.Addr()) {
+			return none, fmt.Errorf("which wraps an old address: write that one")
+		}
+	}
+	return p.Masked(), nil
+}

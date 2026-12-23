@@ -44,7 +44,9 @@ func (c *Connector) guard(ctx context.Context, conn driver.Conn) (driver.Conn, e
 	if err != nil {
 		return nil, err
 	}
-	return &Guarded{driverConn: all, pool: c, limit: time.Duration(limit) * time.Millisecond}, nil
+	wait := time.Duration(limit) * time.Millisecond
+	c.limit.Store(int64(wait))
+	return &Guarded{driverConn: all, pool: c, limit: wait}, nil
 }
 
 // waits is how long SQLite waits for others on this connection from now on.
@@ -61,23 +63,26 @@ func (g *Guarded) waitsAsAlways() {
 }
 
 // enter waits in the queue for a statement outside a transaction, or for a
-// transaction, and gives SQLite what is left of the limit. leave ends the write.
+// transaction, unless the context has its place there already (see DB), and gives
+// SQLite what is left of the limit. leave ends the write.
 func (g *Guarded) enter(ctx context.Context) (leave func(), err error) {
-	from := time.Now()
-	if err := g.pool.turns.join(ctx, g.limit); err != nil {
+	from, done := time.Now(), g.pool.turns.leave
+	if p, ok := claim(ctx, g.pool); ok {
+		from, done = p.from, p.done
+	} else if err := g.pool.turns.join(ctx, g.limit); err != nil {
 		return nil, err
 	}
 	waited := time.Since(from)
 	if waited < 10*time.Millisecond {
-		return g.pool.turns.leave, nil
+		return done, nil
 	}
 	if err := g.waits(g.limit - waited); err != nil {
-		g.pool.turns.leave()
+		done()
 		return nil, err
 	}
 	return func() {
 		g.waitsAsAlways()
-		g.pool.turns.leave()
+		done()
 	}, nil
 }
 
@@ -150,8 +155,10 @@ func (t guardedTx) Rollback() error {
 	return t.Tx.Rollback()
 }
 
-func (g *Guarded) CopyOver(path string) error {
-	leave, err := g.enter(context.Background())
+func (g *Guarded) CopyOver(path string) error { return g.copyOver(context.Background(), path) }
+
+func (g *Guarded) copyOver(ctx context.Context, path string) error {
+	leave, err := g.enter(ctx)
 	if err != nil {
 		return err
 	}

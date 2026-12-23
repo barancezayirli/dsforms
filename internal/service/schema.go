@@ -73,6 +73,7 @@ CREATE TABLE IF NOT EXISTS members (
     user_id         TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
     role            TEXT NOT NULL CHECK (role IN ('owner', 'admin', 'member')),
     since           DATETIME NOT NULL,
+    used            INTEGER NOT NULL DEFAULT 0, -- the highest of a person's is the one used last
     PRIMARY KEY (organization_id, user_id)
 );
 CREATE INDEX IF NOT EXISTS idx_members_user ON members(user_id);
@@ -248,6 +249,7 @@ func migrate(tx *sql.Tx) error {
 	}
 	if err := dbconn.Alter(tx, []string{
 		"ALTER TABLE addresses ADD COLUMN added_at DATETIME NOT NULL DEFAULT '1970-01-01 00:00:00'",
+		"ALTER TABLE members ADD COLUMN used INTEGER NOT NULL DEFAULT 0",
 	}, nil); err != nil {
 		return err
 	}

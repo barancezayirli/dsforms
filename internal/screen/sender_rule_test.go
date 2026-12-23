@@ -1,10 +1,14 @@
 package screen
 
 import (
+	"maps"
 	"net/mail"
 	"regexp"
+	"runtime"
 	"slices"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"unicode"
 )
@@ -248,16 +252,8 @@ func TestADomainRuleMatchesWhatItDidIn130(t *testing.T) { // spam.rules.1, T11's
 	pieces := append([]string{
 		"\n", "\r", "\v", "\f", "\x1f", "\x7f", "\u0085", "\u2003", "\u2028", "\u3000", "\u200b", "\ufeff", ")", "[", "]", ".", ":", ";", "=", "K", "\u212a", "\u0130", "\u00e9", "\x80", "\xff",
 	}, most...)
-	tried, added := map[string]bool{}, 0
-	try := func(v string) {
-		if tried[v] || t.Failed() && len(tried) > 5000 { // enough is said
-			return
-		}
-		tried[v] = true
-		if asIn130(t, "example.com", v) {
-			added++
-		}
-	}
+	tried := map[string]bool{}
+	try := func(v string) { tried[v] = true }
 	for _, start := range append(starts, oddSenders...) {
 		try(start)
 		for i := range len(start) + 1 {
@@ -277,12 +273,29 @@ func TestADomainRuleMatchesWhatItDidIn130(t *testing.T) { // spam.rules.1, T11's
 			}
 		}
 	}
+	// Shared out among the processors: for one alone it is long.
+	var added atomic.Int64
+	var all sync.WaitGroup
+	values, parts := slices.Collect(maps.Keys(tried)), runtime.GOMAXPROCS(0)
+	for part := range parts {
+		all.Go(func() {
+			for n := part; n < len(values); n += parts {
+				if t.Failed() && n > 5000 { // enough is said
+					return
+				}
+				if asIn130(t, "example.com", values[n]) {
+					added.Add(1)
+				}
+			}
+		})
+	}
+	all.Wait()
 	// Letters that become an A to Z when they are made small are not that letter.
 	for _, v := range []string{"ada@mike.example", "ada@MIKE.example", "ada@mi\u212ae.example", "ada@M\u0130KE.example", `"a b"@mi\u212ae.example`, `"a b"@a.MIKE.example`} {
 		asIn130(t, "mike.example", v)
 	}
-	if !t.Failed() && (len(tried) < 20_000 || added < 100) {
-		t.Errorf("only %d values were tried, %d of them E5's", len(tried), added)
+	if !t.Failed() && (len(tried) < 20_000 || added.Load() < 100) {
+		t.Errorf("only %d values were tried, %d of them E5's", len(tried), added.Load())
 	}
 }
 

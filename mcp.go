@@ -5,8 +5,11 @@ import (
 	"errors"
 	"log"
 	"net/http"
+	"sync"
 	"time"
 
+	"github.com/barancezayirli/formward/internal/access"
+	"github.com/barancezayirli/formward/internal/auth"
 	"github.com/barancezayirli/formward/internal/handler"
 	"github.com/barancezayirli/formward/internal/mcpserver"
 	"github.com/barancezayirli/formward/internal/oauth"
@@ -45,9 +48,22 @@ func mountMCP(r *chi.Mux, d serverDeps, base handler.Base) {
 	guard := ratelimit.NewLoginGuard(mcpMaxTokenFailures, mcpTokenLockout, time.Now)
 	guard.StartCleanup(d.work, 30*time.Minute, 30*time.Minute)
 
-	srv := mcpserver.New(d.store, version, mcpserver.Options{
-		IncludeIPs: d.cfg.MCPIncludeIPs,
+	// Tokens and people are where the sign-in is: in the data file on an install, in
+	// the main database for an organization of the hosted service.
+	var tokens tokenStore = d.store
+	var people auth.SessionStore = d.store
+	var tools mcpserver.Store = d.store
+	if d.people != nil {
+		tokens, people, tools = d.people, d.people, organizationStore{d.people, d.store}
+	}
+	// Building the tools costs time and memory. The hosted service has a table for each
+	// open organization, most of which no agent asks; an install builds them as it starts.
+	agents := sync.OnceValue(func() http.Handler {
+		return mcpserver.New(tools, version, mcpserver.Options{IncludeIPs: d.cfg.MCPIncludeIPs}).Handler()
 	})
+	if d.people == nil {
+		agents()
+	}
 
 	// With OAuth on, the 401 names the resource metadata, which is how a
 	// client discovers where to sign in. With it off there is nowhere to send
@@ -60,25 +76,42 @@ func mountMCP(r *chi.Mux, d serverDeps, base handler.Base) {
 			Store:   d.store,
 			Consent: oauth.NewConsentSigner(d.cfg.SecretKey, time.Now),
 		}
-		oh.Mount(r, requireSignIn(d.store, d.root, base), rateLimitMiddleware(limiter))
+		oh.Mount(r, requireSignIn(people, d.root, base), rateLimitMiddleware(limiter))
 		log.Printf("MCP OAuth enabled: clients sign in at %s%s", d.cfg.BaseURL, oauth.PathAuthorize)
 	}
 
 	r.Group(func(r chi.Router) {
 		r.Use(rateLimitMiddleware(limiter))
-		r.Use(bearerChallenge(resourceMetadata))
-		r.Use(mcpauth.RequireBearerToken(verifyMCPToken(d.store, guard), &mcpauth.RequireBearerTokenOptions{
+		r.Use(bearerOnly(resourceMetadata, verifyMCPToken(tokens, guard))...)
+		r.Use(noHurry) // an agent's connection has no limit
+		r.Handle("/mcp", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			agents().ServeHTTP(w, r)
+		}))
+	})
+
+	if d.people == nil {
+		log.Printf("MCP endpoint enabled at %s/mcp", d.cfg.BaseURL)
+	}
+}
+
+// tokenStore is what checking a token needs.
+type tokenStore interface {
+	GetAPIToken(raw string) (access.APIToken, error)
+	TouchAPITokenLater(id string)
+}
+
+// bearerOnly lets in who presents a token that verify knows, and answers everybody else.
+func bearerOnly(resourceMetadata string, verify mcpauth.TokenVerifier) chi.Middlewares {
+	return chi.Middlewares{
+		bearerChallenge(resourceMetadata),
+		mcpauth.RequireBearerToken(verify, &mcpauth.RequireBearerTokenOptions{
 			// Formward tokens may legitimately never expire — a client in a
 			// config file is not somewhere a rotation reminder reaches — and
 			// without this the SDK rejects every one of them for having no
 			// expiry, whatever the database says.
 			AllowMissingExpiration: true,
-		}))
-		r.Use(noHurry) // an agent's connection has no limit
-		r.Handle("/mcp", srv.Handler())
-	})
-
-	log.Printf("MCP endpoint enabled at %s/mcp", d.cfg.BaseURL)
+		}),
+	}
 }
 
 // bearerChallenge adds the WWW-Authenticate header RFC 6750 §3 asks a
@@ -165,7 +198,7 @@ var errTokensUnread = errors.New("internal error")
 // read, the answer is errTokensUnread.
 //
 // The token value itself is never logged, here or anywhere.
-func verifyMCPToken(st *store.Store, guard *ratelimit.LoginGuard) mcpauth.TokenVerifier {
+func verifyMCPToken(st tokenStore, guard *ratelimit.LoginGuard) mcpauth.TokenVerifier {
 	return func(_ context.Context, token string, r *http.Request) (*mcpauth.TokenInfo, error) {
 		ip := handler.ExtractIP(r)
 		if guard.IsLocked(ip) {

@@ -389,11 +389,7 @@ func TestAMessageDeletedWhileItIsOpened(t *testing.T) { // GRD-AC21
 	for n := range 51 {
 		accepted(t, s, "f1", fmt.Sprintf("m%d", n), time.Hour, map[string]string{"name": "Ada", "message": "Is it still there?"})
 	}
-	other, err := s.DB().Conn(t.Context())
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer other.Close()
+	other := anotherWindow(t, s)
 	watchQueries(t, s).eachTime(t, func(n int) answer { return v.get(fmt.Sprintf("/admin/forms/f1/submissions/m%d", n)) },
 		func(n int) {
 			if _, err := other.ExecContext(t.Context(), "DELETE FROM submissions WHERE id = ?", fmt.Sprintf("m%d", n)); err != nil {

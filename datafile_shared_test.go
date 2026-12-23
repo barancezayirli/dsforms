@@ -121,6 +121,12 @@ func write(t *testing.T, site, form, text string) {
 	}
 }
 
+// aNewConnection sends each request on a connection of its own. On one that was kept, a
+// server that just closes it for having been idle leaves the request without an answer, and
+// Go doesn't send a POST again, since it can't tell whether it was done. A request's Close
+// is not enough: it can still go out on a connection that another left behind.
+var aNewConnection = &http.Client{Transport: &http.Transport{DisableKeepAlives: true}}
+
 func tryWrite(site, form, text string) error {
 	req, err := http.NewRequest("POST", site+"/f/"+form, strings.NewReader(url.Values{"message": {text}}.Encode()))
 	if err != nil {
@@ -128,7 +134,7 @@ func tryWrite(site, form, text string) error {
 	}
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	req.Header.Set("Accept", "application/json")
-	resp, err := http.DefaultClient.Do(req)
+	resp, err := aNewConnection.Do(req)
 	if err != nil {
 		return err
 	}
@@ -234,7 +240,7 @@ func (p *program) acceptsATokenMadeByCommand(t *testing.T, username string) {
 			t.Fatal(err)
 		}
 		req.Header = mcpRequest(initialize, tc.token).Header
-		resp, err := http.DefaultClient.Do(req)
+		resp, err := aNewConnection.Do(req)
 		if err != nil {
 			t.Fatal(err)
 		}

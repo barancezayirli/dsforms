@@ -14,8 +14,8 @@ import (
 // Two at the same moment, and whatever comes in whatever order: the database decides, so
 // never more are let in than there is room for, and each is counted once.
 
-// atOnce has things done at the same moment, every second one by another program that has
-// the same file open.
+// atOnce has things done at the same moment, each by a program of its own that has the same
+// file open.
 func atOnce(b *box, path string, things ...func(s *Store) error) {
 	b.t.Helper()
 	open := func() *Store {
@@ -24,7 +24,7 @@ func atOnce(b *box, path string, things ...func(s *Store) error) {
 		b.t.Cleanup(func() { s.Close() })
 		return s
 	}
-	for n, err := range dbfail.Together(b.t, open(), []*Store{b.Store, open()}, things...) {
+	for n, err := range dbfail.Together(b.t, b.Store, open, things...) {
 		if err != nil {
 			b.t.Errorf("ORG-AC19 number %d is answered with %v", n, err)
 		}
@@ -34,48 +34,51 @@ func atOnce(b *box, path string, things ...func(s *Store) error) {
 func TestTenForTwoPlaces(t *testing.T) { // ORG-AC19, design E5
 	t.Parallel()
 	for _, tc := range []struct{ all, room int }{{2, 1}, {10, 2}} {
-		for range 3 {
-			b, path := inFile(t)
-			a := b.limits(tc.room, tc.room)
-			outcomes, held := make([]Outcome, tc.all), make([]Outcome, tc.all)
-			var things []func(s *Store) error
-			for i := range tc.all {
-				id := fmt.Sprint("x", i)
-				if i%2 == 0 {
-					things = append(things, func(s *Store) (err error) {
-						outcomes[i], err = s.TakeSubmission(b.typed(id, "f1"), a)
-						return err
-					})
-				} else { // a waitlist has a part of the same places
-					things = append(things, func(s *Store) error {
-						j, err := s.TakeEntry(b.person(id, "w1"), a)
-						if outcomes[i] = InInbox; j.Waits {
-							outcomes[i] = Waits
-						}
-						return err
-					})
-				}
-				things = append(things, func(s *Store) (err error) {
-					held[i], err = s.TakeHeldSubmission(b.typed("h"+id, "f2"), 9, 6, reasons, a)
-					return err
-				})
-			}
-			atOnce(b, path, things...)
-			count := func(all []Outcome, want Outcome) (n int) {
-				for _, one := range all {
-					if one == want {
-						n++
+		for round := range 3 {
+			t.Run(fmt.Sprintf("%d for %d, round %d", tc.all, tc.room, round), func(t *testing.T) {
+				t.Parallel()
+				b, path := inFile(t)
+				a := b.limits(tc.room, tc.room)
+				outcomes, held := make([]Outcome, tc.all), make([]Outcome, tc.all)
+				var things []func(s *Store) error
+				for i := range tc.all {
+					id := fmt.Sprint("x", i)
+					if i%2 == 0 {
+						things = append(things, func(s *Store) (err error) {
+							outcomes[i], err = s.TakeSubmission(b.typed(id, "f1"), a)
+							return err
+						})
+					} else { // a waitlist has a part of the same places
+						things = append(things, func(s *Store) error {
+							j, err := s.TakeEntry(b.person(id, "w1"), a)
+							if outcomes[i] = InInbox; j.Waits {
+								outcomes[i] = Waits
+							}
+							return err
+						})
 					}
+					things = append(things, func(s *Store) (err error) {
+						held[i], err = s.TakeHeldSubmission(b.typed("h"+id, "f2"), 9, 6, reasons, a)
+						return err
+					})
 				}
-				return n
-			}
-			what := fmt.Sprintf("%d at once for %d", tc.all, tc.room)
-			b.want("ORG-AC19 "+what+": let in, waiting", []int{count(outcomes, InInbox), count(outcomes, Waits)}, []int{tc.room, tc.all - tc.room})
-			b.want("ORG-AC21 "+what+": readable, hidden", []int{count(held, Held), count(held, HeldHidden)}, []int{tc.room, tc.all - tc.room})
-			tally, err := b.Tally("2027-03")
-			b.must(err)
-			b.want("ORG-AC27 "+what+": the count", tally, Tally{tc.room, tc.room})
-			b.want("ORG-AC19 "+what+": waiting", b.waiting(), tc.all-tc.room)
+				atOnce(b, path, things...)
+				count := func(all []Outcome, want Outcome) (n int) {
+					for _, one := range all {
+						if one == want {
+							n++
+						}
+					}
+					return n
+				}
+				what := fmt.Sprintf("%d at once for %d", tc.all, tc.room)
+				b.want("ORG-AC19 "+what+": let in, waiting", []int{count(outcomes, InInbox), count(outcomes, Waits)}, []int{tc.room, tc.all - tc.room})
+				b.want("ORG-AC21 "+what+": readable, hidden", []int{count(held, Held), count(held, HeldHidden)}, []int{tc.room, tc.all - tc.room})
+				tally, err := b.Tally("2027-03")
+				b.must(err)
+				b.want("ORG-AC27 "+what+": the count", tally, Tally{tc.room, tc.room})
+				b.want("ORG-AC19 "+what+": waiting", b.waiting(), tc.all-tc.room)
+			})
 		}
 	}
 }

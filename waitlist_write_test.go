@@ -523,11 +523,7 @@ func TestWhoeverJoinsWhileAMessageIsSentIsNotCountedIn(t *testing.T) { // GRD-AC
 	r, s := testRouter(t)
 	aWaitlist(t, s, "w1", "Launch", 3)
 	v := admin(t, r)
-	other, err := s.DB().Conn(t.Context()) // open before the watching begins
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer other.Close()
+	other := anotherWindow(t, s) // open before the watching begins
 	page := must(t, v.get(writeTo), 200)
 	went, stopped := 0, 0
 	watchQueries(t, s).eachTime(t, func(int) answer { return sendsLetter(t, v, page, theLetter()) }, func(n int) {
@@ -561,17 +557,13 @@ func TestAnEmailGoesToWhoIsOnTheWaitlistWhenItIsMade(t *testing.T) { // GRD-AC27
 	r, s := testRouter(t)
 	aWaitlist(t, s, "w1", "Launch", 3)
 	v := admin(t, r)
-	other, err := s.DB().Conn(t.Context()) // open before the watching begins
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer other.Close()
+	other := anotherWindow(t, s) // open before the watching begins
 	type swap struct {
 		done  bool // the other window was not told to wait
 		first bool // and nothing had been written down yet
 	}
 	page := must(t, v.get(writeTo), 200)
-	went, swaps := 0, map[int]swap{}
+	went, swapped, swaps := 0, 0, map[int]swap{}
 	watchQueries(t, s).eachTime(t, func(int) answer { return sendsLetter(t, v, page, theLetter()) }, func(n int) {
 		// One goes and another comes, so the number is the same as before.
 		var was int
@@ -590,14 +582,17 @@ func TestAnEmailGoesToWhoIsOnTheWaitlistWhenItIsMade(t *testing.T) { // GRD-AC27
 			if err := s.DB().QueryRow("SELECT group_concat(email, ' ') FROM (SELECT email FROM waitlist_entries WHERE waitlist_id = 'w1' ORDER BY email)").Scan(&on); err != nil {
 				t.Fatal(err)
 			}
-			if swaps[n].done && swaps[n].first && to != on {
-				t.Errorf("GRD-AC27 %s: on the waitlist are %s, and it goes to %s", where, on, to)
+			if swaps[n].done && swaps[n].first {
+				swapped++
+				if to != on {
+					t.Errorf("GRD-AC27 %s: on the waitlist are %s, and it goes to %s", where, on, to)
+				}
 			}
 		}
 		page = must(t, v.get(writeTo), 200)
 	})
-	if went == 0 {
-		t.Error("it was never sent: this test does not reach what it is about")
+	if swapped == 0 {
+		t.Errorf("of %d times it was sent nobody came before it: this test does not reach what it is about", went)
 	}
 }
 

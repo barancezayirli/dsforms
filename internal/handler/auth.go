@@ -157,7 +157,11 @@ func (h *AuthHandler) LoginSubmit(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	h.LoginGuard.RecordSuccess(ip)
+	// On the hosted service any stranger can have an account, and could sign in to it
+	// between tries at another's: there a success takes nothing off the count.
+	if !h.Hosted {
+		h.LoginGuard.RecordSuccess(ip)
+	}
 	cookie := auth.CreateSessionCookie(token, h.BaseURL)
 	http.SetCookie(w, cookie)
 	// The new session stands whether or not the old one could be ended.
