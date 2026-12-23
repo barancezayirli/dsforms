@@ -96,9 +96,14 @@ func (o *Organization) people(r *http.Request) (all []service.Membership, me ser
 	return all, me, owners, nil
 }
 
-// telling names the forms whose new messages go to an address, or nothing.
-func (o *Organization) telling(email string) (names string, several bool, err error) {
-	forms, err := o.Store.FormsTelling(email)
+// telling names the forms whose new messages go to a member, at any address they had here,
+// or nothing.
+func (o *Organization) telling(userID string) (names string, several bool, err error) {
+	emails, err := o.Main.AddressesOf(o.ID, userID)
+	if err != nil {
+		return "", false, err
+	}
+	forms, err := o.Store.FormsTellingAny(emails)
 	if err != nil {
 		return "", false, err
 	}
@@ -155,7 +160,7 @@ func (o *Organization) settings(w http.ResponseWriter, r *http.Request, typed *s
 		o.broke(w, err)
 		return
 	}
-	names, several, err := o.telling(me.Email)
+	names, several, err := o.telling(me.UserID)
 	if err != nil {
 		o.broke(w, err)
 		return
@@ -199,7 +204,7 @@ func (o *Organization) Leave(w http.ResponseWriter, r *http.Request) {
 		o.broke(w, err)
 		return
 	}
-	names, several, err := o.telling(user.Username)
+	names, several, err := o.telling(user.ID)
 	if err != nil {
 		o.broke(w, err)
 		return

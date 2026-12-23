@@ -3,6 +3,7 @@ package store
 import (
 	"database/sql"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -208,11 +209,16 @@ func (s *Store) DeleteForm(id string) error {
 // FormsTelling is the forms whose new messages go to a mailbox, however its address is typed
 // there, in the order of Forms.
 func (s *Store) FormsTelling(email string) ([]Form, error) {
+	return s.FormsTellingAny([]string{email})
+}
+
+// FormsTellingAny is that for several mailboxes: the forms that write to one of them.
+func (s *Store) FormsTellingAny(emails []string) ([]Form, error) {
 	all, err := formRows(s.conn(), "")
 	if err != nil {
 		return nil, fmt.Errorf("forms that write to an address: %w", err)
 	}
-	return telling(all, email), nil
+	return telling(all, emails...), nil
 }
 
 // StopTelling takes an address off every form whose new messages go to it, and gives those
@@ -237,15 +243,12 @@ func (s *Store) StopTelling(email string) (stopped []Form, err error) {
 	return stopped, nil
 }
 
-// telling is those of some forms that write to the mailbox of email, and none where that
-// names no mailbox.
-func telling(forms []Form, email string) (out []Form) {
-	asked := mailbox(email)
-	if asked == "" {
-		return nil
-	}
+// telling is those of some forms that write to the mailbox of one of emails. An email that
+// names no mailbox has none.
+func telling(forms []Form, emails ...string) (out []Form) {
 	for _, f := range forms {
-		if strings.EqualFold(mailbox(f.EmailTo), asked) {
+		to := mailbox(f.EmailTo)
+		if to != "" && slices.ContainsFunc(emails, func(email string) bool { return strings.EqualFold(to, mailbox(email)) }) {
 			out = append(out, f)
 		}
 	}

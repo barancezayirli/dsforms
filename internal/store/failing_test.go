@@ -108,6 +108,7 @@ func reads() map[string]func(w *world) (any, error) {
 		"GetForm":                  func(w *world) (any, error) { return w.GetForm("f1") },
 		"ListForms":                func(w *world) (any, error) { return w.ListForms(all) },
 		"FormsTelling":             func(w *world) (any, error) { return w.FormsTelling("ada@example.com") },
+		"FormsTellingAny":          func(w *world) (any, error) { return w.FormsTellingAny([]string{"ada@example.com"}) },
 		"Forms":                    func(w *world) (any, error) { return w.Forms(all) },
 		"NewestHeld":               func(w *world) (any, error) { return w.NewestHeld() },
 		"HeldSubmissions":          func(w *world) (any, error) { return w.HeldSubmissions(all, 9, 0) },

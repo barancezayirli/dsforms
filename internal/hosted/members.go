@@ -96,7 +96,7 @@ func (o *Organization) Members(w http.ResponseWriter, r *http.Request) {
 		row := handler.PersonRow{ID: one.UserID, Email: one.Email, You: one.UserID == me.UserID, Says: saysOf[one.Role].title,
 			Joined: one.Since.Format("Jan 2, 2006")}
 		if !row.You && (owner || one.Role != service.Owner) {
-			names, several, err := o.telling(one.Email)
+			names, several, err := o.telling(one.UserID)
 			if err != nil {
 				o.broke(w, err)
 				return
@@ -355,7 +355,7 @@ func (o *Organization) Remove(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	names, several, err := o.telling(one.Email)
+	names, several, err := o.telling(one.UserID)
 	if err != nil {
 		o.broke(w, err)
 		return
