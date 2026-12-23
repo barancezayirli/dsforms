@@ -73,13 +73,14 @@ async function atTheRow(page: Page, name: string, when: string): Promise<void> {
   await expect.poll(() => focused(page), `${when}: the focus is on the row`).toMatchObject({ where: 'a row', row: name });
 }
 
-/** The rows that are marked as the open one, by their colour and for a screen reader. */
+/** The rows that are marked as the open one, for a screen reader and by a colour: that of a cell in a table, and of the row where it is stacked. */
 async function marked(page: Page): Promise<{ colour: string[]; said: string[] }> {
   await page.mouse.move(0, 0); // a row under the pointer has a colour too
   return rows(page).evaluateAll((all) => {
     const names = (some: Element[]) => some.map((row) => row.querySelector('.person-name')!.textContent!.trim());
+    const tinted = (el: Element) => getComputedStyle(el).backgroundColor !== 'rgba(0, 0, 0, 0)';
     return {
-      colour: names(all.filter((row) => getComputedStyle(row).backgroundColor !== 'rgba(0, 0, 0, 0)')),
+      colour: names(all.filter((row) => [row, ...row.children].some(tinted))),
       said: names(all.filter((row) => row.querySelector('[aria-current]:not([aria-current="false"])'))),
     };
   });
