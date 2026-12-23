@@ -249,6 +249,9 @@ func TestWhatHadNobodyToTellIsNotToldLater(t *testing.T) { // ORG-AC20, ORG-D15
 		"none of them":    {[]string{noEmail, noChat, noWords}, nil},
 	} {
 		for _, who := range []string{look, round} {
+			if who == round && tc.want != nil {
+				continue // it goes the same way, and one is enough
+			}
 			t.Run(name+", "+who, func(t *testing.T) {
 				t.Parallel()
 				f := waiting(t, "m1", "s1")

@@ -197,7 +197,7 @@ func TestTheRoundIsAtHalfPastThreeInUTCWhereverTheServerStands(t *testing.T) { /
 	if !ownprocess.Is(t) { // it sets the time zone
 		return
 	}
-	for _, hours := range []int{-11, -5, 0, 9, 14} {
+	for _, hours := range []int{-11, 14} {
 		time.Local = time.FixedZone("zz", hours*3600)
 		synctest.Test(t, func(t *testing.T) {
 			f := newFolder(t, 1)

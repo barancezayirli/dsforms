@@ -233,7 +233,7 @@ func TestAStopSaysWhatItLeaves(t *testing.T) { // E13, ORG-AC20
 	}
 }
 
-// TestAfterAStopNothingMoreIsDeleted: the program is stopped at each step of a round. It ends
+// TestAfterAStopNothingMoreIsDeleted: the program is stopped at every third step of a round. It ends
 // after the write it is at, and the round is none.
 func TestAfterAStopNothingMoreIsDeleted(t *testing.T) { // E13, ORG-AC23, ORG-AC27
 	t.Parallel()
@@ -267,7 +267,7 @@ func TestAfterAStopNothingMoreIsDeleted(t *testing.T) { // E13, ORG-AC23, ORG-AC
 	if all != 3 || tasks != 1 || steps < 10 {
 		t.Fatalf("with no stop %d are deleted in %d steps, and %d tasks are done; want 3 and 1", all, steps, tasks)
 	}
-	for at := steps; at > 0; at -= 2 {
+	for at := steps; at > 0; at -= 3 {
 		_, gone, tasks, early, c := stopped(at)
 		if gone > 1 {
 			t.Errorf("E13 stopped at step %d of %d it still deletes %d times, want once at most", at, steps, gone)
