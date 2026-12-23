@@ -38,7 +38,7 @@ var mailboxes = [][][2]string{
 // notOne is what names no mailbox, or more than one, or one that no email reaches.
 var notOne = []string{"", " ", "no address", "new", "new@", "@x.example", "new@x example", "new@x..example",
 	"new@x.example, eve@x.example", "Ada <new@x.example> eve", "new@eve@x.example", "new@x.example\r\nBcc: eve@x.example",
-	"new one@x.example", `"new one"@x.example`, "new\u00a0one@x.example", "new\x00one@x.example"}
+	"new one@x.example", `"new one"@x.example`, "new\u00a0one@x.example", "new\x00one@x.example", "\"new\"@x.example\xff"}
 
 // against is what the way at n is compared with: the first way with each, and each with the first.
 func against(group [][2]string, n int) [][2]string {
@@ -208,7 +208,7 @@ func TestTheDatabaseTakesNoEmailThatIsNone(t *testing.T) { // ORG-AC2, L3
 			}
 		}
 		for _, email := range []string{"", "new", "x.example", " new@x.example", "new@x.example ", "new one@x.example", "new@x.example\n",
-			"new\t@x.example", "new@x.example\r", "new\x00@x.example", "new\x1b[2J@x.example", "new\x7f@x.example", "new\u0085@x.example", "new\u00a0@x.example"} {
+			"new\t@x.example", "new@x.example\r", "new\x00@x.example", "new@x.example\x00", "new\x1b[2J@x.example", "new\x7f@x.example", "new\u0085@x.example", "new\u00a0@x.example"} {
 			if err := tries(email, way); err == nil {
 				t.Errorf("L3 the database takes %q as %s", email, what)
 			} else {
