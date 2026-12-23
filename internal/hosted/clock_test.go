@@ -190,3 +190,32 @@ func TestADateInTheFutureMakesTheRoundDue(t *testing.T) { // ORG-AC27, E11
 		})
 	}
 }
+
+// TestTheRoundIsAtHalfPastThreeInUTCWhereverTheServerStands: once a day, also where it is
+// another day by the clock on the wall.
+func TestTheRoundIsAtHalfPastThreeInUTCWhereverTheServerStands(t *testing.T) { // ORG-AC27
+	if !ownprocess.Is(t) { // it sets the time zone
+		return
+	}
+	for _, hours := range []int{-11, -5, 0, 9, 14} {
+		time.Local = time.FixedZone("zz", hours*3600)
+		synctest.Test(t, func(t *testing.T) {
+			f := newFolder(t, 1)
+			from := time.Date(2027, time.March, 1, 5, 0, 0, 0, time.UTC)
+			time.Sleep(time.Until(from))
+			f.by(func(m *service.Main) error { return m.RoundDone(from.Add(-90 * time.Minute)) })
+			var got []string
+			r := f.starts(setup{polls: day, clock: time.Now, nightly: []hosted.Nightly{{Name: "zz", Do: func(context.Context, *orgs.Org) error {
+				got = append(got, time.Now().UTC().Format("2 15:04"))
+				return nil
+			}}}})
+			r.Start()
+			time.Sleep(2 * day)
+			synctest.Wait()
+			if got := strings.Join(got, ", "); got != "2 03:30, 3 03:30" {
+				t.Errorf("ORG-AC27 at a server %d hours from UTC the rounds were at %q, want each day at 03:30 UTC", hours, got)
+			}
+			r.stops()
+		})
+	}
+}
