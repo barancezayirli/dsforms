@@ -18,7 +18,7 @@
   {{template "number" (dict "Label" "Failed" "Value" .Broadcast.Failed "Sub" .GivenUp)}}
 </div>
 
-{{if .Broadcast.Pending}}<div class="meter" role="img" aria-label="Progress: {{.Percent}}% sent"><i style="width:{{.Percent}}%"></i></div>{{end}}
+<div class="meter" role="img" aria-label="Progress: {{.Percent}}% sent"><i style="width:{{.Full}}%"></i></div>
 
 {{if .Broadcast.IsSending}}<p class="muted">You can leave this page. It goes on, also after a restart.</p>{{end}}
 {{end}}

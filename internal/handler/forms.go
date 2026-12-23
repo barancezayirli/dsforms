@@ -292,6 +292,7 @@ func (h *AdminHandler) CreateForm(w http.ResponseWriter, r *http.Request) {
 		h.broke(w, fmt.Errorf("create form: %w", err))
 		return
 	}
+	flash.Set(w, h.SecretKey, "success", "Form created.")
 	http.Redirect(w, r, "/admin/forms/"+f.ID+"/edit", http.StatusFound)
 }
 
@@ -381,6 +382,7 @@ func (h *AdminHandler) DeleteForm(w http.ResponseWriter, r *http.Request) {
 	case err != nil:
 		h.broke(w, fmt.Errorf("delete form %s: %w", id, err))
 	default:
+		flash.Set(w, h.SecretKey, "success", "Form deleted.")
 		http.Redirect(w, r, "/admin/forms", http.StatusFound)
 	}
 }

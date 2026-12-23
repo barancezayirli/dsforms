@@ -137,6 +137,9 @@ func main() {
 	for _, parked := range cfg.Data.ParkedCopies() {
 		log.Printf("warning: %s is beside the data file. It may hold earlier data; check it before deleting it.", parked)
 	}
+	for _, beside := range cfg.Data.DataBeside() {
+		log.Printf("warning: the data file %s is new and empty, and %s beside it holds data. It is left as it is.", cfg.Data.Name(), beside)
+	}
 	for _, unused := range cfg.Data.UnusedLogs() {
 		log.Printf("warning: %s", unused)
 	}

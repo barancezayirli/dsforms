@@ -169,6 +169,29 @@ func (w *Work) Every(kind string, interval time.Duration, do func()) {
 	}()
 }
 
+// At does something at each time that next names, until a stop begins. next
+// gives the first such time after the one it is asked about.
+func (w *Work) At(kind string, next func(after time.Time) time.Time, do func()) {
+	go func() {
+		for due := next(time.Now()); ; {
+			// No longer than an hour at a time: a timer does not follow the
+			// clock when the clock is set, or the computer has slept.
+			select {
+			case <-w.Stopping():
+				return
+			case <-time.After(min(time.Until(due), time.Hour)):
+			}
+			if time.Now().Before(due) {
+				continue
+			}
+			if !w.round(kind, do) {
+				return
+			}
+			due = next(time.Now())
+		}
+	}()
+}
+
 // Whenever is Every for something that is also due at once, and each time it is
 // woken.
 func (w *Work) Whenever(kind string, interval time.Duration, wake <-chan struct{}, do func()) {

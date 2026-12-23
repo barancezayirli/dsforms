@@ -136,8 +136,9 @@ func squeeze(word []byte) []byte {
 	return out
 }
 
-// gibberishToken returns the first token in value that trips the check,
-// alongside whether one was found, so that the quarantine breakdown can show a
+// gibberishToken returns the first token in value that trips the check and
+// whose word is not in counted yet, adds that word, and says whether there was
+// one. A word is the same in other capitals and with other signs around it. So the quarantine breakdown can show a
 // reviewer the exact text that held their submission. The token is returned
 // with its original casing: the check reads the capitals, and lowering it here
 // would misreport what matched.
@@ -159,7 +160,7 @@ func squeeze(word []byte) []byte {
 //     too (see TestRealSpamSamples), and losing a real customer is the worse error.
 //   - Tokens with very few Latin characters: the table knows only the letters
 //     a to z, so it can say nothing about Cyrillic, Arabic, CJK, etc.
-func gibberishToken(value string) (string, bool) {
+func gibberishToken(value string, counted map[string]bool) (string, bool) {
 	for _, token := range strings.Fields(value) {
 		if isURLShapedToken(token) || isEmailShapedToken(token) {
 			continue
@@ -167,7 +168,12 @@ func gibberishToken(value string) (string, bool) {
 		if isTokenTooNonLatin(token) {
 			continue
 		}
-		if isGibberishToken(token) {
+		if !isGibberishToken(token) {
+			continue
+		}
+		word := strings.ToLower(strings.TrimFunc(token, func(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsNumber(r) }))
+		if !counted[word] {
+			counted[word] = true
 			return token, true
 		}
 	}

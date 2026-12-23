@@ -135,12 +135,25 @@ func (d *Digest) letter(held []store.Submission, total int) letter.Letter {
 	return l
 }
 
+// The digest goes at this hour by the clock of the server, so that a restart
+// neither skips a day nor gives one two.
+const digestHour = 8
+
+func digestAfter(t time.Time, zone *time.Location) time.Time {
+	year, month, day := t.In(zone).Date()
+	at := time.Date(year, month, day, digestHour, 0, 0, 0, zone)
+	if !at.After(t) {
+		at = time.Date(year, month, day+1, digestHour, 0, 0, 0, zone)
+	}
+	return at
+}
+
 // Start runs the digest once a day until a stop begins. zone is the server's.
 func (d *Digest) Start(zone *time.Location) {
 	// Each in its own round: a malformed submission should cost one digest, not
 	// the process. Run reads every held row, so it is the one here most exposed
 	// to bad data.
-	d.Work.Every("digest", 24*time.Hour, func() {
+	d.Work.At("digest", func(after time.Time) time.Time { return digestAfter(after, zone) }, func() {
 		sent, err := d.Run()
 		if err != nil {
 			logUnsent(d.Work, "email", err, "quarantine digest: %v", err)

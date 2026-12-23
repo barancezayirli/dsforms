@@ -133,7 +133,7 @@ func (h *WaitlistSubmitHandler) Handle(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if !alreadyJoined && wl.ConfirmSubject != "" && h.Mailer != nil {
-		h.Work.Go("email", func() { h.sendConfirmation(wl, email, data["name"], position) })
+		h.Work.Go("email", func() { h.sendConfirmation(wl, email, sender.NameTyped(data), position) })
 	}
 
 	respondJoined(w, r, redirectURL, position, alreadyJoined)
