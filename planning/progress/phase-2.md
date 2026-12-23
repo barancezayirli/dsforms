@@ -65,3 +65,4 @@
 - 2026-12-23 06:55 T8 built (f1e208f), its changed test lists accepted (c6609d1), reviewed: 0 critical, 1 important (an agent that misspells a tool is told it lacks rights), 6 minor; all taken. T7 built (1e04def, gate 6 of 6), its review is running
 - 2026-12-23 07:25 T8 merged with its fix round (2670287). By the lead, in the built program: a member is offered 5 of an owner's 19 actions, sent the other 14 by hand and nothing changed; 8 closed pages answer 403; no address of a chat or notification on a member's pages or by a tool; an admin's token has 14 tools, 9 from the moment the admin is a member, and none once they are removed
 - 2026-12-23 07:31 T8 done: gates passed at a2ad128
+- 2026-12-23 08:46 T10's second half built (04ff2b6), its changed test lists accepted (78a16d9), reviewed: 0 critical, 5 important (four of them sentences or a list that say what is not so), 6 minor; all taken

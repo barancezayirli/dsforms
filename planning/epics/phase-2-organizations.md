@@ -483,6 +483,8 @@ Produces: the nightly round; the release after more room; one sender of waitlist
 - ORG-AC31: the copy put back is an old one, or another organization's → old: waiting ones still wait, ended tokens stay ended, waitlist emails are not sent again. Another's: refused (default)
 - ORG-AC20: one organization writes to thousands of people → another's waitlist email goes out in the same minutes; after a restart only those with something to send are opened (design §3)
 - ORG-AC29: self-hosted: `backup create` makes the same one file as today, and the daily clean-up and the digest are as before (ORG-R18)
+- ORG-AC20: a message of a form with a chat address alone is given back, marked as spam and given back again → the chat is told once: what was sent is noted for each way of sending, not for emails alone (review of T10)
+- ORG-AC19: the last copy of a month was missed → the nightly round copies last month's tally too (review of T10)
 
 #### Criteria
 - [ ] ORG-AC20 (letting in)
