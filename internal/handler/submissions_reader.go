@@ -164,10 +164,14 @@ func (h *AdminHandler) SubmissionDetail(w http.ResponseWriter, r *http.Request) 
 	// reader disagreed with both.
 	markReadFailed := false
 	if !sub.Read {
-		if err := h.Store.MarkRead(subID); err != nil {
+		switch err := h.Store.MarkRead(subID); {
+		case errors.Is(err, store.ErrNotFound): // gone since it was read
+			h.NotFound(w, r)
+			return
+		case err != nil:
 			log.Printf("submission detail: mark read %s error: %v", subID, err)
 			markReadFailed = true
-		} else {
+		default:
 			sub.Read = true
 		}
 	}
