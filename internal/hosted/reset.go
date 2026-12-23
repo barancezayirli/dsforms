@@ -112,7 +112,7 @@ func (a *Accounts) usedAgain(w http.ResponseWriter, r *http.Request, u usedLink)
 	switch {
 	case err == nil && who.ID == u.userID:
 		back()
-		a.keepOwn(w, u.email)
+		a.SignedIn(w, r, who)
 		a.done(w, r, "/reset/done", "")
 	case err == nil || errors.Is(err, access.ErrWrongPassword) || errors.Is(err, service.ErrNotVerified):
 		a.tooOld(w, service.ResetPassword, http.StatusOK, "")
@@ -148,7 +148,7 @@ func (a *Accounts) reset(w http.ResponseWriter, r *http.Request) {
 	case err != nil:
 		a.broke(w, err)
 	default:
-		a.keepOwn(w, u.Username)
+		a.SignedIn(w, r, u)
 		a.done(w, r, "/reset/done", "")
 	}
 }

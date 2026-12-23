@@ -147,8 +147,8 @@ func (a *Accounts) Routes(r chi.Router, readable func(http.Handler) http.Handler
 		open.Get("/verify", a.waitingPage)
 		open.Post("/verify/again", a.sendAgain)
 	})
-	// What holds the secret of a link, or follows from one, is kept by no browser and
-	// named to nobody.
+	// What holds the secret of a link, or follows from one, is kept by no browser, and its
+	// address is named to nobody.
 	r.Group(func(r chi.Router) {
 		r.Use(unkept)
 		open, sent := handler.Open(r, signedInToNothing), handler.Open(r.With(readable), signedInToNothing)
@@ -172,7 +172,9 @@ func (a *Accounts) Routes(r chi.Router, readable func(http.Handler) http.Handler
 
 func unkept(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Referrer-Policy", "no-referrer")
+		// The address of the service and never the path, so that the form of the page says
+		// where it is from in every browser.
+		w.Header().Set("Referrer-Policy", "strict-origin")
 		w.Header().Set("Cache-Control", "no-store")
 		next.ServeHTTP(w, r)
 	})
@@ -236,16 +238,17 @@ func (a *Accounts) fromCookie(r *http.Request, name string, fields int) ([]strin
 
 func stamp(t time.Time) string { return t.UTC().Format(time.RFC3339) }
 
-// signIn gives the browser a session of u, and its own count of tries at it. What was done stands when none can be made: the
+// signIn gives the browser a session of u, and its own count of tries at it, which is for
+// the password of checked: the account as it was when that was compared or written. What was done stands when none can be made: the
 // person signs in by hand then.
-func (a *Accounts) signIn(w http.ResponseWriter, u access.User) {
+func (a *Accounts) signIn(w http.ResponseWriter, r *http.Request, u, checked access.User) {
 	token, err := a.Store.CreateSession(u, auth.SessionLife)
 	if err != nil {
 		log.Printf("sign in user %s after their link: %v", u.ID, err)
 		return
 	}
 	http.SetCookie(w, auth.CreateSessionCookie(token, a.BaseURL))
-	a.keepOwn(w, u.Username)
+	a.SignedIn(w, r, checked)
 }
 
 // signedInAs says whether the browser is signed in to the account.

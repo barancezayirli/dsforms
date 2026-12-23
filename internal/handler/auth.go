@@ -42,6 +42,9 @@ type PasswordTries interface {
 	// Try counts one. back takes it off again, for one that was not wrong. Not ok: none is
 	// left, and nothing is to be compared.
 	Try(r *http.Request, name string) (back func(), ok bool)
+	// SignedIn is told of whoever signed in to the browser, or chose a new password in it.
+	// u is the account whose password was compared or written, as it was then.
+	SignedIn(w http.ResponseWriter, r *http.Request, u access.User)
 }
 
 // SignInRules is the sign-in of the hosted service, where the name is an email: its own
@@ -51,8 +54,6 @@ type SignInRules interface {
 	// Refused says whether err, of CheckPassword or CreateSession, lets nobody in, and
 	// where such a try is led; "" is the page of a wrong password.
 	Refused(r *http.Request, name string, err error) (refused bool, to string)
-	// SignedIn is told of whoever signed in, to the browser.
-	SignedIn(w http.ResponseWriter, r *http.Request, u access.User)
 }
 
 // LoginData holds data passed to the login template.

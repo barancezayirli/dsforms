@@ -301,6 +301,10 @@ func (h *UsersHandler) UpdatePassword(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if h.Tries != nil {
+		h.Tries.SignedIn(w, r, user)
+	}
+
 	// The change ended every session of this user, so this browser gets a new
 	// one.
 	newToken, err := h.Store.CreateSession(user, auth.SessionLife)

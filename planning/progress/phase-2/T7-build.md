@@ -16,7 +16,8 @@
 
 - An account that waits has `users.waits = 1` (`access.Migrate`).
 - Limits: 5 wrong passwords from a place or 20 for an email, then 15 minutes, and after that as many as at first. Emails for one address, by kind: 3 at once, then one more every 30 minutes (a new password) or every 4 hours (a sign-up, a change of email). 20 asked from a place at once, then one more each minute.
-- A browser in which somebody signed in, or chose a new password by an email, keeps `formward_pass` for 30 days: its tries at that account are counted by themselves (5), whatever others try.
+- A browser in which somebody signed in, or chose a new password, keeps `formward_pass` for 30 days: its tries at that account are counted by themselves (5), whatever others try. The cookie holds while the account has the password it was given for (`Accounts.mark`, `access.User.Marked`); signing in again keeps its count. Every way to a new password tells `PasswordTries.SignedIn` of the account it wrote.
+- The pages of a link say `strict-origin`: their forms name the service in every browser, and the address of the page is named to nobody.
 - A reset link that was just used answers the account's password with "Password saved" to the end of its hour; it is kept in memory, so a restart answers "too old".
 - The page to wait on waits up to 5 seconds for the mail server. No script.
 - On the service, a wrong sign-in in the browser that signed up with that email leads to "Check your email".

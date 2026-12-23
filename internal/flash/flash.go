@@ -104,6 +104,11 @@ func Unseal(secretKey, sealed string) (string, bool) {
 	return string(text), true
 }
 
+// Mark is what text is under this key, from which the text can't be read: who holds a mark
+// learns only, by being asked again, whether it is still the same. It seals nothing, as what
+// is sealed has no byte of this prefix.
+func Mark(secretKey, text string) string { return sign(secretKey, "mark\x00"+text) }
+
 func sign(secretKey, payload string) string {
 	mac := hmac.New(sha256.New, []byte(secretKey))
 	mac.Write([]byte(payload))

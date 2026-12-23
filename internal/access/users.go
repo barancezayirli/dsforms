@@ -22,6 +22,13 @@ type User struct {
 	passwordHash      string
 }
 
+// Marked gives sign what tells an account and the password it has now: its id and what is
+// stored of the password, which leaves this package no other way. The same password chosen
+// anew is another one. sign must be one that nobody can undo or repeat without its key.
+func (u User) Marked(sign func(text string) string) string {
+	return sign(u.ID + "\x00" + u.passwordHash)
+}
+
 // GetUserByUsername looks up a user by username.
 func (s *Accounts) GetUserByUsername(username string) (User, error) {
 	var u User

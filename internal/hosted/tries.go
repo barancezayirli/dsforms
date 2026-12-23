@@ -1,13 +1,16 @@
 package hosted
 
 import (
+	"crypto/hmac"
 	"errors"
+	"log"
 	"net/http"
 	"strings"
 	"time"
 
 	"github.com/barancezayirli/formward/internal/access"
 	"github.com/barancezayirli/formward/internal/auth"
+	"github.com/barancezayirli/formward/internal/flash"
 	"github.com/barancezayirli/formward/internal/handler"
 	"github.com/barancezayirli/formward/internal/ratelimit"
 	"github.com/barancezayirli/formward/internal/service"
@@ -49,9 +52,10 @@ const (
 	tooManyResets = "Too many emails were asked for. If there is an account, the newest one still works."
 )
 
-// passCookie is kept by a browser in which somebody signed in, or chose a new password
-// through an email: its tries at that one account are counted by themselves, so that nobody
-// else's can shut it out.
+// passCookie is kept by a browser in which somebody signed in, or chose a new password:
+// its tries at that one account are counted by themselves, so that nobody else's can shut it
+// out. It holds while the account has the password it was given for. It keeps the count's
+// name, the account and the mark of its password.
 const passCookie = "formward_pass"
 
 var _ handler.SignInRules = (*Accounts)(nil)
@@ -64,16 +68,39 @@ type count struct {
 
 // counted are the counts of the wrong passwords for an email, as this browser tries it.
 func (a *Accounts) counted(r *http.Request, typed string) []count {
-	email := countedAs(typed)
-	if own, ok := a.fromCookie(r, passCookie, 2); ok && own[1] == email {
-		return []count{{a.places, "own:" + own[0]}}
+	if own, ok := a.ownCount(r, typed); ok {
+		return []count{{a.places, "own:" + own}}
 	}
-	return []count{{a.emails, email}, {a.places, handler.ExtractIP(r)}}
+	return []count{{a.emails, countedAs(typed)}, {a.places, handler.ExtractIP(r)}}
 }
 
-// keepOwn gives the browser its own count for the account with this email.
-func (a *Accounts) keepOwn(w http.ResponseWriter, email string) {
-	a.cookie(w, passCookie, auth.SessionLife, uuid.NewString(), countedAs(email))
+// ownCount names the count this browser has of its own for the account of an email. Only a
+// browser with a cookie has the account looked up, and one that can't be is counted as any
+// other, so that the answer says nothing of it.
+func (a *Accounts) ownCount(r *http.Request, typed string) (string, bool) {
+	own, ok := a.fromCookie(r, passCookie, 3)
+	if !ok {
+		return "", false
+	}
+	u, err := a.Store.GetUserByUsername(typed)
+	if err != nil {
+		if !errors.Is(err, service.ErrNotFound) {
+			log.Printf("a browser's own count: %v", err)
+		}
+		return "", false
+	}
+	return own[0], a.holds(own, u)
+}
+
+// holds says whether what a browser kept is of this account, with the password it has.
+func (a *Accounts) holds(own []string, u access.User) bool {
+	return own[1] == u.ID && hmac.Equal([]byte(own[2]), []byte(a.mark(u)))
+}
+
+// mark tells an account and its password from any other. Nothing of the password can be
+// read from it, or compared with it, without the key of the service.
+func (a *Accounts) mark(u access.User) string {
+	return u.Marked(func(text string) string { return flash.Mark(a.SecretKey, text) })
 }
 
 // countedAs is one spelling of everything that names one account.
@@ -119,9 +146,14 @@ func (a *Accounts) Refused(r *http.Request, typed string, err error) (refused bo
 	return true, ""
 }
 
-// SignedIn gives the browser its own count for the account.
-func (a *Accounts) SignedIn(w http.ResponseWriter, _ *http.Request, u access.User) {
-	a.keepOwn(w, u.Username)
+// SignedIn gives the browser a count of its own for the account. One that has one that
+// holds keeps it, so that signing out and in begins none anew.
+func (a *Accounts) SignedIn(w http.ResponseWriter, r *http.Request, u access.User) {
+	name := uuid.NewString()
+	if own, ok := a.fromCookie(r, passCookie, 3); ok && a.holds(own, u) {
+		name = own[0]
+	}
+	a.cookie(w, passCookie, auth.SessionLife, name, u.ID, a.mark(u))
 }
 
 // mayAsk takes one email off what may be asked, of a kind, by this place and for this

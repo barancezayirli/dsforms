@@ -116,44 +116,53 @@ func (a *Accounts) confirmPage(what service.LinkFor) http.HandlerFunc {
 
 // showsPassword says whether the password of the account was typed, and answers when it
 // was not. It counts as at sign-in.
-func (a *Accounts) showsPassword(w http.ResponseWriter, r *http.Request, l linkUse, what service.LinkFor) bool {
+func (a *Accounts) showsPassword(w http.ResponseWriter, r *http.Request, l linkUse, what service.LinkFor) (access.User, bool) {
 	password := r.PostFormValue("password")
 	back, ok := a.Try(r, l.owner.Username)
 	if !ok {
 		a.showConfirm(w, http.StatusTooManyRequests, l, what, handler.TooManyTries, "")
-		return false
+		return access.User{}, false
 	}
 	// Nothing typed is nothing tried.
 	if password == "" {
 		back()
 		a.showConfirm(w, http.StatusOK, l, what, "", notThePassword)
-		return false
+		return access.User{}, false
 	}
 	who, err := a.Store.CheckPassword(l.owner.Username, password)
 	switch {
 	case (err == nil || errors.Is(err, service.ErrNotVerified)) && who.ID == l.UserID:
 		back()
-		return true
+		return who, true
 	case err == nil || errors.Is(err, service.ErrNotVerified) || errors.Is(err, access.ErrWrongPassword):
 		a.showConfirm(w, http.StatusOK, l, what, "", notThePassword)
 	default:
 		back()
 		a.broke(w, err)
 	}
-	return false
+	return access.User{}, false
 }
 
 func (a *Accounts) confirm(what service.LinkFor) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		l, ok := a.find(w, r, what)
-		if !ok || l.askPassword && !a.showsPassword(w, r, l, what) {
+		if !ok {
 			return
+		}
+		var checked access.User
+		if l.askPassword {
+			if checked, ok = a.showsPassword(w, r, l, what); !ok {
+				return
+			}
 		}
 		var err error
 		if what == service.VerifyEmail {
 			var u access.User
 			if u, err = a.Store.Verify(l.secret); err == nil {
-				a.signIn(w, u)
+				if !l.askPassword {
+					checked = u // as the link verified it: no password was typed here
+				}
+				a.signIn(w, r, u, checked)
 				a.done(w, r, "/verify/done", "")
 				return
 			}
