@@ -72,3 +72,16 @@ name, "Saved.", and the notices naming the forms an address was taken off.
 
 ### Left
 - `wf test-check` waits for the test author to accept the changed lists (each commit has its `Test change:` lines).
+
+## Fix round, step A
+- S1: `former_emails` (main database) is written by the triggers; `leavers` then holds every address. `users_gone`
+  now deletes the memberships first, so `members_gone` is the one place for what ends with them.
+- C1: `internal/hosted/kept.go`. "Send it again" names its address; "Send a new link" names none and leads to
+  `/verify`, which says where it sent.
+- One way to end a session: `handler.EndSession`; `handler.EmptyBrowser` for the header alone.
+- A notice names the first three forms in alphabetical order; a question names all.
+- Red and step B's: L1-L6, M3, M5, the stylesheet, the e2e looks.
+- Red and A's, waiting for the test author: `letters_test.go` for the four letters of an account (the tests of
+  `hosted_signup_test.go`, `hosted_reset_test.go` and `hosted_address_test.go` ask for their words unbroken), and
+  `tabs_test.go:165`, whose sentence has an element around the email.
+- C2 of the brief is not built: its tests come first.
