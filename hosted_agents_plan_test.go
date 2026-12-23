@@ -19,7 +19,9 @@ import (
 const (
 	// noAgents is what an app or an agent is told, and what the pages say.
 	noAgents, notInPlan = "Agents are not in the plan of this organization.", "Agents are not in your plan"
-	contact             = "hello@forms.example"
+	// anyTime stands below the question where there is something to allow.
+	anyTime = "You can disconnect it at any time"
+	contact = "hello@forms.example"
 )
 
 // agentsIn says whether the plan of both organizations has agents.
@@ -93,7 +95,8 @@ func TestAPlanWithoutAgentsLetsNoneIn(t *testing.T) { // ORG-AC26, ORG-R16
 	}
 }
 
-// TestAPlanThatCanNotBeReadLetsNoAgentIn: that is trouble, and never "not in your plan".
+// TestAPlanThatCanNotBeReadLetsNoAgentIn: that is trouble, and never "not in your plan", and
+// the page of the tokens leads to nothing new.
 func TestAPlanThatCanNotBeReadLetsNoAgentIn(t *testing.T) { // ORG-AC26, E15
 	t.Parallel()
 	h := theService(t, withContact)
@@ -110,6 +113,12 @@ func TestAPlanThatCanNotBeReadLetsNoAgentIn(t *testing.T) { // ORG-AC26, E15
 			t.Errorf("E15 the plan can't be read, and %s is answered %d: %.300q; want 503", who, w.Code, w.Body)
 		}
 	}
+	ada := h.as(h.ada, h.acme)
+	page := must(t, ada.get(ada.root+"/admin/tokens"), http.StatusOK)
+	page.saysNone(t, "E15", notInPlan, "Ask us for more")
+	if len(hrefs(page, "New token")) > 0 || strings.Contains(page.body, "/admin/tokens/new") {
+		t.Error("E15 the plan can't be read, and the page of the tokens offers a new one")
+	}
 	if _, err := h.main.DB().Exec("ALTER TABLE zz_plans RENAME TO plans"); err != nil {
 		t.Fatal(err)
 	}
@@ -117,12 +126,22 @@ func TestAPlanThatCanNotBeReadLetsNoAgentIn(t *testing.T) { // ORG-AC26, E15
 	h.sees(t, "once the plan can be read again", has.Access, h.acme)
 }
 
-// asksForMore fails unless a page says that agents are not in the plan, as drawn, with whom to
-// ask.
-func (a answer) asksForMore(t *testing.T) {
+// asksForMore fails unless a page says that agents are not in the plan, as drawn: an owner is
+// led to the address to ask at, and anybody else is told which owner to ask, and no address.
+func (a answer) asksForMore(t *testing.T, owns bool) {
 	t.Helper()
-	a.saysAll(t, "ORG-AC26", notInPlan, "let an agent read, sort and set up your forms.", "Ask us for more")
+	const upgrade = "pgrade to let an agent read, sort and set up your forms."
+	a.saysAll(t, "ORG-AC26", notInPlan)
 	a.saysNone(t, "ORG-AC26", "See plans")
+	if !owns {
+		a.saysAll(t, "ORG-AC26", "Ask ada@people.example, the owner, to u"+upgrade)
+		a.saysNone(t, "ORG-AC26", "Ask us for more")
+		if strings.Contains(a.body, contact) || strings.Contains(a.body, "mailto:") {
+			t.Errorf("ORG-AC26 %s leads somebody who can't upgrade to the address for an owner", a.path)
+		}
+		return
+	}
+	a.saysAll(t, "ORG-AC26", "U"+upgrade, "Ask us for more")
 	if to := a.link(t, "Ask us for more"); !strings.HasPrefix(to, "mailto:"+contact) {
 		t.Errorf("ORG-D6 %q leads to %q, want the contact address", "Ask us for more", to)
 	}
@@ -147,7 +166,7 @@ func TestThePageOfTheTokensWithoutAgentsInThePlan(t *testing.T) { // ORG-AC26, s
 
 	h.agentsIn(false)
 	page := must(t, ada.get(at), http.StatusOK)
-	page.asksForMore(t)
+	page.asksForMore(t, true)
 	page.saysNone(t, "ORG-AC26", "MCP_ENABLED", "No agent has access")
 	if len(hrefs(page, "New token")) > 0 || strings.Contains(page.body, "/admin/tokens/new") {
 		t.Error("ORG-AC26 without agents in the plan the page offers a new token")
@@ -168,8 +187,11 @@ func TestThePageOfTheTokensWithoutAgentsInThePlan(t *testing.T) { // ORG-AC26, s
 	}
 	said(t, ada, press(t, ada, page, wholeMain, "Disconnect Assistant"))
 	mia := h.as(h.mia, h.acme)
+	for _, role := range []roles.Role{roles.Admin, roles.Member} {
+		h.becomes(h.mia, h.acme, role)
+		must(t, mia.get(mia.root+"/admin/tokens"), http.StatusOK).asksForMore(t, false)
+	}
 	hers := must(t, mia.get(mia.root+"/admin/tokens"), http.StatusOK)
-	hers.saysAll(t, "ORG-AC26", notInPlan)
 	said(t, mia, press(t, mia, hers, wholeMain, "Revoke Assistant"))
 	h.agentsIn(true)
 	h.ended(t, "ended while the plan had no agents", app.Access)
@@ -194,8 +216,11 @@ func TestNoAppIsLetIntoAnOrganizationWithoutAgents(t *testing.T) { // ORG-AC26, 
 	if c := page.organizations(t); len(c.names) != 2 || c.chosen != "Acme zz-acme" {
 		t.Errorf("ORG-AC26 she can choose %q, and %q is chosen", c.names, c.chosen)
 	}
-	page.asksForMore(t)
-	page.saysNone(t, "ORG-AC26", "What it may do", "Which forms", "Quotes zz-acme")
+	page.asksForMore(t, false)
+	page.saysNone(t, "ORG-AC26", "What it may do", "Which forms", "Quotes zz-acme", anyTime)
+	h.becomes(h.mia, h.acme, roles.Admin)
+	mia.askedBy(a).asksForMore(t, false)
+	h.as(h.ada, h.acme).askedBy(a).asksForMore(t, true)
 	if page.buttonOf("Allow") != nil || len(scopesOn(page)) > 0 {
 		t.Errorf("ORG-AC26 without agents in the plan the page has the buttons %q and the rights %q", buttonsOf(page), scopesOn(page))
 	}
@@ -215,6 +240,7 @@ func TestNoAppIsLetIntoAnOrganizationWithoutAgents(t *testing.T) { // ORG-AC26, 
 
 	other := mia.shows(page, "Boxworks zz-box")
 	other.saysNone(t, "ORG-AC26", notInPlan)
+	other.saysAll(t, "ORG-AC26", anyTime)
 	h.sees(t, "let into the one with agents", a.fetches(codeOf(t, mia.answers(other, "Allow", nil))).Access, h.box)
 	back := mia.shows(other, "Acme zz-acme")
 	back.saysAll(t, "ORG-AC26", notInPlan)

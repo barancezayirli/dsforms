@@ -136,6 +136,42 @@ func TestWhoseTokensSomebodyEnds(t *testing.T) { // ORG-AC15, ORG-R7
 	}
 }
 
+// TestTheAccessOfAnAppIsNoToken: it is on no list, and ends with its app alone.
+func TestTheAccessOfAnAppIsNoToken(t *testing.T) { // ORG-AC15, ORG-R7
+	t.Parallel()
+	o := anOffice(t)
+	var id string
+	o.must(o.DB().QueryRow("SELECT id FROM api_tokens WHERE grant_id = ?", o.of["mia"][1]).Scan(&id))
+	for _, by := range []string{"mia", "ada"} {
+		is(t, "ORG-AC15 "+by+" ends the access of an app as a token", o.EndToken(o.id, id, o.people[by].ID), service.ErrNotFound)
+		is(t, "ORG-AC15 "+by+" ends a token as an app", o.EndApp(o.id, o.of["mia"][0], o.people[by].ID), service.ErrNotFound)
+	}
+	for kind, raw := range o.raw["mia"] {
+		if _, lives := o.lives(raw); !lives {
+			t.Errorf("ORG-AC15 %s ended all the same", []string{"the token", "the app"}[kind])
+		}
+	}
+}
+
+// TestAnAppOfSomebodyWhoIsRemovedGoesByAge: nobody has let it in any more.
+func TestAnAppOfSomebodyWhoIsRemovedGoesByAge(t *testing.T) { // ORG-AC15, E16
+	t.Parallel()
+	o := anOffice(t)
+	client := func(name string) (id string) {
+		o.must(o.DB().QueryRow("SELECT client_id FROM oauth_grants WHERE id = ?", o.of[name][1]).Scan(&id))
+		return id
+	}
+	gone, stays := client("mia"), client("jon")
+	_, err := o.DB().Exec("UPDATE oauth_clients SET created_at = datetime('now', '-2 hours')")
+	o.must(err)
+	o.must(o.RemoveMember(o.id, o.people["mia"].ID))
+	o.must(o.CleanExpiredOAuth())
+	_, err = o.GetOAuthClient(gone)
+	is(t, "E16 the app of somebody who was removed", err, service.ErrNotFound)
+	_, err = o.GetOAuthClient(stays)
+	is(t, "E16 the app of somebody who is a member", err, nil)
+}
+
 // TestWhoMayEndATokenIsReadAsItIsEnded: her role changes while the ending waits for its turn
 // to write, so that what was read before would let her.
 func TestWhoMayEndATokenIsReadAsItIsEnded(t *testing.T) { // ORG-AC15, E2, E5

@@ -43,9 +43,14 @@ func (a AgentPages) Agents() (bool, handler.More, error) {
 	return false, more, nil
 }
 
-// LookedAt keeps an app whose question is open.
-func (a AgentPages) LookedAt(clientID string, until time.Time) error {
-	return access.LookedAt(a.Main.Accounts, clientID, until)
+// LookedAt keeps an app whose question userID has open.
+func (a AgentPages) LookedAt(clientID, userID string, until time.Time) error {
+	return access.LookedAt(a.Main.Accounts, clientID, userID, until)
+}
+
+// LetGo says that userID has it open no more.
+func (a AgentPages) LetGo(clientID, userID string) error {
+	return access.LetGo(a.Main.Accounts, clientID, userID)
 }
 
 // Tokens are those of the organization that userID may end.

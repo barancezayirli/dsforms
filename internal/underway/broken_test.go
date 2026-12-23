@@ -1,8 +1,10 @@
 package underway
 
 import (
+	"slices"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/barancezayirli/formward/internal/ownprocess"
@@ -41,4 +43,32 @@ func TestWhatNamesATimeAndBreaksCostsItselfAlone(t *testing.T) { // ORG-AC15
 			}
 		})
 	}
+}
+
+// TestNothingIsDoneAtATimeThatNobodyNamed: where the next time can't be named it is asked for
+// again an hour later, and what is due then is done at its time alone.
+func TestNothingIsDoneAtATimeThatNobodyNamed(t *testing.T) { // ORG-AC15
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		start := time.Now()
+		var w Work
+		var asked, did []time.Duration
+		w.At("zz-digest", func(time.Time) time.Time {
+			asked = append(asked, time.Since(start))
+			if len(asked) < 3 {
+				panic("zz-broken")
+			}
+			return start.Add(time.Duration(len(asked)) * 24 * time.Hour)
+		}, func() { did = append(did, time.Since(start)) })
+		time.Sleep(73 * time.Hour)
+		synctest.Wait()
+		w.Stop()
+		synctest.Wait()
+		if want := []time.Duration{72 * time.Hour}; !slices.Equal(did, want) {
+			t.Errorf("ORG-AC15 it was done after %v, want %v", did, want)
+		}
+		if want := []time.Duration{0, time.Hour, 2 * time.Hour}; !slices.Equal(asked[:min(3, len(asked))], want) {
+			t.Errorf("ORG-AC15 the time was asked for after %v, want first after %v", asked, want)
+		}
+	})
 }

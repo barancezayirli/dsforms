@@ -59,11 +59,13 @@ type hostedMember struct {
 // and letting it in by the organization that is chosen.
 //
 // Registering is open to anybody, so it is slowed by the place it comes from, on a count of
-// its own, and of what is registered from one place and let in by nobody so much is kept.
+// its own, and of what is registered from one place and let in by nobody so much is kept, and
+// so much of all places together, which is far above what is ever waiting honestly.
 const (
 	registerBurst     = 10
 	registerPerMinute = 10
 	appsFromOnePlace  = 20
+	appsTogether      = 10_000
 )
 
 // serveHosted is main for the hosted service: with HOSTED_DIR set, there is no data file
@@ -507,7 +509,7 @@ func (h *hosting) apps(r chi.Router) {
 		Store:   organizationStore{h.main.Accounts, nil}, // which lists no organization's forms
 		Consent: oauth.NewConsentSigner(h.cfg.SecretKey, time.Now),
 		Keep: func(place, name string, redirectURIs, grantTypes []string) (access.OAuthClient, error) {
-			c, err := access.RegisterFrom(h.main.Accounts, place, name, redirectURIs, grantTypes, appsFromOnePlace)
+			c, err := access.RegisterFrom(h.main.Accounts, place, name, redirectURIs, grantTypes, appsFromOnePlace, appsTogether)
 			if errors.Is(err, access.ErrPlaceFull) {
 				return c, handler.ErrTooOften
 			}

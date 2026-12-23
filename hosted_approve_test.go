@@ -94,6 +94,7 @@ func TestWhoeverIsInNoneComesFirstToThat(t *testing.T) { // ORG-AC15
 	a, jon := h.app("Assistant"), h.as(h.jon, h.acme)
 	first := jon.get(a.question)
 	page := must(t, jon.lands(first), http.StatusOK)
+	page.saysNone(t, "ORG-AC15", anyTime)
 	if page.buttonOf("Allow") != nil || strings.Contains(page.body, "zz-") {
 		t.Errorf("ORG-AC15 he is in no organization, and is shown %.600s", page.reads())
 	}
@@ -162,6 +163,35 @@ func TestAnAnswerIsForTheOrganizationItWasShownFor(t *testing.T) { // ORG-AC15
 	h.joins(h.jon, h.acme, h.ada)
 	if done := h.as(h.jon, h.acme).answers(page, "Allow", nil); done.status != http.StatusBadRequest || done.to != "" || h.granted() != before {
 		t.Errorf("ORG-AC15 her page, sent by a colleague, is answered %d, to %q", done.status, done.to)
+	}
+}
+
+// TestWhatAnAppAsksForIsItsOwn: an organization is chosen on the page. What an app has in its
+// question beside what is asked of it is ignored (RFC 6749, 3.1), and of the rights it names
+// those are shown that there are.
+func TestWhatAnAppAsksForIsItsOwn(t *testing.T) { // ORG-AC15
+	t.Parallel()
+	h := theService(t, withApps)
+	if err := h.main.SetLastUsed(h.acme, h.mia.ID); err != nil {
+		t.Fatal(err)
+	}
+	a, mia := h.app("Assistant"), h.as(h.mia, h.acme)
+	page := mia.askedBy(a)
+	field, box := page.organizations(t).field, page.organizations(t).value["Boxworks zz-box"]
+	for _, more := range []string{field + "=" + box, field + "=zz-never", field + "=", field + "=" + box + "&" + field + "=" + box} {
+		got := mia.get(a.question + "&" + more)
+		if got.status != http.StatusOK {
+			t.Errorf("ORG-AC15 an app has %q in its question, which is answered %d: %.300s", more, got.status, got.reads())
+			continue
+		}
+		if now := got.organizations(t); now.chosen != "Acme zz-acme" {
+			t.Errorf("ORG-AC15 an app has %q in its question, and %q is chosen; want the one used last", more, now.chosen)
+		}
+	}
+	next := mia.lands(mia.answers(page, showForms, func(f url.Values) { f.Set("asked", "read, zz-anything, delete, delete, <b>") }))
+	next.saysNone(t, "ORG-AC15", "zz-anything", "<b>")
+	if next.status == http.StatusOK && !strings.Contains(next.words, "asked for read, delete") {
+		t.Errorf("ORG-AC15 the page does not say what the app asked for: %.600s", next.reads())
 	}
 }
 

@@ -18,15 +18,21 @@ The commit with `Tests: T11`. Stubs: `access.RegisterFrom`, `access.LookedAt` (`
 
 ## For the build
 
-- The choice is a `<select>` labelled "Organization"; "Show its forms" is a button of the same form. The field for the organization is yours to name. Bare pages load no `app.js`, so the change of the choice needs its script there.
-- `question_test.go` wants a line in `needNoQuestion` for "Show its forms". What both pages use of the plan box is a part, in `parts.html`.
-- `layout_test.go`: whatever names `internal/service` stands in `hosted.go` or a package of the service, and no handler takes a value of `internal/access`. New files of handlers go into `sensitive=`.
-- `/oauth/register` and `/oauth/token` go into `sentByOthers`. Registering has a limit of its own: the crowd's own place still fetches, renews and asks.
-- Words that only the service says on `oauth_consent.html` and `tokens.html` go into `onlyOnTheService.partsOf` (`e2e/support/hosted.ts`).
-- `ErrPlaceFull` is answered as somebody who registers too often is; how is not tested. `LookedAt` is given `oauth.ConsentTTL` from now.
-- "Don't allow" stays on the page without agents.
-- A tool is run beside its request by the library (v1.8.0): what catches a panic stands in a receiving middleware, and logs the tool's name, not what was thrown.
+- The field for the organization is yours to name. Bare pages load no `app.js`, so the change of the choice needs its script there.
 - `background_test.go` counts goroutines that catch nothing, with why. A new one goes through `safe.Do`.
+
+## The fix round
+
+| Point | Tests |
+|---|---|
+| S1, R4, R6e: a mark | `hosted_marked_test.go`: every page, file and tool as each role; another email; the old address with somebody else; who has left. `internal/store/marks_test.go`: one function of the pages reads the reasons, and one of the tools |
+| S2, R1, R2, R6a, R6d | `internal/access/shared_apps_test.go`, `shared_many_test.go`; `internal/ratelimit/place_test.go`; `hosted_places_test.go`, `hosted_many_test.go`; TestAnAppIsLookedAtAsLongAsItsPageCanBeAnswered |
+| S3 to S5, S7 | `internal/handler/limits_agents_test.go`, `hosted_agents_plan_test.go`; `e2e/agents.spec.ts`, `e2e/accounts.spec.ts`; an install's page: `internal/handler/testdata/consent.html`, of before the phase |
+| R3, R5, R6b, R6c, R6f | TestWhatAnAppAsksForIsItsOwn, TestAPlanThatCanNotBeReadLetsNoAgentIn, TestNothingIsDoneAtATimeThatNobodyNamed, TestTheAccessOfAnAppIsNoToken |
+
+- Stubs: `ratelimit.Place`, `access.LetGo`. `RegisterFrom` takes `all`, `LookedAt` a person; neither uses it yet. `ErrManyApps` and `ErrManyTokens` are said by nothing yet.
+- A new table goes into `access.Tables`. The reasons come to a page from one reader that has the store itself, so that no store of a page lists `SubmissionSignals`, but for "Report" and the letter of an install.
+- Whose mark it is after they have left: "marked by an agent of someone who has left". A connected app counts until it is disconnected. An exchange that would be one too many is an OAuth error of the 400s. An address that can't be read is one place with every other such.
 
 ## For later tasks
 

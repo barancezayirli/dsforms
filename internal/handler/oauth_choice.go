@@ -21,8 +21,10 @@ type Choice struct{ ID, Name string }
 // Approving is what the page of approving asks of the organization that is chosen.
 type Approving interface {
 	AgentsPlan
-	// LookedAt keeps an app, whose question is open, until it can't be answered any more.
-	LookedAt(clientID string, until time.Time) error
+	// LookedAt keeps an app, whose question userID has open, until it can't be answered any
+	// more, and LetGo says that they have it open no longer.
+	LookedAt(clientID, userID string, until time.Time) error
+	LetGo(clientID, userID string) error
 }
 
 type choosing struct {

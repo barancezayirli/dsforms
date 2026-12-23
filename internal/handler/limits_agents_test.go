@@ -16,8 +16,8 @@ func (p planned) Agents() (bool, More, error) {
 	return p.in, More{Contact: "hello@forms.example", Owners: p.owners}, nil
 }
 
-// TestTheBoxOfAPlanWithoutAgents: it is the part of a notice, with a title and one button,
-// and whoever can't change the plan is told whom to ask.
+// TestTheBoxOfAPlanWithoutAgents: it is the part of a notice, with a title. Whoever can change
+// the plan has one button, and anybody else is told whom to ask, and no address.
 func TestTheBoxOfAPlanWithoutAgents(t *testing.T) { // ORG-AC26
 	t.Parallel()
 	const does = " to let an agent read, sort and set up your forms."
@@ -40,12 +40,16 @@ func TestTheBoxOfAPlanWithoutAgents(t *testing.T) { // ORG-AC26
 		}
 		text := strings.Join(strings.Fields(regexp.MustCompile(`<[^>]*>`).ReplaceAllString(page.String(), " ")), " ")
 		text = strings.NewReplacer(" ,", ",").Replace(text)
-		for _, want := range []string{"Agents are not in your plan", c.says, "Ask us for more"} {
+		for _, want := range []string{"Agents are not in your plan", c.says} {
 			if !strings.Contains(text, want) {
 				t.Errorf("ORG-AC26 %s is not told %q, but %q", what, want, text)
 			}
 		}
-		if n := strings.Count(page.String(), `<a class="btn btn-primary" href="mailto:hello@forms.example"`); n != 1 || strings.Count(page.String(), "<a ") != 1 {
+		if links := strings.Count(page.String(), "<a "); !c.changes {
+			if links > 0 || strings.Contains(page.String(), "hello@forms.example") || strings.Contains(text, "Ask us for more") {
+				t.Errorf("ORG-AC26 %s: the box leads somebody who can't change the plan on: %s", what, page.String())
+			}
+		} else if n := strings.Count(page.String(), `<a class="btn btn-primary" href="mailto:hello@forms.example"`); n != 1 || links != 1 || !strings.Contains(text, "Ask us for more") {
 			t.Errorf("ORG-AC26 %s: the box has %d such buttons: %s", what, n, page.String())
 		}
 	}

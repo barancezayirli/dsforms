@@ -429,7 +429,7 @@ func (h *OAuthHandler) renderConsent(w http.ResponseWriter, r *http.Request, cli
 	req.Organization = choosing.chosen
 	box, err := agentsBox(h.Of, h.Can(r, roles.ChangePlan))
 	if err == nil && h.Of != nil {
-		err = h.Of.LookedAt(client.ID, time.Now().Add(oauth.ConsentTTL))
+		err = h.Of.LookedAt(client.ID, user.ID, time.Now().Add(oauth.ConsentTTL))
 	}
 	if err != nil {
 		log.Printf("oauth: the page of approving client %s: %v", client.ID, err)

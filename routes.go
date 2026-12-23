@@ -84,7 +84,7 @@ type organizationMember interface {
 	Who(userID string) (roles.Who, error)
 	// What its pages of tokens and of approving an app ask, and whose marks may be read.
 	handler.OrganizationTokens
-	LookedAt(clientID string, until time.Time) error
+	handler.Approving
 	SeesTokensOf(userID, email string) bool
 }
 

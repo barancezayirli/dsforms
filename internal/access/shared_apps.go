@@ -11,8 +11,14 @@ import (
 // Registering an app is open to anybody, and one database is there for every organization, so
 // what is kept of apps that nobody has let in is counted for each place they come from.
 
-// ErrPlaceFull is what RegisterFrom says where every app of a place is being looked at.
-var ErrPlaceFull = errors.New("this place has as many apps as it may have, and each is being looked at")
+var (
+	// ErrPlaceFull is what RegisterFrom says where every app of a place is being looked at.
+	ErrPlaceFull = errors.New("this place has as many apps as it may have, and each is being looked at")
+	// ErrManyApps and ErrManyTokens are what is said to somebody who has as many connected
+	// apps, or tokens, in one organization of a shared database as a person may have.
+	ErrManyApps   = errors.New("this person has as many connected apps here as they may have")
+	ErrManyTokens = errors.New("this person has as many tokens here as they may have")
+)
 
 // codeOnItsWay are the apps that somebody has let in and that have not fetched their access.
 const codeOnItsWay = "SELECT client_id FROM oauth_auth_codes WHERE used_at = '' AND expires_at > datetime('now')"
@@ -28,7 +34,9 @@ const notLookedAt = "looked_until <= datetime('now')"
 // Of the apps from there that nobody has let in, most are kept at once: the oldest that nobody
 // looks at makes room, and where there is none it is ErrPlaceFull. One that is let in, or whose
 // code is on its way, is not counted.
-func RegisterFrom(s *Accounts, place, name string, redirectURIs, grantTypes []string, most int) (OAuthClient, error) {
+//
+// Of those of every place together, all are kept at once.
+func RegisterFrom(s *Accounts, place, name string, redirectURIs, grantTypes []string, most, all int) (OAuthClient, error) {
 	tx, err := s.conn().Begin()
 	if err != nil {
 		return OAuthClient{}, fmt.Errorf("register an app: %w", err)
@@ -66,11 +74,14 @@ func RegisterFrom(s *Accounts, place, name string, redirectURIs, grantTypes []st
 	return c, nil
 }
 
-// LookedAt notes that somebody has the question of an app open, which can be answered until
+// LookedAt notes that a person has the question of an app open, which can be answered until
 // then, so that the app stays as long.
-func LookedAt(s *Accounts, clientID string, until time.Time) error {
+func LookedAt(s *Accounts, clientID, userID string, until time.Time) error {
 	if _, err := s.conn().Exec("UPDATE oauth_clients SET looked_until = ? WHERE id = ?", dbconn.Timestamp(until), clientID); err != nil {
 		return fmt.Errorf("note that an app is looked at: %w", err)
 	}
 	return nil
 }
+
+// LetGo says that a person looks at the question of an app no more.
+func LetGo(s *Accounts, clientID, userID string) error { panic("todo") }
