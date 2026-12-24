@@ -5,7 +5,9 @@ fail=0; n=0; tmp="$(mktemp -d)"; trap 'rm -rf "$tmp"' EXIT
 unset WORKFLOW_BASE WORKFLOW_SLOT
 g() { git -c user.name=t -c user.email=t@t -c commit.gpgsign=false "$@"; }
 fresh() { # <conf lines…>: a repository on feature/phase-0, one commit past main, with that conf committed
-  rm -rf "$tmp/r"; mkdir -p "$tmp/r/.claude"; cd "$tmp/r" || exit 1
+  # The logs of a run are named after the repository's folder and the second, and here every folder has one name: with the
+  # place for them shared, a run beside this one (another checkout's gates), or the case before, writes into the same logs.
+  export TMPDIR="$tmp/logs"; rm -rf "$tmp/r" "$TMPDIR"; mkdir -p "$TMPDIR" "$tmp/r/.claude"; cd "$tmp/r" || exit 1
   git init -q -b main; printf '%s\n' "$@" > .claude/workflow.conf; echo ran.log > .gitignore
   g add -A; g commit -qm init; git switch -qc feature/phase-0; echo a > a.txt; g add -A; g commit -qm a
 }
@@ -60,6 +62,8 @@ grep -q done p.md && { echo "FAIL a failed --every run wrote a done line"; fail=
 fresh 'gate=echo task >> ran.log' 'gate.always=echo always >> ran.log' 'gate.full=echo full >> ran.log'
 want 0 "all 2 passed" "a task's gates" "$gates"
 [ "$(tr '\n' ' ' < ran.log)" = "task always " ] || { echo "FAIL the task level ran: $(tr '\n' ' ' < ran.log)"; fail=1; }
+: > ran.log; want 0 "all 2 passed" "--every is of a task's gates, not the full ones" "$gates" --every --force
+[ "$(tr '\n' ' ' < ran.log)" = "task always " ] || { echo "FAIL --every ran: $(tr '\n' ' ' < ran.log)"; fail=1; }
 : > ran.log; want 0 "all 2 passed" "--full" "$gates" --full
 [ "$(tr '\n' ' ' < ran.log)" = "always full " ] || { echo "FAIL the full level ran: $(tr '\n' ' ' < ran.log)"; fail=1; }
 

@@ -12,6 +12,7 @@ import (
 
 	"github.com/barancezayirli/formward/internal/sqlfile"
 	"github.com/barancezayirli/formward/internal/underway"
+	"github.com/barancezayirli/formward/testdata/upgrade/support"
 )
 
 // asks opens a data file and returns something that asks it three queries, one
@@ -186,6 +187,52 @@ func TestASweepIsOfTheRequestAlone(t *testing.T) {
 		if n := q.During(nil, func() { work.Go("a note", func() { do() }); work.Wait(t.Context()) }); n != 3 {
 			t.Errorf("%s: after it %d queries of a note are counted, want 3", what, n)
 		}
+	}
+}
+
+// TestAQueryThatHadToWaitIsCounted: an organization's database has at most two connections.
+// While a round in the background has the one that is free, a request waits for it, and would be
+// given that very connection: none is opened for its query, so none could be refused.
+func TestAQueryThatHadToWaitIsCounted(t *testing.T) {
+	t.Parallel()
+	db, do := asks(t)
+	db.SetMaxOpenConns(2)
+	q := Watch(t, db)
+	work := new(underway.Work)
+	var got [][]bool
+	var own []bool
+	n := q.EachAloneOf(t, 0, 1, func() {
+		before, has, done := db.Stats().WaitCount, make(chan struct{}), make(chan struct{})
+		work.Go("a round", func() {
+			conn, err := db.Conn(t.Context())
+			close(has)
+			if err != nil {
+				t.Error(err)
+				return
+			}
+			defer conn.Close()
+			if err := support.Until("the request to wait, or to be done", func() (bool, string, error) {
+				select {
+				case <-done:
+					return true, "", nil
+				default:
+				}
+				waits := db.Stats().WaitCount - before
+				return waits > 0, fmt.Sprint(waits, " wait"), nil
+			}); err != nil {
+				t.Error(err)
+			}
+		})
+		<-has
+		own = do()
+		close(done)
+		if left := work.Wait(t.Context()); len(left) > 0 {
+			t.Fatal(left)
+		}
+	}, func(string) { got = append(got, own) })
+	want := [][]bool{{false, true, true}, {true, false, true}, {true, true, false}}
+	if n != 3 || !slices.EqualFunc(got, want, slices.Equal) {
+		t.Errorf("%d queries, answered %v; want the 3 of the request, and %v", n, got, want)
 	}
 }
 
