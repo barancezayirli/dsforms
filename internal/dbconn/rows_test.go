@@ -93,3 +93,30 @@ func TestChangedAndReached(t *testing.T) { // T15-AC2
 		t.Errorf("Reached of a refused statement = %v, want the refusal", got)
 	}
 }
+
+// TestAListOfNothingHasNothingInIt, whether somebody made it or not: no row is in it, and every
+// row is outside of it.
+func TestAListOfNothingHasNothingInIt(t *testing.T) { // T15-AC2
+	t.Parallel()
+	db := numbers(t)
+	if _, err := db.Exec("INSERT INTO t VALUES (1), (2), (3)"); err != nil {
+		t.Fatal(err)
+	}
+	for what, tc := range map[string]struct {
+		list        string
+		in, outside []int
+	}{
+		"two of three":          {dbconn.List([]int{1, 3}), []int{1, 3}, []int{2}},
+		"an empty list":         {dbconn.List([]int{}), nil, []int{1, 2, 3}},
+		"no list":               {dbconn.List([]int(nil)), nil, []int{1, 2, 3}},
+		"an empty one of texts": {dbconn.List([]string{}), nil, []int{1, 2, 3}},
+		"no list of texts":      {dbconn.List([]string(nil)), nil, []int{1, 2, 3}},
+	} {
+		for not, want := range map[string][]int{"": tc.in, " NOT": tc.outside} {
+			got, err := dbconn.All(db, number, "SELECT n FROM t WHERE n"+not+dbconn.InList+" ORDER BY n", tc.list)
+			if err != nil || !slices.Equal(got, want) {
+				t.Errorf("T15-AC2 with %s, n%s IN gives %v, %v; want %v", what, not, got, err, want)
+			}
+		}
+	}
+}
