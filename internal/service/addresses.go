@@ -62,9 +62,12 @@ func (m *Main) roomForAForm(tx *sql.Tx, organization string) error {
 // markGone notes whether an address is gone: the answer, the address and its organization.
 const markGone = "UPDATE addresses SET gone = ? WHERE id = ? AND organization_id = ?"
 
-// formsOf is how many forms an organization has that are not gone.
+// formsThere counts the forms of an organization that are not gone: the organization, AForm.
+const formsThere = "SELECT COUNT(*) FROM addresses WHERE organization_id = ? AND kind = ? AND gone = 0"
+
+// formsOf is how many forms an organization has, as formsThere counts them.
 func formsOf(queryRow func(string, ...any) *sql.Row, organization string) (n int, err error) {
-	err = queryRow("SELECT COUNT(*) FROM addresses WHERE organization_id = ? AND kind = ? AND gone = 0", organization, AForm).Scan(&n)
+	err = queryRow(formsThere, organization, AForm).Scan(&n)
 	return n, err
 }
 
