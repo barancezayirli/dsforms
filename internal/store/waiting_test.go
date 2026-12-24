@@ -622,9 +622,9 @@ func TestMoreRoomLetsTheOldestIn(t *testing.T) { // ORG-AC20, design E9
 	b.want("ORG-AC20 all there is", b.sees(), "in m1 z2 x4 u7 m9; held ; people w5 v6 y3; 0 wait; 6/0")
 }
 
-// TestAFullMonthKeepsNoOtherBack: in March more messages and sign-ups wait than a piece has
-// places, and only some have room. The rest of the piece is for April. Whoever lets in goes on
-// only after a whole piece, so what a piece leaves out would stay.
+// TestAFullMonthKeepsNoOtherBack: in March more wait than there is room for, and in April
+// many more. A piece is whole then: whoever lets in goes on only after a whole one, so that
+// what is left out for those of March would stay.
 func TestAFullMonthKeepsNoOtherBack(t *testing.T) { // ORG-AC20, ORG-D4, design E9
 	t.Parallel()
 	const each, room = 60, 60
@@ -634,13 +634,16 @@ func TestAFullMonthKeepsNoOtherBack(t *testing.T) { // ORG-AC20, ORG-D4, design 
 	b.clones("submissions", "m", each-1, "")
 	b.clones("waitlist_entries", "s", each-1, ", email = 'p' || n || '@example.com'")
 	b.now = at(t, "2027-04-02 12:00:00")
-	b.comes("a1", 0)
-	b.joins("a2", 0)
+	b.comes("a", 0)
+	b.clones("submissions", "a", each-1, "")
+	months := map[string]int{}
 	in := b.letIn(room)
-	march := len(in.Messages) + len(in.Entries) - 2
-	if march != room || !strings.HasSuffix(short(in), " a1|a2") { // the sign-ups of March came after its messages
-		t.Errorf("ORG-AC20 with room for %d in each month %d of March are let in, and of April not both: %s", room, march, short(in))
+	for _, sub := range in.Messages {
+		months[sub.CreatedAt.Format("January")]++
 	}
+	months["March"] += len(in.Entries)
+	b.want("ORG-AC20 let in are", months, map[string]int{"March": room, "April": Piece - room})
+	b.want("ORG-AC20 the piece after it", len(b.letIn(room).Messages), each-(Piece-room))
 	b.want("ORG-AC20 those that wait", b.waiting(), 2*each-room)
 }
 
