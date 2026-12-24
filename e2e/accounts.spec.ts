@@ -1,8 +1,9 @@
 import type { Page } from '@playwright/test';
 import { appThatAsks } from './support/asks.ts';
-import { expect, navigations, notAsked, ofAccounts, passphrase, test as ofTheService, type Hosted } from './support/hosted.ts';
+import { expect, navigations, notAsked, ofAccounts, passphrase, test as ofTheService } from './support/hosted.ts';
 import { keptMail, silentMail, type KeptMail } from './support/mailserver.ts';
 import { main } from './support/parts.ts';
+import { asksForAnotherEmail, button, chosen, field, linkTo, sendsTheSignUp, sentAsItIs, signsUp, untilTooMany } from './support/people.ts';
 import { canBeWrong, wordsOf, wordsOfTheService, wordsOn } from './support/program.ts';
 import { tabInto, tabTo } from './support/read.ts';
 import { looksRight } from './support/state.ts';
@@ -26,33 +27,8 @@ const test = ofTheService.extend<{ mail: KeptMail; signedIn: Page }>({
 });
 
 const [ada, newOne, moved] = ['ada@example.com', 'new@example.com', 'moved@example.com'];
-const chosen = 'a passphrase of hers';
 
 const heading = (page: Page, name: string) => expect(main(page).getByRole('heading', { name, exact: true })).toBeVisible();
-const button = (page: Page, name: string) => main(page).getByRole('button', { name, exact: true });
-const field = (page: Page, name: string) => main(page).getByLabel(name, { exact: true });
-
-/** The address of the link in an email, on this service. */
-async function linkIn(mail: KeptMail, hosted: Hosted, to: string, n = 1): Promise<string> {
-  const { text } = await mail.letter(to, n);
-  const link = text.split(/\s+/).find((word) => word.startsWith(hosted.url));
-  if (!link) throw new Error(`no link to ${hosted.url} in ${JSON.stringify(text)}`);
-  return link;
-}
-
-async function sendsTheSignUp(page: Page, email = newOne) {
-  await page.goto('/signup');
-  await field(page, 'Email').fill(email);
-  await field(page, 'Password').fill(chosen);
-  await main(page).getByText('I accept the').click({ position: { x: 4, y: 6 } }); // on its words, before the links in them
-  await expect(main(page).getByRole('checkbox')).toBeChecked();
-  await button(page, 'Create account').click();
-}
-
-async function signsUp(page: Page, email = newOne) {
-  await sendsTheSignUp(page, email);
-  await heading(page, 'Check your email');
-}
 
 /** Where the button of a state stands: how much narrower than its card's text, and how far below the text. Null where a field is between. */
 const buttonOfTheState = (page: Page) =>
@@ -63,28 +39,6 @@ const buttonOfTheState = (page: Page) =>
     const [inside, at] = [card.clientWidth - parseFloat(paddingLeft) - parseFloat(paddingRight), button.getBoundingClientRect()];
     return { title: title.innerText, narrower: Math.round(inside - at.width), below: Math.round(at.top - text.getBoundingClientRect().bottom) };
   });
-
-/** Lets a form be sent with what a browser would stop by itself, so that the service answers it. */
-const sentAsItIs = (page: Page) =>
-  main(page).evaluate((el) => {
-    for (const form of el.querySelectorAll('form')) form.noValidate = true;
-  });
-
-/** Sends a form of the service until it is asked too often. */
-async function untilTooMany(page: Page, to: string, form: Record<string, string>) {
-  for (let n = 0; n < 50; n++) {
-    if ((await page.request.post(to, { form, maxRedirects: 0 })).status() === 429) return;
-  }
-  throw new Error(`${to} was sent 50 times, and never too often`);
-}
-
-/** The card for another email on the page of the account: types both, and sends them. */
-async function asksForAnotherEmail(page: Page, email: string, password: string) {
-  const card = main(page).locator('form').filter({ has: page.getByRole('button', { name: 'Change email' }) });
-  await card.getByLabel('Email', { exact: true }).fill(email);
-  await card.getByLabel('Current password', { exact: true }).fill(password);
-  await button(page, 'Change email').click();
-}
 
 test('ORG-AC1, ORG-AC34: signing up, each state of it as it is drawn', async ({ page, browser, hosted, mail }) => {
   test.slow(); // each of its states is looked at four times
@@ -102,17 +56,17 @@ test('ORG-AC1, ORG-AC34: signing up, each state of it as it is drawn', async ({ 
   await expect(field(page, 'Email')).toBeFocused();
   await looksRight(page, 'auth.signup.2');
 
-  await signsUp(page);
+  await signsUp(page, newOne);
   await expect(main(page)).toContainText(`We sent a link to ${newOne}. Open it to start. It works for 24 hours.`);
   await looksRight(page, 'auth.verify.1');
 
-  const older = await linkIn(mail, hosted, newOne);
+  const older = await linkTo(mail, hosted, newOne);
   await button(page, 'Send it again').click();
   await expect(main(page)).toContainText('Sent again. It can take a minute.');
   await expect(button(page, 'Send it again in 1 minute')).toBeDisabled();
   await looksRight(page, 'auth.verify.2');
 
-  const link = await linkIn(mail, hosted, newOne, 2);
+  const link = await linkTo(mail, hosted, newOne, 2);
   const elsewhere = await (await browser.newContext({ baseURL: hosted.url })).newPage();
   await elsewhere.goto(link);
   await expect(field(elsewhere, 'Password')).toBeVisible();
@@ -149,7 +103,7 @@ test('ORG-AC4: a new password, each state of it as it is drawn', async ({ page, 
   await heading(page, 'Check your email');
   await looksRight(page, 'auth.forgot.2');
 
-  const link = await linkIn(mail, hosted, ada);
+  const link = await linkTo(mail, hosted, ada);
   await page.goto(link);
   await heading(page, 'Choose a new password');
   await looksRight(page, 'auth.reset.1');
@@ -189,7 +143,7 @@ test('ORG-AC6: another email, each state of it as it is drawn', async ({ signedI
   await expect(main(page)).toContainText(`Open the link we sent to ${moved} to finish.`);
   await looksRight(page, 'settings.account, when the link is on its way');
 
-  await page.goto(await linkIn(mail, hosted, moved));
+  await page.goto(await linkTo(mail, hosted, moved));
   await heading(page, 'Use this address from now on?');
   await expect(main(page)).toContainText(`You sign in with ${moved} instead of ${ada}. Your password stays the same.`);
   await looksRight(page, 'confirm.link.address');
@@ -259,7 +213,7 @@ test('ORG-AC7: a sign-up and a new password asked for too often, as whoever wait
   test.slow();
   allowStatus(429);
   await untilTooMany(page, '/signup', { email: newOne, password: chosen, terms: 'on' });
-  await sendsTheSignUp(page);
+  await sendsTheSignUp(page, newOne);
   await expect(main(page)).toContainText('Too many emails were asked for. The newest one still works.');
   await expect(field(page, 'Email')).toHaveValue(newOne);
   await expect(main(page).getByRole('checkbox')).toBeChecked();
@@ -276,8 +230,8 @@ test('ORG-AC7: a sign-up and a new password asked for too often, as whoever wait
 
 test('ORG-AC1: the email that could not be sent, and a wrong password on the page of a link, as they are seen', async ({ page, browser, hosted, mail }) => {
   test.slow();
-  await signsUp(page);
-  const link = await linkIn(mail, hosted, newOne);
+  await signsUp(page, newOne);
+  const link = await linkTo(mail, hosted, newOne);
   const elsewhere = await (await browser.newContext({ baseURL: hosted.url })).newPage();
   await elsewhere.goto(link);
   await field(elsewhere, 'Password').fill('a passphrase that is wrong');
@@ -306,7 +260,7 @@ for (const javaScriptEnabled of [true, false]) {
       await field(page, 'Password').fill(chosen);
       await main(page).getByRole('checkbox').check();
       await button(page, 'Create account').click();
-      await page.goto(await linkIn(mail, hosted, newOne));
+      await page.goto(await linkTo(mail, hosted, newOne));
       await button(page, 'Confirm').click();
       await main(page).getByRole('link', { name: 'Go on' }).click();
       await field(page, 'Name').fill('Harbour');
@@ -362,12 +316,12 @@ test('GRD-R11, ORG-AC34: every page, form and sentence that only the service has
   await sentAsItIs(page);
   await button(page, 'Create account').click();
   await look('signup.html');
-  await signsUp(page);
+  await signsUp(page, newOne);
   await state();
-  const older = await linkIn(mail, hosted, newOne);
+  const older = await linkTo(mail, hosted, newOne);
   await button(page, 'Send it again').click();
   await state();
-  const link = await linkIn(mail, hosted, newOne, 2);
+  const link = await linkTo(mail, hosted, newOne, 2);
 
   const elsewhere = await (await browser.newContext({ baseURL: hosted.url })).newPage();
   await elsewhere.goto(link);
@@ -410,7 +364,7 @@ test('GRD-R11, ORG-AC34: every page, form and sentence that only the service has
   await field(page, 'Email').fill(ada);
   await button(page, 'Send the link').click();
   await state();
-  const reset = await linkIn(mail, hosted, ada);
+  const reset = await linkTo(mail, hosted, ada);
   await page.goto(reset);
   await look('reset.html');
   await sentAsItIs(page);
@@ -435,7 +389,7 @@ test('GRD-R11, ORG-AC34: every page, form and sentence that only the service has
   await look('account.html');
   await asksForAnotherEmail(page, moved, chosen);
   await look('account.html');
-  const address = await linkIn(mail, hosted, moved);
+  const address = await linkTo(mail, hosted, moved);
   await page.goto(address);
   await state();
   await button(page, 'Use the new address').click();
@@ -452,9 +406,9 @@ test('GRD-R11, ORG-AC34: every page, form and sentence that only the service has
   }
   const invited = await browser.newContext({ baseURL: hosted.url });
   const [before, after] = [await invited.newPage(), await invited.newPage()];
-  await before.goto(await linkIn(mail, hosted, 'one@example.com'));
+  await before.goto(await linkTo(mail, hosted, 'one@example.com'));
   await invited.clearCookies();
-  await after.goto(await linkIn(mail, hosted, 'two@example.com'));
+  await after.goto(await linkTo(mail, hosted, 'two@example.com'));
   await sentAsItIs(before);
   await button(before, 'Create account and join').click();
   await expect(main(before)).toContainText('Another invite was opened in this browser meanwhile.');
@@ -473,7 +427,7 @@ test('GRD-R11, ORG-AC34: every page, form and sentence that only the service has
 
   // One address too often, and then one computer.
   await untilTooMany(page, '/signup', { email: newOne, password: chosen, terms: 'on' });
-  await sendsTheSignUp(page);
+  await sendsTheSignUp(page, newOne);
   await look('signup.html');
   for (let n = 0; (await page.request.post('/forgot', { form: { email: `eve${n}@example.com` } })).status() !== 429; n++) expect(n, 'addresses that one computer asks for').toBeLessThan(50);
   await page.goto('/forgot');
@@ -518,7 +472,7 @@ ofTheService.describe('with a mail server that says nothing', () => {
 
   slow('ORG-AC7: the page to wait on, while the email is on its way', async ({ page }) => {
     slow.slow();
-    await signsUp(page);
+    await signsUp(page, newOne);
     await expect(main(page)).toContainText(`We are sending a link to ${newOne}. Open it to start. It works for 24 hours.`);
     await looksRight(page, 'auth.verify, on its way');
   });
@@ -528,8 +482,8 @@ test.describe('without a script', () => {
   test.use({ javaScriptEnabled: false });
 
   test('ORG-AC1, ORG-AC4: somebody signs up, and chooses a new password', async ({ page, hosted, mail }) => {
-    await signsUp(page);
-    await page.goto(await linkIn(mail, hosted, newOne));
+    await signsUp(page, newOne);
+    await page.goto(await linkTo(mail, hosted, newOne));
     await button(page, 'Confirm').click();
     await heading(page, 'Your email is verified');
 
@@ -537,7 +491,7 @@ test.describe('without a script', () => {
     await field(page, 'Email').fill(newOne);
     await button(page, 'Send the link').click();
     await heading(page, 'Check your email');
-    await page.goto(await linkIn(mail, hosted, newOne, 2));
+    await page.goto(await linkTo(mail, hosted, newOne, 2));
     await field(page, 'New password').fill(`${chosen}, the second`);
     await field(page, 'The same password again').fill(`${chosen}, the second`);
     await button(page, 'Save password').click();

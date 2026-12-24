@@ -1,7 +1,9 @@
 import { contrast, tooPale } from './support/drawn.ts';
 import { brokenWords, expectAccessible, expectFitForAFinger, expectNoSidewaysScroll } from './support/expect.ts';
-import { byKeyboard } from './support/keyboard.ts';
+import { byKeyboard, notInOrderOfThePage } from './support/keyboard.ts';
 import { noApp } from './support/harness.ts';
+import { ofTheServiceAlone, ofWhoeverRunsIt, speaksOf } from './support/program.ts';
+import { notSaid, unknownFields } from './support/said.ts';
 import { seed } from './support/seed.ts';
 import { signIn } from './support/signin.ts';
 import { expect, inOwnApp, test } from './support/test.ts';
@@ -223,4 +225,51 @@ test.describe('byKeyboard', () => {
       for (const one of found) expect(one).toMatch(wrong!);
     });
   }
+});
+
+test.describe('what every page of the service is held to', () => {
+  test.use({ baseURL: noApp, viewport: { width: 800, height: 400 } });
+  const doc = (body: string) => `<!doctype html><title>t</title><style>body { margin: 0; font: 16px/20px sans-serif } input, button { display: block; margin: 20px }</style><main>${body}</main>`;
+  const [sign, error] = ['<svg width="10" height="10"></svg>', (id: string) => `<span class="field-error" ${id}><svg width="10" height="10"></svg>Too short.</span>`];
+  const checks = { notSaid, unknownFields, notInOrderOfThePage };
+  const cases: [keyof typeof checks, string, string, RegExp | null][] = [
+    ['notSaid', 'an error that its field names', `<input name="a" aria-invalid="true" aria-describedby="e">${error('id="e"')}`, null],
+    ['notSaid', 'an error of a group that names it', `<div role="group" aria-describedby="e"><input type="checkbox"></div>${error('id="e"')}`, null],
+    ['notSaid', 'an error that no field names', `<input name="a" aria-invalid="true">${error('id="e"')}`, /"Too short\." is at no field that names it/],
+    ['notSaid', 'an error that nothing can name', `<div role="group"><input type="checkbox"></div>${error('')}`, /is at no field that names it/],
+    ['notSaid', 'a field that does not say that it is wrong', `<input name="a" aria-describedby="e">${error('id="e"')}`, /at "a", which does not say that it is wrong/],
+    ['notSaid', 'a field that is wrong and does not say why', '<input name="a" aria-invalid="true">', /^"a" is wrong, and does not say why$/],
+    ['notSaid', 'an error with its colour alone', '<input name="a" aria-invalid="true" aria-describedby="e"><span class="field-error" id="e">Too short.</span>', /has no sign beside its colour/],
+    ['notSaid', 'a notice that is said', `<div class="notice" role="status">${sign}Sent again.</div>`, null],
+    ['notSaid', 'a notice that is not said', `<div class="notice">${sign}Sent again.</div>`, /"Sent again\." is no status, but nothing/],
+    ['notSaid', 'an error that is said as if it were none', `<div class="notice notice-error" role="status">${sign}Not sent.</div>`, /is no alert, but status/],
+    ['notSaid', 'a notice in another that is told', `<div aria-live="polite"><div class="notice" role="status">${sign}Sent.</div></div>`, /so it is told twice/],
+    ['notSaid', 'a notice that is there twice', `<div class="notice" role="status">${sign}Sent.</div>`.repeat(2), /is there twice/],
+    ['notSaid', 'a notice with its colour alone', '<div class="notice" role="status">Sent.</div>', /has only its colour: no sign/],
+    ['unknownFields', 'a sign-in that is known', '<form><label>Email<input type="email" autocomplete="username"></label><label>Password<input type="password" autocomplete="current-password"></label></form>', null],
+    ['unknownFields', 'a password of no kind', '<label>Password<input type="password"></label>', /"Password" is of type password, with autocomplete ""/],
+    ['unknownFields', 'a new password that is said to be the old one', '<label>New password<input type="password" autocomplete="current-password"></label>', /"New password"/],
+    ['unknownFields', 'an email that is a line of text', '<label>Email<input autocomplete="email"></label>', /"Email" is of type text/],
+    ['unknownFields', 'an email that a phone begins with a capital', '<label>Email<input type="email" autocomplete="email" autocapitalize="words"></label>', /begins with a capital/],
+    ['notInOrderOfThePage', 'one under the other', '<button>One</button><button>Two</button>', null],
+    ['notInOrderOfThePage', 'two columns, each to its end', '<div style="display:flex"><div><button>A</button><button>B</button></div><div><button>C</button><button>D</button></div></div>', null],
+    ['notInOrderOfThePage', 'the second drawn over the first', '<div style="display:flex;flex-direction:column-reverse"><button>One</button><button>Two</button></div>', /from "One" up to "Two"/],
+    ['notInOrderOfThePage', 'the second drawn before the first', '<div style="display:flex;flex-direction:row-reverse;justify-content:flex-end"><button>One</button><button>Two</button></div>', /from "One" (back )?to "Two"/],
+    ['notInOrderOfThePage', 'one that says itself when it comes', '<button>One</button><button tabindex="2">Two</button>', /Two/],
+  ];
+  for (const [check, what, body, wrong] of cases) {
+    test(`ORG-AC33: ${check}: ${what}: ${wrong ? 'named' : 'nothing is wrong'}`, async ({ page }) => {
+      await page.setContent(doc(body));
+      const found = await checks[check](page.locator('main'));
+      if (!wrong) expect(found).toEqual([]);
+      else expect(found.join('\n')).toMatch(wrong);
+    });
+  }
+
+  test('ORG-AC29: the words of the service and of whoever runs it are found, and what only looks like them is not', () => {
+    for (const said of ['Your organization', 'a member', 'Not in your plan', 'Upgrade', 'Invited by Ada']) expect(speaksOf(ofTheServiceAlone, said), said).toHaveLength(1);
+    for (const said of ['Remember me', 'As planned', 'An explanation']) expect(speaksOf(ofTheServiceAlone, said), said).toEqual([]);
+    for (const said of ['on this instance', 'a self-hosted Formward', 'the data file', 'the server log', 'Set SPAM_THRESHOLD.', 'Check SMTP_HOST.']) expect(speaksOf(ofWhoeverRunsIt, said), said).not.toEqual([]);
+    for (const said of ['spam_threshold', 'The default is 6.', 'Email sending is off just now.']) expect(speaksOf(ofWhoeverRunsIt, said), said).toEqual([]);
+  });
 });

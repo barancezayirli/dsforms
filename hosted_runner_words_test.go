@@ -3,6 +3,7 @@ package main
 import (
 	"fmt"
 	"net/http/httptest"
+	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
@@ -66,6 +67,27 @@ func TestTheRunnersWordsAreKnown(t *testing.T) { // ORG-AC29
 		"Email sending isn't set up on this server.", "a self-hosted Formward instance"} {
 		if len(speaksOfTheRunner(said)) == 0 {
 			t.Errorf("%q is taken for words that somebody of the service can use", said)
+		}
+	}
+	names := map[string]bool{}
+	files, err := filepath.Glob("internal/config/*.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, file := range files {
+		if strings.HasSuffix(file, "_test.go") {
+			continue
+		}
+		for _, m := range regexp.MustCompile(`"([A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+)"`).FindAllStringSubmatch(contentOf(t, file), -1) {
+			names[m[1]] = true
+		}
+	}
+	if len(names) < 20 {
+		t.Errorf("%d settings are found in internal/config, so this looks at few", len(names))
+	}
+	for name := range names {
+		if len(speaksOfTheRunner("It is set with "+name+".")) == 0 {
+			t.Errorf("the setting %s is taken for a word that somebody of the service can use", name)
 		}
 	}
 	for _, said := range []string{"The default is 6. Each form can have its own.", "Some data could not be loaded, so counts here may be wrong or missing.", "Default · 6", "Email sending is off just now."} {
@@ -233,9 +255,48 @@ func TestNoEmailSpeaksToWhoeverRunsTheService(t *testing.T) { // ORG-R1, ORG-AC2
 		if err != nil {
 			t.Fatal(err)
 		}
-		if found := speaksOfTheRunner(e.Subject + "\n" + e.Text); len(found) > 0 {
+		if found := speaksOfTheRunner(allOf(e)); len(found) > 0 {
 			t.Errorf("the email %q to %s says %s", e.Subject, m.To, found)
 		}
+	}
+}
+
+// allOf is what an email says, in its subject and in both of its parts.
+func allOf(e postbox.Email) string {
+	return e.Subject + "\n" + e.Text + "\n" + e.Page.Text()
+}
+
+// TestTheDaysInTheQuarantineAreThePlans: a plan that keeps a held message for 12 days, and no
+// page or tool that says the 30 of an install.
+func TestTheDaysInTheQuarantineAreThePlans(t *testing.T) { // ORG-AC29
+	t.Parallel()
+	h := theService(t, withAppsAndContact)
+	h.allows(plan.Change{HeldDays: number(12)})
+	h.puts()
+	h.hides()
+	h.letterIsOver()
+	token := h.token(h.ada, h.acme)
+	theirs, anInstalls := 0, regexp.MustCompile(`(?i)\b(?:delet|kept|keep|held|hold|stay|gone)\w*(?:\W+\w+){0,5}\W+(?:30|thirty)[- ]days?\b|\b(?:30|thirty)[- ]days?\b(?:\W+\w+){0,5}\W+(?:delet|kept|keep|held|hold|stay|gone)\w*`)
+	look := func(where, text string) {
+		theirs += strings.Count(text, "12 days")
+		for _, said := range anInstalls.FindAllString(text, -1) {
+			t.Errorf("ORG-AC29 %s says %q, and the plan has 12 days", where, said)
+		}
+	}
+	ada, pages := h.as(h.ada, h.acme), 0
+	eachPageOf(t, ada, func(string) bool { return true }, func(path, _ string, a answer) {
+		pages++
+		look(path, shown(a))
+	})
+	look("the greeting", h.calls("203.0.113.9", token).Body.String())
+	list := httptest.NewRecorder()
+	h.ServeHTTP(list, mcpRequest(`{"jsonrpc":"2.0","id":2,"method":"tools/list","params":{}}`, token))
+	look("the list of the tools", list.Body.String())
+	for _, one := range toolsOf(t, h, token) {
+		look("the answer of "+one.Name, h.asks(token, one.Name, one.args()))
+	}
+	if pages < 25 || theirs == 0 {
+		t.Errorf("%d pages were opened and the days of the plan said %d times, so this looks at little", pages, theirs)
 	}
 }
 

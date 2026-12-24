@@ -50,6 +50,27 @@ export function wordsOfTheService(of: (file: string) => boolean): string[] {
   return wordy(kept.flatMap((line) => [...line.matchAll(/"([^"]*)"/g)].map((m) => m[1]!)).filter((s) => /^[A-Z ].*[a-z]/.test(s)).flatMap((s) => s.split('%s')));
 }
 
+/** The titles of the pages that are written in internal/hosted, each of a state of its own, with what else stands on their lines. */
+export function titlesOfTheService(): string[] {
+  const lines = files('.go').filter((f) => f.startsWith('internal/hosted/') && !f.endsWith('/letters.go')).flatMap((f) => text(f).split('\n'));
+  return wordy(lines.filter((line) => /\bTitle(:| =|, state|\s*\+=)/.test(line)).flatMap((line) => [...line.matchAll(/"([^"]*)"/g)].map((m) => m[1]!)).filter((s) => /^[A-Z ].*[a-z]/.test(s)));
+}
+
+/** The names of all settings that the program reads. */
+export const settingNames = [...new Set(files('.go').filter((f) => f.startsWith('internal/config/')).flatMap((f) => [...text(f).matchAll(/"([A-Z][A-Z0-9]*_[A-Z0-9_]*)"/g)].map((m) => m[1]!)))];
+
+/** What an install says nothing of (ORG-R18): organizations and their people, plans and what leads to a bigger one. */
+export const ofTheServiceAlone = /\b(organi[sz]ations?|members?|plans?|upgrad\w*|invit\w*)\b/gi;
+
+/** What nobody can use who has not set the program up: where it runs, its files, its log and its settings by their names. */
+export const ofWhoeverRunsIt = [
+  /\b(instances?|self-host\w*|servers?|data file|data folder|the logs?|restart\w*|environment variables?|docker|command line)\b/gi,
+  new RegExp(`\\b(${settingNames.join('|')})\\b`, 'g'), // the field "spam_threshold" is not the setting
+];
+
+/** Where a text has such words, each with what stands around it. */
+export const speaksOf = (what: RegExp | RegExp[], text: string) => [...new Set([what].flat().flatMap((one) => [...text.matchAll(one)]).map((m) => `"${m[0]}" in "${text.slice(Math.max(0, m.index - 50), m.index + m[0].length + 40)}"`))];
+
 /** Every word a page has, whether it is shown or said, asked or hidden. */
 export const wordsOn = (page: Page) =>
   page.evaluate(() => {

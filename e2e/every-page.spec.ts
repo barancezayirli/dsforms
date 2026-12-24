@@ -1,100 +1,19 @@
 import type { Locator, Page } from '@playwright/test';
 import type { App } from './support/app.ts';
-import { inFront, tooPale } from './support/drawn.ts';
-import { brokenWords, crowdedHeads, cutNames, expectAccessible, expectFitForAFinger, expectNoSidewaysScroll, headApart, narrow, phone, pushedSideways, stickOut, tablet, wide } from './support/expect.ts';
+import { brokenWords, crowdedHeads, cutNames, expectFitForAFinger, expectNoSidewaysScroll, headApart, narrow, phone, wide } from './support/expect.ts';
 import { everywhere, type Full } from './support/full.ts';
 import { byKeyboard } from './support/keyboard.ts';
+import { look, tables } from './support/look.ts';
 import { menuButton } from './support/menu.ts';
 import { open, openState } from './support/open.ts';
 import { everything, pages, type At, type State } from './support/pages.ts';
 import { main } from './support/parts.ts';
-import { themeOf } from './support/read.ts';
 import { seed } from './support/seed.ts';
 import { signIn } from './support/signin.ts';
 import { expect, inOwnApp, test } from './support/test.ts';
 
 // Every page in every state, at every width, in light and dark (T16). Each is opened once and looked at in all of these
 // ways, so that a new page or state in support/pages.ts is held to all of it. What a page says and does is elsewhere.
-
-/** The look the owner chose, 2026-12-21 (planning/design/formward.css): the page, its words and its main button. */
-const chosen = {
-  light: { page: 'rgb(242, 244, 244)', words: 'rgb(16, 42, 59)', button: 'rgb(18, 55, 79)' },
-  dark: { page: 'rgb(11, 23, 31)', words: 'rgb(232, 241, 246)', button: 'rgb(140, 205, 246)' },
-};
-
-/** The same of the open page. A page without a main button that can be pressed is given the one it should have. */
-const drawn = (page: Page, button: string) =>
-  page.evaluate((button) => {
-    const main = [...document.querySelectorAll('.btn-primary')].find((b) => b.checkVisibility() && !b.matches(':disabled, :hover'));
-    const body = getComputedStyle(document.body);
-    return { page: body.backgroundColor, words: body.color, button: main ? getComputedStyle(main).backgroundColor : button };
-  }, button);
-
-/** What of a part of the page can be pressed or filled in, and stands outside the window or is cut off by a box around it. */
-const offTheSide = (page: Page, part: string) =>
-  page.locator(part).first().evaluate((el) =>
-    [...el.querySelectorAll<HTMLElement>('a[href], button, select, textarea, input, label:has(input)')]
-      .filter((c) => c.checkVisibility({ opacityProperty: true, visibilityProperty: true }) && !c.closest('.code'))
-      .flatMap((c) => {
-        const box = c.getBoundingClientRect();
-        let [from, to] = [0, document.documentElement.clientWidth];
-        for (let p = c.parentElement; p; p = p.parentElement) {
-          if (getComputedStyle(p).overflowX === 'visible') continue;
-          const cut = p.getBoundingClientRect();
-          [from, to] = [Math.max(from, cut.left), Math.min(to, cut.right)];
-        }
-        return box.left < from - 1 || box.right > to + 1 ? [`"${(c.getAttribute('aria-label') || c.textContent || c.getAttribute('name') || '').trim().slice(0, 60)}" from ${Math.round(box.left)} to ${Math.round(box.right)}, seen from ${Math.round(from)} to ${Math.round(to)}`] : [];
-      }));
-
-/** Lists that are still a table on a phone. */
-const tables = (page: Page, part: string) =>
-  page.locator(part).first().evaluate((el) =>
-    [...el.querySelectorAll('table')].filter((t) => t.checkVisibility() && (t.tHead?.checkVisibility() || [...t.tBodies[0]!.rows].some((r) => getComputedStyle(r).display === 'table-row'))).map((t) => t.className));
-
-/** Looks at an open state in every way, and says all that is wrong with it, each with the width and the look. */
-async function look(at: At, state: State): Promise<string[]> {
-  const { page } = at;
-  const wrong: string[] = [];
-  let opened = false;
-  for (const { width } of [wide, tablet, phone, narrow]) {
-    if (state.widths && !state.widths.includes(width)) continue;
-    // High, so that all that is looked at stands in the window at once.
-    await page.setViewportSize({ width, height: 1600 });
-    if (!opened || state.again) await openState(at, state);
-    opened = true;
-    const part = state.frame ? 'body' : await inFront(page);
-    const note = (what: string, found: string[]) => wrong.push(...found.map((one) => `${width} px, ${what}: ${one}`));
-    const holds = async (what: string, check: Promise<void>) => check.catch((e: Error) => note(what, [e.message]));
-
-    await holds('GRD-AC31, wider than the window', expectNoSidewaysScroll(page));
-    note('GRD-R12, the buttons of the head are apart', await headApart(page));
-    note('GRD-AC31, cut or scrolled by itself', await pushedSideways(page.locator(part)));
-    if (width <= phone.width) {
-      note('GRD-AC31, words out of their place', await stickOut(page.locator(part)));
-      note('GRD-AC32, a word broken inside', await brokenWords(page.locator(part)));
-      note('GRD-AC32, still a table', await tables(page, part));
-      note('GRD-AC32, out of sight', await offTheSide(page, part));
-    }
-    if (width === phone.width) await holds('GRD-AC32, too small for a finger', expectFitForAFinger(page.locator(part), { more: ['select'], atLeast: 0 }));
-    if (width !== wide.width && width !== phone.width) continue;
-    for (const colorScheme of ['light', 'dark'] as const) {
-      await page.emulateMedia({ colorScheme });
-      const [now, want] = [await drawn(page, chosen[colorScheme].button), chosen[colorScheme]];
-      if (JSON.stringify(now) !== JSON.stringify(want)) note(`${colorScheme}, GRD-D1, not the chosen look`, [JSON.stringify(now)]);
-      if (part === 'main') note(`${colorScheme}, GRD-D1`, [await themeOf(page)].filter((theme) => theme !== colorScheme));
-      note(`${colorScheme}, GRD-AC33, too pale`, await tooPale(page, part));
-    }
-    await holds('GRD-R12, not accessible', expectAccessible(page, { contrast: false }));
-  }
-  // Last, since it moves the focus. In a low window, so that the page has to follow it, down and up.
-  for (const size of [{ ...wide, height: 600 }, phone]) {
-    if (state.widths && !state.widths.includes(size.width)) continue;
-    await page.setViewportSize(size);
-    if (state.again) await openState(at, state);
-    wrong.push(...(await byKeyboard(page, state.frame ? 'body' : await inFront(page))).map((one) => `${size.width} px, GRD-R12, with the keyboard: ${one}`));
-  }
-  return wrong;
-}
 
 /** The app each state is for, as `baseURL` gives it, and what is in that app. */
 const apps: Record<State['data'], { is: string; use: Parameters<typeof test.use>[0] }> = {
@@ -109,7 +28,7 @@ for (const [data, { is, use }] of Object.entries(apps)) {
   for (const state of everything.filter((s) => s.data === data)) {
     test.describe(`T2-AC3, GRD-AC31, GRD-AC32, GRD-AC33, GRD-D1: ${is}`, () => {
       test.use({ ...use, ownEnv: state.env });
-      const looks = (app: App | undefined, d: unknown, page: Page, allowStatus: At['allowStatus']) => look({ page, app: app!, d: d as Full, allowStatus }, state);
+      const looks = (app: App | undefined, d: unknown, page: Page, allowStatus: At['allowStatus']) => look(page, state, () => openState({ page, app: app!, d: d as Full, allowStatus }, state));
       // Each asks only for the app it needs, since asking starts it.
       if (data === 'full') test(state.name, async ({ page, full, allowStatus }) => expect(await looks(full.app, full.d, page, allowStatus)).toEqual([]));
       else if (data === 'own') test(state.name, async ({ page, ownApp, allowStatus }) => expect(await looks(ownApp, await seed(ownApp), page, allowStatus)).toEqual([]));

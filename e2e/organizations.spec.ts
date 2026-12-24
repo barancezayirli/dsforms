@@ -6,6 +6,7 @@ import { keptMail, type KeptMail } from './support/mailserver.ts';
 import { menuButton } from './support/menu.ts';
 import { withoutMarks } from './support/naming.ts';
 import { main, rows, switcher } from './support/parts.ts';
+import { acceptsTheTerms, button, chosen, field, invites, linkTo, says, saysYes, sentAsItIs } from './support/people.ts';
 import { wordsOf, wordsOfTheService, wordsOn } from './support/program.ts';
 import { focused, tabInto } from './support/read.ts';
 import { looksRight } from './support/state.ts';
@@ -15,7 +16,6 @@ import { looksRight } from './support/state.ts';
 // without a script and with the keyboard alone. What each page does is tested in hosted_*_test.go.
 
 const [ada, ben, mia, jon, ivy] = ['ada@example.com', 'ben@example.com', 'mia@example.com', 'jon@example.com', 'ivy@example.com'];
-const chosen = 'a passphrase of hers';
 const long = 'Konstantinopoulou-Fitzgerald Architects and Partners';
 const nameIt = 'Name your organization';
 
@@ -39,40 +39,10 @@ const test = ofTheService.extend<{ mail: KeptMail; as(email: string): Promise<Pa
 });
 
 const heading = (page: Page, name: string | RegExp) => expect(main(page).getByRole('heading', { name })).toBeVisible();
-const button = (page: Page, name: string | RegExp) => main(page).getByRole('button', { name, exact: typeof name === 'string' });
-const field = (page: Page, name: string) => main(page).getByLabel(name, { exact: true });
-/** Waits for words on the page, however a name in them is set apart. */
-const says = (page: Page, words: string) =>
-  expect.poll(async () => withoutMarks(await main(page).innerText()).replace(/\s+/g, ' '), 'what the page says').toContain(words);
 const rowOf = (page: Page, email: string) => rows(page).filter({ hasText: email });
 const inMenu = (page: Page, name: string | RegExp) => switcher(page).getByRole('link', { name });
 /** While the list is open it lies over some of the menu, which is no place to press until it is closed. */
 const underTheList = { except: 'nav[data-live="menu"]' };
-
-/** Lets a form be sent with what a browser would stop by itself, so that the service answers it. */
-const sentAsItIs = (page: Page) =>
-  main(page).evaluate((el) => {
-    for (const form of el.querySelectorAll('form')) form.noValidate = true;
-  });
-
-/** Sends an invite from the page for it. */
-async function invites(page: Page, hosted: Hosted, email: string, role = 'Member', organization = 'Acme') {
-  await page.goto(hosted.at(organization, '/admin/members/invite'));
-  await field(page, 'Email').fill(email);
-  await main(page).getByText(role, { exact: true }).click();
-  await button(page, 'Send invite').click();
-}
-
-/** The address of the link in the nth email to somebody, on this service. */
-async function linkTo(mail: KeptMail, hosted: Hosted, to: string, n = 1): Promise<string> {
-  const { text } = await mail.letter(to, n);
-  const link = text.split(/\s+/).find((word) => word.startsWith(hosted.url));
-  if (!link) throw new Error(`no link to ${hosted.url} in ${JSON.stringify(text)}`);
-  return link;
-}
-
-/** Says yes to the question over the page. */
-const saysYes = (page: Page, name: RegExp) => page.getByRole('dialog').getByRole('button', { name }).click();
 
 test('ORG-AC8, ORG-AC35: the first organization, each state of it as it is drawn', async ({ as }) => {
   test.slow(); // each of its states is looked at four times
@@ -295,7 +265,7 @@ test.describe('the menu as it is drawn', () => {
 
   test('ORG-AC10, org.switch.several, org.switch.invite: the list is a card over the menu, with an initial for each', async ({ as, hosted }) => {
     test.slow();
-    await invites(await as(ada), hosted, mia);
+    await invites(await as(ada), hosted, 'Acme', mia);
     const page = await as(mia);
     for (const size of [wide, narrow]) {
       await page.setViewportSize(size);
@@ -477,7 +447,7 @@ test.describe('with emails of every length', () => {
 
   test('ORG-AC11, org.members.several: an email is read whole where each half of it fits, "you" and "Save" move nothing, and the columns stand apart', async ({ as, hosted }) => {
     test.slow();
-    await invites(await as(ada), hosted, `invited.${wordy}`);
+    await invites(await as(ada), hosted, 'Acme', `invited.${wordy}`);
     for (const who of [ada, wordy]) {
       if (who === wordy) hosted.becomes(wordy, 'Acme', 'owner');
       const page = await as(who);
@@ -539,7 +509,7 @@ test.describe('with emails of every length', () => {
 });
 
 test('ORG-AC11, org.accept.in, org.create.first: the two answers stand side by side, and a field apart from the words over it', async ({ as, hosted, mail }) => {
-  await invites(await as(ada), hosted, jon);
+  await invites(await as(ada), hosted, 'Acme', jon);
   const page = await as(jon);
   const place = async (what: Locator) => (await what.boundingBox())!;
   const link = await linkTo(mail, hosted, jon);
@@ -565,7 +535,7 @@ test('ORG-AC11, org.accept.in, org.create.first: the two answers stand side by s
 
 test('ORG-AC11, org.switch.invite, org.accept.in: an invite waits in the menu of whom it is for', async ({ as, hosted }) => {
   test.slow();
-  await invites(await as(ada), hosted, ben);
+  await invites(await as(ada), hosted, 'Acme', ben);
   const page = await as(ben);
   await page.goto(hosted.at('Boxworks'));
   await switcher(page).locator('summary').click();
@@ -628,7 +598,7 @@ test('ORG-AC11, ORG-AC13, org.members: the people, each state of it as it is dra
   await expect(field(page, 'Email')).toBeFocused();
   await looksRight(page, 'org.invite.errors');
 
-  await invites(page, hosted, ivy, 'Admin');
+  await invites(page, hosted, 'Acme', ivy, 'Admin');
   await says(page, `Invite sent to ${ivy}.`);
   await says(page, 'Admin, invited today');
   await looksRight(page, 'org.invite.sent');
@@ -683,7 +653,7 @@ test.describe('with one place left', () => {
   test.use({ holds: { ...team, limits: { users: 3 } } });
   test('ORG-AC11, org.accept.full: the last place was taken meanwhile, and the link can be opened again', async ({ as, hosted, mail }) => {
     test.slow();
-    await invites(await as(ada), hosted, jon);
+    await invites(await as(ada), hosted, 'Acme', jon);
     const link = await linkTo(mail, hosted, jon);
     const page = await as(jon);
     await page.goto(link);
@@ -698,7 +668,7 @@ test.describe('with one place left', () => {
 
 test('ORG-AC11, org.accept.new: somebody new chooses a password and is in, each state as it is drawn', async ({ as, page, hosted, mail }) => {
   test.slow();
-  await invites(await as(ada), hosted, ivy);
+  await invites(await as(ada), hosted, 'Acme', ivy);
   const link = await linkTo(mail, hosted, ivy);
   await page.goto(link);
   expect(page.url(), 'the address has no secret in it').not.toContain(link.split('/').at(-1));
@@ -712,7 +682,7 @@ test('ORG-AC11, org.accept.new: somebody new chooses a password and is in, each 
   for (const wrong of ['Too short. Use at least 12 characters.', 'Accept the terms to go on.']) await says(page, wrong);
   await looksRight(page, 'org.accept.new, with mistakes');
   await field(page, 'Password').fill(chosen);
-  await main(page).getByText('I accept the').click({ position: { x: 4, y: 6 } }); // on its words, before the links in them
+  await acceptsTheTerms(page);
   await button(page, 'Create account and join').click();
   await expect(page).toHaveURL(new RegExp(`${hosted.at('Acme')}$`));
   await page.goto(link);
@@ -724,7 +694,7 @@ test('ORG-AC11, org.accept.new: somebody new chooses a password and is in, each 
 test('ORG-AC11, org.accept.other: an invite for another account, and who is in it already', async ({ as, hosted, mail }) => {
   test.slow();
   const owner = await as(ada);
-  await invites(owner, hosted, jon);
+  await invites(owner, hosted, 'Acme', jon);
   const link = await linkTo(mail, hosted, jon);
   const page = await as(ben);
   await page.goto(link);
@@ -808,7 +778,7 @@ test.describe('without a script', () => {
 
     await page.goto(await linkTo(mail, hosted, ivy));
     await field(page, 'Password').fill(chosen);
-    await main(page).getByText('I accept the').click({ position: { x: 4, y: 6 } });
+    await acceptsTheTerms(page);
     await button(page, 'Create account and join').click();
     await expect(switcher(page).locator('summary')).toContainText('Harbour');
 
@@ -884,9 +854,9 @@ test.describe('the whole way through', () => {
     await main(owner).getByRole('radio').evaluateAll((all) => all.forEach((one) => ((one as HTMLInputElement).checked = false)));
     await button(owner, 'Send invite').click();
     await look(owner, 'Choose a role.');
-    await invites(owner, hosted, mia);
+    await invites(owner, hosted, 'Acme', mia);
     await look(owner, 'is a member already.');
-    await invites(owner, hosted, ivy, 'Owner');
+    await invites(owner, hosted, 'Acme', ivy, 'Owner');
     await look(owner, `Invite sent to ${ivy}.`);
     await button(owner, 'Send again').click();
     await look(owner, `Invite sent to ${ivy}.`);
@@ -906,7 +876,7 @@ test.describe('the whole way through', () => {
     await look(owner, 'was taken back.');
 
     // And what an admin is.
-    await invites(owner, hosted, 'kim@example.com', 'Admin');
+    await invites(owner, hosted, 'Acme', 'kim@example.com', 'Admin');
     await look(owner, 'Invite sent to kim@example.com.');
     await page.goto(await linkTo(mail, hosted, 'kim@example.com'));
     await look(page, 'You can change its forms, waitlists, people and settings.');
@@ -926,7 +896,7 @@ test.describe('the whole way through', () => {
     // One address too often: what was typed stays, beside the reason.
     const tooMany = main(owner).getByText('Too many invites were sent.');
     for (let n = 0; n < 20 && !(await tooMany.isVisible()); n++) {
-      await invites(owner, hosted, 'eve@example.com');
+      await invites(owner, hosted, 'Acme', 'eve@example.com');
       await owner.waitForLoadState();
     }
     await expect(tooMany).toBeVisible();
@@ -956,7 +926,7 @@ test.describe('the whole way through', () => {
     await button(page, 'Create account and join').click();
     await look(page, 'Accept the terms to go on.');
     await field(page, 'Password').fill(chosen);
-    await main(page).getByText('I accept the').click({ position: { x: 4, y: 6 } });
+    await acceptsTheTerms(page);
     await button(page, 'Create account and join').click();
     await expect(page).toHaveURL(new RegExp(`${hosted.at('Acme')}$`));
     await page.goto(settings);
@@ -969,7 +939,7 @@ test.describe('the whole way through', () => {
     // Alone again. An email that nobody takes.
     await owner.goto(members);
     await look(owner, 'Work on this together');
-    await invites(owner, hosted, 'nobody@refused.example');
+    await invites(owner, hosted, 'Acme', 'nobody@refused.example');
     await expect(async () => {
       await owner.goto(members);
       await expect(main(owner).getByText('could not be sent.')).toBeVisible({ timeout: 500 });
@@ -979,7 +949,7 @@ test.describe('the whole way through', () => {
     await look(owner, 'was taken back.');
 
     // An invite for somebody who has an account, in the browser of somebody else.
-    await invites(owner, hosted, jon);
+    await invites(owner, hosted, 'Acme', jon);
     await look(owner, `Invite sent to ${jon}.`);
     await page.goto(await linkTo(mail, hosted, jon));
     await look(page, 'This invite is for someone else');

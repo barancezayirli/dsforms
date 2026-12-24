@@ -50,13 +50,15 @@ export async function expectAccessible(page: Page, { except, contrast = true }: 
 
 /**
  * Every link, button and choice in a part of the page, and what `more` selects, has a place for a finger: a press
- * anywhere in some circle of 44 px hits it. So what stands over a part of it, as the line under a name, counts.
+ * anywhere in some circle of 44 px hits it. So what stands over a part of it, as the line under a name, counts. `except`
+ * is left out, as a selector.
  */
-export async function expectFitForAFinger(part: Locator, { more = [], atLeast = 6 }: { more?: string[]; atLeast?: number } = {}): Promise<void> {
-  const { small, looked } = await part.evaluate((el, more) => {
+export async function expectFitForAFinger(part: Locator, { more = [], atLeast = 6, except }: { more?: string[]; atLeast?: number; except?: string } = {}): Promise<void> {
+  const { small, looked } = await part.evaluate((el, { more, except }) => {
     // A choice is pressed on its label, which is drawn in its place. A link within a sentence is as high as its line.
     const inSentence = (el: HTMLElement) => el.tagName === 'A' && getComputedStyle(el).display === 'inline' && el.parentElement!.textContent!.trim() !== el.textContent!.trim();
-    const all = [...el.querySelectorAll<HTMLElement>(['a[href]', 'button', 'summary', 'label:has(input)', ...more].join())].filter((el) => el.checkVisibility({ visibilityProperty: true }) && !inSentence(el));
+    const all = [...el.querySelectorAll<HTMLElement>(['a[href]', 'button', 'summary', 'label:has(input)', ...more].join())]
+      .filter((el) => el.checkVisibility({ visibilityProperty: true }) && !inSentence(el) && !(except && el.closest(except)));
     const small: string[] = [];
     const around = Array.from({ length: 16 }, (_, i) => [21.5 * Math.cos((i * Math.PI) / 8), 21.5 * Math.sin((i * Math.PI) / 8)] as const);
     for (const what of all) {
@@ -82,7 +84,7 @@ export async function expectFitForAFinger(part: Locator, { more = [], atLeast = 
       for (const [p, top] of scrolled) if (p.scrollTop !== top) p.scrollTo({ top, behavior: 'instant' });
     }
     return { looked: all.length, small };
-  }, more);
+  }, { more, except });
   expect(looked, 'links and buttons found').toBeGreaterThanOrEqual(atLeast);
   expect(small).toEqual([]);
 }
