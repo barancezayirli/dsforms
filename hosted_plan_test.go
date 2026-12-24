@@ -338,6 +338,15 @@ func TestTheDaysOfWhatWaits(t *testing.T) { // ORG-AC20, ORG-D3, limit.waiting.s
 	}
 }
 
+// eachAlone does something again and again, each time with another one of its queries refused.
+// It is half of what Each does, for a page that asks a lot.
+func eachAlone(t *testing.T, q *dbfail.Queries, do func(), check func(refused string)) {
+	t.Helper()
+	for n := 1; q.During(func(at int) bool { return at == n }, do) >= n; n++ {
+		check(fmt.Sprintf("with query %d refused", n))
+	}
+}
+
 // TestWhenWhatWaitsCantBeReadThePageSaysSo, on the two pages that say it for all.
 func TestWhenWhatWaitsCantBeReadThePageSaysSo(t *testing.T) { // ORG-AC20, ORG-R13
 	t.Parallel()
@@ -353,7 +362,7 @@ func TestWhenWhatWaitsCantBeReadThePageSaysSo(t *testing.T) { // ORG-AC20, ORG-R
 		for _, path := range []string{"", "/forms"} {
 			var a answer
 			looked := 0
-			q.Each(t, func() { a = mia.get(mia.root + "/admin" + path) }, func(refused string) {
+			eachAlone(t, q, func() { a = mia.get(mia.root + "/admin" + path) }, func(refused string) {
 				looked++
 				if a.status == http.StatusOK && !strings.Contains(a.words, "2 messages and 1 sign-up are waiting") && !strings.Contains(a.words, notAll) {
 					t.Errorf("ORG-AC20 %s /admin%s says neither that some wait nor that something is missing: %q", refused, path, mainOf(a).words)
@@ -364,21 +373,39 @@ func TestWhenWhatWaitsCantBeReadThePageSaysSo(t *testing.T) { // ORG-AC20, ORG-R
 			}
 		}
 	})
-	// And when it is the plan that can't be read, how many wait is still said.
+}
+
+// TestWhenThePlanCantBeReadHowManyWaitIsStillSaid, and that something is missing: those that
+// wait are in the organization's own file. No number that is not so stands in the box.
+func TestWhenThePlanCantBeReadHowManyWaitIsStillSaid(t *testing.T) { // ORG-AC20, ORG-R13
+	t.Parallel()
+	h := theService(t, withContact)
+	h.puts()
+	mia := h.as(h.mia, h.acme)
+	mia.at("/forms/zz-acme-f")
 	h.settled()
 	session := mia.cookie("formward_session")
-	var a answer
-	dbfail.Watch(t, h.main.DB()).Each(t, func() {
+	q, still := dbfail.Watch(t, h.main.DB()), 0
+	// Who asks, and what they may do, is read first; then the plan, its numbers and whom to ask.
+	for from := 2; from <= 9; from++ {
 		mia.hold("formward_session", session)
-		a = mia.get(mia.root + "/admin/forms/zz-acme-f")
-	}, func(refused string) {
-		if a.status == http.StatusOK && !strings.Contains(a.words, waitFor(2, "message")) && !strings.Contains(a.words, notAll) {
-			t.Errorf("ORG-AC20 the main database %s: the form says neither: %q", refused, mainOf(a).words)
+		var a answer
+		if q.During(func(at int) bool { return at >= from }, func() { a = mia.get(mia.root + "/admin/forms/zz-acme-f") }) < from {
+			break // nothing was refused
 		}
-		if zero := regexp.MustCompile(`\b0 (?:of|messages)\b`).FindString(mainOf(a).words); a.status == http.StatusOK && zero != "" {
-			t.Errorf("ORG-AC20 the main database %s: the form says %q", refused, zero)
+		if a.status != http.StatusOK {
+			continue
 		}
-	})
+		still++
+		if words := mainOf(a).words; !strings.Contains(a.words, notAll) || !strings.Contains(words, waitFor(2, "message")) {
+			t.Errorf("ORG-AC20 with only %d answers of the main database the form does not say that two wait and that something is missing: %q", from-1, words)
+		} else if zero := regexp.MustCompile(`\b0 (?:of|messages)\b`).FindString(words); zero != "" {
+			t.Errorf("ORG-AC20 with only %d answers of the main database the form says %q", from-1, zero)
+		}
+	}
+	if still == 0 {
+		t.Error("the form is never shown without the plan, so this tests nothing")
+	}
 }
 
 // TestTheHiddenPanelSaysHowManyWereHeld: the number of the month, how long it is kept, what

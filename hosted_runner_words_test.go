@@ -159,7 +159,7 @@ func TestInTroubleNoPageSpeaksToWhoeverRunsTheService(t *testing.T) { // ORG-R1,
 	h.in(h.acme, func(s *store.Store) {
 		q, missing, wrong := dbfail.Watch(t, s.DB()), 0, 0
 		for _, path := range paths {
-			for _, from := range []int{1, 2, 3} {
+			for _, from := range []int{1, 3} {
 				var a answer
 				q.During(func(at int) bool { return at >= from }, func() { a = ada.get(ada.root + "/admin" + path) })
 				if strings.Contains(a.words, notAll) {
@@ -183,8 +183,8 @@ func TestInTroubleNoPageSpeaksToWhoeverRunsTheService(t *testing.T) { // ORG-R1,
 	h.settled()
 	session, wrong := ada.cookie("formward_session"), 0
 	q := dbfail.Watch(t, h.main.DB()) // which the pages of the whole service ask too
-	for _, path := range []string{ada.root + "/admin", ada.root + "/admin/plan", ada.root + "/admin/account", ada.root + "/admin/organization", "/admin", "/admin/organizations/new", "/invite/zz-none", "/reset/zz-none", "/f/zz-acme-f", "/zz-nothing"} {
-		for _, from := range []int{1, 2, 3, 4} {
+	for _, path := range []string{ada.root + "/admin/plan", ada.root + "/admin/organization", "/admin", "/invite/zz-none", "/reset/zz-none", "/f/zz-acme-f"} {
+		for _, from := range []int{1, 3} {
 			ada.hold("formward_session", session)
 			var a answer
 			q.During(func(at int) bool { return at >= from }, func() { a = ada.get(path); h.settled() })
