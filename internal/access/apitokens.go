@@ -308,9 +308,9 @@ func (s *Accounts) DeleteAPIToken(userID, id string) (bool, error) {
 
 // recordUses writes down the uses of many tokens in one write. uses is asked for them once the
 // turn to write is there. A token whose use is refused is left as it was, the log has it,
-// and the others are written.
+// and the others are written. Where the write fails as a whole what it had goes with the next
+// one (underway.Gathered).
 func (s *Accounts) recordUses(uses func() map[string]time.Time) {
-	failed := func(id string, err error) { log.Printf("recording the last use of token %s: %v", id, err) }
 	var all map[string]time.Time
 	err := func() error {
 		tx, err := s.conn().Begin()
@@ -324,7 +324,8 @@ func (s *Accounts) recordUses(uses func() map[string]time.Time) {
 				return err
 			}
 			if err := recordUse(tx, id, at); err != nil {
-				failed(id, err)
+				log.Printf("recording the last use of token %s: %v", id, err)
+				delete(all, id)
 				if _, err := tx.Exec("ROLLBACK TO one_use"); err != nil {
 					return err
 				}
@@ -339,13 +340,10 @@ func (s *Accounts) recordUses(uses func() map[string]time.Time) {
 		return nil
 	}()
 	if err != nil {
-		if all == nil {
-			all = uses() // the turn did not come: these are lost, and said
-		}
-		for id := range all {
-			failed(id, err)
-		}
+		log.Printf("recording the last use of %d tokens: %v", len(uses()), err)
+		return
 	}
+	clear(all)
 }
 
 // recordUse writes down a use of a token. A newer use that is already written down stays.

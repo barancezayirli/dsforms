@@ -231,10 +231,11 @@ func (a *Orgs) Use(ctx context.Context, id string, do func(*Org) error) error {
 
 // UseBehind is Use for what nobody waits for. What it has to open takes a usual place where
 // one is free, and else one of the Limits.Behind places that are its own, whatever visitors
-// hold: it never closes one that a visitor could have kept in order to stand in a queue
-// behind them. Such a place is free again when the organization is closed, or when visitors
-// alone use it, which it then counts as. With none free it waits, and visitors and work
-// behind are never open beyond Limits.Most and Limits.Behind together.
+// hold, so that it need not stand in a queue behind them. Such a place is free again when the
+// organization is closed, or when visitors alone use it, which it then counts as. With no
+// place behind left the usual one that is idle longest is closed, and where none is idle it
+// waits. Visitors and work behind are never open beyond Limits.Most and Limits.Behind
+// together.
 func (a *Orgs) UseBehind(ctx context.Context, id string, do func(*Org) error) error {
 	return a.use(ctx, id, aWork, do)
 }

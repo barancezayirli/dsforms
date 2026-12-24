@@ -224,10 +224,10 @@ func (b *Background) Round(ctx context.Context) {
 	var told sync.WaitGroup
 	// The tallies of many organizations are written at once: visitors wait for the same turn
 	// to write, and two of each organization would hold up the round behind them.
-	read, uncopied := map[service.MonthOf]service.Tally{}, map[string]bool{}
+	read, failed := map[service.MonthOf]service.Tally{}, map[string]bool{} // each that failed is one, however often
 	copies := func() {
 		for id, err := range b.o.Main.CopyTallies(read) {
-			uncopied[id] = true
+			failed[id] = true
 			log.Printf("night: organization %s: %v", id, err)
 		}
 		clear(read)
@@ -240,8 +240,7 @@ func (b *Background) Round(ctx context.Context) {
 		}
 		// Said here, as it happens, and once.
 		if err != nil && ctx.Err() == nil {
-			sum.failed++
-			delete(uncopied, o.ID) // counted here
+			failed[o.ID] = true
 			log.Printf("night: organization %s: %v", o.ID, err)
 		}
 		id := o.ID
@@ -266,7 +265,7 @@ func (b *Background) Round(ctx context.Context) {
 		return nil
 	})
 	copies() // also what was read before a stop
-	sum.failed += len(uncopied)
+	sum.failed += len(failed)
 	// What is left are those that could not be opened, each named by its id.
 	if unopened, each := err.(interface{ Unwrap() []error }); each {
 		for _, one := range unopened.Unwrap() {

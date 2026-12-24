@@ -12,7 +12,8 @@ T2-same against 4bc36a6: 1511 answers, 0 not the same.
 | memory, before and after step 4 | 439 and 371-389 MB | 657-672 and 537-538 MB |
 | files, after | 2,272 to 2,312 | 4,800 to 4,870 |
 
-- One write waits for tallies, last uses and last organizations, however many organizations.
+- One write waits for tallies, last uses and last organizations, however many organizations. A
+  `Gathered` write takes out what it wrote or never can; what it leaves is kept (gathered.go).
 - Memory by part, with 500 open and before step 4: Go heap about 150 MB (routes of each
   organization about half), SQLite about 250. One kept connection saved about 55 MB, the static
   files read once about 15. A smaller page cache saved nothing. `GOGC=50` would give about 18 more

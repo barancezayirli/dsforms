@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"maps"
 	"time"
 
 	"github.com/barancezayirli/formward/internal/dbconn"
@@ -43,43 +44,51 @@ type MonthOf struct{ Organization, Month string }
 // waits until they are written: the round of a night. One that can't be written keeps no other
 // out. The answer has why, by organization, and is empty when all are written.
 func (m *Main) CopyTallies(all map[MonthOf]Tally) (failed map[string]error) {
-	return m.copyTallies(func() map[MonthOf]Tally { return all })
-}
-
-// copyTallies writes what take gives, which is asked once the turn to write is there.
-func (m *Main) copyTallies(take func() map[MonthOf]Tally) (failed map[string]error) {
-	failed = map[string]error{}
-	fails := func(of MonthOf, err error) {
+	mine := maps.Clone(all)
+	failed, err := m.copyTallies(func() map[MonthOf]Tally { return mine })
+	for of := range mine { // none of these is written
 		failed[of.Organization] = errors.Join(failed[of.Organization], fmt.Errorf("copy the count of %s: %w", of.Month, err))
-	}
-	var all map[MonthOf]Tally
-	err := m.write(func(tx *sql.Tx) error {
-		all = take()
-		for of, t := range all {
-			if err := copyTally(tx, of.Organization, of.Month, t); err != nil {
-				fails(of, err)
-			}
-		}
-		return nil
-	})
-	if err != nil {
-		if all == nil {
-			all = take() // the turn did not come: these are lost, and said
-		}
-		for of := range all {
-			fails(of, err)
-		}
 	}
 	return failed
 }
 
+// copyTallies writes what take gives, which is asked once the turn to write is there. One
+// that is refused by itself is answered by its organization, and taken out of what take
+// gave, as each is that was written. Where the write failed as a whole the error says why,
+// and all that was not refused is left in there.
+func (m *Main) copyTallies(take func() map[MonthOf]Tally) (refused map[string]error, err error) {
+	refused = map[string]error{}
+	var all map[MonthOf]Tally
+	err = m.write(func(tx *sql.Tx) error {
+		all = take()
+		for of, t := range all {
+			if err := copyTally(tx, of.Organization, of.Month, t); err != nil {
+				refused[of.Organization] = errors.Join(refused[of.Organization], fmt.Errorf("copy the count of %s: %w", of.Month, err))
+				delete(all, of)
+			}
+		}
+		return nil
+	})
+	if err == nil {
+		clear(all)
+	} else if all == nil {
+		take() // the turn did not come
+	}
+	return refused, err
+}
+
 // CopyTallyLater is CopyTally without holding anything up: one write has the newest tally of
 // every organization that asked by the time its turn comes, and one that can't be written, which
-// the log names, keeps no other out. A stop waits for it (Work).
+// the log names, keeps no other out. Where the whole write fails what it had goes with the
+// next one (underway.Gathered). A stop waits for it (Work).
 func (m *Main) CopyTallyLater(organization, month string, t Tally) {
 	m.tallies.Later(m.Work, "count", MonthOf{organization, month}, t, func(take func() map[MonthOf]Tally) {
-		for organization, err := range m.copyTallies(take) {
+		refused, err := m.copyTallies(take)
+		for organization, err := range refused {
 			log.Printf("organization %s: %v", organization, err)
+		}
+		if err != nil {
+			log.Printf("copy the counts of %d months: %v", len(take()), err)
 		}
 	})
 }
