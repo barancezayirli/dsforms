@@ -421,7 +421,6 @@ func TestEveryLineThatCanHoldAnAddressIsKnown(t *testing.T) { // ORG-AC34, decid
 	const (
 		held    = "an install has the address; TestTheServiceLogsNoAddress and the one after it have the service without"
 		install = "an install alone"
-		member  = "what a member did for themselves: no message, sign-up, invite or email is in it"
 	)
 	may := map[string]string{
 		"internal/broadcaster/broadcaster.go sendGuarded":      held,
@@ -444,8 +443,6 @@ func TestEveryLineThatCanHoldAnAddressIsKnown(t *testing.T) { // ORG-AC34, decid
 		"internal/handler/digest.go Start":                     install + ": where the digest went",
 		"internal/handler/tokens.go Delete":                    install,
 		"internal/handler/tokens.go RevokeGrant":               install,
-		"internal/handler/tokens.go Create":                    member,
-		"internal/handler/oauth.go AuthorizeSubmit":            member,
 	}
 	for _, folder := range astcheck.Folders(t, ".") {
 		_, files := astcheck.Package(t, folder)

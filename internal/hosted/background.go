@@ -91,7 +91,9 @@ type Background struct {
 
 	// notes is held while the note of an email is read, and while a call of Queue is
 	// counted, so that no note is taken whose email is still on its way into the queue.
-	notes    sync.Mutex
+	// It is a channel of one, and not a sync.Mutex: whoever holds it reads the database,
+	// which can sleep, and a test's clock goes on only past those who wait on a channel.
+	notes    chan struct{}
 	queueing map[string]int // calls of Queue that are under way
 }
 
@@ -105,7 +107,7 @@ func NewBackground(o BackgroundOptions) *Background {
 	}
 	return &Background{o: o, now: func() time.Time { return o.Now().UTC() }, turns: broadcaster.NewTurns(o.AtOnce),
 		freed: make(chan struct{}, 1), senders: map[string]*broadcaster.Worker{}, sending: map[string]bool{}, failed: map[string]string{},
-		queueing: map[string]int{}, looking: map[string]bool{},
+		queueing: map[string]int{}, looking: map[string]bool{}, notes: make(chan struct{}, 1),
 		notices: broadcaster.NewTurns(min(o.AtOnce, max(1, o.Orgs.Limit()/2)))}
 }
 
@@ -229,7 +231,11 @@ type failures struct{ said, stacks []string }
 
 // try calls do and notes what it failed with, under name where it has one.
 func (f *failures) try(name string, do func() error) (ok bool) {
-	err := safe.Error(do)
+	return f.add(name, safe.Error(do))
+}
+
+// add notes err, which may be a *safe.Panic, and says whether there was none.
+func (f *failures) add(name string, err error) (ok bool) {
 	if err == nil {
 		return true
 	}
@@ -546,7 +552,7 @@ func (b *Background) LookAtChanges(ctx context.Context) {
 			})
 		})
 		var f failures
-		f.try("", func() error { return err })
+		f.add("", err)
 		b.say("changes", look.Organization, f.err())
 		if err == nil {
 			b.tellLook(ctx, look)
@@ -697,10 +703,10 @@ type noting struct {
 func (n noting) NextPendingDeliveries(limit int) ([]store.Delivery, error) {
 	// The note is read first: one that is made from here on is another, and stays. One
 	// that was read while an email is being queued may be that email's, and stays too.
-	n.b.notes.Lock()
+	n.b.notes <- struct{}{}
 	note, noted, noteErr := n.b.o.Main.MailNote(n.organization)
 	noted = noted && n.b.queueing[n.organization] == 0
-	n.b.notes.Unlock()
+	<-n.b.notes
 	if noteErr != nil {
 		log.Printf("organization %s: %v", n.organization, noteErr)
 	}
@@ -747,8 +753,8 @@ func (b *Background) nothingLeft(organization string, note service.DueMail, note
 // open. Without the note nothing is put there. The error is why it is not queued.
 func (b *Background) Queue(organization string, queue func() error) error {
 	count := func(under int) {
-		b.notes.Lock()
-		defer b.notes.Unlock()
+		b.notes <- struct{}{}
+		defer func() { <-b.notes }()
 		b.queueing[organization] += under
 	}
 	count(1)

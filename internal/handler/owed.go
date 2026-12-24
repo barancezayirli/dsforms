@@ -163,7 +163,7 @@ func (t Telling) send(w way, form store.Form, id string) {
 	case errors.As(err, &broke):
 		log.Printf("panic in the %s of submission %s: %s\n%s", w.called, id, broke.Words(t.Hosted), broke.Stack)
 	case err != nil && !cutOff(err) && t.Log != "":
-		log.Printf("%s: %s failed for submission %s: %v", t.Log, w.called, id, err)
+		log.Printf("%s: %s failed for submission %s: %s", t.Log, w.called, id, t.Work.Cleaned(err))
 	}
 	switch {
 	// One that a stop cut off is neither sent nor failed; but one that may have

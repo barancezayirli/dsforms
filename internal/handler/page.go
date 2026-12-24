@@ -517,3 +517,12 @@ func refused[T any](b *Base, w http.ResponseWriter, r *http.Request, file, notSa
 
 // notSaved is what a page says when the save itself failed.
 const notSaved = "Your changes were not saved. Try again."
+
+// loggedUser is how a line of the log names who is signed in: by their id on the hosted
+// service, whose log has nobody's address, and by their name on an install.
+func (b *Base) loggedUser(u access.User) string {
+	if b.Hosted {
+		return u.ID
+	}
+	return u.Username
+}

@@ -335,7 +335,8 @@ func (h *OAuthHandler) AuthorizeSubmit(w http.ResponseWriter, r *http.Request) {
 				log.Printf("oauth: letting client %s go: %v", client.ID, err)
 			}
 		}
-		log.Printf("oauth: %s denied client %s (%q)", user.Username, client.ID, client.Name)
+		who := h.loggedUser(user)
+		log.Printf("oauth: %s denied client %s (%q)", who, client.ID, client.Name)
 		h.redirectError(w, r, req.RedirectURI, req.State, oauth.CodeAccessDenied, "")
 		return
 	}
@@ -371,8 +372,9 @@ func (h *OAuthHandler) AuthorizeSubmit(w http.ResponseWriter, r *http.Request) {
 		h.redirectError(w, r, req.RedirectURI, req.State, oauth.CodeServerError, "")
 		return
 	}
+	who := h.loggedUser(user)
 	log.Printf("oauth: %s approved client %s (%q) with scopes %s, %s",
-		user.Username, client.ID, client.Name, scopes, access.ParseFormScope(strings.Join(formIDs, ",")))
+		who, client.ID, client.Name, scopes, access.ParseFormScope(strings.Join(formIDs, ",")))
 
 	h.redirect(w, r, req.RedirectURI, url.Values{
 		"code":  {code},

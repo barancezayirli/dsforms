@@ -124,7 +124,7 @@ func (a *Accounts) createAccount(w http.ResponseWriter, r *http.Request) {
 			// To the address as it was kept, not as it was typed.
 			return a.emailAgain(email)
 		}
-		return a.mail(email, a.verifyEmail(link))
+		return a.mail(email, a.verifyEmail(link), "user "+u.ID)
 	})
 	http.Redirect(w, r, "/verify", http.StatusFound)
 }
@@ -263,11 +263,11 @@ func (a *Accounts) emailAgain(email string) error {
 		return err
 	}
 	if !waits {
-		return a.mail(u.Username, a.accountAlready(u.Username))
+		return a.mail(u.Username, a.accountAlready(u.Username), "user "+u.ID)
 	}
 	link, err := a.Store.CreateLink(service.Link{UserID: u.ID, For: service.VerifyEmail, Email: u.Username, Until: a.Now().Add(verifyFor)})
 	if err != nil {
 		return err
 	}
-	return a.mail(u.Username, a.verifyEmail(link))
+	return a.mail(u.Username, a.verifyEmail(link), "user "+u.ID)
 }

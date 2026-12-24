@@ -557,8 +557,9 @@ func (h *TokensHandler) Create(w http.ResponseWriter, r *http.Request) {
 	}
 	// The id and the scopes, never the value. This line is the reason the value
 	// is a local and not a field on anything.
+	who := h.loggedUser(user)
 	log.Printf("tokens: created %s (%q, scopes %s, %s) for user %s",
-		tok.ID, tok.Name, scopes, tok.Scope(), user.Username)
+		tok.ID, tok.Name, scopes, tok.Scope(), who)
 
 	id := h.waiting().keep(h.shownTo(r), raw, name)
 	http.Redirect(w, r, h.Root+"/admin/tokens?"+madeParam+"="+id, http.StatusSeeOther)

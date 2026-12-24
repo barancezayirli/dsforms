@@ -56,11 +56,17 @@ const (
 func deliveries(work *underway.Work, ctx string, n Notifier, wh WebhookSender, form store.Form, sub store.Submission) (out []Outbound) {
 	for _, w := range ways(n, wh, form) {
 		if w.wanted {
-			out = append(out, Outbound{w.kind, func() {
+			send := func() {
 				if err := w.send(form, sub); err != nil {
-					logUnsent(work, w.kind, err, "%s: %s failed for submission %s: %v", ctx, w.called, sub.ID, err)
+					logUnsent(work, w.kind, err, "%s: %s failed for submission %s: %s", ctx, w.called, sub.ID, work.Cleaned(err))
 				}
-			}})
+			}
+			// Where the log has none of what a panic said, it has at least which message it was.
+			if work.Hides() {
+				plain := send
+				send = func() { work.Do("the "+w.called+" of submission "+sub.ID, plain) }
+			}
+			out = append(out, Outbound{w.kind, send})
 		}
 	}
 	return out
