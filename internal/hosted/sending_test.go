@@ -280,6 +280,35 @@ func TestAfterAStopNothingMoreIsDeleted(t *testing.T) { // E13, ORG-AC23, ORG-AC
 	}
 }
 
+// TestAStopEndsTheDeletingOfMany after the piece it is at: hundreds go in many writes.
+func TestAStopEndsTheDeletingOfMany(t *testing.T) { // E13, ORG-AC23
+	t.Parallel()
+	const waits, piece = 450, 100
+	f := newFolder(t, 1)
+	f.allows(0, 0)
+	f.comes(0, 0, night.AddDate(0, -2, 0), "m1")
+	f.many(0, waits-1, "m1")
+	r := f.starts(setup{ends: -1})
+	before := 0 // that were gone as it was stopped
+	r.life.each = func() {
+		if before > 0 || !r.written() {
+			return
+		}
+		f.must(r.aside[1].QueryRow("SELECT ? - count(*) FROM submissions", waits).Scan(&before))
+		if before > 0 {
+			r.work.Stop()
+		}
+	}
+	r.lives(func() { r.Round(context.Background()) })
+	left := f.list(0, "SELECT count(*) FROM submissions")
+	if before == 0 || before > piece {
+		t.Fatalf("it was stopped with %d gone, so this tests nothing", before)
+	}
+	if least := waits - before - piece; left != fmt.Sprint(waits-before) && left != fmt.Sprint(least) {
+		t.Errorf("E13 stopped with %d of %d deleted, %s are left; want %d or more", before, waits, left, least)
+	}
+}
+
 // TestAfterAStopNothingElseBegins: a notice is under way as the stop comes, or a task of the
 // night. It is done to its end, no other message or task is begun, and the next start does the rest.
 func TestAfterAStopNothingElseBegins(t *testing.T) { // E13, ORG-AC20

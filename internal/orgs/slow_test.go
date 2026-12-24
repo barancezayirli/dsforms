@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/barancezayirli/formward/internal/orgs"
+	"github.com/barancezayirli/formward/internal/ownprocess"
 )
 
 // One organization that is slow to close holds up nobody but whoever asks for that one, or
@@ -344,4 +345,48 @@ func TestOneThatFailsToOpenAsTheEndComes(t *testing.T) { // ORG-AC30, E3, E13
 		t.Errorf("E3 it is told %v, want why it could not be opened", err)
 	}
 	w.allClosed("after the end")
+}
+
+// TestOneIsClosedOnce, however many find at the same moment that nobody uses it: the closing
+// from time to time, and visitors who come for others while more are open than may be.
+func TestOneIsClosedOnce(t *testing.T) { // ORG-AC30, E12
+	if !ownprocess.Is(t) { // it reads the log
+		return
+	}
+	const times = 20
+	w := newWorld(t, func(o *orgs.Options) { o.Limits.Open, o.Limits.Most = 1, 9 }, "acme", "boxworks", "cargo", "dredge", "elm")
+	together := func(do ...func()) {
+		var all sync.WaitGroup
+		for _, one := range do {
+			all.Go(one)
+		}
+		all.Wait()
+	}
+	uses := func(id string) func() {
+		return func() {
+			if err := w.use(id, func(*orgs.Org) error { return nil }); err != nil {
+				t.Error(err)
+			}
+		}
+	}
+	said := ownprocess.Logged(func() {
+		for range times {
+			uses("acme")()
+			w.later(2 * idle)
+			together(w.CloseIdle, w.CloseIdle, w.CloseIdle, w.CloseIdle)
+		}
+		w.must(w.use("elm", func(*orgs.Org) error {
+			for range times {
+				uses("acme")()
+				together(uses("boxworks"), uses("cargo"), uses("dredge"))
+			}
+			return nil
+		}))
+	})
+	if said != "" {
+		t.Errorf("ORG-AC30 the log says:\n%s", said)
+	}
+	if n := w.madeReady("acme"); n > 2*times || n < times {
+		t.Errorf("ORG-AC30 it was opened %d times, want %d to %d", n, times, 2*times)
+	}
 }
