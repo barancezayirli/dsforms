@@ -39,9 +39,9 @@ type OrganizationData struct {
 	You    string // "You are an admin."
 	Edits  bool   // whoever looks may change the name
 	Owners []string
-	Role   string // what a member may do, in words
-	Alone  bool   // the only owner, who can't leave
-	Ask    string // what the question before leaving says
+	Role   string   // what a member may do, in words
+	Alone  bool     // the only owner, who can't leave
+	Ask    Question // before leaving
 	Mistakes
 	Error string
 }
@@ -54,7 +54,7 @@ type PersonRow struct {
 	Roles     []Option
 	Joined    string
 	Remove    bool
-	Ask       string // what the question before removing says
+	Ask       Question // before removing
 }
 
 // Option is one choice of a select or of radio buttons.

@@ -40,7 +40,7 @@ func TestAnOwnerReadsWhyAnEmailDidNotArrive(t *testing.T) { // T15-AC2
 			t.Fatal(err)
 		}
 		a := in.get("/admin/waitlists/w1/broadcasts/b1")
-		_, after, _ := strings.Cut(a.words, "@ example.com") // the one it did not reach
+		_, after, _ := strings.Cut(a.words, "@example.com") // the one it did not reach
 		why, _, _ := strings.Cut(after, "What you wrote")
 		if got := strings.TrimSpace(why); a.code != 200 || got != tt.want {
 			t.Errorf("T15-AC2 %s: the page says %q, want %q", tt.name, got, tt.want)

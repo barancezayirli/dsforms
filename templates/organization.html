@@ -15,7 +15,7 @@
   <div class="card">
     <div class="field-grid">
       <span class="field-key">Name</span><span class="field-val" dir="auto">{{.Name}}</span>
-      <span class="field-key">Owner</span><span class="field-val">{{range $i, $one := .Owners}}{{if $i}}, {{end}}<bdi>{{$one}}</bdi>{{end}}</span>
+      <span class="field-key">Owner</span><span class="field-val">{{range $i, $one := .Owners}}{{if $i}}, {{end}}<bdi>{{breakable $one}}</bdi>{{end}}</span>
       <span class="field-key">Your role</span><span class="field-val">{{.Role}}</span>
     </div>
     <p class="card-body muted">An owner or an admin can change the settings.</p>
@@ -30,7 +30,8 @@
     {{else}}
     <p class="card-body">You lose access to its messages at once.</p>
     <form method="POST" action="{{$.Root}}/admin/organization/leave"
-          data-confirm-title="Leave {{isolate .Name}}?" data-confirm="{{.Ask}}">
+          data-confirm-title="{{.Ask.Title}}" data-confirm="{{.Ask.Text}}">
+      <input type="hidden" name="ask" value="first" data-ask>
       <button class="btn btn-secondary" type="submit"><svg class="i" aria-hidden="true"><use href="#ph-sign-out"/></svg><span class="rule-word">Leave {{isolate .Name}}</span></button>
     </form>
     {{end}}

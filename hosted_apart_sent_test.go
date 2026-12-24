@@ -285,6 +285,11 @@ func goesOutOfOneAlone(t *testing.T, quiet string) {
 		}
 	}
 	h.settled()
+	for _, m := range box.Got() {
+		if found := speaksOfTheRunner(allOf(m.Open(t))); len(found) > 0 {
+			t.Errorf("ORG-AC29 the email %q to %s says %s", m.Open(t).Subject, m.To, found)
+		}
+	}
 	if all := len(box.Got()); all != days[0].emails+days[1].emails {
 		t.Errorf("ORG-AC9 %d emails went out in all, want %d of zz-acme and %d of zz-box", all, days[0].emails, days[1].emails)
 	}

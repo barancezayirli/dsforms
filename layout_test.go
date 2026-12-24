@@ -675,6 +675,7 @@ func TestTheLengthCheckNamesEachFileThatIsTooLong(t *testing.T) { // T4-AC2
 // A file that is neither here nor in sensitive= fails the test below, so one
 // made out of a sensitive file can't lose its strict review unnoticed.
 var normallyReviewed = []string{
+	"internal/handler/question.go",
 	"internal/handler/chart.go",
 	"internal/handler/overview.go",
 	"internal/handler/page.go",

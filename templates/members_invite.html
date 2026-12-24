@@ -18,11 +18,12 @@
         <span>Role</span>
         {{range .Roles}}
         <label class="field-pick">
-          <input type="radio" name="role" value="{{.Value}}" {{if .Picked}}checked{{end}}>
+          <input type="radio" name="role" value="{{.Value}}" {{if .Picked}}checked{{end}}
+                 {{if $.At "role"}}aria-invalid="true" aria-describedby="role-error"{{end}}>
           <span><strong>{{.Label}}</strong><small>{{.Says}}</small></span>
         </label>
         {{end}}
-        {{with .At "role"}}<span class="field-error"><svg class="i" aria-hidden="true"><use href="#ph-warning-circle"/></svg>{{.}}</span>{{end}}
+        {{with .At "role"}}<span class="field-error" id="role-error"><svg class="i" aria-hidden="true"><use href="#ph-warning-circle"/></svg>{{.}}</span>{{end}}
       </div>
     </div>
     <div class="cluster">

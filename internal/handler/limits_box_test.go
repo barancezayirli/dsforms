@@ -30,9 +30,10 @@ func drawnBox(t *testing.T, box map[string]any) (page, words string) {
 	if err := allTemplates(t)["tokens.html"].ExecuteTemplate(&out, "notice", box); err != nil {
 		t.Fatalf("ORG-AC18 the part of a notice can't draw %v: %v", box, err)
 	}
-	words = html.UnescapeString(aTag.ReplaceAllString(out.String(), " "))
+	drawn := strings.ReplaceAll(out.String(), "<wbr>", "") // where a line may end: nobody reads it
+	words = html.UnescapeString(aTag.ReplaceAllString(drawn, " "))
 	words = strings.NewReplacer("\u2068", "", "\u2069", "").Replace(strings.Join(strings.Fields(words), " "))
-	return out.String(), regexp.MustCompile(` ([,.])`).ReplaceAllString(words, "$1")
+	return drawn, regexp.MustCompile(` ([,.])`).ReplaceAllString(words, "$1")
 }
 
 // asksRightly fails unless a box says all of that and leads whoever may change the plan, and

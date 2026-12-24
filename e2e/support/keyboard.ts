@@ -1,5 +1,5 @@
 // Going through a page with the Tab key alone, both ways.
-import type { Page } from '@playwright/test';
+import type { Locator, Page } from '@playwright/test';
 import { focused } from './read.ts';
 
 /** How many places are looked at each way: the rows of a long list are alike. */
@@ -56,6 +56,27 @@ const wrongHere = (page: Page) =>
     }
     return wrong;
   });
+
+/**
+ * Where Tab goes another way than a person reads: up again without going to another column, or to the left on one line. An
+ * element that is given a place of its own (tabindex over 0) comes before all others, wherever it stands. `except`
+ * is left out, as a selector: what lies under something open that closes as the focus leaves it.
+ */
+export const notInOrderOfThePage = (part: Locator, except?: string) =>
+  part.first().evaluate((el, except) => {
+    const stops = [...el.querySelectorAll<HTMLElement>('a[href], button, select, textarea, input, summary, [tabindex]')].filter((c) => c.tabIndex >= 0 && c.checkVisibility({ visibilityProperty: true }) && !c.matches(':disabled') && !(except && c.closest(except))).map((c) => {
+      const { left, right, top, bottom } = c.getBoundingClientRect();
+      return { name: `"${(c.getAttribute('aria-label') || c.textContent || c.getAttribute('name') || c.tagName).replace(/\s+/g, ' ').trim().slice(0, 60)}"`, left, right, top, bottom, own: c.tabIndex > 0 };
+    });
+    return stops.flatMap((at, n) => {
+      const before = stops[n - 1];
+      if (at.own) return [`${at.name} has a place of its own in the order`];
+      if (!before) return [];
+      if (at.bottom <= before.top + 1 && at.left < before.right - 1) return [`from ${before.name} up to ${at.name}`];
+      const oneLine = at.top < before.bottom - 1 && at.bottom > before.top + 1;
+      return oneLine && at.right <= before.left + 1 ? [`from ${before.name} back to ${at.name}, on its left`] : [];
+    });
+  }, except);
 
 /**
  * Goes through a part of the open page with Tab and back with Shift and Tab, and says what had the focus and did not

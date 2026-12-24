@@ -5,11 +5,10 @@ import { place } from './support/menu.ts';
 import { withoutMarks } from './support/naming.ts';
 import { main } from './support/parts.ts';
 import { wordsOf, wordsOfTheService, wordsOn } from './support/program.ts';
-import { looksRight } from './support/state.ts';
 
-// The page of the plan in a browser (ORG-R16): each state as it is drawn in planning/design/batch-2 (plan.usage.far, .near,
-// .over, .exception). What the numbers are, and who may see them, is tested in internal/hosted/plan_test.go and
-// hosted_plan_test.go. The numbers are made up.
+// The page of the plan in a browser (ORG-R16): what each state says as it is drawn in planning/design/batch-2
+// (plan.usage.far, .near, .over, .exception). How each looks is every-service-page.spec.ts. What the numbers are, and who
+// may see them, is tested in internal/hosted/plan_test.go and hosted_plan_test.go. The numbers are made up.
 
 const [ada, mia] = ['ada@example.com', 'mia@example.com'];
 const form = (n: number, more = {}) => ({ id: `acme-${n}`, name: `Acme ${n}`, ...more });
@@ -66,7 +65,6 @@ test('ORG-R16, plan.usage.far: what is used and what the plan has, from the menu
   await expect(main(page).getByRole('listitem').filter({ hasText: 'Emails to waitlists' })).toContainText('not included');
   await expect(main(page).getByRole('link', { name: 'Ask us for more' })).toHaveAttribute('href', 'mailto:hello@forms.example?subject=Acme');
   await expect(page.locator('body')).not.toContainText(/See plans|Agent skills|upgrade/i);
-  await looksRight(page, 'plan.usage.far');
 });
 
 test('ORG-AC20, plan.usage.near: a few are left, and a full row of forms is no alarm', async ({ open, hosted }) => {
@@ -80,7 +78,6 @@ test('ORG-AC20, plan.usage.near: a few are left, and a full row of forms is no a
   const [messages, forms] = await bars(page);
   expect([messages!.full, forms!.full]).toEqual([80, 100]);
   expect(forms!.out, 'a full bar is as light as one that is not').toBeCloseTo(messages!.out, 2);
-  await looksRight(page, 'plan.usage.near');
 });
 
 test('ORG-AC20, plan.usage.over: more than there is place for is said as it is, and its bar stands out', async ({ open, hosted }) => {
@@ -98,7 +95,6 @@ test('ORG-AC20, plan.usage.over: more than there is place for is said as it is, 
     expect([messages!.full, forms!.full], 'none is wider than its row').toEqual([100, 100]);
     for (const [what, bar] of [['messages', messages], ['forms', forms]] as const) expect(bar!.out, `${what}, ${colorScheme}`).toBeGreaterThan(users!.out * 1.5);
   }
-  await looksRight(page, 'plan.usage.over');
 });
 
 test('ORG-AC17, plan.usage.exception: what was agreed is there at the next look, and in no other organization', async ({ open, hosted }) => {
@@ -110,7 +106,6 @@ test('ORG-AC17, plan.usage.exception: what was agreed is there at the next look,
   await expect(notices(page)).toHaveText([/8 forms instead of 5[\s\S]*1,200 submissions a month instead of 1,000[\s\S]*until [A-Z][a-z]+ \d+, 20\d\d/]);
   await expect(main(page).getByText('extra', { exact: true })).toHaveCount(2);
   expect(await page.content()).not.toContain('A reason for us alone');
-  await looksRight(page, 'plan.usage.exception');
   await other.reload();
   await says(other, '1 of 5');
   await expect(notices(other)).toHaveCount(0);

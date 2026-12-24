@@ -40,6 +40,6 @@
   </form>
   {{end}}
 </div>
-{{if eq .State "join"}}<p class="card-body bare-foot">You are signed in as <bdi>{{.SignedInAs}}</bdi>.</p>{{end}}
+{{if eq .State "join"}}<p class="card-body bare-foot">You are signed in as <bdi>{{breakable .SignedInAs}}</bdi>.</p>{{end}}
 {{template "icons-hosted"}}
 {{template "bare-end"}}

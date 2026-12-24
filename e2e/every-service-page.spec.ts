@@ -1,0 +1,164 @@
+import { readdirSync, readFileSync } from 'node:fs';
+import type { Browser, BrowserContext, Page } from '@playwright/test';
+import { emptyForAMember, navigations, notAsked, onlyOnTheService, startHosted } from './support/hosted.ts';
+import { look } from './support/look.ts';
+import { keptMail } from './support/mailserver.ts';
+import { withoutMarks } from './support/naming.ts';
+import { canBeWrong, ofWhoeverRunsIt, questionsOfTheService, speaksOf, titlesOfTheService, wordsOf, wordsOn } from './support/program.ts';
+import { ofTheService, world, type ServiceState } from './support/service-pages.ts';
+import { expect, test } from './support/test.ts';
+
+// Every page of the hosted service in every state, at every width, in light and dark, by axe and with the keyboard
+// (ORG-AC33), each opened once. The names and emails in it are 60 letters long, without a blank. What a page says and does
+// is elsewhere; that the list has every state is held here, by the words that each template has.
+
+/** Where each address of the service leads: the templates that answer it. */
+const answers: Record<string, string[]> = {
+  '/signup': ['signup.html'], '/forgot': ['forgot.html'], '/reset/{secret}': ['reset.html'],
+  '/verify': ['account_state.html'], '/verify/done': ['account_state.html'], '/verify/': ['account_state.html'], '/verify/{secret}': ['account_state.html'],
+  '/reset/': ['account_state.html'], '/reset/done': ['account_state.html'],
+  '/address/': ['account_state.html'], '/address/{secret}': ['account_state.html'], '/address/done': ['account_state.html'],
+  '/admin/organization': ['organization.html'], '/admin/organizations/new': ['organization_new.html'],
+  '/admin/members': ['members.html'], '/admin/members/invite': ['members_invite.html'],
+  '/invite': ['invite.html', 'account_state.html'], '/invite/{secret}': ['invite.html', 'account_state.html'],
+  '/admin/plan': ['plan.html'],
+};
+
+/** Words that no state on the list can show, each with why. */
+const unseen: Record<string, string> = {
+  '· stopped': 'said only of an email that was on its way when the plan lost its emails: limits_mail_test.go',
+};
+
+/** A template that both have is held to what it says on the service alone; pages.spec.ts holds the rest. */
+const hasOf = (file: string) => {
+  const alone = onlyOnTheService.templates.includes(file);
+  const there = onlyOnTheService.partsOf[file];
+  return { words: alone ? wordsOf(file) : [...(there?.says ?? []), ...emptyForAMember.filter((e) => e.template === file).flatMap((e) => e.says)], wrong: alone ? canBeWrong(file) : (there?.wrong ?? []) };
+};
+
+/** What each field for an email or a password is, by its label: a password manager fills them in by it. */
+const asksFor: Record<string, Record<string, keyof typeof filledIn>> = {
+  'signup.html': { Email: 'my email', Password: 'a new password' },
+  'login.html': { Email: 'my email', Password: 'my password' },
+  'forgot.html': { Email: 'my email' },
+  'reset.html': { 'New password': 'a new password', 'The same password again': 'a new password' },
+  'account_state.html': { Password: 'my password' },
+  'account.html': { Email: 'my email', 'Current password': 'my password', 'New password': 'a new password', 'The same password again': 'a new password' },
+  'invite.html': { Email: 'my email', Password: 'a new password' },
+  'members_invite.html': { Email: "somebody else's" },
+  'form_new.html': { 'Notify address': 'where messages go' },
+  'form_edit.html': { 'Notify address': 'where messages go' },
+};
+const filledIn = { 'my email': /^email (email|username)$/, 'my password': /^password current-password$/, 'a new password': /^password new-password$/, "somebody else's": /^email off$/, 'where messages go': /^email ?$/ };
+
+/** The fields for an email or a password that a password manager takes for something else. */
+const mistaken = async (page: Page, file: string) => {
+  const there = await page.locator('input[type=email], input[type=password], input[autocomplete~=username], input[autocomplete~=email], input[autocomplete$=password]').filter({ visible: true })
+    .evaluateAll((all) => all.map((i) => { const { labels, type, autocomplete, name } = i as HTMLInputElement; return { label: labels?.[0]?.textContent?.trim() ?? name, is: `${type} ${autocomplete}`, shown: (i as HTMLInputElement).readOnly && !(i as HTMLInputElement).form }; }));
+  return there.filter(({ label, is, shown }) => !shown && !filledIn[asksFor[file]?.[label] ?? 'my email'].test(is)).map(({ label, is }) => `"${label}", which asks for ${asksFor[file]?.[label] ?? 'what nobody said'}, is "${is}"`);
+};
+
+const templates = [...new Set(ofTheService.map((s) => s.template))];
+
+test.describe('ORG-AC33: every page of the hosted service, with names and emails of 60 letters', () => {
+  for (const file of templates) {
+    const states = ofTheService.filter((s) => s.template === file);
+    test(`${file}, ${states.length} states: each fits, is told, is reached and is on the list`, async ({ browser, allowStatus }) => {
+      test.setTimeout(60_000 * states.length); // Each is a service of its own, looked at in full.
+      let seen = '';
+      const [wrong, opened]: [string[], string[]] = [[], []];
+      for (const state of states) {
+        const { words, paths, found } = await test.step(state.name, () => visit(browser, state, allowStatus));
+        wrong.push(...found.map((one) => `${state.name}: ${one}`));
+        seen += words;
+        opened.push(...paths);
+      }
+      expect.soft(wrong).toEqual([]);
+
+      const { words, wrong: fields } = hasOf(file);
+      expect.soft(words.filter((one) => !seen.includes(one) && !(one in unseen)), `words of templates/${file} that no state on the list shows: add the state to support/service-pages.ts`).toEqual([]);
+      expect.soft(fields.filter((name) => !seen.includes(`${name}-error`)), 'fields that can be wrong, and are in no state on the list').toEqual([]);
+      expect.soft(Object.keys(unseen).filter((one) => words.includes(one) && seen.includes(one)), 'on the list of what is not seen, and seen').toEqual([]);
+      expect.soft(notAsked(Object.keys(answers).filter((route) => answers[route]![0] === file), opened), 'addresses that no state on the list comes to').toEqual([]);
+      if (file === 'account_state.html') seenTitles(seen, 'account_state.html');
+      if (file === 'ask.html') {
+        const says = questionsOfTheService();
+        expect.soft(says, 'the search finds the questions').toEqual(expect.arrayContaining(['Remove', 'Leave']));
+        expect.soft(says.filter((one) => !seen.includes(one)), 'words of a question in internal/hosted that no state of the page that asks has').toEqual([]);
+      }
+      expect.soft(speaksOf(ofWhoeverRunsIt, seen), 'ORG-AC29: words for whoever runs the service').toEqual([]);
+    });
+  }
+
+  test('every address and every template of the service has a state on the list', () => {
+    expect(Object.keys(answers).sort(), 'where each leads').toEqual([...onlyOnTheService.pages].sort());
+    const there = [...onlyOnTheService.templates.filter((file) => file !== 'icons_hosted.html'), ...Object.keys(onlyOnTheService.partsOf), ...emptyForAMember.map((e) => e.template)];
+    expect([...new Set(there)].filter((file) => !templates.includes(file)), 'templates without a state on the list').toEqual([]);
+    const names = ofTheService.map((s) => s.name);
+    expect(names, 'each state has a name of its own').toEqual([...new Set(names)]);
+  });
+
+  test('every drawing of a page of the service is a state on the list', () => {
+    const [drawings, screens] = [drawn(), ofTheScreens()];
+    const theirs = drawings.filter((one) => screens.some((screen) => one === screen || one.startsWith(`${screen}.`)));
+    expect(theirs.length, 'the search finds the drawings').toBeGreaterThan(50);
+    const listed = ofTheService.flatMap((s) => (typeof s.drawn === 'string' ? [s.drawn] : []));
+    expect(listed.filter((one) => !drawings.includes(one)), 'said to be drawn, and there is no such picture').toEqual([]);
+    const later = (one: string) => Object.keys(notHere).find((start) => one === start || one.startsWith(`${start}.`));
+    expect(theirs.filter((one) => !listed.includes(one) && !later(one)), 'drawn, and in no state on the list').toEqual([]);
+    expect(Object.keys(notHere).filter((start) => !theirs.some((one) => later(one) === start && !listed.includes(one))), 'said to be not here, and it is, or is not drawn').toEqual([]);
+  });
+});
+
+const design = new URL('../planning/design/', import.meta.url).pathname;
+/** The names of the pictures, each once: a phone has its own of the same name. */
+const drawn = () => readdirSync(design).filter((d) => d.startsWith('batch-')).flatMap((d) => readdirSync(`${design}${d}`)).filter((f) => f.endsWith('.webp') && !f.endsWith('-phone.webp')).map((f) => f.slice(0, -'.webp'.length));
+/** The screens that only the service has, as planning/design/screens.md says. */
+const ofTheScreens = () => [...readFileSync(`${design}screens.md`, 'utf8').matchAll(/^\| `([\w.]+)` \|.*\| hosted \| \w+ \|/gm)].map((m) => m[1]!);
+/** What is drawn of those screens and is no page of this version, each with why. */
+const notHere: Record<string, string> = {
+  'plan.choose': 'payments, phase 3', 'plan.billing': 'payments, phase 3', 'plan.failed': 'payments, phase 3',
+  'org.export': 'phase 3', 'org.delete': 'phase 3', 'account.delete': 'phase 3',
+  'org.suspended': 'phase 6', 'settings.domain': 'phase 4',
+  'auth.signup.used': 'nobody is told who has an account (ORG-AC34)',
+  'email.account': 'emails: hosted_*_test.go and internal/hosted', 'email.new': 'emails: hosted_address_test.go and hosted_signup_test.go',
+};
+
+/** The titles in the code are those of the pages that only say how something stands, and of an invite. */
+function seenTitles(seen: string, file: string) {
+  const ofAnInvite = ['Join', 'This invite is for someone else'];
+  const titles = titlesOfTheService();
+  expect.soft(titles, 'the search finds the titles').toEqual(expect.arrayContaining(['Password saved', 'has no free place', ...ofAnInvite]));
+  expect.soft(titles.filter((title) => !ofAnInvite.includes(title) && !seen.includes(title)), `titles in internal/hosted that no state of ${file} on the list has: add the state to support/service-pages.ts`).toEqual([]);
+}
+
+/** Opens a state on a service of its own, looks at it, and says what it had. */
+async function visit(browser: Browser, state: ServiceState, allowStatus: (status: number) => void) {
+  const mail = await keptMail();
+  const hosted = await startHosted(state.holds ?? world, { mail, env: { MCP_ENABLED: 'true', MCP_OAUTH: 'true' } });
+  const open: BrowserContext[] = [];
+  const as = async (email?: string) => {
+    const context = await browser.newContext({ baseURL: hosted.url });
+    open.push(context);
+    if (email) await context.addCookies([{ name: 'formward_session', value: hosted.session(email), url: hosted.url, httpOnly: true, sameSite: 'Lax' }]);
+    return context.newPage();
+  };
+  let [words, found, unfilled]: [string, string[], string[]?] = ['', []];
+  const page = await as(state.who);
+  const asked = navigations(page.context());
+  try {
+    found = await look(page, state, async () => {
+      if (state.path) await page.goto(typeof state.path === 'string' ? state.path : state.path(hosted));
+      await state.act?.({ page, hosted, mail, as, allowStatus });
+      words ||= withoutMarks(await wordsOn(page));
+      unfilled ??= await mistaken(page, state.template);
+    });
+    found.push(...(unfilled ?? []).map((one) => `for a password manager: ${one}`));
+  } catch (e) {
+    found = [`it was not looked at to the end: ${(e as Error).message}`];
+  }
+  await Promise.all(open.map((context) => context.close()));
+  await hosted.stop();
+  await mail.stop();
+  return { words, found, paths: asked.map((a) => a.path) };
+}

@@ -191,6 +191,14 @@ func (o *Organization) settle(whose string, names []string) (kind, words string)
 	return "success", " " + whose + " address was taken off " + fewOf(names) + ", which sends no email now."
 }
 
+// leaving is what is asked before somebody leaves. names are the forms that write to them.
+func leaving(organization string, names []string) handler.Question {
+	return handler.Question{Title: "Leave " + handler.Isolate(organization) + "?",
+		Text: "You lose access at once, and your tokens and connected apps for it end. Invites you sent that still wait end too. Its forms and messages stay." +
+			willStop("Your", names),
+		Yes: "Leave " + handler.Isolate(organization)}
+}
+
 // Settings shows the organization: to owners and admins with what they may change.
 func (o *Organization) Settings(w http.ResponseWriter, r *http.Request) {
 	o.settings(w, r, nil, nil, "")
@@ -217,8 +225,7 @@ func (o *Organization) settings(w http.ResponseWriter, r *http.Request, typed *s
 		Typed: organization.Name, Edits: o.Can(r, roles.Name), Owners: owners, Mistakes: wrong, Error: failed,
 		Role:  saysOf[me.Role].title + ": read and mark messages",
 		Alone: me.Role == service.Owner && len(owners) == 1,
-		Ask: "You lose access at once, and your tokens and connected apps for it end. Invites you sent that still wait end too. Its forms and messages stay." +
-			willStop("Your", names)}
+		Ask:   leaving(organization.Name, names)}
 	if typed != nil {
 		d.Typed = *typed
 	}
@@ -244,6 +251,29 @@ func (o *Organization) Rename(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+// ask answers a form that nobody was asked about with its question, on a page. Whoever
+// calls it has refused who may not, and writes nothing: a question never does.
+func (o *Organization) ask(w http.ResponseWriter, r *http.Request, title, active string, d handler.AskData) {
+	d.PageData = o.Shell(w, r, title, active)
+	o.Render(w, "ask.html", d)
+}
+
+// LedOnFrom is where leaving leads: the root of the organization that was used last, or ""
+// for who is in none, whose browser then drops what it kept. It is asked once somebody is
+// out, so what fails here the next page says.
+func (a *Accounts) LedOnFrom(w http.ResponseWriter, userID string) (root string) {
+	next, err := a.Store.LastUsed(userID)
+	switch {
+	case err == nil:
+		root, _ = urlsafe.Root(next)
+	case errors.Is(err, service.ErrNotFound):
+		handler.EmptyBrowser(w)
+	default:
+		log.Print(err)
+	}
+	return root
+}
+
 // Leave takes whoever asks out of the organization, and leads to another of theirs.
 func (o *Organization) Leave(w http.ResponseWriter, r *http.Request) {
 	user, _ := auth.UserFromContext(r.Context())
@@ -257,6 +287,21 @@ func (o *Organization) Leave(w http.ResponseWriter, r *http.Request) {
 		o.broke(w, err)
 		return
 	}
+	if handler.Unasked(r) {
+		_, me, owners, err := o.people(r)
+		switch {
+		case errors.Is(err, service.ErrNotFound): // out a moment ago: nothing is left to ask, or to say
+			root := o.Accounts.LedOnFrom(w, user.ID)
+			http.Redirect(w, r, root+"/admin", http.StatusSeeOther)
+		case err != nil:
+			o.broke(w, err)
+		case me.Role == service.Owner && len(owners) == 1:
+			o.back(w, r, o.Root+"/admin/organization", "error", onlyOwner)
+		default:
+			o.ask(w, r, "Organization", "organization", handler.AskData{Question: leaving(organization.Name, names), Below: "organization/leave", Back: "organization"})
+		}
+		return
+	}
 	switch err := o.Main.RemoveMember(o.ID, user.ID, user.ID); {
 	case errors.Is(err, service.ErrLastOwner):
 		o.back(w, r, o.Root+"/admin/organization", "error", onlyOwner)
@@ -268,16 +313,7 @@ func (o *Organization) Leave(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	kind, said := o.settle("Your", names)
-	// Out already: whatever fails from here, the next page says so.
-	root := ""
-	next, err := o.Main.LastUsed(user.ID)
-	if err == nil {
-		root, _ = urlsafe.Root(next)
-	} else if errors.Is(err, service.ErrNotFound) {
-		handler.EmptyBrowser(w) // they are in none now
-	} else {
-		log.Print(err)
-	}
+	root := o.Accounts.LedOnFrom(w, user.ID)
 	o.tell(w, root, kind, "You left "+handler.Isolate(organization.Name)+"."+said)
 	http.Redirect(w, r, root+"/admin", http.StatusSeeOther)
 }

@@ -265,6 +265,7 @@ func everyOfferOf(t *testing.T, v *visitor, table chi.Routes, look func(path str
 				note("GET", targetOf(path, el), path, fieldsOf(a, el.form), choicesOf(a, el))
 			case el.name == "form":
 				fields := fieldsOf(a, el.form)
+				fields.Del("ask")                  // what a yes sends: the script, or the page that asks, leaves it out
 				for _, other := range a.elements { // the tick boxes and buttons beside it, that name it
 					if id := el.attr("id"); id != "" && other.attr("form") == id && other.attr("name") != "" && !fields.Has(other.attr("name")) {
 						fields.Set(other.attr("name"), other.attr("value"))

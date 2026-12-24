@@ -3,7 +3,7 @@ import type { App } from './support/app.ts';
 import { emptyForAMember, onlyOnTheService } from './support/hosted.ts';
 import { openState } from './support/open.ts';
 import { everything, pages, templates, type State } from './support/pages.ts';
-import { canBeWrong, registered, templateFiles, wordsOf, wordsOn } from './support/program.ts';
+import { canBeWrong, ofTheServiceAlone, registered, speaksOf, templateFiles, wordsOf, wordsOn } from './support/program.ts';
 import { seed } from './support/seed.ts';
 import { expect, test } from './support/test.ts';
 
@@ -67,6 +67,7 @@ test.describe('GRD-R11: every state a template can be in is on the list', () => 
       for (const state of looks) seen += await wordsIn(browser, await at(state), state, allowStatus);
       const there = onlyOnTheService.partsOf[file];
       const missing = wordsOf(file).filter((words) => !seen.includes(words) && !(words in unseen) && !there?.says.includes(words) && !emptyForAMember.some((e) => e.template === file && e.says.includes(words)));
+      expect.soft(speaksOf(ofTheServiceAlone, seen), 'ORG-AC29: an install names no organization, member, plan, upgrade or invite').toEqual([]);
       expect(missing, `words of templates/${file} that no state on the list shows: add the state to support/pages.ts`).toEqual([]);
       const wrong = canBeWrong(file).filter((name) => !seen.includes(`${name}-error`) && !there?.wrong?.includes(name));
       expect(wrong, 'fields that can be wrong, and are in no state on the list').toEqual([]);
