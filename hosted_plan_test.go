@@ -380,29 +380,35 @@ func TestWhenWhatWaitsCantBeReadThePageSaysSo(t *testing.T) { // ORG-AC20, ORG-R
 func TestWhenThePlanCantBeReadHowManyWaitIsStillSaid(t *testing.T) { // ORG-AC20, ORG-R13
 	t.Parallel()
 	h := theService(t, withContact)
-	h.puts()
+	h.allows(plan.Change{Messages: number(1)})
+	for n := range 3 {
+		thanked(t, "a message", writes(t, h, n, "/f/zz-acme-f", chrome, fmt.Sprintf("name=zz-%d&message=hello+%d", n, n)))
+	}
 	mia := h.as(h.mia, h.acme)
-	mia.at("/forms/zz-acme-f")
+	plainly(mia.at("/forms/zz-acme-f")).saysAll(t, "ORG-AC20", "Acme zz-acme used its 1 message of")
 	h.settled()
 	session := mia.cookie("formward_session")
 	q, still := dbfail.Watch(t, h.main.DB()), 0
-	// Who asks, and what they may do, is read first; then the plan, its numbers and whom to ask.
-	for from := 2; from <= 9; from++ {
+	var a answer
+	eachAlone(t, q, func() {
 		mia.hold("formward_session", session)
-		var a answer
-		if q.During(func(at int) bool { return at >= from }, func() { a = mia.get(mia.root + "/admin/forms/zz-acme-f") }) < from {
-			break // nothing was refused
+		a = mia.get(mia.root + "/admin/forms/zz-acme-f")
+	}, func(refused string) {
+		if a.status != http.StatusOK { // who asks, and what they may do, could not be read
+			return
 		}
-		if a.status != http.StatusOK {
-			continue
+		words := mainOf(a).words
+		if whole := strings.Contains(plainly(a).words, "Acme zz-acme used its") && strings.Contains(words, "the owner, for more."); !whole {
+			if still++; !strings.Contains(a.words, notAll) {
+				t.Errorf("ORG-AC20 %s the box of what waits lacks something, and the form does not say so: %q", refused, words)
+			}
 		}
-		still++
-		if words := mainOf(a).words; !strings.Contains(a.words, notAll) || !strings.Contains(words, waitFor(2, "message")) {
-			t.Errorf("ORG-AC20 with only %d answers of the main database the form does not say that two wait and that something is missing: %q", from-1, words)
+		if !strings.Contains(words, waitFor(2, "message")) {
+			t.Errorf("ORG-AC20 %s the form does not say that two wait: %q", refused, words)
 		} else if zero := regexp.MustCompile(`\b0 (?:of|messages)\b`).FindString(words); zero != "" {
-			t.Errorf("ORG-AC20 with only %d answers of the main database the form says %q", from-1, zero)
+			t.Errorf("ORG-AC20 %s the form says %q", refused, zero)
 		}
-	}
+	})
 	if still == 0 {
 		t.Error("the form is never shown without the plan, so this tests nothing")
 	}

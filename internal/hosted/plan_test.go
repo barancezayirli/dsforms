@@ -394,6 +394,7 @@ func TestAnExceptionIsNamed(t *testing.T) { // ORG-AC17, ORG-D6, plan.usage.exce
 			[]string{"8 forms instead of 5", "7 users instead of 3", "2,500 submissions a month instead of 1,000", "60 days instead of 14", "March 31"}, nil, 3},
 		"fewer users, more forms": {plan.Change{Forms: n(8), Users: n(1)}, "2027-03-31", "2026-12-22", []string{"8 forms instead of 5", "1 user instead of 3"}, nil, 1},
 		"fewer alone":             {plan.Change{Users: n(2)}, "2027-03-31", "2026-12-22", []string{"2 users instead of 3"}, nil, 0},
+		"less of everything":      {plan.Change{Forms: n(2), Users: n(1), Messages: n(400), HeldDays: n(7), Notices: &no}, "2027-03-31", "2026-12-22", []string{"2 forms instead of 5", "400 submissions a month instead of 1,000", "7 days instead of 14"}, nil, 0},
 		"agents too":              {plan.Change{Agents: &yes}, "2027-03-31", "2026-12-22", []string{"March 31"}, nil, 1},
 		"the same as the plan":    {plan.Change{Forms: n(5), Notices: &yes}, "2027-03-31", "2026-12-22", nil, []string{`instead of`, `March 31`}, 0},
 		"part of it the same":     {plan.Change{Forms: n(5), Users: n(4)}, "2027-03-31", "2026-12-22", []string{"4 users instead of 3"}, []string{`forms instead`}, 1},

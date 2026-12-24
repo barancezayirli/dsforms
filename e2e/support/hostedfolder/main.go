@@ -32,13 +32,35 @@ type asked struct {
 		Forms   []struct {
 			ID, Name              string
 			Messages, Held, Tells []string
+			Waits                 []waits
+			CameIn                int
 		}
 		Waitlists []struct {
 			ID, Name string
 			People   []string
+			Waits    []waits
 		}
 	}
 	Alone []string // people who are in none
+}
+
+// waits are some that came so many days ago when the month was full.
+type waits struct{ DaysAgo, Many int }
+
+// each does something for every one of them, the oldest first: its number, when it came, and
+// the allowance of a month without any room.
+func each(all []waits, do func(n int, at time.Time, full store.Allowance) error) error {
+	n := 0
+	for _, w := range all {
+		at := time.Now().UTC().AddDate(0, 0, -w.DaysAgo)
+		for range w.Many {
+			n++
+			if err := do(n, at, store.Allow(at, 0, 0, 14)); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
 }
 
 // limits are those of the one plan there is.
@@ -97,7 +119,7 @@ const first, other = "first", "other"
 
 func (f *folder) fill(want asked) error {
 	for _, id := range []string{first, other} {
-		l, name := want.Limits, "The "+id+" plan"
+		l, name := want.Limits, strings.ToUpper(id[:1])+id[1:]
 		if _, err := f.main.SetPlan(id, service.PlanChange{Name: &name, First: id == first, Change: plan.Change{Forms: &l.Forms, Users: &l.Users,
 			Messages: &l.Messages, HeldDays: &l.HeldDays, Notices: &l.Notices, WaitlistMail: &l.WaitlistMail, Agents: &l.Agents}}); err != nil {
 			return err
@@ -145,6 +167,18 @@ func (f *folder) fill(want asked) error {
 				if err := fillForm(at.Store, store.Form{ID: form.ID, Name: form.Name, EmailTo: strings.Join(form.Tells, ", ")}, form.Messages, form.Held); err != nil {
 					return err
 				}
+				if err := each(form.Waits, func(n int, came time.Time, full store.Allowance) error {
+					_, err := at.Store.TakeSubmission(store.Submission{ID: fmt.Sprint(form.ID, "-waits-", n), FormID: form.ID, CreatedAt: came,
+						RawData: `{"name":"Wanda Waits","message":"One that waits"}`}, full)
+					return err
+				}); err != nil {
+					return err
+				}
+				if form.CameIn > 0 { // as when there is more room, which lets the oldest in
+					if _, err := at.Store.ReleaseWaiting(store.Allow(time.Now(), form.CameIn, 0, 14)); err != nil {
+						return err
+					}
+				}
 			}
 			for _, list := range o.Waitlists {
 				if err := at.Store.CreateWaitlist(store.Waitlist{ID: list.ID, Name: list.Name}); err != nil {
@@ -154,6 +188,13 @@ func (f *folder) fill(want asked) error {
 					if _, err := at.Store.TakeEntry(store.WaitlistEntry{ID: fmt.Sprint(list.ID, "-", n+1), WaitlistID: list.ID, Email: email, RawData: "{}"}, store.NoLimit()); err != nil {
 						return err
 					}
+				}
+				if err := each(list.Waits, func(n int, came time.Time, full store.Allowance) error {
+					_, err := at.Store.TakeEntry(store.WaitlistEntry{ID: fmt.Sprint(list.ID, "-waits-", n), WaitlistID: list.ID,
+						Email: fmt.Sprintf("wanda%d@waits.example", n), RawData: "{}", CreatedAt: came}, full)
+					return err
+				}); err != nil {
+					return err
 				}
 			}
 			return nil
