@@ -66,6 +66,21 @@ test('T2-AC2: either of the two failing fails the run', () => {
   }
 });
 
+test('T13: when browser tests fail, what each page showed is kept for three days, and nothing else of the runner', () => {
+  const [name] = jobsThatRun(/\bmake e2e\b(?!-)/);
+  const { steps } = file.jobs[name];
+  const saves = steps.filter((s) => s.uses?.startsWith('actions/upload-artifact@'));
+  // Playwright writes that file for each test that failed: its error, its source and the page. The rest of the folder is not
+  // kept, as watch.spec.ts leaves a report there that names whoever made the commit. A run that failed before its first
+  // test has no such file, which is no second failure.
+  expect(saves).toEqual([{
+    if: 'failure()',
+    uses: file.jobs[jobsThatRun(/\bgo test\b/)[0]].steps.find((s) => s.uses?.startsWith('actions/upload-artifact@'))!.uses,
+    with: { name: 'failed-browser-tests', path: 'e2e/test-results/*/error-context.md', 'if-no-files-found': 'ignore', 'retention-days': 3 },
+  }]);
+  expect(steps.indexOf(saves[0])).toBeGreaterThan(steps.findIndex((s) => /\bmake e2e\b/.test(s.run ?? '')));
+});
+
 /** Names a Go test can have: "Test" and two letters in every pair, more around a later cut, and what is no test but runs with them. */
 function madeUpNames(): string[] {
   const letters = [...'ABCDEFGHIJKLMNOPQRSTUVWXYZ'];
