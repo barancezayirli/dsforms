@@ -453,7 +453,7 @@ Produces: the limit box, one part of a page used everywhere
 - [x] ORG-AC20 (the pages)
 
 ### T13 · In the background: nightly round, sending, backup
-Status: todo
+Status: done
 Covers: ORG-AC20 (part), ORG-AC23, ORG-AC27, ORG-AC29 (part), ORG-AC31
 Depends on: T10
 Touches: internal/orgs, internal/broadcaster, internal/cli, main.go
@@ -489,13 +489,13 @@ Produces: the nightly round; the release after more room; one sender of waitlist
 - ORG-AC19: the last copy of a month was missed → the nightly round copies last month's tally too (review of T10)
 
 #### Criteria
-- [ ] ORG-AC20 (letting in)
-- [ ] ORG-AC23
-- [ ] ORG-AC27
-- [ ] ORG-AC31
+- [x] ORG-AC20 (letting in)
+- [x] ORG-AC23
+- [x] ORG-AC27
+- [x] ORG-AC31
 
 ### T14 · Emails: account, invites, limits
-Status: todo
+Status: done
 Covers: ORG-AC24, ORG-AC25, ORG-AC29 (part), ORG-AC32
 Depends on: T9, T10
 Touches: internal/letter, internal/hosted, internal/handler
@@ -525,9 +525,9 @@ Produces: the emails near and over; what a plan without emails sends and says
 - ORG-AC29: self-hosted: none of these emails; new messages, confirmations and the digest as today. Hosted: no digest (ORG-D7)
 
 #### Criteria
-- [ ] ORG-AC24
-- [ ] ORG-AC25
-- [ ] ORG-AC32
+- [x] ORG-AC24
+- [x] ORG-AC25
+- [x] ORG-AC32
 
 ### T15 · Proof: two organizations never meet
 Status: todo
