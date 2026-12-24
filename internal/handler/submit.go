@@ -11,7 +11,6 @@ import (
 	"time"
 
 	"github.com/barancezayirli/formward/internal/ratelimit"
-	"github.com/barancezayirli/formward/internal/safe"
 	"github.com/barancezayirli/formward/internal/screen"
 	"github.com/barancezayirli/formward/internal/store"
 	"github.com/barancezayirli/formward/internal/underway"
@@ -51,36 +50,18 @@ const (
 	webhookKind = "webhook"
 )
 
-// deliveries are what a form has go out about a message: its email and its
-// webhook. They are separate promises to the operator, sent apart, so that a slow
-// or dead server of one costs the other nothing. after, which may be nil, is
-// called when each was handed over, with what the send said.
-//
-// It is shared by the accept path and Owed so those two cannot drift.
-// Nothing here may block the response: a caller has them sent in the background.
-func deliveries(work *underway.Work, ctx string, n Notifier, wh WebhookSender, form store.Form, sub store.Submission, after func(kind string, err error)) (out []Outbound) {
-	one := func(kind, called string, send func(store.Form, store.Submission) error) {
-		out = append(out, Outbound{kind, func() {
-			err := safe.Error(func() error { return send(form, sub) })
-			switch {
-			case err == nil:
-			case ctx == "":
-				if cutOff(err) {
-					work.GiveUp(kind)
+// deliveries are what a form has go out about a message that was just accepted: its
+// email and its webhook. Nothing here may block the response: a caller has them sent in
+// the background.
+func deliveries(work *underway.Work, ctx string, n Notifier, wh WebhookSender, form store.Form, sub store.Submission) (out []Outbound) {
+	for _, w := range ways(n, wh, form) {
+		if w.wanted {
+			out = append(out, Outbound{w.kind, func() {
+				if err := w.send(form, sub); err != nil {
+					logUnsent(work, w.kind, err, "%s: %s failed for submission %s: %v", ctx, w.called, sub.ID, err)
 				}
-			default:
-				logUnsent(work, kind, err, "%s: %s failed for submission %s: %v", ctx, called, sub.ID, err)
-			}
-			if after != nil {
-				after(kind, err)
-			}
-		}})
-	}
-	if emails(n, form) {
-		one(emailKind, "email", n.SendNotification)
-	}
-	if chats(wh, form) {
-		one(webhookKind, "webhook", wh.Send)
+			}})
+		}
 	}
 	return out
 }
@@ -362,7 +343,7 @@ func (h *SubmitHandler) Handle(w http.ResponseWriter, r *http.Request) {
 
 	// One that waits sends nothing: not sent is not lost, it is sent when it is let in.
 	if where == store.InInbox {
-		for _, out := range deliveries(h.Work, "submit: form "+formID, h.Notifier, h.Webhook, form, sub, nil) {
+		for _, out := range deliveries(h.Work, "submit: form "+formID, h.Notifier, h.Webhook, form, sub) {
 			h.Work.Go(out.Kind, out.Send)
 		}
 	}

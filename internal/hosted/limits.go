@@ -111,7 +111,7 @@ func (l *Limits) Delete(id string, remove func() error) error {
 // copyTally copies the organization's own tally of a month to the main database.
 func (l *Limits) copyTally(month string) error {
 	t, err := l.store.Tally(month)
-	if err != nil || t == (store.Tally{}) {
+	if err != nil {
 		return err
 	}
 	return l.main.CopyTally(l.id, month, service.Tally{Accepted: t.Accepted, Held: t.Held})

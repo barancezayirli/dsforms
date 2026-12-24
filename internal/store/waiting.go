@@ -34,20 +34,6 @@ const (
 	onList  = "waits_until = ''" // sign-ups that do not wait
 )
 
-// inOrderOfWaiting is all that waits, the oldest first, each with the month in which it
-// began to wait: the one before that of its last day. A time says no more than the second:
-// within one, messages go before sign-ups, and of each the one stored first, which has the
-// lower rowid. It reads no Submission.
-const inOrderOfWaiting = `SELECT id, waitlist, month FROM (
-	SELECT id, '' AS waitlist, strftime('%Y-%m', waits_until, 'start of month', '-1 month') AS month,
-		created_at, 0 AS kind, rowid AS stored
-		FROM submissions WHERE is_held = ?
-	UNION ALL
-	SELECT id, waitlist_id, strftime('%Y-%m', waits_until, 'start of month', '-1 month'),
-		created_at, 1, rowid
-		FROM waitlist_entries WHERE NOT (` + onList + `))
-	ORDER BY created_at, kind, stored`
-
 // Allowance is what holds at one moment: how many messages a month, how many held ones of a
 // month can be read, and for how many days a held one is kept. The zero Allowance has room
 // for nothing and loses nothing: a message waits, and a held one can't be read and is kept
@@ -493,14 +479,6 @@ func (s *Store) ReleaseHeld(ids []string, a Allowance) (Released, error) {
 			if err != nil {
 				return err
 			}
-			// Where there are limits a night sends what is left, so whoever gives
-			// one back holds it first: nobody else tells of it meanwhile.
-			if !a.unlimited {
-				if _, err := tx.Exec("UPDATE submissions SET sending_until = ? WHERE id = ?",
-					dbconn.Timestamp(now.Add(sendingFor)), h.ID); err != nil {
-					return err
-				}
-			}
 			out.In = append(out.In, sub)
 		}
 		return nil
@@ -565,45 +543,42 @@ type LetIn struct {
 // more. Each is answered once, and noted as still to be told of.
 func (s *Store) ReleaseWaiting(a Allowance) (LetIn, error) {
 	var out LetIn
+	// Asked before the turn to write: with nobody to let in there is no write.
+	if next, err := a.next(s.conn()); err != nil || len(next) == 0 {
+		if err != nil {
+			err = fmt.Errorf("release waiting: %w", err)
+		}
+		return out, err
+	}
 	err := s.write("release waiting", func(tx *sql.Tx) error {
-		type one struct{ id, waitlist, month string }
-		all, err := collect(tx, func(row dbconn.RowScanner) (w one, err error) {
-			return w, row.Scan(&w.id, &w.waitlist, &w.month)
-		}, inOrderOfWaiting, stateWaits)
+		next, err := a.next(tx)
 		if err != nil {
 			return err
 		}
-		full := map[string]bool{} // so that a month without room is asked once
-		for _, w := range all {
-			if len(out.Messages)+len(out.Entries) == Piece {
-				break
-			}
-			if full[w.month] {
-				continue
-			}
+		for _, w := range next {
 			in, err := a.admit(tx, w.month, Tally{Accepted: 1})
 			if err != nil {
 				return err
 			}
-			if in && !slices.Contains(out.Months, w.month) {
+			if !in {
+				continue
+			}
+			if !slices.Contains(out.Months, w.month) {
 				out.Months = append(out.Months, w.month)
 			}
-			switch {
-			case !in:
-				full[w.month] = true
-			case w.waitlist == "":
+			if w.waitlist == "" {
 				sub, err := toInbox(tx, w.id, stateWaits)
 				if err != nil {
 					return err
 				}
 				out.Messages = append(out.Messages, sub)
-			default:
-				entry, err := toList(tx, w.waitlist, w.id)
-				if err != nil {
-					return err
-				}
-				out.Entries = append(out.Entries, entry)
+				continue
 			}
+			entry, err := toList(tx, w.waitlist, w.id)
+			if err != nil {
+				return err
+			}
+			out.Entries = append(out.Entries, entry)
 		}
 		return nil
 	})

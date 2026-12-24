@@ -317,7 +317,7 @@ func classifyMarkSpamMiss(q dbconn.ExecQuerier, id string) error {
 // MarkNotified records that a restored submission's withheld notification has
 // been sent, so a second restore cannot send it twice.
 func (s *Store) MarkNotified(id string) error {
-	if _, err := s.conn().Exec("UPDATE submissions SET notified = 1 WHERE id = ? AND "+arrived, id); err != nil {
+	if _, err := s.conn().Exec("UPDATE submissions SET notified = 1, sending_until = '' WHERE id = ? AND "+arrived, id); err != nil {
 		return fmt.Errorf("mark notified: %w", err)
 	}
 	return nil
@@ -400,7 +400,7 @@ func (s *Store) PurgeHeldOlderThan(cutoff time.Time) (int, error) {
 			append(slices.Clone(args), Piece)...))
 	})
 	if err != nil {
-		return 0, fmt.Errorf("purge held: %w", err)
+		return n, fmt.Errorf("purge held: %w", err)
 	}
 	return n, nil
 }

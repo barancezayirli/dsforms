@@ -144,10 +144,7 @@ func (w *Worker) RunOnce() (int, error) {
 func (w *Worker) sendOne(d store.Delivery, bcache map[string]store.Broadcast) (bool, error) {
 	// Waited for before anything of this email is begun: a stop ends the wait, and
 	// the email stays to be sent.
-	var turn *Turns
-	if w.Mailer != nil {
-		turn = w.Turns
-	}
+	turn := w.Turns
 	if !turn.take(w.Work.Stopping()) {
 		return false, nil
 	}

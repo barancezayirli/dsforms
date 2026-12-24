@@ -51,7 +51,10 @@ CREATE TABLE IF NOT EXISTS submissions (
     -- sending_until keeps a second sender away while one is at it.
     chat_notice    INTEGER NOT NULL DEFAULT 0,
     send_tries     INTEGER NOT NULL DEFAULT 0,
-    sending_until  DATETIME NOT NULL DEFAULT ''
+    sending_until  DATETIME NOT NULL DEFAULT '',
+    -- The same two for the chat.
+    chat_tries     INTEGER NOT NULL DEFAULT 0,
+    chat_until     DATETIME NOT NULL DEFAULT ''
 );
 
 CREATE INDEX IF NOT EXISTS idx_submissions_form_id ON submissions(form_id);
@@ -190,6 +193,8 @@ func runAlterMigrations(db *sql.DB) error {
 		"ALTER TABLE submissions ADD COLUMN chat_notice INTEGER NOT NULL DEFAULT 0",
 		"ALTER TABLE submissions ADD COLUMN send_tries INTEGER NOT NULL DEFAULT 0",
 		"ALTER TABLE submissions ADD COLUMN sending_until DATETIME NOT NULL DEFAULT ''",
+		"ALTER TABLE submissions ADD COLUMN chat_tries INTEGER NOT NULL DEFAULT 0",
+		"ALTER TABLE submissions ADD COLUMN chat_until DATETIME NOT NULL DEFAULT ''",
 		"ALTER TABLE waitlist_entries ADD COLUMN confirm_owed INTEGER NOT NULL DEFAULT 0",
 		"ALTER TABLE waitlist_entries ADD COLUMN send_tries INTEGER NOT NULL DEFAULT 0",
 		"ALTER TABLE waitlist_entries ADD COLUMN sending_until DATETIME NOT NULL DEFAULT ''",
@@ -200,6 +205,9 @@ func runAlterMigrations(db *sql.DB) error {
 	indexes := []string{
 		"CREATE INDEX IF NOT EXISTS idx_submissions_form_held ON submissions(form_id, is_held)",
 		"CREATE INDEX IF NOT EXISTS idx_submissions_held ON submissions(is_held)",
+		// The oldest that wait, month by month (waiting_next.go).
+		"CREATE INDEX IF NOT EXISTS idx_submissions_waiting ON submissions(substr(waits_until, 1, 7), created_at) WHERE is_held = 2",
+		"CREATE INDEX IF NOT EXISTS idx_waitlist_entries_waiting ON waitlist_entries(substr(waits_until, 1, 7), created_at) WHERE waits_until <> ''",
 	}
 	return dbconn.Alter(db, alters, indexes)
 }

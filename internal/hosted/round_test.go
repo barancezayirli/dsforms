@@ -117,6 +117,7 @@ func TestAWaitingOneIsKeptAMonthAndNotADayLess(t *testing.T) { // ORG-AC23, ORG-
 			r.round()
 			f.is("ORG-AC23 at "+tc.stays, f.where(0), "m1 waits, s1 waits")
 			f.later(at(tc.goes))
+			f.roundAt(at(tc.goes).Add(-day)) // the night before had its round
 			r.round()
 			f.is("ORG-AC23 at "+tc.goes, f.where(0), "")
 			f.hasTold("ORG-AC23 of what was never let in")
@@ -243,6 +244,7 @@ func TestAPlanThatCanNotBeReadLosesNothing(t *testing.T) { // ORG-AC23, ORG-AC20
 		f.is("E15 beside it there is", f.where(n), "m-new waits")
 	}
 	f.excepts(1, plan.Change{Messages: number(1)})
+	f.later(night.Add(day))
 	r.round()
 	f.is("E15 once it can be read there is", f.where(1), "m-new in, m-old in")
 }

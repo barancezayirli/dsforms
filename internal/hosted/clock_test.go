@@ -219,3 +219,32 @@ func TestTheRoundIsAtHalfPastThreeInUTCWhereverTheServerStands(t *testing.T) { /
 		})
 	}
 }
+
+// TestAStartShortlyBeforeTheNightIsNotASecondLook: after nine days away the program starts
+// half an hour before the night's round. The clock may have jumped, and the two rounds go by
+// the same one: nothing is deleted before a night later.
+func TestAStartShortlyBeforeTheNightIsNotASecondLook(t *testing.T) { // ORG-AC23, E11
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		f := newFolder(t, 1)
+		f.from(night.Add(-30 * time.Minute))
+		long := night.AddDate(0, -2, 0)
+		f.comes(0, 0, long, "m-old")
+		f.excepts(0, plan.Change{Messages: number(0)})
+		f.roundAt(f.now().Add(-9 * day))
+		r := f.starts(setup{polls: day, clock: time.Now})
+		r.Start()
+		is := func(when, want string) {
+			t.Helper()
+			synctest.Wait()
+			f.is("ORG-AC23 "+when+" there is", f.where(0), want)
+		}
+		time.Sleep(time.Minute)
+		is("after the start at 03:00", "m-old waits")
+		time.Sleep(time.Hour)
+		is("after the round at 03:30", "m-old waits")
+		time.Sleep(day)
+		is("after the round of the next night", "")
+		r.stops()
+	})
+}

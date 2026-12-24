@@ -269,7 +269,7 @@ func TestWhoeverSendsAWebhookIsKnown(t *testing.T) { // ORG-AC28
 		"internal/webhook/webhook.go": "it is the sender",
 		"internal/screen/internal/score/maketable/main.go": "it is a tool, and no part of the program",
 	}
-	handOver := []string{"serverDeps", "hosting"} // what the routes and the door are made with
+	handOver := []string{"serverDeps", "hosting", "Telling"} // what the routes, the door and a send are made with
 	keep := map[string]bool{}
 	for _, folder := range astcheck.Folders(t, ".") {
 		fset, files := astcheck.Package(t, folder)

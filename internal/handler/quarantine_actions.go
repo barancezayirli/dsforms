@@ -97,6 +97,8 @@ func (h *QuarantineHandler) release(ids []string, forms map[string]store.Form) (
 		return out, nil, err
 	}
 	h.Limits.Counted()
+	telling := Telling{Work: h.Work, Log: "quarantine: restore", Notifier: h.Notifier, Webhook: h.Webhook,
+		Notes: h.Store, Hosted: h.Hosted, Tries: store.SendTries}
 	for _, sub := range out.In {
 		form, ok := forms[sub.FormID]
 		if !ok {
@@ -104,7 +106,7 @@ func (h *QuarantineHandler) release(ids []string, forms map[string]store.Form) (
 		}
 		// What the hold withheld, noted as it goes. An install has nothing that
 		// sends again what failed; the hosted service has its night.
-		send = append(send, Owed(h.Work, "quarantine: restore", h.Notifier, h.Webhook, form, sub, h.Store, nil)...)
+		send = append(send, telling.Owed(form, sub)...)
 	}
 	return out, send, nil
 }

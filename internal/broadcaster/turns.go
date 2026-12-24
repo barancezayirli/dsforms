@@ -49,6 +49,12 @@ func (t *Turns) take(stopping <-chan struct{}) bool {
 	return false
 }
 
+// Take waits for a turn, and is false when stopping is closed first. Give ends it.
+func (t *Turns) Take(stopping <-chan struct{}) bool { return t.take(stopping) }
+
+// Give ends a turn that Take gave.
+func (t *Turns) Give() { t.give() }
+
 // give ends a turn.
 func (t *Turns) give() {
 	if t == nil {
