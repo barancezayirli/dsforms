@@ -232,6 +232,41 @@ func TestAnAddressThatSomebodyElseHasNow(t *testing.T) { // ORG-AC36, ORG-D15, O
 	}
 }
 
+// TestASignUpThatWaitsTakesNoAddress: whoever signs up with an address that a member had, and has
+// not opened the link that was sent there, showed nothing. It is the organization's until then.
+func TestASignUpThatWaitsTakesNoAddress(t *testing.T) { // ORG-AC36, ORG-AC1, ORG-R20
+	t.Parallel()
+	w := newWritesTo(t)
+	ada := w.as(w.ada, w.acme)
+	old := w.mia.Username
+	form := w.form(w.acme, "quotes")
+	w.saves(ada, form, old)
+	w.moves(w.mia, "mia.new@people.example")
+	_, link, err := w.main.SignUp(old, theirPassphrase, "2027-01", w.now().Add(time.Hour))
+	if err != nil {
+		t.Fatal(err)
+	}
+	before := w.links()
+	after := w.saves(ada, form, old)
+	notSaid(t, "ORG-AC36", "saving while a sign-up waits", notices(after)+" "+w.settings(ada, form).reads(), "gets no emails yet", "We sent a link")
+	if n := w.links() - before; n != 0 {
+		t.Errorf("ORG-AC36 while a sign-up waits %d links ask an address of the organization, want none", n)
+	}
+	w.message(form, "zz-waits.")
+	if n := w.told("zz-waits."); n != 1 {
+		t.Errorf("ORG-AC36 while a sign-up waits the address has %d emails of a message, want one", n)
+	}
+
+	if _, err := w.main.Verify(link); err != nil {
+		t.Fatal(err)
+	}
+	asSaid(t, "ORG-AC36", "the settings once the address is somebody else's", w.settings(ada, form).reads(), old+" gets no emails yet.")
+	w.message(form, "zz-theirs.")
+	if n := w.told("zz-theirs."); n != 0 {
+		t.Errorf("ORG-AC36 the address is somebody else's now, and has %d emails of a message", n)
+	}
+}
+
 // TestSavingAFormWaitsForNobody where no link is due, while another program writes to the main
 // database.
 func TestSavingAFormWaitsForNobody(t *testing.T) { // ORG-AC36, ORG-AC19
