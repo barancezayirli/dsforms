@@ -182,9 +182,11 @@ func fillTwo(t *testing.T, dir string) (o two) {
 		ok(main.AddAddress(one.ID, service.AWaitlist, list))
 		ok(all.Use(context.Background(), one.ID, func(it *orgs.Org) error {
 			aForm(t, it.Store, form, "Quotes "+mark)
-			for _, n := range []string{"1", "2", "3"} {
-				accepted(t, it.Store, form, mark+"-"+n, time.Hour, map[string]string{"name": "Jane " + mark, "email": mark + "@visitors.example", "message": "About " + mark})
-				held(t, it.Store, form, mark+"-h"+n, time.Hour, map[string]string{"name": "Joe " + mark, "message": "Offer " + mark})
+			for i, n := range []string{"1", "2", "3"} {
+				// The first is the newest, however long it takes to write them.
+				ago := time.Hour + time.Duration(i)*time.Minute
+				accepted(t, it.Store, form, mark+"-"+n, ago, map[string]string{"name": "Jane " + mark, "email": mark + "@visitors.example", "message": "About " + mark})
+				held(t, it.Store, form, mark+"-h"+n, ago, map[string]string{"name": "Joe " + mark, "message": "Offer " + mark})
 			}
 			aWaitlist(t, it.Store, list, "Launch "+mark, 2)
 			letter := store.Broadcast{ID: mark + "-b", WaitlistID: list, Subject: "News " + mark, Body: "We open soon, " + mark}
