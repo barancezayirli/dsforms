@@ -350,6 +350,45 @@ func TestACommandBesideTheServerLeavesItsRulesAsTheyAre(t *testing.T) { // ORG-A
 	}
 }
 
+// TestAStartChangesOnlyTheRuleThatIsAnother: a rule or an index that is missing is made, one
+// with another text is made anew, one that this version doesn't know goes, and each time all
+// the others stay as they are.
+func TestAStartChangesOnlyTheRuleThatIsAnother(t *testing.T) { // ORG-AC13, ORG-AC19, M3, E3
+	t.Parallel()
+	w := newWorld(t)
+	changes := func() (n int) {
+		w.must(w.DB().QueryRow("PRAGMA schema_version").Scan(&n))
+		return n
+	}
+	want := definitions(t, w.DB())
+	after := func(what string, most int, statements ...string) {
+		t.Helper()
+		w.have(statements...)
+		if definitions(t, w.DB()) == want {
+			t.Fatalf("%s: nothing is another, so this tests nothing", what)
+		}
+		before := changes()
+		w.must(w.opened().Close())
+		if got := definitions(t, w.DB()); got != want {
+			t.Errorf("M3 with %s, after a start there are\n%s\nwant\n%s", what, got, want)
+		}
+		if n := changes() - before; n != most {
+			t.Errorf("E3 with %s a start changes the tables and rules %d times, want %d", what, n, most)
+		}
+	}
+	all := ofThisVersion(t, w.DB())
+	if len(all) < 20 {
+		t.Errorf("only %d rules are looked at", len(all))
+	}
+	for i := 0; i < len(all); i += 2 { // one of two is missing, and the other one has another text
+		one, other := all[i], all[(i+1)%len(all)]
+		// Another word is enough, also one that means nothing.
+		after(one.name+" missing and "+other.name+" with another text", 3, "DROP "+one.kind+" "+one.name,
+			"DROP "+other.kind+" "+other.name, strings.Replace(other.makes, " ON ", " /* earlier */ ON ", 1))
+	}
+	after("one that is unknown", 1, `CREATE TRIGGER "of ""another"" version" BEFORE INSERT ON organizations BEGIN SELECT RAISE(ABORT, 'earlier'); END`)
+}
+
 // definitions is what the database keeps its rules by, and its indexes, as text.
 func definitions(t testing.TB, db *sql.DB) string {
 	t.Helper()
@@ -372,35 +411,46 @@ func definitions(t testing.TB, db *sql.DB) string {
 	return strings.Join(all, "\n")
 }
 
-// asAnEarlierVersion is what makes the rules of a database those of an earlier version, which
-// had each by the same name and kept nothing with it, and one that is no more.
-func asAnEarlierVersion(t testing.TB, db *sql.DB) (statements []string) {
+// rule is a trigger, or an index that keeps a rule.
+type rule struct{ kind, name, makes string }
+
+func ofThisVersion(t testing.TB, db *sql.DB) (all []rule) {
 	t.Helper()
 	rows, err := db.Query("SELECT type, name, sql FROM sqlite_master WHERE type = 'trigger' OR type = 'index' AND sql LIKE 'CREATE UNIQUE%'")
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer rows.Close()
-	statements = []string{"DROP TRIGGER IF EXISTS earlier_rule", "CREATE TRIGGER earlier_rule BEFORE INSERT ON organizations BEGIN SELECT RAISE(ABORT, 'earlier'); END"}
 	kinds := map[string]int{}
 	for rows.Next() {
-		var kind, name, makes string
-		if err := rows.Scan(&kind, &name, &makes); err != nil {
+		var one rule
+		if err := rows.Scan(&one.kind, &one.name, &one.makes); err != nil {
 			t.Fatal(err)
 		}
-		kinds[kind]++
-		statements = append(statements, "DROP "+kind+" IF EXISTS "+name)
-		if kind == "trigger" {
-			statements = append(statements, "CREATE TRIGGER "+name+" AFTER INSERT ON plans WHEN 0 BEGIN SELECT 'earlier'; END")
-		} else {
-			statements = append(statements, strings.Replace(makes, "CREATE UNIQUE", "CREATE", 1))
-		}
+		kinds[one.kind]++
+		all = append(all, one)
 	}
 	if err := rows.Err(); err != nil {
 		t.Fatal(err)
 	}
 	if kinds["trigger"] == 0 || kinds["index"] == 0 {
 		t.Fatalf("there are %v, so this tests nothing", kinds)
+	}
+	return all
+}
+
+// asAnEarlierVersion is what makes the rules of a database those of an earlier version, which
+// had each by the same name and kept nothing with it, and one that is no more.
+func asAnEarlierVersion(t testing.TB, db *sql.DB) (statements []string) {
+	t.Helper()
+	statements = []string{"DROP TRIGGER IF EXISTS earlier_rule", "CREATE TRIGGER earlier_rule BEFORE INSERT ON organizations BEGIN SELECT RAISE(ABORT, 'earlier'); END"}
+	for _, one := range ofThisVersion(t, db) {
+		statements = append(statements, "DROP "+one.kind+" IF EXISTS "+one.name)
+		if one.kind == "trigger" {
+			statements = append(statements, "CREATE TRIGGER "+one.name+" AFTER INSERT ON plans WHEN 0 BEGIN SELECT 'earlier'; END")
+		} else {
+			statements = append(statements, strings.Replace(one.makes, "CREATE UNIQUE", "CREATE", 1))
+		}
 	}
 	return statements
 }

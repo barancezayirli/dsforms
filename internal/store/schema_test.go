@@ -221,3 +221,75 @@ func TestAnInstallGainsOnlyWhatTheDesignNames(t *testing.T) { // ORG-AC29, ORG-R
 		t.Errorf("ORG-AC29 it gains %q, want %q, and loses nothing: it had %d columns and has %d", gained, want, len(before), len(after))
 	}
 }
+
+// TestADatabaseThatIsOpenedAgainIsLeftAsItIs: a command opens the file that the server has open.
+// Where it is of this version nothing is written, and no table, index or trigger is made anew,
+// which would have every connection of the server read them all again.
+func TestADatabaseThatIsOpenedAgainIsLeftAsItIs(t *testing.T) { // ORG-AC19, ORG-AC29, E3
+	t.Parallel()
+	type opening = func(string) (*Store, error)
+	install, organization := map[string]opening{"New": New, "Open": Open}, map[string]opening{"OpenWork": OpenWork, "OpenWorkThere": OpenWorkThere}
+	for name, tc := range map[string]struct {
+		file  string
+		first opening
+		again map[string]opening
+	}{
+		"an install":                 {"", New, install},
+		"an install that was 1.1.0":  {"v1.1.0.db", New, install},
+		"an install that was 1.3.0":  {"v1.3.0.db", New, install},
+		"an organization's database": {"", OpenWork, organization},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			path := filepath.Join(t.TempDir(), "data.db")
+			if tc.file != "" {
+				content, err := os.ReadFile(filepath.Join("../../testdata/upgrade", tc.file))
+				if err == nil {
+					err = os.WriteFile(path, content, 0o600)
+				}
+				if err != nil {
+					t.Fatal(err)
+				}
+			}
+			server, err := tc.first(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer server.Close()
+			// One connection, which SQLite tells of what the others wrote.
+			watch, err := sql.Open("sqlite", sqlfile.Address(path, "mode=rw"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer watch.Close()
+			watch.SetMaxOpenConns(1)
+			is := func() (written, made int) {
+				t.Helper()
+				if err := watch.QueryRow("SELECT data_version, schema_version FROM pragma_data_version, pragma_schema_version").Scan(&written, &made); err != nil {
+					t.Fatal(err)
+				}
+				return written, made
+			}
+			for by, again := range tc.again {
+				written, made := is()
+				s, err := again(path)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if err := s.Close(); err != nil {
+					t.Fatal(err)
+				}
+				if w, m := is(); w != written || m != made {
+					t.Errorf("E3 opened again by %s, something was written: %v; its tables and rules were changed %d times, want neither", by, w != written, m-made)
+				}
+			}
+			written, _ := is()
+			if _, err := server.DB().Exec("CREATE TABLE zz_seen (n)"); err != nil {
+				t.Fatal(err)
+			}
+			if w, _ := is(); w == written {
+				t.Error("what the server writes isn't seen, so this tests nothing")
+			}
+		})
+	}
+}
