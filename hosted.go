@@ -85,6 +85,11 @@ func serveHosted(cfg config.Config) {
 		log.Fatalf("failed to parse templates: %v", err)
 	}
 	sweepSignIns(work, db.Accounts)
+	if _, err := db.FirstPlan(); errors.Is(err, service.ErrNotOpen) {
+		log.Print(`there is no first plan yet, so nobody can sign up: make one with "formward plan set <plan> <setting=value>... first=yes"`)
+	} else if err != nil {
+		log.Print(err)
+	}
 
 	sending, cutSending := context.WithCancel(context.Background())
 	defer cutSending()
@@ -303,7 +308,7 @@ func (h *hosting) ready(o *orgs.Org) error {
 		made: h.made,
 		account: func(base handler.Base) accountPages {
 			page := &handler.UsersHandler{Base: base, Store: h.main, Tries: h.accounts}
-			return accountPages{page: page.AccountPage, password: page.UpdatePassword, email: h.accounts.ChangeEmail(page)}
+			return accountPages{page: h.accounts.AccountPage(page), password: page.UpdatePassword, email: h.accounts.ChangeEmail(page)}
 		},
 		organization: func(base handler.Base) organizationPages {
 			page := &ofservice.Organization{Base: base, ID: o.ID, Accounts: h.accounts, Main: h.main, Store: o.Store}

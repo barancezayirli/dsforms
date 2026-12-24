@@ -108,7 +108,7 @@ var ownPosts = map[string]func(h *hosted, box *postbox.Box) (v *visitor, page an
 	},
 	"/o/{org}/admin/logout": func(h *hosted, _ *postbox.Box) (*visitor, answer, string, typing) {
 		v := h.as(h.ada, h.acme)
-		return v, v.get(v.root + "/admin"), "Log out", nil
+		return v, v.get(v.root + "/admin"), "Sign out", nil
 	},
 	approving: func(h *hosted, _ *postbox.Box) (*visitor, answer, string, typing) {
 		v := h.as(h.ada, h.acme)
@@ -118,7 +118,7 @@ var ownPosts = map[string]func(h *hosted, box *postbox.Box) (v *visitor, page an
 
 func signingInAt(h *hosted, root string) (*visitor, answer, string, typing) {
 	v := h.browser()
-	return v, v.get(root + "/admin/login"), "Log in", typing{"Email": known, "Password": theirPassphrase}
+	return v, v.get(root + "/admin/login"), "Sign in", typing{"Email": known, "Password": theirPassphrase}
 }
 
 var inAPath = regexp.MustCompile(`\{[^}]*\}`)

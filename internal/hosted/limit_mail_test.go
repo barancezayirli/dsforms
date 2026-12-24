@@ -625,7 +625,7 @@ func TestTheWordsOfALimitsEmail(t *testing.T) { // ORG-AC32, ORG-AC24, email.acc
 		"over, of both": {of: 9, used: 9, waits: []string{"m1", "s1", "m2"}, title: "2 messages and 1 sign-up are waiting for you",
 			says: `Boxworks reached 9 submissions this month\.` + regexp.QuoteMeta(kept)},
 		"over, a plan with none": {of: 0, waits: []string{"m1", "m2"}, title: "2 messages are waiting for you",
-			says: `Boxworks has no (messages|submissions) in its plan\.` + regexp.QuoteMeta(kept)},
+			says: `Boxworks has no submissions in its plan\.` + regexp.QuoteMeta(kept)},
 		"over, of the month before": {of: 9, used: 9, waits: []string{"m1", "m2"}, at: time.Date(2027, time.January, 1, 3, 30, 0, 0, time.UTC), title: "2 messages are waiting for you",
 			says: `Boxworks reached 9 submissions in December\.` + regexp.QuoteMeta(kept)},
 	} {

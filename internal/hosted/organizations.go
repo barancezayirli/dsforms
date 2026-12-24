@@ -361,6 +361,10 @@ func (a *Accounts) create(w http.ResponseWriter, r *http.Request, again func(w h
 		again(w, r, true, typed, nil)
 		return
 	}
+	if errors.Is(err, service.ErrNotOpen) {
+		a.notOpen(w, r)
+		return
+	}
 	if err == nil {
 		err = a.Make(made.ID) // one that is left out is made at the next opening
 	}
@@ -402,7 +406,35 @@ func (a *Accounts) namePage(w http.ResponseWriter, r *http.Request, full bool, t
 	if full {
 		d.Box = a.noSecondOne()
 	}
+	if user, ok := auth.UserFromContext(r.Context()); ok {
+		var err error
+		if d.Invites, err = a.waitingFor(user.ID); err != nil {
+			a.broke(w, err)
+			return
+		}
+	}
 	a.page(w, "organization_name.html", http.StatusOK, d)
+}
+
+// waitingFor are the invites that somebody can use: whoever is in no organization has no
+// menu that would show them.
+func (a *Accounts) waitingFor(userID string) (those []handler.WaitingInvite, err error) {
+	invites, err := a.Store.InvitesTo(userID)
+	if err != nil {
+		return nil, err
+	}
+	for _, one := range invites {
+		organization, err := a.Store.Organization(one.Organization)
+		if err != nil {
+			return nil, err
+		}
+		by, err := a.Store.GetUserByID(one.By)
+		if err != nil {
+			return nil, err
+		}
+		those = append(those, handler.WaitingInvite{Organization: organization.Name, By: by.Username, Href: a.inviteAt(one.ID)})
+	}
+	return those, nil
 }
 
 // Places is the menu that changes between organizations, of one person as they look at one:

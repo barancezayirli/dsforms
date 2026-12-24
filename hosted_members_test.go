@@ -186,6 +186,7 @@ func TestAnInviteThatCanNotBeSentIsRefusedInWords(t *testing.T) { // ORG-AC8, OR
 	// Whoever may not invite at all is told so, and not what is wrong with the invite.
 	mia := h.as(h.mia, h.acme)
 	mia.sendsTo("/members/invite", url.Values{"email": {"eve@people.example"}, "role": {"member"}}).saysAll(t, "ORG-AC12", "Nobody was invited.", "only owners and admins")
+	plainly(mia.sendsTo("/members/invites/"+h.inviteOf(h.acme, ivy).ID+"/back", nil)).saysAll(t, "ORG-AC12 taking one back", "Nothing was changed. You are a member of "+acmeName+" now, and only owners and admins take back invites.")
 	areNow(t, "ORG-AC12 the invites", h.invitesOf(h.acme), ivy+"=member")
 }
 

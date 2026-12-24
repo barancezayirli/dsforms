@@ -207,10 +207,10 @@ func TestWhoeverHasAnAccountSignsInFirst(t *testing.T) { // ORG-AC11, ORG-AC2
 // leads to.
 func (v *visitor) goesOnAs(page answer, email, password string) answer {
 	v.t.Helper()
-	if page.buttonOf("Log in") == nil {
+	if page.buttonOf("Sign in") == nil {
 		page = v.lands(v.get(page.link(v.t, "Sign in")))
 	}
-	return v.lands(v.press(page, "Log in", typing{"Email": email, "Password": password}))
+	return v.lands(v.press(page, "Sign in", typing{"Email": email, "Password": password}))
 }
 
 func TestSomebodyNewChoosesAPasswordAndJoins(t *testing.T) { // ORG-AC11, ORG-AC5, org.accept.new

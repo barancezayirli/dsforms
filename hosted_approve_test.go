@@ -34,8 +34,8 @@ func TestAnAppAsksInTheOrganizationThatWasUsedLast(t *testing.T) { // ORG-AC15, 
 		t.Fatalf("ORG-AC15 signed out she is sent to %q, want %q", asked.to, want)
 	}
 	// A wrong password loses nothing of the question.
-	in := mia.lands(mia.press(mia.lands(asked), "Log in", typing{"Email": h.mia.Username, "Password": "a wrong one, twice"}))
-	back := mia.press(in, "Log in", typing{"Email": h.mia.Username, "Password": theirPassphrase})
+	in := mia.lands(mia.press(mia.lands(asked), "Sign in", typing{"Email": h.mia.Username, "Password": "a wrong one, twice"}))
+	back := mia.press(in, "Sign in", typing{"Email": h.mia.Username, "Password": theirPassphrase})
 	if back.to != a.question {
 		t.Fatalf("ORG-AC15 signed in she goes to %q, want the question again, %q", back.to, a.question)
 	}

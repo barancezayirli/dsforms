@@ -134,6 +134,10 @@ func open(t *testing.T) *pages {
 	if err != nil {
 		t.Fatal(err)
 	}
+	name := "The first one" // without a plan the service is not open
+	if _, err := main.SetPlan("first", service.PlanChange{Name: &name, First: true, Change: small(9, 9, 9)}); err != nil {
+		t.Fatal(err)
+	}
 	return openOn(t, main)
 }
 

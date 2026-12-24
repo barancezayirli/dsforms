@@ -5,7 +5,7 @@
   {{with .Mistakes}}{{$new = .At "new_password"}}{{$again = .At "confirm_password"}}{{$atNew = .FirstOrNone "new_password"}}{{$atAgain = .First "confirm_password"}}{{end}}
   {{with .Error}}{{template "notice" (dict "Kind" "error" "Text" .)}}{{end}}
   <div>
-    {{$hint := print "At least " minPassword " characters."}}{{if $new}}{{$hint = ""}}{{end}}
+    {{$hint := passwordHint}}{{if $new}}{{$hint = ""}}{{end}}
     {{template "field" (dict "Name" "new_password" "Label" "New password" "Type" "password" "Required" true "Autofocus" $atNew "Autocomplete" "new-password" "Hint" $hint "Error" $new)}}
     {{template "field" (dict "Name" "confirm_password" "Label" "The same password again" "Type" "password" "Required" true "Autofocus" $atAgain "Autocomplete" "new-password" "Error" $again)}}
   </div>

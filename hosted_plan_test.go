@@ -376,7 +376,7 @@ func TestWhenThePlanCantBeReadHowManyWaitIsStillSaid(t *testing.T) { // ORG-AC20
 		thanked(t, "a message", writes(t, h, n, "/f/zz-acme-f", chrome, fmt.Sprintf("name=zz-%d&message=hello+%d", n, n)))
 	}
 	mia := h.as(h.mia, h.acme)
-	plainly(mia.at("/forms/zz-acme-f")).saysAll(t, "ORG-AC20", "Acme zz-acme used its 1 message of")
+	plainly(mia.at("/forms/zz-acme-f")).saysAll(t, "ORG-AC20", "Acme zz-acme used its 1 submission of")
 	h.settled()
 	session := mia.cookie("formward_session")
 	q, still := dbfail.Watch(t, h.main.DB()), 0

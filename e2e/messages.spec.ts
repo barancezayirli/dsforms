@@ -353,7 +353,7 @@ test.describe('in an app of its own', () => {
     await expect(panel(page)).toHaveCount(0);
     await page.getByLabel('Username').fill('admin');
     await page.getByLabel('Password').fill('admin');
-    await page.getByRole('button', { name: 'Log in' }).click();
+    await page.getByRole('button', { name: 'Sign in' }).click();
     await page.waitForURL((url) => url.pathname === href);
   });
 

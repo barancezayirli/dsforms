@@ -55,6 +55,8 @@ export interface Hosted extends App {
   fills(organization: string, email: string): void;
   /** Gives the plan of every organization other limits, the same way. */
   allows(limits: Partial<typeof plenty>): void;
+  /** Says whether somebody new gets the plan of every organization: without a first plan the service takes nobody new. */
+  isOpen(open: boolean): void;
   /** Gives an organization an exception, until so many days from now, as the command for it does. */
   excepts(organization: string, limits: Partial<typeof plenty>, days: number): void;
 }
@@ -114,6 +116,7 @@ export async function startHosted(holds: Holds, { env, ...options }: Omit<StartO
     allows: (limits: Partial<typeof plenty>) => {
       for (const [name, value] of Object.entries(limits)) writes('there is no plan', `UPDATE plans SET ${columns[name as keyof typeof plenty]} = ?`, Number(value));
     },
+    isOpen: (open: boolean) => writes('there is no plan', "UPDATE plans SET first = ? WHERE id = 'first'", Number(open)),
     excepts: (organization: string, limits: Partial<typeof plenty>, days: number) => {
       const names = Object.keys(columns) as (keyof typeof plenty)[];
       writes(`there is no ${organization}`, `INSERT OR REPLACE INTO exceptions (organization_id, ${names.map((n) => columns[n]).join(', ')}, why, last_day) VALUES (?, ${names.map(() => '?').join(', ')}, ?, ?)`,

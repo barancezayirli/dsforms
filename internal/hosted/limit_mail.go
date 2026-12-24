@@ -255,7 +255,7 @@ func overEmail(organization string, of int, ended string, waiting handler.Waited
 	}
 	says := quoted(organization) + " reached " + handler.Counted(of, "submission", "submissions") + " " + when + "."
 	if of == 0 {
-		says = quoted(organization) + " has no messages in its plan."
+		says = quoted(organization) + " has no submissions in its plan."
 	}
 	says += " We keep each new one for a month, and the first goes on " + handler.KeptTo(waiting.First) + "."
 	return written(title, title, says, button, url, "")

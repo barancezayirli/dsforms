@@ -187,8 +187,17 @@ func TestSignInAnswersSayFormward(t *testing.T) {
 	req := httptest.NewRequest("GET", oauth.PathAuthorize+"?"+authorizeQuery("nobody").Encode(), nil)
 	req.AddCookie(e.cookie(t, "admin"))
 	w := e.do(t, req)
-	if w.Code != http.StatusBadRequest || !strings.Contains(w.Body.String(), "This client is not registered with this Formward.") {
+	if w.Code != http.StatusBadRequest || !strings.Contains(w.Body.String(), "This app is not registered with this Formward.") {
 		t.Errorf("GRD-AC2 an unknown app: status %d, want 400 and a page that says which server refused:\n%s", w.Code, w.Body)
+	}
+
+	elsewhere := authorizeQuery(e.client(t))
+	elsewhere.Set("redirect_uri", "https://elsewhere.example/callback")
+	req = httptest.NewRequest("GET", oauth.PathAuthorize+"?"+elsewhere.Encode(), nil)
+	req.AddCookie(e.cookie(t, "admin"))
+	w = e.do(t, req)
+	if w.Code != http.StatusBadRequest || !strings.Contains(w.Body.String(), "This request names a return address the app did not register.") {
+		t.Errorf("GRD-AC2 an app that wants the answer elsewhere: status %d, want 400 and a page that says so:\n%s", w.Code, w.Body)
 	}
 
 	req = httptest.NewRequest("POST", oauth.PathToken, strings.NewReader("grant_type=refresh_token&refresh_token=x"))

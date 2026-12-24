@@ -335,7 +335,7 @@ export const actions: Record<string, Action[]> = {
     { name: 'sign out', post: '/admin/logout', run: async ({ page }) => {
       await page.goto('/admin/forms');
       await openMenu(page);
-      await page.getByRole('button', { name: 'Log out' }).click();
+      await page.getByRole('button', { name: 'Sign out' }).click();
       await page.waitForURL('**/admin/login');
       await page.goto('/admin/forms');
       expect(new URL(page.url()).pathname, 'signed out').toBe('/admin/login');

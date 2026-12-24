@@ -24,7 +24,7 @@ func TestTheSignInPageOfTheService(t *testing.T) { // ORG-AC5, ORG-AC29
 	h := theService(t, nil)
 	for _, root := range []string{"", rootOf(h.box), rootOf(neverWas)} {
 		page := must(t, h.browser().get(root+"/admin/login"), http.StatusOK)
-		f := page.buttonOf("Log in")
+		f := page.buttonOf("Sign in")
 		if f == nil || f.fields["Email"] == "" || f.fields["Password"] == "" || f.fields["Username"] != "" {
 			t.Errorf("ORG-AC5 the page at %q does not ask for an email and a password: %+v", root, f)
 		}

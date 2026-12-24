@@ -1,5 +1,6 @@
 import { execFileSync } from 'node:child_process';
 import type { Page } from '@playwright/test';
+import { contrast } from './support/drawn.ts';
 import { expectNoSidewaysScroll } from './support/expect.ts';
 import { expect, test } from './support/test.ts';
 
@@ -165,5 +166,50 @@ for (const width of [195, 320, 390, 1280]) {
         expect.soft(Math.abs(drawn.top - name[0].top), `score ${i} is on the name's first line`).toBeLessThan(8);
       }
     }
+  });
+}
+
+/** The words of an email, each with its colour and with that of what is behind it, as they are drawn. */
+const coloursOf = (page: Page) =>
+  page.evaluate(() => {
+    const read = (colour: string) => (colour.match(/[\d.]+/g) ?? []).map(Number);
+    const found: { words: string; colour: number[]; on: number[]; button: boolean }[] = [];
+    const texts = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+    while (texts.nextNode()) {
+      const words = texts.currentNode.textContent!.trim();
+      const el = texts.currentNode.parentElement!;
+      if (!words || !el.checkVisibility({ opacityProperty: true, visibilityProperty: true })) continue;
+      let behind: Element | null = el;
+      while (behind && read(getComputedStyle(behind).backgroundColor)[3] === 0) behind = behind.parentElement;
+      if (!behind) throw new Error(`nothing is behind "${words}"`);
+      found.push({
+        words: words.slice(0, 40), colour: read(getComputedStyle(el).color).slice(0, 3), on: read(getComputedStyle(behind).backgroundColor).slice(0, 3),
+        button: getComputedStyle(behind).borderRadius === '999px',
+      });
+    }
+    return found;
+  });
+
+const [black, white] = [[0, 0, 0], [255, 255, 255]];
+const isDark = (colour: number[]) => contrast(colour, white) > contrast(colour, black);
+
+for (const name of ['english', 'daily', 'waitlist'] as const) {
+  test(`ORG-AC32: the ${name} email is dark where the computer is, light where it is not, and can be read in both`, async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 900 });
+    const drawn = {} as Record<'light' | 'dark', Awaited<ReturnType<typeof coloursOf>>>;
+    for (const colorScheme of ['light', 'dark'] as const) {
+      await page.emulateMedia({ colorScheme });
+      await page.setContent(pages[name]);
+      drawn[colorScheme] = await coloursOf(page);
+      expect(drawn[colorScheme].length, 'the words of the email').toBeGreaterThan(3);
+      const around = await page.evaluate(() => (getComputedStyle(document.body).backgroundColor.match(/[\d.]+/g) ?? []).map(Number));
+      expect.soft(isDark(around), `${colorScheme}: what is around the card is dark`).toBe(colorScheme === 'dark');
+      for (const { words, colour, on, button } of drawn[colorScheme]) {
+        expect.soft(contrast(colour, on), `${colorScheme}: the contrast of "${words}", ${colour} on ${on}`).toBeGreaterThanOrEqual(4.5);
+        // The button stands out from what it is on: light on dark, and dark on light.
+        expect.soft(isDark(on), `${colorScheme}: what is behind "${words}" is dark, ${on}`).toBe((colorScheme === 'dark') !== button);
+      }
+    }
+    expect(drawn.dark.map(({ words }) => words), 'the same words in both').toEqual(drawn.light.map(({ words }) => words));
   });
 }

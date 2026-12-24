@@ -142,7 +142,7 @@ func TestTheSignInPage(t *testing.T) {
 		if strings.Contains(w.Body.String(), "Zzaddress") {
 			t.Errorf("F2-R3 /admin/login%s has what the address says on the page", query)
 		}
-		for _, always := range []string{"Username", "Password", "Log in"} {
+		for _, always := range []string{"Username", "Password", "Sign in"} {
 			if !strings.Contains(page, always) {
 				t.Errorf("GRD-AC17 /admin/login%s has no %q", query, always)
 			}

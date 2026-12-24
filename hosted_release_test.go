@@ -135,7 +135,7 @@ func TestTheBoxOfNotSpamSaysWhatElseHappened(t *testing.T) { // ORG-AC21, ORG-R1
 		"two took the last places":         {places: 2, spam: 4, says: []string{"2 messages moved to the inbox, 2 wait for room", "The 2 oldest took the last places of", "The others are kept until", moreSent}, none: []string{oneSent, oneFailed}},
 		"one took a place, and one had it": {places: 1, spam: 2, byHand: true, says: []string{"2 messages moved to the inbox, 1 waits for room", "1 of them took the last place of", "The one that waits is kept until"}, none: []string{"oldest", oneFailed}},
 		"one had its place":                {spam: 2, byHand: true, says: []string{"1 message moved to the inbox, 2 wait for room", "Those that wait are kept until"}, none: []string{"oldest", theLast, "its way", "their way"}},
-		"all wait, and one failed":         {spam: 1, wrong: true, says: []string{"This message waits for room", "has no messages in its plan", oneFailed}, none: []string{"its way", "their way", theLast}},
+		"all wait, and one failed":         {spam: 1, wrong: true, says: []string{"This message waits for room", "has no submissions in its plan", oneFailed}, none: []string{"its way", "their way", theLast}},
 		"one went, and one failed":         {places: 1, spam: 2, wrong: true, says: []string{"1 message moved to the inbox, 1 waits for room", theLast, oneSent, oneFailed}},
 		"nobody is told":                   {places: 1, spam: 2, quiet: true, says: []string{"1 message moved to the inbox, 1 waits for room"}, none: []string{"its way", "their way"}},
 	} {

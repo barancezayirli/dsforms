@@ -107,7 +107,7 @@ var theDayOf = []struct {
 	}},
 	{"no room at all: a message and a sign-up wait", 0, 0, 0, func(d *dayOfOne, n int) {
 		d.its(0)
-		d.ownersHear("has no messages in its plan.")
+		d.ownersHear("has no submissions in its plan.")
 		d.writes(n, "Contact", "It waited")
 		thanked(d.h.t, "a sign-up", writes(d.h.t, d.h, n+1, "/w/"+d.mark+"-s", chrome, "email=late@"+d.mark+".example"))
 	}},

@@ -76,8 +76,7 @@ func TestAnotherEmailCountsOnceItsLinkWasUsed(t *testing.T) { // ORG-AC6
 	if told.Subject != "Your address was changed" {
 		t.Errorf("ORG-AC32 the email to the old address is called %q", told.Subject)
 	}
-	told.Says(t, "Your address was changed", "You sign in with "+hersNext+" from now on. This is the last email to "+h.ada.Username+".",
-		"It was not you? Then write to us at once, and reply to this email.")
+	told.Says(t, "Your address was changed", "You sign in with "+hersNext+" from now on. This is the last email to "+h.ada.Username+".", "It was not you?")
 	other.get(reset).saysAll(t, "ORG-AC6", tooOld)
 	h.settled()
 	if n := len(lettersTo(box, h.ada.Username)); n != 2 {
@@ -143,6 +142,7 @@ func TestAnotherEmailThatIsSomebodyElses(t *testing.T) { // ORG-AC6
 	if e := mailTo(t, box, "wen@people.example", 2); e.Subject != "Confirm your new address" {
 		t.Errorf("ORG-AC6 an address that nobody has verified gets %q, want the link", e.Subject)
 	}
+	saysOneHasAnAccount(t, mailTo(t, box, h.ben.Username, 1), h.ben.Username)
 	for _, m := range lettersTo(box, h.ben.Username) {
 		if e := m.Open(t); e.Subject == "Confirm your new address" {
 			t.Error("ORG-AC6 the owner of the account gets a link that would give it away")

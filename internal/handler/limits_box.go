@@ -198,7 +198,7 @@ func (a Asking) Released(r Released) map[string]any {
 	case !r.Known || a.organization() == "" || r.Of > 0 && r.Used < r.Of:
 		why += strings.ToUpper(kept[:1]) + kept[1:]
 	case r.Of == 0:
-		why += "But " + a.organization() + " has no messages in its plan, so " + kept
+		why += "But " + a.organization() + " has no submissions in its plan, so " + kept
 	default:
 		why += "But " + a.organization() + " used " + usedUp(month, r.Used, r.Of) + ", so " + kept
 	}
@@ -233,9 +233,9 @@ func stillWaits(r Released) string {
 // said only where it is what was used.
 func usedUp(month string, used, of int) string {
 	if used > of {
-		return "all its messages of " + month
+		return "all its submissions of " + month
 	}
-	return "its " + Counted(of, "message", "messages") + " of " + month
+	return "its " + Counted(of, "submission", "submissions") + " of " + month
 }
 
 // logged says in the log that something of a plan could not be read, and whether it could not.
@@ -431,7 +431,7 @@ func (a Asking) why(months map[string]int, rooms map[string]plan.Room) string {
 	case a.organization() == "" || len(used) == 0:
 		return ""
 	case none:
-		return a.organization() + " has no messages in its plan."
+		return a.organization() + " has no submissions in its plan."
 	}
 	return a.organization() + " used " + strings.Join(used, " and ") + "."
 }

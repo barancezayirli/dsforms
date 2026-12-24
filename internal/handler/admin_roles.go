@@ -103,6 +103,18 @@ var refusals = map[roles.Action]refusal{
 	roles.Send:      {"Nothing was sent.", "send to a waitlist"},
 }
 
+// said is what somebody reads who is a member of the organization named by now, or of none
+// that can be named.
+func (r refusal) said(organization string) string {
+	if organization == "" {
+		return r.notDone
+	}
+	return r.notDone + " You are a member of " + isolate(organization) + " now, and " + onlySome(r.what)
+}
+
+// NotWithPeople is that for what is done with people, by the address of the request.
+func NotWithPeople(path, organization string) string { return ofPeople(path).said(organization) }
+
 // onlySome says who may do something that a member may not.
 func onlySome(what string) string { return "only owners and admins " + what + "." }
 
@@ -115,11 +127,14 @@ var (
 	notInvited     = refusal{"Nobody was invited.", "invite people"}
 	notTakenOut    = refusal{"Nobody was removed.", "remove people"}
 	notChangedRole = refusal{"Nothing was changed.", "change roles"}
+	notTakenBack   = refusal{"Nothing was changed.", "take back invites"}
 )
 
 // ofPeople is which of those a request asks for.
 func ofPeople(path string) refusal {
 	switch {
+	case strings.Contains(path, "/invites/") && strings.HasSuffix(path, "/back"):
+		return notTakenBack
 	case strings.Contains(path, "/invite"):
 		return notInvited
 	case strings.HasSuffix(path, "/remove"):
@@ -169,11 +184,7 @@ func (b *Base) turnAway(w http.ResponseWriter, r *http.Request, a roles.Action) 
 	case a == roles.Delete && b.section(r) == "waitlists":
 		said = notRemoved
 	}
-	words := said.notDone
-	if name != "" {
-		words += " You are a member of " + isolate(name) + " now, and " + onlySome(said.what)
-	}
-	b.tell(w, refusedNotice, words)
+	b.tell(w, refusedNotice, said.said(name))
 	http.Redirect(w, r, b.cameFrom(r), http.StatusSeeOther)
 }
 

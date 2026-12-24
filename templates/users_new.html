@@ -8,7 +8,7 @@
 <form class="stack narrow" method="POST" action="{{$.Root}}/admin/users/new">
   <div class="card">
     {{template "field" (dict "Name" "username" "Label" "User name" "Value" .FormUsername "Required" true "Autofocus" .NameFocus "Autocomplete" "username" "Error" (.At "username"))}}
-    {{template "field" (dict "Name" "password" "Label" "Password" "Type" "password" "Required" true "Autofocus" (.First "password") "Autocomplete" "new-password" "Strength" minPassword "Hint" (print "At least " minPassword " characters. They can change it later.") "Error" (.At "password"))}}
+    {{template "field" (dict "Name" "password" "Label" "Password" "Type" "password" "Required" true "Autofocus" (.First "password") "Autocomplete" "new-password" "Strength" minPassword "Hint" (print passwordHint " They can change it later.") "Error" (.At "password"))}}
     {{template "field" (dict "Name" "confirm_password" "Label" "The same password again" "Type" "password" "Required" true "Autofocus" (.First "confirm_password") "Autocomplete" "new-password" "Error" (.At "confirm_password"))}}
   </div>
   <div class="cluster">

@@ -205,7 +205,7 @@ func TestTheBoxOfWhatWaits(t *testing.T) { // ORG-AC20, ORG-R13, ORG-D3, limit.w
 		"some of one form": {
 			days: []store.WaitingDay{day("f", "", "2026-12-20", "2027-01-20", 18), day("f", "", "2026-12-21", "2027-01-21", 24)},
 			now:  "2026-12-22T09:00:00Z", months: december, mail: true,
-			says: []string{`^42 messages are waiting`, `Boxworks used its 1,000 messages of December`, `\bJanuary 20\b`, `(?i)\bemails?\b`},
+			says: []string{`^42 messages are waiting`, `Boxworks used its 1,000 submissions of December`, `\bJanuary 20\b`, `(?i)\bemails?\b`},
 			none: []string{`sign-up`, goesSoon.String(), `January 21`},
 		},
 		"no email goes out in this plan": {
@@ -221,7 +221,7 @@ func TestTheBoxOfWhatWaits(t *testing.T) { // ORG-AC20, ORG-R13, ORG-D3, limit.w
 		"sign-ups alone": {
 			days: []store.WaitingDay{day("", "w", "2026-12-18", "2027-01-18", 7)},
 			now:  "2026-12-22T09:00:00Z", months: december, mail: true,
-			says: []string{`^7 sign-ups are waiting`, `Boxworks used its 1,000 messages of December`, `\bJanuary 18\b`}, none: []string{`7 messages`},
+			says: []string{`^7 sign-ups are waiting`, `Boxworks used its 1,000 submissions of December`, `\bJanuary 18\b`}, none: []string{`7 messages`},
 		},
 		"both kinds, a thousand": {
 			days: []store.WaitingDay{day("", "w", "2026-12-18", "2027-01-18", 1), day("f", "", "2026-12-19", "2027-01-19", 1234)},
@@ -231,7 +231,7 @@ func TestTheBoxOfWhatWaits(t *testing.T) { // ORG-AC20, ORG-R13, ORG-D3, limit.w
 		"a new month, nearly empty": {
 			days: []store.WaitingDay{day("f", "", "2026-12-20", "2027-01-20", 42)},
 			now:  "2027-01-02T09:00:00Z", months: map[string][2]int{"2026-12": {1000, 1000}, "2027-01": {3, 1000}},
-			says: []string{`^42 messages are waiting`, `1,000 messages of December`, freesNone.String()}, none: []string{`messages of January`},
+			says: []string{`^42 messages are waiting`, `1,000 submissions of December`, freesNone.String()}, none: []string{`submissions of January`},
 		},
 		"of two months": {
 			days: []store.WaitingDay{day("f", "", "2026-12-30", "2027-01-30", 5), day("f", "", "2027-01-09", "2027-02-09", 6)},
@@ -241,7 +241,7 @@ func TestTheBoxOfWhatWaits(t *testing.T) { // ORG-AC20, ORG-R13, ORG-D3, limit.w
 		"given back in January, though they came in December": {
 			days: []store.WaitingDay{day("f", "", "2026-12-10", "2027-02-03", 2)},
 			now:  "2027-01-05T09:00:00Z", months: map[string][2]int{"2026-12": {4, 1000}, "2027-01": {1000, 1000}},
-			says: []string{`1,000 messages of January`, `\bFebruary 3\b`}, none: []string{`\bDecember\b`},
+			says: []string{`1,000 submissions of January`, `\bFebruary 3\b`}, none: []string{`\bDecember\b`},
 		},
 		"with room, as the plan could not be read when they came": {
 			days: []store.WaitingDay{day("f", "", "2026-12-20", "2027-01-20", 2)},
@@ -289,7 +289,7 @@ func TestWhatWaitsReadsAsEnglish(t *testing.T) { // ORG-AC20, ORG-R13, ORG-D3, l
 	t.Parallel()
 	full := map[string][2]int{"2026-12": {1000, 1000}, "2027-01": {1000, 1000}}
 	const (
-		december = " Boxworks used its 1,000 messages of December."
+		december = " Boxworks used its 1,000 submissions of December."
 		old      = december + " A new month does not free the old ones."
 		theOne   = december + " A new month does not free the old one."
 	)
@@ -318,22 +318,22 @@ func TestWhatWaitsReadsAsEnglish(t *testing.T) { // ORG-AC20, ORG-R13, ORG-D3, l
 		{"one message", []store.WaitingDay{message("2027-01-20", 1)}, "2026-12-22", full, true,
 			"1 message waits It moves to the inbox when there is more room, and the email you missed is sent. It is deleted on January 20." + december},
 		{"more came than the plan has now", []store.WaitingDay{message("2027-01-20", 2)}, "2026-12-22", map[string][2]int{"2026-12": {1204, 1000}}, false,
-			"2 messages are waiting They move to the inbox when there is more room. The first is deleted on January 20. Boxworks used all its messages of December."},
+			"2 messages are waiting They move to the inbox when there is more room. The first is deleted on January 20. Boxworks used all its submissions of December."},
 		{"more came in one of two months", []store.WaitingDay{message("2027-01-30", 2), message("2027-02-03", 5)}, "2027-01-05", map[string][2]int{"2026-12": {1204, 1000}, "2027-01": {1000, 1000}}, false,
 			"7 messages are waiting They move to the inbox when there is more room. The first is deleted on January 30. " +
-				"Boxworks used all its messages of December and its 1,000 messages of January. A new month does not free the old ones."},
+				"Boxworks used all its submissions of December and its 1,000 submissions of January. A new month does not free the old ones."},
 		{"none in the plan, of two months", []store.WaitingDay{message("2027-01-30", 2), message("2027-02-03", 5)}, "2027-01-05", map[string][2]int{"2026-12": {1000, 0}, "2027-01": {0, 0}}, false,
 			"7 messages are waiting They move to the inbox when there is more room. The first is deleted on January 30. " +
-				"Boxworks has no messages in its plan. A new month does not free the old ones."},
+				"Boxworks has no submissions in its plan. A new month does not free the old ones."},
 		{"from the last day of a short month", []store.WaitingDay{message("2027-03-31", 2)}, "2027-03-01", map[string][2]int{"2027-02": {1, 1}, "2027-03": {0, 1}}, false,
-			"2 messages are waiting They move to the inbox when there is more room. The first is deleted on March 31. Boxworks used its 1 message of February. A new month does not free the old ones."},
+			"2 messages are waiting They move to the inbox when there is more room. The first is deleted on March 31. Boxworks used its 1 submission of February. A new month does not free the old ones."},
 		{"one message, soon", []store.WaitingDay{message("2027-01-10", 1)}, "2027-01-05", full, false,
 			"1 message waits It moves to the inbox when there is more room. It is deleted in 5 days." + theOne},
 		{"one message, tomorrow", []store.WaitingDay{message("2027-01-10", 1)}, "2027-01-09", nil, false,
 			"1 message waits It moves to the inbox when there is more room. It is deleted tomorrow. A new month does not free the old one."},
 		{"one is old, and more are not", []store.WaitingDay{message("2027-01-30", 1), message("2027-02-03", 5)}, "2027-01-05", full, false,
 			"6 messages are waiting They move to the inbox when there is more room. The first is deleted on January 30. " +
-				"Boxworks used its 1,000 messages of December and its 1,000 messages of January. A new month does not free the old one."},
+				"Boxworks used its 1,000 submissions of December and its 1,000 submissions of January. A new month does not free the old one."},
 		{"sign-ups", []store.WaitingDay{signUp("2027-01-18", 7)}, "2026-12-22", full, true,
 			"7 sign-ups are waiting The 7 people got their place in line. You see them when there is more room, and they get their email. The first is deleted on January 18." + december},
 		{"sign-ups, with no emails in the plan, and some go soon", []store.WaitingDay{signUp("2027-01-10", 2), signUp("2027-01-18", 5)}, "2027-01-08", full, false,
@@ -394,13 +394,13 @@ func TestWhatWasGivenBackReadsAsEnglish(t *testing.T) { // ORG-AC21, ORG-R14, li
 		"two of them took places": {Released{In: 3, Took: 2, Waiting: 1, Of: 1000, Used: 1000, Known: true},
 			"3 messages moved to the inbox, 1 waits for room 2 of them took the last places of December. The one that waits is kept until January 22."},
 		"one waits": {Released{Waiting: 1, Of: 1000, Used: 1000, Known: true},
-			"This message waits for room It is not spam any more. But Boxworks used its 1,000 messages of December, so it is kept until January 22 and moves to the inbox" + again},
+			"This message waits for room It is not spam any more. But Boxworks used its 1,000 submissions of December, so it is kept until January 22 and moves to the inbox" + again},
 		"three wait, in a plan of one": {Released{Waiting: 3, Of: 1, Used: 1, Known: true},
-			"3 messages wait for room They are not spam any more. But Boxworks used its 1 message of December, so they are kept until January 22 and move to the inbox" + again},
+			"3 messages wait for room They are not spam any more. But Boxworks used its 1 submission of December, so they are kept until January 22 and move to the inbox" + again},
 		"more came than the plan has now": {Released{Waiting: 1, Of: 1000, Used: 1204, Known: true},
-			"This message waits for room It is not spam any more. But Boxworks used all its messages of December, so it is kept until January 22 and moves to the inbox" + again},
+			"This message waits for room It is not spam any more. But Boxworks used all its submissions of December, so it is kept until January 22 and moves to the inbox" + again},
 		"no messages in the plan": {Released{Waiting: 1, Known: true},
-			"This message waits for room It is not spam any more. But Boxworks has no messages in its plan, so it is kept until January 22 and moves to the inbox" + again},
+			"This message waits for room It is not spam any more. But Boxworks has no submissions in its plan, so it is kept until January 22 and moves to the inbox" + again},
 		"the plan has room by now":   {Released{Waiting: 1, Of: 2000, Used: 1000, Known: true}, "This message waits for room" + plain},
 		"the plan could not be read": {Released{Waiting: 1}, "This message waits for room" + plain},
 	} {

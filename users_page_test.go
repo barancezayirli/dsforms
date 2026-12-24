@@ -18,7 +18,7 @@ const (
 	nameTaken  = "There is already a user with this name."
 	tooShort   = "Too short. Use at least 12 characters."
 	tooLong    = "Password is too long. Use at most 72 characters; accented letters and emoji count as more than one."
-	notTheSame = "Passwords do not match."
+	notTheSame = "The two passwords are not the same."
 	notCurrent = "This is not your current password."
 )
 

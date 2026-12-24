@@ -308,7 +308,7 @@ func TestADayOfSignUpsFillsNoMailbox(t *testing.T) { // ORG-AC7, ORG-AC34
 // signsOut presses the button of the app.
 func (v *visitor) signsOut() {
 	v.t.Helper()
-	v.press(v.get(v.root+"/admin/forms"), "Log out", nil)
+	v.press(v.get(v.root+"/admin/forms"), "Sign out", nil)
 	if reachesApp(v) {
 		v.t.Fatal("whoever signed out is in")
 	}

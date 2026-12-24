@@ -173,7 +173,7 @@ func TestAnotherNameIsForOwnersAndAdmins(t *testing.T) { // ORG-AC8, ORG-AC12
 	must(t, a, http.StatusOK)
 	areNow(t, "ORG-AC8 the name by an admin, which another has too", name(), "Boxworks zz-box")
 	h.becomes(h.mia, h.acme, roles.Member)
-	mia.sendsTo("/organization", url.Values{"name": {"Hers"}}).saysAll(t, "ORG-AC12", "Nothing was changed.")
+	mia.sendsTo("/organization", url.Values{"name": {"Hers"}}).saysAll(t, "ORG-AC12", "Nothing was changed.", "only owners and admins change the name.")
 	areNow(t, "ORG-AC12 the name by a member", name(), "Boxworks zz-box")
 	if o, err := h.main.Organization(h.box); err != nil || o.Name != "Boxworks zz-box" {
 		t.Errorf("ORG-AC9 the other one is %q, %v", o.Name, err)
@@ -215,8 +215,7 @@ func TestASecondFreeOneIsRefusedWithAReason(t *testing.T) { // ORG-AC35, ORG-D11
 	// Whoever is in some that others made has none that is free, and makes one.
 	mia := h.as(h.mia, h.acme)
 	page := mia.at("/organizations/new")
-	page.saysAll(t, "ORG-AC35", "New organization", "Its forms and people are kept apart from your other ones.")
-	page.saysNone(t, "ORG-AC35", "plan")
+	page.saysAll(t, "ORG-AC35", "New organization", "Its forms, people and plan are kept apart from your other ones.")
 	made := mia.lands(mia.press(page, "Create organization", typing{"Name": "Mia's own"}))
 	must(t, made, http.StatusOK).saysAll(t, "ORG-AC35", "Mia's own")
 	areNow(t, "ORG-AC35 what she is in", h.organizationsOf(h.mia), []string{"Acme zz-acme", "Boxworks zz-box", "Mia's own"})
@@ -552,7 +551,7 @@ func TestAnAppsQuestionComesBackAfterTheSignIn(t *testing.T) { // ORG-AC10
 	const question = "/oauth/authorize?client_id=zz&state=a%26b"
 	v := h.browser()
 	page := must(t, v.get("/admin/login?next="+url.QueryEscape(question)), http.StatusOK)
-	if a := v.press(page, "Log in", typing{"Email": h.mia.Username, "Password": theirPassphrase}); a.to != question {
+	if a := v.press(page, "Sign in", typing{"Email": h.mia.Username, "Password": theirPassphrase}); a.to != question {
 		t.Errorf("ORG-AC10 signed in, the browser is sent to %q, want back to the question", a.to)
 	}
 }

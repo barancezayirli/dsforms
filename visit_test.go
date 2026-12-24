@@ -492,6 +492,11 @@ func TestAnAddressThatDoesNotExist(t *testing.T) {
 			if a.status != http.StatusNotFound || !strings.Contains(a.words, "Page not found") {
 				t.Errorf("GRD-AC25 %s at %s: %d %.120q, want 404 and \"Page not found\"", who, path, a.status, a.words)
 			}
+			for _, words := range []string{"That page does not exist, or the form endpoint has been deleted.", "Back to the admin"} {
+				if !strings.Contains(a.words, words) {
+					t.Errorf("GRD-AC25 %s at %s: the page of an install does not say %q: %q", who, path, words, a.words)
+				}
+			}
 			for _, bit := range []string{"zz-marker", "alert(1)", "bold"} {
 				if strings.Contains(a.body, bit) {
 					t.Errorf("GRD-AC25 %s at %s: the page has %q of the address", who, path, bit)

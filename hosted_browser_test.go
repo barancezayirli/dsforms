@@ -316,7 +316,7 @@ func (v *visitor) signsUp(email, password string) answer {
 // signsIn fills in the sign-in page of the service, and gives the answer to it.
 func (v *visitor) signsIn(email, password string) answer {
 	v.t.Helper()
-	return v.press(must(v.t, v.get(v.root+"/admin/login"), http.StatusOK), "Log in", typing{"Email": email, "Password": password})
+	return v.press(must(v.t, v.get(v.root+"/admin/login"), http.StatusOK), "Sign in", typing{"Email": email, "Password": password})
 }
 
 // getsIn says whether somebody signs in with this password, from a computer of their own, and
@@ -432,7 +432,7 @@ func inNone(t *testing.T, item string, a answer) {
 	if a.status != http.StatusOK || !strings.Contains(strings.ToLower(a.reads()), "organization") || len(strings.Fields(a.reads())) > 30 {
 		t.Errorf("%s who is in no organization gets %d at %s, %.400q; want one short sentence that says so", item, a.status, a.path, a.reads())
 	}
-	if a.buttonOf("Sign out") == nil && a.buttonOf("Log out") == nil {
+	if a.buttonOf("Sign out") == nil {
 		t.Errorf("%s who is in no organization has no way to sign out at %s", item, a.path)
 	}
 }

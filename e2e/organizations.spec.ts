@@ -79,7 +79,7 @@ test('ORG-AC35: another organization, as it is drawn', async ({ as, hosted }) =>
   const page = await as(ada);
   await page.goto(hosted.at('Acme', '/admin/organizations/new'));
   await heading(page, 'New organization');
-  await expect(main(page)).toContainText('Its forms and people are kept apart from your other ones.');
+  await expect(main(page)).toContainText('Its forms, people and plan are kept apart from your other ones.');
   await field(page, 'Name').fill('North Studio');
   await button(page, 'Create organization').click();
   await expect(switcher(page).locator('summary')).toContainText('North Studio');
@@ -737,10 +737,10 @@ test('ORG-AC11, org.accept.other: an invite for another account, and who is in i
   await says(page, `It was sent to ${jon}. You are signed in as ${ben}.`);
   await button(page, 'Sign out and use the other account').click();
   await says(page, jon);
-  if (!(await button(page, 'Log in').isVisible())) await main(page).getByRole('link', { name: 'Sign in' }).click();
+  if (!(await button(page, 'Sign in').isVisible())) await main(page).getByRole('link', { name: 'Sign in' }).click();
   await field(page, 'Email').fill(jon);
   await field(page, 'Password').fill(passphrase);
-  await button(page, 'Log in').click();
+  await button(page, 'Sign in').click();
   await says(page, 'Join Acme?');
   await button(page, 'Join').click();
   await expect(page).toHaveURL(new RegExp(`${hosted.at('Acme')}$`));
@@ -828,7 +828,7 @@ test.describe('without a script', () => {
 /** Sentences of these pages that no browser comes to, each with why. The Go tests of the pages ask for each. */
 const unseen: Record<string, string> = Object.fromEntries(Object.entries({
   'what a page is told when a database fails, or a write comes between its question and its own write': [
-    'Your changes were not saved. Try again.', 'Nobody was invited.', 'Nothing was changed.',
+    'Your changes were not saved. Try again.',
     'address could not be taken off', 'yet. Change it on each form.', 'Something went wrong',
   ],
   'an invite of days ago, for which the clock would have to be another': ['days ago'],
@@ -986,11 +986,21 @@ test.describe('the whole way through', () => {
     await look(page, 'This invite is for someone else');
     await button(page, 'Sign out and use the other account').click();
     await look(page, 'to join.');
-    if (!(await button(page, 'Log in').isVisible())) await main(page).getByRole('link', { name: 'Sign in' }).click();
+    if (!(await button(page, 'Sign in').isVisible())) await main(page).getByRole('link', { name: 'Sign in' }).click();
     await field(page, 'Email').fill(jon);
     await field(page, 'Password').fill(passphrase);
-    await button(page, 'Log in').click();
+    await button(page, 'Sign in').click();
     await look(page, 'You are signed in as');
+    // He is in none: where he names his first, the invite stands too, and he reads when the service is not open.
+    const invite = page.url();
+    await page.goto('/admin');
+    await look(page, 'See the invite');
+    hosted.isOpen(false);
+    await field(page, 'Name').fill('Harbour');
+    await button(page, 'Create organization').click();
+    await look(page, "Formward isn't open for new accounts yet.");
+    hosted.isOpen(true);
+    await page.goto(invite);
     for (const email of [ben, ivy, mia]) hosted.fills('Acme', email);
     await button(page, 'Join').click();
     await look(page, 'has no free place');
@@ -1004,7 +1014,7 @@ test.describe('the whole way through', () => {
     await look(page, 'This invite no longer works');
 
     await owner.goto(hosted.at('Acme', '/admin/organizations/new'));
-    await look(owner, 'Its forms and people are kept apart from your other ones.');
+    await look(owner, 'Its forms, people and plan are kept apart from your other ones.');
     await field(owner, 'Name').fill('Second');
     await button(owner, 'Create organization').click();
     await look(owner, 'Second');

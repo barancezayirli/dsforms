@@ -106,7 +106,7 @@ test('ORG-AC4: a new password, each state of it as it is drawn', async ({ page, 
   await main(page).getByRole('link', { name: 'Sign in' }).click();
   await field(page, 'Email').fill(ada);
   await field(page, 'Password').fill(chosen);
-  await button(page, 'Log in').click();
+  await button(page, 'Sign in').click();
   await expect(page).toHaveURL(new RegExp(hosted.at('Acme')));
 
   await page.goto(link);
@@ -141,7 +141,7 @@ test('ORG-AC5: a wrong password, as whoever signs in sees it', async ({ page }) 
   await page.goto('/admin/login');
   await field(page, 'Email').fill(ada);
   await field(page, 'Password').fill('a passphrase that is wrong');
-  await button(page, 'Log in').click();
+  await button(page, 'Sign in').click();
   for (const words of ['Invalid email or password.', 'Just signed up? Open the link in our email first.']) await expect(main(page)).toContainText(words);
 });
 
@@ -151,7 +151,7 @@ test('ORG-AC7: too many tries, as whoever waits sees it', async ({ page, allowSt
     await page.goto('/admin/login');
     await field(page, 'Email').fill(ada);
     await field(page, 'Password').fill('a passphrase that is wrong');
-    const [answer] = await Promise.all([page.waitForResponse((r) => r.request().method() === 'POST'), button(page, 'Log in').click()]);
+    const [answer] = await Promise.all([page.waitForResponse((r) => r.request().method() === 'POST'), button(page, 'Sign in').click()]);
     await page.waitForLoadState();
     if (answer.status() === 429) break;
   }
@@ -309,6 +309,19 @@ test('GRD-R11, ORG-AC34: every page, form and sentence that only the service has
   await page.goto(older);
   await state();
 
+  // The same link where nobody signed up: its button leads to the form, with what to do there. And the service before it is open.
+  const stranger = await (await browser.newContext({ baseURL: hosted.url })).newPage();
+  await stranger.goto(older);
+  await button(stranger, 'Send a new link').click();
+  await expect(main(stranger)).toContainText('Fill this in again with the same email, and we send you a new link.');
+  await look('signup.html', stranger);
+  hosted.isOpen(false);
+  await stranger.goto('/signup');
+  await expect(main(stranger)).toContainText("Formward isn't open for new accounts yet.");
+  await look('account_state.html', stranger);
+  hosted.isOpen(true);
+  await stranger.context().close();
+
   // Two tabs that sign up: the older one is not the sign-up that this browser waits for.
   const twice = await browser.newContext({ baseURL: hosted.url });
   const [first, second] = [await twice.newPage(), await twice.newPage()];
@@ -324,7 +337,7 @@ test('GRD-R11, ORG-AC34: every page, form and sentence that only the service has
   await look('login.html');
   await field(page, 'Email').fill(ada);
   await field(page, 'Password').fill('a passphrase that is wrong');
-  await button(page, 'Log in').click();
+  await button(page, 'Sign in').click();
   await look('login.html');
   await page.goto('/forgot');
   await look('forgot.html');
@@ -351,7 +364,13 @@ test('GRD-R11, ORG-AC34: every page, form and sentence that only the service has
   await page.goto('/admin/login');
   await field(page, 'Email').fill(ada);
   await field(page, 'Password').fill(chosen);
-  await button(page, 'Log in').click();
+  await button(page, 'Sign in').click();
+  // Whoever is signed in and meets the service before it is open is led Home.
+  hosted.isOpen(false);
+  await page.goto('/signup');
+  await expect(main(page).getByRole('link', { name: 'Back to Home' })).toBeVisible();
+  await state();
+  hosted.isOpen(true);
   await page.goto(hosted.at('Acme', '/admin/account'));
   await look('account.html');
   await sentAsItIs(page);
@@ -391,6 +410,14 @@ test('GRD-R11, ORG-AC34: every page, form and sentence that only the service has
   await button(page, 'Send the link').click();
   await look('forgot.html');
   await mail.stop();
+  const account = hosted.at('Acme', '/admin/account');
+  await page.goto(account);
+  await asksForAnotherEmail(page, 'late@example.com', chosen);
+  await expect(async () => {
+    if (!(await wordsOn(page)).includes('could not be sent')) await page.goto(account);
+    expect(await wordsOn(page)).toContain('could not be sent');
+  }).toPass({ timeout: 15_000 });
+  await look('account.html');
   await sendsTheSignUp(page, 'another@example.com');
   await heading(page, 'The email was not sent');
   await state();
