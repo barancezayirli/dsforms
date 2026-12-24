@@ -9,6 +9,15 @@ The commits with `Tests: T17`. No stubs, no skips: all is seen from outside. Red
 | AC36: by keyboard, without scripts | `e2e/notify.spec.ts` |
 | AC36, AC33: each new state, its widths, colours and drawing | `e2e/support/service-pages.ts` |
 
+After the review, one round (gone over against a rough build that makes them green):
+
+| Item | Tests |
+|---|---|
+| AC36, R20, AC2, AC11, AC14: which spellings are one mailbox | `hosted_notify_letters_test.go`, and a test each in `internal/service/accounts_test.go`, `internal/store/telling_test.go`, `internal/hosted/people_test.go` and `tabs_test.go` |
+| E17: links of a day, by organization and by person | `hosted_notify_many_test.go` |
+| R16: what a page promises of emails | `hosted_notify_box_test.go` |
+| AC36, AC31: whose an address is, when a link is out, whom saving waits for, an address in part, a restore | `hosted_notify_out_test.go` |
+
 ## For the builder
 
 - The table is `notice_addresses` in the main database (tests rename or look for it). Routes and method names are yours. The link's page is taken to be `account_state.html`.
@@ -23,11 +32,14 @@ The commits with `Tests: T17`. No stubs, no skips: all is seen from outside. Red
 
 - Before any link went, or after the mail server refused it, the page says "<address> gets no emails yet." without "We sent a link", and its button is "Send the link". After "Send the link again" it says "We sent a link to <address>.".
 - After seven days the page says "Ask <organization> to send it again." A used or older link is only held to "This link is too old".
+- Capitals A to Z are one with their small letters, before the "@" and in the domain. In a domain any letter is one with its small letter, but for U+0130: its small form is two signs (UTS 46), so that is another domain, and `readEmail` keeps it apart too.
+- Links have counts of their own: 20 a day of one organization and of one person, and none of them is an invite.
+- Where several messages are spoken of at once, the oldest says whether an email is promised. A chat that is told of them is promised whatever is so of the email.
+- A link that the mail server may have taken is out. One that was kept and never handed over is not, but works if it did arrive.
 - A text that is not one address gets nothing. A name at the mail server itself, such as "postmaster", is a stranger's.
 
 ## Not pinned
 
 - What the notice of saving says when the email goes after the answer and fails, as an invite's does. The settings have to be right afterwards.
-- Whether saving again sends a new link while one waits, and whether confirmations count toward the three of one organization.
-- The box over waiting messages, which promises the missed emails: it would be untrue for an address without a yes. Asked in the report.
+- Whether confirmations count toward the three of one organization.
 - A tool that sets a form's address: there is none.

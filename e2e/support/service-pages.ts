@@ -547,6 +547,7 @@ export const ofTheService: ServiceState[] = [
   // An address outside of the organization (T17): it says yes before a message goes to it.
   { name: 'form settings, an address that has not said yes', template: 'form_edit.html', who: owner, path: at(`/admin/forms/${form.id}/edit`), drawn: 'form.notify.waits', act: (here) => asksStranger(here) },
   { name: 'form settings, an address that no link has gone to', template: 'form_edit.html', who: owner, path: at('/admin/forms/tells-1/edit'), drawn: words('form.notify.waits'), holds: tells(stranger), act: ({ page }) => notice(page, 'gets no emails yet') },
+  { name: 'form settings, an address that no link can go to', template: 'form_edit.html', who: owner, path: at('/admin/forms/tells-1/edit'), drawn: words('form.notify.waits'), holds: tells('sales@lind'), act: ({ page }) => notice(page, 'No email can be sent to this address. Check that it is written in full.') },
   { name: 'form settings, an address that got its emails for today', template: 'form_edit.html', who: owner, path: at(`/admin/forms/${form.id}/edit`), drawn: words('form.notify.waits'), act: async (here) => {
     await saysWhere(here.page, here.hosted);
     for (const said of [`We sent a link to ${stranger}.`, `We sent a link to ${stranger}.`, 'This address got its emails for today. Try again tomorrow.']) {

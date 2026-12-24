@@ -61,6 +61,29 @@ func TestInvitesToOneAddressAreSlowed(t *testing.T) { // ORG-AC11, ORG-D17
 	p.says("POST", "/forgot", map[string][]string{"email": {to}}, 200, "Check your email")
 }
 
+// TestTheInvitesOfOneAddressAreNoneOfAnother that is written alike: what one uses up is not
+// taken from the other, and capitals make no new one.
+func TestTheInvitesOfOneAddressAreNoneOfAnother(t *testing.T) { // ORG-AC11, ORG-D17, ORG-R20
+	t.Parallel()
+	const to = "mike@think.example"
+	for what, twin := range map[string]string{"the sign for kelvin": "mi\u212Ae@think.example", "a Turkish I": "m\u0130ke@think.example",
+		"a Turkish I in the domain": "mike@th\u0130nk.example"} {
+		t.Run(what, func(t *testing.T) {
+			t.Parallel()
+			p := open(t)
+			for i := range atOnceToOne {
+				p.invited("one to "+twin, fmt.Sprint("org", i), fmt.Sprint("person", i), twin, true)
+			}
+			p.invited("one more to "+twin, "org9", "person9", twin, false)
+			for i := range atOnceToOne {
+				p.invited("one to "+to, fmt.Sprint("org", i), fmt.Sprint("person", i), to, true)
+			}
+			p.invited("one more in capitals", "org9", "person9", "MIKE@THINK.example", false)
+			p.invited("one more with the sign for kelvin in the domain", "org9", "person9", "mike@thin\u212A.example", false)
+		})
+	}
+}
+
 func TestInvitesOfADayAreCounted(t *testing.T) { // ORG-AC11, ORG-D17
 	t.Parallel()
 	for what, who := range map[string]func(i int) (organization, by string){

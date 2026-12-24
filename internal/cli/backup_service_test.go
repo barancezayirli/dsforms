@@ -187,7 +187,7 @@ func TestNothingInACopyLetsAnybodyIn(t *testing.T) { // ORG-AC31, ORG-R19
 	_, err = o.Join(join, o.mia.ID)
 	o.must(err)
 	o.must(o.RemoveMember(o.box, o.mia.ID, o.ada.ID))
-	// A yes is kept; the link that works is not, and is tested where it is sent.
+	// A yes is kept; the link that works is not (TestACopyHasNoLinkThatSaysYes).
 	asked, err := o.NewNoticeLink(o.box, "sales@people.example", then.Add(time.Hour), false, func() (func(), bool) { return func() {}, true })
 	o.must(err)
 	_, _, err = o.SayYes(asked.Secret)
@@ -244,6 +244,34 @@ func TestNothingInACopyLetsAnybodyIn(t *testing.T) { // ORG-AC31, ORG-R19
 	if diff := differs(was, o.kept(o.main())); diff != "" {
 		t.Errorf("ORG-AC31 the service itself lost something by it:\n%s", diff)
 	}
+}
+
+// TestACopyHasNoLinkThatSaysYes: the row of the address is there, and nothing of the link that
+// was sent to it, not even where it once was.
+func TestACopyHasNoLinkThatSaysYes(t *testing.T) { // ORG-AC31, ORG-AC36, ORG-R19
+	o := newOffices(t)
+	asked, err := o.NewNoticeLink(o.box, "sales@people.example", then.Add(time.Hour), false, func() (func(), bool) { return func() {}, true })
+	o.must(err)
+	rows := o.kept(o.main())["notice_addresses"]
+	if len(rows) != 1 || rows[0]["link_hash"] == "" {
+		t.Fatalf("the rows of the addresses are %v, want one with a link", rows)
+	}
+	folder := o.copies()
+	if rows := o.kept(filepath.Join(folder, "service.db"))["notice_addresses"]; len(rows) != 1 || rows[0]["email"] != "sales@people.example" {
+		t.Errorf("ORG-AC31 of the address the copy has %v", rows)
+	}
+	o.must(filepath.WalkDir(folder, func(path string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() {
+			return err
+		}
+		content, err := os.ReadFile(path)
+		for what, secret := range map[string]string{"the link": asked.Secret, "its hash": rows[0]["link_hash"]} {
+			if strings.Contains(string(content), secret) {
+				t.Errorf("ORG-AC31 %s is still to be read in %s", what, filepath.Base(path))
+			}
+		}
+		return err
+	}))
 }
 
 // exception is one of Boxworks for so many messages.

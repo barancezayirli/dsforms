@@ -105,6 +105,22 @@ func (x *tabs) signedInNow() bool {
 
 func filledIn() url.Values { return url.Values{"password": {password}, "terms": {"on"}} }
 
+// TestAnInviteIsNotForWhoeverIsWrittenAlike: their page says that it is for someone else, and
+// that of whom it was sent to, in capitals, asks whether to join.
+func TestAnInviteIsNotForWhoeverIsWrittenAlike(t *testing.T) { // ORG-AC11, ORG-R20
+	t.Parallel()
+	x := newTabs(t)
+	link := x.link(x.id, "SUSI.ken@think.example")
+	for _, twin := range []string{"susi.\u212Aen@think.example", "\u017Fusi.ken@think.example"} {
+		x.become(x.account(twin))
+		x.then(link, nil, 302, "")
+		x.then("/invite", nil, 200, "This invite is for someone else")
+	}
+	x.become(x.account("susi.ken@think.example"))
+	x.then(link, nil, 302, "")
+	x.then("/invite", nil, 200, "Join Acme?")
+}
+
 // TestTheOlderOfTwoTabsDoesWhatItShows, whichever button is pressed, and so does the newer one after it.
 func TestTheOlderOfTwoTabsDoesWhatItShows(t *testing.T) { // C1, ORG-AC11
 	t.Parallel()

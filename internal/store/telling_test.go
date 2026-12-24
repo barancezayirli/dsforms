@@ -98,3 +98,37 @@ func TestNewMessagesStopGoingToOneMailbox(t *testing.T) { // ORG-AC14
 		}
 	}
 }
+
+// TestNewMessagesStopForNobodyWrittenAlike: a letter whose capital or small letter is one of
+// another alphabet is another person's, as for the accounts (capitals_test.go). In a domain every
+// letter has its small one.
+func TestNewMessagesStopForNobodyWrittenAlike(t *testing.T) { // ORG-AC14, ORG-R20
+	t.Parallel()
+	const hers = "susi.ken@b\u00fccher.example"
+	s := mustNew(t)
+	for id, to := range map[string]string{"plain": hers, "capitals": "SUSI.KEN@B\u00dcCHER.example", "kelvin": "susi.\u212Aen@b\u00fccher.example",
+		"long-s": "\u017Fusi.ken@b\u00fccher.example", "turkish": "sus\u0130.ken@b\u00fccher.example"} {
+		if err := s.CreateForm(Form{ID: id, Name: id, EmailTo: to}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, ask := range []func(string) ([]Form, error){s.FormsTelling, s.StopTelling} { // in this order
+		forms, err := ask(hers)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var ids []string
+		for _, f := range forms {
+			ids = append(ids, f.ID)
+		}
+		slices.Sort(ids)
+		if want := []string{"capitals", "plain"}; !slices.Equal(ids, want) {
+			t.Errorf("ORG-AC14 the forms that write to %s are %q, want %q", hers, ids, want)
+		}
+	}
+	for _, f := range everyForm(t, s) {
+		if gone := f.EmailTo == ""; gone != (f.ID == "plain" || f.ID == "capitals") {
+			t.Errorf("ORG-AC14 once %s is out the form %q writes to %q", hers, f.ID, f.EmailTo)
+		}
+	}
+}
