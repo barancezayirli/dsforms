@@ -12,7 +12,7 @@ for p in 18093 18094; do if lsof -tiTCP:$p -sTCP:LISTEN >/dev/null; then echo "p
 out=$(mktemp -d); git -C "$root" archive "$base" | tar x -C "$out"
 cd "$out"; git apply "$here/app.patch"; cat "$here/../formward.css" >> static/app.css
 cp -R "$here/gen" gen; cp -R "$here/pictures" skimg; mkdir -p sk
-(cd gen && for n in 2 3 4 5 6 7; do python3 b$n.py; done && python3 index.py)
+(cd gen && for n in 2 3 4 5 6 7 8; do python3 b$n.py; done && python3 index.py)
 go build -o sketch .
 start() { # port, database, hosted
   SKETCH_HOSTED=$3 LISTEN_ADDR=127.0.0.1:$1 BASE_URL=http://127.0.0.1:$1 DB_PATH="$out/$2" SECRET_KEY=sketch-only-not-a-real-secret-000 \

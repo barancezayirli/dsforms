@@ -131,6 +131,19 @@ What batch 2 left out (spec organizations, D18). Until there are payments, a lim
 | `form.notify` | A form's address that has not said yes yet; on a phone the button stands under the text | waits | hosted | new | F13 |
 | `confirm.link.notify` | Emails about new messages, for somebody outside of the organization | the question, after the yes | hosted | new | F13 |
 
+## Batch 8: extras and the payment itself
+
+Status: Draft. What batch 2 left out or drew otherwise. Plans, extras and prices are read from Stripe, and a card is typed on Stripe's page only. Names, prices and numbers in the pictures are made up.
+
+| Screen | For what, and what is on it | States | Where | Now | Features |
+|---|---|---|---|---|---|
+| `plan.extra` | Something added to any plan for its own price; email is the first | off, on, add, just added, stop, running to its end, all used | hosted | new | F34 |
+| `form.notify.extra` | A form of an organization without email | one | hosted | new | F13, F34 |
+| `plan.choose.three` | Choose a plan, with the extras under it; in the place of `plan.choose.upgrade` | one | hosted | new | F34 |
+| `plan.pay` | Before and after the payment page, a change with a known card, a smaller plan | first, waits, nothing paid, Stripe closed, change, down | hosted | new | F34 |
+| `plan.billing.extra`, `plan.failed.pay` | Invoices with an extra, and a failed payment with no card field; in the place of `plan.billing.paying` and `plan.failed.page` | one each | hosted | new | F34 |
+| `plan.usage.admin` | The plan for somebody who can't change it | one | hosted | new | F34 |
+
 ## Without a design for now
 
 - **Nothing to draw:** F4, F21, F22 and F23. F54 is used from an agent; what a customer sees of it is `org.suspended`.

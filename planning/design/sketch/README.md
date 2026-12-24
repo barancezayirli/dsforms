@@ -12,7 +12,7 @@ Then sign in with `admin` / `admin` and open <http://127.0.0.1:18093/admin/s/all
 | File | What it is |
 |---|---|
 | `app.patch` | the changes to the templates, `static/app.js` and a few handlers, on the commit named in `run.sh` |
-| `gen/` | the drawn pages: `b2.py` to `b6.py`, one per batch, and `b7.py`, the small states of phase 2; `kit.py` has the parts they share, `mail.py` the emails |
+| `gen/` | the drawn pages: `b2.py` to `b6.py`, one per batch, `b7.py`, the small states of phase 2, and `b8.py`, extras and the payment itself; `kit.py` has the parts they share, `mail.py` the emails |
 | `pictures/` | pictures of the app used on the drawn website |
 | `seed.py` | the example forms and messages |
 
