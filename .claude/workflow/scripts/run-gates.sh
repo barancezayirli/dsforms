@@ -4,11 +4,13 @@
 # each failure: a phase end's run is long, and one that stopped at the first would leave the rest for another run), writes each gate's output to its own log and prints one line per gate, plus each failing gate's tail. Passing
 # output never reaches the caller's context.
 #   run-gates.sh [--skip <ERE>] [--force] [--wait[=<seconds>]] [--log-dir <dir>] [--tail <lines>]
-#                [--done <progress file> <task id>] [--since <rev>] [--full]
+#                [--done <progress file> <task id>] [--since <rev>] [--full] [--every]
 # Two levels: `gate=` lines are a task's gates, affected-only where the project can say what a change affects (the
 # tests of the changed packages and the packages depending on them). `gate.full=` lines are the whole suite, run with
 # --full at an epic's end (phase-end.md), in place of the gate= lines; a project with none runs its gate= lines either
 # way. gate.always=, the test check and mutation= run at both levels.
+# --every runs every one of a task's gates past a failure, as --full does: for a builder who changed a test, whose test
+# check stays red until the test author has judged it. The rest, how long each test takes too, is checked all the same.
 # --skip drops gates whose command matches (for example `--skip e2e` when no UI or mocks changed). A
 # `gate.always=<command>` line is a gate --skip never drops, for a check an affected-only run would miss (a CSS audit);
 # it runs in its place in the order and counts like any other gate. Where the test stage ever ran, `wf test-check`
@@ -57,7 +59,7 @@
 # Exit: 0 all passed, 1 a gate failed, 2 nothing to run (no gates, or all skipped), 3 another run holds the lock.
 root=$(git rev-parse --show-toplevel 2>/dev/null || pwd)
 conf="$root/.claude/workflow.conf"
-skip='' logs='' tail_n=40 done_file='' done_task='' force='' wait='' since='' full=''
+skip='' logs='' tail_n=40 done_file='' done_task='' force='' wait='' since='' full='' every=''
 need() { [ "$1" -ge "$2" ] || { echo "run-gates: $3 needs $(( $2 - 1 )) value(s)" >&2; exit 2; }; }
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -72,7 +74,8 @@ while [ $# -gt 0 ]; do
     --tail) need $# 2 "$1"; tail_n=$2; shift 2 ;;
     --done) need $# 3 "$1"; done_file=$2; done_task=$3; shift 3 ;;
     --since) need $# 2 "$1"; since=$2; shift 2 ;;
-    --full) full=1; shift ;;
+    --full) full=1; every=1; shift ;;
+    --every) every=1; shift ;;
     *) echo "run-gates: unknown argument $1" >&2; exit 2 ;;
   esac
 done
@@ -471,6 +474,7 @@ for j in "${!gates[@]}"; do
   fi
   if [ $status -ne 0 ] && [ -n "$slow_out" ]; then
     printf 'FAIL %d/%d %s (%ds, a test over slow_limit)\n%s\n' "$i" "$total" "$cmd" "$secs" "$slow_out"
+    if [ -n "$every" ]; then failed+=("$i/$total"); continue; fi
     printf -- '---\ngates: failed at %d/%d; mark each slow test slow (guides/testing.md §8) so a task'"'"'s gates leave it out, or make it faster; later gates not run %s\n' "$i" "$total" "$(loads)"
     exit 1
   fi
@@ -478,7 +482,7 @@ for j in "${!gates[@]}"; do
     printf 'FAIL %d/%d %s (%ds, exit %d)\nlog: %s\n--- last %d lines ---\n' "$i" "$total" "$cmd" "$secs" "$status" "$log" "$tail_n"
     tail -n "$tail_n" "$log"
     classify_failures "$marker" "$i"
-    if [ "$level" = gate.full ]; then failed+=("$i/$total"); continue; fi
+    if [ -n "$every" ]; then failed+=("$i/$total"); continue; fi
     printf -- '---\ngates: failed at %d/%d; later gates not run %s\n' "$i" "$total" "$(loads)"
     exit 1
   fi

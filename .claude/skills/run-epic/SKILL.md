@@ -61,7 +61,7 @@ Ready tasks in one wave run at most two at once, one worktree each: `git worktre
 0. **Blocked?** A task that needs an unanswered question: record the question, take the next ready one. Otherwise claim it in the record, and set its `Status:` in the epic file.
 1. **Source note**, if the task has `Sources:`: `source-reader`.
 2. **Red:** `test-author` (`Mode: write`). A question that does not block takes the agent's pick as `(lead, <date>)` in the task's Cases.
-3. **Green:** the task's `Builder:`. A task with two is two stages, joined by a hand-off note. The builder that finishes runs `run-gates.sh --wait` once, to a file.
+3. **Green:** the task's `Builder:`. A task with two is two stages, joined by a hand-off note. The builder that finishes runs `run-gates.sh --wait` once, to a file; with `--every` when it changed a test, so that the test check does not hide the rest.
 4. **A failed gate** goes back to that agent with the log's tail. If it fails again after its fix: `escalation`, once. After that, three explained failures make it a design question: record it, skip the task, take the next ready one. Never rerun to green.
 5. **Review:** `wf sensitive <base>...<head>` picks the reviewer's model. One reviewer, `Aspect: all`. Run it beside step 6.
 6. **Test check:** `.claude/workflow/scripts/wf test-check`. Nothing listed: go on. Something listed: `test-author` (`Mode: check`), **once per task**; a second needs a real `Recheck: <reason>`.
