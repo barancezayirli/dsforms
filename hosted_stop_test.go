@@ -23,6 +23,7 @@ import (
 	"github.com/barancezayirli/formward/internal/service"
 	"github.com/barancezayirli/formward/internal/store"
 	"github.com/barancezayirli/formward/internal/underway"
+	"github.com/barancezayirli/formward/testdata/upgrade/support"
 )
 
 // The program is told to stop while many organizations are open (design E13), as it is built
@@ -54,7 +55,7 @@ func (p *program) aFolderOfMany(t *testing.T, n int) (ids []string) {
 		form := store.Form{ID: fmt.Sprint("form-", i), Name: "Contact", EmailTo: "me@people.example"}
 		ok(main.AddAddress(one.ID, service.AForm, form.ID))
 		ok(all.Use(context.Background(), one.ID, func(o *orgs.Org) error { return o.Store.CreateForm(form) }))
-		ok(hadBefore(main, one.ID, form.EmailTo))
+		ok(support.HadBefore(main.DB(), one.ID, form.EmailTo))
 		ids = append(ids, one.ID)
 	}
 	// Those that were there have emails to a waitlist left to send, which go out once they are

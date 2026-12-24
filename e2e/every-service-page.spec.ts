@@ -121,7 +121,7 @@ const notHere: Record<string, string> = {
   'org.export': 'phase 3', 'org.delete': 'phase 3', 'account.delete': 'phase 3',
   'org.suspended': 'phase 6', 'settings.domain': 'phase 4',
   'auth.signup.used': 'nobody is told who has an account (ORG-AC34)',
-  'email.account': 'emails: hosted_*_test.go and internal/hosted', 'email.new': 'emails: hosted_address_test.go and hosted_signup_test.go',
+  'email.account': 'emails: hosted_*_test.go and internal/hosted', 'email.new': 'emails: hosted_address_test.go, hosted_signup_test.go and hosted_notify_test.go',
 };
 
 /** The titles in the code are those of the pages that only say how something stands, and of an invite. */

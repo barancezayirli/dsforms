@@ -390,6 +390,25 @@ func Within[T any](t interface {
 	return got
 }
 
+// HadBefore makes these addresses ones that an owner of an organization of the hosted service had
+// before: its forms write to them without a yes there (T17 of phase 2), and nothing else of the
+// organization is different for it. db is the main database. The address of a member stays
+// theirs alone.
+func HadBefore(db *sql.DB, organization string, addresses ...string) error {
+	for _, address := range addresses {
+		if strings.Contains(address, "<") {
+			continue // with a name around it: the tests write a member's so
+		}
+		address = strings.ReplaceAll(address, `"`, "") // which are no part of it
+		if _, err := db.Exec("INSERT OR IGNORE INTO former_emails (organization_id, user_id, email) "+
+			"SELECT organization_id, user_id, ?1 FROM members WHERE organization_id = ?2 AND role = 'owner' AND ?1 <> '' "+
+			"AND NOT EXISTS (SELECT 1 FROM members m JOIN users u ON u.id = m.user_id WHERE m.organization_id = ?2 AND u.username = ?1 COLLATE NOCASE) LIMIT 1", address, organization); err != nil {
+			return fmt.Errorf("an owner had %s before: %w", address, err)
+		}
+	}
+	return nil
+}
+
 // Tally is what the main database of the hosted service has copied of an organization's
 // month, and nothing for one without a copy. Only tests read it there.
 func Tally(db *sql.DB, organization, month string) (accepted, held int, err error) {

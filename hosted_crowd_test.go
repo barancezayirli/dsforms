@@ -178,7 +178,7 @@ func (z size) crowdOf(t *testing.T, kind func(n int) string) *crowd {
 	}
 	ok(copyRows(main.DB(), c.all[1:]))
 	for _, it := range c.all {
-		ok(hadBefore(main, it.id, it.mark+"@tells.example"))
+		ok(support.HadBefore(main.DB(), it.id, it.mark+"@tells.example"))
 	}
 	if first.kind == over {
 		ok(main.PutOnPlan(first.id, small))

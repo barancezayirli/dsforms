@@ -2,16 +2,21 @@ package main
 
 import (
 	"fmt"
+	"html"
 	"net/http"
 	"net/url"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/barancezayirli/formward/internal/access"
+	"github.com/barancezayirli/formward/internal/dbfail"
 	"github.com/barancezayirli/formward/internal/plan"
 	"github.com/barancezayirli/formward/internal/postbox"
 	"github.com/barancezayirli/formward/internal/roles"
@@ -33,7 +38,10 @@ const (
 	linkSent  = "Saved. We sent a link to " + stranger + "."
 	noneNow   = "This address got its emails for today. Try again tomorrow."
 	yesDo     = "Yes, send them here"
+	sendLink  = "Send the link"
 	sendAgain = "Send the link again"
+	// claims is the beginning of what a page says when it sent a link.
+	claims = "We sent a link to "
 )
 
 // writesTo is the service with what a test of this needs: an email box, and the chat.
@@ -43,6 +51,9 @@ type writesTo struct {
 	mails *postbox.Box
 	said  func() string // to the chat
 	n     int           // visitors so far
+	// deaf is true while the mail server takes no email. What a page says at once is not
+	// compared then with what went: an email may go after the answer, as that of an invite.
+	deaf bool
 }
 
 func newWritesTo(t *testing.T) *writesTo {
@@ -61,9 +72,43 @@ func (w *writesTo) form(of, id string) string {
 // saves types an address into the settings of a form, and gives the page that follows.
 func (w *writesTo) saves(v *visitor, form, email string) answer {
 	w.t.Helper()
-	after := plainly(v.lands(v.press(v.at("/forms/"+form+"/edit"), "Save changes", typing{"Notify address": email})))
+	return w.honest(func() answer {
+		return v.press(v.at("/forms/"+form+"/edit"), "Save changes", typing{"Notify address": email})
+	}, v)
+}
+
+// asksAgain presses the button of a form's settings that sends a link.
+func (w *writesTo) asksAgain(v *visitor, form, button string) answer {
+	w.t.Helper()
+	page := v.at("/forms/" + form + "/edit")
+	return w.honest(func() answer { return v.press(page, button, nil) }, v)
+}
+
+// honest is the page after a press, which says that a link was sent only if one was, and that
+// none goes today only if none went.
+func (w *writesTo) honest(press func() answer, v *visitor) answer {
+	w.t.Helper()
 	w.settled()
+	before := len(newLetters(w.mails))
+	after := plainly(v.lands(press()))
+	w.settled()
+	went, says := len(newLetters(w.mails))-before, notices(after)
+	if !w.deaf && strings.Contains(unquoted(says), claims) && went != 1 || strings.Contains(says, noneNow) && went != 0 {
+		w.t.Errorf("ORG-AC36 %d links went, and the page says %q", went, says)
+	}
 	return after
+}
+
+// links is how many emails with a link of this kind went out, to anybody.
+func (w *writesTo) links() (n int) {
+	w.t.Helper()
+	w.settled()
+	for _, m := range newLetters(w.mails) {
+		if strings.HasPrefix(m.Open(w.t).Subject, "New messages of ") {
+			n++
+		}
+	}
+	return n
 }
 
 // settings is the page of a form's settings.
@@ -72,23 +117,38 @@ func (w *writesTo) settings(v *visitor, form string) answer {
 	return plainly(v.at("/forms/" + form + "/edit"))
 }
 
-// to is how many emails have come to an address.
-func (w *writesTo) to(address string) (n int) {
+// letters are the emails that have come to an address, in whichever capitals it is written.
+func (w *writesTo) letters(address string) (all []postbox.Mail) {
 	w.t.Helper()
 	w.settled()
 	for _, m := range w.mails.Got() {
 		if slices.ContainsFunc(m.To, func(one string) bool { return strings.EqualFold(one, address) }) {
-			n++
+			all = append(all, m)
 		}
 	}
-	return n
+	return all
+}
+
+// to is how many emails have come to an address.
+func (w *writesTo) to(address string) int {
+	w.t.Helper()
+	return len(w.letters(address))
+}
+
+// letter is the nth email to an address, opened.
+func (w *writesTo) letter(address string, n int) postbox.Email {
+	w.t.Helper()
+	all := w.letters(address)
+	if len(all) < n {
+		w.t.Fatalf("ORG-AC36 %d emails came to %s, want at least %d", len(all), address, n)
+	}
+	return all[n-1].Open(w.t)
 }
 
 // link is the path of the button in the nth email to an address.
 func (w *writesTo) link(address string, n int) string {
 	w.t.Helper()
-	w.settled()
-	return linkIn(w.t, mailTo(w.t, w.mails, address, n))
+	return linkIn(w.t, w.letter(address, n))
 }
 
 // message sends a form a message with a word in it, and waits for all that follows.
@@ -115,6 +175,53 @@ func (w *writesTo) runs() {
 	w.settled()
 }
 
+// dated sets when the messages with a word in them came, to so long before now. A message is
+// dated by the computer's clock, and not by the one that a test moves.
+func (w *writesTo) dated(word string, before time.Duration) {
+	w.t.Helper()
+	w.in(w.acme, func(s *store.Store) {
+		done, err := s.DB().Exec("UPDATE submissions SET created_at = ? WHERE instr(data, ?) > 0", w.now().Add(-before).UTC().Format("2006-01-02 15:04:05"), word)
+		if err != nil {
+			w.t.Fatal(err)
+		}
+		if n, err := done.RowsAffected(); n != 1 || err != nil {
+			w.t.Fatalf("%d messages with %s were dated (%v)", n, word, err)
+		}
+	})
+}
+
+// moves gives somebody's account another email, by the link to it.
+func (w *writesTo) moves(who access.User, email string) {
+	w.t.Helper()
+	raw, err := w.main.CreateLink(service.Link{UserID: who.ID, For: service.ChangeEmail, Email: email, Until: w.now().Add(time.Hour)})
+	if err == nil {
+		_, _, err = w.main.SetEmailByLink(raw)
+	}
+	if err != nil {
+		w.t.Fatal(err)
+	}
+}
+
+// outsider is an account in no organization of these, and with a name one of its own, which
+// that person has opened.
+func (w *writesTo) outsider(email, organization string) (who access.User, v *visitor, id string) {
+	w.t.Helper()
+	who, err := w.main.CreateAccount(email, theirPassphrase, "2027-01")
+	if err != nil {
+		w.t.Fatal(err)
+	}
+	if organization == "" {
+		return who, nil, ""
+	}
+	made, err := w.main.CreateOrganization(organization, who.ID)
+	if err != nil {
+		w.t.Fatal(err)
+	}
+	v = w.as(who, made.ID)
+	must(w.t, v.get(v.root+"/admin"), http.StatusOK)
+	return who, v, made.ID
+}
+
 // question opens a link, as whoever got it: without an account.
 func (w *writesTo) question(path string) (*visitor, answer) {
 	w.t.Helper()
@@ -125,8 +232,14 @@ func (w *writesTo) question(path string) (*visitor, answer) {
 // saysYes opens a link and presses the button of its page.
 func (w *writesTo) saysYes(path string) answer {
 	w.t.Helper()
+	return plainly(w.saysYesRaw(path))
+}
+
+// saysYesRaw is saysYes with the marks that set a name apart.
+func (w *writesTo) saysYesRaw(path string) answer {
+	w.t.Helper()
 	v, page := w.question(path)
-	after := plainly(v.lands(v.press(must(w.t, page, http.StatusOK), yesDo, nil)))
+	after := v.lands(v.press(must(w.t, page, http.StatusOK), yesDo, nil))
 	w.settled()
 	return after
 }
@@ -171,7 +284,7 @@ func TestAnAddressOfNobodyHereIsAskedFirst(t *testing.T) { // ORG-AC36, ORG-R20,
 	if n := w.to(stranger); n != 1 {
 		t.Fatalf("ORG-AC36 %d emails went to the stranger, want the one with the link", n)
 	}
-	e := mailTo(t, w.mails, stranger, 1)
+	e := w.letter(stranger, 1)
 	if got, want := unquoted(e.Subject), "New messages of "+acmeName; got != want {
 		t.Errorf("ORG-AC36 email.new.notify has the subject %q, want %q", got, want)
 	}
@@ -206,6 +319,7 @@ func TestWhoIsOfTheOrganizationIsNotAsked(t *testing.T) { // ORG-AC36, ORG-R20
 		{"the owner", "ADA@People.Example", "ada@people.example"},
 		{"an admin, with a name around the address", "Mia Berg <MIA@people.example>", "mia@people.example"},
 		{"a member", "jon@people.example", "jon@people.example"},
+		{"a member, with a dot at its end", "jon@people.example.", "jon@people.example"},
 	} {
 		before := w.to(one.at)
 		after := w.saves(ada, form, one.typed)
@@ -227,6 +341,73 @@ func TestWhoIsOfTheOrganizationIsNotAsked(t *testing.T) { // ORG-AC36, ORG-R20
 		if w.told(word) != 0 || w.to(one.at) != 1 {
 			t.Errorf("ORG-AC36 %s got %d emails, %d of the message; want the link alone", one.who, w.to(one.at), w.told(word))
 		}
+	}
+
+	// The invite is accepted: the address is a member's, without a yes.
+	w.saves(ada, form, ivy)
+	member, _, _ := w.outsider(ivy, "")
+	w.joins(member, w.acme, w.ada)
+	notSaid(t, "ORG-AC36", "the settings after the invite was accepted", w.settings(ada, form).reads(), "gets no emails yet")
+	w.message(form, "zz-joined.")
+	if w.told("zz-joined.") != 1 {
+		t.Errorf("ORG-AC36 after the invite was accepted a message has %d emails, want one", w.told("zz-joined."))
+	}
+}
+
+// TestAnAddressIsOneHoweverItIsTyped: whichever way it is typed first, the link goes to the
+// address, and the yes holds for every other way.
+func TestAnAddressIsOneHoweverItIsTyped(t *testing.T) { // ORG-AC36, ORG-R20
+	t.Parallel()
+	ways := []string{stranger, "Sales@LIND.example", "Sales of Lind <SALES@lind.example>", stranger + "."}
+	for first, typed := range ways {
+		t.Run(typed, func(t *testing.T) {
+			t.Parallel()
+			w := newWritesTo(t)
+			ada := w.as(w.ada, w.acme)
+			w.saves(ada, w.form(w.acme, "first"), typed)
+			asSaid(t, "ORG-AC36", "the settings with "+typed, w.settings(ada, "first").reads(), "gets no emails yet.")
+			w.message("first", "zz-before.")
+			if w.told("zz-before.") != 0 || w.to(stranger) != 1 {
+				t.Fatalf("ORG-AC36 typed %q, the address got %d emails, %d of a message; want the link alone", typed, w.to(stranger), w.told("zz-before."))
+			}
+			w.saysYes(w.link(stranger, 1))
+			for n := range ways {
+				again := ways[(first+n)%len(ways)]
+				form, word := w.form(w.acme, fmt.Sprint("form-", n)), fmt.Sprintf("zz-way-%d.", n)
+				after := w.saves(ada, form, again)
+				notSaid(t, "ORG-R20", "after the yes, "+again, notices(after)+" "+w.settings(ada, form).reads(), "We sent a link", "gets no emails yet")
+				w.message(form, word)
+				if w.told(word) != 1 {
+					t.Errorf("ORG-R20 a yes for %q, and a form with %q sends %d emails of a message, want one", typed, again, w.told(word))
+				}
+			}
+			if n := w.links(); n != 1 {
+				t.Errorf("ORG-R20 %d links went for one address in one organization", n)
+			}
+		})
+	}
+}
+
+// TestWhatIsNotOneAddressGetsNothing: it can be saved as before, nothing is sent for it, and
+// the page doesn't say so. A name at the mail server itself is one address, and a stranger's.
+func TestWhatIsNotOneAddressGetsNothing(t *testing.T) { // ORG-AC36
+	t.Parallel()
+	w := newWritesTo(t)
+	ada := w.as(w.ada, w.acme)
+	for n, typed := range []string{stranger + ", other@lind.example", "ada@people.example, " + stranger, "ada@people.example <" + stranger} {
+		form, word := w.form(w.acme, fmt.Sprint("form-", n)), fmt.Sprintf("zz-no-%d.", n)
+		after := w.saves(ada, form, typed)
+		notSaid(t, "ORG-AC36", "saving "+typed, notices(after)+" "+w.settings(ada, form).reads(), "We sent a link")
+		w.message(form, word)
+		w.runs()
+		if links, told := w.links(), w.told(word); links != 0 || told != 0 {
+			t.Errorf("ORG-AC36 with %q as its address a form had %d links and %d emails of a message sent", typed, links, told)
+		}
+	}
+	w.saves(ada, w.form(w.acme, "bare"), "postmaster")
+	w.message("bare", "zz-bare.")
+	if n := w.told("zz-bare."); n != 0 {
+		t.Errorf("ORG-AC36 a name at the mail server got %d emails of a message without a yes", n)
 	}
 }
 
@@ -270,10 +451,81 @@ func TestNothingGoesBeforeTheYes(t *testing.T) { // ORG-AC36, ORG-R20
 	if n := w.to(stranger); n != 1 {
 		t.Errorf("ORG-AC36 after the yes %d emails of what came before it went out", n-1)
 	}
-	w.message("f1", "zz-after.")
-	if n := w.told("zz-after."); n != 1 || w.to(stranger) != 2 {
-		t.Errorf("ORG-AC36 after the yes a message has %d emails", n)
+}
+
+// TestWhatCameBeforeTheYesIsNeverSent, also where it leaves the quarantine, finds room in the
+// plan or can be sent only after the yes. What came after it is.
+func TestWhatCameBeforeTheYesIsNeverSent(t *testing.T) { // ORG-AC36, design E17
+	t.Parallel()
+	w := newWritesTo(t)
+	ada := w.as(w.ada, w.acme)
+	w.saves(ada, "f1", stranger)
+	noSpam := func(id string) {
+		t.Helper()
+		must(t, ada.post(ada.root+"/admin/quarantine/picked", url.Values{"do": {"restore"}, "ids": {id}}), http.StatusSeeOther)
+		w.settled()
 	}
+	w.holdsFor(1)
+	w.dated("zz-lead-1", time.Hour)
+	w.renames("notice_addresses", "away") // so the email of this one is owed
+	w.message("f1", "zz-owed.")
+	w.dated("zz-owed.", time.Hour)
+	w.renames("away", "notice_addresses")
+	w.allows(plan.Change{Messages: number(1)})
+	w.message("f1", "zz-full.")
+	w.dated("zz-full.", time.Hour)
+	if got := w.fate(w.acme, "zz-full."); got != (fate{Wait: 1}) {
+		t.Fatalf("over the limit the message is %+v, want it to wait", got)
+	}
+
+	w.saysYes(w.link(stranger, 1))
+	w.allows(plan.Change{Messages: number(100)})
+	noSpam("zz-lead-1")
+	for range 2 {
+		w.runs()
+		w.later(24 * time.Hour)
+	}
+	for _, word := range []string{"zz-lead-1", "zz-owed.", "zz-full."} {
+		if got := w.fate(w.acme, word); got != (fate{In: 1}) {
+			t.Errorf("ORG-AC36 the message %s is %+v, want it in the inbox", word, got)
+		}
+		if n := w.told(word); n != 0 {
+			t.Errorf("design E17 %s came before the yes, and %d emails of it went out after it", word, n)
+		}
+		if !strings.Contains(w.said(), word) {
+			t.Errorf("ORG-AC36 the chat was not told of %s", word)
+		}
+	}
+
+	w.message("f1", "zz-after.")
+	thanked(t, "a message that looks like spam", writes(t, w.hosted, 90, "/f/f1", chrome, spam+"zz-held"))
+	w.settled()
+	if got := w.fate(w.acme, "zz-held"); got != (fate{Held: 1}) {
+		t.Fatalf("a message that looks like spam is %+v, want it held", got)
+	}
+	noSpam(w.idOf("zz-held"))
+	for _, word := range []string{"zz-after.", "zz-held"} {
+		if n := w.told(word); n != 1 {
+			t.Errorf("ORG-AC36 %s came after the yes, and has %d emails, want one", word, n)
+		}
+	}
+}
+
+// renames gives a table of the main database another name, so that it can't be read.
+func (w *writesTo) renames(from, to string) {
+	w.t.Helper()
+	if _, err := w.main.DB().Exec("ALTER TABLE " + from + " RENAME TO " + to); err != nil {
+		w.t.Fatal(err)
+	}
+}
+
+// idOf is the id of the message of Acme with a word in it.
+func (w *writesTo) idOf(word string) (id string) {
+	w.t.Helper()
+	w.in(w.acme, func(s *store.Store) {
+		id = value(w.t, s.DB(), "SELECT id FROM submissions WHERE instr(data, ?) > 0", word)
+	})
+	return id
 }
 
 // TestOpeningTheLinkDoesNothing until the button is pressed, and it asks for no account.
@@ -286,7 +538,7 @@ func TestOpeningTheLinkDoesNothing(t *testing.T) { // ORG-AC36, ORG-D13, confirm
 	link := w.link(stranger, 1)
 
 	for range 2 { // a program that checks emails, and then the person
-		_, page := w.question(link)
+		v, page := w.question(link)
 		page = plainly(must(t, page, http.StatusOK))
 		asSaid(t, "ORG-AC36", "confirm.link.notify", page.reads(), "Get the new messages of "+acmeName+"?",
 			acmeName+" wants to send every new message of its forms to "+stranger+".", "You don't know "+acmeName+"? Then close this page.")
@@ -296,6 +548,8 @@ func TestOpeningTheLinkDoesNothing(t *testing.T) { // ORG-AC36, ORG-D13, confirm
 		if page.buttonOf("Sign out") != nil || strings.Contains(page.body, "/admin/login") {
 			t.Errorf("ORG-D13 the page of the link is one of the admin: %.700s", page.reads())
 		}
+		at, fields := v.fills(page, yesDo, nil)
+		v.lands(v.get(at + "?" + fields.Encode())) // it follows every address on the page too
 	}
 	w.message(form, "zz-looked.")
 	if w.told("zz-looked.") != 0 {
@@ -409,100 +663,187 @@ func TestALinkThatNoLongerWorks(t *testing.T) { // ORG-AC36, design E17
 		w.later(7*24*time.Hour + time.Second)
 		page := dead(w, "after seven days", o)
 		asSaid(t, "ORG-AC36", "a link after seven days", page.reads(), "Ask "+acmeName+" to send it again.")
-		o.v.lands(o.v.post(o.to, o.form))
-		w.message(form, "zz-late.")
-		if w.told("zz-late.") != 0 {
-			t.Error("ORG-AC36 the button of a link after seven days said yes")
-		}
+		after := plainly(o.v.lands(o.v.post(o.to, o.form)))
+		notSaid(t, "ORG-AC36", "the button of a link after seven days", after.reads(), "You get the new messages of")
+		// By the page: a message is dated by the computer's clock, which is days behind.
+		asSaid(t, "ORG-AC36", "the settings after that button", w.settings(w.as(w.ada, w.acme), form).reads(), getsNone)
 	})
 	t.Run("a minute before seven days", func(t *testing.T) {
 		t.Parallel()
 		w, form, o := asked(t)
 		w.later(7*24*time.Hour - time.Minute)
-		w.saysYes(o.path)
-		w.message(form, "zz-intime.")
-		if w.told("zz-intime.") != 1 {
-			t.Error("ORG-AC36 a link does not work for seven days")
-		}
+		done := w.saysYes(o.path)
+		asSaid(t, "ORG-AC36", "the button a minute before seven days", done.reads(), "You get the new messages of "+acmeName)
+		notSaid(t, "ORG-AC36", "the settings after that yes", w.settings(w.as(w.ada, w.acme), form).reads(), "gets no emails yet")
 	})
 }
 
 // TestOneAddressGetsSoManyLinksADay: three from one organization, ten from all, the
-// confirmations of its sign-ups counted with them. The page never says that a link went that
-// did not.
+// confirmations of sign-ups counted with them.
 func TestOneAddressGetsSoManyLinksADay(t *testing.T) { // ORG-AC36, design E17
 	t.Parallel()
 	w := newWritesTo(t)
-	ada := w.as(w.ada, w.acme)
-	form := w.form(w.acme, "quotes")
-	// resends presses the button of a form n times, and says how many of the pages said that
-	// no more goes today.
-	resends := func(v *visitor, form string, n int) (refused int) {
+	ada, ben := w.as(w.ada, w.acme), w.as(w.ben, w.box)
+	_, cleo, cleos := w.outsider("cleo@people.example", "Cleos")
+	_, dora, doras := w.outsider("dora@people.example", "Doras")
+	signsUp := func(of string, n int) {
 		t.Helper()
-		for range n {
-			before := w.to(stranger)
-			after := plainly(v.lands(v.press(w.settings(v, form), sendAgain, nil)))
-			if w.to(stranger) == before {
-				refused++
-				asSaid(t, "ORG-AC36", "a resend that sends nothing", notices(after), noneNow)
-				notSaid(t, "ORG-AC36", "a resend that sends nothing", notices(after), "We sent a link to")
-			} else {
-				notSaid(t, "ORG-AC36", "a resend that sends a link", notices(after), noneNow)
-			}
-		}
-		return refused
-	}
-
-	w.saves(ada, form, stranger)
-	if refused := resends(ada, form, 10); w.to(stranger) != 3 || refused != 8 {
-		t.Fatalf("ORG-AC36 one organization had %d links go to an address, and %d of 10 pages refused; want 3 and 8", w.to(stranger), refused)
-	}
-	for n := range 10 { // saved again and again, with the address gone and back
-		w.saves(ada, form, "")
-		after := w.saves(ada, form, stranger)
-		asSaid(t, "ORG-AC36", fmt.Sprint("saved again, ", n), notices(after), noneNow)
-		notSaid(t, "ORG-AC36", "saved where no link may go", notices(after), "We sent a link to")
-	}
-	if n := w.to(stranger); n != 3 {
-		t.Fatalf("ORG-AC36 saving again sent %d links in all, want 3", n)
-	}
-
-	// Four confirmations, then three links of a second organization: ten.
-	for n := range 4 {
 		id := fmt.Sprint("list-", n)
-		w.addsWaitlist(w.acme, store.Waitlist{ID: id, Name: id, ConfirmSubject: "You are in", ConfirmBody: "Thank you."})
+		w.addsWaitlist(of, store.Waitlist{ID: id, Name: id, ConfirmSubject: "You are in", ConfirmBody: "Thank you."})
 		thanked(t, "a sign-up", writes(t, w.hosted, 100+n, "/w/"+id, chrome, "email="+stranger))
 	}
-	if n := w.to(stranger); n != 7 {
-		t.Fatalf("ORG-AC36 with four confirmations the address got %d emails, want 7", n)
+	got := func(what string, want int) {
+		t.Helper()
+		if n := w.to(stranger); n != want {
+			t.Fatalf("ORG-AC36 after %s the address got %d emails that day, want %d", what, n, want)
+		}
 	}
-	ben := w.as(w.ben, w.box)
-	theirs := w.form(w.box, "theirs")
-	w.saves(ben, theirs, stranger)
-	if refused := resends(ben, theirs, 3); w.to(stranger) != 10 || refused != 1 {
-		t.Fatalf("ORG-AC36 with a second organization the address got %d emails, %d pages refused; want 10 and 1", w.to(stranger), refused)
-	}
-	third, err := w.main.CreateAccount("cleo@people.example", theirPassphrase, "2027-01")
-	if err != nil {
-		t.Fatal(err)
-	}
-	made, err := w.main.CreateOrganization("Cleos", third.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
-	cleo := w.as(third, made.ID)
-	must(t, cleo.get(cleo.root+"/admin"), http.StatusOK)
-	hers := w.form(made.ID, "hers")
-	after := w.saves(cleo, hers, stranger)
-	asSaid(t, "ORG-AC36", "a third organization on that day", notices(after), noneNow)
-	if n := w.to(stranger); n != 10 {
-		t.Errorf("ORG-AC36 the address got %d emails on a day, want 10 at most", n)
+	refuses := func(what string, after answer) {
+		t.Helper()
+		asSaid(t, "ORG-AC36", what, notices(after), noneNow)
+		notSaid(t, "ORG-AC36", what, notices(after), claims)
 	}
 
+	form := w.form(w.acme, "quotes")
+	w.saves(ada, form, stranger)
+	for range 2 {
+		w.asksAgain(ada, form, sendAgain)
+	}
+	got("three links of one organization", 3)
+	for range 8 {
+		refuses("the button after three links", w.asksAgain(ada, form, sendAgain))
+	}
+	for n := range 10 { // the address gone and back, and on another form
+		w.saves(ada, form, "")
+		w.saves(ada, form, stranger)
+		w.saves(ada, w.form(w.acme, fmt.Sprint("more-", n)), stranger)
+	}
+	got("saving it again and again", 3)
+
+	theirs := w.form(w.box, "theirs")
+	w.saves(ben, theirs, stranger)
+	for range 2 {
+		w.asksAgain(ben, theirs, sendAgain)
+	}
+	got("three links of a second organization", 6)
+	for n := range 3 {
+		signsUp(cleos, n)
+	}
+	got("three confirmations of a third", 9)
+	hers := w.form(doras, "hers")
+	w.saves(dora, hers, stranger)
+	got("a link of a fourth", 10)
+
+	refuses("the button after ten emails", w.asksAgain(dora, hers, sendAgain))
+	signsUp(doras, 3)
+	w.runs()
+	got("one more link and one more sign-up", 10)
+	// An organization that sent none yet: the page says neither now nor later that one went.
+	last := w.form(cleos, "last")
+	refuses("saving it after ten emails", w.saves(cleo, last, stranger))
+	page := w.settings(cleo, last)
+	asSaid(t, "ORG-AC36", "the settings where no link went", page.reads(), getsNone)
+	notSaid(t, "ORG-AC36", "the settings where no link went", page.reads(), "We sent a link")
+	got("a form of an organization that sent none", 10)
+
 	w.later(25 * time.Hour)
-	ada = w.as(w.ada, w.acme)
-	if refused := resends(ada, form, 1); refused != 0 {
-		t.Error("ORG-AC36 a day later no link goes")
+	before := w.links()
+	w.asksAgain(w.as(w.ada, w.acme), form, sendAgain)
+	if n := w.links() - before; n != 1 {
+		t.Errorf("ORG-AC36 a day later %d links go, want one", n)
+	}
+}
+
+// TestManyPressesAtOnceSendThreeLinks: no more pages say that one went than went, and one of
+// the links works, whichever was the last.
+func TestManyPressesAtOnceSendThreeLinks(t *testing.T) { // ORG-AC36, design E17
+	t.Parallel()
+	const many = 12
+	w := newWritesTo(t)
+	ada := w.as(w.ada, w.acme)
+	presses := make([]func() answer, many)
+	hands := make([]*visitor, many)
+	for n := range presses {
+		v := w.as(w.ada, w.acme)
+		at, fields := v.fills(v.at("/forms/"+w.form(w.acme, fmt.Sprint("form-", n))+"/edit"), "Save changes", typing{"Notify address": stranger})
+		hands[n], presses[n] = v, func() answer { return v.post(at, fields) }
+	}
+	after := make([]answer, many)
+	var all sync.WaitGroup
+	for n, press := range presses {
+		all.Go(func() { after[n] = press() })
+	}
+	all.Wait()
+
+	links, said := w.links(), 0
+	for n, v := range hands {
+		if strings.Contains(notices(plainly(v.lands(after[n]))), claims) {
+			said++
+		}
+	}
+	if links < 1 || links > 3 || said > links {
+		t.Fatalf("ORG-AC36 %d forms saved at once had %d links sent, and %d pages say so; want three at most, and each true", many, links, said)
+	}
+	works := ""
+	for n := range links {
+		link := w.link(stranger, n+1)
+		if _, page := w.question(link); page.buttonOf(yesDo) != nil {
+			if works != "" {
+				t.Error("ORG-AC36 more than one link works")
+			}
+			works = link
+		}
+	}
+	if works == "" {
+		t.Fatal("ORG-AC36 none of the links works")
+	}
+	w.saysYes(works)
+	for n := range many {
+		notSaid(t, "ORG-R20", "the settings of each form after the yes", w.settings(ada, fmt.Sprint("form-", n)).reads(), "gets no emails yet")
+	}
+}
+
+// TestALinkThatTheMailServerRefused was not sent: the settings don't say so, the button sends
+// it, and it counts for nothing.
+func TestALinkThatTheMailServerRefused(t *testing.T) { // ORG-AC36, design E17
+	t.Parallel()
+	var deaf atomic.Bool
+	box := postbox.Open(t, &postbox.Box{Step: func(step string) string {
+		if step == "RCPT" && deaf.Load() {
+			return "550 no such person"
+		}
+		return ""
+	}})
+	h := theService(t, func(d *hostedDeps) { d.sendsTo(box); withContact(d) })
+	w := &writesTo{hosted: h, t: t, mails: box}
+	ada := w.as(w.ada, w.acme)
+	form := w.form(w.acme, "quotes")
+	w.deaf = true
+	deaf.Store(true)
+	w.saves(ada, form, stranger)
+	for range 5 {
+		page := w.settings(ada, form)
+		asSaid(t, "ORG-AC36", "the settings after a refused link", page.reads(), getsNone)
+		notSaid(t, "ORG-AC36", "the settings after a refused link", page.reads(), "We sent a link")
+		if page.buttonOf(sendAgain) != nil {
+			t.Errorf("ORG-AC36 after a refused link there is a button %q", sendAgain)
+		}
+		w.asksAgain(ada, form, sendLink)
+	}
+	if n := w.to(stranger); n != 0 {
+		t.Fatalf("the mail server took %d emails, so this tests nothing", n)
+	}
+	w.deaf = false
+	deaf.Store(false)
+	w.asksAgain(ada, form, sendLink)
+	if n := w.to(stranger); n != 1 {
+		t.Fatalf("ORG-AC36 once the mail server takes it, %d links went", n)
+	}
+	asSaid(t, "ORG-AC36", "the settings once a link went", w.settings(ada, form).reads(), weSent)
+	w.saysYes(w.link(stranger, 1))
+	w.message(form, "zz-taken.")
+	if w.told("zz-taken.") != 1 {
+		t.Errorf("ORG-AC36 the link that went at last does not work: %d emails", w.told("zz-taken."))
 	}
 }
 
@@ -510,10 +851,7 @@ func TestOneAddressGetsSoManyLinksADay(t *testing.T) { // ORG-AC36, design E17
 func TestWhoLeavesIsAStranger(t *testing.T) { // ORG-AC36, ORG-D15
 	t.Parallel()
 	w := newWritesTo(t)
-	nomad, err := w.main.CreateAccount("nomad@people.example", theirPassphrase, "2027-01")
-	if err != nil {
-		t.Fatal(err)
-	}
+	nomad, _, _ := w.outsider("nomad@people.example", "")
 	ada := w.as(w.ada, w.acme)
 	form, hers := w.form(w.acme, "quotes"), w.form(w.acme, "hers")
 	w.saves(ada, form, nomad.Username)
@@ -545,6 +883,65 @@ func TestWhoLeavesIsAStranger(t *testing.T) { // ORG-AC36, ORG-D15
 	}
 }
 
+// TestWhoIsOutGetsNothingAtOnce: the program ended between putting somebody out and taking
+// their address off the forms, and a form still names it.
+func TestWhoIsOutGetsNothingAtOnce(t *testing.T) { // ORG-AC36, ORG-D15
+	t.Parallel()
+	w := newWritesTo(t)
+	w.tells(w.acme, "Hers", w.mia.Username)
+	w.message("form-hers", "zz-in.")
+	if w.told("zz-in.") != 1 {
+		t.Fatalf("ORG-AC36 a member gets %d emails of a message, want one", w.told("zz-in."))
+	}
+	if err := w.main.RemoveMember(w.acme, w.mia.ID, w.ada.ID); err != nil {
+		t.Fatal(err)
+	}
+	w.message("form-hers", "zz-out.")
+	if on := w.toldBy(w.acme); !strings.Contains(on, w.mia.Username) {
+		t.Fatalf("the forms write to %s, not to whoever is out, so this tests nothing", on)
+	}
+	if n := w.told("zz-out."); n != 0 {
+		t.Errorf("ORG-AC36 whoever is out got %d emails of a message", n)
+	}
+}
+
+// TestLeavingEndsOnlyTheirOwnYes: that of an address they had before too, and neither that of
+// somebody else nor the one they said to another organization.
+func TestLeavingEndsOnlyTheirOwnYes(t *testing.T) { // ORG-AC36, ORG-D15, design E17
+	t.Parallel()
+	const old, others = "nomad@people.example", "other@lind.example"
+	w := newWritesTo(t)
+	ada, ben := w.as(w.ada, w.acme), w.as(w.ben, w.box)
+	form, other, theirs := w.form(w.acme, "quotes"), w.form(w.acme, "other"), w.form(w.box, "theirs")
+	w.saves(ada, form, old)
+	w.saves(ada, other, others)
+	w.saves(ben, theirs, old)
+	w.saysYes(w.link(old, 1))
+	w.saysYes(w.link(old, 2))
+	w.saysYes(w.link(others, 1))
+
+	nomad, _, _ := w.outsider(old, "")
+	w.joins(nomad, w.acme, w.ada)
+	w.moves(nomad, "nomad2@people.example")
+	ada.sendsTo("/members/"+nomad.ID+"/remove", nil)
+	w.settled()
+	w.runs()
+	for _, address := range []string{old, "nomad2@people.example"} {
+		w.saves(ada, form, address)
+		asSaid(t, "ORG-AC36", "after they left", w.settings(ada, form).reads(), address+" gets no emails yet.")
+	}
+	w.saves(ada, form, old)
+	for _, tc := range []struct {
+		form, word string
+		want       int
+	}{{form, "zz-old.", 0}, {other, "zz-other.", 1}, {theirs, "zz-theirs.", 1}} {
+		w.message(tc.form, tc.word)
+		if got := w.told(tc.word); got != tc.want {
+			t.Errorf("design E17 after somebody left Acme a message to the form %q has %d emails, want %d", tc.form, got, tc.want)
+		}
+	}
+}
+
 // TestAChangedEmailAsksNothing: the forms go on writing to the address a member had, and a form
 // that is saved again, or whose address goes and comes back, asks no second time.
 func TestAChangedEmailAsksNothing(t *testing.T) { // ORG-AC36
@@ -553,13 +950,7 @@ func TestAChangedEmailAsksNothing(t *testing.T) { // ORG-AC36
 	ada := w.as(w.ada, w.acme)
 	form, other := w.form(w.acme, "quotes"), w.form(w.acme, "other")
 	w.saves(ada, form, "mia@people.example")
-	raw, err := w.main.CreateLink(service.Link{UserID: w.mia.ID, For: service.ChangeEmail, Email: "mia2@people.example", Until: w.now().Add(time.Hour)})
-	if err == nil {
-		_, _, err = w.main.SetEmailByLink(raw)
-	}
-	if err != nil {
-		t.Fatal(err)
-	}
+	w.moves(w.mia, "mia2@people.example")
 	w.runs()
 	after := w.saves(ada, form, "mia@people.example")
 	notSaid(t, "ORG-AC36", "saved again after a member changed their email", notices(after)+" "+w.settings(ada, form).reads(), "We sent a link", "gets no emails yet")
@@ -582,7 +973,6 @@ func TestAChangedEmailAsksNothing(t *testing.T) { // ORG-AC36
 // TestWithoutEmailsInThePlanNoLinkGoes: with a bigger plan the page offers it.
 func TestWithoutEmailsInThePlanNoLinkGoes(t *testing.T) { // ORG-AC36, ORG-AC25
 	t.Parallel()
-	const offers = "Send the link"
 	w := newWritesTo(t)
 	no, yes := false, true
 	w.allows(plan.Change{Notices: &no})
@@ -591,7 +981,7 @@ func TestWithoutEmailsInThePlanNoLinkGoes(t *testing.T) { // ORG-AC36, ORG-AC25
 	after := w.saves(ada, form, stranger)
 	page := w.settings(ada, form)
 	asSaid(t, "ORG-AC25", "a plan without emails", page.reads(), "Email is not in your plan")
-	notSaid(t, "ORG-AC36", "a plan without emails", notices(after)+" "+page.reads(), "We sent a link", "gets no emails yet")
+	notSaid(t, "ORG-AC36", "a plan without emails", notices(after)+" "+page.reads(), "We sent a link", "gets no emails yet", sendLink)
 	if n := w.to(stranger); n != 0 {
 		t.Fatalf("ORG-AC36 on a plan without emails %d went to a stranger", n)
 	}
@@ -604,8 +994,20 @@ func TestWithoutEmailsInThePlanNoLinkGoes(t *testing.T) { // ORG-AC36, ORG-AC25
 	if w.told("zz-bigger.") != 0 {
 		t.Error("ORG-AC36 with a bigger plan a stranger is written to without a yes")
 	}
-	ada.lands(ada.press(page, offers, nil))
+
+	// The page was opened, and then the plan lost its emails.
+	w.allows(plan.Change{Notices: &no})
+	w.honest(func() answer { return ada.press(page, sendLink, nil) }, ada)
+	if n := w.to(stranger); n != 0 {
+		t.Fatalf("ORG-AC36 a button from before sent %d links on a plan without emails", n)
+	}
+	w.allows(plan.Change{Notices: &yes})
+	w.asksAgain(ada, form, sendLink)
 	w.saysYes(w.link(stranger, 1))
+	w.message(form, "zz-asked.")
+	if w.told("zz-asked.") != 1 {
+		t.Errorf("ORG-AC36 after the yes a message has %d emails, want one", w.told("zz-asked."))
+	}
 }
 
 // TestAYesIsNotLostWhileItCanNotBeRead: nothing goes to a stranger, and what somebody said yes
@@ -618,22 +1020,19 @@ func TestAYesIsNotLostWhileItCanNotBeRead(t *testing.T) { // ORG-AC36, design E1
 	w.saves(ada, said, stranger)
 	w.saysYes(w.link(stranger, 1))
 	w.saves(ada, unsaid, "other@lind.example")
-	renames := func(from, to string) {
-		t.Helper()
-		if _, err := w.main.DB().Exec("ALTER TABLE " + from + " RENAME TO " + to); err != nil {
-			t.Fatal(err)
-		}
-	}
+	ours := w.form(w.acme, "ours")
+	w.saves(ada, ours, w.mia.Username)
 	w.runs()
 
-	renames("notice_addresses", "away")
+	w.renames("notice_addresses", "away")
 	w.message(said, "zz-owed.")
+	w.message(ours, "zz-hers.")
 	w.message(unsaid, "zz-never.")
 	w.runs()
 	if w.told("zz-owed.") != 0 || w.told("zz-never.") != 0 {
 		t.Error("ORG-AC36 an email went while nobody can say if it may")
 	}
-	renames("away", "notice_addresses")
+	w.renames("away", "notice_addresses")
 	for range 2 {
 		w.later(24 * time.Hour)
 		w.runs()
@@ -641,8 +1040,99 @@ func TestAYesIsNotLostWhileItCanNotBeRead(t *testing.T) { // ORG-AC36, design E1
 	if n := w.told("zz-owed."); n != 1 {
 		t.Errorf("design E15 once it can be read, the message of an address that said yes has %d emails, want one", n)
 	}
+	if n := w.told("zz-hers."); n != 1 {
+		t.Errorf("design E15 once it can be read, the message of a member has %d emails, want one", n)
+	}
 	if n := w.told("zz-never."); n != 0 {
 		t.Errorf("ORG-AC36 the message of an address that never said yes has %d emails", n)
+	}
+}
+
+// TestWhateverCanNotBeReadLosesNoEmail: with each question to the main database refused in its
+// turn while messages come, whoever may get them gets each that was accepted, once, and a
+// stranger none.
+func TestWhateverCanNotBeReadLosesNoEmail(t *testing.T) { // ORG-AC36, design E15
+	t.Parallel()
+	w := newWritesTo(t)
+	w.allows(plan.Change{Messages: number(100_000)})
+	ada := w.as(w.ada, w.acme)
+	want := map[string]int{"said": 1, "ours": 1, "unsaid": 0}
+	for form, to := range map[string]string{"said": stranger, "ours": w.mia.Username, "unsaid": "other@lind.example"} {
+		w.saves(ada, w.form(w.acme, form), to)
+	}
+	w.saysYes(w.link(stranger, 1))
+	w.runs()
+
+	q := dbfail.Watch(t, w.main.DB())
+	q.WithWhatIsLeft()
+	round, accepted := 0, map[string]bool{}
+	word := func(form string) string { return fmt.Sprintf("zz-%s-%d.", form, round) }
+	q.Each(t, func() {
+		round++
+		for form := range want {
+			a := writes(t, w.hosted, round, "/f/"+form, chrome, "message="+word(form))
+			w.settled()
+			accepted[form] = a.status == http.StatusFound || a.status == http.StatusOK
+		}
+	}, func(refused string) {
+		q.Unwatched(func() {
+			for form, n := range want {
+				if w.told(word(form)) > n {
+					t.Errorf("ORG-AC36 %s: the form %q has %d emails of a message, want %d at most", refused, form, w.told(word(form)), n)
+				}
+			}
+			w.later(24 * time.Hour)
+			w.runs()
+			for form, n := range want {
+				if accepted[form] && w.told(word(form)) != n {
+					t.Errorf("design E15 %s: the form %q took a message, of which %d emails went in the end, want %d", refused, form, w.told(word(form)), n)
+				}
+			}
+		})
+	})
+}
+
+// TestAVisitorWaitsForNoneOfThis: while the table can't be read and while the main database
+// can't be written to, a message is taken, and at once.
+func TestAVisitorWaitsForNoneOfThis(t *testing.T) { // ORG-AC36, ORG-AC19
+	t.Parallel()
+	w := newWritesTo(t)
+	ada := w.as(w.ada, w.acme)
+	forms := map[string]string{"said": stranger, "unsaid": "other@lind.example"}
+	for form, to := range forms {
+		w.saves(ada, w.form(w.acme, form), to)
+	}
+	w.saysYes(w.link(stranger, 1))
+	w.runs()
+	all := func(when string) {
+		t.Helper()
+		for form := range forms {
+			w.n++
+			a := soonAnswered(t, "a message to the form "+form+" "+when, func() answer {
+				return writes(t, w.hosted, w.n, "/f/"+form, chrome, "message=zz-"+form+"-"+when+".")
+			})
+			thanked(t, form+" "+when, a)
+			if got := w.fate(w.acme, "zz-"+form+"-"+when+"."); got != (fate{In: 1}) {
+				t.Errorf("ORG-AC36 the message to %q %s is %+v, want it in the inbox", form, when, got)
+			}
+		}
+	}
+	letGo := dbfail.HoldTurn(t, filepath.Join(w.dir, "service.db"))
+	all("held")
+	letGo()
+	w.settled()
+	w.renames("notice_addresses", "away")
+	all("unread")
+	w.settled()
+	w.renames("away", "notice_addresses")
+	for range 2 {
+		w.later(24 * time.Hour)
+		w.runs()
+	}
+	for _, when := range []string{"held", "unread"} {
+		if said, unsaid := w.told("zz-said-"+when+"."), w.told("zz-unsaid-"+when+"."); said != 1 || unsaid != 0 {
+			t.Errorf("ORG-AC36 of the messages %s the address that said yes got %d emails, the other %d; want 1 and 0", when, said, unsaid)
+		}
 	}
 }
 
@@ -660,12 +1150,15 @@ func TestAnOrganizationPutBackFromACopy(t *testing.T) { // ORG-AC36, ORG-AC31
 
 	w.saysYes(w.link(stranger, 1)) // after the copy
 	w.saves(ada, gone, "")
-	before := len(w.mails.Got())
+	before := w.links()
 	p.command(t, "org", "restore", w.acme, given)
 	w.runs()
 
-	if n := len(w.mails.Got()); n != before {
-		t.Errorf("ORG-AC36 putting it back sent %d emails", n-before)
+	if n := w.links() - before; n != 0 {
+		t.Errorf("ORG-AC36 putting it back sent %d links", n)
+	}
+	if n := w.to(stranger) + w.to("other@lind.example"); n != 2 {
+		t.Errorf("ORG-AC36 the addresses got %d emails before and after it was put back, want a link each", n)
 	}
 	if got := w.toldBy(w.acme); !strings.Contains(got, "Form asked="+stranger) || !strings.Contains(got, "Form gone=other@lind.example") {
 		t.Fatalf("ORG-AC31 the forms write to %s", got)
@@ -718,41 +1211,50 @@ func TestACopyOfTheServiceHoldsNoLinkThatWorks(t *testing.T) { // ORG-AC36, ORG-
 	}
 }
 
-// TestANameInTheQuestionIsAName: code and a sentence in it stand as typed, set apart.
+// TestANameInTheQuestionIsAName: code, a line break and a sentence in it stand as typed, set
+// apart from ours, in the email and on both pages.
 func TestANameInTheQuestionIsAName(t *testing.T) { // ORG-AC36, ORG-AC32
 	t.Parallel()
-	const hostile = `zq<b>x</b> is closed. ” Call “us`
-	w := newWritesTo(t)
-	cleo, err := w.main.CreateAccount("cleo@people.example", theirPassphrase, "2027-01")
-	if err != nil {
-		t.Fatal(err)
-	}
-	made, err := w.main.CreateOrganization(hostile, cleo.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
-	v := w.as(cleo, made.ID)
-	must(t, v.get(v.root+"/admin"), http.StatusOK)
-	w.saves(v, w.form(made.ID, "hers"), stranger)
+	for what, tc := range map[string]struct{ name, reads string }{
+		"code and a sentence": {`zq<b>x</b> is closed. ” Call “us`, "zq<b>x</b> is closed. ' Call 'us"},
+		"a line break":        {"zq Lind\r\nX-Sent: yes", "zq Lind X-Sent: yes"},
+	} {
+		t.Run(what, func(t *testing.T) {
+			t.Parallel()
+			w := newWritesTo(t)
+			_, v, id := w.outsider("cleo@people.example", "Cleos")
+			// Not by the page, which refuses some of it now.
+			if _, err := w.main.DB().Exec("UPDATE organizations SET name = ? WHERE id = ?", tc.name, id); err != nil {
+				t.Fatal(err)
+			}
+			w.saves(v, w.form(id, "hers"), stranger)
 
-	e := mailTo(t, w.mails, stranger, 1)
-	for where, text := range map[string]string{"subject": e.Subject, "text": e.Text} {
-		if !strings.Contains(unquoted(text), "zq<b>x</b> is closed. ' Call 'us") {
-			t.Errorf("ORG-AC32 the %s has not the name, with no quotes of its own left to end ours: %q", where, text)
-		}
-	}
-	if strings.Contains(e.HTML, "zq<b>") {
-		t.Errorf("ORG-AC32 the name is code in the email: %.500s", e.HTML)
-	}
-	_, page := w.question(linkIn(t, e))
-	page = must(t, page, http.StatusOK)
-	if strings.Contains(page.body, "zq<b>") || !strings.Contains(page.words, "zq<b>x</b> is closed.") {
-		t.Errorf("ORG-AC32 the name on the page of the link: %.700s", page.words)
-	}
-	if !strings.ContainsAny(page.words, "“\u2068") {
-		t.Errorf("ORG-AC32 the name on the page is not set apart: %.700s", page.words)
+			e := w.letter(stranger, 1)
+			for where, text := range map[string]string{"subject": e.Subject, "text": e.Text} {
+				if !strings.Contains(strings.Join(strings.Fields(unquoted(text)), " "), tc.reads) || !strings.Contains(text, "“") {
+					t.Errorf("ORG-AC32 the %s has not the name in quotes, with none of its own left to end ours: %q", where, text)
+				}
+			}
+			if strings.Contains(e.HTML, "zq<b>") || strings.Contains(e.Raw, "\nX-Sent:") {
+				t.Errorf("ORG-AC32 the name is more than a name in the email: %.900s", e.Raw)
+			}
+			link := linkIn(t, e)
+			_, page := w.question(link)
+			for where, page := range map[string]answer{"question": must(t, page, http.StatusOK), "page after the yes": w.saysYesRaw(link)} {
+				if strings.Contains(page.body, "zq<b>") {
+					t.Errorf("ORG-AC32 the name is code on the %s", where)
+				}
+				told := html.UnescapeString(page.body)
+				if n := setApart.FindAllString(told, -1); len(n) == 0 || strings.Count(told, "zq") != len(n) {
+					t.Errorf("ORG-AC32 the name on the %s is set apart %d times of %d: %.700s", where, len(n), strings.Count(told, "zq"), page.words)
+				}
+			}
+		})
 	}
 }
+
+// setApart is a name that begins with zq behind a mark, a quote or a tag that sets it apart.
+var setApart = regexp.MustCompile("(?:\u2068|“|<bdi>|dir=\"auto\">)zq")
 
 // TestAMemberAndAnAgentLearnNothingOfAnAddress: not the address, and not that it waits.
 func TestAMemberAndAnAgentLearnNothingOfAnAddress(t *testing.T) { // ORG-AC36, ORG-AC12

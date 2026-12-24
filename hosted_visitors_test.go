@@ -22,18 +22,7 @@ import (
 // an install, whichever organization the form is in.
 
 // addsForm puts a form in an organization, as its page will: the address first.
-// hadBefore makes an address one that an owner of an organization had before: its forms write
-// to it without a yes there (T17 of phase 2), and nothing else of the organization is different
-// for it. A test of the yes saves the address on the page of the form instead.
-func hadBefore(main *service.Main, organization, address string) error {
-	if address == "" {
-		return nil
-	}
-	_, err := main.DB().Exec("INSERT OR IGNORE INTO former_emails (organization_id, user_id, email) "+
-		"SELECT organization_id, user_id, ? FROM members WHERE organization_id = ? AND role = 'owner' LIMIT 1", address, organization)
-	return err
-}
-
+// What it writes to needs no yes (support.HadBefore): a test of that types the address on the page.
 func (h *hosted) addsForm(id string, f store.Form) {
 	h.t.Helper()
 	if err := h.main.AddAddress(id, service.AForm, f.ID); err != nil {
@@ -44,7 +33,7 @@ func (h *hosted) addsForm(id string, f store.Form) {
 			h.t.Fatal(err)
 		}
 	})
-	if err := hadBefore(h.main, id, f.EmailTo); err != nil {
+	if err := support.HadBefore(h.main.DB(), id, f.EmailTo); err != nil {
 		h.t.Fatal(err)
 	}
 }

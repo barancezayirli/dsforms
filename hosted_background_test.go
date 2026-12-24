@@ -114,15 +114,20 @@ func TestTheRoundTakesOffTheFormsWhoeverIsOut(t *testing.T) { // ORG-AC14, ORG-R
 	}
 	write(1)
 	mailTo(t, box, h.ada.Username, 1)
-	if n := len(lettersTo(box, h.mia.Username)); n != 1 {
-		t.Fatalf("before the round whoever is out got %d emails, want one, or this tests nothing", n)
+	// Whether an email goes there until then is another matter: hosted_notify_test.go.
+	if on := h.toldBy(h.acme); !strings.Contains(on, h.mia.Username) {
+		t.Fatalf("before the round the forms write to %s, not to whoever is out, so this tests nothing", on)
 	}
+	before := len(lettersTo(box, h.mia.Username))
 	h.behind.Round(context.Background())
 	h.settled()
 	write(2)
 	mailTo(t, box, h.ada.Username, 2)
-	if n := len(lettersTo(box, h.mia.Username)); n != 1 {
-		t.Errorf("ORG-AC14 whoever is out got %d emails after the round, want none", n-1)
+	if on := h.toldBy(h.acme); strings.Contains(on, h.mia.Username) || !strings.Contains(on, h.ada.Username) {
+		t.Errorf("ORG-AC14 after the round the forms write to %s, want Ada and nobody who is out", on)
+	}
+	if n := len(lettersTo(box, h.mia.Username)) - before; n != 0 {
+		t.Errorf("ORG-AC14 whoever is out got %d emails after the round, want none", n)
 	}
 	if left, err := h.main.Leavers(h.acme); err != nil || len(left) != 0 {
 		t.Errorf("ORG-AC14 after the round %d are still to be taken off the forms, %v", len(left), err)

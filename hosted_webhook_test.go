@@ -317,7 +317,7 @@ func (p *program) addsForm(t *testing.T, id string, f store.Form) {
 	}
 	all := orgs.New(orgs.Options{Dir: p.data(), Limits: orgs.Usual, Work: new(underway.Work)})
 	if err := errors.Join(main.AddAddress(id, service.AForm, f.ID),
-		all.Use(context.Background(), id, func(o *orgs.Org) error { return o.Store.CreateForm(f) }), hadBefore(main, id, f.EmailTo), all.Close(), main.Close()); err != nil {
+		all.Use(context.Background(), id, func(o *orgs.Org) error { return o.Store.CreateForm(f) }), support.HadBefore(main.DB(), id, f.EmailTo), all.Close(), main.Close()); err != nil {
 		t.Fatal(err)
 	}
 }

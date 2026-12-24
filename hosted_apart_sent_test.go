@@ -222,7 +222,7 @@ func goesOutOfOneAlone(t *testing.T, quiet string) {
 		for name, kind := range inChat {
 			h.addsForm(one.id, store.Form{ID: one.mark + "-" + name, Name: name, EmailTo: "team@" + one.mark + ".example", WebhookURL: "http://hook.example/" + one.mark, WebhookFormat: kind})
 		}
-		if err := hadBefore(h.main, one.id, "team@"+one.mark+".example"); err != nil {
+		if err := support.HadBefore(h.main.DB(), one.id, "team@"+one.mark+".example"); err != nil {
 			t.Fatal(err)
 		}
 		h.in(one.id, func(s *store.Store) {
