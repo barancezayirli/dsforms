@@ -537,6 +537,15 @@ func TestEveryPageThatBreaksSaysSomethingWentWrong(t *testing.T) {
 		t.Fatal(err)
 	}
 	reset := "/reset/" + link
+	owner := theirs.as(theirs.ada, theirs.acme)
+	inNone := theirs.browser()
+	inNone.signsIn(theirs.jon.Username, theirPassphrase)
+	raw, _, err := theirs.main.CreateInvite(accounts.Invite{Organization: theirs.acme, Email: "ivy@people.example", Role: accounts.Member, By: theirs.ada.ID, Until: theirs.now().Add(time.Hour)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	invited := theirs.browser()
+	invited.get("/invite/" + raw)
 
 	type ask struct {
 		path  string
@@ -547,6 +556,7 @@ func TestEveryPageThatBreaksSaysSomethingWentWrong(t *testing.T) {
 	page := func(path string) ask { return ask{path: path} }
 	piece := func(path string) ask { return ask{path: path, piece: true} }
 	sent := func(path string, form url.Values) ask { return ask{path: path, form: form} }
+	of := func(path string) []ask { return []ask{{path: owner.root + path, by: owner}} }
 	asks := map[string][]ask{
 		"home.html":              {page("/admin")},
 		"dashboard.html":         {page("/admin/forms")},
@@ -580,6 +590,12 @@ func TestEveryPageThatBreaksSaysSomethingWentWrong(t *testing.T) {
 		"account_state.html":     {sent(service+"/forgot", url.Values{"email": {"ada@people.example"}})},
 		"404.html":               {page("/no-such-page")},
 		"500.html":               {page("/admin")}, // with home.html broken too
+		"organization.html":      of("/admin/organization"),
+		"organization_new.html":  of("/admin/organizations/new"),
+		"members.html":           of("/admin/members"),
+		"members_invite.html":    of("/admin/members/invite"),
+		"organization_name.html": {{path: "/admin", by: inNone}},
+		"invite.html":            {{path: "/invite", by: invited}},
 	}
 
 	logged := ownprocess.LogOf(t)

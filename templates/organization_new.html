@@ -1,0 +1,21 @@
+{{template "base" .}}
+
+{{define "content"}}
+{{template "page-head" (dict "Title" "New organization" "Text" "Its forms and people are kept apart from your other ones.")}}
+
+<div class="stack narrow">
+  {{if .Box}}
+  {{template "notice" .Box}}
+  {{else}}
+  <form class="stack" method="POST" action="{{$.Root}}/admin/organizations/new">
+    <div class="card">
+      {{template "field" (dict "Name" "name" "Label" "Name" "Value" .Typed "Autofocus" true "Autocomplete" "organization" "Error" (.At "name"))}}
+    </div>
+    <div class="cluster">
+      <button class="btn btn-primary" type="submit"><svg class="i" aria-hidden="true"><use href="#ph-plus"/></svg>Create organization</button>
+      <a class="btn btn-secondary" href="{{$.Root}}/admin">Cancel</a>
+    </div>
+  </form>
+  {{end}}
+</div>
+{{end}}

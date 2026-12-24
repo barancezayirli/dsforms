@@ -48,6 +48,7 @@ function plainText(raw: string): string {
   return Buffer.from(bytes, 'latin1').toString('utf8');
 }
 
+/** A mail server that keeps what it is given, and takes nothing for anybody at refused.example. */
 export async function keptMail(): Promise<KeptMail> {
   const host = '127.0.0.1';
   const calls = new Set<Socket>();
@@ -78,6 +79,8 @@ export async function keptMail(): Promise<KeptMail> {
         } else if (/^QUIT/i.test(said)) {
           say('221 bye');
           call.end();
+        } else if (/^RCPT TO:\s*<[^>]*@refused\.example>/i.test(said)) {
+          say('550 nobody here');
         } else {
           to = /^RCPT TO:\s*<([^>]*)>/i.exec(said)?.[1] ?? to;
           say('250 yes');

@@ -21,7 +21,6 @@ const (
 	noAgents, notInPlan = "Agents are not in the plan of this organization.", "Agents are not in your plan"
 	// anyTime stands below the question where there is something to allow.
 	anyTime = "You can disconnect it at any time"
-	contact = "hello@forms.example"
 )
 
 // agentsIn says whether the plan of both organizations has agents.
@@ -30,8 +29,8 @@ func (h *hosted) agentsIn(yes bool) {
 	h.allows(plan.Change{Agents: &yes})
 }
 
-// withContact is withApps with the address that somebody asks for more at.
-func withContact(d *hostedDeps) {
+// withAppsAndContact is withApps with the address that somebody asks for more at.
+func withAppsAndContact(d *hostedDeps) {
 	withApps(d)
 	d.cfg.Hosted.Contact = contact
 }
@@ -39,7 +38,7 @@ func withContact(d *hostedDeps) {
 // TestAPlanWithoutAgentsLetsNoneIn: a token and an app are told why, and keep what they have.
 func TestAPlanWithoutAgentsLetsNoneIn(t *testing.T) { // ORG-AC26, ORG-R16
 	t.Parallel()
-	h := theService(t, withContact)
+	h := theService(t, withAppsAndContact)
 	yes := true
 	h.except(h.box, plan.Change{Agents: &yes})
 	a, has := h.connected(h.ada, h.acme)
@@ -66,7 +65,7 @@ func TestAPlanWithoutAgentsLetsNoneIn(t *testing.T) { // ORG-AC26, ORG-R16
 	h.sees(t, "whose plan has agents", there.Access, h.box)
 	// What is wrong with a token is said first: an app has to sign in again for that.
 	h.ended(t, "of a token that never was", "fwd_zz-never")
-	if err := h.main.RemoveMember(h.acme, h.mia.ID); err != nil {
+	if err := h.main.RemoveMember(h.acme, h.mia.ID, h.ada.ID); err != nil {
 		t.Fatal(err)
 	}
 	h.ended(t, "of somebody who was removed", left)
@@ -99,7 +98,7 @@ func TestAPlanWithoutAgentsLetsNoneIn(t *testing.T) { // ORG-AC26, ORG-R16
 // the page of the tokens leads to nothing new.
 func TestAPlanThatCanNotBeReadLetsNoAgentIn(t *testing.T) { // ORG-AC26, E15
 	t.Parallel()
-	h := theService(t, withContact)
+	h := theService(t, withAppsAndContact)
 	_, has := h.connected(h.ada, h.acme)
 	token := h.token(h.ada, h.acme)
 	h.sees(t, "before", token, h.acme)
@@ -151,7 +150,7 @@ func (a answer) asksForMore(t *testing.T, owns bool) {
 // there can be ended.
 func TestThePageOfTheTokensWithoutAgentsInThePlan(t *testing.T) { // ORG-AC26, settings.tokens.plan
 	t.Parallel()
-	h := theService(t, withContact)
+	h := theService(t, withAppsAndContact)
 	_, app := h.connected(h.ada, h.acme)
 	token, second := h.token(h.ada, h.acme), h.token(h.mia, h.acme)
 	ada := h.as(h.ada, h.acme)
@@ -203,7 +202,7 @@ func TestThePageOfTheTokensWithoutAgentsInThePlan(t *testing.T) { // ORG-AC26, s
 // is nothing to allow.
 func TestNoAppIsLetIntoAnOrganizationWithoutAgents(t *testing.T) { // ORG-AC26, settings.approve.org
 	t.Parallel()
-	h := theService(t, withContact)
+	h := theService(t, withAppsAndContact)
 	if err := h.main.SetLastUsed(h.acme, h.mia.ID); err != nil {
 		t.Fatal(err)
 	}

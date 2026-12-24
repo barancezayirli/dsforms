@@ -47,6 +47,15 @@ func standalonePageDataAt(root string) map[string][]any {
 			StateData{AssetVer: "a", Root: root, Tab: "T", Title: "T", Icon: "envelope-open", Words: []Piece{{Text: "a@x.example", Strong: true}},
 				Link: root + "/admin", LinkText: "Go on", AskPassword: true, Do: "again", Button: "B"},
 		},
+		"organization_name.html": {NameData{AssetVer: "a", Root: root, Notice: "n", Typed: "t", Mistakes: Mistakes{{Field: "name", Text: "bad"}}},
+			NameData{AssetVer: "a", Root: root, Box: MoreBox("buildings", "", "t", "a@x.example")}},
+		"invite.html": {
+			InviteData{AssetVer: "a", Root: root, State: "join", ID: "i1", Title: "T", Icon: "envelope-open", Words: []Piece{{Text: "a@x.example", Strong: true}}, SignedInAs: "a@x.example"},
+			InviteData{AssetVer: "a", Root: root, State: "new", Title: "T", Icon: "envelope-open", Email: "a@x.example", Terms: []Piece{{Text: "terms"}},
+				Mistakes: Mistakes{{Field: "password", Text: "bad"}}},
+			InviteData{AssetVer: "a", Root: root, State: "other", Title: "T", Icon: "user-circle"},
+			InviteData{AssetVer: "a", Root: root, State: "sign-in", Title: "T", Icon: "envelope-open", SignIn: root + "/admin/login"},
+		},
 		"404.html": {nil, wrong}, "500.html": {nil, wrong}, "success.html": {nil},
 		"form_gone.html": {map[string]any{"AssetVer": "a", "Title": "This form is no longer here", "Text": "Your message was not sent."}},
 	}

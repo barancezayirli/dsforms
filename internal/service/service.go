@@ -40,6 +40,8 @@ var (
 	ErrNoMember        = errors.New("this person is not a member of the organization")
 	ErrAlreadyMember   = errors.New("this person is a member already")
 	ErrForSomebodyElse = errors.New("this invite was sent to another address")
+	ErrMayNot          = errors.New("this person may not do this in the organization")
+	ErrOwnersOnly      = errors.New("only an owner may do this")
 	ErrAddressTaken    = errors.New("this address belongs to a form or a waitlist already")
 )
 
@@ -105,9 +107,13 @@ func isMade(name, address string) (made bool, err error) {
 	case err != nil:
 		return false, err
 	}
-	err = dbconn.Look(address, func(db *sql.DB, number int32) error {
+	err = dbconn.Look(address, func(db *sql.DB, _ int32) error {
+		// The number and the tables in one statement: another that opens it for the first
+		// time gives it both, between two looks of ours.
+		var number int32
 		var tables bool
-		if err := db.QueryRow("SELECT EXISTS (SELECT 1 FROM sqlite_master WHERE type = 'table')").Scan(&tables); err != nil {
+		if err := db.QueryRow("SELECT application_id, EXISTS (SELECT 1 FROM sqlite_master WHERE type = 'table') FROM pragma_application_id").
+			Scan(&number, &tables); err != nil {
 			return err
 		}
 		if number != mainID && (number != 0 || tables) {

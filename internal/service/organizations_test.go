@@ -122,7 +122,7 @@ func TestOneOrganizationOnTheFirstPlan(t *testing.T) { // ORG-AC35
 	w.organization("Mia's", mia)
 
 	// Handed to a colleague, it is still the one that ada made.
-	w.must(w.RemoveMember(one, ada.ID))
+	w.must(w.RemoveMember(one, ada.ID, ada.ID))
 	again("after the first was handed on", service.ErrOneOnFirstPlan)
 
 	w.must(w.SetException(service.Exception{Organization: one, Exception: exception(t, planForms(9), noon.Add(48*time.Hour)), Why: "a friend"}))
@@ -148,7 +148,7 @@ func TestANewFirstPlanGivesNobodyASecondFreeOrganization(t *testing.T) { // ORG-
 	free := w.organization("Free", ada)
 	handed := w.organization("Handed on", omar)
 	w.joins(handed, omar, mia, service.Owner)
-	w.must(w.RemoveMember(handed, omar.ID))
+	w.must(w.RemoveMember(handed, omar.ID, omar.ID))
 	makes := func(what string, who access.User, want error) {
 		t.Helper()
 		_, err := w.CreateOrganization("Another", who.ID)

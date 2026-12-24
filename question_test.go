@@ -41,6 +41,13 @@ var needNoQuestion = map[string]string{
 	"/verify/again":                       "sends an email again",
 	"/verify/*":                           "the page is the question: confirm, or close it",
 	"/address/*":                          "the page is the question: use the new address, or close it",
+	"/invite":                             "the page is the question: join, or no thanks",
+	"/admin/organization":                 "saves what was typed, which can be typed again",
+	"/admin/organizations/new":            "adds an organization, and loses nothing",
+	"/admin/members/invite":               "sends an email, and the invite can be taken back",
+	"/admin/members/*/role":               "changes a role, which can be changed back",
+	"/admin/members/invites/*/again":      "sends an email again, with a new link",
+	"/admin/members/invites/*/back":       "takes an invite back, which can be sent again",
 }
 
 // unasked says which forms that change something could be sent without a

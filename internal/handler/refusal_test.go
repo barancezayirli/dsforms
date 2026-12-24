@@ -84,9 +84,8 @@ func TestARefusalHasTheMarkOfAWarning(t *testing.T) { // role.no.action
 		req.AddCookie(c)
 	}
 	b.send(w, "role_no.html", "base", http.StatusOK, refusedPage{PageData: b.Shell(w, req, "Home", "home")})
-	before, after, _ := strings.Cut(w.Body.String(), "Nothing was changed.")
-	notice := before[strings.LastIndex(before, `<div class="notice `)+len(`<div class="notice `):]
-	if !strings.HasPrefix(notice, `notice-info"`) || !strings.Contains(notice, `role="status"`) || !strings.Contains(notice, `href="#ph-warning"`) || after == "" {
+	notice := shownNotice(w.Body.String(), "Nothing was changed.")
+	if !strings.HasPrefix(notice, `notice-info"`) || !strings.Contains(notice, `role="status"`) || !strings.Contains(notice, `href="#ph-warning"`) {
 		t.Errorf("role.no.action is shown as %q", notice)
 	}
 }

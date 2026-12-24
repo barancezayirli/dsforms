@@ -260,10 +260,6 @@ type consentData struct {
 	Asked string
 	// Box stands in place of the rights where the plan of the organization has no agents.
 	Box limitBox
-	// Question is the address of the question, for whoever is in no organization yet.
-	Question             string
-	NoneYet              bool
-	NoneTitle, NoneWords string
 }
 
 // AuthorizePage validates an authorization request and shows the consent page.
@@ -516,13 +512,6 @@ const (
 
 // Refuse answers an approval that is not the person's to give.
 func (h *OAuthHandler) Refuse(w http.ResponseWriter) { h.renderFatal(w, notIssued) }
-
-// NoOrganization is the page for whoever is in none yet, who has nothing to let an app
-// into. question is the address that was asked for, "" where there is none to go back to.
-func (h *OAuthHandler) NoOrganization(w http.ResponseWriter, question string) {
-	h.renderPage(w, http.StatusOK, consentData{AssetVer: h.AssetVer, Version: h.Version, Hosted: h.Hosted, NoneYet: true, Question: question,
-		NoneTitle: NoOrganizationTitle, NoneWords: NoOrganizationWords})
-}
 
 // The status is 503 where it is the plan of an organization that can't be read, which lets
 // nobody in for now.

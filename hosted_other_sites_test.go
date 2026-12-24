@@ -94,6 +94,10 @@ var ownPosts = map[string]func(h *hosted, box *postbox.Box) (v *visitor, page an
 		v, link := h.aLink(box, service.ChangeEmail)
 		return v, v.get(link), "Use the new address", nil
 	},
+	"/invite": func(h *hosted, box *postbox.Box) (*visitor, answer, string, typing) {
+		v := h.browser()
+		return v, v.opens(h.invited(box, h.as(h.ada, h.acme), "eve@people.example", "member")), "Create account and join", typing{"Password": hers, terms: "on"}
+	},
 	"/admin/login": func(h *hosted, _ *postbox.Box) (*visitor, answer, string, typing) { return signingInAt(h, "") },
 	"/o/{org}/admin/login": func(h *hosted, _ *postbox.Box) (*visitor, answer, string, typing) {
 		return signingInAt(h, rootOf(h.acme))

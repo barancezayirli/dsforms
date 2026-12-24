@@ -1,6 +1,8 @@
 package service
 
 import (
+	"database/sql"
+	"errors"
 	"fmt"
 	"time"
 
@@ -62,32 +64,78 @@ func (m *Main) MembershipsOf(userID string) ([]Membership, error) {
 }
 
 // SetRole gives a member another role. The invites they sent and could not send with the new
-// one end. The last owner stays one: ErrLastOwner. Who may do this is asked elsewhere.
-func (m *Main) SetRole(organization, userID string, role Role) error {
+// one end. The last owner stays one: ErrLastOwner. by is the account that asks: an owner, or an
+// admin for whom is none and does not become one (ErrOwnersOnly). For anybody else it is ErrMayNot.
+func (m *Main) SetRole(organization, userID string, role Role, by string) error {
 	switch role {
 	case Owner, Admin, Member:
 	default:
 		return fmt.Errorf("set role: there is no role %q", role)
 	}
-	res, err := m.db.Exec("UPDATE members SET role = ? WHERE organization_id = ? AND user_id = ?", role, organization, userID)
+	err := m.write(func(tx *sql.Tx) error {
+		if err := mayChange(tx, organization, userID, by, role == Owner); err != nil {
+			return err
+		}
+		res, err := tx.Exec("UPDATE members SET role = ? WHERE organization_id = ? AND user_id = ?", role, organization, userID)
+		return changed(res, err, ErrNotFound)
+	})
 	if err != nil {
 		return failed("set role", err)
-	}
-	if err := changed(res, nil, ErrNotFound); err != nil {
-		return fmt.Errorf("set role: %w", err)
 	}
 	return nil
 }
 
 // RemoveMember takes somebody out of an organization, themselves or another. Their tokens,
-// connected apps and invites there end in the same write. The last owner stays: ErrLastOwner.
-func (m *Main) RemoveMember(organization, userID string) error {
-	res, err := m.db.Exec("DELETE FROM members WHERE organization_id = ? AND user_id = ?", organization, userID)
+// connected apps and invites there end in the same write, and their address is noted among
+// the Leavers. The last owner stays: ErrLastOwner. by is the account that asks, as with
+// SetRole, or whoever leaves.
+func (m *Main) RemoveMember(organization, userID, by string) error {
+	err := m.write(func(tx *sql.Tx) error {
+		leaves, nothing := by == userID, ErrNotFound
+		if leaves {
+			nothing = ErrMayNot // whoever is no member has nothing to ask here
+		} else if err := mayChange(tx, organization, userID, by, false); err != nil {
+			return err
+		}
+		res, err := tx.Exec("DELETE FROM members WHERE organization_id = ? AND user_id = ?", organization, userID)
+		return changed(res, err, nothing)
+	})
 	if err != nil {
 		return failed("remove member", err)
 	}
-	if err := changed(res, nil, ErrNotFound); err != nil {
-		return fmt.Errorf("remove member: %w", err)
+	return nil
+}
+
+// whoIs is what somebody may do in an organization, as a write sees it: nothing for
+// whoever is no member.
+func whoIs(tx *sql.Tx, organization, userID string) (roles.Who, Role, error) {
+	var role Role
+	err := tx.QueryRow("SELECT role FROM members WHERE organization_id = ? AND user_id = ?", organization, userID).Scan(&role)
+	if errors.Is(err, sql.ErrNoRows) {
+		return roles.Who{}, "", nil
+	}
+	return roles.As(role), role, err
+}
+
+// mayChange says whether by may change what userID is, in the write that does it. toOwner
+// says that they would become an owner. Who may not is told that, and not whether somebody
+// is there.
+func mayChange(tx *sql.Tx, organization, userID, by string, toOwner bool) error {
+	asks, _, err := whoIs(tx, organization, by)
+	if err != nil {
+		return err
+	}
+	if !asks.Can(roles.People) {
+		return ErrMayNot
+	}
+	_, is, err := whoIs(tx, organization, userID)
+	switch {
+	case err != nil:
+		return err
+	case is == "":
+		return ErrNotFound
+	case (is == Owner || toOwner) && !asks.Can(roles.Owners):
+		return ErrOwnersOnly
 	}
 	return nil
 }

@@ -302,7 +302,7 @@ Produces: `Base.Can(action)`; one list of actions, with the roles that may do ea
 - [x] ORG-AC14
 
 ### T9 · Organizations and members
-Status: todo
+Status: done
 Covers: ORG-AC8, ORG-AC10, ORG-AC11, ORG-AC13, ORG-AC14 (part), ORG-AC29 (part), ORG-AC35
 Depends on: T7, T8
 Touches: internal/hosted, templates
@@ -337,11 +337,11 @@ Produces: the pages of an organization and its members; the email invite (T14 ch
 - ORG-AC12: an admin is refused what only an owner may do → words of its own: neither "You are a member" nor "owners and admins" (review of T8)
 
 #### Criteria
-- [ ] ORG-AC8
-- [ ] ORG-AC10
-- [ ] ORG-AC11
-- [ ] ORG-AC13
-- [ ] ORG-AC35
+- [x] ORG-AC8
+- [x] ORG-AC10
+- [x] ORG-AC11
+- [x] ORG-AC13
+- [x] ORG-AC35
 
 ### T10 · Limits: counting, and messages that wait
 Status: done

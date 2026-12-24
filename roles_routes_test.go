@@ -49,8 +49,15 @@ var theTable = []struct {
 	{"waitlists", false, []string{"GET /admin/waitlists/new", "POST /admin/waitlists/new", "GET /admin/waitlists/{id}/edit", "POST /admin/waitlists/{id}/edit", "POST /admin/waitlists/{id}/delete"}},
 	{"rules", false, []string{"GET /admin/rules", "POST /admin/rules", "POST /admin/rules/{id}/delete"}},
 	{"sending to a waitlist", false, []string{"GET /admin/waitlists/{id}/broadcast", "POST /admin/waitlists/{id}/broadcast", "GET /admin/waitlists/{id}/broadcasts/{bid}"}},
+	{"Invite and remove people, change roles", false, []string{"GET /admin/members", "GET /admin/members/invite", "POST /admin/members/invite", "POST /admin/members/{id}/role",
+		"POST /admin/members/{id}/remove", "POST /admin/members/invites/{id}/again", "POST /admin/members/invites/{id}/back"}},
+	{"Change the name", false, []string{"POST /admin/organization"}},
+	{"what is one's own: which organizations, leaving one, making one", true, []string{"GET /admin/organization", "POST /admin/organization/leave", "GET /admin/organizations/new", "POST /admin/organizations/new"}},
 	{"Access tokens and connected apps: own ones", true, []string{"GET /admin/tokens", "GET /admin/tokens/new", "POST /admin/tokens", "POST /admin/tokens/{id}/delete", "POST /admin/tokens/grants/{id}/delete"}},
 }
+
+// ofOrganizations are the routes that only the service has.
+var ofOrganizations = regexp.MustCompile(` /admin/(members|organizations?)\b`)
 
 // routeAsks is a route of a table: what it asks somebody to be allowed, or why nothing.
 type routeAsks struct {
@@ -94,7 +101,17 @@ func (h *hosted) table(id string) (r *chi.Mux) {
 // that is running is told.
 func (h *hosted) becomes(who access.User, id string, role roles.Role) {
 	h.t.Helper()
-	if err := h.main.SetRole(id, who.ID, service.Role(role)); err != nil {
+	all, err := h.main.Members(id)
+	if err != nil {
+		h.t.Fatal(err)
+	}
+	by := who.ID
+	for _, one := range all {
+		if one.Role == service.Owner && one.UserID != who.ID {
+			by = one.UserID
+		}
+	}
+	if err := h.main.SetRole(id, who.ID, service.Role(role), by); err != nil {
 		h.t.Fatal(err)
 	}
 }
@@ -129,6 +146,18 @@ func withForms(t *testing.T) *hosted {
 	h.token(h.mia, h.acme)
 	connects(t, h.main.For(h.acme), h.mia.ID)
 	return h
+}
+
+// hasPeople gives Acme whoever an admin may change too, which an owner is not: Jon, an admin,
+// and an invite that he sent.
+func (h *hosted) hasPeople() service.Invite {
+	h.t.Helper()
+	h.joinsAs(h.jon, h.acme, h.ada, service.Admin)
+	_, invite, err := h.main.CreateInvite(service.Invite{Organization: h.acme, Email: "zz-waits@people.example", Role: service.Member, By: h.jon.ID, Until: h.now().Add(time.Hour)})
+	if err != nil {
+		h.t.Fatal(err)
+	}
+	return invite
 }
 
 // letterIsOver waits until the email to Acme's waitlist, which the folder has, is sent or given
@@ -189,7 +218,7 @@ func (o offer) send(v *visitor) answer {
 }
 
 // fillIns is what somebody writes into the fields that a page leaves empty.
-var fillIns = url.Values{"name": {"zz-new"}, "subject": {"zz-new"}, "body": {"zz-new"}, "value": {"zz-new"}, "username": {"zz-new"}, "password": {"another long passphrase"}}
+var fillIns = url.Values{"name": {"zz-new"}, "subject": {"zz-new"}, "body": {"zz-new"}, "value": {"zz-new"}, "username": {"zz-new"}, "email": {"zz-new@people.example"}, "password": {"another long passphrase"}}
 
 // offersOf opens every page there is, as somebody who follows every link, with what the side
 // panel shows, and gives the first offer of each route: of a link, and of a form with what
@@ -251,7 +280,7 @@ func offersOf(t *testing.T, v *visitor, table chi.Routes, look func(path string,
 // what they sent (planning/design/batch-7: role.no.page and role.no.action).
 var (
 	notThisPage = regexp.MustCompile(`This page is for owners and admins`)
-	notThisDeed = regexp.MustCompile(`(Nothing was [a-z ]+|Nobody was removed)\. You are a member of \x{2068}?Acme zz-acme\x{2069}? now, and only owners and admins [a-z ]+\.`)
+	notThisDeed = regexp.MustCompile(`(Nothing was [a-z ]+|Nobody was (?:removed|invited))\. You are a member of \x{2068}?Acme zz-acme\x{2069}? now, and only owners and admins [a-z ]+\.`)
 )
 
 // apart is a name in a sentence of ours, with the two signs around it that keep the
@@ -314,6 +343,12 @@ func TestEveryRouteSaysWhoMayUseIt(t *testing.T) { // ORG-AC12
 		}
 		for _, line := range theTable {
 			for _, name := range line.routes {
+				if tc.what == "an install" && ofOrganizations.MatchString(name) {
+					if _, there := all[name]; there {
+						t.Errorf("ORG-AC29 an install has %s", name)
+					}
+					continue
+				}
 				asks, there := all[name]
 				if !there {
 					t.Errorf("ORG-AC12 %s: %s is not there, and stands in the table of this test", tc.what, name)
@@ -352,7 +387,15 @@ func TestEachRoleAtEveryAddress(t *testing.T) { // ORG-AC12, ORG-R7
 			all := asksOf(t, table, rootOf(h.acme))
 			mia := h.as(h.mia, h.acme)
 			h.becomes(h.mia, h.acme, roles.Owner)
+			invite := h.hasPeople()
 			offers := offersOf(t, mia, table, func(string, answer) {})
+			for name, id := range map[string]string{"/admin/members/{id}/role": h.jon.ID, "/admin/members/{id}/remove": h.jon.ID,
+				"/admin/members/invites/{id}/again": invite.ID, "/admin/members/invites/{id}/back": invite.ID} {
+				if o, ok := offers["POST "+name]; ok {
+					o.path, o.fields = mia.root+strings.Replace(name, "{id}", id, 1), url.Values{"role": {"member"}}
+					offers["POST "+name] = o
+				}
+			}
 			h.becomes(h.mia, h.acme, role)
 			h.settled()
 			var work *dbfail.Kept

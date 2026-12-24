@@ -136,7 +136,7 @@ for (const javaScriptEnabled of [true, false]) {
 }
 
 test.describe('with long names', () => {
-  const long = `Aachen ${'Verpackungsmaschinenbau'.repeat(3)}`;
+  const long = `Aachen ${'Verpackungsmaschinenbau'.repeat(3)}`.slice(0, 60); // the longest that one may be
   test.use({ holds: { organizations: [long, 'مكتب الشحن'].map((name, n) => ({ name, members: [{ email: mia, role: 'owner' as const }], forms: [{ id: `long-${n}`, name: `${'Rahmenangebot'.repeat(6)} ${n}` }] })) } });
 
   test('ORG-AC15: they fit a phone, whatever they are written in', async ({ browserOf, hosted }) => {

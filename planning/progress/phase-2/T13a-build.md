@@ -39,8 +39,9 @@ nobody opened. The contract and the tests are in T13a-tests.md.
 
 ## For T9 and T14
 
-- `SettleLeavers` and the emails about a limit are each one `ofservice.Nightly{Name, Do}`,
-  given in `BackgroundOptions.Nightly` where `newDoor` (hosted.go) calls `NewBackground`.
+- `SettleLeavers` is wired: the `ofservice.Nightly` named "who left", given where `newDoor`
+  (hosted.go) calls `NewBackground`. It still runs at once after a removal or a leave.
+- The emails about a limit are to be one more `ofservice.Nightly{Name, Do}` there.
 - `Do` runs once a night for one organization, after letting in and deleting. An error or a
   panic of it is logged with the name and stops no other task and no other organization.
 - What opens an organization with nobody waiting for it uses `orgs.UseBehind`.

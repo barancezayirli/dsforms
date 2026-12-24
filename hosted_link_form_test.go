@@ -94,6 +94,19 @@ var formsOfLinks = map[string]func(h *hosted, box *postbox.Box) (*visitor, formO
 		v := h.browser()
 		return v, formOfALink{v.press(v.get(link), "Use the new address", typing{"Password": theirs}), "Use the new address", typing{"Password": theirPassphrase}, doneWith[service.ChangeEmail]}
 	},
+	"an invite, signed in": func(h *hosted, box *postbox.Box) (*visitor, formOfALink) {
+		v := h.as(h.jon, h.acme)
+		return v, formOfALink{v.opens(h.invited(box, h.as(h.ada, h.acme), h.jon.Username, "member")), "Join", nil, "zz-acme"}
+	},
+	"an invite, for somebody new": func(h *hosted, box *postbox.Box) (*visitor, formOfALink) {
+		v := h.browser()
+		return v, formOfALink{v.opens(h.invited(box, h.as(h.ada, h.acme), "eve@people.example", "member")), "Create account and join", typing{"Password": hers, terms: "on"}, "zz-acme"}
+	},
+	"an invite, after a password that is too short": func(h *hosted, box *postbox.Box) (*visitor, formOfALink) {
+		v := h.browser()
+		again := v.press(v.opens(h.invited(box, h.as(h.ada, h.acme), "eve@people.example", "member")), "Create account and join", typing{"Password": "short", terms: "on"})
+		return v, formOfALink{again, "Create account and join", typing{"Password": hers, terms: "on"}, "zz-acme"}
+	},
 }
 
 func twice(password string) typing {

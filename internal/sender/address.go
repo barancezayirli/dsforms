@@ -146,5 +146,17 @@ func ReadsAsItself(address string) bool {
 	return err == nil && read == address
 }
 
+// Dots are the characters a browser reads as the dot of an address.
+const Dots = ".\u3002\uff0e\uff61\u2024\ufe52"
+
+// Unseen says that nobody sees this character by itself.
+func Unseen(r rune) bool {
+	return unicode.In(r, unicode.Cf, unicode.Other_Default_Ignorable_Code_Point, unicode.Variation_Selector)
+}
+
+// Hidden says that a name is judged without this character: an email program may
+// show nothing of it.
+func Hidden(r rune) bool { return Unseen(r) || unicode.IsControl(r) && !unicode.IsSpace(r) }
+
 // Breaks says that a character can end a line.
 func Breaks(r rune) bool { return unicode.IsControl(r) || r == '\u2028' || r == '\u2029' }

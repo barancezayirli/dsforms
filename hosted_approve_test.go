@@ -244,7 +244,7 @@ func TestWhoeverIsRemovedLetsNoAppIn(t *testing.T) { // ORG-AC15, ORG-AC14, E2
 	connected, has := h.connected(h.mia, h.acme)
 	inBox, there := h.connected(h.mia, h.box)
 	h.sees(t, "while she is a member", has.Access, h.acme)
-	if err := h.main.RemoveMember(h.acme, h.mia.ID); err != nil {
+	if err := h.main.RemoveMember(h.acme, h.mia.ID, h.ada.ID); err != nil {
 		t.Fatal(err)
 	}
 

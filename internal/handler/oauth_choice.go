@@ -9,12 +9,6 @@ import (
 // person can choose and which is chosen, and hands the request to that one. An install has
 // none of this.
 
-// What whoever is in no organization is told, wherever they are.
-const (
-	NoOrganizationTitle = "No organization yet"
-	NoOrganizationWords = "You are not in an organization."
-)
-
 // Choice is an organization that somebody can let an app into.
 type Choice struct{ ID, Name string }
 

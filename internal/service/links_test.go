@@ -153,7 +153,7 @@ func TestAnInviteLetsInWhoItWasSentToAndOnce(t *testing.T) { // ORG-AC13, ORG-AC
 	}
 	same(t, "ORG-R7 the people are now", w.people(id), "ada=owner mia=admin")
 	same(t, "ORG-R7 no invite waits", w.waiting(id), []string{})
-	w.must(w.SetRole(id, mia.ID, service.Member))
+	w.must(w.SetRole(id, mia.ID, service.Member, ada.ID))
 	_, err = w.Join(raw, mia.ID)
 	is(t, "ORG-R7 the same invite again", err, service.ErrNotFound)
 	same(t, "ORG-R7 it gives no role back", role(w, id, mia.ID), service.Member)
@@ -219,6 +219,7 @@ func TestOnlyWhoMayInvitesSomebody(t *testing.T) { // ORG-AC14, ORG §5a
 	w := newWorld(t)
 	ada, omar, mia, eve := w.account("ada"), w.account("omar"), w.account("mia"), w.account("eve")
 	id := w.organization("Boxworks", ada)
+	w.must(w.PutOnPlan(id, big)) // with a place for everybody
 	w.joins(id, ada, omar, service.Admin)
 	w.joins(id, ada, mia, service.Member)
 	w.organization("Eve's", eve)
@@ -250,6 +251,7 @@ func TestAnAdminNeitherReplacesNorTakesBackAnOwnersInvite(t *testing.T) { // ORG
 			w := newWorld(t)
 			ada, lea, omar, kim, jon, mia := w.account("ada"), w.account("lea"), w.account("omar"), w.account("kim"), w.account("jon"), w.account("mia")
 			id := w.organization("Boxworks", ada)
+			w.must(w.PutOnPlan(id, big)) // with a place for everybody
 			w.joins(id, ada, lea, service.Owner)
 			w.joins(id, ada, omar, service.Admin)
 			w.joins(id, ada, kim, service.Admin)
@@ -303,7 +305,7 @@ func TestAnAdminNeitherReplacesNorTakesBackAnOwnersInvite(t *testing.T) { // ORG
 			// The one who sent it is no owner any more.
 			_, _, err = invites(lea, "eve@x.example", service.Member)
 			w.must(err)
-			w.must(w.SetRole(id, lea.ID, service.Admin))
+			w.must(w.SetRole(id, lea.ID, service.Admin, ada.ID))
 			_, _, err = invites(omar, "eve@x.example", service.Member)
 			is(t, "M2 an admin replaces one of somebody who is an admin by now", err, nil)
 		})

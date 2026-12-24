@@ -15,6 +15,7 @@ import (
 	"github.com/go-chi/chi/v5"
 
 	"github.com/barancezayirli/formward/internal/access"
+	"github.com/barancezayirli/formward/internal/dbfail"
 	"github.com/barancezayirli/formward/internal/service"
 )
 
@@ -264,7 +265,7 @@ func TestWhoeverIsRemovedIsOutAtTheNextRequest(t *testing.T) { // ORG-AC9, ORG-A
 	h := theService(t, nil)
 	mia := h.as(h.mia, h.box)
 	must(t, mia.get(mia.root+"/admin/forms"), http.StatusOK)
-	if err := h.main.RemoveMember(h.box, h.mia.ID); err != nil {
+	if err := h.main.RemoveMember(h.box, h.mia.ID, h.ben.ID); err != nil {
 		t.Fatal(err)
 	}
 	before := h.holds(h.box)
@@ -330,7 +331,11 @@ func TestWhatIsAnothersIsNotThere(t *testing.T) { // ORG-AC9, E1
 	t.Parallel()
 	h := theService(t, nil)
 	ada := h.as(h.ada, h.acme) // who owns Acme, and may do everything there
-	theirs := map[string]string{"form": "zz-box-f", "sub": "zz-box-1", "held": "zz-box-h1", "waitlist": "zz-box-w", "entry": "zz-box-w-1", "letter": h.letters["zz-box"], "rule": h.rules["zz-box"]}
+	_, invite, err := h.main.CreateInvite(service.Invite{Organization: h.box, Email: "zz-box@people.example", Role: service.Member, By: h.ben.ID, Until: h.now().Add(time.Hour)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	theirs := map[string]string{"form": "zz-box-f", "sub": "zz-box-1", "held": "zz-box-h1", "waitlist": "zz-box-w", "entry": "zz-box-w-1", "letter": h.letters["zz-box"], "rule": h.rules["zz-box"], "person": h.ben.ID, "invite": invite.ID}
 	kindsIn := func(route, name string) []string {
 		switch {
 		case name == "subID":
@@ -339,6 +344,10 @@ func TestWhatIsAnothersIsNotThere(t *testing.T) { // ORG-AC9, E1
 			return []string{"entry"}
 		case name == "bid":
 			return []string{"letter"}
+		case strings.Contains(route, "/members/invites/"):
+			return []string{"invite"}
+		case strings.Contains(route, "/members/"):
+			return []string{"person"}
 		case strings.Contains(route, "/waitlists/"):
 			return []string{"waitlist"}
 		case strings.Contains(route, "/submissions/{id}"), strings.Contains(route, "/quarantine/"):
@@ -351,8 +360,27 @@ func TestWhatIsAnothersIsNotThere(t *testing.T) { // ORG-AC9, E1
 		return slices.Sorted(maps.Keys(theirs))
 	}
 	before, own := h.holds(h.box), h.holds(h.acme)
+	must(t, ada.get(ada.root+"/admin/forms"), http.StatusOK) // so that Acme is the one she used last
+	h.settled()
+	people := dbfail.Keep(t, h.main.DB())
 	asked := 0
-	everyAddress(t, func(method, route string) {
+	// Of an install, and what an organization has beside that.
+	each := func(do func(method, route string)) {
+		t.Helper()
+		seen := map[string]bool{}
+		everyAddress(t, func(method, route string) { seen[method+route] = true; do(method, route) })
+		added := 0
+		for name := range asksOf(t, h.table(h.acme), rootOf(h.acme)) {
+			if method, route, _ := strings.Cut(name, " "); !seen[method+route] && strings.HasPrefix(route, "/admin/") && strings.Contains(route, "{") {
+				added++
+				do(method, route)
+			}
+		}
+		if added < 4 {
+			t.Errorf("ORG-AC9 an organization has only %d addresses with an id that an install has not, want those of its people and invites", added)
+		}
+	}
+	each(func(method, route string) {
 		names := inBraces.FindAllStringSubmatch(route, -1)
 		if len(names) == 0 {
 			return
@@ -378,7 +406,7 @@ func TestWhatIsAnothersIsNotThere(t *testing.T) { // ORG-AC9, E1
 					return ada.root + path
 				}
 				asked++
-				fields := url.Values{"name": {"zz-new"}, "subject": {"x"}, "body": {"x"}, "confirm": {"yes"}}
+				fields := url.Values{"name": {"zz-new"}, "subject": {"x"}, "body": {"x"}, "confirm": {"yes"}, "role": {"member"}}
 				ask := func(id string) answer {
 					req := httptest.NewRequest(method, site+at(id), strings.NewReader(fields.Encode()))
 					req.Header.Set("Content-Type", urlencoded)
@@ -398,6 +426,10 @@ func TestWhatIsAnothersIsNotThere(t *testing.T) { // ORG-AC9, E1
 	})
 	if asked < 25 {
 		t.Errorf("only %d addresses with an id were asked", asked)
+	}
+	h.settled()
+	if changed := people.Changed(); changed != "" {
+		t.Errorf("ORG-AC9 it changed in the main database\n%s", changed)
 	}
 	if after := h.holds(h.box); after != before {
 		t.Errorf("ORG-AC9 it was changed from %s to %s", before, after)
@@ -488,7 +520,7 @@ func TestOldLinksLeadToTheOrganizationUsedLast(t *testing.T) { // ORG-R2, ORG-AC
 	h.starts(nil)
 	mia.r = h
 	leads("after a new start", mia, h.box)
-	if err := h.main.RemoveMember(h.box, h.mia.ID); err != nil {
+	if err := h.main.RemoveMember(h.box, h.mia.ID, h.ben.ID); err != nil {
 		t.Fatal(err)
 	}
 	leads("removed from it", mia, h.acme)

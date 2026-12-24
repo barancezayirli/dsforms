@@ -109,6 +109,25 @@ func onlySome(what string) string { return "only owners and admins " + what + ".
 // notRemoved is for deleting on a waitlist, where what would go is a person.
 var notRemoved = refusal{"Nobody was removed.", "remove people from a waitlist"}
 
+// What only owners and admins do with people, by the address of the page it is done on:
+// an invite, or somebody's removal, and their role otherwise.
+var (
+	notInvited     = refusal{"Nobody was invited.", "invite people"}
+	notTakenOut    = refusal{"Nobody was removed.", "remove people"}
+	notChangedRole = refusal{"Nothing was changed.", "change roles"}
+)
+
+// ofPeople is which of those a request asks for.
+func ofPeople(path string) refusal {
+	switch {
+	case strings.Contains(path, "/invite"):
+		return notInvited
+	case strings.HasSuffix(path, "/remove"):
+		return notTakenOut
+	}
+	return notChangedRole
+}
+
 // section is the part of the app that a request is for: "forms" of /admin/forms/….
 func (b *Base) section(r *http.Request) string {
 	section, _, _ := strings.Cut(strings.TrimPrefix(r.URL.Path, b.Root+"/admin/"), "/")
@@ -141,6 +160,10 @@ func (b *Base) turnAway(w http.ResponseWriter, r *http.Request, a roles.Action) 
 	}
 	said, ok := refusals[a]
 	switch {
+	case a == roles.People:
+		said = ofPeople(r.URL.Path)
+	case a == roles.Name:
+		said = refusal{"Nothing was changed.", "change the name"}
 	case !ok:
 		said = refusal{"Nothing was changed.", "do that"}
 	case a == roles.Delete && b.section(r) == "waitlists":

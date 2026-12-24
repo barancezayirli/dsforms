@@ -1,0 +1,39 @@
+{{template "base" .}}
+
+{{define "content"}}
+{{with .Error}}{{template "notice" (dict "Kind" "error" "Text" .)}}{{end}}
+
+{{template "page-head" (dict "Title" .Name "Text" .You)}}
+
+<div class="stack narrow">
+  {{if .Edits}}
+  <form class="card" method="POST" action="{{$.Root}}/admin/organization">
+    {{template "field" (dict "Name" "name" "Label" "Name" "Value" .Typed "Autofocus" (and (.At "name") true) "Autocomplete" "organization" "Error" (.At "name"))}}
+    <div class="cluster"><button class="btn btn-primary" type="submit">Save changes</button></div>
+  </form>
+  {{else}}
+  <div class="card">
+    <div class="field-grid">
+      <span class="field-key">Name</span><span class="field-val" dir="auto">{{.Name}}</span>
+      <span class="field-key">Owner</span><span class="field-val">{{range $i, $one := .Owners}}{{if $i}}, {{end}}<bdi>{{$one}}</bdi>{{end}}</span>
+      <span class="field-key">Your role</span><span class="field-val">{{.Role}}</span>
+    </div>
+    <p class="card-body muted">An owner or an admin can change the settings.</p>
+  </div>
+  {{end}}
+
+  <div class="card">
+    <span class="card-title">Leave</span>
+    {{if .Alone}}
+    <p class="card-body">You are the only owner. To leave, make someone else an owner first.</p>
+    <div class="cluster"><a class="btn btn-secondary" href="{{$.Root}}/admin/members">Open members</a></div>
+    {{else}}
+    <p class="card-body">You lose access to its messages at once.</p>
+    <form method="POST" action="{{$.Root}}/admin/organization/leave"
+          data-confirm-title="Leave {{isolate .Name}}?" data-confirm="{{.Ask}}">
+      <button class="btn btn-secondary" type="submit"><svg class="i" aria-hidden="true"><use href="#ph-sign-out"/></svg><span class="rule-word">Leave {{isolate .Name}}</span></button>
+    </form>
+    {{end}}
+  </div>
+</div>
+{{end}}

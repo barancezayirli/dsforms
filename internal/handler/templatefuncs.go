@@ -49,6 +49,7 @@ func TemplateFuncs() template.FuncMap {
 		"initial":          Initial,
 		"isolate":          isolate,
 		"breakable":        breakable,
+		"breakBeforeAt":    breakBeforeAt,
 		// A listing row asks only whether to show a badge, so it gets the
 		// cheap answer from the same package that gives the detailed one.
 		"hasHidden": redact.Any,
@@ -85,11 +86,21 @@ func breakable(typed string) template.HTML {
 	return template.HTML(strings.ReplaceAll(template.HTMLEscapeString(typed), "@", "@<wbr>"))
 }
 
+// breakBeforeAt is breakable for an address that stays on one line but for one place:
+// before its "@".
+func breakBeforeAt(address string) template.HTML {
+	// Escaped here, and only then given the one element of ours.
+	return template.HTML(strings.ReplaceAll(template.HTMLEscapeString(address), "@", "<wbr>@"))
+}
+
 // isolate sets a text that a person typed apart from the sentence around it, so
 // that each keeps its own direction. It is for where no <bdi> can stand: an
 // attribute, such as the words of a question.
 // Signs of direction in the text are dropped, so that none reaches past it.
 func isolate(typed string) string { return "\u2068" + turns.ReplaceAllString(typed, "") + "\u2069" }
+
+// Isolate is isolate for a sentence that is made in Go.
+func Isolate(typed string) string { return isolate(typed) }
 
 // turns are the characters that change the direction of what comes after them.
 var turns = regexp.MustCompile("[\u061C\u200E\u200F\u202A-\u202E\u2066-\u2069]")

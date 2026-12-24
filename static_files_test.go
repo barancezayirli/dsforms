@@ -17,6 +17,10 @@ var (
 	fileAt      = regexp.MustCompile(`(?:href|src)="/(static/[^"?]+)\?v=([^"]*)"`)
 )
 
+// ofTheService is the sheet of what only the hosted service shows. An install has none of it
+// (TestTheServiceHasASheetOfItsOwn).
+const ofTheService = "static/hosted.css"
+
 // loaded is which files a page loads, in its order, and the versions it names.
 func loaded(page string, tag *regexp.Regexp) (files, versions []string) {
 	for _, one := range tag.FindAllString(page, -1) {
@@ -29,8 +33,8 @@ func loaded(page string, tag *regexp.Regexp) (files, versions []string) {
 	return files, versions
 }
 
-// stylesheets are the files of the stylesheet, in the order that the pages load
-// them. That is written in one place (TestNoPieceOfAPageIsWrittenTwice).
+// stylesheets are the files of the stylesheet that every page has, in the order that they
+// load them. That is written in one place (TestNoPieceOfAPageIsWrittenTwice).
 func stylesheets(t *testing.T) (files []string) {
 	t.Helper()
 	templates, err := fs.Glob(templateFS, "templates/*.html")
@@ -42,7 +46,8 @@ func stylesheets(t *testing.T) (files []string) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if files, _ = loaded(string(text), loadsSheet); len(files) > 0 {
+		files, _ = loaded(string(text), loadsSheet)
+		if files = slices.DeleteFunc(files, isOfTheService); len(files) > 0 {
 			return files
 		}
 	}
@@ -50,11 +55,18 @@ func stylesheets(t *testing.T) (files []string) {
 	return nil
 }
 
-// allCSS is the whole stylesheet, with a line before each file that names it.
+func isOfTheService(file string) bool { return file == ofTheService }
+
+// allCSS is the whole stylesheet, that of the service at its end, with a line before each
+// file that names it.
 func allCSS(t *testing.T) string {
 	t.Helper()
 	var all strings.Builder
-	for _, name := range stylesheets(t) {
+	files := stylesheets(t)
+	if _, err := fs.Stat(staticFS, ofTheService); err == nil {
+		files = append(files, ofTheService)
+	}
+	for _, name := range files {
 		text, err := staticFS.ReadFile(name)
 		if err != nil {
 			t.Fatal(err)
@@ -73,7 +85,7 @@ func TestEveryPageLoadsTheWholeLookInOneVersion(t *testing.T) { // GRD-R10, deci
 		}
 		return names
 	}
-	sheets, scripts := in("static/*.css"), in("static/*.js")
+	sheets, scripts := slices.DeleteFunc(in("static/*.css"), isOfTheService), in("static/*.js")
 	r, _ := oauthRouter(t, site, true)
 	stranger, v := newVisitor(t, r), admin(t, r)
 	version := ""
@@ -119,7 +131,7 @@ func TestNoPieceOfAPageIsWrittenTwice(t *testing.T) { // decided for T13: a part
 		if err != nil {
 			t.Fatal(err)
 		}
-		if files, _ := loaded(string(text), loadsSheet); len(files) > 0 {
+		if files, _ := loaded(string(text), loadsSheet); len(slices.DeleteFunc(files, isOfTheService)) > 0 {
 			loads = append(loads, name)
 		}
 		var lines []string

@@ -1,10 +1,10 @@
-import type { BrowserContext, Page } from '@playwright/test';
+import type { Page } from '@playwright/test';
 import { appThatAsks } from './support/asks.ts';
-import { expect, onlyOnTheService, passphrase, test as ofTheService, type Hosted } from './support/hosted.ts';
+import { expect, navigations, notAsked, ofAccounts, passphrase, test as ofTheService, type Hosted } from './support/hosted.ts';
 import { keptMail, silentMail, type KeptMail } from './support/mailserver.ts';
 import { main } from './support/parts.ts';
 import { canBeWrong, wordsOf, wordsOfTheService, wordsOn } from './support/program.ts';
-import { tabTo } from './support/read.ts';
+import { tabInto, tabTo } from './support/read.ts';
 import { looksRight } from './support/state.ts';
 
 // The accounts of the hosted service in a browser (ORG-R1 to R4): each state as it is drawn (auth.signup, auth.verify,
@@ -294,6 +294,36 @@ test('ORG-AC1: the email that could not be sent, and a wrong password on the pag
   await looksRight(page, 'auth.verify, the email was not sent');
 });
 
+for (const javaScriptEnabled of [true, false]) {
+  test.describe(`${javaScriptEnabled ? 'with' : 'without'} JavaScript`, () => {
+    test.use({ javaScriptEnabled });
+
+    test('ORG-AC15: whom an app asks and who has no account signs up, names an organization, and lets it in there', async ({ page, hosted, mail }) => {
+      const { path } = await appThatAsks(hosted.url, 'Assistant', { redirect: `${hosted.url}/success`, scope: 'read write' });
+      await page.goto(path);
+      await main(page).getByRole('link', { name: 'Create an account' }).click();
+      await field(page, 'Email').fill(newOne);
+      await field(page, 'Password').fill(chosen);
+      await main(page).getByRole('checkbox').check();
+      await button(page, 'Create account').click();
+      await page.goto(await linkIn(mail, hosted, newOne));
+      await button(page, 'Confirm').click();
+      await main(page).getByRole('link', { name: 'Go on' }).click();
+      await field(page, 'Name').fill('Harbour');
+      await button(page, 'Create organization').click();
+
+      await expect(main(page).getByRole('heading', { level: 1 })).toContainText('Assistant');
+      expect(new URL(page.url()).pathname + new URL(page.url()).search, 'the question as it was asked').toBe(path);
+      await expect(main(page).getByLabel('Organization', { exact: true }).locator('option')).toHaveText(['Harbour']);
+      await button(page, 'Allow').click();
+      await page.waitForURL('**/success?*');
+      expect(new URL(page.url()).searchParams.get('code'), 'the app gets a code').toBeTruthy();
+      await page.goto('/admin');
+      await expect(page, 'and it is led to once').toHaveURL(/\/o\/[^/]+\/admin$/);
+    });
+  });
+}
+
 /** Sentences of the service's own pages that no browser comes to, each with why. */
 const unseen: Record<string, string> = {
   'Something went wrong': 'the data has to fail; hosted_untold_test.go and TestWhatCanNotBeReadIsNoOldLink make it fail',
@@ -305,12 +335,7 @@ const unseen: Record<string, string> = {
 test('GRD-R11, ORG-AC34: every page, form and sentence that only the service has is come to', async ({ page, browser, browserOf, hosted, mail, allowStatus }) => {
   test.slow();
   allowStatus(429);
-  const [asked, seen]: [{ method: string; path: string }[], Record<string, string>] = [[], {}];
-  const watched = (context: BrowserContext) =>
-    context.on('request', (r) => {
-      if (r.isNavigationRequest()) asked.push({ method: r.method(), path: new URL(r.url()).pathname });
-    });
-  watched(page.context());
+  const [asked, seen] = [navigations(page.context()), {} as Record<string, string>];
   /** Keeps what the page says, which is this template. */
   const look = async (template: string, on = page) => (seen[template] = (seen[template] ?? '') + (await wordsOn(on)));
   const buttons: { title: string; narrower: number; below: number }[] = [];
@@ -320,7 +345,8 @@ test('GRD-R11, ORG-AC34: every page, form and sentence that only the service has
     if (one) buttons.push(one);
   };
 
-  // The question of an app, for somebody in an organization, with agents in the plan and without, and for somebody in none.
+  // The question of an app, for somebody in an organization, with agents in the plan and without. Whoever is in none names
+  // one first (organizations.spec.ts).
   const { path } = await appThatAsks(hosted.url, 'Assistant');
   const mia = await (await browserOf('mia@example.com')).newPage();
   for (const [agents, says] of [[true, 'What it may do'], [false, 'Agents are not in your plan']] as const) {
@@ -330,10 +356,6 @@ test('GRD-R11, ORG-AC34: every page, form and sentence that only the service has
     await look('oauth_consent.html', mia);
   }
   hosted.agents(true);
-  const jon = await (await browserOf('jon@example.com')).newPage();
-  await jon.goto(path);
-  await expect(main(jon)).toContainText('You are not in an organization.');
-  await look('oauth_consent.html', jon);
 
   await page.goto('/signup');
   await look('signup.html');
@@ -362,6 +384,16 @@ test('GRD-R11, ORG-AC34: every page, form and sentence that only the service has
   await state();
   await page.goto(older);
   await state();
+
+  // Two tabs that sign up: the older one is not the sign-up that this browser waits for.
+  const twice = await browser.newContext({ baseURL: hosted.url });
+  const [first, second] = [await twice.newPage(), await twice.newPage()];
+  await signsUp(first, 'first@example.com');
+  await signsUp(second, 'second@example.com');
+  await button(first, 'Send it again').click();
+  await expect(main(first)).toContainText('Another sign-up was started in this browser meanwhile.');
+  await look('account_state.html', first);
+  await twice.close();
 
   await page.context().clearCookies();
   await page.goto('/admin/login');
@@ -411,6 +443,24 @@ test('GRD-R11, ORG-AC34: every page, form and sentence that only the service has
   await page.goto(address);
   await state();
 
+  // Two invites in one browser, and the page of the one that it keeps no longer.
+  for (const email of ['one@example.com', 'two@example.com']) {
+    await page.goto(hosted.at('Acme', '/admin/members/invite'));
+    await field(page, 'Email').fill(email);
+    await button(page, 'Send invite').click();
+    await expect(main(page)).toContainText('Invite sent to');
+  }
+  const invited = await browser.newContext({ baseURL: hosted.url });
+  const [before, after] = [await invited.newPage(), await invited.newPage()];
+  await before.goto(await linkIn(mail, hosted, 'one@example.com'));
+  await invited.clearCookies();
+  await after.goto(await linkIn(mail, hosted, 'two@example.com'));
+  await sentAsItIs(before);
+  await button(before, 'Create account and join').click();
+  await expect(main(before)).toContainText('Another invite was opened in this browser meanwhile.');
+  await look('invite.html', before);
+  await invited.close();
+
   await untilTooMany(page, '/forgot', { email: ada });
   await page.goto('/forgot');
   await field(page, 'Email').fill(ada);
@@ -443,22 +493,18 @@ test('GRD-R11, ORG-AC34: every page, form and sentence that only the service has
   expect(buttons.filter((b) => b.narrower), 'buttons that are not as wide as the text of their card').toEqual([]);
   expect(new Set(buttons.map((b) => b.below)).size, `one gap above the button of every state: ${JSON.stringify(buttons)}`).toBe(1);
 
-  const here = (route: string, path: string) => new RegExp(`^${route.replace(/\{\w+\}/g, '[^/]+')}$`).test(path.replace(/^\/o\/[^/]+/, ''));
-  const all = onlyOnTheService;
-  /** The first address on the list that a path is: `/verify/done` is no secret. */
-  const is = (list: string[], path: string) => list.find((route) => route === path) ?? list.find((route) => here(route, path));
   const [opened, sent] = ['GET', 'POST'].map((method) => asked.filter((a) => a.method === method).map((a) => a.path));
-  expect(all.pages.filter((route) => !opened!.some((path) => is(all.pages, path) === route)), 'pages that nobody opened').toEqual([]);
-  expect(all.posts.filter((route) => !sent!.some((path) => is(all.posts, path) === route)), 'forms that nobody sent').toEqual([]);
+  expect(notAsked(ofAccounts.pages, opened!), 'pages that nobody opened').toEqual([]);
+  expect(notAsked(ofAccounts.posts, sent!), 'forms that nobody sent').toEqual([]);
 
   const saysAll = (file: string, words: string[], wrong: string[]) => {
     expect(words.filter((w) => !(seen[file] ?? '').includes(w)), `words of templates/${file} that were not seen`).toEqual([]);
     expect(wrong.filter((name) => !(seen[file] ?? '').includes(`${name}-error`)), `fields of templates/${file} that were never wrong`).toEqual([]);
   };
-  for (const file of all.templates.filter((f) => f !== 'icons_hosted.html')) saysAll(file, wordsOf(file), canBeWrong(file));
-  for (const [file, { says, wrong = [] }] of Object.entries(all.partsOf)) saysAll(file, says, wrong);
+  for (const file of ofAccounts.templates.filter((f) => f !== 'icons_hosted.html')) saysAll(file, wordsOf(file), canBeWrong(file));
+  for (const [file, { says, wrong = [] }] of Object.entries(ofAccounts.partsOf)) saysAll(file, says, wrong);
   const everything = Object.values(seen).join(' ');
-  expect(wordsOfTheService().filter((words) => !everything.includes(words) && !(words in unseen)), 'sentences of internal/hosted that were not seen').toEqual([]);
+  expect(wordsOfTheService(ofAccounts.sentences).filter((words) => !everything.includes(words) && !(words in unseen)), 'sentences of internal/hosted that were not seen').toEqual([]);
 });
 
 ofTheService.describe('with a mail server that says nothing', () => {
@@ -508,8 +554,7 @@ test('ORG-AC1: somebody signs up with the keyboard alone', async ({ page }) => {
   await page.keyboard.type(chosen);
   await page.keyboard.press('Tab');
   const box = main(page).getByRole('checkbox');
-  for (let n = 0; n < 5 && !(await box.evaluate((el) => el === document.activeElement)); n++) await page.keyboard.press('Tab');
-  await expect(box).toBeFocused();
+  await tabInto(page, box);
   await page.keyboard.press('Space');
   await expect(box).toBeChecked();
   await tabTo(page, /^Create account$/);
