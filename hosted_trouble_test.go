@@ -209,47 +209,57 @@ func TestNobodyGetsInByARuleThatCouldNotBeRead(t *testing.T) { // ORG-AC19, E15
 // then, and a visitor who is thanked never sends it again.
 func TestNobodyIsThankedWhileTheMainDatabaseCanNotBeRead(t *testing.T) { // ORG-AC19, E15
 	t.Parallel()
-	h := theService(t, nil)
-	places := []place{{"a form", "/f/zz-box-f", "message"}, {"a waitlist", "/w/zz-box-w", "sign-?up"}}
-	count := func() int {
-		return h.has(h.box, "submissions", "zz-trouble") + h.has(h.box, "waitlist_entries", "zz-trouble")
-	}
-	var got []answer
-	sent := 0
-	do := func() {
-		got = nil
-		for _, p := range places {
-			for _, accept := range []string{chrome, asJSON} {
-				sent++
-				got = append(got, newVisitor(t, h).sends(p.path, accept, urlencoded, fmt.Sprintf("message=zz-trouble&email=zz-trouble%d@example.org", sent)))
-			}
+	const parts = 2
+	for table, to := range map[string]place{
+		"submissions":      {"a form", "/f/zz-box-f", "message"},
+		"waitlist_entries": {"a waitlist", "/w/zz-box-w", "sign-?up"},
+	} {
+		for part := range parts {
+			t.Run(fmt.Sprintf("%s, part %d of %d", to.what, part+1, parts), func(t *testing.T) {
+				t.Parallel()
+				thanksNobodyInTrouble(t, to, table, func(q *dbfail.Queries, do func(), check func(string)) { q.EachOf(t, part, parts, do, check) })
+			})
 		}
 	}
-	before := 0
-	refusals := 0
+}
+
+// thanksNobodyInTrouble has one place sent to with one query after another refused, on a service
+// of its own, and compares who is thanked with what its table holds.
+func thanksNobodyInTrouble(t *testing.T, to place, table string, each func(q *dbfail.Queries, do func(), check func(refused string))) {
+	t.Helper()
+	h := theService(t, nil)
+	var got []answer
+	sent, before, refusals := 0, 0, 0
+	do := func() {
+		got = nil
+		for _, accept := range []string{chrome, asJSON} {
+			sent++
+			got = append(got, newVisitor(t, h).sends(to.path, accept, urlencoded, fmt.Sprintf("message=zz-trouble&email=zz-trouble%d@example.org", sent)))
+		}
+		h.settled() // what an answer leaves to be done belongs to it, and not to the next one
+	}
 	check := func(when string) {
-		thanked := 0
+		where, thanked := "ORG-AC19 "+when+", "+to.path, 0
 		for i, a := range got {
-			where := "ORG-AC19 " + when + ", " + a.path
 			switch {
 			case a.status == http.StatusOK || a.status == http.StatusFound:
 				thanked++
-			case i%2 == 0:
-				ownPage(t, where, a, http.StatusServiceUnavailable, notSent(places[i/2].noun))
+			case i == 0:
+				ownPage(t, where, a, http.StatusServiceUnavailable, notSent(to.noun))
 			default:
 				ownJSON(t, where, a, http.StatusServiceUnavailable)
 			}
 		}
 		refusals += len(got) - thanked
-		now := count()
+		now := h.has(h.box, table, "zz-trouble")
 		if now-before != thanked {
-			t.Errorf("ORG-AC19 %s: %d are thanked, and %d stored", when, thanked, now-before)
+			t.Errorf("%s: %d are thanked, and %d stored", where, thanked, now-before)
 		}
 		before = now
 	}
 	q := dbfail.Watch(t, h.main.DB())
-	q.Each(t, do, check)
-	before = count() - len(got)
+	each(q, do, check)
+	before = h.has(h.box, table, "zz-trouble") - len(got)
 	check("with all well")
 	if refusals == 0 {
 		t.Error("nobody was refused, so this tests nothing")

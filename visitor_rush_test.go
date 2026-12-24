@@ -47,11 +47,10 @@ func keptIn(t *testing.T, path, mark string) (n int) {
 	return n
 }
 
-// openShared opens a data file that others write to. Not openRead, which takes one
-// without a log for a file that nobody writes to, and then reads nonsense.
-func openShared(t *testing.T, path string) *sql.DB {
+// openShared opens a data file that others write to, with more options than it needs for that.
+func openShared(t *testing.T, path string, more ...string) *sql.DB {
 	t.Helper()
-	db, err := sql.Open("sqlite", sqlfile.Address(path, "mode=rw&_pragma=busy_timeout(5000)"))
+	db, err := sql.Open("sqlite", sqlfile.Address(path, strings.Join(append([]string{"mode=rw", "_pragma=busy_timeout(5000)"}, more...), "&")))
 	if err != nil {
 		t.Fatal(err)
 	}
