@@ -98,7 +98,7 @@ func rightsBelow(t *testing.T, dir string) {
 	}
 }
 
-func TestTheServiceStartsInAnEmptyFolder(t *testing.T) { // ORG-AC29, L1
+func TestTheServiceStartsInAnEmptyFolder(t *testing.T) { // ORG-AC29, ORG-AC16, L1
 	t.Parallel()
 	p := newProgram(t, forAnyFolder(t))
 	p.last = p.hosting()
@@ -112,7 +112,18 @@ func TestTheServiceStartsInAnEmptyFolder(t *testing.T) { // ORG-AC29, L1
 	}
 	rightsBelow(t, p.data())
 	p.stops(t, site, syscall.SIGTERM)
+	saysHowToOpen := func(said string) (lines []string) {
+		for _, line := range strings.Split(said, "\n") {
+			if strings.Contains(line, "first plan") {
+				lines = append(lines, line)
+			}
+		}
+		return lines
+	}
 	p.endsWithAllDone(t)
+	if lines := saysHowToOpen(p.logged()); len(lines) != 1 || !strings.Contains(lines[0], "formward plan set") {
+		t.Errorf("ORG-AC16 a start without a first plan says %q, want one line with the command that makes one", lines)
+	}
 	for _, not := range []string{newData, "mine.db", "data"} {
 		if _, err := os.Stat(p.data(not)); err == nil {
 			t.Errorf("ORG-AC29 the service made %s, which an install has", not)
@@ -121,7 +132,11 @@ func TestTheServiceStartsInAnEmptyFolder(t *testing.T) { // ORG-AC29, L1
 	if _, err := os.Stat(p.data("service.db")); err != nil {
 		t.Errorf("ORG-AC29 the main database is not kept: %v", err)
 	}
+	p.command(t, "plan", "set", "small", "name=Small", "forms=3", "users=2", "messages=70", "held-days=9", "notices=yes", "waitlist-mail=no", "agents=yes")
 	p.start(t) // and once more on what is there now
+	if lines := saysHowToOpen(p.logged()); len(lines) != 0 {
+		t.Errorf("ORG-AC16 a start with a first plan says %q", lines)
+	}
 }
 
 // TestWithAnEmptySettingItIsAnInstall: a line that is left empty in a settings file.

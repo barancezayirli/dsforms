@@ -145,7 +145,7 @@ $ git clone https://github.com/barancezayirli/NAME $ cd NAME &amp;&amp; cp .env.
 start it
 Copy
 $ docker compose up -d
-log in
+sign in
 Copy
 # admin / admin — change it immediately $ open http://localhost:8080/admin
 Your forms, your server, your data.

@@ -51,7 +51,7 @@ export async function signsUp(page: Page, email: string) {
 export async function signsIn(page: Page, email: string, password: string) {
   await field(page, 'Email').fill(email);
   await field(page, 'Password').fill(password);
-  await button(page, 'Log in').click();
+  await button(page, 'Sign in').click();
 }
 
 /** Asks for the link to a new password. */

@@ -375,12 +375,14 @@ func TestAnAddressThatIsTakenAnswersAsAnyOther(t *testing.T) { // ORG-AC6, ORG-A
 	}
 	mails := p.mails()
 	takenStatus, takenTo := ask(theirEmail)
-	if p.mails() != mails {
-		t.Errorf("ORG-AC6 for an address of somebody else an email went out: %+v", p.last())
+	// Its owner is told what the page can't say, as at a sign-up: with an email for either, the
+	// page can say of both that it could not be sent.
+	if got := p.last(); p.mails() != mails+1 || got.to != theirEmail || got.subject != "You have an account already" {
+		t.Errorf("ORG-AC6 for an address of somebody else %d emails went out, the last %+v; want one that tells its owner", p.mails()-mails, got)
 	}
 	freeStatus, freeTo := ask("free@people.example")
-	if p.mails() != mails+1 {
-		t.Errorf("for a free address %d emails went out, want 1", p.mails()-mails)
+	if got := p.last(); p.mails() != mails+2 || got.to != "free@people.example" {
+		t.Errorf("for a free address %d emails went out, the last %+v; want 1", p.mails()-mails-1, got)
 	}
 	if takenStatus != http.StatusFound || takenStatus != freeStatus || takenTo != freeTo {
 		t.Errorf("ORG-AC34 a taken address is answered %d to %q, a free one %d to %q", takenStatus, takenTo, freeStatus, freeTo)

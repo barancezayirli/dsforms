@@ -243,7 +243,7 @@ func TestInAnotherBrowserTheLinkAsksForThePassword(t *testing.T) { // ORG-AC34
 var oldLink = map[service.LinkFor][]string{
 	service.VerifyEmail:   {tooOld, "It worked for 24 hours. " + askAnew},
 	service.ResetPassword: {tooOld, "It worked for 1 hour, and only once."},
-	service.ChangeEmail:   {tooOld},
+	service.ChangeEmail:   {tooOld, "It worked for 24 hours, and only once. To try again, change your email under Your account."},
 }
 
 func TestALinkToVerifyThatNoLongerWorks(t *testing.T) { // ORG-AC3

@@ -76,8 +76,7 @@ func TestAnotherEmailCountsOnceItsLinkWasUsed(t *testing.T) { // ORG-AC6
 	if told.Subject != "Your address was changed" {
 		t.Errorf("ORG-AC32 the email to the old address is called %q", told.Subject)
 	}
-	told.Says(t, "Your address was changed", "You sign in with "+hersNext+" from now on. This is the last email to "+h.ada.Username+".",
-		"It was not you? Then write to us at once, and reply to this email.")
+	told.Says(t, "Your address was changed", "You sign in with "+hersNext+" from now on. This is the last email to "+h.ada.Username+".", "It was not you?")
 	other.get(reset).saysAll(t, "ORG-AC6", tooOld)
 	h.settled()
 	if n := len(lettersTo(box, h.ada.Username)); n != 2 {

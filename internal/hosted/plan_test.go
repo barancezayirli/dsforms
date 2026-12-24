@@ -462,7 +462,7 @@ func TestThePlansPageSaysWhatWaits(t *testing.T) { // ORG-AC17, ORG-AC20, ORG-R1
 	o.waits("2026-12-20", 3)
 	o.waits("2026-12-21", 2)
 	p := o.planPage()
-	p.has(t, "ORG-AC20", "5 messages are waiting", "1,000 messages of December", "January 20", "Counts start again on January 1.")
+	p.has(t, "ORG-AC20", "5 messages are waiting", "1,000 submissions of December", "January 20", "Counts start again on January 1.")
 	p.hasNot(t, "ORG-AC20", `January 21`)
 	if is := p.row(thisMonth); is != "1,000 of 1,000" {
 		t.Errorf("ORG-AC17 %s: %s, want only what counts, 1,000 of 1,000", thisMonth, is)
@@ -471,7 +471,7 @@ func TestThePlansPageSaysWhatWaits(t *testing.T) { // ORG-AC17, ORG-AC20, ORG-R1
 	o.on("2027-01-02T09:00:00Z")
 	o.counted("2027-01", 3)
 	p = o.planPage()
-	p.has(t, "ORG-AC17 in a new month", "5 messages are waiting", "1,000 messages of December", "January 20", "Counts start again on February 1.")
+	p.has(t, "ORG-AC17 in a new month", "5 messages are waiting", "1,000 submissions of December", "January 20", "Counts start again on February 1.")
 	if is := p.row(thisMonth); is != "3 of 1,000" {
 		t.Errorf("ORG-AC17 %s: %s, want 3 of 1,000", thisMonth, is)
 	}

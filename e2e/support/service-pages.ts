@@ -163,6 +163,15 @@ export const ofTheService: ServiceState[] = [
     await sendsTheSignUp(page, newcomer);
     await notice(page, 'Too many emails were asked for.');
   } },
+  { name: 'sign up, after a link that is too old', template: 'signup.html', path: '/verify/', drawn: { not: 'a line over the fields of "auth.signup.empty"' }, act: async ({ page }) => {
+    await button(page, 'Send a new link').click();
+    await says(page, 'Fill this in again with the same email, and we send you a new link.');
+  } },
+  { name: 'sign up, before the service is open', template: 'account_state.html', drawn: words('auth.verify.old'), act: async ({ page, hosted }) => {
+    hosted.isOpen(false);
+    await page.goto('/signup');
+    await says(page, "Formward isn't open for new accounts yet.");
+  } },
   { name: 'wait for the email', template: 'account_state.html', drawn: 'auth.verify.waiting', act: ({ page }) => signsUp(page, newcomer) },
   { name: 'wait for the email, sent again', template: 'account_state.html', drawn: 'auth.verify.again', act: async ({ page }) => {
     await signsUp(page, newcomer);
@@ -308,6 +317,15 @@ export const ofTheService: ServiceState[] = [
   { name: 'the first organization, with a mistake', template: 'organization_name.html', who: alone, path: '/admin', drawn: 'org.create.first-error', act: async ({ page }) => {
     await sends(page, { Name: '' }, 'Create organization');
     await isWrong(page, 1);
+  } },
+  { name: 'the first organization, with invites that wait', template: 'organization_name.html', who: alone, drawn: { not: 'the invites that wait beside "org.create.first"' }, act: async (here) => {
+    for (const [who, organization] of [[owner, first], [admin, second]] as const) {
+      const from = await here.as(who);
+      await invites(from, here.hosted, organization, alone);
+      await says(from, 'Invite sent to');
+    }
+    await here.page.goto('/admin');
+    await expect(main(here.page).getByRole('link', { name: 'See the invite' })).toHaveCount(2);
   } },
   { name: 'the first organization, after leaving the last one', template: 'organization_name.html', who: alone, holds: { ...world, organizations: [{ ...world.organizations[0]!, members: [...team, { email: alone, role: 'member' }] }], alone: [] }, path: at('/admin/organization'), drawn: { not: 'the line of "org.leave.done" over "org.create.first"' }, act: ({ page }) => leaves(page) },
   { name: 'another organization', template: 'organization_new.html', who: owner, path: at('/admin/organizations/new'), drawn: 'org.create.another' },

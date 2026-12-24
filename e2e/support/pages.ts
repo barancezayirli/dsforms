@@ -174,7 +174,7 @@ export const states: State[] = [
     at.allowStatus(429);
     await at.page.getByLabel('Username').fill('admin');
     await at.page.getByLabel('Password').fill('admin');
-    await at.page.getByRole('button', { name: 'Log in' }).click();
+    await at.page.getByRole('button', { name: 'Sign in' }).click();
     await said(at.page, 'Try again in 15 minutes.');
   } },
   { name: 'sign in, the data can not be read', template: 'login.html', path: '/admin/login', data: 'own', signedOut: true, act: async (at) => {
@@ -182,7 +182,7 @@ export const states: State[] = [
     at.allowStatus(500);
     await at.page.getByLabel('Username').fill('admin');
     await at.page.getByLabel('Password').fill('admin');
-    await at.page.getByRole('button', { name: 'Log in' }).click();
+    await at.page.getByRole('button', { name: 'Sign in' }).click();
     await said(at.page, 'Something went wrong. Try again.');
   } },
   { name: 'sign in, after a restore', template: 'login.html', path: '/admin/backups', data: 'new', act: async ({ page }) => {
@@ -305,7 +305,7 @@ export const states: State[] = [
   // Users, tokens, the account and backups.
   { name: 'new user, with mistakes', template: 'users_new.html', path: '/admin/users/new', data: 'full', act: send({ 'User name': 'admin', Password: 'short', 'The same password again': 'other' }, 'Add user', 'Too short.') },
   { name: 'new user, a strong password', template: 'users_new.html', path: '/admin/users/new', data: 'full', act: ({ page }) => main(page).getByLabel('Password', { exact: true }).fill('A long Password, 16+') },
-  { name: 'account, with mistakes', template: 'account.html', path: '/admin/account', data: 'full', act: send({ 'Current password': 'wrong', 'New password': 'short', 'The same password again': 'other' }, 'Save password', 'Passwords do not match.') },
+  { name: 'account, with mistakes', template: 'account.html', path: '/admin/account', data: 'full', act: send({ 'Current password': 'wrong', 'New password': 'short', 'The same password again': 'other' }, 'Save password', 'The two passwords are not the same.') },
   { name: 'tokens, an ended one and an app', template: 'tokens.html', path: '/admin/tokens', data: 'full' },
   { name: 'tokens, none of it can be read', template: 'tokens.html', path: '/admin/tokens', data: 'own', act: async (at) => {
     await breaks('api_tokens')(at);
