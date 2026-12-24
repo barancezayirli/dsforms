@@ -160,3 +160,13 @@ func Hidden(r rune) bool { return Unseen(r) || unicode.IsControl(r) && !unicode.
 
 // Breaks says that a character can end a line.
 func Breaks(r rune) bool { return unicode.IsControl(r) || r == '\u2028' || r == '\u2029' }
+
+// anAddress is whatever reads as an email address in a text somebody else wrote: what stands
+// before an "@", in quotes or not, and what stands behind it, in any letters.
+var anAddress = regexp.MustCompile(`(?:\\?"[^"<>]*?\\?"|[^\s<>()\[\],;:"\\@]+)@(?:\[[^\]]*\]|[^\s<>()\[\],;:"'\\@]+)`)
+
+// WithoutAddresses is a text, such as a mail server's answer, with every email address in it
+// taken out. It is for a log, which is to keep why without keeping whom.
+func WithoutAddresses(text string) string {
+	return anAddress.ReplaceAllString(text, "[address]")
+}

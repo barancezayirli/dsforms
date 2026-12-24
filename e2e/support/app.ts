@@ -1,5 +1,6 @@
 // The program under test: started on a free port and a new empty folder, and stopped again.
 import { spawn } from 'node:child_process';
+import { createSocket } from 'node:dgram';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { connect, createServer, type AddressInfo, type Server } from 'node:net';
 import { tmpdir } from 'node:os';
@@ -90,6 +91,18 @@ const settings = (folder: string, port: number, mail: StartOptions['mail']): Rec
 /** Something else has the port. */
 export class PortTaken extends Error {}
 
+/**
+ * Keeps every other test, of this run or another, from starting something on this port until it is let go. A program takes
+ * a while before it listens, and two that are given one port meanwhile would both be answered by whichever is first.
+ * It has the UDP port of the same number, which nothing here uses, so that nothing is left when this process ends.
+ */
+const keep = (port: number) =>
+  new Promise<() => Promise<void>>((kept, failed) => {
+    const socket = createSocket('udp4');
+    socket.once('error', (err: NodeJS.ErrnoException) => failed(err.code === 'EADDRINUSE' ? new PortTaken('something else is being started there') : err));
+    socket.bind({ port, address: HOST, exclusive: true }, () => kept(() => new Promise((gone) => socket.close(() => gone()))));
+  });
+
 /** Does `start` on a port that `pickPort` proposes, and on another when that one was taken, five at most. */
 export async function onAPort<T>(pickPort: () => Promise<number>, start: (port: number) => Promise<T>): Promise<T> {
   const tried: number[] = [];
@@ -97,11 +110,15 @@ export async function onAPort<T>(pickPort: () => Promise<number>, start: (port: 
   while (tried.length < PORT_TRIES) {
     const port = await pickPort();
     tried.push(port);
+    let letGo: (() => Promise<void>) | undefined;
     try {
+      letGo = await keep(port);
       return await start(port);
     } catch (err) {
       if (!(err instanceof PortTaken)) throw err;
       last = err.message;
+    } finally {
+      await letGo?.();
     }
   }
   throw new Error(`every port tried was taken: ${tried.join(', ')}. The last time: ${last}`);

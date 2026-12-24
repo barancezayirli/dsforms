@@ -36,6 +36,7 @@ type mailbox struct {
 	mu      sync.Mutex
 	all     []sent
 	refuses bool
+	breaks  bool          // a bug of the program, as it sends one
 	after   time.Duration // before it answers
 }
 
@@ -43,6 +44,9 @@ func (m *mailbox) SendLetter(to, subject string, l letter.Letter) error {
 	time.Sleep(m.after) // on a clock that a test turns (synctest), or not at all
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	if m.breaks {
+		panic("a bug")
+	}
 	if m.refuses {
 		return errors.New("refused")
 	}
@@ -258,13 +262,22 @@ func TestSigningUpAndVerifying(t *testing.T) {
 
 func (p *pages) later(d time.Duration) { p.clock.Add(int64(d)) }
 
-func TestAnEmailThatIsRefused(t *testing.T) {
+// TestAnEmailThatIsRefused, or that breaks as it is sent: whoever waits for it is told.
+func TestAnEmailThatIsRefused(t *testing.T) { // ORG-AC7, E15
 	t.Parallel()
-	p := open(t)
-	p.mail.refuses = true
-	p.says("POST", "/signup", signingUp(), 302, "")
-	p.says("GET", "/verify", nil, 200, "could not be sent")
-	p.says("POST", "/forgot", url.Values{"email": {theirEmail}}, 200, "a link is on its way")
+	for what, breaks := range map[string]bool{"refused": false, "broken": true} {
+		t.Run(what, func(t *testing.T) {
+			t.Parallel()
+			p := open(t)
+			p.mail.refuses, p.mail.breaks = !breaks, breaks
+			p.says("POST", "/signup", signingUp(), 302, "")
+			p.says("GET", "/verify", nil, 200, "could not be sent")
+			p.says("POST", "/forgot", url.Values{"email": {theirEmail}}, 200, "a link is on its way")
+			p.mail.refuses, p.mail.breaks = false, false
+			p.says("POST", "/verify/again", nil, 302, "") // at once: nothing went out before
+			p.says("GET", "/verify", nil, 200, "Sent again")
+		})
+	}
 }
 
 func TestWhatIsAskedTooOften(t *testing.T) {

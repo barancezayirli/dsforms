@@ -116,6 +116,43 @@ func TestTestCheckListsAChangedTestWithItsReason(t *testing.T) {
 	r.want(1, "a_test.go changed since", "test-check", "--base", base)
 }
 
+// A `Tests:` line speaks for the test author. A build that carries one judges its own changes, so it counts for nothing
+// when the commit names another model than the test author's; one that names nobody is a person's.
+func TestTestCheckTakesTheLineOfTheTestAuthorAlone(t *testing.T) {
+	by := func(who string) string { return "\n\nCo-Authored-By: Claude " + who + " <noreply@anthropic.com>" }
+	for _, tt := range []struct {
+		name, agent, says, later string
+		want                     int
+	}{
+		{name: "the test author", agent: "opus", says: "Tests: T1" + by("Opus 5.6")},
+		{name: "a person", agent: "opus", says: "Tests: T1"},
+		{name: "a build", agent: "opus", says: "Tests: T1" + by("Sonnet 5.6"), want: 1},
+		{name: "a build that accepts itself", agent: "opus", says: "Test change: a_test.go: x" + by("Sonnet 5.6"), later: "Tests: T1\nTest accepted: a_test.go" + by("Sonnet 5.6"), want: 1},
+		{name: "a build, accepted later", agent: "opus", says: "Tests: T1" + by("Sonnet 5.6"), later: "Tests: T1\nTest accepted: a_test.go" + by("Opus 5.6")},
+		{name: "no agent that writes tests", says: "Tests: T1" + by("Sonnet 5.6")},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			r := newRepo(t)
+			if tt.agent != "" {
+				r.write(".claude/agents/test-author.md", "---\nname: test-author\nmodel: "+tt.agent+"\n---\n")
+			}
+			r.write("a_test.go", "package a // one\n")
+			r.commit("Test a red\n\nTests: T1" + by("Opus 5.6"))
+			base := r.git("rev-parse", "HEAD")
+			r.write("a_test.go", "package a // two\n")
+			r.commit("Next\n\n" + tt.says)
+			if tt.later != "" {
+				r.commit("Looked at\n\n" + tt.later)
+			}
+			has := "test check: ok"
+			if tt.want != 0 {
+				has = "a_test.go changed since"
+			}
+			r.want(tt.want, has, "test-check", "--base", base)
+		})
+	}
+}
+
 // What a merge of the base brings into a test file is no change of the builder's; what the builder changed there still is.
 func TestTestCheckLeavesOutWhatTheBaseBroughtIn(t *testing.T) {
 	for _, theirs := range []string{"Test b", "Test b\n\nTests: T2"} {

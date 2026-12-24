@@ -80,7 +80,7 @@ func (h *hosted) keptUntil() (day string) {
 // the plan is what can't be read.
 func (h *hosted) unread(do func()) {
 	h.t.Helper()
-	h.settled()
+	h.sendsNoMore(h.acme) // or it takes the one question that is answered
 	if asked := dbfail.Watch(h.t, h.main.DB()).During(func(at int) bool { return at > 1 }, func() { do(); h.settled() }); asked < 2 {
 		h.t.Errorf("the main database was asked %d times, so nobody asked what the plan allows", asked)
 	}

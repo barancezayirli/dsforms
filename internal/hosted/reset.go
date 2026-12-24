@@ -59,7 +59,7 @@ func (a *Accounts) emailReset(email string) error {
 	if err != nil {
 		return err
 	}
-	return a.mail(u.Username, a.newPassword(u.Username, link))
+	return a.mail(u.Username, a.newPassword(u.Username, link), "user "+u.ID)
 }
 
 func (a *Accounts) showReset(w http.ResponseWriter, secret string, wrong handler.Mistakes) {

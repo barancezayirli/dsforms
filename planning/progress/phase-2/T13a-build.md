@@ -37,6 +37,15 @@ nobody opened. The contract and the tests are in T13a-tests.md.
   from sending one, so this only saves the second its work.
 - The call of `fewFiles` in `serveHosted`: it needs a computer with a low limit.
 
+## What the service's log has (T14 keeps to it)
+
+- No words of a panic: `underway.Work.HideWords`, set once in `newDoor`; a part of the work
+  logs as its whole does.
+- No email address: a line names a message, sign-up, delivery, invite or account by its id.
+  Another server's answer goes through `Work.Cleaned` (`sender.WithoutAddresses`).
+- An email of an account is sent by `Accounts.mail` with whom to name as its last argument.
+  `TestEveryLineThatCanHoldAnAddressIsKnown` lists each function that may write such a line.
+
 ## For T9 and T14
 
 - `SettleLeavers` is wired: the `ofservice.Nightly` named "who left", given where `newDoor`

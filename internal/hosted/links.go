@@ -175,7 +175,7 @@ func (a *Accounts) confirm(what service.LinkFor) http.HandlerFunc {
 			var before string
 			if u, before, err = a.Store.SetEmailByLink(l.secret); err == nil {
 				a.Work.Go("email", func() {
-					if err := a.mail(before, a.addressChanged(u.Username, before)); err != nil {
+					if err := a.mail(before, a.addressChanged(u.Username, before), "user "+u.ID); err != nil {
 						log.Printf("the old address of user %s was not told of the new one: %v", u.ID, err)
 					}
 				})

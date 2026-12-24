@@ -300,7 +300,7 @@ func TestAMessageIsKeptWhenThePlanCanNotBeRead(t *testing.T) { // ORG-AC19, ORG-
 	t.Parallel()
 	h := theService(t, nil)
 	thanked(t, "with all well", writes(t, h, 0, "/f/zz-acme-f", chrome, "message=zz-well"))
-	h.settled()
+	h.sendsNoMore(h.acme) // or it takes the one question that is answered
 	q := dbfail.Watch(t, h.main.DB())
 	n := 0
 	trouble := func(path, accept, fields string) (a answer) {

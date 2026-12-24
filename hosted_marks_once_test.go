@@ -2,7 +2,6 @@ package main
 
 import (
 	"fmt"
-	"math"
 	"net/http"
 	"regexp"
 	"strings"
@@ -81,18 +80,13 @@ func TestAListAsksForTheMembersAsOftenAsForOne(t *testing.T) { // ORG-AC12, ORG-
 
 	q := dbfail.Watch(t, h.main.DB())
 	h.main.DB().SetMaxIdleConns(2)
-	// asks is how often a list asks the main database: the least of some tries, since now and
-	// then something is noted beside it. It ends with the first that is no more than enough.
-	asks := func(one list, tries, enough int) int {
+	h.sendsNoMore(h.acme)
+	asks := func(one list) int { // how often a list asks the main database
+		one.ask() // what is noted once, such as the organization used last
+		h.settled()
 		h.main.DB().SetMaxIdleConns(0) // so that each question is counted
 		defer h.main.DB().SetMaxIdleConns(2)
-		least := math.MaxInt
-		for range tries {
-			if least = min(least, q.During(nil, func() { one.ask(); h.settled() })); least <= enough {
-				break
-			}
-		}
-		return least
+		return q.During(nil, func() { one.ask(); h.settled() })
 	}
 	tells := func(messages int) {
 		t.Helper()
@@ -108,12 +102,12 @@ func TestAListAsksForTheMembersAsOftenAsForOne(t *testing.T) { // ORG-AC12, ORG-
 	tells(1)
 	before := map[string]int{}
 	for _, one := range lists["ada"] {
-		before[one.name] = asks(one, 2, 0)
+		before[one.name] = asks(one)
 	}
 	marks(2, n)
 	tells(n)
 	for _, one := range lists["ada"] {
-		if after := asks(one, 4, before[one.name]); before[one.name] == 0 || after > before[one.name] {
+		if after := asks(one); before[one.name] == 0 || after != before[one.name] {
 			t.Errorf("ORG-AC30 %s asks the main database %d times with %d messages and %d times with one; want the same", one.name, after, n, before[one.name])
 		}
 	}

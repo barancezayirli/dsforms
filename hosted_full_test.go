@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/barancezayirli/formward/internal/orgs"
+	"github.com/barancezayirli/formward/testdata/upgrade/support"
 )
 
 // As many databases are open as ever may be, all of them in use, and somebody comes for
@@ -45,6 +46,23 @@ func full(t *testing.T, change func(*hostedDeps)) (h *hosted, ends func()) {
 	return h, ends
 }
 
+// comesAgain asks as whoever was told to come again does, until something else is answered,
+// which is given back. The place is free once the database of the one that was let go is closed,
+// however long that takes here: where nobody uses it and it stays, nobody gets in until Hangs.
+func comesAgain(t *testing.T, who string, ask func() (status int, header http.Header)) (status int) {
+	t.Helper()
+	for end := time.Now().Add(support.Hangs); ; {
+		status, header := ask()
+		if status != http.StatusServiceUnavailable {
+			return status
+		}
+		tellsWhen(t, who, header)
+		if time.Now().After(end) {
+			t.Fatalf("ORG-AC30 with a place free %s is still answered 503 after %v", who, support.Hangs)
+		}
+	}
+}
+
 // tellsWhen fails unless an answer says in how many seconds to come again.
 func tellsWhen(t *testing.T, where string, header http.Header) {
 	t.Helper()
@@ -78,7 +96,8 @@ func TestWhoeverFindsNoPlaceIsToldToComeAgain(t *testing.T) { // ORG-AC30, ORG-A
 	must(t, newVisitor(t, h).sends("/f/zz-acme-f", chrome, urlencoded, typed), http.StatusFound)
 
 	ends()
-	must(t, ben.get(ben.root+"/admin/forms"), http.StatusOK)
+	comesAgain(t, "a member", func() (int, http.Header) { a = ben.get(ben.root + "/admin/forms"); return a.status, a.header })
+	must(t, a, http.StatusOK)
 	must(t, newVisitor(t, h).sends("/f/zz-box-f", chrome, urlencoded, "message=zz-after"), http.StatusFound)
 	for table, name := range map[string]string{"submissions": "messages", "waitlist_entries": "sign-ups"} {
 		if n := h.has(h.box, table, "zz-lost") + h.has(h.box, table, "zz-eve"); n != 0 {
@@ -100,7 +119,7 @@ func TestAnAgentThatFindsNoPlaceIsToldToComeAgain(t *testing.T) { // ORG-AC30, E
 		t.Errorf("E12 an agent of the one that is open is answered %d", w.Code)
 	}
 	ends()
-	if w := h.calls("203.0.113.9", token); w.Code != http.StatusOK {
-		t.Errorf("E12 with a place free the agent is answered %d", w.Code)
+	if status := comesAgain(t, "an agent", func() (int, http.Header) { w := h.calls("203.0.113.9", token); return w.Code, w.Header() }); status != http.StatusOK {
+		t.Errorf("E12 with a place free the agent is answered %d", status)
 	}
 }

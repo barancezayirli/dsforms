@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/barancezayirli/formward/internal/safe"
+	"github.com/barancezayirli/formward/internal/sender"
 )
 
 // Work is what was begun and is not done. Its zero value is ready to use.
@@ -37,7 +38,8 @@ type Work struct {
 // where it was, and none of its words: they can be what somebody typed.
 func (w *Work) HideWords() { w.hides.Store(true) }
 
-func (w *Work) hidden() bool {
+// Hides says whether HideWords was called of this work, or of what it is a part of.
+func (w *Work) Hides() bool {
 	for ; w != nil; w = w.of {
 		if w.hides.Load() {
 			return true
@@ -47,12 +49,21 @@ func (w *Work) hidden() bool {
 }
 
 // Do is safe.Do, with what HideWords says of the words.
-func (w *Work) Do(context string, fn func()) { safe.Do(context, fn, w.hidden()) }
+func (w *Work) Do(context string, fn func()) { safe.Do(context, fn, w.Hides()) }
+
+// Cleaned is what a log says of why something was not sent: with HideWords without the addresses
+// that the answer of another server may repeat.
+func (w *Work) Cleaned(err error) string {
+	if !w.Hides() {
+		return fmt.Sprint(err)
+	}
+	return sender.WithoutAddresses(fmt.Sprint(err))
+}
 
 // Said is what a log says of a panic that was recovered by somebody else: its words, or
 // with HideWords its type and below it where it was. It is called where it was recovered.
 func (w *Work) Said(recovered any) string {
-	if !w.hidden() {
+	if !w.Hides() {
 		return fmt.Sprint(recovered)
 	}
 	return fmt.Sprintf("%T\n%s", recovered, debug.Stack())
@@ -201,7 +212,7 @@ func (w *Work) pay(one *owed) {
 	done := w.begin(one.kind)
 	go func() {
 		defer done()
-		safe.Do(one.kind, one.do, w.hidden())
+		safe.Do(one.kind, one.do, w.Hides())
 	}()
 }
 
@@ -219,7 +230,7 @@ func (w *Work) InTurn(kind string, do ...func()) {
 	}
 	go func() {
 		for i, one := range do {
-			safe.Do(kind, one, w.hidden())
+			safe.Do(kind, one, w.Hides())
 			done[i]()
 		}
 	}()

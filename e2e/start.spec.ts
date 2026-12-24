@@ -182,6 +182,41 @@ test('T2-AC1: when something took its port in between, the program is started an
   expect(await (await fetch(`${app.url}/healthz`)).text()).toBe('ok');
 });
 
+/**
+ * One of two that start together: it listens once both were started, and answers with its own folder. One that finds its
+ * port taken by the other ends as the app does, but only when the other was asked twice, so also by whoever started this one.
+ */
+const oneOfTwo = (notes: string) => `#!${process.execPath}
+const { readdirSync, writeFileSync } = require('node:fs');
+const { dirname } = require('node:path');
+const http = require('node:http');
+const folder = dirname(process.env.DB_PATH);
+const [host, port] = process.env.LISTEN_ADDR.split(':');
+const when = (holds, then) => (holds() ? then() : setTimeout(when, 10, holds, then));
+let asked = 0;
+const server = http.createServer((req, res) => {
+  if (req.url === '/healthz' && ++asked === 2) writeFileSync(${JSON.stringify(join(notes, 'asked-twice'))}, '');
+  res.end(folder);
+});
+server.on('error', () => when(() => readdirSync(${JSON.stringify(notes)}).includes('asked-twice'), () => {
+  console.error('address already in use');
+  process.exit(1);
+}));
+writeFileSync(${JSON.stringify(notes)} + '/started-' + process.pid, '');
+when(() => readdirSync(${JSON.stringify(notes)}).filter((name) => name.startsWith('started-')).length >= 2, () => server.listen(Number(port), host));
+`;
+
+test('T2-AC1: of two that are given the same port at the same moment, each is answered by its own program', async ({ scratch }) => {
+  const free = freePorts();
+  const same = await free.pick();
+  const binary = program(scratch, 'app', oneOfTwo(scratch));
+  const both = await Promise.all([1, 2].map(() => {
+    let asked = 0;
+    return start({ binary, pickPort: async () => (asked++ === 0 ? same : free.pick()) });
+  }));
+  for (const app of both) expect(await (await fetch(app.url)).text(), `who answers at ${app.url}`).toBe(app.folder);
+});
+
 test("T2-AC1: when every port was taken in between, it gives up after five, with the program's own words", async ({ scratch }) => {
   const free = freePorts();
   const starting = start({

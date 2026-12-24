@@ -2,10 +2,12 @@ package hosted
 
 import (
 	"errors"
+	"fmt"
 	"strings"
 
 	"github.com/barancezayirli/formward/internal/handler"
 	"github.com/barancezayirli/formward/internal/letter"
+	"github.com/barancezayirli/formward/internal/sender"
 	"github.com/barancezayirli/formward/internal/service"
 )
 
@@ -20,11 +22,18 @@ type email struct {
 // never of a request's.
 func (a *Accounts) at(path string) string { return strings.TrimRight(a.BaseURL, "/") + path }
 
-func (a *Accounts) mail(to string, e email) error {
+// whose says by id whom the log is to name: it has nobody's address.
+func (a *Accounts) mail(to string, e email, whose ...string) error {
 	if a.Mailer == nil {
 		return errors.New("there is no mail server")
 	}
-	return a.Mailer.SendLetter(to, e.subject, e.Letter)
+	named := strings.Join(whose, " ")
+	err := errors.New("it broke")
+	a.Work.Do("the email of "+named, func() { err = a.Mailer.SendLetter(to, e.subject, e.Letter) })
+	if err != nil {
+		return fmt.Errorf("%s: %s", named, sender.WithoutAddresses(err.Error()))
+	}
+	return nil
 }
 
 // written is an email of the service: subject, title, what it says, its button and the

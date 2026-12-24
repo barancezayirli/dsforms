@@ -20,12 +20,27 @@ var (
 	accepted = regexp.MustCompile(`(?m)^Test accepted:\s*(.+?)\s*$`)
 	// One word, or a task id and anything after it: `Tests:` over prose is an ordinary message. run-gates.sh reads it alike.
 	testsLine = regexp.MustCompile(`(?m)^Tests:[ \t]*(T[0-9]|[^ \t\n]+[ \t]*$)`)
+	model     = regexp.MustCompile(`(?m)^model:[ \t]*([a-z]+)`)
+	signed    = regexp.MustCompile(`(?mi)^Co-Authored-By:[ \t]*Claude ([a-z]+)`)
 )
+
+// byAnother says whether a commit names a model, and not the test author's: a build that carries a `Tests:` line judges
+// its own changes. One that names nobody is a person's. author is "" where no agent writes tests.
+func byAnother(author, body string) bool {
+	names := signed.FindAllStringSubmatch(body, -1)
+	for _, n := range names {
+		if strings.EqualFold(n[1], author) {
+			return false
+		}
+	}
+	return author != "" && len(names) > 0
+}
 
 // testCheck lists what the test author checks again after a build (guides/testing.md section 7): stubs and skips left
 // in lines the branch added, and changes to a file of a `Tests:` commit since that commit or its `Test accepted:` line,
 // with the builder's `Test change: <path>: <why>` reasons. What a merge of the base brought in is none, nor is a merge
-// of two tasks that is what git makes of their accepted changes (accepted.go). Only an empty commit's accept lines count.
+// of two tasks that is what git makes of their accepted changes (accepted.go). Only an empty commit's accept lines count,
+// and neither line of a commit that is signed by another model than the test author's.
 func testCheck(root, base string) ([]string, int, error) {
 	if !isCommit(root, base) {
 		return nil, 2, fmt.Errorf("--base needs a commit, got %q", base)
@@ -139,10 +154,16 @@ func changedTests(root string, own *branch) ([]string, error) {
 	baseline := map[string]string{}
 	authored := map[string]map[string]bool{} // a file -> the commits that wrote or accepted it
 	var order []string
+	author := ""
+	if data, err := os.ReadFile(filepath.Join(root, ".claude/agents/test-author.md")); err == nil {
+		if m := model.FindSubmatch(data); m != nil {
+			author = string(m[1])
+		}
+	}
 	malformed := map[string][]string{} // a test's path -> the accept lines that meant it but carried more
 	for _, entry := range strings.Split(gitText(root, "log", "-E", "--grep=^(Tests|Test accepted):", "--format=%H%x00%B%x1e", "HEAD"), "\x1e") {
 		sha, body, _ := strings.Cut(strings.TrimSpace(entry), "\x00")
-		if sha == "" {
+		if sha == "" || byAnother(author, body) {
 			continue
 		}
 		var files []string

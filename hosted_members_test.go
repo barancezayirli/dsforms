@@ -487,6 +487,7 @@ func TestAnInviteSaysNothingOfAnAccount(t *testing.T) { // ORG-AC34, ORG-AC11
 	ben := h.as(h.ben, h.box)
 	must(t, ben.get(ben.root+"/admin/members"), http.StatusOK)
 	h.settled()
+	h.sendsNoMore(h.box)
 	q, asked := dbfail.Watch(t, h.main.DB()), map[string]int{}
 	invites := func(h *hosted, email string) []answer {
 		before := q.Asked()

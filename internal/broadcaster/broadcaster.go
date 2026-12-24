@@ -205,7 +205,7 @@ func (w *Worker) sendOne(d store.Delivery, bcache map[string]store.Broadcast) (b
 	// progress page never resolved. Treating a panic as a failed send lets
 	// it exhaust MaxAttempts and stop, which is what an erroring send
 	// already did.
-	sendErr := w.sendGuarded(d.Email, subject, mail)
+	sendErr := w.sendGuarded(d.ID, d.Email, subject, mail)
 	give() // the others wait for the mail server, and for nothing of this one
 	// The stop ended the send. Its error names the address, and is not logged.
 	cut := errors.Is(sendErr, context.Canceled)
@@ -217,7 +217,7 @@ func (w *Worker) sendOne(d store.Delivery, bcache map[string]store.Broadcast) (b
 	case errors.As(sendErr, &lost):
 		// Never sent again: its one try was the last.
 		if !cut {
-			log.Printf("broadcaster: delivery %s: %v", d.ID, sendErr)
+			log.Printf("broadcaster: delivery %s: %s", d.ID, w.Work.Cleaned(sendErr))
 		}
 		why := lost.Unconfirmed()
 		answer = func() error { return w.Store.MarkDeliveryFailed(d.ID, why, 1) }
@@ -297,9 +297,14 @@ func (w *Worker) runOnceSafely() (n int, err error) {
 
 // sendGuarded calls the mailer, converting a panic into an ordinary error so one
 // malformed recipient costs that delivery rather than the batch or the process.
-func (w *Worker) sendGuarded(to, subject string, l letter.Letter) (err error) {
+func (w *Worker) sendGuarded(id, to, subject string, l letter.Letter) (err error) {
+	// Where the log has nobody's address, the delivery is named by its id.
+	whom := to
+	if w.Work.Hides() {
+		whom = "delivery " + id
+	}
 	panicked := true
-	w.Work.Do("broadcaster: send to "+to, func() {
+	w.Work.Do("broadcaster: send to "+whom, func() {
 		err = w.Mailer.SendLetter(to, subject, l)
 		panicked = false
 	})

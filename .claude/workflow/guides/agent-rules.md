@@ -25,7 +25,7 @@ End every stage by writing the note your brief names (`planning/progress/phase-N
 
 - A separate agent writes the tests. They decide when the work is done.
 - Before your first change run them at the `Tests:` commit with `.claude/workflow/scripts/tdd.sh red -- <narrow command>`; after it, `tdd.sh green -- <the same command>`. A hook refuses a source commit with no red and green since the last commit. A change with no new behaviour says why: `No-red: <reason>`.
-- Change a test only when you must, with one line per file in the commit message: `Test change: <path>: <why>`. Leave no stub or skip.
+- Change a test only when you must, with one line per file in the commit message: `Test change: <path>: <why>`. Leave no stub or skip. The line `Tests: <task>` is the test author's alone: a build's commit never carries it, and `wf test-check` does not count it there.
 - Never add a sleep, raise a timeout, or weaken an assertion. After three explained failed fixes, stop and report.
 
 ## This project's rules
