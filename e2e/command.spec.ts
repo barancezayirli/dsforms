@@ -1,6 +1,7 @@
 import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { alive, checkout, expect, installed, makeE2e, otherCopy, root, run, test, until, type Seen } from './support/harness.ts';
+import { alive, checkout, expect, installed, makeE2e, otherCopy, root, run, test, type Seen } from './support/harness.ts';
+import { until } from './support/until.ts';
 
 // `make e2e` itself, in a copy of this checkout, over one small probe instead of the specs.
 

@@ -3,18 +3,10 @@
 import type { Page } from '@playwright/test';
 import { expect, type Hosted } from './hosted.ts';
 import type { KeptMail } from './mailserver.ts';
-import { withoutMarks } from './naming.ts';
-import { main } from './parts.ts';
+import { button, field, fills, heading, main } from './parts.ts';
 
 /** The password that whoever is new chooses. */
 export const chosen = 'a passphrase of hers';
-
-export const button = (page: Page, name: string | RegExp) => main(page).getByRole('button', { name, exact: typeof name === 'string' });
-export const field = (page: Page, name: string) => main(page).getByLabel(name, { exact: true });
-
-/** Waits for words on the page, however a name in them is set apart. */
-export const says = (page: Page, words: string) =>
-  expect.poll(async () => withoutMarks(await main(page).innerText()).replace(/\s+/g, ' '), 'what the page says').toContain(words);
 
 /** Lets a form be sent with what a browser would stop by itself, so that the service answers it. */
 export const sentAsItIs = (page: Page) =>
@@ -36,8 +28,7 @@ export async function linkTo(mail: KeptMail, hosted: Hosted, to: string, n = 1):
 /** Sends the sign-up, and does not wait for what comes of it. */
 export async function sendsTheSignUp(page: Page, email: string) {
   await page.goto('/signup');
-  await field(page, 'Email').fill(email);
-  await field(page, 'Password').fill(chosen);
+  await fills(page, { Email: email, Password: chosen });
   await acceptsTheTerms(page);
   await expect(main(page).getByRole('checkbox')).toBeChecked();
   await button(page, 'Create account').click();
@@ -45,13 +36,7 @@ export async function sendsTheSignUp(page: Page, email: string) {
 
 export async function signsUp(page: Page, email: string) {
   await sendsTheSignUp(page, email);
-  await expect(main(page).getByRole('heading', { name: 'Check your email', exact: true })).toBeVisible();
-}
-
-export async function signsIn(page: Page, email: string, password: string) {
-  await field(page, 'Email').fill(email);
-  await field(page, 'Password').fill(password);
-  await button(page, 'Sign in').click();
+  await heading(page, 'Check your email');
 }
 
 /** Asks for the link to a new password. */
@@ -63,8 +48,7 @@ export async function forgets(page: Page, email: string) {
 
 /** Types a new password on the page of its link, twice, and saves it. */
 export async function saves(page: Page, password: string, again = password) {
-  await field(page, 'New password').fill(password);
-  await field(page, 'The same password again').fill(again);
+  await fills(page, { 'New password': password, 'The same password again': again });
   await button(page, 'Save password').click();
 }
 

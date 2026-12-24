@@ -1,13 +1,12 @@
 import type { Locator, Page } from '@playwright/test';
 import { expect, test, two } from './support/hosted.ts';
-import { bar, main, rows } from './support/parts.ts';
+import { bar, heldPanel, main, notices, rows } from './support/parts.ts';
 import { looksRight } from './support/state.ts';
 
 // What an owner reads where the plan of Acme has one message a month and one form, in a browser (T10 of phase 2). What is
 // stored, sent and refused is tested in hosted_limits_test.go and the files beside it. The numbers are made up.
 
 const ada = 'ada@example.com';
-const notices = (page: Page) => main(page).locator('.notice');
 /** The messages of a form, and not the days on which others came that wait. */
 const messages = (page: Page) => rows(page).filter({ has: page.getByRole('checkbox') });
 /** The mark of a notice: a clock where something waits, never the tick of something done. */
@@ -54,7 +53,7 @@ test('ORG-AC21: a held message over the allowance shows why it was held, and not
   await page.goto(hosted.at('Acme', '/admin/quarantine'));
   await expect(rows(page)).toHaveCount(4); // two that were there, and these
   await rows(page).first().getByRole('link').first().click();
-  const panel = page.locator('#held-panel');
+  const panel = heldPanel(page);
   await expect(panel.locator('.held-card')).toBeVisible();
   // They came within one second, so either may stand first.
   if (await panel.getByText('can be read').count()) await rows(page).nth(1).getByRole('link').first().click();

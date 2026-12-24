@@ -4,8 +4,9 @@ import { emptyForAMember, expect, nothingYet, passphrase, type Holds, type Hoste
 import type { KeptMail } from './mailserver.ts';
 import { menuButton } from './menu.ts';
 import type { State } from './pages.ts';
-import { bar, main, rows, switcher } from './parts.ts';
-import { asksForAnotherEmail, button, chosen, field, forgets, invites, linkTo, says, saves, sendsTheSignUp, sentAsItIs, signsIn, signsUp, untilTooMany } from './people.ts';
+import { bar, button, field, fills, heading, heldPanel, main, notices, rowOf, rows, says, switcher } from './parts.ts';
+import { asksForAnotherEmail, chosen, forgets, invites, linkTo, saves, sendsTheSignUp, sentAsItIs, signsUp, untilTooMany } from './people.ts';
+import { signsIn } from './signin.ts';
 import type { Allows } from './test.ts';
 
 // The pages of the hosted service in every state they can be in, each with the longest name and email there are: 60 letters
@@ -59,16 +60,14 @@ const with_ = (limits: Holds['limits'], more: Partial<Holds['organizations'][num
 /** Of the first organization. */
 const at = (path: string) => (h: Hosted) => h.at(first, path);
 
-const heading = (page: Page, name: string | RegExp) => expect(page.getByRole('heading', { name }).filter({ visible: true }).first()).toBeVisible();
-const notice = (page: Page, words: string | RegExp): Promise<void> => expect(main(page).locator('.notice').filter({ hasText: words }).first()).toBeVisible();
+const notice = (page: Page, words: string | RegExp): Promise<void> => expect(notices(page).filter({ hasText: words }).first()).toBeVisible();
 const isWrong = (page: Page, n: number) => expect(main(page).locator('.field-error')).toHaveCount(n);
 const question = (page: Page) => expect(page.getByRole('dialog').getByRole('button', { name: 'Cancel' })).toBeVisible();
-const rowOf = (page: Page, email: string) => rows(page).filter({ hasText: email });
 
 /** Types into the fields by their labels and presses a button; the browser stops nothing by itself. */
 const sends = async (page: Page, fields: Record<string, string>, press: string) => {
   await sentAsItIs(page);
-  for (const [label, value] of Object.entries(fields)) await field(page, label).fill(value);
+  await fills(page, fields);
   await button(page, press).click();
 };
 /** Sends messages to the form as its visitors do, each from a computer of its own. */
@@ -107,7 +106,7 @@ const noSpam = (many: number) => async ({ page }: Here) => {
   const all = rows(page);
   for (let n = 0; n < many; n++) await all.nth(n).locator('label').click();
   await bar(page).getByRole('button', { name: 'Not spam', exact: true }).click();
-  await expect(main(page).locator('.notice').first()).toBeVisible();
+  await expect(notices(page).first()).toBeVisible();
 };
 
 /** Sends a form as a browser without a script does: nothing was asked, and the page that asks answers. */
@@ -291,7 +290,7 @@ export const ofTheService: ServiceState[] = [
     const card = main(page).locator('form').filter({ has: page.getByRole('button', { name: 'Save password' }) });
     await card.getByLabel('Current password', { exact: true }).fill(passphrase);
     await saves(page, chosen);
-    await expect(main(page).locator('.notice')).toBeVisible();
+    await expect(notices(page)).toBeVisible();
   } },
   { name: 'account, too many wrong tries', template: 'account.html', who: owner, path: at('/admin/account'), drawn: { not: 'an error over the cards of "settings.account.errors"' }, act: async ({ page, allowStatus }) => {
     allowStatus(429);
@@ -557,7 +556,7 @@ export const ofTheService: ServiceState[] = [
     const { page } = here;
     await page.reload();
     await expect(rows(page)).toHaveCount(4);
-    const hidden = page.locator('#held-panel').getByText('Text and sender are hidden');
+    const hidden = heldPanel(page).getByText('Text and sender are hidden');
     for (let n = 0; n < 4 && !(await hidden.isVisible()); n++) {
       const link = rows(page).nth(n).getByRole('link').first();
       await page.goto((await link.getAttribute('href'))!);

@@ -2,10 +2,11 @@ import type { Page } from '@playwright/test';
 import { appThatAsks } from './support/asks.ts';
 import { expect, navigations, notAsked, ofAccounts, passphrase, test as ofTheService } from './support/hosted.ts';
 import { keptMail, silentMail, type KeptMail } from './support/mailserver.ts';
-import { main } from './support/parts.ts';
-import { asksForAnotherEmail, button, chosen, field, linkTo, sendsTheSignUp, sentAsItIs, signsUp, untilTooMany } from './support/people.ts';
+import { button, field, heading, main, notices } from './support/parts.ts';
+import { asksForAnotherEmail, chosen, linkTo, sendsTheSignUp, sentAsItIs, signsUp, untilTooMany } from './support/people.ts';
 import { canBeWrong, wordsOf, wordsOfTheService, wordsOn } from './support/program.ts';
 import { tabInto, tabTo } from './support/read.ts';
+import { signsIn } from './support/signin.ts';
 import { looksRight } from './support/state.ts';
 
 // The accounts of the hosted service in a browser (ORG-R1 to R4): what each state says as it is drawn (auth.signup,
@@ -27,8 +28,6 @@ const test = ofTheService.extend<{ mail: KeptMail; signedIn: Page }>({
 });
 
 const [ada, newOne, moved] = ['ada@example.com', 'new@example.com', 'moved@example.com'];
-
-const heading = (page: Page, name: string) => expect(main(page).getByRole('heading', { name, exact: true })).toBeVisible();
 
 /** Where the button of a state stands: how much narrower than its card's text, and how far below the text. Null where a field is between. */
 const buttonOfTheState = (page: Page) =>
@@ -104,9 +103,7 @@ test('ORG-AC4: a new password, each state of it as it is drawn', async ({ page, 
   await button(page, 'Save password').click();
   await heading(page, 'Password saved');
   await main(page).getByRole('link', { name: 'Sign in' }).click();
-  await field(page, 'Email').fill(ada);
-  await field(page, 'Password').fill(chosen);
-  await button(page, 'Sign in').click();
+  await signsIn(page, ada, chosen);
   await expect(page).toHaveURL(new RegExp(hosted.at('Acme')));
 
   await page.goto(link);
@@ -139,9 +136,7 @@ test('ORG-AC6: another email, each state of it as it is drawn', async ({ signedI
 
 test('ORG-AC5: a wrong password, as whoever signs in sees it', async ({ page }) => {
   await page.goto('/admin/login');
-  await field(page, 'Email').fill(ada);
-  await field(page, 'Password').fill('a passphrase that is wrong');
-  await button(page, 'Sign in').click();
+  await signsIn(page, ada, 'a passphrase that is wrong');
   for (const words of ['Invalid email or password.', 'Just signed up? Open the link in our email first.']) await expect(main(page)).toContainText(words);
 });
 
@@ -149,14 +144,12 @@ test('ORG-AC7: too many tries, as whoever waits sees it', async ({ page, allowSt
   allowStatus(429);
   for (let n = 0; n < 50; n++) {
     await page.goto('/admin/login');
-    await field(page, 'Email').fill(ada);
-    await field(page, 'Password').fill('a passphrase that is wrong');
-    const [answer] = await Promise.all([page.waitForResponse((r) => r.request().method() === 'POST'), button(page, 'Sign in').click()]);
+    const [answer] = await Promise.all([page.waitForResponse((r) => r.request().method() === 'POST'), signsIn(page, ada, 'a passphrase that is wrong')]);
     await page.waitForLoadState();
     if (answer.status() === 429) break;
   }
   await expect(main(page).getByRole('link', { name: 'Forgot your password?' })).toBeVisible();
-  await expect(main(page).locator('.notice')).toBeVisible();
+  await expect(notices(page)).toBeVisible();
 });
 
 test('ORG-AC6, ORG-AC7: what the page of the account refuses, as it is seen', async ({ signedIn: page, allowStatus }) => {
@@ -335,9 +328,7 @@ test('GRD-R11, ORG-AC34: every page, form and sentence that only the service has
   await page.context().clearCookies();
   await page.goto('/admin/login');
   await look('login.html');
-  await field(page, 'Email').fill(ada);
-  await field(page, 'Password').fill('a passphrase that is wrong');
-  await button(page, 'Sign in').click();
+  await signsIn(page, ada, 'a passphrase that is wrong');
   await look('login.html');
   await page.goto('/forgot');
   await look('forgot.html');
@@ -362,9 +353,7 @@ test('GRD-R11, ORG-AC34: every page, form and sentence that only the service has
   await state();
 
   await page.goto('/admin/login');
-  await field(page, 'Email').fill(ada);
-  await field(page, 'Password').fill(chosen);
-  await button(page, 'Sign in').click();
+  await signsIn(page, ada, chosen);
   // Whoever is signed in and meets the service before it is open is led Home.
   hosted.isOpen(false);
   await page.goto('/signup');

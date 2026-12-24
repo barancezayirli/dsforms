@@ -2,6 +2,7 @@
 // one that keeps what it is sent, for a test to open.
 import { createServer, type Socket } from 'node:net';
 import { listen } from './app.ts';
+import { until } from './until.ts';
 
 export interface SilentMail {
   readonly host: string;
@@ -97,15 +98,9 @@ export async function keptMail(): Promise<KeptMail> {
   return {
     host,
     port,
-    letter: async (to, n = 1) => {
-      const until = Date.now() + 15_000;
-      for (;;) {
-        const theirs = got.filter((one) => one.to === to);
-        if (theirs[n - 1]) return theirs[n - 1]!;
-        if (Date.now() > until) throw new Error(`waited 15 s for email ${n} to ${to}, and there are: ${got.map((one) => `"${one.subject}" to ${one.to}`).join(', ') || 'none'}`);
-        await new Promise((again) => setTimeout(again, 50));
-      }
-    },
+    letter: (to, n = 1) =>
+      until(() => `email ${n} to ${to}, and there are: ${got.map((one) => `"${one.subject}" to ${one.to}`).join(', ') || 'none'}`,
+        () => got.filter((one) => one.to === to)[n - 1], 15_000),
     stop: () => new Promise((done) => {
       server.close(() => done());
       for (const call of calls) call.destroy();
