@@ -143,8 +143,9 @@ func spoiled(t *testing.T, w *twins, how string) (mended func()) {
 	}
 }
 
-// ofAVisitor is how often one computer has sent something, which goes up here from time to time.
-var ofAVisitor = regexp.MustCompile(`<span class="muted nowrap">\d+</span>`)
+// goesOn is what a page says otherwise a while later: how often one computer has sent something,
+// the part of the day, and how long ago something was.
+var goesOn = regexp.MustCompile(`<span class="muted nowrap">\d+</span>|Good (morning|afternoon|evening)|\b(just now|\d+[mhd])\b`)
 
 // TestOneNoticesNothingOfTheTroubleOfAnother: every page, form, visitor and agent of the first
 // is answered to the byte as before, whatever is wrong with the other one.
@@ -198,7 +199,7 @@ func TestOneNoticesNothingOfTheTroubleOfAnother(t *testing.T) { // ORG-AC9, ORG-
 				ada := func() map[string]outcome {
 					all := map[string]outcome{}
 					each(rootOf(w.acme), -1, func(name string, a answer) {
-						a.body = ofAVisitor.ReplaceAllString(a.body, "")
+						a.body = goesOn.ReplaceAllString(a.body, "")
 						all[name] = outcome{answer: withOpenCookies(a)}
 						back()
 					})

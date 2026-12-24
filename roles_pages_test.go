@@ -261,7 +261,7 @@ func TestWhatIsRefusedIsSaidWhereItWasPressed(t *testing.T) { // ORG-AC12, role.
 		{list, list + "/entries/zz-acme-w-1/delete", "Launch zz-acme", notRemoved},
 	} {
 		where := "ORG-AC12 " + tc.to + ", pressed on " + tc.on
-		a := offer{"POST", mia.root + tc.to, mia.root + tc.on, url.Values{"ids": {"zz-acme-1", "zz-acme-h1"}, "kind": {"block"}, "type": {"keyword"}, "value": {"zz-new"}}}.send(mia)
+		a := offer{"POST", mia.root + tc.to, mia.root + tc.on, url.Values{"ids": {"zz-acme-1", "zz-acme-h1"}, "kind": {"block"}, "type": {"keyword"}, "value": {"zz-new"}}, nil}.send(mia)
 		page := mia.lands(a)
 		if said := notices(page); page.status != http.StatusOK || !notThisDeed.MatchString(said) || !strings.Contains(said, tc.says) {
 			t.Errorf("%s: the page after it, %d, says %q, want %q", where, page.status, said, tc.says)
@@ -296,7 +296,7 @@ func TestARefusalLeadsBackToWhereSomebodyWas(t *testing.T) { // ORG-AC12, role.n
 	h := withForms(t)
 	mia := h.as(h.mia, h.acme)
 	for _, on := range []string{"/admin/forms/zz-acme-f?page=2", "/admin/quarantine?sel=zz-acme-h1&page=1", "/admin/forms/zz-acme-f/submissions/zz-acme-2?page=2&q=a%20b"} {
-		if a := (offer{"POST", mia.root + "/admin/submissions/zz-acme-1/delete", mia.root + on, nil}).send(mia); a.to != mia.root+on {
+		if a := (offer{"POST", mia.root + "/admin/submissions/zz-acme-1/delete", mia.root + on, nil, nil}).send(mia); a.to != mia.root+on {
 			t.Errorf("ORG-AC12 refused on %s, it leads to %s", on, a.to)
 		}
 	}

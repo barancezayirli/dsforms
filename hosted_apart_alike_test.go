@@ -37,6 +37,9 @@ func (w *twins) alikeInAll(extra map[string]int) (sides []side) {
 	t.Helper()
 	acme := side{id: h.acme, mark: "zz-acme", ids: w.ids["own"], who: h.ada, strange: []string{"zz-box", "Boxworks", h.ben.Username, h.ben.ID}}
 	box := side{id: h.box, mark: "zz-box", ids: w.ids["other's"], who: h.ben, strange: []string{"zz-acme", "Acme", h.ada.Username, h.ada.ID, h.jon.Username}}
+	if w.both {
+		acme.who, box.who = w.who, w.who
+	}
 	acme.strange = slices.AppendSeq(acme.strange, maps.Values(box.ids))
 	box.strange = slices.AppendSeq(box.strange, maps.Values(acme.ids))
 	sides = []side{acme, box}
@@ -76,9 +79,19 @@ func (w *twins) alikeInAll(extra map[string]int) (sides []side) {
 // and all that an agent is told, right after the same was shown of the other.
 func TestEachOfTwoThatAreAlikeShowsItsOwn(t *testing.T) { // ORG-AC9, ORG-AC10, ORG-AC29, ORG-R6, E1
 	t.Parallel()
+	for who, both := range map[string]bool{"to its owner": false, "to an owner of both": true} {
+		t.Run(who, func(t *testing.T) {
+			t.Parallel()
+			showsItsOwn(t, both)
+		})
+	}
+}
+
+func showsItsOwn(t *testing.T, both bool) {
+	t.Helper()
 	var sides []side
 	extra := map[string]int{"zz-acme": 4, "zz-box": 1}
-	w := twoApart(t, false, func(w *twins) { sides = w.alikeInAll(extra) })
+	w := twoApart(t, both, func(w *twins) { sides = w.alikeInAll(extra) })
 	// Where each has to see what is its own, and what of it.
 	own := map[string]string{
 		"GET /admin": "", "GET /admin/forms": "", "GET /admin/waitlists": "", "GET /admin/tokens": "Asker MARK",
@@ -86,10 +99,13 @@ func TestEachOfTwoThatAreAlikeShowsItsOwn(t *testing.T) { // ORG-AC9, ORG-AC10, 
 		"GET /admin/quarantine": "The same words, MARK", "GET /admin/rules": "casino MARK", "GET /admin/waitlists/{id}": "MARK",
 		"GET /admin/waitlists/{id}/export": "MARK", "GET /admin/members": "lee@MARK.example", "GET /admin/plan": "",
 	}
-	for _, one := range sides {
+	for i, one := range sides {
 		v, table := w.as(one.who, one.id), w.table(one.id)
 		seen := map[string]string{}
 		look := func(path, from string, a answer) {
+			if both { // whose menu has the other one, and nothing else of it
+				a.body = withoutInMenu(a.body, sides[1-i].id, w.nameOf(sides[1-i].id))
+			}
 			seen["GET "+strings.TrimPrefix(routeOf(table, "GET", path), v.root)] += a.body
 			staysIn(t, path+", linked from "+from+",", v.root, a)
 			for _, strange := range append([]string{w.dir, "/admin/users", "/admin/backups"}, one.strange...) {
