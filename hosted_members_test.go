@@ -248,6 +248,7 @@ func TestAFullOrganizationInvitesNobody(t *testing.T) { // ORG-AC11, ORG-AC35, o
 	for _, path := range []string{"/members", "/members/invite"} {
 		a := ada.at(path)
 		boxed(t, "ORG-AC11", a, "/admin/members/invite", "You use 4 of 4 users")
+		notice(t, a, "You use 4 of 4 users").asksUs(t, "ORG-AC11", true)
 		for words, to := range mainOf(a).places() {
 			if strings.HasSuffix(to, "/admin/members/invite") {
 				t.Errorf("ORG-AC11 with no place left %s offers %q", path, words)
@@ -257,7 +258,7 @@ func TestAFullOrganizationInvitesNobody(t *testing.T) { // ORG-AC11, ORG-AC35, o
 	n := len(newLetters(box))
 	at, form := ada.fills(open, "Send invite", typing{"Email": "late@people.example"})
 	late := ada.lands(ada.post(at, form))
-	late.saysAll(t, "ORG-AC11 org.members.limit", "You use 4 of 4 users", askUs)
+	late.saysAll(t, "ORG-AC11 org.members.limit", "You use 4 of 4 users", "Nothing changes for you.", askUs)
 	if field := late.fieldNamed("email"); field == nil || field.attr("value") != "late@people.example" {
 		t.Error("ORG-AC11 what was typed is gone")
 	}

@@ -89,8 +89,7 @@ func TestNotSpamOnFortyWithThreePlaces(t *testing.T) { // ORG-AC21, ORG-R14, lim
 		}
 		in, wait = in+strings.Count(is, "in"), wait+strings.Count(is, "waits")
 	}
-	says := "37 others wait for room in your plan and are kept until " + h.keptUntil() + "."
-	if words := notices(page); in != 3 || wait != 37 || !strings.HasPrefix(words, "3 submissions are back in their forms, unread. ") || !strings.HasSuffix(words, says) {
+	if words := notices(page); in != 3 || wait != 37 || !strings.HasPrefix(words, "3 messages moved to the inbox, 37 wait for room") || !strings.Contains(words, "kept until "+h.keptUntil()) {
 		t.Errorf("ORG-AC21 %d went in and %d wait, and the page says %q; want 3 and 37", in, wait, words)
 	}
 	h.in(h.acme, func(s *store.Store) {

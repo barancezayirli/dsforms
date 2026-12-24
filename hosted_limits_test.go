@@ -456,6 +456,7 @@ func goesOut(t *testing.T, messages int) (h *hosted, box *postbox.Box, said func
 	}
 	h = theService(t, func(d *hostedDeps) {
 		d.sendsTo(box)
+		withContact(d)
 		d.guard.Lookup, d.guard.Connect = chat.Lookup, chat.Connect
 		d.guard.Here = func() ([]net.Addr, error) { return nil, nil }
 	})
