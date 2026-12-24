@@ -123,3 +123,15 @@ func TestAPanicSaysWhereItWas(t *testing.T) { // ORG-AC23, E14
 		t.Errorf("it says %v, at:\n%s", p.Value, p.Stack)
 	}
 }
+
+// The words of a panic can be what somebody typed, so hidden gives only its type.
+func TestAPanicHidesItsWordsWhenAsked(t *testing.T) { // ORG-AC23
+	t.Parallel()
+	p := &Panic{Value: errors.New("zz-typed@example.com")}
+	if got := p.Words(true); got != "*errors.errorString" {
+		t.Errorf("hidden, it says %q, want only the type", got)
+	}
+	if got := p.Words(false); got != "zz-typed@example.com" {
+		t.Errorf("not hidden, it says %q, want the words", got)
+	}
+}
