@@ -38,6 +38,15 @@ After the review, one round (gone over against a rough build that makes them gre
 - A link that the mail server may have taken is out. One that was kept and never handed over is not, but works if it did arrive.
 - A text that is not one address gets nothing. A name at the mail server itself, such as "postmaster", is a stranger's.
 
+- An address that a member had is somebody else's once their account is verified, not while a sign-up waits. No other question about an address finds an account that waits: they go by members, and only a verified account becomes one.
+- Of two links that were under way together, the one that the mail server took is out, whichever was asked for first.
+
+## What goes by the computer's clock
+
+- `onAHeldClock` (hosted_tokens_test.go) runs a whole service on a clock that stands still while it works: for what is good for a minute (a new token, an app's code) after many requests.
+- Still by the real clock, with few requests in between: an app's code (a minute) in `hosted_onward_test.go`, `hosted_many_test.go` and `hosted_agents_plan_test.go`; a page that waits five seconds for the mail server's answer in `TestAnEmailThatIsRefusedIsToldAtOnce` and `TestALinkToAnotherEmailThatCanNotBeSent`; two or four posts within a minute in `TestTheRulesOfASpeedAreEachOrganizationsOwn`, `TestSomeoneSendingTooFastIsNamed`, `TestWhoAsksForJSONGetsItAndEverybodyElseGetsAPage`, `TestEveryRefusalSaysWhatToDo` and `TestWhoMayNotPostUploadsNothing`.
+- An email and a chat go out at the same moment: a callback of `outside` that keeps something is given with `answersInTurn` (internal/hosted/background_test.go).
+
 ## Not pinned
 
 - What the notice of saving says when the email goes after the answer and fails, as an invite's does. The settings have to be right afterwards.

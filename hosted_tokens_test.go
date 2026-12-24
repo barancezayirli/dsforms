@@ -7,6 +7,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"testing/synctest"
+	"time"
 
 	"github.com/barancezayirli/formward/internal/access"
 	"github.com/barancezayirli/formward/internal/dbfail"
@@ -348,52 +350,68 @@ func (v *visitor) makesTokenAt(name string) (to string) {
 	return a.to
 }
 
+// onAHeldClock runs a test in which no time passes while it works, however slow the computer is:
+// a new token is shown for a minute, and that is the program's own clock and not the test's.
+func onAHeldClock(t *testing.T, test func(t *testing.T)) {
+	t.Helper()
+	aFolderOfTwo(t, t.TempDir()) // every test's is made by the real clock
+	now := time.Now()
+	synctest.Test(t, func(t *testing.T) {
+		time.Sleep(time.Until(now)) // it begins in another year
+		test(t)
+	})
+}
+
 // TestATokenJustMadeIsNotLostToWhatOthersMake: colleagues and other organizations make many
 // before its page is opened, and its organization is closed meanwhile.
 func TestATokenJustMadeIsNotLostToWhatOthersMake(t *testing.T) { // ORG-AC15, E16
 	t.Parallel()
-	h := theService(t, func(d *hostedDeps) { withApps(d); d.limits.Open = 1 })
-	const many = 40
-	ada, mia, ben := h.as(h.ada, h.acme), h.as(h.mia, h.acme), h.as(h.ben, h.box)
-	to := ada.makesTokenAt("Hers")
-	for n := range many {
-		mia.makesTokenAt(fmt.Sprint("Of a colleague ", n))
-	}
-	for n := range many {
-		ben.makesTokenAt(fmt.Sprint("Elsewhere ", n))
-	}
-	h.settled()
-	h.orgs.CloseIdle()
-	page := must(t, ada.get(to), http.StatusOK)
-	raw := onlyToken(t, page)
-	h.sees(t, "made before many others", raw, h.acme)
-	saysItIsOver(t, "a second time", ada.get(to))
+	onAHeldClock(t, func(t *testing.T) {
+		h := theService(t, func(d *hostedDeps) { withApps(d); d.limits.Open = 1 })
+		const many = 40
+		ada, mia, ben := h.as(h.ada, h.acme), h.as(h.mia, h.acme), h.as(h.ben, h.box)
+		to := ada.makesTokenAt("Hers")
+		for n := range many {
+			mia.makesTokenAt(fmt.Sprint("Of a colleague ", n))
+		}
+		for n := range many {
+			ben.makesTokenAt(fmt.Sprint("Elsewhere ", n))
+		}
+		h.settled()
+		h.orgs.CloseIdle()
+		page := must(t, ada.get(to), http.StatusOK)
+		raw := onlyToken(t, page)
+		h.sees(t, "made before many others", raw, h.acme)
+		saysItIsOver(t, "a second time", ada.get(to))
+	})
 }
 
 // TestATokenJustMadeIsShownWhereItBelongs: to who made it, in its organization, and to nobody
 // else, who takes nothing by asking.
 func TestATokenJustMadeIsShownWhereItBelongs(t *testing.T) { // ORG-AC15
 	t.Parallel()
-	h := theService(t, withApps)
-	mia, ada, hers := h.as(h.mia, h.acme), h.as(h.ada, h.acme), h.as(h.mia, h.acme)
-	to := mia.makesTokenAt("Of Acme")
-	inBox := strings.Replace(to, rootOf(h.acme), rootOf(h.box), 1)
-	if inBox == to {
-		t.Fatalf("a new token is shown at %q, which is of no organization", to)
-	}
-	for who, ask := range map[string]func() answer{
-		"the owner of the organization":  func() answer { return ada.get(to) },
-		"she, in her other organization": func() answer { return mia.get(inBox) },
-		"she, in another browser":        func() answer { return hers.get(to) },
-		"somebody who is not a member":   func() answer { return h.as(h.ben, h.acme).get(to) },
-		"somebody who is not signed in":  func() answer { return h.browser().get(to) },
-		"she, with the name of no token": func() answer { return mia.get(mia.root + "/admin/tokens?made=zz-never") },
-	} {
-		if a := ask(); aToken.MatchString(a.body) {
-			t.Errorf("ORG-AC15 %s sees the new token", who)
+	onAHeldClock(t, func(t *testing.T) {
+		h := theService(t, withApps)
+		mia, ada, hers := h.as(h.mia, h.acme), h.as(h.ada, h.acme), h.as(h.mia, h.acme)
+		to := mia.makesTokenAt("Of Acme")
+		inBox := strings.Replace(to, rootOf(h.acme), rootOf(h.box), 1)
+		if inBox == to {
+			t.Fatalf("a new token is shown at %q, which is of no organization", to)
 		}
-	}
-	h.sees(t, "asked for by others before", onlyToken(t, must(t, mia.get(to), http.StatusOK)), h.acme)
+		for who, ask := range map[string]func() answer{
+			"the owner of the organization":  func() answer { return ada.get(to) },
+			"she, in her other organization": func() answer { return mia.get(inBox) },
+			"she, in another browser":        func() answer { return hers.get(to) },
+			"somebody who is not a member":   func() answer { return h.as(h.ben, h.acme).get(to) },
+			"somebody who is not signed in":  func() answer { return h.browser().get(to) },
+			"she, with the name of no token": func() answer { return mia.get(mia.root + "/admin/tokens?made=zz-never") },
+		} {
+			if a := ask(); aToken.MatchString(a.body) {
+				t.Errorf("ORG-AC15 %s sees the new token", who)
+			}
+		}
+		h.sees(t, "asked for by others before", onlyToken(t, must(t, mia.get(to), http.StatusOK)), h.acme)
+	})
 }
 
 // TestTheTokensOfAnInstallAreAsBefore: everybody sees their own, and one that is gone is said

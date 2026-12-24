@@ -2,11 +2,13 @@ package main
 
 import (
 	"fmt"
+	"net/http"
 	"net/url"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/barancezayirli/formward/internal/dbfail"
 	"github.com/barancezayirli/formward/internal/ownprocess"
 	"github.com/barancezayirli/formward/internal/plan"
 	"github.com/barancezayirli/formward/internal/store"
@@ -137,6 +139,47 @@ func TestEachPromiseIsOfTheMessagesItSpeaksOf(t *testing.T) { // ORG-AC36, ORG-R
 	p.later(time.Hour)
 	p.letsIn(2)
 	says("once the two from after it are in", "2 messages moved to your inbox.", "", missed)
+}
+
+// TestWhatCantBeReadPromisesNoEmail: each question that the page of a form with waiting messages
+// asks is refused in its turn. No email is promised that does not go, and where one is not
+// promised that does, the page says that something is missing.
+func TestWhatCantBeReadPromisesNoEmail(t *testing.T) { // ORG-AC36, ORG-R16, E15
+	t.Parallel()
+	for what, goes := range map[string]bool{"a yes before all of them": true, "a yes after the oldest message": false} {
+		t.Run(what, func(t *testing.T) {
+			t.Parallel()
+			c := ofThePromises[what]
+			p := newPromised(t, c.to, c.yes, c.old, c.new, (*promised).waits)
+			p.settled()
+			p.in(p.acme, func(s *store.Store) {
+				var a answer
+				ask := func() { a = p.v.get(p.v.root + "/admin/forms/" + p.form) }
+				says := func() bool { return strings.Contains(a.words, "the emails you missed are sent") }
+				if ask(); says() != goes {
+					t.Fatalf("ORG-R16 with nothing refused the emails are promised: %v, want %v", !goes, goes)
+				}
+				ownRefused := 0
+				dbfail.Watch(t, s.DB()).Each(t, ask, func(refused string) {
+					ownRefused++
+					if says() && !goes || !says() && goes && a.status == http.StatusOK && !strings.Contains(a.words, notAll) {
+						t.Errorf("E15 %s the page promises the emails: %v, and doesn't say that something is missing: %q", refused, says(), mainOf(a).words)
+					}
+				})
+				if ownRefused < 5 {
+					t.Errorf("%d questions were refused, so this tests little", ownRefused)
+				}
+				if goes {
+					return
+				}
+				dbfail.Watch(t, p.main.DB()).Each(t, ask, func(refused string) {
+					if says() {
+						t.Errorf("E15 of the main database, %s the page promises emails that don't go", refused)
+					}
+				})
+			})
+		})
+	}
 }
 
 // TestNotSpamPromisesNoEmailThatDoesNotGo: beside the button, after it, for several at once, and

@@ -458,7 +458,7 @@ func TestTheEmailOfALimitIsTrueWhenItGoesOut(t *testing.T) { // ORG-AC24
 			f.joins(0, "zz-ben", service.Owner)
 			f.comes(0, 9, night.Add(-time.Hour), some(1, comes)...)
 			more := false
-			f.answers(func(line string) error {
+			f.answersInTurn(func(line string) error {
 				if !more && strings.HasPrefix(line, "owner ") {
 					more = true
 					f.allows(0, 100)

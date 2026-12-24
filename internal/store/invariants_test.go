@@ -4,6 +4,7 @@ import (
 	"go/ast"
 	"go/parser"
 	"go/token"
+	"regexp"
 	"strconv"
 	"strings"
 	"testing"
@@ -93,8 +94,9 @@ func TestEverySubmissionReadUsesTheSharedColumnList(t *testing.T) {
 					}
 					// Aggregates and single-column probes read no Submission and
 					// have no columns to populate.
-					if strings.Contains(lower, "count(") ||
+					if countsOnly(lower) ||
 						strings.HasPrefix(lower, "select id, rowid from submissions where") ||
+						strings.HasPrefix(lower, "select cast(quarantinedsinceexpr as text), id, count(*) over () from submissions") ||
 						strings.Contains(lower, "select is_held") ||
 						strings.Contains(lower, "submissions_fts") && !strings.Contains(norm, "heldColumns") && strings.Contains(lower, "rowid") {
 						continue
@@ -119,6 +121,107 @@ func TestEverySubmissionReadUsesTheSharedColumnList(t *testing.T) {
 			"the way queries are written and is no longer guarding anything", inspected)
 	}
 	t.Logf("inspected %d submission reads", inspected)
+}
+
+// countsOnly says of a query in small letters that it gives numbers of messages, and no message:
+// each column is an aggregate, or it has one and groups by the others. MIN and MAX of several
+// values are no aggregates, and a column beside an aggregate is that of some row where nothing
+// groups. A query inside it that only counts, or asks whether there is one, is a number.
+func countsOnly(query string) bool {
+	for {
+		from := strings.LastIndex(query, "(select ")
+		if from < 0 {
+			break
+		}
+		end, depth := from, 0
+		for ; end < len(query); end++ {
+			if query[end] == '(' {
+				depth++
+			} else if query[end] == ')' {
+				if depth--; depth == 0 {
+					break
+				}
+			}
+		}
+		if end == len(query) {
+			return false
+		}
+		number := "'a query'"
+		if countsOnly(query[from+1 : end]) {
+			number = "1"
+		}
+		query = query[:from] + number + query[end+1:]
+	}
+	if !strings.Contains(query, "submissions") {
+		return !strings.Contains(query, "'a query'")
+	}
+	columns, ok := selected(query)
+	if !ok {
+		return false
+	}
+	aggregates, numbers := 0, 0
+	for _, one := range columns {
+		if anAggregate.MatchString(one) {
+			aggregates++
+		} else if one == "1" {
+			numbers++
+		}
+	}
+	return aggregates+numbers == len(columns) || aggregates > 0 && strings.Contains(query, " group by ")
+}
+
+// selected is what stands between SELECT and FROM, by the commas outside of brackets.
+func selected(query string) (columns []string, ok bool) {
+	list, ok := strings.CutPrefix(query, "select ")
+	depth, from := 0, 0
+	for i := range len(list) {
+		switch {
+		case list[i] == '(':
+			depth++
+		case list[i] == ')':
+			depth--
+		case depth > 0:
+		case strings.HasPrefix(list[i:], " from "):
+			return append(columns, strings.TrimSpace(list[from:i])), ok
+		case list[i] == ',':
+			columns, from = append(columns, strings.TrimSpace(list[from:i])), i+1
+		}
+	}
+	return nil, false
+}
+
+// anAggregate is one of a single value, also with another value for none.
+var anAggregate = regexp.MustCompile(`^(?:coalesce\()?(?:count|sum|min|max)\((?:[^(),]|\([^()]*\))*\)(?:, ?\w+\))?(?: as \w+)?$`)
+
+// TestWhatOnlyCounts is the control of the scan above: it still stops at each real list of
+// columns, whatever is beside it.
+func TestWhatOnlyCounts(t *testing.T) {
+	t.Parallel()
+	for query, want := range map[string]bool{
+		"SELECT COUNT(*) FROM submissions WHERE form_id = ?":                                            true,
+		"SELECT MIN(created_at) FROM submissions WHERE form_id = ? AND is_held = ?":                     true,
+		"SELECT MAX(created_at), COUNT(*) FROM submissions":                                             true,
+		"SELECT COALESCE(SUM(is_read), 0) FROM submissions":                                             true,
+		"SELECT SUM(CASE WHEN is_read = 0 THEN 1 ELSE 0 END) AS unread FROM submissions":                true,
+		"SELECT form_id, date(created_at) AS came, COUNT(*) FROM submissions GROUP BY form_id, came":    true,
+		"SELECT id, form_id, data, created_at FROM submissions WHERE form_id = ?":                       false,
+		"SELECT id, data, MIN(created_at) FROM submissions WHERE is_held = ?":                           false,
+		"SELECT COUNT(*), data FROM submissions":                                                        false,
+		"SELECT MAX(spam_score, 0) FROM submissions":                                                    false,
+		"SELECT id, form_id, data FROM submissions ORDER BY MAX(created_at, held_at)":                   false,
+		"SELECT id, data FROM submissions WHERE created_at = (SELECT MIN(created_at) FROM submissions)": false,
+		"SELECT id, data FROM submissions WHERE 1 < (SELECT COUNT(*) FROM submissions)":                 false,
+		"SELECT (SELECT COUNT(*) FROM forms), (SELECT COUNT(*) FROM submissions WHERE arrived)":         true,
+		"SELECT (SELECT COUNT(*) FROM (SELECT 1 FROM submissions WHERE owed LIMIT 1)) > 0":              true,
+		"SELECT f.id, (SELECT COUNT(*) FROM submissions WHERE form_id = f.id) FROM forms f":             true,
+		"SELECT f.id, (SELECT data FROM submissions WHERE form_id = f.id LIMIT 1) FROM forms f":         false,
+		"SELECT COUNT(*), (SELECT data FROM submissions LIMIT 1) FROM submissions":                      false,
+		"UPDATE submissions SET is_read = 1 RETURNING id, data":                                         false,
+	} {
+		if got := countsOnly(strings.ToLower(query)); got != want {
+			t.Errorf("%s only counts: %v, want %v", query, got, want)
+		}
+	}
 }
 
 // TestFlattenQueryHandlesTheWayQueriesAreWritten is the positive control for the

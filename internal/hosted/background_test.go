@@ -86,6 +86,17 @@ func (o *outside) answers(says func(line string) error) {
 	o.says = says
 }
 
+// answersInTurn is answers for a says that keeps something: it is asked once at a time. An email
+// and a chat go out at the same moment, so it may not wait for another notice.
+func (o *outside) answersInTurn(says func(line string) error) {
+	var turn sync.Mutex
+	o.answers(func(line string) error {
+		turn.Lock()
+		defer turn.Unlock()
+		return says(line)
+	})
+}
+
 // all is what was told until now, in the order of the alphabet, or as it came.
 func (o *outside) all() []string { return slices.Sorted(slices.Values(o.asTold())) }
 

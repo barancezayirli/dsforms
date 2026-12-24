@@ -241,12 +241,11 @@ func TestTheNumberChangesWhileAnEmailIsUnderWay(t *testing.T) { // ORG-AC24, E4
 			f.later(late)
 			f.comes(0, 9, late.Add(-time.Hour), some(1, 9)...)
 			one, other := f.starts(setup{}), f.starts(setup{})
-			first := true
+			var had atomic.Bool
 			f.answers(func(line string) error {
-				if !first || !strings.HasPrefix(line, "owner ") {
+				if !strings.HasPrefix(line, "owner ") || !had.CompareAndSwap(false, true) {
 					return nil
 				}
-				first = false
 				other.changes(11)
 				other.takes(0, some(11, 14)...) // its email goes out meanwhile
 				return says
@@ -289,7 +288,7 @@ func TestTheNumberChangesBetweenTwoOwners(t *testing.T) { // ORG-AC24
 			f.later(tc.at)
 			f.comes(0, tc.of, tc.at, some(1, tc.had)...)
 			refused, first := tc.after, true
-			f.answers(func(line string) error {
+			f.answersInTurn(func(line string) error {
 				switch {
 				case !strings.HasPrefix(line, "owner "):
 				case refused:
@@ -323,7 +322,7 @@ func TestALimitThroughTrouble(t *testing.T) { // ORG-AC24, E15
 		f := from.copied(t)
 		r := f.starts(setup{})
 		main := dbfail.Watch(t, r.base.DB())
-		f.answers(func(string) error { sentAt = main.Asked(); return nil })
+		f.answersInTurn(func(string) error { sentAt = main.Asked(); return nil })
 		main.During(func(n int) bool { return n == refused }, r.round)
 		r.stops()
 		f.starts(setup{}).round() // it keeps its connections, and is faster
@@ -349,7 +348,7 @@ func TestOnlyTheNightTriesAgain(t *testing.T) { // ORG-AC24
 	f := ofLimits(t, 1)
 	f.comes(0, 9, night, some(1, 9)...)
 	tried := 0
-	f.answers(func(line string) error {
+	f.answersInTurn(func(line string) error {
 		if strings.HasPrefix(line, "owner ") {
 			tried++
 		}
@@ -388,7 +387,7 @@ func TestAStopKnowsOfTheEmailOfALimit(t *testing.T) { // ORG-AC24, E13
 	f.comes(0, 9, night.Add(-time.Hour), some(1, 10)...)
 	r := f.starts(setup{})
 	under := 0
-	f.answers(func(string) error {
+	f.answersInTurn(func(string) error {
 		over, end := context.WithCancel(context.Background())
 		end()
 		under = r.work.Wait(over)["email"]
@@ -431,10 +430,10 @@ func TestWithoutAMailServerANightDoesNoWorkForLimits(t *testing.T) { // ORG-AC24
 
 // holdsFirst has the mail server hold the next email to an owner until let.
 func (f *folder) holdsFirst() (let func()) {
-	held, first := make(chan struct{}), true
+	held := make(chan struct{})
+	var had atomic.Bool
 	f.answers(func(line string) error {
-		if first && strings.HasPrefix(line, "owner ") {
-			first = false
+		if strings.HasPrefix(line, "owner ") && had.CompareAndSwap(false, true) {
 			<-held
 		}
 		return nil

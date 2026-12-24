@@ -80,7 +80,7 @@ func TestAPlanThatStopsEmailsWhileTheyGoOut(t *testing.T) { // ORG-R16, ORG-AC20
 				f := waiting(t, "m1", "m2", "m3", "s1", "s2", "s3")
 				f.allows(0, 9)
 				stopped := false
-				f.answers(func(line string) error {
+				f.answersInTurn(func(line string) error {
 					if strings.HasPrefix(line, first) && !stopped {
 						stopped = true
 						f.excepts(0, change)
@@ -131,7 +131,7 @@ func TestAPlanThatCanNotBeReadWhileNoticesGoOut(t *testing.T) { // ORG-R16, ORG-
 			f := waiting(t, "m1", "m2", "s1", "s2")
 			f.allows(0, 9)
 			broken := false
-			f.answers(func(line string) error {
+			f.answersInTurn(func(line string) error {
 				if !broken {
 					broken = true
 					f.sql(-1, "ALTER TABLE exceptions RENAME TO away")
@@ -165,7 +165,7 @@ func TestALookThatCouldNotTellOfAllGoesOnWithIt(t *testing.T) { // ORG-AC20, E15
 	f := waiting(t, "m1", "m2")
 	f.allows(0, 9)
 	broken := false
-	f.answers(func(string) error {
+	f.answersInTurn(func(string) error {
 		if !broken {
 			broken = true
 			f.sql(-1, "ALTER TABLE exceptions RENAME TO away")

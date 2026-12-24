@@ -497,7 +497,7 @@ func TestAMessageThatIsDeletedMeanwhileIsNoTrouble(t *testing.T) { // ORG-AC20
 	f := waiting(t, "m1", "m2", "m3", "s1")
 	f.allows(0, 9)
 	gone := false
-	f.answers(func(string) error {
+	f.answersInTurn(func(string) error {
 		if !gone {
 			gone = true
 			f.sql(0, "DELETE FROM submissions WHERE id = 'm2'")
