@@ -138,40 +138,48 @@ func (unsure) Error() string       { return "zz-no answer" }
 func (unsure) Unconfirmed() string { return "zz" }
 
 // TestANoticeThatMayHaveArrivedIsNotSentAgain, not by a round, and not when the message is
-// marked as spam and given back. That holds also for one that a stop cut off so late.
+// marked as spam and given back.
 func TestANoticeThatMayHaveArrivedIsNotSentAgain(t *testing.T) { // ORG-AC20, ORG-R13
-	if !ownprocess.Is(t) { // it reads the log
-		return
+	if ownprocess.Is(t) { // it reads the log
+		mayHaveArrived(t, unsure{})
 	}
-	for _, err := range []error{unsure{}, errors.Join(context.Canceled, unsure{})} {
-		for _, who := range []string{look, round, byHand, install} {
-			f, want := oneWaits(t, who)
-			handed := map[string]int{}
-			f.answers(func(line string) error {
-				handed[line]++
-				return fmt.Errorf("zz: %w", err)
-			})
-			r := f.starts(setup{})
-			said := ownprocess.Logged(func() { r.sendsBy(who) })
-			if who == round && !strings.Contains(said, fmt.Sprintf("sent 0, to be tried again 0, given up 0, unsure %d", len(want))) {
-				t.Errorf("the line of the night doesn't say that %d are unsure:\n%s", len(want), said)
-			}
-			for n := range 2 {
-				f.later(night.Add(time.Duration(n+1) * day))
-				if who != install {
-					r.round()
-				}
-				r.marks(0, "m1")
-				r.givesBack(0, who == install, "m1")
-				r.settled()
-			}
-			for _, line := range want {
-				if handed[line] != 1 {
-					t.Errorf("ORG-AC20 %s: %q was handed over %d times, and may have arrived the first time; want once", who, line, handed[line])
-				}
-			}
-			r.stops()
+}
+
+// TestANoticeCutOffTooLateIsNotSentAgain: a stop came as it was handed over already.
+func TestANoticeCutOffTooLateIsNotSentAgain(t *testing.T) { // ORG-AC20, ORG-R13, E13
+	if ownprocess.Is(t) {
+		mayHaveArrived(t, errors.Join(context.Canceled, unsure{}))
+	}
+}
+
+func mayHaveArrived(t *testing.T, err error) {
+	for _, who := range []string{look, round, byHand, install} {
+		f, want := oneWaits(t, who)
+		handed := map[string]int{}
+		f.answers(func(line string) error {
+			handed[line]++
+			return fmt.Errorf("zz: %w", err)
+		})
+		r := f.starts(setup{})
+		said := ownprocess.Logged(func() { r.sendsBy(who) })
+		if who == round && !strings.Contains(said, fmt.Sprintf("sent 0, to be tried again 0, given up 0, unsure %d", len(want))) {
+			t.Errorf("the line of the night doesn't say that %d are unsure:\n%s", len(want), said)
 		}
+		for n := range 2 {
+			f.later(night.Add(time.Duration(n+1) * day))
+			if who != install {
+				r.round()
+			}
+			r.marks(0, "m1")
+			r.givesBack(0, who == install, "m1")
+			r.settled()
+		}
+		for _, line := range want {
+			if handed[line] != 1 {
+				t.Errorf("ORG-AC20 %s: %q was handed over %d times, and may have arrived the first time; want once", who, line, handed[line])
+			}
+		}
+		r.stops()
 	}
 }
 
