@@ -1,6 +1,6 @@
 import type { Page } from '@playwright/test';
 import { emptyForAMember, expect, nothingYet, test } from './support/hosted.ts';
-import { bar, main, rows } from './support/parts.ts';
+import { bar, main, notices, rows } from './support/parts.ts';
 
 // What somebody sees whose role is too small (planning/design/batch-7: role.no.page, role.no.action). Mia is an admin of
 // Acme, until a test makes her a member. Its name stands apart from the sentence, between two signs that show nothing.
@@ -8,7 +8,6 @@ import { bar, main, rows } from './support/parts.ts';
 const mia = 'mia@example.com';
 const notForYou = 'This page is for owners and admins';
 const notDeleted = 'Nothing was deleted. You are a member of \u2068Acme\u2069 now, and only owners and admins delete messages.';
-const notices = (page: Page) => main(page).locator('.notice');
 
 for (const javaScriptEnabled of [true, false]) {
   test.describe(`with JavaScript ${javaScriptEnabled ? 'on' : 'off'}`, () => {

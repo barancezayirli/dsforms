@@ -12,7 +12,6 @@ import (
 	"time"
 
 	"github.com/barancezayirli/formward/internal/access"
-	"github.com/barancezayirli/formward/internal/plan"
 	"github.com/barancezayirli/formward/internal/roles"
 	"github.com/barancezayirli/formward/internal/service"
 	"github.com/barancezayirli/formward/testdata/upgrade/support"
@@ -231,8 +230,7 @@ func TestASecondFreeOneIsRefusedWithAReason(t *testing.T) { // ORG-AC35, ORG-D11
 	}
 
 	// With another plan for the first one there is room again, from the next request on.
-	if _, err := h.main.SetPlan("other", service.PlanChange{Name: ptrTo("Another"), Change: plan.Change{Forms: number(9), Users: number(9), Messages: number(9),
-		HeldDays: number(9), Notices: ptrTo(true), WaitlistMail: ptrTo(true), Agents: ptrTo(true)}}); err != nil {
+	if _, err := h.main.SetPlan("other", service.PlanChange{Name: ptrTo("Another"), Change: allOn(9, 9)}); err != nil {
 		t.Fatal(err)
 	}
 	if err := h.main.PutOnPlan(h.acme, "other"); err != nil {

@@ -5,6 +5,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { connect, createServer, type AddressInfo, type Server } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { until } from './until.ts';
 
 export interface App {
   /** Where it answers, with no slash at the end: http://127.0.0.1:<port>. */
@@ -183,22 +184,21 @@ async function startOn(port: number, { binary, deadlineMs = 30_000, mail, env, p
       process.off('exit', lastResort);
     })());
 
-  const end = Date.now() + deadlineMs;
   let last = 'no answer';
-  for (;;) {
-    if (ended === undefined) {
-      try {
-        const res = await fetch(`${url}/healthz`, { signal: AbortSignal.timeout(Math.max(1, end - Date.now())) });
-        if (res.ok && ended === undefined) return { url, pid: child.pid!, folder, output: () => output, stop };
-        last = `status ${res.status}`;
-      } catch (err) {
-        last = String(err);
-      }
+  const over = AbortSignal.timeout(deadlineMs);
+  const answers = async () => {
+    if (ended !== undefined) return ended;
+    try {
+      const res = await fetch(`${url}/healthz`, { signal: over });
+      if (res.ok && ended === undefined) return '';
+      last = `status ${res.status}`;
+    } catch (err) {
+      last = String(err);
     }
-    if (ended !== undefined || Date.now() >= end) break;
-    await new Promise((next) => setTimeout(next, 25));
-  }
-  const why = ended ?? `waited ${deadlineMs} ms for ${url}/healthz, the last try: ${last}`;
+    return ended;
+  };
+  const why = await until(() => `${url}/healthz, the last try: ${last}`, answers, deadlineMs).catch((err: Error) => err.message);
+  if (!why) return { url, pid: child.pid!, folder, output: () => output, stop };
   await stop();
   const Reason = ended !== undefined && output.includes('address already in use') ? PortTaken : Error;
   throw new Reason(`the program did not start: ${why}. It said:\n${output}`);

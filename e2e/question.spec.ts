@@ -1,5 +1,6 @@
 import type { Locator, Page } from '@playwright/test';
 import { naming } from './support/naming.ts';
+import { drawer, heldPanel, main } from './support/parts.ts';
 import type { Seeded } from './support/seed.ts';
 import { signIn } from './support/signin.ts';
 import { expect, test } from './support/test.ts';
@@ -43,7 +44,7 @@ const all: Asks[] = [
     name: 'the button over a list of messages, outside its form',
     path: (d) => `/admin/forms/${d.form.id}`,
     before: (page) => tick(page, 'A visitor'),
-    button: (page) => page.getByRole('main').getByRole('button', { name: 'Delete', exact: true }),
+    button: (page) => main(page).getByRole('button', { name: 'Delete', exact: true }),
     says: 'Delete 1 submission? This cannot be undone.',
     yes: 'Delete',
     sends: (d) => ({ to: `/admin/forms/${d.form.id}/submissions/bulk-delete`, fields: [['ids', d.message.id]] }),
@@ -61,7 +62,7 @@ const all: Asks[] = [
   {
     name: 'the button of the held message that is open', // GRD-D8
     path: (d) => `/admin/quarantine?sel=${d.held.id}`,
-    button: (page) => page.locator('#held-panel').getByRole('button', { name: 'Delete', exact: true }),
+    button: (page) => heldPanel(page).getByRole('button', { name: 'Delete', exact: true }),
     says: 'Delete this submission permanently?',
     yes: 'Delete',
     sends: (d) => ({ to: '/admin/quarantine/delete', fields: [['ids', d.held.id]] }),
@@ -79,7 +80,7 @@ const all: Asks[] = [
     name: 'a form in the side panel',
     path: (d) => `/admin/forms/${d.form.id}`,
     before: (page) => page.getByRole('link', { name: 'A visitor' }).click(),
-    button: (page) => page.locator('#drawer-root').getByRole('button', { name: 'Delete submission' }),
+    button: (page) => drawer(page).getByRole('button', { name: 'Delete submission' }),
     says: 'Delete this submission? This cannot be undone.',
     yes: 'Delete submission',
     sends: (d) => ({ to: `/admin/submissions/${d.message.id}/delete`, fields: [] }),
@@ -268,7 +269,7 @@ test('GRD-AC26: a question without a title does not show the title of the one be
   await expect(question.getByRole('heading')).toHaveText(it.title!(seeded));
   await question.getByRole('button', { name: 'Cancel' }).click();
   await expect(question).toBeHidden();
-  await page.getByRole('main').evaluate((main) => {
+  await main(page).evaluate((main) => {
     const other = document.createElement('form');
     other.method = 'post';
     other.dataset.confirm = 'Sure?';

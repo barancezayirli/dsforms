@@ -11,6 +11,7 @@ import (
 	"github.com/barancezayirli/formward/internal/ownprocess"
 	"github.com/barancezayirli/formward/internal/service"
 	"github.com/barancezayirli/formward/internal/underway"
+	"github.com/barancezayirli/formward/testdata/upgrade/support"
 )
 
 // left is what is still under way, and settles waits until nothing is.
@@ -52,10 +53,8 @@ func TestTheNewestUseWinsHoweverLongTheFirstWaited(t *testing.T) { // ORG-R2, E1
 			letGo := dbfail.HoldTurn(t, filepath.Join(w.dir, "service.db"))
 			for i, n := range uses {
 				w.SetLastUsedLater(ids[n], mia)
-				for deadline := time.Now().Add(20 * time.Second); i == 0 && n != 0 && w.DB().Stats().InUse == 0; time.Sleep(time.Millisecond) {
-					if time.Now().After(deadline) {
-						t.Fatal("E16 after 20 seconds the first write does not wait for its turn")
-					}
+				if i == 0 && n != 0 {
+					support.Comes(t, "the first write to wait for its turn (E16)", func() (any, bool) { now := w.DB().Stats(); return now, now.InUse > 0 })
 				}
 			}
 			if n := w.left(); n > 1 || uses[0] != 0 && n != 1 {

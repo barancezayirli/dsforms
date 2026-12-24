@@ -38,9 +38,13 @@ func (o *team) has(name string, c plan.Change) {
 	o.must(err)
 }
 
-// small is a plan with these numbers, and with everything that is on or off on.
-func small(forms, users, messages int) plan.Change {
-	days, yes := 14, true
+// small is a plan with these numbers, and 14 days for a held message.
+func small(forms, users, messages int) plan.Change { return AllOn(forms, users, messages, 14) }
+
+// AllOn is a plan with these numbers, and with everything that is on or off on, for the tests
+// from outside of this package too.
+func AllOn(forms, users, messages, days int) plan.Change {
+	yes := true
 	return plan.Change{Forms: &forms, Users: &users, Messages: &messages, HeldDays: &days, Notices: &yes, WaitlistMail: &yes, Agents: &yes}
 }
 

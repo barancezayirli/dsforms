@@ -2,8 +2,7 @@ import type { Page } from '@playwright/test';
 import { contrast } from './support/drawn.ts';
 import { expect, navigations, notAsked, ofThePlan, test as ofTheService, type Holds } from './support/hosted.ts';
 import { place } from './support/menu.ts';
-import { withoutMarks } from './support/naming.ts';
-import { main } from './support/parts.ts';
+import { main, notices, says } from './support/parts.ts';
 import { wordsOf, wordsOfTheService, wordsOn } from './support/program.ts';
 
 // The page of the plan in a browser (ORG-R16): what each state says as it is drawn in planning/design/batch-2
@@ -29,10 +28,6 @@ const test = ofTheService.extend<{ open(email: string, organization?: string): P
   }),
 });
 
-const notices = (page: Page) => main(page).locator('.notice');
-/** Waits for words on the page, however a name in them is set apart. */
-const says = (page: Page, words: string) =>
-  expect.poll(async () => withoutMarks(await main(page).innerText()).replace(/\s+/g, ' '), 'what the page says').toContain(words);
 /** Has as many messages come to the first form as are said, each from a computer of its own. */
 const come = async (page: Page, url: string, many: number) => {
   for (let n = 1; n <= many; n++) await page.request.post(`${url}/f/acme-1`, { form: { message: `Number ${n}` }, headers: { 'X-Forwarded-For': `203.0.113.${n}`, Accept: 'text/html' }, maxRedirects: 0 });

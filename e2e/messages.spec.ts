@@ -4,16 +4,15 @@ import type { Locator, Page, Route } from '@playwright/test';
 import { expectNoSidewaysScroll, phone, pushedSideways, tablet, wide } from './support/expect.ts';
 import { newForm, restoreHeld, write } from './support/made.ts';
 import { afterOneMore } from './support/open.ts';
-import { main, rows, senders } from './support/parts.ts';
+import { drawer, main, rows, senders } from './support/parts.ts';
 import { focused, readPage, tabTo } from './support/read.ts';
-import { signIn } from './support/signin.ts';
+import { signIn, signsIn } from './support/signin.ts';
 import { expect, inOwnApp, test } from './support/test.ts';
 
 // A form's inbox, a message and search (T9): what only a browser shows. What they say is in inbox_test.go,
 // message_test.go and search_page_test.go, that nothing of a page is gone in look.spec.ts, and the question before a
 // message is deleted in question.spec.ts.
 
-const panel = (page: Page) => page.locator('#drawer-root');
 const older = (page: Page) => page.getByRole('link', { name: /^Older/ });
 
 /** Opens a new form with a message of each of these people, signed in: the form, and the people as the list has them. */
@@ -47,7 +46,7 @@ async function deletesOnTheSecondPage(page: Page, scripts: boolean): Promise<voi
   const sure = async () => {
     if (scripts) await page.getByRole('dialog').filter({ hasText: 'This cannot be undone.' }).getByRole('button', { name: /^Delete/ }).click();
   };
-  const reader = scripts ? panel(page) : main(page);
+  const reader = scripts ? drawer(page) : main(page);
   const isLeft = async (how: string, names: string[]) => {
     await expect(rows(page).locator('.person-name'), `${how}: the messages of the page`).toHaveText(names);
     await expect(page.getByText('Submission deleted.', { exact: true }), how).toBeVisible();
@@ -100,7 +99,7 @@ test.describe('in an app of its own', () => {
     for (const close of ['Escape', 'the button', 'Back'] as const) {
       await link.focus();
       await page.keyboard.press('Enter');
-      await expect(panel(page).getByText(`from ${names[1]}`)).toBeVisible();
+      await expect(drawer(page).getByText(`from ${names[1]}`)).toBeVisible();
       await expect.poll(async () => (await focused(page)).where, 'the focus goes along').toBe('the panel');
       for (const key of ['Tab', 'Shift+Tab']) {
         const stops: string[] = [];
@@ -115,10 +114,10 @@ test.describe('in an app of its own', () => {
       if (close === 'Escape') await page.keyboard.press('Escape');
       else if (close === 'Back') await page.goBack();
       else {
-        await panel(page).getByRole('link', { name: /^Close/ }).or(panel(page).getByRole('button', { name: /^Close/ })).focus();
+        await drawer(page).getByRole('link', { name: /^Close/ }).or(drawer(page).getByRole('button', { name: /^Close/ })).focus();
         await page.keyboard.press('Enter');
       }
-      await expect(panel(page).getByRole('dialog')).toHaveCount(0);
+      await expect(drawer(page).getByRole('dialog')).toHaveCount(0);
       await page.waitForURL((url) => url.pathname === path);
       await expect(link, `after ${close}`).toBeFocused();
       if (close !== 'Back') expect((await focused(page)).shown, `after ${close}: it can be seen`).toBe(true);
@@ -129,21 +128,21 @@ test.describe('in an app of its own', () => {
     const { path, names } = await inbox(page, ['Ada', 'Kenji', 'Omar', 'Sofia', 'Elif']);
     await rows(page).first().getByRole('link', { name: names[0] }).focus();
     await page.keyboard.press('Enter');
-    await expect(panel(page).getByText('1 of 5')).toBeVisible();
+    await expect(drawer(page).getByText('1 of 5')).toBeVisible();
     await older(page).focus();
     for (const n of [2, 3, 4]) {
       await page.keyboard.press('Enter');
-      await expect(panel(page).getByText(`${n} of 5`)).toBeVisible();
+      await expect(drawer(page).getByText(`${n} of 5`)).toBeVisible();
       await expect(older(page), `on message ${n}`).toBeFocused();
       expect((await focused(page)).shown, `on message ${n}: it can be seen`).toBe(true);
     }
     await page.keyboard.press('Enter');
-    await expect(panel(page).getByText('5 of 5')).toBeVisible();
+    await expect(drawer(page).getByText('5 of 5')).toBeVisible();
     await expect(older(page), 'there is none older').toHaveCount(0);
     await expect.poll(() => focused(page), 'at the last').toMatchObject({ where: 'the panel', shown: true });
-    await panel(page).getByRole('link', { name: /^Newer/ }).focus();
+    await drawer(page).getByRole('link', { name: /^Newer/ }).focus();
     await page.keyboard.press('Enter');
-    await expect(panel(page).getByText('4 of 5')).toBeVisible();
+    await expect(drawer(page).getByText('4 of 5')).toBeVisible();
     await expect(page.getByRole('link', { name: /^Newer/ })).toBeFocused();
     await page.keyboard.press('Escape');
     await page.waitForURL((url) => url.pathname === path);
@@ -162,7 +161,7 @@ test.describe('in an app of its own', () => {
     });
     await rows(page).nth(1).getByRole('link', { name: names[1] }).focus();
     await page.keyboard.press('Enter');
-    await expect(panel(page).getByText(`from ${names[1]}`)).toBeVisible();
+    await expect(drawer(page).getByText(`from ${names[1]}`)).toBeVisible();
     await tabTo(page, /^Reply/);
     await page.keyboard.press('Enter');
     await expect.poll(() => page.evaluate(() => document.body.dataset.wrote ?? '')).toMatch(/^mailto:person\d@example\.com$/);
@@ -173,7 +172,7 @@ test.describe('in an app of its own', () => {
     await expect(question).toBeVisible();
     await page.keyboard.press('Escape');
     await expect(question, 'Escape says no').toBeHidden();
-    await expect(panel(page).getByText(`from ${names[1]}`), 'and the message stays open').toBeVisible();
+    await expect(drawer(page).getByText(`from ${names[1]}`), 'and the message stays open').toBeVisible();
     await expect.poll(() => focused(page)).toMatchObject({ where: 'the panel', shown: true });
     await tabTo(page, /^Delete/);
     await page.keyboard.press('Enter');
@@ -190,9 +189,9 @@ test.describe('in an app of its own', () => {
     const row = rows(page).first();
     await expect(row.getByText('new', { exact: true })).toBeVisible();
     await row.getByRole('link', { name: names[0] }).click();
-    await expect(panel(page).getByText(`from ${names[0]}`)).toBeVisible();
+    await expect(drawer(page).getByText(`from ${names[0]}`)).toBeVisible();
     await page.keyboard.press('Escape');
-    await expect(panel(page).getByRole('dialog')).toHaveCount(0);
+    await expect(drawer(page).getByRole('dialog')).toHaveCount(0);
     await expect(row.getByText('new', { exact: true })).toHaveCount(0);
     await expect(rows(page).nth(1).getByText('new', { exact: true }), 'the other one still is').toBeVisible();
     const now = (await readPage(page)).text;
@@ -209,14 +208,14 @@ test.describe('in an app of its own', () => {
     await rows(page).nth(0).getByRole('link', { name: names[0] }).click();
     await expect.poll(() => !!held, 'the first is asked for').toBe(true);
     await rows(page).nth(2).getByRole('link', { name: names[2] }).click();
-    await expect(panel(page).getByText(`from ${names[2]}`)).toBeVisible();
+    await expect(drawer(page).getByText(`from ${names[2]}`)).toBeVisible();
     // Dropped by the page, or answered now: either way it is not shown.
     await held!.continue().catch(() => undefined);
     await afterOneMore(page, path);
-    await expect(panel(page).getByText(`from ${names[2]}`)).toBeVisible();
+    await expect(drawer(page).getByText(`from ${names[2]}`)).toBeVisible();
     expect(new URL(page.url()).pathname).toBe(quick);
     await page.keyboard.press('Escape');
-    await expect(panel(page).getByRole('dialog')).toHaveCount(0);
+    await expect(drawer(page).getByRole('dialog')).toHaveCount(0);
     await page.waitForURL((url) => url.pathname === path);
   });
 
@@ -240,9 +239,9 @@ test.describe('in an app of its own', () => {
     });
     const read = async (n: number) => {
       await rows(page).nth(n).getByRole('link', { name: names[n] }).click();
-      await expect(panel(page).getByText(`from ${names[n]}`)).toBeVisible();
+      await expect(drawer(page).getByText(`from ${names[n]}`)).toBeVisible();
       await page.keyboard.press('Escape');
-      await expect(panel(page).getByRole('dialog')).toHaveCount(0);
+      await expect(drawer(page).getByRole('dialog')).toHaveCount(0);
     };
     await read(0);
     await expect.poll(() => first, 'the list after the first message').toBe('answered');
@@ -315,7 +314,7 @@ test.describe('in an app of its own', () => {
       const link = rows(page).getByRole('link', { name: 'Ada' });
       const message = await address(link);
       await link.click();
-      await expect(panel(page).getByRole('dialog')).toBeVisible();
+      await expect(drawer(page).getByRole('dialog')).toBeVisible();
       const head = { toolbar: '14px 18px', nameToLine: 18, lineToField: 18 };
       expect.soft(await measure(), `${at}: the panel`).toMatchObject(head);
       await page.goto(message);
@@ -350,10 +349,8 @@ test.describe('in an app of its own', () => {
     await context.clearCookies();
     await rows(page).first().getByRole('link', { name: names[0] }).click();
     await page.waitForURL((url) => url.pathname === '/admin/login');
-    await expect(panel(page)).toHaveCount(0);
-    await page.getByLabel('Username').fill('admin');
-    await page.getByLabel('Password').fill('admin');
-    await page.getByRole('button', { name: 'Sign in' }).click();
+    await expect(drawer(page)).toHaveCount(0);
+    await signsIn(page);
     await page.waitForURL((url) => url.pathname === href);
   });
 
@@ -383,7 +380,7 @@ test.describe('in an app of its own', () => {
     await rows(page).first().getByRole('link', { name: names[0] }).click();
     await expect.poll(() => led.length, 'it leads to the quarantine').toBe(1);
     await expect(page.locator('[aria-busy="true"]')).toHaveCount(0);
-    await expect(panel(page).locator('.drawer')).toHaveCount(0);
+    await expect(drawer(page).locator('.drawer')).toHaveCount(0);
   });
 
   test('GRD-AC20: the bar counts what is picked, also after "Back"', async ({ page }) => {
@@ -474,8 +471,8 @@ test.describe('in an app of its own', () => {
       const link = rows(page).getByRole('link', { name, exact: true });
       const href = (await link.getAttribute('href'))!;
       await link.click();
-      await expect(panel(page).getByRole('dialog')).toBeVisible();
-      for (const part of [panel(page), main(page)]) {
+      await expect(drawer(page).getByRole('dialog')).toBeVisible();
+      for (const part of [drawer(page), main(page)]) {
         for (const size of [wide, tablet, phone]) {
           await page.setViewportSize(size);
           await expectNoSidewaysScroll(page);
@@ -493,9 +490,9 @@ test.describe('in an app of its own', () => {
     const result = main(page).getByRole('link', { name: new RegExp(names[1]) });
     await result.focus();
     await page.keyboard.press('Enter');
-    await expect(panel(page).getByText(`from ${names[1]}`)).toBeVisible();
+    await expect(drawer(page).getByText(`from ${names[1]}`)).toBeVisible();
     await page.keyboard.press('Escape');
-    await expect(panel(page).getByRole('dialog')).toHaveCount(0);
+    await expect(drawer(page).getByRole('dialog')).toHaveCount(0);
     await page.waitForURL((url) => url.pathname === '/admin/search' && url.searchParams.get('q') === 'question');
     await expect(result).toBeFocused();
   });
@@ -509,7 +506,7 @@ test.describe('in an app of its own', () => {
     const menu = page.getByRole('link', { name: /^Forms/ }).and(page.locator('.nav-item'));
     const close = async () => {
       await page.keyboard.press('Escape');
-      await expect(panel(page).getByRole('dialog')).toHaveCount(0);
+      await expect(drawer(page).getByRole('dialog')).toHaveCount(0);
     };
     const says = async (when: string, words: RegExp) => {
       await expect(menu, when).toHaveText(words);
@@ -519,14 +516,14 @@ test.describe('in an app of its own', () => {
     await expect(menu).toHaveText(/^\s*Forms\s*3\s*$/);
     for (const when of ['one was opened', 'the same one again']) {
       await rows(page).first().getByRole('link', { name: names[0] }).click();
-      await expect(panel(page).getByText(`from ${names[0]}`)).toBeVisible();
+      await expect(drawer(page).getByText(`from ${names[0]}`)).toBeVisible();
       await close();
       await says(when, /^\s*Forms\s*2\s*$/);
     }
     await rows(page).nth(1).getByRole('link', { name: names[1] }).click();
-    await expect(panel(page).getByText('2 of 3')).toBeVisible();
+    await expect(drawer(page).getByText('2 of 3')).toBeVisible();
     await older(page).click();
-    await expect(panel(page).getByText('3 of 3')).toBeVisible();
+    await expect(drawer(page).getByText('3 of 3')).toBeVisible();
     await close();
     await says('the last two, one with "Older"', /^\s*Forms\s*$/);
   });

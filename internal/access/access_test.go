@@ -5,11 +5,11 @@ import (
 	"errors"
 	"path/filepath"
 	"testing"
-	"time"
 
 	"github.com/barancezayirli/formward/internal/dbconn"
 	"github.com/barancezayirli/formward/internal/sqlfile"
 	"github.com/barancezayirli/formward/internal/underway"
+	"github.com/barancezayirli/formward/testdata/upgrade/support"
 	"golang.org/x/crypto/bcrypt"
 )
 
@@ -56,7 +56,7 @@ func besideAnother(t *testing.T) (s *Accounts, takes func() *sql.Tx) {
 		one.Work = &underway.Work{}
 		t.Cleanup(func() {
 			one.Close()
-			until(t, "the connections are closed", func() (any, bool) { n := one.db.Stats().OpenConnections; return n, n == 0 })
+			support.Comes(t, "the connections to be closed", func() (any, bool) { n := one.db.Stats().OpenConnections; return n, n == 0 })
 		})
 		both[i] = one
 	}
@@ -68,21 +68,6 @@ func besideAnother(t *testing.T) (s *Accounts, takes func() *sql.Tx) {
 		}
 		t.Cleanup(func() { _ = turn.Rollback() }) // after Commit it does nothing
 		return turn
-	}
-}
-
-// until waits for what has to come, and says what it saw last when it does not.
-func until(t *testing.T, what string, is func() (saw any, ok bool)) {
-	t.Helper()
-	const patience = 20 * time.Second // a write waits for longer
-	for deadline := time.Now().Add(patience); ; time.Sleep(time.Millisecond) {
-		saw, ok := is()
-		if ok {
-			return
-		}
-		if time.Now().After(deadline) {
-			t.Fatalf("after %s it is not so that %s: %v", patience, what, saw)
-		}
 	}
 }
 
