@@ -46,6 +46,17 @@ want 1 "FAIL 3/3" "--full shows the last failure's log too" "$gates" --full
 : > ran.log; want 1 "" "--full saves no pass after a failure" "$gates" --full
 [ -s ran.log ] || { echo "FAIL a failed --full run was saved as a pass"; fail=1; }
 
+# --every does the same for a task's gates: a builder who changed a test has the test check red until the test author
+# has judged it, and still needs the rest, how long each test takes too.
+fresh 'gate=echo one >> ran.log; false' 'gate=echo two >> ran.log' 'gate=echo three >> ran.log; false'
+want 1 "gates: 2 failed (1/3 3/3), every gate ran" "--every runs every gate of a task past a failure" "$gates" --every
+[ "$(tr '\n' ' ' < ran.log)" = "one two three " ] || { echo "FAIL --every stopped early: $(tr '\n' ' ' < ran.log)"; fail=1; }
+: > ran.log; want 1 "" "--every saves no pass after a failure" "$gates" --every
+[ -s ran.log ] || { echo "FAIL a failed --every run was saved as a pass"; fail=1; }
+echo "# progress" > p.md; g add p.md; g commit -qm p
+want 1 "every gate ran" "--every with --done" "$gates" --every --done p.md T1
+grep -q done p.md && { echo "FAIL a failed --every run wrote a done line"; fail=1; }
+
 fresh 'gate=echo task >> ran.log' 'gate.always=echo always >> ran.log' 'gate.full=echo full >> ran.log'
 want 0 "all 2 passed" "a task's gates" "$gates"
 [ "$(tr '\n' ' ' < ran.log)" = "task always " ] || { echo "FAIL the task level ran: $(tr '\n' ' ' < ran.log)"; fail=1; }
@@ -154,10 +165,12 @@ mkdir -p internal/a; echo one > internal/a/a_test.go; g add -A; g commit -qm $'t
 want 0 "test-check" "the test check runs" "$gates"
 echo two > internal/a/a_test.go; g commit -qam build
 want 1 "a_test.go changed since" "a changed test fails the gates" "$gates"
+want 1 "gates: 1 failed (1/2), every gate ran" "--every runs the rest after the test check" "$gates" --every
 
 # Slow and failed tests.
 fresh 'gate=mkdir -p w && printf "%s\n" "{\"Action\":\"pass\",\"Package\":\"p\",\"Test\":\"TestA\",\"Elapsed\":30}" > w/r.jsonl' 'slow_limit=10' 'slow_mark=^TestSlow_' 'junit=w/*.jsonl'
 want 1 "a test over slow_limit" "an unmarked slow test fails" "$gates"
+want 1 "gates: 1 failed (1/1), every gate ran" "--every goes on after a slow test too" "$gates" --every
 # Over the limit in a full run says little on a busy computer: the test's own time, run alone, decides.
 slow_report='gate=mkdir -p w && printf "%s\n" "{\"Action\":\"pass\",\"Package\":\"p\",\"Test\":\"TestA\",\"Elapsed\":30}" "{\"Action\":\"pass\",\"Package\":\"p\",\"Test\":\"TestB\",\"Elapsed\":31}" > w/r.jsonl'
 fresh "$slow_report" 'gate=echo later >> ran.log' 'slow_limit=10' 'junit=w/*.jsonl' 'alone.*.jsonl=echo {test} >> ran.log; echo took 1.5s; echo 1 test passed'
