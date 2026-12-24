@@ -43,31 +43,12 @@ func (NoLimits) Make(_ bool, _ string, write func() error) error { return write(
 // Delete deletes it.
 func (NoLimits) Delete(_ string, remove func() error) error { return remove() }
 
-// How it is said that something waits for room in the plan of the hosted service. Nothing
-// of an install waits, so it says none of this.
-
 const (
 	// waitingNotice is the kind of the notice that says something waits.
 	waitingNotice = "waits"
 	// clockIcon marks it: it is not done, so it has no tick.
 	clockIcon = "clock"
 )
-
-// waitsForRoom says that n wait, without the full stop.
-func waitsForRoom(n int, one, many string) string {
-	if n == 1 {
-		return counted(n, one, many) + " waits for room in your plan"
-	}
-	return counted(n, one, many) + " wait for room in your plan"
-}
-
-// waitingLine is the line of a form or a waitlist, or "" when none wait.
-func waitingLine(n int, one, many string) string {
-	if n == 0 {
-		return ""
-	}
-	return waitsForRoom(n, one, many) + "."
-}
 
 // waitingOf is how many of days wait for one form, or for one waitlist: the other id is "".
 func waitingOf(days []store.WaitingDay, formID, waitlistID string) (n int) {
@@ -77,4 +58,14 @@ func waitingOf(days []store.WaitingDay, formID, waitlistID string) (n int) {
 		}
 	}
 	return n
+}
+
+// waitingFor are the days of one form, or of one waitlist: the other id is "".
+func waitingFor(days []store.WaitingDay, formID, waitlistID string) (its []store.WaitingDay) {
+	for _, day := range days {
+		if day.FormID == formID && day.WaitlistID == waitlistID {
+			its = append(its, day)
+		}
+	}
+	return its
 }

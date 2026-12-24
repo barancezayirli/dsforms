@@ -2,8 +2,10 @@ package handler
 
 import (
 	"log"
+	"maps"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 	"time"
 
@@ -24,6 +26,10 @@ type PlanAsked interface {
 	More() (More, error)
 	// Room is how one limit and what is used of it stand to each other now.
 	Room(plan.Limit) (plan.Room, error)
+	// InForce is what the plan and its exception allow now.
+	InForce() (plan.InForce, error)
+	// Now is the moment that the plan is read at, by the service's clock.
+	Now() time.Time
 }
 
 // Asking is somebody who meets a limit.
@@ -149,7 +155,7 @@ type Released struct {
 // Released is the box of what "Not spam" left to wait.
 func (a Asking) Released(r Released) map[string]any {
 	// One that begins to wait is kept into the next month (store.ReleaseHeld).
-	month := r.Until.UTC().AddDate(0, 0, -r.Until.UTC().Day()).Format("January")
+	month := waitsFrom(r.Until).Format("January")
 	until := keptTo(r.Until)
 	if r.In > 0 {
 		took := "The oldest took the last place of " + month + "."
@@ -197,5 +203,190 @@ type WaitingNow struct {
 	Mail  bool // an email that was missed is sent once there is room
 }
 
+// waitsFrom is a moment of the month in which one began to wait that is kept until until:
+// what begins to wait is kept into the next month (store.TakeSubmission, store.ReleaseHeld).
+func waitsFrom(until time.Time) time.Time {
+	until = until.UTC()
+	return until.AddDate(0, 0, -until.Day())
+}
+
+// soon is from how many days before the last one a box says how many go.
+const soon = 7
+
+// daysLeft is how many days of UTC are left from now to the day until.
+func daysLeft(now, until time.Time) int {
+	day := func(t time.Time) int64 {
+		return t.UTC().Truncate(24*time.Hour).Unix() / int64((24 * time.Hour).Seconds())
+	}
+	return int(day(until) - day(now))
+}
+
+// inDays is when something goes that goes in that many days, or "" for later than a box says.
+func inDays(days int) string {
+	switch {
+	case days > soon:
+		return ""
+	case days <= 0:
+		return "today"
+	case days == 1:
+		return "tomorrow"
+	}
+	return "in " + counted(days, "day", "days")
+}
+
+// howMany is so many messages and sign-ups, in words.
+func howMany(messages, signUps int) string {
+	var said []string
+	if messages > 0 {
+		said = append(said, counted(messages, "message", "messages"))
+	}
+	if signUps > 0 {
+		said = append(said, counted(signUps, "sign-up", "sign-ups"))
+	}
+	return strings.Join(said, " and ")
+}
+
+// verb is one for one, and several for more.
+func verb(n int, one, several string) string {
+	if n == 1 {
+		return one
+	}
+	return several
+}
+
 // Waits is the box of what waits, or nil where nothing does.
-func (a Asking) Waits(w WaitingNow) map[string]any { panic("todo") }
+func (a Asking) Waits(w WaitingNow) map[string]any {
+	var messages, signUps int
+	var first time.Time
+	months := map[string]bool{}
+	for _, day := range w.Days {
+		if day.FormID != "" {
+			messages += day.Count
+		} else {
+			signUps += day.Count
+		}
+		if first.IsZero() || day.Until.Before(first) {
+			first = day.Until
+		}
+		months[plan.Month(waitsFrom(day.Until))] = true
+	}
+	all := messages + signUps
+	if all == 0 {
+		return nil
+	}
+	var said []string
+
+	// Of each month in which one began to wait, the number that was used up, where it was.
+	var used []string
+	before := false
+	for _, month := range slices.Sorted(maps.Keys(months)) {
+		before = before || month < plan.Month(w.Now)
+		room, read := w.Rooms[month]
+		if !read || !room.Full() {
+			continue
+		}
+		name, err := time.Parse("2006-01", month)
+		if err != nil {
+			continue
+		}
+		used = append(used, "its "+counted(room.Of, "message", "messages")+" of "+name.Format("January"))
+	}
+	if len(used) > 0 {
+		said = append(said, a.organization()+" used "+strings.Join(used, " and ")+".")
+	}
+
+	// From a week before the first of them go: how many, and when. Those whose day has passed
+	// and that are still there go with today's.
+	last := max(daysLeft(w.Now, first), 0)
+	when := inDays(last)
+	if when != "" {
+		var goMessages, goSignUps int
+		for _, day := range w.Days {
+			switch {
+			case daysLeft(w.Now, day.Until) > last:
+			case day.FormID != "":
+				goMessages += day.Count
+			default:
+				goSignUps += day.Count
+			}
+		}
+		n := goMessages + goSignUps
+		said = append(said, howMany(goMessages, goSignUps)+" "+verb(n, "is", "are")+" deleted "+when+".")
+	}
+
+	email := ""
+	if messages == 0 {
+		if signUps == 1 {
+			said = append(said, "The person got their place in line.")
+		} else {
+			said = append(said, "The "+sender.Count(signUps)+" people got their place in line.")
+		}
+		if w.Mail {
+			email = ", and they get their email"
+		}
+		said = append(said, "You see them when there is more room"+email+".")
+	} else {
+		if w.Mail {
+			email = ", and the " + verb(all, "email you missed is", "emails you missed are") + " sent"
+		}
+		said = append(said, verb(all, "It moves", "They move")+" to the inbox when there is more room"+email+".")
+	}
+	if when == "" {
+		said = append(said, verb(all, "It is", "The first is")+" deleted on "+keptTo(first)+".")
+	}
+	if before {
+		said = append(said, "A new month does not free the old ones.")
+	}
+	return a.box(clockIcon, howMany(messages, signUps)+" "+verb(all, "waits", "are waiting"), strings.Join(said, " "))
+}
+
+// waits is the box of days for whoever sent r, or nil where none wait, and whether all that
+// it says could be read. tallyOf is what a month counted, of the organization's own file. mail says by the plan whether an email that was missed is sent.
+func (b *Base) waits(r *http.Request, tallyOf func(month string) (store.Tally, error), days []store.WaitingDay, mail func(plan.InForce) bool) (map[string]any, bool) {
+	if len(days) == 0 || isNil(b.Plan) {
+		return nil, true
+	}
+	w := WaitingNow{Days: days, Now: b.Plan.Now(), Rooms: map[string]plan.Room{}}
+	may, err := b.Plan.InForce()
+	whole := !logged("waiting: the plan", err)
+	if whole {
+		if mail != nil {
+			w.Mail = mail(may)
+		}
+		months := map[string]bool{}
+		for _, day := range days {
+			months[plan.Month(waitsFrom(day.Until))] = true
+		}
+		for month := range months {
+			tally, err := tallyOf(month)
+			if logged("waiting: the count of "+month, err) {
+				whole = false
+				continue
+			}
+			w.Rooms[month] = may.Room(plan.Messages, plan.Usage{Messages: tally.Accepted})
+		}
+	}
+	a, err := b.asking(r)
+	whole = !logged("waiting: whom to ask", err) && whole
+	return a.Waits(w), whole
+}
+
+// WaitingRow is one day of those that wait for a form.
+type WaitingRow struct {
+	Came, Many, Until string
+	Soon              string // how soon that day is, from a week before
+}
+
+// waitingRows are those days of a form, the newest first.
+func (b *Base) waitingRows(days []store.WaitingDay) (rows []WaitingRow) {
+	if isNil(b.Plan) {
+		return nil
+	}
+	days = slices.Clone(days)
+	slices.SortStableFunc(days, func(x, y store.WaitingDay) int { return y.Came.Compare(x.Came) })
+	for _, day := range days {
+		rows = append(rows, WaitingRow{Came: day.Came.UTC().Format("January 2"), Many: counted(day.Count, "message", "messages"),
+			Until: keptTo(day.Until), Soon: inDays(daysLeft(b.Plan.Now(), day.Until))})
+	}
+	return rows
+}

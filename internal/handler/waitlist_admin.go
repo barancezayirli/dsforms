@@ -31,6 +31,7 @@ type BroadcastNotifier interface {
 // from gaining ListWaitlists, and no test asserts the disjointness.
 type WaitlistStore interface {
 	CountEntries(waitlistID string) (int, error)
+	Tally(month string) (store.Tally, error)
 	BroadcastToWaitlist(b store.Broadcast, shown *int) (int, error)
 	CreateWaitlist(wl store.Waitlist) error
 	DeleteEntry(waitlistID, id string) error

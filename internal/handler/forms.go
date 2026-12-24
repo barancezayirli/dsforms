@@ -30,6 +30,8 @@ type formCard struct {
 	Unread figure
 	Held   figure
 	Spark  Spark
+	// Waiting is how many of the form's wait for room.
+	Waiting int
 }
 
 // dashboardData holds the data passed to dashboard.html.
@@ -40,6 +42,7 @@ type dashboardData struct {
 	TotalUnread figure
 	TotalAll    figure
 	Box         map[string]any // the plan has no room for another form
+	Waits       map[string]any // what waits, of the whole organization
 }
 
 // Line is what stands beside the title of the forms.
@@ -216,6 +219,15 @@ func (h *AdminHandler) Dashboard(w http.ResponseWriter, r *http.Request) {
 		data.TotalUnread = unknownFigure
 	}
 	data.Box, data.Degraded = h.noRoomForForm(r, data.Degraded)
+	days, err := h.Store.Waiting(access.AllForms())
+	failed("waiting", err)
+	for i := range data.Cards {
+		for _, day := range waitingFor(days, data.Cards[i].ID, "") {
+			data.Cards[i].Waiting += day.Count
+		}
+	}
+	waits, whole := h.waits(r, func(m string) (store.Tally, error) { return h.Store.Tally(m) }, days, nil)
+	data.Waits, data.Degraded = waits, data.Degraded || !whole
 	h.Render(w, "dashboard.html", data)
 }
 

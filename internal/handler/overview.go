@@ -22,6 +22,8 @@ type OverviewStore interface {
 	RecentSubmissions(n int) ([]store.RecentSubmission, error)
 	SubmissionsPerDay(days int, forms access.FormScope) ([]store.DayCounts, error)
 	TopSpamSignals(days int, forms access.FormScope) ([]store.SignalTally, error)
+	Tally(month string) (store.Tally, error)
+	Waiting(forms access.FormScope) ([]store.WaitingDay, error)
 }
 
 // OverviewHandler renders the admin home: what arrived, what is waiting, and
@@ -131,6 +133,7 @@ type overviewData struct {
 	Recent    []recentRow
 	Activity  []ratelimit.Activity
 	RateLabel string
+	Waits     map[string]any // what waits, of the whole organization
 }
 
 // ranges are the periods the header switcher offers.
@@ -277,6 +280,11 @@ func (h *OverviewHandler) Page(w http.ResponseWriter, r *http.Request) {
 			})
 		}
 	}
+
+	waiting, err := h.Store.Waiting(access.AllForms())
+	failed("waiting", err)
+	waits, whole := h.waits(r, func(m string) (store.Tally, error) { return h.Store.Tally(m) }, waiting, nil)
+	data.Waits, data.Degraded = waits, data.Degraded || !whole
 
 	if h.Limiter != nil {
 		data.Activity = h.Limiter.Snapshot(5)

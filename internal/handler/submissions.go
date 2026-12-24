@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/barancezayirli/formward/internal/access"
+	"github.com/barancezayirli/formward/internal/plan"
 	"github.com/barancezayirli/formward/internal/sender"
 	"github.com/barancezayirli/formward/internal/store"
 	"github.com/go-chi/chi/v5"
@@ -30,14 +31,10 @@ type formDetailData struct {
 	HeldCount     int
 	HeldUnknown   bool
 	Pager         Pagination
-	// Waiting is how many of the form's wait for room in a month. Nothing else is said
-	// of them.
-	Waiting int
-}
-
-// WaitingLine says how many wait, or "" when none do.
-func (d formDetailData) WaitingLine() string {
-	return waitingLine(d.Waiting, "message", "messages")
+	// Box says how many of the form's wait for room, and WaitingDays by day. Nothing else
+	// is said of them.
+	Box         map[string]any
+	WaitingDays []WaitingRow
 }
 
 // Total is what stands as the number of messages.
@@ -218,8 +215,6 @@ func (h *AdminHandler) FormDetail(w http.ResponseWriter, r *http.Request) {
 	if waitingErr != nil {
 		log.Printf("admin: waiting for %s: %v", formID, waitingErr)
 	}
-	waiting := waitingOf(days, formID, "")
-
 	data := formDetailData{
 		PageData:      h.Shell(w, r, form.Name, "forms"),
 		Form:          form,
@@ -231,8 +226,15 @@ func (h *AdminHandler) FormDetail(w http.ResponseWriter, r *http.Request) {
 		HeldCount:     held,
 		HeldUnknown:   heldErr != nil,
 		Pager:         pager,
-		Waiting:       waiting,
+		WaitingDays:   h.waitingRows(days),
 	}
+	whole := true
+	data.Box, whole = h.waits(r, func(m string) (store.Tally, error) { return h.Store.Tally(m) }, days, func(may plan.InForce) bool {
+		// Whoever may not see the form's address reads none, so it is read here.
+		kept, err := h.Store.GetForm(formID)
+		return !logged("admin: the address of "+formID, err) && may.Notices && kept.EmailTo != ""
+	})
+	data.Degraded = data.Degraded || !whole
 	data.Degraded = data.Degraded || totalErr != nil || unreadErr != nil || heldErr != nil || waitingErr != nil
 	h.Render(w, "form_detail.html", data)
 }

@@ -1,6 +1,8 @@
 package hosted
 
 import (
+	"time"
+
 	"github.com/barancezayirli/formward/internal/handler"
 	"github.com/barancezayirli/formward/internal/plan"
 	"github.com/barancezayirli/formward/internal/service"
@@ -39,6 +41,17 @@ func roomOf(main *service.Main, id string, limit plan.Limit) (plan.Room, error) 
 
 // More is whom to ask for more.
 func (a AgentPages) More() (handler.More, error) { return moreOf(a.Main, a.ID, a.Contact) }
+
+// InForce is what the plan and its exception allow now.
+func (a AgentPages) InForce() (plan.InForce, error) { return a.Main.InForce(a.ID) }
+
+// Now is the service's clock.
+func (a AgentPages) Now() time.Time {
+	if a.Clock == nil {
+		return time.Now()
+	}
+	return a.Clock()
+}
 
 // Room is that of one limit now.
 func (a AgentPages) Room(limit plan.Limit) (plan.Room, error) { return roomOf(a.Main, a.ID, limit) }

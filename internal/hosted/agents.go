@@ -18,6 +18,8 @@ type AgentPages struct {
 	Main    *service.Main
 	ID      string
 	Contact string // where an owner asks for more
+	// Clock is the service's: nil is the computer's.
+	Clock func() time.Time
 }
 
 var (

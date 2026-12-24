@@ -11,6 +11,7 @@
 {{define "content"}}
 {{if .Cards}}
 {{template "page-head" (dict "Title" "Forms" "Text" .Line "Accent" .UnreadLine)}}
+{{with .Waits}}{{template "notice" .}}{{end}}
 {{with .Box}}{{template "notice" .}}{{end}}
 
 <div class="grid grid-cards">
@@ -41,6 +42,12 @@
         <div class="number-label">held</div>
         <div class="number-value sm">{{.Held}}</div>
       </div>
+      {{- if .Waiting}}
+      <div>
+        <div class="number-label">waiting</div>
+        <div class="number-value sm">{{count .Waiting}}</div>
+      </div>
+      {{- end}}
     </div>
 
     <!-- 30 days of accepted submissions. preserveAspectRatio="none" lets the

@@ -21,9 +21,9 @@
     <svg class="i" aria-hidden="true"><use href="#ph-gear-six"/></svg>Settings
   </a>
   {{- end}}
-</div>{{with .WaitingLine}}
+</div>{{with .Box}}
 
-{{template "notice" (dict "Kind" "info" "Icon" "clock" "Text" .)}}{{end}}
+{{template "notice" .}}{{end}}
 
 {{if .Entries}}
 <div class="number-strip">
