@@ -252,6 +252,49 @@ func TestOfManyFormsForOnePlaceOneIsMade(t *testing.T) { // ORG-AC18
 
 var errNotDone = errors.New("the disk is full")
 
+// TestAFormThatIsThereKeepsItsAddress: the organization was put back from a copy between a delete
+// and the note of it, or an error came after a form was made. No visitor would reach it any more.
+func TestAFormThatIsThereKeepsItsAddress(t *testing.T) { // ORG-AC31, ORG-AC19
+	t.Parallel()
+	l := newLimited(t)
+	makes := func(waitlist bool, id string) error {
+		if waitlist {
+			return l.own.CreateWaitlist(store.Waitlist{ID: id, Name: "zz"})
+		}
+		return l.own.CreateForm(store.Form{ID: id, Name: "zz"})
+	}
+	own := dbfail.Watch(t, l.own.DB())
+	deletes := func(waitlist bool, id string) error {
+		if waitlist {
+			return l.own.DeleteWaitlist(id)
+		}
+		return l.own.DeleteForm(id)
+	}
+	for _, one := range []struct {
+		waitlist bool
+		id, has  string
+	}{{false, "f1", "form f1"}, {true, "w1", "waitlist w1"}} {
+		l.must(l.limits.Make(one.waitlist, one.id, func() error { return makes(one.waitlist, one.id) }))
+		l.must(l.limits.Delete(one.id, func() error { return errors.Join(deletes(one.waitlist, one.id), makes(one.waitlist, one.id)) }))
+		l.hasOnly("ORG-AC31 deleted, and there again before it was noted,", one.has)
+
+		// Whether it is still there can't be asked: then nothing is taken from it.
+		asked := own.During(func(int) bool { return true }, func() { l.must(l.limits.Delete(one.id, func() error { return nil })) })
+		if asked == 0 {
+			t.Errorf("ORG-AC31 whether %s is there again was not asked", one.id)
+		}
+		l.hasOnly("ORG-AC31 where it can't be asked whether it is there", one.has)
+
+		l.must(l.limits.Delete(one.id, func() error { return deletes(one.waitlist, one.id) }))
+		l.hasOnly("deleted for good", "")
+		if err := l.limits.Make(one.waitlist, one.id+"-2", func() error { return errors.Join(makes(one.waitlist, one.id+"-2"), errNotDone) }); !errors.Is(err, errNotDone) {
+			t.Errorf("an error after %s was made is answered %v", one.id, err)
+		}
+		l.hasOnly("ORG-AC19 made, and with an error after it,", one.has+"-2")
+		l.must(l.limits.Delete(one.id+"-2", func() error { return deletes(one.waitlist, one.id+"-2") }))
+	}
+}
+
 func TestAFormThatCanNotBeMadeGivesItsPlaceBack(t *testing.T) { // ORG-AC18, ORG-AC19
 	t.Parallel()
 	l := newLimited(t)

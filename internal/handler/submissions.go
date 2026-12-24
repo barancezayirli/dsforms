@@ -24,6 +24,7 @@ import (
 type formDetailData struct {
 	CameIn map[string]any
 	PageData
+	Addresses     Addresses
 	Form          store.Form
 	Submissions   []store.Submission
 	TotalCount    int
@@ -219,6 +220,7 @@ func (h *AdminHandler) FormDetail(w http.ResponseWriter, r *http.Request) {
 	}
 	data := formDetailData{
 		PageData:      h.Shell(w, r, form.Name, "forms"),
+		Addresses:     h.addresses(),
 		Form:          form,
 		Submissions:   subs,
 		TotalCount:    total,

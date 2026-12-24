@@ -28,3 +28,12 @@ func Count(n int) string {
 	}
 	return s
 }
+
+// Counted is n with the word for what there is of it: one where there is one, and many
+// after a Count otherwise.
+func Counted(n int, one, many string) string {
+	if n == 1 {
+		return "1 " + one
+	}
+	return Count(n) + " " + many
+}

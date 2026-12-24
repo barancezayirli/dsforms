@@ -23,8 +23,9 @@ const peoplePerPage = 25
 type waitlistDetailData struct {
 	CameIn map[string]any
 	PageData
-	Waitlist store.Waitlist
-	Entries  []store.WaitlistEntry
+	Addresses Addresses
+	Waitlist  store.Waitlist
+	Entries   []store.WaitlistEntry
 	// TotalCount is how many are on the waitlist. When it can't be read the
 	// pager has only the way back and on, from the fields below it.
 	TotalCount figure
@@ -119,7 +120,7 @@ func (h *WaitlistHandler) Detail(w http.ResponseWriter, r *http.Request) {
 	entries = entries[:min(len(entries), peoplePerPage)]
 
 	data := waitlistDetailData{
-		PageData: h.Shell(w, r, wl.Name, "waitlists"),
+		PageData: h.Shell(w, r, wl.Name, "waitlists"), Addresses: h.addresses(),
 		Waitlist: wl, Entries: entries, TotalCount: total,
 		Page: page, HasPrev: page > 1, HasNext: more, PrevPage: page - 1, NextPage: page + 1,
 	}

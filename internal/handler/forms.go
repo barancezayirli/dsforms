@@ -43,6 +43,7 @@ type dashboardData struct {
 	TotalAll    figure
 	Box         map[string]any // the plan has no room for another form
 	Waits       map[string]any // what waits, of the whole organization
+	Addresses   Addresses
 }
 
 // Line is what stands beside the title of the forms.
@@ -99,8 +100,9 @@ type formEditData struct {
 	unsaved
 	// Count is how many submissions the form has, held ones too, and Waiting how many
 	// more wait for room in the plan.
-	Count   figure
-	Waiting int
+	Count     figure
+	Waiting   int
+	Addresses Addresses
 	// MailBox says that the plan has no emails of messages, nil where it has them.
 	MailBox map[string]any
 }
@@ -126,11 +128,15 @@ func (d formEditData) DeleteTitle() string { return deleteTitle(d.Kept().Name, "
 
 // DeleteQuestion says what goes with the form.
 func (d formEditData) DeleteQuestion() string {
-	const stops = " and the address stops working. This cannot be undone."
-	if d.Waiting > 0 && d.Count != unknownFigure {
-		return d.goesWithWaiting() + ". The address stops working. This cannot be undone."
+	// An address that is not this form's goes on, for somebody else.
+	last, stops := "The address stops working. This cannot be undone.", " and the address stops working. This cannot be undone."
+	if !d.Addresses.Has(d.Kept().ID) {
+		last, stops = "This cannot be undone.", " and this cannot be undone."
 	}
-	return whatGoes(d.Count, "The address stops working. This cannot be undone.", "Its submissions go with it,"+stops,
+	if d.Waiting > 0 && d.Count != unknownFigure {
+		return d.goesWithWaiting() + ". " + last
+	}
+	return whatGoes(d.Count, last, "Its submissions go with it,"+stops,
 		"Its 1 submission goes with it,"+stops, "Its %s submissions go with it,"+stops)
 }
 
@@ -178,6 +184,7 @@ func (h *AdminHandler) Dashboard(w http.ResponseWriter, r *http.Request) {
 	data := dashboardData{
 		PageData:   h.Shell(w, r, "Forms", "forms"),
 		TotalForms: len(forms),
+		Addresses:  h.addresses(),
 	}
 	failed := func(what string, err error) bool {
 		if err == nil {
@@ -400,6 +407,7 @@ func (h *AdminHandler) settings(w http.ResponseWriter, r *http.Request, typed st
 	data.PageData = h.Shell(w, r, title, "forms")
 	box, degraded := h.noEmail(r, hasNoticeEmails, noNoticeEmails)
 	data.MailBox, data.Degraded = box, data.Degraded || degraded
+	data.Addresses = h.addresses()
 	stats, err := h.Store.PerFormStats(access.OnlyForms([]string{typed.ID}))
 	switch {
 	case err != nil:

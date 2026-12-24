@@ -4,8 +4,13 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+	"regexp"
 	"strings"
 
+	"github.com/barancezayirli/formward/internal/dbconn"
 	"github.com/barancezayirli/formward/internal/sqlfile"
 )
 
@@ -29,8 +34,15 @@ type Store interface {
 //
 // All that can fail for a reason of the upload is done on that file, before the one
 // write into s. A restore that is stopped at any moment leaves s as it was.
-func Restore(s Store, uploadedPath string) error {
-	if err := ready(s, uploadedPath); err != nil {
+func Restore(s Store, uploadedPath string) error { return restore(s, uploadedPath, Validate) }
+
+// RestoreOrganization is Restore for the database of an organization.
+func RestoreOrganization(s Store, stagedPath string) error {
+	return restore(s, stagedPath, ValidateWork)
+}
+
+func restore(s Store, uploadedPath string, valid func(string) error) error {
+	if err := ready(s, uploadedPath, valid); err != nil {
 		return rejected(err)
 	}
 	if err := s.CopyFrom(uploadedPath); err != nil {
@@ -50,8 +62,8 @@ func Restore(s Store, uploadedPath string) error {
 // carries credentials, and operations.md explicitly tells people they can drop in
 // a raw copy of the database file. Either would walk a revoked token or a
 // logged-out session straight back into a live instance.
-func ready(s Store, uploadedPath string) error {
-	if err := Validate(uploadedPath); err != nil {
+func ready(s Store, uploadedPath string, valid func(string) error) error {
+	if err := valid(uploadedPath); err != nil {
 		return err
 	}
 	// The copy goes page by page, so both have pages of the same size.
@@ -96,3 +108,35 @@ func onlyData(db *sql.DB, pageSize int) error {
 	}
 	return nil
 }
+
+// Stage copies the open file into a folder of the computer's temporary one, which only this
+// account reads, and gives the copy: what is done to make it ready is done to that, and the
+// file is only read. Discard removes it. One that a stopped program left is for whoever
+// stages to remove (StagedFolder).
+func Stage(in io.Reader) (staged string, err error) {
+	dir, err := os.MkdirTemp("", "formward-staged-*")
+	if err != nil {
+		return "", fmt.Errorf("stage: create temp folder: %w", err)
+	}
+	to := filepath.Join(dir, "staged.db")
+	defer func() {
+		if err != nil {
+			Discard(to)
+		}
+	}()
+	if err := dbconn.CreatePrivate(to); err != nil {
+		return "", err
+	}
+	out, err := os.OpenFile(to, os.O_WRONLY, 0o600)
+	if err != nil {
+		return "", fmt.Errorf("stage: %w", err)
+	}
+	_, err = io.Copy(out, in)
+	if err := errors.Join(err, out.Close()); err != nil {
+		return "", fmt.Errorf("stage: %w", err)
+	}
+	return to, nil
+}
+
+// StagedFolder is what Stage calls its folders.
+var StagedFolder = regexp.MustCompile(`^formward-staged-[0-9]+$`)

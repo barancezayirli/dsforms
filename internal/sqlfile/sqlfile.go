@@ -225,3 +225,6 @@ var ErrNotMadeReady = errors.New("the database to be copied could not be made re
 // ErrOwnDatabase marks a failure of a database that the program makes for
 // itself, to look at another file with: it says nothing about that file.
 var ErrOwnDatabase = errors.New("the program's own database failed")
+
+// ErrWrongValue says that a database has a value that is not one of its column's.
+var ErrWrongValue = errors.New("it has a value that is none of its column")

@@ -9,7 +9,7 @@
 {{define "content"}}
 {{with .NotSaved}}{{template "notice" (dict "Kind" "error" "Text" .)}}{{end}}
 
-{{template "page-head" (dict "Title" .Title "Tag" (print "/w/" .Kept.ID))}}
+{{if .Addresses.Has .Kept.ID}}{{template "page-head" (dict "Title" .Title "Tag" (print "/w/" .Kept.ID))}}{{else}}{{template "page-head" (dict "Title" .Title)}}{{end}}
 
 <div class="row">
   <div class="col-main">
@@ -26,12 +26,18 @@
 
   <div class="col-side stack">
     <div class="card">
+      {{- if .Addresses.Has .Kept.ID}}
       <span class="card-title">Put it on your site</span>
+      {{- end}}
+      {{- if not (.Addresses.Has .Kept.ID)}}
+      {{template "notice" (dict "Kind" "warning" "Text" (.Addresses.Missing "waitlist"))}}
+      {{- else}}
       <p class="card-body">The field must be named <code>email</code>.</p>
       {{template "code" (dict "ID" "wl-snippet" "Copy" "Copy snippet" "BaseURL" .BaseURL "Path" (print "/w/" .Kept.ID) "Redirect" .Kept.Redirect "Signup" true "Unread" .Unread)}}
       {{if not (or .Kept.Redirect .Unread)}}
       <span class="field-hint">Set a redirect above to use <code>_redirect</code> from your own site.</span>
       {{end}}
+      {{- end}}
     </div>
 
     <div class="card">

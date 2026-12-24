@@ -39,6 +39,8 @@ const unseen: Record<string, string> = {
   "The code can't be shown right now.": 'the data has to fail between a form that was not saved and its page; a line like the one before',
   'Recent activity per IP address': 'only the hosted service says it; TestTheOverviewSaysNothingOfARestart asks for it there',
   'No recent form submissions.': 'as the one before: an install says "since the last restart"',
+  'No address': 'only the hosted service says it, of a form or a waitlist that came back from a copy after its address was given away; TestALostAddressIsInNoList asks for it there',
+  "Its address can't be shown right now.": 'as the one before, where the main database can\'t be asked; TestAnAddressThatCanNotBeLookedUpIsNotGuessed',
 };
 
 test('GRD-R11: every template is on the list, or is a part of others', () => {

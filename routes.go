@@ -104,7 +104,17 @@ type organizationMember interface {
 	handler.OrganizationTokens
 	handler.Approving
 	handler.PlanAsked
+	// Answering is which of its forms and waitlists answer under their public address.
+	Answering() (map[string]bool, error)
 	Marks(userID string) (store.Marks, error)
+}
+
+// answeringOf is nil for an install, where each form and waitlist has its address.
+func answeringOf(member organizationMember) func() (map[string]bool, error) {
+	if member == nil {
+		return nil
+	}
+	return member.Answering
 }
 
 // marksOf is nil for an install, where each sees every mark as it was written.
@@ -197,6 +207,7 @@ func routes(d serverDeps) *chi.Mux {
 	}
 	if d.member != nil {
 		base.Team, base.Switching, base.Plan = d.member, d.member, d.member
+		base.Answering = answeringOf(d.member)
 	}
 
 	// public is base for what answers outside the pages of the app, whose error

@@ -486,8 +486,11 @@ func (s *Server) registerTools(srv *mcp.Server, scopes Scopes, formBound bool) {
 // read
 // ---------------------------------------------------------------------------
 
-type listFormsOut struct {
-	Forms []formOut `json:"forms"`
+// listFormsOut is what list_forms of an install answers.
+type listFormsOut = formsOut[formOut]
+
+type formsOut[T any] struct {
+	Forms []T `json:"forms"`
 }
 
 type formOut struct {
@@ -641,56 +644,11 @@ type signalTallyOut struct {
 }
 
 func (s *Server) registerReadTools(srv *mcp.Server) {
-	mcp.AddTool(srv, &mcp.Tool{
-		Name:        "list_forms",
-		Title:       "List forms",
-		Description: "List every form, with its unread, received and quarantined counts.",
-		Annotations: readOnly(),
-	}, func(_ context.Context, req *mcp.CallToolRequest, _ struct{}) (*mcp.CallToolResult, listFormsOut, error) {
-		if err := requireScope(req, ScopeRead); err != nil {
-			return nil, listFormsOut{}, err
-		}
-		forms, err := s.store.ListForms(tokenForms(req))
-		if err != nil {
-			return nil, listFormsOut{}, fmt.Errorf("listing forms: %w", err)
-		}
-		// Per-form received/held come from the aggregate the overview already
-		// uses, rather than a second count per form in a loop.
-		stats, err := s.store.PerFormStats(tokenForms(req))
-		if err != nil {
-			return nil, listFormsOut{}, fmt.Errorf("reading form statistics: %w", err)
-		}
-		byID := make(map[string]store.FormStats, len(stats))
-		for _, st := range stats {
-			byID[st.FormID] = st
-		}
-
-		out := listFormsOut{Forms: make([]formOut, 0, len(forms))}
-		for _, f := range forms {
-			st := byID[f.ID]
-			// Where the form writes to is for who may change it.
-			shown := f.Form
-			if !s.who(req.Extra).Can(roles.Forms) {
-				shown = shown.WithoutAddresses()
-			}
-			one := formOut{
-				ID:          f.ID,
-				Name:        f.Name,
-				Unread:      f.UnreadCount,
-				Received:    st.Received,
-				Held:        st.Held,
-				SubmitURL:   "/f/" + f.ID,
-				EmailTo:     shown.EmailTo,
-				CreatedAt:   rfc3339(f.CreatedAt),
-				ThresholdOv: f.SpamThreshold,
-			}
-			if f.WebhookURL != "" {
-				one.WebhookSet, one.WebhookFormat = true, f.SentAs()
-			}
-			out.Forms = append(out.Forms, one)
-		}
-		return nil, out, nil
-	})
+	if s.opts.Answering != nil {
+		addListForms(s, srv, s.ofAddresses)
+	} else {
+		addListForms(s, srv, func() func(formOut) formOut { return func(out formOut) formOut { return out } })
+	}
 
 	mcp.AddTool(srv, &mcp.Tool{
 		Name:  "list_submissions",
@@ -1317,5 +1275,88 @@ func addListQuarantine[T any](s *Server, srv *mcp.Server, said func(store.Submis
 			}))
 		}
 		return guarded(out)
+	})
+}
+
+// hostedFormOut is formOut of the hosted service, where a form can be without its address. A
+// self-hosted install has each, so neither its answers nor what it says of its tools has the
+// field.
+type hostedFormOut struct {
+	formOut
+	SubmitURL string `json:"submit_path,omitempty" jsonschema:"the path a website posts this form to"`
+	Address   string `json:"address,omitempty" jsonschema:"why there is no submit_path, where there is none"`
+}
+
+// ofAddresses asks once, for all of a list, which forms have their address, and says of each
+// what follows from that.
+func (s *Server) ofAddresses() func(formOut) hostedFormOut {
+	ids, err := s.opts.Answering()
+	missing := "This form has no address any more. A new form gets a new one."
+	if err != nil {
+		log.Printf("list_forms: which forms have an address: %v", err)
+		missing = "Its address can't be shown right now."
+	}
+	return func(out formOut) hostedFormOut {
+		said := hostedFormOut{formOut: out, SubmitURL: out.SubmitURL}
+		if !ids[out.ID] {
+			said.SubmitURL, said.Address = "", missing
+		}
+		return said
+	}
+}
+
+// addListForms adds list_forms. of is asked at each call, before anything else is read, and
+// gives what says each form.
+func addListForms[T any](s *Server, srv *mcp.Server, of func() func(formOut) T) {
+	mcp.AddTool(srv, &mcp.Tool{
+		Name:        "list_forms",
+		Title:       "List forms",
+		Description: "List every form, with its unread, received and quarantined counts.",
+		Annotations: readOnly(),
+	}, func(_ context.Context, req *mcp.CallToolRequest, _ struct{}) (*mcp.CallToolResult, formsOut[T], error) {
+		if err := requireScope(req, ScopeRead); err != nil {
+			return nil, formsOut[T]{}, err
+		}
+		said := of()
+		forms, err := s.store.ListForms(tokenForms(req))
+		if err != nil {
+			return nil, formsOut[T]{}, fmt.Errorf("listing forms: %w", err)
+		}
+		// Per-form received/held come from the aggregate the overview already
+		// uses, rather than a second count per form in a loop.
+		stats, err := s.store.PerFormStats(tokenForms(req))
+		if err != nil {
+			return nil, formsOut[T]{}, fmt.Errorf("reading form statistics: %w", err)
+		}
+		byID := make(map[string]store.FormStats, len(stats))
+		for _, st := range stats {
+			byID[st.FormID] = st
+		}
+
+		out := formsOut[T]{Forms: make([]T, 0, len(forms))}
+		for _, f := range forms {
+			st := byID[f.ID]
+			// Where the form writes to is for who may change it.
+			shown := f.Form
+			if !s.who(req.Extra).Can(roles.Forms) {
+				shown = shown.WithoutAddresses()
+			}
+			one := formOut{
+				ID:          f.ID,
+				Name:        f.Name,
+				Unread:      f.UnreadCount,
+				Received:    st.Received,
+				Held:        st.Held,
+				EmailTo:     shown.EmailTo,
+				SubmitURL:   "/f/" + f.ID,
+				CreatedAt:   rfc3339(f.CreatedAt),
+				ThresholdOv: f.SpamThreshold,
+			}
+			if f.WebhookURL != "" {
+				one.WebhookSet, one.WebhookFormat = true, f.SentAs()
+			}
+			out.Forms = append(out.Forms, said(one))
+		}
+		return nil, out, nil
 	})
 }

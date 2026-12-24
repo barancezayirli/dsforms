@@ -32,7 +32,13 @@ type hosted struct {
 
 func newHosted(t *testing.T) *hosted {
 	t.Helper()
-	h := &hosted{t: t, dir: t.TempDir()}
+	return hostedIn(t, t.TempDir())
+}
+
+// hostedIn is a running service on a folder that may have one already.
+func hostedIn(t *testing.T, dir string) *hosted {
+	t.Helper()
+	h := &hosted{t: t, dir: dir}
 	t.Setenv("HOSTED_DIR", h.dir)
 	t.Setenv("DB_PATH", "")
 	t.Setenv("SECRET_KEY", "") // no command needs it
@@ -260,7 +266,7 @@ func TestACommandForPlansThatCannotWork(t *testing.T) { // ORG-AC16
 		without("waitlist-mail"):                            {"new", "waitlist-mail"},
 		without("agents"):                                   {"new", "agents"},
 
-		"org":                       {"Usage: formward org <list|plan|extra>"},
+		"org":                       {"Usage: formward org <list|plan|extra|restore>"},
 		"org|lst":                   {"Unknown command: org lst"},
 		"org|plan":                  {"Usage: formward org plan <organization> <plan>"},
 		"org|plan|" + id:            {"Usage: formward org plan <organization> <plan>"},
@@ -359,7 +365,7 @@ func TestAStrangersWordsStayOnTheirLine(t *testing.T) { // ORG-AC16
 // the help names neither, and no database is made (ORG-R18).
 func TestTheCommandsForPlansAreOfTheHostedServiceAlone(t *testing.T) { // ORG-AC29
 	in := newInstall(t)
-	words := []string{"plan", "plan|list", strings.Join(smallPlan, "|"), "org", "org|list", "org|plan|a|b", "org|extra|a|none"}
+	words := []string{"plan", "plan|list", strings.Join(smallPlan, "|"), "org", "org|list", "org|restore|a|b", "org|plan|a|b", "org|extra|a|none"}
 	for _, set := range []string{"not set", "empty"} {
 		t.Setenv("HOSTED_DIR", "")
 		if set == "not set" {
@@ -383,7 +389,8 @@ func TestTheCommandsForPlansAreOfTheHostedServiceAlone(t *testing.T) { // ORG-AC
 	if code != 1 || !strings.HasPrefix(errOut, "Formward: unknown command \"plann\"\n") {
 		t.Errorf("ORG-AC16 on the hosted service a wrong word ends with %d and %q", code, errOut)
 	}
-	for _, line := range []string{"  formward plan <cmd> [args]    list, set\n", "  formward org <cmd> [args]     list, plan, extra\n"} {
+	for _, line := range []string{"  formward plan <cmd> [args]    list, set\n", "  formward org <cmd> [args]     list, plan, extra, restore\n",
+		"  formward backup <cmd>         create\n"} {
 		if !strings.Contains(errOut, line) {
 			t.Errorf("ORG-AC16 on the hosted service the help has no %q:\n%s", line, errOut)
 		}
@@ -412,9 +419,9 @@ func TestACommandForPlansWithoutItsDatabase(t *testing.T) { // ORG-AC29, E15
 	}
 }
 
-// TestTheCommandsOfAnInstallOnTheHostedService refuse in one sentence: people, tokens and
-// copies are not in an install's file there, and opening that would make one, with a first
-// admin whose password everybody knows. T13 gives "backup" what it does there.
+// TestTheCommandsOfAnInstallOnTheHostedService refuse in one sentence: people and tokens are
+// not in an install's file there, and opening that would make one, with a first admin whose
+// password everybody knows. What "backup" does there is in backup_service_test.go.
 func TestTheCommandsOfAnInstallOnTheHostedService(t *testing.T) { // ORG-AC29, ORG-AC15
 	in := newInstall(t)
 	real := resolve
@@ -424,8 +431,6 @@ func TestTheCommandsOfAnInstallOnTheHostedService(t *testing.T) { // ORG-AC29, O
 		return real()
 	}
 	h := newHosted(t)
-	backups := filepath.Join(filepath.Dir(in.path), "backups")
-	t.Setenv("BACKUP_LOCAL_DIR", backups)
 	h.must(h.Close()) // the service is stopped, so its files change only by a command
 	for what, path := range map[string]string{"an install is there": in.path, "none is there": filepath.Join(filepath.Dir(in.path), "new.db"), "no path is set": ""} {
 		t.Setenv("DB_PATH", path)
@@ -433,7 +438,6 @@ func TestTheCommandsOfAnInstallOnTheHostedService(t *testing.T) { // ORG-AC29, O
 		for _, args := range [][]string{
 			{"user"}, {"user", "list"}, {"user", "add", "eve", passphrase}, {"user", "set-password", "ada", passphrase}, {"user", "delete", "ada"}, {"user", "lst"},
 			{"token"}, {"token", "list", "ada"}, {"token", "create", "ada", "laptop", "read"}, {"token", "revoke", "ada", "1"},
-			{"backup"}, {"backup", "create"},
 		} {
 			out, errOut, code := run(args...)
 			if code != 1 || out != "" {

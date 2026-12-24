@@ -68,5 +68,19 @@ func (a AgentPages) Joined(userID string) (time.Time, error) {
 	return time.Time{}, fmt.Errorf("%s is no member of organization %s", userID, a.ID)
 }
 
+// Answering are the ids of the forms and waitlists of the organization that answer under
+// their public address.
+func (a AgentPages) Answering() (map[string]bool, error) {
+	all, err := a.Main.Addresses(a.ID)
+	if err != nil {
+		return nil, err
+	}
+	ids := make(map[string]bool, len(all))
+	for _, one := range all {
+		ids[one.ID] = true
+	}
+	return ids, nil
+}
+
 // Room is that of one limit now.
 func (a AgentPages) Room(limit plan.Limit) (plan.Room, error) { return roomOf(a.Main, a.ID, limit) }
