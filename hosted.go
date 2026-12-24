@@ -167,7 +167,10 @@ type hosting struct {
 	// tokens that nobody has. Every other limit is an organization's own.
 	unknown, refused *ratelimit.Limiter
 	// unfinished counts the posts of visitors that are under way, by place, and visitorsKept
-	// those that are kept in memory, each as large as one may be. kept counts the bodies of
+	// those that are kept in memory, each as large as one may be. A post keeps its share until
+	// it is answered, not only until it is read. That is enough: what comes when all is taken is
+	// read with its organization open for no longer than readOpen, so holds no place for long,
+	// and nothing kept here waits for a sender. kept counts the bodies of
 	// members and agents that each organization has kept, and held how much that is of all.
 	unfinished   ratelimit.AtOnce
 	visitorsKept ratelimit.AtOnce
@@ -225,6 +228,9 @@ func newDoor(d hostedDeps) *door {
 	// address leads to the same accounts.
 	accounts := ofservice.New(options)
 
+	if d.beyond == 0 {
+		d.beyond = readOpen
+	}
 	h = &hosting{
 		hostedDeps:   d,
 		visitors:     handler.VisitorPages{Templates: d.templates, AssetVer: base.AssetVer},
@@ -400,13 +406,17 @@ func handOn(to http.Handler, w http.ResponseWriter, r *http.Request) {
 // serve has an organization answer. When its database can't be opened, the log names it
 // and failed answers instead. Whoever sends something and leaves at once has it kept all
 // the same: once it is read, their going ends nothing before the organization answers, and
-// the wait for a place is as long as anybody's.
-func (h *hosting) serve(w http.ResponseWriter, r *http.Request, id string, failed func()) {
+// the wait for a place is as long as anybody's. What body follows has, if it has not all come
+// by then, readOpen from the moment the organization is open. nil is nothing to limit.
+func (h *hosting) serve(w http.ResponseWriter, r *http.Request, id string, body *coming, failed func()) {
 	until := r.Context()
 	if r.Method != http.MethodGet && r.Method != http.MethodHead {
 		until = context.WithoutCancel(until)
 	}
 	if err := h.orgs.Use(until, id, func(o *orgs.Org) error {
+		if body != nil && !body.over {
+			readUntil(w, time.Now().Add(h.beyond))
+		}
 		handOn(o.Serves, w, r)
 		return nil
 	}); err != nil {
@@ -435,6 +445,7 @@ func (h *hosting) visitor(param string, waitlist bool) http.HandlerFunc {
 				h.visitors.TooManyPosts(w, r, waitlist)
 				return
 			}
+			body := follow(r)
 			if free, ok := h.visitorsKept.Take(""); ok {
 				defer free()
 				r = handler.ReadAhead(w, r)
@@ -442,7 +453,7 @@ func (h *hosting) visitor(param string, waitlist bool) http.HandlerFunc {
 			} else {
 				defer done() // it is unfinished until the organization has read it
 			}
-			h.serve(w, r, id, func() { h.visitors.Unavailable(w, r, waitlist) })
+			h.serve(w, r, id, body, func() { h.visitors.Unavailable(w, r, waitlist) })
 		}
 	}
 }
@@ -514,10 +525,13 @@ func (h *hosting) members(next http.Handler) http.Handler {
 		}
 		// Where an old link leads. It lets nobody in, so a failure keeps nobody out.
 		h.main.SetLastUsedLater(id, userID)
+		// An upload takes its time, and reads it itself.
+		var body *coming
 		if !readsItsOwnBody(root)(r.URL.Path) {
+			body = follow(r)
 			defer h.keep(r, id, maxBody)()
 		}
-		h.serve(w, r.WithContext(roles.With(r.Context(), who)), id, func() { h.trouble(w) })
+		h.serve(w, r.WithContext(roles.With(r.Context(), who)), id, body, func() { h.trouble(w) })
 	})
 }
 
@@ -601,8 +615,9 @@ func (h *hosting) agents() http.HandlerFunc {
 			id, _, err := h.main.OrganizationOfToken(f[1])
 			switch {
 			case err == nil:
+				body := follow(r)
 				defer h.keep(r, id, mcpserver.MaxRequestBody)()
-				h.serve(w, r, id, func() {
+				h.serve(w, r, id, body, func() {
 					w.Header().Set("Retry-After", "30")
 					http.Error(w, errTokensUnread.Error(), http.StatusServiceUnavailable)
 				})
@@ -676,6 +691,7 @@ func (h *hosting) approving(pages *handler.OAuthHandler) http.HandlerFunc {
 		// The organization is chosen on the page. An app may have a parameter of its own
 		// by that name in its question, which is ignored (RFC 6749, 3.1).
 		var sent url.Values
+		body := follow(r)
 		if r.Method == http.MethodPost {
 			if err := r.ParseForm(); err != nil {
 				pages.Refuse(w)
@@ -729,7 +745,7 @@ func (h *hosting) approving(pages *handler.OAuthHandler) http.HandlerFunc {
 			h.trouble(w)
 		default:
 			ctx := handler.WithChoice(roles.With(r.Context(), who), all, chosen)
-			h.serve(w, r.WithContext(ctx), chosen, func() { h.trouble(w) })
+			h.serve(w, r.WithContext(ctx), chosen, body, func() { h.trouble(w) })
 		}
 	}
 }

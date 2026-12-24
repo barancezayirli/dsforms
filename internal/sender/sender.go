@@ -39,11 +39,19 @@ func isKind(key, kind string) bool {
 	return strings.EqualFold(key, kind)
 }
 
-// Usual says whether a field is one that forms usually have: it names who wrote, or holds
-// the text of the message.
-func Usual(key string) bool {
-	is := func(kind string) bool { return isKind(key, kind) }
-	return slices.ContainsFunc(senderKinds, is) || slices.ContainsFunc(messageKinds, is)
+// Nearness says how near a field's name is to those that forms usually have, which name who
+// wrote or hold the text of the message: 0 is such a name as it is listed here, in small
+// letters, 1 another spelling of one, and 2 any other name.
+func Nearness(key string) int {
+	listed := func(kinds []string) bool { return slices.Contains(kinds, key) }
+	spelled := func(kind string) bool { return isKind(key, kind) }
+	switch {
+	case listed(senderKinds), listed(messageKinds):
+		return 0
+	case slices.ContainsFunc(senderKinds, spelled), slices.ContainsFunc(messageKinds, spelled):
+		return 1
+	}
+	return 2
 }
 
 // IsBlank is what counts as nothing where something is needed: space, and the

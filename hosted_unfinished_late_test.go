@@ -344,3 +344,36 @@ func TestSlow_WhatIsSentBeyondWhatIsKeptHasTenSeconds(t *testing.T) { // ORG-AC3
 		}
 	}
 }
+
+// TestWhatNobodyReadsAheadHasThatTimeToo: of a kind that is not read, there is room or not, so
+// what is left of it comes while the organization is open.
+func TestWhatNobodyReadsAheadHasThatTimeToo(t *testing.T) { // ORG-AC30, E3, E12
+	t.Parallel()
+	for what, kind := range map[string]string{"text": "text/plain", "parts without a boundary": "multipart/form-data"} {
+		t.Run(what, func(t *testing.T) {
+			t.Parallel()
+			h, site := littleTime(t, soonOver)
+			one := everythingBeyond(h)[0] // a message
+			one.kind = kind
+			ada := h.as(h.ada, h.acme)
+			_, before := h.orgs.Count()
+			// Not asking first whether to send it, and staying: what is left of it is read.
+			slow := newBegun(dial(t, site))
+			slow.rest = one.long
+			if _, err := fmt.Fprintf(slow.conn, "POST %s HTTP/1.1\r\nHost: x\r\nContent-Type: %s\r\nContent-Length: %d\r\nAccept: text/html\r\n\r\n", one.path, one.kind, len(one.long)); err != nil {
+				t.Fatal(err)
+			}
+			slow.sendsHalf(t)
+			if err := support.Until("the organization to be opened", func() (bool, string, error) {
+				_, now := h.orgs.Count()
+				return now > before, fmt.Sprint(now-before, " are opened"), nil
+			}); err != nil {
+				t.Fatal(err)
+			}
+			go trickles(slow.conn, slow.rest)
+			if a := ada.get(ada.root + "/admin/forms"); a.status != http.StatusOK {
+				t.Fatalf("ORG-AC30 %s to Boxworks that never ends, and after %v a member of Acme is answered %d", what, longWait, a.status)
+			}
+		})
+	}
+}
