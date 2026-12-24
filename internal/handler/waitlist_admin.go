@@ -140,7 +140,7 @@ func (d waitlistFormData) Goes() string {
 // withWaiting adds to what is said of a delete those who wait for room, who go too: said,
 // when it names people, and else those who wait alone.
 func (d waitlistFormData) withWaiting(said, one, many string) string {
-	of, does, so := counted(d.Waiting, "signup", "signups"), many, "so are "+sender.Count(d.Waiting)+" that wait"
+	of, does, so := Counted(d.Waiting, "signup", "signups"), many, "so are "+sender.Count(d.Waiting)+" that wait"
 	waits := of + " that wait "
 	if d.Waiting == 1 {
 		does, so, waits = one, "so is 1 that waits", of+" that waits "

@@ -142,9 +142,9 @@ func (d formEditData) goesWithWaiting() string {
 		if d.Waiting == 1 {
 			goes = " goes with it"
 		}
-		return "Its " + counted(d.Waiting, "submission", "submissions") + waits + goes
+		return "Its " + Counted(d.Waiting, "submission", "submissions") + waits + goes
 	}
-	return "Its " + counted(int(d.Count), "submission", "submissions") + ", and " + sender.Count(d.Waiting) + waits + ", go with it"
+	return "Its " + Counted(int(d.Count), "submission", "submissions") + ", and " + sender.Count(d.Waiting) + waits + ", go with it"
 }
 
 // The question before something with a name is deleted, and what goes with it.
@@ -219,14 +219,14 @@ func (h *AdminHandler) Dashboard(w http.ResponseWriter, r *http.Request) {
 		data.TotalUnread = unknownFigure
 	}
 	data.Box, data.Degraded = h.noRoomForForm(r, data.Degraded)
-	days, err := h.Store.Waiting(access.AllForms())
+	days, err := h.whatWaits(h.Store.Waiting, access.AllForms())
 	failed("waiting", err)
 	for i := range data.Cards {
 		for _, day := range waitingFor(days, data.Cards[i].ID, "") {
 			data.Cards[i].Waiting += day.Count
 		}
 	}
-	waits, whole := h.waits(r, func(m string) (store.Tally, error) { return h.Store.Tally(m) }, days, nil)
+	waits, whole := h.waits(r, h.Store.Tally, days, nil)
 	data.Waits, data.Degraded = waits, data.Degraded || !whole
 	h.Render(w, "dashboard.html", data)
 }

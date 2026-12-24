@@ -55,7 +55,7 @@ func (d broadcastNewData) Whom() string {
 	if !d.RecipientCountKnown || d.Nobody() {
 		return "everyone"
 	}
-	return counted(int(d.EntryCount), "person", "people")
+	return Counted(int(d.EntryCount), "person", "people")
 }
 
 // Nobody says that there is nobody to send to.
@@ -133,7 +133,7 @@ func (h *WaitlistHandler) CreateBroadcast(w http.ResponseWriter, r *http.Request
 	case errors.Is(err, store.ErrCountChanged):
 		data := h.compose(w, r, wl, subject, body)
 		data.EntryCount, data.RecipientCountKnown = figure(n), true
-		data.Error = "Nothing was sent: the number of people has changed. It would go to " + counted(n, "person", "people") + " now."
+		data.Error = "Nothing was sent: the number of people has changed. It would go to " + Counted(n, "person", "people") + " now."
 		h.Render(w, "broadcast_new.html", data)
 		return
 	case err != nil:
@@ -190,7 +190,7 @@ func (d broadcastDetailData) GivenUp() string {
 		}
 		n = d.FailedAfter
 	}
-	return "after " + counted(n, "try", "tries")
+	return "after " + Counted(n, "try", "tries")
 }
 
 // State is the word beside the subject.

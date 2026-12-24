@@ -10,7 +10,6 @@ import (
 	"time"
 
 	"github.com/barancezayirli/formward/internal/access"
-	"github.com/barancezayirli/formward/internal/plan"
 	"github.com/barancezayirli/formward/internal/roles"
 	"github.com/barancezayirli/formward/internal/sender"
 	"github.com/barancezayirli/formward/internal/store"
@@ -250,55 +249,6 @@ func (h *QuarantineHandler) restoreAll(w http.ResponseWriter, ids []string) {
 	h.tell(w, kind, strings.Join(said, " "))
 }
 
-// tellWaiting leaves what became of a "Not spam" that found no room for all, for the list:
-// its numbers, of which the page makes the box (releasedBox).
-func (h *QuarantineHandler) tellWaiting(w http.ResponseWriter, out store.Released, sends, failed int) {
-	h.tell(w, waitingNotice, fmt.Sprintf("%d %d %d %d %d", len(out.In), out.Waiting, sends, failed, out.Until.Unix()))
-}
-
-// releasedBox is the box of what tellWaiting left, and whether all that it says could be read.
-func (h *QuarantineHandler) releasedBox(r *http.Request, told string) (box map[string]any, whole bool) {
-	var released Released
-	var sends, failed int
-	var until int64
-	if _, err := fmt.Sscan(told, &released.In, &released.Waiting, &sends, &failed, &until); err != nil {
-		log.Printf("quarantine: released: %v", err)
-		return nil, false
-	}
-	released.Until = time.Unix(until, 0).UTC()
-	whole = true
-	if !isNil(h.Plan) {
-		room, err := h.Plan.Room(plan.Messages)
-		if whole = !logged("quarantine: released: the plan", err); whole {
-			released.Of, released.Known = room.Of, true
-		}
-	}
-	a, err := h.asking(r)
-	whole = !logged("quarantine: released: whom to ask", err) && whole
-	box = a.Released(released)
-	// What else happened is told in the same box, after what it says.
-	said := ""
-	switch {
-	case sends > 0 && released.In == 1:
-		said = "Its notification is on its way."
-	case sends > 0:
-		said = "Notifications that were held back are on their way."
-	}
-	if failed > 0 {
-		box["Kind"] = "error"
-		said = strings.TrimSpace(said + " " + plural(failed, "submission") + " could not be restored.")
-	}
-	if said != "" {
-		text, _ := box["Text"].(string)
-		if words, ok := box["Words"].([]Piece); ok { // the sentence that asks comes last
-			box["Words"] = append(words, Piece{Text: " " + said})
-		} else {
-			box["Text"] = text + " " + said
-		}
-	}
-	return box, whole
-}
-
 // keptTo is the day, in UTC, until which something that waits is kept.
 func keptTo(until time.Time) string { return until.UTC().Format("January 2") }
 
@@ -429,12 +379,7 @@ func (h *QuarantineHandler) Report(w http.ResponseWriter, r *http.Request) {
 }
 
 // plural renders "1 submission" / "3 submissions".
-func plural(n int, word string) string { return counted(n, word, word+"s") }
+func plural(n int, word string) string { return Counted(n, word, word+"s") }
 
-// counted is plural for a word whose many is another word.
-func counted(n int, one, many string) string {
-	if n == 1 {
-		return "1 " + one
-	}
-	return sender.Count(n) + " " + many
-}
+// Counted is a number with its noun, where the noun for many is another word.
+func Counted(n int, one, many string) string { return sender.Count(n) + " " + noun(n, one, many) }

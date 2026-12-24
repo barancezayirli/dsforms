@@ -102,6 +102,7 @@ func newTeam(t *testing.T) *team {
 			}
 			ctx := roles.With(auth.WithUser(r.Context(), user), roles.As(roles.Role(role)))
 			page := &Organization{Base: handler.Base{SecretKey: p.a.SecretKey, Templates: base, Hosted: true, Root: "/o/" + org, Nav: o.forms,
+				Plan:      AgentPages{Main: p.main.Main, ID: org, Contact: p.a.Contact, Clock: p.a.Now},
 				Switching: placesOf{p.main.Main, org}}, ID: org, Accounts: p.a, Main: p.main.Main, Store: o.forms}
 			serve(page, w, r.WithContext(ctx))
 		}

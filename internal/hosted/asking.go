@@ -1,6 +1,7 @@
 package hosted
 
 import (
+	"fmt"
 	"time"
 
 	"github.com/barancezayirli/formward/internal/handler"
@@ -51,6 +52,20 @@ func (a AgentPages) Now() time.Time {
 		return time.Now()
 	}
 	return a.Clock()
+}
+
+// Joined is since when the person has been a member.
+func (a AgentPages) Joined(userID string) (time.Time, error) {
+	members, err := a.Main.Members(a.ID)
+	if err != nil {
+		return time.Time{}, err
+	}
+	for _, one := range members {
+		if one.UserID == userID {
+			return one.Since, nil
+		}
+	}
+	return time.Time{}, fmt.Errorf("%s is no member of organization %s", userID, a.ID)
 }
 
 // Room is that of one limit now.

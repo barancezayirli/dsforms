@@ -129,6 +129,9 @@
 {{end}}
 {{end}}
 
+<!-- The box of "Not spam" stands under the page's head here. A define with nothing in it
+     would not replace the one of base.html. -->
+{{define "released"}}{{""}}{{end}}
 {{define "content"}}
 <div class="split inbox-head">
   {{$count := ""}}{{if .HeldTotal}}{{$count = print (count .HeldTotal) " held"}}{{end}}
@@ -143,7 +146,7 @@
     </button>
   </form>
   {{end}}
-</div>{{with .Box}}
+</div>{{with .Released}}
 
 {{template "notice" .}}{{end}}
 

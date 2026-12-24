@@ -230,22 +230,23 @@ func (h *AdminHandler) FormDetail(w http.ResponseWriter, r *http.Request) {
 		Pager:         pager,
 		WaitingDays:   h.waitingRows(days),
 	}
+	// Both ask the address only where there is something to say of the emails.
 	mails := func(may plan.InForce) bool {
 		// Whoever may not see the form's address reads none, so it is read here.
 		kept, err := h.Store.GetForm(formID)
-		return !logged("admin: the address of "+formID, err) && may.Notices && kept.EmailTo != ""
+		data.Degraded = logged("admin: the address of "+formID, err) || data.Degraded
+		return may.Notices && kept.EmailTo != ""
 	}
-	whole := true
-	data.Box, whole = h.waits(r, func(m string) (store.Tally, error) { return h.Store.Tally(m) }, days, mails)
-	data.Degraded = data.Degraded || !whole
-	data.Degraded = data.Degraded || totalErr != nil || unreadErr != nil || heldErr != nil || waitingErr != nil
-	missed := false
-	if h.Plan != nil {
+	box, whole := h.waits(r, h.Store.Tally, days, mails)
+	data.Box = box
+	data.Degraded = data.Degraded || !whole || totalErr != nil || unreadErr != nil || heldErr != nil || waitingErr != nil
+	missed := func() bool {
 		may, err := h.Plan.InForce()
-		missed = !logged("admin: what is in force for "+formID, err) && mails(may)
+		data.Degraded = logged("admin: what is in force for "+formID, err) || data.Degraded
+		return err == nil && mails(may)
 	}
-	came, read := h.cameIn(r, formID, "", missed, func(user string, now time.Time) (store.CameIn, error) {
-		return h.Store.TellCameIn(formID, "", user, nil, now)
+	came, read := h.cameIn(r, formID, "", missed, func(user string, since func() (time.Time, error), now time.Time) (store.CameIn, error) {
+		return h.Store.TellCameIn(formID, "", user, since, now)
 	})
 	data.CameIn, data.Degraded = came, data.Degraded || !read
 	h.Render(w, "form_detail.html", data)

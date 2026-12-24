@@ -138,7 +138,6 @@ func (h heldRow) Rules() []string {
 
 type quarantineData struct {
 	PageData
-	Box       map[string]any // what the last "Not spam" left to wait
 	HiddenBox map[string]any // in place of the open message, where it can't be read
 	Rows      []heldRow
 	Selected  *heldRow
@@ -194,7 +193,7 @@ func (d quarantineData) days() string {
 	if d.RetentionUnknown {
 		return ""
 	}
-	return counted(d.RetentionDays, "day", "days")
+	return Counted(d.RetentionDays, "day", "days")
 }
 
 // Subtitle stands under the heading.
@@ -450,13 +449,9 @@ func (h *QuarantineHandler) Page(w http.ResponseWriter, r *http.Request) {
 		Fragment:          fragment,
 	}
 	data.FocusElsewhere = focus != ""
-	if data.Flash != nil && data.Flash.Type == waitingNotice {
-		box, whole := h.releasedBox(r, data.Flash.Message)
-		if box != nil {
-			box["Focus"] = !data.FocusElsewhere
-		}
-		data.Box, data.Flash = box, nil
-		data.Degraded = data.Degraded || !whole
+	// The list has its notice over the panel that is read, which the focus may be on.
+	if data.Released != nil {
+		data.Released["Focus"] = !data.FocusElsewhere
 	}
 	// Per-row degradation is right for a single unreadable breakdown, but the
 	// page still owes an aggregate signal — a queue where every Form column has
@@ -484,18 +479,19 @@ func (h *QuarantineHandler) Page(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if selected != nil && selected.Hidden {
-		box, whole := h.hiddenBox(r, selected.QuarantinedSince(), retention, retentionKnown)
+		box, whole := h.hiddenBox(r, selected.Submission)
 		data.HiddenBox = box
 		data.Degraded = data.Degraded || !whole
 	}
 
 	// The panel promises what "Not spam" does only while it is so.
 	if selected != nil && !selected.Hidden {
-		returns, err := h.Store.GoesIn(selected.ID, h.Limits.Allowance())
+		allowed := h.Limits.Allowance()
+		returns, err := h.Store.GoesIn(selected.ID, allowed)
 		if err != nil {
 			log.Printf("quarantine: %v", err)
-			data.Degraded = true
 		}
+		data.Degraded = data.Degraded || err != nil || allowed.Unread()
 		data.Returns = returns
 	}
 
@@ -507,13 +503,15 @@ func (h *QuarantineHandler) Page(w http.ResponseWriter, r *http.Request) {
 	h.Render(w, "quarantine.html", data)
 }
 
-// hiddenBox is what is said in place of a message that was held at since and can't be read,
-// and whether all of it could be read.
-func (h *QuarantineHandler) hiddenBox(r *http.Request, since time.Time, days int, known bool) (box map[string]any, whole bool) {
+// hiddenBox is what is said in place of a held message that can't be read, and whether all
+// of it could be read. How long it is kept is from its own last day, not by the plan of now.
+func (h *QuarantineHandler) hiddenBox(r *http.Request, sub store.Submission) (box map[string]any, whole bool) {
+	since := sub.QuarantinedSince()
 	tally, err := h.Store.Tally(plan.Month(since))
 	whole = !logged("quarantine: held of a month", err)
-	if !known {
-		days = 0
+	days := 0 // not known, for one without a last day of its own
+	if !sub.HeldUntil.IsZero() {
+		days = int(sub.HeldUntil.Sub(since).Round(24*time.Hour) / (24 * time.Hour))
 	}
 	a, err := h.asking(r)
 	whole = !logged("quarantine: whom to ask", err) && whole

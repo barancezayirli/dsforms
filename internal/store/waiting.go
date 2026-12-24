@@ -32,6 +32,9 @@ const (
 const (
 	arrived = "is_held <> 2"     // messages that do not wait
 	onList  = "waits_until = ''" // sign-ups that do not wait
+	// offList is those that do, in the words of their index: SQLite does not read NOT
+	// (onList) by it.
+	offList = "waits_until <> ''"
 )
 
 // Allowance is what holds at one moment: how many messages a month, how many held ones of a
@@ -463,6 +466,9 @@ func (s *Store) ReleaseHeld(ids []string, a Allowance) (Released, error) {
 				if in, err = a.admit(tx, plan.Month(now), Tally{Accepted: 1}); err != nil {
 					return err
 				}
+				if in {
+					out.Took++
+				}
 			}
 			if !in {
 				until := monthAfter(now)
@@ -505,10 +511,11 @@ func (s *Store) Waiting(forms access.FormScope) ([]WaitingDay, error) {
 	query := "SELECT form_id, '' AS waitlist_id, date(created_at) AS came, date(waits_until) AS until, COUNT(*) " +
 		"FROM submissions WHERE is_held = ?" + ofForms + " GROUP BY form_id, came, until"
 	args = append([]any{stateWaits}, args...)
-	// A waitlist belongs to no form.
+	// A waitlist belongs to no form. The "+" has its rows read by the index of those
+	// that wait, not by that of their list.
 	if forms.All() {
 		query += " UNION ALL SELECT '', waitlist_id, date(created_at) AS came, date(waits_until) AS until, COUNT(*) " +
-			"FROM waitlist_entries WHERE NOT (" + onList + ") GROUP BY waitlist_id, came, until"
+			"FROM waitlist_entries WHERE " + offList + " GROUP BY +waitlist_id, came, until"
 	}
 	days, err := collect(s.conn(), func(row dbconn.RowScanner) (d WaitingDay, err error) {
 		var came, until string
@@ -620,7 +627,7 @@ func (s *Store) DropWaiting(now time.Time) (int, error) {
 				return err
 			}
 			entries, err := changed(tx.Exec("DELETE FROM waitlist_entries WHERE rowid IN "+
-				"(SELECT rowid FROM waitlist_entries WHERE NOT ("+onList+") AND waits_until < ? LIMIT ?)", over, Piece-messages))
+				"(SELECT rowid FROM waitlist_entries WHERE "+offList+" AND waits_until < ? LIMIT ?)", over, Piece-messages))
 			gone = messages + entries
 			return err
 		})

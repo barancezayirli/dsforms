@@ -123,15 +123,15 @@ func (h *WaitlistHandler) Detail(w http.ResponseWriter, r *http.Request) {
 		Waitlist: wl, Entries: entries, TotalCount: total,
 		Page: page, HasPrev: page > 1, HasNext: more, PrevPage: page - 1, NextPage: page + 1,
 	}
-	days, err := h.Store.Waiting(access.AllForms())
+	days, err := h.whatWaits(h.Store.Waiting, access.AllForms())
 	if err != nil {
 		log.Printf("waitlist %s: waiting: %v", id, err)
 	}
-	box, whole := h.waits(r, func(m string) (store.Tally, error) { return h.Store.Tally(m) }, waitingFor(days, "", id), func(may plan.InForce) bool { return may.WaitlistMail })
+	box, whole := h.waits(r, h.Store.Tally, waitingFor(days, "", id), func(may plan.InForce) bool { return may.WaitlistMail && wl.ConfirmSubject != "" })
 	data.Box = box
 	data.Degraded = data.Degraded || total == unknownFigure || err != nil || !whole
-	came, read := h.cameIn(r, "", id, false, func(user string, now time.Time) (store.CameIn, error) {
-		return h.Store.TellCameIn("", id, user, nil, now)
+	came, read := h.cameIn(r, "", id, nil, func(user string, since func() (time.Time, error), now time.Time) (store.CameIn, error) {
+		return h.Store.TellCameIn("", id, user, since, now)
 	})
 	data.CameIn, data.Degraded = came, data.Degraded || !read
 	h.Render(w, "waitlist_detail.html", data)

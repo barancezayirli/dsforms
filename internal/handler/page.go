@@ -126,8 +126,10 @@ type PageData struct {
 	AssetVer    string
 	CurrentUser access.User
 	Flash       *FlashData
-	Nav         store.NavCounts
-	DB          DBStatus
+	// Released is the box of what "Not spam" left to wait, in place of a Flash.
+	Released map[string]any
+	Nav      store.NavCounts
+	DB       DBStatus
 
 	// Degraded means some of the data on this page could not be loaded, so the
 	// page can say so instead of presenting the gaps as facts.
@@ -230,6 +232,15 @@ func (b *Base) Shell(w http.ResponseWriter, r *http.Request, title, active strin
 		Root:        b.Root,
 		Hosted:      b.Hosted,
 		Who:         b.who(r),
+	}
+
+	if data.Flash != nil && data.Flash.Type == waitingNotice {
+		box, whole := b.releasedBox(r, data.Flash.Message)
+		if box != nil {
+			box["Focus"] = true
+		}
+		data.Released, data.Flash = box, nil
+		data.Degraded = data.Degraded || !whole
 	}
 
 	if !isNil(b.Switching) {

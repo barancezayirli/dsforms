@@ -1,6 +1,9 @@
 package handler
 
-import "github.com/barancezayirli/formward/internal/store"
+import (
+	"github.com/barancezayirli/formward/internal/access"
+	"github.com/barancezayirli/formward/internal/store"
+)
 
 // Limits is what an organization may do now. Every handler that lets something in, gives it
 // back or has it made asks here, at each request, and so does an agent's tool
@@ -49,6 +52,14 @@ const (
 	// clockIcon marks it: it is not done, so it has no tick.
 	clockIcon = "clock"
 )
+
+// whatWaits asks what waits, on the hosted service alone: nothing does on an install.
+func (b *Base) whatWaits(ask func(access.FormScope) ([]store.WaitingDay, error), of access.FormScope) ([]store.WaitingDay, error) {
+	if !b.Hosted {
+		return nil, nil
+	}
+	return ask(of)
+}
 
 // waitingOf is how many of days wait for one form, or for one waitlist: the other id is "".
 func waitingOf(days []store.WaitingDay, formID, waitlistID string) (n int) {

@@ -281,9 +281,9 @@ func (h *OverviewHandler) Page(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	waiting, err := h.Store.Waiting(access.AllForms())
+	waiting, err := h.whatWaits(h.Store.Waiting, access.AllForms())
 	failed("waiting", err)
-	waits, whole := h.waits(r, func(m string) (store.Tally, error) { return h.Store.Tally(m) }, waiting, nil)
+	waits, whole := h.waits(r, h.Store.Tally, waiting, nil)
 	data.Waits, data.Degraded = waits, data.Degraded || !whole
 
 	if h.Limiter != nil {

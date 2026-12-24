@@ -67,13 +67,9 @@
       </div>
       {{end}}
     </div>
-    {{else if .Alone}}
+    {{else if and .Alone (not .Full)}}
     <div class="card">
-      {{if .Full}}
-      {{template "empty" (dict "Under" true "Icon" "users" "Title" "Work on this together" "Text" "Invite someone to read and mark messages with you.")}}
-      {{else}}
       {{template "empty" (dict "Under" true "Icon" "users" "Title" "Work on this together" "Text" "Invite someone to read and mark messages with you." "Link" (print $.Root "/admin/members/invite") "LinkText" "Invite someone" "LinkIcon" "user-plus")}}
-      {{end}}
     </div>
     {{end}}
   </div>

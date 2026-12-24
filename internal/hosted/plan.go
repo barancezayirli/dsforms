@@ -3,7 +3,6 @@ package hosted
 import (
 	"log"
 	"net/http"
-	"strings"
 	"time"
 
 	"github.com/barancezayirli/formward/internal/access"
@@ -29,11 +28,7 @@ func (o *Organization) Plan(w http.ResponseWriter, r *http.Request) {
 		o.broke(w, err)
 		return
 	}
-	// The pages of the organization have this from their Base; a page made here asks alike.
-	asked := AgentPages{Main: o.Main, ID: o.ID, Contact: o.Accounts.Contact, Clock: o.Accounts.Now}
-	base := o.Base
-	base.Plan = asked
-	now := asked.Now()
+	now := o.Base.Plan.Now()
 
 	d := handler.PlanData{PageData: o.Shell(w, r, "Plan", "plan"), Name: handler.Isolate(organization.Name),
 		Plan: may.Name, Has: may.Name}
@@ -46,7 +41,7 @@ func (o *Organization) Plan(w http.ResponseWriter, r *http.Request) {
 		return true
 	}
 
-	more, err := asked.More()
+	more, err := o.Base.Plan.More()
 	missing("whom to ask", err)
 	asking := handler.Asking{More: more, Changes: o.Can(r, roles.ChangePlan)}
 	d.Mail, d.Whom = asking.Mail(), asking.Whom()
@@ -84,19 +79,18 @@ func (o *Organization) Plan(w http.ResponseWriter, r *http.Request) {
 
 	days, err := o.Store.Waiting(access.AllForms())
 	missing("what waits", err)
-	box, whole := base.Waiting(r, o.Store.Tally, days)
+	box, whole := o.Waiting(r, o.Store.Tally, days)
 	d.Degraded = d.Degraded || !whole
 	switch {
 	case box != nil:
 		d.Boxes = append(d.Boxes, box)
 	case messages.Known && room.Full():
 		d.Boxes = append(d.Boxes, asking.Reached(room))
-	case messages.Known && room.Near():
+	}
+	// Said beside what waits too: that is of the months before, this of the one that runs.
+	if messages.Known && room.Near() && !room.Full() {
 		left := room.Of - room.Used
-		d.Near = sender.Count(left) + " submissions left this month. More than that are kept for a month, not lost."
-		if left == 1 {
-			d.Near = "1 submission left this month. More than that are kept for a month, not lost."
-		}
+		d.Near = handler.Counted(left, "submission", "submissions") + " left this month. More than that are kept for a month, not lost."
 	}
 
 	agreed, last, err := o.Main.Agreed(o.ID)
@@ -113,7 +107,7 @@ func (o *Organization) Plan(w http.ResponseWriter, r *http.Request) {
 		if last.Year() != now.UTC().Year() {
 			layout = "January 2, 2006"
 		}
-		d.Agreed = "You have " + listed(changed) + ", agreed with us until " + last.Format(layout) + "."
+		d.Agreed = "You have " + handler.Listed(changed) + ", agreed with us until " + last.Format(layout) + "."
 	}
 	o.Render(w, "plan.html", d)
 }
@@ -130,18 +124,10 @@ func fill(row *handler.PlanRow, room plan.Room, over bool) {
 	}
 }
 
-// some is a number with its noun.
-func some(n int, one, many string) string {
-	if n == 1 {
-		return "1 " + one
-	}
-	return sender.Count(n) + " " + many
-}
-
 // lines are what the plan has, with what is more than agreed marked, and how many are.
 func lines(has, agreed plan.Plan) (all []handler.PlanLine, extras int) {
 	number := func(n, usual int, one, many string) handler.PlanLine {
-		return handler.PlanLine{Text: some(n, one, many), In: true, Extra: n > usual}
+		return handler.PlanLine{Text: handler.Counted(n, one, many), In: n > 0, Extra: n > usual}
 	}
 	on := func(text string, is, usual bool) handler.PlanLine {
 		return handler.PlanLine{Text: text, In: is, Extra: is && !usual}
@@ -166,14 +152,14 @@ func lines(has, agreed plan.Plan) (all []handler.PlanLine, extras int) {
 func changes(has, agreed plan.Plan) (all []string) {
 	number := func(n, usual int, one, many string) {
 		if n != usual {
-			all = append(all, some(n, one, many)+" instead of "+sender.Count(usual))
+			all = append(all, handler.Counted(n, one, many)+" instead of "+sender.Count(usual))
 		}
 	}
 	number(has.Forms, agreed.Forms, "form", "forms")
 	number(has.Users, agreed.Users, "user", "users")
 	number(has.Messages, agreed.Messages, "submission a month", "submissions a month")
 	if has.HeldDays != agreed.HeldDays {
-		all = append(all, "spam held for "+some(has.HeldDays, "day", "days")+" instead of "+sender.Count(agreed.HeldDays))
+		all = append(all, "spam held for "+handler.Counted(has.HeldDays, "day", "days")+" instead of "+sender.Count(agreed.HeldDays))
 	}
 	on := func(is, usual bool, what string) {
 		switch {
@@ -187,12 +173,4 @@ func changes(has, agreed plan.Plan) (all []string) {
 	on(has.WaitlistMail, agreed.WaitlistMail, "emails to waitlists")
 	on(has.Agents, agreed.Agents, "agents")
 	return all
-}
-
-// listed is some things in a sentence.
-func listed(all []string) string {
-	if len(all) < 2 {
-		return strings.Join(all, "")
-	}
-	return strings.Join(all[:len(all)-1], ", ") + " and " + all[len(all)-1]
 }

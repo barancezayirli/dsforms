@@ -53,6 +53,15 @@ func NamedInWords(names []string, last string) string {
 	return out.String()
 }
 
+// Listed is some things in a sentence of Go: "a, b and c".
+func Listed(all []string) string {
+	var out strings.Builder
+	for _, piece := range named(all, " and ") {
+		out.WriteString(piece.Text)
+	}
+	return out.String()
+}
+
 // named is some names in a sentence, each set apart, with last between the last two.
 func named(names []string, last string) (words []Piece) {
 	for i, one := range names {

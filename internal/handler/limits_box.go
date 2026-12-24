@@ -30,6 +30,8 @@ type PlanAsked interface {
 	InForce() (plan.InForce, error)
 	// Now is the moment that the plan is read at, by the service's clock.
 	Now() time.Time
+	// Joined is since when the person has been in the organization.
+	Joined(userID string) (time.Time, error)
 }
 
 // Asking is somebody who meets a limit.
@@ -120,8 +122,14 @@ func (a Asking) box(icon, title, still string) map[string]any {
 	return box
 }
 
-// organization is its name, set apart from the sentence it stands in.
-func (a Asking) organization() string { return Isolate(a.Organization) }
+// organization is its name, set apart from the sentence it stands in, and "" where it
+// could not be read: then no sentence that would name it is said.
+func (a Asking) organization() string {
+	if a.Organization == "" {
+		return ""
+	}
+	return Isolate(a.Organization)
+}
 
 // Reached is the box of a limit that is full or over, and nil for one that is not.
 func (a Asking) Reached(room plan.Room) map[string]any {
@@ -130,7 +138,7 @@ func (a Asking) Reached(room plan.Room) map[string]any {
 	}
 	used := sender.Count(room.Used) + " of " + sender.Count(room.Of)
 	uses := "You use "
-	if !a.Changes {
+	if !a.Changes && a.organization() != "" {
 		uses = a.organization() + " uses "
 	}
 	switch room.Limit {
@@ -139,15 +147,11 @@ func (a Asking) Reached(room plan.Room) map[string]any {
 		if room.Used > 0 {
 			still = "The forms you have keep working."
 		}
-		return a.box("tray", uses+used+" forms", still)
+		return a.box("tray", uses+used+" "+noun(room.Of, "form", "forms"), still)
 	case plan.Users:
-		return a.box("users", uses+used+" users", "No place is free for another one. The people you have keep their place.")
+		return a.box("users", uses+used+" "+noun(room.Of, "user", "users"), "No place is free for another one. The people you have keep their place.")
 	case plan.Messages:
-		noun := " submissions this month"
-		if room.Of == 1 {
-			noun = " submission this month"
-		}
-		return a.box("envelope", used+noun, "New messages are kept for a month.")
+		return a.box("envelope", used+" "+noun(room.Of, "submission", "submissions")+" this month", "New messages are kept for a month.")
 	case plan.Held:
 		// Said in place of each message that can't be read: Hidden.
 		return nil
@@ -160,9 +164,9 @@ func (a Asking) Reached(room plan.Room) map[string]any {
 // known. A held of 0 is a number that can't be read, and none is claimed.
 func (a Asking) Hidden(month time.Time, held, days int) map[string]any {
 	why := plan.HiddenWhy
-	if held > 0 && days > 0 {
-		why = a.organization() + " held " + counted(held, "message", "messages") + " in " + month.UTC().Format("January") +
-			". Later ones are kept for " + counted(days, "day", "days") + ", but only their score is shown. " +
+	if held > 0 && days > 0 && a.organization() != "" {
+		why = a.organization() + " held " + Counted(held, "message", "messages") + " in " + month.UTC().Format("January") +
+			". Later ones are kept for " + Counted(days, "day", "days") + ", but only their score is shown. " +
 			`"Not spam" moves it to the inbox if a place is left this month. If not, it waits.`
 	}
 	return a.box("lock-key", "Text and sender are hidden", why)
@@ -183,31 +187,57 @@ func (a Asking) Released(r Released) map[string]any {
 	month := waitsFrom(r.Until).Format("January")
 	until := keptTo(r.Until)
 	if r.In > 0 {
-		took := "The oldest took the last place of " + month + "."
-		if r.In > 1 {
-			took = "The " + sender.Count(r.In) + " oldest took the last places of " + month + "."
-		}
-		others, waits := " The other is kept until ", " waits for room"
-		if r.Waiting > 1 {
-			others, waits = " The others are kept until ", " wait for room"
-		}
-		title := counted(r.In, "message", "messages") + " moved to the inbox, " + sender.Count(r.Waiting) + waits
-		return a.box(clockIcon, title, took+others+until+".")
+		title := Counted(r.In, "message", "messages") + " moved to the inbox, " + sender.Count(r.Waiting) + " " + noun(r.Waiting, "waits", "wait") + " for room"
+		return a.box(clockIcon, title, tookPlaces(r, month)+stillWaits(r)+" kept until "+until+".")
 	}
 	title, it, kept := "This message waits for room", "It is", "it is kept until "+until+" and moves"
 	if r.Waiting > 1 {
-		title, it, kept = counted(r.Waiting, "message", "messages")+" wait for room", "They are", "they are kept until "+until+" and move"
+		title, it, kept = Counted(r.Waiting, "message", "messages")+" wait for room", "They are", "they are kept until "+until+" and move"
 	}
 	why := it + " not spam any more. "
 	switch {
-	case !r.Known:
+	// Nothing that can't be read is claimed, nor a month that has room by now.
+	case !r.Known || a.organization() == "" || r.Of > 0 && r.Used < r.Of:
 		why += strings.ToUpper(kept[:1]) + kept[1:]
 	case r.Of == 0:
 		why += "But " + a.organization() + " has no messages in its plan, so " + kept
 	default:
-		why += "But " + a.organization() + " used its " + counted(r.Of, "message", "messages") + " of " + month + ", so " + kept
+		why += "But " + a.organization() + " used " + usedUp(month, r.Used, r.Of) + ", so " + kept
 	}
 	return a.box(clockIcon, title, why+" to the inbox when there is more room.")
+}
+
+// tookPlaces is the sentence about those that took the last places of month, "" for none:
+// one held by hand was counted when it came.
+func tookPlaces(r Released, month string) string {
+	if r.Took == 0 {
+		return ""
+	}
+	who := "The oldest"
+	switch {
+	case r.Took < r.In:
+		who = sender.Count(r.Took) + " of them"
+	case r.Took > 1:
+		who = "The " + sender.Count(r.Took) + " oldest"
+	}
+	return who + " took the last " + noun(r.Took, "place", "places") + " of " + month + ". "
+}
+
+// stillWaits names those that wait, beside those that were moved.
+func stillWaits(r Released) string {
+	if r.Took < r.In {
+		return noun(r.Waiting, "The one that waits is", "Those that wait are")
+	}
+	return noun(r.Waiting, "The other is", "The others are")
+}
+
+// usedUp is what was used of a month that is full. The number of the plan is today's: it is
+// said only where it is what was used.
+func usedUp(month string, used, of int) string {
+	if used > of {
+		return "all its messages of " + month
+	}
+	return "its " + Counted(of, "message", "messages") + " of " + month
 }
 
 // logged says in the log that something of a plan could not be read, and whether it could not.
@@ -256,32 +286,33 @@ func inDays(days int) string {
 	case days == 1:
 		return "tomorrow"
 	}
-	return "in " + counted(days, "day", "days")
+	return "in " + Counted(days, "day", "days")
 }
 
 // howMany is so many messages and sign-ups, in words.
 func howMany(messages, signUps int) string {
 	var said []string
 	if messages > 0 {
-		said = append(said, counted(messages, "message", "messages"))
+		said = append(said, Counted(messages, "message", "messages"))
 	}
 	if signUps > 0 {
-		said = append(said, counted(signUps, "sign-up", "sign-ups"))
+		said = append(said, Counted(signUps, "sign-up", "sign-ups"))
 	}
 	return strings.Join(said, " and ")
 }
 
-// verb is one for one, and several for more.
-func verb(n int, one, several string) string {
+// noun is one for one, and many for any other number.
+func noun(n int, one, many string) string {
 	if n == 1 {
 		return one
 	}
-	return several
+	return many
 }
 
-// Waits is the box of what waits, or nil where nothing does.
+// Waits is the box of what waits, or nil where nothing does. It says first what becomes of
+// all that wait, then which are deleted first, then why they wait.
 func (a Asking) Waits(w WaitingNow) map[string]any {
-	var messages, signUps int
+	var messages, signUps, old int
 	var first time.Time
 	months := map[string]bool{}
 	for _, day := range w.Days {
@@ -293,38 +324,33 @@ func (a Asking) Waits(w WaitingNow) map[string]any {
 		if first.IsZero() || day.Until.Before(first) {
 			first = day.Until
 		}
-		months[plan.Month(waitsFrom(day.Until))] = true
+		month := plan.Month(waitsFrom(day.Until))
+		months[month] = true
+		if month < plan.Month(w.Now) {
+			old += day.Count
+		}
 	}
 	all := messages + signUps
 	if all == 0 {
 		return nil
 	}
-	var said []string
-
-	// Of each month in which one began to wait, the number that was used up, where it was.
-	var used []string
-	before := false
-	for _, month := range slices.Sorted(maps.Keys(months)) {
-		before = before || month < plan.Month(w.Now)
-		room, read := w.Rooms[month]
-		if !read || !room.Full() {
-			continue
-		}
-		name, err := time.Parse("2006-01", month)
-		if err != nil {
-			continue
-		}
-		used = append(used, "its "+counted(room.Of, "message", "messages")+" of "+name.Format("January"))
-	}
-	if len(used) > 0 {
-		said = append(said, a.organization()+" used "+strings.Join(used, " and ")+".")
-	}
+	said := becomes(messages, signUps, w.Mail)
 
 	// From a week before the first of them go: how many, and when. Those whose day has passed
-	// and that are still there go with today's.
+	// and that are still there go with today's. Before that, the day.
+	it := "It"
+	if messages == 0 {
+		it = "The sign-up"
+	}
 	last := max(daysLeft(w.Now, first), 0)
-	when := inDays(last)
-	if when != "" {
+	switch when := inDays(last); {
+	case all == 1 && when != "":
+		said = append(said, it+" is deleted "+when+".")
+	case all == 1:
+		said = append(said, it+" is deleted on "+keptTo(first)+".")
+	case when == "":
+		said = append(said, "The first is deleted on "+keptTo(first)+".")
+	default:
 		var goMessages, goSignUps int
 		for _, day := range w.Days {
 			switch {
@@ -335,34 +361,67 @@ func (a Asking) Waits(w WaitingNow) map[string]any {
 				goSignUps += day.Count
 			}
 		}
-		n := goMessages + goSignUps
-		said = append(said, howMany(goMessages, goSignUps)+" "+verb(n, "is", "are")+" deleted "+when+".")
+		said = append(said, howMany(goMessages, goSignUps)+" "+noun(goMessages+goSignUps, "is", "are")+" deleted "+when+".")
 	}
 
+	if why := a.why(months, w.Rooms); why != "" {
+		said = append(said, why)
+	}
+	if old > 0 {
+		said = append(said, "A new month does not free the old "+noun(old, "one", "ones")+".")
+	}
+	return a.box(clockIcon, howMany(messages, signUps)+" "+noun(all, "waits", "are waiting"), strings.Join(said, " "))
+}
+
+// becomes is what happens to all that wait once there is room. mail says that the emails
+// which were held back are sent then.
+func becomes(messages, signUps int, mail bool) []string {
+	const room = " when there is more room"
 	email := ""
-	if messages == 0 {
-		if signUps == 1 {
-			said = append(said, "The person got their place in line.")
-		} else {
-			said = append(said, "The "+sender.Count(signUps)+" people got their place in line.")
+	switch {
+	case signUps == 0:
+		if mail {
+			email = ", and the " + noun(messages, "email you missed is", "emails you missed are") + " sent"
 		}
-		if w.Mail {
+		return []string{noun(messages, "It moves", "They move") + " to the inbox" + room + email + "."}
+	case messages == 0:
+		if mail {
 			email = ", and they get their email"
 		}
-		said = append(said, "You see them when there is more room"+email+".")
-	} else {
-		if w.Mail {
-			email = ", and the " + verb(all, "email you missed is", "emails you missed are") + " sent"
+		places := "The person got their place in line."
+		if signUps > 1 {
+			places = "The " + sender.Count(signUps) + " people got their place in line."
 		}
-		said = append(said, verb(all, "It moves", "They move")+" to the inbox when there is more room"+email+".")
+		return []string{places, "You see them" + room + email + "."}
 	}
-	if when == "" {
-		said = append(said, verb(all, "It is", "The first is")+" deleted on "+keptTo(first)+".")
+	return []string{"The " + noun(messages, "message moves", "messages move") + " to the inbox and the " +
+		noun(signUps, "sign-up", "sign-ups") + " to the waitlist" + room + "."}
+}
+
+// why names, of each month in which one began to wait, the number that was used up, where
+// it was; rooms are those months that could be read.
+func (a Asking) why(months map[string]bool, rooms map[string]plan.Room) string {
+	var used []string
+	none := false
+	for _, month := range slices.Sorted(maps.Keys(months)) {
+		room, read := rooms[month]
+		if !read || !room.Full() {
+			continue
+		}
+		name, err := time.Parse("2006-01", month)
+		if err != nil {
+			continue
+		}
+		none = none || room.Of == 0
+		used = append(used, usedUp(name.Format("January"), room.Used, room.Of))
 	}
-	if before {
-		said = append(said, "A new month does not free the old ones.")
+	switch {
+	case a.organization() == "" || len(used) == 0:
+		return ""
+	case none:
+		return a.organization() + " has no messages in its plan."
 	}
-	return a.box(clockIcon, howMany(messages, signUps)+" "+verb(all, "waits", "are waiting"), strings.Join(said, " "))
+	return a.organization() + " used " + strings.Join(used, " and ") + "."
 }
 
 // Waiting is the box of what waits in days for whoever sent r, as each page has it, and
@@ -416,7 +475,7 @@ func (b *Base) waitingRows(days []store.WaitingDay) (rows []WaitingRow) {
 	days = slices.Clone(days)
 	slices.SortStableFunc(days, func(x, y store.WaitingDay) int { return y.Came.Compare(x.Came) })
 	for _, day := range days {
-		rows = append(rows, WaitingRow{Came: day.Came.UTC().Format("January 2"), Many: counted(day.Count, "message", "messages"),
+		rows = append(rows, WaitingRow{Came: day.Came.UTC().Format("January 2"), Many: Counted(day.Count, "message", "messages"),
 			Until: keptTo(day.Until), Soon: inDays(daysLeft(b.Plan.Now(), day.Until))})
 	}
 	return rows

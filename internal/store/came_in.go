@@ -10,14 +10,33 @@ import (
 )
 
 // What waited and was let in is news to whoever sees its form or its waitlist. The column
-// came_in of each keeps how many came in, when the last did, and up to where each person was
-// told: so it is said once to each, as one number for all that came in meanwhile. It stays
-// news for a month: after that nothing is said, and what comes in then is counted anew.
+// came_in of each keeps how many had come in after each release, and up to where each person
+// was told: so it is said once to each, as one number for all that came in meanwhile, and
+// nothing from before they joined. It stays news for a month: after that nothing is said, and
+// what comes in then is counted anew.
 
 type news struct {
 	In   int            `json:"in"`
 	Last time.Time      `json:"last"`
 	Told map[string]int `json:"told,omitempty"` // by the id of a person
+	// Releases are how many had come in after each, the oldest first.
+	Releases []release `json:"releases,omitempty"`
+}
+
+type release struct {
+	At time.Time `json:"at"`
+	In int       `json:"in"`
+}
+
+// by is how many had come in by then.
+func (n news) by(then time.Time) (in int) {
+	for _, one := range n.Releases {
+		if one.At.After(then) {
+			break
+		}
+		in = one.In
+	}
+	return in
 }
 
 // stale says that what came in last is no news any more.
@@ -68,6 +87,11 @@ func noteCameIn(tx *sql.Tx, formID, waitlistID string, many int, now time.Time) 
 		n = news{}
 	}
 	n.In, n.Last = n.In+many, now.UTC()
+	// The pieces of one release are one.
+	if last := len(n.Releases) - 1; last >= 0 && n.Releases[last].At.Equal(n.Last) {
+		n.Releases = n.Releases[:last]
+	}
+	n.Releases = append(n.Releases, release{At: n.Last, In: n.In})
 	return keepNews(tx, table, id, n)
 }
 
@@ -82,31 +106,33 @@ type CameIn struct {
 // joined, asked only where something came in: what did before is not for them.
 func (s *Store) TellCameIn(formID, waitlistID, userID string, since func() (time.Time, error), now time.Time) (CameIn, error) {
 	table, id := of(formID, waitlistID)
-	untold := func(q dbconn.ExecQuerier) (news, int, error) {
-		n, err := readNews(q, table, id)
-		if err != nil || n.stale(now) {
-			return n, 0, err
-		}
-		return n, n.In - n.Told[userID], nil
-	}
 	// Asked before the turn to write: most looks have nothing to be told.
-	if _, many, err := untold(s.conn()); err != nil || many <= 0 {
+	n, err := readNews(s.conn(), table, id)
+	if err != nil || n.stale(now) || n.In <= n.Told[userID] {
 		return CameIn{}, err
 	}
-	var many int
-	err := s.write("tell what came in", func(tx *sql.Tx) error {
-		n, rest, err := untold(tx)
-		if err != nil || rest <= 0 {
+	joined, err := since()
+	if err != nil {
+		return CameIn{}, fmt.Errorf("tell what came in: since when: %w", err)
+	}
+	var told CameIn
+	err = s.write("tell what came in", func(tx *sql.Tx) error {
+		n, err := readNews(tx, table, id)
+		if err != nil || n.stale(now) {
 			return err
+		}
+		rest := n.In - max(n.Told[userID], n.by(joined))
+		if rest <= 0 {
+			return nil
 		}
 		if n.Told == nil {
 			n.Told = map[string]int{}
 		}
-		n.Told[userID], many = n.In, rest
+		n.Told[userID], told = n.In, CameIn{Many: rest, Last: n.Last}
 		return keepNews(tx, table, id, n)
 	})
 	if err != nil {
 		return CameIn{}, err
 	}
-	return CameIn{Many: many}, nil
+	return told, nil
 }
