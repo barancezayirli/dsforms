@@ -26,6 +26,8 @@ type aPlan struct {
 	broken string // the question that fails
 	asked  []string
 	forms  int // more than the one
+
+	noNotices, noWaitlistMail bool
 }
 
 func (p *aPlan) ask(what string) error {
@@ -41,11 +43,11 @@ func (p *aPlan) More() (More, error) {
 	if err != nil {
 		return More{}, err
 	}
-	return More{Organization: "Boxworks", Contact: "hello@forms.example"}, nil
+	return More{Organization: "Boxworks", Contact: "hello@forms.example", Owners: []string{"ben@example.com"}}, nil
 }
 
 func (p *aPlan) InForce() (plan.InForce, error) {
-	return plan.InForce{Plan: plan.Plan{Forms: 1 + p.forms, Messages: 1, WaitlistMail: true}}, p.ask("in force")
+	return plan.InForce{Plan: plan.Plan{Forms: 1 + p.forms, Messages: 1, Notices: !p.noNotices, WaitlistMail: !p.noWaitlistMail}}, p.ask("in force")
 }
 
 func (p *aPlan) Room(limit plan.Limit) (plan.Room, error) {

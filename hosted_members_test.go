@@ -126,11 +126,12 @@ func TestInvitingSomebody(t *testing.T) { // ORG-AC8, ORG-AC11, org.invite, emai
 	}
 
 	letter := mailTo(t, box, "Ivy@people.example", 1)
-	if subject := strings.NewReplacer("\u2068", "", "\u2069", "").Replace(letter.Subject); subject != h.ada.Username+" invites you to "+acmeName {
+	bareOf := strings.NewReplacer("\u2068", "", "\u2069", "", "“", "", "”", "").Replace // the name is in quotes (ORG-AC32)
+	if subject := bareOf(letter.Subject); subject != h.ada.Username+" invites you to "+acmeName {
 		t.Errorf("email.invite is called %q", letter.Subject)
 	}
 	bare := letter
-	bare.Text = strings.NewReplacer("\u2068", "", "\u2069", "").Replace(letter.Text)
+	bare.Text = bareOf(letter.Text)
 	for _, says := range []string{h.ada.Username + " invites you to " + acmeName, "You can change its forms, waitlists, people and settings.", "as an admin", "The invite works for 7 days.", "Join " + acmeName,
 		"You don't know " + h.ada.Username + "? Then ignore this email."} {
 		if !strings.Contains(strings.Join(strings.Fields(bare.Text), " "), says) {

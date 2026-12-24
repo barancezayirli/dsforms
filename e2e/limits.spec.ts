@@ -70,6 +70,19 @@ test('ORG-AC21: a held message over the allowance shows why it was held, and not
   await looksRight(page, 'a hidden message');
 });
 
+test('ORG-AC25, waitlist.write.plan: without emails to waitlists the box stands in place of the form', async ({ browserOf, hosted }) => {
+  hosted.allows({ waitlistMail: false });
+  const page = await (await browserOf(ada)).newPage();
+  await page.goto(hosted.at('Acme', '/admin/waitlists/acme-list/broadcast'));
+  await expect(main(page)).toContainText('Email is not in your plan');
+  await expect(main(page)).toContainText('2 people on this list');
+  await expect(main(page)).toContainText('You can still export them.');
+  await asksUs(main(page));
+  await expect(main(page).getByRole('textbox')).toHaveCount(0);
+  await expect(main(page).getByRole('button', { name: /send/i })).toHaveCount(0);
+  await looksRight(page, 'waitlist.write.plan');
+});
+
 test('ORG-AC18, form.new.limit: the last place goes while a form is typed, and nothing typed is lost', async ({ browserOf, hosted }) => {
   hosted.allows({ forms: 2 });
   const page = await (await browserOf(ada)).newPage();

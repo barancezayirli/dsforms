@@ -62,6 +62,11 @@ type Worker struct {
 	Idle        time.Duration  // poll interval when the queue is empty
 	Turns       *Turns         // shared with other workers; nil is on its own
 
+	// May says whether an email may go out now, and is asked right before each. Where it
+	// may not, or that can't be said, the rest stay as they are, with no try counted. Nil
+	// is always.
+	May func() (bool, error)
+
 	signal     chan struct{}
 	signalOnce sync.Once
 	startOnce  sync.Once

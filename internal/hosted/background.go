@@ -43,6 +43,8 @@ type BackgroundOptions struct {
 	// server is set.
 	Emails  func(organization string) Emails
 	Webhook handler.WebhookSender
+	// Accounts sends the emails of the service itself, those about a limit too. Nil sends none.
+	Accounts *Accounts
 
 	// Nightly is what the round does of each organization beside its own.
 	Nightly []Nightly

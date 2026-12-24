@@ -120,7 +120,7 @@ func TestTheMainDatabaseHasNoTableForMessages(t *testing.T) { // ORG-AC29
 	}
 	w.must(rows.Err())
 	want := append([]string{"email_links", "terms_accepted", "organizations", "members", "invites",
-		"addresses", "plans", "exceptions", "usage", "rounds", "to_look_at", "mail_due", "leavers", "former_emails"}, access.Tables...)
+		"addresses", "plans", "exceptions", "usage", "rounds", "to_look_at", "mail_due", "leavers", "former_emails", "limit_emails"}, access.Tables...)
 	slices.Sort(want)
 	if !slices.Equal(got, want) {
 		t.Errorf("ORG-AC29 the main database has the tables %q, want %q", got, want)
