@@ -83,11 +83,13 @@ func importsForTests(t *testing.T, base string) []string {
 	return whoImports(t, base, forTests)
 }
 
-// whoImports names each Go file under base that is no test and imports one of some
-// packages, under whatever name: "main.go imports internal/oldname".
-func whoImports(t *testing.T, base string, pkgs []string) []string {
+// imported is one import of a Go file, tests too, by the paths of both.
+type imported struct{ file, pkg string }
+
+// allImports are those of every Go file under base, under whatever name, but for what is
+// hidden, what tests read, and the plans.
+func allImports(t *testing.T, base string) (out []imported) {
 	t.Helper()
-	var out []string
 	read := 0
 	err := filepath.WalkDir(base, func(path string, d fs.DirEntry, err error) error {
 		if err != nil {
@@ -100,7 +102,7 @@ func whoImports(t *testing.T, base string, pkgs []string) []string {
 			}
 			return nil
 		}
-		if !strings.HasSuffix(name, ".go") || strings.HasSuffix(name, "_test.go") {
+		if !strings.HasSuffix(name, ".go") {
 			return nil
 		}
 		f, err := parser.ParseFile(token.NewFileSet(), path, nil, parser.ImportsOnly)
@@ -113,11 +115,7 @@ func whoImports(t *testing.T, base string, pkgs []string) []string {
 			return err
 		}
 		for _, imp := range f.Imports {
-			for _, pkg := range pkgs {
-				if strings.HasSuffix(strings.Trim(imp.Path.Value, "`\""), "/"+pkg) {
-					out = append(out, filepath.ToSlash(rel)+" imports "+pkg)
-				}
-			}
+			out = append(out, imported{filepath.ToSlash(rel), strings.Trim(imp.Path.Value, "`\"")})
 		}
 		return nil
 	})
@@ -126,6 +124,20 @@ func whoImports(t *testing.T, base string, pkgs []string) []string {
 	}
 	if read == 0 {
 		t.Fatalf("no Go file found in %s", base)
+	}
+	return out
+}
+
+// whoImports names each Go file under base that is no test and imports one of some
+// packages, under whatever name: "main.go imports internal/oldname".
+func whoImports(t *testing.T, base string, pkgs []string) (out []string) {
+	t.Helper()
+	for _, one := range allImports(t, base) {
+		for _, pkg := range pkgs {
+			if !strings.HasSuffix(one.file, "_test.go") && strings.HasSuffix(one.pkg, "/"+pkg) {
+				out = append(out, one.file+" imports "+pkg)
+			}
+		}
 	}
 	slices.Sort(out)
 	return out
@@ -280,18 +292,12 @@ func TestOnePlaceOpensTheDatabaseOfAnOrganization(t *testing.T) { // ORG-AC9, OR
 			"the main database":      "package p\n// not store.OpenWork\nvar a = service.Open",
 		},
 	}
-	opens.Verify(t)
 	there := false
-	for _, folder := range astcheck.Folders(t, ".") {
-		_, files := astcheck.Package(t, folder)
-		for path, f := range files {
-			switch at := opens.Match(f); {
-			case !at:
-			case filepath.ToSlash(folder) == "internal/orgs":
-				there = true
-			default:
-				t.Errorf("ORG-AC9 %s opens the database of an organization, and only internal/orgs may", path)
-			}
+	for _, file := range whereFound(t, opens) {
+		if strings.HasPrefix(file, "internal/orgs/") {
+			there = true
+		} else {
+			t.Errorf("ORG-AC9 %s opens the database of an organization, and only internal/orgs may", file)
 		}
 	}
 	if !there {
@@ -402,16 +408,9 @@ func TestTheReasonOfAnExceptionIsReadByTheCommandsAlone(t *testing.T) { // ORG-A
 		},
 		Negative: map[string]string{"what is in force": `package p; func f() { p, err := m.InForce(id) }`},
 	}
-	reads.Verify(t)
-	for _, folder := range astcheck.Folders(t, ".") {
-		if dir := filepath.ToSlash(folder); dir == "internal/service" || dir == "internal/cli" {
-			continue
-		}
-		_, files := astcheck.Package(t, folder)
-		for name, f := range files {
-			if reads.Match(f) {
-				t.Errorf("ORG-AC17 %s: %s", name, reads.Name)
-			}
+	for _, file := range whereFound(t, reads) {
+		if !strings.HasPrefix(file, "internal/service/") && !strings.HasPrefix(file, "internal/cli/") {
+			t.Errorf("ORG-AC17 %s: %s", file, reads.Name)
 		}
 	}
 }

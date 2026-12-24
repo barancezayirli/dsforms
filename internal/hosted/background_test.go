@@ -209,6 +209,7 @@ func (f *folder) must(err error) {
 const (
 	theirMessages = 9 // of a month, for each organization here
 	theirDays     = 4 // a held message is kept
+	triedAtMost   = 3 // times is whatever goes out by itself, and then it is given up (ORG-AC20, ORG-AC24)
 )
 
 func newOutside() *outside {
