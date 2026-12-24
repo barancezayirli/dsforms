@@ -14,6 +14,7 @@ import (
 // its form. Whatever is not here asks, with data-confirm on the form or on every
 // button that sends it.
 var needNoQuestion = map[string]string{
+	"/admin/*":                            "ask.html: the page is the question, and its one button the yes",
 	"/admin/login":                        "signing in changes nothing",
 	"/admin/logout":                       "signing in again undoes it",
 	"/oauth/authorize action=approve":     "the page is the question: allow or deny",

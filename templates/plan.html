@@ -37,7 +37,7 @@
         {{end}}
       </ul>
       {{if .Mail}}<div class="cluster"><a class="btn btn-primary" href="{{.Mail}}">Ask us for more</a></div>{{end}}
-      {{with .Whom}}<p class="muted">{{range .}}{{if .Strong}}<strong dir="auto">{{.Text}}</strong>{{else}}{{.Text}}{{end}}{{end}}</p>{{end}}
+      {{with .Whom}}<p class="muted">{{range .}}{{if .Strong}}<strong dir="auto">{{breakable .Text}}</strong>{{else}}{{breakable .Text}}{{end}}{{end}}</p>{{end}}
     </div>
   </div>
 </div>

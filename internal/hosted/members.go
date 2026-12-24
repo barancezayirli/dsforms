@@ -104,7 +104,7 @@ func (o *Organization) Members(w http.ResponseWriter, r *http.Request) {
 	for _, one := range all {
 		row := handler.PersonRow{ID: one.UserID, Email: one.Email, You: one.UserID == me.UserID, Says: saysOf[one.Role].title,
 			Joined: one.Since.Format("Jan 2, 2006")}
-		if !row.You && (owner || one.Role != service.Owner) {
+		if !row.You && mayChange(owner, one) {
 			names, err := o.telling(one.UserID)
 			if err != nil {
 				o.broke(w, err)
@@ -112,8 +112,7 @@ func (o *Organization) Members(w http.ResponseWriter, r *http.Request) {
 			}
 			row.Remove = true
 			row.Roles = choices(owner, one.Role)
-			row.Ask = "They lose access to " + handler.Isolate(organization.Name) + " at once, and their tokens and connected apps for it end. Its forms and messages stay." +
-				willStop("Their", names)
+			row.Ask = removing(organization.Name, one.Email, names)
 		}
 		d.Rows = append(d.Rows, row)
 	}
@@ -128,6 +127,18 @@ func (o *Organization) Members(w http.ResponseWriter, r *http.Request) {
 	}
 	d.Failed = strings.Join(failed, " ")
 	o.Render(w, "members.html", d)
+}
+
+// mayChange says whether somebody, an owner or not, may change or remove another.
+func mayChange(owner bool, one service.Membership) bool { return owner || one.Role != service.Owner }
+
+// removing is what is asked before a member is taken out. names are the forms that write
+// to them.
+func removing(organization, email string, names []string) handler.Question {
+	return handler.Question{Title: "Remove " + handler.Isolate(email) + "?",
+		Text: "They lose access to " + handler.Isolate(organization) + " at once, and their tokens and connected apps for it end. Its forms and messages stay." +
+			willStop("Their", names),
+		Yes: "Remove"}
 }
 
 // choices is the roles that somebody may give, in the order of "What each role can do".
@@ -384,6 +395,17 @@ func (o *Organization) Remove(w http.ResponseWriter, r *http.Request) {
 	user, _ := auth.UserFromContext(r.Context())
 	if one.UserID == user.ID {
 		o.Leave(w, r) // one's own removal is leaving
+		return
+	}
+	// Asked only of who may do it: the write refuses anybody else, and asks again.
+	if handler.Unasked(r) && mayChange(o.Can(r, roles.Owners), one) {
+		organization, err := o.Main.Organization(o.ID)
+		if err != nil {
+			o.broke(w, err)
+			return
+		}
+		o.Render(w, "ask.html", handler.AskData{PageData: o.Shell(w, r, "Members", "members"),
+			Question: removing(organization.Name, one.Email, names), Below: "members/" + one.UserID + "/remove", Back: "members"})
 		return
 	}
 	switch err := o.Main.RemoveMember(o.ID, one.UserID, user.ID); {

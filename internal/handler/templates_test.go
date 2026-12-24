@@ -135,7 +135,7 @@ func TestBasePagesExecuteWithTheirRealData(t *testing.T) {
 			// branches that matter. Each marker appears solely inside a populated
 			// branch, so a fixture that quietly stops taking one fails here.
 			for _, marker := range pageMarkers[name] {
-				if !strings.Contains(buf.String(), marker) {
+				if !strings.Contains(strings.ReplaceAll(buf.String(), "<wbr>", ""), marker) {
 					t.Errorf("%s did not render %q — the fixture is not taking the populated branch", name, marker)
 				}
 			}
@@ -192,6 +192,8 @@ func populatedPageDataAt(root string) map[string]any {
 			Rows:    []PersonRow{{ID: "u1", Email: "ben@example.com", Roles: []Option{{Value: "admin", Label: "Admin", Picked: true}}, Remove: true}},
 			Waiting: []InviteRow{{ID: "i1", Email: "eve@example.com", Says: "s", Forms: true}}},
 		"members_invite.html": InviteFormData{PageData: shell, Roles: []Option{{Value: "member", Label: "Member", Picked: true}}},
+		"ask.html": AskData{PageData: shell, Question: Question{Title: "Remove ben@example.com?", Text: "t", Yes: "Remove"},
+			Below: "members/u1/remove", Back: "members"},
 		"plan.html": PlanData{PageData: shell, Name: "Acme", Plan: "Small", Has: "Small, with extras", Agreed: "You have 8 forms instead of 5.",
 			Near:  "1 submission left this month.",
 			Boxes: []map[string]any{{"Kind": "info", "Title": "2 messages are waiting", "Text": "t"}},
@@ -341,6 +343,7 @@ var pageMarkers = map[string][]string{
 	"organization_new.html":  {"New organization"},
 	"members.html":           {"/admin/members/invites/i1/again", "Invites waiting"},
 	"members_invite.html":    {"name@example.com"},
+	"ask.html":               {`action="/admin/members/u1/remove"`, "Cancel"},
 	"plan.html":              {"meter-over", "2 messages are waiting", "not included", "mailto:hello@forms.example"},
 	"form_detail.html":       {"/admin/forms/f1/submissions/s1", "Contains hidden instructions"},
 	"home.html":              {"203.0.113.5", "Contact", "Jane"},

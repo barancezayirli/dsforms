@@ -36,7 +36,8 @@
               <td class="list-end">
                 {{if .Remove}}
                 <form method="POST" action="{{$.Root}}/admin/members/{{.ID}}/remove"
-                      data-confirm-title="Remove {{isolate .Email}}?" data-confirm="{{.Ask}}">
+                      data-confirm-title="{{.Ask.Title}}" data-confirm="{{.Ask.Text}}">
+                  <input type="hidden" name="ask" value="first" data-ask>
                   <button class="btn btn-quiet" type="submit" aria-label="Remove {{isolate .Email}}">Remove</button>
                 </form>
                 {{end}}

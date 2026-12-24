@@ -53,7 +53,7 @@ export function wordsOfTheService(of: (file: string) => boolean): string[] {
 /** The titles of the pages that are written in internal/hosted, each of a state of its own, with what else stands on their lines. */
 export function titlesOfTheService(): string[] {
   const lines = files('.go').filter((f) => f.startsWith('internal/hosted/') && !f.endsWith('/letters.go')).flatMap((f) => text(f).split('\n'));
-  return wordy(lines.filter((line) => /\bTitle(:| =|, state|\s*\+=)/.test(line)).flatMap((line) => [...line.matchAll(/"([^"]*)"/g)].map((m) => m[1]!)).filter((s) => /^[A-Z ].*[a-z]/.test(s)));
+  return wordy(lines.filter((line) => /\bTitle(:| =|, state|\s*\+=)/.test(line) && !line.includes('handler.Question{')).flatMap((line) => [...line.matchAll(/"([^"]*)"/g)].map((m) => m[1]!)).filter((s) => /^[A-Z ].*[a-z]/.test(s)));
 }
 
 /** The names of all settings that the program reads. */

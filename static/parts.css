@@ -24,6 +24,7 @@
 
 /* — card — */
 .card { display: flex; flex-direction: column; gap: 8px; padding: 24px 26px; border-radius: var(--radius-lg); background: var(--sheet); box-shadow: var(--shadow-sm); min-width: 0; }
+.card > p { overflow-wrap: anywhere; }
 .card-title { font-size: 15.5px; font-weight: 650; line-height: 1.2; overflow-wrap: anywhere; }
 .card-kicker { font-size: 13px; color: var(--quiet); }
 .card-body { font-size: 14px; color: var(--quiet); flex: 1; }
@@ -245,7 +246,7 @@
 .bare .empty h1 { font-size: 21px; }
 .bare .empty p { font-size: 15px; line-height: 1.6; color: var(--ink-2); }
 .empty h3 { font-size: 16px; }
-.empty p { font-size: 14px; color: var(--quiet); max-width: 40ch; text-wrap: pretty; }
+.empty p { font-size: 14px; color: var(--quiet); min-width: 0; max-width: min(40ch, 100%); overflow-wrap: anywhere; text-wrap: pretty; }
 
 /* — number: a figure with its label. In a strip, several share one sheet — */
 .number { gap: 6px; }
@@ -280,6 +281,8 @@
    read from the right is on the left. */
 .btn-words { display: flex; min-width: 0; white-space: pre; }
 .btn-words > .truncate { white-space: pre; }
+/* A button beside others is no wider than its line, so that a long name in it is cut. */
+.cluster > .btn { max-width: 100%; }
 /* Of two, the address after the name gives way first. */
 .btn-words > .truncate ~ .truncate { flex-shrink: 10000; min-width: 6ch; }
 

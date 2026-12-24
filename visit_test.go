@@ -594,6 +594,7 @@ func TestEveryPageThatBreaksSaysSomethingWentWrong(t *testing.T) {
 		"organization_new.html":  of("/admin/organizations/new"),
 		"members.html":           of("/admin/members"),
 		"plan.html":              of("/admin/plan"),
+		"ask.html":               {{path: owner.root + "/admin/members/" + theirs.mia.ID + "/remove", form: url.Values{"ask": {"first"}}, by: owner}},
 		"members_invite.html":    of("/admin/members/invite"),
 		"organization_name.html": {{path: "/admin", by: inNone}},
 		"invite.html":            {{path: "/invite", by: invited}},

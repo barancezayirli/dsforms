@@ -187,7 +187,7 @@ func (p *pages) ask(method, path string, form url.Values) (int, string) {
 	if left := p.work.Wait(ctx); len(left) > 0 {
 		p.t.Fatalf("still under way: %v", left)
 	}
-	return w.Code, w.Body.String()
+	return w.Code, strings.ReplaceAll(w.Body.String(), "<wbr>", "") // where a line may end: nobody reads it
 }
 
 func (p *pages) says(method, path string, form url.Values, status int, words string) {

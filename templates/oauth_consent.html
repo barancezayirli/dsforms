@@ -14,7 +14,7 @@
   <h1>Let <strong dir="auto">{{.ClientName}}</strong> in?</h1>
   {{/* The name is whatever the client registered itself as, so it proves
        nothing. The host is where the code actually goes. */}}
-  <p>It acts as <strong dir="auto">{{.Username}}</strong>. After this you go back to <strong dir="ltr">{{.RedirectHost}}</strong>.</p>
+  <p>It acts as <strong dir="auto">{{with .Username}}{{breakable .}}{{end}}</strong>. After this you go back to <strong dir="ltr">{{.RedirectHost}}</strong>.</p>
   <p class="field-hint mono">{{.RedirectURI}}</p>
   {{if .Organizations}}<div class="field-picks">{{template "field" (dict "Name" "organization" "Label" "Organization" "Type" "select" "Options" .Organizations "Autosubmit" true "Hint" "It can't see your other organizations.")}}</div>
   <div class="field-picks" data-no-js><button class="btn btn-secondary" type="submit" name="action" value="show">Show its forms</button></div>

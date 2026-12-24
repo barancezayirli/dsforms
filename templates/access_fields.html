@@ -27,11 +27,11 @@
     <span>Which forms</span>
     <label class="field-pick">
       <input type="radio" name="reach" value="all" {{if .AllForms}}checked{{end}}
-             {{if .FocusForms}}autofocus{{end}}>
+             {{if .FocusForms}}autofocus{{end}}{{if .FormsError}} aria-invalid="true" aria-describedby="forms-error"{{end}}>
       <span><strong>All forms</strong><small>The ones you add later too. Ticking any form below limits access to it.</small></span>
     </label>
     <label class="field-pick">
-      <input type="radio" name="reach" value="listed" {{if not .AllForms}}checked{{end}}>
+      <input type="radio" name="reach" value="listed" {{if not .AllForms}}checked{{end}}{{if .FormsError}} aria-invalid="true" aria-describedby="forms-error"{{end}}>
       <span><strong>Only the ones I choose</strong><small>It can't see the others at all.</small></span>
     </label>
 
@@ -39,7 +39,7 @@
     {{if .Forms}}
       {{range .Forms}}
       <label class="field-pick">
-        <input type="checkbox" name="form_ids" value="{{.ID}}" {{if index $.TickedForms .ID}}checked{{end}}>
+        <input type="checkbox" name="form_ids" value="{{.ID}}" {{if index $.TickedForms .ID}}checked{{end}}{{if $.FormsError}} aria-invalid="true" aria-describedby="forms-error"{{end}}>
         <span dir="auto">{{.Name}}</span>
       </label>
       {{end}}
@@ -51,6 +51,6 @@
     <span class="field-hint">No forms yet, so it will reach every form you create.</span>
     {{end}}
     </div>
-    {{with .FormsError}}<span class="field-error"><svg class="i" aria-hidden="true"><use href="#ph-warning-circle"/></svg>{{.}}</span>{{end}}
+    {{with .FormsError}}<span class="field-error" id="forms-error"><svg class="i" aria-hidden="true"><use href="#ph-warning-circle"/></svg>{{.}}</span>{{end}}
   </div>
 {{end}}

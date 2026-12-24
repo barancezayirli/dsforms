@@ -83,8 +83,12 @@ func dict(pairs ...any) (map[string]any, error) {
 }
 
 // breakable is a text for a page on which an address in it may go on to the next
-// line after its "@". <wbr> is not copied with the text.
-func breakable(typed string) template.HTML {
+// line after its "@". <wbr> is not copied with the text. A text without an "@" is
+// given back as it is, for the template to escape as it does any other.
+func breakable(typed string) any {
+	if !strings.Contains(typed, "@") {
+		return typed
+	}
 	// Escaped here, and only then given the one element of ours.
 	return template.HTML(strings.ReplaceAll(template.HTMLEscapeString(typed), "@", "@<wbr>"))
 }

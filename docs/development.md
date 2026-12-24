@@ -69,3 +69,7 @@ must trip them, because a guard nobody has watched fail is not a guard.
 A green suite is necessary and not sufficient. An open redirect, a database size
 that ignored the write-ahead log, and a drawer that needed five presses of Back
 all shipped past a green suite and were found by running the thing.
+
+## The hosted mode
+
+With `HOSTED_DIR` set the program is run another way: `docs/hosted.md` is its guide.

@@ -191,6 +191,14 @@ func (o *Organization) settle(whose string, names []string) (kind, words string)
 	return "success", " " + whose + " address was taken off " + fewOf(names) + ", which sends no email now."
 }
 
+// leaving is what is asked before somebody leaves. names are the forms that write to them.
+func leaving(organization string, names []string) handler.Question {
+	return handler.Question{Title: "Leave " + handler.Isolate(organization) + "?",
+		Text: "You lose access at once, and your tokens and connected apps for it end. Invites you sent that still wait end too. Its forms and messages stay." +
+			willStop("Your", names),
+		Yes: "Leave " + handler.Isolate(organization)}
+}
+
 // Settings shows the organization: to owners and admins with what they may change.
 func (o *Organization) Settings(w http.ResponseWriter, r *http.Request) {
 	o.settings(w, r, nil, nil, "")
@@ -217,8 +225,7 @@ func (o *Organization) settings(w http.ResponseWriter, r *http.Request, typed *s
 		Typed: organization.Name, Edits: o.Can(r, roles.Name), Owners: owners, Mistakes: wrong, Error: failed,
 		Role:  saysOf[me.Role].title + ": read and mark messages",
 		Alone: me.Role == service.Owner && len(owners) == 1,
-		Ask: "You lose access at once, and your tokens and connected apps for it end. Invites you sent that still wait end too. Its forms and messages stay." +
-			willStop("Your", names)}
+		Ask:   leaving(organization.Name, names)}
 	if typed != nil {
 		d.Typed = *typed
 	}
@@ -256,6 +263,19 @@ func (o *Organization) Leave(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		o.broke(w, err)
 		return
+	}
+	if handler.Unasked(r) {
+		_, me, owners, err := o.people(r)
+		if err != nil {
+			o.broke(w, err)
+			return
+		}
+		// The only owner is asked nothing: the write refuses them, in its own words.
+		if me.Role != service.Owner || len(owners) > 1 {
+			o.Render(w, "ask.html", handler.AskData{PageData: o.Shell(w, r, "Organization", "organization"),
+				Question: leaving(organization.Name, names), Below: "organization/leave", Back: "organization"})
+			return
+		}
 	}
 	switch err := o.Main.RemoveMember(o.ID, user.ID, user.ID); {
 	case errors.Is(err, service.ErrLastOwner):

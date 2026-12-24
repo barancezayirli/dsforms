@@ -1,4 +1,4 @@
-import type { Page } from '@playwright/test';
+import type { Locator, Page } from '@playwright/test';
 import { appThatAsks } from './asks.ts';
 import { emptyForAMember, expect, nothingYet, passphrase, type Holds, type Hosted } from './hosted.ts';
 import type { KeptMail } from './mailserver.ts';
@@ -108,6 +108,12 @@ const noSpam = (many: number) => async ({ page }: Here) => {
   for (let n = 0; n < many; n++) await all.nth(n).locator('label').click();
   await bar(page).getByRole('button', { name: 'Not spam', exact: true }).click();
   await expect(main(page).locator('.notice').first()).toBeVisible();
+};
+
+/** Sends a form as a browser without a script does: nothing was asked, and the page that asks answers. */
+const sendsUnasked = async (page: Page, form: Locator, asks: string) => {
+  await form.evaluate((f: HTMLFormElement) => f.submit());
+  await says(page, asks);
 };
 
 /** Leaves the organization, and says yes to the question. */
@@ -379,6 +385,12 @@ export const ofTheService: ServiceState[] = [
   { name: 'the question before somebody is removed', template: 'members.html', who: owner, path: at('/admin/members'), drawn: 'org.members.remove', act: async ({ page }) => {
     await rowOf(page, member).getByRole('button', { name: /remove/i }).click();
     await question(page);
+  } },
+  { name: 'the page that asks before somebody is removed', template: 'ask.html', who: owner, path: at('/admin/members'), drawn: { not: 'the words of "org.members.remove" on a page, for a browser without a script' }, act: async ({ page }) => {
+    await sendsUnasked(page, rowOf(page, member).locator('form[data-confirm]'), `Remove ${member}?`);
+  } },
+  { name: 'the page that asks before leaving', template: 'ask.html', who: admin, path: at('/admin/organization'), drawn: { not: 'the words of "org.leave.admin" on a page, for a browser without a script' }, act: async ({ page }) => {
+    await sendsUnasked(page, page.locator('form[data-confirm]'), `Leave ${first}?`);
   } },
   { name: 'the members, somebody was removed whose address was on forms', template: 'members.html', who: owner, path: at('/admin/members'), drawn: { not: 'the line of "org.members.changed" with another sentence' },
     holds: with_({}, { forms: [1, 2, 3, 4].map((n) => ({ id: `tells-${n}`, name: `Quotes number ${n}`, tells: [member] })) }), act: async ({ page }) => {
