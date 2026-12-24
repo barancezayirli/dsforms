@@ -47,11 +47,7 @@ func Write(db interface{ Begin() (*sql.Tx, error) }, what string, do func(tx *sq
 	if err != nil {
 		return fmt.Errorf("%s: begin: %w", what, err)
 	}
-	defer func() {
-		if undo := tx.Rollback(); undo != nil && !errors.Is(undo, sql.ErrTxDone) {
-			log.Printf("%s: rollback: %v", what, undo)
-		}
-	}()
+	defer Undo(tx, what)
 	if err := do(tx); err != nil {
 		return err
 	}
@@ -59,6 +55,14 @@ func Write(db interface{ Begin() (*sql.Tx, error) }, what string, do func(tx *sq
 		return fmt.Errorf("%s: commit: %w", what, err)
 	}
 	return nil
+}
+
+// Undo takes back what tx wrote, where it has not ended, and logs under what that it could
+// not. It is for a defer.
+func Undo(tx interface{ Rollback() error }, what string) {
+	if err := tx.Rollback(); err != nil && !errors.Is(err, sql.ErrTxDone) {
+		log.Printf("%s: rollback: %v", what, err)
+	}
 }
 
 // Changed is how many rows a statement changed, from what Exec gave.
@@ -86,10 +90,11 @@ func Text(row RowScanner) (t string, err error) { return t, row.Scan(&t) }
 // value however many they are, and SQLite takes 32,766 values in a statement.
 const InList = " IN (SELECT value FROM json_each(?))"
 
-// List is a list as InList takes it. One that could not be written has nothing in it.
+// List is a list as InList takes it. One that nobody made, or that could not be written, has
+// nothing in it: "null" would leave every row out under NOT IN.
 func List[T string | int](values []T) string {
 	b, err := json.Marshal(values)
-	if err != nil {
+	if err != nil || len(values) == 0 {
 		return "[]"
 	}
 	return string(b)
