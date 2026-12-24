@@ -11,7 +11,7 @@ Tests only: no stubs, no skips. Nearly all hold what is built already, so they a
 | AC9, AC10: alike | `hosted_apart_alike_test.go`, TestEachOfTwoThatAreAlikeShowsItsOwn: the same names, senders, words, rule; every page, file and reading tool, the plan, whose month is full |
 | AC10: two tabs | TestWhatIsDoneInOneTabStaysThere: every form that a page sends, of both in turn |
 | AC9, AC10, E9: what goes out | `hosted_apart_sent_test.go`, TestWhatGoesOutIsOfOneAlone: every email and chat message of a day of both |
-| AC9, AC19, E3: one in trouble | `hosted_apart_trouble_test.go`, TestOneNoticesNothingOfTheTroubleOfAnother: missing, no database, being closed, being put back |
+| AC9, AC19, E3: one in trouble | `hosted_apart_trouble_test.go`, TestOneNoticesNothingOfTheTroubleOfAnother: missing, no database, being closed, being put back, in two parts each |
 | AC9, AC14, E2: removed | TestTheAgentOfWhoeverIsRemovedLearnsNothing has the app and the main database too; the routes were held by TestWhoeverIsRemovedDoesNothingMore |
 | AC29: an install | TestAnInstallHasNoAddressOfTheService, from the service's own table |
 
@@ -19,7 +19,8 @@ Gone, as these hold more: TestWhatIsAnothersIsNotThere, TestIDsInAFormAreLookedF
 
 ## Found
 
-- Red: TestACommandBesideTheServerLeavesItsRulesAsTheyAre (`internal/service/open_test.go`). Every command that opens the main database drops and makes all its triggers again, though none is another (`internal/service/schema.go`, `makeRules`; an index is compared by its text and left). A request that meets this twice in a row is told "something went wrong", or that counts may be wrong, in any organization. Until it is mended, "it is being put back" can fail for that on a busy computer.
+- Red: TestACommandBesideTheServerLeavesItsRulesAsTheyAre (`internal/service/open_test.go`). Every command that opens the main database drops and makes all its triggers again, though none is another (`internal/service/schema.go`, `makeRules`; an index is compared by its text and left). Every connection then reads the whole schema anew: pages wait, and one that meets it twice in a row says "something went wrong", in any organization. Nobody sees what is another's by it.
+- Until it is mended, "it is being put back" can fail for that on a busy computer. In a copy that leaves the triggers when they are the same, the whole package passed.
 
 ## Seen to fail
 

@@ -176,7 +176,7 @@ func TestEachOfTwoThatAreAlikeShowsItsOwn(t *testing.T) { // ORG-AC9, ORG-AC10, 
 // browser, and sends what is on them in turn. Each goes to the organization of its page.
 func TestWhatIsDoneInOneTabStaysThere(t *testing.T) { // ORG-AC10, ORG-AC9, E1
 	t.Parallel()
-	const parts = 4 // side by side, each with a folder of its own
+	const parts = 6 // side by side, each with a folder of its own
 	for part := range parts {
 		t.Run(fmt.Sprintf("part %d of %d", part+1, parts), func(t *testing.T) {
 			t.Parallel()

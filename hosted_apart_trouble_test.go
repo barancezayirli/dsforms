@@ -3,9 +3,11 @@ package main
 import (
 	"context"
 	"fmt"
+	"maps"
 	"net/http"
 	"os"
 	"regexp"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -30,7 +32,7 @@ var troubles = map[string]struct {
 	"it is missing":     {false, false, 0, func(t *testing.T, w *twins) func() { return spoiled(t, w, "it is missing") }},
 	"it is no database": {false, false, 1, func(t *testing.T, w *twins) func() { return spoiled(t, w, "it is no database") }},
 	"it is being closed": {true, false, 2, func(t *testing.T, w *twins) func() {
-		closesBoxworks(w) // or it is the one whose work twoApart ended, which has no stop to come
+		closesBoxworks(t, w) // or it is the one whose work twoApart ended, which has no stop to come
 		began, letGo := make(chan struct{}), make(chan struct{})
 		if err := w.orgs.Use(context.Background(), w.box, func(o *orgs.Org) error {
 			o.Work.AtStop("email", func() { close(began); <-letGo })
@@ -39,12 +41,15 @@ var troubles = map[string]struct {
 			t.Fatal(err)
 		}
 		closed := make(chan struct{})
-		go func() { defer close(closed); closesBoxworks(w) }()
-		select {
-		case <-began:
-		case <-time.After(support.Hangs):
-			t.Fatal("nobody began to close it")
-		}
+		now := w.clock.Load()
+		go func() {
+			defer close(closed)
+			for !over(began) && !t.Failed() {
+				asksToClose(w) // which waits for the end of it, once it has begun
+			}
+		}()
+		support.Within(t, support.Hangs, began, "the closing")
+		w.clock.Store(now)
 		w.held = map[string]int{"": 1, "email": 1} // the closing, and what it waits for
 		return func() { w.held = nil; close(letGo); <-closed }
 	}},
@@ -83,18 +88,41 @@ var troubles = map[string]struct {
 	}},
 }
 
-// closesBoxworks has it closed, as one that nobody used for long, and leaves Acme open.
-func closesBoxworks(w *twins) {
+// closesBoxworks has it closed, as one that nobody used for long, and leaves Acme open. One
+// that has work under way, or was just used by a round, isn't closed: it is asked for again.
+func closesBoxworks(t *testing.T, w *twins) {
+	t.Helper()
+	now := w.clock.Load()
+	defer w.clock.Store(now) // however often it was asked for, no page shows another age
+	if err := support.Until("only the first to be open", func() (bool, string, error) {
+		asksToClose(w)
+		open, _ := w.orgs.Count()
+		return open == 1, fmt.Sprint(open, " open"), nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func asksToClose(w *twins) {
 	w.later(11 * time.Minute)
 	w.in(w.acme, func(*store.Store) {})
 	w.orgs.CloseIdle()
+}
+
+func over(done <-chan struct{}) bool {
+	select {
+	case <-done:
+		return true
+	default:
+		return false
+	}
 }
 
 // spoiled does to the file of Boxworks what spoils says, and gives what puts it back.
 func spoiled(t *testing.T, w *twins, how string) (mended func()) {
 	t.Helper()
 	w.settled()
-	closesBoxworks(w)
+	closesBoxworks(t, w)
 	path := w.file(w.box)
 	whole, err := os.ReadFile(path)
 	if err == nil {
@@ -122,119 +150,128 @@ var ofAVisitor = regexp.MustCompile(`<span class="muted nowrap">\d+</span>`)
 // is answered to the byte as before, whatever is wrong with the other one.
 func TestOneNoticesNothingOfTheTroubleOfAnother(t *testing.T) { // ORG-AC9, ORG-AC19, E1, E3
 	t.Parallel()
+	const parts = 2 // side by side, each with a folder of its own
 	for what, trouble := range troubles {
-		t.Run(what, func(t *testing.T) {
-			t.Parallel()
-			var ben *visitor
-			w := twoApart(t, false, func(w *twins) { ben = w.as(w.ben, w.box) })
-			var names []string
-			changing := 0
-			for _, name := range w.everyRoute() {
-				_, path, _ := strings.Cut(name, " ")
-				if !strings.HasPrefix(path, "/admin") || path == "/admin/login" || path == "/admin/logout" {
-					continue
-				}
-				if !strings.HasPrefix(name, "GET ") {
-					// The email of an invite fails here, which a later page says.
-					if changing++; trouble.writes || changing%3 != trouble.third || strings.HasPrefix(path, "/admin/members/invite") {
+		for part := range parts {
+			t.Run(fmt.Sprintf("%s, part %d of %d", what, part+1, parts), func(t *testing.T) {
+				t.Parallel()
+				var ben *visitor
+				w := twoApart(t, false, func(w *twins) { ben = w.as(w.ben, w.box) })
+				var names []string
+				changing, asked := 0, 0
+				for _, name := range w.everyRoute() {
+					_, path, _ := strings.Cut(name, " ")
+					if !strings.HasPrefix(path, "/admin") || path == "/admin/login" || path == "/admin/logout" {
 						continue
 					}
-				}
-				names = append(names, name)
-			}
-			// each asks for every route once, below the address of an organization, or for a third of
-			// them.
-			each := func(root string, third int, do func(name string, a answer)) {
-				for n, name := range names {
-					if third >= 0 && n%3 != third {
-						continue
+					if !strings.HasPrefix(name, "GET ") {
+						// The email of an invite fails here, which a later page says.
+						if changing++; trouble.writes || changing%3 != trouble.third || strings.HasPrefix(path, "/admin/members/invite") {
+							continue
+						}
 					}
-					method, _, _ := strings.Cut(name, " ")
-					do(name, soonAnswered(t, name, func() answer {
-						return w.sends(method, w.fill(callsOfRoute(name)[0], name, everywhere("own")), root, "")
-					}))
-				}
-			}
-			begun := false
-			back := func() {
-				w.settled()
-				w.ofOwn.Back()
-				if !begun || !trouble.writes {
-					w.ofMain.Back()
-				}
-			}
-			ada := func() map[string]outcome {
-				all := map[string]outcome{}
-				each(rootOf(w.acme), -1, func(name string, a answer) {
-					a.body = ofAVisitor.ReplaceAllString(a.body, "")
-					all[name] = outcome{answer: withOpenCookies(a)}
-					back()
-				})
-				for tool, calls := range callsOfTools {
-					if trouble.writes && !strings.HasPrefix(tool, "list_") && !strings.HasPrefix(tool, "get_") {
-						continue
+					if asked++; asked%parts == part {
+						names = append(names, name)
 					}
-					all[tool] = outcome{answer: w.usesATool(w.token, tool, w.fill(calls[0], tool, everywhere("own")).args)}
-					back()
 				}
-				for path, fields := range map[string]string{"/f/zz-acme-f": "message=zz-a+question", "/w/zz-acme-w": "email=zz-new@example.org"} {
-					for _, accept := range []string{chrome, asJSON} {
-						all[path+accept] = outcome{answer: withOpenCookies(writes(t, w, 1, path, accept, fields))}
+				// each asks for every route once, below the address of an organization, or for a third of
+				// them.
+				each := func(root string, third int, do func(name string, a answer)) {
+					for n, name := range names {
+						if third >= 0 && n%3 != third {
+							continue
+						}
+						method, _, _ := strings.Cut(name, " ")
+						do(name, soonAnswered(t, name, func() answer {
+							return w.sends(method, w.fill(callsOfRoute(name)[0], name, everywhere("own")), root, "")
+						}))
+					}
+				}
+				begun := false
+				back := func() {
+					w.settled()
+					w.ofOwn.Back()
+					if !begun || !trouble.writes {
+						w.ofMain.Back()
+					}
+				}
+				ada := func() map[string]outcome {
+					all := map[string]outcome{}
+					each(rootOf(w.acme), -1, func(name string, a answer) {
+						a.body = ofAVisitor.ReplaceAllString(a.body, "")
+						all[name] = outcome{answer: withOpenCookies(a)}
+						back()
+					})
+					for n, tool := range slices.Sorted(maps.Keys(callsOfTools)) {
+						calls := callsOfTools[tool]
+						if n%parts != part {
+							continue
+						}
+						if trouble.writes && !strings.HasPrefix(tool, "list_") && !strings.HasPrefix(tool, "get_") {
+							continue
+						}
+						all[tool] = outcome{answer: w.usesATool(w.token, tool, w.fill(calls[0], tool, everywhere("own")).args)}
 						back()
 					}
+					for path, fields := range map[string]string{"/f/zz-acme-f": "message=zz-a+question", "/w/zz-acme-w": "email=zz-new@example.org"} {
+						for _, accept := range []string{chrome, asJSON} {
+							all[path+accept] = outcome{answer: withOpenCookies(writes(t, w, 1, path, accept, fields))}
+							back()
+						}
+					}
+					return all
 				}
-				return all
-			}
-			stranger := func(root string) map[string]outcome {
-				all := map[string]outcome{}
-				each(root, trouble.third, func(name string, a answer) {
-					all[name] = outcome{answer: a}
-				})
-				return all
-			}
-			w.ofOther = nil                                             // it can't be read all the time
-			writes(t, w, 1, "/f/zz-acme-f", chrome, "message=zz-first") // so that Home knows the visitor
-			back()
-			before := ada()
-			end := sync.OnceFunc(trouble.begin(t, w))
-			defer end() // or nothing can be closed after a failure
-			begun = true
-			answers := make(chan answer, 1)
-			if trouble.waits { // from here on, through all that the first is asked
-				go func() { answers <- ben.get(ben.root + "/admin/forms/zz-box-f") }()
-			}
-			for name, is := range ada() {
-				if differs := w.differ(is, before[name], nil); differs != "" {
-					t.Errorf("ORG-AC19 for the first %s is otherwise than before: %s", name, differs)
+				stranger := func(root string) map[string]outcome {
+					all := map[string]outcome{}
+					each(root, trouble.third, func(name string, a answer) {
+						all[name] = outcome{answer: a}
+					})
+					return all
 				}
-			}
-			nobodys := stranger(rootOf(neverWas))
-			for name, is := range stranger(rootOf(w.box)) {
-				if differs := w.differ(is, nobodys[name], []string{w.box, neverWas}); differs != "" || is.status != http.StatusNotFound {
-					t.Errorf("ORG-AC9 a stranger is told %d for %s, and otherwise than where nothing ever was: %s", is.status, name, differs)
+				w.ofOther = nil                                             // it can't be read all the time
+				writes(t, w, 1, "/f/zz-acme-f", chrome, "message=zz-first") // so that Home knows the visitor
+				back()
+				before := ada()
+				end := sync.OnceFunc(trouble.begin(t, w))
+				defer end() // or nothing can be closed after a failure
+				begun = true
+				answers := make(chan answer, 1)
+				if trouble.waits { // from here on, through all that the first is asked
+					go func() { answers <- ben.get(ben.root + "/admin/forms/zz-box-f") }()
 				}
-			}
+				for name, is := range ada() {
+					if differs := w.differ(is, before[name], nil); differs != "" {
+						t.Errorf("ORG-AC19 for the first %s is otherwise than before: %s", name, differs)
+					}
+				}
+				nobodys := stranger(rootOf(neverWas))
+				for name, is := range stranger(rootOf(w.box)) {
+					if differs := w.differ(is, nobodys[name], []string{w.box, neverWas}); differs != "" || is.status != http.StatusNotFound {
+						t.Errorf("ORG-AC9 a stranger is told %d for %s, and otherwise than where nothing ever was: %s", is.status, name, differs)
+					}
+				}
 
-			// Whoever is in it is told, or waits for the end of it.
-			if trouble.waits {
-				select {
-				case a := <-answers:
-					t.Errorf("E3 whoever is in it is answered %d %.200q before it is closed, so nothing was wrong with it", a.status, a.words)
-				default:
+				// Whoever is in it is told, or waits for the end of it.
+				if trouble.waits {
+					select {
+					case a := <-answers:
+						t.Errorf("E3 whoever is in it is answered %d %.200q before it is closed, so nothing was wrong with it", a.status, a.words)
+					default:
+					}
+				} else if !trouble.writes { // put back, it can be read all the time
+					for _, path := range []string{"/admin", "/admin/forms/zz-box-f", "/admin/quarantine", "/admin/rules", "/admin/waitlists/zz-box-w"} {
+						broke(t, path+" of whoever is in it", ben.get(ben.root+path))
+					}
 				}
-			} else if !trouble.writes { // put back, it can be read all the time
-				for _, path := range []string{"/admin", "/admin/forms/zz-box-f", "/admin/quarantine", "/admin/rules", "/admin/waitlists/zz-box-w"} {
-					broke(t, path+" of whoever is in it", ben.get(ben.root+path))
+				end()
+				if trouble.waits {
+					must(t, <-answers, http.StatusOK)
 				}
-			}
-			end()
-			if trouble.waits {
-				must(t, <-answers, http.StatusOK)
-			}
-			must(t, ben.get(ben.root+"/admin/forms/zz-box-f"), http.StatusOK)
-			if len(names) < 20 {
-				t.Errorf("only %d routes were asked for", len(names))
-			}
-		})
+				must(t, ben.get(ben.root+"/admin/forms/zz-box-f"), http.StatusOK)
+				if len(names) < 20/parts {
+					t.Errorf("only %d routes were asked for", len(names))
+				}
+			})
+		}
 	}
 }
