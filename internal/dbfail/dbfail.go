@@ -168,6 +168,9 @@ func Watch(t testing.TB, db *sql.DB) *Queries {
 		t.Fatal(err)
 	}
 	db.SetMaxIdleConns(0)
+	// Nor is there a most of them: a query that waits for its turn is given the connection of
+	// another one that is done with it, so none is opened that could be refused.
+	db.SetMaxOpenConns(0)
 	t.Cleanup(func() { _ = open.Close() })
 	return WatchFile(t, path)
 }
@@ -270,7 +273,7 @@ func (q *Queries) sweeps() (done func()) {
 
 // inBackground is whether this connection is opened for something that underway.Work does
 // beside whoever began it. database/sql opens one where it is asked for, as long as a
-// database has no limit of connections, which none that is watched so has.
+// database has no limit of connections, and Watch takes that away.
 func inBackground() bool {
 	calls := make([]uintptr, 100)
 	frames := runtime.CallersFrames(calls[:runtime.Callers(2, calls)])
