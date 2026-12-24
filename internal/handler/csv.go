@@ -4,6 +4,7 @@ import (
 	"encoding/csv"
 	"fmt"
 	"io"
+	"iter"
 	"maps"
 	"net/http"
 	"slices"
@@ -24,49 +25,85 @@ import (
 // gone — so the error exists to be logged and correlated, not recovered from.
 // Returning it rather than logging inside keeps that decision at the call site,
 // which is the only place that knows which export this was.
-func writeCSV(w io.Writer, header []string, rows [][]string) error {
+func writeCSV(w io.Writer, header []string, total int, rows iter.Seq[[]string]) error {
 	cw := csv.NewWriter(w)
 	if err := cw.Write(csvSafeAll(header)); err != nil {
 		return fmt.Errorf("writing header: %w", err)
 	}
-	for i, row := range rows {
+	written := 0
+	for row := range rows {
+		written++
 		if err := cw.Write(csvSafeAll(row)); err != nil {
-			return fmt.Errorf("writing row %d of %d: %w", i+1, len(rows), err)
+			return fmt.Errorf("writing row %d of %d: %w", written, total, err)
 		}
 	}
 	cw.Flush()
 	if err := cw.Error(); err != nil {
-		return fmt.Errorf("flushing after %d rows: %w", len(rows), err)
+		return fmt.Errorf("flushing after %d rows: %w", total, err)
 	}
 	return nil
 }
 
+// A file has a column for each of columnsForFields fields at most. What a record has beyond them
+// stands in one last column, otherFields, a line "name: value" for each.
+const (
+	columnsForFields = 200
+	otherFields      = "Other fields"
+)
+
 // sendCSV sends records as a download: the fixed columns of each, then one for
-// every field that any of them has, in the order of their names. line says what
-// one record has in the fixed columns, and its fields. A download that is cut
-// short is said as writeCSV says it.
+// every field that any of them has, in the order of their names. Of more than
+// columnsForFields those that most records have keep a column, and the last column is
+// otherFields. line says what one record has in the fixed columns, and its fields. Each
+// row is made as it is written, so that what is held does not grow with the columns
+// times the records. A download that is cut short is said as writeCSV says it.
 func sendCSV[T any](w http.ResponseWriter, file string, fixed []string, records []T, line func(T) ([]string, map[string]string)) error {
-	names := map[string]bool{}
+	has := map[string]int{} // how many records have each field
 	for _, record := range records {
 		_, data := line(record)
 		for name := range data {
-			names[name] = true
+			has[name]++
 		}
 	}
-	keys := slices.Sorted(maps.Keys(names))
-
-	rows := make([][]string, 0, len(records))
-	for _, record := range records {
-		row, data := line(record)
-		for _, k := range keys {
-			row = append(row, data[k])
-		}
-		rows = append(rows, row)
+	keys := slices.Sorted(maps.Keys(has))
+	beyond := len(keys) > columnsForFields
+	if beyond {
+		// Those that most have, and of as many the first by their names.
+		slices.SortStableFunc(keys, func(x, y string) int { return has[y] - has[x] })
+		keys = keys[:columnsForFields]
+		slices.Sort(keys)
+	}
+	column := make(map[string]bool, len(keys))
+	for _, k := range keys {
+		column[k] = true
+	}
+	header := append(slices.Clone(fixed), keys...)
+	if beyond {
+		header = append(header, otherFields)
 	}
 
 	w.Header().Set("Content-Type", "text/csv; charset=utf-8")
 	w.Header().Set("Content-Disposition", fmt.Sprintf(`attachment; filename="%s"`, file))
-	return writeCSV(w, append(fixed, keys...), rows)
+	return writeCSV(w, header, len(records), func(yield func([]string) bool) {
+		for _, record := range records {
+			row, data := line(record)
+			for _, k := range keys {
+				row = append(row, data[k])
+			}
+			if beyond {
+				var rest []string
+				for _, name := range slices.Sorted(maps.Keys(data)) {
+					if !column[name] {
+						rest = append(rest, name+": "+data[name])
+					}
+				}
+				row = append(row, strings.Join(rest, "\n"))
+			}
+			if !yield(row) {
+				return
+			}
+		}
+	})
 }
 
 // csvSafeAll returns a copy of one line with every field written as text.

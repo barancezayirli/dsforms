@@ -14,6 +14,7 @@ import (
 	"github.com/barancezayirli/formward/internal/handler"
 	"github.com/barancezayirli/formward/internal/orgs"
 	"github.com/barancezayirli/formward/internal/plan"
+	"github.com/barancezayirli/formward/internal/ratelimit"
 	"github.com/barancezayirli/formward/internal/safe"
 	"github.com/barancezayirli/formward/internal/sender"
 	"github.com/barancezayirli/formward/internal/service"
@@ -102,6 +103,8 @@ type Background struct {
 	// awaited is closed by the next look of an organization's sender, for whoever opened
 	// it for that look.
 	awaited map[string]chan struct{}
+	// welcomes counts the confirmations that each address has got.
+	welcomes *ratelimit.Limiter
 	// notes is what is known of the note of each organization's emails to waitlists.
 	notes map[string]*mailNote
 }
@@ -148,7 +151,8 @@ func NewBackground(o BackgroundOptions) *Background {
 	b := &Background{now: func() time.Time { return o.Now().UTC() }, turns: broadcaster.NewTurns(o.AtOnce),
 		freed: make(chan struct{}, 1), senders: map[string]*broadcaster.Worker{}, sending: map[string]bool{}, failed: map[string]string{},
 		looking: map[string]bool{}, notes: map[string]*mailNote{}, awaited: map[string]chan struct{}{},
-		notices: broadcaster.NewTurns(min(o.AtOnce, max(1, o.Orgs.Limit()/2)))}
+		notices:  broadcaster.NewTurns(min(o.AtOnce, max(1, o.Orgs.Limit()/2))),
+		welcomes: slowly(welcomesToOne, 24*time.Hour/welcomesToOne, o.Now, o.Work)}
 	// Without a mail server a night does none of the work of it.
 	if o.Accounts != nil {
 		o.Nightly = append(slices.Clip(o.Nightly), Nightly{Name: "limits", Do: func(_ context.Context, one *orgs.Org) error {
@@ -429,12 +433,13 @@ func (b *Background) takeBack(o *orgs.Org) error {
 // and says how many went in. Each piece goes by what is in force right before it.
 func (b *Background) letIn(ctx context.Context, limits *Limits, counted func(month string) error) (n int, err error) {
 	months := map[string]bool{}
+	at := limits.now() // of all the pieces, which are one release
 	for ctx.Err() == nil {
 		may, err := b.o.Main.InForce(limits.id)
 		if err != nil {
 			return n, err
 		}
-		got, err := limits.store.ReleaseWaiting(limits.allows(may))
+		got, err := limits.store.ReleaseWaiting(limits.allows(at, may))
 		if err != nil {
 			return n, err
 		}

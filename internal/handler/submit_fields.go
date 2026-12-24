@@ -1,6 +1,7 @@
 package handler
 
 import (
+	"context"
 	"errors"
 	"io"
 	"mime"
@@ -32,11 +33,29 @@ const notKept = "(file not kept)"
 // mime/multipart says quotes what was sent, which does not belong in the log.
 var errNotInParts = errors.New("not a form in parts")
 
+type (
+	readAhead struct{} // the key of posted
+	posted    struct {
+		files map[string]string
+		err   error
+	}
+)
+
+// ReadAhead reads a visitor's post before whoever answers it is asked, who then finds it
+// read, or why it can't be.
+func ReadAhead(w http.ResponseWriter, r *http.Request) *http.Request {
+	files, err := readPost(w, r)
+	return r.WithContext(context.WithValue(r.Context(), readAhead{}, posted{files, err}))
+}
+
 // readPost reads the fields of a visitor's post, sent as always or as
 // multipart/form-data, into r.PostForm and r.Form as r.ParseForm does. files
 // holds the fields whose value stands for a chosen file, each with the file's
 // name alone. Nothing of what is in a file is kept.
 func readPost(w http.ResponseWriter, r *http.Request) (files map[string]string, err error) {
+	if read, ok := r.Context().Value(readAhead{}).(posted); ok {
+		return read.files, read.err
+	}
 	kind, params, kindErr := mime.ParseMediaType(r.Header.Get("Content-Type"))
 	if kindErr != nil || kind != "multipart/form-data" {
 		r.Body = http.MaxBytesReader(w, r.Body, maxText)

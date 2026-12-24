@@ -117,7 +117,9 @@ func TestWriteCSVWritesEveryNameAndValueAsText(t *testing.T) {
 }
 
 // writes is writeCSV as these tests call it, with the whole table in hand.
-func writes(to io.Writer, header []string, rows [][]string) error { return writeCSV(to, header, rows) }
+func writes(to io.Writer, header []string, rows [][]string) error {
+	return writeCSV(to, header, len(rows), slices.Values(rows))
+}
 
 // TestCSVSafe is F1-R1: what is written as text, and what stays as typed.
 func TestCSVSafe(t *testing.T) {

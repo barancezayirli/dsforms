@@ -11,6 +11,7 @@ import (
 	"net/url"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"syscall"
 	"time"
 
@@ -164,8 +165,14 @@ type hosting struct {
 	// unknown limits who sends to addresses that nobody has, and refused who presents
 	// tokens that nobody has. Every other limit is an organization's own.
 	unknown, refused *ratelimit.Limiter
-	signIns          handler.AuthHandler // of the whole service, given the root of each request
-	accounts         *ofservice.Accounts // the pages of the service's own, and its count of wrong passwords
+	// unfinished counts the posts of visitors that are under way, and held what members and
+	// agents have sent and is kept while it is read (ahead).
+	unfinished ratelimit.AtOnce
+	held       atomic.Int64
+	// tests limits the test messages of an organization, whether or not it is open.
+	tests    *ratelimit.Limiter
+	signIns  handler.AuthHandler // of the whole service, given the root of each request
+	accounts *ofservice.Accounts // the pages of the service's own, and its count of wrong passwords
 	// senders is kept here, so that it stays while a database is closed.
 	senders *screen.Repeats
 	// made holds the new tokens of every organization until they are shown.
@@ -180,6 +187,9 @@ type hosting struct {
 type noCounts struct{}
 
 func (noCounts) NavCounts(access.FormScope) (store.NavCounts, error) { return store.NavCounts{}, nil }
+
+// testSendsAMinute is how many test messages of its chat addresses an organization may send.
+const testSendsAMinute = 10
 
 // newDoor opens no organization yet, and doesn't listen.
 func newDoor(d hostedDeps) *door {
@@ -216,12 +226,20 @@ func newDoor(d hostedDeps) *door {
 		visitors:   handler.VisitorPages{Templates: d.templates, AssetVer: base.AssetVer},
 		unknown:    limit(d.cfg.RateBurst, d.cfg.RatePerMinute),
 		refused:    limit(mcpRateBurst, mcpRatePerMinute),
+		unfinished: ratelimit.AtOnce{Most: unfinishedFromOnePlace},
 		signIns:    handler.AuthHandler{Base: base, Store: d.main, Service: accounts},
 		accounts:   accounts,
 		senders:    screen.NewRepeats(sendersKnown, d.now),
 		made:       handler.NewMadeTokens(),
 		webhook:    webhook.NewGuardedSender(d.guard),
 	}
+	clock := d.now
+	if clock == nil {
+		clock = time.Now
+	}
+	tests := ratelimit.NewLimiter(testSendsAMinute, testSendsAMinute, clock)
+	tests.StartCleanup(d.work, 10*time.Minute, 30*time.Minute)
+	h.tests = tests
 	h.orgs = orgs.New(orgs.Options{Dir: d.cfg.Hosted.Dir, Limits: d.limits, Now: d.now, Work: d.work, IDs: h.ids, Ready: h.ready,
 		ToMake: h.toMake, Made: d.main.DatabaseMadeLater})
 	h.behind = ofservice.NewBackground(ofservice.BackgroundOptions{Main: d.main, Orgs: h.orgs, Work: d.work, Now: d.now,
@@ -311,7 +329,13 @@ func (h *hosting) ready(o *orgs.Org) error {
 				members: page.Members, invitePage: page.InvitePage, invite: page.SendInvite, role: page.SetRole, remove: page.Remove,
 				again: page.InviteAgain, takeBack: page.InviteBack, plan: page.Plan}
 		},
-		limits: h.behind.Limits(o)}
+		limits: h.behind.Limits(o),
+		mayTest: func() string {
+			if h.tests.Allow(o.ID) {
+				return ""
+			}
+			return ofservice.TooManyTries
+		}}
 	if m := newMailer(cfg, h.sending, root); m != nil {
 		// What goes out about a message or a sign-up goes by the plan, asked before each.
 		planned := h.behind.Mail(o.ID, m)
@@ -394,6 +418,13 @@ func (h *hosting) visitor(param string, waitlist bool) http.HandlerFunc {
 			log.Printf("front door: %v", err)
 			h.visitors.Unavailable(w, r, waitlist)
 		default:
+			done, ok := h.unfinished.Take(handler.CountedAs(r))
+			if !ok {
+				h.visitors.TooManyPosts(w, r, waitlist)
+				return
+			}
+			r = handler.ReadAhead(w, r)
+			done()
 			h.serve(w, r, id, func() { h.visitors.Unavailable(w, r, waitlist) })
 		}
 	}
@@ -466,6 +497,9 @@ func (h *hosting) members(next http.Handler) http.Handler {
 		}
 		// Where an old link leads. It lets nobody in, so a failure keeps nobody out.
 		h.main.SetLastUsedLater(id, userID)
+		if !readsItsOwnBody(root)(r.URL.Path) {
+			defer ahead(r, maxBody, &h.held)()
+		}
 		h.serve(w, r.WithContext(roles.With(r.Context(), who)), id, func() { h.trouble(w) })
 	})
 }
@@ -550,6 +584,8 @@ func (h *hosting) agents() http.HandlerFunc {
 			id, _, err := h.main.OrganizationOfToken(f[1])
 			switch {
 			case err == nil:
+				readUntil(w, time.Time{}) // an agent's connection has no limit (noHurry)
+				defer ahead(r, mcpserver.MaxRequestBody, &h.held)()
 				h.serve(w, r, id, func() {
 					w.Header().Set("Retry-After", "30")
 					http.Error(w, errTokensUnread.Error(), http.StatusServiceUnavailable)
