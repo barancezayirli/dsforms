@@ -173,6 +173,99 @@ func TestAValueThatIsNotOneOfItsColumnIsRefused(t *testing.T) {
 	}
 }
 
+// TestEveryColumnRefusesAValueThatIsNotItsOwn: SQLite keeps any of them, and a page that meets one
+// breaks, for good. The columns are those of an empty database of an organization, so a new one is
+// asked too. That a restore asks this is for TestACopyWithAWrongValueIsRefused of the command.
+func TestEveryColumnRefusesAValueThatIsNotItsOwn(t *testing.T) { // ORG-AC31, E3
+	t.Parallel()
+	path := filepath.Join(t.TempDir(), "theirs.db")
+	if err := openWork(t, path).Close(); err != nil {
+		t.Fatal(err)
+	}
+	ours := openWork(t, filepath.Join(t.TempDir(), "ours.db")).DB()
+	ours.SetMaxOpenConns(1) // what is attached and begun is of one connection
+	do := func(query string, args ...any) {
+		t.Helper()
+		if _, err := ours.Exec(query, args...); err != nil {
+			t.Fatalf("%s: %v", query, err)
+		}
+	}
+	do("PRAGMA foreign_keys = OFF")
+	do("PRAGMA ignore_check_constraints = ON")
+	do("ATTACH ? AS theirs", sqlfile.Address(path, "mode=rw"))
+	pairs := func(query string, args ...any) (all [][2]string) {
+		t.Helper()
+		rows, err := ours.Query(query, args...)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer rows.Close()
+		for rows.Next() {
+			var one [2]string
+			if err := rows.Scan(&one[0], &one[1]); err != nil {
+				t.Fatal(err)
+			}
+			all = append(all, one)
+		}
+		if err := rows.Err(); err != nil {
+			t.Fatal(err)
+		}
+		return all
+	}
+	// A number that is none of a state's. The states that are words are in the schema's own checks.
+	numbers := map[string]string{"submissions.read": "2", "submissions.is_held": "3", "submissions.notified": "2",
+		"submissions.unread_text": "2", "submissions.chat_notice": "3", "waitlist_entries.confirm_owed": "2"}
+	wrong := map[string][]string{
+		"INTEGER":  {"'zz'", "1.5", "x'00ff'"},
+		"TEXT":     {"x'00ff'"},
+		"DATETIME": {"'zz'", "'2027-02-31 25:00:00'", "17", "x'00ff'"},
+	}
+	right := map[string]string{"INTEGER": "1", "TEXT": "'zz'", "DATETIME": "'2027-01-02 03:04:05'"}
+	type column struct{ table, name, kind string }
+	var columns []column
+	// The search is made anew, and the counts of the months are not taken from a copy.
+	for _, of := range pairs(`SELECT name, '' FROM main.sqlite_master WHERE type = 'table' AND name <> 'tally'
+		AND name NOT LIKE 'sqlite!_%' ESCAPE '!' AND name NOT LIKE 'submissions!_fts%' ESCAPE '!'`) {
+		var names, values []string
+		for _, c := range pairs("SELECT name, upper(type) FROM pragma_table_info(?, 'main')", of[0]) {
+			columns = append(columns, column{of[0], c[0], c[1]})
+			names, values = append(names, c[0]), append(values, right[c[1]])
+		}
+		do("INSERT INTO theirs." + of[0] + " (" + strings.Join(names, ", ") + ") VALUES (" + strings.Join(values, ", ") + ")")
+	}
+	if err := soundValues(ours); err != nil {
+		t.Fatalf("a right value in every column: %v", err)
+	}
+	asked, stated := 0, 0
+	for _, c := range columns {
+		of := c.table + "." + c.name
+		if of == "spam_signals.id" {
+			continue // the number of the row itself: SQLite takes no other
+		}
+		if wrong[c.kind] == nil {
+			t.Errorf("%s is of the type %s, and nothing is known of it here", of, c.kind)
+		}
+		values := slices.Clone(wrong[c.kind])
+		if n, ok := numbers[of]; ok {
+			stated++
+			values = append(values, n)
+		}
+		for _, value := range values {
+			asked++
+			do("BEGIN")
+			do("UPDATE theirs." + c.table + " SET " + c.name + " = " + value)
+			err := soundValues(ours)
+			do("ROLLBACK")
+			if !errors.Is(err, sqlfile.ErrWrongValue) || !strings.HasSuffix(err.Error(), "in "+of) {
+				t.Errorf("ORG-AC31 with %s in %s it says %v", value, of, err)
+			}
+		}
+	}
+	if stated != len(numbers) || asked < 100 {
+		t.Errorf("of %d states %d were asked, and %d values in all", len(numbers), stated, asked)
+	}
+}
+
 // TestAlsoIsAWriteOfItsOwn: counts where there are none, the addresses that are told nothing,
 // and the mark, all or none.
 func TestAlsoIsAWriteOfItsOwn(t *testing.T) {

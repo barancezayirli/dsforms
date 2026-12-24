@@ -342,7 +342,14 @@ func TestTheDaysOfWhatWaits(t *testing.T) { // ORG-AC20, ORG-D3, limit.waiting.s
 // It is half of what Each does, for a page that asks a lot.
 func eachAlone(t *testing.T, q *dbfail.Queries, do func(), check func(refused string)) {
 	t.Helper()
-	for n := 1; q.During(func(at int) bool { return at == n }, do) >= n; n++ {
+	eachAloneOf(t, q, 0, 1, do, check)
+}
+
+// eachAloneOf is one of several parts of eachAlone, counted from 0, which together refuse every
+// query.
+func eachAloneOf(t *testing.T, q *dbfail.Queries, part, of int, do func(), check func(refused string)) {
+	t.Helper()
+	for n := 1 + part; q.During(func(at int) bool { return at == n }, do) >= n; n += of {
 		check(fmt.Sprintf("with query %d refused", n))
 	}
 }

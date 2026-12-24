@@ -15,70 +15,31 @@ import (
 
 // What "formward org restore" is given: a file that somebody may have written, or be writing.
 
-// TestACopyWithAWrongValueIsRefused, whichever column it is in: a text where a number is, a
-// number or bytes where a text is, a date that is none, and a state that there is not. SQLite
-// keeps all of these, and a page that meets one breaks, for good. The columns are those
-// of the database itself, so a new one is asked too.
+// TestACopyWithAWrongValueIsRefused: a value that is not one of its column. SQLite keeps it, and a
+// page that meets one breaks, for good. One of each kind goes the whole way here, and each state
+// that is a word, which the schema itself knows; every column with every kind is asked in
+// TestEveryColumnRefusesAValueThatIsNotItsOwn, where the store looks at a copy.
 func TestACopyWithAWrongValueIsRefused(t *testing.T) { // ORG-AC31, E3
 	o := newOffices(t)
 	made := inside(t, o.copies(), o.box+".db")
 	o.goesOn()
-	states := map[string]string{ // and a number or a word that is none of them
-		"submissions.read": "2", "submissions.is_held": "3", "submissions.notified": "2", "submissions.unread_text": "2", "submissions.chat_notice": "3",
-		"waitlist_entries.confirm_owed": "2", "filter_rules.kind": "'zz'", "filter_rules.type": "'zz'", "broadcasts.status": "'zz'", "deliveries.status": "'zz'",
-	}
 	before, copies := o.everything(), dirstate.Of(t, o.backups)
-	taken, asked, stated := []string{}, 0, 0
-	tries := func(what, table, column, value string) {
-		t.Helper()
-		asked++
+	content, err := os.ReadFile(made)
+	o.must(err)
+	for of, value := range map[string]string{
+		"forms.spam_threshold": "'zz'", "submissions.spam_score": "1.5", "waitlist_entries.email": "x'00ff'",
+		"broadcasts.created_at": "'2027-02-31 25:00:00'", "submissions.is_held": "3",
+		"filter_rules.kind": "'zz'", "filter_rules.type": "'zz'", "broadcasts.status": "'zz'", "deliveries.status": "'zz'",
+	} {
+		table, column, _ := strings.Cut(of, ".")
 		given := filepath.Join(t.TempDir(), "given.db")
-		content, err := os.ReadFile(made)
-		o.must(err)
 		o.must(os.WriteFile(given, content, 0o600))
 		o.does(given, "PRAGMA foreign_keys = OFF; PRAGMA ignore_check_constraints = ON; UPDATE "+table+
 			" SET "+column+" = "+value+" WHERE rowid = (SELECT max(rowid) FROM "+table+")")
 		out, errOut, code := run("org", "restore", o.box, given)
-		if code == 0 {
-			taken = append(taken, table+"."+column+" with "+what)
-			return
+		if code != 1 || out != "" || strings.Count(errOut, "\n") != 1 || !strings.Contains(errOut, "damaged") {
+			t.Errorf("ORG-AC31 with %s in %s it ended with %d, %q and %q, want one line that it is damaged", value, of, code, out, errOut)
 		}
-		if out != "" || strings.Count(errOut, "\n") != 1 || !strings.Contains(errOut, "damaged") {
-			t.Errorf("ORG-AC31 with %s in %s.%s it says %q and %q, want one line that it is damaged", what, table, column, out, errOut)
-		}
-	}
-	for table := range comesBack {
-		for _, one := range strings.Fields(o.says(made, "SELECT name || ':' || upper(type) FROM pragma_table_info(?)", table)) {
-			column, kind, _ := strings.Cut(one, ":")
-			if table == "spam_signals" && column == "id" {
-				continue // the number of the row itself: SQLite takes no other
-			}
-			switch kind {
-			case "INTEGER":
-				tries("a word", table, column, "'zz'")
-				tries("half a number", table, column, "1.5")
-				tries("bytes", table, column, "x'00ff'")
-			case "TEXT":
-				tries("bytes", table, column, "x'00ff'")
-			case "DATETIME":
-				tries("a word", table, column, "'zz'")
-				tries("no such day", table, column, "'2027-02-31 25:00:00'")
-				tries("a number", table, column, "17")
-				tries("bytes", table, column, "x'00ff'")
-			default:
-				t.Errorf("%s.%s is of the type %s, and nothing is known of it here", table, column, kind)
-			}
-			if value, ok := states[table+"."+column]; ok {
-				stated++
-				tries("a state that there is not", table, column, value)
-			}
-		}
-	}
-	if len(taken) > 0 {
-		t.Fatalf("ORG-AC31 of %d copies with a wrong value %d were put back:\n%s", asked, len(taken), strings.Join(taken, "\n"))
-	}
-	if stated != len(states) || asked < 100 {
-		t.Errorf("of %d states %d were asked, and %d values in all", len(states), stated, asked)
 	}
 	if diff := o.changedSince(before); diff != "" || dirstate.Of(t, o.backups) != copies {
 		t.Errorf("ORG-AC31 those that were refused left something in %q, and changed:\n%s", o.inBackups(), diff)
