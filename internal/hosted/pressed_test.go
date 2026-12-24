@@ -13,12 +13,16 @@ import (
 )
 
 // leads sends what a button sends with the cookies the browser has, which stay as they are,
-// as for a second press before the first was answered, and fails unless it leads there.
+// as for a second press before the first was answered, and fails unless it leads there. To
+// "" is to nowhere, with a page that says why.
 func (x *tabs) leads(what, path string, form url.Values, to string) {
 	x.t.Helper()
 	w := x.sends("203.0.113.1", "POST", path, form)
 	if got := w.Header().Get("Location"); got != to {
 		x.t.Errorf("M6 %s leads to %q (%d), want %q", what, got, w.Code, to)
+	}
+	if to == "" && w.Code != http.StatusOK {
+		x.t.Errorf("M6 %s is answered %d, want a page: %.200q", what, w.Code, w.Body.String())
 	}
 }
 
@@ -80,7 +84,7 @@ func TestAButtonOfAnInviteLeadsOnTwice(t *testing.T) { // M6, ORG-AC11
 		}
 		x.leads("with the right one after five wrong", path, form, signInFirst)
 		x.later(time.Hour)
-		if code, _ := x.ask("POST", path, form); code != http.StatusNotFound && code != http.StatusOK || x.signedInNow() {
+		if code, _ := x.ask("POST", path, form); code != http.StatusOK || x.signedInNow() {
 			t.Errorf("M6 an hour later it answers %d, and somebody is signed in: %v", code, x.signedInNow())
 		}
 	})
@@ -100,7 +104,7 @@ func TestAButtonOfAnInviteLeadsOnTwice(t *testing.T) { // M6, ORG-AC11
 	})
 }
 
-func TestTheSameNameAtOnceMakesOne(t *testing.T) { // M6, ORG-AC35
+func TestTheSameNameAgainMakesOne(t *testing.T) { // M6, ORG-AC35
 	t.Parallel()
 	x := newTabs(t)
 	x.become(x.account("jon@people.example"))

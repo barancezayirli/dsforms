@@ -371,7 +371,7 @@ func (h *unheard) Write(b []byte) (int, error) {
 }
 
 // TestAPressThatNobodyReadsHoldsUpNobody: not another press of the same button, not one of
-// another invite, and not when what was sent is no invite at all.
+// another invite, and not when what was sent is no invite at all. The same for a new name.
 func TestAPressThatNobodyReadsHoldsUpNobody(t *testing.T) { // M6
 	t.Parallel()
 	h := theService(t, withContact)
@@ -380,7 +380,7 @@ func TestAPressThatNobodyReadsHoldsUpNobody(t *testing.T) { // M6
 	bensAt, bens := ben.fills(ben.opens(h.linkInto(h.acme, h.ben.Username)), "Join", nil)
 
 	const nobodys = 100 // more than any small number of turns that ids could share
-	answering, read := make(chan struct{}, nobodys+1), make(chan struct{})
+	answering, read := make(chan struct{}, nobodys+2), make(chan struct{})
 	var sent sync.WaitGroup
 	t.Cleanup(sent.Wait)
 	t.Cleanup(func() { close(read) }) // before the wait: the last cleanup runs first
@@ -393,12 +393,12 @@ func TestAPressThatNobodyReadsHoldsUpNobody(t *testing.T) { // M6
 		t.Helper()
 		support.Within(t, answersSoon, answering, what)
 	}
-	soon := func(what string, v *visitor, path string, form url.Values) {
+	soon := func(what string, v *visitor, path string, form url.Values, to string) {
 		t.Helper()
 		got := make(chan answer, 1)
 		sent.Go(func() { got <- v.post(path, form) })
-		if a := support.Within(t, answersSoon, got, what); a.to != homeOfAcme(h) {
-			t.Errorf("M6 %s leads to %q (%d): %.200q", what, a.to, a.status, a.reads())
+		if a := support.Within(t, answersSoon, got, what); a.to != to {
+			t.Errorf("M6 %s leads to %q (%d), want %q: %.200q", what, a.to, a.status, to, a.reads())
 		}
 	}
 
@@ -411,6 +411,11 @@ func TestAPressThatNobodyReadsHoldsUpNobody(t *testing.T) { // M6
 	early := jon.twin()
 	leave(jon, jonsAt, jons)
 	begun("the answer to a Join that nobody reads")
-	soon("the same button pressed again", early, jonsAt, jons)
-	soon("the Join of another invite", ben, bensAt, bens)
+	soon("the same button pressed again", early, jonsAt, jons, homeOfAcme(h))
+	soon("the Join of another invite", ben, bensAt, bens, homeOfAcme(h))
+
+	mia, name := h.as(h.mia, h.acme), url.Values{"name": {"Twice"}}
+	leave(mia, mia.root+"/admin/organizations/new", name)
+	begun("the answer to a new organization that nobody reads")
+	soon("the same name sent again", mia, mia.root+"/admin/organizations/new", name, rootOf(h.organizationNamed(h.mia.Username, "Twice"))+"/admin")
 }
