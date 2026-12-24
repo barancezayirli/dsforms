@@ -52,12 +52,18 @@ const (
 
 // deliveries are what a form has go out about a message that was just accepted: its
 // email and its webhook. Nothing here may block the response: a caller has them sent in
-// the background.
-func deliveries(work *underway.Work, ctx string, n Notifier, wh WebhookSender, form store.Form, sub store.Submission) (out []Outbound) {
+// the background. owe keeps the email owed where it can't be said whether it may go out.
+func deliveries(work *underway.Work, ctx string, n Notifier, wh WebhookSender, form store.Form, sub store.Submission, owe func(id string) error) (out []Outbound) {
 	for _, w := range ways(n, wh, form) {
 		if w.wanted {
 			send := func() {
-				if err := w.send(form, sub); err != nil {
+				switch err := w.send(form, sub); {
+				case err == nil, errors.Is(err, ErrLeftOut):
+				case errors.Is(err, ErrHeldBack):
+					if err := owe(sub.ID); err != nil {
+						log.Printf("%s: %v", ctx, err)
+					}
+				default:
 					logUnsent(work, w.kind, err, "%s: %s failed for submission %s: %s", ctx, w.called, sub.ID, work.Cleaned(err))
 				}
 			}
@@ -98,6 +104,7 @@ type SubmitStore interface {
 	GetForm(id string) (store.Form, error)
 	ListFilterRules() ([]screen.Rule, error)
 	TakeHeldSubmission(sub store.Submission, score, threshold int, signals []store.SpamSignal, a store.Allowance) (store.Outcome, error)
+	OweEmail(id string) error
 	TakeSubmission(sub store.Submission, a store.Allowance) (store.Outcome, error)
 }
 
@@ -349,7 +356,7 @@ func (h *SubmitHandler) Handle(w http.ResponseWriter, r *http.Request) {
 
 	// One that waits sends nothing: not sent is not lost, it is sent when it is let in.
 	if where == store.InInbox {
-		for _, out := range deliveries(h.Work, "submit: form "+formID, h.Notifier, h.Webhook, form, sub) {
+		for _, out := range deliveries(h.Work, "submit: form "+formID, h.Notifier, h.Webhook, form, sub, h.Store.OweEmail) {
 			h.Work.Go(out.Kind, out.Send)
 		}
 	}

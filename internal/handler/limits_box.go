@@ -183,7 +183,7 @@ type Released struct {
 func (a Asking) Released(r Released) map[string]any {
 	// One that begins to wait is kept into the next month (store.ReleaseHeld).
 	month := waitsFrom(r.Until).Format("January")
-	until := keptTo(r.Until)
+	until := KeptTo(r.Until)
 	if r.In > 0 {
 		title := Counted(r.In, "message", "messages") + " moved to the inbox, " + sender.Count(r.Waiting) + " " + noun(r.Waiting, "waits", "wait") + " for room"
 		return a.box(clockIcon, title, tookPlaces(r, month)+stillWaits(r)+" kept until "+until+".")
@@ -287,8 +287,32 @@ func inDays(days int) string {
 	return "in " + Counted(days, "day", "days")
 }
 
-// howMany is so many messages and sign-ups, in words.
-func howMany(messages, signUps int) string {
+// Waited is what waits, summed up.
+type Waited struct {
+	Messages, SignUps int
+	First             time.Time      // when the first of them is deleted
+	Months            map[string]int // how many of them began to wait in each plan.Month
+}
+
+// SumWaiting sums up the days of those that wait.
+func SumWaiting(days []store.WaitingDay) Waited {
+	sum := Waited{Months: map[string]int{}}
+	for _, day := range days {
+		if day.FormID != "" {
+			sum.Messages += day.Count
+		} else {
+			sum.SignUps += day.Count
+		}
+		if sum.First.IsZero() || day.Until.Before(sum.First) {
+			sum.First = day.Until
+		}
+		sum.Months[plan.Month(waitsFrom(day.Until))] += day.Count
+	}
+	return sum
+}
+
+// HowMany is so many messages and sign-ups, in words.
+func HowMany(messages, signUps int) string {
 	var said []string
 	if messages > 0 {
 		said = append(said, Counted(messages, "message", "messages"))
@@ -310,22 +334,12 @@ func noun(n int, one, many string) string {
 // Waits is the box of what waits, or nil where nothing does. It says first what becomes of
 // all that wait, then which are deleted first, then why they wait.
 func (a Asking) Waits(w WaitingNow) map[string]any {
-	var messages, signUps, old int
-	var first time.Time
-	months := map[string]bool{}
-	for _, day := range w.Days {
-		if day.FormID != "" {
-			messages += day.Count
-		} else {
-			signUps += day.Count
-		}
-		if first.IsZero() || day.Until.Before(first) {
-			first = day.Until
-		}
-		month := plan.Month(waitsFrom(day.Until))
-		months[month] = true
+	sum := SumWaiting(w.Days)
+	messages, signUps, first := sum.Messages, sum.SignUps, sum.First
+	old := 0
+	for month, n := range sum.Months {
 		if month < plan.Month(w.Now) {
-			old += day.Count
+			old += n
 		}
 	}
 	all := messages + signUps
@@ -345,9 +359,9 @@ func (a Asking) Waits(w WaitingNow) map[string]any {
 	case all == 1 && when != "":
 		said = append(said, it+" is deleted "+when+".")
 	case all == 1:
-		said = append(said, it+" is deleted on "+keptTo(first)+".")
+		said = append(said, it+" is deleted on "+KeptTo(first)+".")
 	case when == "":
-		said = append(said, "The first is deleted on "+keptTo(first)+".")
+		said = append(said, "The first is deleted on "+KeptTo(first)+".")
 	default:
 		var goMessages, goSignUps int
 		for _, day := range w.Days {
@@ -359,16 +373,16 @@ func (a Asking) Waits(w WaitingNow) map[string]any {
 				goSignUps += day.Count
 			}
 		}
-		said = append(said, howMany(goMessages, goSignUps)+" "+noun(goMessages+goSignUps, "is", "are")+" deleted "+when+".")
+		said = append(said, HowMany(goMessages, goSignUps)+" "+noun(goMessages+goSignUps, "is", "are")+" deleted "+when+".")
 	}
 
-	if why := a.why(months, w.Rooms); why != "" {
+	if why := a.why(sum.Months, w.Rooms); why != "" {
 		said = append(said, why)
 	}
 	if old > 0 {
 		said = append(said, "A new month does not free the old "+noun(old, "one", "ones")+".")
 	}
-	return a.box(clockIcon, howMany(messages, signUps)+" "+noun(all, "waits", "are waiting"), strings.Join(said, " "))
+	return a.box(clockIcon, HowMany(messages, signUps)+" "+noun(all, "waits", "are waiting"), strings.Join(said, " "))
 }
 
 // becomes is what happens to all that wait once there is room. mail says that the emails
@@ -398,7 +412,7 @@ func becomes(messages, signUps int, mail bool) []string {
 
 // why names, of each month in which one began to wait, the number that was used up, where
 // it was; rooms are those months that could be read.
-func (a Asking) why(months map[string]bool, rooms map[string]plan.Room) string {
+func (a Asking) why(months map[string]int, rooms map[string]plan.Room) string {
 	var used []string
 	none := false
 	for _, month := range slices.Sorted(maps.Keys(months)) {
@@ -474,7 +488,7 @@ func (b *Base) waitingRows(days []store.WaitingDay) (rows []WaitingRow) {
 	slices.SortStableFunc(days, func(x, y store.WaitingDay) int { return y.Came.Compare(x.Came) })
 	for _, day := range days {
 		rows = append(rows, WaitingRow{Came: day.Came.UTC().Format("January 2"), Many: Counted(day.Count, "message", "messages"),
-			Until: keptTo(day.Until), Soon: inDays(daysLeft(b.Plan.Now(), day.Until))})
+			Until: KeptTo(day.Until), Soon: inDays(daysLeft(b.Plan.Now(), day.Until))})
 	}
 	return rows
 }

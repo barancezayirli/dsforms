@@ -40,10 +40,10 @@ func (b *Base) cameIn(r *http.Request, formID, waitlistID string, missed func() 
 	if came.Many < 1 {
 		return nil, true
 	}
-	text := howMany(came.Many, 0) + " moved to your inbox."
+	text := HowMany(came.Many, 0) + " moved to your inbox."
 	switch {
 	case waitlistID != "":
-		text = howMany(0, came.Many) + " moved to your waitlist."
+		text = HowMany(0, came.Many) + " moved to your waitlist."
 	case now.Sub(came.Last) < onTheirWay && missed != nil && missed():
 		text += " The " + noun(came.Many, "email you missed is on its way", "emails you missed are on their way") + "."
 	}

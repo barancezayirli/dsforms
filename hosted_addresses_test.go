@@ -439,6 +439,7 @@ func TestEveryLineThatCanHoldAnAddressIsKnown(t *testing.T) { // ORG-AC34, decid
 		"internal/hosted/account.go ChangeEmail":               held,
 		"internal/webhook/webhook.go Try":                      held,
 		"internal/hosted/background.go confirm":                "the panic alone, by the id of the sign-up",
+		"internal/hosted/limit_mail.go tellLimit":              "by ids; Accounts.mail takes the addresses out, TestTheLogNamesAnOwnerByID",
 		"internal/handler/submit.go redirectTarget":            "the origin alone of where a form leads to",
 		"internal/handler/auth.go LoginSubmit":                 "what the data could not do; neither the name nor the password",
 		"internal/hosted/signup.go createAccount":              "what the data could not do; its email goes out in send",
