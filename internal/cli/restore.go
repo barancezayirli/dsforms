@@ -15,6 +15,7 @@ import (
 
 	"github.com/barancezayirli/formward/internal/backup"
 	"github.com/barancezayirli/formward/internal/orgs"
+	"github.com/barancezayirli/formward/internal/sender"
 	"github.com/barancezayirli/formward/internal/service"
 	"github.com/barancezayirli/formward/internal/sqlfile"
 	"github.com/barancezayirli/formward/internal/store"
@@ -62,8 +63,9 @@ type restoring struct {
 	dir, backups string
 	organization string
 
-	name  string      // the organization's, as its owner typed it
-	label store.Label // of the copy
+	name    string      // the organization's, as its owner typed it
+	label   store.Label // of the copy
+	inPlace bool        // the organization's database has the copy
 }
 
 func (r *restoring) run(given string) error {
@@ -212,15 +214,28 @@ func (r *restoring) into(staged string) (err error) {
 	}()
 	// One whose file is not there is made: that is also how a lost one is put back.
 	path := organizationFile(r.dir, r.organization)
+	made := false
 	switch _, err := os.Stat(path); {
 	case errors.Is(err, fs.ErrNotExist):
 		if err := open.Make(r.organization); err != nil {
 			return err
 		}
+		made = true
 	case err != nil:
 		return err
 	}
-	return open.Use(context.Background(), r.organization, func(o *orgs.Org) error { return r.replace(o.Store, staged) })
+	err = open.Use(context.Background(), r.organization, func(o *orgs.Org) error { return r.replace(o.Store, staged) })
+	if err == nil || !made || r.inPlace {
+		return err
+	}
+	// Left there, an empty one would read as an organization that has nothing.
+	closed := open.Close()
+	for _, ending := range sqlfile.Files() {
+		if removeErr := os.Remove(path + ending); removeErr != nil && !errors.Is(removeErr, fs.ErrNotExist) {
+			closed = errors.Join(closed, removeErr)
+		}
+	}
+	return errors.Join(err, closed)
 }
 
 // replace makes the one write into s, with what goes before and after it, and says what it did.
@@ -261,7 +276,7 @@ func (r *restoring) replace(s *store.Store, staged string) error {
 
 func (r *restoring) says(w *write, cut, wasMade bool) {
 	fmt.Fprintf(r.out, "Put back organization %s %q from its copy of %s UTC.\n", r.organization, r.name, r.label.Made.Format("2006-01-02 15:04"))
-	fmt.Fprintf(r.out, "%s and %s came back.\n", counted(w.holds.Forms, "form"), counted(w.holds.Messages, "message"))
+	fmt.Fprintf(r.out, "%s and %s came back.\n", sender.Counted(w.holds.Forms, "form", "forms"), sender.Counted(w.holds.Messages, "message", "messages"))
 	fmt.Fprintf(r.out, "What was there until now is in %s\n", w.kept)
 	switch {
 	case wasMade:
@@ -272,13 +287,6 @@ func (r *restoring) says(w *write, cut, wasMade bool) {
 	for _, a := range w.taken {
 		fmt.Fprintf(r.out, "The %s %s has no address any more: it is not this organization's now.\n", a.Of, a.ID)
 	}
-}
-
-func counted(n int, what string) string {
-	if n == 1 {
-		return "1 " + what
-	}
-	return fmt.Sprintf("%d %ss", n, what)
 }
 
 // write is the one write of a restore, and what belongs to it.
@@ -297,7 +305,6 @@ type write struct {
 	gone    []string
 	holds   store.Holds
 	taken   []service.Address
-	inPlace bool // the organization's database has the copy
 }
 
 // put is all that changes something: the organization's database in one write, and then

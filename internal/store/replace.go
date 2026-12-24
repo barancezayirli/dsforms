@@ -4,7 +4,6 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
-	"strings"
 
 	"github.com/barancezayirli/formward/internal/dbconn"
 	"github.com/barancezayirli/formward/internal/sqlfile"
@@ -199,7 +198,7 @@ func putIn(tx *sql.Tx, table string) error {
 		table).Scan(&columns); err != nil {
 		return err
 	}
-	list := "rowid, " + strings.TrimSpace(columns)
+	list := "rowid, " + columns
 	_, err := tx.Exec("INSERT INTO main." + table + " (" + list + ") SELECT " + list + " FROM other." + table)
 	return err
 }
