@@ -780,7 +780,8 @@ func (b *Background) wake(organization string) {
 // of it goes once it has nothing left to send.
 func (b *Background) StartSender(o *orgs.Org, w *broadcaster.Worker) {
 	id := o.ID
-	w.Turns, w.Store = b.turns, noting{w.Store, b, id, o.Work}
+	w.Turns, w.Store = b.turns, noting{w.Store, b, o}
+	o.WhenUsual(w.Notify)
 	w.May = func() (bool, error) {
 		err := b.mayMail(id, waitlistMail)
 		if err != nil {
@@ -812,23 +813,32 @@ func (b *Background) StartSender(o *orgs.Org, w *broadcaster.Worker) {
 // left to send.
 type noting struct {
 	broadcaster.Store
-	b            *Background
-	organization string
-	work         *underway.Work // of the organization, stopped when it is closed
+	b   *Background
+	org *orgs.Org
 }
 
 func (n noting) NextPendingDeliveries(limit int) ([]store.Delivery, error) {
 	// The note is read before the organization's own rows: one that is made from here
 	// on is another, and stays. One that was read while an email is being queued may be
 	// that email's, and stays too.
+	id := n.org.ID
 	n.b.mu.Lock()
-	looked := n.b.awaited[n.organization]
-	delete(n.b.awaited, n.organization)
+	looked := n.b.awaited[id]
+	delete(n.b.awaited, id)
 	n.b.mu.Unlock()
 	if looked != nil {
 		defer close(looked)
 	}
-	note, noted := n.b.readNote(n.organization)
+	// A list takes long to send, and a place of the work behind is for what is soon done:
+	// where it may not stay there is nothing to send, and the note stays for SendMail. Whoever
+	// waits for a place among those sending is not told: SendMail would come right back.
+	if !n.org.Stays() {
+		n.b.mu.Lock()
+		delete(n.b.sending, id)
+		n.b.mu.Unlock()
+		return nil, nil
+	}
+	note, noted := n.b.readNote(id)
 	all, err := n.Store.NextPendingDeliveries(limit)
 	switch {
 	case err != nil:
@@ -836,12 +846,12 @@ func (n noting) NextPendingDeliveries(limit int) ([]store.Delivery, error) {
 		n.b.mu.Lock()
 		// One whose organization is being closed sends nothing more, and is not
 		// counted.
-		if !n.work.Stopped() {
-			n.b.sending[n.organization] = true
+		if !n.org.Work.Stopped() {
+			n.b.sending[id] = true
 		}
 		n.b.mu.Unlock()
 	default:
-		n.b.nothingLeft(n.organization, note, noted)
+		n.b.nothingLeft(id, note, noted)
 	}
 	return all, err
 }

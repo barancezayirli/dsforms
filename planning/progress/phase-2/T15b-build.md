@@ -35,6 +35,6 @@ T2-same against 4bc36a6: 1511 answers, 0 not the same.
 - The round writes tallies by the hundred: `talliesAtOnce`, `service.Main.CopyTallies`.
 - `internal/hosted/background.go`, `mailNote`: what one organization's lock is for. `none` holds
   only while `Queue` is the one maker of notes (`MailDue`).
-- `haveLook` (background.go): an organization in a place behind closes when it is let go, so it is
-  held until its sender has looked.
+- A sender sends only where `orgs.Org.Stays`: a usual place, or `UseToStay`'s one place behind; and
+  `haveLook` holds that one until its sender has looked.
 - `go test -race ./internal/hosted` took 479 s here; no run from before to compare with.

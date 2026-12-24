@@ -74,6 +74,25 @@ type Org struct {
 
 	// Serves is what Ready made to answer for it.
 	Serves http.Handler
+
+	of *Orgs
+	in *held
+}
+
+// Stays says whether what goes on long may be begun in it now: it is in a usual place, or in
+// the one place of the work behind that UseToStay has. Once that is so it stays so.
+func (o *Org) Stays() bool {
+	o.of.mu.Lock()
+	defer o.of.mu.Unlock()
+	return !o.in.behind || o.in.stays
+}
+
+// WhenUsual has do called when the place of the work behind that it is in becomes a usual
+// one. do is called with the organizations locked: it must neither wait nor ask them anything.
+func (o *Org) WhenUsual(do func()) {
+	o.of.mu.Lock()
+	defer o.of.mu.Unlock()
+	o.in.usual = do
 }
 
 // Options is what an Orgs is made of.
@@ -125,6 +144,7 @@ type held struct {
 	// work behind, and stays says that UseToStay has a part in it.
 	behind, stays bool
 	works         int
+	usual         func() // Org.WhenUsual
 }
 
 // who is whoever uses an organization.
@@ -221,7 +241,8 @@ func (a *Orgs) UseBehind(ctx context.Context, id string, do func(*Org) error) er
 
 // UseToStay is UseBehind for what goes on in the organization long after do has returned,
 // such as a list of emails: of the places of the work behind it has one at a time, so that
-// the others stay for what is soon done.
+// the others stay for what is soon done. In one that other work has open in such a place it
+// is that one only while no other is: else Org.Stays says no, and nothing is to be begun.
 func (a *Orgs) UseToStay(ctx context.Context, id string, do func(*Org) error) error {
 	return a.use(ctx, id, aStaying, do)
 }
@@ -322,7 +343,7 @@ func (a *Orgs) joins(h *held, by who) {
 		}
 	default:
 		h.works++
-		if by == aStaying && h.behind && !h.stays {
+		if by == aStaying && h.behind && !h.stays && a.staying == 0 {
 			h.stays = true
 			a.staying++
 		}
@@ -339,6 +360,9 @@ func (a *Orgs) leavesBehind(h *held) {
 	if h.stays {
 		h.stays = false
 		a.staying--
+	}
+	if h.usual != nil {
+		h.usual()
 	}
 }
 
@@ -424,11 +448,11 @@ func (a *Orgs) open(id, path string, h *held) {
 		a.mu.Unlock()
 		close(h.ready)
 	}()
-	org, err = a.ready(id, path)
+	org, err = a.ready(id, path, h)
 }
 
 // ready is an organization whose database is open and up to date.
-func (a *Orgs) ready(id, path string) (_ *Org, err error) {
+func (a *Orgs) ready(id, path string, h *held) (_ *Org, err error) {
 	toMake := false
 	if a.o.ToMake != nil {
 		if toMake, err = a.o.ToMake(id); err != nil {
@@ -446,7 +470,7 @@ func (a *Orgs) ready(id, path string) (_ *Org, err error) {
 	}
 	s.DB().SetMaxOpenConns(a.o.Limits.Connections)
 	s.DB().SetMaxIdleConns(max(1, a.o.Limits.Kept))
-	org := &Org{ID: id, Store: s, Work: a.o.Work.Part()}
+	org := &Org{ID: id, Store: s, Work: a.o.Work.Part(), of: a, in: h}
 	s.Work = org.Work
 	ready := false
 	defer func() {
