@@ -207,9 +207,11 @@ func throughAStopAndAKill(t *testing.T, z size) {
 
 	c.owesARound(t)
 	c.starts(t)
+	most := c.watched(t)
 	wait := c.rush(t, aSeed(), each(z.each/5))
 	c.roundIsDone(t)
 	wait()
+	most().isWithin(t, z.usually, "beside the round after the kill")
 	c.saysNoTrouble(t, "beside the round after the kill")
 	c.stops(t, c.site, syscall.SIGTERM)
 	c.ends(t)
@@ -235,7 +237,7 @@ func TestANightInWhichSomeAreOverTheirLimit(t *testing.T) { // ORG-AC30, ORG-AC2
 }
 
 // Fifteen hundred are three times what may be open. With three thousand, which the round goes
-// through after the kill above, part six would not end within its ten minutes with room.
+// through after the kill above, GitHub's part would not end within its ten minutes with room.
 func TestSlow_ANightInWhichFiveHundredAreOverTheirLimit(t *testing.T) { // ORG-AC30, ORG-AC24, ORG-AC20, E12
 	z := usual
 	z.many = 1500
@@ -356,7 +358,7 @@ func TestARoundWhileVisitorsWriteOnASlowDisk(t *testing.T) { // ORG-AC30, E12
 }
 
 // A thousand is twice what may be open, so that each is closed for another. As for
-// the night above, three thousand would take too much of part six's ten minutes.
+// the night above, three thousand would take too much of the ten minutes of GitHub's part.
 func TestSlow_ARoundThroughAThousandOnASlowDisk(t *testing.T) { // ORG-AC30, E12
 	z := usual
 	z.many = 1000
