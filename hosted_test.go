@@ -144,6 +144,12 @@ func (h *hosted) starts(change func(*hostedDeps)) {
 	})
 }
 
+// allOn is a plan for so many forms and people and so many messages of a month, 14 days for a
+// held one, and with everything that is on or off on.
+func allOn(numbers, messages int) plan.Change {
+	return plan.Change{Forms: &numbers, Users: &numbers, Messages: &messages, HeldDays: ptrTo(14), Notices: ptrTo(true), WaitlistMail: ptrTo(true), Agents: ptrTo(true)}
+}
+
 // fillTwo makes the folder.
 func fillTwo(t *testing.T, dir string) (o two) {
 	t.Helper()
@@ -156,9 +162,7 @@ func fillTwo(t *testing.T, dir string) (o two) {
 	ok(os.Mkdir(dir, 0o700))
 	main, err := service.Open(dir)
 	ok(err)
-	numbers, days, yes, name := 100, 14, true, "The first one"
-	_, err = main.SetPlan("first", service.PlanChange{Name: &name, First: true, Change: plan.Change{Forms: &numbers, Users: &numbers,
-		Messages: &numbers, HeldDays: &days, Notices: &yes, WaitlistMail: &yes, Agents: &yes}})
+	_, err = main.SetPlan("first", service.PlanChange{Name: ptrTo("The first one"), First: true, Change: allOn(100, 100)})
 	ok(err)
 	person := func(name string) access.User {
 		u, err := main.CreateAccount(name+"@people.example", theirPassphrase, "2027-01")

@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/netip"
 	"net/url"
@@ -14,6 +15,7 @@ import (
 	"github.com/barancezayirli/formward/internal/ownprocess"
 	"github.com/barancezayirli/formward/internal/store"
 	"github.com/barancezayirli/formward/internal/webhook"
+	"github.com/barancezayirli/formward/testdata/upgrade/support"
 )
 
 // hostedSender is the sender of the hosted service, and the network it is in: a public
@@ -116,11 +118,7 @@ func TestAVisitorIsThankedWhenTheWebhookIsRefused(t *testing.T) { // ORG-AC28
 
 	// It is passed on after the visitor has the answer.
 	const failed = "webhook failed for submission"
-	for end := time.Now().Add(5 * time.Second); !strings.Contains(logged.String(), failed); time.Sleep(5 * time.Millisecond) {
-		if time.Now().After(end) {
-			t.Fatalf("ORG-AC28 the log did not say %q in 5 seconds, only %q", failed, logged.String())
-		}
-	}
+	support.Comes(t, fmt.Sprintf("the log to say %q (ORG-AC28)", failed), func() (any, bool) { now := logged.String(); return now, strings.Contains(now, failed) })
 	if strings.Contains(logged.String(), "inside.example") || strings.Contains(logged.String(), "10.0.0.5") {
 		t.Errorf("ORG-AC28 the log has the address: %q", logged)
 	}

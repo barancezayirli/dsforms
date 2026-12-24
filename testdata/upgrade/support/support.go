@@ -350,28 +350,43 @@ func AgainIfTaken(start func() (said string)) (said string) {
 // whatever else the computer does, and well below what the tests of a package may take.
 const Hangs = 3 * time.Minute
 
-// Until asks again and again until it holds, for a minute at most, and fails with
-// what it waited for and what it saw last.
+// Until asks at once and then again and again until it holds, for a minute at most, and
+// fails with what it waited for and what it saw last.
 func Until(what string, holds func() (ok bool, last string, err error)) error {
-	const limit = time.Minute
+	return until(time.Minute, what, holds)
+}
+
+func until(limit time.Duration, what string, holds func() (ok bool, last string, err error)) error {
 	deadline := time.After(limit)
-	again := time.NewTicker(20 * time.Millisecond)
-	defer again.Stop()
-	last := "nothing yet"
-	for {
+	for pause := time.Millisecond; ; pause = min(2*pause, 20*time.Millisecond) {
+		ok, last, err := holds()
+		if err != nil {
+			return fmt.Errorf("waiting for %s: %w", what, err)
+		}
+		if ok {
+			return nil
+		}
 		select {
 		case <-deadline:
 			return fmt.Errorf("waited %s for %s, last: %s", limit, what, last)
-		case <-again.C:
-			ok, saw, err := holds()
-			if err != nil {
-				return fmt.Errorf("waiting for %s: %w", what, err)
-			}
-			if ok {
-				return nil
-			}
-			last = saw
+		case <-time.After(pause):
 		}
+	}
+}
+
+// Comes waits for what has to come within the program, and fails the test when it does not.
+// saw is the last that was seen of it. It gives up before a write does that waits for its
+// turn, which is after 30 seconds: what a test holds up is still held up then.
+func Comes(t interface {
+	Helper()
+	Fatalf(format string, args ...any)
+}, what string, is func() (saw any, ok bool)) {
+	t.Helper()
+	if err := until(20*time.Second, what, func() (bool, string, error) {
+		saw, ok := is()
+		return ok, fmt.Sprint(saw), nil
+	}); err != nil {
+		t.Fatalf("%v", err)
 	}
 }
 

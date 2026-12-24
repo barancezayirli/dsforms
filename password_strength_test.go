@@ -191,37 +191,34 @@ func (p *program) launch(t *testing.T, args ...string) (site, said string, code 
 	t.Helper()
 	site, printed, ended := p.runs(t, args...)
 
-	const limit = time.Minute
-	deadline := time.After(limit)
-	again := time.NewTicker(20 * time.Millisecond)
-	defer again.Stop()
 	client := &http.Client{Timeout: 5 * time.Second}
-	last := "no answer yet"
-	for {
+	over := false
+	if err := support.Until(site+"/healthz to answer 200 or the program to end", func() (bool, string, error) {
 		select {
 		case <-ended:
-			p.printed = printed.String()
-			code, err := p.ended(0)
-			if err != nil {
-				t.Fatal(err)
-			}
-			return "", p.logged(), code
-		case <-deadline:
-			p.stop()
-			t.Fatalf("waited %s for %s/healthz to answer 200 or the program to end, last: %s\n%s", limit, site, last, p.logged())
-		case <-again.C:
-			resp, err := client.Get(site + "/healthz")
-			if err != nil {
-				last = err.Error()
-				continue
-			}
-			resp.Body.Close()
-			if resp.StatusCode == http.StatusOK {
-				return site, "", 0
-			}
-			last = resp.Status
+			over = true
+			return true, "", nil
+		default:
 		}
+		resp, err := client.Get(site + "/healthz")
+		if err != nil {
+			return false, err.Error(), nil
+		}
+		resp.Body.Close()
+		return resp.StatusCode == http.StatusOK, resp.Status, nil
+	}); err != nil {
+		p.stop()
+		t.Fatalf("%v\n%s", err, p.logged())
 	}
+	if !over {
+		return site, "", 0
+	}
+	p.printed = printed.String()
+	code, err := p.ended(0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return "", p.logged(), code
 }
 
 // runs begins a run of the program at an address of its own and waits for nothing.

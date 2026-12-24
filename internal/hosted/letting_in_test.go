@@ -12,6 +12,7 @@ import (
 	"testing/synctest"
 	"time"
 
+	"github.com/barancezayirli/formward/internal/hosted"
 	"github.com/barancezayirli/formward/internal/ownprocess"
 	"github.com/barancezayirli/formward/internal/plan"
 	"github.com/barancezayirli/formward/internal/service"
@@ -45,9 +46,8 @@ func waiting(t testing.TB, ids ...string) *folder {
 func TestMoreRoomLetsTheOldestInWithoutAPage(t *testing.T) { // ORG-AC20, ORG-R13, ORG-D4, E9
 	t.Parallel()
 	bigger := func(f *folder, m *service.Main, id string, messages int) error {
-		name, yes, some := "Bigger", true, 20
-		_, err := m.SetPlan(id, service.PlanChange{Name: &name, Change: plan.Change{Forms: &some, Users: &some, Messages: &messages,
-			HeldDays: &some, Notices: &yes, WaitlistMail: &yes, Agents: &yes}})
+		name := "Bigger"
+		_, err := m.SetPlan(id, service.PlanChange{Name: &name, Change: hosted.AllOn(20, 20, messages, 20)})
 		return err
 	}
 	for name, gives := range map[string]func(f *folder, m *service.Main) error{

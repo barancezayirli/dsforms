@@ -19,6 +19,7 @@ import (
 	"github.com/barancezayirli/formward/internal/roles"
 	"github.com/barancezayirli/formward/internal/screen"
 	"github.com/barancezayirli/formward/internal/store"
+	"github.com/barancezayirli/formward/testdata/upgrade/support"
 )
 
 // notAll is the warning over a page that could not read everything (design E9).
@@ -605,11 +606,7 @@ func closeAll(t *testing.T, s *store.Store) {
 	if err := s.Close(); err != nil {
 		t.Error(err)
 	}
-	for deadline := time.Now().Add(20 * time.Second); db.Stats().OpenConnections > 0; time.Sleep(time.Millisecond) {
-		if time.Now().After(deadline) {
-			t.Fatalf("20 seconds after the store was closed %d connections are open", db.Stats().OpenConnections)
-		}
-	}
+	support.Comes(t, "the connections of a closed store to end", func() (any, bool) { n := db.Stats().OpenConnections; return n, n == 0 })
 }
 
 func TestAPageOfManyFormsAsksNoMoreOfTheDatabase(t *testing.T) { // T7, across all forms

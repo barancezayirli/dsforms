@@ -10,6 +10,7 @@ import (
 	"github.com/barancezayirli/formward/internal/dbconn"
 	"github.com/barancezayirli/formward/internal/ownprocess"
 	"github.com/barancezayirli/formward/internal/underway"
+	"github.com/barancezayirli/formward/testdata/upgrade/support"
 )
 
 // lastUses are when the token and the app of an agent were last used.
@@ -30,7 +31,7 @@ func lastUses(t *testing.T, s *Accounts, user, token string) (byToken, byApp tim
 func touched(t *testing.T, s *Accounts, id string) {
 	t.Helper()
 	s.TouchAPITokenLater(id)
-	until(t, "the use of the token is recorded", func() (any, bool) {
+	support.Comes(t, "the use of the token to be recorded", func() (any, bool) {
 		var at any
 		if err := s.DB().QueryRow("SELECT last_used_at FROM api_tokens WHERE id = ?", id).Scan(&at); err != nil {
 			t.Fatal(err)
@@ -95,7 +96,7 @@ func TestClosingDoesNotWaitForALastUse(t *testing.T) {
 	s, takes := besideAnother(t)
 	turn := takes()
 	s.TouchAPITokenLater("laptop")
-	until(t, "the use has a connection, on which it waits", func() (any, bool) { n := s.db.Stats().InUse; return n, n == 1 })
+	support.Comes(t, "the use to have a connection, on which it waits", func() (any, bool) { n := s.db.Stats().InUse; return n, n == 1 })
 	closed := make(chan error, 1)
 	go func() { closed <- s.Close() }()
 	select {
