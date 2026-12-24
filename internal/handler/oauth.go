@@ -388,7 +388,7 @@ func (h *OAuthHandler) AuthorizeSubmit(w http.ResponseWriter, r *http.Request) {
 func (h *OAuthHandler) trustedClient(w http.ResponseWriter, clientID, redirectURI string) (access.OAuthClient, bool) {
 	client, err := h.Store.GetOAuthClient(clientID)
 	if errors.Is(err, store.ErrNotFound) {
-		h.renderFatal(w, "This client is not registered with this Formward.")
+		h.renderFatal(w, "This app is not registered with this Formward.")
 		return access.OAuthClient{}, false
 	}
 	if err != nil {
@@ -397,7 +397,7 @@ func (h *OAuthHandler) trustedClient(w http.ResponseWriter, clientID, redirectUR
 		return access.OAuthClient{}, false
 	}
 	if !oauth.MatchRedirectURI(client.RedirectURIs, redirectURI) {
-		h.renderFatal(w, "This request names a return address the client did not register.")
+		h.renderFatal(w, "This request names a return address the app did not register.")
 		return access.OAuthClient{}, false
 	}
 	return client, true
@@ -423,7 +423,7 @@ func (h *OAuthHandler) redirect(w http.ResponseWriter, r *http.Request, redirect
 	to, err := oauth.RedirectURL(redirectURI, params)
 	if err != nil {
 		log.Printf("oauth: a registered redirect URI does not parse: %q: %v", redirectURI, err)
-		h.renderFatal(w, "This client's return address is invalid.")
+		h.renderFatal(w, "This app's return address is invalid.")
 		return
 	}
 	http.Redirect(w, r, to, http.StatusFound)

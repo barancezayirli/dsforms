@@ -99,6 +99,7 @@ func TestEveryWebhookOfTheServiceIsGuarded(t *testing.T) { // ORG-AC28, ORG-R17
 	sendsAll := func(form, address, format string) (test told) {
 		t.Helper()
 		h.addsForm(h.acme, store.Form{ID: form, Name: "Contact", WebhookURL: address, WebhookFormat: format})
+		h.later(time.Minute) // an organization sends so many test messages in a minute
 		for _, ways := range webhookWays {
 			for way, goes := range ways {
 				visitor++

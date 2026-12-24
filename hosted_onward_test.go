@@ -97,7 +97,7 @@ var waysToOne = map[string]wayIn{
 		return v
 	}, signsUpAndNames},
 	"signing in and a name": {"jon@people.example", "Jon's", signedOut, func(h *hosted, _ *postbox.Box, v *visitor, a *app) answer {
-		in := v.press(v.lands(v.get(a.question)), "Log in", typing{"Email": h.jon.Username, "Password": theirPassphrase})
+		in := v.press(v.lands(v.get(a.question)), "Sign in", typing{"Email": h.jon.Username, "Password": theirPassphrase})
 		return v.names(v.lands(in), "Jon's")
 	}},
 	"a name alone": {"jon@people.example", "Jon's", func(h *hosted) *visitor { return h.as(h.jon, h.acme) }, func(_ *hosted, _ *postbox.Box, v *visitor, a *app) answer {
@@ -159,12 +159,18 @@ func TestAnAppsQuestionIsKeptOnTheWayToAnOrganization(t *testing.T) { // ORG-AC1
 // organizationOfAnother is a new one of jon.
 func (h *hosted) organizationOfAnother(t *testing.T) string {
 	t.Helper()
-	made, err := h.main.CreateOrganization("Of Jon", h.jon.ID)
+	return h.organizationOf(h.jon, "Of Jon")
+}
+
+// organizationOf is a new one that somebody makes, who has none of their own.
+func (h *hosted) organizationOf(who access.User, name string) string {
+	h.t.Helper()
+	made, err := h.main.CreateOrganization(name, who.ID)
 	if err != nil {
-		t.Fatal(err)
+		h.t.Fatal(err)
 	}
 	if err := h.orgs.Make(made.ID); err != nil {
-		t.Fatal(err)
+		h.t.Fatal(err)
 	}
 	return made.ID
 }
@@ -198,7 +204,7 @@ func TestAQuestionThatWasShownIsNotLedToAgain(t *testing.T) { // ORG-AC15
 
 	// Whoever signs in is led to it by the address, which is not a second time after it.
 	mia := h.browser()
-	in := mia.press(mia.lands(mia.get(first.question)), "Log in", typing{"Email": h.mia.Username, "Password": theirPassphrase})
+	in := mia.press(mia.lands(mia.get(first.question)), "Sign in", typing{"Email": h.mia.Username, "Password": theirPassphrase})
 	first.led(t, "signed in", in)
 	mia.askedBy(first)
 	home(t, "joining another after that", mia.joinsBy(mia.opens(h.linkInto(h.organizationNamed(h.jon.Username, "Jon's"), h.mia.Username))))
@@ -223,14 +229,14 @@ func TestAQuestionIsKeptOverAForgottenPassword(t *testing.T) { // ORG-AC15, ORG-
 			h, box := withMail(t)
 			a, v := h.app("Assistant"), h.browser()
 			signsIn := func(page answer) answer {
-				return v.press(page, "Log in", typing{"Email": h.ben.Username, "Password": hers})
+				return v.press(page, "Sign in", typing{"Email": h.ben.Username, "Password": hers})
 			}
 			page := must(t, v.lands(v.get(a.question)), http.StatusOK)
 			page = must(t, v.get(page.link(t, "Forgot your password?")), http.StatusOK)
 			v.lands(v.press(page, "Send the link", typing{"Email": h.ben.Username}))
 			done := v.resets(linkIn(t, mailTo(t, box, h.ben.Username, 1)), hers)
 			page = must(t, v.get(done.link(t, "Sign in")), http.StatusOK)
-			page = v.lands(v.press(page, "Log in", typing{"Email": h.ben.Username, "Password": theirPassphrase})) // the old one loses nothing
+			page = v.lands(v.press(page, "Sign in", typing{"Email": h.ben.Username, "Password": theirPassphrase})) // the old one loses nothing
 			a.led(t, "signed in with the new password", signsIn(page))
 			if shown {
 				h.sees(t, "let in after that", a.fetches(a.lets(v, h.box)).Access, h.box)
@@ -238,7 +244,7 @@ func TestAQuestionIsKeptOverAForgottenPassword(t *testing.T) { // ORG-AC15, ORG-
 
 			other := h.browser() // that no app asked
 			plain := other.signsIn(h.ben.Username, hers)
-			v.lands(v.press(v.lands(v.get("/admin")), "Log out", nil))
+			v.lands(v.press(v.lands(v.get("/admin")), "Sign out", nil))
 			if again := signsIn(must(t, v.get("/admin/login"), http.StatusOK)); again.to != plain.to {
 				t.Errorf("ORG-AC15 the next sign-in leads to %q, want %q as in any browser", again.to, plain.to)
 			}
@@ -547,7 +553,7 @@ func TestTwoTabsWithAQuestionAndAnInvite(t *testing.T) { // C1, ORG-AC15, ORG-AC
 		signIn := v.lands(v.get(a.question))
 		link := h.linkInto(h.acme, h.ben.Username)
 		v.opens(link)
-		in := v.press(signIn, "Log in", typing{"Email": h.ben.Username, "Password": theirPassphrase})
+		in := v.press(signIn, "Sign in", typing{"Email": h.ben.Username, "Password": theirPassphrase})
 		a.led(t, "signed in on the tab of the question", in)
 		v.lands(in)
 		home(t, "then the invite in the other", v.joinsBy(v.opens(link)))

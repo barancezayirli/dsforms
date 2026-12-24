@@ -64,7 +64,7 @@ func (a *Accounts) verifyEmail(link string) email {
 
 func (a *Accounts) accountAlready(to string) email {
 	return written("You have an account already", "You have an account already",
-		"Someone tried to create an account with "+to+". You have one, so nothing changed.", "Sign in", a.at(a.root+"/admin/login"),
+		"Someone tried to use "+to+" for an account. You have one already.", "Sign in", a.at(a.root+"/admin/login"),
 		`You forgot your password? Choose "Forgot your password?" on that page. It was not you? Then do nothing.`)
 }
 
@@ -100,5 +100,5 @@ func inviteLetter(by, organization string, role service.Role, url string) email 
 func (a *Accounts) addressChanged(now, before string) email {
 	return written("Your address was changed", "Your address was changed",
 		"You sign in with "+now+" from now on. This is the last email to "+before+".", "", "",
-		"It was not you? Then write to us at once, and reply to this email.")
+		"It was not you? Then write to "+a.Contact+" at once.")
 }

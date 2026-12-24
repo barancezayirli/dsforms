@@ -93,9 +93,12 @@ func mountMCP(r *chi.Mux, d serverDeps, base handler.Base) {
 		}
 		r.Use(bearerOnly(resourceMetadata(d.cfg), verifyMCPToken(tokens, guard, whoIs))...)
 		if d.member != nil {
+			// An agent of the hosted service has as long for what it sends as anybody, and its
+			// connection no limit once that is read, when net/http lifts it.
 			r.Use(planOfAgents(d.member))
+		} else {
+			r.Use(noHurry) // an agent's connection has no limit
 		}
-		r.Use(noHurry) // an agent's connection has no limit
 		handler.Open(r, agentsAsk).Handle("/mcp", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			agents().ServeHTTP(w, r)
 		}))

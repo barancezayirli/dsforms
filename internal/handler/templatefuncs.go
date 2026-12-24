@@ -64,6 +64,12 @@ func TemplateFuncs() template.FuncMap {
 		"preview":     sender.Preview,
 		"count":       sender.Count,
 		"minPassword": func() int { return access.MinPasswordLength },
+		"passwordHint": func() string {
+			return fmt.Sprintf("At least %d characters.", access.MinPasswordLength)
+		},
+		"tooManyTries":   func() string { return TooManyTries },
+		"signInTries":    func() int { return SignInTries },
+		"lockoutMinutes": func() int { return int(SignInLockout.Minutes()) },
 	}
 }
 

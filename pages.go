@@ -79,19 +79,20 @@ func parseTemplates() (map[string]*template.Template, error) {
 	return templates, nil
 }
 
-// asOnTheService gives the hosted service its own page of a failure: it is the one page that
-// is given no data that says whose program it is. The page is parsed anew, as a set that has
-// sent a page is not changed any more.
+// asOnTheService gives the hosted service its own pages of a failure and of what is not
+// there: they are given no data that says whose program it is. Each is parsed anew, as a set
+// that has sent a page is not changed any more.
 func asOnTheService(templates map[string]*template.Template) {
-	const page = "500.html"
 	funcs := handler.TemplateFuncs()
 	funcs["onService"] = func() bool { return true }
-	files := []string{"templates/" + page}
-	for _, p := range handler.TemplatePartials {
-		files = append(files, "templates/"+p)
+	for _, page := range []string{"404.html", "500.html"} {
+		files := []string{"templates/" + page}
+		for _, p := range handler.TemplatePartials {
+			files = append(files, "templates/"+p)
+		}
+		// It was parsed once already, by parseTemplates, so this can't fail.
+		templates[page] = template.Must(template.New(page).Funcs(funcs).ParseFS(templateFS, files...))
 	}
-	// It was parsed once already, by parseTemplates, so this can't fail.
-	templates[page] = template.Must(template.New(page).Funcs(funcs).ParseFS(templateFS, files...))
 }
 
 // assetVersion is a short content hash over every embedded static file. Pages

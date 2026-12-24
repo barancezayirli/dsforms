@@ -168,6 +168,15 @@ func TestAFormThatNeverWasOpensNothing(t *testing.T) { // ORG-AC19, E12
 	}
 }
 
+// inTheServicesWords is an install's page of what is not there, with what the service says there
+// (TestWhatIsNotThereOnTheService). Any other page is the same on both.
+func inTheServicesWords(a answer) answer {
+	if a.status == http.StatusNotFound {
+		a.body = strings.NewReplacer("or the form endpoint has been deleted", "or what was there has been deleted", "Back to the admin", "Back to Home").Replace(a.body)
+	}
+	return a
+}
+
 // TestThePublicPagesAreThoseOfAnInstall: what stands before every organization.
 func TestThePublicPagesAreThoseOfAnInstall(t *testing.T) { // ORG-AC29
 	t.Parallel()
@@ -176,7 +185,7 @@ func TestThePublicPagesAreThoseOfAnInstall(t *testing.T) { // ORG-AC29
 	for _, path := range []string{"/success", "/success?position=3", "/success?already=1", "/static/app.css", "/static/app.js", "/static/", "/static/nothing.css",
 		"/healthz", "/nothing", "/robots.txt", "/oauth/authorize", "/.well-known/oauth-authorization-server", "/mcp", "/f", "/o"} {
 		for _, method := range []string{"GET", "HEAD", "POST"} {
-			if is := sameAnswer(newVisitor(t, h).send(asBrowser(method, path)), newVisitor(t, install).send(asBrowser(method, path))); is != "" {
+			if is := sameAnswer(newVisitor(t, h).send(asBrowser(method, path)), inTheServicesWords(newVisitor(t, install).send(asBrowser(method, path)))); is != "" {
 				t.Errorf("ORG-AC29 %s %s: on the service and on an install: %s", method, path, is)
 			}
 		}

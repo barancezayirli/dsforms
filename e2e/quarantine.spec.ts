@@ -257,7 +257,7 @@ test.describe('in an app of its own', () => {
     await page.waitForURL((url) => url.pathname === '/admin/login');
     await page.getByLabel('Username').fill('admin');
     await page.getByLabel('Password').fill('admin');
-    await page.getByRole('button', { name: 'Log in' }).click();
+    await page.getByRole('button', { name: 'Sign in' }).click();
     await expect(panel(page).getByText(wrote(names[1]!))).toBeVisible();
   });
 

@@ -86,12 +86,12 @@ const (
 	maxLimit     = 100
 )
 
-// maxRequestBody bounds an incoming JSON-RPC message.
+// MaxRequestBody bounds an incoming JSON-RPC message.
 //
 // Set explicitly rather than left to the SDK default so this endpoint has one
 // owner for the limit: the router's global 64KB MaxBytesReader is skipped for
 // /mcp precisely so the two cannot disagree about which applies.
-const maxRequestBody = 1 << 20 // 1 MiB
+const MaxRequestBody = 1 << 20 // 1 MiB
 
 // Options are the instance-wide choices the tool surface honours.
 type Options struct {
@@ -276,7 +276,7 @@ func (s *Server) Handler() http.Handler {
 		// expire and to leak across tokens for no gain.
 		Stateless:           true,
 		JSONResponse:        true,
-		MaxRequestBodyBytes: maxRequestBody,
+		MaxRequestBodyBytes: MaxRequestBody,
 		// DNS-rebinding protection is deliberately left at the SDK default (on).
 	})
 }

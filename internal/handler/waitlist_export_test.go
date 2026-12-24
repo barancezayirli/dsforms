@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
+	"io"
 	"math/rand/v2"
 	"net/http"
 	"net/http/httptest"
@@ -101,7 +102,7 @@ func TestWriteCSVWritesEveryNameAndValueAsText(t *testing.T) {
 		"0b6f3c1e-8f57-4c0e-9d3b-2f1f5f0c7a11", "203.0.113.7", "::1", "ada@example.com", "true",
 	}
 	var out bytes.Buffer
-	if err := writeCSV(&out, given, [][]string{given, given}); err != nil {
+	if err := writes(&out, given, [][]string{given, given}); err != nil {
 		t.Fatal(err)
 	}
 	lines := readCSV(t, &out)
@@ -113,6 +114,11 @@ func TestWriteCSVWritesEveryNameAndValueAsText(t *testing.T) {
 			t.Errorf("F1-R1 %s is\n%q\nwant\n%q", where, lines[i], want)
 		}
 	}
+}
+
+// writes is writeCSV as these tests call it, with the whole table in hand.
+func writes(to io.Writer, header []string, rows [][]string) error {
+	return writeCSV(to, header, len(rows), slices.Values(rows))
 }
 
 // TestCSVSafe is F1-R1: what is written as text, and what stays as typed.
@@ -176,7 +182,7 @@ func TestAnExportHoldsNoFormulaHoweverItIsSplit(t *testing.T) {
 	check := func(table [][]string) {
 		t.Helper()
 		var file bytes.Buffer
-		if err := writeCSV(&file, table[0], table[1:]); err != nil {
+		if err := writes(&file, table[0], table[1:]); err != nil {
 			t.Fatal(err)
 		}
 		for _, separator := range []string{";", "\t"} {
@@ -297,7 +303,7 @@ func TestWriteCSVReportsATruncatedDownload(t *testing.T) {
 
 	t.Run("a writer that fails partway is reported", func(t *testing.T) {
 		t.Parallel()
-		err := writeCSV(&failAfter{n: 64}, header, rows)
+		err := writes(&failAfter{n: 64}, header, rows)
 		if err == nil {
 			t.Fatal("writeCSV reported success for a download that was cut short.\n" +
 				"The client keeps a truncated file and the server logs nothing, which " +
@@ -316,7 +322,7 @@ func TestWriteCSVReportsATruncatedDownload(t *testing.T) {
 
 	t.Run("a writer that fails immediately is reported", func(t *testing.T) {
 		t.Parallel()
-		if err := writeCSV(&failAfter{n: 0}, header, rows); err == nil {
+		if err := writes(&failAfter{n: 0}, header, rows); err == nil {
 			t.Error("writeCSV reported success having written nothing at all")
 		}
 	})
@@ -329,7 +335,7 @@ func TestWriteCSVReportsATruncatedDownload(t *testing.T) {
 		for i := range big {
 			big[i] = []string{fmt.Sprintf("id-%d", i), strings.Repeat("x", 64)}
 		}
-		err := writeCSV(&failAfter{n: 4096}, header, big)
+		err := writes(&failAfter{n: 4096}, header, big)
 		if err == nil {
 			t.Fatal("writeCSV reported success for a download cut short mid-stream")
 		}
@@ -341,7 +347,7 @@ func TestWriteCSVReportsATruncatedDownload(t *testing.T) {
 	t.Run("a healthy writer succeeds and writes every row", func(t *testing.T) {
 		t.Parallel()
 		var buf bytes.Buffer
-		if err := writeCSV(&buf, header, rows); err != nil {
+		if err := writes(&buf, header, rows); err != nil {
 			t.Fatalf("writeCSV: %v", err)
 		}
 		if got := strings.Count(strings.TrimSpace(buf.String()), "\n") + 1; got != len(rows)+1 {

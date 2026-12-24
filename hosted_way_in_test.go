@@ -375,7 +375,7 @@ func TestOldLinksLeadToTheOrganizationUsedLast(t *testing.T) { // ORG-R2, ORG-AC
 	page := jon.lands(jon.get("/admin"))
 	out := "Sign out"
 	if page.buttonOf(out) == nil {
-		out = "Log out"
+		out = "Sign out"
 	}
 	jon.press(page, out, nil)
 	if a := jon.get("/admin"); !strings.HasPrefix(a.to, "/admin/login") {

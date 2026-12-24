@@ -17,7 +17,7 @@ start until all of these are set, and it names everything that is missing at onc
 | `SMTP_HOST`, `SMTP_FROM` | The mail server and the sender: nobody can sign up without email. `SMTP_PORT`, `SMTP_USER` and `SMTP_PASS` as for an install |
 | `TERMS_URL`, `PRIVACY_URL` | The two pages somebody accepts at sign-up |
 | `TERMS_VERSION` | Which version of both that is, such as `2027-01`. It is kept with each account |
-| `CONTACT_EMAIL` | Where an owner writes who needs more than their plan has |
+| `CONTACT_EMAIL` | Where an owner writes who needs more than their plan has. The email to an old address, after an account got a new one, names it too |
 | `OWN_ADDRESSES` | The service's own public addresses and ranges, separated by commas. No webhook or chat notice goes there, nor to any private or local network |
 
 The other settings of an install hold too, but for `DIGEST_TO`, which is left out: it
@@ -26,8 +26,9 @@ would send what every organization holds to one address. Agents need `MCP_ENABLE
 
 ## The first start
 
-New organizations get the plan that is marked as the first one, so make it before
-anybody signs up. The numbers here are made up:
+New organizations get the plan that is marked as the first one. Until there is one, the
+sign-up page says that the service isn't open for new accounts yet, and it opens with
+the plan, without a restart. The numbers here are made up:
 
 ```bash
 formward plan set start name=Start forms=5 users=3 messages=500 held-days=14 \

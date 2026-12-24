@@ -1,12 +1,14 @@
 package main
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"math/rand/v2"
 	"net"
 	"net/http"
 	"net/url"
+	"regexp"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -31,8 +33,8 @@ func each(n int) func(int) bool { return func(i int) bool { return i < n } }
 func allPlain(int) string { return plain }
 
 // TestAFewOrganizationsAreAskedAtOnce and the slow one: random requests to more organizations
-// than may be open, and then as many posts that are sent slowly as hold more open than ever may
-// be.
+// than may be open, and then a mail server that takes its time: an organization whose email is
+// under way stays open, and messages come to more of them than ever may be.
 func TestAFewOrganizationsAreAskedAtOnce(t *testing.T) { // ORG-AC30, E12
 	t.Parallel()
 	areAskedAtOnce(t, little)
@@ -44,8 +46,8 @@ func TestSlow_ThreeThousandOrganizationsAreAskedAtOnce(t *testing.T) { // ORG-AC
 
 func areAskedAtOnce(t *testing.T, z size) {
 	c := z.crowdOf(t, allPlain)
-	box := postbox.Open(t)
-	c.mailing(box)
+	mails := heldUp(t)
+	c.mailing(mails.Box)
 	c.starts(t)
 	most := c.watched(t)
 	c.rush(t, aSeed(), each(z.each))()
@@ -55,118 +57,170 @@ func areAskedAtOnce(t *testing.T, z size) {
 	c.comesDown(t, "after the traffic")
 	most().isWithin(t, z.usually, fmt.Sprintf("with %d at once", z.atOnce))
 
-	// Others come as the slow ones end, and go on. They are fewer than may be open, so it goes
-	// back to that number, and does not wait for them to go.
+	// Others come as the mail server goes on, and stay. They are fewer than may be open, so it
+	// goes back to that number, and does not wait for them to go.
 	var over atomic.Bool
 	var others func()
-	c.isHeldOpen(t, func() { others = c.rush(t, aSeed(), func(int) bool { return !over.Load() }) })
-	c.comesDown(t, fmt.Sprintf("while %d visitors go on after the slow posts", z.atOnce))
+	c.isHeldOpen(t, mails, func() { others = c.rush(t, aSeed(), func(int) bool { return !over.Load() }) })
+	c.comesDown(t, fmt.Sprintf("while %d visitors go on after the emails", z.atOnce))
 	over.Store(true)
 	others()
-	c.saysNoTrouble(t, "after the slow posts")
+	c.saysNoTrouble(t, "after the emails")
 	c.stops(t, c.site, syscall.SIGTERM)
 	c.ends(t)
 	c.keptItsWord(t, false)
+	mails.eachCameOnce(t, z.most+z.most/10)
 }
 
-// isHeldOpen has a tenth more visitors begin a post than databases may ever be open, each to an
-// organization of its own. The most that may be get in, the others are told to come again, and
-// once those who are in send the rest each is thanked. meanwhile is called right before that.
-func (c *crowd) isHeldOpen(t *testing.T, meanwhile func()) {
+// slowMails is a mail server that says nothing to the emails about what was "said slowly" until it
+// is let go. The program waits minutes for that.
+type slowMails struct {
+	*postbox.Box
+	came  sync.Map // the words → a channel, closed when the email about them is there
+	letGo func()
+}
+
+var saidSlowly = regexp.MustCompile(`said slowly \d+\.`)
+
+func heldUp(t *testing.T) *slowMails {
+	g, s := newGate(t), &slowMails{}
+	s.letGo = g.letGo
+	s.Box = postbox.Open(t, &postbox.Box{Answer: func(m postbox.Mail) string {
+		if words := saidSlowly.FindString(m.Raw); words != "" {
+			s.about(words) <- struct{}{}
+			g.wait()
+		}
+		return ""
+	}})
+	return s
+}
+
+func (s *slowMails) about(words string) chan struct{} {
+	came, _ := s.came.LoadOrStore(words, make(chan struct{}, 2)) // it never waits to say so, also of a second one
+	return came.(chan struct{})
+}
+
+// eachCameOnce fails unless each of so many messages was told of in one email.
+func (s *slowMails) eachCameOnce(t *testing.T, want int) {
+	t.Helper()
+	got := map[string]int{}
+	for _, m := range s.Got() {
+		if words := saidSlowly.FindString(m.Raw); words != "" {
+			got[words]++
+		}
+	}
+	var bad []string
+	for words, n := range got {
+		if n != 1 {
+			bad = append(bad, fmt.Sprintf("%d emails about %q, want 1", n, words))
+		}
+	}
+	if few(t, "ORG-AC30 after the end", bad); len(got) != want {
+		t.Errorf("ORG-AC30 there are emails about %d messages, want %d", len(got), want)
+	}
+}
+
+// isHeldOpen has a message come to a tenth more organizations than may ever be open, whose
+// emails are held up. The most that may be get in and are thanked at once, and the others are told to
+// come again. They do: once the mail server goes on each of them is thanked too. meanwhile is
+// called right before that.
+func (c *crowd) isHeldOpen(t *testing.T, mails *slowMails, meanwhile func()) {
 	t.Helper()
 	type slow struct {
-		*begun
 		to     *crowded
 		words  string
 		in     bool
 		waited time.Duration
 	}
+	client := &http.Client{Timeout: hangs, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+		Transport: &http.Transport{DisableKeepAlives: true, DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) { return c.comes(ctx) }}}
 	all := make([]*slow, c.most+c.most/10)
-	// All are in before the first of them asks, so that they do ask at once.
-	conns := make([]net.Conn, len(all))
-	for n := range conns {
-		conn, err := c.comes(t.Context())
-		if err != nil {
-			t.Fatalf("connection %d: %v", n, err)
-		}
-		t.Cleanup(func() { conn.Close() })
-		conns[n] = conn
-	}
 	for n := range all {
-		it := &slow{to: c.all[n], words: fmt.Sprintf("said slowly %d", n)}
-		it.begun = asksOn(t, conns[n], c.site, "/f/"+it.to.mark+"-f2", urlencoded, url.Values{"message": {it.words}}.Encode(),
-			"X-Forwarded-For: "+c.address(), "Connection: close", "Expect: 100-continue")
-		c.sent[it.words] = it.to
-		all[n] = it
+		all[n] = &slow{to: c.all[n], words: fmt.Sprintf("said slowly %d.", n)}
+		c.sent[all[n].words] = all[n].to
 	}
-	together := func(do func(*slow)) {
-		var wait sync.WaitGroup
-		for _, it := range all {
-			wait.Go(func() { do(it) })
+	// As many come at once as the mail server can have at its door, for the same reason: one who
+	// is thanked makes room when their email is there. Those who are refused fill it as well.
+	door := make(chan struct{}, atTheDoor)
+	together := func(which []*slow, do func(*slow)) (wait func()) {
+		var done sync.WaitGroup
+		for _, it := range which {
+			done.Go(func() {
+				door <- struct{}{}
+				defer func() { <-door }()
+				do(it)
+			})
 		}
-		wait.Wait()
+		return done.Wait
 	}
-	began := time.Now()
-	together(func(it *slow) {
-		// That the program asks for the body is that the database is open for it.
-		status, said, err := it.hears(hangs)
-		it.waited = time.Since(began)
-		switch {
-		case err == nil && status == http.StatusContinue:
-			it.in = true
-			it.sendsHalf(t)
-		case err == nil && status == http.StatusServiceUnavailable:
-			c.notes(func() { c.refused[it.words] = true })
-		default:
-			c.wrong("a slow post to %s is answered %d %q, %v after %v", it.to.mark, status, said, err, it.waited)
+	asks := func(it *slow) isTold {
+		began := time.Now()
+		a := c.asks(client, "POST", "/f/"+it.to.mark+"-f1", url.Values{"message": {it.words}}, map[string]string{"Accept": "application/json"})
+		it.in, it.waited = a.status == http.StatusOK, time.Since(began)
+		c.notes(func() { c.thanked[it.words], c.refused[it.words] = it.in, a.status == http.StatusServiceUnavailable })
+		if !it.in && a.status != http.StatusServiceUnavailable {
+			c.wrong("a message to %s is answered %d %q, %v after %v", it.to.mark, a.status, a.body, a.err, it.waited)
 		}
-	})
+		return a
+	}
+	peak := c.watched(t)
+	together(all, func(it *slow) {
+		if asks(it); !it.in {
+			return
+		}
+		select {
+		case <-mails.about(it.words):
+		case <-time.After(hangs):
+			c.wrong("%s was thanked, and %v later there is no email about it", it.to.mark, hangs)
+		}
+	})()
 	var in, out []*slow
 	var longest time.Duration
 	for _, it := range all {
 		if longest = max(longest, it.waited); it.in {
 			in = append(in, it)
-		} else {
-			out = append(out, it)
+		} else if out = append(out, it); it.waited < time.Second { // which both programs give everybody at least
+			t.Errorf("E12 a message to %s is refused after %v, and has not waited for a place", it.to.mark, it.waited)
 		}
 	}
 	u, err := c.uses()
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Logf("%d slow posts got in and %d were refused, the longest wait %v", len(in), len(out), longest)
-	u.isWithin(t, c.atMost, "with as many held open as may be")
+	t.Logf("%d messages got in and %d were refused, the longest wait %v", len(in), len(out), longest)
 	if len(in) != c.most || u.open != c.most {
-		t.Errorf("E12 %d slow posts got in and %d databases are open, want %d of both", len(in), u.open, c.most)
+		t.Errorf("E12 %d messages got in and %d databases are open, want %d of both", len(in), u.open, c.most)
 	}
 
 	// One that is open answers meanwhile, and whoever comes for another is told in a page.
-	client := &http.Client{Timeout: hangs, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	if len(in) > 0 && len(out) > 0 {
 		words := "said to one that is open"
 		c.sent[words] = in[0].to
 		person := map[string]string{"Accept": "text/html"}
-		if a := c.asks(client, "POST", "/f/"+in[0].to.mark+"-f1", url.Values{"message": {words}}, person); a.status != http.StatusFound {
+		if a := c.asks(client, "POST", "/f/"+in[0].to.mark+"-f2", url.Values{"message": {words}}, person); a.status != http.StatusFound {
 			t.Errorf("ORG-AC30 with as many open as may be, one that is open answers %d %.200q, %v", a.status, a.body, a.err)
 		}
 		c.thanked[words] = true
-		if a := c.asks(client, "POST", "/f/"+out[0].to.mark+"-f1", url.Values{"message": {"said in vain"}}, person); a.status != http.StatusServiceUnavailable ||
+		if a := c.asks(client, "POST", "/f/"+out[0].to.mark+"-f2", url.Values{"message": {"said in vain"}}, person); a.status != http.StatusServiceUnavailable ||
 			a.again == "" || !strings.Contains(a.body, "try again") {
 			t.Errorf("E12 with as many open as may be, another is answered %d %.200q (Retry-After %q), %v; want that they try again", a.status, a.body, a.again, a.err)
 		}
 	}
-	meanwhile()
-	together(func(it *slow) {
-		if !it.in {
-			return
+	most := peak()
+	if most.isWithin(t, c.atMost, "with as many held open as may be"); most.open > c.most {
+		t.Errorf("E12 %d databases were open at one moment, want at most %d", most.open, c.most)
+	}
+	wait := together(out, func(it *slow) {
+		for end := time.Now().Add(support.Hangs); !it.in; {
+			if a := asks(it); a.status != http.StatusOK && (a.status != http.StatusServiceUnavailable || time.Now().After(end)) {
+				c.wrong("%s, which came again, has no place by now: %d, %v", it.to.mark, a.status, a.err)
+				return
+			}
 		}
-		it.sendsTheRest(t)
-		if status, said, err := it.hears(hangs); status != http.StatusOK {
-			c.wrong("the rest of a slow post to %s is answered %d %q, %v", it.to.mark, status, said, err)
-			return
-		}
-		c.notes(func() { c.thanked[it.words] = true })
 	})
+	meanwhile()
+	mails.letGo()
+	wait()
 }
 
 // TestAFewOrganizationsThroughAStopAndAKill and the slow one: the program is stopped while

@@ -1,14 +1,16 @@
 {{template "bare-start" (dict "Title" "Create your account — Formward" "AssetVer" .AssetVer "Brand" true)}}
 <form class="card" method="POST" action="/signup">
+  {{if .Again}}<input type="hidden" name="again" value="1">{{end}}
   <h1>Create your account</h1>
   {{$email := ""}}{{$password := ""}}{{$terms := ""}}{{$atEmail := true}}{{$atPassword := false}}{{$atTerms := false}}
   {{with .Mistakes}}{{$email = .At "email"}}{{$password = .At "password"}}{{$terms = .At "terms"}}
     {{$atEmail = .FirstOrNone "email"}}{{$atPassword = .First "password"}}{{$atTerms = .First "terms"}}
   {{end}}
   {{with .Error}}{{template "notice" (dict "Kind" "error" "Text" .)}}{{end}}
+  {{if .Again}}{{template "notice" (dict "Kind" "info" "Text" "Fill this in again with the same email, and we send you a new link.")}}{{end}}
   <div>
     {{template "field" (dict "Name" "email" "Label" "Email" "Type" "email" "Value" .Email "Required" true "Autofocus" $atEmail "Autocomplete" "email" "Error" $email)}}
-    {{$hint := print "At least " minPassword " characters."}}{{if $password}}{{$hint = ""}}{{end}}
+    {{$hint := passwordHint}}{{if $password}}{{$hint = ""}}{{end}}
     {{template "field" (dict "Name" "password" "Label" "Password" "Type" "password" "Required" true "Autofocus" $atPassword "Autocomplete" "new-password" "Hint" $hint "Error" $password)}}
     {{template "field" (dict "Name" "terms" "Type" "tick" "Words" .Terms "Value" .Ticked "Required" true "Autofocus" $atTerms "Error" $terms)}}
   </div>

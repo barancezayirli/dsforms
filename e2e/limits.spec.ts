@@ -28,7 +28,7 @@ test('ORG-AC19: the page of a form says how many wait, and shows none of them', 
   expect(await writes(page, hosted.url, 'One that waits', 2), 'the next visitor is answered as the last one').toBe(last);
   await page.goto(hosted.at('Acme', '/admin/forms/acme-form'));
   await expect(messages(page)).toHaveCount(3); // two that were there, and the last
-  await expect(notices(page)).toHaveText(/^\s*1 message waits[\s\S]*\u2068Acme\u2069 used its 1 message of [A-Z][a-z]+\./);
+  await expect(notices(page)).toHaveText(/^\s*1 message waits[\s\S]*\u2068Acme\u2069 used its 1 submission of [A-Z][a-z]+\./);
   await asksUs(notices(page));
   await expect(mark(page)).toHaveAttribute('href', '#ph-clock');
   await expect(page.locator('body')).not.toContainText('One that waits');

@@ -376,7 +376,7 @@ func TestWhenThePlanCantBeReadHowManyWaitIsStillSaid(t *testing.T) { // ORG-AC20
 		thanked(t, "a message", writes(t, h, n, "/f/zz-acme-f", chrome, fmt.Sprintf("name=zz-%d&message=hello+%d", n, n)))
 	}
 	mia := h.as(h.mia, h.acme)
-	plainly(mia.at("/forms/zz-acme-f")).saysAll(t, "ORG-AC20", "Acme zz-acme used its 1 message of")
+	plainly(mia.at("/forms/zz-acme-f")).saysAll(t, "ORG-AC20", "Acme zz-acme used its 1 submission of")
 	h.settled()
 	session := mia.cookie("formward_session")
 	q, still := dbfail.Watch(t, h.main.DB()), 0
@@ -490,6 +490,9 @@ func TestAFormAsksForItsNewsAlone(t *testing.T) { // ORG-AC20
 	h.sendsNoMore(h.acme)
 	h.in(h.acme, func(s *store.Store) {
 		main, own := dbfail.Watch(t, h.main.DB()), dbfail.Watch(t, s.DB())
+		// What a page notes in the background is none of what it asks, and comes when it likes.
+		main.OfTheRequestAlone()
+		own.OfTheRequestAlone()
 		asks := func(path string) (ofMain, ofOwn int, a answer) {
 			ofOwn = own.During(nil, func() { ofMain = main.During(nil, func() { a = must(t, mia.get(path), http.StatusOK) }) })
 			return ofMain, ofOwn, a
@@ -497,9 +500,11 @@ func TestAFormAsksForItsNewsAlone(t *testing.T) { // ORG-AC20
 		_, _, a := asks(form)
 		a.saysAll(t, "ORG-AC20", "1 message moved to your inbox. The email you missed is on its way.")
 		usual, _, _ := asks(forms) // who asks and what they may do, as on every page
+		usually := main.Who()
 		// Its own: the form, its messages, three counts, how many wait, the menu, and what came in.
 		if ofMain, ofOwn, _ := asks(form); ofMain != usual || ofOwn > 8 {
-			t.Errorf("ORG-AC20 where nothing came in, a form asks the main database %d questions and its own %d, want %d and 8 at most", ofMain, ofOwn, usual)
+			t.Errorf("ORG-AC20 where nothing came in, a form asks the main database %d questions and its own %d, want %d and 8 at most\nthe main database is asked by\n%s\nas usual by\n%s\nand its own by\n%s",
+				ofMain, ofOwn, usual, strings.Join(main.Who(), "\n"), strings.Join(usually, "\n"), strings.Join(own.Who(), "\n"))
 		}
 	})
 }

@@ -313,13 +313,7 @@ func begins(t *testing.T, site, path, kind, body string, headers ...string) *beg
 // asks sends the headers of a post and nothing of its body.
 func asks(t *testing.T, site, path, kind, body string, headers ...string) *begun {
 	t.Helper()
-	return asksOn(t, dial(t, site), site, path, kind, body, headers...)
-}
-
-// asksOn is asks on a connection that is there.
-func asksOn(t *testing.T, conn net.Conn, site, path, kind, body string, headers ...string) *begun {
-	t.Helper()
-	b := newBegun(conn)
+	b := newBegun(dial(t, site))
 	b.rest = body
 	head := []string{"POST " + path + " HTTP/1.1", "Host: " + strings.TrimPrefix(site, "http://"), "Content-Type: " + kind,
 		fmt.Sprintf("Content-Length: %d", len(body)), "Accept: application/json, text/event-stream"}

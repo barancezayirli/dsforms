@@ -67,7 +67,7 @@ func TestUpdatePasswordMismatch(t *testing.T) {
 	if w.Code != http.StatusOK {
 		t.Errorf("status = %d, want 200", w.Code)
 	}
-	if body := w.Body.String(); !strings.Contains(body, "do not match") {
+	if body := w.Body.String(); !strings.Contains(body, "The two passwords are not the same.") {
 		t.Errorf("page did not report mismatched passwords; got:\n%s", body)
 	}
 }

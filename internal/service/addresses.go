@@ -2,6 +2,7 @@ package service
 
 import (
 	"database/sql"
+	"errors"
 	"fmt"
 	"time"
 
@@ -69,20 +70,56 @@ func (m *Main) AddressGone(organization, id string) error {
 	return nil
 }
 
-// AddressLost is AddressGone for one that was found to lead nowhere. stillLost looks once
-// more with the turn to write taken: an organization may have been put back since the
-// first look, and the form that is there again keeps its address.
+// AddressLost is AddressGone for one that was found to lead nowhere. It notes that first
+// and then has stillLost look once more, without the turn to write, which every
+// organization waits for: an organization may have been put back since the first look, and
+// the form that is there again keeps its address. A restore notes its addresses before it
+// writes the form, so whenever it comes, it or this look has the last word. Where the look
+// fails nothing is taken from the address.
 func (m *Main) AddressLost(organization, id string, stillLost func() (bool, error)) error {
-	err := m.write(func(tx *sql.Tx) error {
-		lost, err := stillLost()
-		if err != nil || !lost {
-			return err
+	res, err := m.db.Exec("UPDATE addresses SET gone = 1 WHERE id = ? AND organization_id = ? AND gone = 0", id, organization)
+	if err == nil {
+		var noted int64
+		if noted, err = res.RowsAffected(); err == nil && noted == 0 {
+			// It is gone already, or it is no address of the organization.
+			var there int
+			err = m.db.QueryRow("SELECT 1 FROM addresses WHERE id = ? AND organization_id = ?", id, organization).Scan(&there)
+			if err == nil {
+				return nil
+			}
 		}
-		res, err := tx.Exec("UPDATE addresses SET gone = 1 WHERE id = ? AND organization_id = ?", id, organization)
-		return changed(res, err, ErrNotFound)
-	})
+	}
 	if err != nil {
 		return fmt.Errorf("address lost: %w", err)
+	}
+	lost, err := stillLost()
+	if err == nil && lost {
+		return nil
+	}
+	if _, back := m.db.Exec("UPDATE addresses SET gone = 0 WHERE id = ? AND organization_id = ?", id, organization); back != nil {
+		err = errors.Join(err, back)
+	}
+	if err != nil {
+		return fmt.Errorf("address lost: %w", err)
+	}
+	return nil
+}
+
+// GoneAddresses is the ids of an organization's addresses that count as gone.
+func (m *Main) GoneAddresses(organization string) ([]string, error) {
+	out, err := all(m.db, func(sc dbconn.RowScanner) (id string, err error) { return id, sc.Scan(&id) },
+		"SELECT id FROM addresses WHERE organization_id = ? AND gone = 1 ORDER BY added_at, id", organization)
+	if err != nil {
+		return nil, fmt.Errorf("list gone addresses: %w", err)
+	}
+	return out, nil
+}
+
+// AddressFound takes back that an address is gone: what it is of is there. One that is no
+// longer the organization's is left as it is.
+func (m *Main) AddressFound(organization, id string) error {
+	if _, err := m.db.Exec("UPDATE addresses SET gone = 0 WHERE id = ? AND organization_id = ?", id, organization); err != nil {
+		return fmt.Errorf("address found: %w", err)
 	}
 	return nil
 }

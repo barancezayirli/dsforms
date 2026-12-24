@@ -62,6 +62,8 @@ type serverDeps struct {
 	// install, and what the plan of the organization says on hosted. Whoever makes the program
 	// says which: without it nothing may be let in as if there were no limit.
 	limits handler.Limits
+	// mayTest is handler.AdminHandler.MayTest.
+	mayTest func() string
 	// member says of an organization of the hosted service what its pages and its agents
 	// ask: who the organization is, and what a person may do in it now. nil on an install.
 	member organizationMember
@@ -180,7 +182,7 @@ func routes(d serverDeps) *chi.Mux {
 	limiter := ratelimit.NewLimiter(d.cfg.RateBurst, d.cfg.RatePerMinute, time.Now)
 	limiter.StartCleanup(d.work, 10*time.Minute, 30*time.Minute)
 
-	loginGuard := ratelimit.NewLoginGuard(5, 15*time.Minute, time.Now)
+	loginGuard := ratelimit.NewLoginGuard(handler.SignInTries, handler.SignInLockout, time.Now)
 	loginGuard.StartCleanup(d.work, 30*time.Minute, 30*time.Minute)
 
 	// Every admin handler shares the same secret, templates and shell state, so
@@ -234,7 +236,8 @@ func routes(d serverDeps) *chi.Mux {
 		RetentionDays:    int(quarantineRetention / (24 * time.Hour)),
 		DefaultThreshold: d.cfg.SpamThreshold,
 	}
-	adminHandler := &handler.AdminHandler{Base: base, Store: d.store, Limits: d.limits, Webhook: d.webhook, DefaultThreshold: d.cfg.SpamThreshold}
+	adminHandler := &handler.AdminHandler{Base: base, Store: d.store, Limits: d.limits, Webhook: d.webhook, DefaultThreshold: d.cfg.SpamThreshold,
+		MayTest: d.mayTest}
 	usersHandler := &handler.UsersHandler{Base: base, Store: d.store}
 	var account accountPages
 	if d.account != nil {

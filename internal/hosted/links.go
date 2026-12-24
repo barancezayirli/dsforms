@@ -84,7 +84,7 @@ func (a *Accounts) tooOld(w http.ResponseWriter, what service.LinkFor, status in
 		d.Words = []handler.Piece{{Text: "It worked for 1 hour, and only once."}}
 		d.Link, d.LinkText = "/forgot", "Ask for a new link"
 	default:
-		d.Words = []handler.Piece{{Text: "It worked for 24 hours, and only once."}}
+		d.Words = []handler.Piece{{Text: "It worked for 24 hours, and only once. To try again, change your email under Your account."}}
 		d.Link, d.LinkText = a.root+"/admin/login", "Sign in"
 	}
 	a.state(w, status, d)

@@ -13,7 +13,7 @@ export async function signIn(page: Page, { username = 'admin', password = 'admin
   await page.getByLabel('Password').fill(password);
   const [answer] = await Promise.all([
     page.waitForResponse((r) => r.request().method() === 'POST' && new URL(r.url()).pathname === '/admin/login'),
-    page.getByRole('button', { name: 'Log in' }).click(),
+    page.getByRole('button', { name: 'Sign in' }).click(),
   ]);
   const to = answer.headers()['location'];
   if (answer.status() !== 302 || !to || to.startsWith('/admin/login')) {

@@ -12,10 +12,10 @@ type Words = string | ((d: Seeded) => string);
  * that have another way; `onlyOnAPhone` are those that a wider screen has no use for.
  */
 export const today: Record<string, { words: Words[]; controls: string[]; headings?: string[]; notOnAPhone?: string[]; onlyOnAPhone?: string[] }> = {
-  'sign in': { words: [], controls: ['Username', 'Password', 'Log in'] },
-  'sign in, refused': { words: ['Invalid username or password.'], controls: ['Username', 'Password', 'Log in'] },
-  'sign in, after a sign-out that did not finish': { words: ['could not be ended on the server', 'change your password'], controls: ['Username', 'Password', 'Log in'] },
-  'sign in, after a password change': { words: ['Your password was changed. Sign in with the new one.'], controls: ['Username', 'Password', 'Log in'] }, // F2-R3, new since
+  'sign in': { words: [], controls: ['Username', 'Password', 'Sign in'] },
+  'sign in, refused': { words: ['Invalid username or password.'], controls: ['Username', 'Password', 'Sign in'] },
+  'sign in, after a sign-out that did not finish': { words: ['could not be ended on the server', 'change your password'], controls: ['Username', 'Password', 'Sign in'] },
+  'sign in, after a password change': { words: ['Your password was changed. Sign in with the new one.'], controls: ['Username', 'Password', 'Sign in'] }, // F2-R3, new since
   'thank you': { words: ['came through'], controls: [] },
   'not found': { words: [], controls: ['Back to'] },
 

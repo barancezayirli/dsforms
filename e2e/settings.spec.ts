@@ -32,7 +32,7 @@ test.describe('on a phone', () => {
 for (const [name, path, fill, button, first, says] of [
   ['a new waitlist', '/admin/waitlists/new', { Name: '   ', 'Page after joining': 'shop.example/joined' }, 'Create waitlist', 'Name', ['Type a name.', 'Redirect must be a full http(s) URL']],
   ['a new user', '/admin/users/new', { 'User name': 'admin', Password: 'short', 'The same password again': 'short' }, 'Add user', 'User name', ['There is already a user with this name.', 'Too short.']],
-  ['a new password', '/admin/account', { 'Current password': 'wrong', 'New password': 'short', 'The same password again': 'other' }, 'Save password', 'Current password', ['This is not your current password.', 'Too short.', 'Passwords do not match.']],
+  ['a new password', '/admin/account', { 'Current password': 'wrong', 'New password': 'short', 'The same password again': 'other' }, 'Save password', 'Current password', ['This is not your current password.', 'Too short.', 'The two passwords are not the same.']],
 ] as const) {
   test(`GRD-AC27, GRD-AC28: ${name} with mistakes: all are said at once, and the first has the focus`, async ({ page }) => {
     await page.setViewportSize(phone);

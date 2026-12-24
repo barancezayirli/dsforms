@@ -30,35 +30,64 @@ func (a *Accounts) noMore(w http.ResponseWriter) {
 		Words: []handler.Piece{{Text: "An invite works once and for 7 days. Ask whoever invited you for a new one."}}})
 }
 
-// inviteSent is the last sending of an invite to an address.
-type inviteSent struct {
+// emailSent is the last sending of an email whose outcome a later page tells.
+type emailSent struct {
+	to     string
 	failed bool
-	until  time.Time // of the invite it was for
+	until  time.Time // as long as it is worth telling
 }
 
-// sendInvite sends the email of an invite after the answer, and keeps for the page of the
-// members whether it went out.
-func (a *Accounts) sendInvite(organization, id, to string, e email) {
-	key := organization + "\x00" + countedAs(to)
-	mine := &inviteSent{until: a.Now().Add(inviteLife)}
+// sendKept sends an email after the answer, and keeps under key whether it went out. A later
+// one under the same key takes its place, and what becomes of the earlier is told no more.
+// done is closed once that is known.
+func (a *Accounts) sendKept(key, to string, until time.Time, send func() error) (done <-chan struct{}) {
+	mine, over := &emailSent{to: to, until: until}, make(chan struct{})
 	a.mu.Lock()
-	a.sent[key] = mine // a later one takes its place, and what becomes of this is told no more
+	a.sent[key] = mine
 	a.mu.Unlock()
 	a.Work.Go("email", func() {
-		if err := a.mail(to, e, "invite "+id); err != nil {
-			log.Printf("the email of an invite was not sent: %v", err)
+		defer close(over)
+		if err := send(); err != nil {
 			a.mu.Lock()
 			defer a.mu.Unlock()
 			mine.failed = true
 		}
 	})
+	return over
+}
+
+// couldNotSend says the address of the email under key, where it could not be sent. With
+// once it is told this time and no more.
+func (a *Accounts) couldNotSend(key string, once bool) (to string, failed bool) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	one := a.sent[key]
+	if one == nil || !one.failed {
+		return "", false
+	}
+	if once {
+		delete(a.sent, key)
+	}
+	return one.to, true
+}
+
+func sentKey(organization, to string) string { return organization + "\x00" + countedAs(to) }
+
+// sendInvite sends the email of an invite after the answer, and keeps for the page of the
+// members whether it went out.
+func (a *Accounts) sendInvite(organization, id, to string, e email) {
+	a.sendKept(sentKey(organization, to), to, a.Now().Add(inviteLife), func() error {
+		err := a.mail(to, e, "invite "+id)
+		if err != nil {
+			log.Printf("the email of an invite was not sent: %v", err)
+		}
+		return err
+	})
 }
 
 func (a *Accounts) inviteFailed(organization, to string) bool {
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	one := a.sent[organization+"\x00"+countedAs(to)]
-	return one != nil && one.failed
+	_, failed := a.couldNotSend(sentKey(organization, to), false)
+	return failed
 }
 
 // keepInvite takes the secret of a link out of its address. It looks nothing up, so that
@@ -347,7 +376,7 @@ func (a *Accounts) joinAnew(w http.ResponseWriter, r *http.Request, o opened) {
 		wrong = append(wrong, handler.Mistake{Field: "password", Text: problem})
 	}
 	if !ticked {
-		wrong = append(wrong, handler.Mistake{Field: "terms", Text: "Accept the terms to go on."})
+		wrong = append(wrong, handler.Mistake{Field: "terms", Text: acceptTheTerms})
 	}
 	if len(wrong) > 0 {
 		a.showInvite(w, r, o, ticked, wrong)

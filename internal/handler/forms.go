@@ -523,6 +523,18 @@ func (h *AdminHandler) TestWebhook(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if h.MayTest != nil {
+		if refusal := h.MayTest(); refusal != "" {
+			if page {
+				h.tell(w, "error", refusal)
+				http.Redirect(w, r, h.Root+"/admin/forms/"+form.ID+"/edit", http.StatusSeeOther)
+				return
+			}
+			answer(http.StatusTooManyRequests, false, refusal)
+			return
+		}
+	}
+
 	reason, sentOn := h.tryWebhook(form)
 	ok := reason == ""
 	message := "Failed: " + reason
