@@ -77,6 +77,10 @@ type Base struct {
 	// none.
 	Team Team
 
+	// Plan is what the plan of the organization is asked, on the hosted service: nil on
+	// an install, which has no limit.
+	Plan PlanAsked
+
 	// Switching fills the menu that changes between organizations. An install has none.
 	Switching Switching
 

@@ -1,9 +1,12 @@
 {{template "base" .}}
 
 {{define "content"}}
-{{template "page-head" (dict "Title" "New form" "Text" "A name and a notify address is all it needs.")}}
+{{$text := "A name and a notify address is all it needs."}}{{if .NoFields}}{{$text = ""}}{{end}}
+{{template "page-head" (dict "Title" "New form" "Text" $text)}}
 
-<form class="stack narrow" method="POST" action="{{$.Root}}/admin/forms/new">
+{{with .Box}}<div class="narrow">{{template "notice" .}}</div>{{end}}
+
+{{if not .NoFields}}<form class="stack narrow" method="POST" action="{{$.Root}}/admin/forms/new">
   <div class="card">
     {{template "field" (dict "Name" "name" "Label" "Name" "Value" .Form.Name "Required" true "Autofocus" .NameFocus "Placeholder" "Contact form" "Error" (.At "name"))}}
     {{template "field" (dict "Name" "email_to" "Label" "Notify address" "Type" "email" "Value" .Form.EmailTo "Placeholder" "you@example.com" "Hint" "Leave empty to store submissions without emailing anyone.")}}
@@ -18,5 +21,5 @@
     </button>
     <a class="btn btn-secondary" href="{{$.Root}}/admin/forms">Cancel</a>
   </div>
-</form>
+</form>{{end}}
 {{end}}

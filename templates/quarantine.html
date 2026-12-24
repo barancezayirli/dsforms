@@ -51,8 +51,7 @@
   </div>
 
   {{if .Hidden -}}
-  <div class="card-kicker">{{.HiddenTitle}}</div>
-  {{template "notice" (dict "Kind" "info" "Icon" "lock-key" "Text" .HiddenText)}}
+  {{template "notice" $.HiddenBox}}
   {{- else -}}
   <div class="card-kicker">what they wrote</div>
   {{template "message-fields" .Written}}
@@ -145,6 +144,8 @@
   </form>
   {{end}}
 </div>
+
+{{with .Box}}{{template "notice" .}}{{end}}
 
 {{if .Rows}}
 <div class="number-strip number-strip-3">

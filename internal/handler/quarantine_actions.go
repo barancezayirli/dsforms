@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/barancezayirli/formward/internal/access"
+	"github.com/barancezayirli/formward/internal/plan"
 	"github.com/barancezayirli/formward/internal/roles"
 	"github.com/barancezayirli/formward/internal/sender"
 	"github.com/barancezayirli/formward/internal/store"
@@ -169,7 +170,7 @@ func (h *QuarantineHandler) Restore(w http.ResponseWriter, r *http.Request) {
 		h.backToMessage(w, r, id)
 		return
 	case out.Waiting > 0:
-		h.tell(w, waitingNotice, waitsForRoom(out.Waiting, "message", "messages")+". It is kept until "+keptTo(out.Until)+".")
+		h.tellWaiting(w, out, 0, 0)
 	default:
 		msg := "Restored to " + forms[out.In[0].FormID].Name + " as unread."
 		if len(send) > 0 {
@@ -238,10 +239,11 @@ func (h *QuarantineHandler) restoreAll(w http.ResponseWriter, ids []string) {
 			said = append(said, "Notifications that were held back are on their way.")
 		}
 	}
-	kind := "success"
 	if out.Waiting > 0 {
-		said, kind = append(said, waitingAfter(out.Waiting, done > 0, out.Until)), waitingNotice
+		h.tellWaiting(w, out, len(sends), failed)
+		return
 	}
+	kind := "success"
 	if failed > 0 {
 		kind = "error"
 		said = append(said, plural(failed, "submission")+" could not be restored.")
@@ -252,17 +254,53 @@ func (h *QuarantineHandler) restoreAll(w http.ResponseWriter, ids []string) {
 	h.tell(w, kind, strings.Join(said, " "))
 }
 
-// waitingAfter says how many of those given back wait, beside others that went in or not.
-func waitingAfter(n int, others bool, until time.Time) string {
-	one, many := "submission", "submissions"
-	if others {
-		one, many = "other", "others"
+// tellWaiting leaves what became of a "Not spam" that found no room for all, for the list:
+// its numbers, of which the page makes the box (releasedBox).
+func (h *QuarantineHandler) tellWaiting(w http.ResponseWriter, out store.Released, sends, failed int) {
+	h.tell(w, waitingNotice, fmt.Sprintf("%d %d %d %d %d", len(out.In), out.Waiting, sends, failed, out.Until.Unix()))
+}
+
+// releasedBox is the box of what tellWaiting left, and whether all that it says could be read.
+func (h *QuarantineHandler) releasedBox(r *http.Request, told string) (box map[string]any, whole bool) {
+	var released Released
+	var sends, failed int
+	var until int64
+	if _, err := fmt.Sscan(told, &released.In, &released.Waiting, &sends, &failed, &until); err != nil {
+		log.Printf("quarantine: released: %v", err)
+		return nil, false
 	}
-	kept := " and are kept until "
-	if n == 1 {
-		kept = " and is kept until "
+	released.Until = time.Unix(until, 0).UTC()
+	whole = true
+	if !isNil(h.Plan) {
+		room, err := h.Plan.Room(plan.Messages)
+		if whole = !logged("quarantine: released: the plan", err); whole {
+			released.Of, released.Known = room.Of, true
+		}
 	}
-	return waitsForRoom(n, one, many) + kept + keptTo(until) + "."
+	a, err := h.asking(r)
+	whole = !logged("quarantine: released: whom to ask", err) && whole
+	box = a.Released(released)
+	// What else happened is told in the same box, after what it says.
+	said := ""
+	switch {
+	case sends > 0 && released.In == 1:
+		said = "Its notification is on its way."
+	case sends > 0:
+		said = "Notifications that were held back are on their way."
+	}
+	if failed > 0 {
+		box["Kind"] = "error"
+		said = strings.TrimSpace(said + " " + plural(failed, "submission") + " could not be restored.")
+	}
+	if said != "" {
+		text, _ := box["Text"].(string)
+		if words, ok := box["Words"].([]Piece); ok { // the sentence that asks comes last
+			box["Words"] = append(words, Piece{Text: " " + said})
+		} else {
+			box["Text"] = text + " " + said
+		}
+	}
+	return box, whole
 }
 
 // keptTo is the day, in UTC, until which something that waits is kept.

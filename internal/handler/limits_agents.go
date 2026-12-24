@@ -36,18 +36,9 @@ func agentsBox(plan AgentsPlan, changesThePlan bool) (limitBox, error) {
 	if err != nil || in {
 		return nil, err
 	}
-	const does = " to let an agent read, sort and set up your forms."
-	const title = "Agents are not in your plan"
-	if changesThePlan {
-		return MoreBox("robot", title, "Upgrade"+does, more.Contact), nil
-	}
-	who := ", the owner,"
-	if len(more.Owners) > 1 {
-		who = ", an owner,"
-	}
-	box := limitBox(MoreBox("robot", title, "Ask ", "")) // with no button: it is not theirs to ask
-	box["Words"] = append(named(more.Owners, " or "), Piece{Text: who + " to upgrade" + does})
-	return box, nil
+	const does = "With agents in your plan you can let an agent read, sort and set up your forms."
+	asking := Asking{More: more, Changes: changesThePlan}
+	return asking.box("robot", "Agents are not in your plan", does), nil
 }
 
 // NamedInWords is named for a sentence that is made in Go.

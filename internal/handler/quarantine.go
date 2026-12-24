@@ -6,6 +6,7 @@ import (
 	"log"
 	"net/http"
 	"strconv"
+	"time"
 
 	"github.com/barancezayirli/formward/internal/access"
 	"github.com/barancezayirli/formward/internal/plan"
@@ -41,6 +42,7 @@ type QuarantineStore interface {
 	MarkNotified(id string) error
 	ReleaseHeld(ids []string, a store.Allowance) (store.Released, error)
 	SubmissionSignals(submissionID string) ([]store.SpamSignal, error)
+	Tally(month string) (store.Tally, error)
 }
 
 // QuarantineHandler serves the spam review queue and the filter rules screen.
@@ -99,12 +101,6 @@ func (r heldRow) FromWhole() string {
 // hiddenSender stands where a sender who can't be read would.
 const hiddenSender = "Hidden sender"
 
-// HiddenTitle heads what is said in place of a held message over the allowance.
-func (r heldRow) HiddenTitle() string { return "Text and sender are hidden" }
-
-// HiddenText is said in place of what a held message over the allowance says.
-func (r heldRow) HiddenText() string { return plan.HiddenWhy }
-
 // Written is what the person sent, for the part that also shows an accepted
 // message.
 func (r heldRow) Written() writtenFields {
@@ -142,8 +138,10 @@ func (h heldRow) Rules() []string {
 
 type quarantineData struct {
 	PageData
-	Rows     []heldRow
-	Selected *heldRow
+	Box       map[string]any // what the last "Not spam" left to wait
+	HiddenBox map[string]any // in place of the open message, where it can't be read
+	Rows      []heldRow
+	Selected  *heldRow
 	// Gone is set when the address names a message that is no longer held.
 	Gone bool
 	// Returns says that "Not spam" puts the open message back in its form now.
@@ -451,6 +449,14 @@ func (h *QuarantineHandler) Page(w http.ResponseWriter, r *http.Request) {
 		Fragment:          fragment,
 	}
 	data.FocusElsewhere = focus != ""
+	if data.Flash != nil && data.Flash.Type == waitingNotice {
+		box, whole := h.releasedBox(r, data.Flash.Message)
+		if box != nil {
+			box["Focus"] = !data.FocusElsewhere
+		}
+		data.Box, data.Flash = box, nil
+		data.Degraded = data.Degraded || !whole
+	}
 	// Per-row degradation is right for a single unreadable breakdown, but the
 	// page still owes an aggregate signal — a queue where every Form column has
 	// fallen back to a raw id is the "reads like a fresh install" shape.
@@ -475,6 +481,12 @@ func (h *QuarantineHandler) Page(w http.ResponseWriter, r *http.Request) {
 		data.MeterPercent = min(100, Percent(selected.SpamScore, data.MeterMax))
 	}
 
+	if selected != nil && selected.Hidden {
+		box, whole := h.hiddenBox(r, selected.QuarantinedSince(), retention, retentionKnown)
+		data.HiddenBox = box
+		data.Degraded = data.Degraded || !whole
+	}
+
 	// The panel promises what "Not spam" does only while it is so.
 	if selected != nil && !selected.Hidden {
 		returns, err := h.Store.GoesIn(selected.ID, h.Limits.Allowance())
@@ -491,6 +503,19 @@ func (h *QuarantineHandler) Page(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	h.Render(w, "quarantine.html", data)
+}
+
+// hiddenBox is what is said in place of a message that was held at since and can't be read,
+// and whether all of it could be read.
+func (h *QuarantineHandler) hiddenBox(r *http.Request, since time.Time, days int, known bool) (box map[string]any, whole bool) {
+	tally, err := h.Store.Tally(plan.Month(since))
+	whole = !logged("quarantine: held of a month", err)
+	if !known {
+		days = 0
+	}
+	a, err := h.asking(r)
+	whole = !logged("quarantine: whom to ask", err) && whole
+	return a.Hidden(since, tally.Held, days), whole
 }
 
 // row is a held message as whoever sent r is shown it.

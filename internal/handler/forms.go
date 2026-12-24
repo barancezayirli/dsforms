@@ -13,6 +13,7 @@ import (
 
 	"github.com/barancezayirli/formward/internal/access"
 	"github.com/barancezayirli/formward/internal/plan"
+	"github.com/barancezayirli/formward/internal/roles"
 	"github.com/barancezayirli/formward/internal/screen"
 	"github.com/barancezayirli/formward/internal/sender"
 	"github.com/barancezayirli/formward/internal/store"
@@ -38,6 +39,7 @@ type dashboardData struct {
 	TotalForms  int
 	TotalUnread figure
 	TotalAll    figure
+	Box         map[string]any // the plan has no room for another form
 }
 
 // Line is what stands beside the title of the forms.
@@ -69,6 +71,9 @@ type formNewData struct {
 	mistakes
 	Form    store.Form
 	Formats []option
+	Box     map[string]any // the plan has no room for it
+	// NoFields says that there is nothing to fill in.
+	NoFields bool
 }
 
 // NameFocus says whether the focus starts on the name: on a new page, and when
@@ -210,12 +215,28 @@ func (h *AdminHandler) Dashboard(w http.ResponseWriter, r *http.Request) {
 	if !statsRead {
 		data.TotalUnread = unknownFigure
 	}
+	data.Box, data.Degraded = h.noRoomForForm(r, data.Degraded)
 	h.Render(w, "dashboard.html", data)
 }
 
 // NewFormPage renders the new form creation page.
 func (h *AdminHandler) NewFormPage(w http.ResponseWriter, r *http.Request) {
-	h.newForm(w, r, store.Form{}, nil)
+	data := h.formNew(w, r, store.Form{}, nil)
+	// Where no form fits there is nothing to fill in: the box stands alone.
+	data.Box, data.Degraded = h.noRoomForForm(r, data.Degraded)
+	data.NoFields = data.Box != nil
+	h.Render(w, "form_new.html", data)
+}
+
+// noRoomForForm is the box that stands in place of the ways to a new form, or nil: where
+// there is room, for whoever may make none, and where the plan can't be read, which makes the
+// page degraded. Make asks again at the press.
+func (h *AdminHandler) noRoomForForm(r *http.Request, degraded bool) (map[string]any, bool) {
+	if !h.Can(r, roles.Forms) {
+		return nil, degraded
+	}
+	box, err := h.noRoom(r, plan.Forms)
+	return box, logged("forms: the plan", err) || degraded
 }
 
 // newForm renders the creation page with what was typed.
@@ -319,8 +340,9 @@ func (h *AdminHandler) CreateForm(w http.ResponseWriter, r *http.Request) {
 	case errors.As(err, &full):
 		// What was typed stays on the page.
 		data := h.formNew(w, r, typed, nil)
-		data.Flash = newFlash("error", "Nothing was made. Your plan has "+plural(full.Room.Of, "form")+
-			", and you have "+sender.Count(full.Room.Used)+".")
+		a, err := h.asking(r)
+		data.Degraded = logged("create form: whom to ask", err) || data.Degraded
+		data.Box = a.Reached(full.Room)
 		h.Render(w, "form_new.html", data)
 		return
 	case err != nil:

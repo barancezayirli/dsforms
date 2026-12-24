@@ -43,21 +43,16 @@ func inOrder(a, b service.Membership) int {
 }
 
 // noPlace is the box that stands in place of an invite, or nil where there is one.
-func (o *Organization) noPlace() (map[string]any, error) {
-	usage, err := o.Main.Usage(o.ID)
+func (o *Organization) noPlace(r *http.Request) (map[string]any, error) {
+	room, err := roomOf(o.Main, o.ID, plan.Users)
+	if err != nil || !room.Full() {
+		return nil, err
+	}
+	more, err := moreOf(o.Main, o.ID, o.Accounts.Contact)
 	if err != nil {
 		return nil, err
 	}
-	may, err := o.Main.InForce(o.ID)
-	if err != nil {
-		return nil, err
-	}
-	room := may.Room(plan.Users, usage)
-	if !room.Full() {
-		return nil, nil
-	}
-	title := "You use " + sender.Count(room.Used) + " of " + sender.Count(room.Of) + " users"
-	return handler.MoreBox("users", title, "No place is free for another one. Nothing changes for you.", o.Accounts.Contact), nil
+	return handler.Asking{More: more, Changes: o.Can(r, roles.ChangePlan)}.Reached(room), nil
 }
 
 // invitedAgo says on which day an invite was sent.
@@ -95,7 +90,7 @@ func (o *Organization) Members(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	slices.SortStableFunc(all, inOrder)
-	box, err := o.noPlace()
+	box, err := o.noPlace(r)
 	if err != nil {
 		o.broke(w, err)
 		return
@@ -162,7 +157,7 @@ func (o *Organization) InvitePage(w http.ResponseWriter, r *http.Request) {
 }
 
 func (o *Organization) invitePage(w http.ResponseWriter, r *http.Request, f inviteForm) {
-	box, err := o.noPlace()
+	box, err := o.noPlace(r)
 	if err != nil {
 		o.broke(w, err)
 		return
@@ -220,7 +215,7 @@ func (o *Organization) SendInvite(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// Where no place is left nothing is asked of the counts.
-	box, err := o.noPlace()
+	box, err := o.noPlace(r)
 	if err != nil {
 		o.broke(w, err)
 		return
@@ -286,7 +281,8 @@ func (o *Organization) InviteAgain(w http.ResponseWriter, r *http.Request) {
 	case refused != "":
 		o.back(w, r, o.Root+"/admin/members", "error", refused)
 	case full:
-		o.back(w, r, o.Root+"/admin/members", "error", "No place is free for another one.")
+		// The page of the members says that no place is left, in the box of every limit.
+		http.Redirect(w, r, o.Root+"/admin/members", http.StatusSeeOther)
 	default:
 		o.back(w, r, o.Root+"/admin/members", "success", "Invite sent to "+handler.Isolate(one.Email)+".")
 	}

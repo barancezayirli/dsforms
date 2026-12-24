@@ -96,6 +96,7 @@ type organizationMember interface {
 	// What its pages of tokens and of approving an app ask, and whose marks may be read.
 	handler.OrganizationTokens
 	handler.Approving
+	handler.PlanAsked
 	Marks(userID string) (store.Marks, error)
 }
 
@@ -188,7 +189,7 @@ func routes(d serverDeps) *chi.Mux {
 		Marks:     marksOf(d.member),
 	}
 	if d.member != nil {
-		base.Team, base.Switching = d.member, d.member
+		base.Team, base.Switching, base.Plan = d.member, d.member, d.member
 	}
 
 	// public is base for what answers outside the pages of the app, whose error

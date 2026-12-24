@@ -277,7 +277,9 @@ func TestNotSpamSaysHowManyWaitAndUntilWhen(t *testing.T) { // ORG-AC21, ORG-AC2
 				box := notice(t, page, "wait")
 				ofWaiting(t, box)
 				box.asksUs(t, "limit.release", true)
-				box.saysAll(t, "limit.release", "Acme zz-acme")
+				if tc.places == 0 { // as drawn: where some went in, the box names no organization
+					box.saysAll(t, "limit.release", "Acme zz-acme")
+				}
 				if n := strings.Count(notices(page), "|"); n > 0 {
 					t.Errorf("ORG-AC21 %s: beside that box there are %d more", how, n)
 				}
