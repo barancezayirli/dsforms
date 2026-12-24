@@ -127,7 +127,9 @@ What batch 2 left out (spec organizations, D18). Until there are payments, a lim
 | `org.leave` | Leave an organization | the question, as the only owner, done | hosted | new | F30 |
 | `limit.waiting.waitlist` | Sign-ups over the limit | some waiting | hosted | new | F32 |
 | `limit.release` | "Not spam" when the month is full, and a held message over the allowance | one, many, hidden | hosted | new | F32 |
-| `email.new` | A new address, and "you have an account already" | confirm it, to the old address, exists | hosted | new | F28 |
+| `email.new` | A new address, "you have an account already", and emails about new messages | confirm it, to the old address, exists, notify | hosted | new | F13, F28 |
+| `form.notify` | A form's address that has not said yes yet; on a phone the button stands under the text | waits | hosted | new | F13 |
+| `confirm.link.notify` | Emails about new messages, for somebody outside of the organization | the question, after the yes | hosted | new | F13 |
 
 ## Without a design for now
 

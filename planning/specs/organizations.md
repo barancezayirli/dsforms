@@ -43,6 +43,7 @@ Formward works for someone who runs a server. Everyone else needs an account, a 
 - **R14.** Held messages are kept for the plan's number of days, 14 at first, and can be read up to the allowance for spam. (F31)
 - **R15.** At every limit a person sees which one it is, and who can change it. (F32)
 - **R16.** A plan decides on emails for new messages, emails to waitlists, and agents. Emails about the account always go out. (F31)
+- **R20.** Emails about new messages go to people in the organization, and to any other address only after a yes there: once, by a link. (F13, F29)
 
 **The service**
 - **R17.** A webhook or chat address of a hosted form never reaches the service's own network, and an error does not say what is there. (F14)
@@ -57,7 +58,7 @@ Formward works for someone who runs a server. Everyone else needs an account, a 
 - **AC4.** `auth.forgot` and `auth.reset` match the design; the link works once, for 1 hour; a new password signs out every device; an unknown email gets the same answer in the same time. (R3)
 - **AC34.** Signing up with an email that has an account gives the same "Check your email"; its owner gets an email that says so. A link by email only acts after a click on the page it opens, and in another browser asks for the password. (R1, R2, R3)
 - **AC5.** `auth.signin` hosted matches the design. Capitals in the email make no difference. (R4)
-- **AC6.** `settings.account` hosted matches the design, without the delete card; a new email counts after the link sent to it is opened, and the old address is told. (R4)
+- **AC6.** `settings.account` hosted matches the design, without the delete card; a new email counts after the link sent to it is opened, and the old address is told. When the new address has an account already, the page says the same and the owner of that account is told by email. (R4)
 - **AC7.** Too many tries to sign up, sign in, or ask for a link are slowed down, for an address and for an account. (R1, R2, R3, R4)
 
 **Organizations and members**
@@ -81,6 +82,7 @@ Formward works for someone who runs a server. Everyone else needs an account, a 
 - **AC23.** After 14 days a held message is gone, after a month a waiting one; on a self-hosted install held ones stay 30 days as today. (R13, R14, R18)
 - **AC24.** The owners get one email when four fifths of a limit are used and one at the first waiting message, once for each limit in a month. (R13)
 - **AC25.** A plan without emails sends none for messages and to waitlists, says so where they are set up, and still sends account emails; chat and webhook notices go out. (R16)
+- **AC36.** An address of nobody in the organization gets one email with a link, and no message before the yes there; `form.notify`, `confirm.link.notify` and `email.new.notify` match the design. The yes holds for every form of that organization and for no other one. (R20)
 - **AC26.** A plan without agents refuses every token and connection, and `settings.tokens` says why. (R16)
 - **AC27.** Counts are right after the program was killed at any moment, by the next morning. (R12)
 
@@ -125,6 +127,7 @@ That a member reads and marks, and does not delete or export: (owner, 2026-12-22
 - **D16.** After a password reset the person's sessions end; their agents' tokens stay, as today, and the page says so. (default)
 - **D17.** An organization's name can't hold a web address, because our emails carry it. (default)
 - **D18.** States nobody drew are built from the shared parts and shown to the owner in pictures before they are built: not allowed; confirm a link; waiting sign-ups; "Not spam" when the month is full; an invite to a full organization; leaving as owner or admin; the emails for a new address and "you have an account already". (default)
+- **D19.** Emails about new messages go at once to people in the organization; any other address confirms it once by a link, or anybody could have our server write to a stranger. (owner, 2026-12-24)
 
 ## 7. Open questions
 None.

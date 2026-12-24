@@ -377,7 +377,10 @@ The signal is duplicated *shape*, not duplicated text.
 ## 4. Go rules
 
 **Dependencies — only these five.** They are the direct block in `go.mod`;
-everything else there is transitive. Adding a sixth is a discussion.
+everything else there is transitive. Adding a sixth is a discussion. One more
+stands in that block for tests only (owner, 2026-12-24): `modernc.org/libc`, which
+`internal/dbfail` needs for a disk that is slow, and which the driver brings along
+anyway. Nothing of the program imports it.
 
 ```
 github.com/go-chi/chi/v5
