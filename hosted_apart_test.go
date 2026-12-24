@@ -207,9 +207,8 @@ var theShares = []struct {
 }{
 	{"forms", regexp.MustCompile(`^/admin/forms(/new|/\{id\}(/edit|/delete|/export|/test-webhook)?)?$`)},
 	{"messages", regexp.MustCompile(`^/admin/(forms|submissions|search)\b`)},
-	{"picked ones to restore", regexp.MustCompile(`^/admin/quarantine/picked restore$`)},
+	{"picked ones to delete", regexp.MustCompile(`^/admin/quarantine/(delete|picked delete)$`)},
 	{"picked ones", regexp.MustCompile(`^/admin/quarantine/picked `)},
-	{"picked ones to delete", regexp.MustCompile(`^/admin/quarantine/delete$`)},
 	{"held ones and rules", regexp.MustCompile(`^/admin/(quarantine|rules)\b`)},
 	{"waitlists", regexp.MustCompile(`^/admin/waitlists\b`)},
 	{"people", regexp.MustCompile(`^/admin/(members|organizations?|plan)\b`)},
