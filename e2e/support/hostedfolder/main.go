@@ -102,6 +102,20 @@ func run(args []string) (err error) {
 	if err := f.fill(want); err != nil {
 		return err
 	}
+	// What waits stays for a test to find. The service lets in what there is room for as it
+	// starts: in the round, where none was done lately, and at whoever had a plan set.
+	if err := main.RoundDone(time.Now()); err != nil {
+		return err
+	}
+	noted, err := main.ToLookAt()
+	if err != nil {
+		return err
+	}
+	for _, look := range noted {
+		if err := main.LookedAt(look); err != nil {
+			return err
+		}
+	}
 	return json.NewEncoder(os.Stdout).Encode(f.made)
 }
 
