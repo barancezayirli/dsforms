@@ -1,14 +1,19 @@
 package handler
 
 import (
+	"context"
+	"fmt"
 	"net/url"
 	"regexp"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/barancezayirli/formward/internal/letter"
 	"github.com/barancezayirli/formward/internal/roles"
 	"github.com/barancezayirli/formward/internal/store"
+	"github.com/barancezayirli/formward/internal/underway"
+	"github.com/barancezayirli/formward/testdata/upgrade/support"
 )
 
 // What the pages say where a plan has no emails, before anything is typed (T14 of phase 2,
@@ -226,8 +231,8 @@ func TestAnEmailThatIsHeldUpByThePlanSaysSo(t *testing.T) { // ORG-AC25
 	if !regexp.MustCompile(`(?i)goes on by itself`).MatchString(a.words) || under.MatchString(a.words) || regexp.MustCompile(`(?i)\bfailed after|\b[1-9] failed`).MatchString(a.words) {
 		t.Errorf("ORG-AC25 the page of an email that stopped says %q; want that it goes on by itself, not that it is under way or failed", a.words)
 	}
-	if words := in.get("/admin/waitlists/w1/broadcast").words; under.MatchString(words) {
-		t.Errorf("ORG-AC25 the list of what was sent says that one is under way: %q", words)
+	if words := in.get("/admin/waitlists/w1/broadcast").words; under.MatchString(words) || !strings.Contains(words, "1 of 3 sent · stopped") {
+		t.Errorf("ORG-AC25 the list of what was sent says %q; want of the one that 1 of 3 is sent and it stopped, not that it is under way", words)
 	}
 	// One that is through has nothing to go on with.
 	if a := in.get("/admin/waitlists/w1/broadcasts/b1"); strings.Contains(a.words, notInYourPlan) || strings.Contains(a.words, "goes on") {
@@ -269,6 +274,76 @@ func TestAHeldMessagePromisesNoEmailThatIsNotInThePlan(t *testing.T) { // ORG-AC
 	}
 	if a := in.get("/admin/quarantine?sel=h1"); !strings.Contains(a.words, sends) {
 		t.Errorf("ORG-AC25 the chat is told whatever the plan, and the open message doesn't say so: %q", a.words)
+	}
+}
+
+// answering is a sender that answers each email with the same.
+type answering struct{ says error }
+
+func (a answering) SendNotification(store.Form, store.Submission) error { return a.says }
+func (a answering) SendLetter(string, string, letter.Letter) error      { return a.says }
+
+type mayHaveCome struct{}
+
+func (mayHaveCome) Error() string       { return "the line broke" }
+func (mayHaveCome) Unconfirmed() string { return "it may have arrived" }
+
+// TestOnlyAnEmailThatWasHeldBackIsOwed: what went out, may have arrived, or is not in the plan is
+// not sent later, neither of a new message nor of a sign-up.
+func TestOnlyAnEmailThatWasHeldBackIsOwed(t *testing.T) { // ORG-AC25, ORG-R16, E15
+	t.Parallel()
+	for what, one := range map[string]struct {
+		says error
+		owed int
+	}{
+		"it went out":                 {nil, 0},
+		"it may have arrived":         {fmt.Errorf("send: %w", mayHaveCome{}), 0},
+		"it is not in the plan":       {fmt.Errorf("send: %w", ErrLeftOut), 0},
+		"nobody can say if it may go": {fmt.Errorf("send: %w", ErrHeldBack), 1},
+	} {
+		t.Run(what, func(t *testing.T) {
+			t.Parallel()
+			in, _ := newFilled(t)
+			for _, change := range []string{
+				"UPDATE forms SET email_to = 'sales@example.com', webhook_url = 'https://hooks.example/a', webhook_format = 'slack' WHERE id = 'f1'",
+				"UPDATE waitlists SET confirm_subject = 'You are in', confirm_body = 'Thank you.' WHERE id = 'w1'",
+			} {
+				if _, err := in.s.DB().Exec(change); err != nil {
+					t.Fatal(err)
+				}
+			}
+			work := new(underway.Work)
+			in.submit.Notifier, in.submit.Webhook, in.submit.Work = answering{one.says}, &noopWebhookSender{}, work
+			in.signup.Mailer, in.signup.Work = answering{one.says}, work
+			owed := func() (messages, entries []string) {
+				messages, _, err := in.s.OwedMessages(0)
+				if err != nil {
+					t.Fatal(err)
+				}
+				entries, _, err = in.s.OwedEntries(0)
+				if err != nil {
+					t.Fatal(err)
+				}
+				return messages, entries
+			}
+			messages, entries := owed()
+			in.post("/f/f1", url.Values{"message": {"Hello there"}})
+			in.post("/w/w1", url.Values{"email": {"new@example.com"}})
+			ctx, done := context.WithTimeout(context.Background(), support.Hangs)
+			defer done()
+			if left := work.Wait(ctx); len(left) > 0 {
+				t.Fatalf("after %v these are under way: %v", support.Hangs, left)
+			}
+			m, e := owed()
+			if len(m)-len(messages) != one.owed || len(e)-len(entries) != one.owed {
+				t.Errorf("ORG-AC25 %s: %d messages and %d sign-ups more are to be told of, want %d of each", what, len(m)-len(messages), len(e)-len(entries), one.owed)
+			}
+			for _, id := range m[len(messages):] {
+				if _, mine, err := in.s.ClaimMessage(id, store.ByChat, time.Now(), 9); err != nil || mine {
+					t.Errorf("ORG-AC25 %s: the chat, which was told, is owed it too: %v (%v)", what, mine, err)
+				}
+			}
+		})
 	}
 }
 
