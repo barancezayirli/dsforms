@@ -216,12 +216,23 @@ func (h *hosted) as(who access.User, id string) *visitor {
 	return v
 }
 
-// in does something with the data of an organization, beside the pages.
+// in does something with the data of an organization, beside the pages. It comes again until
+// there is a place, however short a test has visitors wait for one.
 func (h *hosted) in(id string, do func(s *store.Store)) {
 	h.t.Helper()
 	ctx, done := context.WithTimeout(context.Background(), support.Hangs)
 	defer done()
-	if err := h.orgs.Use(ctx, id, func(o *orgs.Org) error { do(o.Store); return nil }); err != nil {
+	use := func() error { return h.orgs.Use(ctx, id, func(o *orgs.Org) error { do(o.Store); return nil }) }
+	err := use()
+	if errors.Is(err, orgs.ErrBusy) {
+		err = support.Until("a place for organization "+id, func() (bool, string, error) {
+			if err := use(); !errors.Is(err, orgs.ErrBusy) {
+				return true, "", err
+			}
+			return false, "none is free", nil
+		})
+	}
+	if err != nil {
 		h.t.Fatal(err)
 	}
 }
