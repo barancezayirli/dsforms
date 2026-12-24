@@ -402,3 +402,41 @@ func TestTheLineOfTheNight(t *testing.T) { // ORG-AC20, ORG-AC23, E14
 		t.Errorf("the log says of the night:\n%s\nwant %q", said, want)
 	}
 }
+
+// TestTheLogOfANoticeThatFailsForAPage has a line for each way of a message that somebody gave
+// back, of the service and of an install. It has none for what a stop cut off, and none where
+// all is well.
+func TestTheLogOfANoticeThatFailsForAPage(t *testing.T) { // E14, GRD-AC23
+	if !ownprocess.Is(t) { // it reads the log
+		return
+	}
+	for _, who := range []string{byHand, install} {
+		for what, tc := range map[string]struct {
+			answer error
+			full   bool // it can't be noted that it was told
+			says   []string
+		}{
+			"all well":          {},
+			"no answer":         {answer: errors.New("zz-no answer"), says: []string{"email failed for submission m1: zz-no answer", "webhook failed for submission m1: zz-no answer"}},
+			"cut off":           {answer: fmt.Errorf("zz: %w", context.Canceled)},
+			"it can't be noted": {full: true, says: []string{"note what was told"}},
+		} {
+			f, _ := oneWaits(t, who)
+			f.answers(func(string) error { return tc.answer })
+			if tc.full {
+				f.sql(0, "CREATE TRIGGER zz_no BEFORE UPDATE OF notified ON submissions WHEN NEW.notified = 1 AND OLD.sending_until <> '' BEGIN SELECT RAISE(ABORT, 'zz-no'); END")
+			}
+			r := f.starts(setup{})
+			said := ownprocess.Logged(func() { r.sendsBy(who) })
+			if got := strings.Count(said, "\n"); got != len(tc.says) {
+				t.Errorf("E14 %s, %s: the log has %d lines, want %d:\n%s", who, what, got, len(tc.says), said)
+			}
+			for _, line := range tc.says {
+				if !strings.Contains(said, line) {
+					t.Errorf("E14 %s, %s: the log lacks %q:\n%s", who, what, line, said)
+				}
+			}
+			r.stops()
+		}
+	}
+}
