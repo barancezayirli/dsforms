@@ -46,6 +46,19 @@ func Whole[W any](of reflect.Type, all map[string]Method[W], elsewhere map[strin
 	return problems
 }
 
+// Part is one of several parts of a list, counted from 0, which together are the whole of it:
+// a sweep over a long one is done in parts side by side, each with a database of its own, and
+// a new entry is in one of them by itself.
+func Part[W any](all map[string]Method[W], part, of int) map[string]Method[W] {
+	out := map[string]Method[W]{}
+	for n, name := range slices.Sorted(maps.Keys(all)) {
+		if n%of == part {
+			out[name] = all[name]
+		}
+	}
+	return out
+}
+
 // Refused asks each method with each of its queries refused: it says so with the reason,
 // and never that something isn't there. A write leaves everything as it was. db is filled,
 // and in a file.
@@ -90,12 +103,6 @@ func Refused[W any](t testing.TB, db *sql.DB, w W, all map[string]Method[W]) {
 func Half[W any](t testing.TB, db *sql.DB, w W, all map[string]Method[W]) (half int) {
 	t.Helper()
 	kept := Keep(t, db)
-	do := func(query string) {
-		t.Helper()
-		if _, err := db.Exec(query); err != nil {
-			t.Fatal(err)
-		}
-	}
 	for _, name := range slices.Sorted(maps.Keys(all)) {
 		m := all[name]
 		if !m.Writes || m.Parts {
@@ -106,11 +113,18 @@ func Half[W any](t testing.TB, db *sql.DB, w W, all map[string]Method[W]) (half 
 		kept.Back()
 		half += max(0, len(whole)-1)
 		for _, table := range whole {
-			for _, op := range []string{"INSERT", "UPDATE", "DELETE"} {
-				do("CREATE TRIGGER zz_" + op + " BEFORE " + op + " ON " + table + " BEGIN SELECT RAISE(ABORT, 'zz-half'); END")
-			}
+			changes := []string{"INSERT", "UPDATE", "DELETE"}
+			kept.do(func(exec func(string)) { // in one go: each write by itself is one more to wait for
+				for _, op := range changes {
+					exec("CREATE TRIGGER zz_" + op + " BEFORE " + op + " ON " + table + " BEGIN SELECT RAISE(ABORT, 'zz-half'); END")
+				}
+			})
 			err := m.Ask(w)
-			do("DROP TRIGGER zz_INSERT; DROP TRIGGER zz_UPDATE; DROP TRIGGER zz_DELETE")
+			kept.do(func(exec func(string)) {
+				for _, op := range changes {
+					exec("DROP TRIGGER zz_" + op)
+				}
+			})
 			if err == nil || !strings.Contains(err.Error(), "zz-half") {
 				t.Errorf("T15-AC2 %s, with no change of %s, answers %v; want an error with the reason", name, table, err)
 			}

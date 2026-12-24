@@ -15,6 +15,7 @@ import (
 	"maps"
 	"path/filepath"
 	"slices"
+	"strings"
 	"sync"
 	"testing"
 
@@ -42,10 +43,21 @@ type Queries struct {
 
 var watched sync.Map // the path of a data file → its *Queries
 
+// unsynced has the path of each data file whose writes don't wait for the disk.
+var unsynced sync.Map
+
+const noSync = "PRAGMA synchronous = OFF"
+
 func init() {
 	sqlite.RegisterConnectionHook(func(conn sqlite.ExecQuerierContext, dsn string) error {
 		path, _, _ := sqlfile.Parse(dsn) // the store opens a file: address
-		found, ok := watched.Load(asSQLiteNamesIt(path))
+		path = asSQLiteNamesIt(path)
+		if _, ok := unsynced.Load(path); ok {
+			if _, err := conn.ExecContext(context.Background(), noSync, nil); err != nil {
+				return err
+			}
+		}
+		found, ok := watched.Load(path)
 		if !ok {
 			return nil
 		}
@@ -95,6 +107,38 @@ func asSQLiteNamesIt(path string) string {
 	return path
 }
 
+// Unsynced has no write to a database in a file wait until it is on the disk, on the
+// connections there are and on every new one. Only a power cut would tell the difference, and
+// none of these tests has one: a write that fails, or a program that is killed, leaves the
+// same. A sweep writes several times for each thing it asks, and waited for little else.
+func Unsynced(t testing.TB, db *sql.DB) {
+	t.Helper()
+	path := asSQLiteNamesIt(fileOf(t, db))
+	unsynced.Store(path, true)
+	t.Cleanup(func() { unsynced.Delete(path) })
+	for range db.Stats().Idle { // each is held until all are done, so it is another one each time
+		conn, err := db.Conn(context.Background())
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer conn.Close()
+		if _, err := conn.ExecContext(context.Background(), noSync); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+// fileOf is the path of a database's file.
+func fileOf(t testing.TB, db *sql.DB) (path string) {
+	t.Helper()
+	var seq int
+	var name string
+	if err := db.QueryRow("PRAGMA database_list").Scan(&seq, &name, &path); err != nil || path == "" {
+		t.Fatalf("the path of the data file: %q, %v", path, err)
+	}
+	return path
+}
+
 // NewFile is the address of a data file of the test's own, to open with
 // store.New. Its connections share what they have read: a new one does not read
 // the whole schema again, which is half the time of a test like these.
@@ -107,11 +151,8 @@ func NewFile(t testing.TB) string {
 // then on each query opens a connection of its own, which is what can be refused.
 func Watch(t testing.TB, db *sql.DB) *Queries {
 	t.Helper()
-	var seq int
-	var name, path string
-	if err := db.QueryRow("PRAGMA database_list").Scan(&seq, &name, &path); err != nil || path == "" {
-		t.Fatalf("the path of the data file: %q, %v", path, err)
-	}
+	Unsynced(t, db)
+	path := fileOf(t, db)
 	// One stays open, or closing the last would write the log back each time.
 	open, err := db.Conn(context.Background())
 	if err != nil {
@@ -223,6 +264,14 @@ type Kept struct {
 	// another has, and as the answer when the rows were last as they were kept.
 	aside *sql.Conn
 	as    int64
+	last  look
+}
+
+// look is what a comparison of all rows found, and the answer SQLite gave before it.
+type look struct {
+	at      int64
+	changed string
+	same    bool // also in how often each row is there
 }
 
 const copied = "zz_kept_"
@@ -231,6 +280,7 @@ const copied = "zz_kept_"
 // are left out: they follow from the others.
 func Keep(t testing.TB, db *sql.DB) *Kept {
 	t.Helper()
+	Unsynced(t, db)
 	k := &Kept{t: t, db: db}
 	rows, err := db.Query(`SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite!_%' ESCAPE '!'
 		AND NOT EXISTS (SELECT 1 FROM sqlite_master v WHERE v.sql LIKE 'CREATE VIRTUAL%'
@@ -255,11 +305,7 @@ func Keep(t testing.TB, db *sql.DB) *Kept {
 			exec(fmt.Sprintf("CREATE TABLE %s%s AS SELECT * FROM %s", copied, name, name))
 		}
 	})
-	var seq int
-	var name, path string
-	if err := db.QueryRow("PRAGMA database_list").Scan(&seq, &name, &path); err != nil || path == "" {
-		t.Fatalf("the path of the data file: %q, %v", path, err)
-	}
+	path := fileOf(t, db)
 	// It has a cache of its own: what one cache shares it does not count.
 	own, err := sql.Open("sqlite", sqlfile.Address(path, "mode=ro"))
 	if err != nil {
@@ -282,14 +328,18 @@ func (k *Kept) version() (n int64) {
 	return n
 }
 
-// Back puts every row back to where it was. When nobody has written since, they
-// are there, and it does nothing: a sweep asks far more often than it changes.
+// Back puts every row back to where it was. When they are there it does nothing, also when
+// something else was written since, such as a trigger of a sweep: a sweep asks far more often
+// than it changes, and to write every table again is most of what it costs.
 func (k *Kept) Back() {
 	k.t.Helper()
 	if k.version() == k.as {
 		return
 	}
 	defer func() { k.as = k.version() }()
+	if k.look().same {
+		return
+	}
 	// A rule that the database keeps by a trigger would refuse a table without its rows,
 	// or change what is put back. Those that keep a search are needed for it.
 	rules := k.rules()
@@ -358,18 +408,34 @@ func (k *Kept) Changed() string {
 	if k.version() == k.as {
 		return ""
 	}
-	var out string
+	return k.look().changed
+}
+
+// look compares every row, once for all who ask until somebody writes again.
+func (k *Kept) look() look {
+	k.t.Helper()
+	at := k.version()
+	if k.last.at == at {
+		return k.last
+	}
+	// In one go: each query by itself takes the lock of the file and gives it back.
+	k.rows("BEGIN")
+	defer k.rows("COMMIT")
+	now, counts := look{at: at}, []string{}
 	for _, name := range k.tables {
 		for sign, query := range map[string]string{
 			"+ ": fmt.Sprintf("SELECT * FROM %s EXCEPT SELECT * FROM %s%s", name, copied, name),
 			"- ": fmt.Sprintf("SELECT * FROM %s%s EXCEPT SELECT * FROM %s", copied, name, name),
 		} {
 			for _, row := range k.rows(query) {
-				out += sign + name + " " + row + "\n"
+				now.changed += sign + name + " " + row + "\n"
 			}
 		}
+		counts = append(counts, fmt.Sprintf("(SELECT COUNT(*) FROM %s) <> (SELECT COUNT(*) FROM %s%s)", name, copied, name))
 	}
-	return out
+	now.same = now.changed == "" && k.rows("SELECT " + strings.Join(append(counts, "0"), " OR "))[0] == "0"
+	k.last = now
+	return now
 }
 
 // rows asks the connection aside: watched, each of these queries would open another one.
