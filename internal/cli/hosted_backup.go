@@ -93,7 +93,7 @@ func (c command) copyService(m *service.Main, dir, backups string) int {
 	if err := os.MkdirAll(backups, 0o700); err != nil {
 		return c.fail("Error creating backup directory: %v", err)
 	}
-	c.removeOld(backups, unfinishedCopy, fs.ModeDir, 24*time.Hour)
+	c.removeOld(backups, unfinishedCopy, fs.ModeDir, backup.Abandoned)
 	// What a restore left is cleared only while none is at work.
 	unlock, held, err := lockService(dir, syscall.LOCK_EX|syscall.LOCK_NB)
 	if err != nil {

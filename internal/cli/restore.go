@@ -37,8 +37,8 @@ var (
 	unfinishedDatabase = regexp.MustCompile(`^\.unfinished-[0-9]+-.*\.db(-journal|-wal|-shm)?$`)
 )
 
-// leftFor is how long what a stopped command left is kept by one that can't know whether
-// some other program is still at work on it.
+// leftFor is how long what a stopped command left is kept in the service's own folders and
+// that of its copies.
 const leftFor = time.Hour
 
 // refusal is why something is not a copy that can be put back, as a command says it.
@@ -162,7 +162,7 @@ func (c command) clearLeftovers(dir, backups string, databases time.Duration) {
 	c.removeOld(filepath.Join(dir, "orgs"), unfinishedDatabase, 0, databases)
 	c.removeOld(backups, unfinishedReplaced, 0, leftFor)
 	// The temporary folder is the whole computer's: another service's restore may be at work.
-	c.removeOld(os.TempDir(), backup.StagedFolder, fs.ModeDir, leftFor)
+	c.removeOld(os.TempDir(), backup.StagedFolder, fs.ModeDir, backup.Abandoned)
 }
 
 // stage copies what is given to a place of its own, and refuses it when it is not a sound

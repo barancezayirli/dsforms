@@ -127,12 +127,16 @@ func removeOldSnapshots() {
 	}
 }
 
+// Abandoned is how long after it was last written what is in the computer's temporary folder
+// is taken for left there: nobody can know whether a program is still at work on it.
+const Abandoned = 24 * time.Hour
+
 // RemoveOld removes from dir what a stopped backup left there more than a day
 // ago: the entries of this kind, 0 for a file or fs.ModeDir, whose name matches.
 // What is younger may still be written. failed says what stayed, err that dir
 // could not be read.
 func RemoveOld(dir string, name *regexp.Regexp, kind fs.FileMode) (failed []error, err error) {
-	return RemoveOlder(dir, name, kind, 24*time.Hour)
+	return RemoveOlder(dir, name, kind, Abandoned)
 }
 
 // RemoveOlder is RemoveOld for what was written to more than age ago, where the caller knows

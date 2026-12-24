@@ -243,8 +243,10 @@ and keep them.
 service, move that file and what is beside it (`-wal`, `-shm`) to another folder,
 and run the restore again.
 
-What a killed command left, each a file with every message in it, is removed an
-hour later by the next `backup create` or restore.
+What a killed command left, each a file with every message in it, is removed by
+the next `backup create` or restore: in `HOSTED_DIR` and `BACKUP_LOCAL_DIR` an
+hour later, in the computer's temporary folder, which other programs share, a day
+later.
 
 ### Putting the whole service back
 

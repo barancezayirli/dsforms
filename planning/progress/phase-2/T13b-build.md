@@ -31,8 +31,4 @@
 - An account that was deleted takes its former addresses with it (`former_emails` cascades). Once its
   leavers are settled, a form of an older copy can write to such an address again. See the callers of
   `Main.DeleteUser` before an account can be deleted by anybody.
-- A restore of another service on the same computer that runs for more than an hour could have its
-  staged copy cleared: the temporary folder is shared and the lock is per service.
-- `TestAnAddressThatCanNotBeLookedUpIsNotGuessed` (list_forms) failed in two runs of the whole root
-  package and passes alone: the number of questions to the main database varies from call to call.
-- No test notices: syncing to the disk, a `-wal` beside a lost file, the check of the made file's log.
+- No test notices syncing to the disk.
