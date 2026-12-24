@@ -176,12 +176,12 @@ slow_report='gate=mkdir -p w && printf "%s\n" "{\"Action\":\"pass\",\"Package\":
 fresh "$slow_report" 'gate=echo later >> ran.log' 'slow_limit=10' 'junit=w/*.jsonl' 'alone.*.jsonl=echo {test} >> ran.log; echo took 1.5s; echo 1 test passed'
 want 0 "p TestA took 30.0s among the others and 1.5s alone" "a test that is quick alone passes, and is named" "$gates"
 [ "$(tr '\n' ' ' < ran.log)" = "p TestA p TestB later " ] || { echo "FAIL quick alone: ran $(tr '\n' ' ' < ran.log)"; fail=1; }
-# On a very busy computer many are over the limit: each is run alone, up to a number of them that no full run comes to (87 were seen).
+# On a very busy computer many are over the limit: each is run alone, up to a number of them that no full run comes to (280 were seen).
 many() { printf 'gate=mkdir -p w && for n in $(seq %s); do printf "{\\"Action\\":\\"pass\\",\\"Package\\":\\"p\\",\\"Test\\":\\"Test%%s\\",\\"Elapsed\\":30}\\n" "$n"; done > w/r.jsonl' "$1"; }
 fresh "$(many 60)" 'slow_limit=10' 'junit=w/*.jsonl' 'alone.*.jsonl=echo took 1s; echo 1 test passed'
 want 0 "p Test60 took 30.0s among the others and 1s beside 7 others" "60 tests that are quick alone pass" "$gates"
-fresh "$(many 61)" 'slow_limit=10' 'junit=w/*.jsonl' 'alone.*.jsonl=echo took 1s; echo 1 test passed'
-want 0 "p Test61 took 30.0s among the others and 1s beside 7 others" "61 tests that are quick alone pass" "$gates"
+fresh "$(many 300)" 'slow_limit=10' 'junit=w/*.jsonl' 'alone.*.jsonl=echo took 1s; echo 1 test passed'
+want 0 "p Test300 took 30.0s among the others and 1s beside 7 others" "300 tests that are quick alone pass" "$gates"
 fresh "$(many 4)" 'slow_limit=10' 'junit=w/*.jsonl' 'alone.*.jsonl=echo took 1s; echo 1 test passed'
 want 1 "a test over slow_limit" "one more slow test than are run alone fails the gate" env WORKFLOW_SLOW_ALONE=3 "$gates"
 # More than eight are timed eight at a time first: within the limit beside others is within it alone. The rest are timed alone.

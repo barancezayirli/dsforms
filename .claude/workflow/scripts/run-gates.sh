@@ -47,7 +47,7 @@
 # (the JUnit XML, or `go test -json` lines, the gate's test runner writes), a gate that passed fails when a report it wrote has a test over the
 # limit that is not marked slow (`slow_mark=<ERE>` on the test's name; slow tests are left out of a task's run, so one
 # over the limit is unmarked). On a busy computer a test's time among the others says little: a clock beside the gate
-# says how many times slower than idle the computer was, the limit is that many times longer, and each still over it (the first 200)
+# says how many times slower than idle the computer was, the limit is that many times longer, and each still over it (the first 1000)
 # is run alone first, by its alone= line below, up to three times: within the limit once, it is noted and the gate passes. More than
 # eight are first timed eight at a time, and only one that isn't within the limit beside the others is run alone. The time alone
 # is the command's "took <n>s" line, or else the whole command's. When a gate fails and `alone.<glob>=<command with {test}>` lines are set (the glob
@@ -423,7 +423,7 @@ time_together() {
       k=0
       while IFS=$'\t' read -r rep t secs; do
         k=$((k + 1))
-        [ $((k % slow_together)) -eq "$worker" ] && [ $k -le "${WORKFLOW_SLOW_ALONE:-200}" ] || continue
+        [ $((k % slow_together)) -eq "$worker" ] && [ $k -le "${WORKFLOW_SLOW_ALONE:-1000}" ] || continue
         log=$(printf '%s/%02d-slow-%d' "$logs" "$1" "$k")
         run_alone "$rep" "$t" "$log-beside.log"
         [ "$alone_state" = passed ] || continue
@@ -452,7 +452,7 @@ judge_slow() {
       echo "note: $t took ${secs}s among the others and ${beside}s beside $((slow_together - 1)) others; the computer was busy, the test isn't slow"
       continue
     fi
-    if [ $k -gt "${WORKFLOW_SLOW_ALONE:-200}" ] || ! can_run_alone; then
+    if [ $k -gt "${WORKFLOW_SLOW_ALONE:-1000}" ] || ! can_run_alone; then
       echo "slow: $t took ${secs}s, over slow_limit=${slow_limit}s and not marked slow ($rep)"; bad=1; continue
     fi
     best=''
