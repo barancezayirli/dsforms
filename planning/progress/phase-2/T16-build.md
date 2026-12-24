@@ -13,3 +13,6 @@
   since a link would make it a guide of an install.
 - The Go tests of the pages read `<wbr>` as nothing, as visit_test.go did already.
 - Red at 8922ff4e, green on `every-service-page.spec.ts service-ways.spec.ts`; `hosted_asked_test.go` holds who is asked.
+- Gate at 2d6f255a: 2 to 6 ok, test-check waits for the test author; no test slow alone (load 77 to 114).
+- T2-same 4bc36a6..HEAD: 1505 answers, 3 not the same, each /static/parts.css: the three width rules above. No page of an
+  install differs: it asks neither "new token" nor "consent" with the "Which forms" mistake.
