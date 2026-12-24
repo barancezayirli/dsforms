@@ -4,12 +4,14 @@ import (
 	"cmp"
 	"context"
 	"errors"
+	"fmt"
 	"html/template"
 	"log"
 	"net/http"
 	"net/url"
 	"slices"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/barancezayirli/formward/internal/access"
@@ -93,6 +95,12 @@ func serveHosted(cfg config.Config) {
 			log.Printf("closing the databases: %v", err)
 		}
 	}()
+	var files syscall.Rlimit
+	if err := syscall.Getrlimit(syscall.RLIMIT_NOFILE, &files); err != nil {
+		log.Printf("how many files may be open: %v", err)
+	} else if said := fewFiles(uint64(files.Cur), orgs.Usual.Most); said != "" {
+		log.Print(said)
+	}
 	d.behind.Start()
 	listenAndServe(cfg.ListenAddr, d, work, stopping, cutSending)
 }
@@ -624,4 +632,14 @@ func (h *hosting) choices(userID string) ([]handler.Choice, error) {
 		return cmp.Or(strings.Compare(strings.ToLower(a.Name), strings.ToLower(b.Name)), strings.Compare(a.ID, b.ID))
 	})
 	return all, nil
+}
+
+// fewFiles is the line of the log for a limit of open files that is too low.
+func fewFiles(files uint64, most int) string {
+	// Design E12: under 3,500 open files with 500 organizations open.
+	need := uint64(most) * 7
+	if files >= need {
+		return ""
+	}
+	return fmt.Sprintf("this program may have %d files open, too few for %d organizations at once: allow %d", files, most, need)
 }

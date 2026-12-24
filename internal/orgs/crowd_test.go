@@ -2,7 +2,11 @@ package orgs_test
 
 import (
 	"context"
+	"errors"
+	"sync"
 	"testing"
+	"testing/synctest"
+	"time"
 
 	"github.com/barancezayirli/formward/internal/orgs"
 )
@@ -16,7 +20,7 @@ import (
 func TestNoVisitorIsKeptOutByOthersThatAreSlow(t *testing.T) { // ORG-AC30, E12
 	t.Parallel()
 	ids := []string{"a", "b", "c", "d", "e", "f", "g", "h", "i"}
-	w := newWorld(t, func(o *orgs.Options) { o.Limits.Open = 2 }, ids...)
+	w := newWorld(t, func(o *orgs.Options) { o.Limits.Open, o.Limits.Most = 2, len(ids) }, ids...)
 	in, goes := make(chan string, len(ids)), make(chan struct{})
 	var visitors []<-chan error
 	arrive := func(id string) {
@@ -63,6 +67,70 @@ func TestNoVisitorIsKeptOutByOthersThatAreSlow(t *testing.T) { // ORG-AC30, E12
 	}
 	w.must(ends(t, "the work behind", behind))
 	w.comesDownTo("when nobody uses them", 2)
+}
+
+// TestAtTheMostAVisitorWaitsForAPlace: there is an end to how many are opened for
+// visitors, or the files of the program would run out for everybody. At it one more waits,
+// goes in when a place comes free, and is refused after its time. One that is open already
+// never waits. The clock is synctest's.
+func TestAtTheMostAVisitorWaitsForAPlace(t *testing.T) { // ORG-AC30, E12
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		w := newWorld(t, func(o *orgs.Options) { o.Limits.Open = 1 }, "a", "b", "c") // at most 2
+		goes := map[string]chan struct{}{"a": make(chan struct{}), "b": make(chan struct{})}
+		var held sync.WaitGroup
+		for id, one := range goes {
+			held.Go(func() {
+				if err := w.use(id, func(*orgs.Org) error { <-one; return nil }); err != nil {
+					t.Error(err)
+				}
+			})
+		}
+		synctest.Wait()
+		asks := func(ctx context.Context) <-chan error {
+			done := make(chan error, 1)
+			go func() { done <- w.Use(ctx, "c", func(o *orgs.Org) error { return mark(o, "c") }) }()
+			return done
+		}
+		waits := func(what string, done <-chan error) {
+			t.Helper()
+			synctest.Wait()
+			select {
+			case err := <-done:
+				t.Fatalf("E12 %s it is answered: %v", what, err)
+			default:
+			}
+		}
+
+		refused := asks(context.Background())
+		time.Sleep(4 * time.Second)
+		waits("after 4 seconds at the most", refused)
+		w.must(w.use("a", func(*orgs.Org) error { return nil })) // open already
+		time.Sleep(2 * time.Second)
+		if err := <-refused; !errors.Is(err, orgs.ErrBusy) {
+			t.Errorf("E12 after its time it is told %v, want that there is no place", err)
+		}
+		if n := w.madeReady("c"); n != 0 {
+			t.Errorf("E12 it was opened %d times beyond the most", n)
+		}
+
+		ctx, gone := context.WithCancel(context.Background())
+		left := asks(ctx)
+		waits("at the most", left)
+		gone()
+		if err := <-left; !errors.Is(err, context.Canceled) {
+			t.Errorf("E12 whoever goes away while waiting is told %v", err)
+		}
+
+		in := asks(context.Background())
+		waits("at the most", in)
+		close(goes["a"])
+		if err := <-in; err != nil {
+			t.Errorf("ORG-AC30 with a place free: %v", err)
+		}
+		close(goes["b"])
+		held.Wait()
+	})
 }
 
 // madeReadyOf is how many of these were opened.
