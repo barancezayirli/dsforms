@@ -355,13 +355,15 @@ func TestAnInstallLogsWhomItCouldNotWriteTo(t *testing.T) { // decided for T13
 	); err != nil {
 		t.Fatal(err)
 	}
-	const answer = `RCPT: 550 "5.1.1 <` + vi + ">: " + rejected
+	// What is ours of a line, and then what the server said, however this version of Go writes an
+	// answer of more than one line.
+	const code, answer = "RCPT: 550 ", "5.1.1 <" + vi + ">: " + rejected
 	for path, line := range map[string]func() string{
 		"/f/f1": func() string {
-			return "submit: form f1: email failed for submission " + value(t, s.DB(), "SELECT id FROM submissions") + ": send notification: " + answer
+			return "submit: form f1: email failed for submission " + value(t, s.DB(), "SELECT id FROM submissions") + ": send notification: " + code
 		},
 		"/w/w1": func() string {
-			return "waitlist submit: confirmation email to " + vi + " failed: send mail: " + answer
+			return "waitlist submit: confirmation email to " + vi + " failed: send mail: " + code
 		},
 	} {
 		said.Reset()
@@ -371,8 +373,9 @@ func TestAnInstallLogsWhomItCouldNotWriteTo(t *testing.T) { // decided for T13
 		}); err != nil {
 			t.Fatal(err)
 		}
-		if want := line(); !strings.Contains(said.String(), want) {
-			t.Errorf("the log has no line %q: %.400q", want, said)
+		_, rest, there := strings.Cut(said.String(), line())
+		if !there || !strings.HasPrefix(strings.TrimPrefix(rest, `"`), answer) {
+			t.Errorf("the log has no line %q with %q behind it: %.400q", line(), answer, said)
 		}
 	}
 }
