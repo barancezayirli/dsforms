@@ -77,10 +77,19 @@ type Base struct {
 	// none.
 	Team Team
 
+	// Switching fills the menu that changes between organizations. An install has none.
+	Switching Switching
+
 	// Everyone is what everybody who signs in may do, whatever their role:
 	// roles.Everything() on a self-hosted install. On the hosted service it is left out, and
 	// the role that the front door read for the request decides.
 	Everyone roles.Who
+}
+
+// Switching is where somebody can go from the organization they are in.
+type Switching interface {
+	// Places is the organizations of the person and the invites that wait for them.
+	Places(userID string) ([]MenuPlace, error)
 }
 
 // Can says whether whoever sent this request may do this. Every route and every button
@@ -143,6 +152,19 @@ type PageData struct {
 
 	// Who is whoever looks at the page.
 	Who roles.Who
+
+	// Places is the menu that changes between organizations; an install has none.
+	Places []MenuPlace
+}
+
+// OpenPlace is the organization that the page is of.
+func (p PageData) OpenPlace() MenuPlace {
+	for _, one := range p.Places {
+		if one.Open {
+			return one
+		}
+	}
+	return MenuPlace{}
 }
 
 // Can is Base.Can for a template: {{if .Can "delete"}}.
@@ -162,6 +184,9 @@ var navGroups = map[string]string{
 	"tokens":     "System",
 	"account":    "System",
 	"backups":    "System",
+
+	"organization": "System",
+	"members":      "System",
 }
 
 // Shell builds the shell state for one request.
@@ -200,6 +225,15 @@ func (b *Base) Shell(w http.ResponseWriter, r *http.Request, title, active strin
 		Root:        b.Root,
 		Hosted:      b.Hosted,
 		Who:         b.who(r),
+	}
+
+	if !isNil(b.Switching) {
+		places, err := b.Switching.Places(user.ID)
+		if err != nil {
+			log.Printf("page: the menu of organizations: %v", err)
+			data.Degraded = true
+		}
+		data.Places = places
 	}
 
 	if isNil(b.Nav) {

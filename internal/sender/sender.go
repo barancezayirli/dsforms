@@ -107,11 +107,28 @@ const takesNext = "\u200d\u094d\u09cd\u0acd\u0b4d\u0c4d\u0d4d"
 // reader sees as one character is not split.
 func wholeSigns(r []rune, limit int) int {
 	for at := limit; at > 0 && at >= limit-steppedBack; at-- {
-		if !unicode.In(r[at], addsOn...) && !strings.ContainsRune(takesNext, r[at-1]) && !splitsFlag(r, at) {
+		if beginsSign(r, at) {
 			return at
 		}
 	}
 	return limit
+}
+
+// beginsSign says whether what a reader sees as one character begins at r[at].
+func beginsSign(r []rune, at int) bool {
+	return at == 0 || !unicode.In(r[at], addsOn...) && !strings.ContainsRune(takesNext, r[at-1]) && !splitsFlag(r, at)
+}
+
+// Letters is how many characters a reader sees in s: a letter with its marks is
+// one, and so is a picture of several parts.
+func Letters(s string) (n int) {
+	r := []rune(s)
+	for at := range r {
+		if beginsSign(r, at) {
+			n++
+		}
+	}
+	return n
 }
 
 // splitsFlag says whether at is between the two halves of a flag, which are

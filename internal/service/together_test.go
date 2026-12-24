@@ -40,26 +40,37 @@ func oneOf(t *testing.T, what string, got []error, refusal error) {
 // refused, and an owner is left.
 func TestTwoOwnersAtTheSameMoment(t *testing.T) { // ORG-AC13
 	t.Parallel()
-	type do = func(id string, ada, omar access.User) func(m *service.Main) error
-	removes := func(second bool) do {
-		return func(id string, ada, omar access.User) func(m *service.Main) error {
-			who := ada
-			if second {
-				who = omar
-			}
-			return func(m *service.Main) error { return m.RemoveMember(id, who.ID) }
+	type do = func(m *service.Main, id string, ada, omar access.User) error
+	adaLeaves := func(m *service.Main, id string, ada, _ access.User) error { return m.RemoveMember(id, ada.ID, ada.ID) }
+	omarLeaves := func(m *service.Main, id string, _, omar access.User) error {
+		return m.RemoveMember(id, omar.ID, omar.ID)
+	}
+	omarBecomes := func(role service.Role) do {
+		return func(m *service.Main, id string, _, omar access.User) error {
+			return m.SetRole(id, omar.ID, role, omar.ID)
 		}
 	}
-	lowers := func(role service.Role) do {
-		return func(id string, ada, omar access.User) func(m *service.Main) error {
-			return func(m *service.Main) error { return m.SetRole(id, omar.ID, role) }
-		}
-	}
-	for what, two := range map[string][2]do{
-		"both leave":                             {removes(false), removes(true)},
-		"they remove each other":                 {removes(true), removes(false)},
-		"one leaves and the other is made less":  {removes(false), lowers(service.Member)},
-		"one is made an admin, the other leaves": {lowers(service.Admin), removes(false)},
+	for what, tc := range map[string]struct {
+		one, other do
+		refusal    error
+	}{
+		"both leave": {adaLeaves, omarLeaves, service.ErrLastOwner},
+		"they remove each other": {
+			func(m *service.Main, id string, ada, omar access.User) error {
+				return m.RemoveMember(id, omar.ID, ada.ID)
+			},
+			func(m *service.Main, id string, ada, omar access.User) error {
+				return m.RemoveMember(id, ada.ID, omar.ID)
+			}, service.ErrMayNot},
+		"they make each other less": {
+			func(m *service.Main, id string, ada, omar access.User) error {
+				return m.SetRole(id, omar.ID, service.Admin, ada.ID)
+			},
+			func(m *service.Main, id string, ada, omar access.User) error {
+				return m.SetRole(id, ada.ID, service.Admin, omar.ID)
+			}, service.ErrOwnersOnly},
+		"one leaves and the other becomes a member": {adaLeaves, omarBecomes(service.Member), service.ErrLastOwner},
+		"one becomes an admin, the other leaves":    {omarBecomes(service.Admin), adaLeaves, service.ErrLastOwner},
 	} {
 		t.Run(what, func(t *testing.T) {
 			t.Parallel()
@@ -68,7 +79,10 @@ func TestTwoOwnersAtTheSameMoment(t *testing.T) { // ORG-AC13
 				ada, omar := w.account("ada"), w.account("omar")
 				id := w.organization("Boxworks", ada)
 				w.joins(id, ada, omar, service.Owner)
-				oneOf(t, "ORG-AC13 "+what, w.atOnce(two[0](id, ada, omar), two[1](id, ada, omar)), service.ErrLastOwner)
+				at := func(do do) func(m *service.Main) error {
+					return func(m *service.Main) error { return do(m, id, ada, omar) }
+				}
+				oneOf(t, "ORG-AC13 "+what, w.atOnce(at(tc.one), at(tc.other)), tc.refusal)
 				all, err := w.Members(id)
 				w.must(err)
 				if !slices.ContainsFunc(all, func(m service.Membership) bool { return m.Role == service.Owner }) {
@@ -200,7 +214,7 @@ func TestNothingIsLeftOfSomebodyWhoIsRemovedMeanwhile(t *testing.T) { // ORG-AC1
 				return nil
 			},
 			func(m *service.Main) (err error) { app, err = m.ExchangeAuthCode(code, acceptAll); return nil },
-			func(m *service.Main) error { return m.RemoveMember(id, omar.ID) },
+			func(m *service.Main) error { return m.RemoveMember(id, omar.ID, ada.ID) },
 			func(m *service.Main) error {
 				_, _, err := m.CreateInvite(service.Invite{Organization: id, Email: "back@x.example", Role: service.Member, By: omar.ID, Until: noon.Add(time.Hour)})
 				if errors.Is(err, service.ErrMayNotInvite) {

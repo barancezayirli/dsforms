@@ -60,6 +60,11 @@ type Options struct {
 	// Ready is called once for each time a database was opened, before anybody uses it.
 	// Its error is that the organization can't be opened. Nil is nothing to do.
 	Ready func(*Org) error
+	// ToMake says whether the database of an organization was never opened: one that is
+	// missing is made then, and only then. Made is told that such a one was opened. Nil is
+	// that none is.
+	ToMake func(id string) (bool, error)
+	Made   func(id string)
 }
 
 // Orgs is the databases of all organizations.
@@ -124,7 +129,8 @@ func (a *Orgs) Make(id string) error {
 
 // Use does something with an organization's database, which is open until do has returned.
 // It is the only way to one. The error is do's own, or why the database can't be opened: it
-// names the organization. A database that is not there is an error, and none is made. When
+// names the organization. A database that is not there is an error, and none is made, but
+// for one that was never opened (Options.ToMake). When
 // ctx ends first nobody waits for a database that is still being opened.
 func (a *Orgs) Use(ctx context.Context, id string, do func(*Org) error) error {
 	path, err := a.path(id)
@@ -218,6 +224,17 @@ func (a *Orgs) open(id, path string, h *held) {
 
 // ready is an organization whose database is open and up to date.
 func (a *Orgs) ready(id, path string) (_ *Org, err error) {
+	toMake := false
+	if a.o.ToMake != nil {
+		if toMake, err = a.o.ToMake(id); err != nil {
+			return nil, fmt.Errorf("whether its database is to be made: %w", err)
+		}
+	}
+	if toMake {
+		if err := a.Make(id); err != nil {
+			return nil, err
+		}
+	}
 	s, err := store.OpenWorkThere(path)
 	if err != nil {
 		return nil, err
@@ -237,6 +254,9 @@ func (a *Orgs) ready(id, path string) (_ *Org, err error) {
 		}
 	}
 	ready = true
+	if toMake && a.o.Made != nil {
+		a.o.Made(id)
+	}
 	return org, nil
 }
 

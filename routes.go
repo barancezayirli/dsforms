@@ -67,6 +67,16 @@ type serverDeps struct {
 	// account is the hosted service's page of whoever is signed in; nil on an install,
 	// whose own is the users handler's.
 	account func(handler.Base) accountPages
+	// organization is the hosted service's pages of this organization and its people; nil
+	// on an install.
+	organization func(handler.Base) organizationPages
+}
+
+// organizationPages is what answers for an organization of the hosted service and its
+// people. The front door leaves them nil, as it leaves accountPages.
+type organizationPages struct {
+	settings, rename, leave, newPage, create                   http.HandlerFunc
+	members, invitePage, invite, role, remove, again, takeBack http.HandlerFunc
 }
 
 // accountPages is what answers the page of one's own account on the hosted service. The
@@ -80,6 +90,7 @@ const sendersKnown = 10000
 // organizationMember is what the front door knows of an organization and its people.
 type organizationMember interface {
 	handler.Team
+	handler.Switching
 	// Who is what somebody may do in it now, and access.ErrNotFound when they are not in it.
 	Who(userID string) (roles.Who, error)
 	// What its pages of tokens and of approving an app ask, and whose marks may be read.
@@ -177,7 +188,7 @@ func routes(d serverDeps) *chi.Mux {
 		Marks:     marksOf(d.member),
 	}
 	if d.member != nil {
-		base.Team = d.member
+		base.Team, base.Switching = d.member, d.member
 	}
 
 	// public is base for what answers outside the pages of the app, whose error
@@ -209,6 +220,10 @@ func routes(d serverDeps) *chi.Mux {
 	var account accountPages
 	if d.account != nil {
 		account = d.account(base)
+	}
+	var organization organizationPages
+	if d.organization != nil {
+		organization = d.organization(base)
 	}
 	// Reachable whether or not MCP is switched on: an operator should be able to
 	// prepare a token before turning the endpoint on, and to revoke one after
@@ -292,7 +307,7 @@ func routes(d serverDeps) *chi.Mux {
 
 	// Embedded CSS, JS and the Inter woff2. Public and unauthenticated: the
 	// login page needs the stylesheet before anyone has a session.
-	handler.Open(r, publicFile).Handle("/static/*", staticHandler())
+	handler.Open(r, publicFile).Handle("/static/*", staticHandler(d.member != nil))
 
 	success := *adminHandler
 	success.Base = public
@@ -324,6 +339,8 @@ func routes(d serverDeps) *chi.Mux {
 			tokens:     tokensHandler,
 			backup:     backupHandler,
 			account:    account,
+
+			organization: organization,
 		}, hosted)
 	}
 	if d.root == "" {
@@ -370,6 +387,8 @@ type pageHandlers struct {
 	tokens     *handler.TokensHandler
 	backup     *handler.BackupHandler
 	account    accountPages
+
+	organization organizationPages
 }
 
 // appRoutes is the table of the app. The hosted service has no page of what belongs to
@@ -435,6 +454,19 @@ func appRoutes(r chi.Router, g signInGate, p pageHandlers, hosted bool) {
 		may(roles.OwnTokens).Post("/admin/tokens/{id}/delete", tokensHandler.Delete)
 		may(roles.OwnTokens).Post("/admin/tokens/grants/{id}/delete", tokensHandler.RevokeGrant)
 		if hosted {
+			o := p.organization
+			may(roles.Read).Get("/admin/organization", o.settings)
+			may(roles.Name).Post("/admin/organization", o.rename)
+			may(roles.Read).Post("/admin/organization/leave", o.leave)
+			may(roles.Read).Get("/admin/organizations/new", o.newPage)
+			may(roles.Read).Post("/admin/organizations/new", o.create)
+			may(roles.People).Get("/admin/members", o.members)
+			may(roles.People).Get("/admin/members/invite", o.invitePage)
+			may(roles.People).Post("/admin/members/invite", o.invite)
+			may(roles.People).Post("/admin/members/{id}/role", o.role)
+			may(roles.People).Post("/admin/members/{id}/remove", o.remove)
+			may(roles.People).Post("/admin/members/invites/{id}/again", o.again)
+			may(roles.People).Post("/admin/members/invites/{id}/back", o.takeBack)
 			handler.Open(r.With(g.readable), ownAccount).Get("/admin/account", p.account.page)
 			handler.Open(r.With(g.readable), ownAccount).Post("/admin/account/password", p.account.password)
 			handler.Open(r.With(g.readable), ownAccount).Post("/admin/account/email", p.account.email)

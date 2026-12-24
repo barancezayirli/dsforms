@@ -64,7 +64,8 @@ CREATE TABLE IF NOT EXISTS organizations (
     plan    TEXT NOT NULL REFERENCES plans(id),
     made_by TEXT NOT NULL,
     made_at DATETIME NOT NULL,
-    as_made INTEGER NOT NULL DEFAULT 1
+    as_made INTEGER NOT NULL DEFAULT 1,
+    to_make INTEGER NOT NULL DEFAULT 0 -- its database was never opened yet
 );
 CREATE INDEX IF NOT EXISTS idx_organizations_made_by ON organizations(made_by);
 
@@ -89,6 +90,23 @@ CREATE TABLE IF NOT EXISTS invites (
     sent_at         DATETIME NOT NULL,
     until           DATETIME NOT NULL,
     UNIQUE (organization_id, email)
+);
+CREATE INDEX IF NOT EXISTS idx_invites_email ON invites(email);
+
+-- Who is out of an organization and whose address its forms may still write to.
+CREATE TABLE IF NOT EXISTS leavers (
+    organization_id TEXT NOT NULL REFERENCES organizations(id) ON DELETE CASCADE,
+    email           TEXT NOT NULL COLLATE NOCASE,
+    PRIMARY KEY (organization_id, email)
+);
+
+-- The addresses somebody had while they were in an organization, apart from the one they have
+-- now. Its forms can still write to one of them.
+CREATE TABLE IF NOT EXISTS former_emails (
+    organization_id TEXT NOT NULL REFERENCES organizations(id) ON DELETE CASCADE,
+    user_id         TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    email           TEXT NOT NULL COLLATE NOCASE,
+    PRIMARY KEY (organization_id, user_id, email)
 );
 
 -- Whose a form or a waitlist is or was.
@@ -202,6 +220,27 @@ BEGIN
     DELETE FROM oauth_grants WHERE organization_id = OLD.organization_id AND user_id = OLD.user_id;
     DELETE FROM invites WHERE organization_id = OLD.organization_id AND (invited_by = OLD.user_id
         OR email = (SELECT username FROM users WHERE id = OLD.user_id));
+    -- They leave with every address they had here, but one that a member has now.
+    INSERT OR IGNORE INTO former_emails (organization_id, user_id, email)
+        SELECT OLD.organization_id, id, username FROM users WHERE id = OLD.user_id
+        AND EXISTS (SELECT 1 FROM organizations WHERE id = OLD.organization_id);
+    INSERT OR IGNORE INTO leavers (organization_id, email)
+        SELECT organization_id, email FROM former_emails
+        WHERE organization_id = OLD.organization_id AND user_id = OLD.user_id
+        AND EXISTS (SELECT 1 FROM organizations WHERE id = OLD.organization_id)
+        AND email NOT IN (SELECT u.username FROM members m JOIN users u ON u.id = m.user_id
+            WHERE m.organization_id = OLD.organization_id);
+END`,
+	// Whoever is back gets the messages again, at every address they had: but one that
+	// somebody else has by now, who was here and is out.
+	`CREATE TRIGGER members_back AFTER INSERT ON members
+BEGIN
+    DELETE FROM leavers WHERE organization_id = NEW.organization_id
+        AND (email = (SELECT username FROM users WHERE id = NEW.user_id)
+            OR email IN (SELECT email FROM former_emails WHERE organization_id = NEW.organization_id AND user_id = NEW.user_id))
+        AND email NOT IN (SELECT u.username FROM former_emails f JOIN users u ON u.id = f.user_id
+            WHERE f.organization_id = NEW.organization_id
+            AND u.id NOT IN (SELECT user_id FROM members WHERE organization_id = NEW.organization_id));
 END`,
 	`CREATE TRIGGER members_another_role AFTER UPDATE OF role ON members
 BEGIN
@@ -218,18 +257,22 @@ BEGIN SELECT RAISE(ABORT, '`+saysNoMember+`'); END`,
 	`CREATE TRIGGER oauth_grants_of_a_member BEFORE INSERT ON oauth_grants
 WHEN NOT EXISTS (SELECT 1 FROM members WHERE organization_id = NEW.organization_id AND user_id = NEW.user_id)
 BEGIN SELECT RAISE(ABORT, '`+saysNoMember+`'); END`,
-	// An account that goes takes the invites to its address in its organizations: by the
-	// time its memberships go, the address is not there to ask.
+	// An account that goes is taken out first, while its address is still there to ask: all
+	// that ends with a membership ends so.
 	`CREATE TRIGGER users_gone BEFORE DELETE ON users
 BEGIN
-    DELETE FROM invites WHERE email = OLD.username
-        AND organization_id IN (SELECT organization_id FROM members WHERE user_id = OLD.id);
+    DELETE FROM members WHERE user_id = OLD.id;
 END`,
-	// An address somebody leaves lets nobody back into the organizations they are in.
+	// An address somebody leaves lets nobody back into the organizations they are in, and
+	// stays known there as theirs. The one they take is a member's, and no leaver's.
 	`CREATE TRIGGER users_another_email AFTER UPDATE OF username ON users
 WHEN OLD.username <> NEW.username COLLATE NOCASE
 BEGIN
     DELETE FROM invites WHERE email = OLD.username
+        AND organization_id IN (SELECT organization_id FROM members WHERE user_id = NEW.id);
+    INSERT OR IGNORE INTO former_emails (organization_id, user_id, email)
+        SELECT organization_id, NEW.id, OLD.username FROM members WHERE user_id = NEW.id;
+    DELETE FROM leavers WHERE email = NEW.username
         AND organization_id IN (SELECT organization_id FROM members WHERE user_id = NEW.id);
 END`,
 	// An owner's invite is replaced by an owner alone, until its time is over.
@@ -252,6 +295,7 @@ func migrate(tx *sql.Tx) error {
 	if err := dbconn.Alter(tx, []string{
 		"ALTER TABLE addresses ADD COLUMN added_at DATETIME NOT NULL DEFAULT '1970-01-01 00:00:00'",
 		"ALTER TABLE members ADD COLUMN used INTEGER NOT NULL DEFAULT 0",
+		"ALTER TABLE organizations ADD COLUMN to_make INTEGER NOT NULL DEFAULT 0",
 	}, nil); err != nil {
 		return err
 	}

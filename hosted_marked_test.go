@@ -237,7 +237,7 @@ func TestAMarkIsWhoseItWasWhateverTheirEmailIsNow(t *testing.T) { // ORG-AC12, O
 
 	// Whoever has left is no one the organization knows, and what their email is later is
 	// not for it.
-	if err := m.main.RemoveMember(m.acme, m.mia.ID); err != nil {
+	if err := m.main.RemoveMember(m.acme, m.mia.ID, m.ada.ID); err != nil {
 		t.Fatal(err)
 	}
 	emailBecomes(m.mia, "later@people.example")

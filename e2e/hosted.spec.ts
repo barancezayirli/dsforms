@@ -1,6 +1,6 @@
 import type { BrowserContext, Page } from '@playwright/test';
 import { expect, test } from './support/hosted.ts';
-import { main, rows } from './support/parts.ts';
+import { main, rows, switcher } from './support/parts.ts';
 
 // One person in two organizations, in one browser with a tab for each (design §3, "The way in"). The organization is in
 // the address and is remembered nowhere, so what a page does it does in its own.
@@ -70,6 +70,9 @@ test('ORG-AC10: each tab reads the messages of its own, beside the list and thro
   for (const { page, name, other } of tabs) {
     await rows(page).filter({ hasText: `First of ${name}` }).getByRole('link').first().click();
     await expect(page.locator('#drawer-root, main').filter({ hasText: `First of ${name}` }).first()).toBeVisible();
+    // The menu of the organizations names the other, and nothing else does.
+    expect(await switcher(page).allInnerTexts()).toEqual([expect.stringContaining(name)]);
+    await switcher(page).evaluate((menu) => menu.remove());
     await expect(page.locator('body')).not.toContainText(other);
   }
 });

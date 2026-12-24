@@ -43,9 +43,9 @@ export function wordsOf(file: string): string[] {
 /** The names of the fields of a template that can be wrong. Such a field is described by `<name>-error`. */
 export const canBeWrong = (file: string) => [...new Set([...template(file).matchAll(/\.At "(\w+)"/g)].map((m) => m[1]!))];
 
-/** What the pages of internal/hosted say that no template has: all that stands in quotes there and reads as a sentence. */
-export function wordsOfTheService(): string[] {
-  const lines = files('.go').filter((f) => f.startsWith('internal/hosted/') && !f.endsWith('/letters.go')).flatMap((f) => text(f).split('\n'));
+/** What the pages of these files of internal/hosted say that no template has: all that stands in quotes there and reads as a sentence. */
+export function wordsOfTheService(of: (file: string) => boolean): string[] {
+  const lines = files('.go').filter((f) => f.startsWith('internal/hosted/') && !f.endsWith('/letters.go') && of(f)).flatMap((f) => text(f).split('\n'));
   const kept = lines.filter((line) => !/^\s*\/\/|log\.Print|\.Header\(\)/.test(line));
   return wordy(kept.flatMap((line) => [...line.matchAll(/"([^"]*)"/g)].map((m) => m[1]!)).filter((s) => /^[A-Z ].*[a-z]/.test(s)).flatMap((s) => s.split('%s')));
 }

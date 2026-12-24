@@ -1,5 +1,7 @@
 package handler
 
+import "strings"
+
 // What is said where the plan of an organization of the hosted service has no agents, on a
 // page and to an agent. An install has no plan.
 
@@ -34,20 +36,29 @@ func agentsBox(plan AgentsPlan, changesThePlan bool) (limitBox, error) {
 		return nil, err
 	}
 	const does = " to let an agent read, sort and set up your forms."
-	box := limitBox{"Kind": "info", "Icon": "robot", "Title": "Agents are not in your plan"}
-	switch {
-	case changesThePlan:
-		box["Text"] = "Upgrade" + does
-		box["Link"], box["LinkText"], box["Button"] = "mailto:"+more.Contact, "Ask us for more", true
-	default:
-		who := ", the owner,"
-		if len(more.Owners) > 1 {
-			who = ", an owner,"
-		}
-		box["Text"] = "Ask "
-		box["Words"] = append(named(more.Owners, " or "), Piece{Text: who + " to upgrade" + does})
+	const title = "Agents are not in your plan"
+	if changesThePlan {
+		return MoreBox("robot", title, "Upgrade"+does, more.Contact), nil
 	}
+	who := ", the owner,"
+	if len(more.Owners) > 1 {
+		who = ", an owner,"
+	}
+	box := limitBox(MoreBox("robot", title, "Ask ", "")) // with no button: it is not theirs to ask
+	box["Words"] = append(named(more.Owners, " or "), Piece{Text: who + " to upgrade" + does})
 	return box, nil
+}
+
+// NamedInWords is named for a sentence that is made in Go.
+func NamedInWords(names []string, last string) string {
+	var out strings.Builder
+	for _, piece := range named(names, last) {
+		if piece.Strong {
+			piece.Text = Isolate(piece.Text)
+		}
+		out.WriteString(piece.Text)
+	}
+	return out.String()
 }
 
 // named is some names in a sentence, each set apart, with last between the last two.

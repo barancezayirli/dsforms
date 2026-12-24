@@ -35,13 +35,7 @@ func (a AgentPages) Agents() (bool, handler.More, error) {
 	if err != nil {
 		return false, handler.More{}, err
 	}
-	more := handler.More{Contact: a.Contact}
-	for _, one := range members {
-		if roles.As(one.Role).Can(roles.ChangePlan) {
-			more.Owners = append(more.Owners, one.Email)
-		}
-	}
-	return false, more, nil
+	return false, handler.More{Contact: a.Contact, Owners: ownersOf(members)}, nil
 }
 
 // LookedAt keeps an app whose question userID has open.

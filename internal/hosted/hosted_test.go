@@ -130,6 +130,12 @@ func open(t *testing.T) *pages {
 	if err != nil {
 		t.Fatal(err)
 	}
+	return openOn(t, main)
+}
+
+// openOn is the pages over a main database that is open.
+func openOn(t *testing.T, main *service.Main) *pages {
+	t.Helper()
 	p := &pages{t: t, main: &people{Main: main}, work: new(underway.Work), mail: &mailbox{}, jar: map[string]string{}, r: chi.NewRouter()}
 	p.clock.Store(time.Now().UnixNano())
 	main.Now = p.now
@@ -167,6 +173,9 @@ func (p *pages) ask(method, path string, form url.Values) (int, string) {
 	p.t.Helper()
 	w := p.sends("203.0.113.1", method, path, form)
 	for _, c := range w.Result().Cookies() {
+		if len(c.Name)+len(c.Value) > 4096 {
+			continue // a browser keeps no cookie that is larger
+		}
 		p.jar[c.Name] = c.Value
 	}
 	ctx, done := context.WithTimeout(context.Background(), 20*time.Second)
@@ -342,6 +351,9 @@ func TestAnotherEmail(t *testing.T) {
 	}
 }
 
+// ofTheShape is a secret as links have them, of none that was made.
+var ofTheShape = strings.Repeat("0123456789abcdef", 4)
+
 func TestWhatCanNotBeReadIsNoOldLink(t *testing.T) {
 	t.Parallel()
 	p := open(t)
@@ -351,7 +363,7 @@ func TestWhatCanNotBeReadIsNoOldLink(t *testing.T) {
 	if err := p.main.Close(); err != nil {
 		t.Fatal(err)
 	}
-	for _, path := range []string{link, "/verify/abc", "/address/abc"} {
+	for _, path := range []string{link, "/verify/" + ofTheShape, "/address/" + ofTheShape} {
 		p.says("GET", path, nil, 500, "Something went wrong")
 	}
 	p.a.sweep()
@@ -389,7 +401,7 @@ func TestAskingForAnotherEmail(t *testing.T) {
 	ask := func(address, password string) url.Values {
 		return url.Values{"email": {address}, "email_password": {password}}
 	}
-	p.says("GET", "/none", nil, 200, "No organization yet")
+	p.says("GET", "/none", nil, 200, "Name your organization")
 	p.says("POST", to, ask("moved", password), 200, "This is not an email address.")
 	n := len(p.mail.all)
 	p.says("POST", to, ask("moved@people.example", password), 302, "")
@@ -666,14 +678,15 @@ func TestWhatIsKeptOfSomebodyEnds(t *testing.T) { // ORG-AC7
 			p.ask("POST", "/admin/account/email", url.Values{"email": {"moved@people.example"}, "email_password": {password}})
 		}
 		p.says("POST", "/forgot", url.Values{"email": {"nobody@people.example"}}, 200, "Check your email")
+		p.invited("an invite", "org", "person", "ivy@people.example", true)
 		filled := 0
 		for _, n := range p.counts() {
 			if n > 0 {
 				filled++
 			}
 		}
-		if filled < 5 { // two of wrong passwords, two of emails, and the browsers that wait
-			t.Fatalf("something is kept in %d places, want 5 or more: %v", filled, p.counts())
+		if filled < 8 { // two of wrong passwords, two of emails, the browsers that wait, and three of invites
+			t.Fatalf("something is kept in %d places, want 8 or more: %v", filled, p.counts())
 		}
 		const days = 3 * 24 * time.Hour
 		p.later(days)

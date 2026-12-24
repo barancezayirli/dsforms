@@ -21,16 +21,16 @@ func TestTheLastOwnerStays(t *testing.T) { // ORG-AC13, ORG-R8
 	w.joins(id, ada, mia, service.Member)
 	elsewhere := w.organization("Elsewhere", omar) // whose owner is no owner here
 
-	is(t, "ORG-AC13 the last owner is removed", w.RemoveMember(id, ada.ID), service.ErrLastOwner)
-	is(t, "ORG-AC13 the last owner becomes an admin", w.SetRole(id, ada.ID, service.Admin), service.ErrLastOwner)
-	is(t, "ORG-AC13 the last owner becomes a member", w.SetRole(id, ada.ID, service.Member), service.ErrLastOwner)
-	is(t, "ORG-AC13 the last owner stays one", w.SetRole(id, ada.ID, service.Owner), nil)
+	is(t, "ORG-AC13 the last owner is removed", w.RemoveMember(id, ada.ID, ada.ID), service.ErrLastOwner)
+	is(t, "ORG-AC13 the last owner becomes an admin", w.SetRole(id, ada.ID, service.Admin, ada.ID), service.ErrLastOwner)
+	is(t, "ORG-AC13 the last owner becomes a member", w.SetRole(id, ada.ID, service.Member, ada.ID), service.ErrLastOwner)
+	is(t, "ORG-AC13 the last owner stays one", w.SetRole(id, ada.ID, service.Owner, ada.ID), nil)
 	same(t, "ORG-AC13 after the refusals", w.people(id), "ada=owner mia=member omar=admin")
 	same(t, "ORG-AC13 in the other one", w.people(elsewhere), "omar=owner")
 
-	w.must(w.SetRole(id, omar.ID, service.Owner))
-	is(t, "ORG-AC13 one of two owners leaves", w.RemoveMember(id, ada.ID), nil)
-	is(t, "ORG-AC13 then the other", w.RemoveMember(id, omar.ID), service.ErrLastOwner)
+	w.must(w.SetRole(id, omar.ID, service.Owner, ada.ID))
+	is(t, "ORG-AC13 one of two owners leaves", w.RemoveMember(id, ada.ID, ada.ID), nil)
+	is(t, "ORG-AC13 then the other", w.RemoveMember(id, omar.ID, omar.ID), service.ErrLastOwner)
 	same(t, "ORG-AC13 in the end", w.people(id), "mia=member omar=owner")
 }
 
@@ -47,10 +47,10 @@ func TestARoleIsWhatItIsNow(t *testing.T) { // ORG-AC14, E2
 	}{
 		{"before the invite", func() error { return nil }, ""},
 		{"joined", func() error { w.joins(id, ada, omar, service.Member); return nil }, service.Member},
-		{"made an admin", func() error { return beside.SetRole(id, omar.ID, service.Admin) }, service.Admin},
-		{"made an owner", func() error { return beside.SetRole(id, omar.ID, service.Owner) }, service.Owner},
-		{"made a member", func() error { return beside.SetRole(id, omar.ID, service.Member) }, service.Member},
-		{"removed", func() error { return beside.RemoveMember(id, omar.ID) }, ""},
+		{"made an admin", func() error { return beside.SetRole(id, omar.ID, service.Admin, ada.ID) }, service.Admin},
+		{"made an owner", func() error { return beside.SetRole(id, omar.ID, service.Owner, ada.ID) }, service.Owner},
+		{"made a member", func() error { return beside.SetRole(id, omar.ID, service.Member, ada.ID) }, service.Member},
+		{"removed", func() error { return beside.RemoveMember(id, omar.ID, ada.ID) }, ""},
 	} {
 		w.must(step.do())
 		same(t, "E2 "+step.what, role(w, id, omar.ID), step.want)
@@ -82,15 +82,15 @@ func TestARoleThatIsNoneIsRefused(t *testing.T) { // ORG-AC13
 	id := w.organization("Boxworks", ada)
 	w.joins(id, ada, omar, service.Admin)
 	for _, none := range []service.Role{"", "Owner", "root"} {
-		if err := w.SetRole(id, omar.ID, none); err == nil {
+		if err := w.SetRole(id, omar.ID, none, ada.ID); err == nil {
 			t.Errorf("ORG-AC13 the role %q is given", none)
 		}
 		if _, _, err := w.CreateInvite(service.Invite{Organization: id, Email: "mia@x.example", Role: none, By: ada.ID, Until: w.now.Add(1e12)}); err == nil {
 			t.Errorf("ORG-AC13 somebody is invited as %q", none)
 		}
 	}
-	is(t, "ORG-AC13 a role for nobody of it", w.SetRole(id, "nobody", service.Admin), service.ErrNotFound)
-	is(t, "ORG-AC13 taking out nobody of it", w.RemoveMember(id, "nobody"), service.ErrNotFound)
+	is(t, "ORG-AC13 a role for nobody of it", w.SetRole(id, "nobody", service.Admin, ada.ID), service.ErrNotFound)
+	is(t, "ORG-AC13 taking out nobody of it", w.RemoveMember(id, "nobody", ada.ID), service.ErrNotFound)
 	same(t, "ORG-AC13 the people", w.people(id), "ada=owner omar=admin")
 }
 
@@ -117,7 +117,7 @@ func TestWhatEndsWithAPerson(t *testing.T) { // ORG-AC14, ORG-R9
 	}
 	his, elsewhere, hers := made(here, omar), made(there, omar), made(here, ada)
 
-	w.must(w.RemoveMember(here, omar.ID))
+	w.must(w.RemoveMember(here, omar.ID, ada.ID))
 	ended := func(when string) {
 		t.Helper()
 		for what, raw := range map[string]string{"token": his.token, "app": his.app.Access} {
@@ -177,6 +177,7 @@ func TestInvitesEndWithWhoeverMayNoLongerSendThem(t *testing.T) { // ORG-AC14
 			w := newWorld(t)
 			ada, omar, eve := w.account("ada"), w.account("omar"), w.account("eve")
 			id, his := w.organization("Boxworks", ada), w.organization("His", omar)
+			w.must(w.PutOnPlan(id, big)) // with a place for everybody
 			w.joins(id, ada, omar, tc.is)
 			back := w.invites(id, omar, "asmember@x.example", service.Member)
 			if tc.is == service.Owner {
@@ -255,10 +256,24 @@ func (w *world) emailBecomes(who access.User, email string) {
 	w.must(err)
 }
 
-func (w *world) removes(id, who string) error { return w.RemoveMember(id, who) }
+// anOwner is one of an organization, and another than who.
+func (w *world) anOwner(id, who string) string {
+	w.t.Helper()
+	all, err := w.Members(id)
+	w.must(err)
+	for _, one := range all {
+		if one.Role == service.Owner && one.UserID != who {
+			return one.UserID
+		}
+	}
+	w.t.Fatalf("%s has no other owner than %s", id, who)
+	return ""
+}
+
+func (w *world) removes(id, who string) error { return w.RemoveMember(id, who, w.anOwner(id, who)) }
 
 func becomes(role service.Role) func(w *world, id, who string) error {
-	return func(w *world, id, who string) error { return w.SetRole(id, who, role) }
+	return func(w *world, id, who string) error { return w.SetRole(id, who, role, w.anOwner(id, who)) }
 }
 
 // TestWhateverHappensAnOrganizationHasAnOwner has five people and two organizations go
@@ -290,6 +305,9 @@ func TestWhateverHappensAnOrganizationHasAnOwner(t *testing.T) { // ORG-AC13, OR
 	for i := range 2 {
 		all = append(all, &organization{id: w.organization("Boxworks", people[i]), is: map[int]service.Role{i: service.Owner}, tokens: map[string]int{}})
 	}
+	for _, o := range all {
+		w.must(w.PutOnPlan(o.id, big)) // with a place for everybody
+	}
 	var gone []string // tokens that ended
 	owners := func(o *organization) (n int) {
 		for _, one := range o.is {
@@ -305,17 +323,32 @@ func TestWhateverHappensAnOrganizationHasAnOwner(t *testing.T) { // ORG-AC13, OR
 
 	var steps []string
 	for range 250 {
-		o, who, as := all[random.IntN(2)], random.IntN(len(people)), roles[random.IntN(3)]
+		o, who, as, by := all[random.IntN(2)], random.IntN(len(people)), roles[random.IntN(3)], random.IntN(len(people))
 		now, member := o.is[who]
+		// change is what §5a says of somebody who gives a member another role or takes them out.
+		change := func(owners bool) error {
+			switch asks := o.is[by]; {
+			case asks != service.Owner && asks != service.Admin:
+				return service.ErrMayNot
+			case !member:
+				return service.ErrNotFound
+			case asks == service.Admin && owners:
+				return service.ErrOwnersOnly
+			}
+			return nil
+		}
 		var step string
 		var got, want error
 		switch random.IntN(6) {
 		case 0:
-			step = fmt.Sprint("remove ", who)
-			got = w.RemoveMember(o.id, people[who].ID)
+			step = fmt.Sprint(by, " removes ", who)
+			got = w.RemoveMember(o.id, people[who].ID, people[by].ID)
+			want = change(now == service.Owner)
+			if by == who && member {
+				want = nil // they leave
+			}
 			switch {
-			case !member:
-				want = service.ErrNotFound
+			case want != nil:
 			case now == service.Owner && owners(o) == 1:
 				want = service.ErrLastOwner
 			default:
@@ -328,11 +361,11 @@ func TestWhateverHappensAnOrganizationHasAnOwner(t *testing.T) { // ORG-AC13, OR
 				}
 			}
 		case 1:
-			step = fmt.Sprint("make ", who, " ", as)
-			got = w.SetRole(o.id, people[who].ID, as)
+			step = fmt.Sprint(by, " makes ", who, " ", as)
+			got = w.SetRole(o.id, people[who].ID, as, people[by].ID)
+			want = change(now == service.Owner || as == service.Owner)
 			switch {
-			case !member:
-				want = service.ErrNotFound
+			case want != nil:
 			case now == service.Owner && as != service.Owner && owners(o) == 1:
 				want = service.ErrLastOwner
 			default:
@@ -351,7 +384,6 @@ func TestWhateverHappensAnOrganizationHasAnOwner(t *testing.T) { // ORG-AC13, OR
 				o.tokens[raw] = who
 			}
 		case 3:
-			by := random.IntN(len(people))
 			step = fmt.Sprint(by, " invites ", who, " as ", as)
 			var raw string
 			var made service.Invite

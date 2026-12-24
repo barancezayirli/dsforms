@@ -569,6 +569,8 @@ var inAFrame = map[string]bool{
 	"broadcast_detail.html": false, "users.html": false, "users_new.html": false, "account.html": false, "tokens.html": false,
 	"token_new.html": false, "backups.html": false, "role_no.html": false, "login.html": false, "oauth_consent.html": false, "404.html": false, "500.html": false,
 	"signup.html": false, "forgot.html": false, "reset.html": false, "account_state.html": false,
+	"organization.html": false, "organization_new.html": false, "members.html": false, "members_invite.html": false,
+	"organization_name.html": false, "invite.html": false,
 }
 
 // TestOnlyThePagesForVisitorsMayBeFramed: the list by page is held by

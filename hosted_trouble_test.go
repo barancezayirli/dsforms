@@ -55,6 +55,11 @@ func TestAnOrganizationThatCanNotBeOpened(t *testing.T) { // ORG-AC19, E3
 			}
 			h := theService(t, nil)
 			path := h.file(h.box)
+			// It was opened before: what was never there is made for its owner, and this was.
+			before := h.as(h.ben, h.box)
+			must(t, before.get(before.root+"/admin"), http.StatusOK)
+			h.settled()
+			h.closesAll()
 			whole, err := os.ReadFile(path)
 			if err == nil {
 				err = spoil(path)

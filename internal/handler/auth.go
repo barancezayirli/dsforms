@@ -54,6 +54,9 @@ type SignInRules interface {
 	// Refused says whether err, of CheckPassword or CreateSession, lets nobody in, and
 	// where such a try is led; "" is the page of a wrong password.
 	Refused(r *http.Request, name string, err error) (refused bool, to string)
+	// Onward is where a sign-in goes that was on its way nowhere: home, or what this browser
+	// was asked before, which it is led to once.
+	Onward(w http.ResponseWriter, r *http.Request, home string) string
 }
 
 // LoginData holds data passed to the login template.
@@ -215,11 +218,15 @@ func (h *AuthHandler) LoginSubmit(w http.ResponseWriter, r *http.Request) {
 	cookie := auth.CreateSessionCookie(token, h.BaseURL)
 	http.SetCookie(w, cookie)
 	// The new session stands whether or not the old one could be ended.
-	if err := h.endFromBefore(w, r); err != nil {
+	if err := endFromBefore(w, r, h.deleteSession); err != nil {
 		log.Printf("login: the session from before the new name was not ended: %v", err)
 	}
 	if next == "" {
 		next = h.Root + "/admin/forms"
+		// After "Forgot your password?" the question of an app is in no address any more.
+		if h.Service != nil {
+			next = h.Service.Onward(w, r, next)
+		}
 	}
 	http.Redirect(w, r, next, http.StatusFound)
 }
@@ -233,9 +240,12 @@ func (h *AuthHandler) try(r *http.Request, ip, name string) (back func(), ok boo
 	return h.LoginGuard.Try(ip)
 }
 
+// deleteSession ends a session where the sign-ins are kept.
+func (h *AuthHandler) deleteSession(token string) error { return h.Store.DeleteSession(token) }
+
 // endFromBefore expires the cookies a browser still has from before the new
 // name, and ends the session in one of them, which nothing else would.
-func (h *AuthHandler) endFromBefore(w http.ResponseWriter, r *http.Request) error {
+func endFromBefore(w http.ResponseWriter, r *http.Request, end func(token string) error) error {
 	var err error
 	for _, name := range []string{auth.OldCookieName, flash.OldCookieName} {
 		c, missing := r.Cookie(name)
@@ -244,8 +254,28 @@ func (h *AuthHandler) endFromBefore(w http.ResponseWriter, r *http.Request) erro
 		}
 		http.SetCookie(w, &http.Cookie{Name: name, Path: "/", MaxAge: -1})
 		if name == auth.OldCookieName && c.Value != "" {
-			err = h.Store.DeleteSession(c.Value)
+			err = end(c.Value)
 		}
+	}
+	return err
+}
+
+// EmptyBrowser has the browser drop what it kept of this site, so that "Back" shows no
+// private page after somebody is out.
+func EmptyBrowser(w http.ResponseWriter) { w.Header().Set("Clear-Site-Data", `"cache"`) }
+
+// EndSession signs the browser of a request out: whatever ends a session does it so. end
+// ends one on the server, and an error says that one may still be good there.
+//
+// The cookie is cleared first and unconditionally. It is the half that cannot
+// fail, it strictly reduces exposure, and doing it up front means no later
+// branch can skip it.
+func EndSession(w http.ResponseWriter, r *http.Request, end func(token string) error) error {
+	http.SetCookie(w, auth.ClearSessionCookie())
+	EmptyBrowser(w)
+	err := endFromBefore(w, r, end)
+	if token, _ := auth.GetSessionToken(r); token != "" {
+		err = errors.Join(err, end(token))
 	}
 	return err
 }
@@ -262,13 +292,7 @@ func (h *AuthHandler) endFromBefore(w http.ResponseWriter, r *http.Request) erro
 // fail, it strictly reduces exposure, and doing it up front means no later
 // branch can skip it.
 func (h *AuthHandler) Logout(w http.ResponseWriter, r *http.Request) {
-	http.SetCookie(w, auth.ClearSessionCookie())
-
-	err := h.endFromBefore(w, r)
-	if token, _ := auth.GetSessionToken(r); token != "" {
-		err = errors.Join(err, h.Store.DeleteSession(token))
-	}
-	if err != nil {
+	if err := EndSession(w, r, h.deleteSession); err != nil {
 		// A token is still valid on the server and only the operator can act
 		// on that — changing their password revokes every session they have.
 		// Telling them costs one query parameter; not telling them costs a live

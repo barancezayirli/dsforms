@@ -44,6 +44,19 @@ type Store interface {
 	CheckPassword(email, password string) (access.User, error)
 	CreateSession(u access.User, expiry time.Duration) (string, error)
 	GetSession(token string) (string, error)
+	DeleteSession(token string) error
+
+	Organization(id string) (service.Organization, error)
+	HasFreeOne(userID string) (bool, error)
+	CreateOrganization(name, userID string) (service.Organization, error)
+
+	LookAtInvite(secret string) (service.Invite, error)
+	InvitesTo(userID string) ([]service.Invite, error)
+	Join(secret, userID string) (service.Membership, error)
+	JoinInvited(id, userID string) (service.Membership, error)
+	JoinAnew(secret, password, terms string) (access.User, service.Membership, error)
+	DeclineInvite(id, userID string) error
+	MembershipsOf(userID string) ([]service.Membership, error)
 }
 
 // Mailer sends an email.
@@ -64,6 +77,9 @@ type Options struct {
 	TermsURL, PrivacyURL string
 	Terms                string // which version of both somebody accepts
 
+	Contact string                // whom to ask for more than a plan has
+	Make    func(id string) error // makes the database of a new organization
+
 	Now func() time.Time // the clock of every count, cookie and link; nil is time.Now
 }
 
@@ -80,10 +96,17 @@ type Accounts struct {
 	// fromPlace those that one place asks for.
 	toAddress map[string]*ratelimit.Limiter
 	fromPlace *ratelimit.Limiter
+	// invitesOf counts the invites of one organization, invitesBy those of one person and
+	// invitesTo those to one address (people.go).
+	invitesOf, invitesBy, invitesTo *ratelimit.Limiter
 
 	mu      sync.Mutex
-	signUps map[string]*signUp  // by the token of the browser that waits
-	used    map[string]usedLink // by the hash of the link
+	signUps map[string]*signUp // by the token of the browser that waits
+	used    map[string]done    // what was done once, by its key (pressed.go)
+	turns   map[string]*turn   // by the key that is in somebody's turn
+	// sent is what became of the last email of each invite, by organization and address,
+	// until the invite's time is over.
+	sent map[string]*inviteSent
 }
 
 // New makes the pages and starts what is done for them in the background.
@@ -97,7 +120,9 @@ func New(o Options) *Accounts {
 		toAddress: map[string]*ratelimit.Limiter{},
 		fromPlace: ratelimit.NewLimiter(emailsFromPlace, 1, o.Now),
 		signUps:   map[string]*signUp{},
-		used:      map[string]usedLink{},
+		used:      map[string]done{},
+		turns:     map[string]*turn{},
+		sent:      map[string]*inviteSent{},
 	}
 	for _, g := range []*ratelimit.LoginGuard{a.emails, a.places} {
 		g.StartCleanup(o.Work, 30*time.Minute, 30*time.Minute)
@@ -108,12 +133,13 @@ func New(o Options) *Accounts {
 		a.toAddress[kind].StartCleanup(o.Work, 10*time.Minute, emailsAtOnce*every)
 	}
 	a.fromPlace.StartCleanup(o.Work, 10*time.Minute, time.Hour)
+	a.countInvites()
 	o.Work.Every("sweep", time.Hour, a.sweep)
 	return a
 }
 
 // sweep drops the accounts that were never verified, and what was kept of browsers that
-// waited and of links that were used.
+// waited and of what was done once.
 func (a *Accounts) sweep() {
 	if err := a.Store.DropUnverified(); err != nil {
 		log.Printf("sweep: %v", err)
@@ -126,9 +152,14 @@ func (a *Accounts) sweep() {
 			delete(a.signUps, token)
 		}
 	}
-	for hash, u := range a.used {
-		if now.After(u.until) {
-			delete(a.used, hash)
+	for key, one := range a.sent {
+		if now.After(one.until) {
+			delete(a.sent, key)
+		}
+	}
+	for key, d := range a.used {
+		if now.After(d.until) {
+			delete(a.used, key)
 		}
 	}
 }
@@ -154,6 +185,9 @@ func (a *Accounts) Routes(r chi.Router, readable func(http.Handler) http.Handler
 	r.Group(func(r chi.Router) {
 		r.Use(unkept)
 		open, sent := handler.Open(r, signedInToNothing), handler.Open(r.With(readable), signedInToNothing)
+		open.Get("/invite/{secret}", a.keepInvite)
+		open.Get("/invite", a.invitePage)
+		sent.Post("/invite", a.answerInvite)
 		open.Get("/verify/done", a.verifiedPage)
 		open.Get("/reset/done", a.resetDonePage)
 		open.Get("/address/done", a.changedPage)
@@ -201,24 +235,23 @@ func (a *Accounts) state(w http.ResponseWriter, status int, d handler.StateData)
 	a.page(w, "account_state.html", status, d)
 }
 
-// NoOrganization answers whoever is signed in and is in none.
-func (a *Accounts) NoOrganization(w http.ResponseWriter, r *http.Request) {
-	a.state(w, http.StatusOK, handler.StateData{Root: a.root, Tab: "No organization", Icon: "users-three", Title: handler.NoOrganizationTitle,
-		Words: []handler.Piece{{Text: handler.NoOrganizationWords}},
-		Do:    "logout", Button: "Sign out", Secondary: true})
-}
-
 // cookie keeps fields in the browser for as long as given, signed, so that they come back
 // as they were. The browser can read them.
 func (a *Accounts) cookie(w http.ResponseWriter, name string, life time.Duration, fields ...string) {
 	until := a.Now().Add(life)
-	text := strings.Join(append([]string{name, stamp(until)}, fields...), "\x00")
+	text := joinFields(append([]string{name, stamp(until)}, fields...))
 	http.SetCookie(w, &http.Cookie{Name: name, Value: flash.Seal(a.SecretKey, text), Path: "/", MaxAge: int(life.Seconds()),
 		HttpOnly: true, SameSite: http.SameSiteLaxMode, Secure: strings.HasPrefix(a.BaseURL, "https")})
 }
 
-// fromCookie is what cookie kept, while its time lasts.
+// fromCookie is what cookie kept, while its time lasts, where that is so many fields.
 func (a *Accounts) fromCookie(r *http.Request, name string, fields int) ([]string, bool) {
+	kept, ok := a.sealed(r, name)
+	return kept, ok && len(kept) == fields
+}
+
+// sealed is what cookie kept, however many fields, while its time lasts.
+func (a *Accounts) sealed(r *http.Request, name string) ([]string, bool) {
 	c, err := r.Cookie(name)
 	if err != nil {
 		return nil, false
@@ -227,8 +260,8 @@ func (a *Accounts) fromCookie(r *http.Request, name string, fields int) ([]strin
 	if !ok {
 		return nil, false
 	}
-	all := strings.Split(text, "\x00")
-	if len(all) != fields+2 || all[0] != name {
+	all, ok := splitFields(text)
+	if !ok || len(all) < 2 || all[0] != name {
 		return nil, false
 	}
 	until, err := time.Parse(time.RFC3339, all[1])

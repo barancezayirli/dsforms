@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/barancezayirli/formward/internal/dbconn"
 	"github.com/barancezayirli/formward/internal/plan"
 )
 
@@ -48,12 +47,13 @@ func (m *Main) Usage(organization string) (plan.Usage, error) {
 	var u plan.Usage
 	err := m.db.QueryRow(`SELECT
 		(SELECT COUNT(*) FROM addresses WHERE organization_id = o.id AND kind = ? AND gone = 0),
-		(SELECT COUNT(*) FROM members WHERE organization_id = o.id)
-			+ (SELECT COUNT(*) FROM invites WHERE organization_id = o.id AND until > ?),
 		COALESCE(t.accepted, 0), COALESCE(t.held, 0)
 		FROM organizations o LEFT JOIN usage t ON t.organization_id = o.id AND t.month = ?
 		WHERE o.id = ?`,
-		AForm, dbconn.Timestamp(now), plan.Month(now), organization).Scan(&u.Forms, &u.Users, &u.Messages, &u.Held)
+		AForm, plan.Month(now), organization).Scan(&u.Forms, &u.Messages, &u.Held)
+	if err == nil {
+		u.Users, err = m.people(m.db.QueryRow, organization, "")
+	}
 	if err != nil {
 		return plan.Usage{}, fmt.Errorf("usage of organization %q: %w", organization, err)
 	}

@@ -163,7 +163,7 @@ func TestAnInstallHasNothingOfTheService(t *testing.T) { // ORG-AC29
 	v := admin(t, r)
 	nothing := must(t, v.get("/nothing"), http.StatusNotFound)
 	for _, path := range []string{"/o", "/o/", "/o/acme", "/o/acme/admin", "/o/acme/admin/login", "/signup", "/sign-up", "/forgot", "/reset", "/reset/abc", "/verify", "/verify/abc", "/address", "/address/abc",
-		"/admin/signup", "/admin/forgot", "/admin/account/email", "/admin/organizations", "/admin/members", "/admin/plan"} {
+		"/admin/signup", "/admin/forgot", "/admin/account/email", "/admin/organizations", "/admin/organization", "/admin/members", "/admin/plan", "/invite", "/invite/abc"} {
 		if is := sameAnswer(v.get(path), nothing); is != "" {
 			t.Errorf("ORG-AC29 an install answers %s otherwise than for what is not there: %s", path, is)
 		}

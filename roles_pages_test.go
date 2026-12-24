@@ -45,7 +45,8 @@ func tooMuch(root, path string, a answer) (found []string) {
 	if root == "" || !in || strings.HasPrefix(below, "/admin/tokens") {
 		return nil
 	}
-	own := map[string]string{"/admin/login": "Create an account", "/admin/account": "Change email"}
+	// Whoever makes an organization owns it, whatever they are in this one.
+	own := map[string]string{"/admin/login": "Create an account", "/admin/account": "Change email", "/admin/organizations/new": "Create organization"}
 	for _, button := range pressables(a) {
 		if notOffered.MatchString(button) && (own[below] == "" || strings.TrimSpace(button) != own[below]) {
 			found = append(found, button)
@@ -61,6 +62,7 @@ func TestAPageOffersWhatARoleMayDo(t *testing.T) { // ORG-AC12
 	h := withForms(t)
 	table := h.table(h.acme)
 	all := asksOf(t, table, rootOf(h.acme))
+	h.hasPeople()
 	mia := h.as(h.mia, h.acme)
 	h.settled()
 	kept := h.acmeKept() // a message that was opened is read, and offers less
@@ -310,7 +312,11 @@ func TestANameStandsApartFromTheSentence(t *testing.T) { // ORG-AC12
 		"Sons\u202e & Smith\u2069":  "Sons & Smith", // the signs in it would reach the rest of the sentence
 	} {
 		h := theService(t, nil)
-		one, err := h.main.CreateOrganization(typed, h.jon.ID)
+		one, err := h.main.CreateOrganization("Before", h.jon.ID)
+		if err == nil {
+			// As one can stand there that was named otherwise than on a page.
+			_, err = h.main.DB().Exec("UPDATE organizations SET name = ? WHERE id = ?", typed, one.ID)
+		}
 		if err == nil {
 			err = h.orgs.Make(one.ID)
 		}
@@ -411,7 +417,7 @@ func TestWhoeverIsRemovedDoesNothingMore(t *testing.T) { // ORG-AC14, E2
 	table := h.table(h.acme)
 	all, offers := asksOf(t, table, mia.root), offersOf(t, mia, table, func(string, answer) {})
 	h.settled()
-	if err := h.main.RemoveMember(h.acme, h.mia.ID); err != nil {
+	if err := h.main.RemoveMember(h.acme, h.mia.ID, h.ada.ID); err != nil {
 		t.Fatal(err)
 	}
 	kept, people, asked := h.acmeKept(), dbfail.Keep(t, h.main.DB()), 0

@@ -3,6 +3,7 @@ package access
 import (
 	"database/sql"
 	"fmt"
+	"strings"
 
 	"github.com/barancezayirli/formward/internal/dbconn"
 )
@@ -138,6 +139,12 @@ func NewLink() (raw, hash string, err error) {
 		return "", "", err
 	}
 	return raw, hashToken(raw), nil
+}
+
+// IsLink says whether a text has the shape of a secret that NewLink makes. No other is
+// looked up or kept.
+func IsLink(raw string) bool {
+	return len(raw) == 2*secretBytes && strings.Trim(raw, "0123456789abcdef") == ""
 }
 
 // LinkHash is what is kept of a secret that came back.

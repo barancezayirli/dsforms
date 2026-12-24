@@ -164,7 +164,7 @@ func TestAnAppOfSomebodyWhoIsRemovedGoesByAge(t *testing.T) { // ORG-AC15, E16
 	gone, stays := client("mia"), client("jon")
 	_, err := o.DB().Exec("UPDATE oauth_clients SET created_at = datetime('now', '-2 hours')")
 	o.must(err)
-	o.must(o.RemoveMember(o.id, o.people["mia"].ID))
+	o.must(o.RemoveMember(o.id, o.people["mia"].ID, o.people["ada"].ID))
 	o.must(o.CleanExpiredOAuth())
 	_, err = o.GetOAuthClient(gone)
 	is(t, "E16 the app of somebody who was removed", err, service.ErrNotFound)
@@ -180,7 +180,7 @@ func TestWhoMayEndATokenIsReadAsItIsEnded(t *testing.T) { // ORG-AC15, E2, E5
 	beside := o.opened()
 	for kind, end := range []func(id, by string) error{func(id, by string) error { return o.EndToken(o.id, id, by) }, func(id, by string) error { return o.EndApp(o.id, id, by) }} {
 		what := []string{"a token", "an app"}[kind]
-		o.must(o.SetRole(o.id, o.people["ben"].ID, service.Admin))
+		o.must(o.SetRole(o.id, o.people["ben"].ID, service.Admin, o.people["ada"].ID))
 		tx, err := beside.DB().Begin()
 		o.must(err)
 		_, err = tx.Exec("UPDATE members SET role = 'member' WHERE organization_id = ? AND user_id = ?", o.id, o.people["ben"].ID)
