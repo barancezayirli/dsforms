@@ -383,6 +383,10 @@ func (h *AdminHandler) settings(w http.ResponseWriter, r *http.Request, typed st
 		Strictness: strictness(typed.SpamThreshold),
 		Count:      unknownFigure,
 	}
+	if h.Hosted {
+		// Nobody there can change it, so it is named by the number in force.
+		data.Strictness[0].Label = "Default · " + itoa(screen.ClampThreshold(h.DefaultThreshold))
+	}
 	title := data.Kept().Name
 	if title == "" {
 		title = "Form settings"

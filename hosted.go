@@ -172,6 +172,7 @@ func (noCounts) NavCounts(access.FormScope) (store.NavCounts, error) { return st
 // newDoor opens no organization yet, and doesn't listen.
 func newDoor(d hostedDeps) *door {
 	d.main.Work = d.work
+	asOnTheService(d.templates)
 	limit := func(burst, perMinute int) *ratelimit.Limiter {
 		l := ratelimit.NewLimiter(burst, perMinute, time.Now)
 		l.StartCleanup(d.work, 10*time.Minute, 30*time.Minute)

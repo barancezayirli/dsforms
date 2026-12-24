@@ -18,6 +18,9 @@
 // which says only that the file is another one. The daily email is not sent here: its
 // tests have its address in full.
 //
+// What may differ too: the texts on the list `+"`reworded`"+`, which T12 changed in what an
+// agent is told. A text that is not on it is still a difference.
+//
 // Exit 0: the same. 1: it prints what is not, or was not asked. 2: it could not tell.
 // A minute that ends between two answers can show in an age such as "3 h": run it again.
 package main
@@ -57,6 +60,26 @@ const (
 	html   = "text/html,application/xhtml+xml,*/*;q=0.8"
 	typed  = "application/x-www-form-urlencoded"
 )
+
+// reworded are the texts of an install that were changed on purpose, old and new: a tool
+// has one text for an install and the hosted service, which names nothing only whoever runs
+// it could use.
+var reworded = strings.NewReplacer(
+	"held by a self-hosted Formward instance.", "held in Formward.",
+	"removed where this server recognises them", "removed where they are recognised",
+	"omitted unless this instance is configured to share it", "omitted unless addresses are shared here",
+	"either this instance does not share addresses", "either addresses are not shared here",
+	"either it was an address this instance does not share", "either it was an address and addresses are not shared here",
+	"this form inherits the instance-wide threshold", "this form has no threshold of its own and the default holds",
+	"because this instance does not share them", "because addresses are not shared here",
+	"Database statistics", "Statistics",
+	"Overall counts for this Formward instance: ", "Overall counts: ",
+	"which the operator can still see in the admin", "which can still be seen in the admin",
+	"List the operator's allow and block rules", "List the allow and block rules",
+)
+
+// The length of an answer follows its words.
+var length = regexp.MustCompile(`(?m)^Content-Length: .*\n`)
 
 // side is the program of one commit, running, and the browser that asks it.
 type side struct {
@@ -346,6 +369,9 @@ func (c *checker) both(q request) (bodies, to [2]string) {
 	c.sent++
 	path, _, _ := strings.Cut(q.path[0], "?")
 	c.asked[q.method+" "+path] = true
+	if now := reworded.Replace(seen[0]); now != seen[0] {
+		seen[0], seen[1] = length.ReplaceAllString(now, ""), length.ReplaceAllString(seen[1], "")
+	}
 	if seen[0] != seen[1] {
 		c.differ++
 		before, after := lines(seen[0], seen[1])

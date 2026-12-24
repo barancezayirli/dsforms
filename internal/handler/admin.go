@@ -48,6 +48,8 @@ type AdminHandler struct {
 	Store   AdminStore
 	Limits  Limits
 	Webhook WebhookSender
+	// DefaultThreshold is the score that holds a message of a form with none of its own.
+	DefaultThreshold int
 }
 
 // FlashData holds a flash message for display in templates via .Flash.Type and .Flash.Message.

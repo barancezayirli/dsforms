@@ -295,7 +295,9 @@ func (h *OverviewHandler) Page(w http.ResponseWriter, r *http.Request) {
 	if !data.FormsRead {
 		data.Summary = dash + " forms"
 	}
-	data.Summary += " on this instance"
+	if !h.Hosted {
+		data.Summary += " on this instance"
+	}
 	switch {
 	case !navRead:
 		data.Summary += " · " + dash + " submissions held in quarantine"

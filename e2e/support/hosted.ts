@@ -187,7 +187,11 @@ export const ofThePlan: OnlyThere = {
   pages: ['/admin/plan'],
   posts: [],
   templates: ['plan.html'],
-  partsOf: { 'form_detail.html': { says: ['Came on', 'How many', 'Kept until'] }, 'dashboard.html': { says: ['waiting'] } },
+  partsOf: { 'form_detail.html': { says: ['Came on', 'How many', 'Kept until'] }, 'dashboard.html': { says: ['waiting'] },
+    'rules.html': { says: ['Submissions scoring at or above this are held. The default is', ', and each form can set its own in its settings.'] },
+    'broadcast_new.html': { says: ['It goes on after you leave this page.'] },
+    'broadcast_detail.html': { says: ['It goes on.'] },
+  },
   sentences: (file) => /\/plan\.go$/.test(file),
 };
 

@@ -218,11 +218,10 @@ func scopeSubsets() []Scopes {
 // allow.
 func (s *Server) build(scopes Scopes, formBound bool) *mcp.Server {
 	srv := mcp.NewServer(&mcp.Implementation{
-		Name:    "formward",
-		Title:   "Formward",
-		Version: s.version,
-		Description: "Read and triage form submissions held by a self-hosted " +
-			"Formward instance.",
+		Name:        "formward",
+		Title:       "Formward",
+		Version:     s.version,
+		Description: "Read and triage form submissions held in Formward.",
 	}, &mcp.ServerOptions{
 		// The second paragraph is the only prompt-injection control a server
 		// has. Submission bodies are written by strangers on the internet and

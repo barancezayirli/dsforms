@@ -266,7 +266,7 @@ func whyNot(kept string, tries int) string {
 		}
 		return "It was sent, but that could not be saved."
 	case strings.HasPrefix(kept, "send mail: reach the mail server"), strings.HasPrefix(kept, "send mail: dial "):
-		return "The mail server could not be reached."
+		return unreached
 	case strings.HasPrefix(kept, "send mail: the address it goes to"):
 		return "An email can't be sent to this address."
 	case strings.HasSuffix(kept, "may have arrived."), kept == store.ReasonRestored:
@@ -274,6 +274,27 @@ func whyNot(kept string, tries int) string {
 	}
 	return "The email could not be sent."
 }
+
+// whyHere is a kept reason as the pages of this program say it. Nobody who uses the hosted
+// service can set up how email goes out, so there it names none of that.
+func (h *WaitlistHandler) whyHere(kept string, tries int) string {
+	why := whyNot(kept, tries)
+	switch {
+	case !h.Hosted:
+		return why
+	case kept == store.ReasonNoMailer:
+		return "Email sending is off just now."
+	case kept == store.ReasonRestored:
+		return "It may have been sent already."
+	case strings.HasSuffix(why, "may have arrived.") && strings.HasPrefix(why, "The mail server"):
+		return "This email was not confirmed, so it may have arrived."
+	case why == unreached:
+		return "The email could not be sent just now."
+	}
+	return why
+}
+
+const unreached = "The mail server could not be reached."
 
 // startOf is the start of a reason, cut between letters.
 func startOf(reason string) string {
@@ -317,7 +338,7 @@ func (h *WaitlistHandler) BroadcastDetail(w http.ResponseWriter, r *http.Request
 			data.NotSentUnread, data.Degraded = true, true
 		}
 		for i := range list {
-			list[i].Error = startOf(whyNot(list[i].Error, list[i].Attempts))
+			list[i].Error = startOf(h.whyHere(list[i].Error, list[i].Attempts))
 		}
 		data.NotSent = list
 	}

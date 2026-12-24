@@ -16,7 +16,8 @@ const form = (n: number, more = {}) => ({ id: `acme-${n}`, name: `Acme ${n}`, ..
 const holds: Holds = {
   limits: { forms: 5, users: 3, messages: 1000, waitlistMail: false },
   organizations: [
-    { name: 'Acme', members: [{ email: ada, role: 'owner' }], forms: [form(1), form(2)] },
+    { name: 'Acme', members: [{ email: ada, role: 'owner' }], forms: [form(1), form(2)],
+      waitlists: [{ id: 'acme-list', name: 'Acme launch', people: ['one@acme.example'] }] },
     { name: 'Boxworks', members: [{ email: mia, role: 'owner' }, { email: ada, role: 'admin' }], forms: [{ id: 'box-1', name: 'Boxes' }] },
   ],
 };
@@ -118,6 +119,7 @@ test('ORG-AC17, plan.usage.exception: what was agreed is there at the next look,
 /** Sentences that no browser comes to, each with why. The Go tests of the pages ask for each. */
 const unseen: Record<string, string> = Object.fromEntries(Object.entries({
   'no sentence, but a date as Go names it': ['January 2', 'January 2, 2006'],
+  'said only while an email to a waitlist is going out, which is over at once': ['It goes on.'],
 }).flatMap(([why, all]) => all.map((words) => [words, why])));
 
 test('GRD-R11: every sentence of the plan and its limits is come to', async ({ open, hosted, browserOf }) => {
@@ -136,7 +138,7 @@ test('GRD-R11: every sentence of the plan and its limits is come to', async ({ o
   hosted.allows({ messages: 8 });
   await come(page, hosted.url, 2);
   await look();
-  for (const path of ['/admin', '/admin/forms', '/admin/forms/acme-1', '/admin/forms/acme-1/edit', '/admin/quarantine', '/admin/rules', '/admin/tokens', '/admin/tokens/new']) await look(path); // while some wait
+  for (const path of ['/admin', '/admin/forms', '/admin/forms/acme-1', '/admin/forms/acme-1/edit', '/admin/quarantine', '/admin/rules', '/admin/tokens', '/admin/tokens/new', '/admin/waitlists/acme-list/broadcast']) await look(path); // while some wait
   hosted.excepts('Acme', { forms: 8, users: 9, heldDays: 30, waitlistMail: true, notices: false, agents: false }, 20);
   await look();
   await look('/admin/tokens');
