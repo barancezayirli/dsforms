@@ -447,7 +447,7 @@ func TestAPlanWithoutAgentsIsMetOnTheWay(t *testing.T) { // ORG-AC26, ORG-AC15
 	on := jon.names(jon.lands(jon.get(a.question)), "Jon's")
 	a.led(t, "with a plan without agents", on)
 	page := must(t, jon.lands(on), http.StatusOK)
-	page.asksForMore(t, true)
+	page.withoutAgents(t, true, "Jon%27s")
 	if page.buttonOf("Allow") != nil || len(scopesOn(page)) > 0 {
 		t.Errorf("ORG-AC26 there is something to allow: %q, %q", buttonsOf(page), scopesOn(page))
 	}

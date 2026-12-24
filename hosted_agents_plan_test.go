@@ -125,25 +125,19 @@ func TestAPlanThatCanNotBeReadLetsNoAgentIn(t *testing.T) { // ORG-AC26, E15
 	h.sees(t, "once the plan can be read again", has.Access, h.acme)
 }
 
-// asksForMore fails unless a page says that agents are not in the plan, as drawn: an owner is
-// led to the address to ask at, and anybody else is told which owner to ask, and no address.
+// asksForMore fails unless a page says that agents are not in the plan, in the one box.
 func (a answer) asksForMore(t *testing.T, owns bool) {
 	t.Helper()
-	const upgrade = "pgrade to let an agent read, sort and set up your forms."
-	a.saysAll(t, "ORG-AC26", notInPlan)
-	a.saysNone(t, "ORG-AC26", "See plans")
-	if !owns {
-		a.saysAll(t, "ORG-AC26", "Ask ada@people.example, the owner, to u"+upgrade)
-		a.saysNone(t, "ORG-AC26", "Ask us for more")
-		if strings.Contains(a.body, contact) || strings.Contains(a.body, "mailto:") {
-			t.Errorf("ORG-AC26 %s leads somebody who can't upgrade to the address for an owner", a.path)
-		}
-		return
-	}
-	a.saysAll(t, "ORG-AC26", "U"+upgrade, "Ask us for more")
-	if to := a.link(t, "Ask us for more"); !strings.HasPrefix(to, "mailto:"+contact) {
-		t.Errorf("ORG-D6 %q leads to %q, want the contact address", "Ask us for more", to)
-	}
+	a.withoutAgents(t, owns, "Acme%20zz-acme")
+}
+
+// withoutAgents is asksForMore for an organization by its name as an address has it.
+func (a answer) withoutAgents(t *testing.T, owns bool, about string) {
+	t.Helper()
+	box := notice(t, a, notInPlan)
+	box.saysAll(t, "ORG-AC26", "let an agent read, sort and set up your forms.")
+	box.asksAbout(t, "ORG-AC26", owns, about)
+	a.saysNone(t, "ORG-AC26", "See plans", "pgrade")
 }
 
 // TestThePageOfTheTokensWithoutAgentsInThePlan: it says so, nothing new is made, and what is

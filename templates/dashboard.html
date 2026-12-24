@@ -1,7 +1,7 @@
 {{template "base" .}}
 
 {{define "header-actions"}}
-{{- if .Can "forms"}}
+{{- if and (.Can "forms") (not .Box)}}
 <a class="btn btn-primary" href="{{$.Root}}/admin/forms/new">
   <svg class="i"><use href="#ph-plus"/></svg>New form
 </a>
@@ -11,6 +11,8 @@
 {{define "content"}}
 {{if .Cards}}
 {{template "page-head" (dict "Title" "Forms" "Text" .Line "Accent" .UnreadLine)}}
+{{- with .Waits}}{{template "notice" .}}{{end}}
+{{- with .Box}}{{template "notice" .}}{{end}}
 
 <div class="grid grid-cards">
   {{range .Cards}}
@@ -40,6 +42,12 @@
         <div class="number-label">held</div>
         <div class="number-value sm">{{.Held}}</div>
       </div>
+      {{- if .Waiting}}
+      <div>
+        <div class="number-label">waiting</div>
+        <div class="number-value sm">{{count .Waiting}}</div>
+      </div>
+      {{- end}}
     </div>
 
     <!-- 30 days of accepted submissions. preserveAspectRatio="none" lets the
@@ -64,7 +72,7 @@
     </div>
   </div>
   {{end}}
-  {{- if .Can "forms"}}
+  {{- if and (.Can "forms") (not .Box)}}
 
   <a class="tile-new" href="{{$.Root}}/admin/forms/new">
     <svg class="i"><use href="#ph-plus"/></svg>
@@ -75,8 +83,9 @@
 </div>
 
 {{else}}
+{{- with .Box}}{{template "notice" .}}{{end}}
 <div class="card">
-  {{- if .Can "forms"}}
+  {{- if and (.Can "forms") (not .Box)}}
   {{template "empty" (dict "Icon" "tray" "Title" "No forms yet" "Text" "A form is a name, a notify address and an endpoint. Takes about twenty seconds." "Link" (print $.Root "/admin/forms/new") "LinkText" "Create your first form")}}
   {{- else}}
   {{template "empty" (dict "Icon" "tray" "Title" "No forms yet" "Text" "When a form is set up, its messages show here.")}}

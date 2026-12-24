@@ -18,19 +18,21 @@ import (
 
 // What an organization is told of its plan is so, however it came to be: with the month full,
 // with a plan that could not be read for a moment, given back by hand, and asked again (T10 of
-// phase 2). The boxes as they are drawn (limit.*) come with T12.
+// phase 2), in the one box of every limit (T12). What the box says of a day, a month and a
+// name is tested in internal/handler, and its look in e2e.
 
-// waitFor is how a page says that so many wait.
+// waitFor is the title of the box that says that so many wait.
 func waitFor(n int, what string) string {
 	if n == 1 {
-		return "1 " + what + " waits for room in your plan."
+		return "1 " + what + " waits"
 	}
-	return fmt.Sprintf("%d %ss wait for room in your plan.", n, what)
+	return fmt.Sprintf("%d %ss are waiting", n, what)
 }
 
 const (
 	hiddenTitle = "Text and sender are hidden"
-	hiddenWhy   = "It was kept this way to stay within your plan."
+	hiddenWhy   = "It was kept this way to stay within your plan." // what an agent is told
+	hiddenGoes  = `"Not spam" moves it to the inbox if a place is left this month. If not, it waits.`
 	notHeld     = "That submission is no longer held."
 )
 
@@ -44,7 +46,7 @@ var markOf = regexp.MustCompile(`href="#(ph-[a-z0-9-]+)"`)
 func notice(t *testing.T, a answer, words string) answer {
 	t.Helper()
 	for _, at := range noticeAt.FindAllStringIndex(a.body, -1) {
-		if one, _ := block(piece(a, "", a.body[at[0]:]), "the notice", noticeAt); strings.Contains(one.words, words) {
+		if one, _ := block(piece(a, "", a.body[at[0]:]), "the notice", noticeAt); strings.Contains(plainly(one).words, words) {
 			if mark := markOf.FindStringSubmatch(one.body); mark == nil || !strings.Contains(a.body, `id="`+mark[1]+`"`) {
 				t.Errorf("%s has no picture for the mark %q of the notice %q", a.path, mark, words)
 			}
@@ -122,7 +124,10 @@ func TestHowManyWaitIsSaidWithoutAReasonThatMayNotBeSo(t *testing.T) { // ORG-AC
 				a := must(t, ada.get(ada.root+one.at), http.StatusOK)
 				line := notice(t, a, waitFor(1, one.what))
 				ofWaiting(t, line)
-				if left := aboutLimits.FindString(strings.Replace(withoutUnread(a), waitFor(1, one.what), "", 1)); left != "" {
+				if way == "with room, and a plan that could not be read" {
+					line.saysNone(t, "ORG-R13 the month has room", " used its ")
+				}
+				if left := aboutLimits.FindString(strings.Replace(withoutUnread(a), line.words, "", 1)); left != "" {
 					t.Errorf("ORG-AC19 beside that %s speaks of %q", one.at, left)
 				}
 			}
@@ -213,7 +218,7 @@ func TestTheOpenMessagePromisesWhatNotSpamDoes(t *testing.T) { // ORG-AC21, ORG-
 					if promises && (hidden || !goesIn) {
 						t.Errorf("ORG-AC21 %s, %s of %s promises that it goes back to its form as unread: %q", when, where, id, a.words)
 					}
-					if hidden && (!strings.Contains(a.words, hiddenTitle) || !strings.Contains(a.words, hiddenWhy+` "Not spam" moves it to the inbox if a place is left this month. If not, it waits.`)) {
+					if hidden && (!strings.Contains(a.words, hiddenTitle) || !strings.Contains(a.words, hiddenGoes)) {
 						t.Errorf("E8 %s, %s of a hidden one says %q", when, where, a.words)
 					}
 				}
@@ -253,15 +258,14 @@ func TestTheOpenMessagePromisesWhatNotSpamDoes(t *testing.T) { // ORG-AC21, ORG-
 // TestNotSpamSaysHowManyWaitAndUntilWhen, for each number that finds a place and that does not.
 func TestNotSpamSaysHowManyWaitAndUntilWhen(t *testing.T) { // ORG-AC21, ORG-AC23, ORG-R14, limit.release.one, limit.release.many
 	t.Parallel()
-	const some = `(?:message|submission)`
 	for _, tc := range []struct {
 		picked, places int
 		says           string // UNTIL is the day
 	}{
-		{1, 0, `^1 ` + some + ` waits for room in your plan(?:\. It| and) is kept until UNTIL\.$`},
-		{3, 0, `^3 ` + some + `s wait for room in your plan(?:\. They| and) are kept until UNTIL\.$`},
-		{2, 1, `^1 submission is back in its form, unread\. .*\b1 other waits for room in your plan and is kept until UNTIL\.$`},
-		{5, 2, `^2 submissions are back in their forms, unread\. .*\b3 others wait for room in your plan and are kept until UNTIL\.$`},
+		{1, 0, `^(?:This message waits|1 message waits) for room\b.* kept until UNTIL\b`},
+		{3, 0, `^3 messages wait for room\b.* kept until UNTIL\b`},
+		{2, 1, `^1 message moved to the inbox, 1 waits for room\b.* kept until UNTIL\b`},
+		{5, 2, `^2 messages moved to the inbox, 3 wait for room\b.* kept until UNTIL\b`},
 	} {
 		t.Run(fmt.Sprintf("%d with %d places", tc.picked, tc.places), func(t *testing.T) {
 			t.Parallel()
@@ -274,7 +278,15 @@ func TestNotSpamSaysHowManyWaitAndUntilWhen(t *testing.T) { // ORG-AC21, ORG-AC2
 				if words := notices(page); !regexp.MustCompile(strings.ReplaceAll(tc.says, "UNTIL", h.keptUntil())).MatchString(words) {
 					t.Errorf("ORG-AC21 %s: the page says %q, and the first is kept until %s; want %s", how, words, h.keptUntil(), tc.says)
 				}
-				ofWaiting(t, notice(t, page, "wait"))
+				box := notice(t, page, "wait")
+				ofWaiting(t, box)
+				box.asksUs(t, "limit.release", true)
+				if tc.places == 0 { // as drawn: where some went in, the box names no organization
+					box.saysAll(t, "limit.release", "Acme zz-acme")
+				}
+				if n := strings.Count(notices(page), "|"); n > 0 {
+					t.Errorf("ORG-AC21 %s: beside that box there are %d more", how, n)
+				}
 			}
 			if tc.picked == 1 {
 				look("pressed", ada.post(ada.root+"/admin/quarantine/"+leads[0]+"/restore", nil))

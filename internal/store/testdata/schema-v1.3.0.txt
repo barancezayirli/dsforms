@@ -174,7 +174,7 @@ CREATE TABLE forms (
     webhook_url    TEXT NOT NULL DEFAULT '',
     webhook_format TEXT NOT NULL DEFAULT '',
     created_at     DATETIME NOT NULL DEFAULT (datetime('now'))
-, spam_threshold INTEGER NOT NULL DEFAULT 0)
+, spam_threshold INTEGER NOT NULL DEFAULT 0, came_in TEXT NOT NULL DEFAULT '')
 
 table oauth_auth_codes ON oauth_auth_codes
 CREATE TABLE oauth_auth_codes (
@@ -306,7 +306,7 @@ CREATE TABLE waitlists (
     confirm_subject TEXT NOT NULL DEFAULT '',
     confirm_body    TEXT NOT NULL DEFAULT '',
     created_at      DATETIME NOT NULL DEFAULT (datetime('now'))
-)
+, came_in TEXT NOT NULL DEFAULT '')
 
 trigger submissions_fts_ad ON submissions
 CREATE TRIGGER submissions_fts_ad AFTER DELETE ON submissions BEGIN

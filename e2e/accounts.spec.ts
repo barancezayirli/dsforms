@@ -350,12 +350,12 @@ test('GRD-R11, ORG-AC34: every page, form and sentence that only the service has
   const { path } = await appThatAsks(hosted.url, 'Assistant');
   const mia = await (await browserOf('mia@example.com')).newPage();
   for (const [agents, says] of [[true, 'What it may do'], [false, 'Agents are not in your plan']] as const) {
-    hosted.agents(agents);
+    hosted.allows({ agents });
     await mia.goto(path);
     await expect(main(mia)).toContainText(says);
     await look('oauth_consent.html', mia);
   }
-  hosted.agents(true);
+  hosted.allows({ agents: true });
 
   await page.goto('/signup');
   await look('signup.html');

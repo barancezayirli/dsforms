@@ -593,6 +593,7 @@ func TestEveryPageThatBreaksSaysSomethingWentWrong(t *testing.T) {
 		"organization.html":      of("/admin/organization"),
 		"organization_new.html":  of("/admin/organizations/new"),
 		"members.html":           of("/admin/members"),
+		"plan.html":              of("/admin/plan"),
 		"members_invite.html":    of("/admin/members/invite"),
 		"organization_name.html": {{path: "/admin", by: inNone}},
 		"invite.html":            {{path: "/invite", by: invited}},

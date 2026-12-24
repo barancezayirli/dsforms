@@ -80,6 +80,9 @@ type Submission struct {
 	// QuarantinedSince, which owns the fallback.
 	HeldAt time.Time
 
+	// HeldUntil is the last day of a held one that has days of its own, else zero.
+	HeldUntil time.Time
+
 	// Hidden is a held one above the allowance for spam: its text, its fields and its
 	// address were left out as it was read.
 	Hidden bool

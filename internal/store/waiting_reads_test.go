@@ -159,6 +159,7 @@ func callsWith(t *testing.T, w *world, id string) (all []call) {
 		reflect.TypeFor[[]SpamSignal]():     []SpamSignal{{Check: "markup", Field: "a", Match: "x", Weight: 9}},
 		reflect.TypeFor[*int]():             (*int)(nil),
 		reflect.TypeFor[Way]():              ByEmail,
+		reflect.TypeOf(always):              always,
 	}
 	text, number := reflect.TypeFor[string](), reflect.TypeFor[int]()
 	people, store := reflect.TypeFor[*access.Accounts](), reflect.ValueOf(w.Store)

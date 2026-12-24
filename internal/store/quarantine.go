@@ -70,7 +70,7 @@ func (s *Store) classifyMissingHeld(id string) error {
 
 // heldColumns is the shared select list for held submissions. Kept in one place
 // so the column order can never drift between the list and single-row scans.
-const heldColumns = `id, form_id, data, ip, read, created_at, is_held, spam_score, held_threshold, notified, held_at, unread_text, chat_notice`
+const heldColumns = `id, form_id, data, ip, read, created_at, is_held, spam_score, held_threshold, notified, held_at, unread_text, chat_notice, held_until`
 
 // quarantinedSinceExpr is when a submission's time in quarantine started, in SQL:
 // held_at, or created_at where none was recorded. Submission.QuarantinedSince is the
@@ -131,13 +131,13 @@ func scanHeldExtra(sc dbconn.RowScanner, extra ...any) (Submission, error) {
 	// held_at is scanned into any for the reason access's scanAPIToken gives: the driver
 	// hands back a time.Time for a real value and a plain string for the ''
 	// that means "not held".
-	var heldAt any
+	var heldAt, heldUntil any
 	dest := []any{&sub.ID, &sub.FormID, &rawData, &sub.IP, &readInt, &sub.CreatedAt,
-		&heldInt, &sub.SpamScore, &sub.HeldThreshold, &notified, &heldAt, &unread, &chat}
+		&heldInt, &sub.SpamScore, &sub.HeldThreshold, &notified, &heldAt, &unread, &chat, &heldUntil}
 	if err := sc.Scan(append(dest, extra...)...); err != nil {
 		return Submission{}, err
 	}
-	sub.HeldAt = dbconn.TimeValue(heldAt)
+	sub.HeldAt, sub.HeldUntil = dbconn.TimeValue(heldAt), dbconn.TimeValue(heldUntil)
 	sub.RawData = rawData
 	sub.Read = readInt == 1
 	sub.IsHeld = heldInt == 1

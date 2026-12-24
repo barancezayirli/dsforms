@@ -238,24 +238,24 @@ func TestADeleteThatIsHalfDoneLeadsNowhere(t *testing.T) { // ORG-R6
 // are there go on, however many they are.
 func TestAPlanHasSoManyForms(t *testing.T) { // ORG-AC18, ORG-AC29, ORG-D15, E10
 	t.Parallel()
-	h := theService(t, nil)
+	h := theService(t, withContact)
 	ada := h.as(h.ada, h.acme)
 	forms := func() string {
 		t.Helper()
 		here, there := h.both(h.acme, "forms", service.AForm)
 		return fmt.Sprint(here, " and ", there)
 	}
-	refused := func(when, plan string) {
+	refused := func(when string, plan int) {
 		t.Helper()
 		before := forms()
 		// Counted as the refusal counts: each address that is not gone.
 		_, there := h.both(h.acme, "forms", service.AForm)
-		says := fmt.Sprintf("Nothing was made. Your plan has %s, and you have %d.", plan, there)
+		says := fmt.Sprintf("You use %d of %d form", there, plan)
 		a := makes(ada, "form", "One too many")
 		page := ada.lands(a)
-		if one := notice(t, page, says); strings.Contains(one.body, "#ph-check") || !strings.Contains(one.body, "#ph-warning") {
-			t.Errorf("limit.reached %s the notice has another mark than the warning: %.300q", when, one.body)
-		}
+		one := notice(t, page, says)
+		one.saysAll(t, "limit.reached", "The forms you have keep working.")
+		one.asksUs(t, "limit.reached", true)
 		if !slices.ContainsFunc(page.elements, func(e element) bool { return e.attr("name") == "name" && e.attr("value") == "One too many" }) {
 			t.Errorf("ORG-AC18 %s the name that was typed is not on the page any more", when)
 		}
@@ -276,16 +276,16 @@ func TestAPlanHasSoManyForms(t *testing.T) { // ORG-AC18, ORG-AC29, ORG-D15, E10
 	}
 	h.allows(plan.Change{Forms: number(2)})
 	second := makesOne("with one of two")
-	refused("with two of two", "2 forms")
+	refused("with two of two", 2)
 	h.allows(plan.Change{Forms: number(1)})
-	refused("with two and a plan for one", "1 form")
+	refused("with two and a plan for one", 1)
 	h.except(h.acme, plan.Change{Forms: number(3)})
 	third := makesOne("with an exception for three")
-	refused("with three by the exception", "3 forms")
+	refused("with three by the exception", 3)
 	if err := h.main.EndException(h.acme); err != nil {
 		t.Fatal(err)
 	}
-	refused("after the exception", "1 form")
+	refused("after the exception", 1)
 
 	// What is there goes on: it takes messages, and its settings are saved.
 	for n, id := range []string{"zz-acme-f", second, third} {
@@ -305,19 +305,19 @@ func TestAPlanHasSoManyForms(t *testing.T) { // ORG-AC18, ORG-AC29, ORG-D15, E10
 	}
 	// A deleted one makes room, once they are fewer than the plan has.
 	for _, id := range []string{third, second} {
-		refused("before deleting", "2 forms")
+		refused("before deleting", 2)
 		must(t, ada.post(ada.root+"/admin/forms/"+id+"/delete", nil), http.StatusFound)
 	}
 	// An address that a crash left without its form has a place too, until it is cleared.
 	if err := h.main.AddAddress(h.acme, service.AForm, "zz-half"); err != nil {
 		t.Fatal(err)
 	}
-	refused("with one form and an address without one", "2 forms")
+	refused("with one form and an address without one", 2)
 	if err := h.main.AddressGone(h.acme, "zz-half"); err != nil {
 		t.Fatal(err)
 	}
 	makesOne("after two were deleted")
-	refused("with that place taken", "2 forms")
+	refused("with that place taken", 2)
 
 	// Whoever may make none is told that, and not what the plan has.
 	mia := h.as(h.mia, h.acme)
@@ -362,7 +362,7 @@ func TestTheLastPlaceOnTwoPages(t *testing.T) { // ORG-AC18, E5
 			done++
 			continue
 		}
-		if page := who[n].lands(a); a.status >= 500 || !strings.Contains(page.words, "Nothing was made. Your plan has 2 forms, and you have 2.") {
+		if page := who[n].lands(a); a.status >= 500 || !strings.Contains(page.words, []string{"You use", "uses"}[n]+" 2 of 2 forms") { // Ada owns it, Mia does not
 			t.Errorf("E5 the one that came second is answered %d, to %q, and the page says %q", a.status, a.to, mainOf(page).words)
 		}
 	}

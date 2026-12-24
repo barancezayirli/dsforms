@@ -46,3 +46,12 @@
 .answers { display: flex; gap: 12px; }
 .answers > form { flex: 1; min-width: 0; }
 .name-form { margin-top: 14px; }
+
+/* — the plan — */
+/* More than there is place for: the bar is the dark one, and its number is bold. */
+.meter-over > i { background: var(--chart-held); }
+.has { display: flex; flex-direction: column; gap: 10px; margin: 12px 0; padding: 0; list-style: none; font-size: 14px; }
+.has li { display: flex; align-items: center; gap: 8px; }
+/* The rows of what is used stand apart as drawn, and a bar clear of the line under it. */
+.signals.usage { gap: 20px; }
+.signals.usage .card-meta { margin-top: 8px; }

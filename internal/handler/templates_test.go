@@ -192,6 +192,12 @@ func populatedPageDataAt(root string) map[string]any {
 			Rows:    []PersonRow{{ID: "u1", Email: "ben@example.com", Roles: []Option{{Value: "admin", Label: "Admin", Picked: true}}, Remove: true}},
 			Waiting: []InviteRow{{ID: "i1", Email: "eve@example.com", Says: "s", Forms: true}}},
 		"members_invite.html": InviteFormData{PageData: shell, Roles: []Option{{Value: "member", Label: "Member", Picked: true}}},
+		"plan.html": PlanData{PageData: shell, Name: "Acme", Plan: "Small", Has: "Small, with extras", Agreed: "You have 8 forms instead of 5.",
+			Near:  "1 submission left this month.",
+			Boxes: []map[string]any{{"Kind": "info", "Title": "2 messages are waiting", "Text": "t"}},
+			Rows:  []PlanRow{{Label: "Forms", Says: "6 of 5", Known: true, Percent: 100, Over: true, Note: "n"}, {Label: "Users", Says: "—"}},
+			Lines: []PlanLine{{Text: "8 forms", In: true, Extra: true}, {Text: "Agents"}},
+			Mail:  "mailto:hello@forms.example", Whom: []Piece{{Text: "Ask "}, {Text: "ada@example.com", Strong: true}}},
 		"dashboard.html": dashboardData{PageData: shell, TotalForms: 1, TotalUnread: 3, TotalAll: 9,
 			Cards: []formCard{{Form: form, Total: 9, Unread: 3, Held: 1,
 				Spark: Sparkline([]int{1, 4, 2}, sparkWidth, formSparkHeight, 3)}}},
@@ -335,6 +341,7 @@ var pageMarkers = map[string][]string{
 	"organization_new.html":  {"New organization"},
 	"members.html":           {"/admin/members/invites/i1/again", "Invites waiting"},
 	"members_invite.html":    {"name@example.com"},
+	"plan.html":              {"meter-over", "2 messages are waiting", "not included", "mailto:hello@forms.example"},
 	"form_detail.html":       {"/admin/forms/f1/submissions/s1", "Contains hidden instructions"},
 	"home.html":              {"203.0.113.5", "Contact", "Jane"},
 	"rules.html":             {"spam.example", "can never match"},
@@ -658,5 +665,22 @@ func TestEmbedSnippetsRedirectToTheConfiguredOrigin(t *testing.T) {
 	if checked < 1 {
 		t.Fatal("inspected no snippet; the snippet regex has " +
 			"stopped matching and this guard is checking nothing")
+	}
+}
+
+// TestAnEmailThatIsGoingOutSpeaksOfNoRestartOnTheService, which no browser comes to: it is
+// over at once there (e2e/plan.spec.ts).
+func TestAnEmailThatIsGoingOutSpeaksOfNoRestartOnTheService(t *testing.T) { // ORG-R1, ORG-AC29
+	t.Parallel()
+	for hosted, want := range map[bool]string{false: "You can leave this page. It goes on, also after a restart.", true: "You can leave this page. It goes on.</p>"} {
+		data := populatedPageDataAt("")["broadcast_detail.html"].(broadcastDetailData)
+		data.Hosted = hosted
+		var out strings.Builder
+		if err := allTemplates(t)["broadcast_detail.html"].ExecuteTemplate(&out, "broadcast_detail.html", data); err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(out.String(), want) {
+			t.Errorf("ORG-R1 hosted is %v, and the page does not say %q", hosted, want)
+		}
 	}
 }

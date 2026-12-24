@@ -476,6 +476,7 @@ func TestNotSpam(t *testing.T) { // ORG-AC21, design E8
 	picked = append(picked, "m1", "m2", "h07", "gone", "")
 	r := b.release(5, picked...)
 	b.want("ORG-AC21 with room for 3 more", r, "m1 h00 h01 h02, 37 wait")
+	b.want("ORG-R14 so many took a place: m1 was counted when it came", r.Took, 3)
 	for _, sub := range r.In {
 		if sub.Data["message"] != secret+"word "+sub.ID || sub.IP != visitor || sub.Hidden || sub.IsHeld || sub.Read {
 			t.Errorf("ORG-AC21 given back is %+v; want all of it, unread", sub)
@@ -494,7 +495,9 @@ func TestNotSpam(t *testing.T) { // ORG-AC21, design E8
 	// Whatever it was counted as when it came, a released one counts when it is released.
 	b.spam("h40", 9)
 	b.now = at(t, "2027-04-02 10:00:00")
-	b.want("ORG-R12 released in April", b.release(1, "h40"), "h40, 0 wait")
+	april := b.release(1, "h40")
+	b.want("ORG-R12 released in April", april, "h40, 0 wait")
+	b.want("ORG-R12 so many took a place of April", april.Took, 1)
 	b.want("ORG-R12 April", b.sees(), "in m1 h00 h01 h02 h03 h04 m2 h40; held ; people ; 35 wait; 1/0")
 }
 

@@ -58,7 +58,7 @@ warning warning-circle webhooks-logo x
 
 # The icons of the hosted service's own pages that the others do not have. They are a
 # sprite of their own, so that a page of an install does not carry them.
-HOSTED_ICONS="hourglass-medium clock buildings users user-plus robot"
+HOSTED_ICONS="hourglass-medium clock buildings users user-plus robot receipt handshake"
 
 check_mode=0
 [ "${1:-}" = "--check" ] && check_mode=1

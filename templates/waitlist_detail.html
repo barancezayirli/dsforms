@@ -14,6 +14,8 @@
 {{- end}}
 
 {{define "content"}}
+{{- with .CameIn}}
+{{template "notice" .}}{{end}}
 <div class="split inbox-head">
   {{template "page-head" (dict "Title" .Waitlist.Name "Tag" (print "/w/" .Waitlist.ID))}}
   {{- if .Can "waitlists"}}
@@ -21,14 +23,14 @@
     <svg class="i" aria-hidden="true"><use href="#ph-gear-six"/></svg>Settings
   </a>
   {{- end}}
-</div>{{with .WaitingLine}}
-
-{{template "notice" (dict "Kind" "info" "Icon" "clock" "Text" .)}}{{end}}
+</div>
 
 {{if .Entries}}
 <div class="number-strip">
   {{template "number" (dict "Label" "Signups" "Value" .TotalCount "Sub" "in all")}}
-</div>
+</div>{{with .Box}}
+
+{{template "notice" .}}{{end}}
 
 <div class="card">
   <div class="list-wrap">
@@ -67,7 +69,8 @@
   {{template "pager" (dict "Pager" .Pager "URL" (print $.Root "/admin/waitlists/" .Waitlist.ID "?page="))}}
 </div>
 
-{{else}}
+{{else}}{{with .Box}}
+{{template "notice" .}}{{end}}
 <div class="card">
   {{- if .Can "waitlists"}}
   {{template "empty" (dict "Under" true "Icon" "list-numbers" "Title" "Nobody yet" "Text" "Put the form on your site, and people show here from number 1." "Link" (print $.Root "/admin/waitlists/" .Waitlist.ID "/edit") "LinkText" "Get the form")}}

@@ -3,6 +3,7 @@ package handler
 import (
 	"fmt"
 	"net/http"
+	"time"
 
 	"github.com/barancezayirli/formward/internal/access"
 	"github.com/barancezayirli/formward/internal/store"
@@ -17,9 +18,11 @@ import (
 // only GetForm. Splitting it is a separate change; naming the surface is the
 // precondition for seeing that it wants splitting.
 type AdminStore interface {
+	TellCameIn(formID, waitlistID, userID string, since func() (time.Time, error), now time.Time) (store.CameIn, error)
 	reasoned
 
 	Waiting(forms access.FormScope) ([]store.WaitingDay, error)
+	Tally(month string) (store.Tally, error)
 	CountAllSubmissions(forms access.FormScope) (int, error)
 	CountSubmissions(formID string) (int, error)
 	CreateForm(f store.Form) error
@@ -47,6 +50,8 @@ type AdminHandler struct {
 	Store   AdminStore
 	Limits  Limits
 	Webhook WebhookSender
+	// DefaultThreshold is the score that holds a message of a form with none of its own.
+	DefaultThreshold int
 }
 
 // FlashData holds a flash message for display in templates via .Flash.Type and .Flash.Message.

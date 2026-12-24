@@ -86,7 +86,7 @@ func (h *hosted) shows(v *visitor, token string, tools []tool) map[string]string
 		"/admin/forms/zz-acme-f/submissions/zz-acme-3", "/admin/search?q=zz-acme", "/admin/search?q=waits.example", "/admin/search?q=you", "/admin/quarantine", "/admin/waitlists"} {
 		a := must(h.t, v.get(v.root+path), http.StatusOK)
 		_, badges := menu(a)
-		all[path] = mainOf(a).words + fmt.Sprint(badges)
+		all[path] = withoutWaiting(a) + fmt.Sprint(badges)
 	}
 	all["the numbers of Home"] = numbersOf(h.t, must(h.t, v.get(v.root+"/admin"), http.StatusOK))
 	for _, path := range []string{"/admin/forms/zz-acme-f/export", "/admin/waitlists/zz-acme-w/export"} {
@@ -99,6 +99,21 @@ func (h *hosted) shows(v *visitor, token string, tools []tool) map[string]string
 	}
 	return all
 }
+
+// withoutWaiting is what stands on a page but for how many wait: the box, and the number in
+// the row of a form.
+func withoutWaiting(a answer) string {
+	words := mainOf(a).words
+	for _, one := range strings.Split(notices(a), " | ") {
+		if strings.Contains(one, "wait") {
+			words = strings.Replace(words, one, "", 1)
+		}
+	}
+	return strings.Join(strings.Fields(rowWaiting.ReplaceAllString(words, " ")), " ")
+}
+
+// rowWaiting is how the row of a form says that some wait for it.
+var rowWaiting = regexp.MustCompile(`\bwaiting (\d[\d,]*)\b`)
 
 // numbersOf are the numbers at the top of a page.
 func numbersOf(t *testing.T, a answer) string {

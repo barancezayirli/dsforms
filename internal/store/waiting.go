@@ -32,6 +32,9 @@ const (
 const (
 	arrived = "is_held <> 2"     // messages that do not wait
 	onList  = "waits_until = ''" // sign-ups that do not wait
+	// offList is those that do, in the words of their index: SQLite does not read NOT
+	// (onList) by it.
+	offList = "waits_until <> ''"
 )
 
 // Allowance is what holds at one moment: how many messages a month, how many held ones of a
@@ -402,6 +405,7 @@ func (s *Store) HoldByHand(id, actor string, a Allowance) (Submission, error) {
 // Released is what became of held messages that are no spam.
 type Released struct {
 	In      []Submission // in the inbox, the oldest first; one with Notified has nothing left to send
+	Took    int          // how many of them took a place of the month; one held by hand has none
 	Waiting int
 	Until   time.Time // until when those that wait are kept
 }
@@ -462,6 +466,9 @@ func (s *Store) ReleaseHeld(ids []string, a Allowance) (Released, error) {
 				if in, err = a.admit(tx, plan.Month(now), Tally{Accepted: 1}); err != nil {
 					return err
 				}
+				if in {
+					out.Took++
+				}
 			}
 			if !in {
 				until := monthAfter(now)
@@ -504,10 +511,11 @@ func (s *Store) Waiting(forms access.FormScope) ([]WaitingDay, error) {
 	query := "SELECT form_id, '' AS waitlist_id, date(created_at) AS came, date(waits_until) AS until, COUNT(*) " +
 		"FROM submissions WHERE is_held = ?" + ofForms + " GROUP BY form_id, came, until"
 	args = append([]any{stateWaits}, args...)
-	// A waitlist belongs to no form.
+	// A waitlist belongs to no form. The "+" has its rows read by the index of those
+	// that wait, not by that of their list.
 	if forms.All() {
 		query += " UNION ALL SELECT '', waitlist_id, date(created_at) AS came, date(waits_until) AS until, COUNT(*) " +
-			"FROM waitlist_entries WHERE NOT (" + onList + ") GROUP BY waitlist_id, came, until"
+			"FROM waitlist_entries WHERE " + offList + " GROUP BY +waitlist_id, came, until"
 	}
 	days, err := collect(s.conn(), func(row dbconn.RowScanner) (d WaitingDay, err error) {
 		var came, until string
@@ -555,6 +563,7 @@ func (s *Store) ReleaseWaiting(a Allowance) (LetIn, error) {
 		if err != nil {
 			return err
 		}
+		came := map[[2]string]int{} // by form and waitlist
 		for _, w := range next {
 			in, err := a.admit(tx, w.month, Tally{Accepted: 1})
 			if err != nil {
@@ -572,6 +581,7 @@ func (s *Store) ReleaseWaiting(a Allowance) (LetIn, error) {
 					return err
 				}
 				out.Messages = append(out.Messages, sub)
+				came[[2]string{sub.FormID, ""}]++
 				continue
 			}
 			entry, err := toList(tx, w.waitlist, w.id)
@@ -579,6 +589,12 @@ func (s *Store) ReleaseWaiting(a Allowance) (LetIn, error) {
 				return err
 			}
 			out.Entries = append(out.Entries, entry)
+			came[[2]string{"", w.waitlist}]++
+		}
+		for to, many := range came {
+			if err := noteCameIn(tx, to[0], to[1], many, orNow(a.now)); err != nil {
+				return err
+			}
 		}
 		return nil
 	})
@@ -611,7 +627,7 @@ func (s *Store) DropWaiting(now time.Time) (int, error) {
 				return err
 			}
 			entries, err := changed(tx.Exec("DELETE FROM waitlist_entries WHERE rowid IN "+
-				"(SELECT rowid FROM waitlist_entries WHERE NOT ("+onList+") AND waits_until < ? LIMIT ?)", over, Piece-messages))
+				"(SELECT rowid FROM waitlist_entries WHERE "+offList+" AND waits_until < ? LIMIT ?)", over, Piece-messages))
 			gone = messages + entries
 			return err
 		})

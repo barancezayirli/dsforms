@@ -292,7 +292,7 @@ func TestIconSpriteCoversTemplateReferences(t *testing.T) {
 	if err != nil {
 		t.Fatalf("read the hosted icon sprite: %v", err)
 	}
-	mayBeOfTheService := map[string]bool{"base.html": true, "members.html": true}
+	mayBeOfTheService := map[string]bool{"base.html": true, "members.html": true, "plan.html": true}
 	used := regexp.MustCompile(`href="#(ph-[a-z0-9-]+)"`)
 	for _, e := range entries {
 		if e.IsDir() || e.Name() == "icons.html" {

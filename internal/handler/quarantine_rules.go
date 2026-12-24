@@ -109,7 +109,7 @@ func (h *QuarantineHandler) renderRules(w http.ResponseWriter, r *http.Request, 
 
 	data := filterRulesData{
 		PageData:  h.Shell(w, r, "Filter rules", "rules"),
-		Threshold: h.DefaultThreshold,
+		Threshold: screen.ClampThreshold(h.DefaultThreshold),
 		Error:     errMsg,
 		Typed:     typed,
 		Problems:  problems,

@@ -116,6 +116,11 @@
             <svg class="i"><use href="#ph-users"/></svg><span class="label">Members</span>
           </a>
           {{- end}}
+          {{- if .Can "see-plan"}}
+          <a class="nav-item {{if eq .Active "plan"}}on{{end}}" href="{{$.Root}}/admin/plan" title="Plan">
+            <svg class="i"><use href="#ph-receipt"/></svg><span class="label">Plan</span>
+          </a>
+          {{- end}}
           {{- end}}
           <a class="nav-item {{if eq .Active "tokens"}}on{{end}}" href="{{$.Root}}/admin/tokens" title="API tokens">
             <svg class="i"><use href="#ph-lock-key"/></svg><span class="label">API tokens</span>
@@ -202,7 +207,7 @@
              fragment responses, which do not go through this shell. -->
         {{template "degraded-notice" .}}
 
-        {{with .Flash}}{{template "notice" (dict "Kind" .Kind "Icon" .Icon "Text" .Message "Focus" (not $.FocusElsewhere))}}{{end}}
+        {{with .Flash}}{{template "notice" (dict "Kind" .Kind "Icon" .Icon "Text" .Message "Focus" (not $.FocusElsewhere))}}{{end}}{{block "released" .}}{{with .Released}}{{template "notice" .}}{{end}}{{end}}
 
         {{template "content" .}}
       </main>
@@ -224,6 +229,6 @@
 <!-- The same signal base.html renders. Fragment responses bypass the shell
      entirely, so without this a panel swapped in by app.js is read as fact
      while the query behind it failed. -->
-{{template "notice" (dict "Kind" "warning" "Text" "Some data could not be loaded, so counts here may be wrong or missing. Check the server log.")}}
+{{template "notice" (dict "Kind" "warning" "Text" (or (and .Hosted "Some data could not be loaded, so counts here may be wrong or missing. Try again in a moment.") "Some data could not be loaded, so counts here may be wrong or missing. Check the server log."))}}
 {{end}}
 {{end}}

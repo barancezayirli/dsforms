@@ -80,6 +80,7 @@ type serverDeps struct {
 type organizationPages struct {
 	settings, rename, leave, newPage, create                   http.HandlerFunc
 	members, invitePage, invite, role, remove, again, takeBack http.HandlerFunc
+	plan                                                       http.HandlerFunc
 }
 
 // accountPages is what answers the page of one's own account on the hosted service. The
@@ -99,6 +100,7 @@ type organizationMember interface {
 	// What its pages of tokens and of approving an app ask, and whose marks may be read.
 	handler.OrganizationTokens
 	handler.Approving
+	handler.PlanAsked
 	Marks(userID string) (store.Marks, error)
 }
 
@@ -191,7 +193,7 @@ func routes(d serverDeps) *chi.Mux {
 		Marks:     marksOf(d.member),
 	}
 	if d.member != nil {
-		base.Team, base.Switching = d.member, d.member
+		base.Team, base.Switching, base.Plan = d.member, d.member, d.member
 	}
 
 	// public is base for what answers outside the pages of the app, whose error
@@ -218,7 +220,7 @@ func routes(d serverDeps) *chi.Mux {
 		RetentionDays:    int(quarantineRetention / (24 * time.Hour)),
 		DefaultThreshold: d.cfg.SpamThreshold,
 	}
-	adminHandler := &handler.AdminHandler{Base: base, Store: d.store, Limits: d.limits, Webhook: d.webhook}
+	adminHandler := &handler.AdminHandler{Base: base, Store: d.store, Limits: d.limits, Webhook: d.webhook, DefaultThreshold: d.cfg.SpamThreshold}
 	usersHandler := &handler.UsersHandler{Base: base, Store: d.store}
 	var account accountPages
 	if d.account != nil {
@@ -474,6 +476,7 @@ func appRoutes(r chi.Router, g signInGate, p pageHandlers, hosted bool) {
 			may(roles.People).Post("/admin/members/{id}/remove", o.remove)
 			may(roles.People).Post("/admin/members/invites/{id}/again", o.again)
 			may(roles.People).Post("/admin/members/invites/{id}/back", o.takeBack)
+			may(roles.SeePlan).Get("/admin/plan", o.plan)
 			handler.Open(r.With(g.readable), ownAccount).Get("/admin/account", p.account.page)
 			handler.Open(r.With(g.readable), ownAccount).Post("/admin/account/password", p.account.password)
 			handler.Open(r.With(g.readable), ownAccount).Post("/admin/account/email", p.account.email)

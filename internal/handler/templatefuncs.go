@@ -37,7 +37,10 @@ var TemplatePartials = []string{"icons.html", "icons_hosted.html", "access_field
 func TemplateFuncs() template.FuncMap {
 	return template.FuncMap{
 		"dict": dict,
-		"pct":  Percent,
+		// The page of a failure is given no data that says whose program it is. The hosted
+		// service answers this itself (asOnTheService).
+		"onService": func() bool { return false },
+		"pct":       Percent,
 		// inPasted escapes a value for an attribute of code that is shown to be
 		// copied. The page escapes the whole again, so pasting gives the value.
 		"inPasted":         html.EscapeString,

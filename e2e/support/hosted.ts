@@ -11,6 +11,12 @@ export { expect } from './test.ts';
 
 export type Role = 'owner' | 'admin' | 'member';
 
+/** Some that came so many days ago and found the month full. */
+export interface Waits {
+  daysAgo: number;
+  many: number;
+}
+
 /** What is in the folder before the program starts. */
 export interface Holds {
   organizations: {
@@ -19,8 +25,8 @@ export interface Holds {
     /** Who is in it, the first an owner. An email that is in several is one person. */
     members: { email: string; role: Role }[];
     /** Their ids are those of their public addresses, so none is there twice. */
-    forms?: { id: string; name: string; /** The newest first: they get the ids `<form>-1`, `<form>-2`. */ messages?: string[]; /** In quarantine: `<form>-held-1`. */ held?: string[]; /** Emails that it writes to. */ tells?: string[] }[];
-    waitlists?: { id: string; name: string; /** Emails, in the order they signed up. */ people?: string[] }[];
+    forms?: { id: string; name: string; /** The newest first: they get the ids `<form>-1`, `<form>-2`. */ messages?: string[]; /** In quarantine: `<form>-held-1`. */ held?: string[]; /** Emails that it writes to. */ tells?: string[]; /** Kept back, with no word of them on a page. */ waits?: Waits[]; /** How many of those there was more room for since. */ cameIn?: number }[];
+    waitlists?: { id: string; name: string; /** Emails, in the order they signed up. */ people?: string[]; waits?: Waits[] }[];
   }[];
   /** People with an account who are in no organization. */
   alone?: string[];
@@ -29,6 +35,9 @@ export interface Holds {
 }
 
 const plenty = { forms: 100, users: 100, messages: 10_000, heldDays: 14, notices: true, waitlistMail: true, agents: true };
+
+/** The columns of the main database that hold them. */
+const columns = { forms: 'forms', users: 'users', messages: 'messages', heldDays: 'held_days', notices: 'notices', waitlistMail: 'waitlist_mail', agents: 'agents' } satisfies Record<keyof typeof plenty, string>;
 
 /** Everybody's. */
 export const passphrase = 'a long passphrase';
@@ -44,8 +53,10 @@ export interface Hosted extends App {
   becomes(email: string, organization: string, role: Role): void;
   /** Puts somebody who has an account into an organization while the service runs, as if they had just joined. */
   fills(organization: string, email: string): void;
-  /** Gives the plan of every organization agents, or takes them out of it, the same way. */
-  agents(yes: boolean): void;
+  /** Gives the plan of every organization other limits, the same way. */
+  allows(limits: Partial<typeof plenty>): void;
+  /** Gives an organization an exception, until so many days from now, as the command for it does. */
+  excepts(organization: string, limits: Partial<typeof plenty>, days: number): void;
 }
 
 /** Fills an empty folder, and says what is in it. */
@@ -84,7 +95,7 @@ export async function startHosted(holds: Holds, { env, ...options }: Omit<StartO
   };
   const id = (organization: string) => found(made.organizations, organization, 'organization');
   /** Writes to the main database beside the service, and fails where that changes nothing. */
-  const writes = (what: string, query: string, ...values: (string | number)[]) => {
+  const writes = (what: string, query: string, ...values: (string | number | null)[]) => {
     const db = new DatabaseSync(join(app.folder, 'hosted', 'service.db'), { timeout: 5_000 });
     try {
       if (Number(db.prepare(query).run(...values).changes) < 1) throw new Error(what);
@@ -100,7 +111,14 @@ export async function startHosted(holds: Holds, { env, ...options }: Omit<StartO
       writes(`${email} is not in ${organization}`, 'UPDATE members SET role = ? WHERE organization_id = ? AND user_id = (SELECT id FROM users WHERE username = ?)', role, id(organization), email),
     fills: (organization: string, email: string) =>
       writes(`there is nobody ${email}`, "INSERT INTO members (organization_id, user_id, role, since) SELECT ?, id, 'member', datetime('now') FROM users WHERE username = ?", id(organization), email),
-    agents: (yes: boolean) => writes('there is no plan', 'UPDATE plans SET agents = ?', yes ? 1 : 0),
+    allows: (limits: Partial<typeof plenty>) => {
+      for (const [name, value] of Object.entries(limits)) writes('there is no plan', `UPDATE plans SET ${columns[name as keyof typeof plenty]} = ?`, Number(value));
+    },
+    excepts: (organization: string, limits: Partial<typeof plenty>, days: number) => {
+      const names = Object.keys(columns) as (keyof typeof plenty)[];
+      writes(`there is no ${organization}`, `INSERT OR REPLACE INTO exceptions (organization_id, ${names.map((n) => columns[n]).join(', ')}, why, last_day) VALUES (?, ${names.map(() => '?').join(', ')}, ?, ?)`,
+        id(organization), ...names.map((n) => (limits[n] === undefined ? null : Number(limits[n]))), 'A reason for us alone', new Date(Date.now() + days * 86_400_000).toISOString().slice(0, 10));
+    },
   });
 }
 
@@ -146,7 +164,7 @@ export const ofAccounts: OnlyThere = {
     'account.html': { says: ['Email', 'We send a link to the new address first.', 'Change email'], wrong: ['email', 'email_password'] },
     'oauth_consent.html': { says: ['Organization', "It can't see your other organizations.", 'Show its forms'] },
   },
-  sentences: (file) => !ofOrganizations.sentences(file),
+  sentences: (file) => !ofOrganizations.sentences(file) && !ofThePlan.sentences(file),
 };
 
 /** Of the organizations and their people: organizations.spec.ts comes to each. What is built for them is added here. */
@@ -157,17 +175,42 @@ export const ofOrganizations: OnlyThere = {
     '/admin/members/invites/{id}/again', '/admin/members/invites/{id}/back', '/invite',
   ],
   templates: ['organization.html', 'organization_new.html', 'organization_name.html', 'members.html', 'members_invite.html', 'invite.html'],
-  partsOf: { 'base.html': { says: ['Organization', 'Members', 'invite', 'New organization'] } },
+  partsOf: { 'base.html': { says: ['Organization', 'Members', 'invite', 'New organization', 'Plan'] } },
   sentences: (file) => /(people|invite|organization|member)s?\.go$/.test(file),
+};
+
+/**
+ * Of the plan and its limits: plan.spec.ts comes to each. What a page that both have says there alone, because it has a
+ * limit or because an install names a file, a setting or a restart in its place, is added to partsOf.
+ */
+export const ofThePlan: OnlyThere = {
+  pages: ['/admin/plan'],
+  posts: [],
+  templates: ['plan.html'],
+  partsOf: { 'form_detail.html': { says: ['Came on', 'How many', 'Kept until'] }, 'dashboard.html': { says: ['waiting'] },
+    'rules.html': { says: ['Submissions scoring at or above this are held. The default is', ', and each form can set its own in its settings.'] },
+    'broadcast_new.html': { says: ['It goes on after you leave this page.'] },
+    'broadcast_detail.html': { says: ['It goes on.'] },
+  },
+  sentences: (file) => /\/plan\.go$/.test(file),
 };
 
 /** What only the hosted service has. The lists of an install leave these out (pages.spec.ts and no-script.spec.ts). */
 export const onlyOnTheService: Omit<OnlyThere, 'sentences'> = {
-  pages: [...ofAccounts.pages, ...ofOrganizations.pages],
-  posts: [...ofAccounts.posts, ...ofOrganizations.posts],
-  templates: [...ofAccounts.templates, ...ofOrganizations.templates],
-  partsOf: { ...ofAccounts.partsOf, ...ofOrganizations.partsOf },
+  pages: [...ofAccounts.pages, ...ofOrganizations.pages, ...ofThePlan.pages],
+  posts: [...ofAccounts.posts, ...ofOrganizations.posts, ...ofThePlan.posts],
+  templates: [...ofAccounts.templates, ...ofOrganizations.templates, ...ofThePlan.templates],
+  partsOf: ofBoth(ofAccounts.partsOf, ofOrganizations.partsOf, ofThePlan.partsOf),
 };
+
+/** Lists of several parts of the service as one: a template may be on more than one of them. */
+function ofBoth(...lists: OnlyThere['partsOf'][]): OnlyThere['partsOf'] {
+  const all: OnlyThere['partsOf'] = {};
+  for (const [file, { says, wrong }] of lists.flatMap((list) => Object.entries(list))) {
+    all[file] = { says: [...(all[file]?.says ?? []), ...says], wrong: [...(all[file]?.wrong ?? []), ...(wrong ?? [])] };
+  }
+  return all;
+}
 
 /** Which of the addresses on a list were not among what a browser asked for: `/verify/done` is no secret. */
 export function notAsked(list: string[], paths: string[]): string[] {

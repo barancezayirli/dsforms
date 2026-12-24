@@ -6,6 +6,7 @@ import (
 	"log"
 	"net/http"
 	"strings"
+	"time"
 
 	"github.com/barancezayirli/formward/internal/access"
 	"github.com/barancezayirli/formward/internal/sender"
@@ -30,7 +31,9 @@ type BroadcastNotifier interface {
 // Stated as an observation, not a guarantee: nothing stops a future AdminStore
 // from gaining ListWaitlists, and no test asserts the disjointness.
 type WaitlistStore interface {
+	TellCameIn(formID, waitlistID, userID string, since func() (time.Time, error), now time.Time) (store.CameIn, error)
 	CountEntries(waitlistID string) (int, error)
+	Tally(month string) (store.Tally, error)
 	BroadcastToWaitlist(b store.Broadcast, shown *int) (int, error)
 	CreateWaitlist(wl store.Waitlist) error
 	DeleteEntry(waitlistID, id string) error
@@ -137,7 +140,7 @@ func (d waitlistFormData) Goes() string {
 // withWaiting adds to what is said of a delete those who wait for room, who go too: said,
 // when it names people, and else those who wait alone.
 func (d waitlistFormData) withWaiting(said, one, many string) string {
-	of, does, so := counted(d.Waiting, "signup", "signups"), many, "so are "+sender.Count(d.Waiting)+" that wait"
+	of, does, so := Counted(d.Waiting, "signup", "signups"), many, "so are "+sender.Count(d.Waiting)+" that wait"
 	waits := of + " that wait "
 	if d.Waiting == 1 {
 		does, so, waits = one, "so is 1 that waits", of+" that waits "

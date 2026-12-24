@@ -154,9 +154,11 @@ test.describe('with a plan that has no agents', () => {
   /** Whom each is told to ask: an owner the address of the service, and anybody else the owner, with nothing to press. */
   const asksForMore = async (page: Page, owns: boolean) => {
     await expect(main(page)).toContainText('Agents are not in your plan');
-    await expect(main(page)).toContainText(owns ? 'Upgrade to let an agent' : 'Ask ada@example.com, the owner, to upgrade to let an agent');
+    await expect(main(page)).toContainText('let an agent read, sort and set up your forms.');
+    await expect(main(page)).not.toContainText(/upgrade/i);
+    if (!owns) await expect(main(page)).toContainText('Ask ada@example.com, the owner, for more.');
     const link = main(page).getByRole('link', { name: 'Ask us for more' });
-    if (owns) await expect(link).toHaveAttribute('href', /^mailto:hello@forms\.example/);
+    if (owns) await expect(link).toHaveAttribute('href', 'mailto:hello@forms.example?subject=Acme');
     else {
       await expect(link).toHaveCount(0);
       expect(await page.content(), 'the address for an owner').not.toContain('hello@forms.example');

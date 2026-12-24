@@ -114,15 +114,20 @@
         <span class="card-title">Score threshold</span>
       </div>
       <p class="card-body">
+        {{- if .Hosted}}
+        Submissions scoring at or above this are held. The default is <strong>{{.Threshold}}</strong>,
+        and each form can set its own in its settings.
+        {{- else}}
         Submissions scoring at or above this are held. The instance default is
         <strong>{{.Threshold}}</strong>, set with <code>SPAM_THRESHOLD</code>;
         each form can override it in its own settings.
+        {{- end}}
       </p>
       <!-- The weights are absolute, so the threshold decides which single
            signals are enough on their own. -->
       <div class="panel-box rule-levels">
         <div><strong>Lenient · 9</strong> <span class="dim">— a lone link-markup hit (+6) no longer holds.</span></div>
-        <div><strong>Balanced · 6</strong> <span class="dim">— the default. One markup link holds; one keyword never does.</span></div>
+        <div><strong>Balanced · 6</strong> <span class="dim">— {{if or (not .Hosted) (eq .Threshold 6)}}the default. {{end}}One markup link holds; one keyword never does.</span></div>
         <div><strong>Strict · 4</strong> <span class="dim">— a lone keyword hit (+5) now holds on its own.</span></div>
       </div>
     </div>

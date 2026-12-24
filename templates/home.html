@@ -16,7 +16,9 @@
     {{range .Periods}}<a class="field-choice-opt" href="{{$.Root}}/admin?range={{.Days}}" {{if .Picked}}aria-current="true"{{end}}>{{.Days}}d</a>{{end}}
   </nav>
   {{end}}
-</div>
+</div>{{with .Waits}}
+
+{{template "notice" .}}{{end}}
 
 {{if and .FirstDay (not (.Can "forms"))}}
 <div class="card">
