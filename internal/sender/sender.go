@@ -39,6 +39,13 @@ func isKind(key, kind string) bool {
 	return strings.EqualFold(key, kind)
 }
 
+// Usual says whether a field is one that forms usually have: it names who wrote, or holds
+// the text of the message.
+func Usual(key string) bool {
+	is := func(kind string) bool { return isKind(key, kind) }
+	return slices.ContainsFunc(senderKinds, is) || slices.ContainsFunc(messageKinds, is)
+}
+
 // IsBlank is what counts as nothing where something is needed: space, and the
 // byte order mark, which nobody can see. static/question.js has the same list.
 func IsBlank(r rune) bool { return unicode.IsSpace(r) || r == '\uFEFF' }

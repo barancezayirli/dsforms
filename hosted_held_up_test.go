@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"path/filepath"
 	"slices"
 	"strings"
 	"sync/atomic"
@@ -198,6 +199,63 @@ func (h *hosted) addressesOf(id string) string {
 	}
 	slices.Sort(ids)
 	return strings.Join(ids, " ")
+}
+
+// TestWhatIsDeletedWhileARoundBringsItBackStaysGone: between any two of the questions that the
+// round asks, of the organization or of the main database, somebody deletes what it has found
+// there. It is young, so no other part of the round takes its address.
+func TestWhatIsDeletedWhileARoundBringsItBackStaysGone(t *testing.T) { // ORG-AC31, ORG-R6
+	t.Parallel()
+	for _, one := range kinds {
+		for _, asked := range []string{"of the organization", "of the main database"} {
+			t.Run(one.kind+", before a question "+asked, func(t *testing.T) {
+				t.Parallel()
+				deleted := 0
+				for at := 1; ; at++ {
+					h := theService(t, nil)
+					id := madeID(makes(h.as(h.ada, h.acme), one.kind, "Fresh"))
+					h.settled()
+					if err := h.main.AddressGone(h.acme, id); err != nil {
+						t.Fatal(err)
+					}
+					// Who deletes has connections that are there before anything is watched.
+					inAcme := besideThe(t, h.file(h.acme))
+					inMain := openShared(t, filepath.Join(h.dir, "service.db"))
+					inMain.SetMaxOpenConns(1)
+					value(t, inMain, "SELECT count(*) FROM addresses")
+					watched := h.main.DB()
+					if asked == "of the organization" {
+						h.in(h.acme, func(s *store.Store) { watched = s.DB() })
+					}
+					q := dbfail.Watch(t, watched)
+					n := q.During(func(n int) bool {
+						if n == at {
+							if _, err := inAcme.Exec("DELETE FROM "+one.table+" WHERE id = ?", id); err != nil {
+								t.Errorf("before question %d the %s can't be deleted: %v", at, one.kind, err)
+							}
+							if _, err := inMain.Exec("UPDATE addresses SET gone = 1 WHERE id = ?", id); err != nil {
+								t.Errorf("before question %d its address can't be noted gone: %v", at, err)
+							}
+						}
+						return false
+					}, func() {
+						h.behind.Round(context.Background())
+						h.settled()
+					})
+					if n < at {
+						break
+					}
+					deleted++
+					if now := h.addressesOf(h.acme); strings.Contains(now, id) {
+						t.Errorf("ORG-R6 deleted before question %d, the %s has an address that counts: %s", at, one.kind, now)
+					}
+				}
+				if deleted == 0 {
+					t.Errorf("the round asked nothing, so this tests nothing")
+				}
+			})
+		}
+	}
 }
 
 // TestAFormThatIsBackMeanwhileKeepsItsAddress: a restore puts the form back between any two of

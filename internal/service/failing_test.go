@@ -70,6 +70,8 @@ func aFilledOne(t *testing.T) *filled {
 	w.must(err)
 	f.forNew, f.inviteID = raw, invite.ID
 	w.must(w.AddAddress(f.id, service.AForm, "f1"))
+	w.must(w.AddAddress(f.id, service.AForm, "f-gone"))
+	w.must(w.AddressGone(f.id, "f-gone"))
 	w.except(f.id, planForms(9), noon, "a friend")
 	w.must(w.CopyTally(f.id, "2027-03", service.Tally{Accepted: 1, Held: 1}))
 	w.must(w.RoundDone(noon))
@@ -101,6 +103,7 @@ func methods() map[string]dbfail.Method[*filled] {
 
 func reading() map[string]dbfail.Method[*filled] {
 	reads := map[string]func(f *filled) error{
+		"GoneAddresses":       func(f *filled) error { return second(f.GoneAddresses(f.id)) },
 		"AcceptedTerms":       func(f *filled) error { return second(f.AcceptedTerms(f.ada.ID)) },
 		"OrganizationOfToken": func(f *filled) error { return third(f.OrganizationOfToken(f.token)) },
 		"Waits":               func(f *filled) error { return second(f.Waits(f.ada.ID)) },
@@ -180,6 +183,7 @@ func writing() map[string]dbfail.Method[*filled] {
 		"EndToken":       func(f *filled) error { return f.EndToken(f.id, f.tokenID, f.ada.ID) },
 		"EndApp":         func(f *filled) error { return f.EndApp(f.id, f.grantID, f.ada.ID) },
 		"AddAddress":     func(f *filled) error { return f.AddAddress(f.id, service.AForm, "f2") },
+		"AddressFound":   func(f *filled) error { return f.AddressFound(f.id, "f-gone") },
 		"AddressGone":    func(f *filled) error { return f.AddressGone(f.id, "f1") },
 		"AddressLost": func(f *filled) error {
 			return f.AddressLost(f.id, "f1", func() (bool, error) { return true, nil })

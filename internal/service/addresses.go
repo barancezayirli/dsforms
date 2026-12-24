@@ -105,6 +105,25 @@ func (m *Main) AddressLost(organization, id string, stillLost func() (bool, erro
 	return nil
 }
 
+// GoneAddresses is the ids of an organization's addresses that count as gone.
+func (m *Main) GoneAddresses(organization string) ([]string, error) {
+	out, err := all(m.db, func(sc dbconn.RowScanner) (id string, err error) { return id, sc.Scan(&id) },
+		"SELECT id FROM addresses WHERE organization_id = ? AND gone = 1 ORDER BY added_at, id", organization)
+	if err != nil {
+		return nil, fmt.Errorf("list gone addresses: %w", err)
+	}
+	return out, nil
+}
+
+// AddressFound takes back that an address is gone: what it is of is there. One that is no
+// longer the organization's is left as it is.
+func (m *Main) AddressFound(organization, id string) error {
+	if _, err := m.db.Exec("UPDATE addresses SET gone = 0 WHERE id = ? AND organization_id = ?", id, organization); err != nil {
+		return fmt.Errorf("address found: %w", err)
+	}
+	return nil
+}
+
 // OrganizationAt is whose a form or a waitlist is or was.
 func (m *Main) OrganizationAt(id string) (organization string, err error) {
 	if err := m.db.QueryRow("SELECT organization_id FROM addresses WHERE id = ?", id).Scan(&organization); err != nil {

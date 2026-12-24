@@ -1,6 +1,8 @@
 package hosted
 
 import (
+	"log"
+
 	"github.com/barancezayirli/formward/internal/handler"
 	"github.com/barancezayirli/formward/internal/letter"
 	"github.com/barancezayirli/formward/internal/plan"
@@ -39,8 +41,9 @@ func (b *Background) Mail(organization string, m Emails) Emails {
 }
 
 // welcomesToOne is how many confirmations of sign-ups one address gets in a day, of all
-// organizations together: whoever signs up types the address.
-const welcomesToOne = 10
+// organizations together: whoever signs up types the address. welcomesOfOne is how many of
+// them are one organization's at most, so that the others can still thank whoever signs up.
+const welcomesToOne, welcomesOfOne = 10, 3
 
 type planned struct {
 	emails       Emails
@@ -55,14 +58,28 @@ func (p planned) SendNotification(form store.Form, sub store.Submission) error {
 	return p.emails.SendNotification(form, sub)
 }
 
-// SendLetter sends what goes to people on a waitlist: one address gets so many in a day of
-// all organizations together, and beyond that none, also not later.
+// SendLetter sends the confirmation of a sign-up. One address gets so many in a day, and
+// beyond that none, also not later. One that was surely not handed over is not counted.
 func (p planned) SendLetter(to, subject string, l letter.Letter) error {
 	if err := p.b.mayMail(p.organization, waitlistMail); err != nil {
 		return err
 	}
-	if !p.b.welcomes.Allow(countedAs(to)) {
+	// The one of the organization first: what it refuses uses up nothing of the other.
+	whose := countedAs(to)
+	ofOne, ok := p.b.welcomesOfOne.Try(whose + " " + p.organization)
+	if !ok {
 		return handler.ErrLeftOut
 	}
-	return p.emails.SendLetter(to, subject, l)
+	ofAll, ok := p.b.welcomes.Try(whose)
+	if !ok {
+		ofOne()
+		log.Printf("an address has its confirmations of the day: organization %s sends it none for a sign-up", p.organization)
+		return handler.ErrLeftOut
+	}
+	err := p.emails.SendLetter(to, subject, l)
+	if err != nil && !handler.Unsure(err) {
+		ofOne()
+		ofAll()
+	}
+	return err
 }

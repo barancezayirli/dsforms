@@ -103,8 +103,9 @@ type Background struct {
 	// awaited is closed by the next look of an organization's sender, for whoever opened
 	// it for that look.
 	awaited map[string]chan struct{}
-	// welcomes counts the confirmations that each address has got.
-	welcomes *ratelimit.Limiter
+	// welcomes counts the confirmations that each address has got, and welcomesOfOne those
+	// that it has got from one organization.
+	welcomes, welcomesOfOne *ratelimit.Limiter
 	// notes is what is known of the note of each organization's emails to waitlists.
 	notes map[string]*mailNote
 }
@@ -151,8 +152,9 @@ func NewBackground(o BackgroundOptions) *Background {
 	b := &Background{now: func() time.Time { return o.Now().UTC() }, turns: broadcaster.NewTurns(o.AtOnce),
 		freed: make(chan struct{}, 1), senders: map[string]*broadcaster.Worker{}, sending: map[string]bool{}, failed: map[string]string{},
 		looking: map[string]bool{}, notes: map[string]*mailNote{}, awaited: map[string]chan struct{}{},
-		notices:  broadcaster.NewTurns(min(o.AtOnce, max(1, o.Orgs.Limit()/2))),
-		welcomes: slowly(welcomesToOne, 24*time.Hour/welcomesToOne, o.Now, o.Work)}
+		notices:       broadcaster.NewTurns(min(o.AtOnce, max(1, o.Orgs.Limit()/2))),
+		welcomes:      slowly(welcomesToOne, 24*time.Hour/welcomesToOne, o.Now, o.Work),
+		welcomesOfOne: slowly(welcomesOfOne, 24*time.Hour/welcomesOfOne, o.Now, o.Work)}
 	// Without a mail server a night does none of the work of it.
 	if o.Accounts != nil {
 		o.Nightly = append(slices.Clip(o.Nightly), Nightly{Name: "limits", Do: func(_ context.Context, one *orgs.Org) error {
@@ -349,7 +351,7 @@ func (b *Background) night(ctx context.Context, o *orgs.Org, deletes bool, sum *
 				return fmt.Errorf("copy the count of %s: %w", month, err)
 			}
 		}
-		if err := b.takeBack(o); err != nil {
+		if err := errors.Join(b.bringBack(o), b.takeBack(o)); err != nil {
 			return fmt.Errorf("addresses: %w", err)
 		}
 		// Where the plan can't be read nothing is let in and nothing is deleted.
@@ -403,6 +405,37 @@ func owes(s *store.Store) (bool, error) {
 		}
 	}
 	return false, nil
+}
+
+// bringBack gives a form or a waitlist that is there its address again, where that counts as
+// gone, as long as it is still the organization's.
+func (b *Background) bringBack(o *orgs.Org) error {
+	gone, err := b.o.Main.GoneAddresses(o.ID)
+	if err != nil {
+		return err
+	}
+	for _, id := range gone {
+		missing := func() (bool, error) { return lost(o.Store, id) }
+		// Asked first without the turn to write, which most need not have.
+		is, err := missing()
+		if err != nil {
+			return err
+		}
+		if is {
+			continue
+		}
+		if err := b.o.Main.AddressFound(o.ID, id); err != nil {
+			return err
+		}
+		// It may have been deleted meanwhile, and that has the last word.
+		if is, err = missing(); err == nil && is {
+			err = b.o.Main.AddressLost(o.ID, id, missing)
+		}
+		if err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // takeBack takes back the addresses that have no form and no waitlist: a program ended

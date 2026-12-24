@@ -1,15 +1,19 @@
 package handler
 
 import (
+	"cmp"
 	"encoding/csv"
 	"fmt"
 	"io"
 	"iter"
 	"maps"
 	"net/http"
+	"regexp"
 	"slices"
 	"strings"
 	"unicode/utf8"
+
+	"github.com/barancezayirli/formward/internal/sender"
 )
 
 // writeCSV writes a header and rows, each name and value as text (csvSafe), and
@@ -49,12 +53,17 @@ func writeCSV(w io.Writer, header []string, total int, rows iter.Seq[[]string]) 
 const (
 	columnsForFields = 200
 	otherFields      = "Other fields"
+	// setIn sets in every line of a field there but its first, so that no value can look
+	// like another field.
+	setIn = "    "
 )
+
+var lineBreak = regexp.MustCompile("\r\n|[\n\v\f\r\u0085\u2028\u2029]")
 
 // sendCSV sends records as a download: the fixed columns of each, then one for
 // every field that any of them has, in the order of their names. Of more than
-// columnsForFields those that most records have keep a column, and the last column is
-// otherFields. line says what one record has in the fixed columns, and its fields. Each
+// columnsForFields the usual names (sender.Usual) keep a column, then those that most
+// records have, and the last column is otherFields. line says what one record has in the fixed columns, and its fields. Each
 // row is made as it is written, so that what is held does not grow with the columns
 // times the records. A download that is cut short is said as writeCSV says it.
 func sendCSV[T any](w http.ResponseWriter, file string, fixed []string, records []T, line func(T) ([]string, map[string]string)) error {
@@ -68,8 +77,14 @@ func sendCSV[T any](w http.ResponseWriter, file string, fixed []string, records 
 	keys := slices.Sorted(maps.Keys(has))
 	beyond := len(keys) > columnsForFields
 	if beyond {
-		// Those that most have, and of as many the first by their names.
-		slices.SortStableFunc(keys, func(x, y string) int { return has[y] - has[x] })
+		// The usual names, then those that most have, and of as many the first by their names.
+		usual := func(name string) int {
+			if sender.Usual(name) {
+				return 0
+			}
+			return 1
+		}
+		slices.SortStableFunc(keys, func(x, y string) int { return cmp.Or(usual(x)-usual(y), has[y]-has[x]) })
 		keys = keys[:columnsForFields]
 		slices.Sort(keys)
 	}
@@ -94,7 +109,7 @@ func sendCSV[T any](w http.ResponseWriter, file string, fixed []string, records 
 				var rest []string
 				for _, name := range slices.Sorted(maps.Keys(data)) {
 					if !column[name] {
-						rest = append(rest, name+": "+data[name])
+						rest = append(rest, lineBreak.ReplaceAllString(name+": "+data[name], "${0}"+setIn))
 					}
 				}
 				row = append(row, strings.Join(rest, "\n"))
