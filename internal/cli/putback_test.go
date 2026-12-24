@@ -273,13 +273,20 @@ func TestWhoeverLeftGetsNoEmailOfTheFormsThatComeBack(t *testing.T) { // ORG-AC3
 		who.Username = to
 		return who
 	}
+	ann, kim := o.friend("ann"), o.friend("kim")
 	joins(o.eve)
 	joins(o.mia)
+	joins(kim)
 	forms := map[string]struct{ to, then string }{
-		"to-eve":    {"eve@people.example", ""},
-		"to-eve-2":  {`"Eve E." <EVE@people.example>`, ""},
-		"to-mia":    {"mia@people.example", "mia@people.example"},
-		"to-ada":    {"ada@people.example", "ada@people.example"},
+		"to-eve":   {"eve@people.example", ""},
+		"to-eve-2": {`"Eve E." <EVE@people.example>`, ""},
+		"to-mia":   {"mia@people.example", "mia@people.example"},
+		// Ada has another by now, and is in it: her forms still write to the one she had.
+		"to-ada": {"ada@people.example", "ada@people.example"},
+		// Ann, who is in it now, took this one after Eve had it.
+		"to-ann": {"eve1@people.example", "eve1@people.example"},
+		// Kim's account is gone, and her forms are not settled yet.
+		"to-kim":    {"kim@people.example", ""},
 		"to-others": {"shop@elsewhere.example", "shop@elsewhere.example"},
 		"to-nobody": {"", ""},
 	}
@@ -292,7 +299,10 @@ func TestWhoeverLeftGetsNoEmailOfTheFormsThatComeBack(t *testing.T) { // ORG-AC3
 	o.at(later)
 	// Eve has another address by now, and is out. That was settled: nobody is left to be taken
 	// off a form. Mia was out, and is back.
-	o.eve = moves(o.eve, "eve2@people.example")
+	o.eve = moves(moves(o.eve, "eve1@people.example"), "eve2@people.example")
+	ann = moves(ann, "eve1@people.example")
+	joins(ann)
+	moves(o.ada, "ada2@people.example")
 	o.must(o.RemoveMember(o.box, o.eve.ID, o.ada.ID))
 	o.must(o.RemoveMember(o.box, o.mia.ID, o.ada.ID))
 	joins(o.mia)
@@ -301,6 +311,8 @@ func TestWhoeverLeftGetsNoEmailOfTheFormsThatComeBack(t *testing.T) { // ORG-AC3
 	for _, email := range leavers {
 		o.must(o.LeaverDone(o.box, email))
 	}
+	_, err = o.DB().Exec("DELETE FROM users WHERE id = ?", kim.ID)
+	o.must(err)
 	o.putsBack(given)
 	is := o.kept(o.file(o.box))
 	for id, f := range forms {
@@ -577,7 +589,8 @@ func TestWithoutACopyOfWhatIsThereNothingIsReplaced(t *testing.T) { // ORG-AC31
 
 // TestARestoreOnAFullDisk: for the copy of what is there now, or for the write itself.
 func TestARestoreOnAFullDisk(t *testing.T) { // ORG-AC31
-	for name, now := range map[string]bool{"what is there now does not fit": true, "what is put back does not fit": false} {
+	const atOnce = "what is given does not fit"
+	for name, now := range map[string]bool{"what is there now does not fit": true, "what is put back does not fit": false, atOnce: false} {
 		t.Run(name, func(t *testing.T) {
 			if !ownprocess.Is(t) { // the limit is one for a whole process
 				return
@@ -604,9 +617,15 @@ func TestARestoreOnAFullDisk(t *testing.T) { // ORG-AC31
 				info, err := os.Stat(o.fileOf(given, o.box))
 				o.must(err)
 				room = uint64(info.Size()) + 4<<10
+				if name == atOnce {
+					room -= 8 << 10
+				}
 			}
 			limits(t, room)
 			o.failsToPutBack(given, "")
+			if left := namesIn(t, os.Getenv("TMPDIR")); len(left) > 0 {
+				t.Errorf("ORG-AC31 it leaves %q in the temporary folder, which takes what is left", left)
+			}
 		})
 	}
 }

@@ -17,6 +17,7 @@ import (
 	"github.com/barancezayirli/formward/internal/plan"
 	"github.com/barancezayirli/formward/internal/service"
 	"github.com/barancezayirli/formward/internal/store"
+	"github.com/barancezayirli/formward/testdata/upgrade/support"
 )
 
 // The service goes on while an organization of it is put back from a copy, by the program as it
@@ -199,6 +200,16 @@ func visitorsMeanwhile(t *testing.T, lost bool) {
 			}
 		}()
 	}
+	ofAcme := func() bool {
+		mu.Lock()
+		defer mu.Unlock()
+		return slices.ContainsFunc(kept, func(one string) bool { return strings.HasPrefix(one, h.acme) })
+	}
+	if !lost { // or the restore is over before a visitor of a busy computer is
+		if err := support.Until("a visitor of Acme to be thanked", func() (bool, string, error) { return ofAcme(), "none was", nil }); err != nil {
+			t.Error(err)
+		}
+	}
 	said, err := p.run(nil, "org", "restore", h.acme, given).CombinedOutput()
 	close(ended)
 	all.Wait()
@@ -236,8 +247,5 @@ func visitorsMeanwhile(t *testing.T, lost bool) {
 		if there == (fate{}) && (of != h.acme || before == 0) {
 			t.Errorf("ORG-AC31 the visitor who wrote %s was thanked, and it is nowhere", word)
 		}
-	}
-	if !slices.ContainsFunc(kept, func(one string) bool { return strings.HasPrefix(one, h.acme) }) {
-		t.Error("no visitor of Acme was thanked, so this tests nothing")
 	}
 }

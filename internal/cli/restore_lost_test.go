@@ -189,7 +189,7 @@ func TestARefusedCopyMakesNoDatabaseOfALostOne(t *testing.T) { // ORG-AC31
 func TestALostOneIsThereWholeOrNotAtAll(t *testing.T) { // ORG-AC31
 	type image struct {
 		dir, backups, addresses string
-		there                   bool
+		there, noted            bool
 	}
 	var s *story
 	var images []image
@@ -215,7 +215,8 @@ func TestALostOneIsThereWholeOrNotAtAll(t *testing.T) { // ORG-AC31
 			state := t.TempDir()
 			s.must(os.CopyFS(state, os.DirFS(s.dir)))
 			i.addresses = (&story{offices: &offices{hosted: &hosted{t: t, dir: state}, box: s.box}}).addresses()
-			if as := fmt.Sprint(i.there, i.addresses, len(s.orgsFolder()), s.inBackups(), len(namesIn(t, s.dir))); !known[as] {
+			i.noted = s.noted()
+			if as := fmt.Sprint(i.there, i.noted, i.addresses, len(s.orgsFolder()), s.inBackups(), len(namesIn(t, s.dir))); !known[as] {
 				known[as] = true
 				i.dir, i.backups = t.TempDir(), t.TempDir()
 				s.must(errors.Join(os.CopyFS(i.dir, os.DirFS(s.dir)), os.CopyFS(i.backups, os.DirFS(s.backups))))
@@ -252,6 +253,11 @@ func TestALostOneIsThereWholeOrNotAtAll(t *testing.T) { // ORG-AC31
 			came := !i.there
 			for _, one := range append(slices.Collect(maps.Values(s.copiesSince())), s.kept(s.file(s.box))) {
 				came = came || slices.ContainsFunc(one["submissions"], func(r record) bool { return r["id"] == "m-between" })
+			}
+			if live := s.says(s.file(s.box), "SELECT id FROM submissions WHERE id = 'm-between'") != ""; live != (i.there && i.noted) {
+				t.Errorf("ORG-AC31 it was in place: %v, and not at its end: %v; run again, the message that came in between is still there: %v", i.there, i.noted, live)
+			} else if live {
+				s.saysItIsFinished(out, "")
 			}
 			if !came {
 				t.Errorf("ORG-AC31 the message that came after it was killed is nowhere; there are %q", s.inBackups())

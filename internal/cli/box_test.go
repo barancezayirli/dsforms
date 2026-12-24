@@ -82,7 +82,7 @@ func (o *offices) fillsTheBox() {
 var monthsNow = []record{{"month": "2027-02", "accepted": "12", "held": "4"}, {"month": "2027-03", "accepted": "8", "held": "2"}, {"month": "2027-04", "accepted": "0", "held": "0"}}
 
 // goesOn is what happens at Boxworks after the copy. A form and a waitlist are deleted, and
-// others made; another form's address is not known any more; a program ended between deleting
+// others made; the address of a waitlist and of another form is not known any more; a program ended between deleting
 // f-half and noting it; and f-making is one that somebody makes right now.
 func (o *offices) goesOn() {
 	o.t.Helper()
@@ -102,18 +102,21 @@ func (o *offices) goesOn() {
 	o.must(o.CopyTally(o.box, "2027-03", service.Tally{Accepted: 8, Held: 2}))
 	o.adds(o.box, service.AForm, "f-new", "f-making")
 	o.adds(o.box, service.AWaitlist, "w-new")
-	for _, gone := range []string{"f-back", "w-back"} {
-		o.must(o.AddressGone(o.box, gone))
-	}
-	_, err := o.DB().Exec("DELETE FROM addresses WHERE id = 'f-lost'")
+	o.must(o.AddressGone(o.box, "f-back"))
+	_, err := o.DB().Exec("DELETE FROM addresses WHERE id IN ('f-lost', 'w-back')")
 	o.must(err)
 }
 
 // addressesThen is every address of Boxworks after it was put back: whether it is gone.
 const addressesThen = "f-back:0 f-half:0 f-lost:0 f-making:0 f-new:1 f-stays:0 w-back:0 w-new:1 w-stays:0"
 
+// addresses fails too when one of a waitlist is noted as a form's, or the other way round: the
+// round finds no such form then, and takes the address back.
 func (o *offices) addresses() string {
 	o.t.Helper()
+	if wrong := o.says(o.main(), "SELECT id FROM addresses WHERE organization_id = ? AND (id LIKE 'w-%') <> (kind = 'waitlist')", o.box); wrong != "" {
+		o.t.Errorf("ORG-AC31 what %s lead to is noted wrong", wrong)
+	}
 	return o.says(o.main(), "SELECT id || ':' || gone FROM addresses WHERE organization_id = ? ORDER BY id", o.box)
 }
 

@@ -38,7 +38,28 @@
 - Pinned words: "This form has no address any more. A new form gets a new one.", the same for a waitlist; "no address" in the waitlists and in `list_forms`, which then has no `submit_path`; "can't be shown right now" where the main database can't be asked. The question before a form is deleted does not say that the address stops working: it goes on, for somebody else.
 - A list asks for its addresses once. An install asks nothing more: the counts of queries in TestAnInstallKnowsNothingOfLostAddresses are those of ac465487.
 
+## For the builder, third round
+
+| Finding | Tests, in `internal/cli` where no other is named |
+|---|---|
+| C1 who else can write meanwhile | `putback_order_test.go`: TestNobodyElseWaitsWhileTheRowsAreWritten. The command is halted over and over; at most a quarter of what it writes may be written while the main database is busy |
+| I1, M2 one that can't be read | TestAnOrganizationThatCanNotBeReadIsNamed (one line each, no part of it in the folder), TestEachThatCanNotBeReadHasItsOwnReason, TestACopyThatCanNotBeWritten, TestACopyWhosePlaceGoesAway |
+| I2 in place, and cut off | TestARestoreThatIsInPlaceIsFinishedAndNotMadeAgain, TestARestoreThatIsKilled, the same for a lost file |
+| I3 addresses first | TestAnAddressThatCanNotBeNotedRefusesTheWholeRestore |
+| I4 types, dates, states | `putback_given_test.go`: TestACopyWithAWrongValueIsRefused, over every column of the schema |
+| M1 | `internal/hosted/limits_test.go`: TestAFormThatIsThereKeepsItsAddress, for a delete and for a form that is made |
+| M3, M4 | `leftovers_test.go` |
+| M5 | TestWhatIsGivenIsOpenedOnce, TestAFolderThatIsPutTogetherIsRefused |
+| The note, the lock, the mark, the kinds, who left | TestTheNoteOfARestoreThatWasCutOff, TestARestoreThatCanNotBeNoted, TestOneRestoreWaitsForTheOther, TestASecondRestoreThatIsNotMade, `addresses()` in `box_test.go`, TestWhoeverLeftGetsNoEmailOfTheFormsThatComeBack |
+
+- A restore that is in place is finished whatever copy is given, and the command ends there with 0: "in place", "second time", "same command", and the path of the kept copy. For a lost file there is no kept copy.
+- Pinned words: "damaged" for a wrong value, "is a link" for `orgs`, "is not a copy of an organization" for a socket or a folder, "not whole" with the id and "org restore" for a copy made while a restore is cut off. One that is at work is no such case.
+- What a killed restore left goes after an hour, and never from one at work: the lock tells.
+- Dead: the sentence about an earlier restore that was made; the exception for the search tables in `Usable`; the look at the mark after a write that failed, where the mark is there (no way was found to a commit that reports an error and is made: a guard, if it stays); a sweep in `Stage` once the command has its own.
+
 ## No test notices
+
+A place that goes away while organizations are copied: whichever line sees it first, the command ends with the same error.
 
 Syncing files and folders to the disk; a second `chmod`; `quick_check` before a copy, beside what SQLite itself reports; a lock around the command where the write to the main database holds the second one up already; a member who left, came back and has another address by now (either reading holds).
 

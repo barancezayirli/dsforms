@@ -21,11 +21,9 @@ import (
 	"github.com/barancezayirli/formward/internal/letter"
 	"github.com/barancezayirli/formward/internal/orgs"
 	"github.com/barancezayirli/formward/internal/service"
-	"github.com/barancezayirli/formward/internal/sqlfile"
 	"github.com/barancezayirli/formward/internal/store"
 	"github.com/barancezayirli/formward/internal/underway"
 	"github.com/barancezayirli/formward/testdata/upgrade/support"
-	"modernc.org/sqlite"
 )
 
 // "formward org restore" while others are at work, and killed at each of its steps. A step is
@@ -135,7 +133,7 @@ func TestARestoreThatIsKilled(t *testing.T) { // ORG-AC31
 	var s *story
 	type image struct {
 		dir, backups, addresses string
-		put                     bool
+		put, noted              bool
 		names                   []string
 	}
 	var images []image
@@ -163,7 +161,8 @@ func TestARestoreThatIsKilled(t *testing.T) { // ORG-AC31
 				}
 			}
 			i.put, i.addresses = left.state(fmt.Sprintf("killed at step %d", looks), left.kept(left.file(s.box))), left.addresses()
-			if as := fmt.Sprint(i.put, i.addresses, i.names); !known[as] {
+			i.noted = s.noted()
+			if as := fmt.Sprint(i.put, i.addresses, i.names, i.noted); !known[as] {
 				known[as] = true
 				i.dir, i.backups = t.TempDir(), t.TempDir()
 				s.must(errors.Join(os.CopyFS(i.dir, os.DirFS(s.dir)), os.CopyFS(i.backups, os.DirFS(s.backups))))
@@ -226,10 +225,43 @@ func TestARestoreThatIsKilled(t *testing.T) { // ORG-AC31
 				had = had || differs(s.since, without(one, "m-between")) == ""
 				came = came || slices.ContainsFunc(one["submissions"], func(r record) bool { return r["id"] == "m-between" })
 			}
+			// One that has its copy in place and is not at its end is finished, and not made again.
+			if live := slices.ContainsFunc(is["submissions"], func(r record) bool { return r["id"] == "m-between" }); live != (i.put && i.noted) {
+				t.Errorf("ORG-AC31 it was put back: %v, and not at its end: %v; run again, the message that came in between is still there: %v", i.put, i.noted, live)
+			} else if live {
+				s.saysItIsFinished(out, s.replaced(out, s.given))
+			}
 			if !had || !came {
 				t.Errorf("ORG-AC31 what was there until then is in a copy: %v; the message that came after it was killed is anywhere: %v; there are %q", had, came, s.inBackups())
 			}
 		})
+	}
+}
+
+// noted is whether there is a note of a restore that is not at its end.
+func (s *story) noted() bool {
+	s.t.Helper()
+	_, err := os.Lstat(cutPath(s.dir, s.box))
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		s.t.Fatal(err)
+	}
+	return err == nil
+}
+
+// saysItIsFinished: the rest of an earlier restore is done, and no other was made. kept is the
+// copy of what that one replaced, "" where there was nothing.
+func (s *story) saysItIsFinished(said, kept string) {
+	s.t.Helper()
+	for _, want := range []string{"in place", "second time", "same command", kept} {
+		if !strings.Contains(said, want) {
+			s.t.Errorf("ORG-AC31 the rest of an earlier restore was done, and it says %q, and not %q", said, want)
+		}
+	}
+	if strings.Contains(said, "Put back organization") || strings.Contains(said, "came back") {
+		s.t.Errorf("ORG-AC31 the rest of an earlier restore was done and no more, and it says %q", said)
+	}
+	if s.noted() {
+		s.t.Error("ORG-AC31 the rest of an earlier restore was done, and it is still noted as cut off")
 	}
 }
 
@@ -529,6 +561,9 @@ func TestTwoRestoresAtOnce(t *testing.T) { // ORG-AC31
 		if code != 0 {
 			t.Fatalf("ORG-AC31 one of two ended with %d, %q and %q", code, out, errOut)
 		}
+		if strings.Contains(out, "cut off") {
+			t.Errorf("ORG-AC31 one of two at once says %q, and none was cut off", out)
+		}
 		said[one] = out
 	}
 	is := s.kept(s.file(s.box))
@@ -647,40 +682,6 @@ func TestARestoreWhoseQuestionsAreRefused(t *testing.T) { // ORG-AC31
 			s.isPutBack(when + " and run again")
 		}
 	}
-}
-
-// atCommits is asked before each commit of a connection of this program to a database, by its
-// path, and refuses it when it says so.
-var atCommits struct {
-	sync.Mutex
-	refuse func(path string) bool
-}
-
-func init() {
-	sqlite.RegisterConnectionHook(func(conn sqlite.ExecQuerierContext, dsn string) error {
-		path, _, _ := sqlfile.Parse(dsn)
-		conn.(sqlite.HookRegisterer).RegisterCommitHook(func() int32 {
-			atCommits.Lock()
-			defer atCommits.Unlock()
-			if atCommits.refuse != nil && atCommits.refuse(path) {
-				return 1
-			}
-			return 0
-		})
-		return nil
-	})
-}
-
-// refusesCommits has them refused while do runs.
-func refusesCommits(refuse func(path string) bool, do func()) {
-	set := func(refuse func(string) bool) {
-		atCommits.Lock()
-		defer atCommits.Unlock()
-		atCommits.refuse = refuse
-	}
-	set(refuse)
-	defer set(nil)
-	do()
 }
 
 // TestARestoreWhoseWriteIsNotMade: the disk refuses the last step of the one write. Where the

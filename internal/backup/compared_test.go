@@ -3,6 +3,7 @@ package backup
 import (
 	"context"
 	"errors"
+	"path/filepath"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -10,6 +11,7 @@ import (
 	"modernc.org/sqlite"
 
 	"github.com/barancezayirli/formward/internal/ownprocess"
+	"github.com/barancezayirli/formward/internal/store"
 )
 
 // TestAnEmptyDatabaseThatCantBeMadeDoesNotBlameTheUpload: what an upload lacks is told
@@ -23,6 +25,11 @@ func TestAnEmptyDatabaseThatCantBeMadeDoesNotBlameTheUpload(t *testing.T) { // T
 	}
 	before, upload := made{word: old, messages: 5}, made{word: restored, messages: 5}
 	live, _, uploaded := data(t, before, upload)
+	organization, err := store.OpenWork(filepath.Join(t.TempDir(), "work.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer organization.Close()
 	do := func(statement string) func(sqlite.ExecQuerierContext) error {
 		return func(conn sqlite.ExecQuerierContext) error {
 			_, err := conn.ExecContext(context.Background(), statement, nil)
@@ -58,6 +65,20 @@ func TestAnEmptyDatabaseThatCantBeMadeDoesNotBlameTheUpload(t *testing.T) { // T
 			t.Errorf("T15-AC2 %s: %v, want that the upload is not the reason", tc.name, err)
 		}
 		before.holds(t, tc.name, live)
+
+		// The same for the database of an organization.
+		staged := filepath.Join(t.TempDir(), "staged.db")
+		if err := CopyTo(organization.DB(), staged); err != nil {
+			t.Fatal(err)
+		}
+		met.Store(0)
+		trouble = tc.does
+		put := false
+		err = RestoreOrganization(store.Restoring{Store: organization, Put: func(string) error { put = true; return nil }}, staged)
+		trouble = nil
+		if met.Load() == 0 || put || !errors.Is(err, ErrRejected) || !errors.Is(err, ErrNotAttempted) || errors.Is(err, store.ErrNewer) {
+			t.Errorf("ORG-AC31 %s, for an organization: %v, and it was put in: %v; want that the copy is not the reason", tc.name, err, put)
+		}
 	}
 	upload.at(t, uploaded)
 	if err := Restore(live, uploaded); err != nil {

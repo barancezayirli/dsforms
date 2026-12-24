@@ -20,6 +20,7 @@ import (
 	"github.com/barancezayirli/formward/internal/ownprocess"
 	"github.com/barancezayirli/formward/internal/service"
 	"github.com/barancezayirli/formward/internal/store"
+	"github.com/barancezayirli/formward/testdata/upgrade/support"
 )
 
 // "formward backup create" on the hosted service: a folder with the main database and one file
@@ -250,7 +251,11 @@ func (o *offices) exception(messages string) (e service.Exception, err error) {
 func TestACopyIsForTheAccountOfTheServiceAlone(t *testing.T) { // ORG-AC31
 	o := newOffices(t)
 	defer syscall.Umask(syscall.Umask(0))
-	o.must(filepath.WalkDir(o.copies(), func(path string, d fs.DirEntry, err error) error {
+	folder := o.copies()
+	if info, err := os.Stat(o.backups); err != nil || info.Mode().Perm() != 0o700 {
+		t.Errorf("ORG-AC31 the folder of the copies, which it made, has the rights %v, %v", info.Mode(), err)
+	}
+	o.must(filepath.WalkDir(folder, func(path string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return err
 		}
@@ -411,6 +416,17 @@ func TestACopyWaitsForNobodyWhoWrites(t *testing.T) { // ORG-AC31, ORG-AC29
 // that says that it is not whole.
 func TestAnOrganizationThatCanNotBeReadIsNamed(t *testing.T) { // ORG-AC31
 	for name, breaks := range map[string]func(path string) error{
+		// Of the computer, and of this one alone: a right that is missing, a sector that can't be read.
+		"a folder stands in its place": func(path string) error { return errors.Join(os.Remove(path), os.Mkdir(path, 0o700)) },
+		"a file of it can't be opened": func(path string) error { return os.MkdirAll(path+"-wal/zz", 0o700) },
+		"its copy is not sound": func(path string) error {
+			db, err := sql.Open("sqlite", "file:"+path+"?_pragma=ignore_check_constraints(1)")
+			if err != nil {
+				return err
+			}
+			_, err = db.Exec("UPDATE broadcasts SET status = 'zz'")
+			return errors.Join(err, db.Close())
+		},
 		"it is no database": func(path string) error { return os.WriteFile(path, []byte(strings.Repeat("no database ", 900)), 0o600) },
 		"it is gone":        os.Remove,
 		"its pages are damaged": func(path string) error {
@@ -441,6 +457,15 @@ func TestAnOrganizationThatCanNotBeReadIsNamed(t *testing.T) { // ORG-AC31
 			if strings.Contains(out, "created") {
 				t.Errorf("ORG-AC31 it speaks of success: %q", out)
 			}
+			n := 0
+			for _, line := range strings.Split(errOut, "\n") {
+				if strings.Contains(line, o.box) {
+					n++
+				}
+			}
+			if n != 1 || strings.Contains(out, o.box) {
+				t.Errorf("ORG-AC31 %d lines name it, and it says %q %q; want one, with the reason", n, out, errOut)
+			}
 			holdsWords(t, "what it says", said+out+errOut)
 			left := o.inBackups()
 			if len(left) != 1 || !strings.HasPrefix(left[0], "not-whole-") || !strings.Contains(errOut, left[0]) {
@@ -448,6 +473,9 @@ func TestAnOrganizationThatCanNotBeReadIsNamed(t *testing.T) { // ORG-AC31
 			}
 			folder := filepath.Join(o.backups, left[0])
 			o.isWhole(folder, []string{o.acme, o.pub})
+			if _, err := os.Lstat(filepath.Join(folder, "orgs", o.box+".db")); !errors.Is(err, fs.ErrNotExist) {
+				t.Errorf("ORG-AC31 a part of the one that could not be copied is in it: %v", err)
+			}
 			// It was told to the owner, so it stays until they take it away.
 			old := time.Now().Add(-48 * time.Hour)
 			o.must(os.Chtimes(folder, old, old))
@@ -458,6 +486,141 @@ func TestAnOrganizationThatCanNotBeReadIsNamed(t *testing.T) { // ORG-AC31
 				t.Errorf("ORG-AC31 the next one took away what there was: %v", err)
 			}
 		})
+	}
+}
+
+// TestEachThatCanNotBeReadHasItsOwnReason: two of them, and the reason of the other in neither line.
+func TestEachThatCanNotBeReadHasItsOwnReason(t *testing.T) { // ORG-AC31
+	o := newOffices(t)
+	breaks := map[string]func(){
+		o.box: func() { o.must(os.WriteFile(o.file(o.box), []byte(strings.Repeat("no database ", 900)), 0o600)) },
+		o.pub: func() { o.must(errors.Join(os.Remove(o.file(o.pub)), os.Mkdir(o.file(o.pub), 0o700))) },
+	}
+	of := func(errOut, id string) string {
+		for _, line := range strings.Split(errOut, "\n") {
+			if strings.Contains(line, "organization "+id) {
+				return line
+			}
+		}
+		t.Errorf("ORG-AC31 it says %q, and nothing of %s", errOut, id)
+		return ""
+	}
+	alone := map[string]string{}
+	for id, breaks := range breaks {
+		content, err := os.ReadFile(o.file(id))
+		o.must(err)
+		breaks()
+		_, errOut, _ := run("backup", "create")
+		alone[id] = of(errOut, id)
+		o.must(errors.Join(os.RemoveAll(o.file(id)), os.WriteFile(o.file(id), content, 0o600)))
+		o.at(now().Add(time.Minute))
+	}
+	for _, breaks := range breaks {
+		breaks()
+	}
+	_, errOut, code := run("backup", "create")
+	for id, want := range alone {
+		if got := of(errOut, id); got != want || code != 1 {
+			t.Errorf("ORG-AC31 of one of two it says %q, and alone it said %q", got, want)
+		}
+	}
+	if alone[o.box] == strings.ReplaceAll(alone[o.pub], o.pub, o.box) {
+		t.Errorf("both have the reason %q, so this tests little", alone[o.box])
+	}
+}
+
+// TestACopyWhosePlaceGoesAway ends there: that no organization can be written is not said of each.
+func TestACopyWhosePlaceGoesAway(t *testing.T) { // ORG-AC31
+	for name, among := range map[string]bool{"at the start": false, "between two organizations": true} {
+		t.Run(name, func(t *testing.T) {
+			o := newOffices(t)
+			p := begins(t, "backup", "create")
+			p.halts([]string{o.backups}, func() bool {
+				if !among {
+					return len(o.inBackups()) == 0
+				}
+				in, err := filepath.Glob(filepath.Join(o.backups, "*", "orgs", "*.db"))
+				o.must(err)
+				return len(in) == 0
+			})
+			if p.ended {
+				t.Fatal("it ended before it was seen")
+			}
+			for _, name := range o.inBackups() {
+				o.must(os.RemoveAll(filepath.Join(o.backups, name)))
+			}
+			p.signal(syscall.SIGCONT)
+			out, errOut, code := p.ends()
+			if code != 1 || out != "" || !strings.HasPrefix(errOut, "Error") {
+				t.Errorf("ORG-AC31 it ended with %d, %q and %q; want an error of the place", code, out, errOut)
+			}
+			for _, id := range []string{o.box, o.acme, o.pub} {
+				if strings.Contains(errOut, "organization "+id+" could not be copied") {
+					t.Errorf("ORG-AC31 its place is gone, and it says of an organization that it can't be copied: %q", errOut)
+				}
+			}
+			if left := o.inBackups(); len(left) > 0 {
+				t.Errorf("ORG-AC31 it leaves %q", left)
+			}
+		})
+	}
+}
+
+// TestACopyWaitsForTheAddressesOfARestore: a copy that had begun before it comes to the
+// organization when the restore is between its two databases: the forms are there, and their
+// addresses are not yet.
+func TestACopyWaitsForTheAddressesOfARestore(t *testing.T) { // ORG-AC31
+	s := newStory(t)
+	s.at(later.Add(time.Minute))
+	beside := begins(t, "backup", "create")
+	beside.halts([]string{s.backups}, func() bool { return len(s.inBackups()) == len(s.whole()) })
+	if beside.ended {
+		t.Fatal("it ended before it was seen")
+	}
+	copies, met := s.inBackups(), false
+	var errOut string
+	var code int
+	refusesCommits(func(path string) bool {
+		if path != s.main() || len(s.inBackups()) == len(copies) || met {
+			return false
+		}
+		met = true
+		beside.signal(syscall.SIGCONT)
+		has := func(name string) bool {
+			for _, one := range s.inBackups() {
+				if _, err := os.Stat(filepath.Join(s.backups, one, name)); err == nil && !slices.Contains(s.whole(), one) {
+					return true
+				}
+			}
+			return false
+		}
+		// It comes to the main database, and there it waits, or it doesn't.
+		if err := support.Until("the copy to have every organization", func() (bool, string, error) {
+			beside.awaits(syscall.WNOHANG)
+			return beside.ended || has("orgs/"+s.box+".db") && has("orgs/"+s.acme+".db") && has("orgs/"+s.pub+".db"), fmt.Sprint(s.inBackups()), nil
+		}); err != nil {
+			t.Error(err)
+		}
+		beside.endsSoon(time.Second)
+		return false
+	}, func() { _, errOut, code = run("org", "restore", s.box, s.given) })
+	if code != 0 || !met {
+		t.Fatalf("ORG-AC31 the restore ended with %d and %q, and a copy went on beside it: %v", code, errOut, met)
+	}
+	if out, errOut, code := beside.ends(); code != 0 {
+		t.Fatalf("ORG-AC31 the copy ended with %d, %q and %q", code, out, errOut)
+	}
+	whole := s.whole()
+	folder := filepath.Join(s.backups, whole[len(whole)-1])
+	if folder == s.given {
+		t.Fatalf("there is no copy but the first: %q", whole)
+	}
+	box := s.kept(inside(t, folder, s.box+".db"))
+	addresses := strings.Fields(s.says(filepath.Join(folder, "service.db"), "SELECT id FROM addresses WHERE gone = 0"))
+	for _, id := range strings.Fields(box.ids("forms") + " " + box.ids("waitlists")) {
+		if !slices.Contains(addresses, id) {
+			t.Errorf("ORG-AC31 in the copy %s has no address", id)
+		}
 	}
 }
 
@@ -562,11 +725,11 @@ func TestACopyThatCanNotBeWritten(t *testing.T) { // ORG-AC31
 			return
 		}
 		o := newOffices(t)
-		big := strings.Repeat("zz ", 100_000)
+		big := strings.Repeat("zz ", 1_000_000)
 		o.puts(o.file(o.pub), "submissions", record{"id": "m-big", "form_id": "f-" + o.pub, "data": big})
 		o.does(o.file(o.pub), "PRAGMA wal_checkpoint(TRUNCATE)")
-		limits(t, 200<<10)
-		fails(t, o, "")
+		limits(t, 2<<20) // for all of it but this one organization, which can be read
+		fails(t, o, "Error creating backup")
 		if got := o.inBackups(); len(got) > 0 {
 			t.Errorf("ORG-AC31 with no room for it there is %q, which takes what is left", got)
 		}
