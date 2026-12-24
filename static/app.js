@@ -109,14 +109,8 @@
       text = target.innerText || target.textContent || '';
     }
     var done = function () {
-      var label = $('[data-copy-label], .copy-label', btn) || btn;
-      var original = label.textContent;
-      label.textContent = 'Copied';
       btn.setAttribute('aria-label', 'Copied');
-      setTimeout(function () {
-        label.textContent = original;
-        btn.setAttribute('aria-label', 'Copy');
-      }, 1500);
+      sayOnButton(btn, 'Copied', 1500, function () { btn.setAttribute('aria-label', 'Copy'); });
     };
     // navigator.clipboard is undefined on any non-secure origin except
     // localhost, and this project explicitly supports plain-http deployments.
@@ -143,10 +137,18 @@
       sel.removeAllRanges();
       sel.addRange(range);
     }
+    sayOnButton(btn, 'Press ' + (navigator.platform.indexOf('Mac') === 0 ? '⌘C' : 'Ctrl+C'), 2500);
+  }
+
+  // sayOnButton has a copy button say something else for a moment, and then what it said before.
+  function sayOnButton(btn, words, ms, after) {
     var label = $('[data-copy-label], .copy-label', btn) || btn;
     var original = label.textContent;
-    label.textContent = 'Press ' + (navigator.platform.indexOf('Mac') === 0 ? '⌘C' : 'Ctrl+C');
-    setTimeout(function () { label.textContent = original; }, 2500);
+    label.textContent = words;
+    setTimeout(function () {
+      label.textContent = original;
+      if (after) after();
+    }, ms);
   }
 
   /* — bulk selection ————————————————————————————————————————————————————
