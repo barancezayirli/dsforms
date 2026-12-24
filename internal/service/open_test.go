@@ -389,6 +389,41 @@ func TestAStartChangesOnlyTheRuleThatIsAnother(t *testing.T) { // ORG-AC13, ORG-
 	after("one that is unknown", 1, `CREATE TRIGGER "of ""another"" version" BEFORE INSERT ON organizations BEGIN SELECT RAISE(ABORT, 'earlier'); END`)
 }
 
+// TestARuleIsKnownInWhateverLettersItsNameIs: SQLite takes a name in capitals for the same one.
+// A start puts right each that is written so, whatever it says, and one that this version
+// doesn't know goes.
+func TestARuleIsKnownInWhateverLettersItsNameIs(t *testing.T) { // ORG-AC13, ORG-AC19, M3
+	t.Parallel()
+	from := newWorld(t)
+	want := definitions(t, from.DB())
+	cases := map[string][]string{"an unknown one": {"CREATE TRIGGER Of_Another_Version BEFORE INSERT ON organizations BEGIN SELECT RAISE(ABORT, 'earlier'); END"}}
+	kinds := map[string]bool{}
+	for _, one := range ofThisVersion(t, from.DB()) {
+		if kinds[one.kind] {
+			continue
+		}
+		kinds[one.kind] = true
+		drop, capitals := "DROP "+one.kind+" "+one.name, strings.Replace(one.makes, one.name, strings.ToUpper(one.name), 1)
+		cases["the "+one.kind+" that says the same"] = []string{drop, capitals}
+		cases["the "+one.kind+" that says another thing"] = []string{drop, strings.Replace(capitals, " ON ", " /* earlier */ ON ", 1)}
+	}
+	for what, statements := range cases {
+		t.Run(what, func(t *testing.T) {
+			t.Parallel()
+			w := newWorld(t)
+			w.have(statements...)
+			m, err := service.Open(w.dir)
+			if err != nil {
+				t.Fatalf("M3 a start: %v", err)
+			}
+			defer m.Close()
+			if got := definitions(t, m.DB()); got != want {
+				t.Errorf("M3 after a start there are\n%s\nwant\n%s", got, want)
+			}
+		})
+	}
+}
+
 // definitions is what the database keeps its rules by, and its indexes, as text.
 func definitions(t testing.TB, db *sql.DB) string {
 	t.Helper()
