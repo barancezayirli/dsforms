@@ -301,7 +301,8 @@ func (c *crowd) besideARound(t *testing.T, other *crowd) {
 	most := c.watched(t)
 	var over atomic.Bool
 	seed := aSeed()
-	until := func(int) bool { return !over.Load() }
+	// A round of a few can be done before anybody is answered.
+	until := func(n int) bool { return n < c.each || !over.Load() }
 	here, there := c.rush(t, seed, until), other.rush(t, seed, until)
 	c.roundIsDone(t)
 	over.Store(true)
