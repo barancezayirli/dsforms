@@ -53,6 +53,7 @@ async function bars(page: Page): Promise<{ full: number; out: number }[]> {
 test('ORG-R16, plan.usage.far: what is used and what the plan has, from the menu', async ({ open, hosted }) => {
   const page = await open(ada);
   await page.goto(hosted.at('Acme'));
+  await expect(place(page, 'Plan')).toBeVisible();
   await place(page, 'Plan').click();
   await expect(main(page).getByRole('heading', { name: 'Plan', exact: true })).toBeVisible();
   await says(page, 'Acme is on the Other plan.');
@@ -114,18 +115,18 @@ test('ORG-AC17, plan.usage.exception: what was agreed is there at the next look,
   await expect(notices(other)).toHaveCount(0);
 });
 
-/** Sentences of this page that no browser comes to, each with why. The Go tests of the page ask for each. */
+/** Sentences that no browser comes to, each with why. The Go tests of the pages ask for each. */
 const unseen: Record<string, string> = Object.fromEntries(Object.entries({
   'no sentence, but a date as Go names it': ['January 2', 'January 2, 2006'],
 }).flatMap(([why, all]) => all.map((words) => [words, why])));
 
-test('GRD-R11: every sentence of the page of the plan is come to', async ({ open, hosted, browserOf }) => {
+test('GRD-R11: every sentence of the plan and its limits is come to', async ({ open, hosted, browserOf }) => {
   test.slow();
   const context = await browserOf(ada);
   const [asked, page] = [navigations(context), await context.newPage()];
   let seen = '';
-  const look = async () => {
-    await page.goto(hosted.at('Acme', '/admin/plan'));
+  const look = async (path = '/admin/plan') => {
+    await page.goto(hosted.at('Acme', path));
     seen += await wordsOn(page);
   };
   await look();
@@ -135,8 +136,10 @@ test('GRD-R11: every sentence of the page of the plan is come to', async ({ open
   hosted.allows({ messages: 8 });
   await come(page, hosted.url, 2);
   await look();
+  for (const path of ['/admin', '/admin/forms', '/admin/forms/acme-1', '/admin/forms/acme-1/edit', '/admin/quarantine', '/admin/rules', '/admin/tokens', '/admin/tokens/new']) await look(path); // while some wait
   hosted.excepts('Acme', { forms: 8, users: 9, heldDays: 30, waitlistMail: true, notices: false, agents: false }, 20);
   await look();
+  await look('/admin/tokens');
   await page.goto(hosted.at('Acme', '/admin/members/invite'));
   await main(page).getByLabel('Email', { exact: true }).fill('jon@example.com');
   await main(page).getByRole('button', { name: 'Send invite', exact: true }).click();
@@ -146,6 +149,7 @@ test('GRD-R11: every sentence of the page of the plan is come to', async ({ open
   expect(notAsked(ofThePlan.pages, asked.filter((a) => a.method === 'GET').map((a) => a.path)), 'pages that nobody opened').toEqual([]);
   const words = [
     ...ofThePlan.templates.map((file) => [`templates/${file}`, wordsOf(file)] as const),
+    ...Object.entries(ofThePlan.partsOf).map(([file, { says }]) => [`templates/${file}`, says] as const),
     ['internal/hosted/plan.go', wordsOfTheService(ofThePlan.sentences)] as const,
   ];
   for (const [file, all] of words) {

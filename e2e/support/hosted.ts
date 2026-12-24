@@ -187,7 +187,7 @@ export const ofThePlan: OnlyThere = {
   pages: ['/admin/plan'],
   posts: [],
   templates: ['plan.html'],
-  partsOf: {},
+  partsOf: { 'form_detail.html': { says: ['Came on', 'How many', 'Kept until'] } },
   sentences: (file) => /\/plan\.go$/.test(file),
 };
 
