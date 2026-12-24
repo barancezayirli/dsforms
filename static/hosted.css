@@ -1,6 +1,9 @@
 /* What only the hosted service shows: the menu of organizations, its people, and an invite's
    two answers. Tokens and parts are those of the other sheets, which are loaded before this. */
 
+/* A box among the fields stands as far from the next one as they do from each other. */
+.notice:has(+ .field) { margin-bottom: 16px; }
+
 /* — the menu of organizations — */
 .switch { position: relative; }
 .switch > summary { list-style: none; cursor: pointer; padding-left: 8px; background: var(--well); color: var(--ink); font-weight: 650; }

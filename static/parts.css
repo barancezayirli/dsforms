@@ -176,8 +176,6 @@
 /* — field: input, text area, choice, switch, tick box — */
 .field { display: block; margin-bottom: 16px; }
 .field:last-child { margin-bottom: 0; }
-/* A box among the fields stands as far from the next one as they do from each other. */
-.notice:has(+ .field) { margin-bottom: 16px; }
 .field > label, .field > span:first-child { display: block; margin-bottom: 6px; font-size: 14px; font-weight: 550; }
 .field [aria-invalid="true"] { border: 2px solid var(--ink); }
 .field-hint { display: block; font-size: 13px; color: var(--quiet); margin-top: 6px; line-height: 1.5; }
