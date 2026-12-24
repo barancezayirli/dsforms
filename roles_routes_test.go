@@ -122,7 +122,7 @@ const chatAddress, notifies = "https://hooks.example/services/zz-secret-chat", "
 
 // withForms is the service with a form in Acme that has both addresses, and a token and a
 // connected app of Mia's there. Nothing it sends goes out of the test.
-func withForms(t *testing.T) *hosted {
+func withForms(t *testing.T, more ...func(*hostedDeps)) *hosted {
 	t.Helper()
 	outside := ownnet.New(t)
 	outside.Name("hooks.example", "93.184.215.14")
@@ -132,6 +132,9 @@ func withForms(t *testing.T) *hosted {
 		d.guard.Lookup, d.guard.Connect = outside.Lookup, outside.Connect
 		d.guard.Here = func() ([]net.Addr, error) { return nil, nil }
 		d.cfg.Hosted.Own = []netip.Prefix{netip.MustParsePrefix("151.101.0.0/22")}
+		for _, change := range more {
+			change(d)
+		}
 	})
 	h.in(h.acme, func(s *store.Store) {
 		f, err := s.GetForm("zz-acme-f")
@@ -161,13 +164,17 @@ func (h *hosted) hasPeople() service.Invite {
 	return invite
 }
 
-// letterIsOver waits until the email to Acme's waitlist, which the folder has, is sent or given
-// up: until then what becomes of it is written down.
-func (h *hosted) letterIsOver() {
+// letterIsOver is letterOfIsOver for Acme.
+func (h *hosted) letterIsOver() { h.t.Helper(); h.letterOfIsOver(h.acme) }
+
+// letterOfIsOver waits until the email to the waitlist of an organization, which the folder
+// has, is sent or given up: until then what becomes of it is written down.
+func (h *hosted) letterOfIsOver(id string) {
 	h.t.Helper()
-	h.in(h.acme, func(s *store.Store) {
-		if err := support.Until("the email to Acme's waitlist to be over", func() (bool, string, error) {
-			b, err := s.GetBroadcast("zz-acme-b")
+	mark := h.markOf(id)
+	h.in(id, func(s *store.Store) {
+		if err := support.Until("the email to the waitlist of "+mark+" to be over", func() (bool, string, error) {
+			b, err := s.GetBroadcast(h.letters[mark])
 			return b.Status == "done", b.Status, err
 		}); err != nil {
 			h.t.Fatal(err)

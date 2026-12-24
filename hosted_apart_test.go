@@ -1,0 +1,823 @@
+package main
+
+import (
+	"cmp"
+	"fmt"
+	"html"
+	"maps"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"regexp"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/go-chi/chi/v5"
+
+	"github.com/barancezayirli/formward/internal/access"
+	"github.com/barancezayirli/formward/internal/auth"
+	"github.com/barancezayirli/formward/internal/dbfail"
+	"github.com/barancezayirli/formward/internal/flash"
+	"github.com/barancezayirli/formward/internal/roles"
+	"github.com/barancezayirli/formward/internal/service"
+	"github.com/barancezayirli/formward/internal/store"
+)
+
+// The proof that two organizations of the service never meet (T15 of phase 2), on everything
+// there is: the routes come from the running program, and one that nobody has said how to call
+// fails here by its name. The tools of the agents are in hosted_apart_agents_test.go.
+
+// call is a request as somebody makes it in their own organization, with <kind> wherever an id
+// stands, in its address and in what it sends.
+type call struct {
+	path   string // "" is the route as it stands
+	fields url.Values
+	args   string // of a tool, as they are sent
+	// some says that of several picked ones those that are there are done. Without it nothing
+	// is done unless all are there.
+	some bool
+	// idle is why nothing shows whether the id was one's own.
+	idle string
+	// no is why no id stands in it, or why one is no secret. It is asked all the same, with ids
+	// beside it.
+	no string
+}
+
+// fieldsWith are the fields, each with one value or, for some, with several.
+func fieldsWith(pairs ...string) url.Values {
+	out := url.Values{}
+	for i := 0; i < len(pairs); i += 2 {
+		out.Add(pairs[i], pairs[i+1])
+	}
+	return out
+}
+
+const (
+	noID        = "it takes no id"
+	ofVisitors  = "the address of a form or a waitlist is public"
+	oneIsSecret = "what stands in it is itself the secret, and lets in whoever has it"
+	leadsTo     = "it leads to the page of the id, which is asked for by itself"
+	toWhom      = "an invite is told of to whom it was sent alone"
+	ofTheDoor   = "a page of the service, outside every organization"
+)
+
+// callsOf says how each route is called. A route that is an install's, an organization's or
+// the front door's is one: the same words of an address mean the same everywhere.
+var callsOf = map[string][]call{
+	"GET /":                        {{no: noID}},
+	"GET /admin":                   {{path: "/admin?range=7", no: noID}},
+	"GET /admin/login":             {{no: noID}},
+	"POST /admin/login":            {{no: noID}},
+	"POST /admin/logout":           {{no: noID}},
+	"GET /admin/account":           {{no: noID}},
+	"POST /admin/account/email":    {{no: noID}},
+	"POST /admin/account/password": {{no: noID}},
+
+	"GET /admin/forms":                {{no: noID}},
+	"GET /admin/forms/new":            {{no: noID}},
+	"POST /admin/forms/new":           {{fields: fieldsWith("name", "zz-new"), no: noID}},
+	"GET /admin/forms/{id}":           {{path: "/admin/forms/<form>?page=1"}},
+	"GET /admin/forms/{id}/edit":      {{path: "/admin/forms/<form>/edit"}},
+	"POST /admin/forms/{id}/edit":     {{path: "/admin/forms/<form>/edit", fields: fieldsWith("name", "zz-new", "spam_threshold", "0")}},
+	"GET /admin/forms/{id}/export":    {{path: "/admin/forms/<form>/export"}},
+	"POST /admin/forms/{id}/delete":   {{path: "/admin/forms/<form>/delete"}},
+	"POST /admin/forms/{id}/read-all": {{path: "/admin/forms/<form>/read-all"}},
+	"POST /admin/forms/{id}/submissions/bulk-delete": {{path: "/admin/forms/<form>/submissions/bulk-delete",
+		fields: fieldsWith("ids", "<message>", "ids", "<message2>"), some: true}},
+	"POST /admin/forms/{id}/test-webhook": {{path: "/admin/forms/<form>/test-webhook"}},
+	"GET /admin/forms/{formID}/submissions/{subID}": {{path: "/admin/forms/<form>/submissions/<message>"},
+		{path: "/admin/forms/<form>/submissions/<held>"}},
+	"POST /admin/submissions/{id}/delete": {{path: "/admin/submissions/<message>/delete"}, {path: "/admin/submissions/<held>/delete"}},
+	"GET /admin/search":                   {{path: "/admin/search?q=<word>"}},
+
+	"GET /admin/quarantine": {{path: "/admin/quarantine?sel=<held2>"}, {path: "/admin/quarantine?focus=<held2>"}},
+	"POST /admin/quarantine/{id}/restore": {{path: "/admin/quarantine/<held>/restore"},
+		{path: "/admin/quarantine/<message>/restore", idle: "it is in the inbox already"},
+		{path: "/admin/quarantine/<held>/restore", fields: fieldsWith("focus", "<held3>", "from", "1", "size", "25"), idle: leadsTo}},
+	"POST /admin/quarantine/{id}/report": {{path: "/admin/quarantine/<held>/report"}},
+	"POST /admin/quarantine/delete": {
+		{path: "/admin/quarantine/delete", fields: fieldsWith("ids", "<held>", "ids", "<held2>"), some: true},
+		{path: "/admin/quarantine/delete?focus=<held3>", fields: fieldsWith("ids", "<held>"), idle: leadsTo}},
+	"POST /admin/quarantine/picked": {
+		{path: "/admin/quarantine/picked", fields: fieldsWith("do", "restore", "ids", "<held>", "ids", "<held2>"), some: true},
+		{path: "/admin/quarantine/picked", fields: fieldsWith("do", "delete", "ids", "<held>", "ids", "<held2>"), some: true},
+		{path: "/admin/quarantine/picked", fields: fieldsWith("do", "restore", "ids", "<message>", "ids", "<held2>"), idle: "the first is in the inbox already"}},
+	"POST /admin/quarantine/empty": {{path: "/admin/quarantine/empty", fields: fieldsWith("shown", "3", "newest_since", "{since}", "newest_id", "<held>")}},
+	"GET /admin/rules":             {{no: noID}},
+	"POST /admin/rules": {{path: "/admin/rules", fields: fieldsWith("kind", "block", "type", "keyword", "value", "zz-rule", "held", "<held>"), idle: leadsTo},
+		{path: "/admin/rules", fields: fieldsWith("kind", "block", "type", "keyword", "value", "casino <word>", "held", "<held>"), idle: leadsTo}},
+	"POST /admin/rules/{id}/delete": {{path: "/admin/rules/<rule>/delete"}},
+
+	"GET /admin/waitlists":                                {{no: noID}},
+	"GET /admin/waitlists/new":                            {{no: noID}},
+	"POST /admin/waitlists/new":                           {{fields: fieldsWith("name", "zz-new"), no: noID}},
+	"GET /admin/waitlists/{id}":                           {{path: "/admin/waitlists/<waitlist>?page=1"}},
+	"GET /admin/waitlists/{id}/edit":                      {{path: "/admin/waitlists/<waitlist>/edit"}},
+	"POST /admin/waitlists/{id}/edit":                     {{path: "/admin/waitlists/<waitlist>/edit", fields: fieldsWith("name", "zz-new")}},
+	"POST /admin/waitlists/{id}/delete":                   {{path: "/admin/waitlists/<waitlist>/delete"}},
+	"GET /admin/waitlists/{id}/export":                    {{path: "/admin/waitlists/<waitlist>/export"}},
+	"POST /admin/waitlists/{id}/entries/{entryID}/delete": {{path: "/admin/waitlists/<waitlist>/entries/<entry>/delete?page=1"}},
+	"GET /admin/waitlists/{id}/broadcast":                 {{path: "/admin/waitlists/<waitlist>/broadcast"}},
+	"POST /admin/waitlists/{id}/broadcast":                {{path: "/admin/waitlists/<waitlist>/broadcast", fields: fieldsWith("subject", "zz-new", "body", "zz-new", "people", "2")}},
+	"GET /admin/waitlists/{id}/broadcasts/{bid}":          {{path: "/admin/waitlists/<waitlist>/broadcasts/<letter>"}},
+
+	"GET /admin/tokens":     {{no: noID}},
+	"GET /admin/tokens/new": {{no: noID}},
+	"POST /admin/tokens": {{path: "/admin/tokens", fields: fieldsWith("name", "zz-new", "scopes", "read", "reach", "listed", "form_ids", "<form>")},
+		{path: "/admin/tokens", fields: fieldsWith("name", "zz-new", "scopes", "read", "form_ids", "<form>", "form_ids", "<form2>")}},
+	"POST /admin/tokens/{id}/delete":        {{path: "/admin/tokens/<token>/delete"}, {path: "/admin/tokens/<theirtoken>/delete"}},
+	"POST /admin/tokens/grants/{id}/delete": {{path: "/admin/tokens/grants/<app>/delete"}},
+
+	"GET /admin/organization":                {{no: noID}},
+	"POST /admin/organization":               {{fields: fieldsWith("name", "zz-new"), no: noID}},
+	"POST /admin/organization/leave":         {{no: noID}},
+	"GET /admin/organizations/new":           {{no: noID}},
+	"POST /admin/organizations/new":          {{no: noID}},
+	"GET /admin/members":                     {{no: noID}},
+	"GET /admin/members/invite":              {{no: noID}},
+	"POST /admin/members/invite":             {{fields: fieldsWith("email", "zz-new@people.example", "role", "member"), no: noID}},
+	"POST /admin/members/{id}/role":          {{path: "/admin/members/<person>/role", fields: fieldsWith("role", "member")}},
+	"POST /admin/members/{id}/remove":        {{path: "/admin/members/<person>/remove"}},
+	"POST /admin/members/invites/{id}/again": {{path: "/admin/members/invites/<invite>/again"}},
+	"POST /admin/members/invites/{id}/back":  {{path: "/admin/members/invites/<invite>/back"}},
+	"GET /admin/plan":                        {{no: noID}},
+
+	"* /f/{formID}":     {{path: "/f/<own form>", fields: fieldsWith("message", "zz-new"), no: ofVisitors}},
+	"* /w/{waitlistID}": {{path: "/w/<own waitlist>", fields: fieldsWith("email", "zz-new@example.org"), no: ofVisitors}},
+	"* /static/*":       {{path: "/static/app.css", no: "a file that everybody may have"}},
+	"GET /success":      {{no: ofVisitors}},
+	"GET /healthz":      {{no: noID}},
+	"* /mcp":            {{no: "the tools of an agent are asked one by one (hosted_apart_agents_test.go)"}},
+
+	"GET /signup":            {{no: ofTheDoor}},
+	"POST /signup":           {{no: ofTheDoor}},
+	"GET /forgot":            {{no: ofTheDoor}},
+	"POST /forgot":           {{no: ofTheDoor}},
+	"GET /verify":            {{no: ofTheDoor}},
+	"POST /verify/again":     {{no: ofTheDoor}},
+	"GET /verify/done":       {{no: ofTheDoor}},
+	"GET /reset/done":        {{no: ofTheDoor}},
+	"GET /address/done":      {{no: ofTheDoor}},
+	"GET /verify/":           {{no: oneIsSecret}},
+	"POST /verify/":          {{no: oneIsSecret}},
+	"GET /verify/{secret}":   {{path: "/verify/<invite>", idle: "an id is not the secret of a link"}},
+	"POST /verify/{secret}":  {{path: "/verify/<invite>", idle: "an id is not the secret of a link"}},
+	"GET /reset/":            {{no: oneIsSecret}},
+	"POST /reset/":           {{no: oneIsSecret}},
+	"GET /reset/{secret}":    {{path: "/reset/<invite>", idle: "an id is not the secret of a link"}},
+	"POST /reset/{secret}":   {{path: "/reset/<invite>", idle: "an id is not the secret of a link"}},
+	"GET /address/":          {{no: oneIsSecret}},
+	"POST /address/":         {{no: oneIsSecret}},
+	"GET /address/{secret}":  {{path: "/address/<invite>", idle: "an id is not the secret of a link"}},
+	"POST /address/{secret}": {{path: "/address/<invite>", idle: "an id is not the secret of a link"}},
+	"GET /invite/{secret}":   {{path: "/invite/<invite>", idle: "an id is not the secret of a link"}},
+	"GET /invite":            {{path: "/invite?id=<invite>", idle: toWhom}},
+	"POST /invite": {{path: "/invite", fields: fieldsWith("do", "join", "id", "<invite>"), idle: toWhom},
+		{path: "/invite", fields: fieldsWith("do", "no", "id", "<invite>"), idle: toWhom}},
+
+	"* /.well-known/oauth-protected-resource":     {{no: ofTheDoor}},
+	"* /.well-known/oauth-protected-resource/mcp": {{no: ofTheDoor}},
+	"* /.well-known/oauth-authorization-server":   {{no: ofTheDoor}},
+	"* /oauth/register":                           {{no: ofTheDoor}},
+	"* /oauth/token":                              {{no: oneIsSecret}},
+	"GET /oauth/authorize":                        {{path: "{question}", no: "what an app asks names no organization"}},
+	"POST /oauth/authorize": {{path: "/oauth/authorize", fields: fieldsWith("{consent}", "", "organization", "<organization>")},
+		{path: "/oauth/authorize", fields: fieldsWith("{consent}", "", "organization", "<own organization>", "reach", "listed", "form_ids", "<form>")}},
+}
+
+// callsOfRoute are the ways to call a route by its name, of one that takes any method too.
+func callsOfRoute(name string) []call {
+	if calls, ok := callsOf[name]; ok {
+		return calls
+	}
+	_, path, _ := strings.Cut(name, " ")
+	return callsOf["* "+path]
+}
+
+// theShares are the parts of the walk, which go side by side: a route is in the first that its
+// address fits, and one that is added later is in the last of all.
+var theShares = []struct {
+	name string
+	of   *regexp.Regexp
+}{
+	{"forms", regexp.MustCompile(`^/admin/forms(/new|/\{id\}(/edit|/delete|/export|/test-webhook)?)?$`)},
+	{"messages", regexp.MustCompile(`^/admin/(forms|submissions|search)\b`)},
+	{"picked ones", regexp.MustCompile(`^/admin/quarantine/picked$`)},
+	{"picked ones to delete", regexp.MustCompile(`^/admin/quarantine/delete$`)},
+	{"held ones and rules", regexp.MustCompile(`^/admin/(quarantine|rules)\b`)},
+	{"waitlists", regexp.MustCompile(`^/admin/waitlists\b`)},
+	{"people", regexp.MustCompile(`^/admin/(members|organizations?|plan)\b`)},
+	{"tokens", regexp.MustCompile(`^/admin/tokens\b`)},
+	{"apps", regexp.MustCompile(`^/(oauth|\.well-known|mcp)\b`)},
+	{"the door", regexp.MustCompile(``)},
+}
+
+func shareOf(name string) string {
+	_, path, _ := strings.Cut(name, " ")
+	for _, one := range theShares {
+		if one.of.MatchString(path) {
+			return one.name
+		}
+	}
+	return ""
+}
+
+// everyRoute is each route of the service by its name, without what stands before /admin.
+func (h *hosted) everyRoute() []string {
+	h.t.Helper()
+	front, ok := h.Handler.(*chi.Mux)
+	if !ok {
+		h.t.Fatal("the front door is no route table, so its routes can't be asked for")
+	}
+	all := asksOf(h.t, front, "/o/{org}")
+	maps.Copy(all, asksOf(h.t, h.table(h.acme), rootOf(h.acme)))
+	return slices.Sorted(maps.Keys(all))
+}
+
+// TestEveryRouteIsCalledInTheProof: a route that is added later is in the walk below, or it is
+// named here until somebody says how it is called.
+func TestEveryRouteIsCalledInTheProof(t *testing.T) { // ORG-AC9
+	t.Parallel()
+	h := theService(t, withApps)
+	all := h.everyRoute()
+	if len(all) < 90 {
+		t.Errorf("the service has %d routes, so this looks at the wrong tables", len(all))
+	}
+	used := map[string]bool{}
+	for _, name := range all {
+		calls := callsOfRoute(name)
+		if len(calls) == 0 {
+			t.Errorf("ORG-AC9 nobody said how %s is called with an id: add it to callsOf", name)
+		}
+		_, path, _ := strings.Cut(name, " ")
+		used[name], used["* "+path] = true, true
+		for _, c := range calls {
+			// An id in its address is asked for, but where whoever knows it may have it.
+			if at := kindsIn(cmp.Or(c.path, path)); c.no == "" && len(at)+len(c.kinds()) == 0 || c.no == noID && strings.Contains(path, "{") {
+				t.Errorf("ORG-AC9 %s is called with no id, and nothing says why: %+v", name, c)
+			}
+		}
+	}
+	for name := range callsOf {
+		if !used[name] {
+			t.Errorf("ORG-AC9 %s is said how to call, and is no route", name)
+		}
+	}
+}
+
+// twins is the service with two that are used at once, and what each of them is asked with.
+type twins struct {
+	*hosted
+	who     access.User
+	session string
+	both    bool                         // they own the other one too
+	ids     map[string]map[string]string // by whose they are: "own", "other's" and "never", each kind
+	since   string                       // what the page of the quarantine says of the newest
+	token   string                       // of hers in her own organization, for everything there
+	granted string                       // what an app has that she let in there
+	app     *app
+	consent url.Values // what its question is answered with
+	asked   int
+	strange []string // what of the other one no answer may hold
+	// What the databases hold, to compare with and to go back to.
+	ofOwn, ofOther, ofMain *dbfail.Kept
+}
+
+// neverLike is an id of the same shape that nobody ever had.
+func neverLike(id string) string {
+	if strings.Contains(id, "zz-") {
+		return strings.NewReplacer("zz-box", "zz-nix").Replace(id)
+	}
+	return strings.Map(func(r rune) rune {
+		if i := strings.IndexRune("0123456789abcdef", r); i >= 0 {
+			return rune("123456789abcdef0"[i])
+		}
+		return r
+	}, id)
+}
+
+// twoApart is a service in which Acme and Boxworks have the same of everything, for somebody
+// who owns Acme, or both. more is what they have beside that.
+func twoApart(t *testing.T, both bool, more ...func(w *twins)) *twins {
+	t.Helper()
+	w := &twins{hosted: withForms(t, withApps, withContact), both: both, ids: map[string]map[string]string{"own": {}, "other's": {}, "never": {}}}
+	h := w.hosted
+	w.who = h.ada
+	if both {
+		w.who = h.mia
+	}
+	h.becomes(h.mia, h.acme, roles.Owner)
+	h.becomes(h.mia, h.box, roles.Owner)
+	h.letterOfIsOver(h.box)
+	for whose, id := range map[string]string{"own": h.acme, "other's": h.box} {
+		mark, colleague := h.markOf(id), h.jon
+		if whose == "other's" {
+			colleague = h.ben
+		} else {
+			h.joinsAs(h.jon, h.acme, h.ada, service.Admin)
+		}
+		h.addsForm(id, store.Form{ID: mark + "-g", Name: "Contact", WebhookURL: chatAddress, WebhookFormat: "slack"})
+		_, invite, err := h.main.CreateInvite(service.Invite{Organization: id, Email: mark + "@people.example", Role: service.Member, By: h.mia.ID, Until: h.now().Add(time.Hour)})
+		if err != nil {
+			t.Fatal(err)
+		}
+		// What is hers in one is not hers in the other: Mia has the same in both.
+		asker := w.who
+		if !both && whose == "other's" {
+			asker = h.ben
+		}
+		connects(t, h.main.For(id), asker.ID)
+		h.tokenNamed(asker, id, "Asker "+mark)
+		h.tokenNamed(colleague, id, "Colleague "+mark)
+		one := func(query string, args ...any) string { return value(t, h.main.DB(), query, args...) }
+		w.ids[whose] = map[string]string{
+			"form": mark + "-f", "form2": mark + "-g", "message": mark + "-1", "message2": mark + "-2", "held": mark + "-h1", "held2": mark + "-h2", "held3": mark + "-h3",
+			"rule": h.rules[mark], "waitlist": mark + "-w", "entry": mark + "-w-1", "letter": h.letters[mark], "person": colleague.ID, "invite": invite.ID, "organization": id, "word": mark,
+			"token":      one("SELECT id FROM api_tokens WHERE name = ?", "Asker "+mark),
+			"theirtoken": one("SELECT id FROM api_tokens WHERE name = ?", "Colleague "+mark),
+			"app":        one("SELECT id FROM oauth_grants WHERE organization_id = ? AND user_id = ? ORDER BY id LIMIT 1", id, asker.ID),
+		}
+	}
+	for kind, id := range w.ids["other's"] {
+		w.ids["never"][kind] = neverLike(id)
+		w.strange = append(w.strange, id)
+	}
+	w.strange = append(w.strange, "zz-box", "Boxworks", h.ben.Username)
+
+	session, err := h.main.CreateSession(w.who, 24*time.Hour)
+	if err != nil {
+		t.Fatal(err)
+	}
+	w.session, w.app, w.token = session, h.app("Asks"), h.token(w.who, h.acme)
+	_, given := h.connected(w.who, h.acme)
+	w.granted = given.Access
+	page := must(t, w.browser().get(rootOf(h.acme)+"/admin/quarantine"), http.StatusOK)
+	for _, el := range page.elements {
+		if el.name == "input" && el.attr("name") == "newest_since" {
+			w.since = el.attr("value")
+		}
+	}
+	for _, add := range more {
+		add(w)
+	}
+	h.usedLast(w.who, h.acme)
+	h.databaseNoted(h.acme)
+	h.databaseNoted(h.box)
+	h.sendsNoMore(h.box) // or what they write by themselves is taken for a change
+	h.sendsNoMore(h.acme)
+	h.in(h.acme, func(s *store.Store) { w.ofOwn = dbfail.Keep(t, s.DB()) })
+	h.in(h.box, func(s *store.Store) { w.ofOther = dbfail.Keep(t, s.DB()) })
+	w.ofMain = dbfail.Keep(t, h.main.DB())
+	return w
+}
+
+// browser is one that keeps nothing but the sign-in: what one answer leaves in it is not there
+// for the next.
+func (w *twins) browser() *visitor {
+	v := w.hosted.browser()
+	v.root = rootOf(w.acme)
+	v.hold(auth.CookieName, w.session)
+	return v
+}
+
+// ---- where an id stands ----
+
+var aKind = regexp.MustCompile(`<(own )?([a-z]+[0-9]?)>`)
+
+// kindsIn are the ids that stand in a text, "form" for <form>, but for what is one's own always.
+func kindsIn(text string) (all []string) {
+	if plain, err := url.QueryUnescape(text); err == nil {
+		text = plain
+	}
+	for _, m := range aKind.FindAllStringSubmatch(text, -1) {
+		if m[1] == "" {
+			all = append(all, m[2])
+		}
+	}
+	return all
+}
+
+// kinds are the ids that stand in a call, in the order in which fill puts them.
+func (c call) kinds() []string {
+	all := append(kindsIn(c.path), kindsIn(c.args)...)
+	for _, field := range slices.Sorted(maps.Keys(c.fields)) {
+		for _, value := range c.fields[field] {
+			all = append(all, kindsIn(value)...)
+		}
+	}
+	return all
+}
+
+// writings are the ways in which an id may be written.
+var writings = map[string]func(id string) string{
+	"as it is":     func(id string) string { return id },
+	"in capitals":  strings.ToUpper,
+	"with a blank": func(id string) string { return " " + id + " " },
+	"in percent":   inPercent,
+}
+
+// inPercent writes each letter as an address may: "%7A" for "z".
+func inPercent(id string) string {
+	var out strings.Builder
+	for i := range len(id) {
+		fmt.Fprintf(&out, "%%%02X", id[i])
+	}
+	return out.String()
+}
+
+// request is one, with every id that is not one's own written down.
+type request struct {
+	at     string // the address, without the root
+	fields url.Values
+	args   string
+	theirs []string // the ids in it that are not one's own, as they were written
+}
+
+// fill writes ids into a call. whose says for the nth place where an id stands whose it is
+// there, and how it is written.
+func (w *twins) fill(c call, route string, whose func(n int, kind string) (whose, writing string)) (r request) {
+	n := 0
+	put := func(text string, inAddress bool) string {
+		return aKind.ReplaceAllStringFunc(text, func(m string) string {
+			of, writing := "own", "as it is"
+			kind := aKind.FindStringSubmatch(m)
+			if kind[1] == "" {
+				of, writing = whose(n, kind[2])
+				n++
+			}
+			id, ok := w.ids[of][kind[2]]
+			if !ok {
+				w.t.Fatalf("%s: nothing is of the kind %q", route, m)
+			}
+			written := writings[writing](id)
+			if of != "own" {
+				r.theirs = append(r.theirs, id, written)
+			}
+			if inAddress && writing != "in percent" {
+				written = strings.ReplaceAll(url.QueryEscape(written), "+", "%20")
+			}
+			return written
+		})
+	}
+	_, path, _ := strings.Cut(route, " ")
+	at := cmp.Or(c.path, path)
+	if at == "{question}" {
+		at = w.app.question
+	}
+	r.at, r.args, r.fields = put(at, true), put(c.args, false), url.Values{}
+	for _, name := range slices.Sorted(maps.Keys(c.fields)) {
+		for _, value := range c.fields[name] {
+			if name == "{consent}" {
+				if w.consent == nil {
+					w.asksOnce()
+				}
+				for name, values := range w.consent {
+					if !c.fields.Has(name) {
+						r.fields[name] = values
+					}
+				}
+				continue
+			}
+			r.fields.Add(name, put(strings.ReplaceAll(value, "{since}", w.since), false))
+		}
+	}
+	return r
+}
+
+// asksOnce opens the question of an app in her browser, and keeps what "Allow" would send.
+func (w *twins) asksOnce() {
+	w.t.Helper()
+	v := w.browser()
+	page := v.askedBy(w.app)
+	if name := w.nameOf(w.acme); page.organizations(w.t).chosen != name {
+		page = v.shows(page, name)
+	}
+	w.consent = page.buttonOf("Allow").values
+	w.consent.Set("scopes", "read")
+	w.consent.Set("action", "allow")
+	w.settled() // the page is noted as looked at, which is not what is asked here
+	w.ofMain.Back()
+}
+
+// beside gives a request every name that a parameter with an id has anywhere, but for those it
+// has: a page that begins to read one is found here.
+func (w *twins) beside(r request, whose string) request {
+	ids := maps.Clone(w.ids[whose])
+	if w.both {
+		ids["organization"] = w.acme // the other one is theirs
+	}
+	more := url.Values{"id": {ids["message"], ids["form"]}, "ids": {ids["message"], ids["held"]}, "form": {ids["form"]}, "form_id": {ids["form"]}, "form_ids": {ids["form"]}, "sel": {ids["held"]},
+		"focus": {ids["held"]}, "held": {ids["held"]}, "org": {ids["organization"]}, "user_id": {ids["person"]}, "made": {ids["token"]}, "next": {rootOf(ids["organization"]) + "/admin/forms/" + ids["form"]}}
+	path, query, _ := strings.Cut(r.at, "?")
+	had, err := url.ParseQuery(query)
+	if err != nil {
+		w.t.Fatal(err)
+	}
+	fields := maps.Clone(r.fields)
+	for name, values := range more {
+		if had.Has(name) || r.fields.Has(name) {
+			continue
+		}
+		fields[name] = values
+		had[name] = values
+	}
+	return request{at: path + "?" + had.Encode(), fields: fields, theirs: append(slices.Collect(maps.Values(ids)), r.theirs...)}
+}
+
+// ---- what came of it ----
+
+// outcome is all that comes of a request: the answer with what its cookies say, and what is no
+// longer in the databases as it was. Where it leads is asked for by the row of that page.
+type outcome struct {
+	answer
+	gone    string // the rows of one's own and of the main database that are changed or gone
+	changed bool
+	inOwn   bool // something of one's own is changed
+}
+
+// does makes a request, and puts back what it did. way is "" for a page or a form that is
+// sent, "as a piece", or a method.
+func (w *twins) does(what, method string, r request, root, way string) (out outcome) {
+	w.t.Helper()
+	path := r.at
+	if strings.HasPrefix(path, "/admin") {
+		path = root + path
+	}
+	body := r.fields.Encode()
+	if method == http.MethodGet || method == http.MethodHead {
+		body = ""
+	}
+	req := httptest.NewRequest(cmp.Or(map[string]string{"asked about": http.MethodHead}[way], method), site+path, strings.NewReader(body))
+	if body != "" {
+		req.Header.Set("Content-Type", urlencoded)
+	}
+	if way == "as a piece" {
+		req.Header.Set("X-Fragment", "1")
+	}
+	req.AddCookie(&http.Cookie{Name: auth.CookieName, Value: w.session})
+	rec := httptest.NewRecorder()
+	w.ServeHTTP(rec, req)
+	out.answer = answer{path: path, status: rec.Code, to: rec.Header().Get("Location"), header: rec.Header(), cookies: rec.Result().Cookies(), body: rec.Body.String()}
+	w.leaves(what, &out, nil)
+	return out
+}
+
+// leaves notes what a request did, and puts it back. Rows of the main database that aside fits
+// are no change, and stay.
+func (w *twins) leaves(what string, out *outcome, aside *regexp.Regexp) {
+	w.t.Helper()
+	w.settled()
+	if changed := w.ofOther.Changed(); changed != "" {
+		w.t.Errorf("ORG-AC9 %s changed in the other organization\n%s", what, changed)
+		w.ofOther.Back()
+	}
+	own, main := w.ofOwn.Changed(), w.ofMain.Changed()
+	if aside != nil {
+		main = aside.ReplaceAllString(main, "")
+	}
+	var gone []string
+	for line := range strings.Lines(own + main) {
+		if strings.HasPrefix(line, "- ") {
+			gone = append(gone, line)
+		}
+	}
+	slices.Sort(gone)
+	out.gone, out.inOwn, out.changed = strings.Join(gone, ""), own != "", own+main != ""
+	if own != "" {
+		w.ofOwn.Back()
+	}
+	if main != "" {
+		w.ofMain.Back()
+	}
+	out.answer = withOpenCookies(out.answer)
+}
+
+// withOpenCookies is an answer with what its cookies say in place of what the program seals.
+func withOpenCookies(a answer) answer {
+	a.header, a.cookies = a.header.Clone(), slices.Clone(a.cookies)
+	a.header.Del("Set-Cookie")
+	slices.Sort(a.header["Allow"]) // which the router takes from a map
+	for i, c := range a.cookies {
+		one := *c
+		if text, ok := flash.Unseal(strings.Repeat("a", 32), c.Value); ok {
+			one.Value = text
+		}
+		one.Raw = ""
+		a.cookies[i] = &one
+		a.header.Add("Set-Cookie", fmt.Sprintf("%+v", one))
+	}
+	return a
+}
+
+// madeNow is what is made anew at each request, and is another one each time.
+var madeNow = regexp.MustCompile(`made=[\w-]+|code=[\w-]+|fwd_\w+|\b\d{10}\.[0-9a-f]{64}\b|\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b`)
+
+// without is what was told with these ids, however an answer writes them, taken out.
+// The other organization stands in the menu of whoever owns it too, whatever they ask for.
+func (w *twins) without(o outcome, ids []string) (out outcome) {
+	take := takesOut(ids, "Boxworks zz-box", "NAME", w.box, "ORGANIZATION", w.ids["never"]["organization"], "ORGANIZATION")
+	return o.with(func(text string) string {
+		return aTime.ReplaceAllStringFunc(madeNow.ReplaceAllString(take.Replace(text), "MADE"), func(at string) string {
+			if when, err := time.Parse(time.RFC3339, at); err == nil && time.Since(when).Abs() < time.Minute {
+				return "NOW"
+			}
+			return at
+		})
+	})
+}
+
+var aTime = regexp.MustCompile(`\b\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ`)
+
+// takesOut takes these ids out of a text, however it writes them, after the pairs of others.
+func takesOut(ids []string, others ...string) *strings.Replacer {
+	all := others
+	for _, id := range ids {
+		for _, one := range []string{id, strings.ToUpper(id), strings.ToLower(id), strings.TrimSpace(id)} {
+			for _, written := range []string{one, url.QueryEscape(one), url.PathEscape(one), html.EscapeString(one), url.QueryEscape(url.QueryEscape(one)), html.EscapeString(url.QueryEscape(one)), strings.ToLower(url.QueryEscape(one))} {
+				all = append(all, written, "ID")
+			}
+		}
+	}
+	pairs := slices.Collect(slices.Chunk(all, 2))
+	slices.SortStableFunc(pairs[len(others)/2:], func(a, b []string) int { return len(b[0]) - len(a[0]) })
+	return strings.NewReplacer(slices.Concat(pairs...)...)
+}
+
+// with is an outcome with put done to every text of it.
+func (o outcome) with(put func(string) string) (out outcome) {
+	out.answer, out.gone, out.changed, out.inOwn = o.answer, put(o.gone), o.changed, o.inOwn
+	out.path, out.to, out.body, out.header = put(o.path), put(o.to), put(o.body), http.Header{}
+	for name, values := range o.header {
+		for _, one := range values {
+			out.header.Add(name, put(one))
+		}
+	}
+	return out
+}
+
+// differs says in what two tellings are not the same, or "".
+func (o outcome) differs(from outcome) string {
+	if is := sameAnswer(o.answer, from.answer); is != "" {
+		return is
+	}
+	if o.gone != from.gone || o.changed != from.changed {
+		return fmt.Sprintf("changed, %v and %v:\n%s\nand\n%s", o.changed, from.changed, o.gone, from.gone)
+	}
+	return ""
+}
+
+// holdsOf is what an answer holds of the other organization.
+func (w *twins) holdsOf(o outcome) (found []string) {
+	for _, one := range w.strange {
+		if strings.Contains(o.body, one) || strings.Contains(fmt.Sprintln(o.to, o.header), one) {
+			found = append(found, one)
+		}
+	}
+	return found
+}
+
+// ---- the walk ----
+
+// TestNoRouteTellsWhetherAnothersIsThere: every route of the service, by somebody who owns one
+// organization and by somebody who owns the other one too, with an id of the other wherever
+// one can stand, however it is written, alone and beside one's own. The answer is that to an
+// id that never was, and nothing of the other one is read or changed.
+func TestNoRouteTellsWhetherAnothersIsThere(t *testing.T) { // ORG-AC9, ORG-R6, E1
+	t.Parallel()
+	for _, share := range theShares {
+		for who, both := range map[string]bool{"of one": false, "of both": true} {
+			t.Run(share.name+" by an owner "+who, func(t *testing.T) {
+				t.Parallel()
+				w := twoApart(t, both)
+				for _, name := range w.everyRoute() {
+					if shareOf(name) != share.name || strings.HasPrefix(name, "CONNECT ") {
+						continue
+					}
+					for _, c := range callsOfRoute(name) {
+						w.walks(name, c)
+					}
+				}
+				if w.asked < 20 {
+					t.Errorf("only %d requests were made", w.asked)
+				}
+			})
+		}
+	}
+}
+
+// howAsked makes one of the requests that are compared, for "own", "other's" or "never".
+type howAsked func(whose string, r request) outcome
+
+// alike fails unless an id of the other one is answered as one that never was, and holds
+// nothing of the other one.
+func (w *twins) alike(what string, ask howAsked, make func(whose string) request) {
+	w.t.Helper()
+	w.asked += 2
+	theirs, nobodys := make("other's"), make("never")
+	got, want := ask("other's", theirs), ask("never", nobodys)
+	if got.differs(want) != "" { // most are the same as they are
+		if is := w.without(got, theirs.theirs).differs(w.without(want, nobodys.theirs)); is != "" {
+			w.t.Errorf("ORG-AC9 %s, of the other one and of nobody: %s", what, is)
+		}
+	}
+	if w.both {
+		return // whose menu has the other one
+	}
+	if found := w.holdsOf(got); len(found) > 0 {
+		if found = w.holdsOf(got.with(takesOut(theirs.theirs).Replace)); len(found) > 0 {
+			w.t.Errorf("ORG-AC9 %s holds %q of the other one", what, found)
+		}
+	}
+}
+
+// everywhere says that every id of a call is of one, as it is.
+func everywhere(whose string) func(int, string) (string, string) {
+	return func(int, string) (string, string) { return whose, "as it is" }
+}
+
+// inEachPlace has an id that is not one's own in each place of a call in turn, in every
+// writing, among one's own ones. several is from which place on they are picked ones.
+func (w *twins) inEachPlace(name string, c call, several int, ask howAsked) {
+	w.t.Helper()
+	mine := ask("own", w.fill(c, name, everywhere("own")))
+	ownIDs := slices.Collect(maps.Values(w.ids["own"]))
+	for i, kind := range c.kinds() {
+		if kind == "organization" && w.both {
+			continue // it is theirs
+		}
+		at := func(writing string) func(whose string) request {
+			return func(whose string) request {
+				return w.fill(c, name, func(n int, _ string) (string, string) {
+					if n == i {
+						return whose, writing
+					}
+					return "own", "as it is"
+				})
+			}
+		}
+		for writing := range writings {
+			if w.both && writing != "as it is" {
+				continue // how it is written is asked for whoever is in one
+			}
+			w.alike(fmt.Sprintf("%s with a <%s> %s", name, kind, writing), ask, at(writing))
+		}
+		// The call is right only if one's own is found.
+		nobodys := ask("never", at("as it is")("never"))
+		if is := w.without(mine, ownIDs).differs(w.without(nobodys, append(slices.Collect(maps.Values(w.ids["never"])), ownIDs...))); is == "" && c.idle == "" {
+			w.t.Errorf("%s is answered with one's own <%s> as with one that never was, so this tests nothing of it", name, kind)
+		}
+		if c.some && i >= several && !nobodys.inOwn {
+			w.t.Errorf("ORG-AC9 %s with a <%s> that never was among one's own does nothing with these: %.300q", name, kind, nobodys.to+nobodys.body)
+		}
+	}
+}
+
+// walks calls one route with every id that it takes.
+func (w *twins) walks(name string, c call) {
+	w.t.Helper()
+	method, path, _ := strings.Cut(name, " ")
+	at := func(way string, root func(whose string) string) howAsked {
+		return func(whose string, r request) outcome {
+			return w.does(name, method, r, root(whose), way)
+		}
+	}
+	own := func(string) string { return rootOf(w.acme) }
+	ofAll := func(whose string) request { return w.fill(c, name, everywhere(whose)) }
+	w.inEachPlace(name, c, len(kindsIn(c.path)), at("", own))
+	if kinds := c.kinds(); len(kinds) > 0 && !(w.both && slices.Contains(kinds, "organization")) {
+		w.alike(name+" with nothing of one's own", at("", own), ofAll)
+		if method == http.MethodGet {
+			w.alike(name+" as a piece", at("as a piece", own), ofAll)
+			w.alike(name+" asked about", at("asked about", own), ofAll)
+		}
+		w.alike(name+" at an old address", at("", func(string) string { return "" }), ofAll)
+		// Own and other's under one name, whichever comes first.
+		for field, values := range c.fields {
+			if len(kindsIn(values[0])) == 0 {
+				continue
+			}
+			for _, first := range []string{"own", "other's"} {
+				w.alike(name+" with both as "+field+", "+first+" first", at("", own), func(whose string) request {
+					r, o := ofAll("own"), ofAll(whose)
+					r.theirs = o.theirs
+					if first == "own" {
+						r.fields[field] = append(r.fields[field], o.fields[field]...)
+					} else {
+						r.fields[field] = append(o.fields[field], r.fields[field]...)
+					}
+					return r
+				})
+			}
+		}
+	}
+	w.alike(name+" with others beside it", at("", own), func(whose string) request { return w.beside(ofAll("own"), whose) })
+	if !w.both && strings.HasPrefix(path, "/admin") {
+		w.alike(name+" at the other's address", at("", func(whose string) string { return rootOf(w.ids[whose]["organization"]) }), func(whose string) request {
+			r := ofAll(whose)
+			r.theirs = append(r.theirs, w.ids[whose]["organization"])
+			return r
+		})
+	}
+}
