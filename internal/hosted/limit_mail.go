@@ -43,7 +43,7 @@ func (b *Background) lookAtLimits(o *orgs.Org) {
 	if len(due) == 0 {
 		return
 	}
-	b.limitMail.Later(b.o.Work, "", id, struct{}{}, nil, func(take func() struct{}) {
+	b.limitMail.Later(b.o.Work, "", id, struct{}{}, func(take func() struct{}) {
 		ctx := untilStop{context.Background(), b.o.Work}
 		// The turn is waited for before take, so that at most one sending of an organization
 		// waits: the looks that find something due meanwhile are one with it, however slow
@@ -129,10 +129,11 @@ func (b *Background) tellLimits(ctx context.Context, id string, tried int) error
 		if ctx.Err() != nil {
 			break
 		}
-		if err := b.inTurn(ctx, id, func(o *orgs.Org) {
+		if err := b.inTurn(ctx, id, func(o *orgs.Org) error {
 			if err := b.tellLimit(o, one, tried); err != nil {
 				broken = err
 			}
+			return nil
 		}); err != nil {
 			return err
 		}

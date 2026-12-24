@@ -15,6 +15,7 @@ import (
 	"github.com/barancezayirli/formward/internal/plan"
 	"github.com/barancezayirli/formward/internal/service"
 	"github.com/barancezayirli/formward/internal/store"
+	"github.com/barancezayirli/formward/testdata/upgrade/support"
 	"github.com/google/uuid"
 )
 
@@ -106,8 +107,7 @@ func TestTheCountOfInvitesIsKeptForADay(t *testing.T) { // ORG-AC11
 		}
 		pass := func(d time.Duration) {
 			p.later(d)
-			time.Sleep(d)
-			synctest.Wait()
+			support.Passes(d)
 		}
 		pass(oneMoreIn - time.Minute)
 		p.invited("to one, before four hours are over", "third", "third", "ivy@people.example", false)

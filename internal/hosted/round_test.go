@@ -18,6 +18,7 @@ import (
 	"github.com/barancezayirli/formward/internal/plan"
 	"github.com/barancezayirli/formward/internal/service"
 	"github.com/barancezayirli/formward/internal/store"
+	"github.com/barancezayirli/formward/testdata/upgrade/support"
 )
 
 // The round of every night (T13 of phase 2). The driver is in background_test.go.
@@ -607,8 +608,7 @@ func TestWhenTheRoundIsDone(t *testing.T) { // ORG-AC27, ORG-AC23
 					return nil
 				}}}})
 				r.Start()
-				time.Sleep(time.Until(tc.until))
-				synctest.Wait()
+				support.Passes(time.Until(tc.until))
 				mu.Lock()
 				defer mu.Unlock()
 				same := len(got) == len(tc.want)

@@ -61,7 +61,10 @@ func TestTheNewestUseWinsHoweverLongTheFirstWaited(t *testing.T) { // ORG-R2, E1
 			if n := w.left(); n > 1 || uses[0] != 0 && n != 1 {
 				t.Errorf("E16 of %d uses by one person %d are under way, want one, which a stop waits for", len(uses), n)
 			}
-			w.SetLastUsedLater(second, omar.ID) // another person's is a write of its own
+			w.SetLastUsedLater(second, omar.ID)
+			if n := w.left(); n != 1 {
+				t.Errorf("ORG-AC30 with the use of another person %d writes are under way, want one for both", n)
+			}
 			letGo()
 			w.settles()
 			w.usedLast("at last", mia, ids[uses[len(uses)-1]])

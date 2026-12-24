@@ -4,16 +4,20 @@ import (
 	"flag"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 
+	"github.com/barancezayirli/formward/internal/dbfail"
+	"github.com/barancezayirli/formward/internal/orgs"
 	"github.com/barancezayirli/formward/internal/ownprocess"
 )
 
 // programSet makes this test binary the program. It holds the variables of package main
-// that a test wants otherwise: "stopWithin=1m postWithin=2s". programCounts is the folder
-// for what go test -cover counts.
+// that a test wants otherwise: "stopWithin=1m postWithin=2s", how many databases may be open
+// and how long a visitor waits for a place, and how slow its disk is. programCounts is the folder for what go test -cover counts.
 const (
 	programSet    = "FORMWARD_TEST_PROGRAM"
 	programCounts = "FORMWARD_TEST_PROGRAM_COUNTS"
@@ -24,6 +28,14 @@ const (
 func (b *build) ofTheseTests(t *testing.T, path string) {
 	t.Helper()
 	itself, err := filepath.Abs(os.Args[0])
+	counts := flag.Lookup("test.gocoverdir").Value.String()
+	if b.unraced {
+		itself, counts = path+".test", ""
+		var out []byte
+		if out, err = exec.Command("go", "test", "-c", "-o", itself, ".").CombinedOutput(); err != nil {
+			err = fmt.Errorf("%w\n%s", err, out)
+		}
+	}
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -34,7 +46,7 @@ func (b *build) ofTheseTests(t *testing.T, path string) {
 	quoted := func(s string) string { return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'" }
 	script := strings.Join([]string{"#!/bin/sh",
 		"export " + programSet + "=" + quoted(strings.Join(set, " ")),
-		"export " + programCounts + "=" + quoted(flag.Lookup("test.gocoverdir").Value.String()),
+		"export " + programCounts + "=" + quoted(counts),
 		"export GORACE=atexit_sleep_ms=0",                                           // or the race detector keeps it for a second as it ends
 		`[ -n "$HOSTED_DIR" ] || export DB_PATH="${DB_PATH:-data/` + newData + `}"`, // the service has none
 		"exec " + quoted(itself) + ` "$@"`, ""}, "\n")
@@ -48,12 +60,25 @@ func (b *build) ofTheseTests(t *testing.T, path string) {
 func beTheProgram(m *testing.M, set string) {
 	may := map[string]*string{"stopWithin": &stopWithin, "headersWithin": &headersWithin, "idleWithin": &idleWithin,
 		"postWithin": &postWithin, "pieceWithin": &pieceWithin, "recordWithin": &recordWithin}
+	numbers := map[string]*int{"open": &orgs.Usual.Open, "most": &orgs.Usual.Most}
 	for _, one := range strings.Fields(set) {
 		name, value, _ := strings.Cut(one, "=")
-		if may[name] == nil {
+		switch {
+		case may[name] != nil:
+			*may[name] = value
+		case numbers[name] != nil:
+			n, err := strconv.Atoi(value)
+			if err != nil {
+				panic(err)
+			}
+			*numbers[name] = n
+		case name == "placeWithin":
+			orgs.Usual.Wait = howLong(value)
+		case name == "slowToClose": // the disk, and no variable of the program
+			dbfail.SlowToClose(howLong(value))
+		default:
 			panic("no variable of the program: " + name)
 		}
-		*may[name] = value
 	}
 	main()
 	if dir := os.Getenv(programCounts); dir != "" {

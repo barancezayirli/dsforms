@@ -32,10 +32,11 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  # In five parts beside each other, by the names of the tests. Each pattern under
+  # In six parts beside each other, by the names of the tests. Each pattern under
   # env has all names of the one before it, and a part takes what its pattern has
-  # and the one before has not, so a new test is in exactly one of them; the last
-  # part has every name that no pattern knows. What is checked once stands in the
+  # and the one before has not, so a new test is in exactly one of them; the fifth
+  # part has every name that no pattern knows. The sixth has the slow tests alone, which
+  # the fourth leaves out: they have thousands of databases open and time what they see. What is checked once stands in the
   # first part. When a package comes near its time limit in a part, the
   # patterns are cut anew. One runner can take nearly twice as long as another.
   test:
@@ -43,12 +44,13 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        tests: ['-run="$P1"', '-run="$P2" -skip="$P1"', '-run="$P3" -skip="$P2"', '-run="$P4" -skip="$P3"', '-skip="$P4"']
+        tests: ['-run="$P1"', '-run="$P2" -skip="$P1"', '-run="$P3" -skip="$P2"', '-run="$P4" -skip="$P3|$SLOW"', '-skip="$P4"', '-run="$SLOW"']
     env:
       P1: '^TestA[A-S]'
       P2: '^TestA'
       P3: '^Test[A-N]'
       P4: '^Test([A-S]|T[a-g]|The[A-P])'
+      SLOW: '^TestSlow_'
 
     steps:
       - uses: actions/checkout@v7
@@ -129,7 +131,7 @@ jobs:
 
       - name: coverage of every package
         run: |
-          go tool covdata percent -i="$RUNNER_TEMP/counts/counts-0,$RUNNER_TEMP/counts/counts-1,$RUNNER_TEMP/counts/counts-2,$RUNNER_TEMP/counts/counts-3,$RUNNER_TEMP/counts/counts-4" > "$RUNNER_TEMP/percent.txt"
+          go tool covdata percent -i="$RUNNER_TEMP/counts/counts-0,$RUNNER_TEMP/counts/counts-1,$RUNNER_TEMP/counts/counts-2,$RUNNER_TEMP/counts/counts-3,$RUNNER_TEMP/counts/counts-4,$RUNNER_TEMP/counts/counts-5" > "$RUNNER_TEMP/percent.txt"
           scripts/cover.sh "$RUNNER_TEMP/percent.txt"
 
   # The built program in a real browser (e2e/). Beside the Go tests, not after them.

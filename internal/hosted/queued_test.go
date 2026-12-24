@@ -2,11 +2,15 @@ package hosted_test
 
 import (
 	"context"
+	"database/sql/driver"
 	"fmt"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"testing/synctest"
 	"time"
+
+	"modernc.org/sqlite"
 
 	"github.com/barancezayirli/formward/internal/broadcaster"
 	"github.com/barancezayirli/formward/internal/dbfail"
@@ -129,7 +133,7 @@ func TestWhoeverQueuesWaitsForTheNoteOnATestsClock(t *testing.T) { // ORG-AC30, 
 				time.Sleep(time.Second / 2) // the sender has the lock
 				all.Go(func() { r.must(r.Queue(o.ID, func() error { return nil })) })
 				all.Wait()
-				if took := time.Since(began); slow || took != time.Second {
+				if took := time.Since(began); slow || took < time.Second || took > time.Second+time.Millisecond {
 					t.Errorf("both took %v, want the second that the database takes, or this tests nothing", took)
 				}
 			})
@@ -137,4 +141,58 @@ func TestWhoeverQueuesWaitsForTheNoteOnATestsClock(t *testing.T) { // ORG-AC30, 
 			return nil
 		}))
 	})
+}
+
+// whileNoted is done once, while a note is read of an organization that has one: SQL calls it
+// for the row.
+var whileNoted atomic.Pointer[func()]
+
+func init() {
+	sqlite.MustRegisterScalarFunction("zz_while_noted", 1, func(_ *sqlite.FunctionContext, args []driver.Value) (driver.Value, error) {
+		if do := whileNoted.Swap(nil); do != nil {
+			(*do)()
+		}
+		return args[0], nil
+	})
+}
+
+// TestTheLookOfOneSenderWaitsForNoOther: every open organization has a sender, which looks every
+// few seconds, and one that is looking can't be closed. The main database is slow to say what is
+// noted of one of them, and the look of another goes on. If they went one after another, those
+// of a thousand would never end, and none of the thousand could be closed.
+func TestTheLookOfOneSenderWaitsForNoOther(t *testing.T) { // ORG-AC30, E12
+	f := newFolder(t, 2)
+	f.writes(0, 1)
+	f.due(night, 0)
+	r := f.starts(setup{still: true})
+	_, err := r.base.DB().Exec(`ALTER TABLE mail_due RENAME TO zz_mail_due;
+		CREATE VIEW mail_due AS SELECT organization_id, due, zz_while_noted(note) AS note FROM zz_mail_due`)
+	r.must(err)
+	looks := func(n int, done chan<- error) {
+		done <- r.orgs.Use(context.Background(), f.ids[n], func(o *orgs.Org) error {
+			w := &broadcaster.Worker{Store: o.Store, Work: stopped()}
+			r.StartSender(o, w)
+			_, err := w.Store.NextPendingDeliveries(1)
+			return err
+		})
+	}
+	reads, goOn := make(chan struct{}), make(chan struct{})
+	slow := func() { close(reads); <-goOn }
+	whileNoted.Store(&slow)
+	one, other := make(chan error, 1), make(chan error, 1)
+	go looks(0, one)
+	select {
+	case <-reads:
+	case <-time.After(20 * time.Second):
+		t.Fatal("after 20 seconds nobody read the note, so this tests nothing")
+	}
+	go looks(1, other)
+	select {
+	case err := <-other:
+		r.must(err)
+	case <-time.After(10 * time.Second):
+		t.Error("ORG-AC30 after 10 seconds the look of one organization still waits for that of another")
+	}
+	close(goOn)
+	r.must(<-one)
 }

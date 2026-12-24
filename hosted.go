@@ -98,7 +98,7 @@ func serveHosted(cfg config.Config) {
 	var files syscall.Rlimit
 	if err := syscall.Getrlimit(syscall.RLIMIT_NOFILE, &files); err != nil {
 		log.Printf("how many files may be open: %v", err)
-	} else if said := fewFiles(uint64(files.Cur), orgs.Usual.Most); said != "" {
+	} else if said := fewFiles(uint64(files.Cur), orgs.Usual.Most+orgs.Usual.Behind); said != "" {
 		log.Print(said)
 	}
 	d.behind.Start()

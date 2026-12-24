@@ -44,7 +44,7 @@ var troubles = map[string]struct {
 		now := w.clock.Load()
 		go func() {
 			defer close(closed)
-			for !over(began) && !t.Failed() {
+			for !isOver(began) && !t.Failed() {
 				asksToClose(w) // which waits for the end of it, once it has begun
 			}
 		}()
@@ -113,7 +113,7 @@ func asksToClose(w *twins) {
 	w.orgs.CloseIdle()
 }
 
-func over(done <-chan struct{}) bool {
+func isOver(done <-chan struct{}) bool {
 	select {
 	case <-done:
 		return true

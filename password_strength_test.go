@@ -139,6 +139,7 @@ type program struct {
 	stop          func()                           // ends the running server at once, as a crash does
 	close         func(within time.Duration) error // asks the running server to end, as Docker does
 	signal        func(os.Signal) error
+	pid           int
 	ended         func(within time.Duration) (code int, err error) // waits until the server has ended by itself
 	logged        func() string                                    // ends the running server and returns what it said on its error output
 	printed       string                                           // what a run that ended wrote to its standard output
@@ -255,7 +256,7 @@ func (p *program) runs(t *testing.T, args ...string) (site string, printed *byte
 		_ = cmd.Process.Kill()
 		<-ended
 	}
-	p.signal = cmd.Process.Signal
+	p.signal, p.pid = cmd.Process.Signal, cmd.Process.Pid
 	p.ended = func(within time.Duration) (int, error) {
 		select {
 		case <-ended:
