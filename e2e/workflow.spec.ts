@@ -105,7 +105,7 @@ function testProgram(dir: string, names: string[]): string {
   return join(dir, 'names.test');
 }
 
-test('T2-AC2, F5: the Go tests run in seven parts beside each other, and every test is in exactly one', async ({ scratch }) => {
+test('T2-AC2, F5: the Go tests run in ten parts beside each other, and every test is in exactly one', async ({ scratch }) => {
   const [name] = jobsThatRun(/\bgo test\b/);
   const job = file.jobs[name];
   const steps = job.steps.filter((s) => /\bgo test\b/.test(s.run ?? ''));
@@ -115,7 +115,7 @@ test('T2-AC2, F5: the Go tests run in seven parts beside each other, and every t
   ]]);
   const { tests, ...others } = job.strategy!.matrix;
   expect(others, 'nothing else makes parts').toEqual({});
-  expect(tests).toHaveLength(7);
+  expect(tests).toHaveLength(10);
   expect(job.strategy!['fail-fast'], 'a part that fails does not stop the others').toBe(false);
 
   // Each part's command, run by the shell as GitHub does. This `go` only says what it was asked for.
@@ -163,7 +163,7 @@ test('F5: what is checked once stands in the first part alone', () => {
   expect(steps.filter((s) => s.if), 'and nothing else is left out of a part').toHaveLength(3);
 });
 
-test('T15-AC1: GitHub holds every package to its minimum, by what the seven parts ran', () => {
+test('T15-AC1: GitHub holds every package to its minimum, by what the ten parts ran', () => {
   const [tests] = jobsThatRun(/\bgo test\b/);
   const names = jobsThatRun(/\bcover\.sh\b|\bmake cover\b/);
   expect(names, 'one job judges').toHaveLength(1);
@@ -187,7 +187,7 @@ test('T15-AC1: GitHub holds every package to its minimum, by what the seven part
   const read = step(job, 'download-artifact');
   expect(read.with).toEqual({ pattern: 'counts-*', path: '${{ runner.temp }}/counts' });
   const folders = parts.strategy!.matrix.tests.map((_, part) => `$RUNNER_TEMP/counts/counts-${part}`);
-  expect(folders).toHaveLength(7);
+  expect(folders).toHaveLength(10);
   const judge = job.steps.filter((s) => s.run);
   expect(judge.map((s) => linesOf(s.run!))).toEqual([[
     `go tool covdata percent -i="${folders.join(',')}" > "$RUNNER_TEMP/percent.txt"`,

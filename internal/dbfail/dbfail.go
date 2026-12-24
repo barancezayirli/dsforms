@@ -39,6 +39,7 @@ type Queries struct {
 	away bool // the test's own queries are neither counted nor refused
 	// Nor is what a request leaves to the background, see OfTheRequestAlone.
 	alone bool
+	left  bool // a sweep counts it all the same, see WithWhatIsLeft
 
 	with error // what a refused query answers, when not errRefused
 
@@ -243,6 +244,30 @@ func (q *Queries) OfTheRequestAlone() {
 	q.alone = true
 }
 
+// WithWhatIsLeft has a sweep (Each) refuse also what a request begins in the background, for a
+// test of what becomes of that, or of a request that waits for some of it, such as for its
+// organization's database to be opened. Which query is the n-th is a matter of chance then, so
+// what the test asks has to hold for any, and it can't ask for a certain one to be refused.
+func (q *Queries) WithWhatIsLeft() {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	q.left = true
+}
+
+// sweeps leaves out what goes on beside the request until done is called, unless a test
+// asked for it.
+func (q *Queries) sweeps() (done func()) {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	was := q.alone
+	q.alone = was || !q.left
+	return func() {
+		q.mu.Lock()
+		defer q.mu.Unlock()
+		q.alone = was
+	}
+}
+
 // inBackground is whether this connection is opened for something that underway.Work does
 // beside whoever began it. database/sql opens one where it is asked for, as long as a
 // database has no limit of connections, which none that is watched so has.
@@ -266,7 +291,8 @@ const most = 60
 // Each does one thing again and again, each time with another of its queries
 // refused: with all after it, and then alone. It ends when none is left to
 // refuse. After every time check is told which one it was. It returns how many
-// queries the thing takes when none is refused.
+// queries the thing takes when none is refused. What a request leaves to the
+// background is none of them, see OfTheRequestAlone and WithWhatIsLeft.
 func (q *Queries) Each(t testing.TB, do func(), check func(refused string)) int {
 	t.Helper()
 	return q.EachOf(t, 0, 1, do, check)
@@ -276,8 +302,22 @@ func (q *Queries) Each(t testing.TB, do func(), check func(refused string)) int 
 // long one is done in parts side by side, each with a database of its own.
 func (q *Queries) EachOf(t testing.TB, part, of int, do func(), check func(refused string)) int {
 	t.Helper()
+	return q.sweep(t, part, of, []bool{true, false}, do, check)
+}
+
+// EachAloneOf is EachOf without the times that refuse all after a query too: half of them, for
+// a page that asks a lot.
+func (q *Queries) EachAloneOf(t testing.TB, part, of int, do func(), check func(refused string)) int {
+	t.Helper()
+	return q.sweep(t, part, of, []bool{false}, do, check)
+}
+
+// sweep refuses each query in turn, with all after it or not, as onwards says.
+func (q *Queries) sweep(t testing.TB, part, of int, onwards []bool, do func(), check func(refused string)) int {
+	t.Helper()
+	defer q.sweeps()()
 	for n := 1 + part; n <= most; n += of {
-		for _, on := range []bool{true, false} {
+		for _, on := range onwards {
 			asked := q.During(func(at int) bool { return at == n || on && at > n }, do)
 			if asked < n {
 				if asked == 0 {
