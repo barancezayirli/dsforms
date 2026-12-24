@@ -124,6 +124,9 @@ func TestHowManyWaitIsSaidWithoutAReasonThatMayNotBeSo(t *testing.T) { // ORG-AC
 				a := must(t, ada.get(ada.root+one.at), http.StatusOK)
 				line := notice(t, a, waitFor(1, one.what))
 				ofWaiting(t, line)
+				if way == "with room, and a plan that could not be read" {
+					line.saysNone(t, "ORG-R13 the month has room", " used its ")
+				}
 				if left := aboutLimits.FindString(strings.Replace(withoutUnread(a), line.words, "", 1)); left != "" {
 					t.Errorf("ORG-AC19 beside that %s speaks of %q", one.at, left)
 				}

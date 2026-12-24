@@ -54,7 +54,7 @@ func (o *team) excepts(until string, c plan.Change) {
 const whyTyped = "zz-they asked us on the phone"
 
 // forms adds so many forms, as the front door knows them.
-func (o *team) addsForms(n int) {
+func (o *team) makesForms(n int) {
 	o.t.Helper()
 	for i := range n {
 		id := fmt.Sprintf("zz-form-%d", i)
@@ -180,7 +180,7 @@ func TestThePlansPageSaysWhatIsUsed(t *testing.T) { // ORG-AC17, ORG-R10, plan.u
 	o := newTeam(t)
 	o.on("2026-12-22T09:00:00Z")
 	o.has("Small", small(5, 3, 1000))
-	o.addsForms(2)
+	o.makesForms(2)
 	o.counted("2026-12", 214)
 	o.counted("2026-11", 999) // of another month
 	p := o.planPage()
@@ -304,7 +304,7 @@ func TestFewAreLeft(t *testing.T) { // ORG-AC17, ORG-R13, plan.usage.near
 	t.Parallel()
 	o := newTeam(t)
 	o.on("2026-12-22T09:00:00Z")
-	o.addsForms(5) // all there are, which is no matter of a month
+	o.makesForms(5) // all there are, which is no matter of a month
 	for used, says := range map[int]string{0: "", 799: "", 800: "200 submissions left this month", 870: "130 submissions left this month", 999: "1 submission left this month", 1000: "", 1001: ""} {
 		o.has("Small", small(5, 2, 1000))
 		o.must(func() error { _, err := o.main.DB().Exec("DELETE FROM usage"); return err }()) // a copy only grows
@@ -324,7 +324,7 @@ func TestOverTheLimitIsSaidAsItIs(t *testing.T) { // ORG-AC17, ORG-R11, plan.usa
 	t.Parallel()
 	o := newTeam(t)
 	o.on("2026-12-22T09:00:00Z")
-	o.addsForms(6)
+	o.makesForms(6)
 	o.counted("2026-12", 1204)
 	for _, c := range []struct {
 		forms, users, messages int
@@ -471,7 +471,7 @@ func TestANumberThatCantBeReadIsNoZero(t *testing.T) { // ORG-AC17
 	o := newTeam(t)
 	o.on("2026-12-22T09:00:00Z")
 	o.has("Small", small(5, 3, 1000))
-	o.addsForms(2)
+	o.makesForms(2)
 	o.counted("2026-12", 214)
 	o.waits("2026-12-20", 4)
 	right := map[string]string{thisMonth: "214 of 1,000", "Forms": "2 of 5", "Users": "2 of 3"}

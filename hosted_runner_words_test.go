@@ -218,7 +218,9 @@ func TestNoEmailSpeaksToWhoeverRunsTheService(t *testing.T) { // ORG-R1, ORG-AC2
 	thanked(t, "a message", writes(t, h, 1, "/f/f1", chrome, "message=zz-one&email=zz-one@example.org"))
 	thanked(t, "a sign-up", writes(t, h, 2, "/w/w1", chrome, "email=zz-one@example.org"))
 	ada.asksForEmail("ada2@people.example", theirPassphrase)
-	const kinds = 6
+	ada.confirms(linkIn(t, mailTo(t, box, "ada2@people.example", 1)), "Use the new address", theirPassphrase)
+	mailTo(t, box, h.ada.Username, 3) // the last one, after "you have an account" and the reset
+	const kinds = 8
 	if err := support.Until("an email of each kind", func() (bool, string, error) {
 		all := newLetters(box)
 		return len(all) >= kinds, fmt.Sprint(len(all), " emails"), nil
