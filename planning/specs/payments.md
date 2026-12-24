@@ -33,7 +33,7 @@ An organization that needs more than the first plan can only write to us today, 
 
 **Paying (F34, F62)**
 - **R5.** Only an owner pays, changes or cancels. Admins see the plan and what is used. (F30, F34)
-- **R6.** A card is typed on the payment page only. Formward never receives its number, and keeps of it the brand, the last four digits and nothing else. (F34)
+- **R6.** A card is typed on the payment page only. Formward never receives its number, and keeps of it the brand and the last four digits, if there are any, and nothing else. (F34)
 - **R7.** A plan or an extra begins when Stripe says it is paid, never because someone came back from the payment page; waiting messages then go to the inbox. (F32, F34)
 - **R8.** More begins at once, and today only the days left in the month are paid. Less begins when the paid month ends, and can be taken back until then. (F34, F62)
 - **R9.** Before any payment or change, a page names what it is, what is paid today and what every month. (F34)
@@ -75,7 +75,7 @@ An organization that needs more than the first plan can only write to us today, 
 - **AC10.** When Stripe doesn't answer, `plan.pay.closed` is shown, nothing is paid, and messages, sign-in and all other pages work. (R16)
 - **AC11.** An admin sees `plan.usage.admin`; every payment address answers an admin, a member and somebody of another organization as one that is not there or not theirs, and changes nothing. (R5)
 - **AC12.** The number of a card is never in a request to Formward, in a page, in a log or in a database. (R6)
-- **AC13.** A bigger plan in the middle of a month charges the days left, and the page before it named the same sum. (R8, R9)
+- **AC13.** A bigger plan in the middle of a month charges the days left, and the page before it named the same sum, in the currency of the plan. (R8, R9)
 - **AC14.** A smaller plan holds from the first day of the next month and can be taken back before; nothing is charged or paid back for either. (R8)
 - **AC15.** Two clicks, two tabs or two owners at the same moment make one subscription and one payment. (R14)
 
@@ -89,7 +89,7 @@ An organization that needs more than the first plan can only write to us today, 
 - **AC22.** Emails about accounts, invites, limits and payments go out without the extra, and are never counted. (R17)
 
 **Invoices, cancelling, failing**
-- **AC23.** `plan.billing.free`, `plan.billing.none`, `plan.billing.extra` and `plan.billing.cancelled` match the design; each PDF opens for the organization's owners only. (R11)
+- **AC23.** `plan.billing.free`, `plan.billing.extra` and `plan.billing.cancelled` match the design; our address of a PDF leads the organization's owners to it, and nobody else. (R11)
 - **AC24.** A new card typed on the payment page is the one shown and charged next. (R6, R11)
 - **AC25.** A cancelled plan works until the month ends; then the organization is on the first plan with nothing deleted, and "Keep the plan" before that day undoes it. (R8)
 - **AC26.** `plan.failed.notice`, `plan.failed.pay` and `plan.failed.fixed` match the design; the owners get one email for each failed month. (R12)
@@ -97,7 +97,7 @@ An organization that needs more than the first plan can only write to us today, 
 - **AC28.** A failed payment that works later leaves everything as it was. (R12)
 - **AC29.** A month that was paid back in full ends the plan or the extra at once; a part of it paid back changes nothing. (R13)
 - **AC30.** News from Stripe that comes twice, late, in the wrong order or not at all ends in the same plan as news that comes once and in order; what never came is found within a day. (R14)
-- **AC31.** News without Stripe's proof, with an old proof or for another service is refused and changes nothing. (R15)
+- **AC31.** News without Stripe's proof, with an old proof or from the wrong mode is refused; genuine news about something that isn't ours changes nothing. (R15)
 - **AC32.** The service is stopped between any two steps of a payment, and after the next start the organization has what it paid for, once. (R14)
 
 **Your data**
@@ -124,10 +124,15 @@ An organization that needs more than the first plan can only write to us today, 
 - **D7.** Every payment is for a calendar month, because the counts are; the first one is for the days left. (default)
 - **D8.** A month begins again with a full number of emails; what was left is not carried over. (default)
 - **D9.** A message that came while the emails were used up is not emailed later; it is in the inbox. An email to a waitlist goes on. (default)
-- **D10.** A dispute counts as a failed payment until it is decided; one we lose counts as paid back. (default)
+- **D10.** A dispute counts as a failed payment: 14 days, then the first plan. One that is won later brings nothing back by itself, because deciding takes months. (default)
 - **D11.** Whoever falls back to the first plan keeps the organization even when they have another one on it. (default)
-- **D12.** The payment page and receipts belong to Stripe, so their look and language are Stripe's. (default)
+- **D12.** The payment page and receipts belong to Stripe, so their look and language are Stripe's; Stripe may show and take the sum in the customer's own currency. (default)
 - **D13.** A deleted organization stays in the service's own backups until those are too old, and the page says so. (default)
+- **D14.** The price decides whether a change is more or less; whether forms and people fit is checked for every change. Cancelling is always possible, and ends the extras too. (default)
+- **D15.** Only owners see that a payment failed. (default)
+- **D16.** States nobody drew are built from the shared parts and shown to the owner in pictures before they are built: email added on the first plan without a card; the first plan with old invoices; after an account was deleted; the only owner of several organizations; words for a payment without a card. `plan.billing.none` can't happen, since the first payment has an invoice. (default)
+- **D17.** Whoever has the biggest plan reads "Ask us for more". (default)
+- **D18.** A customer can also cancel or ask for money back at Link, on Stripe's side; it counts as if done here. (default)
 
 ## 7. Open questions
 None.

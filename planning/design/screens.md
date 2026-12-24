@@ -133,7 +133,7 @@ What batch 2 left out (spec organizations, D18). Until there are payments, a lim
 
 ## Batch 8: extras and the payment itself
 
-Status: Draft. What batch 2 left out or drew otherwise. Plans, extras and prices are read from Stripe, and a card is typed on Stripe's page only. Names, prices and numbers in the pictures are made up.
+Status: Approved (owner, 2026-12-24). What batch 2 left out or drew otherwise. Plans, extras and prices are read from Stripe, and a card is typed on Stripe's page only. Names, prices and numbers in the pictures are made up.
 
 | Screen | For what, and what is on it | States | Where | Now | Features |
 |---|---|---|---|---|---|

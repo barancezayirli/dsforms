@@ -31,7 +31,7 @@ The service has not been released, so plans made by hand on a copy of phase 2 ge
 
 **Files:** `exports/<id>.zip` beside `orgs/`. In no backup.
 
-**In Stripe:** a product with the metadata `formward=plan` or `formward=extra`, one active monthly price, and its settings: `forms`, `users`, `submissions`, `held_days`, `agents`, `emails`; for a plan also `first=yes` on exactly one, which costs 0; `place` for the order. An extra has only what it adds.
+**In Stripe:** a product with the metadata `formward=plan` or `formward=extra`, one active monthly price, and its settings: `forms`, `users`, `submissions`, `held_days`, `agents`, `emails`; its price says that tax is included; for a plan also `first=yes` on exactly one, which costs 0; `place` for the order. An extra has only what it adds.
 
 ## 3. Modules
 
@@ -45,11 +45,11 @@ The service has not been released, so plans made by hand on a copy of phase 2 ge
 | `internal/hosted` | declares `Till`, the interface `stripepay.Client` fills; the pages of choosing, extras, invoices and failed payments; `Look(ctx, organization)`, the one way in; the address for news |
 | `internal/takeout` (new) | makes the file of an organization from its database and the main one |
 | `internal/orgs` | `Remove(id)`: closes one organization for good, waits for who is in it, and deletes its files |
-| `internal/roles` | `Pay`, `TakeAll`, `DeleteOrganization`: owners only |
-| `internal/cli` | `plan set` is refused once Stripe is set up; `plan check` reads Stripe and says what is wrong; an agreement with one customer is called `org exception` (was `org extra`, which now would mean two things) |
+| `internal/roles` | `ChangePlan`, there already, for everything about paying; `TakeAll`, `DeleteOrganization`: owners only |
+| `internal/cli` | `plan set` and `org plan` are refused once Stripe is set up; `plan check` reads Stripe and says what is wrong; an agreement with one customer is called `org exception` (was `org extra`, which now would mean two things) |
 | `internal/config` | `STRIPE_KEY` and `STRIPE_WEBHOOK_SECRET`: both or none; in no log, not even when one is wrong |
 
-`Till`: `Catalogue`, `Customer`, `Checkout`, `Subscription`, `Preview`, `Change`, `ChangeLater`, `KeepAsIs`, `CancelAtEnd`, `EndNow`, `PayAgain`, `CardPage`, `Invoices`.
+`Till`: `Catalogue`, `Customer`, `Checkout`, `EndCheckout`, `Subscription`, `Subscriptions` (Stripe's own list, for the night and after a restore), `Preview`, `Change`, `ChangeLater`, `KeepAsIs`, `CancelAtEnd`, `EndNow`, `PayAgain`, `CardPage`, `Invoices`, `PayBack`. What was paid back or is disputed is part of what `Subscription` answers.
 
 **Addresses:** `/o/{org}/admin/plan/…` for the pages, owners only; `POST /stripe/news` outside of any organization, read whole up to 1 MB, refused without Stripe's signature; it is not there when Stripe is not set up.
 
@@ -61,18 +61,18 @@ The service has not been released, so plans made by hand on a copy of phase 2 ge
 |---|---|---|
 | E1 | News comes twice, late, or in the wrong order | its id is noted, 200 is answered, and the organization is looked at. What the news says is never written down, only what Stripe says when asked |
 | E2 | News never comes | coming back from the payment page looks by itself, every few seconds for a minute; the nightly round looks at every subscription |
-| E3 | News that can't be worked on now | it stays noted as not looked at and is taken up every 45 seconds with what else is due. A 5xx is answered only when it could not even be noted |
+| E3 | News that can't be worked on now | it stays noted as not looked at and is taken up every 45 seconds with what else is due. Stripe is asked only for a reason, never on the clock but at night: it allows about 500 reads for each payment. A 5xx is answered only when it could not even be noted |
 | E4 | Two things ask for a look at one organization at once | one after another; the second one sees what the first wrote |
-| E5 | Two clicks, tabs or owners on "Go on to payment" | the same open payment page. Every request that makes or changes something carries a key of its own, made before the first try and kept, so a second try can't do it twice |
+| E5 | Two clicks, tabs or owners on "Go on to payment" | the same open payment page. Every request that makes or changes something carries a key of its own, so a second try can't do it twice. Stripe keeps a key and its answer, an error too, for a day: after an error what stands there is read first, and a new key is made only for what is missing |
 | E6 | Paid on a payment page although a subscription is there already | can't be opened; should it happen all the same, the later one is ended and paid back, and the service's owner is told |
 | E7 | Stripe is slow or away | 10 seconds, then `plan.pay.closed`. Pages that only show use the copy; the list of invoices says that it can't be shown now |
 | E8 | A bigger plan or an extra whose payment is refused | nothing begins and nothing is owed; the page says that the bank said no, and offers another card |
 | E9 | A smaller plan, a stopped extra, a cancelled plan | noted at Stripe for the end of the month; the copy names it as what comes next. "Keep" takes it back |
 | E10 | More forms or people come between choosing a smaller plan and its first day | it begins all the same; what is there stays and works, nothing new can be made (ORG-E10) |
-| E11 | A monthly payment fails | grace begins at that moment, 14 days. On day 7 it is tried again. At the end the subscription is ended at Stripe, its open invoice is closed, and the organization is on the first plan |
+| E11 | A monthly payment fails | grace begins at that moment, 14 days. On day 7 it is tried again, if the bank allows it: Stripe doesn't try a lost card twice. At the end the subscription is ended at Stripe, its open invoice is closed, and the organization is on the first plan |
 | E12 | A plan is changed in Stripe | its limits hold at once for all who have it. A new price holds for new customers; who pays already keeps the old one until they change, as Stripe does it |
 | E13 | A mistake in Stripe's settings | the whole new list is left aside and the last right one stays; one email to `CONTACT_EMAIL` for each new mistake; `plan check` shows it at once |
-| E14 | An organization has an exception | it counts on top of whatever is paid, as today |
+| E14 | An organization has an exception | each number it names holds in the place of what the plan and the extras give together, as today |
 | E15 | The number of emails is used | a notice is left out for good; a sending to a waitlist waits where it is; a confirmation of a sign-up is left out. Counted before sending, given back when it surely was not sent |
 | E16 | The number of emails can't be read or written | the email is owed and tried again, as with the plan today |
 | E17 | An owner leaves or is removed while they pay | the organization goes on paying with their card; the other owners see which one and can change it |
@@ -80,6 +80,17 @@ The service has not been released, so plans made by hand on a copy of phase 2 ge
 | E19 | A visitor sends to a form at that moment | thanked only if the message was kept before; else the page of a form that isn't there |
 | E20 | An export while messages come in | what was there when it began. It uses one place behind (ORG-E12), one export of an organization at a time and two of the service; too little room on the disk makes it fail before it starts |
 | E21 | The key is for Stripe's test mode and the news is not, or the other way round | refused, and said in the log |
+| E22 | A month turns before Stripe has charged for it, or while Stripe is away | what was paid goes on, with the new month's counts, until a look says otherwise. A smaller plan or an end that was noted before begins at 00:00 UTC by the copy alone |
+| E23 | Genuine news about something that isn't ours, or about an organization that is gone | 200, and nothing changes; a subscription that is still there for an organization that is gone is ended |
+| E24 | Stripe has a subscription of ours that the copy doesn't know (a restore, a stop right after paying) | the night also goes through Stripe's own list and looks at each organization it names |
+| E25 | A subscription was changed, ended or deleted at Stripe, by us or by the customer with Link | the next look writes down what Stripe says; one that is gone is the first plan, and nothing is deleted |
+| E26 | A payment page was opened before the 1st and is still open after it | it can't be paid any more; the owner chooses again and sees the new sum |
+| E27 | The days left cost less than the smallest sum Stripe takes | found out in T18; whatever it is, the page names the sum that is really taken today |
+| E28 | Only the payment for a change in the middle of the month was paid back in full | the organization is back on what it had paid before that change |
+| E29 | An owner chooses something else while a payment page is open | the open one is ended before a new one opens; if it was paid just then, no new one opens and the organization is looked at |
+| E30 | Several things are chosen for the end of the month | the last choice holds, and the page names what else is noted. While a month is unpaid only "Fix payment" and "Cancel" are open |
+| E31 | Stripe's settings are taken out while organizations pay | the service doesn't start and says why. A copy to try something on is started from a folder without subscriptions, as the guide says |
+| E32 | A payment is disputed | like a failed one, with words of its own: 14 days, then the first plan. A dispute that is won later brings nothing back by itself |
 
 ## 5. Risks
 
@@ -101,7 +112,7 @@ The service has not been released, so plans made by hand on a copy of phase 2 ge
 | What news is good for | only as a reason to look (https://docs.stripe.com/webhooks: no order, may come twice) | (default) |
 | Changing plan and extras | on our pages; Stripe's own page can't change a subscription with several products | (default) |
 | The day of payment | the 1st, like the counts. If Stripe as the seller can't do that: the day of the first payment, and the counts stay by calendar month | (default) |
-| Trying again after a failed payment | set in Stripe: once, after 7 days; the end after 14 days is ours | (default) |
+| Trying again after a failed payment | set in Stripe: once, after 7 days, then "leave it past due", and no emails of its own; the end after 14 days is ours. The guide says so, because the program can't check it | (default) |
 
 ## 7. Still open
 
