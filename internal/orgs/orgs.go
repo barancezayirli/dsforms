@@ -39,6 +39,9 @@ type Limits struct {
 
 	Most int           // at most for those in use as well; 0 is twice Open
 	Wait time.Duration // for a place when there are Most; 0 is 5 seconds
+	// Kept is how many connections of each stay while nobody asks; 0 is 1. Hundreds are
+	// open in the service, and each connection has a memory of its own.
+	Kept int
 }
 
 // Usual is what the service runs with (design, E12).
@@ -348,9 +351,7 @@ func (a *Orgs) ready(id, path string) (_ *Org, err error) {
 		return nil, err
 	}
 	s.DB().SetMaxOpenConns(a.o.Limits.Connections)
-	// One is kept, and another only for as long as two ask at once: hundreds are open, and
-	// each connection has a memory of its own.
-	s.DB().SetMaxIdleConns(1)
+	s.DB().SetMaxIdleConns(max(1, a.o.Limits.Kept))
 	org := &Org{ID: id, Store: s, Work: a.o.Work.Part()}
 	s.Work = org.Work
 	ready := false

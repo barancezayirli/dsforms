@@ -68,7 +68,7 @@ func onDisk(paths ...string) error {
 // command: one at a time, so that none stays open, with room for what is done beside the
 // one who writes.
 func organizationsOf(dir string, ids func() ([]string, error)) *orgs.Orgs {
-	return orgs.New(orgs.Options{Dir: dir, Limits: orgs.Limits{Open: 1, Most: 1, Idle: time.Hour, Connections: 3},
+	return orgs.New(orgs.Options{Dir: dir, Limits: orgs.Limits{Open: 1, Most: 1, Idle: time.Hour, Connections: 3, Kept: 3},
 		Work: new(underway.Work), IDs: ids})
 }
 
