@@ -130,7 +130,7 @@ test('T2-AC2, F5: the Go tests run in ten parts beside each other, and every tes
     const asked = await run('bash', ['-e', '-c', steps[0].run!.replace('${{ matrix.tests }}', () => part)], { cwd: scratch, env }).ended;
     expect(asked.code, asked.output).toBe(0);
     const args = asked.output.trim().split('\n');
-    const chosen = args.slice(args.indexOf('10m') + 1, args.indexOf('./...'));
+    const chosen = args.slice(args.indexOf('-timeout') + 2, args.indexOf('./...'));
     for (const arg of chosen.filter((it) => it !== '-v')) expect(arg, 'a part only chooses tests').toMatch(/^-(run|skip)=./);
 
     // Go itself says which of the names that is.
