@@ -8,12 +8,12 @@
 {{/* page-head: Title, Text, Accent (the end of the line, marked), Tag (an
      address or code beside the title), Name (what a person typed, after Text; bold, or not with Plain), Count (a tag in words beside it, with
      CountIcon before them, and CountBlue for what is under way), Back (an
-     address) */}}
+     address), Whole (a heading that is never cut) */}}
 {{define "page-head"}}
 <div class="page-head">
   {{with .Back}}<a class="btn btn-quiet btn-icon" href="{{.}}" aria-label="Back"><svg class="i"><use href="#ph-caret-left"/></svg></a>{{end}}
   <div>
-    <h1 dir="auto" title="{{.Title}}">{{breakable .Title}}</h1>
+    <h1 dir="auto" {{if .Whole}}class="whole" {{end}}title="{{.Title}}">{{breakable .Title}}</h1>
     {{with .Tag}}<span class="tag mono">{{.}}</span>{{end}}
     {{if .Count}}<span class="tag {{if .CountBlue}}tag-blue{{end}}">{{with .CountIcon}}<svg class="i" aria-hidden="true"><use href="#ph-{{.}}"/></svg>{{end}}{{.Count}}</span>{{end}}
     {{if .Text}}<p class="muted" dir="{{or .Dir "auto"}}">{{breakable .Text}}{{with .Name}} {{if $.Plain}}<bdi>{{breakable .}}</bdi>{{else}}<strong dir="auto">{{breakable .}}</strong>{{end}}{{end}}{{with .Accent}} · <strong class="number-accent">{{.}}</strong>{{end}}</p>{{end}}

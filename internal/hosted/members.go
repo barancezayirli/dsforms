@@ -382,7 +382,13 @@ func (o *Organization) removed(w http.ResponseWriter, r *http.Request, who strin
 
 // Remove takes a member out. One who is no member is done.
 func (o *Organization) Remove(w http.ResponseWriter, r *http.Request) {
-	gone := func(w http.ResponseWriter, r *http.Request) { o.removed(w, r, "The member", nil) }
+	gone := func(w http.ResponseWriter, r *http.Request) {
+		if handler.Unasked(r) { // a question writes nothing: who left is off the forms by the round
+			o.back(w, r, o.Root+"/admin/members", "success", "The member was removed.")
+			return
+		}
+		o.removed(w, r, "The member", nil)
+	}
 	one, owners, ok := o.member(w, r, gone)
 	if !ok {
 		return
@@ -397,15 +403,17 @@ func (o *Organization) Remove(w http.ResponseWriter, r *http.Request) {
 		o.Leave(w, r) // one's own removal is leaving
 		return
 	}
-	// Asked only of who may do it: the write refuses anybody else, and asks again.
-	if handler.Unasked(r) && mayChange(o.Can(r, roles.Owners), one) {
+	if handler.Unasked(r) {
+		if !mayChange(o.Can(r, roles.Owners), one) {
+			o.refusedChange(w, r, owners, service.ErrOwnersOnly)
+			return
+		}
 		organization, err := o.Main.Organization(o.ID)
 		if err != nil {
 			o.broke(w, err)
 			return
 		}
-		o.Render(w, "ask.html", handler.AskData{PageData: o.Shell(w, r, "Members", "members"),
-			Question: removing(organization.Name, one.Email, names), Below: "members/" + one.UserID + "/remove", Back: "members"})
+		o.ask(w, r, "Members", "members", handler.AskData{Question: removing(organization.Name, one.Email, names), Below: "members/" + one.UserID + "/remove", Back: "members"})
 		return
 	}
 	switch err := o.Main.RemoveMember(o.ID, one.UserID, user.ID); {

@@ -251,6 +251,29 @@ func (o *Organization) Rename(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+// ask answers a form that nobody was asked about with its question, on a page. Whoever
+// calls it has refused who may not, and writes nothing: a question never does.
+func (o *Organization) ask(w http.ResponseWriter, r *http.Request, title, active string, d handler.AskData) {
+	d.PageData = o.Shell(w, r, title, active)
+	o.Render(w, "ask.html", d)
+}
+
+// LedOnFrom is where leaving leads: the root of the organization that was used last, or ""
+// for who is in none, whose browser then drops what it kept. It is asked once somebody is
+// out, so what fails here the next page says.
+func (a *Accounts) LedOnFrom(w http.ResponseWriter, userID string) (root string) {
+	next, err := a.Store.LastUsed(userID)
+	switch {
+	case err == nil:
+		root, _ = urlsafe.Root(next)
+	case errors.Is(err, service.ErrNotFound):
+		handler.EmptyBrowser(w)
+	default:
+		log.Print(err)
+	}
+	return root
+}
+
 // Leave takes whoever asks out of the organization, and leads to another of theirs.
 func (o *Organization) Leave(w http.ResponseWriter, r *http.Request) {
 	user, _ := auth.UserFromContext(r.Context())
@@ -266,16 +289,18 @@ func (o *Organization) Leave(w http.ResponseWriter, r *http.Request) {
 	}
 	if handler.Unasked(r) {
 		_, me, owners, err := o.people(r)
-		if err != nil {
+		switch {
+		case errors.Is(err, service.ErrNotFound): // out a moment ago: nothing is left to ask, or to say
+			root := o.Accounts.LedOnFrom(w, user.ID)
+			http.Redirect(w, r, root+"/admin", http.StatusSeeOther)
+		case err != nil:
 			o.broke(w, err)
-			return
+		case me.Role == service.Owner && len(owners) == 1:
+			o.back(w, r, o.Root+"/admin/organization", "error", onlyOwner)
+		default:
+			o.ask(w, r, "Organization", "organization", handler.AskData{Question: leaving(organization.Name, names), Below: "organization/leave", Back: "organization"})
 		}
-		// The only owner is asked nothing: the write refuses them, in its own words.
-		if me.Role != service.Owner || len(owners) > 1 {
-			o.Render(w, "ask.html", handler.AskData{PageData: o.Shell(w, r, "Organization", "organization"),
-				Question: leaving(organization.Name, names), Below: "organization/leave", Back: "organization"})
-			return
-		}
+		return
 	}
 	switch err := o.Main.RemoveMember(o.ID, user.ID, user.ID); {
 	case errors.Is(err, service.ErrLastOwner):
@@ -288,16 +313,7 @@ func (o *Organization) Leave(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	kind, said := o.settle("Your", names)
-	// Out already: whatever fails from here, the next page says so.
-	root := ""
-	next, err := o.Main.LastUsed(user.ID)
-	if err == nil {
-		root, _ = urlsafe.Root(next)
-	} else if errors.Is(err, service.ErrNotFound) {
-		handler.EmptyBrowser(w) // they are in none now
-	} else {
-		log.Print(err)
-	}
+	root := o.Accounts.LedOnFrom(w, user.ID)
 	o.tell(w, root, kind, "You left "+handler.Isolate(organization.Name)+"."+said)
 	http.Redirect(w, r, root+"/admin", http.StatusSeeOther)
 }

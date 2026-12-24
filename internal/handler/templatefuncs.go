@@ -52,6 +52,7 @@ func TemplateFuncs() template.FuncMap {
 		"initial":          Initial,
 		"isolate":          isolate,
 		"breakable":        breakable,
+		"unmarked":         unmarked,
 		"breakBeforeAt":    breakBeforeAt,
 		// A listing row asks only whether to show a badge, so it gets the
 		// cheap answer from the same package that gives the detailed one.
@@ -105,6 +106,10 @@ func breakBeforeAt(address string) template.HTML {
 // attribute, such as the words of a question.
 // Signs of direction in the text are dropped, so that none reaches past it.
 func isolate(typed string) string { return "\u2068" + turns.ReplaceAllString(typed, "") + "\u2069" }
+
+// unmarked takes the marks of isolate out again, for where a text stands alone and no
+// sentence is around it: the title of a tab.
+func unmarked(text string) string { return turns.ReplaceAllString(text, "") }
 
 // Isolate is isolate for a sentence that is made in Go.
 func Isolate(typed string) string { return isolate(typed) }

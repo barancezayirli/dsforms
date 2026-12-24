@@ -49,6 +49,8 @@ type Store interface {
 	Organization(id string) (service.Organization, error)
 	HasFreeOne(userID string) (bool, error)
 	CreateOrganization(name, userID string) (service.Organization, error)
+	// LastUsed is where whoever leaves an organization is led.
+	LastUsed(userID string) (string, error)
 
 	LookAtInvite(secret string) (service.Invite, error)
 	InvitesTo(userID string) ([]service.Invite, error)

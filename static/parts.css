@@ -13,6 +13,7 @@
   min-width: 0; overflow: hidden; overflow-wrap: anywhere;
 }
 .page-head h1 { -webkit-line-clamp: 3; }
+.page-head h1.whole { -webkit-line-clamp: none; }
 .page-head p { min-width: 0; font-size: 14px; overflow-wrap: anywhere; }
 .page-head .tag { max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
 @media (max-width: 640px) {
@@ -99,6 +100,11 @@
   .list:not(.list-rows, .list-held) td[data-label] { padding-left: 92px; text-align: right; }
   .list:not(.list-rows, .list-held) td[data-label]::before { content: attr(data-label); float: left; width: 92px; margin-left: -92px; text-align: left; }
   .list:not(.list-rows, .list-held) td[data-label] .cluster { justify-content: flex-end; }
+  /* A choice stands beside its label and takes the rest of the line. */
+  .list:not(.list-rows, .list-held) td[data-label]:has(select) { display: flex; align-items: center; gap: 14px; padding-left: 0; }
+  .list:not(.list-rows, .list-held) td[data-label]:has(select)::before { float: none; width: auto; margin-left: 0; }
+  .list:not(.list-rows, .list-held) td[data-label] > :has(select) { flex: 1; min-width: 0; }
+  .list:not(.list-rows, .list-held) td[data-label] select { flex: 1; min-width: 0; }
 }
 
 /* — person — */

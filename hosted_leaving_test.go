@@ -76,6 +76,7 @@ func TestLeavingWhereOneIsNotLeadsWhereLeavingLeads(t *testing.T) { // ORG-AC14,
 	twice(mia).saysAll(t, "ORG-AC14 pressed twice, with another organization to go to", "You left "+acmeName+".")
 	twice(jon).saysAll(t, "ORG-AC14 pressed twice, with no other", "You left "+acmeName+".", nameIt)
 
+	must(t, ben.get(ben.root+"/admin"), http.StatusOK) // that he was here is kept too
 	h.settled()
 	kept := dbfail.Keep(t, h.main.DB())
 	for who, tc := range map[string]struct {

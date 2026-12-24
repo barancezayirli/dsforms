@@ -448,6 +448,13 @@ func (h *hosting) members(next http.Handler) http.Handler {
 		if err == nil {
 			who, err = inOrganization{h.main, id}.Who(userID)
 			if errors.Is(err, service.ErrNotFound) {
+				// Leaving, pressed twice or by who was never in, leads on as leaving does, and says
+				// nothing: one that is there and one that never was are answered alike.
+				if r.Method == http.MethodPost && r.URL.Path == root+"/admin/organization/leave" {
+					root := h.accounts.LedOnFrom(w, userID) // of another one, or none
+					http.Redirect(w, r, root+"/admin", http.StatusSeeOther)
+					return
+				}
 				h.notThere(w, r)
 				return
 			}
