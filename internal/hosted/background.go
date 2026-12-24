@@ -97,13 +97,40 @@ type Background struct {
 	sending map[string]bool                // that have emails to send now
 	failed  map[string]string              // what the log said last of each that fails
 
-	// notes is held while the note of an email is read, and while a call of Queue is
-	// counted, so that no note is taken whose email is still on its way into the queue.
-	// It is a channel of one, and not a sync.Mutex: whoever holds it reads the database,
-	// which can sleep, and a test's clock goes on only past those who wait on a channel.
-	notes    chan struct{}
-	queueing map[string]int // calls of Queue that are under way
+	// notes is what is known of the note of each organization's emails to waitlists.
+	notes map[string]*mailNote
 }
+
+// mailNote is what a Background knows of the note that the main database has of an
+// organization's emails.
+type mailNote struct {
+	// held is had while the note is read and while a call of Queue is counted, so that
+	// the two are seen as one: no note is taken whose email is still on its way into the
+	// queue, and none is said to be missing while one is being made. Both are of one
+	// organization, so none waits for another. It is a channel of one, and not a
+	// sync.Mutex: whoever holds it reads the database, which can sleep, and a test's clock
+	// goes on only past those who wait on a channel.
+	held     chan struct{}
+	queueing int // calls of Queue that are under way
+	// none says that the main database has no note. Only Queue makes one, so until
+	// the next of its calls there is nothing to ask.
+	none bool
+}
+
+// noteOf is the mailNote of an organization, held: whoever asks for it lets go of it.
+func (b *Background) noteOf(organization string) *mailNote {
+	b.mu.Lock()
+	of := b.notes[organization]
+	if of == nil {
+		of = &mailNote{held: make(chan struct{}, 1)}
+		b.notes[organization] = of
+	}
+	b.mu.Unlock()
+	of.held <- struct{}{}
+	return of
+}
+
+func (n *mailNote) letGo() { <-n.held }
 
 // NewBackground begins nothing yet.
 func NewBackground(o BackgroundOptions) *Background {
@@ -115,7 +142,7 @@ func NewBackground(o BackgroundOptions) *Background {
 	}
 	b := &Background{now: func() time.Time { return o.Now().UTC() }, turns: broadcaster.NewTurns(o.AtOnce),
 		freed: make(chan struct{}, 1), senders: map[string]*broadcaster.Worker{}, sending: map[string]bool{}, failed: map[string]string{},
-		queueing: map[string]int{}, looking: map[string]bool{}, notes: make(chan struct{}, 1),
+		looking: map[string]bool{}, notes: map[string]*mailNote{},
 		notices: broadcaster.NewTurns(min(o.AtOnce, max(1, o.Orgs.Limit()/2)))}
 	// Without a mail server a night does none of the work of it.
 	if o.Accounts != nil {
@@ -709,6 +736,10 @@ func (b *Background) StartSender(o *orgs.Org, w *broadcaster.Worker) {
 	b.mu.Lock()
 	b.senders[id] = w
 	b.mu.Unlock()
+	// A newly started one asks once, whatever was known before.
+	of := b.noteOf(id)
+	of.none = false
+	of.letGo()
 	o.Work.AtStop("", func() {
 		b.mu.Lock()
 		defer b.mu.Unlock()
@@ -730,15 +761,10 @@ type noting struct {
 }
 
 func (n noting) NextPendingDeliveries(limit int) ([]store.Delivery, error) {
-	// The note is read first: one that is made from here on is another, and stays. One
-	// that was read while an email is being queued may be that email's, and stays too.
-	n.b.notes <- struct{}{}
-	note, noted, noteErr := n.b.o.Main.MailNote(n.organization)
-	noted = noted && n.b.queueing[n.organization] == 0
-	<-n.b.notes
-	if noteErr != nil {
-		log.Printf("organization %s: %v", n.organization, noteErr)
-	}
+	// The note is read before the organization's own rows: one that is made from here
+	// on is another, and stays. One that was read while an email is being queued may be
+	// that email's, and stays too.
+	note, noted := n.b.readNote(n.organization)
 	all, err := n.Store.NextPendingDeliveries(limit)
 	switch {
 	case err != nil:
@@ -754,6 +780,23 @@ func (n noting) NextPendingDeliveries(limit int) ([]store.Delivery, error) {
 		n.b.nothingLeft(n.organization, note, noted)
 	}
 	return all, err
+}
+
+// readNote is the note of an organization, where there is one that may be taken. The main
+// database is not asked where it is known to have none.
+func (b *Background) readNote(organization string) (note service.DueMail, mayTake bool) {
+	of := b.noteOf(organization)
+	defer of.letGo()
+	if of.none {
+		return note, false
+	}
+	note, found, err := b.o.Main.MailNote(organization)
+	if err != nil {
+		log.Printf("organization %s: %v", organization, err)
+		return note, false
+	}
+	of.none = !found && of.queueing == 0
+	return note, found && of.queueing == 0
 }
 
 // nothingLeft takes the note of an organization that has sent all it had, where there is
@@ -787,9 +830,10 @@ func (b *Background) release(organization string) {
 // open. Without the note nothing is put there. The error is why it is not queued.
 func (b *Background) Queue(organization string, queue func() error) error {
 	count := func(under int) {
-		b.notes <- struct{}{}
-		defer func() { <-b.notes }()
-		b.queueing[organization] += under
+		of := b.noteOf(organization)
+		defer of.letGo()
+		of.queueing += under
+		of.none = false
 	}
 	count(1)
 	defer count(-1)
