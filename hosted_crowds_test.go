@@ -1,0 +1,373 @@
+package main
+
+import (
+	"fmt"
+	"math/rand/v2"
+	"net/http"
+	"net/url"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"syscall"
+	"testing"
+	"time"
+
+	"github.com/barancezayirli/formward/internal/postbox"
+)
+
+// Many organizations on the built program (T15 of phase 2, ORG-AC30, design E12 and E13): each
+// test once with a few, for every task, and once with 3,000 and the limits of a release. The
+// driver is in hosted_crowd_test.go.
+
+func aSeed() uint64 { return rand.Uint64N(1_000_000) }
+
+func each(n int) func(int) bool { return func(i int) bool { return i < n } }
+
+func allPlain(int) string { return plain }
+
+// TestAFewOrganizationsAreAskedAtOnce and the slow one: random requests to more organizations
+// than may be open, and then as many posts that are sent slowly as hold more open than ever may
+// be.
+func TestAFewOrganizationsAreAskedAtOnce(t *testing.T) { // ORG-AC30, E12
+	t.Parallel()
+	areAskedAtOnce(t, little)
+}
+
+func TestSlow_ThreeThousandOrganizationsAreAskedAtOnce(t *testing.T) { // ORG-AC30, E12
+	areAskedAtOnce(t, usual)
+}
+
+func areAskedAtOnce(t *testing.T, z size) {
+	c := z.crowdOf(t, allPlain)
+	box := postbox.Open(t)
+	c.mailing(box)
+	c.starts(t)
+	most := c.watched(t)
+	c.rush(t, aSeed(), c.anyOf, each(z.each))()
+	if full, _ := c.saysNoTrouble(t, "random requests"); full > 0 {
+		t.Errorf("E12 with %d at once %d were told to come again, want none: %d may be open for visitors", z.atOnce, full, z.most)
+	}
+	c.comesDown(t, "after the traffic")
+	most().isWithin(t, z.usually, fmt.Sprintf("with %d at once", z.atOnce))
+
+	// Others come as the slow ones end, and go on. They are fewer than may be open, so it goes
+	// back to that number, and does not wait for them to go.
+	var over atomic.Bool
+	var others func()
+	c.isHeldOpen(t, func() { others = c.rush(t, aSeed(), c.anyOf, func(int) bool { return !over.Load() }) })
+	c.comesDown(t, fmt.Sprintf("while %d visitors go on after the slow posts", z.atOnce))
+	over.Store(true)
+	others()
+	c.saysNoTrouble(t, "after the slow posts")
+	c.stops(t, c.site, syscall.SIGTERM)
+	c.ends(t)
+	c.keptItsWord(t, false)
+}
+
+// isHeldOpen has a tenth more visitors begin a post than databases may ever be open, each to an
+// organization of its own. The most that may be get in, the others are told to come again, and
+// once those who are in send the rest each is thanked. meanwhile is called right before that.
+func (c *crowd) isHeldOpen(t *testing.T, meanwhile func()) {
+	t.Helper()
+	type slow struct {
+		*begun
+		to     *crowded
+		words  string
+		in     bool
+		waited time.Duration
+	}
+	all := make([]*slow, c.most+c.most/10)
+	for n := range all {
+		it := &slow{to: c.all[n], words: fmt.Sprintf("said slowly %d", n)}
+		it.begun = asks(t, c.site, "/f/"+it.to.mark+"-f2", urlencoded, url.Values{"message": {it.words}}.Encode(),
+			"X-Forwarded-For: "+c.address(), "Connection: close", "Expect: 100-continue")
+		c.sent[it.words] = it.to
+		all[n] = it
+	}
+	together := func(do func(*slow)) {
+		var wait sync.WaitGroup
+		for _, it := range all {
+			wait.Go(func() { do(it) })
+		}
+		wait.Wait()
+	}
+	began := time.Now()
+	together(func(it *slow) {
+		// That the program asks for the body is that the database is open for it.
+		status, said, err := it.hears(hangs)
+		it.waited = time.Since(began)
+		switch {
+		case err == nil && status == http.StatusContinue:
+			it.in = true
+			it.sendsHalf(t)
+		case err == nil && status == http.StatusServiceUnavailable:
+			c.notes(func() { c.refused[it.words] = true })
+		default:
+			c.wrong("a slow post to %s is answered %d %q, %v after %v", it.to.mark, status, said, err, it.waited)
+		}
+	})
+	var in, out []*slow
+	var longest time.Duration
+	for _, it := range all {
+		if longest = max(longest, it.waited); it.in {
+			in = append(in, it)
+		} else {
+			out = append(out, it)
+		}
+	}
+	u, err := c.uses()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Logf("%d slow posts got in and %d were refused, the longest wait %v", len(in), len(out), longest)
+	u.isWithin(t, c.atMost, "with as many held open as may be")
+	if len(in) != c.most || u.open != c.most {
+		t.Errorf("E12 %d slow posts got in and %d databases are open, want %d of both", len(in), u.open, c.most)
+	}
+
+	// One that is open answers meanwhile, and whoever comes for another is told in a page.
+	client := &http.Client{Timeout: hangs, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	if len(in) > 0 && len(out) > 0 {
+		words := "said to one that is open"
+		c.sent[words] = in[0].to
+		person := map[string]string{"Accept": "text/html"}
+		if a := c.asks(client, "POST", "/f/"+in[0].to.mark+"-f1", url.Values{"message": {words}}, person); a.status != http.StatusFound {
+			t.Errorf("ORG-AC30 with as many open as may be, one that is open answers %d %.200q, %v", a.status, a.body, a.err)
+		}
+		c.thanked[words] = true
+		if a := c.asks(client, "POST", "/f/"+out[0].to.mark+"-f1", url.Values{"message": {"said in vain"}}, person); a.status != http.StatusServiceUnavailable ||
+			a.again == "" || !strings.Contains(a.body, "try again") {
+			t.Errorf("E12 with as many open as may be, another is answered %d %.200q (Retry-After %q), %v; want that they try again", a.status, a.body, a.again, a.err)
+		}
+	}
+	meanwhile()
+	together(func(it *slow) {
+		if !it.in {
+			return
+		}
+		it.sendsTheRest(t)
+		if status, said, err := it.hears(hangs); status != http.StatusOK {
+			c.wrong("the rest of a slow post to %s is answered %d %q, %v", it.to.mark, status, said, err)
+			return
+		}
+		c.notes(func() { c.thanked[it.words] = true })
+	})
+}
+
+// TestAFewOrganizationsThroughAStopAndAKill and the slow one: the program is stopped while
+// visitors write, started again and killed, and after the next round everything is there.
+func TestAFewOrganizationsThroughAStopAndAKill(t *testing.T) { // ORG-AC30, ORG-AC27, E13
+	t.Parallel()
+	throughAStopAndAKill(t, little)
+}
+
+func TestSlow_ThreeThousandOrganizationsThroughAStopAndAKill(t *testing.T) { // ORG-AC30, ORG-AC27, E13
+	throughAStopAndAKill(t, usual)
+}
+
+func throughAStopAndAKill(t *testing.T, z size) {
+	c := z.crowdOf(t, allPlain)
+	c.mailing(postbox.Open(t))
+	always := func(int) bool { return true }
+	enough := 10 * z.atOnce
+	writes := func(what string, end func()) {
+		t.Helper()
+		before := c.stored()
+		c.starts(t)
+		wait := c.rush(t, aSeed(), c.anyOf, always)
+		c.until(t, fmt.Sprintf("%d more to be thanked", enough), func() (bool, string) {
+			n := c.stored() - before
+			return n >= enough, fmt.Sprint(n)
+		})
+		end()
+		wait()
+		c.saysNoTrouble(t, what)
+	}
+	writes("until the stop", func() {
+		c.stops(t, c.site, syscall.SIGTERM)
+		c.ends(t)
+	})
+	c.closedAll(t)
+	writes("until the kill", func() { c.stop() }) // that of the program as it runs now
+
+	c.owesARound(t)
+	c.starts(t)
+	wait := c.rush(t, aSeed(), c.anyOf, each(z.each/5))
+	c.roundIsDone(t)
+	wait()
+	c.saysNoTrouble(t, "beside the round after the kill")
+	c.stops(t, c.site, syscall.SIGTERM)
+	c.ends(t)
+	c.keptItsWord(t, true)
+}
+
+// TestANightInWhichSomeAreOverTheirLimit and the slow one: a third of all organizations have
+// messages that wait and no more room, another third have room by now. Each owner of the first is
+// told once, each message of the second is let in and told of once, the two take turns, and a
+// visitor waits no longer than at a service that has no night at the same moment.
+func TestANightInWhichSomeAreOverTheirLimit(t *testing.T) { // ORG-AC30, ORG-AC24, ORG-AC20, E12
+	t.Parallel()
+	aNight(t, little)
+}
+
+func TestSlow_ANightInWhichAThousandAreOverTheirLimit(t *testing.T) { // ORG-AC30, ORG-AC24, ORG-AC20, E12
+	aNight(t, usual)
+}
+
+func aNight(t *testing.T, z size) {
+	z.atOnce /= 2 // at each of the two services
+	kinds := func(n int) string { return []string{over, owed, plain}[n%3] }
+	c := z.crowdOf(t, kinds)
+	// A mail server that takes its time, so that what is to be told of piles up.
+	box := postbox.Open(t, &postbox.Box{Answer: func(postbox.Mail) string { <-time.After(50 * time.Millisecond); return "" }})
+	c.mailing(box)
+	c.besideARound(t, z.crowdOf(t, kinds))
+
+	third := z.many / 3
+	c.within(t, "every owner and every message to be told of", func() (bool, string) {
+		owners, notices := toldOf(box)
+		return len(owners) >= third && len(notices) >= third, fmt.Sprintf("%d owners, %d messages", len(owners), len(notices))
+	})
+	takesTurns(t, box)
+	c.stops(t, c.site, syscall.SIGTERM)
+	c.ends(t)
+
+	// Another night, in which nothing is new.
+	c.owesARound(t)
+	c.starts(t)
+	c.roundIsDone(t)
+	c.stops(t, c.site, syscall.SIGTERM)
+	c.ends(t)
+	c.toldOnce(t, box)
+	c.keptItsWord(t, true)
+}
+
+// toldOf is where, among all emails that arrived, those about a limit are and those about a
+// message that waited until the night.
+func toldOf(box *postbox.Box) (owners, notices []int) {
+	for n, m := range box.Got() {
+		switch {
+		case strings.HasSuffix(m.To[0], "@people.example"):
+			owners = append(owners, n)
+		case strings.Contains(m.Raw, lateWords):
+			notices = append(notices, n)
+		}
+	}
+	return owners, notices
+}
+
+// takesTurns fails when either of the two had to wait for the other: when the first half of the
+// one was sent, a tenth of the other was too.
+func takesTurns(t *testing.T, box *postbox.Box) {
+	t.Helper()
+	owners, notices := toldOf(box)
+	before := func(of []int, at int) (n int) {
+		for _, one := range of {
+			if one < at {
+				n++
+			}
+		}
+		return n
+	}
+	half := len(owners) / 2
+	if n := before(notices, owners[half]); n < len(notices)/10 {
+		t.Errorf("ORG-AC30 when half of the owners were told, only %d of %d messages were told of", n, len(notices))
+	}
+	if n := before(owners, notices[len(notices)/2]); n < len(owners)/10 {
+		t.Errorf("ORG-AC30 when half of the messages were told of, only %d of %d owners were told", n, len(owners))
+	}
+}
+
+// toldOnce fails unless each owner of one over its limit got one email about it, and each that
+// had room one about its message, and nobody else either.
+func (c *crowd) toldOnce(t *testing.T, box *postbox.Box) {
+	t.Helper()
+	got := map[string]int{}
+	for _, m := range box.Got() {
+		if strings.HasSuffix(m.To[0], "@people.example") || strings.Contains(m.Raw, lateWords) {
+			got[m.To[0]]++
+		}
+	}
+	var bad []string
+	for _, it := range c.all {
+		want := map[string][2]int{plain: {0, 0}, over: {1, 0}, owed: {0, 1}}[it.kind]
+		if have := [2]int{got[it.owner], got[it.mark+"@tells.example"]}; have != want {
+			bad = append(bad, fmt.Sprintf("%s, which is %q: %d emails about the limit and %d about its message, want %d and %d", it.mark, it.kind, have[0], have[1], want[0], want[1]))
+		}
+	}
+	few(t, "ORG-AC24 after two nights", bad)
+}
+
+// besideARound has visitors ask this service, which goes through all of its organizations
+// meanwhile, and at the same moment as many ask another one like it, which has no round. Most
+// come to the same ones, as in life: whoever comes to one that is closed waits for a place with
+// the round, and with a hundred of them at any moment it would get one place in a hundred. It
+// returns when the round is done: this one still runs, and the other has ended.
+func (c *crowd) besideARound(t *testing.T, other *crowd) {
+	t.Helper()
+	other.mailing(postbox.Open(t))
+	c.owesARound(t)
+	c.starts(t)
+	other.starts(t)
+	most := c.watched(t)
+	var over atomic.Bool
+	seed := aSeed()
+	until := func(int) bool { return !over.Load() }
+	here, there := c.rush(t, seed, c.mostlyKnown, until), other.rush(t, seed, other.mostlyKnown, until)
+	c.roundIsDone(t)
+	over.Store(true)
+	here()
+	there()
+	u := most()
+	u.isWithin(t, c.usually, "beside the round")
+	if u.open > c.open {
+		t.Errorf("E12 in a round %d databases were open at once, those being closed among them, want at most %d", u.open, c.open)
+	}
+	full, waits := c.saysNoTrouble(t, "beside the round")
+	fullThere, waitsThere := other.saysNoTrouble(t, "at the same moment with no round")
+	if full > 0 || fullThere > 0 {
+		t.Errorf("E12 beside a round %d were told to come again, and without one %d, want none", full, fullThere)
+	}
+	noLonger(t, waits, waitsThere)
+	other.stops(t, other.site, syscall.SIGTERM)
+	other.ends(t)
+	other.keptItsWord(t, false)
+}
+
+// noLonger fails when visitors waited clearly longer than those of the same moment who had
+// nothing else beside them.
+func noLonger(t *testing.T, waits, than []time.Duration) {
+	t.Helper()
+	const more = 250 * time.Millisecond
+	for _, part := range []int{50, 95} {
+		if here, there := waits[len(waits)*part/100], than[len(than)*part/100]; here > 2*there+more {
+			t.Errorf("ORG-AC30 beside a round %d of 100 visitors were answered within %v, and without one within %v", part, here, there)
+		}
+	}
+}
+
+// TestARoundWhileVisitorsWriteOnASlowDisk and the slow one: closing a database is what takes
+// long there, and what is being closed is open still.
+func TestARoundWhileVisitorsWriteOnASlowDisk(t *testing.T) { // ORG-AC30, E12
+	t.Parallel()
+	z := little
+	z.as = &build{name: "little-slow-disk", set: map[string]string{"open": "5", "most": "10", "placeWithin": "1s", "stopWithin": "1m", "slowToClose": "20ms"}}
+	onASlowDisk(t, z)
+}
+
+func TestSlow_ARoundThroughThreeThousandOnASlowDisk(t *testing.T) { // ORG-AC30, E12
+	z := usual
+	z.usually.memory = 0 // it is no release, and watched for races where the tests are
+	z.as = &build{name: "slow-disk", set: map[string]string{"stopWithin": "1m", "slowToClose": "20ms"}}
+	onASlowDisk(t, z)
+}
+
+func onASlowDisk(t *testing.T, z size) {
+	z.atOnce /= 2
+	c := z.crowdOf(t, allPlain)
+	c.mailing(postbox.Open(t))
+	c.besideARound(t, z.crowdOf(t, allPlain))
+	c.stops(t, c.site, syscall.SIGTERM)
+	c.ends(t)
+	c.keptItsWord(t, true)
+}

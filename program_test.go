@@ -5,15 +5,18 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 
+	"github.com/barancezayirli/formward/internal/dbfail"
+	"github.com/barancezayirli/formward/internal/orgs"
 	"github.com/barancezayirli/formward/internal/ownprocess"
 )
 
 // programSet makes this test binary the program. It holds the variables of package main
-// that a test wants otherwise: "stopWithin=1m postWithin=2s". programCounts is the folder
-// for what go test -cover counts.
+// that a test wants otherwise: "stopWithin=1m postWithin=2s", how many databases may be open
+// and how long a visitor waits for a place, and how slow its disk is. programCounts is the folder for what go test -cover counts.
 const (
 	programSet    = "FORMWARD_TEST_PROGRAM"
 	programCounts = "FORMWARD_TEST_PROGRAM_COUNTS"
@@ -48,12 +51,25 @@ func (b *build) ofTheseTests(t *testing.T, path string) {
 func beTheProgram(m *testing.M, set string) {
 	may := map[string]*string{"stopWithin": &stopWithin, "headersWithin": &headersWithin, "idleWithin": &idleWithin,
 		"postWithin": &postWithin, "pieceWithin": &pieceWithin, "recordWithin": &recordWithin}
+	numbers := map[string]*int{"open": &orgs.Usual.Open, "most": &orgs.Usual.Most}
 	for _, one := range strings.Fields(set) {
 		name, value, _ := strings.Cut(one, "=")
-		if may[name] == nil {
+		switch {
+		case may[name] != nil:
+			*may[name] = value
+		case numbers[name] != nil:
+			n, err := strconv.Atoi(value)
+			if err != nil {
+				panic(err)
+			}
+			*numbers[name] = n
+		case name == "placeWithin":
+			orgs.Usual.Wait = howLong(value)
+		case name == "slowToClose": // the disk, and no variable of the program
+			dbfail.SlowToClose(howLong(value))
+		default:
 			panic("no variable of the program: " + name)
 		}
-		*may[name] = value
 	}
 	main()
 	if dir := os.Getenv(programCounts); dir != "" {
