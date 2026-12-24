@@ -348,6 +348,7 @@ func TestNothingIsPromisedThatWasNotDone(t *testing.T) { // ORG-AC7, ORG-AC34
 	form := must(t, h.browser().get("/signup"), http.StatusOK)
 	kept := dbfail.Keep(t, h.main.DB())
 	q := dbfail.Watch(t, h.main.DB())
+	q.WithWhatIsLeft() // the email is written and sent beside the answer
 	for _, email := range []string{unknown, known} {
 		var v *visitor
 		var first answer

@@ -258,6 +258,7 @@ func thanksNobodyInTrouble(t *testing.T, to place, table string, each func(q *db
 		before = now
 	}
 	q := dbfail.Watch(t, h.main.DB())
+	q.WithWhatIsLeft() // whoever comes first waits until the organization's database is opened
 	each(q, do, check)
 	before = h.has(h.box, table, "zz-trouble") - len(got)
 	check("with all well")

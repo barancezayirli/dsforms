@@ -225,7 +225,6 @@ func TestAnAddressThatCanNotBeLookedUpIsNotGuessed(t *testing.T) { // ORG-AC31, 
 			ada, token := h.as(h.ada, h.acme), h.token(h.ada, h.acme)
 			h.sendsNoMore(h.acme)
 			main := dbfail.Watch(t, h.main.DB())
-			main.OfTheRequestAlone() // the use of a token is noted beside its request
 			status := http.StatusOK
 			var body, words string
 			said := 0 // how often it is shown, and says that it can't say
