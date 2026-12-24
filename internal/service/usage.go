@@ -59,3 +59,22 @@ func (m *Main) Usage(organization string) (plan.Usage, error) {
 	}
 	return u, nil
 }
+
+// Forms is how many forms an organization has, as Usage counts them.
+func (m *Main) Forms(organization string) (n int, err error) {
+	err = m.db.QueryRow("SELECT COUNT(*) FROM addresses WHERE organization_id = ? AND kind = ? AND gone = 0", organization, AForm).Scan(&n)
+	if err != nil {
+		return 0, fmt.Errorf("forms of organization %q: %w", organization, err)
+	}
+	return n, nil
+}
+
+// People is how many people an organization has, with the invites that wait, as Usage
+// counts them.
+func (m *Main) People(organization string) (int, error) {
+	n, err := m.people(m.db.QueryRow, organization, "")
+	if err != nil {
+		return 0, fmt.Errorf("people of organization %q: %w", organization, err)
+	}
+	return n, nil
+}

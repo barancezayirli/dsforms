@@ -8,8 +8,10 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/barancezayirli/formward/internal/access"
+	"github.com/barancezayirli/formward/internal/plan"
 	"github.com/barancezayirli/formward/internal/sender"
 	"github.com/barancezayirli/formward/internal/store"
 	"github.com/go-chi/chi/v5"
@@ -20,6 +22,7 @@ import (
 
 // formDetailData holds the data passed to form_detail.html.
 type formDetailData struct {
+	CameIn map[string]any
 	PageData
 	Form          store.Form
 	Submissions   []store.Submission
@@ -30,14 +33,10 @@ type formDetailData struct {
 	HeldCount     int
 	HeldUnknown   bool
 	Pager         Pagination
-	// Waiting is how many of the form's wait for room in a month. Nothing else is said
-	// of them.
-	Waiting int
-}
-
-// WaitingLine says how many wait, or "" when none do.
-func (d formDetailData) WaitingLine() string {
-	return waitingLine(d.Waiting, "message", "messages")
+	// Box says how many of the form's wait for room, and WaitingDays by day. Nothing else
+	// is said of them.
+	Box         map[string]any
+	WaitingDays []WaitingRow
 }
 
 // Total is what stands as the number of messages.
@@ -218,8 +217,6 @@ func (h *AdminHandler) FormDetail(w http.ResponseWriter, r *http.Request) {
 	if waitingErr != nil {
 		log.Printf("admin: waiting for %s: %v", formID, waitingErr)
 	}
-	waiting := waitingOf(days, formID, "")
-
 	data := formDetailData{
 		PageData:      h.Shell(w, r, form.Name, "forms"),
 		Form:          form,
@@ -231,9 +228,27 @@ func (h *AdminHandler) FormDetail(w http.ResponseWriter, r *http.Request) {
 		HeldCount:     held,
 		HeldUnknown:   heldErr != nil,
 		Pager:         pager,
-		Waiting:       waiting,
+		WaitingDays:   h.waitingRows(days),
 	}
-	data.Degraded = data.Degraded || totalErr != nil || unreadErr != nil || heldErr != nil || waitingErr != nil
+	// Both ask the address only where there is something to say of the emails.
+	mails := func(may plan.InForce) bool {
+		// Whoever may not see the form's address reads none, so it is read here.
+		kept, err := h.Store.GetForm(formID)
+		data.Degraded = logged("admin: the address of "+formID, err) || data.Degraded
+		return may.Notices && kept.EmailTo != ""
+	}
+	box, whole := h.waits(r, h.Store.Tally, days, mails)
+	data.Box = box
+	data.Degraded = data.Degraded || !whole || totalErr != nil || unreadErr != nil || heldErr != nil || waitingErr != nil
+	missed := func() bool {
+		may, err := h.Plan.InForce()
+		data.Degraded = logged("admin: what is in force for "+formID, err) || data.Degraded
+		return err == nil && mails(may)
+	}
+	came, read := h.cameIn(r, formID, "", missed, func(user string, since func() (time.Time, error), now time.Time) (store.CameIn, error) {
+		return h.Store.TellCameIn(formID, "", user, since, now)
+	})
+	data.CameIn, data.Degraded = came, data.Degraded || !read
 	h.Render(w, "form_detail.html", data)
 }
 

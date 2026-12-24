@@ -14,6 +14,8 @@
 {{- end}}
 
 {{define "content"}}
+{{- with .CameIn}}
+{{template "notice" .}}{{end}}
 <div class="split inbox-head">
   {{template "page-head" (dict "Title" .Form.Name "Tag" (print "/f/" .Form.ID))}}
   <form method="POST" action="{{$.Root}}/admin/forms/{{.Form.ID}}/read-all">
@@ -25,9 +27,28 @@
   {{template "number" (dict "Label" "Total" "Value" .Total "Sub" "all time")}}
   {{template "number" (dict "Label" "Unread" "Value" .Unread "Sub" .UnreadLine "Accent" (and .UnreadCount (not .UnreadUnknown)))}}
   {{template "number" (dict "Label" "Held" "Value" .Held "Sub" .HeldLine "Link" .HeldLink)}}
-</div>{{with .WaitingLine}}
+</div>{{with .Box}}
 
-{{template "notice" (dict "Kind" "info" "Icon" "clock" "Text" .)}}{{end}}
+{{template "notice" .}}{{end}}{{if .WaitingDays}}
+
+<div class="card">
+  <div class="list-wrap">
+    <table class="list">
+      <thead>
+        <tr><th>Came on</th><th>How many</th><th>Kept until</th></tr>
+      </thead>
+      <tbody>
+        {{range .WaitingDays}}
+        <tr>
+          <td><strong>{{.Came}}</strong></td>
+          <td data-label="How many">{{.Many}}</td>
+          <td data-label="Kept until">{{.Until}}{{with .Soon}} <span class="tag tag-sm tag-blue">{{.}}</span>{{end}}</td>
+        </tr>
+        {{end}}
+      </tbody>
+    </table>
+  </div>
+</div>{{end}}
 
 {{if or .Submissions .TotalUnknown}}
 {{- if .Can "delete"}}

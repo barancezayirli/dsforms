@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/barancezayirli/formward/internal/access"
 	"github.com/barancezayirli/formward/internal/sqlfile"
 )
 
@@ -195,6 +196,49 @@ func TestAPieceCostsTheSameHoweverManyWait(t *testing.T) { // ORG-AC20, ORG-AC30
 			}
 		})
 	}
+}
+
+// TestHowManyWaitIsReadByAnIndex: each page that says it asks, so what that costs depends on
+// how many wait, and not on how many are in the inbox or on a list. For one form it is not that
+// of the others either. An install, where nothing waits, has no index for it that is new.
+func TestHowManyWaitIsReadByAnIndex(t *testing.T) { // ORG-AC20, ORG-AC29, ORG-AC30
+	t.Parallel()
+	b, path := inFile(t)
+	b.must(second(b.TakeSubmission(b.typed("m", "f1"), b.limits(0, 0))))
+	b.must(second(b.TakeEntry(b.person("s", "w1"), b.limits(0, 0))))
+	for what, tc := range map[string]struct {
+		of   access.FormScope
+		want map[string]string // how each table is read
+	}{
+		"all of them": {access.AllForms(), map[string]string{"submissions": `^SEARCH submissions .*is_held=\?|^(?:SCAN|SEARCH) submissions .*idx_submissions_waiting`,
+			"waitlist_entries": `^(?:SCAN|SEARCH) waitlist_entries .*idx_waitlist_entries_waiting`}},
+		"one form": {access.OnlyForms([]string{"f1"}), map[string]string{"submissions": `^SEARCH submissions .*form_id=\? AND is_held=\?`}},
+	} {
+		w, asks := b.working(path)
+		if days, err := w.Waiting(tc.of); err != nil || len(days) != len(tc.want) {
+			t.Fatalf("%s: %d days, %v; want %d", what, len(days), err, len(tc.want))
+		}
+		read := map[string]bool{}
+		for _, q := range asks.asked {
+			for _, step := range b.steps(q) {
+				m := regexp.MustCompile(`^(?:SCAN|SEARCH) (submissions|waitlist_entries)\b`).FindStringSubmatch(step)
+				if m == nil {
+					continue
+				}
+				read[m[1]] = true
+				if tc.want[m[1]] == "" || !regexp.MustCompile(tc.want[m[1]]).MatchString(step) {
+					t.Errorf("ORG-AC30 how many wait of %s: %q goes through more than those that wait", what, step)
+				}
+			}
+		}
+		if len(read) != len(tc.want) {
+			t.Errorf("of %s the tables %v were read, so this looks at little", what, read)
+		}
+	}
+	b.want("ORG-AC29 the indexes of the two tables", value(t, b.Store, `SELECT group_concat(name, ' ') FROM (SELECT name FROM sqlite_master
+		WHERE type = 'index' AND tbl_name IN ('submissions', 'waitlist_entries') AND name NOT LIKE 'sqlite_%' ORDER BY name)`),
+		"idx_submissions_created_at idx_submissions_form_held idx_submissions_form_id idx_submissions_held idx_submissions_read idx_submissions_waiting "+
+			"idx_waitlist_entries_email idx_waitlist_entries_waiting idx_waitlist_entries_waitlist_id")
 }
 
 // clones makes so many more of one row, a second later each.

@@ -101,7 +101,8 @@ func newTeam(t *testing.T) *team {
 				}
 			}
 			ctx := roles.With(auth.WithUser(r.Context(), user), roles.As(roles.Role(role)))
-			page := &Organization{Base: handler.Base{SecretKey: p.a.SecretKey, Templates: base, Hosted: true, Root: "/o/" + org,
+			page := &Organization{Base: handler.Base{SecretKey: p.a.SecretKey, Templates: base, Hosted: true, Root: "/o/" + org, Nav: o.forms,
+				Plan:      AgentPages{Main: p.main.Main, ID: org, Contact: p.a.Contact, Clock: p.a.Now},
 				Switching: placesOf{p.main.Main, org}}, ID: org, Accounts: p.a, Main: p.main.Main, Store: o.forms}
 			serve(page, w, r.WithContext(ctx))
 		}
@@ -112,6 +113,7 @@ func newTeam(t *testing.T) *team {
 		r.Post("/organization/leave", in((*Organization).Leave))
 		r.Get("/organizations/new", in((*Organization).NewPage))
 		r.Post("/organizations/new", in((*Organization).Create))
+		r.Get("/plan", in((*Organization).Plan))
 		r.Get("/members", in((*Organization).Members))
 		r.Get("/members/invite", in((*Organization).InvitePage))
 		r.Post("/members/invite", in((*Organization).SendInvite))
@@ -338,8 +340,8 @@ func TestTheMembersAndTheirInvites(t *testing.T) { // ORG-AC10 to ORG-AC15
 	if err := o.main.SetException(service.Exception{Organization: o.id, Exception: plan.Exception{Change: plan.Change{Users: &two}, LastDay: o.now().AddDate(1, 0, 0)}, Why: "two places"}); err != nil {
 		t.Fatal(err)
 	}
-	o.then(o.at("/members"), nil, 200, "You use 2 of 2 users")
-	o.then(o.at("/members/invite"), url.Values{"email": {"ivy@people.example"}, "role": {"member"}}, 200, "No place is free")
+	o.then(o.at("/members"), nil, 200, "You use 2 of 2 users", "The people you have keep their place.", "Ask us for more")
+	o.then(o.at("/members/invite"), url.Values{"email": {"ivy@people.example"}, "role": {"member"}}, 200, "You use 2 of 2 users", "Ask us for more")
 
 	o.then(o.at("/members/"+o.mia.ID+"/role"), url.Values{"role": {"king"}}, 303)
 	o.then(o.at("/members"), nil, 200, chooseARole)

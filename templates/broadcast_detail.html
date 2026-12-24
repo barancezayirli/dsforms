@@ -20,7 +20,7 @@
 
 <div class="meter" role="img" aria-label="Progress: {{.Percent}}% sent"><i style="width:{{.Full}}%"></i></div>
 
-{{if .Broadcast.IsSending}}<p class="muted">You can leave this page. It goes on, also after a restart.</p>{{end}}
+{{if .Broadcast.IsSending}}<p class="muted">You can leave this page. {{if .Hosted}}It goes on.{{else}}It goes on, also after a restart.{{end}}</p>{{end}}
 {{end}}
 
 {{if .Broadcast.Failed}}

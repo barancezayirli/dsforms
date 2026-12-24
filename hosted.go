@@ -184,6 +184,7 @@ func (noCounts) NavCounts(access.FormScope) (store.NavCounts, error) { return st
 // newDoor opens no organization yet, and doesn't listen.
 func newDoor(d hostedDeps) *door {
 	d.main.Work = d.work
+	asOnTheService(d.templates)
 	// What visitors and members type is theirs: the log of the service has none of it.
 	d.work.HideWords()
 	limit := func(burst, perMinute int) *ratelimit.Limiter {
@@ -298,7 +299,7 @@ func (h *hosting) ready(o *orgs.Org) error {
 	}
 	cfg := h.cfg
 	d := serverDeps{store: o.Store, people: h.main.For(o.ID), cfg: cfg, templates: h.templates, webhook: h.webhook, work: o.Work, root: root,
-		screener: h.senders.For(o.ID), member: hostedMember{inOrganization{h.main, o.ID}, ofservice.AgentPages{Main: h.main, ID: o.ID, Contact: cfg.Hosted.Contact}},
+		screener: h.senders.For(o.ID), member: hostedMember{inOrganization{h.main, o.ID}, ofservice.AgentPages{Main: h.main, ID: o.ID, Contact: cfg.Hosted.Contact, Clock: h.now}},
 		made: h.made,
 		account: func(base handler.Base) accountPages {
 			page := &handler.UsersHandler{Base: base, Store: h.main, Tries: h.accounts}
@@ -308,7 +309,7 @@ func (h *hosting) ready(o *orgs.Org) error {
 			page := &ofservice.Organization{Base: base, ID: o.ID, Accounts: h.accounts, Main: h.main, Store: o.Store}
 			return organizationPages{settings: page.Settings, rename: page.Rename, leave: page.Leave, newPage: page.NewPage, create: page.Create,
 				members: page.Members, invitePage: page.InvitePage, invite: page.SendInvite, role: page.SetRole, remove: page.Remove,
-				again: page.InviteAgain, takeBack: page.InviteBack}
+				again: page.InviteAgain, takeBack: page.InviteBack, plan: page.Plan}
 		},
 		limits: ofservice.NewLimits(h.main, o.ID, o.Store, o.Work, h.now)}
 	if m := newMailer(cfg, h.sending, root); m != nil {

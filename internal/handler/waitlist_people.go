@@ -6,7 +6,10 @@ import (
 	"log"
 	"net/http"
 	"strconv"
+	"time"
 
+	"github.com/barancezayirli/formward/internal/access"
+	"github.com/barancezayirli/formward/internal/plan"
 	"github.com/barancezayirli/formward/internal/sender"
 	"github.com/barancezayirli/formward/internal/store"
 	"github.com/go-chi/chi/v5"
@@ -18,6 +21,7 @@ import (
 const peoplePerPage = 25
 
 type waitlistDetailData struct {
+	CameIn map[string]any
 	PageData
 	Waitlist store.Waitlist
 	Entries  []store.WaitlistEntry
@@ -29,13 +33,8 @@ type waitlistDetailData struct {
 	HasNext    bool
 	PrevPage   int
 	NextPage   int
-	// Waiting is how many wait for room in the plan. Nothing else is said of them.
-	Waiting int
-}
-
-// WaitingLine says how many wait, or "" when none do.
-func (d waitlistDetailData) WaitingLine() string {
-	return waitingLine(d.Waiting, "sign-up", "sign-ups")
+	// Box says how many wait for room in the plan. Nothing else is said of them.
+	Box map[string]any
 }
 
 // Pager is the control under the list.
@@ -124,9 +123,17 @@ func (h *WaitlistHandler) Detail(w http.ResponseWriter, r *http.Request) {
 		Waitlist: wl, Entries: entries, TotalCount: total,
 		Page: page, HasPrev: page > 1, HasNext: more, PrevPage: page - 1, NextPage: page + 1,
 	}
-	waiting, err := h.waiting(id)
-	data.Waiting = waiting
-	data.Degraded = data.Degraded || total == unknownFigure || err != nil
+	days, err := h.whatWaits(h.Store.Waiting, access.AllForms())
+	if err != nil {
+		log.Printf("waitlist %s: waiting: %v", id, err)
+	}
+	box, whole := h.waits(r, h.Store.Tally, waitingFor(days, "", id), func(may plan.InForce) bool { return may.WaitlistMail && wl.ConfirmSubject != "" })
+	data.Box = box
+	data.Degraded = data.Degraded || total == unknownFigure || err != nil || !whole
+	came, read := h.cameIn(r, "", id, nil, func(user string, since func() (time.Time, error), now time.Time) (store.CameIn, error) {
+		return h.Store.TellCameIn("", id, user, since, now)
+	})
+	data.CameIn, data.Degraded = came, data.Degraded || !read
 	h.Render(w, "waitlist_detail.html", data)
 }
 

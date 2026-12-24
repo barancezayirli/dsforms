@@ -165,7 +165,7 @@ func (h *QuarantineHandler) Restore(w http.ResponseWriter, r *http.Request) {
 		h.backToMessage(w, r, id)
 		return
 	case out.Waiting > 0:
-		h.tell(w, waitingNotice, waitsForRoom(out.Waiting, "message", "messages")+". It is kept until "+keptTo(out.Until)+".")
+		h.tellWaiting(w, out, 0, 0)
 	default:
 		msg := "Restored to " + forms[out.In[0].FormID].Name + " as unread."
 		if len(send) > 0 {
@@ -234,10 +234,11 @@ func (h *QuarantineHandler) restoreAll(w http.ResponseWriter, ids []string) {
 			said = append(said, "Notifications that were held back are on their way.")
 		}
 	}
-	kind := "success"
 	if out.Waiting > 0 {
-		said, kind = append(said, waitingAfter(out.Waiting, done > 0, out.Until)), waitingNotice
+		h.tellWaiting(w, out, len(sends), failed)
+		return
 	}
+	kind := "success"
 	if failed > 0 {
 		kind = "error"
 		said = append(said, plural(failed, "submission")+" could not be restored.")
@@ -246,19 +247,6 @@ func (h *QuarantineHandler) restoreAll(w http.ResponseWriter, ids []string) {
 		kind, said = "error", []string{noneHeld(len(ids))}
 	}
 	h.tell(w, kind, strings.Join(said, " "))
-}
-
-// waitingAfter says how many of those given back wait, beside others that went in or not.
-func waitingAfter(n int, others bool, until time.Time) string {
-	one, many := "submission", "submissions"
-	if others {
-		one, many = "other", "others"
-	}
-	kept := " and are kept until "
-	if n == 1 {
-		kept = " and is kept until "
-	}
-	return waitsForRoom(n, one, many) + kept + keptTo(until) + "."
 }
 
 // keptTo is the day, in UTC, until which something that waits is kept.
@@ -391,12 +379,7 @@ func (h *QuarantineHandler) Report(w http.ResponseWriter, r *http.Request) {
 }
 
 // plural renders "1 submission" / "3 submissions".
-func plural(n int, word string) string { return counted(n, word, word+"s") }
+func plural(n int, word string) string { return Counted(n, word, word+"s") }
 
-// counted is plural for a word whose many is another word.
-func counted(n int, one, many string) string {
-	if n == 1 {
-		return "1 " + one
-	}
-	return sender.Count(n) + " " + many
-}
+// Counted is a number with its noun, where the noun for many is another word.
+func Counted(n int, one, many string) string { return sender.Count(n) + " " + noun(n, one, many) }

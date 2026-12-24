@@ -10,7 +10,7 @@
 {{define "token-form"}}
 <form class="stack" method="POST" action="{{$.Root}}/admin/tokens">
   {{with .Error}}{{template "notice" (dict "Kind" "error" "Text" .)}}{{end}}
-  {{if not .Enabled}}{{template "notice" (dict "Kind" "warning" "Text" "Agents are switched off on this server, so these tokens do nothing. Set MCP_ENABLED=true to turn them on.")}}{{end}}
+  {{if not .Enabled}}{{template "notice" (dict "Kind" "warning" "Text" (or (and .Hosted "Agents are switched off just now, so these tokens do nothing.") "Agents are switched off on this server, so these tokens do nothing. Set MCP_ENABLED=true to turn them on."))}}{{end}}
 
   <div class="card">
     {{template "field" (dict "Name" "name" "Label" "Name" "Value" .Name "Required" true "Max" 64 "Autofocus" .NameFocus "Placeholder" "Morning summary" "Hint" "So you know which one to revoke." "Error" (.At "name"))}}

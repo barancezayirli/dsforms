@@ -18,7 +18,9 @@ CREATE TABLE IF NOT EXISTS forms (
     created_at     DATETIME NOT NULL DEFAULT (datetime('now')),
     -- Per-form spam sensitivity. 0 means inherit the instance default, not a
     -- literal threshold of zero, which would hold every submission.
-    spam_threshold INTEGER NOT NULL DEFAULT 0
+    spam_threshold INTEGER NOT NULL DEFAULT 0,
+    -- What waited and was let in, and who was told of it (came_in.go). Empty on an install.
+    came_in        TEXT NOT NULL DEFAULT ''
 );
 
 CREATE TABLE IF NOT EXISTS submissions (
@@ -103,7 +105,9 @@ CREATE TABLE IF NOT EXISTS waitlists (
     redirect        TEXT NOT NULL DEFAULT '',
     confirm_subject TEXT NOT NULL DEFAULT '',
     confirm_body    TEXT NOT NULL DEFAULT '',
-    created_at      DATETIME NOT NULL DEFAULT (datetime('now'))
+    created_at      DATETIME NOT NULL DEFAULT (datetime('now')),
+    -- As forms.came_in.
+    came_in TEXT NOT NULL DEFAULT ''
 );
 
 CREATE TABLE IF NOT EXISTS waitlist_entries (
@@ -198,6 +202,8 @@ func runAlterMigrations(db *sql.DB) error {
 		"ALTER TABLE waitlist_entries ADD COLUMN confirm_owed INTEGER NOT NULL DEFAULT 0",
 		"ALTER TABLE waitlist_entries ADD COLUMN send_tries INTEGER NOT NULL DEFAULT 0",
 		"ALTER TABLE waitlist_entries ADD COLUMN sending_until DATETIME NOT NULL DEFAULT ''",
+		"ALTER TABLE forms ADD COLUMN came_in TEXT NOT NULL DEFAULT ''",
+		"ALTER TABLE waitlists ADD COLUMN came_in TEXT NOT NULL DEFAULT ''",
 	}
 	// Indexes over columns the ALTERs above may have just introduced. They
 	// cannot live in the schema constant: that runs before this function, so on

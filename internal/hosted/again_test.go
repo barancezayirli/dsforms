@@ -129,6 +129,58 @@ func TestWhatWasDoneAlreadyIsNoError(t *testing.T) { // M1, ORG-AC13, ORG-AC11
 	}
 }
 
+// TestAnInviteThatLostItsPlaceIsNotSent: "Send again" is pressed on an invite that somebody
+// else takes back at that moment, and the last place goes to another. "Invite sent" is said
+// where one went out, and only there; or else that no place is left.
+func TestAnInviteThatLostItsPlaceIsNotSent(t *testing.T) { // ORG-AC11, ORG-AC18, org.members.limit
+	t.Parallel()
+	refused, n := 0, 0
+	for did := true; did && n < 20; n++ {
+		o := newTeam(t)
+		_, _, err := o.main.CreateInvite(service.Invite{Organization: o.id, Email: "ivy@people.example", Role: service.Member, By: o.ada.ID, Until: o.now().Add(inviteLife)})
+		o.must(err)
+		o.places(3)
+		o.as(o.ada)
+		path := o.at("/members/invites/" + o.waiting("ivy@people.example") + "/again")
+		var file string
+		o.must(o.main.DB().QueryRow("SELECT file FROM pragma_database_list WHERE name = 'main'").Scan(&file))
+		beside, err := sql.Open("sqlite", sqlfile.Address(file, "mode=rw&_pragma=busy_timeout(0)&_pragma=foreign_keys(1)"))
+		o.must(err)
+		defer beside.Close()
+		o.must(beside.Ping())
+		// Another program gives the place to eve, right before one of the queries of the request.
+		given := func() bool {
+			_, err := beside.Exec("UPDATE invites SET id = 'zz-other', email = 'eve@people.example', link_hash = 'zz-other'")
+			return err == nil
+		}
+		var code int
+		asked := dbfail.Watch(t, o.main.DB()).During(func(query int) bool {
+			if query == n+1 {
+				did = given()
+			}
+			return false
+		}, func() { code, _ = o.ask("POST", path, nothing) })
+		if did = did && asked > n; !did {
+			break
+		}
+		o.mail.mu.Lock()
+		went := len(o.mail.all) > 0
+		o.mail.mu.Unlock()
+		_, page := o.ask("GET", o.at("/members"), nil)
+		words := readable(mainOf.FindString(page))
+		said, full := strings.Contains(words, "Invite sent"), strings.Contains(words, "You use 3 of 3 users")
+		if code != http.StatusSeeOther && code != http.StatusNotFound || said != went || !full {
+			t.Errorf("ORG-AC11 taken over before query %d, it is answered %d; an email went out: %v, the page says so: %v, and that every place is taken: %v: %s", n+1, code, went, said, full, words)
+		}
+		if !went && code == http.StatusSeeOther {
+			refused++
+		}
+	}
+	if refused == 0 {
+		t.Errorf("in %d tries the invite never lost its place under the request, so this tests nothing", n)
+	}
+}
+
 // TestTheNoticeOfManyFormsFitsACookie, and tells what matters however long their names are.
 func TestTheNoticeOfManyFormsFitsACookie(t *testing.T) { // M2, ORG-AC14
 	t.Parallel()
@@ -484,7 +536,7 @@ func TestAFullOrganizationUsesUpNoInvite(t *testing.T) { // ORG-AC11, ORG-D17
 	o := newTeam(t)
 	o.places(2)
 	for i := range 2 * aDay {
-		o.then(o.at("/members/invite"), url.Values{"email": {fmt.Sprintf("a%d@people.example", i%2)}, "role": {"member"}}, 200, "No place is free")
+		o.then(o.at("/members/invite"), url.Values{"email": {fmt.Sprintf("a%d@people.example", i%2)}, "role": {"member"}}, 200, "You use 2 of 2 users", "The people you have keep their place.")
 	}
 	for i := range aDay {
 		if said := o.a.MayInvite(o.id, o.ada.ID, fmt.Sprintf("a%d@people.example", i)); said != "" {

@@ -331,7 +331,7 @@ func holdsConcreteStore(f *ast.File) bool {
 // which meant adding ListUsers to SearchStore went unnoticed because
 // UsersHandler calls it — the widening that matters is precisely the one that
 // borrows another handler's method. So: for each type owning a storage
-// interface, only calls of the form recv.Field.Method() inside that type's own
+// interface, only uses of the form recv.Field.Method inside that type's own
 // methods count.
 func TestEveryStoreInterfaceMethodIsCalled(t *testing.T) {
 	t.Parallel()
@@ -397,12 +397,8 @@ func TestEveryStoreInterfaceMethodIsCalled(t *testing.T) {
 			}
 
 			ast.Inspect(fn.Body, func(n ast.Node) bool {
-				call, ok := n.(*ast.CallExpr)
-				if !ok {
-					return true
-				}
-				// recv.Field.Method(...)
-				method, ok := call.Fun.(*ast.SelectorExpr)
+				// recv.Field.Method, called or handed on as it is
+				method, ok := n.(*ast.SelectorExpr)
 				if !ok {
 					return true
 				}

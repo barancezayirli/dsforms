@@ -51,13 +51,14 @@ var theTable = []struct {
 	{"sending to a waitlist", false, []string{"GET /admin/waitlists/{id}/broadcast", "POST /admin/waitlists/{id}/broadcast", "GET /admin/waitlists/{id}/broadcasts/{bid}"}},
 	{"Invite and remove people, change roles", false, []string{"GET /admin/members", "GET /admin/members/invite", "POST /admin/members/invite", "POST /admin/members/{id}/role",
 		"POST /admin/members/{id}/remove", "POST /admin/members/invites/{id}/again", "POST /admin/members/invites/{id}/back"}},
+	{"See the plan's page", false, []string{"GET /admin/plan"}},
 	{"Change the name", false, []string{"POST /admin/organization"}},
 	{"what is one's own: which organizations, leaving one, making one", true, []string{"GET /admin/organization", "POST /admin/organization/leave", "GET /admin/organizations/new", "POST /admin/organizations/new"}},
 	{"Access tokens and connected apps: own ones", true, []string{"GET /admin/tokens", "GET /admin/tokens/new", "POST /admin/tokens", "POST /admin/tokens/{id}/delete", "POST /admin/tokens/grants/{id}/delete"}},
 }
 
 // ofOrganizations are the routes that only the service has.
-var ofOrganizations = regexp.MustCompile(` /admin/(members|organizations?)\b`)
+var ofOrganizations = regexp.MustCompile(` /admin/(members|organizations?|plan)\b`)
 
 // routeAsks is a route of a table: what it asks somebody to be allowed, or why nothing.
 type routeAsks struct {

@@ -255,8 +255,11 @@ func (h *UsersHandler) UpdatePassword(w http.ResponseWriter, r *http.Request) {
 	}
 	notStored := func(err error) {
 		log.Printf("password of user %s not changed: %v", currentUser.ID, err)
-		h.ShowAccount(w, r, http.StatusInternalServerError, AccountState{
-			Error: "Something went wrong and your password was not changed. Try again; if it keeps happening, check the server log."})
+		words := "Something went wrong and your password was not changed. Try again; if it keeps happening, check the server log."
+		if h.Hosted {
+			words = "Something went wrong and your password was not changed. Try again in a moment."
+		}
+		h.ShowAccount(w, r, http.StatusInternalServerError, AccountState{Error: words})
 	}
 	notCurrent := mistake{"current_password", "This is not your current password."}
 

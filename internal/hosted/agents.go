@@ -18,6 +18,8 @@ type AgentPages struct {
 	Main    *service.Main
 	ID      string
 	Contact string // where an owner asks for more
+	// Clock is the service's: nil is the computer's.
+	Clock func() time.Time
 }
 
 var (
@@ -31,11 +33,8 @@ func (a AgentPages) Agents() (bool, handler.More, error) {
 	if err != nil || may.Agents {
 		return err == nil, handler.More{}, err
 	}
-	members, err := a.Main.Members(a.ID)
-	if err != nil {
-		return false, handler.More{}, err
-	}
-	return false, handler.More{Contact: a.Contact, Owners: ownersOf(members)}, nil
+	more, err := a.More()
+	return false, more, err
 }
 
 // LookedAt keeps an app whose question userID has open.

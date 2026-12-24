@@ -13,7 +13,7 @@
 {{if .NotShown}}{{template "notice" (dict "Kind" "warning" "Text" "The new token can't be shown any more. If you didn't copy it, revoke it and make another one." "Focus" true)}}{{end}}
 {{template "page-head" (dict "Title" "API tokens" "Text" "What your agents and apps may do here.")}}
 
-{{if not .Enabled}}{{template "notice" (dict "Kind" "warning" "Text" "Agents are switched off on this server, so these tokens do nothing. Set MCP_ENABLED=true to turn them on.")}}{{end}}
+{{if not .Enabled}}{{template "notice" (dict "Kind" "warning" "Text" (or (and .Hosted "Agents are switched off just now, so these tokens do nothing.") "Agents are switched off on this server, so these tokens do nothing. Set MCP_ENABLED=true to turn them on."))}}{{end}}
 
 {{with .Box}}{{template "notice" .}}
 {{end -}}

@@ -28,7 +28,7 @@ func (d backupPageData) InIt() string {
 		if n == unknownFigure {
 			return n.String() + " " + plural
 		}
-		return counted(int(n), singular, plural)
+		return Counted(int(n), singular, plural)
 	}
 	return fmt.Sprintf("%s, %s, %s", one(d.Forms, "form", "forms"), one(d.Messages, "message", "messages"), one(d.Waitlists, "waitlist", "waitlists"))
 }

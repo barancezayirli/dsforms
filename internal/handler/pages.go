@@ -38,6 +38,7 @@ var Pages = []Page{
 	{File: "organization_new.html"},
 	{File: "members.html"},
 	{File: "members_invite.html"},
+	{File: "plan.html"},
 	{File: "login.html", Bare: true},
 	{File: "oauth_consent.html", Bare: true},
 	{File: "success.html", Bare: true},

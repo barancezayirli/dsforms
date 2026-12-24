@@ -6,6 +6,7 @@ import (
 	"log"
 	"net/http"
 	"strconv"
+	"time"
 
 	"github.com/barancezayirli/formward/internal/access"
 	"github.com/barancezayirli/formward/internal/plan"
@@ -41,6 +42,7 @@ type QuarantineStore interface {
 	Notes
 	ReleaseHeld(ids []string, a store.Allowance) (store.Released, error)
 	SubmissionSignals(submissionID string) ([]store.SpamSignal, error)
+	Tally(month string) (store.Tally, error)
 }
 
 // QuarantineHandler serves the spam review queue and the filter rules screen.
@@ -99,12 +101,6 @@ func (r heldRow) FromWhole() string {
 // hiddenSender stands where a sender who can't be read would.
 const hiddenSender = "Hidden sender"
 
-// HiddenTitle heads what is said in place of a held message over the allowance.
-func (r heldRow) HiddenTitle() string { return "Text and sender are hidden" }
-
-// HiddenText is said in place of what a held message over the allowance says.
-func (r heldRow) HiddenText() string { return plan.HiddenWhy }
-
 // Written is what the person sent, for the part that also shows an accepted
 // message.
 func (r heldRow) Written() writtenFields {
@@ -142,8 +138,9 @@ func (h heldRow) Rules() []string {
 
 type quarantineData struct {
 	PageData
-	Rows     []heldRow
-	Selected *heldRow
+	HiddenBox map[string]any // in place of the open message, where it can't be read
+	Rows      []heldRow
+	Selected  *heldRow
 	// Gone is set when the address names a message that is no longer held.
 	Gone bool
 	// Returns says that "Not spam" puts the open message back in its form now.
@@ -196,7 +193,7 @@ func (d quarantineData) days() string {
 	if d.RetentionUnknown {
 		return ""
 	}
-	return counted(d.RetentionDays, "day", "days")
+	return Counted(d.RetentionDays, "day", "days")
 }
 
 // Subtitle stands under the heading.
@@ -452,6 +449,10 @@ func (h *QuarantineHandler) Page(w http.ResponseWriter, r *http.Request) {
 		Fragment:          fragment,
 	}
 	data.FocusElsewhere = focus != ""
+	// The list has its notice over the panel that is read, which the focus may be on.
+	if data.Released != nil {
+		data.Released["Focus"] = !data.FocusElsewhere
+	}
 	// Per-row degradation is right for a single unreadable breakdown, but the
 	// page still owes an aggregate signal — a queue where every Form column has
 	// fallen back to a raw id is the "reads like a fresh install" shape.
@@ -477,13 +478,20 @@ func (h *QuarantineHandler) Page(w http.ResponseWriter, r *http.Request) {
 		data.MeterPercent = min(100, Percent(selected.SpamScore, data.MeterMax))
 	}
 
+	if selected != nil && selected.Hidden {
+		box, whole := h.hiddenBox(r, selected.Submission)
+		data.HiddenBox = box
+		data.Degraded = data.Degraded || !whole
+	}
+
 	// The panel promises what "Not spam" does only while it is so.
 	if selected != nil && !selected.Hidden {
-		returns, err := h.Store.GoesIn(selected.ID, h.Limits.Allowance())
+		allowed := h.Limits.Allowance()
+		returns, err := h.Store.GoesIn(selected.ID, allowed)
 		if err != nil {
 			log.Printf("quarantine: %v", err)
-			data.Degraded = true
 		}
+		data.Degraded = data.Degraded || err != nil || allowed.Unread()
 		data.Returns = returns
 	}
 
@@ -493,6 +501,21 @@ func (h *QuarantineHandler) Page(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	h.Render(w, "quarantine.html", data)
+}
+
+// hiddenBox is what is said in place of a held message that can't be read, and whether all
+// of it could be read. How long it is kept is from its own last day, not by the plan of now.
+func (h *QuarantineHandler) hiddenBox(r *http.Request, sub store.Submission) (box map[string]any, whole bool) {
+	since := sub.QuarantinedSince()
+	tally, err := h.Store.Tally(plan.Month(since))
+	whole = !logged("quarantine: held of a month", err)
+	days := 0 // not known, for one without a last day of its own
+	if !sub.HeldUntil.IsZero() {
+		days = int(sub.HeldUntil.Sub(since).Round(24*time.Hour) / (24 * time.Hour))
+	}
+	a, err := h.asking(r)
+	whole = !logged("quarantine: whom to ask", err) && whole
+	return a.Hidden(since, tally.Held, days), whole
 }
 
 // row is a held message with its reasons, as reasons reads them for whoever asks.

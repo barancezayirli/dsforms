@@ -51,8 +51,7 @@
   </div>
 
   {{if .Hidden -}}
-  <div class="card-kicker">{{.HiddenTitle}}</div>
-  {{template "notice" (dict "Kind" "info" "Icon" "lock-key" "Text" .HiddenText)}}
+  {{template "notice" $.HiddenBox}}
   {{- else -}}
   <div class="card-kicker">what they wrote</div>
   {{template "message-fields" .Written}}
@@ -130,6 +129,9 @@
 {{end}}
 {{end}}
 
+<!-- The box of "Not spam" stands under the page's head here. A define with nothing in it
+     would not replace the one of base.html. -->
+{{define "released"}}{{""}}{{end}}
 {{define "content"}}
 <div class="split inbox-head">
   {{$count := ""}}{{if .HeldTotal}}{{$count = print (count .HeldTotal) " held"}}{{end}}
@@ -144,7 +146,9 @@
     </button>
   </form>
   {{end}}
-</div>
+</div>{{with .Released}}
+
+{{template "notice" .}}{{end}}
 
 {{if .Rows}}
 <div class="number-strip number-strip-3">

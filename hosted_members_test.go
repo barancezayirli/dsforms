@@ -15,6 +15,7 @@ import (
 	"github.com/barancezayirli/formward/internal/dbfail"
 	"github.com/barancezayirli/formward/internal/plan"
 	"github.com/barancezayirli/formward/internal/postbox"
+	"github.com/barancezayirli/formward/internal/roles"
 	"github.com/barancezayirli/formward/internal/service"
 	"github.com/barancezayirli/formward/internal/store"
 )
@@ -234,6 +235,40 @@ func TestAnInviteIsReplacedAndTakenBack(t *testing.T) { // ORG-AC11, ORG-AC13
 	}
 }
 
+// TestNobodyIsAskedToInviteWhereTheyCanNot: somebody who works alone is asked to invite while a
+// place is free, not under the box that says none is, and a member never.
+func TestNobodyIsAskedToInviteWhereTheyCanNot(t *testing.T) { // ORG-AC11, ORG-AC12, org.members.only, org.members.limit
+	t.Parallel()
+	h := theService(t, withContact)
+	jon := h.as(h.jon, h.acme)
+	jon.lands(jon.post("/admin/organizations/new", url.Values{"name": {"Jon's"}}))
+	jon.root = strings.TrimSuffix(jon.lands(jon.get("/admin")).path, "/admin")
+	const together, invite = "Work on this together", "Invite someone"
+	invites := func(when string) {
+		t.Helper()
+		a := jon.at("/members")
+		a.saysAll(t, "ORG-AC8 org.members.only, "+when, together, invite+" to read and mark messages with you.")
+		if to := a.link(t, invite); to != jon.root+"/admin/members/invite" {
+			t.Errorf("ORG-AC8 %s %q leads to %q", when, invite, to)
+		}
+		a.saysNone(t, "ORG-AC8 org.members.only, "+when, "No place is free")
+	}
+	h.allows(plan.Change{Users: number(2)})
+	invites("with one place free")
+	h.allows(plan.Change{Users: number(1)})
+	full := jon.at("/members")
+	notice(t, full, "You use 1 of 1 user ")
+	full.saysNone(t, "ORG-AC11 org.members.limit", together, invite)
+	h.allows(plan.Change{Users: number(2)})
+	invites("with a place again")
+
+	h.becomes(h.mia, h.acme, roles.Member)
+	mia := h.as(h.mia, h.acme)
+	for _, path := range []string{"/members", "/members/invite"} {
+		mia.get(mia.root+"/admin"+path).saysNone(t, "ORG-AC12 a member at "+path, together, invite)
+	}
+}
+
 // TestAFullOrganizationInvitesNobody: the box stands in place of the form and of the button.
 func TestAFullOrganizationInvitesNobody(t *testing.T) { // ORG-AC11, ORG-AC35, org.members.limit
 	t.Parallel()
@@ -248,6 +283,7 @@ func TestAFullOrganizationInvitesNobody(t *testing.T) { // ORG-AC11, ORG-AC35, o
 	for _, path := range []string{"/members", "/members/invite"} {
 		a := ada.at(path)
 		boxed(t, "ORG-AC11", a, "/admin/members/invite", "You use 4 of 4 users")
+		notice(t, a, "You use 4 of 4 users").asksUs(t, "ORG-AC11", true)
 		for words, to := range mainOf(a).places() {
 			if strings.HasSuffix(to, "/admin/members/invite") {
 				t.Errorf("ORG-AC11 with no place left %s offers %q", path, words)
@@ -257,7 +293,7 @@ func TestAFullOrganizationInvitesNobody(t *testing.T) { // ORG-AC11, ORG-AC35, o
 	n := len(newLetters(box))
 	at, form := ada.fills(open, "Send invite", typing{"Email": "late@people.example"})
 	late := ada.lands(ada.post(at, form))
-	late.saysAll(t, "ORG-AC11 org.members.limit", "You use 4 of 4 users", askUs)
+	late.saysAll(t, "ORG-AC11 org.members.limit", "You use 4 of 4 users", "The people you have keep their place.", askUs)
 	if field := late.fieldNamed("email"); field == nil || field.attr("value") != "late@people.example" {
 		t.Error("ORG-AC11 what was typed is gone")
 	}

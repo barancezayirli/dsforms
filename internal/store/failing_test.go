@@ -58,6 +58,9 @@ func aWorld(t *testing.T) *world {
 	}
 	w.mark, err = s.NewestHeld()
 	must(err)
+	// Something came in to the first form that nobody was told of.
+	_, err = s.DB().Exec(`UPDATE forms SET came_in = '{"in":2,"last":"2999-01-01T00:00:00Z"}' WHERE id = 'f1'`)
+	must(err)
 	rule, err := s.AddFilterRule(screen.KindBlock, screen.TypeDomain, "spam.example", "")
 	must(err)
 	w.rule = rule.ID
@@ -212,6 +215,7 @@ func methods() map[string]dbfail.Method[*world] {
 		"HoldByHand":     func(w *world) error { return second(w.HoldByHand("s1", "ada", roomy())) },
 		"ReleaseHeld":    func(w *world) error { return second(w.ReleaseHeld([]string{"h0", "h1", "h2"}, roomy())) },
 		"ReleaseWaiting": func(w *world) error { return second(w.ReleaseWaiting(roomy())) },
+		"TellCameIn":     func(w *world) error { return second(w.TellCameIn("f1", "", "someone", always, time.Now())) },
 		"DropWaiting":    func(w *world) error { return second(w.DropWaiting(time.Now().AddDate(0, 2, 0))) },
 		"DropHeld":       func(w *world) error { return second(w.DropHeld(time.Now().AddDate(0, 0, 15))) },
 		"MarkChatTold":   func(w *world) error { return w.MarkChatTold("s1") },
