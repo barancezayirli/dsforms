@@ -66,7 +66,7 @@ func (h *TokensHandler) makesNone(w http.ResponseWriter, r *http.Request) bool {
 	box, err := agentsBox(h.Of, h.Can(r, roles.ChangePlan))
 	switch {
 	case err != nil:
-		h.broke(w, err)
+		h.Broke(w, err)
 	case box != nil:
 		// The list says why there is nothing to make.
 		http.Redirect(w, r, h.Root+"/admin/tokens", http.StatusSeeOther)

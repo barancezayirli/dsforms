@@ -365,7 +365,7 @@ func (h *QuarantineHandler) Report(w http.ResponseWriter, r *http.Request) {
 			h.NotFound(w, r)
 			return
 		}
-		h.broke(w, fmt.Errorf("quarantine: report %s: %w", id, err))
+		h.Broke(w, fmt.Errorf("quarantine: report %s: %w", id, err))
 		return
 	}
 	signals, err := h.Store.SubmissionSignals(id)

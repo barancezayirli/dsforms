@@ -65,7 +65,8 @@ func (m *Main) SignUp(email, password, terms string, until time.Time) (u access.
 		if err := makesRoom(tx, email, ""); err != nil {
 			return err
 		}
-		if err := tx.QueryRow("SELECT EXISTS (SELECT 1 FROM users WHERE username = ? COLLATE NOCASE)", email).Scan(&taken); err != nil {
+		var err error
+		if taken, err = emailTaken(tx, email); err != nil {
 			return err
 		}
 		if err := acceptTerms(tx, u.ID, terms, now); err != nil {

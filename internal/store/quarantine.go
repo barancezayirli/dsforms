@@ -253,21 +253,10 @@ const reasonsOf = `SELECT g.rule,
 // order — which is the order internal/screen emitted them, and the order the
 // quarantine panel renders them.
 func (s *Store) SubmissionSignals(submissionID string) ([]SpamSignal, error) {
-	rows, err := s.conn().Query(reasonsOf, submissionID)
+	out, err := dbconn.All(s.conn(), func(sc dbconn.RowScanner) (sig SpamSignal, err error) {
+		return sig, sc.Scan(&sig.Check, &sig.Field, &sig.Match, &sig.Weight)
+	}, reasonsOf, submissionID)
 	if err != nil {
-		return nil, fmt.Errorf("submission signals: %w", err)
-	}
-	defer rows.Close()
-
-	var out []SpamSignal
-	for rows.Next() {
-		var sig SpamSignal
-		if err := rows.Scan(&sig.Check, &sig.Field, &sig.Match, &sig.Weight); err != nil {
-			return nil, fmt.Errorf("submission signals: %w", err)
-		}
-		out = append(out, sig)
-	}
-	if err := rows.Err(); err != nil {
 		return nil, fmt.Errorf("submission signals: %w", err)
 	}
 	return out, nil

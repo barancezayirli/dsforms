@@ -84,7 +84,7 @@ func (h *UsersHandler) ListUsers(w http.ResponseWriter, r *http.Request) {
 
 	users, err := h.Store.ListUsers()
 	if err != nil {
-		h.broke(w, fmt.Errorf("list users: %w", err))
+		h.Broke(w, fmt.Errorf("list users: %w", err))
 		return
 	}
 
@@ -209,7 +209,7 @@ func (h *UsersHandler) DeleteUser(w http.ResponseWriter, r *http.Request) {
 		h.NotFound(w, r)
 		return
 	case err != nil:
-		h.broke(w, fmt.Errorf("delete user %s: %w", id, err))
+		h.Broke(w, fmt.Errorf("delete user %s: %w", id, err))
 		return
 	}
 
@@ -226,7 +226,7 @@ func (h *UsersHandler) DeleteUser(w http.ResponseWriter, r *http.Request) {
 			http.Redirect(w, r, h.Root+"/admin/users", http.StatusFound)
 			return
 		}
-		h.broke(w, fmt.Errorf("delete user %s: %w", id, err))
+		h.Broke(w, fmt.Errorf("delete user %s: %w", id, err))
 		return
 	}
 

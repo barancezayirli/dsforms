@@ -75,6 +75,6 @@ func newFlash(msgType, message string) *FlashData {
 func (h *AdminHandler) Success(w http.ResponseWriter, r *http.Request) {
 	err := writeVisitorPage(w, h.Templates, "success.html", http.StatusOK, map[string]any{"AssetVer": h.AssetVer})
 	if err != nil {
-		h.broke(w, fmt.Errorf("success.html: %w", err))
+		h.Broke(w, fmt.Errorf("success.html: %w", err))
 	}
 }

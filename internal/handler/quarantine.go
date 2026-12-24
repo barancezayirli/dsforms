@@ -309,7 +309,7 @@ func (h *QuarantineHandler) Page(w http.ResponseWriter, r *http.Request) {
 	fragment := piece(w, r)
 	newest, err := h.Store.NewestHeld()
 	if err != nil {
-		h.broke(w, fmt.Errorf("quarantine: newest: %w", err))
+		h.Broke(w, fmt.Errorf("quarantine: newest: %w", err))
 		return
 	}
 	total := newest.Count
@@ -323,7 +323,7 @@ func (h *QuarantineHandler) Page(w http.ResponseWriter, r *http.Request) {
 
 	held, err := h.Store.HeldSubmissions(access.AllForms(), pager.PageSize, pager.Offset())
 	if err != nil {
-		h.broke(w, fmt.Errorf("quarantine: list: %w", err))
+		h.Broke(w, fmt.Errorf("quarantine: list: %w", err))
 		return
 	}
 
@@ -377,7 +377,7 @@ func (h *QuarantineHandler) Page(w http.ResponseWriter, r *http.Request) {
 		case errors.Is(err, store.ErrNotFound), errors.Is(err, store.ErrSubmissionGone):
 			gone = true
 		case err != nil:
-			h.broke(w, fmt.Errorf("quarantine: get %s: %w", wanted, err))
+			h.Broke(w, fmt.Errorf("quarantine: get %s: %w", wanted, err))
 			return
 		default:
 			row := h.row(reasons, sub, names)

@@ -71,18 +71,9 @@ func formsOf(queryRow func(string, ...any) *sql.Row, organization string) (n int
 	return n, err
 }
 
-// AddressGone notes that the form or waitlist was deleted. Its id stays the organization's, so
-// that a visitor gets the right page, and counts toward no limit.
-func (m *Main) AddressGone(organization, id string) error {
-	res, err := m.db.Exec(markGone, 1, id, organization)
-	if err := dbconn.Reached(res, err, ErrNotFound); err != nil {
-		return fmt.Errorf("address gone: %w", err)
-	}
-	return nil
-}
-
-// AddressLost is AddressGone for one that was found to lead nowhere. It notes that first
-// and then has stillLost look once more, without the turn to write, which every
+// AddressLost notes that a form or waitlist leads nowhere: it was deleted, or found so. Its id
+// stays the organization's, so that a visitor gets the right page, and counts toward no limit.
+// It notes that first and then has stillLost look once more, without the turn to write, which every
 // organization waits for: an organization may have been put back since the first look, and
 // the form that is there again keeps its address. A restore notes its addresses before it
 // writes the form, so whenever it comes, it or this look has the last word. Where the look
@@ -90,8 +81,8 @@ func (m *Main) AddressGone(organization, id string) error {
 func (m *Main) AddressLost(organization, id string, stillLost func() (bool, error)) error {
 	res, err := m.db.Exec(markGone+" AND gone = 0", 1, id, organization)
 	if err == nil {
-		var noted int64
-		if noted, err = res.RowsAffected(); err == nil && noted == 0 {
+		var noted int
+		if noted, err = dbconn.Changed(res, nil); err == nil && noted == 0 {
 			// It is gone already, or it is no address of the organization.
 			var there int
 			err = m.db.QueryRow("SELECT 1 FROM addresses WHERE id = ? AND organization_id = ?", id, organization).Scan(&there)

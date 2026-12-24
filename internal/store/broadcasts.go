@@ -306,14 +306,10 @@ const sentByAnOlderVersion = "(status = '" + DeliveryStatusPending + "' AND inst
 // StartDelivery writes down that a delivery's email is about to be handed to the
 // mail server, and says false when there is no such delivery to send any more.
 func (s *Store) StartDelivery(id string) (bool, error) {
-	res, err := s.conn().Exec(`
+	n, err := dbconn.Changed(s.conn().Exec(`
 		UPDATE deliveries
 		SET status = '`+DeliveryStatusFailed+`', attempts = attempts + 1, error = ?, updated_at = datetime('now')
-		WHERE id = ? AND status = '`+DeliveryStatusPending+`'`, reasonUnderWay, id)
-	if err != nil {
-		return false, fmt.Errorf("start delivery: %w", err)
-	}
-	n, err := res.RowsAffected()
+		WHERE id = ? AND status = '`+DeliveryStatusPending+`'`, reasonUnderWay, id))
 	if err != nil {
 		return false, fmt.Errorf("start delivery: %w", err)
 	}

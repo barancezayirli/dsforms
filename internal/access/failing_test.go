@@ -129,7 +129,6 @@ func TestEveryMethodAboutPeopleIsAskedWhatItSaysInTrouble(t *testing.T) { // T15
 	t.Parallel()
 	for _, problem := range dbfail.Whole(reflect.TypeFor[*Accounts](), methods(), map[string]string{
 		"Close": "of the tests", "DB": "of the tests", "TouchAPITokenLater": "says nothing; lastuse_test.go",
-		"HasDefaultPassword": "nobody asks it any more, and it goes",
 	}) {
 		t.Errorf("T15-AC2 %s", problem)
 	}

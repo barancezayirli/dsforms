@@ -54,15 +54,7 @@ func (f HeldFilter) where() (string, []any) {
 // deleteHeldWhere deletes everything f selects on q and reports how many went.
 func deleteHeldWhere(q dbconn.ExecQuerier, f HeldFilter) (int, error) {
 	where, args := f.where()
-	res, err := q.Exec("DELETE FROM submissions"+where, args...)
-	if err != nil {
-		return 0, err
-	}
-	n, err := res.RowsAffected()
-	if err != nil {
-		return 0, err
-	}
-	return int(n), nil
+	return dbconn.Changed(q.Exec("DELETE FROM submissions"+where, args...))
 }
 
 // CountMismatchError is ClearHeld refusing: the quarantine does not hold the

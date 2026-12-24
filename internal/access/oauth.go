@@ -169,11 +169,11 @@ func (s *Accounts) MakeRoomForOAuthClient(max int) (int64, error) {
 	if err != nil {
 		return 0, fmt.Errorf("make room for oauth client: %w", err)
 	}
-	n, err := res.RowsAffected()
+	n, err := dbconn.Changed(res, nil)
 	if err != nil {
 		return 0, fmt.Errorf("make room for oauth client: %w", err)
 	}
-	return n, nil
+	return int64(n), nil
 }
 
 // CreateAuthCode records an approved authorization request and returns the
@@ -223,7 +223,7 @@ func (s *Accounts) ExchangeAuthCode(raw string, accept func(AuthCode) bool) (Tok
 	if err != nil {
 		return TokenPair{}, fmt.Errorf("exchange auth code: %w", err)
 	}
-	defer tx.Rollback()
+	defer dbconn.Undo(tx, "exchange auth code")
 
 	hash := hashToken(raw)
 	var c AuthCode
@@ -257,7 +257,7 @@ func (s *Accounts) ExchangeAuthCode(raw string, accept func(AuthCode) bool) (Tok
 	if err != nil {
 		return TokenPair{}, fmt.Errorf("exchange auth code: %w", err)
 	}
-	if n, err := res.RowsAffected(); err != nil || n != 1 {
+	if n, err := dbconn.Changed(res, nil); err != nil || n != 1 {
 		return TokenPair{}, fmt.Errorf("exchange auth code: %w", ErrCodeReused)
 	}
 
@@ -336,7 +336,7 @@ func (s *Accounts) RefreshGrant(raw, clientID string) (TokenPair, error) {
 	if err != nil {
 		return TokenPair{}, fmt.Errorf("refresh grant: %w", err)
 	}
-	defer tx.Rollback()
+	defer dbconn.Undo(tx, "refresh grant")
 
 	hash := hashToken(raw)
 	var grantID, grantClient string
@@ -365,7 +365,7 @@ func (s *Accounts) RefreshGrant(raw, clientID string) (TokenPair, error) {
 	if err != nil {
 		return TokenPair{}, fmt.Errorf("refresh grant: %w", err)
 	}
-	if n, err := res.RowsAffected(); err != nil || n != 1 {
+	if n, err := dbconn.Changed(res, nil); err != nil || n != 1 {
 		return TokenPair{}, fmt.Errorf("refresh grant: %w", ErrRefreshReused)
 	}
 	pair, err := s.mintTokens(tx, grantID)

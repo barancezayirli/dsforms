@@ -128,11 +128,7 @@ func (s *Store) MarkUnread(submissionID string) error {
 // setRead says ErrNotFound when there is no such submission. That no row changed
 // does not say so: the database can have been told to leave a row as it is.
 func (s *Store) setRead(submissionID string, read bool) error {
-	res, err := s.conn().Exec("UPDATE submissions SET read = ? WHERE id = ? AND "+arrived, read, submissionID)
-	if err != nil {
-		return err
-	}
-	n, err := res.RowsAffected()
+	n, err := dbconn.Changed(s.conn().Exec("UPDATE submissions SET read = ? WHERE id = ? AND "+arrived, read, submissionID))
 	if err != nil {
 		return err
 	}
@@ -258,11 +254,7 @@ func (s *Store) MarkAllRead(formID string) error {
 // DeleteSubmission deletes a submission. ErrNotFound says there was none to
 // delete, so that nothing is reported as deleted that was already gone.
 func (s *Store) DeleteSubmission(id string) error {
-	res, err := s.conn().Exec("DELETE FROM submissions WHERE id = ? AND "+arrived, id)
-	if err != nil {
-		return fmt.Errorf("delete submission: %w", err)
-	}
-	n, err := res.RowsAffected()
+	n, err := dbconn.Changed(s.conn().Exec("DELETE FROM submissions WHERE id = ? AND "+arrived, id))
 	if err != nil {
 		return fmt.Errorf("delete submission: %w", err)
 	}

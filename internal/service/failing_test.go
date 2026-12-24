@@ -242,8 +242,7 @@ func writing() map[string]dbfail.Method[*filled] {
 func TestEveryMethodOfTheMainDatabaseIsAskedWhatItSaysInTrouble(t *testing.T) { // E15
 	t.Parallel()
 	elsewhere := map[string]string{"Close": "of the tests", "DB": "of a backup", "SetLastUsedLater": "says nothing; last_later_test.go",
-		"DatabaseMadeLater": "says nothing; made_test.go", "CopyTallyLater": "says nothing; gathered_test.go",
-		"AddressGone": "nobody asks it any more, and it goes"}
+		"DatabaseMadeLater": "says nothing; made_test.go", "CopyTallyLater": "says nothing; gathered_test.go"}
 	accounts := reflect.TypeFor[*access.Accounts]()
 	for i := range accounts.NumMethod() {
 		elsewhere[accounts.Method(i).Name] = "in access"

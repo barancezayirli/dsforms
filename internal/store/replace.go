@@ -293,9 +293,7 @@ func alsoDo(tx *sql.Tx, also Replacement) error {
 	return err
 }
 
-func named(q interface {
-	Query(string, ...any) (*sql.Rows, error)
-}, schema string) ([]Named, error) {
+func named(q dbconn.Querier, schema string) ([]Named, error) {
 	out, err := dbconn.All(q, func(sc dbconn.RowScanner) (n Named, err error) { return n, sc.Scan(&n.ID, &n.Waitlist) },
 		"SELECT id, 0 FROM "+schema+".forms UNION ALL SELECT id, 1 FROM "+schema+".waitlists ORDER BY 1")
 	if err != nil {

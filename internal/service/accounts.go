@@ -89,6 +89,12 @@ func (m *Main) DeleteUser(id string) error {
 	return nil
 }
 
+// emailTaken says whether an account signs in with this email, however it is typed.
+func emailTaken(tx *sql.Tx, email string) (taken bool, err error) {
+	err = tx.QueryRow("SELECT EXISTS (SELECT 1 FROM users WHERE username = ? COLLATE NOCASE)", email).Scan(&taken)
+	return taken, err
+}
+
 // acceptTerms notes which version of the terms an account accepted, in the write that makes it.
 func acceptTerms(tx *sql.Tx, userID, version string, now time.Time) error {
 	_, err := tx.Exec("INSERT INTO terms_accepted (user_id, version, accepted_at) VALUES (?, ?, ?)", userID, version, dbconn.Timestamp(now))

@@ -310,19 +310,6 @@ func (s *Accounts) DeleteUser(id string) error {
 	})
 }
 
-// HasDefaultPassword checks if a user still has the default password.
-func (s *Accounts) HasDefaultPassword(userID string) (bool, error) {
-	var isDefault int
-	err := s.conn().QueryRow(
-		"SELECT is_default_password FROM users WHERE id = ?",
-		userID,
-	).Scan(&isDefault)
-	if err != nil {
-		return false, fmt.Errorf("has default password: %w", err)
-	}
-	return isDefault == 1, nil
-}
-
 // CheckPassword verifies a plaintext password against the stored hash for a user.
 // An unknown username costs one comparison, as a wrong password does, and gets
 // the same answer.

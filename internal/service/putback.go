@@ -2,9 +2,7 @@ package service
 
 import (
 	"database/sql"
-	"errors"
 	"fmt"
-	"log"
 
 	"github.com/barancezayirli/formward/internal/dbconn"
 )
@@ -100,8 +98,4 @@ func (p *PutBack) Commit() error {
 }
 
 // Close gives the turn on. After Commit it does nothing.
-func (p *PutBack) Close() {
-	if err := p.tx.Rollback(); err != nil && !errors.Is(err, sql.ErrTxDone) {
-		log.Printf("put back organization %s: rollback: %v", p.organization, err)
-	}
-}
+func (p *PutBack) Close() { dbconn.Undo(p.tx, "put back organization "+p.organization) }

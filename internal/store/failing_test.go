@@ -249,7 +249,6 @@ func TestEveryMethodOfTheStoreIsAskedWhatItSaysInTrouble(t *testing.T) { // T15-
 	elsewhere := map[string]string{
 		"Close": "ends it", "DB": "gives the handle",
 		"BringUpToDate": "another file; internal/backup", "Usable": "another file; internal/backup", "CopyFrom": "another file; internal/backup",
-		"FormsTelling": "nobody asks it any more, and it goes",
 	}
 	people := reflect.TypeFor[*access.Accounts]()
 	for i := range people.NumMethod() {

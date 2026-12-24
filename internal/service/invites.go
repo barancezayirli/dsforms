@@ -276,8 +276,8 @@ func (m *Main) JoinAnew(raw, password, terms string) (access.User, Membership, e
 		if err := makesRoom(tx, joined.Email, ""); err != nil {
 			return err
 		}
-		var taken bool
-		if err := tx.QueryRow("SELECT EXISTS (SELECT 1 FROM users WHERE username = ? COLLATE NOCASE)", joined.Email).Scan(&taken); err != nil {
+		taken, err := emailTaken(tx, joined.Email)
+		if err != nil {
 			return err
 		}
 		if taken {
