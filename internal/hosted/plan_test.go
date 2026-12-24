@@ -515,3 +515,15 @@ func (o *team) asAda(path string) (int, string) {
 	o.t.Helper()
 	return o.ask("GET", o.at(path), nil)
 }
+
+// An organization's name may be written from right to left, and the sentence it opens is
+// English all the same. A paragraph that takes its direction from its first letter would
+// take the name's: HTML looks past no isolate.
+func TestThePlansSentenceReadsFromLeftToRight(t *testing.T) { // ORG-AC17, GRD-AC28
+	t.Parallel()
+	o := newTeam(t)
+	o.on("2027-05-10T10:00:00Z")
+	if p := o.planPage(); !regexp.MustCompile(`<p class="muted" dir="ltr">[^<]* is on the `).MatchString(p.body) {
+		t.Errorf("GRD-AC28 the line under the heading takes its direction from the name: %.200s", mainOf.FindString(p.body))
+	}
+}

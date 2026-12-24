@@ -1,7 +1,7 @@
 {{template "base" .}}
 
 {{define "content"}}
-{{template "page-head" (dict "Title" "Plan" "Text" (print .Name " is on the " .Plan " plan."))}}
+{{template "page-head" (dict "Title" "Plan" "Dir" "ltr" "Text" (print .Name " is on the " .Plan " plan."))}}
 
 {{with .Agreed}}{{template "notice" (dict "Kind" "info" "Icon" "handshake" "Text" .)}}{{end}}
 {{with .Near}}{{template "notice" (dict "Kind" "info" "Icon" "clock" "Text" .)}}{{end}}
