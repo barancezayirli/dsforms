@@ -68,7 +68,7 @@ func (m *Main) SignUp(email, password, terms string, until time.Time) (u access.
 		if err := tx.QueryRow("SELECT EXISTS (SELECT 1 FROM users WHERE username = ? COLLATE NOCASE)", email).Scan(&taken); err != nil {
 			return err
 		}
-		if _, err := tx.Exec("INSERT INTO terms_accepted (user_id, version, accepted_at) VALUES (?, ?, ?)", u.ID, terms, dbconn.Timestamp(now)); err != nil {
+		if err := acceptTerms(tx, u.ID, terms, now); err != nil {
 			return err
 		}
 		// A refusal is a write too, so that it is answered no sooner than a sign-up is.

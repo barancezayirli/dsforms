@@ -552,7 +552,7 @@ func TestWhatIsGoneIsNotReadToCountWhatIsThere(t *testing.T) { // ORG-AC18, ORG-
 			}
 		}
 	}
-	if asked < 3 {
-		t.Errorf("%d questions about the addresses that are there were found, want the count of a new form, the use of a plan and the list", asked)
+	if asked < 2 {
+		t.Errorf("%d questions about the addresses that are there were found, want the count of forms and the list", asked)
 	}
 }

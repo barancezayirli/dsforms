@@ -6,11 +6,12 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/google/uuid"
+
 	"github.com/barancezayirli/formward/internal/access"
 	"github.com/barancezayirli/formward/internal/dbconn"
 	"github.com/barancezayirli/formward/internal/plan"
 	"github.com/barancezayirli/formward/internal/sender"
-	"github.com/google/uuid"
 )
 
 // Invite is one that waits for its answer.
@@ -75,7 +76,7 @@ func (m *Main) CreateInvite(i Invite) (raw string, made Invite, err error) {
 
 // Invites is those of an organization that still wait, the oldest first.
 func (m *Main) Invites(organization string) ([]Invite, error) {
-	out, err := all(m.db, scanInvite, "SELECT "+inviteColumns+" FROM invites WHERE organization_id = ? AND until > ? ORDER BY sent_at, id",
+	out, err := dbconn.All(m.db, scanInvite, "SELECT "+inviteColumns+" FROM invites WHERE organization_id = ? AND until > ? ORDER BY sent_at, id",
 		organization, dbconn.Timestamp(m.now()))
 	if err != nil {
 		return nil, fmt.Errorf("list invites: %w", err)
@@ -98,8 +99,7 @@ func (m *Main) LookAtInvite(raw string) (Invite, error) {
 // anybody else it is ErrMayNotInvite.
 func (m *Main) TakeBackInvite(organization, id, by string) (taken bool, err error) {
 	err = m.write(func(tx *sql.Tx) error {
-		var role Role
-		err := tx.QueryRow("SELECT role FROM members WHERE organization_id = ? AND user_id = ?", organization, by).Scan(&role)
+		role, err := roleIn(tx.QueryRow, organization, by)
 		switch {
 		case errors.Is(err, sql.ErrNoRows) || err == nil && role != Owner && role != Admin:
 			return ErrMayNotInvite
@@ -225,7 +225,7 @@ const verifiedEmail = "(SELECT username FROM users WHERE id = ? AND waits = 0)"
 
 // InvitesTo is those that wait for somebody's verified email, the oldest first.
 func (m *Main) InvitesTo(userID string) ([]Invite, error) {
-	out, err := all(m.db, scanInvite, "SELECT "+inviteColumns+" FROM invites WHERE email IN "+verifiedEmail+" AND until > ? ORDER BY sent_at, id",
+	out, err := dbconn.All(m.db, scanInvite, "SELECT "+inviteColumns+" FROM invites WHERE email IN "+verifiedEmail+" AND until > ? ORDER BY sent_at, id",
 		userID, dbconn.Timestamp(m.now()))
 	if err != nil {
 		return nil, fmt.Errorf("list the invites to somebody: %w", err)
@@ -238,7 +238,7 @@ func (m *Main) InvitesTo(userID string) ([]Invite, error) {
 func (m *Main) DeclineInvite(id, userID string) error {
 	res, err := m.db.Exec("DELETE FROM invites WHERE id = ? AND until > ? AND email IN "+verifiedEmail,
 		id, dbconn.Timestamp(m.now()), userID)
-	if err := changed(res, err, ErrNotFound); err != nil {
+	if err := dbconn.Reached(res, err, ErrNotFound); err != nil {
 		return fmt.Errorf("decline invite: %w", err)
 	}
 	return nil
@@ -283,7 +283,7 @@ func (m *Main) JoinAnew(raw, password, terms string) (access.User, Membership, e
 		if taken {
 			return ErrEmailTaken
 		}
-		if _, err := tx.Exec("INSERT INTO terms_accepted (user_id, version, accepted_at) VALUES (?, ?, ?)", u.ID, terms, dbconn.Timestamp(now)); err != nil {
+		if err := acceptTerms(tx, u.ID, terms, now); err != nil {
 			return err
 		}
 		if err := access.InsertUser(tx, u); err != nil {

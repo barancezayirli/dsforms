@@ -31,7 +31,7 @@ func copyTally(to dbconn.ExecQuerier, organization, month string, t Tally) error
 	res, err := to.Exec("INSERT INTO usage (organization_id, month, accepted, held) SELECT id, ?, ?, ? FROM organizations WHERE id = ? "+
 		"ON CONFLICT (organization_id, month) DO UPDATE SET accepted = max(accepted, excluded.accepted), held = max(held, excluded.held)",
 		month, t.Accepted, t.Held, organization)
-	if err := changed(res, err, noOrganization(organization)); err != nil {
+	if err := dbconn.Reached(res, err, noOrganization(organization)); err != nil {
 		return fmt.Errorf("copy tally: %w", err)
 	}
 	return nil
@@ -99,11 +99,13 @@ func (m *Main) Usage(organization string) (plan.Usage, error) {
 	now := m.now()
 	var u plan.Usage
 	err := m.db.QueryRow(`SELECT
-		(SELECT COUNT(*) FROM addresses WHERE organization_id = o.id AND kind = ? AND gone = 0),
 		COALESCE(t.accepted, 0), COALESCE(t.held, 0)
 		FROM organizations o LEFT JOIN usage t ON t.organization_id = o.id AND t.month = ?
 		WHERE o.id = ?`,
-		AForm, plan.Month(now), organization).Scan(&u.Forms, &u.Messages, &u.Held)
+		plan.Month(now), organization).Scan(&u.Messages, &u.Held)
+	if err == nil {
+		u.Forms, err = formsOf(m.db.QueryRow, organization)
+	}
 	if err == nil {
 		u.Users, err = m.people(m.db.QueryRow, organization, "")
 	}
@@ -115,7 +117,7 @@ func (m *Main) Usage(organization string) (plan.Usage, error) {
 
 // Forms is how many forms an organization has, as Usage counts them.
 func (m *Main) Forms(organization string) (n int, err error) {
-	err = m.db.QueryRow("SELECT COUNT(*) FROM addresses WHERE organization_id = ? AND kind = ? AND gone = 0", organization, AForm).Scan(&n)
+	n, err = formsOf(m.db.QueryRow, organization)
 	if err != nil {
 		return 0, fmt.Errorf("forms of organization %q: %w", organization, err)
 	}

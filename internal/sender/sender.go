@@ -78,6 +78,9 @@ func filledIn(data map[string]string, kinds ...string) (key string, ok bool) {
 	return "", false
 }
 
+// SendTries is after how many failed attempts an email or a notice to a chat is given up.
+const SendTries = 3
+
 // What a list shows of a stranger's text, in characters.
 const nameShown, previewShown = 100, 200
 

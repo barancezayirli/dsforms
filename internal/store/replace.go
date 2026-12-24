@@ -42,45 +42,31 @@ func (r Restoring) BringUpToDate(path string) error {
 // Usable refuses a copy, brought up to date, that has a table or a column that an empty
 // database of an organization does not have, which would be lost without a word, or a value
 // that is not one of its column, which a page would break on for good.
-func (r Restoring) Usable(path string) (err error) {
-	ours, err := sql.Open("sqlite", "file::memory:")
-	if err != nil {
-		return fmt.Errorf("%w: %w", sqlfile.ErrOwnDatabase, err)
-	}
-	defer func() {
-		if closeErr := ours.Close(); closeErr != nil {
-			err = errors.Join(err, fmt.Errorf("%w: %w", sqlfile.ErrOwnDatabase, closeErr))
+func (r Restoring) Usable(path string) error {
+	return againstEmpty(path, migrateWork, func(ours *sql.DB) error {
+		var more sql.NullString
+		if err := ours.QueryRow(`
+			WITH theirs AS (SELECT name FROM pragma_table_list
+				WHERE schema = 'theirs' AND name NOT LIKE 'sqlite!_%' ESCAPE '!' AND name <> ?)
+			SELECT group_concat(what, ', ') FROM (
+				SELECT theirs.name AS what FROM theirs WHERE NOT EXISTS
+					(SELECT 1 FROM pragma_table_list o WHERE o.schema = 'main' AND lower(o.name) = lower(theirs.name))
+				UNION ALL
+				SELECT theirs.name || '.' || c.name FROM theirs, pragma_table_info(theirs.name, 'theirs') c
+					WHERE EXISTS (SELECT 1 FROM pragma_table_list o WHERE o.schema = 'main' AND lower(o.name) = lower(theirs.name))
+					AND lower(c.name) NOT IN (SELECT lower(name) FROM pragma_table_info(theirs.name, 'main')))`, labelTable).Scan(&more); err != nil {
+			return fmt.Errorf("comparing its tables with ours: %w", err)
 		}
-	}()
-	ours.SetMaxOpenConns(1) // each has a memory of its own
-	if err := migrateWork(ours); err != nil {
-		return fmt.Errorf("making an empty database to compare with: %w: %w", sqlfile.ErrOwnDatabase, err)
-	}
-	if _, err := ours.Exec("ATTACH ? AS theirs", sqlfile.Address(path, "mode=rw")); err != nil {
-		return fmt.Errorf("comparing its tables with ours: %w", err)
-	}
-	var more sql.NullString
-	if err := ours.QueryRow(`
-		WITH theirs AS (SELECT name FROM pragma_table_list
-			WHERE schema = 'theirs' AND name NOT LIKE 'sqlite!_%' ESCAPE '!' AND name <> ?)
-		SELECT group_concat(what, ', ') FROM (
-			SELECT theirs.name AS what FROM theirs WHERE NOT EXISTS
-				(SELECT 1 FROM pragma_table_list o WHERE o.schema = 'main' AND lower(o.name) = lower(theirs.name))
-			UNION ALL
-			SELECT theirs.name || '.' || c.name FROM theirs, pragma_table_info(theirs.name, 'theirs') c
-				WHERE EXISTS (SELECT 1 FROM pragma_table_list o WHERE o.schema = 'main' AND lower(o.name) = lower(theirs.name))
-				AND lower(c.name) NOT IN (SELECT lower(name) FROM pragma_table_info(theirs.name, 'main')))`, labelTable).Scan(&more); err != nil {
-		return fmt.Errorf("comparing its tables with ours: %w", err)
-	}
-	if more.Valid {
-		return fmt.Errorf("%w: it has %s", ErrNewer, more.String)
-	}
-	return soundValues(ours)
+		if more.Valid {
+			return fmt.Errorf("%w: it has %s", ErrNewer, more.String)
+		}
+		return soundValues(ours)
+	})
 }
 
 // states are the numbers that a column that says where something stands can have. The words
 // of one are the schema's own, which refuses any other.
-var states = map[string][]any{
+var states = map[string][]int{
 	"submissions.read":              {0, 1},
 	"submissions.is_held":           {stateInbox, stateHeld, stateWaits},
 	"submissions.notified":          {0, 1},
@@ -94,7 +80,7 @@ var states = map[string][]any{
 // none of. SQLite keeps such a value without a word.
 func soundValues(ours *sql.DB) error {
 	for _, table := range restored {
-		columns, err := collect(ours, func(sc dbconn.RowScanner) (c [2]string, err error) { return c, sc.Scan(&c[0], &c[1]) },
+		columns, err := dbconn.All(ours, func(sc dbconn.RowScanner) (c [2]string, err error) { return c, sc.Scan(&c[0], &c[1]) },
 			"SELECT name, upper(type) FROM pragma_table_info(?, 'main')", table)
 		if err != nil {
 			return fmt.Errorf("the columns of %s: %w: %w", table, sqlfile.ErrOwnDatabase, err)
@@ -111,8 +97,8 @@ func soundValues(ours *sql.DB) error {
 			}
 			wrong, args := "typeof("+name+") NOT IN ('"+of+"', 'null')", []any(nil)
 			if values, ok := states[table+"."+c[0]]; ok {
-				wrong += " OR " + name + " NOT IN (" + strings.TrimPrefix(strings.Repeat(", ?", len(values)), ", ") + ")"
-				args = values
+				wrong += " OR " + name + " NOT" + dbconn.InList
+				args = []any{dbconn.List(values)}
 			}
 			var found int
 			if err := ours.QueryRow("SELECT EXISTS (SELECT 1 FROM theirs."+table+" WHERE "+wrong+")", args...).Scan(&found); err != nil {
@@ -286,18 +272,12 @@ func (r Restoring) Replace(path string, before func() error, meanwhile func(here
 // Also is a write of its own of what Replacement says, where nobody reads the database yet:
 // one made for a lost one, before it is given its place.
 func (r Restoring) Also(also Replacement) error {
-	tx, err := r.conn().Begin()
-	if err != nil {
-		return fmt.Errorf("replace: %w", err)
-	}
-	defer func() { _ = tx.Rollback() }()
-	if err := alsoDo(tx, also); err != nil {
-		return fmt.Errorf("replace: %w", err)
-	}
-	if err := tx.Commit(); err != nil {
-		return fmt.Errorf("replace: %w", err)
-	}
-	return nil
+	return dbconn.Write(r.conn(), "replace", func(tx *sql.Tx) error {
+		if err := alsoDo(tx, also); err != nil {
+			return fmt.Errorf("replace: %w", err)
+		}
+		return nil
+	})
 }
 
 func alsoDo(tx *sql.Tx, also Replacement) error {
@@ -316,7 +296,7 @@ func alsoDo(tx *sql.Tx, also Replacement) error {
 func named(q interface {
 	Query(string, ...any) (*sql.Rows, error)
 }, schema string) ([]Named, error) {
-	out, err := collect(q, func(sc dbconn.RowScanner) (n Named, err error) { return n, sc.Scan(&n.ID, &n.Waitlist) },
+	out, err := dbconn.All(q, func(sc dbconn.RowScanner) (n Named, err error) { return n, sc.Scan(&n.ID, &n.Waitlist) },
 		"SELECT id, 0 FROM "+schema+".forms UNION ALL SELECT id, 1 FROM "+schema+".waitlists ORDER BY 1")
 	if err != nil {
 		return nil, fmt.Errorf("list the forms and waitlists: %w", err)

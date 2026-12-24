@@ -7,9 +7,10 @@ import (
 	"strings"
 	"time"
 
+	"github.com/google/uuid"
+
 	"github.com/barancezayirli/formward/internal/dbconn"
 	"github.com/barancezayirli/formward/internal/screen"
-	"github.com/google/uuid"
 )
 
 // ErrRuleExists is AddFilterRule's answer to a rule that is there already.
@@ -60,22 +61,11 @@ func (s *Store) AddFilterRule(kind, ruleType, value, note string) (screen.Rule, 
 // tens of rows, not thousands — and the submit path needs all of it on every
 // submission anyway to decide allow-before-block.
 func (s *Store) ListFilterRules() ([]screen.Rule, error) {
-	rows, err := s.conn().Query(
+	out, err := dbconn.All(s.conn(), func(row dbconn.RowScanner) (r screen.Rule, err error) {
+		return r, row.Scan(&r.ID, &r.Kind, &r.Type, &r.Value, &r.Note, &r.Hits, &r.CreatedAt)
+	},
 		"SELECT id, kind, type, value, note, hits, created_at FROM filter_rules ORDER BY kind, created_at DESC")
 	if err != nil {
-		return nil, fmt.Errorf("list filter rules: %w", err)
-	}
-	defer rows.Close()
-
-	var out []screen.Rule
-	for rows.Next() {
-		var r screen.Rule
-		if err := rows.Scan(&r.ID, &r.Kind, &r.Type, &r.Value, &r.Note, &r.Hits, &r.CreatedAt); err != nil {
-			return nil, fmt.Errorf("list filter rules: %w", err)
-		}
-		out = append(out, r)
-	}
-	if err := rows.Err(); err != nil {
 		return nil, fmt.Errorf("list filter rules: %w", err)
 	}
 	return out, nil
@@ -89,11 +79,7 @@ func (s *Store) ListFilterRules() ([]screen.Rule, error) {
 // Same defect DeleteHeld was fixed for, on the screen where the consequence is
 // about what gets through the filter.
 func (s *Store) DeleteFilterRule(id string) (bool, error) {
-	res, err := s.conn().Exec("DELETE FROM filter_rules WHERE id = ?", id)
-	if err != nil {
-		return false, fmt.Errorf("delete filter rule: %w", err)
-	}
-	n, err := res.RowsAffected()
+	n, err := dbconn.Changed(s.conn().Exec("DELETE FROM filter_rules WHERE id = ?", id))
 	if err != nil {
 		return false, fmt.Errorf("delete filter rule: %w", err)
 	}

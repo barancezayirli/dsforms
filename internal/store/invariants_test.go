@@ -267,7 +267,7 @@ func TestNoListIsShorterWithoutAWord(t *testing.T) { // T15-AC2
 			}
 		}
 	}
-	if loops < 20 {
+	if loops < 8 { // most lists are read by dbconn.All
 		t.Errorf("found %d loops over rows, so this looks past most of them", loops)
 	}
 }

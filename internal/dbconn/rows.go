@@ -2,6 +2,7 @@ package dbconn
 
 import (
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"log"
@@ -80,3 +81,16 @@ func Reached(res sql.Result, err, nothing error) error {
 
 // Text scans a row of one text, for All.
 func Text(row RowScanner) (t string, err error) { return t, row.Scan(&t) }
+
+// InList follows what has to be one of a list, and its sign is bound to List of them: one
+// value however many they are, and SQLite takes 32,766 values in a statement.
+const InList = " IN (SELECT value FROM json_each(?))"
+
+// List is a list as InList takes it. One that could not be written has nothing in it.
+func List[T string | int](values []T) string {
+	b, err := json.Marshal(values)
+	if err != nil {
+		return "[]"
+	}
+	return string(b)
+}

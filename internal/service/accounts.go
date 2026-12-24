@@ -33,8 +33,7 @@ func (m *Main) CreateAccount(email, password, terms string) (access.User, error)
 		if err := makesRoom(tx, email, id); err != nil {
 			return err
 		}
-		_, err := tx.Exec("INSERT INTO terms_accepted (user_id, version, accepted_at) VALUES (?, ?, ?)", id, terms, dbconn.Timestamp(now))
-		return err
+		return acceptTerms(tx, id, terms, now)
 	})
 	if err != nil {
 		return access.User{}, failed("create account", err)
@@ -88,6 +87,12 @@ func (m *Main) DeleteUser(id string) error {
 		return failed("delete account", err)
 	}
 	return nil
+}
+
+// acceptTerms notes which version of the terms an account accepted, in the write that makes it.
+func acceptTerms(tx *sql.Tx, userID, version string, now time.Time) error {
+	_, err := tx.Exec("INSERT INTO terms_accepted (user_id, version, accepted_at) VALUES (?, ?, ?)", userID, version, dbconn.Timestamp(now))
+	return err
 }
 
 // AcceptedTerms is what an account accepted when it was made.

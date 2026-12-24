@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/barancezayirli/formward/internal/dbconn"
+	"github.com/barancezayirli/formward/internal/sender"
 )
 
 // Which owner was told of which limit of a month. A limit is noted once, with a row for each
@@ -19,10 +20,6 @@ const (
 	NearLimit = "near"
 	OverLimit = "over"
 )
-
-// limitTries is after how many failed attempts an email of a limit is given up: as many as
-// a notice of a message has (store.SendTries).
-const limitTries = 3
 
 // LimitEmail is the email to one owner about one limit of a month.
 type LimitEmail struct {
@@ -78,7 +75,7 @@ func (n limitNote) kind(more ...any) []any {
 func (n limitNote) revivable() (where string, args []any) {
 	where = ofKind + " AND bound = ? AND settled = 1 AND sent = 0 AND tries < ? AND user_id IN (" +
 		strings.TrimPrefix(strings.Repeat(", ?", len(n.owners)), ", ") + ") AND NOT (? AND " + told + ")"
-	args = n.kind(n.e.Limit, limitTries)
+	args = n.kind(n.e.Limit, sender.SendTries)
 	for _, owner := range n.owners {
 		args = append(args, owner)
 	}
@@ -94,7 +91,7 @@ func (n limitNote) read(db interface {
 		" EXISTS (SELECT 1 FROM limit_emails"+ofKind+" AND bound <> ? AND settled = 0),"+
 		" EXISTS (SELECT 1 FROM limit_emails"+ofKind+" AND bound <> ? AND sent = 0 AND (settled = 0 OR tries >= ?)),"+
 		" EXISTS (SELECT 1 FROM limit_emails"+where+")",
-		slices.Concat(n.kind(n.e.Limit), n.kind(n.e.Limit), n.kind(n.e.Limit, limitTries), args)...).Scan(&noted, &pending, &holds, &revive)
+		slices.Concat(n.kind(n.e.Limit), n.kind(n.e.Limit), n.kind(n.e.Limit, sender.SendTries), args)...).Scan(&noted, &pending, &holds, &revive)
 	if !noted {
 		add := !(n.anyNumber && holds)
 		return noting{add: add, settle: add && pending}, err
@@ -138,7 +135,7 @@ const dueLimits = 500
 // LimitsDue is what of an organization is still to be sent, of those that failed no more
 // than tried times and that nobody has claimed.
 func (m *Main) LimitsDue(organization string, tried int) ([]LimitEmail, error) {
-	out, err := all(m.db, func(row dbconn.RowScanner) (e LimitEmail, err error) {
+	out, err := dbconn.All(m.db, func(row dbconn.RowScanner) (e LimitEmail, err error) {
 		err = row.Scan(&e.Organization, &e.Month, &e.Kind, &e.Limit, &e.User)
 		return e, err
 	}, "SELECT organization_id, month, kind, bound, user_id FROM limit_emails WHERE organization_id = ? AND settled = 0"+
@@ -160,12 +157,8 @@ func (e LimitEmail) key(before ...any) []any {
 // ClaimLimit claims an email until a moment, and says false when there is nothing to send
 // any more or somebody else has it.
 func (m *Main) ClaimLimit(e LimitEmail, until time.Time, tried int) (bool, error) {
-	res, err := m.db.Exec("UPDATE limit_emails SET claimed_until = ?"+oneLimit+" AND settled = 0 AND tries <= ? AND claimed_until < ?",
-		append(e.key(dbconn.Timestamp(until)), tried, dbconn.Timestamp(m.now()))...)
-	var n int64
-	if err == nil {
-		n, err = res.RowsAffected()
-	}
+	n, err := dbconn.Changed(m.db.Exec("UPDATE limit_emails SET claimed_until = ?"+oneLimit+" AND settled = 0 AND tries <= ? AND claimed_until < ?",
+		append(e.key(dbconn.Timestamp(until)), tried, dbconn.Timestamp(m.now()))...))
 	if err != nil {
 		return false, fmt.Errorf("claim the email of a limit: %w", err)
 	}
@@ -203,7 +196,7 @@ func (m *Main) UnclaimLimit(e LimitEmail) error {
 func (m *Main) LimitFailed(e LimitEmail) (givenUp int, err error) {
 	err = m.write(func(tx *sql.Tx) error {
 		return tx.QueryRow("UPDATE limit_emails SET tries = tries + 1, claimed_until = '', settled = settled OR tries + 1 >= ?"+oneLimit+" RETURNING tries >= ?",
-			append(e.key(limitTries), limitTries)...).Scan(&givenUp)
+			append(e.key(sender.SendTries), sender.SendTries)...).Scan(&givenUp)
 	})
 	if err != nil {
 		return 0, fmt.Errorf("count a failed email of a limit: %w", err)

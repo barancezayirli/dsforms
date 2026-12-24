@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/barancezayirli/formward/internal/access"
+	"github.com/barancezayirli/formward/internal/dbconn"
 	"github.com/barancezayirli/formward/internal/sender"
 )
 
@@ -91,25 +92,14 @@ func FormNames(forms []FormSummary) map[string]string {
 // names are often the customer's.
 func (s *Store) ListForms(scope access.FormScope) ([]FormSummary, error) {
 	scopeClause, scopeArgs := scope.Clause("f.id")
-	rows, err := s.conn().Query(`
+	forms, err := dbconn.All(s.conn(), func(row dbconn.RowScanner) (fs FormSummary, err error) {
+		return fs, row.Scan(append(fs.columns(), &fs.UnreadCount)...)
+	}, `
 		SELECT `+formColumns+`,
 		       (SELECT COUNT(*) FROM submissions WHERE form_id = f.id AND read = 0 AND is_held = 0)
 		FROM forms f
 		WHERE 1 = 1`+scopeClause+newestFirst, scopeArgs...)
 	if err != nil {
-		return nil, fmt.Errorf("list forms: %w", err)
-	}
-	defer rows.Close()
-
-	var forms []FormSummary
-	for rows.Next() {
-		var fs FormSummary
-		if err := rows.Scan(append(fs.columns(), &fs.UnreadCount)...); err != nil {
-			return nil, fmt.Errorf("list forms: %w", err)
-		}
-		forms = append(forms, fs)
-	}
-	if err := rows.Err(); err != nil {
 		return nil, fmt.Errorf("list forms: %w", err)
 	}
 	return forms, nil
@@ -128,22 +118,9 @@ func (s *Store) Forms(scope access.FormScope) ([]Form, error) {
 
 // formRows is the forms of a database, or of a write, in the order of Forms. clause narrows
 // them, as access.FormScope gives one.
-func formRows(db interface {
-	Query(string, ...any) (*sql.Rows, error)
-}, clause string, args ...any) (out []Form, err error) {
-	rows, err := db.Query("SELECT "+formColumns+" FROM forms f WHERE 1 = 1"+clause+newestFirst, args...)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	for rows.Next() {
-		var f Form
-		if err := rows.Scan(f.columns()...); err != nil {
-			return nil, err
-		}
-		out = append(out, f)
-	}
-	return out, rows.Err()
+func formRows(db dbconn.Querier, clause string, args ...any) ([]Form, error) {
+	return dbconn.All(db, func(row dbconn.RowScanner) (f Form, err error) { return f, row.Scan(f.columns()...) },
+		"SELECT "+formColumns+" FROM forms f WHERE 1 = 1"+clause+newestFirst, args...)
 }
 
 // newestFirst is the order forms are listed in, over "forms f". The id settles
@@ -175,19 +152,12 @@ func (a *address) Scan(src any) error {
 // UpdateForm updates a form's fields.
 // Returns ErrNotFound if no form with the given ID exists.
 func (s *Store) UpdateForm(f Form) error {
-	result, err := s.conn().Exec(
+	res, err := s.conn().Exec(
 		"UPDATE forms SET name = ?, email_to = ?, redirect = ?, webhook_url = ?, webhook_format = ?, spam_threshold = ? WHERE id = ?",
 		f.Name, sender.WithoutDot(f.EmailTo), f.Redirect, f.WebhookURL, f.WebhookFormat, f.SpamThreshold, f.ID,
 	)
-	if err != nil {
+	if err := dbconn.Reached(res, err, ErrNotFound); err != nil {
 		return fmt.Errorf("update form: %w", err)
-	}
-	n, err := result.RowsAffected()
-	if err != nil {
-		return fmt.Errorf("update form: %w", err)
-	}
-	if n == 0 {
-		return fmt.Errorf("update form: %w", ErrNotFound)
 	}
 	return nil
 }
@@ -195,13 +165,9 @@ func (s *Store) UpdateForm(f Form) error {
 // DeleteForm deletes a form and its submissions.
 // Returns ErrNotFound if no form with the given ID exists.
 func (s *Store) DeleteForm(id string) error {
-	result, err := s.conn().Exec("DELETE FROM forms WHERE id = ?", id)
-	if err != nil {
+	res, err := s.conn().Exec("DELETE FROM forms WHERE id = ?", id)
+	if err := dbconn.Reached(res, err, ErrNotFound); err != nil {
 		return fmt.Errorf("delete form: %w", err)
-	}
-	n, _ := result.RowsAffected()
-	if n == 0 {
-		return fmt.Errorf("delete form: %w", ErrNotFound)
 	}
 	return nil
 }
