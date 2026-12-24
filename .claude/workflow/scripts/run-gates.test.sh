@@ -179,11 +179,28 @@ want 0 "p TestA took 30.0s among the others and 1.5s alone" "a test that is quic
 # On a very busy computer many are over the limit: each is run alone, up to a number of them that no full run comes to (87 were seen).
 many() { printf 'gate=mkdir -p w && for n in $(seq %s); do printf "{\\"Action\\":\\"pass\\",\\"Package\\":\\"p\\",\\"Test\\":\\"Test%%s\\",\\"Elapsed\\":30}\\n" "$n"; done > w/r.jsonl' "$1"; }
 fresh "$(many 60)" 'slow_limit=10' 'junit=w/*.jsonl' 'alone.*.jsonl=echo took 1s; echo 1 test passed'
-want 0 "p Test60 took 30.0s among the others and 1s alone" "60 tests that are quick alone pass" "$gates"
+want 0 "p Test60 took 30.0s among the others and 1s beside 7 others" "60 tests that are quick alone pass" "$gates"
 fresh "$(many 61)" 'slow_limit=10' 'junit=w/*.jsonl' 'alone.*.jsonl=echo took 1s; echo 1 test passed'
-want 0 "p Test61 took 30.0s among the others and 1s alone" "61 tests that are quick alone pass" "$gates"
+want 0 "p Test61 took 30.0s among the others and 1s beside 7 others" "61 tests that are quick alone pass" "$gates"
 fresh "$(many 4)" 'slow_limit=10' 'junit=w/*.jsonl' 'alone.*.jsonl=echo took 1s; echo 1 test passed'
 want 1 "a test over slow_limit" "one more slow test than are run alone fails the gate" env WORKFLOW_SLOW_ALONE=3 "$gates"
+# More than eight are timed eight at a time first: within the limit beside others is within it alone. The rest are timed alone.
+together='n=$(ls now.* 2>/dev/null | grep -c .); echo $n >> beside.log; touch now.$$; sleep 0.5; rm now.$$'
+fresh "$(many 16)" 'slow_limit=10' 'junit=w/*.jsonl' "alone.*.jsonl=$together; echo {test} >> ran.log; echo took 1s; echo 1 test passed"
+want 0 "p Test16 took 30.0s among the others and 1s beside 7 others" "16 tests are timed beside each other" "$gates"
+[ "$(sort -u ran.log | grep -c .) $(grep -c . ran.log)" = "16 16" ] || { echo "FAIL together: $(grep -c . ran.log) runs of $(sort -u ran.log | grep -c .) tests, want 16 of 16"; fail=1; }
+[ "$(sort -n beside.log | tail -1)" -ge 3 ] && [ "$(sort -n beside.log | tail -1)" -le 7 ] || { echo "FAIL together: at most $(sort -n beside.log | tail -1) others beside one, want 3 to 7"; fail=1; }
+fresh "$(many 9)" 'slow_limit=10' 'junit=w/*.jsonl' 'alone.*.jsonl=echo {test} >> ran.log; case {test} in *Test4) [ $(grep -c "Test4$" ran.log) = 1 ] && echo took 12s || echo took 6s ;; *) echo took 1s ;; esac; echo 1 test passed'
+want 0 "p Test4 took 30.0s among the others and 6s alone" "one that is over the limit beside others is judged alone" "$gates"
+fresh "$(many 9)" 'slow_limit=10' 'junit=w/*.jsonl' 'alone.*.jsonl=case {test} in *Test4) echo took 12s ;; *) echo took 1s ;; esac; echo 1 test passed'
+want 1 "slow: p Test4 took 30.0s, 12s alone at best" "one that is over it alone too fails the gate" "$gates"
+# Beside others the time counts as it was: what is taken off for a busy computer grows with the others.
+fresh "$(many 9)" 'slow_limit=10' 'junit=w/*.jsonl' 'alone.*.jsonl=echo {test} >> ran.log; case {test} in *Test4) echo "14.00s passed, the computer was 2.0 times slower than idle"; echo took 7s ;; *) echo took 1s ;; esac; echo 1 test passed'
+want 0 "p Test4 took 30.0s among the others and 7s alone" "beside others nothing is taken off for a busy computer" "$gates"
+fresh "$(many 9)" 'slow_limit=10' 'junit=w/*.jsonl' 'alone.*.jsonl=echo {test} >> ran.log; echo took 1s; case {test} in *Test4) [ $(grep -c "Test4$" ran.log) = 1 ] && { echo 1 test failed; exit 1; } ;; esac; echo 1 test passed'
+want 0 "p Test4 took 30.0s among the others and 1s alone" "one that fails beside others is judged alone" "$gates"
+fresh "$(many 9)" 'slow_limit=10' 'junit=w/*.jsonl' 'alone.*.jsonl=case {test} in *Test4) echo 1 test failed; exit 1 ;; esac; echo took 1s; echo 1 test passed'
+want 1 "a test over slow_limit" "one that fails alone too fails the gate" "$gates"
 # The computer's slowness during the gate is taken out before a test counts as over the limit. A wf that says "4 times
 # slower" stands in for a busy computer.
 mkdir -p "$tmp/busy/scripts"; cp "$gates" "$tmp/busy/scripts/"; ln -s "$here/../tool" "$tmp/busy/tool"; ln -s "$here/wf" "$tmp/busy/scripts/realwf"
