@@ -149,7 +149,7 @@ func newRouterFor(work *underway.Work, healthy healthCheck, templates map[string
 				next.ServeHTTP(w, r)
 				return
 			}
-			r.Body = http.MaxBytesReader(w, r.Body, 64*1024)
+			r.Body = http.MaxBytesReader(w, r.Body, maxBody)
 			next.ServeHTTP(w, r)
 		})
 	})
@@ -182,6 +182,9 @@ func newRouterFor(work *underway.Work, healthy healthCheck, templates map[string
 
 	return r
 }
+
+// maxBody is how long the body of a request may be, but where its address has its own.
+const maxBody = 64 * 1024
 
 func rateLimitMiddleware(l *ratelimit.Limiter) func(http.Handler) http.Handler {
 	return limited(l, handler.TooManyForAProgram)

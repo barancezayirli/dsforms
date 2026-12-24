@@ -45,8 +45,11 @@ const (
 // password works for twice as long, so that the newest one always has time left.
 var moreAfter = map[string]time.Duration{signUpEmail: 4 * time.Hour, resetEmail: resetFor / 2, changeEmail: 4 * time.Hour}
 
+// TooManyTries is what is said to whoever has asked for something too often.
+const TooManyTries = "Too many tries. Try again in a few minutes."
+
 const (
-	tooManyAsked = "Too many tries. Try again in a few minutes."
+	tooManyAsked = TooManyTries
 	// What is said of one address is the same whether or not it has an account.
 	tooManyEmails = "Too many emails were asked for. The newest one still works."
 	tooManyResets = "Too many emails were asked for. If there is an account, the newest one still works."

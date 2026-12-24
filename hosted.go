@@ -11,6 +11,7 @@ import (
 	"net/url"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"syscall"
 	"time"
 
@@ -152,6 +153,7 @@ type hostedDeps struct {
 	sending   context.Context // ends the emails that a stop can't wait for; nil is none
 	limits    orgs.Limits
 	now       func() time.Time // for what is open; nil is time.Now
+	beyond    time.Duration    // for a body beyond what is kept, once its organization is open; 0 is the usual
 }
 
 // door answers for the whole service.
@@ -169,8 +171,20 @@ type hosting struct {
 	// unknown limits who sends to addresses that nobody has, and refused who presents
 	// tokens that nobody has. Every other limit is an organization's own.
 	unknown, refused *ratelimit.Limiter
-	signIns          handler.AuthHandler // of the whole service, given the root of each request
-	accounts         *ofservice.Accounts // the pages of the service's own, and its count of wrong passwords
+	// unfinished counts the posts of visitors that are under way, by place, and visitorsKept
+	// those that are kept in memory, each as large as one may be. A post keeps its share until
+	// it is answered, not only until it is read. That is enough: what comes when all is taken is
+	// read with its organization open for no longer than readOpen, so holds no place for long,
+	// and nothing kept here waits for a sender. kept counts the bodies of
+	// members and agents that each organization has kept, and held how much that is of all.
+	unfinished   ratelimit.AtOnce
+	visitorsKept ratelimit.AtOnce
+	kept         ratelimit.AtOnce
+	held         atomic.Int64
+	// tests limits the test messages of an organization, whether or not it is open.
+	tests    *ratelimit.Limiter
+	signIns  handler.AuthHandler // of the whole service, given the root of each request
+	accounts *ofservice.Accounts // the pages of the service's own, and its count of wrong passwords
 	// senders is kept here, so that it stays while a database is closed.
 	senders *screen.Repeats
 	// made holds the new tokens of every organization until they are shown.
@@ -185,6 +199,9 @@ type hosting struct {
 type noCounts struct{}
 
 func (noCounts) NavCounts(access.FormScope) (store.NavCounts, error) { return store.NavCounts{}, nil }
+
+// testSendsAMinute is how many test messages of its chat addresses an organization may send.
+const testSendsAMinute = 10
 
 // newDoor opens no organization yet, and doesn't listen.
 func newDoor(d hostedDeps) *door {
@@ -216,17 +233,30 @@ func newDoor(d hostedDeps) *door {
 	// address leads to the same accounts.
 	accounts := ofservice.New(options)
 
-	h = &hosting{
-		hostedDeps: d,
-		visitors:   handler.VisitorPages{Templates: d.templates, AssetVer: base.AssetVer},
-		unknown:    limit(d.cfg.RateBurst, d.cfg.RatePerMinute),
-		refused:    limit(mcpRateBurst, mcpRatePerMinute),
-		signIns:    handler.AuthHandler{Base: base, Store: d.main, Service: accounts},
-		accounts:   accounts,
-		senders:    screen.NewRepeats(sendersKnown, d.now),
-		made:       handler.NewMadeTokens(),
-		webhook:    webhook.NewGuardedSender(d.guard),
+	if d.beyond == 0 {
+		d.beyond = readOpen
 	}
+	h = &hosting{
+		hostedDeps:   d,
+		visitors:     handler.VisitorPages{Templates: d.templates, AssetVer: base.AssetVer},
+		unknown:      limit(d.cfg.RateBurst, d.cfg.RatePerMinute),
+		refused:      limit(mcpRateBurst, mcpRatePerMinute),
+		unfinished:   ratelimit.AtOnce{Most: unfinishedFromOnePlace},
+		visitorsKept: ratelimit.AtOnce{Most: heldAhead / maxBody},
+		kept:         ratelimit.AtOnce{Most: keptForOne},
+		signIns:      handler.AuthHandler{Base: base, Store: d.main, Service: accounts},
+		accounts:     accounts,
+		senders:      screen.NewRepeats(sendersKnown, d.now),
+		made:         handler.NewMadeTokens(),
+		webhook:      webhook.NewGuardedSender(d.guard),
+	}
+	clock := d.now
+	if clock == nil {
+		clock = time.Now
+	}
+	tests := ratelimit.NewLimiter(testSendsAMinute, testSendsAMinute, clock)
+	tests.StartCleanup(d.work, 10*time.Minute, 30*time.Minute)
+	h.tests = tests
 	h.orgs = orgs.New(orgs.Options{Dir: d.cfg.Hosted.Dir, Limits: d.limits, Now: d.now, Work: d.work, IDs: h.ids, Ready: h.ready,
 		ToMake: h.toMake, Made: d.main.DatabaseMadeLater})
 	h.behind = ofservice.NewBackground(ofservice.BackgroundOptions{Main: d.main, Orgs: h.orgs, Work: d.work, Now: d.now,
@@ -316,7 +346,13 @@ func (h *hosting) ready(o *orgs.Org) error {
 				members: page.Members, invitePage: page.InvitePage, invite: page.SendInvite, role: page.SetRole, remove: page.Remove,
 				again: page.InviteAgain, takeBack: page.InviteBack, plan: page.Plan}
 		},
-		limits: h.behind.Limits(o)}
+		limits: h.behind.Limits(o),
+		mayTest: func() string {
+			if h.tests.Allow(o.ID) {
+				return ""
+			}
+			return ofservice.TooManyTries
+		}}
 	if m := newMailer(cfg, h.sending, root); m != nil {
 		// What goes out about a message or a sign-up goes by the plan, asked before each.
 		planned := h.behind.Mail(o.ID, m)
@@ -373,9 +409,19 @@ func handOn(to http.Handler, w http.ResponseWriter, r *http.Request) {
 }
 
 // serve has an organization answer. When its database can't be opened, the log names it
-// and failed answers instead.
-func (h *hosting) serve(w http.ResponseWriter, r *http.Request, id string, failed func()) {
-	if err := h.orgs.Use(r.Context(), id, func(o *orgs.Org) error {
+// and failed answers instead. Whoever sends something and leaves at once has it kept all
+// the same: once it is read, their going ends nothing before the organization answers, and
+// the wait for a place is as long as anybody's. What body follows has, if it has not all come
+// by then, readOpen from the moment the organization is open. nil is nothing to limit.
+func (h *hosting) serve(w http.ResponseWriter, r *http.Request, id string, body *coming, failed func()) {
+	until := r.Context()
+	if r.Method != http.MethodGet && r.Method != http.MethodHead {
+		until = context.WithoutCancel(until)
+	}
+	if err := h.orgs.Use(until, id, func(o *orgs.Org) error {
+		if body != nil && !body.over {
+			readUntil(w, time.Now().Add(h.beyond))
+		}
 		handOn(o.Serves, w, r)
 		return nil
 	}); err != nil {
@@ -399,7 +445,20 @@ func (h *hosting) visitor(param string, waitlist bool) http.HandlerFunc {
 			log.Printf("front door: %v", err)
 			h.visitors.Unavailable(w, r, waitlist)
 		default:
-			h.serve(w, r, id, func() { h.visitors.Unavailable(w, r, waitlist) })
+			done, ok := h.unfinished.Take(handler.CountedAs(r))
+			if !ok {
+				h.visitors.TooManyPosts(w, r, waitlist)
+				return
+			}
+			body := follow(r)
+			if free, ok := h.visitorsKept.Take(""); ok {
+				defer free()
+				r = handler.ReadAhead(w, r)
+				done()
+			} else {
+				defer done() // it is unfinished until the organization has read it
+			}
+			h.serve(w, r, id, body, func() { h.visitors.Unavailable(w, r, waitlist) })
 		}
 	}
 }
@@ -471,7 +530,13 @@ func (h *hosting) members(next http.Handler) http.Handler {
 		}
 		// Where an old link leads. It lets nobody in, so a failure keeps nobody out.
 		h.main.SetLastUsedLater(id, userID)
-		h.serve(w, r.WithContext(roles.With(r.Context(), who)), id, func() { h.trouble(w) })
+		// An upload takes its time, and reads it itself.
+		var body *coming
+		if !readsItsOwnBody(root)(r.URL.Path) {
+			body = follow(r)
+			defer h.keep(r, id, maxBody)()
+		}
+		h.serve(w, r.WithContext(roles.With(r.Context(), who)), id, body, func() { h.trouble(w) })
 	})
 }
 
@@ -555,7 +620,9 @@ func (h *hosting) agents() http.HandlerFunc {
 			id, _, err := h.main.OrganizationOfToken(f[1])
 			switch {
 			case err == nil:
-				h.serve(w, r, id, func() {
+				body := follow(r)
+				defer h.keep(r, id, mcpserver.MaxRequestBody)()
+				h.serve(w, r, id, body, func() {
 					w.Header().Set("Retry-After", "30")
 					http.Error(w, errTokensUnread.Error(), http.StatusServiceUnavailable)
 				})
@@ -629,6 +696,7 @@ func (h *hosting) approving(pages *handler.OAuthHandler) http.HandlerFunc {
 		// The organization is chosen on the page. An app may have a parameter of its own
 		// by that name in its question, which is ignored (RFC 6749, 3.1).
 		var sent url.Values
+		body := follow(r)
 		if r.Method == http.MethodPost {
 			if err := r.ParseForm(); err != nil {
 				pages.Refuse(w)
@@ -682,7 +750,7 @@ func (h *hosting) approving(pages *handler.OAuthHandler) http.HandlerFunc {
 			h.trouble(w)
 		default:
 			ctx := handler.WithChoice(roles.With(r.Context(), who), all, chosen)
-			h.serve(w, r.WithContext(ctx), chosen, func() { h.trouble(w) })
+			h.serve(w, r.WithContext(ctx), chosen, body, func() { h.trouble(w) })
 		}
 	}
 }

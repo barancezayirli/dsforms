@@ -55,12 +55,12 @@ func (l *Limits) Allowance() store.Allowance {
 	if !ok {
 		return store.Allowance{}
 	}
-	return l.allows(may)
+	return l.allows(l.now(), may)
 }
 
-// allows is the Allowance of what is in force.
-func (l *Limits) allows(may plan.InForce) store.Allowance {
-	return store.Allow(l.now(), may.Messages, may.Messages, may.HeldDays)
+// allows is the Allowance of what is in force, at a moment.
+func (l *Limits) allows(at time.Time, may plan.InForce) store.Allowance {
+	return store.Allow(at, may.Messages, may.Messages, may.HeldDays)
 }
 
 // HeldDays is the plan's, and never an install's.
@@ -73,8 +73,8 @@ func (l *Limits) HeldDays(int) (int, bool) {
 // background. The tally is read here, and written with those of all other organizations
 // (service.Main.CopyTallyLater): the organization is not busy with it while it waits. It is
 // the whole of the month, so that what a failed or a stopped copy left out comes with the
-// next one of that month. Of a month that has ended none follows: T13 copies last month's
-// tally.
+// next one of that month. Of a month that has ended none follows: the nightly round copies
+// last month's tally.
 func (l *Limits) Counted() {
 	month := plan.Month(l.now())
 	l.copies.Later(l.work, "count", month, struct{}{}, func(take func() struct{}) {

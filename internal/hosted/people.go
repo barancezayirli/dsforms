@@ -8,6 +8,7 @@ import (
 	"github.com/barancezayirli/formward/internal/ratelimit"
 	"github.com/barancezayirli/formward/internal/service"
 	"github.com/barancezayirli/formward/internal/store"
+	"github.com/barancezayirli/formward/internal/underway"
 )
 
 // Our mail server writes to addresses that somebody typed, so invites are slowed: for the
@@ -23,14 +24,19 @@ const tooManyInvites = "Too many invites were sent. Try again later."
 
 // countInvites makes the counts of the invites.
 func (a *Accounts) countInvites() {
-	// Each is kept until it is full again, so that none begins anew too soon.
 	count := func(burst int, every time.Duration) *ratelimit.Limiter {
-		l := ratelimit.NewSlowLimiter(burst, every, a.Now)
-		l.StartCleanup(a.Work, 10*time.Minute, time.Duration(burst)*every)
-		return l
+		return slowly(burst, every, a.Now, a.Work)
 	}
 	day := func() *ratelimit.Limiter { return count(invitesInADay, 24*time.Hour/invitesInADay) }
 	a.invitesOf, a.invitesBy, a.invitesTo = day(), day(), count(invitesToOne, nextInviteTo)
+}
+
+// slowly is a count that fills up again slowly, and is kept until it is full, so that none
+// begins anew too soon.
+func slowly(burst int, every time.Duration, now func() time.Time, work *underway.Work) *ratelimit.Limiter {
+	l := ratelimit.NewSlowLimiter(burst, every, now)
+	l.StartCleanup(work, 10*time.Minute, time.Duration(burst)*every)
+	return l
 }
 
 // MayInvite takes one invite off what one person and one organization may send in a day, and
