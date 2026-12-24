@@ -158,6 +158,7 @@ func reads() map[string]func(w *world) (any, error) {
 		"ListEntries":             func(w *world) (any, error) { return w.ListEntries("w1") },
 		"Tally":                   func(w *world) (any, error) { return w.Tally(time.Now().UTC().Format("2006-01")) },
 		"Waiting":                 func(w *world) (any, error) { return w.Waiting(all) },
+		"OldestWaiting":           func(w *world) (any, error) { return w.OldestWaiting("f1") },
 		"GoesIn":                  func(w *world) (any, error) { return w.GoesIn("h1", roomy()) },
 		"OwedMessages":            func(w *world) (any, error) { ids, _, err := w.OwedMessages(0); return ids, err },
 		"Claimed":                 func(w *world) (any, error) { return w.Claimed(time.Now()) },

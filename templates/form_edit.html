@@ -19,9 +19,9 @@
         {{template "field" (dict "Name" "name" "Label" "Name" "Value" .Form.Name "Required" true "Autofocus" (.First "name") "Error" (.At "name"))}}
         {{template "field" (dict "Name" "email_to" "Label" "Notify address" "Type" "email" "Value" .Form.EmailTo "Placeholder" "you@example.com" "Hint" "Leave empty to store submissions without emailing anyone.")}}
         {{- with .MailBox}}{{template "notice" .}}{{end}}
-        {{- with .AsksYes}}{{template "notice" .}}
+        {{- with .AsksYes}}{{template "notice" .}}{{if .PostText}}
   <button class="notice-link" type="submit" form="send-link">{{.PostText}}</button>
-</div>
+</div>{{end}}
         {{- end}}
         {{template "field" (dict "Name" "redirect" "Label" "Redirect after submit" "Value" .Form.Redirect "Autofocus" (.First "redirect") "Placeholder" "https://yoursite.com/thanks" "Hint" "Defaults to the built-in success page. If this is a full URL, it is also the allowlist for _redirect: any page on that origin is accepted." "Error" (.At "redirect"))}}
         {{template "field" (dict "Name" "webhook_url" "Label" "Webhook URL" "Value" .Form.WebhookURL "Autofocus" (.First "webhook_url") "Placeholder" "https://hooks.slack.com/services/…" "Error" (.At "webhook_url"))}}
@@ -59,7 +59,7 @@
         <a class="btn btn-secondary" href="{{$.Root}}/admin/forms">Cancel</a>
       </div>
     </form>
-    {{- if .AsksYes}}
+    {{- if and .AsksYes .AsksYes.PostText}}
     <form id="send-link" method="POST" action="{{$.Root}}/admin/forms/{{.Form.ID}}/send-link"></form>
     {{- end}}
   </div>

@@ -30,7 +30,7 @@ func readEmail(typed string) (string, error) {
 		strings.ContainsFunc(address, func(r rune) bool { return breaksOrTurns(r) || unicode.IsSpace(r) || sender.Hidden(r) }) {
 		return "", ErrNotAnEmail
 	}
-	address = local + "@" + strings.ToLower(domain)
+	address = local + "@" + sender.LowerDomain(domain)
 	if !sender.ReadsAsItself(address) {
 		return "", ErrNotAnEmail
 	}

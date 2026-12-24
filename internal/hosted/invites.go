@@ -9,13 +9,13 @@ import (
 	"net/http"
 	"net/url"
 	"slices"
-	"strings"
 	"time"
 
 	"github.com/barancezayirli/formward/internal/access"
 	"github.com/barancezayirli/formward/internal/auth"
 	"github.com/barancezayirli/formward/internal/handler"
 	"github.com/barancezayirli/formward/internal/plan"
+	"github.com/barancezayirli/formward/internal/sender"
 	"github.com/barancezayirli/formward/internal/service"
 	"github.com/barancezayirli/formward/internal/urlsafe"
 	"github.com/go-chi/chi/v5"
@@ -218,7 +218,7 @@ func (a *Accounts) inviteData(o opened) (d handler.InviteData, err error) {
 		Words: []handler.Piece{{Text: by.Username, Strong: true}, {Text: " invites you to "}, {Text: organization.Name, Strong: true},
 			{Text: " as " + says.one + ". " + says.sentence}}}
 	switch {
-	case o.who.ID != "" && strings.EqualFold(o.who.Username, o.invite.Email):
+	case o.who.ID != "" && sender.Folded(o.who.Username) == sender.Folded(o.invite.Email):
 		d.State = "join"
 		d.Title += "?"
 	case o.who.ID != "":
@@ -338,7 +338,7 @@ func (a *Accounts) answerInvite(w http.ResponseWriter, r *http.Request) {
 }
 
 // theirs says whether an invite was sent to whoever is signed in.
-func theirs(o opened) bool { return strings.EqualFold(o.who.Username, o.invite.Email) }
+func theirs(o opened) bool { return sender.Folded(o.who.Username) == sender.Folded(o.invite.Email) }
 
 // gone answers a request whose invite is no more.
 func (a *Accounts) gone(w http.ResponseWriter, r *http.Request) {

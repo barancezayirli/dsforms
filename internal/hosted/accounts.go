@@ -108,6 +108,11 @@ type Accounts struct {
 	// invitesOf counts the invites of one organization, invitesBy those of one person and
 	// invitesTo those to one address (people.go).
 	invitesOf, invitesBy, invitesTo *ratelimit.Limiter
+	// linksOf and linksBy count the links that ask an address for its yes, by organization and
+	// by person.
+	linksOf, linksBy *ratelimit.Limiter
+	// linksOnTheirWay counts, by the key of an address, the links that this program is sending.
+	linksOnTheirWay map[string]int
 
 	mu      sync.Mutex
 	signUps map[string]*signUp // by the token of the browser that waits
@@ -154,14 +159,15 @@ func New(o Options) *Accounts {
 		o.Now = time.Now
 	}
 	a := &Accounts{Options: o,
-		emails:    ratelimit.NewLoginGuard(wrongForEmail, lockout, o.Now),
-		places:    ratelimit.NewLoginGuard(wrongFromPlace, lockout, o.Now),
-		toAddress: map[string]*ratelimit.Limiter{},
-		fromPlace: ratelimit.NewLimiter(emailsFromPlace, 1, o.Now),
-		signUps:   map[string]*signUp{},
-		used:      map[string]done{},
-		turns:     map[string]*turn{},
-		sent:      map[string]*emailSent{},
+		emails:          ratelimit.NewLoginGuard(wrongForEmail, lockout, o.Now),
+		places:          ratelimit.NewLoginGuard(wrongFromPlace, lockout, o.Now),
+		toAddress:       map[string]*ratelimit.Limiter{},
+		fromPlace:       ratelimit.NewLimiter(emailsFromPlace, 1, o.Now),
+		signUps:         map[string]*signUp{},
+		used:            map[string]done{},
+		turns:           map[string]*turn{},
+		linksOnTheirWay: map[string]int{},
+		sent:            map[string]*emailSent{},
 	}
 	for _, g := range []*ratelimit.LoginGuard{a.emails, a.places} {
 		g.StartCleanup(o.Work, 30*time.Minute, 30*time.Minute)
@@ -172,7 +178,7 @@ func New(o Options) *Accounts {
 		a.toAddress[kind].StartCleanup(o.Work, 10*time.Minute, emailsAtOnce*every)
 	}
 	a.fromPlace.StartCleanup(o.Work, 10*time.Minute, time.Hour)
-	a.countInvites()
+	a.countSent()
 	o.Work.Every("sweep", time.Hour, a.sweep)
 	return a
 }

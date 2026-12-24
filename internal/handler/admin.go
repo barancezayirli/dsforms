@@ -22,6 +22,7 @@ type AdminStore interface {
 	reasoned
 
 	Waiting(forms access.FormScope) ([]store.WaitingDay, error)
+	OldestWaiting(formID string) (time.Time, error)
 	Tally(month string) (store.Tally, error)
 	CountAllSubmissions(forms access.FormScope) (int, error)
 	CountSubmissions(formID string) (int, error)

@@ -254,7 +254,7 @@ func stopTelling(tx *sql.Tx, emails ...string) ([]Form, error) {
 func telling(forms []Form, emails ...string) (out []Form) {
 	for _, f := range forms {
 		to := mailbox(f.EmailTo)
-		if to != "" && slices.ContainsFunc(emails, func(email string) bool { return strings.EqualFold(to, mailbox(email)) }) {
+		if to != "" && slices.ContainsFunc(emails, func(email string) bool { return sender.Folded(to) == sender.Folded(mailbox(email)) }) {
 			out = append(out, f)
 		}
 	}

@@ -237,6 +237,7 @@ func routes(d serverDeps) *chi.Mux {
 		Work:             d.work,
 		RetentionDays:    int(quarantineRetention / (24 * time.Hour)),
 		DefaultThreshold: d.cfg.SpamThreshold,
+		Consents:         d.consents,
 	}
 	adminHandler := &handler.AdminHandler{Base: base, Store: d.store, Limits: d.limits, Webhook: d.webhook, DefaultThreshold: d.cfg.SpamThreshold,
 		MayTest: d.mayTest, Consents: d.consents}

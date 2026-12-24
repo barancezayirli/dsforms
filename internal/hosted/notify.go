@@ -9,7 +9,7 @@ import (
 	"errors"
 	"log"
 	"net/http"
-	"strings"
+	"sync"
 	"time"
 
 	"github.com/barancezayirli/formward/internal/access"
@@ -35,7 +35,7 @@ func (b *Background) mayGet(organization, address string, came time.Time) error 
 	switch {
 	case err != nil:
 		return handler.ErrHeldBack
-	case stands.Needs(), !stands.Own && came.Before(stands.SaidYes):
+	case !stands.Gets(came):
 		return handler.ErrLeftOut
 	}
 	return nil
@@ -44,15 +44,16 @@ func (b *Background) mayGet(organization, address string, came time.Time) error 
 // askable is an address that a link can be sent to: the one address of what was typed, and
 // how it is kept.
 func askable(typed string) (to, key string, ok bool) {
-	_, address, err := sender.ReadAddress(typed)
-	if err != nil {
+	key, ok = service.Written(typed)
+	if !ok {
 		return "", "", false
 	}
+	_, address, _ := sender.ReadAddress(typed) // as Written read it
 	to = sender.WithoutDot(address)
 	if _, err := service.ReadEmail(to); err != nil {
 		return "", "", false
 	}
-	return to, strings.ToLower(to), true
+	return to, key, true
 }
 
 func noticeKey(organization, key string) string { return "notice\x00" + organization + "\x00" + key }
@@ -71,27 +72,63 @@ func (a *Accounts) Consents(b *Background, organization string) handler.Consents
 
 // Of says how an address of a form stands. On a plan without emails nothing is to be said.
 func (n noticeAsks) Of(address string) (c handler.Consent, err error) {
-	to, key, ok := askable(address)
-	if !ok {
-		return c, nil
-	}
 	if err := n.b.mayMail(n.organization, noticeEmails); err != nil {
 		if errors.Is(err, handler.ErrLeftOut) {
 			err = nil
 		}
 		return c, err
 	}
+	to, key, ok := askable(address)
+	if !ok {
+		return handler.Consent{Address: address, Needed: true, Nowhere: true}, nil
+	}
 	stands, err := n.a.Store.NoticeAddress(n.organization, key)
 	if err != nil {
 		return c, err
 	}
 	_, failed := n.a.couldNotSend(noticeKey(n.organization, key), false)
-	return handler.Consent{Address: to, Needed: stands.Needs(), LinkOut: stands.LinkOut, Failed: failed}, nil
+	out := stands.LinkOut || n.a.linkOnItsWay(noticeKey(n.organization, key))
+	return handler.Consent{Address: to, Needed: stands.Needs(), LinkOut: out, Failed: failed}, nil
+}
+
+// Gets says whether an address gets a message that came then, by the rule of mayGet.
+func (n noticeAsks) Gets(address string, came time.Time) (bool, error) {
+	_, key, ok := askable(address)
+	if !ok {
+		return false, nil
+	}
+	stands, err := n.a.Store.NoticeAddress(n.organization, key)
+	return err == nil && stands.Gets(came), err
+}
+
+// linkOnItsWay says whether this program is sending a link to an address right now.
+func (a *Accounts) linkOnItsWay(key string) bool {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return a.linksOnTheirWay[key] > 0
+}
+
+// sendingALink notes that one is being sent, until over is called. Without another there is
+// none where one is on its way.
+func (a *Accounts) sendingALink(key string, another bool) (over func(), ok bool) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if !another && a.linksOnTheirWay[key] > 0 {
+		return nil, false
+	}
+	a.linksOnTheirWay[key]++
+	return sync.OnceFunc(func() {
+		a.mu.Lock()
+		defer a.mu.Unlock()
+		if a.linksOnTheirWay[key]--; a.linksOnTheirWay[key] == 0 {
+			delete(a.linksOnTheirWay, key)
+		}
+	}), true
 }
 
 // Ask sends the link that asks for a yes, after the answer, where one is due. One that was
 // surely not handed over is not counted, and leaves what was there.
-func (n noticeAsks) Ask(address string, again bool) (handler.LinkAnswer, string) {
+func (n noticeAsks) Ask(address, by string, again bool) (handler.LinkAnswer, string) {
 	to, key, ok := askable(address)
 	if !ok {
 		return handler.NoLink, ""
@@ -102,39 +139,71 @@ func (n noticeAsks) Ask(address string, again bool) (handler.LinkAnswer, string)
 	case err != nil:
 		return handler.LinkFailed, to
 	}
-	organization, err := n.a.Store.Organization(n.organization)
+	sending := noticeKey(n.organization, key)
+	// Asked first by reading: where no link is due, nothing is written and nobody waited for.
+	stands, err := n.a.Store.NoticeAddress(n.organization, key)
+	var organization service.Organization
+	if err == nil {
+		if !stands.Needs() || !again && (stands.LinkOut || n.a.linkOnItsWay(sending)) {
+			return handler.NoLink, ""
+		}
+		organization, err = n.a.Store.Organization(n.organization)
+	}
 	if err != nil {
 		log.Printf("organization %s: no link asks an address for its yes: %v", n.organization, err)
 		return handler.LinkFailed, to
 	}
 	until := n.a.Now().Add(inviteLife)
-	var back func()
+	var giveBack, over func()
+	refused := handler.NoMoreLinks
 	link, err := n.a.Store.NewNoticeLink(n.organization, key, until, again, func() (func(), bool) {
-		give, ok := n.b.oneOfTheDay(n.organization, to)
-		back = give
-		return give, ok
+		// Inside the write, so that of two at one moment the second finds the first.
+		done, ok := n.a.sendingALink(sending, again)
+		if !ok {
+			refused = handler.NoLink
+			return nil, false
+		}
+		ours, ok := oneOfEach(share{n.a.linksOf, n.organization}, share{n.a.linksBy, by})
+		if !ok {
+			done()
+			refused = handler.TooManyLinks
+			return nil, false
+		}
+		today, ok := n.b.oneOfTheDay(n.organization, to)
+		if !ok {
+			ours()
+			done()
+			return nil, false
+		}
+		giveBack, over = func() { today(); ours() }, done
+		return func() { giveBack(); done() }, true
 	})
 	switch {
 	case errors.Is(err, service.ErrNoLinkDue):
 		return handler.NoLink, ""
+	case errors.Is(err, service.ErrNoMoreLinks) && refused == handler.NoLink:
+		return handler.NoLink, ""
 	case errors.Is(err, service.ErrNoMoreLinks):
-		return handler.NoMoreLinks, to
+		return refused, to
 	case err != nil:
 		log.Printf("organization %s: no link asks an address for its yes: %v", n.organization, err)
 		return handler.LinkFailed, to
 	}
 	email := n.a.noticeLetter(organization.Name, to, link.Secret)
-	n.a.sendKept(noticeKey(n.organization, key), to, until, func() error {
+	n.a.sendKept(sending, to, until, func() error {
+		defer over()
 		err := n.a.mail(to, email, "a link to the messages of organization "+n.organization)
-		if err == nil {
-			return nil
+		if err != nil {
+			log.Printf("the link that asks for a yes to messages was not sent: %v", err)
 		}
-		log.Printf("the link that asks for a yes to messages was not sent: %v", err)
 		// Unknown is not failure: it may be on its way, and counts.
-		if handler.Unsure(err) {
+		if err == nil || handler.Unsure(err) {
+			if noted := link.Sent(); noted != nil {
+				log.Printf("organization %s: a link that was sent is not noted: %v", n.organization, noted)
+			}
 			return nil
 		}
-		back()
+		giveBack()
 		if undone := link.Undo(); undone != nil {
 			log.Printf("organization %s: a link that was not sent is still kept: %v", n.organization, undone)
 		}

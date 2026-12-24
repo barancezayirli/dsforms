@@ -49,8 +49,9 @@ func (w *world) someWait(t *testing.T) {
 
 // tellsOfWaiting are the reads that may answer otherwise when something waits.
 var tellsOfWaiting = map[string]string{
-	"Waiting":      "it is what tells how many",
-	"NextPosition": "a position counts all who signed up before (ORG-D3)",
+	"Waiting":       "it is what tells how many",
+	"OldestWaiting": "it is since when they wait, for what a page says of their emails",
+	"NextPosition":  "a position counts all who signed up before (ORG-D3)",
 }
 
 // tellsOfHidden are those that may when a hidden one is held: that it is there, its score,

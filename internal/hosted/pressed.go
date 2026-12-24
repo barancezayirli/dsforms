@@ -9,11 +9,11 @@ import (
 	"log"
 	"net/http"
 	"slices"
-	"strings"
 	"sync"
 	"time"
 
 	"github.com/barancezayirli/formward/internal/access"
+	"github.com/barancezayirli/formward/internal/sender"
 	"github.com/barancezayirli/formward/internal/service"
 	"github.com/barancezayirli/formward/internal/urlsafe"
 )
@@ -60,8 +60,8 @@ type turn struct {
 }
 
 // inTurn has whoever presses the same thing at the same moment wait, so that the second
-// finds what the first did. It is for a signed-in person's own key, and held over the
-// database's work alone. finished gives the turn to the next.
+// finds what the first did. It is for a signed-in person's own key, or for that of a link
+// which says yes to messages, and held over the database's work alone. finished gives the turn to the next.
 func (a *Accounts) inTurn(key string) (finished func()) {
 	a.mu.Lock()
 	t := a.turns[key]
@@ -124,7 +124,7 @@ func (a *Accounts) answeredBefore(w http.ResponseWriter, r *http.Request) bool {
 		return true
 	}
 	switch {
-	case who.ID != "" && (who.ID == d.userID || d.userID == "" && strings.EqualFold(who.Username, d.email)):
+	case who.ID != "" && (who.ID == d.userID || d.userID == "" && sender.Folded(who.Username) == sender.Folded(d.email)):
 		d.userID = who.ID
 	case who.ID != "" || d.link == "" || !slices.ContainsFunc(a.keptIn(r), func(one keptInvite) bool {
 		return one.id == id && access.LinkHash(one.secret) == d.link

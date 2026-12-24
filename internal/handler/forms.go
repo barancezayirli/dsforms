@@ -377,7 +377,7 @@ func (h *AdminHandler) CreateForm(w http.ResponseWriter, r *http.Request) {
 		h.broke(w, fmt.Errorf("create form: %w", err))
 		return
 	}
-	h.tellSaved(w, "Form created.", f.EmailTo)
+	h.tellSaved(w, r, "Form created.", f.EmailTo)
 	http.Redirect(w, r, h.Root+"/admin/forms/"+f.ID+"/edit", http.StatusFound)
 }
 
@@ -471,7 +471,7 @@ func (h *AdminHandler) EditForm(w http.ResponseWriter, r *http.Request) {
 		log.Printf("edit form: update %s: %v", id, err)
 		h.refuse(w, r, typed, nil, notSaved)
 	default:
-		h.tellSaved(w, "Saved.", f.EmailTo)
+		h.tellSaved(w, r, "Saved.", f.EmailTo)
 		http.Redirect(w, r, h.Root+"/admin/forms/"+id+"/edit", http.StatusFound)
 	}
 }

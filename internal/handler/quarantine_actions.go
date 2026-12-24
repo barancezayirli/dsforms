@@ -84,21 +84,24 @@ const planUnread = "What your plan allows could not be read, so nothing was move
 // release gives back these held messages in one write, the oldest first, as far as the
 // month has room, and returns what was withheld while they sat in the queue; the caller
 // has it sent.
-func (h *QuarantineHandler) release(ids []string, forms map[string]store.Form) (out store.Released, send []Outbound, err error) {
+// promised is how many of send a page may say are on their way: none where an email among
+// them will not go and no chat is told.
+func (h *QuarantineHandler) release(ids []string, forms map[string]store.Form) (out store.Released, send []Outbound, promised int, err error) {
 	if len(ids) == 0 {
-		return out, nil, nil
+		return out, nil, 0, nil
 	}
 	allowed := h.Limits.Allowance()
 	if allowed.Unread() {
-		return out, nil, errUnreadPlan
+		return out, nil, 0, errUnreadPlan
 	}
 	if out, err = h.Store.ReleaseHeld(ids, allowed); err != nil {
 		log.Printf("quarantine: restore: %v", err)
-		return out, nil, err
+		return out, nil, 0, err
 	}
 	h.Limits.Counted()
 	telling := Telling{Work: h.Work, Log: "quarantine: restore", Notifier: h.Notifier, Webhook: h.Webhook,
 		Notes: h.Store, Hosted: h.Hosted, Tries: store.SendTries}
+	chat, leftOut := false, false
 	for _, sub := range out.In {
 		form, ok := forms[sub.FormID]
 		if !ok {
@@ -106,9 +109,21 @@ func (h *QuarantineHandler) release(ids []string, forms map[string]store.Form) (
 		}
 		// What the hold withheld, noted as it goes. An install has nothing that
 		// sends again what failed; the hosted service has its night.
-		send = append(send, telling.Owed(form, sub)...)
+		owed := telling.Owed(form, sub)
+		for _, one := range owed {
+			switch {
+			case one.Kind != emailKind:
+				chat = true
+			case !emailGoes(h.Consents, form.EmailTo, sub.CreatedAt):
+				leftOut = true
+			}
+		}
+		send = append(send, owed...)
 	}
-	return out, send, nil
+	if chat || !leftOut {
+		promised = len(send)
+	}
+	return out, send, promised, nil
 }
 
 // sendLater sends what was given back: the emails one after another, and beside
@@ -130,9 +145,10 @@ func (h *QuarantineHandler) Restore(w http.ResponseWriter, r *http.Request) {
 	result := h.heldWith(id, forms)
 	var out store.Released
 	var send []Outbound
+	var promised int
 	var err error
 	if result == releasable {
-		out, send, err = h.release([]string{id}, forms)
+		out, send, promised, err = h.release([]string{id}, forms)
 		// Nothing was held by then: another request restored or deleted it between
 		// the read and the write. Which of the two, it says when asked again.
 		if err == nil && len(out.In)+out.Waiting == 0 {
@@ -168,10 +184,10 @@ func (h *QuarantineHandler) Restore(w http.ResponseWriter, r *http.Request) {
 		h.tellWaiting(w, out, 0, 0)
 	default:
 		msg := "Restored to " + forms[out.In[0].FormID].Name + " as unread."
-		if len(send) > 0 {
+		if promised > 0 {
 			msg += " The notification is on its way."
-			sendLater(h.Work, send)
 		}
+		sendLater(h.Work, send)
 		h.tell(w, "success", msg)
 	}
 	h.backToList(w, r, fromPage)
@@ -211,7 +227,7 @@ func (h *QuarantineHandler) restoreAll(w http.ResponseWriter, ids []string) {
 		case releasedBefore, releaseGone:
 		}
 	}
-	out, sends, err := h.release(ready, forms)
+	out, sends, promised, err := h.release(ready, forms)
 	switch {
 	case errors.Is(err, errUnreadPlan):
 		h.tell(w, "error", planUnread)
@@ -225,17 +241,17 @@ func (h *QuarantineHandler) restoreAll(w http.ResponseWriter, ids []string) {
 	done := len(out.In)
 	if done == 1 {
 		said = append(said, "1 submission is back in its form, unread.")
-		if len(sends) > 0 {
+		if promised > 0 {
 			said = append(said, "Its notification is on its way.")
 		}
 	} else if done > 1 {
 		said = append(said, plural(done, "submission")+" are back in their forms, unread.")
-		if len(sends) > 0 {
+		if promised > 0 {
 			said = append(said, "Notifications that were held back are on their way.")
 		}
 	}
 	if out.Waiting > 0 {
-		h.tellWaiting(w, out, len(sends), failed)
+		h.tellWaiting(w, out, promised, failed)
 		return
 	}
 	kind := "success"

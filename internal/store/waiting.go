@@ -534,6 +534,17 @@ func (s *Store) Waiting(forms access.FormScope) ([]WaitingDay, error) {
 	return days, nil
 }
 
+// OldestWaiting is when the oldest message that waits for a form came, zero with none.
+func (s *Store) OldestWaiting(formID string) (time.Time, error) {
+	var oldest any
+	var many int // an aggregate, which reads no Submission
+	err := s.conn().QueryRow("SELECT COUNT(*), MIN(created_at) FROM submissions WHERE form_id = ? AND is_held = ?", formID, stateWaits).Scan(&many, &oldest)
+	if err != nil {
+		return time.Time{}, fmt.Errorf("the oldest that waits for %s: %w", formID, err)
+	}
+	return dbconn.TimeValue(oldest), nil
+}
+
 // Piece is how many rows one write of the work of a night changes at most, so that a
 // visitor or a page waits for no more than that one.
 const Piece = 100
@@ -563,7 +574,8 @@ func (s *Store) ReleaseWaiting(a Allowance) (LetIn, error) {
 		if err != nil {
 			return err
 		}
-		came := map[[2]string]int{} // by form and waitlist
+		came := map[[2]string]int{}      // by form and waitlist
+		oldest := map[string]time.Time{} // of the messages of each form
 		for _, w := range next {
 			in, err := a.admit(tx, w.month, Tally{Accepted: 1})
 			if err != nil {
@@ -582,6 +594,9 @@ func (s *Store) ReleaseWaiting(a Allowance) (LetIn, error) {
 				}
 				out.Messages = append(out.Messages, sub)
 				came[[2]string{sub.FormID, ""}]++
+				if first, ok := oldest[sub.FormID]; !ok || sub.CreatedAt.Before(first) {
+					oldest[sub.FormID] = sub.CreatedAt
+				}
 				continue
 			}
 			entry, err := toList(tx, w.waitlist, w.id)
@@ -594,6 +609,11 @@ func (s *Store) ReleaseWaiting(a Allowance) (LetIn, error) {
 		for to, many := range came {
 			if err := noteCameIn(tx, to[0], to[1], many, orNow(a.now)); err != nil {
 				return err
+			}
+			if first, ok := oldest[to[0]]; ok {
+				if err := noteOldest(tx, to[0], first); err != nil {
+					return err
+				}
 			}
 		}
 		return nil

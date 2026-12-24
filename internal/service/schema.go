@@ -110,12 +110,14 @@ CREATE TABLE IF NOT EXISTS former_emails (
 );
 
 -- The addresses outside of an organization that its forms write to: the hash of the newest
--- link that asks, until when it works, and when somebody there said yes.
+-- link that asks, until when it works, whether it was handed over (or may have been), and
+-- when somebody there said yes.
 CREATE TABLE IF NOT EXISTS notice_addresses (
     organization_id TEXT NOT NULL REFERENCES organizations(id) ON DELETE CASCADE,
     email           TEXT NOT NULL CHECK (email <> '') COLLATE NOCASE,
     link_hash       TEXT,
     until           DATETIME,
+    sent            INTEGER NOT NULL DEFAULT 0,
     said_yes        DATETIME,
     PRIMARY KEY (organization_id, email)
 );
