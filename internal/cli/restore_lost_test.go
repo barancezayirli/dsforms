@@ -30,3 +30,19 @@ func TestAnOrganizationWhoseDatabaseIsGoneIsPutBack(t *testing.T) { // ORG-AC31
 		t.Errorf("Boxworks is not what the copy has:\n%s", diff)
 	}
 }
+
+// TestARestoreStopsWhereItCanNotTell: a note of an earlier one that can't be read, and a
+// file that is a database in use, which has a part of itself in its log.
+func TestARestoreStopsWhereItCanNotTell(t *testing.T) { // ORG-AC31
+	o := newOffices(t)
+	given := o.copies()
+	o.goesOn()
+	o.must(os.WriteFile(cutPath(o.dir, o.box), []byte("{"), 0o600))
+	o.failsToPutBack(given, "the note of an earlier restore")
+	o.must(os.Remove(cutPath(o.dir, o.box)))
+
+	inUse := inside(t, given, o.box+".db")
+	o.must(os.WriteFile(inUse+"-wal", []byte("more"), 0o600))
+	o.failsToPutBack(given, "is not a copy: it is a database in use")
+	o.failsToPutBack(inUse, "is not a copy: it is a database in use")
+}
