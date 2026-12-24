@@ -92,6 +92,53 @@ func TestTwoLinksThatBothFail(t *testing.T) { // ORG-AC36, design E17
 	asSaid(t, "ORG-AC36", "the settings once one went", w.settings(ada, form).reads(), weSent)
 }
 
+// TestALinkIsOutThoughAnotherWasRefused: two are asked for, one after the other or while the first
+// is under way, and the mail server takes one of them. That one is out and works.
+func TestALinkIsOutThoughAnotherWasRefused(t *testing.T) { // ORG-AC36, design E17
+	t.Parallel()
+	const refused = "550 no such person"
+	for what, c := range map[string]struct {
+		together bool
+		answers  [2]string // to the first and to the second
+	}{
+		"the second, later":          {false, [2]string{"", refused}},
+		"the second, while together": {true, [2]string{"", refused}},
+		"the first, while together":  {true, [2]string{refused, ""}},
+	} {
+		t.Run(what, func(t *testing.T) {
+			t.Parallel()
+			w, server := newSlow(t)
+			ada := w.as(w.ada, w.acme)
+			form := w.form(w.acme, "quotes")
+			ada.lands(ada.press(ada.at("/forms/"+form+"/edit"), "Save changes", typing{"Notify address": stranger}))
+			server.waitsAt(t, 1)
+			if !c.together {
+				server.answer <- c.answers[0]
+				w.settled()
+			}
+			ada.lands(ada.press(w.settings(ada, form), sendAgain, nil))
+			if c.together {
+				server.answer <- c.answers[0] // whoever has waited longest gets it
+			}
+			server.waitsAt(t, 2)
+			server.answer <- c.answers[1]
+			w.settled()
+
+			page := w.settings(ada, form)
+			asSaid(t, "ORG-AC36", "the settings with one link that went", page.reads(), weSent)
+			if page.buttonOf(sendAgain) == nil {
+				t.Errorf("ORG-AC36 a link went, and there is no button %q", sendAgain)
+			}
+			w.saysYes(w.link(stranger, 1))
+			server.answer <- "" // to the message
+			w.message(form, "zz-yes.")
+			if n := w.told("zz-yes."); n != 1 {
+				t.Errorf("ORG-AC36 after the yes by the link that went the address has %d emails of a message, want one", n)
+			}
+		})
+	}
+}
+
 // TestSavingAsksOnceWhileALinkIsOnItsWay.
 func TestSavingAsksOnceWhileALinkIsOnItsWay(t *testing.T) { // ORG-AC36, design E17
 	t.Parallel()
