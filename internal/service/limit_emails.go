@@ -4,7 +4,6 @@ import (
 	"database/sql"
 	"fmt"
 	"slices"
-	"strings"
 	"time"
 
 	"github.com/barancezayirli/formward/internal/dbconn"
@@ -73,13 +72,10 @@ func (n limitNote) kind(more ...any) []any {
 
 // revivable picks the rows of the number that are to be sent after all.
 func (n limitNote) revivable() (where string, args []any) {
-	where = ofKind + " AND bound = ? AND settled = 1 AND sent = 0 AND tries < ? AND user_id IN (" +
-		strings.TrimPrefix(strings.Repeat(", ?", len(n.owners)), ", ") + ") AND NOT (? AND " + told + ")"
+	where = ofKind + " AND bound = ? AND settled = 1 AND sent = 0 AND tries < ? AND user_id" + dbconn.InList +
+		" AND NOT (? AND " + told + ")"
 	args = n.kind(n.e.Limit, sender.SendTries)
-	for _, owner := range n.owners {
-		args = append(args, owner)
-	}
-	return where, append(append(args, n.anyNumber), n.kind()...)
+	return where, append(append(args, dbconn.List(n.owners), n.anyNumber), n.kind()...)
 }
 
 func (n limitNote) read(db interface {

@@ -306,17 +306,24 @@ func (s *Store) MarkNotified(id string) error {
 // returned count is what actually went rather than what was asked for, which
 // the caller already relies on.
 func (s *Store) DeleteHeld(ids []string, forms access.FormScope) (int, error) {
-	if len(ids) == 0 {
-		return 0, nil
-	}
-	// One statement whatever the number of ids, so all of them go or none.
+	// In pieces, so that no one write holds the others up for as long as the list is.
+	const piece = 500
 	scopeClause, scopeArgs := forms.Clause("form_id")
-	n, err := dbconn.Changed(s.conn().Exec("DELETE FROM submissions WHERE is_held = 1 AND id"+dbconn.InList+scopeClause,
-		append([]any{dbconn.List(ids)}, scopeArgs...)...))
-	if err != nil {
-		return 0, fmt.Errorf("delete held: %w", err)
+	total := 0
+	for chunk := range slices.Chunk(ids, piece) {
+		// The running total is returned *with* the error, not discarded. Each
+		// piece autocommits on its own, so a failure in the third leaves the
+		// first two permanently deleted — and returning 0 there tells the
+		// operator nothing went when a thousand rows did. That is the same
+		// untruth this function's count was added to prevent, inverted.
+		n, err := dbconn.Changed(s.conn().Exec("DELETE FROM submissions WHERE is_held = 1 AND id"+dbconn.InList+scopeClause,
+			append([]any{dbconn.List(chunk)}, scopeArgs...)...))
+		if err != nil {
+			return total, fmt.Errorf("delete held: after %d rows: %w", total, err)
+		}
+		total += n
 	}
-	return n, nil
+	return total, nil
 }
 
 // HeldWithoutDays is how long a held message without days of its own is kept: every one

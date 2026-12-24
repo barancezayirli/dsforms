@@ -94,7 +94,7 @@ func TestAsManyFormsAsThereAreMayBeSeen(t *testing.T) { // GRD-AC23, ORG-AC30
 	if n, err := w.DeleteHeld([]string{"h0"}, many); n != 1 || err != nil {
 		t.Errorf("DeleteHeld for as many forms deleted %d, %v; want 1", n, err)
 	}
-	if n, err := w.ClearHeld(HeldFilter{Forms: many}, 9); n != 2 || err != nil {
+	if n, err := w.ClearHeld(HeldFilter{Forms: many}, 2); n != 2 || err != nil {
 		t.Errorf("ClearHeld for as many forms deleted %d, %v; want 2", n, err)
 	}
 }
