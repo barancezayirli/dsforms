@@ -2,7 +2,7 @@
 
 Commits: 6394af90 (table, owe writes), 46e9cd59 (emails of a limit, the one place, names), 5b923c0e (pages) and one of white space after it. Brief's five steps are in three: they share code.
 
-Gate: stops at test-check (3 test changes); self-test, fmt, lint, test-changed and e2e-changed ran by hand. T2-same 4bc36a6: 0.
+Gate: stops at test-check (the `Test change:` lines); self-test, fmt, lint, test-changed (0) and e2e-changed (815 passed) ran by hand. T2-same 4bc36a6: 0.
 
 ## What is where
 
