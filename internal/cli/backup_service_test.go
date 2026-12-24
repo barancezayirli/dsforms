@@ -549,12 +549,13 @@ func TestACopyThatCanNotBeWritten(t *testing.T) { // ORG-AC31
 		fails(t, o, "not a directory")
 	})
 	t.Run("the folder can't be written", func(t *testing.T) {
-		if os.Geteuid() == 0 {
-			t.Skip("root writes everywhere")
-		}
 		o := newOffices(t)
-		o.must(os.Mkdir(o.backups, 0o500))
+		o.must(os.Mkdir(o.backups, 0o700))
+		defer mayNotWrite(t, o.backups)()
 		fails(t, o, "permission denied")
+		if left := o.inBackups(); len(left) > 0 {
+			t.Errorf("ORG-AC31 it leaves %q", left)
+		}
 	})
 	t.Run("the disk is full", func(t *testing.T) {
 		if !ownprocess.Is(t) { // the limit is one for a whole process, and holds for the log of go test too

@@ -12,6 +12,9 @@
 | Refused, each with its sentence; no room; usage | TestACopyThatCanNotBePutBackChangesNothing (19), TestWithoutACopyOfWhatIsThereNothingIsReplaced, TestARestoreOnAFullDisk, TestTheWordsOfTheRestoreCommand |
 | Owes nothing | `box_test.go`: TestEveryColumnOfACopyIsKnown names every column of an organization's tables; one that is new fails until it is said what a restore makes of it. TestAfterARestoreNothingOfTheCopyGoesOut |
 | Killed at each step, visitors, round, two at once, refused questions | `putback_steps_test.go` |
+| Its file is gone | `restore_lost_test.go`; TestTheRoundWhileALostOneIsPutBack; root TestVisitorsWhileALostOrganizationIsPutBack |
+| Not known whether it is in place | TestARestoreWhoseWriteIsNotMade |
+| A form or waitlist whose address is somebody else's | root `hosted_no_address_test.go` |
 | The open service | root `hosted_putback_test.go` |
 
 ## For the builder
@@ -26,12 +29,20 @@
 - Two mistakes the kill test found in the rough build: a marker that is made before it is filled reads as one of a finished restore; taking away the note in the database before the marker makes the next run say that nothing was changed.
 - `stepped_test.go` runs the command as a process and halts it over and over (SIGSTOP); each look is one place where it may be killed. A halted one keeps its locks, so its state is judged in a copy of the files.
 
+## For the builder, second round
+
+- A lost file: made beside the live path under an unfinished name, closed, on the disk, then given its place in one step that refuses where a file is. No before-restore copy: there was nothing. One that came there meanwhile: exit 1, "meanwhile", untouched. An unfinished one of a killed run goes at the next.
+- What was made after the copy is known from the lost file alone, so its addresses stay in the main database until the round notes them as gone. The tests leave them out.
+- The counts of the months come from `usage` in the main database, or a full month would begin again at nothing (`docs/operations.md` says the opposite today).
+- Three answers of a failure: "in place", "nothing was changed", "not known" with "same command again". Not known: the file, the note and the before-restore copy all stay, and neither other answer is given.
+- Pinned words: "This form has no address any more. A new form gets a new one.", the same for a waitlist; "no address" in the waitlists and in `list_forms`, which then has no `submit_path`; "can't be shown right now" where the main database can't be asked. The question before a form is deleted does not say that the address stops working: it goes on, for somebody else.
+- A list asks for its addresses once. An install asks nothing more: the counts of queries in TestAnInstallKnowsNothingOfLostAddresses are those of ac465487.
+
 ## No test notices
 
 Syncing files and folders to the disk; a second `chmod`; `quick_check` before a copy, beside what SQLite itself reports; a lock around the command where the write to the main database holds the second one up already; a member who left, came back and has another address by now (either reading holds).
 
 ## Open, with a pick
 
-- The page of a form whose address belongs to somebody else: in the address's place that it has none any more, its messages stay, a new form gets a new address. No test until it is decided.
 - A copy that is not whole stays until its owner removes it.
 - A returned organization over its plan's forms gets them all.

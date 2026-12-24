@@ -136,10 +136,36 @@ func TestTheOpenServiceGoesOnWithWhatWasPutBack(t *testing.T) { // ORG-AC31, ORG
 // notice nothing.
 func TestVisitorsWhileAnOrganizationIsPutBack(t *testing.T) { // ORG-AC31
 	t.Parallel()
+	visitorsMeanwhile(t, false)
+}
+
+// TestVisitorsWhileALostOrganizationIsPutBack: its file is gone. They are asked to try again
+// until all of it is back, never told that there is no such form, and whoever is thanked has
+// not written into a file that goes again.
+func TestVisitorsWhileALostOrganizationIsPutBack(t *testing.T) { // ORG-AC31, ORG-AC19
+	t.Parallel()
+	visitorsMeanwhile(t, true)
+}
+
+func visitorsMeanwhile(t *testing.T, lost bool) {
+	t.Helper()
 	h := theService(t, nil)
 	h.allows(plan.Change{Messages: number(1_000_000)})
 	p, backups := h.beside()
 	given := h.copies(p, backups)
+	if lost {
+		// It was opened before: one that never was is made at the first request, and this is lost.
+		ada := h.as(h.ada, h.acme)
+		must(t, ada.get(ada.root+"/admin"), http.StatusOK)
+		h.settled()
+		h.closesAll()
+		if err := os.Remove(h.file(h.acme)); err != nil {
+			t.Fatal(err)
+		}
+		if a := writes(t, h, 8000, "/f/zz-acme-f", chrome, "message=qv-before."); a.status != http.StatusServiceUnavailable {
+			t.Fatalf("ORG-AC19 with its file gone a visitor is answered %d: %.200s", a.status, a.words)
+		}
+	}
 	ended := make(chan struct{})
 	var mu sync.Mutex
 	var kept []string
@@ -163,6 +189,7 @@ func TestVisitorsWhileAnOrganizationIsPutBack(t *testing.T) { // ORG-AC31
 					mu.Unlock()
 				case of != h.acme || a.status != http.StatusServiceUnavailable:
 					t.Errorf("ORG-AC31 a visitor of %s is answered %d: %.300s", form, a.status, a.words)
+					return
 				}
 				select {
 				case <-ended:
@@ -178,6 +205,20 @@ func TestVisitorsWhileAnOrganizationIsPutBack(t *testing.T) { // ORG-AC31
 	h.settled()
 	if err != nil {
 		t.Fatalf("ORG-AC31 the restore: %v\n%s", err, said)
+	}
+	if lost {
+		thanked(t, "ORG-AC31 a visitor once it is back", writes(t, h, 9000, "/f/zz-acme-f", chrome, "message=qv-after."))
+		kept = append(kept, h.acme+" qv-after.")
+		h.settled()
+		for _, one := range kept {
+			if of, word, _ := strings.Cut(one, " "); h.fate(of, word) == (fate{}) {
+				t.Errorf("ORG-AC31 the visitor who wrote %s was thanked, and it is nowhere", word)
+			}
+		}
+		if h.fate(h.acme, "About zz-acme") == (fate{}) {
+			t.Error("ORG-AC31 what the copy had is not back")
+		}
+		return
 	}
 	was := regexp.MustCompile(regexp.QuoteMeta(backups) + `/\S+\.db`).FindString(string(said))
 	db, err := sql.Open("sqlite", "file:"+was+"?mode=ro")

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -20,9 +21,11 @@ import (
 	"github.com/barancezayirli/formward/internal/letter"
 	"github.com/barancezayirli/formward/internal/orgs"
 	"github.com/barancezayirli/formward/internal/service"
+	"github.com/barancezayirli/formward/internal/sqlfile"
 	"github.com/barancezayirli/formward/internal/store"
 	"github.com/barancezayirli/formward/internal/underway"
 	"github.com/barancezayirli/formward/testdata/upgrade/support"
+	"modernc.org/sqlite"
 )
 
 // "formward org restore" while others are at work, and killed at each of its steps. A step is
@@ -443,12 +446,24 @@ func TestAfterARestoreNothingOfTheCopyGoesOut(t *testing.T) { // ORG-AC31, ORG-A
 // between two of its questions. The two are done one after the other: nothing of the copy is let
 // in, deleted or told of by what the round read before it, and no address of it is taken back.
 func TestTheRoundWhileAnOrganizationIsPutBack(t *testing.T) { // ORG-AC31, ORG-AC23, ORG-AC19
-	first := newStory(t)
-	first.allows("8")
+	roundMeanwhile(t, false)
+}
+
+// roundMeanwhile is a restore at each moment of a round, also of one whose database is lost:
+// that one the round can't open until it is back, and says so.
+func roundMeanwhile(t *testing.T, lost bool) {
+	first, months, room, moments := newStory(t), monthsNow, "8", 5
+	if lost {
+		months, room, moments = nil, "0", 2 // nobody has the counts of a lost file
+	}
+	first.allows(room)
 	first.must(first.Close())
 	// Some of what is there now is due to go, and nothing of the copy is.
 	first.puts(first.file(first.box), "submissions", record{"id": "m-old", "form_id": "f-stays", "data": "{}", "is_held": "2", "notified": "0",
 		"created_at": "2027-02-10 03:04:05", "waits_until": "2027-03-10 03:04:05"})
+	if lost {
+		first.lose()
+	}
 	at := t.TempDir()
 	first.must(errors.Join(os.CopyFS(at, os.DirFS(first.dir))))
 	for n := 1; ; n++ {
@@ -472,7 +487,7 @@ func TestTheRoundWhileAnOrganizationIsPutBack(t *testing.T) { // ORG-AC31, ORG-A
 			}, func() { b.Round(context.Background()); b.settled() })
 		})
 		if p == nil { // it has no such moment
-			if n < 5 {
+			if n <= moments {
 				t.Fatalf("the round asks the main database %d times, so this tests little", all)
 			}
 			break
@@ -480,17 +495,21 @@ func TestTheRoundWhileAnOrganizationIsPutBack(t *testing.T) { // ORG-AC31, ORG-A
 		if out, errOut, code := p.ends(); code != 0 {
 			t.Fatalf("ORG-AC31 at moment %d it ended with %d, %q and %q", n, code, out, errOut)
 		}
-		if diff := isBack(s.was, s.kept(s.file(s.box)), monthsNow); diff != "" {
+		is := s.kept(s.file(s.box))
+		if lost {
+			is = uncounted(is)
+		}
+		if diff := isBack(s.was, is, months); diff != "" {
 			t.Errorf("ORG-AC31 put back at moment %d of a round, Boxworks is not what the copy has:\n%s", n, diff)
 		}
-		if got := s.addresses(); got != addressesThen {
+		if got := s.addresses(); got != addressesThen && !lost || lost && lostAddresses(got) != lostAddresses(addressesThen) {
 			t.Errorf("ORG-AC31 at moment %d its addresses are %s, want %s", n, got, addressesThen)
 		}
 		if got := b.all(); got != "" {
 			t.Errorf("ORG-AC31 at moment %d these were told: %s", n, got)
 		}
 		// Whoever has a database open can't write where another program made or dropped a table of it.
-		if !strings.Contains(night, " failed 0,") {
+		if !lost && !strings.Contains(night, " failed 0,") {
 			t.Errorf("ORG-AC31 put back at moment %d, the round itself failed: %s", n, night)
 		}
 	}
@@ -630,25 +649,135 @@ func TestARestoreWhoseQuestionsAreRefused(t *testing.T) { // ORG-AC31
 	}
 }
 
-// failed is a restore that ended with an error. It says "in place" where the new is there, and
-// only there.
-func (s *story) failed(when, out, errOut string, code int) {
+// atCommits is asked before each commit of a connection of this program to a database, by its
+// path, and refuses it when it says so.
+var atCommits struct {
+	sync.Mutex
+	refuse func(path string) bool
+}
+
+func init() {
+	sqlite.RegisterConnectionHook(func(conn sqlite.ExecQuerierContext, dsn string) error {
+		path, _, _ := sqlfile.Parse(dsn)
+		conn.(sqlite.HookRegisterer).RegisterCommitHook(func() int32 {
+			atCommits.Lock()
+			defer atCommits.Unlock()
+			if atCommits.refuse != nil && atCommits.refuse(path) {
+				return 1
+			}
+			return 0
+		})
+		return nil
+	})
+}
+
+// refusesCommits has them refused while do runs.
+func refusesCommits(refuse func(path string) bool, do func()) {
+	set := func(refuse func(string) bool) {
+		atCommits.Lock()
+		defer atCommits.Unlock()
+		atCommits.refuse = refuse
+	}
+	set(refuse)
+	defer set(nil)
+	do()
+}
+
+// TestARestoreWhoseWriteIsNotMade: the disk refuses the last step of the one write. Where the
+// database can be read then, nothing was changed, and nothing is left of it. Where it can't, it
+// is not known whether the write was made: the command says that and what to do, and takes
+// nothing away, or it could be the only one that knows. The next run finds out, and does it.
+func TestARestoreWhoseWriteIsNotMade(t *testing.T) { // ORG-AC31
+	for name, readable := range map[string]bool{"and it can be read": true, "and nor can it be read": false} {
+		t.Run(name, func(t *testing.T) {
+			s := newStory(t)
+			s.must(s.Close())
+			copies := s.inBackups()
+			// It stays open until the end: closing it takes the locks of this program away.
+			file, err := os.OpenFile(s.file(s.box), os.O_RDWR, 0)
+			s.must(err)
+			t.Cleanup(func() { _ = file.Close() })
+			head := make([]byte, 16)
+			_, err = file.ReadAt(head, 0)
+			s.must(err)
+			refused := 0
+			var out, errOut string
+			var code int
+			refusesCommits(func(path string) bool {
+				if path != s.file(s.box) || len(s.inBackups()) == len(copies) {
+					return false // before what is there is copied
+				}
+				if refused++; !readable {
+					if _, err := file.WriteAt([]byte("zz-disk, zz-disk"), 0); err != nil {
+						t.Error(err)
+					}
+				}
+				return true
+			}, func() { out, errOut, code = run("org", "restore", s.box, s.given) })
+			if left := s.inBackups(); !readable { // and it still can't be
+				again, sayAgain, code := run("org", "restore", s.box, s.given)
+				if code != 1 || again != "" || strings.Contains(sayAgain, "nothing was changed") || !slices.Equal(s.inBackups(), left) {
+					t.Errorf("ORG-AC31 run again before it can be read it ended with %d, %q and %q, and leaves %q of %q", code, again, sayAgain, s.inBackups(), left)
+				}
+			}
+			_, err = file.WriteAt(head, 0)
+			s.must(err)
+			if refused != 1 {
+				t.Fatalf("of its writes %d were refused, so this tests nothing: %q", refused, errOut)
+			}
+			known := s.failed("with its write refused "+name, out, errOut, code)
+			if known != readable {
+				t.Errorf("ORG-AC31 the database can be read: %v, and it says %q", readable, errOut)
+			}
+			if left := s.inBackups(); readable && !slices.Equal(left, copies) {
+				t.Errorf("ORG-AC31 nothing was changed, and it leaves %q", left)
+			}
+			if said := s.isPutBack("run again"); strings.Contains(said, "cut off") == readable {
+				t.Errorf("ORG-AC31 the database could be read: %v, and run again it says %q", readable, said)
+			}
+		})
+	}
+}
+
+// failed is a restore that ended with an error. It says one of three things of the copy: that
+// it is in place, where it is; that nothing was changed, where nothing was; or that it is not
+// known. Then nothing was removed: what was there is in a copy, and what to do next is said.
+func (s *story) failed(when, out, errOut string, code int) (known bool) {
 	s.t.Helper()
 	if code != 1 || !strings.HasPrefix(errOut, "Error") {
 		s.t.Errorf("ORG-AC31 %s it ended with %d, %q and %q", when, code, out, errOut)
 	}
-	if put := s.state(when, s.kept(s.file(s.box))); put != strings.Contains(errOut, "in place") {
+	put := s.state(when, s.kept(s.file(s.box)))
+	answers := map[string]bool{}
+	for _, words := range []string{"in place", "nothing was changed", "not known"} {
+		answers[words] = strings.Contains(out+errOut, words)
+	}
+	if answers["not known"] {
+		if answers["in place"] || answers["nothing was changed"] || strings.Contains(errOut, "was not put back") {
+			s.t.Errorf("ORG-AC31 %s it is not known whether the copy is in place, and it says %q too", when, errOut)
+		}
+		if !strings.Contains(errOut, "same command again") {
+			s.t.Errorf("ORG-AC31 %s it says %q, and not what to do next", when, errOut)
+		}
+		if !slices.ContainsFunc(slices.Collect(maps.Values(s.copiesSince())), func(k kept) bool { return k != nil && differs(s.since, content(k)) == "" }) {
+			s.t.Errorf("ORG-AC31 %s it is not known whether the copy is in place, and what was there is in none of %q", when, s.inBackups())
+		}
+		return false
+	}
+	if answers["in place"] != put || answers["nothing was changed"] && put {
 		s.t.Errorf("ORG-AC31 %s the copy is in place: %v, and it says %q", when, put, errOut)
 	}
+	return true
 }
 
 // isPutBack runs the command once more, which does all that is left.
-func (s *story) isPutBack(when string) {
+func (s *story) isPutBack(when string) (said string) {
 	s.t.Helper()
-	works(s.t, "org", "restore", s.box, s.given)
+	said = works(s.t, "org", "restore", s.box, s.given)
 	if diff := isBack(s.was, s.kept(s.file(s.box)), monthsNow); diff != "" || s.addresses() != addressesThen {
 		s.t.Errorf("ORG-AC31 %s its addresses are %s, and:\n%s", when, s.addresses(), diff)
 	}
+	return said
 }
 
 // TestARestoreWhoseAddressesCanNotBeWritten: the main database takes one of them not. That is no

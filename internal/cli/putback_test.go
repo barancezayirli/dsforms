@@ -566,11 +566,9 @@ func TestWithoutACopyOfWhatIsThereNothingIsReplaced(t *testing.T) { // ORG-AC31
 	given := filepath.Join(t.TempDir(), "given")
 	o.must(os.Rename(o.copies(), given))
 	o.goesOn()
-	if os.Geteuid() != 0 { // root writes everywhere
-		o.must(os.Chmod(o.backups, 0o500))
-		o.failsToPutBack(given, "permission denied")
-		o.must(os.Chmod(o.backups, 0o700))
-	}
+	may := mayNotWrite(t, o.backups)
+	o.failsToPutBack(given, "permission denied")
+	may()
 	file := filepath.Join(t.TempDir(), "a file")
 	o.must(os.WriteFile(file, nil, 0o600))
 	t.Setenv("BACKUP_LOCAL_DIR", file)
