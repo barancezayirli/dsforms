@@ -119,7 +119,7 @@ test('ORG-AC17, plan.usage.exception: what was agreed is there at the next look,
 /** Sentences that no browser comes to, each with why. The Go tests of the pages ask for each. */
 const unseen: Record<string, string> = Object.fromEntries(Object.entries({
   'no sentence, but a date as Go names it': ['January 2', 'January 2, 2006'],
-  'said only while an email to a waitlist is going out, which is over at once': ['It goes on.'],
+  'said only while an email to a waitlist is going out, which is over at once': ['It goes on.', '· stopped'],
 }).flatMap(([why, all]) => all.map((words) => [words, why])));
 
 test('GRD-R11: every sentence of the plan and its limits is come to', async ({ open, hosted, browserOf }) => {
@@ -142,6 +142,7 @@ test('GRD-R11: every sentence of the plan and its limits is come to', async ({ o
   hosted.excepts('Acme', { forms: 8, users: 9, heldDays: 30, waitlistMail: true, notices: false, agents: false }, 20);
   await look();
   await look('/admin/tokens');
+  await look('/admin/waitlists/acme-list/broadcast'); // with emails to waitlists, the form
   for (const invited of ['jon@example.com', 'kim@example.com']) { // one invite, and then two
     await page.goto(hosted.at('Acme', '/admin/members/invite'));
     await main(page).getByLabel('Email', { exact: true }).fill(invited);
