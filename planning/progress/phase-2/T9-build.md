@@ -118,4 +118,3 @@ name, "Saved.", and the notices naming the forms an address was taken off.
 - T14: an email of the service is `written` in `internal/hosted/letters.go`, sent by `Accounts.mail` inside
   `Work.Go`; a name or address a person typed is set apart (`handler.Isolate`, `handler.Words`); owners are
   `ownersOf`.
-

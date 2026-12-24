@@ -323,6 +323,77 @@ func TestAWriteThatGivesUpLeavesTheQueue(t *testing.T) {
 	}
 }
 
+// TestAWriteIsRefusedWhereverItWaits: the first of the queue by SQLite, while another program has
+// the turn, and one behind it by the queue, also on a connection that is asked for no turn before.
+func TestAWriteIsRefusedWhereverItWaits(t *testing.T) { // F3
+	t.Parallel()
+	for i, way := range []string{"a statement", "a transaction with a row", "a transaction", "a copy"} {
+		t.Run(way, func(t *testing.T) {
+			t.Parallel()
+			q, other := newWriters(t, 100*time.Millisecond), aFile(t)
+			writes := func(id string) func() error {
+				return func() error {
+					ways := append(q.theWays(), func(string) error { return q.db.CopyOver(other) })
+					return ways[i](id)
+				}
+			}
+			refused := func(which string, err error) {
+				t.Helper()
+				if !Busy(err) || !strings.Contains(fmt.Sprint(err), "Wait and try again.") {
+					t.Errorf("F3 %s was told %v", which, err)
+				}
+			}
+			queued, bare := q.db, &DB{q.db.DB, nil} // with the bare one the connection itself has to ask
+			for _, q.db = range []*DB{queued, bare} {
+				refused("the first", q.ends("the first", q.now(writes("first"))))
+				q.waits(0)
+			}
+			// One has the queue, and gives it on only when all is over.
+			if err := q.pool.turns.join(t.Context(), patience); err != nil {
+				t.Fatal(err)
+			}
+			for _, q.db = range []*DB{bare, queued} {
+				refused("one behind another", q.ends("one behind another", q.now(writes("second"))))
+				q.waits(1)
+			}
+			q.pool.turns.leave()
+			q.letGo()
+			if err := q.ends("a write after that", q.now(q.note("next"))); err != nil {
+				t.Errorf("F3 a write after the others gave up was refused: %v", err)
+			}
+			if got := q.turns(); !slices.Equal(got, []string{"next"}) {
+				t.Errorf("F3 these were written: %q, want only the last", got)
+			}
+		})
+	}
+}
+
+// asked is a context that is over, and does something when it is asked why.
+type asked struct {
+	context.Context
+	why func()
+}
+
+func (a asked) Err() error { a.why(); return a.Context.Err() }
+
+// TestOneThatIsFirstAsItGivesUpGivesTheTurnOn: the one before it leaves at the very moment when
+// it has heard that it is cancelled, and is still in the line.
+func TestOneThatIsFirstAsItGivesUpGivesTheTurnOn(t *testing.T) { // F3
+	t.Parallel()
+	var q turns
+	if err := q.join(t.Context(), patience); err != nil {
+		t.Fatal(err)
+	}
+	over, cancel := context.WithCancel(t.Context())
+	cancel()
+	if err := q.join(asked{over, q.leave}, patience); !errors.Is(err, context.Canceled) {
+		t.Errorf("F3 a write that was cancelled was told %v", err)
+	}
+	if q.taken || len(q.line) != 0 {
+		t.Errorf("F3 nobody is there any more, and the turn is taken: %v, with %d in the line", q.taken, len(q.line))
+	}
+}
+
 // TestAWriteThatFailsGivesItsPlaceOn is F3: whatever ends a write, the one behind it
 // has the next turn.
 func TestAWriteThatFailsGivesItsPlaceOn(t *testing.T) {

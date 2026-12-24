@@ -92,6 +92,7 @@ var whatever = map[string]struct {
 	}, nil},
 	"with everything full": {func(_ *testing.T, d *hostedDeps) { withAppsAndContact(d) }, func(h *hosted) {
 		no := false
+		h.letterIsOver() // on a plan without emails it would wait for another one
 		h.allows(plan.Change{Forms: number(1), Users: number(1), Messages: number(0), Agents: &no, Notices: &no, WaitlistMail: &no})
 		h.puts()
 		h.hides()

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"database/sql"
 	"fmt"
 	"net/http"
 	"net/url"
@@ -13,6 +14,7 @@ import (
 
 	"github.com/barancezayirli/formward/internal/dbfail"
 	"github.com/barancezayirli/formward/internal/flash"
+	"github.com/barancezayirli/formward/internal/ownprocess"
 	"github.com/barancezayirli/formward/internal/plan"
 	"github.com/barancezayirli/formward/internal/store"
 )
@@ -200,9 +202,23 @@ func TestWhatAPageLeavesOutItSays(t *testing.T) { // ORG-AC17, ORG-AC18, ORG-AC2
 		"Home, after it":           {"", "wait for room", true},
 		"a new form, sent":         {"/forms/new", "of 1 form", false}, // which finds the place gone
 	}
-	for what, page := range pages {
-		t.Run(what, func(t *testing.T) {
+	const theMain, itsOwn = "the main database", "its own"
+	type sweep struct {
+		what, of    string
+		part, parts int
+		least       int // pages that are shown all the same, or it looks at little
+	}
+	var sweeps []sweep
+	for what := range pages { // each asks the main database 20 times and more
+		sweeps = append(sweeps, sweep{what, theMain, 0, 2, 2}, sweep{what, theMain, 1, 2, 2}, sweep{what, itsOwn, 0, 1, 1})
+	}
+	for _, sweep := range sweeps {
+		what, of, page := sweep.what, sweep.of, pages[sweep.what]
+		t.Run(fmt.Sprintf("%s, without %s, part %d of %d", what, of, sweep.part+1, sweep.parts), func(t *testing.T) {
 			t.Parallel()
+			if !ownprocess.Is(t) {
+				return
+			}
 			h := theService(t, withContact)
 			h.allows(plan.Change{Forms: number(1), Users: number(1), Messages: number(1)})
 			for n := range 3 {
@@ -237,25 +253,24 @@ func TestWhatAPageLeavesOutItSays(t *testing.T) { // ORG-AC17, ORG-AC18, ORG-AC2
 			h.sendsNoMore(h.acme)
 			h.in(h.acme, func(s *store.Store) {
 				looked := 0
-				for of, q := range map[string]*dbfail.Queries{"the main database": dbfail.Watch(t, h.main.DB()), "its own": dbfail.Watch(t, s.DB())} {
-					var a answer
-					eachAlone(t, q, func() { a = look() }, func(refused string) {
-						if hole := aHole.FindString(a.words); hole != "" {
-							t.Errorf("ORG-AC18 %s of %s a sentence has a hole: %q in %q", refused, of, hole, notices(a))
+				q := dbfail.Watch(t, map[string]*sql.DB{theMain: h.main.DB(), itsOwn: s.DB()}[of])
+				var a answer
+				eachAloneOf(t, q, sweep.part, sweep.parts, func() { a = look() }, func(refused string) {
+					if hole := aHole.FindString(a.words); hole != "" {
+						t.Errorf("ORG-AC18 %s of %s a sentence has a hole: %q in %q", refused, of, hole, notices(a))
+					}
+					if a.status != http.StatusOK {
+						return
+					}
+					looked++
+					has := strings.Split(notices(a), " | ")
+					for _, one := range all {
+						if !slices.Contains(has, one) && !strings.Contains(a.words, notAll) {
+							t.Errorf("ORG-R13 %s of %s the page lacks %q, and does not say that something is missing; it has %q", refused, of, one, has)
 						}
-						if a.status != http.StatusOK {
-							return
-						}
-						looked++
-						has := strings.Split(notices(a), " | ")
-						for _, one := range all {
-							if !slices.Contains(has, one) && !strings.Contains(a.words, notAll) {
-								t.Errorf("ORG-R13 %s of %s the page lacks %q, and does not say that something is missing; it has %q", refused, of, one, has)
-							}
-						}
-					})
-				}
-				if looked < 5 {
+					}
+				})
+				if looked < sweep.least {
 					t.Errorf("%d pages were shown with a question refused, so this looks at little", looked)
 				}
 			})

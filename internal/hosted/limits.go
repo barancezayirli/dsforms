@@ -22,6 +22,8 @@ type Limits struct {
 	now   func() time.Time
 
 	copies underway.Latest[struct{}] // the months whose tally is waiting to be copied
+	// counted is what follows each copy that Counted makes, nil for nothing.
+	counted func()
 }
 
 // NewLimits is the Limits of the organization id, whose database is s. work is what goes on
@@ -74,6 +76,9 @@ func (l *Limits) Counted() {
 		take() // before the tally is read: what is counted from here on has a copy of its own
 		if err := l.copyTally(month); err != nil {
 			log.Printf("organization %s: copy the count of %s: %v", l.id, month, err)
+		}
+		if l.counted != nil {
+			l.counted()
 		}
 	})
 }

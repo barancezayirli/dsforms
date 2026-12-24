@@ -31,6 +31,7 @@ type WaitlistSubmitStore interface {
 	GetWaitlist(id string) (store.Waitlist, error)
 	NextPosition(waitlistID string) (int, error)
 	TakeEntry(e store.WaitlistEntry, a store.Allowance) (store.Joined, error)
+	OweConfirmation(id string) error
 }
 
 // WaitlistSubmitHandler handles public waitlist signups via POST /w/{waitlistID}.
@@ -166,7 +167,13 @@ func (h *WaitlistSubmitHandler) sendConfirmation(wl store.Waitlist, id, email, n
 		whom = "sign-up " + id
 	}
 	h.Work.Do("waitlist submit: confirmation for "+whom, func() {
-		if err := Confirm(h.Mailer, wl, email, name, position); err != nil {
+		switch err := Confirm(h.Mailer, wl, email, name, position); {
+		case err == nil, errors.Is(err, ErrLeftOut):
+		case errors.Is(err, ErrHeldBack):
+			if err := h.Store.OweConfirmation(id); err != nil {
+				log.Printf("waitlist submit: %v", err)
+			}
+		default:
 			logUnsent(h.Work, "email", err, "waitlist submit: confirmation email to %s failed: %s", whom, h.Work.Cleaned(err))
 		}
 	})

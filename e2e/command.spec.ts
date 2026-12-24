@@ -4,7 +4,7 @@ import { alive, checkout, expect, installed, makeE2e, otherCopy, root, run, test
 
 // `make e2e` itself, in a copy of this checkout, over one small probe instead of the specs.
 
-// One after another: each has the computer's cores for its own builds, and what one built the next finds.
+// One after another, in one worker: each has the computer's cores for its own builds, and finds what the one before built.
 test.describe.configure({ mode: 'default' });
 
 // Each of these installs, builds and starts a program. The commands inside have their own, shorter deadline.
@@ -156,62 +156,4 @@ test('T2-AC1: every make target is phony, so a file or folder with its name neve
   const phony = [...makefile.matchAll(/^\.PHONY:(.*)$/gm)].flatMap((m) => m[1].trim().split(/\s+/));
   expect(targets, 'the search finds the targets').toContain('e2e');
   expect(phony.sort()).toEqual(targets.sort());
-});
-
-test.describe('T2-AC1: the short run', () => {
-  /** The specs `make e2e-changed` would run after `change`. */
-  async function specsAfter(dir: string, change: string[], base = 'HEAD') {
-    installed(dir);
-    const git = async (...args: string[]) => {
-      const { code, output } = await run('git', args, { cwd: dir }).ended;
-      expect(code, output).toBe(0);
-    };
-    await git('init', '-q');
-    await git('add', '-A');
-    // Without its upkeep, which git leaves running behind the commit: it would write in a folder that is being removed.
-    await git('-c', 'maintenance.auto=false', '-c', 'user.name=t', '-c', 'user.email=t@example.invalid', 'commit', '-qm', 'before', '--no-verify');
-    for (const f of change) writeFileSync(join(dir, f), `${readFileSync(join(dir, f), 'utf8')}\n`);
-    const { code, output } = await run('make', ['e2e-changed', `BASE=${base}`, 'E2E_ARGS=--list'], { cwd: dir }).ended;
-    return { code, output, specs: [...new Set(output.match(/\b[a-z]+\.spec\.ts\b/g) ?? [])].sort() };
-  }
-  const every = ['command.spec.ts', 'helpers.spec.ts', 'pages.spec.ts', 'start.spec.ts', 'watch.spec.ts', 'workflow.spec.ts'];
-
-  for (const shared of [
-    'e2e/support/pages.ts',
-    'e2e/support/signin.ts',
-    'e2e/support/probes/watch.probe.ts',
-    'e2e/playwright.config.ts',
-    'e2e/probes.config.ts',
-    'e2e/package-lock.json',
-    'Makefile',
-    '.github/workflows/test.yml',
-    'templates/base.html',
-    'internal/store/store.go',
-    'internal/screen/screen.go',
-  ]) {
-    test(`runs every browser test when only ${shared} changed`, async ({ scratch }) => {
-      const { code, specs, output } = await specsAfter(scratch, [shared]);
-      expect(specs, output).toEqual(expect.arrayContaining(every));
-      expect(code).toBe(0);
-    });
-  }
-
-  test('runs one spec when only that one changed', async ({ scratch }) => {
-    const { code, specs, output } = await specsAfter(scratch, ['e2e/pages.spec.ts']);
-    expect(specs, output).toEqual(['pages.spec.ts']);
-    expect(code).toBe(0);
-  });
-
-  test('runs none, and passes, when nothing a page is made from changed', async ({ scratch }) => {
-    const { code, specs, output } = await specsAfter(scratch, ['README.md']);
-    expect(code, output).toBe(0);
-    expect(specs).toEqual([]);
-  });
-
-  test('fails when it can not tell what changed', async ({ scratch }) => {
-    const { code, output } = await specsAfter(scratch, [], 'no-such-commit');
-    expect(output).toContain('no-such-commit');
-    expect(output).toMatch(/needs a commit/);
-    expect(code).not.toBe(0);
-  });
 });

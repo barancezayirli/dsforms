@@ -270,6 +270,16 @@ func TestADatabaseWhoseRowsAreInItsLogGetsNoPlace(t *testing.T) { // ORG-AC31
 	})
 }
 
+// mains is the files of the main database.
+func (s *story) mains() []string { return []string{s.main(), s.main() + "-wal", s.main() + "-journal"} }
+
+// databases is names without what SQLite has beside a database.
+func databases(names []string) []string {
+	return slices.DeleteFunc(slices.Clone(names), func(name string) bool {
+		return strings.HasSuffix(name, "-wal") || strings.HasSuffix(name, "-shm") || strings.HasSuffix(name, "-journal")
+	})
+}
+
 // TestALostOneIsThereWholeOrNotAtAll: at whatever step the command is looked at, or killed. Run
 // again it does what is left, says which it was, and clears away what the other had begun. A
 // message that was stored in between is not lost.
@@ -277,6 +287,7 @@ func TestALostOneIsThereWholeOrNotAtAll(t *testing.T) { // ORG-AC31
 	type image struct {
 		dir, backups, addresses string
 		there, noted            bool
+		beside                  int // files
 	}
 	var s *story
 	var images []image
@@ -286,8 +297,8 @@ func TestALostOneIsThereWholeOrNotAtAll(t *testing.T) { // ORG-AC31
 		s.lose()
 		s.must(s.Close())
 		names = s.orgsFolder()
-		known := map[string]bool{}
-		looks := 0
+		known := map[string]int{}
+		looks, main, addresses := 0, "", ""
 		p := begins(t, "org", "restore", s.box, s.given)
 		p.halts([]string{s.dir, s.backups}, func() bool {
 			looks++
@@ -299,14 +310,29 @@ func TestALostOneIsThereWholeOrNotAtAll(t *testing.T) { // ORG-AC31
 					t.Fatalf("ORG-AC31 %s there is %s, and no database", when, name)
 				}
 			}
-			state := t.TempDir()
-			s.must(os.CopyFS(state, os.DirFS(s.dir)))
-			i.addresses = (&story{offices: &offices{hosted: &hosted{t: t, dir: state}, box: s.box}}).addresses()
-			i.noted = s.noted()
-			if as := fmt.Sprint(i.there, i.noted, i.addresses, len(s.orgsFolder()), s.inBackups(), len(namesIn(t, s.dir))); !known[as] {
-				known[as] = true
-				i.dir, i.backups = t.TempDir(), t.TempDir()
-				s.must(errors.Join(os.CopyFS(i.dir, os.DirFS(s.dir)), os.CopyFS(i.backups, os.DirFS(s.backups))))
+			// What is in the main database changes only with its files.
+			if files := seen(t, s.mains()); files != main {
+				main = files
+				state := t.TempDir()
+				s.must(os.CopyFS(state, os.DirFS(s.dir)))
+				addresses = (&story{offices: &offices{hosted: &hosted{t: t, dir: state}, box: s.box}}).addresses()
+			}
+			i.addresses, i.noted = addresses, s.noted()
+			// Kept are those that differ in which files there are, each with the most that SQLite had
+			// beside them.
+			mine, copies := s.orgsFolder(), s.inBackups()
+			i.beside = len(mine) + len(copies)
+			as := fmt.Sprint(i.there, i.noted, i.addresses, databases(mine), databases(copies), databases(namesIn(t, s.dir)))
+			at, is := known[as]
+			if is && images[at].beside >= i.beside {
+				return true
+			}
+			i.dir, i.backups = t.TempDir(), t.TempDir()
+			s.must(errors.Join(os.CopyFS(i.dir, os.DirFS(s.dir)), os.CopyFS(i.backups, os.DirFS(s.backups))))
+			if is {
+				images[at] = i
+			} else {
+				known[as] = len(images)
 				images = append(images, i)
 			}
 			return true
@@ -356,7 +382,8 @@ func TestALostOneIsThereWholeOrNotAtAll(t *testing.T) { // ORG-AC31
 }
 
 // TestADatabaseThatCameMeanwhileIsNotTouched: somebody found the lost file and put it there while
-// the command was at work, at whatever step. The command says so, and leaves nothing of its own.
+// the command was at work, whenever it had done something and went on to a database. The command
+// says so, and leaves nothing of its own.
 func TestADatabaseThatCameMeanwhileIsNotTouched(t *testing.T) { // ORG-AC31
 	first := newStory(t)
 	first.lose()
@@ -365,33 +392,50 @@ func TestADatabaseThatCameMeanwhileIsNotTouched(t *testing.T) { // ORG-AC31
 	first.must(os.CopyFS(at, os.DirFS(first.dir)))
 	names, meanwhile := first.orgsFolder(), 0
 	theirs := []byte(strings.Repeat("somebody's ", 1000))
-	for n := 1; ; n += 3 {
+	for n := 1; ; n++ {
 		s := *first
 		s.hosted = &hosted{t: t, dir: t.TempDir()}
 		s.must(os.CopyFS(s.dir, os.DirFS(at)))
 		t.Setenv("HOSTED_DIR", s.dir)
 		addresses := s.addresses()
-		looks, came, begun := 0, false, false
-		p := begins(t, "org", "restore", s.box, s.given)
-		p.halts([]string{s.dir, s.backups}, func() bool {
-			looks++
-			if looks < n || came {
-				return true
+		steps, came, begun, last := 0, false, false, ""
+		// A step is another file that is there, or gone, or the turn of the main database, seen as the
+		// next file is opened or written to.
+		step := func(string) bool {
+			if came {
+				return false
+			}
+			is := fmt.Sprint(namesIn(t, s.dir), s.orgsFolder(), s.inBackups(), turnAt(t, s.main()) != nil)
+			if is == last {
+				return false
+			}
+			last = is
+			if steps++; steps < n {
+				return false
 			}
 			// It takes its place in one step, and never that of another.
 			begun = len(s.orgsFolder()) > len(names)
 			other := filepath.Join(t.TempDir(), "found.db")
 			s.must(os.WriteFile(other, theirs, 0o600))
 			if err := os.Link(other, s.file(s.box)); errors.Is(err, fs.ErrExist) {
-				looks = -1000 // the restored one is there
-				return true
+				steps = -1000 // the restored one is there
+				return false
 			} else {
 				s.must(err)
 			}
 			came = true
-			return true
+			return false
+		}
+		var out, errOut string
+		var code int
+		moments{commit: step, open: func(path string) error {
+			if path != s.main() { // which a step opens itself
+				step(path)
+			}
+			return nil
+		}}.during(func() {
+			out, errOut, code = run("org", "restore", s.box, s.given)
 		})
-		out, errOut, code := p.said()
 		if !came {
 			if code != 0 {
 				t.Fatalf("ORG-AC31 nothing came meanwhile, and it ended with %d, %q and %q", code, out, errOut)
@@ -418,7 +462,13 @@ func TestADatabaseThatCameMeanwhileIsNotTouched(t *testing.T) { // ORG-AC31
 		if got := s.orgsFolder(); !slices.Equal(got, names) {
 			t.Errorf("ORG-AC31 %s it leaves %q, want %q", when, got, names)
 		}
-		if said := s.isPutBackLost(names); strings.Contains(said, "in place") {
+		if s.noted() {
+			t.Errorf("ORG-AC31 %s it is noted as cut off, and it was not", when)
+		}
+		if n > 1 && meanwhile != 1 {
+			continue // it is as the one before
+		}
+		if said := s.isPutBackLost(names); strings.Contains(said, "in place") || strings.Contains(said, "cut off") {
 			t.Errorf("ORG-AC31 %s nothing was put back, and the next one says %q", when, said)
 		}
 	}

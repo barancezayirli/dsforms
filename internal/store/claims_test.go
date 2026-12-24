@@ -160,3 +160,59 @@ func TestNobodyClaimsWhatIsNotToBeTold(t *testing.T) { // ORG-AC20, ORG-AC19
 		t.Errorf("ORG-AC20 still to be told of are %q and %q, want m1 and s1", messages, entries)
 	}
 }
+
+// TestWhatIsOwedAfterAll: of one that was stored as told of nothing went out, as nobody could say
+// whether it may. Its email, or its confirmation, is owed from then on, untried, and nothing else.
+func TestWhatIsOwedAfterAll(t *testing.T) { // ORG-AC25, ORG-R16, E15
+	t.Parallel()
+	b := inMemoryBox(t)
+	for _, id := range []string{"m1", "m2"} {
+		b.comes(id, 9)
+	}
+	for _, id := range []string{"s1", "s2"} {
+		b.joins(id, 9)
+	}
+	b.comes("m-waits", 0)
+	b.joins("s-waits", 0)
+	owed := func(when string, messages, entries []string) {
+		t.Helper()
+		m, _, err := b.OwedMessages(0)
+		b.must(err)
+		s, _, err := b.OwedEntries(0)
+		b.must(err)
+		if !slices.Equal(m, messages) || !slices.Equal(s, entries) {
+			t.Errorf("ORG-AC25 %s there are still to be told of %q and %q, want %q and %q", when, m, s, messages, entries)
+		}
+	}
+	claims := func(when string, at time.Time, want bool) {
+		t.Helper()
+		_, message, err := b.ClaimMessage("m1", ByEmail, at, 0)
+		b.must(err)
+		_, entry, err := b.ClaimEntry("s1", at, 0)
+		b.must(err)
+		_, chat, err := b.ClaimMessage("m1", ByChat, at, 9)
+		b.must(err)
+		if message != want || entry != want || chat {
+			t.Errorf("ORG-AC25 %s the email is claimed: %v, the confirmation: %v, the chat: %v; want %v, %v and no chat", when, message, entry, chat, want, want)
+		}
+	}
+	owe := func(message, entry string) {
+		t.Helper()
+		b.must(b.OweEmail(message))
+		b.must(b.OweConfirmation(entry))
+	}
+	owed("before", nil, nil)
+	for _, none := range []string{"-waits", "-zz"} {
+		owe("m"+none, "s"+none)
+		owed("after m"+none+" and s"+none, nil, nil)
+	}
+	owe("m1", "s1")
+	owed("after m1 and s1", []string{"m1"}, []string{"s1"})
+	claims("the first time", b.now, true)
+	owe("m1", "s1") // which takes it from nobody who sends it now
+	claims("while somebody sends it", b.now, false)
+	b.must(b.MarkNotified("m1"))
+	b.must(b.EntrySent("s1"))
+	owed("once they are sent", nil, nil)
+	claims("once they are sent", b.now.Add(time.Hour), false)
+}

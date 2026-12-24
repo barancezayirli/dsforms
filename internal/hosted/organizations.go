@@ -97,12 +97,20 @@ func (o *Organization) people(r *http.Request) (all []service.Membership, me ser
 	return all, me, owners, nil
 }
 
-// ownersOf are the emails of those who can change the plan, whom the others are told to ask.
-func ownersOf(members []service.Membership) (emails []string) {
+// owners are those who can change the plan.
+func owners(members []service.Membership) (those []service.Membership) {
 	for _, one := range members {
 		if roles.As(one.Role).Can(roles.ChangePlan) {
-			emails = append(emails, one.Email)
+			those = append(those, one)
 		}
+	}
+	return those
+}
+
+// ownersOf are the emails of the owners, whom the others are told to ask.
+func ownersOf(members []service.Membership) (emails []string) {
+	for _, one := range owners(members) {
+		emails = append(emails, one.Email)
 	}
 	return emails
 }

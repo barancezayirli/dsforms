@@ -55,6 +55,37 @@ func Unsure(err error) bool {
 	return errors.As(err, &unsure)
 }
 
+// What a sender answers that was given nothing to hand over: it is decided in one place
+// whether an email may go out (hosted.Background.Mail).
+var (
+	// ErrLeftOut: there is no such email here, and none is sent later.
+	ErrLeftOut = errors.New("no such email is sent")
+	// ErrHeldBack: whether it may go out can't be said, so it stays owed.
+	ErrHeldBack = errors.New("whether it may be sent can't be said")
+)
+
+// Answered notes what became of a notice that was claimed and handed over: err is what the
+// send said. unclaim gives the claim back with no try counted, sent notes that the notice
+// is owed no more, and failed counts a try and says how many ways it gave up.
+func Answered(work *underway.Work, kind string, count *Count, err error, unclaim, sent func() error, failed func() (int, error)) error {
+	switch {
+	case errors.Is(err, ErrLeftOut):
+		return sent()
+	case errors.Is(err, ErrHeldBack):
+		return unclaim()
+	// One that a stop cut off is neither sent nor failed; but one that may have
+	// arrived is not sent again, whatever ended it.
+	case cutOff(err) && !Unsure(err):
+		defer work.GiveUp(kind)
+		return unclaim()
+	case count.Note(err):
+		return sent()
+	}
+	givenUp, err := failed()
+	count.GaveUp(givenUp)
+	return err
+}
+
 // GaveUp counts ways of sending that are tried no more.
 func (c *Count) GaveUp(n int) {
 	if c != nil {
@@ -162,25 +193,22 @@ func (t Telling) send(w way, form store.Form, id string) {
 	switch {
 	case errors.As(err, &broke):
 		log.Printf("panic in the %s of submission %s: %s\n%s", w.called, id, broke.Words(t.Hosted), broke.Stack)
-	case err != nil && !cutOff(err) && t.Log != "":
+	case err != nil && !cutOff(err) && !notGiven(err) && t.Log != "":
 		log.Printf("%s: %s failed for submission %s: %s", t.Log, w.called, id, t.Work.Cleaned(err))
 	}
-	switch {
-	// One that a stop cut off is neither sent nor failed; but one that may have
-	// arrived is not sent again, whatever ended it.
-	case cutOff(err) && !Unsure(err):
-		t.trouble(t.Notes.Unclaim(id, w.of))
-		t.Work.GiveUp(w.kind)
-	case t.Count.Note(err):
-		t.told(w, id)
-	case t.Hosted:
-		givenUp, err := t.Notes.SendFailed(id, w.of)
-		t.trouble(err)
-		t.Count.GaveUp(givenUp)
-	default: // an install tries as often as it is asked
-		t.trouble(t.Notes.Unclaim(id, w.of))
-	}
+	unclaim := func() error { return t.Notes.Unclaim(id, w.of) }
+	t.trouble(Answered(t.Work, w.kind, t.Count, err, unclaim,
+		func() error { t.told(w, id); return nil },
+		func() (int, error) {
+			if t.Hosted {
+				return t.Notes.SendFailed(id, w.of)
+			}
+			return 0, unclaim() // an install tries as often as it is asked
+		}))
 }
+
+// notGiven says that nothing was handed over, because of the plan.
+func notGiven(err error) bool { return errors.Is(err, ErrLeftOut) || errors.Is(err, ErrHeldBack) }
 
 func (t Telling) trouble(err error) {
 	switch {

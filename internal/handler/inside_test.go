@@ -33,6 +33,7 @@ type inside struct {
 	r *chi.Mux
 	// me is who asks, as the database has them.
 	me         access.User
+	as         roles.Role // of them in an organization, "" at an install
 	limiter    *ratelimit.Limiter
 	submit     *SubmitHandler
 	quarantine *QuarantineHandler
@@ -109,7 +110,11 @@ func insideOf(t *testing.T, address string) *inside {
 	in.r.Group(func(r chi.Router) {
 		r.Use(func(next http.Handler) http.Handler {
 			return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				next.ServeHTTP(w, r.WithContext(auth.WithUser(r.Context(), in.me)))
+				ctx := auth.WithUser(r.Context(), in.me)
+				if in.as != "" {
+					ctx = roles.With(ctx, roles.As(in.as))
+				}
+				next.ServeHTTP(w, r.WithContext(ctx))
 			})
 		})
 		r.Use(ReadableForm(base.Templates, "", "", func(string) bool { return false }))

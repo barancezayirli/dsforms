@@ -49,6 +49,8 @@ type outside struct {
 	says func(line string) error  // what it answers, before it has the notice; nil takes all
 	life *life                    // of the program that sends, nil for one that nobody kills
 	text map[string]letter.Letter // of the emails to people on a waitlist, by whom they are to
+
+	letters []aLetter // of the service itself to owners, as they came
 }
 
 func (o *outside) take(way, line string) error {
@@ -106,6 +108,24 @@ func (e emails) SendLetter(to, subject string, l letter.Letter) error {
 	return e.take("email", to+" "+subject)
 }
 
+// owners is the mailer of the service's own emails, those to the owners of an organization.
+type owners struct{ *outside }
+
+type aLetter struct {
+	to, subject string
+	letter.Letter
+}
+
+func (o owners) SendLetter(to, subject string, l letter.Letter) error {
+	if err := o.take("owner", to+" "+subject); err != nil {
+		return err
+	}
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	o.letters = append(o.letters, aLetter{to, subject, l})
+	return nil
+}
+
 type chats struct{ *outside }
 
 func (c chats) Send(form store.Form, sub store.Submission) error {
@@ -157,6 +177,8 @@ type folder struct {
 	ids    []string
 	goesOn bool // the clock, see from
 	clock  *atomic.Int64
+	tells  bool   // the owners of a limit (T14)
+	asked  string // whom they ask for more, "" for nobody
 	*outside
 }
 
@@ -234,7 +256,7 @@ func newFolder(t testing.TB, n int) *folder {
 // copied is the same folder again, for another life, with nothing outside.
 func (f *folder) copied(t testing.TB) *folder {
 	t.Helper()
-	c := &folder{t: t, dir: t.TempDir(), ids: f.ids, clock: new(atomic.Int64), outside: newOutside()}
+	c := &folder{t: t, dir: t.TempDir(), ids: f.ids, clock: new(atomic.Int64), outside: newOutside(), tells: f.tells, asked: f.asked}
 	c.later(f.now())
 	c.must(os.CopyFS(c.dir, os.DirFS(f.dir)))
 	return c
@@ -450,6 +472,7 @@ type running struct {
 	aside []*sql.DB          // of one that may be killed: the main database, and each organization's
 	wrote string             // what written saw last
 	own   map[string]*sql.DB // the program's own connections to each organization's
+	may   sync.Map           // the Limits of each that is open
 	end   sync.Once
 }
 
@@ -526,8 +549,12 @@ func (f *folder) starts(s setup) *running {
 	if r.life != nil {
 		r.base.DB().SetMaxIdleConns(0)
 	}
+	var accounts *hosted.Accounts
+	if f.tells {
+		accounts = hosted.New(hosted.Options{Store: r.base, Mailer: owners{f.outside}, Work: r.work, BaseURL: "https://forms.example/", Contact: f.asked, Now: s.clock})
+	}
 	r.Background = hosted.NewBackground(hosted.BackgroundOptions{Main: r.base, Orgs: r.orgs, Work: r.work, Now: s.clock, Nightly: s.nightly, AtOnce: s.atOnce,
-		Webhook: chats{f.outside},
+		Webhook: chats{f.outside}, Accounts: accounts,
 		Emails: func(string) hosted.Emails {
 			if s.noMail {
 				return nil

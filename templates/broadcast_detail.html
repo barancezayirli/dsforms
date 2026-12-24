@@ -7,7 +7,9 @@
 {{end}}
 
 {{define "content"}}
-{{template "page-head" (dict "Title" .Broadcast.Subject "Count" .State "CountIcon" .StateIcon "CountBlue" .Broadcast.IsSending)}}
+{{template "page-head" (dict "Title" .Broadcast.Subject "Count" .State "CountIcon" .StateIcon "CountBlue" .UnderWay)}}{{with .MailBox}}
+
+{{template "notice" .}}{{end}}
 
 {{if not .Broadcast.Total}}
 {{template "notice" (dict "Kind" "warning" "Text" "Everyone it was for was removed from the waitlist.")}}
@@ -20,7 +22,7 @@
 
 <div class="meter" role="img" aria-label="Progress: {{.Percent}}% sent"><i style="width:{{.Full}}%"></i></div>
 
-{{if .Broadcast.IsSending}}<p class="muted">You can leave this page. {{if .Hosted}}It goes on.{{else}}It goes on, also after a restart.{{end}}</p>{{end}}
+{{if .UnderWay}}<p class="muted">You can leave this page. {{if .Hosted}}It goes on.{{else}}It goes on, also after a restart.{{end}}</p>{{end}}
 {{end}}
 
 {{if .Broadcast.Failed}}

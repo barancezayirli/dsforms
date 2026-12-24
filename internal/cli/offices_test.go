@@ -60,16 +60,22 @@ func newOffices(t *testing.T) *offices {
 		o.must(o.Close())
 		madeOffices.dir, madeOffices.offices = dir, *o
 	}
-	o := madeOffices.offices
+	return madeOffices.in(t, madeOffices.dir, filepath.Join(t.TempDir(), "copies"), then)
+}
+
+// in is the same service in a folder of the test's own, which begins as a copy of from, with
+// that folder for its copies and at that moment.
+func (o offices) in(t *testing.T, from, backups string, moment time.Time) *offices {
+	t.Helper()
 	dir := t.TempDir()
-	if err := os.CopyFS(dir, os.DirFS(madeOffices.dir)); err != nil {
+	if err := os.CopyFS(dir, os.DirFS(from)); err != nil {
 		t.Fatal(err)
 	}
-	o.hosted, o.backups = hostedIn(t, dir), filepath.Join(t.TempDir(), "copies")
+	o.hosted, o.backups = hostedIn(t, dir), backups
 	t.Setenv("BACKUP_LOCAL_DIR", o.backups)
 	t.Setenv("TMPDIR", t.TempDir())
 	o.Main.Now = func() time.Time { return now() }
-	o.at(then)
+	o.at(moment)
 	return &o
 }
 

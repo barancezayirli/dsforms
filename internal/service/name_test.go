@@ -57,6 +57,7 @@ var names = map[string]struct {
 	"a next line":                         {"Box\u0085works", "", service.ErrNameIsHidden},
 	"a tab":                               {"Box\tworks", "", service.ErrNameIsHidden},
 	"a zero":                              {"Box\x00works", "", service.ErrNameIsHidden},
+	"any quotes, which an email replaces": {"„Box‟ \"works\" ＂a＂ «b» ❝c❞ 〝d〞〟 “e”", "„Box‟ \"works\" ＂a＂ «b» ❝c❞ 〝d〞〟 “e”", nil},
 	"an escape":                           {"Box\x1b[31mworks", "", service.ErrNameIsHidden},
 	"a sign that turns what follows":      {"Box\u202eworks", "", service.ErrNameIsHidden},
 	"a sign that ends such a one":         {"Box\u2069works", "", service.ErrNameIsHidden},

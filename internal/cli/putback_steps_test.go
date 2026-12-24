@@ -37,14 +37,31 @@ type story struct {
 	since kept // what there is until it is put back
 }
 
+// madeStory is the folders that every story gets a copy of: of the service, and of its copies.
+var madeStory struct {
+	dir, copies string
+	story
+}
+
 func newStory(t *testing.T) *story {
 	t.Helper()
-	s := &story{offices: newOffices(t)}
-	s.was = s.kept(s.file(s.box))
-	s.given = s.copies()
-	s.goesOn()
-	s.since = content(s.kept(s.file(s.box)))
-	return s
+	if madeStory.dir == "" {
+		s := &story{offices: newOffices(t)}
+		s.was = s.kept(s.file(s.box))
+		s.given = filepath.Base(s.copies())
+		s.goesOn()
+		s.since = content(s.kept(s.file(s.box)))
+		s.must(s.Close())
+		dir, err := os.MkdirTemp(os.Getenv(forThisRun), "story-")
+		s.must(errors.Join(err, os.CopyFS(filepath.Join(dir, "service"), os.DirFS(s.dir)), os.CopyFS(filepath.Join(dir, "copies"), os.DirFS(s.backups))))
+		madeStory.dir, madeStory.copies, madeStory.story = filepath.Join(dir, "service"), filepath.Join(dir, "copies"), *s
+	}
+	s := madeStory.story
+	backups := filepath.Join(t.TempDir(), "copies")
+	s.offices = s.in(t, madeStory.dir, backups, later)
+	s.must(os.CopyFS(backups, os.DirFS(madeStory.copies)))
+	s.given = filepath.Join(backups, s.given)
+	return &s
 }
 
 // state is whether Boxworks is as before or as after it, and fails when it is neither.
