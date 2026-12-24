@@ -4,8 +4,7 @@ Branch `phase-2/t15-many`. Tests: e4274c92. Built, a commit each: 821c896a (agen
 0f2ce674 (one write), bbf847c0 (the note of an email), b2c41d9d and eff746fc (memory; the commands
 keep their connections, or a restore misjudges a broken database), 93bc6ba8 (the round),
 1daf69f5 (the places behind).
-T2-same against 4bc36a6: 1511 answers, 0 not the same.
-
+T2-same against 4bc36a6: 1505 answers, 0 not the same.
 ## Numbers (the computer was busy, load 40 to 150 on 16 cores)
 | | 500 open | 1,000 open |
 |---|---|---|
@@ -19,18 +18,18 @@ T2-same against 4bc36a6: 1511 answers, 0 not the same.
   files read once about 15. A smaller page cache saved nothing. `GOGC=50` would give about 18 more
   and costs CPU: not done. The aim of 350 MB is not reached.
 
-| crowd test, at 1daf69f5 | time | files | memory |
+| crowd test, at the last source commit | time | files | memory |
 |---|---|---|---|
-| asked at once, at 200 and at 1,000 held open | 94 s | 2,318 and 4,866 | 369 and 536 MB |
-| through a stop and a kill | 32 s | | |
-| a night, 500 over their limit | 64 s | 2,048 | 407 MB |
-| a round on a slow disk | 82 s | 2,163 | 395 MB |
+| asked at once, at 200 and at 1,000 held open | 46 s | 2,293 and 5,327 | 366 and 554 MB |
+| through a stop and a kill | 23 s | | |
+| a night, 500 over their limit | 42 s | 2,151 | 370 MB |
+| a round on a slow disk | 74 s | 2,171 | 385 MB |
 
+- Together 185 s here, 244 s in a busier run; GitHub gives the sixth part ten minutes.
 - With the places behind (`orgs.Limits.Behind`) the night ends in time.
-- Asked at once failed once in the run of all four, at load 130: a connection reset as 1,100
-  were dialled together (`kern.ipc.somaxconn` here is 128). It passed alone.
-- Gate at 83a8089c: 1/6 lists the harness change, 5/6 one test over 10 s that took 0.45 s alone
-  (every package passed). The rest ok.
+- Gate: all but 5/6, where one untouched test is over 10 s on this busy computer
+  (`TestNobodyIsThankedWhileTheMainDatabaseCanNotBeRead`); every package passed.
+
 ## For whoever goes on
 - `internal/underway/gathered.go`: `waiting` is what `Gathered` and `Latest` are made of.
 - The round writes tallies by the hundred: `talliesAtOnce`, `service.Main.CopyTallies`.
