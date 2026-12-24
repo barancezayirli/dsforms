@@ -6,6 +6,7 @@ import (
 	"go/parser"
 	"go/token"
 	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -414,6 +415,7 @@ func TestTheReasonOfAnExceptionIsReadByTheCommandsAlone(t *testing.T) { // ORG-A
 		},
 		Negative: map[string]string{"what is in force": `package p; func f() { p, err := m.InForce(id) }`},
 	}
+	astcheck.Declared(t, ".", ownModule+"internal/service.Why", ownModule+"internal/service.Exceptions")
 	for _, file := range whereFound(t, reads) {
 		if !strings.HasPrefix(file, "internal/service/") && !strings.HasPrefix(file, "internal/cli/") {
 			t.Errorf("ORG-AC17 %s: %s", file, reads.Name)
@@ -448,9 +450,14 @@ func namesTable(tables string) func(f *ast.File) bool {
 // the first admin, and judges a backup.
 func TestPeopleAndWorkHaveTheirStatementsApart(t *testing.T) { // ORG-AC29
 	t.Parallel()
+	const (
+		ofPeople     = `users|sessions|api_tokens|oauth_[a-z_]+`
+		ofWork       = `forms|submissions[a-z_]*|spam_signals|filter_rules|waitlists|waitlist_entries|broadcasts|deliveries`
+		ofTheService = `organizations|members|invites|email_links|terms_accepted|addresses|plans|exceptions|usage`
+	)
 	people := astcheck.Detector{
 		Name:  "a statement on people",
-		Match: namesTable(`users|sessions|api_tokens|oauth_[a-z_]+`),
+		Match: namesTable(ofPeople),
 		Positive: map[string]string{
 			"a read":           "package p\nvar q = \"SELECT id FROM users WHERE id = ?\"",
 			"a write":          "package p\nfunc f() { db.Exec(`\n\tupdate  sessions SET a = 1`) }",
@@ -468,7 +475,7 @@ func TestPeopleAndWorkHaveTheirStatementsApart(t *testing.T) { // ORG-AC29
 	}
 	work := astcheck.Detector{
 		Name:  "a statement on forms, messages or waitlists",
-		Match: namesTable(`forms|submissions[a-z_]*|spam_signals|filter_rules|waitlists|waitlist_entries|broadcasts|deliveries`),
+		Match: namesTable(ofWork),
 		Positive: map[string]string{
 			"a read":     "package p\nvar q = \"SELECT id FROM forms\"",
 			"the search": "package p\nvar q = \"SELECT rowid FROM submissions_fts\"",
@@ -481,7 +488,7 @@ func TestPeopleAndWorkHaveTheirStatementsApart(t *testing.T) { // ORG-AC29
 	}
 	main := astcheck.Detector{
 		Name:  "a statement on the main database of the hosted service",
-		Match: namesTable(`organizations|members|invites|email_links|terms_accepted|addresses|plans|exceptions|usage`),
+		Match: namesTable(ofTheService),
 		Positive: map[string]string{
 			"a read":   "package p\nvar q = \"SELECT role FROM members WHERE user_id = ?\"",
 			"a delete": "package p\nvar q = \"DELETE FROM invites\"",
@@ -491,6 +498,14 @@ func TestPeopleAndWorkHaveTheirStatementsApart(t *testing.T) { // ORG-AC29
 	people.Verify(t)
 	work.Verify(t)
 	main.Verify(t)
+	for dir, tables := range map[string]string{"internal/access": ofPeople, "internal/store": ofWork, "internal/service": ofTheService} {
+		_, files := astcheck.Package(t, dir)
+		for table := range strings.SplitSeq(tables, "|") {
+			if !slices.ContainsFunc(slices.Collect(maps.Values(files)), namesTable(table)) {
+				t.Errorf("ORG-AC29 %s has no statement on %s, so this watches for a table that is not there", dir, table)
+			}
+		}
+	}
 	for dir, nots := range map[string][]astcheck.Detector{"internal/store": {people, main}, "internal/access": {work, main},
 		"internal/dbconn": {people, work, main}, "internal/service": {work}} {
 		t.Run(dir, func(t *testing.T) {

@@ -17,7 +17,7 @@ import (
 // repeat is such a thing: where a file has it, and in how many places it may stand.
 type repeat struct {
 	name, instead string
-	places        int
+	places        int // no more, and no less: what is found nowhere is no longer known here
 	in            func(ast.Node, types.Info) bool
 	is, isNot     map[string]string
 }
@@ -62,7 +62,7 @@ func looksUp(n ast.Node, _ types.Info) bool {
 		return false
 	}
 	results := f.Type.Results.List
-	return len(results) == 2 && named(results[1].Type, "bool") && calls(f.Body, "NotFound") && calls(f.Body, "broke")
+	return len(results) == 2 && named(results[1].Type, "bool") && calls(f.Body, "NotFound") && (calls(f.Body, "Broke") || calls(f.Body, "broke"))
 }
 
 // sortsKeys: the keys of a map are put one by one into a list that is empty, which is
@@ -172,12 +172,12 @@ var repeats = []repeat{
 	{
 		name: "P1 a record is read, or the page says that it is gone or can't be read", instead: "the one helper of internal/handler", places: 1, in: looksUp,
 		is: map[string]string{
-			"a switch": `package a; func (h H) form(w W, r *R) (Form, bool) { f, err := h.get(); switch { case gone(err): h.NotFound(w, r); case err != nil: h.broke(w, err); default: return f, true }; return Form{}, false }`,
+			"a switch": `package a; func (h H) form(w W, r *R) (Form, bool) { f, err := h.get(); switch { case gone(err): h.NotFound(w, r); case err != nil: h.Broke(w, err); default: return f, true }; return Form{}, false }`,
 			"two ifs":  `package a; func form(b B, w W, r *R) (*Form, bool) { f, err := get(); if gone(err) { b.NotFound(w, r); return nil, false }; if err != nil { b.broke(w, err); return nil, false }; return f, true }`,
 		},
 		isNot: map[string]string{
 			"one that asks the helper": `package a; func (h H) form(w W, r *R) (Form, bool) { return found(h.Base, w, r, "form", h.Store.GetForm) }`,
-			"a page":                   `package a; func (h H) Delete(w W, r *R) { switch err := h.delete(); { case gone(err): h.NotFound(w, r); case err != nil: h.broke(w, err) } }`,
+			"a page":                   `package a; func (h H) Delete(w W, r *R) { switch err := h.delete(); { case gone(err): h.NotFound(w, r); case err != nil: h.Broke(w, err) } }`,
 		},
 	},
 	{
@@ -217,6 +217,7 @@ var repeats = []repeat{
 
 func TestWhatHasOnePlaceIsNotWrittenAgain(t *testing.T) { // P1, P6, P8
 	t.Parallel()
+	astcheck.Declared(t, ".", handlerPkg+".NotFound", handlerPkg+".Broke", ownModule+"internal/hosted.broke", handlerPkg+".First")
 	found := make([][]string, len(repeats))
 	for _, folder := range astcheck.Folders(t, ".") {
 		fset, files := astcheck.Package(t, folder)
@@ -236,8 +237,8 @@ func TestWhatHasOnePlaceIsNotWrittenAgain(t *testing.T) { // P1, P6, P8
 			return len(r.sites(f, astcheck.Types(alone, f))) > 0
 		}
 		astcheck.Detector{Name: r.name, Match: has, Positive: r.is, Negative: r.isNot}.Verify(t)
-		if slices.Sort(found[i]); len(found[i]) > r.places {
-			t.Errorf("%s: in %d places, and at most %d may do it. Use %s: %q", r.name, len(found[i]), r.places, r.instead, found[i])
+		if slices.Sort(found[i]); len(found[i]) != r.places {
+			t.Errorf("%s: in %d places, want %d. More are to use %s; with fewer, this no longer knows it: %q", r.name, len(found[i]), r.places, r.instead, found[i])
 		}
 	}
 }

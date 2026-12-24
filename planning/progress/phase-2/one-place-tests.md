@@ -37,4 +37,4 @@ With 40,000 ids or forms, "too many SQL variables" today:
   and `FormsTellingAny`. The mailer that records is `mockMailer` in `internal/handler`; the three tests of it went.
 - New, for what no test of its own package held: tries and what is under way at once (`internal/ratelimit`), names and
   letters (`internal/sender`), an organization's agents and waitlists (`internal/hosted`). Each was seen to fail.
-- Red until the fix round: `TestAListOfNothingHasNothingInIt` (`internal/dbconn`).
+- A guard that waits for a name of the program fails once nothing has it: `astcheck.Declared`, or a count of its own.

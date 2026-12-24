@@ -66,6 +66,16 @@ func TestEveryStorageFieldIsWired(t *testing.T) {
 			"finding them", len(required))
 	}
 
+	for name := range storeBacked {
+		held := false
+		for _, fields := range required {
+			held = held || slices.ContainsFunc(fields, func(f storageField) bool { return f.why == "a "+name })
+		}
+		if !held {
+			t.Errorf("no handler has a field of the type %s, so nothing is required of it. Give it the name that this has now.", name)
+		}
+	}
+
 	seen := map[string]bool{}
 	for path, f := range mainFiles {
 		local := astcheck.ImportedAs(f, handlerPkg)
