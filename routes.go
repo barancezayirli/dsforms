@@ -77,6 +77,7 @@ type serverDeps struct {
 type organizationPages struct {
 	settings, rename, leave, newPage, create                   http.HandlerFunc
 	members, invitePage, invite, role, remove, again, takeBack http.HandlerFunc
+	plan                                                       http.HandlerFunc
 }
 
 // accountPages is what answers the page of one's own account on the hosted service. The
@@ -468,6 +469,7 @@ func appRoutes(r chi.Router, g signInGate, p pageHandlers, hosted bool) {
 			may(roles.People).Post("/admin/members/{id}/remove", o.remove)
 			may(roles.People).Post("/admin/members/invites/{id}/again", o.again)
 			may(roles.People).Post("/admin/members/invites/{id}/back", o.takeBack)
+			may(roles.SeePlan).Get("/admin/plan", o.plan)
 			handler.Open(r.With(g.readable), ownAccount).Get("/admin/account", p.account.page)
 			handler.Open(r.With(g.readable), ownAccount).Post("/admin/account/password", p.account.password)
 			handler.Open(r.With(g.readable), ownAccount).Post("/admin/account/email", p.account.email)

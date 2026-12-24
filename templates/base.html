@@ -116,6 +116,11 @@
             <svg class="i"><use href="#ph-users"/></svg><span class="label">Members</span>
           </a>
           {{- end}}
+          {{- if .Can "see-plan"}}
+          <a class="nav-item {{if eq .Active "plan"}}on{{end}}" href="{{$.Root}}/admin/plan" title="Plan">
+            <svg class="i"><use href="#ph-receipt"/></svg><span class="label">Plan</span>
+          </a>
+          {{- end}}
           {{- end}}
           <a class="nav-item {{if eq .Active "tokens"}}on{{end}}" href="{{$.Root}}/admin/tokens" title="API tokens">
             <svg class="i"><use href="#ph-lock-key"/></svg><span class="label">API tokens</span>

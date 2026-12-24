@@ -68,21 +68,24 @@ func (b *Base) noRoom(r *http.Request, limit plan.Limit) (map[string]any, error)
 // mostNamed is how many owners a box names, before it counts the rest.
 const mostNamed = 3
 
-// box is the one shape: a title, what still works, and whom to ask. Whoever may change the
-// plan has the button, an email about their organization; anybody else is told which owner
-// to ask.
-func (a Asking) box(icon, title, still string) map[string]any {
-	if a.Changes {
-		box := MoreBox(icon, title, still, a.Contact)
-		if a.Contact != "" && a.Organization != "" {
-			// QueryEscape writes a space as "+", which an email reads as itself.
-			box["Link"] = "mailto:" + a.Contact + "?subject=" + strings.ReplaceAll(url.QueryEscape(a.Organization), "+", "%20")
-		}
-		return box
+// Mail is where the button of whoever may change the plan leads: an email about their
+// organization. It is "" for anybody else, and where there is no address to write to.
+func (a Asking) Mail() string {
+	switch {
+	case !a.Changes || a.Contact == "":
+		return ""
+	case a.Organization == "":
+		return "mailto:" + a.Contact
 	}
-	box := MoreBox(icon, title, still, "")
-	if len(a.Owners) == 0 {
-		return box
+	// QueryEscape writes a space as "+", which an email reads as itself.
+	return "mailto:" + a.Contact + "?subject=" + strings.ReplaceAll(url.QueryEscape(a.Organization), "+", "%20")
+}
+
+// Whom is the sentence that tells anybody else which owner to ask: nil for whoever may
+// change the plan, and where no owner is known.
+func (a Asking) Whom() []Piece {
+	if a.Changes || len(a.Owners) == 0 {
+		return nil
 	}
 	words := named(a.Owners, " or ")
 	if len(a.Owners) > mostNamed {
@@ -92,11 +95,28 @@ func (a Asking) box(icon, title, still string) map[string]any {
 	if len(a.Owners) > 1 {
 		who = ", an owner,"
 	}
-	ask := "Ask "
-	if still != "" {
-		ask = still + " Ask "
+	return append(append([]Piece{{Text: "Ask "}}, words...), Piece{Text: who + " for more."})
+}
+
+// box is the one shape: a title, what still works, and whom to ask. Whoever may change the
+// plan has the button; anybody else is told which owner to ask.
+func (a Asking) box(icon, title, still string) map[string]any {
+	contact := ""
+	if a.Changes {
+		contact = a.Contact
 	}
-	box["Text"], box["Words"] = ask, append(words, Piece{Text: who + " for more."})
+	box := MoreBox(icon, title, still, contact)
+	if link := a.Mail(); link != "" {
+		box["Link"] = link
+	}
+	if words := a.Whom(); words != nil {
+		if still != "" {
+			box["Text"] = still + " "
+		} else {
+			box["Text"] = ""
+		}
+		box["Words"] = words
+	}
 	return box
 }
 
@@ -123,7 +143,11 @@ func (a Asking) Reached(room plan.Room) map[string]any {
 	case plan.Users:
 		return a.box("users", uses+used+" users", "No place is free for another one. Nothing changes for you.")
 	case plan.Messages:
-		return a.box("envelope", used+" submissions this month", "New messages are kept for a month.")
+		noun := " submissions this month"
+		if room.Of == 1 {
+			noun = " submission this month"
+		}
+		return a.box("envelope", used+noun, "New messages are kept for a month.")
 	case plan.Held:
 		// Said in place of each message that can't be read: Hidden.
 		return nil
@@ -338,6 +362,12 @@ func (a Asking) Waits(w WaitingNow) map[string]any {
 		said = append(said, "A new month does not free the old ones.")
 	}
 	return a.box(clockIcon, howMany(messages, signUps)+" "+verb(all, "waits", "are waiting"), strings.Join(said, " "))
+}
+
+// Waiting is the box of what waits in days for whoever sent r, as each page has it, and
+// whether all that it says could be read. tallyOf is what a month counted.
+func (b *Base) Waiting(r *http.Request, tallyOf func(month string) (store.Tally, error), days []store.WaitingDay) (map[string]any, bool) {
+	return b.waits(r, tallyOf, days, nil)
 }
 
 // waits is the box of days for whoever sent r, or nil where none wait, and whether all that

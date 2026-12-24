@@ -191,6 +191,7 @@ var navGroups = map[string]string{
 
 	"organization": "System",
 	"members":      "System",
+	"plan":         "System",
 }
 
 // Shell builds the shell state for one request.

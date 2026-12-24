@@ -140,11 +140,13 @@ test('GRD-R11: every sentence of the plan and its limits is come to', async ({ o
   hosted.excepts('Acme', { forms: 8, users: 9, heldDays: 30, waitlistMail: true, notices: false, agents: false }, 20);
   await look();
   await look('/admin/tokens');
-  await page.goto(hosted.at('Acme', '/admin/members/invite'));
-  await main(page).getByLabel('Email', { exact: true }).fill('jon@example.com');
-  await main(page).getByRole('button', { name: 'Send invite', exact: true }).click();
-  await expect(page).toHaveURL(/\/admin\/members$/);
-  await look();
+  for (const invited of ['jon@example.com', 'kim@example.com']) { // one invite, and then two
+    await page.goto(hosted.at('Acme', '/admin/members/invite'));
+    await main(page).getByLabel('Email', { exact: true }).fill(invited);
+    await main(page).getByRole('button', { name: 'Send invite', exact: true }).click();
+    await expect(page).toHaveURL(/\/admin\/members$/);
+    await look();
+  }
   seen += await wordsOn(await open(ada, 'Boxworks')); // where she is an admin
   expect(notAsked(ofThePlan.pages, asked.filter((a) => a.method === 'GET').map((a) => a.path)), 'pages that nobody opened').toEqual([]);
   const words = [

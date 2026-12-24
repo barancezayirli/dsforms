@@ -281,7 +281,7 @@ func (h *hosting) ready(o *orgs.Org) error {
 			page := &ofservice.Organization{Base: base, ID: o.ID, Accounts: h.accounts, Main: h.main, Store: o.Store}
 			return organizationPages{settings: page.Settings, rename: page.Rename, leave: page.Leave, newPage: page.NewPage, create: page.Create,
 				members: page.Members, invitePage: page.InvitePage, invite: page.SendInvite, role: page.SetRole, remove: page.Remove,
-				again: page.InviteAgain, takeBack: page.InviteBack}
+				again: page.InviteAgain, takeBack: page.InviteBack, plan: page.Plan}
 		},
 		limits: ofservice.NewLimits(h.main, o.ID, o.Store, o.Work, h.now)}
 	if m := newMailer(cfg, h.sending, root); m != nil {

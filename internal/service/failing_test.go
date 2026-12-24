@@ -105,6 +105,9 @@ func reading() map[string]dbfail.Method[*filled] {
 		"InForce":             func(f *filled) error { return second(f.InForce(f.id)) },
 		"Tally":               func(f *filled) error { return second(f.Tally(f.id, "2027-03")) },
 		"Usage":               func(f *filled) error { return second(f.Usage(f.id)) },
+		"Forms":               func(f *filled) error { return second(f.Forms(f.id)) },
+		"People":              func(f *filled) error { return second(f.People(f.id)) },
+		"Agreed":              func(f *filled) error { return third(f.Agreed(f.id)) },
 		"Addresses":           func(f *filled) error { return second(f.Addresses(f.id)) },
 		"HasFreeOne":          func(f *filled) error { return second(f.HasFreeOne(f.ada.ID)) },
 		// Of access, and asked here for what the service does with an email.

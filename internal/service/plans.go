@@ -266,6 +266,26 @@ func (m *Main) Exceptions() ([]Exception, error) {
 	return out, nil
 }
 
+// Agreed is what an organization's plan has without its exception, and the last day of the
+// exception, zero without one: what a page names of one. Its reason is not read.
+func (m *Main) Agreed(organization string) (plan.Plan, time.Time, error) {
+	var p Plan
+	var day string
+	err := m.db.QueryRow("SELECT "+planColumns+", COALESCE(e.last_day, '') FROM organizations o JOIN plans p ON p.id = o.plan "+
+		"LEFT JOIN exceptions e ON e.organization_id = o.id WHERE o.id = ?", organization).Scan(append(p.into(), &day)...)
+	if err == nil {
+		err = p.sound()
+	}
+	var last time.Time
+	if err == nil && day != "" {
+		last, err = time.Parse(time.DateOnly, day)
+	}
+	if err != nil {
+		return plan.Plan{}, time.Time{}, fmt.Errorf("what was agreed with organization %q: %w", organization, err)
+	}
+	return p.Plan, last, nil
+}
+
 // InForce is what an organization may use now: its plan with its exception. One that is
 // broken in the data is an error.
 func (m *Main) InForce(organization string) (plan.InForce, error) {
