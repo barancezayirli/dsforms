@@ -1,5 +1,6 @@
 {{template "bare-start" (dict "Title" "Create your account — Formward" "AssetVer" .AssetVer "Brand" true)}}
-<form class="card" method="POST" action="/signup{{if .Again}}?again=1{{end}}">
+<form class="card" method="POST" action="/signup">
+  {{if .Again}}<input type="hidden" name="again" value="1">{{end}}
   <h1>Create your account</h1>
   {{$email := ""}}{{$password := ""}}{{$terms := ""}}{{$atEmail := true}}{{$atPassword := false}}{{$atTerms := false}}
   {{with .Mistakes}}{{$email = .At "email"}}{{$password = .At "password"}}{{$terms = .At "terms"}}

@@ -77,7 +77,7 @@ func (a *Accounts) ChangeEmail(page *handler.UsersHandler) http.HandlerFunc {
 			said = fmt.Sprintf("Open the link we sent to %s to finish.", email)
 			// Told now, so the account's next page has nothing left to tell.
 			if to, failed := a.couldNotSend(key, true); failed {
-				kind, said = "error", notSent(to)
+				kind, said = "error", unsentWords(to)
 			}
 		}
 		flash.Set(w, a.SecretKey, page.Root, kind, said)
@@ -87,7 +87,7 @@ func (a *Accounts) ChangeEmail(page *handler.UsersHandler) http.HandlerFunc {
 
 func changeKey(userID string) string { return "\x00change\x00" + userID } // no organization has an empty id
 
-func notSent(to string) string { return "The email to " + to + couldNotBeSent }
+func unsentWords(to string) string { return "The email to " + to + couldNotBeSent }
 
 // AccountPage is the page of the account, which says once that a link to another email could
 // not be sent, where that was known only after the page that asked for it.
@@ -95,7 +95,7 @@ func (a *Accounts) AccountPage(page *handler.UsersHandler) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		me, _ := auth.UserFromContext(r.Context())
 		if to, failed := a.couldNotSend(changeKey(me.ID), true); failed {
-			page.ShowAccount(w, r, http.StatusOK, handler.AccountState{Error: notSent(to)})
+			page.ShowAccount(w, r, http.StatusOK, handler.AccountState{Error: unsentWords(to)})
 			return
 		}
 		page.AccountPage(w, r)

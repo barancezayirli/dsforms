@@ -104,7 +104,7 @@ func (a *Accounts) createAccount(w http.ResponseWriter, r *http.Request) {
 	}
 	typed, password := r.PostFormValue("email"), r.PostFormValue("password")
 	data := a.signUpData()
-	data.Again = r.URL.Query().Has("again")
+	data.Again = r.PostFormValue("again") != ""
 	data.Email, data.Ticked = typed, r.PostFormValue("terms") != ""
 
 	email, err := service.ReadEmail(typed)
