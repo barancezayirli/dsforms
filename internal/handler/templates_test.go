@@ -667,3 +667,20 @@ func TestEmbedSnippetsRedirectToTheConfiguredOrigin(t *testing.T) {
 			"stopped matching and this guard is checking nothing")
 	}
 }
+
+// TestAnEmailThatIsGoingOutSpeaksOfNoRestartOnTheService, which no browser comes to: it is
+// over at once there (e2e/plan.spec.ts).
+func TestAnEmailThatIsGoingOutSpeaksOfNoRestartOnTheService(t *testing.T) { // ORG-R1, ORG-AC29
+	t.Parallel()
+	for hosted, want := range map[bool]string{false: "You can leave this page. It goes on, also after a restart.", true: "You can leave this page. It goes on.</p>"} {
+		data := populatedPageDataAt("")["broadcast_detail.html"].(broadcastDetailData)
+		data.Hosted = hosted
+		var out strings.Builder
+		if err := allTemplates(t)["broadcast_detail.html"].ExecuteTemplate(&out, "broadcast_detail.html", data); err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(out.String(), want) {
+			t.Errorf("ORG-R1 hosted is %v, and the page does not say %q", hosted, want)
+		}
+	}
+}

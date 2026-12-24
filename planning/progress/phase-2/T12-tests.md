@@ -35,3 +35,10 @@ Green today, each seen to fail on a broken line: TestAnInstallHasNoPlan, TestNoE
 
 - T13: `cameIn`, `waitsSince` (Go), `waits` and `cameIn` of a form (browser); a release in pieces is one sentence with the sum.
 - T14: `hosted.allows`, `hosted.excepts`; `everyRole`, `asksUs`.
+
+## After the build
+
+- `wf test-check` said ok before anything was judged: each commit of the build has `Tests: T12`, so the check began at the last of them. The changes were read by hand from 451ae994 on, and accepted: the sentence of the users' box, the two columns, `TellCameIn` in trouble, `hostedfolder`, the lists of the browser tests, the direction of the plan's sentence.
+- The upgrade: TestEveryRowIsKept (files of 1.1.0 and 1.3.0: every old row as it was, the new columns empty, no other column), `internal/store/testdata/schema-*.txt` and TestAnInstallGainsOnlyWhatTheDesignNames. An old row that is changed, a column too many and one that is not empty each fail there.
+- Red for the build: TestWhatWaitsReadsAsEnglish (`internal/handler`), TestNobodyIsAskedToInviteWhereTheyCanNot (root).
+- `planning/designs/phase-2-organizations.md` §2 says what an install's file gains "and nothing else"; the two `came_in` columns are not in it, nor those of T13a.

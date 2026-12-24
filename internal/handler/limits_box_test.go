@@ -266,6 +266,82 @@ func TestTheBoxOfWhatWaits(t *testing.T) { // ORG-AC20, ORG-R13, ORG-D3, limit.w
 	}
 }
 
+// TestWhatWaitsReadsAsEnglish: whole, as it is read. First what becomes of all that wait, so
+// that "They" is nobody else; then which are deleted first; then why they wait.
+func TestWhatWaitsReadsAsEnglish(t *testing.T) { // ORG-AC20, ORG-R13, ORG-D3, limit.waiting.some, .close, .waitlist
+	t.Parallel()
+	full := map[string][2]int{"2026-12": {1000, 1000}, "2027-01": {1000, 1000}}
+	const (
+		december = " Boxworks used its 1,000 messages of December."
+		old      = december + " A new month does not free the old ones."
+		theOne   = december + " A new month does not free the old one."
+	)
+	message := func(until string, n int) store.WaitingDay {
+		return store.WaitingDay{FormID: "f", Came: aDay(t, until).AddDate(0, -1, 0), Until: aDay(t, until), Count: n}
+	}
+	signUp := func(until string, n int) store.WaitingDay {
+		return store.WaitingDay{WaitlistID: "w", Came: aDay(t, until).AddDate(0, -1, 0), Until: aDay(t, until), Count: n}
+	}
+	for _, c := range []struct {
+		what   string
+		days   []store.WaitingDay
+		on     string
+		months map[string][2]int
+		mail   bool
+		want   string
+	}{
+		{"messages, and some go soon", []store.WaitingDay{message("2027-01-10", 9), message("2027-01-30", 33)}, "2027-01-05", full, true,
+			"42 messages are waiting They move to the inbox when there is more room, and the emails you missed are sent. 9 messages are deleted in 5 days." + old},
+		{"messages, with no emails in the plan", []store.WaitingDay{message("2027-01-10", 9), message("2027-01-30", 33)}, "2027-01-05", full, false,
+			"42 messages are waiting They move to the inbox when there is more room. 9 messages are deleted in 5 days." + old},
+		{"messages of this month", []store.WaitingDay{message("2027-01-20", 2), message("2027-01-21", 3)}, "2026-12-22", full, true,
+			"5 messages are waiting They move to the inbox when there is more room, and the emails you missed are sent. The first is deleted on January 20." + december},
+		{"one of a thousand goes today", []store.WaitingDay{message("2027-01-10", 1), message("2027-01-30", 1233)}, "2027-01-10", full, false,
+			"1,234 messages are waiting They move to the inbox when there is more room. 1 message is deleted today." + old},
+		{"one message", []store.WaitingDay{message("2027-01-20", 1)}, "2026-12-22", full, true,
+			"1 message waits It moves to the inbox when there is more room, and the email you missed is sent. It is deleted on January 20." + december},
+		{"one message, soon", []store.WaitingDay{message("2027-01-10", 1)}, "2027-01-05", full, false,
+			"1 message waits It moves to the inbox when there is more room. It is deleted in 5 days." + theOne},
+		{"one message, tomorrow", []store.WaitingDay{message("2027-01-10", 1)}, "2027-01-09", nil, false,
+			"1 message waits It moves to the inbox when there is more room. It is deleted tomorrow. A new month does not free the old one."},
+		{"one is old, and more are not", []store.WaitingDay{message("2027-01-30", 1), message("2027-02-03", 5)}, "2027-01-05", full, false,
+			"6 messages are waiting They move to the inbox when there is more room. The first is deleted on January 30. " +
+				"Boxworks used its 1,000 messages of December and its 1,000 messages of January. A new month does not free the old one."},
+		{"sign-ups", []store.WaitingDay{signUp("2027-01-18", 7)}, "2026-12-22", full, true,
+			"7 sign-ups are waiting The 7 people got their place in line. You see them when there is more room, and they get their email. The first is deleted on January 18." + december},
+		{"sign-ups, with no emails in the plan, and some go soon", []store.WaitingDay{signUp("2027-01-10", 2), signUp("2027-01-18", 5)}, "2027-01-08", full, false,
+			"7 sign-ups are waiting The 7 people got their place in line. You see them when there is more room. 2 sign-ups are deleted in 2 days." + old},
+		{"one sign-up", []store.WaitingDay{signUp("2027-01-18", 1)}, "2026-12-22", full, true,
+			"1 sign-up waits The person got their place in line. You see them when there is more room, and they get their email. The sign-up is deleted on January 18." + december},
+		{"one sign-up, soon", []store.WaitingDay{signUp("2027-01-10", 1)}, "2027-01-05", full, false,
+			"1 sign-up waits The person got their place in line. You see them when there is more room. The sign-up is deleted in 5 days." + theOne},
+		{"both", []store.WaitingDay{message("2027-01-20", 3), signUp("2027-01-18", 2)}, "2026-12-22", full, false,
+			"3 messages and 2 sign-ups are waiting The messages move to the inbox and the sign-ups to the waitlist when there is more room. The first is deleted on January 18." + december},
+		{"both, and one of each goes soon", []store.WaitingDay{message("2027-01-10", 1), signUp("2027-01-10", 1), message("2027-01-30", 4)}, "2027-01-05", full, false,
+			"5 messages and 1 sign-up are waiting The messages move to the inbox and the sign-up to the waitlist when there is more room. 1 message and 1 sign-up are deleted in 5 days." + old},
+		{"one of each", []store.WaitingDay{message("2027-01-20", 1), signUp("2027-01-20", 1)}, "2026-12-22", nil, false,
+			"1 message and 1 sign-up are waiting The message moves to the inbox and the sign-up to the waitlist when there is more room. The first is deleted on January 20."},
+		{"one message and more sign-ups", []store.WaitingDay{message("2027-01-20", 1), signUp("2027-01-20", 2)}, "2026-12-22", nil, false,
+			"1 message and 2 sign-ups are waiting The message moves to the inbox and the sign-ups to the waitlist when there is more room. The first is deleted on January 20."},
+	} {
+		t.Run(c.what, func(t *testing.T) {
+			t.Parallel()
+			w := WaitingNow{Days: c.days, Now: aDay(t, c.on).Add(9 * time.Hour), Rooms: messagesOf(c.months), Mail: c.mail}
+			for whom, one := range map[string]struct {
+				asking Asking
+				after  string
+			}{
+				"an owner":    {owner("Boxworks"), " Ask us for more"},
+				"a colleague": {notOwner("ada@example.com"), " Ask ada@example.com, the owner, for more."},
+			} {
+				if _, words := drawnBox(t, one.asking.Waits(w)); words != c.want+one.after {
+					t.Errorf("ORG-AC20 %s reads\n%s\nwant\n%s", whom, words, c.want+one.after)
+				}
+			}
+		})
+	}
+}
+
 // TestTheLastDaysAreCountedInUTC: from seven days before, at whatever hour one looks, and
 // wherever the clock that is read stands.
 func TestTheLastDaysAreCountedInUTC(t *testing.T) { // ORG-AC20, ORG-D3, limit.waiting.close
