@@ -41,6 +41,8 @@ type Queries struct {
 	alone bool
 	left  bool // a sweep counts it all the same, see WithWhatIsLeft
 
+	who, last []string // who asked those that n counts, and those of the last During
+
 	with error // what a refused query answers, when not errRefused
 
 	wait   int   // if set, how many milliseconds a new connection waits for a lock
@@ -70,10 +72,12 @@ func init() {
 		q := found.(*Queries)
 		q.mu.Lock()
 		defer q.mu.Unlock()
-		if q.away || q.alone && inBackground() {
+		who, beside := whoAsks()
+		if q.away || q.alone && beside {
 			return nil
 		}
 		q.n++
+		q.who = append(q.who, who)
 		if q.fail != nil && q.fail(q.n) {
 			if q.with != nil {
 				return q.with
@@ -218,11 +222,21 @@ func (q *Queries) During(fail func(n int) bool, do func()) int {
 		defer q.mu.Unlock()
 		had := q.n
 		q.n, q.fail = 0, fail
+		q.last, q.who = q.who, nil
 		return had
 	}
 	set(fail)
 	do()
 	return set(nil)
+}
+
+// Who is who asked each query that the last During counted, in turn: the function and its line,
+// what that did it for, and whether it was beside the request. With it a test says why a number
+// is not as wanted.
+func (q *Queries) Who() []string {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	return q.last
 }
 
 // Unwatched does something of the test's own, such as putting back what was
@@ -271,19 +285,34 @@ func (q *Queries) sweeps() (done func()) {
 	}
 }
 
-// inBackground is whether this connection is opened for something that underway.Work does
-// beside whoever began it. database/sql opens one where it is asked for, as long as a
+// whoAsks is who has this connection opened, and whether that is something that underway.Work
+// does beside whoever began it. database/sql opens one where it is asked for, as long as a
 // database has no limit of connections, and Watch takes that away.
-func inBackground() bool {
+func whoAsks() (who string, beside bool) {
+	const program = "github.com/barancezayirli/formward/"
+	steps := 0
 	calls := make([]uintptr, 100)
 	frames := runtime.CallersFrames(calls[:runtime.Callers(2, calls)])
 	for {
 		frame, more := frames.Next()
-		if strings.Contains(frame.Function, "/internal/underway.(*Work).") {
-			return true
+		name, ours := strings.CutPrefix(frame.Function, program)
+		file := filepath.Base(frame.File)
+		// Neither this file nor what each query goes through says anything.
+		silent := !ours || file == "dbfail.go" || strings.HasPrefix(name, "internal/dbconn.")
+		if strings.HasPrefix(name, "internal/underway.(*Work).") {
+			return who + ", beside the request", true
+		}
+		switch {
+		case silent || steps == 2:
+		case steps == 1: // many ask through one that writes or lists for all
+			who += ", for "
+			fallthrough
+		default:
+			who += fmt.Sprintf("%s (%s:%d)", name, file, frame.Line)
+			steps++
 		}
 		if !more {
-			return false
+			return who, false
 		}
 	}
 }

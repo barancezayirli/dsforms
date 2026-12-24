@@ -140,6 +140,38 @@ func TestWhatGoesOnBesideARequestIsLeftOut(t *testing.T) {
 	}
 }
 
+// TestItSaysWhoAsked: each query that was counted has its asker, and one that was not has none.
+func TestItSaysWhoAsked(t *testing.T) {
+	t.Parallel()
+	db, do := asks(t)
+	q := Watch(t, db)
+	work := new(underway.Work)
+	request := func() {
+		work.Go("a note", func() { do() })
+		if left := work.Wait(t.Context()); len(left) > 0 {
+			t.Fatal(left)
+		}
+		do()
+	}
+	n := q.During(nil, request)
+	who := q.Who()
+	if len(who) != n || n != 6 {
+		t.Fatalf("%d queries were counted, and these asked: %q; want 6 of both", n, who)
+	}
+	for i, one := range who {
+		if beside := strings.HasSuffix(one, ", beside the request"); !strings.HasPrefix(one, "internal/dbfail.asks") || !strings.Contains(one, "dbfail_test.go:") || beside != (i < 3) {
+			t.Errorf("query %d was asked by %q, want what asks() gives with its line, and the first three beside the request", i+1, one)
+		}
+	}
+	q.OfTheRequestAlone()
+	if n := q.During(nil, request); n != 3 || len(q.Who()) != 3 || strings.Contains(strings.Join(q.Who(), " "), "beside") {
+		t.Errorf("of the request alone %d are counted, asked by %q; want its own 3", n, q.Who())
+	}
+	if q.During(nil, func() {}); len(q.Who()) != 0 {
+		t.Errorf("nothing was asked, and it is said to be by %q", q.Who())
+	}
+}
+
 // TestASweepIsOfTheRequestAlone: what goes on beside a request comes at another place each time.
 // Were it counted, a query of the request would now and then never be the one that is refused.
 func TestASweepIsOfTheRequestAlone(t *testing.T) {
