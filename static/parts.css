@@ -281,8 +281,8 @@
    read from the right is on the left. */
 .btn-words { display: flex; min-width: 0; white-space: pre; }
 .btn-words > .truncate { white-space: pre; }
-/* A button beside others is no wider than its line, so that a long name in it is cut. */
-.cluster > .btn { max-width: 100%; }
+/* A button with a name that is cut is no wider than its line. */
+.btn:has(> .btn-words) { max-width: 100%; }
 /* Of two, the address after the name gives way first. */
 .btn-words > .truncate ~ .truncate { flex-shrink: 10000; min-width: 6ch; }
 

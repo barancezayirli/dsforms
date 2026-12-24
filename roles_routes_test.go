@@ -254,7 +254,7 @@ func offersOf(t *testing.T, v *visitor, table chi.Routes, look func(path string,
 				}
 			case el.name == "form" && strings.EqualFold(el.attr("method"), "post"):
 				fields := fieldsOf(a, el.form)
-				fields.Del("ask") // what a yes sends: the script, or the page that asks, leaves it out
+				fields.Del("ask")                  // what a yes sends: the script, or the page that asks, leaves it out
 				for _, other := range a.elements { // the tick boxes and buttons beside it, that name it
 					if id := el.attr("id"); id != "" && other.attr("form") == id && other.attr("name") != "" && !fields.Has(other.attr("name")) {
 						fields.Set(other.attr("name"), other.attr("value"))
