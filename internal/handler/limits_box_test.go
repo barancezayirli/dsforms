@@ -1,0 +1,304 @@
+package handler
+
+import (
+	"html"
+	"net/url"
+	"regexp"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/barancezayirli/formward/internal/plan"
+	"github.com/barancezayirli/formward/internal/store"
+)
+
+// The one box of every limit (T12 of phase 2), drawn by the part "notice" as each page draws
+// it: what it says to each reader, and on which day.
+
+var (
+	aTag       = regexp.MustCompile(`<[^>]*>`)
+	itsLink    = regexp.MustCompile(`<a class="([^"]*)" href="([^"]*)"[^>]*>([^<]*)</a>`)
+	otherPlans = regexp.MustCompile(`(?i)\b(?:upgrad\w*|pric\w+|see plans|premium|per month|buy|pay\w*)\b|[$€£]\s*\d`)
+	freesNone  = regexp.MustCompile(`(?i)\ba new month (?:does not|doesn['’]t) free\b`)
+	goesSoon   = regexp.MustCompile(`(?i)\b(?:is|are) deleted (?:in \d+ days?|today|tomorrow)\b`)
+)
+
+// drawnBox is a box as the part of a notice draws it: its HTML, and what one reads.
+func drawnBox(t *testing.T, box map[string]any) (page, words string) {
+	t.Helper()
+	var out strings.Builder
+	if err := allTemplates(t)["tokens.html"].ExecuteTemplate(&out, "notice", box); err != nil {
+		t.Fatalf("ORG-AC18 the part of a notice can't draw %v: %v", box, err)
+	}
+	words = html.UnescapeString(aTag.ReplaceAllString(out.String(), " "))
+	words = strings.NewReplacer("\u2068", "", "\u2069", "").Replace(strings.Join(strings.Fields(words), " "))
+	return out.String(), regexp.MustCompile(` ([,.])`).ReplaceAllString(words, "$1")
+}
+
+// asksRightly fails unless a box says all of that and leads whoever may change the plan, and
+// nobody else, to an email about their organization.
+func asksRightly(t *testing.T, item string, box map[string]any, changes bool, organization string, says ...string) (words string) {
+	t.Helper()
+	page, words := drawnBox(t, box)
+	for _, want := range says {
+		if !strings.Contains(words, want) {
+			t.Errorf("%s: the box does not say %q, but %q", item, want, words)
+		}
+	}
+	if found := otherPlans.FindString(words); found != "" {
+		t.Errorf("ORG-R12 %s: the box speaks of %q: %q", item, found, words)
+	}
+	if !strings.Contains(page, "<strong>") {
+		t.Errorf("%s: the box has no title: %s", item, page)
+	}
+	links := itsLink.FindAllStringSubmatch(page, -1)
+	if !changes {
+		if strings.Contains(page, "<a ") || strings.Contains(page, "hello@forms.example") || strings.Contains(words, "Ask us") {
+			t.Errorf("ORG-AC18 %s: the box leads somebody who can't change the plan on: %s", item, page)
+		}
+		return words
+	}
+	if len(links) != 1 || links[0][1] != "btn btn-primary" || strings.TrimSpace(links[0][3]) != "Ask us for more" {
+		t.Fatalf("ORG-AC18 %s: the box has not the one button \"Ask us for more\": %s", item, page)
+	}
+	to, err := url.Parse(html.UnescapeString(links[0][2]))
+	if err != nil || to.Scheme != "mailto" || to.Opaque != "hello@forms.example" {
+		t.Fatalf("ORG-AC18 %s: the button leads to %q, %v", item, links[0][2], err)
+	}
+	about := to.Query()
+	if len(about) != 1 || len(about["subject"]) != 1 || about.Get("subject") != organization || strings.Contains(to.RawQuery, "+") {
+		t.Errorf("ORG-AC18 %s: the email is about %q (%s), want the name %q and nothing else, with no + for a space", item, about, to.RawQuery, organization)
+	}
+	return words
+}
+
+func owner(organization string) Asking {
+	return Asking{Changes: true, More: More{Organization: organization, Contact: "hello@forms.example", Owners: []string{"ada@example.com"}}}
+}
+
+func notOwner(owners ...string) Asking {
+	return Asking{More: More{Organization: "Boxworks", Contact: "hello@forms.example", Owners: owners}}
+}
+
+// TestTheBoxOfAFullLimit names the limit with its numbers, and what still works.
+func TestTheBoxOfAFullLimit(t *testing.T) { // ORG-AC18, ORG-R11, ORG-R12, limit.reached.shapes
+	t.Parallel()
+	room := func(limit plan.Limit, used, of int) plan.Room {
+		return plan.InForce{Plan: plan.Plan{Forms: of, Users: of, Messages: of}}.Room(limit, plan.Usage{Forms: used, Users: used, Messages: used})
+	}
+	for _, c := range []struct {
+		room         plan.Room
+		owner, other string // the titles
+		still        string
+	}{
+		{room(plan.Forms, 5, 5), "You use 5 of 5 forms", "Boxworks uses 5 of 5 forms", "The forms you have keep working."},
+		{room(plan.Forms, 6, 5), "You use 6 of 5 forms", "Boxworks uses 6 of 5 forms", "The forms you have keep working."},
+		{room(plan.Forms, 0, 0), "You use 0 of 0 forms", "Boxworks uses 0 of 0 forms", ""},
+		{room(plan.Users, 3, 3), "You use 3 of 3 users", "Boxworks uses 3 of 3 users", "Nothing changes for you."},
+		{room(plan.Users, 1204, 1200), "You use 1,204 of 1,200 users", "Boxworks uses 1,204 of 1,200 users", "Nothing changes for you."},
+		{room(plan.Messages, 1000, 1000), "1,000 of 1,000 submissions this month", "1,000 of 1,000 submissions this month", "New messages are kept for a month."},
+	} {
+		asksRightly(t, c.owner, owner("Boxworks").Reached(c.room), true, "Boxworks", c.owner, c.still)
+		asksRightly(t, c.other, notOwner("ada@example.com").Reached(c.room), false, "", c.other, "Ask ada@example.com, the owner, for more.")
+	}
+	for what, r := range map[string]plan.Room{"a place left": room(plan.Forms, 4, 5), "an install": plan.NoLimits{}.Room(plan.Forms, plan.Usage{Forms: 9})} {
+		if box := owner("Boxworks").Reached(r); box != nil {
+			t.Errorf("ORG-AC29 with %s there is the box %v", what, box)
+		}
+	}
+}
+
+// TestTheBoxNamesWhomToAsk: each owner, set apart from the sentence; from the fourth on a number.
+func TestTheBoxNamesWhomToAsk(t *testing.T) { // ORG-AC18, ORG-R12
+	t.Parallel()
+	full := plan.InForce{Plan: plan.Plan{Forms: 5}}.Room(plan.Forms, plan.Usage{Forms: 5})
+	for says, owners := range map[string][]string{
+		"Ask a@example.com, the owner, for more.":                                          {"a@example.com"},
+		"Ask a@example.com or b@example.com, an owner, for more.":                          {"a@example.com", "b@example.com"},
+		"Ask a@example.com, b@example.com or c@example.com, an owner, for more.":           {"a@example.com", "b@example.com", "c@example.com"},
+		"Ask a@example.com, b@example.com, c@example.com and 1 more, an owner, for more.":  {"a@example.com", "b@example.com", "c@example.com", "d@example.com"},
+		"Ask a@example.com, b@example.com, c@example.com and 2 more, an owner, for more.":  {"a@example.com", "b@example.com", "c@example.com", "d@example.com", "e@example.com"},
+		"Ask a@example.com, b@example.com, c@example.com and 97 more, an owner, for more.": append([]string{"a@example.com", "b@example.com", "c@example.com"}, make([]string, 97)...),
+	} {
+		box := notOwner(owners...).Reached(full)
+		asksRightly(t, says, box, false, "", says)
+		page, _ := drawnBox(t, box)
+		for _, email := range owners[:min(3, len(owners))] {
+			if !strings.Contains(page, `dir="auto">`+email+`<`) {
+				t.Errorf("ORG-AC18 %s is not set apart in %s", email, page)
+			}
+		}
+	}
+}
+
+// TestAHostileNameStaysAName: in the title it is text, and it adds nothing to the email.
+func TestAHostileNameStaysAName(t *testing.T) { // ORG-AC18, ORG-R12
+	t.Parallel()
+	full := plan.InForce{Plan: plan.Plan{Users: 3}}.Room(plan.Users, plan.Usage{Users: 3})
+	for _, name := range []string{"Salt & Pepper", "a?subject=b&bcc=eve@example.org&body=c", "1 + 1 = 100%", `"><b>Bold</b>`, "شركة الصناديق", "O'Neil #1 / Söhne"} {
+		asksRightly(t, name, owner(name).Reached(full), true, name)
+		ask := notOwner("ada@example.com")
+		ask.Organization = name
+		page, words := drawnBox(t, ask.Reached(full))
+		if !strings.Contains(words, name+" uses 3 of 3 users") && !strings.Contains(name, "<") {
+			t.Errorf("ORG-AC18 %q is not in the title: %q", name, words)
+		}
+		if strings.Contains(page, "<b>") {
+			t.Errorf("ORG-AC18 the name is HTML in %s", page)
+		}
+		read := html.UnescapeString(page)
+		if !strings.Contains(read, "\u2068"+name+"\u2069") && !regexp.MustCompile(`(?:<bdi>|dir="auto">)\s*`+regexp.QuoteMeta(name)).MatchString(read) {
+			t.Errorf("ORG-AC18 the name %q is not set apart: its direction turns the numbers beside it: %s", name, page)
+		}
+	}
+}
+
+// aDay is the start of a day in UTC.
+func aDay(t *testing.T, day string) time.Time {
+	t.Helper()
+	at, err := time.Parse(time.DateOnly, day)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return at
+}
+
+func messagesOf(months map[string][2]int) map[string]plan.Room {
+	rooms := map[string]plan.Room{}
+	for month, n := range months {
+		rooms[month] = plan.InForce{Plan: plan.Plan{Messages: n[1]}}.Room(plan.Messages, plan.Usage{Messages: n[0]})
+	}
+	return rooms
+}
+
+// TestTheBoxOfWhatWaits says how many, of which month, and when the first of them goes.
+func TestTheBoxOfWhatWaits(t *testing.T) { // ORG-AC20, ORG-R13, ORG-D3, limit.waiting.some, .close, .waitlist
+	t.Parallel()
+	day := func(form, list, came, until string, n int) store.WaitingDay {
+		return store.WaitingDay{FormID: form, WaitlistID: list, Came: aDay(t, came), Until: aDay(t, until), Count: n}
+	}
+	december := map[string][2]int{"2026-12": {1000, 1000}}
+	for what, c := range map[string]struct {
+		days       []store.WaitingDay
+		now        string
+		months     map[string][2]int
+		mail       bool
+		says, none []string // regular expressions
+	}{
+		"some of one form": {
+			days: []store.WaitingDay{day("f", "", "2026-12-20", "2027-01-20", 18), day("f", "", "2026-12-21", "2027-01-21", 24)},
+			now:  "2026-12-22T09:00:00Z", months: december, mail: true,
+			says: []string{`^42 messages are waiting`, `Boxworks used its 1,000 messages of December`, `\bJanuary 20\b`, `(?i)\bemails?\b`},
+			none: []string{`sign-up`, goesSoon.String(), `January 21`},
+		},
+		"no email goes out in this plan": {
+			days: []store.WaitingDay{day("f", "", "2026-12-20", "2027-01-20", 2)},
+			now:  "2026-12-22T09:00:00Z", months: december,
+			says: []string{`^2 messages are waiting`}, none: []string{`(?i)\bemails? (?:you|they|goes|go)\b|\btheir emails?\b`},
+		},
+		"one": {
+			days: []store.WaitingDay{day("f", "", "2026-12-20", "2027-01-20", 1)},
+			now:  "2026-12-22T09:00:00Z", months: december,
+			says: []string{`^1 message (?:is waiting|waits)`, `\bJanuary 20\b`}, none: []string{`1 messages`, `\b1 message are\b`},
+		},
+		"sign-ups alone": {
+			days: []store.WaitingDay{day("", "w", "2026-12-18", "2027-01-18", 7)},
+			now:  "2026-12-22T09:00:00Z", months: december, mail: true,
+			says: []string{`^7 sign-ups are waiting`, `Boxworks used its 1,000 messages of December`, `\bJanuary 18\b`}, none: []string{`7 messages`},
+		},
+		"both kinds, a thousand": {
+			days: []store.WaitingDay{day("", "w", "2026-12-18", "2027-01-18", 1), day("f", "", "2026-12-19", "2027-01-19", 1234)},
+			now:  "2026-12-22T09:00:00Z", months: december,
+			says: []string{`^1,234 messages and 1 sign-up are waiting`, `\bJanuary 18\b`}, none: []string{`1 sign-ups`},
+		},
+		"a new month, nearly empty": {
+			days: []store.WaitingDay{day("f", "", "2026-12-20", "2027-01-20", 42)},
+			now:  "2027-01-02T09:00:00Z", months: map[string][2]int{"2026-12": {1000, 1000}, "2027-01": {3, 1000}},
+			says: []string{`^42 messages are waiting`, `1,000 messages of December`, freesNone.String()}, none: []string{`messages of January`},
+		},
+		"of two months": {
+			days: []store.WaitingDay{day("f", "", "2026-12-30", "2027-01-30", 5), day("f", "", "2027-01-09", "2027-02-09", 6)},
+			now:  "2027-01-10T09:00:00Z", months: map[string][2]int{"2026-12": {1000, 1000}, "2027-01": {1000, 1000}},
+			says: []string{`^11 messages are waiting`, `\bDecember\b`, `\bJanuary\b`, `\bJanuary 30\b`, freesNone.String()},
+		},
+		"given back in January, though they came in December": {
+			days: []store.WaitingDay{day("f", "", "2026-12-10", "2027-02-03", 2)},
+			now:  "2027-01-05T09:00:00Z", months: map[string][2]int{"2026-12": {4, 1000}, "2027-01": {1000, 1000}},
+			says: []string{`1,000 messages of January`, `\bFebruary 3\b`}, none: []string{`\bDecember\b`},
+		},
+		"with room, as the plan could not be read when they came": {
+			days: []store.WaitingDay{day("f", "", "2026-12-20", "2027-01-20", 2)},
+			now:  "2026-12-22T09:00:00Z", months: map[string][2]int{"2026-12": {4, 1000}},
+			says: []string{`^2 messages are waiting`, `\bJanuary 20\b`}, none: []string{`\bused (?:its|your)\b`, `\breached\b`},
+		},
+		"the number of the month can't be read": {
+			days: []store.WaitingDay{day("f", "", "2026-12-20", "2027-01-20", 2)},
+			now:  "2026-12-22T09:00:00Z",
+			says: []string{`^2 messages are waiting`, `\bJanuary 20\b`}, none: []string{`\b0\b`, `\breached\b`, `\bused (?:its|your)\b`},
+		},
+	} {
+		t.Run(what, func(t *testing.T) {
+			t.Parallel()
+			now, err := time.Parse(time.RFC3339, c.now)
+			if err != nil {
+				t.Fatal(err)
+			}
+			w := WaitingNow{Days: c.days, Now: now, Rooms: messagesOf(c.months), Mail: c.mail}
+			for who, words := range map[string]string{
+				"an owner":    asksRightly(t, "ORG-AC20 "+what, owner("Boxworks").Waits(w), true, "Boxworks"),
+				"a colleague": asksRightly(t, "ORG-AC20 "+what, notOwner("ada@example.com").Waits(w), false, "", "Ask ada@example.com, the owner, for more."),
+			} {
+				for _, want := range c.says {
+					if !regexp.MustCompile(want).MatchString(words) {
+						t.Errorf("ORG-AC20 %s is not told %s: %q", who, want, words)
+					}
+				}
+				for _, not := range c.none {
+					if found := regexp.MustCompile(not).FindString(words); found != "" {
+						t.Errorf("ORG-AC20 %s is told %q: %q", who, found, words)
+					}
+				}
+			}
+		})
+	}
+	if box := owner("Boxworks").Waits(WaitingNow{Now: time.Now()}); box != nil {
+		t.Errorf("ORG-AC20 nothing waits, and there is the box %v", box)
+	}
+}
+
+// TestTheLastDaysAreCountedInUTC: from seven days before, at whatever hour one looks, and
+// wherever the clock that is read stands.
+func TestTheLastDaysAreCountedInUTC(t *testing.T) { // ORG-AC20, ORG-D3, limit.waiting.close
+	t.Parallel()
+	days := []store.WaitingDay{
+		{FormID: "f", Came: aDay(t, "2027-01-28"), Until: aDay(t, "2027-02-28"), Count: 4},
+		{FormID: "f", Came: aDay(t, "2027-01-31"), Until: aDay(t, "2027-02-28"), Count: 5}, // the same last day: February is short
+		{FormID: "g", Came: aDay(t, "2027-02-01"), Until: aDay(t, "2027-03-01"), Count: 30},
+	}
+	rooms := messagesOf(map[string][2]int{"2027-01": {1000, 1000}, "2027-02": {1000, 1000}})
+	east, west := time.FixedZone("east", 14*3600), time.FixedZone("west", -11*3600)
+	for now, want := range map[string]string{
+		"2027-02-20T00:00:00Z": "",
+		"2027-02-20T23:59:59Z": "",
+		"2027-02-21T00:00:00Z": `\b9 messages are deleted in 7 days\b`,
+		"2027-02-26T00:00:00Z": `\b9 messages are deleted in 2 days\b`,
+		"2027-02-26T23:59:59Z": `\b9 messages are deleted in 2 days\b`,
+		"2027-02-27T12:00:00Z": `\b9 messages are deleted (?:in 1 day|tomorrow)\b`,
+		"2027-02-28T23:59:59Z": `\b9 messages are deleted today\b`,
+		"2027-03-02T00:30:00Z": `\b(?:9|39) messages are deleted today\b`, // the round that deletes is late
+	} {
+		at, err := time.Parse(time.RFC3339, now)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, in := range []time.Time{at, at.In(east), at.In(west)} {
+			_, words := drawnBox(t, owner("Boxworks").Waits(WaitingNow{Days: days, Now: in, Rooms: rooms}))
+			if want == "" && goesSoon.MatchString(words) || want != "" && !regexp.MustCompile(want).MatchString(words) {
+				t.Errorf("ORG-D3 at %s the box says %q, want %q", in, words, want)
+			}
+			if !strings.HasPrefix(words, "39 messages are waiting") {
+				t.Errorf("ORG-AC20 at %s the box begins %q, want all that wait", in, words)
+			}
+		}
+	}
+}

@@ -16,8 +16,9 @@ type AgentsPlan interface {
 
 // More is whom somebody asks for more than their plan has.
 type More struct {
-	Contact string   // the address an owner writes to
-	Owners  []string // the emails of those who can change the plan
+	Organization string   // its name, as somebody typed it: what the email is about
+	Contact      string   // the address an owner writes to
+	Owners       []string // the emails of those who can change the plan
 }
 
 // limitBox is what the part "notice" of parts.html is given for what stands in the way. For
