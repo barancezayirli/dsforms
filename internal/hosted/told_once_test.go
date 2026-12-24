@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -114,7 +115,8 @@ func toldOnce(t *testing.T, sends string, all ...string) {
 					}
 					return nil
 				})
-				more := theirMessages
+				var more atomic.Int64 // what the plan has, one more at each look
+				more.Store(theirMessages)
 				does := func(who, id string, first bool) {
 					switch who {
 					case later:
@@ -127,8 +129,7 @@ func toldOnce(t *testing.T, sends string, all ...string) {
 						}
 						r.givesBack(0, who == install, id)
 					case look:
-						more++
-						f.allows(0, more)
+						f.allows(0, int(more.Add(1)))
 						r.LookAtChanges(context.Background())
 					case round:
 						r.Round(context.Background())

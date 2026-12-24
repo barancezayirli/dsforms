@@ -548,10 +548,10 @@ func stopped() *underway.Work {
 // settled waits until what was begun is done.
 func (r *running) settled() {
 	r.t.Helper()
-	ctx, done := context.WithTimeout(context.Background(), 20*time.Second)
+	ctx, done := context.WithTimeout(context.Background(), hosted.Hangs)
 	defer done()
 	if left := r.work.Wait(ctx); len(left) > 0 {
-		r.t.Errorf("after 20 seconds these are under way: %v", left)
+		r.t.Errorf("after %v these are under way: %v", hosted.Hangs, left)
 	}
 }
 

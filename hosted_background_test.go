@@ -95,6 +95,40 @@ func TestTheServiceLetsInWhatWaitsAndTellsOfIt(t *testing.T) { // ORG-AC20, ORG-
 	h.counts("after it", h.acme, service.Tally{Accepted: 2})
 }
 
+// TestTheRoundTakesOffTheFormsWhoeverIsOut: the program ended between putting somebody out of
+// an organization and taking their address off its forms. They get no email after the round.
+func TestTheRoundTakesOffTheFormsWhoeverIsOut(t *testing.T) { // ORG-AC14, ORG-R9, ORG-AC27
+	t.Parallel()
+	h, box := withMail(t)
+	h.tells(h.acme, "Hers", h.mia.Username)
+	h.tells(h.acme, "Of Ada", h.ada.Username)
+	write := func(n int) {
+		t.Helper()
+		for i, form := range []string{"form-hers", "form-of-ada"} {
+			thanked(t, "a visitor", writes(t, h, 2*n+i, "/f/"+form, chrome, "message=A+question"))
+		}
+		h.settled()
+	}
+	if err := h.main.RemoveMember(h.acme, h.mia.ID, h.ada.ID); err != nil {
+		t.Fatal(err)
+	}
+	write(1)
+	mailTo(t, box, h.ada.Username, 1)
+	if n := len(lettersTo(box, h.mia.Username)); n != 1 {
+		t.Fatalf("before the round whoever is out got %d emails, want one, or this tests nothing", n)
+	}
+	h.behind.Round(context.Background())
+	h.settled()
+	write(2)
+	mailTo(t, box, h.ada.Username, 2)
+	if n := len(lettersTo(box, h.mia.Username)); n != 1 {
+		t.Errorf("ORG-AC14 whoever is out got %d emails after the round, want none", n-1)
+	}
+	if left, err := h.main.Leavers(h.acme); err != nil || len(left) != 0 {
+		t.Errorf("ORG-AC14 after the round %d are still to be taken off the forms, %v", len(left), err)
+	}
+}
+
 // TestAnEmailToAWaitlistThatCanNotBeNotedIsNotSent: whoever wrote it keeps what they typed. The
 // next one is noted, goes out, and is noted no more.
 func TestAnEmailToAWaitlistThatCanNotBeNotedIsNotSent(t *testing.T) { // ORG-AC30, E4
