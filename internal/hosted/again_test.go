@@ -52,6 +52,97 @@ func (o *team) tells(name, to string) {
 	o.must(err)
 }
 
+// beside gives what somebody else does meanwhile, and whether that was done. A connection of its
+// own does it, as another program would, for a test to call right before each of the queries of
+// a request in turn, until the request is first: while that writes the other can't, and it does
+// not wait for it here.
+func (o *team) beside(does string) func() bool {
+	o.t.Helper()
+	var file string
+	o.must(o.main.DB().QueryRow("SELECT file FROM pragma_database_list WHERE name = 'main'").Scan(&file))
+	other, err := sql.Open("sqlite", sqlfile.Address(file, "mode=rw&_pragma=busy_timeout(0)&_pragma=foreign_keys(1)"))
+	o.must(err)
+	o.t.Cleanup(func() { other.Close() })
+	other.SetMaxOpenConns(1)
+	o.must(other.Ping())
+	return func() bool {
+		done, err := other.Exec(does)
+		if err != nil {
+			return false
+		}
+		rows, err := done.RowsAffected()
+		return err == nil && rows > 0
+	}
+}
+
+// joined is somebody new in the organization, with a role.
+func (o *team) joined(email string, role service.Role) access.User {
+	o.t.Helper()
+	one, err := o.main.CreateAccount(email, theirPassword, "2027-01")
+	o.must(err)
+	o.must(joins(o.main.Main, o.id, o.ada, one))
+	o.must(o.main.SetRole(o.id, one.ID, role, o.ada.ID))
+	return one
+}
+
+// TestAQuestionNeverWrites: whoever sends the form of a question that nobody asked yet gets the
+// question, or is refused; also when what kept them from it changes at that moment.
+func TestAQuestionNeverWrites(t *testing.T) { // ORG-AC33, ORG-AC13, ORG-AC12
+	t.Parallel()
+	const role = "UPDATE members SET role = '%s' WHERE user_id = (SELECT id FROM users WHERE username = '%s@people.example' COLLATE NOCASE)"
+	for what, tc := range map[string]struct {
+		as        func(o *team) access.User
+		path      func(o *team) string
+		meanwhile string
+	}{
+		"the only owner leaves, and gets a second one": {func(o *team) access.User { return o.ada }, func(*team) string { return "/organization/leave" }, fmt.Sprintf(role, "owner", "mia")},
+		"by the row of the only owner too":             {func(o *team) access.User { return o.ada }, func(o *team) string { return "/members/" + o.ada.ID + "/remove" }, fmt.Sprintf(role, "owner", "mia")},
+		"an admin removes an owner, who is made an admin": {func(o *team) access.User { return o.mia }, func(o *team) string {
+			return "/members/" + o.joined("jon@people.example", service.Owner).ID + "/remove"
+		}, fmt.Sprintf(role, "admin", "jon")},
+	} {
+		t.Run(what, func(t *testing.T) {
+			t.Parallel()
+			o := newTeam(t)
+			who := tc.as(o)
+			path := o.at(tc.path(o))
+			if who.ID == o.mia.ID {
+				o.must(o.main.SetRole(o.id, o.mia.ID, service.Admin, o.ada.ID))
+			}
+			o.as(who)
+			there := func() (n int) {
+				o.must(o.main.DB().QueryRow("SELECT count(*) FROM members WHERE organization_id = ?", o.id).Scan(&n))
+				return n
+			}
+			before, does := there(), o.beside(tc.meanwhile)
+			kept, q := dbfail.Keep(t, o.main.DB()), dbfail.Watch(t, o.main.DB())
+			n := 0
+			for did := true; did && n < 20; n++ {
+				q.Unwatched(kept.Back)
+				did = n == 0 && does() // before the request came
+				var got *httptest.ResponseRecorder
+				q.During(func(query int) bool {
+					if query == n {
+						did = does()
+					}
+					return false
+				}, func() { got = o.sends("203.0.113.1", "POST", path, url.Values{"ask": {"first"}}) })
+				q.Unwatched(func() {
+					if after := there(); after != before {
+						t.Errorf("ORG-AC33 changed before its query %d, a question took somebody out: %d people, and %d before", n, after, before)
+					}
+				})
+				if asked := got.Code == http.StatusOK; !asked && got.Code != http.StatusSeeOther {
+					t.Errorf("ORG-AC33 changed before its query %d, it is answered %d, want the question or the refusal", n, got.Code)
+				}
+			}
+			if n < 5 {
+				t.Errorf("ORG-AC33 it was changed %d times before the request: this test looks past the rest", n-1)
+			}
+		})
+	}
+}
+
 // TestWhatWasDoneAlreadyIsNoError: Leave, Remove and Take back are pressed twice, or by two at
 // once. Whoever is second is led on as the first was, whenever the first was done.
 func TestWhatWasDoneAlreadyIsNoError(t *testing.T) { // M1, ORG-AC13, ORG-AC11
@@ -73,24 +164,7 @@ func TestWhatWasDoneAlreadyIsNoError(t *testing.T) { // M1, ORG-AC13, ORG-AC11
 			o.must(err)
 			o.as(tc.as(o))
 			path := o.at(tc.path(o))
-			// A connection of its own does it, as another program would, right before each
-			// of the queries of the request in turn, until the request is first: while that
-			// writes the other can't, and it does not wait for it here.
-			var file string
-			o.must(o.main.DB().QueryRow("SELECT file FROM pragma_database_list WHERE name = 'main'").Scan(&file))
-			beside, err := sql.Open("sqlite", sqlfile.Address(file, "mode=rw&_pragma=busy_timeout(0)&_pragma=foreign_keys(1)"))
-			o.must(err)
-			defer beside.Close()
-			beside.SetMaxOpenConns(1)
-			o.must(beside.Ping())
-			isDone := func() bool {
-				done, err := beside.Exec(tc.done)
-				if err != nil {
-					return false
-				}
-				rows, err := done.RowsAffected()
-				return err == nil && rows > 0
-			}
+			isDone := o.beside(tc.done)
 			kept, q := dbfail.Keep(t, o.main.DB()), dbfail.Watch(t, o.main.DB())
 			var first *httptest.ResponseRecorder
 			q.During(nil, func() { first = o.sends("203.0.113.1", "POST", path, nothing) })

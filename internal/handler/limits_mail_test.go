@@ -58,7 +58,7 @@ func (a answered) asksAbout(t *testing.T, what string, owns bool, says ...string
 
 // plainWords are words with one blank between them, and none before a comma or a dot.
 func plainWords(s string) string {
-	return regexp.MustCompile(` ([,.])`).ReplaceAllString(strings.Join(strings.Fields(strings.NewReplacer("\u2068", "", "\u2069", "", "@ ", "@").Replace(s)), " "), "$1")
+	return regexp.MustCompile(` ([,.])`).ReplaceAllString(strings.Join(strings.Fields(strings.NewReplacer("\u2068", "", "\u2069", "").Replace(s)), " "), "$1")
 }
 
 // TestTheSettingsSayThatEmailsAreNotInThePlan, beside the field, whose address or words are

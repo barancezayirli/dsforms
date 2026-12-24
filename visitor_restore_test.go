@@ -86,6 +86,9 @@ func TestAVisitorWhileBackupsAreRestored(t *testing.T) { // T14-M3, T14-M4, GRD-
 	r, s := routerWith(t, serverDeps{cfg: config.Config{DBPath: path, RateBurst: 100_000, RatePerMinute: 100_000}})
 	all := posts(t, s)
 	content := backupOf(t, s)
+	// As a server that has been running: whoever comes first has a connection opened, and on a
+	// busy disk that alone can take longer than a health check waits, restore or none.
+	readAtOnce(t, s, 16)
 	restart := regexp.MustCompile(`(?i)re-?start|started again`)
 
 	var strangers []*aStranger
@@ -228,6 +231,25 @@ func TestARestoreThatHasNoTurn(t *testing.T) {
 	}
 }
 
+// readAtOnce has so many read at the same moment, each with a connection of its own, which
+// the server then keeps for the next, up to 16.
+func readAtOnce(t *testing.T, s *store.Store, readers int) {
+	t.Helper()
+	var all []*sql.Conn
+	for range readers {
+		conn, err := s.DB().Conn(t.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+		all = append(all, conn)
+	}
+	for _, conn := range all {
+		if err := errors.Join(conn.QueryRowContext(t.Context(), "SELECT count(*) FROM forms").Scan(new(int)), conn.Close()); err != nil {
+			t.Error(err)
+		}
+	}
+}
+
 // TestWhoReadsDuringARestoreNeedsNoNewConnection is F6. SQLite looks at the log as it
 // opens a connection, and on a slow disk that waits for seconds behind the copy. So
 // after a rush the server keeps 16 connections, whatever a restore does, and no more:
@@ -242,22 +264,7 @@ func TestWhoReadsDuringARestoreNeedsNoNewConnection(t *testing.T) {
 	v, content := admin(t, r), backupOf(t, s)
 	letGo := dbfail.HoldTurn(t, path) // the restore waits for its turn, and is not over before we are
 
-	read := func(readers int) {
-		t.Helper()
-		var all []*sql.Conn
-		for range readers {
-			conn, err := s.DB().Conn(t.Context())
-			if err != nil {
-				t.Fatal(err)
-			}
-			all = append(all, conn)
-		}
-		for _, conn := range all {
-			if err := errors.Join(conn.QueryRowContext(t.Context(), "SELECT count(*) FROM forms").Scan(new(int)), conn.Close()); err != nil {
-				t.Error(err)
-			}
-		}
-	}
+	read := func(readers int) { t.Helper(); readAtOnce(t, s, readers) }
 	opened := q.Asked
 	read(16)
 	rush := opened()

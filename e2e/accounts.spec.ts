@@ -8,9 +8,9 @@ import { canBeWrong, wordsOf, wordsOfTheService, wordsOn } from './support/progr
 import { tabInto, tabTo } from './support/read.ts';
 import { looksRight } from './support/state.ts';
 
-// The accounts of the hosted service in a browser (ORG-R1 to R4): each state as it is drawn (auth.signup, auth.verify,
-// auth.forgot, auth.reset, confirm.link, auth.login and settings.account), and the ways through them without a script
-// and with the keyboard alone. What each page does is tested in hosted_*_test.go.
+// The accounts of the hosted service in a browser (ORG-R1 to R4): what each state says as it is drawn (auth.signup,
+// auth.verify, auth.forgot, auth.reset, confirm.link, auth.login and settings.account), and the ways through them without
+// a script and with the keyboard alone. How each looks is every-service-page.spec.ts, what it does hosted_*_test.go.
 
 const test = ofTheService.extend<{ mail: KeptMail; signedIn: Page }>({
   mail: async ({}, use) => {
@@ -41,10 +41,9 @@ const buttonOfTheState = (page: Page) =>
   });
 
 test('ORG-AC1, ORG-AC34: signing up, each state of it as it is drawn', async ({ page, browser, hosted, mail }) => {
-  test.slow(); // each of its states is looked at four times
+  test.slow(); // it is all of it, one state after another
   await page.goto('/signup');
   await heading(page, 'Create your account');
-  await looksRight(page, 'auth.signup.1');
 
   // A browser stops an empty field by itself, so the mistakes are ones that it lets through.
   await sentAsItIs(page);
@@ -54,70 +53,56 @@ test('ORG-AC1, ORG-AC34: signing up, each state of it as it is drawn', async ({ 
   for (const wrong of ['This is not an email address.', 'Too short. Use at least 12 characters.', 'Accept the terms to go on.']) await expect(main(page)).toContainText(wrong);
   await expect(field(page, 'Email')).toHaveValue('ada@boxworks');
   await expect(field(page, 'Email')).toBeFocused();
-  await looksRight(page, 'auth.signup.2');
 
   await signsUp(page, newOne);
   await expect(main(page)).toContainText(`We sent a link to ${newOne}. Open it to start. It works for 24 hours.`);
-  await looksRight(page, 'auth.verify.1');
 
   const older = await linkTo(mail, hosted, newOne);
   await button(page, 'Send it again').click();
   await expect(main(page)).toContainText('Sent again. It can take a minute.');
   await expect(button(page, 'Send it again in 1 minute')).toBeDisabled();
-  await looksRight(page, 'auth.verify.2');
 
   const link = await linkTo(mail, hosted, newOne, 2);
   const elsewhere = await (await browser.newContext({ baseURL: hosted.url })).newPage();
   await elsewhere.goto(link);
   await expect(field(elsewhere, 'Password')).toBeVisible();
-  await looksRight(elsewhere, 'confirm.link.signup, in another browser');
   await elsewhere.context().close();
 
   await page.goto(link);
   await heading(page, 'Confirm your email');
   await expect(field(page, 'Password')).toHaveCount(0);
-  await looksRight(page, 'confirm.link.signup');
   await button(page, 'Confirm').click();
   await heading(page, 'Your email is verified');
   expect(page.url()).not.toContain(link.split('/').at(-1));
-  await looksRight(page, 'auth.verify.3');
   await main(page).getByRole('link', { name: 'Go on' }).click();
   await expect(main(page)).toContainText(/organization/i);
-  await looksRight(page, 'nobody has asked them into an organization yet');
 
   await page.goto(older);
   await heading(page, 'This link is too old');
-  await looksRight(page, 'auth.verify.4');
 });
 
 test('ORG-AC4: a new password, each state of it as it is drawn', async ({ page, hosted, mail }) => {
   test.slow();
   await page.goto('/admin/login');
   await expect(field(page, 'Email')).toBeVisible();
-  await looksRight(page, 'auth.login on the service');
   await main(page).getByRole('link', { name: 'Forgot your password?' }).click();
   await heading(page, 'Forgot your password?');
-  await looksRight(page, 'auth.forgot.1');
   await field(page, 'Email').fill(ada);
   await button(page, 'Send the link').click();
   await heading(page, 'Check your email');
-  await looksRight(page, 'auth.forgot.2');
 
   const link = await linkTo(mail, hosted, ada);
   await page.goto(link);
   await heading(page, 'Choose a new password');
-  await looksRight(page, 'auth.reset.1');
   await sentAsItIs(page);
   await field(page, 'New password').fill(chosen);
   await field(page, 'The same password again').fill('another one entirely');
   await button(page, 'Save password').click();
   await expect(main(page)).toContainText('The two passwords are not the same.');
-  await looksRight(page, 'auth.reset.2');
   await field(page, 'New password').fill(chosen);
   await field(page, 'The same password again').fill(chosen);
   await button(page, 'Save password').click();
   await heading(page, 'Password saved');
-  await looksRight(page, 'auth.reset.3');
   await main(page).getByRole('link', { name: 'Sign in' }).click();
   await field(page, 'Email').fill(ada);
   await field(page, 'Password').fill(chosen);
@@ -126,14 +111,12 @@ test('ORG-AC4: a new password, each state of it as it is drawn', async ({ page, 
 
   await page.goto(link);
   await heading(page, 'This link is too old');
-  await looksRight(page, 'auth.reset.4');
 });
 
 test('ORG-AC6: another email, each state of it as it is drawn', async ({ signedIn: page, hosted, mail }) => {
   test.slow();
   await expect(field(page, 'Email')).toHaveValue(ada);
   await expect(main(page)).toContainText('We send a link to the new address first.');
-  await looksRight(page, 'settings.account');
   // The menu leads there, by the name at its foot.
   await page.goto(hosted.at('Acme', '/admin/forms'));
   await page.getByRole('link', { name: ada }).click();
@@ -141,20 +124,16 @@ test('ORG-AC6: another email, each state of it as it is drawn', async ({ signedI
 
   await asksForAnotherEmail(page, moved, passphrase);
   await expect(main(page)).toContainText(`Open the link we sent to ${moved} to finish.`);
-  await looksRight(page, 'settings.account, when the link is on its way');
 
   await page.goto(await linkTo(mail, hosted, moved));
   await heading(page, 'Use this address from now on?');
   await expect(main(page)).toContainText(`You sign in with ${moved} instead of ${ada}. Your password stays the same.`);
-  await looksRight(page, 'confirm.link.address');
   const link = page.url();
   await button(page, 'Use the new address').click();
   await heading(page, 'Your address was changed');
   await expect(main(page)).toContainText(`You sign in with ${moved} from now on.`);
-  await looksRight(page, 'the address was changed');
   await page.goto(link);
   await heading(page, 'This link is too old');
-  await looksRight(page, 'a link to an address, used before');
   expect((await mail.letter(ada)).subject).toBe('Your address was changed');
 });
 
@@ -164,7 +143,6 @@ test('ORG-AC5: a wrong password, as whoever signs in sees it', async ({ page }) 
   await field(page, 'Password').fill('a passphrase that is wrong');
   await button(page, 'Log in').click();
   for (const words of ['Invalid email or password.', 'Just signed up? Open the link in our email first.']) await expect(main(page)).toContainText(words);
-  await looksRight(page, 'auth.login on the service, with a wrong password');
 });
 
 test('ORG-AC7: too many tries, as whoever waits sees it', async ({ page, allowStatus }) => {
@@ -179,7 +157,6 @@ test('ORG-AC7: too many tries, as whoever waits sees it', async ({ page, allowSt
   }
   await expect(main(page).getByRole('link', { name: 'Forgot your password?' })).toBeVisible();
   await expect(main(page).locator('.notice')).toBeVisible();
-  await looksRight(page, 'auth.login, slowed down');
 });
 
 test('ORG-AC6, ORG-AC7: what the page of the account refuses, as it is seen', async ({ signedIn: page, allowStatus }) => {
@@ -190,7 +167,6 @@ test('ORG-AC6, ORG-AC7: what the page of the account refuses, as it is seen', as
   for (const wrong of ['This is not an email address.', 'This is not your current password.']) await expect(main(page)).toContainText(wrong);
   await expect(field(page, 'Email')).toHaveValue('moved@boxworks');
   await expect(field(page, 'Email')).toBeFocused();
-  await looksRight(page, 'settings.account, with both of its email card wrong');
 
   const passwords = main(page).locator('form').filter({ has: page.getByRole('button', { name: 'Save password' }) });
   await sentAsItIs(page);
@@ -200,13 +176,11 @@ test('ORG-AC6, ORG-AC7: what the page of the account refuses, as it is seen', as
   await button(page, 'Save password').click();
   await expect(passwords.locator('[aria-invalid="true"]').first()).toBeFocused();
   await expect(field(page, 'Email'), 'the other card has the email there is').toHaveValue(ada);
-  await looksRight(page, 'settings.account, with its password card wrong');
 
   const tooMany = main(page).getByText('Too many failed attempts. Try again in 15 minutes.');
   for (let n = 0; n < 50 && !(await tooMany.isVisible()); n++) await asksForAnotherEmail(page, moved, 'a passphrase that is wrong');
   await expect(tooMany).toBeVisible();
   await expect(field(page, 'Email')).toHaveValue(moved);
-  await looksRight(page, 'settings.account, slowed down');
 });
 
 test('ORG-AC7: a sign-up and a new password asked for too often, as whoever waits sees it', async ({ page, allowStatus }) => {
@@ -217,7 +191,6 @@ test('ORG-AC7: a sign-up and a new password asked for too often, as whoever wait
   await expect(main(page)).toContainText('Too many emails were asked for. The newest one still works.');
   await expect(field(page, 'Email')).toHaveValue(newOne);
   await expect(main(page).getByRole('checkbox')).toBeChecked();
-  await looksRight(page, 'auth.signup, slowed down');
 
   await untilTooMany(page, '/forgot', { email: ada });
   await page.goto('/forgot');
@@ -225,7 +198,6 @@ test('ORG-AC7: a sign-up and a new password asked for too often, as whoever wait
   await button(page, 'Send the link').click();
   await expect(main(page)).toContainText('Too many emails were asked for. If there is an account, the newest one still works.');
   await expect(field(page, 'Email')).toHaveValue(ada);
-  await looksRight(page, 'auth.forgot, slowed down');
 });
 
 test('ORG-AC1: the email that could not be sent, and a wrong password on the page of a link, as they are seen', async ({ page, browser, hosted, mail }) => {
@@ -237,7 +209,6 @@ test('ORG-AC1: the email that could not be sent, and a wrong password on the pag
   await field(elsewhere, 'Password').fill('a passphrase that is wrong');
   await button(elsewhere, 'Confirm').click();
   await expect(main(elsewhere)).toContainText('This is not the password.');
-  await looksRight(elsewhere, 'confirm.link.signup, with the wrong password');
   await elsewhere.context().close();
 
   await mail.stop();
@@ -245,7 +216,6 @@ test('ORG-AC1: the email that could not be sent, and a wrong password on the pag
   await heading(page, 'The email was not sent'); // the page waited for that, and nobody opens it again
   await expect(main(page)).toContainText(`The email to ${moved} could not be sent. Try again in a moment.`);
   await expect(button(page, 'Send it again')).toBeEnabled();
-  await looksRight(page, 'auth.verify, the email was not sent');
 });
 
 for (const javaScriptEnabled of [true, false]) {

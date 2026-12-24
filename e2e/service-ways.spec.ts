@@ -40,15 +40,19 @@ test.describe('without a script, on a phone', () => {
 
   /**
    * Presses what can't be undone, and fails unless the service asks first: it names what it is about, has a way out, and
-   * nothing is done yet. Goes on with a yes.
+   * nothing is done yet, nor after "Cancel", which leads back. Goes on with a yes.
    */
   const asksFirst = async (page: Page, press: Locator, asks: string, yes: RegExp, notYet: () => Promise<void>) => {
+    const from = page.url();
     await press.click();
     const said = withoutMarks(await page.locator('body').innerText()).replace(/\s+/g, ' ');
     expect.soft(said.includes(asks), `ORG-AC33: without a script "${asks}" is asked first, on a page that says: ${said.slice(0, 200)}`).toBe(true);
     if (!said.includes(asks)) return;
-    await expect(main(page).getByRole('link', { name: 'Cancel' }).or(main(page).getByRole('button', { name: 'Cancel' }))).toBeVisible();
     await notYet();
+    await main(page).getByRole('link', { name: 'Cancel' }).click();
+    await expect(page, 'where "Cancel" leads').toHaveURL(from);
+    await notYet();
+    await press.click();
     await main(page).getByRole('button', { name: yes }).click();
   };
 
@@ -156,8 +160,11 @@ test.describe('with the keyboard alone', () => {
   };
 
   test('ORG-AC33: every question that only the service asks is gone through here', () => {
-    const asks = onlyOnTheService.templates.filter((file) => readFileSync(new URL(`../templates/${file}`, import.meta.url), 'utf8').includes('data-confirm'));
+    const template = (file: string) => readFileSync(new URL(`../templates/${file}`, import.meta.url), 'utf8');
+    const asks = onlyOnTheService.templates.filter((file) => template(file).includes('data-confirm'));
     expect(asks.length, 'the search finds the questions').toBeGreaterThan(0);
+    const unasked = asks.filter((file) => (template(file).match(/data-confirm=/g) ?? []).length !== (template(file).match(/name="ask" value="first" data-ask>/g) ?? []).length);
+    expect(unasked, 'a question that is not asked without a script').toEqual([]);
     expect(asks.filter((file) => !Object.keys(all).some((name) => name.includes(`(${file})`)))).toEqual([]);
   });
 
@@ -203,4 +210,69 @@ test.describe('with the keyboard alone', () => {
       expect(posted, 'nothing was sent').toEqual([]);
     });
   }
+});
+
+test.describe('with the script', () => {
+  const both = {
+    'somebody is removed': { who: people.owner, path: '/admin/members', press: (page: Page) => rowOf(page, people.member).getByRole('button', { name: /remove/i }), yes: /^Remove/, to: /\/members\/[^/]+\/remove$/, says: `${people.member} was removed.` },
+    'an admin leaves': { who: people.admin, path: '/admin/organization', press: (page: Page) => button(page, /^Leave/), yes: /^Leave/, to: /\/organization\/leave$/, says: `You left ${first}.` },
+  };
+  for (const [what, it] of Object.entries(both)) {
+    for (const [box, without] of [["the page's own box", undefined], ["the browser's box, where the page can show none", () => Reflect.deleteProperty(HTMLDialogElement.prototype, 'showModal')], ["the browser's box, where a form can't be sent again", () => Reflect.deleteProperty(HTMLFormElement.prototype, 'requestSubmit')]] as const) {
+      test(`ORG-AC33: ${what}, asked once, by ${box}, and never again on a page`, async ({ browserOf, hosted }) => {
+        const page = await (await browserOf(it.who)).newPage();
+        const own = !without;
+        if (without) await page.addInitScript(without);
+        const [posted, asked]: [{ to: string; fields: string }[], string[]] = [[], []];
+        page.on('request', (r) => void (r.method() === 'POST' && posted.push({ to: new URL(r.url()).pathname, fields: r.postData() ?? '' })));
+        let yes = false;
+        page.on('dialog', (d) => { asked.push(d.message()); return yes ? d.accept() : d.dismiss(); });
+        await page.goto(hosted.at(first, it.path));
+        const dialog = page.getByRole('dialog');
+
+        // First a no, after which it asks again.
+        await it.press(page).click();
+        if (own) await dialog.getByRole('button', { name: 'Cancel' }).click();
+        else await expect.poll(() => asked.length).toBe(1);
+        expect(posted, 'sent after a no').toEqual([]);
+        yes = true;
+        await it.press(page).click();
+        if (own) await dialog.getByRole('button', { name: it.yes }).click();
+        await says(page, it.says);
+        expect(posted, 'sent once, and no word of a question that is still to be asked').toEqual([{ to: expect.stringMatching(it.to), fields: '' }]);
+        expect(asked).toHaveLength(own ? 0 : 2);
+      });
+    }
+  }
+});
+
+test.describe('the page that asks, with the widest names there are', () => {
+  const [name, wide] = ['W'.repeat(60), `${'w'.repeat(48)}@example.com`];
+  test.use({ holds: { organizations: [{ name, members: [{ email: people.owner, role: 'owner' }, { email: wide, role: 'admin' }] }] }, javaScriptEnabled: false });
+
+  test('ORG-AC33: the question is there in whole, at every width', async ({ browserOf, hosted }) => {
+    for (const { who, path, press, asks } of [
+      { who: people.owner, path: '/admin/members', press: (page: Page) => rowOf(page, wide).getByRole('button', { name: /remove/i }), asks: `Remove ${wide}?` },
+      { who: wide, path: '/admin/organization', press: (page: Page) => button(page, /^Leave/), asks: `Leave ${name}?` },
+    ]) {
+      const page = await (await browserOf(who, { javaScriptEnabled: false })).newPage();
+      await page.goto(hosted.at(name, path));
+      await press(page).click();
+      const heading = main(page).getByRole('heading', { level: 1 });
+      await expect.poll(async () => withoutMarks((await heading.textContent()) ?? '').trim()).toBe(asks);
+      for (const width of [320, 390, 768, 1280]) {
+        await page.setViewportSize({ width, height: 900 });
+        // Every line of it, and none below the edge of a box around it.
+        const under = await heading.evaluate((el) => {
+          const text = document.createRange();
+          text.selectNodeContents(el);
+          const end = Math.max(...[...text.getClientRects()].map((r) => r.bottom));
+          let seen = Infinity;
+          for (let box: Element | null = el; box; box = box.parentElement) if (getComputedStyle(box).overflowY !== 'visible' && box !== document.documentElement && box !== document.body) seen = Math.min(seen, box.getBoundingClientRect().bottom);
+          return Math.round(end - seen);
+        });
+        expect.soft(under, `"${asks.slice(0, 20)}…" at ${width} px: px of the question that nobody sees`).toBeLessThanOrEqual(4);
+      }
+    }
+  });
 });

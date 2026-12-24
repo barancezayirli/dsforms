@@ -194,6 +194,22 @@ export const brokenWords = (part: Locator, { whole: kept = false } = {}) =>
     return out;
   }, kept);
 
+/**
+ * Texts of a part of the page of which lines are out of sight, below the edge of their box, and that don't say so: a
+ * `title` with all of it does, and so does the preview of a message, whose row opens it. innerText has the whole text
+ * either way.
+ */
+export const cutInHeight = (part: Locator) =>
+  part.evaluate((el) =>
+    [...el.querySelectorAll<HTMLElement>('*')].flatMap((box) => {
+      const [style, text] = [getComputedStyle(box), (box.textContent ?? '').replace(/\s+/g, ' ').trim()];
+      const line = parseFloat(style.lineHeight) || parseFloat(style.fontSize) * 1.2;
+      // What only a screen reader reads is a box of one pixel.
+      if (!text || box.closest('.cell-preview') || !['hidden', 'clip'].includes(style.overflowY) || box.clientHeight <= 1 || !box.checkVisibility({ visibilityProperty: true }) || box.scrollHeight - box.clientHeight < line / 2) return [];
+      const says = box.closest('[title]')?.getAttribute('title')?.replace(/\s+/g, ' ').trim();
+      return says?.includes(text) ? [] : [`"${text.slice(0, 60)}", ${box.scrollHeight} px high, in a box of ${box.clientHeight}`];
+    }));
+
 /** The heads of the tables in a part of the page that lie on each other, or leave the column they stand over. */
 export const crowdedHeads = (part: Locator) =>
   part.evaluate((el) =>

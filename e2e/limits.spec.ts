@@ -32,7 +32,6 @@ test('ORG-AC19: the page of a form says how many wait, and shows none of them', 
   await asksUs(notices(page));
   await expect(mark(page)).toHaveAttribute('href', '#ph-clock');
   await expect(page.locator('body')).not.toContainText('One that waits');
-  await looksRight(page, 'one message waits');
 });
 
 for (const javaScriptEnabled of [true, false]) {
@@ -46,7 +45,6 @@ for (const javaScriptEnabled of [true, false]) {
     await expect(notices(page)).toHaveText([/^\s*1 message moved to the inbox, 1 waits for room[\s\S]*kept until [A-Z][a-z]+ \d+/]);
     await asksUs(notices(page));
     await expect(mark(page)).toHaveAttribute('href', '#ph-clock');
-    if (javaScriptEnabled) await looksRight(page, 'one is back and one waits');
   });
 }
 
@@ -67,7 +65,6 @@ test('ORG-AC21: a held message over the allowance shows why it was held, and not
   await expect(panel).toContainText('Link markup');
   await expect(page.locator('body')).not.toContainText('is hidden from them');
   await expect(panel.getByRole('button', { name: /sender|address/i })).toHaveCount(0);
-  await looksRight(page, 'a hidden message');
 });
 
 test('ORG-AC25, waitlist.write.plan: without emails to waitlists the box stands in place of the form', async ({ browserOf, hosted }) => {
@@ -80,7 +77,6 @@ test('ORG-AC25, waitlist.write.plan: without emails to waitlists the box stands 
   await asksUs(main(page));
   await expect(main(page).getByRole('textbox')).toHaveCount(0);
   await expect(main(page).getByRole('button', { name: /send/i })).toHaveCount(0);
-  await looksRight(page, 'waitlist.write.plan');
 });
 
 test('ORG-AC25: a box among the fields stands as far from the next one as they do from each other', async ({ browserOf, hosted }) => {
@@ -115,11 +111,9 @@ test('ORG-AC18, form.new.limit: the last place goes while a form is typed, and n
   await expect(notices(page)).toHaveText(/^\s*You use 1 of 1 form(?!s)/);
   await asksUs(notices(page));
   await expect(main(page).getByLabel('Name', { exact: true }), 'what was typed').toHaveValue('One too many');
-  await looksRight(page, 'form.new.limit, refused');
   await page.goto(hosted.at('Acme', '/admin/forms/new'));
   await expect(notices(page)).toHaveText(/^\s*You use 1 of 1 form(?!s)/);
   await expect(main(page).getByLabel('Name', { exact: true }), 'nothing to fill in for nothing').toHaveCount(0);
-  await looksRight(page, 'form.new.limit');
   await page.goto(hosted.at('Acme', '/admin/forms'));
   await expect(main(page)).toContainText('Acme quotes');
   await expect(main(page)).not.toContainText('One too many');
@@ -143,19 +137,16 @@ test.describe('with messages that wait since some days', () => {
     await expect(days.getByRole('columnheader')).toHaveText(['Came on', 'How many', 'Kept until']);
     await expect(days.locator('tbody tr')).toHaveText([/18 messages/, /15 messages/, /9 messages[\s\S]*(in [1-4] days?|today)/]);
     await expect(page.locator('body')).not.toContainText(/Wanda|One that waits/);
-    await looksRight(page, 'limit.waiting.close');
 
     await page.goto(hosted.at('Acme', '/admin/waitlists/acme-list'));
     await expect(notices(page)).toHaveText([/^\s*7 sign-ups are waiting/]);
     await asksUs(notices(page));
     await expect(page.locator('body')).not.toContainText(/wanda/i);
-    await looksRight(page, 'limit.waiting.waitlist');
 
     for (const path of ['/admin', '/admin/forms']) {
       await page.goto(hosted.at('Acme', path));
       await expect(notices(page), `once for all of Acme, on ${path}`).toHaveText([/^\s*42 messages and 7 sign-ups are waiting/]);
       await asksUs(notices(page));
-      await looksRight(page, `what waits, on ${path}`);
     }
     await expect(main(page), 'the form with some says how many').toContainText(/waiting\s*42/);
 
@@ -168,7 +159,6 @@ test.describe('with messages that wait since some days', () => {
     await page.goto(hosted.at('Acme', '/admin/forms/acme-form'));
     await expect(notices(page)).toHaveText([/^\s*42 messages are waiting[\s\S]*Ask ada@example\.com, the owner, for more\.\s*$/]);
     expect(await page.content(), 'the address for an owner').not.toContain('hello@forms.example');
-    await looksRight(page, 'limit.reached.member');
   });
 });
 
@@ -192,7 +182,6 @@ for (const javaScriptEnabled of [true, false]) {
           await page.keyboard.press('Escape');
           await expect(page.getByRole('dialog')).toHaveCount(0);
           await expect(notices(page), 'still there').toHaveCount(1);
-          await looksRight(page, 'limit.waiting.released');
         }
         await page.goto(form);
         await expect(rows(page)).toHaveCount(5);

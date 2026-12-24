@@ -66,6 +66,7 @@ var parsed struct {
 // comments, and without what a script, a style, a title or a picture holds. It
 // looks for the next "<" and no expression, since the sweeps read hundreds of pages.
 func shownText(page string) string {
+	page = strings.ReplaceAll(page, "<wbr>", "") // where a line may end: nobody reads it
 	var words strings.Builder
 	for {
 		text, rest, tag := strings.Cut(page, "<")

@@ -429,7 +429,11 @@ func TestWhoeverIsRemovedDoesNothingMore(t *testing.T) { // ORG-AC14, E2
 		asked++
 		a, never := asIfAt(o.send(mia), h.acme), o
 		never.path = strings.Replace(o.path, h.acme, neverWas, 1)
-		if is := sameAnswer(a, asIfAt(never.send(stranger), neverWas)); is != "" || a.status != http.StatusNotFound {
+		want := http.StatusNotFound
+		if name == "POST /admin/organization/leave" {
+			want = http.StatusSeeOther // where leaving leads: hosted_leaving_test.go
+		}
+		if is := sameAnswer(a, asIfAt(never.send(stranger), neverWas)); is != "" || a.status != want {
 			t.Errorf("ORG-AC14 removed a moment ago, %s answers %d, and otherwise than for one that never was: %s", name, a.status, is)
 		}
 	}

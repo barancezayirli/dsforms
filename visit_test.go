@@ -60,6 +60,9 @@ func newVisitor(t *testing.T, r http.Handler) *visitor {
 	return &visitor{t: t, r: r, jar: jar}
 }
 
+// lostBreak is a <wbr> that is no element: written out for people to read, or in an attribute.
+var lostBreak = regexp.MustCompile(`&(?:lt|#60|amp;lt);wbr|<[a-z][^<>]*="[^"<>]*<wbr>`)
+
 func (v *visitor) send(req *http.Request) answer {
 	v.t.Helper()
 	at := &url.URL{Scheme: "https", Host: "example.com", Path: cmp.Or(req.URL.Path, "/")}
@@ -71,6 +74,9 @@ func (v *visitor) send(req *http.Request) answer {
 	v.jar.SetCookies(at, w.Result().Cookies())
 	a := answer{path: req.URL.RequestURI(), status: w.Code, to: w.Header().Get("Location"), header: w.Header(), cookies: w.Result().Cookies(), body: w.Body.String()}
 	if strings.HasPrefix(w.Header().Get("Content-Type"), "text/html") || strings.HasPrefix(strings.TrimSpace(a.body), "<!DOCTYPE") {
+		if at := lostBreak.FindString(a.body); at != "" {
+			v.t.Errorf("GRD-AC32 %s shows or hides where a line may end: %.120q", a.path, at)
+		}
 		a.body = strings.ReplaceAll(a.body, "<wbr>", "") // where a line may end: nobody reads or copies it
 		a.elements, a.words = readHTML(a.body)
 	}

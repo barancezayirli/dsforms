@@ -4,7 +4,7 @@ import { emptyForAMember, navigations, notAsked, onlyOnTheService, startHosted }
 import { look } from './support/look.ts';
 import { keptMail } from './support/mailserver.ts';
 import { withoutMarks } from './support/naming.ts';
-import { canBeWrong, ofWhoeverRunsIt, speaksOf, titlesOfTheService, wordsOf, wordsOn } from './support/program.ts';
+import { canBeWrong, ofWhoeverRunsIt, questionsOfTheService, speaksOf, titlesOfTheService, wordsOf, wordsOn } from './support/program.ts';
 import { ofTheService, world, type ServiceState } from './support/service-pages.ts';
 import { expect, test } from './support/test.ts';
 
@@ -77,10 +77,15 @@ test.describe('ORG-AC33: every page of the hosted service, with names and emails
 
       const { words, wrong: fields } = hasOf(file);
       expect.soft(words.filter((one) => !seen.includes(one) && !(one in unseen)), `words of templates/${file} that no state on the list shows: add the state to support/service-pages.ts`).toEqual([]);
-      expect.soft(fields.filter((name) => !seen.includes(`${name}-error`) && name !== 'role'), 'fields that can be wrong, and are in no state on the list').toEqual([]);
+      expect.soft(fields.filter((name) => !seen.includes(`${name}-error`)), 'fields that can be wrong, and are in no state on the list').toEqual([]);
       expect.soft(Object.keys(unseen).filter((one) => words.includes(one) && seen.includes(one)), 'on the list of what is not seen, and seen').toEqual([]);
       expect.soft(notAsked(Object.keys(answers).filter((route) => answers[route]![0] === file), opened), 'addresses that no state on the list comes to').toEqual([]);
       if (file === 'account_state.html') seenTitles(seen, 'account_state.html');
+      if (file === 'ask.html') {
+        const says = questionsOfTheService();
+        expect.soft(says, 'the search finds the questions').toEqual(expect.arrayContaining(['Remove', 'Leave']));
+        expect.soft(says.filter((one) => !seen.includes(one)), 'words of a question in internal/hosted that no state of the page that asks has').toEqual([]);
+      }
       expect.soft(speaksOf(ofWhoeverRunsIt, seen), 'ORG-AC29: words for whoever runs the service').toEqual([]);
     });
   }

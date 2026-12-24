@@ -56,6 +56,12 @@ export function titlesOfTheService(): string[] {
   return wordy(lines.filter((line) => /\bTitle(:| =|, state|\s*\+=)/.test(line) && !line.includes('handler.Question{')).flatMap((line) => [...line.matchAll(/"([^"]*)"/g)].map((m) => m[1]!)).filter((s) => /^[A-Z ].*[a-z]/.test(s)));
 }
 
+/** What the questions of the service say, each asked on a page too, for a browser without a script. */
+export function questionsOfTheService(): string[] {
+  const from = files('.go').filter((f) => f.startsWith('internal/hosted/')).flatMap((f) => [...text(f).matchAll(/handler\.Question\{[\s\S]*?\n\}/g)].map((m) => m[0]));
+  return wordy(from.flatMap((one) => [...one.matchAll(/"([^"]*)"/g)].map((m) => m[1]!)));
+}
+
 /** The names of all settings that the program reads. */
 export const settingNames = [...new Set(files('.go').filter((f) => f.startsWith('internal/config/')).flatMap((f) => [...text(f).matchAll(/"([A-Z][A-Z0-9]*_[A-Z0-9_]*)"/g)].map((m) => m[1]!)))];
 

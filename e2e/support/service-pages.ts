@@ -141,6 +141,8 @@ const menuStates = (name: string, drawn: string, who: string, before?: (here: He
 /** `nothingYet`, with these names. */
 const nothing: Holds = { organizations: nothingYet.organizations.map((o, n) => ({ ...o, name: [first, second][n]!, members: [{ email: owner, role: 'owner' }, { email: member, role: 'member' }] })) };
 const noAgents = with_({ agents: false });
+/** With forms that write to somebody, who is asked about with their names when they go. */
+const tells = (email: string) => with_({}, { forms: [1, 2, 3, 4].map((n) => ({ id: `tells-${n}`, name: `Quotes number ${n}`, tells: [email] })) });
 const full = with_({ messages: 1 });
 const waitsLong = [{ daysAgo: 27, many: 9 }, { daysAgo: 1, many: 15 }, { daysAgo: 0, many: 18 }];
 const waiting = with_({ messages: 5 }, { forms: [{ ...form, waits: waitsLong }], waitlists: [{ ...list, waits: [{ daysAgo: 2, many: 7 }] }] });
@@ -337,6 +339,8 @@ export const ofTheService: ServiceState[] = [
   } },
   { name: 'the organization, for an admin', template: 'organization.html', who: admin, path: at('/admin/organization'), drawn: 'org.settings.admin' },
   { name: 'the organization, for a member', template: 'organization.html', who: member, path: at('/admin/organization'), drawn: 'org.settings.member' },
+  { name: 'the organization, for a member, with owners whose emails need two lines on a phone', template: 'organization.html', who: member, path: at('/admin/organization'), drawn: { not: '"org.settings.member" with longer emails' },
+    holds: { organizations: [{ name: first, members: [...['konstantina.papadopoulou', 'bartholomew.featherstone', 'maximilian.hohenstein'].map((one) => ({ email: `${one}@example.com`, role: 'owner' as const })), { email: member, role: 'member' }] }] }, act: ({ page }) => says(page, 'maximilian.hohenstein@example.com') },
   { name: 'the organization, with a mistake', template: 'organization.html', who: owner, path: at('/admin/organization'), drawn: { not: '"org.settings.owner" with the error of "org.create.first-error"' }, act: async ({ page }) => {
     await sends(page, { Name: 'www.harbour' }, 'Save changes');
     await isWrong(page, 1);
@@ -386,14 +390,14 @@ export const ofTheService: ServiceState[] = [
     await rowOf(page, member).getByRole('button', { name: /remove/i }).click();
     await question(page);
   } },
-  { name: 'the page that asks before somebody is removed', template: 'ask.html', who: owner, path: at('/admin/members'), drawn: { not: 'the words of "org.members.remove" on a page, for a browser without a script' }, act: async ({ page }) => {
+  { name: 'the page that asks before somebody is removed', template: 'ask.html', who: owner, path: at('/admin/members'), drawn: { not: 'the words of "org.members.remove" on a page, for a browser without a script' }, holds: tells(member), act: async ({ page }) => {
     await sendsUnasked(page, rowOf(page, member).locator('form[data-confirm]'), `Remove ${member}?`);
   } },
-  { name: 'the page that asks before leaving', template: 'ask.html', who: admin, path: at('/admin/organization'), drawn: { not: 'the words of "org.leave.admin" on a page, for a browser without a script' }, act: async ({ page }) => {
+  { name: 'the page that asks before leaving', template: 'ask.html', who: admin, path: at('/admin/organization'), drawn: { not: 'the words of "org.leave.admin" on a page, for a browser without a script' }, holds: tells(admin), act: async ({ page }) => {
     await sendsUnasked(page, page.locator('form[data-confirm]'), `Leave ${first}?`);
   } },
   { name: 'the members, somebody was removed whose address was on forms', template: 'members.html', who: owner, path: at('/admin/members'), drawn: { not: 'the line of "org.members.changed" with another sentence' },
-    holds: with_({}, { forms: [1, 2, 3, 4].map((n) => ({ id: `tells-${n}`, name: `Quotes number ${n}`, tells: [member] })) }), act: async ({ page }) => {
+    holds: tells(member), act: async ({ page }) => {
       await rowOf(page, member).getByRole('button', { name: /remove/i }).click();
       await page.getByRole('dialog').getByRole('button', { name: /^Remove/ }).click();
       await notice(page, 'was removed.');
