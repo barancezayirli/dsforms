@@ -42,6 +42,8 @@ var needNoQuestion = map[string]string{
 	"/reset/*":                            "the page asks for the new password twice",
 	"/verify/again":                       "sends an email again",
 	"/verify/*":                           "the page is the question: confirm, or close it",
+	"/notify/*":                           "the page is the question: send them here, or close it",
+	"/admin/forms/*/send-link":            "sends an email again, with a new link",
 	"/address/*":                          "the page is the question: use the new address, or close it",
 	"/invite":                             "the page is the question: join, or no thanks",
 	"/admin/organization":                 "saves what was typed, which can be typed again",

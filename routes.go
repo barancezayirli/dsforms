@@ -64,6 +64,8 @@ type serverDeps struct {
 	limits handler.Limits
 	// mayTest is handler.AdminHandler.MayTest.
 	mayTest func() string
+	// consents is handler.AdminHandler.Consents.
+	consents handler.Consents
 	// member says of an organization of the hosted service what its pages and its agents
 	// ask: who the organization is, and what a person may do in it now. nil on an install.
 	member organizationMember
@@ -237,7 +239,7 @@ func routes(d serverDeps) *chi.Mux {
 		DefaultThreshold: d.cfg.SpamThreshold,
 	}
 	adminHandler := &handler.AdminHandler{Base: base, Store: d.store, Limits: d.limits, Webhook: d.webhook, DefaultThreshold: d.cfg.SpamThreshold,
-		MayTest: d.mayTest}
+		MayTest: d.mayTest, Consents: d.consents}
 	usersHandler := &handler.UsersHandler{Base: base, Store: d.store}
 	var account accountPages
 	if d.account != nil {
@@ -452,6 +454,9 @@ func appRoutes(r chi.Router, g signInGate, p pageHandlers, hosted bool) {
 		may(roles.Mark).Post("/admin/forms/{id}/read-all", adminHandler.MarkAllRead)
 		may(roles.Delete).Post("/admin/forms/{id}/submissions/bulk-delete", adminHandler.BulkDeleteSubmissions)
 		may(roles.Forms).Post("/admin/forms/{id}/test-webhook", adminHandler.TestWebhook)
+		if hosted {
+			may(roles.Forms).Post("/admin/forms/{id}/send-link", adminHandler.SendLink)
+		}
 		may(roles.Export).Get("/admin/forms/{id}/export", adminHandler.ExportCSV)
 		may(roles.Read).Get("/admin/forms/{formID}/submissions/{subID}", adminHandler.SubmissionDetail)
 		may(roles.Delete).Post("/admin/submissions/{id}/delete", adminHandler.DeleteSubmission)

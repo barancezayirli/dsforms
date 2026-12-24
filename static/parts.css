@@ -239,8 +239,12 @@
 .notice-info .i { align-self: center; }
 .notice-warning, .notice-error { font-weight: 550; }
 .notice-link { margin-left: auto; font-weight: 650; text-decoration: underline; }
+button.notice-link { border: 0; padding: 0; background: none; color: inherit; font: inherit; font-weight: 650; cursor: pointer; }
 @media (max-width: 640px) {
   .notice-link { display: inline-flex; align-items: center; min-height: 44px; }
+  /* A button stands under the text, in line with it. */
+  .notice span:has(~ button.notice-link) { flex-basis: calc(100% - 40px); }
+  button.notice-link { margin-left: 27px; }
 }
 
 /* — empty: nothing here yet, and what to do — */

@@ -97,6 +97,15 @@ func inviteLetter(by, organization string, role service.Role, url string) email 
 	return e
 }
 
+// noticeLetter asks an address outside of an organization whether it gets its messages.
+func (a *Accounts) noticeLetter(organization, to, secret string) email {
+	name := quoted(organization)
+	return written("New messages of "+name, "New messages of "+name,
+		name+" wants to send every new message of its forms to "+to+". Open this link to say yes. It works for 7 days.",
+		"See and confirm", a.at("/notify/"+secret),
+		"You don't know "+name+"? Then do nothing, and no messages come.")
+}
+
 func (a *Accounts) addressChanged(now, before string) email {
 	return written("Your address was changed", "Your address was changed",
 		"You sign in with "+now+" from now on. This is the last email to "+before+".", "", "",

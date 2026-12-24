@@ -40,8 +40,8 @@ func (b *Background) Mail(organization string, m Emails) Emails {
 	return planned{m, b, organization}
 }
 
-// welcomesToOne is how many confirmations of sign-ups one address gets in a day, of all
-// organizations together: whoever signs up types the address. welcomesOfOne is how many of
+// welcomesToOne is how many confirmations of sign-ups and links that ask for a yes one address
+// gets in a day, of all organizations together: somebody else typed the address. welcomesOfOne is how many of
 // them are one organization's at most, so that the others can still thank whoever signs up.
 const welcomesToOne, welcomesOfOne = 10, 3
 
@@ -55,6 +55,9 @@ func (p planned) SendNotification(form store.Form, sub store.Submission) error {
 	if err := p.b.mayMail(p.organization, noticeEmails); err != nil {
 		return err
 	}
+	if err := p.b.mayGet(p.organization, form.EmailTo, sub.CreatedAt); err != nil {
+		return err
+	}
 	return p.emails.SendNotification(form, sub)
 }
 
@@ -64,22 +67,32 @@ func (p planned) SendLetter(to, subject string, l letter.Letter) error {
 	if err := p.b.mayMail(p.organization, waitlistMail); err != nil {
 		return err
 	}
-	// The one of the organization first: what it refuses uses up nothing of the other.
-	whose := countedAs(to)
-	ofOne, ok := p.b.welcomesOfOne.Try(whose + " " + p.organization)
+	back, ok := p.b.oneOfTheDay(p.organization, to)
 	if !ok {
-		return handler.ErrLeftOut
-	}
-	ofAll, ok := p.b.welcomes.Try(whose)
-	if !ok {
-		ofOne()
-		log.Printf("an address has its confirmations of the day: organization %s sends it none for a sign-up", p.organization)
 		return handler.ErrLeftOut
 	}
 	err := p.emails.SendLetter(to, subject, l)
 	if err != nil && !handler.Unsure(err) {
-		ofOne()
-		ofAll()
+		back()
 	}
 	return err
+}
+
+// oneOfTheDay takes one of the emails of the day that an address somebody typed gets from an
+// organization, a confirmation of a sign-up and a link that asks for its yes alike. back
+// gives it back, for one that was surely not handed over.
+func (b *Background) oneOfTheDay(organization, to string) (back func(), ok bool) {
+	// The one of the organization first: what it refuses uses up nothing of the other.
+	whose := countedAs(to)
+	ofOne, ok := b.welcomesOfOne.Try(whose + " " + organization)
+	if !ok {
+		return nil, false
+	}
+	ofAll, ok := b.welcomes.Try(whose)
+	if !ok {
+		ofOne()
+		log.Printf("an address has its emails of the day: organization %s sends it none", organization)
+		return nil, false
+	}
+	return func() { ofOne(); ofAll() }, true
 }

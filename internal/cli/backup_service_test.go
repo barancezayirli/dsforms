@@ -139,7 +139,7 @@ func (o *offices) friend(name string) access.User {
 // What a copy of the main database holds, and what it is stripped of. A new table is in one of
 // the two: does anything in it let somebody in, or do something for them?
 var (
-	inACopy = strings.Fields("users terms_accepted plans organizations members leavers former_emails addresses exceptions usage rounds to_look_at mail_due limit_emails")
+	inACopy = strings.Fields("users terms_accepted plans organizations members leavers former_emails addresses exceptions usage rounds to_look_at mail_due limit_emails notice_addresses")
 	inNone  = strings.Fields("sessions api_tokens oauth_clients oauth_auth_codes oauth_grants oauth_refresh_tokens oauth_looks email_links invites")
 )
 
@@ -187,6 +187,11 @@ func TestNothingInACopyLetsAnybodyIn(t *testing.T) { // ORG-AC31, ORG-R19
 	_, err = o.Join(join, o.mia.ID)
 	o.must(err)
 	o.must(o.RemoveMember(o.box, o.mia.ID, o.ada.ID))
+	// A yes is kept; the link that works is not, and is tested where it is sent.
+	asked, err := o.NewNoticeLink(o.box, "sales@people.example", then.Add(time.Hour), false, func() (func(), bool) { return func() {}, true })
+	o.must(err)
+	_, _, err = o.SayYes(asked.Secret)
+	o.must(err)
 
 	was := o.kept(o.main())
 	folder := o.copies()

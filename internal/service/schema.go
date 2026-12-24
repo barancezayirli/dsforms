@@ -109,6 +109,18 @@ CREATE TABLE IF NOT EXISTS former_emails (
     PRIMARY KEY (organization_id, user_id, email)
 );
 
+-- The addresses outside of an organization that its forms write to: the hash of the newest
+-- link that asks, until when it works, and when somebody there said yes.
+CREATE TABLE IF NOT EXISTS notice_addresses (
+    organization_id TEXT NOT NULL REFERENCES organizations(id) ON DELETE CASCADE,
+    email           TEXT NOT NULL CHECK (email <> '') COLLATE NOCASE,
+    link_hash       TEXT,
+    until           DATETIME,
+    said_yes        DATETIME,
+    PRIMARY KEY (organization_id, email)
+);
+CREATE INDEX IF NOT EXISTS idx_notice_addresses_link ON notice_addresses(link_hash);
+
 -- Whose a form or a waitlist is or was.
 CREATE TABLE IF NOT EXISTS addresses (
     id              TEXT PRIMARY KEY CHECK (id <> ''),
@@ -275,6 +287,9 @@ BEGIN
     INSERT OR IGNORE INTO former_emails (organization_id, user_id, email)
         SELECT OLD.organization_id, id, username FROM users WHERE id = OLD.user_id
         AND EXISTS (SELECT 1 FROM organizations WHERE id = OLD.organization_id);
+    -- A yes that one of their addresses said here ends with them.
+    DELETE FROM notice_addresses WHERE organization_id = OLD.organization_id AND email IN
+        (SELECT email FROM former_emails WHERE organization_id = OLD.organization_id AND user_id = OLD.user_id);
     INSERT OR IGNORE INTO leavers (organization_id, email)
         SELECT organization_id, email FROM former_emails
         WHERE organization_id = OLD.organization_id AND user_id = OLD.user_id

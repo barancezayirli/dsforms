@@ -55,6 +55,9 @@ type AdminHandler struct {
 	// MayTest says, where test messages are limited, why this one is not sent, or "". nil
 	// on an install, which sends each.
 	MayTest func() (refusal string)
+	// Consents is asked, where an address outside of the organization has to say yes before
+	// messages go there. nil on an install, which writes to whomever it is told.
+	Consents Consents
 }
 
 // FlashData holds a flash message for display in templates via .Flash.Type and .Flash.Message.

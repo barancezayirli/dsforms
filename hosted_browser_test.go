@@ -115,9 +115,24 @@ func (a answer) buttonOf(words string) *formOn {
 	for _, piece := range strings.Split(a.body, "<form")[1:] {
 		piece, _, _ = strings.Cut("<form"+piece, "</form")
 		found, button := (*formOn)(nil), element{}
-		for _, b := range strings.Split(piece, "<button")[1:] {
+		buttons := strings.Split(piece, "<button")[1:]
+		// A button elsewhere that names the form sends it too.
+		if opening, _ := readHTML(piece); opening[0].attr("id") != "" {
+			for _, b := range strings.Split(a.body, "<button")[1:] {
+				if els, _ := readHTML("<button" + strings.SplitN(b, "</button", 2)[0] + "</button>"); els[0].attr("form") == opening[0].attr("id") {
+					buttons = append(buttons, b)
+				}
+			}
+		}
+		for _, b := range buttons {
 			b, _, _ = strings.Cut("<button"+b, "</button")
-			if els, says := readHTML(b + "</button>"); cmp.Or(says, els[0].attr("aria-label")) == words {
+			els, says := readHTML(b + "</button>")
+			opening, _ := readHTML(piece)
+			// One that names another form sends that one, wherever it stands.
+			if other := els[0].attr("form"); other != "" && other != opening[0].attr("id") {
+				continue
+			}
+			if cmp.Or(says, els[0].attr("aria-label")) == words {
 				found, button = &formOn{disabled: els[0].has("disabled")}, els[0]
 			}
 		}

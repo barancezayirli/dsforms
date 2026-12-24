@@ -54,6 +54,11 @@ type Store interface {
 	// LastUsed is where whoever leaves an organization is led.
 	LastUsed(userID string) (string, error)
 
+	NoticeAddress(organization, key string) (service.NoticeAddress, error)
+	NewNoticeLink(organization, key string, until time.Time, again bool, take func() (back func(), ok bool)) (service.NoticeLink, error)
+	LookAtNoticeLink(secret string) (service.NoticeQuestion, error)
+	SayYes(secret string) (organization, email string, err error)
+
 	LookAtInvite(secret string) (service.Invite, error)
 	InvitesTo(userID string) ([]service.Invite, error)
 	Join(secret, userID string) (service.Membership, error)
@@ -225,6 +230,9 @@ func (a *Accounts) Routes(r chi.Router, readable func(http.Handler) http.Handler
 		open.Get("/verify/done", a.verifiedPage)
 		open.Get("/reset/done", a.resetDonePage)
 		open.Get("/address/done", a.changedPage)
+		open.Get("/notify/done", a.noticeDonePage)
+		open.Get("/notify/{secret}", a.noticePage)
+		sent.Post("/notify/{secret}", a.sayYes)
 		for _, at := range []string{"/verify/", "/verify/{secret}"} {
 			open.Get(at, a.confirmPage(service.VerifyEmail))
 			sent.Post(at, a.confirm(service.VerifyEmail))

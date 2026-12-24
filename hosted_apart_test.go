@@ -89,6 +89,7 @@ var callsOf = map[string][]call{
 	"POST /admin/forms/{id}/submissions/bulk-delete": {{path: "/admin/forms/<form>/submissions/bulk-delete",
 		fields: fieldsWith("ids", "<message>", "ids", "<message2>"), some: true}},
 	"POST /admin/forms/{id}/test-webhook": {{path: "/admin/forms/<form>/test-webhook"}},
+	"POST /admin/forms/{id}/send-link":    {{path: "/admin/forms/<form>/send-link"}},
 	"GET /admin/forms/{formID}/submissions/{subID}": {{path: "/admin/forms/<form>/submissions/<message>"},
 		{path: "/admin/forms/<form>/submissions/<held>"}},
 	"POST /admin/submissions/{id}/delete": {{path: "/admin/submissions/<message>/delete"}, {path: "/admin/submissions/<held>/delete"}},
@@ -163,6 +164,7 @@ var callsOf = map[string][]call{
 	"GET /verify/done":       {{no: ofTheDoor}},
 	"GET /reset/done":        {{no: ofTheDoor}},
 	"GET /address/done":      {{no: ofTheDoor}},
+	"GET /notify/done":       {{no: ofTheDoor}},
 	"GET /verify/":           {{no: oneIsSecret}},
 	"POST /verify/":          {{no: oneIsSecret}},
 	"GET /verify/{secret}":   {{path: "/verify/<invite>", idle: "an id is not the secret of a link"}},
@@ -175,6 +177,8 @@ var callsOf = map[string][]call{
 	"POST /address/":         {{no: oneIsSecret}},
 	"GET /address/{secret}":  {{path: "/address/<invite>", idle: "an id is not the secret of a link"}},
 	"POST /address/{secret}": {{path: "/address/<invite>", idle: "an id is not the secret of a link"}},
+	"GET /notify/{secret}":   {{path: "/notify/<invite>", idle: "an id is not the secret of a link"}},
+	"POST /notify/{secret}":  {{path: "/notify/<invite>", idle: "an id is not the secret of a link"}},
 	"GET /invite/{secret}":   {{path: "/invite/<invite>", idle: "an id is not the secret of a link"}},
 	"GET /invite":            {{path: "/invite?id=<invite>", idle: toWhom}},
 	"POST /invite": {{path: "/invite", fields: fieldsWith("do", "join", "id", "<invite>"), idle: toWhom},
@@ -205,7 +209,7 @@ var theShares = []struct {
 	name string
 	of   *regexp.Regexp
 }{
-	{"forms", regexp.MustCompile(`^/admin/forms(/new|/\{id\}(/edit|/delete|/export|/test-webhook)?)?$`)},
+	{"forms", regexp.MustCompile(`^/admin/forms(/new|/\{id\}(/edit|/delete|/export|/test-webhook|/send-link)?)?$`)},
 	{"messages", regexp.MustCompile(`^/admin/(forms|submissions|search)\b`)},
 	{"picked ones to delete", regexp.MustCompile(`^/admin/quarantine/(delete|picked delete)$`)},
 	{"picked ones", regexp.MustCompile(`^/admin/quarantine/picked `)},

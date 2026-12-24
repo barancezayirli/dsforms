@@ -346,7 +346,8 @@ func (h *hosting) ready(o *orgs.Org) error {
 				members: page.Members, invitePage: page.InvitePage, invite: page.SendInvite, role: page.SetRole, remove: page.Remove,
 				again: page.InviteAgain, takeBack: page.InviteBack, plan: page.Plan}
 		},
-		limits: h.behind.Limits(o),
+		limits:   h.behind.Limits(o),
+		consents: h.accounts.Consents(h.behind, o.ID),
 		mayTest: func() string {
 			if h.tests.Allow(o.ID) {
 				return ""

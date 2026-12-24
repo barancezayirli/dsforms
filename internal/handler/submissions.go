@@ -237,7 +237,7 @@ func (h *AdminHandler) FormDetail(w http.ResponseWriter, r *http.Request) {
 		// Whoever may not see the form's address reads none, so it is read here.
 		kept, err := h.Store.GetForm(formID)
 		data.Degraded = logged("admin: the address of "+formID, err) || data.Degraded
-		return may.Notices && kept.EmailTo != ""
+		return may.Notices && kept.EmailTo != "" && h.saidYes(kept.EmailTo)
 	}
 	box, whole := h.waits(r, h.Store.Tally, days, mails)
 	data.Box = box
