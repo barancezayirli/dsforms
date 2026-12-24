@@ -1,0 +1,108 @@
+# Payments: technical design
+
+Status: Draft
+Phase: 3 · Boards: `design/batch-8/`; `design/batch-2/` (`plan.choose.unfit`, `plan.choose.done`, `plan.billing.free`, `.none`, `.cancelled`, `plan.failed.notice`, `.fixed`, `org.export`, `org.delete`, `account.delete`, `email.account` failed and export). Where the two differ, batch 8 counts · Research: Stripe's documentation, read 2026-12-24 (links in §6) · Code map: auditor at dc03b9ad, 2026-12-24
+Every choice below is the lead's proposal (default) unless marked with the owner's date.
+
+## 1. What changes, in one paragraph
+
+Stripe holds what is sold and what is paid; Formward holds a copy of both in the main database and works from the copy alone. A customer's limits are therefore read exactly as today, and a day without Stripe stops nothing but paying. The copy is made by one way in only: *look at Stripe and write down how it stands*. News from Stripe, coming back from the payment page and a round each night all do no more than ask for that look. So news that comes twice, late or never does no harm. Beside it, sending email becomes a number that is counted, and an organization can be packed into one file, or removed.
+
+## 2. Data model
+
+All in the main database, owned by `internal/service`. An organization's own database and an install's stay as they are.
+
+| Table | Holds |
+|---|---|
+| `plans` (more columns) | `emails` (a number, in the place of the two switches for emails), price, currency, tax included or not, Stripe's ids of the product and the price, the place in the list, still sold or not |
+| `extras` | the same for an extra, with what it adds: forms, users, messages, emails |
+| `subscriptions` | one for an organization: Stripe's ids of customer and subscription, how it stands, the plan that is paid and the one from the next month on, paid until when, ends then or not, failed since when, the brand and last four digits of the card, when it was last looked at |
+| `subscription_extras` | organization, extra, until when if it was stopped |
+| `checkouts` | the one open way to the payment page of an organization: its id, by whom, for what, since when |
+| `stripe_news` | the id and kind of each news, what it is about, when it came, looked at or not; kept 30 days |
+| `emails_used` | organization, month, how many |
+| `payment_emails` | which owner was told of which failed payment, as `limit_emails` does it: once, with its claim and its tries |
+| `exports` | organization, who asked, when, being made, ready or failed, the file, until when |
+| `organizations.leaving_at` | set when it is being deleted: nobody finds it from then on |
+
+`organizations_one_moved`, the rule that one person has one organization on the first plan, no longer stands in the way of falling back there; making or choosing a second one stays refused.
+The service has not been released, so plans made by hand on a copy of phase 2 get `emails` from their two switches: on becomes 1,000, off becomes 0.
+`backup create` takes all of them along except `checkouts` and `stripe_news`. After a restore every subscription is looked at.
+
+**Files:** `exports/<id>.zip` beside `orgs/`. In no backup.
+
+**In Stripe:** a product with the metadata `formward=plan` or `formward=extra`, one active monthly price, and its settings: `forms`, `users`, `submissions`, `held_days`, `agents`, `emails`; for a plan also `first=yes` on exactly one, which costs 0; `place` for the order. An extra has only what it adds.
+
+## 3. Modules
+
+| Package | What it adds or changes |
+|---|---|
+| `internal/plan` | `Plan.Emails` for `Notices` and `WaitlistMail`; `Extra`; `Effective(plan, extras, exception, now)`. An exception still wins over both |
+| `internal/pay` (new leaf) | pure, no database and no network: `ReadCatalogue([]Product) (Catalogue, []Mistake)`; `Stands(Subscription, now) Standing`: which plan and extras count, until when, what comes next, in grace or not; `Money.String` |
+| `internal/stripepay` (new) | the only package that knows Stripe: `Client` for the calls below and `News(body, signature)`. Its official Go library, imported nowhere else (decision record 0007) |
+| `internal/stripepay/stripetest` (new, tests only) | a Stripe that runs in a test: made from what the real one answered in T18, with a clock that can be moved, failing cards, and news that can be sent twice, late or never |
+| `internal/service` | the tables above; `Settle(organization, Standing)` writes how it stands in one step |
+| `internal/hosted` | declares `Till`, the interface `stripepay.Client` fills; the pages of choosing, extras, invoices and failed payments; `Look(ctx, organization)`, the one way in; the address for news |
+| `internal/takeout` (new) | makes the file of an organization from its database and the main one |
+| `internal/orgs` | `Remove(id)`: closes one organization for good, waits for who is in it, and deletes its files |
+| `internal/roles` | `Pay`, `TakeAll`, `DeleteOrganization`: owners only |
+| `internal/cli` | `plan set` is refused once Stripe is set up; `plan check` reads Stripe and says what is wrong; an agreement with one customer is called `org exception` (was `org extra`, which now would mean two things) |
+| `internal/config` | `STRIPE_KEY` and `STRIPE_WEBHOOK_SECRET`: both or none; in no log, not even when one is wrong |
+
+`Till`: `Catalogue`, `Customer`, `Checkout`, `Subscription`, `Preview`, `Change`, `ChangeLater`, `KeepAsIs`, `CancelAtEnd`, `EndNow`, `PayAgain`, `CardPage`, `Invoices`.
+
+**Addresses:** `/o/{org}/admin/plan/…` for the pages, owners only; `POST /stripe/news` outside of any organization, read whole up to 1 MB, refused without Stripe's signature; it is not there when Stripe is not set up.
+
+**Rules of `AGENTS.md` that change (decision record 0007):** the sixth direct library, `github.com/stripe/stripe-go`, in `internal/stripepay` alone; the new packages and what they import. The program grows by about 2.5 MB (measured).
+
+## 4. Behaviour at the edges
+
+| | Case | What happens |
+|---|---|---|
+| E1 | News comes twice, late, or in the wrong order | its id is noted, 200 is answered, and the organization is looked at. What the news says is never written down, only what Stripe says when asked |
+| E2 | News never comes | coming back from the payment page looks by itself, every few seconds for a minute; the nightly round looks at every subscription |
+| E3 | News that can't be worked on now | it stays noted as not looked at and is taken up every 45 seconds with what else is due. A 5xx is answered only when it could not even be noted |
+| E4 | Two things ask for a look at one organization at once | one after another; the second one sees what the first wrote |
+| E5 | Two clicks, tabs or owners on "Go on to payment" | the same open payment page. Every request that makes or changes something carries a key of its own, made before the first try and kept, so a second try can't do it twice |
+| E6 | Paid on a payment page although a subscription is there already | can't be opened; should it happen all the same, the later one is ended and paid back, and the service's owner is told |
+| E7 | Stripe is slow or away | 10 seconds, then `plan.pay.closed`. Pages that only show use the copy; the list of invoices says that it can't be shown now |
+| E8 | A bigger plan or an extra whose payment is refused | nothing begins and nothing is owed; the page says that the bank said no, and offers another card |
+| E9 | A smaller plan, a stopped extra, a cancelled plan | noted at Stripe for the end of the month; the copy names it as what comes next. "Keep" takes it back |
+| E10 | More forms or people come between choosing a smaller plan and its first day | it begins all the same; what is there stays and works, nothing new can be made (ORG-E10) |
+| E11 | A monthly payment fails | grace begins at that moment, 14 days. On day 7 it is tried again. At the end the subscription is ended at Stripe, its open invoice is closed, and the organization is on the first plan |
+| E12 | A plan is changed in Stripe | its limits hold at once for all who have it. A new price holds for new customers; who pays already keeps the old one until they change, as Stripe does it |
+| E13 | A mistake in Stripe's settings | the whole new list is left aside and the last right one stays; one email to `CONTACT_EMAIL` for each new mistake; `plan check` shows it at once |
+| E14 | An organization has an exception | it counts on top of whatever is paid, as today |
+| E15 | The number of emails is used | a notice is left out for good; a sending to a waitlist waits where it is; a confirmation of a sign-up is left out. Counted before sending, given back when it surely was not sent |
+| E16 | The number of emails can't be read or written | the email is owed and tried again, as with the plan today |
+| E17 | An owner leaves or is removed while they pay | the organization goes on paying with their card; the other owners see which one and can change it |
+| E18 | An organization is deleted | first nobody finds it, then its subscription is ended at Stripe, then its database is closed and deleted, then what the main database has of it. Whatever step it stops at, the night goes on from there. Stripe keeps its invoices, as the law asks |
+| E19 | A visitor sends to a form at that moment | thanked only if the message was kept before; else the page of a form that isn't there |
+| E20 | An export while messages come in | what was there when it began. It uses one place behind (ORG-E12), one export of an organization at a time and two of the service; too little room on the disk makes it fail before it starts |
+| E21 | The key is for Stripe's test mode and the news is not, or the other way round | refused, and said in the log |
+
+## 5. Risks
+
+| Risk | How we know | Then |
+|---|---|---|
+| Stripe as the seller can't do something we count on | T18 tries each call of `Till` in a Stripe test account before any page is built: paying for the days left up to the 1st, changing with a payment, changing later, taking back, paying again, the card page, an invoice's PDF | the fallback is in §6; the owner is told when a page changes |
+| Someone gets a plan without paying, or pays without getting it | `stripetest` stops the service between any two steps, and loses, doubles and reorders news at random; afterwards what Stripe has and what the organization has must be the same | the phase does not end |
+| A key gets out | no log, page, error, backup or test names it: a test searches all of them for a made-up one | the task is not done |
+| Paying breaks what works | phase 1's and 2's tests run unchanged with and without Stripe set up | the task is not done |
+
+## 6. Decisions
+
+| Decision | Choice | Who |
+|---|---|---|
+| Who takes the payments, who is the seller | Stripe, with Managed Payments (https://docs.stripe.com/payments/managed-payments) | (owner, 2026-12-23 and 2026-12-24) |
+| Where plans, prices and limits are set | in Stripe | (owner, 2026-12-24) |
+| Email | an extra with a number a month | (owner, 2026-12-24) |
+| Stripe's official library or a client of our own | the official one: this is money, and the protocol is not ours | (default; a sixth library needs the owner's yes) |
+| What news is good for | only as a reason to look (https://docs.stripe.com/webhooks: no order, may come twice) | (default) |
+| Changing plan and extras | on our pages; Stripe's own page can't change a subscription with several products | (default) |
+| The day of payment | the 1st, like the counts. If Stripe as the seller can't do that: the day of the first payment, and the counts stay by calendar month | (default) |
+| Trying again after a failed payment | set in Stripe: once, after 7 days; the end after 14 days is ours | (default) |
+
+## 7. Still open
+
+None.
