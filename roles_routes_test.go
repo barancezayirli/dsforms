@@ -86,7 +86,7 @@ func asksOf(t *testing.T, table chi.Routes, root string) map[string]routeAsks {
 // table is the route table of an organization, which is made when it is opened.
 func (h *hosted) table(id string) (r *chi.Mux) {
 	h.t.Helper()
-	ctx, done := context.WithTimeout(context.Background(), 20*time.Second)
+	ctx, done := context.WithTimeout(context.Background(), support.Hangs)
 	defer done()
 	if err := h.orgs.Use(ctx, id, func(o *orgs.Org) error { r, _ = o.Serves.(*chi.Mux); return nil }); err != nil {
 		h.t.Fatal(err)

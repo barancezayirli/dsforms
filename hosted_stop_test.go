@@ -56,6 +56,14 @@ func (p *program) aFolderOfMany(t *testing.T, n int) (ids []string) {
 		ok(all.Use(context.Background(), one.ID, func(o *orgs.Org) error { return o.Store.CreateForm(form) }))
 		ids = append(ids, one.ID)
 	}
+	// Those that were there have emails to a waitlist left to send, which go out once they are
+	// opened. The tests here count others.
+	for _, id := range []string{o.acme, o.box} {
+		ok(all.Use(context.Background(), id, func(o *orgs.Org) error {
+			_, err := o.Store.DB().Exec("UPDATE deliveries SET status = 'sent' WHERE status = 'pending'")
+			return err
+		}))
+	}
 	ok(errors.Join(all.Close(), main.Close()))
 	return ids
 }

@@ -133,10 +133,10 @@ func (h *hosted) starts(change func(*hostedDeps)) {
 	h.door = newDoor(d)
 	h.t.Cleanup(func() {
 		h.work.Stop()
-		ctx, done := context.WithTimeout(context.Background(), 20*time.Second)
+		ctx, done := context.WithTimeout(context.Background(), support.Hangs)
 		defer done()
 		if left := h.work.Wait(ctx); len(left) > 0 {
-			h.t.Errorf("20 seconds after the stop there is %v under way", left)
+			h.t.Errorf("%v after the stop there is %v under way", support.Hangs, left)
 		}
 		if err := h.orgs.Close(); err != nil {
 			h.t.Errorf("closing the organizations: %v", err)
@@ -217,7 +217,7 @@ func (h *hosted) as(who access.User, id string) *visitor {
 // in does something with the data of an organization, beside the pages.
 func (h *hosted) in(id string, do func(s *store.Store)) {
 	h.t.Helper()
-	ctx, done := context.WithTimeout(context.Background(), 20*time.Second)
+	ctx, done := context.WithTimeout(context.Background(), support.Hangs)
 	defer done()
 	if err := h.orgs.Use(ctx, id, func(o *orgs.Org) error { do(o.Store); return nil }); err != nil {
 		h.t.Fatal(err)

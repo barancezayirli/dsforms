@@ -196,7 +196,7 @@ func (o *Organization) invite(r *http.Request, email string, role service.Role, 
 	case err != nil:
 		return "", false, err
 	}
-	o.Accounts.sendInvite(o.ID, made.Email, inviteLetter(user.Username, organization.Name, made.Role, o.Accounts.at("/invite/"+raw)))
+	o.Accounts.sendInvite(o.ID, made.ID, made.Email, inviteLetter(user.Username, organization.Name, made.Role, o.Accounts.at("/invite/"+raw)))
 	return "", false, nil
 }
 

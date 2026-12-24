@@ -50,6 +50,11 @@ func (l *Limits) Allowance() store.Allowance {
 	if !ok {
 		return store.Allowance{}
 	}
+	return l.allows(may)
+}
+
+// allows is the Allowance of what is in force.
+func (l *Limits) allows(may plan.InForce) store.Allowance {
 	return store.Allow(l.now(), may.Messages, may.Messages, may.HeldDays)
 }
 
@@ -67,11 +72,7 @@ func (l *Limits) Counted() {
 	month := plan.Month(l.now())
 	l.copies.Later(l.work, "count", month, struct{}{}, nil, func(take func() struct{}) {
 		take() // before the tally is read: what is counted from here on has a copy of its own
-		t, err := l.store.Tally(month)
-		if err == nil {
-			err = l.main.CopyTally(l.id, month, service.Tally{Accepted: t.Accepted, Held: t.Held})
-		}
-		if err != nil {
+		if err := l.copyTally(month); err != nil {
 			log.Printf("organization %s: copy the count of %s: %v", l.id, month, err)
 		}
 	})
@@ -105,4 +106,13 @@ func (l *Limits) Delete(id string, remove func() error) error {
 		log.Printf("organization %s: %s was deleted, and its address could not be noted: %v", l.id, id, err)
 	}
 	return nil
+}
+
+// copyTally copies the organization's own tally of a month to the main database.
+func (l *Limits) copyTally(month string) error {
+	t, err := l.store.Tally(month)
+	if err != nil {
+		return err
+	}
+	return l.main.CopyTally(l.id, month, service.Tally{Accepted: t.Accepted, Held: t.Held})
 }

@@ -238,11 +238,9 @@ func TestEachIsDoneWithEveryOrganization(t *testing.T) { // ORG-AC30, E14, E12
 	var seen []string
 	err := w.Each(context.Background(), func(o *orgs.Org) error {
 		seen = append(seen, o.ID)
-		// No other is being closed but the one that made room for this.
-		if open, _ := w.Count(); open > 3 {
-			t.Errorf("E12 while each is asked %d are open, want 2 at most and one that is being closed", open)
+		if open, _ := w.Count(); open > 2 {
+			t.Errorf("E12 while each is asked %d are open, want 2 at most", open)
 		}
-		w.comesDownTo("while each is asked", 2)
 		if o.ID == "acme" {
 			return mine
 		}

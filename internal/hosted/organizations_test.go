@@ -377,6 +377,11 @@ func TestTheMembersAndTheirInvites(t *testing.T) { // ORG-AC10 to ORG-AC15
 	o.later(5 * time.Hour)
 	o.then(o.at("/members/invite"), url.Values{"email": {"kim@people.example"}, "role": {"member"}}, 303)
 	o.then(o.at("/members"), nil, 200, "The email to kim@people.example could not be sent.")
+	// So is one that breaks as it is sent.
+	o.then(o.at("/members/invites/"+o.waiting("kim@people.example")+"/back"), nothing, 303)
+	o.mail.refuses, o.mail.breaks = false, true
+	o.then(o.at("/members/invite"), url.Values{"email": {"lee@people.example"}, "role": {"member"}}, 303)
+	o.then(o.at("/members"), nil, 200, "The email to lee@people.example could not be sent.")
 }
 
 func TestAnInviteOfSomebodyNew(t *testing.T) { // ORG-AC10, ORG-AC11

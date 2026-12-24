@@ -8,6 +8,7 @@ import (
 	"log"
 	"net/netip"
 	"strings"
+	"sync"
 
 	"github.com/barancezayirli/formward/internal/access"
 	"github.com/barancezayirli/formward/internal/plan"
@@ -312,22 +313,28 @@ func (s *Server) toSubmission(sub store.Submission, formName string) submissionO
 	}
 }
 
-// reasons are why a message was held or marked, as whoever made the calling token may read
-// it. It is the one way the tools read them.
-func (s *Server) reasons(req *mcp.CallToolRequest, id string) ([]store.SpamSignal, error) {
-	signals, err := s.store.SubmissionSignals(id)
-	if err != nil || s.opts.Marks == nil {
-		return signals, err
+// reasonsOf reads why messages were held or marked, as whoever made the calling token may
+// read it. Whose marks they may read is asked once a call, however many are read. It is the
+// one way the tools read the reasons.
+func (s *Server) reasonsOf(req *mcp.CallToolRequest) func(id string) ([]store.SpamSignal, error) {
+	marks := sync.OnceValues(func() (store.Marks, error) {
+		var userID string
+		if req != nil && req.Extra != nil && req.Extra.TokenInfo != nil {
+			userID = req.Extra.TokenInfo.UserID
+		}
+		return s.opts.Marks(userID)
+	})
+	return func(id string) ([]store.SpamSignal, error) {
+		signals, err := s.store.SubmissionSignals(id)
+		if err != nil || s.opts.Marks == nil {
+			return signals, err
+		}
+		of, err := marks()
+		if err != nil {
+			return nil, err
+		}
+		return store.MarksFor(signals, of), nil
 	}
-	var userID string
-	if req != nil && req.Extra != nil && req.Extra.TokenInfo != nil {
-		userID = req.Extra.TokenInfo.UserID
-	}
-	of, err := s.opts.Marks(userID)
-	if err != nil {
-		return nil, err
-	}
-	return store.MarksFor(signals, of), nil
 }
 
 // toSignals renders a submission's spam breakdown, redacting the matched text.
@@ -754,7 +761,7 @@ func (s *Server) registerReadTools(srv *mcp.Server) {
 		if err != nil {
 			return nil, getSubmissionOut{}, err
 		}
-		signals, err := s.reasons(req, sub.ID)
+		signals, err := s.reasonsOf(req)(sub.ID)
 		if err != nil {
 			return nil, getSubmissionOut{}, fmt.Errorf("reading the spam breakdown: %w", err)
 		}
@@ -1292,9 +1299,10 @@ func addListQuarantine[T any](s *Server, srv *mcp.Server, said func(store.Submis
 			return nil, quarantineOut[T]{}, err
 		}
 
+		reasons := s.reasonsOf(req)
 		out := quarantineOut[T]{Total: total, Submissions: make([]T, 0, len(subs))}
 		for _, sub := range subs {
-			signals, err := s.reasons(req, sub.ID)
+			signals, err := reasons(sub.ID)
 			if err != nil {
 				// Reported rather than logged and skipped: a breakdown that
 				// silently comes back empty is indistinguishable from a

@@ -17,6 +17,7 @@ import (
 	"github.com/barancezayirli/formward/internal/access"
 	"github.com/barancezayirli/formward/internal/astcheck"
 	"github.com/barancezayirli/formward/internal/dbfail"
+	"github.com/barancezayirli/formward/internal/orgs"
 	"github.com/barancezayirli/formward/internal/service"
 	"github.com/barancezayirli/formward/internal/store"
 	"github.com/barancezayirli/formward/testdata/upgrade/support"
@@ -33,11 +34,35 @@ func soonAnswered(t *testing.T, what string, ask func() answer) answer {
 // settled waits until what was begun in the background is done.
 func (h *hosted) settled() {
 	h.t.Helper()
-	ctx, done := context.WithTimeout(context.Background(), 20*time.Second)
+	ctx, done := context.WithTimeout(context.Background(), support.Hangs)
 	defer done()
 	if left := h.work.Wait(ctx); len(left) > 0 {
-		h.t.Fatalf("after 20 seconds these are under way: %v", left)
+		h.t.Fatalf("after %v these are under way: %v", support.Hangs, left)
 	}
+}
+
+// databaseNoted waits until the main database keeps that an organization's own is there: that is
+// written once, beside the first page of it.
+func (h *hosted) databaseNoted(id string) {
+	h.t.Helper()
+	if err := support.Until("the note that the database of "+id+" is there", func() (bool, string, error) {
+		one, err := h.main.Organization(id)
+		return !one.DatabaseToMake, "not noted", err
+	}); err != nil {
+		h.t.Fatal(err)
+	}
+}
+
+// sendsNoMore ends the sender of an organization that is open: every few seconds it reads in the
+// main database whether an email is noted, and whoever counts what a page asks there counts that.
+func (h *hosted) sendsNoMore(id string) {
+	h.t.Helper()
+	ctx, done := context.WithTimeout(context.Background(), support.Hangs)
+	defer done()
+	if err := h.orgs.Use(ctx, id, func(o *orgs.Org) error { o.Work.Stop(); return nil }); err != nil {
+		h.t.Fatal(err)
+	}
+	h.settled()
 }
 
 // usedLast waits until the main database keeps an organization as the one somebody used last.

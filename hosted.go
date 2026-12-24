@@ -4,12 +4,14 @@ import (
 	"cmp"
 	"context"
 	"errors"
+	"fmt"
 	"html/template"
 	"log"
 	"net/http"
 	"net/url"
 	"slices"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/barancezayirli/formward/internal/access"
@@ -93,6 +95,13 @@ func serveHosted(cfg config.Config) {
 			log.Printf("closing the databases: %v", err)
 		}
 	}()
+	var files syscall.Rlimit
+	if err := syscall.Getrlimit(syscall.RLIMIT_NOFILE, &files); err != nil {
+		log.Printf("how many files may be open: %v", err)
+	} else if said := fewFiles(uint64(files.Cur), orgs.Usual.Most); said != "" {
+		log.Print(said)
+	}
+	d.behind.Start()
 	listenAndServe(cfg.ListenAddr, d, work, stopping, cutSending)
 }
 
@@ -143,7 +152,8 @@ type hostedDeps struct {
 // door answers for the whole service.
 type door struct {
 	http.Handler
-	orgs *orgs.Orgs
+	orgs   *orgs.Orgs
+	behind *ofservice.Background // what goes on when nobody asks; serveHosted starts it
 }
 
 // hosting is what the door answers with.
@@ -162,6 +172,8 @@ type hosting struct {
 	made *handler.MadeTokens
 	// webhook is the one sender of every organization, behind the guard.
 	webhook handler.WebhookSender
+	// behind is what the service does when nobody asks.
+	behind *ofservice.Background
 }
 
 // noCounts fills the sidebar of a page that has none.
@@ -172,6 +184,8 @@ func (noCounts) NavCounts(access.FormScope) (store.NavCounts, error) { return st
 // newDoor opens no organization yet, and doesn't listen.
 func newDoor(d hostedDeps) *door {
 	d.main.Work = d.work
+	// What visitors and members type is theirs: the log of the service has none of it.
+	d.work.HideWords()
 	limit := func(burst, perMinute int) *ratelimit.Limiter {
 		l := ratelimit.NewLimiter(burst, perMinute, time.Now)
 		l.StartCleanup(d.work, 10*time.Minute, 30*time.Minute)
@@ -209,8 +223,21 @@ func newDoor(d hostedDeps) *door {
 	}
 	h.orgs = orgs.New(orgs.Options{Dir: d.cfg.Hosted.Dir, Limits: d.limits, Now: d.now, Work: d.work, IDs: h.ids, Ready: h.ready,
 		ToMake: h.toMake, Made: d.main.DatabaseMadeLater})
+	h.behind = ofservice.NewBackground(ofservice.BackgroundOptions{Main: d.main, Orgs: h.orgs, Work: d.work, Now: d.now,
+		Webhook: h.webhook,
+		// Who left is off the forms at once, and at night where that failed or was cut off.
+		Nightly: []ofservice.Nightly{{Name: "who left", Do: func(_ context.Context, o *orgs.Org) error {
+			return ofservice.SettleLeavers(d.main, o.ID, o.Store)
+		}}},
+		Emails: func(organization string) ofservice.Emails {
+			root, ok := urlsafe.Root(organization)
+			if m := newMailer(d.cfg, d.sending, root); ok && m != nil {
+				return m
+			}
+			return nil
+		}})
 
-	r := newRouter(func(ctx context.Context) error {
+	r := newRouterFor(d.work, func(ctx context.Context) error {
 		if d.work.Stopped() {
 			return errStopping
 		}
@@ -239,7 +266,7 @@ func newDoor(d hostedDeps) *door {
 		r.Use(h.members)
 		appRoutes(r, h.gate(h.notThere), pageHandlers{}, true)
 	})
-	return &door{Handler: r, orgs: h.orgs}
+	return &door{Handler: r, orgs: h.orgs, behind: h.behind}
 }
 
 func (h *hosting) ids() ([]string, error) {
@@ -287,7 +314,9 @@ func (h *hosting) ready(o *orgs.Org) error {
 	if m := newMailer(cfg, h.sending, root); m != nil {
 		d.mailer, d.sendMailer = m, m
 	}
-	d.worker = startWorker(cfg, o.Store, o.Work, d.sendMailer)
+	worker := newWorker(cfg, o.Store, o.Work, d.sendMailer)
+	h.behind.StartSender(o, worker)
+	d.worker, d.waitlists = worker, h.behind.Waitlists(o.ID, o.Store)
 	o.Serves = routes(d)
 	return nil
 }
@@ -511,7 +540,10 @@ func (h *hosting) agents() http.HandlerFunc {
 			id, _, err := h.main.OrganizationOfToken(f[1])
 			switch {
 			case err == nil:
-				h.serve(w, r, id, func() { http.Error(w, errTokensUnread.Error(), http.StatusInternalServerError) })
+				h.serve(w, r, id, func() {
+					w.Header().Set("Retry-After", "30")
+					http.Error(w, errTokensUnread.Error(), http.StatusServiceUnavailable)
+				})
 				return
 			case !errors.Is(err, service.ErrNotFound):
 				log.Printf("mcp: verifying a token: %v", err)
@@ -658,4 +690,14 @@ func (h *hosting) choices(userID string) ([]handler.Choice, error) {
 		return cmp.Or(strings.Compare(strings.ToLower(a.Name), strings.ToLower(b.Name)), strings.Compare(a.ID, b.ID))
 	})
 	return all, nil
+}
+
+// fewFiles is the line of the log for a limit of open files that is too low.
+func fewFiles(files uint64, most int) string {
+	// Design E12: under 3,500 open files with 500 organizations open.
+	need := uint64(most) * 7
+	if files >= need {
+		return ""
+	}
+	return fmt.Sprintf("this program may have %d files open, too few for %d organizations at once: allow %d", files, most, need)
 }

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/json"
 	"fmt"
@@ -13,7 +14,9 @@ import (
 	"testing"
 
 	"github.com/barancezayirli/formward/internal/auth"
+	"github.com/barancezayirli/formward/internal/config"
 	"github.com/barancezayirli/formward/internal/store"
+	"github.com/barancezayirli/formward/internal/underway"
 	"github.com/barancezayirli/formward/testdata/upgrade/support"
 )
 
@@ -86,6 +89,67 @@ func TestVisitorsAreAnsweredAsBefore(t *testing.T) { // GRD-AC4, GRD-R4, GRD-AC3
 		// Once in the old version, once here.
 		if got := value(t, openRead(t, after), "SELECT hits FROM filter_rules WHERE value = ?", blocked[version]); got != "2" {
 			t.Errorf("GRD-AC3 the rule that blocks a sender counts %s messages, want 2", got)
+		}
+	})
+}
+
+// TestNoOldMessageIsToldAnew: an old version kept of a message whether its email went, and
+// nothing of the chat. Whoever marks one as spam and gives it back sends nothing about one
+// that was told of, and tells once, each way, of one that was not, however often that is done.
+func TestNoOldMessageIsToldAnew(t *testing.T) { // GRD-R3, GRD-AC23, ORG-AC20
+	t.Parallel()
+	eachOld(t, func(t *testing.T, _ string, _ *oldInstall, _, after string) {
+		mails, chats, work := make(mailbox, 500), make(mailbox, 500), new(underway.Work)
+		r, s := routerWith(t, serverDeps{cfg: config.Config{DBPath: after, BaseURL: oldAddress}, mailer: mails, webhook: chats, work: work})
+		// By now every form tells both ways, so that none is quiet for want of an address.
+		if _, err := s.DB().Exec("UPDATE forms SET email_to = 'owner@example.com', webhook_url = 'https://hooks.example.com/x', webhook_format = 'slack'"); err != nil {
+			t.Fatal(err)
+		}
+		var ids, untold []string
+		states := map[string]int{}
+		if err := support.Each(s.DB(), "SELECT id, is_held, notified FROM submissions", func(row []string) error {
+			ids = append(ids, row[0])
+			if row[2] == "0" {
+				untold = append(untold, row[0])
+			}
+			states["held "+row[1]+", told "+row[2]]++
+			return nil
+		}); err != nil {
+			t.Fatal(err)
+		}
+		if states["held 0, told 1"] == 0 || states["held 1, told 0"] == 0 {
+			t.Fatalf("the old messages are %v, want some that were told of and some that are held", states)
+		}
+		slices.Sort(untold)
+		owner := as(t, r, s, "admin")
+		told := map[string][]string{}
+		for range 3 {
+			for _, id := range ids {
+				if value(t, s.DB(), "SELECT is_held FROM submissions WHERE id = ?", id) == "0" {
+					if _, err := s.HoldByHand(id, "admin", store.NoLimit()); err != nil {
+						t.Fatal(err)
+					}
+				}
+			}
+			must(t, owner.post("/admin/quarantine/picked", url.Values{"do": {"restore"}, "ids": ids}), http.StatusSeeOther)
+			if held := value(t, s.DB(), "SELECT count(*) FROM submissions WHERE is_held <> 0"); held != "0" {
+				t.Fatalf("%s of %d are still held", held, len(ids))
+			}
+			ctx, done := context.WithTimeout(context.Background(), support.Hangs)
+			left := work.Wait(ctx)
+			done()
+			if len(left) > 0 {
+				t.Fatalf("after %v these are under way: %v", support.Hangs, left)
+			}
+			for way, box := range map[string]mailbox{"email": mails, "chat": chats} {
+				for len(box) > 0 {
+					told[way] = append(told[way], <-box)
+				}
+				slices.Sort(told[way])
+				if !slices.Equal(told[way], untold) {
+					t.Errorf("GRD-R3 %s, of messages that are %v: told of were\n%q\nwant each of these once\n%q", way, states, told[way], untold)
+				}
+			}
 		}
 	})
 }

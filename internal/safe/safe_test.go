@@ -1,6 +1,7 @@
 package safe
 
 import (
+	"errors"
 	"fmt"
 	"strings"
 	"sync"
@@ -96,5 +97,41 @@ func TestDoPropagatesRuntimeErrors(t *testing.T) {
 
 	if !strings.Contains(got, "nil map") {
 		t.Errorf("log %q does not describe the runtime error", got)
+	}
+}
+
+func TestErrorGivesAPanicAsOne(t *testing.T) { // ORG-AC23
+	t.Parallel()
+	said := errors.New("zz-said")
+	if err := Error(func() error { return said }); err != said {
+		t.Errorf("it gives %v, want the error of what was called", err)
+	}
+	if err := Error(func() error { panic("zz-broke") }); err == nil || !strings.Contains(err.Error(), "zz-broke") {
+		t.Errorf("a panic is given as %v", err)
+	}
+}
+
+func whereItBroke() { panic("zz-broke") }
+
+func TestAPanicSaysWhereItWas(t *testing.T) { // ORG-AC23, E14
+	t.Parallel()
+	var p *Panic
+	if err := Error(func() error { whereItBroke(); return nil }); !errors.As(err, &p) {
+		t.Fatalf("a panic is given as %v, want a *Panic", err)
+	}
+	if p.Value != "zz-broke" || !strings.Contains(string(p.Stack), "whereItBroke") {
+		t.Errorf("it says %v, at:\n%s", p.Value, p.Stack)
+	}
+}
+
+// The words of a panic can be what somebody typed, so hidden gives only its type.
+func TestAPanicHidesItsWordsWhenAsked(t *testing.T) { // ORG-AC23
+	t.Parallel()
+	p := &Panic{Value: errors.New("zz-typed@example.com")}
+	if got := p.Words(true); got != "*errors.errorString" {
+		t.Errorf("hidden, it says %q, want only the type", got)
+	}
+	if got := p.Words(false); got != "zz-typed@example.com" {
+		t.Errorf("not hidden, it says %q, want the words", got)
 	}
 }

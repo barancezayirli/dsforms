@@ -588,6 +588,7 @@ func TestLookingAgainWritesNothing(t *testing.T) { // ORG-R2, E15
 	mia := h.as(h.mia, h.box)
 	must(t, mia.get(mia.root+"/admin/forms"), http.StatusOK)
 	h.usedLast(h.mia, h.box)
+	h.databaseNoted(h.box)
 	beside := openShared(t, h.dir+"/service.db")
 	version := func() (n int) {
 		t.Helper()
