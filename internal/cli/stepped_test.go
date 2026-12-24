@@ -95,13 +95,15 @@ func begins(t *testing.T, args ...string) *process {
 	return p
 }
 
-// awaits returns when the process has ended, or, asked for that, was halted.
+// awaits returns when the process has ended, or as soon as the options of wait4 say.
 func (p *process) awaits(options int) {
 	p.t.Helper()
 	for !p.ended {
 		var is syscall.WaitStatus
-		_, err := syscall.Wait4(p.pid, &is, options, nil)
+		pid, err := syscall.Wait4(p.pid, &is, options, nil)
 		switch {
+		case err == nil && pid == 0: // it goes on, and nobody wants to wait
+			return
 		case errors.Is(err, syscall.EINTR):
 			continue
 		case err != nil:
@@ -110,6 +112,16 @@ func (p *process) awaits(options int) {
 			return
 		}
 		p.ended, p.code = true, is.ExitStatus()
+	}
+}
+
+// endsSoon waits until it has ended, or for a short while: where it waits for somebody the test
+// keeps from going on, it ends later. Which of the two it is changes nothing of what is asked
+// of either then.
+func (p *process) endsSoon(within time.Duration) {
+	p.t.Helper()
+	for over := time.Now().Add(within); !p.ended && time.Now().Before(over); time.Sleep(time.Millisecond) {
+		p.awaits(syscall.WNOHANG)
 	}
 }
 

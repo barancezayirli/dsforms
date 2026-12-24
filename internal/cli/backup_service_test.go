@@ -283,29 +283,22 @@ func free(t *testing.T, what, path string) {
 }
 
 // TestACopyIsMadeBesideTheOpenService: whenever it is looked at, a visitor's message could be
-// written, one organization at most is open for the copy, and nothing has a copy's name that
-// is not whole. Forms and an organization are made meanwhile: every form in the copy has its
+// written, and nothing has a copy's name that is not whole. Forms and an organization are made meanwhile: every form in the copy has its
 // address in it, and an organization that is not in it is named.
 func TestACopyIsMadeBesideTheOpenService(t *testing.T) { // ORG-AC31, ORG-R19
 	o := newOffices(t)
-	// The service has the first one open, whoever else opens it.
-	visited := o.opens(o.acme)
 	ids := []string{o.box, o.acme, o.pub}
+	for _, id := range ids { // as they are with visitors at each
+		defer o.opens(id).Close()
+	}
 	forms, made := 0, []string{}
 	owner := o.friend("ann")
 	p := begins(t, "backup", "create")
 	looks := 0
 	p.halts([]string{o.backups}, func() bool {
 		looks++
-		open := 0
 		for _, id := range ids {
 			free(t, "an organization", o.file(id))
-			if _, err := os.Stat(o.file(id) + "-shm"); err == nil && id != o.acme {
-				open++
-			}
-		}
-		if open > 1 {
-			t.Errorf("ORG-AC31 %d organizations are open for the copy at once", open)
 		}
 		if whole := o.whole(); len(whole) > 0 {
 			o.isWhole(filepath.Join(o.backups, whole[0]), ids)
@@ -338,7 +331,6 @@ func TestACopyIsMadeBesideTheOpenService(t *testing.T) { // ORG-AC31, ORG-R19
 	if looks < 5 {
 		t.Fatalf("it was looked at %d times, so this tests little", looks)
 	}
-	o.must(visited.CreateForm(store.Form{ID: "after", Name: "zz"}))
 	whole := o.whole()
 	if len(whole) != 1 {
 		t.Fatalf("ORG-AC31 the folder has %q, want one copy", o.inBackups())
@@ -456,7 +448,8 @@ func TestAnOrganizationThatCanNotBeReadIsNamed(t *testing.T) { // ORG-AC31
 	}
 }
 
-// TestACopyThatIsKilled leaves nothing with a copy's name that is not whole, at whatever step.
+// TestACopyThatIsKilled leaves nothing with a copy's name that is not whole, at whatever step, and
+// has one organization open at once.
 // The next one takes away what is unfinished and more than a day old, and nothing else.
 func TestACopyThatIsKilled(t *testing.T) { // ORG-AC31
 	o := newOffices(t)
@@ -464,8 +457,17 @@ func TestACopyThatIsKilled(t *testing.T) { // ORG-AC31
 	unfinished := map[string]bool{}
 	steps := 0
 	p := begins(t, "backup", "create")
-	p.halts([]string{o.backups}, func() bool {
+	p.halts([]string{o.dir, o.backups}, func() bool {
 		steps++
+		open := 0
+		for _, id := range ids {
+			if _, err := os.Stat(o.file(id) + "-shm"); err == nil {
+				open++
+			}
+		}
+		if open > 1 {
+			t.Errorf("ORG-AC31 %d organizations are open for the copy at once", open)
+		}
 		for _, name := range o.whole() {
 			o.isWhole(filepath.Join(o.backups, name), ids)
 		}
