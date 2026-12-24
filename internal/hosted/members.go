@@ -76,29 +76,29 @@ func ownersSent(all []service.Membership, one service.Invite) bool {
 func (o *Organization) Members(w http.ResponseWriter, r *http.Request) {
 	organization, err := o.Main.Organization(o.ID)
 	if err != nil {
-		o.broke(w, err)
+		o.Broke(w, err)
 		return
 	}
 	all, me, _, err := o.people(r)
 	if err != nil {
-		o.broke(w, err)
+		o.Broke(w, err)
 		return
 	}
 	invites, err := o.Main.Invites(o.ID)
 	if err != nil {
-		o.broke(w, err)
+		o.Broke(w, err)
 		return
 	}
 	slices.SortStableFunc(all, inOrder)
 	box, err := o.noPlace(r)
 	if err != nil {
-		o.broke(w, err)
+		o.Broke(w, err)
 		return
 	}
 	owner := o.Can(r, roles.Owners)
 	d := handler.MembersData{PageData: o.Shell(w, r, "Members", "members"), Name: organization.Name, Box: box, Full: box != nil,
 		Alone: len(all) == 1 && len(invites) == 0}
-	for _, role := range []service.Role{service.Owner, service.Admin, service.Member} {
+	for _, role := range roles.All {
 		d.Facts = append(d.Facts, handler.RoleFact{Role: saysOf[role].title, Can: saysOf[role].can})
 	}
 	for _, one := range all {
@@ -107,7 +107,7 @@ func (o *Organization) Members(w http.ResponseWriter, r *http.Request) {
 		if !row.You && mayChange(owner, one) {
 			names, err := o.telling(one.UserID)
 			if err != nil {
-				o.broke(w, err)
+				o.Broke(w, err)
 				return
 			}
 			row.Remove = true
@@ -143,7 +143,7 @@ func removing(organization, email string, names []string) handler.Question {
 
 // choices is the roles that somebody may give, in the order of "What each role can do".
 func choices(owner bool, picked service.Role) []handler.Option {
-	offered := []service.Role{service.Owner, service.Admin, service.Member}
+	offered := roles.All
 	if !owner {
 		offered = offered[1:]
 	}
@@ -170,7 +170,7 @@ func (o *Organization) InvitePage(w http.ResponseWriter, r *http.Request) {
 func (o *Organization) invitePage(w http.ResponseWriter, r *http.Request, f inviteForm) {
 	box, err := o.noPlace(r)
 	if err != nil {
-		o.broke(w, err)
+		o.Broke(w, err)
 		return
 	}
 	o.Render(w, "members_invite.html", handler.InviteFormData{PageData: o.Shell(w, r, "Members", "members"), Box: box, Full: box != nil,
@@ -211,10 +211,10 @@ func (o *Organization) SendInvite(w http.ResponseWriter, r *http.Request) {
 	f := inviteForm{typed: strings.TrimSpace(r.PostFormValue("email")), role: service.Role(r.PostFormValue("role"))}
 	_, _, owners, err := o.people(r)
 	if err != nil {
-		o.broke(w, err)
+		o.Broke(w, err)
 		return
 	}
-	if !slices.Contains([]service.Role{service.Owner, service.Admin, service.Member}, f.role) {
+	if !slices.Contains(roles.All, f.role) {
 		f.wrong = append(f.wrong, handler.Mistake{Field: "role", Text: chooseARole})
 	}
 	address, err := service.ReadEmail(f.typed)
@@ -228,7 +228,7 @@ func (o *Organization) SendInvite(w http.ResponseWriter, r *http.Request) {
 	// Where no place is left nothing is asked of the counts.
 	box, err := o.noPlace(r)
 	if err != nil {
-		o.broke(w, err)
+		o.Broke(w, err)
 		return
 	}
 	if box != nil {
@@ -244,7 +244,7 @@ func (o *Organization) SendInvite(w http.ResponseWriter, r *http.Request) {
 		f.wrong = handler.Mistakes{{Field: "email", Text: notAnEmail}}
 		o.invitePage(w, r, f)
 	case err != nil:
-		o.broke(w, err)
+		o.Broke(w, err)
 	case refused != "" || full:
 		f.refused = refused
 		o.invitePage(w, r, f)
@@ -262,7 +262,7 @@ func (o *Organization) waitingInvite(w http.ResponseWriter, r *http.Request, non
 		invites, err = o.Main.Invites(o.ID)
 	}
 	if err != nil {
-		o.broke(w, err)
+		o.Broke(w, err)
 		return service.Invite{}, nil, false
 	}
 	i := slices.IndexFunc(invites, func(one service.Invite) bool { return one.ID == chi.URLParam(r, "id") })
@@ -288,7 +288,7 @@ func (o *Organization) InviteAgain(w http.ResponseWriter, r *http.Request) {
 	case errors.Is(err, service.ErrAlreadyMember):
 		o.back(w, r, o.Root+"/admin/members", "error", handler.Isolate(one.Email)+" is a member already.")
 	case err != nil:
-		o.broke(w, err)
+		o.Broke(w, err)
 	case refused != "":
 		o.back(w, r, o.Root+"/admin/members", "error", refused)
 	case full:
@@ -318,7 +318,7 @@ func (o *Organization) InviteBack(w http.ResponseWriter, r *http.Request) {
 	case errors.Is(err, service.ErrMayNotInvite):
 		o.memberByNow(w, r)
 	case err != nil:
-		o.broke(w, err)
+		o.Broke(w, err)
 	default:
 		o.takenBack(w, r, " to "+handler.Isolate(one.Email))
 	}
@@ -328,7 +328,7 @@ func (o *Organization) InviteBack(w http.ResponseWriter, r *http.Request) {
 func (o *Organization) member(w http.ResponseWriter, r *http.Request, none http.HandlerFunc) (one service.Membership, owners []string, ok bool) {
 	all, _, owners, err := o.people(r)
 	if err != nil {
-		o.broke(w, err)
+		o.Broke(w, err)
 		return one, nil, false
 	}
 	i := slices.IndexFunc(all, func(m service.Membership) bool { return m.UserID == chi.URLParam(r, "id") })
@@ -351,7 +351,7 @@ func (o *Organization) refusedChange(w http.ResponseWriter, r *http.Request, own
 	case errors.Is(err, service.ErrMayNot):
 		o.memberByNow(w, r)
 	default:
-		o.broke(w, err)
+		o.Broke(w, err)
 	}
 }
 
@@ -359,7 +359,7 @@ func (o *Organization) refusedChange(w http.ResponseWriter, r *http.Request, own
 func (o *Organization) memberByNow(w http.ResponseWriter, r *http.Request) {
 	organization, err := o.Main.Organization(o.ID)
 	if err != nil {
-		o.broke(w, err)
+		o.Broke(w, err)
 		return
 	}
 	o.back(w, r, o.Root+"/admin", "error", handler.NotWithPeople(r.URL.Path, organization.Name))
@@ -407,7 +407,7 @@ func (o *Organization) Remove(w http.ResponseWriter, r *http.Request) {
 	}
 	names, err := o.telling(one.UserID)
 	if err != nil {
-		o.broke(w, err)
+		o.Broke(w, err)
 		return
 	}
 	user, _ := auth.UserFromContext(r.Context())
@@ -422,7 +422,7 @@ func (o *Organization) Remove(w http.ResponseWriter, r *http.Request) {
 		}
 		organization, err := o.Main.Organization(o.ID)
 		if err != nil {
-			o.broke(w, err)
+			o.Broke(w, err)
 			return
 		}
 		o.ask(w, r, "Members", "members", handler.AskData{Question: removing(organization.Name, one.Email, names), Below: "members/" + one.UserID + "/remove", Back: "members"})

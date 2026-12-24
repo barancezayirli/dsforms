@@ -249,8 +249,18 @@ func (h *QuarantineHandler) restoreAll(w http.ResponseWriter, ids []string) {
 	h.tell(w, kind, strings.Join(said, " "))
 }
 
-// KeptTo is the day up to which what waits or is held is kept, in words.
-func KeptTo(until time.Time) string { return until.UTC().Format("January 2") }
+// Day is a day as a sentence has it, "January 2", in UTC.
+func Day(t time.Time) string { return t.UTC().Format(day) }
+
+// DaySince is Day with its year, where that is not the year it is now.
+func DaySince(t, now time.Time) string {
+	if t.UTC().Year() == now.UTC().Year() {
+		return Day(t)
+	}
+	return t.UTC().Format(day + ", 2006")
+}
+
+const day = "January 2"
 
 // noneHeld says that none of the messages asked about is held any more.
 func noneHeld(asked int) string {

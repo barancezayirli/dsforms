@@ -12,6 +12,7 @@ import (
 	"github.com/barancezayirli/formward/internal/auth"
 	"github.com/barancezayirli/formward/internal/plan"
 	"github.com/barancezayirli/formward/internal/roles"
+	"github.com/barancezayirli/formward/internal/sqlfile"
 	"github.com/barancezayirli/formward/internal/store"
 )
 
@@ -247,7 +248,7 @@ func TestSeveralThingsAreListedInASentence(t *testing.T) { // ORG-AC11, ORG-AC17
 	t.Parallel()
 	all := []string{"5 forms", "3 users", "no agents"}
 	for n, want := range []string{"", "5 forms", "5 forms and 3 users", "5 forms, 3 users and no agents"} {
-		if got := Listed(all[:n]); got != want {
+		if got := sqlfile.List(all[:n]); got != want {
 			t.Errorf("ORG-AC17 %d things are listed as %q, want %q", n, got, want)
 		}
 	}

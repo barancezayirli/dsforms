@@ -333,6 +333,12 @@ func TestWhatIsCountedIsSwept(t *testing.T) { // ORG-AC7
 					if n != nil && isLimit(n) {
 						limits++
 					}
+					// Running is swept by the one that makes it, and is a limit all the same.
+					if sel, ok := n.(*ast.SelectorExpr); ok && sel.Sel.Name == "Running" {
+						if pkg, ok := sel.X.(*ast.Ident); ok && from[pkg.Name] {
+							made++
+						}
+					}
 					switch n := n.(type) {
 					case *ast.AssignStmt:
 						for i, right := range n.Rhs {

@@ -458,10 +458,13 @@ func (b *Base) broke(w http.ResponseWriter, err error) {
 	status, words := http.StatusInternalServerError, "internal error"
 	if dbconn.Busy(err) {
 		status, words = http.StatusServiceUnavailable, "busy, try again"
-		w.Header().Set("Retry-After", "30")
+		w.Header().Set("Retry-After", auth.RetryAfter)
 	}
 	ErrorPage(w, b.Templates, "500.html", status, words, b.AssetVer, b.Root)
 }
+
+// Broke is broke, for the pages of the hosted service.
+func (b *Base) Broke(w http.ResponseWriter, err error) { b.broke(w, err) }
 
 // send makes one template of a page's file and sends it, whole or not at all.
 // Every page and every piece for the side panel goes through here.

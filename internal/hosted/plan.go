@@ -10,6 +10,7 @@ import (
 	"github.com/barancezayirli/formward/internal/plan"
 	"github.com/barancezayirli/formward/internal/roles"
 	"github.com/barancezayirli/formward/internal/sender"
+	"github.com/barancezayirli/formward/internal/sqlfile"
 )
 
 // What stands for a number that can't be read.
@@ -20,12 +21,12 @@ const unread = "—"
 func (o *Organization) Plan(w http.ResponseWriter, r *http.Request) {
 	organization, err := o.Main.Organization(o.ID)
 	if err != nil {
-		o.broke(w, err)
+		o.Broke(w, err)
 		return
 	}
 	may, err := o.Main.InForce(o.ID)
 	if err != nil {
-		o.broke(w, err)
+		o.Broke(w, err)
 		return
 	}
 	now := o.Base.Plan.Now()
@@ -47,7 +48,7 @@ func (o *Organization) Plan(w http.ResponseWriter, r *http.Request) {
 	d.Mail, d.Whom = asking.Mail(), asking.Whom()
 
 	messages := handler.PlanRow{Label: "Submissions this month", Says: unread,
-		Note: "Counts start again on " + plan.NextMonth(now).Format("January 2") + "."}
+		Note: "Counts start again on " + handler.Day(plan.NextMonth(now)) + "."}
 	tally, err := o.Store.Tally(plan.Month(now))
 	room := may.Room(plan.Messages, plan.Usage{Messages: tally.Accepted})
 	if !missing("the messages of the month", err) {
@@ -103,11 +104,7 @@ func (o *Organization) Plan(w http.ResponseWriter, r *http.Request) {
 		d.Has += ", with extras"
 	}
 	if changed := changes(may.Plan, agreed); len(changed) > 0 {
-		layout := "January 2"
-		if last.Year() != now.UTC().Year() {
-			layout = "January 2, 2006"
-		}
-		d.Agreed = "You have " + handler.Listed(changed) + ", agreed with us until " + last.Format(layout) + "."
+		d.Agreed = "You have " + sqlfile.List(changed) + ", agreed with us until " + handler.DaySince(last, now) + "."
 	}
 	o.Render(w, "plan.html", d)
 }

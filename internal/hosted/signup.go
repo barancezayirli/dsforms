@@ -95,6 +95,17 @@ const notAnEmail = "This is not an email address."
 
 const acceptTheTerms = "Accept the terms to go on."
 
+// accountMistakes is what is wrong with the password and the tick of one who asks for an account.
+func accountMistakes(password string, ticked bool) (wrong handler.Mistakes) {
+	if problem := handler.PasswordProblem(password); problem != "" {
+		wrong = append(wrong, handler.Mistake{Field: "password", Text: problem})
+	}
+	if !ticked {
+		wrong = append(wrong, handler.Mistake{Field: "terms", Text: acceptTheTerms})
+	}
+	return wrong
+}
+
 // couldNotBeSent follows the address of an email that did not go out.
 const couldNotBeSent = " could not be sent. Try again in a moment."
 
@@ -111,12 +122,7 @@ func (a *Accounts) createAccount(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		data.Mistakes = append(data.Mistakes, handler.Mistake{Field: "email", Text: notAnEmail})
 	}
-	if problem := handler.PasswordProblem(password); problem != "" {
-		data.Mistakes = append(data.Mistakes, handler.Mistake{Field: "password", Text: problem})
-	}
-	if !data.Ticked {
-		data.Mistakes = append(data.Mistakes, handler.Mistake{Field: "terms", Text: acceptTheTerms})
-	}
+	data.Mistakes = append(data.Mistakes, accountMistakes(password, data.Ticked)...)
 	if len(data.Mistakes) > 0 {
 		a.page(w, "signup.html", http.StatusOK, data)
 		return

@@ -1,7 +1,6 @@
 package main
 
 import (
-	"context"
 	"html/template"
 	"log"
 	"net/http"
@@ -179,8 +178,7 @@ func routes(d serverDeps) *chi.Mux {
 		Work:             d.work,
 	}
 
-	limiter := ratelimit.NewLimiter(d.cfg.RateBurst, d.cfg.RatePerMinute, time.Now)
-	limiter.StartCleanup(d.work, 10*time.Minute, 30*time.Minute)
+	limiter := ratelimit.Running(d.cfg.RateBurst, d.cfg.RatePerMinute, time.Now, d.work)
 
 	loginGuard := ratelimit.NewLoginGuard(handler.SignInTries, handler.SignInLockout, time.Now)
 	loginGuard.StartCleanup(d.work, 30*time.Minute, 30*time.Minute)
@@ -309,38 +307,14 @@ func routes(d serverDeps) *chi.Mux {
 		log.Printf("quarantine digest disabled: DIGEST_TO is set but SMTP is not configured")
 	}
 
-	r := newRouterFor(d.work, func(ctx context.Context) error {
-		if d.work.Stopped() {
-			return errStopping
-		}
-		// A real query, not Ping. Ping proves a connection object exists;
-		// SELECT 1 proves the pool can actually execute, which is the difference
-		// between "the handle is there" and "the handle works".
-		//
-		// Deliberately NOT PRAGMA quick_check, which was the obvious next step
-		// and is the wrong one. quick_check reads the whole database, so it costs
-		// more every probe as the data grows — and, more importantly, corruption
-		// is not something a restart fixes. Failing a liveness probe on it turns
-		// a damaged-but-serving instance into a crash loop, which is strictly
-		// worse than serving errors with the damage in the log.
-		var ok int
-		return d.store.DB().QueryRowContext(ctx, "SELECT 1").Scan(&ok)
-	}, d.templates, d.root)
-	// Every method but POST, which is named after it and so takes its place.
-	handler.Open(r, forVisitors).Handle("/f/{formID}", http.HandlerFunc(visitors.NotAPost))
-	handler.Open(r, forVisitors).Handle("/w/{waitlistID}", http.HandlerFunc(visitors.NotAPost))
-	handler.Open(r.With(limited(limiter, submitHandler.TooMany)), forVisitors).Post("/f/{formID}", submitHandler.Handle)
-	handler.Open(r.With(limited(limiter, waitlistSubmitHandler.TooMany)), forVisitors).Post("/w/{waitlistID}", waitlistSubmitHandler.Handle)
-
-	mountMCP(r, d, public)
-
-	// Embedded CSS, JS and the Inter woff2. Public and unauthenticated: the
-	// login page needs the stylesheet before anyone has a session.
-	handler.Open(r, publicFile).Handle("/static/*", staticHandler(d.member != nil))
-
+	r := newRouterFor(d.work, databaseAnswers(d.work, d.store), d.templates, d.root)
 	success := *adminHandler
 	success.Base = public
-	handler.Open(r, forVisitors).Get("/success", success.Success)
+	limit := func(refuse http.HandlerFunc) chi.Middlewares { return chi.Middlewares{limited(limiter, refuse)} }
+	mountVisitors(r, visitors, posted{limit(submitHandler.TooMany), submitHandler.Handle},
+		posted{limit(waitlistSubmitHandler.TooMany), waitlistSubmitHandler.Handle},
+		staticHandler(d.member != nil), success)
+	mountMCP(r, d, public)
 
 	// The pages of the app, whose addresses start at /admin on an install and
 	// below the root of their organization on hosted. What is above stands

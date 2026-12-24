@@ -210,9 +210,7 @@ func newDoor(d hostedDeps) *door {
 	// What visitors and members type is theirs: the log of the service has none of it.
 	d.work.HideWords()
 	limit := func(burst, perMinute int) *ratelimit.Limiter {
-		l := ratelimit.NewLimiter(burst, perMinute, time.Now)
-		l.StartCleanup(d.work, 10*time.Minute, 30*time.Minute)
-		return l
+		return ratelimit.Running(burst, perMinute, time.Now, d.work)
 	}
 	var root string // the pages of the whole service are below no organization's
 	base := handler.Base{Nav: noCounts{}, SecretKey: d.cfg.SecretKey, BaseURL: d.cfg.BaseURL, Version: version,
@@ -254,9 +252,7 @@ func newDoor(d hostedDeps) *door {
 	if clock == nil {
 		clock = time.Now
 	}
-	tests := ratelimit.NewLimiter(testSendsAMinute, testSendsAMinute, clock)
-	tests.StartCleanup(d.work, 10*time.Minute, 30*time.Minute)
-	h.tests = tests
+	h.tests = ratelimit.Running(testSendsAMinute, testSendsAMinute, clock, d.work)
 	h.orgs = orgs.New(orgs.Options{Dir: d.cfg.Hosted.Dir, Limits: d.limits, Now: d.now, Work: d.work, IDs: h.ids, Ready: h.ready,
 		ToMake: h.toMake, Made: d.main.DatabaseMadeLater})
 	h.behind = ofservice.NewBackground(ofservice.BackgroundOptions{Main: d.main, Orgs: h.orgs, Work: d.work, Now: d.now,
@@ -273,21 +269,11 @@ func newDoor(d hostedDeps) *door {
 			return nil
 		}})
 
-	r := newRouterFor(d.work, func(ctx context.Context) error {
-		if d.work.Stopped() {
-			return errStopping
-		}
-		var ok int
-		return d.main.DB().QueryRowContext(ctx, "SELECT 1").Scan(&ok)
-	}, d.templates, root, handler.CountByPlace, fromItsOwnPages(d.cfg.BaseURL))
-	handler.Open(r, forVisitors).Handle("/f/{formID}", http.HandlerFunc(h.visitors.NotAPost))
-	handler.Open(r, forVisitors).Handle("/w/{waitlistID}", http.HandlerFunc(h.visitors.NotAPost))
-	handler.Open(r, forVisitors).Post("/f/{formID}", h.visitor("formID", false))
-	handler.Open(r, forVisitors).Post("/w/{waitlistID}", h.visitor("waitlistID", true))
-	handler.Open(r, publicFile).Handle("/static/*", staticHandler(true))
+	r := newRouterFor(d.work, databaseAnswers(d.work, d.main), d.templates, root, handler.CountByPlace, fromItsOwnPages(d.cfg.BaseURL))
 	var success handler.AdminHandler
 	success.Base = base
-	handler.Open(r, forVisitors).Get("/success", success.Success)
+	mountVisitors(r, h.visitors, posted{do: h.visitor("formID", false)}, posted{do: h.visitor("waitlistID", true)},
+		staticHandler(true), success)
 	accounts.Routes(r, handler.ReadableForm(d.templates, base.AssetVer, root, readsItsOwnBody(root)))
 	if d.cfg.MCPEnabled {
 		handler.Open(r, agentsAsk).Handle("/mcp", h.agents())
@@ -472,7 +458,7 @@ func (h *hosting) notThere(w http.ResponseWriter, r *http.Request) {
 // trouble is the answer when it can't be told who is asking, or the organization can't
 // be opened.
 func (h *hosting) trouble(w http.ResponseWriter) {
-	w.Header().Set("Retry-After", "30")
+	w.Header().Set("Retry-After", auth.RetryAfter)
 	handler.ErrorPage(w, h.templates, "500.html", http.StatusServiceUnavailable, "Something went wrong", h.signIns.AssetVer, "")
 }
 
@@ -623,7 +609,7 @@ func (h *hosting) agents() http.HandlerFunc {
 				body := follow(r)
 				defer h.keep(r, id, mcpserver.MaxRequestBody)()
 				h.serve(w, r, id, body, func() {
-					w.Header().Set("Retry-After", "30")
+					w.Header().Set("Retry-After", auth.RetryAfter)
 					http.Error(w, errTokensUnread.Error(), http.StatusServiceUnavailable)
 				})
 				return
@@ -642,9 +628,7 @@ func (h *hosting) agents() http.HandlerFunc {
 // apps mounts what apps sign in with. Who is asked about their password is asked at root.
 func (h *hosting) apps(r chi.Router) {
 	limit := func(burst, perMinute int) func(http.Handler) http.Handler {
-		l := ratelimit.NewLimiter(burst, perMinute, time.Now)
-		l.StartCleanup(h.work, 10*time.Minute, 30*time.Minute)
-		return rateLimitMiddleware(l)
+		return rateLimitMiddleware(ratelimit.Running(burst, perMinute, time.Now, h.work))
 	}
 	pages := &handler.OAuthHandler{
 		Base:    h.signIns.Base,
