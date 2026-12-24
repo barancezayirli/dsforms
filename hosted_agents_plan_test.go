@@ -128,9 +128,15 @@ func TestAPlanThatCanNotBeReadLetsNoAgentIn(t *testing.T) { // ORG-AC26, E15
 // asksForMore fails unless a page says that agents are not in the plan, in the one box.
 func (a answer) asksForMore(t *testing.T, owns bool) {
 	t.Helper()
+	a.withoutAgents(t, owns, "Acme%20zz-acme")
+}
+
+// withoutAgents is asksForMore for an organization by its name as an address has it.
+func (a answer) withoutAgents(t *testing.T, owns bool, about string) {
+	t.Helper()
 	box := notice(t, a, notInPlan)
 	box.saysAll(t, "ORG-AC26", "let an agent read, sort and set up your forms.")
-	box.asksUs(t, "ORG-AC26", owns)
+	box.asksAbout(t, "ORG-AC26", owns, about)
 	a.saysNone(t, "ORG-AC26", "See plans", "pgrade")
 }
 

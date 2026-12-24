@@ -46,7 +46,7 @@ var markOf = regexp.MustCompile(`href="#(ph-[a-z0-9-]+)"`)
 func notice(t *testing.T, a answer, words string) answer {
 	t.Helper()
 	for _, at := range noticeAt.FindAllStringIndex(a.body, -1) {
-		if one, _ := block(piece(a, "", a.body[at[0]:]), "the notice", noticeAt); strings.Contains(one.words, words) {
+		if one, _ := block(piece(a, "", a.body[at[0]:]), "the notice", noticeAt); strings.Contains(plainly(one).words, words) {
 			if mark := markOf.FindStringSubmatch(one.body); mark == nil || !strings.Contains(a.body, `id="`+mark[1]+`"`) {
 				t.Errorf("%s has no picture for the mark %q of the notice %q", a.path, mark, words)
 			}

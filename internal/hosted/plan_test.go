@@ -116,7 +116,7 @@ func readable(page string) string {
 
 // row is what the page says is used of one thing, as "2 of 5".
 func (p planPage) row(of string) string {
-	m := regexp.MustCompile(regexp.QuoteMeta(of) + `:? ([\d,]+|—)(?: of ([\d,]+))?(?:\s|$|[.,])`).FindStringSubmatch(p.words)
+	m := regexp.MustCompile(regexp.QuoteMeta(of) + `:? (\d[\d,]*\b|—)(?: of (\d[\d,]*\b))?`).FindStringSubmatch(p.words)
 	if m == nil {
 		return "no row"
 	}

@@ -155,8 +155,9 @@ func TestInTroubleNoPageSpeaksToWhoeverRunsTheService(t *testing.T) { // ORG-R1,
 		_ = ada.get(ada.root + "/admin" + path)
 	}
 	h.settled()
+	all := map[string]bool{}
 	h.in(h.acme, func(s *store.Store) {
-		q, all, missing, wrong := dbfail.Watch(t, s.DB()), map[string]bool{}, 0, 0
+		q, missing, wrong := dbfail.Watch(t, s.DB()), 0, 0
 		for _, path := range paths {
 			for _, from := range []int{1, 2, 3} {
 				var a answer
@@ -179,6 +180,28 @@ func TestInTroubleNoPageSpeaksToWhoeverRunsTheService(t *testing.T) { // ORG-R1,
 			t.Errorf("%d pages said that something is missing and %d that something went wrong, so this looks at little", missing, wrong)
 		}
 	})
+	h.settled()
+	session, wrong := ada.cookie("formward_session"), 0
+	q := dbfail.Watch(t, h.main.DB()) // which the pages of the whole service ask too
+	for _, path := range []string{ada.root + "/admin", ada.root + "/admin/plan", ada.root + "/admin/account", ada.root + "/admin/organization", "/admin", "/admin/organizations/new", "/invite/zz-none", "/reset/zz-none", "/f/zz-acme-f", "/zz-nothing"} {
+		for _, from := range []int{1, 2, 3, 4} {
+			ada.hold("formward_session", session)
+			var a answer
+			q.During(func(at int) bool { return at >= from }, func() { a = ada.get(path); h.settled() })
+			if a.status >= 500 {
+				wrong++
+			}
+			for _, one := range speaksOfTheRunner(shown(a)) {
+				if !all[one] {
+					all[one] = true
+					t.Errorf("%s (%d) says %s", path, a.status, one)
+				}
+			}
+		}
+	}
+	if wrong < 3 {
+		t.Errorf("%d pages said that something went wrong while the main database can't be read, so this looks at little", wrong)
+	}
 }
 
 // TestNoEmailSpeaksToWhoeverRunsTheService: of each kind that goes out.

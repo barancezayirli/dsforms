@@ -25,6 +25,12 @@ import (
 // tells anybody else whom to ask, with no address of ours.
 func (a answer) asksUs(t *testing.T, item string, owns bool) {
 	t.Helper()
+	a.asksAbout(t, item, owns, "Acme%20zz-acme")
+}
+
+// asksAbout is asksUs for an organization by its name as an address has it.
+func (a answer) asksAbout(t *testing.T, item string, owns bool, name string) {
+	t.Helper()
 	a.saysNone(t, item, "See plans", "pgrade")
 	if !owns {
 		plainly(a).saysAll(t, item, "Ask ada@people.example, the owner, for more.")
@@ -33,10 +39,13 @@ func (a answer) asksUs(t *testing.T, item string, owns bool) {
 		}
 		return
 	}
-	if to := a.link(t, askUs); to != "mailto:"+contact+"?subject=Acme%20zz-acme" {
-		t.Errorf("%s %q leads to %q, want an email to %s about \"Acme zz-acme\" and nothing else", item, askUs, to, contact)
+	if to := a.link(t, askUs); to != "mailto:"+contact+"?subject="+name {
+		t.Errorf("%s %q leads to %q, want an email to %s about %s and nothing else", item, askUs, to, contact, name)
 	}
 }
+
+// isThePlan says whether a place of a menu is the plan's page.
+func isThePlan(place string) bool { return strings.HasPrefix(place, "Plan ") }
 
 // everyRole does something as an owner, an admin and a member of Acme, which Mia is in turn.
 // Ada stays its owner beside her.
@@ -59,7 +68,7 @@ func TestThePlanIsForOwnersAndAdmins(t *testing.T) { // ORG-AC17, ORG-AC18, ORG-
 		path := v.root + "/admin/plan"
 		home := v.at("")
 		places, _ := menu(home)
-		if in := slices.Contains(places, "Plan"); in != (role != roles.Member) {
+		if in := slices.ContainsFunc(places, isThePlan); in != (role != roles.Member) {
 			t.Errorf("ORG-AC17 the menu of %s has the plan: %v (%q)", role, in, places)
 		}
 		home.saysNone(t, "ORG-D11", "Agent skills")
@@ -102,7 +111,7 @@ func TestAnInstallHasNoPlan(t *testing.T) { // ORG-AC29
 	aForm(t, s, "f1", "Contact")
 	for _, path := range []string{"/admin", "/admin/forms", "/admin/forms/f1", "/admin/forms/new", "/admin/waitlists", "/admin/quarantine", "/admin/tokens"} {
 		a := must(t, v.get(path), http.StatusOK)
-		if places, _ := menu(a); slices.Contains(places, "Plan") {
+		if places, _ := menu(a); slices.ContainsFunc(places, isThePlan) {
 			t.Errorf("ORG-AC29 the menu of %s has a plan", path)
 		}
 		a.saysNone(t, "ORG-AC29", askUs, "are waiting", "of your plan")
@@ -132,7 +141,7 @@ func TestAFullPlanSaysSoWhereAFormIsMade(t *testing.T) { // ORG-AC18, ORG-R11, O
 		}
 		for _, path := range pages {
 			a := v.at(path)
-			box := notice(t, plainly(a), titles[role == roles.Owner])
+			box := notice(t, a, titles[role == roles.Owner])
 			box.asksUs(t, "ORG-AC18 "+path, role == roles.Owner)
 			if ways := len(hrefs(mainOf(a), "New form")) + strings.Count(a.body, `href="`+v.root+`/admin/forms/new"`); ways > 0 {
 				t.Errorf("ORG-AC18 %s shows %s %d ways to a new form that can only be refused", path, role, ways)
@@ -142,7 +151,7 @@ func TestAFullPlanSaysSoWhereAFormIsMade(t *testing.T) { // ORG-AC18, ORG-R11, O
 			}
 		}
 		if role == roles.Owner {
-			notice(t, plainly(v.at("/forms")), titles[true]).saysAll(t, "ORG-AC18", "The forms you have keep working.")
+			notice(t, v.at("/forms"), titles[true]).saysAll(t, "ORG-AC18", "The forms you have keep working.")
 		}
 	})
 	h.allows(plan.Change{Forms: number(1)})
@@ -388,8 +397,9 @@ func TestTheHiddenPanelSaysHowManyWereHeld(t *testing.T) { // ORG-AC21, ORG-R14,
 	var id string
 	h.in(h.acme, func(s *store.Store) { id = value(t, s.DB(), "SELECT id FROM submissions WHERE unread_text = 1") })
 	h.everyRole(func(role roles.Role, v *visitor) {
-		for where, a := range map[string]answer{"the page": v.at("/quarantine?sel=" + id), "the panel": must(t, opened(v, v.root+"/admin/quarantine?sel="+id), http.StatusOK)} {
-			box := plainly(notice(t, a, hiddenTitle))
+		// The panel alone comes without the pictures, which are those of the page it is put into.
+		for where, box := range map[string]answer{"the page": notice(t, v.at("/quarantine?sel="+id), hiddenTitle), "the panel": must(t, opened(v, v.root+"/admin/quarantine?sel="+id), http.StatusOK)} {
+			box = plainly(box)
 			box.saysAll(t, "limit.release.hidden, "+where, "Acme zz-acme held 2 messages in "+h.now().UTC().Format("January")+".", "14 days", hiddenGoes)
 			box.asksUs(t, "limit.release.hidden, "+where, role == roles.Owner)
 		}
