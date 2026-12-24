@@ -18,7 +18,7 @@ import (
 // only GetForm. Splitting it is a separate change; naming the surface is the
 // precondition for seeing that it wants splitting.
 type AdminStore interface {
-	TellCameIn(formID, waitlistID, userID string, now time.Time) (int, error)
+	TellCameIn(formID, waitlistID, userID string, since func() (time.Time, error), now time.Time) (store.CameIn, error)
 	reasoned
 
 	Waiting(forms access.FormScope) ([]store.WaitingDay, error)

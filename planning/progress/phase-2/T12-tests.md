@@ -15,26 +15,26 @@ Green today, each seen to fail on a broken line: TestAnInstallHasNoPlan, TestNoE
 
 ## For the build
 
-- A page is new in four lists of the program: `handler.Pages`, `pageMarkers`, `populatedPageData` (its data is best a type of package handler, as `MembersData`), `navGroups` ("plan" under System); and the route `may(roles.SeePlan)`.
 - What came in is said once to each person who sees the form. My pick, with no new table: a column on `forms` and `waitlists` with the releases and who was told, written in the write of `ReleaseWaiting`. The tests pin only what a person sees. New columns are in the lists of `internal/store` (schema, kinds, work, failing, waiting reads) and in `columnsSince`: `Test change:` lines.
 - `static/panel.js` asks for the page again behind an open message, with `Sec-Fetch-Dest: empty`: that, a prefetch and HEAD tell nobody.
-- An over-full row differs by more than its colour: the number is bold, as drawn. `Tests: T12` compares the colours in both looks.
 
 ## Settled, unless the owner says otherwise
 
-- One owner is ", the owner,", as drawn; several are ", an owner,"; from the fourth on "a, b, c and 2 more, an owner,".
-- No "Upgrade" anywhere, in the box for agents neither. No number is claimed for a month that was not full or can't be read.
+- One owner is ", the owner,", as drawn; several are ", an owner,"; from the fourth on "a, b, c and 2 more, an owner,". No "Upgrade" anywhere. No number is claimed for a month that was not full or can't be read.
 - Tools have one text for an install and the service, so a tool's words change on an install and its pages' do not.
 - "The mail server said: …" stays: it is why an address of theirs was refused.
 
 ## For later tasks
 
-- T13: `cameIn`, `waitsSince` (Go), `waits` and `cameIn` of a form (browser); a release in pieces is one sentence with the sum.
-- T14: `hosted.allows`, `hosted.excepts`; `everyRole`, `asksUs`.
+- T13: `cameIn`, `waitsSince` (Go), `waits` and `cameIn` of a form (browser); a release in pieces is one sentence with the sum. T14: `hosted.allows`, `hosted.excepts`; `everyRole`, `asksUs`.
 
 ## After the build
 
-- `wf test-check` said ok before anything was judged: each commit of the build has `Tests: T12`, so the check began at the last of them. The changes were read by hand from 451ae994 on, and accepted: the sentence of the users' box, the two columns, `TellCameIn` in trouble, `hostedfolder`, the lists of the browser tests, the direction of the plan's sentence.
-- The upgrade: TestEveryRowIsKept (files of 1.1.0 and 1.3.0: every old row as it was, the new columns empty, no other column), `internal/store/testdata/schema-*.txt` and TestAnInstallGainsOnlyWhatTheDesignNames. An old row that is changed, a column too many and one that is not empty each fail there.
-- Red for the build: TestWhatWaitsReadsAsEnglish (`internal/handler`), TestNobodyIsAskedToInviteWhereTheyCanNot (root).
+- The changes of the build were read by hand from 451ae994 on, and accepted. The upgrade: TestEveryRowIsKept, `internal/store/testdata/schema-*.txt`, TestAnInstallGainsOnlyWhatTheDesignNames.
 - `planning/designs/phase-2-organizations.md` §2 says what an install's file gains "and nothing else"; the two `came_in` columns are not in it, nor those of T13a.
+
+## After the strict review
+
+- New: `hosted_notices_test.go` (every page and the box of "Not spam"; one of anything; each question of a page refused alone; an open message when the plan can't be read), `install_questions_test.go` (what each page of an install asks), and tests beside the first ones for the rest.
+- Stubs: `handler.Released` has `Took` and `Used`, `store.Released` has `Took`; `TellCameIn` takes `since`, asked only where something came in, and gives a `CameIn` with `Last`. The pages give it nil today.
+- A group by `waitlist_id` keeps SQLite from the partial index, also with `waits_until <> ''`: `+waitlist_id` does not.

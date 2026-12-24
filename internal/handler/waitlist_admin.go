@@ -31,7 +31,7 @@ type BroadcastNotifier interface {
 // Stated as an observation, not a guarantee: nothing stops a future AdminStore
 // from gaining ListWaitlists, and no test asserts the disjointness.
 type WaitlistStore interface {
-	TellCameIn(formID, waitlistID, userID string, now time.Time) (int, error)
+	TellCameIn(formID, waitlistID, userID string, since func() (time.Time, error), now time.Time) (store.CameIn, error)
 	CountEntries(waitlistID string) (int, error)
 	Tally(month string) (store.Tally, error)
 	BroadcastToWaitlist(b store.Broadcast, shown *int) (int, error)

@@ -445,3 +445,70 @@ func TestTheHiddenPanelSaysHowManyWereHeld(t *testing.T) { // ORG-AC21, ORG-R14,
 		v.at("/quarantine?sel="+other).saysNone(t, "ORG-R14 one that can be read, "+string(role), hiddenTitle, askUs)
 	})
 }
+
+// TestAHiddenMessageIsKeptUntilItsOwnDay: the days of the plan are for those that come. One
+// that was held before a change keeps the day it had, and the panel speaks of that one.
+func TestAHiddenMessageIsKeptUntilItsOwnDay(t *testing.T) { // ORG-AC21, ORG-AC23, ORG-R14, limit.release.hidden
+	t.Parallel()
+	h := theService(t, withContact)
+	h.allows(plan.Change{Messages: number(1), HeldDays: number(14)})
+	id := h.heldOver()
+	until := h.now().UTC().AddDate(0, 0, 14).Format("January 2")
+	its := regexp.MustCompile(`\b14 days\b|\buntil ` + until + `\b`)
+	days := regexp.MustCompile(`\b\d+ days?\b|\buntil [A-Z][a-z]+ \d+\b`)
+	ada := h.as(h.ada, h.acme)
+	reads := func(when string) string {
+		t.Helper()
+		box := plainly(notice(t, ada.at("/quarantine?sel="+id), hiddenTitle))
+		box.saysAll(t, "limit.release.hidden "+when, hiddenGoes)
+		return box.reads()
+	}
+	for when, change := range map[string]int{"with the days it came with": 14, "with fewer days in the plan now": 3, "with more": 60, "with none": 0} {
+		h.allows(plan.Change{HeldDays: number(change)})
+		words := reads(when)
+		if !its.MatchString(words) {
+			t.Errorf("ORG-AC23 %s the panel does not say that it is kept for 14 days or until %s: %q", when, until, words)
+		}
+		if other := days.FindString(its.ReplaceAllString(words, "")); other != "" {
+			t.Errorf("ORG-AC23 %s the panel says %q, which is not its own time: %q", when, other, words)
+		}
+	}
+	// One that came while the plan could not be read has no last day of its own.
+	h.in(h.acme, func(s *store.Store) {
+		if _, err := s.DB().Exec("UPDATE submissions SET held_until = '' WHERE id = ?", id); err != nil {
+			t.Fatal(err)
+		}
+	})
+	if words := reads("without a day of its own"); days.MatchString(words) {
+		t.Errorf("ORG-AC23 it has no last day, and the panel says %q", words)
+	}
+}
+
+// TestAFormAsksForItsNewsAlone: what an email about it would take, the plan and the address of
+// the form, is read when something came in, and not at every look.
+func TestAFormAsksForItsNewsAlone(t *testing.T) { // ORG-AC20
+	t.Parallel()
+	h := theService(t, withContact)
+	h.addsForm(h.acme, store.Form{ID: "zz-mails", Name: "Mails", EmailTo: "one@people.example"})
+	h.waitsSince(1, "zz-mails", "", 1)
+	mia := h.as(h.mia, h.acme)
+	forms, form := mia.root+"/admin/forms", mia.root+"/admin/forms/zz-mails"
+	h.letsIn(1)
+	mia.get(forms)
+	h.settled()
+	h.sendsNoMore(h.acme)
+	h.in(h.acme, func(s *store.Store) {
+		main, own := dbfail.Watch(t, h.main.DB()), dbfail.Watch(t, s.DB())
+		asks := func(path string) (ofMain, ofOwn int, a answer) {
+			ofOwn = own.During(nil, func() { ofMain = main.During(nil, func() { a = must(t, mia.get(path), http.StatusOK) }) })
+			return ofMain, ofOwn, a
+		}
+		_, _, a := asks(form)
+		a.saysAll(t, "ORG-AC20", "1 message moved to your inbox. The email you missed is on its way.")
+		usual, _, _ := asks(forms) // who asks and what they may do, as on every page
+		// Its own: the form, its messages, three counts, how many wait, the menu, and what came in.
+		if ofMain, ofOwn, _ := asks(form); ofMain != usual || ofOwn > 8 {
+			t.Errorf("ORG-AC20 where nothing came in, a form asks the main database %d questions and its own %d, want %d and 8 at most", ofMain, ofOwn, usual)
+		}
+	})
+}

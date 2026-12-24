@@ -26,7 +26,7 @@ import (
 // joins makes somebody a member of an organization.
 func (h *hosted) joins(who access.User, id string, by access.User) {
 	h.t.Helper()
-	raw, _, err := h.main.CreateInvite(service.Invite{Organization: id, Email: who.Username, Role: service.Member, By: by.ID, Until: time.Now().Add(time.Hour)})
+	raw, _, err := h.main.CreateInvite(service.Invite{Organization: id, Email: who.Username, Role: service.Member, By: by.ID, Until: h.now().Add(time.Hour)})
 	if err == nil {
 		_, err = h.main.Join(raw, who.ID)
 	}

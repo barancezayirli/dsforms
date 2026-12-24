@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/barancezayirli/formward/internal/auth"
+	"github.com/barancezayirli/formward/internal/store"
 )
 
 // What waited and was let in, said on the page of its form or its waitlist.
@@ -21,15 +22,16 @@ func lookedAt(r *http.Request) bool {
 // and whether it could be read. Asking for it tells them, so it is asked last. missed says
 // that the emails which were held back go out to them.
 func (b *Base) cameIn(r *http.Request, formID, waitlistID string, missed bool,
-	tell func(userID string, now time.Time) (int, error)) (map[string]any, bool) {
+	tell func(userID string, now time.Time) (store.CameIn, error)) (map[string]any, bool) {
 	if b.Plan == nil || !lookedAt(r) {
 		return nil, true
 	}
 	user, _ := auth.UserFromContext(r.Context())
-	many, err := tell(user.ID, b.Plan.Now())
+	came, err := tell(user.ID, b.Plan.Now())
 	if logged("what came in to "+formID+waitlistID, err) {
 		return nil, false
 	}
+	many := came.Many
 	if many < 1 {
 		return nil, true
 	}

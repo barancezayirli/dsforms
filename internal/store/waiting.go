@@ -402,6 +402,7 @@ func (s *Store) HoldByHand(id, actor string, a Allowance) (Submission, error) {
 // Released is what became of held messages that are no spam.
 type Released struct {
 	In      []Submission // in the inbox, the oldest first; one with Notified has nothing left to send
+	Took    int          // how many of them took a place of the month; one held by hand has none
 	Waiting int
 	Until   time.Time // until when those that wait are kept
 }

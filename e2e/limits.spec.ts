@@ -77,12 +77,12 @@ test('ORG-AC18, form.new.limit: the last place goes while a form is typed, and n
   await main(page).getByLabel('Name', { exact: true }).fill('One too many');
   hosted.allows({ forms: 1 });
   await main(page).getByRole('button', { name: /create/i }).click();
-  await expect(notices(page)).toHaveText(/^\s*You use 1 of 1 forms/);
+  await expect(notices(page)).toHaveText(/^\s*You use 1 of 1 form(?!s)/);
   await asksUs(notices(page));
   await expect(main(page).getByLabel('Name', { exact: true }), 'what was typed').toHaveValue('One too many');
   await looksRight(page, 'form.new.limit, refused');
   await page.goto(hosted.at('Acme', '/admin/forms/new'));
-  await expect(notices(page)).toHaveText(/^\s*You use 1 of 1 forms/);
+  await expect(notices(page)).toHaveText(/^\s*You use 1 of 1 form(?!s)/);
   await expect(main(page).getByLabel('Name', { exact: true }), 'nothing to fill in for nothing').toHaveCount(0);
   await looksRight(page, 'form.new.limit');
   await page.goto(hosted.at('Acme', '/admin/forms'));

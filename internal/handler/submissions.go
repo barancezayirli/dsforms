@@ -244,7 +244,9 @@ func (h *AdminHandler) FormDetail(w http.ResponseWriter, r *http.Request) {
 		may, err := h.Plan.InForce()
 		missed = !logged("admin: what is in force for "+formID, err) && mails(may)
 	}
-	came, read := h.cameIn(r, formID, "", missed, func(user string, now time.Time) (int, error) { return h.Store.TellCameIn(formID, "", user, now) })
+	came, read := h.cameIn(r, formID, "", missed, func(user string, now time.Time) (store.CameIn, error) {
+		return h.Store.TellCameIn(formID, "", user, nil, now)
+	})
 	data.CameIn, data.Degraded = came, data.Degraded || !read
 	h.Render(w, "form_detail.html", data)
 }

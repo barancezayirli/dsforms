@@ -211,9 +211,30 @@ func (f *folder) fill(want asked) error {
 					return err
 				}
 			}
-			return nil
+			return full(at.Store, want.Limits.Messages)
 		}); err != nil {
 			return err
+		}
+	}
+	return nil
+}
+
+// full has the messages of each month used up in which something began to wait, and of this one,
+// as they were when it did. So what waits still waits when the service does its nightly round
+// while a test runs.
+func full(s *store.Store, messages int) error {
+	days, err := s.Waiting(access.AllForms())
+	if err != nil || len(days) == 0 {
+		return err
+	}
+	months := []string{plan.Month(time.Now())}
+	for _, day := range days {
+		months = append(months, plan.Month(day.Came))
+	}
+	for _, month := range months {
+		if _, err := s.DB().Exec(`INSERT INTO tally (month, accepted, held) VALUES (?, ?, 0)
+			ON CONFLICT (month) DO UPDATE SET accepted = max(accepted, excluded.accepted)`, month, messages); err != nil {
+			return fmt.Errorf("a full %s: %w", month, err)
 		}
 	}
 	return nil

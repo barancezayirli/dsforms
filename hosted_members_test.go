@@ -257,7 +257,7 @@ func TestNobodyIsAskedToInviteWhereTheyCanNot(t *testing.T) { // ORG-AC11, ORG-A
 	invites("with one place free")
 	h.allows(plan.Change{Users: number(1)})
 	full := jon.at("/members")
-	notice(t, full, "You use 1 of 1 users")
+	notice(t, full, "You use 1 of 1 user ")
 	full.saysNone(t, "ORG-AC11 org.members.limit", together, invite)
 	h.allows(plan.Change{Users: number(2)})
 	invites("with a place again")

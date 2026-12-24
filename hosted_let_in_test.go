@@ -7,7 +7,9 @@ import (
 	"regexp"
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/barancezayirli/formward/internal/access"
 	"github.com/barancezayirli/formward/internal/dbfail"
 	"github.com/barancezayirli/formward/internal/plan"
 	"github.com/barancezayirli/formward/internal/store"
@@ -103,38 +105,154 @@ func TestWhatCameInToAWaitlist(t *testing.T) { // ORG-AC20, ORG-R13, limit.waiti
 	}
 }
 
-// TestMissedEmailsAreNamedWhereTheyGoOut: only with emails in the plan and an address that
-// they go to.
+// TestOnlyWhatCameInSinceSomebodyJoinedIsNewsToThem: whoever joins, or joins again, was not
+// there for what came in before, however much of it nobody told them.
+func TestOnlyWhatCameInSinceSomebodyJoinedIsNewsToThem(t *testing.T) { // ORG-AC20, ORG-R13, limit.waiting.released
+	t.Parallel()
+	for _, on := range []struct{ form, list, path, says string }{
+		{"zz-acme-f", "", "/forms/zz-acme-f", "%s moved to your inbox."},
+		{"", "zz-acme-w", "/waitlists/zz-acme-w", "%s moved to your waitlist."},
+	} {
+		t.Run(on.path, func(t *testing.T) {
+			t.Parallel()
+			h := theService(t, withContact)
+			h.waitsSince(1, on.form, on.list, 40)
+			step := func() { h.later(5 * time.Minute) }
+			reads := func(when string, who access.User, n int) {
+				t.Helper()
+				want := ""
+				if n > 0 {
+					want = fmt.Sprintf(on.says, plural(n, map[bool]string{true: "message", false: "sign-up"}[on.list == ""]))
+				}
+				if is := movedOn(h.as(who, h.acme).at(on.path)); is != want {
+					t.Errorf("ORG-AC20 %s, %s reads %q, want %q", when, who.Username, is, want)
+				}
+			}
+			leaves := func(who access.User) {
+				t.Helper()
+				if err := h.main.RemoveMember(h.acme, who.ID, who.ID); err != nil {
+					t.Fatal(err)
+				}
+				step()
+			}
+			joins := func(who access.User) { t.Helper(); h.joins(who, h.acme, h.ada); step() }
+
+			h.letsIn(5)
+			step()
+			joins(h.ben)
+			reads("joined after five came in", h.ben, 0)
+			h.letsIn(2)
+			step()
+			reads("after two more", h.ben, 2)
+			reads("there all the while", h.ada, 7)
+			joins(h.jon)
+			leaves(h.mia) // who never looked
+			leaves(h.ben) // who was told of some
+			h.letsIn(3)
+			step()
+			joins(h.mia)
+			joins(h.ben)
+			reads("away while three came in, and told of nothing before", h.mia, 0)
+			reads("away while three came in, and told of what was before", h.ben, 0)
+			h.letsIn(1)
+			step()
+			reads("back when one came in", h.mia, 1)
+			reads("back when one came in", h.ben, 1)
+			reads("who joined after seven and has not looked", h.jon, 4)
+			reads("there all the while", h.ada, 4)
+		})
+	}
+}
+
+// plural is so many of something.
+func plural(n int, one string) string {
+	if n == 1 {
+		return "1 " + one
+	}
+	return fmt.Sprintf("%d %ss", n, one)
+}
+
+// TestMissedEmailsAreNamedWhereTheyGoOut: only with emails in the plan, and with somebody that
+// a form writes to or something that a waitlist writes.
 func TestMissedEmailsAreNamedWhereTheyGoOut(t *testing.T) { // ORG-AC20, ORG-R13, ORG-R16
 	t.Parallel()
+	yes, no := true, false
+	const to = "one@people.example"
 	for what, c := range map[string]struct {
-		notices bool
-		to      string
-		want    bool
+		change plan.Change
+		form   store.Form
+		list   store.Waitlist
+		want   bool
 	}{
-		"in the plan, to an address": {true, "one@people.example", true},
-		"in the plan, to nobody":     {true, "", false},
-		"not in the plan":            {false, "one@people.example", false},
+		"in the plan, to an address":           {plan.Change{Notices: &yes, WaitlistMail: &no}, store.Form{ID: "zz-mails", EmailTo: to}, store.Waitlist{}, true},
+		"in the plan, to nobody":               {plan.Change{Notices: &yes, WaitlistMail: &yes}, store.Form{ID: "zz-mails"}, store.Waitlist{}, false},
+		"not in the plan":                      {plan.Change{Notices: &no, WaitlistMail: &yes}, store.Form{ID: "zz-mails", EmailTo: to}, store.Waitlist{}, false},
+		"a confirmation":                       {plan.Change{Notices: &no, WaitlistMail: &yes}, store.Form{}, store.Waitlist{ID: "zz-mails", ConfirmSubject: "You are in"}, true},
+		"no confirmation":                      {plan.Change{Notices: &yes, WaitlistMail: &yes}, store.Form{}, store.Waitlist{ID: "zz-mails", ConfirmBody: "Thank you."}, false},
+		"a confirmation that the plan has not": {plan.Change{Notices: &yes, WaitlistMail: &no}, store.Form{}, store.Waitlist{ID: "zz-mails", ConfirmSubject: "You are in"}, false},
 	} {
 		t.Run(what, func(t *testing.T) {
 			t.Parallel()
 			h := theService(t, withContact)
-			h.addsForm(h.acme, store.Form{ID: "zz-mails", Name: "Mails", EmailTo: c.to})
-			h.allows(plan.Change{Notices: &c.notices})
-			h.waitsSince(1, "zz-mails", "", 3)
+			path, kind, promise := "/forms/zz-mails", "message", "and the emails you missed are sent."
+			if c.form.ID != "" {
+				c.form.Name = "Mails"
+				h.addsForm(h.acme, c.form)
+			} else {
+				c.list.Name = "Mails"
+				h.addsWaitlist(h.acme, c.list)
+				path, kind, promise = "/waitlists/zz-mails", "sign-up", "and they get their email."
+			}
+			h.allows(c.change)
+			h.waitsSince(1, c.form.ID, c.list.ID, 3)
 			ada := h.as(h.ada, h.acme)
-			box := notice(t, ada.at("/forms/zz-mails"), waitFor(3, "message"))
-			if promises := regexp.MustCompile(`(?i)\bemails? you missed\b|\bthe emails?\b`).MatchString(box.words); promises != c.want {
-				t.Errorf("ORG-R16 while they wait the box speaks of their emails: %v, want %v: %q", promises, c.want, box.words)
+			box := notice(t, ada.at(path), waitFor(3, kind))
+			if says := strings.Contains(box.words, promise); says != c.want || !c.want && regexp.MustCompile(`(?i)\bemails?\b`).MatchString(box.words) {
+				t.Errorf("ORG-R16 while they wait the box promises %q: %v, want %v: %q", promise, says, c.want, box.words)
 			}
 			h.letsIn(3)
-			page := ada.at("/forms/zz-mails")
-			page.saysAll(t, "ORG-AC20", "3 messages moved to your inbox.")
-			if says := strings.Contains(page.reads(), missed); says != c.want {
-				t.Errorf("ORG-R16 the page says that the missed emails go out: %v, want %v", says, c.want)
+			page := ada.at(path)
+			if is := movedOn(page); is == "" {
+				t.Errorf("ORG-AC20 the page does not say that three came in: %q", mainOf(page).words)
+			}
+			if says := strings.Contains(page.reads(), missed); says != (c.want && c.form.ID != "") {
+				t.Errorf("ORG-R16 the page says that the missed emails go out: %v, want that of a form alone: %v", says, c.want)
 			}
 		})
 	}
+}
+
+// TestTheMissedEmailsAreOnTheirWayForADay: after that they are there, or were given up. What
+// came in is said all the same.
+func TestTheMissedEmailsAreOnTheirWayForADay(t *testing.T) { // ORG-AC20, ORG-R13, limit.waiting.released
+	t.Parallel()
+	h := theService(t, withContact)
+	h.addsForm(h.acme, store.Form{ID: "zz-mails", Name: "Mails", EmailTo: "one@people.example"})
+	h.waitsSince(1, "zz-mails", "", 30)
+	reads := func(when string, who access.User, want, email string) {
+		t.Helper()
+		a := h.as(who, h.acme).at("/forms/zz-mails")
+		if is := movedOn(a); is != want {
+			t.Errorf("ORG-AC20 %s it says %q, want %q", when, is, want)
+		}
+		if is := regexp.MustCompile(`The emails? you missed (?:is|are) on (?:its|their) way\.`).FindString(a.reads()); is != email {
+			t.Errorf("limit.waiting.released %s it says %q of the emails, want %q", when, is, email)
+		}
+	}
+	h.letsIn(3)
+	h.later(23*time.Hour + 59*time.Minute)
+	reads("on the day they came in", h.ada, "3 messages moved to your inbox.", missed)
+	h.later(2 * time.Minute)
+	reads("a day after they came in", h.mia, "3 messages moved to your inbox.", "")
+	h.letsIn(1)
+	h.later(time.Hour)
+	reads("soon after one more", h.ada, "1 message moved to your inbox.", "The email you missed is on its way.")
+	h.joins(h.ben, h.acme, h.ada)
+	h.letsIn(2)
+	h.later(20 * time.Hour)
+	reads("of three, two of them today", h.mia, "3 messages moved to your inbox.", missed)
+	h.later(9 * 24 * time.Hour)
+	reads("ten days after", h.ben, "2 messages moved to your inbox.", "")
 }
 
 // TestALookThatNobodyHadUsesNothingUp: a page that a script asks for behind the one that is
@@ -150,9 +268,10 @@ func TestALookThatNobodyHadUsesNothingUp(t *testing.T) { // ORG-AC20, limit.wait
 		method string
 		says   map[string]string
 	}{
-		"a script of the page": {"GET", map[string]string{"Sec-Fetch-Dest": "empty", "Sec-Fetch-Mode": "cors", "Sec-Fetch-Site": "same-origin"}},
-		"a browser, ahead":     {"GET", map[string]string{"Sec-Fetch-Dest": "document", "Sec-Fetch-Mode": "navigate", "Sec-Purpose": "prefetch"}},
-		"the head alone":       {"HEAD", nil},
+		"a script of the page":    {"GET", map[string]string{"Sec-Fetch-Dest": "empty", "Sec-Fetch-Mode": "cors", "Sec-Fetch-Site": "same-origin"}},
+		"an older browser, ahead": {"GET", map[string]string{"Purpose": "prefetch"}},
+		"a browser, ahead":        {"GET", map[string]string{"Sec-Fetch-Dest": "document", "Sec-Fetch-Mode": "navigate", "Sec-Purpose": "prefetch"}},
+		"the head alone":          {"HEAD", nil},
 	} {
 		req := httptest.NewRequest(as.method, site+path, nil)
 		for name, value := range as.says {
@@ -175,36 +294,44 @@ func TestALookThatNobodyHadUsesNothingUp(t *testing.T) { // ORG-AC20, limit.wait
 // the next look.
 func TestInTroubleWhatCameInIsNotLost(t *testing.T) { // ORG-AC20
 	t.Parallel()
-	h := theService(t, withContact)
-	const tries = 60
-	h.waitsSince(1, "zz-acme-f", "", tries)
-	h.letsIn(1)
-	mia := h.as(h.mia, h.acme)
-	h.settled()
-	h.in(h.acme, func(s *store.Store) {
-		q := dbfail.Watch(t, s.DB())
-		var a answer
-		let, looked := 1, 0
-		eachAlone(t, q, func() { a = mia.get(mia.root + "/admin/forms/zz-acme-f") }, func(refused string) {
-			looked++
-			said := a.status == http.StatusOK && movedOn(a) != ""
-			q.Unwatched(func() {
-				next := movedOn(mia.at("/forms/zz-acme-f"))
-				if !said && next == "" {
-					t.Errorf("ORG-AC20 %s the page answers %d and says nothing of what came in, and neither does the next look", refused, a.status)
-				}
-				if let++; let > tries {
-					t.Fatal("more questions than this test has messages for")
-				}
-				if _, err := s.ReleaseWaiting(store.Allow(h.now(), tallyNow(t, s)+1, 0, 14)); err != nil {
-					t.Fatal(err)
+	for path, on := range map[string]struct{ form, list string }{"/forms/zz-acme-f": {form: "zz-acme-f"}, "/waitlists/zz-acme-w": {list: "zz-acme-w"}} {
+		t.Run(path, func(t *testing.T) {
+			t.Parallel()
+			h := theService(t, withContact)
+			const tries = 60
+			h.waitsSince(1, on.form, on.list, tries)
+			h.letsIn(1)
+			mia := h.as(h.mia, h.acme)
+			h.settled()
+			h.in(h.acme, func(s *store.Store) {
+				q := dbfail.Watch(t, s.DB())
+				var a answer
+				let, looked := 1, 0
+				eachAlone(t, q, func() { a = mia.get(mia.root + "/admin" + path) }, func(refused string) {
+					looked++
+					said := a.status == http.StatusOK && movedOn(a) != ""
+					q.Unwatched(func() {
+						next := movedOn(mia.at(path))
+						if !said && next == "" {
+							t.Errorf("ORG-AC20 %s the page answers %d and says nothing of what came in, and neither does the next look", refused, a.status)
+						}
+						if !said && a.status == http.StatusOK && !strings.Contains(a.words, notAll) {
+							t.Errorf("ORG-AC20 %s the page says nothing of what came in, nor that something is missing", refused)
+						}
+						if let++; let > tries {
+							t.Fatal("more questions than this test has messages for")
+						}
+						if _, err := s.ReleaseWaiting(store.Allow(h.now(), tallyNow(t, s)+1, 0, 14)); err != nil {
+							t.Fatal(err)
+						}
+					})
+				})
+				if looked < 4 {
+					t.Errorf("%d queries were refused, so this tests little", looked)
 				}
 			})
 		})
-		if looked < 4 {
-			t.Errorf("%d queries were refused, so this tests little", looked)
-		}
-	})
+	}
 }
 
 // tallyNow is what the fullest month of an organization's file counts.

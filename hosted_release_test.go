@@ -116,6 +116,86 @@ func TestNotSpamOnFortyWithThreePlaces(t *testing.T) { // ORG-AC21, ORG-R14, lim
 	}
 }
 
+// TestTheBoxOfNotSpamSaysWhatElseHappened: who took a place, what is sent, and what failed. One
+// that a person had put among the held was counted when it came, and takes none.
+func TestTheBoxOfNotSpamSaysWhatElseHappened(t *testing.T) { // ORG-AC21, ORG-R14, limit.release.many
+	t.Parallel()
+	const (
+		oneSent, moreSent = "Its notification is on its way.", "Notifications that were held back are on their way."
+		oneFailed         = "1 submission could not be restored."
+		theLast           = "took the last place"
+	)
+	for what, c := range map[string]struct {
+		places, spam  int  // of the month, and so many that the filter held
+		byHand, wrong bool // beside them one that a person held, and one whose form is gone
+		quiet         bool // the form tells nobody
+		says, none    []string
+	}{
+		"one took the last place":          {places: 1, spam: 2, says: []string{"1 message moved to the inbox, 1 waits for room", "The oldest took the last place of", "The other is kept until", oneSent}, none: []string{moreSent, oneFailed}},
+		"two took the last places":         {places: 2, spam: 4, says: []string{"2 messages moved to the inbox, 2 wait for room", "The 2 oldest took the last places of", "The others are kept until", moreSent}, none: []string{oneSent, oneFailed}},
+		"one took a place, and one had it": {places: 1, spam: 2, byHand: true, says: []string{"2 messages moved to the inbox, 1 waits for room", "1 of them took the last place of", "The one that waits is kept until"}, none: []string{"oldest", oneFailed}},
+		"one had its place":                {spam: 2, byHand: true, says: []string{"1 message moved to the inbox, 2 wait for room", "Those that wait are kept until"}, none: []string{"oldest", theLast, "its way", "their way"}},
+		"all wait, and one failed":         {spam: 1, wrong: true, says: []string{"This message waits for room", "has no messages in its plan", oneFailed}, none: []string{"its way", "their way", theLast}},
+		"one went, and one failed":         {places: 1, spam: 2, wrong: true, says: []string{"1 message moved to the inbox, 1 waits for room", theLast, oneSent, oneFailed}},
+		"nobody is told":                   {places: 1, spam: 2, quiet: true, says: []string{"1 message moved to the inbox, 1 waits for room"}, none: []string{"its way", "their way"}},
+	} {
+		t.Run(what, func(t *testing.T) {
+			t.Parallel()
+			h, _, _ := goesOut(t, c.places)
+			ids := h.holdsFor(c.spam)
+			h.in(h.acme, func(s *store.Store) {
+				run := func(query string, args ...any) {
+					t.Helper()
+					if _, err := s.DB().Exec(query, args...); err != nil {
+						t.Fatal(err)
+					}
+				}
+				if c.quiet {
+					run("UPDATE forms SET email_to = '', webhook_url = '' WHERE id = 'f1'")
+				}
+				if c.byHand {
+					if _, err := s.TakeSubmission(store.Submission{ID: "zz-by-hand", FormID: "f1", RawData: `{"message":"x"}`}, store.Allow(time.Now().AddDate(0, 0, -70), 1000, 0, 14)); err != nil { // counted in another month
+						t.Fatal(err)
+					}
+					if _, err := s.HoldByHand("zz-by-hand", "ada", store.Allow(time.Now(), 1000, 0, 14)); err != nil {
+						t.Fatal(err)
+					}
+					ids = append(ids, "zz-by-hand")
+				}
+				if c.wrong { // its form is gone, and it is not: it can't go back into it
+					conn, err := s.DB().Conn(t.Context())
+					if err != nil {
+						t.Fatal(err)
+					}
+					defer conn.Close()
+					for _, one := range []string{"PRAGMA foreign_keys = OFF",
+						"INSERT INTO submissions (id, form_id, data, is_held, held_at) SELECT 'zz-wrong', 'zz-gone', data, 1, held_at FROM submissions WHERE id = 'zz-lead-1'",
+						"PRAGMA foreign_keys = ON"} {
+						if _, err := conn.ExecContext(t.Context(), one); err != nil {
+							t.Fatal(err)
+						}
+					}
+					ids = append(ids, "zz-wrong")
+				}
+			})
+			ada := h.as(h.ada, h.acme)
+			page := ada.lands(must(t, ada.post(ada.root+"/admin/quarantine/picked", url.Values{"do": {"restore"}, "ids": ids}), http.StatusSeeOther))
+			box := plainly(notice(t, page, "for room"))
+			for _, want := range c.says {
+				if !regexp.MustCompile(want).MatchString(box.reads()) {
+					t.Errorf("ORG-AC21 the box does not say %q: %q", want, box.reads())
+				}
+			}
+			box.saysNone(t, "ORG-AC21", c.none...)
+			if is := strings.Contains(box.body, `notice-error`) && strings.Contains(box.body, `role="alert"`); is != c.wrong {
+				t.Errorf("ORG-AC11 the box is drawn as something that failed: %v, want %v: %.200s", is, c.wrong, box.body)
+			}
+			box.asksUs(t, "ORG-AC21", true)
+			h.settled()
+		})
+	}
+}
+
 // TestNotSpamOnOne: with the month full it waits, and the page says so; with room it goes in,
 // and only then is it sent.
 func TestNotSpamOnOne(t *testing.T) { // ORG-AC21, ORG-R14, limit.release.one

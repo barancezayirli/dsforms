@@ -80,26 +80,42 @@ func notOwner(owners ...string) Asking {
 	return Asking{More: More{Organization: "Boxworks", Contact: "hello@forms.example", Owners: owners}}
 }
 
-// TestTheBoxOfAFullLimit names the limit with its numbers, and what still works.
+// TestTheBoxOfAFullLimit names the limit with its numbers, one or many, and what still works,
+// where there is any.
 func TestTheBoxOfAFullLimit(t *testing.T) { // ORG-AC18, ORG-R11, ORG-R12, limit.reached.shapes
 	t.Parallel()
 	room := func(limit plan.Limit, used, of int) plan.Room {
 		return plan.InForce{Plan: plan.Plan{Forms: of, Users: of, Messages: of}}.Room(limit, plan.Usage{Forms: used, Users: used, Messages: used})
 	}
+	const (
+		forms    = " The forms you have keep working."
+		users    = " No place is free for another one. The people you have keep their place."
+		messages = " New messages are kept for a month."
+	)
 	for _, c := range []struct {
 		room         plan.Room
 		owner, other string // the titles
 		still        string
 	}{
-		{room(plan.Forms, 5, 5), "You use 5 of 5 forms", "Boxworks uses 5 of 5 forms", "The forms you have keep working."},
-		{room(plan.Forms, 6, 5), "You use 6 of 5 forms", "Boxworks uses 6 of 5 forms", "The forms you have keep working."},
+		{room(plan.Forms, 5, 5), "You use 5 of 5 forms", "Boxworks uses 5 of 5 forms", forms},
+		{room(plan.Forms, 6, 5), "You use 6 of 5 forms", "Boxworks uses 6 of 5 forms", forms},
+		{room(plan.Forms, 1, 1), "You use 1 of 1 form", "Boxworks uses 1 of 1 form", forms},
+		{room(plan.Forms, 2, 1), "You use 2 of 1 form", "Boxworks uses 2 of 1 form", forms},
 		{room(plan.Forms, 0, 0), "You use 0 of 0 forms", "Boxworks uses 0 of 0 forms", ""},
-		{room(plan.Users, 3, 3), "You use 3 of 3 users", "Boxworks uses 3 of 3 users", "The people you have keep their place."},
-		{room(plan.Users, 1204, 1200), "You use 1,204 of 1,200 users", "Boxworks uses 1,204 of 1,200 users", "The people you have keep their place."},
-		{room(plan.Messages, 1000, 1000), "1,000 of 1,000 submissions this month", "1,000 of 1,000 submissions this month", "New messages are kept for a month."},
+		{room(plan.Forms, 1, 0), "You use 1 of 0 forms", "Boxworks uses 1 of 0 forms", forms},
+		{room(plan.Users, 3, 3), "You use 3 of 3 users", "Boxworks uses 3 of 3 users", users},
+		{room(plan.Users, 1, 1), "You use 1 of 1 user", "Boxworks uses 1 of 1 user", users},
+		{room(plan.Users, 1204, 1200), "You use 1,204 of 1,200 users", "Boxworks uses 1,204 of 1,200 users", users},
+		{room(plan.Messages, 1000, 1000), "1,000 of 1,000 submissions this month", "1,000 of 1,000 submissions this month", messages},
+		{room(plan.Messages, 1, 1), "1 of 1 submission this month", "1 of 1 submission this month", messages},
+		{room(plan.Messages, 0, 0), "0 of 0 submissions this month", "0 of 0 submissions this month", messages},
 	} {
-		asksRightly(t, c.owner, owner("Boxworks").Reached(c.room), true, "Boxworks", c.owner, c.still)
-		asksRightly(t, c.other, notOwner("ada@example.com").Reached(c.room), false, "", c.other, "Ask ada@example.com, the owner, for more.")
+		if words := asksRightly(t, c.owner, owner("Boxworks").Reached(c.room), true, "Boxworks"); words != c.owner+c.still+" Ask us for more" {
+			t.Errorf("ORG-AC18 an owner reads %q, want %q", words, c.owner+c.still+" Ask us for more")
+		}
+		if words, want := asksRightly(t, c.other, notOwner("ada@example.com").Reached(c.room), false, ""), c.other+c.still+" Ask ada@example.com, the owner, for more."; words != want {
+			t.Errorf("ORG-AC18 a colleague reads %q, want %q", words, want)
+		}
 	}
 	for what, r := range map[string]plan.Room{"a place left": room(plan.Forms, 4, 5), "an install": plan.NoLimits{}.Room(plan.Forms, plan.Usage{Forms: 9})} {
 		if box := owner("Boxworks").Reached(r); box != nil {
@@ -300,6 +316,16 @@ func TestWhatWaitsReadsAsEnglish(t *testing.T) { // ORG-AC20, ORG-R13, ORG-D3, l
 			"1,234 messages are waiting They move to the inbox when there is more room. 1 message is deleted today." + old},
 		{"one message", []store.WaitingDay{message("2027-01-20", 1)}, "2026-12-22", full, true,
 			"1 message waits It moves to the inbox when there is more room, and the email you missed is sent. It is deleted on January 20." + december},
+		{"more came than the plan has now", []store.WaitingDay{message("2027-01-20", 2)}, "2026-12-22", map[string][2]int{"2026-12": {1204, 1000}}, false,
+			"2 messages are waiting They move to the inbox when there is more room. The first is deleted on January 20. Boxworks used all its messages of December."},
+		{"more came in one of two months", []store.WaitingDay{message("2027-01-30", 2), message("2027-02-03", 5)}, "2027-01-05", map[string][2]int{"2026-12": {1204, 1000}, "2027-01": {1000, 1000}}, false,
+			"7 messages are waiting They move to the inbox when there is more room. The first is deleted on January 30. " +
+				"Boxworks used all its messages of December and its 1,000 messages of January. A new month does not free the old ones."},
+		{"none in the plan, of two months", []store.WaitingDay{message("2027-01-30", 2), message("2027-02-03", 5)}, "2027-01-05", map[string][2]int{"2026-12": {1000, 0}, "2027-01": {0, 0}}, false,
+			"7 messages are waiting They move to the inbox when there is more room. The first is deleted on January 30. " +
+				"Boxworks has no messages in its plan. A new month does not free the old ones."},
+		{"from the last day of a short month", []store.WaitingDay{message("2027-03-31", 2)}, "2027-03-01", map[string][2]int{"2027-02": {1, 1}, "2027-03": {0, 1}}, false,
+			"2 messages are waiting They move to the inbox when there is more room. The first is deleted on March 31. Boxworks used its 1 message of February. A new month does not free the old ones."},
 		{"one message, soon", []store.WaitingDay{message("2027-01-10", 1)}, "2027-01-05", full, false,
 			"1 message waits It moves to the inbox when there is more room. It is deleted in 5 days." + theOne},
 		{"one message, tomorrow", []store.WaitingDay{message("2027-01-10", 1)}, "2027-01-09", nil, false,
@@ -339,6 +365,138 @@ func TestWhatWaitsReadsAsEnglish(t *testing.T) { // ORG-AC20, ORG-R13, ORG-D3, l
 				}
 			}
 		})
+	}
+}
+
+// TestWhatWasGivenBackReadsAsEnglish: "Not spam" with no room for all. Only those that took a
+// place of the month took one: what a person had put among the held was counted when it came.
+func TestWhatWasGivenBackReadsAsEnglish(t *testing.T) { // ORG-AC21, ORG-R14, limit.release.one, .many
+	t.Parallel()
+	const (
+		again = " when there is more room."
+		plain = " It is not spam any more. It is kept until January 22 and moves to the inbox" + again
+	)
+	for what, c := range map[string]struct {
+		is   Released
+		want string
+	}{
+		"the oldest took the last place": {Released{In: 1, Took: 1, Waiting: 1, Of: 1000, Used: 1000, Known: true},
+			"1 message moved to the inbox, 1 waits for room The oldest took the last place of December. The other is kept until January 22."},
+		"three took the last": {Released{In: 3, Took: 3, Waiting: 1234, Of: 1000, Used: 1000, Known: true},
+			"3 messages moved to the inbox, 1,234 wait for room The 3 oldest took the last places of December. The others are kept until January 22."},
+		"held by hand, so it took none": {Released{In: 1, Waiting: 1, Of: 1000, Used: 1000, Known: true},
+			"1 message moved to the inbox, 1 waits for room The one that waits is kept until January 22."},
+		"held by hand, and more wait": {Released{In: 2, Waiting: 3, Of: 1000, Used: 1000, Known: true},
+			"2 messages moved to the inbox, 3 wait for room Those that wait are kept until January 22."},
+		"one of them took a place": {Released{In: 3, Took: 1, Waiting: 2, Of: 1000, Used: 1000, Known: true},
+			"3 messages moved to the inbox, 2 wait for room 1 of them took the last place of December. Those that wait are kept until January 22."},
+		"two of them took places": {Released{In: 3, Took: 2, Waiting: 1, Of: 1000, Used: 1000, Known: true},
+			"3 messages moved to the inbox, 1 waits for room 2 of them took the last places of December. The one that waits is kept until January 22."},
+		"one waits": {Released{Waiting: 1, Of: 1000, Used: 1000, Known: true},
+			"This message waits for room It is not spam any more. But Boxworks used its 1,000 messages of December, so it is kept until January 22 and moves to the inbox" + again},
+		"three wait, in a plan of one": {Released{Waiting: 3, Of: 1, Used: 1, Known: true},
+			"3 messages wait for room They are not spam any more. But Boxworks used its 1 message of December, so they are kept until January 22 and move to the inbox" + again},
+		"more came than the plan has now": {Released{Waiting: 1, Of: 1000, Used: 1204, Known: true},
+			"This message waits for room It is not spam any more. But Boxworks used all its messages of December, so it is kept until January 22 and moves to the inbox" + again},
+		"no messages in the plan": {Released{Waiting: 1, Known: true},
+			"This message waits for room It is not spam any more. But Boxworks has no messages in its plan, so it is kept until January 22 and moves to the inbox" + again},
+		"the plan has room by now":   {Released{Waiting: 1, Of: 2000, Used: 1000, Known: true}, "This message waits for room" + plain},
+		"the plan could not be read": {Released{Waiting: 1}, "This message waits for room" + plain},
+	} {
+		c.is.Until = aDay(t, "2027-01-22")
+		if words := asksRightly(t, "limit.release, "+what, owner("Boxworks").Released(c.is), true, "Boxworks"); words != c.want+" Ask us for more" {
+			t.Errorf("ORG-AC21 %s: an owner reads\n%s\nwant\n%s", what, words, c.want+" Ask us for more")
+		}
+		const ask = " Ask ada@example.com, the owner, for more."
+		if words := asksRightly(t, "limit.release, "+what, notOwner("ada@example.com").Released(c.is), false, ""); words != c.want+ask {
+			t.Errorf("ORG-AC21 %s: a colleague reads\n%s\nwant\n%s", what, words, c.want+ask)
+		}
+	}
+}
+
+// TestAHiddenMessageHasOnlyNumbersThatAreKnown: how many of its month can be read, and how long
+// it is kept. Without one of the two neither is claimed, and the box says what works all the same.
+func TestAHiddenMessageHasOnlyNumbersThatAreKnown(t *testing.T) { // ORG-AC21, ORG-R14, limit.release.hidden
+	t.Parallel()
+	const (
+		title = "Text and sender are hidden "
+		goes  = ` "Not spam" moves it to the inbox if a place is left this month. If not, it waits. Ask us for more`
+		plain = title + "It was kept this way to stay within your plan." + goes
+	)
+	for _, c := range []struct {
+		held, days int
+		want       string
+	}{
+		{1200, 14, title + "Boxworks held 1,200 messages in December. Later ones are kept for 14 days, but only their score is shown." + goes},
+		{1, 1, title + "Boxworks held 1 message in December. Later ones are kept for 1 day, but only their score is shown." + goes},
+		{0, 14, plain},
+		{1200, 0, plain},
+		{0, 0, plain},
+	} {
+		if words := asksRightly(t, "limit.release.hidden", owner("Boxworks").Hidden(aDay(t, "2026-12-31"), c.held, c.days), true, "Boxworks"); words != c.want {
+			t.Errorf("ORG-AC21 with %d held and %d days it reads\n%s\nwant\n%s", c.held, c.days, words, c.want)
+		}
+	}
+}
+
+// nameless is a sentence with a hole in it where the name of an organization stands.
+var nameless = regexp.MustCompile(`\x{2068}\s*\x{2069}|(?:^|\. |But )\s*(?:uses?d?|held|has)\b`)
+
+// TestWithoutANameTheRestOfABoxStands: whom to ask and for which organization can't be read, or
+// one of the two.
+func TestWithoutANameTheRestOfABoxStands(t *testing.T) { // ORG-AC18, ORG-AC20, ORG-AC21, ORG-R12
+	t.Parallel()
+	full := func(limit plan.Limit) plan.Room {
+		return plan.InForce{Plan: plan.Plan{Forms: 5, Users: 5, Messages: 5}}.Room(limit, plan.Usage{Forms: 5, Users: 5, Messages: 5})
+	}
+	until := aDay(t, "2027-01-20")
+	boxes := map[string]struct {
+		of   func(a Asking) map[string]any
+		says []string // whoever asks
+	}{
+		"forms":    {func(a Asking) map[string]any { return a.Reached(full(plan.Forms)) }, []string{"5 of 5 forms", "The forms you have keep working."}},
+		"users":    {func(a Asking) map[string]any { return a.Reached(full(plan.Users)) }, []string{"5 of 5 users", "The people you have keep their place."}},
+		"messages": {func(a Asking) map[string]any { return a.Reached(full(plan.Messages)) }, []string{"5 of 5 submissions this month", "New messages are kept for a month."}},
+		"what waits": {func(a Asking) map[string]any {
+			return a.Waits(WaitingNow{Days: []store.WaitingDay{{FormID: "f", Came: until.AddDate(0, -1, 0), Until: until, Count: 2}}, Now: aDay(t, "2027-01-02"), Rooms: messagesOf(map[string][2]int{"2026-12": {5, 5}})})
+		}, []string{"2 messages are waiting", "They move to the inbox when there is more room.", "The first is deleted on January 20.", "A new month does not free the old ones."}},
+		"what waits, with none in the plan": {func(a Asking) map[string]any {
+			return a.Waits(WaitingNow{Days: []store.WaitingDay{{FormID: "f", Came: until.AddDate(0, -1, 0), Until: until, Count: 2}}, Now: aDay(t, "2027-01-02"), Rooms: messagesOf(map[string][2]int{"2026-12": {5, 0}})})
+		}, []string{"2 messages are waiting", "The first is deleted on January 20."}},
+		"given back": {func(a Asking) map[string]any {
+			return a.Released(Released{Waiting: 1, Of: 5, Used: 5, Known: true, Until: until})
+		}, []string{"This message waits for room", "It is not spam any more. It is kept until January 20 and moves to the inbox when there is more room."}},
+		"given back, with none in the plan": {func(a Asking) map[string]any { return a.Released(Released{Waiting: 1, Known: true, Until: until}) },
+			[]string{"This message waits for room", "It is not spam any more. It is kept until January 20 and moves to the inbox when there is more room."}},
+	}
+	for whom, a := range map[string]struct {
+		Asking
+		asks string
+	}{
+		"an owner, and nothing could be read":     {Asking{Changes: true}, ""},
+		"a colleague, and nothing could be read":  {Asking{}, ""},
+		"an owner, of an organization of no name": {Asking{Changes: true, More: More{Contact: "hello@forms.example"}}, "mailto:hello@forms.example"},
+		"a colleague who knows whom to ask":       {Asking{More: More{Owners: []string{"ada@example.com"}}}, "Ask ada@example.com, the owner, for more."},
+	} {
+		for what, box := range boxes {
+			page, words := drawnBox(t, box.of(a.Asking))
+			if hole := nameless.FindString(words + page); hole != "" || strings.Contains(words, "\u2068") {
+				t.Errorf("ORG-AC18 %s, %s: a sentence has no name in it: %q", what, whom, words)
+			}
+			for _, want := range box.says {
+				if !strings.Contains(words, want) {
+					t.Errorf("ORG-AC18 %s, %s: the box does not say %q, but %q", what, whom, want, words)
+				}
+			}
+			switch links := itsLink.FindAllStringSubmatch(page, -1); {
+			case a.asks == "" && (len(links) > 0 || strings.Contains(words, "Ask")):
+				t.Errorf("ORG-R12 %s, %s: nobody is known to ask, and the box says %q", what, whom, words)
+			case strings.HasPrefix(a.asks, "mailto:") && (len(links) != 1 || links[0][2] != a.asks):
+				t.Errorf("ORG-R12 %s, %s: the button leads to %q, want %q", what, whom, links, a.asks)
+			case strings.HasPrefix(a.asks, "Ask ") && !strings.Contains(words, a.asks):
+				t.Errorf("ORG-R12 %s, %s: the box does not say %q, but %q", what, whom, a.asks, words)
+			}
+		}
 	}
 }
 

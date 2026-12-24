@@ -319,6 +319,108 @@ func TestFewAreLeft(t *testing.T) { // ORG-AC17, ORG-R13, plan.usage.near
 	o.planPage().hasNot(t, "ORG-AC17 a plan without messages", `left this month`, `NaN`)
 }
 
+// TestFewAreLeftIsSaidBesideWhatWaits: the ones of December wait still, and January is nearly
+// full too. Whoever reads that a new month frees none still wants to know how this one stands.
+func TestFewAreLeftIsSaidBesideWhatWaits(t *testing.T) { // ORG-AC17, ORG-AC20, plan.usage.near, .waiting
+	t.Parallel()
+	o := newTeam(t)
+	o.on("2026-12-22T09:00:00Z")
+	o.has("Small", small(5, 3, 1000))
+	o.counted("2026-12", 1000)
+	o.waits("2026-12-20", 5)
+	o.on("2027-01-10T09:00:00Z")
+	for _, c := range []struct {
+		used int
+		says string
+	}{{799, ""}, {870, "130 submissions left this month"}, {999, "1 submission left this month"}, {1000, ""}} {
+		o.counted("2027-01", c.used)
+		p := o.planPage()
+		p.has(t, "ORG-AC20", "5 messages are waiting")
+		if said := regexp.MustCompile(`[\d,-]+ submissions? left this month`).FindString(p.words); said != c.says {
+			t.Errorf("ORG-AC17 with %d of 1,000 used in January, and five that wait since December, the page says %q, want %q", c.used, said, c.says)
+		}
+	}
+}
+
+// standsOut are the rows whose number is drawn as something to look at.
+func (p planPage) standsOut() (rows []string) {
+	for _, row := range strings.Split(mainOf.FindString(p.body), `class="signal-name">`)[1:] {
+		name, rest, _ := strings.Cut(row, "<")
+		head, _, _ := strings.Cut(rest, "</div>")
+		if strings.Contains(head, "<strong") != strings.Contains(row, "meter-over") {
+			rows = append(rows, name+" (its number or its bar alone)")
+		} else if strings.Contains(head, "<strong") {
+			rows = append(rows, name)
+		}
+	}
+	return rows
+}
+
+// TestTheRowThatStandsOutIsTheOneToLookAt: messages as soon as the month is full, for the next
+// one waits; forms and people only when there are more than the plan has.
+func TestTheRowThatStandsOutIsTheOneToLookAt(t *testing.T) { // ORG-AC17, plan.usage.near, .over
+	t.Parallel()
+	o := newTeam(t) // two people
+	o.on("2026-12-22T09:00:00Z")
+	o.makesForms(2)
+	o.counted("2026-12", 1000)
+	for _, c := range []struct {
+		forms, users, messages int
+		want                   []string
+	}{
+		{3, 3, 1001, nil},
+		{2, 2, 1001, nil}, // full, and nobody has to do anything
+		{2, 2, 1000, []string{thisMonth}},
+		{2, 2, 999, []string{thisMonth}},
+		{1, 2, 1001, []string{"Forms"}},
+		{2, 1, 1001, []string{"Users"}},
+		{0, 0, 0, []string{thisMonth, "Forms", "Users"}},
+	} {
+		o.has("Small", small(c.forms, c.users, c.messages))
+		if is := o.planPage().standsOut(); !slices.Equal(is, c.want) {
+			t.Errorf("ORG-AC17 of 1,000 messages, 2 forms and 2 people, in a plan of %d, %d and %d, these stand out: %q, want %q", c.messages, c.forms, c.users, is, c.want)
+		}
+	}
+}
+
+// TestNoneOfSomethingIsNotIncluded: a line with a tick says that the plan has it.
+func TestNoneOfSomethingIsNotIncluded(t *testing.T) { // ORG-AC17, plan.usage.small
+	t.Parallel()
+	o := newTeam(t)
+	o.on("2026-12-22T09:00:00Z")
+	lines := regexp.MustCompile(`(?s)<li\b.*?</li>`)
+	for _, c := range []struct {
+		has  plan.Change
+		none string
+		rest []string
+	}{
+		{small(0, 3, 1000), `\bforms?\b`, []string{"3 users", "1,000 submissions a month"}},
+		{small(5, 0, 1000), `\busers?\b`, []string{"5 forms", "1,000 submissions a month"}},
+		{small(5, 3, 0), `\bsubmissions?\b`, []string{"5 forms", "3 users"}},
+	} {
+		o.has("Small", c.has)
+		p := o.planPage()
+		ticked := 0
+		for _, item := range lines.FindAllString(mainOf.FindString(p.body), -1) {
+			tick := strings.Contains(item, "#ph-check") || !strings.Contains(readable(item), "not included")
+			if tick {
+				ticked++
+			}
+			if tick && regexp.MustCompile(c.none).MatchString(readable(item)) {
+				t.Errorf("ORG-AC17 the plan has none, and a line with a tick reads %q", readable(item))
+			}
+		}
+		if ticked != 5 { // two numbers, and the three that are on
+			t.Errorf("ORG-AC17 %d lines have a tick, want 5: %s", ticked, p.words)
+		}
+		for _, one := range c.rest {
+			if line := p.line(t, one); strings.Contains(line, "not included") {
+				t.Errorf("ORG-AC17 the plan has %s, and its line reads %q", one, line)
+			}
+		}
+	}
+}
+
 // TestOverTheLimitIsSaidAsItIs: a plan that got smaller, or none at all.
 func TestOverTheLimitIsSaidAsItIs(t *testing.T) { // ORG-AC17, ORG-R11, plan.usage.over
 	t.Parallel()
@@ -497,6 +599,10 @@ func TestANumberThatCantBeReadIsNoZero(t *testing.T) { // ORG-AC17
 			waits := strings.Contains(p.words, "4 messages are waiting")
 			if (dashes > 0 || !waits) && !strings.Contains(readable(body), unsure) {
 				t.Errorf("ORG-AC17 %s, %s: %d numbers are missing, what waits is said: %v, and nothing says so: %s", where, refused, dashes, waits, p.words)
+			}
+			// The box of what waits has the button, and the card of the plan has it too.
+			if asks := strings.Count(p.body, `mailto:hello@forms.example?subject=Acme"`); asks != 2 && !strings.Contains(readable(body), unsure) {
+				t.Errorf("ORG-R12 %s, %s: %d buttons lead to more, want 2, and nothing says that something is missing: %s", where, refused, asks, p.words)
 			}
 			if strings.Contains(p.words, " 0 ") {
 				t.Errorf("ORG-AC17 %s, %s: the page says 0: %s", where, refused, p.words)

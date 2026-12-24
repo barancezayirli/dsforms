@@ -171,9 +171,10 @@ func (a Asking) Hidden(month time.Time, held, days int) map[string]any {
 // Released is what became of held messages that were given back with no room for all of them.
 type Released struct {
 	In, Waiting int
+	Took        int       // of those In, how many took a place of the month: one held by hand has none
 	Until       time.Time // the day on which the first of those that wait is deleted
-	Of          int       // the messages of a month, where Known
-	Known       bool      // Of could be read
+	Of, Used    int       // the messages of a month and how many of them are used, where Known
+	Known       bool      // Of and Used could be read
 }
 
 // Released is the box of what "Not spam" left to wait.

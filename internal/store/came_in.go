@@ -71,9 +71,16 @@ func noteCameIn(tx *sql.Tx, formID, waitlistID string, many int, now time.Time) 
 	return keepNews(tx, table, id, n)
 }
 
-// TellCameIn is how many came in to a form, or else to a waitlist, that the person has not
-// been told of, and keeps that they now have been. With an error they have not.
-func (s *Store) TellCameIn(formID, waitlistID, userID string, now time.Time) (int, error) {
+// CameIn is what came in that somebody is told of.
+type CameIn struct {
+	Many int
+	Last time.Time // when the last of what came in did
+}
+
+// TellCameIn is what came in to a form, or else to a waitlist, that the person has not been
+// told of, and keeps that they now have been. With an error they have not. since is when they
+// joined, asked only where something came in: what did before is not for them.
+func (s *Store) TellCameIn(formID, waitlistID, userID string, since func() (time.Time, error), now time.Time) (CameIn, error) {
 	table, id := of(formID, waitlistID)
 	untold := func(q dbconn.ExecQuerier) (news, int, error) {
 		n, err := readNews(q, table, id)
@@ -84,7 +91,7 @@ func (s *Store) TellCameIn(formID, waitlistID, userID string, now time.Time) (in
 	}
 	// Asked before the turn to write: most looks have nothing to be told.
 	if _, many, err := untold(s.conn()); err != nil || many <= 0 {
-		return 0, err
+		return CameIn{}, err
 	}
 	var many int
 	err := s.write("tell what came in", func(tx *sql.Tx) error {
@@ -99,7 +106,7 @@ func (s *Store) TellCameIn(formID, waitlistID, userID string, now time.Time) (in
 		return keepNews(tx, table, id, n)
 	})
 	if err != nil {
-		return 0, err
+		return CameIn{}, err
 	}
-	return many, nil
+	return CameIn{Many: many}, nil
 }
