@@ -30,6 +30,9 @@ type build struct {
 	set  map[string]string
 	// watched has it write down what it asks of bcrypt (signin_test.go).
 	watched bool
+	// unraced is not watched for races, for a crowd: SQLite is watched too, which takes so much
+	// of the processor that the crowd gets nothing else done.
+	unraced bool
 	once    sync.Once
 }
 

@@ -4,6 +4,7 @@ import (
 	"context"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -159,6 +160,46 @@ func leavesRoom(t *testing.T, by string) {
 		time.Sleep(10 * time.Minute)
 		if got := len(f.asTold()); got != 2*(each*open+1) {
 			t.Errorf("ORG-AC20 %d notices were told, want %d", got, 2*(each*open+1))
+		}
+		r.stops()
+	})
+}
+
+// TestWhoeverWaitsForATurnOpensNothing: the places of the work behind are as many as its turns,
+// the round and the look (design E12), so what waits for a turn may take none. The one turn is
+// held by an email that is not answered; the round goes through all the others meanwhile, and
+// each of them is opened by it and by nobody else.
+func TestWhoeverWaitsForATurnOpensNothing(t *testing.T) { // ORG-AC30, ORG-AC20, E12
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		const many = 12
+		f := newFolder(t, many)
+		f.from(night)
+		for n := range many {
+			f.allows(n, 5)
+			f.comes(n, 0, f.now().Add(-day), "m1")
+		}
+		hangs := make(chan struct{})
+		let := sync.OnceFunc(func() { close(hangs) })
+		defer let()
+		f.answers(func(string) error { <-hangs; return nil })
+		r := f.starts(setup{open: 2, atOnce: 1, polls: day}) // one for the turn and one for the round
+		_, before := r.orgs.Count()
+		go r.Round(context.Background())
+		time.Sleep(time.Minute)
+		synctest.Wait()
+		for n := range many {
+			f.is("ORG-AC30 while an email is not answered the round has been at each", f.where(n), "m1 in")
+		}
+		_, after := r.orgs.Count()
+		if n := after - before; n > many+1 {
+			t.Errorf("E12 %d organizations were opened %d times (%s), want once by the round and once more for the one turn", many, n, r.opened())
+		}
+		let()
+		time.Sleep(time.Minute)
+		synctest.Wait()
+		if got := len(f.asTold()); got != 2*many {
+			t.Errorf("ORG-AC20 %d notices were told, want %d", got, 2*many)
 		}
 		r.stops()
 	})

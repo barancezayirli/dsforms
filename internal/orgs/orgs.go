@@ -42,6 +42,10 @@ type Limits struct {
 	// Kept is how many connections of each stay while nobody asks; 0 is 1. Hundreds are
 	// open in the service, and each connection has a memory of its own.
 	Kept int
+
+	// Behind is how many places UseBehind has of its own, beside those of the visitors; 0 is
+	// none, and it waits for one of the usual places then.
+	Behind int
 }
 
 // Usual is what the service runs with (design, E12).

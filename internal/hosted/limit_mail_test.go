@@ -860,3 +860,32 @@ func TestALimitEmailTakesItsTurnWithTheNotices(t *testing.T) { // ORG-AC24, ORG-
 		r.stops()
 	})
 }
+
+// TestANoticeTakesItsTurnWithTheEmailsOfLimits, the other way round: the owners of thirty are to
+// be told of a limit, and one that the night comes to in their middle has a notice to send.
+func TestANoticeTakesItsTurnWithTheEmailsOfLimits(t *testing.T) { // ORG-AC20, ORG-AC24
+	t.Parallel()
+	const many, middle = 31, 15
+	synctest.Test(t, func(t *testing.T) {
+		f := ofLimits(t, many)
+		f.from(night)
+		for n := range many {
+			if n == middle {
+				f.comes(n, 0, f.now().Add(-day), "m1")
+				f.allows(n, 100)
+				continue
+			}
+			f.comes(n, 9, f.now().Add(-day), some(1, 10)...)
+		}
+		f.answers(func(string) error { time.Sleep(time.Second); return nil })
+		r := f.starts(setup{open: 50, atOnce: 1, polls: day})
+		r.Round(context.Background())
+		synctest.Wait()
+		told := f.asTold()
+		at := slices.Index(told, byEmail(middle, "m1")[0])
+		if len(told) != many-1+2 || at < 0 || at > 2*middle {
+			t.Errorf("ORG-AC20 of %d emails the notice went out as number %d, want all %d and it among the first %d", len(told), at+1, many+1, 2*middle+1)
+		}
+		r.stops()
+	})
+}

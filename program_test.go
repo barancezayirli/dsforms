@@ -4,6 +4,7 @@ import (
 	"flag"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -27,6 +28,14 @@ const (
 func (b *build) ofTheseTests(t *testing.T, path string) {
 	t.Helper()
 	itself, err := filepath.Abs(os.Args[0])
+	counts := flag.Lookup("test.gocoverdir").Value.String()
+	if b.unraced {
+		itself, counts = path+".test", ""
+		var out []byte
+		if out, err = exec.Command("go", "test", "-c", "-o", itself, ".").CombinedOutput(); err != nil {
+			err = fmt.Errorf("%w\n%s", err, out)
+		}
+	}
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -37,7 +46,7 @@ func (b *build) ofTheseTests(t *testing.T, path string) {
 	quoted := func(s string) string { return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'" }
 	script := strings.Join([]string{"#!/bin/sh",
 		"export " + programSet + "=" + quoted(strings.Join(set, " ")),
-		"export " + programCounts + "=" + quoted(flag.Lookup("test.gocoverdir").Value.String()),
+		"export " + programCounts + "=" + quoted(counts),
 		"export GORACE=atexit_sleep_ms=0",                                           // or the race detector keeps it for a second as it ends
 		`[ -n "$HOSTED_DIR" ] || export DB_PATH="${DB_PATH:-data/` + newData + `}"`, // the service has none
 		"exec " + quoted(itself) + ` "$@"`, ""}, "\n")
