@@ -117,9 +117,12 @@ func NewBackground(o BackgroundOptions) *Background {
 		freed: make(chan struct{}, 1), senders: map[string]*broadcaster.Worker{}, sending: map[string]bool{}, failed: map[string]string{},
 		queueing: map[string]int{}, looking: map[string]bool{}, notes: make(chan struct{}, 1),
 		notices: broadcaster.NewTurns(min(o.AtOnce, max(1, o.Orgs.Limit()/2)))}
-	o.Nightly = append(slices.Clip(o.Nightly), Nightly{Name: "limits", Do: func(_ context.Context, one *orgs.Org) error {
-		return b.noteLimits(one)
-	}})
+	// Without a mail server a night does none of the work of it.
+	if o.Accounts != nil {
+		o.Nightly = append(slices.Clip(o.Nightly), Nightly{Name: "limits", Do: func(_ context.Context, one *orgs.Org) error {
+			return b.noteLimits(one)
+		}})
+	}
 	b.o = o
 	return b
 }

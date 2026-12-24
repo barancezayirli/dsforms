@@ -2,7 +2,7 @@
 
 Commits: 6394af90 (table, owe writes), 46e9cd59 (emails of a limit, the one place, names), 5b923c0e (pages) and one of white space after it. Brief's five steps are in three: they share code.
 
-Fix round (after the review): I1, M1 to M7 and the needless lines of T14-tests.md. Of the two `Accounts != nil` of the night, the one at the nightly registration went: the other keeps an email owed without a mail server.
+Fix round (after the review): I1, M1 to M7 and the needless lines of T14-tests.md. Kept though no test notices them, as each bounds work or a wait, to be pinned: the turn waited for before `take` in `lookAtLimits` (one waiting sending an organization), `ctx.Err()` before `inTurn` in `tellLimits`, `Accounts != nil` at the nightly registration.
 
 Gate: stops at test-check (the `Test change:` lines); self-test, fmt, lint, test-changed (0) and e2e-changed (815 passed) ran by hand. T2-same 4bc36a6: 0.
 

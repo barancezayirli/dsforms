@@ -45,7 +45,14 @@ func (b *Background) lookAtLimits(o *orgs.Org) {
 	}
 	b.limitMail.Later(b.o.Work, "", id, struct{}{}, nil, func(take func() struct{}) {
 		ctx := untilStop{context.Background(), b.o.Work}
+		// The turn is waited for before take, so that at most one sending of an organization
+		// waits: the looks that find something due meanwhile are one with it, however slow
+		// the mail server is.
+		if !b.notices.Take(b.o.Work.Stopping()) {
+			return
+		}
 		take()
+		b.notices.Give()
 		b.say("emails of limits", id, b.tellLimits(ctx, id, 0))
 	})
 }
@@ -118,6 +125,10 @@ func (b *Background) tellLimits(ctx context.Context, id string, tried int) error
 	}
 	var broken error
 	for _, one := range due {
+		// Who was told to end waits for no further turn, and opens nothing more.
+		if ctx.Err() != nil {
+			break
+		}
 		if err := b.inTurn(ctx, id, func(o *orgs.Org) {
 			if err := b.tellLimit(o, one, tried); err != nil {
 				broken = err
