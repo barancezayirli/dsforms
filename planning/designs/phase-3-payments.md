@@ -111,7 +111,8 @@ The service has not been released, so plans made by hand on a copy of phase 2 ge
 | Stripe's official library or a client of our own | the official one: this is money, and the protocol is not ours | (owner, 2026-12-24) |
 | What news is good for | only as a reason to look (https://docs.stripe.com/webhooks: no order, may come twice) | (default) |
 | Changing plan and extras | on our pages; Stripe's own page can't change a subscription with several products | (default) |
-| The day of payment | the 1st, like the counts. If Stripe as the seller can't do that: the day of the first payment, and the counts stay by calendar month | (default) |
+| The day of payment | the 1st, like the counts; tried with Stripe as the seller, it works. Stripe takes it at 10:00 UTC, because its pages show the customer's own date: at midnight UTC an American would read December 31. The counts turn at midnight UTC all the same (E22) | (default) |
+| Changing the card | on Stripe's customer page, opened at the plan, in a setting of its own without "Pause" and "Cancel". Its short card form changes only the customer's card and not the one the plan is paid with, and Stripe refuses that change from our side (tried 2026-12-24) | (default) |
 | Trying again after a failed payment | set in Stripe: once, after 7 days, then "leave it past due", and no emails of its own; the end after 14 days is ours. The guide says so, because the program can't check it | (default) |
 
 ## 7. Still open

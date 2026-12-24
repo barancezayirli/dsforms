@@ -32,7 +32,7 @@ Some of what we count on is only described, not shown, for Stripe as the seller.
 
 #### Rules
 - What was tried, and what came back, goes into planning/research/phase-3-stripe.md without any key, account or customer id.
-- First of all: does a card that is changed on Stripe's page pay the next month; can the first payment end on the 1st; what is taken when the days left cost less than Stripe's smallest sum; smaller, then cancel, then keep; what a customer can do at Link. Time is moved with Stripe's test clocks. What can't be done as drawn comes back to the owner before a page is built.
+- First of all: does a card that is changed on Stripe's page pay the next month; can the first payment end on the 1st; what is taken when the days left cost less than Stripe's smallest sum; smaller, then cancel, then keep; what a customer can do at Link. Time is moved with Stripe's test clocks. Known already (2026-12-24): the first payment ends on the 1st; a test clock works with Stripe as the seller; the card is changed on Stripe's customer page at the plan, not by its short form (design §6). What can't be done as drawn comes back to the owner before a page is built.
 - A test never talks to the real Stripe.
 
 #### Interfaces
@@ -203,7 +203,7 @@ Produces: the pages under `/o/{org}/admin/plan`; the guard of `roles.ChangePlan`
 #### Cases
 - PAY-AC1: the plans and extras on sale are three, and one is changed in Stripe → `plan.choose.three` shows them as given there, the change within a minute (plan.choose.three)
 - PAY-AC10: Stripe doesn't answer when an owner goes on to payment → `plan.pay.closed`, nothing is paid, and every page that doesn't need Stripe works (design E7)
-- PAY-AC7: an owner presses "Upgrade" → a page names the plan, its price every month and what is paid today for the days left; the payment page asks for the same sum, for the next month from the 1st at 00:00 UTC, and for the extra only where it was ticked (plan.pay.first, PAY-D7, PAY-R9)
+- PAY-AC7: an owner presses "Upgrade" → a page names the plan, its price every month and what is paid today for the days left; the payment page asks for the same sum, for the next month from the 1st at 10:00 UTC, which reads as the 1st from Honolulu to Auckland, and for the extra only where it was ticked (plan.pay.first, PAY-D7, PAY-R9)
 - PAY-AC7: the payment is confirmed while 0, 1 or 42 messages wait → the plan page names the new plan, and the waiting messages only where there were some, in the right number; they are in the inbox, oldest first (plan.choose.done)
 - PAY-AC7: the payment page is opened on the last evening of a month and paid after midnight → the new month is paid once and in full, nothing for the old one, and the organization has the plan (default)
 - PAY-AC8: an owner is back before Stripe's word, with JavaScript or without → "Your payment is being confirmed", the old limits still hold, and the page changes by itself or at the next look; after a minute without word it still never says that the payment failed (plan.pay.waits, design E2)
