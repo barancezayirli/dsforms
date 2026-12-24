@@ -137,6 +137,22 @@ func TestALimitIsNotedAgainWhereNobodyWasTold(t *testing.T) { // ORG-AC24
 	}
 }
 
+// TestALimitIsNotedForAsManyOwnersAsThereAre: SQLite takes 32,766 values for a statement and no
+// more. Only what is asked of them is tested, so all but two are not there.
+func TestALimitIsNotedForAsManyOwnersAsThereAre(t *testing.T) { // ORG-AC24, ORG-AC30
+	t.Parallel()
+	l := newLimited(t)
+	l.notes(service.OverLimit, 9, false)
+	l.must(l.SettleLimit(l.of(service.OverLimit, 9, 0)))
+	l.must(l.LimitSent(l.of(service.OverLimit, 9, 1)))
+	l.due("after it was not so any more", 9)
+	for i := range 40_000 {
+		l.ids = append(l.ids, fmt.Sprint("absent-", i))
+	}
+	l.notes(service.OverLimit, 9, false)
+	l.due("noted again for 40,000 more", 9, "over 9 ada")
+}
+
 // TestANewNumberTakesThePlaceOfTheOlder in the write that notes it, of the same month and kind, and
 // nothing that is under way brings the older back.
 func TestANewNumberTakesThePlaceOfTheOlder(t *testing.T) { // ORG-AC24, E4

@@ -442,6 +442,44 @@ func TestANoticeThatNeverArrivesIsGivenUp(t *testing.T) { // ORG-AC20
 	}
 }
 
+// TestEachKindOfEmailIsTriedThreeTimes: a message, its chat, a sign-up and the email of a limit
+// are tried at once, by the next two nights, and never again. An invite and the links of an
+// account go out when somebody asks for them, and are no work of the nights.
+func TestEachKindOfEmailIsTriedThreeTimes(t *testing.T) { // ORG-AC20, ORG-AC24
+	t.Parallel()
+	f := waiting(t, "m1", "s1")
+	f.tells, f.asked = true, "hello@forms.example"
+	kinds := map[string]string{"email 0@": "a message", "chat http://hook.example/0": "its chat", "email s1@": "a sign-up", "owner zz-ada@": "a limit"}
+	var mu sync.Mutex
+	tried := map[string]int{}
+	f.answers(func(line string) error {
+		for begins, kind := range kinds {
+			if strings.HasPrefix(line, begins) {
+				mu.Lock()
+				defer mu.Unlock()
+				tried[kind]++
+				return errors.New("550 no such address")
+			}
+		}
+		return nil
+	})
+	f.allows(0, 2) // both are let in, and the month is full
+	f.allows(1, 9) // the same owner has it, and hears nothing of it
+	r := f.starts(setup{})
+	r.looks()
+	r.takes(0, "m2") // of which the owner is told
+	for night := range triedAtMost + 2 {
+		for _, kind := range kinds {
+			want := min(night+1, triedAtMost)
+			if mu.Lock(); tried[kind] != want {
+				t.Errorf("ORG-AC20 %s was tried %d times after %d nights, want %d", kind, tried[kind], night, want)
+			}
+			mu.Unlock()
+		}
+		r.nights(1)
+	}
+}
+
 // TestWhatNotSpamLeftUnsentIsSentByTheRound: the program died after a person gave held
 // messages back. One that was in the inbox before had its notice then.
 func TestWhatNotSpamLeftUnsentIsSentByTheRound(t *testing.T) { // ORG-AC20, ORG-AC27

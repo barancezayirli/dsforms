@@ -191,7 +191,7 @@ func TestAnInstallTriesAsOftenAsItIsAsked(t *testing.T) { // ORG-AC29, GRD-AC23
 	f.answers(func(string) error { return errors.New("not now") })
 	r := f.starts(setup{})
 	r.sendsBy(install)
-	for range store.SendTries + 1 {
+	for range triedAtMost + 1 {
 		r.marks(0, "m1")
 		r.sendsBy(install)
 	}
