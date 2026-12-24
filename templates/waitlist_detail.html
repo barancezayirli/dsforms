@@ -81,7 +81,7 @@
 {{template "notice" .}}{{end}}
 <div class="card">
   {{- if not (.Addresses.Has .Waitlist.ID)}}
-  {{template "empty" (dict "Under" true "Icon" "list-numbers" "Title" "Nobody yet" "Text" "Nobody is on it.")}}
+  {{template "empty" (dict "Under" true "Icon" "list-numbers" "Title" "Nobody yet")}}
   {{- else if .Can "waitlists"}}
   {{template "empty" (dict "Under" true "Icon" "list-numbers" "Title" "Nobody yet" "Text" "Put the form on your site, and people show here from number 1." "Link" (print $.Root "/admin/waitlists/" .Waitlist.ID "/edit") "LinkText" "Get the form")}}
   {{- else}}

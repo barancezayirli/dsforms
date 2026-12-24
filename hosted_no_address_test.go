@@ -151,8 +151,9 @@ func TestAListAsksForItsAddressesOnce(t *testing.T) { // ORG-AC31, ORG-AC30
 		must(t, ada.get(ada.root+"/admin/waitlists"), http.StatusOK)
 		h.asks(token, "list_forms", nil)
 		h.settled()
-		page = main.During(nil, func() { must(t, ada.get(ada.root+"/admin/waitlists"), http.StatusOK) })
-		return page, main.During(nil, func() { h.asks(token, "list_forms", nil) })
+		// What a request leaves to the background is over before the next one is counted.
+		page = main.During(nil, func() { must(t, ada.get(ada.root+"/admin/waitlists"), http.StatusOK); h.settled() })
+		return page, main.During(nil, func() { h.asks(token, "list_forms", nil); h.settled() })
 	}
 	page, agent := asked()
 	for n := range 5 {
@@ -220,35 +221,40 @@ func TestAnAddressThatCanNotBeLookedUpIsNotGuessed(t *testing.T) { // ORG-AC31, 
 				path = fmt.Sprintf(page, mark)
 			}
 			var body, words string
-			said := 0 // how often it is shown, and says that it can't say
-			asked := main.Each(t, func() {
-				if path == "list_forms" {
-					body = h.asks(token, path, nil)
-					words, status = body, http.StatusOK
-					return
-				}
-				a := ada.get(ada.root + path)
-				body, words, status = a.body, a.words, a.status
-			}, func(refused string) {
-				where := "ORG-AC31 " + path + ", " + refused
-				if strings.Contains(body, dbfail.Word) {
-					t.Errorf("%s: it shows the database's own words", where)
-				}
-				if status != http.StatusOK {
-					return
-				}
-				for _, one := range []string{"/f/zz-acme-f", "/w/zz-acme-w", "/f/zz-bare-f", "/w/zz-bare-w"} {
-					if strings.Contains(body, one) {
-						t.Errorf("%s: it shows %s, which is somebody else's", where, one)
+			said, asked := 0, 0 // how often it is shown, and says that it can't say
+			// The use of a token is noted beside its request, so which question is which
+			// differs from one call to the next: where one round missed, another goes.
+			for round := 0; round < 5 && said == 0; round++ {
+				asked = main.Each(t, func() {
+					defer h.settled() // or it is counted with the next
+					if path == "list_forms" {
+						body = h.asks(token, path, nil)
+						words, status = body, http.StatusOK
+						return
 					}
-				}
-				if strings.Contains(words, cannotBeShown) {
-					said++
-				}
-				if strings.Contains(path, "zz-own") && strings.Contains(words, "no address") {
-					t.Errorf("%s: it says that a form has no address, and it has one", where)
-				}
-			})
+					a := ada.get(ada.root + path)
+					body, words, status = a.body, a.words, a.status
+				}, func(refused string) {
+					where := "ORG-AC31 " + path + ", " + refused
+					if strings.Contains(body, dbfail.Word) {
+						t.Errorf("%s: it shows the database's own words", where)
+					}
+					if status != http.StatusOK {
+						return
+					}
+					for _, one := range []string{"/f/zz-acme-f", "/w/zz-acme-w", "/f/zz-bare-f", "/w/zz-bare-w"} {
+						if strings.Contains(body, one) {
+							t.Errorf("%s: it shows %s, which is somebody else's", where, one)
+						}
+					}
+					if strings.Contains(words, cannotBeShown) {
+						said++
+					}
+					if strings.Contains(path, "zz-own") && strings.Contains(words, "no address") {
+						t.Errorf("%s: it says that a form has no address, and it has one", where)
+					}
+				})
+			}
 			if asked == 0 {
 				t.Errorf("%s asks the main database nothing, so it can't know whose the address is", path)
 			}

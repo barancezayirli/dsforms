@@ -26,7 +26,9 @@
 
   <div class="col-side stack">
     <div class="card">
-      <span class="card-title">{{if .Addresses.Has .Kept.ID}}Put it on your site{{else}}Address{{end}}</span>
+      {{- if .Addresses.Has .Kept.ID}}
+      <span class="card-title">Put it on your site</span>
+      {{- end}}
       {{- if not (.Addresses.Has .Kept.ID)}}
       {{template "notice" (dict "Kind" "warning" "Text" (.Addresses.Missing "waitlist"))}}
       {{- else}}
