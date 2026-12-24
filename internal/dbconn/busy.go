@@ -9,5 +9,11 @@ func Busy(err error) bool {
 		return true
 	}
 	var coded interface{ Code() int }
-	return errors.As(err, &coded) && coded.Code()&0xff == 5 // SQLITE_BUSY
+	if !errors.As(err, &coded) {
+		return false
+	}
+	// SQLITE_BUSY, and SQLITE_PROTOCOL: another held the log for the ten seconds in
+	// which SQLite tries to begin to read.
+	kind := coded.Code() & 0xff
+	return kind == 5 || kind == 15
 }
