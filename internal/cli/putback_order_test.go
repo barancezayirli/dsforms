@@ -40,69 +40,84 @@ func (s *story) written() (bytes int64) {
 }
 
 // TestNobodyElseWaitsWhileTheRowsAreWritten: a large organization takes minutes, and everybody
-// signs in, and every other organization works, in the main database.
+// signs in, and every other organization works, in the main database. The turn of that one, once
+// it is taken, is kept to the end, so whoever has it at one row had it at all before.
 func TestNobodyElseWaitsWhileTheRowsAreWritten(t *testing.T) { // ORG-AC31, ORG-AC30
 	for name, lost := range map[string]bool{"into its database": false, "for one whose database is gone": true} {
 		t.Run(name, func(t *testing.T) {
-			untilEnough(t, func(s *story) string {
-				var many []record
-				for n := range 4000 {
-					many = append(many, record{"id": fmt.Sprint("m-many", n), "form_id": "f-stays", "data": strings.Repeat("z", 4000)})
+			s := newStory(t)
+			// Sign-ups with 4 MB, which is more than SQLite keeps in its memory until the end. No
+			// word of them is searched for, which is most of the time that a message takes.
+			const many = 2000
+			given := inside(t, s.given, s.box+".db")
+			s.does(given, fmt.Sprintf(`WITH RECURSIVE n(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM n WHERE n < %d)
+				INSERT INTO waitlist_entries (id, waitlist_id, email, data) SELECT 'e-many' || n, 'w-stays', n || '@people.example', printf('%%.2000c', 'z') FROM n`, many))
+			if lost {
+				s.lose()
+			}
+			orgs, work := filepath.Dir(s.file(s.box)), os.Getenv("TMPDIR")
+			people, others, copies := 0, 0, 0
+			var atARow, atTheEnd int64 // what was written by then
+			held := func(when string) bool {
+				err := turnAt(t, s.main())
+				if err != nil {
+					t.Errorf("ORG-AC31 %s nobody else can write to the main database: %v", when, err)
 				}
-				given := inside(t, s.given, s.box+".db")
-				s.does(given, "PRAGMA synchronous = OFF")
-				s.putsAtOnce(given, "submissions", many)
-				if lost {
-					s.lose()
-				}
-				var most, before, held int64 // bytes
-				start := s.written()
-				busy, others := false, 0
-				p := begins(t, "org", "restore", s.box, s.given)
-				p.halts([]string{filepath.Dir(s.file(s.box)), s.backups}, func() bool {
-					now := s.written() - start
-					was := busy
-					busy = turnAt(t, s.main()) != nil
-					if busy && was {
-						held += max(now-before, 0)
+				return err != nil
+			}
+			var out, errOut string
+			var code int
+			last := ""
+			moments{
+				open: func(path string) error { // of the copies, once they are written
+					if strings.HasPrefix(path, s.backups) || strings.HasPrefix(path, work) {
+						copies++
+						held("as " + path + " is opened")
 					}
-					most, before = max(most, now), now
-					if !busy && now > 1<<20 && others < 5 {
-						others++
-						_, err := s.CreateSession(s.mia, time.Hour)
-						s.must(err)
-						s.adds(s.acme, service.AForm, fmt.Sprint("f-theirs", others))
-						s.must(s.MailDue(s.pub, later))
+					return nil
+				},
+				row: func(path, table string) {
+					if filepath.Dir(path) != orgs || table == "tally" { // the counts are of the main database
+						return
 					}
-					return true
-				})
-				if out, errOut, code := p.said(); code != 0 {
-					t.Fatalf("ORG-AC31 it ended with %d, %q and %q", code, out, errOut)
-				}
-				if n := s.says(s.file(s.box), "SELECT count(*) FROM submissions WHERE id LIKE 'm-many%'"); n != "4000" {
-					t.Errorf("ORG-AC31 %s of 4000 messages are back", n)
-				}
-				// What SQLite still has in its memory it writes at the end: 2 MB.
-				if held > most/4 {
-					t.Fatalf("ORG-AC31 of %d KB that it wrote %d KB were written while nobody else could write to the main database", most>>10, held>>10)
-				}
-				if others == 0 {
-					return fmt.Sprintf("nobody came while its %d KB were written", most>>10)
-				}
-				return ""
-			})
+					if table == "waitlist_entries" {
+						people++
+					}
+					if t.Failed() || table == last && people%500 != 0 || strings.HasPrefix(table, "submissions_") { // those of the search
+						return
+					}
+					last, atARow = table, s.written()
+					if held(fmt.Sprintf("at a row of %s, after %d sign-ups,", table, people)) || others == 5 {
+						return
+					}
+					others++
+					_, err := s.CreateSession(s.mia, time.Hour)
+					s.must(err)
+					s.adds(s.acme, service.AForm, fmt.Sprint("f-theirs", others))
+					s.must(s.MailDue(s.pub, later))
+				},
+				commit: func(path string) bool {
+					if path == s.main() {
+						atTheEnd = s.written()
+					}
+					return false
+				},
+			}.during(func() { out, errOut, code = run("org", "restore", s.box, s.given) })
+			if code != 0 {
+				t.Fatalf("ORG-AC31 it ended with %d, %q and %q", code, out, errOut)
+			}
+			if n := s.says(s.file(s.box), "SELECT count(*) FROM waitlist_entries WHERE id LIKE 'e-many%'"); n != fmt.Sprint(many) {
+				t.Errorf("ORG-AC31 %s of %d sign-ups are back", n, many)
+			}
+			if people < many || others < 5 || copies == 0 {
+				t.Errorf("%d sign-ups were seen as they were written, others wrote %d times, and %d copies were opened: this tests little", people, others, copies)
+			}
+			// What SQLite still has in its memory it writes at the end: 2 MB.
+			if atARow < 4<<20 || atTheEnd-atARow > atTheEnd/4 {
+				t.Errorf("ORG-AC31 at the last row %d KB were written, and %d KB when the main database was: nobody else writes there meanwhile", atARow>>10, atTheEnd>>10)
+			}
 		})
 	}
-}
-
-// putsAtOnce is puts in one write.
-func (h *hosted) putsAtOnce(path, table string, rows []record) {
-	h.t.Helper()
-	var values []string
-	for _, r := range rows {
-		values = append(values, fmt.Sprintf("('%s', '%s', '%s')", r["id"], r["form_id"], r["data"]))
-	}
-	h.does(path, "INSERT INTO "+table+" (id, form_id, data) VALUES "+strings.Join(values, ", "))
 }
 
 // TestAnAddressThatCanNotBeNotedRefusesTheWholeRestore: whatever the reason is, nothing is
@@ -134,7 +149,8 @@ func TestAnAddressThatCanNotBeNotedRefusesTheWholeRestore(t *testing.T) { // ORG
 				if now := s.orgsFolder(); len(now) != len(names) || s.noted() {
 					t.Errorf("ORG-AC31 the folder of the organizations has %q, and had %q; it is noted as cut off: %v", now, names, s.noted())
 				}
-				if name == none {
+				// Nothing was changed, so what the next one does is the same for all.
+				if name != "of a form that comes" {
 					return
 				}
 				s.takesAddresses(takes, "id <> ''")

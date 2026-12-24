@@ -10,6 +10,7 @@ import (
 
 	"github.com/barancezayirli/formward/internal/access"
 	"github.com/barancezayirli/formward/internal/dbfail"
+	"github.com/barancezayirli/formward/internal/ownprocess"
 	"github.com/barancezayirli/formward/internal/plan"
 	"github.com/barancezayirli/formward/internal/store"
 )
@@ -210,17 +211,22 @@ func TestWhatAFormWithoutItsAddressHasStays(t *testing.T) { // ORG-AC31, ORG-AC1
 // can be read is shown, and that the address can't be.
 func TestAnAddressThatCanNotBeLookedUpIsNotGuessed(t *testing.T) { // ORG-AC31, E3
 	t.Parallel()
-	h := lostAddresses(t)
-	ada, token := h.as(h.ada, h.acme), h.token(h.ada, h.acme)
-	h.sendsNoMore(h.acme)
-	main := dbfail.Watch(t, h.main.DB())
-	main.OfTheRequestAlone() // the use of a token is noted beside its request
-	for _, page := range []string{"/admin/forms/%s-f", "/admin/forms/%s-f/edit", "/admin/waitlists/%s-w", "/admin/waitlists/%s-w/edit", "/admin/waitlists", "list_forms"} {
-		for _, mark := range []string{"zz-own", "zz-acme"} {
-			path, status := page, http.StatusOK
-			if strings.Contains(page, "%s") {
-				path = fmt.Sprintf(page, mark)
+	for _, path := range []string{
+		"/admin/forms/zz-own-f", "/admin/forms/zz-acme-f", "/admin/forms/zz-own-f/edit", "/admin/forms/zz-acme-f/edit",
+		"/admin/waitlists/zz-own-w", "/admin/waitlists/zz-acme-w", "/admin/waitlists/zz-own-w/edit", "/admin/waitlists/zz-acme-w/edit",
+		"/admin/waitlists", "list_forms",
+	} {
+		t.Run(strings.ReplaceAll(strings.TrimPrefix(path, "/admin/"), "/", " "), func(t *testing.T) {
+			t.Parallel()
+			if !ownprocess.Is(t) {
+				return
 			}
+			h := lostAddresses(t)
+			ada, token := h.as(h.ada, h.acme), h.token(h.ada, h.acme)
+			h.sendsNoMore(h.acme)
+			main := dbfail.Watch(t, h.main.DB())
+			main.OfTheRequestAlone() // the use of a token is noted beside its request
+			status := http.StatusOK
 			var body, words string
 			said := 0 // how often it is shown, and says that it can't say
 			asked := main.Each(t, func() {
@@ -258,7 +264,7 @@ func TestAnAddressThatCanNotBeLookedUpIsNotGuessed(t *testing.T) { // ORG-AC31, 
 			if said == 0 {
 				t.Errorf("ORG-AC31 %s never says that the address %s", path, cannotBeShown)
 			}
-		}
+		})
 	}
 }
 

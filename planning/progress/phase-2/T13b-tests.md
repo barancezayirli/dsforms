@@ -42,11 +42,11 @@
 
 | Finding | Tests, in `internal/cli` where no other is named |
 |---|---|
-| C1 who else can write meanwhile | `putback_order_test.go`: TestNobodyElseWaitsWhileTheRowsAreWritten. The command is halted over and over; at most a quarter of what it writes may be written while the main database is busy |
+| C1 who else can write meanwhile | `putback_order_test.go`: TestNobodyElseWaitsWhileTheRowsAreWritten. Asked from inside, at the rows as they are written and at each copy as it is opened (`moments` in `seams_test.go`): the turn of the main database is free. At most a quarter of what is written comes after the last row |
 | I1, M2 one that can't be read | TestAnOrganizationThatCanNotBeReadIsNamed (one line each, no part of it in the folder), TestEachThatCanNotBeReadHasItsOwnReason, TestACopyThatCanNotBeWritten, TestACopyWhosePlaceGoesAway |
 | I2 in place, and cut off | TestARestoreThatIsInPlaceIsFinishedAndNotMadeAgain, TestARestoreThatIsKilled, the same for a lost file |
 | I3 addresses first | TestAnAddressThatCanNotBeNotedRefusesTheWholeRestore |
-| I4 types, dates, states | `putback_given_test.go`: TestACopyWithAWrongValueIsRefused, over every column of the schema |
+| I4 types, dates, states | `putback_given_test.go`: TestACopyWithAWrongValueIsRefused, one of each kind through the command; `internal/store/replace_test.go`: TestEveryColumnRefusesAValueThatIsNotItsOwn, over every column of the schema |
 | M1 | `internal/hosted/limits_test.go`: TestAFormThatIsThereKeepsItsAddress, for a delete and for a form that is made |
 | M3, M4 | `leftovers_test.go` |
 | M5 | TestWhatIsGivenIsOpenedOnce, TestAFolderThatIsPutTogetherIsRefused |
