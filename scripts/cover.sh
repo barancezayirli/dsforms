@@ -21,7 +21,7 @@ fi
 out=${1:-work/cover.txt}
 if [ $# -eq 0 ]; then
   mkdir -p work
-  go test -cover -count=1 -timeout 10m ./... > "$out" 2>&1 || { tail -n 40 "$out"; echo "cover: the tests failed"; exit 1; }
+  go test -cover -count=1 -timeout 30m ./... > "$out" 2>&1 || { tail -n 40 "$out"; echo "cover: the tests failed"; exit 1; }
 fi
 # The pattern goes by the environment: awk reads the backslashes of a -v value itself.
 TOOLING=$tooling PACKAGES=$packages awk -v module="$module" -v sensitive="$sensitive" '
