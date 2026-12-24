@@ -316,21 +316,10 @@ type isTold struct {
 // or is refused after 5 seconds, and is then written within the 30 that a write waits.
 const hangs = time.Minute
 
-// anyOf is whom visitors come to when nobody is known better than others.
-func (c *crowd) anyOf(picks *rand.Rand) *crowded { return c.all[picks.IntN(len(c.all))] }
-
-// mostlyKnown is one of the seventh that many come to, and now and then any other.
-func (c *crowd) mostlyKnown(picks *rand.Rand) *crowded {
-	if picks.IntN(50) == 0 {
-		return c.anyOf(picks)
-	}
-	return c.all[picks.IntN(len(c.all)/7)*7]
-}
-
 // rush has visitors come, atOnce of them at any moment, for as long as goes says so of
 // their nth request, or until the program is gone. Whom they visit and what for is picked by
 // the seed. The function that is given waits for all of them.
-func (c *crowd) rush(t *testing.T, seed uint64, whom func(*rand.Rand) *crowded, goes func(n int) bool) (wait func()) {
+func (c *crowd) rush(t *testing.T, seed uint64, goes func(n int) bool) (wait func()) {
 	t.Helper()
 	t.Logf("the seed is %d", seed)
 	client := &http.Client{Timeout: hangs, Transport: &http.Transport{MaxIdleConnsPerHost: c.atOnce},
@@ -340,7 +329,7 @@ func (c *crowd) rush(t *testing.T, seed uint64, whom func(*rand.Rand) *crowded, 
 		all.Go(func() {
 			picks := rand.New(rand.NewPCG(seed, uint64(v)))
 			for n := 0; goes(n); n++ {
-				if gone := c.visits(client, picks, whom(picks), fmt.Sprintf("%d-%d-%d", seed, v, n)); gone {
+				if gone := c.visits(client, picks, c.all[picks.IntN(len(c.all))], fmt.Sprintf("%d-%d-%d", seed, v, n)); gone {
 					return
 				}
 			}

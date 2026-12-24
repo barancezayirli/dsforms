@@ -1,6 +1,7 @@
 package main
 
 import (
+	"errors"
 	"fmt"
 	"math/rand/v2"
 	"net/http"
@@ -13,6 +14,8 @@ import (
 	"time"
 
 	"github.com/barancezayirli/formward/internal/postbox"
+	"github.com/barancezayirli/formward/internal/store"
+	"github.com/barancezayirli/formward/testdata/upgrade/support"
 )
 
 // Many organizations on the built program (T15 of phase 2, ORG-AC30, design E12 and E13): each
@@ -43,7 +46,7 @@ func areAskedAtOnce(t *testing.T, z size) {
 	c.mailing(box)
 	c.starts(t)
 	most := c.watched(t)
-	c.rush(t, aSeed(), c.anyOf, each(z.each))()
+	c.rush(t, aSeed(), each(z.each))()
 	if full, _ := c.saysNoTrouble(t, "random requests"); full > 0 {
 		t.Errorf("E12 with %d at once %d were told to come again, want none: %d may be open for visitors", z.atOnce, full, z.most)
 	}
@@ -54,7 +57,7 @@ func areAskedAtOnce(t *testing.T, z size) {
 	// back to that number, and does not wait for them to go.
 	var over atomic.Bool
 	var others func()
-	c.isHeldOpen(t, func() { others = c.rush(t, aSeed(), c.anyOf, func(int) bool { return !over.Load() }) })
+	c.isHeldOpen(t, func() { others = c.rush(t, aSeed(), func(int) bool { return !over.Load() }) })
 	c.comesDown(t, fmt.Sprintf("while %d visitors go on after the slow posts", z.atOnce))
 	over.Store(true)
 	others()
@@ -174,7 +177,7 @@ func throughAStopAndAKill(t *testing.T, z size) {
 		t.Helper()
 		before := c.stored()
 		c.starts(t)
-		wait := c.rush(t, aSeed(), c.anyOf, always)
+		wait := c.rush(t, aSeed(), always)
 		c.until(t, fmt.Sprintf("%d more to be thanked", enough), func() (bool, string) {
 			n := c.stored() - before
 			return n >= enough, fmt.Sprint(n)
@@ -192,7 +195,7 @@ func throughAStopAndAKill(t *testing.T, z size) {
 
 	c.owesARound(t)
 	c.starts(t)
-	wait := c.rush(t, aSeed(), c.anyOf, each(z.each/5))
+	wait := c.rush(t, aSeed(), each(z.each/5))
 	c.roundIsDone(t)
 	wait()
 	c.saysNoTrouble(t, "beside the round after the kill")
@@ -299,9 +302,7 @@ func (c *crowd) toldOnce(t *testing.T, box *postbox.Box) {
 }
 
 // besideARound has visitors ask this service, which goes through all of its organizations
-// meanwhile, and at the same moment as many ask another one like it, which has no round. Most
-// come to the same ones, as in life: whoever comes to one that is closed waits for a place with
-// the round, and with a hundred of them at any moment it would get one place in a hundred. It
+// meanwhile, and at the same moment as many ask another one like it, which has no round. It
 // returns when the round is done: this one still runs, and the other has ended.
 func (c *crowd) besideARound(t *testing.T, other *crowd) {
 	t.Helper()
@@ -313,7 +314,7 @@ func (c *crowd) besideARound(t *testing.T, other *crowd) {
 	var over atomic.Bool
 	seed := aSeed()
 	until := func(int) bool { return !over.Load() }
-	here, there := c.rush(t, seed, c.mostlyKnown, until), other.rush(t, seed, other.mostlyKnown, until)
+	here, there := c.rush(t, seed, until), other.rush(t, seed, until)
 	c.roundIsDone(t)
 	over.Store(true)
 	here()
@@ -370,4 +371,59 @@ func onASlowDisk(t *testing.T, z size) {
 	c.stops(t, c.site, syscall.SIGTERM)
 	c.ends(t)
 	c.keptItsWord(t, true)
+}
+
+// TestTheCheckOfManyOrganizationsNoticesEachBrokenPromise: the others are worth as much as the
+// look at the end, so here each promise is broken on purpose, one organization for each.
+func TestTheCheckOfManyOrganizationsNoticesEachBrokenPromise(t *testing.T) { // ORG-AC30, ORG-AC9, ORG-AC19
+	t.Parallel()
+	z := little
+	z.many = 7
+	c := z.crowdOf(t, allPlain)
+	stores := func(it *crowded, id, words string) {
+		t.Helper()
+		s, err := store.OpenWork(c.data("orgs", it.id+".db"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, err = s.TakeSubmission(written(t, it.mark+"-f1", it.mark+id, 0, map[string]string{"message": words}), store.Allow(time.Now(), 1000, 1000, 14))
+		if err := errors.Join(err, s.Close()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	said := func(it *crowded, words string, thanked bool) {
+		c.sent[words], c.thanked[words], c.refused[words] = it, thanked, !thanked
+	}
+	said(c.all[0], "said well", true)
+	stores(c.all[0], "-x", "said well")
+	if bad := c.notKept(t, false); len(bad) > 0 {
+		t.Fatalf("every promise was kept, and it says %q", bad)
+	}
+
+	said(c.all[1], "said missing", true)
+	said(c.all[2], "said twice", true)
+	stores(c.all[2], "-x", "said twice")
+	stores(c.all[2], "-y", "said twice")
+	said(c.all[1], "said elsewhere", true)
+	stores(c.all[3], "-x", "said elsewhere")
+	said(c.all[4], "said refused", false)
+	stores(c.all[4], "-x", "said refused")
+	db, err := support.Open(c.data("orgs", c.all[5].id+".db"))
+	if err == nil {
+		_, err = db.Exec("UPDATE tally SET accepted = accepted + 1")
+		err = errors.Join(err, db.Close())
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	c.back[c.all[6].mark+"-h0"] = true
+	all := strings.Join(c.notKept(t, false), "\n")
+	for _, want := range []string{"said missing", "said twice", "said elsewhere", "said refused", c.all[5].mark + " counts", c.all[6].mark + "-h0 was given back"} {
+		if !strings.Contains(all, want) {
+			t.Errorf("nothing is said of %q. All that is said:\n%s", want, all)
+		}
+	}
+	if strings.Contains(all, "said well") {
+		t.Errorf("one that is there once is called broken:\n%s", all)
+	}
 }

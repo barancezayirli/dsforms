@@ -1,6 +1,7 @@
 package hosted_test
 
 import (
+	"context"
 	"database/sql/driver"
 	"errors"
 	"path/filepath"
@@ -472,5 +473,35 @@ func TestWhatIsCountedWhileTheTallyIsReadIsCopiedToo(t *testing.T) { // ORG-R12,
 	l.must(err)
 	if want := (service.Tally{Accepted: 2}); got != want {
 		t.Errorf("E4 one was counted while the copy was made, and the service has %+v, want %+v", got, want)
+	}
+}
+
+// TestManyMessagesLeaveOneCopyWaiting: somebody else writes to the main database, and messages go
+// on coming to one organization. A copy has the whole month, so one that waits is enough for all
+// of them. If each had its own, the line would grow with every message, for all organizations.
+func TestManyMessagesLeaveOneCopyWaiting(t *testing.T) { // ORG-AC30, ORG-R12
+	l := newLimited(t)
+	month := plan.Month(l.now)
+	l.exec("INSERT INTO tally (month, accepted, held) VALUES (?, 0, 0)", month)
+	tx, err := l.main.DB().Begin() // has the turn to write
+	l.must(err)
+	defer tx.Rollback() //nolint:errcheck // no-op once it was given back
+	const messages = 300
+	for range messages {
+		l.exec("UPDATE tally SET accepted = accepted + 1")
+		l.limits.Counted()
+	}
+	now, cancel := context.WithCancel(context.Background())
+	cancel()
+	// One may have begun to copy when the next message comes.
+	if n := l.work.Wait(now)["count"]; n > 2 {
+		t.Errorf("ORG-AC30 after %d messages %d copies of one tally wait for the main database, want at most 2", messages, n)
+	}
+	l.must(tx.Rollback())
+	l.settled()
+	got, err := l.main.Tally(l.id, month)
+	l.must(err)
+	if want := (service.Tally{Accepted: messages}); got != want {
+		t.Errorf("ORG-R12 the service has %+v, want %+v", got, want)
 	}
 }
