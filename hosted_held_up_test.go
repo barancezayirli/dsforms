@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"database/sql"
 	"fmt"
 	"net/http"
 	"net/url"
@@ -15,7 +16,6 @@ import (
 	"github.com/barancezayirli/formward/internal/plan"
 	"github.com/barancezayirli/formward/internal/service"
 	"github.com/barancezayirli/formward/internal/store"
-	"github.com/barancezayirli/formward/testdata/upgrade/support"
 )
 
 // The main database has one turn to write, for all organizations. Whoever has it never waits for
@@ -77,6 +77,16 @@ func TestNobodyWaitsForTheDatabaseOfAnother(t *testing.T) { // ORG-AC30, ORG-AC9
 	}
 }
 
+// besideThe opens a database as another program does, with one connection that is there from now
+// on: what is asked over it is not watched.
+func besideThe(t *testing.T, path string) *sql.DB {
+	t.Helper()
+	db := openShared(t, path)
+	db.SetMaxOpenConns(1)
+	value(t, db, "SELECT count(*) FROM forms")
+	return db
+}
+
 // TestNobodyWaitsForTheDatabaseOfAnotherInTheBackground: what is made and fails, and what the
 // service does with Acme when nobody asks.
 func TestNobodyWaitsForTheDatabaseOfAnotherInTheBackground(t *testing.T) { // ORG-AC30, ORG-AC19, E3, E4
@@ -92,20 +102,27 @@ func TestNobodyWaitsForTheDatabaseOfAnotherInTheBackground(t *testing.T) { // OR
 			t.Fatal(err)
 		}
 	}
+	// And one that leads to a form, and counts as gone.
+	h.addsForm(h.acme, store.Form{ID: "zz-back-f", Name: "Back"})
+	if err := h.main.AddressGone(h.acme, "zz-back-f"); err != nil {
+		t.Fatal(err)
+	}
 	h.later(2 * time.Hour)
+	// Its rules are changed over a connection that is none of its two, one of which the watching
+	// keeps: whoever has the last while the sender has the turn to write waits for it for ever.
+	beside := besideThe(t, h.file(h.acme))
 	var ofAcme *dbfail.Queries
 	h.in(h.acme, func(s *store.Store) { ofAcme = dbfail.Watch(t, s.DB()) })
 
 	for _, one := range kinds {
-		var again func()
-		h.in(h.acme, func(s *store.Store) { again = refuses(t, s.DB(), "INSERT ON "+one.table) })
+		again := refuses(t, beside, "INSERT ON "+one.table)
 		signsInMeanwhile(h, "a new "+one.kind+" that can't be made", ofAcme, func() {
 			if a := makes(ada, one.kind, "Fresh one"); madeID(a) != "" {
 				t.Errorf("a new %s is made, so this tests nothing", one.kind)
 			}
 			h.settled()
 		})
-		ofAcme.Unwatched(again)
+		again()
 	}
 	h.allows(plan.Change{Messages: number(200)})
 	for what, does := range map[string]func(context.Context){
@@ -117,9 +134,70 @@ func TestNobodyWaitsForTheDatabaseOfAnotherInTheBackground(t *testing.T) { // OR
 		}
 	}
 	all, err := h.main.Addresses(h.acme)
-	if got := fmt.Sprint(all); err != nil || strings.Contains(got, "zz-half") || !strings.Contains(got, "zz-acme-f") {
+	if got := fmt.Sprint(all); err != nil || strings.Contains(got, "zz-half") || !strings.Contains(got, "zz-acme-f") || !strings.Contains(got, "zz-back-f") {
 		t.Errorf("ORG-R6 after the round these addresses are kept: %s, %v; want those that lead somewhere", got, err)
 	}
+}
+
+// TestARoundBringsBackTheAddressOfWhatIsThere: a program ended after it noted that an address leads
+// nowhere, and before it saw that what it is of had come back. What was deleted stays gone, and
+// nobody is given what is another organization's.
+func TestARoundBringsBackTheAddressOfWhatIsThere(t *testing.T) { // ORG-AC31, ORG-R6, E4
+	t.Parallel()
+	for _, one := range kinds {
+		t.Run(one.kind, func(t *testing.T) {
+			t.Parallel()
+			h := theService(t, nil)
+			ada, ben := h.as(h.ada, h.acme), h.as(h.ben, h.box)
+			there, deleted := madeID(makes(ada, one.kind, "There")), madeID(makes(ada, one.kind, "Deleted"))
+			both, theirs := madeID(makes(ada, one.kind, "Both have it")), madeID(makes(ada, one.kind, "Boxworks has it"))
+			h.settled()
+			for _, id := range []string{both, theirs} { // which Acme has too, with no address
+				h.losesAddress(id, one.of == service.AWaitlist)
+			}
+			for v, id := range map[*visitor]string{ada: deleted, ben: theirs} {
+				must(t, v.post(v.root+"/admin/"+one.kind+"s/"+id+"/delete", url.Values{}), http.StatusFound)
+			}
+			h.settled()
+			before := h.addressesOf(h.acme) + ", " + h.addressesOf(h.box)
+			for id, whose := range map[string]string{there: h.acme, both: h.box} {
+				if err := h.main.AddressGone(whose, id); err != nil {
+					t.Fatal(err)
+				}
+			}
+			for _, when := range []string{"after a round", "after another"} {
+				h.later(24 * time.Hour)
+				h.behind.Round(context.Background())
+				h.settled()
+				if now := h.addressesOf(h.acme) + ", " + h.addressesOf(h.box); now != before {
+					t.Errorf("ORG-R6 %s these addresses count: %s; want those of before: %s", when, now, before)
+				}
+			}
+			for id, whose := range map[string]string{there: h.acme, deleted: h.acme, both: h.box, theirs: h.box} {
+				if is, err := h.main.OrganizationAt(id); err != nil || is != whose {
+					t.Errorf("ORG-R6 %s is an address of %s, %v; want of %s", id, is, err, whose)
+				}
+			}
+			if strings.Contains(before, deleted) || strings.Contains(before, theirs) || !strings.Contains(before, there) || !strings.Contains(before, both) {
+				t.Errorf("at first these addresses count, so this tests something else: %s", before)
+			}
+		})
+	}
+}
+
+// addressesOf are the forms and waitlists of an organization whose address counts.
+func (h *hosted) addressesOf(id string) string {
+	h.t.Helper()
+	all, err := h.main.Addresses(id)
+	if err != nil {
+		h.t.Fatal(err)
+	}
+	var ids []string
+	for _, one := range all {
+		ids = append(ids, one.ID)
+	}
+	slices.Sort(ids)
+	return strings.Join(ids, " ")
 }
 
 // TestAFormThatIsBackMeanwhileKeepsItsAddress: a restore puts the form back between any two of
@@ -132,12 +210,7 @@ func TestAFormThatIsBackMeanwhileKeepsItsAddress(t *testing.T) { // ORG-AC31, OR
 			h := theService(t, nil)
 			ada := h.as(h.ada, h.acme)
 			// The restore is another program. Its one connection is there before anything is watched.
-			restore, err := support.Open(h.file(h.acme))
-			if err != nil {
-				t.Fatal(err)
-			}
-			defer restore.Close()
-			restore.SetMaxOpenConns(1)
+			restore := besideThe(t, h.file(h.acme))
 			puts := func(id string) error {
 				back, err := h.main.BeginPutBack(h.acme)
 				if err != nil {
@@ -152,7 +225,6 @@ func TestAFormThatIsBackMeanwhileKeepsItsAddress(t *testing.T) { // ORG-AC31, OR
 				}
 				return back.Commit()
 			}
-			value(t, restore, "SELECT count(*) FROM "+one.table)
 			var ofAcme *dbfail.Queries
 			h.in(h.acme, func(s *store.Store) { ofAcme = dbfail.Watch(t, s.DB()) })
 			stayed := 0

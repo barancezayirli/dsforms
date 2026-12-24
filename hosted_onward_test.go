@@ -159,12 +159,18 @@ func TestAnAppsQuestionIsKeptOnTheWayToAnOrganization(t *testing.T) { // ORG-AC1
 // organizationOfAnother is a new one of jon.
 func (h *hosted) organizationOfAnother(t *testing.T) string {
 	t.Helper()
-	made, err := h.main.CreateOrganization("Of Jon", h.jon.ID)
+	return h.organizationOf(h.jon, "Of Jon")
+}
+
+// organizationOf is a new one that somebody makes, who has none of their own.
+func (h *hosted) organizationOf(who access.User, name string) string {
+	h.t.Helper()
+	made, err := h.main.CreateOrganization(name, who.ID)
 	if err != nil {
-		t.Fatal(err)
+		h.t.Fatal(err)
 	}
 	if err := h.orgs.Make(made.ID); err != nil {
-		t.Fatal(err)
+		h.t.Fatal(err)
 	}
 	return made.ID
 }

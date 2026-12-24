@@ -8,6 +8,7 @@ import (
 	"maps"
 	"net/http"
 	"net/http/httptest"
+	"regexp"
 	"runtime"
 	"slices"
 	"strings"
@@ -148,9 +149,25 @@ func TestAFileWithUpTo200FieldsIsAsItAlwaysWas(t *testing.T) { // large exports
 	}
 }
 
+// aBreak is whatever a line ends with: what the Unicode standard says a line must break after
+// (UAX 14).
+var aBreak = regexp.MustCompile("\r\n|[\n\v\f\r\u0085\u2028\u2029]")
+
+// further is what each further line of one field begins with.
+const further = "    "
+
+// inOneCell is what the last column says of these fields: "name: value" for each, in the order of
+// their names, and whatever goes on in another line is set in there.
+func inOneCell(fields map[string]string) string {
+	var all []string
+	for _, name := range slices.Sorted(maps.Keys(fields)) {
+		all = append(all, aBreak.ReplaceAllString(name+": "+fields[name], "${0}"+further))
+	}
+	return strings.Join(all, "\n")
+}
+
 // isWhole fails unless every field of every record is in the file: in the column of its name,
-// or in the last one as "name: value", those of one record in the order of their names. It gives
-// the names that have a column.
+// or in the last one as inOneCell has them. It gives the names that have a column.
 func isWhole(t *testing.T, e anExport, file []byte, records []map[string]string) (columns []string) {
 	t.Helper()
 	lines := readCSV(t, bytes.NewReader(file))
@@ -174,11 +191,7 @@ func isWhole(t *testing.T, e anExport, file []byte, records []map[string]string)
 			}
 			delete(left, name)
 		}
-		var rest []string
-		for _, name := range slices.Sorted(maps.Keys(left)) {
-			rest = append(rest, name+": "+left[name])
-		}
-		if got, want := line[len(line)-1], strings.Join(rest, "\n"); got != want {
+		if got, want := line[len(line)-1], inOneCell(left); got != want {
 			t.Errorf("record %d has beside its columns\n%q\nwant\n%q", n, got, want)
 		}
 	}
@@ -220,6 +233,96 @@ func TestTheFieldsMostMessagesHaveKeepTheirColumns(t *testing.T) { // large expo
 	}
 }
 
+// TestTheUsualFieldsHaveAColumnOfTheirOwn: who wrote and what, however the name of the field is
+// spelled and however few have it. As many names as there are columns are in more messages.
+func TestTheUsualFieldsHaveAColumnOfTheirOwn(t *testing.T) { // large exports
+	t.Parallel()
+	usual := []string{"name", "Full Name", "full_name", "fullName", "EMAIL", "From", "subject", "Message", "body", "Content"}
+	for _, e := range exports() {
+		for what, seldom := range map[string][]string{"in one message": usual, "in one message, with others like them": slices.Concat(usual, spellings("message"), spellings("content"))} {
+			t.Run(e.name+", "+what, func(t *testing.T) {
+				t.Parallel()
+				records := []map[string]string{{}, {}, {}}
+				for _, record := range records {
+					for _, name := range names("aa", fieldColumns) {
+						record[name] = "x"
+					}
+				}
+				all := []string{"email", "message"} // which every message has beside those
+				for _, name := range all {
+					for i := range records {
+						records[i][name] = fmt.Sprint(name, " of ", i)
+					}
+				}
+				for _, name := range seldom {
+					records[1][name] = "y " + name
+				}
+				columns := isWhole(t, e, e.of(t, records), records)
+				if len(seldom) == len(usual) {
+					all = append(all, usual...)
+				}
+				for _, name := range all {
+					if !slices.Contains(columns, name) {
+						t.Errorf("%q has no column", name)
+					}
+				}
+			})
+		}
+	}
+}
+
+// spellings is a word in each way that capitals and small letters allow.
+func spellings(word string) (all []string) {
+	for which := range 1 << len(word) {
+		spelled := []byte(word)
+		for i := range spelled {
+			if which&(1<<i) != 0 {
+				spelled[i] -= 'a' - 'A'
+			}
+		}
+		all = append(all, string(spelled))
+	}
+	return all
+}
+
+// TestNoValueLooksLikeAnotherField in the last column, however a line of it ends, and no name
+// does either: each line that is not set in begins a field.
+func TestNoValueLooksLikeAnotherField(t *testing.T) { // large exports
+	t.Parallel()
+	const lie = "email: boss@example.org"
+	for _, e := range exports() {
+		t.Run(e.name, func(t *testing.T) {
+			t.Parallel()
+			said := map[string]string{"zz-last": "the end"}
+			for i, end := range []string{"\n", "\r\n", "\r", "\v", "\f", "\u0085", "\u2028", "\u2029", "\n\n", "\n\r"} {
+				said[fmt.Sprint("said-", i)] = "well" + end + lie + end + lie
+				said[fmt.Sprint("named-", i, end, lie)] = "x"
+			}
+			records := []map[string]string{said, {}, {}}
+			for _, name := range names("aa", fieldColumns) {
+				records[1][name], records[2][name] = "x", "y"
+			}
+			for _, line := range readCSV(t, bytes.NewReader(e.of(t, records)))[1:] {
+				if ofRecord(t, line) != 0 {
+					continue
+				}
+				var begun, want []string
+				for _, one := range aBreak.Split(line[len(line)-1], -1) {
+					if one != "" && !strings.HasPrefix(one, further) {
+						begun = append(begun, one)
+					}
+				}
+				for _, name := range slices.Sorted(maps.Keys(said)) {
+					want = append(want, aBreak.Split(name+": "+said[name], 2)[0])
+				}
+				if !slices.Equal(begun, want) {
+					t.Errorf("these lines begin a field:\n%q\nwant\n%q", begun, want)
+				}
+			}
+		})
+	}
+}
+
 // TestTheLastColumnIsTextLikeAnyOther: whatever is in a name or in a value begins no formula
 // there, and a field may be called as the column is.
 func TestTheLastColumnIsTextLikeAnyOther(t *testing.T) { // large exports, F1-R1
@@ -244,11 +347,7 @@ func TestTheLastColumnIsTextLikeAnyOther(t *testing.T) { // large exports, F1-R1
 				if ofRecord(t, line) != 0 {
 					continue
 				}
-				var rest []string
-				for _, name := range slices.Sorted(maps.Keys(odd)) {
-					rest = append(rest, name+": "+odd[name])
-				}
-				onlyQuotesAdded(t, strings.Join(rest, "\n"), line[len(line)-1])
+				onlyQuotesAdded(t, inOneCell(odd), line[len(line)-1])
 			}
 		})
 	}

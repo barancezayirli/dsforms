@@ -1,17 +1,23 @@
 package main
 
 import (
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/barancezayirli/formward/internal/access"
+	"github.com/barancezayirli/formward/internal/auth"
+	"github.com/barancezayirli/formward/internal/dbfail"
 	"github.com/barancezayirli/formward/internal/orgs"
+	"github.com/barancezayirli/formward/internal/service"
 	"github.com/barancezayirli/formward/internal/store"
 	"github.com/barancezayirli/formward/testdata/upgrade/support"
 )
@@ -150,15 +156,24 @@ func TestWhoeverSendsSlowlyKeepsNoOrganizationsPlace(t *testing.T) { // ORG-AC30
 
 // memberSends is a post by Ada to a page of Acme.
 func (h *hosted) memberSends(path string, body io.Reader) answer {
-	ada := h.as(h.ada, h.acme)
-	req := httptest.NewRequest("POST", site+ada.root+path, body)
+	return h.as(h.ada, h.acme).sendsBody(path, body)
+}
+
+// sendsBody is a post to a page of the visitor's organization, of whatever comes out of body.
+func (v *visitor) sendsBody(path string, body io.Reader) answer {
+	req := httptest.NewRequest("POST", site+v.root+path, body)
 	req.Header.Set("Content-Type", urlencoded)
-	return ada.send(req)
+	return v.send(req)
 }
 
 // agentSends is what an agent of Acme's asks.
 func (h *hosted) agentSends(body io.Reader) answer {
-	req := mcpRequest("", h.token(h.ada, h.acme))
+	return h.questions(h.token(h.ada, h.acme), body)
+}
+
+// questions is what an agent with a token asks.
+func (h *hosted) questions(token string, body io.Reader) answer {
+	req := mcpRequest("", token)
 	req.Body, req.ContentLength = io.NopCloser(body), -1
 	return newVisitor(h.t, h).send(req)
 }
@@ -216,6 +231,228 @@ func TestOnePlaceHasSoManyUnfinishedPosts(t *testing.T) { // ORG-AC30, E3, E16
 	for range 2 * atOnceFromOnePlace { // one after another, none is unfinished
 		thanked(t, "one after another", whole(from(), to[3], chrome))
 	}
+}
+
+// keptOfOne is how many requests of the members and agents of one organization are kept while they
+// are read, before it is opened for them.
+const keptOfOne = 20
+
+// TestAnOrganizationHasSoManyUnfinishedRequestsKept, of its members and its agents together. For the
+// next it is opened, which takes one place, its own, however many more there are; and each
+// that ends makes room. Another organization has as many of its own.
+func TestAnOrganizationHasSoManyUnfinishedRequestsKept(t *testing.T) { // ORG-AC30, E3, E12
+	t.Parallel()
+	h := theService(t, withAgents)
+	n := 0
+	begin := func(id string, who access.User) *partSent {
+		t.Helper()
+		if n++; n%2 == 0 {
+			token := h.tokenNamed(who, id, fmt.Sprint("Assistant ", n))
+			first, rest := inTwo(initialize)
+			return sendsPart(t, "a question", first, rest, func(body io.Reader) answer { return h.questions(token, body) })
+		}
+		v := h.as(who, id)
+		first, rest := inTwo(fmt.Sprint("name=zz-slow-", n))
+		return sendsPart(t, "a new form", first, rest, func(body io.Reader) answer { return v.sendsBody("/admin/forms/new", body) })
+	}
+	ends := func(u *partSent) {
+		t.Helper()
+		if a := u.ends(nil); a.status != http.StatusOK && (a.status != http.StatusFound || !strings.Contains(a.to, "/admin/forms/")) {
+			t.Errorf("ORG-AC30 %s that has come whole is answered %d, to %q", u.what, a.status, a.to)
+		}
+	}
+	opened := func(when string, want int, do func()) {
+		t.Helper()
+		if n := h.opens(do); n != want {
+			t.Errorf("ORG-AC30 %s: %d databases are opened, want %d", when, n, want)
+		}
+	}
+	var open, more []*partSent
+	opened("20 begin in Acme", 0, func() {
+		for range keptOfOne {
+			open = append(open, begin(h.acme, h.ada))
+		}
+	})
+	opened("four more", 1, func() {
+		for range 4 {
+			more = append(more, begin(h.acme, h.ada))
+		}
+	})
+	var theirs []*partSent
+	opened("20 in Boxworks", 0, func() {
+		for range keptOfOne {
+			theirs = append(theirs, begin(h.box, h.ben))
+		}
+	})
+	for _, u := range more {
+		ends(u)
+	}
+	ends(open[0])
+	if a := open[1].ends(io.ErrUnexpectedEOF); a.status < 400 || a.status >= 500 {
+		t.Errorf("ORG-AC30 %s that breaks off is answered %d", open[1].what, a.status)
+	}
+	h.closesAll()
+	opened("two in the places of one that ended and one that broke off", 0, func() {
+		open[0], open[1] = begin(h.acme, h.ada), begin(h.acme, h.ada)
+	})
+	opened("and one more", 1, func() { more = []*partSent{begin(h.acme, h.ada)} })
+	for _, u := range slices.Concat(open, more, theirs) {
+		ends(u)
+	}
+}
+
+// TestAnAgentOfTheServiceHasAsLongAsAnybody for what it asks: its connection is ended then, also
+// beyond the twenty that are kept. A question that came whole in time has no limit any more,
+// however long its answer takes.
+func TestAnAgentOfTheServiceHasAsLongAsAnybody(t *testing.T) { // ORG-AC30, E3
+	t.Parallel()
+	p := newProgram(t, strict.path(t))
+	o := aFolderOfTwo(t, p.data())
+	main, err := service.Open(p.data())
+	if err != nil {
+		t.Fatal(err)
+	}
+	token, _, err := main.For(o.acme).CreateAPIToken(o.ada.ID, "Assistant", []string{"read", "write"}, nil, 0)
+	if err := errors.Join(err, main.Close()); err != nil {
+		t.Fatal(err)
+	}
+	p.last = append(p.hosting(), "MCP_ENABLED=true", "MCP_ALLOW_INSECURE=true")
+	site := p.start(t)
+	begin := func(question string, n int) *begun {
+		return begins(t, site, "/mcp", "application/json", question, "Authorization: Bearer "+token, fmt.Sprint("X-Forwarded-For: 198.51.100.", n))
+	}
+	first := begin(initialize, 100) // which opens the database, so that the turn can be held
+	first.sendsTheRest(t)
+	if status, said, err := first.hears(longest); status != http.StatusOK {
+		t.Fatalf("an agent is answered %d %q, %v", status, said, err)
+	}
+
+	letGo := dbfail.HoldTurn(t, p.data("orgs", o.acme+".db"))
+	waits := begin(`{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"mark_read","arguments":{"submission_id":"zz-acme-1"}}}`, 101)
+	waits.sendsTheRest(t)
+	var slow []*begun
+	for n := range keptOfOne + 2 {
+		slow = append(slow, begin(initialize, n+1))
+	}
+	for _, b := range slow {
+		if b.isEnded(t, "a question that never ends"); t.Failed() {
+			return // and none of the others would be
+		}
+	}
+	letGo()
+	if status, said, err := waits.hears(longest); status != http.StatusOK || strings.Contains(said, "isError") {
+		t.Errorf("ORG-AC30 a question that came in time, and is answered after it, is answered %d %q, %v", status, said, err)
+	}
+	p.stop()
+	db := openRead(t, p.data("orgs", o.acme+".db"))
+	defer db.Close()
+	if value(t, db, "SELECT read FROM submissions WHERE id = 'zz-acme-1'") != "1" {
+		t.Error("ORG-AC30 and what it asked for is not done")
+	}
+}
+
+// TestNothingIsReadOfWhoIsNotLetIn: they are answered before what they send has come.
+func TestNothingIsReadOfWhoIsNotLetIn(t *testing.T) { // ORG-AC30, ORG-AC10, E3
+	t.Parallel()
+	h := theService(t, withAgents)
+	member := func(v *visitor) func(io.Reader) answer {
+		v.root = rootOf(h.acme)
+		return func(body io.Reader) answer { return v.sendsBody("/admin/forms/new", body) }
+	}
+	agent := func(token string) func(io.Reader) answer {
+		return func(body io.Reader) answer { return h.questions(token, body) }
+	}
+	stranger := newVisitor(t, h)
+	stranger.hold(auth.CookieName, "zz-no-session")
+	for what, tc := range map[string]struct {
+		status int
+		send   func(io.Reader) answer
+	}{
+		"nobody signed in":           {http.StatusFound, member(newVisitor(t, h))},
+		"a session that never was":   {http.StatusFound, member(stranger)},
+		"a member of another":        {http.StatusNotFound, member(h.as(h.ben, h.box))},
+		"an agent without a token":   {http.StatusUnauthorized, agent("")},
+		"a token that never was":     {http.StatusUnauthorized, agent("zz-no-token")},
+		"a session, sent as a token": {http.StatusUnauthorized, agent(h.as(h.ada, h.acme).cookie(auth.CookieName))},
+	} {
+		body := &slowly{first: strings.NewReader("name=zz"), rest: strings.NewReader("-slow"), began: make(chan struct{}), goes: make(chan error, 1)}
+		var a answer
+		if n := h.opens(func() { a = soonAnswered(t, what, func() answer { return tc.send(body) }) }); n != 0 {
+			t.Errorf("ORG-AC30 for %s %d databases are opened", what, n)
+		}
+		if a.status != tc.status {
+			t.Errorf("ORG-AC10 %s is answered %d, want %d", what, a.status, tc.status)
+		}
+		if left, _ := io.ReadAll(body.first); string(left) != "name=zz" {
+			t.Errorf("ORG-AC30 of what %s sends all but %q was read", what, left)
+		}
+	}
+}
+
+// TestWhatVisitorsSendIsKeptUpToATotal of 64 MB for the whole service, before the organization is
+// opened for it. Beyond that a post is read as it comes, with its organization open: nobody is
+// refused for it. What members and agents send does not count toward it.
+func TestWhatVisitorsSendIsKeptUpToATotal(t *testing.T) { // ORG-AC30, ORG-AC19, E3, E12
+	t.Parallel()
+	const (
+		each   = 63 << 10 // of the 64 KB that a post may have
+		within = 1000     // are under 64 MB, whether or not a whole post is counted for each
+		beyond = 1100     // are over it
+	)
+	h := theService(t, withAgents)
+	text := strings.Repeat("zz-wide ", each/8)
+	begin := func(place int, path string) *partSent {
+		return sendsPart(t, "a post", strings.NewReader("message="+text), strings.NewReader("zz-end"), func(body io.Reader) answer {
+			return newVisitor(t, h).sendsFrom(fmt.Sprintf("203.0.113.%d", place+1), path, chrome, urlencoded, body)
+		})
+	}
+	var open []*partSent
+	begins := func(when string, upTo, want int) {
+		t.Helper()
+		if n := h.opens(func() {
+			for len(open) < upTo {
+				open = append(open, begin(len(open)/atOnceFromOnePlace, "/f/zz-acme-f"))
+			}
+		}); n != want {
+			t.Errorf("ORG-AC30 %s: %d databases are opened, want %d", when, n, want)
+		}
+	}
+	begins("with 61 MB of what visitors send", within, 0)
+	begins("with 67 MB", beyond, 1)
+	ben := h.as(h.ben, h.box)
+	var theirs *partSent
+	if n := h.opens(func() {
+		first, rest := inTwo("name=zz-slow")
+		theirs = sendsPart(t, "a new form", first, rest, func(body io.Reader) answer { return ben.sendsBody("/admin/forms/new", body) })
+	}); n != 0 {
+		t.Error("ORG-AC30 what visitors send is counted for a member too")
+	}
+	if a := theirs.ends(nil); a.status != http.StatusFound {
+		t.Errorf("ORG-AC30 the member is answered %d", a.status)
+	}
+	thanked(t, "with 67 MB of what others send, a visitor of Boxworks", writes(t, h, 1, "/f/zz-box-f", chrome, "message=zz-short"))
+	thanked(t, "the first of them", open[0].ends(nil))
+	thanked(t, "the last of them", open[len(open)-1].ends(nil))
+	breakOff := func(all []*partSent) {
+		t.Helper()
+		for _, u := range all {
+			u.goes <- io.ErrUnexpectedEOF
+		}
+		for _, u := range all {
+			if a := support.Within(t, support.Hangs, u.gives, "the answer to a post that broke off"); a.status != http.StatusBadRequest {
+				t.Fatalf("E3 a post that broke off is answered %d", a.status)
+			}
+		}
+	}
+	breakOff(open[1 : len(open)-1])
+	h.settled()
+	if n := h.has(h.acme, "submissions", "zz-end"); n != 2 {
+		t.Errorf("ORG-AC19 %d of the two that came whole are kept", n)
+	}
+	h.closesAll()
+	open = nil
+	begins("when all of these have ended", within, 0)
+	breakOff(open)
 }
 
 // TestAnInstallTakesAsManyUnfinishedPostsAsCome.

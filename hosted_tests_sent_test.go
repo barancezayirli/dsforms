@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/barancezayirli/formward/internal/mail"
+	"github.com/barancezayirli/formward/internal/ownprocess"
 	"github.com/barancezayirli/formward/internal/plan"
 	"github.com/barancezayirli/formward/internal/postbox"
 	"github.com/barancezayirli/formward/internal/roles"
@@ -26,6 +27,7 @@ import (
 const (
 	testsInAMinute = 10
 	welcomesInADay = 10 // to one address
+	welcomesOfOne  = 3  // of those, by one organization
 	tooManyTests   = "Too many tries. Try again in a few minutes."
 )
 
@@ -132,60 +134,197 @@ func (h *hosted) signedUp(id, who string) (all, wait int) {
 
 const fern = "zz-fern@example.org"
 
+// four are all the organizations there are: Acme, Boxworks and two that are new.
+func (h *hosted) four() []string {
+	h.t.Helper()
+	return []string{h.acme, h.box, h.organizationOf(h.jon, "Of Jon"), h.organizationOf(h.mia, "Of Mia")}
+}
+
+// joining signs people up, each time on a new waitlist that thanks them.
+type joining struct {
+	*hosted
+	n int
+}
+
+func (j *joining) signsUp(id, who, accept string) answer {
+	j.t.Helper()
+	j.n++
+	list := fmt.Sprint("list-", j.n)
+	j.welcome(id, list)
+	return writes(j.t, j.hosted, j.n, "/w/"+list, accept, "email="+strings.ReplaceAll(who, " ", "+")+"&name=Fern")
+}
+
+// asAnybody signs somebody up who gets no confirmation, and fails unless they are answered as a
+// new one is, who gets theirs.
+func (j *joining) asAnybody(id, who, accept string) {
+	j.t.Helper()
+	more, fresh := j.signsUp(id, who, accept), j.signsUp(id, fmt.Sprintf("zz-other-%d@example.org", j.n), accept)
+	if more.status != fresh.status || more.to != fresh.to || more.body != fresh.body {
+		j.t.Errorf("ORG-AC30 with no confirmation a sign-up is answered %d %q %q, and that of anybody else %d %q %q",
+			more.status, more.to, more.body, fresh.status, fresh.to, fresh.body)
+	}
+}
+
+// gets fails unless Fern got so many confirmations by now. What is owed goes out with a round.
+func (j *joining) gets(box *postbox.Box, when string, want int) {
+	j.t.Helper()
+	j.settled()
+	j.behind.Round(context.Background())
+	j.settled()
+	if got := welcomes(box, fern); got != want {
+		j.t.Errorf("ORG-AC30 %s one address has %d confirmations, want %d", when, got, want)
+	}
+}
+
 // TestOneAddressGetsSoManyConfirmations from all organizations together, however it is written.
 // Beyond that the sign-up is kept and answered as ever, and nothing is sent of it, also not later.
 func TestOneAddressGetsSoManyConfirmations(t *testing.T) { // ORG-AC30, ORG-AC7, E16
 	t.Parallel()
 	h, box, _ := goesOut(t, 1000)
-	whose := []string{h.acme, h.box}
+	whose, j := h.four(), &joining{hosted: h}
 	written := []string{fern, "ZZ-Fern@Example.ORG", " zz-fern@example.org "}
-	n := 0
-	signsUp := func(who, accept string) answer {
-		t.Helper()
-		n++
-		list := fmt.Sprint("list-", n)
-		h.welcome(whose[n%2], list)
-		return writes(t, h, n, "/w/"+list, accept, "email="+strings.ReplaceAll(who, " ", "+")+"&name=Fern")
-	}
 	for i := range welcomesInADay {
-		thanked(t, fmt.Sprint("sign-up ", i+1), signsUp(written[i%len(written)], chrome))
+		thanked(t, fmt.Sprint("sign-up ", i+1), j.signsUp(whose[i%4], written[i%len(written)], chrome))
 	}
-	h.settled()
-	if got := welcomes(box, fern); got != welcomesInADay {
-		t.Fatalf("ORG-AC30 %d confirmations of %d sign-ups on as many waitlists, want one of each", got, welcomesInADay)
-	}
-	for _, who := range written {
+	j.gets(box, "after ten sign-ups", welcomesInADay)
+	for i, who := range written {
 		for _, accept := range []string{chrome, asJSON} {
-			more, fresh := signsUp(who, accept), signsUp(fmt.Sprintf("zz-other-%d@example.org", n), accept)
-			if more.status != fresh.status || more.to != fresh.to || more.body != fresh.body {
-				t.Errorf("ORG-AC30 beyond the ten a sign-up is answered %d %q %q, and that of anybody else %d %q %q",
-					more.status, more.to, more.body, fresh.status, fresh.to, fresh.body)
-			}
+			j.asAnybody(whose[i], who, accept)
 		}
 	}
-	h.settled()
 	h.later(2 * time.Hour)
-	h.behind.Round(context.Background()) // which sends what is owed
-	h.settled()
-	if got := welcomes(box, fern); got != welcomesInADay {
-		t.Errorf("ORG-AC30 one address got %d confirmations in a day, want %d", got, welcomesInADay)
-	}
+	j.gets(box, "after six more", welcomesInADay)
 	if got := emailed(box, "zz-other-"); got != 6 {
 		t.Errorf("ORG-AC30 six others got %d confirmations, want one each", got)
 	}
-	in, _ := h.signedUp(h.acme, fern)
-	of, _ := h.signedUp(h.box, fern)
-	if in+of != welcomesInADay+6 {
-		t.Errorf("ORG-AC19 one address is on %d waitlists, want on each of the %d where it signed up", in+of, welcomesInADay+6)
+	on := 0
+	for _, id := range whose {
+		all, _ := h.signedUp(id, fern)
+		on += all
 	}
-
+	if on != welcomesInADay+6 {
+		t.Errorf("ORG-AC19 one address is on %d waitlists, want on each of the %d where it signed up", on, welcomesInADay+6)
+	}
 	h.later(24 * time.Hour)
-	thanked(t, "a day later", signsUp(fern, chrome))
-	h.settled()
-	h.behind.Round(context.Background())
-	h.settled()
-	if got := welcomes(box, fern); got != welcomesInADay+1 {
-		t.Errorf("ORG-AC30 a day later there are %d confirmations, want the ten and the one of today", got)
+	thanked(t, "a day later", j.signsUp(h.acme, fern, chrome))
+	j.gets(box, "a day later", welcomesInADay+1)
+}
+
+// TestOneOrganizationSendsOneAddressSoManyConfirmations, so that the others can still thank
+// whoever signs up with them. What one of the two counts refuses uses up nothing of the other.
+func TestOneOrganizationSendsOneAddressSoManyConfirmations(t *testing.T) { // ORG-AC30, E16
+	t.Parallel()
+	h, box, _ := goesOut(t, 1000)
+	whose, j := h.four(), &joining{hosted: h}
+	for range welcomesOfOne {
+		thanked(t, "a sign-up", j.signsUp(h.acme, fern, chrome))
+	}
+	for range welcomesInADay {
+		j.asAnybody(h.acme, fern, chrome)
+	}
+	j.gets(box, "after thirteen sign-ups in one organization", welcomesOfOne)
+	for _, id := range whose[1:3] {
+		for range welcomesOfOne {
+			thanked(t, "a sign-up", j.signsUp(id, fern, chrome))
+		}
+	}
+	thanked(t, "a sign-up", j.signsUp(whose[3], fern, chrome))
+	j.gets(box, "with those of three others", welcomesInADay)
+	for range 4 {
+		j.asAnybody(whose[3], fern, chrome)
+	}
+	j.gets(box, "after four more in the last, which had one", welcomesInADay)
+
+	// Two of the ten are there again, and no whole one of the three.
+	h.later(5 * time.Hour)
+	for range 3 {
+		thanked(t, "a sign-up", j.signsUp(h.acme, fern, chrome))
+	}
+	j.gets(box, "five hours later, after three more in the first", welcomesInADay)
+	for range 2 {
+		thanked(t, "a sign-up", j.signsUp(whose[3], fern, chrome))
+	}
+	j.gets(box, "and two more in the last", welcomesInADay+2)
+}
+
+// TestAConfirmationThatWasNotSentIsNotCounted: the mail server refused it. One that may have
+// arrived is counted.
+func TestAConfirmationThatWasNotSentIsNotCounted(t *testing.T) { // ORG-AC30, E16, E7
+	t.Parallel()
+	for how, tc := range map[string]struct {
+		says string // to each email
+		step string // or at a step before there is one
+		want int    // of as many again, when the server is well
+	}{
+		"it is refused":             {says: "550 no such person", want: welcomesInADay},
+		"it is refused for now":     {says: "451 not now", want: welcomesInADay},
+		"nobody can be written to":  {step: "RCPT", want: welcomesInADay},
+		"the server hangs up early": {step: "DATA", want: welcomesInADay},
+		"it may have arrived":       {says: "end", want: 0},
+	} {
+		t.Run(how, func(t *testing.T) {
+			t.Parallel()
+			var well atomic.Bool
+			box := postbox.Open(t, &postbox.Box{
+				Answer: func(postbox.Mail) string {
+					if well.Load() {
+						return ""
+					}
+					return tc.says
+				},
+				Step: func(step string) string {
+					if well.Load() || step != tc.step || step == "" {
+						return ""
+					}
+					return "end"
+				}})
+			h, _, _ := goesOut(t, 1000, func(d *hostedDeps) { d.sendsTo(box) })
+			j := &joining{hosted: h}
+			whose := h.four()
+			all := func() {
+				for i := range 4 * welcomesOfOne {
+					thanked(t, "a sign-up", j.signsUp(whose[i%4], fern, chrome))
+					h.settled() // each knows what became of the one before
+				}
+			}
+			all()
+			if n := welcomes(box, fern); n != 0 {
+				t.Fatalf("%d confirmations arrived, so this tests nothing", n)
+			}
+			well.Store(true)
+			all()
+			if got := welcomes(box, fern); got != tc.want {
+				t.Errorf("ORG-AC30 twelve sign-ups after twelve of which this is so: %s; %d confirmations arrive, want %d", how, got, tc.want)
+			}
+		})
+	}
+}
+
+// TestTheLogSaysWhenAnAddressHasHadItsConfirmations: of which organization the next one was, by
+// its id, and nothing of whoever signed up.
+func TestTheLogSaysWhenAnAddressHasHadItsConfirmations(t *testing.T) { // ORG-AC30, E16
+	t.Parallel()
+	if !ownprocess.Is(t) { // it reads the log
+		return
+	}
+	said := ownprocess.LogOf(t)
+	h, box, _ := goesOut(t, 1000)
+	whose, j := h.four(), &joining{hosted: h}
+	for i := range welcomesInADay {
+		thanked(t, "a sign-up", j.signsUp(whose[i%4], fern, chrome))
+	}
+	j.gets(box, "after ten sign-ups", welcomesInADay)
+	said.Reset()
+	thanked(t, "one more", j.signsUp(whose[3], fern, chrome))
+	j.gets(box, "after one more", welcomesInADay)
+	is := said.String()
+	if strings.Count(is, whose[3]) != 1 {
+		t.Errorf("E16 of a confirmation that is one too many the log says %q, want one line with the id of the organization, %s", is, whose[3])
+	}
+	for _, word := range []string{"fern", "Fern", "example.org", "Of Mia", "Launch"} {
+		if strings.Contains(is, word) {
+			t.Errorf("E16 the log has %q in it: %s", word, is)
+		}
 	}
 }
 
@@ -193,50 +332,47 @@ func TestOneAddressGetsSoManyConfirmations(t *testing.T) { // ORG-AC30, ORG-AC7,
 // lets them in.
 func TestAConfirmationOfWhoIsLetInCountsToo(t *testing.T) { // ORG-AC30, ORG-AC20, E16
 	t.Parallel()
+	const waiting = welcomesOfOne + 1
 	for how, does := range map[string]func(h *hosted){
 		"a change":  func(h *hosted) { h.behind.LookAtChanges(context.Background()) },
 		"the round": func(h *hosted) { h.behind.Round(context.Background()) },
 	} {
-		t.Run(how, func(t *testing.T) {
-			t.Parallel()
-			h, box, _ := goesOut(t, 1000)
-			h.except(h.acme, plan.Change{Messages: number(0)})
-			const waiting = 3
-			n := 0
-			signsUp := func(id, who string) {
-				t.Helper()
-				n++
-				list := fmt.Sprint("list-", n)
-				h.welcome(id, list)
-				thanked(t, "a sign-up", writes(t, h, n, "/w/"+list, chrome, "email="+who))
-			}
-			for range waiting {
-				signsUp(h.acme, fern)
-			}
-			signsUp(h.acme, "zz-other@example.org")
-			for range welcomesInADay - 1 {
-				signsUp(h.box, fern)
-			}
-			h.settled()
-			if all, wait := h.signedUp(h.acme, fern); all != waiting || wait != waiting || welcomes(box, fern) != welcomesInADay-1 {
-				t.Fatalf("%d sign-ups, of which %d wait, and %d confirmations: this tests something else", all, wait, welcomes(box, fern))
-			}
-			h.except(h.acme, plan.Change{Messages: number(100)})
-			for range 2 { // the second finds nothing to send
-				does(h)
+		for others, want := range map[int]int{0: welcomesOfOne, welcomesOfOne: 1} { // of each of three others
+			t.Run(fmt.Sprintf("%s, after %d", how, 3*others), func(t *testing.T) {
+				t.Parallel()
+				h, box, _ := goesOut(t, 1000)
+				whose, j := h.four(), &joining{hosted: h}
+				h.except(h.acme, plan.Change{Messages: number(0)})
+				for range waiting {
+					thanked(t, "a sign-up", j.signsUp(h.acme, fern, chrome))
+				}
+				thanked(t, "a sign-up", j.signsUp(h.acme, "zz-other@example.org", chrome))
+				for _, id := range whose[1:] {
+					for range others {
+						thanked(t, "a sign-up", j.signsUp(id, fern, chrome))
+					}
+				}
 				h.settled()
-				h.later(time.Hour)
-			}
-			if all, wait := h.signedUp(h.acme, fern); all != waiting || wait != 0 {
-				t.Errorf("ORG-AC20 of %d sign-ups %d still wait", all, wait)
-			}
-			if got := welcomes(box, fern); got != welcomesInADay {
-				t.Errorf("ORG-AC30 with nine confirmations and three more let in, one address got %d, want %d", got, welcomesInADay)
-			}
-			if got := welcomes(box, "zz-other@example.org"); got != 1 {
-				t.Errorf("ORG-AC20 somebody else who was let in got %d confirmations, want one", got)
-			}
-		})
+				if all, wait := h.signedUp(h.acme, fern); all != waiting || wait != waiting || welcomes(box, fern) != 3*others {
+					t.Fatalf("%d sign-ups, of which %d wait, and %d confirmations: this tests something else", all, wait, welcomes(box, fern))
+				}
+				h.except(h.acme, plan.Change{Messages: number(100)})
+				for range 2 { // the second finds nothing to send
+					does(h)
+					h.settled()
+					h.later(time.Hour)
+				}
+				if all, wait := h.signedUp(h.acme, fern); all != waiting || wait != 0 {
+					t.Errorf("ORG-AC20 of %d sign-ups %d still wait", all, wait)
+				}
+				if got := welcomes(box, fern) - 3*others; got != want {
+					t.Errorf("ORG-AC30 after %d confirmations and with %d more let in, one address got %d of them, want %d", 3*others, waiting, got, want)
+				}
+				if got := welcomes(box, "zz-other@example.org"); got != 1 {
+					t.Errorf("ORG-AC20 somebody else who was let in got %d confirmations, want one", got)
+				}
+			})
+		}
 	}
 }
 
