@@ -125,7 +125,6 @@ func reads(all access.FormScope) map[string]func(w *world) (any, error) {
 		"ListFilterRules":          func(w *world) (any, error) { return w.ListFilterRules() },
 		"GetForm":                  func(w *world) (any, error) { return w.GetForm("f1") },
 		"ListForms":                func(w *world) (any, error) { return w.ListForms(all) },
-		"FormsTelling":             func(w *world) (any, error) { return w.FormsTelling("ada@example.com") },
 		"FormsTellingAny":          func(w *world) (any, error) { return w.FormsTellingAny([]string{"ada@example.com"}) },
 		"Forms":                    func(w *world) (any, error) { return w.Forms(all) },
 		"NewestHeld":               func(w *world) (any, error) { return w.NewestHeld() },
@@ -250,6 +249,7 @@ func TestEveryMethodOfTheStoreIsAskedWhatItSaysInTrouble(t *testing.T) { // T15-
 	elsewhere := map[string]string{
 		"Close": "ends it", "DB": "gives the handle",
 		"BringUpToDate": "another file; internal/backup", "Usable": "another file; internal/backup", "CopyFrom": "another file; internal/backup",
+		"FormsTelling": "nobody asks it any more, and it goes",
 	}
 	people := reflect.TypeFor[*access.Accounts]()
 	for i := range people.NumMethod() {

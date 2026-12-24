@@ -30,10 +30,11 @@ With 40,000 ids or forms, "too many SQL variables" today:
 - The broadcaster has one mailer, `post`.
 - In the browser: `support/parts.ts` finds the parts of a page, `signsIn` types a sign-in, `support/until.ts` waits.
 
-## For a commit after the build, as they go with a function that goes
-- `AddressGone`: `hosted_held_up_test.go`, `hosted_making_test.go`, `internal/cli/box_test.go`, and `failing_test.go`
-  and `plans_test.go` of `internal/service`.
-- `APIToken.Expired`: `internal/access/names_test.go`, and its name in `layout_test.go`.
-- `HasDefaultPassword`: `internal/handler/password_page_test.go`, `users_test.go` and `failing_test.go` of `internal/access`.
-- `FormsTelling`: `telling_test.go` and `failing_test.go` of `internal/store`.
-- `mail.MockMailer`: into a test file of `internal/handler`, which has all its users but `internal/mail/mail_test.go`.
+## After the build
+- No test asks `service.AddressGone`, `access.APIToken.Expired`, `HasDefaultPassword`, `store.FormsTelling` or
+  `mail.MockMailer` any more: with the five taken out of a copy, `go vet ./...` is clean.
+- Their cases are held by `AddressLost`, `GetAPIToken` (`TestATokenEndsAtItsTime`), the user's own `IsDefaultPassword`
+  and `FormsTellingAny`. The mailer that records is `mockMailer` in `internal/handler`; the three tests of it went.
+- New, for what no test of its own package held: tries and what is under way at once (`internal/ratelimit`), names and
+  letters (`internal/sender`), an organization's agents and waitlists (`internal/hosted`). Each was seen to fail.
+- Red until the fix round: `TestAListOfNothingHasNothingInIt` (`internal/dbconn`).

@@ -12,7 +12,6 @@ import (
 
 	"github.com/barancezayirli/formward/internal/access"
 	"github.com/barancezayirli/formward/internal/auth"
-	"github.com/barancezayirli/formward/internal/mail"
 	"github.com/barancezayirli/formward/internal/roles"
 	"github.com/barancezayirli/formward/internal/screen"
 	"github.com/barancezayirli/formward/internal/store"
@@ -38,7 +37,7 @@ func submitTo(t *testing.T, h *SubmitHandler, formID string, fields map[string]s
 	return rr
 }
 
-func quarantineHandler(t *testing.T) (*SubmitHandler, *store.Store, *mail.MockMailer) {
+func quarantineHandler(t *testing.T) (*SubmitHandler, *store.Store, *mockMailer) {
 	t.Helper()
 	s, err := store.New(":memory:")
 	if err != nil {
@@ -47,7 +46,7 @@ func quarantineHandler(t *testing.T) (*SubmitHandler, *store.Store, *mail.MockMa
 	if err := s.CreateForm(store.Form{ID: "f1", Name: "Contact", EmailTo: "me@example.com"}); err != nil {
 		t.Fatalf("CreateForm: %v", err)
 	}
-	m := mail.NewMockMailer()
+	m := newMockMailer()
 	h := &SubmitHandler{
 		Limits:           NoLimits{},
 		Store:            s,
@@ -142,7 +141,7 @@ func TestSubmitCleanSubmissionStillNotifies(t *testing.T) {
 	if !m.Wait(2 * time.Second) {
 		t.Fatal("no notification sent for a clean submission")
 	}
-	if n := m.CallCount(); n != 1 {
+	if n := m.callCount(); n != 1 {
 		t.Errorf("notifications sent = %d, want 1", n)
 	}
 }

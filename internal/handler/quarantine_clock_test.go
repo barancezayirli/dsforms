@@ -2,10 +2,12 @@ package handler
 
 import (
 	"net/url"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/barancezayirli/formward/internal/store"
+	"github.com/barancezayirli/formward/testdata/upgrade/support"
 )
 
 // atMoment is the Limits of an install with a clock that stands still.
@@ -51,12 +53,8 @@ func TestAHeldMessageGivenBackIsClaimedByTheClockOfTheLimits(t *testing.T) { // 
 	if a := in.post("/admin/quarantine/picked", url.Values{"do": {"restore"}, "ids": {"h"}}); a.kind != "success" {
 		t.Fatalf("told %q %q", a.kind, a.told)
 	}
-	select {
-	case until := <-mail.saw:
-		if got, want := until[:min(len(until), 10)], "2001-02-03"; got != want {
-			t.Errorf("claimed until %q, want a time of %s", until, want)
-		}
-	case <-time.After(20 * time.Second):
-		t.Fatal("no email was sent within 20s")
+	until := support.Within(t, support.Hangs, mail.saw, "the email of what was given back")
+	if want := "2001-02-03"; !strings.HasPrefix(until, want) {
+		t.Errorf("claimed until %q, want a time of %s", until, want)
 	}
 }

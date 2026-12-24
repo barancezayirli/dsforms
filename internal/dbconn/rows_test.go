@@ -30,7 +30,7 @@ func numbers(t *testing.T) *dbconn.DB {
 func number(row dbconn.RowScanner) (n int, err error) { return n, row.Scan(&n) }
 
 // TestWriteIsAllOrNothing: what do wrote stays when it ends well, and only then.
-func TestWriteIsAllOrNothing(t *testing.T) {
+func TestWriteIsAllOrNothing(t *testing.T) { // T15-AC2
 	t.Parallel()
 	db := numbers(t)
 	refused := errors.New("no")
@@ -57,7 +57,7 @@ func TestWriteIsAllOrNothing(t *testing.T) {
 }
 
 // TestAllGivesEveryRowOrNone: a row that can't be read leaves no shorter list.
-func TestAllGivesEveryRowOrNone(t *testing.T) {
+func TestAllGivesEveryRowOrNone(t *testing.T) { // T15-AC2
 	t.Parallel()
 	db := numbers(t)
 	if _, err := db.Exec("INSERT INTO t VALUES (1), ('two')"); err != nil {
@@ -69,7 +69,8 @@ func TestAllGivesEveryRowOrNone(t *testing.T) {
 	}
 }
 
-func TestChangedAndReached(t *testing.T) {
+// TestChangedAndReached: a statement that reached nothing is not one that failed.
+func TestChangedAndReached(t *testing.T) { // T15-AC2
 	t.Parallel()
 	db := numbers(t)
 	if _, err := db.Exec("INSERT INTO t VALUES (1), (2)"); err != nil {

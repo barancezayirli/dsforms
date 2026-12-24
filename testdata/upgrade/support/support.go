@@ -390,6 +390,9 @@ func Comes(t interface {
 	}
 }
 
+// SurelyLost is the second look at an address that the test knows to lead nowhere.
+func SurelyLost() (bool, error) { return true, nil }
+
 // Within is the next thing that comes out of from, for a test that would hang
 // without a limit. It fails the test with what it waited for.
 func Within[T any](t interface {

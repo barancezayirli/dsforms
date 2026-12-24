@@ -74,16 +74,15 @@ func third[T, U any](_ T, _ U, err error) error { return err }
 func methods() map[string]dbfail.Method[*world] {
 	yes := acceptAll
 	reads := map[string]func(w *world) error{
-		"GetAPIToken":        func(w *world) error { return second(w.GetAPIToken(w.token)) },
-		"ListAPITokens":      func(w *world) error { return second(w.ListAPITokens(w.ada.ID)) },
-		"GetOAuthClient":     func(w *world) error { return second(w.GetOAuthClient(w.client)) },
-		"ListOAuthGrants":    func(w *world) error { return second(w.ListOAuthGrants(w.ada.ID)) },
-		"GetSession":         func(w *world) error { return second(w.GetSession(w.session)) },
-		"GetUserByUsername":  func(w *world) error { return second(w.GetUserByUsername("ada")) },
-		"GetUserByID":        func(w *world) error { return second(w.GetUserByID(w.ada.ID)) },
-		"ListUsers":          func(w *world) error { return second(w.ListUsers()) },
-		"HasDefaultPassword": func(w *world) error { return second(w.HasDefaultPassword(w.ada.ID)) },
-		"CheckPassword":      func(w *world) error { return second(w.CheckPassword("ada", "hunter2hunter2")) },
+		"GetAPIToken":       func(w *world) error { return second(w.GetAPIToken(w.token)) },
+		"ListAPITokens":     func(w *world) error { return second(w.ListAPITokens(w.ada.ID)) },
+		"GetOAuthClient":    func(w *world) error { return second(w.GetOAuthClient(w.client)) },
+		"ListOAuthGrants":   func(w *world) error { return second(w.ListOAuthGrants(w.ada.ID)) },
+		"GetSession":        func(w *world) error { return second(w.GetSession(w.session)) },
+		"GetUserByUsername": func(w *world) error { return second(w.GetUserByUsername("ada")) },
+		"GetUserByID":       func(w *world) error { return second(w.GetUserByID(w.ada.ID)) },
+		"ListUsers":         func(w *world) error { return second(w.ListUsers()) },
+		"CheckPassword":     func(w *world) error { return second(w.CheckPassword("ada", "hunter2hunter2")) },
 	}
 	writes := map[string]func(w *world) error{
 		"CreateAPIToken": func(w *world) error { return third(w.CreateAPIToken(w.ada.ID, "Phone", []string{"read"}, nil, 0)) },
@@ -130,6 +129,7 @@ func TestEveryMethodAboutPeopleIsAskedWhatItSaysInTrouble(t *testing.T) { // T15
 	t.Parallel()
 	for _, problem := range dbfail.Whole(reflect.TypeFor[*Accounts](), methods(), map[string]string{
 		"Close": "of the tests", "DB": "of the tests", "TouchAPITokenLater": "says nothing; lastuse_test.go",
+		"HasDefaultPassword": "nobody asks it any more, and it goes",
 	}) {
 		t.Errorf("T15-AC2 %s", problem)
 	}
@@ -170,7 +170,7 @@ func TestARowThatCanNotBeReadIsAnError(t *testing.T) { // T15-AC2
 		"UPDATE oauth_clients SET created_at = 'zz'": {"GetOAuthClient"},
 		"UPDATE oauth_grants SET created_at = 'zz'":  {"ListOAuthGrants"},
 		"UPDATE users SET is_default_password = 'zz', created_at = 'zz' WHERE username = 'ada'": {
-			"GetUserByUsername", "GetUserByID", "ListUsers", "CheckPassword", "HasDefaultPassword"},
+			"GetUserByUsername", "GetUserByID", "ListUsers", "CheckPassword"},
 	})
 }
 
