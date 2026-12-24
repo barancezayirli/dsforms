@@ -107,7 +107,7 @@ func (s *Sender) Try(form store.Form, sub store.Submission) (sentOn bool, err er
 	sentOn, err = s.try(form, sub)
 	if err != nil && s.guarded {
 		// Whoever chose the address would learn from the reason what stands there.
-		log.Printf("webhook of form %s: %v", form.ID, err)
+		log.Printf("webhook of form %s: %v (submission %s)", form.ID, err, sub.ID)
 		return false, errUntold
 	}
 	return sentOn, err

@@ -83,5 +83,5 @@ func (a *Accounts) emailChange(userID, email string) error {
 	if err != nil {
 		return err
 	}
-	return a.mail(email, a.newAddress(email, link))
+	return a.mail(email, a.newAddress(email, link), "user "+userID)
 }

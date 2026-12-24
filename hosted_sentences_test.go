@@ -82,7 +82,7 @@ func (h *hosted) keptUntil() (day string) {
 // the plan is what can't be read.
 func (h *hosted) unread(do func()) {
 	h.t.Helper()
-	h.settled()
+	h.sendsNoMore(h.acme) // or it takes the one question that is answered
 	if asked := dbfail.Watch(h.t, h.main.DB()).During(func(at int) bool { return at > 1 }, func() { do(); h.settled() }); asked < 2 {
 		h.t.Errorf("the main database was asked %d times, so nobody asked what the plan allows", asked)
 	}
@@ -187,24 +187,28 @@ func TestTheWaitlistSaysHowManyWait(t *testing.T) { // ORG-D3, ORG-R13, E7, limi
 func TestTheOpenMessagePromisesWhatNotSpamDoes(t *testing.T) { // ORG-AC21, ORG-R14, E8, E15
 	t.Parallel()
 	for when, room := range map[string]int{"with room": 100, "with the month full": 0} {
-		t.Run(when, func(t *testing.T) {
-			t.Parallel()
-			h, _, _ := goesOut(t, room)
-			h.holdsFor(1)
-			h.hides()
-			h.in(h.acme, func(s *store.Store) { // was let in, and held by hand: it is counted already
-				if _, err := s.TakeSubmission(store.Submission{ID: "zz-by-hand", FormID: "f1", RawData: `{"message":"zz-by-hand."}`}, store.Allow(time.Now(), 1000, 0, 14)); err != nil {
-					t.Fatal(err)
-				}
-				if _, err := s.HoldByHand("zz-by-hand", "ada", store.Allow(time.Now(), 1000, 0, 14)); err != nil {
-					t.Fatal(err)
-				}
-			})
-			ada := h.as(h.ada, h.acme)
-			h.settled()
-			session := ada.cookie("formward_session")
-			q := dbfail.Watch(t, h.main.DB())
-			for _, id := range []string{"zz-lead-1", "zz-by-hand", "dim-1"} {
+		for _, id := range []string{"zz-lead-1", "zz-by-hand", "dim-1"} { // each with data of its own: a sweep is long
+			t.Run(when+", "+id, func(t *testing.T) {
+				t.Parallel()
+				h, _, _ := goesOut(t, room)
+				h.holdsFor(1)
+				h.hides()
+				h.in(h.acme, func(s *store.Store) { // was let in, and held by hand: it is counted already
+					if _, err := s.TakeSubmission(store.Submission{ID: "zz-by-hand", FormID: "f1", RawData: `{"message":"zz-by-hand."}`}, store.Allow(time.Now(), 1000, 0, 14)); err != nil {
+						t.Fatal(err)
+					}
+					if _, err := s.HoldByHand("zz-by-hand", "ada", store.Allow(time.Now(), 1000, 0, 14)); err != nil {
+						t.Fatal(err)
+					}
+					// It is held alone: each more in the list beside it asks more, which is refused in turn.
+					if _, err := s.DB().Exec("DELETE FROM submissions WHERE is_held = 1 AND id <> ?", id); err != nil {
+						t.Fatal(err)
+					}
+				})
+				ada := h.as(h.ada, h.acme)
+				h.settled()
+				session := ada.cookie("formward_session")
+				q := dbfail.Watch(t, h.main.DB())
 				at := ada.root + "/admin/quarantine?sel=" + id
 				hidden := id == "dim-1"
 				goesIn := room > 0 || id == "zz-by-hand"
@@ -246,8 +250,8 @@ func TestTheOpenMessagePromisesWhatNotSpamDoes(t *testing.T) { // ORG-AC21, ORG-
 				if is, want := h.at(id), map[bool]string{true: "in", false: "waits"}[goesIn]; is != want {
 					t.Errorf("ORG-AC21 %s, given back %s is: %s, want: %s", when, id, is, want)
 				}
-			}
-		})
+			})
+		}
 	}
 }
 

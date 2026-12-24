@@ -7,12 +7,16 @@ package underway
 
 import (
 	"context"
+	"fmt"
 	"maps"
+	"runtime/debug"
 	"slices"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/barancezayirli/formward/internal/safe"
+	"github.com/barancezayirli/formward/internal/sender"
 )
 
 // Work is what was begun and is not done. Its zero value is ready to use.
@@ -27,6 +31,42 @@ type Work struct {
 	clock func() time.Time // what At reads; nil for the computer's
 	of    *Work            // what this is a part of, see Part
 	parts map[*Work]bool   // that have not been stopped
+	hides atomic.Bool      // see HideWords
+}
+
+// HideWords has the log say of a panic in this work, and in every part of it, its type and
+// where it was, and none of its words: they can be what somebody typed.
+func (w *Work) HideWords() { w.hides.Store(true) }
+
+// Hides says whether HideWords was called of this work, or of what it is a part of.
+func (w *Work) Hides() bool {
+	for ; w != nil; w = w.of {
+		if w.hides.Load() {
+			return true
+		}
+	}
+	return false
+}
+
+// Do is safe.Do, with what HideWords says of the words.
+func (w *Work) Do(context string, fn func()) { safe.Do(context, fn, w.Hides()) }
+
+// Cleaned is what a log says of why something was not sent: with HideWords without the addresses
+// that the answer of another server may repeat.
+func (w *Work) Cleaned(err error) string {
+	if !w.Hides() {
+		return fmt.Sprint(err)
+	}
+	return sender.WithoutAddresses(fmt.Sprint(err))
+}
+
+// Said is what a log says of a panic that was recovered by somebody else: its words, or
+// with HideWords its type and below it where it was. It is called where it was recovered.
+func (w *Work) Said(recovered any) string {
+	if !w.Hides() {
+		return fmt.Sprint(recovered)
+	}
+	return fmt.Sprintf("%T\n%s", recovered, debug.Stack())
 }
 
 // Part is a share of this work that can be stopped by itself. What is begun or cut off
@@ -172,7 +212,7 @@ func (w *Work) pay(one *owed) {
 	done := w.begin(one.kind)
 	go func() {
 		defer done()
-		safe.Do(one.kind, one.do)
+		safe.Do(one.kind, one.do, w.Hides())
 	}()
 }
 
@@ -190,7 +230,7 @@ func (w *Work) InTurn(kind string, do ...func()) {
 	}
 	go func() {
 		for i, one := range do {
-			safe.Do(kind, one)
+			safe.Do(kind, one, w.Hides())
 			done[i]()
 		}
 	}()
@@ -219,7 +259,7 @@ func (w *Work) At(kind string, next func(after time.Time) time.Time, do func()) 
 	// name is the time after this one, and none where next breaks: a panic of it costs
 	// itself alone, and it is asked again.
 	name := func(after time.Time) (due time.Time) {
-		safe.Do(kind, func() { due = next(after) })
+		w.Do(kind, func() { due = next(after) })
 		return due
 	}
 	go func() {
@@ -282,7 +322,7 @@ func (w *Work) round(kind string, do func()) bool {
 		return false
 	}
 	defer done()
-	safe.Do(kind, do)
+	w.Do(kind, do)
 	return true
 }
 

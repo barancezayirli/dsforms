@@ -85,7 +85,7 @@ const planUnread = "What your plan allows could not be read, so nothing was move
 // release gives back these held messages in one write, the oldest first, as far as the
 // month has room, and returns what was withheld while they sat in the queue; the caller
 // has it sent.
-func (h *QuarantineHandler) release(ids []string, forms map[string]store.Form) (out store.Released, send []outbound, err error) {
+func (h *QuarantineHandler) release(ids []string, forms map[string]store.Form) (out store.Released, send []Outbound, err error) {
 	if len(ids) == 0 {
 		return out, nil, nil
 	}
@@ -98,30 +98,26 @@ func (h *QuarantineHandler) release(ids []string, forms map[string]store.Form) (
 		return out, nil, err
 	}
 	h.Limits.Counted()
+	telling := Telling{Work: h.Work, Log: "quarantine: restore", Notifier: h.Notifier, Webhook: h.Webhook,
+		Notes: h.Store, Hosted: h.Hosted, Tries: store.SendTries}
 	for _, sub := range out.In {
 		form, ok := forms[sub.FormID]
-		if !ok || sub.Notified || !delivers(h.Notifier, h.Webhook, form) {
+		if !ok {
 			continue
 		}
-		// The same pair the hold withheld, from the same function as on the submit
-		// path. notified records delivery, not intent, so it is set only when the
-		// email actually went; nothing currently re-drives a notified = 0 row, so a
-		// failed send is not retried.
-		send = append(send, deliveries(h.Work, "quarantine: restore", h.Notifier, h.Webhook, form, sub, func() {
-			if err := h.Store.MarkNotified(sub.ID); err != nil {
-				log.Printf("quarantine: mark notified %s: %v", sub.ID, err)
-			}
-		})...)
+		// What the hold withheld, noted as it goes. An install has nothing that
+		// sends again what failed; the hosted service has its night.
+		send = append(send, telling.Owed(form, sub)...)
 	}
 	return out, send, nil
 }
 
 // sendLater sends what was given back: the emails one after another, and beside
 // them the webhooks, so that neither waits for the other. Nobody waits for them.
-func sendLater(work *underway.Work, sends []outbound) {
+func sendLater(work *underway.Work, sends []Outbound) {
 	byKind := map[string][]func(){}
 	for _, out := range sends {
-		byKind[out.kind] = append(byKind[out.kind], out.send)
+		byKind[out.Kind] = append(byKind[out.Kind], out.Send)
 	}
 	for kind, inTurn := range byKind {
 		work.InTurn(kind, inTurn...)
@@ -134,7 +130,7 @@ func (h *QuarantineHandler) Restore(w http.ResponseWriter, r *http.Request) {
 	forms := map[string]store.Form{}
 	result := h.heldWith(id, forms)
 	var out store.Released
-	var send []outbound
+	var send []Outbound
 	var err error
 	if result == releasable {
 		out, send, err = h.release([]string{id}, forms)

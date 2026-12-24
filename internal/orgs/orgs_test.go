@@ -328,7 +328,7 @@ func TestEachHasSoManyConnections(t *testing.T) { // ORG-AC30, E12
 
 func TestTheUsualNumbers(t *testing.T) { // E12
 	t.Parallel()
-	if want := (orgs.Limits{Open: 500, Idle: 10 * time.Minute, Connections: 2}); orgs.Usual != want {
+	if want := (orgs.Limits{Open: 500, Most: 1000, Idle: 10 * time.Minute, Connections: 2}); orgs.Usual != want {
 		t.Errorf("E12 the service runs with %+v, and the design says %+v", orgs.Usual, want)
 	}
 }

@@ -94,6 +94,7 @@ func TestEverySubmissionReadUsesTheSharedColumnList(t *testing.T) {
 					// Aggregates and single-column probes read no Submission and
 					// have no columns to populate.
 					if strings.Contains(lower, "count(") ||
+						strings.HasPrefix(lower, "select id, rowid from submissions where") ||
 						strings.Contains(lower, "select is_held") ||
 						strings.Contains(lower, "submissions_fts") && !strings.Contains(norm, "heldColumns") && strings.Contains(lower, "rowid") {
 						continue

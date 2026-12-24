@@ -20,7 +20,6 @@ import (
 	"github.com/barancezayirli/formward/internal/handler"
 	"github.com/barancezayirli/formward/internal/mail"
 	"github.com/barancezayirli/formward/internal/roles"
-	"github.com/barancezayirli/formward/internal/safe"
 	"github.com/barancezayirli/formward/internal/screen"
 	"github.com/barancezayirli/formward/internal/store"
 	"github.com/barancezayirli/formward/internal/underway"
@@ -101,7 +100,7 @@ func journalMode(db *sql.DB) string {
 // quarantineRetention is how long a held submission stays reviewable before it
 // is deleted. It is passed to the handlers as RetentionDays, so the figure the
 // UI states tracks this constant automatically.
-const quarantineRetention = 30 * 24 * time.Hour
+const quarantineRetention = store.HeldWithoutDays
 
 // version is stamped at build time with -ldflags "-X main.version=…" and shown
 // in the sidebar. It stays "dev" for a plain `go build`.
@@ -257,14 +256,14 @@ func listenAndServe(addr string, h http.Handler, work *underway.Work, stopping <
 // apart, so that one bad sweep does not cost the other.
 func sweepSignIns(work *underway.Work, people *access.Accounts) {
 	work.Every("sweep", time.Hour, func() {
-		safe.Do("session cleanup", func() {
+		work.Do("session cleanup", func() {
 			if err := people.CleanExpiredSessions(); err != nil {
 				log.Printf("session cleanup error: %v", err)
 			}
 		})
 		// Run whether or not OAuth is on now: rows written while it was
 		// on are still credentials until they expire.
-		safe.Do("oauth cleanup", func() {
+		work.Do("oauth cleanup", func() {
 			if err := people.CleanExpiredOAuth(); err != nil {
 				log.Printf("oauth cleanup error: %v", err)
 			}
@@ -290,9 +289,16 @@ func newMailer(cfg config.Config, until context.Context, root string) *mail.Mail
 	}
 }
 
-// startWorker sends the emails to the waitlists of one database. Without a mailer it
-// marks them failed.
+// startWorker is newWorker, started.
 func startWorker(cfg config.Config, s broadcaster.Store, work *underway.Work, mailer *mail.Mailer) *broadcaster.Worker {
+	worker := newWorker(cfg, s, work, mailer)
+	worker.Start()
+	return worker
+}
+
+// newWorker sends the emails to the waitlists of one database. Without a mailer it
+// marks them failed.
+func newWorker(cfg config.Config, s broadcaster.Store, work *underway.Work, mailer *mail.Mailer) *broadcaster.Worker {
 	worker := &broadcaster.Worker{
 		Store:       s,
 		Work:        work,
@@ -303,6 +309,5 @@ func startWorker(cfg config.Config, s broadcaster.Store, work *underway.Work, ma
 	if mailer != nil {
 		worker.Mailer = mailer
 	}
-	worker.Start()
 	return worker
 }

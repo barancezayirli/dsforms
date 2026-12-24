@@ -11,7 +11,6 @@ import (
 	"strings"
 
 	"github.com/barancezayirli/formward/internal/letter"
-	"github.com/barancezayirli/formward/internal/safe"
 	"github.com/barancezayirli/formward/internal/sender"
 	"github.com/barancezayirli/formward/internal/store"
 	"github.com/barancezayirli/formward/internal/underway"
@@ -138,7 +137,7 @@ func (h *WaitlistSubmitHandler) Handle(w http.ResponseWriter, r *http.Request) {
 
 	// One who waits gets the confirmation when they are let in.
 	if !joined.Already && !joined.Waits && wl.ConfirmSubject != "" && h.Mailer != nil {
-		h.Work.Go("email", func() { h.sendConfirmation(wl, email, sender.NameTyped(data), joined.Position) })
+		h.Work.Go("email", func() { h.sendConfirmation(wl, entry.ID, email, sender.NameTyped(data), joined.Position) })
 	}
 
 	respondJoined(w, r, redirectURL, joined.Position, joined.Already)
@@ -160,12 +159,15 @@ func respondJoined(w http.ResponseWriter, r *http.Request, redirectURL string, p
 }
 
 // sendConfirmation sends the confirmation email, recovering from any panic.
-func (h *WaitlistSubmitHandler) sendConfirmation(wl store.Waitlist, email, name string, position int) {
-	safe.Do("waitlist submit: confirmation for "+email, func() {
-		subject, l := letter.ForWaitlist(wl.Name, wl.ConfirmSubject, wl.ConfirmBody,
-			letter.Person{Name: name, Email: email, Position: position})
-		if err := h.Mailer.SendLetter(email, subject, l); err != nil {
-			logUnsent(h.Work, "email", err, "waitlist submit: confirmation email to %s failed: %v", email, err)
+func (h *WaitlistSubmitHandler) sendConfirmation(wl store.Waitlist, id, email, name string, position int) {
+	// Where the log has nobody's address, the sign-up is named by its id.
+	whom := email
+	if h.Work.Hides() {
+		whom = "sign-up " + id
+	}
+	h.Work.Do("waitlist submit: confirmation for "+whom, func() {
+		if err := Confirm(h.Mailer, wl, email, name, position); err != nil {
+			logUnsent(h.Work, "email", err, "waitlist submit: confirmation email to %s failed: %s", whom, h.Work.Cleaned(err))
 		}
 	})
 }

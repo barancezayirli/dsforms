@@ -56,6 +56,17 @@ var webhookWays = map[string]map[string]func(h *hosted, v *visitor, n int, form 
 	"AdminHandler": {"the test": func(_ *hosted, v *visitor, _ int, form string) answer {
 		return v.post(v.root+"/admin/forms/"+form+"/test-webhook", nil)
 	}},
+	"BackgroundOptions": {"let in at night": func(h *hosted, _ *visitor, _ int, form string) answer {
+		h.in(h.acme, func(s *store.Store) {
+			none := store.Allow(h.now(), 0, 0, 14)
+			where, err := s.TakeSubmission(store.Submission{ID: form + "-three", FormID: form, RawData: `{"name":"Joe"}`, CreatedAt: h.now()}, none)
+			if err != nil || where != store.Waits {
+				h.t.Errorf("one that is to wait is %v (%v), so this tests nothing", where, err)
+			}
+		})
+		h.behind.Round(context.Background())
+		return answer{}
+	}},
 }
 
 // TestEveryWebhookOfTheServiceIsGuarded: each way, in each format, to each kind of address.
@@ -101,6 +112,7 @@ func TestEveryWebhookOfTheServiceIsGuarded(t *testing.T) { // ORG-AC28, ORG-R17
 					if a.status != http.StatusFound || !strings.HasSuffix(a.to, "/success") {
 						t.Errorf("ORG-AC28 %s, %s: the visitor is answered %d, to %q, want thanks", address, format, a.status, a.to)
 					}
+				case "let in at night": // nobody is answered
 				default:
 					must(t, a, http.StatusSeeOther)
 				}
@@ -257,7 +269,7 @@ func TestWhoeverSendsAWebhookIsKnown(t *testing.T) { // ORG-AC28
 		"internal/webhook/webhook.go": "it is the sender",
 		"internal/screen/internal/score/maketable/main.go": "it is a tool, and no part of the program",
 	}
-	handOver := []string{"serverDeps", "hosting"} // what the routes and the door are made with
+	handOver := []string{"serverDeps", "hosting", "Telling"} // what the routes, the door and a send are made with
 	keep := map[string]bool{}
 	for _, folder := range astcheck.Folders(t, ".") {
 		fset, files := astcheck.Package(t, folder)

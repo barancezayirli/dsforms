@@ -1,0 +1,200 @@
+package handler
+
+import (
+	"errors"
+	"fmt"
+	"log"
+	"sync/atomic"
+	"time"
+
+	"github.com/barancezayirli/formward/internal/letter"
+	"github.com/barancezayirli/formward/internal/safe"
+	"github.com/barancezayirli/formward/internal/store"
+	"github.com/barancezayirli/formward/internal/underway"
+)
+
+// What a message that was given back or let in is still to be told of, and the telling of
+// it. Whoever gives one back and the hosted service's night both send from here, and may
+// do so at one moment: each way of each message is claimed right before it is handed over,
+// and the claim alone decides whether it is still owed.
+
+// Notes is what the data keeps of what was told of a message.
+type Notes interface {
+	ClaimMessage(id string, way store.Way, now time.Time, tried int) (store.Submission, bool, error)
+	Unclaim(id string, way store.Way) error
+	MarkNotified(id string) error
+	MarkChatTold(id string) error
+	SendFailed(id string, way store.Way) (givenUp int, err error)
+}
+
+// Count is what became of notices, for whoever wants to say it. A nil one counts nothing.
+// Sends that run beside each other may share one.
+type Count struct{ Sent, Unsure, Failed, GivenUp atomic.Int64 }
+
+// Note counts one that was handed over: err is what the send said. It says whether the
+// notice is done with, and so is not to be sent again: it arrived, or it may have, which
+// nobody can find out.
+func (c *Count) Note(err error) (done bool) {
+	done = err == nil || Unsure(err)
+	if c != nil {
+		switch {
+		case err == nil:
+			c.Sent.Add(1)
+		case done:
+			c.Unsure.Add(1)
+		default:
+			c.Failed.Add(1)
+		}
+	}
+	return done
+}
+
+// Unsure says that what a send answered leaves open whether it arrived.
+func Unsure(err error) bool {
+	var unsure interface{ Unconfirmed() string }
+	return errors.As(err, &unsure)
+}
+
+// GaveUp counts ways of sending that are tried no more.
+func (c *Count) GaveUp(n int) {
+	if c != nil {
+		c.GivenUp.Add(int64(n))
+	}
+}
+
+// Telling is whoever sends what messages are still to be told of.
+type Telling struct {
+	Work     *underway.Work
+	Log      string // begins the log line of a send that fails; "" writes none
+	Notifier Notifier
+	Webhook  WebhookSender
+	Notes    Notes
+	Count    *Count
+	Now      func() time.Time // nil is time.Now
+
+	// Hosted says that a night sends again what failed: an attempt is counted, a way
+	// that nobody can be told by is not told later, and of a panic the log has the type
+	// alone.
+	Hosted bool
+	Tries  int // what failed more often than this is left
+
+	// Trouble is told what the data could not do. Nil writes it to the log.
+	Trouble func(error)
+}
+
+// way is one of the ways in which a message is told of.
+type way struct {
+	of           store.Way
+	kind, called string
+	wanted       bool // the form says where, and there is something to send with
+	send         func(store.Form, store.Submission) error
+}
+
+// ways are the email and the webhook of a form. They are separate promises to the
+// operator, sent apart, so that a slow or dead server of one costs the other nothing.
+func ways(n Notifier, wh WebhookSender, form store.Form) []way {
+	email := way{of: store.ByEmail, kind: emailKind, called: "email", wanted: emails(n, form)}
+	chat := way{of: store.ByChat, kind: webhookKind, called: "webhook", wanted: chats(wh, form)}
+	if email.wanted {
+		email.send = n.SendNotification
+	}
+	if chat.wanted {
+		chat.send = wh.Send
+	}
+	return []way{email, chat}
+}
+
+// owes says which of the two a form has still to be told of a message that is held: what
+// giving it back would send. It is for the page to say so, and decides nothing that is sent.
+func owes(n Notifier, wh WebhookSender, form store.Form, sub store.Submission) (email, chat bool) {
+	return !sub.Notified && emails(n, form),
+		(sub.ChatOwed || !sub.Notified && !sub.ChatTold) && chats(wh, form)
+}
+
+// Owed is what goes out about a message that is in the inbox again, or at last: a send for
+// each way that it has still to be told by. Each hands over only what it can claim, so what
+// is read of sub here does no more than leave out what can't be claimed. Where a night sends
+// again, a way that nobody is there to be told by is noted as told right here.
+func (t Telling) Owed(form store.Form, sub store.Submission) (out []Outbound) {
+	for _, w := range ways(t.Notifier, t.Webhook, form) {
+		switch {
+		case w.of == store.ByEmail && sub.Notified, w.of == store.ByChat && !sub.ChatOwed:
+		case w.wanted:
+			out = append(out, Outbound{w.kind, func() { t.send(w, form, sub.ID) }})
+		case t.Hosted:
+			if _, mine := t.claim(w, sub.ID); mine {
+				t.told(w, sub.ID)
+			}
+		}
+	}
+	return out
+}
+
+func (t Telling) claim(w way, id string) (sub store.Submission, mine bool) {
+	now := time.Now
+	if t.Now != nil {
+		now = t.Now
+	}
+	sub, mine, err := t.Notes.ClaimMessage(id, w.of, now(), t.Tries)
+	if err != nil {
+		t.trouble(fmt.Errorf("claim the %s of submission %s: %w", w.called, id, err))
+	}
+	return sub, mine
+}
+
+// told notes that a way of a message is owed no more.
+func (t Telling) told(w way, id string) {
+	mark := t.Notes.MarkNotified
+	if w.of == store.ByChat {
+		mark = t.Notes.MarkChatTold
+	}
+	t.trouble(mark(id))
+}
+
+// send claims one way of one message, hands it over and notes what became of it.
+func (t Telling) send(w way, form store.Form, id string) {
+	sub, mine := t.claim(w, id)
+	if !mine {
+		return
+	}
+	err := safe.Error(func() error { return w.send(form, sub) })
+	var broke *safe.Panic
+	switch {
+	case errors.As(err, &broke):
+		log.Printf("panic in the %s of submission %s: %s\n%s", w.called, id, broke.Words(t.Hosted), broke.Stack)
+	case err != nil && !cutOff(err) && t.Log != "":
+		log.Printf("%s: %s failed for submission %s: %s", t.Log, w.called, id, t.Work.Cleaned(err))
+	}
+	switch {
+	// One that a stop cut off is neither sent nor failed; but one that may have
+	// arrived is not sent again, whatever ended it.
+	case cutOff(err) && !Unsure(err):
+		t.trouble(t.Notes.Unclaim(id, w.of))
+		t.Work.GiveUp(w.kind)
+	case t.Count.Note(err):
+		t.told(w, id)
+	case t.Hosted:
+		givenUp, err := t.Notes.SendFailed(id, w.of)
+		t.trouble(err)
+		t.Count.GaveUp(givenUp)
+	default: // an install tries as often as it is asked
+		t.trouble(t.Notes.Unclaim(id, w.of))
+	}
+}
+
+func (t Telling) trouble(err error) {
+	switch {
+	case err == nil:
+	case t.Trouble != nil:
+		t.Trouble(err)
+	default:
+		log.Printf("note what was told: %v", err)
+	}
+}
+
+// Confirm sends the confirmation of a sign-up, in the words of its waitlist.
+func Confirm(m ConfirmationMailer, wl store.Waitlist, email, name string, position int) error {
+	subject, l := letter.ForWaitlist(wl.Name, wl.ConfirmSubject, wl.ConfirmBody,
+		letter.Person{Name: name, Email: email, Position: position})
+	return m.SendLetter(email, subject, l)
+}

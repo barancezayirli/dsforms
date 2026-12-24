@@ -44,7 +44,17 @@ CREATE TABLE IF NOT EXISTS submissions (
     -- told to nobody.
     waits_until    DATETIME NOT NULL DEFAULT '',
     held_until     DATETIME NOT NULL DEFAULT '',
-    unread_text    INTEGER NOT NULL DEFAULT 0
+    unread_text    INTEGER NOT NULL DEFAULT 0,
+    -- What is still to be told of one that was given back or let in. notified says
+    -- it of the email. chat_notice is 1 while the chat is to be told and 2 once it
+    -- was, so that it is told once. send_tries counts the attempts that failed, and
+    -- sending_until keeps a second sender away while one is at it.
+    chat_notice    INTEGER NOT NULL DEFAULT 0,
+    send_tries     INTEGER NOT NULL DEFAULT 0,
+    sending_until  DATETIME NOT NULL DEFAULT '',
+    -- The same two for the chat.
+    chat_tries     INTEGER NOT NULL DEFAULT 0,
+    chat_until     DATETIME NOT NULL DEFAULT ''
 );
 
 CREATE INDEX IF NOT EXISTS idx_submissions_form_id ON submissions(form_id);
@@ -106,6 +116,11 @@ CREATE TABLE IF NOT EXISTS waitlist_entries (
     -- Until when a sign-up over the limit of its month is kept, empty for one
     -- that is on the list.
     waits_until DATETIME NOT NULL DEFAULT '',
+    -- 1 while a sign-up that was let in is owed its confirmation; send_tries and
+    -- sending_until as for a message.
+    confirm_owed  INTEGER NOT NULL DEFAULT 0,
+    send_tries    INTEGER NOT NULL DEFAULT 0,
+    sending_until DATETIME NOT NULL DEFAULT '',
     UNIQUE(waitlist_id, email)
 );
 CREATE INDEX IF NOT EXISTS idx_waitlist_entries_waitlist_id ON waitlist_entries(waitlist_id);
@@ -175,6 +190,14 @@ func runAlterMigrations(db *sql.DB) error {
 		"ALTER TABLE submissions ADD COLUMN held_until DATETIME NOT NULL DEFAULT ''",
 		"ALTER TABLE submissions ADD COLUMN unread_text INTEGER NOT NULL DEFAULT 0",
 		"ALTER TABLE waitlist_entries ADD COLUMN waits_until DATETIME NOT NULL DEFAULT ''",
+		"ALTER TABLE submissions ADD COLUMN chat_notice INTEGER NOT NULL DEFAULT 0",
+		"ALTER TABLE submissions ADD COLUMN send_tries INTEGER NOT NULL DEFAULT 0",
+		"ALTER TABLE submissions ADD COLUMN sending_until DATETIME NOT NULL DEFAULT ''",
+		"ALTER TABLE submissions ADD COLUMN chat_tries INTEGER NOT NULL DEFAULT 0",
+		"ALTER TABLE submissions ADD COLUMN chat_until DATETIME NOT NULL DEFAULT ''",
+		"ALTER TABLE waitlist_entries ADD COLUMN confirm_owed INTEGER NOT NULL DEFAULT 0",
+		"ALTER TABLE waitlist_entries ADD COLUMN send_tries INTEGER NOT NULL DEFAULT 0",
+		"ALTER TABLE waitlist_entries ADD COLUMN sending_until DATETIME NOT NULL DEFAULT ''",
 	}
 	// Indexes over columns the ALTERs above may have just introduced. They
 	// cannot live in the schema constant: that runs before this function, so on
@@ -182,6 +205,9 @@ func runAlterMigrations(db *sql.DB) error {
 	indexes := []string{
 		"CREATE INDEX IF NOT EXISTS idx_submissions_form_held ON submissions(form_id, is_held)",
 		"CREATE INDEX IF NOT EXISTS idx_submissions_held ON submissions(is_held)",
+		// The oldest that wait, month by month (waiting_next.go).
+		"CREATE INDEX IF NOT EXISTS idx_submissions_waiting ON submissions(substr(waits_until, 1, 7), created_at) WHERE is_held = 2",
+		"CREATE INDEX IF NOT EXISTS idx_waitlist_entries_waiting ON waitlist_entries(substr(waits_until, 1, 7), created_at) WHERE waits_until <> ''",
 	}
 	return dbconn.Alter(db, alters, indexes)
 }

@@ -38,43 +38,47 @@ func delivers(n Notifier, wh WebhookSender, form store.Form) bool {
 	return emails(n, form) || chats(wh, form)
 }
 
-// outbound is one thing that goes out about a message.
-type outbound struct {
-	kind string // as underway counts it
-	send func()
+// Outbound is one thing that goes out about a message.
+type Outbound struct {
+	Kind string // as underway counts it
+	Send func()
 }
 
-// deliveries are what a form has go out about a message: its email and its
-// webhook. They are separate promises to the operator, sent apart, so that a slow
-// or dead server of one costs the other nothing. emailed, which may be nil, is
-// called when the email has arrived.
-//
-// It is shared by the accept path and the restore path so those two cannot drift.
-// Nothing here may block the response: a caller has them sent in the background.
-func deliveries(work *underway.Work, ctx string, n Notifier, wh WebhookSender, form store.Form, sub store.Submission, emailed func()) (out []outbound) {
-	if emails(n, form) {
-		out = append(out, outbound{"email", func() {
-			if err := n.SendNotification(form, sub); err != nil {
-				logUnsent(work, "email", err, "%s: email failed for submission %s: %v", ctx, sub.ID, err)
-			} else if emailed != nil {
-				emailed()
+// The kinds of what goes out about a message.
+const (
+	emailKind   = "email"
+	webhookKind = "webhook"
+)
+
+// deliveries are what a form has go out about a message that was just accepted: its
+// email and its webhook. Nothing here may block the response: a caller has them sent in
+// the background.
+func deliveries(work *underway.Work, ctx string, n Notifier, wh WebhookSender, form store.Form, sub store.Submission) (out []Outbound) {
+	for _, w := range ways(n, wh, form) {
+		if w.wanted {
+			send := func() {
+				if err := w.send(form, sub); err != nil {
+					logUnsent(work, w.kind, err, "%s: %s failed for submission %s: %s", ctx, w.called, sub.ID, work.Cleaned(err))
+				}
 			}
-		}})
-	}
-	if chats(wh, form) {
-		out = append(out, outbound{"webhook", func() {
-			if err := wh.Send(form, sub); err != nil {
-				logUnsent(work, "webhook", err, "%s: webhook failed for submission %s: %v", ctx, sub.ID, err)
+			// Where the log has none of what a panic said, it has at least which message it was.
+			if work.Hides() {
+				plain := send
+				send = func() { work.Do("the "+w.called+" of submission "+sub.ID, plain) }
 			}
-		}})
+			out = append(out, Outbound{w.kind, send})
+		}
 	}
 	return out
 }
 
+// cutOff says that a send was ended by a stop.
+func cutOff(err error) bool { return errors.Is(err, context.Canceled) }
+
 // logUnsent logs why something was not sent. A send that a stop ended is counted
 // instead: its error names the address, and the stop says how many it left.
 func logUnsent(work *underway.Work, kind string, err error, format string, args ...any) {
-	if errors.Is(err, context.Canceled) {
+	if cutOff(err) {
 		work.GiveUp(kind)
 		return
 	}
@@ -345,8 +349,8 @@ func (h *SubmitHandler) Handle(w http.ResponseWriter, r *http.Request) {
 
 	// One that waits sends nothing: not sent is not lost, it is sent when it is let in.
 	if where == store.InInbox {
-		for _, out := range deliveries(h.Work, "submit: form "+formID, h.Notifier, h.Webhook, form, sub, nil) {
-			h.Work.Go(out.kind, out.send)
+		for _, out := range deliveries(h.Work, "submit: form "+formID, h.Notifier, h.Webhook, form, sub) {
+			h.Work.Go(out.Kind, out.Send)
 		}
 	}
 

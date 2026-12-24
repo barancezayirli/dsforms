@@ -24,15 +24,28 @@ import (
 // ErrClosed is the answer to whoever asks after Close.
 var ErrClosed = errors.New("the databases of the organizations are closed")
 
+// ErrBusy is the answer to whoever waited for a place while as many were open as ever may be.
+var ErrBusy = errors.New("as many databases are open as ever may be")
+
+// lookAgain is how often whoever waits for a place looks again: the end of an
+// organization's own work is not told.
+const lookAgain = 20 * time.Millisecond
+
 // Limits is how many databases are open, and how long.
 type Limits struct {
-	Open        int           // at most, but for those that are all in use
+	Open        int           // at most, but for those that are all in use; see Use
 	Idle        time.Duration // how long one stays open that nobody uses
 	Connections int           // to each
+
+	Most int           // at most for those in use as well; 0 is twice Open
+	Wait time.Duration // for a place when there are Most; 0 is 5 seconds
 }
 
 // Usual is what the service runs with (design, E12).
-var Usual = Limits{Open: 500, Idle: 10 * time.Minute, Connections: 2}
+var Usual = Limits{Open: 500, Most: 1000, Idle: 10 * time.Minute, Connections: 2}
+
+// patience is how long a visitor waits for a place when Most are open, where Limits don't say.
+const patience = 5 * time.Second
 
 // Org is one organization whose database is open.
 type Org struct {
@@ -72,10 +85,12 @@ type Orgs struct {
 	o   Options
 	own *underway.Work // the closing from time to time, which ends with Close
 
-	mu     sync.Mutex // never held while a database is opened, used or closed
-	held   map[string]*held
-	opened int
-	closed bool
+	mu   sync.Mutex // never held while a database is opened, used or closed
+	held map[string]*held
+	// changed is closed, and made anew, when a place may have come free.
+	changed chan struct{}
+	opened  int
+	closed  bool
 }
 
 // held is one organization that is being opened, is open, or is being closed.
@@ -93,7 +108,13 @@ func New(o Options) *Orgs {
 	if o.Now == nil {
 		o.Now = time.Now
 	}
-	a := &Orgs{o: o, own: o.Work.Part(), held: map[string]*held{}}
+	if o.Limits.Most == 0 {
+		o.Limits.Most = 2 * o.Limits.Open
+	}
+	if o.Limits.Wait == 0 {
+		o.Limits.Wait = patience
+	}
+	a := &Orgs{o: o, own: o.Work.Part(), held: map[string]*held{}, changed: make(chan struct{})}
 	// Counted under no name: a stop waits for a round, and has nothing to say of it.
 	a.own.Every("", max(min(o.Limits.Idle, time.Minute), time.Millisecond), func() { a.closeUnused() })
 	return a
@@ -132,12 +153,29 @@ func (a *Orgs) Make(id string) error {
 // names the organization. A database that is not there is an error, and none is made, but
 // for one that was never opened (Options.ToMake). When
 // ctx ends first nobody waits for a database that is still being opened.
+//
+// No more are open than Limits.Open, those that are being opened or closed counted, as long
+// as one can be closed that nobody uses: that is done first, and its place waited for. Where
+// every one that is open is in use, whoever visits gets theirs at once, however many come
+// so: a few slow visitors must not keep out all others. What is over the number is closed as
+// soon as nobody uses it. There are never more than Limits.Most: then whoever visits waits
+// Limits.Wait for a place, and no longer than ctx, and is told ErrBusy. Nobody waits for one
+// that is open already.
 func (a *Orgs) Use(ctx context.Context, id string, do func(*Org) error) error {
+	return a.use(ctx, id, false, do)
+}
+
+// UseBehind is Use for what nobody waits for: it never opens more than may be.
+func (a *Orgs) UseBehind(ctx context.Context, id string, do func(*Org) error) error {
+	return a.use(ctx, id, true, do)
+}
+
+func (a *Orgs) use(ctx context.Context, id string, behind bool, do func(*Org) error) error {
 	path, err := a.path(id)
 	if err != nil {
 		return err
 	}
-	h, err := a.take(ctx, id, path)
+	h, err := a.take(ctx, id, path, behind)
 	if err != nil {
 		return fmt.Errorf("organization %s: %w", id, err)
 	}
@@ -157,9 +195,10 @@ func (a *Orgs) Use(ctx context.Context, id string, do func(*Org) error) error {
 	return do(h.org)
 }
 
-// take counts one more who uses an organization, and has it opened when it is not. One
-// that is being closed is waited for, and opened afresh.
-func (a *Orgs) take(ctx context.Context, id, path string) (*held, error) {
+// take counts one more who uses an organization, and has it opened when it is not and
+// there is a place for it. One that is being closed is waited for, and opened afresh.
+func (a *Orgs) take(ctx context.Context, id, path string, behind bool) (*held, error) {
+	var refused <-chan time.Time // from the first time a visitor finds Most open
 	for {
 		a.mu.Lock()
 		if a.closed {
@@ -167,36 +206,94 @@ func (a *Orgs) take(ctx context.Context, id, path string) (*held, error) {
 			return nil, ErrClosed
 		}
 		h := a.held[id]
-		if h != nil && h.closing != nil {
+		if h != nil && h.closing == nil {
+			h.users++
 			a.mu.Unlock()
-			select {
-			case <-h.closing:
-				continue
-			case <-ctx.Done():
-				return nil, ctx.Err()
-			}
+			return h, nil
 		}
-		if h == nil {
-			h = &held{ready: make(chan struct{})}
+		var wait <-chan struct{}
+		var room bool
+		var shut string // whom to close, so that there is room
+		if h != nil {
+			wait = h.closing
+		} else if room, shut = a.place(behind); room {
+			h = &held{ready: make(chan struct{}), users: 1}
 			a.held[id] = h
 			// In the background, so that whoever goes away need not wait for it.
 			a.o.Work.Go("", func() { a.open(id, path, h) })
+			a.mu.Unlock()
+			return h, nil
+		} else {
+			wait = a.changed
+			if !behind && refused == nil && len(a.held) >= a.o.Limits.Most {
+				refused = time.After(a.o.Limits.Wait)
+			}
 		}
-		h.users++
+		var closes *held
+		if shut != "" {
+			closes = a.held[shut]
+			closes.closing = make(chan struct{})
+		}
 		a.mu.Unlock()
-		return h, nil
+		if closes != nil {
+			a.o.Work.Go("", func() { a.shut(shut, closes) })
+		}
+		select {
+		case <-wait:
+		case <-ctx.Done():
+		case <-time.After(lookAgain):
+		case <-refused:
+			return nil, ErrBusy
+		}
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
 	}
+}
+
+// place says whether one more may be opened now. Where not, and no closing is waited for, it
+// names the one that nobody uses for the longest, to be closed. mu is held.
+func (a *Orgs) place(behind bool) (room bool, shut string) {
+	if len(a.held) < a.o.Limits.Open {
+		return true, ""
+	}
+	for id, h := range a.held {
+		if h.closing != nil {
+			if len(a.held) <= a.o.Limits.Open {
+				return false, "" // its place is free when it is closed, and not before
+			}
+			continue
+		}
+		if h.org != nil && h.users == 0 && h.org.Work.Idle() && (shut == "" || h.used.Before(a.held[shut].used)) {
+			shut = id
+		}
+	}
+	return shut == "" && !behind && len(a.held) < a.o.Limits.Most, shut
+}
+
+// free tells whoever waits for a place to look again. mu is held.
+func (a *Orgs) free() {
+	close(a.changed)
+	a.changed = make(chan struct{})
 }
 
 func (a *Orgs) letGo(h *held) {
 	now := a.o.Now()
 	a.mu.Lock()
-	defer a.mu.Unlock()
 	h.users--
 	h.used = now
+	over := false
+	if h.users == 0 {
+		a.free()
+		over = !a.closed && len(a.held) > a.o.Limits.Open
+	}
+	a.mu.Unlock()
+	if over {
+		a.closeUnused()
+	}
 }
 
-// open makes room, opens one, and tells whoever waits for it.
+// open opens one, and tells whoever waits for it.
 func (a *Orgs) open(id, path string, h *held) {
 	err := errors.New("the database could not be opened") // for an opening that breaks
 	var org *Org
@@ -214,11 +311,11 @@ func (a *Orgs) open(id, path string, h *held) {
 		} else {
 			h.err = err
 			delete(a.held, id) // the next to ask tries again
+			a.free()
 		}
 		a.mu.Unlock()
 		close(h.ready)
 	}()
-	a.closeUnused() // and this one is not kept waiting for that
 	org, err = a.ready(id, path)
 }
 
@@ -280,7 +377,7 @@ func (a *Orgs) Each(ctx context.Context, do func(*Org) error) error {
 			return errors.Join(append(failed, err)...)
 		}
 		asked := false
-		err := a.Use(ctx, id, func(o *Org) error {
+		err := a.UseBehind(ctx, id, func(o *Org) error {
 			asked = true
 			return do(o)
 		})
@@ -304,13 +401,18 @@ func (a *Orgs) closeUnused() *sync.WaitGroup {
 		all.Add(1)
 		a.o.Work.Go("", func() {
 			defer all.Done()
-			defer a.gone(id, h)
-			if err := h.org.shut(); err != nil {
-				log.Printf("organization %s: closing its database: %v", id, err)
-			}
+			a.shut(id, h)
 		})
 	}
 	return all
+}
+
+// shut closes one that is marked as being closed.
+func (a *Orgs) shut(id string, h *held) {
+	defer a.gone(id, h)
+	if err := h.org.shut(); err != nil {
+		log.Printf("organization %s: closing its database: %v", id, err)
+	}
 }
 
 // unused picks those that CloseIdle is to close, and marks them as being closed: with one
@@ -348,6 +450,7 @@ func (a *Orgs) gone(id string, h *held) {
 	defer a.mu.Unlock()
 	delete(a.held, id)
 	close(h.closing)
+	a.free()
 }
 
 // atTheEnd is how long Close waits for what still goes on in the organizations. A stop has
@@ -359,6 +462,7 @@ func (a *Orgs) Close() error {
 	a.own.Stop()
 	a.mu.Lock()
 	a.closed = true
+	a.free()
 	open := map[string]*held{}
 	var closing []chan struct{}
 	for id, h := range a.held {
@@ -393,6 +497,9 @@ func (a *Orgs) Close() error {
 	}
 	return errors.Join(failed...)
 }
+
+// Limit is how many databases are open at most, but for those that are all in use.
+func (a *Orgs) Limit() int { return a.o.Limits.Open }
 
 // Count is how many databases are open now, and how many times one was opened.
 func (a *Orgs) Count() (open, opened int) {

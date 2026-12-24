@@ -2,6 +2,7 @@ package service_test
 
 import (
 	"errors"
+	"fmt"
 	"maps"
 	"reflect"
 	"testing"
@@ -28,6 +29,8 @@ type filled struct {
 	inviteID, code, toShare string
 	toMia                   string // the id of toShare
 	client                  string
+	look                    service.Look
+	mail                    service.DueMail
 	tokenID, grantID        string // of omar
 	reset, change, waiting  string // links of ada, and of somebody who is not verified
 }
@@ -67,6 +70,16 @@ func aFilledOne(t *testing.T) *filled {
 	w.must(w.AddAddress(f.id, service.AForm, "f1"))
 	w.except(f.id, planForms(9), noon, "a friend")
 	w.must(w.CopyTally(f.id, "2027-03", service.Tally{Accepted: 1, Held: 1}))
+	w.must(w.RoundDone(noon))
+	w.must(w.MailDue(f.id, noon))
+	looks, err := w.ToLookAt()
+	w.must(err)
+	mails, err := w.MailToSend()
+	w.must(err)
+	if len(looks) == 0 || len(mails) == 0 {
+		t.Fatalf("noted are %v and %v, want one of each", looks, mails)
+	}
+	f.look, f.mail = looks[0], mails[0]
 	return f
 }
 
@@ -109,6 +122,10 @@ func reading() map[string]dbfail.Method[*filled] {
 		"People":              func(f *filled) error { return second(f.People(f.id)) },
 		"Agreed":              func(f *filled) error { return third(f.Agreed(f.id)) },
 		"Addresses":           func(f *filled) error { return second(f.Addresses(f.id)) },
+		"LastRound":           func(f *filled) error { return second(f.LastRound()) },
+		"ToLookAt":            func(f *filled) error { return second(f.ToLookAt()) },
+		"MailToSend":          func(f *filled) error { return second(f.MailToSend()) },
+		"MailNote":            func(f *filled) error { return third(f.MailNote(f.id)) },
 		"HasFreeOne":          func(f *filled) error { return second(f.HasFreeOne(f.ada.ID)) },
 		// Of access, and asked here for what the service does with an email.
 		"GetUserByUsername": func(f *filled) error { return second(f.GetUserByUsername("Ada <ada@x.example>")) },
@@ -168,6 +185,10 @@ func writing() map[string]dbfail.Method[*filled] {
 		"DeleteUser":   func(f *filled) error { return f.DeleteUser(f.omar.ID) },
 		"EndException": func(f *filled) error { return f.EndException(f.id) },
 		"CopyTally":    func(f *filled) error { return f.CopyTally(f.id, "2027-03", service.Tally{Accepted: 9, Held: 9}) },
+		"RoundDone":    func(f *filled) error { return f.RoundDone(noon.Add(time.Hour)) },
+		"LookedAt":     func(f *filled) error { return f.LookedAt(f.look) },
+		"MailDue":      func(f *filled) error { return f.MailDue(f.id, noon.Add(-time.Hour)) },
+		"MailSent":     func(f *filled) error { return f.MailSent(f.mail) },
 		// What For gives, which writes the organization too.
 		"For, a token": func(f *filled) error { return third(f.For(f.id).CreateAPIToken(f.omar.ID, "Phone", nil, nil, 0)) },
 		"For, a code": func(f *filled) error {
@@ -207,27 +228,39 @@ func TestWhatTheMainDatabaseCanNotGiveIsAnError(t *testing.T) { // E15, ORG-AC13
 	dbfail.Refused(t, f.DB(), f, reading())
 }
 
+// inParts sweeps over the writes, which are many, in parts side by side. Each has a process
+// and a database of its own, and every write is in one of them.
+func inParts(t *testing.T, sweep func(t *testing.T, f *filled, writes map[string]dbfail.Method[*filled])) {
+	t.Helper()
+	const parts = 3
+	for part := range parts {
+		t.Run(fmt.Sprintf("part %d of %d", part+1, parts), func(t *testing.T) {
+			t.Parallel()
+			if !ownprocess.Is(t) {
+				return
+			}
+			sweep(t, aFilledOne(t), dbfail.Part(writing(), part, parts))
+		})
+	}
+}
+
 func TestAWriteThatTheMainDatabaseRefusesChangesNothing(t *testing.T) { // E15, ORG-AC13
 	t.Parallel()
-	if !ownprocess.Is(t) {
-		return
-	}
-	f := aFilledOne(t)
-	dbfail.Refused(t, f.DB(), f, writing())
+	inParts(t, func(t *testing.T, f *filled, writes map[string]dbfail.Method[*filled]) {
+		dbfail.Refused(t, f.DB(), f, writes)
+	})
 }
 
 // TestAWriteOfTheMainDatabaseIsThereWholeOrNotAtAll: an organization with its owner, an
 // account with its terms, a removal with all that ends by it.
 func TestAWriteOfTheMainDatabaseIsThereWholeOrNotAtAll(t *testing.T) { // ORG-AC13, ORG-AC14, ORG-AC2
 	t.Parallel()
-	if !ownprocess.Is(t) {
-		return
-	}
-	f := aFilledOne(t)
 	// CreateAccount, CreateOrganization and Join write two tables, SetRole too, a removal six.
-	if half := dbfail.Half(t, f.DB(), f, writing()); half < 9 {
-		t.Errorf("there are %d second tables, so this tests little of it", half)
-	}
+	inParts(t, func(t *testing.T, f *filled, writes map[string]dbfail.Method[*filled]) {
+		if half := dbfail.Half(t, f.DB(), f, writes); half < 3 { // of each part, so 9 at least of all together
+			t.Errorf("there are %d second tables, so this tests little of it", half)
+		}
+	})
 }
 
 // TestAStartThatCanNotReadTheMainDatabaseIsNone: whichever query of a start is refused, that

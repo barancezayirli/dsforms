@@ -4,7 +4,9 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"maps"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -134,6 +136,17 @@ func TestEveryRuleOfTheDatabaseIsKeptByItsTrigger(t *testing.T) { // ORG-AC13, O
 	is(t, "M2 an admin takes back an owner's", asks(), service.ErrOwnersInvite)
 
 	says := regexp.MustCompile(`RAISE\s*\(\s*\w+\s*,\s*'([^']*)'`)
+	// first is the writes with those before the others that name the table of a trigger: one of
+	// them mostly shows what it does, and each try costs a transaction.
+	table := regexp.MustCompile(`(?i)\bON\s+(\w+)`)
+	first := func(makes string) []string {
+		names := regexp.MustCompile(`\b` + table.FindStringSubmatch(makes)[1] + `\b`)
+		all := slices.Sorted(maps.Keys(writes))
+		isOf := func(what string) bool {
+			return slices.ContainsFunc(writes[what].do, func(one statement) bool { return names.MatchString(one.query) })
+		}
+		return append(slices.DeleteFunc(slices.Clone(all), func(what string) bool { return !isOf(what) }), slices.DeleteFunc(all, isOf)...)
+	}
 	kept := dbfail.Keep(t, w.DB())
 	triggers := triggersOf(t, w.DB())
 	if len(triggers) == 0 {
@@ -146,7 +159,8 @@ func TestEveryRuleOfTheDatabaseIsKeptByItsTrigger(t *testing.T) { // ORG-AC13, O
 			}
 		}
 		shown := false
-		for what, write := range writes {
+		for _, what := range first(makes) {
+			write := writes[what]
 			rows, err := done(name, write.do, write.want)
 			if shown = fmt.Sprint(rows, err) != whole[what]; shown {
 				break
