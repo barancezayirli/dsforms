@@ -138,6 +138,10 @@ go build -o "$D/app" . && DB_PATH="$D/app.db" BACKUP_LOCAL_DIR="$D/backups" \
   BASE_URL=http://localhost:808<slot> LISTEN_ADDR=:808<slot> "$D/app"
 ```
 
+The hosted service starts the same way, with a folder in the place of `DB_PATH`, the
+settings of `docs/hosted.md` and a first plan (`"$D/app" plan set …`, same settings). It
+needs a mail server for its links; Mailpit is one.
+
 Stop it by its pid or port, never by a name pattern. `make dev-up` runs it in
 Docker on `:8080` with Mailpit on `:8025`, for anything that sends email.
 
@@ -147,7 +151,8 @@ At a phase's end, every acceptance criterion is checked by hand in the running
 app, as a person would:
 
 1. Build and start the app as above on empty data, and once on a copy of a
-   database made by the last release.
+   database made by the last release. What is hosted only: the hosted service, on
+   an empty folder.
 2. For each criterion: do it, look at the result, and save the evidence (a
    screenshot, a response, a row) in `planning/qa/phase-N/`. A test passing is
    not evidence.
@@ -208,7 +213,7 @@ Nothing else crosses that edge, and `mcpserver` imports no handler.
 Verified with `go list -f '{{join .Imports "\n"}}'`, not from memory:
 
 - `handler` → access, auth, backup, dbconn, flash, letter, mcpserver, oauth, plan, ratelimit, redact, roles, safe, screen, sender, sqlfile, store, underway, urlsafe
-- `cli` → access, backup, config, mcpserver, orgs, plan, sender, service, store, underway
+- `cli` → access, backup, config, mcpserver, orgs, plan, sender, service, sqlfile, store, underway
 - `orgs` (opens, keeps and closes the databases of organizations; no page, no HTTP) → store, underway, urlsafe
 - `service` (the main database of the hosted service) → access, dbconn, plan, roles, sender, sqlfile, underway
 - `hosted` (the hosted service's own pages, an organization's limits between its two
@@ -216,9 +221,9 @@ Verified with `go list -f '{{join .Imports "\n"}}'`, not from memory:
   organizations nobody opens) → access, auth, broadcaster, flash, handler, letter, oauth, orgs,
   plan, ratelimit, roles, safe, sender, service, sqlfile, store, underway, urlsafe
 - `store` → access, dbconn, plan, screen, sender, sqlfile · `access` → dbconn, sender, underway · `dbconn` → sqlfile
-- `screen` → sender · `config` → screen, sender, sqlfile, urlsafe · `broadcaster` → letter, safe, store, underway
+- `screen` → sender · `config` → screen, sender, sqlfile, urlsafe · `broadcaster` → letter, store, underway
 - `mcpserver` → access, plan, redact, roles, screen, store
-- `auth` → access, store · `webhook` → sender, store · `mail` → letter, sender, store · `ratelimit` → underway · `underway` → safe
+- `auth` → access, store · `webhook` → sender, store · `mail` → letter, sender, store · `ratelimit` → underway · `underway` → safe, sender
 - `backup` → dbconn, sqlfile
 - `letter` → sender
 - `flash`, `oauth`, `plan` (what a plan of the hosted service allows), `redact`, `roles`, `safe`, `sender`, `sqlfile` and `urlsafe` import nothing from `internal/`
@@ -251,7 +256,7 @@ diagram claimed `mail` for two rounds because nobody did, and it claimed
   one and who sends to it ask `sender.ReadAddress`.
 
 - **Leaves stay leaves.** `flash` and `safe` import nothing from `internal/` at
-  all; `ratelimit` imports only `underway`, which imports only `safe`. That is
+  all; `ratelimit` imports only `underway`, which imports only `safe` and `sender`. That is
   what makes them testable without a database.
 
   `safe` is the one permitted exception to a leaf importing anything, because it
@@ -372,7 +377,10 @@ The signal is duplicated *shape*, not duplicated text.
 ## 4. Go rules
 
 **Dependencies — only these five.** They are the direct block in `go.mod`;
-everything else there is transitive. Adding a sixth is a discussion.
+everything else there is transitive. Adding a sixth is a discussion. One more
+stands in that block for tests only (owner, 2026-12-24): `modernc.org/libc`, which
+`internal/dbfail` needs for a disk that is slow, and which the driver brings along
+anyway. Nothing of the program imports it.
 
 ```
 github.com/go-chi/chi/v5

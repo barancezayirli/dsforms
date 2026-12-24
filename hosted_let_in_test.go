@@ -307,7 +307,7 @@ func TestInTroubleWhatCameInIsNotLost(t *testing.T) { // ORG-AC20
 				q := dbfail.Watch(t, s.DB())
 				var a answer
 				let, looked := 1, 0
-				eachAlone(t, q, func() { a = mia.get(mia.root + "/admin" + path) }, func(refused string) {
+				q.EachAloneOf(t, 0, 1, func() { a = mia.get(mia.root + "/admin" + path) }, func(refused string) {
 					looked++
 					said := a.status == http.StatusOK && movedOn(a) != ""
 					q.Unwatched(func() {

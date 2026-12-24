@@ -11,3 +11,7 @@ The owner's decision: organizations exist only on the hosted side, and a self-ho
 ## What follows
 - Phase 1's tests run unchanged against a self-hosted build, in every task of the phase.
 - A test compares the imports, so that a hosted package can't slip into an install's pages.
+
+## Since then
+
+- 2026-12-24, phase 2: `internal/cli` is the exception. An install and the service are one program with one set of commands, so it imports `orgs` and `service`; without `HOSTED_DIR` it runs nothing of them. `AGENTS.md` §3 says so.

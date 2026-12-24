@@ -338,22 +338,6 @@ func TestTheDaysOfWhatWaits(t *testing.T) { // ORG-AC20, ORG-D3, limit.waiting.s
 	}
 }
 
-// eachAlone does something again and again, each time with another one of its queries refused.
-// It is half of what Each does, for a page that asks a lot.
-func eachAlone(t *testing.T, q *dbfail.Queries, do func(), check func(refused string)) {
-	t.Helper()
-	eachAloneOf(t, q, 0, 1, do, check)
-}
-
-// eachAloneOf is one of several parts of eachAlone, counted from 0, which together refuse every
-// query.
-func eachAloneOf(t *testing.T, q *dbfail.Queries, part, of int, do func(), check func(refused string)) {
-	t.Helper()
-	for n := 1 + part; q.During(func(at int) bool { return at == n }, do) >= n; n += of {
-		check(fmt.Sprintf("with query %d refused", n))
-	}
-}
-
 // TestWhenWhatWaitsCantBeReadThePageSaysSo, on the two pages that say it for all.
 func TestWhenWhatWaitsCantBeReadThePageSaysSo(t *testing.T) { // ORG-AC20, ORG-R13
 	t.Parallel()
@@ -369,7 +353,7 @@ func TestWhenWhatWaitsCantBeReadThePageSaysSo(t *testing.T) { // ORG-AC20, ORG-R
 		for _, path := range []string{"", "/forms"} {
 			var a answer
 			looked := 0
-			eachAlone(t, q, func() { a = mia.get(mia.root + "/admin" + path) }, func(refused string) {
+			q.EachAloneOf(t, 0, 1, func() { a = mia.get(mia.root + "/admin" + path) }, func(refused string) {
 				looked++
 				if a.status == http.StatusOK && !strings.Contains(a.words, "2 messages and 1 sign-up are waiting") && !strings.Contains(a.words, notAll) {
 					t.Errorf("ORG-AC20 %s /admin%s says neither that some wait nor that something is missing: %q", refused, path, mainOf(a).words)
@@ -397,7 +381,7 @@ func TestWhenThePlanCantBeReadHowManyWaitIsStillSaid(t *testing.T) { // ORG-AC20
 	session := mia.cookie("formward_session")
 	q, still := dbfail.Watch(t, h.main.DB()), 0
 	var a answer
-	eachAlone(t, q, func() {
+	q.EachAloneOf(t, 0, 1, func() {
 		mia.hold("formward_session", session)
 		a = mia.get(mia.root + "/admin/forms/zz-acme-f")
 	}, func(refused string) {
