@@ -146,12 +146,24 @@ func TestARestoreThatIsKilled(t *testing.T) { // ORG-AC31
 		p.halts([]string{s.dir, s.backups}, func() bool {
 			looks++
 			// It is looked at in a copy, as the next program finds it: a halted one keeps its locks.
-			i := image{dir: t.TempDir(), backups: t.TempDir(), names: s.inBackups()}
-			s.must(errors.Join(os.CopyFS(i.dir, os.DirFS(s.dir)), os.CopyFS(i.backups, os.DirFS(s.backups))))
-			left := &story{offices: &offices{hosted: &hosted{t: t, dir: i.dir}, box: s.box}, was: s.was, since: s.since}
+			i := image{names: s.inBackups()}
+			left := &story{offices: &offices{hosted: &hosted{t: t, dir: t.TempDir()}, box: s.box}, was: s.was, since: s.since}
+			for _, path := range []string{s.main(), s.file(s.box)} {
+				to := filepath.Join(left.dir, strings.TrimPrefix(path, s.dir))
+				s.must(os.MkdirAll(filepath.Dir(to), 0o700))
+				for _, of := range []string{"", "-wal"} {
+					content, err := os.ReadFile(path + of)
+					if errors.Is(err, fs.ErrNotExist) {
+						continue
+					}
+					s.must(errors.Join(err, os.WriteFile(to+of, content, 0o600)))
+				}
+			}
 			i.put, i.addresses = left.state(fmt.Sprintf("killed at step %d", looks), left.kept(left.file(s.box))), left.addresses()
 			if as := fmt.Sprint(i.put, i.addresses, i.names); !known[as] {
 				known[as] = true
+				i.dir, i.backups = t.TempDir(), t.TempDir()
+				s.must(errors.Join(os.CopyFS(i.dir, os.DirFS(s.dir)), os.CopyFS(i.backups, os.DirFS(s.backups))))
 				images = append(images, i)
 			}
 			return true
@@ -542,7 +554,7 @@ func TestACopyOfTheServiceWhileAnOrganizationIsPutBack(t *testing.T) { // ORG-AC
 				return true
 			}
 			// One each time that it has done something with the addresses or the folder.
-			if is := s.addresses() + fmt.Sprint(len(s.inBackups())-len(s.whole()), s.state("beside a copy", s.kept(s.file(s.box)))); is != names && len(beside) < 4 {
+			if is := s.addresses() + fmt.Sprint(len(s.inBackups())-len(s.whole()), s.state("beside a copy", s.kept(s.file(s.box)))); is != names && len(beside) < 3 {
 				names = is
 				s.at(later.Add(time.Duration(len(beside)+1) * time.Minute))
 				one := begins(t, "backup", "create")

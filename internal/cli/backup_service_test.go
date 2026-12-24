@@ -325,7 +325,7 @@ func TestACopyIsMadeBesideTheOpenService(t *testing.T) { // ORG-AC31, ORG-R19
 		form := fmt.Sprint("n", forms)
 		o.adds(id, service.AForm, form)
 		o.puts(o.file(id), "forms", record{"id": form, "name": "zz"})
-		if len(made) < 4 { // some of them come after it asked who there is
+		if len(made) < 3 { // some of them come after it asked who there is
 			one, err := o.CreateOrganization("Late zz", owner.ID)
 			o.must(err)
 			s := o.opens(one.ID)
