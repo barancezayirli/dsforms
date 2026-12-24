@@ -90,7 +90,7 @@ func (l *Limits) Make(waitlist bool, id string, write func() error) error {
 	}
 	err := write()
 	if err != nil {
-		err = errors.Join(err, l.main.AddressGone(l.id, id))
+		err = errors.Join(err, l.gone(id))
 	}
 	return err
 }
@@ -102,10 +102,28 @@ func (l *Limits) Delete(id string, remove func() error) error {
 	if err := remove(); err != nil {
 		return err
 	}
-	if err := l.main.AddressGone(l.id, id); err != nil {
+	if err := l.gone(id); err != nil {
 		log.Printf("organization %s: %s was deleted, and its address could not be noted: %v", l.id, id, err)
 	}
 	return nil
+}
+
+// gone notes that the address leads to nothing, unless its form or waitlist is there: the
+// organization may have been put back from a copy since it was deleted, and a form can be
+// made and still end with an error. Where that can't be asked, nothing is taken from it.
+func (l *Limits) gone(id string) error {
+	return l.main.AddressLost(l.id, id, func() (bool, error) { return lost(l.store, id) })
+}
+
+// lost says whether there is neither a form nor a waitlist of this id. No id is of both.
+func lost(s *store.Store, id string) (bool, error) {
+	if _, err := s.GetForm(id); !errors.Is(err, store.ErrNotFound) {
+		return false, err
+	}
+	if _, err := s.GetWaitlist(id); !errors.Is(err, store.ErrNotFound) {
+		return false, err
+	}
+	return true, nil
 }
 
 // copyTally copies the organization's own tally of a month to the main database.

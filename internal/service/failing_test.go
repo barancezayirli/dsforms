@@ -124,6 +124,7 @@ func reading() map[string]dbfail.Method[*filled] {
 		"Addresses":           func(f *filled) error { return second(f.Addresses(f.id)) },
 		"LastRound":           func(f *filled) error { return second(f.LastRound()) },
 		"ToLookAt":            func(f *filled) error { return second(f.ToLookAt()) },
+		"AfterOthers":         func(f *filled) error { return f.AfterOthers() },
 		"MailToSend":          func(f *filled) error { return second(f.MailToSend()) },
 		"MailNote":            func(f *filled) error { return third(f.MailNote(f.id)) },
 		"HasFreeOne":          func(f *filled) error { return second(f.HasFreeOne(f.ada.ID)) },
@@ -173,6 +174,20 @@ func writing() map[string]dbfail.Method[*filled] {
 		"EndApp":         func(f *filled) error { return f.EndApp(f.id, f.grantID, f.ada.ID) },
 		"AddAddress":     func(f *filled) error { return f.AddAddress(f.id, service.AForm, "f2") },
 		"AddressGone":    func(f *filled) error { return f.AddressGone(f.id, "f1") },
+		"AddressLost": func(f *filled) error {
+			return f.AddressLost(f.id, "f1", func() (bool, error) { return true, nil })
+		},
+		"BeginPutBack": func(f *filled) error {
+			p, err := f.BeginPutBack(f.id)
+			if err != nil {
+				return err
+			}
+			defer p.Close()
+			if _, err := p.Addresses([]service.Address{{ID: "f2", Of: service.AForm}}, []string{"f1"}); err != nil {
+				return err
+			}
+			return p.Commit()
+		},
 		"SetPlan": func(f *filled) error {
 			return second(f.SetPlan(big, service.PlanChange{Change: plan.Change{Forms: ptr(8)}, First: true}))
 		},

@@ -62,7 +62,7 @@ func mountMCP(r *chi.Mux, d serverDeps, base handler.Base) {
 	// open organization, most of which no agent asks; an install builds them as it starts.
 	agents := sync.OnceValue(func() http.Handler {
 		return mcpserver.New(tools, version, mcpserver.Options{IncludeIPs: d.cfg.MCPIncludeIPs, Everyone: d.everyone, Limits: d.limits,
-			SaysHidden: d.people != nil, Marks: marksOf(d.member)}).Handler()
+			SaysHidden: d.people != nil, Marks: marksOf(d.member), Answering: answeringOf(d.member)}).Handler()
 	})
 	if d.people == nil {
 		agents()

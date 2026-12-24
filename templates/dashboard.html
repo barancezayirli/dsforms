@@ -28,6 +28,9 @@
 
     <a class="card-name" href="{{$.Root}}/admin/forms/{{.ID}}" dir="auto"><span class="list-name" title="{{.Name}}">{{.Name}}</span></a>
     {{if $.Can "forms"}}<div class="muted truncate">{{if .EmailTo}}&rarr; {{.EmailTo}}{{else}}no notification address{{end}}</div>{{end}}
+    {{- if not ($.Addresses.Has .ID)}}
+    <div class="muted truncate">{{if $.Addresses.Unknown}}Its address can't be shown right now.{{else}}No address{{end}}</div>
+    {{- end}}
 
     <div class="card-nums">
       <div>

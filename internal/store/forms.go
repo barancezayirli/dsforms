@@ -224,21 +224,27 @@ func (s *Store) FormsTellingAny(emails []string) ([]Form, error) {
 // StopTelling takes an address off every form whose new messages go to it, and gives those
 // forms, as FormsTelling did. They send no email from then on.
 func (s *Store) StopTelling(email string) (stopped []Form, err error) {
-	err = s.write("stop writing to an address", func(tx *sql.Tx) error {
-		all, err := formRows(tx, "")
-		if err != nil {
-			return err
-		}
-		stopped = telling(all, email)
-		for _, f := range stopped {
-			if _, err := tx.Exec("UPDATE forms SET email_to = '' WHERE id = ?", f.ID); err != nil {
-				return err
-			}
-		}
-		return nil
+	err = s.write("stop writing to an address", func(tx *sql.Tx) (err error) {
+		stopped, err = stopTelling(tx, email)
+		return err
 	})
 	if err != nil {
 		return nil, err
+	}
+	return stopped, nil
+}
+
+// stopTelling is StopTelling of several addresses, in a write that is there.
+func stopTelling(tx *sql.Tx, emails ...string) ([]Form, error) {
+	all, err := formRows(tx, "")
+	if err != nil {
+		return nil, err
+	}
+	stopped := telling(all, emails...)
+	for _, f := range stopped {
+		if _, err := tx.Exec("UPDATE forms SET email_to = '' WHERE id = ?", f.ID); err != nil {
+			return nil, err
+		}
 	}
 	return stopped, nil
 }

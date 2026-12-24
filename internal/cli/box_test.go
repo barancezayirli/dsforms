@@ -1,0 +1,258 @@
+package cli
+
+import (
+	"fmt"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/barancezayirli/formward/internal/service"
+)
+
+// What Boxworks has when it is copied, what becomes of it until it is put back, and what it
+// has then. Each is written out here.
+
+// boxHas is every row of Boxworks at the copy. Every column of every table has a value in one
+// of them that is not what the column has by itself (TestEveryColumnOfACopyIsKnown).
+var boxHas = []struct {
+	table string
+	rows  []record
+}{
+	{"forms", []record{
+		{"id": "f-stays", "name": "zz-stays", "email_to": "eve@people.example", "redirect": "https://zz.example/thanks", "webhook_url": "https://hook.example/zz",
+			"webhook_format": "slack", "created_at": "2027-01-02 03:04:05", "spam_threshold": "7", "came_in": `{"in":2}`},
+		{"id": "f-back", "name": "zz-back", "email_to": "ada@people.example", "created_at": "2027-01-03 03:04:05"},
+		{"id": "f-lost", "name": "zz-lost", "email_to": "shop@elsewhere.example", "created_at": "2027-01-04 03:04:05"},
+		{"id": "f-half", "name": "zz-half", "created_at": "2027-01-05 03:04:05"},
+	}},
+	{"submissions", []record{
+		{"id": "m-in", "form_id": "f-stays", "data": `{"message":"zz-lamp"}`, "ip": "203.0.113.9", "read": "1", "created_at": "2027-03-02 03:04:05"},
+		{"id": "m-back", "form_id": "f-back", "data": `{"message":"zz-chair"}`, "created_at": "2027-03-03 03:04:05", "chat_notice": "2"},
+		{"id": "m-held", "form_id": "f-stays", "data": `{"message":"zz-casino"}`, "created_at": "2027-03-04 03:04:05", "is_held": "1", "spam_score": "9",
+			"held_threshold": "5", "held_at": "2027-03-04 03:04:05", "notified": "0", "held_until": "2027-04-04 03:04:05", "unread_text": "1"},
+		{"id": "m-waits", "form_id": "f-stays", "data": `{"message":"zz-table"}`, "created_at": "2027-03-10 03:04:05", "is_held": "2", "notified": "0",
+			"waits_until": "2027-04-10 03:04:05"},
+		// Owed both ways, tried once each, and with a sender when the copy was made.
+		{"id": "m-owed", "form_id": "f-stays", "data": `{"message":"zz-desk"}`, "created_at": "2027-03-11 03:04:05", "notified": "0", "chat_notice": "1",
+			"send_tries": "1", "sending_until": "2027-03-15 03:35:00", "chat_tries": "2", "chat_until": "2027-03-15 03:36:00"},
+	}},
+	{"spam_signals", []record{{"id": "41", "submission_id": "m-held", "rule": "keyword", "field": "message", "match_text": "zz-casino", "weight": "9"}}},
+	{"filter_rules", []record{{"id": "r1", "kind": "block", "type": "keyword", "value": "zz-casino", "note": "zz-note", "hits": "3", "created_at": "2027-01-06 03:04:05"}}},
+	{"waitlists", []record{
+		{"id": "w-stays", "name": "zz-list", "redirect": "https://zz.example/in", "confirm_subject": "zz-hello", "confirm_body": "zz-body", "created_at": "2027-01-07 03:04:05", "came_in": `{"in":2}`},
+		{"id": "w-back", "name": "zz-list-back", "created_at": "2027-01-08 03:04:05"},
+	}},
+	{"waitlist_entries", []record{
+		{"id": "s-in", "waitlist_id": "w-stays", "email": "zz-in@example.org", "data": `{"name":"zz-ann"}`, "ip": "203.0.113.8", "created_at": "2027-03-01 03:04:05"},
+		{"id": "s-owed", "waitlist_id": "w-stays", "email": "zz-owed@example.org", "created_at": "2027-03-02 03:04:05", "confirm_owed": "1", "send_tries": "1",
+			"sending_until": "2027-03-15 03:35:00"},
+		{"id": "s-waits", "waitlist_id": "w-back", "email": "zz-waits@example.org", "created_at": "2027-03-11 03:04:05", "waits_until": "2027-04-11 03:04:05"},
+	}},
+	{"broadcasts", []record{
+		{"id": "b-going", "waitlist_id": "w-stays", "subject": "zz-news", "body": "zz-soon", "status": "sending", "created_at": "2027-03-14 03:04:05"},
+		{"id": "b-done", "waitlist_id": "w-back", "subject": "zz-old", "body": "zz-old", "status": "done", "created_at": "2027-02-14 03:04:05"},
+	}},
+	{"deliveries", []record{
+		{"id": "d-sent", "broadcast_id": "b-going", "email": "zz-in@example.org", "status": "sent", "updated_at": "2027-03-14 03:05:05"},
+		{"id": "d-waits", "broadcast_id": "b-going", "email": "zz-owed@example.org", "status": "pending", "attempts": "1", "error": "zz-later", "updated_at": "2027-03-14 03:06:05"},
+		{"id": "d-failed", "broadcast_id": "b-done", "email": "zz-in@example.org", "status": "failed", "attempts": "3", "error": "zz-refused", "updated_at": "2027-02-14 03:05:05"},
+	}},
+	{"tally", []record{{"month": "2027-02", "accepted": "12", "held": "4"}, {"month": "2027-03", "accepted": "3", "held": "1"}}},
+}
+
+// What a command says of it: the messages that are in or held, as everywhere.
+const (
+	boxForms    = 4
+	boxMessages = 4
+)
+
+func (o *offices) fillsTheBox() {
+	o.t.Helper()
+	for _, of := range boxHas {
+		o.puts(o.file(o.box), of.table, of.rows...)
+	}
+	o.adds(o.box, service.AForm, "f-stays", "f-back", "f-lost", "f-half")
+	o.adds(o.box, service.AWaitlist, "w-stays", "w-back")
+	for month, t := range map[string]service.Tally{"2027-02": {Accepted: 12, Held: 4}, "2027-03": {Accepted: 3, Held: 1}} {
+		o.must(o.CopyTally(o.box, month, t))
+	}
+}
+
+// monthsNow is the counts of Boxworks when it is put back.
+var monthsNow = []record{{"month": "2027-02", "accepted": "12", "held": "4"}, {"month": "2027-03", "accepted": "8", "held": "2"}, {"month": "2027-04", "accepted": "0", "held": "0"}}
+
+// goesOn is what happens at Boxworks after the copy. A form and a waitlist are deleted, and
+// others made; the address of a waitlist and of another form is not known any more; a program ended between deleting
+// f-half and noting it; and f-making is one that somebody makes right now.
+func (o *offices) goesOn() {
+	o.t.Helper()
+	o.at(later)
+	box := o.file(o.box)
+	o.does(box, "DELETE FROM forms WHERE id IN ('f-back', 'f-lost', 'f-half')", "DELETE FROM waitlists WHERE id = 'w-back'",
+		"DELETE FROM submissions WHERE id = 'm-in'", "UPDATE submissions SET is_held = 0, waits_until = '' WHERE id = 'm-waits'",
+		"UPDATE submissions SET notified = 1, chat_notice = 2, sending_until = '', chat_until = ''",
+		"UPDATE waitlist_entries SET confirm_owed = 0, sending_until = ''",
+		"UPDATE deliveries SET status = 'sent', error = ''", "UPDATE broadcasts SET status = 'done'",
+		"UPDATE forms SET name = 'zz-renamed', email_to = 'ada@people.example' WHERE id = 'f-stays'", "DELETE FROM filter_rules", "DELETE FROM tally")
+	o.puts(box, "forms", record{"id": "f-new", "name": "zz-new", "email_to": "ada@people.example"})
+	o.puts(box, "waitlists", record{"id": "w-new", "name": "zz-list-new"})
+	o.puts(box, "submissions", record{"id": "m-new", "form_id": "f-new", "data": `{"message":"zz-since"}`, "created_at": "2027-03-19 03:04:05"})
+	o.puts(box, "filter_rules", record{"id": "r2", "kind": "allow", "type": "email", "value": "zz-friend@example.org"})
+	o.puts(box, "tally", monthsNow...)
+	o.must(o.CopyTally(o.box, "2027-03", service.Tally{Accepted: 8, Held: 2}))
+	o.adds(o.box, service.AForm, "f-new", "f-making")
+	o.adds(o.box, service.AWaitlist, "w-new")
+	o.must(o.AddressGone(o.box, "f-back"))
+	_, err := o.DB().Exec("DELETE FROM addresses WHERE id IN ('f-lost', 'w-back')")
+	o.must(err)
+}
+
+// addressesThen is every address of Boxworks after it was put back: whether it is gone.
+const addressesThen = "f-back:0 f-half:0 f-lost:0 f-making:0 f-new:1 f-stays:0 w-back:0 w-new:1 w-stays:0"
+
+// addresses fails too when one of a waitlist is noted as a form's, or the other way round: the
+// round finds no such form then, and takes the address back.
+func (o *offices) addresses() string {
+	o.t.Helper()
+	if wrong := o.says(o.main(), "SELECT id FROM addresses WHERE organization_id = ? AND (id LIKE 'w-%') <> (kind = 'waitlist')", o.box); wrong != "" {
+		o.t.Errorf("ORG-AC31 what %s lead to is noted wrong", wrong)
+	}
+	return o.says(o.main(), "SELECT id || ':' || gone FROM addresses WHERE organization_id = ? ORDER BY id", o.box)
+}
+
+func (h *hosted) main() string { return h.dir + "/service.db" }
+
+// comesBack is every column whose value is that of the copy. Every other one is in settled,
+// or its table is ofNow. A new column that is in none fails TestEveryColumnOfACopyIsKnown:
+// may something go out because of it, or does it name somebody? Then it is settled.
+var comesBack = map[string]string{
+	"forms":            "id name redirect webhook_url webhook_format created_at spam_threshold",
+	"submissions":      "id form_id data ip read created_at is_held spam_score held_threshold held_at waits_until held_until unread_text",
+	"spam_signals":     "id submission_id rule field match_text weight",
+	"filter_rules":     "id kind type value note hits created_at",
+	"waitlists":        "id name redirect confirm_subject confirm_body created_at",
+	"waitlist_entries": "id waitlist_id email data ip created_at waits_until",
+	"broadcasts":       "id waitlist_id subject body created_at",
+	"deliveries":       "id broadcast_id email attempts",
+}
+
+// ofNow is a table that a copy never changes: what was counted stays counted.
+const ofNow = "tally"
+
+func same(was, is string) bool { return was == is }
+
+// settled is what each other column is allowed to be, where it was so in the copy.
+var settled = map[string]map[string]func(was record, is string) bool{
+	// Whoever is out of the organization is told nothing any more.
+	// What came in before the copy is news to nobody.
+	"forms": {
+		"email_to": func(was record, is string) bool { return same(was["email_to"], is) },
+		"came_in":  func(_ record, is string) bool { return is == "" },
+	},
+	"waitlists": {"came_in": func(_ record, is string) bool { return is == "" }},
+	"submissions": {
+		// What waits or is held is told of when somebody lets it in, as ever.
+		"notified": func(was record, is string) bool {
+			return was["is_held"] == "0" && is == "1" || was["is_held"] != "0" && is == was["notified"]
+		},
+		"chat_notice": func(was record, is string) bool {
+			return is != "1" && (was["chat_notice"] == "1" || is == was["chat_notice"])
+		},
+		"send_tries":    func(_ record, is string) bool { return is == "0" },
+		"sending_until": func(_ record, is string) bool { return is == "" },
+		"chat_tries":    func(_ record, is string) bool { return is == "0" },
+		"chat_until":    func(_ record, is string) bool { return is == "" },
+	},
+	"waitlist_entries": {
+		"confirm_owed":  func(_ record, is string) bool { return is == "0" },
+		"send_tries":    func(_ record, is string) bool { return is == "0" },
+		"sending_until": func(_ record, is string) bool { return is == "" },
+	},
+	"broadcasts": {"status": func(_ record, is string) bool { return is == "done" }},
+	"deliveries": {
+		"status": func(was record, is string) bool {
+			return is == was["status"] && is != "pending" || was["status"] == "pending" && is == "failed"
+		},
+		"error": func(was record, is string) bool {
+			return was["status"] == "pending" && is == "Restored from a backup, so it may have been sent already." || is == was["error"]
+		},
+		"updated_at": func(was record, is string) bool { return was["status"] == "pending" || is == was["updated_at"] },
+	},
+}
+
+// isBack says what of a file is not as in the copy, "" when all is, with these counts.
+func isBack(was, is kept, months []record) string {
+	var out strings.Builder
+	for table, columns := range comesBack {
+		names := strings.Fields(columns)
+		find := func(k kept) map[string]record {
+			by := map[string]record{}
+			for _, r := range k[table] {
+				by[r["id"]] = r
+			}
+			return by
+		}
+		had, has := find(was), find(is)
+		for id := range has {
+			if _, ok := had[id]; !ok {
+				fmt.Fprintf(&out, "%s %s is there, and not of the copy\n", table, id)
+			}
+		}
+		for id, r := range had {
+			now, ok := has[id]
+			if !ok {
+				fmt.Fprintf(&out, "%s %s is not back\n", table, id)
+				continue
+			}
+			for _, c := range names {
+				if now[c] != r[c] {
+					fmt.Fprintf(&out, "%s %s: %s is %q, and was %q\n", table, id, c, now[c], r[c])
+				}
+			}
+			for c, may := range settled[table] {
+				if !may(r, now[c]) {
+					fmt.Fprintf(&out, "%s %s: %s may not be %q, where it was %q in the copy\n", table, id, c, now[c], r[c])
+				}
+			}
+		}
+	}
+	return out.String() + differs(kept{ofNow: months}, is, ofNow)
+}
+
+// content is what somebody sees of an organization in its file: the tables of comesBack and
+// the counts, without what a program may keep beside them.
+func content(k kept) kept {
+	out := kept{ofNow: k[ofNow]}
+	for table := range comesBack {
+		out[table] = k[table]
+	}
+	return out
+}
+
+// TestEveryColumnOfACopyIsKnown: each comes back or is settled, and none that nobody has
+// thought of is copied, lost, or left owing somebody an email.
+func TestEveryColumnOfACopyIsKnown(t *testing.T) { // ORG-AC31
+	o := newOffices(t)
+	has := o.kept(o.file(o.box))
+	empty := o.says(o.file(o.box), tables)
+	for _, table := range strings.Fields(empty) {
+		if table == ofNow {
+			continue
+		}
+		back := strings.Fields(comesBack[table])
+		if back == nil {
+			t.Errorf("ORG-AC31 the table %s is not known here: does it come back?", table)
+			continue
+		}
+		for _, c := range strings.Fields(o.says(o.file(o.box), "SELECT name FROM pragma_table_info(?)", table)) {
+			_, settles := settled[table][c]
+			if slices.Contains(back, c) == settles {
+				t.Errorf("ORG-AC31 the column %s.%s is not known here: does it come back, or is it settled?", table, c)
+			}
+			byItself := strings.Trim(o.says(o.file(o.box), "SELECT dflt_value FROM pragma_table_info(?) WHERE name = ?", table, c), "'")
+			if !slices.ContainsFunc(has[table], func(r record) bool { return r[c] != byItself }) {
+				t.Errorf("no row has a value of its own in %s.%s, so this tests nothing of it", table, c)
+			}
+		}
+	}
+}

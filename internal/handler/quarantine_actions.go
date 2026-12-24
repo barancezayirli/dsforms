@@ -382,4 +382,4 @@ func (h *QuarantineHandler) Report(w http.ResponseWriter, r *http.Request) {
 func plural(n int, word string) string { return Counted(n, word, word+"s") }
 
 // Counted is a number with its noun, where the noun for many is another word.
-func Counted(n int, one, many string) string { return sender.Count(n) + " " + noun(n, one, many) }
+func Counted(n int, one, many string) string { return sender.Counted(n, one, many) }

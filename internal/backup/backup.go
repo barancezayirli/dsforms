@@ -11,8 +11,10 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"syscall"
 	"time"
 
+	"github.com/barancezayirli/formward/internal/dbconn"
 	"github.com/barancezayirli/formward/internal/sqlfile"
 	_ "modernc.org/sqlite"
 )
@@ -56,6 +58,40 @@ var credentialTables = []string{
 	"oauth_clients", "oauth_auth_codes", "oauth_grants", "oauth_refresh_tokens",
 }
 
+// serviceTables are the further tables of the main database of the hosted service that a
+// copy of it is stripped of: each holds, or stands for, something that lets somebody in or
+// does something for them. Every table of that database is in a list of the tests, so a new
+// one that is in neither is noticed.
+var serviceTables = []string{"email_links", "invites", "oauth_looks"}
+
+// CopyTo is a copy of the database of an organization in the file path, which is not there
+// yet, stripped like a snapshot, and one that the account which runs the program reads,
+// and no other. The database may be in use.
+func CopyTo(db *sql.DB, path string) error { return copyTo(db, path) }
+
+// CopyServiceTo is CopyTo for the main database of the hosted service.
+func CopyServiceTo(db *sql.DB, path string) error { return copyTo(db, path, serviceTables...) }
+
+func copyTo(db *sql.DB, path string, also ...string) error {
+	// VACUUM INTO takes an empty file, which keeps its rights.
+	if err := dbconn.CreatePrivate(path); err != nil {
+		return err
+	}
+	return snapshot(db, path, also...)
+}
+
+// snapshot writes the content of db into path, without what lets somebody in.
+func snapshot(db *sql.DB, path string, also ...string) error {
+	if _, err := db.Exec("VACUUM INTO ?", path); err != nil {
+		return fmt.Errorf("export: vacuum into: %w", err)
+	}
+	// Stripped from the copy rather than excluded from the VACUUM, because
+	// VACUUM INTO takes the whole database or nothing. The live one is never
+	// touched: an operator taking a backup must not thereby revoke their own
+	// tokens.
+	return stripCredentials(path, also...)
+}
+
 // Export creates a snapshot of the DB using VACUUM INTO, with the credential
 // tables emptied.
 // Returns the path to the temp file. Caller must Discard it.
@@ -69,17 +105,7 @@ func Export(db *sql.DB) (string, error) {
 	}
 	tmpPath := filepath.Join(dir, "snapshot.db")
 
-	_, err = db.Exec("VACUUM INTO ?", tmpPath)
-	if err != nil {
-		Discard(tmpPath)
-		return "", fmt.Errorf("export: vacuum into: %w", err)
-	}
-
-	// Stripped from the copy rather than excluded from the VACUUM, because
-	// VACUUM INTO takes the whole database or nothing. The live one is never
-	// touched: an operator taking a backup must not thereby revoke their own
-	// tokens.
-	if err := stripCredentials(tmpPath); err != nil {
+	if err := snapshot(db, tmpPath); err != nil {
 		Discard(tmpPath)
 		return "", err
 	}
@@ -101,11 +127,21 @@ func removeOldSnapshots() {
 	}
 }
 
+// Abandoned is how long after it was last written what is in the computer's temporary folder
+// is taken for left there: nobody can know whether a program is still at work on it.
+const Abandoned = 24 * time.Hour
+
 // RemoveOld removes from dir what a stopped backup left there more than a day
 // ago: the entries of this kind, 0 for a file or fs.ModeDir, whose name matches.
 // What is younger may still be written. failed says what stayed, err that dir
 // could not be read.
 func RemoveOld(dir string, name *regexp.Regexp, kind fs.FileMode) (failed []error, err error) {
+	return RemoveOlder(dir, name, kind, Abandoned)
+}
+
+// RemoveOlder is RemoveOld for what was written to more than age ago, where the caller knows
+// that nobody is at work on it.
+func RemoveOlder(dir string, name *regexp.Regexp, kind fs.FileMode, age time.Duration) (failed []error, err error) {
 	entries, err := os.ReadDir(dir)
 	if err != nil {
 		return nil, err
@@ -115,7 +151,7 @@ func RemoveOld(dir string, name *regexp.Regexp, kind fs.FileMode) (failed []erro
 			continue
 		}
 		info, err := entry.Info()
-		if err == nil && time.Since(info.ModTime()) < 24*time.Hour {
+		if err == nil && time.Since(info.ModTime()) < age {
 			continue
 		}
 		if err == nil {
@@ -154,12 +190,12 @@ func existing(path, options string) string {
 // grep finds them — this function would have looked like it worked while
 // shipping exactly what it was written to remove. Pinned by
 // TestDeleteAloneLeavesTheBytesInTheFile.
-func stripCredentials(path string) error {
-	return rewrite(path, func(*sql.DB) error { return nil })
+func stripCredentials(path string, also ...string) error {
+	return rewrite(path, func(*sql.DB) error { return nil }, also...)
 }
 
 // rewrite is stripCredentials, with something to do before anything is written.
-func rewrite(path string, first func(*sql.DB) error) (err error) {
+func rewrite(path string, first func(*sql.DB) error, also ...string) (err error) {
 	db, openErr := sql.Open("sqlite", existing(path, ""))
 	if openErr != nil {
 		return fmt.Errorf("stripping credentials: open %s: %w", path, openErr)
@@ -207,7 +243,7 @@ func rewrite(path string, first func(*sql.DB) error) (err error) {
 			"cleared rows would not be written to the file", path, mode)
 	}
 
-	for _, table := range credentialTables {
+	for _, table := range slices.Concat(credentialTables, also) {
 		// Skipped when absent rather than failing.
 		//
 		// A database from before these tables existed is exactly the file this
@@ -251,6 +287,12 @@ func rejected(err error) error {
 	return fmt.Errorf("%w: %w", ErrRejected, err)
 }
 
+// OfTheMachine reports whether an error of a database is the computer's: a disk that is
+// full or does not answer, not what is in the file.
+func OfTheMachine(err error) bool {
+	return machineFault(err) || errors.Is(err, syscall.ENOSPC) || errors.Is(err, syscall.EFBIG) || errors.Is(err, syscall.EDQUOT)
+}
+
 // machineFault reports whether an error is the machine's rather than the
 // uploaded file's, by the result code SQLite itself assigned it.
 //
@@ -282,8 +324,16 @@ func machineFault(err error) bool {
 	return false
 }
 
+// ErrDamaged says that a database is one, and not a sound one.
+var ErrDamaged = errors.New("integrity check failed")
+
 // Validate checks that a file is a valid Formward SQLite database.
-func Validate(path string) error {
+func Validate(path string) error { return validate(path, "users", "forms", "submissions") }
+
+// ValidateWork is Validate for the database of an organization, which has nobody in it.
+func ValidateWork(path string) error { return validate(path, "forms", "submissions") }
+
+func validate(path string, tables ...string) error {
 	db, err := sql.Open("sqlite", existing(path, ""))
 	if err != nil {
 		return fmt.Errorf("validate: open: %w", err)
@@ -296,10 +346,10 @@ func Validate(path string) error {
 		return fmt.Errorf("validate: integrity check: %w", err)
 	}
 	if result != "ok" {
-		return fmt.Errorf("validate: integrity check failed: %s", result)
+		return fmt.Errorf("validate: %w: %s", ErrDamaged, result)
 	}
 
-	return requireTables(db, "users", "forms", "submissions")
+	return requireTables(db, tables...)
 }
 
 // rowQueryer is the part of *sql.DB that requireTables uses.

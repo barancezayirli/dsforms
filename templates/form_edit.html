@@ -9,7 +9,7 @@
 {{define "content"}}
 {{with .NotSaved}}{{template "notice" (dict "Kind" "error" "Text" .)}}{{end}}
 
-{{template "page-head" (dict "Title" .Title "Tag" (print "/f/" .Kept.ID))}}
+{{if .Addresses.Has .Kept.ID}}{{template "page-head" (dict "Title" .Title "Tag" (print "/f/" .Kept.ID))}}{{else}}{{template "page-head" (dict "Title" .Title)}}{{end}}
 
 <div class="row">
   <div class="col-main">
@@ -59,6 +59,7 @@
   <div class="col-side stack">
     <div class="card">
       <span class="card-title">Endpoint</span>
+      {{- if .Addresses.Has .Kept.ID}}
       {{template "code" (dict "ID" "endpoint-url" "Text" .Address "Copy" "Copy")}}
 
       <p class="card-meta">Paste-ready HTML</p>
@@ -66,6 +67,9 @@
       {{if not (or .Kept.Redirect .Unread)}}
       <span class="field-hint">Set a redirect above to use <code>_redirect</code> from your own site.</span>
       {{end}}
+      {{- else}}
+      {{template "notice" (dict "Kind" "warning" "Text" (.Addresses.Missing "form"))}}
+      {{- end}}
 
       {{if .CanTest}}
       <hr class="hr">
@@ -85,8 +89,9 @@
     <div class="card">
       <span class="card-title">Danger zone</span>
       <p class="card-body">
-        Deleting this form deletes every submission it has ever received, and
-        the endpoint stops accepting new ones.
+        Deleting this form deletes every submission it has ever received
+        {{- if .Addresses.Has .Kept.ID}}, and
+        the endpoint stops accepting new ones{{end}}.
       </p>
       <div class="cluster">
         <a class="btn btn-secondary" href="{{$.Root}}/admin/forms/{{.Form.ID}}/export">

@@ -340,13 +340,11 @@ func (b *Background) takeBack(o *orgs.Org) error {
 		if b.now().Sub(one.Since) <= addressAfter {
 			continue
 		}
-		if one.Of == service.AWaitlist {
-			_, err = o.Store.GetWaitlist(one.ID)
-		} else {
-			_, err = o.Store.GetForm(one.ID)
-		}
-		if errors.Is(err, store.ErrNotFound) {
-			err = b.o.Main.AddressGone(o.ID, one.ID)
+		missing := func() (bool, error) { return lost(o.Store, one.ID) }
+		// Asked first without the turn to write, which most need not have.
+		gone, err := missing()
+		if err == nil && gone {
+			err = b.o.Main.AddressLost(o.ID, one.ID, missing)
 		}
 		if err != nil {
 			return err

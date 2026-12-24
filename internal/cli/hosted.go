@@ -20,7 +20,8 @@ const hostedUsage = `
 Usage:
   formward                      start the server
   formward plan <cmd> [args]    list, set
-  formward org <cmd> [args]     list, plan, extra
+  formward org <cmd> [args]     list, plan, extra, restore
+  formward backup <cmd>         create
 `
 
 const (
@@ -41,7 +42,9 @@ func (c command) hosted(dir, name string, args []string) int {
 		return c.organizations(dir, args)
 	case "token":
 		return c.fail("Error: formward token does not work on the hosted service: a token is made on the page \"API tokens\" of an organization.")
-	case "user", "backup":
+	case "backup":
+		return c.hostedBackup(dir, args)
+	case "user":
 		// Their data is not in an install's file here, and opening one would make it.
 		return c.fail("Error: formward %s does not work on the hosted service yet.", name)
 	default:
@@ -144,7 +147,7 @@ func yes(on bool) string {
 func (c command) organizations(dir string, args []string) int {
 	switch {
 	case len(args) == 0:
-		return c.fail("Usage: formward org <list|plan|extra>")
+		return c.fail("Usage: formward org <list|plan|extra|restore>")
 	case args[0] == "list":
 		return c.onMain(dir, c.listOrganizations)
 	case args[0] == "plan":
@@ -160,6 +163,8 @@ func (c command) organizations(dir string, args []string) int {
 		})
 	case args[0] == "extra":
 		return c.extra(dir, args[1:])
+	case args[0] == "restore":
+		return c.restore(dir, args[1:])
 	default:
 		return c.fail("Unknown command: org %s", args[0])
 	}

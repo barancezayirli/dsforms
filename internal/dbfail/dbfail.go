@@ -14,6 +14,7 @@ import (
 	"fmt"
 	"maps"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"sync"
@@ -36,6 +37,8 @@ type Queries struct {
 	n    int
 	fail func(n int) bool
 	away bool // the test's own queries are neither counted nor refused
+	// Nor is what a request leaves to the background, see OfTheRequestAlone.
+	alone bool
 
 	wait   int   // if set, how many milliseconds a new connection waits for a lock
 	waited []int // how many each connection was opened with
@@ -64,7 +67,7 @@ func init() {
 		q := found.(*Queries)
 		q.mu.Lock()
 		defer q.mu.Unlock()
-		if q.away {
+		if q.away || q.alone && inBackground() {
 			return nil
 		}
 		q.n++
@@ -224,6 +227,32 @@ func (q *Queries) Unwatched(do func()) {
 	set(true)
 	defer set(false)
 	do()
+}
+
+// OfTheRequestAlone leaves out what a request begins in the background (underway.Work), such
+// as the note of a last use: it goes on beside the request, so that one time it is the third
+// query and another time the fifth, and which query is refused would be a matter of chance.
+func (q *Queries) OfTheRequestAlone() {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	q.alone = true
+}
+
+// inBackground is whether this connection is opened for something that underway.Work does
+// beside whoever began it. database/sql opens one where it is asked for, as long as a
+// database has no limit of connections, which none that is watched so has.
+func inBackground() bool {
+	calls := make([]uintptr, 100)
+	frames := runtime.CallersFrames(calls[:runtime.Callers(2, calls)])
+	for {
+		frame, more := frames.Next()
+		if strings.Contains(frame.Function, "/internal/underway.(*Work).") {
+			return true
+		}
+		if !more {
+			return false
+		}
+	}
 }
 
 // most is more than anything in the program asks for.

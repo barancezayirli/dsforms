@@ -81,6 +81,10 @@ type Base struct {
 	// an install, which has no limit.
 	Plan PlanAsked
 
+	// Answering are the ids of the forms and waitlists of the organization that answer
+	// under their public address, on the hosted service: nil on an install.
+	Answering func() (map[string]bool, error)
+
 	// Switching fills the menu that changes between organizations. An install has none.
 	Switching Switching
 
@@ -541,4 +545,37 @@ func (b *Base) loggedUser(u access.User) string {
 		return u.ID
 	}
 	return u.Username
+}
+
+// Addresses says which forms and waitlists of a page answer under their public address. On
+// the hosted service one that came back from a copy after its address was given to somebody
+// else has none: a snippet with it would send a site's visitors there.
+type Addresses struct {
+	ids map[string]bool // those that do; nil on an install, where each has its own
+	// Unknown says that it could not be asked, and then no address is shown.
+	Unknown bool
+}
+
+// Has says whether the address of the form or waitlist id is its own.
+func (a Addresses) Has(id string) bool { return !a.Unknown && (a.ids == nil || a.ids[id]) }
+
+// Missing is what a page says of a form or a waitlist whose address it does not show.
+func (a Addresses) Missing(of string) string {
+	if a.Unknown {
+		return "The address of this " + of + " can't be shown right now."
+	}
+	return "This " + of + " has no address any more. A new " + of + " gets a new one."
+}
+
+// addresses asks once, for all that a page shows.
+func (b *Base) addresses() Addresses {
+	if b.Answering == nil {
+		return Addresses{}
+	}
+	ids, err := b.Answering()
+	if err != nil {
+		log.Printf("which forms and waitlists have an address: %v", err)
+		return Addresses{Unknown: true}
+	}
+	return Addresses{ids: ids}
 }
