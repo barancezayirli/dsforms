@@ -50,13 +50,15 @@ export async function expectAccessible(page: Page, { except, contrast = true }: 
 
 /**
  * Every link, button and choice in a part of the page, and what `more` selects, has a place for a finger: a press
- * anywhere in some circle of 44 px hits it. So what stands over a part of it, as the line under a name, counts.
+ * anywhere in some circle of 44 px hits it. So what stands over a part of it, as the line under a name, counts. `except`
+ * is left out, as a selector.
  */
-export async function expectFitForAFinger(part: Locator, { more = [], atLeast = 6 }: { more?: string[]; atLeast?: number } = {}): Promise<void> {
-  const { small, looked } = await part.evaluate((el, more) => {
+export async function expectFitForAFinger(part: Locator, { more = [], atLeast = 6, except }: { more?: string[]; atLeast?: number; except?: string } = {}): Promise<void> {
+  const { small, looked } = await part.evaluate((el, { more, except }) => {
     // A choice is pressed on its label, which is drawn in its place. A link within a sentence is as high as its line.
     const inSentence = (el: HTMLElement) => el.tagName === 'A' && getComputedStyle(el).display === 'inline' && el.parentElement!.textContent!.trim() !== el.textContent!.trim();
-    const all = [...el.querySelectorAll<HTMLElement>(['a[href]', 'button', 'summary', 'label:has(input)', ...more].join())].filter((el) => el.checkVisibility({ visibilityProperty: true }) && !inSentence(el));
+    const all = [...el.querySelectorAll<HTMLElement>(['a[href]', 'button', 'summary', 'label:has(input)', ...more].join())]
+      .filter((el) => el.checkVisibility({ visibilityProperty: true }) && !inSentence(el) && !(except && el.closest(except)));
     const small: string[] = [];
     const around = Array.from({ length: 16 }, (_, i) => [21.5 * Math.cos((i * Math.PI) / 8), 21.5 * Math.sin((i * Math.PI) / 8)] as const);
     for (const what of all) {
@@ -82,7 +84,7 @@ export async function expectFitForAFinger(part: Locator, { more = [], atLeast = 
       for (const [p, top] of scrolled) if (p.scrollTop !== top) p.scrollTo({ top, behavior: 'instant' });
     }
     return { looked: all.length, small };
-  }, more);
+  }, { more, except });
   expect(looked, 'links and buttons found').toBeGreaterThanOrEqual(atLeast);
   expect(small).toEqual([]);
 }
@@ -191,6 +193,22 @@ export const brokenWords = (part: Locator, { whole: kept = false } = {}) =>
     }
     return out;
   }, kept);
+
+/**
+ * Texts of a part of the page of which lines are out of sight, below the edge of their box, and that don't say so: a
+ * `title` with all of it does, and so does the preview of a message, whose row opens it. innerText has the whole text
+ * either way.
+ */
+export const cutInHeight = (part: Locator) =>
+  part.evaluate((el) =>
+    [...el.querySelectorAll<HTMLElement>('*')].flatMap((box) => {
+      const [style, text] = [getComputedStyle(box), (box.textContent ?? '').replace(/\s+/g, ' ').trim()];
+      const line = parseFloat(style.lineHeight) || parseFloat(style.fontSize) * 1.2;
+      // What only a screen reader reads is a box of one pixel.
+      if (!text || box.closest('.cell-preview') || !['hidden', 'clip'].includes(style.overflowY) || box.clientHeight <= 1 || !box.checkVisibility({ visibilityProperty: true }) || box.scrollHeight - box.clientHeight < line / 2) return [];
+      const says = box.closest('[title]')?.getAttribute('title')?.replace(/\s+/g, ' ').trim();
+      return says?.includes(text) ? [] : [`"${text.slice(0, 60)}", ${box.scrollHeight} px high, in a box of ${box.clientHeight}`];
+    }));
 
 /** The heads of the tables in a part of the page that lie on each other, or leave the column they stand over. */
 export const crowdedHeads = (part: Locator) =>

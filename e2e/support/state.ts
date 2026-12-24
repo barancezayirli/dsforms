@@ -1,4 +1,5 @@
 // How a state of a page is looked at whole: in both looks, in the narrowest window and in a wide one.
+// It is for a state that is not on the list of support/service-pages.ts, whose states look.ts sees at every width.
 import type { Page } from '@playwright/test';
 import { tooPale } from './drawn.ts';
 import { expectAccessible, expectFitForAFinger, expectNoSidewaysScroll, narrow, wide } from './expect.ts';

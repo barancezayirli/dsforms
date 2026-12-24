@@ -159,11 +159,14 @@ for (const by of ['the mouse', 'Enter'] as const) {
         expect(yes.x + yes.width, `"${it.yes}" stands before "Cancel"`).toBeLessThanOrEqual(no.x);
         await use(answer('Cancel'));
         await expect(question).toBeHidden();
+        const opener = by === 'Enter' && it.enter ? it.enter(page) : it.button(page, seeded);
+        await expect(opener, 'ORG-AC33: the focus is where it was, after "Cancel"').toBeFocused();
         expect(sent, 'sent after "Cancel"').toEqual([]);
 
         await press('after "Cancel"');
         await page.keyboard.press('Escape');
         await expect(question).toBeHidden();
+        await expect(opener, 'ORG-AC33: the focus is where it was, after Escape').toBeFocused();
         expect(sent, 'sent after Escape').toEqual([]);
 
         await press('after Escape');

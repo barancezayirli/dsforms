@@ -2,6 +2,7 @@ package main
 
 import (
 	"net/http"
+	"net/url"
 	"strings"
 	"testing"
 
@@ -55,8 +56,53 @@ func TestLeaving(t *testing.T) { // ORG-AC13, ORG-AC14, org.leave
 	if said := plainly(mia.lands(mia.get("/admin"))); strings.Contains(notices(said), "You left") {
 		t.Errorf("ORG-AC14 it is said again: %q", notices(said))
 	}
-	if a := mia.post(rootOf(h.acme)+"/admin/organization/leave", nil); a.status != http.StatusNotFound {
-		t.Errorf("ORG-AC14 she leaves twice, and is answered %d", a.status)
+}
+
+// TestLeavingWhereOneIsNotLeadsWhereLeavingLeads: the button is pressed twice, or by somebody who
+// is in no such organization. They are led on as by leaving, are told nothing, and nobody learns
+// whether it is one. Settled 2026-12-24.
+func TestLeavingWhereOneIsNotLeadsWhereLeavingLeads(t *testing.T) { // ORG-AC14, ORG-AC9
+	t.Parallel()
+	h := theService(t, withContact)
+	h.joins(h.jon, h.acme, h.ada)
+	mia, jon, ben := h.as(h.mia, h.acme), h.as(h.jon, h.acme), h.as(h.ben, h.box)
+
+	// Pressed twice, before the first answer is there: what the first says is still said.
+	twice := func(v *visitor) answer {
+		t.Helper()
+		must(t, v.post(v.root+"/admin/organization/leave", nil), http.StatusSeeOther)
+		return plainly(v.lands(v.post(v.root+"/admin/organization/leave", nil)))
+	}
+	twice(mia).saysAll(t, "ORG-AC14 pressed twice, with another organization to go to", "You left "+acmeName+".")
+	twice(jon).saysAll(t, "ORG-AC14 pressed twice, with no other", "You left "+acmeName+".", nameIt)
+
+	must(t, ben.get(ben.root+"/admin"), http.StatusOK) // that he was here is kept too
+	h.settled()
+	kept := dbfail.Keep(t, h.main.DB())
+	for who, tc := range map[string]struct {
+		v  *visitor
+		to string
+	}{"who left it": {mia, rootOf(h.box) + "/admin"}, "who left it and is in none": {jon, "/admin"}, "who never was in it": {ben, rootOf(h.box) + "/admin"}} {
+		for how, form := range map[string]url.Values{"the yes": nil, "the question": {"ask": {"first"}}} {
+			there, never := tc.v.post(rootOf(h.acme)+"/admin/organization/leave", form), tc.v.post(rootOf(neverWas)+"/admin/organization/leave", form)
+			if there.status != http.StatusSeeOther || there.to != tc.to {
+				t.Errorf("ORG-AC14 %s, by %s: answered %d and led to %q, want 303 to %q", who, how, there.status, there.to, tc.to)
+			}
+			if is := sameAnswer(there, never); is != "" {
+				t.Errorf("ORG-AC9 %s, by %s: one that is there and one that never was differ: %s", who, how, is)
+			}
+			if said := notices(tc.v.lands(there)); said != "" {
+				t.Errorf("ORG-AC14 %s, by %s, is told %q, want nothing", who, how, said)
+			}
+		}
+	}
+	if is := kept.Changed(); is != "" {
+		t.Errorf("ORG-AC14 leaving where one is not changed\n%s", is)
+	}
+	// Without an account it is a page to sign in for, as each is.
+	nobody := newVisitor(t, h)
+	if is := sameAnswer(asIfAt(nobody.post(rootOf(h.acme)+"/admin/organization/leave", nil), h.acme), asIfAt(nobody.post(rootOf(neverWas)+"/admin/organization/leave", nil), neverWas)); is != "" {
+		t.Errorf("ORG-AC9 signed out: %s", is)
 	}
 }
 

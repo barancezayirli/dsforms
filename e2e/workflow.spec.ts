@@ -87,8 +87,8 @@ function madeUpNames(): string[] {
   const pairs = letters.flatMap((first) => ['', ...letters, 'a', 'z', '1', '_'].map((second) => `Test${first}${second}`));
   // A pattern of test.yml cuts at these letters: whoever cuts elsewhere adds the names around the new cut.
   const cuts = [...[...'abcdefghijklmnopqrstuvwxyz'].map((next) => `TestT${next}`), ...['', ...letters].map((next) => `TestThe${next}`)];
-  // The slow tests have a part of their own, and names that only look like theirs have not.
-  const slow = ['TestSlow', 'TestSlow_', 'TestSlow_A', 'TestSlow_Three', 'TestSlowly', 'TestASlow_A', 'TestTheSlow_A'];
+  // The slow tests have two parts of their own, and names that only look like theirs have not.
+  const slow = ['TestSlow', 'TestSlow_', 'TestSlow_A', 'TestSlow_AZ', 'TestSlow_An', 'TestSlow_B', 'TestSlow_Three', 'TestSlow_a', 'TestSlowly', 'TestASlow_A', 'TestTheSlow_A'];
   return [...new Set(['Test', 'Test1', 'Test_', 'TestÉ', ...pairs, ...cuts, ...slow]), 'FuzzA', 'FuzzTestAA', 'FuzzZ', 'ExampleA', 'ExampleTestAA', 'ExampleZ'];
 }
 
@@ -105,7 +105,7 @@ function testProgram(dir: string, names: string[]): string {
   return join(dir, 'names.test');
 }
 
-test('T2-AC2, F5: the Go tests run in six parts beside each other, and every test is in exactly one', async ({ scratch }) => {
+test('T2-AC2, F5: the Go tests run in seven parts beside each other, and every test is in exactly one', async ({ scratch }) => {
   const [name] = jobsThatRun(/\bgo test\b/);
   const job = file.jobs[name];
   const steps = job.steps.filter((s) => /\bgo test\b/.test(s.run ?? ''));
@@ -115,7 +115,7 @@ test('T2-AC2, F5: the Go tests run in six parts beside each other, and every tes
   ]]);
   const { tests, ...others } = job.strategy!.matrix;
   expect(others, 'nothing else makes parts').toEqual({});
-  expect(tests).toHaveLength(6);
+  expect(tests).toHaveLength(7);
   expect(job.strategy!['fail-fast'], 'a part that fails does not stop the others').toBe(false);
 
   // Each part's command, run by the shell as GitHub does. This `go` only says what it was asked for.
@@ -125,12 +125,13 @@ test('T2-AC2, F5: the Go tests run in six parts beside each other, and every tes
   const names = madeUpNames();
   const program = testProgram(scratch, names);
   const ran: string[] = [];
+  let slowParts = 0;
   for (const part of tests) {
     const asked = await run('bash', ['-e', '-c', steps[0].run!.replace('${{ matrix.tests }}', () => part)], { cwd: scratch, env }).ended;
     expect(asked.code, asked.output).toBe(0);
     const args = asked.output.trim().split('\n');
     const chosen = args.slice(args.indexOf('10m') + 1, args.indexOf('./...'));
-    for (const arg of chosen) expect(arg, 'a part only chooses tests').toMatch(/^-(run|skip)=./);
+    for (const arg of chosen.filter((it) => it !== '-v')) expect(arg, 'a part only chooses tests').toMatch(/^-(run|skip)=./);
 
     // Go itself says which of the names that is.
     const result = await run(program, ['-test.v', ...chosen.map((arg) => arg.replace(/^-/, '-test.'))], { cwd: scratch }).ended;
@@ -138,10 +139,16 @@ test('T2-AC2, F5: the Go tests run in six parts beside each other, and every tes
     const here = [...result.output.matchAll(/^=== RUN +(\S+)$/gm)].map((m) => m[1]);
     expect(here, `${part} runs something`).not.toEqual([]);
     // Beside a slow test, which has thousands of databases open, nothing else runs.
-    if (here.some((n) => n.startsWith('TestSlow_'))) expect(here.filter((n) => !n.startsWith('TestSlow_')), `${part} runs slow tests alone`).toEqual([]);
+    const slow = here.some((n) => n.startsWith('TestSlow_'));
+    if (slow) expect(here.filter((n) => !n.startsWith('TestSlow_')), `${part} runs slow tests alone`).toEqual([]);
+    // And the log has the time of each, with what it says of its files and memory, also when it passes: else go says it of
+    // the whole package alone, and nobody sees which one became slower.
+    expect(chosen.includes('-v'), `${part} says what each test took`).toBe(slow);
+    if (slow) slowParts++;
     ran.push(...here);
   }
   const all = names.flatMap((n) => (n.startsWith('Test') ? [n, `${n}/TestAA`, `${n}/TestZZ`] : [n]));
+  expect(slowParts, 'the slow tests are too long for one part').toBe(2);
   expect(ran.filter((n, i) => ran.indexOf(n) !== i), 'in two parts').toEqual([]);
   expect(all.filter((n) => !ran.includes(n)), 'in no part').toEqual([]);
 });
@@ -156,7 +163,7 @@ test('F5: what is checked once stands in the first part alone', () => {
   expect(steps.filter((s) => s.if), 'and nothing else is left out of a part').toHaveLength(3);
 });
 
-test('T15-AC1: GitHub holds every package to its minimum, by what the six parts ran', () => {
+test('T15-AC1: GitHub holds every package to its minimum, by what the seven parts ran', () => {
   const [tests] = jobsThatRun(/\bgo test\b/);
   const names = jobsThatRun(/\bcover\.sh\b|\bmake cover\b/);
   expect(names, 'one job judges').toHaveLength(1);
@@ -180,7 +187,7 @@ test('T15-AC1: GitHub holds every package to its minimum, by what the six parts 
   const read = step(job, 'download-artifact');
   expect(read.with).toEqual({ pattern: 'counts-*', path: '${{ runner.temp }}/counts' });
   const folders = parts.strategy!.matrix.tests.map((_, part) => `$RUNNER_TEMP/counts/counts-${part}`);
-  expect(folders).toHaveLength(6);
+  expect(folders).toHaveLength(7);
   const judge = job.steps.filter((s) => s.run);
   expect(judge.map((s) => linesOf(s.run!))).toEqual([[
     `go tool covdata percent -i="${folders.join(',')}" > "$RUNNER_TEMP/percent.txt"`,

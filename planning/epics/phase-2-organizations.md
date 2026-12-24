@@ -21,7 +21,7 @@ No real plan number stands here or in a test. Where a case needs one, the test m
 
 ### T1 · Code: accounts and work are two things
 Status: done
-Covers: ORG-AC29 (part)
+Covers: ORG-AC29
 Depends on: none
 Touches: internal/store, internal/dbconn (new), internal/access (new)
 Builder: adapter-builder · strict review
@@ -52,7 +52,7 @@ Produces: `internal/dbconn` (opening a database, its queue of writers, the copy 
 
 ### T2 · Links: a page knows where it lives
 Status: done
-Covers: ORG-AC10 (part), ORG-AC29 (part)
+Covers: ORG-AC10, ORG-AC29
 Depends on: none
 Touches: templates, static/app.js, internal/handler, internal/mail, internal/auth, internal/flash
 Builder: screen-builder
@@ -84,7 +84,7 @@ Produces: `Base.Root` (string; empty on a self-hosted install, `/o/<org>` on hos
 
 ### T3 · Data: the main database, and the commands for plans
 Status: done
-Covers: ORG-AC2, ORG-AC16, ORG-AC17 (part), ORG-AC13, ORG-AC14 (part), ORG-AC29 (part)
+Covers: ORG-R10, ORG-AC2, ORG-AC16, ORG-AC17, ORG-AC13, ORG-AC14, ORG-AC29
 Depends on: T1, T4
 Touches: internal/service (new), internal/cli
 Builder: adapter-builder · strict review
@@ -100,6 +100,7 @@ Consumes: `internal/dbconn`, `internal/access` (T1); `plan.Plan` (T4)
 Produces: `service.Main` with accounts, organizations, members, invites, email links, addresses, plans, exceptions and usage; the roles `owner`, `admin`, `member`; the commands `plan list`, `plan set`, `org list`, `org plan`, `org extra`
 
 #### Cases
+- ORG-R10: a plan or an exception is changed by command → it holds from the next request (the cases of ORG-AC16, ORG-AC17)
 - ORG-AC2: an account is made without a version of the terms → impossible: account, version and time are one write (default)
 - ORG-AC2: the terms change later → older accounts keep the version they accepted, and nobody is asked again in this phase (default)
 - ORG-AC2: "Ada@x.example" and "ada@x.example" sign up → one account (ORG-AC5)
@@ -132,7 +133,7 @@ Produces: `service.Main` with accounts, organizations, members, invites, email l
 
 ### T4 · Plans: what a plan allows
 Status: done
-Covers: ORG-AC17 (part)
+Covers: ORG-AC17
 Depends on: none
 Touches: internal/plan (new)
 Builder: logic-builder · strict review
@@ -157,7 +158,7 @@ Produces: `plan.Plan{Name string; Forms, Users, Messages, HeldDays int; Notices,
 
 ### T5 · Service: the front door
 Status: done
-Covers: ORG-AC9 (part), ORG-AC19 (part), ORG-AC29 (part), ORG-AC30
+Covers: ORG-AC9, ORG-AC19, ORG-AC29, ORG-AC30
 Depends on: T1, T2, T3
 Touches: internal/orgs (new), main.go, hosted.go (new), routes.go, router.go, mcp.go
 Builder: adapter-builder · strict review
@@ -192,8 +193,8 @@ Produces: `orgs.Use(ctx, id, func(*Org) error)`, `orgs.Each(ctx, func(*Org) erro
 
 ### T6 · Webhooks: never into the service's own network
 Status: done
-Covers: ORG-AC28, ORG-AC29 (part)
-Depends on: T5 (for its last step)
+Covers: ORG-R17, ORG-AC28, ORG-AC29
+Depends on: none (its last step waits for the front door)
 Touches: internal/webhook, hosted.go (the one line that hands the guard over; Owns: that line)
 Builder: adapter-builder · strict review
 
@@ -205,6 +206,7 @@ Consumes: nothing
 Produces: `webhook.Guard`, given to the sender on hosted only
 
 #### Cases
+- ORG-R17: an address in the service's own network → not reached, and the error says nothing of it (the cases of ORG-AC28)
 - ORG-AC28: an address of each kind (loopback, private, link-local, metadata, "this host", shared provider networks, multicast), old and new style, and an old-style one wrapped in a new-style one → refused, nothing is connected (ORG-R17)
 - ORG-AC28: the same address written as one number, in hexadecimal, with leading zeros or shortened → refused (ORG-AC28)
 - ORG-AC28: a name has a public and a private address → refused (default)
@@ -223,7 +225,7 @@ Produces: `webhook.Guard`, given to the sender on hosted only
 
 ### T7 · Accounts: sign up, verify, sign in, reset
 Status: done
-Covers: ORG-AC1, ORG-AC3, ORG-AC4, ORG-AC5, ORG-AC6, ORG-AC7, ORG-AC29 (part), ORG-AC34
+Covers: ORG-R1, ORG-R2, ORG-R3, ORG-R4, ORG-AC1, ORG-AC3, ORG-AC4, ORG-AC5, ORG-AC6, ORG-AC7, ORG-AC29, ORG-AC34
 Depends on: T3, T5
 Touches: internal/hosted (new), templates
 Builder: screen-builder · strict review
@@ -237,6 +239,10 @@ Consumes: `service.Main` (T3), `internal/access` (T1), the sending of a `letter.
 Produces: signing in on hosted; the emails verify, reset, change of email and "you have an account already" (T14 checks them with the others)
 
 #### Cases
+- ORG-R1: an email, a password and the ticked terms → an account, with the version and the time (the cases of ORG-AC1, ORG-AC2, ORG-AC34)
+- ORG-R2: the link is not opened yet → the account can't be used (the cases of ORG-AC1, ORG-AC3)
+- ORG-R3: a forgotten password → a new one, through a link by email (the cases of ORG-AC4)
+- ORG-R4: signing in with the email, and a change of email or password (the cases of ORG-AC5, ORG-AC6)
 - ORG-AC2: an email has signs before its "@" that a mail program reads as more than one address, unquoted (a comma, a bracket) → refused as no email address (tests of T3; default)
 - ORG-AC10: a notice is due on a page of the service itself, outside every organization → shown there once, and on no organization's page (review of T2: with an empty root its cookie would go to all of them)
 - ORG-AC34: QA: auth.signup.1 to 3 → as drawn, but the third no longer says "There is an account with this email": every address gets "Check your email", and the letter to a used one says there is an account already (default)
@@ -269,7 +275,7 @@ Produces: signing in on hosted; the emails verify, reset, change of email and "y
 
 ### T8 · Roles: what each person may do
 Status: done
-Covers: ORG-AC12, ORG-AC14, ORG-AC29 (part)
+Covers: ORG-AC12, ORG-AC14, ORG-AC29
 Depends on: T5
 Touches: internal/handler, internal/mcpserver, templates
 Builder: adapter-builder · strict review
@@ -303,7 +309,7 @@ Produces: `Base.Can(action)`; one list of actions, with the roles that may do ea
 
 ### T9 · Organizations and members
 Status: done
-Covers: ORG-AC8, ORG-AC10, ORG-AC11, ORG-AC13, ORG-AC14 (part), ORG-AC29 (part), ORG-AC35
+Covers: ORG-R5, ORG-R7, ORG-R8, ORG-AC8, ORG-AC10, ORG-AC11, ORG-AC13, ORG-AC14, ORG-AC29, ORG-AC35
 Depends on: T7, T8
 Touches: internal/hosted, templates
 Builder: screen-builder · strict review
@@ -317,6 +323,9 @@ Consumes: `service.Main` (T3), `Base.Can` (T8), signing in (T7)
 Produces: the pages of an organization and its members; the email invite (T14 checks it with the others)
 
 #### Cases
+- ORG-R5: a person in several organizations → changes between them, and each tab stays in its own (the cases of ORG-AC8, ORG-AC10)
+- ORG-R7: an owner or admin invites, changes roles, takes invites back, removes (the cases of ORG-AC8, ORG-AC11; the table of the roles is T8's, ORG-AC12)
+- ORG-R8: the last owner → stays one (the cases of ORG-AC13)
 - ORG-AC13: the program died between making an organization and making its database → the next time its owner opens it, it is there and empty; no other missing database is ever made anew (tests of T5; default)
 - ORG-AC13: an admin invites an address an owner's invite waits for, or takes that invite back → refused, the owner's stays (review of T3)
 - ORG-AC8: QA: org.create, org.switch, org.settings for each role → as drawn, without the tabs and the delete of later phases; a person is shown by their email, since nobody is asked for a name (default)
@@ -345,7 +354,7 @@ Produces: the pages of an organization and its members; the email invite (T14 ch
 
 ### T10 · Limits: counting, and messages that wait
 Status: done
-Covers: ORG-AC18 (part), ORG-AC19, ORG-AC21, ORG-AC22, ORG-AC23 (part), ORG-AC29 (part)
+Covers: ORG-R11, ORG-R12, ORG-R14, ORG-AC18, ORG-AC19, ORG-AC21, ORG-AC22, ORG-AC23, ORG-AC29
 Depends on: T4, T5
 Touches: internal/store, internal/handler (submit, waitlist submit, quarantine), internal/service
 Builder: adapter-builder · strict review
@@ -358,6 +367,9 @@ Consumes: `plan.Effective`, `plan.Usage` (T4), the usage of `service.Main` (T3)
 Produces: `Limits`, the interface `handler` declares, with `NoLimits` for self-hosted; `store.Waiting`, `store.ReleaseWaiting`, `store.DropWaiting`; `waits_until` on messages and sign-ups; the days a held message is kept, given to the store
 
 #### Cases
+- ORG-R11: the same limit on a page, for an agent and in the background (the cases of ORG-AC18, ORG-AC19)
+- ORG-R12: accepted ones count, held ones when they are released, and deleting gives nothing back (the cases of ORG-AC19, ORG-AC22; after a kill it is T13's, ORG-AC27)
+- ORG-R14: held messages → read up to the allowance, kept for the plan's days (the cases of ORG-AC21, ORG-AC23)
 - ORG-AC19: the last message of the month and the next one → both visitors get the same answer; the first is in the inbox, the second waits (design E6)
 - ORG-AC19: every way out is asked for a waiting message (inbox, next and previous, Overview, search, export, each tool, email, chat notice, its own address) → no word, name, email or IP address of it anywhere; the form's page says how many wait (design E7)
 - ORG-AC19: its id is known, and it is marked as spam, read, deleted or released, on a page or by an agent → not found, and it goes on waiting: else "spam" would be the way to read it (default)
@@ -383,7 +395,7 @@ Produces: `Limits`, the interface `handler` declares, with `NoLimits` for self-h
 
 ### T11 · Agents: one organization each
 Status: done
-Covers: ORG-AC15, ORG-AC26, ORG-AC29 (part)
+Covers: ORG-R9, ORG-AC15, ORG-AC26, ORG-AC29
 Depends on: T8
 Touches: internal/handler (tokens, oauth), internal/mcpserver, mcp.go
 Builder: adapter-builder · strict review
@@ -397,6 +409,7 @@ Consumes: `Base.Can` (T8), `plan.Effective` (T4), tokens and grants with their o
 Produces: a token and a grant name one organization; `/mcp` finds it by the token
 
 #### Cases
+- ORG-R9: a token or an app → one organization, no more than its person may, and it ends with them (the cases of ORG-AC15; who leaves is T8's, ORG-AC14)
 - ORG-AC15: QA: settings.approve with the choice → as drawn; only the person's own organizations stand there, also with a single one (screens settings.approve.4)
 - ORG-AC15: the answer sent names an organization the person is not in, or forms of another one than picked → nothing is granted, and it is not said whether it exists (default)
 - ORG-AC15: the person is removed between "Allow" and the app fetching its access → no access (design E2)
@@ -419,7 +432,7 @@ Produces: a token and a grant name one organization; `/mcp` finds it by the toke
 
 ### T12 · Plan and limits: what people see
 Status: done
-Covers: ORG-AC17, ORG-AC18, ORG-AC20 (part), ORG-AC29 (part)
+Covers: ORG-R15, ORG-AC17, ORG-AC18, ORG-AC20, ORG-AC29
 Depends on: T9, T10
 Touches: internal/hosted, templates
 Builder: screen-builder
@@ -433,6 +446,7 @@ Consumes: `Limits`, `store.Waiting` (T10), `plan.Usage` (T4), members and owners
 Produces: the limit box, one part of a page used everywhere
 
 #### Cases
+- ORG-R15: at a limit → which one it is, and who can change it (the cases of ORG-AC17, ORG-AC18)
 - ORG-AC17: QA: plan.usage.1 to 4 → as drawn, with "Ask us for more" and the contact address in place of "See plans" and "Upgrade" (ORG-D6)
 - ORG-AC17: a plan or an exception changes while the page is open → the next look shows the new numbers; another organization's page does not change (ORG-R10)
 - ORG-AC17: more is in use than the plan now has → "6 of 5", never a number below zero, and what is there keeps working (design E10)
@@ -454,7 +468,7 @@ Produces: the limit box, one part of a page used everywhere
 
 ### T13 · In the background: nightly round, sending, backup
 Status: done
-Covers: ORG-AC20 (part), ORG-AC23, ORG-AC27, ORG-AC29 (part), ORG-AC31
+Covers: ORG-R13, ORG-R19, ORG-AC20, ORG-AC23, ORG-AC27, ORG-AC29, ORG-AC31
 Depends on: T10
 Touches: internal/orgs, internal/broadcaster, internal/cli, main.go
 Builder: adapter-builder · strict review
@@ -467,6 +481,8 @@ Consumes: `orgs.Each` (T5), `store.ReleaseWaiting`, `store.DropWaiting` (T10)
 Produces: the nightly round; the release after more room; one sender of waitlist emails for each open organization; `backup create` for the whole service, and the command `org restore`, which puts one organization back
 
 #### Cases
+- ORG-R13: what comes over the limit → waits a month, and more room brings it in with its notices (the cases of ORG-AC20, ORG-AC23; the emails are T14's, ORG-AC24)
+- ORG-R19: one organization is put back from the copy of the whole service → the others stay as they were (the cases of ORG-AC31)
 - ORG-AC30: a waitlist email is due to be tried again in an organization that nobody has opened → it is opened for it and the email goes out, and only the ones with something to send are opened (tests of T5; default)
 - ORG-AC20: the program died between letting a message or a sign-up in and sending what it missed → the next round sends it, once; a sign-up's confirmation too (tests of T10; default)
 - ORG-AC27: one that began to wait last month is let in this month → it counts in the month it began to wait, by the limit that holds now, and that month's tally is copied again (tests of T10; default)
@@ -496,7 +512,7 @@ Produces: the nightly round; the release after more room; one sender of waitlist
 
 ### T14 · Emails: account, invites, limits
 Status: done
-Covers: ORG-AC24, ORG-AC25, ORG-AC29 (part), ORG-AC32
+Covers: ORG-R16, ORG-AC24, ORG-AC25, ORG-AC29, ORG-AC32
 Depends on: T9, T10
 Touches: internal/letter, internal/hosted, internal/handler
 Builder: adapter-builder · strict review
@@ -510,6 +526,7 @@ Consumes: `plan.Usage` and "is a limit near" (T4), the owners (T3), which limit 
 Produces: the emails near and over; what a plan without emails sends and says
 
 #### Cases
+- ORG-R16: a plan without emails → none for messages and to waitlists, and those about the account go out (the cases of ORG-AC25; agents are T11's, ORG-AC26)
 - ORG-AC24: the count reaches four fifths, then the first message waits → one email each to every owner, none to admins and members (ORG-AC24)
 - ORG-AC24: a tiny plan, where one message does both → only the one that messages wait (default)
 - ORG-AC24: ten messages cross the limit at once, or the program restarts just then → one email to each owner (default)
@@ -531,7 +548,7 @@ Produces: the emails near and over; what a plan without emails sends and says
 
 ### T15 · Proof: two organizations never meet
 Status: todo
-Covers: ORG-AC9, ORG-AC10, ORG-AC12, ORG-AC29 (part), ORG-AC30
+Covers: ORG-R6, ORG-AC9, ORG-AC10, ORG-AC12, ORG-AC29, ORG-AC30
 Depends on: T1 to T14
 Touches: tests only
 Builder: none (tests), strict review
@@ -544,6 +561,7 @@ Consumes: the route table and the tool list of the running program
 Produces: nothing
 
 #### Cases
+- ORG-R6: anybody of another organization, or their agent → "not found", and nothing is changed or told (the cases of ORG-AC9, ORG-AC10)
 - ORG-AC9: every route and every tool, with a person of one organization and the real ids of another → the answer is the same as for ids that never were: status, words, headers; and the other's database and the main one did not change (design E1)
 - ORG-AC9: the other's id stands in the address, in a sent field, in a list of picked ones between own ids → the own ones are done, and the count told names no other (default)
 - ORG-AC9: a route or tool is added later → it is in this test by itself, or the test fails (design §5)
@@ -566,7 +584,7 @@ Produces: nothing
 
 ### T16 · Every new page at every width, by keyboard and without a script
 Status: todo
-Covers: ORG-AC29, ORG-AC33
+Covers: ORG-R18, ORG-AC29, ORG-AC33
 Depends on: T15
 Touches: templates, static/app.css, docs, e2e/support/pages.ts
 Builder: screen-builder
@@ -580,6 +598,7 @@ Consumes: `e2e/support/pages.ts` (phase 1)
 Produces: nothing
 
 #### Cases
+- ORG-R18: a self-hosted install → as before, and nothing of all this in it (the cases of ORG-AC29)
 - ORG-AC33: every new page and state at 320, 390, 768 and 1280, light and dark, with an organization's name and an email of 60 letters → no sideways scroll, every button in reach (ORG-AC33)
 - ORG-AC33: a new page or state is not in the list of pages → the test fails and names it (default)
 - ORG-AC33: with JavaScript off: sign up, change the organization, invite, change a role, remove, ask for more → each works, and what can't be undone still asks first (default)

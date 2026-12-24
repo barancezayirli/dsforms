@@ -42,7 +42,6 @@ test('ORG-AC15, settings.approve.org: the organization stands above the rights, 
   await expect(main(page)).not.toContainText('Acme quotes');
   const [above, below] = [await choice(page).boundingBox(), await may(page, 'Read').boundingBox()];
   expect(above!.y, 'the choice is above the rights').toBeLessThan(below!.y);
-  await looksRight(page, 'settings.approve.org', { atLeast: 2 });
 
   // With JavaScript nothing has to be pressed.
   await choice(page).selectOption({ label: 'Acme' });
@@ -171,7 +170,6 @@ test.describe('with a plan that has no agents', () => {
       await page.goto(hosted.at('Acme', '/admin/tokens'));
       await asksForMore(page, owns);
       await expect(page.getByRole('link', { name: 'New token' })).toHaveCount(0);
-      await looksRight(page, `settings.tokens.plan, ${email}`, { atLeast: owns ? 1 : 0 });
     }
   });
 
@@ -185,6 +183,5 @@ test.describe('with a plan that has no agents', () => {
     await expect(allow(page)).toHaveCount(0);
     await expect(main(page).getByRole('checkbox')).toHaveCount(0);
     await expect(main(page).getByRole('button', { name: "Don't allow", exact: true })).toBeVisible();
-    await looksRight(page, 'approving without agents in the plan');
   });
 });

@@ -6,7 +6,8 @@ Branch `phase-2/t15-many`, from 9db8c776. Tests: a46f6bd2, d1887cb0, e4274c92, a
 - `hosted_crowd_test.go` (driver) and `hosted_crowds_test.go`: four scenarios, each small and, as
   `TestSlow_`, big; a small one with the main database busy; a check of the check.
 - `internal/dbfail/slow.go`: closing a database takes as long as a test says.
-- GitHub: the slow tests have the sixth part (`SLOW` in test.yml), held by `e2e/workflow.spec.ts`.
+- GitHub: the slow tests have the last two of seven parts (`SLOW_A`, `SLOW` in test.yml), held by
+  `e2e/workflow.spec.ts`. Both say with -v what each test took: here 313 s and 239 s, on a busy machine.
 
 ## For the builder: red until it is built
 - What a gathered write could not write is kept for the next one, whoever's it is, and for the stop:
@@ -21,7 +22,7 @@ Branch `phase-2/t15-many`, from 9db8c776. Tests: a46f6bd2, d1887cb0, e4274c92, a
   with 3,000. Most owners are told because a visitor wrote to them, long before the round comes, so the
   order of all emails said nothing, and the count is gone. Both directions are held in
   `internal/hosted/limit_mail_test.go`.
-- Sizes of part six: 3,000 asked at once, and through a stop and a kill with a round; the night 1,500; the
+- Sizes there: 3,000 asked at once, and through a stop and a kill with a round; the night 1,500; the
   slow disk 1,000, by a program that is not watched for races (SQLite would be, and takes all the time).
 - A rough build of the rule, on a busy computer: the night 109 s and the slow disk 108 s, with 503 to
   513 databases open, at most 2,155 files and 391 MB. The night with 3,000 took 248 s and passed.

@@ -42,6 +42,13 @@
   .members td:first-child { width: 100%; max-width: 0; }
   .role-choice { flex-direction: column; align-items: flex-start; gap: 4px; }
 }
+/* On a phone what takes somebody out stands on a line of its own, under what is said of
+   them, as the buttons of an invite do; the order seen is that of the page. */
+@media (max-width: 640px) {
+  .list.members tbody td:first-child { grid-column: 1 / -1; }
+  .list.members tbody td.list-end { grid-column: 1 / -1; grid-row: auto; justify-self: end; padding-top: 6px; }
+  .members select { min-height: 44px; }
+}
 /* What each role can do goes under the table before the table gets narrow. */
 .members-row > .col-main { flex-basis: 600px; }
 

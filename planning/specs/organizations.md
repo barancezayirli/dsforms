@@ -23,31 +23,31 @@ Formward works for someone who runs a server. Everyone else needs an account, a 
 
 ## 4. Requirements
 **Accounts (F28, F33)**
-- **R1.** Anyone can make an account with an email and a password, and accepts the terms and the privacy policy; which version and when is kept.
-- **R2.** An account can be used after its email address is verified by a link.
-- **R3.** Someone who forgot the password chooses a new one through a link by email.
-- **R4.** A person signs in with their email, and can change the email and the password.
+- **R1.** Anyone can make an account with an email and a password, and accepts the terms and the privacy policy; which version and when is kept. (F28, F33)
+- **R2.** An account can be used after its email address is verified by a link. (F28, F33)
+- **R3.** Someone who forgot the password chooses a new one through a link by email. (F28, F33)
+- **R4.** A person signs in with their email, and can change the email and the password. (F28)
 
 **Organizations and members (F29, F30)**
-- **R5.** A person names an organization after signing up, can make more, belong to several, and change between them.
-- **R6.** Nobody sees, changes or learns of anything in an organization they are not a member of; nor does an agent.
-- **R7.** Owners and admins invite people by email with a role, change roles, take invites back and remove people. What each role can do holds on every page and for every agent.
-- **R8.** An organization always has an owner.
-- **R9.** An access token and a connected app belong to one organization, can do no more than the person who made them, and end when that person leaves.
+- **R5.** A person names an organization after signing up, can make more, belong to several, and change between them. (F29)
+- **R6.** Nobody sees, changes or learns of anything in an organization they are not a member of; nor does an agent. (F29)
+- **R7.** Owners and admins invite people by email with a role, change roles, take invites back and remove people. What each role can do holds on every page and for every agent. (F30)
+- **R8.** An organization always has an owner. (F30)
+- **R9.** An access token and a connected app belong to one organization, can do no more than the person who made them, and end when that person leaves. (F29)
 
 **Plans and limits (F31, F32)**
-- **R10.** What an organization gets is its plan's limits and features, with its own exceptions. The service's owner makes and changes plans and exceptions without a release; it holds from the next request on.
-- **R11.** The same limits hold on pages, for agents and for everything in the background.
-- **R12.** Accepted messages and waitlist sign-ups count toward the month's limit; held ones don't. A released one counts then. Deleting gives nothing back.
-- **R13.** What comes over the limit is kept for a month and waits; the owners are told; more room brings it to the inbox with the notices it missed.
-- **R14.** Held messages are kept for the plan's number of days, 14 at first, and can be read up to the allowance for spam.
-- **R15.** At every limit a person sees which one it is, and who can change it.
-- **R16.** A plan decides on emails for new messages, emails to waitlists, and agents. Emails about the account always go out.
+- **R10.** What an organization gets is its plan's limits and features, with its own exceptions. The service's owner makes and changes plans and exceptions without a release; it holds from the next request on. (F31)
+- **R11.** The same limits hold on pages, for agents and for everything in the background. (F31)
+- **R12.** Accepted messages and waitlist sign-ups count toward the month's limit; held ones don't. A released one counts then. Deleting gives nothing back. (F31)
+- **R13.** What comes over the limit is kept for a month and waits; the owners are told; more room brings it to the inbox with the notices it missed. (F32)
+- **R14.** Held messages are kept for the plan's number of days, 14 at first, and can be read up to the allowance for spam. (F31)
+- **R15.** At every limit a person sees which one it is, and who can change it. (F32)
+- **R16.** A plan decides on emails for new messages, emails to waitlists, and agents. Emails about the account always go out. (F31)
 
 **The service**
-- **R17.** A webhook or chat address of a hosted form never reaches the service's own network, and an error does not say what is there.
-- **R18.** A self-hosted install works exactly as before and shows nothing of this.
-- **R19.** One command backs up the whole service, and one organization can be put back from it without touching the others.
+- **R17.** A webhook or chat address of a hosted form never reaches the service's own network, and an error does not say what is there. (F14)
+- **R18.** A self-hosted install works exactly as before and shows nothing of this. (F29, F31)
+- **R19.** One command backs up the whole service, and one organization can be put back from it without touching the others. (F20, F29)
 
 ## 5. Acceptance criteria
 **Accounts**
@@ -55,10 +55,10 @@ Formward works for someone who runs a server. Everyone else needs an account, a 
 - **AC2.** The terms' version and the time are stored with the account; without the tick no account is made. (R1)
 - **AC3.** `auth.verify` 1 to 4 match the design; the link works once, for 24 hours, and a newer one ends the older. (R2)
 - **AC4.** `auth.forgot` and `auth.reset` match the design; the link works once, for 1 hour; a new password signs out every device; an unknown email gets the same answer in the same time. (R3)
-- **AC34.** Signing up with an email that has an account gives the same "Check your email"; its owner gets an email that says so. A link by email only acts after a click on the page it opens, and in another browser asks for the password. (R1 to R3)
+- **AC34.** Signing up with an email that has an account gives the same "Check your email"; its owner gets an email that says so. A link by email only acts after a click on the page it opens, and in another browser asks for the password. (R1, R2, R3)
 - **AC5.** `auth.signin` hosted matches the design. Capitals in the email make no difference. (R4)
 - **AC6.** `settings.account` hosted matches the design, without the delete card; a new email counts after the link sent to it is opened, and the old address is told. (R4)
-- **AC7.** Too many tries to sign up, sign in, or ask for a link are slowed down, for an address and for an account. (R1 to R4)
+- **AC7.** Too many tries to sign up, sign in, or ask for a link are slowed down, for an address and for an account. (R1, R2, R3, R4)
 
 **Organizations and members**
 - **AC8.** `org.create`, `org.switch` and `org.settings` general match the design, for an owner, an admin and a member. (R5, R7)
@@ -90,8 +90,8 @@ Formward works for someone who runs a server. Everyone else needs an account, a 
 - **AC29.** All tests of phase 1 pass unchanged on a self-hosted build, an install of 1.3.0 upgrades as before, and no page, email, tool or guide of it names an organization or a plan. (R18)
 - **AC30.** 3,000 organizations with traffic on 200 at once: no answer is lost, and memory and open files stay under the numbers of the design. (R6)
 - **AC31.** A backup made while messages arrive is put back for one organization; the others are as they were. (R19)
-- **AC32.** The five emails match the design in light and in dark, and each has a plain text. (R1 to R3, R7, R13)
-- **AC33.** Every new page meets what phase 1 set: no sideways scroll at 320, 390, 768 and 1280, 4.5 to 1, 44 pixels, by keyboard, without JavaScript.
+- **AC32.** The five emails match the design in light and in dark, and each has a plain text. (R1, R2, R3, R7, R13)
+- **AC33.** Every new page meets what phase 1 set: no sideways scroll at 320, 390, 768 and 1280, 4.5 to 1, 44 pixels, by keyboard, without JavaScript. (R1, R5, R7, R15)
 
 ## 5a. What each role can do
 

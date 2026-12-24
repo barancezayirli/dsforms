@@ -12,7 +12,7 @@ import (
 
 // docPages are the pages for people who run the app.
 var docPages = []string{
-	"README.md", "docs/configuration.md", "docs/deployment.md", "docs/development.md", "docs/index.html", "docs/mcp.md",
+	"README.md", "docs/configuration.md", "docs/deployment.md", "docs/development.md", "docs/hosted.md", "docs/index.html", "docs/mcp.md",
 	"docs/operations.md", "docs/upgrading.md", "docs/waitlists.md",
 }
 
