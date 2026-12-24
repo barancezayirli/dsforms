@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"math/rand/v2"
+	"net"
 	"net/http"
 	"net/url"
 	"strings"
@@ -81,9 +82,19 @@ func (c *crowd) isHeldOpen(t *testing.T, meanwhile func()) {
 		waited time.Duration
 	}
 	all := make([]*slow, c.most+c.most/10)
+	// All are in before the first of them asks, so that they do ask at once.
+	conns := make([]net.Conn, len(all))
+	for n := range conns {
+		conn, err := c.comes(t.Context())
+		if err != nil {
+			t.Fatalf("connection %d: %v", n, err)
+		}
+		t.Cleanup(func() { conn.Close() })
+		conns[n] = conn
+	}
 	for n := range all {
 		it := &slow{to: c.all[n], words: fmt.Sprintf("said slowly %d", n)}
-		it.begun = asks(t, c.site, "/f/"+it.to.mark+"-f2", urlencoded, url.Values{"message": {it.words}}.Encode(),
+		it.begun = asksOn(t, conns[n], c.site, "/f/"+it.to.mark+"-f2", urlencoded, url.Values{"message": {it.words}}.Encode(),
 			"X-Forwarded-For: "+c.address(), "Connection: close", "Expect: 100-continue")
 		c.sent[it.words] = it.to
 		all[n] = it

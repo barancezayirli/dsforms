@@ -1,7 +1,9 @@
 package main
 
 import (
+	"bufio"
 	"bytes"
+	"context"
 	"crypto/sha256"
 	"database/sql"
 	"encoding/json"
@@ -9,6 +11,7 @@ import (
 	"fmt"
 	"io"
 	"math/rand/v2"
+	"net"
 	"net/http"
 	"net/url"
 	"os"
@@ -98,7 +101,8 @@ type crowd struct {
 	size
 	all  []*crowded
 	site string
-	came atomic.Int64 // visitors, each from an address of their own
+	came atomic.Int64  // visitors, each from an address of their own
+	door chan struct{} // whoever is not in yet; see comes
 
 	mu      sync.Mutex
 	sent    map[string]*crowded // the words of each message and the email of each sign-up
@@ -125,7 +129,7 @@ func (z size) crowdOf(t *testing.T, kind func(n int) string) *crowd {
 			t.Fatal(err)
 		}
 	}
-	c := &crowd{program: newProgram(t, z.as.path(t)), size: z, sent: map[string]*crowded{}, thanked: map[string]bool{},
+	c := &crowd{program: newProgram(t, z.as.path(t)), size: z, door: make(chan struct{}, atTheDoor), sent: map[string]*crowded{}, thanked: map[string]bool{},
 		refused: map[string]bool{}, back: map[string]bool{}}
 	c.last = append(c.hosting(), "MCP_ENABLED=true", "MCP_ALLOW_INSECURE=true")
 	files := map[string][]byte{}
@@ -333,13 +337,53 @@ type isTold struct {
 // or is refused after 5 seconds, and is then written within the 30 that a write waits.
 const hangs = time.Minute
 
+// atTheDoor is how many connections are begun that the program has not taken yet. The system
+// keeps no more than kern.ipc.somaxconn of those for it, which is 128 on a Mac, and resets each
+// further one, whatever the program does: tried with a listener that takes none for a while.
+const atTheDoor = 100
+
+// comes is a connection that the program has taken: it has answered on it once.
+func (c *crowd) comes(ctx context.Context) (net.Conn, error) {
+	select {
+	case c.door <- struct{}{}:
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
+	defer func() { <-c.door }()
+	conn, err := (&net.Dialer{Timeout: hangs}).DialContext(ctx, "tcp", strings.TrimPrefix(c.site, "http://"))
+	if err != nil {
+		return nil, err
+	}
+	said := func() error {
+		if err := conn.SetDeadline(time.Now().Add(hangs)); err != nil {
+			return err
+		}
+		if _, err := io.WriteString(conn, "GET /healthz HTTP/1.1\r\nHost: forms.example\r\n\r\n"); err != nil {
+			return err
+		}
+		resp, err := http.ReadResponse(bufio.NewReader(conn), nil)
+		if err != nil {
+			return err
+		}
+		if _, err := io.Copy(io.Discard, resp.Body); err != nil {
+			return err
+		}
+		return errors.Join(resp.Body.Close(), conn.SetDeadline(time.Time{}))
+	}
+	if err := said(); err != nil {
+		return nil, errors.Join(err, conn.Close())
+	}
+	return conn, nil
+}
+
 // rush has visitors come, atOnce of them at any moment, for as long as goes says so of
 // their nth request, or until the program is gone. Whom they visit and what for is picked by
 // the seed. The function that is given waits for all of them.
 func (c *crowd) rush(t *testing.T, seed uint64, goes func(n int) bool) (wait func()) {
 	t.Helper()
 	t.Logf("the seed is %d", seed)
-	client := &http.Client{Timeout: hangs, Transport: &http.Transport{MaxIdleConnsPerHost: c.atOnce},
+	client := &http.Client{Timeout: hangs, Transport: &http.Transport{MaxIdleConnsPerHost: c.atOnce,
+		DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) { return c.comes(ctx) }},
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	var all sync.WaitGroup
 	for v := range c.atOnce {
