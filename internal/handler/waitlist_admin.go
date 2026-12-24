@@ -6,6 +6,7 @@ import (
 	"log"
 	"net/http"
 	"strings"
+	"time"
 
 	"github.com/barancezayirli/formward/internal/access"
 	"github.com/barancezayirli/formward/internal/sender"
@@ -30,6 +31,7 @@ type BroadcastNotifier interface {
 // Stated as an observation, not a guarantee: nothing stops a future AdminStore
 // from gaining ListWaitlists, and no test asserts the disjointness.
 type WaitlistStore interface {
+	TellCameIn(formID, waitlistID, userID string, now time.Time) (int, error)
 	CountEntries(waitlistID string) (int, error)
 	Tally(month string) (store.Tally, error)
 	BroadcastToWaitlist(b store.Broadcast, shown *int) (int, error)

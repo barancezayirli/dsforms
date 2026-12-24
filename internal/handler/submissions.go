@@ -8,6 +8,7 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/barancezayirli/formward/internal/access"
 	"github.com/barancezayirli/formward/internal/plan"
@@ -21,6 +22,7 @@ import (
 
 // formDetailData holds the data passed to form_detail.html.
 type formDetailData struct {
+	CameIn map[string]any
 	PageData
 	Form          store.Form
 	Submissions   []store.Submission
@@ -228,14 +230,22 @@ func (h *AdminHandler) FormDetail(w http.ResponseWriter, r *http.Request) {
 		Pager:         pager,
 		WaitingDays:   h.waitingRows(days),
 	}
-	whole := true
-	data.Box, whole = h.waits(r, func(m string) (store.Tally, error) { return h.Store.Tally(m) }, days, func(may plan.InForce) bool {
+	mails := func(may plan.InForce) bool {
 		// Whoever may not see the form's address reads none, so it is read here.
 		kept, err := h.Store.GetForm(formID)
 		return !logged("admin: the address of "+formID, err) && may.Notices && kept.EmailTo != ""
-	})
+	}
+	whole := true
+	data.Box, whole = h.waits(r, func(m string) (store.Tally, error) { return h.Store.Tally(m) }, days, mails)
 	data.Degraded = data.Degraded || !whole
 	data.Degraded = data.Degraded || totalErr != nil || unreadErr != nil || heldErr != nil || waitingErr != nil
+	missed := false
+	if h.Plan != nil {
+		may, err := h.Plan.InForce()
+		missed = !logged("admin: what is in force for "+formID, err) && mails(may)
+	}
+	came, read := h.cameIn(r, formID, "", missed, func(user string, now time.Time) (int, error) { return h.Store.TellCameIn(formID, "", user, now) })
+	data.CameIn, data.Degraded = came, data.Degraded || !read
 	h.Render(w, "form_detail.html", data)
 }
 

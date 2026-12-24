@@ -141,7 +141,7 @@ func (a Asking) Reached(room plan.Room) map[string]any {
 		}
 		return a.box("tray", uses+used+" forms", still)
 	case plan.Users:
-		return a.box("users", uses+used+" users", "No place is free for another one. Nothing changes for you.")
+		return a.box("users", uses+used+" users", "No place is free for another one. The people you have keep their place.")
 	case plan.Messages:
 		noun := " submissions this month"
 		if room.Of == 1 {

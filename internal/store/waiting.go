@@ -555,6 +555,7 @@ func (s *Store) ReleaseWaiting(a Allowance) (LetIn, error) {
 		if err != nil {
 			return err
 		}
+		came := map[[2]string]int{} // by form and waitlist
 		for _, w := range next {
 			in, err := a.admit(tx, w.month, Tally{Accepted: 1})
 			if err != nil {
@@ -572,6 +573,7 @@ func (s *Store) ReleaseWaiting(a Allowance) (LetIn, error) {
 					return err
 				}
 				out.Messages = append(out.Messages, sub)
+				came[[2]string{sub.FormID, ""}]++
 				continue
 			}
 			entry, err := toList(tx, w.waitlist, w.id)
@@ -579,6 +581,12 @@ func (s *Store) ReleaseWaiting(a Allowance) (LetIn, error) {
 				return err
 			}
 			out.Entries = append(out.Entries, entry)
+			came[[2]string{"", w.waitlist}]++
+		}
+		for to, many := range came {
+			if err := noteCameIn(tx, to[0], to[1], many, orNow(a.now)); err != nil {
+				return err
+			}
 		}
 		return nil
 	})

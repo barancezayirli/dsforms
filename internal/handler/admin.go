@@ -3,6 +3,7 @@ package handler
 import (
 	"fmt"
 	"net/http"
+	"time"
 
 	"github.com/barancezayirli/formward/internal/access"
 	"github.com/barancezayirli/formward/internal/store"
@@ -17,6 +18,7 @@ import (
 // only GetForm. Splitting it is a separate change; naming the surface is the
 // precondition for seeing that it wants splitting.
 type AdminStore interface {
+	TellCameIn(formID, waitlistID, userID string, now time.Time) (int, error)
 	reasoned
 
 	Waiting(forms access.FormScope) ([]store.WaitingDay, error)

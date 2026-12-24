@@ -6,6 +6,7 @@ import (
 	"log"
 	"net/http"
 	"strconv"
+	"time"
 
 	"github.com/barancezayirli/formward/internal/access"
 	"github.com/barancezayirli/formward/internal/plan"
@@ -20,6 +21,7 @@ import (
 const peoplePerPage = 25
 
 type waitlistDetailData struct {
+	CameIn map[string]any
 	PageData
 	Waitlist store.Waitlist
 	Entries  []store.WaitlistEntry
@@ -128,6 +130,8 @@ func (h *WaitlistHandler) Detail(w http.ResponseWriter, r *http.Request) {
 	box, whole := h.waits(r, func(m string) (store.Tally, error) { return h.Store.Tally(m) }, waitingFor(days, "", id), func(may plan.InForce) bool { return may.WaitlistMail })
 	data.Box = box
 	data.Degraded = data.Degraded || total == unknownFigure || err != nil || !whole
+	came, read := h.cameIn(r, "", id, false, func(user string, now time.Time) (int, error) { return h.Store.TellCameIn("", id, user, now) })
+	data.CameIn, data.Degraded = came, data.Degraded || !read
 	h.Render(w, "waitlist_detail.html", data)
 }
 

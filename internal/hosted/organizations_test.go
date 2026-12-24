@@ -339,7 +339,7 @@ func TestTheMembersAndTheirInvites(t *testing.T) { // ORG-AC10 to ORG-AC15
 	if err := o.main.SetException(service.Exception{Organization: o.id, Exception: plan.Exception{Change: plan.Change{Users: &two}, LastDay: o.now().AddDate(1, 0, 0)}, Why: "two places"}); err != nil {
 		t.Fatal(err)
 	}
-	o.then(o.at("/members"), nil, 200, "You use 2 of 2 users", "Nothing changes for you.", "Ask us for more")
+	o.then(o.at("/members"), nil, 200, "You use 2 of 2 users", "The people you have keep their place.", "Ask us for more")
 	o.then(o.at("/members/invite"), url.Values{"email": {"ivy@people.example"}, "role": {"member"}}, 200, "You use 2 of 2 users", "Ask us for more")
 
 	o.then(o.at("/members/"+o.mia.ID+"/role"), url.Values{"role": {"king"}}, 303)

@@ -1,6 +1,6 @@
 # T12 · build stage
 
-Steps a to d are built. Step e (what came in) waits for T13, which changes the same write.
+Steps a to e are built.
 
 ## Where it is
 
@@ -29,7 +29,8 @@ A tool has one text for both. Changed on an install, and listed in `T2-same.go` 
 
 `T2-same.go 4bc36a6 HEAD`: 0 differences.
 
-## For step e, and the design's §2
+## What came in, and the design's §2
 
-- What came in, and who was told: a column on `forms` and one on `waitlists`, written in the write that lets in (`ReleaseWaiting`). Always empty on an install.
-  Their names are written here when the step is built.
+- Two new columns, `forms.came_in` and `waitlists.came_in`, written in the write of `ReleaseWaiting` (`internal/store/came_in.go`). Always empty on an install.
+  Each keeps how many came in, when the last did, and up to where each person (by user id) was told.
+- A page tells a person only when they look at it (`limits_came_in.go`), as the last thing it asks. It stays news for a month.

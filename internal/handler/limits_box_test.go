@@ -94,8 +94,8 @@ func TestTheBoxOfAFullLimit(t *testing.T) { // ORG-AC18, ORG-R11, ORG-R12, limit
 		{room(plan.Forms, 5, 5), "You use 5 of 5 forms", "Boxworks uses 5 of 5 forms", "The forms you have keep working."},
 		{room(plan.Forms, 6, 5), "You use 6 of 5 forms", "Boxworks uses 6 of 5 forms", "The forms you have keep working."},
 		{room(plan.Forms, 0, 0), "You use 0 of 0 forms", "Boxworks uses 0 of 0 forms", ""},
-		{room(plan.Users, 3, 3), "You use 3 of 3 users", "Boxworks uses 3 of 3 users", "Nothing changes for you."},
-		{room(plan.Users, 1204, 1200), "You use 1,204 of 1,200 users", "Boxworks uses 1,204 of 1,200 users", "Nothing changes for you."},
+		{room(plan.Users, 3, 3), "You use 3 of 3 users", "Boxworks uses 3 of 3 users", "The people you have keep their place."},
+		{room(plan.Users, 1204, 1200), "You use 1,204 of 1,200 users", "Boxworks uses 1,204 of 1,200 users", "The people you have keep their place."},
 		{room(plan.Messages, 1000, 1000), "1,000 of 1,000 submissions this month", "1,000 of 1,000 submissions this month", "New messages are kept for a month."},
 	} {
 		asksRightly(t, c.owner, owner("Boxworks").Reached(c.room), true, "Boxworks", c.owner, c.still)

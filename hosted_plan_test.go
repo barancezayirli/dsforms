@@ -212,7 +212,7 @@ func TestAWaitingInviteHasAPlace(t *testing.T) { // ORG-AC18, ORG-R11
 	ada.invites("ivy@people.example", "member").saysAll(t, "ORG-AC18", "Invite sent to")
 	page := mainOf(plainly(ada.at("/plan")))
 	page.saysAll(t, "ORG-AC18 plan.usage", "3 of 3", "1 invite")
-	ada.sendsTo("/members/invite", url.Values{"email": {"eve@people.example"}, "role": {"member"}}).saysAll(t, "ORG-AC18", "You use 3 of 3 users", "Nothing changes for you.")
+	ada.sendsTo("/members/invite", url.Values{"email": {"eve@people.example"}, "role": {"member"}}).saysAll(t, "ORG-AC18", "You use 3 of 3 users", "The people you have keep their place.")
 	ada.sendsTo("/members/invites/"+h.inviteOf(h.acme, "ivy@people.example").ID+"/back", nil)
 	mainOf(ada.at("/plan")).saysAll(t, "ORG-AC18 plan.usage", "2 of 3")
 	ada.invites("eve@people.example", "member").saysAll(t, "ORG-AC18", "Invite sent to")
