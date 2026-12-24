@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"maps"
 	"reflect"
 	"slices"
 	"strings"
@@ -151,6 +152,73 @@ func TestADatabaseGoesBackToWhatItWas(t *testing.T) {
 				t.Errorf("after %s it goes back to %s, want %s; still changed:\n%s", tt.do, now, kept, still)
 			}
 		}
+	}
+}
+
+// TestADatabaseThatIsAsItWasIsNotWrittenAgain: a sweep that puts a trigger on and takes it
+// off has written, and changed no row. To write every row again would be most of its time.
+func TestADatabaseThatIsAsItWasIsNotWrittenAgain(t *testing.T) {
+	t.Parallel()
+	db, err := sql.Open("sqlite", NewFile(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { db.Close() })
+	exec := func(query string) {
+		t.Helper()
+		if _, err := db.Exec(query); err != nil {
+			t.Fatalf("%s: %v", query, err)
+		}
+	}
+	// A row that is written again gets another number, as SQLite counts them.
+	exec("CREATE TABLE a (n INTEGER); INSERT INTO a (rowid, n) VALUES (7, 1), (8, 1)")
+	numbers := func() (out string) {
+		t.Helper()
+		if err := db.QueryRow("SELECT ifnull(group_concat(rowid || '=' || n), '') FROM (SELECT rowid, n FROM a ORDER BY rowid)").Scan(&out); err != nil {
+			t.Fatal(err)
+		}
+		return out
+	}
+	k := Keep(t, db)
+	exec("CREATE TRIGGER zz BEFORE INSERT ON a BEGIN SELECT RAISE(ABORT, 'no'); END; DROP TRIGGER zz")
+	k.Back()
+	if now := numbers(); now != "7=1,8=1" {
+		t.Errorf("no row was changed, and gone back they are %s, want them left alone", now)
+	}
+	// One of two rows that are alike is a change too.
+	exec("DELETE FROM a WHERE rowid = 8")
+	k.Back()
+	if now := numbers(); now != "1=1,2=1" {
+		t.Errorf("one of two rows that are alike was deleted, and gone back they are %s, want both", now)
+	}
+}
+
+// TestAWriteOfASweepWaitsForNoDisk, on a connection that was open before, and on a new one.
+func TestAWriteOfASweepWaitsForNoDisk(t *testing.T) {
+	t.Parallel()
+	for what, begins := range map[string]func(db *sql.DB){
+		"kept":    func(db *sql.DB) { Keep(t, db) },
+		"watched": func(db *sql.DB) { Watch(t, db) },
+	} {
+		db, _ := asks(t)
+		other, _ := asks(t)
+		begins(db)
+		ask := func(db *sql.DB, when string, want int) {
+			t.Helper()
+			conn, err := db.Conn(t.Context())
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { conn.Close() }) // held until the end, so the next is another
+			var synced int
+			if err := conn.QueryRowContext(t.Context(), "PRAGMA synchronous").Scan(&synced); err != nil || synced != want {
+				t.Errorf("%s, %s: PRAGMA synchronous is %d, %v; want %d", what, when, synced, err, want)
+			}
+		}
+		ask(db, "the first connection", 0)
+		ask(db, "one more", 0)
+		ask(other, "of another database", 2)
+		ask(other, "one more of another database", 2)
 	}
 }
 
@@ -304,5 +372,26 @@ func TestAListOfMethodsIsWhole(t *testing.T) { // T15-AC2
 	want := []string{"Read is asked, and elsewhere: twice", "Swallows is not asked", "Gone is asked, and there is none"}
 	if !slices.Equal(got, want) {
 		t.Errorf("T15-AC2 it says %q, want %q", got, want)
+	}
+}
+
+// TestThePartsOfAListAreAllOfIt, each entry in one of them, and none much longer than another.
+func TestThePartsOfAListAreAllOfIt(t *testing.T) {
+	t.Parallel()
+	all := map[string]Method[*asker]{}
+	for entries := range 11 { // one more each time, from none
+		var in []string
+		for part := range 3 {
+			names := slices.Collect(maps.Keys(Part(all, part, 3)))
+			if len(names) < entries/3 || len(names) > entries/3+1 {
+				t.Errorf("part %d of a list of %d has %d", part, entries, len(names))
+			}
+			in = append(in, names...)
+		}
+		slices.Sort(in)
+		if want := slices.Sorted(maps.Keys(all)); !slices.Equal(in, want) {
+			t.Errorf("the parts have %q, and the list %q", in, want)
+		}
+		all[fmt.Sprint("method ", entries)] = Method[*asker]{}
 	}
 }

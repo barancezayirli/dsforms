@@ -2,6 +2,7 @@ package service_test
 
 import (
 	"errors"
+	"fmt"
 	"maps"
 	"reflect"
 	"testing"
@@ -204,27 +205,39 @@ func TestWhatTheMainDatabaseCanNotGiveIsAnError(t *testing.T) { // E15, ORG-AC13
 	dbfail.Refused(t, f.DB(), f, reading())
 }
 
+// inParts sweeps over the writes, which are many, in parts side by side. Each has a process
+// and a database of its own, and every write is in one of them.
+func inParts(t *testing.T, sweep func(t *testing.T, f *filled, writes map[string]dbfail.Method[*filled])) {
+	t.Helper()
+	const parts = 3
+	for part := range parts {
+		t.Run(fmt.Sprintf("part %d of %d", part+1, parts), func(t *testing.T) {
+			t.Parallel()
+			if !ownprocess.Is(t) {
+				return
+			}
+			sweep(t, aFilledOne(t), dbfail.Part(writing(), part, parts))
+		})
+	}
+}
+
 func TestAWriteThatTheMainDatabaseRefusesChangesNothing(t *testing.T) { // E15, ORG-AC13
 	t.Parallel()
-	if !ownprocess.Is(t) {
-		return
-	}
-	f := aFilledOne(t)
-	dbfail.Refused(t, f.DB(), f, writing())
+	inParts(t, func(t *testing.T, f *filled, writes map[string]dbfail.Method[*filled]) {
+		dbfail.Refused(t, f.DB(), f, writes)
+	})
 }
 
 // TestAWriteOfTheMainDatabaseIsThereWholeOrNotAtAll: an organization with its owner, an
 // account with its terms, a removal with all that ends by it.
 func TestAWriteOfTheMainDatabaseIsThereWholeOrNotAtAll(t *testing.T) { // ORG-AC13, ORG-AC14, ORG-AC2
 	t.Parallel()
-	if !ownprocess.Is(t) {
-		return
-	}
-	f := aFilledOne(t)
 	// CreateAccount, CreateOrganization and Join write two tables, SetRole too, a removal six.
-	if half := dbfail.Half(t, f.DB(), f, writing()); half < 9 {
-		t.Errorf("there are %d second tables, so this tests little of it", half)
-	}
+	inParts(t, func(t *testing.T, f *filled, writes map[string]dbfail.Method[*filled]) {
+		if half := dbfail.Half(t, f.DB(), f, writes); half < 3 { // of each part, so 9 at least of all together
+			t.Errorf("there are %d second tables, so this tests little of it", half)
+		}
+	})
 }
 
 // TestAStartThatCanNotReadTheMainDatabaseIsNone: whichever query of a start is refused, that
