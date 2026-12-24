@@ -255,7 +255,7 @@ func TestWhatAPageLeavesOutItSays(t *testing.T) { // ORG-AC17, ORG-AC18, ORG-AC2
 				looked := 0
 				q := dbfail.Watch(t, map[string]*sql.DB{theMain: h.main.DB(), itsOwn: s.DB()}[of])
 				var a answer
-				eachAloneOf(t, q, sweep.part, sweep.parts, func() { a = look() }, func(refused string) {
+				q.EachAloneOf(t, sweep.part, sweep.parts, func() { a = look() }, func(refused string) {
 					if hole := aHole.FindString(a.words); hole != "" {
 						t.Errorf("ORG-AC18 %s of %s a sentence has a hole: %q in %q", refused, of, hole, notices(a))
 					}
@@ -297,7 +297,7 @@ func TestAnOpenMessageSaysWhatNotSpamDoes(t *testing.T) { // ORG-AC21, ORG-R14
 		looked := 0
 		for of, q := range map[string]*dbfail.Queries{"the main database": dbfail.Watch(t, h.main.DB()), "its own": dbfail.Watch(t, s.DB())} {
 			var a answer
-			eachAlone(t, q, func() { a = look() }, func(refused string) {
+			q.EachAloneOf(t, 0, 1, func() { a = look() }, func(refused string) {
 				if a.status != http.StatusOK {
 					return
 				}

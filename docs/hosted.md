@@ -1,5 +1,70 @@
 # The hosted mode
 
+One program serves many organizations, each with a database of its own. Whoever runs
+Formward for themselves needs none of this.
+
+## Settings
+
+`HOSTED_DIR` turns the mode on. It is the folder that holds every database, and it
+takes the place of `DB_PATH`, which must not be set beside it. The program does not
+start until all of these are set, and it names everything that is missing at once:
+
+| Setting | What it is |
+|---|---|
+| `HOSTED_DIR` | The folder for the main database and one for each organization. Make it first (`mkdir -m 700`): a path that is not there is refused, so that a disk that isn't mounted never starts an empty service |
+| `SECRET_KEY` | Signs what a browser is given back: `openssl rand -hex 32` |
+| `BASE_URL` | The address people reach the service at, with `https://` |
+| `SMTP_HOST`, `SMTP_FROM` | The mail server and the sender: nobody can sign up without email. `SMTP_PORT`, `SMTP_USER` and `SMTP_PASS` as for an install |
+| `TERMS_URL`, `PRIVACY_URL` | The two pages somebody accepts at sign-up |
+| `TERMS_VERSION` | Which version of both that is, such as `2027-01`. It is kept with each account |
+| `CONTACT_EMAIL` | Where an owner writes who needs more than their plan has |
+| `OWN_ADDRESSES` | The service's own public addresses and ranges, separated by commas. No webhook or chat notice goes there, nor to any private or local network |
+
+The other settings of an install hold too, but for `DIGEST_TO`, which is left out: it
+would send what every organization holds to one address. Agents need `MCP_ENABLED=true`, and a
+`BASE_URL` with `https://`.
+
+## The first start
+
+New organizations get the plan that is marked as the first one, so make it before
+anybody signs up. The numbers here are made up:
+
+```bash
+formward plan set start name=Start forms=5 users=3 messages=500 held-days=14 \
+  notices=yes waitlist-mail=no agents=yes first=yes
+```
+
+Run every command with the same settings as the service, inside the container for
+example. The service can be running: a plan holds from the next request on.
+
+## Plans and exceptions
+
+```bash
+formward plan list
+formward plan set <plan> <setting=value>...
+formward org list
+formward org plan <organization> <plan>
+formward org extra <organization> <setting=value>... until=<last day> why=<reason>
+formward org extra <organization> none
+```
+
+| Setting | What it allows |
+|---|---|
+| `forms`, `users` | How many forms, and how many people with the invites that wait |
+| `messages` | How many messages and waitlist sign-ups in a month. Held ones don't count, and as many of them can be read |
+| `held-days` | How long a held message is kept |
+| `notices` | Emails about new messages (yes or no) |
+| `waitlist-mail` | Emails to the people on a waitlist (yes or no) |
+| `agents` | Access tokens and connected apps (yes or no) |
+
+- `plan set` changes only what it names. A new plan needs every setting but `first`.
+- It says how many organizations are over the plan now. Nothing of theirs is deleted:
+  what is there keeps working, and they can't add more.
+- What comes over the month's number is kept for a month and comes in when there is
+  more room.
+- `org extra` gives one organization more, or less, up to and including a last day.
+  Its reason stands in `org list`.
+
 ## Organizations: copying the service and putting one back
 
 With `HOSTED_DIR` set, the data is one main database and one for each

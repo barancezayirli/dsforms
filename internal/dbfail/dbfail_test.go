@@ -139,6 +139,80 @@ func TestWhatGoesOnBesideARequestIsLeftOut(t *testing.T) {
 	}
 }
 
+// TestASweepIsOfTheRequestAlone: what goes on beside a request comes at another place each time.
+// Were it counted, a query of the request would now and then never be the one that is refused.
+func TestASweepIsOfTheRequestAlone(t *testing.T) {
+	t.Parallel()
+	for what, sweep := range map[string]struct {
+		each func(q *Queries, do func(), check func(string)) int
+		want [][]bool // how the request is answered each time
+	}{
+		"with all after it, and alone": {func(q *Queries, do func(), check func(string)) int { return q.Each(t, do, check) }, [][]bool{
+			{false, false, false}, {false, true, true},
+			{true, false, false}, {true, false, true},
+			{true, true, false}, {true, true, false},
+		}},
+		"alone": {func(q *Queries, do func(), check func(string)) int { return q.EachAloneOf(t, 0, 1, do, check) }, [][]bool{
+			{false, true, true}, {true, false, true}, {true, true, false},
+		}},
+	} {
+		db, do := asks(t)
+		q := Watch(t, db)
+		work := new(underway.Work)
+		var own, beside []bool
+		var got [][]bool
+		times := 0
+		n := sweep.each(q, func() {
+			own = nil
+			before := times%2 == 0 // the note comes first, or last
+			if times++; !before {
+				own = do()
+			}
+			work.Go("a note", func() { beside = do() })
+			if left := work.Wait(t.Context()); len(left) > 0 {
+				t.Fatal(left)
+			}
+			if before {
+				own = do()
+			}
+			if slices.Contains(beside, false) {
+				t.Errorf("%s: what goes on beside the request is refused: %v", what, beside)
+			}
+		}, func(string) { got = append(got, own) })
+		if n != 3 || !slices.EqualFunc(got, sweep.want, slices.Equal) {
+			t.Errorf("%s: %d queries, answered %v; want the 3 of the request, and %v", what, n, got, sweep.want)
+		}
+		// A sweep changes nothing for what comes after it.
+		if n := q.During(nil, func() { work.Go("a note", func() { do() }); work.Wait(t.Context()) }); n != 3 {
+			t.Errorf("%s: after it %d queries of a note are counted, want 3", what, n)
+		}
+	}
+}
+
+// TestASweepWithWhatIsLeftRefusesThatToo, for a test that says so.
+func TestASweepWithWhatIsLeftRefusesThatToo(t *testing.T) {
+	t.Parallel()
+	db, do := asks(t)
+	q := Watch(t, db)
+	q.WithWhatIsLeft()
+	work := new(underway.Work)
+	var beside []bool
+	var got [][]bool
+	if n := q.EachAloneOf(t, 0, 1, func() {
+		do()
+		work.Go("a note", func() { beside = do() })
+		if left := work.Wait(t.Context()); len(left) > 0 {
+			t.Fatal(left)
+		}
+	}, func(string) { got = append(got, beside) }); n != 6 {
+		t.Errorf("%d queries are counted, want the 3 of the request and the 3 beside it", n)
+	}
+	all := []bool{true, true, true}
+	if want := [][]bool{all, all, all, {false, true, true}, {true, false, true}, {true, true, false}}; !slices.EqualFunc(got, want, slices.Equal) {
+		t.Errorf("beside the request it is answered %v, want %v", got, want)
+	}
+}
+
 func TestADatabaseGoesBackToWhatItWas(t *testing.T) {
 	t.Parallel()
 	db, err := sql.Open("sqlite", NewFile(t)+"&_pragma=foreign_keys(1)")

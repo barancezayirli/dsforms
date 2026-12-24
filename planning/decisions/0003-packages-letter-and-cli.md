@@ -14,3 +14,7 @@ Each email is put together where it is sent, so four places would each need the 
 ## What follows
 - `AGENTS.md` §3 names both packages, in the task that makes them.
 - Later phases add a subject as its own file or package, not inside a large one.
+
+## Since then
+
+- 2026-12-24, phase 2: `letter` imports `sender`, itself a leaf, for the rules about names and addresses; `cli` imports more than the four above, since it runs the commands of the hosted service too. `AGENTS.md` §3 has the list as it is.

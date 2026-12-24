@@ -16,3 +16,7 @@ Accounts, plans and the opening of many databases are subjects of their own. Ins
 
 ## What follows
 - `AGENTS.md` §3 names each package, in the task that makes it.
+
+## Since then
+
+- 2026-12-24, phase 2: `internal/roles` came with it: a leaf with the table of what an owner, an admin and a member may do.
