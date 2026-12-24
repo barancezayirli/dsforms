@@ -156,7 +156,7 @@ func TestAChangeAndItsNoteAreOneWrite(t *testing.T) { // ORG-AC20, E4
 		"more of a plan":          func() error { return second(w.SetPlan(big, service.PlanChange{Change: planForms(77)})) },
 	} {
 		for _, op := range []string{"INSERT", "UPDATE", "DELETE"} {
-			_, err := w.DB().Exec("CREATE TRIGGER zz_" + op + " BEFORE " + op + " ON to_look_at BEGIN SELECT RAISE(ABORT, 'zz-no-note'); END")
+			_, err := w.DB().Exec("CREATE TRIGGER IF NOT EXISTS zz_" + op + " BEFORE " + op + " ON to_look_at BEGIN SELECT RAISE(ABORT, 'zz-no-note'); END")
 			w.must(err)
 		}
 		if err := do(); err == nil {
