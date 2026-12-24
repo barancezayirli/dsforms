@@ -2,6 +2,7 @@ package handler
 
 import (
 	"net/http"
+	"sync"
 
 	"github.com/barancezayirli/formward/internal/auth"
 	"github.com/barancezayirli/formward/internal/store"
@@ -11,21 +12,27 @@ import (
 // is in some of those reasons, so each mark is asked whose it is on the way.
 
 // reasoned is a store that has the reasons of a message. A page whose store has it reads
-// them by Base.reasons and in no other way (TestTheReasonsOfAMessageAreReadInOnePlace).
+// them by Base.reasonsOf and in no other way (TestTheReasonsOfAMessageAreReadInOnePlace).
 type reasoned interface {
 	SubmissionSignals(submissionID string) ([]store.SpamSignal, error)
 }
 
-// reasons are those of one message as whoever sent r may read them.
-func (b *Base) reasons(r *http.Request, from reasoned, id string) ([]store.SpamSignal, error) {
-	signals, err := from.SubmissionSignals(id)
-	if err != nil || b.Marks == nil {
-		return signals, err
+// reasonsOf reads the reasons of messages as whoever sent r may read them. Whose marks they
+// may read is the same for every message, and is asked once, however many are read.
+func (b *Base) reasonsOf(r *http.Request, from reasoned) func(id string) ([]store.SpamSignal, error) {
+	marks := sync.OnceValues(func() (store.Marks, error) {
+		user, _ := auth.UserFromContext(r.Context())
+		return b.Marks(user.ID)
+	})
+	return func(id string) ([]store.SpamSignal, error) {
+		signals, err := from.SubmissionSignals(id)
+		if err != nil || b.Marks == nil {
+			return signals, err
+		}
+		of, err := marks()
+		if err != nil {
+			return nil, err
+		}
+		return store.MarksFor(signals, of), nil
 	}
-	user, _ := auth.UserFromContext(r.Context())
-	of, err := b.Marks(user.ID)
-	if err != nil {
-		return nil, err
-	}
-	return store.MarksFor(signals, of), nil
 }

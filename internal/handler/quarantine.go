@@ -331,10 +331,11 @@ func (h *QuarantineHandler) Page(w http.ResponseWriter, r *http.Request) {
 	}
 
 	names, namesFailed := h.formNames()
+	reasons := h.reasonsOf(r, h.Store)
 	signalsFailed := false
 	rows := make([]heldRow, 0, len(held))
 	for _, sub := range held {
-		row := h.row(r, sub, names)
+		row := h.row(reasons, sub, names)
 		signalsFailed = signalsFailed || row.SignalsFailed
 		rows = append(rows, row)
 	}
@@ -382,7 +383,7 @@ func (h *QuarantineHandler) Page(w http.ResponseWriter, r *http.Request) {
 			h.broke(w, fmt.Errorf("quarantine: get %s: %w", wanted, err))
 			return
 		default:
-			row := h.row(r, sub, names)
+			row := h.row(reasons, sub, names)
 			signalsFailed = signalsFailed || row.SignalsFailed
 			selected = &row
 		}
@@ -494,9 +495,9 @@ func (h *QuarantineHandler) Page(w http.ResponseWriter, r *http.Request) {
 	h.Render(w, "quarantine.html", data)
 }
 
-// row is a held message as whoever sent r is shown it.
-func (h *QuarantineHandler) row(r *http.Request, sub store.Submission, names map[string]string) heldRow {
-	signals, err := h.reasons(r, h.Store, sub.ID)
+// row is a held message with its reasons, as reasons reads them for whoever asks.
+func (h *QuarantineHandler) row(reasons func(id string) ([]store.SpamSignal, error), sub store.Submission, names map[string]string) heldRow {
+	signals, err := reasons(sub.ID)
 	if err != nil {
 		// Rendering a hold with no stated reason reads as "the filter is
 		// arbitrary" — the exact impression this queue exists to prevent —
