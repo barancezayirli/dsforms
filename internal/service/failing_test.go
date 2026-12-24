@@ -208,10 +208,14 @@ func writing() map[string]dbfail.Method[*filled] {
 		"DeleteUser":   func(f *filled) error { return f.DeleteUser(f.omar.ID) },
 		"EndException": func(f *filled) error { return f.EndException(f.id) },
 		"CopyTally":    func(f *filled) error { return f.CopyTally(f.id, "2027-03", service.Tally{Accepted: 9, Held: 9}) },
-		"RoundDone":    func(f *filled) error { return f.RoundDone(noon.Add(time.Hour)) },
-		"LookedAt":     func(f *filled) error { return f.LookedAt(f.look) },
-		"MailDue":      func(f *filled) error { return f.MailDue(f.id, noon.Add(-time.Hour)) },
-		"MailSent":     func(f *filled) error { return f.MailSent(f.mail) },
+		"CopyTallies": func(f *filled) error {
+			of := service.MonthOf{Organization: f.id, Month: "2027-03"}
+			return f.CopyTallies(map[service.MonthOf]service.Tally{of: {Accepted: 9, Held: 9}})[f.id]
+		},
+		"RoundDone": func(f *filled) error { return f.RoundDone(noon.Add(time.Hour)) },
+		"LookedAt":  func(f *filled) error { return f.LookedAt(f.look) },
+		"MailDue":   func(f *filled) error { return f.MailDue(f.id, noon.Add(-time.Hour)) },
+		"MailSent":  func(f *filled) error { return f.MailSent(f.mail) },
 		"NoteLimit": func(f *filled) error {
 			return f.NoteLimit(service.LimitEmail{Organization: f.id, Month: "2027-03", Kind: service.OverLimit, Limit: 9}, []string{f.ada.ID}, false)
 		},

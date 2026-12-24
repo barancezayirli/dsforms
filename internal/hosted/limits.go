@@ -152,6 +152,15 @@ func (l *Limits) tally(month string) (service.Tally, error) {
 	return service.Tally{Accepted: t.Accepted, Held: t.Held}, err
 }
 
+// readInto reads the tally of a month and puts it with those that are still to be written.
+func (l *Limits) readInto(read map[service.MonthOf]service.Tally, month string) error {
+	t, err := l.tally(month)
+	if err == nil {
+		read[service.MonthOf{Organization: l.id, Month: month}] = t
+	}
+	return err
+}
+
 // copyTally copies the organization's own tally of a month to the main database, and returns
 // when that is done.
 func (l *Limits) copyTally(month string) error {

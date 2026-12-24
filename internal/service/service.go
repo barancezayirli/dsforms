@@ -60,7 +60,7 @@ type Main struct {
 	// What is noted beside a request is gathered for the whole service and written by one
 	// write at a time: the organization each person used last, and the tallies.
 	lastUses underway.Gathered[string, string]
-	tallies  underway.Gathered[monthOf, Tally]
+	tallies  underway.Gathered[MonthOf, Tally]
 }
 
 // mainID is what the main database carries in PRAGMA application_id. An install's file

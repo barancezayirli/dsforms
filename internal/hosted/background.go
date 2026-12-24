@@ -67,6 +67,8 @@ const (
 	// taken back: one that is being made keeps its own.
 	addressAfter = time.Hour
 	usualAtOnce  = 10
+	// talliesAtOnce is how many tallies a round reads before it writes them.
+	talliesAtOnce = 100
 	// A round deletes only when the one before it is at least this long ago and at most
 	// that long, or there was none: otherwise the clock may have jumped, and everything
 	// would look old.
@@ -217,12 +219,26 @@ func (b *Background) Round(ctx context.Context) {
 	deletes := err == nil && (last.IsZero() || began.Sub(last) >= deleteAfter && began.Sub(last) <= deleteWithin)
 	sum := new(night)
 	var told sync.WaitGroup
+	// The tallies of many organizations are written at once: visitors wait for the same turn
+	// to write, and two of each organization would hold up the round behind them.
+	read, uncopied := map[service.MonthOf]service.Tally{}, map[string]bool{}
+	copies := func() {
+		for id, err := range b.o.Main.CopyTallies(read) {
+			uncopied[id] = true
+			log.Printf("night: organization %s: %v", id, err)
+		}
+		clear(read)
+	}
 	err = b.o.Orgs.Each(ctx, func(o *orgs.Org) error {
 		sum.organizations++
-		tells, err := b.night(ctx, o, deletes, sum)
+		tells, err := b.night(ctx, o, deletes, sum, read)
+		if len(read) >= talliesAtOnce {
+			copies()
+		}
 		// Said here, as it happens, and once.
 		if err != nil && ctx.Err() == nil {
 			sum.failed++
+			delete(uncopied, o.ID) // counted here
 			log.Printf("night: organization %s: %v", o.ID, err)
 		}
 		id := o.ID
@@ -246,6 +262,8 @@ func (b *Background) Round(ctx context.Context) {
 		}
 		return nil
 	})
+	copies() // also what was read before a stop
+	sum.failed += len(uncopied)
 	// What is left are those that could not be opened, each named by its id.
 	if unopened, each := err.(interface{ Unwrap() []error }); each {
 		for _, one := range unopened.Unwrap() {
@@ -314,14 +332,14 @@ func (f *failures) err() error {
 // night is the round of one organization, but for what it has to tell, and says whether it
 // got so far that this may be told. The order matters: what has room is let in right before
 // anything is deleted.
-func (b *Background) night(ctx context.Context, o *orgs.Org, deletes bool, sum *night) (tells bool, err error) {
+func (b *Background) night(ctx context.Context, o *orgs.Org, deletes bool, sum *night, read map[service.MonthOf]service.Tally) (tells bool, err error) {
 	limits := NewLimits(b.o.Main, o.ID, o.Store, o.Work, b.o.Now)
 	now := b.now()
 	var f failures
 	if !f.try("", func() error {
 		// This month and the last.
 		for _, month := range []string{plan.Month(now.AddDate(0, 0, -now.Day())), plan.Month(now)} {
-			if err := limits.copyTally(month); err != nil {
+			if err := limits.readInto(read, month); err != nil {
 				return fmt.Errorf("copy the count of %s: %w", month, err)
 			}
 		}
@@ -329,7 +347,7 @@ func (b *Background) night(ctx context.Context, o *orgs.Org, deletes bool, sum *
 			return fmt.Errorf("addresses: %w", err)
 		}
 		// Where the plan can't be read nothing is let in and nothing is deleted.
-		n, err := b.letIn(ctx, limits)
+		n, err := b.letIn(ctx, limits, func(month string) error { return limits.readInto(read, month) })
 		sum.letIn += n
 		if err != nil {
 			return fmt.Errorf("let in what waits: %w", err)
@@ -405,9 +423,9 @@ func (b *Background) takeBack(o *orgs.Org) error {
 	return nil
 }
 
-// letIn lets in what has room, a piece at a time, copies the months it counted in, and says
-// how many went in. Each piece goes by what is in force right before it.
-func (b *Background) letIn(ctx context.Context, limits *Limits) (n int, err error) {
+// letIn lets in what has room, a piece at a time, has counted copy the months it counted in,
+// and says how many went in. Each piece goes by what is in force right before it.
+func (b *Background) letIn(ctx context.Context, limits *Limits, counted func(month string) error) (n int, err error) {
 	months := map[string]bool{}
 	for ctx.Err() == nil {
 		may, err := b.o.Main.InForce(limits.id)
@@ -428,7 +446,7 @@ func (b *Background) letIn(ctx context.Context, limits *Limits) (n int, err erro
 		}
 	}
 	for month := range months {
-		if err := limits.copyTally(month); err != nil {
+		if err := counted(month); err != nil {
 			return n, fmt.Errorf("copy the count of %s: %w", month, err)
 		}
 	}
@@ -590,7 +608,8 @@ func (b *Background) LookAtChanges(ctx context.Context) {
 		}
 		err := b.o.Orgs.UseBehind(ctx, look.Organization, func(o *orgs.Org) error {
 			return safe.Error(func() error {
-				_, err := b.letIn(ctx, NewLimits(b.o.Main, o.ID, o.Store, o.Work, b.o.Now))
+				limits := NewLimits(b.o.Main, o.ID, o.Store, o.Work, b.o.Now)
+				_, err := b.letIn(ctx, limits, limits.copyTally)
 				return err
 			})
 		})

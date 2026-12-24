@@ -36,24 +36,50 @@ func copyTally(to dbconn.ExecQuerier, organization, month string, t Tally) error
 	return nil
 }
 
-// monthOf is one month of one organization.
-type monthOf struct{ organization, month string }
+// MonthOf is one month of one organization.
+type MonthOf struct{ Organization, Month string }
+
+// CopyTallies is CopyTally of many in one write, for whoever has read them one after another and
+// waits until they are written: the round of a night. One that can't be written keeps no other
+// out. The answer has why, by organization, and is empty when all are written.
+func (m *Main) CopyTallies(all map[MonthOf]Tally) (failed map[string]error) {
+	return m.copyTallies(func() map[MonthOf]Tally { return all })
+}
+
+// copyTallies writes what take gives, which is asked once the turn to write is there.
+func (m *Main) copyTallies(take func() map[MonthOf]Tally) (failed map[string]error) {
+	failed = map[string]error{}
+	fails := func(of MonthOf, err error) {
+		failed[of.Organization] = errors.Join(failed[of.Organization], fmt.Errorf("copy the count of %s: %w", of.Month, err))
+	}
+	var all map[MonthOf]Tally
+	err := m.write(func(tx *sql.Tx) error {
+		all = take()
+		for of, t := range all {
+			if err := copyTally(tx, of.Organization, of.Month, t); err != nil {
+				fails(of, err)
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		if all == nil {
+			all = take() // the turn did not come: these are lost, and said
+		}
+		for of := range all {
+			fails(of, err)
+		}
+	}
+	return failed
+}
 
 // CopyTallyLater is CopyTally without holding anything up: one write has the newest tally of
 // every organization that asked by the time its turn comes, and one that can't be written, which
 // the log names, keeps no other out. A stop waits for it (Work).
 func (m *Main) CopyTallyLater(organization, month string, t Tally) {
-	m.tallies.Later(m.Work, "count", monthOf{organization, month}, t, func(take func() map[monthOf]Tally) {
-		err := m.write(func(tx *sql.Tx) error {
-			for of, t := range take() {
-				if err := copyTally(tx, of.organization, of.month, t); err != nil {
-					log.Printf("organization %s: copy the count of %s: %v", of.organization, of.month, err)
-				}
-			}
-			return nil
-		})
-		if err != nil {
-			log.Printf("copying the counts of the organizations: %v", err)
+	m.tallies.Later(m.Work, "count", MonthOf{organization, month}, t, func(take func() map[MonthOf]Tally) {
+		for organization, err := range m.copyTallies(take) {
+			log.Printf("organization %s: %v", organization, err)
 		}
 	})
 }
