@@ -528,6 +528,7 @@ func TestAnInviteSaysNothingOfAnAccount(t *testing.T) { // ORG-AC34, ORG-AC11
 	h.sendsNoMore(h.box)
 	q, asked := dbfail.Watch(t, h.main.DB()), map[string]int{}
 	invites := func(h *hosted, email string) []answer {
+		h.settled() // what the page before noted is not counted here
 		before := q.Asked()
 		first := ben.post(ben.root+"/admin/members/invite", url.Values{"email": {email}, "role": {"member"}})
 		h.settled()
