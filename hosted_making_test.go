@@ -362,7 +362,7 @@ func TestTheLastPlaceOnTwoPages(t *testing.T) { // ORG-AC18, E5
 			done++
 			continue
 		}
-		if page := who[n].lands(a); a.status >= 500 || !strings.Contains(page.words, "You use 2 of 2 forms") {
+		if page := who[n].lands(a); a.status >= 500 || !strings.Contains(page.words, []string{"You use", "uses"}[n]+" 2 of 2 forms") { // Ada owns it, Mia does not
 			t.Errorf("E5 the one that came second is answered %d, to %q, and the page says %q", a.status, a.to, mainOf(page).words)
 		}
 	}

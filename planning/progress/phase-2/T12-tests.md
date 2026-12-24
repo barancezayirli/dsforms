@@ -21,6 +21,7 @@ Green today, each seen to fail on a broken line: TestAnInstallHasNoPlan, TestNoE
 - What a template says on the service alone goes into `ofThePlan.partsOf` (`e2e/support/hosted.ts`), and what no browser comes to into `unseen` of `e2e/plan.spec.ts`, with why: agents or email switched off for all is such a state.
 - `organizations.spec.ts` sees "No place is free for another one." in the box of today; `members.go` says it a second time, which is then seen by nobody. Give that place the box too.
 - An over-full row differs by more than its colour: the number is bold, as drawn. `Tests: T12` compares the colours in both looks.
+- `Exceptions` hands out the reason, which only the commands may read (`layout_test.go`): the page needs a reader of the last day alone.
 - Not run here: `T2-same.go 4bc36a6 HEAD`, and the coverage of each package on the real build.
 
 ## Settled, unless the owner says otherwise
