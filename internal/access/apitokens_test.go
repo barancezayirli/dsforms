@@ -139,6 +139,26 @@ func TestGetAPITokenRejectsAnExpiredToken(t *testing.T) {
 	}
 }
 
+// TestATokenEndsAtItsTime, and not a moment after: "ends now" has ended. One without a time
+// is in TestGetAPITokenAcceptsANeverExpiringToken.
+func TestATokenEndsAtItsTime(t *testing.T) { // T15-AC2
+	t.Parallel()
+	s := mustNew(t)
+	u := admin(t, s)
+	for when, want := range map[string]error{"+1 minute": nil, "+0 seconds": ErrNotFound, "-1 second": ErrNotFound} {
+		raw, made, err := s.CreateAPIToken(u.ID, when, []string{"read"}, nil, time.Hour)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := s.conn().Exec("UPDATE api_tokens SET expires_at = datetime('now', ?) WHERE id = ?", when, made.ID); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := s.GetAPIToken(raw); !errors.Is(err, want) {
+			t.Errorf("T15-AC2 a token that ends at %s from now: %v, want %v", when, err, want)
+		}
+	}
+}
+
 // TestGetAPITokenRejectsAnUnknownToken pins the miss, so a lookup that silently
 // returned the first row would be caught.
 func TestGetAPITokenRejectsAnUnknownToken(t *testing.T) {

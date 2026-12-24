@@ -46,7 +46,8 @@ func (c command) backup(args []string) int {
 	if err := os.MkdirAll(backupDir, 0755); err != nil {
 		return c.fail("Error creating backup directory: %v", err)
 	}
-	c.removeOldUnfinished(backupDir)
+	// The copies that commands which were stopped left there.
+	c.removeOld(backupDir, unfinishedName, 0, backup.Abandoned)
 
 	if err := rename(exportPath, destPath); err != nil {
 		// If rename fails (cross-device), copy
@@ -63,18 +64,6 @@ func (c command) backup(args []string) int {
 // number of its process, then the name of a backup, which has its time and
 // nothing else.
 var unfinishedName = regexp.MustCompile(`^\.unfinished-[0-9]+-dsforms-backup-[0-9]{4}-[0-9]{2}-[0-9]{2}-[0-9]{6}\.db$`)
-
-// removeOldUnfinished removes the copies that commands which were stopped left
-// behind. What cannot be removed is said, and does not stop the backup.
-func (c command) removeOldUnfinished(dir string) {
-	failed, err := backup.RemoveOld(dir, unfinishedName, 0)
-	if err != nil {
-		fmt.Fprintf(c.errOut, "Warning: cannot look for unfinished copies in %s: %v\n", dir, err)
-	}
-	for _, err := range failed {
-		fmt.Fprintf(c.errOut, "Warning: cannot remove an unfinished copy: %v\n", err)
-	}
-}
 
 // copyWhole copies from to to, which gets its name only once all of it is on the
 // disk: a script takes any file with a backup's name for a whole one.

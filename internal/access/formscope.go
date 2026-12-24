@@ -2,6 +2,8 @@ package access
 
 import (
 	"strings"
+
+	"github.com/barancezayirli/formward/internal/dbconn"
 )
 
 // FormScope bounds a query to a set of forms.
@@ -92,11 +94,7 @@ func (f FormScope) Clause(col string) (string, []any) {
 	if len(f.ids) == 0 {
 		return " AND 1 = 0", nil
 	}
-	args := make([]any, 0, len(f.ids))
-	for _, id := range f.ids {
-		args = append(args, id)
-	}
-	return " AND " + col + " IN (?" + strings.Repeat(",?", len(f.ids)-1) + ")", args
+	return " AND " + col + dbconn.InList, []any{dbconn.List(f.ids)}
 }
 
 // String renders the scope for a log line or a listing.

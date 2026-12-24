@@ -1,5 +1,5 @@
 import { existsSync } from 'node:fs';
-import { until } from '../harness.ts';
+import { until } from '../until.ts';
 import { expect, test } from '../test.ts';
 import { record } from './record.ts';
 

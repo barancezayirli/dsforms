@@ -13,19 +13,18 @@ import (
 	"time"
 
 	"github.com/barancezayirli/formward/internal/letter"
-	"github.com/barancezayirli/formward/internal/mail"
 	"github.com/barancezayirli/formward/internal/store"
 	"github.com/barancezayirli/formward/internal/underway"
 	"github.com/go-chi/chi/v5"
 )
 
-func setupWaitlistSubmit(t *testing.T) (*store.Store, *mail.MockMailer, *chi.Mux) {
+func setupWaitlistSubmit(t *testing.T) (*store.Store, *mockMailer, *chi.Mux) {
 	t.Helper()
 	s, err := store.New(":memory:")
 	if err != nil {
 		t.Fatalf("store.New error: %v", err)
 	}
-	m := mail.NewMockMailer()
+	m := newMockMailer()
 	h := &WaitlistSubmitHandler{Limits: NoLimits{}, Store: s, Mailer: m, BaseURL: "https://example.com"}
 	r := chi.NewRouter()
 	r.Post("/w/{waitlistID}", h.Handle)
@@ -105,11 +104,11 @@ func TestWaitlistSubmitJSONSuccess(t *testing.T) {
 	if n != 1 {
 		t.Errorf("entries = %d, want 1", n)
 	}
-	if !m.Wait(time.Second) || m.SendMailCount() != 1 {
-		t.Errorf("expected one confirmation email, got %d", m.SendMailCount())
+	if !m.Wait(time.Second) || m.letterCount() != 1 {
+		t.Errorf("expected one confirmation email, got %d", m.letterCount())
 	}
-	if m.SentMails[0].To != "a@x.com" || !strings.Contains(typedOut(m.SentMails[0].Letter), "#1") {
-		t.Errorf("confirmation mail = %+v, want To a@x.com body with #1", m.SentMails[0])
+	if m.letters[0].To != "a@x.com" || !strings.Contains(typedOut(m.letters[0].Letter), "#1") {
+		t.Errorf("confirmation mail = %+v, want To a@x.com body with #1", m.letters[0])
 	}
 }
 
@@ -127,8 +126,8 @@ func TestWaitlistSubmitDuplicateNoSecondEmail(t *testing.T) {
 	if !resp.AlreadyJoined || resp.Position != 1 {
 		t.Errorf("resp = %+v, want alreadyJoined/pos1", resp)
 	}
-	if m.SendMailCount() != 1 {
-		t.Errorf("SendMailCount = %d, want 1 (no email on duplicate)", m.SendMailCount())
+	if m.letterCount() != 1 {
+		t.Errorf("letterCount = %d, want 1 (no email on duplicate)", m.letterCount())
 	}
 }
 
@@ -159,7 +158,7 @@ func TestJoiningAgainInOtherCapitalsIsJoiningAgain(t *testing.T) { // L2
 			t.Fatalf("still sending after a minute: %v", left)
 		}
 		var to []string
-		for _, sent := range m.SentMails {
+		for _, sent := range m.letters {
 			to = append(to, sent.To)
 		}
 		slices.Sort(to)

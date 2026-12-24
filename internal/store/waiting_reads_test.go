@@ -65,7 +65,7 @@ var tellsOfHidden = map[string]string{
 func (w *world) answers(t *testing.T) map[string]string {
 	t.Helper()
 	out := map[string]string{}
-	for name, ask := range reads() {
+	for name, ask := range reads(access.AllForms()) {
 		got, err := ask(w)
 		if err != nil {
 			t.Fatalf("%s: %v", name, err)
@@ -393,7 +393,7 @@ func TestWhatCanNotBeReadCouldBeAnything(t *testing.T) { // ORG-AC19, ORG-AC21, 
 	kept := dbfail.Keep(t, w.DB())
 	const id = "unread7"
 	none := Allow(b.now, 0, 0, 14)
-	// One has the words that reads() searches for, and the other has not.
+	// One has the words that reads searches for, and the other has not.
 	one := Submission{ID: id, FormID: "f1", RawData: `{"email":"ada@one.example","message":"a price list"}`, IP: "198.51.100.1", CreatedAt: b.now, RuleID: w.rule}
 	two := Submission{ID: id, FormID: "f1", RawData: `{"phone":"555 0100","sub":"hi","more":"buy it now, and again"}`, IP: "198.51.100.2", CreatedAt: b.now, RuleID: other.ID}
 	why := func(field, match string) []SpamSignal {

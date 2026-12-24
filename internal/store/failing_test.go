@@ -103,9 +103,8 @@ func (w *world) someOwed(t *testing.T) {
 	}
 }
 
-// reads is every method that only reads, and what it answers.
-func reads() map[string]func(w *world) (any, error) {
-	all := access.AllForms()
+// reads is every method that only reads, and what it answers whoever may see some forms.
+func reads(all access.FormScope) map[string]func(w *world) (any, error) {
 	return map[string]func(w *world) (any, error){
 		"SubmissionsPerDay":        func(w *world) (any, error) { return w.SubmissionsPerDay(7, all) },
 		"SubmissionsPerFormPerDay": func(w *world) (any, error) { return w.SubmissionsPerFormPerDay(7) },
@@ -126,7 +125,6 @@ func reads() map[string]func(w *world) (any, error) {
 		"ListFilterRules":          func(w *world) (any, error) { return w.ListFilterRules() },
 		"GetForm":                  func(w *world) (any, error) { return w.GetForm("f1") },
 		"ListForms":                func(w *world) (any, error) { return w.ListForms(all) },
-		"FormsTelling":             func(w *world) (any, error) { return w.FormsTelling("ada@example.com") },
 		"FormsTellingAny":          func(w *world) (any, error) { return w.FormsTellingAny([]string{"ada@example.com"}) },
 		"Forms":                    func(w *world) (any, error) { return w.Forms(all) },
 		"NewestHeld":               func(w *world) (any, error) { return w.NewestHeld() },
@@ -236,7 +234,7 @@ func methods() map[string]dbfail.Method[*world] {
 		"HoldByHand, of one that is held":      {Ask: func(w *world) error { return second(w.HoldByHand("h1", "ada", roomy())) }, Writes: true, Says: ErrNotFound},
 		"HoldByHand, of one that is gone":      {Ask: func(w *world) error { return second(w.HoldByHand("gone", "ada", roomy())) }, Writes: true, Says: ErrSubmissionGone},
 	}
-	for name, ask := range reads() {
+	for name, ask := range reads(access.AllForms()) {
 		out[name] = dbfail.Method[*world]{Ask: func(w *world) error { return second(ask(w)) }}
 	}
 	for name, ask := range writes {

@@ -50,7 +50,7 @@ func cutOff(t *testing.T, all ...string) {
 						f.allows(0, 5)
 						want = append(want, welcomed("s1")...)
 					}
-					const cuts = store.SendTries // as many as would give it up
+					const cuts = triedAtMost // as many as would give it up
 					var cut atomic.Int32
 					var r *running
 					f.answers(func(line string) error {

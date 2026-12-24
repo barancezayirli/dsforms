@@ -3,7 +3,6 @@ package dbconn
 import (
 	"context"
 	"database/sql"
-	"errors"
 	"fmt"
 	"log"
 )
@@ -39,11 +38,7 @@ func (d *DB) Attached(address string, do func(tx *sql.Tx) error) (err error) {
 	if err != nil {
 		return why(err)
 	}
-	defer func() {
-		if undo := tx.Rollback(); undo != nil && !errors.Is(undo, sql.ErrTxDone) {
-			log.Printf("rollback: %v", undo)
-		}
-	}()
+	defer Undo(tx, "with a second database")
 	if err := do(tx); err != nil {
 		return err
 	}

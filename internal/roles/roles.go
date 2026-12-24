@@ -17,6 +17,9 @@ const (
 	Member Role = "member"
 )
 
+// All is every role, the owner first.
+var All = []Role{Owner, Admin, Member}
+
 // Action is one thing that somebody may do or not.
 type Action string
 

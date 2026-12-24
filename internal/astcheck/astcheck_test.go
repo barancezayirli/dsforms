@@ -101,6 +101,36 @@ func TestFoldersAndStrings(t *testing.T) {
 	}
 }
 
+func TestANameThatThePackageHasNoMoreIsFound(t *testing.T) {
+	t.Parallel()
+	root := t.TempDir()
+	for name, src := range map[string]string{
+		"in/a.go": `package in
+type Kept struct{ field int }
+type Asks interface{ Asked(given int) (answer int) }
+func Alone() { inside := 1; _ = inside }
+func (k Kept) method() {}
+const One, Two = 1, 2
+var held func(told string)
+`,
+		"in/a_test.go": "package in\nfunc OfATest() {}\n",
+	} {
+		path := filepath.Join(root, name)
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(src), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	const in = module + "in."
+	there := []string{in + "Kept", in + "field", in + "Asks", in + "Asked", in + "Alone", in + "method", in + "Two", in + "held"}
+	gone := []string{in + "alone", in + "Gone", in + "inside", in + "given", in + "answer", in + "told", in + "OfATest", module + "moved.Kept"}
+	if got := undeclared(t, root, append(there, gone...)); !slices.Equal(got, gone) {
+		t.Errorf("these are called gone: %q, want %q", got, gone)
+	}
+}
+
 func TestConstantsAreThoseOfOneType(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()

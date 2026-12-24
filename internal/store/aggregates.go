@@ -142,7 +142,9 @@ func (s *Store) PerFormStats(forms access.FormScope) ([]FormStats, error) {
 	// absent entirely rather than present with zeroes — which would disclose
 	// both that it exists and what it is called.
 	scopeClause, scopeArgs := forms.Clause("f.id")
-	rows, err := s.conn().Query(`
+	out, err := dbconn.All(s.conn(), func(row dbconn.RowScanner) (fs FormStats, err error) {
+		return fs, row.Scan(&fs.FormID, &fs.Name, &fs.Received, &fs.Held, &fs.Unread, &fs.Read)
+	}, `
 		SELECT f.id, f.name,
 		       COUNT(CASE WHEN s.is_held = 0 THEN 1 END),
 		       COUNT(CASE WHEN s.is_held = 1 THEN 1 END),
@@ -156,19 +158,6 @@ func (s *Store) PerFormStats(forms access.FormScope) ([]FormStats, error) {
 	if err != nil {
 		return nil, fmt.Errorf("per form stats: %w", err)
 	}
-	defer rows.Close()
-
-	var out []FormStats
-	for rows.Next() {
-		var fs FormStats
-		if err := rows.Scan(&fs.FormID, &fs.Name, &fs.Received, &fs.Held, &fs.Unread, &fs.Read); err != nil {
-			return nil, fmt.Errorf("per form stats: %w", err)
-		}
-		out = append(out, fs)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, fmt.Errorf("per form stats: %w", err)
-	}
 	return out, nil
 }
 
@@ -180,7 +169,10 @@ type RecentSubmission struct {
 
 // RecentSubmissions returns the newest accepted submissions across every form.
 func (s *Store) RecentSubmissions(n int) ([]RecentSubmission, error) {
-	rows, err := s.conn().Query(`
+	out, err := dbconn.All(s.conn(), func(row dbconn.RowScanner) (r RecentSubmission, err error) {
+		r.Submission, r.FormName, err = scanHeldWithFormName(row)
+		return r, err
+	}, `
 		SELECT `+heldColumnsWithFormName("s")+`
 		FROM submissions s
 		JOIN forms f ON f.id = s.form_id
@@ -188,20 +180,6 @@ func (s *Store) RecentSubmissions(n int) ([]RecentSubmission, error) {
 		ORDER BY s.created_at DESC, s.id
 		LIMIT ?`, n)
 	if err != nil {
-		return nil, fmt.Errorf("recent submissions: %w", err)
-	}
-	defer rows.Close()
-
-	var out []RecentSubmission
-	for rows.Next() {
-		sub, formName, err := scanHeldWithFormName(rows)
-		if err != nil {
-			return nil, fmt.Errorf("recent submissions: %w", err)
-		}
-		rs := RecentSubmission{Submission: sub, FormName: formName}
-		out = append(out, rs)
-	}
-	if err := rows.Err(); err != nil {
 		return nil, fmt.Errorf("recent submissions: %w", err)
 	}
 	return out, nil
@@ -225,7 +203,9 @@ func (s *Store) TopSpamSignals(days int, forms access.FormScope) ([]SignalTally,
 	// has to reach it by way of the submission it belongs to.
 	scopeClause, scopeArgs := forms.Clause("s.form_id")
 	args := append([]any{dbconn.Timestamp(start)}, scopeArgs...)
-	rows, err := s.conn().Query(`
+	out, err := dbconn.All(s.conn(), func(row dbconn.RowScanner) (t SignalTally, err error) {
+		return t, row.Scan(&t.Check, &t.Hits, &t.Weight)
+	}, `
 		SELECT g.rule, COUNT(*), MAX(g.weight)
 		FROM spam_signals g
 		JOIN submissions s ON s.id = g.submission_id
@@ -233,19 +213,6 @@ func (s *Store) TopSpamSignals(days int, forms access.FormScope) ([]SignalTally,
 		GROUP BY g.rule
 		ORDER BY 2 DESC`, args...)
 	if err != nil {
-		return nil, fmt.Errorf("top spam signals: %w", err)
-	}
-	defer rows.Close()
-
-	var out []SignalTally
-	for rows.Next() {
-		var t SignalTally
-		if err := rows.Scan(&t.Check, &t.Hits, &t.Weight); err != nil {
-			return nil, fmt.Errorf("top spam signals: %w", err)
-		}
-		out = append(out, t)
-	}
-	if err := rows.Err(); err != nil {
 		return nil, fmt.Errorf("top spam signals: %w", err)
 	}
 	return out, nil

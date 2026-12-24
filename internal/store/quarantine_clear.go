@@ -1,6 +1,7 @@
 package store
 
 import (
+	"database/sql"
 	"errors"
 	"fmt"
 	"time"
@@ -53,15 +54,7 @@ func (f HeldFilter) where() (string, []any) {
 // deleteHeldWhere deletes everything f selects on q and reports how many went.
 func deleteHeldWhere(q dbconn.ExecQuerier, f HeldFilter) (int, error) {
 	where, args := f.where()
-	res, err := q.Exec("DELETE FROM submissions"+where, args...)
-	if err != nil {
-		return 0, err
-	}
-	n, err := res.RowsAffected()
-	if err != nil {
-		return 0, err
-	}
-	return int(n), nil
+	return dbconn.Changed(q.Exec("DELETE FROM submissions"+where, args...))
 }
 
 // CountMismatchError is ClearHeld refusing: the quarantine does not hold the
@@ -140,31 +133,28 @@ func (s *Store) ClearHeld(f HeldFilter, expected int) (int, error) {
 
 // clearHeld deletes what f selects when agreed allows the number there is.
 func (s *Store) clearHeld(f HeldFilter, agreed func(q dbconn.ExecQuerier, actual int) error) (int, error) {
-	tx, err := s.conn().Begin()
+	var n int
+	err := dbconn.Write(s.conn(), "clear held", func(tx *sql.Tx) error {
+		actual, err := countHeldWhere(tx, f)
+		if err != nil {
+			return fmt.Errorf("clear held: count: %w", err)
+		}
+		if err := agreed(tx, actual); err != nil {
+			return err
+		}
+		if n, err = deleteHeldWhere(tx, f); err != nil {
+			return fmt.Errorf("clear held: delete: %w", err)
+		}
+		// The transaction holds the write lock from BEGIN, so these cannot differ.
+		// That rests on one DSN flag (_txlock=immediate); if it is ever lost, this
+		// refuses and rolls back rather than deleting a number nobody agreed to.
+		if n != actual {
+			return fmt.Errorf("clear held: counted %d but deleted %d; nothing was committed", actual, n)
+		}
+		return nil
+	})
 	if err != nil {
-		return 0, fmt.Errorf("clear held: begin: %w", err)
-	}
-	defer tx.Rollback() //nolint:errcheck // no-op once Commit succeeds
-
-	actual, err := countHeldWhere(tx, f)
-	if err != nil {
-		return 0, fmt.Errorf("clear held: count: %w", err)
-	}
-	if err := agreed(tx, actual); err != nil {
 		return 0, err
-	}
-	n, err := deleteHeldWhere(tx, f)
-	if err != nil {
-		return 0, fmt.Errorf("clear held: delete: %w", err)
-	}
-	// The transaction holds the write lock from BEGIN, so these cannot differ.
-	// That rests on one DSN flag (_txlock=immediate); if it is ever lost, this
-	// refuses and rolls back rather than deleting a number nobody agreed to.
-	if n != actual {
-		return 0, fmt.Errorf("clear held: counted %d but deleted %d; nothing was committed", actual, n)
-	}
-	if err := tx.Commit(); err != nil {
-		return 0, fmt.Errorf("clear held: commit: %w", err)
 	}
 	return n, nil
 }

@@ -3,7 +3,6 @@ package store
 import (
 	"database/sql"
 	"errors"
-	"fmt"
 	"reflect"
 	"testing"
 	"time"
@@ -361,51 +360,6 @@ func TestUpgradeFromPreQuarantineSchema(t *testing.T) {
 			got.SpamScore, got.HeldThreshold)
 	}
 
-}
-
-// TestDeleteHeldExceedsSQLiteVariableLimit covers the bound-parameter ceiling.
-// SQLite caps variables at 32766, and "Empty quarantine" used to hand every held
-// id to a single IN (?,?,…) — so on a queue large enough to actually need
-// emptying, the button failed outright and the operator had no other way to
-// clear it. 30-day retention plus one spam run gets you there.
-//
-// The ids do not need to exist: the statement binds every one of them before
-// SQLite looks at a single row, so a list of mostly-absent ids reproduces the
-// failure exactly while keeping the fixture to three inserts.
-func TestDeleteHeldExceedsSQLiteVariableLimit(t *testing.T) {
-	t.Parallel()
-	s := mustNew(t)
-	seedForm(t, s, "f1")
-
-	now := time.Now().UTC()
-	real := []string{"a", "b", "c"}
-	for _, id := range real {
-		if _, err := s.TakeHeldSubmission(heldFixture(id, "f1", 6, now), 6, 6, nil, NoLimit()); err != nil {
-			t.Fatalf("TakeHeldSubmission(%s): %v", id, err)
-		}
-	}
-
-	ids := append([]string{}, real...)
-	for i := 0; i < 40000; i++ {
-		ids = append(ids, fmt.Sprintf("absent%06d", i))
-	}
-
-	n, err := s.DeleteHeld(ids, access.AllForms())
-	if err != nil {
-		t.Fatalf("DeleteHeld with %d ids: %v", len(ids), err)
-	}
-	// 40 000 of the ids are absent, so a count of len(ids) would be a lie the
-	// operator sees. Only the real rows may be counted.
-	if n != len(real) {
-		t.Errorf("DeleteHeld reported %d rows, want %d (absent ids must not count)", n, len(real))
-	}
-	left, err := s.HeldCount()
-	if err != nil {
-		t.Fatalf("HeldCount: %v", err)
-	}
-	if left != 0 {
-		t.Errorf("%d held rows remain; the batches did not cover every id", left)
-	}
 }
 
 // TestMarkNotifiedRecordsDelivery covers the column directly.

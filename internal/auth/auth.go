@@ -133,6 +133,10 @@ func RequireAuth(ss SessionStore, root string, unchecked http.Handler) func(http
 	}
 }
 
+// RetryAfter is how many seconds whoever met a database that can't answer now is told to
+// wait, in a Retry-After header.
+const RetryAfter = "30"
+
 // triedLater is what somebody is told when the sign-in can't be checked.
 const triedLater = "Your sign-in can't be checked right now. Try again in a moment."
 
@@ -141,7 +145,7 @@ const triedLater = "Your sign-in can't be checked right now. Try again in a mome
 // when page is nil.
 func TryLater(page func(http.ResponseWriter)) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Retry-After", "30")
+		w.Header().Set("Retry-After", RetryAfter)
 		asksForPage := strings.Contains(r.Header.Get("Accept"), "text/html")
 		switch {
 		case r.Header.Get("X-Fragment") != "":

@@ -47,6 +47,14 @@ func NewLimiter(burst, perMinute int, now func() time.Time) *Limiter {
 	return limiter(burst, float64(perMinute)/60.0, now)
 }
 
+// Running is NewLimiter for requests that come in as they like: it forgets whoever has been
+// gone for half an hour, so that it does not grow without end.
+func Running(burst, perMinute int, now func() time.Time, work *underway.Work) *Limiter {
+	l := NewLimiter(burst, perMinute, now)
+	l.StartCleanup(work, 10*time.Minute, 30*time.Minute)
+	return l
+}
+
 // NewSlowLimiter creates one that refills one token each time every has passed.
 func NewSlowLimiter(burst int, every time.Duration, now func() time.Time) *Limiter {
 	if every <= 0 {

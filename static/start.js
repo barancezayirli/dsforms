@@ -3,6 +3,12 @@
 // their functions call each other.
 'use strict';
 
+  // opensElsewhere says of a click that the browser has its own thing to do with it: a new tab,
+  // a download.
+  function opensElsewhere(e) {
+    return e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0;
+  }
+
   /* — wiring ————————————————————————————————————————————————————————————— */
   document.addEventListener('click', function (e) {
     var el;
@@ -16,7 +22,7 @@
 
     if ((el = closest(e.target, '[data-drawer]'))) {
       // Let modified clicks (new tab, download) behave normally.
-      if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
+      if (opensElsewhere(e)) return;
       e.preventDefault();
       // Stepping from inside the drawer replaces its single history entry;
       // opening from the list pushes a new one.
@@ -40,7 +46,7 @@
     }
 
     if ((el = closest(e.target, '[data-held-link]'))) {
-      if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
+      if (opensElsewhere(e)) return;
       if (selectHeld(el)) e.preventDefault();
       return;
     }

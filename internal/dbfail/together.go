@@ -2,12 +2,13 @@ package dbfail
 
 import (
 	"database/sql"
+	"fmt"
 	"sync"
 	"sync/atomic"
 	"testing"
-	"time"
 
 	"github.com/barancezayirli/formward/internal/sqlfile"
+	"github.com/barancezayirli/formward/testdata/upgrade/support"
 )
 
 // HoldTurn keeps the one turn there is to write to a data file, of whatever kind, as another
@@ -59,7 +60,6 @@ func Together[W interface{ DB() *sql.DB }](t testing.TB, first W, another func()
 		})
 	}
 	// Each has a connection when it has begun, or has answered already.
-	const patience = 20 * time.Second // a write waits for longer
 	begun := func() (n int) {
 		for i := range things {
 			if answered[i].Load() || programs[i].DB().Stats().InUse > 0 {
@@ -68,11 +68,7 @@ func Together[W interface{ DB() *sql.DB }](t testing.TB, first W, another func()
 		}
 		return n
 	}
-	for deadline := time.Now().Add(patience); begun() < len(things); time.Sleep(time.Millisecond) {
-		if time.Now().After(deadline) {
-			t.Fatalf("after %s only %d of %d have begun", patience, begun(), len(things))
-		}
-	}
+	support.Comes(t, fmt.Sprintf("all %d to have begun", len(things)), func() (any, bool) { n := begun(); return n, n == len(things) })
 	letGo()
 	all.Wait()
 	return answers

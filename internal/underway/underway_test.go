@@ -2,12 +2,15 @@ package underway
 
 import (
 	"context"
+	"fmt"
 	"maps"
 	"slices"
 	"sync/atomic"
 	"testing"
 	"testing/synctest"
 	"time"
+
+	"github.com/barancezayirli/formward/testdata/upgrade/support"
 )
 
 // F7, decided 6: one small part knows what is under way. Every wait here is for a
@@ -110,15 +113,7 @@ func TestWhatIsLeftIsCountedByKind(t *testing.T) {
 
 	// It is done, and a moment later it is counted as done.
 	want := map[string]int{"email": 2, "webhook": 1}
-	var left map[string]int
-	for deadline := time.Now().Add(soon); time.Now().Before(deadline); {
-		if left = given(&w); maps.Equal(left, want) {
-			break
-		}
-	}
-	if !maps.Equal(left, want) {
-		t.Errorf("F7 it says %v is left, want %v", left, want)
-	}
+	support.Comes(t, fmt.Sprintf("%v to be left (F7)", want), func() (any, bool) { left := given(&w); return left, maps.Equal(left, want) })
 	close(letGo) // nobody waits any more, and it breaks nothing
 	if left := waited(t, &w); len(left) != 0 {
 		t.Errorf("F7 all is done, and it says %v is left", left)

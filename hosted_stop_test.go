@@ -18,7 +18,6 @@ import (
 
 	"github.com/barancezayirli/formward/internal/dbfail"
 	"github.com/barancezayirli/formward/internal/orgs"
-	"github.com/barancezayirli/formward/internal/plan"
 	"github.com/barancezayirli/formward/internal/postbox"
 	"github.com/barancezayirli/formward/internal/service"
 	"github.com/barancezayirli/formward/internal/store"
@@ -41,9 +40,7 @@ func (p *program) aFolderOfMany(t *testing.T, n int) (ids []string) {
 	o := aFolderOfTwo(t, p.data())
 	main, err := service.Open(p.data())
 	ok(err)
-	numbers, days, yes, name := 100, 14, true, "Another one"
-	_, err = main.SetPlan("another", service.PlanChange{Name: &name, Change: plan.Change{Forms: &numbers, Users: &numbers,
-		Messages: &numbers, HeldDays: &days, Notices: &yes, WaitlistMail: &yes, Agents: &yes}})
+	_, err = main.SetPlan("another", service.PlanChange{Name: ptrTo("Another one"), Change: allOn(100, 100)})
 	ok(err)
 	all := orgs.New(orgs.Options{Dir: p.data(), Limits: orgs.Usual, Work: new(underway.Work)})
 	for i := range n {

@@ -1,6 +1,7 @@
 // What a page looks like once it is drawn: its pixels, and the contrast of what stands on them.
 import AxeBuilder from '@axe-core/playwright';
 import type { Page } from '@playwright/test';
+import { until } from './until.ts';
 
 /** A part of the page, from its top left corner. */
 export interface Box {
@@ -177,20 +178,16 @@ export async function tooPale(page: Page, within = 'body'): Promise<string[]> {
     await page.evaluate(() => void document.adoptedStyleSheets.pop());
     return drawn;
   };
-  const patience = 5_000;
-  let parts: Part[];
-  let behind: number[][][];
-  for (const until = Date.now() + patience; ; ) {
+  let moves = '';
+  const { parts, behind } = await until(() => `a picture, and the page does not stand still: ${moves}`, async () => {
     await toTheTop();
     const before = await measured();
-    [parts, behind] = [before.parts, await without(before.parts)];
+    const behind = await without(before.parts);
     const after = await measured();
-    if (!before.down && JSON.stringify(before) === JSON.stringify(after)) break;
-    if (Date.now() > until) {
-      const moved = parts.find((part, i) => JSON.stringify(part) !== JSON.stringify(after.parts[i]));
-      throw new Error(`the page does not stand still for a picture, after ${patience / 1000} s: ${moved?.what ?? 'the page'} moves, and it is scrolled ${before.down} and then ${after.down} px down`);
-    }
-  }
+    if (!before.down && JSON.stringify(before) === JSON.stringify(after)) return { parts: before.parts, behind };
+    const moved = before.parts.find((part, i) => JSON.stringify(part) !== JSON.stringify(after.parts[i]));
+    moves = `${moved?.what ?? 'the page'} moves, and it is scrolled ${before.down} and then ${after.down} px down`;
+  }, 5_000);
   let next = 0;
   for (const part of parts) {
     const colours = part.on.flatMap(() => behind[next++]);

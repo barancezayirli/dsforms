@@ -600,27 +600,9 @@ func validateForms(fl formLister, ids []string) ([]string, error) {
 		log.Printf("access: listing forms to validate a choice: %v", err)
 		return nil, errFormsUnread
 	}
-	known := make(map[string]bool, len(forms))
-	for _, f := range forms {
-		known[f.ID] = true
-	}
-
-	out := make([]string, 0, len(ids))
-	var unknown []string
-	for _, id := range ids {
-		id = strings.TrimSpace(id)
-		switch {
-		case id == "":
-		case known[id]:
-			if !slices.Contains(out, id) {
-				out = append(out, id)
-			}
-		default:
-			unknown = append(unknown, id)
-		}
-	}
-	if len(unknown) > 0 {
-		return nil, fmt.Errorf("no form with id %s", strings.Join(unknown, ", "))
+	out, err := store.ChosenForms(forms, ids)
+	if err != nil {
+		return nil, err
 	}
 	if len(out) == 0 {
 		return nil, fmt.Errorf("choose at least one form, or allow every form")

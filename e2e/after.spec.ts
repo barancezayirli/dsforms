@@ -3,15 +3,13 @@ import { phone, wide } from './support/expect.ts';
 import { newForm, write } from './support/made.ts';
 import { pages } from './support/pages.ts';
 import { naming } from './support/naming.ts';
-import { bar, main, rows } from './support/parts.ts';
+import { bar, drawer, heldPanel, main, notices, rows } from './support/parts.ts';
 import { seed, type Seeded } from './support/seed.ts';
 import { signIn } from './support/signin.ts';
 import { expect, inOwnApp, test } from './support/test.ts';
 
 // What a person finds after something: after "Back", after a reload, and after an action that loads the page again (T11).
 // Each test finds the pages it is about itself, so that a new one is looked at too.
-
-const panel = (page: Page) => page.locator('#held-panel');
 
 /** The addresses of an app in use whose page has something, one for each kind of page. Asking for a message reads it. */
 async function pagesWith(page: Page, d: Seeded, has: RegExp): Promise<string[]> {
@@ -86,7 +84,7 @@ test.describe('in an app of its own', () => {
       const asked = page.waitForResponse((r) => !!r.request().headers()['x-fragment']);
       await opens.click();
       await (await asked).finished();
-      await expect(page.locator('#drawer-root .drawer').or(panel(page).getByRole('heading')).first()).toBeVisible();
+      await expect(page.locator('#drawer-root .drawer').or(heldPanel(page).getByRole('heading')).first()).toBeVisible();
       await expect.poll(() => page.evaluate(() => location.pathname + location.search), 'the address is that of what is open').toContain((await opens.getAttribute('href'))!.split('#')[0]!);
       await page.goto('/admin/account');
       await page.goBack();
@@ -100,7 +98,7 @@ test.describe('in an app of its own', () => {
     allowStatus(404); // the message is gone
     await page.goto(inbox);
     await rows(page).first().getByRole('link').click();
-    await page.locator('#drawer-root').getByRole('button', { name: 'Delete submission' }).click();
+    await drawer(page).getByRole('button', { name: 'Delete submission' }).click();
     await page.locator('dialog').getByRole('button', { name: 'Delete submission' }).click();
     await expect(page.getByText('Submission deleted.', { exact: true })).toBeVisible();
     await page.goBack();
@@ -112,7 +110,7 @@ test.describe('in an app of its own', () => {
       const asked = page.waitForURL((url) => url.searchParams.has('sel'));
       await rows(page).first().getByRole('link').click();
       await asked;
-      await panel(page).getByRole('button', { name: button, exact: true }).click();
+      await heldPanel(page).getByRole('button', { name: button, exact: true }).click();
       if (button === 'Delete') await page.getByRole('dialog').getByRole('button', { name: 'Delete', exact: true }).click();
       await expect(rows(page).getByRole('link', { name, exact: true })).toHaveCount(0);
       await page.goBack();
@@ -162,7 +160,7 @@ test.describe('in an app of its own', () => {
         const yes = async () => {
           if (scripts) await page.getByRole('dialog').getByRole('button').first().click();
         };
-        const open = (button: string) => async () => { await panel(page).getByRole('button', { name: button, exact: true }).click(); };
+        const open = (button: string) => async () => { await heldPanel(page).getByRole('button', { name: button, exact: true }).click(); };
         const picked = (button: string, asks: boolean) => async () => {
           await rows(page).nth(1).locator('label').click();
           await bar(page).getByRole('button', { name: button, exact: true }).click();
@@ -195,7 +193,7 @@ test.describe('in an app of its own', () => {
           await page.setViewportSize(wide);
           await page.goto(path);
           await act();
-          await expect.poll(async () => (await main(page).locator('.notice').allInnerTexts()).map((s) => s.trim()), `${path}: ${what}`).toContainEqual(expect.stringMatching(says));
+          await expect.poll(async () => (await notices(page).allInnerTexts()).map((s) => s.trim()), `${path}: ${what}`).toContainEqual(expect.stringMatching(says));
           const at = () => page.evaluate(() => {
             const el = document.activeElement!;
             const { top, bottom } = el.getBoundingClientRect();

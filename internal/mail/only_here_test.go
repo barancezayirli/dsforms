@@ -91,6 +91,7 @@ func calls(f *ast.File, path string, names ...string) (found bool) {
 func TestAnEmailIsPutTogetherHereAlone(t *testing.T) {
 	t.Parallel()
 	makesAnEmail.Verify(t)
+	astcheck.Declared(t, "../..", "github.com/barancezayirli/formward/internal/letter.Render")
 	folders := astcheck.Folders(t, "../..")
 	for _, must := range []string{"../..", "../../internal/handler", "../../internal/broadcaster", "../../internal/webhook"} {
 		if !slices.Contains(folders, must) {

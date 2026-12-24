@@ -245,6 +245,61 @@ func TestAnEmailIsNotedBeforeItIsQueued(t *testing.T) { // ORG-AC30, E4
 	}
 }
 
+// aList is the waitlists of an organization, which says when an email is written to one.
+type aList struct {
+	*store.Store
+	written func()
+}
+
+func (l aList) BroadcastToWaitlist(b store.Broadcast, shown *int) (int, error) {
+	l.written()
+	return l.Store.BroadcastToWaitlist(b, shown)
+}
+
+// TestThePagesNoteAnEmailBeforeItIsWritten: what they write to a waitlist goes the same way,
+// with the number of people and the refusal as the waitlist gives them, and nothing is written
+// that can't be noted.
+func TestThePagesNoteAnEmailBeforeItIsWritten(t *testing.T) { // ORG-AC30, E4
+	t.Parallel()
+	f := newFolder(t, 2)
+	r := f.starts(setup{})
+	const people = 3
+	noted := []string{}
+	writes := func(b store.Broadcast, shown int) (n int, err error) {
+		f.fills(1, func(s *store.Store) error {
+			n, err = r.Waitlists(f.ids[1], aList{s, func() { noted = append(noted, f.noted()) }}).BroadcastToWaitlist(b, &shown)
+			return nil
+		})
+		return n, err
+	}
+	f.fills(1, func(s *store.Store) error {
+		for i := range people {
+			if _, err := s.TakeEntry(store.WaitlistEntry{ID: fmt.Sprint("p", i), WaitlistID: "w1", Email: person(1, i), RawData: "{}", CreatedAt: night}, store.NoLimit()); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+	if _, err := writes(news(1), people-1); err == nil {
+		t.Error("ORG-AC30 an email to more people than the page showed is written, and nobody is told")
+	}
+	if n, err := writes(news(1), people); n != people || err != nil {
+		t.Errorf("ORG-AC30 an email to %d people is written to %d, %v", people, n, err)
+	}
+	if want := []string{"1", "1"}; !slices.Equal(noted, want) {
+		t.Errorf("ORG-AC30 as each was written these were noted: %q, want %q", noted, want)
+	}
+	f.is("ORG-AC30 written are", f.list(1, "SELECT id FROM broadcasts"), "b1")
+
+	r.must(r.base.Close())
+	again := news(1)
+	again.ID = "b2"
+	if _, err := writes(again, people); err == nil {
+		t.Error("ORG-AC30 an email that can't be noted is said to be written")
+	}
+	f.is("ORG-AC30 written are, when nothing can be noted,", f.list(1, "SELECT id FROM broadcasts"), "b1")
+}
+
 // TestTheNoteStaysUntilTheEmailWent: the sender has nothing to do just as the next email is
 // queued. What the service has noted is there as long as somebody has not got it.
 func TestTheNoteStaysUntilTheEmailWent(t *testing.T) { // ORG-AC30, E4

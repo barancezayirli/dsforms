@@ -108,12 +108,12 @@ func TestAClaimKeepsOthersAwayForAWhile(t *testing.T) { // ORG-AC20, ORG-R13, E4
 func TestWhatFailsIsTriedThreeTimes(t *testing.T) { // ORG-AC20
 	t.Parallel()
 	eachOwed(t, func(t *testing.T, b *box, at time.Time, one claimed, is func(string, time.Time, int, bool)) {
-		for tries := 1; tries <= SendTries; tries++ {
+		for tries := 1; tries <= 3; tries++ {
 			is("by whoever tries again", at, tries-1, true)
 			gone, err := one.fails()
 			b.must(err)
 			want := 0
-			if tries == SendTries {
+			if tries == 3 {
 				want = 1
 			}
 			b.want("given up", gone, want)
@@ -124,9 +124,6 @@ func TestWhatFailsIsTriedThreeTimes(t *testing.T) { // ORG-AC20
 		b.must(err)
 		b.want("given up once more", gone, 0)
 	})
-	if SendTries != 3 {
-		t.Errorf("it is tried %d times, want 3", SendTries)
-	}
 }
 
 // TestNobodyClaimsWhatIsNotToBeTold: one that waits, one that is held, one that nobody waited

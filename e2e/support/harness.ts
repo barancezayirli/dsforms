@@ -43,17 +43,6 @@ export function alive(pid: number): boolean {
   }
 }
 
-/** Polls until `look` gives a value, and says what it waited for when it never does. */
-export async function until<T>(what: string, look: () => T | undefined, deadlineMs: number): Promise<T> {
-  const end = Date.now() + deadlineMs;
-  for (;;) {
-    const seen = look();
-    if (seen !== undefined) return seen;
-    if (Date.now() > end) throw new Error(`waited ${deadlineMs} ms for ${what}`);
-    await new Promise((next) => setTimeout(next, 50));
-  }
-}
-
 /**
  * Where the other copy listens: on every address, as a real one does. Linux then gives nobody its port. macOS lets
  * another program have that port on 127.0.0.1, and sends it the requests, so there the copy has that one as well.

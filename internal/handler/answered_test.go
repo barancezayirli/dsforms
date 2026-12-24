@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/barancezayirli/formward/internal/ownprocess"
 	"github.com/barancezayirli/formward/internal/store"
@@ -70,7 +71,7 @@ func TestAnEmailThatThePlanStopsIsNoFailureInTheLog(t *testing.T) { // ORG-AC25,
 		said := ownprocess.Logged(func() {
 			in.writesOnce()
 			sub := store.Submission{ID: "h1"}
-			telling := Telling{Work: in.submit.Work, Log: "quarantine", Notifier: answering{tc.says}, Notes: in.s, Hosted: true}
+			telling := NewTelling(time.Now, Telling{Work: in.submit.Work, Log: "quarantine", Notifier: answering{tc.says}, Notes: in.s, Hosted: true})
 			if _, err := in.s.DB().Exec("UPDATE submissions SET is_held = 0, notified = 0 WHERE id = 'h1'"); err != nil {
 				t.Fatal(err)
 			}

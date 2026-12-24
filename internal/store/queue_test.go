@@ -8,6 +8,7 @@ import (
 
 	"github.com/barancezayirli/formward/internal/dbconn"
 	"github.com/barancezayirli/formward/internal/dbfail"
+	"github.com/barancezayirli/formward/testdata/upgrade/support"
 )
 
 // The queue of writers itself is tested in dbconn. Here is what the store makes of it:
@@ -88,11 +89,10 @@ func TestPeopleAndMessagesStandInOneQueue(t *testing.T) { // ORG-AC29
 	defer only.Close()
 	before := s.DB().Stats().WaitCount
 	s.TouchAPITokenLater("laptop")
-	for deadline := time.Now().Add(20 * time.Second); s.DB().Stats().WaitCount == before; time.Sleep(time.Millisecond) {
-		if time.Now().After(deadline) {
-			t.Fatal("ORG-AC29 after 20 seconds the use of a token has not asked the store's pool for a connection")
-		}
-	}
+	support.Comes(t, "the use of a token to ask the store's pool for a connection (ORG-AC29)", func() (any, bool) {
+		now := s.DB().Stats().WaitCount
+		return now, now != before
+	})
 }
 
 // TestAMessageIsRestoredInItsTurn is F3: it is a write that gives its row back, and

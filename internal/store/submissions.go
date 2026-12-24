@@ -5,10 +5,10 @@ import (
 	"errors"
 	"fmt"
 	"log"
-	"strings"
 	"time"
 
 	"github.com/barancezayirli/formward/internal/access"
+	"github.com/barancezayirli/formward/internal/dbconn"
 )
 
 // QuarantinedSince is when this submission's time in quarantine started: HeldAt, or
@@ -128,11 +128,7 @@ func (s *Store) MarkUnread(submissionID string) error {
 // setRead says ErrNotFound when there is no such submission. That no row changed
 // does not say so: the database can have been told to leave a row as it is.
 func (s *Store) setRead(submissionID string, read bool) error {
-	res, err := s.conn().Exec("UPDATE submissions SET read = ? WHERE id = ? AND "+arrived, read, submissionID)
-	if err != nil {
-		return err
-	}
-	n, err := res.RowsAffected()
+	n, err := dbconn.Changed(s.conn().Exec("UPDATE submissions SET read = ? WHERE id = ? AND "+arrived, read, submissionID))
 	if err != nil {
 		return err
 	}
@@ -258,11 +254,7 @@ func (s *Store) MarkAllRead(formID string) error {
 // DeleteSubmission deletes a submission. ErrNotFound says there was none to
 // delete, so that nothing is reported as deleted that was already gone.
 func (s *Store) DeleteSubmission(id string) error {
-	res, err := s.conn().Exec("DELETE FROM submissions WHERE id = ? AND "+arrived, id)
-	if err != nil {
-		return fmt.Errorf("delete submission: %w", err)
-	}
-	n, err := res.RowsAffected()
+	n, err := dbconn.Changed(s.conn().Exec("DELETE FROM submissions WHERE id = ? AND "+arrived, id))
 	if err != nil {
 		return fmt.Errorf("delete submission: %w", err)
 	}
@@ -279,23 +271,12 @@ func (s *Store) DeleteSubmissions(formID string, ids []string) (int, error) {
 	if len(ids) == 0 {
 		return 0, nil
 	}
-	placeholders := make([]string, len(ids))
-	args := make([]interface{}, 0, len(ids)+1)
-	args = append(args, formID)
-	for i, id := range ids {
-		placeholders[i] = "?"
-		args = append(args, id)
-	}
-	query := "DELETE FROM submissions WHERE " + arrived + " AND form_id = ? AND id IN (" + strings.Join(placeholders, ",") + ")"
-	res, err := s.conn().Exec(query, args...)
+	n, err := dbconn.Changed(s.conn().Exec("DELETE FROM submissions WHERE "+arrived+" AND form_id = ? AND id"+dbconn.InList,
+		formID, dbconn.List(ids)))
 	if err != nil {
 		return 0, fmt.Errorf("delete submissions: %w", err)
 	}
-	n, err := res.RowsAffected()
-	if err != nil {
-		return 0, fmt.Errorf("delete submissions: %w", err)
-	}
-	return int(n), nil
+	return n, nil
 }
 
 // GetSubmission returns a single submission by ID.
@@ -347,17 +328,20 @@ func (s *Store) UnreadCount(formID string) (int, error) {
 	return count, nil
 }
 
-// decodeSubmissionData unmarshals a stored submission payload.
+// decodeData unmarshals what a stored submission or sign-up was sent with. what and id name
+// it in the log.
 //
 // A row whose JSON will not parse is surfaced under a "_raw" key rather than
 // dropped: the payload is the whole value of a submission, and showing an
-// operator something unreadable beats showing them nothing and no error. This
-// was inlined identically at four call sites before it was extracted here.
-func decodeSubmissionData(id, rawData string) map[string]string {
+// operator something unreadable beats showing them nothing and no error.
+func decodeData(what, id, rawData string) map[string]string {
 	var data map[string]string
 	if err := json.Unmarshal([]byte(rawData), &data); err != nil {
-		log.Printf("warning: failed to unmarshal submission %s data: %v", id, err)
+		log.Printf("warning: failed to unmarshal %s %s data: %v", what, id, err)
 		return map[string]string{"_raw": rawData}
+	}
+	if data == nil {
+		return map[string]string{}
 	}
 	return data
 }

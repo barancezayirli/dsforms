@@ -31,7 +31,6 @@
 /* One line where the address fits, else two, broken before the "@" (its <wbr>); a half that is
    longer than the line is cut. "you" has its place at the end of the last line. */
 .person-line { display: flex; align-items: flex-end; gap: 4px; min-width: 0; }
-.person-one .person-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .split > .person-one { max-width: 100%; }
 
 /* — the table of members — */

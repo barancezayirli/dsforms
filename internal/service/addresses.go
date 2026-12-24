@@ -29,7 +29,7 @@ func (m *Main) AddAddress(organization string, of AddressOf, id string) error {
 		if err != nil {
 			return err
 		}
-		if err := changed(res, nil, noOrganization(organization)); err != nil {
+		if err := dbconn.Reached(res, nil, noOrganization(organization)); err != nil {
 			return err
 		}
 		if of != AForm {
@@ -49,9 +49,8 @@ func (m *Main) roomForAForm(tx *sql.Tx, organization string) error {
 	if err != nil {
 		return err
 	}
-	var forms int
-	if err := tx.QueryRow("SELECT COUNT(*) FROM addresses WHERE organization_id = ? AND kind = ? AND gone = 0",
-		organization, AForm).Scan(&forms); err != nil {
+	forms, err := formsOf(tx.QueryRow, organization)
+	if err != nil {
 		return err
 	}
 	if room := may.Room(plan.Forms, plan.Usage{Forms: forms - 1}); room.Full() {
@@ -60,27 +59,30 @@ func (m *Main) roomForAForm(tx *sql.Tx, organization string) error {
 	return nil
 }
 
-// AddressGone notes that the form or waitlist was deleted. Its id stays the organization's, so
-// that a visitor gets the right page, and counts toward no limit.
-func (m *Main) AddressGone(organization, id string) error {
-	res, err := m.db.Exec("UPDATE addresses SET gone = 1 WHERE id = ? AND organization_id = ?", id, organization)
-	if err := changed(res, err, ErrNotFound); err != nil {
-		return fmt.Errorf("address gone: %w", err)
-	}
-	return nil
+// markGone notes whether an address is gone: the answer, the address and its organization.
+const markGone = "UPDATE addresses SET gone = ? WHERE id = ? AND organization_id = ?"
+
+// formsThere counts the forms of an organization that are not gone: the organization, AForm.
+const formsThere = "SELECT COUNT(*) FROM addresses WHERE organization_id = ? AND kind = ? AND gone = 0"
+
+// formsOf is how many forms an organization has, as formsThere counts them.
+func formsOf(queryRow func(string, ...any) *sql.Row, organization string) (n int, err error) {
+	err = queryRow(formsThere, organization, AForm).Scan(&n)
+	return n, err
 }
 
-// AddressLost is AddressGone for one that was found to lead nowhere. It notes that first
-// and then has stillLost look once more, without the turn to write, which every
+// AddressLost notes that a form or waitlist leads nowhere: it was deleted, or found so. Its id
+// stays the organization's, so that a visitor gets the right page, and counts toward no limit.
+// It notes that first and then has stillLost look once more, without the turn to write, which every
 // organization waits for: an organization may have been put back since the first look, and
 // the form that is there again keeps its address. A restore notes its addresses before it
 // writes the form, so whenever it comes, it or this look has the last word. Where the look
 // fails nothing is taken from the address.
 func (m *Main) AddressLost(organization, id string, stillLost func() (bool, error)) error {
-	res, err := m.db.Exec("UPDATE addresses SET gone = 1 WHERE id = ? AND organization_id = ? AND gone = 0", id, organization)
+	res, err := m.db.Exec(markGone+" AND gone = 0", 1, id, organization)
 	if err == nil {
-		var noted int64
-		if noted, err = res.RowsAffected(); err == nil && noted == 0 {
+		var noted int
+		if noted, err = dbconn.Changed(res, nil); err == nil && noted == 0 {
 			// It is gone already, or it is no address of the organization.
 			var there int
 			err = m.db.QueryRow("SELECT 1 FROM addresses WHERE id = ? AND organization_id = ?", id, organization).Scan(&there)
@@ -96,7 +98,7 @@ func (m *Main) AddressLost(organization, id string, stillLost func() (bool, erro
 	if err == nil && lost {
 		return nil
 	}
-	if _, back := m.db.Exec("UPDATE addresses SET gone = 0 WHERE id = ? AND organization_id = ?", id, organization); back != nil {
+	if _, back := m.db.Exec(markGone, 0, id, organization); back != nil {
 		err = errors.Join(err, back)
 	}
 	if err != nil {
@@ -107,7 +109,7 @@ func (m *Main) AddressLost(organization, id string, stillLost func() (bool, erro
 
 // GoneAddresses is the ids of an organization's addresses that count as gone.
 func (m *Main) GoneAddresses(organization string) ([]string, error) {
-	out, err := all(m.db, func(sc dbconn.RowScanner) (id string, err error) { return id, sc.Scan(&id) },
+	out, err := dbconn.All(m.db, dbconn.Text,
 		"SELECT id FROM addresses WHERE organization_id = ? AND gone = 1 ORDER BY added_at, id", organization)
 	if err != nil {
 		return nil, fmt.Errorf("list gone addresses: %w", err)
@@ -118,7 +120,7 @@ func (m *Main) GoneAddresses(organization string) ([]string, error) {
 // AddressFound takes back that an address is gone: what it is of is there. One that is no
 // longer the organization's is left as it is.
 func (m *Main) AddressFound(organization, id string) error {
-	if _, err := m.db.Exec("UPDATE addresses SET gone = 0 WHERE id = ? AND organization_id = ?", id, organization); err != nil {
+	if _, err := m.db.Exec(markGone, 0, id, organization); err != nil {
 		return fmt.Errorf("address found: %w", err)
 	}
 	return nil
@@ -141,7 +143,7 @@ type Address struct {
 
 // Addresses is the forms and waitlists of an organization that are not gone, the oldest first.
 func (m *Main) Addresses(organization string) ([]Address, error) {
-	out, err := all(m.db, func(sc dbconn.RowScanner) (a Address, err error) { return a, sc.Scan(&a.ID, &a.Of, &a.Since) },
+	out, err := dbconn.All(m.db, func(sc dbconn.RowScanner) (a Address, err error) { return a, sc.Scan(&a.ID, &a.Of, &a.Since) },
 		"SELECT id, kind, added_at FROM addresses WHERE organization_id = ? AND gone = 0 ORDER BY added_at, id", organization)
 	if err != nil {
 		return nil, fmt.Errorf("list addresses: %w", err)

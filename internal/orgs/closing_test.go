@@ -230,15 +230,7 @@ func TestOneThatNobodyUsesIsClosedByItself(t *testing.T) { // ORG-AC30, E12
 	t.Parallel()
 	w := newWorld(t, func(o *orgs.Options) { o.Now, o.Limits.Idle = nil, 50*time.Millisecond }, "acme")
 	w.marks("acme", "a1")
-	for deadline := time.Now().Add(soon); ; time.Sleep(time.Millisecond) {
-		open, _ := w.Count()
-		if open == 0 {
-			break
-		}
-		if time.Now().After(deadline) {
-			t.Fatalf("ORG-AC30 waited %s for the one that nobody uses to be closed: %d are open", soon, open)
-		}
-	}
+	w.comesDownTo("where nobody uses the one there is", 0)
 	if got := w.has("acme"); got != "a1" {
 		t.Errorf("ORG-AC30 opened again it holds %q", got)
 	}

@@ -1,11 +1,16 @@
-// The parts of the app's own pages that the tests ask for by where they stand.
+// The parts of the app's own pages that the tests ask for by where they stand, by their labels and their words.
 import type { Locator, Page } from '@playwright/test';
+import { withoutMarks } from './naming.ts';
+import { expect } from './test.ts';
 
 /** The page without its menu. */
 export const main = (page: Page) => page.getByRole('main');
 
 /** The entries of its list. */
 export const rows = (page: Page) => main(page).locator('tbody tr');
+
+/** The entry that says this, such as somebody's email. */
+export const rowOf = (page: Page, words: string) => rows(page).filter({ hasText: words });
 
 /** The menu of the organizations: what opens it, and what is in it. Only the hosted service has one. */
 export const switcher = (page: Page): Locator => page.locator('details').filter({ has: page.locator('a[href$="/admin/organizations/new"]') });
@@ -15,3 +20,30 @@ export const bar = (page: Page) => main(page).locator('.bar');
 
 /** Who wrote each message of the list, from top to bottom. */
 export const senders = (page: Page) => rows(page).locator('.person-name').allInnerTexts();
+
+/** What the page says over what it shows: that something was done, was refused, or waits. */
+export const notices = (page: Page) => main(page).locator('.notice');
+
+/** The panel with the message that is open: the drawer beside the inbox. */
+export const drawer = (page: Page) => page.locator('#drawer-root');
+
+/** The panel with the held message that is open, beside the quarantine. */
+export const heldPanel = (page: Page) => page.locator('#held-panel');
+
+export const button = (page: Page, name: string | RegExp) => main(page).getByRole('button', { name, exact: typeof name === 'string' });
+export const field = (page: Page, name: string) => main(page).getByLabel(name, { exact: true });
+
+/** Types into fields by their labels, one after another. */
+export async function fills(page: Page, values: Record<string, string>) {
+  for (const [name, value] of Object.entries(values)) await field(page, name).fill(value);
+}
+
+/** Waits for a heading of the page, which is there once. */
+export const heading = (page: Page, name: string | RegExp) =>
+  expect(main(page).getByRole('heading', { name, exact: typeof name === 'string' }).filter({ visible: true })).toBeVisible();
+
+/** Waits for words on the page, however a name in them is set apart. A pattern is held against each part of the page alone. */
+export const says = (page: Page, words: string | RegExp) =>
+  typeof words === 'string'
+    ? expect.poll(async () => withoutMarks(await main(page).innerText()).replace(/\s+/g, ' '), 'what the page says').toContain(words)
+    : expect(main(page).getByText(words).filter({ visible: true }).first(), `it says "${words}"`).toBeVisible();
