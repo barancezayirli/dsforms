@@ -7,7 +7,6 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-	"syscall"
 	"testing"
 	"time"
 
@@ -282,8 +281,8 @@ func TestASecondRestoreThatIsNotMade(t *testing.T) { // ORG-AC31
 // cutsOff is a restore that is killed once it is noted, before anything is changed.
 func (s *story) cutsOff() {
 	s.t.Helper()
-	p := begins(s.t, "org", "restore", s.box, s.given)
-	p.halts([]string{s.dir, s.backups}, func() bool { return !s.noted() })
+	p := beginsTo(s.t, point{there: cutPath(s.dir, s.box)}, "org", "restore", s.box, s.given)
+	p.arrives()
 	p.kill()
 	if !s.noted() {
 		s.t.Fatal("it ended before it was noted")
@@ -376,17 +375,17 @@ func TestOneRestoreWaitsForTheOther(t *testing.T) { // ORG-AC31
 			if lost {
 				s.lose()
 			}
-			first := begins(t, "org", "restore", s.box, s.given)
-			first.halts([]string{s.dir, s.backups}, func() bool { return !s.noted() })
-			if first.ended {
-				t.Fatalf("it ended before it was noted: %v", first.args)
-			}
-			second := begins(t, "org", "restore", s.box, s.given)
-			second.endsSoon(time.Second)
-			if second.ended {
+			first := beginsTo(t, point{there: cutPath(s.dir, s.box)}, "org", "restore", s.box, s.given)
+			first.arrives()
+			// What it is given is the first that a restore opens once no other is at work.
+			staged := filepath.Join(os.Getenv("TMPDIR"), "*", "staged.db")
+			second := beginsTo(t, point{there: staged, in: staged}, "org", "restore", s.box, s.given)
+			second.waitsOrEnds()
+			if second.ended || second.says(arrived) {
 				t.Error("ORG-AC31 a second one goes on while the first is at work")
 			}
-			first.signal(syscall.SIGCONT)
+			first.goesOn()
+			second.goesOn()
 			for _, one := range []*process{first, second} {
 				if out, errOut, code := one.ends(); code != 0 || strings.Contains(out, "cut off") {
 					t.Errorf("ORG-AC31 one of two ended with %d, %q and %q, and none was cut off", code, out, errOut)

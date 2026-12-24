@@ -6,7 +6,6 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
-	"syscall"
 	"testing"
 	"time"
 )
@@ -39,18 +38,16 @@ func (s *story) rests() (all []string) {
 	return append(all, namesIn(s.t, os.Getenv("TMPDIR"))...)
 }
 
-// atWork is a restore that is halted while it has a copy to work on and one that it makes of
+// atWork is a restore that is held while it has a copy to work on and one that it makes of
 // what is there now.
-func atWork(t *testing.T, s *story) (p *process, missed string) {
+func atWork(t *testing.T, s *story) *process {
 	t.Helper()
-	p = begins(t, "org", "restore", s.box, s.given)
-	p.halts([]string{s.backups}, func() bool {
-		return !slices.ContainsFunc(s.rests(), func(name string) bool { return strings.HasPrefix(name, ".") })
-	})
-	if p.ended || len(s.rests()) != 2 {
-		return p, "it was not seen while it made its copy"
+	p := beginsTo(t, point{there: filepath.Join(s.backups, unfinished+"*")}, "org", "restore", s.box, s.given)
+	p.arrives()
+	if rests := s.rests(); len(rests) != 2 {
+		t.Fatalf("while it makes its copy there is %q, want that and the one it works on", rests)
 	}
-	return p, ""
+	return p
 }
 
 // TestWhatAKilledRestoreLeftIsCleared by the next copy of the service and by the next restore: in
@@ -63,52 +60,41 @@ func TestWhatAKilledRestoreLeftIsCleared(t *testing.T) { // ORG-AC31
 		"by a restore":             func(s *story) { s.putsBack(s.given) },
 	} {
 		t.Run(name, func(t *testing.T) {
-			untilEnough(t, func(s *story) string {
-				p, missed := atWork(t, s)
-				p.kill()
-				if missed != "" {
-					return missed
+			s := newStory(t)
+			atWork(t, s).kill()
+			left, temporary := s.rests(), namesIn(t, os.Getenv("TMPDIR"))
+			if len(temporary) != 1 || len(left) != 2 {
+				t.Fatalf("it left %q, of it %q in the temporary folder; want one more in the folder of the copies", left, temporary)
+			}
+			for n, at := range []struct {
+				age  time.Duration
+				want []string
+			}{{50 * time.Minute, left}, {61 * time.Minute, temporary}, {23 * time.Hour, temporary}, {25 * time.Hour, nil}} {
+				s.ages(at.age, s.backups, os.Getenv("TMPDIR"))
+				s.at(later.Add(time.Duration(n+1) * time.Minute))
+				again(s)
+				if got := s.rests(); !slices.Equal(got, at.want) {
+					t.Errorf("ORG-AC31 after %v there is %q, want %q; it had left %q", at.age, got, at.want, left)
 				}
-				left, temporary := s.rests(), namesIn(t, os.Getenv("TMPDIR"))
-				if len(temporary) != 1 || len(left) != 2 {
-					t.Fatalf("it left %q, of it %q in the temporary folder; want one more in the folder of the copies", left, temporary)
-				}
-				for n, at := range []struct {
-					age  time.Duration
-					want []string
-				}{{50 * time.Minute, left}, {61 * time.Minute, temporary}, {23 * time.Hour, temporary}, {25 * time.Hour, nil}} {
-					s.ages(at.age, s.backups, os.Getenv("TMPDIR"))
-					s.at(later.Add(time.Duration(n+1) * time.Minute))
-					again(s)
-					if got := s.rests(); !slices.Equal(got, at.want) {
-						t.Errorf("ORG-AC31 after %v there is %q, want %q; it had left %q", at.age, got, at.want, left)
-					}
-				}
-				return ""
-			})
+			}
 		})
 	}
 	t.Run("not from one at work", func(t *testing.T) {
-		untilEnough(t, func(s *story) string {
-			p, missed := atWork(t, s)
-			if missed != "" {
-				return missed
-			}
-			s.ages(23*time.Hour, s.backups, os.Getenv("TMPDIR"))
-			has := s.rests()
-			s.at(later.Add(time.Minute))
-			if _, errOut, code := run("backup", "create"); code != 0 {
-				t.Errorf("ORG-AC31 a copy beside a restore at work ended with %d and %q", code, errOut)
-			}
-			if got := s.rests(); !slices.Equal(got, has) {
-				t.Errorf("ORG-AC31 a restore at work had %q, and has %q", has, got)
-			}
-			p.signal(syscall.SIGCONT)
-			if out, errOut, code := p.ends(); code != 0 {
-				t.Errorf("ORG-AC31 it ended with %d, %q and %q", code, out, errOut)
-			}
-			return ""
-		})
+		s := newStory(t)
+		p := atWork(t, s)
+		s.ages(23*time.Hour, s.backups, os.Getenv("TMPDIR"))
+		has := s.rests()
+		s.at(later.Add(time.Minute))
+		if _, errOut, code := run("backup", "create"); code != 0 {
+			t.Errorf("ORG-AC31 a copy beside a restore at work ended with %d and %q", code, errOut)
+		}
+		if got := s.rests(); !slices.Equal(got, has) {
+			t.Errorf("ORG-AC31 a restore at work had %q, and has %q", has, got)
+		}
+		p.goesOn()
+		if out, errOut, code := p.ends(); code != 0 {
+			t.Errorf("ORG-AC31 it ended with %d, %q and %q", code, out, errOut)
+		}
 	})
 }
 
