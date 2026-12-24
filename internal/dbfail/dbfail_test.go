@@ -38,6 +38,29 @@ func asks(t *testing.T) (db *sql.DB, do func() []bool) {
 	}
 }
 
+// However many parts there are, together they refuse what Each does, and nothing twice.
+func TestThePartsOfASweepAreAllOfIt(t *testing.T) {
+	t.Parallel()
+	db, do := asks(t)
+	q := Watch(t, db)
+	sweep := func(part, of int) (said []string) {
+		if n := q.EachOf(t, part, of, func() { do() }, func(refused string) { said = append(said, refused) }); n != 3 {
+			t.Errorf("part %d of %d says it asks %d queries, want 3", part, of, n)
+		}
+		return said
+	}
+	whole := slices.Sorted(slices.Values(sweep(0, 1)))
+	for _, of := range []int{2, 3, 5} {
+		var all []string
+		for part := range of {
+			all = append(all, sweep(part, of)...)
+		}
+		if slices.Sort(all); len(whole) != 6 || !slices.Equal(all, whole) {
+			t.Errorf("%d parts refuse %q, want %q", of, all, whole)
+		}
+	}
+}
+
 func TestEachRefusesEveryQueryInTurn(t *testing.T) {
 	t.Parallel()
 	db, do := asks(t)
