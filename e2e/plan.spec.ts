@@ -108,7 +108,6 @@ test('ORG-AC17, plan.usage.exception: what was agreed is there at the next look,
 
 /** Sentences that no browser comes to, each with why. The Go tests of the pages ask for each. */
 const unseen: Record<string, string> = Object.fromEntries(Object.entries({
-  'no sentence, but a date as Go names it': ['January 2', 'January 2, 2006'],
   'said only while an email to a waitlist is going out, which is over at once': ['It goes on.'],
   'said only of an email to a waitlist that was on its way when the plan lost its emails: limits_mail_test.go': ['· stopped'],
 }).flatMap(([why, all]) => all.map((words) => [words, why])));

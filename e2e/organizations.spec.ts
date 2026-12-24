@@ -826,11 +826,11 @@ test.describe('without a script', () => {
 const unseen: Record<string, string> = Object.fromEntries(Object.entries({
   'what a page is told when a database fails, or a write comes between its question and its own write': [
     'Your changes were not saved. Try again.',
-    'address could not be taken off', 'yet. Change it on each form.', 'Something went wrong',
+    'address could not be taken off', 'yet. Change it on each form.',
   ],
   'an invite of days ago, for which the clock would have to be another': ['days ago'],
   'an invite to an address that a member has had since': ['You are in', 'already', 'Go to Home'],
-  'no sentence, but a date as Go names it, and the tab of an error page': ['Jan 2, 2006', 'January 2', 'Page not found'],
+  'no sentence, but a date as Go names it, and the tab of an error page': ['Jan 2, 2006', 'Page not found'],
 }).flatMap(([why, all]) => all.map((words) => [words, why])));
 
 // An install shows none of this, so its lists leave it out (pages.spec.ts, no-script.spec.ts): this comes to all of it.
