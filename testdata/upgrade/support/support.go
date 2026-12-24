@@ -345,6 +345,10 @@ func AgainIfTaken(start func() (said string)) (said string) {
 	return said
 }
 
+// Hangs is how long work may take before a test says that it hangs: far longer than any takes,
+// whatever else the computer does, and well below what the tests of a package may take.
+const Hangs = 3 * time.Minute
+
 // Until asks again and again until it holds, for a minute at most, and fails with
 // what it waited for and what it saw last.
 func Until(what string, holds func() (ok bool, last string, err error)) error {

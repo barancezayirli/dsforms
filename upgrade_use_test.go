@@ -12,7 +12,6 @@ import (
 	"slices"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/barancezayirli/formward/internal/auth"
 	"github.com/barancezayirli/formward/internal/config"
@@ -136,11 +135,11 @@ func TestNoOldMessageIsToldAnew(t *testing.T) { // GRD-R3, GRD-AC23, ORG-AC20
 			if held := value(t, s.DB(), "SELECT count(*) FROM submissions WHERE is_held <> 0"); held != "0" {
 				t.Fatalf("%s of %d are still held", held, len(ids))
 			}
-			ctx, done := context.WithTimeout(context.Background(), 20*time.Second)
+			ctx, done := context.WithTimeout(context.Background(), support.Hangs)
 			left := work.Wait(ctx)
 			done()
 			if len(left) > 0 {
-				t.Fatalf("after 20 seconds these are under way: %v", left)
+				t.Fatalf("after %v these are under way: %v", support.Hangs, left)
 			}
 			for way, box := range map[string]mailbox{"email": mails, "chat": chats} {
 				for len(box) > 0 {

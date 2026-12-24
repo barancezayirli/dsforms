@@ -27,10 +27,6 @@ import (
 	"github.com/go-chi/chi/v5"
 )
 
-// Hangs is how long work may take before a test here says that it hangs: far longer than any
-// takes, whatever else the computer does, and well below what the package may take.
-const Hangs = 3 * time.Minute
-
 // What the program's own tests of the service do in a whole program is done here against
 // the pages alone, with a mailer that keeps what it is given or refuses it.
 
@@ -150,7 +146,7 @@ func openOn(t *testing.T, main *service.Main) *pages {
 	p.r.Post("/admin/login", signIn.LoginSubmit)
 	t.Cleanup(func() {
 		p.work.Stop()
-		ctx, done := context.WithTimeout(context.Background(), Hangs)
+		ctx, done := context.WithTimeout(context.Background(), support.Hangs)
 		defer done()
 		p.work.Wait(ctx)
 		main.Close()
@@ -182,7 +178,7 @@ func (p *pages) ask(method, path string, form url.Values) (int, string) {
 		}
 		p.jar[c.Name] = c.Value
 	}
-	ctx, done := context.WithTimeout(context.Background(), Hangs)
+	ctx, done := context.WithTimeout(context.Background(), support.Hangs)
 	defer done()
 	if left := p.work.Wait(ctx); len(left) > 0 {
 		p.t.Fatalf("still under way: %v", left)

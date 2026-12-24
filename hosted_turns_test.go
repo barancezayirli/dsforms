@@ -33,10 +33,10 @@ func soonAnswered(t *testing.T, what string, ask func() answer) answer {
 // settled waits until what was begun in the background is done.
 func (h *hosted) settled() {
 	h.t.Helper()
-	ctx, done := context.WithTimeout(context.Background(), 20*time.Second)
+	ctx, done := context.WithTimeout(context.Background(), support.Hangs)
 	defer done()
 	if left := h.work.Wait(ctx); len(left) > 0 {
-		h.t.Fatalf("after 20 seconds these are under way: %v", left)
+		h.t.Fatalf("after %v these are under way: %v", support.Hangs, left)
 	}
 }
 

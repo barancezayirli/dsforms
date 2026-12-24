@@ -515,10 +515,10 @@ func TestAStopLosesNoCount(t *testing.T) { // ORG-AC19, E4, E13
 	h := theService(t, nil)
 	thanked(t, "the last before the stop", writes(t, h, 0, "/f/zz-acme-f", chrome, "message=zz-early"))
 	h.work.Stop()
-	ctx, done := context.WithTimeout(context.Background(), 20*time.Second)
+	ctx, done := context.WithTimeout(context.Background(), support.Hangs)
 	defer done()
 	if left := h.work.Wait(ctx); len(left) > 0 {
-		t.Fatalf("20 seconds after the stop there is %v under way", left)
+		t.Fatalf("%v after the stop there is %v under way", support.Hangs, left)
 	}
 	if err := h.orgs.Close(); err != nil {
 		t.Fatal(err)
