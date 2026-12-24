@@ -4,8 +4,12 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"io"
+	"os"
+	"path/filepath"
 	"strings"
 
+	"github.com/barancezayirli/formward/internal/dbconn"
 	"github.com/barancezayirli/formward/internal/sqlfile"
 )
 
@@ -102,4 +106,39 @@ func onlyData(db *sql.DB, pageSize int) error {
 		return fmt.Errorf("taking triggers, views and the search index out of the upload: %w", err)
 	}
 	return nil
+}
+
+// Stage copies the file at path into a folder of the computer's temporary one, which only
+// this account reads, and gives the copy: what is done to make it ready is done to that,
+// and path is only read. Discard removes it. A stopped program's is removed like a
+// snapshot (see Export).
+func Stage(path string) (staged string, err error) {
+	removeOldSnapshots()
+	dir, err := os.MkdirTemp("", "formward-backup-*")
+	if err != nil {
+		return "", fmt.Errorf("stage: create temp folder: %w", err)
+	}
+	to := filepath.Join(dir, "staged.db")
+	defer func() {
+		if err != nil {
+			Discard(to)
+		}
+	}()
+	if err := dbconn.CreatePrivate(to); err != nil {
+		return "", err
+	}
+	in, err := os.Open(path)
+	if err != nil {
+		return "", fmt.Errorf("stage: %w", err)
+	}
+	defer in.Close()
+	out, err := os.OpenFile(to, os.O_WRONLY, 0o600)
+	if err != nil {
+		return "", fmt.Errorf("stage: %w", err)
+	}
+	_, err = io.Copy(out, in)
+	if err := errors.Join(err, out.Close()); err != nil {
+		return "", fmt.Errorf("stage: %w", err)
+	}
+	return to, nil
 }
