@@ -21,7 +21,10 @@ type Limits struct {
 	work  *underway.Work
 	now   func() time.Time
 
-	copies underway.Latest[struct{}] // the months whose tally is waiting to be copied
+	copies underway.Latest[struct{}] // the months whose tally is waiting to be read
+	// reading is held from reading a tally until it is handed on, so that a later reading
+	// is handed on later. It is a channel of one, as Background.notes is and for its reason.
+	reading chan struct{}
 	// counted is what follows each copy that Counted makes, nil for nothing.
 	counted func()
 }
@@ -32,7 +35,7 @@ func NewLimits(main *service.Main, id string, s *store.Store, work *underway.Wor
 	if now == nil {
 		now = time.Now
 	}
-	return &Limits{main: main, id: id, store: s, work: work, now: now}
+	return &Limits{main: main, id: id, store: s, work: work, now: now, reading: make(chan struct{}, 1)}
 }
 
 // inForce is what holds now. ok is false where that can't be read, which the log says.
@@ -67,20 +70,32 @@ func (l *Limits) HeldDays(int) (int, bool) {
 }
 
 // Counted copies the organization's own tally of this month to the main database, in the
-// background. It copies the whole of the month, so that what a failed or a stopped copy left
-// out comes with the next one of that month. Of a month that has ended none follows: T13
-// copies last month's tally.
+// background. The tally is read here, and written with those of all other organizations
+// (service.Main.CopyTallyLater): the organization is not busy with it while it waits. It is
+// the whole of the month, so that what a failed or a stopped copy left out comes with the
+// next one of that month. Of a month that has ended none follows: T13 copies last month's
+// tally.
 func (l *Limits) Counted() {
 	month := plan.Month(l.now())
-	l.copies.Later(l.work, "count", month, struct{}{}, nil, func(take func() struct{}) {
-		take() // before the tally is read: what is counted from here on has a copy of its own
-		if err := l.copyTally(month); err != nil {
-			log.Printf("organization %s: copy the count of %s: %v", l.id, month, err)
-		}
+	l.copies.Later(l.work, "count", month, struct{}{}, func(take func() struct{}) {
+		l.handOn(month, take)
 		if l.counted != nil {
 			l.counted()
 		}
 	})
+}
+
+// handOn reads the tally of a month and hands it on to be written.
+func (l *Limits) handOn(month string, take func() struct{}) {
+	l.reading <- struct{}{}
+	defer func() { <-l.reading }()
+	take() // before the tally is read: what is counted from here on is read once more
+	t, err := l.tally(month)
+	if err != nil {
+		log.Printf("organization %s: copy the count of %s: %v", l.id, month, err)
+		return
+	}
+	l.main.CopyTallyLater(l.id, month, t)
 }
 
 // Make notes the address in the main database and then has write make what it leads to: a
@@ -131,11 +146,18 @@ func lost(s *store.Store, id string) (bool, error) {
 	return true, nil
 }
 
-// copyTally copies the organization's own tally of a month to the main database.
-func (l *Limits) copyTally(month string) error {
+// tally is the organization's own tally of a month, as the main database takes it.
+func (l *Limits) tally(month string) (service.Tally, error) {
 	t, err := l.store.Tally(month)
+	return service.Tally{Accepted: t.Accepted, Held: t.Held}, err
+}
+
+// copyTally copies the organization's own tally of a month to the main database, and returns
+// when that is done.
+func (l *Limits) copyTally(month string) error {
+	t, err := l.tally(month)
 	if err != nil {
 		return err
 	}
-	return l.main.CopyTally(l.id, month, service.Tally{Accepted: t.Accepted, Held: t.Held})
+	return l.main.CopyTally(l.id, month, t)
 }

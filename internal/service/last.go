@@ -50,24 +50,35 @@ func setLastUsed(to dbconn.ExecQuerier, organization, userID string) error {
 }
 
 // SetLastUsedLater is SetLastUsed without holding up the request: it lets nobody in, so a
-// failure is a log line. At most one such write waits for each person, and it keeps the
+// failure is a log line. One write has all people who came meanwhile, and keeps of each the
 // organization that was the last when its turn comes. A stop waits for it.
 func (m *Main) SetLastUsedLater(organization, userID string) {
-	already := func() bool {
-		last, err := isLastUsed(m.db.QueryRow, organization, userID)
-		return err == nil && last // what can't be read is told by the write
-	}
-	m.lastUses.Later(m.Work, "organization used last", userID, organization, already, func(newest func() string) {
+	m.lastUses.Later(m.Work, "organization used last", userID, organization, func(newest func() map[string]string) {
+		keeping := func(userID string, err error) {
+			log.Printf("keeping the organization that user %s used last: %v", userID, err)
+		}
+		var all map[string]string
 		err := m.write(func(tx *sql.Tx) error {
-			organization := newest() // read here, with the turn to write
-			last, err := isLastUsed(tx.QueryRow, organization, userID)
-			if err != nil || last {
-				return err
+			all = newest() // read here, with the turn to write
+			for userID, organization := range all {
+				last, err := isLastUsed(tx.QueryRow, organization, userID)
+				if err == nil && !last {
+					err = setLastUsed(tx, organization, userID)
+				}
+				// Who is no member keeps none of the others out.
+				if err != nil {
+					keeping(userID, err)
+				}
 			}
-			return setLastUsed(tx, organization, userID)
+			return nil
 		})
 		if err != nil {
-			log.Printf("keeping the organization that user %s used last: %v", userID, err)
+			if all == nil {
+				all = newest() // the turn did not come: these are lost, and said
+			}
+			for userID := range all {
+				keeping(userID, err)
+			}
 		}
 	})
 }

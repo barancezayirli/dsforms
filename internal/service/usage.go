@@ -4,8 +4,10 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"log"
 	"time"
 
+	"github.com/barancezayirli/formward/internal/dbconn"
 	"github.com/barancezayirli/formward/internal/plan"
 )
 
@@ -15,13 +17,17 @@ type Tally struct{ Accepted, Held int }
 // CopyTally copies an organization's own tally of a month ("2027-01", as plan.Month gives it).
 // A copy that comes late never makes a number smaller.
 func (m *Main) CopyTally(organization, month string, t Tally) error {
+	return copyTally(m.db, organization, month, t)
+}
+
+func copyTally(to dbconn.ExecQuerier, organization, month string, t Tally) error {
 	if at, err := time.Parse("2006-01", month); err != nil || plan.Month(at) != month {
 		return fmt.Errorf("copy tally: %q is no month", month)
 	}
 	if t.Accepted < 0 || t.Held < 0 {
 		return errors.New("copy tally: a count below zero")
 	}
-	res, err := m.db.Exec("INSERT INTO usage (organization_id, month, accepted, held) SELECT id, ?, ?, ? FROM organizations WHERE id = ? "+
+	res, err := to.Exec("INSERT INTO usage (organization_id, month, accepted, held) SELECT id, ?, ?, ? FROM organizations WHERE id = ? "+
 		"ON CONFLICT (organization_id, month) DO UPDATE SET accepted = max(accepted, excluded.accepted), held = max(held, excluded.held)",
 		month, t.Accepted, t.Held, organization)
 	if err := changed(res, err, noOrganization(organization)); err != nil {
@@ -30,10 +36,27 @@ func (m *Main) CopyTally(organization, month string, t Tally) error {
 	return nil
 }
 
+// monthOf is one month of one organization.
+type monthOf struct{ organization, month string }
+
 // CopyTallyLater is CopyTally without holding anything up: one write has the newest tally of
 // every organization that asked by the time its turn comes, and one that can't be written, which
 // the log names, keeps no other out. A stop waits for it (Work).
-func (m *Main) CopyTallyLater(organization, month string, t Tally) { panic("todo") }
+func (m *Main) CopyTallyLater(organization, month string, t Tally) {
+	m.tallies.Later(m.Work, "count", monthOf{organization, month}, t, func(take func() map[monthOf]Tally) {
+		err := m.write(func(tx *sql.Tx) error {
+			for of, t := range take() {
+				if err := copyTally(tx, of.organization, of.month, t); err != nil {
+					log.Printf("organization %s: copy the count of %s: %v", of.organization, of.month, err)
+				}
+			}
+			return nil
+		})
+		if err != nil {
+			log.Printf("copying the counts of the organizations: %v", err)
+		}
+	})
+}
 
 // Tally is what was copied for a month, and nothing for one without a copy.
 func (m *Main) Tally(organization, month string) (Tally, error) {
