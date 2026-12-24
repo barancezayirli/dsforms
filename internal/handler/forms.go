@@ -75,6 +75,7 @@ type formNewData struct {
 	Form    store.Form
 	Formats []option
 	Box     map[string]any // the plan has no room for it
+	MailBox map[string]any // the plan has no emails of messages
 	// NoFields says that there is nothing to fill in.
 	NoFields bool
 }
@@ -100,6 +101,8 @@ type formEditData struct {
 	// more wait for room in the plan.
 	Count   figure
 	Waiting int
+	// MailBox says that the plan has no emails of messages, nil where it has them.
+	MailBox map[string]any
 }
 
 // Kept is the form as stored. The heading, the address and the code to copy
@@ -257,12 +260,15 @@ func (h *AdminHandler) newForm(w http.ResponseWriter, r *http.Request, f store.F
 }
 
 func (h *AdminHandler) formNew(w http.ResponseWriter, r *http.Request, f store.Form, wrong mistakes) formNewData {
-	return formNewData{
+	data := formNewData{
 		PageData: h.Shell(w, r, "New form", "forms"),
 		Form:     f,
 		Formats:  formats(f.WebhookFormat),
 		mistakes: wrong,
 	}
+	box, degraded := h.noEmail(r, hasNoticeEmails, noNoticeEmails)
+	data.MailBox, data.Degraded = box, data.Degraded || degraded
+	return data
 }
 
 // webhookFormats are the formats of a chat address, as the settings name them.
@@ -392,6 +398,8 @@ func (h *AdminHandler) settings(w http.ResponseWriter, r *http.Request, typed st
 		title = "Form settings"
 	}
 	data.PageData = h.Shell(w, r, title, "forms")
+	box, degraded := h.noEmail(r, hasNoticeEmails, noNoticeEmails)
+	data.MailBox, data.Degraded = box, data.Degraded || degraded
 	stats, err := h.Store.PerFormStats(access.OnlyForms([]string{typed.ID}))
 	switch {
 	case err != nil:

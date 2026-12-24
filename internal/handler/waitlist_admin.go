@@ -93,6 +93,8 @@ type waitlistFormData struct {
 	// more wait for room in the plan.
 	People  figure
 	Waiting int
+	// MailBox says that the plan has no emails to waitlists, nil where it has them.
+	MailBox map[string]any
 	mistakes
 	unsaved
 }
@@ -179,7 +181,10 @@ func (h *WaitlistHandler) NewPage(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *WaitlistHandler) newWaitlist(w http.ResponseWriter, r *http.Request, typed store.Waitlist) waitlistFormData {
-	return waitlistFormData{PageData: h.Shell(w, r, "New waitlist", "waitlists"), Waitlist: typed, BaseURL: h.BaseURL, New: true}
+	data := waitlistFormData{PageData: h.Shell(w, r, "New waitlist", "waitlists"), Waitlist: typed, BaseURL: h.BaseURL, New: true}
+	box, degraded := h.noEmail(r, hasWaitlistMail, noConfirmation)
+	data.MailBox, data.Degraded = box, data.Degraded || degraded
+	return data
 }
 
 // checkWaitlist gives everything that stops a waitlist from being saved. A
@@ -256,7 +261,9 @@ func (h *WaitlistHandler) settings(w http.ResponseWriter, r *http.Request, typed
 		data.People = unknownFigure
 	}
 	data.Waiting = waiting
-	data.Degraded = data.Degraded || data.People == unknownFigure
+	box, degraded := h.noEmail(r, hasWaitlistMail, noConfirmation)
+	data.MailBox = box
+	data.Degraded = data.Degraded || degraded || data.People == unknownFigure
 	return data
 }
 

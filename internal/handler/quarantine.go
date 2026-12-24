@@ -469,6 +469,11 @@ func (h *QuarantineHandler) Page(w http.ResponseWriter, r *http.Request) {
 				data.Degraded = true
 			}
 			email, chat := owes(h.Notifier, h.Webhook, form, selected.Submission)
+			// No email is promised that the plan does not have.
+			if email && !isNil(h.Plan) {
+				may, err := h.Plan.InForce()
+				email = logged("quarantine: the plan", err) || may.Notices
+			}
 			selected.Sends = err == nil && (email || chat)
 		}
 		// The meter never reads as full at the threshold itself: a submission
