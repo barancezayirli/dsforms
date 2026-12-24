@@ -394,8 +394,10 @@ func (s *story) background() background {
 	all := orgs.New(orgs.Options{Dir: s.dir, Limits: orgs.Limits{Open: 3, Idle: time.Hour, Connections: 2}, Work: work,
 		Now: main.Now, IDs: func() ([]string, error) { return []string{s.box}, nil },
 		Ready: func(o *orgs.Org) error { o.Store.DB().SetMaxIdleConns(0); return nil }})
-	s.must(support.HadBefore(main.DB(), s.box, "eve@people.example")) // whom its form writes to
-	main.DB().SetMaxIdleConns(0)                                      // so that whoever watches the file sees each question
+	// Whom its form writes to said yes long ago.
+	_, err = main.DB().Exec("INSERT INTO notice_addresses (organization_id, email, said_yes) VALUES (?, 'eve@people.example', '2020-01-01 00:00:00')", s.box)
+	s.must(err)
+	main.DB().SetMaxIdleConns(0) // so that whoever watches the file sees each question
 	told := new(outside)
 	b := background{outside: told, settled: func() {
 		ctx, done := context.WithTimeout(context.Background(), support.Hangs)
