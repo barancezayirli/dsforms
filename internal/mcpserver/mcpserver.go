@@ -164,16 +164,17 @@ type Server struct {
 	// bounded to one form told about the two that reach instance-wide state. It
 	// is not the security boundary — each handler checks again — but a client
 	// that is shown a tool and then refused has been told two different things.
-	byScope map[string]*mcp.Server
+	byScope map[string]func() *mcp.Server
 }
 
 // New builds the server. version is reported to clients in the initialize
 // handshake, so a client can tell which Formward it is talking to.
 func New(st Store, version string, opts Options) *Server {
-	s := &Server{store: st, version: version, opts: opts, byScope: map[string]*mcp.Server{}}
+	s := &Server{store: st, version: version, opts: opts, byScope: map[string]func() *mcp.Server{}}
 	for _, scopes := range scopeSubsets() {
 		for _, formBound := range []bool{false, true} {
-			s.byScope[serverKey(scopes, formBound)] = s.build(scopes, formBound)
+			built := s.build(scopes, formBound)
+			s.byScope[serverKey(scopes, formBound)] = func() *mcp.Server { return built }
 		}
 	}
 	return s
@@ -293,7 +294,7 @@ func (s *Server) serverFor(r *http.Request) *mcp.Server {
 		log.Printf("mcp: no server built for scope set %q; refusing", scopes)
 		return nil
 	}
-	return srv
+	return srv()
 }
 
 // tokenScopes reads the calling token's scopes off a tool request.

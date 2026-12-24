@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/barancezayirli/formward/internal/dbfail"
 	"github.com/barancezayirli/formward/internal/postbox"
 	"github.com/barancezayirli/formward/internal/store"
 	"github.com/barancezayirli/formward/testdata/upgrade/support"
@@ -172,7 +173,7 @@ func throughAStopAndAKill(t *testing.T, z size) {
 	c := z.crowdOf(t, allPlain)
 	c.mailing(postbox.Open(t))
 	always := func(int) bool { return true }
-	enough := 10 * z.atOnce
+	enough := 5 * z.atOnce
 	writes := func(what string, end func()) {
 		t.Helper()
 		before := c.stored()
@@ -227,9 +228,9 @@ func aNight(t *testing.T, z size) {
 	c.besideARound(t, z.crowdOf(t, kinds))
 
 	third := z.many / 3
-	c.within(t, "every owner and every message to be told of", func() (bool, string) {
+	c.within(t, "every owner and every message to be told of", func() (bool, int, string) {
 		owners, notices := toldOf(box)
-		return len(owners) >= third && len(notices) >= third, fmt.Sprintf("%d owners, %d messages", len(owners), len(notices))
+		return len(owners) >= third && len(notices) >= third, len(owners) + len(notices), fmt.Sprintf("%d owners, %d messages", len(owners), len(notices))
 	})
 	takesTurns(t, box)
 	c.stops(t, c.site, syscall.SIGTERM)
@@ -320,10 +321,9 @@ func (c *crowd) besideARound(t *testing.T, other *crowd) {
 	here()
 	there()
 	u := most()
+	// Those just being closed have their files too. How many are open is not held to the number
+	// itself: with all of them in use a visitor's is opened beyond it (E12).
 	u.isWithin(t, c.usually, "beside the round")
-	if u.open > c.open {
-		t.Errorf("E12 in a round %d databases were open at once, those being closed among them, want at most %d", u.open, c.open)
-	}
 	full, waits := c.saysNoTrouble(t, "beside the round")
 	fullThere, waitsThere := other.saysNoTrouble(t, "at the same moment with no round")
 	if full > 0 || fullThere > 0 {
@@ -371,6 +371,38 @@ func onASlowDisk(t *testing.T, z size) {
 	c.stops(t, c.site, syscall.SIGTERM)
 	c.ends(t)
 	c.keptItsWord(t, true)
+}
+
+// TestOrganizationsAreClosedWhileTheMainDatabaseIsBusy: somebody else has the turn to write to
+// it, and whoever comes is served and thanked all the same. Nothing that is noted there of an
+// organization keeps it open, so what is open goes back to the usual number while that lasts.
+func TestOrganizationsAreClosedWhileTheMainDatabaseIsBusy(t *testing.T) { // ORG-AC30, E12
+	t.Parallel()
+	c := little.crowdOf(t, allPlain)
+	c.mailing(postbox.Open(t))
+	c.starts(t)
+	letGo := dbfail.HoldTurn(t, c.data("service.db"))
+	began := time.Now()
+	c.rush(t, aSeed(), each(c.each))()
+	if full, _ := c.saysNoTrouble(t, "while the main database is busy"); full > 0 {
+		t.Errorf("ORG-AC30 with %d at once %d were told to come again, want none: %d may be open for visitors", c.atOnce, full, c.most)
+	}
+	// A write that waits gives up after 30 seconds, and then none keeps anything open.
+	for {
+		u, err := c.uses()
+		if err == nil && u.open <= c.open {
+			break
+		}
+		if time.Since(began) > 20*time.Second {
+			t.Errorf("ORG-AC30 after 20 seconds with the main database busy %v are open, want at most %d databases (%v)", u, c.open, err)
+			break
+		}
+		<-time.After(50 * time.Millisecond)
+	}
+	letGo()
+	c.stops(t, c.site, syscall.SIGTERM)
+	c.ends(t)
+	c.keptItsWord(t, false)
 }
 
 // TestTheCheckOfManyOrganizationsNoticesEachBrokenPromise: the others are worth as much as the

@@ -2,6 +2,7 @@ package access
 
 import (
 	"context"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -153,8 +154,8 @@ func TestTouchAPITokenRecordsGrantUse(t *testing.T) {
 }
 
 // TestOneUseOfATokenWaitsAndItIsTheLast is F3: an agent that asks again and again while a
-// restore has the turn leaves one write behind, with the time of the last.
-func TestOneUseOfATokenWaitsAndItIsTheLast(t *testing.T) {
+// restore has the turn leaves one write behind, with the time of the last, and that of another token is in it too.
+func TestOneUseOfATokenWaitsAndItIsTheLast(t *testing.T) { // F3, ORG-AC30
 	t.Parallel()
 	s, takes := besideAnother(t)
 	u := admin(t, s)
@@ -173,11 +174,11 @@ func TestOneUseOfATokenWaitsAndItIsTheLast(t *testing.T) {
 	}
 	last := second()
 	s.TouchAPITokenLater(ids[0])
-	s.TouchAPITokenLater(ids[1]) // another's is a write of its own
+	s.TouchAPITokenLater(ids[1])
 	over, cancel := context.WithCancel(t.Context())
 	cancel()
-	if left := s.Work.Wait(over); len(left) != 1 || left["token use"] != 2 {
-		t.Errorf("F3 these wait: %v, want one use of each token", left)
+	if left := s.Work.Wait(over); len(left) != 1 || left["token use"] != 1 {
+		t.Errorf("ORG-AC30 these wait: %v, want one write for both tokens", left)
 	}
 	if err := turn.Rollback(); err != nil {
 		t.Fatal(err)
@@ -254,4 +255,52 @@ func TestAUseWhoseTurnDidNotComeKeepsNoneBack(t *testing.T) { // F3
 		t.Fatal(err)
 	}
 	touched(t, s, tok.ID)
+}
+
+// TestATokenWhoseUseIsRefusedKeepsNoOtherOut: the uses of many are written at once, and what is
+// wrong with one of them, whichever part of it is refused, is that one's alone.
+func TestATokenWhoseUseIsRefusedKeepsNoOtherOut(t *testing.T) { // ORG-AC30, T15-AC2
+	t.Parallel()
+	if !ownprocess.Is(t) { // the log is one for the whole process
+		return
+	}
+	said := ownprocess.LogOf(t)
+	for refuses, when := range map[string]string{"api_tokens": "OLD.id = '%s'", "oauth_grants": "OLD.id = (SELECT grant_id FROM api_tokens WHERE id = '%s')"} {
+		s, takes := besideAnother(t)
+		u := admin(t, s)
+		bad := mustBeLive(t, s, issue(t, s, newClient(t, s), u.ID).Access, "access token")
+		var good []string
+		for _, name := range []string{"laptop", "phone", "desk"} {
+			_, tok, err := s.CreateAPIToken(u.ID, name, []string{"read"}, nil, 0)
+			if err != nil {
+				t.Fatal(err)
+			}
+			good = append(good, tok.ID)
+		}
+		if _, err := s.DB().Exec("CREATE TRIGGER refuses BEFORE UPDATE ON " + refuses + " WHEN " + fmt.Sprintf(when, bad.ID) +
+			" BEGIN SELECT RAISE(ABORT, 'no room'); END"); err != nil {
+			t.Fatal(err)
+		}
+		said.Reset()
+		turn := takes()
+		for _, id := range append([]string{good[0], bad.ID}, good[1:]...) {
+			s.TouchAPITokenLater(id)
+		}
+		if err := turn.Rollback(); err != nil {
+			t.Fatal(err)
+		}
+		written(t, s)
+		for _, id := range good {
+			var at any
+			if err := s.DB().QueryRow("SELECT last_used_at FROM api_tokens WHERE id = ?", id).Scan(&at); err != nil || dbconn.TimeValue(at).IsZero() {
+				t.Errorf("ORG-AC30 with one refused by %s the use of another token is not written: %v, %v", refuses, at, err)
+			}
+		}
+		if byToken, byApp := lastUses(t, s, u.ID, bad.ID); !byToken.IsZero() || !byApp.IsZero() {
+			t.Errorf("T15-AC2 refused by %s the token was used at %s and the app at %s, want neither", refuses, byToken, byApp)
+		}
+		if got := said.String(); !strings.Contains(got, "no room") || !strings.Contains(got, bad.ID) || strings.Contains(got, good[0]) {
+			t.Errorf("T15-AC2 the log says %q, want the reason and that one token", got)
+		}
+	}
 }

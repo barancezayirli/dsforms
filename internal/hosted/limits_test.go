@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql/driver"
 	"errors"
+	"fmt"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -28,13 +29,17 @@ import (
 
 // limited is an organization with a plan of made up numbers, each another one.
 type limited struct {
-	t      *testing.T
-	main   *service.Main
-	own    *store.Store
-	id     string
-	work   *underway.Work
-	now    time.Time
-	limits *hosted.Limits
+	t    *testing.T
+	main *service.Main
+	own  *store.Store
+	id   string
+	dir  string
+	// service is the work of the whole service, and work the part of it that is the
+	// organization's, which can't be closed while any of it is under way.
+	service *underway.Work
+	work    *underway.Work
+	now     time.Time
+	limits  *hosted.Limits
 }
 
 const (
@@ -45,10 +50,12 @@ const (
 func newLimited(t *testing.T) *limited {
 	t.Helper()
 	dir := t.TempDir()
-	l := &limited{t: t, work: new(underway.Work), now: time.Now()}
+	l := &limited{t: t, dir: dir, service: new(underway.Work), now: time.Now()}
+	l.work = l.service.Part()
 	var err error
 	l.main, err = service.Open(dir)
 	l.must(err)
+	l.main.Work = l.service
 	t.Cleanup(func() { _ = l.main.Close() })
 	name, yes, users := "The first one", true, 3
 	forms, messages, days := planForms, planMessages, planDays
@@ -84,7 +91,7 @@ func (l *limited) exec(statement string, args ...any) {
 // settled waits until every copy that was begun is made.
 func (l *limited) settled() {
 	l.t.Helper()
-	l.must(support.Until("the copies to be made", func() (bool, string, error) { return l.work.Idle(), "one is under way", nil }))
+	l.must(support.Until("the copies to be made", func() (bool, string, error) { return l.service.Idle(), "one is under way", nil }))
 }
 
 // has is every address of the organization that counts, in the order of the alphabet.
@@ -476,32 +483,123 @@ func TestWhatIsCountedWhileTheTallyIsReadIsCopiedToo(t *testing.T) { // ORG-R12,
 	}
 }
 
-// TestManyMessagesLeaveOneCopyWaiting: somebody else writes to the main database, and messages go
-// on coming to one organization. A copy has the whole month, so one that waits is enough for all
-// of them. If each had its own, the line would grow with every message, for all organizations.
-func TestManyMessagesLeaveOneCopyWaiting(t *testing.T) { // ORG-AC30, ORG-R12
+// TestManyMessagesLeaveOneWriteWaiting: somebody else writes to the main database, and messages go
+// on coming to many organizations. One write waits, whose turn all their tallies wait for, and
+// it is the service's: none of the organizations is busy with it, so each can be closed. One
+// that is gone meanwhile keeps no other's out.
+func TestManyMessagesLeaveOneWriteWaiting(t *testing.T) { // ORG-AC30, ORG-R12, E12
+	t.Parallel()
 	l := newLimited(t)
 	month := plan.Month(l.now)
-	l.exec("INSERT INTO tally (month, accepted, held) VALUES (?, 0, 0)", month)
-	tx, err := l.main.DB().Begin() // has the turn to write
-	l.must(err)
-	defer tx.Rollback() //nolint:errcheck // no-op once it was given back
-	const messages = 300
+	const messages = 40
+	type one struct {
+		id     string
+		work   *underway.Work
+		own    *store.Store
+		limits *hosted.Limits
+	}
+	var all []one
+	for n := range 10 {
+		id := "zz-gone"
+		if n != 4 {
+			who, err := l.main.CreateAccount(fmt.Sprintf("p%d@people.example", n), "a long passphrase", "2027-01")
+			l.must(err)
+			made, err := l.main.CreateOrganization(fmt.Sprint("Nr ", n), who.ID)
+			l.must(err)
+			id = made.ID
+		}
+		own, err := store.OpenWork(filepath.Join(t.TempDir(), "own.db"))
+		l.must(err)
+		t.Cleanup(func() { _ = own.Close() })
+		_, err = own.DB().Exec("INSERT INTO tally (month, accepted, held) VALUES (?, 0, ?)", month, n)
+		l.must(err)
+		it := one{id: id, work: l.service.Part(), own: own}
+		it.limits = hosted.NewLimits(l.main, it.id, own, it.work, func() time.Time { return l.now })
+		all = append(all, it)
+	}
+
+	letGo := dbfail.HoldTurn(t, filepath.Join(l.dir, "service.db"))
 	for range messages {
-		l.exec("UPDATE tally SET accepted = accepted + 1")
-		l.limits.Counted()
+		for _, it := range all {
+			_, err := it.own.DB().Exec("UPDATE tally SET accepted = accepted + 1")
+			l.must(err)
+			it.limits.Counted()
+		}
+	}
+	// The wait of a write is longer than this, so that it has not given up by then.
+	for _, it := range all {
+		now, done := context.WithTimeout(context.Background(), 10*time.Second)
+		if left := it.work.Wait(now); len(left) > 0 {
+			t.Errorf("ORG-AC30 while the main database is busy an organization can't be closed: these are under way %v", left)
+			done()
+			break
+		}
+		done()
 	}
 	now, cancel := context.WithCancel(context.Background())
 	cancel()
-	// One may have begun to copy when the next message comes.
-	if n := l.work.Wait(now)["count"]; n > 2 {
-		t.Errorf("ORG-AC30 after %d messages %d copies of one tally wait for the main database, want at most 2", messages, n)
+	left := 0
+	for _, n := range l.service.Wait(now) {
+		left += n
 	}
-	l.must(tx.Rollback())
+	if left != 1 {
+		t.Errorf("ORG-AC30 after %d messages in each of %d organizations %d writes wait for the main database, want one", messages, len(all), left)
+	}
+	letGo()
+	l.settled()
+	for n, it := range all {
+		if it.id == "zz-gone" {
+			continue
+		}
+		got, err := l.main.Tally(it.id, month)
+		l.must(err)
+		if want := (service.Tally{Accepted: messages, Held: n}); got != want {
+			t.Errorf("ORG-R12 of organization %d the service has %+v, want %+v", n, got, want)
+		}
+	}
+}
+
+// TestAnEarlierReadingNeverReplacesALaterOne: a tally is read, and before it is handed on
+// another message comes and is counted. What was read first is never what stays, whichever of
+// the two is handed on first.
+func TestAnEarlierReadingNeverReplacesALaterOne(t *testing.T) { // ORG-R12, E4
+	l := newLimited(t)
+	month := plan.Month(l.now)
+	l.exec("INSERT INTO tally (month, accepted, held) VALUES (?, 1, 0)", month)
+	l.exec("ALTER TABLE tally RENAME TO zz_tally")
+	l.exec("CREATE VIEW tally AS SELECT month, accepted, zz_while_read(held) AS held FROM zz_tally")
+	letGo := dbfail.HoldTurn(t, filepath.Join(l.dir, "service.db"))
+	again := make(chan struct{})
+	first := func() {
+		if _, err := l.own.DB().Exec("UPDATE zz_tally SET accepted = 2"); err != nil {
+			t.Error(err)
+		}
+		second := func() { close(again) }
+		whileRead.Store(&second)
+		l.limits.Counted()
+		// The later reading may be made and handed on now, while this one still has the number
+		// from before. Where it waits for this one instead, as it may, this one goes on.
+		select {
+		case <-again:
+			<-time.After(50 * time.Millisecond)
+		case <-time.After(300 * time.Millisecond):
+		}
+	}
+	whileRead.Store(&first)
+	l.limits.Counted()
+	select {
+	case <-again:
+	case <-time.After(20 * time.Second):
+		t.Fatal("E4 after 20 seconds the later message is not read")
+	}
+	now, done := context.WithTimeout(context.Background(), 10*time.Second)
+	defer done()
+	l.work.Wait(now) // both are handed on
+	letGo()
 	l.settled()
 	got, err := l.main.Tally(l.id, month)
 	l.must(err)
-	if want := (service.Tally{Accepted: messages}); got != want {
-		t.Errorf("ORG-R12 the service has %+v, want %+v", got, want)
+	if want := (service.Tally{Accepted: 2}); got != want {
+		t.Errorf("E4 the service has %+v, want the later reading, %+v", got, want)
 	}
 }

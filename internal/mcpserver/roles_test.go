@@ -133,7 +133,7 @@ func TestAToolThatIsNotThereIsNotThereForAnyone(t *testing.T) { // ORG-AC12
 			t.Parallel()
 			h := newHarnessFor(t, who, "read", "write", "delete")
 			for _, srv := range h.server.byScope {
-				mcp.AddTool(srv, &mcp.Tool{Name: forgotten}, func(context.Context, *mcp.CallToolRequest, struct{}) (*mcp.CallToolResult, any, error) {
+				mcp.AddTool(srv(), &mcp.Tool{Name: forgotten}, func(context.Context, *mcp.CallToolRequest, struct{}) (*mcp.CallToolResult, any, error) {
 					t.Errorf("ORG-AC12 %s reaches a tool that nobody said a role for", what)
 					return &mcp.CallToolResult{}, nil, nil
 				})

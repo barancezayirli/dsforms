@@ -30,6 +30,11 @@ func (m *Main) CopyTally(organization, month string, t Tally) error {
 	return nil
 }
 
+// CopyTallyLater is CopyTally without holding anything up: one write has the newest tally of
+// every organization that asked by the time its turn comes, and one that can't be written, which
+// the log names, keeps no other out. A stop waits for it (Work).
+func (m *Main) CopyTallyLater(organization, month string, t Tally) { panic("todo") }
+
 // Tally is what was copied for a month, and nothing for one without a copy.
 func (m *Main) Tally(organization, month string) (Tally, error) {
 	var t Tally

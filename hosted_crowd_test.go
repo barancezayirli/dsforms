@@ -53,10 +53,17 @@ type size struct {
 	usually, atMost load
 }
 
+// What the process may have, by design E12: with 500 open, and with the 1,000 that visitors can
+// have open at most, where it is what was measured in T15 and a quarter more. Memory is in MB.
+const (
+	filesUsually, memoryUsually = 3500, 500
+	filesAtMost, memoryAtMost   = 6000, 800
+)
+
 var (
 	// usual is the program as it is released, with its own limits.
 	usual = size{as: anyFolder, many: 3000, open: 500, most: 1000, atOnce: 200, each: 50,
-		usually: load{files: 3500, memory: 500}, atMost: load{files: 7000, memory: 1000}} // design, E12
+		usually: load{files: filesUsually, memory: memoryUsually}, atMost: load{files: filesAtMost, memory: memoryAtMost}}
 	// little is for the gate of every task.
 	little = size{as: &build{name: "little", set: map[string]string{"open": "5", "most": "10", "placeWithin": "1s", "stopWithin": "1m"}}, many: 30, open: 5, most: 10, atOnce: 4, each: 15,
 		usually: load{files: 5*7 + besides}, atMost: load{files: 10*7 + besides}} // the same 7 for each as above
@@ -70,6 +77,7 @@ const besides = 40
 // message waits; one that is "owed" has room, and a message that waited is not let in yet.
 const (
 	acceptedEach, heldEach, joinedEach = 5, 3, 2
+	lastMonthEach                      = 1 // accepted in the month before, whose count only a round copies
 	plain, over, owed                  = "plain", "over", "owed"
 	small                              = "small" // the plan of those over their limit
 	lateWords                          = "It waited until the night"
@@ -239,6 +247,12 @@ func copyRows(db *sql.DB, all []*crowded) error {
 	return tx.Commit()
 }
 
+// monthBefore is a moment of the month before this one.
+func monthBefore() time.Time {
+	now := time.Now().UTC()
+	return now.AddDate(0, 0, -now.Day())
+}
+
 // aDatabaseToCopy is the file of an organization of that kind.
 func aDatabaseToCopy(t *testing.T, kind string) []byte {
 	t.Helper()
@@ -253,6 +267,9 @@ func aDatabaseToCopy(t *testing.T, kind string) []byte {
 		note := func(_ any, err error) { made = append(made, err) }
 		for n := range acceptedEach {
 			note(s.TakeSubmission(message("-f1", fmt.Sprint("-", n), "About the boxes"), room))
+		}
+		for n := range lastMonthEach {
+			note(s.TakeSubmission(message("-f1", fmt.Sprint("-b", n), "About the lids"), store.Allow(monthBefore(), 1000, 1000, 14)))
 		}
 		for n := range heldEach {
 			note(s.TakeHeldSubmission(message("-f2", fmt.Sprint("-h", n), "An offer"), 8, 6, markup, room))
@@ -608,29 +625,37 @@ func (c *crowd) watched(t *testing.T) (most func() load) {
 // comesDown waits until no more databases are open than may be.
 func (c *crowd) comesDown(t *testing.T, when string) {
 	t.Helper()
-	c.within(t, fmt.Sprintf("no more than %d databases to be open %s", c.open, when), func() (bool, string) {
+	c.within(t, fmt.Sprintf("no more than %d databases to be open %s", c.open, when), func() (bool, int, string) {
 		u, err := c.uses()
-		return err == nil && u.open <= c.open, fmt.Sprint(u, " ", err)
+		return err == nil && u.open <= c.open, 0, fmt.Sprint(u, " ", err)
 	})
 }
 
-// owesARound has the next start begin the round of a night.
+// owesARound has the next start begin the round of a night, with last month still to be copied.
 func (c *crowd) owesARound(t *testing.T) {
 	t.Helper()
-	c.main(t, func(db *sql.DB) error { _, err := db.Exec("DELETE FROM rounds"); return err })
+	c.main(t, func(db *sql.DB) error {
+		_, err := db.Exec("DELETE FROM rounds; DELETE FROM usage WHERE month = ?", plan.Month(monthBefore()))
+		return err
+	})
 }
 
-// within is until with more time, for what thousands wait for.
-func (c *crowd) within(t *testing.T, what string, holds func() (ok bool, last string)) {
+// within waits until it holds, for as long as it goes on: how long thousands take is this
+// computer's matter, and what hangs is what does not get a hundred further within support.Hangs.
+// at is how far it is, and 0 of what has no parts.
+func (c *crowd) within(t *testing.T, what string, holds func() (ok bool, at int, last string)) {
 	t.Helper()
-	for end := time.Now().Add(support.Hangs); ; {
+	for next, end := 100, time.Now().Add(support.Hangs); ; {
 		_, runs := c.ended(0)
-		ok, last := holds()
+		ok, at, last := holds()
+		if at >= next {
+			next, end = at+100, time.Now().Add(support.Hangs)
+		}
 		if ok {
 			return
 		}
 		if runs == nil || time.Now().After(end) {
-			t.Fatalf("waited for %s, up to %v; last: %s. The program said:\n%.3000s", what, support.Hangs, last, c.logged())
+			t.Fatalf("waited for %s, and for %v it came no hundred further; last: %s. The program said:\n%.3000s", what, support.Hangs, last, c.logged())
 		}
 		<-time.After(100 * time.Millisecond)
 	}
@@ -641,9 +666,14 @@ func (c *crowd) roundIsDone(t *testing.T) {
 	t.Helper()
 	db := openRead(t, c.data("service.db"))
 	defer db.Close()
-	c.within(t, "the round to reach every organization", func() (bool, string) {
+	c.within(t, "the round to reach every organization", func() (bool, int, string) {
+		// A visitor has this month's count copied, and only the round the one before.
+		reached, err := strconv.Atoi(value(t, db, "SELECT count(*) FROM usage WHERE month = '"+plan.Month(monthBefore())+"'"))
+		if err != nil {
+			t.Fatal(err)
+		}
 		n := value(t, db, "SELECT count(*) FROM rounds")
-		return n == "1", n + " rounds, and counts of " + value(t, db, "SELECT count(DISTINCT organization_id) FROM usage")
+		return n == "1", reached, fmt.Sprintf("%s rounds, and %d organizations reached", n, reached)
 	})
 }
 
@@ -743,7 +773,7 @@ func (c *crowd) notKept(t *testing.T, afterARound bool) []string {
 					}
 				})
 				// One that is given back when the month is full waits. Nothing is deleted here.
-				want := acceptedEach + heldEach + joinedEach + len(h.words)
+				want := acceptedEach + lastMonthEach + heldEach + joinedEach + len(h.words)
 				if it.kind != plain {
 					want++ // the one that waited until the night
 				}
