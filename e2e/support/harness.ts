@@ -1,6 +1,6 @@
 // What the tests of the harness itself use: they start programs and commands, and look at what is left afterwards.
 import { execFileSync, spawn } from 'node:child_process';
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { constants, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer, type Server } from 'node:http';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -14,11 +14,20 @@ export const root = realpathSync(new URL('../..', import.meta.url).pathname);
 /** For `baseURL`, in tests that open no page of the app. Playwright asks for it in every test, and `app` with it. */
 export const noApp = async ({}, use: (url: undefined) => Promise<void>) => use(undefined);
 
-/** `scratch` is a folder of this test alone, removed after it. */
-export const test = base.extend<{ scratch: string }>({
+/**
+ * `scratch` is a folder of this test alone, new and empty, and removed after it. The tests of one worker have it one
+ * after another at the same path: Go builds a package anew for each folder it is in, and finds it again in the same one.
+ */
+export const test = base.extend<{ scratch: string }, { scratches: string }>({
   baseURL: noApp,
-  scratch: async ({}, use) => {
+  scratches: [async ({}, use) => {
     const dir = realpathSync(mkdtempSync(join(tmpdir(), 'e2e-harness-')));
+    await use(dir);
+    rmSync(dir, { recursive: true, force: true });
+  }, { scope: 'worker' }],
+  scratch: async ({ scratches }, use) => {
+    const dir = join(scratches, 'scratch');
+    mkdirSync(dir); // Fails when something of the test before is left.
     await use(dir);
     rmSync(dir, { recursive: true, force: true });
   },
@@ -123,13 +132,16 @@ export function run(
   return { ended, interrupt: () => process.kill(-child.pid!, 'SIGINT') };
 }
 
+/** The disk is asked for a copy that shares its blocks until one side is written. One that can't copies as ever. */
+const CLONE = constants.COPYFILE_FICLONE;
+
 /** A copy of this checkout as git would give it, with today's changes: nothing installed, nothing built. */
 export function checkout(dir: string): string {
   const files = execFileSync('git', ['ls-files', '-co', '--exclude-standard', '-z'], { cwd: root, encoding: 'utf8' });
   for (const f of files.split('\0')) {
     if (!f || /^(planning|reference|docs)\//.test(f) || !existsSync(join(root, f))) continue;
     mkdirSync(dirname(join(dir, f)), { recursive: true });
-    cpSync(join(root, f), join(dir, f));
+    cpSync(join(root, f), join(dir, f), { mode: CLONE });
   }
   return dir;
 }
@@ -140,7 +152,7 @@ export function checkout(dir: string): string {
  */
 export function installed(dir: string): string {
   checkout(dir);
-  cpSync(realpathSync(join(root, 'e2e/node_modules')), join(dir, 'e2e/node_modules'), { recursive: true, verbatimSymlinks: true });
+  cpSync(realpathSync(join(root, 'e2e/node_modules')), join(dir, 'e2e/node_modules'), { recursive: true, verbatimSymlinks: true, mode: CLONE });
   // What `make` compares with the lock file: written last, by an install too.
   const lock = join(dir, 'e2e/node_modules/.package-lock.json');
   writeFileSync(lock, readFileSync(lock));
