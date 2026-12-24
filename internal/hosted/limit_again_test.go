@@ -5,9 +5,13 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
+	"github.com/barancezayirli/formward/internal/dbfail"
 	"github.com/barancezayirli/formward/internal/service"
 	"github.com/barancezayirli/formward/internal/store"
 )
@@ -316,9 +320,10 @@ func TestALimitThroughTrouble(t *testing.T) { // ORG-AC24, E15
 	from.by(func(m *service.Main) error { return m.RoundDone(night.Add(-day)) })
 	asked := func(t *testing.T, refused int) (sentAt int) {
 		f := from.copied(t)
-		r := f.starts(setup{ends: -1})
-		f.answers(func(string) error { sentAt = r.asks[0].Asked(); return nil })
-		r.asks[0].During(func(n int) bool { return n == refused }, r.round)
+		r := f.starts(setup{})
+		main := dbfail.Watch(t, r.base.DB())
+		f.answers(func(string) error { sentAt = main.Asked(); return nil })
+		main.During(func(n int) bool { return n == refused }, r.round)
 		r.stops()
 		f.starts(setup{}).round() // it keeps its connections, and is faster
 		f.toldOwners(fmt.Sprintf("E15 with question %d refused", refused), toEach(oneWaiting, "zz-ada")...)
@@ -411,4 +416,125 @@ func TestWithoutAMailServerALimitStaysOwed(t *testing.T) { // ORG-AC24
 	f.tells = true
 	f.starts(setup{}).round() // at the same moment: nobody has claimed it
 	f.toldOwners("ORG-AC24 with a mail server again", toEach(oneWaiting, "zz-ada")...)
+}
+
+// TestWithoutAMailServerANightDoesNoWorkForLimits: nothing is noted that nobody could send.
+func TestWithoutAMailServerANightDoesNoWorkForLimits(t *testing.T) { // ORG-AC24, E12
+	t.Parallel()
+	f := ofLimits(t, 1)
+	f.comes(0, 9, night.Add(-time.Hour), some(1, 10)...)
+	f.tells = false
+	f.starts(setup{}).round()
+	f.is("ORG-AC24 without a mail server a night notes", f.list(-1, "SELECT count(*) FROM limit_emails"), "0")
+}
+
+// holdsFirst has the mail server hold the next email to an owner until let.
+func (f *folder) holdsFirst() (let func()) {
+	held, first := make(chan struct{}), true
+	f.answers(func(line string) error {
+		if first && strings.HasPrefix(line, "owner ") {
+			first = false
+			<-held
+		}
+		return nil
+	})
+	return sync.OnceFunc(func() { close(held) })
+}
+
+// TestManyMessagesLeaveOneSendingWaiting: a mail server is slow, every turn is taken, and
+// messages go on coming to somebody else who is at the limit. Once there is a turn, one sending
+// has been waiting, or none where nothing is due: the main database is asked no more than after
+// a single message.
+func TestManyMessagesLeaveOneSendingWaiting(t *testing.T) { // ORG-AC24, E12
+	t.Parallel()
+	from := ofLimits(t, 2)
+	for n := range 2 {
+		from.comes(n, 9, night, some(1, 9)...)
+	}
+	for name, tc := range map[string]struct {
+		before func(r *running, x *refuses) // with "m-10", which waits
+		least  int                          // messages that the many are compared with
+	}{
+		"nobody was told yet": {nil, 1},
+		"all were told":       {func(r *running, _ *refuses) { r.takes(0, "m-10") }, 0},
+		"the night is to try again": {func(r *running, x *refuses) {
+			x.refuse("zz-ada")
+			r.takes(0, "m-10")
+		}, 0},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			asks := func(messages int) (asked int) {
+				synctest.Test(t, func(t *testing.T) {
+					f := from.copied(t)
+					f.from(night.Add(6 * time.Hour))
+					r := f.starts(setup{atOnce: 1, polls: day})
+					if x := f.refusing("", errLater); tc.before != nil {
+						tc.before(r, x)
+					}
+					let := f.holdsFirst()
+					defer let()
+					r.must(r.take(1, "m-10")) // its email has the only turn
+					synctest.Wait()
+					for _, id := range some(11, 10+messages) {
+						r.must(r.take(0, id))
+						synctest.Wait()
+					}
+					asked = dbfail.Watch(t, r.base.DB()).During(nil, func() { let(); synctest.Wait() })
+					r.stops()
+				})
+				return asked
+			}
+			if few, many := asks(tc.least), asks(4); few == 0 || many != few {
+				t.Errorf("ORG-AC24 where %s, 4 messages while every turn is taken leave %d questions for when there is one, want the %d that %d leave", name, many, few, tc.least)
+			}
+		})
+	}
+}
+
+// TestANightThatIsEndedWaitsForNoFurtherTurn: it ends as the first of two owners is told, and
+// then the only turn is somebody else's, whose mail server hangs.
+func TestANightThatIsEndedWaitsForNoFurtherTurn(t *testing.T) { // ORG-AC24, E13
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		f := ofLimits(t, 2)
+		f.joins(0, "zz-ben", service.Owner)
+		f.from(night)
+		f.comes(0, 9, f.now(), some(1, 10)...)
+		f.comes(1, 9, f.now(), some(1, 9)...)
+		r := f.starts(setup{atOnce: 1, polls: day})
+		ctx, end := context.WithCancel(context.Background())
+		defer end()
+		held := make(chan struct{})
+		let := sync.OnceFunc(func() { close(held) })
+		defer let()
+		var owners, others atomic.Int32
+		f.answers(func(line string) error {
+			if !strings.HasPrefix(line, "owner ") {
+				others.Add(1)
+				<-held
+				return nil
+			}
+			if owners.Add(1) == 1 {
+				synctest.Wait() // until all else of the night is done
+				end()
+				f.comes(1, 9, f.now(), "m-10")
+				f.allows(1, 10)
+				go r.LookAtChanges(context.Background())
+				synctest.Wait() // until what it lets in waits for the turn that this one has
+			}
+			return nil
+		})
+		var ended atomic.Bool
+		go func() { r.Round(ctx); ended.Store(true) }()
+		passes(time.Minute)
+		if owners.Load() != 1 || others.Load() != 1 {
+			t.Fatalf("begun are %d emails to owners and %d of another organization, want the first of the night and the one that holds the turn", owners.Load(), others.Load())
+		}
+		if !ended.Load() {
+			t.Error("E13 a night that was ended still waits for a turn, to tell the second owner")
+		}
+		let()
+		r.stops()
+	})
 }
