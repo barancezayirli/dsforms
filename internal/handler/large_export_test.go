@@ -271,18 +271,59 @@ func TestTheUsualFieldsHaveAColumnOfTheirOwn(t *testing.T) { // large exports
 	}
 }
 
-// spellings is a word in each way that capitals and small letters allow.
-func spellings(word string) (all []string) {
+// spellings is a word in each way that capitals and small letters allow, the first in small ones.
+func spellings(word string) []string {
+	return respelled(word, func(letter byte) string { return string(letter - 'a' + 'A') })
+}
+
+// respelled is a word with each choice of its letters changed, the first with none.
+func respelled(word string, change func(letter byte) string) (all []string) {
 	for which := range 1 << len(word) {
-		spelled := []byte(word)
-		for i := range spelled {
+		var way strings.Builder
+		for i := range len(word) {
 			if which&(1<<i) != 0 {
-				spelled[i] -= 'a' - 'A'
+				way.WriteString(change(word[i]))
+			} else {
+				way.WriteByte(word[i])
 			}
 		}
-		all = append(all, string(spelled))
+		all = append(all, way.String())
 	}
 	return all
+}
+
+// TestAUsualFieldInSmallLettersKeepsItsColumn beside a crowd of others that count as usual too, in
+// as many messages or in more: two posts can't move what a real message has into the last column.
+func TestAUsualFieldInSmallLettersKeepsItsColumn(t *testing.T) { // large exports
+	t.Parallel()
+	apart := func(by string) []string {
+		return respelled("fullname", func(letter byte) string { return by + string(letter) })[1:]
+	}
+	message, content := spellings("message")[1:], spellings("content")[1:]
+	real := map[string]string{"email": "jane@example.org", "message": "hello", "name": "Jane"}
+	for _, e := range exports() {
+		for what, posts := range map[string][2][]string{
+			"in capitals, each its own": {message, content},
+			"in capitals, both alike":   {slices.Concat(message, content), slices.Concat(message, content)},
+			"in small letters, spaced":  {apart(" "), apart("_")},
+		} {
+			t.Run(e.name+", "+what, func(t *testing.T) {
+				t.Parallel()
+				records := []map[string]string{{}, maps.Clone(real), {}}
+				for i, names := range posts {
+					for _, name := range names {
+						records[2*i][name] = "x " + name
+					}
+				}
+				columns := isWhole(t, e, e.of(t, records), records)
+				for _, name := range slices.Sorted(maps.Keys(real)) {
+					if !slices.Contains(columns, name) {
+						t.Errorf("%q of a real message has no column", name)
+					}
+				}
+			})
+		}
+	}
 }
 
 // TestNoValueLooksLikeAnotherField in the last column, however a line of it ends, and no name

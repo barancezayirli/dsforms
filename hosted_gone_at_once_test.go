@@ -32,7 +32,7 @@ type gone struct {
 func hangsUp(t *testing.T, r http.Handler) *gone {
 	t.Helper()
 	g := &gone{t: t, noticed: make(chan struct{}, 1), served: make(chan struct{}, 1), meanwhile: func() {}}
-	srv := httptest.NewServer(newServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+	site := listens(t, http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
 		defer func() { g.served <- struct{}{} }()
 		isGone := sync.OnceFunc(func() {
 			select {
@@ -47,10 +47,17 @@ func hangsUp(t *testing.T, r http.Handler) *gone {
 		}
 		req.Body = endsWhenGone{req.Body, isGone}
 		r.ServeHTTP(w, req)
-	})).Handler)
-	t.Cleanup(srv.Close)
-	g.host = strings.TrimPrefix(srv.URL, "http://")
+	}))
+	g.host = strings.TrimPrefix(site, "http://")
 	return g
+}
+
+// listens has a handler answer on real connections, with the times that the program gives them.
+func listens(t *testing.T, r http.Handler) (site string) {
+	t.Helper()
+	srv := httptest.NewServer(newServer(r).Handler)
+	t.Cleanup(srv.Close)
+	return srv.URL
 }
 
 // endsWhenGone is a body whose end is given once its sender is known to be gone, so that

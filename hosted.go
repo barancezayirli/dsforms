@@ -148,6 +148,7 @@ type hostedDeps struct {
 	sending   context.Context // ends the emails that a stop can't wait for; nil is none
 	limits    orgs.Limits
 	now       func() time.Time // for what is open; nil is time.Now
+	beyond    time.Duration    // for a body beyond what is kept, once its organization is open; 0 is the usual
 }
 
 // door answers for the whole service.
