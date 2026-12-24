@@ -18,6 +18,7 @@
         <span class="card-title">Form</span>
         {{template "field" (dict "Name" "name" "Label" "Name" "Value" .Form.Name "Required" true "Autofocus" (.First "name") "Error" (.At "name"))}}
         {{template "field" (dict "Name" "email_to" "Label" "Notify address" "Type" "email" "Value" .Form.EmailTo "Placeholder" "you@example.com" "Hint" "Leave empty to store submissions without emailing anyone.")}}
+        {{- with .MailBox}}{{template "notice" .}}{{end}}
         {{template "field" (dict "Name" "redirect" "Label" "Redirect after submit" "Value" .Form.Redirect "Autofocus" (.First "redirect") "Placeholder" "https://yoursite.com/thanks" "Hint" "Defaults to the built-in success page. If this is a full URL, it is also the allowlist for _redirect: any page on that origin is accepted." "Error" (.At "redirect"))}}
         {{template "field" (dict "Name" "webhook_url" "Label" "Webhook URL" "Value" .Form.WebhookURL "Autofocus" (.First "webhook_url") "Placeholder" "https://hooks.slack.com/services/…" "Error" (.At "webhook_url"))}}
         {{template "field" (dict "Name" "webhook_format" "Label" "Webhook format" "Type" "select" "Options" .Formats)}}

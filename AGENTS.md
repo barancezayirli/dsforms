@@ -213,8 +213,8 @@ Verified with `go list -f '{{join .Imports "\n"}}'`, not from memory:
 - `service` (the main database of the hosted service) → access, dbconn, plan, roles, sender, sqlfile, underway
 - `hosted` (the hosted service's own pages, an organization's limits between its two
   databases, and what goes on when nobody asks: the nightly round and the emails of
-  organizations nobody opens) → access, auth, broadcaster, flash, handler, letter, orgs, plan,
-  ratelimit, roles, safe, sender, service, store, underway
+  organizations nobody opens) → access, auth, broadcaster, flash, handler, letter, oauth, orgs,
+  plan, ratelimit, roles, safe, sender, service, sqlfile, store, underway, urlsafe
 - `store` → access, dbconn, plan, screen, sender, sqlfile · `access` → dbconn, sender, underway · `dbconn` → sqlfile
 - `screen` → sender · `config` → screen, sender, sqlfile, urlsafe · `broadcaster` → letter, safe, store, underway
 - `mcpserver` → access, plan, redact, roles, screen, store

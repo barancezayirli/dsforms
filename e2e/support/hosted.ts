@@ -164,7 +164,8 @@ export const ofAccounts: OnlyThere = {
     'account.html': { says: ['Email', 'We send a link to the new address first.', 'Change email'], wrong: ['email', 'email_password'] },
     'oauth_consent.html': { says: ['Organization', "It can't see your other organizations.", 'Show its forms'] },
   },
-  sentences: (file) => !ofOrganizations.sentences(file) && !ofThePlan.sentences(file),
+  // limit_mail.go has the words of two emails and no page: limit_mail_test.go asks for them.
+  sentences: (file) => !ofOrganizations.sentences(file) && !ofThePlan.sentences(file) && !file.endsWith('limit_mail.go'),
 };
 
 /** Of the organizations and their people: organizations.spec.ts comes to each. What is built for them is added here. */
@@ -189,7 +190,7 @@ export const ofThePlan: OnlyThere = {
   templates: ['plan.html'],
   partsOf: { 'form_detail.html': { says: ['Came on', 'How many', 'Kept until'] }, 'dashboard.html': { says: ['waiting'] },
     'rules.html': { says: ['Submissions scoring at or above this are held. The default is', ', and each form can set its own in its settings.'] },
-    'broadcast_new.html': { says: ['It goes on after you leave this page.'] },
+    'broadcast_new.html': { says: ['It goes on after you leave this page.', '· stopped'] },
     'broadcast_detail.html': { says: ['It goes on.'] },
   },
   sentences: (file) => /\/plan\.go$/.test(file),

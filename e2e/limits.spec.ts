@@ -70,6 +70,41 @@ test('ORG-AC21: a held message over the allowance shows why it was held, and not
   await looksRight(page, 'a hidden message');
 });
 
+test('ORG-AC25, waitlist.write.plan: without emails to waitlists the box stands in place of the form', async ({ browserOf, hosted }) => {
+  hosted.allows({ waitlistMail: false });
+  const page = await (await browserOf(ada)).newPage();
+  await page.goto(hosted.at('Acme', '/admin/waitlists/acme-list/broadcast'));
+  await expect(main(page)).toContainText('Email is not in your plan');
+  await expect(main(page)).toContainText('2 people on this list');
+  await expect(main(page)).toContainText('You can still export them.');
+  await asksUs(main(page));
+  await expect(main(page).getByRole('textbox')).toHaveCount(0);
+  await expect(main(page).getByRole('button', { name: /send/i })).toHaveCount(0);
+  await looksRight(page, 'waitlist.write.plan');
+});
+
+test('ORG-AC25: a box among the fields stands as far from the next one as they do from each other', async ({ browserOf, hosted }) => {
+  hosted.allows({ notices: false, waitlistMail: false, forms: 100 });
+  const page = await (await browserOf(ada)).newPage();
+  for (const width of [1280, 390]) {
+    await page.setViewportSize({ width, height: 900 });
+    for (const path of ['/admin/forms/new', '/admin/forms/acme-form/edit', '/admin/waitlists/acme-list/edit']) {
+      await page.goto(hosted.at('Acme', path));
+      const box = notices(page).filter({ hasText: 'Email is not in your plan' });
+      await expect(box, path).toHaveCount(1);
+      const gaps = await box.evaluate((el) => {
+        const parts = [...el.parentElement!.children];
+        const from = parts.indexOf(el);
+        const gap = (n: number) => Math.round(parts[n + 1].getBoundingClientRect().top - parts[n].getBoundingClientRect().bottom);
+        return { classes: [1, 2].map((n) => parts[from + n].classList.contains('field')), box: gap(from), fields: gap(from + 1) };
+      });
+      expect(gaps.classes, `${path}: two fields follow the box`).toEqual([true, true]);
+      expect(gaps.fields, `${path} at ${width}: a gap to compare with`).toBeGreaterThan(8);
+      expect(gaps.box, `${path} at ${width}: under the box, as under a field`).toBe(gaps.fields);
+    }
+  }
+});
+
 test('ORG-AC18, form.new.limit: the last place goes while a form is typed, and nothing typed is lost', async ({ browserOf, hosted }) => {
   hosted.allows({ forms: 2 });
   const page = await (await browserOf(ada)).newPage();

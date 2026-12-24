@@ -39,8 +39,11 @@ type serverDeps struct {
 	templates  map[string]*template.Template
 	mailer     handler.Notifier // nil when SMTP is unconfigured
 	sendMailer *mail.Mailer     // nil when SMTP is unconfigured
-	webhook    handler.WebhookSender
-	worker     handler.BroadcastNotifier
+	// confirms sends the confirmations of the waitlists, where that is not sendMailer
+	// itself: on the hosted service the plan is asked first.
+	confirms handler.ConfirmationMailer
+	webhook  handler.WebhookSender
+	worker   handler.BroadcastNotifier
 	// waitlists is what the pages of the waitlists use, where that is not store: on the
 	// hosted service an email that is written is noted in the main database first.
 	waitlists handler.WaitlistStore
@@ -266,7 +269,10 @@ func routes(d serverDeps) *chi.Mux {
 		Pages:   visitors,
 		Work:    d.work,
 	}
-	if d.sendMailer != nil {
+	switch {
+	case d.confirms != nil:
+		waitlistSubmitHandler.Mailer = d.confirms
+	case d.sendMailer != nil:
 		waitlistSubmitHandler.Mailer = d.sendMailer
 	}
 

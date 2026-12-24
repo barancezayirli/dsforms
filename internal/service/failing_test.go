@@ -33,6 +33,8 @@ type filled struct {
 	mail                    service.DueMail
 	tokenID, grantID        string // of omar
 	reset, change, waiting  string // links of ada, and of somebody who is not verified
+	// Two emails of limits to ada that are still to be sent, the second claimed.
+	limit, claimed service.LimitEmail
 }
 
 func aFilledOne(t *testing.T) *filled {
@@ -80,6 +82,11 @@ func aFilledOne(t *testing.T) *filled {
 		t.Fatalf("noted are %v and %v, want one of each", looks, mails)
 	}
 	f.look, f.mail = looks[0], mails[0]
+	for month, one := range map[string]*service.LimitEmail{"2027-02": &f.limit, "2027-01": &f.claimed} {
+		*one = service.LimitEmail{Organization: f.id, Month: month, Kind: service.OverLimit, Limit: 9, User: f.ada.ID}
+		w.must(w.NoteLimit(*one, []string{f.ada.ID}, false))
+	}
+	w.must(second(w.ClaimLimit(f.claimed, noon.Add(time.Hour), 2)))
 	return f
 }
 
@@ -127,6 +134,7 @@ func reading() map[string]dbfail.Method[*filled] {
 		"AfterOthers":         func(f *filled) error { return f.AfterOthers() },
 		"MailToSend":          func(f *filled) error { return second(f.MailToSend()) },
 		"MailNote":            func(f *filled) error { return third(f.MailNote(f.id)) },
+		"LimitsDue":           func(f *filled) error { return second(f.LimitsDue(f.id, 2)) },
 		"HasFreeOne":          func(f *filled) error { return second(f.HasFreeOne(f.ada.ID)) },
 		// Of access, and asked here for what the service does with an email.
 		"GetUserByUsername": func(f *filled) error { return second(f.GetUserByUsername("Ada <ada@x.example>")) },
@@ -204,6 +212,14 @@ func writing() map[string]dbfail.Method[*filled] {
 		"LookedAt":     func(f *filled) error { return f.LookedAt(f.look) },
 		"MailDue":      func(f *filled) error { return f.MailDue(f.id, noon.Add(-time.Hour)) },
 		"MailSent":     func(f *filled) error { return f.MailSent(f.mail) },
+		"NoteLimit": func(f *filled) error {
+			return f.NoteLimit(service.LimitEmail{Organization: f.id, Month: "2027-03", Kind: service.OverLimit, Limit: 9}, []string{f.ada.ID}, false)
+		},
+		"ClaimLimit":   func(f *filled) error { return second(f.ClaimLimit(f.limit, noon.Add(time.Hour), 2)) },
+		"LimitSent":    func(f *filled) error { return f.LimitSent(f.limit) },
+		"SettleLimit":  func(f *filled) error { return f.SettleLimit(f.limit) },
+		"UnclaimLimit": func(f *filled) error { return f.UnclaimLimit(f.claimed) },
+		"LimitFailed":  func(f *filled) error { return second(f.LimitFailed(f.limit)) },
 		// What For gives, which writes the organization too.
 		"For, a token": func(f *filled) error { return third(f.For(f.id).CreateAPIToken(f.omar.ID, "Phone", nil, nil, 0)) },
 		"For, a code": func(f *filled) error {

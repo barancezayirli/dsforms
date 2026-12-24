@@ -225,7 +225,7 @@ func newDoor(d hostedDeps) *door {
 	h.orgs = orgs.New(orgs.Options{Dir: d.cfg.Hosted.Dir, Limits: d.limits, Now: d.now, Work: d.work, IDs: h.ids, Ready: h.ready,
 		ToMake: h.toMake, Made: d.main.DatabaseMadeLater})
 	h.behind = ofservice.NewBackground(ofservice.BackgroundOptions{Main: d.main, Orgs: h.orgs, Work: d.work, Now: d.now,
-		Webhook: h.webhook,
+		Webhook: h.webhook, Accounts: h.accounts,
 		// Who left is off the forms at once, and at night where that failed or was cut off.
 		Nightly: []ofservice.Nightly{{Name: "who left", Do: func(_ context.Context, o *orgs.Org) error {
 			return ofservice.SettleLeavers(d.main, o.ID, o.Store)
@@ -311,9 +311,11 @@ func (h *hosting) ready(o *orgs.Org) error {
 				members: page.Members, invitePage: page.InvitePage, invite: page.SendInvite, role: page.SetRole, remove: page.Remove,
 				again: page.InviteAgain, takeBack: page.InviteBack, plan: page.Plan}
 		},
-		limits: ofservice.NewLimits(h.main, o.ID, o.Store, o.Work, h.now)}
+		limits: h.behind.Limits(o)}
 	if m := newMailer(cfg, h.sending, root); m != nil {
-		d.mailer, d.sendMailer = m, m
+		// What goes out about a message or a sign-up goes by the plan, asked before each.
+		planned := h.behind.Mail(o.ID, m)
+		d.mailer, d.confirms, d.sendMailer = planned, planned, m
 	}
 	worker := newWorker(cfg, o.Store, o.Work, d.sendMailer)
 	h.behind.StartSender(o, worker)

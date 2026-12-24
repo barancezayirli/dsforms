@@ -139,7 +139,7 @@ func (o *offices) friend(name string) access.User {
 // What a copy of the main database holds, and what it is stripped of. A new table is in one of
 // the two: does anything in it let somebody in, or do something for them?
 var (
-	inACopy = strings.Fields("users terms_accepted plans organizations members leavers former_emails addresses exceptions usage rounds to_look_at mail_due")
+	inACopy = strings.Fields("users terms_accepted plans organizations members leavers former_emails addresses exceptions usage rounds to_look_at mail_due limit_emails")
 	inNone  = strings.Fields("sessions api_tokens oauth_clients oauth_auth_codes oauth_grants oauth_refresh_tokens oauth_looks email_links invites")
 )
 
@@ -178,6 +178,7 @@ func TestNothingInACopyLetsAnybodyIn(t *testing.T) { // ORG-AC31, ORG-R19
 	keeps("an invite", invite, err)
 	o.must(o.RoundDone(then.Add(-24 * hour)))
 	o.must(o.MailDue(o.box, then))
+	o.must(o.NoteLimit(service.LimitEmail{Organization: o.box, Month: "2027-03", Kind: service.OverLimit, Limit: 9}, []string{o.ada.ID}, false))
 	more, err := o.exception("7")
 	o.must(err)
 	o.must(o.SetException(more))

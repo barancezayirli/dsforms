@@ -466,9 +466,17 @@ func goesOut(t *testing.T, messages int) (h *hosted, box *postbox.Box, said func
 	return h, box, said
 }
 
-// emailed is how many new emails there are to somebody, or with a word in them.
+// ofALimit is the subject of the emails that tell an owner of a limit, which are about no message
+// of their own (T14, hosted_mail_plan_test.go).
+var ofALimit = regexp.MustCompile(`(?m)^Subject: .*(?:left this month|waiting for you)\r?$`)
+
+// emailed is how many new emails there are to somebody, or with a word in them. Without a word
+// it is how many tell of a message or a sign-up.
 func emailed(box *postbox.Box, word string) (n int) {
 	for _, m := range newLetters(box) {
+		if word == "" && ofALimit.MatchString(m.Raw) {
+			continue
+		}
 		if strings.Contains(fmt.Sprint(m.To, m.Raw), word) {
 			n++
 		}

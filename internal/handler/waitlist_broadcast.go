@@ -34,6 +34,10 @@ type broadcastNewData struct {
 	RecipientCountKnown bool
 	// NoMail says that no mail server is set up.
 	NoMail bool
+	// MailBox says that the plan has no emails to waitlists: it stands in place of the
+	// form, and beside what was typed where that was refused.
+	MailBox map[string]any
+	Refused bool
 	mistakes
 }
 
@@ -79,7 +83,9 @@ func (h *WaitlistHandler) compose(w http.ResponseWriter, r *http.Request, wl sto
 		log.Printf("broadcast page: list broadcasts %s: %v", wl.ID, err)
 	}
 	data.Broadcasts, data.BroadcastsUnread = past, err != nil
-	data.Degraded = data.Degraded || err != nil || !data.RecipientCountKnown
+	box, degraded := h.noEmail(r, hasWaitlistMail, toWriteTo(data.EntryCount))
+	data.MailBox = box
+	data.Degraded = data.Degraded || degraded || err != nil || !data.RecipientCountKnown
 	return data
 }
 
@@ -98,6 +104,15 @@ func (h *WaitlistHandler) CreateBroadcast(w http.ResponseWriter, r *http.Request
 		return
 	}
 	subject, body := r.FormValue("subject"), r.FormValue("body")
+
+	// Refused before anything is judged: nothing is queued, and what was typed stays. A
+	// plan that can't be read refuses nothing: the sender holds it until it can.
+	if box, _ := h.noEmail(r, hasWaitlistMail, ""); box != nil {
+		data := h.compose(w, r, wl, subject, body)
+		data.Refused = true
+		h.Render(w, "broadcast_new.html", data)
+		return
+	}
 
 	var wrong mistakes
 	if sender.Blank(subject) {
@@ -175,7 +190,15 @@ type broadcastDetailData struct {
 	NotSent     []store.Delivery
 	// NotSentUnread says that who it did not reach can't be read.
 	NotSentUnread bool
+	// MailBox says that the plan holds up an email that is on its way.
+	MailBox map[string]any
 }
+
+// Stopped says that it is on its way and can't go now.
+func (d broadcastDetailData) Stopped() bool { return d.MailBox != nil }
+
+// UnderWay says that emails are going out.
+func (d broadcastDetailData) UnderWay() bool { return d.Broadcast.IsSending() && !d.Stopped() }
 
 // GivenUp says after how many tries an email counts as failed, and no more than
 // is known: with someone failed, only a number that is true of every one of them.
@@ -198,6 +221,8 @@ func (d broadcastDetailData) State() string {
 	switch {
 	case d.Broadcast.Total == 0:
 		return "" // everyone it was for has left: nothing was or will be sent
+	case d.Stopped():
+		return "stopped"
 	case d.Broadcast.IsSending():
 		return "sending"
 	case d.Broadcast.Failed > 0:
@@ -326,6 +351,10 @@ func (h *WaitlistHandler) BroadcastDetail(w http.ResponseWriter, r *http.Request
 	data := broadcastDetailData{
 		PageData: h.Shell(w, r, wl.Name, "waitlists"),
 		Waitlist: wl, Broadcast: sum, Tries: h.Tries,
+	}
+	if sum.IsSending() && sum.Total > 0 {
+		box, degraded := h.noEmail(r, hasWaitlistMail, stoppedAt(sum.Sent, sum.Total))
+		data.MailBox, data.Degraded = box, data.Degraded || degraded
 	}
 	if sum.Failed > 0 {
 		if data.FailedAfter, err = h.Store.FailedTries(bid); err != nil {

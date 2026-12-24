@@ -162,6 +162,20 @@ CREATE TABLE IF NOT EXISTS mail_due (
     due             DATETIME NOT NULL,
     note            INTEGER NOT NULL
 );
+
+-- Which owner was told of which limit of a month (limit_emails.go).
+CREATE TABLE IF NOT EXISTS limit_emails (
+    organization_id TEXT NOT NULL REFERENCES organizations(id) ON DELETE CASCADE,
+    month           TEXT NOT NULL,
+    kind            TEXT NOT NULL CHECK (kind IN ('near', 'over')),
+    bound           INTEGER NOT NULL, -- the limit in force
+    user_id         TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    claimed_until   TEXT NOT NULL DEFAULT '',
+    tries           INTEGER NOT NULL DEFAULT 0,
+    settled         INTEGER NOT NULL DEFAULT 0, -- nothing more is to be sent
+    sent            INTEGER NOT NULL DEFAULT 0, -- it was, or may have arrived
+    PRIMARY KEY (organization_id, month, kind, bound, user_id)
+);
 `
 
 // ownersInvite says whether an invite i is an owner's: one whose sender is an owner now,

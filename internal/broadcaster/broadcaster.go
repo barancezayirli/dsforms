@@ -62,6 +62,11 @@ type Worker struct {
 	Idle        time.Duration  // poll interval when the queue is empty
 	Turns       *Turns         // shared with other workers; nil is on its own
 
+	// May says whether an email may go out now, and is asked right before each. Where it
+	// may not, or that can't be said, the rest stay as they are, with no try counted. Nil
+	// is always.
+	May func() (bool, error)
+
 	signal     chan struct{}
 	signalOnce sync.Once
 	startOnce  sync.Once
@@ -189,6 +194,13 @@ func (w *Worker) sendOne(d store.Delivery, bcache map[string]store.Broadcast) (b
 	}
 	subject, mail := letter.ForWaitlist(to.Waitlist, b.Subject, b.Body,
 		letter.Person{Name: to.Name, Email: d.Email, Position: to.Position})
+
+	// Asked last of all, right before it would go.
+	if w.May != nil {
+		if may, err := w.May(); err != nil || !may {
+			return false, err
+		}
+	}
 
 	// Written before the email is handed over, so that whatever ends the program
 	// from here on, it is not sent twice. One that can't be written is not sent.

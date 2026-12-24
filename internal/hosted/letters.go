@@ -2,7 +2,6 @@ package hosted
 
 import (
 	"errors"
-	"fmt"
 	"strings"
 
 	"github.com/barancezayirli/formward/internal/handler"
@@ -31,10 +30,20 @@ func (a *Accounts) mail(to string, e email, whose ...string) error {
 	err := errors.New("it broke")
 	a.Work.Do("the email of "+named, func() { err = a.Mailer.SendLetter(to, e.subject, e.Letter) })
 	if err != nil {
-		return fmt.Errorf("%s: %s", named, sender.WithoutAddresses(err.Error()))
+		return unnamed{named + ": " + sender.WithoutAddresses(err.Error()), err}
 	}
 	return nil
 }
+
+// unnamed is why an email was not sent, in words without an address. What kind of thing
+// went wrong can still be asked of it.
+type unnamed struct {
+	said string
+	err  error
+}
+
+func (u unnamed) Error() string { return u.said }
+func (u unnamed) Unwrap() error { return u.err }
 
 // written is an email of the service: subject, title, what it says, its button and the
 // quiet lines under that.
@@ -71,11 +80,15 @@ func (a *Accounts) newAddress(to, link string) email {
 		"You did not ask for this? Then do nothing, and nothing changes.")
 }
 
+// quoted is the name of an organization in an email: in quotes and set apart, so that it is
+// a name there whatever it says.
+func quoted(name string) string { return "“" + handler.Isolate(letter.NameInASentence(name)) + "”" }
+
 // inviteLetter asks somebody to join. Nothing anybody typed is in it but the email of who
 // invites and the name of the organization, each set apart: an email from before can have a
 // sign of direction in it.
 func inviteLetter(by, organization string, role service.Role, url string) email {
-	name, by := handler.Isolate(organization), handler.Isolate(by)
+	name, by := quoted(organization), handler.Isolate(by)
 	says := saysOf[role]
 	title := "invites you to " + name
 	e := written(by+" "+title, title, "You join as "+says.one+". "+says.sentence+" The invite works for 7 days.", "Join "+name, url,
