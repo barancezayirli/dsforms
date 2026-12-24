@@ -15,6 +15,7 @@ import (
 	"github.com/barancezayirli/formward/internal/plan"
 	"github.com/barancezayirli/formward/internal/service"
 	"github.com/barancezayirli/formward/internal/store"
+	"github.com/barancezayirli/formward/testdata/upgrade/support"
 )
 
 // What waits is let in when an organization gets more, and what it missed is sent (T13 of
@@ -130,8 +131,7 @@ func TestWithinAMinuteOfTheChange(t *testing.T) { // ORG-AC20, ORG-R10, E9
 		time.Sleep(5 * time.Minute)
 		f.comes(0, 0, now, "m1", "s1")
 		f.allows(0, 5)
-		time.Sleep(time.Minute)
-		synctest.Wait()
+		support.Passes(time.Minute)
 		f.is("ORG-AC20 a minute later there is", f.where(0), "m1 in, s1 in")
 		f.hasTold("ORG-AC20 a minute later", append(both(0, "m1"), welcomed("s1")...)...)
 		r.stops()

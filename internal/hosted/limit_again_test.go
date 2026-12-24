@@ -14,6 +14,7 @@ import (
 	"github.com/barancezayirli/formward/internal/dbfail"
 	"github.com/barancezayirli/formward/internal/service"
 	"github.com/barancezayirli/formward/internal/store"
+	"github.com/barancezayirli/formward/testdata/upgrade/support"
 )
 
 // One email for one state of a month, however often the plan changes and an address is refused,
@@ -475,12 +476,12 @@ func TestManyMessagesLeaveOneSendingWaiting(t *testing.T) { // ORG-AC24, E12
 					let := f.holdsFirst()
 					defer let()
 					r.must(r.take(1, "m-10")) // its email has the only turn
-					synctest.Wait()
+					support.Passes(time.Second)
 					for _, id := range some(11, 10+messages) {
 						r.must(r.take(0, id))
-						synctest.Wait()
+						support.Passes(time.Second)
 					}
-					asked = dbfail.Watch(t, r.base.DB()).During(nil, func() { let(); synctest.Wait() })
+					asked = dbfail.Watch(t, r.base.DB()).During(nil, func() { let(); support.Passes(time.Second) })
 					r.stops()
 				})
 				return asked
@@ -516,18 +517,18 @@ func TestANightThatIsEndedWaitsForNoFurtherTurn(t *testing.T) { // ORG-AC24, E13
 				return nil
 			}
 			if owners.Add(1) == 1 {
-				synctest.Wait() // until all else of the night is done
+				support.Passes(time.Second) // until all else of the night is done
 				end()
 				f.comes(1, 9, f.now(), "m-10")
 				f.allows(1, 10)
 				go r.LookAtChanges(context.Background())
-				synctest.Wait() // until what it lets in waits for the turn that this one has
+				support.Passes(time.Second) // until what it lets in waits for the turn that this one has
 			}
 			return nil
 		})
 		var ended atomic.Bool
 		go func() { r.Round(ctx); ended.Store(true) }()
-		passes(time.Minute)
+		support.Passes(time.Minute)
 		if owners.Load() != 1 || others.Load() != 1 {
 			t.Fatalf("begun are %d emails to owners and %d of another organization, want the first of the night and the one that holds the turn", owners.Load(), others.Load())
 		}

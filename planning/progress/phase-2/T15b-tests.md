@@ -9,10 +9,12 @@ Branch `phase-2/t15-many`, from 9db8c776. Tests: a46f6bd2, d1887cb0, e4274c92, a
 - GitHub: the slow tests have the sixth part (`SLOW` in test.yml), held by `e2e/workflow.spec.ts`.
 
 ## For the builder: red until it is built
-- `internal/hosted/long_lists_test.go`: a sender sends only in a usual place or in the one of `SendMail`,
-  and looks again when a visitor's use makes its place a usual one. Three of its six tests are red:
-  the long lists, one that is open for other work, and the list where a visitor stays.
-- Not to miss: `UseToStay` on an organization that other work has open in a place behind is a second place.
+- What a gathered write could not write is kept for the next one, whoever's it is, and for the stop:
+  `internal/service/kept_writes_test.go`, and in `internal/access/lastuse_test.go`
+  `TestUsesThatGotNoTurnGoWithTheNextOfAnybody`. Two of them are green and have to stay so: one that
+  is gone is not kept, and what is kept never replaces a newer one that came or was written meanwhile.
+- `TestOneThatFailsTwiceIsOneThatFailed` (internal/hosted): the round counts one twice whose tally is
+  refused in a later write than its own turn.
 
 ## To know
 - The limit emails and the notices are fair to each other: neither waited over 1.5 s for a turn in a night
@@ -27,3 +29,5 @@ Branch `phase-2/t15-many`, from 9db8c776. Tests: a46f6bd2, d1887cb0, e4274c92, a
 - More than 128 connections that the program has not taken yet are reset by a Mac (`kern.ipc.somaxconn`),
   tried with a listener that takes none for 3 seconds: 128 of 300 were answered, and all of 100. So the
   crowd comes in a hundred at a time (`comes`), and asks all at once when it is in.
+- On a test's clock `support.Passes` waits, and never `synctest.Wait` alone: SQLite sleeps for a
+  microsecond until it has a lock. `internal/hosted` has a test that holds this.

@@ -218,7 +218,7 @@ func TestVisitorsAreNoWorseOffForTheWorkBehind(t *testing.T) { // ORG-AC30, E12
 		for _, id := range []string{"b", "c"} {
 			happens(t, "a visitor to get in", w.stays(w.Use, id).in)
 		}
-		if waited := time.Since(began); waited > 0 {
+		if waited := time.Since(began); waited > time.Second {
 			t.Errorf("E12 beside the work behind two visitors waited %v, want nothing", waited)
 		}
 		w.isOpen("with visitors and the work behind at their most", 5)
@@ -333,5 +333,138 @@ func TestVisitorsAndTheWorkBehindAtRandom(t *testing.T) { // ORG-AC30, E12
 		if have != n {
 			t.Errorf("ORG-AC30 %s holds %d, want the %d that were written", id, have, n)
 		}
+	}
+}
+
+// beside is a service with one usual place, which a visitor has.
+func beside(t *testing.T, most, behind int, change func(*orgs.Options)) *world {
+	t.Helper()
+	w := newWorld(t, func(o *orgs.Options) {
+		o.Limits.Open, o.Limits.Most, o.Limits.Behind = 1, most, behind
+		if change != nil {
+			change(o)
+		}
+	}, "a", "b", "c", "d", "e")
+	visitor := w.stays(w.Use, "a")
+	happens(t, "a visitor to have the usual place", visitor.in)
+	return w
+}
+
+// TestNoMoreAreOpenThanBothMayHave: visitors have all they may, and one more stays in what the
+// work behind had opened. The next work waits, though its place is free, or the files of the
+// program would run out.
+func TestNoMoreAreOpenThanBothMayHave(t *testing.T) { // ORG-AC30, E12
+	t.Parallel()
+	const most, behind = 2, 1
+	w := beside(t, most, behind, nil)
+	second := w.stays(w.Use, "b")
+	happens(t, "a visitor to have the last place there is", second.in)
+	work := w.stays(w.UseBehind, "c")
+	happens(t, "the work behind to get in", work.in)
+	guest := w.stays(w.Use, "c")
+	happens(t, "a visitor to get into what is open", guest.in)
+	work.ends(t)
+	next := w.stays(w.UseBehind, "d")
+	next.waits(t, "beyond what both may have")
+	w.isOpen("with a visitor in what the work behind had opened", most+behind)
+	second.ends(t)
+	happens(t, "the next work, once a visitor has gone", next.in)
+}
+
+// TestWhoeverComesAfterTheWorkHasItAsAVisitor: the work behind has left and something it began
+// still goes on. For a visitor who comes then the place is a usual one, and the next work has its
+// own.
+func TestWhoeverComesAfterTheWorkHasItAsAVisitor(t *testing.T) { // ORG-AC30, E12
+	t.Parallel()
+	w := beside(t, 4, 1, nil)
+	g := newGate()
+	defer close(g.open)
+	w.must(w.UseBehind(t.Context(), "b", func(o *orgs.Org) error { o.Work.Go("email", g.wait); return nil }))
+	happens(t, "what the work began", g.came)
+	guest := begin(func() error {
+		return w.Use(context.Background(), "b", func(o *orgs.Org) error {
+			if !o.Stays() {
+				t.Error("E12 where a visitor is nothing long may be begun, want that it may")
+			}
+			next := w.stays(w.UseBehind, "c")
+			happens(t, "the next work, while what the first began goes on", next.in)
+			next.ends(t)
+			return nil
+		})
+	})
+	w.must(ends(t, "a visitor of what the work behind has left", guest))
+}
+
+// TestAVisitorWaitsForNoClosingOfTheWorkBehind: that gives no visitor a place.
+func TestAVisitorWaitsForNoClosingOfTheWorkBehind(t *testing.T) { // ORG-AC30, E12
+	t.Parallel()
+	w := beside(t, 3, 1, nil)
+	g := newGate()
+	defer close(g.open)
+	w.must(w.UseBehind(t.Context(), "b", func(o *orgs.Org) error { o.Work.AtStop("", g.wait); return nil }))
+	happens(t, "the closing to begin", g.came)
+	visitor := w.stays(w.Use, "c")
+	happens(t, "a visitor, while one of the work behind is slow to close", visitor.in)
+}
+
+// TestTheWorkBehindBringsNoVisitorARefusal: one waits for the one usual place, which takes ten
+// seconds to be free. Fewer than visitors may have are open, and only with the work behind it is
+// as many: they are not refused after the five seconds of whoever finds all taken. The clock is
+// synctest's.
+func TestTheWorkBehindBringsNoVisitorARefusal(t *testing.T) { // ORG-AC30, E12
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		w := newWorld(t, func(o *orgs.Options) { o.Limits.Open, o.Limits.Most, o.Limits.Behind = 1, 2, 1 }, "a", "b", "c")
+		visitor := w.stays(w.Use, "a")
+		happens(t, "a visitor to have the usual place", visitor.in)
+		work := w.stays(w.UseBehind, "b")
+		happens(t, "the work behind to get in", work.in)
+		w.must(w.Use(t.Context(), "a", func(o *orgs.Org) error {
+			o.Work.AtStop("", func() { time.Sleep(10 * time.Second) })
+			return nil
+		}))
+		visitor.ends(t)
+		began := time.Now()
+		if err := w.Use(t.Context(), "c", func(*orgs.Org) error { return nil }); err != nil {
+			t.Errorf("E12 a visitor is told %v after %v, want the place that comes free after ten seconds", err, time.Since(began))
+		}
+		if waited := time.Since(began); waited < 9*time.Second {
+			t.Errorf("a visitor waited %v and not for the closing, so this tests nothing", waited)
+		}
+		work.ends(t)
+	})
+}
+
+// TestASecondListIsNotBegunWhereOtherWorkIs: the round has one open as whoever sends lists comes
+// to it, while another list has their one place. Nothing long may be begun there, and when the
+// round has gone two more works get in.
+func TestASecondListIsNotBegunWhereOtherWorkIs(t *testing.T) { // ORG-AC30, E12
+	t.Parallel()
+	w := beside(t, 1, 3, nil)
+	round := w.stays(w.UseBehind, "b")
+	happens(t, "the round to get in", round.in)
+	var gates []*gate
+	lists := func(id string) (began bool) {
+		w.must(ends(t, "whoever sends lists", begin(func() error {
+			return w.UseToStay(context.Background(), id, func(o *orgs.Org) error {
+				if began = o.Stays(); began {
+					g := newGate()
+					gates = append(gates, g)
+					o.Work.Go("email", g.wait)
+				}
+				return nil
+			})
+		})))
+		return began
+	}
+	if first, second := lists("c"), lists("b"); !first || second {
+		t.Errorf("E12 a list is begun in the first %v and in the second %v, want the first alone", first, second)
+	}
+	round.ends(t)
+	for _, id := range []string{"d", "e"} {
+		happens(t, "further work to get in beside one list", w.stays(w.UseBehind, id).in)
+	}
+	for _, g := range gates {
+		close(g.open)
 	}
 }

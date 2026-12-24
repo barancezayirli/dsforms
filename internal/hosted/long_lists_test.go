@@ -13,6 +13,7 @@ import (
 
 	"github.com/barancezayirli/formward/internal/orgs"
 	"github.com/barancezayirli/formward/internal/service"
+	"github.com/barancezayirli/formward/testdata/upgrade/support"
 )
 
 // A list of emails takes long to send, and a place of the work behind is for what is soon done.
@@ -29,7 +30,7 @@ func (r *running) stays(use func(context.Context, string, func(*orgs.Org) error)
 			r.t.Errorf("whoever uses organization %d is told %v", n, err)
 		}
 	}()
-	synctest.Wait()
+	support.Passes(time.Second)
 	return leave
 }
 
@@ -87,8 +88,7 @@ func TestLongListsKeepNoPlaceFromTheWorkBehind(t *testing.T) { // ORG-AC30, ORG-
 					f.allows(n, 5)
 				}
 				r.Start()
-				time.Sleep(5 * time.Minute)
-				synctest.Wait()
+				support.Passes(5 * time.Minute)
 				for _, n := range due {
 					f.is(fmt.Sprintf("ORG-AC30 while no list is sent, organization %d has", n), f.where(n), "m1 in, p1 in, p2 in")
 				}
@@ -101,8 +101,7 @@ func TestLongListsKeepNoPlaceFromTheWorkBehind(t *testing.T) { // ORG-AC30, ORG-
 					t.Errorf("E12 with everything done but the lists %d are open (%s), want the %d of the visitors and one that sends", open, r.opened(), usual)
 				}
 				let()
-				time.Sleep(time.Hour)
-				synctest.Wait()
+				support.Passes(time.Hour)
 				f.is("ORG-AC20 an hour after the mail server answers again the lists had", f.toldNews(), allNews(2, due...))
 				f.is("ORG-AC30 and noted are", f.noted(), "")
 				r.stops()
@@ -136,8 +135,7 @@ func TestOneThatIsOpenForOtherWorkIsNoSecondPlaceForALongList(t *testing.T) { //
 		go r.SendMail(context.Background())
 		time.Sleep(time.Minute)
 		leave()
-		time.Sleep(time.Minute)
-		synctest.Wait()
+		support.Passes(time.Minute)
 		if open, _ := r.orgs.Count(); open != usual+1 {
 			t.Errorf("E12 once the other work is done %d are open (%s), want the %d of the visitors and one that sends", open, r.opened(), usual)
 		}
@@ -146,7 +144,7 @@ func TestOneThatIsOpenForOtherWorkIsNoSecondPlaceForALongList(t *testing.T) { //
 			go r.SendMail(context.Background())
 			time.Sleep(time.Minute)
 		}
-		synctest.Wait()
+		support.Passes(time.Second)
 		f.is("ORG-AC20 in the end the lists had", f.toldNews(), allNews(1, usual, usual+1))
 		r.stops()
 	})
@@ -164,8 +162,7 @@ func TestAListIsSentWhereAVisitorStays(t *testing.T) { // ORG-AC30, ORG-AC20, E1
 		},
 		"opened by the work behind": func(f *folder, r *running) []func() {
 			work := r.stays(r.orgs.UseBehind, list)
-			time.Sleep(time.Minute)
-			synctest.Wait()
+			support.Passes(time.Minute)
 			f.is("E12 in a place of the work behind the list had", f.toldNews(), "")
 			visitor := r.stays(r.orgs.Use, list)
 			work()
@@ -198,14 +195,13 @@ func TestAListIsSentWhereAVisitorStays(t *testing.T) { // ORG-AC30, ORG-AC20, E1
 				r := f.starts(setup{open: usual, behind: 2, polls: day})
 				defer r.stays(r.orgs.Use, 0)()
 				leaves := does(f, r)
-				time.Sleep(time.Second)
-				synctest.Wait()
+				support.Passes(time.Second)
 				f.is("ORG-AC20 while the visitor is there the list had", f.toldNews(), want)
 				f.is("ORG-AC30 and noted are", f.noted(), "")
 				for _, leave := range leaves {
 					leave()
 				}
-				synctest.Wait()
+				support.Passes(time.Second)
 				r.stops()
 			})
 		})
@@ -251,8 +247,7 @@ func TestListsAndAllElseAtRandom(t *testing.T) { // ORG-AC30, ORG-AC20, E12
 			})
 		}
 		come.Wait()
-		time.Sleep(time.Hour)
-		synctest.Wait()
+		support.Passes(time.Hour)
 		f.is("ORG-AC20 in the end the lists had", f.toldNews(), allNews(3, all...))
 		for n := range many {
 			f.is(fmt.Sprintf("ORG-AC27 organization %d has", n), f.where(n), "m1 in, p1 in, p2 in, p3 in")
@@ -273,8 +268,7 @@ func TestASenderThatNeverLooksHoldsUpNoOther(t *testing.T) { // ORG-AC30, E12, E
 		for look := range 2 {
 			done := make(chan struct{})
 			go func() { r.SendMail(context.Background()); close(done) }()
-			time.Sleep(time.Minute)
-			synctest.Wait()
+			support.Passes(time.Minute)
 			select {
 			case <-done:
 			default:
@@ -296,8 +290,7 @@ func TestAStopWaitsForNoSenderThatNeverLooks(t *testing.T) { // ORG-AC30, E13
 		f, r := withSendersThatNeverLook(t, 4)
 		done := make(chan struct{})
 		go func() { r.SendMail(context.Background()); close(done) }()
-		time.Sleep(time.Second)
-		synctest.Wait()
+		support.Passes(time.Second)
 		select {
 		case <-done:
 			t.Fatal("it does not wait for the look, so this tests nothing")

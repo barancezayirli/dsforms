@@ -11,6 +11,7 @@ import (
 
 	"github.com/barancezayirli/formward/internal/service"
 	"github.com/barancezayirli/formward/internal/store"
+	"github.com/barancezayirli/formward/testdata/upgrade/support"
 )
 
 // A stop of the program cuts off what it is sending, and a kill leaves it. What was owed goes
@@ -75,8 +76,7 @@ func cutOff(t *testing.T, all ...string) {
 						time.Sleep(time.Minute)
 						r = f.starts(setup{polls: day})
 						r.Start()
-						time.Sleep(2 * time.Minute)
-						synctest.Wait()
+						support.Passes(2 * time.Minute)
 						r.stops()
 						if int(cut.Load()) < min(n+2, cuts) {
 							t.Errorf("ORG-AC20 after start %d it was tried %d times in all, want once at each", n+1, cut.Load())

@@ -426,8 +426,7 @@ func TestWhileOneSendsNoOtherDoes(t *testing.T) { // ORG-AC24, E4
 			time.Sleep(4 * time.Minute)
 		}
 		all.Wait()
-		time.Sleep(time.Hour)
-		synctest.Wait()
+		support.Passes(time.Hour)
 		f.toldOwners("ORG-AC24 an hour later", toEach(oneWaiting, names...)...)
 		one.stops()
 		other.stops()
@@ -847,8 +846,7 @@ func TestALimitEmailTakesItsTurnWithTheNotices(t *testing.T) { // ORG-AC24, ORG-
 		f.answers(func(string) error { time.Sleep(time.Second); return nil })
 		r := f.starts(setup{atOnce: 1, polls: day})
 		r.Round(context.Background())
-		time.Sleep(time.Hour)
-		synctest.Wait()
+		support.Passes(time.Hour)
 		told := f.asTold()
 		at := slices.Index(told, toEach(oneWaiting, "zz-ada")[0])
 		if len(told) != 2*many+1 || at < 0 || at > 10 {
@@ -880,7 +878,7 @@ func TestANoticeTakesItsTurnWithTheEmailsOfLimits(t *testing.T) { // ORG-AC20, O
 		f.answers(func(string) error { time.Sleep(time.Second); return nil })
 		r := f.starts(setup{open: 50, atOnce: 1, polls: day})
 		r.Round(context.Background())
-		synctest.Wait()
+		support.Passes(time.Second)
 		told := f.asTold()
 		at := slices.Index(told, byEmail(middle, "m1")[0])
 		if len(told) != many-1+2 || at < 0 || at > 2*middle {

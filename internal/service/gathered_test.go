@@ -63,8 +63,7 @@ func TestTheTalliesOfManyWaitAsOneWrite(t *testing.T) { // ORG-AC30, ORG-R12, E4
 	}
 }
 
-// TestATallyThatGotNoTurnKeepsNoLaterOneOut: what is lost then comes with the next message of
-// the organization, or with the round.
+// TestATallyThatGotNoTurnKeepsNoLaterOneOut: a newer one of the organization takes its place.
 func TestATallyThatGotNoTurnKeepsNoLaterOneOut(t *testing.T) { // ORG-AC30, E15
 	t.Parallel()
 	if !ownprocess.Is(t) { // the log is one for the whole process

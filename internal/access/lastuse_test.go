@@ -228,8 +228,8 @@ func TestAUseThatCanNotBeWrittenIsLoggedAndTheNextIsWritten(t *testing.T) { // T
 	}
 }
 
-// TestAUseWhoseTurnDidNotComeKeepsNoneBack: it is lost, and the next one of the token is
-// written: it doesn't wait behind one that is gone.
+// TestAUseWhoseTurnDidNotComeKeepsNoneBack: the next one of the token is written, and doesn't
+// wait behind it.
 func TestAUseWhoseTurnDidNotComeKeepsNoneBack(t *testing.T) { // F3
 	t.Parallel()
 	if !ownprocess.Is(t) { // the log is one for the whole process
@@ -301,6 +301,60 @@ func TestATokenWhoseUseIsRefusedKeepsNoOtherOut(t *testing.T) { // ORG-AC30, T15
 		}
 		if got := said.String(); !strings.Contains(got, "no room") || !strings.Contains(got, bad.ID) || strings.Contains(got, good[0]) {
 			t.Errorf("T15-AC2 the log says %q, want the reason and that one token", got)
+		}
+	}
+}
+
+// TestUsesThatGotNoTurnGoWithTheNextOfAnybody: two tokens are not used again. The log says once
+// that there was no turn, and at a stop what is left is tried once more.
+func TestUsesThatGotNoTurnGoWithTheNextOfAnybody(t *testing.T) { // F3, ORG-AC30, E13
+	t.Parallel()
+	if !ownprocess.Is(t) { // the log is one for the whole process
+		return
+	}
+	for what, next := range map[string]func(s *Accounts, another string){
+		"with the use of another token": func(s *Accounts, another string) { s.TouchAPITokenLater(another) },
+		"at a stop":                     func(s *Accounts, _ string) { s.Work.Stop() },
+	} {
+		s, takes := besideAnother(t)
+		u := admin(t, s)
+		var ids []string
+		for _, name := range []string{"laptop", "phone", "desk"} {
+			_, tok, err := s.CreateAPIToken(u.ID, name, []string{"read"}, nil, 0)
+			if err != nil {
+				t.Fatal(err)
+			}
+			ids = append(ids, tok.ID)
+		}
+		waits := func(ms int) { // on the one connection there is
+			if _, err := s.DB().Exec(fmt.Sprint("PRAGMA busy_timeout = ", ms)); err != nil {
+				t.Fatal(err)
+			}
+		}
+		waits(1000)
+		said := ownprocess.LogOf(t)
+		said.Reset()
+		turn := takes()
+		s.TouchAPITokenLater(ids[0])
+		s.TouchAPITokenLater(ids[1]) // while the first waits for its turn
+		written(t, s)
+		if n := strings.Count(said.String(), "\n"); n != 1 || !strings.Contains(said.String(), "busy") {
+			t.Errorf("E15 no turn for two tokens is in %d lines of the log, want one:\n%s", n, said)
+		}
+		if err := turn.Rollback(); err != nil {
+			t.Fatal(err)
+		}
+		waits(20000)
+		next(s, ids[2])
+		written(t, s)
+		for n, id := range ids[:2] {
+			var at any
+			if err := s.DB().QueryRow("SELECT last_used_at FROM api_tokens WHERE id = ?", id).Scan(&at); err != nil {
+				t.Fatal(err)
+			}
+			if dbconn.TimeValue(at).IsZero() {
+				t.Errorf("ORG-AC30 %s the use of token %d of those that got no turn is not written", what, n+1)
+			}
 		}
 	}
 }

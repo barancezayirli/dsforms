@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/barancezayirli/formward/internal/orgs"
+	"github.com/barancezayirli/formward/testdata/upgrade/support"
 )
 
 // TestWhatIsOpenedForItsListTakesOnePlaceOfTheWorkBehind: it stays busy until the list is sent,
@@ -35,16 +36,14 @@ func TestWhatIsOpenedForItsListTakesOnePlaceOfTheWorkBehind(t *testing.T) { // O
 				_ = r.orgs.Use(context.Background(), f.ids[lists+n], func(*orgs.Org) error { <-goes; return nil })
 			}()
 		}
-		synctest.Wait()
+		support.Passes(time.Second)
 		go r.SendMail(context.Background())
-		time.Sleep(time.Second)
-		synctest.Wait()
+		support.Passes(time.Second)
 		if open, _ := r.orgs.Count(); open != places+1 {
 			t.Errorf("E12 with visitors in all %d places %d are open (%s), want one more for the lists", places, open, r.opened())
 		}
 		let()
-		time.Sleep(time.Minute)
-		synctest.Wait()
+		support.Passes(time.Minute)
 		var all []string
 		for n := range lists {
 			all = append(all, newsOf(n, 1)...)

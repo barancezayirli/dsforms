@@ -1,6 +1,7 @@
 package hosted_test
 
 import (
+	"bytes"
 	"context"
 	"database/sql"
 	"errors"
@@ -663,5 +664,23 @@ func (f *folder) roundWas(what string, want time.Time) {
 	f.t.Helper()
 	if got := f.lastRound(); !got.Equal(want) {
 		f.t.Errorf("%s the last whole round was at %v, want %v", what, got, want)
+	}
+}
+
+// TestNothingWaitsOnATestsClockButItsHelper: a test that counts too early fails once in a hundred runs.
+func TestNothingWaitsOnATestsClockButItsHelper(t *testing.T) { // T15, review I1
+	t.Parallel()
+	all, err := filepath.Glob("*_test.go")
+	if err != nil || len(all) < 10 {
+		t.Fatalf("%d test files, %v", len(all), err)
+	}
+	for _, name := range all {
+		text, err := os.ReadFile(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if n := bytes.Count(text, []byte("synctest.Wait"+"()")); n > 0 {
+			t.Errorf("%s waits on a test's clock %d times by itself: support.Passes also lets SQLite have its lock", name, n)
+		}
 	}
 }

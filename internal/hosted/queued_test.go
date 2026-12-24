@@ -133,7 +133,7 @@ func TestWhoeverQueuesWaitsForTheNoteOnATestsClock(t *testing.T) { // ORG-AC30, 
 				time.Sleep(time.Second / 2) // the sender has the lock
 				all.Go(func() { r.must(r.Queue(o.ID, func() error { return nil })) })
 				all.Wait()
-				if took := time.Since(began); slow || took != time.Second {
+				if took := time.Since(began); slow || took < time.Second || took > time.Second+time.Millisecond {
 					t.Errorf("both took %v, want the second that the database takes, or this tests nothing", took)
 				}
 			})

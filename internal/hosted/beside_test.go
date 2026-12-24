@@ -2,6 +2,7 @@ package hosted_test
 
 import (
 	"context"
+	"fmt"
 	"slices"
 	"strings"
 	"sync"
@@ -11,6 +12,8 @@ import (
 
 	"github.com/barancezayirli/formward/internal/orgs"
 	"github.com/barancezayirli/formward/internal/service"
+	"github.com/barancezayirli/formward/internal/store"
+	"github.com/barancezayirli/formward/testdata/upgrade/support"
 )
 
 // One organization with many notices to send, each of which takes its time, holds up
@@ -73,8 +76,7 @@ func TestNoticesOfOneHoldUpNoOther(t *testing.T) { // ORG-AC20, ORG-AC30, ORG-R1
 				f, r := busyWith(t, by, 1, setup{atOnce: 1})
 				f.comes(1, 0, f.now(), "m1", "s1")
 				f.allows(1, 5)
-				time.Sleep(time.Minute)
-				synctest.Wait()
+				support.Passes(time.Minute)
 				f.is("ORG-AC20 a minute after there is more room the other has", f.where(1), "m1 in, s1 in")
 				time.Sleep(10 * time.Minute)
 				told, last := f.asTold(), 0
@@ -113,8 +115,7 @@ func TestInOneRoundTheNoticesTakeTurns(t *testing.T) { // ORG-AC20, ORG-AC23, OR
 		f.answers(func(string) error { time.Sleep(2 * time.Second); return nil })
 		r := f.starts(setup{atOnce: 1, polls: day})
 		go r.Round(context.Background())
-		time.Sleep(time.Minute)
-		synctest.Wait()
+		support.Passes(time.Minute)
 		f.is("ORG-AC20 a minute later the second has", f.where(1), "m1 in, s1 in")
 		f.is("ORG-AC23 a minute later the third has", f.where(2), "")
 		time.Sleep(15 * time.Minute)
@@ -154,8 +155,7 @@ func leavesRoom(t *testing.T, by string) {
 		}
 		f.comes(open, 0, f.now(), "m1")
 		f.allows(open, 5)
-		time.Sleep(time.Minute)
-		synctest.Wait()
+		support.Passes(time.Minute)
 		f.is("ORG-AC20 a minute after there is more room it has", f.where(open), "m1 in")
 		time.Sleep(10 * time.Minute)
 		if got := len(f.asTold()); got != 2*(each*open+1) {
@@ -186,8 +186,7 @@ func TestWhoeverWaitsForATurnOpensNothing(t *testing.T) { // ORG-AC30, ORG-AC20,
 		r := f.starts(setup{open: 2, atOnce: 1, polls: day}) // one for the turn and one for the round
 		_, before := r.orgs.Count()
 		go r.Round(context.Background())
-		time.Sleep(time.Minute)
-		synctest.Wait()
+		support.Passes(time.Minute)
 		for n := range many {
 			f.is("ORG-AC30 while an email is not answered the round has been at each", f.where(n), "m1 in")
 		}
@@ -196,11 +195,104 @@ func TestWhoeverWaitsForATurnOpensNothing(t *testing.T) { // ORG-AC30, ORG-AC20,
 			t.Errorf("E12 %d organizations were opened %d times (%s), want once by the round and once more for the one turn", many, n, r.opened())
 		}
 		let()
-		time.Sleep(time.Minute)
-		synctest.Wait()
+		support.Passes(time.Minute)
 		if got := len(f.asTold()); got != 2*many {
 			t.Errorf("ORG-AC20 %d notices were told, want %d", got, 2*many)
 		}
 		r.stops()
 	})
+}
+
+// TestTheLastLookOfAChangeWaitsForItsTurn: once all of a change is told, one more look at the
+// organization says whether the change is done with. The one turn is somebody else's by then, and
+// whoever waits for a turn has nothing open.
+func TestTheLastLookOfAChangeWaitsForItsTurn(t *testing.T) { // ORG-AC30, ORG-AC20, E12
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		const visited, first, other = 0, 1, 2
+		f := newFolder(t, 3)
+		f.from(night)
+		f.comes(first, 0, f.now().Add(-time.Hour), "s1")
+		f.comes(other, 0, f.now().Add(-time.Hour), "m1")
+		welcomed, others := make(chan struct{}), make(chan struct{})
+		letWelcome, letOthers := sync.OnceFunc(func() { close(welcomed) }), sync.OnceFunc(func() { close(others) })
+		defer letOthers()
+		defer letWelcome()
+		f.answers(func(line string) error {
+			if strings.HasSuffix(line, " Welcome") {
+				<-welcomed
+			} else {
+				<-others
+			}
+			return nil
+		})
+		r := f.starts(setup{open: 1, behind: 5, atOnce: 1, polls: day})
+		defer r.stays(r.orgs.Use, visited)()
+		f.allows(first, 5)
+		r.LookAtChanges(context.Background())
+		support.Passes(time.Minute) // the welcome has the turn
+		f.allows(other, 5)
+		r.LookAtChanges(context.Background())
+		support.Passes(time.Minute) // the other waits for it
+		before := r.opened()
+		letWelcome()
+		support.Passes(time.Minute)
+		f.hasTold("the first change is told of, and the other's email has the turn:", "email s1@example.org Welcome")
+		if was, is := strings.Fields(before)[1], strings.Fields(r.opened())[1]; was != is {
+			t.Errorf("E12 while the turn is another's the first is opened again: %s, and before %s", is, was)
+		}
+		f.is("ORG-AC20 still to be looked at are", fmt.Sprint(f.changed()), fmt.Sprint([]int{first, other}))
+		letOthers()
+		support.Passes(time.Minute)
+		f.is("ORG-AC20 in the end to be looked at are", fmt.Sprint(f.changed()), "[]")
+		r.stops()
+	})
+}
+
+// changed is which organizations have a change that is not done with.
+func (f *folder) changed() (all []int) {
+	f.t.Helper()
+	f.by(func(m *service.Main) error {
+		looks, err := m.ToLookAt()
+		for _, one := range looks {
+			all = append(all, slices.Index(f.ids, one.Organization))
+		}
+		return err
+	})
+	slices.Sort(all)
+	return all
+}
+
+// TestAllOfALongListIsTold: more messages, and more sign-ups, than are read at once.
+func TestAllOfALongListIsTold(t *testing.T) { // ORG-AC20
+	t.Parallel()
+	const many = 2*store.Piece + 30
+	for _, by := range []string{look, round} {
+		t.Run(by, func(t *testing.T) {
+			t.Parallel()
+			f := newFolder(t, 1)
+			f.comes(0, 0, night.Add(-time.Hour), "m1", "s1")
+			f.many(0, many-1, "m1")
+			f.many(0, many-1, "s1")
+			f.allows(0, 2*many)
+			r := f.starts(setup{still: true})
+			if by == look {
+				r.looks()
+			} else {
+				r.round()
+			}
+			told := map[string]int{}
+			for _, line := range f.asTold() {
+				told[line]++
+			}
+			for line, n := range told {
+				if n != 1 {
+					t.Errorf("ORG-AC20 %q was told %d times", line, n)
+				}
+			}
+			if len(told) != 3*many {
+				t.Errorf("ORG-AC20 %d notices were told, want an email and a chat message for each of %[2]d messages and an email for each of %[2]d sign-ups", len(told), many)
+			}
+		})
+	}
 }
