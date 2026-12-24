@@ -13,23 +13,22 @@ import (
 	"github.com/barancezayirli/formward/internal/access"
 	"github.com/barancezayirli/formward/internal/auth"
 	"github.com/barancezayirli/formward/internal/flash"
-	"github.com/barancezayirli/formward/internal/mail"
 	"github.com/barancezayirli/formward/internal/roles"
 	"github.com/barancezayirli/formward/internal/screen"
 	"github.com/barancezayirli/formward/internal/store"
 	"github.com/go-chi/chi/v5"
 )
 
-func setupQuarantine(t *testing.T) (*store.Store, *mail.MockMailer, *chi.Mux) {
+func setupQuarantine(t *testing.T) (*store.Store, *MockMailer, *chi.Mux) {
 	s, m, _, r := setupQuarantineWithWebhook(t)
 	return s, m, r
 }
 
 // setupQuarantineWithWebhook also exposes the webhook recorder, for the tests
 // that care that a restore makes good on *both* withheld notifications.
-func setupQuarantineWithWebhook(t *testing.T) (*store.Store, *mail.MockMailer, *mockWebhookSender, *chi.Mux) {
+func setupQuarantineWithWebhook(t *testing.T) (*store.Store, *MockMailer, *mockWebhookSender, *chi.Mux) {
 	t.Helper()
-	m := mail.NewMockMailer()
+	m := NewMockMailer()
 	s, wh, r := setupQuarantineWithMailer(t, m)
 	return s, m, wh, r
 }
@@ -38,7 +37,7 @@ func setupQuarantineWithWebhook(t *testing.T) (*store.Store, *mail.MockMailer, *
 // assertions about what still has to happen when the email does not.
 func setupQuarantineWithFailingMailer(t *testing.T) (*store.Store, *chi.Mux, *mockWebhookSender) {
 	t.Helper()
-	s, wh, r := setupQuarantineWithMailer(t, mail.NewFailingMockMailer(errors.New("smtp: connection refused")))
+	s, wh, r := setupQuarantineWithMailer(t, NewFailingMockMailer(errors.New("smtp: connection refused")))
 	return s, r, wh
 }
 

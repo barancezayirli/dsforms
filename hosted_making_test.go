@@ -313,7 +313,7 @@ func TestAPlanHasSoManyForms(t *testing.T) { // ORG-AC18, ORG-AC29, ORG-D15, E10
 		t.Fatal(err)
 	}
 	refused("with one form and an address without one", 2)
-	if err := h.main.AddressGone(h.acme, "zz-half"); err != nil {
+	if err := h.main.AddressLost(h.acme, "zz-half", surelyLost); err != nil {
 		t.Fatal(err)
 	}
 	makesOne("after two were deleted")

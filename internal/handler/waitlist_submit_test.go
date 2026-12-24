@@ -13,19 +13,18 @@ import (
 	"time"
 
 	"github.com/barancezayirli/formward/internal/letter"
-	"github.com/barancezayirli/formward/internal/mail"
 	"github.com/barancezayirli/formward/internal/store"
 	"github.com/barancezayirli/formward/internal/underway"
 	"github.com/go-chi/chi/v5"
 )
 
-func setupWaitlistSubmit(t *testing.T) (*store.Store, *mail.MockMailer, *chi.Mux) {
+func setupWaitlistSubmit(t *testing.T) (*store.Store, *MockMailer, *chi.Mux) {
 	t.Helper()
 	s, err := store.New(":memory:")
 	if err != nil {
 		t.Fatalf("store.New error: %v", err)
 	}
-	m := mail.NewMockMailer()
+	m := NewMockMailer()
 	h := &WaitlistSubmitHandler{Limits: NoLimits{}, Store: s, Mailer: m, BaseURL: "https://example.com"}
 	r := chi.NewRouter()
 	r.Post("/w/{waitlistID}", h.Handle)

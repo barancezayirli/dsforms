@@ -285,7 +285,7 @@ func TestWhatAnOrganizationUses(t *testing.T) { // ORG-AC16, ORG-AC17, ORG-D15
 	w.must(w.AddAddress(id, service.AWaitlist, "w1"))
 	w.must(w.AddAddress(other, service.AForm, "f3"))
 	uses("two forms, and a waitlist", plan.Usage{Forms: 2, Users: 1})
-	w.must(w.AddressGone(id, "f1"))
+	w.must(w.AddressLost(id, "f1", surelyLost))
 	uses("one form deleted", plan.Usage{Forms: 1, Users: 1})
 	w.joins(id, ada, omar, service.Member)
 	w.invites(id, ada, "mia@x.example", service.Member)
@@ -358,7 +358,7 @@ func TestHowManyAreOverAPlan(t *testing.T) { // ORG-AC16, E10
 		w.must(w.AddAddress(one, service.AForm, one+"-2"))
 	}
 	w.must(w.AddAddress(messages, service.AForm, "gone"))
-	w.must(w.AddressGone(messages, "gone"))
+	w.must(w.AddressLost(messages, "gone", surelyLost))
 	inviter, err := w.Members(people)
 	w.must(err)
 	_, _, err = w.CreateInvite(service.Invite{Organization: people, Email: "x@x.example", Role: service.Member, By: inviter[0].UserID, Until: noon.Add(time.Hour)})
@@ -408,9 +408,9 @@ func TestAnAddressLeadsToItsOrganizationForGood(t *testing.T) { // ORG-AC29
 	for _, of := range []service.AddressOf{service.AForm, service.AWaitlist} {
 		is(t, "ORG-R6 another organization takes the id of a form as a "+string(of), w.AddAddress(other, of, "f1"), service.ErrAddressTaken)
 	}
-	is(t, "ORG-R6 another organization deletes it", w.AddressGone(other, "f1"), service.ErrNotFound)
+	is(t, "ORG-R6 another organization deletes it", w.AddressLost(other, "f1", surelyLost), service.ErrNotFound)
 	leads("f1", one)
-	w.must(w.AddressGone(one, "f1"))
+	w.must(w.AddressLost(one, "f1", surelyLost))
 	leads("f1", one)
 	is(t, "ORG-R6 another one takes it after it was deleted", w.AddAddress(other, service.AForm, "f1"), service.ErrAddressTaken)
 	for _, never := range []string{"", "F1", "f1 ", "nothing"} {
@@ -452,7 +452,7 @@ func TestTheAddressesOfAnOrganization(t *testing.T) { // ORG-R6
 	w.must(w.AddAddress(other, service.AForm, "f3"))
 	has("after three", id, service.Address{ID: "z1", Of: service.AWaitlist, Since: noon},
 		service.Address{ID: "f1", Of: service.AForm, Since: later}, service.Address{ID: "f2", Of: service.AForm, Since: later})
-	w.must(w.AddressGone(id, "z1"))
+	w.must(w.AddressLost(id, "z1", surelyLost))
 	has("without one that is gone", id, service.Address{ID: "f1", Of: service.AForm, Since: later}, service.Address{ID: "f2", Of: service.AForm, Since: later})
 	has("of the other", other, service.Address{ID: "f3", Of: service.AForm, Since: later})
 }
@@ -502,10 +502,10 @@ func TestAnOrganizationHasNoMoreFormsThanItsPlan(t *testing.T) { // ORG-AC18, OR
 	adds("with an exception", 2, room)
 	adds("with the exception used", 3, 3)
 	w.must(w.EndException(id))
-	w.must(w.AddressGone(id, "w1"))
+	w.must(w.AddressLost(id, "w1", surelyLost))
 	adds("after a waitlist was deleted", 3, 1)
 	forms(3)
-	w.must(w.AddressGone(id, "f1"))
+	w.must(w.AddressLost(id, "f1", surelyLost))
 	adds("after a form was deleted", 2, room)
 	is(t, "ORG-R6 an id that is there, with the plan full", w.AddAddress(id, service.AWaitlist, "f2"), service.ErrAddressTaken)
 }
@@ -556,3 +556,6 @@ func TestWhatIsGoneIsNotReadToCountWhatIsThere(t *testing.T) { // ORG-AC18, ORG-
 		t.Errorf("%d questions about the addresses that are there were found, want the count of forms and the list", asked)
 	}
 }
+
+// surelyLost is for an address that the test knows to lead nowhere.
+func surelyLost() (bool, error) { return true, nil }

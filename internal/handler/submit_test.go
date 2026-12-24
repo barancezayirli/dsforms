@@ -13,7 +13,6 @@ import (
 	"time"
 
 	"github.com/barancezayirli/formward/internal/access"
-	"github.com/barancezayirli/formward/internal/mail"
 	"github.com/barancezayirli/formward/internal/screen"
 	"github.com/barancezayirli/formward/internal/store"
 	"github.com/go-chi/chi/v5"
@@ -70,13 +69,13 @@ func (m *mockWebhookSender) wait(timeout time.Duration) bool {
 	}
 }
 
-func setupSubmit(t *testing.T) (*store.Store, *mail.MockMailer, *chi.Mux) {
+func setupSubmit(t *testing.T) (*store.Store, *MockMailer, *chi.Mux) {
 	t.Helper()
 	s, err := store.New(":memory:")
 	if err != nil {
 		t.Fatalf("store.New error: %v", err)
 	}
-	m := mail.NewMockMailer()
+	m := NewMockMailer()
 	h := &SubmitHandler{Limits: NoLimits{}, Store: s, Notifier: m, BaseURL: "https://example.com", Screener: screen.New(1000)}
 	r := chi.NewRouter()
 	r.Post("/f/{formID}", h.Handle)
@@ -413,7 +412,7 @@ func TestSubmitWebhookFired(t *testing.T) {
 		ID: "wh-form", Name: "WH", EmailTo: "test@test.com",
 		WebhookURL: "https://hooks.example.com", WebhookFormat: "generic",
 	})
-	m := mail.NewMockMailer()
+	m := NewMockMailer()
 	wh := newMockWebhookSender()
 	h := &SubmitHandler{Limits: NoLimits{}, Store: s, Notifier: m, Webhook: wh, BaseURL: "https://example.com", Screener: screen.New(1000)}
 	r := chi.NewRouter()
@@ -440,7 +439,7 @@ func TestSubmitNoWebhook(t *testing.T) {
 		t.Fatalf("store.New error: %v", err)
 	}
 	_ = s.CreateForm(store.Form{ID: "no-wh", Name: "NoWH", EmailTo: "test@test.com"})
-	m := mail.NewMockMailer()
+	m := NewMockMailer()
 	wh := newMockWebhookSender()
 	h := &SubmitHandler{Limits: NoLimits{}, Store: s, Notifier: m, Webhook: wh, BaseURL: "https://example.com", Screener: screen.New(1000)}
 	r := chi.NewRouter()

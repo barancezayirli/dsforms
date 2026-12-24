@@ -105,7 +105,7 @@ func TestNobodyWaitsForTheDatabaseOfAnotherInTheBackground(t *testing.T) { // OR
 	}
 	// And one that leads to a form, and counts as gone.
 	h.addsForm(h.acme, store.Form{ID: "zz-back-f", Name: "Back"})
-	if err := h.main.AddressGone(h.acme, "zz-back-f"); err != nil {
+	if err := h.main.AddressLost(h.acme, "zz-back-f", surelyLost); err != nil {
 		t.Fatal(err)
 	}
 	h.later(2 * time.Hour)
@@ -162,7 +162,7 @@ func TestARoundBringsBackTheAddressOfWhatIsThere(t *testing.T) { // ORG-AC31, OR
 			h.settled()
 			before := h.addressesOf(h.acme) + ", " + h.addressesOf(h.box)
 			for id, whose := range map[string]string{there: h.acme, both: h.box} {
-				if err := h.main.AddressGone(whose, id); err != nil {
+				if err := h.main.AddressLost(whose, id, surelyLost); err != nil {
 					t.Fatal(err)
 				}
 			}
@@ -215,7 +215,7 @@ func TestWhatIsDeletedWhileARoundBringsItBackStaysGone(t *testing.T) { // ORG-AC
 					h := theService(t, nil)
 					id := madeID(makes(h.as(h.ada, h.acme), one.kind, "Fresh"))
 					h.settled()
-					if err := h.main.AddressGone(h.acme, id); err != nil {
+					if err := h.main.AddressLost(h.acme, id, surelyLost); err != nil {
 						t.Fatal(err)
 					}
 					// Who deletes has connections that are there before anything is watched.
@@ -322,3 +322,6 @@ func TestAFormThatIsBackMeanwhileKeepsItsAddress(t *testing.T) { // ORG-AC31, OR
 		})
 	}
 }
+
+// surelyLost is for an address that the test knows to lead nowhere.
+func surelyLost() (bool, error) { return true, nil }
