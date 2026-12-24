@@ -1,0 +1,590 @@
+package cli
+
+import (
+	"database/sql"
+	"errors"
+	"fmt"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"regexp"
+	"slices"
+	"strings"
+	"syscall"
+	"testing"
+	"time"
+
+	"github.com/barancezayirli/formward/internal/access"
+	"github.com/barancezayirli/formward/internal/dbfail"
+	"github.com/barancezayirli/formward/internal/dirstate"
+	"github.com/barancezayirli/formward/internal/ownprocess"
+	"github.com/barancezayirli/formward/internal/service"
+	"github.com/barancezayirli/formward/internal/store"
+)
+
+// "formward backup create" on the hosted service: a folder with the main database and one file
+// for each organization (ORG-R19). The driver is in offices_test.go.
+
+// wholeName is the start of the name that a whole copy has, and nothing else.
+const wholeName = "formward-backup-"
+
+// whole is every entry of the folder for copies that is called as a whole one.
+func (o *offices) whole() (names []string) {
+	o.t.Helper()
+	return slices.DeleteFunc(o.inBackups(), func(name string) bool { return !strings.HasPrefix(name, wholeName) })
+}
+
+// inBackups is every entry of that folder, none when it isn't there.
+func (o *offices) inBackups() (names []string) {
+	o.t.Helper()
+	entries, err := os.ReadDir(o.backups)
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		o.t.Fatal(err)
+	}
+	for _, e := range entries {
+		names = append(names, e.Name())
+	}
+	return names
+}
+
+// TestABackupOfTheServiceIsAWholeFolderOfIt: put in the place of the service's own folder it is
+// the service, with everything each organization had.
+func TestABackupOfTheServiceIsAWholeFolderOfIt(t *testing.T) { // ORG-AC31, ORG-R19
+	o := newOffices(t)
+	ids := []string{o.box, o.acme, o.pub}
+	// Its database is made when somebody opens it for the first time, and not by a copy.
+	never, err := o.CreateOrganization("Never zz", o.friend("ann").ID)
+	o.must(err)
+	was := map[string]kept{}
+	for _, id := range ids {
+		was[id] = o.kept(o.file(id))
+	}
+	addresses, usage := o.kept(o.main())["addresses"], o.kept(o.main())["usage"]
+	before := dirstate.Of(t, filepath.Join(o.dir, "orgs"))
+
+	var folder string
+	said := logged(t, func() { folder = o.copies() })
+	holdsWords(t, "the log", said)
+
+	if name := filepath.Base(folder); filepath.Dir(folder) != o.backups || !regexp.MustCompile(`^`+wholeName+`\d{4}-\d\d-\d\d-\d{6}$`).MatchString(name) {
+		t.Errorf("ORG-AC31 the copy is %s, want a folder with the time in its name in %s", folder, o.backups)
+	}
+	if got := o.inBackups(); len(got) != 1 {
+		t.Errorf("ORG-AC31 beside it are %q, want the one copy", got)
+	}
+	var files []string
+	o.must(filepath.WalkDir(folder, func(path string, d fs.DirEntry, err error) error {
+		if err == nil && !d.IsDir() {
+			files = append(files, strings.TrimPrefix(path, folder+"/"))
+		}
+		return err
+	}))
+	want := []string{"service.db"}
+	for _, id := range ids {
+		want = append(want, "orgs/"+id+".db")
+	}
+	slices.Sort(files)
+	slices.Sort(want)
+	if !slices.Equal(files, want) {
+		t.Fatalf("ORG-AC31 the copy has the files %q, want %q", files, want)
+	}
+	if after := dirstate.Of(t, filepath.Join(o.dir, "orgs")); after != before {
+		t.Errorf("ORG-AC31 the databases of the organizations are not as before it:\n%s\nwere:\n%s", after, before)
+	}
+	if left := namesIn(t, os.Getenv("TMPDIR")); len(left) > 0 {
+		t.Errorf("ORG-AC31 it leaves %q in the temporary folder", left)
+	}
+
+	for _, id := range ids {
+		if diff := differs(content(was[id]), content(o.kept(filepath.Join(folder, "orgs", id+".db")))); diff != "" {
+			t.Errorf("ORG-AC31 the copy of %s is not what it had:\n%s", id, diff)
+		}
+	}
+	if err := o.Close(); err != nil {
+		t.Fatal(err)
+	}
+	again, err := service.Open(folder)
+	if err != nil {
+		t.Fatalf("ORG-AC31 the copy is no folder of the service: %v", err)
+	}
+	defer again.Close()
+	if diff := differs(kept{"addresses": addresses, "usage": usage}, o.kept(filepath.Join(folder, "service.db")), "addresses", "usage"); diff != "" {
+		t.Errorf("ORG-AC31 the copy of the main database is not what there was:\n%s", diff)
+	}
+	if _, err := again.CheckPassword("ada@people.example", passphrase); err != nil {
+		t.Errorf("ORG-AC31 nobody can sign in to the copy: %v", err)
+	}
+	if one, err := again.Organization(never.ID); err != nil || !one.DatabaseToMake {
+		t.Errorf("ORG-AC31 who never had a database is %+v, %v in the copy; want that it is still to be made", one, err)
+	}
+	for _, id := range ids {
+		s, err := store.OpenWorkThere(filepath.Join(folder, "orgs", id+".db"))
+		if err != nil {
+			t.Errorf("ORG-AC31 the copy of %s can't be used: %v", id, err)
+			continue
+		}
+		o.must(s.Close())
+	}
+}
+
+// friend is one more person with an account.
+func (o *offices) friend(name string) access.User {
+	o.t.Helper()
+	u, err := o.CreateAccount(name+"@people.example", passphrase, "2027-01")
+	o.must(err)
+	return u
+}
+
+// What a copy of the main database holds, and what it is stripped of. A new table is in one of
+// the two: does anything in it let somebody in, or do something for them?
+var (
+	inACopy = strings.Fields("users terms_accepted plans organizations members leavers former_emails addresses exceptions usage rounds to_look_at mail_due")
+	inNone  = strings.Fields("sessions api_tokens oauth_clients oauth_auth_codes oauth_grants oauth_refresh_tokens oauth_looks email_links invites")
+)
+
+// TestNothingInACopyLetsAnybodyIn: no session, token, connected app, link of an email or invite
+// that works is in any file of it, nor what is kept of one, not even where a row once was.
+func TestNothingInACopyLetsAnybodyIn(t *testing.T) { // ORG-AC31, ORG-R19
+	o := newOffices(t)
+	hour := time.Hour
+	raw := map[string]string{}
+	keeps := func(what, secret string, err error) {
+		t.Helper()
+		o.must(err)
+		raw[what] = secret
+	}
+	session, err := o.CreateSession(o.ada, 24*hour)
+	keeps("a session", session, err)
+	token, _, err := o.For(o.box).CreateAPIToken(o.ada.ID, "zz-laptop", []string{"read"}, nil, 0)
+	keeps("a token", token, err)
+	app, err := o.CreateOAuthClient("zz-app", []string{"https://app.example/cb"}, []string{"authorization_code", "refresh_token"})
+	o.must(err)
+	code := func() string {
+		c, err := o.For(o.box).CreateAuthCode(access.AuthCode{ClientID: app.ID, UserID: o.ada.ID, RedirectURI: "https://app.example/cb", CodeChallenge: "x"})
+		keeps("a code", c, err)
+		return c
+	}
+	o.puts(o.main(), "oauth_looks", record{"client_id": app.ID, "user_id": o.ada.ID, "until": "2027-03-16 03:30:00"})
+	pair, err := o.ExchangeAuthCode(code(), func(access.AuthCode) bool { return true })
+	keeps("an app", pair.Access, err)
+	keeps("an app for later", pair.Refresh, err)
+	code()
+	for purpose, email := range map[service.LinkFor]string{service.ResetPassword: o.eve.Username, service.ChangeEmail: "eve2@people.example"} {
+		link, err := o.CreateLink(service.Link{UserID: o.eve.ID, For: purpose, Email: email, Until: then.Add(hour)})
+		keeps("a link to "+string(purpose), link, err)
+	}
+	invite, _, err := o.CreateInvite(service.Invite{Organization: o.box, Email: "new@people.example", Role: service.Admin, By: o.ada.ID, Until: then.Add(24 * hour)})
+	keeps("an invite", invite, err)
+	o.must(o.RoundDone(then.Add(-24 * hour)))
+	o.must(o.MailDue(o.box, then))
+	more, err := o.exception("7")
+	o.must(err)
+	o.must(o.SetException(more))
+	join, _, err := o.CreateInvite(service.Invite{Organization: o.box, Email: o.mia.Username, Role: service.Member, By: o.ada.ID, Until: then.Add(hour)})
+	o.must(err)
+	_, err = o.Join(join, o.mia.ID)
+	o.must(err)
+	o.must(o.RemoveMember(o.box, o.mia.ID, o.ada.ID))
+
+	was := o.kept(o.main())
+	folder := o.copies()
+	is := o.kept(filepath.Join(folder, "service.db"))
+	for table, rows := range was {
+		switch keeps, strips := slices.Contains(inACopy, table), slices.Contains(inNone, table); {
+		case keeps == strips:
+			t.Errorf("ORG-AC31 the table %s of the main database is not known here: may a copy have it?", table)
+		case len(rows) == 0:
+			t.Errorf("%s has no row, so this tests nothing of it", table)
+		case strips && len(is[table]) > 0:
+			t.Errorf("ORG-AC31 %d rows of %s are in the copy", len(is[table]), table)
+		case keeps && differs(was, is, table) != "":
+			t.Errorf("ORG-AC31 the copy differs:\n%s", differs(was, is, table))
+		}
+	}
+	for _, name := range append(slices.Clone(inACopy), inNone...) {
+		if _, ok := was[name]; !ok {
+			t.Errorf("the main database has no table %s", name)
+		}
+	}
+	secrets := map[string]string{}
+	for what, secret := range raw {
+		secrets[what] = secret
+	}
+	for _, table := range inNone {
+		for _, r := range was[table] {
+			for column, value := range r {
+				if strings.Contains(column, "hash") && value != "" {
+					secrets[table+"."+column] = value
+				}
+			}
+		}
+	}
+	if len(secrets) < len(raw)+5 {
+		t.Fatalf("only %d secrets are looked for", len(secrets))
+	}
+	o.must(filepath.WalkDir(folder, func(path string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() {
+			return err
+		}
+		content, err := os.ReadFile(path)
+		for what, secret := range secrets {
+			if strings.Contains(string(content), secret) {
+				t.Errorf("ORG-AC31 %s is still to be read in %s", what, filepath.Base(path))
+			}
+		}
+		return err
+	}))
+	if diff := differs(was, o.kept(o.main())); diff != "" {
+		t.Errorf("ORG-AC31 the service itself lost something by it:\n%s", diff)
+	}
+}
+
+// exception is one of Boxworks for so many messages.
+func (o *offices) exception(messages string) (e service.Exception, err error) {
+	change, err := readSettings([]string{"messages=" + messages}, nil)
+	e.Organization, e.Why, e.LastDay, e.Change = o.box, "zz-why", then.AddDate(1, 0, 0), change
+	return e, err
+}
+
+// TestACopyIsForTheAccountOfTheServiceAlone, whatever the rights are that files get here.
+func TestACopyIsForTheAccountOfTheServiceAlone(t *testing.T) { // ORG-AC31
+	o := newOffices(t)
+	defer syscall.Umask(syscall.Umask(0))
+	o.must(filepath.WalkDir(o.copies(), func(path string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		info, err := d.Info()
+		want := fs.FileMode(0o600)
+		if d.IsDir() {
+			want = fs.ModeDir | 0o700
+		}
+		if err == nil && info.Mode() != want {
+			t.Errorf("ORG-AC31 %s has the rights %v, want %v", path, info.Mode(), want)
+		}
+		return err
+	}))
+}
+
+// free fails when somebody who writes to a file would have to wait now.
+func free(t *testing.T, what, path string) {
+	t.Helper()
+	db, err := sql.Open("sqlite", "file:"+path+"?_pragma=busy_timeout(0)&_txlock=immediate&mode=rw")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	tx, err := db.Begin()
+	if err != nil {
+		t.Errorf("ORG-AC31 whoever writes to %s would wait for the copy: %v", what, err)
+		return
+	}
+	_ = tx.Rollback()
+}
+
+// TestACopyIsMadeBesideTheOpenService: whenever it is looked at, a visitor's message could be
+// written, one organization at most is open for the copy, and nothing has a copy's name that
+// is not whole. Forms and an organization are made meanwhile: every form in the copy has its
+// address in it, and an organization that is not in it is named.
+func TestACopyIsMadeBesideTheOpenService(t *testing.T) { // ORG-AC31, ORG-R19
+	o := newOffices(t)
+	// The service has the first one open, whoever else opens it.
+	visited := o.opens(o.acme)
+	ids := []string{o.box, o.acme, o.pub}
+	forms, made := 0, []string{}
+	owner := o.friend("ann")
+	p := begins(t, "backup", "create")
+	looks := 0
+	p.halts([]string{o.backups}, func() bool {
+		looks++
+		open := 0
+		for _, id := range ids {
+			free(t, "an organization", o.file(id))
+			if _, err := os.Stat(o.file(id) + "-shm"); err == nil && id != o.acme {
+				open++
+			}
+		}
+		if open > 1 {
+			t.Errorf("ORG-AC31 %d organizations are open for the copy at once", open)
+		}
+		if whole := o.whole(); len(whole) > 0 {
+			o.isWhole(filepath.Join(o.backups, whole[0]), ids)
+		}
+		for _, name := range o.inBackups() {
+			if info, err := os.Stat(filepath.Join(o.backups, name)); err == nil && info.Mode().Perm() != 0o700 {
+				t.Errorf("ORG-AC31 while it is made %s has the rights %v", name, info.Mode())
+			}
+		}
+		// As a page does it: the address, then the form. Each organization in turn.
+		id := ids[forms%len(ids)]
+		forms++
+		form := fmt.Sprint("n", forms)
+		o.adds(id, service.AForm, form)
+		o.puts(o.file(id), "forms", record{"id": form, "name": "zz"})
+		if len(made) < 1 {
+			one, err := o.CreateOrganization("Late zz", owner.ID)
+			o.must(err)
+			s := o.opens(one.ID)
+			o.must(s.Close())
+			o.does(o.main(), "UPDATE organizations SET to_make = 0")
+			made = append(made, one.ID)
+		}
+		return true
+	})
+	out, errOut, code := p.said()
+	if code != 0 {
+		t.Fatalf("ORG-AC31 it ended with %d, %q and %q", code, out, errOut)
+	}
+	if looks < 5 {
+		t.Fatalf("it was looked at %d times, so this tests little", looks)
+	}
+	o.must(visited.CreateForm(store.Form{ID: "after", Name: "zz"}))
+	whole := o.whole()
+	if len(whole) != 1 {
+		t.Fatalf("ORG-AC31 the folder has %q, want one copy", o.inBackups())
+	}
+	folder := filepath.Join(o.backups, whole[0])
+	o.isWhole(folder, ids)
+	addresses := strings.Fields(o.says(filepath.Join(folder, "service.db"), "SELECT id FROM addresses"))
+	for _, id := range ids {
+		for _, form := range strings.Fields(o.says(filepath.Join(folder, "orgs", id+".db"), "SELECT id FROM forms")) {
+			if !slices.Contains(addresses, form) {
+				t.Errorf("ORG-AC31 the form %s is in the copy, and has no address in it", form)
+			}
+		}
+	}
+	for _, id := range made {
+		_, err := os.Stat(filepath.Join(folder, "orgs", id+".db"))
+		if there := err == nil; there == strings.Contains(out+errOut, id) {
+			t.Errorf("ORG-AC31 the organization made meanwhile is in the copy: %v, and it says %q %q", there, out, errOut)
+		}
+	}
+	holdsWords(t, "what it says", out+errOut)
+}
+
+// isWhole fails when a folder is not a whole copy of these organizations.
+func (o *offices) isWhole(folder string, ids []string) {
+	o.t.Helper()
+	files := []string{filepath.Join(folder, "service.db")}
+	for _, id := range ids {
+		files = append(files, filepath.Join(folder, "orgs", id+".db"))
+	}
+	for _, path := range files {
+		if _, err := os.Stat(path); err != nil {
+			o.t.Errorf("ORG-AC31 %s has the name of a whole copy: %v", filepath.Base(folder), err)
+			continue
+		}
+		if state := o.says(path, "PRAGMA integrity_check"); state != "ok" {
+			o.t.Errorf("ORG-AC31 in a copy %s is %q", filepath.Base(path), state)
+		}
+	}
+}
+
+// TestACopyWaitsForNobodyWhoWrites: a visitor's message that is being written holds it up as
+// little as a copy of an install is held up.
+func TestACopyWaitsForNobodyWhoWrites(t *testing.T) { // ORG-AC31, ORG-AC29
+	o := newOffices(t)
+	letGo := []func(){dbfail.HoldTurn(t, o.file(o.box)), dbfail.HoldTurn(t, o.file(o.pub))}
+	p := begins(t, "backup", "create")
+	ended := make(chan struct{})
+	go func() { defer close(ended); p.awaits(0) }()
+	select {
+	case <-ended:
+	case <-time.After(20 * time.Second): // it would be 30 for a turn
+		t.Error("ORG-AC31 after 20 seconds the copy still waits for who writes")
+	}
+	for _, let := range letGo {
+		let()
+	}
+	<-ended
+	if out, errOut, code := p.said(); code != 0 {
+		t.Errorf("ORG-AC31 it ended with %d, %q and %q", code, out, errOut)
+	}
+}
+
+// TestAnOrganizationThatCanNotBeReadIsNamed, and the others are copied. What there is has a name
+// that says that it is not whole.
+func TestAnOrganizationThatCanNotBeReadIsNamed(t *testing.T) { // ORG-AC31
+	for name, breaks := range map[string]func(path string) error{
+		"it is no database": func(path string) error { return os.WriteFile(path, []byte(strings.Repeat("no database ", 900)), 0o600) },
+		"it is gone":        os.Remove,
+		"its pages are damaged": func(path string) error {
+			content, err := os.ReadFile(path)
+			if err != nil {
+				return err
+			}
+			for i := 3 * 4096; i < len(content); i++ {
+				content[i] = 'z'
+			}
+			return os.WriteFile(path, content, 0o600)
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			o := newOffices(t)
+			o.must(breaks(o.file(o.box)))
+			var out, errOut string
+			var code int
+			said := logged(t, func() { out, errOut, code = run("backup", "create") })
+			if code != 1 || !strings.Contains(errOut, o.box) || !strings.Contains(errOut, "not whole") {
+				t.Errorf("ORG-AC31 it ended with %d and %q, want 1, who can't be read, and that it is not whole", code, errOut)
+			}
+			for _, other := range []string{o.acme, o.pub} {
+				if strings.Contains(out+errOut, other) {
+					t.Errorf("ORG-AC31 it names one that is copied: %q %q", out, errOut)
+				}
+			}
+			if strings.Contains(out, "created") {
+				t.Errorf("ORG-AC31 it speaks of success: %q", out)
+			}
+			holdsWords(t, "what it says", said+out+errOut)
+			left := o.inBackups()
+			if len(left) != 1 || !strings.HasPrefix(left[0], "not-whole-") || !strings.Contains(errOut, left[0]) {
+				t.Fatalf("ORG-AC31 the folder has %q, and it says %q; want one that is called not-whole-…, and named", left, errOut)
+			}
+			folder := filepath.Join(o.backups, left[0])
+			o.isWhole(folder, []string{o.acme, o.pub})
+			// It was told to the owner, so it stays until they take it away.
+			old := time.Now().Add(-48 * time.Hour)
+			o.must(os.Chtimes(folder, old, old))
+			if _, _, code := run("backup", "create"); code != 1 {
+				t.Errorf("ORG-AC31 the next one ends with %d", code)
+			}
+			if _, err := os.Stat(folder); err != nil {
+				t.Errorf("ORG-AC31 the next one took away what there was: %v", err)
+			}
+		})
+	}
+}
+
+// TestACopyThatIsKilled leaves nothing with a copy's name that is not whole, at whatever step.
+// The next one takes away what is unfinished and more than a day old, and nothing else.
+func TestACopyThatIsKilled(t *testing.T) { // ORG-AC31
+	o := newOffices(t)
+	ids := []string{o.box, o.acme, o.pub}
+	unfinished := map[string]bool{}
+	steps := 0
+	p := begins(t, "backup", "create")
+	p.halts([]string{o.backups}, func() bool {
+		steps++
+		for _, name := range o.whole() {
+			o.isWhole(filepath.Join(o.backups, name), ids)
+		}
+		for _, name := range o.inBackups() {
+			if !strings.HasPrefix(name, wholeName) {
+				unfinished[name] = true
+			}
+		}
+		_, err := os.Stat(filepath.Join(o.backups, slices.Concat(o.inBackups(), []string{""})[0], "orgs", ids[2]+".db"))
+		return err != nil || steps < 5 // it is killed once some of it is there
+	})
+	p.kill()
+	left := o.inBackups()
+	if len(left) != 1 || strings.HasPrefix(left[0], wholeName) || len(unfinished) != 1 {
+		t.Fatalf("killed after %d steps it leaves %q, and wrote into %v; want one unfinished folder", steps, left, unfinished)
+	}
+	aged := func(name string, age time.Duration) {
+		t.Helper()
+		when := time.Now().Add(-age)
+		o.must(os.Chtimes(filepath.Join(o.backups, name), when, when))
+	}
+	works(t, "backup", "create")
+	if got := o.inBackups(); !slices.Contains(got, left[0]) || len(got) != 2 {
+		t.Fatalf("ORG-AC31 the next one leaves %q, want the unfinished one, which another may still write, and its own", got)
+	}
+	theirs := []string{"notes.txt", left[0] + "-mine", "my" + left[0]}
+	for _, name := range theirs {
+		o.must(os.Mkdir(filepath.Join(o.backups, name), 0o700))
+		aged(name, 48*time.Hour)
+	}
+	aged(left[0], 25*time.Hour)
+	for _, name := range o.whole() {
+		aged(name, 1000*time.Hour)
+		theirs = append(theirs, name)
+	}
+	o.at(later)
+	theirs = append(theirs, filepath.Base(o.copies()))
+	slices.Sort(theirs)
+	if got := o.inBackups(); !slices.Equal(got, theirs) {
+		t.Errorf("ORG-AC31 a day later the folder has\n%q, want\n%q", got, theirs)
+	}
+}
+
+// TestACopyThatCanNotBeWritten: an error with the reason, no word of success, and nothing under
+// a copy's name.
+func TestACopyThatCanNotBeWritten(t *testing.T) { // ORG-AC31
+	fails := func(t *testing.T, o *offices, reason string) {
+		t.Helper()
+		before := o.everything()
+		out, errOut, code := run("backup", "create")
+		if code != 1 || !strings.HasPrefix(errOut, "Error") || !strings.Contains(errOut, reason) || strings.Contains(out, "created") {
+			t.Errorf("ORG-AC31 it ended with %d, %q and %q; want 1 and an error with %q", code, out, errOut, reason)
+		}
+		if diff := o.changedSince(before); diff != "" {
+			t.Errorf("ORG-AC31 the service changed:\n%s", diff)
+		}
+	}
+	t.Run("no folder is set", func(t *testing.T) {
+		o := newOffices(t)
+		t.Setenv("BACKUP_LOCAL_DIR", "")
+		fails(t, o, "BACKUP_LOCAL_DIR")
+	})
+	t.Run("a file is in its place", func(t *testing.T) {
+		o := newOffices(t)
+		o.must(os.WriteFile(o.backups, []byte("mine"), 0o600))
+		fails(t, o, "not a directory")
+	})
+	t.Run("the folder can't be written", func(t *testing.T) {
+		if os.Geteuid() == 0 {
+			t.Skip("root writes everywhere")
+		}
+		o := newOffices(t)
+		o.must(os.Mkdir(o.backups, 0o500))
+		fails(t, o, "permission denied")
+	})
+	t.Run("the disk is full", func(t *testing.T) {
+		if !ownprocess.Is(t) { // the limit is one for a whole process, and holds for the log of go test too
+			return
+		}
+		o := newOffices(t)
+		big := strings.Repeat("zz ", 100_000)
+		o.puts(o.file(o.pub), "submissions", record{"id": "m-big", "form_id": "f-" + o.pub, "data": big})
+		o.does(o.file(o.pub), "PRAGMA wal_checkpoint(TRUNCATE)")
+		limits(t, 200<<10)
+		fails(t, o, "")
+		if got := o.whole(); len(got) > 0 {
+			t.Errorf("ORG-AC31 with no room for it there is %q", got)
+		}
+	})
+}
+
+// limits is how large a file may be from now on, as on a full disk.
+func limits(t *testing.T, bytes uint64) {
+	t.Helper()
+	var limit syscall.Rlimit
+	if err := syscall.Getrlimit(syscall.RLIMIT_FSIZE, &limit); err != nil {
+		t.Fatal(err)
+	}
+	limit.Cur = bytes
+	if err := syscall.Setrlimit(syscall.RLIMIT_FSIZE, &limit); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// TestTwoCopiesOfOneSecond: neither is lost, and neither is changed by the other.
+func TestTwoCopiesOfOneSecond(t *testing.T) { // ORG-AC31
+	o := newOffices(t)
+	first := o.copies()
+	was := dirstate.Of(t, first)
+	out, errOut, code := run("backup", "create")
+	if after := dirstate.Of(t, first); after != was {
+		t.Errorf("ORG-AC31 the second one changed the first:\n%s\nwas:\n%s", after, was)
+	}
+	if whole := o.whole(); code == 0 && len(whole) != 2 || code != 0 && (len(whole) != 1 || !strings.HasPrefix(errOut, "Error")) {
+		t.Errorf("ORG-AC31 the second one ended with %d, %q and %q, and there are %q", code, out, errOut, whole)
+	}
+	for _, name := range o.inBackups() {
+		if !strings.HasPrefix(name, wholeName) {
+			t.Errorf("ORG-AC31 it leaves %s", name)
+		}
+	}
+}

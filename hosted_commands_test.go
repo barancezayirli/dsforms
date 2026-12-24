@@ -20,7 +20,7 @@ func TestThePlansOfTheServiceInTheProgram(t *testing.T) { // ORG-AC16, ORG-AC29
 		p := newProgram(t, built)
 		p.last = []string{"HOSTED_DIR=" + p.data()}
 		// Before anything is there: none of them makes an install's file.
-		for _, args := range [][]string{{"user", "list"}, {"user", "add", "eve", passphrase}, {"token", "list", "admin"}, {"backup", "create"}} {
+		for _, args := range [][]string{{"user", "list"}, {"user", "add", "eve", passphrase}, {"token", "list", "admin"}} {
 			if said := p.refuses(t, args...); !strings.Contains(said, "hosted service") {
 				t.Errorf("ORG-AC29 on the hosted service %q says %q", args, said)
 			}

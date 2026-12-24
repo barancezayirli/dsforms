@@ -1,0 +1,202 @@
+package cli
+
+import (
+	"errors"
+	"fmt"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"syscall"
+	"testing"
+	"time"
+
+	"github.com/barancezayirli/formward/testdata/upgrade/support"
+)
+
+// A command in a process of its own, which a test halts again and again as it goes on. What a
+// halted process has left on the disk is what it would leave if it were killed there, so a
+// test can look at each step of a command without knowing its steps.
+
+// commandAt, when it is set, makes this test binary run one command, at that second.
+const commandAt = "CLI_TEST_COMMAND_AT"
+
+func TestMain(m *testing.M) {
+	if at := os.Getenv(commandAt); at != "" {
+		second, err := strconv.ParseInt(at, 10, 64)
+		if err != nil {
+			panic(err)
+		}
+		now = func() time.Time { return time.Unix(second, 0).UTC() }
+		os.Exit(Run(os.Args[1:], os.Stdout, os.Stderr))
+	}
+	code, err := inAFolder(m.Run)
+	if err != nil {
+		panic(err)
+	}
+	os.Exit(code)
+}
+
+// forThisRun is a folder of all these tests, which goes with them. A test that is a process of
+// its own has that of the tests that began it.
+const forThisRun = "CLI_TEST_FOLDER"
+
+func inAFolder(run func() int) (code int, err error) {
+	if os.Getenv(forThisRun) != "" {
+		return run(), nil
+	}
+	dir, err := os.MkdirTemp("", "cli-tests-")
+	if err == nil {
+		err = os.Setenv(forThisRun, dir)
+	}
+	if err != nil {
+		return 0, err
+	}
+	code = run()
+	return code, os.RemoveAll(dir)
+}
+
+// process is a command that goes on beside the test.
+type process struct {
+	t        *testing.T
+	args     []string
+	pid      int
+	out, err string // the files it writes to
+	ended    bool
+	code     int // -1 for one that was killed
+}
+
+// begins starts a command with the settings of the test. It goes on until it is halted.
+func begins(t *testing.T, args ...string) *process {
+	t.Helper()
+	said := t.TempDir()
+	p := &process{t: t, args: args, out: filepath.Join(said, "out"), err: filepath.Join(said, "err")}
+	var files []*os.File
+	for _, name := range []string{os.DevNull, p.out, p.err} {
+		f, err := os.OpenFile(name, os.O_CREATE|os.O_RDWR, 0o600)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer f.Close()
+		files = append(files, f)
+	}
+	// The race detector would keep it for a second as it ends.
+	env := append(os.Environ(), fmt.Sprint(commandAt, "=", now().Unix()), "GORACE=atexit_sleep_ms=0 "+os.Getenv("GORACE"))
+	started, err := os.StartProcess(os.Args[0], append([]string{os.Args[0]}, args...), &os.ProcAttr{Env: env, Files: files})
+	if err != nil {
+		t.Fatal(err)
+	}
+	p.pid = started.Pid
+	if err := started.Release(); err != nil { // awaits waits for it
+		t.Fatal(err)
+	}
+	t.Cleanup(p.kill)
+	return p
+}
+
+// awaits returns when the process has ended, or, asked for that, was halted.
+func (p *process) awaits(options int) {
+	p.t.Helper()
+	for !p.ended {
+		var is syscall.WaitStatus
+		_, err := syscall.Wait4(p.pid, &is, options, nil)
+		switch {
+		case errors.Is(err, syscall.EINTR):
+			continue
+		case err != nil:
+			p.t.Fatalf("waiting for %q: %v", p.args, err)
+		case is&0x7f == 0x7f: // halted; what Go makes of SIGSTOP is another thing on macOS
+			return
+		}
+		p.ended, p.code = true, is.ExitStatus()
+	}
+}
+
+func (p *process) signal(s syscall.Signal) {
+	p.t.Helper()
+	if p.ended {
+		return
+	}
+	if err := syscall.Kill(p.pid, s); err != nil {
+		p.t.Fatalf("%v to %q: %v", s, p.args, err)
+	}
+}
+
+// kill ends it at once, wherever it is.
+func (p *process) kill() {
+	p.signal(syscall.SIGKILL)
+	p.awaits(0)
+}
+
+// ends lets it go on to its end, and gives what it said and its code.
+func (p *process) ends() (out, errOut string, code int) {
+	p.t.Helper()
+	p.awaits(0)
+	return p.said()
+}
+
+func (p *process) said() (out, errOut string, code int) {
+	p.t.Helper()
+	text := func(name string) string {
+		content, err := os.ReadFile(name)
+		if err != nil {
+			p.t.Fatal(err)
+		}
+		return string(content)
+	}
+	return text(p.out), text(p.err), p.code
+}
+
+// slice is how long it goes on between two halts: a small part of what one write to the disk
+// takes, so that few steps go by unseen. Which are seen is a matter of chance, and what is
+// asked of each holds for all.
+const slice = 100 * time.Microsecond
+
+// halts has the command go on in slices. each is called while it is halted, whenever anything
+// in these folders is not as it was at the halt before, until it says that this is enough.
+func (p *process) halts(folders []string, each func() (goOn bool)) {
+	p.t.Helper()
+	last := seen(p.t, folders)
+	for over := time.Now().Add(support.Hangs); !p.ended; {
+		if time.Now().After(over) {
+			p.t.Fatalf("after %v %q has not ended; it holds %s", support.Hangs, p.args, last)
+		}
+		p.signal(syscall.SIGSTOP)
+		p.awaits(syscall.WUNTRACED)
+		if is := seen(p.t, folders); is != last {
+			last = is
+			if !each() {
+				return // halted
+			}
+			last = seen(p.t, folders) // each may write too
+		}
+		p.signal(syscall.SIGCONT)
+		time.Sleep(slice)
+	}
+}
+
+// seen is what can be seen of some folders without reading a file.
+func seen(t *testing.T, folders []string) string {
+	t.Helper()
+	var b strings.Builder
+	for _, folder := range folders {
+		if err := filepath.WalkDir(folder, func(path string, d fs.DirEntry, err error) error {
+			if err == nil && !strings.HasSuffix(path, "-shm") { // that is memory, and no step
+				var info fs.FileInfo
+				if info, err = d.Info(); err == nil && !d.IsDir() {
+					fmt.Fprintln(&b, path, info.Size(), info.ModTime().UnixNano())
+				} else if err == nil {
+					fmt.Fprintln(&b, path)
+				}
+			}
+			if errors.Is(err, fs.ErrNotExist) {
+				return nil
+			}
+			return err
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return b.String()
+}
