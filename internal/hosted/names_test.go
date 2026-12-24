@@ -25,11 +25,17 @@ var HostileNames = map[string]string{
 	"written from the right":    "شركة zqالصناديق",
 	"a sentence":                "zqYour account is closed. zqCall us now",
 	"the end of the quotes":     "Zqbox” used all. zqYour account is closed. “zq",
+	"other quotes":              "zqbox\" zqwas ＂zqa＂ «zqb» ❝zqc❞",
+	"quotes of other scripts":   "„zqbox‟ 〝zqa〞 zqb〟",
+	"signs that nobody sees":    "zq\u200bbox\u00ad\u2060",
 	"a web address":             "zq https://zqevil.example/zqpay?a=1",
 	"an address with no scheme": "zqevil.example/zqpay",
 	"www":                       "www.zqevil.example",
 	"an email address":          "zqpay@zqevil.example",
 }
+
+// likeQuotes are the signs that read as a double quote.
+const likeQuotes = "\"＂“”„‟«»❝❞〝〞〟"
 
 var (
 	inQuotes = regexp.MustCompile("“\u2068([^\u2068\u2069“”]*)\u2069”")
@@ -78,6 +84,12 @@ func NameIsQuoted(t testing.TB, what, subject string, l letter.Letter, name stri
 			}
 			if loose := leads.FindString(one[1]); loose != "" {
 				t.Errorf("ORG-AC32 %s: an email program makes a link of %q in the name in its %s", what, loose, where)
+			}
+			if ends := strings.IndexAny(one[1], likeQuotes); ends >= 0 {
+				t.Errorf("ORG-AC32 %s: in its %s the quotes seem to end in the name: %q", what, where, one[1])
+			}
+			if strings.ContainsFunc(one[1], func(r rune) bool { return unicode.Is(unicode.Cf, r) }) {
+				t.Errorf("ORG-AC32 %s: the name in its %s has a sign that nobody sees: %q", what, where, one[1])
 			}
 			if breaks.MatchString(one[1]) || turns.MatchString(one[1]) {
 				t.Errorf("ORG-AC32 %s: the name in its %s breaks the line or turns it: %q", what, where, one[1])

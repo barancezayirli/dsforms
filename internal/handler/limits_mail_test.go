@@ -283,6 +283,34 @@ type answering struct{ says error }
 func (a answering) SendNotification(store.Form, store.Submission) error { return a.says }
 func (a answering) SendLetter(string, string, letter.Letter) error      { return a.says }
 
+// sends has f1 and w1 send all they can: by email with m, and to a chat.
+func (in *inside) sends(m answering) {
+	in.t.Helper()
+	for _, change := range []string{
+		"UPDATE forms SET email_to = 'sales@example.com', webhook_url = 'https://hooks.example/a', webhook_format = 'slack' WHERE id = 'f1'",
+		"UPDATE waitlists SET confirm_subject = 'You are in', confirm_body = 'Thank you.' WHERE id = 'w1'",
+	} {
+		if _, err := in.s.DB().Exec(change); err != nil {
+			in.t.Fatal(err)
+		}
+	}
+	work := new(underway.Work)
+	in.submit.Notifier, in.submit.Webhook, in.submit.Work = m, &noopWebhookSender{}, work
+	in.signup.Mailer, in.signup.Work = m, work
+}
+
+// writesOnce has one message come to f1 and one sign-up to w1, and waits for all they send.
+func (in *inside) writesOnce() {
+	in.t.Helper()
+	in.post("/f/f1", url.Values{"message": {"Hello there"}})
+	in.post("/w/w1", url.Values{"email": {"new@example.com"}})
+	ctx, done := context.WithTimeout(context.Background(), support.Hangs)
+	defer done()
+	if left := in.submit.Work.Wait(ctx); len(left) > 0 {
+		in.t.Fatalf("after %v these are under way: %v", support.Hangs, left)
+	}
+}
+
 type mayHaveCome struct{}
 
 func (mayHaveCome) Error() string       { return "the line broke" }
@@ -304,17 +332,7 @@ func TestOnlyAnEmailThatWasHeldBackIsOwed(t *testing.T) { // ORG-AC25, ORG-R16, 
 		t.Run(what, func(t *testing.T) {
 			t.Parallel()
 			in, _ := newFilled(t)
-			for _, change := range []string{
-				"UPDATE forms SET email_to = 'sales@example.com', webhook_url = 'https://hooks.example/a', webhook_format = 'slack' WHERE id = 'f1'",
-				"UPDATE waitlists SET confirm_subject = 'You are in', confirm_body = 'Thank you.' WHERE id = 'w1'",
-			} {
-				if _, err := in.s.DB().Exec(change); err != nil {
-					t.Fatal(err)
-				}
-			}
-			work := new(underway.Work)
-			in.submit.Notifier, in.submit.Webhook, in.submit.Work = answering{one.says}, &noopWebhookSender{}, work
-			in.signup.Mailer, in.signup.Work = answering{one.says}, work
+			in.sends(answering{one.says})
 			owed := func() (messages, entries []string) {
 				messages, _, err := in.s.OwedMessages(0)
 				if err != nil {
@@ -327,13 +345,7 @@ func TestOnlyAnEmailThatWasHeldBackIsOwed(t *testing.T) { // ORG-AC25, ORG-R16, 
 				return messages, entries
 			}
 			messages, entries := owed()
-			in.post("/f/f1", url.Values{"message": {"Hello there"}})
-			in.post("/w/w1", url.Values{"email": {"new@example.com"}})
-			ctx, done := context.WithTimeout(context.Background(), support.Hangs)
-			defer done()
-			if left := work.Wait(ctx); len(left) > 0 {
-				t.Fatalf("after %v these are under way: %v", support.Hangs, left)
-			}
+			in.writesOnce()
 			m, e := owed()
 			if len(m)-len(messages) != one.owed || len(e)-len(entries) != one.owed {
 				t.Errorf("ORG-AC25 %s: %d messages and %d sign-ups more are to be told of, want %d of each", what, len(m)-len(messages), len(e)-len(entries), one.owed)
@@ -344,6 +356,53 @@ func TestOnlyAnEmailThatWasHeldBackIsOwed(t *testing.T) { // ORG-AC25, ORG-R16, 
 				}
 			}
 		})
+	}
+}
+
+// TestTheWordsOfAConfirmationDoNotContradictTheBox: where nobody gets one, the card doesn't say that
+// each person does. Everywhere else it is as it was, to the byte.
+func TestTheWordsOfAConfirmationDoNotContradictTheBox(t *testing.T) { // ORG-AC25, ORG-AC29
+	t.Parallel()
+	in, _ := newFilled(t)
+	const gets = "Each new person gets it."
+	const asItWas = "  <div class=\"card\">\n    <span class=\"card-title\">Confirmation email</span>\n    <p class=\"card-body\">" + gets + "</p>\n    \n<div class=\"field\">"
+	paths := []string{"/admin/waitlists/w1/edit", "/admin/waitlists/new"}
+	asBefore := func(where string) {
+		t.Helper()
+		for _, path := range paths {
+			if a := in.get(path); a.code != 200 || !strings.Contains(a.body, asItWas) {
+				_, card, _ := strings.Cut(a.body, "Confirmation email")
+				t.Errorf("ORG-AC29 %s the card of the confirmation on %s has changed: %.220q", where, path, card)
+			}
+		}
+	}
+	asBefore("on an install")
+	p := &aPlan{now: time.Now(), forms: 5}
+	in.member(p, roles.Owner)
+	asBefore("with emails in the plan")
+	p.noWaitlistMail = true
+	for _, path := range paths {
+		if a := in.get(path); strings.Contains(a.words, gets) || !strings.Contains(a.words, notInYourPlan) || !strings.Contains(a.words, "Confirmation email") {
+			t.Errorf("ORG-AC25 %s says %q beside the box: %v; want the box alone", path, gets, strings.Contains(a.words, gets))
+		}
+	}
+}
+
+// TestTheBoxStandsAloneWhereNoMailServerIsSetEither: one reason is enough, and it is the plan's.
+func TestTheBoxStandsAloneWhereNoMailServerIsSetEither(t *testing.T) { // ORG-AC25, waitlist.write.plan
+	t.Parallel()
+	in, _ := newFilled(t)
+	p := &aPlan{now: time.Now(), forms: 5}
+	in.member(p, roles.Owner)
+	in.waitlists.NoMail = true
+	const off = "Email sending is off just now"
+	const at = "/admin/waitlists/w1/broadcast"
+	if a := in.get(at); !strings.Contains(a.words, off) {
+		t.Fatalf("without a mail server the page doesn't say so: %q", a.words)
+	}
+	p.noWaitlistMail = true
+	if a := in.get(at); strings.Contains(a.words, off) || !strings.Contains(a.words, notInYourPlan) {
+		t.Errorf("ORG-AC25 on a plan without emails the page says %q", a.words)
 	}
 }
 

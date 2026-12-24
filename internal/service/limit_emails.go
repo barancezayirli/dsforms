@@ -102,6 +102,10 @@ func (m *Main) SettleLimit(e LimitEmail) error {
 	return nil
 }
 
+// LimitSent notes that an email was sent, or may have arrived: this number is told, and is
+// not noted for its owner again.
+func (m *Main) LimitSent(e LimitEmail) error { panic("todo") }
+
 // UnclaimLimit gives a claim back: nothing was tried.
 func (m *Main) UnclaimLimit(e LimitEmail) error {
 	if _, err := m.db.Exec("UPDATE limit_emails SET claimed_until = ''"+oneLimit, e.key()...); err != nil {

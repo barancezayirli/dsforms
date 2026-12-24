@@ -201,6 +201,7 @@ func writing() map[string]dbfail.Method[*filled] {
 			return f.NoteLimit(service.LimitEmail{Organization: f.id, Month: "2027-03", Kind: service.OverLimit, Limit: 9}, []string{f.ada.ID}, false)
 		},
 		"ClaimLimit":   func(f *filled) error { return second(f.ClaimLimit(f.limit, noon.Add(time.Hour), 2)) },
+		"LimitSent":    func(f *filled) error { return f.LimitSent(f.limit) },
 		"SettleLimit":  func(f *filled) error { return f.SettleLimit(f.limit) },
 		"UnclaimLimit": func(f *filled) error { return f.UnclaimLimit(f.claimed) },
 		"LimitFailed":  func(f *filled) error { return second(f.LimitFailed(f.limit)) },

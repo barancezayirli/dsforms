@@ -1,6 +1,6 @@
 # T14 · tests stage
 
-The commits with `Tests: T14`. Stubs: `(*hosted.Background).Limits(o) *Limits` and `.Mail(organization, m) Emails` (`internal/hosted/limit_mail.go`); new fields `BackgroundOptions.Accounts`, `broadcaster.Worker.May`. No skips. Red: `tdd.sh red -- go test <package> -run '^Name$'`, and `make e2e E2E_ARGS="limits.spec.ts -g waitlist.write.plan"`. A rough build in a throwaway copy made all green in internal/hosted (with -race) and internal/broadcaster; the pages were not built there. The root package and the others ran on it too: five tests that counted every email, or waited for one on a plan without them, were adapted. Of 11 of its lines broken one at a time 9 made a test fail; one of the others changes nothing, and one is under "Not pinned".
+The commits with `Tests: T14`. No skips. Red: `tdd.sh red -- go test <package> -run '^Name$'`, and `make e2e E2E_ARGS="limits.spec.ts -g <name>"`.
 
 | Item | Tests |
 |---|---|
@@ -10,18 +10,20 @@ The commits with `Tests: T14`. Stubs: `(*hosted.Background).Limits(o) *Limits` a
 | AC25, R15: the pages | `internal/handler/limits_mail_test.go`; `e2e/limits.spec.ts` |
 | The wiring | `hosted_mail_plan_test.go` |
 | `limit_emails` | `internal/service/open_test.go`; the design's §2 has its row |
+| Fix round, I1, M1, M7 | `internal/hosted/limit_again_test.go`; `internal/service/limit_emails_test.go` |
+| M2, M3; M4; M5 | `internal/handler/limits_mail_test.go`, `e2e/limits.spec.ts`; `plan_mail_test.go`; `names_test.go`, `internal/letter/letter_test.go` |
 
-Green today, each seen to fail on a broken line: TestEveryEmailOfAnAccountSaysInItsTextWhatItsPageSays, TestAnInstallSaysNothingOfAPlan.
+## For the fix round
 
-## For the build
-
-- `Accounts.mail` (`internal/hosted/letters.go:34`) makes a new error of the text: `handler.Unsure` and `context.Canceled` no longer see what it was. Wrap it, with the text it has.
-- `StartSender` (`internal/hosted/background.go`) sets `Worker.May`. One that may not send must leave `sending`, and `SendMail` passes it by, or its place is kept from the others.
-- A new message and a sign-up are stored as told of (`TakeSubmission`: notified 1). Where the plan can't be read right before the send they have to become owed: `store` has no such write yet.
-- `serverDeps.sendMailer` is a `*mail.Mailer` (`routes.go:41`). Made an interface, the nil one of `main.go:233` would no longer be nil.
-- `owes` (`internal/handler/owed.go:109`) says on the quarantine page what would be sent, and knows no plan.
-- The page of a plan is addressed through `urlsafe.Root`: `root_guard_test.go` refuses "/o/" written by hand.
-- `internal/service/failing_test.go:218` asks every method of the main database in trouble: new ones need a line there, a `Test change:`.
+- One stub: `(*service.Main).LimitSent(LimitEmail)`, for an email that was sent or may have arrived. `SettleLimit` stays for one that says nothing that is so any more. The column goes into §2's table, whose row says it.
+- `NoteLimit` settles the other numbers of the month and kind in the write that notes one, and asks with a plain read first. `LimitFailed` never un-settles.
+- With `anyNumber` (a month that ended): a number that is noted is as in its month, but an owner who was told any number of it hears no more; another number is not noted while one is.
+- The email of an ended month says the number of today, also where the plan changed since.
+- M3: the rule belongs beside `.field` in `static/parts.css`.
+- M4: the unread plan is one line for an organization until it can be read, whoever asks; the worker says nothing of it.
+- Needless, as a second check does the same (taken out alone and all together, nothing failed), so they go out: in `limitEmail` for "near" `room.Near()` and "none waits" (`noteLimits` asks that one); in `tellLimits` the `ctx.Err()` before `inTurn`; in `lookAtLimits` the turn it waits for before `take`; `kind DESC` in `LimitsDue`; one of the two `Accounts != nil` of the night. The return on an empty list in `lookAtLimits` only saves a turn, and stays. `arrived` in `OweEmail` changes nothing either, and stays for the rule of `waiting.go`.
+- `Worker.May` keeps its error for `internal/broadcaster/may_test.go`; the service itself gives none any more.
+- Green today, each seen to fail on a broken line: the tests of `internal/handler/answered_test.go`, the box alone on the page to write, and in `limit_again_test.go` those of two owners, trouble, the night alone, few left, a stop, no mail server.
 
 ## Settled, unless the owner says otherwise
 
@@ -29,9 +31,9 @@ Green today, each seen to fail on a broken line: TestEveryEmailOfAnAccountSaysIn
 - The title counts all that waits now, with sign-ups as in T12's box: "2 messages and 1 sign-up are waiting for you".
 - A plan of 0 messages: "<name> has no messages in its plan."
 - The box: "Email is not in your plan". On the page to write also "3 people on this list" and "You can still export them."; on an email that stopped "1 of 3 people got it" and that it goes on by itself.
+- A number that was given up after three tries is not noted again, also after more room between: else each look would try it anew (pinned).
 
 ## Not pinned
 
 - "Not spam" by an agent: there is no such tool.
-- Old ones wait, and the plan changes in the new month: whether that month's new number is told.
 - 3,000 organizations in one night: the test has 14 with six open; the number is for the check by hand.

@@ -15,6 +15,7 @@ import (
 	"github.com/barancezayirli/formward/internal/handler"
 	"github.com/barancezayirli/formward/internal/hosted"
 	"github.com/barancezayirli/formward/internal/orgs"
+	"github.com/barancezayirli/formward/internal/ownprocess"
 	"github.com/barancezayirli/formward/internal/plan"
 	"github.com/barancezayirli/formward/internal/screen"
 	"github.com/barancezayirli/formward/internal/service"
@@ -292,6 +293,55 @@ func TestThoseWithoutEmailsHoldUpNoOther(t *testing.T) { // ORG-AC25, ORG-AC30, 
 		}
 		r.stops()
 	})
+}
+
+// TestAPlanThatCanNotBeReadIsSaidOnce: for however long, with an email to a waitlist that is due, whether
+// its organization is open or not. When it can be read again and then not, that is said once more.
+func TestAPlanThatCanNotBeReadIsSaidOnce(t *testing.T) { // ORG-AC25, E15
+	if !ownprocess.Is(t) { // it reads the log
+		return
+	}
+	for name, visited := range map[string]bool{"closed": false, "open": true} {
+		synctest.Test(t, func(t *testing.T) {
+			f := newFolder(t, 1)
+			f.from(night.Add(6 * time.Hour))
+			f.by(func(m *service.Main) error { return m.RoundDone(f.now()) })
+			f.writes(0, 2)
+			f.due(f.now(), 0)
+			r := f.starts(setup{clock: time.Now})
+			spell := func() {
+				for range 20 {
+					if visited {
+						r.must(r.orgs.Use(context.Background(), f.ids[0], func(*orgs.Org) error { return nil }))
+					}
+					passes(time.Minute)
+				}
+			}
+			// away has twenty minutes pass in which no plan can be read, and is what the log says of them.
+			away := func(when string, begins func()) {
+				t.Helper()
+				f.sql(-1, "ALTER TABLE exceptions RENAME TO away")
+				said := strings.TrimSpace(ownprocess.Logged(func() { begins(); spell() }))
+				f.sql(-1, "ALTER TABLE away RENAME TO exceptions")
+				if n := strings.Count(said, "\n") + 1; n != 1 || !strings.Contains(said, f.ids[0]) || !strings.Contains(said, "exceptions") {
+					t.Errorf("E15 %s, %s, twenty minutes without a plan that can be read are %d lines of the log, want one that names the organization and why:\n%.900s", name, when, n, said)
+				}
+			}
+			away("at first", r.Start)
+			f.hasTold("E15 while it can't be read")
+			spell()
+			f.hasTold("E15 once it can be read", newsOf(0, 2)...)
+			f.fills(0, func(s *store.Store) error {
+				again := news(0)
+				again.ID = "again"
+				_, err := s.BroadcastToWaitlist(again, nil)
+				return err
+			})
+			f.due(f.now(), 0)
+			away("the second time", func() {})
+			r.stops()
+		})
+	}
 }
 
 // TestOnePlaceDecidesWhoeverSends: the sender of an organization's pages gives on what the plan
