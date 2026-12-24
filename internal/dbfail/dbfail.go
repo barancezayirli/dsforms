@@ -264,11 +264,18 @@ const most = 60
 // queries the thing takes when none is refused.
 func (q *Queries) Each(t testing.TB, do func(), check func(refused string)) int {
 	t.Helper()
-	for n := 1; n <= most; n++ {
+	return q.EachOf(t, 0, 1, do, check)
+}
+
+// EachOf is one of several parts of Each, counted from 0, which together refuse every query: a
+// long one is done in parts side by side, each with a database of its own.
+func (q *Queries) EachOf(t testing.TB, part, of int, do func(), check func(refused string)) int {
+	t.Helper()
+	for n := 1 + part; n <= most; n += of {
 		for _, on := range []bool{true, false} {
 			asked := q.During(func(at int) bool { return at == n || on && at > n }, do)
 			if asked < n {
-				if n == 1 {
+				if asked == 0 {
 					t.Fatal("it asks nothing of the database: this test does not reach it")
 				}
 				return asked

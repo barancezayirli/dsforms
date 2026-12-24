@@ -418,7 +418,7 @@ Produces: a token and a grant name one organization; `/mcp` finds it by the toke
 - [x] ORG-AC26
 
 ### T12 · Plan and limits: what people see
-Status: todo
+Status: done
 Covers: ORG-AC17, ORG-AC18, ORG-AC20 (part), ORG-AC29 (part)
 Depends on: T9, T10
 Touches: internal/hosted, templates
@@ -448,9 +448,9 @@ Produces: the limit box, one part of a page used everywhere
 - ORG-AC29: self-hosted: no Plan in the menu, no limit box on any page (ORG-R18)
 
 #### Criteria
-- [ ] ORG-AC17
-- [ ] ORG-AC18
-- [ ] ORG-AC20 (the pages)
+- [x] ORG-AC17
+- [x] ORG-AC18
+- [x] ORG-AC20 (the pages)
 
 ### T13 · In the background: nightly round, sending, backup
 Status: todo
