@@ -51,7 +51,8 @@ func (b *Base) asking(r *http.Request) (a Asking, err error) {
 }
 
 // noRoom is the box of a limit that is full, for whoever sent r, and nil where there is room
-// or no plan.
+// or no plan. With an error beside a box, whom to ask could not be read, and the box stands
+// without it.
 func (b *Base) noRoom(r *http.Request, limit plan.Limit) (map[string]any, error) {
 	if isNil(b.Plan) {
 		return nil, nil
@@ -61,10 +62,7 @@ func (b *Base) noRoom(r *http.Request, limit plan.Limit) (map[string]any, error)
 		return nil, err
 	}
 	a, err := b.asking(r)
-	if err != nil {
-		return nil, err
-	}
-	return a.Reached(room), nil
+	return a.Reached(room), err
 }
 
 // mostNamed is how many owners a box names, before it counts the rest.
