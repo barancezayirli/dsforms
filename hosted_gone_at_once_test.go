@@ -91,7 +91,12 @@ func (g *gone) ServeHTTP(_ http.ResponseWriter, r *http.Request) {
 	select {
 	case <-g.noticed:
 	case <-g.served:
-		g.t.Fatalf("%s was dealt with before the end of it was read, so this tests nothing", r.URL.Path)
+		select {
+		case <-g.noticed: // both are so by now, and noticed was first
+			g.served <- struct{}{}
+		default:
+			g.t.Fatalf("%s was dealt with before the end of it was read, so this tests nothing", r.URL.Path)
+		}
 	case <-time.After(support.Hangs):
 		g.t.Fatalf("after %v the end of %s is not read", support.Hangs, r.URL.Path)
 	}
