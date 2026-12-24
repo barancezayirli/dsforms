@@ -320,6 +320,9 @@ diagram claimed `mail` for two rounds because nobody did, and it claimed
   the database in service, with its turn in the queue. No file is moved, no
   connection closed, nothing undone. Do not bring back a swap: each of its steps
   needed a rule of its own, and three times one was missing.
+  An organization put back (`formward org restore`) is `backup.RestoreOrganization`,
+  whose one write (`store.Restoring.Replace`) takes the rows out and puts the copy's
+  in: it makes and drops no table, index or trigger in the file in service.
 - **Nothing opens the data file beside SQLite.** Closing such a handle drops
   every lock the program has on the file (`own_file_test.go` lists who may open a
   file).

@@ -176,6 +176,52 @@ should still get it needs a new email. This too is done by the Backups page: a
 file put at `DB_PATH` by hand is used as it is, and an email that waits in it
 goes out at the start.
 
+## Organizations: copying the service and putting one back
+
+With `HOSTED_DIR` set, the data is one main database and one for each
+organization. There is no Backups page: the two commands below do it, with
+`BACKUP_LOCAL_DIR` set.
+
+```bash
+formward backup create
+formward org restore <organization> <folder or file>
+```
+
+`backup create` makes a folder `formward-backup-<date>-<time>` with `service.db`
+and `orgs/<organization>.db`, as the service's own folder has them. It runs beside
+the running service. The folder has that name only when all of it is on the disk.
+If an organization's database can't be read, the others are copied, the command
+ends with an error and the folder is called `not-whole-…`; it stays until you
+remove it. An organization made while the copy ran may be missing, and the command
+names it. Only the account that ran the command can read the copy. No session,
+token, connected app, invite or link from an email is in it, but it does hold
+every submission, sign-up and password hash: treat it as the live data.
+
+`org restore` puts one organization back from such a folder, or from its file
+alone. `formward org list` shows the ids. The service can be running.
+
+- **From the copy:** forms, messages, waitlists, filter rules and settings.
+- **As they are now:** members, invites, plan, the counts of the months, tokens,
+  connected apps, and every other organization.
+- A form made since the copy is gone. A form that was deleted since is back, at
+  its old address. If that address belongs to another organization by now, the
+  form comes back without one, and the command names it.
+- Nothing that waited to be sent in the copy is sent: no email, webhook or chat
+  notice. Nobody who has left the organization is written to.
+- It happens in one write: a visitor meanwhile is stored or asked to try again.
+- What was there before is copied into `BACKUP_LOCAL_DIR` first, and the command
+  says where. The same command with that file takes the restore back. When that
+  copy can't be made, nothing is replaced.
+- A copy made by a newer version is refused. One made by an older version is
+  brought up to date first; the file you give is only read.
+
+If the command is stopped, run it again: it says whether the copy was already in
+place, and does what is left.
+
+If an organization's database file is damaged and the command can't copy what is
+there, stop the service, move that file and what is beside it (`-wal`, `-shm`) to
+another folder, and run the restore again.
+
 ## What happens if a restore fails
 
 Your data stays as it was. A restore copies the backup into the running database
