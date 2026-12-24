@@ -111,7 +111,7 @@ test('T2-AC2, F5: the Go tests run in ten parts beside each other, and every tes
   const steps = job.steps.filter((s) => /\bgo test\b/.test(s.run ?? ''));
   expect(steps.map((s) => linesOf(s.run!))).toEqual([[
     'mkdir -p "$RUNNER_TEMP/counts"',
-    'go test -race -cover -count=1 -timeout 10m ${{ matrix.tests }} ./... -args -test.gocoverdir="$RUNNER_TEMP/counts"',
+    'go test -race -cover -count=1 -timeout 15m ${{ matrix.tests }} ./... -args -test.gocoverdir="$RUNNER_TEMP/counts"',
   ]]);
   const { tests, ...others } = job.strategy!.matrix;
   expect(others, 'nothing else makes parts').toEqual({});

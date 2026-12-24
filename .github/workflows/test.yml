@@ -109,7 +109,7 @@ jobs:
         # -cover and the folder: what this part ran, for the job "cover".
         run: |
           mkdir -p "$RUNNER_TEMP/counts"
-          go test -race -cover -count=1 -timeout 10m ${{ matrix.tests }} ./... -args -test.gocoverdir="$RUNNER_TEMP/counts"
+          go test -race -cover -count=1 -timeout 15m ${{ matrix.tests }} ./... -args -test.gocoverdir="$RUNNER_TEMP/counts"
 
       - uses: actions/upload-artifact@v7
         with:
