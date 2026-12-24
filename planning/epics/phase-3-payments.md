@@ -1,5 +1,5 @@
 # Phase 3 — Payments
-Status: Draft
+Status: Approved (owner, 2026-12-24)
 Spec: specs/payments.md · Design: designs/phase-3-payments.md · Handoff: the pictures in design/batch-8 and batch-2
 Done when: an owner pays for a bigger plan and for email with a test card, changes and cancels them, a failed payment ends as the page said, an organization is exported and deleted; and a self-hosted install shows none of it.
 

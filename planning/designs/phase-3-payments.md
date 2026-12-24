@@ -1,6 +1,6 @@
 # Payments: technical design
 
-Status: Draft
+Status: Approved (owner, 2026-12-24)
 Phase: 3 · Boards: `design/batch-8/`; `design/batch-2/` (`plan.choose.unfit`, `plan.choose.done`, `plan.billing.free`, `.none`, `.cancelled`, `plan.failed.notice`, `.fixed`, `org.export`, `org.delete`, `account.delete`, `email.account` failed and export). Where the two differ, batch 8 counts · Research: Stripe's documentation, read 2026-12-24 (links in §6) · Code map: auditor at dc03b9ad, 2026-12-24
 Every choice below is the lead's proposal (default) unless marked with the owner's date.
 
@@ -108,7 +108,7 @@ The service has not been released, so plans made by hand on a copy of phase 2 ge
 | Who takes the payments, who is the seller | Stripe, with Managed Payments (https://docs.stripe.com/payments/managed-payments) | (owner, 2026-12-23 and 2026-12-24) |
 | Where plans, prices and limits are set | in Stripe | (owner, 2026-12-24) |
 | Email | an extra with a number a month | (owner, 2026-12-24) |
-| Stripe's official library or a client of our own | the official one: this is money, and the protocol is not ours | (default; a sixth library needs the owner's yes) |
+| Stripe's official library or a client of our own | the official one: this is money, and the protocol is not ours | (owner, 2026-12-24) |
 | What news is good for | only as a reason to look (https://docs.stripe.com/webhooks: no order, may come twice) | (default) |
 | Changing plan and extras | on our pages; Stripe's own page can't change a subscription with several products | (default) |
 | The day of payment | the 1st, like the counts. If Stripe as the seller can't do that: the day of the first payment, and the counts stay by calendar month | (default) |

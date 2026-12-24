@@ -2,7 +2,7 @@
 
 **ID:** PAY
 **Phase:** 3
-**Status:** Draft. **Scope:** what the hosted service adds so that an organization can pay for more, see what it paid, and leave with its data. Defines desired behaviour, not implementation.
+**Status:** Approved (owner, 2026-12-24). **Scope:** what the hosted service adds so that an organization can pay for more, see what it paid, and leave with its data. Defines desired behaviour, not implementation.
 **Related:** `specs/organizations.md`, `design/batch-2/`, `design/batch-8/`, `designs/phase-3-payments.md`
 
 ## 1. Purpose
