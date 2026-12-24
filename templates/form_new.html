@@ -1,10 +1,10 @@
 {{template "base" .}}
 
 {{define "content"}}
-{{$text := "A name and a notify address is all it needs."}}{{if .NoFields}}{{$text = ""}}{{end}}
-{{template "page-head" (dict "Title" "New form" "Text" $text)}}
+{{- $text := "A name and a notify address is all it needs."}}{{if .NoFields}}{{$text = ""}}{{end}}
+{{template "page-head" (dict "Title" "New form" "Text" $text)}}{{with .Box}}
 
-{{with .Box}}<div class="narrow">{{template "notice" .}}</div>{{end}}
+<div class="narrow">{{template "notice" .}}</div>{{end}}
 
 {{if not .NoFields}}<form class="stack narrow" method="POST" action="{{$.Root}}/admin/forms/new">
   <div class="card">

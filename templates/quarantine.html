@@ -143,9 +143,9 @@
     </button>
   </form>
   {{end}}
-</div>
+</div>{{with .Box}}
 
-{{with .Box}}{{template "notice" .}}{{end}}
+{{template "notice" .}}{{end}}
 
 {{if .Rows}}
 <div class="number-strip number-strip-3">
