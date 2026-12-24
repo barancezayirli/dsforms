@@ -15,6 +15,7 @@ import (
 
 // Our mail server asks whomever somebody types for a yes, so these links are slowed as invites
 // are (T17 of phase 2, design E17, ORG-D17): twenty a day of one organization, and of one person.
+// What is said then is not of the address, which got nothing.
 const (
 	linksADay = 20
 	oneMore   = 24 * time.Hour / linksADay // until there is one more
@@ -35,7 +36,8 @@ func (w *writesTo) asksNew(v *visitor, of string) bool {
 		w.t.Fatalf("design E17 one address had %d links", went)
 	}
 	if !w.deaf {
-		asSaid(w.t, "ORG-AC36", "saving a form", notices(after), map[bool]string{true: claims + to + ".", false: noneNow}[went == 1])
+		asSaid(w.t, "ORG-AC36", "saving a form", notices(after), map[bool]string{true: claims + to + ".", false: tooMany}[went == 1])
+		notSaid(w.t, "design E17", "saving a form with an address that got nothing", notices(after), noneNow)
 	}
 	return went == 1
 }
@@ -68,10 +70,10 @@ func TestAnOrganizationAsksSoManyAddressesADay(t *testing.T) { // ORG-AC36, desi
 	form := w.form(w.acme, "late")
 	w.saves(ada, form, stranger)
 	for range 5 {
-		asSaid(t, "ORG-AC36", "the button once none is left", notices(w.asksAgain(ada, form, sendLink)), noneNow)
+		asSaid(t, "ORG-AC36", "the button once none is left", notices(w.asksAgain(ada, form, sendLink)), tooMany)
 	}
 	made := plainly(ada.lands(ada.press(ada.at("/forms/new"), "Create form", typing{"Name": "Made late", "Notify address": stranger})))
-	asSaid(t, "ORG-AC36", "a new form once none is left", notices(made), "Form created.", noneNow)
+	asSaid(t, "ORG-AC36", "a new form once none is left", notices(made), "Form created.", tooMany)
 	if !strings.Contains(w.toldBy(w.acme), "Made late="+stranger) {
 		t.Errorf("ORG-AC36 the form that was made once none is left is not there: %s", w.toldBy(w.acme))
 	}
@@ -204,7 +206,7 @@ func TestTwoAtOnceAtTheLastLink(t *testing.T) { // ORG-AC36, design E17
 		for n, v := range hands {
 			says := notices(plainly(v.lands(after[n])))
 			said += strings.Count(says, claims)
-			none += strings.Count(says, noneNow)
+			none += strings.Count(says, tooMany)
 		}
 		if went := w.links() - before; went != 1 || said != 1 || none != 1 {
 			t.Fatalf("design E17 two at once at the last link of a day: %d go, %d pages say that one did and %d that none does; want one of each", went, said, none)

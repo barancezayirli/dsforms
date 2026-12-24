@@ -33,7 +33,7 @@ After the review, one round (gone over against a rough build that makes them gre
 - Before any link went, or after the mail server refused it, the page says "<address> gets no emails yet." without "We sent a link", and its button is "Send the link". After "Send the link again" it says "We sent a link to <address>.".
 - After seven days the page says "Ask <organization> to send it again." A used or older link is only held to "This link is too old".
 - Capitals A to Z are one with their small letters, before the "@" and in the domain. In a domain any letter is one with its small letter, but for U+0130: its small form is two signs (UTS 46), so that is another domain, and `readEmail` keeps it apart too.
-- Links have counts of their own: 20 a day of one organization and of one person, and none of them is an invite.
+- Links have counts of their own: 20 a day of one organization and of one person, and none of them is an invite. When one of these is used up it says "Too many links were sent. Try again later."; the address's own count keeps the drawn sentence.
 - Where several messages are spoken of at once, the oldest says whether an email is promised. A chat that is told of them is promised whatever is so of the email.
 - A link that the mail server may have taken is out. One that was kept and never handed over is not, but works if it did arrive.
 - A text that is not one address gets nothing. A name at the mail server itself, such as "postmaster", is a stranger's.

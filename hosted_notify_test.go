@@ -37,6 +37,7 @@ const (
 	weSent    = "We sent a link there. Once somebody says yes, new messages go there too. Until then they are only in the inbox."
 	linkSent  = "Saved. We sent a link to " + stranger + "."
 	noneNow   = "This address got its emails for today. Try again tomorrow."
+	tooMany   = "Too many links were sent. Try again later." // by the organization or the person
 	yesDo     = "Yes, send them here"
 	sendLink  = "Send the link"
 	sendAgain = "Send the link again"
@@ -93,7 +94,7 @@ func (w *writesTo) honest(press func() answer, v *visitor) answer {
 	after := plainly(v.lands(press()))
 	w.settled()
 	went, says := len(newLetters(w.mails))-before, notices(after)
-	if !w.deaf && strings.Contains(unquoted(says), claims) && went != 1 || strings.Contains(says, noneNow) && went != 0 {
+	if !w.deaf && strings.Contains(unquoted(says), claims) && went != 1 || (strings.Contains(says, noneNow) || strings.Contains(says, tooMany)) && went != 0 {
 		w.t.Errorf("ORG-AC36 %d links went, and the page says %q", went, says)
 	}
 	return after
