@@ -4,7 +4,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net"
 	"net/http"
+	"net/netip"
 	"net/url"
 	"runtime"
 	"strings"
@@ -102,15 +104,18 @@ func (b *breaking) clock(now func() time.Time) func() time.Time {
 	}
 }
 
-func thatBreaks(t *testing.T) *breaking {
+func thatBreaks(t *testing.T, as ...*postbox.Box) *breaking {
 	t.Helper()
-	b := &breaking{said: ownprocess.LogOf(t), box: postbox.Open(t)}
+	b := &breaking{said: ownprocess.LogOf(t), box: postbox.Open(t, as...)}
 	sending, stop := context.WithCancel(context.Background())
 	b.hosted = theService(t, func(d *hostedDeps) {
 		d.sendsTo(b.box)
 		d.sending = breakingMail{sending, &b.mail}
 		d.now = b.clock(d.now)
 		d.main.Now = d.now
+		d.guard.Lookup = func(_ context.Context, name string) ([]netip.Addr, error) {
+			return nil, &net.DNSError{Err: "no such host", Name: name, IsNotFound: true}
+		}
 	})
 	t.Cleanup(stop)
 	b.hosted.in(b.acme, func(*store.Store) {}) // open, and with nothing more to send
@@ -131,6 +136,21 @@ func thatBreaks(t *testing.T) *breaking {
 func (b *breaking) mailBreaks() { b.said.Reset(); b.mail.Store(true) }
 
 func (b *breaking) clockBreaks(in string) { b.said.Reset(); b.in.Store(in) }
+
+// chatBreaks has every webhook of Acme be a bug from now on. A real one is sent beside what
+// calls it, where nothing of a test can break.
+func (b *breaking) chatBreaks() {
+	b.t.Helper()
+	if err := b.orgs.Use(context.Background(), b.acme, func(o *orgs.Org) error {
+		o.Serves = routes(serverDeps{store: o.Store, people: b.main.For(o.ID), work: o.Work, root: rootOf(o.ID), webhook: breakingChat{},
+			templates: shippedTemplates(b.t), limits: handler.NoLimits{},
+			cfg: config.Config{Hosted: config.Hosted{Dir: b.dir}, BaseURL: site, SecretKey: strings.Repeat("a", 32), RateBurst: 10, RatePerMinute: 60}})
+		return nil
+	}); err != nil {
+		b.t.Fatal(err)
+	}
+	b.said.Reset()
+}
 
 // sends has a sender of its own for Acme, as the program makes it, read and write from data.
 func (b *breaking) sends(change func(broadcaster.Store) broadcaster.Store) {
@@ -167,15 +187,7 @@ func TestTheServiceLogsNoWordsOfWhatBreaks(t *testing.T) { // ORG-AC34, decided 
 		}},
 		{"the webhook of a message", true, func(t *testing.T, b *breaking) {
 			b.addsForm(b.acme, store.Form{ID: "f1", Name: "Contact", WebhookURL: "https://hook.example/x"})
-			if err := b.orgs.Use(context.Background(), b.acme, func(o *orgs.Org) error {
-				o.Serves = routes(serverDeps{store: o.Store, people: b.main.For(o.ID), work: o.Work, root: rootOf(o.ID), webhook: breakingChat{},
-					templates: shippedTemplates(t), limits: handler.NoLimits{},
-					cfg: config.Config{Hosted: config.Hosted{Dir: b.dir}, BaseURL: site, SecretKey: strings.Repeat("a", 32), RateBurst: 10, RatePerMinute: 60}})
-				return nil
-			}); err != nil {
-				t.Fatal(err)
-			}
-			b.said.Reset()
+			b.chatBreaks()
 			posts("/f/f1")(t, b)
 		}},
 		{"the confirmation of a sign-up", true, func(t *testing.T, b *breaking) {
