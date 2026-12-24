@@ -487,6 +487,7 @@ type setup struct {
 	clock   func() time.Time // nil is the folder's
 	polls   time.Duration    // how often a sender asks its queue by itself, 0 is as usual
 	still   bool             // no sender asks its queue by itself, not even at first
+	behind  int              // places of the work behind, as orgs.Limits.Behind
 }
 
 // starts is a start of the program. Nothing goes on by itself until the test says Start.
@@ -517,7 +518,7 @@ func (f *folder) starts(s setup) *running {
 	if s.open == 0 {
 		s.open = 10
 	}
-	r.orgs = orgs.New(orgs.Options{Dir: f.dir, Limits: orgs.Limits{Open: s.open, Idle: 10 * time.Minute, Connections: 2}, Now: s.clock, Work: r.work,
+	r.orgs = orgs.New(orgs.Options{Dir: f.dir, Limits: orgs.Limits{Open: s.open, Idle: 10 * time.Minute, Connections: 2, Behind: s.behind}, Now: s.clock, Work: r.work,
 		IDs: func() ([]string, error) {
 			all, err := r.base.Organizations()
 			var ids []string

@@ -129,10 +129,11 @@ func (b *Background) tellLimits(ctx context.Context, id string, tried int) error
 		if ctx.Err() != nil {
 			break
 		}
-		if err := b.inTurn(ctx, id, func(o *orgs.Org) {
+		if err := b.inTurn(ctx, id, func(o *orgs.Org) error {
 			if err := b.tellLimit(o, one, tried); err != nil {
 				broken = err
 			}
+			return nil
 		}); err != nil {
 			return err
 		}
