@@ -344,3 +344,35 @@ func TestTheLogSaysOnceWhatALookCanNotDo(t *testing.T) { // E14, E15
 	f.allows(0, 6)
 	says("when it can't be written again", 1)
 }
+
+// TestTheLogNamesWhoseNoticesAreInTrouble: a message can't be claimed there, and so goes out
+// to nobody. All else does, there and in the other organization, and it goes out itself once
+// it can be claimed.
+func TestTheLogNamesWhoseNoticesAreInTrouble(t *testing.T) { // E14, ORG-AC20
+	if !ownprocess.Is(t) { // it reads the log
+		return
+	}
+	for _, who := range []string{look, round} {
+		f := newFolder(t, 2)
+		for n := range 2 {
+			f.comes(n, 0, night.Add(-day), "m1", "m2", "s1")
+		}
+		if who == look {
+			f.allows(0, 5)
+			f.allows(1, 5)
+		}
+		f.sql(0, "CREATE TRIGGER zz_no BEFORE UPDATE OF sending_until ON submissions WHEN NEW.id = 'm1' AND NEW.sending_until <> '' BEGIN SELECT RAISE(ABORT, 'zz-no'); END")
+		r := f.starts(setup{})
+		said := ownprocess.Logged(func() { r.sendsBy(who); r.sendsBy(who) })
+		times := map[string]int{look: 1, round: 2}[who] // a look says the same but once
+		if got := strings.Count(said, "claim the email of submission m1"); got != times || strings.Count(said, f.ids[0]) != times || strings.Contains(said, f.ids[1]) {
+			t.Errorf("E14 %s, twice: the log should name the organization that is in trouble %d times, and not the other:\n%s", who, times, said)
+		}
+		most := slices.Concat(byChat(0, "m1"), both(0, "m2"), welcomed("s1"), both(1, "m1", "m2"), welcomed("s1"))
+		f.hasTold("ORG-AC20 "+who+", with m1 in trouble", most...)
+		f.sql(0, "DROP TRIGGER zz_no")
+		r.sendsBy(who)
+		f.hasTold("ORG-AC20 "+who+", once it can be claimed", append(most, byEmail(0, "m1")...)...)
+		r.stops()
+	}
+}

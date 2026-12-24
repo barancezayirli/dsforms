@@ -279,6 +279,24 @@ func TestAMainDatabaseThatCanNotBeReadLosesNothing(t *testing.T) { // ORG-AC23, 
 	}
 }
 
+// TestNothingIsDeletedWhereTheLastRoundIsNotKnown: that it can't be read is not that there
+// was none.
+func TestNothingIsDeletedWhereTheLastRoundIsNotKnown(t *testing.T) { // ORG-AC23, E11, E15
+	t.Parallel()
+	f := newFolder(t, 1)
+	old := night.AddDate(0, -2, 0)
+	f.comes(0, 0, old, "m-old")
+	f.holds(0, old, store.Allow(old, 9, 9, theirDays), "h-old")
+	f.excepts(0, plan.Change{Messages: number(0)})
+	r := f.starts(setup{})
+	f.sql(-1, "ALTER TABLE rounds RENAME TO zz_rounds")
+	r.round()
+	f.is("E15 with a last round that can't be read there is", f.where(0), "h-old held, m-old waits")
+	f.sql(-1, "ALTER TABLE zz_rounds RENAME TO rounds")
+	r.round()
+	f.is("ORG-AC23 once it can be read there is", f.where(0), "")
+}
+
 // TestWhatCanNotBeLetInIsNotDeleted: its month is over and it has room, and letting it in
 // fails. The next round finds it.
 func TestWhatCanNotBeLetInIsNotDeleted(t *testing.T) { // ORG-AC20, ORG-AC23

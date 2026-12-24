@@ -106,6 +106,35 @@ func TestOneThatIsBeingClosedKeepsItsPlace(t *testing.T) { // ORG-AC30, E12
 	w.comesDownTo("after all of it", 2)
 }
 
+// TestOneIsNeverOpenTwice: whoever asks for one that is being closed waits until it is, however
+// much room there is. What was written before is there then.
+func TestOneIsNeverOpenTwice(t *testing.T) { // ORG-AC30, E12
+	t.Parallel()
+	w := newWorld(t, nil, "acme")
+	g := w.slowToClose("acme")
+	defer g.letGo()
+	w.marks("acme", "before")
+	w.later(idle + time.Second)
+	begin(func() error { w.CloseIdle(); return nil })
+	happens(t, "the closing to begin", g.came)
+	stays := begin(func() error { return w.use("acme", func(o *orgs.Org) error { return mark(o, "after") }) })
+	ctx, done := context.WithTimeout(context.Background(), 300*time.Millisecond)
+	defer done()
+	if err := ends(t, "whoever has little time", begin(func() error {
+		return w.Use(ctx, "acme", func(*orgs.Org) error { return nil })
+	})); !errors.Is(err, context.DeadlineExceeded) {
+		t.Errorf("ORG-AC30 while it is being closed it gives %v, want that the time was over", err)
+	}
+	if n := w.madeReady("acme"); n != 1 {
+		t.Errorf("ORG-AC30 before it is closed it was opened %d times, want once", n)
+	}
+	g.letGo()
+	w.must(ends(t, "whoever waited for the closing", stays))
+	if got := w.has("acme"); got != "after before" {
+		t.Errorf("ORG-AC30 it holds %q, want what was written before and after", got)
+	}
+}
+
 // TestWhoeverWaitsForAPlaceAtTheEnd is told that it is over, and nothing is opened any more.
 func TestWhoeverWaitsForAPlaceAtTheEnd(t *testing.T) { // ORG-AC30, E13
 	t.Parallel()

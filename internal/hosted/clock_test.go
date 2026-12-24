@@ -41,6 +41,8 @@ func TestAfterALongTimeAwayNothingIsDeletedForOneNight(t *testing.T) { // ORG-AC
 		"eight days ago":               {night.Add(-8 * day), true},
 		"a little over eight days ago": {night.Add(-8*day - time.Minute), false},
 		"two months ago":               {night.AddDate(0, -2, 0), false},
+		"twelve hours ago":             {night.Add(-12 * time.Hour), true},
+		"a little under twelve":        {night.Add(-12*time.Hour + time.Minute), false},
 		"in a minute":                  {night.Add(time.Minute), false},
 		"in a year":                    {night.AddDate(1, 0, 0), false},
 	} {
