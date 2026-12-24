@@ -298,23 +298,23 @@ func TestDeleteUserLastFails(t *testing.T) {
 	}
 }
 
-func TestANewPasswordIsNoLongerTheDefaultOne(t *testing.T) {
+func TestHasDefaultPassword(t *testing.T) {
 	t.Parallel()
 	s := mustNew(t)
 	admin, _ := s.GetUserByUsername("admin")
 
-	got, err := s.GetUserByID(admin.ID)
+	has, err := s.HasDefaultPassword(admin.ID)
 	if err != nil {
 		t.Fatalf("error = %v", err)
 	}
-	if !got.IsDefaultPassword {
-		t.Error("IsDefaultPassword = false, want true on fresh DB")
+	if !has {
+		t.Error("HasDefaultPassword = false, want true on fresh DB")
 	}
 
 	_ = s.UpdatePassword(admin.ID, "newpassphrase")
-	got, _ = s.GetUserByID(admin.ID)
-	if got.IsDefaultPassword {
-		t.Error("IsDefaultPassword = true, want false after password update")
+	has, _ = s.HasDefaultPassword(admin.ID)
+	if has {
+		t.Error("HasDefaultPassword = true, want false after password update")
 	}
 }
 

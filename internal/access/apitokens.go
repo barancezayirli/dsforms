@@ -54,6 +54,16 @@ type APIToken struct {
 	ExpiresAt time.Time
 }
 
+// Expired reports whether the token's expiry has passed at the given time. A
+// token with no expiry is never expired.
+//
+// A method rather than a comparison at each call site, because "zero means
+// never" is exactly the kind of convention that gets forgotten by the third
+// caller — and forgetting it here reads as "expired in 1970".
+func (t APIToken) Expired(now time.Time) bool {
+	return !t.ExpiresAt.IsZero() && !now.Before(t.ExpiresAt)
+}
+
 // Scope is the set of forms this token may reach.
 //
 // A method because "empty means every form" is a

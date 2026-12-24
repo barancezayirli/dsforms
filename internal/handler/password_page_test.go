@@ -77,13 +77,14 @@ func TestUpdatePasswordClearsDefault(t *testing.T) {
 	s, r := setupUsers(t)
 	// Admin has IsDefaultPassword=true initially
 	admin, _ := s.GetUserByUsername("admin")
-	if !admin.IsDefaultPassword {
+	has, _ := s.HasDefaultPassword(admin.ID)
+	if !has {
 		t.Fatal("admin should have default password initially")
 	}
 	form := url.Values{"current_password": {"admin"}, "new_password": {"newpassphrase"}, "confirm_password": {"newpassphrase"}}
 	doAdminRequest(t, s, r, "POST", "/admin/account/password", form.Encode())
-	admin, _ = s.GetUserByUsername("admin")
-	if admin.IsDefaultPassword {
+	has, _ = s.HasDefaultPassword(admin.ID)
+	if has {
 		t.Error("IsDefaultPassword still true after update")
 	}
 }

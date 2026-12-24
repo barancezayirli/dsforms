@@ -522,7 +522,7 @@ var fromTheData = map[string][]string{
 }
 
 // askedOfAScope is what a page may ask of one of those: their methods, by name.
-var askedOfAScope = []string{"All", "Allows", "IDs", "Initials", "Scope", "String"}
+var askedOfAScope = []string{"All", "Allows", "Expired", "IDs", "Initials", "Scope", "String"}
 
 // methodsOfValues are the methods of the types of a folder, but for those of its one that
 // holds the database: a page has that by the store.

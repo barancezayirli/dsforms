@@ -125,6 +125,7 @@ func reads(all access.FormScope) map[string]func(w *world) (any, error) {
 		"ListFilterRules":          func(w *world) (any, error) { return w.ListFilterRules() },
 		"GetForm":                  func(w *world) (any, error) { return w.GetForm("f1") },
 		"ListForms":                func(w *world) (any, error) { return w.ListForms(all) },
+		"FormsTelling":             func(w *world) (any, error) { return w.FormsTelling("ada@example.com") },
 		"FormsTellingAny":          func(w *world) (any, error) { return w.FormsTellingAny([]string{"ada@example.com"}) },
 		"Forms":                    func(w *world) (any, error) { return w.Forms(all) },
 		"NewestHeld":               func(w *world) (any, error) { return w.NewestHeld() },

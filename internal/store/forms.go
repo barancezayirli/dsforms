@@ -172,8 +172,13 @@ func (s *Store) DeleteForm(id string) error {
 	return nil
 }
 
-// FormsTellingAny is the forms whose new messages go to one of these mailboxes, however its
-// address is typed there, in the order of Forms.
+// FormsTelling is the forms whose new messages go to a mailbox, however its address is typed
+// there, in the order of Forms.
+func (s *Store) FormsTelling(email string) ([]Form, error) {
+	return s.FormsTellingAny([]string{email})
+}
+
+// FormsTellingAny is that for several mailboxes: the forms that write to one of them.
 func (s *Store) FormsTellingAny(emails []string) ([]Form, error) {
 	all, err := formRows(s.conn(), "")
 	if err != nil {
@@ -183,7 +188,7 @@ func (s *Store) FormsTellingAny(emails []string) ([]Form, error) {
 }
 
 // StopTelling takes an address off every form whose new messages go to it, and gives those
-// forms, as FormsTellingAny does. They send no email from then on.
+// forms, as FormsTelling did. They send no email from then on.
 func (s *Store) StopTelling(email string) (stopped []Form, err error) {
 	err = s.write("stop writing to an address", func(tx *sql.Tx) (err error) {
 		stopped, err = stopTelling(tx, email)

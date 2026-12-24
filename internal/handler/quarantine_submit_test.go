@@ -12,6 +12,7 @@ import (
 
 	"github.com/barancezayirli/formward/internal/access"
 	"github.com/barancezayirli/formward/internal/auth"
+	"github.com/barancezayirli/formward/internal/mail"
 	"github.com/barancezayirli/formward/internal/roles"
 	"github.com/barancezayirli/formward/internal/screen"
 	"github.com/barancezayirli/formward/internal/store"
@@ -37,7 +38,7 @@ func submitTo(t *testing.T, h *SubmitHandler, formID string, fields map[string]s
 	return rr
 }
 
-func quarantineHandler(t *testing.T) (*SubmitHandler, *store.Store, *MockMailer) {
+func quarantineHandler(t *testing.T) (*SubmitHandler, *store.Store, *mail.MockMailer) {
 	t.Helper()
 	s, err := store.New(":memory:")
 	if err != nil {
@@ -46,7 +47,7 @@ func quarantineHandler(t *testing.T) (*SubmitHandler, *store.Store, *MockMailer)
 	if err := s.CreateForm(store.Form{ID: "f1", Name: "Contact", EmailTo: "me@example.com"}); err != nil {
 		t.Fatalf("CreateForm: %v", err)
 	}
-	m := NewMockMailer()
+	m := mail.NewMockMailer()
 	h := &SubmitHandler{
 		Limits:           NoLimits{},
 		Store:            s,
