@@ -185,6 +185,33 @@ func TestAnExceptionIsForOneOrganizationUntilItsLastDay(t *testing.T) { // ORG-A
 	is(t, "ORG-AC17 taking away none", w.EndException(one), service.ErrNotFound)
 }
 
+// TestWhatWasAgreedIsOfOneOrganization: its own plan, and the last day of its own exception,
+// also where every other one has another exception.
+func TestWhatWasAgreedIsOfOneOrganization(t *testing.T) { // ORG-AC17, ORG-AC9
+	t.Parallel()
+	w := newWorld(t)
+	type agreed struct {
+		forms int
+		last  string
+	}
+	want := map[string]agreed{}
+	for i, a := range []agreed{{3, "2027-05-31"}, {30, "2027-04-30"}, {30, "2027-06-30"}, {3, "0001-01-01"}} {
+		id := w.organization(fmt.Sprint("Number ", i), w.account(fmt.Sprint("owner", i)))
+		w.must(w.PutOnPlan(id, map[int]string{3: small, 30: big}[a.forms]))
+		if last, err := time.Parse(time.DateOnly, a.last); err != nil {
+			t.Fatal(err)
+		} else if !last.IsZero() {
+			w.except(id, planForms(40+i), last, "a friend")
+		}
+		want[id] = a
+	}
+	for id, a := range want {
+		p, last, err := w.Agreed(id)
+		w.must(err)
+		same(t, "ORG-AC17 what was agreed", agreed{p.Forms, last.Format(time.DateOnly)}, a)
+	}
+}
+
 func TestAnExceptionThatIsRefused(t *testing.T) { // ORG-AC16, ORG-AC17
 	t.Parallel()
 	w := newWorld(t)
@@ -293,8 +320,7 @@ func TestACopyNeverMakesACountSmaller(t *testing.T) { // ORG-R12, E4
 		want[id+month] = service.Tally{Accepted: max(is.Accepted, copied.Accepted), Held: max(is.Held, copied.Held)}
 		for _, id := range ids {
 			for _, month := range months {
-				got, err := w.Tally(id, month)
-				w.must(err)
+				got := w.tally(id, month)
 				if got != want[id+month] {
 					t.Fatalf("seed %d: E4 after a copy of %+v it is %+v, want %+v", seed, copied, got, want[id+month])
 				}

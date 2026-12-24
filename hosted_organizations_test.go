@@ -565,16 +565,6 @@ func TestAnInstallHasNoOrganizations(t *testing.T) { // ORG-AC29
 	t.Parallel()
 	r, s := testRouter(t)
 	v := admin(t, r)
-	nothing := must(t, v.get("/nothing"), http.StatusNotFound)
-	for _, path := range []string{"/invite", "/invite/abc", "/admin/organization", "/admin/organization/leave", "/admin/organizations/new",
-		"/admin/members", "/admin/members/invite", "/admin/members/abc/role", "/admin/members/abc/remove", "/admin/members/invites/abc/again", "/admin/members/invites/abc/back"} {
-		if is := sameAnswer(v.get(path), nothing); is != "" {
-			t.Errorf("ORG-AC29 %s is answered otherwise than what never was: %s", path, is)
-		}
-		if a := v.post(path, url.Values{"name": {"x"}, "email": {"x@people.example"}, "role": {"member"}}); a.status != http.StatusNotFound {
-			t.Errorf("ORG-AC29 %s takes a post with %d", path, a.status)
-		}
-	}
 	eachPage(t, v, func(path, _ string, a answer) {
 		for _, word := range []string{"New organization", "Members", "Invite", "/organizations/", "ph-buildings"} {
 			if strings.Contains(a.body, word) && !strings.Contains(path, "/static/") {

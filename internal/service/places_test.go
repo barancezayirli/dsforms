@@ -43,6 +43,10 @@ func TestAnInviteThatWaitsTakesAPlace(t *testing.T) { // ORG-AC11, ORG-R14
 	_, waits, err := w.CreateInvite(two)
 	w.must(err)
 
+	// One that waits for the same address somewhere else gives no place here.
+	kim := w.account("kim")
+	w.invites(w.organization("Other", kim), kim, "four@x.example", service.Member)
+
 	kept := dbfail.Keep(t, w.DB())
 	full := func(what string, i service.Invite) {
 		t.Helper()
@@ -53,6 +57,7 @@ func TestAnInviteThatWaitsTakesAPlace(t *testing.T) { // ORG-AC11, ORG-R14
 		}
 	}
 	full("a fifth person", w.asked(id, omar, "three@x.example", service.Member))
+	full("a fifth person whom another one invited too", w.asked(id, omar, "four@x.example", service.Member))
 	full("a fifth person of an owner's", w.asked(id, ada, "three@x.example", service.Owner))
 
 	// What is wrong with an invite in any case is said first, and tells nobody the numbers.

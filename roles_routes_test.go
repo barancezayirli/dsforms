@@ -122,7 +122,7 @@ const chatAddress, notifies = "https://hooks.example/services/zz-secret-chat", "
 
 // withForms is the service with a form in Acme that has both addresses, and a token and a
 // connected app of Mia's there. Nothing it sends goes out of the test.
-func withForms(t *testing.T) *hosted {
+func withForms(t *testing.T, more ...func(*hostedDeps)) *hosted {
 	t.Helper()
 	outside := ownnet.New(t)
 	outside.Name("hooks.example", "93.184.215.14")
@@ -132,6 +132,9 @@ func withForms(t *testing.T) *hosted {
 		d.guard.Lookup, d.guard.Connect = outside.Lookup, outside.Connect
 		d.guard.Here = func() ([]net.Addr, error) { return nil, nil }
 		d.cfg.Hosted.Own = []netip.Prefix{netip.MustParsePrefix("151.101.0.0/22")}
+		for _, change := range more {
+			change(d)
+		}
 	})
 	h.in(h.acme, func(s *store.Store) {
 		f, err := s.GetForm("zz-acme-f")
@@ -161,13 +164,17 @@ func (h *hosted) hasPeople() service.Invite {
 	return invite
 }
 
-// letterIsOver waits until the email to Acme's waitlist, which the folder has, is sent or given
-// up: until then what becomes of it is written down.
-func (h *hosted) letterIsOver() {
+// letterIsOver is letterOfIsOver for Acme.
+func (h *hosted) letterIsOver() { h.t.Helper(); h.letterOfIsOver(h.acme) }
+
+// letterOfIsOver waits until the email to the waitlist of an organization, which the folder
+// has, is sent or given up: until then what becomes of it is written down.
+func (h *hosted) letterOfIsOver(id string) {
 	h.t.Helper()
-	h.in(h.acme, func(s *store.Store) {
-		if err := support.Until("the email to Acme's waitlist to be over", func() (bool, string, error) {
-			b, err := s.GetBroadcast("zz-acme-b")
+	mark := h.markOf(id)
+	h.in(id, func(s *store.Store) {
+		if err := support.Until("the email to the waitlist of "+mark+" to be over", func() (bool, string, error) {
+			b, err := s.GetBroadcast(h.letters[mark])
 			return b.Status == "done", b.Status, err
 		}); err != nil {
 			h.t.Fatal(err)
@@ -202,6 +209,7 @@ func connectsAs(t *testing.T, people *access.Accounts, userID, name string) (pai
 type offer struct {
 	method, path, on string
 	fields           url.Values
+	may              url.Values // what else somebody can choose there: a box that isn't ticked, another button
 }
 
 // send makes the request, as a browser that is on the page.
@@ -226,13 +234,21 @@ var fillIns = url.Values{"name": {"zz-new"}, "subject": {"zz-new"}, "body": {"zz
 // stands in it and something typed. It ends at pages that answer 400 or more, and names them.
 func offersOf(t *testing.T, v *visitor, table chi.Routes, look func(path string, a answer)) map[string]offer {
 	t.Helper()
-	all := map[string]offer{}
-	note := func(method, path, on string, fields url.Values) {
+	first := map[string]offer{}
+	for name, all := range everyOfferOf(t, v, table, look) {
+		first[name] = all[0]
+	}
+	return first
+}
+
+// everyOfferOf is offersOf with all the offers of each route, in the order in which they came.
+func everyOfferOf(t *testing.T, v *visitor, table chi.Routes, look func(path string, a answer)) map[string][]offer {
+	t.Helper()
+	all := map[string][]offer{}
+	note := func(method, path, on string, fields, may url.Values) {
 		if route := routeOf(table, method, path); route != "" {
 			name := method + " " + strings.TrimPrefix(route, v.root)
-			if _, there := all[name]; !there {
-				all[name] = offer{method, path, on, fields}
-			}
+			all[name] = append(all[name], offer{method: method, path: path, on: on, fields: fields, may: may})
 		}
 	}
 	read := func(path string, a answer) {
@@ -242,10 +258,12 @@ func offersOf(t *testing.T, v *visitor, table chi.Routes, look func(path string,
 			case el.name == "a" && el.attr("href") != "":
 				if at, err := url.Parse(path); err == nil {
 					if to, err := at.Parse(el.attr("href")); err == nil && to.Host == "" && to.Scheme == "" {
-						note("GET", to.RequestURI(), path, nil)
+						note("GET", to.RequestURI(), path, nil, nil)
 					}
 				}
-			case el.name == "form" && strings.EqualFold(el.attr("method"), "post"):
+			case el.name == "form" && !strings.EqualFold(el.attr("method"), "post"):
+				note("GET", targetOf(path, el), path, fieldsOf(a, el.form), choicesOf(a, el))
+			case el.name == "form":
 				fields := fieldsOf(a, el.form)
 				for _, other := range a.elements { // the tick boxes and buttons beside it, that name it
 					if id := el.attr("id"); id != "" && other.attr("form") == id && other.attr("name") != "" && !fields.Has(other.attr("name")) {
@@ -263,18 +281,39 @@ func offersOf(t *testing.T, v *visitor, table chi.Routes, look func(path string,
 				if fields.Has("scopes") || strings.HasSuffix(el.attr("action"), "/admin/tokens") {
 					fields.Set("scopes", "read")
 				}
-				note("POST", targetOf(path, el), path, fields)
+				note("POST", targetOf(path, el), path, fields, choicesOf(a, el))
 			}
 		}
 	}
 	eachPageOf(t, v, func(string) bool { return true }, func(path, _ string, a answer) {
-		note("GET", path, "", nil)
+		note("GET", path, "", nil, nil)
 		read(path, a)
 		if strings.Contains(path, "/submissions/") || strings.Contains(path, "sel=") || strings.HasSuffix(path, "/tokens/new") {
 			read(path+" (the panel)", opened(v, path))
 		}
 	})
 	return all
+}
+
+// choicesOf is every value that a form of a page can send of what stands there: each box and
+// each button, ticked and pressed or not, and each choice of a list, beside it too.
+func choicesOf(a answer, form element) url.Values {
+	may, list := url.Values{}, ""
+	id := form.attr("id")
+	for _, el := range a.elements {
+		ofIt := el.form == form.form || id != "" && el.attr("form") == id
+		switch name := el.attr("name"); {
+		case el.name == "select":
+			if list = ""; ofIt {
+				list = name
+			}
+		case el.name == "option" && list != "":
+			may.Add(list, el.attr("value"))
+		case ofIt && name != "" && (el.name == "input" || el.name == "button"):
+			may.Add(name, el.attr("value"))
+		}
+	}
+	return may
 }
 
 // noSay is what an organization says to somebody whose role is too small for a page, and for

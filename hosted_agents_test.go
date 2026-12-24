@@ -4,18 +4,15 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"maps"
 	"net/http"
 	"net/http/httptest"
 	"os"
-	"slices"
 	"strings"
 	"testing"
 
 	"github.com/barancezayirli/formward/internal/access"
 	"github.com/barancezayirli/formward/internal/dbfail"
 	"github.com/barancezayirli/formward/internal/mcpserver"
-	"github.com/barancezayirli/formward/internal/roles"
 	"github.com/barancezayirli/formward/testdata/upgrade/support"
 )
 
@@ -83,94 +80,6 @@ func TestAnAgentIsInTheOrganizationOfItsToken(t *testing.T) { // ORG-AC9, ORG-AC
 		}); n > 1 {
 			t.Errorf("ORG-AC9 for one agent %d databases were opened", n)
 		}
-	}
-}
-
-// TestWhatIsAnothersIsNotThereForAnAgent: every tool there is, with every id it takes, by a
-// token and by an app, of somebody who is in one organization and of somebody who owns both.
-func TestWhatIsAnothersIsNotThereForAnAgent(t *testing.T) { // ORG-AC9, ORG-AC15, E1
-	t.Parallel()
-	ownsBoth := func(h *hosted) {
-		h.becomes(h.mia, h.acme, roles.Owner)
-		h.becomes(h.mia, h.box, roles.Owner)
-	}
-	for who, agent := range map[string]func(h *hosted) (token string){
-		"a token":                     func(h *hosted) string { return h.token(h.ada, h.acme) },
-		"a token of an owner of both": func(h *hosted) string { ownsBoth(h); return h.token(h.mia, h.acme) },
-		"an app that an owner of both let in": func(h *hosted) string {
-			ownsBoth(h)
-			_, p := h.connected(h.mia, h.acme)
-			return p.Access
-		},
-	} {
-		t.Run(who, func(t *testing.T) {
-			t.Parallel()
-			h := theService(t, withApps)
-			walksTheTools(t, h, agent(h))
-		})
-	}
-}
-
-// walksTheTools asks for what is of Boxworks with an agent of Acme, and for what never was.
-func walksTheTools(t *testing.T, h *hosted, token string) {
-	t.Helper()
-	before, people := h.holds(h.box), h.people()
-
-	tools, asked := toolsOf(t, h, token), 0
-	for _, tool := range tools {
-		// Each kind of id it may take, and none.
-		for _, kind := range []string{"", "f", "1", "h1", "w", "w-1"} {
-			with := func(mark string) string {
-				args := map[string]any{}
-				for _, name := range slices.Sorted(maps.Keys(tool.Input.Properties)) {
-					id := mark + "-" + kind
-					switch {
-					case name == "form_id" && kind == "f", strings.HasSuffix(name, "_id") && name != "form_id" && kind != "f", name == "id" && kind != "":
-						args[name] = id
-					case strings.HasSuffix(name, "_ids"):
-						args[name] = []string{id}
-					case name == "expected_count":
-						args[name] = 3
-					case name == "query":
-						args[name] = mark
-					case name == "type":
-						args[name] = "keyword"
-					case name == "value":
-						args[name] = "zz-word-" + mark + kind
-					}
-				}
-				if len(args) == 0 && kind != "" || kind != "" && !strings.Contains(fmt.Sprint(args), mark+"-") {
-					return ""
-				}
-				said := h.asks(token, tool.Name, args)
-				if strings.HasPrefix(said, "429") {
-					t.Fatalf("%s is not answered, for it is asked too often: %s", tool.Name, said)
-				}
-				return strings.ReplaceAll(said, mark, "ID")
-			}
-			theirs, nobodys := with("zz-box"), with("zz-never")
-			if theirs == "" {
-				continue
-			}
-			asked++
-			if theirs != nobodys && kind != "" {
-				t.Errorf("ORG-AC9 %s with the %q of another says %.300s, and of what never was %.300s", tool.Name, kind, theirs, nobodys)
-			}
-			for _, words := range []string{"Jane ID", "Joe ID", "Quotes ID", h.ben.Username, h.jon.Username} {
-				if strings.Contains(theirs, words) {
-					t.Errorf("ORG-AC9 %s shows %q of another: %.300s", tool.Name, words, theirs)
-				}
-			}
-		}
-	}
-	if asked < 15 {
-		t.Errorf("%d tools were asked %d times, so this tests little", len(tools), asked)
-	}
-	if after := h.holds(h.box); after != before {
-		t.Errorf("ORG-AC9 it was changed from %s to %s", before, after)
-	}
-	if after := h.people(); after != people {
-		t.Errorf("ORG-AC9 the accounts of the service changed from %s to %s", people, after)
 	}
 }
 

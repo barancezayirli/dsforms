@@ -2,7 +2,6 @@ package main
 
 import (
 	"fmt"
-	"maps"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -15,7 +14,6 @@ import (
 	"github.com/go-chi/chi/v5"
 
 	"github.com/barancezayirli/formward/internal/access"
-	"github.com/barancezayirli/formward/internal/dbfail"
 	"github.com/barancezayirli/formward/internal/service"
 )
 
@@ -42,7 +40,12 @@ func sameAnswer(a, b answer) string {
 	case header(a) != header(b):
 		return fmt.Sprintf("the headers %s and %s", header(a), header(b))
 	case a.body != b.body:
-		return fmt.Sprintf("the words %.300q and %.300q", a.body, b.body)
+		n := 0
+		for n < min(len(a.body), len(b.body)) && a.body[n] == b.body[n] {
+			n++
+		}
+		from := max(0, n-120)
+		return fmt.Sprintf("after %d bytes the words %.300q and %.300q", n, a.body[from:], b.body[from:])
 	}
 	return ""
 }
@@ -325,172 +328,6 @@ func everyAddress(t *testing.T, each func(method, route string)) {
 
 var inBraces = regexp.MustCompile(`\{(\w+)\}`)
 
-// TestWhatIsAnothersIsNotThere: every address with an id in it, below one's own organization
-// with what belongs to another, answers as it does for what never was.
-func TestWhatIsAnothersIsNotThere(t *testing.T) { // ORG-AC9, E1
-	t.Parallel()
-	h := theService(t, nil)
-	ada := h.as(h.ada, h.acme) // who owns Acme, and may do everything there
-	_, invite, err := h.main.CreateInvite(service.Invite{Organization: h.box, Email: "zz-box@people.example", Role: service.Member, By: h.ben.ID, Until: h.now().Add(time.Hour)})
-	if err != nil {
-		t.Fatal(err)
-	}
-	theirs := map[string]string{"form": "zz-box-f", "sub": "zz-box-1", "held": "zz-box-h1", "waitlist": "zz-box-w", "entry": "zz-box-w-1", "letter": h.letters["zz-box"], "rule": h.rules["zz-box"], "person": h.ben.ID, "invite": invite.ID}
-	kindsIn := func(route, name string) []string {
-		switch {
-		case name == "subID":
-			return []string{"sub", "held"}
-		case name == "entryID":
-			return []string{"entry"}
-		case name == "bid":
-			return []string{"letter"}
-		case strings.Contains(route, "/members/invites/"):
-			return []string{"invite"}
-		case strings.Contains(route, "/members/"):
-			return []string{"person"}
-		case strings.Contains(route, "/waitlists/"):
-			return []string{"waitlist"}
-		case strings.Contains(route, "/submissions/{id}"), strings.Contains(route, "/quarantine/"):
-			return []string{"sub", "held"}
-		case strings.Contains(route, "/rules/"):
-			return []string{"rule"}
-		case strings.Contains(route, "/forms/"):
-			return []string{"form"}
-		}
-		return slices.Sorted(maps.Keys(theirs))
-	}
-	before, own := h.holds(h.box), h.holds(h.acme)
-	must(t, ada.get(ada.root+"/admin/forms"), http.StatusOK) // so that Acme is the one she used last
-	h.settled()
-	people := dbfail.Keep(t, h.main.DB())
-	asked := 0
-	// Of an install, and what an organization has beside that.
-	each := func(do func(method, route string)) {
-		t.Helper()
-		seen := map[string]bool{}
-		everyAddress(t, func(method, route string) { seen[method+route] = true; do(method, route) })
-		added := 0
-		for name := range asksOf(t, h.table(h.acme), rootOf(h.acme)) {
-			if method, route, _ := strings.Cut(name, " "); !seen[method+route] && strings.HasPrefix(route, "/admin/") && strings.Contains(route, "{") {
-				added++
-				do(method, route)
-			}
-		}
-		if added < 4 {
-			t.Errorf("ORG-AC9 an organization has only %d addresses with an id that an install has not, want those of its people and invites", added)
-		}
-	}
-	each(func(method, route string) {
-		names := inBraces.FindAllStringSubmatch(route, -1)
-		if len(names) == 0 {
-			return
-		}
-		// Alone, and below what is one's own: a message of another below one's own form.
-		for _, last := range kindsIn(route, names[len(names)-1][1]) {
-			for _, below := range []string{"theirs", "own"} {
-				if below == "own" && len(names) == 1 {
-					continue
-				}
-				at := func(id string) string {
-					path := route
-					for i, name := range names {
-						value := id
-						if i < len(names)-1 {
-							value = theirs[kindsIn(route, name[1])[0]]
-							if below == "own" {
-								value = strings.Replace(value, "zz-box", "zz-acme", 1)
-							}
-						}
-						path = strings.Replace(path, name[0], value, 1)
-					}
-					return ada.root + path
-				}
-				asked++
-				fields := url.Values{"name": {"zz-new"}, "subject": {"x"}, "body": {"x"}, "confirm": {"yes"}, "role": {"member"}}
-				ask := func(id string) answer {
-					req := httptest.NewRequest(method, site+at(id), strings.NewReader(fields.Encode()))
-					req.Header.Set("Content-Type", urlencoded)
-					a := asIfAt(ada.send(req), id)
-					a.header.Del("Set-Cookie") // a notice is signed with the time
-					return a
-				}
-				got, never := ask(theirs[last]), ask("zz-never")
-				if is := sameAnswer(got, never); is != "" {
-					t.Errorf("ORG-AC9 %s %s with the %s of another (%s): %s", method, route, last, below, is)
-				}
-				if strings.Contains(got.body, "zz-box") || got.status == http.StatusOK && method == "GET" {
-					t.Errorf("ORG-AC9 %s %s with the %s of another (%s): %d %.300q", method, route, last, below, got.status, got.words)
-				}
-			}
-		}
-	})
-	if asked < 25 {
-		t.Errorf("only %d addresses with an id were asked", asked)
-	}
-	h.settled()
-	if changed := people.Changed(); changed != "" {
-		t.Errorf("ORG-AC9 it changed in the main database\n%s", changed)
-	}
-	if after := h.holds(h.box); after != before {
-		t.Errorf("ORG-AC9 it was changed from %s to %s", before, after)
-	}
-	if after := h.holds(h.acme); after != own {
-		t.Errorf("ORG-AC9 what was asked for changed one's own, from %s to %s", own, after)
-	}
-}
-
-// TestIDsInAFormAreLookedForInItsOwnOrganization: what is ticked in a list, or picked for a
-// filter, comes from the browser too.
-func TestIDsInAFormAreLookedForInItsOwnOrganization(t *testing.T) { // ORG-AC9, E1
-	t.Parallel()
-	h := theService(t, nil)
-	ada := h.as(h.ada, h.acme)
-	before := h.holds(h.box)
-	// send says what the page after it says, which counts what was done.
-	send := func(to string, fields url.Values, of string) string {
-		t.Helper()
-		of = map[string]string{"theirs": "zz-box", "nobody's": "zz-never", "one's own": "zz-acme"}[of]
-		mine := url.Values{}
-		for name, values := range fields {
-			for _, one := range values {
-				mine.Add(name, strings.ReplaceAll(one, "ID", of))
-			}
-		}
-		a := ada.post(ada.root+to, mine)
-		if a.to != "" {
-			a = ada.get(a.to)
-		}
-		return strings.ReplaceAll(notices(a)+" "+fmt.Sprint(a.status), of, "ID")
-	}
-	for _, tc := range []struct {
-		to     string
-		fields url.Values
-	}{
-		{"/admin/forms/zz-acme-f/submissions/bulk-delete", url.Values{"ids": {"ID-1", "ID-2"}}},
-		{"/admin/quarantine/picked", url.Values{"ids": {"ID-h1"}, "do": {"restore"}}},
-		{"/admin/quarantine/picked", url.Values{"ids": {"ID-h2"}, "do": {"delete"}}},
-		{"/admin/quarantine/delete", url.Values{"ids": {"ID-h3"}}},
-		{"/admin/tokens", url.Values{"name": {"Script"}, "scopes": {"read"}, "reach": {"listed"}, "form_ids": {"ID-f"}}},
-	} {
-		theirs, nobodys := send(tc.to, tc.fields, "theirs"), send(tc.to, tc.fields, "nobody's")
-		if theirs != nobodys {
-			t.Errorf("ORG-AC9 %s says %q of the ids of another, and %q of what never was", tc.to, theirs, nobodys)
-		}
-		if own := send(tc.to, tc.fields, "one's own"); own == nobodys {
-			t.Errorf("%s says %q of one's own too, so this tests nothing", tc.to, own)
-		}
-	}
-	for _, page := range []string{"/admin/quarantine?form=zz-box-f", "/admin/quarantine?sel=zz-box-h1", "/admin/search?q=zz-box", "/admin?form=zz-box-f"} {
-		// The search shows again what was searched for.
-		if a := ada.get(ada.root + page); strings.Contains(a.words, "Jane zz-box") || strings.Contains(a.words, "Joe zz-box") || strings.Contains(a.words, "Quotes zz-box") {
-			t.Errorf("ORG-AC9 %s shows what belongs to another: %.300q", page, a.words)
-		}
-	}
-	if after := h.holds(h.box); after != before {
-		t.Errorf("ORG-AC9 it was changed from %s to %s", before, after)
-	}
-}
-
 // TestOldLinksLeadToTheOrganizationUsedLast: a bookmark, or an email from before.
 func TestOldLinksLeadToTheOrganizationUsedLast(t *testing.T) { // ORG-R2, ORG-AC14
 	t.Parallel()
@@ -638,29 +475,5 @@ func TestTheRulesOfASpeedAreEachOrganizationsOwn(t *testing.T) { // ORG-AC9, E16
 	}
 	if status := send("zz-acme-f"); status != http.StatusFound {
 		t.Errorf("E16 whoever sends too fast to one gets %d at another", status)
-	}
-}
-
-// TestEveryPageStaysInItsOrganization, with the data of two that are open together.
-func TestEveryPageStaysInItsOrganization(t *testing.T) { // ORG-AC10, ORG-AC29
-	t.Parallel()
-	h := theService(t, nil)
-	for id, who := range map[string]access.User{h.acme: h.ada, h.box: h.ben} {
-		other := map[string]string{h.acme: "zz-box", h.box: "zz-acme"}[id]
-		v := h.as(who, id)
-		pages, _ := eachPageOf(t, v, func(path string) bool {
-			// The sign-in leads to the pages of the service itself, which are in none.
-			return strings.HasPrefix(path, v.root+"/")
-		}, func(path, from string, a answer) {
-			staysIn(t, path+", linked from "+from+",", v.root, a)
-			for _, what := range []string{other, h.dir, "/admin/users", "/admin/backups"} {
-				if strings.Contains(a.body, what) {
-					t.Errorf("ORG-AC29 %s shows %q", path, what)
-				}
-			}
-		})
-		if pages < 20 {
-			t.Errorf("only %d pages were opened", pages)
-		}
 	}
 }

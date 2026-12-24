@@ -2,8 +2,8 @@ package service
 
 import (
 	"database/sql"
-	"errors"
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/barancezayirli/formward/internal/access"
@@ -217,13 +217,13 @@ END`
 }
 
 // indexes are those that keep a rule.
-var indexes = map[string]string{
-	"idx_users_email": "CREATE UNIQUE INDEX idx_users_email ON users(username COLLATE NOCASE)",
-	"idx_plans_first": "CREATE UNIQUE INDEX idx_plans_first ON plans(first) WHERE first = 1",
+var indexes = []string{
+	"CREATE UNIQUE INDEX idx_users_email ON users(username COLLATE NOCASE)",
+	"CREATE UNIQUE INDEX idx_plans_first ON plans(first) WHERE first = 1",
 }
 
-// triggers are the rules, each made anew at every start, so that a corrected one reaches a
-// database that is there.
+// triggers are the rules. A start makes anew each that a database has with another text, so
+// that a corrected one reaches a database that is there.
 var triggers = append(append(emailTriggers(),
 	noted("organizations_to_look_at", "UPDATE OF plan ON organizations", "id = NEW.id"),
 	noted("exceptions_to_look_at", "INSERT ON exceptions", "id = NEW.organization_id"),
@@ -356,55 +356,77 @@ func migrate(tx *sql.Tx) error {
 	return nil
 }
 
-// makeRules drops every trigger there is and makes those of this version. An index is
-// built from all of a table, so it is made again only when its text is another.
+// makeRules gives the database the triggers of this version, and no other, and the indexes
+// that keep a rule. What is there as this version makes it is left: every change of the
+// schema makes every connection read the whole of it anew.
 func makeRules(tx *sql.Tx) error {
-	old, err := oldTriggers(tx)
+	old, err := makeAsWritten(tx, "trigger", triggers)
 	if err != nil {
 		return err
 	}
 	for _, name := range old {
-		// The name is what the database says it is, in quotes as SQL writes one.
-		if _, err := tx.Exec(`DROP TRIGGER "` + strings.ReplaceAll(name, `"`, `""`) + `"`); err != nil {
+		if _, err := tx.Exec("DROP TRIGGER " + quoted(name)); err != nil {
 			return err
 		}
 	}
-	for name, makes := range indexes {
-		var has string
-		err := tx.QueryRow("SELECT sql FROM sqlite_master WHERE type = 'index' AND name = ?", name).Scan(&has)
-		if err != nil && !errors.Is(err, sql.ErrNoRows) {
-			return err
-		}
-		if has == makes {
-			continue
-		}
-		if _, err := tx.Exec("DROP INDEX IF EXISTS " + name); err != nil {
-			return err
-		}
-		if _, err := tx.Exec(makes); err != nil {
-			return err
-		}
-	}
-	for _, makes := range triggers {
-		if _, err := tx.Exec(makes); err != nil {
-			return err
-		}
-	}
-	return nil
+	// An index that is none of these belongs to a table, and stays.
+	_, err = makeAsWritten(tx, "index", indexes)
+	return err
 }
 
-func oldTriggers(tx *sql.Tx) (names []string, err error) {
-	rows, err := tx.Query("SELECT name FROM sqlite_master WHERE type = 'trigger'")
+// makeAsWritten makes each of wanted, a trigger or an index (kind), that the database
+// doesn't have with this text, and names those it has of the kind that none of wanted is.
+func makeAsWritten(tx *sql.Tx, kind string, wanted []string) (others []string, err error) {
+	has, err := definitionsOf(tx, kind)
+	if err != nil {
+		return nil, err
+	}
+	for _, makes := range wanted {
+		words := strings.Fields(makes)
+		name := words[slices.Index(words, strings.ToUpper(kind))+1]
+		old, there := has[name]
+		delete(has, name)
+		if old.text == makes {
+			continue
+		}
+		if there {
+			if _, err := tx.Exec("DROP " + kind + " " + quoted(old.name)); err != nil {
+				return nil, err
+			}
+		}
+		if _, err := tx.Exec(makes); err != nil {
+			return nil, err
+		}
+	}
+	for _, one := range has {
+		others = append(others, one.name)
+	}
+	return others, nil
+}
+
+// quoted is a name in quotes as SQL writes one: it is what the database says it is.
+func quoted(name string) string { return `"` + strings.ReplaceAll(name, `"`, `""`) + `"` }
+
+// definition is one thing of a schema: its name as it is stored, and the text it was made by.
+type definition struct{ name, text string }
+
+// definitionsOf is everything of a kind that was made by a text, by its name in small
+// letters: SQLite takes a name in capitals for the same one. Its lower() folds what it
+// does there, A to Z. Those of this version are written in small letters.
+func definitionsOf(tx *sql.Tx, kind string) (map[string]definition, error) {
+	rows, err := tx.Query("SELECT lower(name), name, sql FROM sqlite_master WHERE type = ? AND sql IS NOT NULL", kind)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
+	all := map[string]definition{}
 	for rows.Next() {
-		var name string
-		if err := rows.Scan(&name); err != nil {
+		var key string
+		var one definition
+		if err := rows.Scan(&key, &one.name, &one.text); err != nil {
 			return nil, err
 		}
-		names = append(names, name)
+		all[key] = one
 	}
-	return names, rows.Err()
+	return all, rows.Err()
 }

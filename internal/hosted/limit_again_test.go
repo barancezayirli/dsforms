@@ -492,6 +492,33 @@ func TestManyMessagesLeaveOneSendingWaiting(t *testing.T) { // ORG-AC24, E12
 	}
 }
 
+// TestTwoThatWaitForATurnAreBothTold: the only turn is taken as two organizations reach their
+// limit. The owners of each are told as soon as there is a turn, not by a later look.
+func TestTwoThatWaitForATurnAreBothTold(t *testing.T) { // ORG-AC24, ORG-AC9, E12
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		f := ofLimits(t, 3)
+		for n := range 3 {
+			f.comes(n, 9, night, some(1, 9)...)
+		}
+		f.from(night.Add(6 * time.Hour))
+		r := f.starts(setup{atOnce: 1, polls: day})
+		let := f.holdsFirst()
+		defer let()
+		for n := range 3 { // the first has the turn, and in the last ones one and two wait
+			for _, id := range some(10, 10+max(0, n-1)) {
+				r.must(r.take(n, id))
+				synctest.Wait()
+			}
+		}
+		let()
+		synctest.Wait()
+		f.toldOwners("ORG-AC24 with one turn for all",
+			append(toEach("1 message is waiting for you", "zz-ada", "zz-ada"), toEach("2 messages are waiting for you", "zz-ada")...)...)
+		r.stops()
+	})
+}
+
 // TestANightThatIsEndedWaitsForNoFurtherTurn: it ends as the first of two owners is told, and
 // then the only turn is somebody else's, whose mail server hangs.
 func TestANightThatIsEndedWaitsForNoFurtherTurn(t *testing.T) { // ORG-AC24, E13

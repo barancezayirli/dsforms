@@ -216,27 +216,34 @@ func TestTwoWhoAskTogetherAreEachThemselves(t *testing.T) { // ORG-AC12
 
 // TestTheAgentOfWhoeverIsRemovedLearnsNothing: every tool, with a token that worked a moment
 // ago, answers as it does to one that never was.
-func TestTheAgentOfWhoeverIsRemovedLearnsNothing(t *testing.T) { // ORG-AC14, E2
+func TestTheAgentOfWhoeverIsRemovedLearnsNothing(t *testing.T) { // ORG-AC9, ORG-AC14, E2
 	t.Parallel()
-	h := withForms(t)
+	h := withForms(t, withApps)
 	h.becomes(h.mia, h.acme, roles.Admin)
 	token, other := h.token(h.mia, h.acme), h.token(h.mia, h.box)
+	_, letIn := h.connected(h.mia, h.acme)
 	tools := toolsOf(t, h, token)
-	if said := h.asks(token, "list_forms", nil); !strings.Contains(said, "zz-acme-f") {
-		t.Fatalf("while she is an admin her agent is told %.300s", said)
+	for what, by := range map[string]string{"agent": token, "app": letIn.Access} {
+		if said := h.asks(by, "list_forms", nil); !strings.Contains(said, "zz-acme-f") {
+			t.Fatalf("while she is an admin her %s is told %.300s", what, said)
+		}
 	}
+	h.settled()
 	if err := h.main.RemoveMember(h.acme, h.mia.ID, h.ada.ID); err != nil {
 		t.Fatal(err)
 	}
-	kept := h.acmeKept()
+	kept, people := h.acmeKept(), dbfail.Keep(t, h.main.DB())
 	for _, one := range tools {
-		said, madeUp := h.asks(token, one.Name, one.args()), h.asks("dsf_zz-made-up", one.Name, one.args())
-		if said != madeUp || !strings.HasPrefix(said, "401") {
-			t.Errorf("ORG-AC14 removed, her agent asks for %s and is told %.300s, and one with a made-up token %.300s", one.Name, said, madeUp)
+		madeUp := h.asks("dsf_zz-made-up", one.Name, one.args())
+		for what, by := range map[string]string{"agent": token, "app": letIn.Access} {
+			if said := h.asks(by, one.Name, one.args()); said != madeUp || !strings.HasPrefix(said, "401") {
+				t.Errorf("ORG-AC14 removed, her %s asks for %s and is told %.300s, and one with a made-up token %.300s", what, one.Name, said, madeUp)
+			}
 		}
 	}
-	if changed := kept.Changed(); changed != "" {
-		t.Errorf("ORG-AC14 the agent of somebody who was removed changed\n%s", changed)
+	h.settled()
+	if changed := kept.Changed() + people.Changed(); changed != "" {
+		t.Errorf("ORG-AC14 the agent or the app of somebody who was removed changed\n%s", changed)
 	}
 	if said := h.asks(other, "list_forms", nil); !strings.Contains(said, "zz-box-f") {
 		t.Errorf("ORG-AC14 in her other organization her agent is told %.300s", said)

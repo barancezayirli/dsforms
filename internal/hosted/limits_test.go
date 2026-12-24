@@ -80,6 +80,14 @@ func (l *limited) exec(statement string, args ...any) {
 	l.must(err)
 }
 
+// copiedTally is what the service has of a month.
+func (l *limited) copiedTally(month string) service.Tally {
+	l.t.Helper()
+	accepted, held, err := support.Tally(l.main.DB(), l.id, month)
+	l.must(err)
+	return service.Tally{Accepted: accepted, Held: held}
+}
+
 // settled waits until every copy that was begun is made.
 func (l *limited) settled() {
 	l.t.Helper()
@@ -392,8 +400,7 @@ func TestACopyThatFailsComesWithTheNext(t *testing.T) { // ORG-AC19, ORG-R12, E4
 	l.exec("INSERT INTO tally (month, accepted, held) VALUES (?, 2, 1), ('2001-01', 7, 7)", month)
 	copied := func(when string, want service.Tally) {
 		t.Helper()
-		got, err := l.main.Tally(l.id, month)
-		l.must(err)
+		got := l.copiedTally(month)
 		if got != want {
 			t.Errorf("E4 %s the service has %+v, want %+v", when, got, want)
 		}
@@ -408,8 +415,8 @@ func TestACopyThatFailsComesWithTheNext(t *testing.T) { // ORG-AC19, ORG-R12, E4
 	l.limits.Counted()
 	l.settled()
 	copied("after the next message", service.Tally{Accepted: 3, Held: 1})
-	if old, err := l.main.Tally(l.id, "2001-01"); old != (service.Tally{}) || err != nil {
-		t.Errorf("of a month that is over it has %+v, %v", old, err)
+	if old := l.copiedTally("2001-01"); old != (service.Tally{}) {
+		t.Errorf("of a month that is over it has %+v", old)
 	}
 }
 
@@ -424,9 +431,7 @@ func TestLimitsWithoutAClockGoByTheComputers(t *testing.T) { // ORG-R12
 	hosted.NewLimits(l.main, l.id, l.own, l.work, nil).Counted()
 	l.settled()
 	for _, month := range months {
-		if got, err := l.main.Tally(l.id, month); err != nil {
-			t.Fatal(err)
-		} else if got == (service.Tally{Accepted: 2}) {
+		if l.copiedTally(month) == (service.Tally{Accepted: 2}) {
 			return
 		}
 	}
@@ -468,8 +473,7 @@ func TestWhatIsCountedWhileTheTallyIsReadIsCopiedToo(t *testing.T) { // ORG-R12,
 	if whileRead.Load() != nil {
 		t.Fatal("nobody read the tally, so this tests nothing")
 	}
-	got, err := l.main.Tally(l.id, month)
-	l.must(err)
+	got := l.copiedTally(month)
 	if want := (service.Tally{Accepted: 2}); got != want {
 		t.Errorf("E4 one was counted while the copy was made, and the service has %+v, want %+v", got, want)
 	}

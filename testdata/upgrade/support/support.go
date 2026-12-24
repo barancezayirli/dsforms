@@ -8,6 +8,7 @@ package support
 import (
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -387,4 +388,14 @@ func Within[T any](t interface {
 		t.Fatalf("waited %s for %s, and it did not come", limit, what)
 	}
 	return got
+}
+
+// Tally is what the main database of the hosted service has copied of an organization's
+// month, and nothing for one without a copy. Only tests read it there.
+func Tally(db *sql.DB, organization, month string) (accepted, held int, err error) {
+	err = db.QueryRow("SELECT accepted, held FROM usage WHERE organization_id = ? AND month = ?", organization, month).Scan(&accepted, &held)
+	if errors.Is(err, sql.ErrNoRows) {
+		return 0, 0, nil
+	}
+	return accepted, held, err
 }
