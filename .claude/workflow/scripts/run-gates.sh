@@ -344,7 +344,7 @@ load_start=$(load)
 echo "gates: load ${load_start:-?} at start, $(getconf _NPROCESSORS_ONLN 2>/dev/null || echo '?') cores"
 loads() { printf '(load %s at start, %s at end)' "${load_start:-?}" "$(load)"; }
 
-[ -n "$logs" ] || logs="${TMPDIR:-/tmp}/workflow-gates/$(basename "$root")-$(date +%Y%m%d-%H%M%S)"
+[ -n "$logs" ] || logs="${TMPDIR:-/tmp}/workflow-gates/$(basename "$root")-$(date +%Y%m%d-%H%M%S)-$$"
 mkdir -p "$logs"
 
 # alone_command <report path>: the command that runs one failed test of that report alone: the first alone.<glob>=
