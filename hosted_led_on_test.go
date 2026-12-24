@@ -1,16 +1,21 @@
 package main
 
 import (
+	"context"
 	"net/http"
+	"net/http/httptest"
 	"net/url"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
+	"github.com/barancezayirli/formward/internal/auth"
 	"github.com/barancezayirli/formward/internal/dbfail"
 	"github.com/barancezayirli/formward/internal/postbox"
 	"github.com/barancezayirli/formward/internal/service"
+	"github.com/barancezayirli/formward/testdata/upgrade/support"
 )
 
 // Where somebody is led who can't go on as they meant to: a service that takes nobody new yet,
@@ -49,12 +54,30 @@ func (h *hosted) opensAgain() {
 
 // ---- without a first plan ----
 
+// leadsOnFromNotOpen: the page's one way on is Home for whoever is signed in, and to sign in for
+// anybody else.
+func leadsOnFromNotOpen(t *testing.T, who string, a answer, signedIn bool) {
+	t.Helper()
+	is, not, to := "Sign in", "Back to Home", "/admin/login"
+	if signedIn {
+		is, not, to = not, is, "/admin"
+	}
+	a.saysAll(t, "ORG-AC16 "+who, notOpenYet, is)
+	a.saysNone(t, "ORG-AC16 "+who, not)
+	if strings.Contains(a.reads(), is) {
+		areNow(t, "ORG-AC16 "+who+", where "+is+" leads", a.link(t, is), to)
+	}
+}
+
 func TestAServiceThatIsNotOpenYetMakesNoAccount(t *testing.T) { // ORG-AC16, ORG-D10
 	t.Parallel()
 	h, box := withMail(t)
 	const new = "new@people.example"
 	v := h.browser()
 	before := must(t, v.get("/signup"), http.StatusOK)
+	// Whoever is signed in already, and whoever was, until their session ended.
+	in, out := h.as(h.jon, ""), h.as(h.jon, "")
+	out.hold(auth.CookieName, strings.Repeat("0123456789abcdef", 4))
 	h.closes()
 	kept := h.kept()
 	sends := func(what typing) func() answer {
@@ -75,9 +98,12 @@ func TestAServiceThatIsNotOpenYetMakesNoAccount(t *testing.T) { // ORG-AC16, ORG
 		if a.buttonOf("Create account") != nil {
 			t.Errorf("ORG-AC16 the sign-up, %s, has the form still", what)
 		}
-		if to := a.link(t, "Sign in"); to != "/admin/login" {
-			t.Errorf("ORG-AC16 the sign-up, %s: \"Sign in\" leads to %q", what, to)
-		}
+		leadsOnFromNotOpen(t, "the sign-up, "+what, a, false)
+	}
+	form, fields := v.fills(before, "Create account", typing{"Email": new, "Password": hers, terms: "on"})
+	for who, one := range map[string]*visitor{"signed in": in, "with a session that has ended": out} {
+		leadsOnFromNotOpen(t, who+", the sign-up opened", one.lands(one.get("/signup")), one == in)
+		leadsOnFromNotOpen(t, who+", the sign-up sent", one.lands(one.post(form, fields)), one == in)
 	}
 	h.settled()
 	if now, n := h.kept(), len(box.Got()); now != kept || n != 0 {
@@ -121,7 +147,7 @@ func TestNamingAnOrganizationBeforeTheServiceIsOpen(t *testing.T) { // ORG-AC16,
 		if a.status >= 500 {
 			t.Errorf("ORG-AC16 %s, naming one is answered %d", who, a.status)
 		}
-		a.saysAll(t, "ORG-AC16 "+who, notOpenYet)
+		leadsOnFromNotOpen(t, who+", naming one", a, true)
 		a.saysNone(t, "ORG-AC16 "+who, trouble)
 	}
 	if n := organizations(); n != 2 {
@@ -175,11 +201,17 @@ func TestANewLinkWhereNobodyWaitsForOne(t *testing.T) { // ORG-AC3
 			sent := len(lettersTo(box, new))
 
 			v := h.browser()
-			must(t, v.get("/signup"), http.StatusOK).saysNone(t, "ORG-AC1 whoever comes by themselves", fillAgain)
+			self := must(t, v.get("/signup"), http.StatusOK)
+			self.saysNone(t, "ORG-AC1 whoever comes by themselves", fillAgain)
+			v.lands(v.press(self, "Create account", typing{"Email": "new"})).saysNone(t, "ORG-AC1 whoever comes by themselves, after a mistake", fillAgain)
 			old := must(t, v.get(link), http.StatusOK)
 			old.saysAll(t, "ORG-AC3", tooOld)
 			form := must(t, v.lands(v.press(old, "Send a new link", nil)), http.StatusOK)
 			form.saysAll(t, "ORG-AC3", "Create your account", fillAgain)
+			for _, wrong := range []typing{{"Email": "new", "Password": "short"}, {"Email": new, "Password": theirs}} {
+				form = must(t, v.lands(v.press(form, "Create account", wrong)), http.StatusOK)
+				form.saysAll(t, "ORG-AC3 after a mistake", fillAgain, "Accept the terms to go on.")
+			}
 			v.lands(v.press(form, "Create account", typing{"Email": new, "Password": theirs, terms: "on"})).saysAll(t, "ORG-AC3", checkMail)
 			v.confirms(linkIn(t, mailTo(t, box, new, sent+1)), "Confirm", "").saysAll(t, "ORG-AC3 the new link", "Your email is verified")
 			if !h.getsIn(new, theirs) {
@@ -209,6 +241,68 @@ func TestALinkToAnotherEmailThatCanNotBeSent(t *testing.T) { // ORG-AC6, ORG-AC7
 		}
 		return []answer{first, then}
 	})
+	if h.account(known) != h.ada.ID || h.account(h.mia.Username) != h.mia.ID {
+		t.Error("ORG-AC6 an email that could not be sent changed an account")
+	}
+}
+
+// TestALinkToAnotherEmailThatFailsLate: the mail server refuses it when the page was answered long
+// since. The next page of the account says so, in the words for one that fails soon.
+func TestALinkToAnotherEmailThatFailsLate(t *testing.T) { // ORG-AC6, ORG-AC7, ORG-AC34
+	t.Parallel()
+	failsLate(t, false)
+}
+
+// TestSlow_ALinkToAnotherEmailThatFailsLate is that with the whole time that a page waits.
+func TestSlow_ALinkToAnotherEmailThatFailsLate(t *testing.T) { // ORG-AC6, ORG-AC7, ORG-AC34
+	t.Parallel()
+	failsLate(t, true)
+}
+
+// failsLate holds the mail server's answer until the page was answered. Unless the page waits its
+// whole time, its wait is cut short, as by a browser that is closed.
+func failsLate(t *testing.T, waits bool) {
+	came, says := make(chan struct{}), make(chan string)
+	var asked atomic.Value // the address that is asked for now
+	asked.Store("")
+	h, _ := withMail(t, &postbox.Box{Answer: func(m postbox.Mail) string {
+		if !slices.Contains(m.To, asked.Load().(string)) {
+			return ""
+		}
+		came <- struct{}{}
+		return <-says
+	}})
+	// asks gives the page after the form, before the server has answered, and the next one after it.
+	asks := func(v *visitor, email, server string) (first, then answer) {
+		t.Helper()
+		asked.Store(email)
+		path, form := v.fills(must(t, v.get(v.root+"/admin/account"), http.StatusOK), "Change email", typing{"Email": email, "Current password": theirPassphrase})
+		ctx, closed := context.WithCancel(t.Context())
+		defer closed()
+		req := httptest.NewRequestWithContext(ctx, "POST", site+path, strings.NewReader(form.Encode()))
+		req.Header.Set("Content-Type", urlencoded)
+		answered := make(chan answer, 1)
+		go func() { answered <- v.send(req) }()
+		support.Within(t, answersSoon, came, "the email to come to the server")
+		if !waits {
+			closed()
+		}
+		first = v.lands(support.Within(t, answersSoon, answered, "the page after the form"))
+		first.saysAll(t, "ORG-AC7 before the server has answered", "We are sending a link to "+email+".")
+		first.saysNone(t, "ORG-AC7 before the server has answered", "could not be sent")
+		says <- server
+		h.settled()
+		return first, v.at("/account")
+	}
+	alike(t, "ORG-AC34", h, func(h *hosted, email string) []answer {
+		first, then := asks(h.as(h.mia, h.box), email, "550 no such mailbox, says zz-server")
+		then.saysAll(t, "ORG-AC7 the next page", "The email to "+email+" could not be sent. Try again in a moment.")
+		then.saysNone(t, "ORG-AC34 "+email, "zz-server", "550")
+		return []answer{first, then}
+	})
+	h.as(h.ben, h.box).at("/account").saysNone(t, "ORG-AC9 somebody else", "could not be sent")
+	_, then := asks(h.as(h.mia, h.box), hersNext, "")
+	then.saysNone(t, "ORG-AC7 a later one went out", "could not be sent")
 	if h.account(known) != h.ada.ID || h.account(h.mia.Username) != h.mia.ID {
 		t.Error("ORG-AC6 an email that could not be sent changed an account")
 	}

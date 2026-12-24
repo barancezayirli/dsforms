@@ -41,6 +41,7 @@ func TestWhoeverIsAMemberByNowReadsWhoMay(t *testing.T) { // ORG-AC12, role.no.a
 	}{
 		"inviting":           {"/members/invite", url.Values{"email": {"kim@people.example"}, "role": {"member"}}, "Nobody was invited. You are a member of Acme now, and only owners and admins invite people."},
 		"inviting once more": {"/members/invites/" + invite + "/again", nothing, "Nobody was invited. You are a member of Acme now, and only owners and admins invite people."},
+		"taking one back":    {"/members/invites/" + invite + "/back", nothing, "Nothing was changed. You are a member of Acme now, and only owners and admins take back invites."},
 		"changing a role":    {"/members/" + omar.ID + "/role", url.Values{"role": {"admin"}}, "Nothing was changed. You are a member of Acme now, and only owners and admins change roles."},
 		"removing somebody":  {"/members/" + omar.ID + "/remove", nothing, "Nobody was removed. You are a member of Acme now, and only owners and admins remove people."},
 	} {
@@ -51,6 +52,9 @@ func TestWhoeverIsAMemberByNowReadsWhoMay(t *testing.T) { // ORG-AC12, role.no.a
 		if code != 200 || !strings.Contains(plainly(body), tc.says) {
 			t.Errorf("ORG-AC12 %s is answered %d without %q: %s", what, code, tc.says, mainOf.FindString(plainly(body)))
 		}
+	}
+	if left := o.waiting("ivy@people.example"); left != invite {
+		t.Errorf("ORG-AC12 the invite is %q now, and was %q", left, invite)
 	}
 	if now := people(); now != before || len(o.letters.links) != sent {
 		t.Errorf("ORG-AC12 the people were\n%s\nand are\n%s, and %d emails went out", before, now, len(o.letters.links)-sent)

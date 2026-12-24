@@ -363,6 +363,18 @@ func TestItIsSentAgain(t *testing.T) { // ORG-AC1, ORG-AC3
 	h.browser().lands(h.browser().get("/verify")).saysAll(t, "ORG-AC1", "Create your account")
 }
 
+// saysOneHasAnAccount: the one email to an address that has an account, whether somebody signed up
+// with it or meant to change theirs to it. It is true of both.
+func saysOneHasAnAccount(t *testing.T, e postbox.Email, to string) {
+	t.Helper()
+	e.Says(t, "You have an account already", "Someone tried to use "+to+" for an account. You have one already.", "Sign in",
+		"You forgot your password?", "It was not you? Then do nothing.")
+	e.NeverSays(t, "create an account")
+	if e.Subject != "You have an account already" {
+		t.Errorf("ORG-AC34 its subject is %q", e.Subject)
+	}
+}
+
 func TestAnAddressThatHasAnAccountIsToldSoByEmailAlone(t *testing.T) { // ORG-AC34, ORG-D12
 	t.Parallel()
 	h, box := withMail(t)
@@ -370,11 +382,7 @@ func TestAnAddressThatHasAnAccountIsToldSoByEmailAlone(t *testing.T) { // ORG-AC
 	v := h.browser()
 	v.signsUp(strings.ToUpper(h.ada.Username), theirs).saysAll(t, "ORG-AC34", checkMail)
 	e := mailTo(t, box, h.ada.Username, 1)
-	e.Says(t, "You have an account already", "Someone tried to create an account with "+h.ada.Username+". You have one, so nothing changed.", "Sign in",
-		"You forgot your password?", "It was not you? Then do nothing.")
-	if e.Subject != "You have an account already" {
-		t.Errorf("ORG-AC34 its subject is %q", e.Subject)
-	}
+	saysOneHasAnAccount(t, e, h.ada.Username)
 	e.NeverSays(t, "verify", theirs)
 	h.browser().lands(h.browser().get(linkIn(t, e))).saysAll(t, "ORG-AC34", "Sign in")
 	h.settled()

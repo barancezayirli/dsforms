@@ -142,6 +142,7 @@ func TestAnotherEmailThatIsSomebodyElses(t *testing.T) { // ORG-AC6
 	if e := mailTo(t, box, "wen@people.example", 2); e.Subject != "Confirm your new address" {
 		t.Errorf("ORG-AC6 an address that nobody has verified gets %q, want the link", e.Subject)
 	}
+	saysOneHasAnAccount(t, mailTo(t, box, h.ben.Username, 1), h.ben.Username)
 	for _, m := range lettersTo(box, h.ben.Username) {
 		if e := m.Open(t); e.Subject == "Confirm your new address" {
 			t.Error("ORG-AC6 the owner of the account gets a link that would give it away")
