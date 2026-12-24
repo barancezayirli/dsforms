@@ -505,7 +505,10 @@ func (h *hosting) agents() http.HandlerFunc {
 			id, _, err := h.main.OrganizationOfToken(f[1])
 			switch {
 			case err == nil:
-				h.serve(w, r, id, func() { http.Error(w, errTokensUnread.Error(), http.StatusInternalServerError) })
+				h.serve(w, r, id, func() {
+					w.Header().Set("Retry-After", "30")
+					http.Error(w, errTokensUnread.Error(), http.StatusServiceUnavailable)
+				})
 				return
 			case !errors.Is(err, service.ErrNotFound):
 				log.Printf("mcp: verifying a token: %v", err)
