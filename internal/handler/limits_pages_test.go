@@ -20,11 +20,12 @@ import (
 
 var errPlanUnread = errors.New("the plan can't be read")
 
-// aPlan is that of an organization with a message a month, used up, and one form.
+// aPlan is that of an organization with a message a month and one form, both used up.
 type aPlan struct {
 	now    time.Time
 	broken string // the question that fails
 	asked  []string
+	forms  int // more than the one
 }
 
 func (p *aPlan) ask(what string) error {
@@ -44,7 +45,7 @@ func (p *aPlan) More() (More, error) {
 }
 
 func (p *aPlan) InForce() (plan.InForce, error) {
-	return plan.InForce{Plan: plan.Plan{Forms: 1, Messages: 1, WaitlistMail: true}}, p.ask("in force")
+	return plan.InForce{Plan: plan.Plan{Forms: 1 + p.forms, Messages: 1, WaitlistMail: true}}, p.ask("in force")
 }
 
 func (p *aPlan) Room(limit plan.Limit) (plan.Room, error) {
@@ -208,32 +209,51 @@ func TestTheBoxOfWhatWaitsSaysWhetherItIsWhole(t *testing.T) { // ORG-AC20, ORG-
 	}
 }
 
-// TestAFullLimitHasItsBox, and one with room none.
+// TestAFullLimitHasItsBox, and one with room none. Where whom to ask can't be read the box
+// stands without them: a page that left it out would offer what is refused at the press.
 func TestAFullLimitHasItsBox(t *testing.T) { // ORG-AC18, limit.reached.shapes
 	t.Parallel()
-	r := ofAnOwner(nil)
-	box, err := onTheService(&aPlan{}).noRoom(r, plan.Forms)
-	if _, words := drawnBox(t, box); err != nil || !strings.Contains(words, "You use 1 of 1 form ") {
-		t.Errorf("a full limit reads %q, %v", words, err)
-	}
-	for _, broken := range []string{"room", "more"} {
-		if box, err := onTheService(&aPlan{broken: broken}).noRoom(r, plan.Forms); box != nil || !errors.Is(err, errPlanUnread) {
-			t.Errorf("with %q unread there is the box %v, %v", broken, box, err)
+	const title = "You use 1 of 1 form "
+	for what, c := range map[string]struct {
+		of     *Base
+		stands bool
+		err    error
+	}{
+		"a full limit":                 {onTheService(&aPlan{}), true, nil},
+		"whom to ask can't be read":    {onTheService(&aPlan{broken: "more"}), true, errPlanUnread},
+		"how full it is can't be read": {onTheService(&aPlan{broken: "room"}), false, errPlanUnread},
+		"a place left":                 {onTheService(&aPlan{forms: 1}), false, nil},
+		"an install":                   {&Base{}, false, nil},
+	} {
+		box, err := c.of.noRoom(ofAnOwner(nil), plan.Forms)
+		if (box != nil) != c.stands || !errors.Is(err, c.err) {
+			t.Errorf("ORG-AC18 %s: the box %v, %v; want one: %v, and %v", what, box, err, c.stands, c.err)
+			continue
+		}
+		if !c.stands {
+			continue
+		}
+		if _, words := drawnBox(t, box); !strings.Contains(words, title) || strings.Contains(words, "Ask us") != (c.err == nil) {
+			t.Errorf("ORG-AC18 %s: the box reads %q", what, words)
 		}
 	}
-	for what, b := range map[string]*Base{"room": onTheService(&aPlan{}), "an install": {}} {
-		limit := plan.Users // which has no place in the plan, and none is used
-		if what == "room" {
-			limit = plan.Held
-		}
-		if box, err := b.noRoom(r, limit); err != nil || what == "an install" && box != nil {
-			t.Errorf("%s: the box %v, %v", what, box, err)
+}
+
+// TestSeveralThingsAreListedInASentence of Go: a comma between, a word before the last, and
+// each set apart, so that the direction of one turns nothing beside it.
+func TestSeveralThingsAreListedInASentence(t *testing.T) { // ORG-AC11, ORG-AC17
+	t.Parallel()
+	all := []string{"5 forms", "3 users", "no agents"}
+	for n, want := range []string{"", "5 forms", "5 forms and 3 users", "5 forms, 3 users and no agents"} {
+		if got := Listed(all[:n]); got != want {
+			t.Errorf("ORG-AC17 %d things are listed as %q, want %q", n, got, want)
 		}
 	}
-	if got := Listed([]string{"a", "b", "c"}); got != "a, b and c" {
-		t.Errorf("three are listed as %q", got)
-	}
-	if got := NamedInWords([]string{"a", "b"}, " or "); got != Isolate("a")+" or "+Isolate("b") {
-		t.Errorf("two are named as %q", got)
+	owners := []string{"a@example.com", "b@example.com", "c@example.com"}
+	const a, b, c = "\u2068a@example.com\u2069", "\u2068b@example.com\u2069", "\u2068c@example.com\u2069"
+	for n, want := range []string{"", a, a + " or " + b, a + ", " + b + " or " + c} {
+		if got := NamedInWords(owners[:n], " or "); got != want {
+			t.Errorf("ORG-AC11 %d owners are named as %q, want %q", n, got, want)
+		}
 	}
 }
