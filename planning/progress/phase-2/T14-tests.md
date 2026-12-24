@@ -1,6 +1,6 @@
 # T14 · tests stage
 
-The commits with `Tests: T14`. Stubs: `(*hosted.Background).Limits(o) *Limits` and `.Mail(organization, m) Emails` (`internal/hosted/limit_mail.go`); new fields `BackgroundOptions.Accounts`, `broadcaster.Worker.May`. No skips. Red: `tdd.sh red -- go test <package> -run '^Name$'`, and `make e2e E2E_ARGS="limits.spec.ts -g waitlist.write.plan"`. A rough build in a throwaway copy made all green in internal/hosted (with -race) and internal/broadcaster; the pages were not built there. Of 11 of its lines broken one at a time 9 made a test fail; one of the others changes nothing, and one is under "Not pinned".
+The commits with `Tests: T14`. Stubs: `(*hosted.Background).Limits(o) *Limits` and `.Mail(organization, m) Emails` (`internal/hosted/limit_mail.go`); new fields `BackgroundOptions.Accounts`, `broadcaster.Worker.May`. No skips. Red: `tdd.sh red -- go test <package> -run '^Name$'`, and `make e2e E2E_ARGS="limits.spec.ts -g waitlist.write.plan"`. A rough build in a throwaway copy made all green in internal/hosted (with -race) and internal/broadcaster; the pages were not built there. The root package and the others ran on it too: five tests that counted every email, or waited for one on a plan without them, were adapted. Of 11 of its lines broken one at a time 9 made a test fail; one of the others changes nothing, and one is under "Not pinned".
 
 | Item | Tests |
 |---|---|
@@ -20,6 +20,7 @@ Green today, each seen to fail on a broken line: TestEveryEmailOfAnAccountSaysIn
 - A new message and a sign-up are stored as told of (`TakeSubmission`: notified 1). Where the plan can't be read right before the send they have to become owed: `store` has no such write yet.
 - `serverDeps.sendMailer` is a `*mail.Mailer` (`routes.go:41`). Made an interface, the nil one of `main.go:233` would no longer be nil.
 - `owes` (`internal/handler/owed.go:109`) says on the quarantine page what would be sent, and knows no plan.
+- The page of a plan is addressed through `urlsafe.Root`: `root_guard_test.go` refuses "/o/" written by hand.
 - `internal/service/failing_test.go:218` asks every method of the main database in trouble: new ones need a line there, a `Test change:`.
 
 ## Settled, unless the owner says otherwise
