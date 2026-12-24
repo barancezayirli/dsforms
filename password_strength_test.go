@@ -139,6 +139,7 @@ type program struct {
 	stop          func()                           // ends the running server at once, as a crash does
 	close         func(within time.Duration) error // asks the running server to end, as Docker does
 	signal        func(os.Signal) error
+	pid           int
 	ended         func(within time.Duration) (code int, err error) // waits until the server has ended by itself
 	logged        func() string                                    // ends the running server and returns what it said on its error output
 	printed       string                                           // what a run that ended wrote to its standard output
@@ -255,7 +256,7 @@ func (p *program) runs(t *testing.T, args ...string) (site string, printed *byte
 		_ = cmd.Process.Kill()
 		<-ended
 	}
-	p.signal = cmd.Process.Signal
+	p.signal, p.pid = cmd.Process.Signal, cmd.Process.Pid
 	p.ended = func(within time.Duration) (int, error) {
 		select {
 		case <-ended:
@@ -307,20 +308,42 @@ func (p *program) storedPassword(t *testing.T, username string) string {
 	return stored
 }
 
-// openRead opens a data file only to read it. With no log beside it nothing has
-// it open, and it is read in a way that puts nothing beside it.
+// openRead opens a data file only to read it, as one that others may write to. Never as one
+// that nothing changes: a start opens its file twice, and between the two it looks like that.
 func openRead(t *testing.T, path string) *sql.DB {
 	t.Helper()
-	how := "?mode=ro&_pragma=busy_timeout(5000)"
-	if _, err := os.Stat(path + "-wal"); os.IsNotExist(err) {
-		how = "?immutable=1"
+	return openShared(t, path, "_pragma=query_only(1)")
+}
+
+// TestAReaderSeesWhatIsWrittenLater: nobody has the file open when the reader comes, as in the
+// middle of a start, and it reads what is written from then on.
+func TestAReaderSeesWhatIsWrittenLater(t *testing.T) {
+	t.Parallel()
+	path := filepath.Join(t.TempDir(), "a name ?.db")
+	writes := func(statement string) {
+		t.Helper()
+		db, err := support.Open(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := db.Exec(statement); err != nil {
+			t.Fatal(err)
+		}
+		if err := db.Close(); err != nil {
+			t.Fatal(err)
+		}
 	}
-	db, err := sql.Open("sqlite", "file:"+(&url.URL{Path: path}).EscapedPath()+how)
-	if err != nil {
-		t.Fatal(err)
+	writes("PRAGMA journal_mode = WAL; CREATE TABLE messages (id TEXT); INSERT INTO messages VALUES ('first')")
+	db := openRead(t, path)
+	for _, want := range []string{"1", "2", "3"} {
+		if got := value(t, db, "SELECT count(*) FROM messages"); got != want {
+			t.Errorf("the reader sees %s messages, want %s", got, want)
+		}
+		writes("INSERT INTO messages VALUES ('later')")
 	}
-	t.Cleanup(func() { db.Close() })
-	return db
+	if _, err := db.Exec("DELETE FROM messages"); err == nil {
+		t.Error("what is opened to be read can be written to")
+	}
 }
 
 // session is one signed-in browser.

@@ -98,7 +98,8 @@ var callsOf = map[string][]call{
 	"POST /admin/quarantine/{id}/restore": {{path: "/admin/quarantine/<held>/restore"},
 		{path: "/admin/quarantine/<message>/restore", idle: "it is in the inbox already"},
 		{path: "/admin/quarantine/<held>/restore", fields: fieldsWith("focus", "<held3>", "from", "1", "size", "25"), idle: leadsTo}},
-	"POST /admin/quarantine/{id}/report": {{path: "/admin/quarantine/<held>/report"}},
+	"POST /admin/quarantine/{id}/report": {{path: "/admin/quarantine/<held>/report"},
+		{path: "/admin/quarantine/<message>/report", idle: "it is in the inbox, and was not held"}},
 	"POST /admin/quarantine/delete": {
 		{path: "/admin/quarantine/delete", fields: fieldsWith("ids", "<held>", "ids", "<held2>"), some: true},
 		{path: "/admin/quarantine/delete?focus=<held3>", fields: fieldsWith("ids", "<held>"), idle: leadsTo}},
@@ -198,16 +199,16 @@ func callsOfRoute(name string) []call {
 	return callsOf["* "+path]
 }
 
-// theShares are the parts of the walk, which go side by side: a route is in the first that its
-// address fits, and one that is added later is in the last of all.
+// theShares are the parts of the walk, which go side by side: a call is in the first that its
+// address fits, with what it does to picked ones, and one that is added later is in the last.
 var theShares = []struct {
 	name string
 	of   *regexp.Regexp
 }{
 	{"forms", regexp.MustCompile(`^/admin/forms(/new|/\{id\}(/edit|/delete|/export|/test-webhook)?)?$`)},
 	{"messages", regexp.MustCompile(`^/admin/(forms|submissions|search)\b`)},
-	{"picked ones", regexp.MustCompile(`^/admin/quarantine/picked$`)},
-	{"picked ones to delete", regexp.MustCompile(`^/admin/quarantine/delete$`)},
+	{"picked ones to delete", regexp.MustCompile(`^/admin/quarantine/(delete|picked delete)$`)},
+	{"picked ones", regexp.MustCompile(`^/admin/quarantine/picked `)},
 	{"held ones and rules", regexp.MustCompile(`^/admin/(quarantine|rules)\b`)},
 	{"waitlists", regexp.MustCompile(`^/admin/waitlists\b`)},
 	{"people", regexp.MustCompile(`^/admin/(members|organizations?|plan)\b`)},
@@ -216,8 +217,11 @@ var theShares = []struct {
 	{"the door", regexp.MustCompile(``)},
 }
 
-func shareOf(name string) string {
+func shareOf(name string, c call) string {
 	_, path, _ := strings.Cut(name, " ")
+	if do := c.fields.Get("do"); do != "" {
+		path += " " + do
+	}
 	for _, one := range theShares {
 		if one.of.MatchString(path) {
 			return one.name
@@ -557,7 +561,7 @@ func (w *twins) beside(r request, whose string) request {
 // longer in the databases as it was. Where it leads is asked for by the row of that page.
 type outcome struct {
 	answer
-	gone    string // the rows of one's own and of the main database that are changed or gone
+	rows    string // of one's own and of the main database, as they were and as they are, where they changed
 	changed bool
 	inOwn   bool // something of one's own is changed
 }
@@ -589,6 +593,9 @@ func (w *twins) sends(method string, r request, root, way string) answer {
 		req.Header.Set("X-Fragment", "1")
 	}
 	req.AddCookie(&http.Cookie{Name: auth.CookieName, Value: w.session})
+	// Each from a computer of its own, or one of two that are compared is the one too many.
+	n := w.hosted.asked.Add(1)
+	req.RemoteAddr = fmt.Sprintf("198.18.%d.%d:1234", 100+n/100%100, 100+n%100)
 	rec := httptest.NewRecorder()
 	w.ServeHTTP(rec, req)
 	return answer{path: path, status: rec.Code, to: rec.Header().Get("Location"), header: rec.Header(), cookies: rec.Result().Cookies(), body: rec.Body.String()}
@@ -609,14 +616,14 @@ func (w *twins) leaves(what string, out *outcome, aside *regexp.Regexp) {
 	if aside != nil {
 		main = aside.ReplaceAllString(main, "")
 	}
-	var gone []string
+	var rows []string
 	for line := range strings.Lines(own + main) {
-		if strings.HasPrefix(line, "- ") {
-			gone = append(gone, line)
+		if strings.HasPrefix(line, "- ") || strings.HasPrefix(line, "+ ") {
+			rows = append(rows, line)
 		}
 	}
-	slices.Sort(gone)
-	out.gone, out.inOwn, out.changed = strings.Join(gone, ""), own != "", own+main != ""
+	slices.Sort(rows)
+	out.rows, out.inOwn, out.changed = strings.Join(rows, ""), own != "", own+main != ""
 	if own != "" {
 		w.ofOwn.Back()
 	}
@@ -650,7 +657,7 @@ var madeNow = regexp.MustCompile(`made=[\w-]+|code=[\w-]+|fwd_\w+|\b\d{10}\.[0-9
 // The other organization stands in the menu of whoever owns it too, whatever they ask for.
 func (w *twins) without(o outcome, ids []string) (out outcome) {
 	take := takesOut(ids, "Boxworks zz-box", "NAME", w.box, "ORGANIZATION", w.ids["never"]["organization"], "ORGANIZATION")
-	return o.with(func(text string) string {
+	out = o.with(func(text string) string {
 		return aTime.ReplaceAllStringFunc(madeNow.ReplaceAllString(take.Replace(text), "MADE"), func(at string) string {
 			if when, err := time.Parse(time.RFC3339, at); err == nil && time.Since(when).Abs() < 10*time.Minute {
 				return "NOW"
@@ -658,9 +665,25 @@ func (w *twins) without(o outcome, ids []string) (out outcome) {
 			return at
 		})
 	})
+	// In a row nothing stands between two values. In order once more without what is random.
+	rows := slices.Collect(strings.Lines(madeInARow.ReplaceAllStringFunc(out.rows, func(made string) string {
+		if when, err := time.Parse(aRowsTime, made); err == nil && time.Since(when).Abs() > 10*time.Minute {
+			return made
+		}
+		return "MADE"
+	})))
+	slices.Sort(rows)
+	out.rows = strings.Join(rows, "")
+	return out
 }
 
 var aTime = regexp.MustCompile(`\b\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ`)
+
+// aRowsTime is a time as dbfail writes one, and madeInARow that, an id, the hash of a secret, a
+// number by which a write is known, and the address of a computer that sends asks from.
+const aRowsTime = "2006-01-02 15:04:05 -0700 MST"
+
+var madeInARow = regexp.MustCompile(`\d{4}-\d\d-\d\d \d\d:\d\d:\d\d \+0000 UTC|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|[0-9a-f]{64}|-?\d{15,}|198\.18\.1\d\d\.1\d\d`)
 
 // takesOut takes these ids out of a text, however it writes them, after the pairs of others.
 func takesOut(ids []string, others ...string) *strings.Replacer {
@@ -679,7 +702,7 @@ func takesOut(ids []string, others ...string) *strings.Replacer {
 
 // with is an outcome with put done to every text of it.
 func (o outcome) with(put func(string) string) (out outcome) {
-	out.answer, out.gone, out.changed, out.inOwn = o.answer, put(o.gone), o.changed, o.inOwn
+	out.answer, out.rows, out.changed, out.inOwn = o.answer, put(o.rows), o.changed, o.inOwn
 	out.path, out.to, out.body, out.header = put(o.path), put(o.to), put(o.body), http.Header{}
 	for name, values := range o.header {
 		for _, one := range values {
@@ -694,10 +717,42 @@ func (o outcome) differs(from outcome) string {
 	if is := sameAnswer(o.answer, from.answer); is != "" {
 		return is
 	}
-	if o.gone != from.gone || o.changed != from.changed {
-		return fmt.Sprintf("changed, %v and %v:\n%s\nand\n%s", o.changed, from.changed, o.gone, from.gone)
+	if o.rows != from.rows || o.changed != from.changed {
+		return fmt.Sprintf("changed, %v and %v:\n%s\nand\n%s", o.changed, from.changed, o.rows, from.rows)
 	}
 	return ""
+}
+
+// withoutInMenu is a page without the one line of its menu that leads to another organization of
+// whoever looks. The name or the address of that one anywhere else stays.
+func withoutInMenu(body, id, name string) string {
+	open := `<a class="nav-item" href="` + rootOf(id) + `/admin" title="` + name + `"`
+	before, line, there := strings.Cut(body, open)
+	if !there {
+		return body
+	}
+	line, after, _ := strings.Cut(line, "</a>")
+	return before + strings.Replace(line, `<span class="label truncate" dir="auto">`+name+`</span>`, "", 1) + after
+}
+
+// asWhoeverIsInBoth is an answer without what whoever owns the other one too is rightly told of
+// it: its line in the menu, its name and address where they choose one for an app, and that
+// they are led to it, with a word of it, when they left this one.
+func (w *twins) asWhoeverIsInBoth(o outcome) outcome {
+	const name = "Boxworks zz-box"
+	if path, _, _ := strings.Cut(o.path, "?"); strings.HasSuffix(path, "/admin/organization/leave") && o.to == rootOf(w.box)+"/admin" {
+		o.to, o.header = "", o.header.Clone()
+		o.header.Del("Location")
+		for i, cookie := range o.header.Values("Set-Cookie") { // what the page there says of it
+			o.header["Set-Cookie"][i] = strings.Replace(cookie, " Path:"+rootOf(w.box)+" ", " ", 1)
+		}
+	}
+	return o.with(func(text string) string {
+		if strings.HasPrefix(o.path, "/oauth/authorize") {
+			return strings.NewReplacer(name, "", w.box, "").Replace(text)
+		}
+		return withoutInMenu(text, w.box, name)
+	})
 }
 
 // holdsOf is what an answer holds of the other organization.
@@ -733,11 +788,10 @@ func TestNoRouteTellsWhetherAnothersIsThere(t *testing.T) { // ORG-AC9, ORG-R6, 
 				t.Parallel()
 				w := twoApart(t, both)
 				for _, name := range w.everyRoute() {
-					if shareOf(name) != share.name || strings.HasPrefix(name, "CONNECT ") {
-						continue
-					}
 					for _, c := range callsOfRoute(name) {
-						w.walks(name, c)
+						if shareOf(name, c) == share.name && !strings.HasPrefix(name, "CONNECT ") {
+							w.walks(name, c)
+						}
 					}
 				}
 				if w.asked < 20 {
@@ -764,7 +818,7 @@ func (w *twins) alike(what string, ask howAsked, make func(whose string) request
 		}
 	}
 	if w.both {
-		return // whose menu has the other one
+		got = w.asWhoeverIsInBoth(got)
 	}
 	if found := w.holdsOf(got); len(found) > 0 {
 		if found = w.holdsOf(got.with(takesOut(theirs.theirs).Replace)); len(found) > 0 {
@@ -863,8 +917,8 @@ func (w *twins) walks(name string, c call) {
 	}
 }
 
-// TestEveryIDThatAPageSendsIsInTheProof: a field or a part of a query in which some page sends an
-// id is one in which the walk puts another's too.
+// TestEveryIDThatAPageSendsIsInTheProof: a field or a part of a query in which some page, or the
+// answer to what was sent, has an id is one in which the walk puts another's too.
 func TestEveryIDThatAPageSendsIsInTheProof(t *testing.T) { // ORG-AC9
 	t.Parallel()
 	w := twoApart(t, false)
@@ -875,16 +929,32 @@ func TestEveryIDThatAPageSendsIsInTheProof(t *testing.T) { // ORG-AC9
 			ids[id] = kind
 		}
 	}
-	found := map[string]bool{}
-	for name, o := range offersOf(t, v, w.table(w.acme), func(string, answer) {}) {
-		sent := maps.Clone(o.fields)
-		if sent == nil {
-			sent = url.Values{}
+	table, found := w.table(w.acme), map[string]bool{}
+	offers := everyOfferOf(t, v, table, func(string, answer) {})
+	for name, calls := range callsOf { // and where a browser is sent when something was done
+		method, _, _ := strings.Cut(name, " ")
+		for _, c := range calls {
+			if c.no == "" {
+				to := w.does(name, method, w.fill(c, name, everywhere("own")), v.root, "").to
+				if route := routeOf(table, http.MethodGet, to); route != "" {
+					led := "GET " + strings.TrimPrefix(route, v.root)
+					offers[led] = append(offers[led], offer{path: to})
+				}
+			}
 		}
-		if at, err := url.Parse(o.path); err != nil {
-			t.Fatal(err)
-		} else if o.method == http.MethodGet {
-			sent = at.Query()
+	}
+	for name, all := range offers {
+		sent := url.Values{}
+		for _, o := range all {
+			at, err := url.Parse(o.path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, some := range []url.Values{at.Query(), o.fields, o.may} {
+				for field, values := range some {
+					sent[field] = append(sent[field], values...)
+				}
+			}
 		}
 		known := map[string]bool{}
 		for _, c := range callsOfRoute(name) {
@@ -911,8 +981,10 @@ func TestEveryIDThatAPageSendsIsInTheProof(t *testing.T) { // ORG-AC9
 			}
 		}
 	}
-	if len(found) < 2 {
-		t.Errorf("the pages send the ids of %v alone, so this tests little", found)
+	for _, kind := range []string{"form", "held", "message"} { // in a box that nobody ticked, in a link, in a list
+		if !found[kind] {
+			t.Errorf("no page sends the id of a %s, only of %v, so this tests little", kind, found)
+		}
 	}
 }
 
@@ -941,13 +1013,10 @@ func asksForAsMuch(t *testing.T, share string) {
 	type asked struct{ own, main, other int }
 	compared, most := 0, asked{}
 	for _, name := range w.everyRoute() {
-		if shareOf(name) != share {
-			continue
-		}
 		method, _, _ := strings.Cut(name, " ")
 		for _, c := range callsOfRoute(name) {
 			kinds := c.kinds()
-			if len(kinds) == 0 {
+			if len(kinds) == 0 || shareOf(name, c) != share {
 				continue
 			}
 			count := func(whose string) (n asked) {

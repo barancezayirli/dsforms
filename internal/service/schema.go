@@ -3,7 +3,6 @@ package service
 import (
 	"database/sql"
 	"fmt"
-	"maps"
 	"slices"
 	"strings"
 
@@ -385,13 +384,13 @@ func makeAsWritten(tx *sql.Tx, kind string, wanted []string) (others []string, e
 	for _, makes := range wanted {
 		words := strings.Fields(makes)
 		name := words[slices.Index(words, strings.ToUpper(kind))+1]
-		text, there := has[name]
+		old, there := has[name]
 		delete(has, name)
-		if text == makes {
+		if old.text == makes {
 			continue
 		}
 		if there {
-			if _, err := tx.Exec("DROP " + kind + " " + quoted(name)); err != nil {
+			if _, err := tx.Exec("DROP " + kind + " " + quoted(old.name)); err != nil {
 				return nil, err
 			}
 		}
@@ -399,26 +398,35 @@ func makeAsWritten(tx *sql.Tx, kind string, wanted []string) (others []string, e
 			return nil, err
 		}
 	}
-	return slices.Collect(maps.Keys(has)), nil
+	for _, one := range has {
+		others = append(others, one.name)
+	}
+	return others, nil
 }
 
 // quoted is a name in quotes as SQL writes one: it is what the database says it is.
 func quoted(name string) string { return `"` + strings.ReplaceAll(name, `"`, `""`) + `"` }
 
-// definitionsOf is the text of everything of a kind that was made by one, by its name.
-func definitionsOf(tx *sql.Tx, kind string) (map[string]string, error) {
-	rows, err := tx.Query("SELECT name, sql FROM sqlite_master WHERE type = ? AND sql IS NOT NULL", kind)
+// definition is one thing of a schema: its name as it is stored, and the text it was made by.
+type definition struct{ name, text string }
+
+// definitionsOf is everything of a kind that was made by a text, by its name in small
+// letters: SQLite takes a name in capitals for the same one. Its lower() folds what it
+// does there, A to Z. Those of this version are written in small letters.
+func definitionsOf(tx *sql.Tx, kind string) (map[string]definition, error) {
+	rows, err := tx.Query("SELECT lower(name), name, sql FROM sqlite_master WHERE type = ? AND sql IS NOT NULL", kind)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	all := map[string]string{}
+	all := map[string]definition{}
 	for rows.Next() {
-		var name, text string
-		if err := rows.Scan(&name, &text); err != nil {
+		var key string
+		var one definition
+		if err := rows.Scan(&key, &one.name, &one.text); err != nil {
 			return nil, err
 		}
-		all[name] = text
+		all[key] = one
 	}
 	return all, rows.Err()
 }

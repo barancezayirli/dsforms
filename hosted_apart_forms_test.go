@@ -93,7 +93,7 @@ func TestAMessageUnderAnotherFormIsNoneThatEverWas(t *testing.T) { // ORG-AC9, G
 					t.Errorf("%s, %s, answers for a message of the form as for one of another, so this tests nothing of it", name, way)
 				}
 				if theirs.inOwn {
-					t.Errorf("GRD-AC20 %s changed what is of another form:\n%s", name, theirs.gone)
+					t.Errorf("GRD-AC20 %s changed what is of another form:\n%s", name, theirs.rows)
 				}
 			}
 		}

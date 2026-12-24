@@ -306,19 +306,53 @@ func (s *Accounts) DeleteAPIToken(userID, id string) (bool, error) {
 	return n > 0, nil
 }
 
-// recordUse writes down a use of a token. at is asked for its time once the turn
-// to write is there. A newer use that is already written down stays.
+// recordUses writes down the uses of many tokens in one write. uses is asked for them once the
+// turn to write is there. A token whose use is refused is left as it was, the log has it,
+// and the others are written. Where the write fails as a whole what it had goes with the next
+// one (underway.Gathered).
+func (s *Accounts) recordUses(uses func() map[string]time.Time) {
+	var all map[string]time.Time
+	err := func() error {
+		tx, err := s.conn().Begin()
+		if err != nil {
+			return fmt.Errorf("begin: %w", err)
+		}
+		defer tx.Rollback() //nolint:errcheck // no-op once Commit succeeds
+		all = uses()
+		for id, at := range all {
+			if _, err := tx.Exec("SAVEPOINT one_use"); err != nil {
+				return err
+			}
+			if err := recordUse(tx, id, at); err != nil {
+				log.Printf("recording the last use of token %s: %v", id, err)
+				delete(all, id)
+				if _, err := tx.Exec("ROLLBACK TO one_use"); err != nil {
+					return err
+				}
+			}
+			if _, err := tx.Exec("RELEASE one_use"); err != nil {
+				return err
+			}
+		}
+		if err := tx.Commit(); err != nil {
+			return fmt.Errorf("commit: %w", err)
+		}
+		return nil
+	}()
+	if err != nil {
+		log.Printf("recording the last use of %d tokens: %v", len(uses()), err)
+		return
+	}
+	clear(all)
+}
+
+// recordUse writes down a use of a token. A newer use that is already written down stays.
 //
 // An OAuth access token also stamps its grant. The token itself rotates out
 // within the hour, taking its own last_used_at with it; the grant is what the
 // operator looks at to tell a connection in use from a forgotten one.
-func (s *Accounts) recordUse(id string, at func() time.Time) error {
-	tx, err := s.conn().Begin()
-	if err != nil {
-		return fmt.Errorf("touch api token: begin: %w", err)
-	}
-	defer tx.Rollback() //nolint:errcheck // no-op once Commit succeeds
-	now := dbconn.Timestamp(at())
+func recordUse(tx dbconn.ExecQuerier, id string, at time.Time) error {
+	now := dbconn.Timestamp(at)
 	if _, err := tx.Exec("UPDATE api_tokens SET last_used_at = ? WHERE id = ? AND last_used_at < ?", now, id, now); err != nil {
 		return fmt.Errorf("touch api token: %w", err)
 	}
@@ -329,20 +363,13 @@ func (s *Accounts) recordUse(id string, at func() time.Time) error {
 	); err != nil {
 		return fmt.Errorf("touch api token grant: %w", err)
 	}
-	if err := tx.Commit(); err != nil {
-		return fmt.Errorf("touch api token: commit: %w", err)
-	}
 	return nil
 }
 
 // TouchAPITokenLater records that a token was just used, without holding up the
-// request: it was already authenticated, so a failure is a log line. At most one
-// such write waits for each token, and it records the last use there was when its
-// turn comes. A stop waits for it.
+// request: it was already authenticated, so a failure is a log line. One write
+// has all tokens that were used meanwhile, and records the last use there was of
+// each when its turn comes. A stop waits for it.
 func (s *Accounts) TouchAPITokenLater(id string) {
-	s.uses.Later(s.Work, "token use", id, time.Now(), nil, func(at func() time.Time) {
-		if err := s.recordUse(id, at); err != nil {
-			log.Printf("recording the last use of token %s: %v", id, err)
-		}
-	})
+	s.uses.Later(s.Work, "token use", id, time.Now(), s.recordUses)
 }

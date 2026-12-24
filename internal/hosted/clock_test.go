@@ -13,6 +13,7 @@ import (
 	"github.com/barancezayirli/formward/internal/plan"
 	"github.com/barancezayirli/formward/internal/service"
 	"github.com/barancezayirli/formward/internal/store"
+	"github.com/barancezayirli/formward/testdata/upgrade/support"
 )
 
 // The clock of a computer can be wrong for a while: far ahead, everything looks old. What
@@ -21,6 +22,7 @@ import (
 // roundAt writes when the last round was, as a program with another clock did.
 func (f *folder) roundAt(at time.Time) {
 	f.t.Helper()
+	at = at.Truncate(time.Second) // as it is kept
 	f.sql(-1, "DELETE FROM rounds")
 	f.by(func(m *service.Main) error { return m.RoundDone(at) })
 	f.roundWas("as it begins", at)
@@ -132,29 +134,25 @@ func TestAClockAYearAhead(t *testing.T) { // ORG-AC23, ORG-AC27, E11
 
 		wrong = 365 * day
 		r := starts()
-		time.Sleep(time.Hour)
-		synctest.Wait()
+		support.Passes(time.Hour)
 		f.is("ORG-AC23 after a start by a clock a year ahead there is", f.where(0), there)
 		r.stops()
 
 		wrong = 0
 		r = starts()
-		time.Sleep(time.Minute)
-		synctest.Wait()
+		support.Passes(time.Minute)
 		if last := f.lastRound(); last.After(f.now()) || f.now().Sub(last) > 5*time.Minute {
 			t.Errorf("E11 it is %v, and the last round was at %v, want one as the clock was put right", f.now(), last)
 		}
 		f.is("ORG-AC23 with the clock put right there is", f.where(0), there)
 		for n := range 2 { // each night has its round, though the wrong date was later than all of them
-			time.Sleep(day)
-			synctest.Wait()
+			support.Passes(day)
 			if last := f.lastRound(); last.After(f.now()) || f.now().Sub(last) > day {
 				t.Errorf("ORG-AC27 %d days later the last round was at %v, want last night", n+1, last)
 			}
 		}
 		f.is("ORG-AC23 two days later there is", f.where(0), there)
-		time.Sleep(day)
-		synctest.Wait()
+		support.Passes(day)
 		f.is("ORG-AC23 a month after they came there is", f.where(0), "h1 held")
 		r.stops()
 	})
@@ -181,8 +179,7 @@ func TestADateInTheFutureMakesTheRoundDue(t *testing.T) { // ORG-AC27, E11
 				f.roundAt(began.Add(tc.last))
 				r := f.starts(setup{polls: day})
 				r.Start()
-				time.Sleep(time.Minute)
-				synctest.Wait()
+				support.Passes(time.Minute)
 				want := began.Add(tc.last)
 				if got := f.lastRound(); tc.due && (got.Before(began) || got.After(f.now())) || !tc.due && !got.Equal(want) {
 					t.Errorf("E11 a minute after a start at %v the last round was at %v, want that one is due: %v", began, got, tc.due)
@@ -212,8 +209,7 @@ func TestTheRoundIsAtHalfPastThreeInUTCWhereverTheServerStands(t *testing.T) { /
 				return nil
 			}}}})
 			r.Start()
-			time.Sleep(2 * day)
-			synctest.Wait()
+			support.Passes(2 * day)
 			if got := strings.Join(got, ", "); got != "2 03:30, 3 03:30" {
 				t.Errorf("ORG-AC27 at a server %d hours from UTC the rounds were at %q, want each day at 03:30 UTC", hours, got)
 			}
@@ -238,7 +234,7 @@ func TestAStartShortlyBeforeTheNightIsNotASecondLook(t *testing.T) { // ORG-AC23
 		r.Start()
 		is := func(when, want string) {
 			t.Helper()
-			synctest.Wait()
+			support.Passes(time.Second)
 			f.is("ORG-AC23 "+when+" there is", f.where(0), want)
 		}
 		time.Sleep(time.Minute)

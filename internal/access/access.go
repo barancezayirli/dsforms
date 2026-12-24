@@ -30,11 +30,13 @@ type Accounts struct {
 	shared       bool
 	organization *string
 
-	uses *underway.Latest[time.Time] // of each token, waiting to be written
+	uses *underway.Gathered[string, time.Time] // of each token, waiting to be written
 }
 
 // In is the people of a database that Migrate has brought up to date.
-func In(db *sql.DB) *Accounts { return &Accounts{db: db, uses: &underway.Latest[time.Time]{}} }
+func In(db *sql.DB) *Accounts {
+	return &Accounts{db: db, uses: &underway.Gathered[string, time.Time]{}}
+}
 
 // conn is what the queries of this package go through.
 func (s *Accounts) conn() *dbconn.DB { return dbconn.Queued(s.db) }

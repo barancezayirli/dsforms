@@ -44,14 +44,18 @@ var troubles = map[string]struct {
 		now := w.clock.Load()
 		go func() {
 			defer close(closed)
-			for !over(began) && !t.Failed() {
+			for !isOver(began) && !t.Failed() {
 				asksToClose(w) // which waits for the end of it, once it has begun
 			}
 		}()
 		support.Within(t, support.Hangs, began, "the closing")
 		w.clock.Store(now)
 		w.held = map[string]int{"": 1, "email": 1} // the closing, and what it waits for
-		return func() { w.held = nil; close(letGo); <-closed }
+		return func() {
+			w.held = nil
+			close(letGo)
+			support.Within(t, support.Hangs, closed, "the end of the closing")
+		}
 	}},
 	"it is being put back": {false, true, 0, func(t *testing.T, w *twins) func() {
 		p, backups := w.hosted.beside()
@@ -81,7 +85,7 @@ var troubles = map[string]struct {
 		}()
 		return func() {
 			close(ended)
-			if err := <-done; err != nil {
+			if err := support.Within(t, support.Hangs, done, "the end of the restore"); err != nil {
 				t.Errorf("the restore: %v", err)
 			}
 		}
@@ -109,7 +113,7 @@ func asksToClose(w *twins) {
 	w.orgs.CloseIdle()
 }
 
-func over(done <-chan struct{}) bool {
+func isOver(done <-chan struct{}) bool {
 	select {
 	case <-done:
 		return true
@@ -143,8 +147,9 @@ func spoiled(t *testing.T, w *twins, how string) (mended func()) {
 	}
 }
 
-// ofAVisitor is how often one computer has sent something, which goes up here from time to time.
-var ofAVisitor = regexp.MustCompile(`<span class="muted nowrap">\d+</span>`)
+// goesOn is what a page says otherwise a while later: how often one computer has sent something,
+// the part of the day, and how long ago something was.
+var goesOn = regexp.MustCompile(`<span class="muted nowrap">\d+</span>|Good (morning|afternoon|evening)|\b(just now|\d+[mhd])\b`)
 
 // TestOneNoticesNothingOfTheTroubleOfAnother: every page, form, visitor and agent of the first
 // is answered to the byte as before, whatever is wrong with the other one.
@@ -198,7 +203,7 @@ func TestOneNoticesNothingOfTheTroubleOfAnother(t *testing.T) { // ORG-AC9, ORG-
 				ada := func() map[string]outcome {
 					all := map[string]outcome{}
 					each(rootOf(w.acme), -1, func(name string, a answer) {
-						a.body = ofAVisitor.ReplaceAllString(a.body, "")
+						a.body = goesOn.ReplaceAllString(a.body, "")
 						all[name] = outcome{answer: withOpenCookies(a)}
 						back()
 					})
@@ -265,7 +270,7 @@ func TestOneNoticesNothingOfTheTroubleOfAnother(t *testing.T) { // ORG-AC9, ORG-
 				}
 				end()
 				if trouble.waits {
-					must(t, <-answers, http.StatusOK)
+					must(t, support.Within(t, support.Hangs, answers, "the page that waited for the closing"), http.StatusOK)
 				}
 				must(t, ben.get(ben.root+"/admin/forms/zz-box-f"), http.StatusOK)
 				if len(names) < 20/parts {

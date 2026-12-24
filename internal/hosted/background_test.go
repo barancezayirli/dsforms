@@ -1,6 +1,7 @@
 package hosted_test
 
 import (
+	"bytes"
 	"context"
 	"database/sql"
 	"errors"
@@ -487,6 +488,7 @@ type setup struct {
 	clock   func() time.Time // nil is the folder's
 	polls   time.Duration    // how often a sender asks its queue by itself, 0 is as usual
 	still   bool             // no sender asks its queue by itself, not even at first
+	behind  int              // places of the work behind, as orgs.Limits.Behind
 }
 
 // starts is a start of the program. Nothing goes on by itself until the test says Start.
@@ -517,7 +519,7 @@ func (f *folder) starts(s setup) *running {
 	if s.open == 0 {
 		s.open = 10
 	}
-	r.orgs = orgs.New(orgs.Options{Dir: f.dir, Limits: orgs.Limits{Open: s.open, Idle: 10 * time.Minute, Connections: 2}, Now: s.clock, Work: r.work,
+	r.orgs = orgs.New(orgs.Options{Dir: f.dir, Limits: orgs.Limits{Open: s.open, Idle: 10 * time.Minute, Connections: 2, Behind: s.behind}, Now: s.clock, Work: r.work,
 		IDs: func() ([]string, error) {
 			all, err := r.base.Organizations()
 			var ids []string
@@ -662,5 +664,23 @@ func (f *folder) roundWas(what string, want time.Time) {
 	f.t.Helper()
 	if got := f.lastRound(); !got.Equal(want) {
 		f.t.Errorf("%s the last whole round was at %v, want %v", what, got, want)
+	}
+}
+
+// TestNothingWaitsOnATestsClockButItsHelper: a test that counts too early fails once in a hundred runs.
+func TestNothingWaitsOnATestsClockButItsHelper(t *testing.T) { // T15, review I1
+	t.Parallel()
+	all, err := filepath.Glob("*_test.go")
+	if err != nil || len(all) < 10 {
+		t.Fatalf("%d test files, %v", len(all), err)
+	}
+	for _, name := range all {
+		text, err := os.ReadFile(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if n := bytes.Count(text, []byte("synctest.Wait"+"()")); n > 0 {
+			t.Errorf("%s waits on a test's clock %d times by itself: support.Passes also lets SQLite have its lock", name, n)
+		}
 	}
 }

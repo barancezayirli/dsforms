@@ -91,3 +91,5 @@
 - 2026-12-24 02:25 The lead's gate on T13's merge (5cc04429) failed no test, but six new ones take too long alone; they are being made quick on fix/restore-tests. A builder's gate now goes on past the test check (`--every`), so that such a test is seen before the merge.
 - 2026-12-24 03:06 T14 done: gates passed at 9db8c776
 - 2026-12-24 03:10 T13 done: gates passed at 43ae339c (saved pass 34273e7f, docs checked)
+- 2026-12-24 09:28 T15's first half merged: the proof that two organizations never meet, over every route, every tool and all that is sent by itself. The proof, its review and the lead's reading found no way across. The review: nothing critical, 3 important, 4 minor, and five rules that no test held, all built, tests first; a start now knows a rule of its schema in whatever letters its name is written. Gates 6 of 6 at 25329092
+- 2026-12-24 09:28 The gates time long tests eight at a time (fix/slow-together): one within the limit beside seven others is within it alone, with nothing taken off for a busy computer; the rest are timed alone as before

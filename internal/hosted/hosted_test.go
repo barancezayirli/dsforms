@@ -703,8 +703,7 @@ func TestWhatIsKeptOfSomebodyEnds(t *testing.T) { // ORG-AC7
 		}
 		const days = 3 * 24 * time.Hour
 		p.later(days)
-		time.Sleep(days)
-		synctest.Wait()
+		support.Passes(days)
 		for where, n := range p.counts() {
 			if n > 0 {
 				t.Errorf("ORG-AC7 three days later %d are still kept in %s", n, where)
@@ -800,8 +799,7 @@ func TestACountIsKeptForAsLongAsItLasts(t *testing.T) { // ORG-AC7
 		p := open(t)
 		pass := func(d time.Duration) {
 			p.later(d)
-			time.Sleep(d)
-			synctest.Wait()
+			support.Passes(d)
 		}
 		for range 3 {
 			p.says("POST", "/signup", signingUp(), 302, "")
@@ -821,7 +819,7 @@ func TestWhatWaitedIsSweptEachHour(t *testing.T) { // ORG-AC1
 		p := open(t)
 		p.says("POST", "/signup", signingUp(), 302, "")
 		accounts := func() (n int) {
-			synctest.Wait()
+			support.Passes(time.Second)
 			if err := p.main.DB().QueryRow("SELECT count(*) FROM users").Scan(&n); err != nil {
 				t.Fatal(err)
 			}

@@ -20,6 +20,7 @@ import (
 	"github.com/barancezayirli/formward/internal/screen"
 	"github.com/barancezayirli/formward/internal/service"
 	"github.com/barancezayirli/formward/internal/store"
+	"github.com/barancezayirli/formward/testdata/upgrade/support"
 	"github.com/go-chi/chi/v5"
 )
 
@@ -103,12 +104,6 @@ func byTheClock(t *testing.T, n int, do func(t *testing.T, f *folder)) {
 	})
 }
 
-// passes lets time go by, with all that is done in it.
-func passes(d time.Duration) {
-	time.Sleep(d)
-	synctest.Wait()
-}
-
 // TestWhatAPlanWithoutEmailsSends, of one of each: a new message, one after "Not spam", one let
 // in; a sign-up, one let in; and an email to the two on the waitlist. A chat is told of all
 // three messages whatever the plan. What was left out is not sent when emails are back, but for
@@ -137,18 +132,18 @@ func TestWhatAPlanWithoutEmailsSends(t *testing.T) { // ORG-AC25, ORG-R16
 				r.meets(0, "/w/w0", url.Values{"email": {"zz-new@example.org"}})
 				r.meets(0, "/picked", url.Values{"do": {"restore"}, "ids": {"h1"}})
 				r.writesTo(0)
-				passes(time.Hour)
+				support.Passes(time.Hour)
 				f.is("ORG-AC25 "+name+" there went out", f.went(), tc.now)
 				r.Round(context.Background())
-				passes(time.Hour)
+				support.Passes(time.Hour)
 				f.is("ORG-AC25 "+name+", after the round, there went out", f.went(), tc.now)
 
 				f.excepts(0, plan.Change{Messages: number(9)})
 				r.LookAtChanges(context.Background())
 				r.SendMail(context.Background())
-				passes(day)
+				support.Passes(day)
 				r.Round(context.Background())
-				passes(time.Hour)
+				support.Passes(time.Hour)
 				f.is("ORG-AC25 "+name+", with emails back, there went out", f.went(), tc.later)
 				r.stops()
 			})
@@ -181,13 +176,13 @@ func TestWhereThePlanCanNotBeReadAnEmailStaysOwed(t *testing.T) { // ORG-AC25, O
 				r := f.starts(setup{})
 				f.sql(-1, "ALTER TABLE exceptions RENAME TO away")
 				tc.does(r)
-				passes(time.Hour)
+				support.Passes(time.Hour)
 				f.is("E15 "+name+", with a plan that can't be read: there went out", f.went(), tc.now)
 				f.sql(-1, "ALTER TABLE away RENAME TO exceptions")
 				r.SendMail(context.Background())
-				passes(day)
+				support.Passes(day)
 				r.Round(context.Background())
-				passes(time.Hour)
+				support.Passes(time.Hour)
 				f.is("E15 "+name+", once it can be read: there went out", f.went(), tc.later)
 				r.stops()
 			})
@@ -214,7 +209,7 @@ func TestAnEmailToAWaitlistStopsWithEmailsAndGoesOnWithThem(t *testing.T) { // O
 		at   time.Time // a moment after that
 	}{
 		"a change of the plan": {last: night.AddDate(1, 0, 0), back: func(f *folder) {
-			passes(3 * day)
+			support.Passes(3 * day)
 			f.by(func(m *service.Main) error { return m.EndException(f.ids[0]) })
 		}, at: night.Add(3*day + 7*time.Hour + 2*time.Minute)},
 		"the end of an exception": {last: night, back: func(*folder) {}, at: time.Date(2027, time.March, 16, 0, 2, 0, 0, time.UTC)},
@@ -235,7 +230,7 @@ func TestAnEmailToAWaitlistStopsWithEmailsAndGoesOnWithThem(t *testing.T) { // O
 				})
 				r := f.starts(setup{clock: time.Now, atOnce: 1})
 				r.Start()
-				passes(time.Hour)
+				support.Passes(time.Hour)
 				if len(f.asTold()) != 2 {
 					t.Errorf("ORG-AC25 while emails are off these had it: %q, want the two from before", f.asTold())
 				}
@@ -245,7 +240,7 @@ func TestAnEmailToAWaitlistStopsWithEmailsAndGoesOnWithThem(t *testing.T) { // O
 				if len(f.asTold()) != 2 {
 					t.Errorf("ORG-AC25 before emails were back these had it: %q", f.asTold())
 				}
-				passes(time.Until(tc.at))
+				support.Passes(time.Until(tc.at))
 				f.hasTold("ORG-AC25 within minutes of emails being back", newsOf(0, five)...)
 				f.is("ORG-AC25 then noted is", f.noted(), "")
 				r.stops()
@@ -281,7 +276,7 @@ func TestThoseWithoutEmailsHoldUpNoOther(t *testing.T) { // ORG-AC25, ORG-AC30, 
 		})
 		r := f.starts(setup{clock: time.Now, open: open, atOnce: 1})
 		r.Start()
-		passes(10 * time.Minute)
+		support.Passes(10 * time.Minute)
 		for n := range without + 1 {
 			want := map[bool]int{true: 0, false: 1}[n < never]
 			if n == without {
@@ -314,7 +309,7 @@ func TestAPlanThatCanNotBeReadIsSaidOnce(t *testing.T) { // ORG-AC25, E15
 					if visited {
 						r.must(r.orgs.Use(context.Background(), f.ids[0], func(*orgs.Org) error { return nil }))
 					}
-					passes(time.Minute)
+					support.Passes(time.Minute)
 				}
 			}
 			// away has twenty minutes pass in which no plan can be read, and is what the log says of them.

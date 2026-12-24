@@ -386,6 +386,36 @@ func TestTheMembersAndTheirInvites(t *testing.T) { // ORG-AC10 to ORG-AC15
 	o.then(o.at("/members"), nil, 200, "The email to lee@people.example could not be sent.")
 }
 
+// TestAnEmailThatWasNotSentIsSaidWhereItWasWritten: two organizations invite one address, and
+// the email of one of them can't be sent. The page of the other one says nothing of it.
+func TestAnEmailThatWasNotSentIsSaidWhereItWasWritten(t *testing.T) { // ORG-AC9, ORG-AC11
+	t.Parallel()
+	for what, fails := range map[string]int{"the first": 0, "the second": 1} {
+		t.Run(what, func(t *testing.T) {
+			t.Parallel()
+			o := newTeam(t)
+			omar := o.account("omar@people.example")
+			other, err := o.main.CreateOrganization("Other", omar.ID)
+			o.must(err)
+			_, invite, err := o.main.CreateInvite(service.Invite{Organization: other.ID, Email: o.ada.Username, Role: service.Admin, By: omar.ID, Until: o.now().Add(time.Hour)})
+			o.must(err)
+			_, err = o.main.JoinInvited(invite.ID, o.ada.ID)
+			o.must(err)
+			both := []string{o.id, other.ID}
+			for i, id := range both {
+				o.id, o.mail.refuses = id, i == fails
+				o.then(o.at("/members/invite"), url.Values{"email": {"kim@people.example"}, "role": {"member"}}, 303)
+			}
+			for i, id := range both {
+				o.id = id
+				if _, page := o.ask("GET", o.at("/members"), nil); strings.Contains(page, "could not be sent") != (i == fails) {
+					t.Errorf("ORG-AC9 number %d is told of an email that could not be sent: %v, want it of number %d alone", i, i != fails, fails)
+				}
+			}
+		})
+	}
+}
+
 func TestAnInviteOfSomebodyNew(t *testing.T) { // ORG-AC10, ORG-AC11
 	t.Parallel()
 	o := newTeam(t)
