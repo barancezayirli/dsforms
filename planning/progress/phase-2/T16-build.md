@@ -13,6 +13,11 @@
   since a link would make it a guide of an install.
 - The Go tests of the pages read `<wbr>` as nothing, as visit_test.go did already.
 - Red at 8922ff4e, green on `every-service-page.spec.ts service-ways.spec.ts`; `hosted_asked_test.go` holds who is asked.
-- Gate at 2d6f255a: 2 to 6 ok, test-check waits for the test author; no test slow alone (load 77 to 114).
-- T2-same 4bc36a6..HEAD: 1505 answers, 3 not the same, each /static/parts.css: the three width rules above. No page of an
-  install differs: it asks neither "new token" nor "consent" with the "Which forms" mistake.
+- Fix round: a request with `ask` never writes (`Organization.ask`); leaving where one is not is answered at the door
+  (hosted.go) as leaving is; `page-head` takes `Whole`; a choice in a list fills its line on a phone (parts.css);
+  `.field-beside` keeps a key and its value side by side (inbox.css).
+- feature/phase-2 is merged, without conflicts. No gate here: the lead runs one for all that is merged.
+- Red on the feature branch itself: `TestNothingWaitsOnATestsClockButItsHelper` (two `synctest.Wait()` in
+  limit_again_test.go).
+- After the merge: e2e of the three specs 76 passed; T2-same 4bc36a6..HEAD 1505 answers, 6 not the same, only
+  /static/parts.css and /static/inbox.css (the width rules).
