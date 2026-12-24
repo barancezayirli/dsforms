@@ -2,7 +2,6 @@ package cli
 
 import (
 	"fmt"
-	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -164,25 +163,9 @@ func validateFormIDs(s *store.Store, raw string) ([]string, error) {
 	if err != nil {
 		return nil, fmt.Errorf("reading forms: %w", err)
 	}
-	known := make(map[string]bool, len(forms))
-	for _, f := range forms {
-		known[f.ID] = true
-	}
-
-	var out, unknown []string
-	for _, id := range strings.Split(raw, ",") {
-		switch id = strings.TrimSpace(id); {
-		case id == "":
-		case known[id]:
-			if !slices.Contains(out, id) {
-				out = append(out, id)
-			}
-		default:
-			unknown = append(unknown, id)
-		}
-	}
-	if len(unknown) > 0 {
-		return nil, fmt.Errorf("no form with id %s", strings.Join(unknown, ", "))
+	out, err := store.ChosenForms(forms, strings.Split(raw, ","))
+	if err != nil {
+		return nil, err
 	}
 	if len(out) == 0 {
 		return nil, fmt.Errorf("no form ids given; omit the argument for a token that reaches every form")

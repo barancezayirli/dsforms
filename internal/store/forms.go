@@ -235,3 +235,28 @@ func mailbox(typed string) string {
 	}
 	return address
 }
+
+// ChosenForms is the forms of those there are that ids name, each once, for what is to be
+// limited to them. An id that names none is refused, never dropped: whoever chose would get
+// less than they asked for, or nothing at all. None named is no mistake here.
+func ChosenForms(forms []FormSummary, ids []string) (chosen []string, err error) {
+	known := make(map[string]bool, len(forms))
+	for _, f := range forms {
+		known[f.ID] = true
+	}
+	chosen = make([]string, 0, len(ids))
+	var unknown []string
+	for _, id := range ids {
+		switch id = strings.TrimSpace(id); {
+		case id == "":
+		case !known[id]:
+			unknown = append(unknown, id)
+		case !slices.Contains(chosen, id):
+			chosen = append(chosen, id)
+		}
+	}
+	if len(unknown) > 0 {
+		return nil, fmt.Errorf("no form with id %s", strings.Join(unknown, ", "))
+	}
+	return chosen, nil
+}
