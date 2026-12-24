@@ -158,6 +158,30 @@ func TestAPlanThatCanNotBeReadWhileNoticesGoOut(t *testing.T) { // ORG-R16, ORG-
 	}
 }
 
+// TestALookThatCouldNotTellOfAllGoesOnWithIt: the plan can't be read from the first message on,
+// and nobody signed up, so that nothing else fails. The next look tells of the rest.
+func TestALookThatCouldNotTellOfAllGoesOnWithIt(t *testing.T) { // ORG-AC20, E15
+	t.Parallel()
+	f := waiting(t, "m1", "m2")
+	f.allows(0, 9)
+	broken := false
+	f.answers(func(string) error {
+		if !broken {
+			broken = true
+			f.sql(-1, "ALTER TABLE exceptions RENAME TO away")
+		}
+		return nil
+	})
+	r := f.starts(setup{})
+	r.looks()
+	if told := f.asTold(); !broken || slices.ContainsFunc(told, func(line string) bool { return strings.HasSuffix(line, " m2") }) {
+		t.Fatalf("with a plan that can't be read after m1 these were told: %q", told)
+	}
+	f.sql(-1, "ALTER TABLE away RENAME TO exceptions")
+	r.looks()
+	f.hasTold("ORG-AC20 after another look", both(0, "m1", "m2")...)
+}
+
 // TestRoomThatComesDuringTheRoundSavesWhatIsOver: the plan is made larger at one of its steps,
 // each in its turn. The round reads it once more right before it deletes, so whoever had more
 // room by then loses nothing.

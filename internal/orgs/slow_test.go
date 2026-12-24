@@ -325,3 +325,23 @@ func TestOneThatIsOpenedAsTheEndComes(t *testing.T) { // ORG-AC30, E13
 	w.isOpen("after the end", 0)
 	w.allClosed("after the end")
 }
+
+// TestOneThatFailsToOpenAsTheEndComes: whoever asked for it is told so, and waits for nothing.
+func TestOneThatFailsToOpenAsTheEndComes(t *testing.T) { // ORG-AC30, E3, E13
+	t.Parallel()
+	opening, broken := newGate(), errors.New("zz-broken")
+	w := newWorld(t, func(o *orgs.Options) {
+		o.Ready = func(*orgs.Org) error { opening.wait(); return broken }
+	}, "acme")
+	defer opening.letGo()
+	asked := begin(func() error {
+		return w.Use(context.Background(), "acme", func(*orgs.Org) error { return nil })
+	})
+	happens(t, "the opening to begin", opening.came)
+	w.must(ends(t, "the end, while one is being opened,", begin(w.Close)))
+	opening.letGo()
+	if err := ends(t, "whoever asked for the one that failed", asked); !errors.Is(err, broken) {
+		t.Errorf("E3 it is told %v, want why it could not be opened", err)
+	}
+	w.allClosed("after the end")
+}

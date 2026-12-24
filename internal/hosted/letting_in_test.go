@@ -440,4 +440,31 @@ func TestWithoutAMailServerTheChatIsTold(t *testing.T) { // ORG-AC20
 	r.looks()
 	f.is("ORG-AC20 there is", f.where(0), "m1 in, s1 in")
 	f.hasTold("ORG-AC20 without a mail server", byChat(0, "m1")...)
+	r.stops()
+
+	// With one again nothing of then is sent.
+	f.later(night.Add(day))
+	r = f.starts(setup{})
+	r.round()
+	f.hasTold("ORG-AC20 a night later, with a mail server,", byChat(0, "m1")...)
+}
+
+// TestAMessageThatIsDeletedMeanwhileIsNoTrouble to the rest: the first notice of another is under
+// way as it goes.
+func TestAMessageThatIsDeletedMeanwhileIsNoTrouble(t *testing.T) { // ORG-AC20
+	t.Parallel()
+	f := waiting(t, "m1", "m2", "m3", "s1")
+	f.allows(0, 9)
+	gone := false
+	f.answers(func(string) error {
+		if !gone {
+			gone = true
+			f.sql(0, "DELETE FROM submissions WHERE id = 'm2'")
+		}
+		return nil
+	})
+	r := f.starts(setup{})
+	r.looks()
+	f.hasTold("ORG-AC20 with m2 deleted", append(both(0, "m1", "m3"), welcomed("s1")...)...)
+	f.is("ORG-AC20 then still to be looked at are", f.list(-1, "SELECT count(*) FROM to_look_at"), "0")
 }

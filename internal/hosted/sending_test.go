@@ -138,38 +138,40 @@ func (unsure) Error() string       { return "zz-no answer" }
 func (unsure) Unconfirmed() string { return "zz" }
 
 // TestANoticeThatMayHaveArrivedIsNotSentAgain, not by a round, and not when the message is
-// marked as spam and given back.
+// marked as spam and given back. That holds also for one that a stop cut off so late.
 func TestANoticeThatMayHaveArrivedIsNotSentAgain(t *testing.T) { // ORG-AC20, ORG-R13
 	if !ownprocess.Is(t) { // it reads the log
 		return
 	}
-	for _, who := range []string{look, round, byHand, install} {
-		f, want := oneWaits(t, who)
-		handed := map[string]int{}
-		f.answers(func(line string) error {
-			handed[line]++
-			return fmt.Errorf("zz: %w", unsure{})
-		})
-		r := f.starts(setup{})
-		said := ownprocess.Logged(func() { r.sendsBy(who) })
-		if who == round && !strings.Contains(said, fmt.Sprintf("sent 0, to be tried again 0, given up 0, unsure %d", len(want))) {
-			t.Errorf("the line of the night doesn't say that %d are unsure:\n%s", len(want), said)
-		}
-		for n := range 2 {
-			f.later(night.Add(time.Duration(n+1) * day))
-			if who != install {
-				r.round()
+	for _, err := range []error{unsure{}, errors.Join(context.Canceled, unsure{})} {
+		for _, who := range []string{look, round, byHand, install} {
+			f, want := oneWaits(t, who)
+			handed := map[string]int{}
+			f.answers(func(line string) error {
+				handed[line]++
+				return fmt.Errorf("zz: %w", err)
+			})
+			r := f.starts(setup{})
+			said := ownprocess.Logged(func() { r.sendsBy(who) })
+			if who == round && !strings.Contains(said, fmt.Sprintf("sent 0, to be tried again 0, given up 0, unsure %d", len(want))) {
+				t.Errorf("the line of the night doesn't say that %d are unsure:\n%s", len(want), said)
 			}
-			r.marks(0, "m1")
-			r.givesBack(0, who == install, "m1")
-			r.settled()
-		}
-		for _, line := range want {
-			if handed[line] != 1 {
-				t.Errorf("ORG-AC20 %s: %q was handed over %d times, and may have arrived the first time; want once", who, line, handed[line])
+			for n := range 2 {
+				f.later(night.Add(time.Duration(n+1) * day))
+				if who != install {
+					r.round()
+				}
+				r.marks(0, "m1")
+				r.givesBack(0, who == install, "m1")
+				r.settled()
 			}
+			for _, line := range want {
+				if handed[line] != 1 {
+					t.Errorf("ORG-AC20 %s: %q was handed over %d times, and may have arrived the first time; want once", who, line, handed[line])
+				}
+			}
+			r.stops()
 		}
-		r.stops()
 	}
 }
 
@@ -374,5 +376,29 @@ func TestTheLogNamesWhoseNoticesAreInTrouble(t *testing.T) { // E14, ORG-AC20
 		r.sendsBy(who)
 		f.hasTold("ORG-AC20 "+who+", once it can be claimed", append(most, byEmail(0, "m1")...)...)
 		r.stops()
+	}
+}
+
+// TestTheLineOfTheNight has how much was done, of all organizations together.
+func TestTheLineOfTheNight(t *testing.T) { // ORG-AC20, ORG-AC23, E14
+	if !ownprocess.Is(t) { // it reads the log
+		return
+	}
+	f := newFolder(t, 2)
+	f.comes(0, 0, night.Add(-day), "m1", "m2", "s1")
+	old := night.AddDate(0, -2, 0)
+	f.comes(1, 0, old, "m-old", "s-old")
+	f.holds(1, old, store.Allow(old, 9, 9, theirDays), "h-old")
+	f.allows(1, 0)
+	f.answers(func(line string) error {
+		if line == byChat(0, "m1")[0] {
+			return errors.New("no answer")
+		}
+		return nil
+	})
+	r := f.starts(setup{})
+	const want = "organizations 2, failed 0, let in 3, deleted 3, sent 4, to be tried again 1, given up 0, unsure 0"
+	if said := ownprocess.Logged(r.round); !strings.Contains(said, want) {
+		t.Errorf("the log says of the night:\n%s\nwant %q", said, want)
 	}
 }
