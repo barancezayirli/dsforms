@@ -326,6 +326,30 @@ func TestEachHasSoManyConnections(t *testing.T) { // ORG-AC30, E12
 	}
 }
 
+// TestOneConnectionIsKept: hundreds are open at once and each connection costs memory (design
+// E12), so the second one is closed as soon as nobody has it.
+func TestOneConnectionIsKept(t *testing.T) { // ORG-AC30, E12
+	t.Parallel()
+	w := newWorld(t, nil, "acme")
+	w.must(w.use("acme", func(o *orgs.Org) error {
+		one, err := o.Store.DB().Conn(context.Background())
+		if err != nil {
+			return err
+		}
+		two, err := o.Store.DB().Conn(context.Background())
+		if err != nil {
+			return errors.Join(err, one.Close())
+		}
+		if err := errors.Join(one.Close(), two.Close()); err != nil {
+			return err
+		}
+		if got := o.Store.DB().Stats().OpenConnections; got != 1 {
+			t.Errorf("E12 with nobody at it the database has %d connections, want the one that is kept", got)
+		}
+		return nil
+	}))
+}
+
 func TestTheUsualNumbers(t *testing.T) { // E12
 	t.Parallel()
 	if want := (orgs.Limits{Open: 500, Most: 1000, Idle: 10 * time.Minute, Connections: 2}); orgs.Usual != want {

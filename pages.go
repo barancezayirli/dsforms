@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"slices"
 	"strconv"
+	"sync"
 	"time"
 
 	"github.com/barancezayirli/formward/internal/handler"
@@ -97,8 +98,10 @@ func asOnTheService(templates map[string]*template.Template) {
 // append it to their asset URLs as ?v=…, which is what makes the long
 // Cache-Control below safe: the URL changes whenever the bytes do, so an
 // upgraded binary is picked up immediately instead of serving a cached
-// stylesheet for the rest of the hour.
-func assetVersion() string {
+// stylesheet for the rest of the hour. The files are in the program, so it is
+// worked out once: the hosted service asks for it with every organization it
+// opens, and each time would read every file into memory again.
+var assetVersion = sync.OnceValue(func() string {
 	h := sha256.New()
 	err := fs.WalkDir(staticFS, "static", func(path string, d fs.DirEntry, err error) error {
 		if err != nil || d.IsDir() {
@@ -119,7 +122,7 @@ func assetVersion() string {
 		return strconv.FormatInt(time.Now().Unix(), 36)
 	}
 	return hex.EncodeToString(h.Sum(nil))[:12]
-}
+})
 
 // staticHandler serves the embedded assets. Cached hard, because every URL
 // carries the content hash from assetVersion. The sheet of the hosted service is not there

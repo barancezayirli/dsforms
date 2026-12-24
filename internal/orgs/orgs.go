@@ -348,6 +348,9 @@ func (a *Orgs) ready(id, path string) (_ *Org, err error) {
 		return nil, err
 	}
 	s.DB().SetMaxOpenConns(a.o.Limits.Connections)
+	// One is kept, and another only for as long as two ask at once: hundreds are open, and
+	// each connection has a memory of its own.
+	s.DB().SetMaxIdleConns(1)
 	org := &Org{ID: id, Store: s, Work: a.o.Work.Part()}
 	s.Work = org.Work
 	ready := false
