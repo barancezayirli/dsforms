@@ -199,7 +199,7 @@ func TestTheBoxOfWhatWaits(t *testing.T) { // ORG-AC20, ORG-R13, ORG-D3, limit.w
 		"one": {
 			days: []store.WaitingDay{day("f", "", "2026-12-20", "2027-01-20", 1)},
 			now:  "2026-12-22T09:00:00Z", months: december,
-			says: []string{`^1 message (?:is waiting|waits)`, `\bJanuary 20\b`}, none: []string{`1 messages`, `\b1 message are\b`},
+			says: []string{`^1 message waits\b`, `\bJanuary 20\b`}, none: []string{`1 messages`, `\b1 message are\b`},
 		},
 		"sign-ups alone": {
 			days: []store.WaitingDay{day("", "w", "2026-12-18", "2027-01-18", 7)},

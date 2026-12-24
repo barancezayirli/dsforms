@@ -484,7 +484,7 @@ func TestAFullOrganizationUsesUpNoInvite(t *testing.T) { // ORG-AC11, ORG-D17
 	o := newTeam(t)
 	o.places(2)
 	for i := range 2 * aDay {
-		o.then(o.at("/members/invite"), url.Values{"email": {fmt.Sprintf("a%d@people.example", i%2)}, "role": {"member"}}, 200, "No place is free")
+		o.then(o.at("/members/invite"), url.Values{"email": {fmt.Sprintf("a%d@people.example", i%2)}, "role": {"member"}}, 200, "You use 2 of 2 users", "Nothing changes for you.")
 	}
 	for i := range aDay {
 		if said := o.a.MayInvite(o.id, o.ada.ID, fmt.Sprintf("a%d@people.example", i)); said != "" {
