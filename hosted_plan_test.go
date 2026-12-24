@@ -335,7 +335,9 @@ func TestWhenWhatWaitsCantBeReadThePageSaysSo(t *testing.T) { // ORG-AC20, ORG-R
 	h := theService(t, withContact)
 	h.puts()
 	mia := h.as(h.mia, h.acme)
-	mia.at("")
+	for _, path := range []string{"", "/forms"} {
+		mia.at(path).saysAll(t, "ORG-AC20", "2 messages and 1 sign-up are waiting")
+	}
 	h.settled()
 	h.in(h.acme, func(s *store.Store) {
 		q := dbfail.Watch(t, s.DB())
