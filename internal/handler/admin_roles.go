@@ -127,11 +127,14 @@ var (
 	notInvited     = refusal{"Nobody was invited.", "invite people"}
 	notTakenOut    = refusal{"Nobody was removed.", "remove people"}
 	notChangedRole = refusal{"Nothing was changed.", "change roles"}
+	notTakenBack   = refusal{"Nothing was changed.", "take back invites"}
 )
 
 // ofPeople is which of those a request asks for.
 func ofPeople(path string) refusal {
 	switch {
+	case strings.Contains(path, "/invites/") && strings.HasSuffix(path, "/back"):
+		return notTakenBack
 	case strings.Contains(path, "/invite"):
 		return notInvited
 	case strings.HasSuffix(path, "/remove"):

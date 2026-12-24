@@ -362,7 +362,7 @@ func (a *Accounts) create(w http.ResponseWriter, r *http.Request, again func(w h
 		return
 	}
 	if errors.Is(err, service.ErrNotOpen) {
-		a.notOpen(w)
+		a.notOpen(w, r)
 		return
 	}
 	if err == nil {

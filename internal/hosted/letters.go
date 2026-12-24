@@ -64,7 +64,7 @@ func (a *Accounts) verifyEmail(link string) email {
 
 func (a *Accounts) accountAlready(to string) email {
 	return written("You have an account already", "You have an account already",
-		"Someone tried to create an account with "+to+". You have one, so nothing changed.", "Sign in", a.at(a.root+"/admin/login"),
+		"Someone tried to use "+to+" for an account. You have one already.", "Sign in", a.at(a.root+"/admin/login"),
 		`You forgot your password? Choose "Forgot your password?" on that page. It was not you? Then do nothing.`)
 }
 

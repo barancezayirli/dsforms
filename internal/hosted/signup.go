@@ -83,7 +83,7 @@ func (a *Accounts) signUpData() handler.SignUpData {
 const signUpAgain = "/signup?again=1"
 
 func (a *Accounts) signUpPage(w http.ResponseWriter, r *http.Request) {
-	if a.closed(w) {
+	if a.closed(w, r) {
 		return
 	}
 	data := a.signUpData()
@@ -99,11 +99,12 @@ const acceptTheTerms = "Accept the terms to go on."
 const couldNotBeSent = " could not be sent. Try again in a moment."
 
 func (a *Accounts) createAccount(w http.ResponseWriter, r *http.Request) {
-	if a.closed(w) {
+	if a.closed(w, r) {
 		return
 	}
 	typed, password := r.PostFormValue("email"), r.PostFormValue("password")
 	data := a.signUpData()
+	data.Again = r.URL.Query().Has("again")
 	data.Email, data.Ticked = typed, r.PostFormValue("terms") != ""
 
 	email, err := service.ReadEmail(typed)

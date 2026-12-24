@@ -315,6 +315,8 @@ func (o *Organization) InviteBack(w http.ResponseWriter, r *http.Request) {
 	switch {
 	case errors.Is(err, service.ErrOwnersInvite):
 		o.back(w, r, o.Root+"/admin/members", "error", ownersOnly(owners))
+	case errors.Is(err, service.ErrMayNotInvite):
+		o.memberByNow(w, r)
 	case err != nil:
 		o.broke(w, err)
 	default:
@@ -347,15 +349,20 @@ func (o *Organization) refusedChange(w http.ResponseWriter, r *http.Request, own
 	case errors.Is(err, service.ErrNotFound):
 		o.NotFound(w, r)
 	case errors.Is(err, service.ErrMayNot):
-		organization, err := o.Main.Organization(o.ID)
-		if err != nil {
-			o.broke(w, err)
-			return
-		}
-		o.back(w, r, o.Root+"/admin", "error", handler.NotWithPeople(r.URL.Path, organization.Name))
+		o.memberByNow(w, r)
 	default:
 		o.broke(w, err)
 	}
+}
+
+// memberByNow answers who is a member by now what they can't do any more, and who can.
+func (o *Organization) memberByNow(w http.ResponseWriter, r *http.Request) {
+	organization, err := o.Main.Organization(o.ID)
+	if err != nil {
+		o.broke(w, err)
+		return
+	}
+	o.back(w, r, o.Root+"/admin", "error", handler.NotWithPeople(r.URL.Path, organization.Name))
 }
 
 // SetRole gives a member another role.

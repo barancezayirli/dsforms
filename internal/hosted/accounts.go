@@ -108,24 +108,33 @@ type Accounts struct {
 	signUps map[string]*signUp // by the token of the browser that waits
 	used    map[string]done    // what was done once, by its key (pressed.go)
 	turns   map[string]*turn   // by the key that is in somebody's turn
-	// sent is what became of the last email of each invite, by organization and address,
-	// until the invite's time is over.
-	sent map[string]*inviteSent
+	// sent is what became of the last email of each invite, by organization and address, and
+	// of each link to another email, by account, until the link in it no longer works.
+	sent map[string]*emailSent
 }
 
-// notOpen is the page of a service that has no plan yet to give to somebody new.
-func (a *Accounts) notOpen(w http.ResponseWriter) {
+// notOpen is the page of a service that has no plan yet to give to somebody new. It leads
+// whoever is signed in Home, and anybody else to sign in.
+func (a *Accounts) notOpen(w http.ResponseWriter, r *http.Request) {
+	to, words := a.root+"/admin/login", "Sign in"
+	who, err := a.visiting(r)
+	if err != nil {
+		log.Print(err)
+	}
+	if who.ID != "" {
+		to, words = a.root+"/admin", "Back to Home"
+	}
 	a.state(w, http.StatusOK, handler.StateData{Root: a.root, Tab: "Not open yet", Icon: "hourglass-medium",
-		Title: "Formward isn't open for new accounts yet.", Link: a.root + "/admin/login", LinkText: "Sign in"})
+		Title: "Formward isn't open for new accounts yet.", Link: to, LinkText: words})
 }
 
 // closed answers where nobody new is taken yet. It is asked at each request, so that the
 // first plan opens the service without a restart. Where that can't be read nobody is turned
 // away here: the page then answers as it does when nothing can be read.
-func (a *Accounts) closed(w http.ResponseWriter) bool {
+func (a *Accounts) closed(w http.ResponseWriter, r *http.Request) bool {
 	_, err := a.Store.FirstPlan()
 	if errors.Is(err, service.ErrNotOpen) {
-		a.notOpen(w)
+		a.notOpen(w, r)
 		return true
 	}
 	if err != nil {
@@ -147,7 +156,7 @@ func New(o Options) *Accounts {
 		signUps:   map[string]*signUp{},
 		used:      map[string]done{},
 		turns:     map[string]*turn{},
-		sent:      map[string]*inviteSent{},
+		sent:      map[string]*emailSent{},
 	}
 	for _, g := range []*ratelimit.LoginGuard{a.emails, a.places} {
 		g.StartCleanup(o.Work, 30*time.Minute, 30*time.Minute)
