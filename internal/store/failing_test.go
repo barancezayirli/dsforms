@@ -215,7 +215,7 @@ func methods() map[string]dbfail.Method[*world] {
 		"HoldByHand":     func(w *world) error { return second(w.HoldByHand("s1", "ada", roomy())) },
 		"ReleaseHeld":    func(w *world) error { return second(w.ReleaseHeld([]string{"h0", "h1", "h2"}, roomy())) },
 		"ReleaseWaiting": func(w *world) error { return second(w.ReleaseWaiting(roomy())) },
-		"TellCameIn": func(w *world) error { return second(w.TellCameIn("f1", "", "someone", time.Now())) },
+		"TellCameIn":     func(w *world) error { return second(w.TellCameIn("f1", "", "someone", time.Now())) },
 		"DropWaiting":    func(w *world) error { return second(w.DropWaiting(time.Now().AddDate(0, 2, 0))) },
 		"DropHeld":       func(w *world) error { return second(w.DropHeld(time.Now().AddDate(0, 0, 15))) },
 		"MarkChatTold":   func(w *world) error { return w.MarkChatTold("s1") },
