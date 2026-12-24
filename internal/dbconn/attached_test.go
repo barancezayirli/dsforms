@@ -73,13 +73,38 @@ func TestAttachedIsOneWrite(t *testing.T) {
 	if err := dbconn.Queued(db).Attached(address, copies); err == nil {
 		t.Error("a write into a database that was closed")
 	}
-	// Nor is what kind it is guessed.
+}
+
+// TestWhatCanNotBeOpenedOrMarkedIsAnError, and nothing is made where there was none.
+func TestWhatCanNotBeOpenedOrMarkedIsAnError(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	db, err := sql.Open("sqlite", filepath.Join(dir, "only.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	db.SetMaxOpenConns(1)
+	for _, one := range []string{"PRAGMA journal_mode = WAL", "CREATE TABLE a (n INTEGER)", "PRAGMA query_only = 1"} {
+		if _, err := db.Exec(one); err != nil {
+			t.Fatal(one, err)
+		}
+	}
+	if err := dbconn.Mark(db, 9); err == nil {
+		t.Error("a database that can't be written is marked")
+	}
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
 	if err := dbconn.Mark(db, 1); err == nil {
 		t.Error("a database that was closed is marked")
 	}
-	// One that is not there is not looked at, and not made for that.
-	if _, err := dbconn.OpenToLook(filepath.Join(dir, "none.db")); !errors.Is(err, fs.ErrNotExist) {
+	none := filepath.Join(dir, "none.db")
+	if _, err := dbconn.OpenToLook(none); !errors.Is(err, fs.ErrNotExist) {
 		t.Errorf("a database that is not there is looked at: %v", err)
+	}
+	if _, err := os.Lstat(none); !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("a database that was looked for is there: %v", err)
 	}
 	if _, _, err := dbconn.OpenFile(""); err == nil {
 		t.Error("a database without a name is opened")
@@ -91,16 +116,7 @@ func TestAttachedIsOneWrite(t *testing.T) {
 	if err := os.WriteFile(words, []byte(strings.Repeat("no database ", 900)), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	asked := func(*sql.DB, int32) error { return nil }
-	if err := dbconn.Look(words, asked); err == nil {
+	if err := dbconn.Look(words, func(*sql.DB, int32) error { return nil }); err == nil {
 		t.Error("what is no database is of a kind")
-	}
-	only, _ := open("only.db", "PRAGMA journal_mode = WAL")
-	only.SetMaxOpenConns(1)
-	if _, err := only.Exec("PRAGMA query_only = 1"); err != nil {
-		t.Fatal(err)
-	}
-	if err := dbconn.Mark(only, 9); err == nil {
-		t.Error("a database that can't be written is marked")
 	}
 }

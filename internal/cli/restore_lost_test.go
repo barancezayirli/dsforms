@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"database/sql"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -9,11 +10,13 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
 	"github.com/barancezayirli/formward/internal/dbfail"
 	"github.com/barancezayirli/formward/internal/dirstate"
+	"github.com/barancezayirli/formward/internal/sqlfile"
 )
 
 // An organization whose database file is gone, which is what a copy is for. The service is
@@ -181,6 +184,90 @@ func TestARefusedCopyMakesNoDatabaseOfALostOne(t *testing.T) { // ORG-AC31
 	if said := s.isPutBackLost(names); strings.Contains(said, "cut off") {
 		t.Errorf("ORG-AC31 after refusals it says %q, and none was cut off", said)
 	}
+}
+
+// hasTables is whether a database that a halted command makes has its tables, and can be read.
+func (s *story) hasTables(path string) bool {
+	s.t.Helper()
+	db, err := sql.Open("sqlite", sqlfile.Address(path, "mode=ro"))
+	s.must(err)
+	defer db.Close()
+	var n int
+	return db.QueryRow("SELECT count(*) FROM filter_rules").Scan(&n) == nil
+}
+
+// TestALogWithoutItsDatabaseIsNotTouched: SQLite would take what it holds for the new
+// database's, and it can be all that there still is of the lost one.
+func TestALogWithoutItsDatabaseIsNotTouched(t *testing.T) { // ORG-AC31
+	for _, ending := range []string{"-wal", "-journal"} {
+		s := newStory(t)
+		s.lose()
+		names, before, copies := s.orgsFolder(), s.everything(), dirstate.Of(t, s.backups)
+		beside, held := s.file(s.box)+ending, "zz-what-was-written-last"
+		s.must(os.WriteFile(beside, []byte(held), 0o600))
+		out, errOut, code := run("org", "restore", s.box, s.given)
+		if code != 1 || out != "" || !strings.HasPrefix(errOut, "Error") || !strings.Contains(errOut, beside) {
+			t.Errorf("ORG-AC31 with a %s and no database it ended with %d, %q and %q; want a refusal that names it", ending, code, out, errOut)
+		}
+		if is, err := os.ReadFile(beside); err != nil || string(is) != held {
+			t.Errorf("ORG-AC31 the %s is %q, %v; want it as it was", ending, is, err)
+		}
+		s.must(os.Rename(beside, filepath.Join(t.TempDir(), "kept")))
+		if got, same := s.orgsFolder(), dirstate.Of(t, s.backups) == copies; !slices.Equal(got, names) || !same || s.noted() {
+			t.Errorf("ORG-AC31 refused for a %s it leaves %q, want %q; the copies are as they were: %v; it is noted: %v", ending, got, names, same, s.noted())
+		}
+		if diff := s.changedSince(before); diff != "" {
+			t.Errorf("ORG-AC31 refused for a %s it changed:\n%s", ending, diff)
+		}
+		if said := s.isPutBackLost(names); strings.Contains(said, "cut off") {
+			t.Errorf("ORG-AC31 once the %s was moved away it says %q, and none was cut off", ending, said)
+		}
+	}
+}
+
+// TestADatabaseWhoseRowsAreInItsLogGetsNoPlace: somebody has it open while it is made, a program
+// that looks through all files for one, and then a part of it stays in its log. The file alone,
+// at the place of the lost one, would be a database without its rows.
+func TestADatabaseWhoseRowsAreInItsLogGetsNoPlace(t *testing.T) { // ORG-AC31
+	untilEnough(t, func(s *story) string {
+		s.lose()
+		names := s.orgsFolder()
+		p := begins(t, "org", "restore", s.box, s.given)
+		making := ""
+		p.halts([]string{filepath.Dir(s.file(s.box))}, func() bool {
+			for _, name := range s.orgsFolder() {
+				if !slices.Contains(names, name) && strings.HasSuffix(name, ".db") {
+					making = filepath.Join(filepath.Dir(s.file(s.box)), name)
+				}
+			}
+			return making == "" || !s.hasTables(making)
+		})
+		if p.ended {
+			return "it was not seen while it made the database"
+		}
+		reads, err := sql.Open("sqlite", sqlfile.Address(making, "mode=ro"))
+		s.must(err)
+		defer reads.Close()
+		tx, err := reads.Begin()
+		s.must(err)
+		defer tx.Rollback()
+		var n int
+		s.must(tx.QueryRow("SELECT count(*) FROM forms").Scan(&n))
+		if n != 0 {
+			return "every row was in it already"
+		}
+		p.signal(syscall.SIGCONT)
+		out, errOut, code := p.ends()
+		if code != 1 || out != "" || !strings.Contains(errOut, "nothing was changed") {
+			t.Errorf("ORG-AC31 what was made has a part in its log, and it ended with %d, %q and %q", code, out, errOut)
+		}
+		if got := s.orgsFolder(); !slices.Equal(got, names) {
+			t.Errorf("ORG-AC31 it leaves %q, want %q", got, names)
+		}
+		s.must(errors.Join(tx.Rollback(), reads.Close()))
+		s.isPutBackLost(names)
+		return ""
+	})
 }
 
 // TestALostOneIsThereWholeOrNotAtAll: at whatever step the command is looked at, or killed. Run

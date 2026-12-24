@@ -54,7 +54,9 @@
 
 - A restore that is in place is finished whatever copy is given, and the command ends there with 0: "in place", "second time", "same command", and the path of the kept copy. For a lost file there is no kept copy.
 - Pinned words: "damaged" for a wrong value, "is a link" for `orgs`, "is not a copy of an organization" for a socket or a folder, "not whole" with the id and "org restore" for a copy made while a restore is cut off. One that is at work is no such case.
-- What a killed restore left goes after an hour, and never from one at work: the lock tells.
+- What a killed restore left in the folder of the copies goes after an hour, and never from one at work: the lock tells. In the temporary folder it goes after a day, whose service ever it is of: TestWhatAKilledRestoreLeftIsCleared, red until `clearLeftovers` does so.
+- A `-wal` or `-journal` without its database: TestALogWithoutItsDatabaseIsNotTouched. The look at the log of the file that was made: TestADatabaseWhoseRowsAreInItsLogGetsNoPlace.
+- `list_forms` asks five questions, always; the note of the token's use goes on beside them and comes fourth, fifth or sixth. `Queries.OfTheRequestAlone` in `internal/dbfail` leaves out what `underway.Work` does, for a sweep that refuses one question after another.
 - Dead: the sentence about an earlier restore that was made; the exception for the search tables in `Usable`; the look at the mark after a write that failed, where the mark is there (no way was found to a commit that reports an error and is made: a guard, if it stays); a sweep in `Stage` once the command has its own.
 
 ## No test notices

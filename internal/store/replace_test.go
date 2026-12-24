@@ -1,8 +1,6 @@
 package store
 
 import (
-	"github.com/barancezayirli/formward/internal/sqlfile"
-
 	"database/sql"
 	"errors"
 	"os"
@@ -11,6 +9,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/barancezayirli/formward/internal/sqlfile"
 )
 
 func TestACopySaysWhoseItIs(t *testing.T) {

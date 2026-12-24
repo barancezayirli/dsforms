@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/barancezayirli/formward/internal/sqlfile"
+	"github.com/barancezayirli/formward/internal/underway"
 )
 
 // asks opens a data file and returns something that asks it three queries, one
@@ -87,6 +88,31 @@ func TestOnlyTheWatchedDatabaseIsRefused(t *testing.T) {
 	}
 	if path, _, _ := sqlfile.Parse(NewFile(t)); path == "" {
 		t.Error("the address of a new data file has no path in it")
+	}
+}
+
+// TestWhatGoesOnBesideARequestIsLeftOut, once a test says so: it comes before one query of the
+// request or after another, as it happens.
+func TestWhatGoesOnBesideARequestIsLeftOut(t *testing.T) {
+	t.Parallel()
+	db, do := asks(t)
+	q := Watch(t, db)
+	work := new(underway.Work)
+	var beside []bool
+	request := func() {
+		work.Go("a note", func() { beside = do() })
+		if left := work.Wait(t.Context()); len(left) > 0 {
+			t.Fatal(left)
+		}
+	}
+	all := func(int) bool { return true }
+	if n := q.During(all, request); n != 3 || slices.Contains(beside, true) {
+		t.Errorf("%d queries beside a request are counted, answered %v; want 3 and none", n, beside)
+	}
+	q.OfTheRequestAlone()
+	var own []bool
+	if n := q.During(all, func() { request(); own = do() }); n != 3 || slices.Contains(beside, false) || slices.Contains(own, true) {
+		t.Errorf("%d queries are counted, beside it they are answered %v and its own %v; want 3, all and none", n, beside, own)
 	}
 }
 

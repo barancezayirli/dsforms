@@ -1,7 +1,6 @@
 package cli
 
 import (
-	"errors"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -54,8 +53,10 @@ func atWork(t *testing.T, s *story) (p *process, missed string) {
 	return p, ""
 }
 
-// TestWhatAKilledRestoreLeftIsCleared an hour later, by the next copy of the service and by the
-// next restore; not sooner, and never from under one that is at work, however long that takes.
+// TestWhatAKilledRestoreLeftIsCleared by the next copy of the service and by the next restore: in
+// the folder of the copies an hour later, and in the temporary folder a day later, like the
+// snapshots of a backup. That one is the whole computer's, and nobody can know whether what is
+// there is of another service, whose restore is at work. Never from under one that is at work.
 func TestWhatAKilledRestoreLeftIsCleared(t *testing.T) { // ORG-AC31
 	for name, again := range map[string]func(s *story){
 		"by a copy of the service": func(s *story) { run("backup", "create") }, // what it says is for another test
@@ -68,23 +69,20 @@ func TestWhatAKilledRestoreLeftIsCleared(t *testing.T) { // ORG-AC31
 				if missed != "" {
 					return missed
 				}
-				left := s.rests()
-				folders := []string{s.backups, os.Getenv("TMPDIR")}
-				if name == "by a copy of the service" {
-					s.ages(50*time.Minute, folders...)
-					again(s)
-					if got := s.rests(); !slices.Equal(got, left) {
-						t.Errorf("ORG-AC31 within the hour there is %q, and there was %q", got, left)
-					}
+				left, temporary := s.rests(), namesIn(t, os.Getenv("TMPDIR"))
+				if len(temporary) != 1 || len(left) != 2 {
+					t.Fatalf("it left %q, of it %q in the temporary folder; want one more in the folder of the copies", left, temporary)
 				}
-				// Of an install on the same computer, which gets a day.
-				theirs := filepath.Join(os.Getenv("TMPDIR"), "formward-backup-77")
-				s.must(errors.Join(os.Mkdir(theirs, 0o700), os.WriteFile(filepath.Join(theirs, "snapshot.db"), []byte("zz"), 0o600)))
-				s.ages(61*time.Minute, folders...)
-				s.at(later.Add(time.Minute))
-				again(s)
-				if got := s.rests(); !slices.Equal(got, []string{"formward-backup-77"}) {
-					t.Errorf("ORG-AC31 an hour later there is %q, and it had left %q", got, left)
+				for n, at := range []struct {
+					age  time.Duration
+					want []string
+				}{{50 * time.Minute, left}, {61 * time.Minute, temporary}, {23 * time.Hour, temporary}, {25 * time.Hour, nil}} {
+					s.ages(at.age, s.backups, os.Getenv("TMPDIR"))
+					s.at(later.Add(time.Duration(n+1) * time.Minute))
+					again(s)
+					if got := s.rests(); !slices.Equal(got, at.want) {
+						t.Errorf("ORG-AC31 after %v there is %q, want %q; it had left %q", at.age, got, at.want, left)
+					}
 				}
 				return ""
 			})
@@ -96,7 +94,7 @@ func TestWhatAKilledRestoreLeftIsCleared(t *testing.T) { // ORG-AC31
 			if missed != "" {
 				return missed
 			}
-			s.ages(5*time.Hour, s.backups, os.Getenv("TMPDIR"))
+			s.ages(23*time.Hour, s.backups, os.Getenv("TMPDIR"))
 			has := s.rests()
 			s.at(later.Add(time.Minute))
 			if _, errOut, code := run("backup", "create"); code != 0 {
