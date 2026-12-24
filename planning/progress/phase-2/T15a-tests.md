@@ -19,7 +19,7 @@ Gone, as these hold more: TestWhatIsAnothersIsNotThere, TestIDsInAFormAreLookedF
 ## Found
 
 - Mended: a start, and every command beside the server, made all triggers again though none was another, so that pages waited. Held by TestACommandBesideTheServerLeavesItsRulesAsTheyAre and TestAStartChangesOnlyTheRuleThatIsAnother (`internal/service/open_test.go`).
-- Red: TestARuleIsKnownInWhateverLettersItsNameIs, beside them. SQLite takes `USERS_NEW_EMAIL` for `users_new_email`, `makeAsWritten` does not, and a start with such a name in the file fails. It opens and puts it right.
+- Mended: SQLite takes `USERS_NEW_EMAIL` for `users_new_email`, `makeAsWritten` did not, and a start with such a name in the file failed. Held by TestARuleIsKnownInWhateverLettersItsNameIs, beside them.
 
 ## Seen to fail
 
