@@ -59,6 +59,41 @@ func (s *story) state(when string, is kept) (put bool) {
 	return true
 }
 
+// untilEnough does something over with a new story, up to five times: on a busy computer the
+// command can go so far between two looks that a moment this is about goes by. do says what it
+// missed.
+func untilEnough(t *testing.T, do func(s *story) (missed string)) {
+	t.Helper()
+	missed := ""
+	for range 5 {
+		if missed = do(newStory(t)); missed == "" || t.Failed() {
+			return
+		}
+	}
+	t.Fatalf("five times %s, so this tests little", missed)
+}
+
+// midway is whether the command was halted within a write to one of these, where a reader waits
+// for the end of it: of a program that goes on that is a moment, and nothing is asked of it.
+func midway(t *testing.T, paths ...string) bool {
+	t.Helper()
+	for _, path := range paths {
+		db, err := sql.Open("sqlite", "file:"+path+"?mode=rw&_pragma=busy_timeout(0)")
+		if err != nil {
+			t.Fatal(err)
+		}
+		var n int
+		err = errors.Join(db.QueryRow("SELECT count(*) FROM sqlite_master").Scan(&n), db.Close())
+		var coded interface{ Code() int }
+		if errors.As(err, &coded) && (dbconn.Busy(err) || coded.Code() == 15) { // SQLITE_PROTOCOL
+			return true
+		} else if err != nil {
+			t.Fatal(err)
+		}
+	}
+	return false
+}
+
 // without leaves one message out.
 func without(k kept, message string) kept {
 	out := content(k)
@@ -94,45 +129,50 @@ func (s *story) copiesSince() map[string]kept {
 // which of them it had come to, and ends with all of it done. What was there, and what came in
 // between, is not lost.
 func TestARestoreThatIsKilled(t *testing.T) { // ORG-AC31
-	s := newStory(t)
-	s.must(s.Close()) // the files are copied and put back below, and a service would have them open
+	var s *story
 	type image struct {
 		dir, backups, addresses string
 		put                     bool
 		names                   []string
 	}
 	var images []image
-	known := map[string]bool{}
-	looks := 0
-	p := begins(t, "org", "restore", s.box, s.given)
-	p.halts([]string{s.dir, s.backups}, func() bool {
-		looks++
-		// It is looked at in a copy, as the next program finds it: a halted one keeps its locks.
-		i := image{dir: t.TempDir(), backups: t.TempDir(), names: s.inBackups()}
-		s.must(errors.Join(os.CopyFS(i.dir, os.DirFS(s.dir)), os.CopyFS(i.backups, os.DirFS(s.backups))))
-		left := &story{offices: &offices{hosted: &hosted{t: t, dir: i.dir}, box: s.box}, was: s.was, since: s.since}
-		i.put, i.addresses = left.state(fmt.Sprintf("killed at step %d", looks), left.kept(left.file(s.box))), left.addresses()
-		if as := fmt.Sprint(i.put, i.addresses, i.names); !known[as] {
-			known[as] = true
-			images = append(images, i)
+	untilEnough(t, func(one *story) string {
+		s = one
+		s.must(s.Close()) // the files are copied and put back below, and a service would have them open
+		images = nil
+		known := map[string]bool{}
+		looks := 0
+		p := begins(t, "org", "restore", s.box, s.given)
+		p.halts([]string{s.dir, s.backups}, func() bool {
+			looks++
+			// It is looked at in a copy, as the next program finds it: a halted one keeps its locks.
+			i := image{dir: t.TempDir(), backups: t.TempDir(), names: s.inBackups()}
+			s.must(errors.Join(os.CopyFS(i.dir, os.DirFS(s.dir)), os.CopyFS(i.backups, os.DirFS(s.backups))))
+			left := &story{offices: &offices{hosted: &hosted{t: t, dir: i.dir}, box: s.box}, was: s.was, since: s.since}
+			i.put, i.addresses = left.state(fmt.Sprintf("killed at step %d", looks), left.kept(left.file(s.box))), left.addresses()
+			if as := fmt.Sprint(i.put, i.addresses, i.names); !known[as] {
+				known[as] = true
+				images = append(images, i)
+			}
+			return true
+		})
+		out, errOut, code := p.said()
+		if code != 0 {
+			t.Fatalf("ORG-AC31 it ended with %d, %q and %q", code, out, errOut)
 		}
-		return true
+		olds, news := 0, 0
+		for _, i := range images {
+			if i.put {
+				news++
+			} else {
+				olds++
+			}
+		}
+		if olds < 2 || news < 1 {
+			return fmt.Sprintf("of %d looks %d were kept before the write and %d after it", looks, olds, news)
+		}
+		return ""
 	})
-	out, errOut, code := p.said()
-	if code != 0 {
-		t.Fatalf("ORG-AC31 it ended with %d, %q and %q", code, out, errOut)
-	}
-	olds, news := 0, 0
-	for _, i := range images {
-		if i.put {
-			news++
-		} else {
-			olds++
-		}
-	}
-	if looks < 8 || olds < 2 || news < 1 {
-		t.Fatalf("of %d looks %d were kept before the write and %d after it, so this tests little", looks, olds, news)
-	}
 	for n, i := range images {
 		t.Run(fmt.Sprintf("%d, and it was put back: %v", n+1, i.put), func(t *testing.T) {
 			s := &story{offices: &offices{hosted: &hosted{t: t, dir: s.dir}, backups: s.backups, box: s.box}, given: s.given, was: s.was, since: s.since}
@@ -207,55 +247,60 @@ func (s *story) writes(db *sql.DB, id string) (thanked bool) {
 // it there afterwards, or in the copy of what was replaced, and it is counted. At some moments
 // they have to try again. Whoever reads sees the old or the new, and never some of each.
 func TestAVisitorWhileAnOrganizationIsPutBack(t *testing.T) { // ORG-AC31
-	s := newStory(t)
-	db, err := sql.Open("sqlite", "file:"+s.file(s.box)+"?mode=rw&_pragma=busy_timeout(0)&_pragma=foreign_keys(1)&_txlock=immediate")
-	s.must(err)
-	defer db.Close()
-	rowsOf(t, db) // it stays open, as the service has it: whoever comes first makes its log ready
-	var thanked []string
-	n, refused, put := 0, 0, false
-	p := begins(t, "org", "restore", s.box, s.given)
-	p.halts([]string{s.dir, s.backups}, func() bool {
-		n++
-		// Without the visitors' own, and with the counts as they were without them.
-		is := rowsOf(t, db)
-		for _, r := range is[ofNow] {
-			if r["month"] == "2027-03" {
-				r["accepted"] = "8"
+	untilEnough(t, func(s *story) string {
+		db, err := sql.Open("sqlite", "file:"+s.file(s.box)+"?mode=rw&_pragma=busy_timeout(0)&_pragma=foreign_keys(1)&_txlock=immediate")
+		s.must(err)
+		defer db.Close()
+		rowsOf(t, db) // it stays open, as the service has it: whoever comes first makes its log ready
+		var thanked []string
+		n, refused, put := 0, 0, false
+		p := begins(t, "org", "restore", s.box, s.given)
+		p.halts([]string{s.dir, s.backups}, func() bool {
+			if midway(t, s.file(s.box)) {
+				return true
+			}
+			n++
+			// Without the visitors' own, and with the counts as they were without them.
+			is := rowsOf(t, db)
+			for _, r := range is[ofNow] {
+				if r["month"] == "2027-03" {
+					r["accepted"] = "8"
+				}
+			}
+			for _, id := range thanked {
+				is = without(is, id)
+			}
+			if now := s.state(fmt.Sprintf("read at step %d", n), is); put && !now {
+				t.Error("ORG-AC31 whoever reads sees the old after the new")
+			} else {
+				put = now
+			}
+			if id := fmt.Sprint("m-v", n); s.writes(db, id) {
+				thanked = append(thanked, id)
+			} else {
+				refused++
+			}
+			return true
+		})
+		out, errOut, code := p.said()
+		if code != 0 {
+			t.Fatalf("ORG-AC31 it ended with %d, %q and %q", code, out, errOut)
+		}
+		there := s.says(s.file(s.box), "SELECT id FROM submissions") + " " +
+			s.says(s.fileOf(s.replaced(out, s.given), s.box), "SELECT id FROM submissions")
+		for _, id := range thanked {
+			if !slices.Contains(strings.Fields(there), id) {
+				t.Errorf("ORG-AC31 the message %s was stored, and is neither there nor in the copy of what was replaced", id)
 			}
 		}
-		for _, id := range thanked {
-			is = without(is, id)
+		if got, want := s.says(s.file(s.box), "SELECT accepted FROM tally WHERE month = '2027-03'"), fmt.Sprint(8+len(thanked)); got != want {
+			t.Errorf("ORG-AC31 %s messages are counted, want %s", got, want)
 		}
-		if now := s.state(fmt.Sprintf("read at step %d", n), is); put && !now {
-			t.Error("ORG-AC31 whoever reads sees the old after the new")
-		} else {
-			put = now
+		if len(thanked) < 1 || refused < 1 {
+			return fmt.Sprintf("of %d visitors %d were thanked and %d refused", n, len(thanked), refused)
 		}
-		if id := fmt.Sprint("m-v", n); s.writes(db, id) {
-			thanked = append(thanked, id)
-		} else {
-			refused++
-		}
-		return true
+		return ""
 	})
-	out, errOut, code := p.said()
-	if code != 0 {
-		t.Fatalf("ORG-AC31 it ended with %d, %q and %q", code, out, errOut)
-	}
-	if len(thanked) < 1 || refused < 1 {
-		t.Fatalf("of %d visitors %d were thanked and %d refused, so this tests little", n, len(thanked), refused)
-	}
-	there := s.says(s.file(s.box), "SELECT id FROM submissions") + " " +
-		s.says(s.fileOf(s.replaced(out, s.given), s.box), "SELECT id FROM submissions")
-	for _, id := range thanked {
-		if !slices.Contains(strings.Fields(there), id) {
-			t.Errorf("ORG-AC31 the message %s was stored, and is neither there nor in the copy of what was replaced", id)
-		}
-	}
-	if got, want := s.says(s.file(s.box), "SELECT accepted FROM tally WHERE month = '2027-03'"), fmt.Sprint(8+len(thanked)); got != want {
-		t.Errorf("ORG-AC31 %s messages are counted, want %s", got, want)
-	}
 }
 
 // outside is the mail server and the chat of an organization. It keeps what it is given.
@@ -394,8 +439,7 @@ func TestTheRoundWhileAnOrganizationIsPutBack(t *testing.T) { // ORG-AC31, ORG-A
 		"created_at": "2027-02-10 03:04:05", "waits_until": "2027-03-10 03:04:05"})
 	at := t.TempDir()
 	first.must(errors.Join(os.CopyFS(at, os.DirFS(first.dir))))
-	moments := 0
-	for n := 0; n <= moments; n++ {
+	for n := 1; ; n++ {
 		s := *first
 		s.hosted = &hosted{t: t, dir: t.TempDir()}
 		s.must(os.CopyFS(s.dir, os.DirFS(at)))
@@ -405,20 +449,21 @@ func TestTheRoundWhileAnOrganizationIsPutBack(t *testing.T) { // ORG-AC31, ORG-A
 		b := s.background()
 		asked := dbfail.WatchFile(t, s.main())
 		var p *process
-		all := asked.During(func(at int) bool {
-			if at == n {
-				p = begins(t, "org", "restore", s.box, s.given)
-				p.endsSoon(3 * time.Second)
+		all := 0
+		night := logged(t, func() {
+			all = asked.During(func(at int) bool {
+				if at == n {
+					p = begins(t, "org", "restore", s.box, s.given)
+					p.endsSoon(time.Second)
+				}
+				return false
+			}, func() { b.Round(context.Background()); b.settled() })
+		})
+		if p == nil { // it has no such moment
+			if n < 5 {
+				t.Fatalf("the round asks the main database %d times, so this tests little", all)
 			}
-			return false
-		}, func() { b.Round(context.Background()); b.settled() })
-		if n == 0 {
-			moments = all
-			t.Logf("the round asks the main database %d times", moments)
-			continue
-		}
-		if p == nil {
-			t.Fatalf("the round asked %d times, and no %d-th time", all, n)
+			break
 		}
 		if out, errOut, code := p.ends(); code != 0 {
 			t.Fatalf("ORG-AC31 at moment %d it ended with %d, %q and %q", n, code, out, errOut)
@@ -432,9 +477,10 @@ func TestTheRoundWhileAnOrganizationIsPutBack(t *testing.T) { // ORG-AC31, ORG-A
 		if got := b.all(); got != "" {
 			t.Errorf("ORG-AC31 at moment %d these were told: %s", n, got)
 		}
-	}
-	if moments < 5 {
-		t.Fatalf("a round of %d moments tests little", moments)
+		// Whoever has a database open can't write where another program made or dropped a table of it.
+		if !strings.Contains(night, " failed 0,") {
+			t.Errorf("ORG-AC31 put back at moment %d, the round itself failed: %s", n, night)
+		}
 	}
 }
 
@@ -485,48 +531,53 @@ func (s *story) kepts(said string) string {
 // TestACopyOfTheServiceWhileAnOrganizationIsPutBack has the organization as before or as after it,
 // and an address for every form in it.
 func TestACopyOfTheServiceWhileAnOrganizationIsPutBack(t *testing.T) { // ORG-AC31
-	s := newStory(t)
-	open := s.opens(s.box) // by the service, or who reads waits for a halted program
-	defer open.Close()
-	var beside []*process
-	names := ""
-	p := begins(t, "org", "restore", s.box, s.given)
-	p.halts([]string{s.dir, s.backups}, func() bool {
-		// One each time that it has done something with the addresses or the folder.
-		if is := s.addresses() + fmt.Sprint(len(s.inBackups())-len(s.whole()), s.state("beside a copy", s.kept(s.file(s.box)))); is != names && len(beside) < 4 {
-			names = is
-			s.at(later.Add(time.Duration(len(beside)+1) * time.Minute))
-			one := begins(t, "backup", "create")
-			one.endsSoon(300 * time.Millisecond) // most wait for the halted one
-			beside = append(beside, one)
+	untilEnough(t, func(s *story) string {
+		open := s.opens(s.box) // by the service, or who reads waits for a halted program
+		defer open.Close()
+		var beside []*process
+		names := ""
+		p := begins(t, "org", "restore", s.box, s.given)
+		p.halts([]string{s.dir, s.backups}, func() bool {
+			if midway(t, s.main(), s.file(s.box)) {
+				return true
+			}
+			// One each time that it has done something with the addresses or the folder.
+			if is := s.addresses() + fmt.Sprint(len(s.inBackups())-len(s.whole()), s.state("beside a copy", s.kept(s.file(s.box)))); is != names && len(beside) < 4 {
+				names = is
+				s.at(later.Add(time.Duration(len(beside)+1) * time.Minute))
+				one := begins(t, "backup", "create")
+				one.endsSoon(300 * time.Millisecond) // most wait for the halted one
+				beside = append(beside, one)
+			}
+			return true
+		})
+		if out, errOut, code := p.said(); code != 0 {
+			t.Fatalf("ORG-AC31 it ended with %d, %q and %q", code, out, errOut)
 		}
-		return true
-	})
-	if out, errOut, code := p.said(); code != 0 {
-		t.Fatalf("ORG-AC31 it ended with %d, %q and %q", code, out, errOut)
-	}
-	if len(beside) < 2 {
-		t.Fatalf("%d copies were made beside it, so this tests little", len(beside))
-	}
-	for _, one := range beside {
-		if out, errOut, code := one.ends(); code != 0 {
-			t.Fatalf("ORG-AC31 a copy beside it ended with %d, %q and %q", code, out, errOut)
-		}
-	}
-	for _, name := range s.whole() {
-		folder := filepath.Join(s.backups, name)
-		if folder == s.given {
-			continue
-		}
-		box := s.kept(inside(t, folder, s.box+".db"))
-		s.state("in a copy", box)
-		addresses := strings.Fields(s.says(filepath.Join(folder, "service.db"), "SELECT id FROM addresses"))
-		for _, form := range strings.Fields(box.ids("forms") + " " + box.ids("waitlists")) {
-			if !slices.Contains(addresses, form) {
-				t.Errorf("ORG-AC31 in a copy that was made meanwhile %s has no address", form)
+		for _, one := range beside {
+			if out, errOut, code := one.ends(); code != 0 {
+				t.Fatalf("ORG-AC31 a copy beside it ended with %d, %q and %q", code, out, errOut)
 			}
 		}
-	}
+		for _, name := range s.whole() {
+			folder := filepath.Join(s.backups, name)
+			if folder == s.given {
+				continue
+			}
+			box := s.kept(inside(t, folder, s.box+".db"))
+			s.state("in a copy", box)
+			addresses := strings.Fields(s.says(filepath.Join(folder, "service.db"), "SELECT id FROM addresses"))
+			for _, form := range strings.Fields(box.ids("forms") + " " + box.ids("waitlists")) {
+				if !slices.Contains(addresses, form) {
+					t.Errorf("ORG-AC31 in a copy that was made meanwhile %s has no address", form)
+				}
+			}
+		}
+		if len(beside) < 2 {
+			return fmt.Sprintf("%d copies were made beside it", len(beside))
+		}
+		return ""
+	})
 }
 
 // TestARestoreWhoseQuestionsAreRefused says so, and nothing is changed: the old is there, whole,

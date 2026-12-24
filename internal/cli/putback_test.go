@@ -73,7 +73,7 @@ func TestAnOrganizationIsPutBack(t *testing.T) { // ORG-AC31, ORG-R19
 					given = moved
 				}
 				o.goesOn()
-				everything := o.everything()
+				everything, tables := o.everything(), o.says(o.file(o.box), "PRAGMA schema_version")
 				var open *store.Store
 				if runs {
 					open = o.opens(o.box)
@@ -92,6 +92,11 @@ func TestAnOrganizationIsPutBack(t *testing.T) { // ORG-AC31, ORG-R19
 				}
 				if got := o.addresses(); got != addressesThen {
 					t.Errorf("ORG-AC31 its addresses are %s, want %s", got, addressesThen)
+				}
+				// A write of the service fails with "no such table" while another program makes or
+				// drops one, any at all, in a database that the service has open.
+				if got := o.says(o.file(o.box), "PRAGMA schema_version"); got != tables {
+					t.Errorf("ORG-AC31 its tables were changed %s times, and %s before: whoever writes meanwhile gets an error", got, tables)
 				}
 				now := o.everything()
 				for name, had := range everything {

@@ -22,6 +22,7 @@
 - `ReleaseWaiting` marks a notice as owed where `notified` is 0, so what waits or is held keeps 0; only what is in is settled as told.
 - The round lists addresses, then looks for the forms, then calls `AddressGone`: a restore between the two loses the address of a form that came back. TestTheRoundWhileAnOrganizationIsPutBack shows it; it has to look again in the write.
 - A `backup create` made with no room leaves nothing behind, an unfinished folder neither.
+- The write that puts back makes and drops no table, index or trigger in the live file, not even one of its own to note how far it came. Where another program did, the next write of whoever has the database open fails with "no such table: submissions" (237 of 1735 writes in a probe; none for a program that only opens, writes, copies or attaches). `PRAGMA schema_version` has to be what it was.
 - Two mistakes the kill test found in the rough build: a marker that is made before it is filled reads as one of a finished restore; taking away the note in the database before the marker makes the next run say that nothing was changed.
 - `stepped_test.go` runs the command as a process and halts it over and over (SIGSTOP); each look is one place where it may be killed. A halted one keeps its locks, so its state is judged in a copy of the files.
 
