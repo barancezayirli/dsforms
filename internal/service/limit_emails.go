@@ -3,6 +3,8 @@ package service
 import (
 	"database/sql"
 	"fmt"
+	"slices"
+	"strings"
 	"time"
 
 	"github.com/barancezayirli/formward/internal/dbconn"
@@ -29,26 +31,103 @@ type LimitEmail struct {
 	User                      string
 }
 
-// NoteLimit notes that these owners are to be told of a limit, unless that one is noted: the
-// same kind, month and number, or with anyNumber the same kind and month at all. Whoever
-// becomes an owner later has no email of it.
+// NoteLimit notes that these owners are to be told of a limit: of this kind, month and number.
+// The number noted takes the place of every other of the month and kind, of which nothing more
+// is to be sent. One that was noted before is to be sent again to who was never told it and was
+// not given up. Whoever becomes an owner after it was noted has no email of it.
+//
+// With anyNumber, for a month that has ended, an owner who was told any number hears no more,
+// and another number is not noted while one is still to be told or was given up.
+//
+// Every message from there on asks, so what is noted already takes no turn to write.
 func (m *Main) NoteLimit(e LimitEmail, owners []string, anyNumber bool) error {
-	err := m.write(func(tx *sql.Tx) error {
-		var noted bool
-		if err := tx.QueryRow("SELECT EXISTS (SELECT 1 FROM limit_emails WHERE organization_id = ? AND month = ? AND kind = ? AND (? OR bound = ?))",
-			e.Organization, e.Month, e.Kind, anyNumber, e.Limit).Scan(&noted); err != nil || noted {
-			return err
-		}
-		for _, user := range owners {
-			if _, err := tx.Exec("INSERT INTO limit_emails (organization_id, month, kind, bound, user_id) VALUES (?, ?, ?, ?, ?)",
-				e.Organization, e.Month, e.Kind, e.Limit, user); err != nil {
-				return err
-			}
-		}
-		return nil
-	})
+	n := limitNote{e, owners, anyNumber}
+	does, err := n.read(m.db)
+	if err == nil && does.something() {
+		err = m.write(n.write)
+	}
 	if err != nil {
 		return fmt.Errorf("note a limit of organization %q: %w", e.Organization, err)
+	}
+	return nil
+}
+
+type limitNote struct {
+	e         LimitEmail
+	owners    []string
+	anyNumber bool
+}
+
+// noting is what a note has to change.
+type noting struct{ add, settle, revive bool }
+
+func (n noting) something() bool { return n.add || n.settle || n.revive }
+
+const (
+	// ofKind picks the rows of an organization, month and kind.
+	ofKind = " WHERE organization_id = ? AND month = ? AND kind = ?"
+	// told says of an owner that an email of the month and kind reached them.
+	told = "user_id IN (SELECT user_id FROM limit_emails" + ofKind + " AND sent = 1)"
+)
+
+func (n limitNote) kind(more ...any) []any {
+	return append([]any{n.e.Organization, n.e.Month, n.e.Kind}, more...)
+}
+
+// revivable picks the rows of the number that are to be sent after all.
+func (n limitNote) revivable() (where string, args []any) {
+	where = ofKind + " AND bound = ? AND settled = 1 AND sent = 0 AND tries < ? AND user_id IN (" +
+		strings.TrimPrefix(strings.Repeat(", ?", len(n.owners)), ", ") + ") AND NOT (? AND " + told + ")"
+	args = n.kind(n.e.Limit, limitTries)
+	for _, owner := range n.owners {
+		args = append(args, owner)
+	}
+	return where, append(append(args, n.anyNumber), n.kind()...)
+}
+
+func (n limitNote) read(db interface {
+	QueryRow(string, ...any) *sql.Row
+}) (noting, error) {
+	where, args := n.revivable()
+	var noted, pending, holds, revive bool
+	err := db.QueryRow("SELECT EXISTS (SELECT 1 FROM limit_emails"+ofKind+" AND bound = ?),"+
+		" EXISTS (SELECT 1 FROM limit_emails"+ofKind+" AND bound <> ? AND settled = 0),"+
+		" EXISTS (SELECT 1 FROM limit_emails"+ofKind+" AND bound <> ? AND sent = 0 AND (settled = 0 OR tries >= ?)),"+
+		" EXISTS (SELECT 1 FROM limit_emails"+where+")",
+		slices.Concat(n.kind(n.e.Limit), n.kind(n.e.Limit), n.kind(n.e.Limit, limitTries), args)...).Scan(&noted, &pending, &holds, &revive)
+	if !noted {
+		add := !(n.anyNumber && holds)
+		return noting{add: add, settle: add && pending}, err
+	}
+	return noting{settle: pending, revive: revive}, err
+}
+
+func (n limitNote) write(tx *sql.Tx) error {
+	does, err := n.read(tx)
+	if err != nil {
+		return err
+	}
+	if does.settle {
+		if _, err := tx.Exec("UPDATE limit_emails SET settled = 1"+ofKind+" AND bound <> ?", n.kind(n.e.Limit)...); err != nil {
+			return err
+		}
+	}
+	if does.revive {
+		where, args := n.revivable()
+		if _, err := tx.Exec("UPDATE limit_emails SET settled = 0"+where, args...); err != nil {
+			return err
+		}
+	}
+	if !does.add {
+		return nil
+	}
+	for _, user := range n.owners {
+		// One who hears no more has a settled row, so that the number is noted all the same.
+		if _, err := tx.Exec("INSERT INTO limit_emails (organization_id, month, kind, bound, user_id, settled)"+
+			" SELECT ?, ?, ?, ?, ?, ? AND EXISTS (SELECT 1 FROM limit_emails"+ofKind+" AND user_id = ? AND sent = 1)",
+			slices.Concat(n.kind(n.e.Limit, user, n.anyNumber), n.kind(user))...); err != nil {
+			return err
+		}
 	}
 	return nil
 }
@@ -63,7 +142,7 @@ func (m *Main) LimitsDue(organization string, tried int) ([]LimitEmail, error) {
 		err = row.Scan(&e.Organization, &e.Month, &e.Kind, &e.Limit, &e.User)
 		return e, err
 	}, "SELECT organization_id, month, kind, bound, user_id FROM limit_emails WHERE organization_id = ? AND settled = 0"+
-		" AND tries <= ? AND claimed_until < ? ORDER BY month, kind DESC, bound, user_id LIMIT ?",
+		" AND tries <= ? AND claimed_until < ? ORDER BY month, kind, bound, user_id LIMIT ?",
 		organization, tried, dbconn.Timestamp(m.now()), dueLimits)
 	if err != nil {
 		return nil, fmt.Errorf("list the emails of limits: %w", err)
@@ -93,8 +172,8 @@ func (m *Main) ClaimLimit(e LimitEmail, until time.Time, tried int) (bool, error
 	return n == 1, nil
 }
 
-// SettleLimit notes that nothing more is to be sent: it was, it may have been, or it says
-// nothing that is so any more.
+// SettleLimit notes that nothing is to be sent: it says nothing that is so any more. The
+// number can be noted again.
 func (m *Main) SettleLimit(e LimitEmail) error {
 	if _, err := m.db.Exec("UPDATE limit_emails SET settled = 1, claimed_until = ''"+oneLimit, e.key()...); err != nil {
 		return fmt.Errorf("settle the email of a limit: %w", err)
@@ -104,7 +183,12 @@ func (m *Main) SettleLimit(e LimitEmail) error {
 
 // LimitSent notes that an email was sent, or may have arrived: this number is told, and is
 // not noted for its owner again.
-func (m *Main) LimitSent(e LimitEmail) error { panic("todo") }
+func (m *Main) LimitSent(e LimitEmail) error {
+	if _, err := m.db.Exec("UPDATE limit_emails SET sent = 1, settled = 1, claimed_until = ''"+oneLimit, e.key()...); err != nil {
+		return fmt.Errorf("note the email of a limit as sent: %w", err)
+	}
+	return nil
+}
 
 // UnclaimLimit gives a claim back: nothing was tried.
 func (m *Main) UnclaimLimit(e LimitEmail) error {
@@ -115,11 +199,11 @@ func (m *Main) UnclaimLimit(e LimitEmail) error {
 }
 
 // LimitFailed counts an attempt that failed and gives the claim back. With the last there
-// is the email is given up, and it says 1.
+// is the email is given up, and it says 1. What is settled stays settled.
 func (m *Main) LimitFailed(e LimitEmail) (givenUp int, err error) {
 	err = m.write(func(tx *sql.Tx) error {
-		return tx.QueryRow("UPDATE limit_emails SET tries = tries + 1, claimed_until = '', settled = tries + 1 >= ?"+oneLimit+" RETURNING settled",
-			e.key(limitTries)...).Scan(&givenUp)
+		return tx.QueryRow("UPDATE limit_emails SET tries = tries + 1, claimed_until = '', settled = settled OR tries + 1 >= ?"+oneLimit+" RETURNING tries >= ?",
+			append(e.key(limitTries), limitTries)...).Scan(&givenUp)
 	})
 	if err != nil {
 		return 0, fmt.Errorf("count a failed email of a limit: %w", err)

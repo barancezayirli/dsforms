@@ -249,7 +249,6 @@ func (h *QuarantineHandler) restoreAll(w http.ResponseWriter, ids []string) {
 	h.tell(w, kind, strings.Join(said, " "))
 }
 
-// keptTo is the day, in UTC, until which something that waits is kept.
 // KeptTo is the day up to which what waits or is held is kept, in words.
 func KeptTo(until time.Time) string { return until.UTC().Format("January 2") }
 

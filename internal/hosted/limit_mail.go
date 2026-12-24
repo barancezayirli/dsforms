@@ -45,12 +45,7 @@ func (b *Background) lookAtLimits(o *orgs.Org) {
 	}
 	b.limitMail.Later(b.o.Work, "", id, struct{}{}, nil, func(take func() struct{}) {
 		ctx := untilStop{context.Background(), b.o.Work}
-		// Those that come while this one waits for its turn are one with it.
-		if !b.notices.Take(b.o.Work.Stopping()) {
-			return
-		}
 		take()
-		b.notices.Give()
 		b.say("emails of limits", id, b.tellLimits(ctx, id, 0))
 	})
 }
@@ -123,9 +118,6 @@ func (b *Background) tellLimits(ctx context.Context, id string, tried int) error
 	}
 	var broken error
 	for _, one := range due {
-		if ctx.Err() != nil {
-			break
-		}
 		if err := b.inTurn(ctx, id, func(o *orgs.Org) {
 			if err := b.tellLimit(o, one, tried); err != nil {
 				broken = err
@@ -159,13 +151,13 @@ func (b *Background) tellLimit(o *orgs.Org, one service.LimitEmail, tried int) e
 	}
 	return handler.Answered(o.Work, "email", nil, err,
 		func() error { return b.o.Main.UnclaimLimit(one) },
-		func() error { return b.o.Main.SettleLimit(one) },
+		func() error { return b.o.Main.LimitSent(one) },
 		func() (int, error) { return b.o.Main.LimitFailed(one) })
 }
 
 // limitEmail is the email of one, to whom it goes, and whether it says what is so now: the
-// person is an owner still, something waits and the month has no room, or few of this month
-// are left and nothing waits.
+// person is an owner still, and something waits and the month has no room, or the month that
+// few were left of has some still.
 func (b *Background) limitEmail(s *store.Store, one service.LimitEmail) (to string, e email, so bool, err error) {
 	members, err := b.o.Main.Members(one.Organization)
 	if err != nil {
@@ -195,7 +187,7 @@ func (b *Background) limitEmail(s *store.Store, one service.LimitEmail) (to stri
 	case service.OverLimit:
 		so = waiting.Months[one.Month] > 0 && room.Full() && same
 	default:
-		so = one.Month == now && same && room.Near() && !room.Full() && waiting.Months[one.Month] == 0
+		so = one.Month == now && same && !room.Full()
 	}
 	if to == "" || !so {
 		return "", email{}, false, nil

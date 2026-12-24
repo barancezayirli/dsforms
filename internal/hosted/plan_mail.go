@@ -1,8 +1,6 @@
 package hosted
 
 import (
-	"log"
-
 	"github.com/barancezayirli/formward/internal/handler"
 	"github.com/barancezayirli/formward/internal/letter"
 	"github.com/barancezayirli/formward/internal/plan"
@@ -17,12 +15,13 @@ func noticeEmails(may plan.InForce) bool { return may.Notices }
 func waitlistMail(may plan.InForce) bool { return may.WaitlistMail }
 
 // mayMail is nil where the plan has these emails, handler.ErrLeftOut where it has none, and
-// handler.ErrHeldBack where it can't be read, which the log says.
+// handler.ErrHeldBack where it can't be read, which the log says once.
 func (b *Background) mayMail(organization string, has func(plan.InForce) bool) error {
 	may, err := b.o.Main.InForce(organization)
+	// Said once, until it can be read again: whoever sends asks before each email.
+	b.say("may an email go out", organization, err)
 	switch {
 	case err != nil:
-		log.Printf("organization %s: may an email go out: %v", organization, err)
 		return handler.ErrHeldBack
 	case !has(may):
 		return handler.ErrLeftOut

@@ -173,6 +173,7 @@ CREATE TABLE IF NOT EXISTS limit_emails (
     claimed_until   TEXT NOT NULL DEFAULT '',
     tries           INTEGER NOT NULL DEFAULT 0,
     settled         INTEGER NOT NULL DEFAULT 0, -- nothing more is to be sent
+    sent            INTEGER NOT NULL DEFAULT 0, -- it was, or may have arrived
     PRIMARY KEY (organization_id, month, kind, bound, user_id)
 );
 `

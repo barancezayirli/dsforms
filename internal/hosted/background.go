@@ -117,11 +117,9 @@ func NewBackground(o BackgroundOptions) *Background {
 		freed: make(chan struct{}, 1), senders: map[string]*broadcaster.Worker{}, sending: map[string]bool{}, failed: map[string]string{},
 		queueing: map[string]int{}, looking: map[string]bool{}, notes: make(chan struct{}, 1),
 		notices: broadcaster.NewTurns(min(o.AtOnce, max(1, o.Orgs.Limit()/2)))}
-	if o.Accounts != nil {
-		o.Nightly = append(slices.Clip(o.Nightly), Nightly{Name: "limits", Do: func(_ context.Context, one *orgs.Org) error {
-			return b.noteLimits(one)
-		}})
-	}
+	o.Nightly = append(slices.Clip(o.Nightly), Nightly{Name: "limits", Do: func(_ context.Context, one *orgs.Org) error {
+		return b.noteLimits(one)
+	}})
 	b.o = o
 	return b
 }
@@ -702,10 +700,8 @@ func (b *Background) StartSender(o *orgs.Org, w *broadcaster.Worker) {
 			// Its place is another's while it may not send. What it noted stays.
 			b.release(id)
 		}
-		if errors.Is(err, handler.ErrLeftOut) {
-			return false, nil
-		}
-		return err == nil, err
+		// The log has it already where the plan can't be read.
+		return err == nil, nil
 	}
 	b.mu.Lock()
 	b.senders[id] = w

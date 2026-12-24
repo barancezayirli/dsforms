@@ -100,7 +100,8 @@ func apartAtDots(s string) string {
 
 // quotesAway has no sign in a name that would end the quotes it stands in, and no address
 // that an email program makes a link of.
-var quotesAway = strings.NewReplacer("“", "'", "”", "'", "„", "'", "‟", "'", "://", ": //", "@", " @ ")
+var quotesAway = strings.NewReplacer("“", "'", "”", "'", "„", "'", "‟", "'",
+	`"`, "'", "＂", "'", "«", "'", "»", "'", "❝", "'", "❞", "'", "〝", "'", "〞", "'", "〟", "'", "://", ": //", "@", " @ ")
 
 // NameInASentence is a name that somebody gave, as it can stand between “ and ” in a
 // sentence of an email that others get: one line of what can be seen, with no quotes of
