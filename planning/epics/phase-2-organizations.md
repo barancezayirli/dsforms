@@ -18,6 +18,7 @@ No real plan number stands here or in a test. Where a case needs one, the test m
 - W7: T13 ∥ T14      (T13 owns the background and backups; T14 the limit emails, and a check of all five)
 - W8: T15      (two organizations against each other, over everything)
 - W9: T16      (looks at every page, so it comes last)
+- W10: T17      (added at the phase's end, owner 2026-12-24)
 
 ### T1 · Code: accounts and work are two things
 Status: done
@@ -613,3 +614,42 @@ Produces: nothing
 #### Criteria
 - [x] ORG-AC29
 - [x] ORG-AC33
+
+### T17 · Emails about new messages: a stranger says yes first
+Status: ready
+Covers: ORG-R20, ORG-AC36, ORG-AC29
+Depends on: T14, T16
+Touches: internal/service, internal/hosted, internal/handler, templates, e2e/support/pages.ts
+Builder: adapter-builder · strict review
+Handoff: form.notify.waits, confirm.link.notify, confirm.link.notify.done, email.new.notify
+
+#### Why
+Somebody can type any address into a form's settings, a stranger's too, and then have our server write there as often as the form is sent. Design: E17.
+
+#### Interfaces
+Consumes: the links of an email (T7), who is in an organization (T3), the emails of a plan (T14), how many emails one address gets by strangers
+Produces: whether an address may get an organization's messages
+
+#### Cases
+- ORG-AC36: an owner's, admin's or member's own address, in other capitals or with a name around it → emails at once, no link (ORG-R20)
+- ORG-R20: any other address, on a new form or a changed one → saved, one email with a link there, and the page says that it waits (ORG-AC36)
+- ORG-AC36: a message, one after "Not spam" and one let in, before the yes → in the inbox, no email, and none later for it; chat and webhook go out (default)
+- ORG-AC36: the link is opened by a program that checks emails → nothing happens before the button; no account is needed (ORG-D13)
+- ORG-AC36: the yes → the next message goes there, from every form of this organization that names it, and from no other organization's (ORG-R20)
+- ORG-AC36: the link twice, after 7 days, or an older one after a newer → said as for other links, and nothing changes (design E17)
+- ORG-AC36: saved ten times, "Send the link again" ten times, and by many organizations → one address gets no more than the day's number, and the page never says that one was sent that wasn't (design E17)
+- ORG-AC36: somebody who is only invited → a stranger until the invite is accepted (default)
+- ORG-AC36: a person changes their email → their forms go on writing, without a new yes (default)
+- ORG-AC36: a person leaves or is removed → off the forms as today; put back on one, their address is a stranger's, also when it had said yes before (ORG-D15)
+- ORG-AC36: the form is saved again without a change, or its address goes and comes back after a yes → no second question (default)
+- ORG-AC36: a plan without emails → no link is sent and the page says what it says today; with a bigger plan the page offers the link (ORG-AC25)
+- ORG-AC36: the main database can't be read when a message is to be sent → no email to a stranger, and none lost to somebody who said yes (design E15)
+- ORG-AC36: an organization is put back from a copy → its forms name what they named, a yes counts as it is now, and no link goes out (ORG-AC31)
+- ORG-AC36: a copy of the service → holds the yes, and no link that works (ORG-R19)
+- ORG-AC36: an organization's name holds HTML code, a line break or a sentence → in quotes, in the email and on the page (default)
+- ORG-AC36: a member and an agent → neither the address nor that it waits (ORG-AC12)
+- ORG-AC36: the new states at 320, 390, 768 and 1280, light and dark, by keyboard and without a script → as every page (ORG-AC33)
+- ORG-AC29: an install → an address counts at once, as before; no page, email or table of this
+
+#### Criteria
+- [ ] ORG-AC36

@@ -24,6 +24,7 @@ A hosted service is many self-hosted installs in one program. Each organization 
 | `plans` | id, name, the limits and features as settings, the default for new organizations |
 | `exceptions` | an organization's own limits and features beside its plan, why, until when |
 | `leavers`, `former_emails` | whose address an organization's forms may still write to after they left or changed it, until that is looked at |
+| `notice_addresses` | an address outside of the organization that its forms write to: organization, email, hash of the link, until when, when it said yes |
 | `rounds`, `to_look_at`, `mail_due` | when the last whole nightly round was; whose plan was changed and not yet looked at; who has emails to a waitlist to send, and from when |
 | `usage` | organization, month (UTC), accepted, held: copied from the organization's own tally |
 | `limit_emails` | which owner was told of which limit: organization, month (UTC), near or over, the limit in force, the owner; until when a sending is claimed, how many failed, whether it is settled, and whether it was sent (or may have arrived): only a number that was settled without a send can be noted again |
@@ -84,6 +85,7 @@ The organization is in the address, never remembered beside it: two tabs can sho
 | E13 | The program is stopped | as today, for all open organizations together, in the same 20 seconds |
 | E15 | The main database can't be read | a visitor gets a 503, never "ok"; nobody comes in by a rule that could not be read. Missing beside organizations' databases: the service does not start |
 | E16 | Limits on the whole service (app registrations, tokens just made, addresses that send too fast) | each is for one organization, one person or one place. App registrations have a number for the whole service beside it: when it is full, room is taken from the place that has the most |
+| E17 | A form's emails go to an address of nobody in the organization | none is sent until somebody says yes at the link (7 days, once, newest only). What comes meanwhile is only in the inbox, and is not sent later. The yes is for the address in this organization, whatever form names it; it ends when that person leaves the organization. Asked in one place, where every email about a message passes on hosted (`hosted`, beside the plan's emails); when it can't be read, the email is owed and tried again. The links count with the other emails that one address can be sent by strangers |
 | E14 | An older organization database is opened by a newer program | brought up to date then; the nightly round reaches the ones nobody opened. One that fails is named in the log and stops no other |
 
 ## 5. Risks
