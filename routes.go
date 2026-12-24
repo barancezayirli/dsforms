@@ -287,7 +287,7 @@ func routes(d serverDeps) *chi.Mux {
 		log.Printf("quarantine digest disabled: DIGEST_TO is set but SMTP is not configured")
 	}
 
-	r := newRouter(func(ctx context.Context) error {
+	r := newRouterFor(d.work, func(ctx context.Context) error {
 		if d.work.Stopped() {
 			return errStopping
 		}

@@ -184,6 +184,8 @@ func (noCounts) NavCounts(access.FormScope) (store.NavCounts, error) { return st
 // newDoor opens no organization yet, and doesn't listen.
 func newDoor(d hostedDeps) *door {
 	d.main.Work = d.work
+	// What visitors and members type is theirs: the log of the service has none of it.
+	d.work.HideWords()
 	limit := func(burst, perMinute int) *ratelimit.Limiter {
 		l := ratelimit.NewLimiter(burst, perMinute, time.Now)
 		l.StartCleanup(d.work, 10*time.Minute, 30*time.Minute)
@@ -235,7 +237,7 @@ func newDoor(d hostedDeps) *door {
 			return nil
 		}})
 
-	r := newRouter(func(ctx context.Context) error {
+	r := newRouterFor(d.work, func(ctx context.Context) error {
 		if d.work.Stopped() {
 			return errStopping
 		}

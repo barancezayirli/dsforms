@@ -545,7 +545,9 @@ func (b *Background) LookAtChanges(ctx context.Context) {
 				return err
 			})
 		})
-		b.say("changes", look.Organization, err)
+		var f failures
+		f.try("", func() error { return err })
+		b.say("changes", look.Organization, f.err())
 		if err == nil {
 			b.tellLook(ctx, look)
 		}
@@ -597,8 +599,10 @@ func (b *Background) say(what, organization string, err error) {
 		delete(b.failed, key)
 		return
 	}
-	if said := err.Error(); b.failed[key] != said {
-		b.failed[key] = said
+	// Where it broke is below the first line, and differs each time.
+	said := err.Error()
+	if first, _, _ := strings.Cut(said, "\n"); b.failed[key] != first {
+		b.failed[key] = first
 		log.Printf("%s: organization %s: %s", what, organization, said)
 	}
 }

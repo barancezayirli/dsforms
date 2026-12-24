@@ -11,7 +11,6 @@ import (
 	"strings"
 
 	"github.com/barancezayirli/formward/internal/letter"
-	"github.com/barancezayirli/formward/internal/safe"
 	"github.com/barancezayirli/formward/internal/sender"
 	"github.com/barancezayirli/formward/internal/store"
 	"github.com/barancezayirli/formward/internal/underway"
@@ -161,7 +160,7 @@ func respondJoined(w http.ResponseWriter, r *http.Request, redirectURL string, p
 
 // sendConfirmation sends the confirmation email, recovering from any panic.
 func (h *WaitlistSubmitHandler) sendConfirmation(wl store.Waitlist, email, name string, position int) {
-	safe.Do("waitlist submit: confirmation for "+email, func() {
+	h.Work.Do("waitlist submit: confirmation for "+email, func() {
 		if err := Confirm(h.Mailer, wl, email, name, position); err != nil {
 			logUnsent(h.Work, "email", err, "waitlist submit: confirmation email to %s failed: %v", email, err)
 		}

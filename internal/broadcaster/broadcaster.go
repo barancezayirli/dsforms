@@ -14,7 +14,6 @@ import (
 	"time"
 
 	"github.com/barancezayirli/formward/internal/letter"
-	"github.com/barancezayirli/formward/internal/safe"
 	"github.com/barancezayirli/formward/internal/store"
 	"github.com/barancezayirli/formward/internal/underway"
 )
@@ -286,7 +285,7 @@ func (w *Worker) writeKept(answer func() error) error {
 // sleep-and-log path, where a persistent failure at least stays visible.
 func (w *Worker) runOnceSafely() (n int, err error) {
 	panicked := true
-	safe.Do("broadcaster: run", func() {
+	w.Work.Do("broadcaster: run", func() {
 		n, err = w.RunOnce()
 		panicked = false
 	})
@@ -300,7 +299,7 @@ func (w *Worker) runOnceSafely() (n int, err error) {
 // malformed recipient costs that delivery rather than the batch or the process.
 func (w *Worker) sendGuarded(to, subject string, l letter.Letter) (err error) {
 	panicked := true
-	safe.Do("broadcaster: send to "+to, func() {
+	w.Work.Do("broadcaster: send to "+to, func() {
 		err = w.Mailer.SendLetter(to, subject, l)
 		panicked = false
 	})

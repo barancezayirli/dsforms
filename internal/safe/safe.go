@@ -19,14 +19,19 @@ import (
 // Do calls fn, recovering and logging any panic. context names the caller so a
 // log line identifies which worker failed.
 //
+// With hidden it logs of a panic its type alone: its words can be what somebody typed.
+//
 // Use it two ways, both correct:
 //
 //	go safe.Do("submit: notify", func() { ... })   // one-shot, per goroutine
 //	for range ticker.C {                           // per iteration, so the
 //		safe.Do("session cleanup", func() { ... }) // loop survives one bad tick
 //	}
-func Do(context string, fn func()) {
-	report(context, fn, log.Printf)
+func Do(context string, fn func(), hidden ...bool) {
+	report(context, fn, func(format string, args ...any) {
+		args[1] = words(args[1], len(hidden) > 0 && hidden[0]) // what was recovered, of report's line
+		log.Printf(format, args...)
+	})
 }
 
 // Error calls fn and gives its error, or a panic of it as a *Panic. It logs nothing:
@@ -50,11 +55,13 @@ func (p *Panic) Error() string { return fmt.Sprintf("panic: %v", p.Value) }
 
 // Words is what a log says was said: with hidden only its type, where the words can be
 // what somebody typed.
-func (p *Panic) Words(hidden bool) string {
+func (p *Panic) Words(hidden bool) string { return words(p.Value, hidden) }
+
+func words(value any, hidden bool) string {
 	if hidden {
-		return fmt.Sprintf("%T", p.Value)
+		return fmt.Sprintf("%T", value)
 	}
-	return fmt.Sprint(p.Value)
+	return fmt.Sprint(value)
 }
 
 // report is Do with the logger passed in. Keeping the seam a parameter rather

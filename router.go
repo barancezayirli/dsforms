@@ -12,6 +12,7 @@ import (
 	"github.com/barancezayirli/formward/internal/auth"
 	"github.com/barancezayirli/formward/internal/handler"
 	"github.com/barancezayirli/formward/internal/ratelimit"
+	"github.com/barancezayirli/formward/internal/underway"
 	"github.com/go-chi/chi/v5"
 )
 
@@ -75,6 +76,11 @@ func requireSignIn(s auth.SessionStore, root string, base handler.Base) func(htt
 // below it.
 // first are what every request passes before anything is read of it.
 func newRouter(healthy healthCheck, templates map[string]*template.Template, root string, first ...func(http.Handler) http.Handler) *chi.Mux {
+	return newRouterFor(nil, healthy, templates, root, first...)
+}
+
+// newRouterFor is newRouter for the program's work, which says how a panic is logged.
+func newRouterFor(work *underway.Work, healthy healthCheck, templates map[string]*template.Template, root string, first ...func(http.Handler) http.Handler) *chi.Mux {
 	r := chi.NewRouter()
 
 	assetVer := assetVersion()
@@ -90,7 +96,7 @@ func newRouter(healthy healthCheck, templates map[string]*template.Template, roo
 				if rec == nil {
 					return
 				}
-				log.Printf("panic recovered: %v", rec)
+				log.Printf("panic recovered: %s", work.Said(rec))
 
 				// Render the styled page, but never let the recovery path panic
 				// a second time: net/http would recover that one itself and
@@ -98,7 +104,7 @@ func newRouter(healthy healthCheck, templates map[string]*template.Template, roo
 				// recover buys a plain-text 500 instead.
 				defer func() {
 					if again := recover(); again != nil {
-						log.Printf("panic while rendering the error page: %v", again)
+						log.Printf("panic while rendering the error page: %s", work.Said(again))
 						http.Error(w, "Internal Server Error", http.StatusInternalServerError)
 					}
 				}()

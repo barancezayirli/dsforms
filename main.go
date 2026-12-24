@@ -20,7 +20,6 @@ import (
 	"github.com/barancezayirli/formward/internal/handler"
 	"github.com/barancezayirli/formward/internal/mail"
 	"github.com/barancezayirli/formward/internal/roles"
-	"github.com/barancezayirli/formward/internal/safe"
 	"github.com/barancezayirli/formward/internal/screen"
 	"github.com/barancezayirli/formward/internal/store"
 	"github.com/barancezayirli/formward/internal/underway"
@@ -257,14 +256,14 @@ func listenAndServe(addr string, h http.Handler, work *underway.Work, stopping <
 // apart, so that one bad sweep does not cost the other.
 func sweepSignIns(work *underway.Work, people *access.Accounts) {
 	work.Every("sweep", time.Hour, func() {
-		safe.Do("session cleanup", func() {
+		work.Do("session cleanup", func() {
 			if err := people.CleanExpiredSessions(); err != nil {
 				log.Printf("session cleanup error: %v", err)
 			}
 		})
 		// Run whether or not OAuth is on now: rows written while it was
 		// on are still credentials until they expire.
-		safe.Do("oauth cleanup", func() {
+		work.Do("oauth cleanup", func() {
 			if err := people.CleanExpiredOAuth(); err != nil {
 				log.Printf("oauth cleanup error: %v", err)
 			}
