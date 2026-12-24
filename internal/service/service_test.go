@@ -13,6 +13,7 @@ import (
 	"github.com/barancezayirli/formward/internal/access"
 	"github.com/barancezayirli/formward/internal/plan"
 	"github.com/barancezayirli/formward/internal/service"
+	"github.com/barancezayirli/formward/testdata/upgrade/support"
 	_ "modernc.org/sqlite"
 )
 
@@ -120,6 +121,14 @@ func (w *world) joins(organization string, by, who access.User, role service.Rol
 	w.t.Helper()
 	_, err := w.Join(w.invites(organization, by, who.Username, role), who.ID)
 	w.must(err)
+}
+
+// tally is what was copied of an organization's month.
+func (w *world) tally(organization, month string) service.Tally {
+	w.t.Helper()
+	accepted, held, err := support.Tally(w.DB(), organization, month)
+	w.must(err)
+	return service.Tally{Accepted: accepted, Held: held}
 }
 
 // people says who is what in an organization: "ada=owner mia=member", by name.

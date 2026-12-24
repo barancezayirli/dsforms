@@ -293,8 +293,7 @@ func TestACopyNeverMakesACountSmaller(t *testing.T) { // ORG-R12, E4
 		want[id+month] = service.Tally{Accepted: max(is.Accepted, copied.Accepted), Held: max(is.Held, copied.Held)}
 		for _, id := range ids {
 			for _, month := range months {
-				got, err := w.Tally(id, month)
-				w.must(err)
+				got := w.tally(id, month)
 				if got != want[id+month] {
 					t.Fatalf("seed %d: E4 after a copy of %+v it is %+v, want %+v", seed, copied, got, want[id+month])
 				}

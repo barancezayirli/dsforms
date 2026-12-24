@@ -123,7 +123,6 @@ func reading() map[string]dbfail.Method[*filled] {
 		"Over":                func(f *filled) error { return second(f.Over(big)) },
 		"Exceptions":          func(f *filled) error { return second(f.Exceptions()) },
 		"InForce":             func(f *filled) error { return second(f.InForce(f.id)) },
-		"Tally":               func(f *filled) error { return second(f.Tally(f.id, "2027-03")) },
 		"Usage":               func(f *filled) error { return second(f.Usage(f.id)) },
 		"Forms":               func(f *filled) error { return second(f.Forms(f.id)) },
 		"People":              func(f *filled) error { return second(f.People(f.id)) },

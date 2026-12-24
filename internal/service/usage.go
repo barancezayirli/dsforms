@@ -1,7 +1,6 @@
 package service
 
 import (
-	"database/sql"
 	"errors"
 	"fmt"
 	"time"
@@ -28,16 +27,6 @@ func (m *Main) CopyTally(organization, month string, t Tally) error {
 		return fmt.Errorf("copy tally: %w", err)
 	}
 	return nil
-}
-
-// Tally is what was copied for a month, and nothing for one without a copy.
-func (m *Main) Tally(organization, month string) (Tally, error) {
-	var t Tally
-	err := m.db.QueryRow("SELECT accepted, held FROM usage WHERE organization_id = ? AND month = ?", organization, month).Scan(&t.Accepted, &t.Held)
-	if err != nil && !errors.Is(err, sql.ErrNoRows) {
-		return Tally{}, fmt.Errorf("tally: %w", err)
-	}
-	return t, nil
 }
 
 // Usage is what an organization uses: the forms that are there, people with the invites that

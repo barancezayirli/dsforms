@@ -261,8 +261,7 @@ func TestCopiesOfACountAtTheSameMoment(t *testing.T) { // ORG-R12
 		})
 	}
 	same(t, "E4 their answers", w.atOnce(copies...), make([]error, len(copies)))
-	got, err := w.Tally(id, "2027-03")
-	w.must(err)
+	got := w.tally(id, "2027-03")
 	same(t, "E4 the count", got, service.Tally{Accepted: 9, Held: 9})
 }
 

@@ -289,8 +289,8 @@ diagram claimed `mail` for two rounds because nobody did, and it claimed
   of the rest only `hosted.go` and `internal/hosted` import them. Its rules are kept by the database (constraints
   and triggers in `service/schema.go`), and the sentence a person reads is made
   from the refusal, not from a look before the write.
-  Its triggers are dropped and made again at every start, so a corrected one is
-  corrected where it stands.
+  A start makes anew each trigger that has another text, so a corrected one is
+  corrected where it stands, and changes no other.
 - **An install's file holds both; an organization's database has no people.**
   `store.New` and `store.Open` are an install's, `store.OpenWork` and
   `store.OpenWorkThere`, which makes no file, an organization's; `orgs` alone
