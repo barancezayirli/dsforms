@@ -14,8 +14,8 @@
 {{if and .NoMail (not .MailBox)}}{{template "notice" (dict "Kind" "warning" "Text" (or (and .Hosted "Email sending is off just now, so nobody will get what you send here.") "Email is not set up on this server, so nobody will get what you send here. Set SMTP_HOST to send it."))}}{{end}}
 
 <div class="row">
-  <div class="col-main{{if .MailBox}} stack{{end}}">
-    {{with .MailBox}}{{template "notice" .}}{{end}}
+  <div class="col-main{{if .MailBox}} stack{{end}}">{{with .MailBox}}
+    {{template "notice" .}}{{end}}
     {{if or (not .MailBox) .Refused}}<form class="stack" method="POST" action="{{$.Root}}/admin/waitlists/{{.Waitlist.ID}}/broadcast">
       <input type="hidden" name="people" value="{{.Counted}}">
       <div class="card">

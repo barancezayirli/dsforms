@@ -7,7 +7,7 @@
   <div class="card">
     <span class="card-title">Confirmation email</span>
     <p class="card-body">Each new person gets it.</p>
-    {{with .MailBox}}{{template "notice" .}}{{end}}
+    {{- with .MailBox}}{{template "notice" .}}{{end}}
     {{range .EmailFields}}{{template "field" .}}{{end}}
     <p class="muted">Leave the subject empty to send nothing.</p>
   </div>
