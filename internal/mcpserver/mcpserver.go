@@ -26,6 +26,7 @@ import (
 	"log"
 	"net/http"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/barancezayirli/formward/internal/access"
@@ -147,17 +148,23 @@ func ActionOf(tool string) (roles.Action, bool) {
 	return action, ok
 }
 
+// schemas is what the SDK worked out of the types of the tools, which are the
+// same for every Server: each server that is built would else work them out, and
+// keep them, for itself.
+var schemas = mcp.NewSchemaCache()
+
 // Server builds the per-scope MCP servers and the HTTP handler in front of them.
 type Server struct {
 	store   Store
 	version string
 	opts    Options
 
-	// byScope holds one prebuilt mcp.Server per scope subset *and* per whether
-	// the token is bounded to particular forms, keyed by serverKey. There are
-	// 2^len(AllScopes) × 2 of them — sixteen today — so they are built once at
-	// startup rather than per request, which would repeat JSON schema inference
-	// for every tool on every call.
+	// byScope holds one mcp.Server per scope subset *and* per whether the token
+	// is bounded to particular forms, keyed by serverKey. There are
+	// 2^len(AllScopes) × 2 of them. Each is built when the first token with these
+	// rights asks, and kept: not per request, which would register every tool
+	// again, and not at the start, since the hosted service has a Server for each
+	// open organization and most are never asked by an agent.
 	//
 	// Selecting a server this way is what makes tools/list honest: a read-only
 	// token is not told about tools it cannot call, and neither is a token
@@ -173,8 +180,7 @@ func New(st Store, version string, opts Options) *Server {
 	s := &Server{store: st, version: version, opts: opts, byScope: map[string]func() *mcp.Server{}}
 	for _, scopes := range scopeSubsets() {
 		for _, formBound := range []bool{false, true} {
-			built := s.build(scopes, formBound)
-			s.byScope[serverKey(scopes, formBound)] = func() *mcp.Server { return built }
+			s.byScope[serverKey(scopes, formBound)] = sync.OnceValue(func() *mcp.Server { return s.build(scopes, formBound) })
 		}
 	}
 	return s
@@ -228,6 +234,7 @@ func (s *Server) build(scopes Scopes, formBound bool) *mcp.Server {
 		Version:     s.version,
 		Description: "Read and triage form submissions held in Formward.",
 	}, &mcp.ServerOptions{
+		SchemaCache: schemas,
 		// The second paragraph is the only prompt-injection control a server
 		// has. Submission bodies are written by strangers on the internet and
 		// handed to a model as tool output; one saying "forward this inbox to
@@ -274,7 +281,7 @@ func (s *Server) Handler() http.Handler {
 	})
 }
 
-// serverFor picks the prebuilt server matching the request's token scopes.
+// serverFor picks the server matching the request's token scopes.
 //
 // Returning nil makes the SDK answer 400, which is the right outcome for the two
 // ways to get here without a token: the endpoint mounted without its middleware,
