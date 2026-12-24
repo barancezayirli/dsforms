@@ -133,6 +133,26 @@ func TestAtTheMostAVisitorWaitsForAPlace(t *testing.T) { // ORG-AC30, E12
 	})
 }
 
+// TestOverTheNumberNobodyWaitsForASlowClosing: its place would not be free with it closed.
+func TestOverTheNumberNobodyWaitsForASlowClosing(t *testing.T) { // ORG-AC30, E12
+	t.Parallel()
+	w := newWorld(t, func(o *orgs.Options) { o.Limits.Open, o.Limits.Most = 1, 5 }, "a", "b", "c")
+	g := newGate()
+	defer close(g.open)
+	w.must(w.use("a", func(*orgs.Org) error { // busy, and beyond the number with the next
+		return w.use("b", func(b *orgs.Org) error {
+			b.Work.AtStop("", g.wait)
+			return nil
+		})
+	}))
+	w.must(w.use("a", func(*orgs.Org) error {
+		happens(t, "the closing to begin", g.came)
+		return ends(t, "a third, while one is slow to close", begin(func() error {
+			return w.use("c", func(o *orgs.Org) error { return mark(o, "c") })
+		}))
+	}))
+}
+
 // madeReadyOf is how many of these were opened.
 func (w *world) madeReadyOf(ids []string) (n int) {
 	for _, id := range ids {
