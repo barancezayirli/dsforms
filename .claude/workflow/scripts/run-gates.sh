@@ -47,8 +47,9 @@
 # (the JUnit XML, or `go test -json` lines, the gate's test runner writes), a gate that passed fails when a report it wrote has a test over the
 # limit that is not marked slow (`slow_mark=<ERE>` on the test's name; slow tests are left out of a task's run, so one
 # over the limit is unmarked). On a busy computer a test's time among the others says little: a clock beside the gate
-# says how many times slower than idle the computer was, the limit is that many times longer, and each still over it (the first 200)
-# is run alone first, by its alone= line below, up to three times: within the limit once, it is noted and the gate passes. The time alone
+# says how many times slower than idle the computer was, the limit is that many times longer, and each still over it (the first 1000)
+# is run alone first, by its alone= line below, up to three times: within the limit once, it is noted and the gate passes. More than
+# eight are first timed eight at a time, and only one that isn't within the limit beside the others is run alone. The time alone
 # is the command's "took <n>s" line, or else the whole command's. When a gate fails and `alone.<glob>=<command with {test}>` lines are set (the glob
 # matches the JUnit report that named the test, so each runner gets its own command; `alone=` is the fallback for a
 # report no glob matches), each failed test in its reports (the first five) is run alone, only to classify it:
@@ -411,19 +412,47 @@ classify_failures() {
   done <<<"$names"
 }
 
+# time_together <gate number> <names>: runs each of the tests once, slow_together at a time, and leaves the seconds of
+# each that passed in <logs>/<gate>-slow-<n>.beside. Within the limit beside others is within it alone, when nothing is
+# taken off for a busy computer: the others are part of what makes it busy.
+slow_together=8
+time_together() {
+  local rep t secs k worker log whole
+  for ((worker = 0; worker < slow_together; worker++)); do
+    (
+      k=0
+      while IFS=$'\t' read -r rep t secs; do
+        k=$((k + 1))
+        [ $((k % slow_together)) -eq "$worker" ] && [ $k -le "${WORKFLOW_SLOW_ALONE:-1000}" ] || continue
+        log=$(printf '%s/%02d-slow-%d' "$logs" "$1" "$k")
+        run_alone "$rep" "$t" "$log-beside.log"
+        [ "$alone_state" = passed ] || continue
+        whole=$(sed -nE 's/^([0-9]+(\.[0-9]+)?)s passed, the computer was .*/\1/p' "$log-beside.log" | tail -1)
+        echo "${whole:-$alone_secs}" > "$log.beside"
+      done <<<"$2"
+    ) &
+  done
+  wait
+}
+
 # judge_slow <marker> <gate number>: a task's gates leave the slow tests out, so a test over slow_limit in a report this
 # gate wrote is one nobody marked, unless only the busy computer made it slow: its time alone decides. Prints a line for
 # each; fails when one is over the limit alone too, or its time alone isn't known.
 judge_slow() {
-  local names rep t secs k=0 log bad=0 code best over
+  local names rep t secs k=0 log bad=0 code best over beside
   over=$(awk -v l="$slow_limit" -v s="${slower:-1}" 'BEGIN { print l * (s > 1 ? s : 1) }')
   names=$(cd "$root" && "$WORKFLOW_SCRIPTS/wf" junit slow --with-report --limit "$over" \
     ${slow_mark:+--exempt "$slow_mark"} --newer-than "$1" "${junits[@]}" 2>&1); code=$?
   [ $code -ne 0 ] || return 0
   [ $code -eq 1 ] || { echo "$names"; return 1; }
+  if can_run_alone && [ "$(grep -c . <<<"$names")" -gt "$slow_together" ]; then time_together "$2" "$names"; fi
   while IFS=$'\t' read -r rep t secs; do
     k=$((k + 1)); log=$(printf '%s/%02d-slow-%d.log' "$logs" "$2" "$k")
-    if [ $k -gt "${WORKFLOW_SLOW_ALONE:-200}" ] || ! can_run_alone; then
+    if beside=$(cat "${log%.log}.beside" 2>/dev/null) && awk -v a="$beside" -v l="$slow_limit" 'BEGIN { exit !(a + 0 <= l + 0) }'; then
+      echo "note: $t took ${secs}s among the others and ${beside}s beside $((slow_together - 1)) others; the computer was busy, the test isn't slow"
+      continue
+    fi
+    if [ $k -gt "${WORKFLOW_SLOW_ALONE:-1000}" ] || ! can_run_alone; then
       echo "slow: $t took ${secs}s, over slow_limit=${slow_limit}s and not marked slow ($rep)"; bad=1; continue
     fi
     best=''
